@@ -1,7 +1,8 @@
 // B5 阶段 3（候选 2）：自定天灾的 GM 动作从 GameBoard.vue 下沉。
 // 依赖通过参数注入，模块本身不读组件状态。
 import { ref, type Ref } from 'vue'
-import type { Card, DisasterCardView, GameState, SingleCardPickerItem } from '../../types'
+import type { Card, DisasterCardView, GameState } from '../../types'
+import type { SingleCardPickerItem } from '../../SingleCardPicker.vue'
 import { isVisibleDisasterCard } from './disasterState'
 
 type GmAction = (command: Record<string, unknown>) => void

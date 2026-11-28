@@ -86,11 +86,6 @@ const neutralLogView = computed(() => props.spectatorLiveView || props.refereeLi
 // Preserve the desktop hierarchy while allowing the whole board to become
 // genuinely denser on smaller canvases. Full inverse scaling made text remain
 // physically constant and therefore grow out of proportion to cards/zones.
-const adaptiveBoardToken = (base: number, currentScale: number) => {
-  const safeScale = Math.max(.1, Math.min(1, currentScale))
-  const minimumScreenSize = base >= 13 ? 8 : base >= 11 ? 7 : 6
-  return Math.max(base / Math.sqrt(safeScale), minimumScreenSize / safeScale)
-}
 const stageSize = computed(() => l12State.gmEnabled
   ? { width: 2304, height: 1296 }
   // The two 350px battlefield halves plus their protected centre seam need 754px
@@ -1590,7 +1585,7 @@ function activateFactionAbility(ability: string) {
 }
 function statusTexts(card: Card) {
   return buildStatusTexts(card, instanceId => props.game.players.flatMap(player => player.field.flat())
-    .find(candidate => candidate?.instanceId === instanceId))
+    .find(candidate => candidate?.instanceId === instanceId) ?? undefined)
 }</script>
 
 <template>

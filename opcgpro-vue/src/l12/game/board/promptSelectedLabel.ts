@@ -1,7 +1,7 @@
 // B5 阶段 3（候选 7）：提示里「已选目标」的单条文案下沉。
 // 战场目标优先走 battlefieldTargetLabel，其次 choiceLabels/data，符文与士气各自兜底。
 import type { Prompt } from '../../types'
-import { battlefieldTargetLabel } from '../battlefieldLabels'
+import { battlefieldTargetLabel } from '../battlefieldTargetPresentation'
 
 export type MoraleChoiceLike = { id: string; label: string; detail: string }
 
