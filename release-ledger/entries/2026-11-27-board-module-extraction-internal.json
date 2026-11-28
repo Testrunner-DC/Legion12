@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "2026-11-27-board-module-extraction-internal",
+  "date": "2026-11-27",
+  "audience": "internal",
+  "reason": "B5 结构整理：对局板 GameBoard.vue 的提示文案、排位身份、天灾状态/事件、卡牌状态文案、掷骰解析与检视器浮层逻辑下沉到 board/ 下的独立模块；纯代码位置调整，玩家可感知行为与样式均不变。",
+  "paths": [
+    "opcgpro-vue/src/l12/game/board/battleIdentity.ts",
+    "opcgpro-vue/src/l12/game/board/diceValues.ts",
+    "opcgpro-vue/src/l12/game/board/disasterEvents.ts",
+    "opcgpro-vue/src/l12/game/board/disasterState.ts",
+    "opcgpro-vue/src/l12/game/board/promptExitSummary.ts",
+    "opcgpro-vue/src/l12/game/board/promptSelectedLabel.ts",
+    "opcgpro-vue/src/l12/game/board/statusTexts.ts",
+    "opcgpro-vue/src/l12/game/board/useDisasterActions.ts",
+    "opcgpro-vue/src/l12/game/board/useInspectorFloat.ts",
+    "opcgpro-vue/src/l12/game/board/promptCopy.ts"
+  ]
+}
