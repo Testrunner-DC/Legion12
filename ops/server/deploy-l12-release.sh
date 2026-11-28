@@ -1834,18 +1834,19 @@ if printf '%s' "$runtime_proof" | node -e '
 let body="";process.stdin.on("data",chunk=>body+=chunk);process.stdin.on("end",()=>{
   try { const proof=JSON.parse(body);
     const stages=["path_guard","backup_hash_before","database_hash_before","snapshot_stream","sqlite_platform","sqlite_matches","database_hash_after","backup_hash_after"];
+    const budget=Number(process.argv[2]);
     if(proof.schema!==1||proof.verified!==true||proof.databases!==2||proof.sqliteQuickCheck!=="ok"
       ||proof.schemaAnchorsVerified!==true||proof.latestDatabaseAndWalEqualBackup!==true
       ||proof.persistentFactMutations!==0||proof.checkpointOrRepairPerformed!==false
       ||proof.backupSha256!==process.argv[1]
       ||!/^[a-f0-9]{64}$/.test(proof.databaseWalFingerprintSha256||"")
       ||!Number.isInteger(proof.emptyWalPresenceTransitions)||proof.emptyWalPresenceTransitions<0||proof.emptyWalPresenceTransitions>2
-      ||!Number.isFinite(proof.elapsedMilliseconds)||proof.elapsedMilliseconds<0||proof.elapsedMilliseconds>runtime_proof_limit_ms
+      ||!Number.isFinite(proof.elapsedMilliseconds)||proof.elapsedMilliseconds<0||proof.elapsedMilliseconds>budget
       ||!Array.isArray(proof.stageTimings)||proof.stageTimings.length!==stages.length
       ||proof.stageTimings.some((item,index)=>item.stage!==stages[index]
-        ||!Number.isFinite(item.elapsedMilliseconds)||item.elapsedMilliseconds<0||item.elapsedMilliseconds>runtime_proof_limit_ms)) process.exit(2);
+        ||!Number.isFinite(item.elapsedMilliseconds)||item.elapsedMilliseconds<0||item.elapsedMilliseconds>budget)) process.exit(2);
   } catch { process.exit(2); }
-});' "$runtime_backup_sha256"; then
+});' "$runtime_backup_sha256" "$runtime_proof_limit_ms"; then
   runtime_proof_failure_code=""
 else
   fail "停服校验成功合同无效，拒绝切换版本"
