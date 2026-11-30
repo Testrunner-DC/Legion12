@@ -814,6 +814,22 @@ public sealed partial class L12PlatformStore
     }
 
     /// <summary>最强主宰发放规则的赛季匹配：赛季留空表示对每个赛季都生效（长期配置）。</summary>
+    /// <summary>某赛季结算发过异画的账号，用于开季推送通知。</summary>
+    internal IReadOnlyList<string> SeasonAwardAlternateArtAccountIds(string seasonId)
+    {
+        lock (_gate)
+        {
+            var prefix = seasonId + ":";
+            return _data.AlternateArtGrants
+                .Where(row => row.RevokedAt is null
+                    && (row.SourceKind == "season-final" && SeasonIdsEqual(row.SourceReference, seasonId)
+                        || row.SourceKind == "master-champion-season-final"
+                        && (row.SourceReference?.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ?? false)))
+                .Select(row => row.AccountId)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+    }
+
     private static bool MasterChampionRuleAppliesToSeason(AlternateArtAwardRuleRow rule, string seasonId)
         => string.IsNullOrWhiteSpace(rule.SeasonId) || SeasonIdsEqual(rule.SeasonId, seasonId);
 
@@ -829,19 +845,22 @@ public sealed partial class L12PlatformStore
     }
 
     private void ApplySeasonFinalAlternateArtAwardsLocked(string accountId, string seasonId, int tierIndex,
-        IReadOnlyDictionary<string, L12AlternateArtView>? definitions)
+        IReadOnlyDictionary<string, L12AlternateArtView>? definitions, string seasonName = "")
     {
         var rules = _data.AlternateArtAwardRules.Where(row => row.Active && row.Kind == "season-final"
                      && SeasonIdsEqual(row.SeasonId, seasonId)
                      && tierIndex >= row.MinimumTierIndex).ToArray();
+        var reason = string.IsNullOrWhiteSpace(seasonName)
+            ? "恭喜获得上赛季段位奖励" : $"恭喜在{seasonName}获得段位奖励";
         foreach (var rule in rules)
             if (IsActiveGrantableAlternateArt(rule.AlternateArtId, definitions))
-                GrantAlternateArtToAccountLocked(accountId, rule.AlternateArtId, "season-final", seasonId, "system", definitions);
+                GrantAlternateArtToAccountLocked(accountId, rule.AlternateArtId, "season-final", seasonId, "system",
+                    definitions, reason);
     }
 
     private void ApplyMasterChampionSeasonFinalAlternateArtAwardsLocked(
         IReadOnlyDictionary<string, RankedMasterRecordRow> champions, string seasonId,
-        IReadOnlyDictionary<string, L12AlternateArtView>? definitions)
+        IReadOnlyDictionary<string, L12AlternateArtView>? definitions, string seasonName = "")
     {
         var rules = _data.AlternateArtAwardRules.Where(row => row.Active && row.Kind == "master-champion-season-final"
                      && MasterChampionRuleAppliesToSeason(row, seasonId)).ToArray();
@@ -850,8 +869,14 @@ public sealed partial class L12PlatformStore
             if (!IsActiveGrantableAlternateArt(rule.AlternateArtId, definitions)) continue;
             foreach (var champion in champions.Values.Where(item => string.IsNullOrWhiteSpace(rule.MasterId)
                          || item.MasterId.Equals(rule.MasterId, StringComparison.OrdinalIgnoreCase)))
+            {
+                var masterName = _officialCards.TryGetValue(champion.MasterId, out var masterCard)
+                    && !string.IsNullOrWhiteSpace(masterCard.NameZh) ? masterCard.NameZh : "最强主宰";
+                var reason = string.IsNullOrWhiteSpace(seasonName)
+                    ? $"恭喜获得{masterName}最强称号" : $"恭喜在{seasonName}获得{masterName}最强称号";
                 GrantAlternateArtToAccountLocked(champion.AccountId, rule.AlternateArtId,
-                    "master-champion-season-final", $"{seasonId}:{champion.MasterId}", "system", definitions);
+                    "master-champion-season-final", $"{seasonId}:{champion.MasterId}", "system", definitions, reason);
+            }
         }
     }
 
@@ -892,21 +917,23 @@ public sealed partial class L12PlatformStore
 
     private AlternateArtGrantRow GrantAlternateArtToAccountLocked(string accountId, string alternateArtId,
         string sourceKind, string sourceReference, string grantedByAccountId,
-        IReadOnlyDictionary<string, L12AlternateArtView>? definitions = null)
+        IReadOnlyDictionary<string, L12AlternateArtView>? definitions = null, string? recipientReason = null)
     {
         var art = RequireGrantableAlternateArtLocked(alternateArtId, definitions);
         var row = _data.AlternateArtGrants.FirstOrDefault(item => item.AccountId == accountId && item.AlternateArtId == art.Id
             && item.RevokedAt is null && string.Equals(item.SourceKind, sourceKind, StringComparison.OrdinalIgnoreCase)
             && string.Equals(item.SourceReference, sourceReference, StringComparison.Ordinal));
         if (row is not null) return row;
-        return CreateAlternateArtGrantLocked(accountId, art.Id, sourceKind, sourceReference, grantedByAccountId);
+        return CreateAlternateArtGrantLocked(accountId, art.Id, sourceKind, sourceReference, grantedByAccountId,
+            recipientReason);
     }
 
     private AlternateArtGrantRow CreateAlternateArtGrantLocked(string accountId, string alternateArtId,
-        string sourceKind, string sourceReference, string grantedByAccountId)
+        string sourceKind, string sourceReference, string grantedByAccountId, string? recipientReason = null)
     {
         var row = new AlternateArtGrantRow { AccountId = accountId, AlternateArtId = alternateArtId, SourceKind = sourceKind,
-            SourceReference = sourceReference, GrantedByAccountId = grantedByAccountId };
+            SourceReference = sourceReference, GrantedByAccountId = grantedByAccountId,
+            RecipientReason = recipientReason ?? string.Empty };
         _data.AlternateArtGrants.Add(row);
         return row;
     }

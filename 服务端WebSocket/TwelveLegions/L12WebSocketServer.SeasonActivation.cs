@@ -188,6 +188,9 @@ public sealed partial class L12WebSocketServer
                 NotifyOperationsPolicyChanged();
                 NotifySeasonSummaryNotificationsChanged(
                     _platform.SeasonSummaryRecipients(result.Archive.SeasonId));
+                // 上赛季异画奖励在新赛季开始时推送，玩家无需刷新即可看到「恭喜在X赛季获得X最强称号」。
+                var awardAccounts = _platform.SeasonAwardAlternateArtAccountIds(result.Archive.SeasonId);
+                if (awardAccounts.Count > 0) NotifyAlternateArtNotificationsChanged(awardAccounts);
             }
             catch (Exception notificationError)
             {

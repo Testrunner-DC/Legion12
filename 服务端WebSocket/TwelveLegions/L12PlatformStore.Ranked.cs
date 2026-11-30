@@ -1651,7 +1651,8 @@ public sealed partial class L12PlatformStore
         foreach (var row in rows)
         {
             // 在归档前使用该赛季的最终七曜值计算门槛；重复切换同一赛季只会复用同一权益记录。
-            ApplySeasonFinalAlternateArtAwardsLocked(row.AccountId, outgoingSeasonId, TierIndex(row), alternateArtDefinitions);
+            ApplySeasonFinalAlternateArtAwardsLocked(row.AccountId, outgoingSeasonId, TierIndex(row), alternateArtDefinitions,
+                outgoingSeasonName);
             var factionRank = FactionRank(row);
             var factionTitle = FactionPlacementTitle(row, factionRank);
             var masterTitles = PlayerMasterTitles(row, champions);
@@ -1661,7 +1662,8 @@ public sealed partial class L12PlatformStore
             ArchiveRankedProfile(row, outgoingSeasonName, true, titles, factionTitle, masterTitles,
                 finalizedAt);
         }
-        ApplyMasterChampionSeasonFinalAlternateArtAwardsLocked(champions, outgoingSeasonId, alternateArtDefinitions);
+        ApplyMasterChampionSeasonFinalAlternateArtAwardsLocked(champions, outgoingSeasonId, alternateArtDefinitions,
+            outgoingSeasonName);
     }
 
     private List<SeasonFactionFinalTotalRow> FreezeFactionFinalTotalsLocked(string seasonId,
