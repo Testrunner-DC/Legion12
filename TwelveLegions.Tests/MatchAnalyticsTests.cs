@@ -435,8 +435,9 @@ public sealed class MatchAnalyticsTests
         Assert.Equal(1, latest.ReturningUsers);
         Assert.Equal(2, latest.PageViews);
         Assert.Equal(4, latest.PeakOnline);
-        Assert.Contains(report.PageViews, row => row.Path == "/cards" && row.Views == 2);
-        Assert.Contains(report.PageViews, row => row.Path == "/battle" && row.Views == 1);
+        Assert.Contains(report.PageViews, row => row.Name == "图鉴" && row.Views == 2);
+        Assert.DoesNotContain(report.PageViews, row => row.Key.Contains('/'));
+        Assert.Contains(report.PageViews, row => row.Name == "对战" && row.Views == 1);
     }
 
     [Fact]
