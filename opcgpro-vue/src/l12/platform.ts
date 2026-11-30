@@ -323,11 +323,13 @@ export interface AdminGlobalAnalyticsDay {
   date: string; dailyActiveUsers: number; weeklyActiveUsers: number; monthlyActiveUsers: number
   dailyMatches: number; weeklyMatches: number; monthlyMatches: number; averageOnline: number
   peakOnline: number; peakOnlineAt?: string | null; newUsers: number; returningUsers: number; pageViews: number
-  sampleMinutes?: number; newRegisteredUsers?: number
+  matchParticipants?: number; newRegisteredUsers?: number; sampleMinutes?: number
 }
 export interface AdminGlobalAnalyticsReport {
   fromDate: string; toDate: string; days: AdminGlobalAnalyticsDay[]
   pageViews: Array<{ path: string; views: number }>
+  retention?: Array<{ date: string; cohort: number; nextDayRetained: number; nextDayRate: number; day7Retained: number; day7Rate: number }>
+  pageViewScopeNote?: string
   timeZone?: 'UTC'
 }
 export interface AdminCommand {

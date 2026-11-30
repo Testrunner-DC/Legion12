@@ -120,6 +120,25 @@ public sealed partial class MatchRecorder
             WHERE ended_utc IS NOT NULL AND error IS NULL AND ended_utc >= $from AND ended_utc < $until
             GROUP BY substr(ended_utc,1,10);
             """, historyFrom, to.AddDays(1), cancellationToken);
+        // 每自然日的对局参与账号集合：用于「零对局占比」这类代表性指标。
+        var participants = new Dictionary<DateOnly, HashSet<string>>();
+        command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT substr(ended_utc,1,10),account_0,account_1 FROM matches
+            WHERE ended_utc IS NOT NULL AND error IS NULL AND ended_utc >= $from AND ended_utc < $until;
+            """;
+        command.Parameters.AddWithValue("$from", historyFrom.ToString("yyyy-MM-dd"));
+        command.Parameters.AddWithValue("$until", to.AddDays(1).ToString("yyyy-MM-dd"));
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                if (!DateOnly.TryParse(reader.GetString(0), out var day)) continue;
+                if (!participants.TryGetValue(day, out var set))
+                    participants[day] = set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                for (var column = 1; column <= 2; column++)
+                    if (!reader.IsDBNull(column)) { var id = reader.GetString(column).Trim(); if (id.Length > 0) set.Add(id); }
+            }
+
         var pvCounts = await ReadDailyLongsAsync(connection, """
             SELECT activity_day,SUM(views) FROM analytics_page_views
             WHERE activity_day >= $from AND activity_day < $until GROUP BY activity_day;
@@ -152,12 +171,13 @@ public sealed partial class MatchRecorder
             var newUsers = daily.Count(account => createdByDay.GetValueOrDefault(day)?.Contains(account) == true);
             var samples = online.GetValueOrDefault(day) ?? [];
             var peak = samples.OrderByDescending(sample => sample.Count).ThenBy(sample => sample.At).FirstOrDefault();
+                var dayParticipants = participants.GetValueOrDefault(day)?.Count ?? 0;
             days.Add(new L12GlobalAnalyticsDay(day.ToString("yyyy-MM-dd"), daily.Count, weekly.Count, monthly.Count,
                 SumDaily(matchCounts, day.AddDays(-0), day), SumDaily(matchCounts, day.AddDays(-6), day),
                 SumDaily(matchCounts, day.AddDays(-29), day),
                 samples.Count == 0 ? 0 : Math.Round(samples.Average(sample => sample.Count), 2),
                 peak.Count, peak.At, newUsers, Math.Max(0, daily.Count - newUsers), pvCounts.GetValueOrDefault(day),
-                samples.Count, createdByDay.GetValueOrDefault(day)?.Count ?? 0));
+                samples.Count, createdByDay.GetValueOrDefault(day)?.Count ?? 0, dayParticipants));
         }
         command = connection.CreateCommand();
         command.CommandText = """
@@ -170,7 +190,22 @@ public sealed partial class MatchRecorder
         var pages = new List<L12GlobalPageView>();
         await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
             while (await reader.ReadAsync(cancellationToken)) pages.Add(new(reader.GetString(0), reader.GetInt64(1)));
-        return new(from.ToString("yyyy-MM-dd"), to.ToString("yyyy-MM-dd"), days, pages);
+        // 留存：基于逐日活跃账号集合，次日与 7 日两个窗口；缺未来日期的自然为 0。
+        var retention = new List<L12GlobalRetentionDay>();
+        for (var day = from; day <= to; day = day.AddDays(1))
+        {
+            var cohort = activities.GetValueOrDefault(day) ?? [];
+            if (cohort.Count == 0) continue;
+            var next = activities.GetValueOrDefault(day.AddDays(1)) ?? [];
+            var day7 = activities.GetValueOrDefault(day.AddDays(7)) ?? [];
+            var nextRetained = cohort.Count(next.Contains);
+            var day7Retained = cohort.Count(day7.Contains);
+            retention.Add(new L12GlobalRetentionDay(day.ToString("yyyy-MM-dd"), cohort.Count, nextRetained,
+                cohort.Count == 0 ? 0 : Math.Round(nextRetained * 100d / cohort.Count, 1), day7Retained,
+                cohort.Count == 0 ? 0 : Math.Round(day7Retained * 100d / cohort.Count, 1)));
+        }
+        return new(from.ToString("yyyy-MM-dd"), to.ToString("yyyy-MM-dd"), days, pages, "UTC", retention,
+            "页面访问量是「页面切换次数」，不代表人数；路径已移除查询参数。");
     }
 
     private static string? NormalizeTelemetryPath(string? path)
