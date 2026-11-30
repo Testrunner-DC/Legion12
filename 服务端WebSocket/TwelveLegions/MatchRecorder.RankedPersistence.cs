@@ -462,6 +462,57 @@ public sealed partial class MatchRecorder
     internal async Task<int> CountActiveRankedRuntimesAsync()
         => await ScalarCountAsync("SELECT COUNT(*) FROM ranked_match_runtime WHERE status='active';");
 
+    /// <summary>
+    /// 赛季切换前自动排除历史隔离记录（用户 2026-11-30 裁示：这类记录不得阻塞切季）。
+    /// 不删除隔离事实，只补一条可审计的「排除」裁定，使其不再计入排位就绪。
+    /// </summary>
+    /// <summary>测试接缝：写入一条无裁定的历史隔离记录。</summary>
+    internal async Task SeedQuarantinedSettlementForTestAsync(string matchId, string reason,
+        DateTimeOffset createdAt, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenWriteConnectionAsync(cancellationToken);
+        var command = connection.CreateCommand();
+        // 隔离表对 matches 有外键，先补一条最小的已结束排位对局行。
+        command.CommandText = """
+            INSERT INTO matches(match_id,room_code,seed,player_0,player_1,deck_0,deck_1,started_utc,ended_utc,mode_id)
+            VALUES($match,'TESTROOM',0,'p0','p1','d0','d1',$utc,$utc,'ranked')
+            ON CONFLICT(match_id) DO NOTHING;
+            """;
+        command.Parameters.AddWithValue("$match", matchId);
+        command.Parameters.AddWithValue("$utc", createdAt.ToUniversalTime().ToString("O"));
+        await command.ExecuteNonQueryAsync(cancellationToken);
+        command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO ranked_recovery_quarantine(match_id,reason,created_utc)
+            VALUES($match,$reason,$utc)
+            ON CONFLICT(match_id) DO UPDATE SET reason=excluded.reason,created_utc=excluded.created_utc;
+            """;
+        command.Parameters.AddWithValue("$match", matchId);
+        command.Parameters.AddWithValue("$reason", reason);
+        command.Parameters.AddWithValue("$utc", createdAt.ToUniversalTime().ToString("O"));
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    internal async Task<int> AutoExcludeStaleQuarantinesAsync(DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenWriteConnectionAsync(cancellationToken);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
+        var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO ranked_recovery_adjudications(match_id,decision,reason,source,policy_version,decided_utc)
+            SELECT q.match_id,'excluded','赛季切换自动排除历史隔离记录','season-cutover',1,$utc
+            FROM ranked_recovery_quarantine q
+            WHERE NOT EXISTS(SELECT 1 FROM ranked_recovery_adjudications a WHERE a.match_id=q.match_id)
+            ON CONFLICT(match_id) DO NOTHING;
+            """;
+        command.Parameters.AddWithValue("$utc", now.ToUniversalTime().ToString("O"));
+        var affected = await command.ExecuteNonQueryAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return affected;
+    }
+
     internal async Task<L12RankedSeasonCutoverReadiness> RankedSeasonCutoverReadinessAsync(string seasonId)
     {
         await using var connection = new SqliteConnection(_connectionString);

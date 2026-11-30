@@ -441,6 +441,30 @@ public sealed class MatchAnalyticsTests
     }
 
     [Fact]
+    public async Task SeasonCutoverAutoExcludesStaleQuarantinesWithoutDeletingThem()
+    {
+        var directory = TestDirectory("cutover-quarantine");
+        var path = Path.Combine(directory, "matches.db");
+        var now = new DateTimeOffset(2026, 9, 30, 15, 0, 0, TimeSpan.Zero);
+        await using var recorder = new MatchRecorder(path, () => now);
+        await recorder.InitializeAsync();
+        await recorder.RecordSiteActivityAsync("player-a", "/game", 1);
+        // 直接写入一条「无裁定」的历史隔离记录，模拟排位命令重放校验失败的旧对局。
+        await recorder.SeedQuarantinedSettlementForTestAsync("stale-match", "排位恢复不兼容：排位命令重放校验失败：291", now.AddDays(-14));
+
+        var before = await recorder.RankedSeasonCutoverReadinessAsync("T02");
+        Assert.Equal(1, before.QuarantinedSettlements);
+        Assert.False(before.Ready);
+
+        var excluded = await recorder.AutoExcludeStaleQuarantinesAsync(now);
+        Assert.Equal(1, excluded);
+
+        var after = await recorder.RankedSeasonCutoverReadinessAsync("T02");
+        Assert.Equal(0, after.QuarantinedSettlements);
+        Assert.True(after.Ready);
+    }
+
+    [Fact]
     public async Task CardAnalyticsFiltersEveryAdvertisedSliceAndOnlyReturnsCompletedRecentMatches()
     {
         var directory = TestDirectory("all-slices");

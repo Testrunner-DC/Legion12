@@ -98,6 +98,10 @@ public sealed partial class L12RoomManager
         {
             var seasonId = CaptureOperationsPolicy().Season.Id;
             await DrainRankedSettlementOutboxAsync(includeApplied: true);
+            // 用户 2026-11-30 裁示：历史隔离记录不得阻塞赛季切换，切换前自动排除（有裁定记录、不删隔离事实）。
+            var autoExcluded = await _recorder.AutoExcludeStaleQuarantinesAsync(_utcNow());
+            if (autoExcluded > 0)
+                L12Log.Info("ranked-cutover", $"赛季切换自动排除 {autoExcluded} 条历史隔离记录");
             _ = await CaptureRankedSeasonCutoverReadinessAsync(seasonId);
             if (RankedSeasonCutoverFinalCheckInjector is not null)
                 await RankedSeasonCutoverFinalCheckInjector();
