@@ -187,9 +187,16 @@ public sealed partial class MatchRecorder
             """;
         command.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd"));
         command.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd"));
-        var pages = new List<L12GlobalPageView>();
+        // 子页面浏览量归并到「主要页面」，玩家看到的是页面名称而不是地址。
+        var pageTotals = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
-            while (await reader.ReadAsync(cancellationToken)) pages.Add(new(reader.GetString(0), reader.GetInt64(1)));
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                var key = PrimaryPageKey(reader.GetString(0));
+                pageTotals[key] = pageTotals.GetValueOrDefault(key) + reader.GetInt64(1);
+            }
+        var pages = pageTotals.OrderByDescending(pair => pair.Value).ThenBy(pair => pair.Key, StringComparer.Ordinal)
+            .Select(pair => new L12GlobalPageView(pair.Key, PrimaryPageName(pair.Key), pair.Value)).ToList();
         // 留存：基于逐日活跃账号集合，次日与 7 日两个窗口；缺未来日期的自然为 0。
         var retention = new List<L12GlobalRetentionDay>();
         for (var day = from; day <= to; day = day.AddDays(1))
@@ -207,6 +214,43 @@ public sealed partial class MatchRecorder
         return new(from.ToString("yyyy-MM-dd"), to.ToString("yyyy-MM-dd"), days, pages, "UTC", retention,
             "页面访问量是「页面切换次数」，不代表人数；路径已移除查询参数。");
     }
+
+    /// <summary>把路径归并到主要页面键：子页面计入所属主页面。</summary>
+    private static string PrimaryPageKey(string path)
+    {
+        var value = (path ?? string.Empty).Trim();
+        if (value.Length == 0 || value == "/") return "home";
+        var segment = value.TrimStart('/').Split('/', '?', '#')[0].ToLowerInvariant();
+        return segment switch
+        {
+            "" => "home",
+            "news" => "news",
+            "cards" => "cards",
+            "decks" => "decks",
+            "battle" or "game" or "rooms" => "battle",
+            "tournaments" or "tournament" => "tournaments",
+            "replays" or "replay" => "replays",
+            "me" or "profile" or "accounts" => "account",
+            "rules" => "rules",
+            "admin" => "admin",
+            _ => "other",
+        };
+    }
+
+    private static string PrimaryPageName(string key) => key switch
+    {
+        "home" => "主页",
+        "news" => "资讯",
+        "cards" => "图鉴",
+        "decks" => "牌库",
+        "battle" => "对战",
+        "tournaments" => "赛事",
+        "replays" => "对局记录",
+        "account" => "我的账号",
+        "rules" => "规则",
+        "admin" => "后台管理",
+        _ => "其他",
+    };
 
     private static string? NormalizeTelemetryPath(string? path)
     {

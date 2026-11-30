@@ -327,7 +327,7 @@ export interface AdminGlobalAnalyticsDay {
 }
 export interface AdminGlobalAnalyticsReport {
   fromDate: string; toDate: string; days: AdminGlobalAnalyticsDay[]
-  pageViews: Array<{ path: string; views: number }>
+  pageViews: Array<{ key?: string; name?: string; path?: string; views: number }>
   retention?: Array<{ date: string; cohort: number; nextDayRetained: number; nextDayRate: number; day7Retained: number; day7Rate: number }>
   pageViewScopeNote?: string
   timeZone?: 'UTC'

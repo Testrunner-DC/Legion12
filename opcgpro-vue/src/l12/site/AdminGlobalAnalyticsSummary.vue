@@ -34,6 +34,34 @@ const trendMetrics: Array<{ key: TrendMetricKey; label: string; unit: string }> 
   { key: 'returningUsers', label: '回访用户', unit: '人' },
   { key: 'pageViews', label: 'PV', unit: '次' },
 ]
+// 代表性指标：人均对局、只看不打、留存与回访，均取所选区间内最后一个有活跃数据的自然日。
+const insightDay = computed(() => {
+  const days = report.value?.days ?? []
+  for (let index = days.length - 1; index >= 0; index -= 1) if (days[index].dailyActiveUsers > 0) return days[index]
+  return latest.value ?? null
+})
+const insight = computed(() => {
+  const day = insightDay.value
+  if (!day) return null
+  const participants = day.matchParticipants ?? 0
+  const dau = day.dailyActiveUsers || 0
+  return {
+    matchesPerUser: dau > 0 ? day.dailyMatches / dau : null,
+    bystanderRate: dau > 0 ? Math.max(0, dau - participants) * 100 / dau : null,
+    participants,
+    returningShare: (day.newUsers + day.returningUsers) > 0
+      ? day.returningUsers * 100 / (day.newUsers + day.returningUsers) : null,
+    newRegistered: day.newRegisteredUsers ?? 0,
+  }
+})
+const retentionRow = computed(() => {
+  const rows = report.value?.retention ?? []
+  for (let index = rows.length - 1; index >= 0; index -= 1) if (rows[index].cohort > 0) return rows[index]
+  return rows.at(-1) ?? null
+})
+function percent(value?: number | null) {
+  return value == null || !Number.isFinite(value) ? '—' : `${value.toFixed(1)}%`
+}
 const selectedMetric = computed(() => trendMetrics.find(metric => metric.key === trendMetric.value)!)
 const trendPoints = computed(() => (report.value?.days ?? []).map(day => {
   const raw = day[trendMetric.value]
@@ -86,6 +114,8 @@ onMounted(load)
       <article title="以对局结束日计数，仅含正常结束且无错误的对局"><small>日 / 周 / 月对局</small><b>{{ latest.dailyMatches }} / {{ latest.weeklyMatches }} / {{ latest.monthlyMatches }}</b><span>当日 / 近 7 日 / 近 30 日</span></article>
       <article title="均值只包括已采样分钟的峰值，不是全天时间加权平均，未采样分钟不补零"><small>采样分钟峰值均值 / 最高在线</small><b>{{ number(latest.averageOnline) }} / {{ latest.peakOnline }}</b><span>采样覆盖：{{ sampleCoverage(latest) }}</span><span>峰值时刻：{{ dateTime(latest.peakOnlineAt) }}</span></article>
       <article title="新增活跃是当日注册且当日有活动的账号；新增注册按当前账号表统计，包括未活跃者，不含已删除账号"><small>新增活跃 / 回访 / PV</small><b>{{ latest.newUsers }} / {{ latest.returningUsers }} / {{ latest.pageViews }}</b><span>新增注册（当前账号表）：{{ number(latest.newRegisteredUsers) }}；账号活动与页面访问分别计数</span></article>
+      <article v-if="insight" title="人均对局＝当日对局÷日活；零对局占比＝当日活跃但未完成任何对局的玩家比例"><small>代表性指标 · 参与深度</small><b>{{ number(insight.matchesPerUser) }} / {{ percent(insight.bystanderRate) }}</b><span>人均对局 / 零对局占比（{{ insight.participants }} 人打过）</span><span>当日新注册：{{ number(insight.newRegistered) }}；回访占比：{{ percent(insight.returningShare) }}</span></article>
+      <article v-if="retentionRow" title="基于逐日活跃账号集合计算；样本为当日活跃账号，回流为第 2 天 / 第 7 天仍活跃的账号"><small>代表性指标 · 留存</small><b>{{ percent(retentionRow.nextDayRate) }} / {{ percent(retentionRow.day7Rate) }}</b><span>次日留存 / 7 日留存（样本 {{ retentionRow.cohort }} 人）</span><span>回流人数：{{ retentionRow.nextDayRetained }} / {{ retentionRow.day7Retained }}</span></article>
     </div>
     <p v-else class="state empty">所选日期没有逐日样本。</p>
     <section v-if="report" class="trend-panel">
