@@ -355,6 +355,9 @@ function movementFromEvent(event: ActionEvent, cardIndex: number, fromRect: Anch
     const revealed = (event.cards ?? []).find(card => !isMovementCardConcealed(event, card))
     if (!revealed) return null
     from = textSource(event.text); to = 'hand'; label = '加入手牌'
+  } else if (event.type === 'library') {
+    // 牌被放回牌库底部/顶部（如〈李牧〉）此前也是瞬间消失。
+    from = sourceZone('field'); to = 'library'; label = '返回牌库'
   } else if (event.type === 'replacement') {
     // 规则替代离场（"以任何形式离场，改为置入所有者墓地"）此前也是瞬间消失。
     from = sourceZone('field'); to = 'graveyard'; label = '规则替代'

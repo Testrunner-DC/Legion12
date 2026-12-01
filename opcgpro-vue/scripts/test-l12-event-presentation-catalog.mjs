@@ -31,7 +31,7 @@ const clientOnly = new Set(['effect-result', 'effect-announced', 'search'])
 const missing = [...serverTypes].filter(type => !catalog.has(type)).sort()
 assert.deepEqual(missing, [], '这些服务端事件类型还没在 eventPresentationCatalog 里表态：' + missing.join(', '))
 
-const channels = new Set(['zone-movement', 'draw-flight', 'combat-motion', 'dice', 'public-reveal', 'board-state', 'log-only'])
+const channels = new Set(['zone-movement', 'draw-flight', 'deck-pulse', 'combat-motion', 'dice', 'public-reveal', 'board-state', 'log-only'])
 assert.deepEqual(entries.filter(([, channel]) => !channels.has(channel)).map(([type]) => type), [], '台账里出现了未知通道')
 
 const orphan = entries.filter(([type]) => !serverTypes.has(type) && !clientOnly.has(type)).map(([type]) => type)
@@ -43,6 +43,9 @@ const unimplemented = entries.filter(([, channel]) => channel === 'zone-movement
   .filter(type => !zoneSource.includes("event.type === '" + type + "'"))
 assert.deepEqual(unimplemented, [], '标为位移通道但位移层没有实现：' + unimplemented.join(', '))
 
+const pulseLayer = fs.readFileSync(path.join(front, 'src/l12/game/DeckPulseLayer.vue'), 'utf8')
+assert.ok(pulseLayer.includes("event.type !== 'shuffle' && event.type !== 'reorder'"), '牌库脉冲层只处理洗切/重排')
+assert.ok(!/cardId|imageUrl/.test(pulseLayer), '牌库脉冲层不得读取任何牌面身份')
 const drawLayer = fs.readFileSync(path.join(front, 'src/l12/game/DrawFlightLayer.vue'), 'utf8')
 assert.ok(drawLayer.includes("event.type !== 'draw'"), '抽牌专用图层必须只处理 draw 事件')
 assert.ok(!zoneSource.includes("event.type === 'draw'"), '抽牌不得再回到单槽位移层，否则连抽会串行')

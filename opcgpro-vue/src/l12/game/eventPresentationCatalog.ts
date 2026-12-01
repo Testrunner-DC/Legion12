@@ -2,10 +2,10 @@
 // 事件类型在服务端是自由字符串，没有枚举也没有契约，"新事件忘了做演出"因此会反复发生。
 // 这张表把每个已知类型的呈现通道显式记下来；新增类型若没在这里表态，
 // scripts/test-l12-event-presentation-catalog.mjs 会失败，从而把"漏展示"逼成一次显式决定。
-// 通道含义：zone-movement 位移层 / draw-flight 抽牌专用并行图层 / combat-motion 战斗动作层 / dice 骰子层 /
+// 通道含义：zone-movement 位移层 / draw-flight 抽牌专用并行图层 / deck-pulse 牌库顺序变化脉冲 / combat-motion 战斗动作层 / dice 骰子层 /
 // public-reveal 公开展示浮层 / board-state 由权威状态重绘呈现 / log-only 仅战报记录。
 
-export type PresentationChannel = 'zone-movement' | 'draw-flight' | 'combat-motion' | 'dice' | 'public-reveal' | 'board-state' | 'log-only'
+export type PresentationChannel = 'zone-movement' | 'draw-flight' | 'deck-pulse' | 'combat-motion' | 'dice' | 'public-reveal' | 'board-state' | 'log-only'
 
 export const EVENT_PRESENTATION_CATALOG: Readonly<Record<string, PresentationChannel>> = {
   'ability-cancelled': 'log-only',
@@ -66,7 +66,7 @@ export const EVENT_PRESENTATION_CATALOG: Readonly<Record<string, PresentationCha
   'invalid-state': 'log-only',
   'kill-source': 'board-state',
   'leave': 'zone-movement',
-  'library': 'board-state',
+  'library': 'zone-movement',
   'library-orientation': 'log-only',
   'match-created': 'log-only',
   'mill': 'zone-movement',
@@ -83,7 +83,7 @@ export const EVENT_PRESENTATION_CATALOG: Readonly<Record<string, PresentationCha
   'promotion': 'board-state',
   'promotion-stack-leave': 'board-state',
   'put': 'zone-movement',
-  'reorder': 'board-state',
+  'reorder': 'deck-pulse',
   'replacement': 'zone-movement',
   'replacement-transaction': 'log-only',
   'response': 'log-only',
@@ -93,7 +93,7 @@ export const EVENT_PRESENTATION_CATALOG: Readonly<Record<string, PresentationCha
   'search': 'public-reveal',
   'setup': 'board-state',
   'setup-timeout': 'log-only',
-  'shuffle': 'board-state',
+  'shuffle': 'deck-pulse',
   'special-victory': 'board-state',
   'stack-deferred': 'log-only',
   'stack-open': 'log-only',

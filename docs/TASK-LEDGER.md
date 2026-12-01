@@ -1,5 +1,15 @@
 # 十二军团任务台账
 
+## 2026-12-01 批次十四：牌库顺序变化可见 + 牌被放回牌库补位移
+
+- **缺口**：`shuffle`（洗切）与 `reorder`（放回顶部/底部重排）此前**完全没有反馈**——牌库张数不变、盘面不动，玩家不知道顺序已经变了。`library` 事件（如〈李牧〉把牌放回牌库底）也是瞬间消失。
+- **改动**：
+  - 新增 `src/l12/game/DeckPulseLayer.vue`：对 `shuffle`/`reorder` 在对应玩家的牌库堆上叠一圈脉冲 +「洗切牌库 / 重新排序」文字；`playerIndex` 为 `null`（如天灾牌库洗切）时取第一个牌库锚点。不读任何牌面身份，不改真实 DOM 结构，锚点缺失就不播。
+  - `movementFromEvent` 增加 `library` 分支（`field → library`，标签"返回牌库"）。
+  - `eventPresentationCatalog`：`library` 改判 `zone-movement`，`shuffle`/`reorder` 归入新通道 `deck-pulse`；覆盖守卫增加两条反例（脉冲层只处理这两类、不得读取 `cardId`/`imageUrl`）。
+- 验证：`vue-tsc --noEmit` 0、台账契约 95/92、浮标契约 24 项、`check-motion-contracts` 50/50、`check-ui-contracts` 366、`check-l12-readable-fonts`、`Batch` 门禁。
+- 未做（如实）：① 未部署（测试服仍 `2c8c443c`）；② 天灾牌库洗切（`playerIndex=null`）只脉冲一个锚点，主牌库与天灾牌的区分没有做；③ 旋转竖屏同样是"路径正确、元素不跟转"。
+
 ## 2026-12-01 测试服二次部署：2c8c443c 已上线
 
 - Release exit 0（发布包 `artifacts/deploy/2c8c443c…/l12-release-2c8c443c….json`）→ `deploy-l12-testrun.ps1` exit 0；测试服 `7d69dbe4` → **`2c8c443c`**。
