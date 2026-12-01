@@ -32,6 +32,12 @@ check(playerMat.includes('html[data-l12-animation="off"]'), 'PlayerMat 必须以
 
 const zone = read('src/l12/game/ZoneMovementPresentationLayer.vue')
 const drawLayer = read('src/l12/game/DrawFlightLayer.vue')
+const pulseLayer = read('src/l12/game/DeckPulseLayer.vue')
+for (const [name, source] of [['TroopsDeltaFloats', troops], ['DrawFlightLayer', drawLayer], ['DeckPulseLayer', pulseLayer]]) {
+  check(source.includes('let cursor = -1'), name + ' 必须用 -1 表示"未建立基线"')
+  check(source.includes('if (cursor < 0)'), name + ' 首次挂载必须先取基线，不得补播 recentEvents 里的历史事件')
+  check(!/cursor = 0\b/.test(source), name + ' 不得把 cursor 初始化成 0（会把历史事件补播）')
+}
 check(drawLayer.includes("event.type !== 'draw'"), '抽牌必须由专用并行图层处理')
 check(!zone.includes("event.type === 'draw'"), '抽牌不得回到单槽位移层（会让连抽串行）')
 check(drawLayer.includes('data-ui-contract="draw-flight-back"'), '抽牌飞行必须保留契约属性')

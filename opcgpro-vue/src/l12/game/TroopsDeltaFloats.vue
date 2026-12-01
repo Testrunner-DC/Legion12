@@ -10,7 +10,9 @@ const props = defineProps<{ events: ActionEvent[]; matchId?: string | null; paus
 type FloatItem = { key: string; x: number; y: number; delta: number }
 const floats = ref<FloatItem[]>([])
 const timers = new Set<ReturnType<typeof setTimeout>>()
-let cursor = 0
+// -1 表示"还没建立基线"：首次挂载（例如中途刷新）时 recentEvents 里带着历史事件，
+// 若把 cursor 当作 0 就会把 128 条历史一次性补播成一片浮标。首次先取最大序号当基线。
+let cursor = -1
 let serial = 0
 
 // 同 PlayerMat：跟随全局动画缩放，只读 CSS 变量，不 import 设置模块。
@@ -33,12 +35,16 @@ function targetElement(instanceId: string) {
 }
 
 watch(() => props.matchId, () => {
-  cursor = 0
+  cursor = -1
   clearFloats()
 })
 
 watch(() => props.events, events => {
   if (!events?.length) return
+  if (cursor < 0) {
+    cursor = Math.max(...events.map(event => event.sequence))
+    return
+  }
   const fresh = events
     .filter(event => event.sequence > cursor)
     .sort((left, right) => left.sequence - right.sequence)

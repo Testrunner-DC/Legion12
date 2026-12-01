@@ -11,7 +11,8 @@ type Pulse = { key: string; x: number; y: number; size: number; label: string }
 
 const pulses = ref<Pulse[]>([])
 const timers = new Set<ReturnType<typeof setTimeout>>()
-let cursor = 0
+// 同上：-1 = 未建立基线，避免中途挂载时把历史洗切一次性补播。
+let cursor = -1
 let serial = 0
 
 function scale() {
@@ -34,12 +35,16 @@ function clearPulses() {
 }
 
 watch(() => props.matchId, () => {
-  cursor = 0
+  cursor = -1
   clearPulses()
 })
 
 watch(() => props.events, events => {
   if (!events?.length) return
+  if (cursor < 0) {
+    cursor = Math.max(...events.map(event => event.sequence))
+    return
+  }
   const fresh = events
     .filter(event => event.sequence > cursor)
     .sort((left, right) => left.sequence - right.sequence)
