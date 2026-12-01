@@ -1,5 +1,13 @@
 # 十二军团任务台账
 
+## 2026-12-01 测试服二次部署：2c8c443c 已上线
+
+- Release exit 0（发布包 `artifacts/deploy/2c8c443c…/l12-release-2c8c443c….json`）→ `deploy-l12-testrun.ps1` exit 0；测试服 `7d69dbe4` → **`2c8c443c`**。
+- 公网核验：`https://legion-12.com/testrun/health` → 200 / 312 ms / `version=2c8c443c` / `maintenance=false` / `cards=324`；部署脚本自身也过了本机+公网 HTTP 与匿名 WS 校验。
+- 存储：结束后清理 released **385,803,282 B**（1,689,509,648 → 1,303,706,366）；删除已校验的旧 release `25177bac…`，保留当前版与上一版可回退；消费的 incoming 包已删，两份未证明旧 incoming 仍保留。
+- 本批上线内容：抽牌专用并行图层（EFF-03 收口）、`counter-displaced`/`counter-replaced` 位移、`replacement` 位移、事件→演出台账 `draw-flight` 通道、MOV-06 浮标缩放、符文浮标。
+- **未做（如实）**：① 正式服未动（仍 `46238ba9`）；② 未做真人/浏览器观感验收（需要测试账号会话）；③ 旋转竖屏下飞行卡背朝向未跟随旋转，属观感细节，待 D5 一并核对（已写进计划文档 §21）。
+
 ## 2026-12-01 批次十三：规则替代离场补位移 + EFF-11 设计说明留档
 
 - **改动**：`movementFromEvent` 增加 `replacement` 分支（`field → graveyard`，标签"规则替代"）。服务端在 `L12GameEngine.cs:2216` 对"以任何形式离场改为置入所有者墓地"的卡发该事件并带卡牌身份，此前这张卡是瞬间消失。`eventPresentationCatalog` 相应由 `board-state` 改判 `zone-movement`。
