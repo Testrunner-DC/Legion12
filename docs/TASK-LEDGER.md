@@ -1,5 +1,13 @@
 # 十二军团任务台账
 
+## 2026-12-01 测试服三次部署：c1942613 已上线（含牌库脉冲、基线修复、台账实现校验）
+
+- Release exit 0（发布包 `artifacts/deploy/c1942613…/l12-release-c1942613….json`）→ `deploy-l12-testrun.ps1` exit 0；测试服 `2c8c443c` → **`c1942613`**。
+- 公网核验：`https://legion-12.com/testrun/health` → 200 / 425 ms / `version=c1942613d` / `maintenance=false`。
+- 存储：清理 released **384,977,522 B**（1,693,357,395 → 1,308,379,873）；删除已校验旧 release `7d69dbe4…`，保留当前版与上一版 `2c8c443c` 可回退。
+- 本批上线：牌库洗切/重排脉冲（`DeckPulseLayer`）、牌被放回牌库位移（`library`）、**中途挂载补播历史事件的缺陷修复**（三层 `cursor=-1` 基线）、台账契约"有表态→有实现"升级。
+- **未做（如实）**：① 正式服未动（仍 `46238ba9`）；② 无测试账号，未做真人观感验收；③ NET-06 只做了只读分析（`L12RecentEventWindowDelta` 已存在，前提部分过期；`measure-terminal-wire-fields.mjs` 需要已验收 release + 干净树才能测），本批未改任何传输代码。
+
 ## 2026-12-01 批次十六：台账契约从"有表态"升级为"有实现"
 
 - **问题**：`eventPresentationCatalog` 之前只校验"每个服务端事件类型都表态了"和"zone-movement 类型在位移层有分支"。但 `draw-flight`/`deck-pulse`/`combat-motion` 三个通道是**没有实现校验**的——把某个类型改判成 `draw-flight` 而不写代码，契约照样绿，台账就成了空头支票。
