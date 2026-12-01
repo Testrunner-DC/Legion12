@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+
+// EFF-07 守卫：事件类型是自由字符串，"新事件忘了做演出"会反复发生。
+// 这里把服务端实际发射的类型与前端决策台账对账：新增类型若没在台账里表态就失败，
+// 从而把"漏展示"变成一次必须显式做出的决定，而不是靠玩家投诉发现。
+
+const front = path.resolve(import.meta.dirname, '..')
+const repo = path.resolve(front, '..')
+const serverRoot = path.join(repo, '服务端WebSocket', 'TwelveLegions')
+const catalogPath = path.join(front, 'src/l12/game/eventPresentationCatalog.ts')
+
+const serverTypes = new Set()
+const patterns = [/AddEvent\(\s*"([a-z0-9-]+)"/g, /AddPlayerLogEvent\(\s*"([a-z0-9-]+)"/g, /eventType"\s*,\s*"([a-z0-9-]+)"/g]
+for (const file of fs.readdirSync(serverRoot).filter(name => name.endsWith('.cs'))) {
+  const source = fs.readFileSync(path.join(serverRoot, file), 'utf8')
+  for (const pattern of patterns) {
+    let match
+    while ((match = pattern.exec(source))) serverTypes.add(match[1])
+  }
+}
+assert.ok(serverTypes.size > 50, '服务端事件类型提取失败：只找到 ' + serverTypes.size + ' 个')
+
+const catalogSource = fs.readFileSync(catalogPath, 'utf8')
+const entries = [...catalogSource.matchAll(/^\s*'([a-z0-9-]+)':\s*'([a-z-]+)',/gm)].map(match => [match[1], match[2]])
+assert.ok(entries.length > 50, '台账条目解析失败：只读到 ' + entries.length + ' 条')
+const catalog = new Map(entries)
+
+const clientOnly = new Set(['effect-result', 'effect-announced', 'search'])
+const missing = [...serverTypes].filter(type => !catalog.has(type)).sort()
+assert.deepEqual(missing, [], '这些服务端事件类型还没在 eventPresentationCatalog 里表态：' + missing.join(', '))
+
+const channels = new Set(['zone-movement', 'combat-motion', 'dice', 'public-reveal', 'board-state', 'log-only'])
+assert.deepEqual(entries.filter(([, channel]) => !channels.has(channel)).map(([type]) => type), [], '台账里出现了未知通道')
+
+const orphan = entries.filter(([type]) => !serverTypes.has(type) && !clientOnly.has(type)).map(([type]) => type)
+assert.deepEqual(orphan, [], '台账里有服务端已不再发射的类型（应删掉或改为 client-only）：' + orphan.join(', '))
+
+const zoneSource = fs.readFileSync(path.join(front, 'src/l12/game/ZoneMovementPresentationLayer.vue'), 'utf8')
+const unimplemented = entries.filter(([, channel]) => channel === 'zone-movement')
+  .map(([type]) => type)
+  .filter(type => !zoneSource.includes("event.type === '" + type + "'"))
+assert.deepEqual(unimplemented, [], '标为位移通道但位移层没有实现：' + unimplemented.join(', '))
+
+console.log('L12 event presentation catalog passed: ' + entries.length + ' entries covering '
+  + serverTypes.size + ' server event types, no unstated type')

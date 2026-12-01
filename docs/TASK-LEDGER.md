@@ -1,5 +1,14 @@
 # 十二军团任务台账
 
+## 2026-12-01 批次八：建立"事件 → 演出通道"决策台账并接进门禁（EFF-07）
+
+- **问题**：事件类型在服务端是**自由字符串**（本次实测 92 个，来自 `AddEvent("…")` / `AddPlayerLogEvent("…")` / `("eventType","…")`），没有枚举也没有契约，所以"新增事件忘了做演出"必然复发——这正是本日补的四类演出能被发现、但下一批又会漏的结构性原因。
+- **改动**：新增 `opcgpro-vue/src/l12/game/eventPresentationCatalog.ts`（**95 条**：92 个服务端类型 + 3 个客户端类型 `effect-result`/`effect-announced`/`search`），每个类型显式声明通道：`zone-movement` / `combat-motion` / `dice` / `public-reveal` / `board-state` / `log-only`。
+- **守卫**：新增 `scripts/test-l12-event-presentation-catalog.mjs` 并接入 `npm run check:ui-contracts` 链尾。四条断言：① 服务端每个类型都必须在台账表态（**新增类型未表态即失败**）；② 通道值必须合法；③ 台账不得留服务端已不发射的类型；④ 标为 `zone-movement` 的类型必须在位移层真的有分支。当前 95 条 / 92 个服务端类型全覆盖。
+- **这条守卫的性质**：它不判断"某个通道选得对不对"（那是产品判断），只强制"每个类型都必须被显式决定一次"。以后新增事件的人会先被门禁拦下，而不是等玩家报"看不到"。
+- 验证：`vue-tsc --noEmit` 0、两个新脚本均通过（21 项 + 95 条覆盖）、`Batch` 门禁。
+- 未做（如实）：① 台账通道是**现状归档**，其中 `board-state`/`log-only` 里仍有该补演出的类型（例如 `morale`/`runes`/`cost` 的具体浮标尚未做）；② 未在运行时消费该台账（当前只做门禁与文档）；③ 未部署（测试服仍 `7d69dbe4`，本批无运行时改动）。
+
 ## 2026-12-01 批次七：给本日演出改动补上回归守卫（21 项源码契约）
 
 - **新增** `opcgpro-vue/scripts/test-l12-delta-feedback-contracts.mjs`，并接入 `npm run check:ui-contracts` 链尾（因此 Batch 门禁永久覆盖）。守卫的四类行为：
