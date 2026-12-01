@@ -1,5 +1,13 @@
 # 十二军团任务台账
 
+## 2026-12-02 流程固化：正式部署与解除维护共用同一把管理员令牌，写进部署标准
+
+- **触发**：本会话第一次正式部署时因为"没有管理员会话令牌"停摆，把用户已经提供的凭据来源（`artifacts/deploy-credentials.json`）当成了需要重新索要的东西。这是流程缺口，不是权限缺口。
+- **代码/工具**：新增 `ops/windows/End-L12ImmediateMaintenance.ps1`（`-DryRun` 只读）：按与 `deploy-l12-production.ps1` **相同**的来源顺序取凭据（env `L12_DEPLOY_ADMIN_USERNAME`/`L12_DEPLOY_ADMIN_PASSWORD` → `-CredentialFile`，支持 username+password 或已铸造 token），登录后读 `expectedVersion`、带 `Idempotency-Key` 调 `POST /api/admin/operations/server/maintenance/end`，最后复核 `/health` 的 `maintenance=false`。实测 `-DryRun`：读到运营配置 190、即时维护 False、按"已开放"退出 0。
+- **文档**：`docs/DEPLOY-HK.md` 的「部署标准：四步完成」下新增小节，明确：唯一入口是 `deploy-l12-production.ps1`（直接调 `deploy-l12.ps1` 会被拒）；凭据来源顺序；令牌是普通管理员会话令牌（`role=admin` 即够，不需要第二审批人）；解除维护用同一把钥匙；**先按来源取、不要因缺 token 停下询问**，只有三种来源都不存在才是真阻塞。
+- **AGENTS.md**：在「Deployment authorization and compact execution」补一条同义规则，避免下一任 primary 再次踩同一个坑。
+- 未做（如实）：没有为了验证脚本而主动开启正式服维护再解除（那会给玩家造成一次真实中断）；脚本的写路径已在 2026-12-02 的实际解维护中走通（189→190），本次只补自动化入口与文档。
+
 ## 2026-12-01 正式服部署：46238ba9 → 9c466bfd，部署后解除维护
 
 - **入口**：`ops/windows/deploy-l12-production.ps1`（登录取部署控制令牌 → SecureString 经 stdin 交 `deploy-l12.ps1`），凭据来自 `artifacts/deploy-credentials.json`（仓库内无凭据，令牌未回显）。
