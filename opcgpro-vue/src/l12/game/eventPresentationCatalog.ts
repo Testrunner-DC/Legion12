@@ -84,7 +84,7 @@ export const EVENT_PRESENTATION_CATALOG: Readonly<Record<string, PresentationCha
   'promotion-stack-leave': 'board-state',
   'put': 'zone-movement',
   'reorder': 'board-state',
-  'replacement': 'board-state',
+  'replacement': 'zone-movement',
   'replacement-transaction': 'log-only',
   'response': 'log-only',
   'return': 'zone-movement',

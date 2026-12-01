@@ -1,5 +1,12 @@
 # 十二军团任务台账
 
+## 2026-12-01 批次十三：规则替代离场补位移 + EFF-11 设计说明留档
+
+- **改动**：`movementFromEvent` 增加 `replacement` 分支（`field → graveyard`，标签"规则替代"）。服务端在 `L12GameEngine.cs:2216` 对"以任何形式离场改为置入所有者墓地"的卡发该事件并带卡牌身份，此前这张卡是瞬间消失。`eventPresentationCatalog` 相应由 `board-state` 改判 `zone-movement`。
+- **留档**：把 EFF-11（位移多槽）的触点清单、需要的新结构、验收条件与**暂缓理由**写进 `docs/整合台账-下一阶段任务清单-20261201.md` §20。核心判断：真并发与 WAAPI 生命周期 + 可见性租约耦合，门禁只能证明"没坏"不能证明"两个飞行不叠影"，必须在有浏览器观感证据时做；当前已用"抽牌移出单槽 + 积压压时"缓解。
+- 验证：`vue-tsc --noEmit` 0、台账契约 95 条/92 类型、`check-motion-contracts` 50/50、`check-ui-contracts` 366、`Batch` 门禁。
+- 未做（如实）：① 未部署；② EFF-11 本体未做（见设计说明）；③ `derived-vanished` 仍无位移——它没有目的地（`VisualZone` 里没有 `vanished`），硬给一个目的地区域就是编行为。
+
 ## 2026-12-01 批次十二：被顶替/置换的反击战术补位移演出（EFF-04 收口）
 
 - **缺口**：`counter-displaced` / `counter-replaced` 两个事件此前**完全没有位移**——反击战术被顶替或置换后直接从盘面消失，玩家只能从战报推。服务端在 `L12Actions.cs:358/768` 与 `L12EffectGeneratedPlay.cs:132` 已把离场的那张卡放进事件，方向固定 `field → graveyard`。
