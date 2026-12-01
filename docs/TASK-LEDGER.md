@@ -1,5 +1,12 @@
 # 十二军团任务台账
 
+## 2026-12-01 批次十二：被顶替/置换的反击战术补位移演出（EFF-04 收口）
+
+- **缺口**：`counter-displaced` / `counter-replaced` 两个事件此前**完全没有位移**——反击战术被顶替或置换后直接从盘面消失，玩家只能从战报推。服务端在 `L12Actions.cs:358/768` 与 `L12EffectGeneratedPlay.cs:132` 已把离场的那张卡放进事件，方向固定 `field → graveyard`。
+- **改动**：`ZoneMovementPresentationLayer.movementFromEvent` 增加这两个分支（标签"反击置换"/"反击离场"），复用既有位移通道与可见性租约；`eventPresentationCatalog` 两类型由 `board-state` 改判 `zone-movement`（台账契约会自动校验位移层确实有分支）。
+- 验证：`vue-tsc --noEmit` 0、台账契约 95 条/92 类型、浮标契约 24 项、`check-motion-contracts` 50/50、`check-ui-contracts` 366、`Batch` 门禁。
+- 未做（如实）：① 未部署；② 反击战术的"数值浮标"没有做——该事件不带数值增量，只有卡牌身份，硬造增量就是编数据；③ 贴附（`attach`）本就有位移，无改动。
+
 ## 2026-12-01 批次十一：抽牌改由专用并行图层播（EFF-03 收口 + EFF-11 折中）
 
 - **把抽牌移出单 active 槽**：批次四把 `draw` 接进位移层，可位移层同一时刻只播一个位移，连抽就是 N×420–500 ms 串行。本批改为：

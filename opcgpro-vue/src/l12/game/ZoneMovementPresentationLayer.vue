@@ -355,6 +355,10 @@ function movementFromEvent(event: ActionEvent, cardIndex: number, fromRect: Anch
     const revealed = (event.cards ?? []).find(card => !isMovementCardConcealed(event, card))
     if (!revealed) return null
     from = textSource(event.text); to = 'hand'; label = '加入手牌'
+  } else if (event.type === 'counter-displaced' || event.type === 'counter-replaced') {
+    // 被顶替/置换的反击战术此前直接从盘面消失，没有任何位移（台账 EFF-04）。
+    // 服务端把离场的那张卡放在事件里，方向固定 field → graveyard。
+    from = 'field'; to = 'graveyard'; label = event.type === 'counter-replaced' ? '反击置换' : '反击离场'
   } else if (event.type === 'counter-set') {
     from = 'hand'; to = 'field'; label = '盖伏'
   } else if (event.type === 'play') {
