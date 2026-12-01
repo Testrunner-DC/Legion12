@@ -578,12 +578,29 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         bool revealAllHands = false)
         => L12RecipientVisibility.ProjectActionEvent(State, actionEvent, viewer, revealAll, revealAllHands);
 
-    private static L12CardInstance? ProjectTroopsCard(L12CardInstance? card)
+    private L12CardInstance? ProjectTroopsCard(L12CardInstance? card)
     {
         if (card is null) return null;
         var copy = card.Clone();
         L12DerivedStats.ClearTroopsReductionState(copy);
+        ApplyAlternateArtToProjection(copy);
         return copy;
+    }
+
+    /// <summary>
+    /// 快照边界兜底：任何进入玩家区域的卡，只要还没被异画解析过，就在这里按所属玩家补上异画 URL。
+    /// 历史上经效果工厂 CreateCard 重建的卡（召唤、变身、复活、试炼注入等）不走 CreatePlayerCard，
+    /// 演出层会闪现图鉴原画。只改写"仍是印刷原画"的实例，已解析异画与外观序号副本保持不变。
+    /// </summary>
+    private void ApplyAlternateArtToProjection(L12CardInstance card)
+    {
+        if (card.OwnerIndex is not { } owner || owner is < 0 or > 1) return;
+        var map = _alternateArtUrls[owner];
+        if (map is null || map.Count == 0) return;
+        if (!_catalog.Cards.TryGetValue(card.CardId, out var definition)) return;
+        if (string.IsNullOrWhiteSpace(card.ImageUrl)
+            || !string.Equals(card.ImageUrl, definition.ImageUrl, StringComparison.Ordinal)) return;
+        card.ImageUrl = ResolveAlternateArtUrl(card.CardId, card.ImageUrl, map);
     }
 
     private Dictionary<string, string[]> BuildLegalAttackTargets(int viewer)
@@ -2387,7 +2404,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         return false;
     }
 
-    private static L12CardInstance SnapshotDisplayOnlyCard(L12CardInstance card)
+    private L12CardInstance SnapshotDisplayOnlyCard(L12CardInstance card)
     {
         var snapshot = ProjectTroopsCard(card)!;
         StripDisplayOnlyActions(snapshot);
