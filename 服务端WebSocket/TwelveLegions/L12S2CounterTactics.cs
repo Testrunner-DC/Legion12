@@ -95,6 +95,20 @@ public sealed partial class L12GameEngine
             case "地主的胁迫":
             case "landlord-coercion":
             {
+                // 同类叠加（用户 2026-12-01 裁定 A）：与〈狮心王理查一世〉累加到同一笔要求，
+                // 由抵挡/支援声明处那次统一提示收取；已完成收取或已有提示时退回本段单次提示。
+                if (target is not null && State.PendingDefense is { } stackedDefense
+                    && target.Data.GetValueOrDefault("richardExtraResolved") != "true"
+                    && !State.PendingPrompts.Any(prompt => prompt.Data.GetValueOrDefault("action") == "s2-richard-defense-extra-discard"))
+                {
+                    stackedDefense.DefenseExtraDiscardRequired += 1;
+                    (stackedDefense.DefenseExtraDiscardSources ??= []).Add("地主的胁迫");
+                    if (BeginRequiredDefenseExtraDiscard(target))
+                    {
+                        FinishStackItem(item);
+                        return;
+                    }
+                }
                 if (target is null)
                 {
                     RecordTargetSettlementFailure(item, item.Targets.FirstOrDefault(),

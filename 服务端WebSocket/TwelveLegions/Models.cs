@@ -479,6 +479,15 @@ public sealed class L12PendingDefense
     public int? DeclaredDisasterMasterDamageBonus { get; set; }
     /// <summary>理查的独立抵挡费用段成功结算后，才对本次进攻生效。</summary>
     public bool RichardDefenseTaxActive { get; set; }
+    /// <summary>
+    /// 本次抵挡/支援需要额外弃置的手牌张数（同类效果叠加，用户 2026-12-01 裁定）。
+    /// 狮心王理查一世与〈地主的胁迫〉等同类效果都累加到该字段，由一次提示统一收取。
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int DefenseExtraDiscardRequired { get; set; }
+    /// <summary>额外弃牌要求的来源名称，用于提示里说明「还要弃几张、分别是谁要求的」。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? DefenseExtraDiscardSources { get; set; }
     public int TemporaryAttackerTroopsBonus { get; set; }
     /// <summary>本次进攻实际正加成余额；不含兵力视为产生的有符号基值差。</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

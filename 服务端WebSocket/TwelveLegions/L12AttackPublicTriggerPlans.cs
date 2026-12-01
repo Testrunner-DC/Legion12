@@ -674,7 +674,13 @@ public sealed partial class L12GameEngine
             case "richard-defense":
                 if (State.PendingDefense is { } richardAttack
                     && richardAttack.AttackerInstanceId == item.SourceInstanceId)
+                {
                     richardAttack.RichardDefenseTaxActive = true;
+                    // 同类效果叠加（用户 2026-12-01 裁定 A）：与〈地主的胁迫〉等累加，
+                    // 由一次提示统一收取额外弃牌，并在提示里列出全部来源。
+                    richardAttack.DefenseExtraDiscardRequired += 1;
+                    (richardAttack.DefenseExtraDiscardSources ??= []).Add("狮心王理查一世");
+                }
                 else Fail("理查增加抵挡费用的效果已不属于当前进攻，效果未能结算");
                 Finish(); return true;
             case "richard-squires":

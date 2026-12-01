@@ -293,26 +293,40 @@ public sealed partial class L12GameEngine
         var excluded = item.Data.GetValueOrDefault("blockIds", string.Empty)
             .Split('|', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
         var defender = State.Players[item.Controller];
+        var sourceNames = State.PendingDefense?.DefenseExtraDiscardSources?.Distinct().ToArray() ?? [];
+        var required = Math.Max(1, State.PendingDefense?.DefenseExtraDiscardRequired ?? 1);
+        var sourceText = sourceNames.Length == 0 ? "对方效果" : string.Join("、", sourceNames.Select(name => $"〈{name}〉"));
+        var actionLabel = item.Data.GetValueOrDefault("action") == "support" ? "支援" : "抵挡";
         var choices = defender.Hand.Where(card => !excluded.Contains(card.InstanceId)).Select(card => card.InstanceId).ToList();
-        if (choices.Count == 0)
+        if (choices.Count < required)
         {
             item.Data["richardExtraResolved"] = "true";
             item.Data["invalid"] = "true";
             AddPlayerCombatEvent("defense", item.Controller,
-                "没有手牌可支付〈狮心王理查一世〉要求的额外弃牌费用，本次抵挡/支援无效",
+                $"手牌不足{required}张，无法支付{sourceText}要求的额外弃牌费用，本次{actionLabel}无效",
                 new(State.PendingDefense?.CombatId, "defense-invalid",
                     item.Data.GetValueOrDefault("action") == "support" ? "invalid-support" : "invalid-block",
                     "extra-cost-unpaid"));
             return false;
         }
         choices.Add("decline");
-        CreatePrompt(item.Controller, "discard-or-decline", "狮心王理查一世：额外弃置1张手牌，否则本次抵挡/支援无效",
-            choices, 1, 1, "card-effect", item.StackItemId, isPrivate: true,
-            data: new Dictionary<string, string>
-            {
-                ["action"] = "s2-richard-defense-extra-discard", ["choiceMode"] = "instant",
-                ["decline"] = "不弃置，本次抵挡/支援无效",
-            });
+        var consequences = choices.Where(choice => choice != "decline").ToDictionary(choice => choice,
+            choice => $"弃置〈{defender.Hand.First(card => card.InstanceId == choice).Name}〉，本次{actionLabel}继续有效。",
+            StringComparer.OrdinalIgnoreCase);
+        consequences["decline"] = $"不弃置手牌，本次{actionLabel}无效。";
+        CreatePrompt(item.Controller, "discard-or-decline",
+            $"{sourceText}：本次{actionLabel}需额外弃置{required}张手牌，否则本次{actionLabel}无效",
+            choices, required, required, "card-effect", item.StackItemId, isPrivate: true,
+            data: WithPromptNarrative(
+                new Dictionary<string, string>
+                {
+                    ["action"] = "s2-richard-defense-extra-discard", ["choiceMode"] = "instant",
+                    ["decline"] = $"不弃置，本次{actionLabel}无效",
+                },
+                new(sourceText,
+                    $"对方通过{sourceText}要求：你为本次{actionLabel}额外弃置{required}张未用于{actionLabel}的手牌，否则本次{actionLabel}无效。",
+                    $"请选择{required}张其余手牌弃置，或选择「放弃{actionLabel}」。",
+                    L12PromptWaitingAction.CardSelection, consequences)));
         return true;
     }
 
