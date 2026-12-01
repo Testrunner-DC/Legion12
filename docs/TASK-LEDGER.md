@@ -1,5 +1,14 @@
 # 十二军团任务台账
 
+## 2026-12-01 正式服部署：46238ba9 → 9c466bfd，部署后解除维护
+
+- **入口**：`ops/windows/deploy-l12-production.ps1`（登录取部署控制令牌 → SecureString 经 stdin 交 `deploy-l12.ps1`），凭据来自 `artifacts/deploy-credentials.json`（仓库内无凭据，令牌未回显）。
+- **过程**：容量预检 `systemAvailableBytes=21,002,514,432` 通过（同源回执 checks=2）→ 上传包 → 停服前本机/公网提交身份与无状态 WS 探针通过 → 消费同 owner/epoch 停服许可、创建沙盒围栏 → 切到 `9c466bfd` → 清除围栏、exact cancel 开放 → 成功。
+- **收口**：保留 `9c466bfd` 与上一版 `46238ba9`；删除更旧 release `0d9c45b0`；**6 组 runtime 快照按默认只统计不删除**（自动删除开关未启用，未做任何备份删除）；存储收口 28,328,665,091 → 28,064,575,758（释放 264,089,333 字节）；容量预检回执已退役。
+- **解维护**：`POST /api/admin/operations/server/maintenance/end`（幂等键 + expectedVersion=189）→ `applied=true`，运营配置 **189 → 190**。
+- **部署后核验**：`/health` → 200 / 208 ms / `status=ok` / `maintenance=false` / `serverVersion=9c466bfdc169…`；`/` 与 `/battle` 均 200 且 HTML 含新 chunk `l12-shell`（证明新前端已生效）；`/api/operations/effective-policy` → v190、7 条禁限卡。（本机 ClientWebSocket 只完成握手、未收到主动问候；权威 WS 结论用部署脚本自身的 `wss://legion-12.com/ws` 探针回执。）
+- **未做 / 受限（如实）**：① 验收项 2–5（阵亡四态、并排/抽牌/浮标截图、竖屏时钟、帧字节）**没有完成**：测试服沙盒点"建立测试沙盒"后房间建起但棋盘未渲染，`/testrun/game` 报"未找到可恢复的对局"；本地起服后沙盒报"本机事务牌库尚未就绪"。这四项需要两个真实账号进同一局；② 正式服未做任何写业务数据的验收（按数据边界只做身份/包/服务/静态读取）。
+
 ## 2026-12-01 批次十八：修掉"无合法官方预组就整条拒绝房间"的死锁（Bug `e34e5ebe`）
 
 - **根因（实测，不是猜测）**：线上运营规则 v188（`GET /api/operations/effective-policy`）把 `S01-0002` 限到 **2 张**，而六套官方预组**每套都带 3 张**；另外 `S01-0219` 对主宰 `S01-02M3` 是 **0 张（禁用）**，而太阳城预组正好装着它。于是"合法官方预组 = 0"，`UpdateRoomOptions` 在建房/改规则阶段就整条拒绝，玩家带着自己的合法牌组也建不了房、准备不了。
