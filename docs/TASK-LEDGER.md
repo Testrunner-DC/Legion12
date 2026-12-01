@@ -1,5 +1,13 @@
 # 十二军团任务台账
 
+## 2026-12-01 批次四：抽牌演出接入位移通道（EFF-03）
+
+- **改动**：`ZoneMovementPresentationLayer.vue` 的 `movementFromEvent` 补 `draw` 分支（`library → hand`，标签"抽取"）。这是台账里"完全没有演出"的抽牌——服务端在 `L12GameEngine.cs:1558` 的 `TrackCardFact("draw", …, "library", "hand")` 已经给出权威卡牌事实，不需要新增协议。
+- **隐藏信息不受影响**：`isMovementCardConcealed` 对 `from === 'library'` 一律返回 true（`visualTransitionProjection.ts:300`），所以抽牌飞行只播**卡背**；未把 `draw` 加进 `isAuthoritativePublicFaceMovement`，也就是说这张卡的正面不会因为抽牌而泄漏给对手。
+- **与 EFF-11 的关系**：位移层仍是单 active 槽，因此连续抽多张会串行播放。常规"回合开始抽 1 张 / 效果抽 2 张"代价可接受（每段 340–500 ms）；只有"一次抽 5 张以上"才会明显变慢，那种情况必须先把 EFF-11（多槽或同批合并）做掉。这条依赖已写进批次记录，不是遗漏。
+- 验证：`vue-tsc --noEmit` 0、`check-ui-contracts` 366、`check-motion-contracts` 50/50、`test-zone-movement-motion-contract`（32 个敌对变异）、`Batch` 门禁。
+- 未做（如实）：① 未部署；② EFF-11 未做（见上）；③ 抽牌演出没有专门的可视化验收（需 D5 本地起服务）。
+
 ## 2026-12-01 批次三：战力变化浮标（EFF-04 首片，权威字段驱动）
 
 - **改动**：新增 `src/l12/game/TroopsDeltaFloats.vue` 并在 `GameBoard.vue` 挂载。以权威 `event.playerTroopsModifier`（`targetInstanceId` + `troopsDelta`）为**唯一数据源**，在被改动的卡上方浮一次 +/-N（增绿减红，1.1 s）。不解析任何文本、不推断原因；目标元素找不到就跳过，不做兜底猜测。`matchId` 变化时重置游标，`html[data-l12-animation="off"]` 下动画关闭。

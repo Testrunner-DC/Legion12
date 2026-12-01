@@ -369,6 +369,10 @@ function movementFromEvent(event: ActionEvent, cardIndex: number, fromRect: Anch
     from = sourceZone('resolving'); to = 'attached'; label = '叠放'
   } else if (event.type === 'grave' || event.type === 'discard') {
     from = sourceZone(textSource(event.text)); to = 'graveyard'; label = event.type === 'discard' ? '弃置' : '入墓'
+  } else if (event.type === 'draw') {
+    // 抽牌此前完全没有演出（台账 EFF-03）：服务端在 TrackCardFact 里带了
+    // library→hand 的卡牌事实，这里用同一个位移通道播一次卡背飞行。
+    from = 'library'; to = 'hand'; label = '抽取'
   } else if (event.type === 'mill') {
     from = 'library'; to = 'graveyard'; label = '弃置'
   } else if (event.type === 'return') {
