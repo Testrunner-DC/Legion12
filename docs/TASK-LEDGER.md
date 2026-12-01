@@ -1,5 +1,12 @@
 # 十二军团任务台账
 
+## 2026-12-01 批次十六：台账契约从"有表态"升级为"有实现"
+
+- **问题**：`eventPresentationCatalog` 之前只校验"每个服务端事件类型都表态了"和"zone-movement 类型在位移层有分支"。但 `draw-flight`/`deck-pulse`/`combat-motion` 三个通道是**没有实现校验**的——把某个类型改判成 `draw-flight` 而不写代码，契约照样绿，台账就成了空头支票。
+- **改动**：`test-l12-event-presentation-catalog.mjs` 增加通道→实现来源表（zone-movement→位移层、draw-flight→`DrawFlightLayer`、deck-pulse→`DeckPulseLayer`、combat-motion→战斗动作层），并逐类型断言该层确实有对应分支；`combat-motion` 通道也补了逐类型校验。
+- 验证：台账契约 95 条/92 类型全过；`vue-tsc` 0；`Batch` 门禁。
+- 未做（如实）：① 未部署；② `board-state` 与 `log-only` 仍是"人工判断"通道，没有机械校验（这两个本来就是"由状态重绘/只记日志"的兜底，强行断言会制造假红）；③ `derived-vanished` 仍无目的地（`VisualZone` 无 `vanished`），保持 board-state。
+
 ## 2026-12-01 批次十五：修掉"中途挂载补播历史事件"的自身缺陷（自查发现）
 
 - **缺陷（我自己引入的）**：`TroopsDeltaFloats` / `DrawFlightLayer` / `DeckPulseLayer` 都把 `cursor` 初始化成 0 并 `immediate: true` 立即处理。中途进入对局（刷新、重连、观战加入）时 `recentEvents` 最多带 128 条历史事件，于是**历史抽牌/洗切/战力变化会被一次性补播**成一片飞行与浮标。这不是渲染错，但完全是错的演出语义，也和 `2e2d06ad`（展示游标单调只进）那次修复的意图相反。

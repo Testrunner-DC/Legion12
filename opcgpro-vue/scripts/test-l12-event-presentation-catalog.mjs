@@ -37,11 +37,27 @@ assert.deepEqual(entries.filter(([, channel]) => !channels.has(channel)).map(([t
 const orphan = entries.filter(([type]) => !serverTypes.has(type) && !clientOnly.has(type)).map(([type]) => type)
 assert.deepEqual(orphan, [], '台账里有服务端已不再发射的类型（应删掉或改为 client-only）：' + orphan.join(', '))
 
+// 每条通道都要有真实的实现来源，否则台账会变成"写了就算"的空头支票。
+const layerFor = {
+  'zone-movement': ['src/l12/game/ZoneMovementPresentationLayer.vue', "event.type === '"],
+  'draw-flight': ['src/l12/game/DrawFlightLayer.vue', "event.type !== 'draw'"],
+  'deck-pulse': ['src/l12/game/DeckPulseLayer.vue', "event.type !== 'shuffle'"],
+  'combat-motion': ['src/l12/game/CombatMotionPresentationLayer.vue', "event.type === '"],
+}
+for (const [channel, [file, needle]] of Object.entries(layerFor)) {
+  const source = fs.readFileSync(path.join(front, file), 'utf8')
+  assert.ok(source.includes(needle), channel + ' 通道的实现来源缺少预期标记：' + file)
+}
 const zoneSource = fs.readFileSync(path.join(front, 'src/l12/game/ZoneMovementPresentationLayer.vue'), 'utf8')
 const unimplemented = entries.filter(([, channel]) => channel === 'zone-movement')
   .map(([type]) => type)
   .filter(type => !zoneSource.includes("event.type === '" + type + "'"))
 assert.deepEqual(unimplemented, [], '标为位移通道但位移层没有实现：' + unimplemented.join(', '))
+const combatSource = fs.readFileSync(path.join(front, 'src/l12/game/CombatMotionPresentationLayer.vue'), 'utf8')
+const combatMissing = entries.filter(([, channel]) => channel === 'combat-motion')
+  .map(([type]) => type)
+  .filter(type => !combatSource.includes("event.type === '" + type + "'"))
+assert.deepEqual(combatMissing, [], '标为战斗动作通道但该层没有实现：' + combatMissing.join(', '))
 
 const pulseLayer = fs.readFileSync(path.join(front, 'src/l12/game/DeckPulseLayer.vue'), 'utf8')
 assert.ok(pulseLayer.includes("event.type !== 'shuffle' && event.type !== 'reorder'"), '牌库脉冲层只处理洗切/重排')
