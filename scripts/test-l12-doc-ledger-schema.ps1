@@ -79,6 +79,8 @@ try {
     }
 
     Write-Host "[L12 doc ledger schema] historical exempt, complete entry passes, missing 根因 rejected with entry id."
+    # 同上：显式成功退出码，避免残留 $LASTEXITCODE 让调用方误判（失败路径仍由 throw 结束）。
+    exit 0
 }
 finally {
     Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue

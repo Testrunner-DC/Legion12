@@ -133,4 +133,8 @@ if ($schemaViolations.Count) {
 if ($failures.Count) {
     Write-Error ("Doc ledger check failed:" + [Environment]::NewLine + '- ' + ($failures -join ([Environment]::NewLine + '- ')))
 }
+# 退出码必须显式给出：脚本体内有原生调用（git 等），结尾若不留 exit，
+# 调用方读到的 $LASTEXITCODE 会是残留值，纯文档批次会被误判失败（2026-12-01 实测）。
+if ($failures.Count -or $schemaViolations.Count) { exit 1 }
 Write-Host '[L12 doc ledger] entry ids unique, dates parseable, heading order monotonic.'
+exit 0

@@ -1,5 +1,12 @@
 # 十二军团任务台账
 
+## 2026-12-01 批次六（回退）：浮标接入动画速度设置的尝试被组件依赖夹具拦下，已整体回退
+
+- **尝试**：把 `TroopsDeltaFloats.vue` 与 `PlayerMat.vue` 的浮标时长改为 `l12AnimationDuration(1100, 420)`，让 fast/off 下浮标同步变短（MOV-06 的一小片）。
+- **结果：门禁拦下，已整体回退，工作树对这两个文件与 HEAD 完全一致。** 阻断点是 `scripts/test-counter-tactic-replacement-sfc.mjs:68` 的 SFC 依赖夹具——它按白名单解析对局组件的相对依赖，`import { l12AnimationDuration } from '../audioPreferences'` 触发 `Error: Unexpected component dependency ../audioPreferences`，前端生产构建随之 `exit 1`（Batch 红）。
+- **为什么不改夹具**：那条白名单实际上是一条边界约定——展示型对局组件不应自己去读用户设置。为通过而给夹具加白名单，会把"组件直连设置模块"固化成合法写法，与 `test-battle-animation-precedence`（对局组件不得自行覆盖动画设置）的方向相反。
+- **正确做法（留给后续批）**：动效时长应由上层（`GameBoard`/`motion.css` 令牌）以 prop 或 CSS 变量下发，组件只消费 `var(--motion-*)`；这与 MOV-05（动效令牌）是同一件事，应合并成一批做，而不是逐组件 import 设置。
+- 未做（如实）：MOV-06 全量贯通、MOV-05 令牌化均未做。
 ## 2026-12-01 批次五：首屏产物度量复测 + 页面级图片属性补齐（NET-01/03 收口）
 
 - **我自己复测了首屏产物（此前只有子代理证据）**：以 `700d9eeb` 为源码、初始化构建环境后执行 `vite build`（输出到仓外临时目录）→ **entry chunk 6 个 / 415,289 B 原始 / 147,593 B gzip（144.1 KB）/ 全产物 100 chunk / `*devtools*` 文件 0 个**。与子代理报告的 6 chunk、143–146 KB gzip 一致；NET-03 的「首屏 JS ≤150 KB（gzip 口径）」由此**达标且可复核**。前值（20 chunk / 153.5 KB）沿子代理测量，未复测（复测需回退 `vite.config.ts` 分组）。
