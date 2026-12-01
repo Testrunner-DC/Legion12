@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+
+// 2026-12-01 演出批次的守卫：把"只吃权威字段""隐藏信息不泄漏""不恢复 14px 下限""可跳过"四条
+// 契约钉在源码上，避免后续改动把这些行为悄悄退回去。只看源码形状与显式反例，不做语义猜测。
+
+const root = path.resolve(import.meta.dirname, '..')
+const read = file => fs.readFileSync(path.join(root, file), 'utf8')
+let assertions = 0
+const check = (condition, message) => { assertions += 1; assert.ok(condition, message) }
+
+const troops = read('src/l12/game/TroopsDeltaFloats.vue')
+check(troops.includes('event.playerTroopsModifier'), '战力浮标必须只消费 playerTroopsModifier 权威字段')
+check(!/event\.text|effectText/.test(troops), '战力浮标不得解析事件文本推断数值')
+check(troops.includes('data-ui-contract="troops-delta-float"'), '战力浮标必须保留契约属性')
+check(troops.includes('html[data-l12-animation="off"]'), '战力浮标必须在关动画时关闭')
+check(!troops.includes('prefers-reduced-motion'), '对局组件不得自带 prefers-reduced-motion 覆盖')
+check(troops.includes('onBeforeUnmount(clearFloats)'), '战力浮标必须在卸载时清理定时器')
+
+const board = read('src/l12/game/GameBoard.vue')
+check(board.includes('<TroopsDeltaFloats'), 'GameBoard 必须挂载战力浮标层')
+check(board.includes('mergedLive.length <= 4'), '同批并入必须保留卡片数上限')
+check(/playerLogGroupId/.test(board), '同批并排必须按服务端分组键合并')
+
+const playerMat = read('src/l12/game/PlayerMat.vue')
+check(playerMat.includes('masterHpDelta'), '主宰血量变化必须有可见反馈')
+check(playerMat.includes('useCountDelta'), '牌库/墓地/士气变化必须走统一的数值差通道')
+check(/\.value-delta\{[^}]*font-size:var\(--l12-board-copy/.test(playerMat), '数值浮标必须使用语义字号令牌而不是固定像素')
+check(!playerMat.includes('prefers-reduced-motion'), '对局组件不得自带 prefers-reduced-motion 覆盖')
+check(playerMat.includes('html[data-l12-animation="off"]'), 'PlayerMat 必须以显式 off 选择器关断')
+
+const zone = read('src/l12/game/ZoneMovementPresentationLayer.vue')
+check(zone.includes("event.type === 'draw'"), '抽牌必须接入位移通道')
+check(zone.includes("from = 'library'; to = 'hand'; label = '抽取'"), '抽牌位移方向必须是 library → hand')
+
+const projection = read('src/l12/game/visualTransitionProjection.ts')
+const publicFaceBody = projection.slice(projection.indexOf('export function isAuthoritativePublicFaceMovement'),
+  projection.indexOf('export function isMovementCardConcealed'))
+check(!publicFaceBody.includes("'draw'"), '抽牌不得被当作公开正面：否则抽到的牌会对对手泄漏')
+check(projection.includes("if (from === 'library') return true"), '牌库来源一律视为隐藏，抽牌只播卡背')
+
+const victory = read('src/l12/game/OsirisVictorySequence.vue')
+check(victory.includes('data-ui-contract="osiris-victory-skip"'), '胜利序列必须提供跳过入口')
+check(victory.includes('timers.push(setTimeout(finish, 7000))'), '胜利序列必须保留 7000 ms 上限')
+check(victory.includes("dataset.l12Animation === 'off'"), '关动画时胜利序列必须立即收束')
+
+console.log(`L12 delta feedback contracts passed: ${assertions} assertions`)

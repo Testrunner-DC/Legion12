@@ -1,5 +1,24 @@
 # 十二军团任务台账
 
+## 2026-12-01 批次七：给本日演出改动补上回归守卫（21 项源码契约）
+
+- **新增** `opcgpro-vue/scripts/test-l12-delta-feedback-contracts.mjs`，并接入 `npm run check:ui-contracts` 链尾（因此 Batch 门禁永久覆盖）。守卫的四类行为：
+  1. 战力浮标只消费 `event.playerTroopsModifier`，**源码里不得出现 `event.text`/`effectText`**（禁止回到文本推断）；
+  2. 牌库来源一律视为隐藏、`isAuthoritativePublicFaceMovement` 不得包含 `draw`（抽牌不能把牌面对对手泄漏）；
+  3. 新增浮标必须用语义字号令牌（`var(--l12-board-copy)`）、必须以 `html[data-l12-animation="off"]` 关断、不得自带 `prefers-reduced-motion`；
+  4. 胜利序列必须同时保留 7000 ms 上限与跳过入口，关动画时立即收束。
+- **反例校准**：首版两条断言过宽（对 `GameBoard`/`PlayerMat` 全文件禁 `max(Npx`），把既有的合法字号写法也算成违规；已收窄为"`.value-delta` 规则内必须用令牌"，避免制造假红。项目级 14px 下限仍由 `check-l12-readable-fonts` 全局看住。
+- 验证：新脚本 21/21；`Batch` 门禁（含 `check:ui-contracts` 全链）。
+- 未做（如实）：未给 `TroopsDeltaFloats` 写浏览器级几何/渲染验收（需测试账号）；抽牌演出的可视验收同样待 D5。
+
+## 2026-12-01 测试服部署：7d69dbe4 已上线（用户授权测试服）
+
+- **过程**：`verify-l12-change.ps1 -Level Release` exit 0（规则/平台/前端契约/双构建/卡图包全过，发布包 `artifacts/deploy/7d69dbe4…/l12-release-7d69dbe4….json`）→ `deploy-l12-testrun.ps1`（pinned known_hosts + 显式私钥）exit 0。
+- **结果**：测试服 `25177bac` → **`7d69dbe4`**；本机与公网 health 一致，匿名 WS 探测 `ws://127.0.0.1:8084/ws` 与 `wss://legion-12.com/testrun/ws` 均 ok；保留回退版本 `25177bac`。
+- **存储**：部署后清理 `released=384,604,906 bytes`（1,684,468,759 → 1,299,863,853），保留 `7d69dbe4` 与 `25177bac` 两版 release；删除一组已校验的旧 runtime 快照；消费的 incoming 包已删，两份未证明的旧 incoming 保留待核。
+- **本次上线内容**：B1 同批并排、B2 并行预解码、EFF-01 主宰掉血反馈、EFF-02 资源浮标、EFF-03 抽牌演出、EFF-04 战力浮标、EFF-12 胜利序列可跳过、EFF-13 跨 revision 并入、E 段首屏（chunk 分组 + 图片属性）、文档门禁退出码修复。
+- **未做（如实）**：① **正式服未动**（仍 `46238ba9`），需要单独授权与停服窗口；② 未在测试服做真人/浏览器观感验收（需要测试账号会话）；③ 未写玩家更新日志条目——按项目规则该条目在**正式部署**时发布，本次仅测试服。
+
 ## 2026-12-01 批次六（回退）：浮标接入动画速度设置的尝试被组件依赖夹具拦下，已整体回退
 
 - **尝试**：把 `TroopsDeltaFloats.vue` 与 `PlayerMat.vue` 的浮标时长改为 `l12AnimationDuration(1100, 420)`，让 fast/off 下浮标同步变短（MOV-06 的一小片）。
