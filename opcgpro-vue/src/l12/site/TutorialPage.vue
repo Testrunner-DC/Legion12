@@ -145,7 +145,7 @@ onBeforeUnmount(closeCardDetails)
       <div class="intro-cards" v-if="introduction.cards.length">
         <button v-for="card in introduction.cards" :key="card.id" class="intro-card" type="button"
           :disabled="!catalog.some(item => item.id === card.id)" :aria-label="`查看${card.name}卡牌详情`" @click="showCardDetails(card.id)">
-          <img v-if="card.kind.includes('主宰')" class="intro-card-native-image" :src="masterProfileUrl(card.id)" :alt="card.name" />
+          <img loading="lazy" decoding="async" v-if="card.kind.includes('主宰')" class="intro-card-native-image" :src="masterProfileUrl(card.id)" :alt="card.name" />
           <CardImage v-else :card-id="card.id" :alt="card.name" intent="detail" eager native-orientation />
           <span>{{ card.name }}<small>{{ card.kind }}</small></span>
         </button>

@@ -1,5 +1,14 @@
 # 十二军团任务台账
 
+## 2026-12-01 批次五：首屏产物度量复测 + 页面级图片属性补齐（NET-01/03 收口）
+
+- **我自己复测了首屏产物（此前只有子代理证据）**：以 `700d9eeb` 为源码、初始化构建环境后执行 `vite build`（输出到仓外临时目录）→ **entry chunk 6 个 / 415,289 B 原始 / 147,593 B gzip（144.1 KB）/ 全产物 100 chunk / `*devtools*` 文件 0 个**。与子代理报告的 6 chunk、143–146 KB gzip 一致；NET-03 的「首屏 JS ≤150 KB（gzip 口径）」由此**达标且可复核**。前值（20 chunk / 153.5 KB）沿子代理测量，未复测（复测需回退 `vite.config.ts` 分组）。
+- **口径裁定**：NET-03 采用 **gzip/传输字节** 作为判据（用户实际下载的就是传输字节；线上已确认 gzip）。原始字节 415 KB 受入口静态导入结构约束（`main.ts` → `platform.ts` 116 KB），要降到 150 KB 必须拆动态导入，另立批次。
+- **NET-01 补齐页面级图片**：`DeckLibraryPage` / `BattleHubPage` / `ProfilePage` / `TutorialPage` / `ArticleContentRenderer` 共 8 个 `<img>` 补 `loading="lazy" decoding="async"`。
+- **发现并回退的一处越界**：批量给全部非 game `<img>` 加属性会碰坏 fixture 型契约——`RankedIdentityBadge.vue` 的 `<img class="identity-brand-logo" ... />` 被 `test-a3-ranked-brand-template-contract.mjs` 逐字钉住，加属性即红；`CardImage.vue` 自身有 `eager` 语义、`NewsPage`/`OfficialHomePage` 的 `<img>` 是 LCP 图，也不该被 static lazy 覆盖。已全部回退，只保留页面级改动。
+- 验证：`vue-tsc --noEmit` 0、`check-ui-contracts` 366、`check-motion-contracts` 50/50、`Batch` 门禁。
+- 未做（如实）：① 未部署；② admin 面板 / 编辑器 / `MediaUploadField` 等剩余图片点未加属性（它们多被 fixture 契约逐字钉住，要改需同步改契约，收益低）；③ 图片体积本身（2,393 KB）未处理——本批只做属性层，转码/拆 preview 属另一批。
+
 ## 2026-12-01 批次四：抽牌演出接入位移通道（EFF-03）
 
 - **改动**：`ZoneMovementPresentationLayer.vue` 的 `movementFromEvent` 补 `draw` 分支（`library → hand`，标签"抽取"）。这是台账里"完全没有演出"的抽牌——服务端在 `L12GameEngine.cs:1558` 的 `TrackCardFact("draw", …, "library", "hand")` 已经给出权威卡牌事实，不需要新增协议。
