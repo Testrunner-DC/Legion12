@@ -1,5 +1,7 @@
 # 十二军团任务台账
 
+- **主宰血量浮标（EFF-01）已实测**：在沙盒里用 GM 把主宰血量从 10 改成 4、再改回 9，`.master-health-delta` 分别出现文本 **`-6`** 与 **`+5`**，两个方向都渲染；该浮标不受 GM 面板的演出暂停影响（它挂在 PlayerMat，不经过展示通道）。证据图 `artifacts/qa-verify-20261202/master-hp-float.png`（该图捕捉到的是主宰详情弹窗，浮标只留 DOM 证据）。
+- **NET-06 帧字节的插桩尝试（未成，记录以免重复踩）**：`page.drainEvents()` 返回 0 条；用 `Page.addScriptToEvaluateOnNewDocument` 注入的 WebSocket 包装器**没有生效**（探针变量 `window.__l12ProbeInjected` 为 false，说明该 CDP 注入在当前 ego 运行时不会落到页面）。正确路径是仓库自带的离线探针：`ops/qa/TerminalWireProbe` + `measured-terminal-wire-fields.mjs`（需要已验收 release 目录与其 dll 哈希），或本地起服后跑 `local-pressure-wire-cost.mjs`。
 ## 2026-12-02 测试服沙盒实测：抽牌飞行与士气浮标已可见（验收 3 的部分证据）
 
 - **环境**：测试服 `c1ba4bf5` 的「测试沙盒」（`/testrun/sandbox` → 建立测试沙盒 → `/testrun/game`），账号 `彩排01`；两条证据都来自**真实对局状态**，不是源码断言。
