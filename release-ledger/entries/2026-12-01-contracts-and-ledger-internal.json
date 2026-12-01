@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "id": "2026-12-01-contracts-and-ledger-internal",
+  "date": "2026-12-01",
+  "audience": "internal",
+  "reason": "契约、夹具与工具链：新增“事件→演出通道”决策台账与覆盖守卫（服务端新增事件类型未表态即门禁失败）、阵亡权威事实的 P1 契约冻结夹具更新与专项守卫、房间预组容错回归、文档门禁显式退出码修复、以及配套的样本夹具同步。玩家可感知部分已单列在 players 条目。",
+  "paths": [
+    "opcgpro-vue/package.json",
+    "opcgpro-vue/scripts/check-motion-contracts.mjs",
+    "opcgpro-vue/scripts/check-ui-contracts.mjs",
+    "opcgpro-vue/scripts/test-battle-visual-transition-projection.mjs",
+    "opcgpro-vue/scripts/test-combat-3d-ownership-20261025.mjs",
+    "opcgpro-vue/scripts/test-entry-before-hit-lifecycle-20261026.mjs",
+    "opcgpro-vue/scripts/test-l12-delta-feedback-contracts.mjs",
+    "opcgpro-vue/scripts/test-l12-event-presentation-catalog.mjs",
+    "opcgpro-vue/scripts/verify-batch266-combat-motion.mjs",
+    "opcgpro-vue/scripts/verify-combat-3d-ownership-20261025.mjs",
+    "scripts/test-l12-doc-ledger-schema.ps1",
+    "scripts/verify-l12-doc-ledger.ps1",
+    "TwelveLegions.Platform.Tests/ControlPlaneOperationsAndScopedRolesTests.cs",
+    "TwelveLegions.Tests/ArchitectureP1ContractFreezeTests.cs",
+    "TwelveLegions.Tests/EffectCreatedCardAlternateArtTests.cs",
+    "TwelveLegions.Tests/Fixtures/architecture-p1-contracts-prior-owner-protocols.json",
+    "TwelveLegions.Tests/Fixtures/architecture-p1-contracts.json",
+    "TwelveLegions.Tests/RichardDefenseTaxStackingTests.cs",
+    "docs/BUGFIX-REGISTRY.md",
+    "docs/TASK-LEDGER.md",
+    "docs/HANDOFF-20261126-本轮收口.md",
+    "docs/HANDOFF-20261201.md"
+  ]
+}

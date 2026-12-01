@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1,
+  "id": "2026-12-01-presentation-room-and-death-facts",
+  "date": "2026-12-01",
+  "audience": "players",
+  "title": "对局演出、阵亡判定与好友房规则",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "对局里的展示更紧凑：同一批结算的多张卡现在并排同时出现（最多四张），不再一条一条各等三秒；抽牌改成卡背从牌库飞向手牌，并且多张同时起飞。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/DrawFlightLayer.vue",
+        "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "数值变化现在看得见：主宰掉血/恢复会跳动并浮出数字，战力、活跃士气、符文、牌库与墓地张数的变化会浮出 +N/-N；洗切或重排牌库时牌库堆上会出现一圈提示。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/PlayerMat.vue",
+        "opcgpro-vue/src/l12/game/TroopsDeltaFloats.vue",
+        "opcgpro-vue/src/l12/game/DeckPulseLayer.vue"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "被顶替或置换的反击战术、以及“离场改为置入墓地”的规则替代，现在会正常飞向墓地，不再凭空消失。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue",
+        "opcgpro-vue/src/l12/game/eventPresentationCatalog.ts"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "阵亡判定改用服务端权威事实：「即将阵亡由友军代替承受」「返回手牌」这类情况不会再误播阵亡动画；卡牌效果造成的阵亡仍显示“击杀”。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/CombatMotionPresentationLayer.vue",
+        "opcgpro-vue/src/l12/game/visualTransitionProjection.ts",
+        "服务端WebSocket/TwelveLegions/L12GameEngine.cs",
+        "服务端WebSocket/TwelveLegions/Models.cs",
+        "opcgpro-vue/src/l12/types.ts"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "特殊胜利的奥西里斯序列可以点“跳过”或按 Esc 立即结束；关闭对局动画的玩家不再空等七秒。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/OsirisVictorySequence.vue"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "好友房开启「启用运营禁限卡」后不再报“没有可用于房间的合法官方预组”而无法建房：不符合当前禁限规则的官方预组不会出现在可选列表里，但你用自己的合法牌组可以正常准备。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12RoomManager.cs"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "重连或恢复快照后，已经播放过的展示不会重播；异画卡在快照边界不再闪回印刷原画。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "服务端WebSocket/TwelveLegions/L12GameEngine.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "〈狮心王理查一世〉的额外弃牌改为同类叠加：与〈地主的胁迫〉同时生效时合并成一次收取，说明里也写清了来源、张数、逐项后果与拒绝后果。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12AttackPublicTriggerPlans.cs",
+        "服务端WebSocket/TwelveLegions/L12AuthorityEvents.cs",
+        "服务端WebSocket/TwelveLegions/L12S2CounterTactics.cs"
+      ]
+    },
+    {
+      "category": "ui",
+      "text": "首屏更快：首页与公共页面按依赖拆包，非首屏图片改为懒加载，生产包不再带开发工具入口。",
+      "paths": [
+        "opcgpro-vue/vite.config.ts",
+        "opcgpro-vue/src/l12/CardTile.vue",
+        "opcgpro-vue/src/l12/RoundCardImage.vue",
+        "opcgpro-vue/src/l12/decks.ts",
+        "opcgpro-vue/src/l12/site/OfficialHomePage.vue",
+        "opcgpro-vue/src/l12/site/NewsPage.vue",
+        "opcgpro-vue/src/l12/site/RankingsPage.vue",
+        "opcgpro-vue/src/l12/site/DeckLibraryPage.vue",
+        "opcgpro-vue/src/l12/site/BattleHubPage.vue",
+        "opcgpro-vue/src/l12/site/ProfilePage.vue",
+        "opcgpro-vue/src/l12/site/TutorialPage.vue",
+        "opcgpro-vue/src/l12/site/ArticleContentRenderer.vue"
+      ]
+    }
+  ]
+}
