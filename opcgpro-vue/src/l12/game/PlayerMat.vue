@@ -343,6 +343,12 @@ function beginCardAbility(card: Card) {
   abilityCardOpen.value = card
   abilityCardMinimized.value = false
 }
+// 动效时长跟随全局动画缩放（MOV-06）：只读 CSS 变量，不 import 设置模块
+// （对局组件的依赖白名单不允许它们直连 audioPreferences，见批次六的回退记录）。
+function deltaFloatDuration() {
+  const raw = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--l12-animation-scale'))
+  return Number.isFinite(raw) && raw > 0 ? Math.round(1100 * raw) : 1100
+}
 // 资源类变化此前只重绘数字（台账 EFF-02）：以数值前后差给牌库/墓地/活跃士气加一次浮标，
 // 让"磨牌、抽取、费用扣除"这类原本只能从战报倒推的变化变得当场可见。只做可见性，不改规则。
 function useCountDelta(source: () => number | null) {
@@ -355,7 +361,7 @@ function useCountDelta(source: () => number | null) {
     timer = setTimeout(() => {
       delta.value = null
       timer = null
-    }, 1100)
+    }, deltaFloatDuration())
   })
   onBeforeUnmount(() => {
     if (timer) clearTimeout(timer)
@@ -366,6 +372,7 @@ function useCountDelta(source: () => number | null) {
 const libraryCountDelta = useCountDelta(() => props.player.libraryCount ?? null)
 const graveyardCountDelta = useCountDelta(() => props.player.graveyard?.length ?? props.player.graveyardCount ?? null)
 const moraleCountDelta = useCountDelta(() => activeMorale.value)
+const runesCountDelta = useCountDelta(() => props.player.specialZones?.runes ?? null)
 
 // 主宰掉血/恢复此前只有一个静态数字，玩家看不到"刚才被打了多少"（台账 EFF-01）。
 // 这里只做可见性：以权威 hp 的前后差驱动一次跳动与浮标，不推断原因、不改任何规则。
@@ -394,6 +401,8 @@ onBeforeUnmount(() => {
       <span v-if="mobileMoralePicker" class="mobile-hand-count" :aria-label="`${side === 'opponent' ? '对手' : '我方'}手牌 ${player.handCount ?? player.hand?.length ?? 0} 张`"><i>手牌</i><b>{{ player.handCount ?? player.hand?.length ?? 0 }}</b></span>
       <div v-if="player.faction === 'otherworld' || player.specialZones?.canopicTrack?.length"
         class="master-marker-track" :class="{ runes: player.faction === 'otherworld', canopic: Boolean(player.specialZones?.canopicTrack?.length) }">
+        <em v-if="runesCountDelta !== null" :key="`rune-delta-${player.specialZones?.runes ?? 0}`" class="value-delta rune-delta"
+          :class="{ gain: runesCountDelta > 0 }" aria-hidden="true">{{ runesCountDelta > 0 ? `+${runesCountDelta}` : runesCountDelta }}</em>
         <template v-if="player.faction === 'otherworld'">
           <button v-for="index in 3" :key="index" type="button" class="rune-orb"
             :class="{ active: index <= (player.specialZones?.runes ?? 0), payable: paymentChoiceIds?.includes(`rune:${index}`), selected: paymentSelectedIds?.includes(`rune:${index}`) }"
@@ -672,8 +681,10 @@ onBeforeUnmount(() => {
 .trial-zone{flex-direction:column}.side-opponent .trial-zone{flex-direction:column-reverse}.trial-card,.side-my .trial-card{width:135.52px}
 .morale-orb{transition:filter var(--l12-dur-2),box-shadow var(--l12-dur-2),border-color var(--l12-dur-2),background var(--l12-dur-2)}
 .morale-orb.rested-morale,.morale-orb.rested-god-power{animation:l12-orb-rest var(--l12-dur-2) var(--l12-ease-standard)}
+.master-marker-track{position:relative}
+.rune-delta{right:auto;left:50%;transform:translateX(-50%);top:-14px}
 .value-badge{position:relative}
-.value-delta{position:absolute;right:-2px;top:-15px;font-style:normal;font-weight:900;font-size:var(--l12-board-copy,13px);color:#e26a6a;text-shadow:0 1px 4px rgba(0,0,0,.92);pointer-events:none;animation:l12-hp-delta 1100ms ease-out both}
+.value-delta{position:absolute;right:-2px;top:-15px;font-style:normal;font-weight:900;font-size:var(--l12-board-copy,13px);color:#e26a6a;text-shadow:0 1px 4px rgba(0,0,0,.92);pointer-events:none;animation:l12-hp-delta ease-out both;animation-duration:calc(1100ms * var(--l12-animation-scale,1))}
 .value-delta.gain{color:#6fcf97}
 .count-loss{animation:l12-count-loss var(--l12-dur-2) var(--l12-ease-standard)}
 .count-gain{animation:l12-count-gain var(--l12-dur-2) var(--l12-ease-standard)}
@@ -683,7 +694,7 @@ onBeforeUnmount(() => {
 .master-health{position:relative}
 .master-health-hit{animation:l12-master-hit var(--l12-dur-2) var(--l12-ease-standard)}
 .master-health-heal{animation:l12-master-heal var(--l12-dur-2) var(--l12-ease-standard)}
-.master-health-delta{position:absolute;right:2px;top:-15px;font-style:normal;font-weight:900;font-size:var(--l12-board-copy,13px);color:#e26a6a;text-shadow:0 1px 4px rgba(0,0,0,.92);pointer-events:none;animation:l12-hp-delta 1100ms ease-out both}
+.master-health-delta{position:absolute;right:2px;top:-15px;font-style:normal;font-weight:900;font-size:var(--l12-board-copy,13px);color:#e26a6a;text-shadow:0 1px 4px rgba(0,0,0,.92);pointer-events:none;animation:l12-hp-delta ease-out both;animation-duration:calc(1100ms * var(--l12-animation-scale,1))}
 .master-health-delta.heal{color:#6fcf97}
 @keyframes l12-master-hit{0%{box-shadow:inset 0 0 0 2px rgba(226,106,106,.95)}100%{box-shadow:inset 0 0 0 0 rgba(226,106,106,0)}}
 @keyframes l12-master-heal{0%{box-shadow:inset 0 0 0 2px rgba(111,207,151,.9)}100%{box-shadow:inset 0 0 0 0 rgba(111,207,151,0)}}

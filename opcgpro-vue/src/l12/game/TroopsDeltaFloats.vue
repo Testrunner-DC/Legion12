@@ -13,6 +13,12 @@ const timers = new Set<ReturnType<typeof setTimeout>>()
 let cursor = 0
 let serial = 0
 
+// 同 PlayerMat：跟随全局动画缩放，只读 CSS 变量，不 import 设置模块。
+function floatDuration() {
+  const raw = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--l12-animation-scale'))
+  return Number.isFinite(raw) && raw > 0 ? Math.round(1100 * raw) : 1100
+}
+
 function clearFloats() {
   for (const timer of timers) clearTimeout(timer)
   timers.clear()
@@ -56,7 +62,7 @@ watch(() => props.events, events => {
     const timer = setTimeout(() => {
       floats.value = floats.value.filter(item => item.key !== key)
       timers.delete(timer)
-    }, 1100)
+    }, floatDuration())
     timers.add(timer)
   }
 }, { immediate: true })
@@ -73,7 +79,7 @@ onBeforeUnmount(clearFloats)
 </template>
 
 <style scoped>
-.troops-delta-float{position:fixed;z-index:var(--l12-battle-vfx-layer,5060);transform:translate(-50%,-50%);font-weight:900;font-size:var(--l12-board-copy,13px);color:#e26a6a;text-shadow:0 1px 6px rgba(0,0,0,.95);pointer-events:none;animation:troops-delta-rise 1100ms ease-out both}
+.troops-delta-float{position:fixed;z-index:var(--l12-battle-vfx-layer,5060);transform:translate(-50%,-50%);font-weight:900;font-size:var(--l12-board-copy,13px);color:#e26a6a;text-shadow:0 1px 6px rgba(0,0,0,.95);pointer-events:none;animation:troops-delta-rise ease-out both;animation-duration:calc(1100ms * var(--l12-animation-scale,1))}
 .troops-delta-float.gain{color:#6fcf97}
 @keyframes troops-delta-rise{0%{opacity:0;transform:translate(-50%,-30%) scale(.9)}18%{opacity:1;transform:translate(-50%,-50%) scale(1.05)}100%{opacity:0;transform:translate(-50%,-120%) scale(1)}}
 :global(html[data-l12-animation="off"] .troops-delta-float){animation:none}

@@ -1,5 +1,15 @@
 # 十二军团任务台账
 
+## 2026-12-01 批次九：浮标跟随全局动画缩放（MOV-06 正解）+ 符文变化可见（EFF-02 补齐）
+
+- **MOV-06 的可行路径**：批次六尝试 `import { l12AnimationDuration } from '../audioPreferences'` 被 SFC 依赖白名单拦下（对局组件不得直连设置模块）。正解是**只读 CSS 变量**：`audioPreferences.ts:74` 已经把 `--l12-animation-scale` 写到 `:root`，`motion.css` 的 `--l12-dur-*` 也基于它缩放。本批把两个浮标层改为
+  - CSS：`animation-duration: calc(1100ms * var(--l12-animation-scale, 1))`；
+  - JS：定时器读 `getComputedStyle(document.documentElement).getPropertyValue('--l12-animation-scale')` 计算实际时长。
+  结果是 fast/off 下浮标同步变短，且**没有新增任何跨模块依赖**，与 `test-battle-animation-precedence` 的"单一权威"方向一致。
+- **EFF-02 补齐符文**：`PlayerMat` 新增 `runesCountDelta`（异画阵营的符文轨道），与牌库/墓地/士气共用同一个 `useCountDelta` 通道，轨道上加绝对定位浮标。
+- 验证：`vue-tsc --noEmit` 0、21 项浮标契约、`check-motion-contracts` 50/50、`check-ui-contracts` 366、`check-l12-readable-fonts`、`Batch` 门禁。
+- 未做（如实）：① 未部署（测试服仍 `7d69dbe4`）；② 手牌费用变化（`cost`）仍只在卡面数字上，未做浮标；③ `--motion-fast/base/layout` 语义命名未引入——现有 `--l12-dur-1..5` 已足以表达，改名会牵动全仓且无玩家收益，暂不做。
+
 ## 2026-12-01 批次八：建立"事件 → 演出通道"决策台账并接进门禁（EFF-07）
 
 - **问题**：事件类型在服务端是**自由字符串**（本次实测 92 个，来自 `AddEvent("…")` / `AddPlayerLogEvent("…")` / `("eventType","…")`），没有枚举也没有契约，所以"新增事件忘了做演出"必然复发——这正是本日补的四类演出能被发现、但下一批又会漏的结构性原因。
