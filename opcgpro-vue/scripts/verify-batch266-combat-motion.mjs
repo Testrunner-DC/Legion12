@@ -31,12 +31,12 @@ if(scenario!=='actions')setTimeout(()=>{
  if(scenario==='combat'){
   const defeated=removeDefender()
   emitEvents(
-   {sequence:101,type:'leave',playerIndex:1,text:defeated.name+'阵亡（等待触发完成后进入墓地）',cards:[defeated]},
+   {sequence:101,type:'leave',playerIndex:1,text:defeated.name+'阵亡（等待触发完成后进入墓地）',cards:[defeated],playerDeparture:{code:'defeat',zone:'graveyard',cause:'combat'}},
    {sequence:102,type:'combat',playerIndex:0,text:'进攻者以冻结进攻值 3000 造成 3000 点战斗伤害；防守军团以当前兵力 2000 反击',cards:[attacker,defeated]})
  }
  if(scenario==='effect'){
   const defeated=removeDefender()
-  emitEvents({sequence:101,type:'leave',playerIndex:1,text:defeated.name+'被神妙行军击杀',cards:[defeated]})
+  emitEvents({sequence:101,type:'leave',playerIndex:1,text:defeated.name+'被神妙行军击杀',cards:[defeated],playerDeparture:{code:'defeat',zone:'graveyard',cause:'card-effect'}})
  }
  if(scenario==='return'){
   const returned=removeDefender()
@@ -55,12 +55,12 @@ if(scenario!=='actions')setTimeout(()=>{
  if(scenario==='duplicate'){
   const defeated=removeDefender()
   emitEvents(
-   {sequence:101,type:'leave',playerIndex:1,text:defeated.name+'因兵力不高于0阵亡',cards:[defeated]},
-   {sequence:102,type:'leave',playerIndex:1,text:defeated.name+'阵亡',cards:[defeated]})
+   {sequence:101,type:'leave',playerIndex:1,text:defeated.name+'因兵力不高于0阵亡',cards:[defeated],playerDeparture:{code:'defeat',zone:'graveyard',cause:'combat'}},
+   {sequence:102,type:'leave',playerIndex:1,text:defeated.name+'阵亡',cards:[defeated],playerDeparture:{code:'defeat',zone:'graveyard',cause:'combat'}})
  }
  if(scenario==='match-switch'){
   const defeated=removeDefender()
-  emitEvents({sequence:101,type:'leave',playerIndex:1,text:defeated.name+'被效果击杀',cards:[defeated]})
+  emitEvents({sequence:101,type:'leave',playerIndex:1,text:defeated.name+'被效果击杀',cards:[defeated],playerDeparture:{code:'defeat',zone:'graveyard',cause:'card-effect'}})
   setTimeout(()=>{l12State.game.matchId='synthetic-batch266-next'},230)
  }
 },800)

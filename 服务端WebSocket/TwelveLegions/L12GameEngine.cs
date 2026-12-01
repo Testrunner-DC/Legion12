@@ -2038,6 +2038,8 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             }
         }
         AddEvent("leave", player.PlayerIndex, $"{card.Name}{reason}", card);
+        AttachPlayerDepartureToLastEvent("leave", card, leaveKind, defeatCause,
+            isDefeat ? "graveyard" : "unknown");
         if (queueDeathTrigger)
         {
             var candidates = BuildS1LeaveReactionCandidates(player.PlayerIndex, sourceSnapshot,
@@ -2801,6 +2803,39 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             || string.IsNullOrWhiteSpace(actionEvent.Cards[0].Name))
             return;
         var updated = actionEvent with { OriginZone = originZone };
+        State.LastAction = updated;
+        if (State.Events.Count > 0 && State.Events[^1].Sequence == updated.Sequence)
+            State.Events[^1] = updated;
+        if (_unpersistedEvents.Count > 0 && _unpersistedEvents[^1].Sequence == updated.Sequence)
+            _unpersistedEvents[^1] = updated;
+    }
+
+    // 把"这次离场是不是阵亡、死因是什么"作为结构化事实挂在刚发出的 leave 事件上，
+    // 让客户端不必再从文本里猜阵亡（EFF-06）。沿用既有 attach 模式：只改最后一条同序号事件。
+    private void AttachPlayerDepartureToLastEvent(string expectedType, L12CardInstance card,
+        L12FieldLeaveKind kind, L12DefeatCause cause, string zone)
+    {
+        if (!State.PresentationFactProtocolEnabled
+            || State.LastAction is null
+            || State.LastAction.Type != expectedType
+            || State.LastAction.Cards.Count(candidate => candidate.InstanceId == card.InstanceId
+                && !candidate.Hidden && !string.IsNullOrWhiteSpace(candidate.Name)) != 1)
+            return;
+        var code = kind switch
+        {
+            L12FieldLeaveKind.Defeat => "defeat",
+            L12FieldLeaveKind.Discard => "discard",
+            _ => "putintograveyard",
+        };
+        var causeCode = cause switch
+        {
+            L12DefeatCause.Combat => "combat",
+            _ => "card-effect",
+        };
+        var updated = State.LastAction with
+        {
+            PlayerDeparture = new L12PlayerDeparture(code, zone, causeCode),
+        };
         State.LastAction = updated;
         if (State.Events.Count > 0 && State.Events[^1].Sequence == updated.Sequence)
             State.Events[^1] = updated;

@@ -119,7 +119,7 @@ function fixture({ mode = 'standard', paused = false, tapped = false } = {}) {
 }
 const publicCard=(id,extra={})=>({instanceId:id,cardId:'public',name:'公开军团',tapped:false,hidden:false,...extra})
 const combat=(sequence=1,text='造成 3000 点战斗伤害；防守军团以当前兵力 2000 反击',cards=[publicCard('unit'),publicCard('target')])=>({sequence,type:'combat',playerIndex:0,text,cards})
-const leave=(sequence=2,card=publicCard('target'))=>({sequence,type:'leave',playerIndex:1,text:'公开军团阵亡',cards:[card]})
+const leave=(sequence=2,card=publicCard('target'),departure={code:'defeat',zone:'graveyard',cause:'combat'})=>({sequence,type:'leave',playerIndex:1,text:'公开军团阵亡',cards:[card],...(departure?{playerDeparture:departure}:{})})
 const masterHit=(sequence=1,masterDamage=1,outcomeCode='unblocked')=>({sequence,type:'defense',playerIndex:1,
   text:`对方主宰受到 ${masterDamage} 点伤害`,playerCombat:{eventKind:'defense',outcomeCode,masterDamage},cards:[]})
 const cases=[]
@@ -127,7 +127,11 @@ async function test(name,run){try{await run();cases.push({name,passed:true})}cat
 await test('authority damage parser and non-death leave exclusions remain unchanged',async()=>{
   const f=fixture();try{
     assert.equal(f.state.combatDamageValue(combat(),0),2000);assert.equal(f.state.combatDamageValue(combat(),1),3000)
-    for(const text of ['即将阵亡，由友军代替承受','返回手牌','回到手牌','位移','移动','转移','弃置'])assert.equal(f.state.isDefeatLeave({...leave(),text}),false)
+    // EFF-06：阵亡判定只看权威 playerDeparture，文本不再参与判断。
+    for(const code of ['discard','putintograveyard'])assert.equal(f.state.isDefeatLeave({...leave(),playerDeparture:{code}}),false)
+    assert.equal(f.state.isDefeatLeave({...leave(),playerDeparture:undefined}),false,'缺少权威事实时不得按文本猜阵亡')
+    assert.equal(f.state.isDefeatLeave(leave()),true)
+    assert.equal(f.state.isDefeatLeave({...leave(),type:'grave'}),false)
   }finally{f.dispose()}
 })
 for(const tapped of [false,true]) await test(`survivor uses one real-card 3D recoil with intact base pose/${tapped}`,async()=>{
@@ -244,7 +248,7 @@ await test('confirmed death is one 920ms 3D owner with frame-free clone and exac
   }finally{f.dispose()}
 })
 await test('combat followed by return or replacement is never an unconfirmed death',async()=>{
-  for(const text of ['返回手牌','即将阵亡，由友军代替承受']){const f=fixture();try{await f.advance();f.apply([combat(),{...leave(),text}],{remove:['target']});await f.advance();await f.settle()
+  for(const text of ['返回手牌','即将阵亡，由友军代替承受']){const f=fixture();try{await f.advance();f.apply([combat(),{...leave(2,publicCard('target'),null),text}],{remove:['target']});await f.advance();await f.settle()
     assert(!f.animations.some(item=>item.target.className==='l12-combat-defeat-ghost'))
   }finally{f.dispose()}}
 })

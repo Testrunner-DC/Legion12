@@ -321,7 +321,8 @@ function combatDamageValue(event: ActionEvent, index: number) {
 function defeatLabel(event: ActionEvent, index: number) {
   const damage = combatDamageValue(event, index)
   if (damage !== null) return `-${damage}`
-  return /击杀|消灭/.test(`${event.text ?? ''} ${event.effectText ?? ''}`) ? '击杀' : '阵亡'
+  // 死因同样走权威事实：卡牌效果造成的阵亡显示"击杀"，战斗/其他显示"阵亡"。
+  return event.playerDeparture?.cause === 'card-effect' ? '击杀' : '阵亡'
 }
 
 function defeatOwner(event: ActionEvent, card: Card, index: number) {
@@ -416,11 +417,10 @@ function animateDefeat(captured: CapturedCard, event: ActionEvent, index: number
     owner, .14, duration, 'cubic-bezier(.3,.58,.28,1)')
 }
 
+// EFF-06：只认服务端给的权威离场事实，不再对玩家可见文本做正则推断
+// （文本会随文案调整变化，旧写法会把"即将阵亡/代替承受"这类替代文本误判成真阵亡）。
 function isDefeatLeave(event: ActionEvent) {
-  if (event.type !== 'leave') return false
-  const text = `${event.text ?? ''} ${event.effectText ?? ''}`
-  if (/即将阵亡|代替承受|返回手牌|回到手牌|位移|移动|转移|弃置/.test(text)) return false
-  return /阵亡(?:（等待触发完成后进入墓地）)?|被.+击杀|击杀|消灭/.test(text)
+  return event.type === 'leave' && event.playerDeparture?.code === 'defeat'
 }
 
 function finishPresentation(presentation: CombatPresentation, presented: boolean) {

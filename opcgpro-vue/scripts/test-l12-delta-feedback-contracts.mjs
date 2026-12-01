@@ -50,6 +50,14 @@ const publicFaceBody = projection.slice(projection.indexOf('export function isAu
 check(!publicFaceBody.includes("'draw'"), '抽牌不得被当作公开正面：否则抽到的牌会对对手泄漏')
 check(projection.includes("if (from === 'library') return true"), '牌库来源一律视为隐藏，抽牌只播卡背')
 
+const combatLayer = read('src/l12/game/CombatMotionPresentationLayer.vue')
+const projection2 = read('src/l12/game/visualTransitionProjection.ts')
+check(combatLayer.includes("event.playerDeparture?.code === 'defeat'"), '阵亡判定必须消费权威 playerDeparture 事实')
+check(projection2.includes("event.playerDeparture?.code === 'defeat'"), '离场谓词必须消费权威 playerDeparture 事实')
+check(!/阵亡\(\?:（等待触发完成后进入墓地）\)\?/.test(combatLayer), '战斗层不得回到阵亡文本正则')
+check(!/即将阵亡\|代替承受/.test(projection2), '投影层不得回到替代文本正则')
+check(!/阵亡\|击杀\|兵力不高于0/.test(projection2), '投影层不得用文本猜阵亡')
+
 const victory = read('src/l12/game/OsirisVictorySequence.vue')
 check(victory.includes('data-ui-contract="osiris-victory-skip"'), '胜利序列必须提供跳过入口')
 check(victory.includes('timers.push(setTimeout(finish, 7000))'), '胜利序列必须保留 7000 ms 上限')

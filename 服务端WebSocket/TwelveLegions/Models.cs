@@ -933,6 +933,13 @@ public sealed record L12PlayerSelectedTargets(
 public sealed record L12PlayerDisasterValue(int? Before = null, int? After = null);
 
 /// <summary>一笔已完成的公开卡牌横置状态事实；同修订可按事件序号保留多次真实变化。</summary>
+/// <summary>
+/// 离场原因的结构化事实：`Code` 取 `L12FieldLeaveKind` 的小写名（defeat / discard / putintograveyard），
+/// `Cause` 取 `L12DefeatCause` 的小写短名（combat / card-effect）。客户端据此判断"这是不是一次阵亡"，
+/// 不再对玩家可见文本做正则推断（文本会随文案调整而变化）。
+/// </summary>
+public sealed record L12PlayerDeparture(string Code, string Zone, string? Cause);
+
 public sealed record L12PlayerCardStateTransition(
     string InstanceId,
     bool FromTapped,
@@ -998,6 +1005,8 @@ public sealed record L12ActionEvent(
     public L12PlayerDisasterValue? PlayerDisasterValue { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public L12PlayerCardStateTransition? PlayerCardStateTransition { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public L12PlayerDeparture? PlayerDeparture { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long[]? PlayerPresentationFactSequences { get; init; }
 }

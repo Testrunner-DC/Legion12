@@ -28,9 +28,17 @@ export interface ActionEvent {
   playerSelectedTargets?: PlayerSelectedTargets
   playerDisasterValue?: PlayerDisasterValue
   playerCardStateTransition?: PlayerCardStateTransition
+  /** 离场原因的结构化事实（服务端 L12FieldLeaveKind / L12DefeatCause）。 */
+  playerDeparture?: PlayerDeparture
   playerLibraryReturn?: PlayerLibraryReturn
   playerPresentationFactSequences?: number[]
   cards?: Card[]
+}
+
+export interface PlayerDeparture {
+  code?: string
+  zone?: string
+  cause?: string
 }
 
 export interface PlayerCardStateTransition {

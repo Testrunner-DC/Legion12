@@ -113,6 +113,24 @@ public sealed class ArchitectureP1ContractFreezeTests
                 JsonSerializer.Serialize(currentViews[index] with { StateHash = legacyViews[index].StateHash }, WireJson));
     }
 
+    [Fact]
+    public void DepartureFactIsAnOptionalWirePropertyAndDoesNotAlterLegacyEvents()
+    {
+        // EFF-06：离场原因必须是"可选、缺席即不序列化"的线缆事实，而不是对文本的推断。
+        // 这条守卫只钉契约形状，不重跑规则：旧的 leave 事件序列化结果必须逐字不变。
+        var property = typeof(L12ActionEvent).GetProperty(nameof(L12ActionEvent.PlayerDeparture))!;
+        Assert.Equal(typeof(L12PlayerDeparture), property.PropertyType);
+        Assert.Equal(System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+            property.GetCustomAttribute<System.Text.Json.Serialization.JsonIgnoreAttribute>()!.Condition);
+        Assert.Equal(new[] { "Cause", "Code", "Zone" },
+            typeof(L12PlayerDeparture).GetProperties().Select(item => item.Name).Order(StringComparer.Ordinal));
+        var legacy = new L12ActionEvent(1, "leave", 0, "甲阵亡（等待触发完成后进入墓地）", []);
+        Assert.DoesNotContain("playerDeparture", JsonSerializer.Serialize(legacy, WireJson));
+        var withFact = legacy with { PlayerDeparture = new L12PlayerDeparture("defeat", "graveyard", "combat") };
+        var json = JsonSerializer.Serialize(withFact, WireJson);
+        Assert.Contains("\"playerDeparture\":{\"code\":\"defeat\",\"zone\":\"graveyard\",\"cause\":\"combat\"}", json);
+    }
+
     private static L12GameEngine CreateBeforeLibraryReturnEngine()
     {
         var current = CreateBeforeTroopsAbsorptionEngine();

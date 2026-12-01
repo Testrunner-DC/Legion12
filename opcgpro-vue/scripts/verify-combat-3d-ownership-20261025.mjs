@@ -102,7 +102,7 @@ async function emit(text,{death=false,onlyLeave=false,hidden=false}={}){
   mark(death?'death':'survivor')
   const cards=[publicCard('unit'),publicCard('target')]
   const fresh=[]
-  if(death){const card={...cards[1],hidden};fresh.push({sequence:++sequence,type:'leave',playerIndex:1,text:'合成公开军团阵亡',cards:[card]})}
+  if(death){const card={...cards[1],hidden};fresh.push({sequence:++sequence,type:'leave',playerIndex:1,text:'合成公开军团阵亡',playerDeparture:{code:'defeat',zone:'graveyard',cause:'combat'},cards:[card]})}
   if(!onlyLeave)fresh.push({sequence:++sequence,type:'combat',playerIndex:0,text,cards})
   events.value=[...events.value,...fresh];if(death)present.value=false;revision.value++
   await nextTick()

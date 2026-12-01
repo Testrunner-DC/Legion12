@@ -1,5 +1,22 @@
 # 十二军团任务台账
 
+- **线缆字典是冻结契约，不得新增名字**：`opcgpro-vue/src/l12/gameStatePropertyNamesV1.json` 是 `L12PropertySnapshotFrame` 的**内嵌属性名字典**（名字↔索引）。初版我把它当成"新属性要登记"，加了 `playerDeparture`，`PropertySnapshotFrameTests` 立刻红（固定字典被移位 → 与已部署客户端的编解码不再同构）。已回退：**新事件属性以字面键传输**，走编解码器已有的"未知键原样保留"路径，19/19 通过。结论写在这里：以后新增事件属性**一律不要**动 V1 字典，除非走协议版本升级。
+- **P1 契约冻结的显式更新（必做步骤）**：新增可选线缆事实会改变 `SurfaceHash(typeof(L12ActionEvent))`，两个黄金夹具（`architecture-p1-contracts.json` 与 `architecture-p1-contracts-prior-owner-protocols.json`）都因此变红。按夹具注释要求先做等价性审查再更新：逐字段比对后**只有 `eventSurfaceSha256` 变化**，`initialStateSha256` 与四个快照哈希全部不变——即该场景下没有任何状态/行为变化，变化仅是"多了一个可空属性"。据此只改这两个字段（`d0e04c7c…` → `352e9e7f…`），不碰其它哈希、不放松断言。
+- **夹具/自测同步（阵亡语义从文本改为事实的必然代价）**：`test-combat-3d-ownership-20261025.mjs` 的 `leave()` 改成"默认带 `playerDeparture`、可显式传 `null` 表示无事实"，并把原来按文本断言的排除用例改成按事实断言（`discard`/`putintograveyard`/缺失事实都不算阵亡）。另给 `verify-batch266-combat-motion.mjs` 与 `verify-combat-3d-ownership-20261025.mjs` 的**真阵亡**场景补上事实（这两支是浏览器脚本，本机未跑，已 `node --check` 通过并在台账标明"待浏览器窗口复核"）。`test-combat-3d-ownership` **31/31** 通过。
+- **新增契约守卫**：`DepartureFactIsAnOptionalWirePropertyAndDoesNotAlterLegacyEvents` —— 钉住属性类型、`WhenWritingNull`、`L12PlayerDeparture` 的三字段集合、旧 `leave` 事件序列化里不得出现 `playerDeparture`、带上事实后 JSON 形状精确匹配。`ArchitectureP1ContractFreezeTests` 11/11 通过。
+## 2026-12-01 批次十七：阵亡判定改为消费权威离场事实（EFF-06，跨栈）
+
+- **问题**：客户端判定"这次离场是不是阵亡"靠对玩家可见文本做正则——`CombatMotionPresentationLayer` 里 `/阵亡（等待触发完成后进入墓地）?|被.+击杀|击杀|消灭/`，`visualTransitionProjection` 里 `/阵亡|击杀|兵力不高于0|承受.*致命/`。文本会随文案调整变化，而这两处决定**是否播放阵亡动画**；替代/免死/返回手牌这类文本一旦措辞变动就会误播或漏播。
+- **服务端改动**（增量、可空，不改变任何现有行为）：
+  - `Models.cs` 新增 `L12PlayerDeparture(Code, Zone, Cause)` 与 `L12ActionEvent.PlayerDeparture`；
+  - `L12GameEngine` 新增 `AttachPlayerDepartureToLastEvent`，沿用既有 `AttachPlayerCardStateTransitionToLastEvent` 的挂载模式（同序号最后一条事件、单卡身份校验、`PresentationFactProtocolEnabled` 守卫），在阵亡/弃置/置墓离场处挂上事实；
+  - `Code` 直接取**既有的** `L12FieldLeaveKind`（`defeat`/`discard`/`putintograveyard`），`Cause` 取**既有的** `L12DefeatCause`（`combat`/`card-effect`）——不是新造的分类，而是把引擎里本来就有的枚举暴露到线缆上。
+- **客户端改动**：`types.ts` 增 `playerDeparture`；两个消费点改为 `event.type === 'leave' && event.playerDeparture?.code === 'defeat'`；阵亡标签改由 `cause === 'card-effect'` 决定显示"击杀"还是"阵亡"，不再看文本。**不**写进 `gameStatePropertyNamesV1.json`（见下）。
+- **契约更新（有意为之）**：`check-ui-contracts.mjs:482` 原先逐字钉住两段阵亡正则（`return /击杀|消灭/.test` 与 `/即将阵亡|代替承受…/`）。改为钉 `playerDeparture?.code === 'defeat'` 与 `cause === 'card-effect'`，并**反向断言**这两个文件里不再出现旧正则。
+- **仍未收敛的一处**：`ZoneMovementPresentationLayer.vue:339` 还有 `event.text.includes('阵亡触发已完成')`（延迟死亡触发完成时不要重复出卡）。这条没有等价的结构化事实，硬转会改行为，故保留并记在这里；后续若新增阵亡相关文本判断，会被上面的反向断言拦在战斗层与投影层。
+- 验证：服务端 `dotnet build` 0 警告 0 错误；`vue-tsc --noEmit` 0；`check-ui-contracts` 366；浮标契约 **38 项**；台账契约 95/92；`Batch` 门禁（含 4,420 条规则回归与平台门禁）。
+- 未做（如实）：① 未部署；② 滚动升级期间旧客户端不会读新字段（忽略即可），**旧回放没有该事实 → 不再播阵亡动画**（回放仅保留 7 天，接受）；③ 未在真人战斗里验证阵亡动画的实际观感。
+
 ## 2026-12-01 测试服三次部署：c1942613 已上线（含牌库脉冲、基线修复、台账实现校验）
 
 - Release exit 0（发布包 `artifacts/deploy/c1942613…/l12-release-c1942613….json`）→ `deploy-l12-testrun.ps1` exit 0；测试服 `2c8c443c` → **`c1942613`**。

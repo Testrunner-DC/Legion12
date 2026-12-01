@@ -307,7 +307,8 @@ export function isMovementCardConcealed(event: ActionEvent, card: Card | undefin
 }
 
 export function isCombatDefeatLeaveEvent(event: ActionEvent) {
-  return event.type === 'leave' && /阵亡|击杀|兵力不高于0|承受.*致命/.test(event.text)
+  // 只认权威离场事实（EFF-06）；旧文本正则会把替代/免死文本误判成阵亡。
+  return event.type === 'leave' && event.playerDeparture?.code === 'defeat'
 }
 
 export function isSupersededLeaveEvent(event: ActionEvent, batchEvents: ActionEvent[]) {
