@@ -304,7 +304,7 @@ await test('actual event dispatcher preserves public leave when hidden combat ha
   const publicCard = { instanceId: 'ordinary-known-field', hidden: false }
   const props = { revision: 2, synchronizing: false, events: [
     { sequence: 1, type: 'combat', cards: [{ ...publicCard, hidden: true }] },
-    { sequence: 2, type: 'leave', text: '公开军团阵亡', cards: [publicCard] },
+    { sequence: 2, type: 'leave', text: '公开军团阵亡', playerDeparture: { code: 'defeat', zone: 'graveyard', cause: 'combat' }, cards: [publicCard] },
   ] }
   const live = new Element(), captured = []
   const bindings = {
