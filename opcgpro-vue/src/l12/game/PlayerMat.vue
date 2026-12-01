@@ -343,6 +343,30 @@ function beginCardAbility(card: Card) {
   abilityCardOpen.value = card
   abilityCardMinimized.value = false
 }
+// 资源类变化此前只重绘数字（台账 EFF-02）：以数值前后差给牌库/墓地/活跃士气加一次浮标，
+// 让"磨牌、抽取、费用扣除"这类原本只能从战报倒推的变化变得当场可见。只做可见性，不改规则。
+function useCountDelta(source: () => number | null) {
+  const delta = ref<number | null>(null)
+  let timer: ReturnType<typeof setTimeout> | null = null
+  watch(source, (next, previous) => {
+    if (next === null || previous === null || next === previous) return
+    delta.value = next - previous
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(() => {
+      delta.value = null
+      timer = null
+    }, 1100)
+  })
+  onBeforeUnmount(() => {
+    if (timer) clearTimeout(timer)
+    timer = null
+  })
+  return delta
+}
+const libraryCountDelta = useCountDelta(() => props.player.libraryCount ?? null)
+const graveyardCountDelta = useCountDelta(() => props.player.graveyard?.length ?? props.player.graveyardCount ?? null)
+const moraleCountDelta = useCountDelta(() => activeMorale.value)
+
 // 主宰掉血/恢复此前只有一个静态数字，玩家看不到"刚才被打了多少"（台账 EFF-01）。
 // 这里只做可见性：以权威 hp 的前后差驱动一次跳动与浮标，不推断原因、不改任何规则。
 const masterHp = computed(() => props.player.master?.hp ?? null)
@@ -495,14 +519,20 @@ onBeforeUnmount(() => {
     <div class="mat-piles">
       <div class="pile deck" data-l12-zone="library" data-tutorial-anchor="library" :data-tutorial-player-index="player.playerIndex">
         <div class="pile-card" :class="{ 'card-back': !player.libraryTop }"><CardImage v-if="player.libraryTop" :card-id="player.libraryTop.cardId" :legacy-url="player.libraryTop.imageUrl" :alt="player.libraryTop.name" intent="thumb" eager @mouseenter="emit('focus', player.libraryTop)"/><i v-else>XII</i></div>
-        <b class="value-badge pile-count">{{ player.libraryCount }}</b><span>牌库</span>
+        <b class="value-badge pile-count" :key="player.libraryCount"
+          :class="{ 'count-loss': (libraryCountDelta ?? 0) < 0, 'count-gain': (libraryCountDelta ?? 0) > 0 }">{{ player.libraryCount }}<em
+            v-if="libraryCountDelta !== null" :key="`lib-delta-${player.libraryCount}`" class="value-delta"
+            :class="{ gain: libraryCountDelta > 0 }" aria-hidden="true">{{ libraryCountDelta > 0 ? `+${libraryCountDelta}` : libraryCountDelta }}</em></b><span>牌库</span>
       </div>
       <button class="pile graveyard" data-l12-zone="graveyard" @click="emit('graveyard', player.playerIndex)">
         <div class="pile-card">
           <CardImage v-if="topGraveyard" :card-id="topGraveyard.cardId" :legacy-url="topGraveyard.imageUrl" :alt="topGraveyard.name" intent="thumb" eager />
           <i v-else>墓</i>
         </div>
-        <b :key="player.graveyard?.length ?? player.graveyardCount ?? 0" class="value-badge pile-count l12-swap-in">{{ player.graveyard?.length ?? player.graveyardCount ?? 0 }}</b><span>墓地</span>
+        <b :key="player.graveyard?.length ?? player.graveyardCount ?? 0" class="value-badge pile-count l12-swap-in"
+          :class="{ 'count-loss': (graveyardCountDelta ?? 0) < 0, 'count-gain': (graveyardCountDelta ?? 0) > 0 }">{{ player.graveyard?.length ?? player.graveyardCount ?? 0 }}<em
+            v-if="graveyardCountDelta !== null" :key="`gy-delta-${player.graveyard?.length ?? player.graveyardCount ?? 0}`" class="value-delta"
+            :class="{ gain: graveyardCountDelta > 0 }" aria-hidden="true">{{ graveyardCountDelta > 0 ? `+${graveyardCountDelta}` : graveyardCountDelta }}</em></b><span>墓地</span>
       </button>
     </div>
 
@@ -514,7 +544,10 @@ onBeforeUnmount(() => {
           <span>士气</span>
         </span>
         <b class="morale-count resource-morale-count" data-ui-contract="resource-morale-count"
-          :title="`当前活跃士气 ${activeMorale} / 当前士气上限 ${currentMoraleLimit}`">{{ activeMorale }}/{{ currentMoraleLimit }}</b>
+          :title="`当前活跃士气 ${activeMorale} / 当前士气上限 ${currentMoraleLimit}`"
+          :class="{ 'count-loss': (moraleCountDelta ?? 0) < 0, 'count-gain': (moraleCountDelta ?? 0) > 0 }">{{ activeMorale }}/{{ currentMoraleLimit }}<em
+            v-if="moraleCountDelta !== null" :key="`morale-delta-${activeMorale}`" class="value-delta"
+            :class="{ gain: moraleCountDelta > 0 }" aria-hidden="true">{{ moraleCountDelta > 0 ? `+${moraleCountDelta}` : moraleCountDelta }}</em></b>
       </component>
       <div class="morale-stack resource-morale-stack" data-ui-contract="resource-morale-stack"
         :class="{ 'morale-remainder-1': visibleMoraleCount % 3 === 1, 'morale-remainder-2': visibleMoraleCount % 3 === 2 }">
@@ -639,10 +672,18 @@ onBeforeUnmount(() => {
 .trial-zone{flex-direction:column}.side-opponent .trial-zone{flex-direction:column-reverse}.trial-card,.side-my .trial-card{width:135.52px}
 .morale-orb{transition:filter var(--l12-dur-2),box-shadow var(--l12-dur-2),border-color var(--l12-dur-2),background var(--l12-dur-2)}
 .morale-orb.rested-morale,.morale-orb.rested-god-power{animation:l12-orb-rest var(--l12-dur-2) var(--l12-ease-standard)}
+.value-badge{position:relative}
+.value-delta{position:absolute;right:-2px;top:-15px;font-style:normal;font-weight:900;font-size:var(--l12-board-copy,13px);color:#e26a6a;text-shadow:0 1px 4px rgba(0,0,0,.92);pointer-events:none;animation:l12-hp-delta 1100ms ease-out both}
+.value-delta.gain{color:#6fcf97}
+.count-loss{animation:l12-count-loss var(--l12-dur-2) var(--l12-ease-standard)}
+.count-gain{animation:l12-count-gain var(--l12-dur-2) var(--l12-ease-standard)}
+@keyframes l12-count-loss{0%{box-shadow:inset 0 0 0 2px rgba(226,106,106,.9)}100%{box-shadow:inset 0 0 0 0 rgba(226,106,106,0)}}
+@keyframes l12-count-gain{0%{box-shadow:inset 0 0 0 2px rgba(111,207,151,.85)}100%{box-shadow:inset 0 0 0 0 rgba(111,207,151,0)}}
+:global(html[data-l12-animation="off"] .value-delta),:global(html[data-l12-animation="off"] .count-loss),:global(html[data-l12-animation="off"] .count-gain){animation:none}
 .master-health{position:relative}
 .master-health-hit{animation:l12-master-hit var(--l12-dur-2) var(--l12-ease-standard)}
 .master-health-heal{animation:l12-master-heal var(--l12-dur-2) var(--l12-ease-standard)}
-.master-health-delta{position:absolute;right:2px;top:-15px;font-style:normal;font-weight:900;font-size:max(15px,var(--l12-board-copy,13px));color:#e26a6a;text-shadow:0 1px 4px rgba(0,0,0,.92);pointer-events:none;animation:l12-hp-delta 1100ms ease-out both}
+.master-health-delta{position:absolute;right:2px;top:-15px;font-style:normal;font-weight:900;font-size:var(--l12-board-copy,13px);color:#e26a6a;text-shadow:0 1px 4px rgba(0,0,0,.92);pointer-events:none;animation:l12-hp-delta 1100ms ease-out both}
 .master-health-delta.heal{color:#6fcf97}
 @keyframes l12-master-hit{0%{box-shadow:inset 0 0 0 2px rgba(226,106,106,.95)}100%{box-shadow:inset 0 0 0 0 rgba(226,106,106,0)}}
 @keyframes l12-master-heal{0%{box-shadow:inset 0 0 0 2px rgba(111,207,151,.9)}100%{box-shadow:inset 0 0 0 0 rgba(111,207,151,0)}}

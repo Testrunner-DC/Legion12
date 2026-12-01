@@ -226,6 +226,7 @@ type PublicRevealPresentation = {
   text: string
   kind: 'full-card' | 'entry-continuation' | 'fact-continuation' | 'linked-public-continuation'
   transactionKey?: string
+  group?: string
 }
 type PublicRevealQueueItem = {
   sequence: number
@@ -1018,6 +1019,7 @@ async function showNextPublicReveal() {
     text: [next.text, ...next.linkedContinuationTexts].join('\n'),
     kind,
     transactionKey: presentationFacts ? `facts:${presentationFacts.join(',')}` : entryTransactionKey ?? undefined,
+    group: next.event.playerLogGroupId?.trim() || undefined,
   }
   if (publicRevealTimer) clearTimeout(publicRevealTimer)
   const duration = publicRevealDuration(publicReveal.value.kind)
@@ -1092,6 +1094,24 @@ watch(() => props.game.recentEvents?.map(event => event.sequence).join(',') ?? '
       continue
     }
     const group = event.playerLogGroupId?.trim() ?? ''
+    // EFF-13：同一批的多目标结算可能跨 revision 陆续到达（例如逐个目标续程），
+    // 到达时上一批还挂在屏幕上。此时直接并进当前展示，而不是排队等它播完。
+    const liveReveal = publicReveal.value
+    if (group && liveReveal && (liveReveal.group ?? '') === group
+      && publicRevealOwner && !publicRevealOwner.retiring) {
+      const mergedLive = [...liveReveal.cards]
+      for (const card of presentationCards(event))
+        if (!mergedLive.some(item => item.instanceId === card.instanceId)) mergedLive.push(card)
+      if (mergedLive.length <= 4) {
+        publicReveal.value = {
+          ...liveReveal,
+          cards: mergedLive,
+          text: [liveReveal.text, publicRevealText(event)].join('\n'),
+        }
+        lastPublicRevealSequence.value = Math.max(lastPublicRevealSequence.value, event.sequence)
+        continue
+      }
+    }
     let mergeTarget: PublicRevealQueueItem | null = null
     if (group) {
       for (let index = publicRevealQueue.length - 1; index >= 0; index -= 1) {
