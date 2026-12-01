@@ -33,6 +33,7 @@ import AttackConnectionPresentationLayer from './AttackConnectionPresentationLay
 import { cardEffectPresentationCards, effectResultPresentationFactContinuation, entryEffectContinuationTransaction, entryPresentationTransactionKey, isCardEffectPresentationEvent } from './visualTransitionProjection'
 import { effectResultPresentationText } from './effectResultPresentation'
 import CombatMotionPresentationLayer from './CombatMotionPresentationLayer.vue'
+import TroopsDeltaFloats from './TroopsDeltaFloats.vue'
 import GraveyardOverlay from './GraveyardOverlay.vue'
 import HandArea from './HandArea.vue'
 import { l12AnimationDuration } from '../audioPreferences'
@@ -1802,6 +1803,7 @@ function statusTexts(card: Card) {
             <AttackConnectionPresentationLayer :pending-defense="game.pendingDefense" :events="game.recentEvents ?? []"
               :match-id="game.matchId" :revision="game.revision" :viewer-player-index="game.you"
               :synchronizing="synchronizingAuthoritySnapshot" :paused="modalPresentationPaused" />
+            <TroopsDeltaFloats :events="game.recentEvents ?? []" :match-id="game.matchId" :paused="modalPresentationPaused" />
             <CombatMotionPresentationLayer :events="game.recentEvents ?? []" :match-id="game.matchId"
               :playback-speed="replayPlaybackSpeed" :sequence-coordinator="cardPresentationCoordinator"
               :paused="modalPresentationPaused" :synchronizing="synchronizingAuthoritySnapshot" :revision="game.revision"

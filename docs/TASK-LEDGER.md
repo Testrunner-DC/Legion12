@@ -1,5 +1,13 @@
 # 十二军团任务台账
 
+## 2026-12-01 批次三：战力变化浮标（EFF-04 首片，权威字段驱动）
+
+- **改动**：新增 `src/l12/game/TroopsDeltaFloats.vue` 并在 `GameBoard.vue` 挂载。以权威 `event.playerTroopsModifier`（`targetInstanceId` + `troopsDelta`）为**唯一数据源**，在被改动的卡上方浮一次 +/-N（增绿减红，1.1 s）。不解析任何文本、不推断原因；目标元素找不到就跳过，不做兜底猜测。`matchId` 变化时重置游标，`html[data-l12-animation="off"]` 下动画关闭。
+- **为什么这样接**：`playerTroopsModifier` 此前只被 `logViewModel.ts` 用来写战报文字——即"战力涨跌只在日志里，棋盘上无感"。这是台账 EFF-04（贴附/反击置换/贯穿等数值变更）里数据源最确定的一片；反击置换、贯穿、贴附带来的战力变化都走这条字段。
+- **定位方式**：优先在 `[data-l12-game-board]` 内按 `[data-card-instance-id]` 找目标（`CardTile.vue:110` 已由它自己输出该属性，未新增 DOM 契约），找不到才退回全局查询。
+- 验证：`vue-tsc --noEmit` 0、`check-ui-contracts` 366 项、`check-motion-contracts` 50/50、`Batch` 门禁。
+- 未做（如实）：① **未部署**；② 贴附（`attach`）本身不改战力，未并入本层；③ 未给该层单独写契约脚本（现有 UI/动效契约未覆盖新增组件），后续若改动频繁应补；④ 动画速度设置（MOV-06）未接入，浮标时长目前固定 1.1 s。
+
 ## 2026-12-01 批次二：资源/牌库变化可见、跨 revision 同批并入、胜利序列可跳过（门禁跑过后提交）
 
 - **EFF-02 资源类可见性**：`PlayerMat.vue` 新增 `useCountDelta`，给**牌库 / 墓地 / 活跃士气**三处加数值前后差浮标（掉数红、增数绿）与一次边框闪。这是"磨牌、抽取、费用扣除"原本只能从战报倒推的地方。不做规则推断，只读权威数值的前后差。符文标记轨道与手牌费用未做（前者是离散标记不是计数，后者在 `CardTile` 内，另议）。
