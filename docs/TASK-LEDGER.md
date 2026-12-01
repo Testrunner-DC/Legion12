@@ -1,5 +1,15 @@
 # 十二军团任务台账
 
+## 2026-12-01 批次十一：抽牌改由专用并行图层播（EFF-03 收口 + EFF-11 折中）
+
+- **把抽牌移出单 active 槽**：批次四把 `draw` 接进位移层，可位移层同一时刻只播一个位移，连抽就是 N×420–500 ms 串行。本批改为：
+  - 位移层**移除** `draw` 分支（不再参与排队）；
+  - 新增 `src/l12/game/DrawFlightLayer.vue`：独立图层，按 `event.type === 'draw'` 并行播卡背飞行，**70 ms 错开**（上限 210 ms），时长走 `--l12-animation-scale`。锚点用 `[data-l12-zone="library"][data-tutorial-player-index]` → `[data-l12-zone="hand"][data-player-index]`，锚点缺失时**不播**（不猜位置）。
+- **隐藏信息**：只画卡背，图层代码里**不允许出现 `cardId`/`imageUrl`**（已加断言）；与服务端 `isMovementCardConcealed` 对 `from === 'library'` 一律隐藏的口径一致。
+- **台账与契约同步**：`eventPresentationCatalog` 新增通道 `draw-flight`（`draw` 由 `zone-movement` 改判），覆盖守卫与浮标守卫随之更新（24 项）；并新增两条反例断言：`DrawFlightLayer` 只能处理 draw、抽牌**不得回到**单槽位移层。
+- 验证：`vue-tsc --noEmit` 0、浮标契约 24 项、台账契约 95 条/92 类型、`check-ui-contracts` 366、`check-motion-contracts` 50/50、`Batch` 门禁。
+- 未做（如实）：① 未部署；② **EFF-11 本体仍未做**——除抽牌外的多位移（连续弃牌、连续入场）仍走单槽；③ 抽牌飞行的真机观感未采证（需测试账号）。
+
 ## 2026-12-01 批次十：位移积压压缩 + 两项台账条目的实测降级（DOC-02 / LAY-03）
 
 - **位移积压压缩**：`ZoneMovementPresentationLayer.movementDuration` 的 `queueScale` 从"≥2 条压到 .8"扩展为"≥3 条压到 .62 / ≥2 条 .8"。位移层仍是单 active 槽（EFF-11 未做），所以在连抽/连弃多张时靠压时时长而不是让玩家等 N×500 ms。契约 `test-zone-movement-motion-contract` 32 个敌对变异仍全过。

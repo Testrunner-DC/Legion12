@@ -1,0 +1,112 @@
+<script setup lang="ts">
+import { onBeforeUnmount, ref, watch } from 'vue'
+import type { ActionEvent } from '../types'
+
+// 抽牌演出从"单 active 槽的位移层"里独立出来（EFF-03 + EFF-11 折中）：
+// 位移层同一时刻只播一个位移，连抽 5 张会变成 5 段串行；抽牌本身只是"卡背从牌库飞到手上"，
+// 不需要位移层那套可见性租约，因此这里用独立图层并行播、按 70 ms 错开。
+// 只画卡背、不画牌面：抽到的牌身份对对手不可见（与服务端 isMovementCardConcealed 的口径一致）。
+const props = defineProps<{ events: ActionEvent[]; matchId?: string | null; paused?: boolean }>()
+
+type Flight = {
+  key: string
+  x: number
+  y: number
+  width: number
+  height: number
+  dx: number
+  dy: number
+  duration: number
+  delay: number
+}
+
+const flights = ref<Flight[]>([])
+const timers = new Set<ReturnType<typeof setTimeout>>()
+let cursor = 0
+let serial = 0
+
+function scale() {
+  const raw = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--l12-animation-scale'))
+  return Number.isFinite(raw) && raw > 0 ? raw : 1
+}
+
+function rectOf(selector: string) {
+  const element = document.querySelector(selector)
+  return element instanceof HTMLElement ? element.getBoundingClientRect() : null
+}
+
+function clearFlights() {
+  for (const timer of timers) clearTimeout(timer)
+  timers.clear()
+  flights.value = []
+}
+
+watch(() => props.matchId, () => {
+  cursor = 0
+  clearFlights()
+})
+
+watch(() => props.events, events => {
+  if (!events?.length) return
+  const fresh = events
+    .filter(event => event.sequence > cursor)
+    .sort((left, right) => left.sequence - right.sequence)
+  let stagger = 0
+  for (const event of fresh) {
+    cursor = Math.max(cursor, event.sequence)
+    if (props.paused || event.type !== 'draw') continue
+    const playerIndex = event.playerIndex ?? 0
+    const from = rectOf(`[data-l12-zone="library"][data-tutorial-player-index="${playerIndex}"]`)
+    const to = rectOf(`[data-l12-zone="hand"][data-player-index="${playerIndex}"]`)
+    // 锚点缺失时宁可不播，也不要猜一个位置。
+    if (!from || !to || !from.height || !to.height) continue
+    const height = Math.max(30, Math.min(56, Math.round(to.height * 0.52)))
+    const width = Math.round(height / 1.42)
+    const duration = Math.max(160, Math.round(420 * scale()))
+    const delay = stagger
+    stagger = Math.min(210, stagger + 70)
+    const key = `${event.sequence}:${++serial}`
+    flights.value = [...flights.value, {
+      key,
+      x: from.left + from.width / 2 - width / 2,
+      y: from.top + from.height / 2 - height / 2,
+      width,
+      height,
+      dx: to.left + to.width / 2 - width / 2 - (from.left + from.width / 2 - width / 2),
+      dy: to.top + to.height / 2 - height / 2 - (from.top + from.height / 2 - height / 2),
+      duration,
+      delay,
+    }]
+    const timer = setTimeout(() => {
+      flights.value = flights.value.filter(item => item.key !== key)
+      timers.delete(timer)
+    }, duration + delay + 140)
+    timers.add(timer)
+  }
+}, { immediate: true })
+
+onBeforeUnmount(clearFlights)
+</script>
+
+<template>
+  <Teleport to="body">
+    <span v-for="flight in flights" :key="flight.key" class="draw-flight-back" aria-hidden="true"
+      data-ui-contract="draw-flight-back"
+      :style="{
+        left: `${flight.x}px`,
+        top: `${flight.y}px`,
+        width: `${flight.width}px`,
+        height: `${flight.height}px`,
+        '--draw-dx': `${flight.dx}px`,
+        '--draw-dy': `${flight.dy}px`,
+        animationDuration: `${flight.duration}ms`,
+        animationDelay: `${flight.delay}ms`,
+      }" />
+  </Teleport>
+</template>
+
+<style scoped>
+.draw-flight-back{position:fixed;z-index:var(--l12-battle-vfx-layer,5060);border:1px solid rgba(202,170,96,.85);border-radius:4px;background:linear-gradient(160deg,#1b2330,#0b1017 62%,#161d27);box-shadow:0 6px 16px rgba(0,0,0,.55);pointer-events:none;opacity:0;animation-name:draw-flight-move;animation-timing-function:cubic-bezier(.3,.6,.35,1);animation-fill-mode:both}
+@keyframes draw-flight-move{0%{opacity:0;transform:translate(0,0) scale(.86)}14%{opacity:1}100%{opacity:1;transform:translate(var(--draw-dx),var(--draw-dy)) scale(1)}}
+:global(html[data-l12-animation="off"] .draw-flight-back){display:none}
+</style>

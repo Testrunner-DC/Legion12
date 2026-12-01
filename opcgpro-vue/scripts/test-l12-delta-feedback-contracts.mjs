@@ -31,8 +31,12 @@ check(!playerMat.includes('prefers-reduced-motion'), '对局组件不得自带 p
 check(playerMat.includes('html[data-l12-animation="off"]'), 'PlayerMat 必须以显式 off 选择器关断')
 
 const zone = read('src/l12/game/ZoneMovementPresentationLayer.vue')
-check(zone.includes("event.type === 'draw'"), '抽牌必须接入位移通道')
-check(zone.includes("from = 'library'; to = 'hand'; label = '抽取'"), '抽牌位移方向必须是 library → hand')
+const drawLayer = read('src/l12/game/DrawFlightLayer.vue')
+check(drawLayer.includes("event.type !== 'draw'"), '抽牌必须由专用并行图层处理')
+check(!zone.includes("event.type === 'draw'"), '抽牌不得回到单槽位移层（会让连抽串行）')
+check(drawLayer.includes('data-ui-contract="draw-flight-back"'), '抽牌飞行必须保留契约属性')
+check(drawLayer.includes('html[data-l12-animation="off"]'), '抽牌飞行必须在关动画时关闭')
+check(!/cardId|imageUrl/.test(drawLayer), '抽牌飞行不得读取卡面身份：只画卡背')
 
 const projection = read('src/l12/game/visualTransitionProjection.ts')
 const publicFaceBody = projection.slice(projection.indexOf('export function isAuthoritativePublicFaceMovement'),
