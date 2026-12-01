@@ -1,5 +1,12 @@
 # 十二军团任务台账
 
+## 2026-12-02 尝试 NET-02 被既有契约拦下：首屏"先挂载"不是可以自主改的方向
+
+- **尝试**：把 `main.ts` 的"挂载前有界等待身份初始化"改成"先挂载外壳、身份后台刷新"，意图是让公共首屏不再等 `/api/auth/me`（该请求最长 3 s）。
+- **结果**：`check-ui-contracts` 立刻红，报错原文为「应用挂载前必须有界等待权威身份初始化，认证服务不可达时也不能让公共站点无限白屏」。也就是说"挂载前有界等待"是**既有产品决定**，不是疏漏；契约保护的是"不能无限白屏"，而现在的 3 s 上限已经满足它。已整体回退，工作树对 `main.ts` 与 `check-chunk-recovery.mjs` 与 HEAD 一致。
+- **结论**：NET-02 若要做，必须同时改这条 UI 契约并接受"首帧短暂显示未登录态"的取舍，属于产品判断；不能再当成"无争议的性能修复"自行推进。记录在此，避免下一任重复尝试。
+- 未做（如实）：没有改任何运行时行为；没有为了绕过契约为其添加例外。
+
 - **主宰血量浮标（EFF-01）已实测**：在沙盒里用 GM 把主宰血量从 10 改成 4、再改回 9，`.master-health-delta` 分别出现文本 **`-6`** 与 **`+5`**，两个方向都渲染；该浮标不受 GM 面板的演出暂停影响（它挂在 PlayerMat，不经过展示通道）。证据图 `artifacts/qa-verify-20261202/master-hp-float.png`（该图捕捉到的是主宰详情弹窗，浮标只留 DOM 证据）。
 - **NET-06 帧字节的插桩尝试（未成，记录以免重复踩）**：`page.drainEvents()` 返回 0 条；用 `Page.addScriptToEvaluateOnNewDocument` 注入的 WebSocket 包装器**没有生效**（探针变量 `window.__l12ProbeInjected` 为 false，说明该 CDP 注入在当前 ego 运行时不会落到页面）。正确路径是仓库自带的离线探针：`ops/qa/TerminalWireProbe` + `measured-terminal-wire-fields.mjs`（需要已验收 release 目录与其 dll 哈希），或本地起服后跑 `local-pressure-wire-cost.mjs`。
 ## 2026-12-02 测试服沙盒实测：抽牌飞行与士气浮标已可见（验收 3 的部分证据）
