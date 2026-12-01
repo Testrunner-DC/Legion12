@@ -825,6 +825,107 @@ public sealed class ControlPlaneOperationsAndScopedRolesTests
     }
 
     [Fact]
+    public async Task FriendlyRoomSurvivesSeasonRestrictionsThatDisqualifyEveryPreset()
+    {
+        // 实测 v188：六套官方预组都带 3 张 S01-0002，而运营禁限卡把它限到 2 张，
+        // 于是"合法官方预组 = 0"。房间不能因此整条拒绝，否则玩家带着自己的合法牌组也建不了房。
+        var root = Path.Combine(Path.GetTempPath(), "l12-restricted-room-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        L12WebSocketServer? server = null;
+        MatchRecorder? recorder = null;
+        try
+        {
+            Environment.SetEnvironmentVariable("L12_LISTEN_HOST", "127.0.0.1");
+            var catalog = L12Catalog.Load(Path.Combine(AppContext.BaseDirectory, "TwelveLegions", "Data"));
+            // 找一张"每套预组都带"的卡：禁掉它就能让全部预组同时不合规。
+            var universalCardId = catalog.PresetDecks
+                .SelectMany(deck => deck.CardIds)
+                .GroupBy(cardId => cardId, StringComparer.OrdinalIgnoreCase)
+                .First(group => group.Count() >= catalog.PresetDecks.Count)
+                .Key;
+            Assert.All(catalog.PresetDecks, deck => Assert.Contains(universalCardId,
+                deck.CardIds, StringComparer.OrdinalIgnoreCase));
+
+            var store = new L12PlatformStore(Path.Combine(root, "platform.json"), catalog.PresetDecks,
+                officialCards: catalog.Cards);
+            var admin = store.Login("Admin", "L12master").Account!;
+            var current = store.OperationsConfig(admin);
+            store.ApplyOperationsConfig(admin, current.Config with
+            {
+                CardRestrictions = [new L12CardRestrictionConfig(universalCardId, 0, "regression: all presets banned")],
+            }, current.Version, "ban a card every preset carries", Context("ban-universal-card"));
+
+            var player = store.Register("troompres11", "password-123");
+            var opponent = store.Register("troompres22", "password-123");
+            recorder = new MatchRecorder(Path.Combine(root, "matches.db"));
+            await recorder.InitializeAsync();
+            var rooms = new L12RoomManager(catalog, recorder, store);
+            server = new L12WebSocketServer(rooms, recorder, store, catalog);
+            await server.StartAsync(0);
+
+            var hostSession = Guid.NewGuid();
+            var joinSession = Guid.NewGuid();
+            rooms.Connect(hostSession, player.Account!.Id, player.Account.Username);
+            rooms.Connect(joinSession, opponent.Account!.Id, opponent.Account.Username);
+
+            var created = rooms.CreateRoom(hostSession, new L12RoomOptions
+            {
+                DisasterMode = "random",
+                UseCardRestrictions = true,
+            });
+            var createdPayload = Payload(created[0]);
+            Assert.Equal("roomState", createdPayload["type"]!.GetValue<string>());
+            Assert.True(createdPayload["options"]!["useCardRestrictions"]!.GetValue<bool>());
+            Assert.Empty(createdPayload["decks"]!.AsArray());
+            Assert.All(createdPayload["players"]!.AsArray(), member =>
+                Assert.Equal(-1, member!["deckIndex"]!.GetValue<int>()));
+
+            // 没有牌组时准备必须被明确拒绝，而不是抛异常或让房间崩溃。
+            var rejected = await rooms.SetReadyAsync(hostSession, true);
+            var rejectedPayload = Payload(rejected[^1]);
+            Assert.Equal("deckRejected", rejectedPayload["type"]!.GetValue<string>());
+            Assert.Contains("选择牌组", rejectedPayload["message"]!.GetValue<string>(), StringComparison.Ordinal);
+
+            // 玩家用自己的合法牌组（把被禁的卡换成别的合法卡）就能继续准备。
+            var template = catalog.PresetDecks[0];
+            var bannedCopies = template.CardIds.Count(cardId =>
+                string.Equals(cardId, universalCardId, StringComparison.OrdinalIgnoreCase));
+            Assert.True(bannedCopies > 0);
+            var filler = catalog.Cards.Values.First(card => card.Id != universalCardId
+                && card.CardType is "legion" or "tactic" or "artifact"
+                && !template.CardIds.Contains(card.Id, StringComparer.OrdinalIgnoreCase)).Id;
+            var legalCards = template.CardIds
+                .Where(cardId => !string.Equals(cardId, universalCardId, StringComparison.OrdinalIgnoreCase)).ToList();
+            for (var index = 0; index < bannedCopies; index++) legalCards.Add(filler);
+            var legalSubmission = new L12CustomDeckSubmission
+            {
+                Name = template.Name,
+                MasterId = template.MasterId,
+                CardIds = legalCards,
+                MoraleIds = [.. template.MoraleIds],
+                SpecialIds = [.. template.SpecialIds],
+                BenchIds = [.. template.BenchIds],
+            };
+            Assert.All(rooms.SelectCustomDeck(hostSession, legalSubmission), message =>
+                Assert.Equal("roomState", Payload(message)["type"]!.GetValue<string>()));
+            Assert.All(await rooms.SetReadyAsync(hostSession, true), message =>
+                Assert.Equal("roomState", Payload(message)["type"]!.GetValue<string>()));
+        }
+        finally
+        {
+            if (server is not null)
+            {
+                await server.StopAsync();
+                await server.DisposeAsync();
+            }
+            if (recorder is not null) await recorder.DisposeAsync();
+            SqliteConnection.ClearAllPools();
+            Environment.SetEnvironmentVariable("L12_LISTEN_HOST", null);
+            TwelveLegions.Platform.Tests.PlatformTestDirectoryCleanup.Delete(root);
+        }
+    }
+
+    [Fact]
     public async Task RoomAndGamePinPolicyWhileMaintenanceGatesNewFriendlyFlows()
     {
         var root = TempRoot();

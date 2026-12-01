@@ -993,8 +993,6 @@ public sealed partial class L12RoomManager
             if (TryOperationsEntryBlock(sessionId, currentPolicy, "friendly", out var blocked))
                 return blocked;
             policy = currentPolicy.ForFriendlyRoom(useCardRestrictions: false, disasterMode: "all");
-            if (!TryDefaultPresetIndexes(policy, out _, out _))
-                return OperationsBlocked(sessionId, "no_legal_default_preset", "当前没有可用于新房间的合法官方预组");
         }
         var id = (invitationId ?? string.Empty).Trim();
         if (!_friendInvitations.TryGetValue(id, out var invitation)
@@ -1024,7 +1022,9 @@ public sealed partial class L12RoomManager
         host.RoomCode = recipient.RoomCode = room.Code;
         host.PlayerIndex = 0;
         recipient.PlayerIndex = 1;
-        TryDefaultPresetIndexes(policy!, out var hostDeckIndex, out var recipientDeckIndex);
+        var inviteHasPreset = TryDefaultPresetIndexes(policy!, out var invitedHostDeck, out var invitedGuestDeck);
+        var hostDeckIndex = inviteHasPreset ? invitedHostDeck : -1;
+        var recipientDeckIndex = inviteHasPreset ? invitedGuestDeck : -1;
         host.SelectedDeckIndex = hostDeckIndex;
         recipient.SelectedDeckIndex = recipientDeckIndex;
         RecordRoomGameplayActivity(room);
@@ -1187,8 +1187,8 @@ public sealed partial class L12RoomManager
             return blocked;
         var policy = currentPolicy.ForFriendlyRoom(normalizedOptions.UseCardRestrictions,
             normalizedOptions.DisasterMode);
-        if (!TryDefaultPresetIndexes(policy, out var hostDeckIndex, out _))
-            return OperationsBlocked(sessionId, "no_legal_default_preset", "当前没有可用于新房间的合法官方预组");
+        // 没有合规预组不再拒绝建房：预组只是默认值，玩家可以自选合法牌组（EFF/房间死锁修复）。
+        var hostDeckIndex = TryDefaultPresetIndexes(policy, out var defaultHostDeck, out _) ? defaultHostDeck : -1;
         Room room;
         do
         {
@@ -1230,12 +1230,19 @@ public sealed partial class L12RoomManager
         if (TryOperationsEntryBlock(sessionId, currentPolicy, normalized.MatchModeId, out var blocked))
             return blocked;
         var scopedPolicy = currentPolicy.ForFriendlyRoom(normalized.UseCardRestrictions, normalized.DisasterMode);
-        if (!TryDefaultPresetIndexes(scopedPolicy, out _, out _))
-            return OperationsBlocked(sessionId, "no_legal_default_preset", "当前规则下没有可用于房间的合法官方预组");
 
         var gameplayChanged = !SameGameplayRoomOptions(room.Options, normalized) || room.Ready.Any(value => value);
         room.Options = normalized;
         room.OperationsPolicy = scopedPolicy;
+        // 规则收紧后把已不合规的预组选择清掉（自建牌组不动），成员才不会指着一个非法预组卡住。
+        var scopedFallbackPreset = TryDefaultPresetIndexes(scopedPolicy, out var scopedFirstPreset, out _) ? scopedFirstPreset : -1;
+        foreach (var memberId in room.Sessions)
+        {
+            var member = _sessions[memberId];
+            if (member.CustomDeck is not null) continue;
+            if (!IsPresetAllowed(scopedPolicy, member.SelectedDeckIndex, out _))
+                member.SelectedDeckIndex = scopedFallbackPreset;
+        }
         for (var index = 0; index < room.Ready.Length; index++) room.Ready[index] = false;
         if (gameplayChanged) RecordRoomGameplayActivity(room);
         return BroadcastRoom(room);
@@ -1464,8 +1471,8 @@ public sealed partial class L12RoomManager
         if (TryOperationsEntryBlock(sessionId, currentPolicy, room.Options.MatchModeId, out var blocked,
                 room.OperationsPolicy))
             return blocked;
-        if (!TryDefaultPresetIndexes(room.OperationsPolicy, out _, out var joiningDeckIndex))
-            return OperationsBlocked(sessionId, "no_legal_default_preset", "该房间没有可用的合法官方预组");
+        var joiningDeckIndex = TryDefaultPresetIndexes(room.OperationsPolicy, out _, out var defaultJoiningDeck)
+            ? defaultJoiningDeck : -1;
         lock (room.Sessions)
         {
             if (room.Sessions.Count >= 2) return Error(sessionId, "房间已满");
@@ -1743,7 +1750,8 @@ public sealed partial class L12RoomManager
         if (deckIndex < 0 || deckIndex >= _catalog.PresetDecks.Count) return Error(sessionId, "无效的预组");
         if (!IsPresetAllowed(room.OperationsPolicy, deckIndex, out error))
             return Error(sessionId, error, "deckRejected");
-        var gameplayChanged = !SameGameplayDeck(SelectedDeck(session), _catalog.DeckAt(deckIndex))
+        var previousPresetDeck = TrySelectedDeck(session);
+        var gameplayChanged = previousPresetDeck is null || !SameGameplayDeck(previousPresetDeck, _catalog.DeckAt(deckIndex))
                               || room.Ready[session.PlayerIndex!.Value];
         session.SelectedDeckIndex = deckIndex;
         session.CustomDeck = null;
@@ -1769,7 +1777,9 @@ public sealed partial class L12RoomManager
         if (!L12DeckValidator.TryValidate(_catalog, submission, out var deck, out error,
                 room.OperationsPolicy.CardRestrictions))
             return Error(sessionId, error, "deckRejected");
-        var gameplayChanged = !SameGameplayDeck(SelectedDeck(session), deck)
+        // 没有合规预组时成员可能还没选牌组；"上一副牌"缺失就等于算作发生变化，不能抛异常。
+        var previousDeck = TrySelectedDeck(session);
+        var gameplayChanged = previousDeck is null || !SameGameplayDeck(previousDeck, deck)
                               || room.Ready[session.PlayerIndex!.Value];
         session.CustomDeck = deck;
         room.Ready[session.PlayerIndex!.Value] = false;
@@ -1805,7 +1815,11 @@ public sealed partial class L12RoomManager
                 foreach (var memberId in room.Sessions)
                 {
                     var member = _sessions[memberId];
-                    if (!L12DeckValidator.TryValidatePreset(_catalog, SelectedDeck(member), out var deckError,
+                    var memberDeck = TrySelectedDeck(member);
+                    if (memberDeck is null)
+                        return Error(sessionId, $"{member.Name} 还没有选择牌组，请先选择一副符合房间规则的牌组",
+                            "deckRejected");
+                    if (!L12DeckValidator.TryValidatePreset(_catalog, memberDeck, out var deckError,
                             room.OperationsPolicy.CardRestrictions))
                         return Error(sessionId, $"{member.Name} 的牌库不符合该房间固定规则：{deckError}",
                             "deckRejected");
@@ -1816,6 +1830,10 @@ public sealed partial class L12RoomManager
             if (room.Sessions.Count == 2 && room.Ready.All(value => value))
             {
                 var playerNames = room.Sessions.Select(id => _sessions[id].Name).ToArray();
+                // 建局前必须有牌组；准备阶段已经校验，这里再兜一层，避免未选牌组的房间抛异常。
+                var missingDeck = room.Sessions.Select(id => _sessions[id]).FirstOrDefault(member => TrySelectedDeck(member) is null);
+                if (missingDeck is not null)
+                    return Error(sessionId, $"{missingDeck.Name} 还没有选择牌组，无法开始对局", "deckRejected");
                 var selectedDecks = room.Sessions.Select(id => SelectedDeck(_sessions[id])).ToArray();
                 var startedMembers = room.Sessions.Select(id => _sessions[id]).ToArray();
                 var responsePreferences = await ResolveResponsePreferencesAsync(startedMembers);
@@ -2422,16 +2440,18 @@ public sealed partial class L12RoomManager
         var players = room.Sessions.Select(memberId =>
         {
             var member = _sessions[memberId];
-            var deck = SelectedDeck(member);
-            var master = _catalog.Cards[deck.MasterId];
+            // 没有合规预组时成员可能还没选牌组（SelectedDeckIndex = -1）；房间状态照常广播，
+            // 由玩家自选合法牌组后再准备，不能因为"暂无牌组"让整个房间视图报错。
+            var deck = TrySelectedDeck(member);
+            var master = deck is null ? null : _catalog.Cards[deck.MasterId];
             return new
             {
                 member.Name, playerIndex = member.PlayerIndex, member.Connected,
                 ready = room.Ready[member.PlayerIndex!.Value],
                 deckIndex = canViewDeckSelections && member.CustomDeck is null ? member.SelectedDeckIndex : -1,
                 customDeck = canViewDeckSelections && member.CustomDeck is not null,
-                deckName = canViewDeckSelections && member.PlayerIndex == viewer.PlayerIndex ? deck.Name : string.Empty,
-                masterName = master.NameZh, faction = master.Faction,
+                deckName = canViewDeckSelections && member.PlayerIndex == viewer.PlayerIndex ? deck?.Name ?? string.Empty : string.Empty,
+                masterName = master?.NameZh ?? string.Empty, faction = master?.Faction ?? string.Empty,
             };
         }).ToArray();
         return new OutgoingMessage(viewer.Id, new
@@ -2803,11 +2823,21 @@ public sealed partial class L12RoomManager
         return "normal";
     }
 
+    // 官方预组只是默认值：运营禁限卡可能让全部预组都不合规（实测 v188 下 6 套全不合规）。
+    // 此时房间仍然合法存在，由玩家自选合法牌组；只有真正开局时才按各自牌组校验。
+    private L12PresetDeckDefinition? TrySelectedDeck(Session session)
+        => session.CustomDeck
+           ?? (session.SelectedDeckIndex >= 0 && session.SelectedDeckIndex < _catalog.PresetDecks.Count
+               ? _catalog.DeckAt(session.SelectedDeckIndex)
+               : null);
+
     private L12PresetDeckDefinition SelectedDeck(Session session)
-        => session.CustomDeck ?? _catalog.DeckAt(session.SelectedDeckIndex);
+        => TrySelectedDeck(session) ?? throw new InvalidOperationException("玩家尚未选择牌组");
 
     private IReadOnlyDictionary<string, string>[] ResolveAlternateArtUrls(IEnumerable<Session> sessions)
-        => ResolveAlternateArtUrls(sessions.Select(session => (session, SelectedDeck(session))));
+        => ResolveAlternateArtUrls(sessions.Select(session => (session, TrySelectedDeck(session)))
+            .Where(item => item.Item2 is not null)
+            .Select(item => (item.Item1, item.Item2!)));
 
     private IReadOnlyDictionary<string, string>[] ResolveAlternateArtUrls(
         IEnumerable<(Session Session, L12PresetDeckDefinition Deck)> players)

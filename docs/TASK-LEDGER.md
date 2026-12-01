@@ -1,5 +1,18 @@
 # 十二军团任务台账
 
+## 2026-12-01 批次十八：修掉"无合法官方预组就整条拒绝房间"的死锁（Bug `e34e5ebe`）
+
+- **根因（实测，不是猜测）**：线上运营规则 v188（`GET /api/operations/effective-policy`）把 `S01-0002` 限到 **2 张**，而六套官方预组**每套都带 3 张**；另外 `S01-0219` 对主宰 `S01-02M3` 是 **0 张（禁用）**，而太阳城预组正好装着它。于是"合法官方预组 = 0"，`UpdateRoomOptions` 在建房/改规则阶段就整条拒绝，玩家带着自己的合法牌组也建不了房、准备不了。
+- **用户裁定（2026-12-01）**：**不动官方预组**——开启赛季规则时这些不合规预组就是不能用；**修死锁**，让玩家用自己的合法牌组正常开房。
+- **服务端改动**：
+  - `SelectedDeck` 拆出 `TrySelectedDeck`（允许"尚未选牌组"），原方法保留给已保证有牌组的路径；
+  - 建房（`CreateRoom`）、改规则（`UpdateRoomOptions`）、接受好友邀请、加入房间：无合规预组时不再拒绝，默认牌组下标为 `-1`；改规则后把成员已失效的预组选择清成默认值（自建牌组不动）；
+  - 房间状态广播容忍"暂无牌组"（`masterName`/`faction`/`deckName` 退化为空），不再因 `DeckAt(-1)` 抛异常；
+  - 准备阶段对"没有牌组"的成员给出明确拒绝（`deckRejected`「…还没有选择牌组，请先选择一副符合房间规则的牌组」），开局前再兜一层；
+  - `SelectDeck`/`SelectCustomDeck` 的"上一副牌"比较改用 `TrySelectedDeck`（原先会抛异常，属同批发现的潜伏缺陷）。
+- **回归**：新增 `FriendlyRoomSurvivesSeasonRestrictionsThatDisqualifyEveryPreset`：禁掉一张"每套预组都带"的卡 → 建房成功、`decks` 为空、`deckIndex=-1`、空牌组准备被明确拒绝、换成合法自建牌组后可以准备。房间相关平台测试 **189/189**。
+- **未做（如实）**：① 未部署；② 未改预组内容与 v188 配置（按裁定保留）；③ 客户端未改文案——房间牌库区在"未选牌组"时本来就显示"未选择牌库"，服务端新拒绝信息会原样显示；④ 未验证真人流程观感。
+
 - **线缆字典是冻结契约，不得新增名字**：`opcgpro-vue/src/l12/gameStatePropertyNamesV1.json` 是 `L12PropertySnapshotFrame` 的**内嵌属性名字典**（名字↔索引）。初版我把它当成"新属性要登记"，加了 `playerDeparture`，`PropertySnapshotFrameTests` 立刻红（固定字典被移位 → 与已部署客户端的编解码不再同构）。已回退：**新事件属性以字面键传输**，走编解码器已有的"未知键原样保留"路径，19/19 通过。结论写在这里：以后新增事件属性**一律不要**动 V1 字典，除非走协议版本升级。
 - **P1 契约冻结的显式更新（必做步骤）**：新增可选线缆事实会改变 `SurfaceHash(typeof(L12ActionEvent))`，两个黄金夹具（`architecture-p1-contracts.json` 与 `architecture-p1-contracts-prior-owner-protocols.json`）都因此变红。按夹具注释要求先做等价性审查再更新：逐字段比对后**只有 `eventSurfaceSha256` 变化**，`initialStateSha256` 与四个快照哈希全部不变——即该场景下没有任何状态/行为变化，变化仅是"多了一个可空属性"。据此只改这两个字段（`d0e04c7c…` → `352e9e7f…`），不碰其它哈希、不放松断言。
 - **夹具/自测同步（阵亡语义从文本改为事实的必然代价）**：`test-combat-3d-ownership-20261025.mjs` 的 `leave()` 改成"默认带 `playerDeparture`、可显式传 `null` 表示无事实"，并把原来按文本断言的排除用例改成按事实断言（`discard`/`putintograveyard`/缺失事实都不算阵亡）。另给 `verify-batch266-combat-motion.mjs` 与 `verify-combat-3d-ownership-20261025.mjs` 的**真阵亡**场景补上事实（这两支是浏览器脚本，本机未跑，已 `node --check` 通过并在台账标明"待浏览器窗口复核"）。`test-combat-3d-ownership` **31/31** 通过。
