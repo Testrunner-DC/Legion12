@@ -21,7 +21,7 @@ watch(() => props.cardId, () => { dedicatedFailed.value = false })
 <template>
   <span class="l12-round-card-image" aria-hidden="true">
     <img v-if="dedicatedUrl && !dedicatedFailed" class="l12-round-card-image__dedicated"
-      :src="dedicatedUrl" alt="" @error="dedicatedFailed = true" />
+      :src="dedicatedUrl" alt="" loading="lazy" decoding="async" @error="dedicatedFailed = true" />
     <CardImage v-else class="l12-round-card-image__crop" :card-id="cardId" :legacy-url="legacyUrl"
       alt="" intent="thumb" fit="cover" :object-position="objectPosition" eager />
   </span>

@@ -1,4 +1,14 @@
 # 十二军团任务台账
+
+## 2026-12-01 批次：演出编排合批、首屏交付量与 5 条计时口径入队（Focused/Batch exit 0，未部署）
+
+- **B1 同批并排（EFF-08）**：`GameBoard.vue` 公开展示入队处新增合并——同一 `playerLogGroupId`（服务端分组）或同一次状态推送内的连续展示合并成一次并排展示（多卡 + 多行文字），并排上限 4 张卡，超出另起一次；单条时长不变（3000 ms 仍按 `EFF-Q1` 待裁定）。此前三条 effect-result 逐条排队 ≈9 s。
+- **B2 并行预解码（EFF-10）**：`ZoneMovementPresentationLayer.vue` 在逐卡顺序循环前先并行预热移动卡面，命中模块级 `preparedImageUrls`；带 abort/生成守卫，失败不缓存，不改逐卡顺序语义。
+- **G·EFF-01 主宰受伤/恢复**：`PlayerMat.vue` 以权威 `master.hp` 前后差驱动 1.1 s 跳动 + 浮标（掉血红/恢复绿），只做可见性、不推断原因。踩坑记录：对局组件禁止写 `prefers-reduced-motion`、禁止自读动画偏好，必须用 `html[data-l12-animation="off"]`（`test-battle-animation-precedence.mjs:63` 强制），首版因此被打红并已修正。
+- **E 段首屏（NET-01/03/04）**：`vite.config.ts` 加 `codeSplitting.groups`（vue-vendor / l12-shell）与 `__VUE_PROD_DEVTOOLS__:false`；首页/新闻/排行/圆形素材/盖伏卡背共 26 个非 game `<img>` 补 `loading/decoding/fetchpriority`。**口径更正**：产物里的 `devtools-*.js` 是 `vue-router/dist/devtools-DCoWQoU_.js` 的文件名，不是 Vue devtools 运行时（旧台账"首屏含生产 devtools"为误判）；**NET-04 更正**：`decks.ts` 的 4 处 `no-store` 全部必须保留（写后回读探针、本人牌库目录、`expectedRevision` 修订证据），真实不缓存面在 `platform.ts`/`net.ts`/`playerReplayArchive.ts`，已由 `check-public-read-cache-contract` 断言——该项此前已落地，台账指向 decks.ts 是误指向。子代理报的首屏 20→6 chunk、gzip 149.9→143.2 KB **未在本机复现**（受限沙箱 `execFileSync` EPERM、`vite build` 死在 `windowsSafeRealPathSync`），须在 Release 复测后引用。
+- **5 条新 Bug 入队**：`docs/BUGFIX-REGISTRY.md` 新增 `CLOCK-20261201-982FFA1E/5F55F7F8/1384FBF1/D3DCB410` 与 `ROOM-20261201-E34E5EBE`。同时核清计时口径：正常时钟对**未连接**玩家跳过扣时（`L12RankedClock.cs:169` + `:230-231`），准备阶段相反（`:161-166`），掉线满 `ReconnectGraceSeconds` 判负（`:290-291`）；玩家可见文案 `OperationDeadlineNotice.vue:34`「连接中断仍在计时」与实现相反，更正按用户 2026-12-01 裁示暂缓。另：手机端时钟只在 `mobileLandscapeViewport` 挂载（`GameBoard.vue:1874`），竖屏拿不到。
+- 验证：`verify-l12-change.ps1 -Level Focused` exit 0、`-Level Batch` exit 0；单项复核 `check-motion-contracts` 50/50、`test-battle-animation-precedence` 42、`test-public-reveal-presentation`/`-owner-lifecycle`（20+56）、`check-public-read-cache-contract`、`test-deck-cover`、`verify-l12-doc-ledger`（`schemaViolations: 0`）。首轮 doc ledger 曾因 5 条条目缺 6 个必填字段而红，已按 `docs/l12/DOC-ENTRY-SCHEMA.md` 补全。
+- 未做（如实）：① **未部署**（正式服仍 `46238ba9`、测试服 `25177bac`）；② B3（解通道互斥）、EFF-02（资源类演出）、EFF-03（抽牌）未动——EFF-03 依赖 EFF-11 位移多槽，否则连抽 5 张会变成 5 段串行；③ 并排/掉血/时钟的窄屏视觉证据未采集（需本地起服务 + 测试账号）；④ 剩余 28 个非 game `<img>` 属性未加（另立小批次）。
 ## 2026-11-27 批次：存储收口、冷存纳管与赛季切换阻塞修复（代码已推 `5df898a3`，未部署）
 
 - 冷存根纠错与实体归位（提交 `8dd658d2`）：当日两批冷存曾被写回**已于 2026-11-10 退役**的 `E:\Legion12-ColdStorage`，且服务器原件已删，E 盘一度是唯一副本。处置为实体搬迁而非只改指针：robocopy → `Z:\Legion12-ColdStorage`，逐份校验后才删 E 盘（两份快照 SHA256 `a4dec4d5…`/`3e4232d6…` 与服务器 `.sha256` 三方一致；`l12-db-vacuum` 解包 `platform.before.db` = `00b56cd5…c926`；release tgz `tar -tzf` 526 项；两侧文件名/大小 parity=0）。证据：NAS 侧 `cold-archive-repath-20261127.json` + 两批的 `nas-group.json`（含逐文件 bytes/sha256、`pinned`）；服务器侧同轮另有 `cold-root-correction-20261127.json`（只补正回执指向，不改字节），两份记录并存不矛盾。两份退役回执的 `coldArchive`/`coldArchiveRoot` 已改指 NAS，原 E 值留 `*_originalE`，原件 `.pre-repath.bak`。

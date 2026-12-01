@@ -1,5 +1,60 @@
 # Legion12 Bug 修复记录
 
+## CLOCK-20261201-982FFA1E｜主宰/阵营技能大图演出期间无法操作，演出时长计入操作计时（已定性，待裁定，未改代码）
+
+- 状态：queued_awaiting_ruling
+- 现象：玩家报告 `982ffa1e`（/battle，正式服 `46238ba9`）：主宰/阵营技能播放大图动画期间完全无法操作，希望动画时间不计入操作时长。
+- 根因：演出层逐条排队、每条 3000 ms（`GameBoard.vue:419`、`:987` 队列消费），通道互斥期间输入被冻结（`:837` `passivePresentationPaused`）；服务端时钟按 tick 扣正在行动方（`L12RankedClock.cs:170-171`），不区分客户端是否在播动画，于是"不能操作的时间"被照常计费。
+- 同型扫描：`grep "l12AnimationDuration(3000"` 与 `grep "passivePresentationPaused"` 各单点命中；受影响面为所有 effect-result 公开展示，不止主宰技能。
+- 改动：无（未改代码）。同批已由 B1 同批并排 + B2 并行预解码压缩不可操作窗口；是否给服务端计时补偿属产品裁定（清单 D1）。
+- 回归：无新增（未改代码）。
+- 验证：仅完成代码事实核对，未跑门禁。
+- 回滚：无改动，无需回滚。
+
+## CLOCK-20261201-5F55F7F8｜总用时 38 分钟、持续操作却被判「单次操作用时过长」（待取证，未改代码）
+
+- 状态：queued_evidence_pending
+- 现象：玩家报告 `5f55f7f8`（/battle，正式服 `46238ba9`）：总用时 38 分钟、2 分钟内持续操作，却被判操作用时过长。
+- 根因：未定位。已核相关机制——单次操作预算（`OperationTimeSeconds`，平台配置 15–900 s，`L12PlatformStore.Ranked.cs:2507`）在 `Acting` 切换或 `completedActor==index` 时重置（`L12RankedClock.cs:191-200`），正常时钟每 tick 递减（`:170-171`），结论文案由 `:325-336` 输出 `operation-timeout`/`total-timeout`/`both-*`。
+- 同型扫描：`grep "OperationRemainingMs"` 与 `grep "ConclusionKind ="` 覆盖全部计时/结论写入点，共 11 种结论种类。
+- 改动：无（未改代码，先取证）。
+- 回归：无新增。
+- 验证：待取该局 roomCode 的 conclusion 与 rank-runtime checkpoint 时间线；取证后再定"修"或"已核不复现"。
+- 回滚：无改动，无需回滚。
+
+## CLOCK-20261201-1384FBF1｜天灾选择阶段时间是否计入整局操作时间（口径已由代码确定，界面未说明）
+
+- 状态：queued_copy_pending_ruling
+- 现象：玩家报告 `1384fbf1`（/battle/records，正式服 `46238ba9`）：不清楚天灾选择阶段的时间是否计入整局操作时间。
+- 根因：非规则缺陷。准备阶段（Initiative/DisasterPreparation/Mulligan，`L12RankedClock.cs:204-205`）只扣单次决策预算（`DisasterDecisionSeconds`/`MulliganDecisionSeconds`，`:207-214`），不扣 `TotalRemainingMs`（`:159-167` 的 `continue` 分支）；即准备耗时计入"单次决策"，不计入"整局总时长"，而玩家看不到这层区分。
+- 同型扫描：`grep "IsRankedPreparationPhase|SetupDecisionLimit"` 覆盖准备阶段全部计时入口；`PlayerTurnClock.vue:56-61` 已分别显示"准备剩余/总时剩余/重连剩余"。
+- 改动：无（未改代码）。文案更正按用户 2026-12-01 裁示暂缓，待产品口径。
+- 回归：无新增。
+- 验证：代码事实核对完成；界面说明未做。
+- 回滚：无改动，无需回滚。
+
+## CLOCK-20261201-D3DCB410｜看不到剩余时间、不知掉线扣谁的时间、突然被判结束（一句界面文案与实现相反）
+
+- 状态：queued_copy_pending_ruling
+- 现象：玩家报告 `d3dcb410`（/battle/records，正式服 `46238ba9`）：看不到对局剩余时间，不知道掉线时扣谁的时间，突然被判结束。
+- 根因：三条并存——① 正常时钟对未连接玩家跳过扣时（`L12RankedClock.cs:169` 搭配 `:230-231` `PlayerConnected`，2026-09-06 起即如此）；② 准备阶段相反，断线也继续扣单次决策预算（`:161-166`）；③ 掉线满 `ReconnectGraceSeconds`（15–900 s）即判负（`:290-291`、`:305`）。玩家可见文案 `OperationDeadlineNotice.vue:34` 却写"连接中断，本次行动仍在计时"，与 ① 相反；`SetupDecisionClock.vue:47` 的"断线时继续计时"与 ② 一致。手机端时钟只在 `mobileLandscapeViewport` 下挂载（`GameBoard.vue:1874`），竖屏拿不到。
+- 同型扫描：`grep "断线|连接中断|仍在计时"` 命中 22 处，其中玩家可见文案 4 处；`grep "reconnectRemainingMs"` 覆盖时钟视图与 3 个渲染点。
+- 改动：无（未改代码）。文案更正按用户 2026-12-01 裁示暂缓；战绩页"结束原因"缺数据源（`MatchSummary` 无 `conclusionKind`，`replayModel.ts:13-28`），属跨栈批次。
+- 回归：无新增。
+- 验证：代码事实核对完成；界面与文案未动。
+- 回滚：无改动，无需回滚。
+
+## ROOM-20261201-E34E5EBE｜勾选「启用运营禁限卡」后报「没有可用于对局的官方预组」（未核，未改代码）
+
+- 状态：queued_not_investigated
+- 现象：玩家报告 `e34e5ebe`（/battle，正式服 `46238ba9`）：房间模式勾"启用运营禁限卡"后报没有可用于对局的官方预组，但自建牌组符合赛季天灾。
+- 根因：未定位（本轮只做入队，未读预组/禁限卡资格代码）。
+- 同型扫描：未做。
+- 改动：无。
+- 回归：无新增。
+- 验证：未验证。
+- 回滚：无改动，无需回滚。
+
 ## PLATFORM-20261125-ANIMATED-CARDART-POSTER-GUARD｜动画卡牌异画缺静态首帧缩略图的上传期守卫（本地已验，未部署）
 
 - 状态：local_verified_not_deployed

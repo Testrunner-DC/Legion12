@@ -1259,6 +1259,30 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
       const element = destinationElement(draft)
       return { element, rect: elementRect(element), rotation: elementRotation(element) }
     })
+    // Faces are warmed in parallel before the sequential pass below: each movement
+    // otherwise pays its own 340-500 ms image round trip one after another. The
+    // per-card await then reads preparedImageUrls instead of fetching again.
+    if (preparation) {
+      const warming = new Map<string, Promise<unknown>>()
+      for (const [index, { draft }] of drafts.entries()) {
+        const movement = starts[index] ? draft : null
+        if (!movement?.card || movement.concealed) continue
+        if (!(movement.disasterReveal || !movement.sourceGhost || movement.sourceWasGenericBack)) continue
+        const key = `${movement.card.cardId}\n${movement.card.imageUrl ?? ''}`
+        if (!preparedImageUrls.has(key) && !warming.has(key))
+          warming.set(key, prepareMovementImage(movement.card, preparation.controller.signal))
+      }
+      if (warming.size) {
+        await Promise.all(warming.values())
+        if (generation !== viewportGeneration || preparation.controller.signal.aborted) {
+          for (const reservation of reservations) {
+            reservation.cancel()
+            pendingReservations.delete(reservation)
+          }
+          return
+        }
+      }
+    }
     for (const [index, { draft }] of drafts.entries()) {
       const destinationRead = destinationReads[index]
       const destination = destinationRead?.element ?? null

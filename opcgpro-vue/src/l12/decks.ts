@@ -720,6 +720,7 @@ export async function loadPrivateDeckSummaryPage(query: PrivateDeckSummaryQuery 
     // fresh. Only the normal directory pages use the short-lived cache.
     const cacheable = !query.exactName && !query.publicationId
     if (!cacheable) {
+      // 保持 no-store：exactName/publicationId 查询是写后回读探针，必须拿到服务端最新目录。
       const response = await platformRequest<unknown>(privateDeckSummaryRequestPath(query), {
         cache: 'no-store', headers: getRepresentativeDeckRequestHeaders(),
       })
@@ -752,6 +753,7 @@ async function refreshPrivateDeckSummary(
   context: ReturnType<typeof captureDeckStorageContext>,
   query: PrivateDeckSummaryQuery,
 ) {
+  // 保持 no-store：带账号身份的私人牌库目录，服务端只允许匿名投影走浏览器缓存，本人视图不得命中本地副本。
   const request = platformRequest<unknown>(privateDeckSummaryRequestPath(query), {
     cache: 'no-store', headers: getRepresentativeDeckRequestHeaders(),
   }).then(response => {
@@ -780,6 +782,7 @@ async function readPrivateDeckCollision(collision: SavedL12Deck, name: string, c
     const remaining = Math.floor(deadline - performance.now())
     if (remaining < 1) throw new Error('同名牌库核对超时，未覆盖任何缓存')
     let response: unknown
+    // 保持 no-store：带 expectedRevision 的重名核对读是写入前的修订证据，不能来自缓存。
     try {
       response = await platformRequest<unknown>(
         `/api/decks/by-id/${encodeURIComponent(collision.id)}?expectedRevision=${revision}`,
@@ -818,6 +821,7 @@ export async function loadPrivateDeckBody(target: Pick<PrivateDeckSummary, 'id' 
     if (!context.accountId || !context.token) throw new Error('请先登录账号再读取牌库正文')
     if (!privateDeckText(target.id) || !privateDeckInteger(target.revision, 1)) throw new Error('牌库身份或修订无效')
     if (!current()) throw new Error('页面已切换，已取消牌库正文读取')
+    // 保持 no-store：带 expectedRevision 的正文读必须与服务端当前修订严格一致，命中旧缓存会导致覆盖错误。
     const response = await platformRequest<unknown>(
       `/api/decks/by-id/${encodeURIComponent(target.id)}?expectedRevision=${target.revision}`, { cache: 'no-store', headers: getRepresentativeDeckRequestHeaders() })
     if (!isCurrentDeckStorageContext(context) || !current()) throw new Error('账号或页面已切换，已忽略旧牌库正文')

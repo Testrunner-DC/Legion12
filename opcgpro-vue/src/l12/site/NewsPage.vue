@@ -64,7 +64,7 @@ watch([kind, selectedId, search], async ([value, id, query], _previous, onCleanu
     <template v-if="showingNewsDetail">
       <header class="detail-page-head"><div><small>NEWS DETAIL</small><h1>{{ selectedArticle?.title || (loading ? '正在读取资讯…' : '资讯不存在') }}</h1></div><router-link class="back-to-list" to="/news">← 返回资讯一览</router-link></header>
       <main v-if="selectedArticle" class="news-detail">
-        <img v-if="selectedArticle.coverUrl" class="detail-cover" :src="selectedArticle.coverUrl" :alt="selectedArticle.title">
+        <img v-if="selectedArticle.coverUrl" class="detail-cover" :src="selectedArticle.coverUrl" decoding="async" fetchpriority="high" :alt="selectedArticle.title">
         <article><header><time>{{ selectedArticle.pinned ? '置顶 · ' : '' }}{{ new Date(selectedArticle.publishedAt || selectedArticle.publishAt || selectedArticle.createdAt).toLocaleDateString() }}</time><span>{{ selectedArticle.category }}</span></header><p v-if="selectedArticle.summary" class="detail-summary">{{ selectedArticle.summary }}</p><ArticleContentRenderer class="detail-body" :body="selectedArticle.body" :media="selectedArticle.bodyMedia || []"/><footer v-if="selectedArticle.link"><a :href="selectedArticle.link" :target="selectedArticle.link.startsWith('http') ? '_blank' : undefined" rel="noopener">相关链接 →</a></footer></article>
       </main>
       <main v-else-if="!loading" class="missing-detail"><b>{{ loadError || '没有找到这篇已发布资讯' }}</b><router-link to="/news">返回资讯一览</router-link></main>
@@ -74,11 +74,11 @@ watch([kind, selectedId, search], async ([value, id, query], _previous, onCleanu
     <nav v-horizontal-scroll-arrows="'内容分类'" class="category-tabs"><button :class="{ active: !category }" @click="category = ''">{{ pageCopy.all }}</button><button v-for="item in categories" :key="item.id" :class="{ active: category === item.id }" @click="category = item.id">{{ item.name }}<span>{{ categoryCounts[item.id] || 0 }}</span></button></nav>
     <main class="news-list" :class="{ 'video-grid': kind === 'video', 'product-list': kind === 'product' }">
       <component :is="entry.link ? 'a' : 'article'" v-for="entry in kind === 'video' ? visible : []" :id="`article-${entry.id}`" :key="entry.id" class="video-card" :class="{ pinned: entry.pinned }" :href="entry.link || undefined" :target="entry.link.startsWith('http') ? '_blank' : undefined" rel="noopener">
-        <span class="video-cover"><img v-if="entry.coverUrl" :src="entry.coverUrl" :alt="entry.title"><i>▶</i></span>
+        <span class="video-cover"><img v-if="entry.coverUrl" :src="entry.coverUrl" :alt="entry.title" loading="lazy" decoding="async"><i>▶</i></span>
         <span class="video-card-copy"><b>{{ entry.title }}</b><em v-if="entry.videoAuthorName">作者：{{ entry.videoAuthorName }}</em></span>
       </component>
       <component :is="kind === 'news' ? 'router-link' : 'article'" v-for="entry in kind !== 'video' ? visible : []" :id="`article-${entry.id}`" :key="entry.id" :to="kind === 'news' ? `/news/${entry.id}` : undefined" class="list-entry" :class="{ pinned: entry.pinned }">
-        <img v-if="entry.coverUrl" :src="entry.coverUrl" :alt="entry.title">
+        <img v-if="entry.coverUrl" :src="entry.coverUrl" :alt="entry.title" loading="lazy" decoding="async">
         <div class="news-copy"><time>{{ entry.pinned ? '置顶 · ' : '' }}{{ new Date(entry.publishedAt || entry.publishAt || entry.createdAt).toLocaleDateString() }}</time><h2>{{ entry.title }}</h2><p class="summary">{{ entry.summary || entry.bodyPreview }}</p><footer><span>{{ entry.category }}</span><b v-if="kind === 'news'">阅读全文 →</b><a v-else-if="entry.link" :href="entry.link" :target="entry.link.startsWith('http') ? '_blank' : undefined" rel="noopener">相关链接 →</a></footer></div>
       </component>
       <div v-if="!visible.length" class="empty"><b>{{ loading ? '正在读取已发布内容…' : loadError || pageCopy.empty }}</b><span v-if="!loading && !loadError">管理员可在后台对应内容工作台维护稿件。</span></div>

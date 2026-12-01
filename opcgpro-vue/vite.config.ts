@@ -4,6 +4,17 @@ import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
 import { resolveClientReleaseVersion } from './scripts/client-release-version.mjs'
 
+// 首屏交付量（台账 NET-03）：依赖层固定成一个 vendor chunk，首屏公共壳里那些
+// 被多处共享的小模块合并成第二个 chunk。只列当前确实首屏加载的模块，避免把
+// 懒加载的后台/对局/页面目录拖进首屏产物。
+const firstScreenChunkGroups = [
+  { name: 'vue-vendor', test: /[\\/]node_modules[\\/](?:@vue[\\/]|vue[\\/]|vue-router[\\/])/ },
+  {
+    name: 'l12-shell',
+    test: /[\\/]src[\\/]l12[\\/](?:CardImage\.vue|RankedIdentityBadge\.vue|rankedIntegrity\.ts|useActionGate\.ts|friendResource\.ts|mobileViewport\.ts|deckEditorViewport\.ts|game[\\/]useL12ActionAudio\.ts|site[\\/](?:ChatPanel\.vue|L12SettingsModal\.vue|RankedAppealForm\.vue|adminSections\.ts))/,
+  },
+]
+
 // https://vite.dev/config/
 export default defineConfig(({ command, mode }) => {
   const clientRelease = resolveClientReleaseVersion({ command, supplied: process.env.VITE_APP_VERSION })
@@ -13,12 +24,21 @@ export default defineConfig(({ command, mode }) => {
     cacheDir: process.env.L12_VITE_CACHE_DIR || '.tmp/vite-cache',
     define: {
       'import.meta.env.VITE_APP_VERSION': JSON.stringify(clientRelease),
+      // 生产产物不保留 Vue 开发工具入口，避免首屏再拉一份 devtools 运行时代码。
+      __VUE_PROD_DEVTOOLS__: 'false',
     },
     plugins: [vue(), tailwindcss()],
     resolve: {
       alias: {
         // 与旧项目一致：@/* → src/*
         '@': fileURLToPath(new URL('./src', import.meta.url)),
+      },
+    },
+    build: {
+      rollupOptions: {
+        output: {
+          codeSplitting: { groups: firstScreenChunkGroups },
+        },
       },
     },
     server: {

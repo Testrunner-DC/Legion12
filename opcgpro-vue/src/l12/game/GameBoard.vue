@@ -1078,6 +1078,10 @@ watch(() => props.game.recentEvents?.map(event => event.sequence).join(',') ?? '
       && !(event.type === 'effect-trigger' && /展示|公开/.test(event.text)))
     .sort((left, right) => left.sequence - right.sequence)
   const batchParents = new Map<number, PublicRevealQueueItem>()
+  // 同批并排：一次状态推送里产生的多条展示、或服务端同一 playerLogGroupId 的条目，
+  // 合并进同一次公开展示（多张卡并排 + 多行文字），而不是逐条各占 3000 ms。
+  // 只影响演出编排，不改任何权威事实与可见性授权。
+  let tickTail: PublicRevealQueueItem | null = null
   for (const event of fresh) {
     if (event.sequence <= lastPublicRevealSequence.value) continue
     const publicRevealDecision = publicRevealPresentationTracker.classify(event)
@@ -1086,6 +1090,31 @@ watch(() => props.game.recentEvents?.map(event => event.sequence).join(',') ?? '
       parent.linkedContinuationTexts.push(publicRevealText(event))
       lastPublicRevealSequence.value = Math.max(lastPublicRevealSequence.value, event.sequence)
       continue
+    }
+    const group = event.playerLogGroupId?.trim() ?? ''
+    let mergeTarget: PublicRevealQueueItem | null = null
+    if (group) {
+      for (let index = publicRevealQueue.length - 1; index >= 0; index -= 1) {
+        if ((publicRevealQueue[index].event.playerLogGroupId ?? '').trim() === group) {
+          mergeTarget = publicRevealQueue[index]
+          break
+        }
+      }
+    }
+    if (!mergeTarget && tickTail && tickTail.cards.length < 3) mergeTarget = tickTail
+    if (mergeTarget) {
+      const merged = [...mergeTarget.cards]
+      for (const card of presentationCards(event))
+        if (!merged.some(item => item.instanceId === card.instanceId)) merged.push(card)
+      // 窄屏并排上限 4 张：超过就另起一次展示，避免合并把卡片挤出视口。
+      if (merged.length <= 4) {
+        mergeTarget.cards = merged
+        if (event.sequence !== mergeTarget.sequence)
+          mergeTarget.linkedContinuationTexts.push(publicRevealText(event))
+        tickTail = mergeTarget
+        lastPublicRevealSequence.value = Math.max(lastPublicRevealSequence.value, event.sequence)
+        continue
+      }
     }
     const entryTransactionKey = entryPresentationTransactionKey(event)
     const entrySourceInstanceId = entryTransactionKey
@@ -1107,6 +1136,7 @@ watch(() => props.game.recentEvents?.map(event => event.sequence).join(',') ?? '
     })
     queueItem.reservation.setPaused(modalPresentationPaused.value)
     publicRevealQueue.push(queueItem)
+    tickTail = queueItem
     batchParents.set(event.sequence, queueItem)
     lastPublicRevealSequence.value = Math.max(lastPublicRevealSequence.value, event.sequence)
   }

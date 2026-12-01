@@ -264,13 +264,13 @@ onBeforeUnmount(() => {
         <strong class="player-name" data-label="昵称"><span class="username">{{ row.username }} <i v-if="row.username === platformState.account?.username" class="me-badge">我</i></span></strong>
         <span data-label="阵营">{{ row.faction }}</span><span data-label="段位"><RankedIdentityBadge variant="tier" :faction="row.faction" :label="row.tier"/></span>
         <span class="title-list player-title-cell" data-label="称号"><RankedIdentityBadge v-for="title in row.titles" :key="title" :variant="titleVariant(title)" :faction="row.faction" :label="title"/><span v-if="!row.titles?.length">—</span></span>
-        <span v-if="row.favoriteMasterId" class="player-master" data-label="最擅长主宰"><img class="player-master-avatar" data-ui-contract="ranking-master-avatar" :src="masterProfileUrl(row.favoriteMasterId)" :alt="`${row.favoriteMasterName || row.favoriteMasterId}头像`"/><b>{{ row.favoriteMasterName || row.favoriteMasterId }}</b></span><span v-else data-label="最擅长主宰">—</span>
+        <span v-if="row.favoriteMasterId" class="player-master" data-label="最擅长主宰"><img class="player-master-avatar" data-ui-contract="ranking-master-avatar" :src="masterProfileUrl(row.favoriteMasterId)" loading="lazy" decoding="async" :alt="`${row.favoriteMasterName || row.favoriteMasterId}头像`"/><b>{{ row.favoriteMasterName || row.favoriteMasterId }}</b></span><span v-else data-label="最擅长主宰">—</span>
         <strong :data-label="range === 'season' ? '七曜值' : '七曜净变化'">{{ row.displayValue }}</strong><span data-label="场次">{{ row.wins + row.losses }}</span>
         <span data-label="战绩"><i>{{ row.wins }}</i>胜 <em>{{ row.losses }}</em>负</span><strong data-label="胜率">{{ percent((row.wins + row.losses) ? row.wins * 100 / (row.wins + row.losses) : 0) }}</strong>
         <span class="player-mobile-meta">{{ row.faction }} · {{ row.wins }}胜{{ row.losses }}负 · {{ percent((row.wins + row.losses) ? row.wins * 100 / (row.wins + row.losses) : 0) }} · {{ row.wins + row.losses }}场</span>
         <span class="player-mobile-extras">
           <span v-horizontal-scroll-arrows="'玩家称号'" class="mobile-title-strip"><RankedIdentityBadge v-for="title in row.titles.slice(0, 2)" :key="title" :variant="titleVariant(title)" :faction="row.faction" :label="title"/><b v-if="row.titles.length > 2">+{{ row.titles.length - 2 }}</b><i v-if="!row.titles.length">暂无称号</i></span>
-          <span v-if="row.favoriteMasterId" class="mobile-favorite-master"><img :src="masterProfileUrl(row.favoriteMasterId)" :alt="`${row.favoriteMasterName || row.favoriteMasterId}头像`"/><b>{{ row.favoriteMasterName || row.favoriteMasterId }}</b></span>
+          <span v-if="row.favoriteMasterId" class="mobile-favorite-master"><img :src="masterProfileUrl(row.favoriteMasterId)" loading="lazy" decoding="async" :alt="`${row.favoriteMasterName || row.favoriteMasterId}头像`"/><b>{{ row.favoriteMasterName || row.favoriteMasterId }}</b></span>
         </span>
       </div>
       <div v-if="!visiblePlayers.length" class="empty">{{ loading ? '正在读取排位数据…' : '当前筛选下暂无完成定级的玩家' }}</div>
@@ -280,7 +280,7 @@ onBeforeUnmount(() => {
       <div class="thead"><span>排名</span><span>主宰</span><span title="近 30 日独立称号口径">最强玩家<small>近30日</small></span><span>场次</span><span>战绩</span><span>胜率</span><span>使用率</span><span>先手</span><span>后手</span></div>
       <div v-for="(row, index) in visibleMasters" :key="row.masterId" class="tr" :class="`rank-${Math.min(index + 1, 4)}`">
         <b data-label="排名">#{{ index + 1 }}</b>
-        <span class="master-card" data-label="主宰"><img class="master-avatar" data-ui-contract="ranking-master-avatar" :src="masterProfileUrl(row.masterId)" :alt="`${row.masterName}头像`"/><strong>{{ row.masterName }}<small>{{ row.masterId }}</small></strong></span>
+        <span class="master-card" data-label="主宰"><img class="master-avatar" data-ui-contract="ranking-master-avatar" :src="masterProfileUrl(row.masterId)" loading="lazy" decoding="async" :alt="`${row.masterName}头像`"/><strong>{{ row.masterName }}<small>{{ row.masterId }}</small></strong></span>
         <span class="champion" data-label="最强玩家"><RankedIdentityBadge v-if="row.title" variant="master-title" :label="row.title"/><strong>{{ row.strongestPlayer || '尚未产生' }}</strong></span>
         <strong data-label="场次">{{ row.games }}</strong><span data-label="战绩"><i>{{ row.wins }}</i>胜 <em>{{ row.losses }}</em>负</span><b class="rate" data-label="胜率">{{ sampledPercent(row.winRate, row.games) }}</b><span data-label="使用率">{{ percent(row.usageRate) }}</span>
         <span data-label="先手">{{ sampledPercent(row.firstWinRate, row.firstGames) }}<small>{{ row.firstWins }}/{{ row.firstGames }}</small></span><span data-label="后手">{{ sampledPercent(row.secondWinRate, row.secondGames) }}<small>{{ row.secondWins }}/{{ row.secondGames }}</small></span>
@@ -310,7 +310,7 @@ onBeforeUnmount(() => {
             <div v-if="season.factions.length" class="history-faction-values"><span v-for="factionRow in season.factions" :key="factionRow.faction"><small>{{ factionRow.faction }}</small><b>{{ factionRow.displayValue }}</b></span></div>
             <div v-if="season.honors.length" class="history-season-honors">
               <article v-for="honor in season.honors" :key="`${honor.title}-${honor.seasonName}`" class="honor-card">
-                <header><div class="honor-card-title"><img v-if="honor.masterId" class="honor-master-profile" :src="masterProfileUrl(honor.masterId)" :alt="`${honor.title}主宰头像`"/><RankedIdentityBadge :variant="titleVariant(honor.title)" :faction="factionForHonor(honor.title) || honor.winners[0]?.faction" :label="honor.title"/></div><span>{{ honor.winners.length }} 位获得者</span></header>
+                <header><div class="honor-card-title"><img v-if="honor.masterId" class="honor-master-profile" :src="masterProfileUrl(honor.masterId)" loading="lazy" decoding="async" :alt="`${honor.title}主宰头像`"/><RankedIdentityBadge :variant="titleVariant(honor.title)" :faction="factionForHonor(honor.title) || honor.winners[0]?.faction" :label="honor.title"/></div><span>{{ honor.winners.length }} 位获得者</span></header>
                 <div class="honor-winners"><span v-for="winner in honor.winners" :key="`${winner.username}-${winner.faction}`"><b>{{ winner.username }}</b><em>{{ winner.faction }}</em></span></div>
               </article>
             </div>
@@ -320,7 +320,7 @@ onBeforeUnmount(() => {
       </section>
       <section v-else-if="historyView === 'honor' && honorGroups.length" class="honor-groups" aria-label="按称号查看历史荣誉">
         <article v-for="group in honorGroups" :key="group.title" class="honor-group">
-          <header><img v-if="group.masterId" class="honor-master-profile" :src="masterProfileUrl(group.masterId)" :alt="`${group.title}主宰头像`"/><RankedIdentityBadge :variant="titleVariant(group.title)" :faction="group.faction" :label="group.title"/><span>{{ group.seasons.length }} 个赛季</span></header>
+          <header><img v-if="group.masterId" class="honor-master-profile" :src="masterProfileUrl(group.masterId)" loading="lazy" decoding="async" :alt="`${group.title}主宰头像`"/><RankedIdentityBadge :variant="titleVariant(group.title)" :faction="group.faction" :label="group.title"/><span>{{ group.seasons.length }} 个赛季</span></header>
           <details v-for="(season, seasonIndex) in group.seasons" :key="`${group.title}-${season.seasonName}-${seasonIndex}`" class="honor-season history-season-details" :open="expandedHistorySeason(season.seasonName)">
             <summary>{{ season.seasonName }}<small>{{ season.winners.length }} 位获得者</small></summary>
             <div class="honor-winners"><span v-for="winner in season.winners" :key="`${winner.username}-${winner.faction}`"><b>{{ winner.username }}</b><em>{{ winner.faction }}</em></span></div>

@@ -3,7 +3,7 @@ import { useMobileBattleDock } from './mobileBattleDock'
 const mobileDock = useMobileBattleDock()
 import BattleDockPortal from './BattleDockPortal.vue'
 defineOptions({ inheritAttrs: false })
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import CardTile from '../CardTile.vue'
 import type { Card, PlayerView } from '../types'
 import { battlefieldSlotLabel } from './battlefieldTargetPresentation'
@@ -343,6 +343,24 @@ function beginCardAbility(card: Card) {
   abilityCardOpen.value = card
   abilityCardMinimized.value = false
 }
+// 主宰掉血/恢复此前只有一个静态数字，玩家看不到"刚才被打了多少"（台账 EFF-01）。
+// 这里只做可见性：以权威 hp 的前后差驱动一次跳动与浮标，不推断原因、不改任何规则。
+const masterHp = computed(() => props.player.master?.hp ?? null)
+const masterHpDelta = ref<number | null>(null)
+let masterHpDeltaTimer: ReturnType<typeof setTimeout> | null = null
+watch(masterHp, (next, previous) => {
+  if (next === null || previous === null || next === previous) return
+  masterHpDelta.value = next - previous
+  if (masterHpDeltaTimer) clearTimeout(masterHpDeltaTimer)
+  masterHpDeltaTimer = setTimeout(() => {
+    masterHpDelta.value = null
+    masterHpDeltaTimer = null
+  }, 1100)
+})
+onBeforeUnmount(() => {
+  if (masterHpDeltaTimer) clearTimeout(masterHpDeltaTimer)
+  masterHpDeltaTimer = null
+})
 </script>
 
 <template>
@@ -383,7 +401,11 @@ function beginCardAbility(card: Card) {
           <span class="master-name">{{ player.master.masterName }}</span>
           <i v-if="player.master.statusIcons?.includes('shield')" class="master-protection-icon" role="img"
             :title="player.master.statusEffects?.find(effect => effect.kind === 'shield')?.label || '主宰暂时不可被进攻'" aria-label="主宰暂时不可被进攻">🛡</i>
-          <b class="value-badge master-health">{{ player.master.hp }}<small>/{{ player.master.maxHp }}</small></b>
+          <b class="value-badge master-health" :class="{ 'master-health-hit': (masterHpDelta ?? 0) < 0, 'master-health-heal': (masterHpDelta ?? 0) > 0 }"
+            :key="player.master.hp">{{ player.master.hp }}<small>/{{ player.master.maxHp }}</small>
+            <em v-if="masterHpDelta !== null" :key="`hp-delta-${player.master.hp}`" class="master-health-delta"
+              :class="{ heal: masterHpDelta > 0 }" aria-hidden="true">{{ masterHpDelta > 0 ? `+${masterHpDelta}` : masterHpDelta }}</em>
+          </b>
         </button>
       </div>
 
@@ -617,6 +639,15 @@ function beginCardAbility(card: Card) {
 .trial-zone{flex-direction:column}.side-opponent .trial-zone{flex-direction:column-reverse}.trial-card,.side-my .trial-card{width:135.52px}
 .morale-orb{transition:filter var(--l12-dur-2),box-shadow var(--l12-dur-2),border-color var(--l12-dur-2),background var(--l12-dur-2)}
 .morale-orb.rested-morale,.morale-orb.rested-god-power{animation:l12-orb-rest var(--l12-dur-2) var(--l12-ease-standard)}
+.master-health{position:relative}
+.master-health-hit{animation:l12-master-hit var(--l12-dur-2) var(--l12-ease-standard)}
+.master-health-heal{animation:l12-master-heal var(--l12-dur-2) var(--l12-ease-standard)}
+.master-health-delta{position:absolute;right:2px;top:-15px;font-style:normal;font-weight:900;font-size:max(15px,var(--l12-board-copy,13px));color:#e26a6a;text-shadow:0 1px 4px rgba(0,0,0,.92);pointer-events:none;animation:l12-hp-delta 1100ms ease-out both}
+.master-health-delta.heal{color:#6fcf97}
+@keyframes l12-master-hit{0%{box-shadow:inset 0 0 0 2px rgba(226,106,106,.95)}100%{box-shadow:inset 0 0 0 0 rgba(226,106,106,0)}}
+@keyframes l12-master-heal{0%{box-shadow:inset 0 0 0 2px rgba(111,207,151,.9)}100%{box-shadow:inset 0 0 0 0 rgba(111,207,151,0)}}
+@keyframes l12-hp-delta{0%{opacity:0;transform:translateY(4px)}18%{opacity:1}100%{opacity:0;transform:translateY(-16px)}}
+:global(html[data-l12-animation="off"] .master-health-hit),:global(html[data-l12-animation="off"] .master-health-heal),:global(html[data-l12-animation="off"] .master-health-delta){animation:none}
 @keyframes l12-orb-rest{0%{scale:1}45%{scale:.85}100%{scale:1}}
 .faction-effect-actions{grid-auto-rows:96px}.faction-effect-actions button{box-sizing:border-box;height:96px;min-height:96px;max-height:96px;overflow:hidden}.faction-effect-actions button :is(strong,span){overflow:hidden}.faction-effect-actions button strong{display:block;text-overflow:ellipsis;white-space:nowrap}.faction-effect-actions button span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3}
 </style>
