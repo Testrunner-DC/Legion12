@@ -143,9 +143,10 @@ const checks = [
     && board.includes('publicRevealQueue.length = 0')
     && board.includes('diceRevealQueue.length = 0')
     && board.includes('cardPresentationCoordinator.reset()')
-    && board.includes('lastPublicRevealSequence.value = baseline')
-    && board.includes('lastHiddenRevealSequence.value = baseline')
-    && board.includes('lastDiceSequence.value = baseline')],
+    && board.includes('const newMatch = resetMatchId !== presentationBaselineMatchId')
+    && board.includes('lastPublicRevealSequence.value = newMatch ? baseline : Math.max(lastPublicRevealSequence.value, baseline)')
+    && board.includes('lastHiddenRevealSequence.value = newMatch ? baseline : Math.max(lastHiddenRevealSequence.value, baseline)')
+    && board.includes('lastDiceSequence.value = newMatch ? baseline : Math.max(lastDiceSequence.value, baseline)')],
   ['site and battle modal language', motion.includes('.site-modal-mask > .site-modal')
     && motion.includes('.l12-prompt-overlay:not(.passive-waiting) > .prompt-panel')
     && motion.includes('.mobile-safe-overlay:not(.passive-waiting) > :not(button)')],

@@ -293,6 +293,7 @@ let diceRollTimer: ReturnType<typeof setInterval> | null = null
 let diceSettleTimer: ReturnType<typeof setTimeout> | null = null
 let diceHideTimer: ReturnType<typeof setTimeout> | null = null
 let presentationEpoch = 0
+let presentationBaselineMatchId = props.game.matchId
 let publicRevealOwnerSerial = 0
 // Explanation cards are independent reading surfaces. Their lifecycle only
 // tracks image readiness; physical card visibility belongs to physical owners.
@@ -368,9 +369,15 @@ function resetCardPresentations() {
   cardPresentationCoordinator.reset()
   publicRevealPresentationTracker.reset()
   const baseline = Math.max(0, ...(props.game.recentEvents ?? []).map(event => event.sequence))
-  lastHiddenRevealSequence.value = baseline
-  lastPublicRevealSequence.value = baseline
-  lastDiceSequence.value = baseline
+  // 同一局内的重置（重连、快照恢复、回放拖拽）只允许把已播放序号往前推：
+  // 新快照的 recentEvents 窗口更短时，直接赋值会让序号回退，
+  // 已播过的卡牌登场/效果动画会被再次入队，看起来就是"播放两次"。
+  const resetMatchId = props.game.matchId
+  const newMatch = resetMatchId !== presentationBaselineMatchId
+  presentationBaselineMatchId = resetMatchId
+  lastHiddenRevealSequence.value = newMatch ? baseline : Math.max(lastHiddenRevealSequence.value, baseline)
+  lastPublicRevealSequence.value = newMatch ? baseline : Math.max(lastPublicRevealSequence.value, baseline)
+  lastDiceSequence.value = newMatch ? baseline : Math.max(lastDiceSequence.value, baseline)
 }
 const cardPresentationBusy = computed(() => Boolean(hiddenRevealCard.value || publicReveal.value || diceReveal.value
   || dicePresentationPending.value || replayZonePresentationBusy.value || replaySequencePresentationBusy.value
