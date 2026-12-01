@@ -658,7 +658,9 @@ function movementDuration(movement: Movement) {
     return replayDuration(820, 320, 160)
   }
   if (movement.playedCard) return replayDuration(680, 280, 140)
-  const queueScale = queue.length >= 2 ? .8 : 1
+  // 积压时进一步压缩单段时长：位移层仍是单 active 槽（EFF-11 未做），
+  // 连抽/连弃多张时靠这个把串行总时长压住，而不是让玩家等 N×500 ms。
+  const queueScale = queue.length >= 3 ? .62 : queue.length >= 2 ? .8 : 1
   if (!movement.sourceGhost) return Math.round(replayDuration(440, 180, 100) * queueScale)
   const distance = Math.hypot(movement.toRect.x - movement.fromRect.x, movement.toRect.y - movement.fromRect.y)
   return Math.round(replayDuration(Math.round(Math.min(500, Math.max(340, 320 + distance * .16))), 180, 100) * queueScale)

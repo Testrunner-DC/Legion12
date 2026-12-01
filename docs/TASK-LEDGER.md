@@ -1,5 +1,13 @@
 # 十二军团任务台账
 
+## 2026-12-01 批次十：位移积压压缩 + 两项台账条目的实测降级（DOC-02 / LAY-03）
+
+- **位移积压压缩**：`ZoneMovementPresentationLayer.movementDuration` 的 `queueScale` 从"≥2 条压到 .8"扩展为"≥3 条压到 .62 / ≥2 条 .8"。位移层仍是单 active 槽（EFF-11 未做），所以在连抽/连弃多张时靠压时时长而不是让玩家等 N×500 ms。契约 `test-zone-movement-motion-contract` 32 个敌对变异仍全过。
+- **DOC-02（线上 /cards 读取超时）实测降级**：本机实测 `https://legion-12.com/cards` → **200 / 1,355 ms / 3,602 B**，`/health` 286 ms 且 `cards: 324`、`maintenance: false`。**当前未复现**。该缺陷原本只有关联 ID `945ed6c3-9a7d-4302-9575-aa5eef93d1e0`，没有服务端日志就拿不到当时的失败原因；已从"待立案"降级为"不可复现，保留关联 ID 待日志核对"，不再占用排期。
+- **LAY-03（图鉴全量渲染）前提不成立**：健康接口显示当前卡池 **324 张**，图鉴满筛选的 DOM 量级约 324 个卡位，远低于该条目标定的"≤1,200 节点"。虚拟化属**为增长预留**，不是当前性能缺陷；等卡池接近千张再启动，避免为不存在的问题引入虚拟滚动复杂度。
+- 验证：`vue-tsc --noEmit` 0、`test-zone-movement-motion-contract`（32 变异）、`check-ui-contracts` 366、`Batch` 门禁。
+- 未做（如实）：① 未部署；② EFF-11 多槽仍未做（本批只是压时，不是并发）；③ LAY-03 与 DOC-02 都不是"已完成"，是**前提/复现条件不成立而暂时移出排期**。
+
 ## 2026-12-01 批次九：浮标跟随全局动画缩放（MOV-06 正解）+ 符文变化可见（EFF-02 补齐）
 
 - **MOV-06 的可行路径**：批次六尝试 `import { l12AnimationDuration } from '../audioPreferences'` 被 SFC 依赖白名单拦下（对局组件不得直连设置模块）。正解是**只读 CSS 变量**：`audioPreferences.ts:74` 已经把 `--l12-animation-scale` 写到 `:root`，`motion.css` 的 `--l12-dur-*` 也基于它缩放。本批把两个浮标层改为
