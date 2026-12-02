@@ -10,7 +10,16 @@ import { installChunkRecovery } from './chunkRecovery'
 import { initClientPerf, markClientReady } from './l12/perf/clientPerf'
 
 installChunkRecovery()
-primeCardAssetManifest()
+// NET：卡图清单是 376 KB（gzip），只有真正会渲染卡面的路由才需要它。
+// 首屏（首页/资讯/规则/排行）不再为它抢带宽与连接；卡面路由仍在空闲时预热，
+// 与首次 CardImage 的按需加载共用同一个 promise，不会重复请求。
+const cardSurfacePrefixes = ['/cards', '/decks', '/game', '/sandbox', '/battle', '/admin', '/profile']
+function primeCardAssetsWhenNeeded() {
+  const path = window.location.pathname.replace(/^\/testrun/, '')
+  if (cardSurfacePrefixes.some(prefix => path.startsWith(prefix))) primeCardAssetManifest()
+}
+if ('requestIdleCallback' in window) window.requestIdleCallback(primeCardAssetsWhenNeeded, { timeout: 3000 })
+else window.setTimeout(primeCardAssetsWhenNeeded, 1500)
 // 方案 §7：只有被抽中的会话才采样，聚合后 30 秒一次上报；默认关闭开关见 clientPerf 模块。
 initClientPerf()
 

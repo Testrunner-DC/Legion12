@@ -1,4 +1,12 @@
 # 十二军团任务台账
+## 2026-12-02 NET：正式首页首屏实测 2,314 KB，先把 376 KB 的卡图清单移出首屏
+
+- **实测基线（正式服冷缓存，1280×800，29 个请求）**：合计 **2,314 KB**。按类型：image 1,163 KB、script 523 KB（gzip）、fetch 402 KB、stylesheet 195 KB（gzip）、document 2 KB。
+- **最大的单件浪费**：`/card-assets/card-assets.manifest.json` **376 KB（gzip）**，`main.ts` 在启动时无条件 `primeCardAssetManifest()`，导致**首页/资讯/规则/排行这些不渲染卡面的页面也要下整份卡图清单**，还和 app 外壳抢同一条连接。
+- **改动**：`main.ts` 改为在 `requestIdleCallback`（fallback 1500 ms）里按路径预热——只有 `/cards`、`/decks`、`/game`、`/sandbox`、`/battle`、`/admin`、`/profile` 这些**会渲染卡面**的路由才发这个请求；卡面组件按需加载仍走同一个 promise，不重复请求。
+- **验证（本地，改后）**：`/` → **manifestRequests=0**；`/cards` → **manifestRequests=1**（按需命中）。即首页首屏少 376 KB gzip。
+- **剩余的网络大头（下一步，需要服务端配合）**：① `/api/site/media/{id}/desktop/{hash}` 五张首页大图共 **1.16 MB** 且**无内容编码、未按显示宽度裁切**（单张 374/251/227/99/60 KB）——应按视口宽度出 WebP/AVIF 变体；② `card-assets.manifest.json` 的 `Cache-Control` 只有 `max-age=300`，与内容寻址资源不匹配，建议改长缓存 + 版本化 URL；③ 三首 BGM 共 21.4 MB 虽不在首屏加载，但确认过是**按需播放**，无需处理。
+- **验证**：`verify-l12-change.ps1 -Level Focused` **EXITCODE=0**；`vue-tsc --noEmit` 通过。
 ## 2026-12-02 弱断言升级（第三批）：阶段音效改为行为断言 + 服务端阶段文案集合比对
 
 - **新守卫**：`scripts/test-l12-phase-audio-behavior.mjs`（9 条断言，已加入 `check:ui-contracts` 链，用 `node --experimental-strip-types` 直接调用纯函数）。
