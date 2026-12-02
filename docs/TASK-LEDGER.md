@@ -1,4 +1,9 @@
 # 十二军团任务台账
+## 2026-12-02 工具能力边界实测：ego 无法模拟移动视口/注入脚本，Playwright 可以
+
+- **事实**：`ego_cdp` 的 `Emulation.setDeviceMetricsOverride`（390×844）与 `Page.addScriptToEvaluateOnNewDocument` 都**没有落到页面**（`innerWidth` 仍为 1264，注入探针为 false），说明 ego 的 CDP 调用打在了非页面 session 上。结论：**竖屏/移动视口类验收（④ 以及 LAY 系列）必须用 Playwright 建 context 时指定 viewport**，不要再用 ego 做视口仿真。
+- **LAY-01 现状复核**：站点在 `@media(max-width:700px)` 下已有**抽屉式移动导航**（固定 58px 顶栏 + 汉堡 38×38 + 侧栏 `site-nav a` 最小 52px 高），不是“没有移动导航”。任务清单里 LAY-01 的原始描述（“≤700px 无常驻导航、触控目标过小”）与实际代码不符——是否需要改成**常驻底部导航**属于产品决定，不作为缺陷开发。
+- **剩余验收的正确工具**：② 阵亡四态 → Playwright（沙盒出牌链已摸清：手牌点选 → `发动` → 登场提示选 `跳过/确认` → 落位）；④ 竖屏时钟 → Playwright `newContext({ viewport: { width: 390, height: 844 } })` + 两个账号排位；⑤ 帧字节 → 仓库离线探针。
 ## 2026-12-02 沙盒出牌操作链已摸清（含 confirm/dialog 自动化陷阱）
 
 - **自动化陷阱（重要）**：`GamePage.vue:333` 的投降用 `window.confirm`，ego 运行时与 Playwright 默认都会 **自动 dismiss** 原生确认框，于是“点了没反应”。接管/改写 `confirm` 后投降立刻生效（页面出现 `★ 对方胜利 / 败北 … 投降`）。凡是带 confirm 的按钮做自动化，先接管 dialog，否则会把自己的工具行为误判成产品缺陷。
