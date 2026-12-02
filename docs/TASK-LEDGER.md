@@ -1,4 +1,12 @@
 # 十二军团任务台账
+## 2026-12-02 NET-05 复核：playmat 是零引用死资源，不是首屏瓶颈
+
+- **前提被推翻**：`official-playmat.jpg`（5.55 MB）在整个 `src/` 里**零引用**（全仓库只有 `audit-l12-storage.ps1` 的一句注释提到“official playmat”体积）。它不参与任何页面渲染，因此**不影响首屏/LCP**；它真实的成本是每次构建与部署都要带上 5.55 MB，以及 CDN 存储。`/assets/l12/official-playmat.jpg` 在正式服与测试服都返回 200（公开可达），删除会影响外部直链。
+- **构建产物最大件（dist-testrun，合计 108.53 MB）**：`audio/legion12-battle-1.mp3` 7.52、`-2.mp3` 6.97、`legion12-site.mp3` 6.89（三者源码各有 1 处引用，是真实使用的音乐）、`official-playmat.jpg` 5.55、`card-back-red-cyan.png` 3.05、`trial-back.png` 2.73→2.44、`card-back-official.png` 2.59、`card-back-red.png` 2.40、`card-back-white-green.png` 2.12、`card-back-gold.png` 1.70、`card-back-disaster.png` 1.28→0.99。
+- **零引用大件清单（共 14.8 MB，随每次构建/部署上传）**：`official-playmat.jpg` 5.55、`card-back-red-cyan.png` 3.05、`card-back-red.png` 2.40、`card-back-white-green.png` 2.12、`card-back-gold.png` 1.70。删除它们是**公开 URL 的取舍**（外部直链/旧文章可能引用），属需人类决定的清理项，本轮不动。
+- **本轮实际改动（零视觉风险）**：对两张**在用**的卡背做**无损** PNG 重编码（已验证解码后像素逐字节相同、尺寸与色彩模式不变）：`card-back-disaster.png` 1.28 → 0.99 MB（−22.6%）、`trial-back.png` 2.73 → 2.44 MB（−10.8%），合计省约 0.58 MB。`card-back-official.png` 重编码后反而更大（+2.1%），保持原文件。
+- **下一步机会（需人类决定）**：在用卡背目前是 1240×1732 / 1752×1255 像素，而界面显示宽度 ≤260 px；按 3× DPR 缩到 780 px 宽即可，估算可再省 4–5 MB。因涉及视觉资产规格，未擅自改。
+- **验证**：`verify-l12-change.ps1 -Level Focused` **EXITCODE=0**。
 ## 2026-12-02 修复：主宰/圣物被圆形图标轨挤开（异世界符文、欧西里斯圣杯对局）
 
 - **现象（玩家报告 + 截图）**：出现圆形图标（符文/圣杯）的对局里，主宰被挤到圣物列、圣物掉到第二行左侧，整组不再与战场六格对齐。
