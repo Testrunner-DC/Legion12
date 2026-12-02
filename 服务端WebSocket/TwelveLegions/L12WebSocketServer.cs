@@ -3506,13 +3506,24 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             }
         });
         _app.MapGet("/api/site/media/{id}/{variant}/{fileName}", (HttpRequest request, string id,
-            string variant, string fileName) =>
+            string variant, string fileName, int? w) =>
         {
             var file = _platform.ResolveSiteMediaFile(id, variant, fileName);
             if (file is null) return Results.NotFound();
             request.HttpContext.Response.Headers.CacheControl = "public,max-age=31536000,immutable";
-            request.HttpContext.Response.Headers.ETag = $"\"{file.Hash}\"";
             request.HttpContext.Response.Headers["X-Content-Type-Options"] = "nosniff";
+            // NET：按 ?w= 出宽度变体（吸附到 480/768/1280/1920），避免把 2000px 原图塞给 1280 视口。
+            if (w is > 0)
+            {
+                var width = L12SiteMediaResizer.NormalizeWidth(w.Value);
+                var resized = L12SiteMediaResizer.Resize(file.Path, file.Hash, width);
+                if (resized is not null)
+                {
+                    request.HttpContext.Response.Headers.ETag = $"\"{file.Hash}-w{width}\"";
+                    return Results.Bytes(resized, file.ContentType);
+                }
+            }
+            request.HttpContext.Response.Headers.ETag = $"\"{file.Hash}\"";
             return Results.File(file.Path, file.ContentType, enableRangeProcessing: false);
         });
         _app.MapGet("/api/articles", (string? category, string? search, int? limit, string? kind) =>

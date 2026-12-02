@@ -64,6 +64,10 @@ const productCategories = computed(() => {
 
 const isInternal = (href?: string) => Boolean(href?.startsWith('/') && !href.startsWith('//'))
 const mediaFor = (article?: ArticleSummary) => media.value.find(item => item.id === article?.mediaAssetId)
+// NET：服务端按 ?w= 出宽度变体（480/768/1280/1920，向上吸附）。首页主图在 1280 视口下
+// 过去会直接下 2000px 以上的 desktop 原图，等于多传一倍字节。
+const mediaSrcset = (url?: string, widths = [480, 768, 1280, 1920]) =>
+  url ? widths.map(width => `${url}?w=${width} ${width}w`).join(', ') : undefined
 const articleHref = (article: ArticleSummary, fallback: string) => fallback === '/news' ? `/news/${article.id}` : article.link || fallback
 const dateLabel = (article: ArticleSummary) => new Date(article.publishedAt || article.publishAt || article.createdAt).toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' })
 
@@ -193,7 +197,7 @@ onBeforeUnmount(() => {
     <section class="hero-section" aria-roledescription="carousel" aria-label="首页主视觉">
       <div class="hero-stage" :class="{ 'has-art': activeMedia }" :data-fallback-index="activeIndex % 3">
         <Transition name="hero-fade">
-          <picture v-if="activeMedia" :key="activeSlide.id"><source media="(max-width: 760px)" :srcset="activeMedia.mobileUrl"><img :src="activeMedia.desktopUrl" :alt="activeMedia.altText || activeSlide.title" fetchpriority="high" decoding="async" decoding="async" fetchpriority="high"></picture>
+          <picture v-if="activeMedia" :key="activeSlide.id"><source media="(max-width: 760px)" :srcset="activeMedia.mobileUrl"><img :src="activeMedia.desktopUrl" :srcset="mediaSrcset(activeMedia.desktopUrl)" sizes="100vw" :alt="activeMedia.altText || activeSlide.title" fetchpriority="high" decoding="async"></picture>
           <div v-else :key="activeSlide.id" class="hero-fallback" :class="`fallback-${activeIndex % 3}`" aria-hidden="true"><i/><i/><i/></div>
         </Transition>
         <router-link v-if="isInternal(activeSlide.href)" class="hero-click-target" :to="activeSlide.href" :aria-label="activeSlideLabel"/>

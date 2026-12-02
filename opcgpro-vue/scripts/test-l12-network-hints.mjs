@@ -42,5 +42,9 @@ const orphanOrigins = preconnectOrigins.filter(origin => {
 check(orphanOrigins.length === 0, '预连接域名必须在源码中被真实引用，否则是死连接：' + orphanOrigins.join(', '))
 
 check(/fetchpriority="high"/.test(homeSource), '首页主图（LCP 元素）必须声明 fetchpriority="high"')
+// NET：主图必须给宽度变体，否则 1280 视口会下 2000px 以上的原图。
+check(/mediaSrcset\(activeMedia\.desktopUrl\)/.test(homeSource), '首页主图必须声明 srcset（按宽度取图）')
+check(/:srcset="mediaSrcset\(activeMedia\.desktopUrl\)" sizes="100vw"/.test(homeSource), '首页主图必须同时声明 sizes，否则浏览器无法选择变体')
+check(/\[480, 768, 1280, 1920\]/.test(homeSource), '宽度档位必须与服务端 L12SiteMediaResizer 的 AllowedWidths 一致（480/768/1280/1920）')
 
 console.log('L12 network hints passed: ' + assertions + ' assertions; preconnects=' + preconnectOrigins.join(', '))

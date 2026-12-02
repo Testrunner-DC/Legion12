@@ -1,4 +1,14 @@
 # 十二军团任务台账
+## 2026-12-02 NET 第三批：配图按宽度出变体（服务端 ?w= + 首页 srcset）
+
+- **背景**：正式首页首屏实测 2,314 KB，其中图片 1,163 KB；`/api/site/media/{id}/desktop/{hash}` 下发的 desktop 变体常是 2000px 以上原图，在 1280 视口下等于多传一倍字节。
+- **服务端**：新增 `L12SiteMediaResizer`（SkiaSharp，服务端已有依赖）：宽度**向上吸附**到 `480/768/1280/1920`（宁可多给一点像素，也不下发比显示更小的图导致放大发糊）；按 `(hash,width)` 缓存最近的 96 个结果；解码失败或原图本就不比目标宽时**返回 null 并回落到原图**，绝不让配图因为缩放挂掉。接口加 `int? w`，带 `?w=` 时返回缩放后的 WebP（质量 82），`ETag` 变成 `hash-w<width>`，`Cache-Control` 仍是 `immutable` 一年。
+- **客户端**：首页主图 `<img>` 增加 `srcset`（480/768/1280/1920 四档）+ `sizes="100vw"`，浏览器按视口自行挑档；同时修掉了此前重复书写 `fetchpriority/decoding` 的问题。
+- **测试**：`SiteMediaResizeTests` 8/8 —— 档位吸附（1→480、400→480、600→768、1200→1280、2000/99999→1920）、真实缩放（2000×1000 → 480×240 且字节数确实变小）、缓存二次命中一致、**拒绝放大**、坏文件安全回落 null。
+- **守卫**：`test-l12-network-hints.mjs` 从 3 条扩到 6 条，新增「主图必须声明 srcset」「必须同时声明 sizes」「前端档位数组必须与服务端 `AllowedWidths` 一致」。
+- **一个必须记住的 TS 坑**：`if ('requestIdleCallback' in window) ... else ...` 会让 else 分支里的 `window` 被收窄成 `never`，生产构建报 `TS2339: Property 'setTimeout' does not exist on type 'never'`（`vue-tsc --noEmit` 不报、`vue-tsc -b` 才报）。改为显式取可选引用再判 `typeof` 后通过。
+- **验证**：`vue-tsc -b` 通过；`verify-l12-change.ps1 -Level Batch` **EXIT=0**（平台 3270/3270，14 m 20 s）。
+- **未做（如实）**：实际字节收益要**部署后才能测**（本地 dev 走的是测试服 API，不代表正式图源）；本批只证明「缩放确实更小、档位与服务端一致、失败会安全回落」。
 ## 2026-12-02 NET 第二批：删掉两条死的 Google Fonts 预连接，给 LCP 主图加抓取优先级
 
 - **实测证据**：正式 `index.html` 里有 `preconnect` 指向 `fonts.googleapis.com` 与 `fonts.gstatic.com`，但 ① HTML 里没有任何 Google Fonts 的 stylesheet；② 外壳 CSS 里检索 `Noto Sans SC / JetBrains / Space Grotesk / Cinzel` 全部为 False。站点字体走系统中文黑体栈，因此这两条预连接**每次访问都白开两条 TCP+TLS 连接**（含 DNS），纯浪费。

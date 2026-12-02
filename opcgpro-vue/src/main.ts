@@ -18,7 +18,12 @@ function primeCardAssetsWhenNeeded() {
   const path = window.location.pathname.replace(/^\/testrun/, '')
   if (cardSurfacePrefixes.some(prefix => path.startsWith(prefix))) primeCardAssetManifest()
 }
-if ('requestIdleCallback' in window) window.requestIdleCallback(primeCardAssetsWhenNeeded, { timeout: 3000 })
+// 不用 'requestIdleCallback' in window 做判定：DOM 类型里该成员始终存在，
+// else 分支会被收窄成 never，生产构建直接报 TS2339。这里显式取可选引用再判断。
+const idleScheduler = (window as Window & {
+  requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number
+}).requestIdleCallback
+if (typeof idleScheduler === 'function') idleScheduler(primeCardAssetsWhenNeeded, { timeout: 3000 })
 else window.setTimeout(primeCardAssetsWhenNeeded, 1500)
 // 方案 §7：只有被抽中的会话才采样，聚合后 30 秒一次上报；默认关闭开关见 clientPerf 模块。
 initClientPerf()
