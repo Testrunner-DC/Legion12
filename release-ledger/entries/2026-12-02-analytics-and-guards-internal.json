@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "2026-12-02-analytics-and-guards-internal",
+  "date": "2026-12-02",
+  "audience": "internal",
+  "reason": "运营统计与工程守卫：页面访问 UV 增加账号维度（PV 与 UV 分开，历史数据无账号维度无法回填）、动效令牌化、以及五个把弱字符串断言升级为行为/计算样式断言的守卫（指挥官区布局、手牌与浮标度量、阶段音效、文案依赖清单、网络提示）。另有部署流程文档与维护解除脚本。玩家可感变化已单列在 players 条目。",
+  "paths": [
+    "TwelveLegions.Platform.Tests/GlobalAnalyticsDateAndPeakTests.cs",
+    "TwelveLegions.Platform.Tests/SiteMediaResizeTests.cs",
+    "opcgpro-vue/src/l12/platform.ts",
+    "opcgpro-vue/src/l12/site/AdminGlobalDataPanel.vue",
+    "opcgpro-vue/src/l12/game/AttackConnectionPresentationLayer.vue",
+    "opcgpro-vue/src/l12/game/CardStateTransitionLayer.vue",
+    "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue",
+    "opcgpro-vue/scripts/check-motion-contracts.mjs",
+    "opcgpro-vue/scripts/check-ui-contracts.mjs",
+    "opcgpro-vue/scripts/test-l12-board-metrics.mjs",
+    "opcgpro-vue/scripts/test-l12-commander-layout.mjs",
+    "opcgpro-vue/scripts/test-l12-delta-feedback-contracts.mjs",
+    "opcgpro-vue/scripts/test-l12-network-hints.mjs",
+    "opcgpro-vue/scripts/test-l12-phase-audio-behavior.mjs",
+    "opcgpro-vue/scripts/test-l12-text-dependency-inventory.mjs",
+    "opcgpro-vue/scripts/test-mobile-horizontal-scroll-arrows.mjs",
+    "opcgpro-vue/package.json",
+    "ops/windows/End-L12ImmediateMaintenance.ps1",
+    "docs/DEPLOY-HK.md",
+    "docs/TASK-LEDGER.md",
+    "AGENTS.md",
+    "服务端WebSocket/TwelveLegions/MatchAnalyticsModels.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.GlobalAnalytics.cs"
+  ]
+}

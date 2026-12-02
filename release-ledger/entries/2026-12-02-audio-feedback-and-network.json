@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "id": "2026-12-02-audio-feedback-and-network",
+  "date": "2026-12-02",
+  "audience": "players",
+  "title": "对局音效、主宰/圣物站位、移动端点按与加载速度",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "对局里能听到四类提示音了：抽牌、打出、受击、阵亡。同一批结算里同一种声音最多响一次，不会连成一串；依旧完全遵循设置里的音效开关与音量。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/useL12ActionAudio.ts",
+        "opcgpro-vue/src/l12/game/useL12EventAudio.ts",
+        "opcgpro-vue/src/l12/game/GameBoard.vue"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "修正了异世界与欧西里斯对局里「主宰和圣物位置跑偏」的问题：圆形图标（符文/圣杯）现在压在主宰、圣物与中线之间，不再把主宰挤到圣物那一格、把圣物挤到下一行。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/PlayerMat.vue",
+        "opcgpro-vue/scripts/verify-mobile-action-dock.mjs"
+      ]
+    },
+    {
+      "category": "ui",
+      "text": "手机上更容易点中了：左右翻页箭头、顶部标志、首页「更多」链接、图鉴的版本切换箭头都放大到至少 44 像素见方（390 像素宽屏实测已无不达标控件）。",
+      "paths": [
+        "opcgpro-vue/src/l12/horizontalScrollGeometry.ts",
+        "opcgpro-vue/src/l12/horizontalScrollArrows.css",
+        "opcgpro-vue/src/l12/site/SiteShell.vue",
+        "opcgpro-vue/src/l12/site/OfficialHomePage.vue",
+        "opcgpro-vue/src/style.css"
+      ]
+    },
+    {
+      "category": "ui",
+      "text": "打开首页更快也更省流量：不再为首页、资讯、规则、排行这些不显示卡牌的页面下载 376 KB 的卡图清单；同时删掉了两条用不到的外部字体预连接，主图按屏幕宽度取合适尺寸的图片。",
+      "paths": [
+        "opcgpro-vue/src/main.ts",
+        "opcgpro-vue/index.html",
+        "opcgpro-vue/src/l12/site/OfficialHomePage.vue",
+        "服务端WebSocket/TwelveLegions/L12SiteMediaResizer.cs",
+        "服务端WebSocket/TwelveLegions/L12WebSocketServer.cs"
+      ]
+    },
+    {
+      "category": "ui",
+      "text": "两张卡背（天灾牌背、试炼牌背）换成无损优化后的版本，画面像素完全一致，体积更小。",
+      "paths": [
+        "opcgpro-vue/public/assets/l12/card-back-disaster.png",
+        "opcgpro-vue/public/assets/l12/trial-back.png"
+      ]
+    }
+  ]
+}
