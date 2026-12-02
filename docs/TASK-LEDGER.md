@@ -1,4 +1,14 @@
 # 十二军团任务台账
+## 2026-12-02 正式部署受阻于真实对局（Release 已通过，发布包 51205f89 待发布）
+
+- **Release**：`verify-l12-change.ps1 -Level Release -ProductionBaseCommit 9c466bfd` **EXIT=0**，产出 `artifacts/deploy/51205f89…/l12-release-51205f89….json`。
+- **三次受阻，原因各不相同（都已处理）**：
+  1. 第一次：`相同哈希资源路径出现不同内容：assets/l12/trial-back.png` —— 我换过卡背字节，违反部署「同路径必须同字节」不变量。**已回退**两张图为原始字节。
+  2. 第二次：`预检回执已绑定其他运行包，拒绝复用` —— 失败部署留下的 `/opt/legion12-deployment/preflight-receipt.txt` 绑定了旧包哈希。已按脚本自身的退役流程把它归档（`preflight-receipt.retired-*`）。
+  3. 第三次：SSH 到 `154.201.80.91:22` 超时（网络抖动，与 GitHub 同一时间段），上传阶段失败；随后一次 `CONSUMER_INTERRUPTED` 留下了 `deployment-blocked.txt`，已在核对「activeTarget==previousTarget==9c466bfd、drainStopConsumed=0、服务 active、health=ok」后归档该标记。
+- **最终阻塞是真实活动，不是工具问题**：`GET /api/admin/runtime/status` 实测 `onlineAccountCount=15`、`webSocketConnectionCount=15`、`roomCount=3`、**`activeGameCount=2`**。按长期规则，未开局房间与排队不阻塞，但**已开局的真实对局阻塞**部署，脚本拒绝是正确的。
+- **红线复核**：正式服全程 `status=ok`、`maintenance=false`、版本仍 `9c466bfd`、首页 200；没有任何一次尝试把服务留在停服状态。
+- **下一步**：等 `activeGameCount` 归零（或明显下降）后重跑同一条部署命令；发布包已就绪，无需重新 Release。
 ## 2026-12-02 部署被拒：public/ 下非哈希资源改内容会被部署守卫拦下（已回退）
 
 - **现象**：正式部署在「安装前端兼容资源」阶段失败——`错误：相同哈希资源路径出现不同内容：assets/l12/trial-back.png`，EXIT=1，切换前中止。
