@@ -1,4 +1,11 @@
 # 十二军团任务台账
+## 2026-12-02 NET 第二批：删掉两条死的 Google Fonts 预连接，给 LCP 主图加抓取优先级
+
+- **实测证据**：正式 `index.html` 里有 `preconnect` 指向 `fonts.googleapis.com` 与 `fonts.gstatic.com`，但 ① HTML 里没有任何 Google Fonts 的 stylesheet；② 外壳 CSS 里检索 `Noto Sans SC / JetBrains / Space Grotesk / Cinzel` 全部为 False。站点字体走系统中文黑体栈，因此这两条预连接**每次访问都白开两条 TCP+TLS 连接**（含 DNS），纯浪费。
+- **改动**：删除这两条 `preconnect`；保留 `steamusercontent-a.akamaihd.net`（资讯正文图床，由后台录入、不在源码中出现，属内容驱动、有意保留）。首页主图（LCP 元素）补 `fetchpriority="high" decoding="async"`。
+- **新守卫**：`scripts/test-l12-network-hints.mjs`（3 条，已入链）：① 不得预连接 Google Fonts；② 每条预连接域名必须在源码中被真实引用，内容驱动域名走显式 allowlist（新增域名先分类）；③ 首页主图必须声明 `fetchpriority="high"`。
+- **说明（如实）**：这条省下的不是字节，而是**连接建立时间**；它不会体现在总 KB 上，所以判据用「域名是否真有用户」而不是体积。
+- **验证**：守卫 3 条通过（`preconnects=https://steamusercontent-a.akamaihd.net`）；`verify-l12-change.ps1 -Level Focused` **EXITCODE=0**。
 ## 2026-12-02 NET：正式首页首屏实测 2,314 KB，先把 376 KB 的卡图清单移出首屏
 
 - **实测基线（正式服冷缓存，1280×800，29 个请求）**：合计 **2,314 KB**。按类型：image 1,163 KB、script 523 KB（gzip）、fetch 402 KB、stylesheet 195 KB（gzip）、document 2 KB。

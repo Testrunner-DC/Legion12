@@ -193,7 +193,7 @@ onBeforeUnmount(() => {
     <section class="hero-section" aria-roledescription="carousel" aria-label="首页主视觉">
       <div class="hero-stage" :class="{ 'has-art': activeMedia }" :data-fallback-index="activeIndex % 3">
         <Transition name="hero-fade">
-          <picture v-if="activeMedia" :key="activeSlide.id"><source media="(max-width: 760px)" :srcset="activeMedia.mobileUrl"><img :src="activeMedia.desktopUrl" :alt="activeMedia.altText || activeSlide.title" decoding="async" fetchpriority="high"></picture>
+          <picture v-if="activeMedia" :key="activeSlide.id"><source media="(max-width: 760px)" :srcset="activeMedia.mobileUrl"><img :src="activeMedia.desktopUrl" :alt="activeMedia.altText || activeSlide.title" fetchpriority="high" decoding="async" decoding="async" fetchpriority="high"></picture>
           <div v-else :key="activeSlide.id" class="hero-fallback" :class="`fallback-${activeIndex % 3}`" aria-hidden="true"><i/><i/><i/></div>
         </Transition>
         <router-link v-if="isInternal(activeSlide.href)" class="hero-click-target" :to="activeSlide.href" :aria-label="activeSlideLabel"/>
