@@ -1,4 +1,11 @@
 # 十二军团任务台账
+## 2026-12-02 弱断言升级（第三批）：阶段音效改为行为断言 + 服务端阶段文案集合比对
+
+- **新守卫**：`scripts/test-l12-phase-audio-behavior.mjs`（9 条断言，已加入 `check:ui-contracts` 链，用 `node --experimental-strip-types` 直接调用纯函数）。
+- **行为断言**：直接 import `actionPresentationFromEvent` 断言 7 种输入 → 输出：`turn-start`→turn-start；`phase:进入主要阶段`→main-phase；`phase:执行结束阶段`→turn-end；未知 phase 文案→null；`draw`→null；带 `effectSceneId` 的 `move`→cavalry-move；无场景的 `move`→null。
+- **集合比对（本轮最有价值的部分）**：正则扫描服务端所有 `AddEvent("phase", …)`，把实际发出的文案集合与客户端识别能力比对，**第一次跑就抓到 4 条客户端完全不发声的阶段切换**：`执行触发天灾`、`执行重置阶段`、`执行抽牌阶段`、`执行士气阶段`。也就是说客户端只为「主要阶段 / 结束阶段」发提示音。
+- **对这 4 条的处置（如实）**：登记为「有意不单独发声」——这些阶段由左侧阶段轨推进表达，每回合再加 4 次音效会吵。它们被显式写进脚本的 `intentionallySilent` 集合，而不是靠正则漏掉；**任何新增的 phase 文案仍会让这条断言变红**，逼迫做一次分类。是否要给「抽牌/士气」加轻提示音属于手感选择，留给后续决定。
+- **验证**：守卫 9 条通过（`server phase texts=执行触发天灾、执行重置阶段、执行抽牌阶段、执行士气阶段、进入主要阶段、执行结束阶段`）；`verify-l12-change.ps1 -Level Focused` **EXITCODE=0**。
 ## 2026-12-02 弱断言升级（第二批）：手牌区与数值浮标改为计算样式守卫
 
 - **新守卫**：`scripts/test-l12-board-metrics.mjs`（8 条断言，已加入 `check:ui-contracts` 链）。注入 `style.css` + `PlayerMat.vue` 真实样式，用计算样式与几何判定：

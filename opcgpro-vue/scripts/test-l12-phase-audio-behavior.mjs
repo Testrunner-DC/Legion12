@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { actionPresentationFromEvent } from '../src/l12/game/actionPresentation.ts'
+
+// 2026-12-02：阶段音效从「源码字符串存在」升级为行为断言 + 服务端文案集合比对。
+const root = path.resolve(import.meta.dirname, '..')
+const serverRoot = path.resolve(root, '..', '服务端WebSocket/TwelveLegions')
+const clientSource = fs.readFileSync(path.join(root, 'src/l12/game/actionPresentation.ts'), 'utf8')
+
+let assertions = 0
+const check = (condition, message) => { assertions += 1; assert.ok(condition, message) }
+const event = (type, text, extra = {}) => ({ sequence: 1, type, text, ...extra })
+
+check(actionPresentationFromEvent(event('turn-start', '回合开始'))?.kind === 'turn-start', 'turn-start 事件必须产生 turn-start 演出')
+check(actionPresentationFromEvent(event('phase', '进入主要阶段'))?.kind === 'main-phase', '进入主要阶段必须产生 main-phase 演出')
+check(actionPresentationFromEvent(event('phase', '执行结束阶段'))?.kind === 'turn-end', '执行结束阶段必须产生 turn-end 演出')
+check(actionPresentationFromEvent(event('phase', '未知阶段文案')) === null, '未识别的 phase 文案不得凭空产生演出')
+check(actionPresentationFromEvent(event('draw', '抽 1 张')) === null, '抽牌事件不得产生阶段演出')
+check(actionPresentationFromEvent(event('move', '骑兵移动', { effectSceneId: 'scene-1' }))?.kind === 'cavalry-move', '带场景的 move 必须产生骑兵位移演出')
+check(actionPresentationFromEvent(event('move', '普通移动')) === null, '无场景的 move 不得产生骑兵位移演出')
+
+const phaseTexts = new Set()
+for (const file of fs.readdirSync(serverRoot).filter(name => name.endsWith('.cs'))) {
+  const source = fs.readFileSync(path.join(serverRoot, file), 'utf8')
+  for (const match of source.matchAll(/AddEvent\(\s*"phase"\s*,[^;]*?"([^"]+)"\s*\)/g)) phaseTexts.add(match[1])
+}
+check(phaseTexts.size > 0, '未在服务端找到任何 phase 事件，扫描规则可能已失效')
+// 已知「有意不单独发声」的阶段切换：这些阶段由左侧阶段轨的推进表达，
+// 再加音效会让每回合响五次。它们被显式登记在这里，而不是靠正则漏掉。
+// 任何**新增**的 phase 文案都会掉进下面的 unhandled 断言，逼迫做一次分类。
+const intentionallySilent = new Set(['执行触发天灾', '执行重置阶段', '执行抽牌阶段', '执行士气阶段'])
+const unhandled = [...phaseTexts].filter(text => !clientSource.includes(text) && !intentionallySilent.has(text))
+check(unhandled.length === 0, '服务端发出了客户端未识别的 phase 文案：' + unhandled.join(' / ') + '（新增阶段必须同步 actionPresentation.ts 与文本依赖清单）')
+
+console.log('L12 phase audio behaviour passed: ' + assertions + ' assertions; server phase texts=' + [...phaseTexts].join('、'))
