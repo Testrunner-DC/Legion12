@@ -1138,7 +1138,7 @@ const contracts = [
     && replayPage.includes("route.name === 'admin-match-replay'") && replayPage.includes('if (!game || !isAdminReplay.value) return game')
     && replayPage.includes("card?.hidden && card.cardId && card.cardId !== 'hidden-card'")
     && !replayModel.includes('revealBothHands'), '普通观战和玩家回放继续使用牌背；只有权威裁判观战及后台专属回放显示双手与盖伏正面，且始终只读'],
-  [playerMat.includes('class="master-marker-track"') && playerMat.includes('.master-marker-track{position:absolute') && playerMat.includes('.master-marker-track{top:-70px}.side-opponent .master-marker-track{top:auto;bottom:-70px}')
+  [playerMat.includes('class="master-marker-track"') && playerMat.includes('.master-marker-track{position:absolute') /* 结构存在性；真实级联与几何由 scripts/test-l12-commander-layout.mjs 用计算样式验证 */ && playerMat.includes('.master-marker-track{top:-70px}.side-opponent .master-marker-track{top:auto;bottom:-70px}')
     && playerMat.includes('.rune-orb{width:36px;height:36px;min-width:36px') && playerMat.includes('.canopic-orb{width:36px;height:36px;min-width:36px'), '主宰附近符文与卡诺匹斯罐必须复用同一轨道、适量放大并与主宰保持间距'],
   [!playerMat.includes('class="rune-zone"') && !playerMat.includes('class="canopic-track"'), '符文与卡诺匹斯不得恢复各自独立的定位父级'],
   [board.includes('destructionRoundBackUrl'), '本局天灾圆形未知卡必须使用圆形天灾卡背'],

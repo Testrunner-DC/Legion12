@@ -1,4 +1,11 @@
 # 十二军团任务台账
+## 2026-12-02 弱断言升级：指挥官区布局改为计算样式断言（含灵敏度自检）
+
+- **问题**：`check-ui-contracts.mjs:1141` 对圆形图标轨只做字符串检查（`includes('.master-marker-track{position:absolute')`）。今天那个真实 bug 证明它没用：基础规则确实写着 `absolute`，后面一条 `position:relative` 覆盖了它，字符串还在、布局已错。
+- **新守卫**：`scripts/test-l12-commander-layout.mjs`（已加入 `check:ui-contracts` 链）。做法是把 `style.css` + `PlayerMat.vue` 的真实样式一起注入页面，用 **getComputedStyle 与实际几何** 判定：① 图标轨 `position` 必须是 `absolute`；② 主宰与圣物必须并排（纵向重叠 ≥ 较小高度的 50%）；③ 主宰不得与圣物横向重叠；④ 主宰列必须比圣物列宽（140 vs 132.25）；⑤ 图标轨必须压在主宰上方；⑥ 图标轨横向仍在指挥官区内。
+- **灵敏度自检（关键）**：脚本最后会把历史上的错误规则 `.master-marker-track{position:relative}` 临时加回页面，断言计算样式**必须不再是 absolute**。没有这一步，「6 条全绿」无法区分「布局正确」和「断言根本没生效」。
+- **踩坑记录**：第一版只注入 SFC 样式，得到 `position:static` 的假绿——因为 `.commander-zone{display:grid}` 定义在全局 `style.css` 里，组件样式单独注入不构成真实级联。必须两份一起注入。
+- **验证**：守卫 7 条通过（`master=140px relic=132px track=absolute`），不依赖 `L12_PLAYWRIGHT` 环境变量（`createRequire(import.meta.url)` 会解析到 `opcgpro-vue/node_modules/playwright`）；`verify-l12-change.ps1 -Level Focused` **EXITCODE=0**。
 ## 2026-12-02 PLAY 收口：把剩余的「文案解析」耦合钉成会变红的清单
 
 - **现状盘点**（`src/l12/game` 里仍在读服务端文案才能决定演出的地方，共 3 类）：① `CombatMotionPresentationLayer.combatDamageValue` 用正则从 `event.text` 取「造成 N 点战斗伤害」与「防守军团以当前兵力 N 反击」，并靠 `进攻无损` 分支区分有无反击；② `actionPresentation.ts` 用 `event.text === '进入主要阶段' / '执行结束阶段'` 触发阶段音效；③ 阵亡标签已改为 `playerDeparture` 权威事实（EFF-06 完成，禁止回退）。
