@@ -35,6 +35,7 @@ import { effectResultPresentationText } from './effectResultPresentation'
 import CombatMotionPresentationLayer from './CombatMotionPresentationLayer.vue'
 import TroopsDeltaFloats from './TroopsDeltaFloats.vue'
 import DrawFlightLayer from './DrawFlightLayer.vue'
+import { useL12EventAudio } from './useL12EventAudio'
 import DeckPulseLayer from './DeckPulseLayer.vue'
 import GraveyardOverlay from './GraveyardOverlay.vue'
 import HandArea from './HandArea.vue'
@@ -372,6 +373,7 @@ function resetCardPresentations() {
   dicePresentationPending.value = false
   cardPresentationCoordinator.reset()
   publicRevealPresentationTracker.reset()
+  useL12EventAudio(() => props.game.recentEvents)
   const baseline = Math.max(0, ...(props.game.recentEvents ?? []).map(event => event.sequence))
   // 同一局内的重置（重连、快照恢复、回放拖拽）只允许把已播放序号往前推：
   // 新快照的 recentEvents 窗口更短时，直接赋值会让序号回退，

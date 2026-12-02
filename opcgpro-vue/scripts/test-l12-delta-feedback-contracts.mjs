@@ -63,4 +63,17 @@ check(victory.includes('data-ui-contract="osiris-victory-skip"'), '胜利序列�
 check(victory.includes('timers.push(setTimeout(finish, 7000))'), '胜利序列必须保留 7000 ms 上限')
 check(victory.includes("dataset.l12Animation === 'off'"), '关动画时胜利序列必须立即收束')
 
+const cueSource = read('src/l12/game/useL12ActionAudio.ts')
+check(cueSource.includes('export function playL12EventCue'), '事件音效必须走统一出口 playL12EventCue')
+check(/CUE_MERGE_MS = 120/.test(cueSource), '同类事件音效必须在 120 ms 内合并')
+check(/case 'draw'/.test(cueSource) && /case 'play'/.test(cueSource) && /case 'hit'/.test(cueSource) && /case 'defeat'/.test(cueSource), '四类事件音效都必须有独立音色')
+check(!/https?:\/\//.test(cueSource), '事件音效必须是本地程序化合成，不得引入网络音频资源')
+
+const eventAudio = read('src/l12/game/useL12EventAudio.ts')
+check(eventAudio.includes("event.playerDeparture?.code === 'defeat'"), '阵亡音效必须只吃权威阵亡事实')
+check(eventAudio.includes('playerTroopsModifier?.troopsDelta'), '受击音效必须只吃权威战力变化字段')
+check(!/event\.text|effectText/.test(eventAudio), '事件音效不得解析事件文本')
+check(board.includes('useL12EventAudio('), 'GameBoard 必须挂载事件音效映射')
+check(/sequence > cursor/.test(eventAudio), '事件音效必须只处理本次新增事件，重连快照不得重复发声')
+
 console.log(`L12 delta feedback contracts passed: ${assertions} assertions`)

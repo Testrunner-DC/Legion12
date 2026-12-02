@@ -1,4 +1,12 @@
 # 十二军团任务台账
+## 2026-12-02 SFX-01：对局事件音效（抽牌/打出/受击/阵亡）接入，含 120 ms 同类合并
+
+- **实现**：`useL12ActionAudio.ts` 新增 `playL12EventCue(cue)`（四类音色：抽牌 sine 660→880、打出 triangle 330→392、受击 square 185→120、阵亡 sawtooth 150→70），沿用既有本地程序化合成器与 `useAudioStore`（静音/音量开关照旧生效）；**同一类事件 120 ms 内只响一次**（`CUE_MERGE_MS = 120` + 每类时间戳），批量结算不会变成连珠炮。
+- **映射**：新增 `useL12EventAudio.ts`，把 `game.recentEvents` 的新增段映射成音效——`playerDeparture.code === 'defeat'` → 阵亡；`playerTroopsModifier.troopsDelta < 0` → 受击；`type === 'draw'` → 抽牌；`type === 'play' | 'enter'` → 打出。**只处理序号大于游标的新事件**，重连/快照恢复不会重复发声；不解析任何事件文本。
+- **挂载**：`GameBoard.vue` 在演出基线初始化的同一处挂 `useL12EventAudio(() => props.game.recentEvents)`。
+- **守卫**：`test-l12-delta-feedback-contracts.mjs` 新增 9 条断言（统一出口、120 ms 合并、四类音色齐备、无网络音频资源、只用权威阵亡/战力字段、不解析文本、GameBoard 已挂载、只处理新增事件），总数 38 → **47**。
+- **验证**：`npx vue-tsc --noEmit` 通过；`verify-l12-change.ps1 -Level Batch` **exit=0**（含生产构建，`dist-testrun` 正常出包）。
+- **回滚**：只新增文件与一处挂载点，删除 `useL12EventAudio.ts` + 还原 `GameBoard.vue` 一行即可；不影响任何既有音效（回合开始/好友请求/奥西里斯）。
 ## 2026-12-02 ② 阵亡动画的自动化取证：换路径，停止在 UI 层反复试错
 
 - **已确认的失败点**：沙盒里用 GM `无视费用打出所选手牌` 选牌后返回 `played=true`，但场地仍是空的（`field cards` 只出现手牌行与主宰），说明该 GM 指令还需要目标/落位参数；而正常出牌链是 `手牌点选 → 发动 → 登场提示 → 落位`，我已在 `playerC-*.cjs` 里逐段验证前两步，最后一步落位仍未成功。

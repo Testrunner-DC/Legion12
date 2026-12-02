@@ -55,6 +55,39 @@ export function playL12ActionSound(kind: ActionPresentationKind) {
   }
 }
 
+export type L12EventCue = 'draw' | 'play' | 'hit' | 'defeat'
+
+const lastCueAt = new Map<L12EventCue, number>()
+const CUE_MERGE_MS = 120
+
+/**
+ * 对局事件音效：抽牌 / 打出 / 受击 / 阵亡。
+ * 同一类事件在 120 ms 内只响一次，批量结算不会变成连珠炮；仍完全遵循音效开关与音量设置。
+ */
+export function playL12EventCue(cue: L12EventCue) {
+  const { isMuted, sfxVolume } = useAudioStore.getState()
+  if (isMuted || sfxVolume <= 0) return
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+  const previous = lastCueAt.get(cue) ?? Number.NEGATIVE_INFINITY
+  if (now - previous < CUE_MERGE_MS) return
+  lastCueAt.set(cue, now)
+  const volume = Math.min(0.09, 0.09 * sfxVolume)
+  switch (cue) {
+    case 'draw':
+      tone(660, 0.1, volume * 0.5, 'sine', 880)
+      break
+    case 'play':
+      tone(330, 0.12, volume * 0.55, 'triangle', 392)
+      break
+    case 'hit':
+      tone(185, 0.1, volume * 0.7, 'square', 120)
+      break
+    case 'defeat':
+      tone(150, 0.3, volume * 0.7, 'sawtooth', 70)
+      break
+  }
+}
+
 /** A short two-note notification respecting the player's sound settings. */
 export function playL12FriendRequestSound() {
   const { isMuted, sfxVolume } = useAudioStore.getState()
