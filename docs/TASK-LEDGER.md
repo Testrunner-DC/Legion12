@@ -1,4 +1,14 @@
 # 十二军团任务台账
+## 2026-12-02 修复：主宰/圣物被圆形图标轨挤开（异世界符文、欧西里斯圣杯对局）
+
+- **现象（玩家报告 + 截图）**：出现圆形图标（符文/圣杯）的对局里，主宰被挤到圣物列、圣物掉到第二行左侧，整组不再与战场六格对齐。
+- **根因**：`PlayerMat.vue` 里 `.master-marker-track` 基础规则是 `position:absolute`（`left:8px;top:-43px`，对方侧 `bottom:-43px`），但后面第 684 行又写了 `.master-marker-track{position:relative}`，**同名同权重、后者胜**。于是图标轨回到文档流，成为 `.commander-zone`（`grid-template-columns:140px 100px`）的**网格子项**：三个子元素的自动排布把图标放 (r1c1)、把主宰放到 (r1c2)（于是主宰宽度变成圣物的 100px 列宽并右移）、把圣物挤到 (r2c1)。图标不存在时三缺一，排布正好正确——所以只在有符文/圣杯的对局里复现。
+- **隔离复现（实测坐标，140×100 网格）**：`position:relative` 时 track(8,-43,198×36)、master(140,0,100×196)、relic(0,196,100×140)；改成绝对定位后 master(0,0,140×196)、relic(140,0,100×140)、track(8,-43,198×36) 完全归位。
+- **修复**：`.commander-zone` 加 `position:relative` 作为定位上下文；删除第 684 行的 `position:relative` 覆盖，让图标轨按设计绝对定位在主宰/圣物与中线之间，**不占网格单元**。
+- **真实棋盘复核（预览 `?special=1`，1280×800）**：commander 区 347–508；主宰 352–427、圣物 432–503（严格并排）；图标轨 463–482，位于主宰顶部 501 之上，不遮挡卡面。
+- **为什么之前有守卫却没拦住**：`check-ui-contracts` 只检查源码里存在 `.master-marker-track{position:absolute` 这个字符串（覆盖规则不影响该字符串），而 `verify-mobile-action-dock.mjs` 的旧断言要求图标轨**完整落在 commander 盒子内**——那只有把它放回网格流才成立，实际上是在保护这个错误布局。已把该断言改成：横向不超出 commander、纵向不与主宰盒子重叠，并新增「主宰与圣物必须并排」两条断言。
+- **验证**：`verify-mobile-action-dock.mjs` 全部视口通过（740×360…1024×768，exit=0）；`verify-l12-change.ps1 -Level Batch` **EXITCODE=0**。
+- **回滚**：还原 `commander-zone` 的 `position` 与那条 `position:relative` 即可复现旧布局。
 ## 2026-12-02 DES-2：页面访问 UV（账号维度），PV 与 UV 分开统计
 
 - **数据**：新增 `analytics_page_visitors(activity_day,path,account_id,first_seen_utc)`，主键 `(day,path,account_id)`，写入用 `ON CONFLICT DO NOTHING`——同一账号同一天同一页面只留一行，即去重访客。匿名访问（无账号）只计 PV，不进 UV。

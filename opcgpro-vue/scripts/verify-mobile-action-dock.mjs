@@ -140,18 +140,28 @@ async function playerDetailsVisible() {
 async function markerGeometry(expectedCount) {
   const reports=await page.locator('.battlefield-half').evaluateAll((halves,count)=>halves.map(half=>{
     const commander=half.querySelector('.commander-zone')?.getBoundingClientRect()
+    const master=half.querySelector('.mini-master')?.getBoundingClientRect()
+    const relic=half.querySelector('.relic-zone')?.getBoundingClientRect()
     const track=half.querySelector('.master-marker-track')?.getBoundingClientRect()
     const markers=[...half.querySelectorAll('.master-marker-track :is(.rune-orb,.canopic-orb)')].map(marker=>{
       const box=marker.getBoundingClientRect(), image=marker.querySelector('img'), imageBox=image?.getBoundingClientRect(), style=image?getComputedStyle(image):null
       return {box:box.toJSON(),image:imageBox?.toJSON(),fit:style?.objectFit,transform:style?.transform,
         centerDelta:imageBox?Math.max(Math.abs((imageBox.left+imageBox.width/2)-(box.left+box.width/2)),Math.abs((imageBox.top+imageBox.height/2)-(box.top+box.height/2))):99}
     })
-    return {commander:commander?.toJSON(),track:track?.toJSON(),markers}
+    return {commander:commander?.toJSON(),master:master?.toJSON(),relic:relic?.toJSON(),track:track?.toJSON(),markers}
   }),expectedCount)
   for(const report of reports){
     assert.equal(report.markers.length,expectedCount,`${label}: marker count mismatch ${JSON.stringify(report)}`)
     if(!expectedCount){assert.equal(report.track,undefined,`${label}: empty marker track remained`);continue}
-    assert.ok(report.track.left>=report.commander.left-1&&report.track.right<=report.commander.right+1&&report.track.top>=report.commander.top-1&&report.track.bottom<=report.commander.bottom+1,`${label}: marker track escaped commander ${JSON.stringify(report)}`)
+    // 2026-12-02 修正契约：圆形图标轨是**绝对定位**，压在主宰/圣物之上（我方在上、对方在下），
+    // 不占网格单元。旧断言要求它完整落在 commander 盒子内，等于逼它回到网格流里，
+    // 会让主宰被挤到圣物列、圣物掉到第二行（玩家报告的“主宰圣物跑位”）。新契约改为：
+    // 横向不得超出 commander，纵向必须完全在主宰/圣物盒子之外（不遮挡卡面）。
+    assert.ok(report.track.left>=report.commander.left-1&&report.track.right<=report.commander.right+1,`${label}: marker track escaped commander horizontally ${JSON.stringify(report)}`)
+    assert.ok(report.track.bottom<=report.master.top+1||report.track.top>=report.master.bottom-1,`${label}: marker track overlaps the master card ${JSON.stringify(report)}`)
+    // 主宰与圣物必须始终并排：出现图标轨时不得被挤到第二列或第二行。
+    assert.ok(Math.abs(report.master.top-report.relic.top)<=6,`${label}: master and relic are not side by side ${JSON.stringify(report)}`)
+    assert.ok(report.master.right<=report.relic.left+1,`${label}: master overlaps the relic zone ${JSON.stringify(report)}`)
     const centers=report.markers.map(item=>item.box.top+item.box.height/2)
     assert.ok(Math.max(...centers)-Math.min(...centers)<=1,`${label}: marker centres are not aligned ${JSON.stringify(report)}`)
     for(const marker of report.markers){
