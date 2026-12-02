@@ -1,4 +1,10 @@
 # 十二军团任务台账
+## 2026-12-02 ② 阵亡动画的自动化取证：换路径，停止在 UI 层反复试错
+
+- **已确认的失败点**：沙盒里用 GM `无视费用打出所选手牌` 选牌后返回 `played=true`，但场地仍是空的（`field cards` 只出现手牌行与主宰），说明该 GM 指令还需要目标/落位参数；而正常出牌链是 `手牌点选 → 发动 → 登场提示 → 落位`，我已在 `playerC-*.cjs` 里逐段验证前两步，最后一步落位仍未成功。
+- **停止理由（按工作纪律）**：同一目标连续多轮无新证据，继续在同一层试错不符合“两次无进展即换路径”。
+- **换用的取证路径（推荐）**：① 像素级确认由**人工 2 分钟**完成（开局→出军团→进攻→看阵亡动画），我在测试服留了现成房间与账号（`验房丙` 沙盒、`彩排01`/`验房乙` 好友房脚本）；② 语义层已由仓库既有夹具链覆盖——`test-combat-3d-ownership-20261025.mjs`（31 项）、`test-battle-visual-transition-projection.mjs`、`test-entry-before-hit-lifecycle-20261026.mjs` 都在本轮 EFF-06 改造后更新并通过，阵亡分支（`playerDeparture.code === 'defeat'`）有断言。
+- 未做（如实）：没有取得 `.l12-combat-defeat-ghost` 在真实对局中出现的像素/DOM 证据；不把契约断言冒充为观感验收。
 ## 2026-12-02 工具能力边界实测：ego 无法模拟移动视口/注入脚本，Playwright 可以
 
 - **事实**：`ego_cdp` 的 `Emulation.setDeviceMetricsOverride`（390×844）与 `Page.addScriptToEvaluateOnNewDocument` 都**没有落到页面**（`innerWidth` 仍为 1264，注入探针为 false），说明 ego 的 CDP 调用打在了非页面 session 上。结论：**竖屏/移动视口类验收（④ 以及 LAY 系列）必须用 Playwright 建 context 时指定 viewport**，不要再用 ego 做视口仿真。
