@@ -1,4 +1,21 @@
 # 十二军团任务台账
+## 2026-12-03 正式服已部署 51205f89，首屏实测 2,314 KB → 1,684 KB（−27%）
+
+- **部署**：`deploy-l12-production.ps1` **EXIT=0**，正式服 `9c466bfd` → **`51205f89`**；`/health` 返回 `status=ok`、`maintenance=false`、`serverVersion=51205f89c`。
+- **排空依据**：部署前实测 `onlineAccountCount=10`、`webSocketConnectionCount=10`、`roomCount=0`、**`activeGameCount=0`**——在线连接按长期授权排除，真实对局归零后才执行。
+- **首屏实测对比（正式服冷缓存，1280×800，同一测量脚本）**：
+
+| 指标 | 部署前 9c466bfd | 部署后 51205f89 |
+|---|---|---|
+| 总字节 | 2,314 KB（29 请求） | **1,684 KB（28 请求）** |
+| fetch（卡图清单） | 402 KB | **26 KB** |
+| image | 1,163 KB | **908 KB** |
+| card-assets.manifest 请求数 | 1 | **0** |
+| 主图请求宽度 | 原始（2000px+） | **w=1280** |
+
+- **收益来源**：① 卡图清单 376 KB 移出首屏；② 主图按视口取 1280 档。两项合计约 **−630 KB（−27%）**。
+- **还剩的空间（下一步）**：本次 9 个 `/api/site/media/` 请求里仍有 **8 个走原图**（共 879 KB）——它们是资讯卡片与配图，尚未接入 `srcset`。把这些也接上，预计还能再省数百 KB。
+- **流程教训（已写进 DEPLOY-HK.md）**：① `public/` 非哈希资源不能原地改字节；② 失败部署会留下 `preflight-receipt.txt` 与 `deployment-blocked.txt` 两个标记，必须先按证据对账再归档；③ **打包后不要再提交任何 commit**——部署前置校验要求「HEAD == origin/main == 发布包提交」，否则要重新 Release。
 ## 2026-12-02 正式部署受阻于真实对局（Release 已通过，发布包 51205f89 待发布）
 
 - **Release**：`verify-l12-change.ps1 -Level Release -ProductionBaseCommit 9c466bfd` **EXIT=0**，产出 `artifacts/deploy/51205f89…/l12-release-51205f89….json`。
