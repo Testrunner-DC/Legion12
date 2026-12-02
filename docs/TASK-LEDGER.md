@@ -1,4 +1,11 @@
 # 十二军团任务台账
+## 2026-12-02 PLAY 收口：把剩余的「文案解析」耦合钉成会变红的清单
+
+- **现状盘点**（`src/l12/game` 里仍在读服务端文案才能决定演出的地方，共 3 类）：① `CombatMotionPresentationLayer.combatDamageValue` 用正则从 `event.text` 取「造成 N 点战斗伤害」与「防守军团以当前兵力 N 反击」，并靠 `进攻无损` 分支区分有无反击；② `actionPresentation.ts` 用 `event.text === '进入主要阶段' / '执行结束阶段'` 触发阶段音效；③ 阵亡标签已改为 `playerDeparture` 权威事实（EFF-06 完成，禁止回退）。
+- **本轮做法（不猜语义、不改手感）**：不给 ①② 硬套权威字段——服务端事件目前**没有**战斗伤害数值与阶段编码的结构化字段，凭空推导会改变现有显示。改为新增守卫 `scripts/test-l12-text-dependency-inventory.mjs`（12 条断言，已加入 `check:ui-contracts` 链）：客户端依赖的每条文案，必须能在服务端源码里找到出处（`L12Actions.cs` 的伤害/反击/进攻无损分支；`L12GameEngine` 的两条 phase 文案；`L12GmCommands`/`L12PromptsAndSetup` 的开场路径），并断言阵亡判定**不得**回退成 `event.text.includes('阵亡')`。运行时会打印这份依赖清单，便于后续要结构化的候选项一目了然。
+- **效果**：服务端文案一改，门禁立刻红，而不是等玩家发现「伤害浮标没了 / 阶段音效不响」。这是把隐性耦合变成显性契约，不是修复。
+- **后续真要结构化的顺序（供排期）**：先做战斗伤害（服务端在 combat 事件上带 attackerDamage/defenderDamage 两个整数），再做阶段编码（phase 事件带 code），两者都要同步更新 P1 冻结夹具的 `eventSurfaceSha256`。
+- **验证**：守卫 12 条通过；`verify-l12-change.ps1 -Level Focused` **EXITCODE=0**。
 ## 2026-12-02 MOV 令牌化：标准缓动曲线统一到 --l12-ease-standard
 
 - **审计**：`src/l12/game` 下 8 个组件里共有 16 处 `cubic-bezier(...)`，其中 `cubic-bezier(.22,1,.36,1)` 出现 4 次（`AttackConnectionPresentationLayer`、`CardStateTransitionLayer`、`ZoneMovementPresentationLayer`×2），与 `motion.css` 的 `--l12-ease-standard` **数值完全相同**。
