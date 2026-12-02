@@ -36,7 +36,7 @@ const retention = computed(() => {
   return rows.at(-1) ?? null
 })
 const topPages = computed(() => {
-  const rows = (report.value?.pageViews ?? []).map(row => ({ name: row.name ?? row.path ?? row.key ?? '其他', views: row.views }))
+  const rows = (report.value?.pageViews ?? []).map(row => ({ name: row.name ?? row.path ?? row.key ?? '其他', views: row.views, visitors: row.uniqueVisitors ?? 0 }))
   const total = rows.reduce((sum, row) => sum + row.views, 0)
   const top = rows.slice(0, 5).map(row => ({ ...row, share: total > 0 ? row.views * 100 / total : 0 }))
   const rest = rows.slice(5).reduce((sum, row) => sum + row.views, 0)
@@ -49,7 +49,7 @@ const topPages = computed(() => {
     <header class="module-head"><div><small>GLOBAL ANALYTICS</small><h2>全局数据</h2><p>按自然日查看活跃、对局、在线与访问历史；当天数据会随新样本更新。</p></div></header>
     <AdminGlobalAnalyticsSummary heading="关键指标" @loaded="report = $event"/>
     <section v-if="report" class="history panel"><header><h3>逐日历史</h3><span>可按原始日记录追溯 · 表格可横向滚动</span></header><div v-horizontal-scroll-arrows="'逐日历史数据'" class="table" tabindex="0" aria-label="逐日历史表格，可横向滚动"><div class="row head"><b>日期</b><b>DAU / WAU / MAU</b><b>对局 日 / 周 / 月</b><b>平均 / 峰值在线</b><b>新增 / 回访</b><b>PV</b></div><div v-for="day in [...report.days].reverse()" :key="day.date" class="row"><span>{{ day.date }}</span><span>{{ day.dailyActiveUsers }} / {{ day.weeklyActiveUsers }} / {{ day.monthlyActiveUsers }}</span><span>{{ day.dailyMatches }} / {{ day.weeklyMatches }} / {{ day.monthlyMatches }}</span><span>{{ number(day.averageOnline) }} / {{ day.peakOnline }}</span><span>{{ day.newUsers }} / {{ day.returningUsers }}</span><span>{{ day.pageViews }}</span></div></div></section>
-    <section v-if="report" class="pages panel"><header><h3>主要页面访问量</h3><span>{{ report.pageViewScopeNote || '子页面计入所属主页面；这里是页面切换次数，不代表人数。' }}</span></header><div class="page-rows"><div class="row head"><b>页面</b><b>访问次数</b><b>占比</b></div><div v-for="item in topPages.rows" :key="item.name" class="row"><span>{{ item.name }}</span><span class="bar"><i :style="{ width: item.share + '%' }" /></span><b>{{ item.views }}</b><em>{{ percent(item.share) }}</em></div><div v-if="topPages.rest > 0" class="row rest"><span>其他页面</span><span class="bar"><i :style="{ width: topPages.restShare + '%' }" /></span><b>{{ topPages.rest }}</b><em>{{ percent(topPages.restShare) }}</em></div></div><p v-if="!report.pageViews.length" class="empty">所选日期暂无页面访问记录</p></section>
+    <section v-if="report" class="pages panel"><header><h3>主要页面访问量</h3><span>{{ report.pageViewScopeNote || '子页面计入所属主页面；这里是页面切换次数，不代表人数。' }}</span></header><div class="page-rows"><div class="row head"><b>页面</b><b>PV / UV</b><b>占比</b></div><div v-for="item in topPages.rows" :key="item.name" class="row"><span>{{ item.name }}</span><span class="bar"><i :style="{ width: item.share + '%' }" /></span><b :title="'浏览 ' + item.views + ' 次 / 独立访客 ' + item.visitors + ' 人'">{{ item.views }} / {{ item.visitors }}</b><em>{{ percent(item.share) }}</em></div><div v-if="topPages.rest > 0" class="row rest"><span>其他页面</span><span class="bar"><i :style="{ width: topPages.restShare + '%' }" /></span><b>{{ topPages.rest }}</b><em>{{ percent(topPages.restShare) }}</em></div></div><p v-if="!report.pageViews.length" class="empty">所选日期暂无页面访问记录</p></section>
   </section>
 </template>
 

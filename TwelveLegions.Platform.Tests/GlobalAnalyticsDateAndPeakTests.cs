@@ -54,6 +54,32 @@ public sealed class GlobalAnalyticsDateAndPeakTests
     }
 
     [Fact]
+    public async Task PageViewsAndUniqueVisitorsStaySeparatePerAccountAndPath()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var first = fixture.Now;
+        // 同一账号同一天同一页面看三次：浏览量 3，独立访客 1。
+        await fixture.Recorder.RecordSiteActivityAsync("visitor-a", "/cards?private=ignored", 5);
+        await fixture.Recorder.RecordSiteActivityAsync("visitor-a", "/cards", 5);
+        await fixture.Recorder.RecordSiteActivityAsync("visitor-a", "/cards", 5);
+        // 第二个账号 + 子路径归并到同一主页面：浏览量 4，独立访客 2。
+        fixture.Now = first.AddMinutes(1);
+        await fixture.Recorder.RecordSiteActivityAsync("visitor-b", "/cards", 5);
+        // 匿名访问没有账号维度，只计浏览量。
+        await fixture.Recorder.RecordSiteActivityAsync(null, "/cards", 5);
+        var report = await fixture.Recorder.ReadGlobalAnalyticsAsync(new(2026, 9, 20), new(2026, 9, 20),
+            [new L12AccountView("visitor-a", "synthetic-a", "player", first.AddDays(-10), true),
+             new L12AccountView("visitor-b", "synthetic-b", "player", first.AddDays(-10), true)]);
+        var day = Assert.Single(report.Days);
+        Assert.Equal(5, day.PageViews);
+        Assert.Equal(2, day.UniqueVisitors);
+        var page = Assert.Single(report.PageViews);
+        Assert.Equal(5, page.Views);
+        Assert.Equal(2, page.UniqueVisitors);
+        fixture.Passed = true;
+    }
+
+    [Fact]
     public async Task UtcDayAndMetadataKeepActiveNewUsersDistinctFromAllRegistrations()
     {
         await using var fixture = await Fixture.CreateAsync();

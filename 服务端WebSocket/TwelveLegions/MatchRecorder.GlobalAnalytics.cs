@@ -27,8 +27,16 @@ public sealed partial class MatchRecorder
                 observed_utc TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS ix_analytics_daily_accounts_account
                 ON analytics_daily_accounts(account_id,activity_day);
+            CREATE TABLE IF NOT EXISTS analytics_page_visitors(
+                activity_day TEXT NOT NULL,
+                path TEXT NOT NULL,
+                account_id TEXT NOT NULL,
+                first_seen_utc TEXT NOT NULL,
+                PRIMARY KEY(activity_day,path,account_id));
             CREATE INDEX IF NOT EXISTS ix_analytics_page_views_day
                 ON analytics_page_views(activity_day,path);
+            CREATE INDEX IF NOT EXISTS ix_analytics_page_visitors_day
+                ON analytics_page_visitors(activity_day,path);
             CREATE INDEX IF NOT EXISTS ix_analytics_online_samples_day
                 ON analytics_online_samples(activity_day,sample_minute);
             """;
@@ -87,6 +95,23 @@ public sealed partial class MatchRecorder
             command.Parameters.AddWithValue("$path", normalizedPath);
             command.Parameters.AddWithValue("$now", now.ToString("O"));
             await command.ExecuteNonQueryAsync(cancellationToken);
+            // 独立访客：同一账号同一天同一页面只记一次，用于把浏览量(PV)与访客数(UV)分开。
+            // 历史数据没有账号维度，无法回填；从本版本起开始累积。
+            if (!string.IsNullOrWhiteSpace(accountId))
+            {
+                command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = """
+                    INSERT INTO analytics_page_visitors(activity_day,path,account_id,first_seen_utc)
+                    VALUES($day,$path,$account,$now)
+                    ON CONFLICT(activity_day,path,account_id) DO NOTHING;
+                    """;
+                command.Parameters.AddWithValue("$day", day);
+                command.Parameters.AddWithValue("$path", normalizedPath);
+                command.Parameters.AddWithValue("$account", accountId.Trim());
+                command.Parameters.AddWithValue("$now", now.ToString("O"));
+                await command.ExecuteNonQueryAsync(cancellationToken);
+            }
         }
         await transaction.CommitAsync(cancellationToken);
     }
@@ -143,6 +168,10 @@ public sealed partial class MatchRecorder
             SELECT activity_day,SUM(views) FROM analytics_page_views
             WHERE activity_day >= $from AND activity_day < $until GROUP BY activity_day;
             """, historyFrom, to.AddDays(1), cancellationToken);
+        var uvCounts = await ReadDailyLongsAsync(connection, """
+            SELECT activity_day,COUNT(DISTINCT account_id) FROM analytics_page_visitors
+            WHERE activity_day >= $from AND activity_day < $until GROUP BY activity_day;
+            """, historyFrom, to.AddDays(1), cancellationToken);
         var online = new Dictionary<DateOnly, List<(int Count, string At)>>();
         command = connection.CreateCommand();
         command.CommandText = """
@@ -177,7 +206,8 @@ public sealed partial class MatchRecorder
                 SumDaily(matchCounts, day.AddDays(-29), day),
                 samples.Count == 0 ? 0 : Math.Round(samples.Average(sample => sample.Count), 2),
                 peak.Count, peak.At, newUsers, Math.Max(0, daily.Count - newUsers), pvCounts.GetValueOrDefault(day),
-                samples.Count, createdByDay.GetValueOrDefault(day)?.Count ?? 0, dayParticipants));
+                samples.Count, createdByDay.GetValueOrDefault(day)?.Count ?? 0, dayParticipants,
+                uvCounts.GetValueOrDefault(day)));
         }
         command = connection.CreateCommand();
         command.CommandText = """
@@ -195,8 +225,25 @@ public sealed partial class MatchRecorder
                 var key = PrimaryPageKey(reader.GetString(0));
                 pageTotals[key] = pageTotals.GetValueOrDefault(key) + reader.GetInt64(1);
             }
+        command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT path,COUNT(DISTINCT account_id) FROM analytics_page_visitors
+            WHERE activity_day >= $from AND activity_day <= $to
+            GROUP BY path;
+            """;
+        command.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd"));
+        command.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd"));
+        var pageVisitors = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                var key = PrimaryPageKey(reader.GetString(0));
+                // 同一号同一天可能落到同一主页面下的多个子路径，合并后仍按主页面去重。
+                pageVisitors[key] = pageVisitors.GetValueOrDefault(key) + reader.GetInt64(1);
+            }
         var pages = pageTotals.OrderByDescending(pair => pair.Value).ThenBy(pair => pair.Key, StringComparer.Ordinal)
-            .Select(pair => new L12GlobalPageView(pair.Key, PrimaryPageName(pair.Key), pair.Value)).ToList();
+            .Select(pair => new L12GlobalPageView(pair.Key, PrimaryPageName(pair.Key), pair.Value,
+                pageVisitors.GetValueOrDefault(pair.Key))).ToList();
         // 留存：基于逐日活跃账号集合，次日与 7 日两个窗口；缺未来日期的自然为 0。
         var retention = new List<L12GlobalRetentionDay>();
         for (var day = from; day <= to; day = day.AddDays(1))

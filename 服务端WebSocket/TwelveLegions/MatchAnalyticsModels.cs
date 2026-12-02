@@ -414,9 +414,10 @@ public sealed record L12GlobalAnalyticsDay(
     long PageViews,
     int SampleMinutes = 0,
     long NewRegisteredUsers = 0,
-    long MatchParticipants = 0);
+    long MatchParticipants = 0,
+    long UniqueVisitors = 0);
 
-public sealed record L12GlobalPageView(string Key, string Name, long Views);
+public sealed record L12GlobalPageView(string Key, string Name, long Views, long UniqueVisitors = 0);
 
 /// <summary>按自然日的留存：次日留存与 7 日留存（基于逐日活跃账号集合）。</summary>
 public sealed record L12GlobalRetentionDay(

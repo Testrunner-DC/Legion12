@@ -1,4 +1,12 @@
 # 十二军团任务台账
+## 2026-12-02 DES-2：页面访问 UV（账号维度），PV 与 UV 分开统计
+
+- **数据**：新增 `analytics_page_visitors(activity_day,path,account_id,first_seen_utc)`，主键 `(day,path,account_id)`，写入用 `ON CONFLICT DO NOTHING`——同一账号同一天同一页面只留一行，即去重访客。匿名访问（无账号）只计 PV，不进 UV。
+- **报表**：`L12GlobalAnalyticsDay` 增加 `UniqueVisitors`（当日全站去重访客），`L12GlobalPageView` 增加 `UniqueVisitors`（按主页面归并后去重）；两者都是**追加的可选参数**，既有位置参数调用与 JSON 消费方不受影响。
+- **管理端**：「主要页面访问量」的访问次数列改为 `PV / UV`，并带悬停说明（浏览 N 次 / 独立访客 M 人），不改网格列数以免影响 390 px 布局。
+- **回填（如实）**：历史 `analytics_page_views` 没有账号维度，**无法回填**，UV 从本版本上线当天开始累积；报表里早期日期 UV 会显著低于 PV，这是数据事实而不是缺陷。
+- **验证**：新增平台测试 `PageViewsAndUniqueVisitorsStaySeparatePerAccountAndPath`（同号三次 PV=3/UV=1；二号 + 子路径归并 PV=4/UV=2；匿名只计 PV），analytics 子集 16/16 通过；`npx vue-tsc --noEmit` 通过；`verify-l12-change.ps1 -Level Batch` **EXITCODE=0**（4813 行日志，含生产构建）。
+- **回滚**：删表与两处查询即可回到旧口径；DTO 字段有默认值，前端不读也不报错。
 ## 2026-12-02 SFX-01：对局事件音效（抽牌/打出/受击/阵亡）接入，含 120 ms 同类合并
 
 - **实现**：`useL12ActionAudio.ts` 新增 `playL12EventCue(cue)`（四类音色：抽牌 sine 660→880、打出 triangle 330→392、受击 square 185→120、阵亡 sawtooth 150→70），沿用既有本地程序化合成器与 `useAudioStore`（静音/音量开关照旧生效）；**同一类事件 120 ms 内只响一次**（`CUE_MERGE_MS = 120` + 每类时间戳），批量结算不会变成连珠炮。
