@@ -1,4 +1,13 @@
 # 十二军团任务台账
+## 2026-12-02 LAY-05：移动端触控目标补到 44 px（390×844 实测 0 处不达标）
+
+- **审计方法**：Playwright 建 390×844 / DPR3 / isMobile 上下文，遍历 `button, [role=button], a[href], input[type=checkbox], select`，剔除不可见与 0 尺寸元素，统计宽或高 < 44 的控件。基线打在**已部署版本**（测试服），修复后打在**本地 dev**（同一份源码）。
+- **修复前（测试服，390×844）**：`/` 4 处（30×30 品牌链接、3 个「更多 →」53×31）、`/rankings` 3 处（品牌 + 两个 38×38 左右翻页箭头）、`/news` 3 处（同类）、`/rules` 1 处（品牌）、`/cards` 477/498（含 34×108 版本切换箭头与大量图鉴小控件）。
+- **改动**：① `horizontalScrollGeometry.ts` 的翻页按钮几何 38→**44**（`buttonWidth/buttonHeight = 44/scale`），CSS 兜底 `--l12-scroll-arrow-width` 38→44；② `SiteShell.vue` 品牌链接与移动端头部按钮 `min-width/min-height:44px`；③ `OfficialHomePage.vue` `.section-heading>a` 改 `inline-flex` + `min-height:44px`；④ `style.css` `.archive-version-arrow` 宽 34→**44** 且 `min-height:44px`。
+- **修复后（本地 dev，390×844）**：`/`、`/news`、`/rankings`、`/rules` 四页 **under44 = 0**（唯一 0×0 元素是桌面端 `.site-brand` 在移动断点下隐藏，不可见）。
+- **同步更新的守卫**：`test-mobile-horizontal-scroll-arrows.mjs` 的几何期望 `buttonWidth/Height 76 → 88`（同一 scale 下 44 的换算），41 条检查通过。
+- **验证**：`verify-l12-change.ps1 -Level Focused` **EXITCODE=0**。
+- 未做（如实）：`/cards` 图鉴页仍有大量小控件（缩略图/筛选 chip），需要单独的图鉴移动端专项，不在本次范围。
 ## 2026-12-02 NET-05 复核：playmat 是零引用死资源，不是首屏瓶颈
 
 - **前提被推翻**：`official-playmat.jpg`（5.55 MB）在整个 `src/` 里**零引用**（全仓库只有 `audit-l12-storage.ps1` 的一句注释提到“official playmat”体积）。它不参与任何页面渲染，因此**不影响首屏/LCP**；它真实的成本是每次构建与部署都要带上 5.55 MB，以及 CDN 存储。`/assets/l12/official-playmat.jpg` 在正式服与测试服都返回 200（公开可达），删除会影响外部直链。

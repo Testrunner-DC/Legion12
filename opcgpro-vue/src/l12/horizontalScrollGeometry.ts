@@ -39,7 +39,8 @@ export function scrollControlFrame(visible: ScrollRect, host: ScrollRect,
     left: (visible.left - host.left) / scaleX - metrics.borderLeft + metrics.scrollLeft,
     top: ((visible.top + visible.bottom) / 2 - host.top) / scaleY - metrics.borderTop + metrics.scrollTop,
     width: (visible.right - visible.left) / scaleX,
-    buttonWidth: 38 / scaleX,
-    buttonHeight: 38 / scaleY,
+    // LAY-05：横向翻页按钮的可点区域不得小于 44 CSS px（此前为 38）。
+    buttonWidth: 44 / scaleX,
+    buttonHeight: 44 / scaleY,
   }
 }

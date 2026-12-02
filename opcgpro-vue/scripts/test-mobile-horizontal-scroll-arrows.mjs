@@ -58,7 +58,7 @@ check('clipping is axis-specific and accepts a fully hidden empty intersection',
 check('host border, scroll offsets and board scale are accounted once', () => {
   assert.deepEqual(frame({left:110,top:80,right:310,bottom:180},{left:10,top:20,right:510,bottom:220},
     {width:1000,height:400,borderLeft:2,borderTop:3,scrollLeft:40,scrollTop:60}),
-    {left:238,top:277,width:400,buttonWidth:76,buttonHeight:76})
+    {left:238,top:277,width:400,buttonWidth:88,buttonHeight:88})
 })
 check('invisible and too-small regions are not claimed as reachable controls', () => {
   const metrics={width:100,height:100,borderLeft:0,borderTop:0,scrollLeft:0,scrollTop:0}
