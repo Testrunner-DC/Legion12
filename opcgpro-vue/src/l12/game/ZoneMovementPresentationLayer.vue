@@ -584,7 +584,7 @@ function legionEntryFrames(movement: Movement): Keyframe[] {
   return [
     { transform:entryTransform(0, 0, 1, 1, movement.fromRotation ?? 0), opacity:1, offset:0 },
     { transform:entryTransform(centerDx, centerDy, focusScaleX * .96, focusScaleY * .96, 0), opacity:1,
-      easing:'cubic-bezier(.22,1,.36,1)', offset:.30 },
+      easing:'var(--l12-ease-standard)', offset:.30 },
     { transform:entryTransform(centerDx, centerDy, focusScaleX, focusScaleY, 0), opacity:1, offset:.40 },
     { transform:entryTransform(centerDx, centerDy, focusScaleX, focusScaleY, 0), opacity:1,
       easing:'cubic-bezier(.2,.8,.3,1)', offset:.55 },
@@ -646,7 +646,7 @@ function disasterRevealFrames(movement: Movement): Keyframe[] {
   return [
     { transform:entryTransform(0, 0, sourceScaleX, sourceScaleY, 0), opacity:1, offset:0 },
     { transform:entryTransform(centerDx, centerDy, .96, .96, 0), opacity:1,
-      easing:'cubic-bezier(.22,1,.36,1)', offset:.26 },
+      easing:'var(--l12-ease-standard)', offset:.26 },
     { transform:entryTransform(centerDx, centerDy, 1, 1, 0), opacity:1, offset:.38 },
     { transform:entryTransform(centerDx, centerDy, 1, 1, 0), opacity:1,
       easing:'cubic-bezier(.4,0,1,1)', offset:.72 },

@@ -179,7 +179,7 @@ const checks = [
     && visualProjection.includes('if (revision <= state.revision) return []')
     && visualProjection.includes('transactionKey: `${revision}:${change.instanceId}')],
   ['state observer is layout neutral', stateTransition.includes('.card-state-transition-layer{display:none!important}') && board.includes('.felt-board :deep(.battlefield-half.my-half){grid-row:3}')],
-  ['ready and rest use global timing language and explicit game preference', stateTransition.includes('l12AnimationDuration') && stateTransition.includes("cubic-bezier(.22,1,.36,1)") && stateTransition.includes('l12BattleMotionDisabled()') && !stateTransition.includes('prefers-reduced-motion')],
+  ['ready and rest use global timing language and explicit game preference', stateTransition.includes('l12AnimationDuration') && stateTransition.includes('var(--l12-ease-standard)') && stateTransition.includes('l12BattleMotionDisabled()') && !stateTransition.includes('prefers-reduced-motion')],
   ['multi-card movement stays per instance', movement.includes('movementCardsForEvent(event)') && visualProjection.includes("event.type === 'move' || event.type === 'attach'")],
   ['cross-source movement descriptions share one authority transaction', movement.includes('beginMovementTransactionBatch(movementClaims, revision, authoritativeZones)')
     && movement.includes('claimMovementTransaction(movementClaims, transactionBatch')

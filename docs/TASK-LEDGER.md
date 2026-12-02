@@ -1,4 +1,11 @@
 # 十二军团任务台账
+## 2026-12-02 MOV 令牌化：标准缓动曲线统一到 --l12-ease-standard
+
+- **审计**：`src/l12/game` 下 8 个组件里共有 16 处 `cubic-bezier(...)`，其中 `cubic-bezier(.22,1,.36,1)` 出现 4 次（`AttackConnectionPresentationLayer`、`CardStateTransitionLayer`、`ZoneMovementPresentationLayer`×2），与 `motion.css` 的 `--l12-ease-standard` **数值完全相同**。
+- **改动（零视觉变化，曲线逐值相同）**：这 4 处改为 `var(--l12-ease-standard)`。其余曲线（`.3,.58,.28,1`、`.3,.6,.35,1`、`.18,.82,.2,1`、`.4,0,1,1`、`.55,0,.9,.45`、两条 overshoot 曲线）控制点各不相同，属于各层的**固有节奏差异**，强行统一会改变手感，故保留并在本条记录为依据。
+- **守卫**：① `check-motion-contracts.mjs` 的「ready and rest use global timing language」从要求字面量 `cubic-bezier(.22,1,.36,1)` 改为要求 **令牌** `var(--l12-ease-standard)`（意图不变：全局统一节奏）；② `test-l12-delta-feedback-contracts.mjs` 新增 4 条断言：`motion.css` 必须定义该令牌，三个层不得再硬编码同一条曲线（38 → 51 条）。
+- **过程中的一次事故与修复（如实）**：第一次迁移用「整文件读→写」方式替换，`read` 默认 2000 行上限把 `ZoneMovementPresentationLayer.vue` **截断 492 行**；`test-battle-animation-precedence.mjs` 立刻报 `Missing actual motion function: simplifiedEntryMotion`。已 `git checkout` 还原该文件，改用逐处 `edit`（`replace_all`）重做，最终 diff 为 1/1/2 行替换，42 条动画优先级检查与 50 条 motion 契约全部通过。教训：**大文件不得走 read→write 往返，一律用定点 edit**。
+- **验证**：`node scripts/test-battle-animation-precedence.mjs`（42 检查）、`check-motion-contracts.mjs`（50/50）、`test-l12-delta-feedback-contracts.mjs`（51 条）通过；`verify-l12-change.ps1 -Level Focused` **EXITCODE=0**。
 ## 2026-12-02 LAY-05：移动端触控目标补到 44 px（390×844 实测 0 处不达标）
 
 - **审计方法**：Playwright 建 390×844 / DPR3 / isMobile 上下文，遍历 `button, [role=button], a[href], input[type=checkbox], select`，剔除不可见与 0 尺寸元素，统计宽或高 < 44 的控件。基线打在**已部署版本**（测试服），修复后打在**本地 dev**（同一份源码）。

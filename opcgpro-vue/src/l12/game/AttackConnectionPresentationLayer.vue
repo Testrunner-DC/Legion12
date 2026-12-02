@@ -199,7 +199,7 @@ onBeforeUnmount(() => {
 .attack-connection-source{fill:rgba(8,12,13,.82);stroke:currentColor;stroke-width:2;filter:drop-shadow(0 0 5px currentColor);transform-box:fill-box;transform-origin:center}
 .attack-connection-target{fill:rgba(8,12,13,.72);stroke:#f2bd68;stroke-width:2;filter:drop-shadow(0 0 5px rgba(242,189,104,.9));transform-box:fill-box;transform-origin:center}
 .attack-connection-orb{fill:#fff4d0;filter:drop-shadow(0 0 5px #f2bd68);opacity:0;animation:l12-attack-orb .34s linear forwards}
-.attack-connection-layer.is-intro .attack-connection-core{animation:l12-attack-connection-draw .46s cubic-bezier(.22,1,.36,1) both}
+.attack-connection-layer.is-intro .attack-connection-core{animation:l12-attack-connection-draw .46s var(--l12-ease-standard) both}
 .attack-connection-layer.is-intro .attack-connection-glow{animation:l12-attack-connection-glow .46s ease-out both}
 .attack-connection-layer.is-intro .attack-connection-source{animation:l12-attack-source-pulse .38s ease-out both}
 .attack-connection-layer.is-intro .attack-connection-target{animation:l12-attack-target-pulse .46s ease-out both}

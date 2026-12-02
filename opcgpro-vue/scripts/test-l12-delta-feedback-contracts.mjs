@@ -76,4 +76,11 @@ check(!/event\.text|effectText/.test(eventAudio), '事件音效不得解析事�
 check(board.includes('useL12EventAudio('), 'GameBoard 必须挂载事件音效映射')
 check(/sequence > cursor/.test(eventAudio), '事件音效必须只处理本次新增事件，重连快照不得重复发声')
 
+const motionSource = read('src/l12/motion.css')
+check(/--l12-ease-standard: cubic-bezier\(\.22, 1, \.36, 1\)/.test(motionSource), '标准缓动必须由 --l12-ease-standard 令牌定义')
+for (const layer of ['AttackConnectionPresentationLayer', 'CardStateTransitionLayer', 'ZoneMovementPresentationLayer']) {
+  const source = read(`src/l12/game/${layer}.vue`)
+  check(!/cubic-bezier\(\.22, ?1, ?\.36, ?1\)/.test(source), `${layer} 不得硬编码标准缓动曲线，必须使用 --l12-ease-standard`)
+}
+
 console.log(`L12 delta feedback contracts passed: ${assertions} assertions`)
