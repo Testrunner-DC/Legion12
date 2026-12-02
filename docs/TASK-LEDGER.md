@@ -1,4 +1,15 @@
 # 十二军团任务台账
+## 2026-12-02 弱断言升级（第二批）：手牌区与数值浮标改为计算样式守卫
+
+- **新守卫**：`scripts/test-l12-board-metrics.mjs`（8 条断言，已加入 `check:ui-contracts` 链）。注入 `style.css` + `PlayerMat.vue` 真实样式，用计算样式与几何判定：
+  1. **手牌区高度不随张数变化**：5 张与 12 张时高度必须一致（实测均 124 px）——这才是「手牌一多把棋盘顶上去」这类真实问题的判据，而不是某个具体数值；
+  2. 手牌卡面保持 72:100 比例（实测 72×100）；
+  3. 数值浮标 `position:absolute`、`pointer-events:none`（不得拦截点击）；
+  4. 浮标动画时长由 `--l12-animation-scale` 驱动：**scale=1 时 1.1 s，scale=0 时 0 s**（实测 `1.1s→0s`）；
+  5. 掉血与恢复颜色必须不同。
+- **为什么换**：这几条原本只在 `check-ui-contracts` 里做源码字符串匹配，无法发现「数值对了但级联错了」的问题——与今天主宰/圣物那条同源。
+- **注意（如实）**：手牌区实测高度是 124 px 而不是样式里写的 100 px（由外层行高与内边距叠加），所以判据写成「加牌后不变 + 落在 60–160 px」，避免把某个具体像素写死成契约。
+- **验证**：守卫 8 条通过；`verify-l12-change.ps1 -Level Focused` **EXITCODE=0**。
 ## 2026-12-02 弱断言升级：指挥官区布局改为计算样式断言（含灵敏度自检）
 
 - **问题**：`check-ui-contracts.mjs:1141` 对圆形图标轨只做字符串检查（`includes('.master-marker-track{position:absolute')`）。今天那个真实 bug 证明它没用：基础规则确实写着 `absolute`，后面一条 `position:relative` 覆盖了它，字符串还在、布局已错。
