@@ -9973,3 +9973,15 @@
 - 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0。
 - 回滚：把两个 clamp 恢复为 `clamp(14px, …*.021…, 16px)` 与 `clamp(14px, …*.022…, 17px)`。
 - 未做：面板内 50px 余量（BUI-034，源自 `container-type: size`）仍在，属独立排版批次。
+
+## BATTLE-UI-META-20261123｜战场元信息字号补齐到阶梯下限（未部署）
+
+- 依据用户批准的 TS-1 阶梯（元信息 11px、禁 <10px），把移动战场内仍低于阶梯的固定值抬到 11px：
+  - `.mobile-current-disaster-value span` 9px → 11px
+  - `.mobile-current-disaster-copy b` 10px → 11px
+  - `.mobile-card-inspector header small` 9px → 11px
+  - `.mobile-card-inspector .inspector-statuses li` 10px → 11px
+- 实测（844×390、`canvas=1`）：天灾值标签与文案均 11px，`scrollWidth > clientWidth` 的裁切元素数为 **0**，整屏截图无溢出、无重叠。
+- 验证：`check:ui-contracts`=0、`vite build`=0。
+- 未做：`GameBoard.mobile.css` 中仍有若干 9px/10px（第 149/367/378/476/533 行等）属卡面徽章与密集标签区，需按各自容器宽度单独验证后再抬，避免撑破卡面。
+- 回滚：四处恢复原字号即可。

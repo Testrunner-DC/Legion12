@@ -324,10 +324,10 @@
 .mobile-current-disaster-value { display: none; }
 .mobile-landscape-board .mobile-current-disaster-value { grid-row: 2; display: grid; box-sizing: border-box; width: 100%; min-height: 28px; grid-template-columns: 16px minmax(0,1fr) auto; align-items: center; gap: 3px; padding: 3px 5px; border: 1px solid rgba(215,204,163,.72); background: rgba(7,10,11,.94); color: #e8e5d8; box-shadow: 0 3px 8px rgba(0,0,0,.62); }
 .mobile-landscape-board .mobile-current-disaster-value img { width: 13px; height: 14px; object-fit: contain; filter: invert(1); }
-.mobile-landscape-board .mobile-current-disaster-value span { min-width: 0; overflow: hidden; font-size: 9px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+.mobile-landscape-board .mobile-current-disaster-value span { min-width: 0; overflow: hidden; font-size: 11px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
 .mobile-landscape-board .mobile-current-disaster-value b { color: #fff; font-size: 12px; font-variant-numeric: tabular-nums; line-height: 1; }
 .mobile-current-disaster-copy { display: grid; min-width: 0; align-content: center; gap: 2px; }
-.mobile-current-disaster-copy b { color: #c9b478; font-size: 10px; line-height: 1; }
+.mobile-current-disaster-copy b { color: #c9b478; font-size: 11px; line-height: 1; }
 .mobile-current-disaster-copy i { display: -webkit-box; overflow: hidden; color: #f3f1e9; font-size: 11px; font-style: normal; font-weight: 900; line-height: 1.08; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 
 .mobile-landscape-board :deep(.battlefield-half.l12-player-mat) {
@@ -522,7 +522,7 @@
   color: #f1f2ec;
 }
 .mobile-card-inspector header { display: flex; align-items: center; justify-content: space-between; gap: 7px; border-bottom: 1px solid #47605d; padding-bottom: 5px; }
-.mobile-card-inspector header small { display: block; color: #aebfbb; font-size: 9px; line-height: 1; }
+.mobile-card-inspector header small { display: block; color: #aebfbb; font-size: 11px; line-height: 1; }
 .mobile-card-inspector header h2 { max-width: 150px; margin: 3px 0 0; overflow: hidden; font-size: 13px; line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
 .mobile-card-inspector header button { min-width: 48px; min-height: 38px; padding: 4px 7px; border: 1px solid #607a76; background: #172021; color: #fff; font-size: 10px; font-weight: 900; }
 .mobile-card-detail-body { display: block !important; min-height: 0; flex: 1; padding: 6px 2px 8px; border-left: 0; overflow-x: hidden; overflow-y: auto; background: transparent; }
@@ -538,7 +538,7 @@
 .mobile-card-detail-body :deep(.archive-effect) { padding: 7px 0; }
 .mobile-card-detail-body :deep(.archive-effect p) { margin-top: 4px; font-size: 11px; line-height: 1.42; white-space: pre-wrap; overflow-wrap: anywhere; }
 .mobile-card-inspector .inspector-statuses { max-height: 70px; margin: 0; overflow: auto; }
-.mobile-card-inspector .inspector-statuses li { font-size: 10px; }
+.mobile-card-inspector .inspector-statuses li { font-size: 11px; }
 .mobile-card-inspector-enter-active,.mobile-card-inspector-leave-active { transition: transform .18s ease, opacity .18s ease; }
 .mobile-card-inspector-enter-from,.mobile-card-inspector-leave-to { opacity: 0; }
 
