@@ -4,7 +4,7 @@ const mobileDock = useMobileBattleDock()
 import BattleDockPortal from './BattleDockPortal.vue'
 defineOptions({ inheritAttrs: false })
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { focusDialog, handleDialogKeydown } from '../site/bugFeedbackEntry'
+import { captureDialogOpener, focusDialog, handleDialogKeydown, restoreDialogOpener } from '../site/bugFeedbackEntry'
 import CardTile from '../CardTile.vue'
 import type { Card, PlayerView } from '../types'
 import { battlefieldSlotLabel } from './battlefieldTargetPresentation'
@@ -87,10 +87,17 @@ function onFactionKeydown(event: KeyboardEvent) {
 function onAbilityCardKeydown(event: KeyboardEvent) {
   handleDialogKeydown(event, abilityOverlay.value, () => { abilityCardOpen.value = null })
 }
-watch([factionOpen, () => Boolean(abilityCardOpen.value)], async ([open, cardOpen]) => {
-  if (!open && !cardOpen) return
-  await nextTick()
-  focusDialog(open ? factionOverlay.value : abilityOverlay.value)
+let popupOpener: HTMLElement | null = null
+watch([factionOpen, () => Boolean(abilityCardOpen.value)], async ([open, cardOpen], [wasOpen, wasCardOpen]) => {
+  if (open || cardOpen) {
+    if (!wasOpen && !wasCardOpen) popupOpener = captureDialogOpener()
+    await nextTick()
+    focusDialog(open ? factionOverlay.value : abilityOverlay.value)
+    return
+  }
+  // Both popups closed: hand focus back to whatever opened them.
+  void restoreDialogOpener(popupOpener)
+  popupOpener = null
 })
 watch(() => props.player.specialZones?.trials, trials => {
   const opened = abilityCardOpen.value

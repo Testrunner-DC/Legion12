@@ -10299,3 +10299,11 @@ D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有�
 - 首批接入：`MasterOverlay.vue`、`GraveyardOverlay.vue` —— 挂载时记录、卸载时归还，配合既有的 `focusDialog()`（打开即聚焦）形成完整收发。
 - 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` **83/83**。
 - 剩余 16 个组件按同一模式续做；其中 `L12SettingsModal` 的归还由调用方 `SiteShell` 负责（`rememberSettingsOpener`），需单独确认实际路径后判定是否补。
+
+### 追加：阵营/卡牌弹框与效果提示接入焦点归还（2026-11-23）
+
+- `PlayerMat.vue`：阵营效果与卡牌效果两个弹框共用一个 `popupOpener`，打开时记录、两者都关闭后归还；与既有 `focusDialog()` 配对。
+- `PromptOverlay.vue`：提示浮层在两次提示之间**常驻挂载**，因此改为监听 `visible` 变化——出现时记录打开者，消失时归还；不使用模板绑定（该组件模板被 `test-response-prompt-visibility` 以自建上下文编译）。
+- 提醒：把 watcher 放在 `visible` 声明之前会触发 TDZ（`Block-scoped variable used before its declaration`），已按正确顺序修正。
+- 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` 83/83。
+- 焦点归还覆盖进度：**2/18 → 4/18**（主宰、墓地、阵营/卡牌、提示）。

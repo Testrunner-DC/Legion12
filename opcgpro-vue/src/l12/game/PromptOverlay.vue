@@ -6,7 +6,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Card, DisasterCardView, GameState, Prompt } from '../types'
 import { isHorizontalCardType } from '../cardPresentation'
 import { getFactionPresentation } from '../factionPresentation'
-import { handleDialogKeydown } from '../site/bugFeedbackEntry'
+import { captureDialogOpener, handleDialogKeydown, restoreDialogOpener } from '../site/bugFeedbackEntry'
 import { canInlineConfirm } from './effectDecisionInline'
 import { l12AnimationDuration } from '../audioPreferences'
 import { gameAction, l12State, sandboxAction } from '../net'
@@ -98,8 +98,15 @@ const inlineConfirmFacts = computed(() => {
   }
 })
 const inlineConfirm = computed(() => canInlineConfirm(inlineConfirmFacts.value))
+
 const visible = computed(() => Boolean(prompt.value || waitingPrompt.value || waitingDefense.value
   || props.game.phase === 'Initiative' || isMulliganPhase.value || isDisasterPreparation.value))
+// The overlay stays mounted between prompts, so focus is handed back when it hides.
+let promptOpener: HTMLElement | null = null
+watch(() => visible.value, (open, wasOpen) => {
+  if (open && !wasOpen) { promptOpener = captureDialogOpener(); return }
+  if (!open && wasOpen) { void restoreDialogOpener(promptOpener); promptOpener = null }
+})
 const selected = ref<string[]>([])
 function currentValidSelection(values = selected.value) {
   const valid = new Set(prompt.value?.validChoices ?? [])
