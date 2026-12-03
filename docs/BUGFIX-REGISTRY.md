@@ -9962,3 +9962,14 @@
 - 移动端提示正文 **16px**（战场正文 12px）来源未定：`document.documentElement` 上 `--l12-effect-copy` 为**空值**，说明 16px 来自某个作用域规则的兜底（`.l12-effect-body` 的 clamp 回退或继承）。下一批应在浏览器里用"逐条禁用规则"定位，而不是继续猜令牌。
 - BUI-031 取证（部分）：桌面宽屏下 `.felt-board` 计算层级为 **0**（`0 !important` 生效）；`.card-inspector-floating` 在该态不存在，需构造"窄桌面详情浮起"再测，两条声明均**暂不判死**。
 - 方法论：本轮再次证明「`flex` 尺寸改动 + 容器查询」组合是移动端排版的雷区，且 **`vue-tsc`/`vite build`/331 项静态契约全绿也无法发现**，必须用代理浏览器读几何指标后才能提交。
+
+## BATTLE-UI-DIALOG-TYPE-20261123｜提示面板字号阶梯落地（未部署）
+
+- 根因（**两轮才查准**）：提示面板在 `PromptOverlay.vue:1478-1481` 自定义了一套弹框令牌，其中 `--l12-dialog-copy: clamp(14px, vw*.021, 16px)`、`--l12-dialog-title: clamp(14px, vw*.022, 17px)`。在 828px 宽的手机横屏下两者都顶到上限（16px / 17px），于是提示正文比战场正文（12–13px）大 3–4px。之前误判为"Teleport 丢失 `--l12-board-copy`"，实测证明：变量确实被 Teleport 隔离，但真正生效的是这套**独立的 dialog 令牌**。
+- 改动：按用户批准的阶梯（正文 13 / 标题 15 / 按钮 13，禁 <10px）收紧两个 clamp 的区间与系数：
+  - `--l12-dialog-copy: clamp(12px, vw*.0165, 13px)`
+  - `--l12-dialog-title: clamp(13px, vw*.0195, 15px)`
+- 实测（844×390、`canvas=1`、`effect=cost2`）：正文 **16px → 13px**、标题 **17px → 15px**、按钮 **16px → 13px**；面板内字号分布收敛为 13px×8 + 15px×1，无 10px 以下。截图确认卡效文本由两行变一行、面板更紧凑且不裁切。
+- 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0。
+- 回滚：把两个 clamp 恢复为 `clamp(14px, …*.021…, 16px)` 与 `clamp(14px, …*.022…, 17px)`。
+- 未做：面板内 50px 余量（BUI-034，源自 `container-type: size`）仍在，属独立排版批次。

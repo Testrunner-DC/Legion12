@@ -1476,8 +1476,8 @@ function kindLabel() {
    their text/options in proportion while the footer remains a real touch
    target after the optional 90-degree canvas transform. */
 :global(html[data-l12-mobile="true"][data-l12-viewport] .l12-prompt-overlay.mobile-safe-overlay .prompt-panel.prompt-choice-panel){
-  --l12-dialog-copy:clamp(14px,calc(var(--l12-viewport-width)*.021),16px);
-  --l12-dialog-title:clamp(14px,calc(var(--l12-viewport-width)*.022),17px);
+  --l12-dialog-copy:clamp(12px,calc(var(--l12-viewport-width)*.0165),13px);
+  --l12-dialog-title:clamp(13px,calc(var(--l12-viewport-width)*.0195),15px);
   --l12-dialog-action-w:clamp(72px,calc(var(--l12-viewport-width)*.14),104px);
   --l12-dialog-card-w:clamp(110px,calc(var(--l12-mobile-dialog-width)*.30),160px);
   --l12-dialog-card-h:clamp(160px,calc(var(--l12-mobile-dialog-height)*.75),220px);
