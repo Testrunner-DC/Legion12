@@ -9857,3 +9857,11 @@
 - 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0；浏览器实测（844×390、`canvas=1`）计算值 host=100000、toast=200000、result=200001。
 - 明确未做：移动端 `2147483xxx` 家族的整套重排（`GameBoard.mobile.css`、`MobileBattleDock.css`、`PromptOverlay` 的 `3000!important` 覆盖、`2147483650` 等十余处）需要单独的层级专项与六场景截图矩阵，本批只收口"页面级必须在宿主之上"这一条可证伪的不变量。
 - 回滚：把三处 token 引用改回 `100000/30/40` 并删除 token 定义即可。
+
+## BATTLE-Z-20261123B｜清除被覆盖的重复层级声明（未部署）
+
+- 根因：`.public-reveal-animation`、`.dice-reveal-animation`、`.board-target-controls` 各自在同一个 `<style scoped>` 里声明了两次层级（`2147483000/2147483001/2147483500`，随后又被 `903/904/3000` 覆盖）。声明值与实际生效值不一致，导致层级盘点失真。
+- 改动：删除三处被覆盖的 `z-index` 声明，保留后一条作为唯一声明点并加注释说明。
+- 行为不变：生效值仍是 `903 / 904 / 3000`（原本就由后一条 `!important` 之外的普通声明胜出）。验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0。
+- 未处理（有状态语义，非死声明）：`.card-inspector-floating` 的 `1600!important | 3100!important`、`.mobile-landscape-board .felt-board` 的 `1!important | 0!important` —— 两处对应不同渲染状态，删除会改变行为，需按状态逐一取证后再收敛。
+- 回滚：把三处 `z-index` 声明加回原规则即可。
