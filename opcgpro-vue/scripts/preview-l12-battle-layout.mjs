@@ -14,7 +14,7 @@ if (fixtureStart < 'const entry = `'.length || fixtureEnd < fixtureStart)
   throw new Error('Unable to locate the sanitized GamePage fixture in verify-batch253-visual.mjs')
 
 const fixtureSetup = fixtureSource.slice(fixtureStart, fixtureEnd)
-const entry = "import '/src/l12/mobileViewport.css';\nimport '/src/l12/motion.css';\nimport '/src/l12/site/uiSystem.css';\nimport GlobalBugFeedback from '/src/l12/site/GlobalBugFeedback.vue';\nimport { useLandscapeViewport } from '/src/l12/mobileViewport.ts';\nimport { audioPreferences, syncAudioStore } from '/src/l12/audioPreferences.ts';\nimport { ref as viewportRef } from 'vue';\n" + fixtureSetup + `
+const entry = "import '/src/l12/mobileViewport.css';\nimport '/src/l12/motion.css';\nimport '/src/l12/site/uiSystem.css';\nimport GlobalBugFeedback from '/src/l12/site/GlobalBugFeedback.vue';\nimport CatalogCardDetails from '/src/l12/CatalogCardDetails.vue';\nimport { useLandscapeViewport } from '/src/l12/mobileViewport.ts';\nimport { audioPreferences, syncAudioStore } from '/src/l12/audioPreferences.ts';\nimport { ref as viewportRef } from 'vue';\n" + fixtureSetup + `
 // Visual QA may run in a desktop browser with a phone-sized viewport.  This flag
 // only affects the synthetic preview, allowing it to exercise the production
 // touch-landscape branch without changing application runtime detection.
@@ -425,6 +425,18 @@ window.setInterval(()=>{
 const app=createApp({setup(){ if(params.has('canvas'))useLandscapeViewport(viewportRef(true)); return ()=>params.has('canvas')?h('div',{class:'l12-landscape-surface'},[h(GamePage),h(GlobalBugFeedback)]):h(GamePage) }})
 app.use(createRouter({history:createMemoryHistory(),routes:[]}))
 app.mount('#app')
+// Single-card dialog fixture: mounts the production card-detail dialog over the board
+// so its height can be measured against a phone viewport and fitted without scrolling.
+if(params.has('card-detail-fixture')){
+ window.__cardDetailFixture={}
+ const host=document.createElement('div')
+ host.id='card-detail-fixture-host'
+ document.body.appendChild(host)
+ const cardFixture={cardId:'S01-01M1',name:'荷鲁斯',cost:5,power:5000,type:'character',faction:'order',colors:['red'],rarity:'L',product:'OP15',disaster:0,effect:'【登场时】抽 1 张牌。【攻击时】若我方场上存在「安格斯·麦·奥格」，则该军团兵力 +2000 直到回合结束。【触发】将 1 张手牌放置到废弃区。'}
+ const fixtureApp=createApp({render:()=>h(CatalogCardDetails,{card:cardFixture,onClose:()=>{}})})
+ fixtureApp.mount(host)
+ window.__cardDetailFixture.unmount=()=>fixtureApp.unmount()
+}
 if(params.has('opening-fixture')&&params.has('opening-underlay')){
  window.__openingUnderlayClicks=0
  const underlay=document.createElement('button')
