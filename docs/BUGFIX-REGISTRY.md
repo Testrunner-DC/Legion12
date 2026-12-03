@@ -10342,3 +10342,16 @@ D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有�
 | **仍待补（1）** | L12DeckEditor（4 个内联弹框：卡牌详情、已保存牌库、删除确认、牌库分享图） | 四个弹框由不同局部状态驱动，需逐个确认打开源后再接；本批未动，避免在未定位状态下误改 |
 
 **结论**：18 个"缺焦点归还"中，真实缺口为 **11 个**（已补 10、待补 1），其余 6 个是误报或契约/调用方已覆盖。
+
+### 焦点归还：按实现逐个核对后的最终账（2026-11-23）
+
+**结论先行**：正则审计对这个维度不可靠（`trigger.value?.focus()`、`editorModalReturnFocus`、`visibleFocusTarget(...)` 三种写法都会漏判或误判），因此改为**逐个读实现**核对。
+
+| 状态 | 组件 | 实现方式 |
+|---|---|---|
+| 本会话新增（10） | MasterOverlay、GraveyardOverlay、PlayerMat（阵营+卡牌）、PromptOverlay、BattleUtilityDock、PublicDeckPicker、SavedDeckSelector、DeckSnapshotViewer、SingleCardPicker、RankedMasterTitleRulesModal | `captureDialogOpener`/`restoreDialogOpener` 或本地等价实现 |
+| 原本已有（7） | SiteMediaPicker（`trigger`）、CardArchive（`modalTrigger`）、GlobalBugFeedback（`returnFocus`）、SocialPopover（`anchor`）、ArticleContentRenderer（`zoomTrigger`）、L12DeckEditor（`editorModalReturnFocus`）、SiteShell/L12SettingsModal（`rememberSettingsOpener`） | 既有实现，先前审计漏判 |
+| 契约约束（1） | CatalogCardDetails | 仅从牌库选择器内打开时归还 |
+| **真实缺口（5）** | GameBoard 的场面内弹框、AdminAccountsPage、BattleHubPage、DeckLibraryPage、TournamentHubPage | 页面级内联弹层，需逐个确认触发按钮后再接 |
+
+已废弃 `scripts/audit-focus-restore.mjs`（正则版本误报/漏报都多），该维度不做自动守卫，改为评审项。
