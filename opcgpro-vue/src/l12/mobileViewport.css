@@ -191,6 +191,11 @@ html[data-l12-mobile=true][data-l12-viewport] .prompt-choice-body {
   scrollbar-width: none;
 }
 html[data-l12-mobile=true][data-l12-viewport] .prompt-choice-body::-webkit-scrollbar { display: none; }
+/* The decision panel itself must not paint a scrollbar: its height is already
+   clamped to the logical viewport, and a styled scrollbar overlapped the
+   minimise control at the compact size. */
+html[data-l12-mobile=true][data-l12-viewport] .prompt-panel { scrollbar-width: none; }
+html[data-l12-mobile=true][data-l12-viewport] .prompt-panel::-webkit-scrollbar { display: none; }
 html[data-l12-mobile=true][data-l12-viewport] .prompt-choice-body > :is(.prompt-choices,.prompt-card-strip,.all-placement-workspace,.placement-workspace,.initiative-race,.disaster-preparation-history) {
   min-height: 0;
 }

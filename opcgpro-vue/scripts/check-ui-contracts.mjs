@@ -1309,7 +1309,7 @@ const contracts = [
     && prompt.includes('promptConsequenceCopy(prompt.value') && promptPlayerCopy.includes('prompt.presentation?.choiceConsequences')
     && !prompt.includes("return isDeclineChoice(id) ? '不发动' : '发动'") && prompt.includes('decisionEffectText')
     && prompt.includes("if (p.data?.choiceMode === 'instant' || isPureEffectDecision.value) { resolveChoice(id); return }")
-    && prompt.includes('<footer v-if="!isPureEffectDecision"') && prompt.includes('!isPureEffectDecision">{{ kindLabel() }}')
+    && prompt.includes('<footer v-if="!isPureEffectDecision"') && prompt.includes("!isPureEffectDecision && kindLabel() !== promptTitle")
     && prompt.includes('(hasCardChoices.value || (isEffectDecision.value && !isPureEffectDecision.value))'), '纯二选一卡效发动框必须仅显示来源、当前效果文本和等大的发动/不发动按钮，点击立即提交；费用选择不得误判为纯发动，拒绝动作须与确认选择保留在底部'],
   [l12TrialAdvancePlans.includes('["mode:none", "mode:trial", "mode:rune"]')
     && l12PromptSetup.includes('var isMultiModeDecision = kind == "option"')

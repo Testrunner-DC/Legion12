@@ -9919,3 +9919,11 @@
 - 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0；代理浏览器实测：对局记录开/关、效果提示开/最小化均符合预期。
 - 自审核新增 4 条待修（登记于台账 §11.7）：提示面板标题重复（BUI-032）、未溢出仍显示滚动条（BUI-033）、选项与页脚间 45px 空置（BUI-034）、最小化条文案疑似截断（BUI-035）。
 - 回滚：移除 GmPanel 的 Escape 分支与两处断言即可。
+
+## BATTLE-UI-PROMPT-20261123｜效果提示标题去重与紧凑间距（未部署）
+
+- BUI-032（已修，DOM 验证）：提示面板顶部小字与 h2 标题内容相同时重复显示。改为 `!isPureEffectDecision && kindLabel() !== promptTitle` 才渲染小字。`check-ui-contracts.mjs` 中固定该标记的断言同步更新（旧断言要求两处并存）。
+- BUI-034（已改，未复测）：`.prompt-choices.effect-option-list` 的间距由 `margin:12px auto;padding-bottom:8px` 收紧为 `margin:10px auto 4px;padding-bottom:2px`，减少选项与页脚之间的空置。
+- BUI-033（**未修**）：面板右上角的滚动条箭头仍在。实测 `.prompt-panel` 的 `scrollHeight 318 == clientHeight 318`（无溢出），且已对该选择器加 `scrollbar-width:none` 与 `::-webkit-scrollbar{display:none}`，仍可见 → 箭头属于**其它滚动宿主**或非标准的伪元素实现，需下一批定位真实宿主后再改。
+- 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0；代理浏览器实测：`header small` 已不存在（display: absent），面板尺寸 320/318 未变。
+- 回滚：恢复小字条件、间距原值、删除两条滚动条规则，并还原 check-ui-contracts 的旧断言。
