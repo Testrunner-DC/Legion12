@@ -3,8 +3,18 @@ import { onBeforeUnmount, onMounted } from 'vue'
 const props = defineProps<{ modelValue: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
 function closeOnEscape(event: KeyboardEvent) { if (props.modelValue && event.key === 'Escape') emit('update:modelValue', false) }
-onMounted(() => window.addEventListener('keydown', closeOnEscape))
-onBeforeUnmount(() => window.removeEventListener('keydown', closeOnEscape))
+let opener: HTMLElement | null = null
+onMounted(() => {
+  opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  window.addEventListener('keydown', closeOnEscape)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', closeOnEscape)
+  const target = opener
+  opener = null
+  const visible = typeof target?.getClientRects === 'function' && target.getClientRects().length > 0
+  if (target?.isConnected && visible) target.focus()
+})
 </script>
 
 <template>

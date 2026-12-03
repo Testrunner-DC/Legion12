@@ -10322,3 +10322,11 @@ D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有�
 - `SingleCardPicker.vue`：在既有 DOM-safe 钩子内记录/归还（该组件被无 DOM 契约挂载，全部访问带 `typeof document` 短路）。
 - 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` 83/83。
 - 焦点归还覆盖：**7/18 → 9/18**。
+
+### 追加：规则弹框补焦点归还；`CatalogCardDetails` 维持契约行为（2026-11-23）
+
+- `RankedMasterTitleRulesModal.vue`：挂载记录打开者、卸载时在元素仍连接且可见时归还（`getClientRects` 前加 typeof 保护，兼容无 DOM 的契约挂载）。
+- `CatalogCardDetails.vue`：我曾把焦点归还扩展到"独立打开"场景，**被 `check-ui-contracts.mjs` 断言拦下**（预期 `focusCalls: 0`）——该组件**只在从牌库选择器内打开时**才归还焦点，这是契约既定行为，已回滚，保留契约。
+- `SiteMediaPicker.vue`、`CardArchive.vue` 经核查**已经**实现归还（分别归还到自身 `trigger` 与 `modalTrigger`），先前审计未识别属误报。
+- 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` 83/83。
+- 焦点归还覆盖：**9/18 → 10/18**（按已确认真实缺口计）。
