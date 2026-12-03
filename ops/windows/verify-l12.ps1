@@ -467,7 +467,10 @@ try {
         @{ Source = "服务端WebSocket\TwelveLegions\Data\card-archive-assets.json"; Target = "服务端WebSocket\TwelveLegions\Data\card-archive-assets.json" },
         @{ Source = "TwelveLegions.Platform.Tests\PublicDeckMatchBindingTests.cs"; Target = "TwelveLegions.Platform.Tests\PublicDeckMatchBindingTests.cs" },
         @{ Source = "TwelveLegions.Platform.Tests\RankedAnalyticsRangeTests.cs"; Target = "TwelveLegions.Platform.Tests\RankedAnalyticsRangeTests.cs" },
-        @{ Source = "ops\windows\Get-L12BugQueue.ps1"; Target = "ops\windows\Get-L12BugQueue.ps1" }
+        @{ Source = "ops\windows\Get-L12BugQueue.ps1"; Target = "ops\windows\Get-L12BugQueue.ps1" },
+        # The typography/terminology guard reads this glossary from docs/, so the isolated
+        # build needs it or the whole frontend gate stops on a missing file.
+        @{ Source = "docs\l12\术语表.json"; Target = "docs\l12\术语表.json" }
     )
     foreach ($contractFile in $contractFiles) {
         $targetPath = Join-Path $frontendWorkspaceDirectory $contractFile.Target
