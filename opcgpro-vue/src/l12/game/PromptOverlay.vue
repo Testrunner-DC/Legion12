@@ -1444,7 +1444,19 @@ function kindLabel() {
 .prompt-panel header{position:relative;padding-right:44px}.prompt-minimize{position:absolute;right:0;top:0;box-sizing:border-box;width:36px;height:32px;border:1px solid #8b918d;background:#111718;color:#fff;font-size:max(18px,var(--l12-board-copy,13px));line-height:18px}.prompt-minimize:hover{border-color:#70d7df;background:#174e54}
 @media(min-width:761px){.prompt-panel>header{padding-left:44px;padding-right:0}.prompt-panel>header .prompt-minimize{left:0;right:auto}}
 .l12-prompt-overlay.initiative .prompt-panel{width:min(480px,calc(100vw - 32px));padding:24px}.l12-prompt-overlay.initiative .prompt-choices{display:grid;grid-template-columns:1fr 1fr;min-height:112px;align-items:stretch}.l12-prompt-overlay.initiative .prompt-choices>button{width:100%;max-width:none;min-height:92px;border:2px solid #eeeadf;background:#121718;color:#fff;font-size:max(18px,var(--l12-board-copy,13px))}.l12-prompt-overlay.initiative .prompt-choices>button:hover,.l12-prompt-overlay.initiative .prompt-choices>button.selected{border-color:#7de1e7;background:#1b6f77;color:#fff}
-.prompt-panel.has-card-choices{width:min(920px,calc(100vw - 36px))}.prompt-card-strip{display:flex;min-width:0;max-width:100%;flex-wrap:nowrap;align-items:flex-start;justify-content:flex-start;gap:8px;padding:10px 3px;overflow-x:auto;overflow-y:hidden;scrollbar-color:#65706d #111516;scrollbar-width:thin}.prompt-choices.prompt-card-strip{max-height:none}.featured-card-strip{justify-content:center;margin:2px auto}
+.prompt-panel.has-card-choices{width:min(920px,calc(100vw - 36px))}.prompt-card-strip{display:flex;min-width:0;max-width:100%;flex-wrap:wrap;align-items:flex-start;justify-content:flex-start;gap:8px;padding:10px 3px;overflow-x:visible;overflow-y:hidden;scrollbar-color:#65706d #111516;scrollbar-width:thin}
+/* User decision 2026-12-03: a multi-card dialog (e.g. 花魁的馈赠) must show six cards
+   in one row without sideways scrolling; the card art may shrink to make that fit.
+   Above six the strip wraps to a second row instead of scrolling. */
+/* The candidate width is driven by --l12-dialog-card-w through a contract-owned
+   !important rule, so six-per-row is achieved by resizing the variable rather than by
+   fighting that rule: the strip divides its own width into six equal tracks. */
+.prompt-card-strip{--l12-dialog-card-w:calc((100% - 40px) / 6)}
+.prompt-card-strip :deep(.prompt-card-candidate .l12-card-image){width:calc(var(--l12-dialog-card-w) - 10px);height:auto;aspect-ratio:96 / 134}
+/* Six cards across leaves each card about 70-80px wide, so the name has to shrink with
+   the art or it wraps into an unreadable two-line block. */
+.prompt-card-strip :deep(.prompt-card-candidate__name){height:auto;min-height:0;font-size:11px;line-height:1.25}
+.prompt-card-strip :deep(.prompt-card-candidate__state){font-size:11px}.prompt-choices.prompt-card-strip{max-height:none}.featured-card-strip{justify-content:center;margin:2px auto}
 .prompt-choices.effect-option-list{display:grid;max-width:100%;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));align-items:stretch;gap:8px;margin:10px auto 4px;padding:2px 1px 2px;overflow:visible}.prompt-choices.effect-option-list>button{width:100%;min-width:0;max-width:none;min-height:54px;padding:10px 16px;border:2px solid #d9d8cf;background:#101516;color:#fff;font-size:var(--l12-board-copy,13px);font-weight:900;line-height:1.55;text-align:left;white-space:normal}.prompt-choices.effect-option-list>button:hover,.prompt-choices.effect-option-list>button.selected{border-color:#70d7df;background:#174e54;color:#fff}
 .prompt-choices.effect-option-list>button{position:relative}.trigger-order-hint{position:absolute;left:4px;top:4px;display:block;margin:0;padding:2px 5px;border:1px solid #f2d56d;background:#241b07;color:#ffe78d;font-size:var(--l12-board-micro,9px);font-weight:900;line-height:1.2}
 .prompt-choices>button.decline-action,.prompt-action-footer>button.decline-action{box-sizing:border-box;min-width:112px!important;min-height:44px!important;padding:9px 16px!important;font-size:var(--l12-board-copy,13px)!important;line-height:1.35}

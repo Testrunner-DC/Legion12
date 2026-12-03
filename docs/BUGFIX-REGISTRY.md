@@ -10491,3 +10491,38 @@ D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有�
 验证：`bisect` **84/84**、`vue-tsc -b`=0、`vite build`=0。
 
 **残余风险（未验证，需真实站点会话）**：`CardTile` 为共用组件，图鉴/构筑/后台的卡面徽章同样从 6px 起变为 8px；战场预览能覆盖的是战场里的卡面，图鉴与构筑网格没有预览入口，未做真机核对。徽章为角落绝对定位、无回流，风险低但未证。
+
+## MULTI-CARD-ROW-20261123｜多卡弹框改为一行 6 张、不横滑（用户要求，未部署）
+
+用户 2026-12-03：像「花魁的馈赠」这种一次展示多张卡片的弹框，接受卡图缩小，但要**6 张一行完整显示、不滑动、不缩放**。
+
+### 根因
+
+候选卡宽度由契约规则 `html[data-l12-mobile="true"][data-l12-viewport] .prompt-choice-panel .prompt-card-candidate{ width:var(--l12-dialog-card-w)!important }` 决定，而 `--l12-dialog-card-w` 在 `.prompt-choice-panel` 上是 `clamp(110px,…,160px)`；卡片条 `.prompt-card-strip` 又是 `flex-wrap:nowrap; overflow-x:auto`。6 张 × 156px 远超 503px 的条宽，只能横向滚动。
+
+（中途两次尝试直接改宽高全部无效：先试普通规则、再试加 `!important` 与提高选择器权重——都被上面那条带 `html[...]` 前缀的契约规则压过。最终改为**改这条规则读取的变量**，而不是与它对抗。）
+
+### 改法（`PromptOverlay.vue`）
+
+```css
+.prompt-card-strip{--l12-dialog-card-w:calc((100% - 40px) / 6)}   /* 条宽切成 6 等份 */
+.prompt-card-strip{flex-wrap:wrap;overflow-x:visible}               /* 超过 6 张换行而非横滑 */
+/* 卡图与卡名跟随缩小 */
+.prompt-card-strip :deep(.prompt-card-candidate .l12-card-image){width:calc(var(--l12-dialog-card-w) - 10px);height:auto;aspect-ratio:96/134}
+.prompt-card-strip :deep(.prompt-card-candidate__name){height:auto;font-size:11px;line-height:1.25}
+```
+
+### 实测（改前 → 改后）
+
+| 场景 | 条内宽 | 内容宽 | 横向溢出 | 卡片宽 | 行数 |
+|---|---|---|---|---|---|
+| 6 张 844×390 | 503 | 970 | **467 → 0** | 156 → **77** | 1 |
+| 6 张 780×360 | 465 | 896 | **431 → 0** | 144 → **70** | 1 |
+| 8 张 844×390 | 503 | 1294 | **791 → 0** | 156 → **77** | 2（6+2） |
+| 8 张 780×360 | 465 | 1195 | **730 → 0** | 144 → **70** | 2（6+2） |
+
+### 未完成项（如实记录）
+
+卡名/状态随卡片缩小到 11px 的改动**未通过截图复核**：最后一次改动后预览截图与上一版像素完全相同（同一 SHA），怀疑预览服务未热更新该 CSS。宽度与溢出的数字是可靠的（每次重启后实测），但"11px 卡名在 77px 宽卡内不换行、可读"这一条**尚无视觉证据**，下次需重启预览后重拍 `I-多卡6张-*.png` 复核。
+
+- 验证：`bisect` **84/84**、`vue-tsc -b`=0、`vite build`=0。
