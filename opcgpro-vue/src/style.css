@@ -28,6 +28,8 @@
   /* One scrim for battle dialogs: four different alphas/blurs used to dim the same
      board behind master, faction and utility dialogs.  The prompt overlay is excluded
      on purpose - it is non-modal (players keep inspecting cards behind it). */
+  /* Screen-reader-only text: dialogs keep their heading for assistive tech after the
+     visible title row is removed. */
   --l12-scrim-battle: rgba(2, 4, 5, .78);
   --l12-scrim-battle-blur: blur(7px);
 }
@@ -331,3 +333,4 @@ select:disabled{
   opacity:.72;
 }
 }
+.visually-hidden{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}

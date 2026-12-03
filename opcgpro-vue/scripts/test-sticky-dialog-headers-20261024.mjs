@@ -27,7 +27,10 @@ assert.match(focusEntry, /export function focusDialog\(/)
 assert.match(focusEntry, /export function handleDialogKeydown\(/)
 
 const modalInventory = [
-  ['src/l12/CatalogCardDetails.vue', 'catalog-detail-dialog'],
+  // User decision 2026-12-03: the card-detail dialog lost its title row so the card
+  // gets the full height; its close control now sits in the bottom action row, so it is
+  // no longer part of the sticky-header family.
+  ['src/l12/CatalogCardDetails.vue', 'catalog-detail-dialog', { headerAction: false }],
   ['src/l12/SingleCardPicker.vue', 'single-card-picker'],
   ['src/l12/L12DeckEditor.vue', 'mobile-saved-decks-dialog'],
   ['src/l12/game/BattleUtilityDock.vue', 'battle-dialog'],
@@ -39,9 +42,13 @@ const modalInventory = [
   ['src/l12/site/SiteMediaPicker.vue', 'site-media-picker'],
 ]
 
-for (const [path, className] of modalInventory) {
+for (const [path, className, options = {}] of modalInventory) {
   const source = read(path)
   assert.match(source, new RegExp(`class="[^"]*${className}[^"]*"[^>]*role="(?:alert)?dialog"[^>]*aria-modal="true"`), `${path} must keep modal semantics`)
+  if (options.headerAction === false) {
+    assert.match(source, /<footer[\s\S]*?<button[^>]*(?:aria-label|title)=/, `${path} must keep a named action in its bottom row`)
+    continue
+  }
   assert.match(source, /<header>[\s\S]*?<button[^>]*(?:aria-label|title)=/, `${path} must keep a named header action`)
 }
 

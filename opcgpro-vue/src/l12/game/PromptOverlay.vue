@@ -1466,7 +1466,7 @@ function kindLabel() {
 /* The title row is gone (its heading stays for screen readers only), so the panel's
    first row is the prompt body and the minimize sits at the end of the action row. */
 .prompt-choice-panel > header{display:none}
-.prompt-action-footer .prompt-minimize--footer{position:static!important;inset:auto!important;flex:0 0 auto;box-sizing:border-box;width:44px!important;min-width:44px!important;max-width:44px!important;height:44px!important;min-height:44px!important;max-height:44px!important;margin:0 0 0 auto;padding:0;border:1px solid #4a5552;background:#141a1b;color:#d9d8cf;font-size:17px;font-weight:900;line-height:1}
+.prompt-action-footer .prompt-minimize--footer{order:1;position:static!important;inset:auto!important;flex:0 0 auto;box-sizing:border-box;width:44px!important;min-width:44px!important;max-width:44px!important;height:44px!important;min-height:44px!important;max-height:44px!important;margin:0 0 0 auto;padding:0;border:1px solid #4a5552;background:#141a1b;color:#d9d8cf;font-size:17px;font-weight:900;line-height:1}
 /* The whole card — art, name and state — must fit the dialog without vertical
    scrolling; only sideways scrolling is allowed.  The art is therefore sized from the
    viewport height so the card column always ends above the footer. */
