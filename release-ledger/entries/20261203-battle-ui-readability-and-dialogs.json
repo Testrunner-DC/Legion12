@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "id": "20261203-battle-ui-readability-and-dialogs",
+  "date": "2026-12-03",
+  "audience": "players",
+  "title": "对战界面可读性与弹框改版",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "效果提示全面中文化并统一用语：不再出现 challenge、trigger 这类英文枚举，「跳过」统一叫「不发动」，对战界面统一称「对方」。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/promptVocabulary.ts",
+        "opcgpro-vue/src/l12/game/PromptOverlay.vue",
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/scripts/check-l12-prompt-labels.mjs"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "「发动 / 不发动」这类二选一不再弹整屏窗口：只要效果来源还在场上、没有被动画占用、文字不超过两行，就直接在战场底部出现确认条，一边看场面一边决定。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/effectDecisionInline.ts",
+        "opcgpro-vue/src/l12/game/PromptOverlay.vue",
+        "opcgpro-vue/scripts/check-effect-decision-inline.mjs"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "一次展示多张候选卡的弹框（如花魁的馈赠）现在固定一行 6 张、整张卡连卡名一起显示，不需要上下滑动；超过 6 张改为左右滑动。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/PromptOverlay.vue",
+        "opcgpro-vue/src/l12/game/PromptCardCandidate.vue"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "弹框去掉顶部标题行，最小化与关闭按钮移到底部操作行、最小化固定右下角（效果确认、卡牌详情、墓地、对局工具、牌库快照、单卡选择器、阵营效果）。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/PromptOverlay.vue",
+        "opcgpro-vue/src/l12/CatalogCardDetails.vue",
+        "opcgpro-vue/src/l12/game/GraveyardOverlay.vue",
+        "opcgpro-vue/src/l12/game/PlayerMat.vue",
+        "opcgpro-vue/src/l12/game/BattleUtilityDock.vue",
+        "opcgpro-vue/src/l12/SingleCardPicker.vue",
+        "opcgpro-vue/src/l12/site/DeckSnapshotViewer.vue"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "手机横屏字号整体上调：阵营效果、士气、主宰名、对方额外区等原本 7–9px 的标签提到 10–11px，卡面徽章提到 8px；提示正文 13px、标题 15px 封顶，不再被放大到 16–17px。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.mobile.css",
+        "opcgpro-vue/src/l12/game/MobileBattleDock.css",
+        "opcgpro-vue/src/l12/CardTile.vue"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "手机端双方信息盒精简为只显示对方 ID、段位和在线状态，把位置让给棋盘。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/BattlePlayerIdentity.vue",
+        "opcgpro-vue/src/l12/game/GameBoard.vue"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "桌面端新增只读的结算顺序条，可以看到堆叠里还剩哪几张效果、由谁控制，不用翻对局记录。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/BattleStackBar.vue",
+        "opcgpro-vue/src/l12/game/GameBoard.vue"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "修复手机端抽屉式弹层打不开/关不掉、层级被页面压住、提示头部出现横向滚动条、战斗分隔符显示成乱码等问题；界面遮罩统一为两档深浅。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/mobileViewport.css",
+        "opcgpro-vue/src/style.css"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "同一批改动还覆盖了若干共享组件与站内弹框的样式统一（遮罩深浅、控件尺寸、无障碍名称、焦点归还），玩家侧表现为观感与操作一致，不改变规则或数值。",
+      "paths": [
+        "opcgpro-vue/src/l12/**"
+      ]
+    }
+  ]
+}
