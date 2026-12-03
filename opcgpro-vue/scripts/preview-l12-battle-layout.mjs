@@ -139,11 +139,16 @@ if(params.has('option-fixture')){
 }
 if(params.has('binary-effect-fixture')){
  const source=l12State.game.players[0].field.flat().filter(Boolean)[0]
+ const goneSource=params.has('binary-effect-left')
+ const longText=params.has('binary-effect-long')
+ const effectText=longText
+  ?('本回合该军团兵力 +2000；若该军团在本回合内被对方的军团进攻击破，则改为在我的下一回合开始时抽两张牌，并将其中一张手牌放回牌库顶部或底部，此效果每回合只能发动一次且不会触发其它效果。')
+  :'本回合该军团兵力 +2000。'
  l12State.game.prompts=[{promptId:'fixture-binary-effect',playerIndex:0,kind:'option',
   text:source?('〈'+source.name+'〉发动？'):'发动？',validChoices:['yes','no'],minChoose:1,maxChoose:1,
   choiceLabels:{yes:'发动',no:'不发动'},
-  sourceInstanceId:source?source.instanceId:'',sourceCardId:source?source.cardId:'',
-  data:{uiPattern:'effect-decision',sourceName:source?source.name:'测试来源',effectText:'本回合该军团兵力 +2000。'}}]
+  sourceInstanceId:(source&&!goneSource)?source.instanceId:'fixture-absent-source',sourceCardId:source?source.cardId:'',
+  data:{uiPattern:'effect-decision',sourceName:source?source.name:'测试来源',effectText}}]
 }
 if(params.has('opponent-confirm-fixture')){
  const choices=['yes','refuse']

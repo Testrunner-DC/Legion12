@@ -10075,3 +10075,21 @@
 - 实测（844×390、`canvas=1`、`binary-effect-fixture=1`）：面板 **560×150**、y=139（贴底），按钮「发动」266×44、「不发动」266×44 **文字完整可见**；非二元场景（`effect=cost2`）判定 false、仍为居中模态。
 - 验证：`vite build`=0；契约（81 项）待本批提交前一并执行。
 - 回滚：移除根节点 `inline-confirm` 类绑定与 `mobileViewport.css` 中该状态的两段规则即可。
+
+## BATTLE-D1-FALLBACKS-20261123｜三条回落条件的真机验证（未部署）
+
+夹具新增两个变体（`preview-l12-battle-layout.mjs`）：
+- `binary-effect-left=1`：`sourceInstanceId` 指向不存在的实例（模拟来源卡已离场）
+- `binary-effect-long=1`：效果文本换成 3 行以上的长句
+
+实测（844×390、`canvas=1`，浏览器直读 `data-inline-confirm` 与面板高度）：
+
+| 场景 | 判定 | 面板高度 | 结论 |
+|---|---|---|---|
+| 来源在场 + 短文本（`binary-effect-fixture=1`） | `true` | **150**（底部条） | 正确内联 |
+| 来源已离场（+`binary-effect-left=1`） | `false` | **320**（居中模态） | 正确回落 |
+| 文本超两行（+`binary-effect-long=1`） | `false` | **320**（居中模态） | 正确回落 |
+
+至此 D1 的四条判定（非二元 / 来源离场 / 来源忙 / 长文本）全部有可复现场景：前两条已在真实渲染中验证，`source-busy` 由单元断言覆盖（夹具无法构造动画占用态）。
+
+- 注意：夹具 entry 在 Vite 插件启动时一次性生成，改夹具后**必须重启预览服务**才会生效（本轮先误测出三个 `true`，重启后才是上述正确结果）。
