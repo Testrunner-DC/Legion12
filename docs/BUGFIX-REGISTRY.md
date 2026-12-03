@@ -10273,3 +10273,21 @@ D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有�
 - 实测（844×390）：阵营弹框计算值 `backgroundColor: rgba(2,4,5,0.78)`、`backdropFilter: blur(7px)`，符合 token。
 - 验证：`bisect` 81/81、`vite build`=0。
 - 未处理：站点（非战场）弹框的 10 种取值保留现状——它们分属阅读页、直播页、后台等不同场景，是否需要统一属视觉取定，先记录不改。
+
+## GUARDS-20261123｜三个站点级审计转为常驻守卫（未部署）
+
+- `check-dialog-keyboard.mjs`：把"弹框必须有键盘出口"变成守卫，并内置 **6 条显式例外白名单**（好友请求/挑战通知、处罚告知、赛季结算、强制改名闸门、教学引导），每条附理由。**新增违规会失败，例外被修好而未删除也会失败**（防止白名单变成永久豁免）。
+- `check-touch-targets.mjs`：交互控件 `height|min-height < 32px` 即失败。判定用最后一个复合选择器（真正接收点击的元素），排除装饰（icon/dot/chart/carousel 等）与视觉隐藏标签（`clip:rect`）。
+- `audit-small-fonts.mjs` 保持为报告工具，不入门禁（字号需按容器余量人工判断，见上一条测量结论）。
+- 两个守卫已接入 `npm run check:ui-contracts`，契约脚本总数 **81 → 83**。
+
+### 守卫上线时顺手修掉的真实越界
+
+| 位置 | 原值 | 现值 |
+|---|---|---|
+| `MobileBattleDock.css` `.combat-decision-minimize` | 24px | **32px** |
+| `MobileBattleDock.css` `.game-over>.game-over-minimize` | 30px | **32px** |
+| `L12DeckEditor.vue` 紧凑态 `.workspace-tabs button` | 30px | **32px** |
+| `GameBoard.mobile.css` 左栏 `.mobile-card-inspector-handle` | 22px | **32px** |
+
+- 验证：`bisect` **83/83**、`vue-tsc -b`=0、`vite build`=0。

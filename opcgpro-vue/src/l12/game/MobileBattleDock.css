@@ -178,7 +178,7 @@ html[data-l12-mobile=true] {
 #l12-landscape-teleports .mobile-battle-dock .combat-versus em { font-size:12px; }
 #l12-landscape-teleports .mobile-battle-dock .combat-decision-minimize {
   position:static !important; inset:auto !important; display:block; flex:none;
-  width:100%; min-height:24px; height:24px; margin:0 0 4px; padding:0;
+  width:100%; min-height:32px; height:32px; margin:0 0 4px; padding:0;
   order:-1; pointer-events:auto !important;
 }
 #l12-landscape-teleports .mobile-battle-dock__primary .combat-resolution-panel {
@@ -258,7 +258,7 @@ html[data-l12-mobile=true] #l12-landscape-teleports .game-over>.ranked-result st
 html[data-l12-mobile=true] #l12-landscape-teleports .game-over>.ranked-result details{width:100%;text-align:center}
 html[data-l12-mobile=true] #l12-landscape-teleports .game-over>.ranked-result details span{display:block;text-align:center}
 html[data-l12-mobile=true] #l12-landscape-teleports .game-over>button{min-height:32px;margin:0 auto;padding:5px 18px;font-size:12px}
-html[data-l12-mobile=true] #l12-landscape-teleports .game-over>.game-over-minimize{position:absolute;top:8px;right:8px;display:block;width:34px;min-width:34px;height:30px;margin:0;padding:0}
+html[data-l12-mobile=true] #l12-landscape-teleports .game-over>.game-over-minimize{position:absolute;top:8px;right:8px;display:block;width:34px;min-width:34px;height:32px;margin:0;padding:0}
 html[data-l12-mobile=true] #l12-landscape-teleports .game-over-restore{position:fixed;z-index:2147483604;left:96px;bottom:74px;display:block;min-height:32px;padding:4px 9px;border:1px solid #d6bd69;background:#403714;color:#fff;font-size:10px;font-weight:900}
 html[data-l12-mobile=true] #l12-landscape-teleports :is(.gm-panel,.game-over,.battle-settings-mask,.bug-feedback-mask) { z-index:2147483620; }
 

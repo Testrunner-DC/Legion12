@@ -681,7 +681,7 @@
 
 /* The drawer tab is the first item in the entire disaster rail: above opponent
    extras, session disasters and the current-disaster card. */
-.mobile-landscape-board .left-rail > .mobile-card-inspector-handle { position: relative; z-index: 2147483603; display: block; width: 100%; min-height: 22px; flex: 0 0 22px; padding: 3px 4px; overflow: hidden; border: 1px solid #668a86; background: #111b1c; box-shadow: 0 2px 6px rgba(0,0,0,.45); color: #e8f1ed; font-size: 9px; font-weight: 900; line-height: 1; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.mobile-landscape-board .left-rail > .mobile-card-inspector-handle { position: relative; z-index: 2147483603; display: block; width: 100%; min-height: 32px; flex: 0 0 32px; padding: 3px 4px; overflow: hidden; border: 1px solid #668a86; background: #111b1c; box-shadow: 0 2px 6px rgba(0,0,0,.45); color: #e8f1ed; font-size: 9px; font-weight: 900; line-height: 1; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 .mobile-landscape-board .left-rail > .mobile-card-inspector-handle.open { border-color: #d0c480; background: #2d2a16; }
 :global(.mobile-card-inspector-handle-global) {
   position:fixed !important;
