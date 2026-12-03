@@ -648,7 +648,7 @@ onBeforeUnmount(() => {
     </section>
 
     <div v-if="detail" class="mask" @click.self="detailId=null"><section class="detail">
-      <header><div><small>{{ detail.code }} · v{{ detail.version }}</small><h2>{{ detail.name }}</h2></div><button @click="detailId=null">×</button></header>
+      <header><div><small>{{ detail.code }} · v{{ detail.version }}</small><h2>{{ detail.name }}</h2></div><button aria-label="关闭" @click="detailId=null">×</button></header>
       <section v-if="canEditSchedule(detail)" class="schedule-panel" data-tournament-schedule>
         <b>赛前调整</b>
         <p>人数上限与瑞士轮数在开赛前可调整；建议值按当前报到（否则报名）人数计算。</p>

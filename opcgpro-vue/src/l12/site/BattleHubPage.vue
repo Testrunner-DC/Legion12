@@ -753,7 +753,7 @@ async function copyRoomCode() {
       </div>
       <div v-if="rankedRulesOpen" class="ranked-rules-backdrop" @click.self="rankedRulesOpen = false">
         <section class="ranked-rules-modal ui-state-scope" role="dialog" aria-modal="true" aria-label="排位规则">
-          <header><div><small>RANKED RULES</small><h2>排位规则</h2><p>{{ operationsPolicy?.season.name || '当前赛季' }}</p></div><button type="button" @click="rankedRulesOpen = false">×</button></header>
+          <header><div><small>RANKED RULES</small><h2>排位规则</h2><p>{{ operationsPolicy?.season.name || '当前赛季' }}</p></div><button type="button" aria-label="关闭" @click="rankedRulesOpen = false">×</button></header>
           <div class="ranked-rules-scroll">
             <article><h3>七曜值</h3><p>完成 {{ ranked?.config.placementMatches || 5 }} 场定级赛后进入段位。胜负结算只显示自己的七曜值与段位变化；连胜、对手强度、段位保护与分差修正均由服务器权威计算。</p></article>
             <article><h3>赛季持续周期</h3><p>{{ formatSeasonPeriod() }}</p></article>

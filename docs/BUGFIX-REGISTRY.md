@@ -10370,3 +10370,13 @@ D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有�
 - `GameBoard.vue`：在 `closeCompactDrawers()` 的同一关闭路径里归还焦点——一处改动覆盖对局记录、士气选择、内联提示三个场面抽屉；打开时机由既有 `watch([mobileRecordOpen, mobileMoralePickerOpen, inlinePromptInfoOpen])` 记录。
 - 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` 83/83。
 - 焦点归还：**真实缺口清零**（本会话新增 15 处、原本已有 7 处、契约约束 1 处、调用方负责 1 处）。
+
+## A11Y-ICON-BUTTONS-20261123｜图标按钮可访问名（新增守卫，未部署）
+
+- 新增审计：扫描 `src/l12/**/*.vue` 中**内容仅为符号**（`×`、`—`、`+`、`‹`、`›`、`←`、`→`、`◆` 等）且**没有 `aria-label` / `title`** 的 `<button>`。
+- 命中 **8 处**，全部补上 `aria-label="关闭"`：
+  - `AdminAccountsPage`、`AdminTournamentWorkbench`、`ArticleDocumentEditor`（×2）、`BattleHubPage`、`DeckLibraryPage`（×2）、`PublicDeckDetailPage`
+- 转为常驻守卫 `check-icon-buttons.mjs` 并接入 `check:ui-contracts`（**83 → 84**）。
+- 验证：守卫全绿、`bisect` **84/84**、`vue-tsc -b`=0、`vite build`=0。
+
+说明：这 8 个按钮对鼠标用户毫无问题，但对读屏与语音控制是**无名按钮**——属于此前审计完全没覆盖的维度，且成本极低，因此顺手做成守卫。
