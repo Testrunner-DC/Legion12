@@ -10040,3 +10040,14 @@
 - 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0。
 - 本步只落地"判定规则"，**渲染切换（确认条）尚未接**；下一步在 `PromptOverlay` 用该函数决定出口，并保证三条回落条件各有一个可复现场景。
 - 回滚：删除该模块与对应契约脚本、移除 `package.json` 中的接入即可。
+
+## BATTLE-D1-INLINE-2A-20261123｜提示组件发布二元决策的内联判定结果（未部署）
+
+承 `0c31aa52`（判定规则）。本步只**发布判定结果、不改布局**，用于在真实对局状态下验证判定是否正确。
+
+- `PromptOverlay.vue`：新增 `sourceBusy` prop；新增 `inlineConfirmFacts`（二元 / 来源卡是否仍在场 / 来源是否被动画占用 / 文本估算行数）与 `inlineConfirm`；浮层根节点输出 `data-inline-confirm="true|false"`。
+- `scripts/test-response-prompt-visibility-20261028.mjs`：该契约以自建上下文编译提示模板，模板新增绑定后需同步补 `inlineConfirm: false`（否则报 not defined on instance）。
+- 排查工具：新增 `bisect` 脚本（把 `check:ui-contracts` 的 81 个脚本逐个跑、首个非零即停并打印脚本名），本次正是靠它直接点名 `test-response-prompt-visibility-20261028.mjs`，**纠正了上一轮"哈希契约阻塞"的错误归因**。
+- 验证：81/81 契约脚本全过（`bisect` done at 81/81）、`vite build`=0；浏览器实测 `effect=cost2` 的根节点 `data-inline-confirm="false"`——该夹具是"两种费用二选一"，不是发动/不发动，判定为 false 属**正确**行为。
+- 未做：真正的"发动/不发动"场景在夹具中不存在，`true` 分支目前由 `check-effect-decision-inline.mjs` 的单元断言覆盖；渲染切换（确认条）仍待实施。
+- 回滚：移除 `sourceBusy` prop、两个 computed 与根节点属性，并回退该契约脚本的 `inlineConfirm: false`。

@@ -7,6 +7,7 @@ import type { Card, DisasterCardView, GameState, Prompt } from '../types'
 import { isHorizontalCardType } from '../cardPresentation'
 import { getFactionPresentation } from '../factionPresentation'
 import { handleDialogKeydown } from '../site/bugFeedbackEntry'
+import { canInlineConfirm } from './effectDecisionInline'
 import { l12AnimationDuration } from '../audioPreferences'
 import { gameAction, l12State, sandboxAction } from '../net'
 import CardImage from '../CardImage.vue'
@@ -28,8 +29,9 @@ const props = withDefaults(defineProps<{
   readOnly?: boolean
   inspectorVisible?: boolean
   mobileLayout?: boolean
+  sourceBusy?: boolean
   passiveWaitTarget?: HTMLElement | null
-}>(), { mulliganSelectedIds: () => [], busy: false, suppressDefenseWait: false, readOnly: false, inspectorVisible: false })
+}>(), { mulliganSelectedIds: () => [], busy: false, suppressDefenseWait: false, readOnly: false, inspectorVisible: false, sourceBusy: false })
 const emit = defineEmits<{
   mulliganToggle: [id: string]
   mulliganConfirm: []
@@ -80,6 +82,22 @@ const passiveWaiting = computed(() => Boolean(!prompt.value && !isDisasterPrepar
 const isPreparation = computed(() => isDisasterPreparation.value || ['initiative', 'disaster-ban', 'disaster-pick', 'disaster-reveal', 'mulligan'].includes(displayKind.value))
 const isInitiative = computed(() => displayKind.value === 'initiative')
 const isDisasterChoice = computed(() => ['disaster-ban', 'disaster-pick'].includes(prompt.value?.kind ?? ''))
+// D1 step 2a: publish the inline-confirm verdict so the rendering switch can be
+// validated against real game state before it takes over the layout.
+const inlineConfirmFacts = computed(() => {
+  const current = prompt.value
+  const sourceId = current?.sourceInstanceId ?? ''
+  const sourceOnField = Boolean(sourceId) && props.game.players.some(player =>
+    player.field.some(row => row.some(card => card?.instanceId === sourceId)))
+  const text = current?.data?.effectText?.trim() || current?.text || ''
+  return {
+    binary: isPureEffectDecision.value,
+    sourceOnField,
+    sourceBusy: Boolean(props.sourceBusy),
+    estimatedLines: Math.max(1, Math.ceil(text.length / 42)),
+  }
+})
+const inlineConfirm = computed(() => canInlineConfirm(inlineConfirmFacts.value))
 const visible = computed(() => Boolean(prompt.value || waitingPrompt.value || waitingDefense.value
   || props.game.phase === 'Initiative' || isMulliganPhase.value || isDisasterPreparation.value))
 const selected = ref<string[]>([])
@@ -1097,7 +1115,7 @@ function kindLabel() {
     </Transition>
   </Teleport>
   <Teleport :to="mobileLayout && minimized && mobileDock?.context && !passiveWaiting ? mobileDock.context : passiveWaiting && passiveWaitTarget ? passiveWaitTarget : landscapeTeleportTarget()">
-    <div v-if="visible" class="l12-prompt-overlay" :data-tutorial-prompt-id="prompt?.promptId" :data-tutorial-prompt-kind="prompt?.kind"
+    <div v-if="visible" class="l12-prompt-overlay" :data-tutorial-prompt-id="prompt?.promptId" :data-inline-confirm="inlineConfirm ? 'true' : 'false'" :data-tutorial-prompt-kind="prompt?.kind"
       @scroll.capture="onCardStripScroll" @wheel="onCardStripWheel"
       @pointerdown="onCardStripPointerDown" @pointermove="onCardStripPointerMove" @pointerup="endCardStripPointer" @pointercancel="endCardStripPointer"
       :class="{ preparation: isPreparation, initiative: isInitiative, 'disaster-choice': isDisasterChoice, 'information-confirm': isInfoConfirm, waiting: !isInitiative && (waitingPrompt || (isMulliganPhase && !isMulligan)), 'passive-waiting': passiveWaiting, minimized: minimized && !passiveWaiting, 'inspector-active': inspectorVisible || reservePlacementDetailSpace || reserveMulliganDetailSpace, 'mobile-safe-overlay': mobileLayout && !passiveWaiting }">
