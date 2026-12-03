@@ -9927,3 +9927,17 @@
 - BUI-033（**未修**）：面板右上角的滚动条箭头仍在。实测 `.prompt-panel` 的 `scrollHeight 318 == clientHeight 318`（无溢出），且已对该选择器加 `scrollbar-width:none` 与 `::-webkit-scrollbar{display:none}`，仍可见 → 箭头属于**其它滚动宿主**或非标准的伪元素实现，需下一批定位真实宿主后再改。
 - 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0；代理浏览器实测：`header small` 已不存在（display: absent），面板尺寸 320/318 未变。
 - 回滚：恢复小字条件、间距原值、删除两条滚动条规则，并还原 check-ui-contracts 的旧断言。
+
+## BATTLE-UI-MOBILE-SCALE-20261123｜移动端字号/触控阶梯与断点收敛（未部署）
+
+- 背景：用户指出移动端"字体、外框大小不均衡（有些过大有些过小）"。实测确认存在三套互不相干的字号来源：画布令牌 `--l12-board-copy`（移动端固定 12px）、浮层内固定 px（记录抽屉标题 15 / 按钮 11）、以及 `clamp(vh × 系数)` 的随窗口浮动字号（最低 8px）。
+- 改动（`GameBoard.mobile.css`）：
+  - `font-size:clamp(8px, vh*.023, 10px)` → `clamp(10px, vh*.026, 11px)`：删除 8px 不可读下限。
+  - `.mobile-record-overlay button`：`min-height 30px → 32px`、`font-size 11px → 12px`：对齐"触控 ≥32px、正文 ≥12px"的移动端阶梯。
+- 断点收敛（物理 → 逻辑视口）：
+  - `.mobile-card-inspector`：`clamp(280px, 38vw, 340px)` → `clamp(280px, var(--l12-viewport-width) * .38, 340px)`。
+  - 卡牌详情列宽：`min(250px, 34vw)` → `min(250px, var(--l12-viewport-width) * .34)`。
+  - 其余 `100vw/100vh` 经核查均为 `var(--l12-viewport-*, …)` 的**回退值**，不需改动（推翻了审计中对 BUI-013 的过度估计）。
+- **BUI-033 仍未定位（如实登记）**：面板右上那对三角不是滚动条——实测 `.prompt-panel` 的自定义滚动条规则加了也无变化、`elementFromPoint` 命中面板本身、PromptOverlay 内既无 `::-webkit-scrollbar` 也无箭头伪元素。已把无效的 CSS 撤回（不留死代码），下一批用"逐层关闭 overflow + 伪元素枚举"继续定位。
+- 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0；代理浏览器：提示标题重复已消失（`header small: absent`），面板尺寸不变，无横向溢出。
+- 回滚：恢复三处字号/尺寸原值与两处 `vw` 写法即可。

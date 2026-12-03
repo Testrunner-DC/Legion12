@@ -259,7 +259,7 @@
 }
 .mobile-record-overlay header { padding: 0 0 7px; }
 .mobile-record-overlay h2 { font-size: 15px; }
-.mobile-record-overlay button { min-width: 62px; min-height: 30px; font-size: 11px; }
+.mobile-record-overlay button { min-width: 62px; min-height: 32px; font-size: 12px; }
 .mobile-record-overlay :deep(.event-list) { padding: 7px 1px; }
 .mobile-morale-overlay {
   width: min(420px, calc(var(--l12-viewport-width, 100vw) - 220px));
@@ -510,7 +510,7 @@
   left: 8px;
   display: flex;
   box-sizing: border-box;
-  width: min(250px, 34vw);
+  width: min(250px, calc(var(--l12-viewport-width, 100vw) * .34));
   min-width: 210px;
   flex-direction: column;
   gap: 6px;
@@ -695,7 +695,7 @@
   border:1px solid #668a86;
   background:#111b1c;
   color:#e8f1ed;
-  font-size:clamp(8px,calc(var(--l12-viewport-height,100vh) * .023),10px);
+  font-size:clamp(10px,calc(var(--l12-viewport-height,100vh) * .026),11px);
   font-weight:900;
   line-height:1;
   text-overflow:ellipsis;
@@ -713,7 +713,7 @@
 /* The disaster-rail tab is only a handle.  The actual card drawer is an
    independent, opaque reading surface, so it never inherits the rail width. */
 .mobile-card-inspector {
-  width: min(clamp(280px, 38vw, 340px), calc(var(--l12-viewport-width, 100vw) - 16px));
+  width: min(clamp(280px, calc(var(--l12-viewport-width, 100vw) * .38), 340px), calc(var(--l12-viewport-width, 100vw) - 16px));
   max-width: calc(var(--l12-viewport-width, 100vw) - 16px);
   background: #070c0d;
   opacity: 1 !important;
