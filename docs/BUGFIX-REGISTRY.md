@@ -10026,3 +10026,17 @@
 - 已实测的替代方案均不可行：`flex:0 1 auto` 会让 body 高度归零（内容消失）、`inline-size`/去容器化会让 20 处 `cqh`（含卡高）失效。
 
 保留的部分：字号阶梯（正文 13px / 标题 15px / 按钮 13px）已单独落地（`a22a07d1`），与本次结案不冲突。
+
+## BATTLE-D1-INLINE-20261123｜二元效果决策的"战场内确认"判定规则（第 1 步，未部署）
+
+用户口径（2026-11-23，D1 选 C）：二元「发动/不发动」在有条件时降级为战场内确认条，三条回落条件写死。
+
+- 新增 `src/l12/game/effectDecisionInline.ts`：`canInlineConfirm(facts)` / `inlineDecisionBlocker(facts)`，把口径固化为可判定逻辑：
+  1. 非二元决策 → 回落（`binary`）
+  2. 来源卡已离场 → 回落（`source-left-field`）
+  3. 来源正被移区/战斗动画占用 → 回落（`source-busy`）
+  4. 效果文本预估超过 2 行 → 回落（`long-text`）
+- 新增 `scripts/check-effect-decision-inline.mjs`（7 条断言，含每条回落条件的独立用例与边界 1/2/3 行），已接入 `npm run check:ui-contracts`。
+- 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0。
+- 本步只落地"判定规则"，**渲染切换（确认条）尚未接**；下一步在 `PromptOverlay` 用该函数决定出口，并保证三条回落条件各有一个可复现场景。
+- 回滚：删除该模块与对应契约脚本、移除 `package.json` 中的接入即可。
