@@ -36,10 +36,17 @@ const dialogRoot = ref<HTMLElement | null>(null)
 // Local Escape handling: this SFC is also compiled by the admin analytics contract
 // harness with plain require(), which cannot resolve an extensionless TS import of
 // the shared dialog helper.
+const FOCUSABLE = 'button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])'
 function onDialogKeydown(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || event.defaultPrevented) return
-  event.preventDefault()
-  emit('close')
+  if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); emit('close'); return }
+  if (event.key !== 'Tab' || typeof document === 'undefined' || !dialogRoot.value) return
+  const targets = Array.from(dialogRoot.value.querySelectorAll<HTMLElement>(FOCUSABLE))
+    .filter(element => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden')
+  if (!targets.length) return
+  const first = targets[0], last = targets[targets.length - 1]
+  const active = document.activeElement as HTMLElement | null
+  if (!event.shiftKey && active === last) { event.preventDefault(); first.focus() }
+  else if (event.shiftKey && (active === first || !dialogRoot.value.contains(active))) { event.preventDefault(); last.focus() }
 }
 onMounted(() => {
   // This SFC is also mounted in a DOM-less Node contract harness.

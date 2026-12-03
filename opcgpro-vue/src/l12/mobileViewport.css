@@ -185,6 +185,7 @@ html[data-l12-mobile=true][data-l12-viewport] .prompt-choice-body {
   min-height: 0;
   flex: 1 1 auto;
   flex-direction: column;
+  justify-content: flex-start;
   gap: clamp(4px, 1cqh, 9px);
   overflow: auto;
   overscroll-behavior: contain;
@@ -533,7 +534,9 @@ html[data-l12-mobile=true][data-l12-viewport] .prompt-panel > header {
   min-height: 44px;
   max-height: min(32%, 6rem);
   padding: 0 50px 3px 0;
-  overflow: auto;
+  /* A scrolling header painted a 15px native scrollbar whose arrow buttons sat
+     right next to the minimise control.  The text ellipsises inside the clamp. */
+  overflow: hidden;
 }
 html[data-l12-mobile=true][data-l12-viewport] .prompt-panel > header > small { display: none; }
 html[data-l12-mobile=true][data-l12-viewport] .prompt-panel .effect-decision-text {

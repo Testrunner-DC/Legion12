@@ -57,7 +57,7 @@ const sharedHelperOverlays = [
 for (const overlay of sharedHelperOverlays) {
   const source = read(overlay)
   const usesHelper = /from '[^']*bugFeedbackEntry'/.test(source)
-  const usesLocalEscape = /event\.key !== 'Escape'/.test(source) && /addEventListener\('keydown'/.test(source)
+  const usesLocalEscape = /event\.key === 'Escape'|event\.key !== 'Escape'/.test(source) && /addEventListener\('keydown'/.test(source)
   check(usesHelper || usesLocalEscape, `${overlay} must handle Escape (shared helper or local listener)`)
   if (usesHelper) check(/handleDialogKeydown\(/.test(source), `${overlay} must call handleDialogKeydown`)
   check(/@keydown=|addEventListener\('keydown'/.test(source),

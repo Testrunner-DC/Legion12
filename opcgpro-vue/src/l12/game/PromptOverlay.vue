@@ -94,9 +94,23 @@ const minimized = ref(false)
 // the way, exactly like the minimise control.  The listener lives on the document
 // because the template is also mounted by the visibility contract harness, which
 // builds its own binding context and would not define a new template handler.
+const PROMPT_FOCUSABLE = 'button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])'
 function onPromptKeydown(event: KeyboardEvent) {
   if (!visible.value) return
   const panel = document.querySelector<HTMLElement>('.l12-prompt-overlay .prompt-panel')
+  if (event.key === 'Tab' && panel) {
+    // Deliberately non-modal: card inspection stays available while deciding, so
+    // the dialog only keeps Tab from escaping to the page behind it.
+    const targets = Array.from(panel.querySelectorAll<HTMLElement>(PROMPT_FOCUSABLE))
+      .filter(element => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden')
+    if (targets.length) {
+      const first = targets[0], last = targets[targets.length - 1]
+      const active = document.activeElement as HTMLElement | null
+      if (!event.shiftKey && active === last) { event.preventDefault(); first.focus() }
+      else if (event.shiftKey && (active === first || !panel.contains(active))) { event.preventDefault(); last.focus() }
+    }
+    return
+  }
   handleDialogKeydown(event, panel, () => { minimized.value = true })
 }
 const expandButton = ref<HTMLElement | null>(null)
@@ -1141,7 +1155,7 @@ function kindLabel() {
         <button v-if="!diceSettled && !openingIntroSkipped" type="button" class="initiative-skip" @click="skipOpeningIntro">跳过演出</button>
       </section>
 
-      <section v-else-if="prompt" class="prompt-panel prompt-choice-panel" :class="{ 'prompt-information-panel': true, 'has-card-choices': hasCardChoices, 'single-card-row': isSingleCardRow, 'effect-decision': isEffectDecision }" role="dialog" aria-modal="true" :aria-label="promptTitle">
+      <section v-else-if="prompt" class="prompt-panel prompt-choice-panel" :class="{ 'prompt-information-panel': true, 'has-card-choices': hasCardChoices, 'single-card-row': isSingleCardRow, 'effect-decision': isEffectDecision }" role="dialog" :aria-label="promptTitle">
         <header :class="{ 'effect-decision-header': isEffectDecision }">
           <small v-if="!isPureEffectDecision && kindLabel() !== promptTitle">{{ kindLabel() }}</small><h2>{{ promptTitle }}</h2>
           <button class="prompt-minimize" aria-label="最小化弹框" title="最小化" @click="minimizePrompt">—</button>

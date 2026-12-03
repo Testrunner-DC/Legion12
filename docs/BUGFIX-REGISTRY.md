@@ -9941,3 +9941,12 @@
 - **BUI-033 仍未定位（如实登记）**：面板右上那对三角不是滚动条——实测 `.prompt-panel` 的自定义滚动条规则加了也无变化、`elementFromPoint` 命中面板本身、PromptOverlay 内既无 `::-webkit-scrollbar` 也无箭头伪元素。已把无效的 CSS 撤回（不留死代码），下一批用"逐层关闭 overflow + 伪元素枚举"继续定位。
 - 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0；代理浏览器：提示标题重复已消失（`header small: absent`），面板尺寸不变，无横向溢出。
 - 回滚：恢复三处字号/尺寸原值与两处 `vw` 写法即可。
+
+## BATTLE-UI-PROMPT2-20261123｜提示头部滚动条根因修复 + 非排他模态（未部署）
+
+- BUI-033（**已修并实测**）：根因是移动层规则 `html[data-l12-mobile][data-l12-viewport] .prompt-panel > header { overflow: auto }`（`mobileViewport.css:530-537`），header 因此是 15px 原生滚动宿主，上下箭头正好画在最小化按钮旁。改为 `overflow: hidden`（header 本就有 `max-height` 约束）。实测：`headerScrollbar 15 → 0`、`overflowY: hidden`，截图里右上角只剩一个最小化按钮。
+- BUI-030 口径 A（**已实施**）：提示面板去掉 `aria-modal="true"`（承认非排他——玩家答题时仍需查看卡牌），保留 `role="dialog"`；`PromptOverlay` 与 `SingleCardPicker` 各补 Tab 闭合（首尾循环、焦点在弹框外时拉回），`SingleCardPicker` 沿用 `typeof document === 'undefined'` 短路以兼容无 DOM 的契约挂载。实测面板 `aria-modal` 为 null。
+- BUI-034（**未修，如实登记**）：给 `.prompt-choice-body` 加 `justify-content: flex-start` 后，实测 `footer.top - choices.bottom` 仍是 **50px**，空置来自其它结构（footer 的 `margin-top` 或 body 的固定高度），需下一批继续定位。
+- 守卫：`check-battle-compact-drawers.mjs` 的本地 Escape 识别放宽为 `event.key === 'Escape' | !== 'Escape'` 两种写法，避免把正确实现误判。
+- 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0；代理浏览器 `effect=cost2` 实测见上。
+- 回滚：恢复 header 的 `overflow:auto`、加回 `aria-modal`、移除两处 Tab 分支即可。
