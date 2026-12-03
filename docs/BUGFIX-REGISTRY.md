@@ -10219,3 +10219,11 @@ D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有�
 - 审计脚本修正两处误报：①Vue `.esc` 修饰符；②同文件内 `@keydown="handler"` 且 handler 里判断 Escape（`handleImportDialogKeydown` 这种写法此前被漏判）。
 - 缺键盘出口组件数：**16 → 8**（`GamePage` 结算、`ProfilePage` 强制改名闸门、常驻通知与教学引导经判断属**不可 Esc 关闭**，已从缺陷口径移出）。
 - 验证：`bisect` 81/81、`vue-tsc -b`=0、`vite build`=0。
+
+### 追加：锦标赛资质弹框与后台已删除账号弹框补 Escape（2026-11-23）
+
+- `TournamentHubPage.vue`：资质申请弹框补 `@keydown="handleEligibilityKeydown"`（Escape → 既有 `closeEligibilityDialog()`）。
+- `AdminAccountsPage.vue`：已删除账号弹框补 `@keydown`（Escape → `showDeleted = false`）。
+- 缺键盘出口组件数：**8 → 6**。
+- 剩余 6 个均为**按产品语义不可 Esc 关闭**：好友请求/挑战通知（持续性）、`RankedIntegrityNotice`（处罚告知）、`SeasonSummaryNotice`（赛季结算）、`ProfilePage` 强制改名闸门、`TutorialGuidanceOverlay` 教学引导。
+- 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` 81/81。

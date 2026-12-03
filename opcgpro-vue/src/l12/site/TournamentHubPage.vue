@@ -95,6 +95,9 @@ function openEligibilityDialog() {
   eligibilityDialogOpen.value = true
 }
 function closeEligibilityDialog() { eligibilityDialogOpen.value = false }
+function handleEligibilityKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') closeEligibilityDialog()
+}
 async function refreshEligibility() {
   if (!identity.value) { eligibility.value = null; return }
   try { eligibility.value = await tournamentEligibilityApi.self() } catch { eligibility.value = null }
@@ -141,7 +144,7 @@ onMounted(() => { void refreshEligibility() })
       <footer v-if="result.totalPages > 1" class="pager"><button :disabled="page <= 1" @click="page--">上一页</button><span>第 {{ page }} / {{ result.totalPages }} 页</span><button :disabled="page >= result.totalPages" @click="page++">下一页</button></footer>
     </template>
     <Teleport to="body">
-      <div v-if="eligibilityDialogOpen" class="eligibility-overlay" @click.self="closeEligibilityDialog">
+      <div v-if="eligibilityDialogOpen" class="eligibility-overlay" @click.self="closeEligibilityDialog" @keydown="handleEligibilityKeydown">
         <section class="eligibility-dialog" role="dialog" aria-modal="true" aria-label="申请赛事资质">
           <header><h2>申请赛事资质</h2><button type="button" aria-label="关闭" @click="closeEligibilityDialog">×</button></header>
           <p>创建赛事需要赛事资质。请说明办赛计划（赛制、场次与预计人数），管理员审核通过后即可创建赛事。</p>
