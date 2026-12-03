@@ -1295,9 +1295,20 @@ const supportReady = computed(() => {
 
 // The compact drawers float over the board instead of being modals, so Escape and
 // a click outside must close them: a phone player has no other way back.
+let compactDrawerOpener: HTMLElement | null = null
+watch([mobileRecordOpen, mobileMoralePickerOpen, inlinePromptInfoOpen], (open, wasOpen) => {
+  if (typeof document === 'undefined') return
+  if (open.some(Boolean) && !wasOpen.some(Boolean)) {
+    compactDrawerOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  }
+})
 function closeCompactDrawers() {
+  const opener = compactDrawerOpener
+  compactDrawerOpener = null
   if (mobileRecordOpen.value) { mobileRecordOpen.value = false; mobileRecordMinimized.value = true }
   if (mobileMoralePickerOpen.value) { mobileMoralePickerOpen.value = false; mobileMoralePickerMinimized.value = true }
+  if (typeof document === 'undefined' || !opener) return
+  requestAnimationFrame(() => { if (opener.isConnected && opener.getClientRects().length) opener.focus() })
 }
 function onCompactDrawerKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape' || event.defaultPrevented) return

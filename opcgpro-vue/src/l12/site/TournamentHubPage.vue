@@ -89,12 +89,26 @@ const eligibilityReason = ref('')
 const eligibilityBusy = ref(false)
 // 用户 2026-11-27：申请改成弹框内填写，不再长期占一栏；已获得后只在创建赛事按钮左侧标一行。
 const eligibilityDialogOpen = ref(false)
+// Focus returns to the trigger on close.  Captured at the call sites instead of a
+// top-level watch: this page's contract harness executes the script with its own context.
+let eligibilityOpener: HTMLElement | null = null
+function rememberEligibilityOpener() {
+  if (typeof document === 'undefined') return
+  eligibilityOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+}
 function openEligibilityDialog() {
   if (!identity.value || eligibility.value?.status === 'pending') return
   eligibilityReason.value = ''
+  rememberEligibilityOpener()
   eligibilityDialogOpen.value = true
 }
-function closeEligibilityDialog() { eligibilityDialogOpen.value = false }
+function closeEligibilityDialog() {
+  eligibilityDialogOpen.value = false
+  const opener = eligibilityOpener
+  eligibilityOpener = null
+  if (typeof document === 'undefined' || !opener) return
+  requestAnimationFrame(() => { if (opener.isConnected && opener.getClientRects().length) opener.focus() })
+}
 function handleEligibilityKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') closeEligibilityDialog()
 }

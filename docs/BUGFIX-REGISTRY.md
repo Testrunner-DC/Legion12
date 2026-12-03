@@ -10363,3 +10363,10 @@ D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有�
 - `DeckLibraryPage` 首次插入时把 watcher 放在 `showPublish` 声明之前触发 TDZ，已按声明顺序修正（本项目第三次同类问题）。
 - 验证：`bisect` 83/83、`vue-tsc -b`=0、`vite build`=0。
 - 焦点归还真实缺口：**5 → 2**（`TournamentHubPage`、`GameBoard` 场面内弹框）。
+
+### 追加：最后两处焦点归还（2026-11-23，焦点归还全部收口）
+
+- `TournamentHubPage.vue`：**不在顶层新增 watch**（该页契约以自建上下文执行脚本），改为在 `openEligibilityDialog()` 里记录 `document.activeElement`、在 `closeEligibilityDialog()` 里经 `requestAnimationFrame` 归还。
+- `GameBoard.vue`：在 `closeCompactDrawers()` 的同一关闭路径里归还焦点——一处改动覆盖对局记录、士气选择、内联提示三个场面抽屉；打开时机由既有 `watch([mobileRecordOpen, mobileMoralePickerOpen, inlinePromptInfoOpen])` 记录。
+- 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` 83/83。
+- 焦点归还：**真实缺口清零**（本会话新增 15 处、原本已有 7 处、契约约束 1 处、调用方负责 1 处）。
