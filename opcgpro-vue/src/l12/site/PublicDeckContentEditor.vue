@@ -27,7 +27,7 @@ let pickerReturnFocus: HTMLElement | null = null
 const pickerDialog = () => document.querySelector<HTMLElement>('.single-card-picker[aria-label="选择对方主宰"]')
 watch(matchupPickerIndex, async (index, previous) => {
   const open = index !== null
-  if (open && previous === null) pickerReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  if (open && previous === null) pickerReturnFocus = (typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null)
   emit('dialogChange', open)
   await nextTick()
   if (open) pickerDialog()?.querySelector<HTMLElement>('button[aria-label="关闭"]')?.focus({ preventScroll: true })

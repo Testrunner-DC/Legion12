@@ -59,6 +59,14 @@ const deps = {
   '../cardPresentation': importTs('cardPresentation.ts'),
   '../specialAssets': new Proxy({}, { get: () => '' }),
   '../mobileViewport': { landscapeTeleportTarget: () => 'body' },
+  // The component now shares the dialog keyboard/focus lifecycle with the rest of the board.
+  '../site/bugFeedbackEntry': {
+    captureDialogOpener: () => null,
+    restoreDialogOpener: async () => {},
+    focusDialog: () => {},
+    handleDialogKeydown: () => {},
+    visibleFocusTarget: () => null,
+  },
 }
 const module = { exports: {} }
 new Function('require', 'module', 'exports', code)(id => {

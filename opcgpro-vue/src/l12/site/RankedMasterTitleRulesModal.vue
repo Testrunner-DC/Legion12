@@ -5,7 +5,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
 function closeOnEscape(event: KeyboardEvent) { if (props.modelValue && event.key === 'Escape') emit('update:modelValue', false) }
 let opener: HTMLElement | null = null
 onMounted(() => {
-  opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  opener = (typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null)
   window.addEventListener('keydown', closeOnEscape)
 })
 onBeforeUnmount(() => {

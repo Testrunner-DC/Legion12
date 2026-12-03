@@ -11,7 +11,7 @@ let returnFocus: HTMLElement | null = null
 function keydown(event: KeyboardEvent) { if (event.key === 'Escape') { event.stopPropagation(); emit('close') } }
 onMounted(() => {
   if (props.withinPicker) {
-    returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    returnFocus = (typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null)
     closeButton.value?.focus()
   }
   window.addEventListener('keydown', keydown)

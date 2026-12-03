@@ -10700,3 +10700,19 @@ D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有�
 ### 小字改造终止（用户 2026-12-03：都不改了）
 
 剩余需要放大盒子的项（右栏「士气」标签、左栏牌堆徽章、卡面费用/兵力/天灾/关键词/状态图标）**全部不改**，保持现状。已实施的只有此前有余量的两项（主宰名 11px、对方额外区 11px）。
+
+## BUILD-CHAIN-FIXES-20261203｜完整构建链暴露的 5 个真实缺陷（未部署）
+
+check:ui-contracts（84 项）不等于 npm run build（后者跑更长的契约链）。打包前第一次跑完整构建，暴露 5 个此前被 bisect 漏掉的真实缺陷：
+
+| # | 缺陷 | 症状 | 修复 |
+|---|---|---|---|
+| 1 | GameBoard 的 onMounted 被无 DOM 契约抽取执行 | document is not defined | 该生命周期块加 typeof document 短路 |
+| 2 | BattleHubPage 的焦点归还 watcher 放在 pendingFaction 声明之前 | Cannot access pendingFaction before initialization（TDZ，第 4 次同类） | watcher 移到依赖之后 |
+| 3 | 手机道身份块改为单块后，两处契约仍要求两块 | both player identities must remain expanded / mutation anchor 缺失 | 改判为「单块对方 + compact-facts」，重写 mutation 用例 |
+| 4 | PlayerMat 新增 ../site/bugFeedbackEntry 导入不在桩依赖表 | Unexpected component dependency | 补桩依赖 |
+| 5 | 16 个文件里 document.activeElement instanceof HTMLElement 在「document 被桩、HTMLElement 未定义」环境抛错 | HTMLElement is not defined | 统一改为 typeof HTMLElement 短路的内联安全表达式 |
+
+方法教训：此前用 bisect（84 项）当全绿依据，而发布门禁是 npm run build。以后提交前必须跑完整构建，不能只跑子集。
+
+验证：完整 npm run build 通过（dist 与 dist-testrun 双构建成功）、vue-tsc -b=0。

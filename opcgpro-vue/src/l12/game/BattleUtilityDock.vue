@@ -107,7 +107,7 @@ function keydown(event: KeyboardEvent) {
 }
 watch([showFriends, showTools, responseOpen], (open, was) => {
   const anyOpen = open.some(Boolean), anyWas = was.some(Boolean)
-  if (anyOpen && !anyWas) dockOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  if (anyOpen && !anyWas) dockOpener = (typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null)
   if (!anyOpen && anyWas && dockOpener) {
     const opener = dockOpener
     dockOpener = null

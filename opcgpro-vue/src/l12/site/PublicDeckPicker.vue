@@ -21,7 +21,7 @@ function onDialogKeydown(event: KeyboardEvent) {
 let dialogOpener: HTMLElement | null = null
 onMounted(() => {
   if (typeof document === 'undefined') return
-  dialogOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  dialogOpener = (typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null)
   document.addEventListener('keydown', onDialogKeydown)
 })
 onBeforeUnmount(() => {

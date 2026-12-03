@@ -152,7 +152,7 @@ async function expandPrompt() {
 }
 watch(visible, async (open, wasOpen) => {
   if (open && !wasOpen)
-    focusBeforePrompt = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    focusBeforePrompt = (typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null)
   else if (!open && wasOpen) {
     await nextTick()
     if (focusBeforePrompt?.isConnected) focusBeforePrompt.focus()

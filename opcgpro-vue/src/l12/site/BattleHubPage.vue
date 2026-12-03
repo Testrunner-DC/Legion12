@@ -88,13 +88,16 @@ function formatRankedDuration(seconds: number) {
 const selectedMatchMode = ref<'ranked' | 'casual'>(l12State.matchmaking?.queued && l12State.matchmaking.mode === 'casual' ? 'casual' : 'ranked')
 const roomCodeCopied = ref(false)
 const rankedRulesOpen = ref(false)
+
+const changingFaction = ref(false)
+const pendingFaction = ref<'order' | 'chaos' | 'fate' | null>(null)
 // Focus returns to whatever opened the dialog once it closes.
 let dialogOpener: HTMLElement | null = null
 watch([rankedRulesOpen, () => Boolean(pendingFaction.value)], (open, wasOpen) => {
   if (typeof document === 'undefined') return
   const anyOpen = Array.isArray(open) ? open.some(Boolean) : Boolean(open)
   const anyWas = Array.isArray(wasOpen) ? wasOpen.some(Boolean) : Boolean(wasOpen)
-  if (anyOpen && !anyWas) { dialogOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null; return }
+  if (anyOpen && !anyWas) { dialogOpener = (typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null); return }
   if (!anyOpen && anyWas && dialogOpener) {
     const opener = dialogOpener
     dialogOpener = null
@@ -102,8 +105,6 @@ watch([rankedRulesOpen, () => Boolean(pendingFaction.value)], (open, wasOpen) =>
   }
 })
 
-const changingFaction = ref(false)
-const pendingFaction = ref<'order' | 'chaos' | 'fate' | null>(null)
 const factionSaving = ref(false)
 const pendingFactionName = computed(() => ranked.value?.config.factions.find(item => item.id === pendingFaction.value)?.name || '')
 const selectedDeckNames = ref<Record<L12DeckSelectionScope, string>>({

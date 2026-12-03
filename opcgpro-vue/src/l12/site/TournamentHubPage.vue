@@ -94,7 +94,7 @@ const eligibilityDialogOpen = ref(false)
 let eligibilityOpener: HTMLElement | null = null
 function rememberEligibilityOpener() {
   if (typeof document === 'undefined') return
-  eligibilityOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  eligibilityOpener = (typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null)
 }
 function openEligibilityDialog() {
   if (!identity.value || eligibility.value?.status === 'pending') return

@@ -1299,7 +1299,7 @@ let compactDrawerOpener: HTMLElement | null = null
 watch([mobileRecordOpen, mobileMoralePickerOpen, inlinePromptInfoOpen], (open, wasOpen) => {
   if (typeof document === 'undefined') return
   if (open.some(Boolean) && !wasOpen.some(Boolean)) {
-    compactDrawerOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    compactDrawerOpener = (typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null)
   }
 })
 function closeCompactDrawers() {
@@ -1325,8 +1325,11 @@ function onCompactDrawerPointerDown(event: PointerEvent) {
   closeCompactDrawers()
 }
 onMounted(() => {
-  document.addEventListener('keydown', onCompactDrawerKeydown)
-  document.addEventListener('pointerdown', onCompactDrawerPointerDown, true)
+  // This lifecycle block is also extracted and evaluated by DOM-less contract harnesses.
+  if (typeof document !== 'undefined') {
+    document.addEventListener('keydown', onCompactDrawerKeydown)
+    document.addEventListener('pointerdown', onCompactDrawerPointerDown, true)
+  }
   // useBattleViewportLayout's earlier mounted hook has now identified mobile mode.
   galleryViewportReady.value = true
   lastHiddenRevealSequence.value = Math.max(0, ...(props.game.recentEvents ?? []).map(event => event.sequence))
@@ -1334,8 +1337,10 @@ onMounted(() => {
   lastDiceSequence.value = lastHiddenRevealSequence.value
 })
 onBeforeUnmount(() => {
-  document.removeEventListener('keydown', onCompactDrawerKeydown)
-  document.removeEventListener('pointerdown', onCompactDrawerPointerDown, true)
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('keydown', onCompactDrawerKeydown)
+    document.removeEventListener('pointerdown', onCompactDrawerPointerDown, true)
+  }
   publicGalleryRead.dispose()
   resetCardPresentations()
   emit('replayPresentationChange', false)

@@ -236,7 +236,7 @@ watch(() => `${mobilePane.value}:${workspace.value}`, async (key, previousKey) =
 const editorModalOpen = computed(() => mobileDetailOpen.value || mobileSavedDecksOpen.value || !!pendingDeleteName.value || !!deckImageUrl.value || publicPickerOpen.value || settingsOpen.value)
 let editorModalReturnFocus: HTMLElement | null = null
 watch(editorModalOpen, async (open, previousOpen) => {
-  if (open && !previousOpen) editorModalReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  if (open && !previousOpen) editorModalReturnFocus = (typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null)
   await nextTick()
   if (open) {
     const mask = document.querySelector<HTMLElement>('.deck-builder-shell .builder-modal-mask')

@@ -32,7 +32,7 @@ watch(() => [platformState.account?.id, platformState.token], (current, previous
 }, { flush: 'sync' })
 function openFeedback(event: Event) {
   const detail = (event as CustomEvent<{ returnFocus?: HTMLElement; fallbackFocus?: HTMLElement }>).detail
-  returnFocus = detail?.returnFocus ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
+  returnFocus = detail?.returnFocus ?? ((typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null))
   fallbackFocus = detail?.fallbackFocus ?? null
   open.value = true
   void nextTick(() => dialog.value?.querySelector<HTMLTextAreaElement>('textarea')?.focus())

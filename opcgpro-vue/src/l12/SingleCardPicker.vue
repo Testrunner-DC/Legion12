@@ -52,7 +52,7 @@ let dialogOpener: HTMLElement | null = null
 onMounted(() => {
   // This SFC is also mounted in a DOM-less Node contract harness.
   if (typeof document === 'undefined') return
-  dialogOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  dialogOpener = (typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null)
   document.addEventListener('keydown', onDialogKeydown)
   dialogRoot.value?.focus?.()
 })

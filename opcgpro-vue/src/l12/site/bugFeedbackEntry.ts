@@ -71,7 +71,7 @@ export async function restoreDialogOpener(opener: HTMLElement | null) {
 
 export function rememberSettingsOpener(event?: Event) {
   if (event?.currentTarget instanceof HTMLElement) return event.currentTarget
-  return document.activeElement instanceof HTMLElement ? document.activeElement : null
+  return (typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null)
 }
 
 export function visibleFocusTarget(target: FocusTarget) {

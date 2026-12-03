@@ -23,10 +23,13 @@ assert.doesNotMatch(board, /mobilePlayerDetailsOpen|openMobilePlayerDetails|mobi
   'mobile player identity must not be hidden behind a secondary dialog')
 
 const mobileSummary = board.match(/<div v-if="mobileLandscapeViewport" class="mobile-player-summary-strip"[\s\S]*?<\/div>/)?.[0] ?? ''
-assert.equal((mobileSummary.match(/<BattlePlayerIdentity/g) ?? []).length, 2,
-  'both player identities must remain expanded in the mobile dock')
-assert.equal((mobileSummary.match(/show-master-details/g) ?? []).length, 2,
-  'both persistent player identities must include master details')
+// User decision 2026-12-03: the phone lane keeps only the opponent's identifier,
+// tier and online state; the player's own identity already sits on their mat.
+assert.equal((mobileSummary.match(/<BattlePlayerIdentity/g) ?? []).length, 1,
+  'the mobile dock keeps one persistent opponent identity')
+assert.match(mobileSummary, /side-label="对方"/, 'the mobile dock identity is the opponent')
+assert.match(mobileSummary, /compact-facts/, 'the mobile dock identity uses the compact fact set')
+assert.doesNotMatch(mobileSummary, /side-label="我方"/, 'the player identity must not repeat on the phone lane')
 
 assert.match(dock, /--l12-mobile-left-rail-w:max\(78px,calc\(var\(--l12-mobile-master-w\) \* 1\.3\)\)/)
 assert.match(dock, /--l12-mobile-dock-width:clamp\(112px,calc\(var\(--l12-viewport-width,100vw\) \* \.15\),132px\)/)
@@ -55,7 +58,8 @@ check(hasPersistentMobilePlayerIdentities, board, true, 'real persistent summari
 check(hasPersistentMobilePlayerIdentities, replace(board, 'class="mobile-player-summary-strip"', 'hidden class="mobile-player-summary-strip"'), false, 'hidden summary rejected')
 check(hasPersistentMobilePlayerIdentities, replace(board, 'class="mobile-player-summary-strip"', 'v-show="mobilePlayerDetailsOpen" class="mobile-player-summary-strip"'), false, 'second dialog gate rejected')
 check(hasPersistentMobilePlayerIdentities, changeSummary(':player="viewEnemy"', ':player="viewMe"'), false, 'duplicate own identity rejected')
-check(hasPersistentMobilePlayerIdentities, changeSummary('show-master-details />', ':show-master-details="false" />'), false, 'missing master facts rejected')
+check(hasPersistentMobilePlayerIdentities, changeSummary(' compact-facts', ''), false, 'missing compact facts rejected')
+check(hasPersistentMobilePlayerIdentities, changeSummary('compact-facts', 'show-master-details'), false, 'expanded fact set rejected on the phone lane')
 check(hasPersistentMobilePlayerIdentities, changeSummary(':connection-label="connectionLabel(viewEnemy.playerIndex)"', ':connection-label="connectionLabel(viewMe.playerIndex)"'), false, 'wrong peer connection rejected')
 check(hasSharedBattleCardDetails, board, true, 'real shared detail with metadata intersection')
 check(hasSharedBattleCardDetails, replace(board, "type BattleDetailCard = DeckCard & { artist?: string }", 'type BattleDetailCard = { artist?: string }'), false, 'parallel detail type rejected')

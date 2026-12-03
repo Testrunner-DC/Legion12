@@ -60,7 +60,7 @@ watch(showDeleted, (open, wasOpen) => {
   if (typeof document === 'undefined') return
   const anyOpen = Array.isArray(open) ? open.some(Boolean) : Boolean(open)
   const anyWas = Array.isArray(wasOpen) ? wasOpen.some(Boolean) : Boolean(wasOpen)
-  if (anyOpen && !anyWas) { dialogOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null; return }
+  if (anyOpen && !anyWas) { dialogOpener = (typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null); return }
   if (!anyOpen && anyWas && dialogOpener) {
     const opener = dialogOpener
     dialogOpener = null
