@@ -9849,3 +9849,11 @@
 - 验证（分支 `codex/battle-ui-overlay-fixes`，基于 `origin/main d0c6b199`）：`npm run check:ui-contracts` 退出码 0（含新守卫）；`vue-tsc -b` 0；`vite build` 0。浏览器实测（844×390、`canvas=1`）：记录抽屉 `insideViewport=true`、`headerInside=true`、`closedByEscape=true`；士气抽屉 17 个按钮全部在视口内。
 - 明确未做（记录在案）：宿主 `z-index:100000` 与页面级 `.toast(30)/.game-over(40)` 的相对层级未改动——该层级与 `--l12-battle-fixed-controls-z`、`BattleOverlayPortal` 的移动端停靠机制耦合，需要独立的层级专项与截图矩阵。
 - 回滚：删除新增的三个函数与两处监听、恢复 2 处文案与 `.prompt-minimize` 尺寸、移除 target 的 `canvas=1` 与记录抽屉断言即可。
+
+## BATTLE-Z-20261123｜页面级层级压在对战宿主之下（未部署）
+
+- 根因：`#l12-landscape-teleports` 以 `z-index:100000` 承载全部全屏对战浮层，而 `.toast{z-index:30}`、`.game-over{z-index:40}` 留在页面级小整数层。提示/内联信息一旦铺满视口，连接中断等 toast 被整层盖住，胜负结算也可能被战斗层遮住。
+- 改动：`src/style.css` 新增`--l12-z-battle-host:100000`、`--l12-z-toast:200000`、`--l12-z-result:200001` 三个 token；`.toast`、`.game-over` 改引 token；`src/l12/mobileViewport.css` 宿主改引 `--l12-z-battle-host`（值不变）。新增 `scripts/check-battle-z-layers.mjs` 断言 host < toast < result 且三者均走 token，已接入 `check:ui-contracts`。
+- 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0；浏览器实测（844×390、`canvas=1`）计算值 host=100000、toast=200000、result=200001。
+- 明确未做：移动端 `2147483xxx` 家族的整套重排（`GameBoard.mobile.css`、`MobileBattleDock.css`、`PromptOverlay` 的 `3000!important` 覆盖、`2147483650` 等十余处）需要单独的层级专项与六场景截图矩阵，本批只收口"页面级必须在宿主之上"这一条可证伪的不变量。
+- 回滚：把三处 token 引用改回 `100000/30/40` 并删除 token 定义即可。

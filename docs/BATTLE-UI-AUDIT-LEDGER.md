@@ -299,3 +299,12 @@
 ### 11.3 结论
 
 审计结论对 2026-09 基线成立、对当前代码部分失效；当前代码上可确证的仍是"抽屉退出路径缺失 + 验收盲区 + 用词分叉 + 触控下限"，已修复并推送。层级与形态类问题需要独立批次。
+
+### 11.4 层级批次（`1233cce5`，已并入 main）
+
+| 项 | 结果 |
+|---|---|
+| 已修 | `--l12-z-battle-host/toast/result` 三个 token；`.toast` 30→200000、`.game-over` 40→200001，宿主改引 token（值不变） |
+| 新守卫 | `scripts/check-battle-z-layers.mjs`（host < toast < result，均走 token，并禁止回落到 30/40） |
+| 实测 | 浏览器计算值 host=100000 / toast=200000 / result=200001；chain/tsc/build 均 0 |
+| 仍待办 | 移动端 `2147483xxx` 家族整体重排（`GameBoard.mobile.css` 12 处、`MobileBattleDock.css` 3 处、`PromptOverlay` 的 `3000!important` 覆盖与 `2147483650`、`GameBoard.vue` 的动画双写 903/904）——需六场景截图矩阵，另立批次 |
