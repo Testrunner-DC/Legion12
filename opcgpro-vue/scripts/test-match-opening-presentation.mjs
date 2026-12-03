@@ -243,7 +243,7 @@ assert.match(template, /class="opening-versus"[^>]*>对阵<\/strong>/,
   'the centered versus beat must remain plain settlement-style text')
 assert.match(script, /import \{ getFactionPresentation \} from '\.\.\/factionPresentation'/,
   'master entrance glow must reuse the shared faction presentation registry')
-assert.match(script, /function openingPlayerIdentity\([\s\S]*props\.readOnly[\s\S]*player\.name[\s\S]*player\.playerIndex === props\.game\.you \? '你' : player\.name \|\| '对手'/,
+assert.match(script, /function openingPlayerIdentity\([\s\S]*props\.readOnly[\s\S]*player\.name[\s\S]*player\.playerIndex === props\.game\.you \? '你' : player\.name \|\| '对方'/,
   'live opening must show self as you and the opponent public player id while replay shows both ids')
 assert.match(template, /class="opening-versus-player"[\s\S]*player\.playerIndex !== game\.you[\s\S]*player\.master\.masterName[\s\S]*openingPlayerIdentity\(player\)[\s\S]*<template v-else>[\s\S]*openingPlayerIdentity\(player\)[\s\S]*player\.master\.masterName/,
   'opponent identity/master must sit above versus while self identity/master sits below it')

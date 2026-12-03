@@ -10171,3 +10171,15 @@ D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有�
 - 语义不变：箭头表示进攻方向，比交叉双剑更贴合“我方 X → 对方 Y”的读法；同时补了 aria-label，读屏不再念出符号。
 - 验证：`bisect` 81/81 通过、`vite build`=0。
 - 未处理（需术语口径）：同屏的「对手」与对局记录里的「对方」仍并存（`GameBoard.vue:1873` 等）。项目内两种写法都在用，且 `BattleEventLog` 会把“对手”统一替换成“对方”，哪一个是标准用语属产品口径，不在工程侧自行统一。
+
+## BATTLE-UI-TERM-20261123｜对战界面统一使用「对方」（用户裁定，未部署）
+
+用户口径（2026-11-23）：**「对方」为标准用语**。据此把对战界面所有玩家可见的「对手」统一为「对方」。
+
+源码（9 个文件）：`GameBoard.vue`、`PromptOverlay.vue`、`GameActions.vue`、`BattleUtilityDock.vue`、`PlayerMat.vue`、`PlayerTurnClock.vue`、`DrawFlightLayer.vue`、`battleActionPresentation.ts`、`logViewModel.ts`。
+
+契约同步（这些脚本以字面量固定旧文案，属正当跟随 UI 变更）：`check-ui-contracts.mjs`、`check-motion-contracts.mjs`、`test-e2-action-hierarchy.mjs`、`test-preparation-waiting-summary.mjs`、`test-opening-setup-countdown.mjs`、`test-inline-prompt-waiting-priority.mjs`、`test-battle-log-view-model.mjs`、`test-match-opening-presentation.mjs`、`capture-current-battle-acceptance.mjs`、`preview-l12-battle-layout.mjs`、`verify-battle-player-understanding-stage5.mjs`、`verify-battle-prompt-player-information-stage3b2.mjs`、`verify-prompt-copy-matrix.mjs`、`verify-trial-card-back.mjs`、`verify-waiting-master-layout-20261024.mjs`。
+
+**未改动**（不属对战界面或属官方规则原文）：`data/officialRules.ts`、`data/officialFaq.ts`（规则原文是事实来源）、`check-tournament-center-contracts.mjs` 与锦标赛页面的「对手胜场和／对手的对手胜场和」（赛制术语，非对战称谓）、后台管理面板。
+
+验证：`bisect` **81/81** 契约通过；`vue-tsc -b`=0、`vite build`=0；844×390 实测整屏 `document.body.innerText` 中**不再出现**「对手」，出现「对方」。

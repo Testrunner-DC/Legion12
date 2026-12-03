@@ -7,7 +7,7 @@ import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc'
 
 const source = fs.readFileSync(new URL('../src/l12/game/SetupDecisionClock.vue', import.meta.url), 'utf8')
 const script = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
-const state = vue.reactive({ phase: 'Initiative', playerIndex: 1, roleLabel: '对手正在选择先后手',
+const state = vue.reactive({ phase: 'Initiative', playerIndex: 1, roleLabel: '对方正在选择先后手',
   rankedClock: { receivedAtMs: 1000, operationLimitMs: 60000, paused: false, players: [
     { playerIndex: 0, acting: false, operationRemainingMs: 60000, connected: true },
     { playerIndex: 1, acting: true, operationRemainingMs: 43000, connected: true },
@@ -63,7 +63,7 @@ actorContext.props.game.you = 0
 actorContext.prompt.value = null
 actorContext.waitingPrompt.value = { playerIndex: 1 }
 assert.equal(actorModule.exports.setupClockPlayerIndex.value, 1, 'Waiting viewer follows the same authoritative actor')
-assert.equal(actorModule.exports.setupRoleLabel(1), '对手正在选择先后手')
+assert.equal(actorModule.exports.setupRoleLabel(1), '对方正在选择先后手')
 actorContext.waitingPrompt.value = null
 assert.equal(actorModule.exports.setupClockPlayerIndex.value, 1, 'Public clock actor covers a delayed prompt projection')
 for (const text of [source, opening]) assert.doesNotMatch(text, /emit\(['"]resolve|gameAction\(|sandboxAction\(/, 'Display code must not choose when local clock hits zero')

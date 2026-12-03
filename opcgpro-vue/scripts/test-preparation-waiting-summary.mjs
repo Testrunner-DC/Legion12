@@ -13,12 +13,12 @@ const projection = ts.transpileModule(source.slice(start, end), {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
 }).outputText
 const render = new Function('waitingPrompt', 'waitingDefense', `${projection}; return waitingText()`) // eslint-disable-line no-new-func
-const old = '对手正在决定是否执行开局效果'
+const old = '对方正在决定是否执行开局效果'
 const cases = [
-  ['disaster-ban', '对手正在禁用天灾'],
-  ['disaster-pick', '对手正在选择天灾'],
-  ['disaster-reveal', '对手正在确认随机公开天灾'],
-  ['trial-order', '对手正在安排试炼顺序'],
+  ['disaster-ban', '对方正在禁用天灾'],
+  ['disaster-pick', '对方正在选择天灾'],
+  ['disaster-reveal', '对方正在确认随机公开天灾'],
+  ['trial-order', '对方正在安排试炼顺序'],
 ]
 for (const [kind, expected] of cases) {
   assert.equal(render({ value: { kind, waitingSummary: old } }, { value: false }), expected,

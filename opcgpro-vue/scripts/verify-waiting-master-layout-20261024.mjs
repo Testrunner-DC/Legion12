@@ -105,8 +105,8 @@ async function setPassiveWait(page) {
     state.game.activePlayer = 1
     state.game.prompts = []
     state.game.waitingPrompt = {
-      playerIndex: 1, playerName: '对手', kind: 'effect-target',
-      waitingSummary: '对手正在选择效果对象',
+      playerIndex: 1, playerName: '对方', kind: 'effect-target',
+      waitingSummary: '对方正在选择效果对象',
     }
   })
   await page.locator('.l12-prompt-overlay.passive-waiting').waitFor()
@@ -164,7 +164,7 @@ try {
     await page.evaluate(() => {
       const state = window.__l12State
       state.game.phase = 'Main'
-      state.game.waitingPrompt = { playerIndex: 1, playerName: '对手', kind: 'effect-target' }
+      state.game.waitingPrompt = { playerIndex: 1, playerName: '对方', kind: 'effect-target' }
       state.game.prompts = [{ promptId: 'owner-choice', playerIndex: 0, controller: 0, kind: 'option', text: '请选择',
         validChoices: ['yes', 'no'], minChoose: 1, maxChoose: 1, choiceLabels: { yes: '确认', no: '取消' }, data: {}, createdRevision: 1 }]
     })

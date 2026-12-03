@@ -1000,7 +1000,7 @@ function projectCombat(attack: ActionEvent, members: ActionEvent[], you: number,
   for (const event of related) {
     const combat = event.playerCombat
     if (!combat) continue
-    const actor = neutralView ? side(event.playerIndex, you, true) ?? '上方' : event.playerIndex === you ? '你' : '对手'
+    const actor = neutralView ? side(event.playerIndex, you, true) ?? '上方' : event.playerIndex === you ? '你' : '对方'
     const reason = combat.publicReasonCode && combatReasonLabels[combat.publicReasonCode]
     const publicParticipants = publicCards(event)
     switch (combat.eventKind) {

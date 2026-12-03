@@ -44,7 +44,7 @@ for(const you of [0,1]){
  for(const kind of ['target','slot','resource-payment']){
   const prompt={promptId:`owner-${you}-${kind}`,playerIndex:you,kind,text:'合成选择',
    validChoices:kind==='target'?['field-'+you]:kind==='slot'?['0:1']:['resource-'+you],minChoose:1,maxChoose:1,data:{}}
-  f.game.prompts=[prompt];f.game.waitingPrompt={playerIndex:1-you,kind:'target',waitingSummary:'对手正在选择'}
+  f.game.prompts=[prompt];f.game.waitingPrompt={playerIndex:1-you,kind:'target',waitingSummary:'对方正在选择'}
   assert.deepEqual(f.board.activeBoardPromptIds.value,[prompt.promptId])
   assert.equal(f.overlay.prompt.value,null,'the board, not the overlay, owns this choice')
   assert.equal(f.overlay.waitingPrompt.value,null,`${kind}: opponent waiting must not cover owner choice`)

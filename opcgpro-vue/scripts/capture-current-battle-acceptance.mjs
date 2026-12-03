@@ -86,7 +86,7 @@ try {
       const labels = elements.map(element => element.getAttribute('aria-label') ?? '')
       return document.querySelectorAll('.mobile-enemy-hand-count').length === 0
         && elements.length === 2
-        && labels.filter(label => /^对手手牌 \d+ 张$/.test(label)).length === 1
+        && labels.filter(label => /^对方手牌 \d+ 张$/.test(label)).length === 1
         && labels.filter(label => /^我方手牌 \d+ 张$/.test(label)).length === 1
         && elements.every(element => { const rect = element.getBoundingClientRect(); return rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight && element.scrollWidth <= element.clientWidth + 1 })
     })(),

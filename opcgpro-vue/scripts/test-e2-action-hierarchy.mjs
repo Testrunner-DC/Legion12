@@ -30,7 +30,7 @@ for (const [filename, source] of sources) {
 }
 
 assert.deepEqual(battleActionActorPresentation(0, 0), { label: '你的操作', state: 'self' })
-assert.deepEqual(battleActionActorPresentation(1, 0), { label: '对手操作', state: 'opponent' })
+assert.deepEqual(battleActionActorPresentation(1, 0), { label: '对方操作', state: 'opponent' })
 assert.deepEqual(battleActionActorPresentation(1, 0, true), { label: '当前玩家正在选择', state: 'neutral' })
 assert.equal(battleActionSelectionRange(2, 2), '需选择 2 项')
 assert.equal(battleActionSelectionRange(0, 2), '需选择 0 至 2 项')
@@ -54,9 +54,9 @@ assert.doesNotMatch(overlay, /promptActor\.label \}\} · \{\{ promptTitle/, 'ove
 for (const redundant of ['操作要求', '费用状态', '提交结果']) assert.ok(!overlay.includes(redundant), `overlay must avoid redundant label: ${redundant}`)
 assert.match(mat, /actionGuidanceActive/)
 assert.match(mat, /action-guidance/)
-for (const actor of ['你的操作', '你在防守', '我方阶段', '对手操作']) assert.ok(actions.includes(actor), `GameActions actor fact missing: ${actor}`)
+for (const actor of ['你的操作', '你在防守', '我方阶段', '对方操作']) assert.ok(actions.includes(actor), `GameActions actor fact missing: ${actor}`)
 assert.match(actions, /game\.prompts\?\.\[0\]\?\.playerIndex \?\? game\.waitingPrompt\?\.playerIndex/)
-assert.match(actions, /me\.mulliganDone \? '对手操作' : '你的操作'/)
+assert.match(actions, /me\.mulliganDone \? '对方操作' : '你的操作'/)
 
 const guidanceCss = mat.match(/\.l12-player-mat\.action-guidance[\s\S]*?(?=\.morale-orb\{|<\/style>)/)?.[0] ?? ''
 assert.ok(guidanceCss, 'action guidance CSS missing')

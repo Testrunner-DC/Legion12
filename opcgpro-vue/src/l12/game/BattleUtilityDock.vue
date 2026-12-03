@@ -112,7 +112,7 @@ onBeforeUnmount(() => {
 
 async function blockOpponent() {
   const accountId = governance.value?.opponentAccountId
-  const name = governance.value?.opponentName || '对手'
+  const name = governance.value?.opponentName || '对方'
   if (!accountId || !window.confirm(`屏蔽「${name}」后将不再接受其消息或好友申请；不会影响当前对局或匹配。确定继续吗？`)) return
   busy.value = true
   notice.value = ''
@@ -123,7 +123,7 @@ async function blockOpponent() {
 
 function submitDrawRequest() {
   const reason = drawReason.value.trim()
-  if (!reason) { notice.value = '请输入所出现的Bug给对手申请平局'; return }
+  if (!reason) { notice.value = '请输入所出现的Bug给对方申请平局'; return }
   if (l12State.status !== 'online') { notice.value = '对战连接未就绪，请等待恢复后重试'; return }
   if (!governance.value?.canRequestDraw) {
     notice.value = governance.value?.drawUnavailableReason || '当前对局不能申请平局'
@@ -140,7 +140,7 @@ function submitPlayerReport() {
   if (!description) { notice.value = '请输入举报内容'; return }
   if (l12State.status !== 'online') { notice.value = '对战连接未就绪，请等待恢复后重试'; return }
   if (!governance.value?.canReportOpponent) {
-    notice.value = governance.value?.reportUnavailableReason || '当前无法举报对手'
+    notice.value = governance.value?.reportUnavailableReason || '当前无法举报对方'
     return
   }
   busy.value = true
@@ -200,8 +200,8 @@ function saveResponseSettings() {
         <div v-if="toolView === 'menu'" class="tool-menu" data-ui-contract="equal-option-group">
           <button type="button" :disabled="busy" @click="openResponseSettings">响应设置<span>默认 / 仅有效响应 / 5秒关闭无效响应</span></button>
           <button type="button" :disabled="!governance?.canRequestDraw || busy" @click="toolView = 'draw'; notice = ''">申请平局<span>{{ governance?.drawUnavailableReason || '本局双方合计仅可申请一次' }}</span></button>
-          <button type="button" :disabled="!governance?.opponentAccountId || busy" @click="blockOpponent">屏蔽对手<span>拒收消息与好友申请，不影响本局或匹配</span></button>
-          <button type="button" :disabled="!governance?.canReportOpponent || busy" @click="toolView = 'report'; notice = ''">举报对手<span>{{ governance?.reportUnavailableReason || '提交对手违规行为' }}</span></button>
+          <button type="button" :disabled="!governance?.opponentAccountId || busy" @click="blockOpponent">屏蔽对方<span>拒收消息与好友申请，不影响本局或匹配</span></button>
+          <button type="button" :disabled="!governance?.canReportOpponent || busy" @click="toolView = 'report'; notice = ''">举报对方<span>{{ governance?.reportUnavailableReason || '提交对方违规行为' }}</span></button>
           <button v-if="drawRequest?.viewerCanRespond" type="button" class="attention" @click="responseOpen = true">处理平局申请<span>{{ drawRequest.requesterName }} 正在等待答复</span></button>
           <p v-else-if="drawRequest?.status === 'pending'">平局申请等待 {{ drawRequest.responderName }} 处理。</p>
         </div>
@@ -218,13 +218,13 @@ function saveResponseSettings() {
         </form>
 
         <form v-else-if="toolView === 'draw'" @submit.prevent="submitDrawRequest">
-          <label>申请原因<textarea v-model="drawReason" maxlength="1000" rows="5" placeholder="输入所出现的Bug给对手申请平局"/></label>
+          <label>申请原因<textarea v-model="drawReason" maxlength="1000" rows="5" placeholder="输入所出现的Bug给对方申请平局"/></label>
           <p>双人对局（含排位）进行中可申请。每局双方合计仅限一次，接受或拒绝后均不能再申请。</p>
           <footer data-ui-contract="equal-action-group"><button type="button" @click="toolView = 'menu'">返回</button><button class="primary" :disabled="busy || !drawReason.trim()" type="submit">{{ busy ? '提交中…' : '发送申请' }}</button></footer>
         </form>
 
         <form v-else @submit.prevent="submitPlayerReport">
-          <label>举报内容<textarea v-model="reportDescription" maxlength="5000" rows="7" placeholder="请描述对手行为、发生时间与可核查细节" required/></label>
+          <label>举报内容<textarea v-model="reportDescription" maxlength="5000" rows="7" placeholder="请描述对方行为、发生时间与可核查细节" required/></label>
           <p>举报将提交审核。</p>
           <footer data-ui-contract="equal-action-group"><button type="button" @click="toolView = 'menu'">返回</button><button class="primary" :disabled="busy || !reportDescription.trim()" type="submit">{{ busy ? '提交中…' : '提交举报' }}</button></footer>
         </form>

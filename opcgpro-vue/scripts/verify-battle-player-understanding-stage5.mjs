@@ -160,7 +160,7 @@ try {
       }
       if (scene === 'mulligan') for (const required of ['选择要换掉的起始手牌', '已选 0 张', '保留全部手牌'])
         assert(body.includes(required), `${scene}: mulligan decision missing ${required}`)
-      if (scene === 'actor') assert(body.includes('对手正在决定是否响应'))
+      if (scene === 'actor') assert(body.includes('对方正在决定是否响应'))
       if (scene === 'negatedActor' || scene === 'negatedOpponent' || scene === 'timedNegated')
         for (const required of ['被无效', '费用已支付'])
           assert(body.includes(required), `${scene}: result missing ${required}`)

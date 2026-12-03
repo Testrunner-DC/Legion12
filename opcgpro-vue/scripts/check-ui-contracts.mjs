@@ -1118,7 +1118,7 @@ const contracts = [
   [playerMat.includes("@click.stop=\"(!trial.hidden || side === 'my') && selectZoneCard(trial)\""), '试炼卡必须复用公开区域卡牌能力入口；己方未完成试炼仍可查看详情，对方未知试炼保持不可见'],
   [playerMat.includes('aspect-ratio:1752/1255') && playerMat.includes('<img v-if="trial.hidden" class="trial-card-back" src="/assets/l12/trial-back-v3.webp"')
     && !playerMat.includes('<img v-if="trial.hidden && side === \'opponent\'" class="trial-card-back"')
-    && board.includes('<img v-if="trial.hidden" class="trial-card-back" src="/assets/l12/trial-back-v3.webp" alt="对手未揭示的试炼"')
+    && board.includes('<img v-if="trial.hidden" class="trial-card-back" src="/assets/l12/trial-back-v3.webp" alt="对方未揭示的试炼"')
     && board.includes('<img v-if="trial.hidden" class="trial-card-back" src="/assets/l12/trial-back-v3.webp" alt="我方未揭示的试炼"')
     && playerMat.includes('class="trial-progress"') && playerMat.includes('width:46px;min-width:46px;height:46px;min-height:46px')
     && playerMat.includes('font-variant-numeric:tabular-nums'), '宽屏和移动端的双方未揭示试炼必须统一读取专用横版卡背，不得让本方可查看权限落入通用主牌背回退；进度数字使用不会被挤压的独立大尺寸容器'],
@@ -1969,7 +1969,7 @@ contracts.push(
     && battleDock.includes('layer="battle"') && socialPopover.includes('aria-modal="false"')
     && socialPopover.includes('data-l12-social-popover') && socialPopover.includes('battle-social-popover')
     && socialPopover.includes('2147483641') && battleDock.includes('friendApi.block(accountId)')
-    && battleDock.includes('输入所出现的Bug给对手申请平局')
+    && battleDock.includes('输入所出现的Bug给对方申请平局')
     && battleDock.includes('governance.value?.canRequestDraw') && battleDock.includes('governance.value?.drawUnavailableReason')
     && battleDock.includes('drawRequest.value?.viewerCanRespond') && battleDock.includes('每局双方合计仅限一次') && battleDock.includes('接受或拒绝后均不能再申请')
     && !battleDock.includes("l12-open-bug-feedback") && !battleDock.includes('Bug反馈') && settingsModal.includes('反馈 Bug'),

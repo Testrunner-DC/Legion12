@@ -14,7 +14,7 @@ export function battleActionActorPresentation(
     return { label: '当前玩家正在选择', state: 'neutral' }
   return actorPlayerIndex === viewerPlayerIndex
     ? { label: '你的操作', state: 'self' }
-    : { label: '对手操作', state: 'opponent' }
+    : { label: '对方操作', state: 'opponent' }
 }
 
 export function battleActionSelectionRange(minChoose: number, maxChoose: number) {

@@ -36,7 +36,7 @@ const clock = computed(() => {
 })
 const clockStatus = computed(() => {
   if (!clock.value) return props.active ? '回合玩家' : '等待回合'
-  const actor = props.side === 'my' ? '我方' : '对手'
+  const actor = props.side === 'my' ? '我方' : '对方'
   return clock.value.acting
     ? `${actor}${clock.value.preparation ? '准备中' : '行动中'}`
     : `${actor}等待${clock.value.preparation ? '准备' : '行动'}`

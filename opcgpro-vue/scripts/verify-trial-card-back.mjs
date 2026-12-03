@@ -29,7 +29,7 @@ const trial = (playerIndex) => playerIndex === 0 ? {
   summonRound:0, hidden:true, identityKnown:false, trialProgress:5, trialCompleted:false,
 }
 const player = playerIndex => ({
-  playerIndex, name:playerIndex ? '对手' : '我方', deckName:'', faction:'otherworld',
+  playerIndex, name:playerIndex ? '对方' : '我方', deckName:'', faction:'otherworld',
   master:{ masterId:playerIndex ? 'S02-06M1' : 'S02-06M2', masterName:playerIndex ? '莫瑞甘' : '安格斯·麦·奥格', hp:8, maxHp:8 },
   libraryCount:20, hand:[], handCount:0, morale:[], field:[[null,null,null],[null,null,null]],
   graveyard:[], graveyardCount:0, resolving:[], mulliganDone:true,

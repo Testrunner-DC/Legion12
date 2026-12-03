@@ -28,7 +28,7 @@ const blockReady = computed(() => selectedBlockers.value.length > 0 && (attackVa
   <div class="l12-actions" data-ui-contract="equal-combat-action-group"
     :data-tutorial-anchor="game.phase === 'Defense' && game.pendingDefense?.stage === 'DefenseChoice' ? 'defense-actions' : undefined">
     <template v-if="game.phase === 'Mulligan'">
-      <small class="action-actor-badge" :class="me.mulliganDone ? 'opponent' : 'self'">{{ me.mulliganDone ? '对手操作' : '你的操作' }}</small>
+      <small class="action-actor-badge" :class="me.mulliganDone ? 'opponent' : 'self'">{{ me.mulliganDone ? '对方操作' : '你的操作' }}</small>
       <p class="mulligan-role">你是{{ game.firstPlayer === me.playerIndex ? '先攻' : '后攻' }}玩家</p>
       <p>
         {{ mulliganCopy(mulliganCount, (l12State.rankedClock?.operationLimitMs ?? 0) > 0) }}<span v-if="l12State.rankedClock?.operationLimitMs && l12State.rankedClock.operationLimitMs > 0"> 限时 {{ rankedSetupLimitLabel() }}。</span>
@@ -38,8 +38,8 @@ const blockReady = computed(() => selectedBlockers.value.length > 0 && (attackVa
       </button>
     </template>
     <template v-else-if="(game.prompts?.[0]?.playerIndex ?? game.waitingPrompt?.playerIndex) != null">
-      <small class="action-actor-badge" :class="(game.prompts?.[0]?.playerIndex ?? game.waitingPrompt?.playerIndex) === me.playerIndex ? 'self' : 'opponent'">{{ (game.prompts?.[0]?.playerIndex ?? game.waitingPrompt?.playerIndex) === me.playerIndex ? '你的操作' : '对手操作' }}</small>
-      <p class="waiting">{{ (game.prompts?.[0]?.playerIndex ?? game.waitingPrompt?.playerIndex) === me.playerIndex ? '请完成当前选择…' : '等待对手操作…' }}</p>
+      <small class="action-actor-badge" :class="(game.prompts?.[0]?.playerIndex ?? game.waitingPrompt?.playerIndex) === me.playerIndex ? 'self' : 'opponent'">{{ (game.prompts?.[0]?.playerIndex ?? game.waitingPrompt?.playerIndex) === me.playerIndex ? '你的操作' : '对方操作' }}</small>
+      <p class="waiting">{{ (game.prompts?.[0]?.playerIndex ?? game.waitingPrompt?.playerIndex) === me.playerIndex ? '请完成当前选择…' : '等待对方操作…' }}</p>
     </template>
     <template v-else-if="game.phase === 'Defense' && game.pendingDefense?.stage === 'DefenseChoice' && me.playerIndex === 1 - game.pendingDefense.attackerPlayer && defenseTargetType === 'master'">
       <small class="action-actor-badge self">你在防守</small>
@@ -63,7 +63,7 @@ const blockReady = computed(() => selectedBlockers.value.length > 0 && (attackVa
       <p class="card-action-hint">点击主宰查看并发动主宰效果；点击手牌或战场军团后显示可执行操作。</p>
       <button class="danger" data-tutorial-action="end-turn" :disabled="busy" @click="emit('command','endTurn')">{{ busy ? '处理中…' : '结束回合' }}</button>
     </template>
-    <p v-else class="waiting"><small class="action-actor-badge opponent">对手操作</small><span>等待对手操作…</span></p>
+    <p v-else class="waiting"><small class="action-actor-badge opponent">对方操作</small><span>等待对方操作…</span></p>
   </div>
 </template>
 

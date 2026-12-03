@@ -68,7 +68,7 @@ const initiativePlayers = computed(() => [
 ])
 function openingPlayerIdentity(player: GameState['players'][number]) {
   if (props.readOnly) return player.name || `玩家 ${player.playerIndex + 1}`
-  return player.playerIndex === props.game.you ? '你' : player.name || '对手'
+  return player.playerIndex === props.game.you ? '你' : player.name || '对方'
 }
 const isMulliganPhase = computed(() => props.game.phase === 'Mulligan')
 const isMulligan = computed(() => !props.readOnly && isMulliganPhase.value && !me.value.mulliganDone)
@@ -292,14 +292,14 @@ function initiativeWinnerText() {
   if (!diceSettled.value) return '双方掷骰中'
   const winner = props.game.players.find(player => player.playerIndex === props.game.diceWinner)
   if (props.game.diceWinner === props.game.you) return '你取得先后攻选择权'
-  return `${props.readOnly ? (winner?.name || `玩家 ${props.game.diceWinner + 1}`) : '对手'}取得先后攻选择权`
+  return `${props.readOnly ? (winner?.name || `玩家 ${props.game.diceWinner + 1}`) : '对方'}取得先后攻选择权`
 }
 function initiativeResultText() {
   const chooser = props.game.players.find(player => player.playerIndex === props.game.diceWinner)
   const role = props.game.firstPlayer === props.game.diceWinner ? '先攻' : '后攻'
   if (!props.readOnly) return props.game.firstPlayer === props.game.you ? '你是先手' : '你是后手'
   const actor = props.readOnly ? (chooser?.name || `玩家 ${props.game.diceWinner + 1}`)
-    : props.game.diceWinner === props.game.you ? '你' : '对手'
+    : props.game.diceWinner === props.game.you ? '你' : '对方'
   return `${actor}选择${role}`
 }
 
@@ -452,14 +452,14 @@ function disasterEventOwner(card: Card, type: string, fallback: string) {
   const event = props.game.recentEvents?.find(item => item.type === type && item.cards?.some(entry => entry.instanceId === card.instanceId))
   return event?.playerIndex === undefined || event.playerIndex === null
     ? fallback
-    : `${event.playerIndex === props.game.you ? '你' : '对手'}选用`
+    : `${event.playerIndex === props.game.you ? '你' : '对方'}选用`
 }
 function isVisibleDisasterCard(card: DisasterCardView): card is Card {
   return !card.hidden && Boolean(card.cardId && card.name && card.cardType)
 }
 function disasterOwnerLabel(card: DisasterCardView) {
   if (card.ownerIndex === undefined || card.ownerIndex < 0) return '玩家已选用'
-  return `${card.ownerIndex === props.game.you ? '你' : '对手'}选用`
+  return `${card.ownerIndex === props.game.you ? '你' : '对方'}选用`
 }
 const disasterHistory = computed(() => [
   {
@@ -918,7 +918,7 @@ const minimizedButtonText = computed(() => props.mobileLayout ? minimizedMobileL
 const overlayTitle = computed(() => {
   if (prompt.value) return promptTitle.value
   if (isMulligan.value) return '选择要换掉的起始手牌'
-  if (isMulliganPhase.value) return props.readOnly ? '等待玩家完成调度' : '已确认调度，等待对手'
+  if (isMulliganPhase.value) return props.readOnly ? '等待玩家完成调度' : '已确认调度，等待对方'
   return waitingText()
 })
 const mulliganInstruction = computed(() => mulliganCopy(props.mulliganSelectedIds.length, (l12State.rankedClock?.operationLimitMs ?? 0) > 0))
@@ -937,7 +937,7 @@ const setupClockPlayerIndex = computed(() => {
 })
 function setupRoleLabel(playerIndex: number | null) {
   if (playerIndex == null) return '准备步骤'
-  if (isInitiative.value) return !diceSettled.value ? '先后手选择' : playerIndex === props.game.you ? '你正在选择先后手' : '对手正在选择先后手'
+  if (isInitiative.value) return !diceSettled.value ? '先后手选择' : playerIndex === props.game.you ? '你正在选择先后手' : '对方正在选择先后手'
   return `${props.game.firstPlayer === playerIndex ? '先攻' : '后攻'}玩家准备`
 }
 const setupRoleLabels = computed(() => Object.fromEntries(props.game.players.map(player => [player.playerIndex, setupRoleLabel(player.playerIndex)])))
@@ -1065,17 +1065,17 @@ const promptConfirmLabel = computed(() => {
 })
 const usesDetailCardImages = computed(() => isDisasterChoice.value || isInfoConfirm.value)
 function waitingText() {
-  if (waitingDefense.value) return '对手正在选择是否支援或抵挡'
+  if (waitingDefense.value) return '对方正在选择是否支援或抵挡'
   const waiting = waitingPrompt.value
   if (!waiting) return ''
   const authoritativeSummary = waitingPrompt.value?.waitingSummary?.trim()
   // Older in-flight setup prompts called every preparation step an optional opening effect.
-  if (authoritativeSummary === '对手正在决定是否执行开局效果'
+  if (authoritativeSummary === '对方正在决定是否执行开局效果'
     && ['disaster-ban', 'disaster-pick', 'disaster-reveal', 'trial-order'].includes(waiting.kind))
     return legacyWaitingSummary(waiting)
   if (authoritativeSummary) {
     const action = authoritativeSummary.slice(authoritativeSummary.lastIndexOf('正在'))
-    return authoritativeSummary.includes('正在') ? `对手${action}` : legacyWaitingSummary(waiting)
+    return authoritativeSummary.includes('正在') ? `对方${action}` : legacyWaitingSummary(waiting)
   }
   return legacyWaitingSummary(waiting)
 }
@@ -1096,7 +1096,7 @@ function legacyWaitingSummary(waiting: NonNullable<GameState['waitingPrompt']>) 
     card: '正在选择卡牌', cards: '正在选择卡牌', search: '正在查看并选择卡牌',
     discard: '正在选择弃置卡牌', order: '正在排列卡牌', slot: '正在选择战场位置',
   }
-  return `对手${action[waiting.kind] ?? '正在完成当前操作'}`
+  return `对方${action[waiting.kind] ?? '正在完成当前操作'}`
 }
 function kindLabel() {
   if (isEffectDecision.value) return '效果确认'
@@ -1397,7 +1397,7 @@ function kindLabel() {
             </button><p v-if="!group.entries.length">等待本阶段结果</p></div>
           </section>
         </div>
-        <small>{{ isMulliganPhase ? '调度' : waitingDefense ? '进攻结算' : '对手操作' }}</small>
+        <small>{{ isMulliganPhase ? '调度' : waitingDefense ? '进攻结算' : '对方操作' }}</small>
         <h2>{{ isMulliganPhase ? overlayTitle : waitingText() }}</h2>
         <SetupDecisionClock :player-index="setupClockPlayerIndex" :phase="game.phase" :ranked-clock="l12State.rankedClock"
           :role-label="setupRoleLabel(setupClockPlayerIndex)" :show-all-acting="isDisasterPreparation" :player-labels="setupRoleLabels" />

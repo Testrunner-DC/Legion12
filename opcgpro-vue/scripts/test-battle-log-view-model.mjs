@@ -1057,7 +1057,7 @@ assert.equal(legacyBattle.attackTroops, undefined)
 assert.equal(legacyBattle.defendTroops, undefined)
 const unrelatedDamage = projectLog([
   event(721, 'attack', '旧记录', [a, b], 0),
-  event(722, 'damage', '对手的主宰受到1点非战斗伤害', [], 1),
+  event(722, 'damage', '对方的主宰受到1点非战斗伤害', [], 1),
 ], 0, [])
 assert.equal(unrelatedDamage[0].result, '战斗结果未记录')
 assert.equal(unrelatedDamage[0].damage, undefined, 'non-combat damage must not attach to a battle')

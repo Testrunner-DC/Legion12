@@ -34,7 +34,7 @@ try {
       const prompt = window.__l12State.game.prompts[0]
       prompt.presentation.situation = '〈测试来源〉选择1张军团。'
       prompt.presentation.instruction = '从双方战场选择1张合法军团。'
-      prompt.presentation.waitingSummary = '对手正在选择效果对象'
+      prompt.presentation.waitingSummary = '对方正在选择效果对象'
       prompt.presentation.choiceConsequences[prompt.validChoices[0]] = '选中这张军团后，使其获得1000兵力。'
       prompt.presentation.submissionConsequence = '所选军团获得1000兵力。'
       window.__l12State.game.players[0].name = '私密昵称甲'
@@ -66,14 +66,14 @@ try {
       const game = window.__l12State.game
       game.prompts = [{
         promptId: 'response-stage3b2', playerIndex: game.you, kind: 'response',
-        text: '对手使用〈天诛〉。已选目标：你的前排左格〈同名测试军团〉。是否响应？',
+        text: '对方使用〈天诛〉。已选目标：你的前排左格〈同名测试军团〉。是否响应？',
         validChoices: ['pass', 'response-card'], minChoose: 1, maxChoose: 1,
         choiceLabels: { pass: '不响应' },
         presentation: {
           title: '是否响应',
-          situation: '对手使用〈天诛〉。已选目标：你的前排左格〈同名测试军团〉。是否响应？',
+          situation: '对方使用〈天诛〉。已选目标：你的前排左格〈同名测试军团〉。是否响应？',
           instruction: '请选择1张可响应的卡牌，或选择“不响应”。',
-          waitingSummary: '对手正在决定是否响应',
+          waitingSummary: '对方正在决定是否响应',
           choiceConsequences: { pass: '不打出响应牌。', 'response-card': '打出〈响应牌〉响应当前效果。' },
         },
         data: { choiceMode: 'instant' }, createdRevision: 1, controller: game.you,
@@ -81,7 +81,7 @@ try {
     })
     await panel.getByText('是否响应', { exact: true }).first().waitFor()
     const responseText = await panel.innerText()
-    assert.match(responseText, /对手使用〈天诛〉.*你的前排左格〈同名测试军团〉/s)
+    assert.match(responseText, /对方使用〈天诛〉.*你的前排左格〈同名测试军团〉/s)
     assert.doesNotMatch(responseText, /私密昵称|权威处理|处理链/)
     const responseChoice = panel.locator('.prompt-choices button').filter({ hasText: '打出〈响应牌〉响应当前效果。' }).first()
     assert.equal(await responseChoice.locator('span').first().innerText(), '效果选项 2',
@@ -97,7 +97,7 @@ try {
     })
     const waiting = page.locator('.prompt-panel:visible').first()
     await waiting.waitFor()
-    assert.match(await waiting.innerText(), /对手正在选择卡牌/)
+    assert.match(await waiting.innerText(), /对方正在选择卡牌/)
     assert.doesNotMatch(await waiting.innerText(), /私密|窥看/)
     await page.screenshot({ path: path.join(output, `${width}x${height}-waiting.png`) })
 
@@ -106,7 +106,7 @@ try {
       game.waitingPrompt = { kind: 'initiative', playerIndex: 1 - game.you, playerName: '私密昵称乙',
         waitingSummary: '私密昵称乙 正在选择先攻或后攻' }
     })
-    assert.match(await waiting.innerText(), /对手正在选择先攻或后攻/)
+    assert.match(await waiting.innerText(), /对方正在选择先攻或后攻/)
     assert.doesNotMatch(await waiting.innerText(), /私密昵称/)
     await page.screenshot({ path: path.join(output, `${width}x${height}-initiative.png`) })
 

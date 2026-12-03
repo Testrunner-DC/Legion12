@@ -5,7 +5,7 @@ import type { ActionEvent } from '../types'
 // 抽牌演出从"单 active 槽的位移层"里独立出来（EFF-03 + EFF-11 折中）：
 // 位移层同一时刻只播一个位移，连抽 5 张会变成 5 段串行；抽牌本身只是"卡背从牌库飞到手上"，
 // 不需要位移层那套可见性租约，因此这里用独立图层并行播、按 70 ms 错开。
-// 只画卡背、不画牌面：抽到的牌身份对对手不可见（与服务端 isMovementCardConcealed 的口径一致）。
+// 只画卡背、不画牌面：抽到的牌身份对对方不可见（与服务端 isMovementCardConcealed 的口径一致）。
 const props = defineProps<{ events: ActionEvent[]; matchId?: string | null; paused?: boolean }>()
 
 type Flight = {

@@ -25,11 +25,11 @@ try {
       await page.evaluate(scenario => {
         const game = window.__l12State.game
         game.waitingPrompt = null
-        const responseContext = '对手使用〈天诛〉。\n已选目标：你的后排右格〈陵墓守卫〉；声明时当前费用2。\n是否响应？'
+        const responseContext = '对方使用〈天诛〉。\n已选目标：你的后排右格〈陵墓守卫〉；声明时当前费用2。\n是否响应？'
         const long = Array.from({length:8}, (_,i) => `第${i+1}项：公开1张〈军团${i+1}〉，本回合兵力+1000；结束阶段失效。`).join('\n')
         const prompt = { promptId:scenario, playerIndex:game.you, kind:'optional', text:'〈帕西瓦尔〉：是否发动？', validChoices:['mode:use','mode:none'], minChoose:1,maxChoose:1,
           choiceLabels:{'mode:use':'发动','mode:none':'不发动'},data:{uiPattern:'effect-decision',choiceMode:'instant'},
-          presentation:{title:'帕西瓦尔',situation:'弃置1张手牌：本回合，此军团兵力+2000。',instruction:'请选择一种处理方式。',waitingSummary:'对手正在决定是否发动效果',choiceConsequences:{'mode:use':'弃置1张手牌；本回合兵力+2000。','mode:none':'不发动本次可选效果。'}} }
+          presentation:{title:'帕西瓦尔',situation:'弃置1张手牌：本回合，此军团兵力+2000。',instruction:'请选择一种处理方式。',waitingSummary:'对方正在决定是否发动效果',choiceConsequences:{'mode:use':'弃置1张手牌；本回合兵力+2000。','mode:none':'不发动本次可选效果。'}} }
         if(scenario==='optional-long') {
           prompt.presentation.situation += '\n' + long
           prompt.presentation.choiceConsequences['mode:use'] = '弃置1张手牌后，选择对方前排左格或后排右格的1张军团；本回合兵力+2000，结束阶段失效。已支付费用不返还。'
@@ -90,7 +90,7 @@ try {
     }
     await page.evaluate(()=>{
       const game=window.__l12State.game;game.prompts=[]
-      game.matchGovernance={drawRequest:{id:'copy-draw',viewerCanRespond:true,status:'pending',requesterName:'对手',reason:'双方确认对局出现异常，申请以平局结束。\n'.repeat(15)}}
+      game.matchGovernance={drawRequest:{id:'copy-draw',viewerCanRespond:true,status:'pending',requesterName:'对方',reason:'双方确认对局出现异常，申请以平局结束。\n'.repeat(15)}}
     })
     const draw=page.locator('.response-dialog:visible');await draw.waitFor()
     assert.match(await draw.innerText(),/接受：本局以平局结束。拒绝：继续对局。/)
