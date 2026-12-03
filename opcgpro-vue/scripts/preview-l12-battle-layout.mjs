@@ -137,6 +137,12 @@ if(params.has('option-fixture')){
  const choices=['short','long','disabled','skip']
  l12State.game.prompts=[{promptId:'fixture-equal-options',playerIndex:0,kind:'option',text:'请选择一个语义平行的处理方式',validChoices:choices,minChoose:0,maxChoose:1,choiceLabels:{short:'发动',long:'发动这项文字明显更长但仍然属于同级的效果选项',disabled:'当前条件不足的同级选项',skip:'不发动'},data:{uiPattern:'effect-options','disabledChoice:disabled':'当前条件不足，保持尺寸但不可选择'},createdRevision:1,controller:0}]
 }
+if(params.has('stack-fixture')){
+ l12State.game.effectStack=[
+  {stackItemId:'fixture-stack-1',controller:0,sourceInstanceId:'fixture-src-1',sourceCardId:'S01-01M1',sourceName:'荷鲁斯',trigger:'登场时',text:'抽 1 张牌',negated:false,targets:[]},
+  {stackItemId:'fixture-stack-2',controller:1,sourceInstanceId:'fixture-src-2',sourceCardId:'S01-02M2',sourceName:'安格斯·麦·奥格',trigger:'响应',text:'该军团兵力 +2000',negated:false,targets:[]},
+ ]
+}
 if(params.has('binary-effect-fixture')){
  const source=l12State.game.players[0].field.flat().filter(Boolean)[0]
  const goneSource=params.has('binary-effect-left')

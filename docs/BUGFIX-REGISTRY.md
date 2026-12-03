@@ -10123,3 +10123,10 @@
 3. 组件渲染时若抛错会被 Vue 吞掉，需查控制台错误。
 
 本轮未修（避免在未定位前再改一次）；夹具参数 `stack-fixture=1` 已回滚，避免留下不可用的开关。组件本身（`31648473`）保留，但**在完成上述排查与桌面/手机双态验证前，不视为 D3 完成**。
+
+### 12.3 D3 验证受阻于工具（补充）
+
+- 已证实数据通路正常：`GameBoard` 的 `game.effectStack` 读到 **2 条**（通过 `__vueParentComponent` 实例链读取）。
+- 门控条件为 `v-if="!mobileLandscapeViewport"`；在 828×427（判定为移动体验）下不渲染 = 符合口径。
+- **桌面视觉验证未能完成**：`ego_cdp(Emulation.setDeviceMetricsOverride)` 在本会话后续调用中不再生效（`innerWidth/Height` 恒为 828×427，即使导航后重新下发、并已 `reuse:"none"`）。因此"1600×900 下显示栈条"这条**尚无证据**。
+- 已保留夹具参数 `stack-fixture=1`（2 条栈数据），供工具恢复后一条命令完成验证：导航 → 下发 viewport → 读 `innerWidth` 确认 1600 → 断言 `.battle-stack-bar` 存在且 2 行 → 切 844×390 确认为不渲染。
