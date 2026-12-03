@@ -606,7 +606,7 @@
 .mobile-landscape-board .left-rail { display: flex !important; flex-direction: column !important; gap: 4px !important; }
 .mobile-landscape-board .left-disaster-row { height: auto !important; min-height: 0 !important; flex: 1 1 auto !important; }
 .mobile-extra-zone { display: grid; width: 100%; max-height: 112px; flex: 0 1 auto; gap: 2px; box-sizing: border-box; padding: 2px; border: 1px solid rgba(115, 141, 136, .54); background: rgba(7, 11, 12, .82); }
-.mobile-extra-zone > small { color: #a9bbb6; font-size: 8px; font-weight: 900; line-height: 1; letter-spacing: .04em; text-align: center; }
+.mobile-extra-zone > small { color: #a9bbb6; font-size: 10px; font-weight: 900; line-height: 1.1; letter-spacing: .04em; text-align: center; }
 .mobile-extra-zone > div { display: flex; max-height: 96px; flex-direction: column; align-items: center; gap: 2px; overflow-y: auto; scrollbar-width: thin; }
 .mobile-extra-card { position: relative; width: 76px; min-width: 76px; height: 54px; min-height: 54px; padding: 0; overflow: hidden; border: 1px solid #719288; background: #080b0b; }
 .mobile-extra-card > .l12-card-image,.mobile-extra-card > img { display: block; width: 100%; height: 100%; object-fit: contain; }
@@ -900,7 +900,7 @@
      42px circles beyond a 78px rail. */
   --l12-mobile-disaster-orb:clamp(28px,min(calc(var(--l12-viewport-height,100vh) * .09),calc((var(--l12-mobile-left-rail-w) - var(--l12-mobile-rail-gap) - 8px) / 2)),42px);
   --l12-mobile-extra-zone-h:clamp(48px,calc(var(--l12-viewport-height,100vh) * .18),90px);
-  --l12-mobile-master-name-font:clamp(7px,calc(var(--l12-mobile-card-w) * .18),10px);
+  --l12-mobile-master-name-font:clamp(9px,calc(var(--l12-mobile-card-w) * .2),11px);
   --l12-mobile-master-health-h:clamp(13px,calc(var(--l12-mobile-card-w) * .34),22px);
   --l12-mobile-master-health-font:clamp(8px,calc(var(--l12-mobile-card-w) * .20),13px);
   --l12-mobile-master-health-small:clamp(6px,calc(var(--l12-mobile-card-w) * .15),10px);
