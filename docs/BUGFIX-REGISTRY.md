@@ -10051,3 +10051,17 @@
 - 验证：81/81 契约脚本全过（`bisect` done at 81/81）、`vite build`=0；浏览器实测 `effect=cost2` 的根节点 `data-inline-confirm="false"`——该夹具是"两种费用二选一"，不是发动/不发动，判定为 false 属**正确**行为。
 - 未做：真正的"发动/不发动"场景在夹具中不存在，`true` 分支目前由 `check-effect-decision-inline.mjs` 的单元断言覆盖；渲染切换（确认条）仍待实施。
 - 回滚：移除 `sourceBusy` prop、两个 computed 与根节点属性，并回退该契约脚本的 `inlineConfirm: false`。
+
+## BATTLE-D1-FIXTURE-20261123｜预览夹具新增真正的"发动/不发动"场景（未部署）
+
+- 目的：夹具里此前没有二元效果决策，`canInlineConfirm` 的 `true` 分支只能由单元断言覆盖。新增 `binary-effect-fixture=1` 参数：
+  - 生成 `kind:'option'` + `uiPattern:'effect-decision'` + `validChoices:['yes','no']` + `choiceLabels:{yes:'发动',no:'不发动'}`；
+  - `sourceInstanceId` 指向 **当前在场的军团卡**，效果文本取短句（"本回合该军团兵力 +2000。"），确保来源在场且 1 行。
+- 实测（844×390、`canvas=1`）：根节点 `data-inline-confirm="true"`，面板按钮为「发动 / 不发动」。
+- 配合前一步的 `effect=cost2`（费用二选一 → `false`），**两个分支现在都有真实场景可复现**：
+  | 场景 | 判定 |
+  |---|---|
+  | 发动/不发动 + 来源在场 + 短文本 | true |
+  | 两种费用二选一（非二元） | false |
+- 验证：`vite build`=0；夹具脚本变更不影响 81 项契约（下一步提交前会跑全量 bisect）。
+- 未做：渲染切换（确认条）仍未实施；本参数先作为"该内联时应内联"的可观测依据。
