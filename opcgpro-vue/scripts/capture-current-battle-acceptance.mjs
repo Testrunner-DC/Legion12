@@ -5,7 +5,9 @@ import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
 const { chromium } = require(process.env.L12_PLAYWRIGHT || 'C:/Users/neptu/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright')
-const target = process.argv[2] || 'http://127.0.0.1:5175/__l12_battle_preview__?mobile=1&hand=24&trials=2&myTrials=1&fieldIndicators=1&rankedClock=1'
+// canvas=1 activates the landscape logical canvas exactly like the /game route, so the
+// html[data-l12-viewport] #l12-landscape-teleports rules are actually exercised here.
+const target = process.argv[2] || 'http://127.0.0.1:5175/__l12_battle_preview__?mobile=1&canvas=1&hand=24&trials=2&myTrials=1&fieldIndicators=1&rankedClock=1'
 const output = process.env.L12_BATTLE_ACCEPTANCE_OUT || 'C:/Users/neptu/Documents/ChatGPT/Legion12/battle-acceptance-current-20260918-r2'
 
 fs.mkdirSync(output, { recursive: true })
@@ -153,6 +155,7 @@ try {
   await load({ width: 844, height: 390 })
   await page.getByRole('button', { name: '对局记录', exact: true }).click()
   await page.locator('.mobile-record-overlay').waitFor()
+  await assertSafeDialog('.mobile-record-overlay', 'match record drawer')
   await page.screenshot({ path: path.join(output, '05-match-log-panel-844x390.png') })
 
   await load({ width: 844, height: 390 }, '&modalFixture=1')

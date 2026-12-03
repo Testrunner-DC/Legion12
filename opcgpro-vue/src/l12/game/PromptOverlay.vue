@@ -1295,7 +1295,7 @@ function kindLabel() {
           </template>
           <template v-else-if="prompt.data?.choiceMode === 'optional-add'">
             <span>选择后，将在下一步排列其余展示牌返回牌库底部的顺序</span>
-            <button :disabled="l12State.pendingAction" @click="resolveChoice('skip')">不加入手牌</button>
+            <button :disabled="l12State.pendingAction" @click="resolveChoice('skip')">不发动</button>
             <button class="primary" :disabled="l12State.pendingAction || activeSelected.length !== 1" @click="resolveChoice(activeSelected[0])">加入手牌</button>
           </template>
           <template v-else-if="prompt.data?.choiceMode === 'instant'">
@@ -1309,7 +1309,7 @@ function kindLabel() {
           </template>
           <template v-else>
             <span v-if="isInfoConfirm">双方均确认后继续</span>
-            <button v-if="prompt.minChoose === 0 && !isInfoConfirm" :disabled="l12State.pendingAction" @click="selected = []; confirm()">不选择</button>
+            <button v-if="prompt.minChoose === 0 && !isInfoConfirm" :disabled="l12State.pendingAction" @click="selected = []; confirm()">不发动</button>
             <button class="primary prompt-confirm-choice" data-tutorial-action="confirm-prompt" :disabled="l12State.pendingAction || !isPromptSelectionSubmittable(prompt, activeSelected)" @click="confirm">
               {{ l12State.pendingAction ? '处理中…' : promptConfirmLabel }}
             </button>
@@ -1390,7 +1390,7 @@ function kindLabel() {
 .l12-prompt-overlay{position:fixed!important;z-index:2147483600!important;inset:0;box-sizing:border-box;display:flex!important;width:100vw;height:100vh;align-items:center!important;justify-content:center!important;padding:18px;background:rgba(2,4,5,.48)!important;backdrop-filter:blur(3px)}
 .l12-prompt-overlay.inspector-active:not(.minimized){--inspector-safe-lane:clamp(118px,19vw,258px);padding-left:var(--inspector-safe-lane)}.l12-prompt-overlay.inspector-active:not(.minimized) .prompt-panel{max-width:calc(100vw - var(--inspector-safe-lane) - 18px)}
 .prompt-panel{position:relative;width:min(760px,calc(100vw - 36px));max-height:calc(100vh - 36px);margin:auto;padding:16px;overflow-x:hidden;overflow-y:auto}
-.prompt-panel header{position:relative;padding-right:44px}.prompt-minimize{position:absolute;right:0;top:0;width:32px;height:27px;border:1px solid #8b918d;background:#111718;color:#fff;font-size:max(18px,var(--l12-board-copy,13px));line-height:18px}.prompt-minimize:hover{border-color:#70d7df;background:#174e54}
+.prompt-panel header{position:relative;padding-right:44px}.prompt-minimize{position:absolute;right:0;top:0;box-sizing:border-box;width:36px;height:32px;border:1px solid #8b918d;background:#111718;color:#fff;font-size:max(18px,var(--l12-board-copy,13px));line-height:18px}.prompt-minimize:hover{border-color:#70d7df;background:#174e54}
 @media(min-width:761px){.prompt-panel>header{padding-left:44px;padding-right:0}.prompt-panel>header .prompt-minimize{left:0;right:auto}}
 .l12-prompt-overlay.initiative .prompt-panel{width:min(480px,calc(100vw - 32px));padding:24px}.l12-prompt-overlay.initiative .prompt-choices{display:grid;grid-template-columns:1fr 1fr;min-height:112px;align-items:stretch}.l12-prompt-overlay.initiative .prompt-choices>button{width:100%;max-width:none;min-height:92px;border:2px solid #eeeadf;background:#121718;color:#fff;font-size:max(18px,var(--l12-board-copy,13px))}.l12-prompt-overlay.initiative .prompt-choices>button:hover,.l12-prompt-overlay.initiative .prompt-choices>button.selected{border-color:#7de1e7;background:#1b6f77;color:#fff}
 .prompt-panel.has-card-choices{width:min(920px,calc(100vw - 36px))}.prompt-card-strip{display:flex;min-width:0;max-width:100%;flex-wrap:nowrap;align-items:flex-start;justify-content:flex-start;gap:8px;padding:10px 3px;overflow-x:auto;overflow-y:hidden;scrollbar-color:#65706d #111516;scrollbar-width:thin}.prompt-choices.prompt-card-strip{max-height:none}.featured-card-strip{justify-content:center;margin:2px auto}

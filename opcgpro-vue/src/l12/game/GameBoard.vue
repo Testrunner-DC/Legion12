@@ -1292,7 +1292,29 @@ const supportReady = computed(() => {
   return combat.value.targetValue >= combat.value.attackValue
 })
 
+// The compact drawers float over the board instead of being modals, so Escape and
+// a click outside must close them: a phone player has no other way back.
+function closeCompactDrawers() {
+  if (mobileRecordOpen.value) { mobileRecordOpen.value = false; mobileRecordMinimized.value = true }
+  if (mobileMoralePickerOpen.value) { mobileMoralePickerOpen.value = false; mobileMoralePickerMinimized.value = true }
+}
+function onCompactDrawerKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || event.defaultPrevented) return
+  if (!mobileRecordOpen.value && !mobileMoralePickerOpen.value && !inlinePromptInfoOpen.value) return
+  event.preventDefault()
+  closeCompactDrawers()
+  inlinePromptInfoOpen.value = false
+}
+function onCompactDrawerPointerDown(event: PointerEvent) {
+  if (!mobileRecordOpen.value && !mobileMoralePickerOpen.value) return
+  const target = event.target instanceof HTMLElement ? event.target : null
+  if (!target) return
+  if (target.closest('.mobile-record-overlay, .mobile-record-trigger, .mobile-record-restore, .mobile-morale-restore, .mobile-info-restore')) return
+  closeCompactDrawers()
+}
 onMounted(() => {
+  document.addEventListener('keydown', onCompactDrawerKeydown)
+  document.addEventListener('pointerdown', onCompactDrawerPointerDown, true)
   // useBattleViewportLayout's earlier mounted hook has now identified mobile mode.
   galleryViewportReady.value = true
   lastHiddenRevealSequence.value = Math.max(0, ...(props.game.recentEvents ?? []).map(event => event.sequence))
@@ -1300,6 +1322,8 @@ onMounted(() => {
   lastDiceSequence.value = lastHiddenRevealSequence.value
 })
 onBeforeUnmount(() => {
+  document.removeEventListener('keydown', onCompactDrawerKeydown)
+  document.removeEventListener('pointerdown', onCompactDrawerPointerDown, true)
   publicGalleryRead.dispose()
   resetCardPresentations()
   emit('replayPresentationChange', false)

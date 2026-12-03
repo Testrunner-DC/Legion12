@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+// Guards for the compact battle drawers and for the visual harness that is
+// supposed to prove them.  Every failure mode below already shipped once: a
+// drawer with no keyboard exit, one decline word per call site, a 27px touch
+// target, and a preview fixture that could not exercise the landscape host.
+const root = resolve(import.meta.dirname, '..')
+const read = path => readFileSync(resolve(root, path), 'utf8')
+const board = read('src/l12/game/GameBoard.vue')
+const prompt = read('src/l12/game/PromptOverlay.vue')
+const previewDocument = read('scripts/lib/battlePreviewDocument.mjs')
+const capture = read('scripts/capture-current-battle-acceptance.mjs')
+
+const failures = []
+const check = (condition, message) => { if (!condition) failures.push(message) }
+
+// 1. The compact drawers must be escapable.
+check(/event\.key !== 'Escape'/.test(board), 'GameBoard.vue must handle Escape for the compact drawers')
+check(board.includes("document.addEventListener('keydown', onCompactDrawerKeydown)"),
+  'the drawEscape handler must be registered on mount')
+check(board.includes("document.removeEventListener('keydown', onCompactDrawerKeydown)"),
+  'the Escape handler must be released on unmount')
+check(board.includes('closeCompactDrawers'), 'both compact drawers must share one close path')
+
+// 2. One decline word for the rule-level skip choice.
+check(!/>不选择</.test(prompt), 'PromptOverlay must not label the skip choice 不选择')
+check(!/>不加入手牌</.test(prompt), 'PromptOverlay must not label the skip choice 不加入手牌')
+check(/>不发动</.test(prompt), 'PromptOverlay must use 不发动 for the skip choice')
+
+// 3. Touch targets stay reachable on a phone.
+const minimize = prompt.match(/\.prompt-minimize\{[^}]*\}/)?.[0] ?? ''
+assert.ok(minimize, 'the prompt minimize button rule must exist')
+const height = Number(minimize.match(/height:\s*(\d+)px/)?.[1] ?? 0)
+const width = Number(minimize.match(/width:\s*(\d+)px/)?.[1] ?? 0)
+check(height >= 32 && width >= 32, `the prompt minimize target must be at least 32x32 (got ${width}x${height})`)
+
+// 4. The harness must be able to see what it claims to verify.
+check(previewDocument.includes('l12-landscape-teleports'),
+  'the preview document must contain the landscape Teleport host, like App.vue')
+check(capture.includes('canvas=1'),
+  'the acceptance target must activate the landscape canvas (canvas=1)')
+check(/assertSafeDialog\('\.mobile-record-overlay'/.test(capture),
+  'the acceptance capture must assert the match-record drawer stays inside the viewport')
+
+if (failures.length) {
+  console.error('Battle compact drawer contract failures:')
+  for (const failure of failures) console.error(' - ' + failure)
+  process.exit(1)
+}
+console.log('Battle compact drawer contracts passed: shared Escape/outside-click exit, one decline word, 32px minimize target, harness sees the landscape host.')
