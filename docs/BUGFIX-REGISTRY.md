@@ -10611,3 +10611,16 @@ D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有�
 最终做法：保持 grid 结构不变，底部操作行改为**绝对定位在弹框内**（`right:14px;bottom:10px`），移动端给弹框加 `padding-bottom:56px` 预留行高。
 
 实测：844×390 与 1280×800 下按钮底边距弹框底边均为 **11px**（贴底），`scrollHeight-clientHeight = 0`，桌面双列布局（`220px 360px`）不受影响。截图 `T-阵营效果贴底-844x390.png`、`U-阵营效果贴底-1280x800.png`。
+
+### 追加：对局工具弹框与牌库快照弹框去标题行（2026-12-03）
+
+| 弹框 | 改前 | 改后 |
+|---|---|---|
+| `BattleUtilityDock` 对局工具 | 顶部「MATCH TOOLS + 对局工具」行 + 右上角 `×` | 标题行删除（`visually-hidden`），菜单视图底部新增 `.tools-actions` 的「关闭」；响应设置/申请平局/举报三个子视图原本就有 footer |
+| `DeckSnapshotViewer` 牌库快照 | 顶部 eyebrow + 标题 + `×` | 标题行删除（`visually-hidden`），关闭并入既有 `.deck-viewer-actions` 行首 |
+
+实测（844×390）：对局工具弹框 520×293，`hasHeader=false`、底部「关闭」距底边 16px、内容纵向溢出 3px（可忽略）；截图 `V-对局工具去标题-844x390.png`。
+
+**过程中我引入并修掉的一个真实故障**：替换 header 时留下了半个 `<header>` 起始标签，导致 Vite 模板编译报 `Element is missing end tag`，整个预览页白屏；`vue-tsc` 没有拦住这类模板错误，是**浏览器截图**先发现的。已修复并重建。
+
+契约同步：`test-sticky-dialog-headers-20261024.mjs` 中 `BattleUtilityDock`、`DeckSnapshotViewer` 增加 `headerAction:false`，改判「底部行必须有具名按钮」。

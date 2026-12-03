@@ -204,7 +204,9 @@ function saveResponseSettings() {
 
     <div v-if="showTools && !l12State.spectating" class="battle-modal-mask" @click.self="showTools = false">
       <section class="battle-dialog tools-dialog" role="dialog" aria-modal="true" aria-labelledby="battle-tools-title">
-        <header><div><small>MATCH TOOLS</small><h2 id="battle-tools-title">对局工具</h2></div><button type="button" aria-label="关闭对局工具" @click="showTools = false">×</button></header>
+        <!-- User decision 2026-12-03: no title row; the heading stays for screen readers
+             and the close control joins the action row at the bottom. -->
+        <h2 id="battle-tools-title" class="visually-hidden">对局工具</h2>
         <p class="connection" role="status"><i :class="l12State.status"/>{{ connection }}</p>
 
         <div v-if="toolView === 'menu'" class="tool-menu" data-ui-contract="equal-option-group">
@@ -215,6 +217,9 @@ function saveResponseSettings() {
           <button v-if="drawRequest?.viewerCanRespond" type="button" class="attention" @click="responseOpen = true">处理平局申请<span>{{ drawRequest.requesterName }} 正在等待答复</span></button>
           <p v-else-if="drawRequest?.status === 'pending'">平局申请等待 {{ drawRequest.responderName }} 处理。</p>
         </div>
+        <footer v-if="toolView === 'menu'" class="tools-actions" data-ui-contract="equal-action-group">
+          <button type="button" aria-label="关闭对局工具" @click="showTools = false">关闭</button>
+        </footer>
 
         <form v-else-if="toolView === 'response'" class="response-settings-form" @submit.prevent="saveResponseSettings">
           <fieldset :disabled="busy">
@@ -264,7 +269,7 @@ function saveResponseSettings() {
 .tool-menu>button.attention,.tool-menu>p{grid-column:1/-1}
 @media(max-width:700px){.tool-menu{grid-template-columns:1fr}.tool-menu>button.attention,.tool-menu>p{grid-column:auto}}
 .tool-menu>button{box-sizing:border-box;height:86px;min-height:86px;max-height:86px;overflow:hidden}.tool-menu>button span{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2}.tool-menu>button.attention{grid-column:auto}.tool-menu>p{grid-column:1/-1}
-.battle-dialog footer button{box-sizing:border-box;width:132px;min-width:132px;max-width:132px;height:48px;min-height:48px;max-height:48px;padding:7px 10px;line-height:1.25;text-align:center;white-space:normal;overflow:hidden;text-wrap:balance}
+.battle-dialog .tools-actions{display:flex;justify-content:flex-end;margin-top:2px}.battle-dialog footer button{box-sizing:border-box;width:132px;min-width:132px;max-width:132px;height:48px;min-height:48px;max-height:48px;padding:7px 10px;line-height:1.25;text-align:center;white-space:normal;overflow:hidden;text-wrap:balance}
 .response-settings-form fieldset{display:grid;gap:8px;margin:0;padding:0;border:0}.response-settings-form fieldset>label{display:flex;align-items:center;gap:11px;padding:11px;border:1px solid #485760;background:#0b141a;cursor:pointer}.response-settings-form input{width:18px;height:18px;accent-color:#d4b85f}.response-settings-form label span{display:grid;gap:3px}.response-settings-form label b{color:#fff}.response-settings-form label small{color:#93a0a5;font:400 13px 'Microsoft YaHei','微软雅黑';letter-spacing:0}
 </style>
 <style scoped>
