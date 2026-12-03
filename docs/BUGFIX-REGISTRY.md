@@ -10183,3 +10183,11 @@ D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有�
 **未改动**（不属对战界面或属官方规则原文）：`data/officialRules.ts`、`data/officialFaq.ts`（规则原文是事实来源）、`check-tournament-center-contracts.mjs` 与锦标赛页面的「对手胜场和／对手的对手胜场和」（赛制术语，非对战称谓）、后台管理面板。
 
 验证：`bisect` **81/81** 契约通过；`vue-tsc -b`=0、`vite build`=0；844×390 实测整屏 `document.body.innerText` 中**不再出现**「对手」，出现「对方」。
+
+## SITE-DIALOG-KEYBOARD-20261123｜站点弹框键盘契约：审计工具 + 首批接入（未部署）
+
+- 新增 `scripts/audit-dialog-keyboard.mjs`：扫描 `src/l12/**/*.vue` 中所有 `role="dialog"` 组件，判定是否具备键盘出口（使用共享 `handleDialogKeydown`，或本地 `addEventListener('keydown')` + `event.key === 'Escape'`）。
+- **审计结果：33 个含弹框的组件中，16 个缺键盘出口**（`GamePage`、`SavedDeckSelector`、`AdminAccountsPage`、`BattleHubPage`、`DeckLibraryPage`、`DeckSnapshotViewer`、`FriendChallengeNotifications`、`FriendRequestNotifications`、`MobileFilterSheet`、`ProfilePage`、`PublicDeckPicker`、`RankedIntegrityNotice`、`SeasonSummaryNotice`、`SiteMediaPicker`、`TournamentHubPage`、`TutorialGuidanceOverlay`）。
+- 本批接入 2 个：`DeckSnapshotViewer.vue`、`MobileFilterSheet.vue` —— 均挂 document keydown、Escape 触发既有 `close()`/`emit('close')`、卸载时释放；`ref` 放在既有契约固定属性之后，避免打断 `check-ui-contracts` 的字符串断言（首次尝试因此红过，已修正）。
+- 验证：`bisect` **81/81** 通过、`vue-tsc -b`=0、`vite build`=0；审计脚本复查缺键盘出口数 **16 → 14**。
+- 剩余 14 个按同一模式续做，其中 `GamePage`/`BattleHubPage`/`DeckLibraryPage`/`ProfilePage`/`TournamentHubPage` 的弹框多为页面内联层，需逐个确认关闭路径后再接。

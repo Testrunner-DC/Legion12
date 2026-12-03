@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { handleDialogKeydown } from './bugFeedbackEntry'
 import UiButton from './UiButton.vue'
 
 const props = withDefaults(defineProps<{
@@ -23,6 +24,10 @@ function openFrom(event: Event) {
   emit('update:modelValue', true)
 }
 function close() { emit('update:modelValue', false) }
+const dialogRoot = ref<HTMLElement | null>(null)
+function onDialogKeydown(event: KeyboardEvent) { handleDialogKeydown(event, dialogRoot.value, close) }
+onMounted(() => document.addEventListener('keydown', onDialogKeydown))
+onBeforeUnmount(() => document.removeEventListener('keydown', onDialogKeydown))
 function reset() { emit('reset') }
 function trapFocus(event: KeyboardEvent) {
   if (event.key !== 'Tab') return
@@ -44,7 +49,7 @@ watch(() => props.modelValue, visible => {
     筛选<span v-if="activeCount"> {{ activeCount }}</span>
   </button>
   <Teleport to="body">
-    <section v-if="modelValue" class="mobile-filter-mask" role="dialog" aria-modal="true" :aria-label="title" @click.self="close" @keydown.esc="close">
+    <section v-if="modelValue" class="mobile-filter-mask" ref="dialogRoot" role="dialog" aria-modal="true" :aria-label="title" @click.self="close" @keydown.esc="close">
       <div ref="sheet" class="mobile-filter-sheet ui-dialog" @keydown="trapFocus">
         <header><div><small>FILTERS</small><h2>{{ title }}</h2></div><button ref="closeButton" type="button" aria-label="关闭筛选" @click="close">×</button></header>
         <div class="mobile-filter-content"><slot /></div>

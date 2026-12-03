@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { handleDialogKeydown } from './bugFeedbackEntry'
 import { platformState } from '@/l12/platform'
 import { encodeDeckCode, downloadDeckImage } from './deckShare'
 import DeckConstructionBrowser, { type ConstructionEntry } from './DeckConstructionBrowser.vue'
@@ -14,6 +15,10 @@ const props = withDefaults(defineProps<{
   eyebrow?: string
 }>(), { masterId: '', deckName: '', eyebrow: '赛后不可变快照' })
 const emit = defineEmits<{ close: []; notice: [message: string] }>()
+const dialogRoot = ref<HTMLElement | null>(null)
+function onDialogKeydown(event: KeyboardEvent) { handleDialogKeydown(event, dialogRoot.value, () => emit('close')) }
+onMounted(() => document.addEventListener('keydown', onDialogKeydown))
+onBeforeUnmount(() => document.removeEventListener('keydown', onDialogKeydown))
 const copyBusy = ref(false)
 let snapshotAlive = true
 onBeforeUnmount(() => { snapshotAlive = false })
@@ -60,7 +65,7 @@ async function copyToLibrary() {
 
 <template>
   <Teleport to="body">
-    <div class="deck-snapshot-viewer" data-ui-contract="shared-deck-snapshot-viewer" @click.self="emit('close')">
+    <div class="deck-snapshot-viewer" data-ui-contract="shared-deck-snapshot-viewer" ref="dialogRoot" @click.self="emit('close')">
       <section class="deck-viewer-modal ui-state-scope" role="dialog" aria-modal="true" :aria-label="title">
         <header><div><small>{{ eyebrow }}</small><h2>{{ title }}</h2></div><button type="button" aria-label="关闭构筑" @click="emit('close')">×</button></header>
         <DeckConstructionBrowser :entries="entries" :catalog="catalog" :title="title"/>
