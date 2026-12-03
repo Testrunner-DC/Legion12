@@ -840,7 +840,7 @@ public sealed class S2UniversalEffectsTests
         Assert.All(anonymousChoices, choice =>
         {
             Assert.StartsWith("对方手牌 ", select.Data[choice]);
-            Assert.Equal("/assets/l12/card-back-official.png", select.Data[$"{choice}:image"]);
+            Assert.Equal("/assets/l12/card-back-official-v2.png", select.Data[$"{choice}:image"]);
             Assert.DoesNotContain(game.State.Players[0].Hand.Select(card => card.Name),
                 name => select.Data[choice].Contains(name, StringComparison.Ordinal));
         });

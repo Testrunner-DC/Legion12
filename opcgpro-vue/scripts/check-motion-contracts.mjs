@@ -155,7 +155,7 @@ const checks = [
     && stateTransition.includes('sourceRect: { left: sourceRect.left') && stateTransition.includes('acquireAuthoritativeCardVisibility(target)')],
   ['zone movement clones never inherit a temporary hidden authority lease', hasZoneCloneOwnership(movement)],
   ['disaster reveal owns an official back before decoded face and releases the exact current slot',
-    movement.includes("back.src = '/assets/l12/card-back-disaster.png'")
+    movement.includes("back.src = '/assets/l12/card-back-disaster-v2.png'")
     && movement.includes("document.querySelector('[data-l12-battle-layout]')")
     && movement.includes('button.current-disaster-card[data-l12-zone="disaster"]')
     && movement.includes('movement.disasterReveal ? disasterDestinationElement()')

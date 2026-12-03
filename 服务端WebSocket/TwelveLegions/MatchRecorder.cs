@@ -807,7 +807,7 @@ public sealed partial class MatchRecorder : IAsyncDisposable
         ["Name"] = label,
         ["CardType"] = "covered",
         ["Faction"] = "hidden",
-        ["ImageUrl"] = "/assets/l12/card-back-official.png",
+        ["ImageUrl"] = "/assets/l12/card-back-official-v2.png",
         ["Cost"] = 0,
         ["BaseTroops"] = 0,
         ["Troops"] = 0,

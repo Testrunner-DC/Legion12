@@ -71,7 +71,7 @@ if(runeFixture!==null){
 if(params.has('modalFixture')){
  for(const player of players){
   player.factionEffect={
-   cardId:'S02-06S1', imageUrl:'/assets/l12/card-back-disaster.png', name:'太阳城的长篇阵营效果验证标题',
+   cardId:'S02-06S1', imageUrl:'/assets/l12/card-back-disaster-v2.png', name:'太阳城的长篇阵营效果验证标题',
    effectText:'这是用于移动端安全弹框验证的完整长文本。它包含多行说明、触发条件、选择限制与结算结果。\\n在小屏横向视口中，卡图、标题、正文与按钮必须分别拥有可读空间；正文过长时只能在弹框内部滚动，不能遮住关闭、最小化或返回按钮。\\n再次补充一段文本，用于验证滚动末端与操作区仍保持明确间距。',
    abilities:[
     { id:'fixture-one', label:'发动第一段完整阵营效果：选择一张军团并获得增益。' },

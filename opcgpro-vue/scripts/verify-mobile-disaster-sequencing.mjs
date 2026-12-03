@@ -565,7 +565,7 @@ try {
       const action = document.querySelector('[data-tutorial-action="end-turn"]')
       return {
         roots:roots.length,
-        visibleOfficialBacks:visibleBacks.filter(node => node.getAttribute('src')?.includes('card-back-disaster.png')).length,
+        visibleOfficialBacks:visibleBacks.filter(node => node.getAttribute('src')?.includes('card-back-disaster-v2.png')).length,
         targetVisibility:target instanceof HTMLElement ? getComputedStyle(target).visibility : 'missing',
         actionDisabled:action instanceof HTMLButtonElement
           ? action.disabled || action.getAttribute('aria-disabled') === 'true' : null,

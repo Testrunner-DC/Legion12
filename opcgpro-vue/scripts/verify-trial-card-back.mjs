@@ -64,7 +64,7 @@ const profiles = [
   { name:'mobile-landscape', viewport:{ width:844, height:390 }, mobile:true },
   { name:'mobile-portrait-rotated', viewport:{ width:390, height:844 }, mobile:true },
 ]
-const expectedPath = '/assets/l12/trial-back.png'
+const expectedPath = '/assets/l12/trial-back-v2.png'
 const report = { assertions:0, profiles:[], screenshots:[], errors:[] }
 const ok = (condition, message) => { assert.ok(condition, message); report.assertions++ }
 const imagePath = async locator => new URL(await locator.getAttribute('src'), 'http://127.0.0.1').pathname

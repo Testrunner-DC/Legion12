@@ -198,7 +198,7 @@ const fixturePlugin = {
         }))
         return
       }
-      if (raw === '/card-assets/galahad.svg' || raw === '/assets/l12/card-back-official.png') {
+      if (raw === '/card-assets/galahad.svg' || raw === '/assets/l12/card-back-official-v2.png') {
         response.setHeader('Content-Type', 'image/svg+xml')
         response.end(fixtureSvg)
         return

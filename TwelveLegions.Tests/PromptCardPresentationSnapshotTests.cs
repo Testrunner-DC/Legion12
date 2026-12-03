@@ -244,7 +244,7 @@ public sealed class PromptCardPresentationSnapshotTests
         var slot = Assert.Single(projectedPrompt.GetProperty("validChoices").EnumerateArray()).GetString()!;
         var data = projectedPrompt.GetProperty("data");
         Assert.StartsWith("hidden-hand-slot-", slot, StringComparison.Ordinal);
-        Assert.Equal("/assets/l12/card-back-official.png", data.GetProperty($"{slot}:image").GetString());
+        Assert.Equal("/assets/l12/card-back-official-v2.png", data.GetProperty($"{slot}:image").GetString());
         Assert.Equal("对方手牌 1", projectedPrompt.GetProperty("choiceLabels").GetProperty(slot).GetString());
         Assert.False(data.TryGetProperty($"{slot}:cardId", out _));
         Assert.False(data.TryGetProperty($"{slot}:name", out _));

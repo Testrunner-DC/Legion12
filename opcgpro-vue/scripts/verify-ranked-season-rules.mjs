@@ -119,11 +119,11 @@ try {
         orientation: 'landscape', variants: { thumbWebp: 'special/round/S01-DS10.png',
           boardWebp: 'special/round/S01-DS10.png', detailWebp: 'special/round/S01-DS10.png' } },
       'S01-0001': { cardId: 'S01-0001', contentHash: 'fixture', width: 744, height: 1039,
-        orientation: 'portrait', variants: { thumbWebp: 'card-back-official.png',
-          boardWebp: 'card-back-official.png', detailWebp: 'card-back-official.png' } },
+        orientation: 'portrait', variants: { thumbWebp: 'card-back-official-v2.png',
+          boardWebp: 'card-back-official-v2.png', detailWebp: 'card-back-official-v2.png' } },
       'S01-0010': { cardId: 'S01-0010', contentHash: 'fixture', width: 744, height: 1039,
-        orientation: 'portrait', variants: { thumbWebp: 'card-back-official.png',
-          boardWebp: 'card-back-official.png', detailWebp: 'card-back-official.png' } },
+        orientation: 'portrait', variants: { thumbWebp: 'card-back-official-v2.png',
+          boardWebp: 'card-back-official-v2.png', detailWebp: 'card-back-official-v2.png' } },
     },
   } }))
   await page.route('**/api/**', route => {

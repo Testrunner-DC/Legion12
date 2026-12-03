@@ -40,6 +40,21 @@ check(combat.includes("event.playerDeparture?.cause === 'card-effect'"), '阵亡
 check(!combat.includes("event.text.includes('阵亡"), '阵亡判定不得回退到文案解析')
 inventory.push('阵亡标签 ← playerDeparture（已结构化，禁止回退）')
 
+// 4) 行动超时提示的措辞必须与服务端计时语义同步（D3）。
+// 服务端：准备阶段掉线仍计时、正常阶段掉线冻结（L12RankedClock.cs 的 PlayerConnected 早退），
+// 重连用尽即判负。文案一旦说成"仍在计时"或"服务器代为处理"，就是在骗玩家。
+const deadlineSource = read('src/l12/game/OperationDeadlineNotice.vue')
+// 只检查真正的文案（去掉注释），否则解释性注释本身会触发否定断言。
+const deadline = deadlineSource.split('\n').filter(line => !line.trim().startsWith('//')).join('\n')
+const rankedClock = readServer('服务端WebSocket/TwelveLegions/L12RankedClock.cs')
+check(rankedClock.includes('if (!PlayerConnected(room, index)) continue;'), '服务端必须在正常阶段对掉线玩家冻结行动计时')
+check(deadline.includes('本次准备决策仍在计时'), '准备阶段掉线的提示必须说明"准备决策仍在计时"')
+check(deadline.includes('你的行动计时已暂停'), '正常阶段掉线的提示必须说明"行动计时已暂停"')
+check(deadline.includes('重连时间已用尽，本局将判负'), '重连用尽的提示必须说明判负后果')
+check(!deadline.includes('本次行动仍在计时'), '禁止恢复"连接中断仍在计时"这类与服务端相反的措辞')
+check(!deadline.includes('服务器代为处理'), '禁止把判负说成"服务器代为处理"')
+inventory.push('行动超时提示 ← L12RankedClock 的分阶段计时与判负语义')
+
 console.log('L12 text dependency inventory:')
 for (const line of inventory) console.log('  - ' + line)
 console.log(`L12 text dependency guard passed: ${assertions} assertions`)

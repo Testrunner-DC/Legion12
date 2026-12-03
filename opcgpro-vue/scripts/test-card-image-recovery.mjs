@@ -11,7 +11,7 @@ const require = createRequire(import.meta.url), ts = require('typescript'), vue 
 const read = name => fs.readFileSync(path.join(root, name), 'utf8')
 const compile = text => ts.transpileModule(text, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText
 const imageSource = read('CardImage.vue'), archiveSource = read('CardArchive.vue')
-const back = '/assets/l12/card-back-official.png'
+const back = '/assets/l12/card-back-official-v2.png'
 const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); await vue.nextTick() }
 const scripts = [...imageSource.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map(match => match[1]).join('\n')
 const ast = ts.createSourceFile('CardImage.ts', scripts, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)

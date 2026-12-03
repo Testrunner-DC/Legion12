@@ -836,7 +836,9 @@ const contracts = [
   [homeRevisitActions.includes('<nav v-if="canContinue"') && homeRevisitActions.includes("to=\"/game\"")
     && !homeRevisitActions.includes('我的牌库') && !homeRevisitActions.includes('我的赛事')
     && !homeRevisitActions.includes('loadSavedDecks') && !homeRevisitActions.includes('loadPrivateDeck'), '首页回访区只在权威续局成立时显示继续对局/观战，不得读取牌库或恢复我的牌库、我的赛事快捷入口'],
-  [mainEntry.includes('initializeAuth()') && mainEntry.includes('await Promise.race([') && mainEntry.includes('window.setTimeout(resolve, 3_000)') && mainEntry.indexOf('initializeAuth()') < mainEntry.indexOf("mount('#app')"), '应用挂载前必须有界等待权威身份初始化，认证服务不可达时也不能让公共站点无限白屏'],
+  // 2026-12-03 NET-02 决定：首屏不再等身份校验（此前有界等待 3 秒，公共页首屏被认证服务拖住）。
+  // 取而代之的约束是：挂载不得 await 身份；需要账号的路由必须由守卫等待同一次刷新。
+  [!mainEntry.includes('await Promise.race([') && mainEntry.includes('void initializeAuth().catch(') && mainEntry.indexOf('initializeAuth()') < mainEntry.indexOf("mount('#app')"), '首屏挂载不得等待身份校验（NET-02）'],
   [l12Net.includes('scheduleReconnect') && l12Net.includes('connectPromise') && l12Net.includes("type: 'ping'") && l12Net.includes("location.protocol === 'https:'"), 'WebSocket 必须防止并发建连、支持断线退避重连和正式站同源选址'],
   [decks.includes("platformRequest<SavedL12Deck[]>('/api/decks', { headers: getRepresentativeDeckRequestHeaders() })") && decks.includes("method: 'PUT'") && decks.includes("method: 'DELETE'"), '玩家牌库必须与账号服务端持久化同步'],
   [lobby.includes('copyRoomCode') && lobby.includes('复制房间码'), '友谊战整备室必须保留房间码复制按钮'],
@@ -1112,10 +1114,10 @@ const contracts = [
   [playerMat.includes("!card.trialCompleted && (card.trialProgress ?? 0) < 8")
     && (board + boardDisasterHelpers).includes("!candidate.trialCompleted") && (board + boardDisasterHelpers).includes("(candidate.trialProgress ?? 0) < 8"), '当前可推进试炼的按钮与进度标记必须跳过已达8但尚未翻面的试炼，继续指向后续仍可推进的试炼'],
   [playerMat.includes("@click.stop=\"(!trial.hidden || side === 'my') && selectZoneCard(trial)\""), '试炼卡必须复用公开区域卡牌能力入口；己方未完成试炼仍可查看详情，对方未知试炼保持不可见'],
-  [playerMat.includes('aspect-ratio:1752/1255') && playerMat.includes('<img v-if="trial.hidden" class="trial-card-back" src="/assets/l12/trial-back.png"')
+  [playerMat.includes('aspect-ratio:1752/1255') && playerMat.includes('<img v-if="trial.hidden" class="trial-card-back" src="/assets/l12/trial-back-v2.png"')
     && !playerMat.includes('<img v-if="trial.hidden && side === \'opponent\'" class="trial-card-back"')
-    && board.includes('<img v-if="trial.hidden" class="trial-card-back" src="/assets/l12/trial-back.png" alt="对手未揭示的试炼"')
-    && board.includes('<img v-if="trial.hidden" class="trial-card-back" src="/assets/l12/trial-back.png" alt="我方未揭示的试炼"')
+    && board.includes('<img v-if="trial.hidden" class="trial-card-back" src="/assets/l12/trial-back-v2.png" alt="对手未揭示的试炼"')
+    && board.includes('<img v-if="trial.hidden" class="trial-card-back" src="/assets/l12/trial-back-v2.png" alt="我方未揭示的试炼"')
     && playerMat.includes('class="trial-progress"') && playerMat.includes('width:46px;min-width:46px;height:46px;min-height:46px')
     && playerMat.includes('font-variant-numeric:tabular-nums'), '宽屏和移动端的双方未揭示试炼必须统一读取专用横版卡背，不得让本方可查看权限落入通用主牌背回退；进度数字使用不会被挤压的独立大尺寸容器'],
   [handArea.includes('data-ui-contract="field-sized-safe-hand"') && handArea.includes('const cardWidth = computed(() => 114.4)')
@@ -1360,7 +1362,7 @@ const contracts = [
     && l12PromptSetup.includes('data.TryAdd($"{id}:name", card.Name)')
     && l12PromptSetup.includes('data.TryAdd($"{id}:zone", zone)')
     && l12PromptSetup.includes('validChoices.Concat(explicitlyDisplayedIds).Concat(previewCardIds)'), 'CreatePrompt 公共层必须按卡实例或元数据识别全部卡牌选择 kind，补齐展示非法项、独立预览与名称、卡号、类型、图片和区域元数据'],
-  [l12PromptSetup.includes('CreateAnonymousHandChoicePrompt') && l12PromptSetup.includes('/assets/l12/card-back-official.png')
+  [l12PromptSetup.includes('CreateAnonymousHandChoicePrompt') && l12PromptSetup.includes('/assets/l12/card-back-official-v2.png')
     && l12PromptSetup.includes('prompt.HiddenChoiceMap[slots[index]]') && !l12PromptSetup.includes('data[$"{slots[index]}:cardId"]'), '故意隐藏的对方手牌选择必须只投影匿名槽位、卡背和匿名标签，不得泄露真实卡牌身份'],
   [l12Types.includes('choiceLabels: Record<string, string>') && prompt.includes('prompt.value?.choiceLabels?.[id]') && prompt.includes('safeChoiceFallback') && prompt.includes('isInternalChoiceValue') && !prompt.includes("?? id.replace(':', ' 排第 ')") && !prompt.includes('?? choiceLabels[id] ?? cardFor(id)?.name ?? id'), '玩家可见选择必须使用服务端自然语言标签，前端不得把 mode、continuation、action 或其他内部 choice id 直接显示为兜底'],
   [l12Types.includes('promotionOptions?: Record<string, string[]>')
@@ -1376,7 +1378,7 @@ const contracts = [
   [windowsVerify.includes('ops\\performance-budgets.json') && windowsVerify.includes('ops\\performance-exceptions.json')
     && windowsVerify.includes('scripts\\verify-l12-change.ps1') && windowsVerify.includes('.github\\workflows\\verify-release.yml'), '提交级隔离前端构建必须复制性能预算、例外清单与发布接线，性能架构门禁不得依赖开发工作树中的根级配置'],
   [board.includes('const modalPresentationPaused = computed') && board.includes('visiblePromptModal.value') && board.includes('promptOverlayMounted.value') && board.includes(':suppressed-prompt-ids="activeBoardPromptIds"') && board.includes(':paused="passivePresentationPaused"') && board.includes('v-if="publicReveal && !visibleBoardPromptId"') && board.includes('v-if="diceReveal && !visibleBoardPromptId"') && board.includes('v-if="combat && !activeBoardPromptId"') && board.split(':interaction-prompt-active="Boolean(hasBlockingPrompt)"').length === 3 && playerMat.includes('watch(() => props.interactionPromptActive') && prompt.includes('.l12-prompt-overlay,.l12-prompt-overlay.minimized{z-index:3000!important}') && board.includes('.board-target-controls{z-index:3000}') && board.includes('.card-inspector-floating{z-index:3100!important}') && actionLayer.includes('.l12-action-presentation{z-index:900}') && zoneMovementLayer.includes('.zone-card-movement{z-index:902}') && board.includes('watch(activeBoardPromptId, promptId => {') && zoneMovementLayer.includes('if (paused && active.value) cancelActiveMovement()') && !zoneMovementLayer.includes('queue.unshift(interrupted)'), '展开的 Prompt、墓地、主宰及移动端弹框必须暂停尚未开始的卡面动画；已开始的动画应立即结束且不重播，交互层仍保持最高层级'],
-  [zoneMovementLayer.includes("event.type === 'disaster-reveal'") && zoneMovementLayer.includes("from = 'disaster'; to = 'disaster'; label = '天灾翻开'") && board.includes('data-l12-zone="disaster"') && zoneMovementLayer.includes('disaster-reveal-card') && zoneMovementLayer.includes('/assets/l12/card-back-disaster.png'), '没有触发效果的天灾公开也必须从天灾牌背翻出卡面，并进入统一的可暂停动画队列'],
+  [zoneMovementLayer.includes("event.type === 'disaster-reveal'") && zoneMovementLayer.includes("from = 'disaster'; to = 'disaster'; label = '天灾翻开'") && board.includes('data-l12-zone="disaster"') && zoneMovementLayer.includes('disaster-reveal-card') && zoneMovementLayer.includes('/assets/l12/card-back-disaster-v2.png'), '没有触发效果的天灾公开也必须从天灾牌背翻出卡面，并进入统一的可暂停动画队列'],
   [globalStyle.includes('.l12-effect-body{font-size:calc(var(--l12-effect-copy,clamp(') && globalStyle.includes('overflow-wrap:anywhere;white-space:pre-wrap') && globalStyle.includes('.l12-effect-body--compact{font-size:calc(var(--l12-effect-copy,clamp(')
     && ['.l12-effect-body', '.l12-effect-body--compact'].every(selector => { const declaration=globalStyle.slice(globalStyle.indexOf(`${selector}{`)).split('}')[0]; return declaration.includes(' * var(--l12-font-scale,1))!important') && (declaration.match(/--l12-font-scale/g) || []).length === 1 })
     && cardDetailContent.includes('<p class="l12-effect-body">{{ card.effect')

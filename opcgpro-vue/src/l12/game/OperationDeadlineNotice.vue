@@ -30,9 +30,14 @@ const notice = computed(() => {
   const operation = Math.max(0, player.operationRemainingMs - operationTicking)
   const reconnect = player.reconnectRemainingMs == null ? null : Math.max(0, player.reconnectRemainingMs - elapsed)
   if (!player.connected) {
-    return reconnect !== null && reconnect > 0
-      ? { tone: 'warn', text: `连接中断，本次行动仍在计时（重连剩余 ${formatClock(reconnect)}）` }
-      : { tone: 'danger', text: '连接中断且重连时间已用尽，本次行动将由服务器代为处理' }
+    // 文案必须与服务端计时一致（L12RankedClock.cs:156-172）：
+    // 准备阶段的行动计时掉线后仍走；正常阶段掉线即冻结。真正在跳的只有重连倒计时。
+    // 重连用尽的后果是**判负**（L12RankedClock.cs:305），不是“服务器代为处理”。
+    if (reconnect === null || reconnect <= 0)
+      return { tone: 'danger', text: '重连时间已用尽，本局将判负' }
+    return preparation && timedPreparation
+      ? { tone: 'warn', text: `连接中断，本次准备决策仍在计时（重连剩余 ${formatClock(reconnect)}）` }
+      : { tone: 'warn', text: `连接中断，你的行动计时已暂停（重连剩余 ${formatClock(reconnect)}）` }
   }
   if (operation <= 0) return { tone: 'danger', text: '本次行动已超时，服务器将代为处理' }
   return null

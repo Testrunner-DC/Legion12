@@ -520,7 +520,7 @@ function disasterPublicSourceGhost() {
   ghost.className = 'disaster-reveal-card'
   const back = document.createElement('img')
   back.className = 'disaster-reveal-back'
-  back.src = '/assets/l12/card-back-disaster.png'
+  back.src = '/assets/l12/card-back-disaster-v2.png'
   back.alt = ''
   ghost.appendChild(back)
   return ghost
@@ -1484,7 +1484,7 @@ onBeforeUnmount(() => { reset(); emit('busyChange', false) })
         <small v-if="active.caption" class="movement-caption">{{ active.caption }}</small>
         <template v-if="active.disasterReveal && active.preparedImageUrl">
           <span class="disaster-reveal-card">
-            <img class="disaster-reveal-back" src="/assets/l12/card-back-disaster.png" alt="" />
+            <img class="disaster-reveal-back" src="/assets/l12/card-back-disaster-v2.png" alt="" />
             <img class="disaster-reveal-front" :src="active.preparedImageUrl" :alt="active.card?.name || ''" />
           </span>
         </template>

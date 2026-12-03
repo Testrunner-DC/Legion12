@@ -1,4 +1,16 @@
 # 十二军团任务台账
+## 2026-12-03 决策落地一批：计时文案、静态资源瘦身 19.4 MB、NET-02 首屏不等身份
+
+- **D3 计时文案（已按人类同意执行）**：`OperationDeadlineNotice.vue` 的三处措辞改为与服务端语义一致——准备阶段掉线「本次准备决策仍在计时」、正常阶段掉线「你的行动计时已暂停」、重连用尽「本局将判负」。依据是 `L12RankedClock.cs:156-172`（准备阶段掉线仍计时、正常阶段 `if (!PlayerConnected(...)) continue;` 冻结）与 `:305`（重连超时判负）。原句「连接中断仍在计时」在正常阶段是假的，「服务器代为处理」把判负说成代打。
+  - 守卫：`test-l12-text-dependency-inventory.mjs` 新增 6 条（12 → **18**），把三句文案与服务端两处实现同时钉住，并禁止旧措辞回归；注释行被排除在否定断言之外。
+- **4 个静默阶段（人类决定：不加提示音）**：触发天灾 / 重置 / 抽牌 / 士气 保持无音效，已由 `test-l12-phase-audio-behavior.mjs` 的 `intentionallySilent` 显式登记，新增阶段仍会逼迫分类。
+- **静态资源瘦身（人类同意删/缩）**：
+  - 删除 5 个零引用大件：`official-playmat.jpg` 5.55 MB、`card-back-red-cyan` 3.05、`card-back-red` 2.40、`card-back-white-green` 2.12、`card-back-gold` 1.70（合计 14.8 MB）；
+  - 三张在用卡背按显示尺寸（≤260 CSS px × 3 DPR = 780 px 宽）重出为 **v2** 文件名并改全部引用：`card-back-official-v2.png` 2.59→**1.19 MB**、`card-back-disaster-v2.png` 1.28→**0.21 MB**、`trial-back-v2.png` 2.73→**0.57 MB**（合计 6.6 → 1.97 MB，省 4.6 MB）。
+  - **为什么必须改名**：部署脚本对 `public/` 非哈希资源校验「同路径必须同字节」（`deploy-l12-release.sh:383`），原地改字节会被拒绝；换成 v2 文件名既通过校验又给浏览器新缓存键。旧文件在共享资源目录里保留，缓存了旧页面的客户端不会 404。
+  - 结果：`public/assets/l12` 目录从约 25 MB 降到 **3.51 MB**；部署包净少约 **19.4 MB**。所有引用（组件/CSS/脚本/契约）已同步，`src` 与 `scripts` 内对旧文件名的引用为 **0**。
+- **NET-02 首屏不等身份（人类同意执行）**：`main.ts` 取消挂载前的 3 秒有界等待，改为 `void initializeAuth().catch(...)` 后立即挂载；需要账号的路由仍由守卫 `await refreshCurrentAccount()`（`:100`，与初始化共享同一个 in-flight promise，不重复请求），校验失败仍失败关闭。原 UI 契约「挂载前必须有界等待」已按新决定改写为「挂载不得 await 身份」并保留守卫要求。
+- **未做（人类决定）**：测试服/正式服维护窗口「暂不」——本批只提交代码，不部署。
 ## 2026-12-03 正式服已部署 51205f89，首屏实测 2,314 KB → 1,684 KB（−27%）
 
 - **部署**：`deploy-l12-production.ps1` **EXIT=0**，正式服 `9c466bfd` → **`51205f89`**；`/health` 返回 `status=ok`、`maintenance=false`、`serverVersion=51205f89c`。

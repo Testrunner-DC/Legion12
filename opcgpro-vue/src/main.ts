@@ -28,12 +28,10 @@ else window.setTimeout(primeCardAssetsWhenNeeded, 1500)
 // 方案 §7：只有被抽中的会话才采样，聚合后 30 秒一次上报；默认关闭开关见 clientPerf 模块。
 initClientPerf()
 
-// 优先刷新服务端权威身份，同时给公共站点设置上限：认证服务不可达时也必须按时挂载。
-const authBootstrap = initializeAuth().catch(() => null)
-await Promise.race([
-  authBootstrap,
-  new Promise<void>(resolve => window.setTimeout(resolve, 3_000)),
-])
+// NET-02：首屏不再等身份校验。先挂载外壳，身份在后台刷新；
+// 需要账号的路由由路由守卫等待**同一次**刷新（共享 in-flight promise，不会重复请求），
+// 守卫校验失败仍然失败关闭，不会把未登录态当成已登录。
+void initializeAuth().catch(() => null)
 createApp(App).use(router).mount('#app')
 markClientReady()
 
