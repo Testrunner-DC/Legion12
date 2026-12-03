@@ -44,7 +44,7 @@ assert.ok(playerMat.includes('class="card-ability-action"') && playerMat.include
   && css.includes('order:90'), 'mobile field active effects must have a dedicated ordered 44px hit box above end turn')
 for (const file of ['PromptOverlay','MasterOverlay','GraveyardOverlay','PlayerMat']) assert.ok(read(`src/l12/game/${file}.vue`).includes('mobileDock?.context'))
 assert.ok(!board.includes('mobileInspectorOpen.value = true'), 'selecting an object must not force the inspector open')
-assert.ok(!board.includes('mobileIdentityOpen'), 'mobile identity must stay expanded')
+assert.ok(!board.includes('mobileIdentityOpen'), 'mobile identity must stay expanded without a collapse control')
 assert.ok(!board.includes('>双方信息</button>'), 'mobile identity must not expose a collapse control')
 assert.ok(board.includes('class="mobile-player-summary-strip"')
   && !board.includes('mobile-player-details-overlay mobile-safe-overlay')
@@ -57,7 +57,16 @@ assert.ok(css.includes('.mobile-battle-dock__context { position:relative;')
   && css.includes('pointer-events:none !important;')
   && css.includes('pointer-events:auto !important;'), 'transient combat information must overlay without consuming dock height, pass through record taps, and retain its explicit minimize action')
 assert.ok(identity.includes('showMasterDetails?: boolean') && identity.includes('v-if="showMasterDetails" class="identity-master-row"'), 'current master details must be opt-in so desktop identity stays concise')
-assert.equal((board.match(/show-master-details/g) || []).length, 2, 'current master details must appear in the two persistent mobile identities')
+// User decision 2026-12-03: the phone lane shows only the opponent's identifier,
+// tier and online state.  The desktop rail keeps the full fact set (rank, tier,
+// placement title, master title) for both sides.
+assert.ok(board.includes('class="mobile-player-summary-strip"') && board.includes('compact-facts')
+  && board.includes(':tier-label="battleTierLabel(enemyBadge)"')
+  && board.includes(':connection-label="connectionLabel(viewEnemy.playerIndex)"'),
+  'the phone lane must keep the opponent identifier, tier and connection state')
+assert.ok((board.match(/:placement-title="identityLabel\(/g) || []).length >= 2
+  && (board.match(/:master-title="identityLabel\(/g) || []).length >= 2,
+  'the desktop identity pair must keep placement and master titles')
 assert.ok(identity.includes('identity-rank-row') && identity.includes('identity-tier-row') && identity.includes('identity-master-title-row'), 'player identity must preserve authoritative rank, tier and master-title fields')
 assert.ok(!playerMat.includes('<img v-if="mobileMoralePicker && factionLogoUrls[player.faction]"'), 'legacy mobile faction icon cannot remain inside the morale label')
 assert.ok(!legacy.includes(':global(.mobile-action-dock)'), 'old independent fixed dock cannot reappear')

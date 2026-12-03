@@ -1946,13 +1946,13 @@ function statusTexts(card: Card) {
                match instead receives its own reserved pair of compact clocks in
                this otherwise unused section of the right rail. -->
           <BattleDockPortal lane="tools"><section class="grand-panel player-panel" data-ui-contract="complete-player-summary">
-            <div v-if="mobileLandscapeViewport" class="mobile-player-summary-strip" aria-label="双方玩家信息">
-              <BattlePlayerIdentity side-label="对方" :player="viewEnemy" :rank="battleRank(enemyBadge)" :tier-label="battleTierLabel(enemyBadge)"
+            <div v-if="mobileLandscapeViewport" class="mobile-player-summary-strip" aria-label="对方玩家信息">
+              <!-- Phone lane keeps only what the player needs mid-match: who the
+                   opponent is, their tier and whether they are still connected.
+                   The player's own identity is already visible on their mat. -->
+              <BattlePlayerIdentity side-label="对方" :player="viewEnemy" :tier-label="battleTierLabel(enemyBadge)"
                 :placement-title="identityLabel(enemyBadge?.placementTitle)" :master-title="identityLabel(enemyBadge?.masterTitle)"
-                :faction="viewEnemy.faction" :faction-label="factionLabel(viewEnemy.faction)" :connection-label="connectionLabel(viewEnemy.playerIndex)" :connected="playerConnection(viewEnemy.playerIndex)" show-master-details />
-              <BattlePlayerIdentity side-label="我方" :player="viewMe" :rank="battleRank(myBadge)" :tier-label="battleTierLabel(myBadge)"
-                :placement-title="identityLabel(myBadge?.placementTitle)" :master-title="identityLabel(myBadge?.masterTitle)"
-                :faction="viewMe.faction" :faction-label="factionLabel(viewMe.faction)" :connection-label="connectionLabel(viewMe.playerIndex)" :connected="playerConnection(viewMe.playerIndex)" show-master-details />
+                :faction="viewEnemy.faction" :faction-label="factionLabel(viewEnemy.faction)" :connection-label="connectionLabel(viewEnemy.playerIndex)" :connected="playerConnection(viewEnemy.playerIndex)" compact-facts />
             </div>
             <template v-else>
               <BattlePlayerIdentity side-label="对方" :player="viewEnemy" :rank="battleRank(enemyBadge)" :tier-label="battleTierLabel(enemyBadge)"

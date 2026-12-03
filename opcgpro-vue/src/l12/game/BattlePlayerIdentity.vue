@@ -14,6 +14,8 @@ defineProps<{
   connectionLabel: string
   connected: boolean | null
   showMasterDetails?: boolean
+  /** Phone status lane: identifier, tier and online state only. */
+  compactFacts?: boolean
 }>()
 </script>
 
@@ -23,7 +25,7 @@ defineProps<{
       <b>{{ sideLabel }}</b>
       <strong :title="player.name || '未命名玩家'">{{ player.name || '未命名玩家' }}</strong>
     </header>
-    <dl class="battle-player-identity__facts">
+    <dl class="battle-player-identity__facts" :class="{ 'is-compact': compactFacts }">
       <div v-if="rank" class="identity-rank-row"><dt>名次</dt><dd>{{ rank }}名</dd></div>
       <div v-if="tierLabel || placementTitle" class="identity-tier-row">
         <dt>段位</dt>
@@ -46,5 +48,5 @@ defineProps<{
 </template>
 
 <style scoped>
-.battle-player-identity{display:grid;min-width:0;gap:7px}.battle-player-identity__name{display:grid;min-width:0;grid-template-columns:max-content minmax(0,1fr);align-items:start;gap:6px}.battle-player-identity__name>b{color:#d2525b;font-size:12px;white-space:nowrap}.battle-player-identity.is-mine .battle-player-identity__name>b{color:#58bdc5}.battle-player-identity__name>strong{min-width:0;color:#f0eee7;font-size:14px;line-height:1.25;overflow-wrap:anywhere}.battle-player-identity__facts{display:grid;min-width:0;gap:5px;margin:0}.battle-player-identity__facts>div{display:grid;min-width:0;grid-template-columns:58px minmax(0,1fr);align-items:start;gap:6px}.battle-player-identity dt{color:#7f8c90;font-size:11px;font-weight:900;line-height:1.45}.battle-player-identity dd{display:flex;min-width:0;flex-wrap:wrap;align-items:center;gap:4px;margin:0;color:#dce2e0;font-size:12px;line-height:1.35}.battle-player-identity dd>span{min-width:0;overflow-wrap:anywhere}.identity-rank-row dd{font-weight:900}.identity-master-row dd{display:grid;gap:1px}.identity-master-row dd strong{overflow-wrap:anywhere}.identity-master-row dd span{color:#93a09d;font-size:10px}.connection-state{display:flex!important;width:max-content!important;max-width:100%!important;align-items:center;gap:4px;color:#b76570!important;font-weight:900;white-space:normal!important}.connection-state.online{color:#58c99a!important}.connection-state i{width:6px;height:6px;flex:0 0 6px;border-radius:50%;background:currentColor;box-shadow:0 0 6px currentColor}
+.battle-player-identity{display:grid;min-width:0;gap:7px}.battle-player-identity__name{display:grid;min-width:0;grid-template-columns:max-content minmax(0,1fr);align-items:start;gap:6px}.battle-player-identity__name>b{color:#d2525b;font-size:12px;white-space:nowrap}.battle-player-identity.is-mine .battle-player-identity__name>b{color:#58bdc5}.battle-player-identity__name>strong{min-width:0;color:#f0eee7;font-size:14px;line-height:1.25;overflow-wrap:anywhere}.battle-player-identity__facts.is-compact .identity-rank-row,.battle-player-identity__facts.is-compact .identity-master-title-row,.battle-player-identity__facts.is-compact .identity-master-row{display:none}.battle-player-identity__facts{display:grid;min-width:0;gap:5px;margin:0}.battle-player-identity__facts>div{display:grid;min-width:0;grid-template-columns:58px minmax(0,1fr);align-items:start;gap:6px}.battle-player-identity dt{color:#7f8c90;font-size:11px;font-weight:900;line-height:1.45}.battle-player-identity dd{display:flex;min-width:0;flex-wrap:wrap;align-items:center;gap:4px;margin:0;color:#dce2e0;font-size:12px;line-height:1.35}.battle-player-identity dd>span{min-width:0;overflow-wrap:anywhere}.identity-rank-row dd{font-weight:900}.identity-master-row dd{display:grid;gap:1px}.identity-master-row dd strong{overflow-wrap:anywhere}.identity-master-row dd span{color:#93a09d;font-size:10px}.connection-state{display:flex!important;width:max-content!important;max-width:100%!important;align-items:center;gap:4px;color:#b76570!important;font-weight:900;white-space:normal!important}.connection-state.online{color:#58c99a!important}.connection-state i{width:6px;height:6px;flex:0 0 6px;border-radius:50%;background:currentColor;box-shadow:0 0 6px currentColor}
 </style>

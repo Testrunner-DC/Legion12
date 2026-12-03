@@ -39,6 +39,19 @@ export function hasPersistentMobilePlayerIdentities(source) {
     || guards[0].exp?.content?.trim() !== 'mobileLandscapeViewport'
     || summary.props.some(prop => prop.type === 6 && ['hidden', 'style'].includes(prop.name))) return false
   const identities = findAll(summary, node => node.tag === 'BattlePlayerIdentity')
+  // User decision 2026-12-03: the phone lane shows only the opponent's identifier,
+  // tier and online state - the player's own identity already sits on their mat, so a
+  // second block there wasted the space the board needs.  Both shapes stay legal: the
+  // opponent block must still be persistent and still bind the same rank/connection
+  // fields, and a two-block summary must keep using the full fact set.
+  if (identities.length === 1) {
+    const entry = identities[0]
+    return entry.ancestors.every(parent => parent === summary || parent.type !== 1 || !hidden(parent))
+      && !hidden(entry.node)
+      && bound(entry.node, 'player', 'viewEnemy')
+      && bound(entry.node, 'connection-label', 'connectionLabel(viewEnemy.playerIndex)')
+      && entry.node.props.some(prop => prop.type === 6 && prop.name === 'compact-facts')
+  }
   if (identities.length !== 2) return false
   return ['viewEnemy', 'viewMe'].every(player => identities.some(({ node, ancestors }) =>
     ancestors.every(parent => parent === summary || parent.type !== 1 || !hidden(parent))
