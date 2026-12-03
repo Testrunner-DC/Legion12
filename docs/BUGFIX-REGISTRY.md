@@ -10197,3 +10197,18 @@ D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有�
 - `PublicDeckPicker.vue`（文章内嵌的公共牌库选择器）补 Escape 关闭：本地 keydown 监听 + `typeof document === 'undefined'` 短路，不引入模板绑定也不改 import 白名单——该组件被 `test-article-content-embeds.mjs` 用**允许列表**编译（新增 import 会报 `unexpected picker import`），并且在**无 DOM 的 Node 环境**挂载（直接访问 `document` 会抛错）。
 - 缺键盘出口的组件数：**16 → 13**。
 - 同批尝试的 `SiteMediaPicker.vue` 被 `test-site-media-pagination.mjs` 拦下（该契约固定其脚本内容），**已回滚**，留待按契约口径处理。
+
+### 追加：SavedDeckSelector 接入（2026-11-23）
+
+- `SavedDeckSelector.vue`（更换牌库选择器）补 Escape：复用其既有 `emit('cancel')` 关闭路径；本地 keydown 监听 + `typeof document === 'undefined'` 短路（该组件同样被无 DOM 的契约挂载）。
+- 缺键盘出口组件数：**13 → 12**。
+- 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` 81/81。
+
+### 剩余 12 个的分类（不是 12 个缺陷）
+
+| 类别 | 组件 | 说明 |
+|---|---|---|
+| 不可关闭的常驻提示 | `SeasonSummaryNotice`、`RankedIntegrityNotice`、`FriendRequestNotifications`、`FriendChallengeNotifications` | 赛季结算、处罚告知、好友请求均为**持续性通知**，是否允许 Esc 关闭属产品口径，不自行决定 |
+| 教学与结算界面 | `TutorialGuidanceOverlay`、`GamePage`（对局结果） | 引导与结算需要玩家明确确认，Esc 关闭会造成误跳过 |
+| 页面内联层 | `BattleHubPage`、`DeckLibraryPage`、`ProfilePage`、`TournamentHubPage`、`AdminAccountsPage` | 弹层是页面内联结构，关闭路径分散，需逐个确认状态机后再接 |
+| 契约固定 | `SiteMediaPicker` | `test-site-media-pagination.mjs` 固定其脚本内容，需先按契约口径调整 |

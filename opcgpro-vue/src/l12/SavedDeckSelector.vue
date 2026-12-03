@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import DeckCover from './DeckCover.vue'
 import { deckCountSummary, loadPrivateDeckSummaryPage, validateDeck, type DeckCard, type L12DeckPickerScope,
   type PrivateDeckSummary, type PrivateDeckSummaryPage, type SavedL12Deck } from './decks'
@@ -35,6 +35,16 @@ const props = withDefaults(defineProps<{
   confirming: false,
   actionError: '',
 })
+
+// Escape cancels the picker exactly like its own cancel control (local handling:
+// the selector is mounted in DOM-less contract harnesses as well).
+function onDialogKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || event.defaultPrevented) return
+  event.preventDefault()
+  emit('cancel')
+}
+onMounted(() => { if (typeof document !== 'undefined') document.addEventListener('keydown', onDialogKeydown) })
+onBeforeUnmount(() => { if (typeof document !== 'undefined') document.removeEventListener('keydown', onDialogKeydown) })
 
 const emit = defineEmits<{
   cancel: []
