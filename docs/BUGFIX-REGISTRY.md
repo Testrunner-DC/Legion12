@@ -10307,3 +10307,11 @@ D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有�
 - 提醒：把 watcher 放在 `visible` 声明之前会触发 TDZ（`Block-scoped variable used before its declaration`），已按正确顺序修正。
 - 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` 83/83。
 - 焦点归还覆盖进度：**2/18 → 4/18**（主宰、墓地、阵营/卡牌、提示）。
+
+### 追加：三个站点选择器/查看器接入焦点归还（2026-11-23）
+
+- `PublicDeckPicker.vue`、`SavedDeckSelector.vue`：**本地实现**（这两个组件被契约以允许列表编译 + 无 DOM 挂载，不能新增 import）：`onMounted` 记录 `document.activeElement`，`onBeforeUnmount` 在仍连接且可见时归还。
+- `DeckSnapshotViewer.vue`：复用共享 `captureDialogOpener()` / `restoreDialogOpener()`（该文件已引入 `bugFeedbackEntry`）。
+- 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` 83/83。
+- 焦点归还覆盖：**4/18 → 7/18**。
+- 剩余 11 个：`BattleUtilityDock`、`L12DeckEditor`、`SingleCardPicker`、`CatalogCardDetails`、`CardArchive`、`GlobalBugFeedback`、`SiteShell`、`SiteMediaPicker`、`SocialPopover`、`RankedMasterTitleRulesModal`、`ArticleContentRenderer`（部分已由调用方负责，需逐个确认）。

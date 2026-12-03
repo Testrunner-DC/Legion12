@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { handleDialogKeydown } from './bugFeedbackEntry'
+import { captureDialogOpener, handleDialogKeydown, restoreDialogOpener } from './bugFeedbackEntry'
 import { platformState } from '@/l12/platform'
 import { encodeDeckCode, downloadDeckImage } from './deckShare'
 import DeckConstructionBrowser, { type ConstructionEntry } from './DeckConstructionBrowser.vue'
@@ -17,8 +17,9 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ close: []; notice: [message: string] }>()
 const dialogRoot = ref<HTMLElement | null>(null)
 function onDialogKeydown(event: KeyboardEvent) { handleDialogKeydown(event, dialogRoot.value, () => emit('close')) }
-onMounted(() => document.addEventListener('keydown', onDialogKeydown))
-onBeforeUnmount(() => document.removeEventListener('keydown', onDialogKeydown))
+let opener: HTMLElement | null = null
+onMounted(() => { opener = captureDialogOpener(); document.addEventListener('keydown', onDialogKeydown) })
+onBeforeUnmount(() => { document.removeEventListener('keydown', onDialogKeydown); void restoreDialogOpener(opener); opener = null })
 const copyBusy = ref(false)
 let snapshotAlive = true
 onBeforeUnmount(() => { snapshotAlive = false })

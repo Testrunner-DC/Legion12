@@ -43,8 +43,19 @@ function onDialogKeydown(event: KeyboardEvent) {
   event.preventDefault()
   emit('cancel')
 }
-onMounted(() => { if (typeof document !== 'undefined') document.addEventListener('keydown', onDialogKeydown) })
-onBeforeUnmount(() => { if (typeof document !== 'undefined') document.removeEventListener('keydown', onDialogKeydown) })
+let dialogOpener: HTMLElement | null = null
+onMounted(() => {
+  if (typeof document === 'undefined') return
+  dialogOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  document.addEventListener('keydown', onDialogKeydown)
+})
+onBeforeUnmount(() => {
+  if (typeof document === 'undefined') return
+  document.removeEventListener('keydown', onDialogKeydown)
+  const opener = dialogOpener
+  dialogOpener = null
+  if (opener?.isConnected && opener.getClientRects().length) opener.focus()
+})
 
 const emit = defineEmits<{
   cancel: []
