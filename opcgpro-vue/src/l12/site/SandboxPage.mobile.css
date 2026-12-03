@@ -21,7 +21,7 @@ html[data-l12-mobile=true][data-l12-viewport] .site-sidebar :is(.site-nav a,.sit
   min-height:42px; flex-direction:row; justify-content:flex-start; gap:12px; padding:0 18px;
 }
 html[data-l12-mobile=true][data-l12-viewport] .site-sidebar .site-utilities { display:grid; grid-template-columns:1fr 1fr; }
-html[data-l12-mobile=true][data-l12-viewport] .site-drawer-backdrop { position:fixed; z-index:50; inset:var(--mobile-head-h) 0 0; display:block; border:0; background:#020609b8; backdrop-filter:blur(7px); }
+html[data-l12-mobile=true][data-l12-viewport] .site-drawer-backdrop { position:fixed; z-index:50; inset:var(--mobile-head-h) 0 0; display:block; border:0; background:var(--l12-scrim-drawer,rgba(2,6,9,.72)); backdrop-filter:blur(7px); }
 html[data-l12-mobile=true][data-l12-viewport] .site-content { inset:var(--mobile-head-h) 0 0 0; min-width:0; overflow:auto; overscroll-behavior:contain; }
 
 html[data-l12-mobile=true][data-l12-viewport] .sandbox-page {

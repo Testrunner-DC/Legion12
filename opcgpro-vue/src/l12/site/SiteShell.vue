@@ -975,7 +975,7 @@ onBeforeUnmount(() => {
   .site-sidebar{top:var(--mobile-head-h);bottom:0;z-index:55;padding-bottom:env(safe-area-inset-bottom,0px);overscroll-behavior:contain}
   .site-nav{justify-content:flex-start}
   .site-content{top:var(--mobile-head-h)}
-  .site-drawer-backdrop{position:fixed;z-index:50;inset:var(--mobile-head-h) 0 0;display:block;border:0;background:#020609b8;backdrop-filter:blur(7px)}
+  .site-drawer-backdrop{position:fixed;z-index:50;inset:var(--mobile-head-h) 0 0;display:block;border:0;background:var(--l12-scrim-drawer,rgba(2,6,9,.72));backdrop-filter:blur(7px)}
   .site-nav a,.site-utilities button{min-height:var(--l12-site-hit,44px)}
 }
 /* A low usable height is the same interaction constraint as a narrow phone.
@@ -988,7 +988,7 @@ onBeforeUnmount(() => {
   .site-nav{justify-content:flex-start}.site-nav a{min-height:var(--l12-site-hit,44px);flex-direction:row;justify-content:flex-start;padding:0 24px;gap:15px}.site-nav span{font-size:14px}
   .site-utilities{display:grid;grid-template-columns:repeat(2,44px);grid-auto-rows:44px;justify-content:center;gap:2px;padding:4px max(6px,env(safe-area-inset-right,0px)) 4px max(6px,env(safe-area-inset-left,0px))}.site-utilities button{width:44px}
   .site-content{top:var(--mobile-head-h);right:0;bottom:0;overflow-x:clip;overscroll-behavior-y:contain;padding-bottom:env(safe-area-inset-bottom)}
-  .site-drawer-backdrop{position:fixed;z-index:50;inset:var(--mobile-head-h) 0 0;display:block;border:0;background:#020609b8;backdrop-filter:blur(7px)}
+  .site-drawer-backdrop{position:fixed;z-index:50;inset:var(--mobile-head-h) 0 0;display:block;border:0;background:var(--l12-scrim-drawer,rgba(2,6,9,.72));backdrop-filter:blur(7px)}
   .site-modal-mask{align-items:end;padding:0;background:rgba(1,4,7,.82)}.site-modal{width:100%;max-height:min(92dvh,760px);padding:18px max(16px,env(safe-area-inset-right)) max(18px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));border-right:0;border-bottom:0;border-left:0}.site-modal>header{padding-top:0}.setting-row{align-items:flex-start;flex-direction:column;gap:10px}.setting-row select,.toggle{width:100%}.online-entry{align-items:flex-start;flex-wrap:wrap}.online-actions{width:100%}.online-actions button{flex:1}.update-modal{max-height:92dvh}
 }
 /* Tighten horizontal space only; preserve full-height rail/drawer and tool layout. */

@@ -30,6 +30,11 @@
      on purpose - it is non-modal (players keep inspecting cards behind it). */
   /* Screen-reader-only text: dialogs keep their heading for assistive tech after the
      visible title row is removed. */
+  /* Site overlays: two levels only.  Dialogs dim the page hard enough to read against,
+     navigation drawers keep the page legible underneath.  Seven near-identical values
+     used to be hard-coded per component. */
+  --l12-scrim-modal: rgba(1, 4, 7, .86);
+  --l12-scrim-drawer: rgba(2, 6, 9, .72);
   --l12-scrim-battle: rgba(2, 4, 5, .78);
   --l12-scrim-battle-blur: blur(7px);
 }

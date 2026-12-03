@@ -60,5 +60,5 @@ onBeforeUnmount(() => { dialog.value?.close(); if (trigger?.isConnected) trigger
 </template>
 
 <style scoped>
-.admin-risk-dialog{box-sizing:border-box;width:min(520px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;margin:auto;padding:24px;border:1px solid #86505a;background:#111923;color:#e9eeeb;font-family:'Microsoft YaHei','微软雅黑',sans-serif;overflow-wrap:anywhere}.admin-risk-dialog[data-severity="warning"]{border-color:#9d7c36}.admin-risk-dialog::backdrop{background:#020609cc}.admin-risk-dialog h2{margin-top:0;font-size:22px}.admin-risk-dialog p{line-height:1.65}.risk-target{font-weight:700}.admin-risk-dialog footer{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:12px;margin-top:24px}
+.admin-risk-dialog{box-sizing:border-box;width:min(520px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;margin:auto;padding:24px;border:1px solid #86505a;background:#111923;color:#e9eeeb;font-family:'Microsoft YaHei','微软雅黑',sans-serif;overflow-wrap:anywhere}.admin-risk-dialog[data-severity="warning"]{border-color:#9d7c36}.admin-risk-dialog::backdrop{background:var(--l12-scrim-modal,rgba(1,4,7,.86))}.admin-risk-dialog h2{margin-top:0;font-size:22px}.admin-risk-dialog p{line-height:1.65}.risk-target{font-weight:700}.admin-risk-dialog footer{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:12px;margin-top:24px}
 </style>
