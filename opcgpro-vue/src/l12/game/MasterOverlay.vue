@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { useMobileBattleDock } from './mobileBattleDock'
 const mobileDock = useMobileBattleDock()
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { focusDialog, handleDialogKeydown } from '../site/bugFeedbackEntry'
 import type { PlayerView } from '../types'
 import CardImage from '../CardImage.vue'
 import { landscapeTeleportTarget } from '../mobileViewport'
@@ -9,6 +10,9 @@ import { landscapeTeleportTarget } from '../mobileViewport'
 const props = defineProps<{ player: PlayerView; mine: boolean; canActivate: boolean; busy?: boolean; mobileLayout?: boolean }>()
 const emit = defineEmits<{ close: []; activate: [ability: string]; focus: []; inspect: [] }>()
 const minimized = ref(false)
+const dialogRoot = ref<HTMLElement | null>(null)
+function onDialogKeydown(event: KeyboardEvent) { handleDialogKeydown(event, dialogRoot.value, () => emit('close')) }
+onMounted(() => focusDialog(dialogRoot.value))
 watch(() => props.player.playerIndex, () => { minimized.value = false })
 
 type AbilityEntry = { id: string; label: string; enabled?: boolean; disabledReason?: string; triggerOnly?: boolean }
@@ -29,7 +33,8 @@ const abilities = computed<AbilityEntry[]>(() => {
 
 <template>
   <Teleport :to="mobileLayout && minimized && mobileDock?.context ? mobileDock.context : landscapeTeleportTarget()">
-    <div class="master-overlay" :class="{ minimized, 'mobile-safe-overlay': mobileLayout }" @click.self="emit('close')">
+    <div ref="dialogRoot" class="master-overlay" :class="{ minimized, 'mobile-safe-overlay': mobileLayout }"
+      @keydown="onDialogKeydown" @click.self="emit('close')">
       <section v-if="minimized" class="master-minimized">
         <button :aria-label="`展开：${player.master.masterName} · 主宰效果`" :title="`${player.master.masterName} · 主宰效果`" @click="minimized = false">展开</button>
       </section>

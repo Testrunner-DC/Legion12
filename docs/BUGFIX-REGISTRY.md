@@ -9873,3 +9873,15 @@
 - 守卫：`check-battle-compact-drawers.mjs` 增加断言——两个抽屉的 `width/max-height` 不得直接用 `calc(100vw|100vh …)`。
 - 验证：`check:ui-contracts`=0、`vite build`=0；844×390 实测抽屉仍在视口内。
 - 回滚：把两处改回物理单位并删除该断言即可。
+
+## BATTLE-UI-DIALOGS-20261123｜对战弹框接入统一键盘契约（未部署）
+
+- 根因：项目已有共享弹框键盘契约 `src/l12/site/bugFeedbackEntry.ts`（`handleDialogKeydown` = Escape 关闭 + Tab 焦点陷阱，`focusDialog` = 打开即聚焦），但只有设置弹框与站内更新弹框在用；战场的主宰详情、墓地窗口、效果选择提示都没有 Escape，也没有初始焦点与焦点陷阱，键盘用户只能靠鼠标。
+- 改动：
+  - `MasterOverlay.vue`：根节点绑 `@keydown`，打开即 `focusDialog`，Escape 关闭。
+  - `GraveyardOverlay.vue`：同上，并补 `role="dialog" aria-modal="true" tabindex="-1"`（此前只有 `@click.self`）。
+  - `PromptOverlay.vue`：Escape **只最小化、不代替玩家作答**；监听挂在 document 上（该组件模板会被 `test-response-prompt-visibility-20261028.mjs` 以自建上下文单独挂载，模板里新增处理器会在那里变成未定义属性）。
+- 守卫：`check-battle-compact-drawers.mjs` 增加断言——三个弹框必须使用共享 helper 且绑定键盘监听、墓地窗口必须有 `role="dialog"`。
+- 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0。浏览器实测（844×390、`canvas=1`）：主宰详情打开后焦点进入弹框、Escape 关闭成功；效果提示 Escape 后 `minimized=true`、最小化条出现、提示本身仍在。
+- 未做：Tab 焦点陷阱仅在 `handleDialogKeydown` 收到 dialog 元素时生效——`PromptOverlay` 走 document 监听，面板每帧现查，尚未覆盖“焦点逃出弹框”的完整验证；其余战场弹框（阵营效果、沙盒选卡、GM 面板）后续按同一 helper 迁移。
+- 回滚：移除三处 helper 调用与监听、恢复墓地根节点属性即可。

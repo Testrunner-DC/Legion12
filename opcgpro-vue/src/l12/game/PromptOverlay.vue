@@ -6,6 +6,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Card, DisasterCardView, GameState, Prompt } from '../types'
 import { isHorizontalCardType } from '../cardPresentation'
 import { getFactionPresentation } from '../factionPresentation'
+import { handleDialogKeydown } from '../site/bugFeedbackEntry'
 import { l12AnimationDuration } from '../audioPreferences'
 import { gameAction, l12State, sandboxAction } from '../net'
 import CardImage from '../CardImage.vue'
@@ -89,6 +90,15 @@ function currentValidSelection(values = selected.value) {
 const activeSelected = computed(() => currentValidSelection())
 const hoveredChoice = ref<string | null>(null)
 const minimized = ref(false)
+// Escape never answers a prompt for the player: it only gets the overlay out of
+// the way, exactly like the minimise control.  The listener lives on the document
+// because the template is also mounted by the visibility contract harness, which
+// builds its own binding context and would not define a new template handler.
+function onPromptKeydown(event: KeyboardEvent) {
+  if (!visible.value) return
+  const panel = document.querySelector<HTMLElement>('.l12-prompt-overlay .prompt-panel')
+  handleDialogKeydown(event, panel, () => { minimized.value = true })
+}
 const expandButton = ref<HTMLElement | null>(null)
 let focusBeforePrompt: HTMLElement | null = null
 async function minimizePrompt() {
@@ -336,10 +346,12 @@ onBeforeUnmount(() => {
   if (autoCloseTimer) clearTimeout(autoCloseTimer)
   window.removeEventListener('resize', syncMasterTargets)
   window.removeEventListener('resize', measureOpeningLayout)
+  document.removeEventListener('keydown', onPromptKeydown)
 })
 onMounted(() => {
   window.addEventListener('resize', syncMasterTargets)
   window.addEventListener('resize', measureOpeningLayout)
+  document.addEventListener('keydown', onPromptKeydown)
 })
 
 watch(() => JSON.stringify([

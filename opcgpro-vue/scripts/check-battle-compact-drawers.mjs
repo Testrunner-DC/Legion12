@@ -44,6 +44,18 @@ check(capture.includes('canvas=1'),
 check(/assertSafeDialog\('\.mobile-record-overlay'/.test(capture),
   'the acceptance capture must assert the match-record drawer stays inside the viewport')
 
+// 4b. Battle dialogs must share the project keyboard contract (Escape + Tab trap).
+for (const overlay of ['GraveyardOverlay.vue', 'MasterOverlay.vue', 'PromptOverlay.vue']) {
+  const source = read('src/l12/game/' + overlay)
+  check(/from '\.\.\/site\/bugFeedbackEntry'/.test(source),
+    `${overlay} must use the shared dialog keyboard helper`)
+  check(/handleDialogKeydown\(/.test(source), `${overlay} must call handleDialogKeydown`)
+  check(/@keydown=|addEventListener\('keydown'/.test(source),
+    `${overlay} must bind a keydown handler (root binding or document listener)`)
+}
+check(/class="graveyard-overlay"[\s\S]{0,240}role="dialog"/.test(read('src/l12/game/GraveyardOverlay.vue')),
+  'the graveyard window must declare role="dialog"')
+
 // 5. Compact drawers must be sized from the logical viewport, not the physical one:
 //    a rotated phone reports the physical width/height, which would overflow.
 const mobileCss = read('src/l12/game/GameBoard.mobile.css')

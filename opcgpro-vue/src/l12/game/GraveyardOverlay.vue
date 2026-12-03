@@ -2,7 +2,8 @@
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
 import { useMobileBattleDock } from './mobileBattleDock'
 const mobileDock = useMobileBattleDock()
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { focusDialog, handleDialogKeydown } from '../site/bugFeedbackEntry'
 import CardTile from '../CardTile.vue'
 import type { Card, PlayerView } from '../types'
 import { landscapeTeleportTarget } from '../mobileViewport'
@@ -10,6 +11,9 @@ import { landscapeTeleportTarget } from '../mobileViewport'
 const props = defineProps<{ players: PlayerView[]; initialPlayer: number; actorPlayerIndex: number; canActivateOsiris?: boolean; inspectionOnly?: boolean; mobileLayout?: boolean }>()
 const emit = defineEmits<{ close: []; focus: [card: Card]; inspect: [card: Card]; ability: [card: Card, ability: string] }>()
 const minimized = ref(false)
+const dialogRoot = ref<HTMLElement | null>(null)
+function onDialogKeydown(event: KeyboardEvent) { handleDialogKeydown(event, dialogRoot.value, () => emit('close')) }
+onMounted(() => focusDialog(dialogRoot.value))
 const player = computed(() => props.players.find(item => item.playerIndex === props.initialPlayer) ?? props.players[0])
 
 function selectCard(card: Card) {
@@ -24,7 +28,9 @@ function selectCard(card: Card) {
 
 <template>
   <Teleport :to="mobileLayout && minimized && mobileDock?.context ? mobileDock.context : landscapeTeleportTarget()">
-    <div class="graveyard-overlay" :class="{ minimized, 'mobile-safe-overlay': mobileLayout }" @click.self="emit('close')">
+    <div ref="dialogRoot" class="graveyard-overlay" :class="{ minimized, 'mobile-safe-overlay': mobileLayout }"
+      role="dialog" aria-modal="true" :aria-label="`${player.name}的墓地`" tabindex="-1"
+      @keydown="onDialogKeydown" @click.self="emit('close')">
       <section v-if="minimized" class="graveyard-minimized"><button type="button" @click="minimized = false">恢复墓地</button></section>
       <section v-else class="graveyard-window">
         <header>
