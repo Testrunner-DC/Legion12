@@ -38,7 +38,9 @@ try {
   }
   const openAbilityDialog = async (selectedStatePath) => {
     await page.locator('.l12-player-mat.side-my .formation-slot .card-tile').first().click()
-    const activate = page.locator('.l12-player-mat.side-my .field-actions').getByRole('button', { name: '发动', exact: true })
+    // The mobile action dock is rendered outside the player mat (Teleported dock),
+    // so the card actions cannot be scoped to .l12-player-mat.side-my.
+    const activate = page.locator('.field-actions').getByRole('button', { name: '发动', exact: true })
     await activate.waitFor()
     const dock = await page.evaluate(() => {
       const action = [...document.querySelectorAll('button')].find(button => button.textContent?.trim() === '发动' && button.closest('.field-actions'))
@@ -110,7 +112,9 @@ try {
   const drawer = await page.evaluate(() => {
     const panel = document.querySelector('.mobile-card-inspector')
     const sharedDetail = panel?.querySelector('[data-card-detail-context="builder"]')
-    const handle = document.querySelector('.left-rail > .mobile-card-inspector-handle')
+    // The mobile handle is Teleported to the landscape host, so it is not a
+    // descendant of .left-rail in the rendered DOM.
+    const handle = document.querySelector('.mobile-card-inspector-handle')
     const panelRect = panel?.getBoundingClientRect()
     const handleRect = handle?.getBoundingClientRect()
     const style = panel && getComputedStyle(panel)
@@ -146,11 +150,13 @@ try {
   assert.deepEqual(moraleSummary, [true, true], 'both morale summaries must show the 士气 text label, not an icon')
   await page.getByRole('button', { name: /士气/ }).first().click()
   await page.locator('.mobile-morale-overlay').waitFor()
+  await assertSafeDialog('.mobile-morale-overlay', 'morale picker')
   await page.screenshot({ path: path.join(output, '04-morale-panel-844x390.png') })
 
   await load({ width: 844, height: 390 })
   await page.getByRole('button', { name: '对局记录', exact: true }).click()
   await page.locator('.mobile-record-overlay').waitFor()
+  await assertSafeDialog('.mobile-record-overlay', 'match record drawer')
   await page.screenshot({ path: path.join(output, '05-match-log-panel-844x390.png') })
 
   await load({ width: 844, height: 390 }, '&modalFixture=1')

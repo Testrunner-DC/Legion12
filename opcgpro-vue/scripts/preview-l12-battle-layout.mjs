@@ -11,7 +11,7 @@ if (fixtureStart < 'const entry = `'.length || fixtureEnd < fixtureStart)
   throw new Error('Unable to locate the sanitized GamePage fixture in verify-batch253-visual.mjs')
 
 const fixtureSetup = fixtureSource.slice(fixtureStart, fixtureEnd)
-const entry = fixtureSetup + `
+const entry = "import '/src/l12/mobileViewport.css'\nimport {ref} from 'vue'\nimport {useLandscapeViewport} from '/src/l12/mobileViewport.ts'\n" + fixtureSetup + `
 // Visual QA may run in a desktop browser with a phone-sized viewport.  This flag
 // only affects the synthetic preview, allowing it to exercise the production
 // touch-landscape branch without changing application runtime detection.
@@ -240,7 +240,10 @@ window.setInterval(()=>{
   l12State.rankedClock=previewState.rankedClock
  }
 },200)
-const app=createApp({render:()=>h(GamePage)})
+// Mirror App.vue: the landscape logical canvas is what the battle route opts into,
+// so the preview must activate it or every html[data-l12-viewport] rule stays dead.
+const Root={setup(){useLandscapeViewport(ref(true));return()=>h(GamePage)}}
+const app=createApp(Root)
 app.use(createRouter({history:createMemoryHistory(),routes:[]}))
 app.mount('#app')
 `
@@ -263,7 +266,10 @@ const server = await createServer({
       devServer.middlewares.use((request, response, next) => {
         if (!request.url?.match(/^\/__l12_battle_preview__(\?|$)/)) { next(); return }
         response.setHeader('Content-Type', 'text/html; charset=utf-8')
-        response.end('<div id="app"></div><script type="module" src="/@vite/client"></script><script type="module" src="/__l12_battle_preview__.js"></script>')
+        // The production shell owns the landscape Teleport host.  Without it every
+        // html[data-l12-viewport] #l12-landscape-teleports rule is untested here and
+        // overlays silently teleport to body instead of the real host.
+        response.end('<div id="l12-landscape-teleports"></div><div id="app"></div><script type="module" src="/@vite/client"></script><script type="module" src="/__l12_battle_preview__.js"></script>')
       })
     },
   }],

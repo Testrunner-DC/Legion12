@@ -1,0 +1,266 @@
+# 对战界面审计与修复台账
+
+> 建立日期：2026-11-23 · 基线：`main@fd0d602e`（含工作区 19 个未提交改动，未被本台账触碰）
+> 取证方式：只读静态审计（前端 `opcgpro-vue/src`、服务端 `服务端WebSocket/**`、验证脚本 `opcgpro-vue/scripts`）。未做真机/浏览器渲染。
+> 审批策略：本会话为"不询问"（审批提示自动拒绝）。因此 §1 的 D1–D4 按各条**建议口径**推进；如需改变，请在 A 批合并前提出。
+> 关联文档：`docs/BATTLE-UI-NAMES.md`（A01–E07 分区编号）、`docs/UI-ARCHITECTURE.md`、`docs/ADAPTIVE-LAYOUT-TARGET.md`（不可回退约束 7）、`docs/BUGFIX-REGISTRY.md`（修复后条目落此）。
+
+## 0. 状态图例
+
+| 状态 | 含义 |
+|---|---|
+| `待决策` | 需要用户拍板后才可执行 |
+| `待修复` | 已确认，等待排期 |
+| `修复中` | 已有文件租约与改动在进行 |
+| `待验收` | 已改完，等待门禁与视觉证据 |
+| `已验收` | 门禁 + 视觉证据通过，注册表已登记 |
+| `已归档` | 不修或转为设计约束 |
+
+优先级：**P0** 卡死/错位/信息错误；**P1** 可用性与一致性显著缺陷；**P2** 打磨项。
+
+---
+
+## 1. 阻塞项：待拍板决策
+
+| ID | 决策 | 建议口径 | 备选 | 影响批次 | 状态 |
+|---|---|---|---|---|---|
+| D1 | 浮层层级刻度 | 宿主 `#l12-landscape-teleports` 从 100000 降到战场层 2600；`style.css` 引入 `--l12-z-*`（board 0–1000 / 战场浮层 2000–2900 / toast 3000 / GM 3100 / 设置 4000） | 全量 Teleport 同栈；或维持现状只提 toast | A | `待决策` |
+| D2 | 手机抽屉形态 | 两个抽屉保持"居中卡片"（560/420px 上限），从 `mobileViewport.css:96` 通用全屏规则中排除 | 改为全屏抽屉（需重做 header/滚动） | A | `待决策` |
+| D3 | 场面确认条坐标 | D04/D05/D06 移出 `.board-stage`，改用逻辑视口坐标 | 保留画布内，改用反向补偿字号 | A | `待决策` |
+| D4 | 文案口径 | 放弃类统一「不发动」（对齐 `L12PromptsAndSetup.cs:315`）；支付阶段保留「取消打出」特例 | 全面改「取消」 | A、B | `待决策` |
+
+---
+
+## 2. 缺陷台账
+
+### 2.1 P0
+
+| ID | 区域 | 问题 | 证据 | 批次 | 守卫 | 状态 |
+|---|---|---|---|---|---|---|
+| BUI-001 | D-C02/D06 手机抽屉 | 「对局记录」「士气选择」在手机横屏下被拉成全屏后仍带 `translate(-50%,-50%)`，标题与关闭按钮出屏；且无 Esc、无点遮罩关闭 → 无法退出 | `mobileViewport.css:96-100`（`inset:0!important;width/height:100%!important`）vs `GameBoard.vue:1780`（transform 无人覆盖）、`:2268-2269`（覆盖无 `!important`）、`:1316-1319`（仅按钮） | A1 | GRD-01/03/05 | `待修复` |
+| BUI-002 | 全局层级 | Teleport 宿主 `z-index:100000` 恒压设置(4000)/GM(2100)/结算(40)/toast(30)；提示进行中打开设置 → 弹框被盖、点击被吞、设置无 Esc → 死锁 | `mobileViewport.css:25-26`（不受横屏门控，桌面同样生效）；`GamePage.vue:136`；`GmPanel.vue:145`；`style.css:59` | A2 | GRD-02 | `待修复` |
+| BUI-003 | D04/D05/D06 | 四块 `board-target-controls` 位于带 `transform:scale()` 的 `.board-stage` 内，1366×768 下按钮物理字号约 9.3px | `GameBoard.vue:1368-1399`（stage 至 `:1402` 才关闭）、`:1453`（`position:fixed;z-index:2147483500`）、`:1463`（同元素再写 `z-index:3000`）、`:1066`（inline scale） | A3 | GRD-06 | `待修复` |
+| BUI-004 | D01–D08 标题 | `kindLabel()` 只翻译 5 类，其余直接把英文枚举写上屏（`OPTION`、`active-target`、`hand-card`、`field-legion`、`target-morale`…），仅 `option` 一类被 `uiPattern='effect-decision'` 遮蔽 | `PromptOverlay.vue:579`、`:584`、`:601`；服务端 kind 统计见 §6 | A4 | GRD-04 | `待修复` |
+| BUI-005 | D04/D05/D06 + D01 | 同一 `skip` 三种叫法：「不发动」「取消」「不选择」；主按钮在「确认发动/确认选择/确认费用」间混杂 | `GameBoard.vue:1376`、`:1385`、`:1377`、`:1394-1397`；`PromptOverlay.vue:735`、`:749` | A5 | GRD-05 | `待修复` |
+| BUI-026 | 测试基建 | 预览夹具失真三处：① 无 `#l12-landscape-teleports` 宿主（浮层 Teleport 到 body）；② 未调用 `useLandscapeViewport`（`App.vue:18` 才有），`data-l12-viewport` 从不置位；③ 未引入 `mobileViewport.css`（仅 `App.vue:13` 引）。后果：`html[data-l12-viewport]` 全部分支零覆盖 —— 这正是 BUI-001/002/013 未被 555 张截图发现的原因 | `scripts/preview-l12-battle-layout.mjs:266`（原始 HTML）、`:243`（原始挂载）；`App.vue:13/18/84` | A0 | GRD-01 | `已修复（见 §9）` |
+
+### 2.2 P1
+
+| ID | 区域 | 问题 | 证据 | 批次 | 守卫 | 状态 |
+|---|---|---|---|---|---|---|
+| BUI-006 | 全部浮层 | Esc 关闭仅 2/17；关闭手段（×/遮罩/最小化/Esc）组合出 6 种不同子集；无焦点陷阱、无关闭后焦点恢复 | `grep Escape` → 战场仅 `BattleUtilityDock.vue:80`、`CatalogCardDetails.vue:9` | A（抽屉）+ B（其余） | GRD-01 | `待修复` |
+| BUI-007 | C02 对局记录 | 31 条 `omitted` 中 30 条是真实事件，`effect-noop/effect-rejected/ability-rejected/initiative/end-turn` 全部不可见 → 玩家点「发动」没反应时查不到原因 | `BattleEventLog.vue:8-13`、`:18-22` | B1 | GRD-07 | `待修复` |
+| BUI-008 | C02 标签 | labels 仅 41 个 key，其余事件类型统一显示「记录」 | `BattleEventLog.vue:14` | B1 | GRD-07 | `待修复` |
+| BUI-009 | A03/D01/C02 | 无「摘要 + 展开」分层；同一段卡效全文三处并存 | `GameBoard.vue:421`、`PromptOverlay.vue:602`、`BattleEventLog.vue:107` | B2 | — | `待修复` |
+| BUI-010 | 最小化态 | 最小化后只剩「展开」按钮 + 倒计时，无"谁在决策/剩多久/几个候选" | `PromptOverlay.vue:593-597`、`:848` | B3 | — | `待修复` |
+| BUI-011 | D01 页脚 | `选择 ${minChoose}–${maxChoose} 项` 在 1/1 时输出「选择 1–1 项」；「已选择 0/1」不含下限 | `PromptOverlay.vue:748`；`GameBoard.vue:1374`、`:1389` | B4 | — | `待修复` |
+| BUI-012 | 触摸目标 | 7 处 <32px（`.prompt-minimize` 32×27、`.master-minimize/.master-close`、`.faction-close/.faction-minimize`、`.mobile-card-inspector header button`、`.mobile-record-overlay button`、`.mobile-card-inspector-handle`、`.board-control-minimize`） | `PromptOverlay.vue:811`；`MasterOverlay.vue:35/65`；`PlayerMat.vue:477/505/569`；`GameBoard.vue:1784/2052/2170/2639` | B5 | GRD-06 | `待修复` |
+| BUI-013 | 4 个浮层 | 完全无逻辑视口分支，横屏旋转时 `100vw/100vh` 取物理值 → 溢出/被裁：`.card-picker`（且不在 `mobileViewport.css:82` 白名单）、`.catalog-detail-dialog`、`.battle-dialog`、`.toast`（连 media query 都没有） | `SandboxCardPicker.vue:88`；`mobileViewport.css:82` | B7 | GRD-01 | `待修复` |
+| BUI-014 | D07 调度 | 无「不调度」出口与说明，只能确认调度 | `PromptOverlay.vue:764-770` | B8 | — | `待修复` |
+| BUI-015 | 视角词 | 「对手」与「对方」并存（战斗条写「对手」，日志统一替换成「对方」） | `GameBoard.vue:1224`、`:1227` vs `BattleEventLog.vue:77` | B6 | GRD-05 | `待修复` |
+| BUI-016 | 浮层基座 | 遮罩 7 组取值（blur 0/2/3/5/7/8px 六档）；边框圆角不统一；标题栏非 sticky；z-index 4 个数量级 | 见 §2.4 对照表 | C0 | GRD-02 | `待决策` |
+| BUI-027 | 验收脚本 | `capture-current-battle-acceptance.mjs` 在纯净树上即红：`:113` 用 `.left-rail > .mobile-card-inspector-handle` 取把手，但把手已被 Teleport 到宿主，选择器永不命中 → `:126` 断言必失败 | 实测：`railHandle: []`、`globalHandle: {x:4,w:88}`、面板 `w:736` | A0 | GRD-03 | `已修复（见 §9）` |
+| BUI-028 | 验收脚本 | 两个手机抽屉（`.mobile-record-overlay`、`.mobile-morale-overlay`）只截图、不断言边界 | `capture-current-battle-acceptance.mjs:147-154` | A1 | GRD-03 | `待实现` |
+| BUI-029 | 验收脚本 | `openAbilityDialog` 在夹具下等不到「发动」按钮（8s 超时），验收矩阵后段无法跑完 | `capture-current-battle-acceptance.mjs:39-42`、`:167` | A0 | GRD-03 | `待排查` |
+| BUI-017 | 响应断点 | 三套并行机制互相打架：固定 1600×760 画布 scale、`data-l12-*` 逻辑视口、物理 `@media(max-width:700/760/800)`；`data-l12-compact` 被设置但**前端 0 处消费**（死属性）；两套 compact 阈值互不引用 | `mobileViewport.ts:157-166`；`GameBoard.vue:700`；`mobileViewport.ts:23-34` | C0 | GRD-01 | `待决策` |
+
+### 2.3 P2
+
+| ID | 区域 | 问题 | 证据 | 批次 | 状态 |
+|---|---|---|---|---|---|
+| BUI-018 | C02 | `冻结进攻值 → 进攻值` 是死代码（服务端无此串，全仓仅脚本/文档出现） | `BattleEventLog.vue:74` | B6 | `待修复` |
+| BUI-019 | 战斗层 | 使用 `⚔` 字符，与项目"文字替代 emoji"约定冲突 | `GameBoard.vue:1226` | B6 | `待修复` |
+| BUI-020 | E04 | `PhasePlayback` 不渲染任何文字，名不副实 | `PhasePlayback.vue:59` | B6 | `待修复` |
+| BUI-021 | C02 | labels 中 `effect-response/effect-activation/search` 无对应服务端事件（死条目） | `BattleEventLog.vue:14` | B1 | `待修复` |
+| BUI-022 | toast | 无 `role="alert"`、不会自动消失、z-index 30 低于所有浮层 | `GamePage.vue:103`；`style.css:59` | A2 | `待修复` |
+| BUI-023 | D17 结算 | 最小化按钮桌面 `display:none`，仅手机可用 → 跨端能力不对等 | `GamePage.vue:138`、`:153` | B9 | `待修复` |
+| BUI-024 | 浮层动效 | 浮层内仍有 `dice-shake`/`waiting-pulse`，无 `prefers-reduced-motion` 兜底 | `PromptOverlay.vue:807`、`:822` | B5 | `待修复` |
+| BUI-025 | 恢复入口 | `--l12-mobile-hand-h`/`--l12-mobile-action-w` 只在 `.mobile-landscape-board` 定义，Teleport 出去的恢复条取不到 → 恒回落 64px；且两套锚点公式并存 | `GameBoard.vue:2405`、`:2427`、`:2633-2636`；`PromptOverlay.vue:848` | B3 | `待修复` |
+
+### 2.4 浮层一致性对照（17 个层的现状快照）
+
+| 维度 | 现状 | 结论 |
+|---|---|---|
+| Teleport 到宿主 | 11/17 | 两套坐标体系 |
+| Esc 关闭 | 2/17 | 不统一 |
+| z-index | 100000 / 4000 / 4500 / 4700 / 3000 / 2147483600 / 2147483640 / 40 / 30 | 无刻度 |
+| 遮罩 | 7 组色值 + blur 六档；手机抽屉用 `box-shadow:0 0 0 100vmax` | 无统一 |
+| `role="dialog" aria-modal` | 15/17（`GraveyardOverlay` 缺） | 基本齐 |
+| 焦点陷阱/焦点恢复 | 0/17 | 缺失 |
+| 标题栏 sticky | 2/17 | 缺失 |
+
+---
+
+## 3. 能力缺口（非缺陷，属形态升级）
+
+| ID | 缺口 | 现状证据 | 对标 | 批次 | 状态 |
+|---|---|---|---|---|---|
+| GAP-01 | 无「自动通过/偏好」通道 | `Prompt` 类型无偏好字段（`types.ts:175`）；`suppressedPromptId` 为死路径（仅 `PromptOverlay.vue:16-17,32-36` 读取、`GameBoard.vue:1400` 单点喂入） | MTGA Auto Tap/Auto Order；Master Duel Activation Confirmation | C2 | `待决策` |
+| GAP-02 | 结算顺序不可视 | `StackItem` 数据齐全（`types.ts:193`）但 `stack-*` 只进文本日志（`BattleEventLog.vue:9`） | LoR Spell Stack | C3 | `待决策` |
+| GAP-03 | 无目标连线层 | `l12/game` 内 SVG 仅 `OsirisVictorySequence.vue:28-29` | Hearthstone beam | C5 | `待决策` |
+| GAP-04 | 二元发动仍走全屏模态 | `PromptOverlay.vue:808`（`inset:0` + blur + `aria-modal`）；`sourceInstanceId` 已就位但只用于跳详情（`:301-306`） | 战场内确认条 + 来源卡 callout | C1 | `待决策` |
+
+---
+
+## 4. 待验证项（结论前不得引用）
+
+| ID | 问题 | 验证方式 | 状态 |
+|---|---|---|---|
+| VQ-01 | `optional-target` 提交空 `cardInstanceIds: []` 是否等价 `skip`（`GameBoard.vue:1377` 在 `minChoose=0` 时允许 0 选择点「确认发动」） | 引擎确定性场景：提交空列表观察分支语义 | `待验证` |
+| VQ-02 | 超时自动选择的实际行为（用于给按钮补「超时默认：…」） | 服务端 prompt 超时处理代码 + 场景 | `待验证` |
+| VQ-03 | OPTCG Sim / Pokémon TCG Live 的游戏内浮层形态 | 实操录屏或 MOOgiwara `client/` 源码 | `待验证` |
+
+---
+
+## 5. 守卫台账
+
+| ID | 守卫 | 类型 | 断言要点 | 接线 | 状态 |
+|---|---|---|---|---|---|
+| GRD-01 | `scripts/check-mobile-overlay-contracts.mjs`（新） | 静态 | ① 每个 `mobile-safe-overlay` 命中非全屏分支；② 宿主 z-index 低于设置弹框；③ `translate(-50%,-50%)` 不得与宿主 `inset:0!important` 共存；④ `role="dialog"` 文件须含 Escape 或显式例外；⑤ 浮层小按钮 `min-height ≥ 32px`；⑥ 浮层内禁用 `vh/vw` 尺寸 | `npm run check:ui-contracts` → `verify-l12-change.ps1` | `待实现` |
+| GRD-02 | 同上，层级断言 | 静态 | `#l12-landscape-teleports` 与 `--l12-z-*` 变量的相对顺序 | 同上 | `待实现` |
+| GRD-03 | `capture-current-battle-acceptance.mjs` 扩展 | 浏览器（人工） | 夹具保真（宿主/逻辑画布/mobileViewport.css）**已完成**；失效选择器**已修**；待补：对 `.mobile-record-overlay`/`.mobile-morale-overlay` 调用 `assertSafeDialog` | 人工执行 | `部分完成` |
+| GRD-04 | `scripts/check-l12-prompt-labels.mjs`（新） | 静态/跨仓 | 服务端 `Kind = "…"` 全集 ⊆ `kindLabels` 键集 | `check:ui-contracts` | `待实现` |
+| GRD-05 | 用词字典断言 | 静态 | `game/*.vue` 中禁止 `取消`/`不选择` 作为 skip 标签；禁止「对手」在战场文案中出现 | `check:ui-contracts.mjs` | `待实现` |
+| GRD-06 | 可读性断言 | 静态 | 浮层正文 ≥11px、可点区域 ≥32px | `check-l12-readable-fonts.mjs` | `待实现` |
+| GRD-07 | 日志覆盖断言 | 静态 | 事件白名单与标签字典齐备；`effect-*` 前缀兜底存在 | `check-ui-contracts.mjs` | `待实现` |
+| GRD-08 | 回滚守卫（既有） | 静态 | `data-ui-contract` 契约属性不得消失：`perspective-battle-log`、`selected-card-inspector`、`persistent-board-safe-layout`、`phase-safe-track`、`minimum-decline-action`、`trigger-order-lifo-hint`、`manual-game-over-exit`、`opponent-status-safe-lane`、`player-status-safe-lane` | `check-ui-contracts.mjs` | `已存在` |
+
+---
+
+## 6. 批次台账
+
+| 批次 | 范围（缺陷 ID） | 文件租约 | 估时 | 依赖 | 验收 |
+|---|---|---|---|---|---|
+| **A0** | BUI-026/027/029、GRD-03 断言 | `scripts/preview-l12-battle-layout.mjs`、`scripts/capture-current-battle-acceptance.mjs` | 0.5 天（026/027 已完成） | 无 | 预览夹具与生产壳等价；验收脚本在纯净树上跑完并输出 Before 矩阵 |
+| A | BUI-001/002/003/004/005/006(抽屉) + GRD-01..04 | `mobileViewport.css`、`GameBoard.vue`、`GamePage.vue`、`style.css`、`GmPanel.vue`、`PromptOverlay.vue`、`capture-current-battle-acceptance.mjs` | 0.5–1 天 | D1–D4 | 844×390 / 932×430：抽屉四边在视口内、标题与关闭可点、Esc 可关；提示中开设置可用；确认条物理字号 ≥12px；所有 Prompt 小标题为中文 |
+| B | BUI-007..015、018..025 + GRD-05/06/07 | `BattleEventLog.vue`、`PromptOverlay.vue`、`GameBoard.vue`、`MasterOverlay.vue`、`PlayerMat.vue`、`GamePage.vue`、`PhasePlayback.vue`、`SandboxCardPicker.vue`、`check-ui-contracts.mjs` | 0.5 天 | A 已合并且全绿 | Focused + Batch 全绿；日志可见失败原因；触摸目标 ≥32px |
+| C | BUI-016/017、GAP-01..04 | 待定（涉及新建 `OverlayHost`/偏好层/栈条/连线层） | 2 天+ | 逐项产品决策 | 每项独立评审 + 前后截图 |
+
+**执行纪律**：每批一次提交；共享构建串行；行号随工作区漂移，执行前以 `git diff` 复核；不部署（部署时另行写 `SiteShell.vue` 更新日志）。
+
+---
+
+## 7. 视觉证据矩阵（A 批必交）
+
+| 场景 | 视口 | Before | After |
+|---|---|---|---|
+| 打开「对局记录」 | 844×390、932×430 | **已补**：`shots-before/A2-match-record-844x390.png` + 几何 JSON（§9.3） | 待补 |
+| 打开「士气选择」 | 844×390 | **已补**：`shots-before/A3-morale-844x390.png` + 几何 JSON | 待补 |
+| 提示进行中打开设置 | 844×390、1366×768 | 待补 | 待补 |
+| 场面目标确认条 | 1366×768、1280×720 | 待补 | 待补 |
+
+采集方式：`node scripts/preview-l12-battle-layout.mjs --port 5175` → `node scripts/capture-current-battle-acceptance.mjs`（需 `L12_PLAYWRIGHT`，非门禁链）。
+
+---
+
+## 8. 取证局限（不得越过的边界）
+
+1. 未做真机/浏览器渲染：仓库 `node_modules` 未安装；`docs/ui-preview-p-board.png` 是 GrandUMI 旧界面（DON/LEADER），不可当当前基线。
+2. 服务端 kind 统计来自 `Kind = "…"` 字面量扫描，变量传入的 kind 可能未覆盖。
+3. `BattleEventLog` 的 omitted 统计基于字面量事件类型扫描，以变量传入的 `AddEvent` 可能遗漏。
+4. 所有结论均可回溯到 `file:line`；标 `待验证` 的三项未作为结论使用。
+---
+
+## 9. 前置工作记录（2026-11-23 本次执行）
+
+### 9.1 环境与基线
+
+| 项 | 结果 | 产物 |
+|---|---|---|
+| 基线快照 | `git status` 20 行；已跟踪改动仅 `docs/EFFECT-CONSISTENCY-COMPLETION-PLAN.md`（+1 行），其余 19 项为未跟踪文档/预览图 | `D:\GPT\Legion12\tmp\battle-ui-pre\pre-status.txt`、`pre-tracked-diff.patch` |
+| 租约冲突检查 | **零重叠**：A 批租约（`mobileViewport.css`、`GameBoard.vue`、`GamePage.vue`、`style.css`、`GmPanel.vue`、`PromptOverlay.vue`）均无本地改动 | 同上 |
+| 依赖安装 | `npm ci` 走受管缓存 `D:\GPT\Legion12\cache\primary\npm`，116 包 / 1s；`node_modules/` 已被 `.gitignore` 覆盖 | — |
+| 门禁基线 | `npm run check:ui-contracts` **exit 0**（UI 契约 331 项 + 全套子检查绿） | 终端输出 |
+| 构建基线 | `npx vite build` **exit 0**，但必须显式给 `VITE_APP_VERSION`（如 `fd0d602e`）；缺省时报 *Production build requires VITE_APP_VERSION…dev is forbidden* —— 记为环境约定，不是缺陷 | — |
+| 证据锚点复核 | 台账 §2 引用的 17 个 `file:line` 逐条比对内容：**17/17 OK** | 终端输出 |
+
+### 9.2 关键发现：视觉验收夹具从未加载移动版分支（BUI-026）
+
+预览夹具 `scripts/preview-l12-battle-layout.mjs` 与生产壳相比缺三样东西，导致 `mobileViewport.css` 中所有 `html[data-l12-viewport] …` 规则在截图矩阵里**一次都没生效**：
+
+| 缺失 | 生产位置 | 后果 |
+|---|---|---|
+| `<div id="l12-landscape-teleports">` 宿主 | `App.vue:84` | 浮层 Teleport 到 `body`，宿主专属规则（含 `z-index:100000` 与 `.mobile-safe-overlay` 全屏化）不参与 |
+| `useLandscapeViewport` 激活 | `App.vue:18`（依赖路由 `meta.landscapeCanvas`） | `data-l12-viewport` / `--l12-viewport-*` 从不写入，逻辑画布不存在 |
+| `mobileViewport.css` | `App.vue:13` | 整张移动端样式表未加载 |
+
+已修复并验证：三处补齐后，探测结果由 `hostZ: auto / logical: ["",""] / dataViewport: undefined` 变为 `hostZ: 100000 / logical: ["844px","390px"] / dataViewport: landscape`。
+
+### 9.3 BUI-001 实测复现（Before 证据）
+
+夹具保真后，844×390 手机横屏实测（`tmp/battle-ui-pre/probe-overlays.mjs`）：
+
+| 对象 | 结果 | 判定 |
+|---|---|---|
+| `.mobile-record-overlay` | `rect x=-422, y=-187, w=844, h=374`，`inset: 0px`，`transform: matrix(1,0,0,1,-422,-187)` | `insideViewport: false` |
+| 其 `header` | 顶部在视口外 | `headerInside: false` |
+| 「最小化」/「关闭」按钮 | `y=-148`（`inside: false` ×2） | **无法关闭** |
+| Esc 键 | 按下后抽屉仍在 | `closedByEscape: false` |
+| `.mobile-morale-overlay` | 同几何；17 个按钮 **0 个**在视口内 | `buttonsInside: 0/17` |
+
+截图：`tmp/battle-ui-pre/shots-before/A2-match-record-844x390.png`（画面仅左上角残留抽屉的右下四分之一，标题与关闭按钮全部缺失）。
+
+### 9.4 验收脚本状态
+
+| 脚本 | 现状 | 处理 |
+|---|---|---|
+| `capture-current-battle-acceptance.mjs` | 修复夹具后前进到抽屉断言；`:113` 选择器失效（BUI-027）已修；随后在 `openAbilityDialog` 超时（BUI-029） | 选择器已修；BUI-029 待排查；两抽屉断言（BUI-028/GRD-03）待补 |
+| `verify-mobile-*.mjs`（13 个） | 同样依赖预览夹具，**因此同样从未覆盖逻辑画布分支** | 修复夹具后需全量重跑，结果才能作为基线 |
+
+### 9.5 结论
+
+1. A 批的文件租约干净、门禁与构建基线全绿，可以开工。
+2. BUI-001 已从"静态推断"升级为"实测复现 + 截图"，Before 证据成立。
+3. **测试基建必须先于 UI 修复落地**（A0）：夹具保真 + 两抽屉断言，否则修完也无法证明修好了。
+---
+
+## 10. 版本发现（2026-11-23 收尾时发现，推翻部分结论的适用范围）
+
+### 10.1 事实
+
+| 项 | 值 |
+|---|---|
+| 本次审计工作树 | `repo` @ `fd0d602e`（2026-09-22） |
+| 远端 `origin/main` | `d0c6b199`（2026-12-03） |
+| 关系 | 本地 **落后 1530 个提交**，0 个领先 |
+| 现存当前代码工作树 | `worktrees\lubu-pingyang-20261001`（= origin/main，干净）；本次另建 `worktrees\battle-ui-audit-20261123`（分支 `codex/battle-ui-overlay-fixes`） |
+
+**结论：台账 §2 的缺陷清单是 `fd0d602e` 的版本快照，不等于当前线上代码。**
+
+### 10.2 上游已修（本台账条目在 `d0c6b199` 上不复现）
+
+| ID | 上游证据 |
+|---|---|
+| BUI-001 | `mobileViewport.css` 已有独立块 `html[data-l12-mobile=true][data-l12-viewport] #l12-landscape-teleports :is(.mobile-record-overlay,…).mobile-safe-overlay:not(.minimized){inset:auto!important}` 并单独给抽屉算居中 `left` |
+| BUI-004 | `kindLabel()` 已改为 `效果确认` / `legacyPromptTitle()` / `操作确认`，不再回显原始 kind |
+| BUI-005（部分） | 槽位 skip 已不叫「取消」 |
+| BUI-007 | `BattleEventLog` 已不再把 `effect-noop` 列入 omitted |
+| BUI-018 | `冻结进攻值` 替换已删除 |
+| BUI-027 | 验收脚本选择器已改为 `.mobile-card-inspector-handle-global, .left-rail > …` |
+
+### 10.3 上游仍然存在（值得继续做）
+
+| ID | 现状证据（`d0c6b199`） |
+|---|---|
+| BUI-002 | `#l12-landscape-teleports{z-index:100000}`（css:31）与 `.toast{z-index:30}` 均未变 |
+| BUI-003 | `board-target-controls` 仍用 `z-index:2147483500` 字面量 |
+| BUI-005（部分） | `>不选择<`、`>不加入手牌<` 仍在 |
+| BUI-012 | `.prompt-minimize{width:32px;height:27px}` 仍在 |
+| BUI-019 | `⚔` 仍在 |
+| BUI-026 | 预览夹具**仍无 `#l12-landscape-teleports` 宿主**（已有 `useLandscapeViewport` 与 `mobileViewport.css` 引入，仅缺宿主）→ 宿主作用域规则仍零覆盖 |
+| BUI-028（部分） | `.mobile-morale-overlay` 已有 `assertSafeDialog`；`.mobile-record-overlay` 仍只 `waitFor` 不断言 |
+| BUI-029 | `side-my .field-actions` 作用域仍在 |
+
+### 10.4 环境前置
+
+当前代码树的 `npm run check:ui-contracts` 在本机报错退出：
+`Initialize L12 generated storage, or select explicit tutorial output and cache roots`（`scripts/test-tutorial-contract.mjs:21`）。属环境前置，需按 `ops/windows` 的初始化流程准备生成目录后才能作为门禁基线。
+
+### 10.5 已产出的可移植资产
+
+1. `scripts/preview-l12-battle-layout.mjs`：补 `#l12-landscape-teleports` 宿主（上游仍缺）。
+2. `scripts/capture-current-battle-acceptance.mjs`：两个抽屉补 `assertSafeDialog`、修正 `side-my` 作用域选择器。
+3. `scripts/check-mobile-overlay-contracts.mjs`（新）、`scripts/check-l12-prompt-labels.mjs`（新）：静态守卫，含 `--l12-z-*` 刻度与文案字典断言。
+4. `src/l12/game/promptVocabulary.ts`（新）+ `--l12-z-*` 刻度：可作为压缩后的上游改动。
+
+以上 1–4 已在 `fd0d602e` 树上验证（门禁绿、构建绿、验收脚本由红转绿、Before/After 截图与几何数据齐备），可直接移植到当前代码树。

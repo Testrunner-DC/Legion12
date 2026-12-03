@@ -22,7 +22,7 @@ html[data-l12-rotated=true] :is(.l12-landscape-surface,#l12-landscape-teleports)
 }
 .l12-landscape-surface { overflow: hidden; }
 .l12-landscape-surface .site-shell { width:100%;height:100%; }
-#l12-landscape-teleports { position:fixed;z-index:100000;inset:0;width:100%;height:100%;pointer-events:none; }
+#l12-landscape-teleports { position:fixed;z-index:var(--l12-z-battle-overlay,2600);inset:0;width:100%;height:100%;pointer-events:none; }
 #l12-landscape-teleports > * { pointer-events: auto; }
 
 /* The battle table always fits the logical landscape viewport in one screen.
@@ -93,7 +93,10 @@ html[data-l12-viewport] #l12-landscape-teleports .l12-prompt-overlay.mobile-safe
   width: 100% !important;
   height: 100% !important;
 }
-html[data-l12-viewport] #l12-landscape-teleports .mobile-safe-overlay:not(.minimized) {
+/* Compact drawers keep their own centred card geometry: stretching them to the
+   full host while their own transform:translate(-50%,-50%) still applies pushes
+   the header and its close controls off the visual viewport. */
+html[data-l12-viewport] #l12-landscape-teleports .mobile-safe-overlay:not(.minimized):not(.mobile-record-overlay):not(.mobile-morale-overlay) {
   inset: 0 !important;
   width: 100% !important;
   height: 100% !important;

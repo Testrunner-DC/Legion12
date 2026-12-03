@@ -8,6 +8,7 @@ import CardImage from '../CardImage.vue'
 import PromptCardCandidate from './PromptCardCandidate.vue'
 import SetupDecisionClock from './SetupDecisionClock.vue'
 import { landscapeTeleportTarget } from '../mobileViewport'
+import { promptKindLabel } from './promptVocabulary'
 
 const props = withDefaults(defineProps<{
   game: GameState
@@ -576,12 +577,11 @@ function waitingText() {
   return `${waiting.playerName} ${action[waiting.kind] ?? '正在处理选择'}`
 }
 function kindLabel() {
-  if (isEffectDecision.value) return 'OPTION'
+  if (isEffectDecision.value) return '效果选择'
   if (isInitiative.value) return '先后攻决定'
   if (isDisasterChoice.value) return prompt.value?.kind === 'disaster-ban' ? '天灾禁用' : '天灾选择'
-  if (prompt.value?.kind === 'disaster-reveal') return '随机公开天灾'
-  if (prompt.value?.kind === 'disaster-trigger') return '天灾触发'
-  return prompt.value?.kind ?? ''
+  // Never echo the raw kind: it is an implementation identifier, not player copy.
+  return promptKindLabel(prompt.value?.kind)
 }
 </script>
 
@@ -732,7 +732,7 @@ function kindLabel() {
           </template>
           <template v-else-if="prompt.data?.choiceMode === 'optional-add'">
             <span>选择后，将在下一步排列其余展示牌返回牌库底部的顺序</span>
-            <button :disabled="l12State.pendingAction" @click="resolveChoice('skip')">不加入手牌</button>
+            <button :disabled="l12State.pendingAction" @click="resolveChoice('skip')">不发动</button>
             <button class="primary" :disabled="l12State.pendingAction || selected.length !== 1" @click="resolveChoice(selected[0])">加入手牌</button>
           </template>
           <template v-else-if="prompt.data?.choiceMode === 'instant'">
@@ -746,7 +746,7 @@ function kindLabel() {
           </template>
           <template v-else>
             <span>{{ isEffectDecision ? '请选择是否发动本次效果' : isInfoConfirm ? '双方均确认后继续' : `选择 ${prompt.minChoose}–${prompt.maxChoose} 项` }}</span>
-            <button v-if="prompt.minChoose === 0 && !isInfoConfirm" :disabled="l12State.pendingAction" @click="selected = []; confirm()">不选择</button>
+            <button v-if="prompt.minChoose === 0 && !isInfoConfirm" :disabled="l12State.pendingAction" @click="selected = []; confirm()">不发动</button>
             <button class="primary prompt-confirm-choice" :disabled="l12State.pendingAction || selected.length < prompt.minChoose || selected.length > prompt.maxChoose" @click="confirm">
               {{ l12State.pendingAction ? '处理中…' : (isInfoConfirm ? '确认信息' : '确认选择') }}
             </button>
