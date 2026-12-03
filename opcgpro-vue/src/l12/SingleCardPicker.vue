@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { vHorizontalScrollArrows } from './horizontalScrollArrows'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { cardTypeFilterKey, cardTypeLabel, isHorizontalCardType } from './cardPresentation'
 import { filterableCardCost, loadDeckCatalog, type DeckCard } from './decks'
 import { factionLabel, isOfficialFaction, normalizeFactionKey } from './factionPresentation'
@@ -32,6 +32,25 @@ const props = withDefaults(defineProps<{
   allowedTypes?: string[]
 }>(), { title: '选择卡片', items: undefined, allowedTypes: () => [] })
 const emit = defineEmits<{ select: [card: SingleCardPickerItem]; close: [] }>()
+const dialogRoot = ref<HTMLElement | null>(null)
+// Local Escape handling: this SFC is also compiled by the admin analytics contract
+// harness with plain require(), which cannot resolve an extensionless TS import of
+// the shared dialog helper.
+function onDialogKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || event.defaultPrevented) return
+  event.preventDefault()
+  emit('close')
+}
+onMounted(() => {
+  // This SFC is also mounted in a DOM-less Node contract harness.
+  if (typeof document === 'undefined') return
+  document.addEventListener('keydown', onDialogKeydown)
+  dialogRoot.value?.focus?.()
+})
+onBeforeUnmount(() => {
+  if (typeof document === 'undefined') return
+  document.removeEventListener('keydown', onDialogKeydown)
+})
 const catalogItems = ref<SingleCardPickerItem[]>([])
 const loading = ref(!props.items)
 const errorText = ref('')
@@ -87,7 +106,8 @@ const filtered = computed(() => {
 <template>
   <Teleport :to="landscapeTeleportTarget()">
     <div class="single-card-picker-mask" @click.self="emit('close')">
-      <section class="single-card-picker" role="dialog" aria-modal="true" :aria-label="title">
+      <section ref="dialogRoot" class="single-card-picker" role="dialog" aria-modal="true" :aria-label="title" tabindex="-1"
+        @keydown="onDialogKeydown">
         <header><div><small>单卡查找</small><h2>{{ title }}</h2></div><button type="button" aria-label="关闭" @click="emit('close')">×</button></header>
         <div v-horizontal-scroll-arrows="'卡牌筛选'" class="single-card-filters">
           <input v-model="query" type="search" placeholder="搜索卡名、编号或效果文字" autofocus>

@@ -9897,3 +9897,15 @@
 - 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0；浏览器实测（844×390、`canvas=1`）：阵营效果弹框打开后焦点进入 `true`、Escape 关闭 `true`；页面渲染恢复正常（`#app` 有子节点、`.mobile-landscape-board` 存在）。
 - 未做：沙盒卡牌选择器（现名 `SingleCardPicker.vue`）与 GM 面板仍按旧方式，后续按同一 helper 迁移。
 - 回滚：移除两处 `@keydown` 绑定与三个函数、恢复 `PlayerMat.vue` 状态声明顺序即可。
+
+## BATTLE-UI-PICKER-20261123｜沙盒单卡选择器补 Escape 退出（未部署）
+
+- 根因：`SingleCardPicker.vue` 只有遮罩点击与 × 关闭，键盘用户无法退出。
+- 改动：`onMounted` 注册 document keydown，Escape 触发 `emit('close')`；`onBeforeUnmount` 释放；打开时聚焦弹框根节点。
+- **两次踩坑（重要，供后续迁移参考）**：
+  1. 直接 import 共享 helper `./site/bugFeedbackEntry` 会让 `test-admin-analytics-request-scope.mjs` 报 `Cannot find module './site/bugFeedbackEntry'` —— 该契约用 `require()` 编译本 SFC，解析不了无扩展名的 TS 导入。改用本地 Escape 处理。
+  2. 改用本地处理后又报 `document is not defined` —— 同一契约在**无 DOM 的 Node 环境**挂载本组件，mounted 里直接访问 `document` 会抛错。加 `typeof document === 'undefined'` 守卫后通过。
+- 守卫：`check-battle-compact-drawers.mjs` 的键盘契约清单加入 `SingleCardPicker.vue`，允许"共享 helper 或本地 Escape 监听"两种实现，并对无 DOM 挂载场景保持兼容。
+- 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0；页面渲染探针正常（`#app` 有子节点、移动战场存在）。
+- 未做：GM 面板仍无 Escape；焦点陷阱未覆盖 `SingleCardPicker`（本地实现只做 Escape）。
+- 回滚：移除 mounted/unmounted 的监听与本地 keydown 函数即可。

@@ -45,11 +45,21 @@ check(/assertSafeDialog\('\.mobile-record-overlay'/.test(capture),
   'the acceptance capture must assert the match-record drawer stays inside the viewport')
 
 // 4b. Battle dialogs must share the project keyboard contract (Escape + Tab trap).
-for (const overlay of ['GraveyardOverlay.vue', 'MasterOverlay.vue', 'PromptOverlay.vue', 'PlayerMat.vue']) {
-  const source = read('src/l12/game/' + overlay)
-  check(/from '\.\.\/site\/bugFeedbackEntry'/.test(source),
-    `${overlay} must use the shared dialog keyboard helper`)
-  check(/handleDialogKeydown\(/.test(source), `${overlay} must call handleDialogKeydown`)
+const sharedHelperOverlays = [
+  'src/l12/game/GraveyardOverlay.vue',
+  'src/l12/game/MasterOverlay.vue',
+  'src/l12/game/PromptOverlay.vue',
+  'src/l12/game/PlayerMat.vue',
+  // SingleCardPicker is compiled by the admin analytics harness with plain require(),
+  // so it handles Escape locally instead of importing the TS helper.
+  'src/l12/SingleCardPicker.vue',
+]
+for (const overlay of sharedHelperOverlays) {
+  const source = read(overlay)
+  const usesHelper = /from '[^']*bugFeedbackEntry'/.test(source)
+  const usesLocalEscape = /event\.key !== 'Escape'/.test(source) && /addEventListener\('keydown'/.test(source)
+  check(usesHelper || usesLocalEscape, `${overlay} must handle Escape (shared helper or local listener)`)
+  if (usesHelper) check(/handleDialogKeydown\(/.test(source), `${overlay} must call handleDialogKeydown`)
   check(/@keydown=|addEventListener\('keydown'/.test(source),
     `${overlay} must bind a keydown handler (root binding or document listener)`)
 }
