@@ -28,7 +28,7 @@ html[data-l12-rotated=true] :is(.l12-landscape-surface,#l12-landscape-teleports)
 :root { --l12-battle-fixed-controls-z:5100; --l12-battle-victory-layer:5050; }
 /* The route and replay controls are separate host children. Full-screen masks
    still own board hits, while these bounded control surfaces remain usable. */
-#l12-landscape-teleports { position:fixed;z-index:100000;pointer-events:none;overflow:visible; }
+#l12-landscape-teleports { position:fixed;z-index:var(--l12-z-battle-host,100000);pointer-events:none;overflow:visible; }
 html[data-l12-mobile=true] #l12-landscape-teleports {
   --l12-battle-fixed-controls-z:2147483632;
   --l12-battle-victory-layer:2147483628;
