@@ -48,15 +48,20 @@ function onDialogKeydown(event: KeyboardEvent) {
   if (!event.shiftKey && active === last) { event.preventDefault(); first.focus() }
   else if (event.shiftKey && (active === first || !dialogRoot.value.contains(active))) { event.preventDefault(); last.focus() }
 }
+let dialogOpener: HTMLElement | null = null
 onMounted(() => {
   // This SFC is also mounted in a DOM-less Node contract harness.
   if (typeof document === 'undefined') return
+  dialogOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null
   document.addEventListener('keydown', onDialogKeydown)
   dialogRoot.value?.focus?.()
 })
 onBeforeUnmount(() => {
   if (typeof document === 'undefined') return
   document.removeEventListener('keydown', onDialogKeydown)
+  const opener = dialogOpener
+  dialogOpener = null
+  if (opener?.isConnected && opener.getClientRects().length) opener.focus()
 })
 const catalogItems = ref<SingleCardPickerItem[]>([])
 const loading = ref(!props.items)

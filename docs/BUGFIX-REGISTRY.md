@@ -10315,3 +10315,10 @@ D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有�
 - 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` 83/83。
 - 焦点归还覆盖：**4/18 → 7/18**。
 - 剩余 11 个：`BattleUtilityDock`、`L12DeckEditor`、`SingleCardPicker`、`CatalogCardDetails`、`CardArchive`、`GlobalBugFeedback`、`SiteShell`、`SiteMediaPicker`、`SocialPopover`、`RankedMasterTitleRulesModal`、`ArticleContentRenderer`（部分已由调用方负责，需逐个确认）。
+
+### 追加：工具栏与单卡选择器接入焦点归还（2026-11-23）
+
+- `BattleUtilityDock.vue`：监听 `showFriends/showTools/responseOpen` 三个弹层状态，任一打开时记录打开者，全部关闭后经 `requestAnimationFrame` 归还（避免与关闭动画抢占同一帧）。
+- `SingleCardPicker.vue`：在既有 DOM-safe 钩子内记录/归还（该组件被无 DOM 契约挂载，全部访问带 `typeof document` 短路）。
+- 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` 83/83。
+- 焦点归还覆盖：**7/18 → 9/18**。

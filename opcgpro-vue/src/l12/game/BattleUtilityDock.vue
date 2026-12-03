@@ -9,6 +9,7 @@ import { landscapeTeleportTarget } from '../mobileViewport'
 
 defineEmits<{ settings: [] }>()
 
+let dockOpener: HTMLElement | null = null
 const showFriends = ref(false)
 const settingsAnchor = ref<HTMLElement | null>(null)
 const friendsAnchor = ref<HTMLElement | null>(null)
@@ -104,6 +105,15 @@ function keydown(event: KeyboardEvent) {
   if (responseOpen.value) responseOpen.value = false
   else closeOverlays()
 }
+watch([showFriends, showTools, responseOpen], (open, was) => {
+  const anyOpen = open.some(Boolean), anyWas = was.some(Boolean)
+  if (anyOpen && !anyWas) dockOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  if (!anyOpen && anyWas && dockOpener) {
+    const opener = dockOpener
+    dockOpener = null
+    requestAnimationFrame(() => { if (opener.isConnected && opener.getClientRects().length) opener.focus() })
+  }
+})
 onMounted(() => window.addEventListener('keydown', keydown))
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', keydown)
