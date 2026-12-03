@@ -908,7 +908,7 @@
   --l12-mobile-pile-count-font:clamp(7px,calc(var(--l12-mobile-card-w) * .18),11px);
   --l12-mobile-pile-label-font:clamp(6px,calc(var(--l12-mobile-card-w) * .15),9px);
   --l12-mobile-resource-summary-h:clamp(22px,calc(var(--l12-mobile-card-w) * .52),30px);
-  --l12-mobile-resource-font:clamp(7px,calc(var(--l12-mobile-card-w) * .17),10px);
+  --l12-mobile-resource-font:clamp(9px,calc(var(--l12-mobile-card-w) * .2),11px);
   --l12-mobile-action-w:clamp(84px,calc(var(--l12-mobile-right-rail-w) - 6px),104px);
   --l12-mobile-action-h:clamp(40px,calc(var(--l12-viewport-height,100vh) * .11),44px);
   --l12-mobile-action-font:clamp(9px,calc(var(--l12-viewport-height,100vh) * .025),11px);
