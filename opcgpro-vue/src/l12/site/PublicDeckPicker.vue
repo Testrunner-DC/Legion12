@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { loadDeckCatalog, type DeckCard } from '@/l12/decks'
 import { deckLibraryApi, type PublicDeckSummary, type PublicDeckSummaryQuery } from '@/l12/platform'
 import DeckCover from '@/l12/DeckCover.vue'
@@ -11,6 +11,15 @@ const props = withDefaults(defineProps<{ title?: string; selectedReference?: str
   title: '选择公共牌库', selectedReference: '',
 })
 const emit = defineEmits<{ select: [reference: string, deck: PublicDeckSummary]; close: [] }>()
+// Local Escape handling: this SFC is compiled by the article embed contract harness,
+// which allowlists the picker's imports and supplies its own binding context.
+function onDialogKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || event.defaultPrevented) return
+  event.preventDefault()
+  close()
+}
+onMounted(() => { if (typeof document !== 'undefined') document.addEventListener('keydown', onDialogKeydown) })
+onBeforeUnmount(() => { if (typeof document !== 'undefined') document.removeEventListener('keydown', onDialogKeydown) })
 const PAGE_SIZE = 12
 const catalog = ref<DeckCard[]>([])
 const catalogUnavailable = ref(false)

@@ -10191,3 +10191,9 @@ D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有�
 - 本批接入 2 个：`DeckSnapshotViewer.vue`、`MobileFilterSheet.vue` —— 均挂 document keydown、Escape 触发既有 `close()`/`emit('close')`、卸载时释放；`ref` 放在既有契约固定属性之后，避免打断 `check-ui-contracts` 的字符串断言（首次尝试因此红过，已修正）。
 - 验证：`bisect` **81/81** 通过、`vue-tsc -b`=0、`vite build`=0；审计脚本复查缺键盘出口数 **16 → 14**。
 - 剩余 14 个按同一模式续做，其中 `GamePage`/`BattleHubPage`/`DeckLibraryPage`/`ProfilePage`/`TournamentHubPage` 的弹框多为页面内联层，需逐个确认关闭路径后再接。
+
+### 追加：PublicDeckPicker 接入（2026-11-23）
+
+- `PublicDeckPicker.vue`（文章内嵌的公共牌库选择器）补 Escape 关闭：本地 keydown 监听 + `typeof document === 'undefined'` 短路，不引入模板绑定也不改 import 白名单——该组件被 `test-article-content-embeds.mjs` 用**允许列表**编译（新增 import 会报 `unexpected picker import`），并且在**无 DOM 的 Node 环境**挂载（直接访问 `document` 会抛错）。
+- 缺键盘出口的组件数：**16 → 13**。
+- 同批尝试的 `SiteMediaPicker.vue` 被 `test-site-media-pagination.mjs` 拦下（该契约固定其脚本内容），**已回滚**，留待按契约口径处理。
