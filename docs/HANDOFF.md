@@ -5086,3 +5086,15 @@
 - platform.db VACUUM（同窗）：279,113,728 → 159,485,952 B，freelist 归零，`integrity_check=ok`；停服前留 `platform.before.db`。
 - **维护未接触**（`maintenance=true` 仍为管理员设置）。批次 6 的四段计时已上线，需正常营业后一次真实保存即可读四段、定位 5079 ms。
 - 门禁前置：改文档会触发 codex routing 校验，需 `CODEX_CLI_PATH=C:\Users\neptu\.codex\.sandbox-bin\codex.exe`。
+
+## 2026-12-03 测试服部署：对战界面审计批次（代码 `fd73f06f`，已部署测试服）
+
+- **部署状态**：测试服 `https://legion-12.com/testrun/` 已切换到 `fd73f06f482242deee8455ba834105a2c13b2efd`；**正式服仍为 `51205f89c640ae180f4032b6e04b0fbc2926b3c1`，全程未重启、未维护、零写**。
+- **证据**：`/testrun/health` 与 `/testrun` 本机 8084 均返回 `serverVersion=fd73f06f…`、`status=ok`；正式 `/health` 仍 `51205f89…`、`maintenance=false`；`legion12-testrun.service` active；部署脚本自检 HTTP + 双向 WS（`ws://127.0.0.1:8084/ws`、`wss://legion-12.com/testrun/ws`）通过。
+- **回执/日志**：部署输出 `D:\GPT\Legion12\tmp\battle-ui-pre\deploy-testrun.log`；发布清单 `D:\GPT\Legion12\artifacts\deploy\fd73f06f482242deee8455ba834105a2c13b2efd\l12-release-fd73f06f482242deee8455ba834105a2c13b2efd.json`。
+- **网络与正式服影响**：卡图内容寻址复用（本轮零卡图上传，卡资源版本 `b6178508…` 未变）；仅上传前端产物与后端 DLL；Nginx 只改 `/testrun/` 片段并 `nginx -t` 通过，不重载正式 location。
+- **部署前修掉的三个门禁缺陷**（属工具/契约，不是产品代码）：
+  1. 缺少本批玩家更新日志账本条目 → 已补 `release-ledger/entries/20261203-battle-ui-readability-and-dialogs.json`；
+  2. 隔离构建缺少 `docs/l12/术语表.json` 导致前端门禁 ENOENT → 已加入 `verify-l12.ps1` 的隔离复制清单；
+  3. 完整构建链暴露 5 个真实缺陷（无 DOM 抽取、TDZ、身份契约、桩依赖、`instanceof HTMLElement`）→ 已修并记录（见 BUILD-CHAIN-FIXES 条目）。
+- **验证规模**：平台测试 3270 项全过（15 分 1 秒）；前端 `dist` 与 `dist-testrun` 双构建通过；账本区间检查 51205f8 → fd73f06 通过（玩家条目 4 项、源码覆盖 53 个）。
