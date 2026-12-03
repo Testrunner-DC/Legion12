@@ -9985,3 +9985,25 @@
 - 验证：`check:ui-contracts`=0、`vite build`=0。
 - 未做：`GameBoard.mobile.css` 中仍有若干 9px/10px（第 149/367/378/476/533 行等）属卡面徽章与密集标签区，需按各自容器宽度单独验证后再抬，避免撑破卡面。
 - 回滚：四处恢复原字号即可。
+
+## BATTLE-UI-GAP-PROOF-20261123｜提示面板空置的运行时证明（无代码改动）
+
+对 `effect=cost2` 提示面板在浏览器里逐项试验（改 inline style 后立即读几何，全部复原）：
+
+| 试验 | panelH | bodyH | 选项→页脚间距 |
+|---|---|---|---|
+| 基线 | 320 | 199 | **87** |
+| `body{container-type:inline-size}` | 320 | 199 | 87 |
+| `body{container-type:normal}` | 320 | 199 | 87 |
+| `body{flex:0 0 auto;min-height:150px}` | 320 | 150 | 38 |
+| `panel{height:auto}` / `fit-content` / `align-self:center` / `max-height:none` | 320 | 199 | 87 |
+| `panel{height:auto}` + `body{flex:0 1 auto}` | 320 | **0** | −112（内容消失） |
+
+结论（可复现）：
+1. 面板高度被 `max-height: 320.25px`（逻辑视口派生）顶住，面板 flex 列把剩余高度交给 `flex:1 1 auto` 的 body；
+2. body 上有 `container-type: size`，其 `height:auto` 恒为 0，所以"不拉伸"= 内容消失（第 6 行实证）；
+3. 改成 `inline-size` / `normal` 对当前布局无影响，但会让 body 内约 20 处 `cqh`（`gap: clamp(4px,1cqh,9px)`、`padding:2cqh`、卡图 `max-height:calc(100cqh - 32px)` 等）失去解析基准，**卡图高度会直接失效**。
+
+因此 BUI-034 **不能靠单条声明修复**：要么接受这份固有余量，要么把提示面板从"撑满 max-height"改成"内容自适应"，并同步把 body 内 20 处 `cqh` 换算为"逻辑视口高度派生的固定阶梯"（卡图高度改为按视口高度显式计算）。后者是独立批次，需先出换算表。
+
+附带：字号阶梯落地后，正文变矮导致余量从 50px 增到 **87px**——即字号优化会放大这个余量，这也是它值得单独处理的原因。
