@@ -97,6 +97,15 @@ function playHandCard() {
 }
 function selectCatalogCard(card: SingleCardPickerItem) { selectedCatalogCard.value = card; pickerOpen.value = false }
 function onKeydown(event: KeyboardEvent) {
+  // Escape closes the GM panel like every other battle dialog.  The panel is a
+  // developer surface, so it stays out of the player keyboard contract helper.
+  if (event.key === 'Escape' && open.value) {
+    const target = event.target as HTMLElement | null
+    if (target?.closest('.single-card-picker-mask')) return
+    event.preventDefault()
+    open.value = false
+    return
+  }
   if (event.key.toLowerCase() !== 't' || event.ctrlKey || event.metaKey || event.altKey) return
   if ((event.target as HTMLElement | null)?.closest('input,select,textarea,button')) return
   open.value = !open.value

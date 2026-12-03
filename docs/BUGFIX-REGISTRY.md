@@ -9909,3 +9909,13 @@
 - 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0；页面渲染探针正常（`#app` 有子节点、移动战场存在）。
 - 未做：GM 面板仍无 Escape；焦点陷阱未覆盖 `SingleCardPicker`（本地实现只做 Escape）。
 - 回滚：移除 mounted/unmounted 的监听与本地 keydown 函数即可。
+
+## BATTLE-UI-GM-20261123｜GM 面板补 Escape，并新增效果提示边界断言（未部署）
+
+- 根因：GM 面板只有 T 键开关，Escape 无效；效果提示面板此前没有被验收脚本断言过边界。
+- 改动：
+  - `GmPanel.vue`：`onKeydown` 中 Escape 关闭面板（`open` 为真时），单卡选择器打开时让位给它；面板是开发者入口，不进玩家键盘契约。
+  - `capture-current-battle-acceptance.mjs`：新增 `&effect=cost2` 步骤，断言 `.l12-prompt-overlay .prompt-panel` 在视口内，并断言 Escape 后出现最小化条（即"最小化而非作答"）。
+- 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0；代理浏览器实测：对局记录开/关、效果提示开/最小化均符合预期。
+- 自审核新增 4 条待修（登记于台账 §11.7）：提示面板标题重复（BUI-032）、未溢出仍显示滚动条（BUI-033）、选项与页脚间 45px 空置（BUI-034）、最小化条文案疑似截断（BUI-035）。
+- 回滚：移除 GmPanel 的 Escape 分支与两处断言即可。

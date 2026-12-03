@@ -158,6 +158,15 @@ try {
   await assertSafeDialog('.mobile-record-overlay', 'match record drawer')
   await page.screenshot({ path: path.join(output, '05-match-log-panel-844x390.png') })
 
+  // A real effect prompt: the decision panel must stay inside the logical viewport.
+  await load({ width: 844, height: 390 }, '&effect=cost2')
+  await page.locator('.l12-prompt-overlay .prompt-panel').waitFor()
+  await assertSafeDialog('.l12-prompt-overlay .prompt-panel', 'effect prompt panel')
+  await page.screenshot({ path: path.join(output, '05b-effect-prompt-844x390.png') })
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(200)
+  assert.equal(await page.locator('.prompt-minimized-bar').count(), 1, 'Escape must minimise the effect prompt, never answer it')
+
   await load({ width: 844, height: 390 }, '&modalFixture=1')
   await page.locator('.resource-faction-action').last().click()
   await page.locator('.faction-effect-dialog').waitFor()
