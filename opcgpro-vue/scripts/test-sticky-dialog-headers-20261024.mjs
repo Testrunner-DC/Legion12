@@ -31,7 +31,7 @@ const modalInventory = [
   // gets the full height; its close control now sits in the bottom action row, so it is
   // no longer part of the sticky-header family.
   ['src/l12/CatalogCardDetails.vue', 'catalog-detail-dialog', { headerAction: false }],
-  ['src/l12/SingleCardPicker.vue', 'single-card-picker'],
+  ['src/l12/SingleCardPicker.vue', 'single-card-picker', { headerAction: false }],
   ['src/l12/L12DeckEditor.vue', 'mobile-saved-decks-dialog'],
   ['src/l12/game/BattleUtilityDock.vue', 'battle-dialog', { headerAction: false }],
   ['src/l12/site/GlobalBugFeedback.vue', 'bug-feedback-dialog'],

@@ -10624,3 +10624,12 @@ D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有�
 **过程中我引入并修掉的一个真实故障**：替换 header 时留下了半个 `<header>` 起始标签，导致 Vite 模板编译报 `Element is missing end tag`，整个预览页白屏；`vue-tsc` 没有拦住这类模板错误，是**浏览器截图**先发现的。已修复并重建。
 
 契约同步：`test-sticky-dialog-headers-20261024.mjs` 中 `BattleUtilityDock`、`DeckSnapshotViewer` 增加 `headerAction:false`，改判「底部行必须有具名按钮」。
+
+### 追加：单卡选择器去标题行（2026-12-03，弹框统一改造收尾）
+
+- `SingleCardPicker.vue`：删除「单卡查找 + 标题 + ×」整行，标题转 `visually-hidden`；新增 `.single-card-footer` 底部操作行（右对齐「关闭」，44px 高）。
+- 该组件是 `grid-template-rows: auto auto auto minmax(0,1fr)` 的网格，新增底部行后改为 5 轨 `auto auto auto minmax(0,1fr) auto`——不改轨数会让卡牌网格失去 `1fr` 而按内容撑高。
+- 契约同步：`test-sticky-dialog-headers-20261024.mjs` 中 `SingleCardPicker` 增加 `headerAction:false`。
+- 验证：`bisect` **84/84**、`vue-tsc -b`=0、`vite build`=0；预览页在浏览器内无 Vite 编译错误（吸取上一批 `<header>` 半截标签导致白屏的教训，这次先查页面健康再收工）。
+
+**弹框统一改造到此收尾**：效果确认、卡牌详情、墓地、阵营效果、对局工具、牌库快照、单卡选择器共 7 个弹框均已去掉顶部标题行，操作按钮统一在底部行（阵营效果为右下角贴底）。
