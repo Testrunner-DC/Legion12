@@ -10007,3 +10007,22 @@
 因此 BUI-034 **不能靠单条声明修复**：要么接受这份固有余量，要么把提示面板从"撑满 max-height"改成"内容自适应"，并同步把 body 内 20 处 `cqh` 换算为"逻辑视口高度派生的固定阶梯"（卡图高度改为按视口高度显式计算）。后者是独立批次，需先出换算表。
 
 附带：字号阶梯落地后，正文变矮导致余量从 50px 增到 **87px**——即字号优化会放大这个余量，这也是它值得单独处理的原因。
+
+## BATTLE-UI-GAP-CLOSED-20261123｜BUI-034 判定为契约约束下的设计行为（结案，无代码改动）
+
+前几轮把空置当作缺陷追，本轮找到了**明确钉死它的契约**：
+
+`scripts/check-mobile-responsive-layouts.mjs:78-81` 断言（消息原文：*"mobile choice rows must give every orientation and state one shared peer box with reserved name/state lanes"*）：
+
+1. `.prompt-choice-body` **必须** 是 `container-type: size`；
+2. `.prompt-card-candidate:not(.size-featured)` 的 `--l12-contained-card-h` **必须** 为 `max(128px, min(var(--l12-dialog-card-h), calc(100cqh - 4px)))`；
+3. 该卡片的 `height/min-height/max-height` 必须全部取用该变量。
+
+也就是说：**尺寸容器 + cqh 驱动的卡高是刻意设计**，目的是让"横屏 / 竖屏自动旋转 / 各种状态下"的候选卡保持**同一个对等卡片盒**（reserved name/state lanes）。body 撑满面板后剩下的高度，是这套设计的副产品，不是遗漏。
+
+由此对 BUI-034 的最终判定：
+- **不是缺陷，是契约行为**；改它等于改架构契约，需要产品侧确认"是否接受不同状态下候选卡尺寸不一致"；
+- 先前计划的"提示面板排版重构（含面板高度模型）"**撤销**；
+- 已实测的替代方案均不可行：`flex:0 1 auto` 会让 body 高度归零（内容消失）、`inline-size`/去容器化会让 20 处 `cqh`（含卡高）失效。
+
+保留的部分：字号阶梯（正文 13px / 标题 15px / 按钮 13px）已单独落地（`a22a07d1`），与本次结案不冲突。
