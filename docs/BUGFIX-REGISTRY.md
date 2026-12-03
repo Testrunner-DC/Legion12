@@ -9950,3 +9950,15 @@
 - 守卫：`check-battle-compact-drawers.mjs` 的本地 Escape 识别放宽为 `event.key === 'Escape' | !== 'Escape'` 两种写法，避免把正确实现误判。
 - 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0；代理浏览器 `effect=cost2` 实测见上。
 - 回滚：恢复 header 的 `overflow:auto`、加回 `aria-modal`、移除两处 Tab 分支即可。
+
+## BATTLE-UI-PROMPT3-20261123｜提示面板 50px 空置与 16px 字号的机理（无代码改动）
+
+本节只记录取证结论，**没有改动代码**（两次尝试均已回滚，树保持在 `e99da4dc`）。
+
+- BUI-034（选项与页脚之间 50px 空置）**机理已查明**：`.prompt-choice-body` 用 `container-type: size` 建立了尺寸容器，因此它的高度**不随内容收缩**；面板又是 flex 列，剩余高度自然留在内容下方，看起来就是 50px 空洞。浏览器内逐条试验（不改文件）：
+  - `flex: 0 0 auto` → body 高度变 **0**，正文与选项整体消失（**这就是上一批的回归原因**，已回滚）；
+  - `align-content: flex-start`、`footer{margin-top:auto}`、`body{height:auto}` → 指标**全部不变**（bodyH 199 / gap 50）。
+  - 结论：该空置**不是 margin、不是 justify、不是 flex-basis 问题**，而是容器查询尺寸容器带来的固有余量。要真正消掉必须重新推导 body 内以 `cqh` 为单位的那套尺寸（`gap: clamp(4px,1cqh,9px)` 等），属结构性改动，不能一行修。
+- 移动端提示正文 **16px**（战场正文 12px）来源未定：`document.documentElement` 上 `--l12-effect-copy` 为**空值**，说明 16px 来自某个作用域规则的兜底（`.l12-effect-body` 的 clamp 回退或继承）。下一批应在浏览器里用"逐条禁用规则"定位，而不是继续猜令牌。
+- BUI-031 取证（部分）：桌面宽屏下 `.felt-board` 计算层级为 **0**（`0 !important` 生效）；`.card-inspector-floating` 在该态不存在，需构造"窄桌面详情浮起"再测，两条声明均**暂不判死**。
+- 方法论：本轮再次证明「`flex` 尺寸改动 + 容器查询」组合是移动端排版的雷区，且 **`vue-tsc`/`vite build`/331 项静态契约全绿也无法发现**，必须用代理浏览器读几何指标后才能提交。
