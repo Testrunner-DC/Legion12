@@ -10244,3 +10244,23 @@ D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有�
 - 结果：**16 个文件、77 处**裸 px 小于 11px，集中在 `GameBoard.mobile.css`（18 处，最小 8px）、`MobileBattleDock.css`（17 处，最小 7px）、`SandboxPage.mobile.css`（14 处，最小 9px）、`RankingsPage.vue`（7 处，最小 8px）。
 - **本批不改样式**：这些值位于按容器高度精确分配的紧凑区域（状态条、标签行、卡面徽章），直接抬到 11px 可能撑破容器。正确顺序是**先在浏览器逐个量渲染尺寸与容器余量**，再按可容纳的上限抬——与提示面板字号那次的处理方式一致（先量后改）。
 - 下一步：对上述 4 个文件逐选择器测量，形成"选择器 / 当前渲染字号 / 容器可容纳上限"的对照表，再一次性调整。
+
+### 追加：牌库编辑器 / 规则中心 / 公共牌库选择器 触控下限（2026-11-23）
+
+- `L12DeckEditor.vue`：`.product-filter button` 28→**32**、`.deck-entry-row button` 27×27→**32×32**、`.pool-count-controls button` 30→**32**。
+- `RuleCenterPage.vue`：`.faq-toggle` 28×28→**32×32**。
+- `PublicDeckPicker.vue`：`.public-deck-picker-result button` 30→**32**。
+- 审计剩余 14 处均为装饰元素（轮播指示点、分类标签 span、图表列）或已在移动层被更大规则覆盖的项，不在 32px 控件口径内。
+- 验证：`bisect` 81/81、`vue-tsc -b`=0、`vite build`=0。
+
+### 附：字号下限的测量结论（不改）
+
+对 `GameBoard.mobile.css` / `MobileBattleDock.css` 中 <11px 的字面量逐条在 844×390 实测：
+
+| 选择器 | 声明 | 渲染 | 盒子 | 溢出 |
+|---|---|---|---|---|
+| `.mobile-extra-zone > small` | 8px | 8px | 72×8 | 无 |
+| `.mobile-extra-card b` | 8px | 8px | 15×15 | 无 |
+| `.mobile-landscape-board .session-disaster-panel h3` | 10px | 10px | 0×0（当前状态未显示） | — |
+
+结论：这些是**按行高精确分配**的微标签（8px 文字装在 8px 高的盒子里），单独抬字号会撑破所在行/栏。要提升必须同时重排左栏高度配额——属版面重排，不是字号微调。因此本批**不改**，并把这条测量结论留档，避免下次再靠猜。
