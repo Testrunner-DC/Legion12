@@ -10104,3 +10104,22 @@
 - 验证：`vue-tsc -b`=0、`vite build`=0、81/81 契约脚本全过。
 - 未做：视觉验证需夹具能产生栈事件（当前夹具无 `effectStack` 场景），下一步给预览加 `stack-fixture=1`，再实测桌面显示、手机不显示两条。
 - 回滚：删除组件与 `GameBoard.vue` 中的一行渲染即可。
+
+## BATTLE-D3-CHECK-20261123｜栈条在桌面未渲染（发现问题，未修）
+
+给预览加 `stack-fixture=1`（3 条 `effectStack`）后实测：
+
+| 观测 | 结果 |
+|---|---|
+| `l12State.game.effectStack.length` | **3**（数据已在） |
+| 右栏 `.right-rail` / 日志 `.record-log` | 存在 |
+| `.battle-stack-bar` | **不存在**（桌面 1280×800 与手机 844×390 都没有） |
+
+即：**组件没有渲染**，尽管状态已就位、父容器存在。`BattleStackBar.vue` 内部自带 `v-if="rows.length"`，`GameBoard` 侧条件为 `v-if="!mobileLandscapeViewport"`。
+
+下一步排查方向（按可能性排序）：
+1. 我把渲染点插在右栏「对局记录」之前，但**第一个匹配位置可能在某个条件分支内**（例如仅某项为真时才渲染的分支），需确认插入点的实际父级与条件；
+2. `game` 传入 `BattleStackBar` 时 `game.effectStack` 是否被 prop 类型过滤（`GameState` 中该字段是可选）；
+3. 组件渲染时若抛错会被 Vue 吞掉，需查控制台错误。
+
+本轮未修（避免在未定位前再改一次）；夹具参数 `stack-fixture=1` 已回滚，避免留下不可用的开关。组件本身（`31648473`）保留，但**在完成上述排查与桌面/手机双态验证前，不视为 D3 完成**。
