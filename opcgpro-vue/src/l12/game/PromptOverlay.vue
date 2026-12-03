@@ -1181,9 +1181,11 @@ function kindLabel() {
       </section>
 
       <section v-else-if="prompt" class="prompt-panel prompt-choice-panel" :class="{ 'prompt-information-panel': true, 'has-card-choices': hasCardChoices, 'single-card-row': isSingleCardRow, 'effect-decision': isEffectDecision }" role="dialog" :aria-label="promptTitle">
+        <!-- User decision 2026-12-03: the dialog's title row cost a full line of board
+             space, so the prompt states itself in the body and the minimize control
+             moved next to the confirm buttons. -->
         <header :class="{ 'effect-decision-header': isEffectDecision }">
-          <small v-if="!isPureEffectDecision && kindLabel() !== promptTitle">{{ kindLabel() }}</small><h2>{{ promptTitle }}</h2>
-          <button class="prompt-minimize" aria-label="最小化弹框" title="最小化" @click="minimizePrompt">—</button>
+          <h2 class="visually-hidden">{{ promptTitle }}</h2>
         </header>
         <SetupDecisionClock :player-index="setupClockPlayerIndex" :phase="game.phase" :ranked-clock="l12State.rankedClock"
           :role-label="setupRoleLabel(setupClockPlayerIndex)" :show-all-acting="isDisasterPreparation" :player-labels="setupRoleLabels" />
@@ -1316,6 +1318,8 @@ function kindLabel() {
         </section>
         </main>
         <footer v-if="!isPureEffectDecision" class="prompt-action-footer" data-ui-contract="equal-action-group">
+          <button type="button" class="prompt-minimize prompt-minimize--footer" aria-label="最小化弹框" title="最小化"
+            :disabled="l12State.pendingAction" @click="minimizePrompt">—</button>
           <template v-if="prompt.data?.choiceMode !== 'optional-add'">
             <button v-for="choice in supplementalChoices" :key="choice" class="prompt-footer-choice"
               :data-tutorial-choice="choice"
@@ -1444,15 +1448,30 @@ function kindLabel() {
 .prompt-panel header{position:relative;padding-right:44px}.prompt-minimize{position:absolute;right:0;top:0;box-sizing:border-box;width:36px;height:32px;border:1px solid #8b918d;background:#111718;color:#fff;font-size:max(18px,var(--l12-board-copy,13px));line-height:18px}.prompt-minimize:hover{border-color:#70d7df;background:#174e54}
 @media(min-width:761px){.prompt-panel>header{padding-left:44px;padding-right:0}.prompt-panel>header .prompt-minimize{left:0;right:auto}}
 .l12-prompt-overlay.initiative .prompt-panel{width:min(480px,calc(100vw - 32px));padding:24px}.l12-prompt-overlay.initiative .prompt-choices{display:grid;grid-template-columns:1fr 1fr;min-height:112px;align-items:stretch}.l12-prompt-overlay.initiative .prompt-choices>button{width:100%;max-width:none;min-height:92px;border:2px solid #eeeadf;background:#121718;color:#fff;font-size:max(18px,var(--l12-board-copy,13px))}.l12-prompt-overlay.initiative .prompt-choices>button:hover,.l12-prompt-overlay.initiative .prompt-choices>button.selected{border-color:#7de1e7;background:#1b6f77;color:#fff}
-.prompt-panel.has-card-choices{width:min(920px,calc(100vw - 36px))}.prompt-card-strip{display:flex;min-width:0;max-width:100%;flex-wrap:wrap;align-items:flex-start;justify-content:flex-start;gap:8px;padding:10px 3px;overflow-x:visible;overflow-y:hidden;scrollbar-color:#65706d #111516;scrollbar-width:thin}
+.prompt-panel.has-card-choices{width:min(920px,calc(100vw - 36px))}.prompt-card-strip{display:flex;min-width:0;max-width:100%;flex-wrap:nowrap;align-items:flex-start;justify-content:flex-start;gap:8px;padding:10px 3px;overflow-x:auto;overflow-y:hidden;scrollbar-color:#65706d #111516;scrollbar-width:thin}
 /* User decision 2026-12-03: a multi-card dialog (e.g. 花魁的馈赠) must show six cards
    in one row without sideways scrolling; the card art may shrink to make that fit.
    Above six the strip wraps to a second row instead of scrolling. */
 /* The candidate width is driven by --l12-dialog-card-w through a contract-owned
    !important rule, so six-per-row is achieved by resizing the variable rather than by
    fighting that rule: the strip divides its own width into six equal tracks. */
-.prompt-card-strip{--l12-dialog-card-w:calc((100% - 40px) / 6);--l12-dialog-copy:11px}
-.prompt-card-strip :deep(.prompt-card-candidate .l12-card-image){width:calc(var(--l12-dialog-card-w) - 10px);height:auto;aspect-ratio:96 / 134}
+.prompt-card-strip{
+  --l12-dialog-card-w:calc((100% - 40px) / 6);
+  --l12-dialog-copy:11px;
+  /* The candidate height is --l12-contained-card-h, derived from --l12-dialog-card-h and
+     the body height (100cqh).  The body also carries the instruction lines, so the card
+     has to leave that room: otherwise the whole dialog scrolls vertically. */
+  --l12-dialog-card-h:calc(100cqh - 104px);
+}
+/* The title row is gone (its heading stays for screen readers only), so the panel's
+   first row is the prompt body and the minimize sits at the end of the action row. */
+.prompt-choice-panel > header{display:none}
+.prompt-action-footer .prompt-minimize--footer{position:static!important;inset:auto!important;flex:0 0 auto;box-sizing:border-box;width:44px!important;min-width:44px!important;max-width:44px!important;height:44px!important;min-height:44px!important;max-height:44px!important;margin:0 0 0 auto;padding:0;border:1px solid #4a5552;background:#141a1b;color:#d9d8cf;font-size:17px;font-weight:900;line-height:1}
+/* The whole card — art, name and state — must fit the dialog without vertical
+   scrolling; only sideways scrolling is allowed.  The art is therefore sized from the
+   viewport height so the card column always ends above the footer. */
+.prompt-card-strip :deep(.prompt-card-candidate){height:auto!important;min-height:0!important;max-height:none!important}
+.prompt-card-strip :deep(.prompt-card-candidate .l12-card-image){width:auto;max-width:calc(var(--l12-dialog-card-w) - 10px);height:calc(var(--l12-viewport-height,100vh) * .25);aspect-ratio:96 / 134}
 /* Six cards across leaves each card about 70-80px wide.  The panel-level contract rule
    pins the name to --l12-dialog-copy with height:100%!important, so the only workable
    lever is the font size, forced here; at 11px a long name fits the box in two lines. */

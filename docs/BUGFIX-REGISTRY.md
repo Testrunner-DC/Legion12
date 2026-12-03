@@ -10547,3 +10547,37 @@ D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有�
 截图路径：`I-多卡6张-改后-844x390.png`、`J-多卡8张-改后-844x390.png`、`K-多卡6张-改后-780x360.png`、`L-单卡候选-近拍.png`、`M-六卡条-近拍.png`（均在 `D:\GPT\Legion12\tmp\battle-ui-pre\`）。
 
 - 验证：`bisect` **84/84**、`vue-tsc -b`=0、`vite build`=0。
+
+## PROMPT-LAYOUT-20261123｜弹框去掉标题行、最小化并入操作行、卡条只允许左右滑动（用户要求，未部署）
+
+用户 2026-12-03（附截图）：
+1. 超过 6 张用回横滑；
+2. 最小化按钮放到「确认选择」同一行；
+3. 最上方「效果确认」整行去掉，省一行；
+4. 卡条上下要完整显示（含卡名），不允许上下滑动，允许左右滑动。
+
+### 改动
+
+| 项 | 做法 |
+|---|---|
+| 标题行 | `<header>` 只保留 `<h2 class="visually-hidden">{{ promptTitle }}</h2>`（读屏仍可获取标题），`<header>` 元素保留以满足既有契约，样式 `display:none` |
+| 最小化 | 移到 `<footer class="prompt-action-footer">` 行内末尾，`position:static!important` 覆盖原绝对定位，44×44；带 `:disabled="l12State.pendingAction"`——`check-l12-prompt-presentation` 要求 footer 内每个按钮都保留 pending 锁 |
+| 卡条滚动 | `flex-wrap:nowrap;overflow-x:auto`（>6 张横向滚动），纵向由 `--l12-dialog-card-h:calc(100cqh - 104px)` 保证整卡（含卡名）装进正文区 |
+
+### 关键：与前几次同一类教训
+
+卡高不是自由属性：契约 `mobileViewport.css:244-261` 用 `--l12-contained-card-h:max(128px,min(var(--l12-dialog-card-h),calc(100cqh - 4px)))` 并加 `!important` 固定 `height/min/max-height`。直接改 `height` 无效，必须改它读取的 `--l12-dialog-card-h`（`100cqh` 是正文容器高度，需为该容器里的说明文字留出 104px）。
+
+### 实测
+
+| 场景 | 纵向溢出 | 横向溢出 | 卡名裁切 |
+|---|---|---|---|
+| 6 张 844×390 | **0** | 0 | 否 |
+| 8 张 844×390 | **0** | 156（可横滑） | 否 |
+| 6 张 780×360 | **0** | 0 | 否 |
+
+截图：`N-六卡无纵向滚动-844x390.png`、`O-八卡横向滚动-844x390.png`、`P-六卡无纵向滚动-780x360.png`。
+
+- 验证：`bisect` **84/84**、`vue-tsc -b`=0、`vite build`=0。
+
+**待办**：用户另提「其他弹框也是」——即其它以 `.prompt-panel` 之外形态存在的弹框（卡牌详情、墓地、阵营效果等）也要去掉标题行并把关闭/最小化并入底行，本批尚未覆盖。
