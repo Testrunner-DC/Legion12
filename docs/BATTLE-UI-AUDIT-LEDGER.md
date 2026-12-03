@@ -308,3 +308,22 @@
 | 新守卫 | `scripts/check-battle-z-layers.mjs`（host < toast < result，均走 token，并禁止回落到 30/40） |
 | 实测 | 浏览器计算值 host=100000 / toast=200000 / result=200001；chain/tsc/build 均 0 |
 | 仍待办 | 移动端 `2147483xxx` 家族整体重排（`GameBoard.mobile.css` 12 处、`MobileBattleDock.css` 3 处、`PromptOverlay` 的 `3000!important` 覆盖与 `2147483650`、`GameBoard.vue` 的动画双写 903/904）——需六场景截图矩阵，另立批次 |
+
+### 11.5 移动端层级取证（B-2 第一步，结论：不做盲改）
+
+对当前 main（`2b5595bd`）在 844×390、`canvas=1` 下取三种夹具状态做命中测试（`elementFromPoint` 判定"焦点元素是否被覆盖"），证据脚本 `tmp/battle-ui-pre/probe-occlusion.mjs`：
+
+| 状态 | 观测 | 判定 |
+|---|---|---|
+| 普通战场 | 卡牌详情把手 `z=2147483646`、命中自身；无提示层 | 无遮挡 |
+| `effect=cost2`（真实效果提示） | `.l12-prompt-overlay` 计算值 `z=3000`（`PromptOverlay` 的 `z-index:3000!important` 覆盖了同文件 `2147483600!important`），位于宿主内，实际层级 = 宿主 100000；卡牌详情把手 `2147483646` **在提示之上且可点** | **无硬遮挡**，但"模态提示不排他" |
+| `slot=1`（登场位置提示） | `.board-target-controls` 计算值 `z=2`（`GameBoard.vue` 里写的 `2147483500` 与实际生效值不符），命中自身子按钮 | 声明与生效值不一致 |
+
+**结论**：B-2 假设的"移动端家族遮挡"在三个可复现状态下均未出现，因此**不执行**对 `2147483xxx` 家族的整批重排——没有证据支持的行为改写只会放大风险。
+
+### 11.6 由此产生的两条待办（不属机械修复，需先定口径）
+
+| ID | 事项 | 两种口径 |
+|---|---|---|
+| BUI-030 | 提示框 `aria-modal="true"`，但卡牌详情把手（`2147483646`）仍叠在它上面且可交互 | ①保留把手、去掉 `aria-modal`（承认"非排他"）；②提示期间隐藏把手（承认"排他"）。取决于产品对"选卡时能否看牌"的要求 |
+| BUI-031 | 同一选择器在两处声明不同层级（`.board-target-controls`：`2147483500` vs 实际 `2`；`.public-reveal-animation`：`2147483000` vs `903`；`.dice-reveal-animation`：`2147483001` vs `904`） | 需要先判定每条"哪个是意图"，再删死声明；在此之前加"重复声明"守卫会直接红，故未加 |
