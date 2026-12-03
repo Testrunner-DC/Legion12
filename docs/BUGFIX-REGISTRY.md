@@ -10237,3 +10237,10 @@ D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有�
   - `GameBoard.mobile.css`：试验能力弹框最小化/关闭 26×26 → **32×32**、其最小化条按钮 30→**32**、`.board-control-minimize` 30→**32**、`.combat-decision-minimize` 宽 26→**32**
 - 验证：`bisect` 81/81、`vite build`=0。
 - 仍待处理（其他页面，非战场）：`L12DeckEditor` 的 `.product-filter/.deck-entry-row/.pool-count-controls/.workspace-tabs` 按钮 27–30px、`RuleCenterPage .faq-toggle` 28px、`PublicDeckPicker` 结果行按钮 30px。轮播圆点与分类标签的 `<span>` 属装饰，不在下限口径内。
+
+## FONT-LADDER-AUDIT-20261123｜字号下限审计（工具，未改样式）
+
+- 新增 `scripts/audit-small-fonts.mjs`：只统计**裸 px 字面量**中 `<11px` 的 `font-size`；`clamp()/min()/max()/var()` 的下限不计入（首版把它们算进去得出 93 处，属误报）。
+- 结果：**16 个文件、77 处**裸 px 小于 11px，集中在 `GameBoard.mobile.css`（18 处，最小 8px）、`MobileBattleDock.css`（17 处，最小 7px）、`SandboxPage.mobile.css`（14 处，最小 9px）、`RankingsPage.vue`（7 处，最小 8px）。
+- **本批不改样式**：这些值位于按容器高度精确分配的紧凑区域（状态条、标签行、卡面徽章），直接抬到 11px 可能撑破容器。正确顺序是**先在浏览器逐个量渲染尺寸与容器余量**，再按可容纳的上限抬——与提示面板字号那次的处理方式一致（先量后改）。
+- 下一步：对上述 4 个文件逐选择器测量，形成"选择器 / 当前渲染字号 / 容器可容纳上限"的对照表，再一次性调整。
