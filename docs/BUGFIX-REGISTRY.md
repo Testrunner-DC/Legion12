@@ -10147,3 +10147,20 @@ D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有�
 ### 附带结论：卡面徽章 6px 是契约行为
 
 `check-mobile-responsive-layouts.mjs:97` 固定 `--l12-card-stat-font:clamp(6px,11cqw,18px)`，且 ADAPTIVE-LAYOUT-TARGET 明确要求"卡牌上的费用、兵力与天灾等级以卡牌容器自身宽度连续缩放"。因此小卡上出现 6px 属**设计内行为**，与"界面文本不得小于 10px"的阶梯不冲突（该阶梯针对界面文案，不含卡面数值）。若要让卡面数值更大，必须同时改卡牌布局与契约，属产品决策，不在工程侧自行放宽。
+
+## BATTLE-UI-DEAD-Z-20261123｜删除两条永不生效的层级声明（BUI-031 收口）
+
+判定依据（静态级联分析 + 运行时读数）：
+
+| 声明 | 位置 | 结论 |
+|---|---|---|
+| `.mobile-landscape-board .felt-board { z-index: 1 !important }` | `GameBoard.mobile.css:623` | 与后文 `GameBoard.mobile.css:660` 的 `z-index: 0 !important` **选择器完全相同**、同为 `!important`、无媒体查询包裹 → 后者恒胜，前者在任何状态下都不可能生效 |
+| `.card-inspector-floating { z-index:1600!important }` | `GameBoard.vue:2207` | 与后文 `z-index:3100!important` 同选择器、同为 `!important` → 1600 恒被覆盖 |
+
+处置：删除两条永不生效的声明，保留后一条作为唯一声明点。
+
+验证：
+- 844×390 实测 `.felt-board` 计算层级仍为 **0**（行为不变）；
+- `bisect` 81/81 契约通过；`vite build`=0。
+
+遗留（非本条）：`.card-inspector-floating` 的生效值 3100 是否合适属设计问题；其浮起态在预览夹具中无法构造（试过 1440/1200/1024/900/820/760 六档视口与“提示打开+点牌”组合，`.card-inspector-floating` 均未出现），故只删死声明、不改生效值。

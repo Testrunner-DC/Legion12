@@ -620,7 +620,9 @@
 
 /* The hand lane owns its full height.  No fan, tilt or lift may intrude into the field. */
 .mobile-landscape-board .board-center { grid-template-rows: 0 0 minmax(0, 1fr) 0 74px !important; }
-.mobile-landscape-board .felt-board { position: relative; z-index: 1 !important; overflow: hidden !important; }
+/* z-index lives in the single later declaration below (0 !important); the former
+   "1 !important" here could never win and only made the layer ambiguous. */
+.mobile-landscape-board .felt-board { position: relative; overflow: hidden !important; }
 .mobile-landscape-board .board-center > .l12-hand.mobile-primary-hand { position: relative; z-index: 42; height: 74px !important; min-height: 74px !important; padding: 2px 4px 0 !important; align-items: flex-end !important; gap: 4px !important; overflow-x: auto !important; overflow-y: hidden !important; }
 .mobile-landscape-board .board-center > .l12-hand.mobile-primary-hand :deep(.hand-card-wrap),
 .mobile-landscape-board .board-center > .l12-hand.mobile-primary-hand :deep(.card-back) { width: 50px !important; min-width: 50px !important; height: 70px !important; min-height: 70px !important; flex: 0 0 50px !important; margin-left: 0 !important; transform: none !important; }
