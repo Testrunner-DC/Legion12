@@ -10330,3 +10330,15 @@ D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有�
 - `SiteMediaPicker.vue`、`CardArchive.vue` 经核查**已经**实现归还（分别归还到自身 `trigger` 与 `modalTrigger`），先前审计未识别属误报。
 - 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` 83/83。
 - 焦点归还覆盖：**9/18 → 10/18**（按已确认真实缺口计）。
+
+### 焦点归还：18 个候选的分类结果（2026-11-23 收口）
+
+| 类别 | 组件 | 说明 |
+|---|---|---|
+| **已补（10）** | MasterOverlay、GraveyardOverlay、PlayerMat（阵营+卡牌）、PromptOverlay、BattleUtilityDock、PublicDeckPicker、SavedDeckSelector、DeckSnapshotViewer、SingleCardPicker、RankedMasterTitleRulesModal | 每处均记录打开者并在关闭时校验"仍连接且可见"后归还 |
+| **审计误报（5）** | SiteMediaPicker（归还自身 `trigger`）、CardArchive（`modalTrigger`）、GlobalBugFeedback（`visibleFocusTarget(returnFocus)`）、SocialPopover（归还 `props.anchor`）、ArticleContentRenderer（`zoomTrigger`） | 原本就已实现，此前审计只看名字没看实现 |
+| **契约约束（1）** | CatalogCardDetails | 只在从牌库选择器内打开时归还；独立打开时不归还，`check-ui-contracts.mjs` 明确断言 `focusCalls: 0` |
+| **调用方负责（1）** | SiteShell / L12SettingsModal | 由 `rememberSettingsOpener` + `closeSettingsAndRestore` 在调用侧完成 |
+| **仍待补（1）** | L12DeckEditor（4 个内联弹框：卡牌详情、已保存牌库、删除确认、牌库分享图） | 四个弹框由不同局部状态驱动，需逐个确认打开源后再接；本批未动，避免在未定位状态下误改 |
+
+**结论**：18 个"缺焦点归还"中，真实缺口为 **11 个**（已补 10、待补 1），其余 6 个是误报或契约/调用方已覆盖。
