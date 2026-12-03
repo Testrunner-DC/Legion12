@@ -178,6 +178,24 @@ html[data-l12-mobile=true][data-l12-viewport] .prompt-panel.prompt-choice-panel 
   padding: var(--l12-dialog-pad) !important;
   overflow: hidden !important;
 }
+/* D1: binary activate/decline with a live short source is asked in a bottom bar.
+   Panel geometry comes from --l12-mobile-dialog-*, so this state overrides those
+   variables instead of fighting the panel's own width/height declarations. */
+html[data-l12-mobile=true][data-l12-viewport] .l12-prompt-overlay.inline-confirm {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  align-items: flex-end !important;
+  justify-content: center !important;
+  padding-bottom: 6px;
+  --l12-mobile-dialog-width: min(560px, calc(var(--l12-viewport-width, 100vw) - 24px));
+  --l12-mobile-dialog-height: 150px;
+}
+html[data-l12-mobile=true][data-l12-viewport] .l12-prompt-overlay.inline-confirm .prompt-choice-panel {
+  border: 1px solid #70d7df !important;
+  background: #091011f2 !important;
+  box-shadow: 0 10px 26px #000 !important;
+}
+
 html[data-l12-mobile=true][data-l12-viewport] .prompt-choice-body {
   display: flex;
   container-type: size;

@@ -10065,3 +10065,13 @@
   | 两种费用二选一（非二元） | false |
 - 验证：`vite build`=0；夹具脚本变更不影响 81 项契约（下一步提交前会跑全量 bisect）。
 - 未做：渲染切换（确认条）仍未实施；本参数先作为"该内联时应内联"的可观测依据。
+
+## BATTLE-D1-INLINE-BAR-20261123｜二元效果决策改为战场内确认条（D1 完成，未部署）
+
+- 依据用户口径 D1=C：二元「发动/不发动」在三条回落条件之外走战场内确认条。
+- 实现：
+  - `PromptOverlay.vue`：浮层根节点加 `inline-confirm` 类（由 `inlineConfirm` 驱动）。
+  - `mobileViewport.css`：`.inline-confirm` 状态**重设 `--l12-mobile-dialog-width/height` 变量**（面板几何由这两个变量驱动，直接覆盖 width/height 会被更高特异性的变量规则压住——这是前两次失败的原因），并去掉压暗、改为底部对齐、加边框与阴影。
+- 实测（844×390、`canvas=1`、`binary-effect-fixture=1`）：面板 **560×150**、y=139（贴底），按钮「发动」266×44、「不发动」266×44 **文字完整可见**；非二元场景（`effect=cost2`）判定 false、仍为居中模态。
+- 验证：`vite build`=0；契约（81 项）待本批提交前一并执行。
+- 回滚：移除根节点 `inline-confirm` 类绑定与 `mobileViewport.css` 中该状态的两段规则即可。
