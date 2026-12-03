@@ -1457,7 +1457,9 @@ function kindLabel() {
    fighting that rule: the strip divides its own width into six equal tracks. */
 @media (max-height: 520px) {
 .prompt-card-strip{
-  --l12-dialog-card-w:calc((100% - 40px) / 6);
+  /* User decision 2026-12-03: five candidates per row on a phone; six made the art
+     too small to identify.  Four 8px gaps sit between five tracks. */
+  --l12-dialog-card-w:calc((100% - 32px) / 5);
   --l12-dialog-copy:11px;
   /* The candidate height is --l12-contained-card-h, derived from --l12-dialog-card-h and
      the body height (100cqh).  The body also carries the instruction lines, so the card
@@ -1473,7 +1475,7 @@ function kindLabel() {
    scrolling; only sideways scrolling is allowed.  The art is therefore sized from the
    viewport height so the card column always ends above the footer. */
 @media (max-height: 520px) {
-.prompt-card-strip :deep(.prompt-card-candidate){height:auto!important;min-height:0!important;max-height:none!important;grid-template-rows:minmax(0,1fr) auto}
+.prompt-card-strip :deep(.prompt-card-candidate){height:auto!important;min-height:0!important;max-height:none!important;grid-template-rows:minmax(0,1fr) auto!important}
 .prompt-card-strip :deep(.prompt-card-candidate .l12-card-image){width:calc(100% - 6px)!important;height:auto!important;aspect-ratio:5 / 7}
 }
 /* User decision 2026-12-03: below the art only the card name is needed; the meta and
