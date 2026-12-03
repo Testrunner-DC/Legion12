@@ -25,6 +25,11 @@
   --l12-z-battle-host: 100000;
   --l12-z-toast: 200000;
   --l12-z-result: 200001;
+  /* One scrim for battle dialogs: four different alphas/blurs used to dim the same
+     board behind master, faction and utility dialogs.  The prompt overlay is excluded
+     on purpose - it is non-modal (players keep inspecting cards behind it). */
+  --l12-scrim-battle: rgba(2, 4, 5, .78);
+  --l12-scrim-battle-blur: blur(7px);
 }
 
 * { box-sizing: border-box; }
