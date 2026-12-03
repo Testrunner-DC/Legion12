@@ -77,6 +77,53 @@ try {
   console.log('  （灵敏度自检通过：错误覆盖会被本守卫识别）')
 
   console.log(`L12 commander layout (computed) passed: ${assertions} assertions; master=${report.master.width}px relic=${report.relic.width}px track=${report.position}`)
+
+  // 战场六格：取 GameBoard.vue 里那条**真实声明**，注入后测几何。
+  // 只查 "justify-content:center" 这个字符串是不够的——之前正是别的覆盖规则让 end 生效。
+  const boardSource = fs.readFileSync(path.join(root, 'src/l12/game/GameBoard.vue'), 'utf8')
+  const formationRule = boardSource.match(/\.felt-board :deep\(\.formation\)\{([^}]*)\}/)
+  assert.ok(formationRule, 'GameBoard.vue 必须保留 .felt-board :deep(.formation) 规则')
+  // display:grid 来自全局 style.css；只注入组件规则会得到 display:block 的假结果。
+  const globalCssForGrid = fs.readFileSync(path.join(root, 'src/style.css'), 'utf8')
+  await page.setContent(`<!doctype html><html><head><style>
+    ${globalCssForGrid}
+    .felt-board{width:636px}
+    .formation{${formationRule[1]}}
+  </style></head><body>
+    <div class="felt-board"><div class="battle-zone"><div class="formation">${'<div class="formation-slot"></div>'.repeat(6)}</div></div></div>
+  </body></html>`)
+  await page.waitForTimeout(60)
+  const grid = await page.evaluate(() => {
+    const formation = document.querySelector('.formation')
+    const box = formation.getBoundingClientRect()
+    const slots = [...formation.querySelectorAll('.formation-slot')].slice(0, 3).map(item => item.getBoundingClientRect())
+    const left = Math.min(...slots.map(item => item.left))
+    const right = Math.max(...slots.map(item => item.right))
+    const steps = slots.slice(1).map((item, index) => Math.round(item.left - slots[index].left))
+    return { justify: getComputedStyle(formation).justifyContent, leftGap: Math.round(left - box.left), rightGap: Math.round(box.right - right), steps }
+  })
+  check(Math.abs(grid.leftGap - grid.rightGap) <= 1, `战场六格必须在战场列内居中：左空 ${grid.leftGap} / 右空 ${grid.rightGap}（原始实现是 end，会变成左大右 0）`)
+  check(grid.steps.every(step => step === grid.steps[0]), `六格必须等距排布：实测步距 ${grid.steps.join('/')}`)
+  check(grid.steps[0] <= 181, `六格必须保持贴合（步距不得因居中而被拉开）：实测 ${grid.steps[0]}px`)
+
+  // 灵敏度自检：用同一段声明的历史版本（end）重渲染，居中断言必须失败。
+  assert.ok(formationRule[1].includes('justify-content:center'), '战场列规则必须显式写 justify-content:center')
+  await page.setContent(`<!doctype html><html><head><style>
+    ${globalCssForGrid}
+    .felt-board{width:636px}
+    .formation{${formationRule[1].replace('justify-content:center', 'justify-content:end')}}
+  </style></head><body>
+    <div class="felt-board"><div class="battle-zone"><div class="formation">${'<div class="formation-slot"></div>'.repeat(6)}</div></div></div>
+  </body></html>`)
+  await page.waitForTimeout(60)
+  const regressed = await page.evaluate(() => {
+    const formation = document.querySelector('.formation')
+    const box = formation.getBoundingClientRect()
+    const slots = [...formation.querySelectorAll('.formation-slot')].slice(0, 3).map(item => item.getBoundingClientRect())
+    return Math.round(Math.min(...slots.map(item => item.left)) - box.left)
+  })
+  check(regressed > 1, '灵敏度自检：改回 justify-content:end 后左空必须大于 1px')
+  console.log(`L12 formation layout (computed) passed: justify=${grid.justify} leftGap=${grid.leftGap} rightGap=${grid.rightGap} step=${grid.steps[0]}px`)
 } finally {
   await browser.close()
 }

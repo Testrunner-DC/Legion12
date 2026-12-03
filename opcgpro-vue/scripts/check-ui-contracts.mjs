@@ -641,8 +641,10 @@ const contracts = [
   [playerMat.includes('grid-template-columns:140px 100px') && playerMat.includes('.master-column .mini-master{width:140px;height:196px}')
     && playerMat.includes('.master-column .mini-master>span{left:8px;right:8px;bottom:40px;overflow:visible;white-space:nowrap;text-overflow:clip;line-height:1.35}')
     && playerMat.includes('.master-column .mini-master .master-health{right:6px;bottom:5px;min-width:58px!important;height:32px!important')
-    && board.includes('.felt-board :deep(.formation){width:100%;height:350px;grid-template-columns:repeat(3,173px);grid-template-rows:repeat(2,173px);justify-content:end')
-    && board.includes('.felt-board :deep(.formation-slot .card-tile),.felt-board :deep(.formation-slot .card-tile.tapped){width:114.4px;height:160.6px'), '主宰容器必须在可读基准字号下单行容纳至少5个汉字；六格战场与军团卡同步放大10%，格子保持正方形并锁定右侧向左延伸，卡牌必须完整留在格内且不小于圣物卡，主宰血量不得回退'],
+    // 2026-12-03 人类新裁定：六格保持贴合与正方形，但整组要在「主宰右缘 ↔ 牌库左缘」之间居中，
+    // 取代此前"锁定右侧向左延伸"的对齐要求（end 会实测变成左空 54px / 右空 0px）。
+    && board.includes('.felt-board :deep(.formation){width:100%;height:350px;grid-template-columns:repeat(3,173px);grid-template-rows:repeat(2,173px);justify-content:center')
+    && board.includes('.felt-board :deep(.formation-slot .card-tile),.felt-board :deep(.formation-slot .card-tile.tapped){width:114.4px;height:160.6px'), '主宰容器必须在可读基准字号下单行容纳至少5个汉字；六格战场与军团卡同步放大10%，格子保持正方形并在主宰右缘与牌库左缘之间居中，卡牌必须完整留在格内且不小于圣物卡，主宰血量不得回退'],
   [playerMat.includes('data-ui-contract="mirrored-extra-zone"')
     && playerMat.includes('.side-opponent .special-lane{top:auto;bottom:calc(100% + 11px);align-content:end}')
     && playerMat.includes('.side-my .special-lane{left:6px;top:calc(100% + 11px);bottom:auto;width:152px;align-content:start}')
