@@ -136,10 +136,13 @@
   width: 86px !important;
   max-width: 86px !important;
 }
+/* User decision 2026-12-03: the morale block sizes to its own content.  Filling the
+   rail height left an empty column that read as a broken panel. */
 .mobile-landscape-board :deep(.battlefield-half .resource-zone) {
   min-height: 0 !important;
-  height: 100% !important;
-  justify-content: center !important;
+  height: auto !important;
+  flex: 0 0 auto !important;
+  justify-content: flex-start !important;
   gap: 3px !important;
   overflow: hidden;
 }

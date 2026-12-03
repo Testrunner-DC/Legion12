@@ -1455,6 +1455,7 @@ function kindLabel() {
 /* The candidate width is driven by --l12-dialog-card-w through a contract-owned
    !important rule, so six-per-row is achieved by resizing the variable rather than by
    fighting that rule: the strip divides its own width into six equal tracks. */
+@media (max-height: 520px) {
 .prompt-card-strip{
   --l12-dialog-card-w:calc((100% - 40px) / 6);
   --l12-dialog-copy:11px;
@@ -1463,6 +1464,7 @@ function kindLabel() {
      has to leave that room: otherwise the whole dialog scrolls vertically. */
   --l12-dialog-card-h:calc(100cqh - 104px);
 }
+}
 /* The title row is gone (its heading stays for screen readers only), so the panel's
    first row is the prompt body and the minimize sits at the end of the action row. */
 .prompt-choice-panel > header{display:none}
@@ -1470,8 +1472,14 @@ function kindLabel() {
 /* The whole card — art, name and state — must fit the dialog without vertical
    scrolling; only sideways scrolling is allowed.  The art is therefore sized from the
    viewport height so the card column always ends above the footer. */
-.prompt-card-strip :deep(.prompt-card-candidate){height:auto!important;min-height:0!important;max-height:none!important}
-.prompt-card-strip :deep(.prompt-card-candidate .l12-card-image){width:auto;max-width:calc(var(--l12-dialog-card-w) - 10px);height:calc(var(--l12-viewport-height,100vh) * .25);aspect-ratio:96 / 134}
+@media (max-height: 520px) {
+.prompt-card-strip :deep(.prompt-card-candidate){height:auto!important;min-height:0!important;max-height:none!important;grid-template-rows:minmax(0,1fr) auto}
+.prompt-card-strip :deep(.prompt-card-candidate .l12-card-image){width:calc(100% - 6px)!important;height:auto!important;aspect-ratio:5 / 7}
+}
+/* User decision 2026-12-03: below the art only the card name is needed; the meta and
+   state lines (费用/牌库/已选择/当前不可选择) are redundant inside a candidate card. */
+.prompt-card-strip :deep(.prompt-card-candidate__meta),
+.prompt-card-strip :deep(.prompt-card-candidate__state){display:none!important}
 /* Six cards across leaves each card about 70-80px wide.  The panel-level contract rule
    pins the name to --l12-dialog-copy with height:100%!important, so the only workable
    lever is the font size, forced here; at 11px a long name fits the box in two lines. */

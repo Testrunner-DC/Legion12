@@ -5,6 +5,7 @@ import { playL12EventCue, type L12EventCue } from './useL12ActionAudio'
 function cueFor(event: ActionEvent): L12EventCue | null {
   if (event.playerDeparture?.code === 'defeat') return 'defeat'
   if ((event.playerTroopsModifier?.troopsDelta ?? 0) < 0) return 'hit'
+  if (event.type === 'destroy' || event.type === 'death') return 'destroy'
   if (event.type === 'draw') return 'draw'
   if (event.type === 'play' || event.type === 'enter') return 'play'
   return null

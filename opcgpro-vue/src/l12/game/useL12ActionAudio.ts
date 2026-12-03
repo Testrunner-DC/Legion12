@@ -55,7 +55,7 @@ export function playL12ActionSound(kind: ActionPresentationKind) {
   }
 }
 
-export type L12EventCue = 'draw' | 'play' | 'hit' | 'defeat'
+export type L12EventCue = 'draw' | 'play' | 'hit' | 'destroy' | 'defeat'
 
 const lastCueAt = new Map<L12EventCue, number>()
 const CUE_MERGE_MS = 120
@@ -81,6 +81,10 @@ export function playL12EventCue(cue: L12EventCue) {
       break
     case 'hit':
       tone(185, 0.1, volume * 0.7, 'square', 120)
+      break
+    case 'destroy':
+      // A unit leaving the board: shorter and lower than a hit, distinct from defeat.
+      tone(140, 0.16, volume * 0.65, 'triangle', 90)
       break
     case 'defeat':
       tone(150, 0.3, volume * 0.7, 'sawtooth', 70)
