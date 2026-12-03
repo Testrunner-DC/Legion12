@@ -64,12 +64,26 @@ const query = ref('')
 const importCode = ref('')
 const importError = ref('')
 const showImport = ref(false)
+
 const importBusy = ref(false)
 let importRequestSequence = 0
 watch(importCode, () => { importRequestSequence++ }, { flush: 'sync' })
 const notice = ref('')
 const publishName = ref('')
 const showPublish = ref(false)
+// Focus returns to whatever opened the dialog once it closes.
+let dialogOpener: HTMLElement | null = null
+watch([showImport, showPublish, () => Boolean(imagePreview.value)], (open, wasOpen) => {
+  if (typeof document === 'undefined') return
+  const anyOpen = Array.isArray(open) ? open.some(Boolean) : Boolean(open)
+  const anyWas = Array.isArray(wasOpen) ? wasOpen.some(Boolean) : Boolean(wasOpen)
+  if (anyOpen && !anyWas) { dialogOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null; return }
+  if (!anyOpen && anyWas && dialogOpener) {
+    const opener = dialogOpener
+    dialogOpener = null
+    requestAnimationFrame(() => { if (opener.isConnected && opener.getClientRects().length) opener.focus() })
+  }
+})
 const factionFilter = ref('all')
 const masterFilter = ref('all')
 const legalFilter = ref<'all' | 'legal' | 'illegal'>('all')

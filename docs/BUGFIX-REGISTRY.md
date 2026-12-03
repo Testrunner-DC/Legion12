@@ -10355,3 +10355,11 @@ D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有�
 | **真实缺口（5）** | GameBoard 的场面内弹框、AdminAccountsPage、BattleHubPage、DeckLibraryPage、TournamentHubPage | 页面级内联弹层，需逐个确认触发按钮后再接 |
 
 已废弃 `scripts/audit-focus-restore.mjs`（正则版本误报/漏报都多），该维度不做自动守卫，改为评审项。
+
+### 追加：页面级弹层焦点归还（2026-11-23）
+
+- 新增（3 个）：`BattleHubPage`（派系确认 + 排位规则）、`DeckLibraryPage`（导入/发布/分享图）、`AdminAccountsPage`（已删除账号）——统一用局部 `dialogOpener` + `watch`：打开时记录、全部关闭后经 `requestAnimationFrame` 归还。
+- `TournamentHubPage`：加 `watch(eligibilityDialogOpen, …)` 后 `test-tournament-visible-resource.mjs` 报 `eligibilityDialogOpen is not defined`（该契约以自建上下文执行页面脚本）。**已回滚**，留待改用"在其既有 `handleEligibilityKeydown` 里归还"的方式，避免新增顶层 watch。
+- `DeckLibraryPage` 首次插入时把 watcher 放在 `showPublish` 声明之前触发 TDZ，已按声明顺序修正（本项目第三次同类问题）。
+- 验证：`bisect` 83/83、`vue-tsc -b`=0、`vite build`=0。
+- 焦点归还真实缺口：**5 → 2**（`TournamentHubPage`、`GameBoard` 场面内弹框）。
