@@ -1451,11 +1451,12 @@ function kindLabel() {
 /* The candidate width is driven by --l12-dialog-card-w through a contract-owned
    !important rule, so six-per-row is achieved by resizing the variable rather than by
    fighting that rule: the strip divides its own width into six equal tracks. */
-.prompt-card-strip{--l12-dialog-card-w:calc((100% - 40px) / 6)}
+.prompt-card-strip{--l12-dialog-card-w:calc((100% - 40px) / 6);--l12-dialog-copy:11px}
 .prompt-card-strip :deep(.prompt-card-candidate .l12-card-image){width:calc(var(--l12-dialog-card-w) - 10px);height:auto;aspect-ratio:96 / 134}
-/* Six cards across leaves each card about 70-80px wide, so the name has to shrink with
-   the art or it wraps into an unreadable two-line block. */
-.prompt-card-strip :deep(.prompt-card-candidate__name){height:auto;min-height:0;font-size:11px;line-height:1.25}
+/* Six cards across leaves each card about 70-80px wide.  The panel-level contract rule
+   pins the name to --l12-dialog-copy with height:100%!important, so the only workable
+   lever is the font size, forced here; at 11px a long name fits the box in two lines. */
+.prompt-card-strip :deep(.prompt-card-candidate__name){line-height:1.2}
 .prompt-card-strip :deep(.prompt-card-candidate__state){font-size:11px}.prompt-choices.prompt-card-strip{max-height:none}.featured-card-strip{justify-content:center;margin:2px auto}
 .prompt-choices.effect-option-list{display:grid;max-width:100%;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));align-items:stretch;gap:8px;margin:10px auto 4px;padding:2px 1px 2px;overflow:visible}.prompt-choices.effect-option-list>button{width:100%;min-width:0;max-width:none;min-height:54px;padding:10px 16px;border:2px solid #d9d8cf;background:#101516;color:#fff;font-size:var(--l12-board-copy,13px);font-weight:900;line-height:1.55;text-align:left;white-space:normal}.prompt-choices.effect-option-list>button:hover,.prompt-choices.effect-option-list>button.selected{border-color:#70d7df;background:#174e54;color:#fff}
 .prompt-choices.effect-option-list>button{position:relative}.trigger-order-hint{position:absolute;left:4px;top:4px;display:block;margin:0;padding:2px 5px;border:1px solid #f2d56d;background:#241b07;color:#ffe78d;font-size:var(--l12-board-micro,9px);font-weight:900;line-height:1.2}
