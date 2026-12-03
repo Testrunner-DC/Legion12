@@ -46,5 +46,12 @@ check(/fetchpriority="high"/.test(homeSource), '首页主图（LCP 元素）必�
 check(/mediaSrcset\(activeMedia\.desktopUrl\)/.test(homeSource), '首页主图必须声明 srcset（按宽度取图）')
 check(/:srcset="mediaSrcset\(activeMedia\.desktopUrl\)" sizes="100vw"/.test(homeSource), '首页主图必须同时声明 sizes，否则浏览器无法选择变体')
 check(/\[480, 768, 1280, 1920\]/.test(homeSource), '宽度档位必须与服务端 L12SiteMediaResizer 的 AllowedWidths 一致（480/768/1280/1920）')
+// 首页每一张站点配图都必须走宽度变体：只改主图会留下几张大图继续下原图。
+const mediaImgs = homeSource.match(/<img[^>]*desktopUrl[^>]*>/g) ?? []
+check(mediaImgs.length >= 4, `首页应有多张站点配图，实际找到 ${mediaImgs.length} 张`)
+const withoutSrcset = mediaImgs.filter(tag => !tag.includes('mediaSrcset('))
+check(withoutSrcset.length === 0, `以下配图缺少 srcset，会继续下发原图：${withoutSrcset.map(tag => tag.slice(0, 60)).join(' | ')}`)
+const withoutSizes = mediaImgs.filter(tag => !tag.includes('sizes='))
+check(withoutSizes.length === 0, `以下配图缺少 sizes，浏览器无法选择变体：${withoutSizes.map(tag => tag.slice(0, 60)).join(' | ')}`)
 
 console.log('L12 network hints passed: ' + assertions + ' assertions; preconnects=' + preconnectOrigins.join(', '))

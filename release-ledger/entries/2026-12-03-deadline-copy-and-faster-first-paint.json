@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "2026-12-03-deadline-copy-and-faster-first-paint",
+  "date": "2026-12-03",
+  "audience": "players",
+  "title": "断线提示措辞与首屏加载",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "掉线时的提示改成本局真实规则：准备阶段（选择先后手、天灾准备、起手调度）的连接中断仍按服务器时间计时；正常对局中你的行动计时在掉线期间是**暂停**的；重连时间用尽时明确告诉你会**判负**，不再写成「服务器代为处理」。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/OperationDeadlineNotice.vue"
+      ]
+    },
+    {
+      "category": "ui",
+      "text": "首页与资讯配图开始按屏幕宽度取合适尺寸的图片，同样的画面更省流量；另外打开首页时不再等待身份校验完成（需要账号的页面仍然等你验证完才进入）。",
+      "paths": [
+        "opcgpro-vue/src/main.ts",
+        "opcgpro-vue/src/l12/site/OfficialHomePage.vue"
+      ]
+    }
+  ]
+}
