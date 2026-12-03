@@ -10603,3 +10603,11 @@ D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有�
 实测（844×390）：阵营效果弹框 `scrollHeight-clientHeight = 0`，两个按钮各 **44×44**；截图 `S-阵营效果-底行按钮-844x390.png`。
 
 **已知残留**：阵营效果弹框底部按钮行与其容器底边之间仍有约 40px 空白（该弹框是两列 grid，底部行的高度由内容行撑开）。按钮确实在右下角，但未做到贴边；若需要完全贴底，需要把该弹框改成 flex column 布局——会牵动桌面端，未在本批做。
+
+### 阵营效果弹框按钮贴底（用户同意，2026-12-03）
+
+第一次尝试把弹框改成 flex column 并包一层 `.faction-effect-main`，实测发现移动端契约 `mobileViewport.css:308-327` **要求该弹框本身是 grid**（`grid-template-columns: var(--l12-ability-card-width) minmax(0,1fr) !important`）且 `.l12-card-image` 必须是**直接子元素**；改造后内容列宽度塌成 0px。已回滚该方案。
+
+最终做法：保持 grid 结构不变，底部操作行改为**绝对定位在弹框内**（`right:14px;bottom:10px`），移动端给弹框加 `padding-bottom:56px` 预留行高。
+
+实测：844×390 与 1280×800 下按钮底边距弹框底边均为 **11px**（贴底），`scrollHeight-clientHeight = 0`，桌面双列布局（`220px 360px`）不受影响。截图 `T-阵营效果贴底-844x390.png`、`U-阵营效果贴底-1280x800.png`。
