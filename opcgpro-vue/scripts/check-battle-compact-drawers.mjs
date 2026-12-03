@@ -44,6 +44,17 @@ check(capture.includes('canvas=1'),
 check(/assertSafeDialog\('\.mobile-record-overlay'/.test(capture),
   'the acceptance capture must assert the match-record drawer stays inside the viewport')
 
+// 5. Compact drawers must be sized from the logical viewport, not the physical one:
+//    a rotated phone reports the physical width/height, which would overflow.
+const mobileCss = read('src/l12/game/GameBoard.mobile.css')
+const recordRule = mobileCss.match(/\.mobile-record-overlay \{[^}]*\}/)?.[0] ?? ''
+const moraleRule = mobileCss.match(/\.mobile-morale-overlay \{[^}]*\}/)?.[0] ?? ''
+for (const [name, rule] of [['.mobile-record-overlay', recordRule], ['.mobile-morale-overlay', moraleRule]]) {
+  assert.ok(rule, `${name} sizing rule must exist`)
+  check(!/(?:width|max-height):[^;]*calc\(100(?:vw|vh)/.test(rule),
+    `${name} must size from --l12-viewport-* instead of raw 100vw/100vh`)
+}
+
 if (failures.length) {
   console.error('Battle compact drawer contract failures:')
   for (const failure of failures) console.error(' - ' + failure)

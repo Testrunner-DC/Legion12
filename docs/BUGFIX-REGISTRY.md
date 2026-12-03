@@ -9865,3 +9865,11 @@
 - 行为不变：生效值仍是 `903 / 904 / 3000`（原本就由后一条 `!important` 之外的普通声明胜出）。验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0。
 - 未处理（有状态语义，非死声明）：`.card-inspector-floating` 的 `1600!important | 3100!important`、`.mobile-landscape-board .felt-board` 的 `1!important | 0!important` —— 两处对应不同渲染状态，删除会改变行为，需按状态逐一取证后再收敛。
 - 回滚：把三处 `z-index` 声明加回原规则即可。
+
+## BATTLE-VIEWPORT-20261123｜手机抽屉改用逻辑视口尺寸（未部署）
+
+- 根因：`.mobile-record-overlay`、`.mobile-morale-overlay` 用物理单位定尺寸（`calc(100vw - 150px)`、`calc(100vh - 28px)`、`calc(100vw - 220px)`）。竖屏自动旋转后，逻辑画布宽高与物理宽高互换，抽屉按物理值计算会超出逻辑视口。
+- 改动：两处改为 `var(--l12-viewport-width, 100vw)` / `var(--l12-viewport-height, 100vh)`（回退值即原物理值，桌面与未旋转形态行为不变）。
+- 守卫：`check-battle-compact-drawers.mjs` 增加断言——两个抽屉的 `width/max-height` 不得直接用 `calc(100vw|100vh …)`。
+- 验证：`check:ui-contracts`=0、`vite build`=0；844×390 实测抽屉仍在视口内。
+- 回滚：把两处改回物理单位并删除该断言即可。

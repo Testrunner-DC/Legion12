@@ -246,8 +246,8 @@
   left: 50%;
   display: flex;
   box-sizing: border-box;
-  width: min(560px, calc(100vw - 150px));
-  max-height: calc(100vh - 28px);
+  width: min(560px, calc(var(--l12-viewport-width, 100vw) - 150px));
+  max-height: calc(var(--l12-viewport-height, 100vh) - 28px);
   min-height: 0;
   flex-direction: column;
   padding: 10px 12px;
@@ -262,8 +262,8 @@
 .mobile-record-overlay button { min-width: 62px; min-height: 30px; font-size: 11px; }
 .mobile-record-overlay :deep(.event-list) { padding: 7px 1px; }
 .mobile-morale-overlay {
-  width: min(420px, calc(100vw - 220px));
-  max-height: min(290px, calc(100vh - 28px));
+  width: min(420px, calc(var(--l12-viewport-width, 100vw) - 220px));
+  max-height: min(290px, calc(var(--l12-viewport-height, 100vh) - 28px));
 }
 .mobile-morale-prompt { margin: 7px 0 4px; font-size: 11px; }
 .mobile-morale-picker {
