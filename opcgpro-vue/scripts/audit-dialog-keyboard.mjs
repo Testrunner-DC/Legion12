@@ -15,7 +15,9 @@ const walk = dir => {
     const local = /addEventListener\('keydown'/.test(src) && /event\.key (?:===|!==) 'Escape'/.test(src)
     // Vue's .esc key modifier is an equivalent keyboard exit.
     const modifier = /@keydown(?:\.[a-z]+\.)*\.esc|@keydown\.esc/.test(src)
-    if (!helper && !local && !modifier) missing.push(rel)
+    // A bound @keydown handler in the same SFC that tests Escape also counts.
+    const boundKeydown = /@keydown=/.test(src) && /event\.key (?:===|!==) 'Escape'/.test(src)
+    if (!helper && !local && !modifier && !boundKeydown) missing.push(rel)
   }
 }
 walk(join(root, 'src/l12'))

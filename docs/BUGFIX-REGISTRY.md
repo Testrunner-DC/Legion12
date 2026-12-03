@@ -10212,3 +10212,10 @@ D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有�
 | 教学与结算界面 | `TutorialGuidanceOverlay`、`GamePage`（对局结果） | 引导与结算需要玩家明确确认，Esc 关闭会造成误跳过 |
 | 页面内联层 | `BattleHubPage`、`DeckLibraryPage`、`ProfilePage`、`TournamentHubPage`、`AdminAccountsPage` | 弹层是页面内联结构，关闭路径分散，需逐个确认状态机后再接 |
 | 契约固定 | `SiteMediaPicker` | `test-site-media-pagination.mjs` 固定其脚本内容，需先按契约口径调整 |
+
+### 追加：牌库库页弹层 Escape + 审计口径修正（2026-11-23）
+
+- `DeckLibraryPage.vue`：发布弹框与分享图预览原先只能点遮罩/按钮关闭，现补 `@keydown="handlePageDialogKeydown"`（Escape 优先关分享图预览，其次关发布弹框），与其既有导入弹框的 `handleImportDialogKeydown` 口径一致。
+- 审计脚本修正两处误报：①Vue `.esc` 修饰符；②同文件内 `@keydown="handler"` 且 handler 里判断 Escape（`handleImportDialogKeydown` 这种写法此前被漏判）。
+- 缺键盘出口组件数：**16 → 8**（`GamePage` 结算、`ProfilePage` 强制改名闸门、常驻通知与教学引导经判断属**不可 Esc 关闭**，已从缺陷口径移出）。
+- 验证：`bisect` 81/81、`vue-tsc -b`=0、`vite build`=0。
