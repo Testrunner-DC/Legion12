@@ -49,7 +49,7 @@ const CARD_IMAGE_ID_MARKER = 'l12-card-id:'
 
 // Missing assets and deliberately concealed cards share the official main-deck
 // back. Never expose a diagnostic image in player-facing card slots.
-export const CARD_IMAGE_PLACEHOLDER = deploymentPath('/assets/l12/card-back-official-v2.png')
+export const CARD_IMAGE_PLACEHOLDER = deploymentPath('/assets/l12/card-back-official-v3.webp')
 
 let manifestPromise: Promise<CardAssetManifest | null> | null = null
 let manifestValue: CardAssetManifest | null = null

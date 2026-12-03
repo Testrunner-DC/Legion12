@@ -15,7 +15,7 @@ export function hasScopedZoneMovementMotion(source, troopSource = impactSource) 
       'snapshotDecodedAuthoritativeCardVisual(pixelSource, sourceGhost)',
       'genericPublicSourceGhost(draft.from)', 'activeGhostAnimation = wrapper.animate(frames,',
       'disasterPublicSourceGhost()', 'disasterRevealFrames(movement)',
-      "back.src = '/assets/l12/card-back-disaster-v2.png'",
+      "back.src = '/assets/l12/card-back-disaster-v3.webp'",
       "document.querySelector('[data-l12-battle-layout]')",
       'button.current-disaster-card[data-l12-zone="disaster"]',
       'pixelSource instanceof HTMLElement && !usesGraveyardAnchor && !draft.disasterReveal'])
@@ -147,7 +147,7 @@ const mutations = [
   ['generic disaster staging', 'const frames = movement.disasterReveal', 'const frames = movement.disasterReveal || movement.legionEntry'],
   ['disaster uses legion choreography', '? disasterRevealFrames(movement)', '? legionEntryFrames(movement)'],
   ['disaster loses essential handoff', 'if (movement.disasterSimplified) return [', 'if (false) return ['],
-  ['disaster back guessed from authority face', "back.src = '/assets/l12/card-back-disaster-v2.png'", "back.src = movement.card.imageUrl"],
+  ['disaster back guessed from authority face', "back.src = '/assets/l12/card-back-disaster-v3.webp'", "back.src = movement.card.imageUrl"],
   ['disaster pixels snapshot from settled face', '&& !usesGraveyardAnchor && !draft.disasterReveal)', '&& !usesGraveyardAnchor)'],
   ['disaster target leaves battle layout', "document.querySelector('[data-l12-battle-layout]')", 'document'],
   ['disaster target widened to a zone', 'button.current-disaster-card[data-l12-zone="disaster"]', '[data-l12-zone="disaster"]'],

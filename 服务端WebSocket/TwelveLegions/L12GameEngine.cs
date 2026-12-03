@@ -725,7 +725,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
                 return (object)snapshot;
             }
             return new { card.InstanceId, cardId = "hidden-trial", name = "未揭示试炼", cardType = "trial", hidden = true,
-                imageUrl = "/assets/l12/trial-back-v2.png", card.TrialProgress, card.TrialCompleted };
+                imageUrl = "/assets/l12/trial-back-v3.webp", card.TrialProgress, card.TrialCompleted };
         }).ToArray();
         var godPower = player.Morale.Where(card => card.IsGodPower).Select(card => new
         {
@@ -1026,7 +1026,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
                 name = "覆盖的卡牌",
                 cardType = "covered",
                 faction = "hidden",
-                imageUrl = "/assets/l12/card-back-official-v2.png",
+                imageUrl = "/assets/l12/card-back-official-v3.webp",
                 effectText = (string?)null,
                 cost = 0,
                 baseTroops = 0,

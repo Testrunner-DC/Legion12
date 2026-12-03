@@ -818,7 +818,7 @@ public sealed partial class L12GameEngine
         for (var index = 0; index < slots.Length; index++)
         {
             data[slots[index]] = $"对方手牌 {index + 1}";
-            data[$"{slots[index]}:image"] = "/assets/l12/card-back-official-v2.png";
+            data[$"{slots[index]}:image"] = "/assets/l12/card-back-official-v3.webp";
         }
         WithPromptNarrative(data,
             new(data.GetValueOrDefault("sourceName") ?? "选择对方手牌", text,

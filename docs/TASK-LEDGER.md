@@ -1,4 +1,14 @@
 # 十二军团任务台账
+## 2026-12-03 D3/D4/D5：卡背转 WebP（2.46 → 0.40 MB）、playmat 冷归档、剩余大件清理
+
+- **D3 卡背转 WebP（人类同意）**：`card-back-official` / `card-back-disaster` / `trial-back` / `card-back-navy` 四张转为 WebP 并换 v3 文件名（部署要求「同路径同字节」，必须换名）。尺寸保持既有像素，质量按内容分别取值：官方/试炼用 **q95**（PSNR 37.0 / 38.7 dB），天灾/海军用 q88（43.7 / 46.9 dB）。合计 **2.46 MB → 0.40 MB**。
+  - 质量证据：1:1 裁切对照图（`cache/primary/t/qa-verify/webp-compare.png`）肉眼看不出差异；PSNR 另做了 q88/92/95 扫描，q95 是这三张的分辨率下的饱和点（再高只是加字节）。**AVIF 未采用**：桌面 CSS 背景图无法做格式回退，而 AVIF 在 Safari 16 以下不可用。
+- **D4 playmat 冷归档（人类要求保留）**：从 git 历史 `09f605a2^` 取回 `official-playmat.jpg`（5,817,019 字节），落到 NAS 冷根 `\\SmartStorage\我的文档-2405002358\Legion12-ColdStorage\l12-static-assets-20261203\`，**SHA256 双向核对一致**（`d3e98f6d…88540`），并写入 `manifest.txt`（来源提交、字节数、归档原因）。
+- **D5 剩余大件（人类同意做）**：`disaster-back.png`（0.73 MB）与 `site-icon-default.png`（0.21 MB）实测**零引用**，已删除；`.png` 被 WebP 取代的四张同步删除。本轮共释放 **3.40 MB**。
+- **当前 `public/assets/l12` 总量：0.51 MB**（从 25 MB 起算，累计降约 98%），最大单件 `card-back-official-v3.webp` 0.23 MB。
+- **引用同步**：`src`（6 个）、服务端（3 个 .cs，含匿名手牌卡背与录像 `ImageUrl`）、测试（2 个）、契约脚本（12 个）全部改为 `.webp`，旧文件名残留 **0**。
+- **验证**：`dotnet build` 0 错误；`verify-l12-change.ps1 -Level Focused` **EXIT=0**。
+- 说明：老录像里存的 `ImageUrl` 仍是旧路径，共享静态目录保留旧文件，回放不会 404；新录像写新路径。
 ## 2026-12-03 战场六格改为「主宰右缘 ↔ 牌库左缘」居中（人类确认布局图后执行）
 
 - **原状态**：`GameBoard.vue` 的 `.felt-board :deep(.formation)` 写 `justify-content:end`（2026-09-08 引入，至今未变），把三列 173px 磁道推到战场列最右端。1280×800 实测：**左空 54 px、右空 0 px**，六格右缘距牌库仅 6 px。

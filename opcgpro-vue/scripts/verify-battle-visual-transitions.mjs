@@ -110,7 +110,7 @@ async function expectAuthorityFaceFlight(page, profile, instanceId, cardId, labe
   ok(await movement.locator('.moving-card').isVisible(), `${profile}: ${label} face must be visibly rendered`)
   const source = await movement.locator('img').getAttribute('src')
   ok(source?.includes(`/api/site/media/visual-transition/${cardId}.png`), `${profile}: ${label} must use its corresponding authority face asset`)
-  ok(!source?.includes('card-back-official-v2.png'), `${profile}: ${label} must never regress to the library back while flying`)
+  ok(!source?.includes('card-back-official-v3.webp'), `${profile}: ${label} must never regress to the library back while flying`)
 }
 async function waitForMovementQueue(page) {
   await page.waitForFunction(() => document.querySelectorAll('.l12-zone-flight-ghost,.zone-card-movement').length === 0,
@@ -120,7 +120,7 @@ async function expectConcealedLibraryPile(page, profile, label) {
   const library = page.locator('[data-player-index="0"] [data-l12-zone="library"]')
   const sources = await library.locator('img').evaluateAll(nodes => nodes.map(node => node.getAttribute('src') ?? ''))
   const cssBack = await library.locator('.pile-card.card-back').count() === 1
-  const imageBack = sources.length > 0 && sources.every(source => source.includes('card-back-official-v2.png'))
+  const imageBack = sources.length > 0 && sources.every(source => source.includes('card-back-official-v3.webp'))
   ok(cssBack || imageBack, `${profile}: ${label} must settle into the board's concealed library pile`)
   ok(sources.every(source => !source.includes('/api/site/media/visual-transition/')), `${profile}: ${label} must not expose an authority face after settling`)
 }

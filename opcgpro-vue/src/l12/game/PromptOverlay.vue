@@ -1154,7 +1154,7 @@ function kindLabel() {
             <div v-horizontal-scroll-arrows="'天灾准备历史'"><button v-for="entry in group.entries" :key="entry.card.instanceId" :class="{ hidden: entry.card.hidden }"
               :aria-label="`${entry.card.name || '未揭示天灾'}，${group.label}，${entry.note}`"
               @click="focusHistoryCard(entry.card)" @mouseenter="focusHistoryCard(entry.card)">
-              <img v-if="entry.card.hidden" src="/assets/l12/card-back-disaster-v2.png" alt="未揭示天灾"/>
+              <img v-if="entry.card.hidden" src="/assets/l12/card-back-disaster-v3.webp" alt="未揭示天灾"/>
                <CardImage v-else :card-id="entry.card.cardId || ''" :legacy-url="entry.card.imageUrl" :alt="entry.card.name || '天灾'" intent="detail" eager/><em>{{ group.label }}</em><span>{{ entry.card.name || '未揭示天灾' }}</span><small>{{ entry.note }}</small>
             </button><p v-if="!group.entries.length">等待本阶段结果</p></div>
           </section>
@@ -1348,7 +1348,7 @@ function kindLabel() {
             <header><b>{{ group.label }}</b><span>{{ group.entries.length }}</span></header>
             <div v-horizontal-scroll-arrows="'天灾准备历史'"><button v-for="entry in group.entries" :key="entry.card.instanceId" :class="{ hidden: entry.card.hidden }"
               @click="focusHistoryCard(entry.card)" @mouseenter="focusHistoryCard(entry.card)">
-              <img v-if="entry.card.hidden" src="/assets/l12/card-back-disaster-v2.png" alt="未揭示天灾"/>
+              <img v-if="entry.card.hidden" src="/assets/l12/card-back-disaster-v3.webp" alt="未揭示天灾"/>
                <CardImage v-else :card-id="entry.card.cardId || ''" :legacy-url="entry.card.imageUrl" :alt="entry.card.name || '天灾'" intent="detail" eager/><span>{{ entry.card.name || '未揭示天灾' }}</span><small>{{ entry.note }}</small>
             </button><p v-if="!group.entries.length">等待本阶段结果</p></div>
           </section>

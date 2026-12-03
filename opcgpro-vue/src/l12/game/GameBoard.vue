@@ -1671,7 +1671,7 @@ function statusTexts(card: Card) {
                 :class="{ concealed: trial.hidden, inactive: !trial.hidden && !trial.trialCompleted }"
                 :disabled="trial.hidden" :title="trial.hidden ? '对手未揭示的试炼' : trial.name"
                 @mouseenter="!trial.hidden && (focusCard = trial)" @click.stop="!trial.hidden && selectMobileTrialFor(viewEnemy.playerIndex, trial)">
-                <img v-if="trial.hidden" class="trial-card-back" src="/assets/l12/trial-back-v2.png" alt="对手未揭示的试炼" />
+                <img v-if="trial.hidden" class="trial-card-back" src="/assets/l12/trial-back-v3.webp" alt="对手未揭示的试炼" />
                 <CardImage v-else :card-id="trial.cardId" :legacy-url="trial.imageUrl" :alt="trial.name" intent="board" eager />
                 <b v-if="isCurrentTrial(viewEnemy.specialZones?.trials, trial)" aria-label="当前试炼进度">{{ trial.trialProgress ?? viewEnemy.specialZones?.trialLevel ?? 0 }}</b>
               </button>
@@ -1693,7 +1693,7 @@ function statusTexts(card: Card) {
                 <button type="button" class="current-disaster-card" data-l12-zone="disaster" :disabled="!game.activeDisaster"
                   @mouseenter="game.activeDisaster && (focusCard = game.activeDisaster)" @click="inspectActiveDisaster">
                   <CardImage v-if="game.activeDisaster" :card-id="game.activeDisaster.cardId" :legacy-url="game.activeDisaster.imageUrl" :alt="game.activeDisaster.name" intent="board" eager />
-                  <img v-else src="/assets/l12/card-back-disaster-v2.png" alt="天灾牌背" />
+                  <img v-else src="/assets/l12/card-back-disaster-v3.webp" alt="天灾牌背" />
                   <span class="mobile-current-disaster-copy"><b>当前天灾</b><i>{{ game.activeDisaster?.name || '尚未揭示' }}</i></span>
                 </button>
             </section>
@@ -1709,7 +1709,7 @@ function statusTexts(card: Card) {
                 :class="{ concealed: trial.hidden, inactive: !trial.hidden && !trial.trialCompleted }"
                 :title="trial.hidden ? '我方未揭示的试炼' : trial.name"
                 @mouseenter="focusCard = trial" @click.stop="selectMobileTrialFor(viewMe.playerIndex, trial)">
-                <img v-if="trial.hidden" class="trial-card-back" src="/assets/l12/trial-back-v2.png" alt="我方未揭示的试炼" />
+                <img v-if="trial.hidden" class="trial-card-back" src="/assets/l12/trial-back-v3.webp" alt="我方未揭示的试炼" />
                 <CardImage v-else :card-id="trial.cardId" :legacy-url="trial.imageUrl" :alt="trial.name" intent="board" eager />
                 <b v-if="isCurrentTrial(viewMe.specialZones?.trials, trial)" aria-label="当前试炼进度">{{ trial.trialProgress ?? viewMe.specialZones?.trialLevel ?? 0 }}</b>
               </button>

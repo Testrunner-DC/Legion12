@@ -143,7 +143,7 @@ const server = await createServer({ configFile: false, root: front, cacheDir: pa
         if (url.pathname.includes('manifest') && url.pathname.endsWith('.json')) {
           response.setHeader('content-type', 'application/json'); response.end(manifest); return
         }
-        // Vite image imports (for example trial-back-v2.png?import) are JavaScript
+        // Vite image imports (for example trial-back-v3.webp?import) are JavaScript
         // modules, not image fetches. Mock only our named fixture resource.
         if (url.pathname === '/__response-art.png') { response.setHeader('content-type', 'image/png'); response.end(art); return }
         if (url.pathname.startsWith('/api/')) {
