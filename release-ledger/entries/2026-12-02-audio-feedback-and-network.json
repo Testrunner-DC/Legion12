@@ -16,7 +16,7 @@
     },
     {
       "category": "battle",
-      "text": "修正了异世界与欧西里斯对局里「主宰和圣物位置跑偏」的问题：圆形图标（符文/圣杯）现在压在主宰、圣物与中线之间，不再把主宰挤到圣物那一格、把圣物挤到下一行。",
+      "text": "修正了彼界与奥西里斯对局里「主宰和圣物位置跑偏」的问题：圆形图标（符文/圣杯）现在压在主宰、圣物与中线之间，不再把主宰挤到圣物那一格、把圣物挤到下一行。",
       "paths": [
         "opcgpro-vue/src/l12/game/PlayerMat.vue",
         "opcgpro-vue/scripts/verify-mobile-action-dock.mjs"

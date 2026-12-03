@@ -19,6 +19,13 @@ These rules apply to every change in this repository.
 - Delete proven-obsolete, regenerable build outputs, duplicate dependency caches and abandoned copies after their task lease ends; do not transfer them to E just to retain another large copy. Keep compact acceptance/failure records and one necessary active build. E is for genuinely valuable long-term data, not unlimited generated-output retention. Preserve unique business data, necessary rollback/recovery artifacts and unresolved private evidence.
 - C's legacy workspace is a compatibility entry, not a new output root. Older source/evidence may remain behind preserved read-only references; never append generated data to a reference whose physical target is still C. Do not move live global Codex sessions, unknown/private evidence or runtime databases to satisfy this rule.
 
+## Terminology is never re-translated (user rule 2026-12-03)
+
+- Every player-facing name must use the term the project already uses: the card data, `officialRules.ts`, `officialFaq.ts` and the faction labels in `DeckLibraryPage.vue` are the source of truth. Never invent your own rendering of a faction, master, card, phase or zone name.
+- Concretely, the update note shipped with the 2026-12-02 build wrote `异世界` for the **otherworld** faction and `欧西里斯` for **Osiris**; the project's own text says `彼界` and `奥西里斯`. Players see a name that does not exist in the game, the rule book or the card text.
+- Before publishing any player-facing text (update log entry, banner, tutorial copy, tooltip), look the term up in `docs/l12/术语表.json` and in the source; when a new term is needed, register it there with its evidence in `basis`.
+- Do not invent glossary entries from intuition: an unverified "suspected variant" can flag the official text itself as wrong. Only variants with a concrete source are recorded, and the official text files are excluded from the scan for that reason.
+
 ## Permanent visual baseline
 
 - Unless the user explicitly requests a typography exception, all rendered interface text uses the shared Chinese sans-serif (黑体) font stack; distinguish hierarchy with font weight and existing size, not decorative, serif, or monospace families. Text baked into card images and logos is not restyled.

@@ -1,4 +1,12 @@
 # 十二军团任务台账
+## 2026-12-03 总原则：术语不得二次翻译（人类 2026-12-03 明确要求）
+
+- **事故**：2026-12-02 那批更新公告里把 otherworld 写成「**异世界**」、把 Osiris 写成「**欧西里斯**」。项目自己的文本是「**彼界**」（`DeckLibraryPage.vue` factionLabels、`GameBoard.vue`「彼界阵营符文」）与「**奥西里斯**」（`officialFaq.ts` 第 48 条、`officialRules.ts` 太阳城阵营简介）。玩家读到的名字在游戏、规则书、卡面里都不存在。
+- **处置**：已修正更新公告与该条台账；全仓库 `异世界`/`欧西里斯` 残留 **0**。
+- **写进总原则（AGENTS.md 新增章节 Terminology is never re-translated）**：任何玩家可见名称必须用项目既有术语；卡牌数据、`officialRules.ts`、`officialFaq.ts`、`DeckLibraryPage.vue` 的阵营标签是唯一来源；不得自行给阵营/主宰/卡牌/阶段/区域起中文名；发表任何玩家可见文案前先查术语表。
+- **落地工具**：新增 `docs/l12/术语表.json`（canonical ↔ forbidden + `basis` 证据字段）与守卫 `scripts/test-l12-terminology.mjs`（已入 `check:ui-contracts` 链）：扫描 `release-ledger/entries` 与 `src`，本次 **682 个文件**对照 **2 条**已证实禁用译名，全部通过。
+- **一个自我修正**：第一版术语表凭直觉加了「天庭/太阳城阵营/高天原阵营」等条目，结果把**官方原文自己**判成错的（`officialRules.ts` 里就有「天庭」「太阳城阵营简介」）。这说明直觉式登记会反噬：现在只登记有出处的条目，并把官方原文文件排除在扫描之外。这条也写进了 AGENTS 与术语表说明。
+- **验证**：`node scripts/release-ledger.mjs validate` 398 项通过；`verify-l12-change.ps1 -Level Focused` **EXIT=0**。
 ## 2026-12-03 决策落地一批：计时文案、静态资源瘦身 19.4 MB、NET-02 首屏不等身份
 
 - **D3 计时文案（已按人类同意执行）**：`OperationDeadlineNotice.vue` 的三处措辞改为与服务端语义一致——准备阶段掉线「本次准备决策仍在计时」、正常阶段掉线「你的行动计时已暂停」、重连用尽「本局将判负」。依据是 `L12RankedClock.cs:156-172`（准备阶段掉线仍计时、正常阶段 `if (!PlayerConnected(...)) continue;` 冻结）与 `:305`（重连超时判负）。原句「连接中断仍在计时」在正常阶段是假的，「服务器代为处理」把判负说成代打。
@@ -126,7 +134,7 @@
 - **本轮实际改动（零视觉风险）**：对两张**在用**的卡背做**无损** PNG 重编码（已验证解码后像素逐字节相同、尺寸与色彩模式不变）：`card-back-disaster.png` 1.28 → 0.99 MB（−22.6%）、`trial-back.png` 2.73 → 2.44 MB（−10.8%），合计省约 0.58 MB。`card-back-official.png` 重编码后反而更大（+2.1%），保持原文件。
 - **下一步机会（需人类决定）**：在用卡背目前是 1240×1732 / 1752×1255 像素，而界面显示宽度 ≤260 px；按 3× DPR 缩到 780 px 宽即可，估算可再省 4–5 MB。因涉及视觉资产规格，未擅自改。
 - **验证**：`verify-l12-change.ps1 -Level Focused` **EXITCODE=0**。
-## 2026-12-02 修复：主宰/圣物被圆形图标轨挤开（异世界符文、欧西里斯圣杯对局）
+## 2026-12-02 修复：主宰/圣物被圆形图标轨挤开（彼界符文、奥西里斯圣杯对局）
 
 - **现象（玩家报告 + 截图）**：出现圆形图标（符文/圣杯）的对局里，主宰被挤到圣物列、圣物掉到第二行左侧，整组不再与战场六格对齐。
 - **根因**：`PlayerMat.vue` 里 `.master-marker-track` 基础规则是 `position:absolute`（`left:8px;top:-43px`，对方侧 `bottom:-43px`），但后面第 684 行又写了 `.master-marker-track{position:relative}`，**同名同权重、后者胜**。于是图标轨回到文档流，成为 `.commander-zone`（`grid-template-columns:140px 100px`）的**网格子项**：三个子元素的自动排布把图标放 (r1c1)、把主宰放到 (r1c2)（于是主宰宽度变成圣物的 100px 列宽并右移）、把圣物挤到 (r2c1)。图标不存在时三缺一，排布正好正确——所以只在有符文/圣杯的对局里复现。

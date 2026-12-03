@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "note": "术语以项目内既有官方文本为准（opcgpro-vue/src/l12/data/officialRules.ts、officialFaq.ts、DeckLibraryPage.vue 的 factionLabels、卡牌数据）。禁止按自己的理解二次翻译。新增条目必须先在源码或官方文本里找到出处并写进 basis；没有证据的“疑似译名”不得登记，否则会反过来误判官方原文。",
+  "officialTextSources": [
+    "opcgpro-vue/src/l12/data/officialRules.ts",
+    "opcgpro-vue/src/l12/data/officialFaq.ts"
+  ],
+  "entries": [
+    {
+      "canonical": "彼界",
+      "forbidden": [
+        "异世界"
+      ],
+      "basis": "DeckLibraryPage.vue factionLabels: otherworld → 彼界；GameBoard.vue 有「彼界阵营符文」"
+    },
+    {
+      "canonical": "奥西里斯",
+      "forbidden": [
+        "欧西里斯"
+      ],
+      "basis": "officialFaq.ts 第 48 条与 officialRules.ts 太阳城阵营简介均写作「奥西里斯」"
+    }
+  ]
+}
