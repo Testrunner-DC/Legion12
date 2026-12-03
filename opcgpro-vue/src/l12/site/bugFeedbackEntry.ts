@@ -53,6 +53,22 @@ export function handleDialogKeydown(event: KeyboardEvent, dialog: HTMLElement | 
   }
 }
 
+/**
+ * Capture the element that opened an overlay so closing it can hand focus back.
+ * Overlays that mount on open capture on mount; elements hidden at close time fall
+ * back to the recorded trigger through visibleFocusTarget.
+ */
+export function captureDialogOpener(): HTMLElement | null {
+  return typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+    ? document.activeElement : null
+}
+
+export async function restoreDialogOpener(opener: HTMLElement | null) {
+  if (!opener) return
+  await nextTick()
+  visibleFocusTarget(opener)?.focus()
+}
+
 export function rememberSettingsOpener(event?: Event) {
   if (event?.currentTarget instanceof HTMLElement) return event.currentTarget
   return document.activeElement instanceof HTMLElement ? document.activeElement : null

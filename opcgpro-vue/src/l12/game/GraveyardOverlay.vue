@@ -2,8 +2,8 @@
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
 import { useMobileBattleDock } from './mobileBattleDock'
 const mobileDock = useMobileBattleDock()
-import { computed, onMounted, ref } from 'vue'
-import { focusDialog, handleDialogKeydown } from '../site/bugFeedbackEntry'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { captureDialogOpener, focusDialog, handleDialogKeydown, restoreDialogOpener } from '../site/bugFeedbackEntry'
 import CardTile from '../CardTile.vue'
 import type { Card, PlayerView } from '../types'
 import { landscapeTeleportTarget } from '../mobileViewport'
@@ -13,7 +13,9 @@ const emit = defineEmits<{ close: []; focus: [card: Card]; inspect: [card: Card]
 const minimized = ref(false)
 const dialogRoot = ref<HTMLElement | null>(null)
 function onDialogKeydown(event: KeyboardEvent) { handleDialogKeydown(event, dialogRoot.value, () => emit('close')) }
-onMounted(() => focusDialog(dialogRoot.value))
+const opener = ref<HTMLElement | null>(null)
+onMounted(() => { opener.value = captureDialogOpener(); focusDialog(dialogRoot.value) })
+onBeforeUnmount(() => { void restoreDialogOpener(opener.value) })
 const player = computed(() => props.players.find(item => item.playerIndex === props.initialPlayer) ?? props.players[0])
 
 function selectCard(card: Card) {

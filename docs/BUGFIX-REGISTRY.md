@@ -10291,3 +10291,11 @@ D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有�
 | `GameBoard.mobile.css` 左栏 `.mobile-card-inspector-handle` | 22px | **32px** |
 
 - 验证：`bisect` **83/83**、`vue-tsc -b`=0、`vite build`=0。
+
+## FOCUS-RESTORE-20261123｜弹框关闭后焦点归还（工具 + 首批接入，未部署）
+
+- 审计：33 个含 `role="dialog"` 的组件中，**18 个没有任何焦点归还痕迹**（关闭后焦点留在已卸载的节点，键盘用户被丢回页面顶部）。
+- 新增共享工具（`src/l12/site/bugFeedbackEntry.ts`）：`captureDialogOpener()` 在打开时记录 `document.activeElement`，`restoreDialogOpener()` 在关闭后 `nextTick` 归还，并复用既有 `visibleFocusTarget()` 避免把焦点还给已隐藏/离屏元素。
+- 首批接入：`MasterOverlay.vue`、`GraveyardOverlay.vue` —— 挂载时记录、卸载时归还，配合既有的 `focusDialog()`（打开即聚焦）形成完整收发。
+- 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` **83/83**。
+- 剩余 16 个组件按同一模式续做；其中 `L12SettingsModal` 的归还由调用方 `SiteShell` 负责（`rememberSettingsOpener`），需单独确认实际路径后判定是否补。
