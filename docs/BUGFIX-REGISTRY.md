@@ -9885,3 +9885,15 @@
 - 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0。浏览器实测（844×390、`canvas=1`）：主宰详情打开后焦点进入弹框、Escape 关闭成功；效果提示 Escape 后 `minimized=true`、最小化条出现、提示本身仍在。
 - 未做：Tab 焦点陷阱仅在 `handleDialogKeydown` 收到 dialog 元素时生效——`PromptOverlay` 走 document 监听，面板每帧现查，尚未覆盖“焦点逃出弹框”的完整验证；其余战场弹框（阵营效果、沙盒选卡、GM 面板）后续按同一 helper 迁移。
 - 回滚：移除三处 helper 调用与监听、恢复墓地根节点属性即可。
+
+## BATTLE-UI-FACTION-20261123｜阵营效果与卡牌效果弹框接入键盘契约（未部署）
+
+- 背景：上一批把主宰详情、墓地窗口、效果提示接入共享 keyboard 契约（`src/l12/site/bugFeedbackEntry.ts`）。本批补齐玩家战场上的两个同类弹框：阵营效果弹框与卡牌效果弹框（均在 `PlayerMat.vue`）。
+- 改动：两个 `.faction-effect-overlay` 根节点各自绑定 `@keydown` 并持有独立 ref；Escape 关闭对应弹框；打开时 `focusDialog` 把焦点移入（复用既有 Tab 焦点陷阱）。`check-battle-compact-drawers.mjs` 的契约清单加入 `PlayerMat.vue`。
+- 过程中的两次真实故障（都记录在此，避免重复踩）：
+  1. `Cannot access 'abilityCardOpen' before initialization` —— `watch` 的 source getter 会被立即求值，我把 watch 和处理器写在 `abilityCardOpen` 声明之前，触发 TDZ，整页白屏。
+  2. 该故障**静态守卫与 vue-tsc 全绿**，只有浏览器探针（`probe-render.mjs`）暴露出 `#app` 为空 + `PAGEERROR`。结论：类型检查与静态契约不能替代一次真实渲染。
+- 修复：把状态声明提到 watch 之前（Vue <script setup> 顶层按顺序执行）。
+- 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0；浏览器实测（844×390、`canvas=1`）：阵营效果弹框打开后焦点进入 `true`、Escape 关闭 `true`；页面渲染恢复正常（`#app` 有子节点、`.mobile-landscape-board` 存在）。
+- 未做：沙盒卡牌选择器（现名 `SingleCardPicker.vue`）与 GM 面板仍按旧方式，后续按同一 helper 迁移。
+- 回滚：移除两处 `@keydown` 绑定与三个函数、恢复 `PlayerMat.vue` 状态声明顺序即可。

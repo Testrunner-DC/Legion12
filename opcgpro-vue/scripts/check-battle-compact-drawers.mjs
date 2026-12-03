@@ -45,7 +45,7 @@ check(/assertSafeDialog\('\.mobile-record-overlay'/.test(capture),
   'the acceptance capture must assert the match-record drawer stays inside the viewport')
 
 // 4b. Battle dialogs must share the project keyboard contract (Escape + Tab trap).
-for (const overlay of ['GraveyardOverlay.vue', 'MasterOverlay.vue', 'PromptOverlay.vue']) {
+for (const overlay of ['GraveyardOverlay.vue', 'MasterOverlay.vue', 'PromptOverlay.vue', 'PlayerMat.vue']) {
   const source = read('src/l12/game/' + overlay)
   check(/from '\.\.\/site\/bugFeedbackEntry'/.test(source),
     `${overlay} must use the shared dialog keyboard helper`)

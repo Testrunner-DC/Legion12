@@ -3,7 +3,8 @@ import { useMobileBattleDock } from './mobileBattleDock'
 const mobileDock = useMobileBattleDock()
 import BattleDockPortal from './BattleDockPortal.vue'
 defineOptions({ inheritAttrs: false })
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { focusDialog, handleDialogKeydown } from '../site/bugFeedbackEntry'
 import CardTile from '../CardTile.vue'
 import type { Card, PlayerView } from '../types'
 import { battlefieldSlotLabel } from './battlefieldTargetPresentation'
@@ -76,6 +77,21 @@ const factionOpen = ref(false)
 const factionMinimized = ref(false)
 const abilityCardOpen = ref<Card | null>(null)
 const abilityCardMinimized = ref(false)
+// Both popups share the project keyboard contract: Escape closes, focus moves in.
+// Declared after the state they read: the watch source is evaluated eagerly.
+const factionOverlay = ref<HTMLElement | null>(null)
+const abilityOverlay = ref<HTMLElement | null>(null)
+function onFactionKeydown(event: KeyboardEvent) {
+  handleDialogKeydown(event, factionOverlay.value, () => { factionOpen.value = false })
+}
+function onAbilityCardKeydown(event: KeyboardEvent) {
+  handleDialogKeydown(event, abilityOverlay.value, () => { abilityCardOpen.value = null })
+}
+watch([factionOpen, () => Boolean(abilityCardOpen.value)], async ([open, cardOpen]) => {
+  if (!open && !cardOpen) return
+  await nextTick()
+  focusDialog(open ? factionOverlay.value : abilityOverlay.value)
+})
 watch(() => props.player.specialZones?.trials, trials => {
   const opened = abilityCardOpen.value
   if (opened?.cardType !== 'trial') return
@@ -592,7 +608,8 @@ onBeforeUnmount(() => {
   </section>
 
   <Teleport :to="mobileLayout && factionMinimized && mobileDock?.context ? mobileDock.context : landscapeTeleportTarget()">
-    <div v-if="factionOpen" class="faction-effect-overlay" :class="{ minimized: factionMinimized, 'mobile-safe-overlay': mobileLayout }" @click.self="factionOpen = false">
+    <div v-if="factionOpen" ref="factionOverlay" class="faction-effect-overlay" :class="{ minimized: factionMinimized, 'mobile-safe-overlay': mobileLayout }"
+      @keydown="onFactionKeydown" @click.self="factionOpen = false">
       <section v-if="factionMinimized" class="faction-minimized-bar">
         <button :aria-label="`展开：${player.factionEffect?.name || '阵营效果'}`" :title="player.factionEffect?.name || '阵营效果'" @click="factionMinimized = false">展开</button>
       </section>
@@ -620,7 +637,8 @@ onBeforeUnmount(() => {
   </Teleport>
 
   <Teleport :to="mobileLayout && abilityCardMinimized && mobileDock?.context ? mobileDock.context : landscapeTeleportTarget()">
-    <div v-if="abilityCardOpen" class="faction-effect-overlay" :class="{ minimized: abilityCardMinimized, 'mobile-safe-overlay': mobileLayout }" @click.self="abilityCardOpen = null">
+    <div v-if="abilityCardOpen" ref="abilityOverlay" class="faction-effect-overlay" :class="{ minimized: abilityCardMinimized, 'mobile-safe-overlay': mobileLayout }"
+      @keydown="onAbilityCardKeydown" @click.self="abilityCardOpen = null">
       <section v-if="abilityCardMinimized" class="faction-minimized-bar">
         <button :aria-label="`展开：${abilityCardOpen.name}`" :title="abilityCardOpen.name" @click="abilityCardMinimized = false">展开</button>
       </section>
