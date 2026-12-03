@@ -24,6 +24,7 @@ import { gameAction, gmAction, l12State, sandboxAction } from '../net'
 import GameActions from './GameActions.vue'
 import DefenseDecisionExplanation from './DefenseDecisionExplanation.vue'
 import BattleEventLog from './BattleEventLog.vue'
+import BattleStackBar from './BattleStackBar.vue'
 import BattleUtilityDock from './BattleUtilityDock.vue'
 import BattleSpectatorSummary from './BattleSpectatorSummary.vue'
 import ActionPresentationLayer from './ActionPresentationLayer.vue'
@@ -1959,6 +1960,7 @@ function statusTexts(card: Card) {
             <PlayerTurnClock class="mobile-rail-clock my-player-clock" :player-index="viewMe.playerIndex" side="my"
               :active="game.activePlayer === viewMe.playerIndex" :phase="game.phase" :ranked-clock="l12State.rankedClock" />
           </section></BattleDockPortal>
+          <BattleStackBar v-if="!mobileLandscapeViewport" :stack="game.effectStack ?? []" :names="game.players.map(player => player.name)" :you="game.you" />
           <section class="grand-panel log-panel record-log"><h3>对局记录</h3>
             <BattleEventLog :events="game.recentEvents ?? []" :you="game.you" :names="game.players.map(player => player.name)" :neutral-view="neutralLogView" @focus="focusCard = $event" />
           </section>
