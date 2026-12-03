@@ -580,11 +580,11 @@
 .mobile-trial-ability-actions { display: grid; gap: 6px; }
 .mobile-trial-ability-actions button { min-height: 36px; padding: 6px 9px; border: 1px solid #739c8e; background: #17352e; color: #fff; font-size: 11px; font-weight: 800; }
 .mobile-trial-ability-actions button:disabled { border-color: #4d5b57; background: #202725; color: #8e9995; }
-.mobile-trial-ability-minimize,.mobile-trial-ability-close { position: absolute; z-index: 1; top: 7px; width: 26px; height: 26px; padding: 0; border: 1px solid #607a76; background: #172021; color: #fff; font-size: 15px; font-weight: 900; }
+.mobile-trial-ability-minimize,.mobile-trial-ability-close { position: absolute; z-index: 1; top: 4px; width: 32px; height: 32px; padding: 0; border: 1px solid #607a76; background: #172021; color: #fff; font-size: 15px; font-weight: 900; }
 .mobile-trial-ability-minimize { right: 38px; }
 .mobile-trial-ability-close { right: 7px; }
 .mobile-trial-ability-hint { color: #c2aaa0; font-size: 10px; line-height: 1.25; }
-.mobile-trial-ability-minimized button { max-width: min(280px, calc(var(--l12-viewport-width, 100vw) - 16px)); min-height: 30px; padding: 5px 10px; overflow: hidden; border: 1px solid #d0c480; background: #2d2a16; box-shadow: 0 4px 12px #000; color: #fff; font-size: 10px; font-weight: 900; text-overflow: ellipsis; white-space: nowrap; }
+.mobile-trial-ability-minimized button { max-width: min(280px, calc(var(--l12-viewport-width, 100vw) - 16px)); min-height: 32px; padding: 5px 10px; overflow: hidden; border: 1px solid #d0c480; background: #2d2a16; box-shadow: 0 4px 12px #000; color: #fff; font-size: 10px; font-weight: 900; text-overflow: ellipsis; white-space: nowrap; }
 
 .mobile-morale-choice { box-sizing: border-box !important; width: 44px !important; min-width: 44px !important; max-width: 44px !important; height: 44px !important; min-height: 44px !important; max-height: 44px !important; aspect-ratio: 1 !important; justify-self: center !important; align-self: center !important; flex: 0 0 44px !important; border-radius: 50% !important; }
 .mobile-morale-choice img { width: 28px !important; height: 28px !important; }
@@ -797,7 +797,7 @@
 .mobile-landscape-board .combat-resolution-panel :deep(.l12-actions) { display:grid !important; box-sizing:border-box; grid-template-columns:repeat(2,minmax(0,1fr)) !important; height:38px !important; padding-right:30px; gap:4px !important; }
 .mobile-landscape-board .combat-resolution-panel :deep(.l12-actions>p) { display:none !important; }
 .mobile-landscape-board .combat-resolution-panel :deep(.l12-actions button) { min-width:0 !important; min-height:38px !important; height:38px !important; padding:3px 4px !important; font-size:11px !important; line-height:1 !important; white-space:nowrap !important; }
-.mobile-landscape-board .combat-decision-minimize { position:absolute; top:4px; right:3px; z-index:2; width:26px; min-width:26px; height:32px; padding:0; border:1px solid #7a807d; background:#151a1b; color:#fff; font-size:18px; line-height:1; }
+.mobile-landscape-board .combat-decision-minimize { position:absolute; top:4px; right:3px; z-index:2; width:32px; min-width:32px; height:32px; padding:0; border:1px solid #7a807d; background:#151a1b; color:#fff; font-size:18px; line-height:1; }
 .mobile-landscape-board .combat-decision-restore { position:fixed; z-index:2147483610; right:110px; bottom:calc(var(--l12-mobile-hand-h,64px) + 5px); min-height:32px; padding:5px 10px; border:1px solid #d7ad62; background:#4b331d; color:#fff; font-size:11px; font-weight:900; }
 /* Defense decisions stay in a compact top bar so the defender can still tap
    hand and battlefield cards. The desktop combat presentation is untouched. */
@@ -1199,7 +1199,7 @@
   flex:0 0 31px !important;
   margin-left:0 !important;
 }
-.mobile-landscape-board .board-control-minimize { min-height:30px !important; padding:3px 6px !important; }
+.mobile-landscape-board .board-control-minimize { min-height:32px !important; padding:3px 6px !important; }
 
 /* Every peer in a payment/choice group owns the same hit box. State and copy
    may change its paint, never its geometry. */

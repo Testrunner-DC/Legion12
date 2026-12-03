@@ -10227,3 +10227,13 @@ D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有�
 - 缺键盘出口组件数：**8 → 6**。
 - 剩余 6 个均为**按产品语义不可 Esc 关闭**：好友请求/挑战通知（持续性）、`RankedIntegrityNotice`（处罚告知）、`SeasonSummaryNotice`（赛季结算）、`ProfilePage` 强制改名闸门、`TutorialGuidanceOverlay` 教学引导。
 - 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` 81/81。
+
+## TOUCH-TARGETS-20261123｜交互控件触控下限审计与战场侧修复（未部署）
+
+- 新增 `scripts/audit-touch-targets.mjs`：扫描 `src/l12/**` 中交互类选择器（button/btn/tap/close/minimize/restore/tab/filter/toggle/handle）里 `height|min-height < 32px` 的规则，并排除装饰类（icon/badge/dot/chart/indicator）。首版把卡面图标、轮播圆点误报为控件，已加排除。
+- 战场侧按 32×32 下限修正：
+  - `MasterOverlay.vue`：`.master-minimize/.master-close` 31×29 → **32×32**
+  - `PlayerMat.vue`：`.faction-close/.faction-minimize` 30×30 → **32×32**（top 9→8 保持视觉居中）
+  - `GameBoard.mobile.css`：试验能力弹框最小化/关闭 26×26 → **32×32**、其最小化条按钮 30→**32**、`.board-control-minimize` 30→**32**、`.combat-decision-minimize` 宽 26→**32**
+- 验证：`bisect` 81/81、`vite build`=0。
+- 仍待处理（其他页面，非战场）：`L12DeckEditor` 的 `.product-filter/.deck-entry-row/.pool-count-controls/.workspace-tabs` 按钮 27–30px、`RuleCenterPage .faq-toggle` 28px、`PublicDeckPicker` 结果行按钮 30px。轮播圆点与分类标签的 `<span>` 属装饰，不在下限口径内。
