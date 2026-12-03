@@ -77,6 +77,21 @@ for (const [name, rule] of [['.mobile-record-overlay', recordRule], ['.mobile-mo
     `${name} must size from --l12-viewport-* instead of raw 100vw/100vh`)
 }
 
+// 6. Prompt panel chrome: the decision header must not be a scroller (a 15px native
+//    scrollbar used to paint arrow buttons next to the minimise control), and the
+//    dialog type ladder must stay inside the approved mobile range.
+const viewportCss = read('src/l12/mobileViewport.css')
+const promptSource = read('src/l12/game/PromptOverlay.vue')
+const headerRule = viewportCss.match(/\.prompt-panel > header \{[^}]*\}/)?.[0] ?? ''
+assert.ok(headerRule, 'the compact decision header rule must exist')
+check(!/overflow:\s*auto/.test(headerRule), 'the decision header must not scroll (it painted scrollbar arrows over the minimise control)')
+check(/overflow:\s*hidden/.test(headerRule), 'the decision header must clamp instead of scrolling')
+const copyToken = Number(promptSource.match(/--l12-dialog-copy:[^;]*?,\s*(\d+)px\)/)?.[1] ?? NaN)
+const titleToken = Number(promptSource.match(/--l12-dialog-title:[^;]*?,\s*(\d+)px\)/)?.[1] ?? NaN)
+check(copyToken === 13, `dialog body copy must cap at the approved 13px (got ${copyToken})`)
+check(titleToken === 15, `dialog title must cap at the approved 15px (got ${titleToken})`)
+check(!/aria-modal="true"/.test(promptSource), 'the effect prompt is deliberately non-modal and must not claim aria-modal')
+
 if (failures.length) {
   console.error('Battle compact drawer contract failures:')
   for (const failure of failures) console.error(' - ' + failure)
