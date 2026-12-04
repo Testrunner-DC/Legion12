@@ -70,7 +70,10 @@ check(/case 'draw'/.test(cueSource) && /case 'play'/.test(cueSource) && /case 'h
 check(!/https?:\/\//.test(cueSource), '事件音效必须是本地程序化合成，不得引入网络音频资源')
 
 const eventAudio = read('src/l12/game/useL12EventAudio.ts')
-check(eventAudio.includes("event.playerDeparture?.code === 'defeat'"), '阵亡音效必须只吃权威阵亡事实')
+// The server serialises L12FieldLeaveKind with its member name ("Defeat"), so the old
+// lowercase literal never matched; the cue now reads that authoritative fact directly.
+check(eventAudio.includes('isDefeatLeave(departure?.code)') && /\^defeat\$/i.test(eventAudio),
+  '阵亡音效必须只吃权威阵亡事实')
 check(eventAudio.includes('playerTroopsModifier?.troopsDelta'), '受击音效必须只吃权威战力变化字段')
 check(!/event\.text|effectText/.test(eventAudio), '事件音效不得解析事件文本')
 check(board.includes('useL12EventAudio('), 'GameBoard 必须挂载事件音效映射')

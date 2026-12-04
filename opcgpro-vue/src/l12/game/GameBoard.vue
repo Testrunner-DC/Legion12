@@ -824,13 +824,15 @@ watch(() => [props.game.phase, props.game.pendingDefense?.stage, props.game.turn
   combatDecisionInfoOpen.value = false
   if (props.game.pendingDefense) playArmed.value = false
 })
-const modalInspectorVisible = computed(() => Boolean(!mobileLandscapeViewport.value && inspectorFocusCard.value && (
-  graveyardPlayer.value !== null || !promptMinimized.value && (
-    masterPlayerIndex.value !== null || props.game.phase === 'Mulligan'
-    || props.game.phase === 'DisasterPreparation' || props.game.phase === 'Disaster'
-    || (props.game.prompts?.length ?? 0) > 0 || props.game.waitingPrompt
-  )
-)))
+// User decision 2026-12-03: an inspector only counts as a blocking layer when a real
+// modal is actually open.  The old condition also fired on the preparation phases and on
+// any waiting prompt, so simply having a focused card (every slot write sets one) paused
+// every presentation layer for most of a match - entry, tap and draw animations froze.
+const modalInspectorVisible = computed(() => Boolean(
+  !mobileLandscapeViewport.value
+  && inspectorFocusCard.value
+  && (graveyardPlayer.value !== null || masterPlayerIndex.value !== null || visiblePromptModal.value)
+))
 const modalPresentationPaused = computed(() => Boolean(
   visibleBoardPromptId.value
   // PromptOverlay is a modal while it is expanded. Card presentations that
@@ -1428,7 +1430,9 @@ function playFromHandFor(playerIndex: number, card: Card) {
   if (isControlledPlayer(playerIndex)) playFromHand(card)
 }
 function slotFor(playerIndex: number, row: number, slot: number, card: Card | null) {
-  if (card) focusCard.value = card
+  // A render callback must not invent inspector focus: it runs on every field repaint,
+  // which used to leave a focused card set for the whole match.
+  if (card && props.gmPlacement) focusCard.value = card
   if (props.gmPlacement && props.gmPlacement.targetPlayer === playerIndex) {
     if (card) { focusCard.value = card; return }
     gmAction({

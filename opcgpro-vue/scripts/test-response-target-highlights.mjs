@@ -91,8 +91,10 @@ assert.match(board, /graveyardInspectionAllowed = computed\(\(\) => !\(props\.ga
   'passive opponent waiting must not block inspection; an owned prompt still requires minimization')
 assert.match(board, /:inspection-only="hasBlockingPrompt"/,
   'graveyard opened during a prompt must expose information without enabling grave abilities')
-assert.match(board, /graveyardPlayer\.value !== null \|\| !promptMinimized\.value/,
-  'graveyard card detail inspector must remain visible while the original prompt stays minimized')
+// User decision 2026-12-03: the inspector only blocks presentations while a real modal
+// is open (graveyard / master / prompt modal), not merely because a card is focused.
+assert.match(board, /graveyardPlayer\.value !== null \|\| masterPlayerIndex\.value !== null \|\| visiblePromptModal\.value/,
+  'graveyard card detail inspector must remain visible while its own modal is open')
 const graveyard = readFileSync(new URL('../src/l12/game/GraveyardOverlay.vue', import.meta.url), 'utf8')
 assert.match(graveyard, /if \(props\.inspectionOnly\) return/)
 const playerCopy = readFileSync(new URL('../src/l12/game/promptPlayerCopy.ts', import.meta.url), 'utf8')

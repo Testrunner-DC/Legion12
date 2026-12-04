@@ -10740,3 +10740,30 @@ check:ui-contracts（84 项）不等于 npm run build（后者跑更长的契约
 ### 5. 阵亡音效（未完成）
 
 事件音效系统里**根本没有阵亡这一类**：`L12EventCue` 原本只有 `draw | play | hit | defeat`，其中 `defeat` 是玩家败北而非军团阵亡。已加入 `destroy` 音色（140Hz 短音，与受击、败北区分），但客户端事件模型里**找不到阵亡对应的事件类型**（全仓 `src/l12` 内没有 `type: 'destroy'` 或 `'death'`），因此映射尚未接上，需要服务端事件名才能完成。
+
+## PAUSE-GATE-20261204｜演出暂停闸门收窄（用户裁定：悬停不暂停）
+
+### 根因
+
+`GameBoard.vue` 的 `modalInspectorVisible` 把「有聚焦卡」当成「弹窗挡住棋盘」：旧条件是
+
+```ts
+!mobileLandscapeViewport && inspectorFocusCard && (
+  graveyardPlayer !== null || (!promptMinimized && (master 打开 || 准备阶段
+  || prompts.length > 0 || waitingPrompt)))
+```
+
+而 `focusCard` 会被**渲染回调**写入（`slotFor()` 每帧执行），只要某个阵地槽有卡就常驻非空；再叠上「等待对方」的 `waitingPrompt`，`modalPresentationPaused` 几乎整局为真 → 登场位移、转横置、抽牌飞行、受击飘字全部停在原地。
+
+### 处置
+
+- `modalInspectorVisible` 改为只认**真实模态**：墓地 / 主宰详情 / `visiblePromptModal`；
+- `slotFor()` 不再在渲染时写 `focusCard`（只保留 GM 放置态）。
+
+### 验证
+
+完整 `npm run build`（含契约链、双前端构建）通过；`vue-tsc -b`=0。
+
+### 已回滚（未随本批发布）
+
+投石车/养由基的「登场回合可攻描述目标」规则改动：改动后完整规则套件里 `WrathSeparatesRealMasterOnlyEntryPermissionFromMandatoryLegionEligibility`（野猪王/引爆怒火）连续 32 例失败，stash 实验确认由该改动引起，已回滚，另行设计。
