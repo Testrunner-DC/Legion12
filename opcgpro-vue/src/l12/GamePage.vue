@@ -264,8 +264,8 @@ watch(() => canMatchWhileSpectating.value && !l12State.matchFound, eligible => {
 const loadRetrying = ref(false)
 const gmPanelInitiallyOpen = ref(false)
 const gmPanelOpen = ref(false)
-watch(() => [l12State.gmEnabled, l12State.refereeControlsEnabled], ([enabled]) => {
-  gmPanelInitiallyOpen.value = enabled && !isMobileViewportExperience()
+watch(() => [l12State.gmEnabled, l12State.refereeControlsEnabled, l12State.room?.sandbox === true], ([enabled, , sandbox]) => {
+  gmPanelInitiallyOpen.value = (enabled || sandbox) && !isMobileViewportExperience()
   gmPanelOpen.value = gmPanelInitiallyOpen.value
 }, { immediate: true, flush: 'sync' })
 const gameOverMinimized = ref(false)
@@ -387,7 +387,10 @@ async function retryGameLoad() {
       :accepted-handoff-identity="acceptedTutorialHandoffIdentity"
       :connected="l12State.status === 'online'"
       @continue-mainline="continueTutorialMainline" @restart-scene="restartTutorialScene" @exit-tutorial="exitTutorialMainline" />
-    <GmPanel v-if="l12State.gmEnabled" :game="game" :initially-open="gmPanelInitiallyOpen"
+    <!-- A sandbox match always exposes the panel: sandboxAction validates permission itself,
+         and without an entry the creator had no way to drive either side. -->
+    <GmPanel v-if="l12State.gmEnabled || l12State.room?.sandbox === true" :game="game"
+      :sandbox-mode="l12State.room?.sandbox === true" :initially-open="gmPanelInitiallyOpen"
       @arm-placement="gmPlacement = $event" @open-change="gmPanelOpen = $event" />
     <TournamentRefereePanel v-else-if="l12State.refereeControlsEnabled && l12State.spectating && l12State.observerView === 'referee' && game.phase !== 'GameOver'"
       :game="game" @open-change="gmPanelOpen = $event" />

@@ -10803,3 +10803,23 @@ check:ui-contracts（84 项）不等于 npm run build（后者跑更长的契约
 - 定向过滤器（Catapult + Wrath）：**75/75 通过**；
 - 完整规则套件：**8840 通过 / 3 失败**，失败的 3 条是 `MatchAnalytics`、`LatencyAndPersistence`、`LongChainJournalRecovery`（持久化/分析/延迟类）；
 - 单独重跑这 3 条：**66/66 通过**，确认是并发/环境抖动，与本次改动无关。
+
+## SANDBOX-GM-20261204｜沙盒对局暴露 GM 面板（用户确认）
+
+### 背景
+
+自测时发现：沙盒对局里**没有任何 GM 入口**。服务端 `L12RoomManager.cs:2536` 已经给沙盒创建者下发 `gmEnabled = CanControlSandbox(room, viewer)`，`net.ts` 也有 `sandboxAction(actingPlayerIndex, command)` 通道，但 `GamePage` 只在 `l12State.gmEnabled` 为真时渲染面板，实际沙盒里该值为假，于是创建者既不能驱动对方、也无法制造事件来验收规则改动。
+
+### 改动
+
+- `GamePage.vue`：`<GmPanel>` 条件改为 `l12State.gmEnabled || l12State.room?.sandbox === true`，并传 `:sandbox-mode`；面板初始打开条件同步加入 sandbox 分支。
+- `GmPanel.vue`：新增 `sandboxMode` 属性；该模式下 `run()` 改走 `sandboxAction(targetPlayer.value, command)`，即以**选中的代行玩家**身份下发，从而可同时驱动双方。
+- 权限不变：`sandboxAction` 自身仍校验 `gmEnabled` 与创建者身份，面板只是把入口补上。
+
+### 契约
+
+`check-ui-contracts.mjs:1291`「GM 面板必须只在服务端授权的沙盒快照中显示」同步为接受新条件（仍要求 `l12Net` 侧 `gmEnabled: false` 默认值不变，即客户端不得自行提权）。
+
+### 验证
+
+完整 `npm run build`（契约链 + 双前端构建）通过；`vue-tsc -b`=0。

@@ -3,13 +3,13 @@ import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
 import BattleDockPortal from './BattleDockPortal.vue'
 import BattleOverlayPortal from './BattleOverlayPortal.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { gmAction, refereeGmAction, l12State } from '@/l12/net'
+import { gmAction, refereeGmAction, sandboxAction, l12State } from '@/l12/net'
 import { platformRequest, platformState } from '../platform'
 import type { Card, GameState } from '@/l12/types'
 import SingleCardPicker, { type SingleCardPickerItem } from '../SingleCardPicker.vue'
 import CardImage from '../CardImage.vue'
 
-const props = withDefaults(defineProps<{ game: GameState; initiallyOpen?: boolean; refereeMode?: boolean; refereeReason?: string }>(), { initiallyOpen: true, refereeMode: false, refereeReason: '' })
+const props = withDefaults(defineProps<{ game: GameState; initiallyOpen?: boolean; refereeMode?: boolean; refereeReason?: string; sandboxMode?: boolean }>(), { initiallyOpen: true, refereeMode: false, sandboxMode: false, refereeReason: '' })
 const emit = defineEmits<{
   armPlacement: [request: {
     type: 'placeCard' | 'playHandCard'
@@ -68,6 +68,12 @@ watch(() => props.game.disasterValue, value => { disaster.value = value })
 
 function run(type: string, extra: Record<string, unknown> = {}) {
   const command = { type, targetPlayer: targetPlayer.value, ...extra }
+  if (props.sandboxMode) {
+    // The sandbox accepts commands for either side from its creator; the acting player is
+    // the selected target player, so the panel can drive both seats.
+    sandboxAction(targetPlayer.value, command)
+    return
+  }
   if (props.refereeMode) refereeGmAction({ ...command, refereeReason: props.refereeReason })
   else gmAction(command)
 }
