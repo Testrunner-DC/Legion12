@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "20261204-catapult-summon-turn-targets",
+  "date": "2026-12-04",
+  "audience": "players",
+  "title": "投石车与养由基在登场回合就能攻击描述内的目标",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "〈攻城投石车〉在后排消耗 2 士气后，当回合即可进攻对方后排军团与对方主宰；〈养由基〉在后排返还 1 士气后，当回合即可进攻对方后排军团（不给主宰）。此前这两张卡在登场回合即使付了代价也打不出去，必须先等一回合。前排目标在登场回合仍然不能进攻，与卡面描述一致。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12Actions.cs"
+      ]
+    }
+  ]
+}
