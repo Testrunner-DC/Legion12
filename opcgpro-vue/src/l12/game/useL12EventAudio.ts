@@ -2,10 +2,16 @@ import { watch } from 'vue'
 import type { ActionEvent } from '../types'
 import { playL12EventCue, type L12EventCue } from './useL12ActionAudio'
 
+// The server sends structure, not a "death" event type: a card leaving the field carries
+// playerDeparture.code = L12FieldLeaveKind (Defeat | Discard | PutIntoGraveyard, serialised
+// with the enum member name).  A unit killed in combat or by an effect leaves as 'Defeat',
+// which is exactly 阵亡; a master leaving as 'Defeat' carries defeatCause and ends the game.
+const isDefeatLeave = (code: string | undefined) => /^defeat$/i.test(code ?? '')
+
 function cueFor(event: ActionEvent): L12EventCue | null {
-  if (event.playerDeparture?.code === 'defeat') return 'defeat'
+  const departure = event.playerDeparture
+  if (isDefeatLeave(departure?.code)) return departure?.cause ? 'defeat' : 'destroy'
   if ((event.playerTroopsModifier?.troopsDelta ?? 0) < 0) return 'hit'
-  if (event.type === 'destroy' || event.type === 'death') return 'destroy'
   if (event.type === 'draw') return 'draw'
   if (event.type === 'play' || event.type === 'enter') return 'play'
   return null
