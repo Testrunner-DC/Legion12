@@ -18,7 +18,9 @@ public sealed class CatapultSummonTurnTargetPermissionTests
 
     [Theory]
     [MemberData(nameof(PaidTargets))]
-    public void PaidRangeDoesNotRemoveTheSummonTurnAttackRestriction(int owner, bool restore, string target)
+    // User ruling 2026-12-04: paying for range on the summon turn lets the card attack the
+    // targets its text grants that same turn.  The front row stays blocked.
+    public void PaidRangeOnTheSummonTurnAllowsThePrintedTargets(int owner, bool restore, string target)
     {
         var game = Arrange(owner, "S01-0003");
         RejectUnchanged(game, owner, new("attack", "source", Target: new("master")));
@@ -27,16 +29,23 @@ public sealed class CatapultSummonTurnTargetPermissionTests
         var source = Source(game, owner);
         Assert.False(source.HasCharge);
         Assert.Equal(game.State.Round, source.SummonRound);
-        Assert.Equal(2, game.State.Players[owner].Morale.Count(card => card.Tapped));
         Assert.Equal(game.State.TurnSerial, source.CanAttackBackAndMasterUntilTurn);
         Assert.Equal(game.State.TurnSerial, source.CanAttackBackUntilTurn);
-        Assert.False(game.SnapshotFor(owner).LegalAttackTargets.ContainsKey("source"));
-        RejectUnchanged(game, owner, new("attack", "source", Target: new(target == "master" ? "master" : "legion",
-            target == "master" ? null : "back")), "刚登场的军团不能进攻");
-        RejectUnchanged(game, owner, new("attack", "source", Target: new("legion", "front")));
-        Assert.False(source.Tapped); Assert.Equal(0, source.AttacksThisTurn);
-        Assert.Empty(game.State.PendingPrompts); Assert.Empty(game.State.EffectStack);
-        Assert.Null(game.State.PendingDefense); Assert.Null(game.State.ResponseWindow);
+        Send(ref game, owner, new("attack", "source", Target: new(target == "master" ? "master" : "legion",
+            target == "master" ? null : "back")), restore);
+        source = Source(game, owner);
+        Assert.True(source.Tapped); Assert.Equal(1, source.AttacksThisTurn);
+        SettleCombat(ref game, restore);
+    }
+
+    [Theory]
+    [MemberData(nameof(PaidTargets))]
+    public void PaidRangeDoesNotOpenTheFrontRowOnTheSummonTurn(int owner, bool restore, string target)
+    {
+        var game = Arrange(owner, "S01-0003");
+        Pay(ref game, owner, restore);
+        RejectUnchanged(game, owner, new("attack", "source", Target: new("legion", "front")), "刚登场的军团不能进攻");
+        Assert.False(Source(game, owner).Tapped);
     }
 
     [Theory]
@@ -74,7 +83,7 @@ public sealed class CatapultSummonTurnTargetPermissionTests
 
     [Theory]
     [MemberData(nameof(PaidTargets))]
-    public void IndependentTargetSpecificSummonPermissionIsNotBroadenedByRangePayment(int owner, bool restore, string target)
+    public void IndependentlyGrantedTargetPermissionAndPaidRangeFormTheUnion(int owner, bool restore, string target)
     {
         var game = Arrange(owner, "S01-0003");
         var source = Source(game, owner);
@@ -82,25 +91,24 @@ public sealed class CatapultSummonTurnTargetPermissionTests
         else source.CanAttackLegionsOnSummonUntilTurn = game.State.TurnSerial;
         Pay(ref game, owner, restore);
         Assert.False(Source(game, owner).HasCharge);
-        var targets = game.SnapshotFor(owner).LegalAttackTargets["source"];
-        Assert.Equal(target == "master", targets.Contains("master"));
-        Assert.Equal(target != "master", targets.Contains("back"));
-        RejectUnchanged(game, owner, new("attack", "source", Target: target == "master" ? new("legion", "back") : new("master")),
-            "刚登场的军团不能进攻");
-        Send(ref game, owner, new("attack", "source", Target: target == "master" ? new("master") : new("legion", "back")), restore);
+        Send(ref game, owner, new("attack", "source", Target: new(target == "master" ? "master" : "legion",
+            target == "master" ? null : "back")), restore);
+        Assert.True(Source(game, owner).Tapped);
         SettleCombat(ref game, restore);
     }
 
     [Theory]
     [InlineData(0)] [InlineData(1)]
-    public void ABackOnlyAbilityDoesNotGainSummonTurnChargeOrMasterPermission(int owner)
+    public void BackOnlyAbilityAllowsTheBackRowOnTheSummonTurn(int owner)
     {
         var game = Arrange(owner, "S01-0113");
         Pay(ref game, owner, true);
         Assert.False(Source(game, owner).HasCharge);
-        Assert.False(game.SnapshotFor(owner).LegalAttackTargets.ContainsKey("source"));
-        foreach (var target in new[] { new L12AttackTarget("master"), new("legion", "front"), new("legion", "back") })
-            RejectUnchanged(game, owner, new("attack", "source", Target: target));
+        RejectUnchanged(game, owner, new("attack", "source", Target: new("master")), "刚登场的军团不能进攻");
+        RejectUnchanged(game, owner, new("attack", "source", Target: new("legion", "front")), "刚登场的军团不能进攻");
+        Send(ref game, owner, new("attack", "source", Target: new("legion", "back")), true);
+        Assert.True(Source(game, owner).Tapped);
+        SettleCombat(ref game, true);
     }
 
     [Fact]

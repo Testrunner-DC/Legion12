@@ -1038,9 +1038,14 @@ public sealed partial class L12GameEngine
         attackTarget = null;
         isRanged = false;
         error = string.Empty;
+        // User ruling 2026-12-04: a paid ranged ability (攻城投石车/养由基) waives the
+        // summon-turn restriction for the back-row legion it may now reach.  The master and
+        // front-row branches keep their existing semantics untouched.
         if (attacker.SummonRound >= State.Round && !attacker.HasCharge
-            && !(target.Type == "master" && attacker.CanAttackMasterOnSummonUntilTurn == State.TurnSerial)
-            && !(target.Type == "legion" && attacker.CanAttackLegionsOnSummonUntilTurn == State.TurnSerial))
+            && !(target.Type == "master" && (attacker.CanAttackMasterOnSummonUntilTurn == State.TurnSerial
+                || attacker.CanAttackBackAndMasterUntilTurn == State.TurnSerial))
+            && !(target.Type == "legion" && attacker.CanAttackLegionsOnSummonUntilTurn == State.TurnSerial)
+            && !(CanAttackBackFromBackRow(attacker) && IsBackRowLegionTarget(playerIndex, target)))
         {
             error = "刚登场的军团不能进攻";
             return false;
@@ -1107,6 +1112,13 @@ public sealed partial class L12GameEngine
 
     private bool CanAttackBackFromBackRow(L12CardInstance card)
         => card.CanAttackBackAndMasterUntilTurn == State.TurnSerial || card.CanAttackBackUntilTurn == State.TurnSerial;
+
+    private bool IsBackRowLegionTarget(int playerIndex, L12AttackTarget target)
+    {
+        if (target.Type != "legion") return false;
+        var defender = State.Players[1 - playerIndex];
+        return FindOnField(defender, target.InstanceId, out var targetRow, out _) is not null && targetRow == 1;
+    }
 
     private static bool HasFrontRowLowTroopMasterProtection(L12PlayerState defender, int attackerTroops)
         => defender.Field[0].Any(card => card is not null && !card.Hidden && IsFieldLegion(card)

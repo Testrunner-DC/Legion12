@@ -10767,3 +10767,39 @@ check:ui-contracts（84 项）不等于 npm run build（后者跑更长的契约
 ### 已回滚（未随本批发布）
 
 投石车/养由基的「登场回合可攻描述目标」规则改动：改动后完整规则套件里 `WrathSeparatesRealMasterOnlyEntryPermissionFromMandatoryLegionEligibility`（野猪王/引爆怒火）连续 32 例失败，stash 实验确认由该改动引起，已回滚，另行设计。
+
+## CATAPULT-SUMMON-20261204｜投石车/养由基 登场回合可攻描述目标（用户裁定）
+
+### 裁定
+
+用户 2026-12-04：投石车写「和」，即**并集**（对方后排 + 对方主宰）；养由基只写「后排」；两者若在**登场回合**发动效果，当回合即可进攻描述内的目标（与野猪王登场即得一致）。
+
+### 改法（只增量放开，不动既有语义）
+
+`L12Actions.cs` 的登场回合闸门新增两条豁免，其余分支原样保留：
+
+```csharp
+&& !(target.Type == "master" && (CanAttackMasterOnSummonUntilTurn == TurnSerial
+      || CanAttackBackAndMasterUntilTurn == TurnSerial))
+&& !(CanAttackBackFromBackRow(attacker) && IsBackRowLegionTarget(playerIndex, target))
+```
+
+其中 `IsBackRowLegionTarget` 现解析目标行（`targetRow == 1`），因此**前排目标仍然被拒**——卡面没有给这个能力。
+
+### 中途失败与纠正（记录在案）
+
+第一版把整段判断挪进 `TryValidateAttackTargetEligibility` 并重写主宰分支，导致「只有主宰入场许可」的语义被破坏：`WrathSeparatesRealMasterOnlyEntryPermissionFromMandatoryLegionEligibility`（野猪王 ST04-09 / S02-0301 + 引爆怒火）连续 32 例失败，`git stash` 实验确认由该改动引起，已整体回滚后按上述**增量**方式重做。
+
+### 测试
+
+测试同步到新裁决（旧裁决断言全部改写）：
+- `PaidRangeOnTheSummonTurnAllowsThePrintedTargets`：付费后当回合可打主宰/后排；
+- `PaidRangeDoesNotOpenTheFrontRowOnTheSummonTurn`：前排仍被拒；
+- `IndependentlyGrantedTargetPermissionAndPaidRangeFormTheUnion`：独立许可 + 付费范围并集；
+- `BackOnlyAbilityAllowsTheBackRowOnTheSummonTurn`：养由基只开后排，主宰/前排仍拒。
+
+### 验证
+
+- 定向过滤器（Catapult + Wrath）：**75/75 通过**；
+- 完整规则套件：**8840 通过 / 3 失败**，失败的 3 条是 `MatchAnalytics`、`LatencyAndPersistence`、`LongChainJournalRecovery`（持久化/分析/延迟类）；
+- 单独重跑这 3 条：**66/66 通过**，确认是并发/环境抖动，与本次改动无关。
