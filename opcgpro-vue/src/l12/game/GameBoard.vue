@@ -1033,6 +1033,14 @@ async function showNextPublicReveal() {
     if (epoch === presentationEpoch) retirePublicReveal(ownerKey)
   }, duration)
 }
+// The same sentence can arrive from two events (e.g. a card added twice in one
+// resolution).  Collapse repeated lines at render time so the banner never shows the
+// identical line twice, whatever produced it.
+const publicRevealDisplayText = computed(() => {
+  const text = publicReveal.value?.text ?? ''
+  const seen = new Set<string>()
+  return text.split('\n').map(line => line.trim()).filter(line => line && !seen.has(line) && seen.add(line)).join('\n')
+})
 function publicRevealText(event: ActionEvent) {
   if (event.type === 'effect-result') return effectResultPresentationText(event, presentationCards(event)[0])
   const override = event.effectText?.trim()
@@ -1871,7 +1879,7 @@ function statusTexts(card: Card) {
                       :class="{ horizontal: isHorizontalCardType(entry.card.cardType), 'public-reveal-card-ready': publicRevealReadyInstanceIds.has(entry.card.instanceId), 'public-reveal-card-pending': !publicRevealReadyInstanceIds.has(entry.card.instanceId) }"
                       @load="markPublicRevealCardReady(entry.ownerKey, entry.card, $event)" />
                   </div>
-                  <strong class="l12-effect-body l12-effect-body--prominent">{{ publicReveal.text }}</strong>
+                  <strong class="l12-effect-body l12-effect-body--prominent">{{ publicRevealDisplayText }}</strong>
                 </div>
               </Transition>
               <Transition name="dice-reveal">
