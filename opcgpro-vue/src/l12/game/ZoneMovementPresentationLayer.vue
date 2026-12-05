@@ -1277,6 +1277,14 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
     const start = starts[index]!
     if (start.ghost && !draft.disasterReveal) createMovementHolder(draft, start.ghost)
   })
+  if (animDebugEnabled()) {
+    const holder = drafts[0]?.draft.holderWrapper
+    const rect = holder?.getBoundingClientRect()
+    recordAnimDebug('zone-claim', { holder: Boolean(holder), connected: holder?.isConnected ?? null,
+      parentId: holder?.parentElement?.id || holder?.parentElement?.tagName || null,
+      holderW: Math.round(rect?.width ?? 0), holderH: Math.round(rect?.height ?? 0),
+      holderOpacity: holder ? getComputedStyle(holder).opacity : null })
+  }
   try {
     await nextTick()
     if (generation !== viewportGeneration || preparation?.controller.signal.aborted) {
