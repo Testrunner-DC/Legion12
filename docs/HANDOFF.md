@@ -5098,3 +5098,35 @@
   2. 隔离构建缺少 `docs/l12/术语表.json` 导致前端门禁 ENOENT → 已加入 `verify-l12.ps1` 的隔离复制清单；
   3. 完整构建链暴露 5 个真实缺陷（无 DOM 抽取、TDZ、身份契约、桩依赖、`instanceof HTMLElement`）→ 已修并记录（见 BUILD-CHAIN-FIXES 条目）。
 - **验证规模**：平台测试 3270 项全过（15 分 1 秒）；前端 `dist` 与 `dist-testrun` 双构建通过；账本区间检查 51205f8 → fd73f06 通过（玩家条目 4 项、源码覆盖 53 个）。
+
+## 2026-12-05 战斗动画复验：暂停闸门已修复，另发现独立缺陷
+
+### 已部署
+
+测试服 `6200aec9`（正式服仍 `51205f89`）。本批在其之上叠加 6 个提交：`f37b3ecd` GM 面板 → `a870e575` 代行通道 → `c00a8dab` 直接下令 → `d331edfd` GM 通道 → `6200aec9` 引擎 playCard。
+
+### 已确证（测试服真实会话，非本地）
+
+| 项 | 证据 |
+| --- | --- |
+| 暂停闸门修复生效 | 结束回合后 `draw-flight` 最大高度 33px、`action-presentation` 61px；修复前同动作恒为 0 |
+| 提示弹窗才暂停 | 出牌触发 `l12-prompt-overlay`+`l12-fade-in` 时两层子元素为 0，点掉后释放 |
+| 沙盒 GM 链路可用 | `gmAction{addMorale/addCard/placeCard}` 均被接受（士气 1→2、手牌 12→13、场上 0→1） |
+| 沙盒代行可出牌 | `sandboxAction{actingPlayerIndex:1,playCard}` → 记录出现 `▶ 上方打出〈张飞〉` |
+| 沙盒按真实规则校验 | 依次拒绝：`预留复合效果费用后，活跃士气不足`、`只能在自己的主要阶段行动`、`阵地已被占用` |
+
+### 未解决缺陷（新增，需单独修）
+
+**现象**：一次真实出牌（记录已增长）之后，`.card-state-transition-layer` 与 `.zone-movement-presentation-layer` 在 2.8 秒 × 80ms 采样中**子元素始终为 0、高度 0**。
+
+**含义**：用户反馈的「登场/横置动画看不见」**不是暂停闸门导致的**（同版本下抽牌飞行与行动演出均正常）。缺陷位于这两层自身的事件消费或启动条件。
+
+**待查（两条，均无需发版）**：
+1. 在页面加载前用 CDP `Page.addScriptToEvaluateOnNewDocument` 注入 WebSocket 监听，读 `gameState.recentEvents[*].playerCardStateTransition / playerPublicPlacement`，判定「服务端没下发」还是「前端没消费」（本轮补丁打晚了接不到已建 socket，`msgCount:0`）；
+2. 让观战方成为行动方再观测一次，用以区分「只给本人播放」与「完全不播」。沙盒当前固定由对方为回合玩家，`setPhase{targetPlayer:0}` 不改变回合归属。
+
+### 下一轮的入口
+
+- 测试服沙盒可直接复现：`/testrun/sandbox` → 建立测试沙盒 → GM 面板；
+- GM 采样脚本要点：`pendingAction` 会吞掉 150ms 内的连续点击，命令间隔需 ≥600ms；`全部士气活跃` 比反复「追加活跃士气」可靠；
+- 格位占用会以 `阵地已被占用` 拒绝，换 `放置列` 即可。
