@@ -7,7 +7,6 @@ import type { ActionEvent, Card, PlayerView, Prompt } from '../types'
 import { acquireAuthoritativeCardVisibility, resolveAuthoritativeCardVisibilitySurface } from './authoritativeCardVisibility'
 import { snapshotDecodedAuthoritativeCardVisual } from './authoritativeCardVisualSnapshot'
 import { battlefieldImpactStrengthFromTroops, startBattlefieldImpact, type BattlefieldImpactRun } from './battlefieldImpactPresentation'
-import { animDebugEnabled, recordAnimDebug } from './animDebug'
 import { beginMovementTransactionBatch, claimFreshMovementEvents, claimMovementTransaction, collectKnownCardZones, collectPromptSourceZoneHints, createMovementClaimState, entryMovementTransactionKey, finalizeMovementTransactionBatch, isAuthoritativePublicFaceMovement, isCombatDefeatLeaveEvent, isMovementCardConcealed, isSupersededLeaveEvent, leaveMovementDestination, movementCardsForEvent, movementFactKey, movementTerminalTapped, persistentMasterMovementAnchorId, resetMovementClaimState, resolveMovementSourceZone, type MovementSourceEvidence, type VisualZone } from './visualTransitionProjection'
 import type { PreparedVisualOwner, PresentationReservation, PresentationSequenceCoordinator } from './presentationSequenceCoordinator'
 
@@ -933,8 +932,6 @@ function stampMovementLandingGeometry(movement: Movement) {
 }
 
 function showNext() {
-  if (animDebugEnabled()) recordAnimDebug('zone-claim', { showNext: true, active: Boolean(active.value),
-    paused: Boolean(props.paused), queue: queue.length })
   if (active.value || props.paused || queue.length === 0) return
   active.value = queue.shift() ?? null
   if (!active.value) return
@@ -1002,9 +999,6 @@ function showNext() {
       const source = movement.fromRect
       const target = movement.toRect
       const wrapper = movement.holderWrapper
-      if (animDebugEnabled()) recordAnimDebug('zone-claim', { hasWrapper: Boolean(wrapper),
-        hasVisualOwner: Boolean(movement.visualOwner), preparedFace: Boolean(movement.preparedFaceGhost),
-        fromW: Math.round(movement.fromRect?.width ?? 0), toW: Math.round(movement.toRect?.width ?? 0) })
       if (!wrapper || !movement.visualOwner) { finish(); return }
       stampMovementLandingGeometry(movement)
       if (movement.preparedFaceGhost) {
@@ -1014,9 +1008,7 @@ function showNext() {
       activeGhostWrapper = wrapper
       void waitForDecodedMovementFace(wrapper).then(decoded => {
         if (!ownsActivePresentation()) return
-        if (animDebugEnabled()) recordAnimDebug('zone-claim', { decoded: Boolean(decoded) })
         if (!decoded || !coverDestination()) {
-          if (animDebugEnabled()) recordAnimDebug('zone-claim', { finishedEarly: 'decode-or-cover' })
           finish()
           return
         }
@@ -1146,17 +1138,9 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
     reset()
     return
   }
-  if (animDebugEnabled()) recordAnimDebug('zone', { revision, sync: synchronizing,
-    zoneRevision: movementClaims.zoneRevision, zoneInitialized: movementClaims.zoneInitialized,
-    events: props.events.length, lastSequence: movementClaims.lastSequence })
   // This advances the cursor synchronously, before the first await below. A
   // rapid next snapshot therefore cannot reclaim events still being prepared.
   const fresh = claimFreshMovementEvents(props.events, movementClaims)
-  if (animDebugEnabled()) {
-    const last = props.events[props.events.length - 1]
-    recordAnimDebug('zone-claim', { fresh: fresh.length, lastType: last?.type ?? null,
-      lastCards: last?.cards?.length ?? 0, batch: true })
-  }
   const authoritativeZones = collectKnownCardZones(props.players)
   const transactionBatch = beginMovementTransactionBatch(movementClaims, revision, authoritativeZones)
   const drafts: Array<{ event: ActionEvent; cardIndex: number; draft: Movement }> = []
@@ -1193,8 +1177,6 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
     }
   }
   if (transactionBatch) finalizeMovementTransactionBatch(movementClaims, transactionBatch, authoritativeZones)
-  if (animDebugEnabled()) recordAnimDebug('zone-claim', { drafts: drafts.length, fresh: fresh.length,
-    paused: Boolean(props.paused), hasBatch: Boolean(transactionBatch) })
   const reservations = drafts.map(({ event, draft }) => {
     const visualKey = draft.card?.instanceId
     const reservation = props.sequenceCoordinator.reserve(event.sequence, 20, {
@@ -1209,8 +1191,6 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
     return reservation
   })
   reservationCount.value += reservations.length
-  if (animDebugEnabled()) recordAnimDebug('zone-claim', { reservations: reservations.length,
-    reservationCount: reservationCount.value })
   const hasMovement = drafts.length > 0
   const generation = viewportGeneration
   const preparation = hasMovement ? beginPreparationBatch(generation) : null
@@ -1270,21 +1250,10 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
   // Write phase. The holder is the only DOM mutation of this block, and it is a
   // fixed-position overlay appended to the landscape teleport host, so appending
   // it cannot move any element whose geometry the read phase above captured.
-  if (animDebugEnabled()) recordAnimDebug('zone-claim', { startsTotal: starts.length,
-    startsNonNull: starts.filter(Boolean).length, ghosts: starts.filter(start => start?.ghost).length,
-    genericBack: starts.filter(start => start?.genericBack).length })
   drafts.forEach(({ draft }, index) => {
     const start = starts[index]!
     if (start.ghost && !draft.disasterReveal) createMovementHolder(draft, start.ghost)
   })
-  if (animDebugEnabled()) {
-    const holder = drafts[0]?.draft.holderWrapper
-    const rect = holder?.getBoundingClientRect()
-    recordAnimDebug('zone-claim', { holder: Boolean(holder), connected: holder?.isConnected ?? null,
-      parentId: holder?.parentElement?.id || holder?.parentElement?.tagName || null,
-      holderW: Math.round(rect?.width ?? 0), holderH: Math.round(rect?.height ?? 0),
-      holderOpacity: holder ? getComputedStyle(holder).opacity : null })
-  }
   try {
     await nextTick()
     if (generation !== viewportGeneration || preparation?.controller.signal.aborted) {
@@ -1315,7 +1284,6 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
         if (!preparedImageUrls.has(key) && !warming.has(key))
           warming.set(key, prepareMovementImage(movement.card, preparation.controller.signal))
       }
-      if (animDebugEnabled()) recordAnimDebug('zone-claim', { warming: warming.size })
       if (warming.size) {
         await Promise.all(warming.values())
         if (generation !== viewportGeneration || preparation.controller.signal.aborted) {
