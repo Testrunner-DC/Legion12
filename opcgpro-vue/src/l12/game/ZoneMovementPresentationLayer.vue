@@ -933,6 +933,8 @@ function stampMovementLandingGeometry(movement: Movement) {
 }
 
 function showNext() {
+  if (animDebugEnabled()) recordAnimDebug('zone-claim', { showNext: true, active: Boolean(active.value),
+    paused: Boolean(props.paused), queue: queue.length })
   if (active.value || props.paused || queue.length === 0) return
   active.value = queue.shift() ?? null
   if (!active.value) return
@@ -1202,6 +1204,8 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
     return reservation
   })
   reservationCount.value += reservations.length
+  if (animDebugEnabled()) recordAnimDebug('zone-claim', { reservations: reservations.length,
+    reservationCount: reservationCount.value })
   const hasMovement = drafts.length > 0
   const generation = viewportGeneration
   const preparation = hasMovement ? beginPreparationBatch(generation) : null
