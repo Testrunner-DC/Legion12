@@ -3,7 +3,7 @@ import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
 import BattleDockPortal from './BattleDockPortal.vue'
 import BattleOverlayPortal from './BattleOverlayPortal.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { gmAction, refereeGmAction, l12State } from '@/l12/net'
+import { gmAction, refereeGmAction, sandboxAction, l12State } from '@/l12/net'
 import { platformRequest, platformState } from '../platform'
 import type { Card, GameState } from '@/l12/types'
 import SingleCardPicker, { type SingleCardPickerItem } from '../SingleCardPicker.vue'
@@ -91,8 +91,14 @@ function moveHandCard() { if (selectedHandCard.value) run('moveHandCard', { card
 function playHandCard() {
   const card = selectedHandCard.value
   if (!card) return
+  // A sandbox action reaches the engine command switch, which only knows player commands, so
+  // placing a legion from hand must use playCard there instead of the GM-only playHandCard.
+  if (props.sandboxMode) {
+    sandboxAction(targetPlayer.value, { type: 'playCard', cardInstanceId: card.instanceId, row: placementRow.value, slot: placementSlot.value })
+    return
+  }
   if (card.cardType === 'legion') {
-    if (props.refereeMode || props.sandboxMode) { run('playHandCard', { cardInstanceId: card.instanceId, row: placementRow.value, slot: placementSlot.value, triggerEffects: triggerEffects.value }); return }
+    if (props.refereeMode) { run('playHandCard', { cardInstanceId: card.instanceId, row: placementRow.value, slot: placementSlot.value, triggerEffects: triggerEffects.value }); return }
     emit('armPlacement', { type: 'playHandCard', targetPlayer: targetPlayer.value, cardInstanceId: card.instanceId, cardName: card.name, cardType: card.cardType, triggerEffects: triggerEffects.value })
     open.value = false
     return
