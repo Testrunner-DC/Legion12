@@ -3,7 +3,7 @@ import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
 import BattleDockPortal from './BattleDockPortal.vue'
 import BattleOverlayPortal from './BattleOverlayPortal.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { gmAction, refereeGmAction, sandboxAction, l12State } from '@/l12/net'
+import { gmAction, refereeGmAction, l12State } from '@/l12/net'
 import { platformRequest, platformState } from '../platform'
 import type { Card, GameState } from '@/l12/types'
 import SingleCardPicker, { type SingleCardPickerItem } from '../SingleCardPicker.vue'
@@ -68,12 +68,10 @@ watch(() => props.game.disasterValue, value => { disaster.value = value })
 
 function run(type: string, extra: Record<string, unknown> = {}) {
   const command = { type, targetPlayer: targetPlayer.value, ...extra }
-  if (props.sandboxMode) {
-    // The sandbox accepts commands for either side from its creator; the acting player is
-    // the selected target player, so the panel can drive both seats.
-    sandboxAction(targetPlayer.value, command)
-    return
-  }
+  // A sandbox action is dispatched by the engine command switch, which only knows player
+  // commands (playCard/attack/...).  GM commands such as addCard/placeCard live in the GM
+  // handler, which authorises through the same CanControlSandbox flag the sandbox creator
+  // already holds - so the panel keeps using gmAction there as well.
   if (props.refereeMode) refereeGmAction({ ...command, refereeReason: props.refereeReason })
   else gmAction(command)
 }
