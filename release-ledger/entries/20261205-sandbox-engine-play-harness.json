@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "20261205-sandbox-engine-play-harness",
+  "date": "2026-12-05",
+  "audience": "internal",
+  "title": "沙盒新增「按引擎规则出牌」测试命令",
+  "changes": [
+    {
+      "category": "internal",
+      "reason": "单人测试沙盒需要一个走真实出牌管线的命令，才能验证战斗演出（登场位移、转横置等）。其余 GM 命令直接改状态，不产生演出事件，无法用于动画验收。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12GmCommands.cs"
+      ]
+    }
+  ]
+}
