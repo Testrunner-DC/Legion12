@@ -1186,6 +1186,8 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
     }
   }
   if (transactionBatch) finalizeMovementTransactionBatch(movementClaims, transactionBatch, authoritativeZones)
+  if (animDebugEnabled()) recordAnimDebug('zone-claim', { drafts: drafts.length, fresh: fresh.length,
+    paused: Boolean(props.paused), hasBatch: Boolean(transactionBatch) })
   const reservations = drafts.map(({ event, draft }) => {
     const visualKey = draft.card?.instanceId
     const reservation = props.sequenceCoordinator.reserve(event.sequence, 20, {
