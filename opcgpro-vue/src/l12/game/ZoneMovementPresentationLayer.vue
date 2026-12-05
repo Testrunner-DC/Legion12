@@ -1002,6 +1002,9 @@ function showNext() {
       const source = movement.fromRect
       const target = movement.toRect
       const wrapper = movement.holderWrapper
+      if (animDebugEnabled()) recordAnimDebug('zone-claim', { hasWrapper: Boolean(wrapper),
+        hasVisualOwner: Boolean(movement.visualOwner), preparedFace: Boolean(movement.preparedFaceGhost),
+        fromW: Math.round(movement.fromRect?.width ?? 0), toW: Math.round(movement.toRect?.width ?? 0) })
       if (!wrapper || !movement.visualOwner) { finish(); return }
       stampMovementLandingGeometry(movement)
       if (movement.preparedFaceGhost) {
@@ -1011,7 +1014,9 @@ function showNext() {
       activeGhostWrapper = wrapper
       void waitForDecodedMovementFace(wrapper).then(decoded => {
         if (!ownsActivePresentation()) return
+        if (animDebugEnabled()) recordAnimDebug('zone-claim', { decoded: Boolean(decoded) })
         if (!decoded || !coverDestination()) {
+          if (animDebugEnabled()) recordAnimDebug('zone-claim', { finishedEarly: 'decode-or-cover' })
           finish()
           return
         }
