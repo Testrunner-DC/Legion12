@@ -3,7 +3,7 @@ import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
 import BattleDockPortal from './BattleDockPortal.vue'
 import BattleOverlayPortal from './BattleOverlayPortal.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { gmAction, refereeGmAction, sandboxAction, l12State } from '@/l12/net'
+import { gmAction, refereeGmAction, l12State } from '@/l12/net'
 import { platformRequest, platformState } from '../platform'
 import type { Card, GameState } from '@/l12/types'
 import SingleCardPicker, { type SingleCardPickerItem } from '../SingleCardPicker.vue'
@@ -91,10 +91,11 @@ function moveHandCard() { if (selectedHandCard.value) run('moveHandCard', { card
 function playHandCard() {
   const card = selectedHandCard.value
   if (!card) return
-  // A sandbox action reaches the engine command switch, which only knows player commands, so
-  // placing a legion from hand must use playCard there instead of the GM-only playHandCard.
+  // A sandbox action reaches the engine command switch, which only knows player commands and
+  // therefore re-validates cost - so the GM "ignore cost" button must stay on the GM channel
+  // (gmAction), whose handler is the one that actually bypasses payment.
   if (props.sandboxMode) {
-    sandboxAction(targetPlayer.value, { type: 'playCard', cardInstanceId: card.instanceId, row: placementRow.value, slot: placementSlot.value })
+    run('playHandCard', { cardInstanceId: card.instanceId, row: placementRow.value, slot: placementSlot.value, triggerEffects: triggerEffects.value })
     return
   }
   if (card.cardType === 'legion') {
