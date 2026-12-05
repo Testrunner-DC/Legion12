@@ -82,7 +82,7 @@ function placeCard() {
   const card = selectedCatalogCard.value
   if (!card) return
   if (card.cardType === 'legion') {
-    if (props.refereeMode) { run('placeCard', { cardId: card.id, row: placementRow.value, slot: placementSlot.value, triggerEffects: triggerEffects.value }); return }
+    if (props.refereeMode || props.sandboxMode) { run('placeCard', { cardId: card.id, row: placementRow.value, slot: placementSlot.value, triggerEffects: triggerEffects.value }); return }
     emit('armPlacement', { type: 'placeCard', targetPlayer: targetPlayer.value, cardId: card.id, cardName: card.nameZh, cardType: card.cardType, triggerEffects: triggerEffects.value })
     open.value = false
     return
@@ -94,7 +94,7 @@ function playHandCard() {
   const card = selectedHandCard.value
   if (!card) return
   if (card.cardType === 'legion') {
-    if (props.refereeMode) { run('playHandCard', { cardInstanceId: card.instanceId, row: placementRow.value, slot: placementSlot.value, triggerEffects: triggerEffects.value }); return }
+    if (props.refereeMode || props.sandboxMode) { run('playHandCard', { cardInstanceId: card.instanceId, row: placementRow.value, slot: placementSlot.value, triggerEffects: triggerEffects.value }); return }
     emit('armPlacement', { type: 'playHandCard', targetPlayer: targetPlayer.value, cardInstanceId: card.instanceId, cardName: card.name, cardType: card.cardType, triggerEffects: triggerEffects.value })
     open.value = false
     return
@@ -167,7 +167,7 @@ onBeforeUnmount(() => { stopRecordExport(); window.removeEventListener('keydown'
     <fieldset class="gm-commands" :disabled="refereeMode && (!l12State.rankedClock?.paused || !refereeReason.trim() || l12State.pendingAction)">
 
     <div class="target-tabs"><button :class="{ active: targetMode === 'self' }" @click="targetMode = 'self'">{{ refereeMode ? '玩家 A' : '我方' }}</button><button :class="{ active: targetMode === 'opponent' }" @click="targetMode = 'opponent'">{{ refereeMode ? '玩家 B' : '对方' }}</button></div>
-    <section v-if="refereeMode"><h3>军团放置格位</h3><div class="two"><select v-model.number="placementRow" aria-label="放置排"><option :value="0">前排</option><option :value="1">后排</option></select><select v-model.number="placementSlot" aria-label="放置列"><option :value="0">左格</option><option :value="1">中格</option><option :value="2">右格</option></select></div></section>
+    <section v-if="refereeMode || sandboxMode"><h3>军团放置格位</h3><div class="two"><select v-model.number="placementRow" aria-label="放置排"><option :value="0">前排</option><option :value="1">后排</option></select><select v-model.number="placementSlot" aria-label="放置列"><option :value="0">左格</option><option :value="1">中格</option><option :value="2">右格</option></select></div></section>
 
     <section><h3>主宰、天灾与阶段</h3><div class="number-row"><input v-model.number="life" type="number" min="0" max="99"/><button @click="run('setLife', { value: life })">设置主宰血量</button></div><div class="number-row"><input v-model.number="disaster" type="number" min="0" max="99"/><button :disabled="game.disasterMode === 'none'" @click="run('setDisaster', { value: disaster })">设置天灾值</button></div><button class="wide" :disabled="game.disasterMode === 'none'" @click="run('triggerDisaster')">立即触发下一张天灾</button><select v-model="phase"><option value="Disaster">触发天灾</option><option value="Reset">重置阶段</option><option value="Draw">抽牌阶段</option><option value="Morale">士气阶段</option><option value="Main">主要阶段</option><option value="End">结束阶段</option></select><button class="primary wide" @click="run('setPhase', { phase })">将该方设为回合玩家并跳转</button><button class="wide" @click="run('nextPhase')">进入下一阶段</button></section>
 
