@@ -10823,3 +10823,34 @@ check:ui-contracts（84 项）不等于 npm run build（后者跑更长的契约
 ### 验证
 
 完整 `npm run build`（契约链 + 双前端构建）通过；`vue-tsc -b`=0。
+
+## OPENING-TIMER-20261205｜开局效果统一计时（用户裁定）
+
+### 裁定
+
+用户 2026-12-05：其他同类的开局效果也要有计时，按「选择天灾」为标准增加。
+
+### 现状（改前）
+
+- 计时只在排位/锦标赛启用（`L12RankedClock.cs:60` 对休闲/好友/沙盒直接把 RankedClock 置空）；
+- 开局计时只覆盖 setup-initiative、Mulligan、以及 setup-ban/public-confirm/first-pick/second-pick（`L12PromptsAndSetup.cs:1755`）；
+- setup-trial-order（安格斯等安排试炼顺序）与 setup-s2-*（索尔之锤、安德华拉诺特等开局可选效果）不在名单内，因此可以无限期停留，房间无法推进。
+
+### 改动
+
+`L12PromptsAndSetup.cs`：
+
+1. `HasTimedRankedSetupDecision`：DisasterPreparation 分支新增 setup-trial-order 与所有 setup-s2-*（这两类提示本就发生在该阶段，因此直接沿用 DisasterDecisionSeconds，即「选择天灾」标准，无需新增配置项）；
+2. `TryCreateRankedSetupTimeoutCommand`：补两条超时默认动作——setup-trial-order 以玩家已看到的顺序提交全部试炼（不重排）；setup-s2-* 选择 no（不发动开局可选效果）。
+
+`SetupDecisionLimit` 无需改动：DisasterPreparation 已返回 DisasterDecisionSeconds。
+
+### 玩家可见性
+
+试炼顺序提示本身 isPrivate，对手看不到具体顺序，只能看到状态文案「正在安排试炼顺序」与「等待对方操作」；加入计时后，行动方在排位/锦标赛里会看到该决策的倒计时（RankedClock.operationRemainingMs + acting）。
+
+### 回归
+
+新增 `TwelveLegions.Tests/RankedSetupOpeningTimerTests.cs`：试炼顺序进入计时集合且超时按原顺序提交；setup-s2-* 超时按「不发动」提交；非准备阶段不进入计时集合。
+
+定向 3/3 通过；完整规则套件 8844 通过 / 2 失败（MatchAnalyticsTests、LongChainJournalRecoveryTests），该两条单独重跑 35/35 通过，属并发/环境抖动。

@@ -1761,8 +1761,13 @@ public sealed partial class L12GameEngine
         if (State.Phase == L12Phase.Mulligan)
             return !State.Players[playerIndex].MulliganDone;
         if (State.Phase != L12Phase.DisasterPreparation) return false;
+        // User ruling 2026-12-05: every opening decision is timed with the 选择天灾 standard
+        // (DisasterDecisionSeconds). Trial ordering and the optional S2 opening effects run in
+        // this same phase, so they share that budget instead of waiting forever.
         return State.PendingPrompts.Any(prompt => prompt.PlayerIndex == playerIndex
-            && prompt.Continuation is "setup-ban" or "setup-public-confirm" or "setup-first-pick" or "setup-second-pick");
+            && (prompt.Continuation is "setup-ban" or "setup-public-confirm"
+                    or "setup-first-pick" or "setup-second-pick" or "setup-trial-order"
+                || prompt.Continuation.StartsWith("setup-s2-", StringComparison.Ordinal)));
     }
 
     internal bool TryCreateRankedSetupTimeoutCommand(int playerIndex, out L12Command command)
@@ -1795,10 +1800,30 @@ public sealed partial class L12GameEngine
 
         var prompt = State.PendingPrompts
             .Where(candidate => candidate.PlayerIndex == playerIndex
-                && candidate.Continuation is "setup-ban" or "setup-public-confirm" or "setup-first-pick" or "setup-second-pick")
+                && (candidate.Continuation is "setup-ban" or "setup-public-confirm"
+                        or "setup-first-pick" or "setup-second-pick" or "setup-trial-order"
+                    || candidate.Continuation.StartsWith("setup-s2-", StringComparison.Ordinal)))
             .OrderBy(candidate => candidate.PromptId, StringComparer.Ordinal)
             .FirstOrDefault();
         if (prompt is null) return false;
+        if (prompt.Continuation == "setup-trial-order")
+        {
+            // Keep exactly the order the player was already shown; every trial is selected once.
+            command = new L12Command("resolvePrompt", CardInstanceIds: [.. prompt.ValidChoices],
+                PromptId: prompt.PromptId, Destination: RankedSetupTimeoutDestination);
+            return true;
+        }
+        if (prompt.Continuation.StartsWith("setup-s2-", StringComparison.Ordinal))
+        {
+            // Optional opening effects default to "不发动": the opening state stays as it would
+            // be without the effect, which is the least surprising timeout outcome.
+            var decline = prompt.ValidChoices.FirstOrDefault(choice =>
+                string.Equals(choice, "no", StringComparison.OrdinalIgnoreCase));
+            if (decline is null) return false;
+            command = new L12Command("resolvePrompt", CardInstanceIds: [decline],
+                PromptId: prompt.PromptId, Destination: RankedSetupTimeoutDestination);
+            return true;
+        }
         if (prompt.Continuation == "setup-public-confirm")
         {
             // A public-information acknowledgement chooses no cards. Keep it on the same
