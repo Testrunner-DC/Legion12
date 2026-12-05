@@ -453,7 +453,13 @@ watch(() => [props.revision, props.synchronizing, collectVisualFieldState(props.
   }
   if (animDebugEnabled()) recordAnimDebug('state', { revision, sync: synchronizing,
     claimRevision: stateClaims.revision, events: props.events.length, lastEventSequence: stateClaims.lastEventSequence })
-  for (const change of claimCardStateTransitions(stateClaims, revision, next, props.events)) {
+  const claimed = claimCardStateTransitions(stateClaims, revision, next, props.events)
+  if (animDebugEnabled()) {
+    const last = props.events[props.events.length - 1]
+    recordAnimDebug('state-claim', { claimed: claimed.length, lastType: last?.type ?? null,
+      lastCards: last?.cards?.length ?? 0 })
+  }
+  for (const change of claimed) {
     const instanceId = change.instanceId
     const transitionKey = `${props.matchId}:${change.transactionKey}`
     if (active.value?.key === transitionKey || starting?.key === transitionKey

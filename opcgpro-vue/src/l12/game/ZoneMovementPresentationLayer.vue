@@ -1145,6 +1145,11 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
   // This advances the cursor synchronously, before the first await below. A
   // rapid next snapshot therefore cannot reclaim events still being prepared.
   const fresh = claimFreshMovementEvents(props.events, movementClaims)
+  if (animDebugEnabled()) {
+    const last = props.events[props.events.length - 1]
+    recordAnimDebug('zone-claim', { fresh: fresh.length, lastType: last?.type ?? null,
+      lastCards: last?.cards?.length ?? 0, batch: true })
+  }
   const authoritativeZones = collectKnownCardZones(props.players)
   const transactionBatch = beginMovementTransactionBatch(movementClaims, revision, authoritativeZones)
   const drafts: Array<{ event: ActionEvent; cardIndex: number; draft: Movement }> = []

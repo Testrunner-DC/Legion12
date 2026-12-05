@@ -6,7 +6,7 @@ export function animDebugEnabled() {
   try { return new URLSearchParams(window.location.search).has('animdebug') } catch { return false }
 }
 
-export function recordAnimDebug(layer: 'state' | 'zone', detail: Record<string, unknown>) {
+export function recordAnimDebug(layer: 'state' | 'zone' | 'state-claim' | 'zone-claim', detail: Record<string, unknown>) {
   const target = window as unknown as { __l12anim?: Array<Record<string, unknown>> }
   target.__l12anim = target.__l12anim ?? []
   target.__l12anim.push({ layer, at: Date.now() % 1_000_000, ...detail })
