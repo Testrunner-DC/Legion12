@@ -64,6 +64,7 @@ public sealed partial class L12GameEngine
             "placeCard" => GmPlaceCard(command),
             "moveHandCard" => GmMoveHandCard(command),
             "playHandCard" => GmPlayHandCard(command),
+            "enginePlayCard" => GmEnginePlayCard(command),
             "destroyCard" => GmDestroyCard(command),
             "returnCardToHand" => GmReturnCardToHand(command),
             "resetCardEffects" => GmResetCardEffects(command),
@@ -140,6 +141,20 @@ public sealed partial class L12GameEngine
         var card = player.Hand.FirstOrDefault(item => item.InstanceId == command.CardInstanceId);
         if (card is null) return CommandResult.Reject("目标卡牌不在该玩家手牌中");
         return GmPlaceCardInstance(command, card, removeFromHand: true);
+    }
+
+    // Sandbox harness only: run a hand card through the real play pipeline (events, revision,
+    // presentation facts) instead of mutating state like the other GM commands. Without this a
+    // sandbox cannot exercise the animation layers at all.
+    private CommandResult GmEnginePlayCard(L12GmCommand command)
+    {
+        if (command.CardInstanceId is not { Length: > 0 } instanceId)
+            return CommandResult.Reject("需要指定要打出的手牌");
+        var player = State.Players[command.TargetPlayer];
+        if (player.Hand.All(card => card.InstanceId != instanceId))
+            return CommandResult.Reject("目标卡牌不在该玩家手牌中");
+        return PlayCard(command.TargetPlayer,
+            new L12Command("playCard", CardInstanceId: instanceId, Row: command.Row, Slot: command.Slot));
     }
 
     private CommandResult GmMoveHandCard(L12GmCommand command)

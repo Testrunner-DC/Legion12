@@ -88,6 +88,13 @@ function placeCard() {
   run('placeCard', { cardId: card.id, triggerEffects: triggerEffects.value })
 }
 function moveHandCard() { if (selectedHandCard.value) run('moveHandCard', { cardInstanceId: selectedHandCard.value.instanceId, destination: handDestination.value }) }
+// Runs through the real play pipeline so the animation layers have something to present; the
+// other GM commands mutate state directly and therefore animate nothing.
+function enginePlayHandCard() {
+  const card = selectedHandCard.value
+  if (!card) return
+  run('enginePlayCard', { cardInstanceId: card.instanceId, row: placementRow.value, slot: placementSlot.value })
+}
 function playHandCard() {
   const card = selectedHandCard.value
   if (!card) return
@@ -180,7 +187,7 @@ onBeforeUnmount(() => { stopRecordExport(); window.removeEventListener('keydown'
 
     <section><h3>无视费用打出</h3><label class="check"><input v-model="triggerEffects" type="checkbox"/>执行登场时/战术效果</label><button class="primary" :disabled="!selectedCatalogCard" @click="placeCard">打出所选卡片</button></section>
 
-    <section><h3>{{ targetMode === 'self' ? '我方' : '对方' }}手牌</h3><div v-horizontal-scroll-arrows="'管理手牌'" class="gm-hand"><button v-for="card in targetHand" :key="card.instanceId" :class="{ active: selectedHandInstanceId === card.instanceId }" @click="selectedHandInstanceId = card.instanceId"><CardImage :card-id="card.cardId" :legacy-url="card.imageUrl" :alt="card.name" intent="thumb"/><span>{{ card.name }}</span></button><p v-if="!targetHand.length">该方没有手牌</p></div><select v-model="handDestination"><option value="graveyard">置入墓地</option><option value="library-top">置于牌库顶部</option><option value="library-bottom">置于牌库底部</option><option value="removed">移出游戏</option></select><button :disabled="!selectedHandCard" @click="moveHandCard">移动所选手牌</button><button class="primary" :disabled="!selectedHandCard" @click="playHandCard">无视费用打出所选手牌</button></section>
+    <section><h3>{{ targetMode === 'self' ? '我方' : '对方' }}手牌</h3><div v-horizontal-scroll-arrows="'管理手牌'" class="gm-hand"><button v-for="card in targetHand" :key="card.instanceId" :class="{ active: selectedHandInstanceId === card.instanceId }" @click="selectedHandInstanceId = card.instanceId"><CardImage :card-id="card.cardId" :legacy-url="card.imageUrl" :alt="card.name" intent="thumb"/><span>{{ card.name }}</span></button><p v-if="!targetHand.length">该方没有手牌</p></div><select v-model="handDestination"><option value="graveyard">置入墓地</option><option value="library-top">置于牌库顶部</option><option value="library-bottom">置于牌库底部</option><option value="removed">移出游戏</option></select><button :disabled="!selectedHandCard" @click="moveHandCard">移动所选手牌</button><button class="primary" :disabled="!selectedHandCard" @click="playHandCard">无视费用打出所选手牌</button><button :disabled="!selectedHandCard" @click="enginePlayHandCard">按引擎规则出牌</button></section>
 
     <section><h3>场上卡牌</h3><select v-model="selectedInstanceId"><option value="">选择目标卡牌</option><option v-for="card in publicCards" :key="card.instanceId" :value="card.instanceId">{{ card.name }} · {{ card.instanceId }}</option></select><div class="two"><button :disabled="!selectedInstanceId" @click="run('setCardState', { cardInstanceId: selectedInstanceId, destination: 'ready' })">活跃</button><button :disabled="!selectedInstanceId" @click="run('setCardState', { cardInstanceId: selectedInstanceId, destination: 'rested' })">休整</button><button :disabled="!selectedInstanceId" @click="run('returnCardToHand', { cardInstanceId: selectedInstanceId })">返回手牌</button><button :disabled="!selectedInstanceId" @click="run('resetCardEffects', { cardInstanceId: selectedInstanceId })">重置效果</button><button class="danger" :disabled="!selectedInstanceId" @click="run('destroyCard', { cardInstanceId: selectedInstanceId })">击杀/弃置</button></div><div class="two"><button @click="run('readyAll')">全场活跃</button><button @click="run('restAll')">全场休整</button></div><button class="danger wide" @click="run('destroyAll')">击杀该方全部军团</button></section>
 
