@@ -1534,7 +1534,11 @@ export function gameAction(command: Record<string, unknown>) {
 }
 
 export function sandboxAction(actingPlayerIndex: number, command: Record<string, unknown>) {
-  if (!l12State.gmEnabled || l12State.pendingAction) return
+  // The sandbox creator's authoritative permission is CanControlSandbox on the server, which
+  // also drives room.sandbox; the client mirror gmEnabled can lag behind, and without this
+  // branch a creator could open the panel but never send anything.
+  const sandboxRoom = l12State.room?.sandbox === true
+  if ((!l12State.gmEnabled && !sandboxRoom) || l12State.pendingAction) return
   l12State.pendingAction = true
   pendingActionEnvelope = {
     type: 'sandboxAction', requestId: createActionRequestId(), actingPlayerIndex, command,
