@@ -1261,6 +1261,9 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
   // Write phase. The holder is the only DOM mutation of this block, and it is a
   // fixed-position overlay appended to the landscape teleport host, so appending
   // it cannot move any element whose geometry the read phase above captured.
+  if (animDebugEnabled()) recordAnimDebug('zone-claim', { startsTotal: starts.length,
+    startsNonNull: starts.filter(Boolean).length, ghosts: starts.filter(start => start?.ghost).length,
+    genericBack: starts.filter(start => start?.genericBack).length })
   drafts.forEach(({ draft }, index) => {
     const start = starts[index]!
     if (start.ghost && !draft.disasterReveal) createMovementHolder(draft, start.ghost)
@@ -1295,6 +1298,7 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
         if (!preparedImageUrls.has(key) && !warming.has(key))
           warming.set(key, prepareMovementImage(movement.card, preparation.controller.signal))
       }
+      if (animDebugEnabled()) recordAnimDebug('zone-claim', { warming: warming.size })
       if (warming.size) {
         await Promise.all(warming.values())
         if (generation !== viewportGeneration || preparation.controller.signal.aborted) {
