@@ -7,6 +7,7 @@ import type { ActionEvent, Card, PlayerView, Prompt } from '../types'
 import { acquireAuthoritativeCardVisibility, resolveAuthoritativeCardVisibilitySurface } from './authoritativeCardVisibility'
 import { snapshotDecodedAuthoritativeCardVisual } from './authoritativeCardVisualSnapshot'
 import { battlefieldImpactStrengthFromTroops, startBattlefieldImpact, type BattlefieldImpactRun } from './battlefieldImpactPresentation'
+import { animDebugEnabled, recordAnimDebug } from './animDebug'
 import { beginMovementTransactionBatch, claimFreshMovementEvents, claimMovementTransaction, collectKnownCardZones, collectPromptSourceZoneHints, createMovementClaimState, entryMovementTransactionKey, finalizeMovementTransactionBatch, isAuthoritativePublicFaceMovement, isCombatDefeatLeaveEvent, isMovementCardConcealed, isSupersededLeaveEvent, leaveMovementDestination, movementCardsForEvent, movementFactKey, movementTerminalTapped, persistentMasterMovementAnchorId, resetMovementClaimState, resolveMovementSourceZone, type MovementSourceEvidence, type VisualZone } from './visualTransitionProjection'
 import type { PreparedVisualOwner, PresentationReservation, PresentationSequenceCoordinator } from './presentationSequenceCoordinator'
 
@@ -1138,6 +1139,9 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
     reset()
     return
   }
+  if (animDebugEnabled()) recordAnimDebug('zone', { revision, sync: synchronizing,
+    zoneRevision: movementClaims.zoneRevision, zoneInitialized: movementClaims.zoneInitialized,
+    events: props.events.length, lastSequence: movementClaims.lastSequence })
   // This advances the cursor synchronously, before the first await below. A
   // rapid next snapshot therefore cannot reclaim events still being prepared.
   const fresh = claimFreshMovementEvents(props.events, movementClaims)

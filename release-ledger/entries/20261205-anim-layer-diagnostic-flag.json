@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "20261205-anim-layer-diagnostic-flag",
+  "date": "2026-12-05",
+  "audience": "internal",
+  "reason": "战斗演出层（登场位移、转横置）在测试服对真实出牌无任何反应。为定位是 revision/sequence 门未推进还是事件未产生，临时加入仅在 ?animdebug=1 下生效的内存埋点；生产访问不带该参数时不记录任何数据。",
+  "paths": [
+    "opcgpro-vue/src/l12/game/animDebug.ts",
+    "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue",
+    "opcgpro-vue/src/l12/game/CardStateTransitionLayer.vue"
+  ]
+}
