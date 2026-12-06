@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "20261205-battle-effect-layering",
+  "date": "2026-12-05",
+  "audience": "players",
+  "title": "修复战斗演出被界面遮盖、横置过渡过短",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "抽牌飞行、卡牌从来源飞到场上、活跃与休整之间翻转等演出重新可见：此前这些浮层被战斗界面盖住，动画实际在播但玩家看不到；现在演出层显示在棋盘之上。同时活跃／休整的翻转过渡由 0.16 秒延长到 0.28 秒，能看清卡牌转过去的过程。",
+      "paths": [
+        "opcgpro-vue/src/App.vue",
+        "opcgpro-vue/src/style.css"
+      ]
+    }
+  ]
+}
