@@ -979,9 +979,6 @@ public sealed record L12ActionEvent(
     public string? EffectBranchLabel { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? EffectResultStatus { get; init; }
-    /// <summary>该事件所属玩家操作的意图事件序号；本身即意图事件时指向自身。玩家战报按此字段折叠成"一行一操作"。</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public long? CauseSequence { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? OriginZone { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
