@@ -804,13 +804,15 @@ const contracts = [
     && l12Net.includes("l12State.spectating && message.message === '观战者不能执行对局操作'")
     && l12Net.includes('if (l12State.spectating || l12State.pendingAction) return'), '好友邀请必须是右下角无背板可最小化通知，发起方按服务端返回的精确邀请编号撤回，接收方只按匹配邀请撤销；观战端不得发送对局命令或重复显示权限提示'],
   [battleLog.includes("'disaster-banned': '天灾禁选'") && battleLog.includes("mulligan: '调度'")
-    && battleLog.includes("'match-created'") && battleLog.includes("'mulligan-start'") && battleLog.includes('onlyZeroChange')
-    && battleLog.includes('meaningfulFailure') && battleLog.includes('compoundOutcome') && battleLog.includes('compactDraw') && battleLog.includes('compactMove')
+    && battleLog.includes("'match-created'") && battleLog.includes("'mulligan-start'") && battleLog.includes('internalOnly')
+    && !battleLog.includes('onlyZeroChange') && !battleLog.includes('meaningfulFailure')
+    && !battleLog.includes('compactDraw') && !battleLog.includes('compactMove')
     && !battleLog.includes('pendingDraw') && !battleLog.includes('faction-effect-summary') && !battleLog.includes('isGaotianyuan')
     && battleLog.includes('redactHiddenCardNames') && battleLog.includes('filter(card => !card.hidden && Boolean(card.name))')
-    && !battleLog.includes("result.push({ text: ' · '")
+    && battleLog.includes('event.causeSequence ?? event.sequence') && battleLog.includes('summaryOf')
+    && battleLog.includes('log-expand') && battleLog.includes('log-summary') && battleLog.includes('battle-event-detail')
     && !battleLog.includes('{{ part.card.cardId }}') && battleLog.includes('width:2.8em')
-    && battleLog.includes('white-space:normal'), '玩家战报必须保留天灾禁选、调度及有意义失败结果，隐藏内部初始化、洗牌与单一零变化；同类抽牌/位移结果统一精简但无事务关联不得相邻合并，只让本条公开文本已有的完整卡名可点击且不泄露隐藏卡或编号，四字类别按两字换行'],
+    && battleLog.includes('white-space:normal'), '玩家战报必须按操作折叠：意图事件成行、结算细节收进 +N 展开摘要，隐藏内部初始化与洗牌事件，只让本条公开文本已有的完整卡名可点击且不泄露隐藏卡或编号，四字类别按两字换行'],
   [platform.includes('views: number; likes: number; copies: number') && platform.includes('recordView: (id: string)')
     && wsServer.includes('/api/public-decks/{id}/view') && deckLibrary.includes('publicDeckApi.recordView(entry.id)')
     && deckLibrary.includes('(b.views ?? 0) - (a.views ?? 0)') && deckLibrary.includes('b.likes - a.likes')

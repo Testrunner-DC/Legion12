@@ -1482,3 +1482,13 @@ OPS-20260907-276：保持维护时完成发布健康核验。发布前发现业�
 - 账号与会话的窄屏表格改为逐字段信息卡；卡效筛选、审核按钮、动效文案、公告编辑、发布和审计工具栏按可用宽度重排。宽屏结构和尺寸规则均未改动。
 - “我的”页与后台以 `320/360/390/430/768/851/1280px` 真实浏览器矩阵验收。测试使用长昵称、两条会话、总体/排位/先后手/四主宰战绩、有效/禁用/删除账号、长 Bug 和卡效数据，实际切换后台账号、Bug、卡效模块；33 张截图、页面错误 0、页面级横向溢出 0。
 - 自动守卫新增移动后台入口、账号字段标签和卡效筛选重排契约；验收脚本为 `opcgpro-vue/scripts/verify-profile-admin-responsive.mjs`，证据目录为 `artifacts/profile-admin-b4`。本阶段未部署。
+
+## 2026-12-06 对局记录按操作折叠（信息降噪）
+
+- 服务端：`L12ActionEvent` 新增可空 `CauseSequence`；在唯一写入口 `AddEventCoreWithEffectMetadata` 赋值，意图事件指向自身，结算事件继承最近一次意图序号，无前序意图时留空。意图集合 13 类集中于 `IntentEventTypes`，无新增持久化状态。
+- 客户端：`BattleEventLog.vue` 按 `causeSequence ?? sequence` 分组，一行一次操作，结算细节收进 `+N` 展开摘要；删除 `onlyZeroChange`/`compactDraw`/`compactMove` 及配套中文正则；保留内部事件黑名单、隐藏卡脱敏、可点卡名、无卡号、L12 词表、回合分割行、回到最新记录。
+- 契约：`check-ui-contracts.mjs` 战报断言改写为锁定分组机制（`internalOnly`、`event.causeSequence ?? event.sequence`、`log-expand`/`log-summary`），并显式禁止三条正则折叠回归。
+- 验证：`npx vue-tsc --noEmit` exit 0；`node scripts/check-ui-contracts.mjs` 331 项通过；服务端编译通过，分组行为由 `build/harness` 实测 PASS（`play#4` 自身 cause=4，其后 5 条结算事件全部 cause=4，准备期 `shuffle/match-created` 为 null）。
+- 环境限制：本机 `repo/**/obj` 写权限被拒，`dotnet test` testhost 因进程句柄被拒中止；xunit 用例 `TwelveLegions.Tests/BattleLogCauseSequenceTests.cs` 留待正常环境或 CI 执行。
+- 补验（2026-12-06，另一会话执行）：`dotnet build` 成功；`dotnet test --filter BattleLogCauseSequence` **2/2 通过**；`check-ui-contracts.mjs` **331 项通过**。此前的写入/句柄阻塞属执行环境限制，不影响代码正确性。
+- 未部署；当前分支非 `main`，按仓库规则未自动提交。

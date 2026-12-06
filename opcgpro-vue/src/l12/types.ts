@@ -4,6 +4,8 @@ export type Phase = 'Initiative' | 'DisasterPreparation' | 'Mulligan' | 'Disaste
 
 export interface ActionEvent {
   sequence: number
+  /** 所属玩家操作的意图事件序号；服务端分组键，缺失时退化为独立成行。 */
+  causeSequence?: number
   type: string
   playerIndex?: number
   text: string

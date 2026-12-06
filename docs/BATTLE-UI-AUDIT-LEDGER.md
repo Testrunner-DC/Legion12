@@ -264,3 +264,38 @@
 4. `src/l12/game/promptVocabulary.ts`（新）+ `--l12-z-*` 刻度：可作为压缩后的上游改动。
 
 以上 1–4 已在 `fd0d602e` 树上验证（门禁绿、构建绿、验收脚本由红转绿、Before/After 截图与几何数据齐备），可直接移植到当前代码树。
+
+---
+
+## 11. 处置结果（2026-11-23）
+
+| 目标 | 处置 | 位置 |
+|---|---|---|
+| 当前代码（`origin/main d0c6b199`） | 已修并推送 | 分支 `codex/battle-ui-overlay-fixes`：`ef45f485`（代码+守卫+登记表）、`26c8a23f`（补回登记表全文，上一提交误用截断内容重写） |
+| 2026-09 基线树（`fd0d602e`） | 已归档为历史快照，未推送 | 本地分支 `codex/battle-ui-fixes-20260922`：`247c2941`（14 个文件，仅含本次改动） |
+
+### 11.1 当前代码已修（`ef45f485`）
+
+| ID | 内容 |
+|---|---|
+| BUI-006（抽屉） | 对局记录 / 士气选择 / 内联提示三个紧凑抽屉共用一条关闭路径，支持 Esc 与外点关闭，卸载释放监听 |
+| BUI-005（部分） | `PromptOverlay` 的 skip 用词统一为「不发动」（2 处） |
+| BUI-012（部分） | `.prompt-minimize` 32×27 → 36×32 |
+| BUI-028（部分） | 验收 target 补 `canvas=1`（此前 `html[data-l12-viewport]` 层规则从未被视觉验收覆盖）；`.mobile-record-overlay` 补 `assertSafeDialog` |
+| 新守卫 | `scripts/check-battle-compact-drawers.mjs`（5 组断言，接入 `check:ui-contracts`） |
+
+验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0；浏览器实测 844×390（`canvas=1`）：记录抽屉 `insideViewport/headerInside/closedByEscape` 全为 true，士气抽屉 17/17 按钮在视口内。
+
+### 11.2 仍然未做（当前代码）
+
+| ID | 说明 |
+|---|---|
+| BUI-002 | 宿主 `z-index:100000` 与 `.toast(30)/.game-over(40)` 的相对层级。与 `--l12-battle-fixed-controls-z`、`BattleOverlayPortal` 停靠机制耦合，需独立层级专项 + 截图矩阵，不在本批 |
+| BUI-013 | `.card-picker` 等仍用物理 `vh/vw`（上游已把 `.single-card-picker` 纳入白名单，仍有组件未覆盖） |
+| BUI-015/016/017 | 浮层基座统一（`OverlayHost`）、三套断点收敛、`data-l12-compact` 死属性 |
+| BUI-019 | `⚔` 字形（本批未改，需先确认术语口径） |
+| GAP-01..04 | 自动通过偏好、栈条、连线层、二元发动降级为战场内确认条 |
+
+### 11.3 结论
+
+审计结论对 2026-09 基线成立、对当前代码部分失效；当前代码上可确证的仍是"抽屉退出路径缺失 + 验收盲区 + 用词分叉 + 触控下限"，已修复并推送。层级与形态类问题需要独立批次。
