@@ -30,7 +30,7 @@ public sealed class ArchitectureP1ContractFreezeTests
         var expected = JsonSerializer.Deserialize<ContractManifest>(
             File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "architecture-p1-contracts.json")),
             FixtureJson);
-        expected = WithReviewedAbilityCatalogRoutes(expected!);
+        expected = WithReviewedAdditiveEventSurface(WithReviewedAbilityCatalogRoutes(expected!));
         Assert.True(expected == actual,
             $"P1 内核契约发生变化；必须先审查等价性并显式更新黄金夹具。当前值：{Environment.NewLine}{JsonSerializer.Serialize(actual, FixtureJson)}");
     }
@@ -68,7 +68,7 @@ public sealed class ArchitectureP1ContractFreezeTests
         var expectedPrior = JsonSerializer.Deserialize<ContractManifest>(
             File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures",
                 "architecture-p1-contracts-prior-owner-protocols.json")), FixtureJson);
-        Assert.Equal(WithReviewedAbilityCatalogRoutes(expectedPrior!), Capture(CreatePriorProtocolEngine()));
+        Assert.Equal(WithReviewedAdditiveEventSurface(WithReviewedAbilityCatalogRoutes(expectedPrior!)), Capture(CreatePriorProtocolEngine()));
 
         var current = CreateEngine();
         var prior = CreatePriorProtocolEngine();
@@ -111,6 +111,20 @@ public sealed class ArchitectureP1ContractFreezeTests
         for (var index = 0; index < currentViews.Length; index++)
             Assert.Equal(JsonSerializer.Serialize(legacyViews[index], WireJson),
                 JsonSerializer.Serialize(currentViews[index] with { StateHash = legacyViews[index].StateHash }, WireJson));
+    }
+
+    [Fact]
+    public void CauseSequenceIsAnOptionalWirePropertyAndDoesNotAlterLegacyEvents()
+    {
+        // 战报分组键必须是"可选、缺席即不序列化"的线缆事实：旧事件（包括回放与准备期）逐字不变。
+        var property = typeof(L12ActionEvent).GetProperty(nameof(L12ActionEvent.CauseSequence))!;
+        Assert.Equal(typeof(long?), property.PropertyType);
+        Assert.Equal(System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+            property.GetCustomAttribute<System.Text.Json.Serialization.JsonIgnoreAttribute>()!.Condition);
+        var legacy = new L12ActionEvent(1, "play", 0, "打出", []);
+        Assert.DoesNotContain("causeSequence", JsonSerializer.Serialize(legacy, WireJson));
+        var withCause = legacy with { CauseSequence = 7 };
+        Assert.Contains("\"causeSequence\":7", JsonSerializer.Serialize(withCause, WireJson));
     }
 
     [Fact]
@@ -387,6 +401,40 @@ public sealed class ArchitectureP1ContractFreezeTests
             AbilityCatalogHash(abilities));
     }
 
+    // 已审阅的「可加性事件表面」差异：新增可选事件字段（CauseSequence）会改变事件表面与包含事件的投影哈希，
+    // 但不改变任何能力语义。机制与 WithReviewedAbilityCatalogRoutes 一致——两个历史夹具都保留原始值，由本方法
+    // 施加经审阅的差异。今后每新增一个可选事件字段，都必须在此登记新旧哈希对，并补一条「旧事件序列化逐字不变」守卫。
+    private static readonly Dictionary<string, string> ReviewedAdditiveEventSurface = new(StringComparer.Ordinal)
+    {
+        // 主夹具 architecture-p1-contracts.json
+        ["352e9e7f294f30f64d623eee218377040dd1bf23f739186002c5bdb32b500096"] =
+            "54a6e0346b8cbaeb7f738a7f9f04627f8d2d1892176e18a12da47ab9f51807e8",
+        ["cc4fc75f9fa9c3e1aa9c317a7d162481a385c15d49f887ad83602d2d144ef634"] =
+            "2cba65ad09f73c12cd48f6ddf2fd1b7fca462b44d55f0734b92145120d04994b",
+        ["e797272c21a91c809b193b5715942b1ef66c27e6d39f4d98cc7189b8970d0294"] =
+            "589291d9304bd2b661d1a8c8b3657f86bc02e608bb8875fad7bc38e1ee6e6dca",
+        // 夹具 architecture-p1-contracts-prior-owner-protocols.json（较早协议时代）
+        ["83cab194bff237608131c6d355163cbe0bb07a7adf6759a889465c424d47bd34"] =
+            "874adc83ee1d58efea92b1b1a98fdff2f11f0105afc780389b76c684eb425047",
+        ["f1432812a94bf990240f3a767125a516b29b9ffe497138f3d52d2ba1a216ec92"] =
+            "2c52a7ba113e01ec1daf748d4c6a4341b10f1d30c105349e4480120f8eb93543",
+    };
+
+    private static string ReviewedSurface(string hash)
+        => ReviewedAdditiveEventSurface.TryGetValue(hash, out var reviewed) ? reviewed : hash;
+
+    private static ContractManifest WithReviewedAdditiveEventSurface(ContractManifest previous)
+    {
+        // 未登记的值必须原样保留：夹具里没有出现在上面映射表中的哈希，说明该表面不受本次可加性变更影响。
+        var reviewed = previous with
+        {
+            EventSurfaceSha256 = ReviewedSurface(previous.EventSurfaceSha256),
+            PostCommandStateSha256 = ReviewedSurface(previous.PostCommandStateSha256),
+            PostCommandPlayer0Sha256 = ReviewedSurface(previous.PostCommandPlayer0Sha256),
+        };
+        Assert.Equal(previous.Schema, reviewed.Schema);
+        return reviewed;
+    }
     private static ContractManifest WithReviewedAbilityCatalogRoutes(ContractManifest previous)
     {
         Assert.Equal("68028c235540647c58ca4a24ef762ed8fbbdbc8dfaa6b94a2e27058d443e997d",

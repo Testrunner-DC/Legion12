@@ -7046,3 +7046,10 @@ OPS-20260907-276：保持维护时完成发布健康核验。发布前发现业�
 - 契约：`check-ui-contracts.mjs` 新增「按 causeSequence 折叠」断言（锁定 `foldCauseDetails`、`event.causeSequence ?? event.sequence`、渲染侧 `action-toggle`/`expandedActions`）。
 - 验证：`npx vue-tsc --noEmit -p tsconfig.app.json` = 0；`test-library-return-log.mjs` **43/43**；完整 `npm run build`（84 条 UI 契约 + 类型检查 + 双前端构建）**EXIT=0**。
 - 说明：本批与「causeSequence 服务端基础」配套；服务端未部署前 UI 折叠为 no-op（causeSequence 缺失时退化为逐行）。
+## 2026-12-06 P1 冻结机制改造：可加性事件表面差异（用户批准）
+
+- 背景：战报按操作折叠需要 `L12ActionEvent.CauseSequence`，而该字段会改变事件表面与含事件的投影哈希，原冻结机制要求夹具逐字节相等，无法表达「可加性线缆变更」。
+- 机制改造：`ArchitectureP1ContractFreezeTests` 新增 `WithReviewedAdditiveEventSurface`——两份历史夹具仍保留原始值，由显式映射表登记「旧哈希 → 已审阅哈希」，两张夹具各自的 postCommand 差异都被登记；未登记的哈希原样保留，因此只有真正受影响的表面才会改变。
+- 新增守卫：`CauseSequenceIsAnOptionalWirePropertyAndDoesNotAlterLegacyEvents` 钉住「可空、`WhenWritingNull`、旧事件序列化逐字不变」，与既有 PlayerDeparture 守卫同构。
+- 战报折叠：`logViewModel.foldCauseDetails` 以 `causeSequence ?? sequence` 分组，意图事件成行、结算细节懒赋值进 `detail`，复用现成 `action-toggle` 展开；无明细的行保持 `detail === undefined`。
+- 验证：`ArchitectureP1ContractFreeze` **11/11**；完整规则套件 **4907 通过 / 2 失败**（`SeasonCutoverRepair…`、`LongChainJournalRecovery…` 为已知本机负载下不稳的基建用例，隔离复跑通过）；完整 `npm run build`（84 条 UI 契约 + 类型检查 + 双前端构建）**EXIT=0**。
