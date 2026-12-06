@@ -175,8 +175,14 @@ function finalizeActive(generation: number, advance: boolean) {
   // Both operations are synchronous, but this ordering prevents a blank frame
   // at the compositor boundary on slower/mobile renderers.
   wrapper = null
-  if (transition) transition.settled = true
-  transition?.presentationRelease?.(Boolean(transition.presentationStarted))
+  if (transition) {
+    transition.settled = true
+    transition?.presentationRelease?.(Boolean(transition.presentationStarted))
+    // Free the coordinator when no grant ever arrived: a leaked lease keeps the board busy, which
+    // freezes the player until they reload. Tying this to the transition's own end is precise,
+    // unlike a start-time timeout that could cancel a lease the animation is still waiting on.
+    if (!transition.presentationRelease) transition.presentationReservation.cancel()
+  }
   active.value = null
   finalizing = false
   if (advance) showNext()
@@ -412,8 +418,8 @@ function showNext() {
   // which freezes the whole board for the player. Cancel it if it has not been granted shortly
   // after the transition started, and release immediately when the grant lands too late.
   const stallTimer = setTimeout(() => {
-    if (!transition.settled) transition.presentationReservation.cancel()
-  }, 320)
+    if (!transition.settled && !transition.presentationStarted) transition.presentationReservation.cancel()
+  }, 2000)
   void transition.presentationReservation.waitUntilGranted().then(release => {
     clearTimeout(stallTimer)
     if (transition.settled) release(false)
