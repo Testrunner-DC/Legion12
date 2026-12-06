@@ -221,9 +221,11 @@ const RESERVATION_STALL_MS = 1500
 function waitForReservationGrant(reservation: PresentationReservation, signal: AbortSignal) {
   return new Promise<((presented?: boolean) => void) | null>(resolve => {
     let settled = false
+    // Never cancel the reservation here: cancel releases the visual owner, which hides the holder
+    // that is about to animate (that made every entry movement invisible). Hand the caller a
+    // release callback instead so the lease is freed when the movement itself ends.
     const stallTimer = setTimeout(() => {
       if (settled) return
-      reservation.cancel()
       finish(() => reservation.cancel())
     }, RESERVATION_STALL_MS)
     const finish = (release: ((presented?: boolean) => void) | null) => {
