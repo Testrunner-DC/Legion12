@@ -111,7 +111,7 @@ onBeforeUnmount(clearFlights)
 </template>
 
 <style scoped>
-.draw-flight-back{position:fixed;z-index:var(--l12-battle-vfx-layer,5060);border:1px solid rgba(202,170,96,.85);border-radius:4px;background:linear-gradient(160deg,#1b2330,#0b1017 62%,#161d27);box-shadow:0 6px 16px rgba(0,0,0,.55);pointer-events:none;opacity:0;animation-name:draw-flight-move;animation-timing-function:cubic-bezier(.3,.6,.35,1);animation-fill-mode:both}
+.draw-flight-back{position:fixed;z-index:var(--l12-battle-vfx-layer,5060);border:1px solid rgba(202,170,96,.85);border-radius:4px;background:linear-gradient(160deg,#1b2330,#0b1017 62%,#161d27);background-image:url('/assets/l12/card-back-official-v3.webp');background-size:cover;background-position:center;box-shadow:0 6px 16px rgba(0,0,0,.55);pointer-events:none;opacity:0;animation-name:draw-flight-move;animation-timing-function:cubic-bezier(.3,.6,.35,1);animation-fill-mode:both}
 @keyframes draw-flight-move{0%{opacity:0;transform:translate(0,0) scale(.86)}14%{opacity:1}100%{opacity:1;transform:translate(var(--draw-dx),var(--draw-dy)) scale(1)}}
 :global(html[data-l12-animation="off"] .draw-flight-back){display:none}
 </style>
