@@ -9,6 +9,23 @@ public sealed partial class L12GameEngine : IL12MatchKernel
 {
     internal const int MaximumSnapshotEvents = 128;
 
+    /// <summary>玩家主动作出的决定。命中此集合的事件成为战报里的一行；其后的结算事件按 CauseSequence 折叠进该行。</summary>
+    private static readonly HashSet<string> IntentEventTypes = new(StringComparer.Ordinal)
+    {
+        "play", "attack", "defense", "support", "response", "counter-set", "activation-declare",
+        "prompt-resolved", "initiative-choice", "mulligan", "disaster-selected", "disaster-banned",
+        "game-over",
+    };
+
+    private long? LastIntentSequence()
+    {
+        for (var index = State.Events.Count - 1; index >= 0; index--)
+        {
+            if (IntentEventTypes.Contains(State.Events[index].Type)) return State.Events[index].Sequence;
+        }
+        return null;
+    }
+
     private void GrantStrongAttack(L12CardInstance card)
     {
         var alreadyAppliedToCurrentAttack = L12StructuredCardSemantics.HasEffectiveStrongAttack(card);
@@ -3048,6 +3065,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         L12PlayerSelectedTargets? playerSelectedTargets, params L12CardInstance[] cards)
     {
         State.EventSequence++;
+        var causeSequence = IntentEventTypes.Contains(type) ? State.EventSequence : LastIntentSequence();
         State.LastAction = new L12ActionEvent(State.EventSequence, type, playerIndex, text,
             cards.Select(card =>
             {
@@ -3064,6 +3082,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             EffectSegmentCount = effectMetadata?.SegmentCount,
             EffectBranchId = effectMetadata?.BranchId,
             EffectBranchLabel = effectMetadata?.BranchLabel,
+            CauseSequence = causeSequence,
             EffectResultStatus = effectMetadata?.ResultStatus ?? type switch
             {
                 "effect-rejected" or "ability-rejected" => "unavailable",

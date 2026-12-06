@@ -7030,3 +7030,12 @@ OPS-20260907-276：保持维护时完成发布健康核验。发布前发现业�
 - **当前线上状态（复核）**：`https://legion-12.com/health` → `serverVersion=c9b91fdefc76…`、`maintenance=true`、首页 200；活动 release 未变；无 blocked 标记、无 staging 残留、无围栏；服务器只剩 1 份有效快照（`c9b91fdefc76`），可用 `16.02 GB`，容量预检余量约 4.9 GB。
 - 部署入口每次都会为目标 HEAD 重新验证并生成自己的包（本轮为 438ae0df 生成 `71fb8cb2…`），因此「本地已有包」并不等于「可跳过验证」；不同 HEAD 也会触发新的验证。
 - 下次建议：① SSH 静默 30 分钟以上的单一窗口，用标准入口执行一次，期间我这边零探测；② 或由网络稳定的机器执行（需在那台机器上以目标 HEAD 跑通 Release 再 `deploy-l12.ps1`）；③ 不建议手工拼 `deploy-legion12-release deploy` 的裸命令，因为它还包含 share-pages 激活等后置步骤，绕过会把发布状态搞成工具不认识的样子。
+
+## 2026-12-06 对局战报 causeSequence（服务端基础，从 batch306 移植）
+
+- 服务端：`L12ActionEvent` 新增可空 `CauseSequence`（`JsonIgnoreCondition.WhenWritingNull`，空值不序列化）；唯一写入口 `AddEventCoreWithEffectMetadata` 赋值：意图事件指向自身，其余事件继承最近一次意图序号（`State.Events` 128 事件窗口内回扫），无前序意图时留空。意图集合 13 类收敛在 `L12GameEngine.IntentEventTypes`，不新增持久化状态、不改任何规则结算。
+- 客户端类型与回放：`ActionEvent.causeSequence?` 与 `replayModel` 的解析补字段，仅承载数据，暂无 UI 消费方。
+- 回归：新增 `TwelveLegions.Tests/BattleLogCauseSequenceTests.cs`（意图事件 cause=自身；其后续段结算事件同 cause；准备期事件为 null）。
+- 验证：`dotnet build` 成功；`dotnet test --filter BattleLogCauseSequence` **2/2 通过**；完整 `npm run build`（84 条 UI 契约 + 类型检查 + 双前端构建）**EXIT=0**。
+- 未完成（下一批）：战报 UI 的「一行一操作 + `+N` 展开」尚未移植。原因：batch306 的 UI 改动基于旧架构的单文件 `BattleEventLog.vue`，而当前 main 已把投影重构进 `opcgpro-vue/src/l12/game/logViewModel.ts`（`projectLog` 约 1000 行，已自带战斗与返回牌库分组），整文件覆盖会回退 2838 行并破坏既有契约。正确做法是在 `projectLog` 内增加按 `causeSequence ?? sequence` 的折叠层，并同步改 `check-ui-contracts.mjs` 的战报断言。
+- 移植说明：原提交在 `codex/battle-ui-fixes-20260922`（基线落后 main 1645 个提交），无法直接合并；本批只取与架构无关的服务端与类型部分。

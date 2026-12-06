@@ -322,6 +322,7 @@ export function replayGameAt(detail: MatchDetail, step: number, catalog?: Readon
     const hasRecordedTroopsTargetName = typeof troopsTargetName === 'string' && troopsTargetName.trim().length > 0
     return ({
     sequence: value(event, 'Sequence', 'sequence', 0), type: value(event, 'Type', 'type', ''),
+    causeSequence: value(event, 'CauseSequence', 'causeSequence', undefined),
     playerIndex: value(event, 'PlayerIndex', 'playerIndex', undefined), text: value(event, 'Text', 'text', ''),
     effectText: value(event, 'EffectText', 'effectText', undefined),
     effectSceneId: value(event, 'EffectSceneId', 'effectSceneId', undefined),
