@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "20261206-battle-log-fold-by-operation",
+  "date": "2026-12-06",
+  "audience": "players",
+  "title": "对局记录改为一次操作一行",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "对局记录不再把一次操作的每个结算步骤各占一行：一次出牌、进攻或发动只占一行，抽牌、位移、战力变化等细节收进该行的「查看明细」，需要时再展开。记录更容易扫读，也不会再被一次复杂效果刷出十几行。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/Models.cs",
+        "服务端WebSocket/TwelveLegions/L12GameEngine.cs",
+        "opcgpro-vue/src/l12/game/logViewModel.ts",
+        "opcgpro-vue/src/l12/types.ts",
+        "opcgpro-vue/src/l12/replayModel.ts"
+      ]
+    }
+  ]
+}
