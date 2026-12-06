@@ -1052,6 +1052,27 @@ function projectCombat(attack: ActionEvent, members: ActionEvent[], you: number,
     result, damage, detail }
 }
 
+// 一次玩家操作 = 一行。意图事件（服务端 CauseSequence 指向自身）作为行首，其后的结算事件收进该行的
+// detail，由 BattleEventLog 的「查看明细」展开。没有 cause 信息的事件（旧回放、准备期）保持独立成行。
+function foldCauseDetails(rows: LogRow[], ordered: ActionEvent[]): LogRow[] {
+  const causeBySequence = new Map(ordered.map(event => [event.sequence, event.causeSequence ?? event.sequence]))
+  const heads = new Map<number, LogLineRow>()
+  const folded: LogRow[] = []
+  for (const row of rows) {
+    if (row.kind !== 'line') { folded.push(row); continue }
+    const cause = causeBySequence.get(row.sequence) ?? row.sequence
+    const head = heads.get(cause)
+    if (head && cause !== row.sequence) {
+      // 懒赋值：只有真的收到结算细节时才写出 detail，保持无明细行与既有断言（detail 未定义）一致。
+      head.detail = [...(head.detail ?? []), row]
+      continue
+    }
+    heads.set(cause, row)
+    folded.push(row)
+  }
+  return folded
+}
+
 export function projectLog(events: ActionEvent[], you: number, _names: string[], neutralView = false): LogRow[] {
   const ordered = orderedUniqueEvents(events)
   const returnGroups = new Map<string, number[]>()
@@ -1195,7 +1216,7 @@ export function projectLog(events: ActionEvent[], you: number, _names: string[],
       receivesCost ? costParts(ordered, index, event) : [], neutralView)
     if (row) rows.push(row)
   }
-  return rows
+  return foldCauseDetails(rows, ordered)
 }
 
 export function playerLogContainsForbiddenTerms(rows: LogRow[]) {
