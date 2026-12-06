@@ -402,15 +402,16 @@ function showNext() {
   if (!transition) return
   starting = transition
   transition.presentationReservation.setPaused(props.paused)
+  // Start the transition immediately. The ghost is created hidden and only becomes visible when
+  // it starts, so waiting for a coordinator grant turned one stuck reservation into silence for
+  // the rest of the match (the real card had already snapped by then). The grant is still
+  // recorded when it arrives so ordering/busy bookkeeping stays correct.
   void transition.presentationReservation.waitUntilGranted().then(release => {
-    if (starting !== transition) {
-      release(false)
-      return
-    }
-    starting = null
     transition.presentationRelease = release
-    beginTransition(transition)
+    if (starting !== null) release(false)
   })
+  starting = null
+  beginTransition(transition)
 }
 
 function cancelQueuedTransitions() {
