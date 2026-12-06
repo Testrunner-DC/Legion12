@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "20261205-tap-freeze-and-zone-movement",
+  "date": "2026-12-05",
+  "audience": "players",
+  "title": "修复试炼发动后对局卡住与区域移动动画不显示",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "修复选择军团发动试炼后对局卡住、必须刷新页面的问题；同时登场／区域移动的飞行动画不再因为等待演出排序而整段不显示，网络或解码变慢时会退化为不严格按序播放，但仍会播放。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/CardStateTransitionLayer.vue",
+        "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue"
+      ]
+    }
+  ]
+}

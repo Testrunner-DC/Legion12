@@ -213,15 +213,26 @@ async function prepareMovementImage(card: Card, parentSignal: AbortSignal) {
   }
 }
 
+// A grant that never arrives must not hide the movement forever: the holder is created hidden and
+// only revealed once the presentation starts. Fall back to a cancelled reservation after a short
+// stall so the animation still plays (ordering becomes best effort) and the coordinator is freed.
+const RESERVATION_STALL_MS = 320
+
 function waitForReservationGrant(reservation: PresentationReservation, signal: AbortSignal) {
   return new Promise<((presented?: boolean) => void) | null>(resolve => {
     let settled = false
+    const stallTimer = setTimeout(() => {
+      if (settled) return
+      reservation.cancel()
+      finish(() => reservation.cancel())
+    }, RESERVATION_STALL_MS)
     const finish = (release: ((presented?: boolean) => void) | null) => {
       if (settled) {
         release?.(false)
         return
       }
       settled = true
+      clearTimeout(stallTimer)
       signal.removeEventListener('abort', aborted)
       resolve(release)
     }
