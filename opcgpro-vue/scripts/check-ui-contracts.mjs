@@ -987,6 +987,10 @@ const contracts = [
     && boardSearchSpace.includes('const logicalWidth = inspectorAnchor.value.offsetWidth') && board.includes('transform: `scale(${floatScale})`')
     && boardSearchSpace.includes('const adaptiveBoardToken = (base: number, currentScale: number)')
     && boardSearchSpace.includes("'--l12-board-copy': `${adaptiveBoardToken(13, floatScale)}px`") && board.includes("'--l12-board-meta': `${adaptiveBoardToken(11, floatScale)}px`") && board.includes("'--l12-effect-copy': `${adaptiveBoardToken(13, floatScale)}px`") && board.includes('inspector-style-scope') && board.includes('overflow:auto!important'), '弹框期间原选中详情必须固定侧置并保持原容器的大小和位置，继承连续缩放的语义字号层级，为核心弹框保留安全区，在窄屏与缩放下也不得互相遮挡'],
+  [battleLogViewModel.includes('function foldCauseDetails(') && battleLogViewModel.includes('event.causeSequence ?? event.sequence')
+    && battleLogViewModel.includes('return foldCauseDetails(rows, ordered)')
+    && battleLog.includes('row.detail?.length') && battleLog.includes('action-toggle') && battleLog.includes('expandedActions'),
+    '玩家战报必须按 causeSequence 折叠成一行一操作：意图事件成行，结算细节进入该行 detail 并由「查看明细」展开'],
   [boardSearchSpace.includes("event.type === 'disaster-reveal'") && boardSearchSpace.includes("event.playerIndex === null")
     && battleLogViewModel.includes("case 'disaster':") && battleLogViewModel.includes("case 'disaster-active':")
     && battleLogViewModel.includes("case 'effect':"), '天灾必须向双方播放，已发动效果必须进入玩家白名单日志；内部响应阶段不得直接暴露'],

@@ -7039,3 +7039,10 @@ OPS-20260907-276：保持维护时完成发布健康核验。发布前发现业�
 - 验证：`dotnet build` 成功；`dotnet test --filter BattleLogCauseSequence` **2/2 通过**；完整 `npm run build`（84 条 UI 契约 + 类型检查 + 双前端构建）**EXIT=0**。
 - 未完成（下一批）：战报 UI 的「一行一操作 + `+N` 展开」尚未移植。原因：batch306 的 UI 改动基于旧架构的单文件 `BattleEventLog.vue`，而当前 main 已把投影重构进 `opcgpro-vue/src/l12/game/logViewModel.ts`（`projectLog` 约 1000 行，已自带战斗与返回牌库分组），整文件覆盖会回退 2838 行并破坏既有契约。正确做法是在 `projectLog` 内增加按 `causeSequence ?? sequence` 的折叠层，并同步改 `check-ui-contracts.mjs` 的战报断言。
 - 移植说明：原提交在 `codex/battle-ui-fixes-20260922`（基线落后 main 1645 个提交），无法直接合并；本批只取与架构无关的服务端与类型部分。
+## 2026-12-06 对局战报按操作折叠（UI 落地）
+
+- `logViewModel.projectLog` 末尾新增 `foldCauseDetails`：以事件的 `causeSequence ?? sequence` 为键，意图事件保持行首，其后续段事件懒赋值收进行首的 `detail`；没有 cause 信息（旧回放、准备期）或本就带 detail 的行走原路径，未收到明细的行保持 `detail === undefined`。
+- 渲染层无需改动：`BattleEventLog.vue` 已有 `action-toggle`（查看明细 ▾）与 `expandedActions` 展开逻辑，折叠后自动生效。
+- 契约：`check-ui-contracts.mjs` 新增「按 causeSequence 折叠」断言（锁定 `foldCauseDetails`、`event.causeSequence ?? event.sequence`、渲染侧 `action-toggle`/`expandedActions`）。
+- 验证：`npx vue-tsc --noEmit -p tsconfig.app.json` = 0；`test-library-return-log.mjs` **43/43**；完整 `npm run build`（84 条 UI 契约 + 类型检查 + 双前端构建）**EXIT=0**。
+- 说明：本批与「causeSequence 服务端基础」配套；服务端未部署前 UI 折叠为 no-op（causeSequence 缺失时退化为逐行）。
