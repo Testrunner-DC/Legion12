@@ -94,12 +94,15 @@ watch(() => [platformState.token, authState.verified] as const, ([token, verifie
 </script>
 
 <template>
-  <div id="l12-landscape-teleports" />
   <!-- One route host: an editor resize never destroys its state or draft. -->
   <div :class="landscapeExperience ? 'l12-landscape-surface' : 'l12-route-surface'" :data-l12-landscape-canvas="landscapeExperience ? '' : undefined">
     <router-view v-if="immersive" v-slot="{ Component, route: viewRoute }"><Transition name="page-fade" mode="out-in"><component :is="Component" :key="viewRoute.path" /></Transition></router-view>
     <SiteShell v-else><router-view v-slot="{ Component, route: viewRoute }"><Transition name="page-slide"><component :is="Component" :key="viewRoute.path" /></Transition></router-view></SiteShell>
   </div>
+  <!-- Effect overlays teleport here (draw flight, card movement, public reveals). The host shares
+       the battle host's z-index, so it must come after the route surface: equal z-index paints in
+       DOM order, and as the first child every effect was hidden behind the board. -->
+  <div id="l12-landscape-teleports" />
   <GlobalBugFeedback />
   <FriendRequestNotifications />
   <FriendChallengeNotifications v-if="showFriendChallengeNotifications" />
