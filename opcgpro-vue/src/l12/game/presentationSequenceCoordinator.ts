@@ -36,6 +36,7 @@ type PendingPresentation = {
   order: number
   ready: boolean
   paused: boolean
+  createdAt: number
   cancelled: boolean
   released: boolean
   visualKey?: string
@@ -171,6 +172,8 @@ export function createPresentationSequenceCoordinator(
     onBusyChange?.(busy)
   }
 
+  const PRESENTATION_STALL_MS = 600
+
   const pump = () => {
     scheduled = false
     if (active) return
@@ -180,6 +183,13 @@ export function createPresentationSequenceCoordinator(
     // A lower authoritative sequence is a reservation, not merely a ready
     // animation.  It intentionally blocks later work while its image/DOM
     // anchors are being prepared or while a modal is covering the board.
+    if (next && !next.ready && Date.now() - next.createdAt > PRESENTATION_STALL_MS) {
+      // A presenter that never reports readiness (a decode that never resolves, a lost anchor, a
+      // dropped continuation) must not park every later card animation behind it forever: the
+      // ghosts are created hidden and only become visible once granted, so a stuck head meant
+      // "card animations silently stop for the rest of the match". Degrade to unordered playback.
+      next.ready = true
+    }
     if (!next || !next.ready || next.paused) return
     pending.delete(next)
     active = next
@@ -217,6 +227,7 @@ export function createPresentationSequenceCoordinator(
       order: nextOrder++,
       ready: false,
       paused: false,
+      createdAt: Date.now(),
       cancelled: false,
       released: false,
       visualKey: options.visualKey,

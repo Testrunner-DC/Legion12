@@ -65,8 +65,14 @@ watch(() => props.events, events => {
     const to = rectOf(`[data-l12-zone="hand"][data-player-index="${playerIndex}"]`)
     // 锚点缺失时宁可不播，也不要猜一个位置。
     if (!from || !to || !from.height || !to.height) continue
-    const height = Math.max(30, Math.min(56, Math.round(to.height * 0.52)))
-    const width = Math.round(height / 1.42)
+    // Match the real hand card so the flying back reads as "this card", not a token. The hand
+    // zone rect is only a fallback because it is the row's box, not a card's.
+    const handCard = rectOf(`[data-l12-zone="hand"][data-player-index="${playerIndex}"] .card-tile`)
+      ?? rectOf('.l12-hand .card-tile')
+    const height = handCard && handCard.height > 0
+      ? Math.round(handCard.height)
+      : Math.max(30, Math.min(56, Math.round(to.height * 0.52)))
+    const width = handCard && handCard.width > 0 ? Math.round(handCard.width) : Math.round(height / 1.42)
     const duration = Math.max(160, Math.round(420 * scale()))
     const delay = stagger
     stagger = Math.min(210, stagger + 70)
