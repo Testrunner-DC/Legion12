@@ -1208,13 +1208,15 @@ export function projectLog(events: ActionEvent[], you: number, _names: string[],
 
 // 折叠行首必须能自解释：把明细里真正有用的结果提炼成一句摘要，玩家不展开也知道这次操作干了什么。
 // 进度类（第1/2段完成）和内部选择（已选目标）不是结果，不进入摘要。
-const SUMMARY_NOISE = /^第\s*\d+\s*\/\s*\d+\s*段完成$|^已选目标|^效果段：\d+ 段完成$/
+const SUMMARY_NOISE = /段完成$|^已选目标|^效果段/
+// 明细行自带「《卡名》：」或「〈卡名〉：」前缀，行首已经说过是谁，摘要里去掉。
+const SUMMARY_ACTOR_PREFIX = /^[《〈][^》〉]{1,20}[》〉]：/
 const SUMMARY_LIMIT = 3
 
 function summaryParts(detail: LogLineRow[]): LogPart[] {
   const texts: string[] = []
   for (const row of detail) {
-    const text = row.parts.map(part => part.text).join('').trim()
+    const text = row.parts.map(part => part.text).join('').trim().replace(SUMMARY_ACTOR_PREFIX, '')
     if (!text || SUMMARY_NOISE.test(text) || STANDALONE_LOG_TEXT.test(text) || texts.includes(text)) continue
     texts.push(text)
   }
@@ -1231,7 +1233,7 @@ const STANDALONE_LOG_TYPES = new Set([
 
 // 回合开始/结束的抽取与士气是「回合宣告」，与上一条操作没有任何因果关系，绝不能拼进那条操作。
 // 它们由 draw/morale 类型承载，只能按文案前缀识别，不能按类型一刀切（效果里的抽牌必须被摘要）。
-const STANDALONE_LOG_TEXT = /^回合开始时|^回合结束时/
+const STANDALONE_LOG_TEXT = /回合开始时|回合结束时/
 
 function foldCauseDetails(rows: LogRow[], ordered: ActionEvent[]): LogRow[] {
   const causeBySequence = new Map(ordered.map(event => [event.sequence, event.causeSequence ?? event.sequence]))
