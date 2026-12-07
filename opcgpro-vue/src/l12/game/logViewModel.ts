@@ -1213,11 +1213,13 @@ const SUMMARY_NOISE = /段完成$|^已选目标|^效果段/
 const SUMMARY_ACTOR_PREFIX = /^[《〈][^》〉]{1,20}[》〉]：/
 const SUMMARY_LIMIT = 3
 
-function summaryParts(detail: LogLineRow[]): LogPart[] {
+function summaryParts(detail: LogLineRow[], headText = '', standaloneTexts: Set<string> = new Set()): LogPart[] {
   const texts: string[] = []
   for (const row of detail) {
     const text = row.parts.map(part => part.text).join('').trim().replace(SUMMARY_ACTOR_PREFIX, '')
-    if (!text || SUMMARY_NOISE.test(text) || STANDALONE_LOG_TEXT.test(text) || texts.includes(text)) continue
+    // 跨行去重：摘要不说那些已经独立成行的事件，也不重复行首自己已经说过的内容。
+    if (!text || SUMMARY_NOISE.test(text) || STANDALONE_LOG_TEXT.test(text)) continue
+    if (texts.includes(text) || headText.includes(text) || standaloneTexts.has(text)) continue
     texts.push(text)
   }
   if (!texts.length) return []
@@ -1239,6 +1241,14 @@ function foldCauseDetails(rows: LogRow[], ordered: ActionEvent[]): LogRow[] {
   const causeBySequence = new Map(ordered.map(event => [event.sequence, event.causeSequence ?? event.sequence]))
   const typeBySequence = new Map(ordered.map(event => [event.sequence, event.type]))
   const heads = new Map<number, LogLineRow>()
+  // 先收集所有独立成行的文本，供摘要跨行去重。
+  const standaloneTexts = new Set<string>()
+  for (const row of rows) {
+    if (row.kind !== 'line') continue
+    const rowText = row.parts.map(part => part.text).join('')
+    if (STANDALONE_LOG_TYPES.has(typeBySequence.get(row.sequence) ?? '') || STANDALONE_LOG_TEXT.test(rowText))
+      standaloneTexts.add(rowText.replace(SUMMARY_ACTOR_PREFIX, '').trim())
+  }
   const folded: LogRow[] = []
   for (const row of rows) {
     if (row.kind !== 'line') { folded.push(row); continue }
@@ -1254,7 +1264,7 @@ function foldCauseDetails(rows: LogRow[], ordered: ActionEvent[]): LogRow[] {
       head.detail = [...(head.detail ?? []), row]
       // 行首去掉噪声后缀，再拼上结果摘要，保证不展开也能读完有用信息。
       head.parts = [...head.parts.filter(part => !/效果段[:：]\s*\d+\s*段完成/.test(part.text)),
-        ...summaryParts(head.detail)]
+        ...summaryParts(head.detail, head.parts.map(part => part.text).join(''), standaloneTexts)]
       continue
     }
     heads.set(cause, row)

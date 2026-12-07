@@ -1162,6 +1162,9 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
       const draft = movementFromEvent(event, cardIndex,
         fallbackRect('center', event.playerIndex ?? props.viewerPlayerIndex),
         fallbackRect('center', event.playerIndex ?? props.viewerPlayerIndex), card, transactionBatch.cursor)
+      if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1')
+        console.debug('[l12-move] draft', { type: event.type, seq: event.sequence, instanceId: card?.instanceId,
+          ok: Boolean(draft), from: draft?.from, to: draft?.to })
       if (!draft) continue
       const claimed = claimMovementTransaction(movementClaims, transactionBatch, {
         key: draft.key,
