@@ -221,10 +221,17 @@ const RESERVATION_STALL_MS = 1500
 function waitForReservationGrant(reservation: PresentationReservation, signal: AbortSignal) {
   return new Promise<((presented?: boolean) => void) | null>(resolve => {
     let settled = false
-    const stallTimer = setTimeout(() => {
-      if (settled) return
-      finish(() => reservation.cancel())
-    }, RESERVATION_STALL_MS)
+    // 弹窗（例如登场选择）打开期间不兜底放行：登场动画必须在玩家处理完弹窗之后才开始播放，
+    // 否则要么被弹窗盖住、要么提前消耗掉时长。弹窗关闭后由协调器正常授权。
+    let stallTimer: ReturnType<typeof setTimeout>
+    const scheduleStall = () => {
+      stallTimer = setTimeout(() => {
+        if (settled) return
+        if (props.paused) { scheduleStall(); return }
+        finish(() => reservation.cancel())
+      }, RESERVATION_STALL_MS)
+    }
+    scheduleStall()
     const finish = (release: ((presented?: boolean) => void) | null) => {
       if (settled) {
         release?.(false)
@@ -670,10 +677,11 @@ function movementDuration(movement: Movement) {
   if (movement.disasterReveal)
     return movement.disasterSimplified ? replayDuration(130, 80, 60) : replayDuration(1040, 520, 260)
   if (movement.legionEntry) {
-    if (movement.entrySimplified) return replayDuration(130, 80, 60)
+    // 有登场弹窗的军团原先只有 130ms，玩家看起来等于"没有动画"；提到肉眼可辨的时长。
+  if (movement.entrySimplified) return replayDuration(320, 200, 140)
     return replayDuration(820, 320, 160)
   }
-  if (movement.playedCard) return replayDuration(680, 280, 140)
+  if (movement.playedCard) return replayDuration(520, 260, 140)
   // 积压时进一步压缩单段时长：位移层仍是单 active 槽（EFF-11 未做），
   // 连抽/连弃多张时靠这个把串行总时长压住，而不是让玩家等 N×500 ms。
   const queueScale = queue.length >= 3 ? .62 : queue.length >= 2 ? .8 : 1
@@ -1345,6 +1353,9 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
     const needsFaceHolder = Boolean(movement?.sourceGhost) && !movement?.holderWrapper
       && !movement?.sourceWasGenericBack
     if (needsFaceHolder && movement && movement.sourceGhost) {
+      // 先把落点盖住再起飞：否则权威卡会先在战场位置显示一瞬，飞行才开始。
+      const destinationNow = authorityVisibilityElement(movement)
+      if (destinationNow instanceof HTMLElement) coverTarget(movement, destinationNow)
       if (!await waitForDecodedMovementFace(movement.sourceGhost)
         || !createMovementHolder(movement, movement.sourceGhost)) {
         reservations[index]?.cancel()
