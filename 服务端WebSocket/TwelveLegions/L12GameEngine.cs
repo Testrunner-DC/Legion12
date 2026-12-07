@@ -1447,6 +1447,8 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         string drawSummary;
         if (State.Round == 1 && playerIndex == State.FirstPlayer)
         {
+            // 内部阶段明细保留（规则回放依赖它），玩家战报只由后面的 turn-begin 一条承载。
+            AddEvent("phase-detail", playerIndex, "先手玩家首回合不抽牌");
             drawSummary = "先手首回合不抽牌";
         }
         else if (!Draw(player, 1))

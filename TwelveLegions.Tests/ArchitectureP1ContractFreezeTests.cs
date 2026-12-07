@@ -55,7 +55,7 @@ public sealed class ArchitectureP1ContractFreezeTests
         const string additiveFalseFlag = ",\"cannotUntapAtNextReset\":false";
         var priorProjection = snapshotJson.Replace(additiveFalseFlag, "", StringComparison.Ordinal);
         Assert.Equal(morale.Length, (snapshotJson.Length - priorProjection.Length) / additiveFalseFlag.Length);
-        const string expectedPriorProjectionHash = "5bb11eeaed4139d3b5aeed632c145fa26cc7b92e8d392383ba1116123c48f635";
+        const string expectedPriorProjectionHash = "75712c017a2d265c918662207ee9116a033842b103b362c8ff65343ca1e51400";
         var actualPriorProjectionHash = Sha256(priorProjection);
         Assert.True(string.Equals(expectedPriorProjectionHash, actualPriorProjectionHash,
                 StringComparison.Ordinal),
