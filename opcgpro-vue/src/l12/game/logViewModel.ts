@@ -1215,7 +1215,7 @@ function summaryParts(detail: LogLineRow[]): LogPart[] {
   const texts: string[] = []
   for (const row of detail) {
     const text = row.parts.map(part => part.text).join('').trim()
-    if (!text || SUMMARY_NOISE.test(text) || texts.includes(text)) continue
+    if (!text || SUMMARY_NOISE.test(text) || STANDALONE_LOG_TEXT.test(text) || texts.includes(text)) continue
     texts.push(text)
   }
   if (!texts.length) return []
@@ -1227,10 +1227,11 @@ function summaryParts(detail: LogLineRow[]): LogPart[] {
 const STANDALONE_LOG_TYPES = new Set([
   'turn-start', 'disaster', 'disaster-active', 'disaster-value', 'disaster-selected', 'disaster-banned',
   'disaster-removed', 'trial', 'trial-action', 'game-over', 'special-victory', 'initiative-choice', 'mulligan',
-  // 卡牌/军团效果本身就是玩家要看的结果，折进「打出」会让整局只剩出一张牌的记录。
-  'effect', 'faction-effect', 'effect-failed', 'effect-cancelled', 'effect-rejected', 'ability-rejected',
-  'effect-noop', 'continuous', 'troops-modifier', 'promotion', 'enter', 'trial-action',
 ])
+
+// 回合开始/结束的抽取与士气是「回合宣告」，与上一条操作没有任何因果关系，绝不能拼进那条操作。
+// 它们由 draw/morale 类型承载，只能按文案前缀识别，不能按类型一刀切（效果里的抽牌必须被摘要）。
+const STANDALONE_LOG_TEXT = /^回合开始时|^回合结束时/
 
 function foldCauseDetails(rows: LogRow[], ordered: ActionEvent[]): LogRow[] {
   const causeBySequence = new Map(ordered.map(event => [event.sequence, event.causeSequence ?? event.sequence]))
@@ -1241,7 +1242,9 @@ function foldCauseDetails(rows: LogRow[], ordered: ActionEvent[]): LogRow[] {
     if (row.kind !== 'line') { folded.push(row); continue }
     // 局面宣告（回合开始、天灾、试炼、胜负）永远独立成行：它们虽然继承了上一个意图的
     // CauseSequence，但被折叠掉就会出现"回合开始时有时无"。
+    const rowText = row.parts.map(part => part.text).join('')
     const standalone = STANDALONE_LOG_TYPES.has(typeBySequence.get(row.sequence) ?? '')
+      || STANDALONE_LOG_TEXT.test(rowText)
     const cause = standalone ? row.sequence : causeBySequence.get(row.sequence) ?? row.sequence
     const head = heads.get(cause)
     if (head && cause !== row.sequence) {
