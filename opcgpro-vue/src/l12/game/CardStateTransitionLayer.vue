@@ -414,19 +414,13 @@ function showNext() {
   // it starts, so waiting for a coordinator grant turned one stuck reservation into silence for
   // the rest of the match (the real card had already snapped by then). The grant is still
   // recorded when it arrives so ordering/busy bookkeeping stays correct.
-  // A grant that never arrives must not leak the reservation: it keeps the coordinator busy,
-  // which freezes the whole board for the player. Cancel it if it has not been granted shortly
-  // after the transition started, and release immediately when the grant lands too late.
-  const stallTimer = setTimeout(() => {
-    if (!transition.settled && !transition.presentationStarted) transition.presentationReservation.cancel()
-  }, 2000)
   void transition.presentationReservation.waitUntilGranted().then(release => {
-    clearTimeout(stallTimer)
-    if (transition.settled) release(false)
-    else transition.presentationRelease = release
+    if (transition.settled) { release(false); return }
+    transition.presentationRelease = release
+    if (starting !== transition) { release(false); return }
+    starting = null
+    beginTransition(transition)
   })
-  starting = null
-  beginTransition(transition)
 }
 
 function cancelQueuedTransitions() {
