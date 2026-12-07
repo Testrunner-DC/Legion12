@@ -1444,13 +1444,9 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             if (State.Phase == L12Phase.GameOver) return;
             AddEvent("phase-detail", playerIndex, "瓦尔基里将抽牌阶段改为弃置牌库顶部2张牌");
         }
-        string drawSummary;
         if (State.Round == 1 && playerIndex == State.FirstPlayer)
-        {
-            // 内部阶段明细保留（规则回放依赖它），玩家战报只由后面的 turn-begin 一条承载。
-            AddEvent("phase-detail", playerIndex, "先手玩家首回合不抽牌");
-            drawSummary = "先手首回合不抽牌";
-        }
+            AddPlayerLogEvent("draw-skipped", playerIndex, "先手玩家首回合不抽牌",
+                playerLogGroupId, "turn-start");
         else if (!Draw(player, 1))
         {
             SetWinner(1 - playerIndex, "抽牌阶段牌库为空");
@@ -1459,19 +1455,16 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         else
         {
             AddEvent("phase-detail", playerIndex, "从牌库抽取 1 张牌");
-            drawSummary = "抽取1张牌";
+            AddPlayerLogEvent("draw", playerIndex, "回合开始时抽取 1 张牌",
+                playerLogGroupId, "turn-start");
         }
 
         State.Phase = L12Phase.Morale;
         AddEvent("phase", playerIndex, "执行士气阶段");
         var moraleAdded = AddMorale(player, State.Round == 1 && playerIndex == State.FirstPlayer ? 1 : 2);
         AddEvent("phase-detail", playerIndex, $"从士气牌库追加 {moraleAdded} 张士气");
-        // 回合开始只发一条合并宣告：抽牌与士气原先各占一行，玩家经常只看到其中一条。
-        var turnBeginParts = new List<string>(2);
-        if (!string.IsNullOrEmpty(drawSummary)) turnBeginParts.Add(drawSummary);
-        if (moraleAdded > 0) turnBeginParts.Add($"追加{moraleAdded}张士气");
-        if (turnBeginParts.Count > 0)
-            AddPlayerLogEvent("turn-begin", playerIndex, $"回合开始：{string.Join("，", turnBeginParts)}",
+        if (moraleAdded > 0)
+            AddPlayerLogEvent("morale", playerIndex, $"回合开始时追加 {moraleAdded} 张士气",
                 playerLogGroupId, "turn-start");
 
         State.Phase = L12Phase.Main;
