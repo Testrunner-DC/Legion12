@@ -179,6 +179,9 @@ export function resetMovementClaimState(state: MovementClaimState, baselineSeque
   state.transactionKeys.clear()
 }
 
+// 一次性排查开关：localStorage['l12-move-debug']='1' 后刷新页面，控制台会打印动作领取链的每个分支。
+const moveDebug = () => typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1'
+
 export function claimFreshMovementEvents(events: ActionEvent[], state: MovementClaimState) {
   const highest = Math.max(0, ...events.map(event => event.sequence))
   if (!state.initialized) {
@@ -189,6 +192,8 @@ export function claimFreshMovementEvents(events: ActionEvent[], state: MovementC
   const fresh = events
     .filter(event => event.sequence > state.lastSequence)
     .sort((left, right) => left.sequence - right.sequence)
+  if (moveDebug()) console.debug('[l12-move] claim', { cursor: state.lastSequence, highest, fresh: fresh.length,
+    types: fresh.map(event => event.type).slice(0, 8) })
   // Commit the authoritative cursor before image decoding, nextTick, or the
   // global sequence coordinator can yield. Vue watchers may re-enter while
   // those asynchronous steps are pending; the same snapshot must not be
@@ -243,7 +248,10 @@ export function beginMovementTransactionBatch(state: MovementClaimState, revisio
   }
   // Equal revisions are re-materializations of the same authority snapshot;
   // lower revisions are stale live snapshots. Neither can create new motion.
-  if (revision <= state.zoneRevision) return null
+  if (revision <= state.zoneRevision) {
+    if (moveDebug()) console.debug('[l12-move] batch rejected', { revision, zoneRevision: state.zoneRevision })
+    return null
+  }
   return { revision, cursor: new Map(state.zones), transactionKeys: new Set<string>() }
 }
 
@@ -254,7 +262,11 @@ export function claimMovementTransaction(state: MovementClaimState, batch: Movem
     return claimMovementFact(state, fact.key)
   }
   const current = batch.cursor.get(fact.instanceId)
-  if (current !== undefined && current !== fact.from) return false
+  if (current !== undefined && current !== fact.from) {
+    if (moveDebug()) console.debug('[l12-move] cursor mismatch', { instanceId: fact.instanceId, from: fact.from,
+      to: fact.to, cursor: current })
+    return false
+  }
   const transactionKey = movementTransactionKey(batch.revision, fact)
   if (batch.transactionKeys.has(transactionKey)) return false
   batch.transactionKeys.add(transactionKey)
