@@ -1201,25 +1201,8 @@ export function projectLog(events: ActionEvent[], you: number, _names: string[],
   }
   // 「效果未能完成；原因：没有匹配的结算流程」是引擎内部诊断：没有可触发内容时不构成玩家事件，
   // 显示出来只会让玩家以为自己漏掉了什么。整行丢弃。
-  const typeBySeq = textBySeqForTypes(ordered)  // 序号→事件类型
-  const textBySeq = textBySequenceFor(ordered)
-  const visibleRows = splitStandaloneDetails(foldCauseDetails(rows, ordered), typeBySeq, textBySeq)
-    .map(row => row.kind === 'line'
-      ? { ...row, parts: row.parts.map((part, index, all) => {
-          const text = compactOutcome(part.text)
-          const isResult = /^(?:摸|符文|兵力|士气)/.test(text)
-          const prev = all[index - 1]?.text ?? ''
-          const needsSeparator = isResult && prev && !/[：，、。；]$/.test(prev)
-          return { ...part, text: needsSeparator ? '：' + text : text }
-        }).filter(part => part.text.length) }
-      : row)
-    .filter(row => {
-      if (row.kind !== 'line') return true
-      const joined = row.parts.map(part => part.text).join('').trim()
-      // 归一化后没有实质文字的残行不再显示。
-      if (!joined || /^(?:抽取|追加|摸|符文|兵力|士气)[：+\-]?$/.test(joined)) return false
-      return !row.parts.some(part => part.text.includes('没有匹配的结算流程'))
-    })
+  const visibleRows = foldCauseDetails(rows, ordered).filter(row => row.kind !== 'line'
+    || !row.parts.some(part => part.text.includes('没有匹配的结算流程')))
   return visibleRows
 }
 
@@ -1236,14 +1219,11 @@ const SUMMARY_PROCESS = /并发动[^，。；]*|随后|然后|接着|并|推进�
 
 function compactOutcome(text: string): string {
   return text.replace(SUMMARY_PROCESS, '')
-    .replace(/符文(?:变化)?\s*([+-]?\d+)\s*符文?/g, '符文$1')
-    .replace(/符文(\d)/g, '符文+$1')
+    .replace(/符文(?:变化)?\s*[+]?([+-]?\d+)\s*符文?/g, '符文$1')
     .replace(/^.*?抽取\s*(\d+)\s*张.*$/, '摸$1张')
     .replace(/^.*?追加\s*(\d+)\s*张士气.*$/, '士气+$1')
     .replace(/^.*?兵力\s*([+-]?\d+).*$/, '兵力$1')
     .replace(/^.*?获得\s*(\d+)\s*(?:张)?符文.*$/, '符文+$1')
-    .replace(/[\s，、。；]+$/g, '')
-    .trim()
 }
 
 function summaryParts(detail: LogLineRow[], headText = '', standaloneTexts: Set<string> = new Set()): LogPart[] {
@@ -1271,35 +1251,6 @@ const STANDALONE_LOG_TYPES = new Set([
 // 回合开始/结束的抽取与士气是「回合宣告」，与上一条操作没有任何因果关系，绝不能拼进那条操作。
 // 它们由 draw/morale 类型承载，只能按文案前缀识别，不能按类型一刀切（效果里的抽牌必须被摘要）。
 const STANDALONE_LOG_TEXT = /回合开始时|回合结束时/
-
-// A 方案：上游 play 投影会把效果/登场等结果塞进 detail，这里把它们重新拆出来独立成行，
-// 否则玩家只能看到「打出」，看不到效果实际做了什么。
-const textBySequenceFor = (ordered: ActionEvent[]) => new Map(ordered.map(event => [event.sequence, event.text]))
-const textBySeqForTypes = (ordered: ActionEvent[]) => new Map(ordered.map(event => [event.sequence, event.type]))
-
-function splitStandaloneDetails(rows: LogRow[], typeBySequence: Map<number, string>,
-  textBySequence: Map<number, string> = new Map()): LogRow[] {
-  const out: LogRow[] = []
-  for (const row of rows) {
-    if (row.kind !== 'line' || !row.detail?.length) { out.push(row); continue }
-    const isStandalone = (item: LogLineRow) => STANDALONE_LOG_TYPES.has(typeBySequence.get(item.sequence) ?? '')
-      || STANDALONE_LOG_TEXT.test(item.parts.map(part => part.text).join(''))
-      || STANDALONE_LOG_TEXT.test(textBySequence.get(item.sequence) ?? '')
-    const keep = row.detail.filter(item => !isStandalone(item))
-    const split = row.detail.filter(isStandalone)
-    if (!split.length) { out.push(row); continue }
-    out.push(keep.length ? { ...row, detail: keep } : { ...row, detail: undefined })
-    // 拆出来的结果行要能自解释：卡名 + 具体结果（符文+1 / 摸1张 / 兵力±N），而不是只有「发动效果」。
-    out.push(...split.map(item => {
-      const raw = (textBySequence.get(item.sequence) ?? '').replace(SUMMARY_ACTOR_PREFIX, '').trim()
-      const result = raw ? compactOutcome(raw) : ''
-      return result && !item.parts.some(part => part.text.includes(result))
-        ? { ...item, parts: [...item.parts, { text: '：' + result }] }
-        : item
-    }))
-  }
-  return out
-}
 
 function foldCauseDetails(rows: LogRow[], ordered: ActionEvent[]): LogRow[] {
   const causeBySequence = new Map(ordered.map(event => [event.sequence, event.causeSequence ?? event.sequence]))
@@ -1346,3 +1297,4 @@ export function playerLogContainsForbiddenTerms(rows: LogRow[]) {
   }))
   return PLAYER_LOG_REDLINE_TERMS.filter(term => text.includes(term))
 }
+
