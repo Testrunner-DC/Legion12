@@ -1054,13 +1054,24 @@ function projectCombat(attack: ActionEvent, members: ActionEvent[], you: number,
 
 // 一次玩家操作 = 一行。意图事件（服务端 CauseSequence 指向自身）作为行首，其后的结算事件收进该行的
 // detail，由 BattleEventLog 的「查看明细」展开。没有 cause 信息的事件（旧回放、准备期）保持独立成行。
+// 这些事件是"局面宣告"，玩家必须每回合都能看到：回合开始、天灾、试炼、胜负。它们虽在服务端继承了
+// 上一个意图的 CauseSequence，但不得被折叠——否则一次出牌之后的「回合开始，抽取1张牌」会消失。
+const STANDALONE_LOG_TYPES = new Set([
+  'turn-start', 'disaster', 'disaster-active', 'disaster-value', 'disaster-selected', 'disaster-banned',
+  'disaster-removed', 'trial', 'trial-action', 'game-over', 'special-victory', 'initiative-choice', 'mulligan',
+])
+
 function foldCauseDetails(rows: LogRow[], ordered: ActionEvent[]): LogRow[] {
   const causeBySequence = new Map(ordered.map(event => [event.sequence, event.causeSequence ?? event.sequence]))
+  const typeBySequence = new Map(ordered.map(event => [event.sequence, event.type]))
   const heads = new Map<number, LogLineRow>()
   const folded: LogRow[] = []
   for (const row of rows) {
     if (row.kind !== 'line') { folded.push(row); continue }
-    const cause = causeBySequence.get(row.sequence) ?? row.sequence
+    // 局面宣告（回合开始、天灾、试炼、胜负）永远独立成行：它们虽然继承了上一个意图的
+    // CauseSequence，但被折叠掉就会出现"回合开始时有时无"。
+    const standalone = STANDALONE_LOG_TYPES.has(typeBySequence.get(row.sequence) ?? '')
+    const cause = standalone ? row.sequence : causeBySequence.get(row.sequence) ?? row.sequence
     const head = heads.get(cause)
     if (head && cause !== row.sequence) {
       // 懒赋值：只有真的收到结算细节时才写出 detail，保持无明细行与既有断言（detail 未定义）一致。
