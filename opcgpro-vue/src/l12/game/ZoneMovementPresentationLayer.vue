@@ -841,18 +841,6 @@ function disposeMovementHolder(movement: Movement) {
   else movement.visualOwner?.dispose()
 }
 
-// 弹窗（登场选择等）打开期间，不要在后台把 holder 建好再等授权：权威快照会在弹窗关闭时重绘，
-// 之前建好的 holder 会被回收，玩家就看到"弹窗关掉后什么都没发生"。统一在弹窗结束后再开始准备。
-function waitUntilUnpaused(signal: AbortSignal) {
-  return new Promise<void>(resolve => {
-    if (!props.paused || signal.aborted) { resolve(); return }
-    const stop = watch(() => props.paused, paused => {
-      if (!paused || signal.aborted) { stop(); resolve() }
-    })
-    signal.addEventListener('abort', () => { stop(); resolve() }, { once: true })
-  })
-}
-
 function createMovementHolder(movement: Movement, sourceGhost: HTMLElement) {
   const host = landscapeTeleportElement()
   if (!host) return false
@@ -1362,7 +1350,6 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
       // 普通军团「手牌→战场」原本没有 holder 分支：sourceGhost 是从来源区克隆的元素，但只有天灾揭示、
     // 主宰锚点、通用卡背三条路径会调用 createMovementHolder，于是这条最常见路径的克隆既不进 DOM，
     // 也没有 visualOwner，屏幕上完全没有动画。这里为所有真实卡面来源补齐 holder。
-    if (movement && preparation) await waitUntilUnpaused(preparation.controller.signal)
     // 来源区没有公开卡面时（牌库／墓地／主宰区拉出军团），sourceGhost 为空，三条 holder 分支都不命中，
     // 于是完全没有轨迹。这里用来源区域的锚点 + 官方卡背合成一个飞行体，保证任何区域→战场都有可见移动。
     if (movement && !movement.sourceGhost && !movement.holderWrapper && movement.card) {
