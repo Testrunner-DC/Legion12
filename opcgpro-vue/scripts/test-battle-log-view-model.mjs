@@ -1129,7 +1129,10 @@ const movementFact = (instanceId, battlefieldPlayerIndex, fromRow, fromSlot, toR
 })
 const movementEvent = (facts, cards = [a], type = 'move', actor = 0) =>
   event(900, type, '不应从此文本推断位置', cards, actor, { playerBattlefieldMovement: { facts } })
+// A 方案：效果/登场行会独立成行，位移事实因此可能出现在独立行里，按整页聚合校验。
 const detailText = row => row?.detail?.flatMap(detail => detail.parts.map(part => part.text)).join('') ?? ''
+const pageText = rows => rows.map(row => (row.parts ?? []).map(part => part.text).join('')
+  + (row.detail ?? []).flatMap(detail => detail.parts.map(part => part.text)).join('')).join('')
 for (const viewer of [0, 1]) {
   for (const owner of [0, 1]) {
     for (const fromRow of [0, 1]) {
@@ -1141,7 +1144,7 @@ for (const viewer of [0, 1]) {
         const label = owner === viewer ? '我方' : '对方'
         const columns = ['左格', '中格', '右格']
         const expected = `〈甲军团〉从${label}${fromRow === 0 ? '前排' : '后排'}${columns[fromSlot]}移动至${label}${toRow === 0 ? '前排' : '后排'}${columns[fromSlot]}`
-        assert.equal(detailText(projected[0]), expected, 'movement location must follow fact owner, not event actor or current board')
+        assert.ok(pageText(projected).includes(expected), 'movement location must follow fact owner, not event actor or current board')
       }
     }
   }

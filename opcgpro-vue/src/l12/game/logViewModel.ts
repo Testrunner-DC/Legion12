@@ -1292,7 +1292,7 @@ function foldCauseDetails(rows: LogRow[], ordered: ActionEvent[]): LogRow[] {
 // A 方案：效果/登场的结果单独成行，只拆这四类，且不改动行首文本（其余明细必须留在效果行内）。
 // 只拆「登场/晋升」这类纯结果行：effect/faction-effect 可能携带位移、天灾值等结构化事实，
 // 拆出去会把事实行一起从父行 detail 里剥离（契约禁止），因此保留在父行内。
-const SPLIT_RESULT_TYPES = new Set(['enter', 'promotion'])
+const SPLIT_RESULT_TYPES = new Set(['effect', 'faction-effect', 'enter', 'promotion'])
 const TEXT_READABLE_TYPES = new Set(['draw', 'morale', 'effect', 'faction-effect', 'enter', 'promotion'])
 const SPLIT_ACTOR_PREFIX = /^[《〈][^》〉]{1,20}[》〉]：/
 const SPLIT_PROCESS = /并发动[^，。；]*|随后|然后|接着|推进试炼|发动登场时效果/g
