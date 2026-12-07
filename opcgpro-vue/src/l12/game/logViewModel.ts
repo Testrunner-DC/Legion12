@@ -1056,37 +1056,6 @@ function projectCombat(attack: ActionEvent, members: ActionEvent[], you: number,
 // detail，由 BattleEventLog 的「查看明细」展开。没有 cause 信息的事件（旧回放、准备期）保持独立成行。
 // 这些事件是"局面宣告"，玩家必须每回合都能看到：回合开始、天灾、试炼、胜负。它们虽在服务端继承了
 // 上一个意图的 CauseSequence，但不得被折叠——否则一次出牌之后的「回合开始，抽取1张牌」会消失。
-const STANDALONE_LOG_TYPES = new Set([
-  'turn-start', 'disaster', 'disaster-active', 'disaster-value', 'disaster-selected', 'disaster-banned',
-  'disaster-removed', 'trial', 'trial-action', 'game-over', 'special-victory', 'initiative-choice', 'mulligan',
-  // 卡牌/军团效果本身就是玩家要看的结果，折进「打出」会让整局只剩出一张牌的记录。
-  'effect', 'faction-effect', 'effect-failed', 'effect-cancelled', 'effect-rejected', 'ability-rejected',
-  'effect-noop', 'continuous', 'troops-modifier', 'promotion', 'enter', 'trial-action',
-])
-
-function foldCauseDetails(rows: LogRow[], ordered: ActionEvent[]): LogRow[] {
-  const causeBySequence = new Map(ordered.map(event => [event.sequence, event.causeSequence ?? event.sequence]))
-  const typeBySequence = new Map(ordered.map(event => [event.sequence, event.type]))
-  const heads = new Map<number, LogLineRow>()
-  const folded: LogRow[] = []
-  for (const row of rows) {
-    if (row.kind !== 'line') { folded.push(row); continue }
-    // 局面宣告（回合开始、天灾、试炼、胜负）永远独立成行：它们虽然继承了上一个意图的
-    // CauseSequence，但被折叠掉就会出现"回合开始时有时无"。
-    const standalone = STANDALONE_LOG_TYPES.has(typeBySequence.get(row.sequence) ?? '')
-    const cause = standalone ? row.sequence : causeBySequence.get(row.sequence) ?? row.sequence
-    const head = heads.get(cause)
-    if (head && cause !== row.sequence) {
-      // 懒赋值：只有真的收到结算细节时才写出 detail，保持无明细行与既有断言（detail 未定义）一致。
-      head.detail = [...(head.detail ?? []), row]
-      continue
-    }
-    heads.set(cause, row)
-    folded.push(row)
-  }
-  return folded
-}
-
 export function projectLog(events: ActionEvent[], you: number, _names: string[], neutralView = false): LogRow[] {
   const ordered = orderedUniqueEvents(events)
   const returnGroups = new Map<string, number[]>()
@@ -1235,6 +1204,58 @@ export function projectLog(events: ActionEvent[], you: number, _names: string[],
   const visibleRows = foldCauseDetails(rows, ordered).filter(row => row.kind !== 'line'
     || !row.parts.some(part => part.text.includes('没有匹配的结算流程')))
   return visibleRows
+}
+
+// 折叠行首必须能自解释：把明细里真正有用的结果提炼成一句摘要，玩家不展开也知道这次操作干了什么。
+// 进度类（第1/2段完成）和内部选择（已选目标）不是结果，不进入摘要。
+const SUMMARY_NOISE = /^第\s*\d+\s*\/\s*\d+\s*段完成$|^已选目标|^效果段：\d+ 段完成$/
+const SUMMARY_LIMIT = 3
+
+function summaryParts(detail: LogLineRow[]): LogPart[] {
+  const texts: string[] = []
+  for (const row of detail) {
+    const text = row.parts.map(part => part.text).join('').trim()
+    if (!text || SUMMARY_NOISE.test(text) || texts.includes(text)) continue
+    texts.push(text)
+  }
+  if (!texts.length) return []
+  const shown = texts.slice(0, SUMMARY_LIMIT)
+  const suffix = texts.length > shown.length ? ' 等' + texts.length + '项' : ''
+  return [{ text: '：' + shown.join('，') + suffix }]
+}
+
+const STANDALONE_LOG_TYPES = new Set([
+  'turn-start', 'disaster', 'disaster-active', 'disaster-value', 'disaster-selected', 'disaster-banned',
+  'disaster-removed', 'trial', 'trial-action', 'game-over', 'special-victory', 'initiative-choice', 'mulligan',
+  // 卡牌/军团效果本身就是玩家要看的结果，折进「打出」会让整局只剩出一张牌的记录。
+  'effect', 'faction-effect', 'effect-failed', 'effect-cancelled', 'effect-rejected', 'ability-rejected',
+  'effect-noop', 'continuous', 'troops-modifier', 'promotion', 'enter', 'trial-action',
+])
+
+function foldCauseDetails(rows: LogRow[], ordered: ActionEvent[]): LogRow[] {
+  const causeBySequence = new Map(ordered.map(event => [event.sequence, event.causeSequence ?? event.sequence]))
+  const typeBySequence = new Map(ordered.map(event => [event.sequence, event.type]))
+  const heads = new Map<number, LogLineRow>()
+  const folded: LogRow[] = []
+  for (const row of rows) {
+    if (row.kind !== 'line') { folded.push(row); continue }
+    // 局面宣告（回合开始、天灾、试炼、胜负）永远独立成行：它们虽然继承了上一个意图的
+    // CauseSequence，但被折叠掉就会出现"回合开始时有时无"。
+    const standalone = STANDALONE_LOG_TYPES.has(typeBySequence.get(row.sequence) ?? '')
+    const cause = standalone ? row.sequence : causeBySequence.get(row.sequence) ?? row.sequence
+    const head = heads.get(cause)
+    if (head && cause !== row.sequence) {
+      // 懒赋值：只有真的收到结算细节时才写出 detail，保持无明细行与既有断言（detail 未定义）一致。
+      head.detail = [...(head.detail ?? []), row]
+      // 行首去掉噪声后缀，再拼上结果摘要，保证不展开也能读完有用信息。
+      head.parts = [...head.parts.filter(part => !/效果段[:：]\s*\d+\s*段完成/.test(part.text)),
+        ...summaryParts(head.detail)]
+      continue
+    }
+    heads.set(cause, row)
+    folded.push(row)
+  }
+  return folded
 }
 
 export function playerLogContainsForbiddenTerms(rows: LogRow[]) {
