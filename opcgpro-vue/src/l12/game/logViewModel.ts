@@ -1213,10 +1213,20 @@ const SUMMARY_NOISE = /段完成$|^已选目标|^效果段/
 const SUMMARY_ACTOR_PREFIX = /^[《〈][^》〉]{1,20}[》〉]：/
 const SUMMARY_LIMIT = 3
 
+// 摘要要说"结果"，不是"变化了"。把引擎原文收成短增量，玩家一眼看到数值。
+function compactOutcome(text: string): string {
+  return text
+    .replace(/符文(?:变化)?\s*[+]?([+-]?\d+)\s*符文?/g, '符文$1')
+    .replace(/^.*?抽取\s*(\d+)\s*张.*$/, '摸$1张')
+    .replace(/^.*?追加\s*(\d+)\s*张士气.*$/, '士气+$1')
+    .replace(/^.*?兵力\s*([+-]?\d+).*$/, '兵力$1')
+    .replace(/^.*?获得\s*(\d+)\s*(?:张)?符文.*$/, '符文+$1')
+}
+
 function summaryParts(detail: LogLineRow[], headText = '', standaloneTexts: Set<string> = new Set()): LogPart[] {
   const texts: string[] = []
   for (const row of detail) {
-    const text = row.parts.map(part => part.text).join('').trim().replace(SUMMARY_ACTOR_PREFIX, '')
+    const text = compactOutcome(row.parts.map(part => part.text).join('').trim().replace(SUMMARY_ACTOR_PREFIX, ''))
     // 跨行去重：摘要不说那些已经独立成行的事件，也不重复行首自己已经说过的内容。
     if (!text || SUMMARY_NOISE.test(text) || STANDALONE_LOG_TEXT.test(text)) continue
     if (texts.includes(text) || headText.includes(text) || standaloneTexts.has(text)) continue
