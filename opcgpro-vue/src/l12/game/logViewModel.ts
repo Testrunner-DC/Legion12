@@ -37,7 +37,7 @@ export const PLAYER_LOG_REDLINE_TERMS = [
 export const PLAYER_LOG_VISIBLE_TYPES = new Set([
   'play', 'attack', 'defense', 'support', 'counter-set', 'move', 'effect', 'faction-effect',
   'promotion', 'put', 'search', 'reveal', 'game-over', 'special-victory', 'damage', 'heal',
-  'draw', 'discard', 'grave', 'return', 'leave', 'morale', 'runes', 'dice', 'turn-start',
+  'draw', 'discard', 'grave', 'return', 'leave', 'morale', 'runes', 'dice', 'turn-start', 'turn-begin',
   'initiative-choice', 'mulligan', 'disaster', 'disaster-active', 'disaster-value',
   'trial', 'trial-action', 'enter', 'attach', 'counter-displaced', 'counter-replaced',
   'mill', 'library', 'reorder', 'continuous', 'extra-turn', 'cost', 'troops-modifier', 'target-selected',
@@ -1239,7 +1239,7 @@ function summaryParts(detail: LogLineRow[], headText = '', standaloneTexts: Set<
 }
 
 const STANDALONE_LOG_TYPES = new Set([
-  'turn-start', 'disaster', 'disaster-active', 'disaster-value', 'disaster-selected', 'disaster-banned',
+  'turn-start', 'turn-begin', 'disaster', 'disaster-active', 'disaster-value', 'disaster-selected', 'disaster-banned',
   'disaster-removed', 'trial', 'trial-action', 'game-over', 'special-victory', 'initiative-choice', 'mulligan',
 ])
 

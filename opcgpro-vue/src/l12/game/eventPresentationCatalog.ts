@@ -103,4 +103,5 @@ export const EVENT_PRESENTATION_CATALOG: Readonly<Record<string, PresentationCha
   'trial-action': 'board-state',
   'trial-order': 'log-only',
   'turn-start': 'board-state',
+  'turn-begin': 'board-state',
 }
