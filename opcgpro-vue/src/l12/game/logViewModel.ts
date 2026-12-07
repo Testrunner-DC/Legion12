@@ -1201,7 +1201,8 @@ export function projectLog(events: ActionEvent[], you: number, _names: string[],
   }
   // 「效果未能完成；原因：没有匹配的结算流程」是引擎内部诊断：没有可触发内容时不构成玩家事件，
   // 显示出来只会让玩家以为自己漏掉了什么。整行丢弃。
-  const visibleRows = foldCauseDetails(rows, ordered).filter(row => row.kind !== 'line'
+  const typeBySeq = new Map(ordered.map(event => [event.sequence, event.type]))
+  const visibleRows = splitStandaloneDetails(foldCauseDetails(rows, ordered), typeBySeq, ordered).filter(row => row.kind !== 'line'
     || !row.parts.some(part => part.text.includes('没有匹配的结算流程')))
   return visibleRows
 }
@@ -1286,6 +1287,47 @@ function foldCauseDetails(rows: LogRow[], ordered: ActionEvent[]): LogRow[] {
     folded.push(row)
   }
   return folded
+}
+
+// A 方案：效果/登场的结果单独成行，只拆这四类，且不改动行首文本（其余明细必须留在效果行内）。
+// 只拆「登场/晋升」这类纯结果行：effect/faction-effect 可能携带位移、天灾值等结构化事实，
+// 拆出去会把事实行一起从父行 detail 里剥离（契约禁止），因此保留在父行内。
+const SPLIT_RESULT_TYPES = new Set(['enter', 'promotion'])
+const TEXT_READABLE_TYPES = new Set(['draw', 'morale', 'effect', 'faction-effect', 'enter', 'promotion'])
+const SPLIT_ACTOR_PREFIX = /^[《〈][^》〉]{1,20}[》〉]：/
+const SPLIT_PROCESS = /并发动[^，。；]*|随后|然后|接着|推进试炼|发动登场时效果/g
+
+function compactResult(text: string): string {
+  return text.replace(SPLIT_PROCESS, '')
+    .replace(/符文(?:变化)?\s*([+-]?\d+)\s*符文?/g, '符文+$1')
+    .replace(/抽取\s*(\d+)\s*张牌(?![库])/g, '摸$1张')
+    .replace(/回合开始时追加\s*(\d+)\s*张士气/g, '士气+$1')
+    .replace(/兵力\s*([+-]?\d+)/g, '兵力$1')
+    .replace(/[\s，、。；]+$/g, '')
+    .trim()
+}
+
+function splitStandaloneDetails(rows: LogRow[], typeBySequence: Map<number, string>,
+  ordered: ActionEvent[] = []): LogRow[] {
+  const textOf = new Map(ordered.filter(event => TEXT_READABLE_TYPES.has(event.type))
+    .map(event => [event.sequence, event.text]))
+  const out: LogRow[] = []
+  for (const row of rows) {
+    if (row.kind !== 'line' || !row.detail?.length) { out.push(row); continue }
+    const take = (item: LogLineRow) => SPLIT_RESULT_TYPES.has(typeBySequence.get(item.sequence) ?? '')
+    const keep = row.detail.filter(item => !take(item))
+    const split = row.detail.filter(take)
+    if (!split.length) { out.push(row); continue }
+    out.push(keep.length ? { ...row, detail: keep } : { ...row, detail: undefined })
+    for (const item of split) {
+      const raw = (textOf.get(item.sequence) ?? '').replace(SPLIT_ACTOR_PREFIX, '').trim()
+      const result = raw ? compactResult(raw) : ''
+      out.push(result && !item.parts.some(part => part.text.includes(result))
+        ? { ...item, parts: [...item.parts, { text: '：' + result }] }
+        : item)
+    }
+  }
+  return out
 }
 
 export function playerLogContainsForbiddenTerms(rows: LogRow[]) {
