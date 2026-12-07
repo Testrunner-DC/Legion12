@@ -1214,8 +1214,11 @@ const SUMMARY_ACTOR_PREFIX = /^[《〈][^》〉]{1,20}[》〉]：/
 const SUMMARY_LIMIT = 3
 
 // 摘要要说"结果"，不是"变化了"。把引擎原文收成短增量，玩家一眼看到数值。
+// 摘要只留结果：过程叙述（并发动/随后/然后/推进…）与场地坐标描述一律剔除。
+const SUMMARY_PROCESS = /并发动[^，。；]*|随后|然后|接着|并|推进试炼|发动登场时效果/g
+
 function compactOutcome(text: string): string {
-  return text
+  return text.replace(SUMMARY_PROCESS, '')
     .replace(/符文(?:变化)?\s*[+]?([+-]?\d+)\s*符文?/g, '符文$1')
     .replace(/^.*?抽取\s*(\d+)\s*张.*$/, '摸$1张')
     .replace(/^.*?追加\s*(\d+)\s*张士气.*$/, '士气+$1')
@@ -1241,6 +1244,8 @@ function summaryParts(detail: LogLineRow[], headText = '', standaloneTexts: Set<
 const STANDALONE_LOG_TYPES = new Set([
   'turn-start', 'turn-begin', 'disaster', 'disaster-active', 'disaster-value', 'disaster-selected', 'disaster-banned',
   'disaster-removed', 'trial', 'trial-action', 'game-over', 'special-victory', 'initiative-choice', 'mulligan',
+  // 玩家选择的 A 方案：效果结果单独成行，不并进「打出」的摘要，避免长句里看不出是哪条效果。
+  'effect', 'faction-effect', 'effect-result', 'enter', 'promotion', 'troops-modifier', 'continuous',
 ])
 
 // 回合开始/结束的抽取与士气是「回合宣告」，与上一条操作没有任何因果关系，绝不能拼进那条操作。
