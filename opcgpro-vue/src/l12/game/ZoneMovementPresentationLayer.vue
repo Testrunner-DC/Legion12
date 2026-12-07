@@ -1363,6 +1363,22 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
     // 主宰锚点、通用卡背三条路径会调用 createMovementHolder，于是这条最常见路径的克隆既不进 DOM，
     // 也没有 visualOwner，屏幕上完全没有动画。这里为所有真实卡面来源补齐 holder。
     if (movement && preparation) await waitUntilUnpaused(preparation.controller.signal)
+    // 来源区没有公开卡面时（牌库／墓地／主宰区拉出军团），sourceGhost 为空，三条 holder 分支都不命中，
+    // 于是完全没有轨迹。这里用来源区域的锚点 + 官方卡背合成一个飞行体，保证任何区域→战场都有可见移动。
+    if (movement && !movement.sourceGhost && !movement.holderWrapper && movement.card) {
+      const back = document.createElement('div')
+      back.className = 'l12-zone-flight-back'
+      Object.assign(back.style, {
+        width: '100%', height: '100%'
+        , backgroundImage: 'url(\'/assets/l12/card-back-official-v3.webp\')'
+        , backgroundSize: 'cover', backgroundPosition: 'center', borderRadius: '6px'
+      })
+      if (!createMovementHolder(movement, back)) {
+        reservations[index]?.cancel()
+        if (reservations[index]) pendingReservations.delete(reservations[index]!)
+        continue
+      }
+    }
     const needsFaceHolder = Boolean(movement?.sourceGhost) && !movement?.holderWrapper
       && !movement?.sourceWasGenericBack
     if (needsFaceHolder && movement && movement.sourceGhost) {

@@ -67,6 +67,10 @@ watch(() => props.events.map(event => event.sequence).join(','), () => {
   for (const event of props.events.filter(item => item.sequence > lastSequence).sort((left, right) => left.sequence - right.sequence)) {
     if (event.sequence <= lastSequence) continue
     const presentation = actionPresentationFromEvent(event)
+    // 一次性排查开关：localStorage['l12-move-debug']='1' 后刷新，记录每个新事件的演出判定。
+    if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1')
+      console.debug('[l12-action] claim', { type: event.type, seq: event.sequence, ok: Boolean(presentation),
+        paused: props.paused })
     if (presentation) queue.push(presentation)
     lastSequence = event.sequence
   }
