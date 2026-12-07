@@ -1202,8 +1202,11 @@ export function projectLog(events: ActionEvent[], you: number, _names: string[],
   // 「效果未能完成；原因：没有匹配的结算流程」是引擎内部诊断：没有可触发内容时不构成玩家事件，
   // 显示出来只会让玩家以为自己漏掉了什么。整行丢弃。
   const typeBySeq = new Map(ordered.map(event => [event.sequence, event.type]))
-  const visibleRows = splitStandaloneDetails(foldCauseDetails(rows, ordered), typeBySeq, ordered).filter(row => row.kind !== 'line'
-    || !row.parts.some(part => part.text.includes('没有匹配的结算流程')))
+  const visibleRows = splitStandaloneDetails(foldCauseDetails(rows, ordered), typeBySeq, ordered)
+    // 归一化后没有实质文字的行（例如只剩「抽取」）不再显示。
+    .filter(row => row.kind !== 'line' || row.parts.map(part => part.text).join('').trim().length > 0)
+    .filter(row => row.kind !== 'line'
+      || !row.parts.some(part => part.text.includes('没有匹配的结算流程')))
   return visibleRows
 }
 
@@ -1299,7 +1302,7 @@ const SPLIT_PROCESS = /并发动[^，。；]*|随后|然后|接着|推进试炼|
 
 function compactResult(text: string): string {
   return text.replace(SPLIT_PROCESS, '')
-    .replace(/符文(?:变化)?\s*([+-]?\d+)\s*符文?/g, '符文+$1')
+    .replace(/符文(?:变化)?\s*([+-]?\d+)\s*符文?/g, '符文$1')
     .replace(/抽取\s*(\d+)\s*张牌(?![库])/g, '摸$1张')
     .replace(/回合开始时追加\s*(\d+)\s*张士气/g, '士气+$1')
     .replace(/兵力\s*([+-]?\d+)/g, '兵力$1')
