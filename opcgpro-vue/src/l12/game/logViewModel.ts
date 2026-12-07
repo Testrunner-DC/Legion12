@@ -1201,7 +1201,8 @@ export function projectLog(events: ActionEvent[], you: number, _names: string[],
   }
   // 「效果未能完成；原因：没有匹配的结算流程」是引擎内部诊断：没有可触发内容时不构成玩家事件，
   // 显示出来只会让玩家以为自己漏掉了什么。整行丢弃。
-  const visibleRows = foldCauseDetails(rows, ordered).filter(row => row.kind !== 'line'
+  const typeBySeq = new Map(ordered.map(event => [event.sequence, event.type]))
+  const visibleRows = splitStandaloneDetails(foldCauseDetails(rows, ordered), typeBySeq).filter(row => row.kind !== 'line'
     || !row.parts.some(part => part.text.includes('没有匹配的结算流程')))
   return visibleRows
 }
@@ -1251,6 +1252,22 @@ const STANDALONE_LOG_TYPES = new Set([
 // 回合开始/结束的抽取与士气是「回合宣告」，与上一条操作没有任何因果关系，绝不能拼进那条操作。
 // 它们由 draw/morale 类型承载，只能按文案前缀识别，不能按类型一刀切（效果里的抽牌必须被摘要）。
 const STANDALONE_LOG_TEXT = /回合开始时|回合结束时/
+
+// A 方案：上游 play 投影会把效果/登场等结果塞进 detail，这里把它们重新拆出来独立成行，
+// 否则玩家只能看到「打出」，看不到效果实际做了什么。
+function splitStandaloneDetails(rows: LogRow[], typeBySequence: Map<number, string>): LogRow[] {
+  const out: LogRow[] = []
+  for (const row of rows) {
+    if (row.kind !== 'line' || !row.detail?.length) { out.push(row); continue }
+    const isStandalone = (item: LogLineRow) => STANDALONE_LOG_TYPES.has(typeBySequence.get(item.sequence) ?? '')
+    const keep = row.detail.filter(item => !isStandalone(item))
+    const split = row.detail.filter(isStandalone)
+    if (!split.length) { out.push(row); continue }
+    out.push(keep.length ? { ...row, detail: keep } : { ...row, detail: undefined })
+    out.push(...split)
+  }
+  return out
+}
 
 function foldCauseDetails(rows: LogRow[], ordered: ActionEvent[]): LogRow[] {
   const causeBySequence = new Map(ordered.map(event => [event.sequence, event.causeSequence ?? event.sequence]))
