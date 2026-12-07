@@ -1339,7 +1339,20 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
           movement.publicPlacement, (destinationRead?.rotation ?? 0) === 90) ? 90 : 0
         stampMovementLandingGeometry(movement)
       }
-      if (movement?.disasterReveal && movement.sourceGhost && !movement.holderWrapper) {
+      // 普通军团「手牌→战场」原本没有 holder 分支：sourceGhost 是从来源区克隆的元素，但只有天灾揭示、
+    // 主宰锚点、通用卡背三条路径会调用 createMovementHolder，于是这条最常见路径的克隆既不进 DOM，
+    // 也没有 visualOwner，屏幕上完全没有动画。这里为所有真实卡面来源补齐 holder。
+    const needsFaceHolder = Boolean(movement?.sourceGhost) && !movement?.holderWrapper
+      && !movement?.sourceWasGenericBack
+    if (needsFaceHolder && movement && movement.sourceGhost) {
+      if (!await waitForDecodedMovementFace(movement.sourceGhost)
+        || !createMovementHolder(movement, movement.sourceGhost)) {
+        reservations[index]?.cancel()
+        if (reservations[index]) pendingReservations.delete(reservations[index]!)
+        continue
+      }
+    }
+    if (movement?.disasterReveal && movement.sourceGhost && !movement.holderWrapper) {
         if (!await waitForDecodedMovementFace(movement.sourceGhost)
           || !createMovementHolder(movement, movement.sourceGhost)) {
           reservations[index]?.cancel()
