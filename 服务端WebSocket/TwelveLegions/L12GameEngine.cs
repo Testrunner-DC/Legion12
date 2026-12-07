@@ -1444,7 +1444,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             if (State.Phase == L12Phase.GameOver) return;
             AddEvent("phase-detail", playerIndex, "瓦尔基里将抽牌阶段改为弃置牌库顶部2张牌");
         }
-        if (State.Round == 1 && playerIndex == State.FirstPlayer)
+        else if (State.Round == 1 && playerIndex == State.FirstPlayer)
             AddPlayerLogEvent("draw-skipped", playerIndex, "先手玩家首回合不抽牌",
                 playerLogGroupId, "turn-start");
         else if (!Draw(player, 1))
