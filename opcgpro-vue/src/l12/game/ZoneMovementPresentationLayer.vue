@@ -835,7 +835,14 @@ function disposeMovementHolder(movement: Movement) {
 
 function createMovementHolder(movement: Movement, sourceGhost: HTMLElement) {
   const host = landscapeTeleportElement()
-  if (!host || !movementFaceIsDecoded(sourceGhost)) return false
+  if (!host) return false
+  // 卡面未解码不再丢弃整个位移：以前这里 return false 会让"手牌飞出/区域间移动"完全静默消失，
+  // 玩家看到的就是"没有动画"。改为用官方卡背占位，画面照常出现，解码完成后再由原有逻辑换上正面。
+  if (!movementFaceIsDecoded(sourceGhost)) {
+    sourceGhost.style.backgroundImage = "url('/assets/l12/card-back-official-v3.webp')"
+    sourceGhost.style.backgroundSize = 'cover'
+    sourceGhost.style.backgroundPosition = 'center'
+  }
   sourceGhost.classList.remove('tapped', 'selected')
   sourceGhost.dataset.l12ZoneAnimationFace = 'true'
   Object.assign(sourceGhost.style, {
