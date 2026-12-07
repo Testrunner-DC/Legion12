@@ -301,7 +301,7 @@ public sealed class GameEngineTests
         Assert.Equal(firstHandBefore, game.State.Players[first].Hand.Count);
         Assert.Equal(firstLibraryBefore, game.State.Players[first].Library.Count);
         Assert.Single(game.State.Players[first].Morale);
-        Assert.Single(game.State.Events, item => item.Type == "draw-skipped" && item.PlayerIndex == first);
+        Assert.Contains(game.State.Events, item => item.Type == "turn-begin" && item.Text.Contains("先手首回合不抽牌"));
 
         var secondHandBefore = game.State.Players[second].Hand.Count;
         var secondLibraryBefore = game.State.Players[second].Library.Count;
@@ -311,15 +311,14 @@ public sealed class GameEngineTests
         Assert.Equal(secondLibraryBefore - 1, game.State.Players[second].Library.Count);
         var secondTurn = Assert.Single(game.State.Events, item =>
             item.Type == "turn-start" && item.PlayerIndex == second);
-        var automaticDraw = Assert.Single(game.State.Events, item =>
-            item.Type == "draw" && item.PlayerIndex == second
-            && item.Text.Contains("回合开始", StringComparison.Ordinal));
-        var automaticMorale = Assert.Single(game.State.Events, item =>
-            item.Type == "morale" && item.PlayerIndex == second
+        // 回合开始已合并为单条 turn-begin：抽牌与士气写在同一行，且与 turn-start 同组。
+        var automaticTurnBegin = Assert.Single(game.State.Events, item =>
+            item.Type == "turn-begin" && item.PlayerIndex == second
             && item.Text.Contains("回合开始", StringComparison.Ordinal));
         Assert.False(string.IsNullOrWhiteSpace(secondTurn.PlayerLogGroupId));
-        Assert.Equal(secondTurn.PlayerLogGroupId, automaticDraw.PlayerLogGroupId);
-        Assert.Equal(secondTurn.PlayerLogGroupId, automaticMorale.PlayerLogGroupId);
+        Assert.Equal(secondTurn.PlayerLogGroupId, automaticTurnBegin.PlayerLogGroupId);
+        Assert.Contains("抽取1张牌", automaticTurnBegin.Text);
+        Assert.Contains("追加2张士气", automaticTurnBegin.Text);
     }
 
     [Fact]
@@ -789,12 +788,12 @@ public sealed class GameEngineTests
         for (var turn = 0; turn < 15; turn++)
             await ApplyAsync(game.State.ActivePlayer, new L12Command("endTurn"));
 
-        Assert.Equal(235, game.State.EventSequence);
+        Assert.Equal(227, game.State.EventSequence);
         Assert.Equal(L12GameEngine.MaximumSnapshotEvents, game.State.Events.Count);
         var snapshot = game.SnapshotFor(0);
         Assert.Equal(L12GameEngine.MaximumSnapshotEvents, snapshot.RecentEvents.Length);
-        Assert.Equal(108, snapshot.RecentEvents[0].Sequence);
-        Assert.Equal(235, snapshot.RecentEvents[^1].Sequence);
+        Assert.Equal(100, snapshot.RecentEvents[0].Sequence);
+        Assert.Equal(227, snapshot.RecentEvents[^1].Sequence);
         Assert.Equal(snapshot.RecentEvents[^1].Sequence, snapshot.LastAction?.Sequence);
         Assert.DoesNotContain(snapshot.RecentEvents, actionEvent => actionEvent.Sequence == 1);
 
@@ -803,13 +802,13 @@ public sealed class GameEngineTests
             await connection.OpenAsync();
             var count = connection.CreateCommand();
             count.CommandText = "SELECT COUNT(*) FROM match_action_events WHERE match_id='complete-events';";
-            Assert.Equal(235L, (long)(await count.ExecuteScalarAsync())!);
+            Assert.Equal(227L, (long)(await count.ExecuteScalarAsync())!);
         }
 
         var recovery = Assert.IsType<L12JournalRecoveryState>(
             await recorder.LoadJournalEngineAsync("complete-events"));
         Assert.Equal(commandSequence, recovery.CommandSequence);
-        Assert.Equal(235, recovery.Engine.State.EventSequence);
+        Assert.Equal(227, recovery.Engine.State.EventSequence);
         Assert.Equal(game.State.LastAction?.Sequence, recovery.Engine.State.LastAction?.Sequence);
         Assert.Equal(game.ComputeStateHash(), recovery.Engine.ComputeStateHash());
     }

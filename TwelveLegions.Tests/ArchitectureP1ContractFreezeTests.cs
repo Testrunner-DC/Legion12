@@ -55,7 +55,7 @@ public sealed class ArchitectureP1ContractFreezeTests
         const string additiveFalseFlag = ",\"cannotUntapAtNextReset\":false";
         var priorProjection = snapshotJson.Replace(additiveFalseFlag, "", StringComparison.Ordinal);
         Assert.Equal(morale.Length, (snapshotJson.Length - priorProjection.Length) / additiveFalseFlag.Length);
-        const string expectedPriorProjectionHash = "5bb11eeaed4139d3b5aeed632c145fa26cc7b92e8d392383ba1116123c48f635";
+        const string expectedPriorProjectionHash = "a18240e20f56db420c22a02f03b558d41232ca701c2d816879ee2d52528895d9";
         var actualPriorProjectionHash = Sha256(priorProjection);
         Assert.True(string.Equals(expectedPriorProjectionHash, actualPriorProjectionHash,
                 StringComparison.Ordinal),
@@ -407,17 +407,18 @@ public sealed class ArchitectureP1ContractFreezeTests
     private static readonly Dictionary<string, string> ReviewedAdditiveEventSurface = new(StringComparer.Ordinal)
     {
         // 主夹具 architecture-p1-contracts.json
+        // 2026-12-07 回合开始合并为 turn-begin：事件表面与两条 postCommand 投影随事件构成变化。
         ["352e9e7f294f30f64d623eee218377040dd1bf23f739186002c5bdb32b500096"] =
             "54a6e0346b8cbaeb7f738a7f9f04627f8d2d1892176e18a12da47ab9f51807e8",
         ["cc4fc75f9fa9c3e1aa9c317a7d162481a385c15d49f887ad83602d2d144ef634"] =
-            "2cba65ad09f73c12cd48f6ddf2fd1b7fca462b44d55f0734b92145120d04994b",
+            "ee2268de1b5873635da7b256b98aa638b05dccb31d714ae50681644b5ff9a737",
         ["e797272c21a91c809b193b5715942b1ef66c27e6d39f4d98cc7189b8970d0294"] =
-            "589291d9304bd2b661d1a8c8b3657f86bc02e608bb8875fad7bc38e1ee6e6dca",
+            "9d03e098c3b38dc673ce5a95b24666a36adfa534aad6408734a24ad49928afc7",
         // 夹具 architecture-p1-contracts-prior-owner-protocols.json（较早协议时代）
         ["83cab194bff237608131c6d355163cbe0bb07a7adf6759a889465c424d47bd34"] =
-            "874adc83ee1d58efea92b1b1a98fdff2f11f0105afc780389b76c684eb425047",
+            "67d8a630c1f4c479a500d2a068488a619b78c107370c07cfc9f81c639ac86356",
         ["f1432812a94bf990240f3a767125a516b29b9ffe497138f3d52d2ba1a216ec92"] =
-            "2c52a7ba113e01ec1daf748d4c6a4341b10f1d30c105349e4480120f8eb93543",
+            "c5819679ba4527dc4608f59cb8e2a1c38774d93f813cc05b98ada9f313f0193f",
     };
 
     private static string ReviewedSurface(string hash)
