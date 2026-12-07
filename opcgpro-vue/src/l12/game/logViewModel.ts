@@ -1059,6 +1059,9 @@ function projectCombat(attack: ActionEvent, members: ActionEvent[], you: number,
 const STANDALONE_LOG_TYPES = new Set([
   'turn-start', 'disaster', 'disaster-active', 'disaster-value', 'disaster-selected', 'disaster-banned',
   'disaster-removed', 'trial', 'trial-action', 'game-over', 'special-victory', 'initiative-choice', 'mulligan',
+  // 卡牌/军团效果本身就是玩家要看的结果，折进「打出」会让整局只剩出一张牌的记录。
+  'effect', 'faction-effect', 'effect-failed', 'effect-cancelled', 'effect-rejected', 'ability-rejected',
+  'effect-noop', 'continuous', 'troops-modifier', 'promotion', 'enter', 'trial-action',
 ])
 
 function foldCauseDetails(rows: LogRow[], ordered: ActionEvent[]): LogRow[] {
@@ -1227,7 +1230,11 @@ export function projectLog(events: ActionEvent[], you: number, _names: string[],
       receivesCost ? costParts(ordered, index, event) : [], neutralView)
     if (row) rows.push(row)
   }
-  return foldCauseDetails(rows, ordered)
+  // 「效果未能完成；原因：没有匹配的结算流程」是引擎内部诊断：没有可触发内容时不构成玩家事件，
+  // 显示出来只会让玩家以为自己漏掉了什么。整行丢弃。
+  const visibleRows = foldCauseDetails(rows, ordered).filter(row => row.kind !== 'line'
+    || !row.parts.some(part => part.text.includes('没有匹配的结算流程')))
+  return visibleRows
 }
 
 export function playerLogContainsForbiddenTerms(rows: LogRow[]) {

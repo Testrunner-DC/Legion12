@@ -988,7 +988,9 @@ const contracts = [
     && boardSearchSpace.includes('const adaptiveBoardToken = (base: number, currentScale: number)')
     && boardSearchSpace.includes("'--l12-board-copy': `${adaptiveBoardToken(13, floatScale)}px`") && board.includes("'--l12-board-meta': `${adaptiveBoardToken(11, floatScale)}px`") && board.includes("'--l12-effect-copy': `${adaptiveBoardToken(13, floatScale)}px`") && board.includes('inspector-style-scope') && board.includes('overflow:auto!important'), '弹框期间原选中详情必须固定侧置并保持原容器的大小和位置，继承连续缩放的语义字号层级，为核心弹框保留安全区，在窄屏与缩放下也不得互相遮挡'],
   [battleLogViewModel.includes('function foldCauseDetails(') && battleLogViewModel.includes('event.causeSequence ?? event.sequence')
-    && battleLogViewModel.includes('return foldCauseDetails(rows, ordered)')
+    && battleLogViewModel.includes('foldCauseDetails(rows, ordered).filter(')
+    && battleLogViewModel.includes('STANDALONE_LOG_TYPES') && battleLogViewModel.includes("'effect'")
+    && battleLogViewModel.includes('没有匹配的结算流程')
     && battleLog.includes('row.detail?.length') && battleLog.includes('action-toggle') && battleLog.includes('expandedActions'),
     '玩家战报必须按 causeSequence 折叠成一行一操作：意图事件成行，结算细节进入该行 detail 并由「查看明细」展开'],
   [boardSearchSpace.includes("event.type === 'disaster-reveal'") && boardSearchSpace.includes("event.playerIndex === null")
