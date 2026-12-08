@@ -1535,21 +1535,27 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
       }
       if (movement && preparation) {
         const reservation = reservations[index]!
-        const release = await waitForReservationGrant(reservation, preparation.controller.signal)
-        pendingReservations.delete(reservation)
-        if (!release) {
-          revealTarget(movement)
-          disposeMovementHolder(movement)
-          reservation.cancel()
-          return
-        }
-        if (generation !== viewportGeneration) release(false)
-        else {
+        // 播放不再等待协调器授权：位移层自己就是单槽串行（queue + active + showNext），
+        // 而 paused 门由 showNext 与 props.paused watcher 负责。授权等待会让登场（必然带 prompt
+        // → paused:true）永远进不了队列，表现为 holder 已建却 0 帧。
+        // 协调器的 release 只用于账务：迟到的授权立即释放，未到的在播放结束时取消。
+        let granted: ((presented?: boolean) => void) | null = null
+        let settled = false
+        void waitForReservationGrant(reservation, preparation.controller.signal).then(release => {
+          pendingReservations.delete(reservation)
+          if (!release) return
+          if (settled) { release(false); return }
+          granted = release
           movement.presentationRelease = release
-          queue.push(movement)
-          pendingMovementHolders.delete(movement)
-          showNext()
+        })
+        movement.presentationRelease = presented => {
+          settled = true
+          if (granted) granted(presented)
+          else reservation.cancel()
         }
+        queue.push(movement)
+        pendingMovementHolders.delete(movement)
+        showNext()
       } else {
         reservations[index]?.cancel()
         if (reservations[index]) pendingReservations.delete(reservations[index]!)
