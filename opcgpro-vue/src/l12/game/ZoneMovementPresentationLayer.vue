@@ -1049,6 +1049,12 @@ function showNext() {
         finish()
         return
       }
+      // holder 创建时是 visibility:hidden + clipPath:inset(50%)，正常由协调器 owner.show() 揭示。
+      // 但 1500ms 兜底路径（未获授权即开播）不会有人揭示它，结果就是"holder 建了、时间也走了、
+      // 画面什么都没有"。播放起点统一确保可见：已揭示时是无操作，未揭示时正好补上。
+      wrapper.style.visibility = 'visible'
+      wrapper.style.clipPath = 'none'
+      dbgStep(`play ${movement.from}>${movement.to}`)
       stampMovementLandingGeometry(movement)
       if (movement.preparedFaceGhost) {
         ghost.replaceWith(movement.preparedFaceGhost)
