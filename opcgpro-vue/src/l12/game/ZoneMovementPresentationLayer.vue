@@ -81,7 +81,7 @@ const debugOn = ref(false)
 const debugRows = ref<string[]>([])
 function dbgStep(label: string) {
   if (!debugOn.value) return
-  debugRows.value = [...debugRows.value.slice(-6), label]
+  debugRows.value = [...debugRows.value.slice(-40), label]
 }
 if (typeof window !== 'undefined') {
   try {
@@ -978,7 +978,7 @@ function stampMovementLandingGeometry(movement: Movement) {
 
 function showNext() {
   if (active.value || props.paused || queue.length === 0) {
-    dbgStep(`blocked a=${active.value ? 1 : 0} p=${props.paused ? 1 : 0} q=${queue.length}`)
+    if (queue.length > 0 || active.value) dbgStep(`blocked a=${active.value ? 1 : 0} p=${props.paused ? 1 : 0} q=${queue.length}`)
     return
   }
   active.value = queue.shift() ?? null
