@@ -841,6 +841,18 @@ function disposeMovementHolder(movement: Movement) {
   else movement.visualOwner?.dispose()
 }
 
+// 登场必然伴随 prompt（登场选择），paused 期间不能准备 holder：快照会在弹窗关闭时重绘，
+// 之前算好的锚点与 holder 都会被回收，等授权到达时已无对象可显示。改为弹窗结束后再准备。
+function waitUntilUnpaused(signal: AbortSignal) {
+  return new Promise<void>(resolve => {
+    if (!props.paused || signal.aborted) { resolve(); return }
+    const stop = watch(() => props.paused, paused => {
+      if (!paused || signal.aborted) { stop(); resolve() }
+    })
+    signal.addEventListener('abort', () => { stop(); resolve() }, { once: true })
+  })
+}
+
 function createMovementHolder(movement: Movement, sourceGhost: HTMLElement) {
   const host = landscapeTeleportElement()
   if (!host) return false
@@ -1499,6 +1511,9 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
         }
         return
       }
+      // 弹窗期间不准备 holder（见 waitUntilUnpaused 注释）。
+      if (movement && preparation && props.paused)
+        await waitUntilUnpaused(preparation.controller.signal)
       // 兜底：任何已被领取的位移，到这一步还没有 holder 就补一个卡背飞行体。
       // 军团「手牌→战场」在快照重绘后来源元素可能已消失，之前所有分支都不命中，整段静默无动画。
       if (movement && preparation && !movement.holderWrapper && movement.card) {
