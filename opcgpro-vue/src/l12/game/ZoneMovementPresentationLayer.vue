@@ -1407,12 +1407,25 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
       // successfully presented authority fact. Keep the settled authority
       // card visible and let the later result use its conservative fallback.
         if (movement.preparedImageUrl === CARD_IMAGE_PLACEHOLDER) {
-          revealTarget(movement)
-          disposeMovementHolder(movement)
-          reservations[index]?.cancel()
-          if (reservations[index]) pendingReservations.delete(reservations[index]!)
-          if (movement.card.instanceId) sourceZoneHints.delete(movement.card.instanceId)
-          continue
+          // 卡面取不到时不要丢弃整段位移：用官方卡背合成飞行体，"从来源区飞到战场"仍然可见。
+          // 只有连飞行体都建不出来时，才退回原来的保守处理。
+          const cardBackGhost = movement.sourceGhost ?? document.createElement('div')
+          Object.assign(cardBackGhost.style, {
+            backgroundImage: "url('/assets/l12/card-back-official-v3.webp')",
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+          })
+          if (createMovementHolder(movement, cardBackGhost)) {
+            movement.sourceGhost = cardBackGhost
+            movement.sourceWasGenericBack = false
+          } else {
+            revealTarget(movement)
+            disposeMovementHolder(movement)
+            reservations[index]?.cancel()
+            if (reservations[index]) pendingReservations.delete(reservations[index]!)
+            if (movement.card.instanceId) sourceZoneHints.delete(movement.card.instanceId)
+            continue
+          }
         }
         if (movement.disasterReveal && movement.sourceGhost) {
           const front = document.createElement('img')
