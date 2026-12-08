@@ -803,6 +803,8 @@ function projectLine(event: ActionEvent, you: number, costs: LogBadge[] = [], co
     case 'enter': return line(event.sequence, 'play', actor, [cardPart(card), { text: '登场' }, ...costDetails],
       [...(/休整/.test(event.text) ? [{ value: '休整', tone: 'info' } satisfies LogBadge] : []), ...costs])
     case 'promotion': return line(event.sequence, 'play', actor, [cardPart(card), { text: '晋升登场' }], [], effectText)
+    // 回合开始是服务端合并后的单条宣告（抽取N张、追加M张士气、首回合特例），必须始终显示。
+    case 'turn-begin': return line(event.sequence, 'info', actor, [{ text: event.text }])
     case 'draw': {
       const amount = numberAfter(event.text, /抽取\s*(\d+)\s*张/, countFrom(event.text))
       return line(event.sequence, 'draw', actor, [{ text: '抽取' }], [{ value: `${amount}张`, tone: 'info' }])
