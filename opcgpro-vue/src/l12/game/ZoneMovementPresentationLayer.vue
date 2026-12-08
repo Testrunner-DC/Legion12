@@ -948,6 +948,11 @@ function stampMovementLandingGeometry(movement: Movement) {
   wrapper.dataset.movementToRotation = `${movement.toRotation ?? 0}`
 }
 
+// 队列里等待播放的登场位移：它们不受弹窗暂停影响。
+function queuedEntries(): Movement[] {
+  return queue.filter(movement => movement.legionEntry)
+}
+
 function showNext() {
   if (active.value || props.paused || queue.length === 0) return
   active.value = queue.shift() ?? null
@@ -1205,7 +1210,10 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
       sourceInstanceId: draft.entryTransactionKey ? draft.card?.instanceId : undefined,
       transactionKey: draft.entryTransactionKey,
     })
-    reservation.setPaused(props.paused)
+    // 登场位移是覆盖层动画：它必须与「登场选择」弹窗并存，否则弹窗期间 paused 会让协调器
+    // 永不发放授权 → owner.show() 不执行 → holder（生来 visibility:hidden）永远不可见。
+    // 这正是「带登场效果的军团没有登场动画、无效果的却有」的原因。
+    reservation.setPaused(draft.legionEntry ? false : props.paused)
     draft.presentationReservation = reservation
     pendingReservations.add(reservation)
     return reservation
