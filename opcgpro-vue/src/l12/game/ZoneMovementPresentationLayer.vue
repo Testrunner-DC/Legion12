@@ -984,6 +984,7 @@ function showNext() {
   active.value = queue.shift() ?? null
   if (!active.value) return
   const movement = active.value
+  dbgStep(`START ${movement.from}>${movement.to} ghost=${movement.sourceGhost ? 1 : 0}`)
   activeEventFaceReady.value = false
   const presentationKey = movement.key
   const presentationSequence = movement.sequence
