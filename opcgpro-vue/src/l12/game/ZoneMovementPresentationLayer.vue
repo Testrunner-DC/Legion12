@@ -1493,6 +1493,17 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
         }
         return
       }
+      // 兜底：任何已被领取的位移，到这一步还没有 holder 就补一个卡背飞行体。
+      // 军团「手牌→战场」在快照重绘后来源元素可能已消失，之前所有分支都不命中，整段静默无动画。
+      if (movement && preparation && !movement.holderWrapper && movement.card) {
+        const backGhost = document.createElement('div')
+        Object.assign(backGhost.style, {
+          width: '100%', height: '100%',
+          backgroundImage: "url('/assets/l12/card-back-official-v3.webp')",
+          backgroundSize: 'cover', backgroundPosition: 'center',
+        })
+        if (createMovementHolder(movement, backGhost)) movement.sourceWasGenericBack = true
+      }
       if (movement && preparation) {
         const reservation = reservations[index]!
         const release = await waitForReservationGrant(reservation, preparation.controller.signal)
