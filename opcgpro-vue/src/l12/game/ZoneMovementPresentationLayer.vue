@@ -76,6 +76,19 @@ const emit = defineEmits<{ busyChange: [busy: boolean] }>()
 const active = ref<Movement | null>(null)
 const presentationRoot = ref<HTMLElement | null>(null)
 const reservationCount = ref(0)
+// 可视调试面板：URL 加 ?movedebug=1 或 localStorage['l12-move-debug']='1' 时显示位移管线每一步。
+const debugOn = ref(false)
+const debugRows = ref<string[]>([])
+function dbgStep(label: string) {
+  if (!debugOn.value) return
+  debugRows.value = [...debugRows.value.slice(-6), label]
+}
+if (typeof window !== 'undefined') {
+  try {
+    debugOn.value = new URLSearchParams(window.location.search).has('movedebug')
+      || localStorage.getItem('l12-move-debug') === '1'
+  } catch { debugOn.value = false }
+}
 const queue: Movement[] = []
 const movementClaims = createMovementClaimState()
 let timer: ReturnType<typeof setTimeout> | null = null
@@ -869,11 +882,10 @@ function createMovementHolder(movement: Movement, sourceGhost: HTMLElement) {
   const disasterFocus = movement.disasterReveal ? disasterRevealFocusRect() : null
   // 来源矩形可能是 0 尺寸（手牌元素在快照重绘后已不存在）：0 尺寸的 holder 会被 showNext
   // 当成"没有 wrapper"静默收掉，表现为 0 帧。给一个最小可见尺寸，宁可略大也不能是 0。
+  dbgStep(`holder ${movement.from}>${movement.to} ${Math.round(source?.width ?? 0)}x${Math.round(source?.height ?? 0)}`)
   const holderWidth = Math.max(48, disasterFocus?.width ?? source?.width ?? 0)
   const holderHeight = Math.max(64, disasterFocus?.height ?? source?.height ?? 0)
-  if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1')
-    console.debug('[l12-move] holder', { type: movement.from + '>' + movement.to, source: source ? [Math.round(source.width), Math.round(source.height)] : null,
-      holder: [Math.round(holderWidth), Math.round(holderHeight)] })
+
   const wrapper = document.createElement('div')
   wrapper.className = movement.disasterReveal
     ? 'l12-zone-flight-ghost l12-disaster-reveal-holder'
@@ -1033,9 +1045,7 @@ function showNext() {
       const target = movement.toRect
       const wrapper = movement.holderWrapper
       if (!wrapper || !movement.visualOwner) {
-        if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1')
-          console.debug('[l12-move] bail', { reason: !wrapper ? 'no-wrapper' : 'no-visual-owner',
-            type: movement.from + '>' + movement.to })
+        dbgStep(`BAIL ${!wrapper ? 'no-wrapper' : 'no-owner'} ${movement.from}>${movement.to}`)
         finish()
         return
       }
@@ -1189,6 +1199,7 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
   const transactionBatch = beginMovementTransactionBatch(movementClaims, revision, authoritativeZones)
   const fresh = transactionBatch ? claimFreshMovementEvents(props.events, movementClaims) : []
   const drafts: Array<{ event: ActionEvent; cardIndex: number; draft: Movement }> = []
+  dbgStep(`batch=${transactionBatch ? 'ok' : 'REJECTED'} fresh=${fresh.length} rev=${revision}`)
   if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1')
     console.debug('[l12-move] batch', { hasBatch: Boolean(transactionBatch), fresh: fresh.length })
   if (transactionBatch) for (const event of fresh) {
@@ -1578,6 +1589,9 @@ onBeforeUnmount(() => { reset(); emit('busyChange', false) })
 <template>
   <span ref="presentationRoot" class="zone-movement-presentation-layer" data-ui-contract="zone-movement-reservation-ledger"
     :data-movement-reservation-count="reservationCount" aria-hidden="true" />
+  <div v-if="debugOn" class="l12-move-debug" style="position:fixed;left:8px;bottom:8px;z-index:2147483647;background:rgba(0,0,0,.82);color:#0f0;font:11px/1.35 monospace;padding:6px 8px;border:1px solid #0f0;border-radius:4px;pointer-events:none;max-width:46vw;white-space:pre-wrap">
+    <div v-for="(row, i) in debugRows" :key="i">{{ row }}</div>
+  </div>
   <Teleport :to="landscapeTeleportTarget()">
     <div v-if="active && !active.sourceGhost" :key="active.key" class="zone-card-movement"
       :class="{ 'movement-ready': activeEventFaceReady }" :style="motionStyle"
