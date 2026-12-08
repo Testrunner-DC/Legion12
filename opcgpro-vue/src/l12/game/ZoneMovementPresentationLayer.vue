@@ -965,9 +965,9 @@ function stampMovementLandingGeometry(movement: Movement) {
 }
 
 function showNext() {
-  // 位移是覆盖层：弹窗（登场选择等）打开时也应该播，否则玩家永远看不到登场动画。
-  // 只在"连接恢复中"时让路（此时权威快照不完整，起飞/落点会错）。
-  if (active.value || props.synchronizing || queue.length === 0) return
+  // holder 生来 visibility:hidden，唯一揭示点是协调器在 resolve 前调用 owner.show()。
+  // 因此 paused 门必须保留：它是与「setPaused(false) → owner.show()」对齐的唯一钩子。
+  if (active.value || props.paused || props.synchronizing || queue.length === 0) return
   active.value = queue.shift() ?? null
   if (!active.value) return
   const movement = active.value
@@ -1537,27 +1537,23 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
       }
       if (movement && preparation) {
         const reservation = reservations[index]!
-        // 播放不再等待协调器授权：位移层自己就是单槽串行（queue + active + showNext），
-        // 而 paused 门由 showNext 与 props.paused watcher 负责。授权等待会让登场（必然带 prompt
-        // → paused:true）永远进不了队列，表现为 holder 已建却 0 帧。
-        // 协调器的 release 只用于账务：迟到的授权立即释放，未到的在播放结束时取消。
-        let granted: ((presented?: boolean) => void) | null = null
-        let settled = false
-        void waitForReservationGrant(reservation, preparation.controller.signal).then(release => {
-          pendingReservations.delete(reservation)
-          if (!release) return
-          if (settled) { release(false); return }
-          granted = release
-          movement.presentationRelease = release
-        })
-        movement.presentationRelease = presented => {
-          settled = true
-          if (granted) granted(presented)
-          else reservation.cancel()
+        // 必须等授权：holder 创建时是 visibility:hidden + clipPath:inset(50%)，
+        // 而唯一揭示点是协调器在 resolve 之前调用 owner.show()。不等授权就开播 = 播在隐藏节点上。
+        const release = await waitForReservationGrant(reservation, preparation.controller.signal)
+        pendingReservations.delete(reservation)
+        if (!release) {
+          revealTarget(movement)
+          disposeMovementHolder(movement)
+          reservation.cancel()
+          return
         }
-        queue.push(movement)
-        pendingMovementHolders.delete(movement)
-        showNext()
+        if (generation !== viewportGeneration) release(false)
+        else {
+          movement.presentationRelease = release
+          queue.push(movement)
+          pendingMovementHolders.delete(movement)
+          showNext()
+        }
       } else {
         reservations[index]?.cancel()
         if (reservations[index]) pendingReservations.delete(reservations[index]!)
