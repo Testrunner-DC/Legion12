@@ -1511,9 +1511,9 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
         }
         return
       }
-      // 弹窗期间不准备 holder（见 waitUntilUnpaused 注释）。
-      if (movement && preparation && props.paused)
-        await waitUntilUnpaused(preparation.controller.signal)
+      // 绝不能在准备阶段等待 paused：事件已被 claimFreshMovementEvents 一次性消费，
+      // 而弹窗关闭会触发新快照（generation 变化）使本批 return，位移就永久丢失。
+      // paused 只应延迟"播放"（协调器 pump 已负责），不应延迟"准备"。
       // 兜底：任何已被领取的位移，到这一步还没有 holder 就补一个卡背飞行体。
       // 军团「手牌→战场」在快照重绘后来源元素可能已消失，之前所有分支都不命中，整段静默无动画。
       if (movement && preparation && !movement.holderWrapper && movement.card) {
