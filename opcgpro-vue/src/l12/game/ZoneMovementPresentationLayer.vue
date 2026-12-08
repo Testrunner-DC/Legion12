@@ -1234,6 +1234,7 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
         allowSameZone: event.type === 'move' || event.type === 'disaster-reveal',
       })
       if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1')
+      dbgStep(`CLAIM ${event.type} ${draft.from}>${draft.to} claimed=${claimed ? 1 : 0} concealed=${draft.concealed ? 1 : 0}`)
         console.debug('[l12-move] claim-result', { claimed, type: event.type, from: draft.from, to: draft.to,
           instanceId: draft.card?.instanceId })
       if (claimed) {
