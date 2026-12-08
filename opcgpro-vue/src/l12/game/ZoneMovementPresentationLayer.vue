@@ -1246,6 +1246,7 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
           : draft.sourceEvidence
         const entryTransactionKey = entryMovementTransactionKey(event, draft.from, draft.to, entrySourceEvidence)
         draft.entryTransactionKey = entryTransactionKey ?? undefined
+        dbgStep(`DRAFT ${event.type} ${draft.from}>${draft.to} concealed=${draft.concealed ? 1 : 0} legion=${draft.legionEntry ? 1 : 0}`)
         drafts.push({ event, cardIndex, draft })
       }
     }
