@@ -1169,6 +1169,8 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
   const authoritativeZones = collectKnownCardZones(props.players)
   const transactionBatch = beginMovementTransactionBatch(movementClaims, revision, authoritativeZones)
   const drafts: Array<{ event: ActionEvent; cardIndex: number; draft: Movement }> = []
+  if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1')
+    console.debug('[l12-move] batch', { hasBatch: Boolean(transactionBatch), fresh: fresh.length })
   if (transactionBatch) for (const event of fresh) {
     if (isSupersededLeaveEvent(event, fresh) || isCombatDefeatLeaveEvent(event)) continue
     const cards = movementCardsForEvent(event)
@@ -1190,6 +1192,9 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
         to: draft.to,
         allowSameZone: event.type === 'move' || event.type === 'disaster-reveal',
       })
+      if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1')
+        console.debug('[l12-move] claim-result', { claimed, type: event.type, from: draft.from, to: draft.to,
+          instanceId: draft.card?.instanceId })
       if (claimed) {
         // Opponent/spectator projections deliberately omit private hand
         // instances. A public legion/artifact `play` with a stable enter identity
