@@ -1372,12 +1372,11 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
       // 先把落点盖住再起飞：否则权威卡会先在战场位置显示一瞬，飞行才开始。
       const destinationNow = authorityVisibilityElement(movement)
       if (destinationNow instanceof HTMLElement) coverTarget(movement, destinationNow)
-      if (!await waitForDecodedMovementFace(movement.sourceGhost)
-        || !createMovementHolder(movement, movement.sourceGhost)) {
-        reservations[index]?.cancel()
-        if (reservations[index]) pendingReservations.delete(reservations[index]!)
-        continue
-      }
+      // 解码没完成时不要 continue：继续走后面的通用卡背分支与登场兜底，
+      // 否则军团登场（sourceGhost 存在但克隆卡面未解码）会被整段跳过，连登场动画都不播。
+      if (!await waitForDecodedMovementFace(movement.sourceGhost))
+        movement.sourceGhost = undefined
+      else createMovementHolder(movement, movement.sourceGhost)
     }
     if (movement?.disasterReveal && movement.sourceGhost && !movement.holderWrapper) {
         if (!await waitForDecodedMovementFace(movement.sourceGhost)
