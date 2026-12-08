@@ -965,7 +965,9 @@ function stampMovementLandingGeometry(movement: Movement) {
 }
 
 function showNext() {
-  if (active.value || props.paused || queue.length === 0) return
+  // 位移是覆盖层：弹窗（登场选择等）打开时也应该播，否则玩家永远看不到登场动画。
+  // 只在"连接恢复中"时让路（此时权威快照不完整，起飞/落点会错）。
+  if (active.value || props.synchronizing || queue.length === 0) return
   active.value = queue.shift() ?? null
   if (!active.value) return
   const movement = active.value
