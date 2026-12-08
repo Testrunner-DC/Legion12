@@ -246,9 +246,10 @@ export function beginMovementTransactionBatch(state: MovementClaimState, revisio
     state.zones = new Map(authoritativeZones)
     return null
   }
-  // Equal revisions are re-materializations of the same authority snapshot;
-  // lower revisions are stale live snapshots. Neither can create new motion.
-  if (revision <= state.zoneRevision) {
+  // 只拒绝过期快照。相同 revision 不能一律拒绝：我方出牌的权威回包常与已处理的批次同修订号，
+  // 一律拒绝会把「自己打出的牌」整批丢弃（对手出牌 revision 递增所以一直正常）。
+  // 重复位移由 state.transactionKeys / batch.cursor 去重，不依赖这条判定。
+  if (revision < state.zoneRevision) {
     if (moveDebug()) console.debug('[l12-move] batch rejected', { revision, zoneRevision: state.zoneRevision })
     return null
   }
