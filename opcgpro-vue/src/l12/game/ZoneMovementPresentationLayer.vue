@@ -221,10 +221,17 @@ const RESERVATION_STALL_MS = 1500
 function waitForReservationGrant(reservation: PresentationReservation, signal: AbortSignal) {
   return new Promise<((presented?: boolean) => void) | null>(resolve => {
     let settled = false
-    const stallTimer = setTimeout(() => {
-      if (settled) return
-      finish(() => reservation.cancel())
-    }, RESERVATION_STALL_MS)
+    // 弹窗（例如登场选择）打开期间不兜底放行：登场动画必须在玩家处理完弹窗之后才开始播放，
+    // 否则要么被弹窗盖住、要么提前消耗掉时长。弹窗关闭后由协调器正常授权。
+    let stallTimer: ReturnType<typeof setTimeout>
+    const scheduleStall = () => {
+      stallTimer = setTimeout(() => {
+        if (settled) return
+        if (props.paused) { scheduleStall(); return }
+        finish(() => reservation.cancel())
+      }, RESERVATION_STALL_MS)
+    }
+    scheduleStall()
     const finish = (release: ((presented?: boolean) => void) | null) => {
       if (settled) {
         release?.(false)
@@ -670,10 +677,11 @@ function movementDuration(movement: Movement) {
   if (movement.disasterReveal)
     return movement.disasterSimplified ? replayDuration(130, 80, 60) : replayDuration(1040, 520, 260)
   if (movement.legionEntry) {
-    if (movement.entrySimplified) return replayDuration(130, 80, 60)
+    // 有登场弹窗的军团原先只有 130ms，玩家看起来等于"没有动画"；提到肉眼可辨的时长。
+  if (movement.entrySimplified) return replayDuration(320, 200, 140)
     return replayDuration(820, 320, 160)
   }
-  if (movement.playedCard) return replayDuration(680, 280, 140)
+  if (movement.playedCard) return replayDuration(520, 260, 140)
   // 积压时进一步压缩单段时长：位移层仍是单 active 槽（EFF-11 未做），
   // 连抽/连弃多张时靠这个把串行总时长压住，而不是让玩家等 N×500 ms。
   const queueScale = queue.length >= 3 ? .62 : queue.length >= 2 ? .8 : 1
@@ -833,6 +841,9 @@ function disposeMovementHolder(movement: Movement) {
   else movement.visualOwner?.dispose()
 }
 
+// 注意：准备阶段绝不能 await paused（弹窗）。事件领取是一次性的，挂起准备会与批次门叠加
+// 导致位移永久丢失；paused 只应延迟播放（协调器 pump + showNext 已负责）。
+
 function createMovementHolder(movement: Movement, sourceGhost: HTMLElement) {
   const host = landscapeTeleportElement()
   if (!host) return false
@@ -856,8 +867,13 @@ function createMovementHolder(movement: Movement, sourceGhost: HTMLElement) {
   sourceGhost.querySelectorAll('[data-card-instance-id]').forEach(node => node.removeAttribute('data-card-instance-id'))
   const source = movement.fromRect
   const disasterFocus = movement.disasterReveal ? disasterRevealFocusRect() : null
-  const holderWidth = disasterFocus?.width ?? source.width
-  const holderHeight = disasterFocus?.height ?? source.height
+  // 来源矩形可能是 0 尺寸（手牌元素在快照重绘后已不存在）：0 尺寸的 holder 会被 showNext
+  // 当成"没有 wrapper"静默收掉，表现为 0 帧。给一个最小可见尺寸，宁可略大也不能是 0。
+  const holderWidth = Math.max(48, disasterFocus?.width ?? source?.width ?? 0)
+  const holderHeight = Math.max(64, disasterFocus?.height ?? source?.height ?? 0)
+  if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1')
+    console.debug('[l12-move] holder', { type: movement.from + '>' + movement.to, source: source ? [Math.round(source.width), Math.round(source.height)] : null,
+      holder: [Math.round(holderWidth), Math.round(holderHeight)] })
   const wrapper = document.createElement('div')
   wrapper.className = movement.disasterReveal
     ? 'l12-zone-flight-ghost l12-disaster-reveal-holder'
@@ -948,11 +964,6 @@ function stampMovementLandingGeometry(movement: Movement) {
   wrapper.dataset.movementToRotation = `${movement.toRotation ?? 0}`
 }
 
-// 队列里等待播放的登场位移：它们不受弹窗暂停影响。
-function queuedEntries(): Movement[] {
-  return queue.filter(movement => movement.legionEntry)
-}
-
 function showNext() {
   if (active.value || props.paused || queue.length === 0) return
   active.value = queue.shift() ?? null
@@ -1021,7 +1032,13 @@ function showNext() {
       const source = movement.fromRect
       const target = movement.toRect
       const wrapper = movement.holderWrapper
-      if (!wrapper || !movement.visualOwner) { finish(); return }
+      if (!wrapper || !movement.visualOwner) {
+        if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1')
+          console.debug('[l12-move] bail', { reason: !wrapper ? 'no-wrapper' : 'no-visual-owner',
+            type: movement.from + '>' + movement.to })
+        finish()
+        return
+      }
       stampMovementLandingGeometry(movement)
       if (movement.preparedFaceGhost) {
         ghost.replaceWith(movement.preparedFaceGhost)
@@ -1031,6 +1048,9 @@ function showNext() {
       void waitForDecodedMovementFace(wrapper).then(decoded => {
         if (!ownsActivePresentation()) return
         if (!decoded || !coverDestination()) {
+          if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1')
+            console.debug('[l12-move] bail', { reason: !decoded ? 'face-not-decoded' : 'cover-failed',
+              type: movement.from + '>' + movement.to })
           finish()
           return
         }
@@ -1162,10 +1182,15 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
   }
   // This advances the cursor synchronously, before the first await below. A
   // rapid next snapshot therefore cannot reclaim events still being prepared.
-  const fresh = claimFreshMovementEvents(props.events, movementClaims)
+  // 顺序很重要：必须先确定本批事务是否被接受，再领取事件。
+  // 领取会立即推进游标（visualTransitionProjection.ts:201），若先领取后被告知 batch=null，
+  // 这批事件就永久消失（零 draft、零日志）。批次未被接受时不推进游标，留给下一快照。
   const authoritativeZones = collectKnownCardZones(props.players)
   const transactionBatch = beginMovementTransactionBatch(movementClaims, revision, authoritativeZones)
+  const fresh = transactionBatch ? claimFreshMovementEvents(props.events, movementClaims) : []
   const drafts: Array<{ event: ActionEvent; cardIndex: number; draft: Movement }> = []
+  if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1')
+    console.debug('[l12-move] batch', { hasBatch: Boolean(transactionBatch), fresh: fresh.length })
   if (transactionBatch) for (const event of fresh) {
     if (isSupersededLeaveEvent(event, fresh) || isCombatDefeatLeaveEvent(event)) continue
     const cards = movementCardsForEvent(event)
@@ -1187,6 +1212,9 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
         to: draft.to,
         allowSameZone: event.type === 'move' || event.type === 'disaster-reveal',
       })
+      if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1')
+        console.debug('[l12-move] claim-result', { claimed, type: event.type, from: draft.from, to: draft.to,
+          instanceId: draft.card?.instanceId })
       if (claimed) {
         // Opponent/spectator projections deliberately omit private hand
         // instances. A public legion/artifact `play` with a stable enter identity
@@ -1210,10 +1238,7 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
       sourceInstanceId: draft.entryTransactionKey ? draft.card?.instanceId : undefined,
       transactionKey: draft.entryTransactionKey,
     })
-    // 登场位移是覆盖层动画：它必须与「登场选择」弹窗并存，否则弹窗期间 paused 会让协调器
-    // 永不发放授权 → owner.show() 不执行 → holder（生来 visibility:hidden）永远不可见。
-    // 这正是「带登场效果的军团没有登场动画、无效果的却有」的原因。
-    reservation.setPaused(draft.legionEntry ? false : props.paused)
+    reservation.setPaused(props.paused)
     draft.presentationReservation = reservation
     pendingReservations.add(reservation)
     return reservation
@@ -1305,7 +1330,7 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
     if (preparation) {
       const warming = new Map<string, Promise<unknown>>()
       for (const [index, { draft }] of drafts.entries()) {
-        const movement = starts[index] ? draft : null
+        const movement = draft
         if (!movement?.card || movement.concealed) continue
         if (!(movement.disasterReveal || !movement.sourceGhost || movement.sourceWasGenericBack)) continue
         const key = `${movement.card.cardId}\n${movement.card.imageUrl ?? ''}`
@@ -1336,9 +1361,11 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
     // Keep the exact transaction-normalized from/to identity accepted above.
     // Re-deriving it after nextTick would read the final snapshot and collapse
     // a same-revision field→grave→field chain back into field→field.
-      const movement = starts[index] ? draft : null
+      // 起点锚点取不到时不要整条丢弃：回退到来源区域矩形，登场动画（居中聚焦 + 砸地）仍要播。
+      const movement = draft
       if (movement) {
-        movement.fromRect = starts[index]!.rect
+        movement.fromRect = starts[index]?.rect
+          ?? resolveRect(draft.from, draft.playerIndex, draft.disasterReveal ? undefined : draft.card?.instanceId)
         movement.toRect = destinationRead?.rect
           ?? resolveRect(draft.to, draft.playerIndex, draft.disasterReveal ? undefined : draft.card?.instanceId)
         movement.sourceGhost = starts[index]?.ghost
@@ -1350,15 +1377,33 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
       // 普通军团「手牌→战场」原本没有 holder 分支：sourceGhost 是从来源区克隆的元素，但只有天灾揭示、
     // 主宰锚点、通用卡背三条路径会调用 createMovementHolder，于是这条最常见路径的克隆既不进 DOM，
     // 也没有 visualOwner，屏幕上完全没有动画。这里为所有真实卡面来源补齐 holder。
-    const needsFaceHolder = Boolean(movement?.sourceGhost) && !movement?.holderWrapper
-      && !movement?.sourceWasGenericBack
-    if (needsFaceHolder && movement && movement.sourceGhost) {
-      if (!await waitForDecodedMovementFace(movement.sourceGhost)
-        || !createMovementHolder(movement, movement.sourceGhost)) {
+    // 来源区没有公开卡面时（牌库／墓地／主宰区拉出军团），sourceGhost 为空，三条 holder 分支都不命中，
+    // 于是完全没有轨迹。这里用来源区域的锚点 + 官方卡背合成一个飞行体，保证任何区域→战场都有可见移动。
+    if (movement && !movement.sourceGhost && !movement.holderWrapper && movement.card) {
+      const back = document.createElement('div')
+      back.className = 'l12-zone-flight-back'
+      Object.assign(back.style, {
+        width: '100%', height: '100%'
+        , backgroundImage: 'url(\'/assets/l12/card-back-official-v3.webp\')'
+        , backgroundSize: 'cover', backgroundPosition: 'center', borderRadius: '6px'
+      })
+      if (!createMovementHolder(movement, back)) {
         reservations[index]?.cancel()
         if (reservations[index]) pendingReservations.delete(reservations[index]!)
         continue
       }
+    }
+    const needsFaceHolder = Boolean(movement?.sourceGhost) && !movement?.holderWrapper
+      && !movement?.sourceWasGenericBack
+    if (needsFaceHolder && movement && movement.sourceGhost) {
+      // 先把落点盖住再起飞：否则权威卡会先在战场位置显示一瞬，飞行才开始。
+      const destinationNow = authorityVisibilityElement(movement)
+      if (destinationNow instanceof HTMLElement) coverTarget(movement, destinationNow)
+      // 解码没完成时不要 continue：继续走后面的通用卡背分支与登场兜底，
+      // 否则军团登场（sourceGhost 存在但克隆卡面未解码）会被整段跳过，连登场动画都不播。
+      if (!await waitForDecodedMovementFace(movement.sourceGhost))
+        movement.sourceGhost = undefined
+      else createMovementHolder(movement, movement.sourceGhost)
     }
     if (movement?.disasterReveal && movement.sourceGhost && !movement.holderWrapper) {
         if (!await waitForDecodedMovementFace(movement.sourceGhost)
@@ -1388,12 +1433,25 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
       // successfully presented authority fact. Keep the settled authority
       // card visible and let the later result use its conservative fallback.
         if (movement.preparedImageUrl === CARD_IMAGE_PLACEHOLDER) {
-          revealTarget(movement)
-          disposeMovementHolder(movement)
-          reservations[index]?.cancel()
-          if (reservations[index]) pendingReservations.delete(reservations[index]!)
-          if (movement.card.instanceId) sourceZoneHints.delete(movement.card.instanceId)
-          continue
+          // 卡面取不到时不要丢弃整段位移：用官方卡背合成飞行体，"从来源区飞到战场"仍然可见。
+          // 只有连飞行体都建不出来时，才退回原来的保守处理。
+          const cardBackGhost = movement.sourceGhost ?? document.createElement('div')
+          Object.assign(cardBackGhost.style, {
+            backgroundImage: "url('/assets/l12/card-back-official-v3.webp')",
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+          })
+          if (createMovementHolder(movement, cardBackGhost)) {
+            movement.sourceGhost = cardBackGhost
+            movement.sourceWasGenericBack = false
+          } else {
+            revealTarget(movement)
+            disposeMovementHolder(movement)
+            reservations[index]?.cancel()
+            if (reservations[index]) pendingReservations.delete(reservations[index]!)
+            if (movement.card.instanceId) sourceZoneHints.delete(movement.card.instanceId)
+            continue
+          }
         }
         if (movement.disasterReveal && movement.sourceGhost) {
           const front = document.createElement('img')
@@ -1460,6 +1518,20 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
           pendingReservations.delete(reservation)
         }
         return
+      }
+      // 绝不能在准备阶段等待 paused：事件已被 claimFreshMovementEvents 一次性消费，
+      // 而弹窗关闭会触发新快照（generation 变化）使本批 return，位移就永久丢失。
+      // paused 只应延迟"播放"（协调器 pump 已负责），不应延迟"准备"。
+      // 兜底：任何已被领取的位移，到这一步还没有 holder 就补一个卡背飞行体。
+      // 军团「手牌→战场」在快照重绘后来源元素可能已消失，之前所有分支都不命中，整段静默无动画。
+      if (movement && preparation && !movement.holderWrapper && movement.card) {
+        const backGhost = document.createElement('div')
+        Object.assign(backGhost.style, {
+          width: '100%', height: '100%',
+          backgroundImage: "url('/assets/l12/card-back-official-v3.webp')",
+          backgroundSize: 'cover', backgroundPosition: 'center',
+        })
+        if (createMovementHolder(movement, backGhost)) movement.sourceWasGenericBack = true
       }
       if (movement && preparation) {
         const reservation = reservations[index]!
