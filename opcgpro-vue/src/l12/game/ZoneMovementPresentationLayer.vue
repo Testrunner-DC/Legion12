@@ -867,8 +867,13 @@ function createMovementHolder(movement: Movement, sourceGhost: HTMLElement) {
   sourceGhost.querySelectorAll('[data-card-instance-id]').forEach(node => node.removeAttribute('data-card-instance-id'))
   const source = movement.fromRect
   const disasterFocus = movement.disasterReveal ? disasterRevealFocusRect() : null
-  const holderWidth = disasterFocus?.width ?? source.width
-  const holderHeight = disasterFocus?.height ?? source.height
+  // 来源矩形可能是 0 尺寸（手牌元素在快照重绘后已不存在）：0 尺寸的 holder 会被 showNext
+  // 当成"没有 wrapper"静默收掉，表现为 0 帧。给一个最小可见尺寸，宁可略大也不能是 0。
+  const holderWidth = Math.max(48, disasterFocus?.width ?? source?.width ?? 0)
+  const holderHeight = Math.max(64, disasterFocus?.height ?? source?.height ?? 0)
+  if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1')
+    console.debug('[l12-move] holder', { type: movement.from + '>' + movement.to, source: source ? [Math.round(source.width), Math.round(source.height)] : null,
+      holder: [Math.round(holderWidth), Math.round(holderHeight)] })
   const wrapper = document.createElement('div')
   wrapper.className = movement.disasterReveal
     ? 'l12-zone-flight-ghost l12-disaster-reveal-holder'
@@ -1027,7 +1032,13 @@ function showNext() {
       const source = movement.fromRect
       const target = movement.toRect
       const wrapper = movement.holderWrapper
-      if (!wrapper || !movement.visualOwner) { finish(); return }
+      if (!wrapper || !movement.visualOwner) {
+        if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1')
+          console.debug('[l12-move] bail', { reason: !wrapper ? 'no-wrapper' : 'no-visual-owner',
+            type: movement.from + '>' + movement.to })
+        finish()
+        return
+      }
       stampMovementLandingGeometry(movement)
       if (movement.preparedFaceGhost) {
         ghost.replaceWith(movement.preparedFaceGhost)
@@ -1037,6 +1048,9 @@ function showNext() {
       void waitForDecodedMovementFace(wrapper).then(decoded => {
         if (!ownsActivePresentation()) return
         if (!decoded || !coverDestination()) {
+          if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1')
+            console.debug('[l12-move] bail', { reason: !decoded ? 'face-not-decoded' : 'cover-failed',
+              type: movement.from + '>' + movement.to })
           finish()
           return
         }
