@@ -841,17 +841,8 @@ function disposeMovementHolder(movement: Movement) {
   else movement.visualOwner?.dispose()
 }
 
-// 登场必然伴随 prompt（登场选择），paused 期间不能准备 holder：快照会在弹窗关闭时重绘，
-// 之前算好的锚点与 holder 都会被回收，等授权到达时已无对象可显示。改为弹窗结束后再准备。
-function waitUntilUnpaused(signal: AbortSignal) {
-  return new Promise<void>(resolve => {
-    if (!props.paused || signal.aborted) { resolve(); return }
-    const stop = watch(() => props.paused, paused => {
-      if (!paused || signal.aborted) { stop(); resolve() }
-    })
-    signal.addEventListener('abort', () => { stop(); resolve() }, { once: true })
-  })
-}
+// 注意：准备阶段绝不能 await paused（弹窗）。事件领取是一次性的，挂起准备会与批次门叠加
+// 导致位移永久丢失；paused 只应延迟播放（协调器 pump + showNext 已负责）。
 
 function createMovementHolder(movement: Movement, sourceGhost: HTMLElement) {
   const host = landscapeTeleportElement()
@@ -1177,9 +1168,12 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
   }
   // This advances the cursor synchronously, before the first await below. A
   // rapid next snapshot therefore cannot reclaim events still being prepared.
-  const fresh = claimFreshMovementEvents(props.events, movementClaims)
+  // 顺序很重要：必须先确定本批事务是否被接受，再领取事件。
+  // 领取会立即推进游标（visualTransitionProjection.ts:201），若先领取后被告知 batch=null，
+  // 这批事件就永久消失（零 draft、零日志）。批次未被接受时不推进游标，留给下一快照。
   const authoritativeZones = collectKnownCardZones(props.players)
   const transactionBatch = beginMovementTransactionBatch(movementClaims, revision, authoritativeZones)
+  const fresh = transactionBatch ? claimFreshMovementEvents(props.events, movementClaims) : []
   const drafts: Array<{ event: ActionEvent; cardIndex: number; draft: Movement }> = []
   if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1')
     console.debug('[l12-move] batch', { hasBatch: Boolean(transactionBatch), fresh: fresh.length })
