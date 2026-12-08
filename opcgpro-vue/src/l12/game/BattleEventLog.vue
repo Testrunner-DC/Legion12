@@ -15,7 +15,12 @@ const expandedCombats = ref(new Set<number>())
 const expandedActions = ref(new Set<number>())
 // 展示层措辞映射（甲方案）：只改显示，不改投影数据，因此不动任何既有契约与回放文本。
 function display(text: string) {
-  return text.replace(/抽取\s*(\d+)\s*张牌(?![库])/g, '摸$1张')
+  return text
+    // 打出事件自身的文案里夹着过程叙述，玩家只需要结果。
+    .replace(/并发动[^，。；：]*[，。；]?/g, '')
+    .replace(/推进试炼[，。；]?/g, '')
+    .replace(/抽取\s*(\d+)\s*张牌(?![库])/g, '摸$1张')
+    .replace(/[，、]\s*$/, '')
 }
 const visible = computed(() => projectLog(props.events, props.you, props.names, props.neutralView ?? false))
 const icons = { attack: '⚔', defense: '🛡', support: '✚', effect: '✦', disaster: '☄', dice: '⚀', 'hand-add': '✋', draw: '◇', play: '▶', info: '·', 'game-over': '★' } as const
