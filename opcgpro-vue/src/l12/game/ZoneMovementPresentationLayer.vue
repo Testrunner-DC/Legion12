@@ -977,7 +977,10 @@ function stampMovementLandingGeometry(movement: Movement) {
 }
 
 function showNext() {
-  if (active.value || props.paused || queue.length === 0) return
+  if (active.value || props.paused || queue.length === 0) {
+    dbgStep(`blocked a=${active.value ? 1 : 0} p=${props.paused ? 1 : 0} q=${queue.length}`)
+    return
+  }
   active.value = queue.shift() ?? null
   if (!active.value) return
   const movement = active.value
@@ -1205,7 +1208,7 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
   const transactionBatch = beginMovementTransactionBatch(movementClaims, revision, authoritativeZones)
   const fresh = transactionBatch ? claimFreshMovementEvents(props.events, movementClaims) : []
   const drafts: Array<{ event: ActionEvent; cardIndex: number; draft: Movement }> = []
-  dbgStep(`batch=${transactionBatch ? 'ok' : 'REJECTED'} fresh=${fresh.length} rev=${revision}`)
+  dbgStep(`batch=${transactionBatch ? 'ok' : 'REJECTED'} fresh=${fresh.length} rev=${revision} paused=${props.paused ? 1 : 0} q=${queue.length}`)
   if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1')
     console.debug('[l12-move] batch', { hasBatch: Boolean(transactionBatch), fresh: fresh.length })
   if (transactionBatch) for (const event of fresh) {
