@@ -1305,7 +1305,7 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
     if (preparation) {
       const warming = new Map<string, Promise<unknown>>()
       for (const [index, { draft }] of drafts.entries()) {
-        const movement = starts[index] ? draft : null
+        const movement = draft
         if (!movement?.card || movement.concealed) continue
         if (!(movement.disasterReveal || !movement.sourceGhost || movement.sourceWasGenericBack)) continue
         const key = `${movement.card.cardId}\n${movement.card.imageUrl ?? ''}`
@@ -1336,9 +1336,11 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
     // Keep the exact transaction-normalized from/to identity accepted above.
     // Re-deriving it after nextTick would read the final snapshot and collapse
     // a same-revision field→grave→field chain back into field→field.
-      const movement = starts[index] ? draft : null
+      // 起点锚点取不到时不要整条丢弃：回退到来源区域矩形，登场动画（居中聚焦 + 砸地）仍要播。
+      const movement = draft
       if (movement) {
-        movement.fromRect = starts[index]!.rect
+        movement.fromRect = starts[index]?.rect
+          ?? resolveRect(draft.from, draft.playerIndex, draft.disasterReveal ? undefined : draft.card?.instanceId)
         movement.toRect = destinationRead?.rect
           ?? resolveRect(draft.to, draft.playerIndex, draft.disasterReveal ? undefined : draft.card?.instanceId)
         movement.sourceGhost = starts[index]?.ghost
