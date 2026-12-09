@@ -1210,6 +1210,7 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
   const fresh = transactionBatch ? claimFreshMovementEvents(props.events, movementClaims) : []
   const drafts: Array<{ event: ActionEvent; cardIndex: number; draft: Movement }> = []
   dbgStep(`batch=${transactionBatch ? 'ok' : 'REJECTED'} fresh=${fresh.length} rev=${revision} paused=${props.paused ? 1 : 0} q=${queue.length}`)
+  dbgStep("fresh " + fresh.map(e => e.type + ":" + (e.cards ? e.cards.length : 0)).join(","))
   if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1')
     console.debug('[l12-move] batch', { hasBatch: Boolean(transactionBatch), fresh: fresh.length })
   if (transactionBatch) for (const event of fresh) {
