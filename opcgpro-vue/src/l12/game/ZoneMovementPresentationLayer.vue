@@ -1017,7 +1017,9 @@ function showNext() {
     }
   }
   const finish = () => {
-    if (!ownsActivePresentation()) return
+    // 只按 key 判定归属：generation/token 会在快照换代时变化，若在这里提前返回，
+    // active 永远不清空，之后所有位移（含区域间移动）都会排队等一个永不释放的槽位。
+    if (active.value?.key !== presentationKey) return
     activePreparationToken++
     if (timer) clearTimeout(timer)
     cleanupEntryImpact(movement)
