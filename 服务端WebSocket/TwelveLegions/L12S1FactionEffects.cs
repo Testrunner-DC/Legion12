@@ -377,6 +377,12 @@ public sealed partial class L12GameEngine
                     AddEvent("effect", item.Controller,
                         $"〈{item.SourceName}〉将墓地{physicalText}依声明顺序返回牌库底部", returned);
                 }
+                else if (graveRequired == 0)
+                {
+                    // 墓地一张可返回的牌都没有：这一半效果无事可做，但仍要正常击杀。
+                    AddEvent("effect", item.Controller,
+                        $"〈{item.SourceName}〉墓地没有可返回牌库底部的卡牌");
+                }
                 else
                 {
                     AddEvent("effect", item.Controller,

@@ -383,4 +383,59 @@ public sealed class Bq20260905_01RegressionTests
         Assert.DoesNotContain(second, player.Graveyard);
         Assert.Contains(target, opponent.Graveyard);
     }
+
+    [Fact]
+    public void HuntingMomentWithOneGraveCardReturnsItAndStillKills()
+    {
+        var game = Create(90600);
+        var player = game.State.Players[0];
+        var opponent = game.State.Players[1];
+        var hunt = Card("S01-0319", "hunt-one");
+        var only = Card("S01-0001", "hunt-one-card");
+        var target = Card("S01-0103", "hunt-one-target");
+        player.Hand.Add(hunt);
+        player.Graveyard.Add(only);
+        opponent.Field[0][0] = target;
+        AddMorale(player, 3);
+
+        var begin = game.Handle(0, new L12Command("playCard", hunt.InstanceId));
+        Assert.True(begin.Accepted, begin.Error);
+        var gravePrompt = Assert.Single(game.State.PendingPrompts);
+        Assert.Equal(1, gravePrompt.MinChoose);
+        Assert.Equal(1, gravePrompt.MaxChoose);
+        ChooseMany(game, only.InstanceId);
+        Choose(game, target.InstanceId);
+        PassResponses(game);
+
+        Assert.Same(only, player.Library.Last());
+        Assert.DoesNotContain(only, player.Graveyard);
+        Assert.Contains(target, opponent.Graveyard);
+    }
+
+    [Fact]
+    public void HuntingMomentWithEmptyGraveSkipsTheReturnAndStillKills()
+    {
+        var game = Create(90601);
+        var player = game.State.Players[0];
+        var opponent = game.State.Players[1];
+        var hunt = Card("S01-0319", "hunt-empty");
+        var target = Card("S01-0103", "hunt-empty-target");
+        player.Hand.Add(hunt);
+        player.Graveyard.Clear();
+        opponent.Field[0][0] = target;
+        AddMorale(player, 3);
+
+        var begin = game.Handle(0, new L12Command("playCard", hunt.InstanceId));
+        Assert.True(begin.Accepted, begin.Error);
+        // 墓地为空时不应出现返回选择，只保留击杀选择。
+        var killPrompt = Assert.Single(game.State.PendingPrompts);
+        Assert.Null(killPrompt.Data.GetValueOrDefault("graveRepresentationEntityId"));
+        Choose(game, target.InstanceId);
+        PassResponses(game);
+
+        Assert.Empty(player.Library);
+        Assert.Contains(target, opponent.Graveyard);
+        Assert.Contains(game.State.Events, entry => entry.Type == "effect"
+            && entry.Text.Contains("墓地没有可返回牌库底部的卡牌", StringComparison.Ordinal));
+    }
 }
