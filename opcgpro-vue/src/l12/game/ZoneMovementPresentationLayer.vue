@@ -76,20 +76,6 @@ const emit = defineEmits<{ busyChange: [busy: boolean] }>()
 const active = ref<Movement | null>(null)
 const presentationRoot = ref<HTMLElement | null>(null)
 const reservationCount = ref(0)
-// 登场落地门禁：目标卡面先隐藏，飞行体接管或超时后恢复。
-const ENTRY_GATE_MAX_MS = 700
-const entranceGateRestores = new Map<HTMLElement, () => void>()
-const entranceGateOriginal = new Map<HTMLElement, string>()
-// 已经放行过的元素不得被仍然存活的观察器二次遮住：二次隐藏没有对应的恢复计时器，
-// 会把战场卡面永久留在 hidden（这正是上一版"卡不渲染"的成因）。
-const entranceGateReleased = new WeakSet<HTMLElement>()
-
-function releaseEntranceGate(instanceId?: string) {
-  if (!instanceId) return
-  for (const [element, restore] of [...entranceGateRestores]) {
-    if (element.getAttribute('data-card-instance-id') === instanceId) restore()
-  }
-}
 // 可视调试面板：URL 加 ?movedebug=1 或 localStorage['l12-move-debug']='1' 时显示位移管线每一步。
 const debugOn = ref(false)
 const debugRows = ref<string[]>([])
@@ -952,8 +938,6 @@ function createMovementHolder(movement: Movement, sourceGhost: HTMLElement) {
     wrapper.appendChild(caption)
   }
   host.appendChild(wrapper)
-  // 飞行体已经就位：立刻把目标卡面的门禁放掉，让飞行接管显示，不必等满硬上限。
-  releaseEntranceGate(movement.card?.instanceId)
   movement.holderWrapper = wrapper
   const visualKey = movement.card?.instanceId ?? movement.key
   const owner: PreparedVisualOwner = {
@@ -1298,50 +1282,6 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
     }
   }
   if (transactionBatch) finalizeMovementTransactionBatch(movementClaims, transactionBatch, authoritativeZones)
-  // 落地闪烁的根因：watcher 是 flush:'pre'，此刻目标格的新卡节点还不存在，等 nextTick 再遮就已经画过一帧了。
-  // 这里在首帧之前装一个观察器：节点一出现（微任务内，早于绘制）立刻用既有可见性租约把它遮住，
-  // 飞行体接管后再由 revealTarget 放行；超时兜底保证任何异常路径都不会让卡面永久隐藏。
-  if (transactionBatch && drafts.length) {
-    const pending = drafts.filter(item => item.draft.to === 'field' && item.draft.card?.instanceId)
-    if (pending.length) {
-      // 不借用可见性租约：租约一旦没有对应的 reveal 调用，卡面就会永久隐藏（上一版正是这样把
-      // 战场上的军团弄没了）。这里直接用内联样式遮住，并**无论动画是否播出**都在硬上限内恢复，
-      // 同时飞行体创建时立刻提前恢复，让飞行接管显示。
-      const restoreEntryGate = (element: HTMLElement) => {
-        entranceGateRestores.delete(element)
-        entranceGateReleased.add(element)
-        element.style.visibility = entranceGateOriginal.get(element) ?? ''
-        entranceGateOriginal.delete(element)
-      }
-      const hideReady = () => {
-        for (const item of pending) {
-          const id = item.draft.card?.instanceId
-          if (!id) continue
-          const element = document.querySelector(`.formation-slot .card-tile[data-card-instance-id="${id}"]`)
-            ?? document.querySelector(`[data-l12-zone="field"] .card-tile[data-card-instance-id="${id}"]`)
-          if (!(element instanceof HTMLElement) || entranceGateRestores.has(element)
-            || entranceGateReleased.has(element)) continue
-          entranceGateOriginal.set(element, element.style.visibility)
-          element.style.visibility = 'hidden'
-          entranceGateRestores.set(element, () => restoreEntryGate(element))
-          // 硬上限：即使动画没播、被取消或异常，也一定让卡面回来。
-          setTimeout(() => { if (entranceGateRestores.has(element)) restoreEntryGate(element) }, ENTRY_GATE_MAX_MS)
-        }
-      }
-      const observer = new MutationObserver(hideReady)
-      observer.observe(document.body, { childList: true, subtree: true })
-      hideReady()
-      setTimeout(() => observer.disconnect(), 900)
-      // 看门狗：coverDestination() 取的是"引用计数可见性租约"，只有动画结束/取消才释放。
-      // 一旦这条位移没有开播（排不到队、被丢弃、异常），租约就永远不释放，
-      // 战场上那张卡会永久 hidden——玩家看到的就是"打出的军团不在场上"。
-      for (const item of pending) {
-        setTimeout(() => {
-          if (!item.draft.presentationStarted) revealTarget(item.draft)
-        }, 1200)
-      }
-    }
-  }
   const reservations = drafts.map(({ event, draft }) => {
     const visualKey = draft.card?.instanceId
     const reservation = props.sequenceCoordinator.reserve(event.sequence, 20, {
