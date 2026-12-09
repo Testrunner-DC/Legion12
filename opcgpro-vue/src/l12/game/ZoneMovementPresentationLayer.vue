@@ -1104,6 +1104,17 @@ function showNext() {
         activeGhostAnimation = wrapper.animate(frames,
           { duration, easing: movement.legionEntry || movement.disasterReveal || movement.playedCard ? 'linear' : 'cubic-bezier(.2,.72,.2,1)', fill: 'forwards' })
         startEntryImpact(movement, duration)
+        {
+          const t0 = performance.now()
+          const snap = (label: string) => {
+            const rr = wrapper.getBoundingClientRect()
+            const ccs = getComputedStyle(wrapper)
+            dbgStep('PROBE ' + label + ' ' + Math.round(performance.now() - t0) + 'ms ' + Math.round(rr.x) + ',' + Math.round(rr.y) + ' ' + Math.round(rr.width) + 'x' + Math.round(rr.height) + ' vis=' + ccs.visibility + ' conn=' + (wrapper.isConnected ? 1 : 0))
+          }
+          snap('t0')
+          setTimeout(() => snap('t120'), 120)
+          setTimeout(() => snap('t400'), 400)
+        }
         movement.presentationStarted = true
         registerStartedPresentation(movement)
         activeGhostAnimation.onfinish = finish
