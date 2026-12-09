@@ -11,6 +11,8 @@ import type { PreparedVisualOwner, PresentationReservation, PresentationSequence
 type Transition = {
   key: string
   instanceId: string
+  // 被弹窗打断后重建时要用同一个排序序号，否则重播会插到别的动画后面。
+  orderingSequence: number
   fromTapped: boolean
   toTapped: boolean
   sourceRect: { left: number; top: number; width: number; height: number }
@@ -481,6 +483,7 @@ watch(() => [props.revision, props.synchronizing, collectVisualFieldState(props.
     const transition = createPreparedTransition({
       key: transitionKey,
       instanceId,
+      orderingSequence: change.orderingSequence,
       fromTapped: change.fromTapped,
       toTapped: change.toTapped,
       sourceRect: { left: sourceRect.left, top: sourceRect.top, width: sourceRect.width, height: sourceRect.height },
@@ -498,12 +501,51 @@ watch(() => [props.revision, props.synchronizing, collectVisualFieldState(props.
   showNext()
 }, { flush: 'pre', immediate: true })
 
+// 被弹窗打断的那一次状态切换：解除暂停后按原起止状态重放，
+// 否则玩家只会看到"状态直接变了、动画没有"。
+let pausedReplay: Transition | null = null
+
+function requeueInterruptedTransition() {
+  const previous = pausedReplay
+  pausedReplay = null
+  if (!previous) return
+  const source = cardElement(previous.instanceId)
+  if (!(source instanceof HTMLElement)) return
+  const sourceRect = viewportLayoutRect(source)
+  if (sourceRect.width <= 0 || sourceRect.height <= 0) return
+  const sourceGhost = source.cloneNode(true) as HTMLElement
+  sourceGhost.style.visibility = 'visible'
+  const sourcePixelsReady = snapshotDecodedAuthoritativeCardVisual(source, sourceGhost)
+  const reservation = props.sequenceCoordinator.reserve(previous.orderingSequence, 30,
+    { visualKey: previous.instanceId })
+  reservation.setPaused(false)
+  const rebuilt = createPreparedTransition({
+    key: previous.key,
+    instanceId: previous.instanceId,
+    orderingSequence: previous.orderingSequence,
+    fromTapped: previous.fromTapped,
+    toTapped: previous.toTapped,
+    sourceRect: { left: sourceRect.left, top: sourceRect.top, width: sourceRect.width, height: sourceRect.height },
+    sourceGhost,
+    attackSequence: previous.attackSequence,
+    attackTroops: previous.attackTroops,
+    attackTargetInstanceId: previous.attackTargetInstanceId,
+    attackTargetPlayerIndex: previous.attackTargetPlayerIndex,
+    presentationFactSequence: previous.presentationFactSequence,
+    presentationReservation: reservation,
+  }, sourceGhost, sourcePixelsReady)
+  if (rebuilt) queue.unshift(rebuilt)
+  else reservation.cancel()
+}
+
 watch(() => props.paused, paused => {
   // 已经开始的展示让位给阻塞弹框，不重排也不重播；尚未开始的仍保留顺序。
+  // 先记下被打断的那一次切换（用于解除暂停后重放），再按既有契约取消它。
+  if (paused && active.value && animation) pausedReplay = active.value
   if (paused && active.value && animation) cancelActive()
   starting?.presentationReservation?.setPaused(paused)
   for (const transition of queue) transition.presentationReservation?.setPaused(paused)
-  if (!paused) showNext()
+  if (!paused) { requeueInterruptedTransition(); showNext() }
 })
 
 onBeforeUnmount(() => { cancelActive(); cancelQueuedTransitions() })
