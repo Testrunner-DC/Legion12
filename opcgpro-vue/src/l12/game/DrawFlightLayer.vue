@@ -31,6 +31,15 @@ function scale() {
   return Number.isFinite(raw) && raw > 0 ? raw : 1
 }
 
+// 回合开始的抽牌被服务端合并成一条 turn-begin（不再单独发 draw 事件），
+// 只认 draw 会让"摸牌牌背飞行"整体消失；这里同时从 turn-begin 的文案里取张数。
+function drawCountOf(event: ActionEvent): number {
+  if (event.type === 'draw') return 1
+  if (event.type !== 'turn-begin') return 0
+  const match = (event.text ?? '').match(/(?:抽取|摸)\s*(\d+)\s*张/)
+  return match ? Math.max(0, Math.min(5, Number(match[1]))) : 0
+}
+
 function rectOf(selector: string) {
   const element = document.querySelector(selector)
   return element instanceof HTMLElement ? element.getBoundingClientRect() : null
@@ -64,11 +73,13 @@ function processDrawEvents() {
     .sort((left, right) => left.sequence - right.sequence)
   let stagger = 0
   for (const event of fresh) {
+    const drawn = drawCountOf(event)
     // 弹窗期间不推进游标：抽牌事件必须先留着，解除暂停后再补播。
     // 旧顺序（先推游标再看 paused）会让暂停期间的每次抽牌都被永久吞掉。
-    if (props.paused && event.type === 'draw') return
+    if (props.paused && drawn > 0) return
     cursor = Math.max(cursor, event.sequence)
-    if (event.type !== 'draw') continue
+    // 抽牌由本图层处理：draw 之外，turn-begin 里的“摸N张”也算一次抽牌（见 drawCountOf）。
+    if (event.type !== 'draw' && drawn <= 0) continue
     const playerIndex = event.playerIndex ?? 0
     const from = rectOf(`[data-l12-zone="library"][data-tutorial-player-index="${playerIndex}"]`)
     const to = rectOf(`[data-l12-zone="hand"][data-player-index="${playerIndex}"]`)
@@ -83,25 +94,28 @@ function processDrawEvents() {
       : Math.max(30, Math.min(56, Math.round(to.height * 0.52)))
     const width = handCard && handCard.width > 0 ? Math.round(handCard.width) : Math.round(height / 1.42)
     const duration = Math.max(160, Math.round(420 * scale()))
-    const delay = stagger
-    stagger = Math.min(210, stagger + 70)
-    const key = `${event.sequence}:${++serial}`
-    flights.value = [...flights.value, {
-      key,
-      x: from.left + from.width / 2 - width / 2,
-      y: from.top + from.height / 2 - height / 2,
-      width,
-      height,
+    // turn-begin 可能一次报“摸N张”：按张数播放，每张错开 70ms。
+    for (let copy = 0; copy < drawn; copy++) {
+      const delay = stagger
+      stagger = Math.min(210, stagger + 70)
+      const key = `${event.sequence}:${++serial}`
+      flights.value = [...flights.value, {
+        key,
+        x: from.left + from.width / 2 - width / 2,
+        y: from.top + from.height / 2 - height / 2,
+        width,
+        height,
       dx: to.left + to.width / 2 - width / 2 - (from.left + from.width / 2 - width / 2),
-      dy: to.top + to.height / 2 - height / 2 - (from.top + from.height / 2 - height / 2),
-      duration,
-      delay,
-    }]
-    const timer = setTimeout(() => {
-      flights.value = flights.value.filter(item => item.key !== key)
-      timers.delete(timer)
-    }, duration + delay + 140)
-    timers.add(timer)
+        dy: to.top + to.height / 2 - height / 2 - (from.top + from.height / 2 - height / 2),
+        duration,
+        delay,
+      }]
+      const timer = setTimeout(() => {
+        flights.value = flights.value.filter(item => item.key !== key)
+        timers.delete(timer)
+      }, duration + delay + 140)
+      timers.add(timer)
+    }
   }
 }
 
