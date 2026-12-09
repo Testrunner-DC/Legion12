@@ -1103,6 +1103,7 @@ function showNext() {
         if (movement.playedCard && !movement.legionEntry && !movement.disasterReveal)
           frames.splice(0, frames.length, ...playedCardFrames(movement))
         if (movement.disasterReveal) wrapper.classList.add('zone-card-movement', 'movement-ready')
+        dbgStep(`ANIM ${movement.from}>${movement.to} t=${Math.round(performance.now())} frames=${frames.length} dur=${duration}`)
         activeGhostAnimation = wrapper.animate(frames,
           { duration, easing: movement.legionEntry || movement.disasterReveal || movement.playedCard ? 'linear' : 'cubic-bezier(.2,.72,.2,1)', fill: 'forwards' })
         startEntryImpact(movement, duration)
@@ -1119,6 +1120,17 @@ function showNext() {
         }
         movement.presentationStarted = true
         registerStartedPresentation(movement)
+        {
+          const anim = activeGhostAnimation
+          const snap = (label: string) => {
+            const r = wrapper.getBoundingClientRect()
+            const cs = getComputedStyle(wrapper)
+            dbgStep(`FR ${label} t=${anim ? Math.round(Number(anim.currentTime) || 0) : -1} ${anim ? anim.playState : '-'} ${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}x${Math.round(r.height)} vis=${cs.visibility} op=${cs.opacity}`)
+          }
+          snap('0')
+          setTimeout(() => snap('120'), 120)
+          setTimeout(() => snap('350'), 350)
+        }
         activeGhostAnimation.onfinish = finish
         activeGhostAnimation.oncancel = finish
         timer = setTimeout(finish, duration + replayDuration(80, 20))
@@ -1263,7 +1275,8 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
         allowSameZone: event.type === 'move' || event.type === 'disaster-reveal',
       })
       if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1')
-      dbgStep(`CLAIM ${event.type} ${draft.from}>${draft.to} claimed=${claimed ? 1 : 0} concealed=${draft.concealed ? 1 : 0}`)
+      dbgStep(`CLAIM ${event.type} ${draft.from}>${draft.to} claimed=${claimed ? 1 : 0} concealed=${draft.concealed ? 1 : 0} src=${draft.sourceEvidence ?? '-'}`)
+      dbgStep(`EV seq=${event.sequence} id=${draft.card?.instanceId ?? '-'} rev=${revision} origin=${String(event.originZone ?? '-')} cursor=${movementClaims.zones.get(draft.card?.instanceId ?? '') ?? '-'}`)
         console.debug('[l12-move] claim-result', { claimed, type: event.type, from: draft.from, to: draft.to,
           instanceId: draft.card?.instanceId })
       if (claimed) {
