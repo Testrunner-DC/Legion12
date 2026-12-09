@@ -1115,10 +1115,18 @@ export function projectLog(events: ActionEvent[], you: number, _names: string[],
       rows.push({ kind: 'turn', sequence: event.sequence, round: numberAfter(event.text, /第\s*(\d+)\s*回合/, 0), side: side(event.playerIndex, you, neutralView) ?? (neutralView ? '上方' : '对方') })
       if (event.playerLogGroupId) {
         const indexes = groupedIndexes(ordered, event.playerLogGroupId)
-        const row = projectGroupedAction(ordered, indexes, you, neutralView)
+        // 与回合分隔同组的“回合开始”宣告必须自己成行：整组投影会把它吞进分隔行，
+        // 表现为第 3 回合之后每个回合都看不到“回合开始”。
+        const declarationIndexes = indexes.filter(item => LOG_DECLARATION_TYPES.has(ordered[item].type))
+        const actionIndexes = indexes.filter(item => !LOG_DECLARATION_TYPES.has(ordered[item].type))
         indexes.forEach(item => consumed.add(item))
+        const row = actionIndexes.length ? projectGroupedAction(ordered, actionIndexes, you, neutralView) : null
         if (row) rows.push(row)
-        else for (const item of indexes) if (ordered[item].type === 'disaster-value') {
+        for (const item of declarationIndexes) {
+          const declarationRow = projectLine(ordered[item], you, [], [], neutralView)
+          if (declarationRow) rows.push(declarationRow)
+        }
+        if (!row) for (const item of actionIndexes) if (ordered[item].type === 'disaster-value') {
           const valueRow = projectLine(ordered[item], you, [], [], neutralView)
           if (valueRow) rows.push(valueRow)
         }
