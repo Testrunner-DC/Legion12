@@ -1620,6 +1620,11 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
 watch(() => props.paused, paused => {
   // An animation that has already become visible must yield to a newly opened
   // modal. It is presentation only, so do not replay it after the modal closes.
+  // 但"准备中/尚未开播"的位移必须保留：它已经 claim 过事件，取消就是永久丢失。
+  // 先登记"尚未开播"的位移（事件已 claim，取消即永久丢失），再按契约取消当前项。
+  // 还没真正开播的位移不能丢：事件已经 claim 过，取消后不会重排，玩家就再也看不到它。
+  // 先放回队列，等解除暂停后继续播；已开播的才按契约让位。
+  if (paused && active.value && active.value.presentationStarted !== true) queue.unshift(active.value)
   if (paused && active.value) cancelActiveMovement()
   for (const reservation of pendingReservations) reservation.setPaused(paused)
   if (!paused) showNext()
