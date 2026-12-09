@@ -968,6 +968,19 @@ function createMovementHolder(movement: Movement, sourceGhost: HTMLElement) {
   return true
 }
 
+// 来源矩形有时是"区域框"而不是"卡面框"（手牌区整排 444 宽），
+// 直接拿它当起点会让模板渲染路径的缩放比例失真（--move-from-scale = 宽/72），
+// 卡被拉扁后视觉上等于没有动画。这里把明显不是卡面比例的矩形收成卡面尺寸。
+function clampMovementRect(rect: AnchorRect): AnchorRect {
+  if (!rect) return rect
+  const CARD_ASPECT = 1.42
+  const maxCardWidth = 110
+  if (rect.width > 0 && rect.width <= maxCardWidth && rect.width <= rect.height * 1.05) return rect
+  const width = Math.max(40, Math.min(maxCardWidth, rect.width || maxCardWidth))
+  const height = Math.max(56, Math.round(width * CARD_ASPECT))
+  return { ...rect, x: rect.x, y: rect.y, width, height }
+}
+
 function stampMovementLandingGeometry(movement: Movement) {
   const wrapper = movement.holderWrapper
   if (!wrapper) return
@@ -1429,8 +1442,8 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
       // 起点锚点取不到时不要整条丢弃：回退到来源区域矩形，登场动画（居中聚焦 + 砸地）仍要播。
       const movement = draft
       if (movement) {
-        movement.fromRect = starts[index]?.rect
-          ?? resolveRect(draft.from, draft.playerIndex, draft.disasterReveal ? undefined : draft.card?.instanceId)
+        movement.fromRect = clampMovementRect(starts[index]?.rect
+          ?? resolveRect(draft.from, draft.playerIndex, draft.disasterReveal ? undefined : draft.card?.instanceId))
         movement.toRect = destinationRead?.rect
           ?? resolveRect(draft.to, draft.playerIndex, draft.disasterReveal ? undefined : draft.card?.instanceId)
         movement.sourceGhost = starts[index]?.ghost
