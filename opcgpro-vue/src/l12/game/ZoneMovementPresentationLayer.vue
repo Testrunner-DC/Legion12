@@ -1332,6 +1332,14 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
       observer.observe(document.body, { childList: true, subtree: true })
       hideReady()
       setTimeout(() => observer.disconnect(), 900)
+      // 看门狗：coverDestination() 取的是"引用计数可见性租约"，只有动画结束/取消才释放。
+      // 一旦这条位移没有开播（排不到队、被丢弃、异常），租约就永远不释放，
+      // 战场上那张卡会永久 hidden——玩家看到的就是"打出的军团不在场上"。
+      for (const item of pending) {
+        setTimeout(() => {
+          if (!item.draft.presentationStarted) revealTarget(item.draft)
+        }, 1200)
+      }
     }
   }
   const reservations = drafts.map(({ event, draft }) => {
