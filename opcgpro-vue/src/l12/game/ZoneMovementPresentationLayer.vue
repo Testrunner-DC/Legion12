@@ -1137,6 +1137,19 @@ function showNext() {
         return
       }
       activeEventFaceReady.value = true
+      {
+        const t0 = performance.now()
+        const snap = (lbl: string) => {
+          const node = document.querySelector(`[data-movement-key="${CSS.escape(presentationKey)}"]`)
+          const card = node ? node.querySelector('.moving-card') as HTMLElement | null : null
+          const rr = card ? card.getBoundingClientRect() : null
+          const ccs = card ? getComputedStyle(card) : null
+          dbgStep('TPLPROBE ' + lbl + ' ' + Math.round(performance.now() - t0) + 'ms node=' + (node ? 1 : 0) + ' card=' + (card ? 1 : 0) + ' ' + (rr ? Math.round(rr.x) + ',' + Math.round(rr.y) + ' ' + Math.round(rr.width) + 'x' + Math.round(rr.height) : '-') + ' op=' + (ccs ? ccs.opacity : '-') + ' vis=' + (ccs ? ccs.visibility : '-'))
+        }
+        snap('t0')
+        setTimeout(() => snap('t150'), 150)
+        setTimeout(() => snap('t400'), 400)
+      }
       active.value.presentationStarted = true
       registerStartedPresentation(active.value)
       startEntryImpact(active.value, duration)
