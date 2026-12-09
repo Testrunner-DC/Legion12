@@ -80,6 +80,9 @@ const reservationCount = ref(0)
 const ENTRY_GATE_MAX_MS = 700
 const entranceGateRestores = new Map<HTMLElement, () => void>()
 const entranceGateOriginal = new Map<HTMLElement, string>()
+// 已经放行过的元素不得被仍然存活的观察器二次遮住：二次隐藏没有对应的恢复计时器，
+// 会把战场卡面永久留在 hidden（这正是上一版"卡不渲染"的成因）。
+const entranceGateReleased = new WeakSet<HTMLElement>()
 
 function releaseEntranceGate(instanceId?: string) {
   if (!instanceId) return
@@ -1306,6 +1309,7 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
       // 同时飞行体创建时立刻提前恢复，让飞行接管显示。
       const restoreEntryGate = (element: HTMLElement) => {
         entranceGateRestores.delete(element)
+        entranceGateReleased.add(element)
         element.style.visibility = entranceGateOriginal.get(element) ?? ''
         entranceGateOriginal.delete(element)
       }
@@ -1315,7 +1319,8 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
           if (!id) continue
           const element = document.querySelector(`.formation-slot .card-tile[data-card-instance-id="${id}"]`)
             ?? document.querySelector(`[data-l12-zone="field"] .card-tile[data-card-instance-id="${id}"]`)
-          if (!(element instanceof HTMLElement) || entranceGateRestores.has(element)) continue
+          if (!(element instanceof HTMLElement) || entranceGateRestores.has(element)
+            || entranceGateReleased.has(element)) continue
           entranceGateOriginal.set(element, element.style.visibility)
           element.style.visibility = 'hidden'
           entranceGateRestores.set(element, () => restoreEntryGate(element))
