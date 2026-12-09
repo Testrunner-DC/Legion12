@@ -240,7 +240,9 @@ function waitForReservationGrant(reservation: PresentationReservation, signal: A
     const scheduleStall = () => {
       stallTimer = setTimeout(() => {
         if (settled) return
-        if (props.paused) { scheduleStall(); return }
+        // 不再因弹窗无限重排：我方出牌几乎必然带登场提示（paused=1），无限等待会让位移
+        // 永远到不了播放，表现为「自己没有动画、对手有」。播放起点已强制揭示 holder，
+        // 因此在提示期间播放也是可见的。
         finish(() => reservation.cancel())
       }, RESERVATION_STALL_MS)
     }
