@@ -1282,30 +1282,6 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
     }
   }
   if (transactionBatch) finalizeMovementTransactionBatch(movementClaims, transactionBatch, authoritativeZones)
-  // 落地闪烁的根因：watcher 是 flush:'pre'，此刻目标格的新卡节点还不存在，等 nextTick 再遮就已经画过一帧了。
-  // 这里在首帧之前装一个观察器：节点一出现（微任务内，早于绘制）立刻用既有可见性租约把它遮住，
-  // 飞行体接管后再由 revealTarget 放行；超时兜底保证任何异常路径都不会让卡面永久隐藏。
-  if (transactionBatch && drafts.length) {
-    const pending = drafts.filter(item => item.draft.to === 'field' && item.draft.card?.instanceId)
-    if (pending.length) {
-      const hideReady = () => {
-        for (const item of pending) {
-          const id = item.draft.card?.instanceId
-          if (!id || item.draft.coveredTarget) continue
-          const element = document.querySelector(`.formation-slot .card-tile[data-card-instance-id="${id}"]`)
-            ?? document.querySelector(`[data-l12-zone="field"] .card-tile[data-card-instance-id="${id}"]`)
-          if (element instanceof HTMLElement) coverTarget(item.draft, element)
-        }
-      }
-      const observer = new MutationObserver(hideReady)
-      observer.observe(document.body, { childList: true, subtree: true })
-      hideReady()
-      setTimeout(() => observer.disconnect(), 900)
-      setTimeout(() => {
-        for (const item of pending) if (!item.draft.presentationStarted) revealTarget(item.draft)
-      }, 1500)
-    }
-  }
   const reservations = drafts.map(({ event, draft }) => {
     const visualKey = draft.card?.instanceId
     const reservation = props.sequenceCoordinator.reserve(event.sequence, 20, {
