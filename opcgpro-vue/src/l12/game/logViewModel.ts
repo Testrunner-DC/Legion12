@@ -38,7 +38,9 @@ export const PLAYER_LOG_VISIBLE_TYPES = new Set([
   'play', 'attack', 'defense', 'support', 'counter-set', 'move', 'effect', 'faction-effect',
   'promotion', 'put', 'search', 'reveal', 'game-over', 'special-victory', 'damage', 'heal',
   'draw', 'discard', 'grave', 'return', 'leave', 'morale', 'runes', 'dice', 'turn-start', 'turn-begin',
-  'initiative-choice', 'mulligan', 'disaster', 'disaster-active', 'disaster-value',
+  'initiative-choice', 'mulligan',
+  // 玩家选择的 A 方案：效果/登场结果单独成行，只报结果，不再拼进上一行摘要。
+  'effect', 'faction-effect', 'effect-result', 'enter', 'promotion', 'disaster', 'disaster-active', 'disaster-value',
   'trial', 'trial-action', 'enter', 'attach', 'counter-displaced', 'counter-replaced',
   'mill', 'library', 'reorder', 'continuous', 'extra-turn', 'cost', 'troops-modifier', 'target-selected',
 ])
@@ -1123,8 +1125,20 @@ export function projectLog(events: ActionEvent[], you: number, _names: string[],
       }
       continue
     }
+    // 局面宣告（回合开始等）即使带 playerLogGroupId 也必须独立成行：
+    // 分组投影只处理“一次操作”，把这些宣告并进去就会出现“回合开始时有时无”。
+    if (LOG_DECLARATION_TYPES.has(event.type)) {
+      const row = projectLine(event, you, [], [], neutralView)
+      if (row) rows.push(row)
+      consumed.add(index)
+      continue
+    }
     if (event.playerLogGroupId) {
+      // 独立成行的局面/效果事件不参与分组：否则它们会被并进上一条操作，
+      // 表现为“回合开始时有时无”“效果结果与打出混成一句”。
       const indexes = groupedIndexes(ordered, event.playerLogGroupId)
+        .filter(item => !LOG_DECLARATION_TYPES.has(ordered[item].type))
+      if (!indexes.length) { consumed.add(index); continue }
       if (indexes[0] !== index) continue
       const row = projectGroupedAction(ordered, indexes, you, neutralView)
       indexes.forEach(item => consumed.add(item))
@@ -1256,7 +1270,21 @@ const STANDALONE_LOG_TYPES = new Set([
 
 // 回合开始/结束的抽取与士气是「回合宣告」，与上一条操作没有任何因果关系，绝不能拼进那条操作。
 // 它们由 draw/morale 类型承载，只能按文案前缀识别，不能按类型一刀切（效果里的抽牌必须被摘要）。
+// 与“一次操作”无关的局面宣告：不参与分组折叠，永远独立成行。
+const LOG_DECLARATION_TYPES = new Set([
+  'turn-start', 'turn-begin', 'game-over', 'special-victory', 'initiative-choice', 'mulligan',
+])
+
 const STANDALONE_LOG_TEXT = /回合开始时|回合结束时/
+
+// 同一行里重复出现“发动效果：发动效果：”这类拼接残留时收敛为一处。
+function dedupeSummaryPrefix(parts: LogPart[]): LogPart[] {
+  const text = parts.map(part => part.text).join('')
+  let fixed = text
+  for (let i = 0; i < 3; i++) fixed = fixed.replace(/(发动效果|发动阵营效果|发动登场时效果)[：:]\s*\1[：:]/g, '$1：')
+  if (fixed === text) return parts
+  return [{ text: fixed }]
+}
 
 function foldCauseDetails(rows: LogRow[], ordered: ActionEvent[]): LogRow[] {
   const causeBySequence = new Map(ordered.map(event => [event.sequence, event.causeSequence ?? event.sequence]))
@@ -1291,7 +1319,7 @@ function foldCauseDetails(rows: LogRow[], ordered: ActionEvent[]): LogRow[] {
     heads.set(cause, row)
     folded.push(row)
   }
-  return folded
+  return folded.map(row => row.kind === 'line' && row.parts ? { ...row, parts: dedupeSummaryPrefix(row.parts) } : row)
 }
 
 // A 方案：效果/登场的结果单独成行，只拆这四类，且不改动行首文本（其余明细必须留在效果行内）。
