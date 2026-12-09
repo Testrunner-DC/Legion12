@@ -351,4 +351,36 @@ public sealed class Bq20260905_01RegressionTests
         Assert.Equal([first.InstanceId, second.InstanceId], player.Library.Select(card => card.InstanceId));
         Assert.Contains(player.Field.SelectMany(row => row), card => card?.InstanceId == hammer.InstanceId);
     }
+
+    [Fact]
+    public void HuntingMomentReturnsEveryAvailableGraveCardWhenFewerThanFour()
+    {
+        var game = Create(90599);
+        var player = game.State.Players[0];
+        var opponent = game.State.Players[1];
+        var hunt = Card("S01-0319", "hunt-partial");
+        var first = Card("S01-0001", "hunt-partial-first");
+        var second = Card("S01-0001", "hunt-partial-second");
+        var target = Card("S01-0103", "hunt-partial-target");
+        player.Hand.Add(hunt);
+        player.Graveyard.AddRange([first, second]);
+        opponent.Field[0][0] = target;
+        AddMorale(player, 3);
+
+        var begin = game.Handle(0, new L12Command("playCard", hunt.InstanceId));
+        Assert.True(begin.Accepted, begin.Error);
+        // 墓地不足 4 张时仍必须给出返回选择，并尽可能返回可用张数（此前整段跳过、一张不返）。
+        var gravePrompt = Assert.Single(game.State.PendingPrompts);
+        Assert.Equal(2, gravePrompt.MinChoose);
+        Assert.Equal(2, gravePrompt.MaxChoose);
+        ChooseMany(game, first.InstanceId, second.InstanceId);
+        Choose(game, target.InstanceId);
+        PassResponses(game);
+
+        Assert.Equal([first.InstanceId, second.InstanceId],
+            player.Library.Skip(player.Library.Count - 2).Select(card => card.InstanceId));
+        Assert.DoesNotContain(first, player.Graveyard);
+        Assert.DoesNotContain(second, player.Graveyard);
+        Assert.Contains(target, opponent.Graveyard);
+    }
 }

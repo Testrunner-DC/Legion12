@@ -186,7 +186,7 @@ public sealed class LatestBugRegressionTests
     }
 
     [Fact]
-    public void HuntingMomentWithFewerThanFourGraveCardsStillKillsWithoutReturningThem()
+    public void HuntingMomentReturnsEveryAvailableGraveCardWhenFewerThanFourThenKills()
     {
         var game = Create(6414);
         var player = game.State.Players[0];
@@ -217,6 +217,12 @@ public sealed class LatestBugRegressionTests
         Assert.Equal(JsonValueKind.Null, handCard.GetProperty("playBlockedReason").ValueKind);
 
         Assert.True(game.Handle(0, new L12Command("playCard", huntingMoment.InstanceId)).Accepted);
+        // 新规则：墓地不足 4 张时尽可能返回，而不是跳过返回。
+        var gravePrompt = Assert.Single(game.State.PendingPrompts);
+        Assert.Equal(3, gravePrompt.MinChoose);
+        Assert.Equal(3, gravePrompt.MaxChoose);
+        Assert.True(game.Handle(0, new L12Command("resolvePrompt", PromptId: gravePrompt.PromptId,
+            CardInstanceIds: graveCards.Select(card => card.InstanceId).ToList())).Accepted);
         var killTarget = Assert.Single(game.State.PendingPrompts);
         Assert.True(game.Handle(0, new L12Command("resolvePrompt", PromptId: killTarget.PromptId,
             Choice: target.InstanceId)).Accepted);
@@ -224,8 +230,9 @@ public sealed class LatestBugRegressionTests
 
         Assert.DoesNotContain(huntingMoment, player.Hand);
         Assert.Equal(0, player.Morale.Count(card => !card.Tapped));
-        Assert.Empty(player.Library);
-        Assert.All(graveCards, graveCard => Assert.Contains(graveCard, player.Graveyard));
+        Assert.Equal(graveCards.Select(card => card.InstanceId),
+            player.Library.Select(card => card.InstanceId));
+        Assert.All(graveCards, graveCard => Assert.DoesNotContain(graveCard, player.Graveyard));
         Assert.Same(target, opponent.Graveyard.Last());
         Assert.DoesNotContain(game.State.Events, actionEvent => actionEvent.Type == "cost"
             && actionEvent.Text.Contains("墓地", StringComparison.Ordinal));

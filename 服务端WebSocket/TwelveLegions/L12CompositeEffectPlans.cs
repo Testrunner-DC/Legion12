@@ -839,10 +839,12 @@ public sealed partial class L12GameEngine
             case "S01-0319":
             {
                 var graveCards = player.Graveyard.Where(CanEnterHandOrLibrary).ToArray();
-                if (graveCards.Sum(L12StructuredCardRules.StarterGraveCardCopies) >= 4)
+                // 墓地不足 4 张时"尽可能返回"：按可用张数要求，而不是整段跳过（返回 0 张）。
+                var graveRequired = Math.Min(4, graveCards.Sum(L12StructuredCardRules.StarterGraveCardCopies));
+                if (graveRequired > 0)
                     steps.Add(GraveEffectSelectionStep(player,
-                        "猎杀时刻：选择并排序可合计视为4张、置于牌库底部的墓地卡牌",
-                        "graveEffect", graveCards, required: 4));
+                        $"猎杀时刻：选择并排序可合计视为{graveRequired}张、置于牌库底部的墓地卡牌",
+                        "graveEffect", graveCards, required: graveRequired));
                 steps.Add(CompositeStep("enemy-legion", "killTarget", "猎杀时刻：预先选择击杀目标",
                     PublicLegions(opponent).Where(card => card.Troops <= 6000).Select(card => card.InstanceId), 1));
                 break;
@@ -1303,8 +1305,16 @@ public sealed partial class L12GameEngine
 
     private static bool ValidateHuntingMomentGraveEffect(L12PlayerState player,
         IReadOnlyDictionary<string, List<string>> declared)
-        => ValidateFixedGraveEffectDeclaration(player, declared.GetValueOrDefault("graveEffect", [])
-            .Concat(declared.GetValueOrDefault("graveEffectCopies", [])), 4);
+    {
+        // 与计划、结算保持一致：墓地不足 4 张时按可用张数校验，允许"尽可能返回"。
+        var available = player.Graveyard.Where(CanEnterHandOrLibrary)
+            .Sum(L12StructuredCardRules.StarterGraveCardCopies);
+        var required = Math.Min(4, available);
+        var values = declared.GetValueOrDefault("graveEffect", [])
+            .Concat(declared.GetValueOrDefault("graveEffectCopies", [])).ToArray();
+        return required <= 0 ? values.Length == 0
+            : TryResolveFixedGraveEffectDeclaration(player, values, required, out _);
+    }
 
     private bool ValidateForgedOrdersDeclaration(L12PlayerState opponent,
         IReadOnlyDictionary<string, List<string>> declared)

@@ -365,19 +365,22 @@ public sealed partial class L12GameEngine
             {
                 var declared = CompositeDeclared(item, "graveEffect")
                     .Concat(CompositeDeclared(item, "graveEffectCopies"));
-                if (TryResolveFixedGraveEffectDeclaration(player, declared, 4, out var returned))
+                // 墓地不足 4 张时按可用张数结算：尽可能返还能返的牌，而不是一张都不返。
+                var graveRequired = Math.Min(4, player.Graveyard.Where(CanEnterHandOrLibrary)
+                    .Sum(L12StructuredCardRules.StarterGraveCardCopies));
+                if (graveRequired > 0 && TryResolveFixedGraveEffectDeclaration(player, declared, graveRequired, out var returned))
                 {
                     MoveGraveToLibraryBottom(player, returned);
-                    var physicalText = returned.Length == 4
-                        ? "4张卡牌"
-                        : $"{returned.Length}张实体卡牌（按效果合计视为4张）";
+                    var physicalText = graveRequired == 4
+                        ? (returned.Length == 4 ? "4张卡牌" : $"{returned.Length}张实体卡牌（按效果合计视为4张）")
+                        : $"{returned.Length}张实体卡牌（墓地不足4张，按可用张数返回）";
                     AddEvent("effect", item.Controller,
                         $"〈{item.SourceName}〉将墓地{physicalText}依声明顺序返回牌库底部", returned);
                 }
                 else
                 {
                     AddEvent("effect", item.Controller,
-                        $"〈{item.SourceName}〉结算时没有可合计视为4张的完整墓地声明，不返回墓地卡牌");
+                        $"〈{item.SourceName}〉结算时没有可合计视为{graveRequired}张的完整墓地声明，不返回墓地卡牌");
                 }
 
                 var targetId = CompositeDeclared(item, "killTarget").SingleOrDefault();
