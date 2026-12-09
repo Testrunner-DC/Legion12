@@ -47,7 +47,13 @@ watch(() => props.matchId, () => {
   clearFlights()
 })
 
-watch(() => props.events, events => {
+// 解除暂停时重跑一次：把暂停期间被扣住的抽牌补播。
+watch(() => props.paused, paused => { if (!paused) processDrawEvents() })
+
+watch(() => props.events, () => processDrawEvents())
+
+function processDrawEvents() {
+  const events = props.events
   if (!events?.length) return
   if (cursor < 0) {
     cursor = Math.max(...events.map(event => event.sequence))
@@ -58,8 +64,11 @@ watch(() => props.events, events => {
     .sort((left, right) => left.sequence - right.sequence)
   let stagger = 0
   for (const event of fresh) {
+    // 弹窗期间不推进游标：抽牌事件必须先留着，解除暂停后再补播。
+    // 旧顺序（先推游标再看 paused）会让暂停期间的每次抽牌都被永久吞掉。
+    if (props.paused && event.type === 'draw') return
     cursor = Math.max(cursor, event.sequence)
-    if (props.paused || event.type !== 'draw') continue
+    if (event.type !== 'draw') continue
     const playerIndex = event.playerIndex ?? 0
     const from = rectOf(`[data-l12-zone="library"][data-tutorial-player-index="${playerIndex}"]`)
     const to = rectOf(`[data-l12-zone="hand"][data-player-index="${playerIndex}"]`)
@@ -94,7 +103,9 @@ watch(() => props.events, events => {
     }, duration + delay + 140)
     timers.add(timer)
   }
-}, { immediate: true })
+}
+
+processDrawEvents()
 
 onBeforeUnmount(clearFlights)
 </script>
