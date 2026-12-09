@@ -1361,7 +1361,12 @@ function splitStandaloneDetails(rows: LogRow[], typeBySequence: Map<number, stri
     if (!split.length) { out.push(row); continue }
     out.push(keep.length ? { ...row, detail: keep } : { ...row, detail: undefined })
     for (const item of split) {
-      const raw = (textOf.get(item.sequence) ?? '').replace(SPLIT_ACTOR_PREFIX, '').trim()
+      // 事件原文常常自带“发动效果：”前缀，而该行已经写了“发动效果”，
+      // 直接拼“：”+原文会得到“发动效果：发动效果：…”。这里先剥掉前缀，只保留结果。
+      const raw = (textOf.get(item.sequence) ?? '')
+        .replace(SPLIT_ACTOR_PREFIX, '')
+        .replace(/^(?:发动阵营效果|发动登场时效果|发动效果|发动)[：:]\s*/, '')
+        .trim()
       const result = raw ? compactResult(raw) : ''
       out.push(result && !item.parts.some(part => part.text.includes(result))
         ? { ...item, parts: [...item.parts, { text: '：' + result }] }
