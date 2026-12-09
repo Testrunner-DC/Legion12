@@ -6,7 +6,7 @@
   "title": "猎杀时刻：墓地不足 4 张时按可用张数返回",
   "changes": [
     {
-      "category": "cards",
+      "category": "card-effects",
       "text": "〈猎杀时刻〉原本在墓地不足 4 张时完全不返回任何卡牌。现在改为尽可能返回：墓地有几张就按玩家选择的顺序返回几张到牌库底部，随后照常击杀 1 张兵力不高于 6000 的对方军团；墓地没有可返回的卡牌时只提示一句，击杀仍然生效。",
       "paths": [
         "服务端WebSocket/TwelveLegions/L12CompositeEffectPlans.cs",
