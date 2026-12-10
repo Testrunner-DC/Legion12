@@ -374,7 +374,7 @@ public sealed class RulingClosureRegressionTests
     }
 
     [Fact]
-    public void PtolemyDeclaresAColonCostDependentCountWithoutPayingItAgain()
+    public void PtolemyProducesNoEffectWhenTheRepeatedTacticEffectDependsOnPaidCostQuantity()
     {
         var game = Create(firstDeck: 2);
         var player = game.State.Players[0];
@@ -389,25 +389,15 @@ public sealed class RulingClosureRegressionTests
 
         Assert.True(game.Handle(0, new L12Command("playCard", ptolemy.InstanceId, Row: 0, Slot: 0)).Accepted);
         PassResponses(game);
-        var count = Assert.Single(game.State.PendingPrompts,
-            prompt => prompt.Continuation == "pending-activation");
-        Assert.Contains("count:2", count.ValidChoices);
-        var fieldIds = player.Field.SelectMany(row => row).Where(card => card is not null)
-            .Select(card => card!.InstanceId).ToHashSet();
-        Assert.DoesNotContain(count.ValidChoices, fieldIds.Contains);
-        Assert.True(game.Handle(0, new L12Command("resolvePrompt", PromptId: count.PromptId,
-            Choice: "count:2")).Accepted);
-        var hand = Assert.Single(game.State.PendingPrompts);
-        Assert.Contains(summon.InstanceId, hand.ValidChoices);
-        Assert.True(game.Handle(0, new L12Command("resolvePrompt", PromptId: hand.PromptId,
-            Choice: summon.InstanceId)).Accepted);
-        var slot = Assert.Single(game.State.PendingPrompts);
-        Assert.True(game.Handle(0, new L12Command("resolvePrompt", PromptId: slot.PromptId,
-            Choice: "0:1")).Accepted);
-        PassResponses(game);
 
-        Assert.Same(summon, player.Field[0][1]);
-        Assert.Same(ptolemy, player.Field[0][0]);
+        // 裁定（用户 2026-12-10）：〈沙漠君临〉的效果数量取决于实际支付的弃置数量；
+        // 〈托勒密十三世〉复读时不经过费用支付，因此复读不产生任何效果——
+        // 既不出现声明弃置数量的选择，也不会拉出【太阳城】军团。
+        Assert.DoesNotContain(game.State.PendingPrompts,
+            prompt => prompt.Continuation == "pending-activation");
+        Assert.Null(player.Field[0][1]);
+        Assert.Contains(summon, player.Hand);
+        Assert.Contains(game.State.Events, entry => entry.Type == "effect-noop");
         Assert.DoesNotContain(game.State.Events, entry => entry.Type == "cost"
             && entry.Text.Contains("沙漠君临", StringComparison.Ordinal));
     }

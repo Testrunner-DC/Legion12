@@ -73,6 +73,50 @@ public sealed partial class L12GameEngine
             return CommandResult.Ok();
         }
 
+        // 冲田总司：展示到费用≤3 的【高天原】反击战术时，可无需消耗费用"盖放"。
+        // 落位与顶替规则与正常盖放一致（后排 1:0..1:2），只是跳过费用支付。
+        if (card.CardType == "tactic" && IsCounterTactic(card.CardId))
+        {
+            var controllerPlayer = State.Players[controller];
+            var counterSlots = Enumerable.Range(0, 3)
+                .Where(slot => controllerPlayer.Field[1][slot] is null
+                    || CanReplaceOwnCoveredCounter(controller, controllerPlayer, 1, controllerPlayer.Field[1][slot]))
+                .Select(slot => $"1:{slot}").ToArray();
+            if (counterSlots.Length == 0)
+            {
+                RecordEffectGeneratedPlayFailure(controller,
+                    $"{reason}没有可用的反击战术覆盖位置；该卡牌保留在原区域", card);
+                FinishStackItem(parent);
+                return CommandResult.Ok();
+            }
+            var counterResult = BeginPendingActivationSequence(controller, card, EffectGeneratedFreePlayAbility,
+            [
+                new L12ActivationSelectionStep
+                {
+                    Kind = "slot",
+                    DeclarationKey = "entrySlot",
+                    Text = $"{reason}：预先声明〈{card.Name}〉无需消耗费用盖放的位置",
+                    ValidChoices = counterSlots.ToList(),
+                    MinChoose = 1,
+                    MaxChoose = 1,
+                    CancellationPolicy = L12ActivationCancellationPolicy.NotAllowed,
+                },
+            ], triggerCandidateId: null, playCardInstanceId: card.InstanceId, responseTargetStackItemId: null,
+                activation =>
+                {
+                    activation.CommittedParentStackItemId = parent.StackItemId;
+                    activation.CommittedOriginZone = originZone;
+                    activation.CommittedReason = reason;
+                });
+            if (!counterResult.Accepted)
+            {
+                RecordEffectGeneratedPlayFailure(controller,
+                    counterResult.Error ?? $"{reason}无法建立免费盖放声明", card);
+                FinishStackItem(parent);
+            }
+            return CommandResult.Ok();
+        }
+
         var direct = new L12PendingActivation
         {
             ActivationId = $"activation-{++State.ActivationSequence}",
@@ -168,6 +212,44 @@ public sealed partial class L12GameEngine
                         ["playerLogGroupId"] = playerLogGroupId,
                         ["playerLogTiming"] = "enter",
                     });
+            FinishStackItem(parent);
+            return;
+        }
+
+        // 冲田总司的免费盖放：与正常盖放同样的落位与顶替规则，只是不支付费用。
+        if (card.CardType == "tactic" && IsCounterTactic(card.CardId))
+        {
+            var declaredCounterSlot = activation.DeclaredValues.GetValueOrDefault("entrySlot", []).SingleOrDefault()
+                ?? activation.DeclaredTargets.SingleOrDefault();
+            var counterSlot = -1;
+            var counterSlotOk = declaredCounterSlot is { Length: > 0 }
+                && declaredCounterSlot.StartsWith("1:", StringComparison.Ordinal)
+                && int.TryParse(declaredCounterSlot[2..], out counterSlot) && counterSlot is >= 0 and < 3;
+            if (!counterSlotOk
+                || player.Field[1][counterSlot] is { } blockingOccupant
+                && !CanReplaceOwnCoveredCounter(activation.Controller, player, 1, blockingOccupant))
+            {
+                AbortEffectGeneratedFreePlay(activation,
+                    $"{reason}声明的反击战术覆盖位置已失效；不覆盖、不改选，卡牌保留在原区域");
+                return;
+            }
+            // 与 legion 分支一致：建立声明时卡牌已离开来源区域，这里只做落位，不再重复移除。
+            if (player.Field[1][counterSlot] is { } replaced)
+            {
+                replaced.Hidden = false;
+                ResetCardForPrivateZone(replaced);
+                CardOwner(replaced, player).Graveyard.Add(replaced);
+                AddEvent("counter-replaced", activation.Controller,
+                    $"{replaced.Name} 被新的反击战术顶替并置入墓地", replaced);
+            }
+            ResetCardForFieldEntry(card);
+            card.Hidden = true;
+            card.OwnerIndex ??= activation.Controller;
+            card.SetRound = State.Round;
+            card.SummonRound = State.Round;
+            player.Field[1][counterSlot] = card;
+            AddEvent("counter-set", activation.Controller,
+                $"{reason}使〈{card.Name}〉无需消耗费用覆盖在后排阵地", card);
             FinishStackItem(parent);
             return;
         }

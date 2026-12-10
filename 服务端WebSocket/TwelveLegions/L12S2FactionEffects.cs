@@ -3345,8 +3345,10 @@ public sealed partial class L12GameEngine
         item.Data["s2-okita-top"] = top.InstanceId;
         AddPresentationEvent("reveal", item.Controller,
             $"冲田总司展示牌库顶部的〈{top.Name}〉", "S02-0403", "top-card", top);
-        var eligible = L12StructuredCardRules.HasFaction(player, top, "gaotianyuan") && L12StructuredCardRules.CurrentCostAtMost(top, 3)
-            && (top.CardType is "legion" or "artifact" || top.CardType == "tactic" && !IsCounterTactic(top.CardId));
+        // 卡面：「若其为费用不高于3的【高天原】卡牌，可无需消耗费用将其打出」——
+        // 不排除反击战术。反击战术的「打出」即免费盖放（位置由玩家选择）。
+        var eligible = L12StructuredCardRules.HasFaction(player, top, "gaotianyuan")
+            && L12StructuredCardRules.CurrentCostAtMost(top, 3);
         if (!eligible || top.CardType == "legion" && !EffectGeneratedFreePlaySlots(player).Any())
         {
             AddS2OkitaRevealedCardToHand(item);
@@ -3392,8 +3394,7 @@ public sealed partial class L12GameEngine
         var player = State.Players[item.Controller];
         var card = FindS2OkitaRevealedCard(item);
         if (card is null || !L12StructuredCardRules.HasFaction(player, card, "gaotianyuan")
-            || !L12StructuredCardRules.CurrentCostAtMost(card, 3)
-            || card.CardType == "tactic" && IsCounterTactic(card.CardId))
+            || !L12StructuredCardRules.CurrentCostAtMost(card, 3))
         {
             FinishStackItem(item);
             return;

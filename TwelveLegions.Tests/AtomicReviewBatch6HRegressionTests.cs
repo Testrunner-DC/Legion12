@@ -514,6 +514,45 @@ public sealed class AtomicReviewBatch6HRegressionTests
 
     [Fact]
     [Trait("L12Evidence", "card:S02-0403")]
+    [Trait("L12Evidence", "entry:attack-counter-tactic-free-set")]
+    public void OkitaFreeSetsARevealedCounterTacticIntoTheChosenBackRowSlot()
+    {
+        var game = Create(76082);
+        var player = game.State.Players[0];
+        var okita = Card("S02-0403", "batch6h-okita-counter-set");
+        var seppuku = Card("S01-0420", "batch6h-okita-counter-set-top");
+        player.Library.Clear();
+        player.Library.Add(seppuku);
+        var moraleBefore = player.Morale.Count(card => !card.Tapped);
+
+        AttackMaster(game, okita);
+        PassResponses(game);
+        var choice = Assert.Single(game.State.PendingPrompts);
+        Assert.Equal("s2-okita-top", choice.Data.GetValueOrDefault("action"));
+        Assert.True(game.Handle(0, new L12Command("resolvePrompt", PromptId: choice.PromptId,
+            Choice: "play")).Accepted);
+
+        var slotPrompt = Assert.Single(game.State.PendingPrompts);
+        Assert.Contains("盖放的位置", slotPrompt.Text);
+        Assert.True(game.Handle(0, new L12Command("resolvePrompt", PromptId: slotPrompt.PromptId,
+            Choice: "1:0")).Accepted);
+        PassResponses(game);
+
+        var failureReasons = string.Join(" | ", game.State.Events
+            .Where(entry => entry.Type is "effect-failed" or "counter-set")
+            .Select(entry => entry.Type + ":" + entry.Text));
+        Assert.True(game.State.Events.Any(entry => entry.Type == "counter-set"),
+            "未发生盖放；相关事件：" + failureReasons);
+        Assert.Same(seppuku, player.Field[1][0]);
+        Assert.True(seppuku.Hidden);
+        Assert.DoesNotContain(seppuku, player.Library);
+        Assert.DoesNotContain(seppuku, player.Graveyard);
+        Assert.Equal(moraleBefore, player.Morale.Count(card => !card.Tapped));
+        Assert.Contains(game.State.Events, entry => entry.Type == "counter-set");
+    }
+
+    [Fact]
+    [Trait("L12Evidence", "card:S02-0403")]
     [Trait("L12Evidence", "entry:attack-counter-tactic-ineligible")]
     public void OkitaAddsARevealedCounterTacticToHandInsteadOfTryingToPlayIt()
     {
@@ -526,6 +565,10 @@ public sealed class AtomicReviewBatch6HRegressionTests
 
         AttackMaster(game, okita);
         PassResponses(game);
+        var revealChoice = Assert.Single(game.State.PendingPrompts);
+        Assert.Equal("s2-okita-top", revealChoice.Data.GetValueOrDefault("action"));
+        Assert.True(game.Handle(0, new L12Command("resolvePrompt", PromptId: revealChoice.PromptId,
+            Choice: "hand")).Accepted);
 
         Assert.Contains(seppuku, player.Hand);
         Assert.DoesNotContain(seppuku, player.Library);

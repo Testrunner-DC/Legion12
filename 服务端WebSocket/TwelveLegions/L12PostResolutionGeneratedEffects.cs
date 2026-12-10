@@ -33,6 +33,15 @@ public sealed partial class L12GameEngine
             return;
         }
         var source = CreateCard(repeatedCardId, $"repeat-effect-{++State.StackSequence}");
+        // 通用规则：效果前提是"已实际支付的费用"（弃置/献祭等）的战术，复读不支付费用，
+        // 因此不产生任何效果。〈沙漠君临〉是典型：弃置数为 0 时拉不出任何军团。
+        if (L12CompositeEffectPlans.EffectQuantityDependsOnPaidCost(repeatedCardId))
+        {
+            AddEvent("effect-noop", controller,
+                $"〈{source.Name}〉的效果数量取决于已支付的费用（复读未支付），效果不产生", source);
+            ResumeAfterPostResolutionGeneratedInteraction();
+            return;
+        }
         if (L12CompositeEffectPlans.HasHandPlayPlan(repeatedCardId))
         {
             var result = BeginRepeatedCompositeEffectDeclaration(controller, source);

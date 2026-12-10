@@ -647,6 +647,25 @@ internal static partial class L12CompositeEffectPlans
             || L12StructuredCardRules.StarterHandPlayPlanId(cardId) is { } starter
                 && StarterHandPlayPlans.ContainsKey(starter);
 
+    /// <summary>
+    /// 效果的数量直接取决于"已实际支付的费用数量"的战术（典型：〈沙漠君临〉要求拉出的军团
+    /// 天灾等级等于弃置的军团数）。复读不支付费用，这类卡的效果无从确定，故不产生效果。
+    /// 仅是"费用里含弃牌"但与效果数量无关的卡不受影响。
+    /// </summary>
+    public static bool EffectQuantityDependsOnPaidCost(string cardId)
+        => EffectQuantityPaidCostDependentCards.Contains(cardId);
+
+    /// <summary>
+    /// 效果数量取决于"已实际支付的费用数量"的战术清单。加入此集合的卡在〈托勒密十三世〉
+    /// 复读时不产生效果（复读不支付费用）。费用里含弃牌但效果数量与之无关的卡不要加入。
+    /// </summary>
+    private static readonly HashSet<string> EffectQuantityPaidCostDependentCards =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            // 沙漠君临：拉出的【太阳城】军团天灾等级必须等于弃置的军团数。
+            "S02-0207",
+        };
+
     public static bool RequiresHandPlayDeclaration(string cardId)
         => L12StructuredCardRules.StarterHandPlayPlanId(cardId) is not null
             || HasHandPlayPlan(cardId) && !HandPlayPlansWithoutControllerDeclaration.Contains(cardId);
