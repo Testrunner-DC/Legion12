@@ -1145,13 +1145,17 @@ function showNext() {
           setTimeout(() => snap('t120'), 120)
           setTimeout(() => snap('t400'), 400)
         }
-        movement.presentationStarted = true
-        registerStartedPresentation(movement)
-        // 先完成动画收尾接线，再跑任何探针：探针一旦抛错，onfinish/兜底计时器仍会执行，
-        // 不会出现"动画建好了却永不结束、active 永久占用队列"的情况。
-        activeGhostAnimation.onfinish = finish
-        activeGhostAnimation.oncancel = finish
+        // 收尾接线放在最前并用 try/catch 兜住：任何一行抛错都必须留下 WIREERR，
+        // 且 finish 必须被挂上，否则动画永远不结束、active 永久占用队列。
         timer = setTimeout(finish, duration + replayDuration(80, 20))
+        try {
+          activeGhostAnimation.onfinish = finish
+          activeGhostAnimation.oncancel = finish
+          movement.presentationStarted = true
+          registerStartedPresentation(movement)
+        } catch (error) {
+          dbgStep('WIREERR ' + (error instanceof Error ? error.message + ' | ' + error.stack?.split('\n')[1] : String(error)))
+        }
         try {
           const anim = activeGhostAnimation
           // WAAPI running 但 currentTime 恒 0，通常是元素被判定为不可合成：
