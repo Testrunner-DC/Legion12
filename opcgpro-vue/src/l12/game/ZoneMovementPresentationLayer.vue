@@ -82,6 +82,13 @@ const debugRows = ref<string[]>([])
 function dbgStep(label: string) {
   if (!debugOn.value) return
   debugRows.value = [...debugRows.value.slice(-40), label]
+  // 面板只留 40 行会被后续噪声挤掉；同时在 window 上保留一份不被裁剪的环形记录，
+  // 便于外部脚本一次性读取完整时序（尤其 ANIM/ANCTREE/FR 三帧）。
+  if (typeof window !== 'undefined') {
+    const store = ((window as unknown as { __l12dbg?: string[] }).__l12dbg ??= [])
+    store.push(label)
+    if (store.length > 400) store.splice(0, store.length - 400)
+  }
 }
 if (typeof window !== 'undefined') {
   try {
