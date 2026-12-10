@@ -564,9 +564,13 @@ public sealed partial class L12GameEngine
                     if (ResolveYingzhengKillSegment(item)) FinishStackItem(item);
                     return true;
                 }
+                // 未支付登场费用 = 本次【登场时】效果没有发动，这只是"展示手牌"的信息动作，
+                // 因此必须让对手一眼看出它不可被响应、也不产生击杀/士气效果，避免白交无效。
                 AddPresentationEvent("reveal", item.Controller,
-                    "始皇帝 嬴政登场时未满足发动条件，展示我方所有手牌",
+                    "始皇帝 嬴政登场时未满足发动条件（未支付【登场时】效果费用），本次效果没有发动；仅展示手牌，不可被响应或无效",
                     "S02-0101", "condition-failed-hand", player.Hand.ToArray());
+                AddEvent("effect-result", item.Controller,
+                    "〈始皇帝 嬴政〉本次登场时效果未发动（未支付费用）；仅展示手牌，不可被响应或无效");
                 FinishStackItem(item);
                 return true;
             }
