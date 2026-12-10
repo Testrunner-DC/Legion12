@@ -1037,6 +1037,8 @@ function showNext() {
     }
   }
   const finish = () => {
+    dbgStep('FINISH t=' + Math.round(performance.now()) + ' key=' + (active.value?.key ?? '-')
+      + ' started=' + (active.value?.presentationStarted ? 1 : 0))
     // 只按 key 判定归属：generation/token 会在快照换代时变化，若在这里提前返回，
     // active 永远不清空，之后所有位移（含区域间移动）都会排队等一个永不释放的槽位。
     if (active.value?.key !== presentationKey) return
@@ -1131,9 +1133,27 @@ function showNext() {
           + ' ' + Math.round(movement.toRect.width) + 'x' + Math.round(movement.toRect.height)
           + ' dx=' + Math.round(dx) + ' dy=' + Math.round(dy)
           + ' sx=' + scaleX.toFixed(3) + ' sy=' + scaleY.toFixed(3))
-        activeGhostAnimation = wrapper.animate(frames,
-          { duration, easing: movement.legionEntry || movement.disasterReveal || movement.playedCard ? 'linear' : 'cubic-bezier(.2,.72,.2,1)', fill: 'forwards' })
-        startEntryImpact(movement, duration)
+        try {
+          activeGhostAnimation = wrapper.animate(frames,
+            { duration, easing: movement.legionEntry || movement.disasterReveal || movement.playedCard ? 'linear' : 'cubic-bezier(.2,.72,.2,1)', fill: 'forwards' })
+          dbgStep('ANIM_CREATED playState=' + activeGhostAnimation.playState
+            + ' startTime=' + String(activeGhostAnimation.startTime)
+            + ' rate=' + activeGhostAnimation.playbackRate)
+        } catch (error) {
+          dbgStep('ANIM_FAIL ' + (error instanceof Error ? error.message : String(error)))
+          finish()
+          return
+        }
+        // 完成接线必须紧跟动画创建：任何后续步骤（冲击效果、探针）抛错都不能让 active 失去收尾。
+        timer = setTimeout(finish, duration + replayDuration(80, 20))
+        try {
+          activeGhostAnimation.onfinish = finish
+          activeGhostAnimation.oncancel = finish
+        } catch (error) {
+          dbgStep('WIREERR ' + (error instanceof Error ? error.message : String(error)))
+        }
+        try { startEntryImpact(movement, duration) }
+        catch (error) { dbgStep('IMPACTERR ' + (error instanceof Error ? error.message : String(error))) }
         {
           const t0 = performance.now()
           const snap = (label: string) => {
@@ -1145,16 +1165,11 @@ function showNext() {
           setTimeout(() => snap('t120'), 120)
           setTimeout(() => snap('t400'), 400)
         }
-        // 收尾接线放在最前并用 try/catch 兜住：任何一行抛错都必须留下 WIREERR，
-        // 且 finish 必须被挂上，否则动画永远不结束、active 永久占用队列。
-        timer = setTimeout(finish, duration + replayDuration(80, 20))
         try {
-          activeGhostAnimation.onfinish = finish
-          activeGhostAnimation.oncancel = finish
           movement.presentationStarted = true
           registerStartedPresentation(movement)
         } catch (error) {
-          dbgStep('WIREERR ' + (error instanceof Error ? error.message + ' | ' + error.stack?.split('\n')[1] : String(error)))
+          dbgStep('STARTEDERR ' + (error instanceof Error ? error.message : String(error)))
         }
         try {
           const anim = activeGhostAnimation
@@ -1181,7 +1196,10 @@ function showNext() {
         } catch (error) {
           dbgStep('ANIMERR ' + (error instanceof Error ? error.message : String(error)))
         }
-      }).catch(() => finish())
+      }).catch(error => {
+        dbgStep('STAGEERR ' + (error instanceof Error ? error.message : String(error)))
+        finish()
+      })
       return
     }
     const duration = movementDuration(active.value)
