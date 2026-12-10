@@ -1842,9 +1842,17 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         player.MasterTapped = false;
         foreach (var morale in player.Morale)
             if (CanUntapDuringReset(morale)) morale.Tapped = false;
+        // 回合开始的"休整→活跃"是按批次发生的：先记下将要翻转的场上卡牌，写完状态后逐张补事实，
+        // 前端状态层才能据此播放过渡（快照差异不足以证明这是一次新动作）。
+        var untapping = new List<L12CardInstance>();
+        foreach (var row in player.Field)
+            foreach (var card in row)
+                if (card is not null && CanUntapDuringReset(card) && card.Tapped) untapping.Add(card);
         foreach (var row in player.Field)
             foreach (var card in row)
                 if (card is not null && CanUntapDuringReset(card)) card.Tapped = false;
+        foreach (var card in untapping)
+            AddPlayerCardStateTransitionEvent(player.PlayerIndex, card, true, false, $"{card.Name}转为活跃");
         if (player.Relic is not null && CanUntapDuringReset(player.Relic)) player.Relic.Tapped = false;
         if (player.MasterLegionState is { } master && CanUntapDuringReset(master))
             master.Tapped = false;
