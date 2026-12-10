@@ -462,12 +462,36 @@ watch(() => [props.revision, props.synchronizing, collectVisualFieldState(props.
       Math.max(0, ...props.events.map(event => event.sequence)))
     return
   }
-  for (const change of claimCardStateTransitions(stateClaims, revision, next, props.events)) {
+  const claimedChanges = claimCardStateTransitions(stateClaims, revision, next, props.events)
+  // 诊断（?movedebug=1）：记录成功/失败样本，用来说明"为什么这次没有过渡"。
+  // 仅观测，不改变任何领取或播放行为。
+  if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1') {
+    const facts = props.events
+      .filter(event => event.playerCardStateTransition)
+      .map(event => ({ seq: event.sequence, type: event.type,
+        id: event.playerCardStateTransition?.instanceId,
+        from: event.playerCardStateTransition?.fromTapped,
+        to: event.playerCardStateTransition?.toTapped }))
+      .slice(-6)
+    const diffs: string[] = []
+    for (const [id, state] of next) {
+      const prior = stateClaims.states.get(id)
+      if (prior && prior.tapped !== state.tapped) diffs.push(id + ':' + prior.tapped + '>' + state.tapped)
+    }
+    console.debug('[l12-state] claim', { revision, baseline: stateClaims.revision,
+      events: props.events.length, facts, claimed: claimedChanges.length,
+      snapshotDiffs: diffs.slice(0, 6), paused: Boolean(props.paused),
+      synchronizing: Boolean(props.synchronizing) })
+  }
+  for (const change of claimedChanges) {
     const instanceId = change.instanceId
     const transitionKey = `${props.matchId}:${change.transactionKey}`
     if (active.value?.key === transitionKey || starting?.key === transitionKey
       || queue.some(item => item.key === transitionKey)) continue
     const source = cardElement(instanceId)
+    if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1')
+      console.debug('[l12-state] change', { id: instanceId, from: change.fromTapped, to: change.toTapped,
+        seq: change.orderingSequence, hasSource: source instanceof HTMLElement })
     if (!(source instanceof HTMLElement)) continue
     const sourceRect = viewportLayoutRect(source)
     if (sourceRect.width <= 0 || sourceRect.height <= 0) continue
