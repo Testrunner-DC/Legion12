@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "id": "20261210-waapi-easing-and-attack-rule-fixes",
+  "date": "2026-12-10",
+  "audience": "players",
+  "title": "动画恢复、冲田总司免费盖放、托勒密复读与观战视角修复",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "修复登场与区域移动动画不显示的问题：此前动画参数里用了浏览器不接受的值，导致动画根本没开始播放。现在军团登场、场上换位、摸牌、活跃与休整切换都会正常过渡。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue",
+        "opcgpro-vue/src/l12/game/CardStateTransitionLayer.vue"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "兵力发生变化时，受影响卡牌上方会滚动显示变化后的兵力数字。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/TroopsRollLayer.vue",
+        "opcgpro-vue/src/l12/game/GameBoard.vue"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "回合开始、以及效果造成休整或活跃时，卡牌会按事实播放状态过渡（此前这些变化被当成旧事件丢弃）。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/visualTransitionProjection.ts",
+        "服务端WebSocket/TwelveLegions/L12GameEngine.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "〈冲田总司〉进攻时展示到费用不高于 3 的【高天原】反击战术，现在可以选择无需消耗费用盖放（位置自选，也可顶替已有盖牌）；选择不盖放则照旧加入手牌。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12S2FactionEffects.cs",
+        "服务端WebSocket/TwelveLegions/L12EffectGeneratedPlay.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "〈托勒密十三世〉复读效果数量取决于已支付费用的战术（如〈沙漠君临〉）时不再产生效果——复读不支付费用，因此不会拉出军团。〈李牧〉仍按卡面只对费用不高于 4 的主动战术生效。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12CompositeEffectPlans.cs",
+        "服务端WebSocket/TwelveLegions/L12PostResolutionGeneratedEffects.cs"
+      ]
+    },
+    {
+      "category": "ui",
+      "text": "〈始皇帝 嬴政〉未支付登场费用时，现在会明确提示「本次效果没有发动，仅展示手牌，不可被响应或无效」，对局记录里也会固定成一行，避免对手误以为效果已发动而白交无效。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12S2FactionEffects.cs"
+      ]
+    },
+    {
+      "category": "ui",
+      "text": "观战现在以「你点开的那位玩家的视角」呈现，被观战者固定显示在下方，不再出现点了 A 却看到 B 的情况。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12RoomManager.cs",
+        "opcgpro-vue/src/l12/net.ts"
+      ]
+    },
+    {
+      "category": "ui",
+      "text": "同一账号在其他窗口或设备接管对局时，旧窗口会明确提示「账号已在其他窗口接管本局」并提供返回大厅，而不是看起来卡在某个阶段。",
+      "paths": [
+        "opcgpro-vue/src/l12/GamePage.vue",
+        "opcgpro-vue/src/l12/tournamentRoomLoadingState.ts"
+      ]
+    }
+  ]
+}
