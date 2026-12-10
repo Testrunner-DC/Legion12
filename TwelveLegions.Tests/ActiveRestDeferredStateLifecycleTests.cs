@@ -202,4 +202,62 @@ public sealed class ActiveRestDeferredStateLifecycleTests
 
         Assert.Equal(originalTroops, ally.CurrentTroops);
     }
+
+    [Fact]
+    public void TurnStartUntapEmitsOneStateFactPerRestedLegion()
+    {
+        // 状态事实只在表现事实协议启用时才会产生（stateFormatVersion >= 最低检查点版本），
+        // 共享夹具用的是默认版本，因此这里单独构造开启协议的对局。
+        var game = new L12GameEngine(Catalog, "untap-state-fact", "UNTAP-FACT", 9340,
+            ["甲", "乙"], [Catalog.DeckAt(0), Catalog.DeckAt(0)], skipPreparation: true,
+            autoPassEmptyResponses: true, concealHiddenResponseAvailability: false, stateFormatVersion: 2);
+        game.State.ActivePlayer = 0;
+        game.State.FirstPlayer = 0;
+        game.State.Round = 2;
+        game.State.TurnSerial = 3;
+        game.State.Phase = L12Phase.Main;
+        foreach (var side in game.State.Players)
+        {
+            side.Field[0] = new L12CardInstance?[3];
+            side.Field[1] = new L12CardInstance?[3];
+            side.Hand.Clear();
+            side.Library.Clear();
+            side.Graveyard.Clear();
+            side.ExtraRelics.Clear();
+            side.Relic = null;
+            side.Morale.Clear();
+            side.UsedAbilities.Clear();
+        }
+        Assert.True(game.State.PresentationFactProtocolEnabled, "表现事实协议必须启用，否则本用例无从验证");
+        var player = game.State.Players[0];
+        // 牌库为空会直接判负（"对局已经结束"），这里补足基础牌库让回合能正常推进。
+        for (var index = 0; index < 6; index++)
+            foreach (var side in game.State.Players)
+                side.Library.Add(Card("S01-0103", $"untap-fact-library-{side.PlayerIndex}-{index}"));
+        var rested = Card("S01-0103", "untap-fact-rested");
+        var active = Card("S01-0103", "untap-fact-active");
+        rested.Tapped = true;
+        active.Tapped = false;
+        player.Field[0][0] = rested;
+        player.Field[0][1] = active;
+        // 打完一整轮：谁当前行动就由谁结束，直到回合数递增并回到我方回合开始。
+        var startingTurn = game.State.TurnSerial;
+        for (var guard = 0; guard < 8; guard++)
+        {
+            if (game.State.TurnSerial > startingTurn && game.State.ActivePlayer == 0) break;
+            var actor = game.State.ActivePlayer;
+            var result = game.Handle(actor, new L12Command("endTurn"));
+            Assert.True(result.Accepted, result.Error);
+        }
+        Assert.True(game.State.TurnSerial > startingTurn && game.State.ActivePlayer == 0,
+            "已回到我方新的回合开始");
+
+        Assert.False(rested.Tapped);
+        var fact = Assert.Single(game.State.Events, entry => entry.Type == "state"
+            && entry.PlayerCardStateTransition?.InstanceId == rested.InstanceId);
+        Assert.True(fact.PlayerCardStateTransition!.FromTapped);
+        Assert.False(fact.PlayerCardStateTransition!.ToTapped);
+        Assert.DoesNotContain(game.State.Events, entry => entry.Type == "state"
+            && entry.PlayerCardStateTransition?.InstanceId == active.InstanceId);
+    }
 }
