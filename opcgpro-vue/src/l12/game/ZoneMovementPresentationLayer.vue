@@ -1135,6 +1135,18 @@ function showNext() {
         registerStartedPresentation(movement)
         {
           const anim = activeGhostAnimation
+          // WAAPI running 但 currentTime 恒 0，通常是元素被判定为不可合成：
+          // 祖先 display:none / visibility:hidden / opacity:0，或文档整体不可见。
+          if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1') {
+            const chain: string[] = []
+            for (let node: HTMLElement | null = wrapper; node && chain.length < 8; node = node.parentElement) {
+              const st = getComputedStyle(node)
+              chain.push(node.tagName.toLowerCase() + (node.className ? '.' + String(node.className).split(' ')[0] : '')
+                + ':d=' + st.display + ',v=' + st.visibility + ',o=' + st.opacity)
+              if (node === document.body) break
+            }
+            dbgStep('ANCTREE doc=' + document.visibilityState + ' hidden=' + (document.hidden ? 1 : 0) + ' | ' + chain.join(' < '))
+          }
           const snap = (label: string) => {
             const r = wrapper.getBoundingClientRect()
             const cs = getComputedStyle(wrapper)
