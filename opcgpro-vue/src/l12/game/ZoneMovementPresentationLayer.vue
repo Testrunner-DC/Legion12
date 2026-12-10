@@ -756,6 +756,26 @@ const motionStyle = computed(() => {
 
 let activeGhostWrapper: HTMLElement | null = null
 let activeGhostAnimation: Animation | null = null
+
+function formatMovementAnimationClockValue(value: unknown): string {
+  if (value === null) return 'null'
+  if (value === undefined) return 'undefined'
+  return typeof value === 'number' && Number.isFinite(value)
+    ? String(Math.round(value * 10) / 10)
+    : String(value)
+}
+
+function restorePendingMovementAnimationStart(animation: Animation, timelineTime: number | null): boolean {
+  if (animation.startTime !== null || timelineTime === null || !Number.isFinite(timelineTime)) return false
+  try {
+    // Web Animations normally leaves startTime unresolved until its ready task.
+    // If that task is still pending after visible frames, anchor it to the active document timeline.
+    animation.startTime = timelineTime
+    return animation.startTime !== null
+  } catch {
+    return false
+  }
+}
 function revealTarget(movement: Movement | null = active.value) {
   movement?.destinationObserver?.disconnect()
   if (movement) movement.destinationObserver = undefined
@@ -1133,14 +1153,33 @@ function showNext() {
           + ' ' + Math.round(movement.toRect.width) + 'x' + Math.round(movement.toRect.height)
           + ' dx=' + Math.round(dx) + ' dy=' + Math.round(dy)
           + ' sx=' + scaleX.toFixed(3) + ' sy=' + scaleY.toFixed(3))
+        if (debugOn.value) {
+          const hostRect = landscapeTeleportElement()?.getBoundingClientRect()
+          const visual = window.visualViewport
+          dbgStep(`ANIMCOORD expected=${Math.round(source.x)},${Math.round(source.y)} host=${hostRect
+            ? `${Math.round(hostRect.x)},${Math.round(hostRect.y)} ${Math.round(hostRect.width)}x${Math.round(hostRect.height)}` : 'missing'} `
+            + `viewport=${window.innerWidth}x${window.innerHeight} visual=${visual
+              ? `${Math.round(visual.width)}x${Math.round(visual.height)}@${Math.round(visual.offsetLeft)},${Math.round(visual.offsetTop)}` : 'missing'} `
+            + `local=${wrapper.style.left},${wrapper.style.top}`)
+        }
+        const animationCreatedAt = performance.now()
         try {
           activeGhostAnimation = wrapper.animate(frames,
             { duration, easing: movement.legionEntry || movement.disasterReveal || movement.playedCard ? 'linear' : 'cubic-bezier(.2,.72,.2,1)', fill: 'forwards' })
           dbgStep('ANIM_CREATED playState=' + activeGhostAnimation.playState
             + ' startTime=' + String(activeGhostAnimation.startTime)
+            + ' currentTime=' + formatMovementAnimationClockValue(activeGhostAnimation.currentTime)
+            + ' timeline=' + formatMovementAnimationClockValue(activeGhostAnimation.timeline?.currentTime)
+            + ' pending=' + (activeGhostAnimation.pending ? 1 : 0)
             + ' rate=' + activeGhostAnimation.playbackRate)
         } catch (error) {
           dbgStep('ANIM_FAIL ' + (error instanceof Error ? error.message : String(error)))
+          finish()
+          return
+        }
+        const animation = activeGhostAnimation
+        if (!animation) {
+          dbgStep('ANIM_FAIL no-animation-object')
           finish()
           return
         }
@@ -1152,6 +1191,17 @@ function showNext() {
         } catch (error) {
           dbgStep('WIREERR ' + (error instanceof Error ? error.message : String(error)))
         }
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          if (active.value?.key !== presentationKey || activeGhostAnimation !== animation || !wrapper.isConnected) return
+          const timelineTime = animation.timeline?.currentTime
+          if (document.hidden || typeof timelineTime !== 'number' || animation.startTime !== null) return
+          if (!restorePendingMovementAnimationStart(animation, timelineTime)) return
+          // The safety timeout was armed at construction. Rebase it from the recovered start so
+          // it cannot truncate a full-duration flight after a delayed WAAPI ready task.
+          if (timer) clearTimeout(timer)
+          timer = setTimeout(finish, duration + replayDuration(80, 20))
+          dbgStep(`ANIM_START_RECOVER delay=${Math.round(performance.now() - animationCreatedAt)}ms current=${formatMovementAnimationClockValue(animation.currentTime)} timeline=${formatMovementAnimationClockValue(timelineTime)}`)
+        }))
         try { startEntryImpact(movement, duration) }
         catch (error) { dbgStep('IMPACTERR ' + (error instanceof Error ? error.message : String(error))) }
         {
@@ -1173,8 +1223,7 @@ function showNext() {
         }
         try {
           const anim = activeGhostAnimation
-          // WAAPI running 但 currentTime 恒 0，通常是元素被判定为不可合成：
-          // 祖先 display:none / visibility:hidden / opacity:0，或文档整体不可见。
+          // Preserve null as a distinct clock value: null means unresolved, not a measured zero.
           if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1') {
             const chain: string[] = []
             for (let node: HTMLElement | null = wrapper; node && chain.length < 8; node = node.parentElement) {
@@ -1188,7 +1237,8 @@ function showNext() {
           const snap = (label: string) => {
             const r = wrapper.getBoundingClientRect()
             const cs = getComputedStyle(wrapper)
-            dbgStep(`FR ${label} t=${anim ? Math.round(Number(anim.currentTime) || 0) : -1} ${anim ? anim.playState : '-'} ${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}x${Math.round(r.height)} vis=${cs.visibility} op=${cs.opacity}`)
+            const progress = anim?.effect?.getComputedTiming().progress ?? null
+            dbgStep(`FR ${label} current=${formatMovementAnimationClockValue(anim?.currentTime)} start=${formatMovementAnimationClockValue(anim?.startTime)} timeline=${formatMovementAnimationClockValue(anim?.timeline?.currentTime)} state=${anim?.playState ?? '-'} pending=${anim?.pending ? 1 : 0} progress=${formatMovementAnimationClockValue(progress)} ${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}x${Math.round(r.height)} vis=${cs.visibility} op=${cs.opacity}`)
           }
           snap('0')
           setTimeout(() => snap('120'), 120)

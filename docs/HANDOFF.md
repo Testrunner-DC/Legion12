@@ -1,5 +1,13 @@
 # 十二军团简短交接
 
+## 2026-12-11 战斗动画：纠正时钟误判并加起播兜底（本地候选，未部署）
+
+- 基线仍为测试服 `97db236b0199036ad79a57fa622616520c900ed1`、正式服 `0a855de5`；本轮没有提交、推送或部署。先前“`currentTime` 恒为 0／合成层未启动”的结论不成立：旧 FR 探针使用 `Math.round(Number(anim.currentTime) || 0)`，把 `null` 转成了 `0`；`startTime=null` 在刚创建动画、等待 ready/首帧时也属正常初态。当前 ghost 已有 `will-change: transform, opacity`，不再重复追加提升层样式。
+- 本地修改：`ZoneMovementPresentationLayer.vue` 现在记录可区分的 current/start/timeline/pending/progress；同一活动动画在可见文档中经过两帧仍无 startTime 时才用有效 document timeline 锚定并重置安全结束计时。没有改状态租约、暂停/取消、卡面身份或抽牌并行层。定向 helper/source contract 覆盖 null 与零、可恢复条件及旧误报探针。
+- 验证：`npm run check:ui-contracts` exit 0；`vue-tsc -b` exit 0；正式与 testrun Vite 构建均 exit 0（临时 `VITE_APP_VERSION` 使用基线 commit，仅本机编译）；`git diff --check` exit 0。完整 `npm run build` 在 performance suite 的 Node→PowerShell 子进程被 Windows 限为 `ConstrainedLanguage`、拒绝跨语言 dot-source 处阻断；所需环境变量已设置，不可通过放宽执行策略绕过。
+- **尚未宣称根因闭环**：证据纠正后，真实页面中“军团登场无可见轨迹”的最终原因还需要同一帧采到 raw animation clock、ghost rect、host rect 和 viewport。现有 `x=10129` 与 `ANIMRECT≈420` 没有 host/viewport 配对，不能直接归因于越界；不得再把旧 `t=0` 当停钟证据。需经本批授权后在测试服做真实我方出牌，判据为 0–900ms ≥3 个不同轨迹位置并正常释放 active。正式服不动。
+- 具体候选与回滚见 `docs/BUGFIX-REGISTRY.md` 的 `ANIM-20261211-WAAPI-CLOCK-EVIDENCE`。
+
 ## 2026-11-23 对战界面审计与一致性收口（代码已推 `11903596`，未部署）
 
 - **提交/部署状态**：本批 20 个提交全部在 `origin/main`（`ef45f485` → `11903596`），**未部署**，线上版本未变。

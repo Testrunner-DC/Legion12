@@ -1,5 +1,15 @@
 # Legion12 Bug 修复记录
 
+## ANIM-20261211-WAAPI-CLOCK-EVIDENCE｜我方军团登场动画时钟诊断（本地候选，未部署）
+
+- 状态：`investigating_local_candidate`；测试服仍为 `97db236b0199036ad79a57fa622616520c900ed1`，正式服 `0a855de5` 未动。
+- 已确认的取证错误：旧探针 `Math.round(Number(anim.currentTime) || 0)` 会把 WAAPI 的 `null`（未解析时钟）伪装成数值 `0`。因此旧日志 `FR t=0` **不能证明**动画时间恒为零或渲染器停摆。`startTime=null` 在动画刚创建、等待首帧/ready 时是规范允许的正常初态；源码 ghost 容器本来已有 `will-change: transform, opacity`，故“缺少合成层提升”没有证据支持，也不是本次修复。
+- 未确认项：军团未出现肉眼可见轨迹的最终运行时根因仍未闭环。给定日志中的矩形 `x=10129` 与 `ANIMRECT from≈420` 是否同一坐标空间，尚未有 viewport/host 坐标配对，不能据此臆断为坐标映射故障。
+- 本地候选修正：`ZoneMovementPresentationLayer.vue` 保留 `currentTime/startTime/timeline/pending/progress` 原始可区分值；仅在同一活动动画仍占有、ghost 仍连接、文档可见、时间线有效，且两个动画帧后 `startTime` 仍 unresolved 时，才将其锚定到当前时间线并重置安全收尾计时。没有改可见性租约、暂停取消、卡牌身份或抽牌专用通道。
+- 回归：新增实际 helper/source contract（`test-zone-movement-motion-contract.mjs`），断言 null/零分开、可恢复条件受限、定时器恢复及旧 `null → 0` 探针不存在。`test-zone-movement-motion-contract.mjs`、`check-motion-contracts.mjs`、`npm run check:ui-contracts`、`npm exec -- vue-tsc -b` 及正式/测试两套 Vite build 已通过。完整 `npm run build` 仍被 `test-owned-ledger-sources.mjs` 启动的 PowerShell 子进程语言模式（ConstrainedLanguage，拒绝跨语言 dot-source）环境门阻断；变量已设置，不是缺变量，也未绕过该策略。
+- 线上状态：没有提交、推送或部署。要闭环需在授权的测试服包上记录一次真实我方出牌的原始时钟和同一时刻的 `ANIMRECT`、ghost `getBoundingClientRect()`、host rect、viewport 尺寸；验收须见 0–900ms 至少 3 个不同轨迹位置，且 active 槽最终释放。正式服不动。
+- 回滚：本地源代码与契约测试改动可整体回退；保留本记录说明误判与验证边界。无服务端、协议、存档或线上数据变化。
+
 ## CLOCK-20261201-982FFA1E｜主宰/阵营技能大图演出期间无法操作，演出时长计入操作计时（已定性，待裁定，未改代码）
 
 - 状态：queued_awaiting_ruling
