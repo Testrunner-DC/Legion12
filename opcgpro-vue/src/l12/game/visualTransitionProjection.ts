@@ -408,7 +408,10 @@ export function claimCardStateTransitions(state: CardStateClaimState, revision: 
   states: Map<string, VisualFieldState>, events: ActionEvent[] = []): CardStateTransitionClaim[] {
   const highestEventSequence = Math.max(0, ...events.map(event => event.sequence))
   if (!state.initialized) {
-    resetCardStateClaimState(state, revision, states, highestEventSequence)
+    // 基线序号必须是"本次之前已消费的最后一个事件"，不能用当前最大序号：
+    // 否则本批里已经存在的状态事实（回合开始转活跃就属于这一类）会被判为旧事件，
+    // 永远领不到，表现为"有事实但 claimed=0、没有过渡"。
+    resetCardStateClaimState(state, revision, states, 0)
     return []
   }
   // One revision is one authority transaction. Replaced objects, duplicate
@@ -434,7 +437,9 @@ export function claimCardStateTransitions(state: CardStateClaimState, revision: 
     const fact = event.playerCardStateTransition
     if (!fact || !fact.instanceId || fact.fromTapped === fact.toTapped) continue
     const current = cursor.get(fact.instanceId)
-    if (!current || current.tapped !== fact.fromTapped) continue
+    // 事实自带 before/after 是权威依据；游标可能已被同批快照推进到目标态。
+    // 只有"游标已是目标态"才跳过，避免重复播放；不再要求起点严格等于 fromTapped。
+    if (!current || current.tapped === fact.toTapped) continue
     const change = {
       instanceId: fact.instanceId,
       fromTapped: fact.fromTapped,
