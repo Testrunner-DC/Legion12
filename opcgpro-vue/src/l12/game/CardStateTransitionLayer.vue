@@ -391,7 +391,7 @@ function beginTransition(transition: Transition) {
       // so keep the overall timeline linear and ease within those phases.
       animation = wrapper.animate(frames, {
         duration: motionDuration,
-        easing: transition.attackSequence === undefined ? 'var(--l12-ease-standard)' : 'linear',
+        easing: transition.attackSequence === undefined ? 'cubic-bezier(.22, 1, .36, 1)' : 'linear',
         fill: 'forwards',
       })
       transition.presentationStarted = true

@@ -1,11 +1,22 @@
 # Legion12 Bug 修复记录
 
-## ANIM-20261211-WAAPI-CLOCK-EVIDENCE｜我方军团登场动画时钟诊断（本地候选，未部署）
+## ANIM-20261211-WAAPI-EASING｜军团登场与卡牌状态 WAAPI 动画因非法缓动值未启动（本地修复、UI 门禁通过）
 
-- 状态：`investigating_local_candidate`；测试服仍为 `97db236b0199036ad79a57fa622616520c900ed1`，正式服 `0a855de5` 未动。
+- 状态：`local_fix_ui_verified`；用户提供的实测测试服版本为 `f2c913e5`，正式服 `0a855de5` 未动；提交级 Release 状态以该提交目录下的验证回执为准。
+- 直接证据：同一次我方真实出牌日志记录 `ANIM ... frames=8 dur=820`、`ANIM_FAIL Failed to execute 'animate' ... 'var(--l12-ease-standard)' is not a valid value for easing`、`FINISH ... started=0`。该异常说明 WAAPI 动画创建失败；不是凭 `currentTime` 或 `startTime` 推断时钟停摆。
+- 源码复核：`ZoneMovementPresentationLayer.vue` 的 `legionEntryFrames` 和 `disasterRevealFrames` 两个关键帧直接写入 CSS 自定义属性；`CardStateTransitionLayer.vue` 的 ready/rest `wrapper.animate()` 选项也有同类写法。CSS animation/transition 的 `var(--l12-ease-standard)` 属于 CSS 自身，不在修复范围。
+- 改动：三个 WAAPI easing 均改为具体 `cubic-bezier(.22, 1, .36, 1)`，数值与 `motion.css` token 相同；没有改 DOM 可见性、租约、暂停/恢复、事件领取或队列逻辑。
+- 回归：位移契约拒绝关键帧与 `animate()` easing 表达式中的 `var(...)`，并用敌对变异验证；通用 motion contract 与 Delta feedback contract 改为确保 WAAPI 用解析后的同值曲线，CSS token 仍由样式表定义。
+- 验证：位移源契约 33 个敌对变异通过；动画契约 50/50；Delta feedback 52 assertions；全量 `npm run check:ui-contracts`（367 项 UI 契约）及 `git diff --check` 通过。canonical 隔离 Release 只执行一次，以 `timings.json` / 发布清单记录其结果。
+- 线上状态：无提交、推送或部署；打包完成后仍需在测试服确认实际可见轨迹。正式服保持 `0a855de5`。
+- 回滚：只回退上述三个 easing 字符串与本条合约即可；无服务端、协议、存档或线上数据变化。
+
+## ANIM-20261211-WAAPI-CLOCK-EVIDENCE｜前序时钟探针纠错（历史诊断；非本次最终根因）
+
+- 状态：`historical_diagnostic_superseded_by_ANIM-20261211-WAAPI-EASING`；`97db236b` 是当时调查所见测试服版本。后续用户提供的 `f2c913e5` 同场日志已把本次失败定位到 WAAPI easing，见上一节；正式服 `0a855de5` 未动。
 - 已确认的取证错误：旧探针 `Math.round(Number(anim.currentTime) || 0)` 会把 WAAPI 的 `null`（未解析时钟）伪装成数值 `0`。因此旧日志 `FR t=0` **不能证明**动画时间恒为零或渲染器停摆。`startTime=null` 在动画刚创建、等待首帧/ready 时是规范允许的正常初态；源码 ghost 容器本来已有 `will-change: transform, opacity`，故“缺少合成层提升”没有证据支持，也不是本次修复。
-- 未确认项：军团未出现肉眼可见轨迹的最终运行时根因仍未闭环。给定日志中的矩形 `x=10129` 与 `ANIMRECT from≈420` 是否同一坐标空间，尚未有 viewport/host 坐标配对，不能据此臆断为坐标映射故障。
-- 本地候选修正：`ZoneMovementPresentationLayer.vue` 保留 `currentTime/startTime/timeline/pending/progress` 原始可区分值；仅在同一活动动画仍占有、ghost 仍连接、文档可见、时间线有效，且两个动画帧后 `startTime` 仍 unresolved 时，才将其锚定到当前时间线并重置安全收尾计时。没有改可见性租约、暂停取消、卡牌身份或抽牌专用通道。
+- 当时尚未确认：旧的 `x=10129` 与 `ANIMRECT from≈420` 是否为同一坐标空间，缺少 viewport/host 配对，不能用来臆断坐标映射错误。这条测量边界仍成立，但当前直接异常已先定位到 `Element.animate()` 收到非法 easing。
+- 历史候选修正：`ZoneMovementPresentationLayer.vue` 保留 `currentTime/startTime/timeline/pending/progress` 原始可区分值；仅在同一活动动画仍占有、ghost 仍连接、文档可见、时间线有效，且两个动画帧后 `startTime` 仍 unresolved 时，才将其锚定到当前时间线并重置安全结束计时。该兜底不证明 WAAPI 动画已成功创建；没有改可见性租约、暂停取消、卡牌身份或抽牌专用通道。
 - 回归：新增实际 helper/source contract（`test-zone-movement-motion-contract.mjs`），断言 null/零分开、可恢复条件受限、定时器恢复及旧 `null → 0` 探针不存在。`test-zone-movement-motion-contract.mjs`、`check-motion-contracts.mjs`、`npm run check:ui-contracts`、`npm exec -- vue-tsc -b` 及正式/测试两套 Vite build 已通过。完整 `npm run build` 仍被 `test-owned-ledger-sources.mjs` 启动的 PowerShell 子进程语言模式（ConstrainedLanguage，拒绝跨语言 dot-source）环境门阻断；变量已设置，不是缺变量，也未绕过该策略。
 - 线上状态：没有提交、推送或部署。要闭环需在授权的测试服包上记录一次真实我方出牌的原始时钟和同一时刻的 `ANIMRECT`、ghost `getBoundingClientRect()`、host rect、viewport 尺寸；验收须见 0–900ms 至少 3 个不同轨迹位置，且 active 槽最终释放。正式服不动。
 - 回滚：本地源代码与契约测试改动可整体回退；保留本记录说明误判与验证边界。无服务端、协议、存档或线上数据变化。

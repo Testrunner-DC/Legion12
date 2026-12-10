@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs'
 import { parse } from '@vue/compiler-sfc'
 import ts from 'typescript'
 const impactSource = readFileSync(new URL('../src/l12/game/battlefieldImpactPresentation.ts', import.meta.url), 'utf8')
+const cardStateSource = readFileSync(new URL('../src/l12/game/CardStateTransitionLayer.vue', import.meta.url), 'utf8')
+const hasOnlyLiteralWaapiEasings = source => !/\beasing\s*:[^,\n]*\bvar\s*\(/.test(source)
 
 // Keep the single-entity/source-pixel contract. Staged routes are restricted to
 // public play, public legion entry and public disaster reveal; ordinary zone
@@ -10,11 +12,14 @@ const impactSource = readFileSync(new URL('../src/l12/game/battlefieldImpactPres
 export function hasScopedZoneMovementMotion(source, troopSource = impactSource) {
   try {
     source = source.replace(/\r\n?/g, '\n')
+    assert(hasOnlyLiteralWaapiEasings(source), 'WAAPI easing values must be concrete strings, not CSS var()')
     for (const required of ['pixelSource?.cloneNode(true)',
       '? resolveAuthoritativeCardVisibilitySurface(publicHolder) : publicHolder',
       'snapshotDecodedAuthoritativeCardVisual(pixelSource, sourceGhost)',
       'genericPublicSourceGhost(draft.from)', 'activeGhostAnimation = wrapper.animate(frames,',
       'disasterPublicSourceGhost()', 'disasterRevealFrames(movement)',
+      "easing:'cubic-bezier(.22, 1, .36, 1)', offset:.30",
+      "easing:'cubic-bezier(.22, 1, .36, 1)', offset:.26",
       "back.src = '/assets/l12/card-back-disaster-v3.webp'",
       "document.querySelector('[data-l12-battle-layout]')",
       'button.current-disaster-card[data-l12-zone="disaster"]',
@@ -151,6 +156,9 @@ export function hasScopedZoneMovementMotion(source, troopSource = impactSource) 
 
 const source = readFileSync(new URL('../src/l12/game/ZoneMovementPresentationLayer.vue', import.meta.url), 'utf8').replace(/\r\n?/g, '\n')
 assert(hasScopedZoneMovementMotion(source), 'actual movement source must retain scoped choreography and old source/ordinary-move guards')
+assert(hasOnlyLiteralWaapiEasings(cardStateSource), 'card-state WAAPI easing values must be concrete strings, not CSS var()')
+assert(cardStateSource.includes("easing: transition.attackSequence === undefined ? 'cubic-bezier(.22, 1, .36, 1)' : 'linear'"),
+  'card-state standard easing must retain the resolved standard motion curve')
 const mutations = [
   ['concealed entries', '!concealed && card?.cardType', 'card?.cardType'],
   ['non-legion entries', "card?.cardType === 'legion'", 'true'],
@@ -162,6 +170,7 @@ const mutations = [
   ['decoded source pixels', 'snapshotDecodedAuthoritativeCardVisual(pixelSource, sourceGhost)', 'unverifiedSourcePixels(pixelSource, sourceGhost)'],
   ['unknown-zone card back', 'genericPublicSourceGhost(draft.from)', 'guessedSourceFace(draft.from)'],
   ['single WAAPI path', 'activeGhostAnimation = wrapper.animate(frames,', 'activeGhostAnimation = wrapper.animate([],'],
+  ['WAAPI easing cannot be a CSS variable', "easing:'cubic-bezier(.2,.8,.3,1)'", "easing:'var(--l12-ease-standard)'"],
   ['unscoped staged animation', 'const frames = movement.disasterReveal', 'const frames = true'],
   ['generic disaster staging', 'const frames = movement.disasterReveal', 'const frames = movement.disasterReveal || movement.legionEntry'],
   ['disaster uses legion choreography', '? disasterRevealFrames(movement)', '? legionEntryFrames(movement)'],
@@ -188,6 +197,12 @@ for (const [name, before, after] of mutations) {
   const changed = source.replace(before, after)
   assert.equal(hasScopedZoneMovementMotion(changed), false, `contract must reject ${name}`)
 }
+const invalidCardStateEasing = cardStateSource.replace(
+  "easing: transition.attackSequence === undefined ? 'cubic-bezier(.22, 1, .36, 1)' : 'linear'",
+  "easing: transition.attackSequence === undefined ? 'var(--l12-ease-standard)' : 'linear'")
+assert.notEqual(invalidCardStateEasing, cardStateSource, 'card-state invalid easing mutation target must exist')
+assert.equal(hasOnlyLiteralWaapiEasings(invalidCardStateEasing), false,
+  'card-state contract must reject CSS variable values passed to WAAPI')
 const helperMutations = [
   ['string troop coercion', "typeof value !== 'number' || !Number.isFinite(value)", '!Number.isFinite(Number(value))'],
   ['non-finite troops', '!Number.isFinite(value)', 'false'],

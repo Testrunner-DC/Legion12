@@ -81,9 +81,11 @@ check(/sequence > cursor/.test(eventAudio), '事件音效必须只处理本次�
 
 const motionSource = read('src/l12/motion.css')
 check(/--l12-ease-standard: cubic-bezier\(\.22, 1, \.36, 1\)/.test(motionSource), '标准缓动必须由 --l12-ease-standard 令牌定义')
-for (const layer of ['AttackConnectionPresentationLayer', 'CardStateTransitionLayer', 'ZoneMovementPresentationLayer']) {
+const standardEasing = motionSource.match(/--l12-ease-standard:\s*([^;]+);/)?.[1]
+for (const layer of ['CardStateTransitionLayer', 'ZoneMovementPresentationLayer']) {
   const source = read(`src/l12/game/${layer}.vue`)
-  check(!/cubic-bezier\(\.22, ?1, ?\.36, ?1\)/.test(source), `${layer} 不得硬编码标准缓动曲线，必须使用 --l12-ease-standard`)
+  check(Boolean(standardEasing) && source.includes(standardEasing), `${layer} 的 WAAPI 必须使用与 --l12-ease-standard 一致的已解析曲线`)
+  check(!/\beasing\s*:[^,\n]*\bvar\s*\(/.test(source), `${layer} 不得把 CSS var() 直接传给 WAAPI`)
 }
 
 console.log(`L12 delta feedback contracts passed: ${assertions} assertions`)

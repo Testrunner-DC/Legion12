@@ -1,4 +1,13 @@
 # 十二军团任务台账
+## 2026-12-11 战斗动画 WAAPI 非法 easing 根因修复（UI 门禁已通过；Release 状态以回执为准）
+
+- **根因**：测试服 `f2c913e5` 真实出牌日志显示 `Element.animate()` 收到 `var(--l12-ease-standard)` 后抛出非法 easing 异常，动画未创建。源代码独立复核确认 ZoneMovement 登场/天灾关键帧共两处、CardState 状态转场一处同型值；旧的时钟/合成层假设不是这条失败链的根因。
+- **架构边界**：P2 仍只消费既有公开演出事实；不改引擎结算、协议字段、隐私投影或卡牌身份，只修 WAAPI 接口收到的 easing 参数。
+- **修复**：三处 WAAPI easing 均改为与 CSS 标准 token 同值的具体曲线 `cubic-bezier(.22, 1, .36, 1)`。CSS animation/transition 中的自定义属性保持不变；暂停/取消、租约、身份可见性和抽牌并行层没有改动。
+- **回归**：`test-zone-movement-motion-contract.mjs` 覆盖 zone 与 state WAAPI，不允许 easing 表达式传入 `var(...)`，并以敌对变异验证该保护；`check-motion-contracts.mjs` 与 Delta feedback 合约改为检查“解析后合法且与标准曲线一致”。
+- **已通过**：定向位移契约（33 个敌对变异）、动画契约 50/50、Delta feedback 52 assertions、全量 `npm run check:ui-contracts`（367 项 UI 契约）及 `git diff --check`。canonical 隔离 Release 只执行用户要求的一次尝试；结果以提交目录的 `timings.json` / `l12-release-<commit>.json` 回执为准，不自动重试。
+- **边界**：需以打包后测试服真实对局确认可见运动及 active 正常释放；测试服当前仍是 `f2c913e5`，正式服 `0a855de5` 未改。本任务不包含部署。
+
 ## 2026-12-03 D3/D4/D5：卡背转 WebP（2.46 → 0.40 MB）、playmat 冷归档、剩余大件清理
 
 - **D3 卡背转 WebP（人类同意）**：`card-back-official` / `card-back-disaster` / `trial-back` / `card-back-navy` 四张转为 WebP 并换 v3 文件名（部署要求「同路径同字节」，必须换名）。尺寸保持既有像素，质量按内容分别取值：官方/试炼用 **q95**（PSNR 37.0 / 38.7 dB），天灾/海军用 q88（43.7 / 46.9 dB）。合计 **2.46 MB → 0.40 MB**。

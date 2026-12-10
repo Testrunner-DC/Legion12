@@ -1,12 +1,14 @@
 # 十二军团简短交接
 
-## 2026-12-11 战斗动画：纠正时钟误判并加起播兜底（本地候选，未部署）
+## 2026-12-11 WAAPI 缓动值修复（代码与 UI 门禁已验；未部署）
 
-- 基线仍为测试服 `97db236b0199036ad79a57fa622616520c900ed1`、正式服 `0a855de5`；本轮没有提交、推送或部署。先前“`currentTime` 恒为 0／合成层未启动”的结论不成立：旧 FR 探针使用 `Math.round(Number(anim.currentTime) || 0)`，把 `null` 转成了 `0`；`startTime=null` 在刚创建动画、等待 ready/首帧时也属正常初态。当前 ghost 已有 `will-change: transform, opacity`，不再重复追加提升层样式。
-- 本地修改：`ZoneMovementPresentationLayer.vue` 现在记录可区分的 current/start/timeline/pending/progress；同一活动动画在可见文档中经过两帧仍无 startTime 时才用有效 document timeline 锚定并重置安全结束计时。没有改状态租约、暂停/取消、卡面身份或抽牌并行层。定向 helper/source contract 覆盖 null 与零、可恢复条件及旧误报探针。
-- 验证：`npm run check:ui-contracts` exit 0；`vue-tsc -b` exit 0；正式与 testrun Vite 构建均 exit 0（临时 `VITE_APP_VERSION` 使用基线 commit，仅本机编译）；`git diff --check` exit 0。完整 `npm run build` 在 performance suite 的 Node→PowerShell 子进程被 Windows 限为 `ConstrainedLanguage`、拒绝跨语言 dot-source 处阻断；所需环境变量已设置，不可通过放宽执行策略绕过。
-- **尚未宣称根因闭环**：证据纠正后，真实页面中“军团登场无可见轨迹”的最终原因还需要同一帧采到 raw animation clock、ghost rect、host rect 和 viewport。现有 `x=10129` 与 `ANIMRECT≈420` 没有 host/viewport 配对，不能直接归因于越界；不得再把旧 `t=0` 当停钟证据。需经本批授权后在测试服做真实我方出牌，判据为 0–900ms ≥3 个不同轨迹位置并正常释放 active。正式服不动。
-- 具体候选与回滚见 `docs/BUGFIX-REGISTRY.md` 的 `ANIM-20261211-WAAPI-CLOCK-EVIDENCE`。
+- **版本边界**：用户提供的实测页面为测试服 `f2c913e5`；正式服 `0a855de5` 未动。当前本地基线也是 `f2c913e5f530c43a902f32bfc92bfbc92df89196`，此前工作树干净。本批没有推送或部署。
+- **根因证据**：用户提供的同一次真实出牌日志明确记录 `Element.animate()` 因 `var(--l12-ease-standard)` 不是有效 easing 而抛错，随后 `FINISH ... started=0`。独立核对源代码确认位移关键帧（军团登场、天灾揭示）及状态转场的 WAAPI easing 都把 CSS 自定义属性原样传给 `animate()`；这比先前关于动画时钟／合成层的推测更直接，也足以解释该批 WAAPI 动画未创建。CSS `animation` / `transition` 声明仍可使用 CSS 变量，不属于此缺陷。
+- **本地修复**：上述三个 WAAPI 值改为与 `motion.css` 标准 token 同值的合法字面量 `cubic-bezier(.22, 1, .36, 1)`。未动可见性租约、暂停/取消、身份隐私、动画队列或抽牌并行通道。
+- **回归保护**：位移 motion contract 现对 zone/state WAAPI easing 拒绝 `var(...)`，同时确认标准曲线保持一致；`check-motion-contracts.mjs` 与 `test-l12-delta-feedback-contracts.mjs` 的旧“WAAPI 必须直接用 CSS token”约束已更正，区分 WAAPI 与 CSS 动画。
+- **当前验证**：定向位移契约 33 个敌对变异通过；动画契约 50/50；Delta feedback 52 assertions 通过；全量 `npm run check:ui-contracts` exit 0（含 367 项 UI 契约）；`git diff --check` 通过。隔离 Release 打包只按用户要求重试一次，尚未开始。
+- **旧时钟诊断归档**：前一段 `currentTime=null` 与 `startTime=null` 的可区分性及误读纠正仍成立，但不再是本次登场/位移失败的主因；不得再据此优先改时间轴或合成层。新打包通过后仍需在测试服验证可见轨迹，不能把本地构建冒充线上已修。
+- **Release 回执**：canonical `ops/windows/verify-l12.ps1` 必须针对本批干净提交只运行一次；最终状态以提交目录下 `verification-evidence/<run>/timings.json` 和 `l12-release-<commit>.json` 为准。若失败不自动重试；本任务不授权部署。
 
 ## 2026-11-23 对战界面审计与一致性收口（代码已推 `11903596`，未部署）
 
