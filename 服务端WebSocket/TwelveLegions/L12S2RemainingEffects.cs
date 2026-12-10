@@ -848,7 +848,8 @@ public sealed partial class L12GameEngine
             return amount;
 
         const int replacementDamage = 2;
-        // 百鬼夜行已经包含在确认伤害中。血戒仍尝试替换为2，但不能借此减小含天灾影响的整笔伤害。
+        // 百鬼夜行来自天灾效果、优先级高于〈安德华拉诺特〉：确认伤害里含天灾加成时，
+        // 血戒不能借此把这笔伤害减小（高于 2 的部分保留）。
         return declaredDisasterMasterDamageBonus > 0 && replacementDamage < amount
             ? amount
             : replacementDamage;

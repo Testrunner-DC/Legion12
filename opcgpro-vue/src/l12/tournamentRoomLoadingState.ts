@@ -22,7 +22,14 @@ export function tournamentRoomLoadingState(input: TournamentRoomLoadingInput): T
   const room = input.room
   const opponent = room?.players.find(player => player.playerIndex !== room.yourPlayerIndex)
   const tournamentRoom = Boolean(room?.tournamentId && room.tournamentMatchId)
-  if (input.connectionIssue === 'authentication' || input.connectionIssue === 'superseded') return {
+  // 被其他窗口/设备接管时，必须给出明确原因：玩家此前只看到角落小字，
+  // 页面上其他区域照旧，容易误判为"对局卡住"。
+  if (input.connectionIssue === 'superseded') return {
+    kind: 'failed',
+    title: '账号已在其他窗口接管本局',
+    detail: input.notice || '你的账号已在其他窗口或设备接管这局对局；本窗口已断开，无法继续操作。',
+  }
+  if (input.connectionIssue === 'authentication') return {
     kind: 'failed',
     title: '赛事对局加载失败',
     detail: input.notice || '当前登录连接无法恢复这场赛事对局，请返回赛事详情后重试。',

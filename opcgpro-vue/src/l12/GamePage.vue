@@ -369,7 +369,7 @@ async function retryGameLoad() {
 </script>
 
 <template>
-  <div v-if="game" ref="gamePageRoot" tabindex="-1" class="game-page">
+  <div v-if="game && l12State.connectionIssue !== 'superseded'" ref="gamePageRoot" tabindex="-1" class="game-page">
     <RankedBroadcastTicker v-if="!tutorial" class="battle-ranked-ticker" />
     <BattleDockPortal lane="route"><div v-if="game.phase !== 'GameOver' || !gameOverPresentationReady || gameOverMinimized || osirisSequencePlaying" :inert="spectatorMatchmakingOpen" class="battle-route-controls">
       <span :class="{ online: opponent?.connected }"><i/>对方{{ opponent?.connected ? '在线' : '已断开' }}</span>
