@@ -1234,6 +1234,8 @@ function showNext() {
 }
 
 function cancelActiveMovement() {
+  dbgStep('CANCEL t=' + Math.round(performance.now()) + ' key=' + (active.value?.key ?? '-')
+    + ' started=' + (active.value?.presentationStarted ? 1 : 0))
   activePreparationToken++
   if (timer) clearTimeout(timer)
   timer = null
