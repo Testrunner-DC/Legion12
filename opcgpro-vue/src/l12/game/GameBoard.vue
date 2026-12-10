@@ -30,6 +30,7 @@ import BattleSpectatorSummary from './BattleSpectatorSummary.vue'
 import ActionPresentationLayer from './ActionPresentationLayer.vue'
 import ZoneMovementPresentationLayer from './ZoneMovementPresentationLayer.vue'
 import CardStateTransitionLayer from './CardStateTransitionLayer.vue'
+import TroopsRollLayer from './TroopsRollLayer.vue'
 import AttackConnectionPresentationLayer from './AttackConnectionPresentationLayer.vue'
 import { cardEffectPresentationCards, effectResultPresentationFactContinuation, entryEffectContinuationTransaction, entryPresentationTransactionKey, isCardEffectPresentationEvent } from './visualTransitionProjection'
 import { effectResultPresentationText } from './effectResultPresentation'
@@ -1860,6 +1861,7 @@ function statusTexts(card: Card) {
               :synchronizing="synchronizingAuthoritySnapshot"
               :paused="modalPresentationPaused"
               :playback-speed="replayPlaybackSpeed" :sequence-coordinator="cardPresentationCoordinator" />
+            <TroopsRollLayer :events="game.recentEvents ?? []" :match-id="game.matchId" />
             <AttackConnectionPresentationLayer :pending-defense="game.pendingDefense" :events="game.recentEvents ?? []"
               :match-id="game.matchId" :revision="game.revision" :viewer-player-index="game.you"
               :synchronizing="synchronizingAuthoritySnapshot" :paused="modalPresentationPaused" />
