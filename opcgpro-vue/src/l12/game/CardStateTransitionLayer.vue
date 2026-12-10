@@ -298,6 +298,7 @@ function createPreparedTransition(transition: Omit<Transition,
 function beginTransition(transition: Transition) {
   const generation = ++activeGeneration
   active.value = transition
+  stateDbg('begin key=' + transition.key)
   const preparation = new AbortController()
   activePreparation?.abort()
   activePreparation = preparation
@@ -306,6 +307,7 @@ function beginTransition(transition: Transition) {
     const finalize = (advance: boolean) => finalizeActive(generation, advance)
     try {
       if (!await transition.visualReady) {
+        stateDbg('skip key=' + transition.key + ' reason=not-visual-ready')
         if (generation === activeGeneration && active.value?.key === transition.key) finalize(true)
         return
       }
@@ -406,9 +408,24 @@ function beginTransition(transition: Transition) {
   })
 }
 
+function stateDbg(label: string) {
+  if (typeof localStorage === 'undefined' || localStorage.getItem('l12-move-debug') !== '1') return
+  const store = ((window as unknown as { __l12dbg?: string[] }).__l12dbg ??= [])
+  store.push('[l12-state] ' + label)
+  if (store.length > 400) store.splice(0, store.length - 400)
+}
+
 function showNext() {
-  if (active.value || starting || props.paused || !queue.length) return
+  if (active.value || starting || props.paused || !queue.length) {
+    if (queue.length)
+      stateDbg('blocked reason=' + (active.value ? 'active' : starting ? 'starting' : 'paused')
+        + ' q=' + queue.length)
+    return
+  }
   const transition = queue.shift()
+  if (!transition) return
+  stateDbg('show key=' + transition.key + ' ' + (transition.fromTapped ? 'rested' : 'active')
+    + '>' + (transition.toTapped ? 'rested' : 'active'))
   if (!transition) return
   starting = transition
   transition.presentationReservation.setPaused(props.paused)
