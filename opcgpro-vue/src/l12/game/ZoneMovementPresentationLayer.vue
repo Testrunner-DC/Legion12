@@ -1124,6 +1124,13 @@ function showNext() {
           frames.splice(0, frames.length, ...playedCardFrames(movement))
         if (movement.disasterReveal) wrapper.classList.add('zone-card-movement', 'movement-ready')
         dbgStep(`ANIM ${movement.from}>${movement.to} t=${Math.round(performance.now())} frames=${frames.length} dur=${duration}`)
+        dbgStep('ANIMFRAMES ' + JSON.stringify(frames).slice(0, 420))
+        dbgStep('ANIMRECT from=' + Math.round(movement.fromRect.x) + ',' + Math.round(movement.fromRect.y)
+          + ' ' + Math.round(movement.fromRect.width) + 'x' + Math.round(movement.fromRect.height)
+          + ' to=' + Math.round(movement.toRect.x) + ',' + Math.round(movement.toRect.y)
+          + ' ' + Math.round(movement.toRect.width) + 'x' + Math.round(movement.toRect.height)
+          + ' dx=' + Math.round(dx) + ' dy=' + Math.round(dy)
+          + ' sx=' + scaleX.toFixed(3) + ' sy=' + scaleY.toFixed(3))
         activeGhostAnimation = wrapper.animate(frames,
           { duration, easing: movement.legionEntry || movement.disasterReveal || movement.playedCard ? 'linear' : 'cubic-bezier(.2,.72,.2,1)', fill: 'forwards' })
         startEntryImpact(movement, duration)
