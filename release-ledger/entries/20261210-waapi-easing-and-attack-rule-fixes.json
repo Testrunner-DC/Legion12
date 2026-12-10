@@ -67,6 +67,31 @@
         "opcgpro-vue/src/l12/GamePage.vue",
         "opcgpro-vue/src/l12/tournamentRoomLoadingState.ts"
       ]
+    },
+    {
+      "category": "battle",
+      "text": "对局记录与效果表现整理：一次操作仍固定占一行，效果结果单独成行并去重；新增脚本展示场景对齐。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/ActionPresentationLayer.vue",
+        "opcgpro-vue/src/l12/game/BattleEventLog.vue",
+        "opcgpro-vue/src/l12/game/eventPresentationCatalog.ts"
+      ]
+    },
+    {
+      "category": "ui",
+      "text": "好友与在线玩家窗口的观战入口改为「你点开的那位玩家的视角」，辅助账号反解被观战者座位。",
+      "paths": [
+        "opcgpro-vue/src/l12/site/FriendsPage.vue",
+        "opcgpro-vue/src/l12/site/SiteShell.vue",
+        "服务端WebSocket/TwelveLegions/L12WebSocketServer.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "安德华拉诺特（血戒）的首次伤害替换保持既有优先级：含百鬼夜行等天灾效果来源的确认伤害不会被降为 2。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12S2RemainingEffects.cs"
+      ]
     }
   ]
 }
