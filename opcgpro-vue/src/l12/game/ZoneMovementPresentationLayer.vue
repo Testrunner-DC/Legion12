@@ -1147,7 +1147,12 @@ function showNext() {
         }
         movement.presentationStarted = true
         registerStartedPresentation(movement)
-        {
+        // 先完成动画收尾接线，再跑任何探针：探针一旦抛错，onfinish/兜底计时器仍会执行，
+        // 不会出现"动画建好了却永不结束、active 永久占用队列"的情况。
+        activeGhostAnimation.onfinish = finish
+        activeGhostAnimation.oncancel = finish
+        timer = setTimeout(finish, duration + replayDuration(80, 20))
+        try {
           const anim = activeGhostAnimation
           // WAAPI running 但 currentTime 恒 0，通常是元素被判定为不可合成：
           // 祖先 display:none / visibility:hidden / opacity:0，或文档整体不可见。
@@ -1169,10 +1174,9 @@ function showNext() {
           snap('0')
           setTimeout(() => snap('120'), 120)
           setTimeout(() => snap('350'), 350)
+        } catch (error) {
+          dbgStep('ANIMERR ' + (error instanceof Error ? error.message : String(error)))
         }
-        activeGhostAnimation.onfinish = finish
-        activeGhostAnimation.oncancel = finish
-        timer = setTimeout(finish, duration + replayDuration(80, 20))
       }).catch(() => finish())
       return
     }
