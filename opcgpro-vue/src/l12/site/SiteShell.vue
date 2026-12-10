@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { usesSiteUiStates } from './siteUiStateScope'
 import { useRoute, useRouter } from 'vue-router'
-import { inviteFriend, l12State, spectateRoom, tournamentNoticeTokenMatches } from '@/l12/net'
+import { inviteFriend, l12State, setSpectateTarget, spectateRoom, tournamentNoticeTokenMatches } from '@/l12/net'
 import { alternateArtApi, friendApi, login, platformState, register, telemetryApi, type AlternateArtGrantNotification, type PlatformPresence } from '@/l12/platform'
 import SiteIcon from './SiteIcon.vue'
 import SocialPopover from './SocialPopover.vue'
@@ -806,6 +806,8 @@ function inviteOnlinePlayer(player: PlatformPresence) {
 }
 function watchOnlinePlayer(player: PlatformPresence) {
   if (!player.roomCode || !player.canSpectate) return
+  // 记下被观战者账号，服务端据此把该玩家放在下方（谁的对局谁在下面）。
+  setSpectateTarget(player.accountId)
   spectateRoom(player.roomCode)
   modal.value = null
   void router.push('/battle')

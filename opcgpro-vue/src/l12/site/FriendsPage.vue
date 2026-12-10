@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { connect, inviteFriend, l12State, spectateRoom } from '@/l12/net'
+import { connect, inviteFriend, l12State, setSpectateTarget, spectateRoom } from '@/l12/net'
 import { friendApi, platformState, type PlatformFriend } from '@/l12/platform'
 import { friendResource, refreshFriendResource, resetFriendResource } from '@/l12/friendResource'
 import { useActionGate } from '@/l12/useActionGate'
@@ -91,7 +91,7 @@ async function spectate(player: PlatformFriend) {
   if (!state?.canSpectate || !state.roomCode) { notice.value = state?.actionReason || '当前房间不可观战'; return }
   const roomCode = state.roomCode
   await runAction(actionKey(player), async () => {
-    try { if (l12State.status !== 'online') await connect(); spectateRoom(roomCode); notice.value = `正在进入 ${player.username} 的对局…` }
+    try { if (l12State.status !== 'online') await connect(); setSpectateTarget(player.accountId); spectateRoom(roomCode); notice.value = `正在进入 ${player.username} 的对局…` }
     catch (error) { notice.value = error instanceof Error ? error.message : '进入观战失败' }
   })
 }

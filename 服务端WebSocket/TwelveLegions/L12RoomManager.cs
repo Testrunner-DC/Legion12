@@ -43,6 +43,12 @@ public sealed partial class L12RoomManager
         public int SelectedDeckIndex { get; set; }
         public L12PresetDeckDefinition? CustomDeck { get; set; }
         public bool IsSpectator { get; set; }
+
+        /// <summary>观战者选择的视角（被观战者的玩家索引）。0/1；默认 0 保持旧行为。</summary>
+        public int SpectatorPerspective { get; set; }
+
+        /// <summary>观战者想看的账号；进房后用它反解 playerIndex 写入 SpectatorPerspective。</summary>
+        public string? SpectatorTargetAccountId { get; set; }
         public bool IsVirtual { get; init; }
         public bool Connected { get; set; } = true;
         public DateTimeOffset? DisconnectedAt { get; set; }
@@ -1375,7 +1381,17 @@ public sealed partial class L12RoomManager
         return BroadcastRoom(room).Concat(BroadcastGame(room, forceCritical: true)).ToArray();
     }
 
-    public IReadOnlyList<OutgoingMessage> SpectateRoom(Guid sessionId, string? roomCode)
+    /// <summary>
+    /// 观战视角通过引擎属性传递：内核端口签名被架构契约冻结，不能加参数。
+    /// </summary>
+    private static L12GameEngine SpectatorProjection(L12GameEngine game, int perspective)
+    {
+        game.SpectatorPerspective = perspective is 0 or 1 ? perspective : 0;
+        return game;
+    }
+
+    public IReadOnlyList<OutgoingMessage> SpectateRoom(Guid sessionId, string? roomCode,
+        int viewerPerspective = 0, string? targetAccountId = null)
     {
         if (!TryDeploymentGuard(admission: false, out var deploymentGuard)) return DeploymentEntryRejected(sessionId);
         using var deployment = deploymentGuard;
@@ -1385,6 +1401,21 @@ public sealed partial class L12RoomManager
         if (!_rooms.TryGetValue(code, out var room)) return Error(sessionId, "房间不存在");
         if (room.Tutorial is not null) return Error(sessionId, "教学房间仅限本人进入");
         if (room.Game is null) return Error(sessionId, "对局尚未开始");
+        // 用"被观战者账号"反解出该玩家在局内的索引：前端拿不到这个索引，
+        // 只有服务端能从房间玩家表里查。查不到就保持默认 0，绝不因此拒绝观战。
+        if (session.SpectatorTargetAccountId is { Length: > 0 } targetAccount)
+        {
+            // 房间的 Sessions 按座位顺序排列，用会话账号反解座位号即为该玩家在局内的索引。
+            for (var seat = 0; seat < room.Sessions.Count && seat < 2; seat++)
+            {
+                if (_sessions.TryGetValue(room.Sessions[seat], out var playerSession)
+                    && string.Equals(playerSession.AccountId, targetAccount, StringComparison.OrdinalIgnoreCase))
+                {
+                    session.SpectatorPerspective = seat;
+                    break;
+                }
+            }
+        }
         var spectatingRule = room.Options.Spectating;
         if (spectatingRule == "disabled") return Error(sessionId, "该房间禁止观战");
         Guid[]? friendRoster = null;
@@ -1444,7 +1475,8 @@ public sealed partial class L12RoomManager
             {
                 type = "gameState",
                 spectating = true,
-                state = L12KernelProjection.ForSpectator(ProjectionGame(room)),
+                state = L12KernelProjection.ForSpectator(
+                    SpectatorProjection(ProjectionGame(room), session.SpectatorPerspective)),
             }, IsGameState: true, ForceFullGameState: true)];
             }
             finally { room.Gate.Release(); }
@@ -1636,8 +1668,10 @@ public sealed partial class L12RoomManager
                 tournamentId = room.TournamentId, tournamentCode = room.TournamentCode,
                 tournamentMatchId = room.TournamentMatchId,
                 state = access.CanRefereeView
-                    ? L12KernelProjection.ForReferee(ProjectionGame(room))
-                    : L12KernelProjection.ForSpectator(room.Game),
+                    ? L12KernelProjection.ForReferee(
+                        SpectatorProjection(ProjectionGame(room), session.SpectatorPerspective))
+                    : L12KernelProjection.ForSpectator(
+                        SpectatorProjection(room.Game, session.SpectatorPerspective)),
             }, IsGameState: true, ForceFullGameState: true)];
         }
         finally { _sessionRecoveryGate.Release(); }
@@ -2571,15 +2605,17 @@ public sealed partial class L12RoomManager
         IEnumerable<OutgoingMessage> SpectatorMessages()
         {
             if (spectators.Length == 0) yield break;
-            // 每次按权威赛事 assignment 选视角；同一类观战者复用同一载荷。
-            object? publicPayload = null;
-            object? refereePayload = null;
-            object? controllingRefereePayload = null;
-            object SpectatorPayload(bool referee, bool controls) => controls
-                ? controllingRefereePayload ??= BuildSpectatorPayload(true, true)
-                : referee ? refereePayload ??= BuildSpectatorPayload(true, false)
-                : publicPayload ??= BuildSpectatorPayload(false, false);
-            object BuildSpectatorPayload(bool referee, bool controls, string? acknowledgedRequestId = null) => new
+            // 每个观战者有自己的观战视角（谁的对局、谁在下方），因此载荷按视角分别缓存。
+            var spectatorPayloads = new Dictionary<string, object>(StringComparer.Ordinal);
+            object SpectatorPayload(bool referee, bool controls, int perspective)
+            {
+                var key = (referee ? "r" : "p") + (controls ? "c" : "") + perspective;
+                if (!spectatorPayloads.TryGetValue(key, out var payload))
+                    spectatorPayloads[key] = payload = BuildSpectatorPayload(referee, controls, perspective);
+                return payload;
+            }
+            object BuildSpectatorPayload(bool referee, bool controls, int perspective,
+                string? acknowledgedRequestId = null) => new
             {
                 type = "gameState", spectating = true, gmEnabled = false,
                 requestId = acknowledgedRequestId,
@@ -2588,8 +2624,9 @@ public sealed partial class L12RoomManager
                 tournamentId = room.TournamentId, tournamentCode = room.TournamentCode,
                 tournamentMatchId = room.TournamentMatchId, playerBadges, rankedClock,
                 spectators = spectatorViews,
-                state = referee ? L12KernelProjection.ForReferee(ProjectionGame(room))
-                    : L12KernelProjection.ForSpectator(room.Game!),
+                state = referee
+                    ? L12KernelProjection.ForReferee(SpectatorProjection(ProjectionGame(room), perspective))
+                    : L12KernelProjection.ForSpectator(SpectatorProjection(room.Game!, perspective)),
             };
             foreach (var id in spectators)
             {
@@ -2628,8 +2665,8 @@ public sealed partial class L12RoomManager
                     continue;
                 }
                 var payload = id == requestSessionId && requestId is not null
-                    ? BuildSpectatorPayload(referee, controls, requestId)
-                    : SpectatorPayload(referee, controls);
+                    ? BuildSpectatorPayload(referee, controls, spectator.SpectatorPerspective, requestId)
+                    : SpectatorPayload(referee, controls, spectator.SpectatorPerspective);
                 yield return new OutgoingMessage(id, payload, replaceable,
                     IsGameState: true, ForceFullGameState: RequiresFull(id)
                         || room.TournamentId is not null && room.TournamentMatchId is not null);

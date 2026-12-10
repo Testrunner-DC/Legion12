@@ -1499,7 +1499,16 @@ export const enterTournamentMatch = (tournamentId: string, matchId: string) => {
 export const inviteFriend = (accountId: string) => send({ type: 'inviteFriend', accountId })
 export const cancelFriendInvitation = (invitationId: string) => send({ type: 'cancelFriendInvitation', invitationId })
 export const resolveFriendInvitation = (invitationId: string, accept: boolean) => send({ type: 'resolveFriendInvitation', invitationId, accept })
-export const spectateRoom = (roomCode: string) => { l12State.leavingRoom = false; send({ type: 'spectateRoom', roomCode }) }
+// 观战目标账号：调用方在发起观战前设置，spectateRoom 发送时带出。
+// 服务端在该房间里反解出玩家索引，把被观战者放在下方，
+// 避免"点了 A 的观战却看到以 B 为下方"的错位。
+let pendingSpectateTargetAccountId: string | undefined
+export const setSpectateTarget = (accountId?: string) => { pendingSpectateTargetAccountId = accountId }
+export const spectateRoom = (roomCode: string) => {
+  l12State.leavingRoom = false
+  send({ type: 'spectateRoom', roomCode, targetAccountId: pendingSpectateTargetAccountId ?? null })
+  pendingSpectateTargetAccountId = undefined
+}
 export const spectateTournamentMatch = (tournamentId: string, matchId: string) => {
   l12State.spectating = true
   l12State.leavingRoom = false

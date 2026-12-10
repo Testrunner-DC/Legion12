@@ -405,11 +405,20 @@ public sealed partial class L12GameEngine : IL12MatchKernel
 
     public L12GameSnapshot SnapshotForGm(int viewer) => SnapshotForInternal(viewer, spectator: false, L12RecipientVisibility.Policy.Gm);
 
-    public L12GameSnapshot SnapshotForSpectator() => SnapshotForInternal(-1, spectator: true, L12RecipientVisibility.Policy.PublicSpectator);
+    /// <summary>
+    /// 观战视角（被观战者的玩家索引）。内核端口签名被架构契约冻结，因此不通过参数传递，
+    /// 由房间层在投影前设置该属性；默认 0 与旧行为一致。
+    /// </summary>
+    internal int SpectatorPerspective { get; set; }
 
-    public L12GameSnapshot SnapshotForReferee() => SnapshotForInternal(-1, spectator: true, L12RecipientVisibility.Policy.Referee);
+    public L12GameSnapshot SnapshotForSpectator()
+        => SnapshotForInternal(-1, spectator: true, L12RecipientVisibility.Policy.PublicSpectator, SpectatorPerspective);
 
-    private L12GameSnapshot SnapshotForInternal(int viewer, bool spectator, L12RecipientVisibility.Policy visibility)
+    public L12GameSnapshot SnapshotForReferee()
+        => SnapshotForInternal(-1, spectator: true, L12RecipientVisibility.Policy.Referee, SpectatorPerspective);
+
+    private L12GameSnapshot SnapshotForInternal(int viewer, bool spectator, L12RecipientVisibility.Policy visibility,
+        int viewerPerspective = 0)
     {
         if (WithinEffectWorkDispatch(ReconcilePendingActivationTransactions)) State.Revision++;
         if (State.StateFormatVersion < L12PersistenceContract.MinimumCheckpointRecoveryVersion)
@@ -517,7 +526,8 @@ public sealed partial class L12GameEngine : IL12MatchKernel
 
         var displayOnlyCards = spectator && visibility.BothHands;
         return new L12GameSnapshot(
-            State.MatchId, State.RoomCode, State.OperationsPolicy.Version, spectator ? 0 : viewer,
+            State.MatchId, State.RoomCode, State.OperationsPolicy.Version,
+            spectator ? Math.Clamp(viewerPerspective, 0, 1) : viewer,
             State.Revision, State.ActivePlayer,
             State.FirstPlayer, State.DiceWinner, State.InitiativeRolls, State.Phase, State.Round, State.TurnSerial,
             State.DisasterMode, State.DisasterValue,
