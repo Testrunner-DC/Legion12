@@ -478,6 +478,11 @@ watch(() => [props.revision, props.synchronizing, collectVisualFieldState(props.
       const prior = stateClaims.states.get(id)
       if (prior && prior.tapped !== state.tapped) diffs.push(id + ':' + prior.tapped + '>' + state.tapped)
     }
+    const store = ((window as unknown as { __l12dbg?: string[] }).__l12dbg ??= [])
+    store.push('[l12-state] claim ' + JSON.stringify({ revision, baseline: stateClaims.revision,
+      events: props.events.length, facts, claimed: claimedChanges.length,
+      snapshotDiffs: diffs.slice(0, 6), paused: Boolean(props.paused) }))
+    if (store.length > 400) store.splice(0, store.length - 400)
     console.debug('[l12-state] claim', { revision, baseline: stateClaims.revision,
       events: props.events.length, facts, claimed: claimedChanges.length,
       snapshotDiffs: diffs.slice(0, 6), paused: Boolean(props.paused),
