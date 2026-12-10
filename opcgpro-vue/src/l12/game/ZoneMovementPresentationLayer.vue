@@ -1155,6 +1155,26 @@ function showNext() {
       if (active.value?.key !== presentationKey) return
       const escapedKey = CSS.escape(presentationKey)
       const root = document.querySelector(`[data-movement-key="${escapedKey}"]`)
+      if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1') {
+        const byKey = document.querySelectorAll(`[data-movement-key="${escapedKey}"]`)
+        const templates = document.querySelectorAll('[data-ui-contract="authoritative-zone-card-movement"]')
+        const holders = document.querySelectorAll('.l12-zone-flight-ghost')
+        dbgStep(`PROBEINIT key=${presentationKey} byKey=${byKey.length} tpl=${templates.length} holder=${holders.length}`)
+        dbgStep(`PROBEACTIVE activeKey=${active.value?.key ?? '-'} same=${active.value?.key === presentationKey ? 1 : 0} ghost=${active.value?.sourceGhost ? 1 : 0}`)
+        if (byKey[0] instanceof HTMLElement) {
+          const el = byKey[0]
+          const isTemplate = el.getAttribute('data-ui-contract') === 'authoritative-zone-card-movement'
+          const removeObserver = new MutationObserver(records => {
+            if (records.some(record => record.removedNodes.length > 0 && !el.isConnected)) {
+              dbgStep(`PROBEREMOVE key=${presentationKey} connected=${el.isConnected ? 1 : 0}`)
+              removeObserver.disconnect()
+            }
+          })
+          removeObserver.observe(document.body, { childList: true, subtree: true })
+          setTimeout(() => removeObserver.disconnect(), 2500)
+          dbgStep(`PROBEROOT key=${presentationKey} template=${isTemplate ? 1 : 0} cls=${el.className.slice(0, 24)} connected=${el.isConnected ? 1 : 0}`)
+        }
+      }
       if (!root || !await waitForDecodedMovementFace(root) || !ownsActivePresentation()) {
         if (ownsActivePresentation()) finish()
         return
