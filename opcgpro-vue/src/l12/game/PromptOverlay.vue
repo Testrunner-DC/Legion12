@@ -916,6 +916,8 @@ function measurePromptDock() {
   if (!host) { dockRect.value = null; return }
   const rect = host.getBoundingClientRect()
   const scale = Number.parseFloat(getComputedStyle(host).getPropertyValue('--l12-board-scale')) || 1
+  // 开局表单（先手/换牌/调度）不属于"卡效驱动"，保持原形态。
+  if (isPreparation.value || isMulligan.value || isInitiative.value) { dockRect.value = null; return }
   const decision = resolvePromptDock({
     kind: String(prompt.value?.kind ?? ''),
     displaysManyCards: Boolean(displayedChoices.value?.length > 4),
