@@ -27,6 +27,13 @@
       "paths": [
         "服务端WebSocket/TwelveLegions/L12RoomManager.cs"
       ]
+    },
+    {
+      "category": "ui",
+      "text": "位移管线的调试信息窗不再因为浏览器里遗留过排查标记而常驻显示（此前会在对局界面左下角出现绿色文字框）；只有在该页网址显式带 ?movedebug=1 时才出现。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue"
+      ]
     }
   ]
 }
