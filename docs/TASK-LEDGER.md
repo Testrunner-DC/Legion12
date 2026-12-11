@@ -1,4 +1,14 @@
 # 十二军团任务台账
+## 2026-12-11 对局记录：清除内部计数行（彻查结论）
+
+- **用户裁定**：卡牌相关的计数信息不显示在对局记录里。
+- **彻查方法**：①列出全部 `AddEvent` 事件类型（33 种，按发射次数排序）；②对全部写入日志文案的调用点（`AddEvent`/`AddSemanticPlayerLogEvent`/`AddStructuredPlayerLogEvent`/`L12PlayerLogSemantic`）按 `累计|至今|已有|剩余|次数|层数|已计入|本回合已|已叠加` 全量检索；③逐一核对状态模型里的回合级计数器是否出现在文案中：`AttacksThisTurn`、`ReturnedMoraleThisTurn`、`MasterDamageTakenThisTurn`、`MasterDamageTakenOutsideDisasterThisTurn`、`TsukuyomiFrontMoveBonusCount`、`FreeTacticCount` 均 **0 处**进入文案。
+- **结论：只有一处泄漏** —— `L12GameEngine.RecordFieldLegionDeparture` 的 `TombNamedLegionsLeftThisTurn`（公开卡与盖伏卡两个分支），文案为"本回合（已有/含〈陵墓〉名称的军团离场累计）N 张…登场费用相应降低"，每离场一张刷一行、N 递增。其余两类含数量的文案（`信仰狂热者`"不计入使用次数"、`神农鼎`"重置1个效果的使用次数"）属**结果说明**，保留。
+- **修复**：删除该处的两条日志发射，保留计数器与结算逻辑（费用计算不受影响）。
+- **回归**：`BattlePlayerPublicPlacementPresentationTests.LegacyPlacementAndTombCountEventsRemainHonestAfterJsonRoundTrip` 改为断言"不再产生 `continuous` 事件、任何事件文本不含累计、计数器仍为 1"；`Tomb|Mausoleum|Log` **305 条全通过**。
+- **未覆盖**：前端 `PLAYER_LOG_HIDDEN_TYPES` 未改动（该类型不再发射，无需隐藏）；未在真实对局复核记录面板观感。
+- **回滚**：单处删除 + 一处用例断言改写。
+
 ## 2026-12-11 高亮只留轮廓 + 合法候选前置推广
 
 - **用户裁定**：① 已声明目标只需青色 outline，**不要「已选择」角标**；② 合法候选前置要推广到"相关效果"，不只墓地选择。

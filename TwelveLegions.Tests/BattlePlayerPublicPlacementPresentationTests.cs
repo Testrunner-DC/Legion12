@@ -169,11 +169,10 @@ public sealed class BattlePlayerPublicPlacementPresentationTests
             BindingFlags.Instance | BindingFlags.NonPublic)!;
         Assert.True((bool)remove.Invoke(game, [game.State.Players[0], tomb, true,
             "公开离场", false, L12FieldLeaveKind.Discard, true, false])!);
-        var count = Assert.Single(game.State.Events, item => item.Type == "continuous");
-        Assert.Equal(tomb.InstanceId, count.PlayerLogSemantic?.SourceInstanceId);
-        Assert.Contains("累计1张", count.PlayerLogSemantic?.OutcomeLabel);
-        Assert.Equal(count.PlayerLogSemantic,
-            Assert.Single(game.SnapshotFor(1).RecentEvents, item => item.Sequence == count.Sequence)
-                .PlayerLogSemantic);
+        // 用户裁定 2026-12-11：陵墓系"累计 N 张、登场费用相应降低"属内部计数，不再写进对局记录。
+        Assert.DoesNotContain(game.State.Events, item => item.Type == "continuous");
+        Assert.DoesNotContain(game.State.Events, item => item.Text.Contains("累计"));
+        // 计数器本身仍必须生效（服务〈陵墓圣武士〉的费用计算），只是不再产生日志行。
+        Assert.Equal(1, game.State.Players[0].TombNamedLegionsLeftThisTurn);
     }
 }

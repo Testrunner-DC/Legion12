@@ -2324,13 +2324,9 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         if (State.ActivePlayer != controller.PlayerIndex || !HasCurrentLegionState(card)
             || !card.Name.Contains("陵墓", StringComparison.Ordinal)) return;
         controller.TombNamedLegionsLeftThisTurn++;
-        var text = $"本回合已有{controller.TombNamedLegionsLeftThisTurn}张卡名包含〈陵墓〉的我方军团离场；〈陵墓圣武士〉登场费用相应降低";
-        if (card.Hidden || string.IsNullOrWhiteSpace(card.InstanceId) || string.IsNullOrWhiteSpace(card.Name))
-            AddEvent("continuous", controller.PlayerIndex, text, card);
-        else
-            AddSemanticPlayerLogEvent("continuous", controller.PlayerIndex, text,
-                new L12PlayerLogSemantic("离场", $"本回合含〈陵墓〉名称的军团离场累计{controller.TombNamedLegionsLeftThisTurn}张，〈陵墓圣武士〉登场费用相应降低",
-                    SourceInstanceId: card.InstanceId), card);
+        // 用户裁定 2026-12-11：这类"累计 N 张、登场费用相应降低"的内部计数不写进对局记录。
+        // 计数只服务于〈陵墓圣武士〉的费用计算，玩家在卡牌详情能看到当前费用，
+        // 不需要流水里逐次刷出递增行（此前每离场一张就刷一行，同一信息重复多次）。结算逻辑不变。
     }
 
     private void ResetCardForPrivateZone(L12CardInstance card)
