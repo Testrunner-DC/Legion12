@@ -88,8 +88,48 @@ if ($config.config.PSObject.Properties['immediateMaintenance']) {
 }
 Write-Host "[L12 maintenance] 当前运营配置版本=$version，即时维护=$enabled"
 
-if (-not $enabled) {
+# 两条维护开关互相独立：immediateMaintenance（即时维护）与 maintenance.enabled（计划维护窗口）。
+# /health 的 maintenance 由 "Maintenance.Enabled || immediateActive" 决定，计划窗口过期不会自动关闭，
+# 所以只看即时维护会误判"已开放"，正式服可能一直停在维护态（2026-12-11 真实发生过）。
+$scheduledEnabled = $false
+if ($config.config.PSObject.Properties['maintenance']) {
+    $scheduled = $config.config.maintenance
+    if ($null -ne $scheduled -and $scheduled.PSObject.Properties['enabled'] -and $null -ne $scheduled.enabled) {
+        $scheduledEnabled = [bool]$scheduled.enabled
+    }
+}
+Write-Host "[L12 maintenance] 即时维护=$enabled，计划维护 maintenance.enabled=$scheduledEnabled"
+
+if (-not $enabled -and -not $scheduledEnabled) {
     Write-Host "[L12 maintenance] 服务已处于开放状态，无需解除。"
+    exit 0
+}
+
+if (-not $enabled -and $scheduledEnabled) {
+    Write-Host "[L12 maintenance] 仅计划维护处于开启状态：开发放（operations/server/start），不改窗口配置本身。"
+    if ($DryRun) { Write-Host "[L12 maintenance] DryRun：不会发送写请求。"; exit 0 }
+    $startKey = [guid]::NewGuid().ToString("N")
+    $startBody = @{ expectedVersion = [long]$version; idempotencyKey = $startKey; reason = $Reason } | ConvertTo-Json -Compress
+    $startHeaders = @{ Authorization = "Bearer $token"; "Idempotency-Key" = $startKey }
+    try {
+        $startResult = Invoke-RestMethod -Method Post -Uri "$LoginBaseUrl/api/admin/operations/server/start" -Headers $startHeaders -ContentType "application/json" -Body $startBody -TimeoutSec 30
+    }
+    catch {
+        Fail "L12_SERVER_START_FAILED" "开发放请求失败：$($_.Exception.Message)" 5
+    }
+    if ($null -eq $startResult.applied -or -not $startResult.applied) {
+        if ($null -eq $startResult.alreadyStarted -or -not $startResult.alreadyStarted) {
+            Fail "L12_SERVER_START_REJECTED" "服务端未应用开发放（applied=false）" 5
+        }
+    }
+    try {
+        $health = Invoke-RestMethod -Method Get -Uri "$LoginBaseUrl/health" -TimeoutSec 20
+    }
+    catch {
+        Fail "L12_HEALTH_READ_FAILED" "健康接口读取失败：$($_.Exception.Message)" 6
+    }
+    if ([bool]$health.maintenance) { Fail "L12_MAINTENANCE_STILL_ON" "健康接口仍报告 maintenance=true" 6 }
+    Write-Host "[L12 maintenance] 健康接口确认：status=$($health.status) maintenance=$($health.maintenance) serverVersion=$($health.serverVersion)"
     exit 0
 }
 

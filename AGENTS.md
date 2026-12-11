@@ -10,6 +10,17 @@ These rules apply to every change in this repository.
 - Bug closure uses the existing dedicated queue workflow: original scenario/ruling, named evidence, exact deployed version and one preview/apply/readback sequence. User update 2026-10-17: old reports need current-version correctness, not mandatory historical replay or report-to-fix DAG reconstruction; reuse valid current evidence and close independently as fixed, rule-correct or checked-unreproduced with truthful scope, as specified in `docs/BUG-MANAGEMENT-WORKFLOW.md`. Do not reopen the same work without new evidence, repeatedly ask the user to remember a player's report, or equate a merely related topic with an exact duplicate.
 - User update 2026-10-23: unresolved card-rule meaning, category membership or effect-order interactions must be asked of the human before choosing an expected test result, implementing a change or closing a report. Existing explicit rulings remain reusable; this does not require repeated permission for routine technical steps. God power (神力) itself counts as morale (士气) and may be affected by morale-related effects, subject to their other conditions. Never assume it must be excluded merely because it is god power. Hang only the ambiguous item and continue independent work.
 
+## Project-wide operating standard (user requirement 2026-12-11)
+
+Accuracy and completeness outrank speed and cost for every workstream, not only for bug fixes. Bugfix-specific gates are below; the full standard is `docs/PROJECT-OPERATING-STANDARD.md`.
+
+- Every batch opens with a written batch card before any edit: goal, the assumption it rests on, blast radius (files, contracts, player-visible behaviour), the verification that would falsify the assumption, and the rollback point. A batch without a card is not started.
+- Every batch closes by writing back: measured evidence, unverified items, ledger entry and registry entry. A batch that leaves `docs/TASK-LEDGER.md` or `docs/BUGFIX-REGISTRY.md` untouched is not finished.
+- An open unknown is a first-class item. It gets an id, and either a decision request or a named experiment. Nothing closes with an open grade-C item attached.
+- Reversing or re-fixing the same area in one session is a signal that the first diagnosis was grade C: stop, re-read the whole path, and state what the first pass missed before editing again.
+- Deployment is not finished until both maintenance switches are verified off (`maintenance.enabled` and `immediateMaintenance`) and `/health` reports `status=ok`. A green deploy script is not that evidence.
+- Any tool that reports success while a user-visible guard is still tripped is a procedure defect: fix the tool in the same batch, do not bypass it by hand.
+
 ## Evidence grades and conclusion gates (user requirement 2026-12-11)
 
 Accuracy and completeness outrank speed and token cost on this project. Every claim carries a grade; a higher grade never substitutes for a missing check.

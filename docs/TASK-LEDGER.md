@@ -1,4 +1,14 @@
 # 十二军团任务台账
+## 2026-12-11 项目推进标准落盘 + 维护开关双检修复
+
+- **批次目标**：把"准确性/完整性优先"从口头要求变成可执行、可机器核查的项目级流程，并修掉本次暴露的部署流程缺陷。
+- **依据假设（事实）**：`/health` 的 maintenance 由 `Maintenance.Enabled || immediateActive` 决定（`L12WebSocketServer.cs:256`、`L12PlatformStore.Operations.cs:861`），两个开关独立，计划窗口过期不会自动关闭。
+- **影响面**：仅文档与运维脚本（`AGENTS.md`、`docs/EVIDENCE-PROTOCOL.md`、`docs/PROJECT-OPERATING-STANDARD.md`、`ops/windows/End-L12ImmediateMaintenance.ps1`）。不改引擎、协议、卡牌数据与前端。
+- **修复**：`End-L12ImmediateMaintenance.ps1` 原先只读 `immediateMaintenance`，命中"未开启"即退出，导致计划维护把正式服锁在维护态时脚本仍报"已开放"。现同时读取并报告两个开关；仅计划维护开启时走 `POST /api/admin/operations/server/start` 后复核 `/health`，仍不通则显式失败。
+- **回归/验证**：`Parser::ParseFile` 语法通过；`-DryRun` 实跑输出"即时维护=False，计划维护 maintenance.enabled=False → 已处于开放状态"；正式服 `/health` 复核 `status=ok, maintenance=false, serverVersion=8b8810d6`。
+- **未验证/后续**：部署脚本自身的成功判定仍不检查两条维护开关（本次即因此报"成功"），后续批次应在部署收尾加同一断言。
+- **回滚**：文档与脚本单文件改动，`git revert` 即回到仅检查即时维护的旧行为。
+
 ## 2026-12-11 战斗动画 WAAPI 非法 easing 根因修复（UI 门禁已通过；Release 状态以回执为准）
 
 - **根因**：测试服 `f2c913e5` 真实出牌日志显示 `Element.animate()` 收到 `var(--l12-ease-standard)` 后抛出非法 easing 异常，动画未创建。源代码独立复核确认 ZoneMovement 登场/天灾关键帧共两处、CardState 状态转场一处同型值；旧的时钟/合成层假设不是这条失败链的根因。
