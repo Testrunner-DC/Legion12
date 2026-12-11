@@ -27,7 +27,9 @@ const entries = [...catalogSource.matchAll(/^\s*'([a-z0-9-]+)':\s*'([a-z-]+)',/g
 assert.ok(entries.length > 50, '台账条目解析失败：只读到 ' + entries.length + ' 条')
 const catalog = new Map(entries)
 
-const clientOnly = new Set(['effect-result', 'effect-announced', 'search'])
+// 'continuous' 自 2026-12-11 起服务端不再发射（内部计数行已剔除）；旧记录/回放里仍可能出现该类型，
+// 因此保留台账条目但标注为 client-only，不再要求服务端发射。
+const clientOnly = new Set(['effect-result', 'effect-announced', 'search', 'continuous'])
 const missing = [...serverTypes].filter(type => !catalog.has(type)).sort()
 assert.deepEqual(missing, [], '这些服务端事件类型还没在 eventPresentationCatalog 里表态：' + missing.join(', '))
 

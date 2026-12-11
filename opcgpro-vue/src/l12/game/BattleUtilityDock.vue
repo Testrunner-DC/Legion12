@@ -121,14 +121,17 @@ function measureDockAdmission() {
   const hostRect = host.getBoundingClientRect()
   const inspectorRect = inspector ? inspector.getBoundingClientRect() : null
   const scale = Number.parseFloat(getComputedStyle(host).getPropertyValue('--l12-board-scale')) || 1
-  return resolveDockAdmission({
-    kind: 'settings',
+  const decision = resolveDockAdmission({
+    kind: 'tools',
     desktopLayout: !document.documentElement.classList.contains('mobile-landscape-board'),
     hostWidth: hostRect.width,
     hostHeight: hostRect.height,
     inspectorResidualHeight: inspectorRect ? inspectorRect.height : 0,
     scale,
-  }).dock
+  })
+  // 原型期诊断：打开 ?docktools=1 时把判定输入与结论打到控制台，便于按实测数据定位。
+  if (dockPrototype) console.info('[l12-dock]', decision, { hostW: hostRect.width, hostH: hostRect.height, inspH: inspectorRect?.height, scale })
+  return decision.dock
 }
 function keydown(event: KeyboardEvent) {
   if (event.key !== 'Escape') return

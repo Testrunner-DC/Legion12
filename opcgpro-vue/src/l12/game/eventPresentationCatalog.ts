@@ -16,6 +16,7 @@ export const EVENT_PRESENTATION_CATALOG: Readonly<Record<string, PresentationCha
   'authority-event': 'log-only',
   'combat-resume': 'board-state',
   'combat-stage': 'board-state',
+  // 服务端自 2026-12-11 起不再发射（内部计数行已剔除）；保留以兼容旧记录与回放。
   'continuous': 'board-state',
   'cost': 'board-state',
   'counter-displaced': 'zone-movement',

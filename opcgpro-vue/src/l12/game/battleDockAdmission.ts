@@ -11,7 +11,7 @@
 
 export interface DockAdmissionInput {
   /** 本批面板种类；设置类表单比主宰/阵营需要更宽更高。 */
-  kind: 'master' | 'faction' | 'settings'
+  kind: 'master' | 'faction' | 'settings' | 'tools'
   /** 桌面布局判定结果（既有判定，不按 UA/设备名推测）。 */
   desktopLayout: boolean
   /** 停靠壳可用的屏幕宽度（CSS px，已按 scale 换算）。 */
@@ -30,8 +30,9 @@ export interface DockAdmissionResult {
   reason: 'docked' | 'not-desktop' | 'host-too-narrow' | 'host-too-short' | 'inspector-squeezed' | 'scale-invalid'
 }
 
-const MIN_HOST_WIDTH: Record<DockAdmissionInput['kind'], number> = { master: 240, faction: 240, settings: 280 }
-const MIN_HOST_HEIGHT: Record<DockAdmissionInput['kind'], number> = { master: 240, faction: 240, settings: 300 }
+// 工具面板比设置表单轻，门槛同主宰/阵营档；设置才需要更宽的 280/300。
+const MIN_HOST_WIDTH: Record<DockAdmissionInput['kind'], number> = { master: 240, faction: 240, settings: 280, tools: 240 }
+const MIN_HOST_HEIGHT: Record<DockAdmissionInput['kind'], number> = { master: 240, faction: 240, settings: 300, tools: 240 }
 /** 卡牌详情剩余：≥280 设计 px 且 ≥180 屏幕 CSS px。 */
 const MIN_INSPECTOR_DESIGN = 280
 const MIN_INSPECTOR_SCREEN = 180
