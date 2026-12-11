@@ -1,4 +1,13 @@
 # 十二军团任务台账
+## 2026-12-11 已声明效果的目标公开高亮（用户裁定：已知信息）
+
+- **裁定**：用户 2026-12-11——"发动效果选择对象后，对方决定是否响应时，已选择的对象是已知信息；如果在场面上则要高亮显示"。
+- **现状（B 级）**：服务端**已经**在同一份快照的 `effectStack[].publicTargetIds` 里公开已声明目标（`L12GameEngine.cs:494-507`，由 `FreezeAndRecordPublicResponseTargets` 冻结，`L12ResponsePresentation.cs:87-104`）；但前端 `StackItem` 类型没有该字段、'src' 内对 `publicTargetIds` **零消费**，所以对手只看得到 kind 级等待文案。
+- **实现**：`types.ts` 增加 `publicTargetIds/publicTargetLabels`；`GameBoard.vue` 新增 `declaredPublicTargetIds`（汇总 `game.effectStack[].publicTargetIds`）并传给双方 `PlayerMat`；`PlayerMat.vue` 新增 `publicTargetIds` prop 与 `.formation-slot.declared-target` 高亮（青色描边 + "已选择"角标），并在 action-guidance 的排除/纳入选择器里同步。
+- **回归**：`check-ui-contracts.mjs` 新增一条契约——`GameBoard` 必须传 `:public-target-ids`、`PlayerMat` 必须有该 prop 与 `declared-target` 样式，否则构建失败。当前 368 项全通过；`vue-tsc` 0 错误；`npm run build` FE=0。
+- **未覆盖**：等待文案仍不带卡名（`L12RuleKernelIntegration.cs:983-990` 的早退），本批未改；高亮靠 `effectStack` 的 `publicTargetIds`，若某条声明路径没有冻结该快照（只走 `freeze` 之外的旧路径），该次仍不会高亮——需要按具体卡再验。
+- **回滚**：前端三文件 + 一条契约，`git revert` 即恢复"仅等待文案"。
+
 ## 2026-12-11 墓地选卡顺序：合法候选前置
 
 - **批次目标**：`BUG-20261209-b45213ed`——伊西丝确认卡诺匹斯罐时"每次都要拉到后面去"。

@@ -337,6 +337,10 @@ export interface StackItem {
   text: string
   negated: boolean
   targets: string[]
+  // 已声明效果的公开目标：按通行规则，效果选定对象后即为已知信息，
+  // 对方在决定是否响应时必须在场面上看到这些对象的高亮。
+  publicTargetIds?: string[]
+  publicTargetLabels?: string[]
 }
 
 export type TutorialLessonId = 'deploy' | 'move' | 'combat' | 'response' | 'preparation' | 'finale'

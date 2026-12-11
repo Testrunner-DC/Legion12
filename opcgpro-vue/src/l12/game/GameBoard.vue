@@ -252,6 +252,15 @@ const diceReveal = ref<{ sequence: number; values: number[]; animatedValues: num
 const customDisasterSlot = ref<number | null>(null)
 const promptMinimized = ref(false)
 const responseTargetIds = ref<string[]>([])
+// 已声明效果的公开目标：按通行规则，效果选定对象后即为已知信息，
+// 对方在决定是否响应时必须在场面上看到这些对象的高亮（用户裁定 2026-12-11）。
+const declaredPublicTargetIds = computed(() => {
+  const ids = new Set<string>()
+  for (const item of props.game.effectStack ?? []) {
+    for (const id of item.publicTargetIds ?? []) if (id) ids.add(id)
+  }
+  return [...ids]
+})
 const hasBlockingPrompt = computed(() => Boolean((props.game.prompts?.length ?? 0) > 0 || props.game.waitingPrompt))
 // 仅兜底（用户 2026-11-27 裁定）：服务端投影已把账号当前名写进 game.players[].name，
 // 改名后下一帧就生效；这里只在房间状态比快照更新时优先取房间名，没有房间信息就回落快照。
@@ -1829,7 +1838,7 @@ function statusTexts(card: Card) {
               :selection-mode="selectionModeFor(viewEnemy.playerIndex)" :targetable-ids="targetableIdsFor(viewEnemy.playerIndex)"
               :prompt-slot-ids="boardSlotTargetPlayerIndex === viewEnemy.playerIndex ? (boardSlotPrompt?.validChoices ?? []) : []"
               :attackable-ids="isControlledPlayer(viewEnemy.playerIndex) ? attackableIds : []" :response-playable-ids="isControlledPlayer(viewEnemy.playerIndex) ? responsePlayableIds : []"
-              :selected-target-ids="boardTargetIds" :response-target-ids="responseTargetIds"
+              :selected-target-ids="boardTargetIds" :public-target-ids="declaredPublicTargetIds" :response-target-ids="responseTargetIds"
               :can-activate-osiris="isControlledPlayer(viewEnemy.playerIndex) && canActivateOsiris"
               :osiris-victory-disabled-reason="osirisVictoryDisabledReason"
               :combat-attacker-id="combat?.attackerOwner.playerIndex === viewEnemy.playerIndex ? combat.attacker.instanceId : null"
@@ -1937,7 +1946,7 @@ function statusTexts(card: Card) {
               :selection-mode="selectionModeFor(viewMe.playerIndex)" :targetable-ids="targetableIdsFor(viewMe.playerIndex)"
               :prompt-slot-ids="boardSlotTargetPlayerIndex === viewMe.playerIndex ? (boardSlotPrompt?.validChoices ?? []) : []"
               :attackable-ids="isControlledPlayer(viewMe.playerIndex) ? attackableIds : []" :response-playable-ids="isControlledPlayer(viewMe.playerIndex) ? responsePlayableIds : []"
-              :selected-target-ids="boardTargetIds" :response-target-ids="responseTargetIds" :payment-choice-ids="paymentChoiceIds" :payment-selected-ids="mobileLandscapeViewport ? selectedPaymentIds : paymentResourceIds" :mobile-morale-picker="mobileMoralePickerEnabled"
+              :selected-target-ids="boardTargetIds" :public-target-ids="declaredPublicTargetIds" :response-target-ids="responseTargetIds" :payment-choice-ids="paymentChoiceIds" :payment-selected-ids="mobileLandscapeViewport ? selectedPaymentIds : paymentResourceIds" :mobile-morale-picker="mobileMoralePickerEnabled"
               :can-activate-osiris="isControlledPlayer(viewMe.playerIndex) && canActivateOsiris"
               :osiris-victory-disabled-reason="osirisVictoryDisabledReason"
               :combat-attacker-id="combat?.attackerOwner.playerIndex === viewMe.playerIndex ? combat.attacker.instanceId : null"

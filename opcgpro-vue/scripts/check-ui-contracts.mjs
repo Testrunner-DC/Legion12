@@ -153,6 +153,7 @@ const rulesCardSummary = read('../src/l12/site/RulesCardSummary.vue')
 const homePublishedCache = read('../src/l12/site/homePublishedCache.ts')
 const mainEntry = read('../src/main.ts')
 const playerMat = read('../src/l12/game/PlayerMat.vue')
+const boardSource = read('../src/l12/game/GameBoard.vue')
 const battlePlayerIdentity = read('../src/l12/game/BattlePlayerIdentity.vue')
 const handArea = read('../src/l12/game/HandArea.vue')
 const playerTurnClock = read('../src/l12/game/PlayerTurnClock.vue')
@@ -2124,6 +2125,15 @@ if (failures.length) {
   console.error(`UI 契约检查失败：\n- ${failures.join('\n- ')}`)
   process.exit(1)
 }
+
+// 已声明效果的公开目标必须可见：对方决定是否响应时，已选定对象是已知信息（用户裁定 2026-12-11）。
+contracts.push([
+  [boardSource.includes('declaredPublicTargetIds')
+    && boardSource.includes(':public-target-ids="declaredPublicTargetIds"')
+    && playerMat.includes('publicTargetIds?: string[]')
+    && playerMat.includes("'declared-target': publicTargetIds?.includes(")
+    && playerMat.includes('.formation-slot.declared-target{'), '已声明效果的目标必须在场面高亮（含对方视角），不允许只存在于等待文案'],
+])
 
 await import('./test-platform-alternate-art-contracts.mjs')
 await import('./test-gallery-product-order-20261030.mjs')
