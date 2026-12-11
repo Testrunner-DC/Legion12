@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
+import { promptDockPrototypeEnabled, resolvePromptDock } from './promptDockAdmission'
 import { useMobileBattleDock } from './mobileBattleDock'
 const mobileDock = useMobileBattleDock()
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -901,6 +902,32 @@ const promptSelectionRange = computed(() => {
 })
 const promptPendingSelection = computed(() => prompt.value
   ? battleActionSelectionStatus(activeSelected.value.length, prompt.value.maxChoose) : '')
+const promptDockPrototype = promptDockPrototypeEnabled(typeof location === 'undefined' ? '' : location.search)
+// 停靠原型：把卡效提示摆到左栏（浮于卡牌详情上层），不搬 DOM，只用固定定位跟随左栏矩形，
+// 避免跨节点 Teleport 在生命周期里拿到空父节点。决策语义不变：仍是模态，棋盘仍禁用。
+const dockRect = ref<{ left: number; top: number; width: number; height: number } | null>(null)
+const dockActive = computed(() => promptDockPrototype && Boolean(dockRect.value))
+const dockStyle = computed(() => dockRect.value
+  ? { left: `${dockRect.value.left}px`, top: `${dockRect.value.top}px`, width: `${dockRect.value.width}px`, height: `${dockRect.value.height}px` }
+  : undefined)
+function measurePromptDock() {
+  if (!promptDockPrototype || typeof document === 'undefined') return
+  const host = document.querySelector('.left-card-column') as HTMLElement | null
+  if (!host) { dockRect.value = null; return }
+  const rect = host.getBoundingClientRect()
+  const scale = Number.parseFloat(getComputedStyle(host).getPropertyValue('--l12-board-scale')) || 1
+  const decision = resolvePromptDock({
+    kind: String(prompt.value?.kind ?? ''),
+    displaysManyCards: Boolean(displayedChoices.value?.length > 4),
+    desktopLayout: !document.documentElement.classList.contains('mobile-landscape-board'),
+    hostWidth: rect.width,
+    hostHeight: rect.height,
+    scale,
+  })
+  dockRect.value = decision.dock
+    ? { left: Math.round(rect.left), top: Math.round(rect.top), width: Math.round(rect.width), height: Math.round(rect.height) }
+    : null
+}
 const minimizedTask = computed(() => {
   if (!prompt.value) return isMulligan.value
     ? props.mulliganSelectedIds.length ? `调度：已选 ${props.mulliganSelectedIds.length} 张待换` : '调度：未选牌，确认后保留全部'
@@ -1123,9 +1150,9 @@ function kindLabel() {
   </Teleport>
   <Teleport :to="mobileLayout && minimized && mobileDock?.context && !passiveWaiting ? mobileDock.context : passiveWaiting && passiveWaitTarget ? passiveWaitTarget : landscapeTeleportTarget()">
     <div v-if="visible" class="l12-prompt-overlay" :data-tutorial-prompt-id="prompt?.promptId" :data-inline-confirm="inlineConfirm ? 'true' : 'false'" :data-tutorial-prompt-kind="prompt?.kind"
-      @scroll.capture="onCardStripScroll" @wheel="onCardStripWheel"
+      :style="dockActive ? dockStyle : undefined" @scroll.capture="onCardStripScroll" @wheel="onCardStripWheel"
       @pointerdown="onCardStripPointerDown" @pointermove="onCardStripPointerMove" @pointerup="endCardStripPointer" @pointercancel="endCardStripPointer"
-      :class="{ 'inline-confirm': inlineConfirm, preparation: isPreparation, initiative: isInitiative, 'disaster-choice': isDisasterChoice, 'information-confirm': isInfoConfirm, waiting: !isInitiative && (waitingPrompt || (isMulliganPhase && !isMulligan)), 'passive-waiting': passiveWaiting, minimized: minimized && !passiveWaiting, 'inspector-active': inspectorVisible || reservePlacementDetailSpace || reserveMulliganDetailSpace, 'mobile-safe-overlay': mobileLayout && !passiveWaiting }">
+      :class="{ 'dock-left': dockActive, 'inline-confirm': inlineConfirm, preparation: isPreparation, initiative: isInitiative, 'disaster-choice': isDisasterChoice, 'information-confirm': isInfoConfirm, waiting: !isInitiative && (waitingPrompt || (isMulliganPhase && !isMulligan)), 'passive-waiting': passiveWaiting, minimized: minimized && !passiveWaiting, 'inspector-active': inspectorVisible || reservePlacementDetailSpace || reserveMulliganDetailSpace, 'mobile-safe-overlay': mobileLayout && !passiveWaiting }">
       <section v-if="minimized && !passiveWaiting" class="prompt-minimized-bar" role="status">
         <button :aria-label="`展开：${overlayTitle}`" ref="expandButton" aria-describedby="prompt-minimized-task" :title="minimizedTask" @click="expandPrompt">{{ minimizedButtonText }}</button>
         <span id="prompt-minimized-task" class="prompt-minimized-task">{{ minimizedTask }}</span>
@@ -1499,6 +1526,9 @@ function kindLabel() {
 .all-placement-workspace{display:grid;grid-template-columns:62px minmax(0,1fr) 62px;align-items:center;gap:8px;margin:10px 3px;padding:10px;border:1px solid rgba(238,238,228,.28);background:#090d0e}.all-placement-row{min-width:0;padding:5px}.all-placement-row>:first-child{margin-inline-start:auto}.all-placement-row>:last-child{margin-inline-end:auto}.placement-edge{color:#fff;font-size:max(18px,var(--l12-board-copy,13px));font-weight:900;letter-spacing:.28em;text-align:center;writing-mode:vertical-rl}.top-edge{color:#70d7df}.bottom-edge{color:#d76069}
 .prompt-card-detail{display:grid;min-height:112px;grid-template-columns:130px 1fr;gap:14px;margin:0 3px 10px;padding:10px;border:1px solid rgba(238,238,228,.32);background:#090d0e}.prompt-card-detail>.l12-card-image{width:130px;height:108px;background:#050708}.prompt-card-detail small{color:#70d7df;font-size:var(--l12-board-copy,13px);letter-spacing:.12em}.prompt-card-detail h3{margin:3px 0 5px;color:#fff;font-size:max(16px,var(--l12-board-copy,13px))}.prompt-card-detail dl{display:flex;gap:12px;margin:0}.prompt-card-detail dl div{display:flex;gap:4px}.prompt-card-detail dt{color:#777f7c;font-size:var(--l12-board-copy,13px)}.prompt-card-detail dd{margin:0;color:#fff;font-size:var(--l12-board-copy,13px);font-weight:900}.prompt-card-detail p{max-height:48px;margin:5px 0 0;overflow:auto;color:#c9cdc7;font-size:var(--l12-board-copy,13px);font-weight:800;line-height:1.55;white-space:pre-wrap}
 .prompt-panel footer button.primary{border:2px solid #fff!important;background:#f2eee3!important;color:#090c0d!important}.prompt-panel footer button.primary:disabled{border-color:#646966!important;background:#2a2e2d!important;color:#929792!important}.l12-prompt-overlay.waiting{background:rgba(2,4,5,.3)!important;backdrop-filter:blur(2px)}.waiting-panel{position:relative;width:min(430px,calc(100vw - 32px));padding:25px;text-align:center}.waiting-panel>.prompt-minimize{right:10px;top:10px}.waiting-panel small{color:#73d7de;font-size:var(--l12-board-copy,13px);letter-spacing:.16em}.waiting-panel h2{margin:10px 0;color:#fff;font-size:max(21px,var(--l12-board-copy,13px))}.waiting-panel p{color:#c0c5bf;font-size:var(--l12-board-copy,13px)}.waiting-panel i{display:inline-block;width:7px;height:7px;margin:10px 4px 0;border-radius:50%;background:#70d7df;animation:waiting-pulse 1.2s infinite}.waiting-panel i:nth-of-type(2){animation-delay:.2s}.waiting-panel i:nth-of-type(3){animation-delay:.4s}@keyframes waiting-pulse{0%,70%,100%{opacity:.25;transform:translateY(0)}35%{opacity:1;transform:translateY(-4px)}}
+/* 停靠原型：位置由左栏矩形决定（浮于卡牌详情上层），不再是全屏遮罩；仍是模态决策框。 */
+.l12-prompt-overlay.dock-left{align-items:stretch!important;justify-content:stretch!important;background:transparent!important;backdrop-filter:none!important}
+.l12-prompt-overlay.dock-left>.prompt-panel{box-sizing:border-box;width:100%;height:100%;max-width:none;max-height:none;margin:0;overflow:auto}
 .l12-prompt-overlay.minimized{z-index:2147483600;inset:auto 16px 66px auto;width:auto;height:auto;padding:0;background:transparent!important;backdrop-filter:none;pointer-events:none}.prompt-minimized-bar{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:6px;pointer-events:auto}.prompt-minimized-bar button{box-sizing:border-box;width:100%;padding:7px 12px;border:1px solid #70d7df;background:#174e54;color:#fff;font-size:var(--l12-board-copy,13px);font-weight:900;box-shadow:0 12px 35px #000}
 @media(max-width:760px){.l12-prompt-overlay.minimized{right:10px;bottom:60px}}
 @media(max-width:520px){.l12-prompt-overlay.inspector-active:not(.minimized){--inspector-safe-lane:92px;padding:8px 8px 8px var(--inspector-safe-lane)}.l12-prompt-overlay.inspector-active:not(.minimized) .prompt-panel{max-width:calc(100vw - var(--inspector-safe-lane) - 8px);padding:10px}}
