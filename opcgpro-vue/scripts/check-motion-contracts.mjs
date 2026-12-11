@@ -111,7 +111,9 @@ const checks = [
     // 取消时必须把飞行体/持有者从 DOM 移除：只置空引用会把克隆永久留在画面上，
     // 表现为"已经返回主宰区的军团仍留在战场位置的幽灵"。
     && between(movement, 'function cancelActiveMovement()', '\nfunction reset()').includes('activeGhostWrapper.remove()')
-    && between(movement, 'function cancelActiveMovement()', '\nfunction reset()').includes('movement.holderWrapper.remove()')],
+    && between(movement, 'function cancelActiveMovement()', '\nfunction reset()').includes('movement.holderWrapper.remove()')
+    // 取消必须走统一回收（取消预约、释放租约、移除节点），不能只删 DOM。
+    && between(movement, 'function cancelActiveMovement()', '\nfunction reset()').includes('disposeMovementHolder(movement)')],
   ['attack lunge and rest share one visible transaction', statePreparation.includes("holderWrapper.dataset.motionKind = transition.attackSequence === undefined ? 'state' : 'attack-rest'")
     && hasAttackLungeAndRest(stateTransition)
     && !combat.includes("event.type === 'attack' &&") && !combat.includes("event.type === 'attack') animateAttack")],

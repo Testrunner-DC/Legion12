@@ -1330,6 +1330,7 @@ function cancelActiveMovement() {
     movement.holderWrapper = undefined
     pendingMovementHolders.delete(movement)
   }
+
   if (movement) {
     const destination = destinationElement(movement)
     if (destination instanceof HTMLElement) settleElementGeometry(destination)
@@ -1340,6 +1341,8 @@ function cancelActiveMovement() {
     try { activeGhostWrapper.remove() } catch { /* 已被父级移除时忽略 */ }
     activeGhostWrapper = null
   }
+  // 走统一回收：取消预约、释放可见性租约、清理冲击效果，并移除持有者节点。
+  if (movement) disposeMovementHolder(movement)
   if (movement && !movement.visualOwner) revealTarget(movement)
   const release = movement?.presentationRelease
   if (movement) movement.presentationRelease = undefined
