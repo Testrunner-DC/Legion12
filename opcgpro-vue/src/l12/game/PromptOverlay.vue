@@ -939,9 +939,8 @@ function measurePromptDock() {
   // 原型期诊断：把判定输入与结论打到控制台，便于按实测数据定位。
   dockReason.value = decision.reason
   console.info('[l12-prompt-dock]', decision, { hostW: Math.round(rect.width), hostH: Math.round(rect.height), scale, kind: prompt.value?.kind })
-  dockRect.value = decision.dock
-    ? { left: Math.round(rect.left), top: Math.round(rect.top), width: Math.round(rect.width), height: Math.round(rect.height) }
-    : null
+  // 抽屉几何：锚定详情列左缘，宽度 320 起步（实测详情列 136 CSS px，塞不下决策内容）。
+  dockRect.value = decision.dock ? promptDrawerRect({ left: rect.left, top: rect.top, height: rect.height }, window.innerWidth) : null
 }
 const minimizedTask = computed(() => {
   if (!prompt.value) return isMulligan.value
@@ -1543,7 +1542,9 @@ function kindLabel() {
 .prompt-panel footer button.primary{border:2px solid #fff!important;background:#f2eee3!important;color:#090c0d!important}.prompt-panel footer button.primary:disabled{border-color:#646966!important;background:#2a2e2d!important;color:#929792!important}.l12-prompt-overlay.waiting{background:rgba(2,4,5,.3)!important;backdrop-filter:blur(2px)}.waiting-panel{position:relative;width:min(430px,calc(100vw - 32px));padding:25px;text-align:center}.waiting-panel>.prompt-minimize{right:10px;top:10px}.waiting-panel small{color:#73d7de;font-size:var(--l12-board-copy,13px);letter-spacing:.16em}.waiting-panel h2{margin:10px 0;color:#fff;font-size:max(21px,var(--l12-board-copy,13px))}.waiting-panel p{color:#c0c5bf;font-size:var(--l12-board-copy,13px)}.waiting-panel i{display:inline-block;width:7px;height:7px;margin:10px 4px 0;border-radius:50%;background:#70d7df;animation:waiting-pulse 1.2s infinite}.waiting-panel i:nth-of-type(2){animation-delay:.2s}.waiting-panel i:nth-of-type(3){animation-delay:.4s}@keyframes waiting-pulse{0%,70%,100%{opacity:.25;transform:translateY(0)}35%{opacity:1;transform:translateY(-4px)}}
 /* 停靠原型：位置由左栏矩形决定（浮于卡牌详情上层），不再是全屏遮罩；仍是模态决策框。 */
 /* 抽屉：锚定卡牌详情列左缘、浮于详情上层；宽度由内联几何给定，不重排棋盘。 */
-.l12-prompt-overlay.dock-left{align-items:stretch!important;justify-content:flex-start!important;background:transparent!important;backdrop-filter:none!important;box-shadow:0 12px 32px #000000a6}
+.l12-prompt-overlay.dock-left{align-items:stretch!important;justify-content:flex-start!important;background:transparent!important;backdrop-filter:none!important;box-shadow:0 12px 32px #000000a6;
+  left:var(--l12-dock-left,0)!important;top:var(--l12-dock-top,0)!important;right:auto!important;bottom:auto!important;
+  width:var(--l12-dock-width,320px)!important;height:var(--l12-dock-height,432px)!important}
 .l12-prompt-overlay.dock-left>.prompt-panel{box-sizing:border-box;width:100%;height:100%;max-width:none;max-height:none;margin:0;overflow:auto}
 .l12-prompt-overlay.minimized{z-index:2147483600;inset:auto 16px 66px auto;width:auto;height:auto;padding:0;background:transparent!important;backdrop-filter:none;pointer-events:none}.prompt-minimized-bar{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:6px;pointer-events:auto}.prompt-minimized-bar button{box-sizing:border-box;width:100%;padding:7px 12px;border:1px solid #70d7df;background:#174e54;color:#fff;font-size:var(--l12-board-copy,13px);font-weight:900;box-shadow:0 12px 35px #000}
 @media(max-width:760px){.l12-prompt-overlay.minimized{right:10px;bottom:60px}}
