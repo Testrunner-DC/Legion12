@@ -431,8 +431,20 @@ public sealed partial class L12RoomManager
 
     public bool CanChangeRankedFaction(string accountId)
     {
-        lock (_matchmakingGate) return !_sessions.Values.Any(session => session.AccountId == accountId
-            && (session.RoomCode is not null || _matchmaking.Any(entry => entry.AccountId == accountId)));
+        // 用户裁定（2026-12-11，方案 A）：只把"真实的房间/对局"和"仍然有效的匹配条目"算作阻塞。
+        // 结算占位会话、已被移除房间的残留 RoomCode、失效的队列条目都不应把大厅玩家挡住
+        // （BUG-20261201-1521536b：曾因占位残留整场/30 分钟误报"匹配、房间、观战或对局期间不能更换派系"）。
+        lock (_matchmakingGate)
+        {
+            var inLiveRoom = _sessions.Values.Any(session =>
+                string.Equals(session.AccountId, accountId, StringComparison.OrdinalIgnoreCase)
+                && session.RoomCode is { } roomCode
+                && _rooms.TryGetValue(roomCode, out var room) && room.SettlementStartedAt is null);
+            if (inLiveRoom) return false;
+            return !_matchmaking.Any(entry =>
+                string.Equals(entry.AccountId, accountId, StringComparison.OrdinalIgnoreCase)
+                && IsQueueEntryValid(entry));
+        }
     }
 
     public async Task<IReadOnlyList<OutgoingMessage>> JoinMatchmakingAsync(Guid sessionId, string? mode,

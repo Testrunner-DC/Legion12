@@ -1,4 +1,15 @@
 # 十二军团任务台账
+## 2026-12-11 派系切换守卫按"真值判定"修正（用户裁定方案 A）
+
+- **批次目标**：`BUG-20261201-1521536b`——人在大厅却被"匹配、房间、观战或对局期间不能更换派系"挡住。
+- **裁定**：用户 2026-12-11 选择 **A**：只把"真实存在的房间/对局"与"仍然有效的匹配条目"算作阻塞；结算占位、已被移除房间的残留 `RoomCode`、失效队列条目都不阻塞。支援交互选 C（不改）、大图动画阻塞选"不改"。
+- **根因（B 级）**：`CanChangeRankedFaction` 原为存在性判定 `session.RoomCode is not null || _matchmaking.Any(accountId)`，不过滤 `Connected/IsVirtual`、不查 `IsQueueEntryValid`、账号比较区分大小写；同文件其它真值判定（`IsAccountOnline` `:423-430`、认领 `:213-218`、`IsQueueEntryValid` `:723-727`）都过滤。
+- **修复**：阻塞条件改为「会话账号匹配（`OrdinalIgnoreCase`）且 `RoomCode` 指向**仍存在且未进入结算**的房间」，队列改为「账号匹配且 `IsQueueEntryValid`」。
+- **红-绿回归（A 级）**：`RankedFactionGuardResidueTests.SessionPointingAtARemovedRoomDoesNotBlockFactionChange` —— 用反射构造真实残留状态（会话保留已不存在的房间号）。修复前失败（消息：房间已被移除的残留 RoomCode 不应把大厅玩家挡在派系切换之外），修复后通过。
+- **验证**：平台全量 3271 条 → 3 条失败（`LoginThrottleStorageMigrationTests`、`PlayerDisplayNameFollowsRenameTests`、`SharePageTests`），隔离重跑 9/9 通过，确认为负载抖动，与本改动无关。
+- **未覆盖**：结算占位会话（`Settlement.cs:13-21`）与赛事虚拟会话（`:1726-1742`）这两条残留路径没有独立用例——前者需要完整结算流程才能构造；改动对它们的效果由同一判定条件保证，但**没有单独的红-绿证明**。
+- **回滚**：单函数改动，`git revert` 即回到存在性判定。
+
 ## 2026-12-11 并行调查：派系切换误提示、主宰穿模、支援两步、动画阻塞
 
 - **批次性质**：两个只读调查（lobby-state-probe / ui-ghost-probe）+ 我自己的规则侧核验；本批次**不改产品代码**。
