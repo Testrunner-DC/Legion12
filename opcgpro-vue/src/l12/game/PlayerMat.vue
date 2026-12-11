@@ -760,5 +760,4 @@ onBeforeUnmount(() => {
 
 /* 已声明效果的公开目标（用户裁定 2026-12-11）：用 outline 而不是 border，避免被其它槽位边框规则覆盖。 */
 .formation-slot.declared-target{z-index:9!important;outline:3px solid #7fd4ff!important;outline-offset:1px!important;box-shadow:0 0 22px rgba(127,212,255,.75)!important}
-.formation-slot.declared-target::after{content:"已选择";position:absolute;left:50%;top:-12px;transform:translateX(-50%);padding:1px 6px;border-radius:999px;background:#7fd4ff;color:#04121b;font-size:10px;line-height:14px;white-space:nowrap;pointer-events:none;z-index:10}
 </style>

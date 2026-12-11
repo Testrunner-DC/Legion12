@@ -461,9 +461,25 @@ public sealed partial class L12GameEngine
     /// 但 ValidChoices 仍只包含当前效果的合法对象，前端据此灰置不可选卡牌。
     /// 该规则位于公共 Prompt 入口，避免各卡效只把候选子集塞进弹框。
     /// </summary>
+    // 展示集合里"可选对象"排在前面，"不可选但可见"的对象排在后面，顺序稳定。
+    private static string[] OrderLegalCandidatesFirst(IReadOnlyList<string> ids, IReadOnlyCollection<string> validChoices)
+    {
+        if (ids.Count == 0) return [];
+        var legal = validChoices.Where(id => id is not ("skip" or "cancel"))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return ids.Where(legal.Contains).Concat(ids.Where(id => !legal.Contains(id)))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
     private void ExpandGraveyardSelectionDisplay(int playerIndex, string kind,
         IReadOnlyCollection<string> validChoices, Dictionary<string, string> data)
     {
+        // 合法候选前置适用于所有"展示完整集合、只允许其中一部分"的选择型提示，
+        // 不只是墓地选择（用户 2026-12-11：相关效果也可以这样调整）。
+        var existingIds = data.GetValueOrDefault("displayCardIds")?
+            .Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
+        existingIds = OrderLegalCandidatesFirst(existingIds, validChoices);
+        if (existingIds.Length > 0) data["displayCardIds"] = string.Join('|', existingIds);
         if (!kind.Equals("grave-card", StringComparison.OrdinalIgnoreCase)) return;
         var legalIds = validChoices.Where(id => id is not ("skip" or "cancel"))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
