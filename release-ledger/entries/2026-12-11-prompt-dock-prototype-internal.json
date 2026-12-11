@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "2026-12-11-prompt-dock-prototype-internal",
+  "date": "2026-12-11",
+  "audience": "internal",
+  "reason": "战斗内卡效提示的左栏停靠是原型能力，默认关闭，只有网址带 ?dockprompt=1 时生效；玩家默认看到的仍是现有提示形态，因此登记为内部改动。",
+  "paths": [
+    "opcgpro-vue/src/l12/game/PromptOverlay.vue",
+    "opcgpro-vue/src/l12/game/promptDockAdmission.ts",
+    "opcgpro-vue/scripts/check-prompt-dock-admission.mjs"
+  ]
+}
