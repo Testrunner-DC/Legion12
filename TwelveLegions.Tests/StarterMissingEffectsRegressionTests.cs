@@ -292,8 +292,9 @@ public sealed class StarterMissingEffectsRegressionTests
         Assert.Equal("starter-telemachus-pick", choice.Data["action"]);
         Assert.Equal(1, choice.MinChoose);
         Assert.Equal(1, choice.MaxChoose);
-        Assert.Equal(string.Join('|', ranged.InstanceId, invalid.InstanceId, tactic.InstanceId),
-            choice.Data["displayCardIds"]);
+        // 用户裁定 2026-12-11：展示集合里合法候选必须排在前，不可选卡排在后。
+        AssertLegalCandidatesFirst(choice.Data["displayCardIds"], choice.ValidChoices);
+        Assert.Contains(invalid.InstanceId, choice.Data["displayCardIds"]);
         Assert.Contains(ranged.InstanceId, choice.ValidChoices);
         Assert.Contains(tactic.InstanceId, choice.ValidChoices);
         Assert.DoesNotContain(invalid.InstanceId, choice.ValidChoices);
@@ -851,5 +852,17 @@ public sealed class StarterMissingEffectsRegressionTests
                 BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(game, null);
         Assert.Equal(before[0] - 1, game.State.Players[0].Hp);
         Assert.Equal(before[1] - 1, game.State.Players[1].Hp);
+    }
+
+    /// <summary>展示集合里，所有可选对象必须排在不可选对象之前（用户裁定 2026-12-11）。</summary>
+    private static void AssertLegalCandidatesFirst(string? displayCardIds, IEnumerable<string> validChoices)
+    {
+        var displayed = (displayCardIds ?? string.Empty)
+            .Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var legal = validChoices.Where(id => id is not ("skip" or "cancel"))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var firstIllegal = Array.FindIndex(displayed, id => !legal.Contains(id));
+        if (firstIllegal < 0) return;
+        Assert.DoesNotContain(displayed.Skip(firstIllegal), legal.Contains);
     }
 }

@@ -296,7 +296,8 @@ public sealed class ExtendedCardEffectsTests
         PassResponses(game);
         var handPrompt = Assert.Single(game.State.PendingPrompts);
         Assert.Equal("festival-hand", handPrompt.Data["action"]);
-        Assert.Equal(string.Join('|', displayedBeforeChoice), handPrompt.Data["displayCardIds"]);
+        // 用户裁定 2026-12-11：展示集合里合法候选必须排在前，不可选卡排在后（顺序不再是原始顺序）。
+        AssertLegalCandidatesFirst(handPrompt.Data["displayCardIds"], handPrompt.ValidChoices);
         Assert.DoesNotContain(ineligible.InstanceId, handPrompt.ValidChoices);
         Assert.Equal("只能选择【太阳城】卡牌，且不能选择〈法老王的庆典〉本身",
             handPrompt.Data[$"disabledChoice:{ineligible.InstanceId}"]);
@@ -304,8 +305,8 @@ public sealed class ExtendedCardEffectsTests
         Assert.True(game.Handle(0, new L12Command("resolvePrompt", PromptId: handPrompt.PromptId, Choice: eligible[0].InstanceId)).Accepted);
         var gravePrompt = Assert.Single(game.State.PendingPrompts);
         Assert.Equal("festival-grave", gravePrompt.Data["action"]);
-        Assert.Equal(string.Join('|', displayedBeforeChoice.Where(id => id != eligible[0].InstanceId)),
-            gravePrompt.Data["displayCardIds"]);
+        AssertLegalCandidatesFirst(gravePrompt.Data["displayCardIds"], gravePrompt.ValidChoices);
+        Assert.DoesNotContain(eligible[0].InstanceId, gravePrompt.Data["displayCardIds"]);
         Assert.Equal("只能选择【太阳城】卡牌，且不能选择〈法老王的庆典〉本身",
             gravePrompt.Data[$"disabledChoice:{ineligible.InstanceId}"]);
         Assert.True(game.Handle(0, new L12Command("resolvePrompt", PromptId: gravePrompt.PromptId, Choice: eligible[1].InstanceId)).Accepted);
@@ -1143,5 +1144,17 @@ public sealed class ExtendedCardEffectsTests
         Assert.True(playIndex >= 0, string.Join(" | ", game.State.Events.Select(entry => $"{entry.Type}:{entry.Text}")));
         Assert.True(costDamageIndex < playIndex,
             $"自伤 Cost 必须先于军团打出：cost={costDamageIndex}, play={playIndex}");
+    }
+
+    /// <summary>展示集合里，所有可选对象必须排在不可选对象之前（用户裁定 2026-12-11）。</summary>
+    private static void AssertLegalCandidatesFirst(string? displayCardIds, IEnumerable<string> validChoices)
+    {
+        var displayed = (displayCardIds ?? string.Empty)
+            .Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var legal = validChoices.Where(id => id is not ("skip" or "cancel"))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var firstIllegal = Array.FindIndex(displayed, id => !legal.Contains(id));
+        if (firstIllegal < 0) return;
+        Assert.DoesNotContain(displayed.Skip(firstIllegal), legal.Contains);
     }
 }
