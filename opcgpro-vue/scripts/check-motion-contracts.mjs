@@ -107,7 +107,11 @@ const checks = [
   ['zone flight arc, .88 contact compression and terminal settle', hasZoneFlightArcAndSettle(movement)],
   ['template flights release their authority lease on finish and cancellation',
     between(movement, '  const finish = () => {', '\n  try {').includes('if (!movement.visualOwner) revealTarget(movement)')
-    && between(movement, 'function cancelActiveMovement()', '\nfunction reset()').includes('if (movement && !movement.visualOwner) revealTarget(movement)')],
+    && between(movement, 'function cancelActiveMovement()', '\nfunction reset()').includes('if (movement && !movement.visualOwner) revealTarget(movement)')
+    // 取消时必须把飞行体/持有者从 DOM 移除：只置空引用会把克隆永久留在画面上，
+    // 表现为"已经返回主宰区的军团仍留在战场位置的幽灵"。
+    && between(movement, 'function cancelActiveMovement()', '\nfunction reset()').includes('activeGhostWrapper.remove()')
+    && between(movement, 'function cancelActiveMovement()', '\nfunction reset()').includes('movement.holderWrapper.remove()')],
   ['attack lunge and rest share one visible transaction', statePreparation.includes("holderWrapper.dataset.motionKind = transition.attackSequence === undefined ? 'state' : 'attack-rest'")
     && hasAttackLungeAndRest(stateTransition)
     && !combat.includes("event.type === 'attack' &&") && !combat.includes("event.type === 'attack') animateAttack")],

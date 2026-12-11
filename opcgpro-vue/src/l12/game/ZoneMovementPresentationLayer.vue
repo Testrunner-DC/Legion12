@@ -1324,11 +1324,22 @@ function cancelActiveMovement() {
   activeGhostAnimation = null
   const movement = active.value
   if (movement) cleanupEntryImpact(movement)
+  // 渲染持有者同样必须移除：否则被取消的位移会把克隆留在战场原位置。
+  if (movement?.holderWrapper) {
+    try { movement.holderWrapper.remove() } catch { /* 已脱离文档时忽略 */ }
+    movement.holderWrapper = undefined
+    pendingMovementHolders.delete(movement)
+  }
   if (movement) {
     const destination = destinationElement(movement)
     if (destination instanceof HTMLElement) settleElementGeometry(destination)
   }
-  activeGhostWrapper = null
+  // 取消时必须把飞行体从 DOM 移除：只置空引用会把这个克隆永久留在画面上，
+  // 表现为"已经回到主宰区的军团仍留在战场那个位置"。
+  if (activeGhostWrapper) {
+    try { activeGhostWrapper.remove() } catch { /* 已被父级移除时忽略 */ }
+    activeGhostWrapper = null
+  }
   if (movement && !movement.visualOwner) revealTarget(movement)
   const release = movement?.presentationRelease
   if (movement) movement.presentationRelease = undefined
