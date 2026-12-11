@@ -30,9 +30,10 @@ export interface DockAdmissionResult {
   reason: 'docked' | 'not-desktop' | 'host-too-narrow' | 'host-too-short' | 'inspector-squeezed' | 'scale-invalid'
 }
 
-// 工具面板比设置表单轻，门槛同主宰/阵营档；设置才需要更宽的 280/300。
-const MIN_HOST_WIDTH: Record<DockAdmissionInput['kind'], number> = { master: 240, faction: 240, settings: 280, tools: 240 }
-const MIN_HOST_HEIGHT: Record<DockAdmissionInput['kind'], number> = { master: 240, faction: 240, settings: 300, tools: 240 }
+// 用户裁定 2026-12-11：工具面板宽度跟随卡牌详情栏本身，不再用固定宽度门槛卡它；
+// 只保留一个窄到不能读数的下限。主宰/阵营仍按 240，设置按 280。
+const MIN_HOST_WIDTH: Record<DockAdmissionInput['kind'], number> = { master: 240, faction: 240, settings: 280, tools: 160 }
+const MIN_HOST_HEIGHT: Record<DockAdmissionInput['kind'], number> = { master: 240, faction: 240, settings: 300, tools: 200 }
 /** 卡牌详情剩余：≥280 设计 px 且 ≥180 屏幕 CSS px。 */
 const MIN_INSPECTOR_DESIGN = 280
 const MIN_INSPECTOR_SCREEN = 180
@@ -42,9 +43,13 @@ export function resolveDockAdmission(input: DockAdmissionInput): DockAdmissionRe
   if (!input.desktopLayout) return { dock: false, reason: 'not-desktop' }
   if (input.hostWidth < MIN_HOST_WIDTH[input.kind]) return { dock: false, reason: 'host-too-narrow' }
   if (input.hostHeight < MIN_HOST_HEIGHT[input.kind]) return { dock: false, reason: 'host-too-short' }
-  const inspectorDesign = input.inspectorResidualHeight / input.scale
-  if (input.inspectorResidualHeight < MIN_INSPECTOR_SCREEN || inspectorDesign < MIN_INSPECTOR_DESIGN)
-    return { dock: false, reason: 'inspector-squeezed' }
+  // 工具面板直接占据该栏，不再要求详情仍剩出空间；其余面板仍按原规则保护卡牌详情。
+  if (input.kind !== 'tools')
+  {
+    const inspectorDesign = input.inspectorResidualHeight / input.scale
+    if (input.inspectorResidualHeight < MIN_INSPECTOR_SCREEN || inspectorDesign < MIN_INSPECTOR_DESIGN)
+      return { dock: false, reason: 'inspector-squeezed' }
+  }
   return { dock: true, reason: 'docked' }
 }
 

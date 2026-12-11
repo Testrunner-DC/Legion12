@@ -17,6 +17,10 @@ check('高度不足时回退', !resolveDockAdmission({ ...base, kind: 'master', 
 check('设置比主宰门槛更高：同一几何下设置回退、主宰通过',
   resolveDockAdmission({ ...base, kind: 'settings', hostHeight: 280 }).dock === false
   && resolveDockAdmission({ ...base, kind: 'master', hostHeight: 280 }).dock === true)
+check('工具面板宽度跟随详情栏：160 屏幕 px 即可停靠',
+  resolveDockAdmission({ ...base, kind: 'tools', hostWidth: 170, hostHeight: 220, inspectorResidualHeight: 120 }).dock)
+check('工具面板不要求详情留出空间',
+  resolveDockAdmission({ ...base, kind: 'tools', hostWidth: 200, hostHeight: 260, inspectorResidualHeight: 60 }).dock)
 check('卡牌详情被挤压时回退（屏幕 <180）',
   resolveDockAdmission({ ...base, kind: 'master', inspectorResidualHeight: 150 }).reason === 'inspector-squeezed')
 check('卡牌详情按设计像素换算后不足 280 也要回退',
