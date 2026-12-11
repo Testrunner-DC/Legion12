@@ -25,7 +25,7 @@ const overlaySource = readFileSync(new URL('../src/l12/game/PromptOverlay.vue', 
 check('measurePromptDock 必须有调用点（watch 触发）', overlaySource.includes('void nextTick(measurePromptDock)'))
 check('窗口尺寸变化必须重测', overlaySource.includes("addEventListener('resize', measurePromptDock)"))
 check('移动判定复用组件的 mobileLayout，不读 <html> 类名',
-  overlaySource.includes('desktopLayout: !mobileLayout.value')
+  overlaySource.includes('desktopLayout: !props.mobileLayout')
   && !overlaySource.includes("document.documentElement.classList.contains('mobile-landscape-board')"))
 check('空 kind 不放行', resolvePromptDock({ ...base, kind: '' }).reason === 'unknown-kind')
 

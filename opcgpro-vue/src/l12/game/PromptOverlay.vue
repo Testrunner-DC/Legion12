@@ -927,7 +927,7 @@ function measurePromptDock() {
     kind: String(prompt.value?.kind ?? ''),
     displaysManyCards: Boolean(displayedChoices.value?.length > 4),
     // 移动布局类挂在棋盘根节点，不在 <html>；复用组件已有的 mobileLayout 判定（评审指出）。
-    desktopLayout: !mobileLayout.value,
+    desktopLayout: !props.mobileLayout,
     hostWidth: rect.width,
     hostHeight: rect.height,
     scale,
