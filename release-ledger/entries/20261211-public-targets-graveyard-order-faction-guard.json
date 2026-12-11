@@ -34,6 +34,14 @@
       "paths": [
         "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue"
       ]
+    },
+    {
+      "category": "battle",
+      "text": "对局记录不再出现「本回合含〈陵墓〉名称的军团离场累计 N 张、登场费用相应降低」这类内部计数流水行；〈陵墓圣武士〉的费用计算不受影响，玩家可在卡牌详情看到当前费用。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12GameEngine.cs",
+        "opcgpro-vue/src/l12/game/eventPresentationCatalog.ts"
+      ]
     }
   ]
 }
