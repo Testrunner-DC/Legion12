@@ -1,4 +1,14 @@
 # 十二军团任务台账
+## 2026-12-11 墓地选卡顺序：合法候选前置
+
+- **批次目标**：`BUG-20261209-b45213ed`——伊西丝确认卡诺匹斯罐时"每次都要拉到后面去"。
+- **根因（B 级）**：墓地是公开区域，`ExpandGraveyardSelectionDisplay` 会把整副墓地写进 `displayCardIds`（`L12PromptsAndSetup.cs:466-478`），顺序取墓地追加序；而服务端所有 `Graveyard.Add` 都是追加（如 `L12GameEngine.cs:1214`、`L12CombatTimeline.cs:374`），刚进墓的罐子永远在末尾。前端把 `displayCardIds` 渲染成横向卡带（`PromptOverlay.vue:693-701`、`:1278-1293`），移动端 `overflow-x:auto`（`mobileViewport.css:221-232`）→ 必须拉到最右。
+- **修复**：`displayCardIds` 顺序改为"合法候选在前、不可选在后"，集合与置灰原因不变（仍展示完整墓地）。
+- **回归（A 级）**：`GraveyardSelectionOrderTests.LegalGraveyardCandidatesAreListedBeforeUnselectableCards` —— 墓地放"不可选 / 合法 / 不可选"，断言三者都在展示列表且 `displayed[0]` 为合法卡。修复前首元素是不可选卡（红），修复后通过（绿）。
+- **相关回归**：`Graveyard|Scarab|PrivateZone` 162 条全部通过，确认既有"完整墓地展示 + 置灰"契约未被破坏。
+- **未覆盖**：诉求里的"单独一个小框"未新增——罐子步骤本来就在 `role="dialog"` 的 `prompt-panel` 内（`PromptOverlay.vue:1119/1183`），本次只解决"要拉到后面"；若仍需"只列合法罐子的精简框"，需按新交互单独立项。
+- **回滚**：单行排序改动，`git revert` 即恢复墓地原序。
+
 ## 2026-12-11 派系切换守卫按"真值判定"修正（用户裁定方案 A）
 
 - **批次目标**：`BUG-20261201-1521536b`——人在大厅却被"匹配、房间、观战或对局期间不能更换派系"挡住。

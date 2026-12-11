@@ -473,9 +473,12 @@ public sealed partial class L12GameEngine
         if (matchingOwners.Length == 0) matchingOwners = [State.Players[playerIndex]];
         var existing = data.GetValueOrDefault("displayCardIds")?
             .Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
-        var displayed = existing.Concat(matchingOwners.SelectMany(player => player.Graveyard)
+        // 合法候选必须排在前面：墓地按追加顺序排列，刚进墓的罐子/卡在末尾，
+        // 玩家每次都要横向拉到最右才点得到（BUG-20261209-b45213ed）。
+        var all = existing.Concat(matchingOwners.SelectMany(player => player.Graveyard)
                 .Select(card => card.InstanceId))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var displayed = all.Where(legalIds.Contains).Concat(all.Where(id => !legalIds.Contains(id))).ToArray();
         if (displayed.Length > 0) data["displayCardIds"] = string.Join('|', displayed);
         AddUnavailableCardChoiceReasons(data, displayed, validChoices,
             "该卡不符合本次效果的选择条件");
