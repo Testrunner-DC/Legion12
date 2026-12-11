@@ -114,6 +114,9 @@ const checks = [
     && between(movement, 'function cancelActiveMovement()', '\nfunction reset()').includes('movement.holderWrapper.remove()')
     // 取消必须走统一回收（取消预约、释放租约、移除节点），不能只删 DOM。
     && between(movement, 'function cancelActiveMovement()', '\nfunction reset()').includes('disposeMovementHolder(movement)')],
+  ['the visible movement debug panel never opens from a persisted localStorage flag alone',
+    /debugOn\.value = new URLSearchParams\(window\.location\.search\)\.has\('movedebug'\)/.test(movement)
+    && !/debugOn\.value[\s\S]{0,200}localStorage/.test(movement)],
   ['attack lunge and rest share one visible transaction', statePreparation.includes("holderWrapper.dataset.motionKind = transition.attackSequence === undefined ? 'state' : 'attack-rest'")
     && hasAttackLungeAndRest(stateTransition)
     && !combat.includes("event.type === 'attack' &&") && !combat.includes("event.type === 'attack') animateAttack")],

@@ -76,7 +76,9 @@ const emit = defineEmits<{ busyChange: [busy: boolean] }>()
 const active = ref<Movement | null>(null)
 const presentationRoot = ref<HTMLElement | null>(null)
 const reservationCount = ref(0)
-// 可视调试面板：URL 加 ?movedebug=1 或 localStorage['l12-move-debug']='1' 时显示位移管线每一步。
+// 可视调试面板：只认 URL 里的 ?movedebug=1（每标签页显式开启）。
+// 不再接受 localStorage['l12-move-debug'] 单独触发——那个标记会一直留在玩家浏览器里，
+// 导致正式服长期显示这块绿色调试窗（玩家可见，且像故障）。控制台/window.__l12dbg 记录不变。
 const debugOn = ref(false)
 const debugRows = ref<string[]>([])
 function dbgStep(label: string) {
@@ -93,7 +95,6 @@ function dbgStep(label: string) {
 if (typeof window !== 'undefined') {
   try {
     debugOn.value = new URLSearchParams(window.location.search).has('movedebug')
-      || localStorage.getItem('l12-move-debug') === '1'
   } catch { debugOn.value = false }
 }
 const queue: Movement[] = []
