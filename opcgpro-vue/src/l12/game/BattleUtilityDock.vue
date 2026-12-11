@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch, nextTick } from 'vue'
 import { dockPrototypeEnabled, resolveDockAdmission } from './battleDockAdmission'
 import { getResponsePreference, l12State, setResponsePreference, type ResponseMode } from '../net'
 import { friendApi } from '../platform'
@@ -21,6 +21,7 @@ const showTools = ref(false)
 // 不达标仍沿用既有遮罩浮窗。不写任何持久设置。
 const dockPrototype = dockPrototypeEnabled(typeof location === 'undefined' ? '' : location.search)
 const toolsDocked = ref(false)
+const toolsPanel = ref<HTMLElement | null>(null)
 const responseOpen = ref(false)
 const toolView = ref<'menu' | 'draw' | 'report' | 'response'>('menu')
 const drawReason = ref('')
@@ -109,6 +110,8 @@ function openTools() {
   toolView.value = 'menu'
   toolsDocked.value = dockPrototype && measureDockAdmission()
   showTools.value = true
+  // 停靠态不是模态：不圈定 Tab，只把焦点送到面板标题，便于键盘与读屏用户进入。
+  if (toolsDocked.value) void nextTick(() => toolsPanel.value?.focus())
 }
 function measureDockAdmission() {
   if (typeof document === 'undefined') return false
@@ -138,7 +141,12 @@ watch([showFriends, showTools, responseOpen], (open, was) => {
   if (!anyOpen && anyWas && dockOpener) {
     const opener = dockOpener
     dockOpener = null
-    requestAnimationFrame(() => { if (opener.isConnected && opener.getClientRects().length) opener.focus() })
+    requestAnimationFrame(() => {
+      // 入口还在就用它；布局切换导致入口消失时，回落到工具按钮，避免焦点丢到 body。
+      if (opener.isConnected && opener.getClientRects().length) { opener.focus(); return }
+      const fallback = document.querySelector('[data-ui-contract="battle-utility-dock"] button') as HTMLElement | null
+      fallback?.focus()
+    })
   }
 })
 onMounted(() => window.addEventListener('keydown', keydown))
@@ -230,7 +238,7 @@ function saveResponseSettings() {
     <SocialPopover v-if="showFriends" :anchor="friendsAnchor" :position-anchor="settingsAnchor" :teleport-target="landscapeTeleportTarget()" layer="battle" :initial-tab="!l12State.spectating && governance?.opponentAccountId && l12State.game?.phase !== 'GameOver' ? 'opponent' : 'friends'" :opponent-id="!l12State.spectating ? governance?.opponentAccountId : undefined" :opponent-name="governance?.opponentName" :match-id="l12State.game?.matchId" :opponent-read-only="l12State.game?.phase === 'GameOver' || l12State.leavingRoom" :spectators="l12State.game?.spectators || []" :table-channel="!!l12State.game?.matchId && (!l12State.spectating || l12State.refereeControlsEnabled)" @close="showFriends = false"/>
 
     <div v-if="showTools && !l12State.spectating" :class="toolsDocked ? 'battle-tool-dock' : 'battle-modal-mask'" @click.self="showTools = false">
-      <section class="battle-dialog tools-dialog" :role="toolsDocked ? 'region' : 'dialog'" :aria-modal="toolsDocked ? undefined : 'true'" aria-labelledby="battle-tools-title">
+      <section ref="toolsPanel" :tabindex="toolsDocked ? -1 : undefined" class="battle-dialog tools-dialog" :role="toolsDocked ? 'region' : 'dialog'" :aria-modal="toolsDocked ? undefined : 'true'" aria-labelledby="battle-tools-title">
         <!-- User decision 2026-12-03: no title row; the heading stays for screen readers
              and the close control joins the action row at the bottom. -->
         <h2 id="battle-tools-title" class="visually-hidden">对局工具</h2>

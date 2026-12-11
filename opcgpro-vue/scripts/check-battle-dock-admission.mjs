@@ -1,5 +1,6 @@
 // 停靠准入门槛契约（方案 3.4）：用实测屏幕几何判定，不看 CSS 字面值。
 import { resolveDockAdmission } from '../src/l12/game/battleDockAdmission.ts'
+import { readFileSync } from 'node:fs'
 
 const results = []
 const check = (name, condition) => results.push({ name, passed: Boolean(condition) })
@@ -22,6 +23,17 @@ check('卡牌详情按设计像素换算后不足 280 也要回退',
   resolveDockAdmission({ ...base, kind: 'master', inspectorResidualHeight: 190, scale: 0.9 }).reason === 'inspector-squeezed')
 check('移动布局一律不停靠', resolveDockAdmission({ ...base, kind: 'master', desktopLayout: false }).reason === 'not-desktop')
 check('scale 非法时不崩溃且回退', resolveDockAdmission({ ...base, kind: 'master', scale: 0 }).reason === 'scale-invalid')
+
+// §3.7 停靠态语义：非模态区域、可聚焦标题、关闭后恢复焦点；浮窗保留 dialog + aria-modal。
+const dockSource = readFileSync(new URL('../src/l12/game/BattleUtilityDock.vue', import.meta.url), 'utf8')
+check('停靠态不再是模态 dialog（role=region 且不给 aria-modal）',
+  dockSource.includes("toolsDocked ? 'region' : 'dialog'") && dockSource.includes("toolsDocked ? undefined : 'true'"))
+check('停靠态打开时把焦点送到面板（tabindex -1 + nextTick focus）',
+  dockSource.includes('toolsPanel.value?.focus()') && dockSource.includes("toolsDocked ? -1 : undefined"))
+check('关闭后恢复打开入口的焦点，入口消失时有回落',
+  dockSource.includes('dockOpener') && dockSource.includes('opener.focus()')
+  && dockSource.includes("data-ui-contract=\"battle-utility-dock\"") && dockSource.includes('fallback?.focus()'))
+check('停靠面板不注册全局 Tab 圈定', !/handleDialogKeydown/.test(dockSource))
 
 const failed = results.filter(r => !r.passed)
 console.log(JSON.stringify({ cases: results, failures: failed.map(r => r.name) }, null, 2))
