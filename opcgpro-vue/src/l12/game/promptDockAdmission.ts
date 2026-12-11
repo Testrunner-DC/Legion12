@@ -20,23 +20,26 @@ export interface PromptDockInput {
   displaysManyCards: boolean
   /** 桌面布局判定（既有判定，不按 UA 推测）。 */
   desktopLayout: boolean
-  /** 左栏可用宽度（屏幕 CSS px）。 */
+  /** 锚点列（卡牌详情列）左边缘与可用高度，仅用于对齐抽屉。 */
   hostWidth: number
-  /** 左栏可用高度（屏幕 CSS px）。 */
   hostHeight: number
+  /** 可视区尺寸：抽屉宽度固定 320，空间是否够用由可视区决定。 */
+  viewportWidth: number
+  viewportHeight: number
   /** 棋盘缩放系数。 */
   scale: number
 }
 
 export interface PromptDockResult {
   dock: boolean
-  reason: 'docked' | 'not-desktop' | 'multi-card-browse' | 'unknown-kind' | 'host-too-narrow' | 'host-too-short' | 'scale-invalid'
+  reason: 'docked' | 'not-desktop' | 'multi-card-browse' | 'unknown-kind' | 'viewport-too-narrow' | 'viewport-too-short' | 'scale-invalid'
 }
 
 /** 决策框需要完整可读，宽度门槛与卡牌详情一致；高度按常见提示内容量取 260。 */
-// 用户裁定：宽度跟随卡牌详情栏本身，不再用固定门槛卡它；只留一个窄到不能读的下限。
-const MIN_PROMPT_DOCK_WIDTH = 170
-const MIN_PROMPT_DOCK_HEIGHT = 260
+// 用户裁定（方案 B）：抽屉固定 320 起步，锚定详情列左缘、浮于其上；
+// 是否放得下由可视区决定，而不是详情列宽度（实测详情列只有 136 CSS px）。
+const DRAWER_WIDTH = 320
+const MIN_PROMPT_DOCK_HEIGHT = 420
 
 export function resolvePromptDock(input: PromptDockInput): PromptDockResult {
   if (!(input.scale > 0) || !Number.isFinite(input.scale)) return { dock: false, reason: 'scale-invalid' }
@@ -45,12 +48,18 @@ export function resolvePromptDock(input: PromptDockInput): PromptDockResult {
   if (!input.desktopLayout) return { dock: false, reason: 'not-desktop' }
   if (input.displaysManyCards || MULTI_CARD_BROWSE_KINDS.has(input.kind))
     return { dock: false, reason: 'multi-card-browse' }
-  if (input.hostWidth < MIN_PROMPT_DOCK_WIDTH) return { dock: false, reason: 'host-too-narrow' }
-  if (input.hostHeight < MIN_PROMPT_DOCK_HEIGHT) return { dock: false, reason: 'host-too-short' }
+  if (input.viewportWidth < DRAWER_WIDTH + 120) return { dock: false, reason: 'viewport-too-narrow' }
+  if (input.viewportHeight < MIN_PROMPT_DOCK_HEIGHT) return { dock: false, reason: 'viewport-too-short' }
   return { dock: true, reason: 'docked' }
 }
 
 /** 原型开关：URL 带 ?dockprompt=1。 */
 export function promptDockPrototypeEnabled(search: string): boolean {
   try { return new URLSearchParams(search).has('dockprompt') } catch { return false }
+}
+
+/** 抽屉几何：锚定详情列左缘，宽度 320，高度贴合该列可用高度。 */
+export function promptDrawerRect(host: { left: number; top: number; height: number }, viewportWidth: number) {
+  const width = Math.min(320, Math.max(240, viewportWidth - 120))
+  return { left: Math.round(host.left), top: Math.round(host.top), width, height: Math.round(host.height) }
 }

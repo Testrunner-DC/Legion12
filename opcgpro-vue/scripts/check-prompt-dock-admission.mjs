@@ -1,7 +1,8 @@
 import { resolvePromptDock, promptDockPrototypeEnabled } from '../src/l12/game/promptDockAdmission.ts'
 import { readFileSync } from 'node:fs'
 
-const base = { kind: 'target', displaysManyCards: false, desktopLayout: true, hostWidth: 260, hostHeight: 320, scale: 0.756 }
+// 抽屉口径：宽度固定 320，放不放得下由可视区决定（实测详情列仅 136 CSS px）。
+const base = { kind: 'target', displaysManyCards: false, desktopLayout: true, hostWidth: 136, hostHeight: 432, viewportWidth: 1264, viewportHeight: 805, scale: 0.756 }
 const results = []
 const check = (name, cond) => results.push({ name, passed: Boolean(cond) })
 
@@ -13,9 +14,9 @@ check('天灾选择停靠', resolvePromptDock({ ...base, kind: 'disaster-select'
 check('检索类（多卡面）一律停靠被拒', resolvePromptDock({ ...base, kind: 'search' }).reason === 'multi-card-browse')
 check('墓地选卡保持原形态', resolvePromptDock({ ...base, kind: 'grave-card' }).reason === 'multi-card-browse')
 check('显式标记展示多张卡面时也回退', resolvePromptDock({ ...base, displaysManyCards: true }).reason === 'multi-card-browse')
-check('窄于 170 屏幕 px 才回退（宽度跟随详情栏）', resolvePromptDock({ ...base, hostWidth: 200 }).dock
-  && resolvePromptDock({ ...base, hostWidth: 160 }).reason === 'host-too-narrow')
-check('高度不足回退', resolvePromptDock({ ...base, hostHeight: 200 }).reason === 'host-too-short')
+check('详情列只有 136px 也能停靠（抽屉不受列宽限制）', resolvePromptDock({ ...base, hostWidth: 136 }).dock)
+check('可视区太窄时回退（<440）', resolvePromptDock({ ...base, viewportWidth: 420 }).reason === 'viewport-too-narrow')
+check('可视区太矮时回退（<420）', resolvePromptDock({ ...base, viewportHeight: 380 }).reason === 'viewport-too-short')
 check('移动布局一律不停靠', resolvePromptDock({ ...base, desktopLayout: false }).reason === 'not-desktop')
 check('scale 非法不崩溃', resolvePromptDock({ ...base, scale: 0 }).reason === 'scale-invalid')
 check('原型开关只认 URL 参数', promptDockPrototypeEnabled('?dockprompt=1') && !promptDockPrototypeEnabled(''))
