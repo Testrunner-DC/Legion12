@@ -10,6 +10,20 @@ These rules apply to every change in this repository.
 - Bug closure uses the existing dedicated queue workflow: original scenario/ruling, named evidence, exact deployed version and one preview/apply/readback sequence. User update 2026-10-17: old reports need current-version correctness, not mandatory historical replay or report-to-fix DAG reconstruction; reuse valid current evidence and close independently as fixed, rule-correct or checked-unreproduced with truthful scope, as specified in `docs/BUG-MANAGEMENT-WORKFLOW.md`. Do not reopen the same work without new evidence, repeatedly ask the user to remember a player's report, or equate a merely related topic with an exact duplicate.
 - User update 2026-10-23: unresolved card-rule meaning, category membership or effect-order interactions must be asked of the human before choosing an expected test result, implementing a change or closing a report. Existing explicit rulings remain reusable; this does not require repeated permission for routine technical steps. God power (神力) itself counts as morale (士气) and may be affected by morale-related effects, subject to their other conditions. Never assume it must be excluded merely because it is god power. Hang only the ambiguous item and continue independent work.
 
+## Evidence grades and conclusion gates (user requirement 2026-12-11)
+
+Accuracy and completeness outrank speed and token cost on this project. Every claim carries a grade; a higher grade never substitutes for a missing check.
+
+- Grade A: the match archive (`/api/admin/matches/{id}`), server logs, or a regression that drives the real engine command path.
+- Grade B: a complete read of the code path, including callers and the rejection/branch side.
+- Grade C: a partial grep or a local inference.
+- `Fixed`, `verified`, `can be closed` and `this report does not hold` require grade A. Grade C may only appear under "unverified"; it is never a closure basis.
+- A synthetic fixture that hand-sets state (for example `IsMasterLegion = true`) is not evidence about a reported scene. Reproduce through the real command path, or state that the scene cannot be reproduced.
+- Before any conclusion, answer all four in writing: (1) what must NOT happen if my explanation is right, and did I check it; (2) did I read the whole path from entry to persistence or dispatch; (3) is there original match data, and if not, do I say so; (4) is the numeric rule well defined, and if not, do I list the candidate readings and stop instead of judging.
+- Every reply uses four labelled parts: conclusion, evidence (grade plus file:line or archive id), unverified items, next step. An unlabelled assertion is a defect.
+- Every bug conclusion names the `matchId`, or explicitly states that the report carries no match data.
+- Details and the self-check checklist live in `docs/EVIDENCE-PROTOCOL.md`.
+
 ## Generated-output placement (user reaffirmed 2026-10-16)
 
 - Do not create project build, browser-profile, acceptance, capture, package or large temporary outputs physically on C. Source being on D does not prove the output location. Use governed D paths for active cache/evidence and E for long-term archives; resolve every ancestor junction before validating the actual drive.
