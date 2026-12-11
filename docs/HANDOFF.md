@@ -1,5 +1,14 @@
 # 十二军团简短交接
 
+## 状态基线（2026-12-11 收口，覆盖此前"尚未打包"的描述）
+
+- **当前主线**：`f33b0782`（`origin/main`，本地工作树干净、ahead/behind 均为 0）。
+- **正式服**：`8b8810d6dfb1920fdd0720bf4c1602ab9d0514e9`，`/health` = `status:ok, maintenance:false`（本轮亲自复核）。**未含**其后三批修复：派系守卫 `69832b74`、墓地顺序 `ede78889`、已声明目标公开高亮 `a0d079d7`。
+- **测试服**：`1fa6430b52183d618215224e6d1e42e451643776`，`status:ok`（本轮复核）。
+- **最新主线尚无对应 Release 包**：最近一次完整 Release 是 `8b8810d6`；要在 `f33b0782` 上部署，必须先对该精确提交跑一次 `ops/windows/verify-l12.ps1`（`-ProductionBaseCommit 8b8810d6...`），不得把"主线已推"当成"已可部署"。
+- **未关闭 Bug**：7 条（`5d5a9082` 待部署后关、`1521536b` 已修待部署、`be4b3c24` 需补红-绿、`82c058c5`/`982ffa1e` 用户裁定不改、`2ddba089`/`5f55f7f8` 缺对局数据）。
+- **工作规则已落盘**：`AGENTS.md` 的「Project-wide operating standard」「Evidence grades and conclusion gates」，以及 `docs/EVIDENCE-PROTOCOL.md`、`docs/PROJECT-OPERATING-STANDARD.md`；结论必须带 A/B/C 证据等级，C 级不得作为关单或上线依据。
+
 ## 2026-12-11 WAAPI 缓动值修复（代码与 UI 门禁已验；未部署）
 
 - **版本边界**：用户提供的实测页面为测试服 `f2c913e5`；正式服 `0a855de5` 未动。当前本地基线也是 `f2c913e5f530c43a902f32bfc92bfbc92df89196`，此前工作树干净。本批没有推送或部署。
