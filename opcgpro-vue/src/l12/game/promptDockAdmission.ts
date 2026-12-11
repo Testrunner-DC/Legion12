@@ -30,7 +30,7 @@ export interface PromptDockInput {
 
 export interface PromptDockResult {
   dock: boolean
-  reason: 'docked' | 'not-desktop' | 'multi-card-browse' | 'host-too-narrow' | 'host-too-short' | 'scale-invalid'
+  reason: 'docked' | 'not-desktop' | 'multi-card-browse' | 'unknown-kind' | 'host-too-narrow' | 'host-too-short' | 'scale-invalid'
 }
 
 /** 决策框需要完整可读，宽度门槛与卡牌详情一致；高度按常见提示内容量取 260。 */
@@ -40,6 +40,8 @@ const MIN_PROMPT_DOCK_HEIGHT = 260
 
 export function resolvePromptDock(input: PromptDockInput): PromptDockResult {
   if (!(input.scale > 0) || !Number.isFinite(input.scale)) return { dock: false, reason: 'scale-invalid' }
+  // 没有 kind 就无法判断来源，宁可回退浮窗也不猜（评审要求按实际提示来源核对边界）。
+  if (!input.kind || !input.kind.trim()) return { dock: false, reason: 'unknown-kind' }
   if (!input.desktopLayout) return { dock: false, reason: 'not-desktop' }
   if (input.displaysManyCards || MULTI_CARD_BROWSE_KINDS.has(input.kind))
     return { dock: false, reason: 'multi-card-browse' }

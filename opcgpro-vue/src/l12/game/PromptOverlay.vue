@@ -910,6 +910,11 @@ const dockActive = computed(() => promptDockPrototype && Boolean(dockRect.value)
 const dockStyle = computed(() => dockRect.value
   ? { left: `${dockRect.value.left}px`, top: `${dockRect.value.top}px`, width: `${dockRect.value.width}px`, height: `${dockRect.value.height}px` }
   : undefined)
+// 接通测量：此前只有定义没有调用，dockRect 恒为 null，停靠永远不会生效（评审指出）。
+watch([prompt, () => visible.value], () => { void nextTick(measurePromptDock) }, { flush: 'post' })
+onMounted(() => { window.addEventListener('resize', measurePromptDock) })
+onBeforeUnmount(() => { window.removeEventListener('resize', measurePromptDock) })
+
 function measurePromptDock() {
   if (!promptDockPrototype || typeof document === 'undefined') return
   const host = document.querySelector('.left-card-column') as HTMLElement | null
@@ -921,7 +926,8 @@ function measurePromptDock() {
   const decision = resolvePromptDock({
     kind: String(prompt.value?.kind ?? ''),
     displaysManyCards: Boolean(displayedChoices.value?.length > 4),
-    desktopLayout: !document.documentElement.classList.contains('mobile-landscape-board'),
+    // 移动布局类挂在棋盘根节点，不在 <html>；复用组件已有的 mobileLayout 判定（评审指出）。
+    desktopLayout: !mobileLayout.value,
     hostWidth: rect.width,
     hostHeight: rect.height,
     scale,
