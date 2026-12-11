@@ -1,4 +1,14 @@
 # 十二军团任务台账
+## 2026-12-11 武则天锁定批量核验（真实链路）
+
+- **批次目标**：判定 6 条"武则天锁定无效 / 下回合回正"反馈的归属。
+- **版本对照（A 级，git 比对）**：`0a855de5` 的 `Untap` 只有 **一次** `CanUntapDuringReset(card)` 判定；`9ddda1cf` 有 **两次**（第一处 `&& card.Tapped` 先消费一次性标记），即我在"回合开始逐张补事实"时引入的重复消费。
+- **归属**：`51804f79 / 69cf5f0b / d9f04980 / 2e327aab` 提交于 `9ddda1cf` → 命中该回归，已由 `029d44aa` 修复并随 `8b8810d6` 上线。`34204498 / eff6d4b1` 提交于 `0a855de5`（无该回归）→ 另有原因，继续单独核验。
+- **真实链路回归**：`WuZetianLockRealPathTests.LockedLegionsStayRestedThroughTheNextOpponentReset` —— 打出武则天（S01-0102）→ 选 `mode:use` → 选 2 张休整军团 → 结束回合 → 对方重置后两张军团仍保持休整且 `CannotUntapAtNextReset` 已置位。当前代码通过。
+- **夹具口径（本轮踩坑记录）**：可选效果提示必须选 `mode:use`（选 `mode:none` 等于不发动）；`play-morale-choice` 必须按费用张数选满；推进提示不得选 `cancel`。
+- **未验证**：`34204498`（"无法让任何单位无法恢复"）与 `eff6d4b1`（墨子免死清除后锁定失效）——它们的版本不含本回归，需另行定位；免死到期路径 `ExpireEffectsAtPlayerTurnStart` 未触碰 `CannotUntapAtNextReset`（B 级），但"免死替代消费"路径是否调用 `ResetCardForFieldEntry` 尚未核到。
+- **回滚**：仅新增用例，无产品代码改动。
+
 ## 2026-12-11 BUG-20261205-1ee770df（阿喀琉斯/晋升/陨星费用）当前版本核验
 
 - **批次目标**：判定"4c 阿喀琉斯 + 1c 锻造炉 + 1 神力晋升 + 陨星"是否在士气池上限 8 张内。
