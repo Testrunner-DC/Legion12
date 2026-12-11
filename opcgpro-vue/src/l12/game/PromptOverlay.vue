@@ -906,6 +906,8 @@ const promptDockPrototype = promptDockPrototypeEnabled(typeof location === 'unde
 // 停靠原型：把卡效提示摆到左栏（浮于卡牌详情上层），不搬 DOM，只用固定定位跟随左栏矩形，
 // 避免跨节点 Teleport 在生命周期里拿到空父节点。决策语义不变：仍是模态，棋盘仍禁用。
 const dockRect = ref<{ left: number; top: number; width: number; height: number } | null>(null)
+// 原型期可观测：把判定原因写到 DOM 属性上，便于在真实对局里直接读取（不依赖控制台）。
+const dockReason = ref('not-measured')
 const dockActive = computed(() => promptDockPrototype && Boolean(dockRect.value))
 const dockStyle = computed(() => dockRect.value
   ? { left: `${dockRect.value.left}px`, top: `${dockRect.value.top}px`, width: `${dockRect.value.width}px`, height: `${dockRect.value.height}px` }
@@ -916,13 +918,13 @@ onMounted(() => { window.addEventListener('resize', measurePromptDock) })
 onBeforeUnmount(() => { window.removeEventListener('resize', measurePromptDock) })
 
 function measurePromptDock() {
-  if (!promptDockPrototype || typeof document === 'undefined') return
+  if (!promptDockPrototype || typeof document === 'undefined') { dockReason.value = 'prototype-off'; return }
   const host = document.querySelector('.left-card-column') as HTMLElement | null
-  if (!host) { dockRect.value = null; return }
+  if (!host) { dockRect.value = null; dockReason.value = 'no-host'; return }
   const rect = host.getBoundingClientRect()
   const scale = Number.parseFloat(getComputedStyle(host).getPropertyValue('--l12-board-scale')) || 1
   // 开局表单（先手/换牌/调度）不属于"卡效驱动"，保持原形态。
-  if (isPreparation.value || isMulligan.value || isInitiative.value) { dockRect.value = null; return }
+  if (isPreparation.value || isMulligan.value || isInitiative.value) { dockRect.value = null; dockReason.value = 'opening-form'; return }
   const decision = resolvePromptDock({
     kind: String(prompt.value?.kind ?? ''),
     displaysManyCards: Boolean(displayedChoices.value?.length > 4),
@@ -935,6 +937,7 @@ function measurePromptDock() {
     scale,
   })
   // 原型期诊断：把判定输入与结论打到控制台，便于按实测数据定位。
+  dockReason.value = decision.reason
   console.info('[l12-prompt-dock]', decision, { hostW: Math.round(rect.width), hostH: Math.round(rect.height), scale, kind: prompt.value?.kind })
   dockRect.value = decision.dock
     ? { left: Math.round(rect.left), top: Math.round(rect.top), width: Math.round(rect.width), height: Math.round(rect.height) }
@@ -1164,7 +1167,7 @@ function kindLabel() {
     <div v-if="visible" class="l12-prompt-overlay" :data-tutorial-prompt-id="prompt?.promptId" :data-inline-confirm="inlineConfirm ? 'true' : 'false'" :data-tutorial-prompt-kind="prompt?.kind"
       :style="dockActive ? dockStyle : undefined" @scroll.capture="onCardStripScroll" @wheel="onCardStripWheel"
       @pointerdown="onCardStripPointerDown" @pointermove="onCardStripPointerMove" @pointerup="endCardStripPointer" @pointercancel="endCardStripPointer"
-      :class="{ 'dock-left': dockActive, 'inline-confirm': inlineConfirm, preparation: isPreparation, initiative: isInitiative, 'disaster-choice': isDisasterChoice, 'information-confirm': isInfoConfirm, waiting: !isInitiative && (waitingPrompt || (isMulliganPhase && !isMulligan)), 'passive-waiting': passiveWaiting, minimized: minimized && !passiveWaiting, 'inspector-active': inspectorVisible || reservePlacementDetailSpace || reserveMulliganDetailSpace, 'mobile-safe-overlay': mobileLayout && !passiveWaiting }">
+      :data-prompt-dock-reason="dockReason" :class="{ 'dock-left': dockActive, 'inline-confirm': inlineConfirm, preparation: isPreparation, initiative: isInitiative, 'disaster-choice': isDisasterChoice, 'information-confirm': isInfoConfirm, waiting: !isInitiative && (waitingPrompt || (isMulliganPhase && !isMulligan)), 'passive-waiting': passiveWaiting, minimized: minimized && !passiveWaiting, 'inspector-active': inspectorVisible || reservePlacementDetailSpace || reserveMulliganDetailSpace, 'mobile-safe-overlay': mobileLayout && !passiveWaiting }">
       <section v-if="minimized && !passiveWaiting" class="prompt-minimized-bar" role="status">
         <button :aria-label="`展开：${overlayTitle}`" ref="expandButton" aria-describedby="prompt-minimized-task" :title="minimizedTask" @click="expandPrompt">{{ minimizedButtonText }}</button>
         <span id="prompt-minimized-task" class="prompt-minimized-task">{{ minimizedTask }}</span>
