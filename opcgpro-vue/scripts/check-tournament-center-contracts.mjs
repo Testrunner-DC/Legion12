@@ -215,6 +215,11 @@ const checks = [
   ['tournament room loading covers opponent entry', roomLoadingModule.tournamentRoomLoadingState({ ...roomBase, room: { ...roomBase.room, started: true, players: roomBase.room.players.map(player => ({ ...player, connected: true })) } }).kind === 'loading'],
   ['tournament room loading covers refresh and disconnect recovery', roomLoadingModule.tournamentRoomLoadingState({ ...roomBase, status: 'connecting', recoveryPhase: 'authenticating', room: null }).kind === 'loading' && roomLoadingModule.tournamentRoomLoadingState({ ...roomBase, status: 'offline', recoveryPhase: 'disconnected' }).title.includes('连接中断') && gamePage.includes("send({ type: 'syncState' })")],
   ['tournament room exposes only genuine missing state as failure', roomLoadingModule.tournamentRoomLoadingState({ ...roomBase, room: null }).kind === 'failed' && roomLoadingModule.tournamentRoomLoadingState({ ...roomBase, connectionIssue: 'authentication' }).kind === 'failed'],
+  // 会话被其他窗口/设备接管时，必须给出明确原因，而不是让玩家以为对局卡在某个阶段。
+  ['superseded session must explain the takeover instead of looking stuck',
+    roomLoadingModule.tournamentRoomLoadingState({ ...roomBase, connectionIssue: 'superseded' }).kind === 'failed'
+    && roomLoadingModule.tournamentRoomLoadingState({ ...roomBase, connectionIssue: 'superseded' }).title.includes('其他窗口接管')
+    && gamePage.includes("l12State.connectionIssue !== 'superseded'")],
 ]
 
 const failed = checks.filter(([, passed]) => !passed)
