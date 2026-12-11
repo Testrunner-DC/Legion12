@@ -1,4 +1,16 @@
 # 十二军团任务台账
+## 2026-12-11 并行调查：派系切换误提示、主宰穿模、支援两步、动画阻塞
+
+- **批次性质**：两个只读调查（lobby-state-probe / ui-ghost-probe）+ 我自己的规则侧核验；本批次**不改产品代码**。
+- **A 级已关闭**：`b5ce4a7d`（立花阵亡，`TachibanaDeathRealPathTests` 走真实战斗：击杀→阵亡事件→对方每张军团 -1 费用）、`e175f13f`（孙悟空被抵挡后返回主宰区 + 武则天锁定，两条主张均有回归）。
+- **B 级定位（实施前需裁定）**：
+  1. **派系误提示（1521536b）**：`L12RoomManager.CanChangeRankedFaction`（:432-436）只用"存在性"判定，不过滤 `Connected/IsVirtual`、不看 `IsQueueEntryValid`、账号比较区分大小写；同文件其它真值判定（:423-430、:213-218、:723-727）都过滤。已知残留路径：结算占位会话（`Settlement.cs:13-21`，保留上限 30 分钟 `:5/:72-75`）、赛事虚拟会话（`:1726-1742`）、断线会话保留 RoomCode（`:2250-2284`）、死队列条目（认领移除会话 `:377` 但不清队列）。
+  2. **主宰穿模（31dc3530）**：主宰/圣物/图标轨同住 `.commander-zone`（`PlayerMat.vue:423`、:677、:705-706、:693-695）；桌面列宽合计 282.25px 超过战场第 1 列下限 270px（:676）；移动端轨道被显式放入第 3 行且与主宰行间距 2px（`GameBoard.mobile.css:1052` vs `:983`）。**本工作树不含** 2026-12-02 那条 `.master-marker-track{position:relative}` 覆盖规则，故玩家所见版本待定。
+  3. **支援两步（82c058c5）**：事实成立且无"一次点完"路径——点击后排只 `toggle(supportIds)`（`GameBoard.vue:1510-1516`），提交在 `GameActions.vue:50-55` 的独立确认按钮。属交互决策。
+  4. **动画阻塞（982ffa1e）**：`.public-reveal-animation` 有 `pointer-events:none`（`GameBoard.vue:2216`），真正冻结是 JS 忙门 `cardPresentationBusy → freeActionBusy`（:390-397、:1390）与按钮 `:disabled`；单条 3000 ms、串行播放（:427-436、:997-1038）；关动画仍有 700 ms 下限。属产品裁定。
+- **我自己踩到并撤回的一项**：曾按"结算占位不应阻塞"改写 `CanChangeRankedFaction` 并加用例，但 `LeaveRoom` 会清空 `RoomCode`（`ClearRoomMembership` :2470-2476），使该用例在旧代码下同样通过——**不是红-绿回归**，因此撤回改动与用例，改为等待产品裁定后再按结算/赛事路径编写真实回归。
+- **回滚**：无产品代码改动（已 `git checkout` 还原）。
+
 ## 2026-12-11 武则天锁定批量核验（真实链路）
 
 - **批次目标**：判定 6 条"武则天锁定无效 / 下回合回正"反馈的归属。
