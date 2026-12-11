@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "20261211-reset-lock-and-ghost-cleanup",
+  "date": "2026-12-11",
+  "audience": "players",
+  "title": "武则天锁定修复、摄政皇权条件修正与位移残留清理",
+  "changes": [
+    {
+      "category": "rules",
+      "text": "修复〈武则天〉登场效果锁定失效：被锁定的军团在下个对方重置阶段不再转为活跃（此前锁定标记被重复判定消耗，锁了等于没锁）。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12GameEngine.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "〈摄政皇权〉只在**我方主宰因对方**进攻或效果受到伤害时才能发动；我方自己效果对自家主宰造成的伤害不再触发它。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12S1ExtendedEffects.cs"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "修复位移被弹窗打断后飞行残影留在原位置的问题：军团返回主宰区或其它区域移动被中断时，画面上的克隆会被正确清理，不再留着'幽灵卡'占位。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue"
+      ]
+    }
+  ]
+}
