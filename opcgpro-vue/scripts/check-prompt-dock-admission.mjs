@@ -12,7 +12,8 @@ check('天灾选择停靠', resolvePromptDock({ ...base, kind: 'disaster-select'
 check('检索类（多卡面）一律停靠被拒', resolvePromptDock({ ...base, kind: 'search' }).reason === 'multi-card-browse')
 check('墓地选卡保持原形态', resolvePromptDock({ ...base, kind: 'grave-card' }).reason === 'multi-card-browse')
 check('显式标记展示多张卡面时也回退', resolvePromptDock({ ...base, displaysManyCards: true }).reason === 'multi-card-browse')
-check('窄于 240 屏幕 px 回退', resolvePromptDock({ ...base, hostWidth: 200 }).reason === 'host-too-narrow')
+check('窄于 170 屏幕 px 才回退（宽度跟随详情栏）', resolvePromptDock({ ...base, hostWidth: 200 }).dock
+  && resolvePromptDock({ ...base, hostWidth: 160 }).reason === 'host-too-narrow')
 check('高度不足回退', resolvePromptDock({ ...base, hostHeight: 200 }).reason === 'host-too-short')
 check('移动布局一律不停靠', resolvePromptDock({ ...base, desktopLayout: false }).reason === 'not-desktop')
 check('scale 非法不崩溃', resolvePromptDock({ ...base, scale: 0 }).reason === 'scale-invalid')

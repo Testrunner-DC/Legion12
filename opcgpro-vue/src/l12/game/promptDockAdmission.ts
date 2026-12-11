@@ -34,7 +34,8 @@ export interface PromptDockResult {
 }
 
 /** 决策框需要完整可读，宽度门槛与卡牌详情一致；高度按常见提示内容量取 260。 */
-const MIN_PROMPT_DOCK_WIDTH = 240
+// 用户裁定：宽度跟随卡牌详情栏本身，不再用固定门槛卡它；只留一个窄到不能读的下限。
+const MIN_PROMPT_DOCK_WIDTH = 170
 const MIN_PROMPT_DOCK_HEIGHT = 260
 
 export function resolvePromptDock(input: PromptDockInput): PromptDockResult {
