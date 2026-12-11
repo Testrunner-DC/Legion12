@@ -1,0 +1,28 @@
+// 停靠准入门槛契约（方案 3.4）：用实测屏幕几何判定，不看 CSS 字面值。
+import { resolveDockAdmission } from '../src/l12/game/battleDockAdmission.ts'
+
+const results = []
+const check = (name, condition) => results.push({ name, passed: Boolean(condition) })
+
+// 详情余量取 230 屏幕 px：在 scale .756 下约 304 设计 px，满足 ≥280 设计 px 且 ≥180 屏幕 px。
+const base = { desktopLayout: true, hostWidth: 260, hostHeight: 320, inspectorResidualHeight: 230, scale: 0.756 }
+
+check('1920x1080 档（scale .756）主宰可停靠', resolveDockAdmission({ ...base, kind: 'master' }).dock)
+check('1440x900 档（scale .614，宿主约 174 屏幕 px）主宰必须回退',
+  !resolveDockAdmission({ ...base, kind: 'master', hostWidth: 174 }).dock)
+check('窄于门槛时给出 host-too-narrow',
+  resolveDockAdmission({ ...base, kind: 'master', hostWidth: 174 }).reason === 'host-too-narrow')
+check('高度不足时回退', !resolveDockAdmission({ ...base, kind: 'master', hostHeight: 200 }).dock)
+check('设置比主宰门槛更高：同一几何下设置回退、主宰通过',
+  resolveDockAdmission({ ...base, kind: 'settings', hostHeight: 280 }).dock === false
+  && resolveDockAdmission({ ...base, kind: 'master', hostHeight: 280 }).dock === true)
+check('卡牌详情被挤压时回退（屏幕 <180）',
+  resolveDockAdmission({ ...base, kind: 'master', inspectorResidualHeight: 150 }).reason === 'inspector-squeezed')
+check('卡牌详情按设计像素换算后不足 280 也要回退',
+  resolveDockAdmission({ ...base, kind: 'master', inspectorResidualHeight: 190, scale: 0.9 }).reason === 'inspector-squeezed')
+check('移动布局一律不停靠', resolveDockAdmission({ ...base, kind: 'master', desktopLayout: false }).reason === 'not-desktop')
+check('scale 非法时不崩溃且回退', resolveDockAdmission({ ...base, kind: 'master', scale: 0 }).reason === 'scale-invalid')
+
+const failed = results.filter(r => !r.passed)
+console.log(JSON.stringify({ cases: results, failures: failed.map(r => r.name) }, null, 2))
+if (failed.length) process.exit(1)
