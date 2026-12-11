@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "20261211-public-targets-graveyard-order-faction-guard",
+  "date": "2026-12-11",
+  "audience": "players",
+  "title": "已选目标公开高亮、墓地选卡不再翻到末尾、派系切换不再误提示",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "效果选定对象后，双方都能在场上看到这些对象的高亮（青色描边并标注「已选择」）——发动效果选择对象是已知信息，对手在决定是否响应时不再只能看到一句「正在选择」。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/PlayerMat.vue",
+        "opcgpro-vue/src/l12/types.ts"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "从墓地选卡（如〈伊西丝〉确认卡诺匹斯罐）时，可选卡牌排在最前面，不再需要横向翻到最末尾去找刚进墓的那张。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12PromptsAndSetup.cs"
+      ]
+    },
+    {
+      "category": "ui",
+      "text": "修复大厅里被误提示「匹配、房间、观战或对局期间不能更换派系」的问题：对局已结束留下的占位、已不存在的房间号残留、失效的匹配条目都不再阻塞更换派系；真实房间与匹配中仍照常限制。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12RoomManager.cs"
+      ]
+    }
+  ]
+}
