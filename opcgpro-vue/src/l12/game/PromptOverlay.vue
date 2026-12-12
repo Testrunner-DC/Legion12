@@ -146,6 +146,14 @@ async function minimizePrompt() {
   await nextTick()
   expandButton.value?.focus()
 }
+async function toggleDockCollapse() {
+  if (minimized.value) await expandPrompt()
+  else await minimizePrompt()
+  // 折叠/展开会改变高度策略（折叠态高度交给内容），这里重算一次几何。
+  await nextTick()
+  applyDrawerGeometry()
+}
+
 async function expandPrompt() {
   minimized.value = false
   await nextTick()
@@ -412,7 +420,7 @@ watch(() => JSON.stringify([
   draggedChoice.value = null
   placementOrder.value = (prompt.value?.validChoices ?? []).filter(id => id !== 'skip')
 }, { immediate: true })
-watch(minimized, value => { emit('minimizedChange', value); void nextTick(() => applyDrawerGeometry()) }, { immediate: true })
+watch(minimized, value => emit('minimizedChange', value), { immediate: true })
 const responseTargetIds = computed(() => {
   if (!visible.value || !prompt.value) return []
   const data = prompt.value.data
@@ -1187,7 +1195,7 @@ function kindLabel() {
       :style="dockActive && dockRect ? { left: (dockRect.left + dockRect.width - 52) + 'px', top: (dockRect.top - 4) + 'px' } : undefined"
       :aria-label="minimized ? '展开停靠面板' : '收起停靠面板（决策仍保留）'"
       :title="minimized ? '展开' : '收起'"
-      @click="minimized ? expandPrompt() : minimizePrompt()">{{ minimized ? '展开' : '收起' }}</button>
+      @click="toggleDockCollapse()">{{ minimized ? '展开' : '收起' }}</button>
   </Teleport>
   <Teleport :to="mobileLayout && minimized && mobileDock?.context && !passiveWaiting ? mobileDock.context : passiveWaiting && passiveWaitTarget ? passiveWaitTarget : landscapeTeleportTarget()">
     <div v-if="visible" class="l12-prompt-overlay" :data-tutorial-prompt-id="prompt?.promptId" :data-inline-confirm="inlineConfirm ? 'true' : 'false'" :data-tutorial-prompt-kind="prompt?.kind"
