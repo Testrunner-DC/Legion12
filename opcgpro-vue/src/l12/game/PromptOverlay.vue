@@ -910,7 +910,8 @@ const dockRect = ref<{ left: number; top: number; width: number; height: number 
 const dockReason = ref('not-measured')
 const dockActive = computed(() => promptDockPrototype && Boolean(dockRect.value))
 const dockStyle = computed(() => dockRect.value
-  ? { left: `${dockRect.value.left}px`, top: `${dockRect.value.top}px`, width: `${dockRect.value.width}px`, height: `${dockRect.value.height}px` }
+  // 共享样式用 width:100vw!important 压过内联值，因此几何必须以 CSS 变量下发、由 .dock-left 带 !important 取用。
+  ? { '--l12-dock-left': `${dockRect.value.left}px`, '--l12-dock-top': `${dockRect.value.top}px`, '--l12-dock-width': `${dockRect.value.width}px`, '--l12-dock-height': `${dockRect.value.height}px` }
   : undefined)
 // 接通测量：此前只有定义没有调用，dockRect 恒为 null，停靠永远不会生效（评审指出）。
 // immediate：刷新后提示已处于待决策状态时 watch 收不到变化，必须挂载即测一次。
