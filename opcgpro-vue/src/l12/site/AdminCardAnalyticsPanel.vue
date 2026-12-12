@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import CardHandScope from './CardHandScope.vue'
 import CardEffectEvidence from './CardEffectEvidence.vue'
-import { hasHandGroups, handRate, handCoverage, handDifference, canCompareHand } from './cardHandMetrics'
+import { directionMinimum, queryMinimum, sampledRate, hasHandGroups, handRate, handCoverage, handDifference, canCompareHand } from './cardHandMetrics'
 import CardImage from '@/l12/CardImage.vue'
 import { loadDeckCatalog, type DeckCard } from '@/l12/decks'
 import SingleCardPicker, { type SingleCardPickerItem } from '@/l12/SingleCardPicker.vue'
@@ -52,12 +52,12 @@ const localError = ref('')
 const detailReason = computed(() => {
   if (detail.value?.reason !== 'insufficient-sample') return ''
   const observed = detail.value.summary?.sampleSize ?? 0
-  const threshold = Math.max(1, filters.value.minimumSample)
+  const threshold = queryMinimum(filters.value.minimumSample)
   return `样本不足：当前筛选下仅收录 ${observed} 份，未达到门槛 ${threshold} 份；下方切片与对局列表按约定留空。`
 })
 function factsLabel(item: AdminCardAnalyticsItem) {
   if (!hasHandGroups(item)) return item.factsLoaded === false ? '分组未加载' : '分组不可用'
-  return canCompareHand(item) ? '两组达标' : '上手对照不足'
+  return canCompareHand(item, minimum.value) ? '两组达标' : '上手对照不足'
 }
 const exporting = ref(false)
 function utcDateInput(value: Date) { return value.toISOString().slice(0, 10) }
@@ -99,6 +99,7 @@ const masterPickerItems = computed<SingleCardPickerItem[]>(() => masterOptions.v
 const selectedCatalogCard = computed(() => cardById.value.get(selectedCardId.value || detail.value?.summary.cardId || ''))
 const summaryMetrics = computed<NonNullable<AdminCardAnalyticsPage['summary']>>(() => page.value.summary || {})
 const activeCardScope = computed(() => activeTab.value === 'single' ? detailAppliedScope.value : listAppliedScope.value)
+const minimum = computed(() => directionMinimum(activeCardScope.value?.query.minimumSample ?? filters.value.minimumSample))
 const cardScopeSummary = computed(() => {
   const scope = activeCardScope.value
   if (!scope) return ''
@@ -121,7 +122,7 @@ const cardScopeItems = computed(() => {
     '统计单位为参赛方 × 对局；只计入已结束、胜负明确、卡效版本有效且有精确赛后构筑快照的排位。',
     `卡效版本：${query.effectVersion === 'current' ? '查询时当前版本，只纳入该版本记录' : query.effectVersion === 'all' ? '全部已记录版本，跨版本描述性观察' : '指定卡效标识，精确匹配'}；版本按引擎构建＋卡池标识，不合并旧版本事实。运营规则版本：${query.rulesVersion || '全部已记录版本'}；先后手：${query.initiative === 'first' ? '先手' : query.initiative === 'second' ? '后手' : '全部，切片分别展示'}。`,
     '无样本或低样本不代表记录丢失；切换版本会改变纳入范围。版本分布按实际开局计算。跨版本汇总不作平衡变化结论。',
-    `作废／暂扣对局及禁用／删除账号参与的对局不计；查询门槛为 ${query.minimumSample} 份，方向判断仍要求样本与置信区间支持，不把低样本相关性写成因果。`,
+    `作废、暂扣及禁用或删除账号的对局不计。清单至少携带 ${query.minimumSample} 份。各项胜率至少 ${minimum.value} 份，对照组也须达标。方向判断还需区间支持，不把低样本相关性写成因果。`,
   ]
 })
 const maximumTiming = computed(() => Math.max(1, ...(detail.value?.turnDistribution || [])
@@ -174,10 +175,10 @@ function dateLabel(value?: string | null) {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false, timeZone: 'UTC' }) + ' UTC'
 }
 function resultText(item: AdminCardAnalyticsItem) {
-  if (isLowSample(item)) return '低样本，仅供参考'
-  if (!hasHandGroups(item)) return '上手分组不可用'
+  if (isLowSample(item)) return `携带不足 ${minimum.value} 份，暂不展示胜率`
+  if (!hasHandGroups(item)) return factsLabel(item)
   if (!item.gnsSamples) return '暂无确认未上手样本，无法比较胜率'
-  if (!canCompareHand(item)) return '两组各需 30 份样本，暂不比较'
+  if (!canCompareHand(item, minimum.value)) return `两组各需 ${minimum.value} 份样本，暂不比较`
   const interval = item.inHandWinRateDeltaConfidence
   if (!interval) return '缺少差值区间，暂不判断方向'
   if (interval.low > 0) return '上手组胜率较高，仅描述关联'
@@ -185,14 +186,18 @@ function resultText(item: AdminCardAnalyticsItem) {
   return '上手胜率差区间跨零，方向未确定'
 }
 function isLowSample(item: AdminCardAnalyticsItem) {
-  return item.sampleSize < Math.max(filters.value.minimumSample, 30)
+  return item.sampleSize < minimum.value
 }
 function resultTone(item: AdminCardAnalyticsItem) {
-  if (isLowSample(item) || !canCompareHand(item) || !item.inHandWinRateDeltaConfidence) return 'neutral'
+  if (isLowSample(item) || !canCompareHand(item, minimum.value) || !item.inHandWinRateDeltaConfidence) return 'neutral'
   return deltaTone(item.inHandWinRateDeltaConfidence)
 }
+function comparable(item: AdminCardAnalyticsItem) {
+  const groups = item.comparison
+  return !!groups && groups.carriedSamples >= minimum.value && groups.comparisonSamples >= minimum.value
+}
 function comparisonTone(item: AdminCardAnalyticsItem) {
-  if (isLowSample(item) || item.comparison?.delta == null) return 'neutral'
+  if (!comparable(item) || item.comparison?.delta == null) return 'neutral'
   const interval = item.comparison?.uncertainty
   if (interval?.status !== 'available' || interval.low == null || interval.high == null) return 'neutral'
   return deltaTone({ low: interval.low, high: interval.high })
@@ -225,7 +230,7 @@ function recentResult(match: AdminMatchSummary) {
 
 let listRequest = 0
 let detailRequest = 0
-function analyticsQuery() { return { ...filters.value } }
+function analyticsQuery() { return { ...filters.value, minimumSample: queryMinimum(filters.value.minimumSample) } }
 function verifyCardVersion(requested: string, applied?: string | null) {
   if (requested === 'all' ? applied != null : requested !== 'current' && applied !== requested)
     throw new Error('卡效版本与返回范围不一致，请重新查询')
@@ -428,8 +433,8 @@ async function exportListCsv() {
         '归日口径', '查询起日', '查询止日', '版本范围', '实际卡效版本数', '环境最早开局 UTC', '环境最晚开局 UTC', '对局资格', '纳入排位局数'],
       ...rows.map(item => [
         item.cardId, cardById.value.get(item.cardId)?.nameZh || item.cardId,
-        percent(item.inclusionRate), percent(item.winRate), handRate(item, 'gih'), handRate(item, 'gns'),
-        handDifference(item), String(item.sampleSize),
+        percent(item.inclusionRate), sampledRate(item.winRate, item.sampleSize, minimum.value), handRate(item, 'gih', minimum.value), handRate(item, 'gns', minimum.value),
+        handDifference(item, minimum.value), String(item.sampleSize),
         ...[item.gihSamples, item.gnsSamples, item.unknownHandSamples, item.notStartedSamples]
           .map(n => hasHandGroups(item) ? String(n) : '—'),
         handCoverage(item), factsLabel(item), resultText(item),
@@ -460,7 +465,7 @@ onMounted(async () => {
     <header class="module-header">
       <div><small>排位卡牌仪表盘</small><h2>卡牌数据</h2><p>查看卡牌收录、胜率和实际使用表现。</p></div>
       <div v-if="activeTab !== 'master'" class="hand-actions">
-        <CardHandScope :sources="activeTab === 'single' ? detail?.handSources : null" />
+        <CardHandScope :minimum="minimum" :sources="activeTab === 'single' ? detail?.handSources : null" />
         <button :disabled="loading || detailLoading" @click="reloadActive()">{{ loading || detailLoading ? '刷新中…' : '刷新数据' }}</button>
       </div>
     </header>
@@ -497,13 +502,13 @@ onMounted(async () => {
     <StatisticsScope v-if="activeTab !== 'master' && activeCardScope" :summary="cardScopeSummary" :sample="cardScopeSample" :items="cardScopeItems"/>
     <AnalyticsOutcomes v-if="activeTab !== 'master' && (activeCardScope || filters.excludeOutcomes)"
       :data="activeTab === 'single' ? detail?.outcomes : summaryMetrics.outcomes" :excluded="filters.excludeOutcomes"
-      :comparison="activeTab === 'single' ? '携带该卡' : '当前参赛方'" :minimum="filters.minimumSample"
+      :comparison="activeTab === 'single' ? '携带该卡' : '当前参赛方'" :minimum="minimum"
       @apply="filters.excludeOutcomes = $event" />
     <div v-if="activeTab === 'list' && listAppliedScope" class="scope-summary">
       <article><small>有效已结束排位</small><b>{{ summaryMetrics.eligibleMatches ?? 0 }}</b><span>已排除无效、错误与无明确胜者的记录</span></article>
       <article><small>参赛方样本</small><b>{{ summaryMetrics.sampleSize ?? 0 }}</b><span>统计单位：参赛方 × 对局</span></article>
       <article><small>达到门槛的卡牌</small><b>{{ page.total }}</b><span>符合当前筛选范围</span></article>
-      <article><small>数据质量</small><b>按单卡查看</b><span>选择卡牌后查看覆盖情况</span></article>
+      <article><small>胜率门槛</small><b>每组 {{ minimum }} 份</b><span>不足时保留样本量</span></article>
     </div>
 
     <section v-if="activeTab === 'list'" class="card-list panel-shell">
@@ -526,9 +531,9 @@ onMounted(async () => {
               <tbody>
                 <tr v-for="item in items" :key="item.cardId" class="card-row" :data-low-sample="isLowSample(item)" @click="openCard(item.cardId)">
                   <th scope="row"><span class="card-cell"><CardImage :card-id="item.cardId" :legacy-url="cardById.get(item.cardId)?.imageUrl" :alt="cardById.get(item.cardId)?.nameZh || item.cardId" intent="thumb"/><span><b>{{ cardById.get(item.cardId)?.nameZh || item.cardId }}</b><small>{{ item.cardId }}</small><small v-if="isLowSample(item)" class="low-sample-tag">样本不足</small></span></span></th>
-                  <td>{{ percent(item.inclusionRate) }}</td><td>{{ percent(item.winRate) }}</td>
-                  <td>{{ handRate(item, 'gih') }}<small v-if="hasHandGroups(item)">上手 {{ item.gihSamples }}</small></td>
-                  <td :data-tone="resultTone(item)">{{ handDifference(item) }}<small v-if="hasHandGroups(item)">确认未上手 {{ item.gnsSamples }}</small></td>
+                  <td>{{ percent(item.inclusionRate) }}</td><td>{{ sampledRate(item.winRate, item.sampleSize, minimum) }}</td>
+                  <td>{{ handRate(item, 'gih', minimum) }}<small v-if="hasHandGroups(item)">上手 {{ item.gihSamples }}</small></td>
+                  <td :data-tone="resultTone(item)">{{ handDifference(item, minimum) }}<small v-if="hasHandGroups(item)">确认未上手 {{ item.gnsSamples }}</small></td>
                   <td>{{ handCoverage(item) }}<small v-if="hasHandGroups(item)">未知 {{ item.unknownHandSamples }}</small></td>
                   <td>{{ item.sampleSize }}<small v-if="hasHandGroups(item)">未开打 {{ item.notStartedSamples }}</small></td>
                 </tr>
@@ -554,9 +559,9 @@ onMounted(async () => {
 
           <section class="key-metrics" aria-label="核心指标">
             <article><small>构筑收录率</small><b>{{ percent(detail.summary.inclusionRate) }}</b><span>{{ detail.summary.sampleSize }} / {{ detail.summary.eligibleSampleSize }} 份参赛方</span></article>
-            <article><small>携带胜率（GP WR）</small><b>{{ percent(detail.summary.winRate) }}</b><span>{{ detail.summary.wins }} 胜 / {{ detail.summary.sampleSize }} 份</span></article>
-            <article><small>上手胜率</small><b>{{ handRate(detail.summary, 'gih') }}</b><span v-if="hasHandGroups(detail.summary)">{{ detail.summary.gihWins }} 胜 / 已上手 {{ detail.summary.gihSamples }} 份</span></article>
-            <article><small>上手胜率差（百分点）</small><b :data-tone="resultTone(detail.summary)">{{ handDifference(detail.summary) }}</b><span v-if="hasHandGroups(detail.summary)">确认未上手胜率 {{ handRate(detail.summary, 'gns') }} · {{ detail.summary.gnsSamples }} 份</span></article>
+            <article><small>携带胜率（GP WR）</small><b>{{ sampledRate(detail.summary.winRate, detail.summary.sampleSize, minimum) }}</b><span>{{ detail.summary.wins }} 胜 / {{ detail.summary.sampleSize }} 份</span></article>
+            <article><small>上手胜率</small><b>{{ handRate(detail.summary, 'gih', minimum) }}</b><span v-if="hasHandGroups(detail.summary)">{{ detail.summary.gihWins }} 胜 / 已上手 {{ detail.summary.gihSamples }} 份</span></article>
+            <article><small>上手胜率差（百分点）</small><b :data-tone="resultTone(detail.summary)">{{ handDifference(detail.summary, minimum) }}</b><span v-if="hasHandGroups(detail.summary)">确认未上手胜率 {{ handRate(detail.summary, 'gns', minimum) }} · {{ detail.summary.gnsSamples }} 份</span></article>
           </section>
           <div class="hand-status" v-if="hasHandGroups(detail.summary)">
             <b>有效覆盖率 {{ handCoverage(detail.summary) }}</b>
@@ -567,7 +572,7 @@ onMounted(async () => {
 
           <section class="behavior-metrics" aria-label="真实使用指标">
             <article title="只统计收录该卡的赛后构筑快照"><small>平均携带数量ⓘ</small><b>{{ detail.summary.averageQuantity.toFixed(2) }}</b><span>收录构筑中的平均张数</span></article>
-            <article title="同主宰、同卡效版本、同对方主宰、同先后手的未携带参赛方"><small>同条件未携带基线ⓘ</small><b>{{ percent(detail.summary.baselineWinRate) }}</b><span :data-tone="comparisonTone(detail.summary)">调整差 {{ signedPercent(detail.summary.winRateDelta) }} · 不代表因果</span></article>
+            <article title="同主宰、同卡效版本、同对方主宰、同先后手的未携带参赛方"><small>同条件未携带基线</small><b>{{ comparable(detail.summary) ? percent(detail.summary.baselineWinRate) : '—' }}</b><span v-if="comparable(detail.summary) && detail.summary.winRateDelta != null" :data-tone="comparisonTone(detail.summary)">调整差 {{ signedPercent(detail.summary.winRateDelta) }} 个百分点 · 不代表因果</span><span v-else>{{ detail.summary.comparison ? '对照样本不足' : '无可核对的对照组' }}</span></article>
             <article><small>记录到抽取</small><b>{{ observedPercent('draw', detail.summary.drawnSamples, detail.summary.sampleSize) }}</b><span>{{ observedLabel('draw', detail.summary.drawnSamples) }} / 收录样本</span></article>
             <article><small>记录到手牌打出</small><b>{{ observedPercent('play', detail.summary.playedSamples, detail.summary.sampleSize) }}</b><span>{{ observedLabel('play', detail.summary.playedSamples) }} / 收录样本</span></article>
           </section>
@@ -579,7 +584,7 @@ onMounted(async () => {
               <article><b>独立对局</b><span>{{ detail.summary.sampleStructure?.distinctMatches ?? '—' }} 场</span></article>
               <article><b>可识别独立玩家</b><span>{{ detail.summary.sampleStructure?.distinctPlayers ?? '—' }} 人</span><small>身份缺失样本 {{ detail.summary.sampleStructure?.anonymousPlayerSamples ?? '—' }} 份</small></article>
               <article><b>最大单人样本占比</b><span>{{ percent(detail.summary.sampleStructure?.maximumPlayerContributionRate) }}</span></article>
-              <article><b>可比较样本</b><span>携带 {{ detail.summary.comparison?.carriedSamples ?? 0 }} / 未携带 {{ detail.summary.comparison?.comparisonSamples ?? 0 }} 份</span><small>对照不足排除 {{ detail.summary.comparison?.excludedIncludedSamples ?? 0 }} 份携带样本</small></article>
+              <article><b>可比较样本</b><span>携带 {{ detail.summary.comparison?.carriedSamples ?? '—' }} / 未携带 {{ detail.summary.comparison?.comparisonSamples ?? '—' }} 份</span><small>对照不足排除 {{ detail.summary.comparison?.excludedIncludedSamples ?? '—' }} 份携带样本</small></article>
             </div>
           </details>
 
@@ -587,7 +592,7 @@ onMounted(async () => {
             <section class="dashboard-panel">
               <header><div><h3>携带数量分布</h3><p>按赛后构筑记录统计。</p></div></header>
               <div v-if="detail.quantityDistribution.length" class="quantity-bars">
-                <article v-for="bucket in detail.quantityDistribution" :key="bucket.quantity"><b>{{ bucket.quantity }} 张</b><i><span :style="{ width: `${ratio(bucket.sampleSize, maximumQuantity) * 100}%` }"/></i><em>{{ bucket.sampleSize }} 份 · 胜率 {{ percent(bucket.winRate) }}</em></article>
+                <article v-for="bucket in detail.quantityDistribution" :key="bucket.quantity"><b>{{ bucket.quantity }} 张</b><i><span :style="{ width: `${ratio(bucket.sampleSize, maximumQuantity) * 100}%` }"/></i><em>{{ bucket.sampleSize }} 份 · 胜率 {{ sampledRate(bucket.winRate, bucket.sampleSize, minimum) }}</em></article>
               </div>
               <div v-else class="empty compact">没有精确携带数量</div>
             </section>
@@ -604,15 +609,15 @@ onMounted(async () => {
             <summary><b>主宰对阵热图</b><span>展开查看使用方与对方主宰切片</span></summary>
             <p v-if="detail.matchups.length" class="scroll-hint">横向滚动查看全部对阵列</p>
             <div v-if="detail.matchups.length" class="heat-scroll" tabindex="0" aria-label="主宰对阵热图，可横向滚动">
-              <table><thead><tr><th>使用方 ＼ 对方</th><th v-for="opponent in matchupColumns" :key="opponent">{{ masterLabel(opponent) }}</th></tr></thead><tbody><tr v-for="master in matchupRows" :key="master"><th>{{ masterLabel(master) }}</th><td v-for="opponent in matchupColumns" :key="`${master}-${opponent}`" :data-tone="deltaTone(matchupCell(master, opponent)?.winRateDeltaConfidence)"><template v-if="matchupCell(master, opponent)"><b>{{ percent(matchupCell(master, opponent)?.winRate) }}</b><span>{{ matchupCell(master, opponent)?.sampleSize }} 份</span><small>{{ signedPercent(matchupCell(master, opponent)?.winRateDelta) }} · CI {{ confidenceLabel(matchupCell(master, opponent)?.winRateDeltaConfidence, true) }}</small></template><span v-else>—</span></td></tr></tbody></table>
+              <table><thead><tr><th>使用方 ＼ 对方</th><th v-for="opponent in matchupColumns" :key="opponent">{{ masterLabel(opponent) }}</th></tr></thead><tbody><tr v-for="master in matchupRows" :key="master"><th>{{ masterLabel(master) }}</th><td v-for="opponent in matchupColumns" :key="`${master}-${opponent}`"><template v-if="matchupCell(master, opponent)"><b>{{ sampledRate(matchupCell(master, opponent)?.winRate, matchupCell(master, opponent)?.sampleSize, minimum) }}</b><span>{{ matchupCell(master, opponent)?.sampleSize }} 份</span><small v-if="(matchupCell(master, opponent)?.sampleSize ?? 0) >= minimum">95% 区间 {{ confidenceLabel(matchupCell(master, opponent)?.winRateConfidence) }}</small></template><span v-else>—</span></td></tr></tbody></table>
             </div>
             <div v-else class="empty compact">当前样本不足以形成对阵格</div>
           </details>
 
           <details class="dashboard-panel breakdowns diagnostic-fold" tabindex="0" aria-label="条件切片与版本趋势，可横向滚动">
             <summary><b>条件切片与版本趋势</b><span>展开后可横向滚动查看全部维度</span></summary>
-            <div class="breakdown-head"><span>维度</span><span>条件</span><span>收录样本</span><span>层内总样本</span><span>胜率</span><span>基线</span><span>关联差</span></div>
-            <PagedCollection :items="detail.breakdowns" :page-size="10" label="条件切片"><template #default="{ items }"><article v-for="row in items" :key="`${row.dimension}-${row.value}`"><small>{{ dimensionLabel(row.dimension) }}</small><b>{{ dimensionValue(row) }}</b><span>{{ row.sampleSize }}</span><span>{{ row.eligibleSampleSize }}</span><span>{{ percent(row.winRate) }}</span><span>{{ percent(row.baselineWinRate) }}</span><strong :data-tone="deltaTone(row.winRateDeltaConfidence)">{{ signedPercent(row.winRateDelta) }}<small>CI {{ confidenceLabel(row.winRateDeltaConfidence, true) }}</small></strong></article></template></PagedCollection>
+            <div class="breakdown-head"><span>维度</span><span>条件</span><span>收录样本</span><span>层内总样本</span><span>胜率</span><span>胜场</span><span>95% 区间</span></div>
+            <PagedCollection :items="detail.breakdowns" :page-size="10" label="条件切片"><template #default="{ items }"><article v-for="row in items" :key="`${row.dimension}-${row.value}`"><small>{{ dimensionLabel(row.dimension) }}</small><b>{{ dimensionValue(row) }}</b><span>{{ row.sampleSize }}</span><span>{{ row.eligibleSampleSize }}</span><span>{{ sampledRate(row.winRate, row.sampleSize, minimum) }}</span><span>{{ row.wins }}</span><strong>{{ row.sampleSize >= minimum ? confidenceLabel(row.winRateConfidence) : '—' }}</strong></article></template></PagedCollection>
             <div v-if="!detail.breakdowns.length" class="empty compact">样本尚不足以形成条件切片</div>
           </details>
 

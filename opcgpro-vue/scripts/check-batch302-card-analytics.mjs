@@ -23,6 +23,8 @@ const listItems=Array.from({length:23},(_,index)=>makeItem('QA-'+String(index+1)
 listItems[1]={...listItems[1],gihSamples:29,handCoverageSamples:29,unknownHandSamples:10}
 listItems[2]={...listItems[2],handCoverageSamples:undefined,unknownHandSamples:undefined,notStartedSamples:undefined}
 listItems[3]={...listItems[3],sampleSize:79,gihSamples:40,gnsSamples:30,gnsWins:12,gnsWinRate:.4,handCoverageSamples:70,inHandWinRateDelta:.2}
+listItems[4]={...makeItem('QA-005',20),sampleSize:29,wins:29,winRate:1}
+listItems[5]={...makeItem('QA-006',21),sampleSize:30,wins:0,winRate:0}
 const currentBuild='l12-engine/2026.12.13+local/1234567890abcdef12345678'
 function versions(q,card=false,matches=100,samples=100) {
   const all=q.effectVersion==='all'
@@ -278,6 +280,16 @@ try {
   const row = page.locator('.card-row').first()
   assert.match(await row.innerText(), /77\.5%/)
   assert.match(await row.innerText(), /未知 7/)
+  const tableRows = page.locator('.card-row')
+  assert.equal(await tableRows.nth(4).locator('td').nth(1).innerText(), '—')
+  assert.equal(await tableRows.nth(5).locator('td').nth(1).innerText(), '0.0%')
+  const minimum = page.getByRole('spinbutton', { name:'最小参赛方样本' })
+  await minimum.fill('32')
+  await page.waitForFunction(() => window.listCalls.at(-1)?.minimumSample === 32)
+  assert.match(await tableRows.first().locator('td').nth(2).innerText(), /^—/)
+  assert.match(await tableRows.nth(3).locator('td').nth(3).innerText(), /^—/)
+  await minimum.fill('10')
+  await page.waitForFunction(() => window.listCalls.at(-1)?.minimumSample === 10)
   await page.getByLabel('卡效版本', { exact: true }).selectOption('all')
   await page.waitForFunction(() => window.listCalls.at(-1)?.effectVersion === 'all')
   await versionButton.click()
@@ -317,6 +329,8 @@ try {
   assert.ok(await page.evaluate(keys => window.listCalls.slice(-2).every(c => c.excludeOutcomes === keys), exclusions))
   assert.match(lines[0], /上手胜率差（百分点）.*状态未知,未正式开打,有效覆盖率/)
   assert.deepEqual(lines[1].split(',').slice(4, 13), ['60.0%', '—', '—', '40', '31', '0', '7', '2', '77.5%'])
+  assert.equal(lines[5].split(',')[3], '—')
+  assert.equal(lines[6].split(',')[3], '0.0%')
   assert.equal(lines[2].split(',')[4], '—')
   assert.equal(lines[3].split(',')[4], '—')
   assert.deepEqual(lines[4].split(',').slice(4, 10), ['60.0%', '40.0%', '+20.0', '79', '40', '30'])

@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import type { AdminHandSources } from '../platform'
 
-defineProps<{ sources?: AdminHandSources | null }>()
+withDefaults(defineProps<{ sources?: AdminHandSources | null; minimum?: number }>(), { minimum: 30 })
 const routes = [
   ['openingDirect', '起手直入'], ['openingDraw', '起手抽取'],
   ['exchanged', '调度换出'], ['redrawn', '调度补入'],
@@ -38,9 +38,10 @@ const drawer = ref<HTMLDialogElement | null>(null)
     </dl>
     <h4>如何阅读</h4>
     <p>有效覆盖率 =（已上手 + 确认未上手）÷ 携带样本。它衡量能分组的比例。</p>
-    <p>上手胜率差 = 上手胜率 − 确认未上手胜率，单位为百分点。每组满 30 份才显示该组胜率，两组均达标才比较。破折号表示证据或样本不足。</p>
+    <p>上手胜率差 = 上手胜率 − 确认未上手胜率，单位为百分点。每组满 {{ minimum }} 份才显示该组胜率，两组均达标才比较。</p>
     <p>局长、抽牌量和构筑都会影响结果。胜率差只能描述关联，不能单独作为调整卡牌的依据。</p>
     <p>跨版本查询可能混合旧局和新局。评估平衡性时，优先选择启用完整记录后的同版本日期范围。</p>
+    <p>携带、上手、确认未上手各用本组份数。胜率排序先看达标项，低样本保留数量。达标后即使没有胜局也显示 0.0%。没有样本、缺记录或未达到门槛均显示“—”。</p>
   </dialog>
 </template>
 

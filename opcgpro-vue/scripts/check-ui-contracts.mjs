@@ -1585,7 +1585,7 @@ const contracts = [
     && cardEffectEvidence.includes('不能据此计算成功率')
     && adminCardAnalytics.includes('同条件未携带基线') && adminCardAnalytics.includes('不代表因果'), '卡牌数据必须展示独立使用指标、公平对照、样本与相关性边界，禁止用裸胜率冒充卡牌因果影响'],
   [adminCardAnalytics.includes('使用方主宰') && adminCardAnalytics.includes('对方主宰')
-    && adminCardAnalytics.includes('function analyticsQuery() { return { ...filters.value } }')
+    && adminCardAnalytics.includes('function analyticsQuery() { return { ...filters.value, minimumSample: queryMinimum(filters.value.minimumSample) } }')
     && adminCardAnalytics.includes('const query = analyticsQuery()')
     && adminCardAnalytics.includes('adminApi.cardAnalytics({ ...query')
     && adminCardAnalytics.includes('adminApi.cardAnalyticsDetail(cardId, query)')
@@ -1595,7 +1595,9 @@ const contracts = [
     && adminCardAnalytics.includes('listAppliedScope.value = nextScope')
     && adminCardAnalytics.includes('detailAppliedScope.value = nextScope')
     && adminCardAnalytics.includes('<StatisticsScope')
-    && adminCardAnalytics.includes("return '低样本，仅供参考'")
+    && adminCardAnalytics.includes('份，暂不展示胜率')
+    && adminCardAnalytics.includes('sampledRate(item.winRate, item.sampleSize, minimum)')
+    && adminCardAnalytics.includes('sampledRate(item.winRate, item.sampleSize, minimum.value)')
     && platform.includes("opponentMasterId?: string") && l12ServerSources.includes('OpponentMasterId'), '卡牌数据必须区分使用方/对方主宰，并让样本、入组率、基线与明细使用同一筛选，低样本必须明确警示'],
   [adminCardAnalytics.includes('参赛方 × 对局') && adminCardAnalytics.includes('同条件未携带基线')
     && adminCardAnalytics.includes('detail.summary.drawnSamples') && adminCardAnalytics.includes('detail.summary.playedSamples')

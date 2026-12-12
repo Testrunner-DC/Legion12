@@ -67,7 +67,7 @@ public sealed partial class MatchRecorder
                   ON s.match_id=e.match_id AND s.player_index=e.player_index;
                 """, transaction).GetAwaiter().GetResult());
             items = ReadMasterItemsAsync(connection, totalSamples, totalDecks, transaction).GetAwaiter().GetResult();
-            matchups = ReadMasterMatchupsAsync(connection, transaction).GetAwaiter().GetResult();
+            matchups = ReadMasterMatchupsAsync(connection, Math.Max(30, query.MinimumSampleSize), transaction).GetAwaiter().GetResult();
             trend = selectedMasterId is null ? [] : ReadMasterTrendAsync(connection, selectedMasterId, transaction).GetAwaiter().GetResult();
             popularDecks = selectedMasterId is null ? [] : ReadPopularMasterDecksAsync(connection, selectedMasterId, transaction).GetAwaiter().GetResult();
         }
@@ -78,9 +78,14 @@ public sealed partial class MatchRecorder
             : null;
         var disasters = execution.Measure(CardAnalyticsStage.Coverage, () =>
             ComputeDisasterAnalytics(execution, transaction, query));
-        var orderedItems = string.Equals(query.Sort, "win-rate", StringComparison.OrdinalIgnoreCase)
-            ? items.OrderByDescending(item => item.WinRate).ThenByDescending(item => item.ParticipantSamples).ToArray()
-            : items.OrderByDescending(item => item.UsageRate).ThenByDescending(item => item.ParticipantSamples).ToArray();
+        var threshold = Math.Max(30, query.MinimumSampleSize);
+        var byWinRate = query.Sort == "win-rate";
+        var orderedItems = items.OrderBy(item => byWinRate && item.ParticipantSamples < threshold)
+            .ThenBy(item => byWinRate
+                ? item.ParticipantSamples < threshold ? 0 : query.Direction == "asc" ? item.WinRate : -item.WinRate
+                : -item.UsageRate)
+            .ThenByDescending(item => item.ParticipantSamples)
+            .ThenBy(item => item.MasterId, StringComparer.Ordinal).ToArray();
         execution.Check();
         transaction.Commit();
         return new(orderedItems, matchups, trend, selectedMasterId, popularDecks, null, disasters, outcomes, versions);
@@ -133,7 +138,7 @@ public sealed partial class MatchRecorder
     }
 
     private static async Task<IReadOnlyList<L12MasterMatchup>> ReadMasterMatchupsAsync(SqliteConnection connection,
-        SqliteTransaction transaction)
+        int threshold, SqliteTransaction transaction)
     {
         var command = connection.CreateCommand();
         command.Transaction = transaction;
@@ -155,7 +160,7 @@ public sealed partial class MatchRecorder
             var samples = reader.GetInt64(2);
             var wins = ReadLong(reader, 3);
             result.Add(new(reader.GetString(0), reader.GetString(1), samples, wins,
-                samples < 30 ? null : Rate(wins, samples), ReadLong(reader, 4), ReadLong(reader, 5),
+                samples < threshold ? null : Rate(wins, samples), ReadLong(reader, 4), ReadLong(reader, 5),
                 ReadLong(reader, 6), ReadLong(reader, 7)));
         }
         return result;

@@ -127,7 +127,7 @@ await test('old success/failure/finally cannot clear current loading or emit an 
   } finally { f.unmount() }
 })
 await test('complete scope invalidates pending replies including ABA without another request', async () => {
-  for (const change of [s => { s.from = '2026-01-01' }, s => { s.to = '2026-01-31' }, s => { s.sort = 'win-rate' }, s => { s.range = 'season' }, s => { s.effectVersion = 'all' }, s => { s.currentSeason = { id: 'S2', name: '新赛季' } }, s => { s.selectedMasterId = 'B'; s.selectedMasterId = 'A' }]) {
+  for (const change of [s => { s.from = '2026-01-01' }, s => { s.to = '2026-01-31' }, s => { s.sort = 'win-rate' }, s => { s.minimumSample = 60 }, s => { s.range = 'season' }, s => { s.effectVersion = 'all' }, s => { s.currentSeason = { id: 'S2', name: '新赛季' } }, s => { s.selectedMasterId = 'B'; s.selectedMasterId = 'A' }]) {
     const f = await masterFixture()
     try {
       f.state.chooseMaster('A'); change(f.state)
@@ -162,7 +162,19 @@ await test('master current/all query, truthful sample scope, response selected-m
     assert.match(f.state.masterScopeSample, /62 份参赛方样本/)
     assert.match(f.state.masterScopeItems.join(' '), /引擎构建.*卡池/)
     assert.match(f.state.masterScopeItems.join(' '), /跨版本.*观察/)
-    assert.match(f.source, /participantSamples >= 30/)
+    assert.equal(f.state.minimum, 30)
+    f.state.minimumSample = 32
+    f.state.chooseMaster('B')
+    assert.equal(f.calls[3].query.minimumSample, 32)
+    const scoped = reportFor('B')
+    scoped.items[0].winRate = 1
+    scoped.items[1] = { ...scoped.items[1], winRate: 0, participantSamples: 32 }
+    f.calls[3].resolve(scoped); await flush()
+    assert.equal(f.state.matrixRows[0].winRate, null)
+    assert.equal(f.state.matrixRows[1].winRate, 0)
+    assert.equal(handMetrics.sampledRate(0, 30), '0.0%')
+    assert.equal(handMetrics.sampledRate(1, 29), '—')
+    assert.equal(handMetrics.sampledRate(1, 30, 31), '—')
   } finally { f.unmount() }
 })
 await test('two master-only picker entries preserve all/clear, filters, and full analysis catalog', async () => {

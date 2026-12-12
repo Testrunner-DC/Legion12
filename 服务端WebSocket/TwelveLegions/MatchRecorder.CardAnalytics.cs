@@ -92,7 +92,7 @@ public sealed partial class MatchRecorder
             ReadStratifiedComparisonsAsync(connection, cardIds).GetAwaiter().GetResult());
         var items = rows.Select(row => ToAnalyticsItem(row, population,
             structures.GetValueOrDefault(row.CardId), comparisons.GetValueOrDefault(row.CardId),
-            factsLoaded: false)).ToArray();
+            normalized.MinimumSampleSize, factsLoaded: false)).ToArray();
         // A page past the end has no row to carry the window count, so only then pay for the
         // separate count query. Every other page reuses the number the grouped pass already had.
         var total = rows.Count > 0
@@ -169,7 +169,7 @@ public sealed partial class MatchRecorder
         {
             // The card exists in scope but is below the threshold. Returning null here used to make
             // this indistinguishable from "no such card"; the caller could only answer 404.
-            var insufficient = ToAnalyticsItem(row, population, null, null, factsLoaded: true);
+            var insufficient = ToAnalyticsItem(row, population, null, null, query.MinimumSampleSize, factsLoaded: true);
             return new L12CardAnalyticsDetail(insufficient, [], [], [], [], [],
                 insufficient.Coverage, "insufficient-sample", sources, outcomes, versions);
         }
@@ -179,7 +179,7 @@ public sealed partial class MatchRecorder
         var comparisons = execution.Measure(CardAnalyticsStage.Comparisons, () =>
             ReadStratifiedComparisonsAsync(connection, target).GetAwaiter().GetResult());
         var summary = ToAnalyticsItem(row, population, structures.GetValueOrDefault(cardId),
-            comparisons.GetValueOrDefault(cardId), factsLoaded: true);
+            comparisons.GetValueOrDefault(cardId), query.MinimumSampleSize, factsLoaded: true);
         var breakdowns = execution.Measure(CardAnalyticsStage.Breakdowns, () =>
             ReadBreakdownsAsync(connection, query, cardId).GetAwaiter().GetResult());
         execution.Check();
@@ -571,14 +571,14 @@ public sealed partial class MatchRecorder
         parameters["$minimum"] = query.MinimumSampleSize;
         parameters["$take"] = take;
         parameters["$offset"] = checked((query.Page - 1) * query.Limit);
-        var gihRate = $"(1.0*SUM(CASE WHEN {InHandSql} AND e.winner=e.player_index THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN {InHandSql} THEN 1 ELSE 0 END),0))";
+        // Rank only reportable rates. Nulls follow valid zeroes in either direction, before paging.
         var sortExpression = query.Sort switch
         {
             "card" => "i.card_id",
             "inclusion-rate" or "sample-size" => "COUNT(*)",
-            "win-rate" => "(1.0*SUM(CASE WHEN e.winner=e.player_index THEN 1 ELSE 0 END)/COUNT(*))",
-            "gih" => gihRate,
-            "iwd" => "CASE WHEN gih_samples>=30 AND gns_samples>=30 THEN 1.0*gih_wins/gih_samples - 1.0*gns_wins/gns_samples END",
+            "win-rate" => "CASE WHEN COUNT(*)>=MAX(30,$minimum) THEN 1.0*SUM(CASE WHEN e.winner=e.player_index THEN 1 ELSE 0 END)/COUNT(*) END",
+            "gih" => "CASE WHEN gih_samples>=MAX(30,$minimum) THEN 1.0*gih_wins/gih_samples END",
+            "iwd" => "CASE WHEN gih_samples>=MAX(30,$minimum) AND gns_samples>=MAX(30,$minimum) THEN 1.0*gih_wins/gih_samples - 1.0*gns_wins/gns_samples END",
             _ => "COUNT(*)",
         };
         var order = query.Direction == "asc" ? "ASC" : "DESC";
@@ -611,7 +611,7 @@ public sealed partial class MatchRecorder
             GROUP BY i.card_id
             HAVING COUNT(*) >= $minimum
             ORDER BY ({sortExpression}) IS NULL, {sortExpression} {order},
-                     {(query.Sort == "iwd" ? "COUNT(*) DESC," : "")} i.card_id
+                     {(query.Sort is "win-rate" or "gih" or "iwd" ? "COUNT(*) DESC," : "")} i.card_id
             LIMIT $take OFFSET $offset;
             """;
         AddParameters(command, parameters);
@@ -756,7 +756,7 @@ public sealed partial class MatchRecorder
 
     private static L12CardAnalyticsItem ToAnalyticsItem(CardAnalyticsRow row,
         AnalyticsPopulation population, AnalyticsSampleStructureCounts? structure,
-        L12AnalyticsStratifiedComparison? comparison, bool factsLoaded)
+        L12AnalyticsStratifiedComparison? comparison, int minimumSampleSize, bool factsLoaded)
     {
         var winRate = Rate(row.Wins, row.IncludedSamples);
         var winRateConfidence = WilsonInterval(row.Wins, row.IncludedSamples);
@@ -764,7 +764,8 @@ public sealed partial class MatchRecorder
         var gnsRate = RateOrNull(row.GnsWins, row.GnsSamples);
         var gihConfidence = row.GihSamples > 0 ? WilsonInterval(row.GihWins, row.GihSamples) : null;
         var gnsConfidence = row.GnsSamples > 0 ? WilsonInterval(row.GnsWins, row.GnsSamples) : null;
-        var comparable = row.GihSamples >= 30 && row.GnsSamples >= 30;
+        var threshold = Math.Max(30, minimumSampleSize);
+        var comparable = row.GihSamples >= threshold && row.GnsSamples >= threshold;
         double? iwd = comparable && gihRate is not null && gnsRate is not null
             ? RoundRate(gihRate.Value - gnsRate.Value) : null;
         var iwdConfidence = comparable && gihConfidence is not null && gnsConfidence is not null

@@ -54,7 +54,7 @@ const checks = [
     && matrix.includes('不足 ${props.minimumSample} 场，仅显示样本')
     && matrix.includes("initiativeTitle('先手', value.firstWins, value.firstSamples)")
     && matrix.includes('暂无对局')
-    && adminMaster.includes('<MasterMatchupMatrix :masters="matrixRows" :cells="matrixCells" :minimum-sample="30"')
+    && adminMaster.includes('<MasterMatchupMatrix :masters="matrixRows" :cells="matrixCells" :minimum-sample="minimum"')
     && !adminMaster.includes('low-sample-display')],
   ['近30日最强称号独立标注', rankings.includes('最强玩家<small>近30日</small>')
     && rankings.includes('最强玩家称号另按近 30 日独立口径产生')],
@@ -64,7 +64,8 @@ const checks = [
   ['后台主宰口径绑定成功响应', adminMaster.includes('<StatisticsScope')
     && adminMaster.includes('appliedScope.value = nextScope')
     && adminMaster.includes('v-if="report && appliedScope"')
-    && adminMaster.includes('当前卡效版本') && adminMaster.includes('30 份仅为展示提醒')],
+    && adminMaster.includes('当前卡效版本') && adminMaster.includes('directionMinimum(minimumSample.value)')
+    && adminMaster.includes('item.participantSamples >= minimum.value ? item.winRate : null')],
   ['后台单卡口径绑定成功响应', adminCard.includes('<StatisticsScope')
     && adminCard.includes('listAppliedScope.value = nextScope')
     && adminCard.includes('detailAppliedScope.value = nextScope')

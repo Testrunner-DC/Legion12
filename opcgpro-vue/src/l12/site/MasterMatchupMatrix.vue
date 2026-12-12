@@ -6,7 +6,7 @@ export interface MasterMatchupMatrixMaster {
   id: string
   name: string
   imageUrl?: string
-  rank?: number
+  rank?: number | null
   winRate?: number | null
 }
 export interface MasterMatchupMatrixCell {
@@ -62,7 +62,8 @@ function cellTitle(masterId: string, opponentMasterId: string) {
 }
 function initiativeTitle(label: string, wins: number | undefined, samples: number) {
   if (props.lowSampleDisplay !== 'muted')
-    return samples >= props.minimumSample ? `${label} ${wins ?? 0}/${samples}` : `${label} ${samples} 场（样本不足）`
+    return samples < props.minimumSample ? `${label} ${samples} 场（样本不足）`
+      : typeof wins === 'number' ? `${label} ${wins}/${samples}` : `${label} ${samples} 场（胜场未记录）`
   if (samples <= 0) return `${label} 暂无对局`
   return typeof wins === 'number' ? `${label} ${wins}/${samples}（${rate(wins / samples)}）` : `${label} ${samples} 场`
 }
@@ -78,7 +79,7 @@ function initiativeTitle(label: string, wins: number | undefined, samples: numbe
         <span>{{ master.name }}</span>
       </div>
       <template v-for="(master, index) in masters" :key="`row-${master.id}`">
-        <div class="matrix-rank-cell"><b>#{{ master.rank ?? index + 1 }}</b><span>{{ rate(master.winRate) }}</span></div>
+        <div class="matrix-rank-cell"><b>{{ master.rank === null ? '—' : '#' + (master.rank ?? index + 1) }}</b><span>{{ rate(master.winRate) }}</span></div>
         <div class="matrix-row-head"><img class="matrix-master-avatar" data-ui-contract="ranking-master-avatar" :src="master.imageUrl" :alt="`${master.name}头像`"/><b>{{ master.name }}</b></div>
         <div v-for="opponent in masters" :key="`${master.id}-${opponent.id}`" class="matrix-cell" :class="cellTone(master.id, opponent.id)" :title="cellTitle(master.id, opponent.id)" :data-master-id="master.id" :data-opponent-master-id="opponent.id">
           <template v-if="master.id === opponent.id"><b>镜像</b></template>
