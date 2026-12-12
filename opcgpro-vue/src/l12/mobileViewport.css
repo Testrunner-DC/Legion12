@@ -113,7 +113,7 @@ html[data-l12-viewport] :is(.prompt-panel:not(.passive-wait-panel),.graveyard-wi
   max-height: calc(var(--l12-viewport-height) - 36px) !important;
   overflow: auto;
 }
-html[data-l12-viewport] .l12-prompt-overlay:not(.minimized):not(.passive-waiting) {
+html[data-l12-viewport] .l12-prompt-overlay:not(.minimized):not(.passive-waiting):not(.dock-left) {
   width: var(--l12-viewport-width) !important;
   height: var(--l12-viewport-height) !important;
 }
@@ -137,10 +137,10 @@ html[data-l12-viewport] #l12-landscape-teleports .l12-prompt-overlay.mobile-safe
   width: auto !important;
   height: auto !important;
 }
-html[data-l12-viewport=landscape] .l12-prompt-overlay:not(.minimized):not(.passive-waiting) .prompt-panel {
+html[data-l12-viewport=landscape] .l12-prompt-overlay:not(.minimized):not(.passive-waiting):not(.dock-left) .prompt-panel {
   width: min(920px,calc(var(--l12-viewport-width) - 36px)) !important;
 }
-html[data-l12-viewport] .l12-prompt-overlay.inspector-active:not(.minimized):not(.passive-waiting) .prompt-panel {
+html[data-l12-viewport] .l12-prompt-overlay.inspector-active:not(.minimized):not(.passive-waiting):not(.dock-left) .prompt-panel {
   max-width: calc(var(--l12-viewport-width) - var(--inspector-safe-lane) - 18px) !important;
 }
 

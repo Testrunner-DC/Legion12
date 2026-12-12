@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "20261212-prompt-inspector-overlay",
+  "date": "2026-12-12",
+  "audience": "players",
+  "title": "卡效提示停靠在卡牌详情上方",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "桌面对局中，部分卡效提示会覆盖左侧卡牌详情，并显示发动效果的卡图。可用右下角的最小化按钮或 Esc 查看场面，展开后保留已选项。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/PromptOverlay.vue",
+        "opcgpro-vue/src/l12/game/promptDockAdmission.ts",
+        "opcgpro-vue/src/l12/mobileViewport.css"
+      ]
+    }
+  ]
+}

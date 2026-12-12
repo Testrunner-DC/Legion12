@@ -1,13 +1,4 @@
-/**
- * 战斗内"卡效提示"是否停靠左栏的判定（用户裁定 2026-12-11 / 方案 §3.2 修订）。
- *
- * 范围：凡由卡效驱动的对战内提示——效果选择目标、是否发动/响应、主宰技能、阵营效果、
- * 天灾揭示与选择——在空间合格时停靠进左栏；需要同时展示多张卡面的检索/浏览类保持原形态。
- *
- * 与工具面板不同，这里是"决策"：停靠只改变承载位置，不改变权限——棋盘仍然禁用，
- * 仍保留 aria-modal 与 Tab 圈定。
- */
-
+/** 只改变桌面卡效提示的位置。权限、提交、开局与移动布局沿用原流程。 */
 /** 需要横向浏览多张卡面的提示（检索、墓地/牌库浏览、展示多张手牌）。 */
 const MULTI_CARD_BROWSE_KINDS = new Set([
   'grave-card', 'search', 'library-search', 'hand-reveal', 'multi-card', 'card-strip',
@@ -20,10 +11,10 @@ export interface PromptDockInput {
   displaysManyCards: boolean
   /** 桌面布局判定（既有判定，不按 UA 推测）。 */
   desktopLayout: boolean
-  /** 锚点列（卡牌详情列）左边缘与可用高度，仅用于对齐抽屉。 */
+  /** 卡牌详情面板实际可见尺寸，不含观战名单和下方工具栏。 */
   hostWidth: number
   hostHeight: number
-  /** 可视区尺寸：抽屉宽度固定 320，空间是否够用由可视区决定。 */
+  /** 可视区尺寸（CSS 像素）。 */
   viewportWidth: number
   viewportHeight: number
   /** 棋盘缩放系数。 */
@@ -32,14 +23,11 @@ export interface PromptDockInput {
 
 export interface PromptDockResult {
   dock: boolean
-  reason: 'docked' | 'not-desktop' | 'multi-card-browse' | 'unknown-kind' | 'viewport-too-narrow' | 'viewport-too-short' | 'scale-invalid'
+  reason: 'docked' | 'not-desktop' | 'multi-card-browse' | 'unknown-kind' | 'viewport-too-narrow' | 'viewport-too-short' | 'scale-invalid' | 'host-unavailable'
 }
 
-/** 决策框需要完整可读，宽度门槛与卡牌详情一致；高度按常见提示内容量取 260。 */
-// 用户裁定（方案 B）：抽屉固定 320 起步，锚定详情列左缘、浮于其上；
-// 是否放得下由可视区决定，而不是详情列宽度（实测详情列只有 136 CSS px）。
-const DRAWER_WIDTH = 320
-const MIN_PROMPT_DOCK_HEIGHT = 420
+const MIN_VIEWPORT_WIDTH = 440
+const MIN_VIEWPORT_HEIGHT = 420
 
 export function resolvePromptDock(input: PromptDockInput): PromptDockResult {
   if (!(input.scale > 0) || !Number.isFinite(input.scale)) return { dock: false, reason: 'scale-invalid' }
@@ -48,8 +36,10 @@ export function resolvePromptDock(input: PromptDockInput): PromptDockResult {
   if (!input.desktopLayout) return { dock: false, reason: 'not-desktop' }
   if (input.displaysManyCards || MULTI_CARD_BROWSE_KINDS.has(input.kind))
     return { dock: false, reason: 'multi-card-browse' }
-  if (input.viewportWidth < DRAWER_WIDTH + 120) return { dock: false, reason: 'viewport-too-narrow' }
-  if (input.viewportHeight < MIN_PROMPT_DOCK_HEIGHT) return { dock: false, reason: 'viewport-too-short' }
+  if (input.viewportWidth < MIN_VIEWPORT_WIDTH) return { dock: false, reason: 'viewport-too-narrow' }
+  if (input.viewportHeight < MIN_VIEWPORT_HEIGHT) return { dock: false, reason: 'viewport-too-short' }
+  if (![input.hostWidth, input.hostHeight].every(n => Number.isFinite(n) && n > 0))
+    return { dock: false, reason: 'host-unavailable' }
   return { dock: true, reason: 'docked' }
 }
 
@@ -64,8 +54,7 @@ export function promptDockPrototypeEnabled(search: string): boolean {
   } catch { return true }
 }
 
-/** 抽屉几何：锚定详情列左缘，宽度 320，高度贴合该列可用高度。 */
-export function promptDrawerRect(host: { left: number; top: number; height: number }, viewportWidth: number) {
-  const width = Math.min(320, Math.max(240, viewportWidth - 120))
-  return { left: Math.round(host.left), top: Math.round(host.top), width, height: Math.round(host.height) }
+/** 同一视口坐标系，保留棋盘缩放产生的亚像素，避免挤到阶段栏。 */
+export function promptDrawerRect({ left, top, width, height }: Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>) {
+  return { left, top, width, height }
 }

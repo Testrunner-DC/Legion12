@@ -105,7 +105,11 @@ const {
 } = useBattleViewportLayout({
   stageSize,
   gmPanelOpen: () => props.gmPanelOpen,
-  afterUpdate: () => window.requestAnimationFrame(updateInspectorFloatRect),
+  afterUpdate: () => window.requestAnimationFrame(() => {
+    updateInspectorFloatRect()
+    // 浮动详情的 transform 在本帧才写入，必须等 Vue 提交后再同步覆盖层。
+    void nextTick(() => promptOverlayRef.value?.measurePromptDock())
+  }),
 })
 const mobileRecordOpen = ref(false)
 const mobileRecordMinimized = ref(false)
@@ -175,6 +179,8 @@ const focusDetailCard = computed<BattleDetailCard | null>(() => {
   }
 })
 const inspectorAnchor = ref<HTMLElement | null>(null)
+const inspectorPanel = ref<HTMLElement | null>(null)
+const promptOverlayRef = ref<InstanceType<typeof PromptOverlay> | null>(null)
 const inspectorFloatStyle = ref<Record<string, string>>({})
 watch(() => props.replayFocusCard, card => {
   if (props.readOnly) focusCard.value = card ?? null
@@ -1787,7 +1793,7 @@ function statusTexts(card: Card) {
               <Teleport :to="landscapeTeleportTarget()" :disabled="!modalInspectorVisible">
                 <div class="board-rail inspector-style-scope">
                   <div class="inspector-stack" data-ui-contract="selected-card-inspector-stack" :style="modalInspectorVisible ? inspectorFloatStyle : undefined" :class="{ 'card-inspector-floating': modalInspectorVisible }">
-                    <section class="grand-panel card-inspector archive-detail" data-ui-contract="selected-card-inspector" :data-inspector-provenance="inspectorProvenance" :class="{ 'horizontal-inspector': inspectorFocusCard && isHorizontalCardType(inspectorFocusCard.cardType), 'card-inspector-auto-face-suppressed': autoInspectorFaceSuppressed }">
+                    <section ref="inspectorPanel" class="grand-panel card-inspector archive-detail" data-ui-contract="selected-card-inspector" :data-inspector-provenance="inspectorProvenance" :class="{ 'horizontal-inspector': inspectorFocusCard && isHorizontalCardType(inspectorFocusCard.cardType), 'card-inspector-auto-face-suppressed': autoInspectorFaceSuppressed }">
                       <i class="corner tl"/><i class="corner tr"/><i class="corner bl"/><i class="corner br"/>
                       <template v-if="inspectorFocusCard && focusDetailCard">
                         <CardDetailContent :card="focusDetailCard" :show-catalog-only="false" />
@@ -2168,6 +2174,7 @@ function statusTexts(card: Card) {
       </div></BattleDockPortal>
       <BattleDockPortal lane="context"><button v-if="mobileLandscapeViewport && boardControlMinimized && (gmPlacement || boardTargetPrompt || boardSlotPrompt || resourceSelectionPrompt)" class="board-control-restore" type="button" :data-tutorial-action="resourceSelectionPrompt ? 'restore-payment' : undefined" :aria-label="gmPlacement ? '恢复 GM 登场位置选择' : minimizedBoardTask" :title="gmPlacement ? '恢复 GM 登场位置选择' : minimizedBoardTask" @click="boardControlMinimized = false">{{ gmPlacement ? '恢复 GM 选择' : minimizedBoardTask }}</button></BattleDockPortal>
       <PromptOverlay v-if="replayPromptOverlayMounted" :game="game" :read-only="readOnly" :suppressed-prompt-id="activeBoardPromptId" :suppressed-prompt-ids="activeBoardPromptIds" :suppress-defense-wait="Boolean(combat)" :mulligan-selected-ids="mulliganIds" :busy="l12State.pendingAction" :inspector-visible="modalInspectorVisible" :mobile-layout="mobileLandscapeViewport" :passive-wait-target="passiveWaitTarget"
+        ref="promptOverlayRef" :dock-host="inspectorPanel" :dock-scale="scale"
         @focus-card="focusCard = $event" @auto-focus-card="promptAutoFocusCard = $event" @mulligan-toggle="toggle(mulliganIds, $event)" @mulligan-confirm="freeCommand('mulligan')" @mulligan-keep-all="keepAllMulligan" @minimized-change="promptMinimized = $event" @response-targets-change="responseTargetIds = $event" />
     </div>
   </div>

@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## DOCK-20261212-INSPECTOR｜卡效提示原位覆盖卡牌详情
+
+- 状态：本地候选前端与测试服沙盒联测，未部署。需求附截图，无原始 matchId。
+- 现象：d4aa9606 固定 320px 抽屉越出详情框。1920 宽屏悬停手牌后正文仅 10px，两个选项中心无法命中。按钮与 Esc 走不同收起路径。
+- 根因：整列含工具栏，全屏避让又在抽屉内部预留空间，浮动详情的缩放晚于窗口回调。直接写入的内联宽高未覆盖所有收起路径。
+- 同型扫描：在 opcgpro-vue/src 与 scripts 检索 promptDrawerRect、dock-left、prompt-minimize、inspector-active。S1/S2 经同一 PromptOverlay 展示的卡效共用该分支。开局、棋盘直接选目标、独立主宰及阵营详情不改。卡效内容检查覆盖 22 文件 196 个生成位置。
+- 改动：GameBoard 将真实详情节点传给 PromptOverlay，在浮动层布局完成后同步矩形。promptDockAdmission 校验尺寸，mobileViewport 样式排除停靠态。来源图使用投影信息，右下角沿用标准最小化，长文独立滚动。
+- 回归：check-prompt-dock-admission.mjs 纳入前端检查。先在旧版复现 6 项失败。最终前端路径 Batch 通过，含停靠 30 项、UI 契约 368 项及两种构建。
+- 验证：A 级，沙盒入场 S02-0502，悬停与场外决策期间的手牌点击未发送命令，发动与 8 张选弃各提交一次。切换回退参数后直接重进曾超时，从沙盒入口恢复，已收到 roomLeft。桌面面板与来源图在有对照的采样中偏差至多 0.1 CSS 像素。见 artifacts/prompt-dock-overlay-20261212/summary.json。长文、选中恢复、隐藏来源、横版图为组件检查。移动仅模拟视口。
+- 回滚：可用 ?dockprompt=0 恢复原浮窗。仅回退本批改动，保留先后手、调度、多卡浏览和提交绑定检查。
+
 ## ANIM-20261211-WAAPI-EASING｜军团登场与卡牌状态 WAAPI 动画因非法缓动值未启动（本地修复、UI 门禁通过）
 
 - 状态：`local_fix_ui_verified`；用户提供的实测测试服版本为 `f2c913e5`，正式服 `0a855de5` 未动；提交级 Release 状态以该提交目录下的验证回执为准。

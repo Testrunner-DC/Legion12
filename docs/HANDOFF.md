@@ -1,5 +1,10 @@
 # 十二军团简短交接
 
+## 2026-12-12 左栏卡效提示（本地改动，未推送、未部署）
+
+- 起点和联测后端为 d4aa9606。本地 dist-testrun 的 GameBoard-BgUrLk8p.js 与 GameBoard-CQnvAM3F.css 已在隔离沙盒实测。见 DOCK-20261212-INSPECTOR 与 artifacts/prompt-dock-overlay-20261212/summary.json。
+- 仅前端路径 Batch 通过。包含文档的检查在既有 52 条登记缺项处停止。保持历史记录和门禁不变，未发布。主宰、阵营、天灾未逐项实测。
+
 ## 状态基线（2026-12-11 收口，覆盖此前"尚未打包"的描述）
 
 - **当前主线**：`f33b0782`（`origin/main`，本地工作树干净、ahead/behind 均为 0）。

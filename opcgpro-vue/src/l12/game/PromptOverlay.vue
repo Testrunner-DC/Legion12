@@ -29,6 +29,8 @@ const props = withDefaults(defineProps<{
   suppressDefenseWait?: boolean
   readOnly?: boolean
   inspectorVisible?: boolean
+  dockHost?: HTMLElement | null
+  dockScale?: number
   mobileLayout?: boolean
   sourceBusy?: boolean
   passiveWaitTarget?: HTMLElement | null
@@ -137,7 +139,7 @@ function onPromptKeydown(event: KeyboardEvent) {
     }
     return
   }
-  handleDialogKeydown(event, panel, () => { minimized.value = true })
+  handleDialogKeydown(event, panel, minimizePrompt)
 }
 const expandButton = ref<HTMLElement | null>(null)
 let focusBeforePrompt: HTMLElement | null = null
@@ -146,14 +148,6 @@ async function minimizePrompt() {
   await nextTick()
   expandButton.value?.focus()
 }
-async function toggleDockCollapse() {
-  if (minimized.value) await expandPrompt()
-  else await minimizePrompt()
-  // 折叠/展开会改变高度策略（折叠态高度交给内容），这里重算一次几何。
-  await nextTick()
-  applyDrawerGeometry()
-}
-
 async function expandPrompt() {
   minimized.value = false
   await nextTick()
@@ -911,66 +905,74 @@ const promptSelectionRange = computed(() => {
 const promptPendingSelection = computed(() => prompt.value
   ? battleActionSelectionStatus(activeSelected.value.length, prompt.value.maxChoose) : '')
 const promptDockPrototype = promptDockPrototypeEnabled(typeof location === 'undefined' ? '' : location.search)
-// 停靠原型：把卡效提示摆到左栏（浮于卡牌详情上层），不搬 DOM，只用固定定位跟随左栏矩形，
-// 避免跨节点 Teleport 在生命周期里拿到空父节点。决策语义不变：仍是模态，棋盘仍禁用。
-const dockRect = ref<{ left: number; top: number; width: number; height: number } | null>(null)
-// 原型期可观测：把判定原因写到 DOM 属性上，便于在真实对局里直接读取（不依赖控制台）。
-const dockReason = ref('not-measured')
-const dockActive = computed(() => promptDockPrototype && Boolean(dockRect.value))
-const dockStyle = computed(() => dockRect.value
-  // 共享样式用 width:100vw!important 压过内联值，因此几何必须以 CSS 变量下发、由 .dock-left 带 !important 取用。
-  ? { '--l12-dock-left': `${dockRect.value.left}px`, '--l12-dock-top': `${dockRect.value.top}px`, '--l12-dock-width': `${dockRect.value.width}px`, '--l12-dock-height': `${dockRect.value.height}px` }
-  : undefined)
-// 接通测量：此前只有定义没有调用，dockRect 恒为 null，停靠永远不会生效（评审指出）。
-// immediate：刷新后提示已处于待决策状态时 watch 收不到变化，必须挂载即测一次。
-watch([prompt, () => visible.value], () => { void nextTick(measurePromptDock) }, { flush: 'post', immediate: true })
-onMounted(() => { void nextTick(measurePromptDock); window.addEventListener('resize', measurePromptDock) })
-onBeforeUnmount(() => { window.removeEventListener('resize', measurePromptDock) })
-
-function applyDrawerGeometry() {
-  const el = document.querySelector('.l12-prompt-overlay') as HTMLElement | null
-  if (!el) return
-  const box = dockRect.value
-  if (!box) {
-    for (const prop of ['width', 'height', 'left', 'top']) el.style.removeProperty(prop)
-    return
+// 卡图仅取当前提示的来源。悬停、预览目标、上一次选择都不能替代来源。
+const dockSource = computed(() => {
+  const p = prompt.value
+  if (!p) return null
+  const id = p.sourceInstanceId || p.data?.sourceInstanceId
+  const source = id ? cardFor(id) : undefined
+  if (source?.hidden) return null
+  const cardId = p.sourceCardId || p.data?.sourceCardId || source?.cardId || (id && p.data?.[`${id}:cardId`])
+  if (!cardId) return null
+  const card = source?.cardId === cardId ? source : undefined
+  const master = props.game.players.find(player => player.master.masterId === cardId)?.master
+  return {
+    cardId,
+    name: card?.name || master?.masterName || p.data?.sourceName || cardId,
+    imageUrl: card?.imageUrl || master?.masterImageUrl,
+    horizontal: isHorizontalCardType(card?.cardType || p.data?.sourceCardType),
   }
-  el.style.setProperty('left', `${box.left}px`, 'important')
-  el.style.setProperty('top', `${box.top}px`, 'important')
-  el.style.setProperty('width', `${box.width}px`, 'important')
-  // 折叠态只保留折叠条：高度交给内容自适应，否则内联 !important 会把空壳撑到满高。
-  if (minimized.value) el.style.removeProperty('height')
-  else el.style.setProperty('height', `${box.height}px`, 'important')
-}
+})
 
+const dockRect = ref<ReturnType<typeof promptDrawerRect> | null>(null)
+const dockReason = ref('not-measured')
+// 收起时完全交还给原有展开条，避免旧宽高残留。
+const dockActive = computed(() => !minimized.value && Boolean(dockRect.value))
+const dockStyle = computed(() => {
+  const box = dockRect.value
+  if (!box) return
+  const scale = props.dockScale || 1
+  // 与 GameBoard 的卡图宽度及详情内边距对齐，按钮和正文仍使用屏幕像素。
+  return {
+    left: `${box.left}px`, top: `${box.top}px`,
+    width: `${box.width}px`, height: `${box.height}px`,
+    '--dock-image-width': `${(dockSource.value?.horizontal ? 250 : 207) * scale}px`,
+    '--dock-inset': `${15 * scale - 1}px`,
+  }
+})
 function measurePromptDock() {
-  if (!promptDockPrototype || typeof document === 'undefined') { dockReason.value = 'prototype-off'; return }
-  const host = document.querySelector('.left-card-column') as HTMLElement | null
-  if (!host) { dockRect.value = null; dockReason.value = 'no-host'; return }
+  const host = props.dockHost
+  dockRect.value = null
+  if (!promptDockPrototype) { dockReason.value = 'prototype-off'; return }
+  if (isPreparation.value || isMulligan.value || isInitiative.value) { dockReason.value = 'opening-form'; return }
+  if (!visible.value || !prompt.value || !host?.isConnected) { dockReason.value = 'no-host'; return }
   const rect = host.getBoundingClientRect()
-  const scale = Number.parseFloat(getComputedStyle(host).getPropertyValue('--l12-board-scale')) || 1
-  // 开局表单（先手/换牌/调度）不属于"卡效驱动"，保持原形态。
-  if (isPreparation.value || isMulligan.value || isInitiative.value) { dockRect.value = null; dockReason.value = 'opening-form'; return }
   const decision = resolvePromptDock({
-    kind: String(prompt.value?.kind ?? ''),
-    displaysManyCards: Boolean(displayedChoices.value?.length > 4),
-    // 移动布局类挂在棋盘根节点，不在 <html>；复用组件已有的 mobileLayout 判定（评审指出）。
+    kind: prompt.value.kind,
+    displaysManyCards: displayedChoices.value.length > 4 || reservePlacementDetailSpace.value
+      || (hasCardChoices.value && primaryChoices.value.length > 1),
     desktopLayout: !props.mobileLayout,
     hostWidth: rect.width,
     hostHeight: rect.height,
     viewportWidth: window.innerWidth,
     viewportHeight: window.innerHeight,
-    scale,
+    scale: props.dockScale ?? 1,
   })
-  // 原型期诊断：把判定输入与结论打到控制台，便于按实测数据定位。
   dockReason.value = decision.reason
-  console.info('[l12-prompt-dock]', decision, { hostW: Math.round(rect.width), hostH: Math.round(rect.height), scale, kind: prompt.value?.kind })
-  // 抽屉几何：锚定详情列左缘，宽度 320 起步（实测详情列 136 CSS px，塞不下决策内容）。
-  dockRect.value = decision.dock ? promptDrawerRect({ left: rect.left, top: rect.top, height: rect.height }, window.innerWidth) : null
-  // 共享样式表里还有更具体的 width/height 规则，变量在部分构建里被压掉；
-  // 这里用内联 !important 直接落值，保证抽屉尺寸确定生效。
-  void nextTick(() => applyDrawerGeometry())
+  if (decision.dock) dockRect.value = promptDrawerRect(rect)
 }
+
+// 观战名单影响可用高度。棋盘缩放只改变 transform，由 GameBoard 的布局回调同步。
+defineExpose({ measurePromptDock })
+watch([prompt, visible, minimized, () => props.mobileLayout, () => props.inspectorVisible, () => props.dockHost],
+  measurePromptDock, { flush: 'post', immediate: true })
+watch(() => props.dockHost, (host, _, cleanup) => {
+  if (!host || !promptDockPrototype || typeof ResizeObserver === 'undefined') return
+  const observer = new ResizeObserver(measurePromptDock)
+  observer.observe(host)
+  cleanup(() => observer.disconnect())
+}, { immediate: true, flush: 'post' })
+onMounted(measurePromptDock)
 const minimizedTask = computed(() => {
   if (!prompt.value) return isMulligan.value
     ? props.mulliganSelectedIds.length ? `调度：已选 ${props.mulliganSelectedIds.length} 张待换` : '调度：未选牌，确认后保留全部'
@@ -1190,12 +1192,6 @@ function kindLabel() {
     <Transition name="initiative-result">
       <div v-if="initiativeResolutionMessage" class="initiative-resolution-message" role="status" aria-live="polite">{{ initiativeResolutionMessage }}</div>
     </Transition>
-    <!-- 停靠框层的折叠入口：不放进提示面板内部，避免破坏“纯二选一框只有两个等大按钮”的既有契约。 -->
-    <button v-if="dockActive && visible" type="button" class="prompt-dock-frame"
-      :style="dockActive && dockRect ? { left: (dockRect.left + dockRect.width - 52) + 'px', top: (dockRect.top - 4) + 'px' } : undefined"
-      :aria-label="minimized ? '展开停靠面板' : '收起停靠面板（决策仍保留）'"
-      :title="minimized ? '展开' : '收起'"
-      @click="toggleDockCollapse()">{{ minimized ? '展开' : '收起' }}</button>
   </Teleport>
   <Teleport :to="mobileLayout && minimized && mobileDock?.context && !passiveWaiting ? mobileDock.context : passiveWaiting && passiveWaitTarget ? passiveWaitTarget : landscapeTeleportTarget()">
     <div v-if="visible" class="l12-prompt-overlay" :data-tutorial-prompt-id="prompt?.promptId" :data-inline-confirm="inlineConfirm ? 'true' : 'false'" :data-tutorial-prompt-kind="prompt?.kind"
@@ -1267,6 +1263,10 @@ function kindLabel() {
           :role-label="setupRoleLabel(setupClockPlayerIndex)" :show-all-acting="isDisasterPreparation" :player-labels="setupRoleLabels" />
         <main class="prompt-choice-body" data-ui-contract="mobile-choice-scroll-body"
           @touchstart.passive="onChoiceBodyTouchStart" @touchmove="onChoiceBodyTouchMove" @touchend="onChoiceBodyTouchEnd" @touchcancel="onChoiceBodyTouchEnd">
+        <div v-if="dockActive && dockSource" class="archive-detail-image prompt-source-image" :class="{ horizontal: dockSource.horizontal }">
+          <CardImage :key="dockSource.cardId" :card-id="dockSource.cardId" :legacy-url="dockSource.imageUrl"
+            :alt="dockSource.name" intent="detail" eager />
+        </div>
         <p v-if="promptSituation && !isInitiative" class="prompt-situation effect-decision-text l12-effect-body">{{ isEffectDecision ? decisionEffectText : promptSituation }}</p>
         <div v-if="!isInitiative" class="prompt-task-context" :data-actor-state="promptActor.state"><span class="prompt-actor">{{ promptActor.label }}</span><span v-if="!isPureEffectDecision && prompt.data?.choiceMode !== 'instant'" class="prompt-selection-range" role="status">{{ promptSelectionRange }} · {{ promptPendingSelection }}</span><span v-else class="prompt-selection-range">{{ promptSelectionRange }}</span></div>
         <p v-if="promptInstruction && !isInitiative" class="prompt-instruction">{{ promptInstruction }}</p>
@@ -1393,8 +1393,8 @@ function kindLabel() {
           </template>
         </section>
         </main>
-                <footer v-if="!isPureEffectDecision" class="prompt-action-footer" data-ui-contract="equal-action-group">
-          <button type="button" class="prompt-minimize prompt-minimize--footer" aria-label="最小化弹框" title="最小化"
+        <footer v-if="!isPureEffectDecision" class="prompt-action-footer" data-ui-contract="equal-action-group">
+          <button v-if="!dockActive" type="button" class="prompt-minimize prompt-minimize--footer" aria-label="最小化弹框" title="最小化"
             :disabled="l12State.pendingAction" @click="minimizePrompt">—</button>
           <template v-if="prompt.data?.choiceMode !== 'optional-add'">
             <button v-for="choice in supplementalChoices" :key="choice" class="prompt-footer-choice"
@@ -1446,6 +1446,10 @@ function kindLabel() {
             </button>
           </template>
         </footer>
+        <div v-if="dockActive" class="prompt-dock-tools">
+          <button type="button" class="prompt-minimize prompt-minimize--footer" aria-label="最小化弹框" title="最小化"
+            :disabled="l12State.pendingAction" @click="minimizePrompt">—</button>
+        </div>
       </section>
 
       <section v-else-if="isMulligan" class="mulligan-stage" role="region" aria-label="起始手牌调度">
@@ -1519,7 +1523,7 @@ function kindLabel() {
 .response-target-select{flex:1;min-width:0;padding:12px;border:0;background:transparent;color:#eee;text-align:left;white-space:pre-wrap;overflow:hidden;overflow-wrap:anywhere}
 @keyframes dice-shake{from{transform:rotate(-9deg) scale(.94)}to{transform:rotate(9deg) scale(1.05)}}@keyframes dice-land{0%{transform:scale(1.35) rotate(18deg)}100%{transform:scale(1) rotate(0)}}
 .l12-prompt-overlay{position:fixed!important;z-index:2147483600!important;inset:0;box-sizing:border-box;display:flex!important;width:100vw;height:100vh;align-items:center!important;justify-content:center!important;padding:18px;background:rgba(2,4,5,.48)!important;backdrop-filter:blur(3px)}
-.l12-prompt-overlay.inspector-active:not(.minimized){--inspector-safe-lane:clamp(118px,19vw,258px);padding-left:var(--inspector-safe-lane)}.l12-prompt-overlay.inspector-active:not(.minimized) .prompt-panel{max-width:calc(100vw - var(--inspector-safe-lane) - 18px)}
+.l12-prompt-overlay.inspector-active:not(.dock-left):not(.minimized){--inspector-safe-lane:clamp(118px,19vw,258px);padding-left:var(--inspector-safe-lane)}.l12-prompt-overlay.inspector-active:not(.dock-left):not(.minimized) .prompt-panel{max-width:calc(100vw - var(--inspector-safe-lane) - 18px)}
 .prompt-panel{position:relative;width:min(760px,calc(100vw - 36px));max-height:calc(100vh - 36px);margin:auto;padding:16px;overflow-x:hidden;overflow-y:auto}
 .prompt-panel header{position:relative;padding-right:44px}.prompt-minimize{position:absolute;right:0;top:0;box-sizing:border-box;width:36px;height:32px;border:1px solid #8b918d;background:#111718;color:#fff;font-size:max(18px,var(--l12-board-copy,13px));line-height:18px}.prompt-minimize:hover{border-color:#70d7df;background:#174e54}
 @media(min-width:761px){.prompt-panel>header{padding-left:44px;padding-right:0}.prompt-panel>header .prompt-minimize{left:0;right:auto}}
@@ -1546,7 +1550,7 @@ function kindLabel() {
 /* The title row is gone (its heading stays for screen readers only), so the panel's
    first row is the prompt body and the minimize sits at the end of the action row. */
 .prompt-choice-panel > header{display:none}
-.prompt-action-footer .prompt-minimize--footer{order:1;position:static!important;inset:auto!important;flex:0 0 auto;box-sizing:border-box;width:44px!important;min-width:44px!important;max-width:44px!important;height:44px!important;min-height:44px!important;max-height:44px!important;margin:0 0 0 auto;padding:0;border:1px solid #4a5552;background:#141a1b;color:#d9d8cf;font-size:17px;font-weight:900;line-height:1}
+:is(.prompt-action-footer,.prompt-dock-tools) .prompt-minimize--footer{order:1;position:static!important;inset:auto!important;flex:0 0 auto;box-sizing:border-box;width:44px!important;min-width:44px!important;max-width:44px!important;height:44px!important;min-height:44px!important;max-height:44px!important;margin:0 0 0 auto;padding:0;border:1px solid #4a5552;background:#141a1b;color:#d9d8cf;font-size:17px;font-weight:900;line-height:1}
 /* The whole card — art, name and state — must fit the dialog without vertical
    scrolling; only sideways scrolling is allowed.  The art is therefore sized from the
    viewport height so the card column always ends above the footer. */
@@ -1575,18 +1579,9 @@ function kindLabel() {
 .all-placement-workspace{display:grid;grid-template-columns:62px minmax(0,1fr) 62px;align-items:center;gap:8px;margin:10px 3px;padding:10px;border:1px solid rgba(238,238,228,.28);background:#090d0e}.all-placement-row{min-width:0;padding:5px}.all-placement-row>:first-child{margin-inline-start:auto}.all-placement-row>:last-child{margin-inline-end:auto}.placement-edge{color:#fff;font-size:max(18px,var(--l12-board-copy,13px));font-weight:900;letter-spacing:.28em;text-align:center;writing-mode:vertical-rl}.top-edge{color:#70d7df}.bottom-edge{color:#d76069}
 .prompt-card-detail{display:grid;min-height:112px;grid-template-columns:130px 1fr;gap:14px;margin:0 3px 10px;padding:10px;border:1px solid rgba(238,238,228,.32);background:#090d0e}.prompt-card-detail>.l12-card-image{width:130px;height:108px;background:#050708}.prompt-card-detail small{color:#70d7df;font-size:var(--l12-board-copy,13px);letter-spacing:.12em}.prompt-card-detail h3{margin:3px 0 5px;color:#fff;font-size:max(16px,var(--l12-board-copy,13px))}.prompt-card-detail dl{display:flex;gap:12px;margin:0}.prompt-card-detail dl div{display:flex;gap:4px}.prompt-card-detail dt{color:#777f7c;font-size:var(--l12-board-copy,13px)}.prompt-card-detail dd{margin:0;color:#fff;font-size:var(--l12-board-copy,13px);font-weight:900}.prompt-card-detail p{max-height:48px;margin:5px 0 0;overflow:auto;color:#c9cdc7;font-size:var(--l12-board-copy,13px);font-weight:800;line-height:1.55;white-space:pre-wrap}
 .prompt-panel footer button.primary{border:2px solid #fff!important;background:#f2eee3!important;color:#090c0d!important}.prompt-panel footer button.primary:disabled{border-color:#646966!important;background:#2a2e2d!important;color:#929792!important}.l12-prompt-overlay.waiting{background:rgba(2,4,5,.3)!important;backdrop-filter:blur(2px)}.waiting-panel{position:relative;width:min(430px,calc(100vw - 32px));padding:25px;text-align:center}.waiting-panel>.prompt-minimize{right:10px;top:10px}.waiting-panel small{color:#73d7de;font-size:var(--l12-board-copy,13px);letter-spacing:.16em}.waiting-panel h2{margin:10px 0;color:#fff;font-size:max(21px,var(--l12-board-copy,13px))}.waiting-panel p{color:#c0c5bf;font-size:var(--l12-board-copy,13px)}.waiting-panel i{display:inline-block;width:7px;height:7px;margin:10px 4px 0;border-radius:50%;background:#70d7df;animation:waiting-pulse 1.2s infinite}.waiting-panel i:nth-of-type(2){animation-delay:.2s}.waiting-panel i:nth-of-type(3){animation-delay:.4s}@keyframes waiting-pulse{0%,70%,100%{opacity:.25;transform:translateY(0)}35%{opacity:1;transform:translateY(-4px)}}
-/* 停靠原型：位置由左栏矩形决定（浮于卡牌详情上层），不再是全屏遮罩；仍是模态决策框。 */
-/* 抽屉：锚定卡牌详情列左缘、浮于详情上层；宽度由内联几何给定，不重排棋盘。 */
-.prompt-dock-frame{position:fixed;z-index:2147483601;box-sizing:border-box;padding:2px 8px;border:1px solid #70d7df;border-radius:6px;background:#0b2226;color:#cdf3f7;font:inherit;font-size:12px;font-weight:900;cursor:pointer}
-.prompt-dock-frame:hover{background:#12454b;color:#fff}
-.l12-prompt-overlay.dock-left.minimized{left:var(--l12-dock-left,0)!important;top:var(--l12-dock-top,0)!important;right:auto!important;bottom:auto!important;width:var(--l12-dock-width,320px)!important;height:auto!important}
-.l12-prompt-overlay.dock-left{align-items:stretch!important;justify-content:flex-start!important;background:transparent!important;backdrop-filter:none!important;box-shadow:0 12px 32px #000000a6;
-  left:var(--l12-dock-left,0)!important;top:var(--l12-dock-top,0)!important;right:auto!important;bottom:auto!important;
-  width:var(--l12-dock-width,320px)!important;height:var(--l12-dock-height,432px)!important}
-.l12-prompt-overlay.dock-left>.prompt-panel{box-sizing:border-box;width:100%;height:100%;max-width:none;max-height:none;margin:0;overflow:auto}
 .l12-prompt-overlay.minimized{z-index:2147483600;inset:auto 16px 66px auto;width:auto;height:auto;padding:0;background:transparent!important;backdrop-filter:none;pointer-events:none}.prompt-minimized-bar{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:6px;pointer-events:auto}.prompt-minimized-bar button{box-sizing:border-box;width:100%;padding:7px 12px;border:1px solid #70d7df;background:#174e54;color:#fff;font-size:var(--l12-board-copy,13px);font-weight:900;box-shadow:0 12px 35px #000}
 @media(max-width:760px){.l12-prompt-overlay.minimized{right:10px;bottom:60px}}
-@media(max-width:520px){.l12-prompt-overlay.inspector-active:not(.minimized){--inspector-safe-lane:92px;padding:8px 8px 8px var(--inspector-safe-lane)}.l12-prompt-overlay.inspector-active:not(.minimized) .prompt-panel{max-width:calc(100vw - var(--inspector-safe-lane) - 8px);padding:10px}}
+@media(max-width:520px){.l12-prompt-overlay.inspector-active:not(.dock-left):not(.minimized){--inspector-safe-lane:92px;padding:8px 8px 8px var(--inspector-safe-lane)}.l12-prompt-overlay.inspector-active:not(.dock-left):not(.minimized) .prompt-panel{max-width:calc(100vw - var(--inspector-safe-lane) - 8px);padding:10px}}
 /* 天灾卡是横版；所有天灾准备、公开、触发与详情场景共用同一比例。 */
 .prompt-card-detail.disaster{grid-template-columns:minmax(220px,320px) 1fr}
 .prompt-card-detail.disaster>.l12-card-image{width:100%;height:auto;aspect-ratio:8/5}
@@ -1698,4 +1693,48 @@ function kindLabel() {
    Keep the full name below a proportionally contained face and the existing 48px actions. */
 :global(html[data-l12-mobile="true"][data-l12-viewport] .l12-prompt-overlay.mobile-safe-overlay .mulligan-card.prompt-card-candidate){height:100%!important;min-height:0!important;max-height:184px!important}
 :global(html[data-l12-mobile="true"][data-l12-viewport] .l12-prompt-overlay.mobile-safe-overlay .mulligan-card .l12-card-image){height:calc(100% - 32px)!important;min-height:0!important;max-height:148px!important;flex:0 1 auto}
+/* 桌面卡效面板独立覆盖详情，底层查看器仍可更新。3100 是浮动详情层。 */
+.l12-prompt-overlay.dock-left {
+  z-index:3101!important;
+  right:auto;bottom:auto;padding:0;overflow:hidden;
+  background:transparent!important;backdrop-filter:none!important;
+  container-type:inline-size;
+}
+.dock-left>.prompt-panel.prompt-choice-panel {
+  box-sizing:border-box;width:100%;height:100%;max-width:100%!important;max-height:100%!important;
+  min-width:0;min-height:0;margin:0;padding:var(--dock-inset);overflow:hidden;
+  background-color:#090c0d;
+}
+.dock-left .prompt-choice-body {
+  min-width:0;overflow-wrap:anywhere;overscroll-behavior:contain;scrollbar-width:thin;
+}
+.dock-left .prompt-situation {text-wrap:pretty}
+.dock-left .prompt-source-image {
+  box-sizing:border-box;width:var(--dock-image-width);max-width:100%;margin:0 auto 10px;
+  overflow:hidden;flex-shrink:0;
+}
+.dock-left .prompt-choices:not(.prompt-card-strip) {
+  display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-height:0;
+  width:100%;max-width:100%;margin:8px 0 0;padding:0;
+}
+.dock-left .prompt-choices:not(.prompt-card-strip)>button,
+.dock-left .prompt-action-footer>button {
+  box-sizing:border-box;flex:1 1 100%;width:100%;min-width:0!important;max-width:100%;
+  height:auto;min-height:48px!important;max-height:none;padding:7px 6px!important;
+  white-space:normal;overflow-wrap:anywhere;
+}
+.dock-left .prompt-panel .prompt-action-footer {
+  flex:0 0 auto;min-height:0;max-height:42%;padding-top:6px;gap:6px;
+  overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
+}
+.prompt-dock-tools {display:flex;flex:none;justify-content:flex-end;padding-top:6px}
+@container (max-width:210px) {
+  .dock-left>.prompt-panel.prompt-choice-panel {--l12-board-copy:13px;--l12-effect-copy:13px}
+  .dock-left .prompt-situation {margin:0;padding:6px;line-height:1.5}
+  .dock-left .prompt-task-context {margin:4px 0}
+  .dock-left .prompt-task-context {gap:4px}
+  .dock-left .prompt-task-context>span {padding:2px 4px}
+  .dock-left .prompt-source-image {margin-bottom:6px}
+  .dock-left .prompt-choices:not(.prompt-card-strip)>button {min-height:44px!important;padding:5px!important}
+}
 </style>
