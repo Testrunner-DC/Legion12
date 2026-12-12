@@ -53,9 +53,15 @@ export function resolvePromptDock(input: PromptDockInput): PromptDockResult {
   return { dock: true, reason: 'docked' }
 }
 
-/** 原型开关：URL 带 ?dockprompt=1。 */
+/**
+ * 停靠开关（用户 2026-12-11 裁定：默认开启）。
+ * 默认停靠；只有显式 ?dockprompt=0 才关闭，便于出问题时一键回退到原浮窗。
+ */
 export function promptDockPrototypeEnabled(search: string): boolean {
-  try { return new URLSearchParams(search).has('dockprompt') } catch { return false }
+  try {
+    const value = new URLSearchParams(search).get('dockprompt')
+    return value !== '0'
+  } catch { return true }
 }
 
 /** 抽屉几何：锚定详情列左缘，宽度 320，高度贴合该列可用高度。 */

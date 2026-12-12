@@ -19,7 +19,9 @@ check('可视区太窄时回退（<440）', resolvePromptDock({ ...base, viewpor
 check('可视区太矮时回退（<420）', resolvePromptDock({ ...base, viewportHeight: 380 }).reason === 'viewport-too-short')
 check('移动布局一律不停靠', resolvePromptDock({ ...base, desktopLayout: false }).reason === 'not-desktop')
 check('scale 非法不崩溃', resolvePromptDock({ ...base, scale: 0 }).reason === 'scale-invalid')
-check('原型开关只认 URL 参数', promptDockPrototypeEnabled('?dockprompt=1') && !promptDockPrototypeEnabled(''))
+check('停靠默认开启（无需参数）', promptDockPrototypeEnabled(''))
+check('?dockprompt=1 仍开启', promptDockPrototypeEnabled('?dockprompt=1'))
+check('?dockprompt=0 才关闭（回退开关）', promptDockPrototypeEnabled('?dockprompt=0') === false)
 
 // 回归：测量函数必须真的被调用（本次两版都只有定义没有调用，构建与纯函数检查都发现不了）。
 const overlaySource = readFileSync(new URL('../src/l12/game/PromptOverlay.vue', import.meta.url), 'utf8')
