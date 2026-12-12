@@ -412,7 +412,7 @@ watch(() => JSON.stringify([
   draggedChoice.value = null
   placementOrder.value = (prompt.value?.validChoices ?? []).filter(id => id !== 'skip')
 }, { immediate: true })
-watch(minimized, value => emit('minimizedChange', value), { immediate: true })
+watch(minimized, value => { emit('minimizedChange', value); void nextTick(() => applyDrawerGeometry()) }, { immediate: true })
 const responseTargetIds = computed(() => {
   if (!visible.value || !prompt.value) return []
   const data = prompt.value.data
@@ -930,7 +930,9 @@ function applyDrawerGeometry() {
   el.style.setProperty('left', `${box.left}px`, 'important')
   el.style.setProperty('top', `${box.top}px`, 'important')
   el.style.setProperty('width', `${box.width}px`, 'important')
-  el.style.setProperty('height', `${box.height}px`, 'important')
+  // 折叠态只保留折叠条：高度交给内容自适应，否则内联 !important 会把空壳撑到满高。
+  if (minimized.value) el.style.removeProperty('height')
+  else el.style.setProperty('height', `${box.height}px`, 'important')
 }
 
 function measurePromptDock() {
