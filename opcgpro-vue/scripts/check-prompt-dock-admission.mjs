@@ -24,6 +24,8 @@ check('原型开关只认 URL 参数', promptDockPrototypeEnabled('?dockprompt=1
 // 回归：测量函数必须真的被调用（本次两版都只有定义没有调用，构建与纯函数检查都发现不了）。
 const overlaySource = readFileSync(new URL('../src/l12/game/PromptOverlay.vue', import.meta.url), 'utf8')
 check('measurePromptDock 必须有调用点（watch 触发）', overlaySource.includes('void nextTick(measurePromptDock)'))
+check('刷新后已存在的提示必须挂载即测（watch immediate）',
+  overlaySource.includes('immediate: true') && overlaySource.includes('void nextTick(measurePromptDock); window.addEventListener'))
 check('窗口尺寸变化必须重测', overlaySource.includes("addEventListener('resize', measurePromptDock)"))
 check('移动判定复用组件的 mobileLayout，不读 <html> 类名',
   overlaySource.includes('desktopLayout: !props.mobileLayout')

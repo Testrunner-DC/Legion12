@@ -913,8 +913,9 @@ const dockStyle = computed(() => dockRect.value
   ? { left: `${dockRect.value.left}px`, top: `${dockRect.value.top}px`, width: `${dockRect.value.width}px`, height: `${dockRect.value.height}px` }
   : undefined)
 // 接通测量：此前只有定义没有调用，dockRect 恒为 null，停靠永远不会生效（评审指出）。
-watch([prompt, () => visible.value], () => { void nextTick(measurePromptDock) }, { flush: 'post' })
-onMounted(() => { window.addEventListener('resize', measurePromptDock) })
+// immediate：刷新后提示已处于待决策状态时 watch 收不到变化，必须挂载即测一次。
+watch([prompt, () => visible.value], () => { void nextTick(measurePromptDock) }, { flush: 'post', immediate: true })
+onMounted(() => { void nextTick(measurePromptDock); window.addEventListener('resize', measurePromptDock) })
 onBeforeUnmount(() => { window.removeEventListener('resize', measurePromptDock) })
 
 function measurePromptDock() {
