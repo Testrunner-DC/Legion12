@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
 import { computed, onMounted, ref } from 'vue'
+import GlobalParticipation from './GlobalParticipation.vue'
 import GlobalRetention from './GlobalRetention.vue'
 import { adminApi, type AdminGlobalAnalyticsDay, type AdminGlobalAnalyticsReport } from '@/l12/platform'
 
@@ -35,32 +36,16 @@ const trendMetrics: Array<{ key: TrendMetricKey; label: string; unit: string }> 
   { key: 'returningUsers', label: '其余活跃', unit: '人' },
   { key: 'pageViews', label: 'PV', unit: '次' },
 ]
-// 参与深度取最后一个有活动记录的日期，留存按各观察日独立选取。
-const insightDay = computed(() => {
-  const days = report.value?.days ?? []
-  for (let index = days.length - 1; index >= 0; index -= 1) if (days[index].dailyActiveUsers > 0) return days[index]
-  return latest.value ?? null
-})
-const insight = computed(() => {
-  const day = insightDay.value
-  if (!day) return null
-  const participants = day.matchParticipants ?? 0
-  const dau = day.dailyActiveUsers || 0
-  return {
-    matchesPerUser: dau > 0 ? day.dailyMatches / dau : null,
-    bystanderRate: dau > 0 ? Math.max(0, dau - participants) * 100 / dau : null,
-    participants,
-    returningShare: (day.newUsers + day.returningUsers) > 0
-      ? day.returningUsers * 100 / (day.newUsers + day.returningUsers) : null,
-    newRegistered: day.newRegisteredUsers ?? 0,
-  }
-})
+function otherShare(day: AdminGlobalAnalyticsDay) {
+  return day.dailyActiveUsers > 0 ? percent(day.returningUsers * 100 / day.dailyActiveUsers) : '—'
+}
 function percent(value?: number | null) {
   return value == null || !Number.isFinite(value) ? '—' : `${value.toFixed(1)}%`
 }
 const selectedMetric = computed(() => trendMetrics.find(metric => metric.key === trendMetric.value)!)
 const trendPoints = computed(() => (report.value?.days ?? []).map(day => {
-  const raw = day[trendMetric.value]
+  // Older reports counted every mode. Never display those values under the new label.
+  const raw = trendMetric.value.endsWith('Matches') && !day.participation ? null : day[trendMetric.value]
   return { date: day.date, value: typeof raw === 'number' && Number.isFinite(raw) ? Math.max(0, raw) : null }
 }))
 const maximum = computed(() => Math.max(0, ...trendPoints.value.map(point => point.value ?? 0)))
@@ -102,7 +87,7 @@ onMounted(load)
 <template>
   <section class="analytics-summary" :class="{ compact }" aria-labelledby="global-summary-title">
     <header>
-      <div><h3 id="global-summary-title">{{ heading }}</h3><span>UTC自然日（北京时间08:00至次日08:00），旧数据口径保持</span><span v-if="report">{{ report.fromDate }} 至 {{ report.toDate }}</span></div>
+      <div><h3 id="global-summary-title">{{ heading }}</h3><span>UTC自然日（北京时间08:00至次日08:00） · 对局仅含排位和赛事</span><span v-if="report">{{ report.fromDate }} 至 {{ report.toDate }}</span></div>
       <form class="filters" @submit.prevent="load">
         <label>开始<input v-model="from" type="date" required/></label>
         <label>结束<input v-model="to" type="date" required/></label>
@@ -113,12 +98,12 @@ onMounted(load)
     <p v-else-if="loading && !report" class="state" role="status">正在读取全局数据…</p>
     <div v-else-if="latest" class="metric-grid">
       <article title="当日有登录活动记录的去重账号"><small>DAU / WAU / MAU</small><b>{{ latest.dailyActiveUsers }} / {{ latest.weeklyActiveUsers }} / {{ latest.monthlyActiveUsers }}</b><span>日 / 近 7 日 / 近 30 日活跃账号</span></article>
-      <article title="以对局结束日计数，仅含正常结束且无错误的对局"><small>日 / 周 / 月对局</small><b>{{ latest.dailyMatches }} / {{ latest.weeklyMatches }} / {{ latest.monthlyMatches }}</b><span>UTC 结束日 · 当日 / 近 7 日 / 近 30 日</span></article>
+      <article><small>排位与赛事 · 场次</small><b v-if="latest.participation">{{ latest.dailyMatches }} / {{ latest.weeklyMatches }} / {{ latest.monthlyMatches }}</b><b v-else>—</b><span>UTC 结束日 · 当日 / 近 7 日 / 近 30 日</span></article>
       <article title="均值只包括已采样分钟的峰值，不是全天时间加权平均，未采样分钟不补零"><small>采样分钟峰值均值 / 最高在线</small><b>{{ number(latest.averageOnline) }} / {{ latest.peakOnline }}</b><span>采样覆盖：{{ sampleCoverage(latest) }}</span><span>峰值时刻：{{ dateTime(latest.peakOnlineAt) }}</span></article>
-      <article title="新增活跃是当日注册且当日有活动的账号；新增注册按当前账号表统计，包括未活跃者，不含已删除账号"><small>新增活跃 / 其余活跃 / PV</small><b>{{ latest.newUsers }} / {{ latest.returningUsers }} / {{ latest.pageViews }}</b><span>新增注册（当前账号表）：{{ number(latest.newRegisteredUsers) }}。其余活跃为日活减新增活跃</span></article>
-      <article v-if="insight" title="人均对局＝当日对局÷日活；零对局占比＝当日活跃但未完成任何对局的玩家比例"><small>代表性指标 · 参与深度</small><b>{{ number(insight.matchesPerUser) }} / {{ percent(insight.bystanderRate) }}</b><span>人均对局 / 零对局占比（{{ insight.participants }} 人打过）</span><span>当日新注册：{{ number(insight.newRegistered) }}；其余活跃占比：{{ percent(insight.returningShare) }}</span></article>
+      <article title="新增活跃是当日注册且当日有活动的账号；新增注册按当前账号表统计，包括未活跃者，不含已删除账号"><small>新增活跃 / 其余活跃 / PV</small><b>{{ latest.newUsers }} / {{ latest.returningUsers }} / {{ latest.pageViews }}</b><span>新增注册（当前账号表）：{{ number(latest.newRegisteredUsers) }} · 其余活跃占比 {{ otherShare(latest) }}</span></article>
     </div>
     <p v-else class="state empty">所选日期没有逐日样本。</p>
+    <GlobalParticipation v-if="report?.days.length" :days="report.days" />
     <GlobalRetention v-if="report" :report="report" />
     <section v-if="report" class="trend-panel">
       <header><div><h4>活跃趋势</h4><span>{{ report.fromDate }} 至 {{ report.toDate }} · 单位：{{ selectedMetric.unit }}</span></div></header>
@@ -137,8 +122,8 @@ onMounted(load)
 </template>
 
 <style scoped>
-.analytics-summary{box-sizing:border-box;display:grid;min-width:0;max-width:100%;gap:12px;padding:16px;border:1px solid #33434d;background:#0e171f;color:#f2f3ef}.analytics-summary>header,.analytics-summary>header>div,.filters,.filters label{min-width:0;max-width:100%}.analytics-summary>header{display:flex;align-items:end;justify-content:space-between;gap:16px}.analytics-summary h3,.analytics-summary h4{margin:0}.analytics-summary header span{display:block;margin-top:5px;color:#819097;font-size:12px}.filters{display:flex;align-items:end;gap:8px}.filters label{display:grid;gap:5px;color:#9aa7ab;font-size:12px;font-weight:900}.filters input,.filters button,.state button{box-sizing:border-box;max-width:100%;min-height:39px;border:1px solid #53636d;background:#071016;color:#fff;padding:8px 10px}.filters button,.state button{color:#ebd47d;font-weight:900}.metric-grid{display:grid;min-width:0;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}.metric-grid article{display:grid;min-width:0;min-height:110px;align-content:end;gap:5px;padding:14px;border:1px solid #33434d;background:#091117}.metric-grid small,.metric-grid span{color:#84949a;font-size:12px}.metric-grid b{font-size:20px;overflow-wrap:anywhere}.state{margin:0;padding:14px;border:1px dashed #40515b;color:#9aa7ab}.state.error{border-style:solid;border-left:3px solid #d1b25c;background:#241c0a;color:#edd584}.state button{min-height:32px;margin-left:8px;padding:5px 9px}.trend-panel{min-width:0;padding-top:4px;border-top:1px solid #2e3d45}.trend-panel>header{padding-top:8px}.metric-switch{display:flex;min-width:0;flex-wrap:wrap;gap:6px;padding:12px 0 2px}.metric-switch button{box-sizing:border-box;min-height:36px;padding:7px 11px;border:1px solid #53636d;background:#071016;color:#aeb9bc;font-weight:900}.metric-switch button.active{border-color:#dfc46e;background:#302710;color:#f2d77f}.metric-switch button:focus-visible{outline:2px solid #64c8ce;outline-offset:1px}.bars{display:flex;height:230px;max-width:100%;align-items:stretch;gap:5px;padding-top:14px;overflow:auto}.bars article{display:grid;flex:1;min-width:38px;height:100%;grid-template-rows:minmax(100px,1fr) auto auto;gap:4px;text-align:center}.bar-track{display:flex;min-height:0;align-items:end;border-bottom:1px solid #40515b;background:linear-gradient(180deg,transparent,#0a1218)}.bars i{display:block;width:100%;background:linear-gradient(#68c7cd,#b89b47)}.bars article[data-zero="true"] .bar-track::after{content:'0';width:100%;padding-bottom:3px;color:#66767d;font-size:10px}.bars article[data-missing="true"] .bar-track::after{content:'缺';width:100%;padding-bottom:3px;color:#a87979;font-size:10px}.bars b{font-size:11px}.bars small{color:#738188;font-size:10px}.compact{padding:14px}.compact .metric-grid article{min-height:96px}.compact .bars{height:200px}
-@media(max-width:1000px){.metric-grid article:last-child:nth-child(odd){grid-column:1/-1}.metric-grid{grid-template-columns:1fr 1fr}.analytics-summary>header{align-items:start;flex-direction:column}.filters{width:100%;flex-wrap:wrap}}
+.analytics-summary{box-sizing:border-box;display:grid;min-width:0;max-width:100%;gap:12px;padding:16px;border:1px solid #33434d;background:#0e171f;color:#f2f3ef}.analytics-summary>header,.analytics-summary>header>div,.filters,.filters label{min-width:0;max-width:100%}.analytics-summary>header{display:flex;align-items:end;justify-content:space-between;gap:16px}.analytics-summary h3,.analytics-summary h4{margin:0}.analytics-summary header span{display:block;margin-top:5px;color:#819097;font-size:12px}.filters{display:flex;align-items:end;gap:8px}.filters label{display:grid;gap:5px;color:#9aa7ab;font-size:12px;font-weight:900}.filters input,.filters button,.state button{box-sizing:border-box;max-width:100%;min-height:39px;border:1px solid #53636d;background:#071016;color:#fff;padding:8px 10px}.filters button,.state button{color:#ebd47d;font-weight:900}.metric-grid{display:grid;min-width:0;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.metric-grid article{display:grid;min-width:0;min-height:110px;align-content:end;gap:5px;padding:14px;border:1px solid #33434d;background:#091117}.metric-grid small,.metric-grid span{color:#84949a;font-size:12px}.metric-grid b{font-size:20px;overflow-wrap:anywhere}.state{margin:0;padding:14px;border:1px dashed #40515b;color:#9aa7ab}.state.error{border-style:solid;border-left:3px solid #d1b25c;background:#241c0a;color:#edd584}.state button{min-height:32px;margin-left:8px;padding:5px 9px}.trend-panel{min-width:0;padding-top:4px;border-top:1px solid #2e3d45}.trend-panel>header{padding-top:8px}.metric-switch{display:flex;min-width:0;flex-wrap:wrap;gap:6px;padding:12px 0 2px}.metric-switch button{box-sizing:border-box;min-height:36px;padding:7px 11px;border:1px solid #53636d;background:#071016;color:#aeb9bc;font-weight:900}.metric-switch button.active{border-color:#dfc46e;background:#302710;color:#f2d77f}.metric-switch button:focus-visible{outline:2px solid #64c8ce;outline-offset:1px}.bars{display:flex;height:230px;max-width:100%;align-items:stretch;gap:5px;padding-top:14px;overflow:auto}.bars article{display:grid;flex:1;min-width:38px;height:100%;grid-template-rows:minmax(100px,1fr) auto auto;gap:4px;text-align:center}.bar-track{display:flex;min-height:0;align-items:end;border-bottom:1px solid #40515b;background:linear-gradient(180deg,transparent,#0a1218)}.bars i{display:block;width:100%;background:linear-gradient(#68c7cd,#b89b47)}.bars article[data-zero="true"] .bar-track::after{content:'0';width:100%;padding-bottom:3px;color:#66767d;font-size:10px}.bars article[data-missing="true"] .bar-track::after{content:'缺';width:100%;padding-bottom:3px;color:#a87979;font-size:10px}.bars b{font-size:11px}.bars small{color:#738188;font-size:10px}.compact{padding:14px}.compact .metric-grid article{min-height:96px}.compact .bars{height:200px}
+@media(max-width:1000px){.metric-grid{grid-template-columns:1fr 1fr}.analytics-summary>header{align-items:start;flex-direction:column}.filters{width:100%;flex-wrap:wrap}}
 @media(max-width:700px){.metric-switch{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.metric-switch button{min-width:0;padding:7px 5px;white-space:normal}.bars{height:200px}}
 @media(max-width:560px){.metric-grid{grid-template-columns:1fr}.filters{display:grid;grid-template-columns:1fr 1fr}.filters label,.filters input{width:100%;min-width:0}.filters button{grid-column:1/-1;width:100%}}
 @media(max-width:430px){.metric-switch{grid-template-columns:repeat(2,minmax(0,1fr))}}

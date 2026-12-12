@@ -347,11 +347,19 @@ export interface AdminMasterAnalyticsReport {
   cards?: AdminCardAnalyticsPage | null
   disasters?: AdminDisasterAnalyticsReport | null
 }
+export interface AdminParticipationCounts {
+  matches: number
+  entries?: number | null
+  accounts?: number | null
+  activeAccounts?: number | null
+  activeEntries?: number | null
+}
 export interface AdminGlobalAnalyticsDay {
+  participation?: { total: AdminParticipationCounts; ranked: AdminParticipationCounts; tournament: AdminParticipationCounts } | null
   date: string; dailyActiveUsers: number; weeklyActiveUsers: number; monthlyActiveUsers: number
   dailyMatches: number; weeklyMatches: number; monthlyMatches: number; averageOnline: number
   peakOnline: number; peakOnlineAt?: string | null; newUsers: number; returningUsers: number; pageViews: number; uniqueVisitors?: number | null
-  matchParticipants?: number; newRegisteredUsers?: number; sampleMinutes?: number
+  matchParticipants?: number | null; newRegisteredUsers?: number; sampleMinutes?: number
 }
 export interface AdminRetentionDay {
   date: string; cohort: number

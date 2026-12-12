@@ -434,6 +434,12 @@ public sealed record L12DisasterSetupSummary(string Coverage, string Status, str
     int? FirstPlayer, string? PublicCardId, IReadOnlyList<L12DisasterSetupCard> Composition,
     IReadOnlyList<L12DisasterSetupDecision> Decisions, string? EffectVersion);
 
+public sealed record L12ParticipationCounts(
+    long Matches, long? Entries, long? Accounts, long? ActiveAccounts, long? ActiveEntries);
+
+public sealed record L12DailyParticipation(
+    L12ParticipationCounts Total, L12ParticipationCounts Ranked, L12ParticipationCounts Tournament);
+
 public sealed record L12GlobalAnalyticsDay(
     string Date,
     long DailyActiveUsers,
@@ -450,8 +456,9 @@ public sealed record L12GlobalAnalyticsDay(
     long PageViews,
     int SampleMinutes = 0,
     long NewRegisteredUsers = 0,
-    long MatchParticipants = 0,
-    long? UniqueVisitors = null);
+    long? MatchParticipants = 0,
+    long? UniqueVisitors = null,
+    L12DailyParticipation? Participation = null);
 
 public sealed record L12GlobalPageView(string Key, string Name, long Views, long? UniqueVisitors = null);
 

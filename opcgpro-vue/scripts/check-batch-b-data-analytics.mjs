@@ -38,6 +38,27 @@ window.masterCalls=[]
 const globalReport=()=>({fromDate:'2026-09-01',toDate:'2026-09-30',days:Array.from({length:30},(_,i)=>({date:'2026-09-'+String(i+1).padStart(2,'0'),dailyActiveUsers:i===0?0:20+i,weeklyActiveUsers:80+i,monthlyActiveUsers:150+i,dailyMatches:12+i,weeklyMatches:90+i,monthlyMatches:300+i,averageOnline:5.2,peakOnline:12,peakOnlineAt:'2026-09-23T12:30:00Z',newUsers:2,returningUsers:18+i,pageViews:200+i*3})),pageVisitMethod:'primary-account-v1',pageViews:[['cards','图鉴',2400,311],['battle','对战',1800,221],['decks','牌库',1200,110],['news','资讯',800,null],['home','主页',600,90],['replays','对局记录',300,85],['other','其他',205,17]].map(([key,name,views,uniqueVisitors])=>({key,name,views,uniqueVisitors}))})
 adminApi.globalAnalytics=async()=>{
   const report=globalReport()
+  if (window.caseName !== 'legacy') {
+    const counts = (matches,entries,accounts,activeAccounts,activeEntries) => ({matches,entries,accounts,activeAccounts,activeEntries})
+    for(const d of report.days) {
+      const n=d.dailyMatches
+      const active = d.dailyActiveUsers > 0
+      d.participation={
+        total:counts(n,2*n,4,active?2:0,active?n:0),
+        ranked:counts(n-2,2*(n-2),3,active?2:0,active?n-2:0),
+        tournament:counts(2,4,2,active?1:0,active?2:0)
+      }
+    }
+    const last=report.days.at(-1)
+    last.dailyActiveUsers=50
+    last.returningUsers=48
+    const previous=report.days.at(-2)
+    previous.participation.total=counts(previous.dailyMatches,null,null,null,null)
+    previous.participation.tournament=counts(2,null,null,null,null)
+    const idle=report.days.at(-3)
+    idle.dailyMatches=0
+    idle.participation={total:counts(0,0,0,0,0),ranked:counts(0,0,0,0,0),tournament:counts(0,0,0,0,0)}
+  }
   report.retentionThrough='2026-09-29'
   const row=(date,cohort,nextDayRetained,day7Retained)=>({
     date:'2026-09-'+date,cohort,nextDayRetained,day7Retained,
@@ -93,6 +114,28 @@ try {
     assert.match(await page.locator('.bars').getAttribute('aria-label'), /PV逐日趋势，单位次/)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 2), false)
     await page.screenshot({ path: path.join(out, 'global-' + width + '.png'), fullPage: true })
+    const participation = page.getByRole('region', { name: '排位与赛事参与度' })
+    assert.deepEqual(await participation.locator('dd').allTextContents(), ['41 / 82','4','4.0%','96.0%','0.82'])
+    assert.equal(await participation.evaluate(el => el.scrollWidth <= el.clientWidth), true)
+    const openGames = participation.getByRole('button',{name:'模式与逐日明细'})
+    await participation.screenshot({path:path.join(out, 'participation-summary-'+width+'.png')})
+    await openGames.click()
+    const games = page.getByRole('dialog',{name:'排位与赛事逐日明细'})
+    const daily = games.locator('tbody tr')
+    assert.match(await daily.nth(1).innerText(), /身份缺失/)
+    assert.match(await daily.nth(2).innerText(), /0\.0%[\s\S]*100\.0%/)
+    assert.match(await daily.last().innerText(), /无日活基数/)
+    await games.getByRole('button',{name:'排位',exact:true}).click()
+    assert.match(await daily.first().innerText(), /39 \/ 78[\s\S]*4\.0%[\s\S]*0\.78/)
+    assert.doesNotMatch(await daily.nth(1).innerText(), /身份缺失/)
+    await games.getByRole('button',{name:'赛事',exact:true}).click()
+    assert.match(await daily.first().innerText(), /2 \/ 4[\s\S]*2\.0%[\s\S]*0\.04/)
+    assert.equal(await games.locator('nav button').count(),3)
+    await games.locator('summary').click()
+    assert.ok(await games.locator('.body').evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth))
+    await games.screenshot({path:path.join(out, 'participation-'+width+'.png')})
+    await page.keyboard.press('Escape')
+    assert.ok(await openGames.evaluate(el => document.activeElement === el))
     const retention = page.getByRole('region', { name: '注册留存与活跃回访' })
     const matrix = retention.getByRole('table', { name: '近期留存与回访' }).locator('td')
     assert.deepEqual(await matrix.allTextContents(), [
@@ -142,7 +185,14 @@ try {
         await visits.getByText(state === 'none' ? /暂无页面访问/ : /暂不展示排名/).waitFor()
         assert.equal(await rows.count(), 0)
         assert.equal(await details.count(), state === 'none' ? 1 : 0)
-        if (state === 'legacy') assert.match(await retention.innerText(), /暂不展示留存率/)
+        if (state === 'legacy') {
+          assert.match(await retention.innerText(), /暂不展示留存率/)
+          assert.match(await participation.innerText(), /缺少模式记录/)
+          assert.ok((await participation.locator('dd').allTextContents()).every(v=>!/[0-9]/.test(v)))
+          await page.getByRole('button',{name:'日对局',exact:true}).click()
+          assert.equal(await page.locator('.bars article[data-missing="true"]').count(), 30)
+          assert.equal(await page.locator('.history .row').nth(1).locator('span').nth(2).innerText(),'—')
+        }
         if (state === 'none') {
           assert.match(await matrix.first().innerText(), /观察中/)
           assert.match(await matrix.last().innerText(), /无基数/)

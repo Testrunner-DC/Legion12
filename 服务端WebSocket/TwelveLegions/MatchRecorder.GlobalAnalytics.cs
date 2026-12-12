@@ -144,17 +144,16 @@ public sealed partial class MatchRecorder
                 set.Add(reader.GetString(1));
             }
 
-        var matchCounts = await ReadDailyLongsAsync(connection, """
-            SELECT substr(ended_utc,1,10),COUNT(*) FROM matches
-            WHERE ended_utc IS NOT NULL AND error IS NULL AND ended_utc >= $from AND ended_utc < $until
-            GROUP BY substr(ended_utc,1,10);
-            """, historyFrom, to.AddDays(1), cancellationToken);
-        // 每自然日的对局参与账号集合：用于「零对局占比」这类代表性指标。
-        var participants = new Dictionary<DateOnly, HashSet<string>>();
+        // The rolling totals and both participation cohorts must use exactly the same matches.
+        var matchCounts = new Dictionary<DateOnly, long>();
+        var participation = new Dictionary<DateOnly, ParticipationDay>();
         command = connection.CreateCommand();
         command.CommandText = """
-            SELECT substr(ended_utc,1,10),account_0,account_1 FROM matches
-            WHERE ended_utc IS NOT NULL AND error IS NULL AND ended_utc >= $from AND ended_utc < $until;
+            -- Bound the read by the UTC window first. A mode-first index scans all historical games.
+            SELECT substr(ended_utc,1,10),mode_id='tournament',account_0,account_1
+            FROM matches INDEXED BY ix_matches_admin_status
+            WHERE mode_id IN ('ranked','tournament') AND error IS NULL
+              AND ended_utc >= $from AND ended_utc < $until;
             """;
         command.Parameters.AddWithValue("$from", historyFrom.ToString("yyyy-MM-dd"));
         command.Parameters.AddWithValue("$until", to.AddDays(1).ToString("yyyy-MM-dd"));
@@ -162,10 +161,12 @@ public sealed partial class MatchRecorder
             while (await reader.ReadAsync(cancellationToken))
             {
                 if (!DateOnly.TryParse(reader.GetString(0), out var day)) continue;
-                if (!participants.TryGetValue(day, out var set))
-                    participants[day] = set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                for (var column = 1; column <= 2; column++)
-                    if (!reader.IsDBNull(column)) { var id = reader.GetString(column).Trim(); if (id.Length > 0) set.Add(id); }
+                matchCounts[day] = matchCounts.GetValueOrDefault(day) + 1;
+                if (day < from) continue; // Only counts are needed for the preceding 29 days.
+                if (!participation.TryGetValue(day, out var counts))
+                    participation[day] = counts = new ParticipationDay(activities.GetValueOrDefault(day));
+                counts.Add(reader.GetBoolean(1), reader.IsDBNull(2) ? null : reader.GetString(2).Trim(),
+                    reader.IsDBNull(3) ? null : reader.GetString(3).Trim());
             }
 
         var (pvCounts, uvCounts, pages) = await ReadGlobalVisitsAsync(connection, from, to, cancellationToken);
@@ -197,14 +198,14 @@ public sealed partial class MatchRecorder
             var newUsers = daily.Count(account => createdByDay.GetValueOrDefault(day)?.Contains(account) == true);
             var samples = online.GetValueOrDefault(day) ?? [];
             var peak = samples.OrderByDescending(sample => sample.Count).ThenBy(sample => sample.At).FirstOrDefault();
-                var dayParticipants = participants.GetValueOrDefault(day)?.Count ?? 0;
+            var participationDay = participation.GetValueOrDefault(day)?.Snapshot() ?? ParticipationDay.Empty;
             days.Add(new L12GlobalAnalyticsDay(day.ToString("yyyy-MM-dd"), daily.Count, weekly.Count, monthly.Count,
-                SumDaily(matchCounts, day.AddDays(-0), day), SumDaily(matchCounts, day.AddDays(-6), day),
+                participationDay.Total.Matches, SumDaily(matchCounts, day.AddDays(-6), day),
                 SumDaily(matchCounts, day.AddDays(-29), day),
                 samples.Count == 0 ? 0 : Math.Round(samples.Average(sample => sample.Count), 2),
                 peak.Count, peak.At, newUsers, Math.Max(0, daily.Count - newUsers), pvCounts.GetValueOrDefault(day),
-                samples.Count, createdByDay.GetValueOrDefault(day)?.Count ?? 0, dayParticipants,
-                uvCounts.TryGetValue(day, out var knownVisitors) ? knownVisitors : null));
+                samples.Count, createdByDay.GetValueOrDefault(day)?.Count ?? 0, participationDay.Total.Accounts,
+                uvCounts.TryGetValue(day, out var knownVisitors) ? knownVisitors : null, participationDay));
         }
         // D+1 and D+7 are exact UTC calendar days. Never coerce an unobserved day
         // to an empty set. Only an observed set with no intersection yields zero.
@@ -342,16 +343,59 @@ public sealed partial class MatchRecorder
         return result;
     }
 
-    private static async Task<Dictionary<DateOnly, long>> ReadDailyLongsAsync(SqliteConnection connection,
-        string sql, DateOnly from, DateOnly until, CancellationToken cancellationToken)
+    private sealed class ParticipationDay(HashSet<string>? active)
     {
-        var command = connection.CreateCommand();
-        command.CommandText = sql;
-        command.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd"));
-        command.Parameters.AddWithValue("$until", until.ToString("yyyy-MM-dd"));
-        var result = new Dictionary<DateOnly, long>();
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        while (await reader.ReadAsync(cancellationToken)) result[DateOnly.Parse(reader.GetString(0))] = reader.GetInt64(1);
-        return result;
+        private const byte Ranked = 1, Tournament = 2;
+        // One entry per account, regardless of how many games or modes it played.
+        private readonly Dictionary<string, byte> _modes = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Counts _total = new(), _ranked = new(), _tournament = new();
+        public static readonly L12DailyParticipation Empty = new ParticipationDay(null).Snapshot();
+
+        public void Add(bool tournament, string? first, string? second)
+        {
+            var mode = tournament ? Tournament : Ranked;
+            var counts = tournament ? _tournament : _ranked;
+            _total.Matches++;
+            counts.Matches++;
+            if (string.IsNullOrEmpty(first) || string.IsNullOrEmpty(second))
+            {
+                // A scrubbed seat makes person-based measures unreliable for this mode and the union.
+                _total.Incomplete = counts.Incomplete = true;
+                return;
+            }
+            AddSeat(first);
+            if (!string.Equals(first, second, StringComparison.OrdinalIgnoreCase)) AddSeat(second);
+
+            void AddSeat(string id)
+            {
+                var seen = _modes.GetValueOrDefault(id);
+                var isActive = active?.Contains(id) == true;
+                _total.Add(seen == 0, isActive);
+                counts.Add((seen & mode) == 0, isActive);
+                _modes[id] = (byte)(seen | mode);
+            }
+        }
+
+        public L12DailyParticipation Snapshot() => new(_total.Snapshot(), _ranked.Snapshot(), _tournament.Snapshot());
+
+        private sealed class Counts
+        {
+            public long Matches;
+            public bool Incomplete;
+            private long _entries, _accounts, _activeAccounts, _activeEntries;
+
+            public void Add(bool firstToday, bool isActive)
+            {
+                _entries++;
+                if (firstToday) _accounts++;
+                if (!isActive) return;
+                _activeEntries++;
+                if (firstToday) _activeAccounts++;
+            }
+
+            public L12ParticipationCounts Snapshot() => Incomplete
+                ? new(Matches, null, null, null, null)
+                : new(Matches, _entries, _accounts, _activeAccounts, _activeEntries);
+        }
     }
 }
