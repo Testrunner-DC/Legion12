@@ -1377,7 +1377,8 @@ function kindLabel() {
           </template>
         </section>
         </main>
-        <footer v-if="!isPureEffectDecision" class="prompt-action-footer" data-ui-contract="equal-action-group">
+        <!-- 停靠态即使没有其它页脚控件，也必须保留最小化入口（用户 2026-12-11 要求停靠弹窗可最小化）。 -->
+        <footer v-if="!isPureEffectDecision || dockActive" class="prompt-action-footer" data-ui-contract="equal-action-group">
           <button type="button" class="prompt-minimize prompt-minimize--footer" aria-label="最小化弹框" title="最小化"
             :disabled="l12State.pendingAction" @click="minimizePrompt">—</button>
           <template v-if="prompt.data?.choiceMode !== 'optional-add'">
@@ -1561,6 +1562,7 @@ function kindLabel() {
 .prompt-panel footer button.primary{border:2px solid #fff!important;background:#f2eee3!important;color:#090c0d!important}.prompt-panel footer button.primary:disabled{border-color:#646966!important;background:#2a2e2d!important;color:#929792!important}.l12-prompt-overlay.waiting{background:rgba(2,4,5,.3)!important;backdrop-filter:blur(2px)}.waiting-panel{position:relative;width:min(430px,calc(100vw - 32px));padding:25px;text-align:center}.waiting-panel>.prompt-minimize{right:10px;top:10px}.waiting-panel small{color:#73d7de;font-size:var(--l12-board-copy,13px);letter-spacing:.16em}.waiting-panel h2{margin:10px 0;color:#fff;font-size:max(21px,var(--l12-board-copy,13px))}.waiting-panel p{color:#c0c5bf;font-size:var(--l12-board-copy,13px)}.waiting-panel i{display:inline-block;width:7px;height:7px;margin:10px 4px 0;border-radius:50%;background:#70d7df;animation:waiting-pulse 1.2s infinite}.waiting-panel i:nth-of-type(2){animation-delay:.2s}.waiting-panel i:nth-of-type(3){animation-delay:.4s}@keyframes waiting-pulse{0%,70%,100%{opacity:.25;transform:translateY(0)}35%{opacity:1;transform:translateY(-4px)}}
 /* 停靠原型：位置由左栏矩形决定（浮于卡牌详情上层），不再是全屏遮罩；仍是模态决策框。 */
 /* 抽屉：锚定卡牌详情列左缘、浮于详情上层；宽度由内联几何给定，不重排棋盘。 */
+.l12-prompt-overlay.dock-left.minimized{left:var(--l12-dock-left,0)!important;top:var(--l12-dock-top,0)!important;right:auto!important;bottom:auto!important;width:var(--l12-dock-width,320px)!important;height:auto!important}
 .l12-prompt-overlay.dock-left{align-items:stretch!important;justify-content:flex-start!important;background:transparent!important;backdrop-filter:none!important;box-shadow:0 12px 32px #000000a6;
   left:var(--l12-dock-left,0)!important;top:var(--l12-dock-top,0)!important;right:auto!important;bottom:auto!important;
   width:var(--l12-dock-width,320px)!important;height:var(--l12-dock-height,432px)!important}
