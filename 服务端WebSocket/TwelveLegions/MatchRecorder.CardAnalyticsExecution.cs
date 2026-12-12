@@ -320,31 +320,27 @@ public sealed partial class MatchRecorder
             => Measure(stage, () => { operation(); return true; });
     }
 
-    // The SQL and limits are the existing admin query's; only this card-detail consumer
-    // uses the isolated connection and native cancellation, not other admin queries.
+    // Keep recent matches isolated from the permission-independent statistics cache.
     private static IReadOnlyList<L12AdminMatchSummary> ReadCardAnalyticsRecentMatches(
-        CardAnalyticsExecution execution, L12AdminMatchQuery query)
+        CardAnalyticsExecution execution, L12CardAnalyticsQuery query, string cardId)
     {
-        var totalWhere = BuildAdminMatchWhere(query with { Cursor = null }, false, out var totalParameters);
-        var pageWhere = BuildAdminMatchWhere(query, true, out var pageParameters);
-        using var count = execution.Connection.CreateCommand();
-        count.CommandText = $"SELECT COUNT(*) FROM matches m WHERE {totalWhere};";
-        AddParameters(count, totalParameters);
-        count.ExecuteScalar();
+        // Permission is checked by the HTTP caller. Reapply exact seat eligibility before LIMIT,
+        // even on a statistics cache hit. Do not cache match identifiers with aggregate statistics.
+        using var transaction = execution.Connection.BeginTransaction(deferred: true);
+        var ids = RecentEligibleMatchIds(execution, transaction, query, cardId);
         execution.Check();
         using var command = execution.Connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = $"""
             {AdminMatchSelect}
-            WHERE {pageWhere}
-            ORDER BY m.started_utc DESC,m.match_id DESC
-            LIMIT $take;
+            WHERE m.match_id IN (SELECT value FROM json_each($ids))
+            ORDER BY m.started_utc DESC,m.match_id DESC;
             """;
-        AddParameters(command, pageParameters);
-        command.Parameters.AddWithValue("$take", query.Limit + 1);
+        command.Parameters.AddWithValue("$ids", System.Text.Json.JsonSerializer.Serialize(ids));
         var items = new List<L12AdminMatchSummary>();
         using (var reader = command.ExecuteReader())
             while (reader.Read()) items.Add(ReadAdminMatchSummary(reader));
-        if (items.Count > query.Limit) items.RemoveAt(items.Count - 1);
+        transaction.Commit();
         return items.Select(SanitizeAnalyticsRecentMatch).ToArray();
     }
 }

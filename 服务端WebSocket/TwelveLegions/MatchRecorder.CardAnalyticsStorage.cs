@@ -70,10 +70,11 @@ public sealed partial class MatchRecorder
                 ON match_card_fact_compactions(details_pruned_utc,compacted_utc,match_id);
             """;
         await command.ExecuteNonQueryAsync();
+        await EnsureColumnAsync(connection, "match_card_fact_compactions", "hand_summary_json", "TEXT");
     }
 
     private static async Task CompactCardFactsForMatchAsync(SqliteConnection connection,
-        SqliteTransaction transaction, string matchId, string compactedUtc)
+        SqliteTransaction transaction, string matchId, string compactedUtc, L12GameEngine? engine = null)
     {
         var clear = connection.CreateCommand();
         clear.Transaction = transaction;
@@ -141,11 +142,11 @@ public sealed partial class MatchRecorder
         mark.Transaction = transaction;
         mark.CommandText = """
             INSERT INTO match_card_fact_compactions(
-                match_id,summary_schema_version,source_fact_count,source_fact_max_id,compacted_utc)
+                match_id,summary_schema_version,source_fact_count,source_fact_max_id,compacted_utc,hand_summary_json)
             SELECT m.match_id,1,
                    (SELECT COUNT(*) FROM match_card_facts f WHERE f.match_id=m.match_id),
                    (SELECT COALESCE(MAX(f.id),0) FROM match_card_facts f WHERE f.match_id=m.match_id),
-                   $utc
+                   $utc,$handSummary
             FROM matches m
             WHERE m.match_id=$match
               AND m.mode_id='ranked' AND m.analytics_version>=2
@@ -158,10 +159,13 @@ public sealed partial class MatchRecorder
                 source_fact_count=excluded.source_fact_count,
                 source_fact_max_id=excluded.source_fact_max_id,
                 compacted_utc=excluded.compacted_utc,
+                hand_summary_json=COALESCE(match_card_fact_compactions.hand_summary_json,excluded.hand_summary_json),
                 details_pruned_utc=NULL;
             """;
         mark.Parameters.AddWithValue("$match", matchId);
         mark.Parameters.AddWithValue("$utc", compactedUtc);
+        var handSummary = engine is null ? null : await BuildHandSummaryAsync(connection, transaction, engine);
+        mark.Parameters.AddWithValue("$handSummary", (object?)handSummary ?? DBNull.Value);
         await mark.ExecuteNonQueryAsync();
     }
 

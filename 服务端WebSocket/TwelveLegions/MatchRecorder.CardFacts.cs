@@ -528,7 +528,7 @@ public sealed partial class MatchRecorder
                 await CompleteRankedMatchAndEnqueueAsync(connection, transaction, engine, rankedSettlement);
                 await FinalizeDisasterCaptureAsync(connection, transaction, engine.State.MatchId);
                 if (!await HasCardFactCompactionAsync(connection, transaction, engine.State.MatchId))
-                    await CompactCardFactsForMatchAsync(connection, transaction, engine.State.MatchId, occurredUtc);
+                    await CompactCardFactsForMatchAsync(connection, transaction, engine.State.MatchId, occurredUtc, engine);
             }
             if (responsePreference is not null)
                 await InsertOrVerifyResponsePreferenceOutboxAsync(connection, transaction, responsePreference);

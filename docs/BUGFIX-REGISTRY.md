@@ -121,6 +121,72 @@
 - 验证：A 级 EngineResultCanBeScoredWithoutChangingTheSavedTournament 走进桌和认输命令，旧榜为 0，候选对手胜率为 1/3。重复 100 次未改变库文件或快照。B 级等胜场样例为 5/12 和 1/2。隔离平台赛事回归 252/252，其中本项 12/12。
 - 回滚：仅移除本批独立模块与测试并更新记录。无迁移或回填。若影响旧榜或产生写库，停止接入。
 
+## ADMIN-20261213-A05｜观察周期和版本覆盖
+
+- 状态：已批准，本地待验收，未同步、未部署。无用户原始 matchId。
+- 现象：选择近 30 天时，实际开局可能只集中在少数日期。混合版本总胜率容易被误当作当前平衡版本结论。
+- 根因：查询条件没有给出合格样本的首末时刻及卡效标识分布，技术构建与平衡等价性缺少映射。
+- 同型扫描：核对排位资格、清单、单卡、主宰总览与附表、禁选下钻、最近对局、读权限、缓存、分页和导出。沿用 A04 与既有日期边界。
+- 改动：MatchRecorder.AnalyticsVersions.cs 从合格临时表按精确标识分组。区分环境和携带，按局去重、另列席位。AnalyticsVersionScope.vue 主区标明覆盖和跨版本状态，抽屉核对各组范围、规则、赛季、构建和卡池，可选单个标识。导出核对版本摘要。不推定平衡版本。
+- 回归：AnalyticsVersionScopeTests、DisasterSetupAnalyticsHttpTests、test-admin-analytics-request-scope、check-batch302-card-analytics、check-batch-b-data-analytics。覆盖同卡池异构建、缺失、多版本、超限、镜像、单卡与主宰范围、无结果、CSV 和窄屏。
+- 验证：A级 synthetic-dsc 真实引擎镜像 1 局 2 份，B 级筛后 14 局 12 版本，携带 2 局 3 份。3,000 局范围准备中位多 22.26 ms，详情多 3,099 B，前端 gzip 多 2,331 B。每局业务持久增量 0 B。专项 31/31，规则 Release 8,889/8,889，平台 Release 3,377/3,377。双环境内存构建、类型、前端 Focused 与浏览器检查通过。后端 Focused、Batch 和架构锁通过，文档检查仍报 52 条既有格式缺项，本批未新增缺项。 未核实线上分布及平衡等价性。
+- 回滚：仅撤回 A05 范围投影、接口字段、两页版本栏、导出及测试，保留 A04、A08 和历史记录。
+
+## ADMIN-20261213-A08｜页面访问先归并再去重和排名
+
+- 状态：已批准，本地待验收，未同步、未部署。站点访问问题不涉及原始 matchId。
+- 现象：多个子路径可能漏计浏览、重复计算账号，匿名或缺失也可能被读成零人。
+- 根因：浏览量按原路径先取前 200，账号数在不同路径分别去重后相加。缺少分组口径标记及分母核对。
+- 同型扫描：核对 SiteShell 上报、匿名及登录访问、路径清洗、按日持久化、全局读权限与审计、逐日全站账号、主页面排行、摘要及失败分支。未改采集、UTC、在线峰值或留存。
+- 改动：MatchRecorder.GlobalAnalytics.cs 在同一读取快照中按主页面先分组，账号在区间内按页面去重。GlobalPageVisits.vue 仅展示前五和其余浏览量，定义和完整列表收进抽屉。缺数不补零，旧口径与不守恒的结果不排名。
+- 回归：GlobalPageVisitTests、check-batch-b-data-analytics。覆盖 199、200、201 条路径及并列、跨日、匿名、别名、多个账号、无访问、迟到、读取失败及 320 像素视口。
+- 验证：B 级 GlobalPageVisitTests.cs:14–61。201 个图鉴子路径计 201 次、1 个账号，与匿名资讯共 401 次。全局 30 日中位多 24.70 ms，进程累计写入多 1,570,006 B，响应多 89 B，前端 gzip 多 1,304 B。每次访问业务持久增量 0 B。专项 31/31，规则 Release 8,889/8,889，平台 Release 3,377/3,377。双环境内存构建、类型、前端 Focused 与浏览器检查通过。后端 Focused、Batch 和架构锁通过，文档检查仍报 52 条既有格式缺项，本批未新增缺项。 未核实历史完整起点、生产并发及瞬时临时文件峰值。
+- 回滚：单独撤回 A08 读查询、接口标记、账号缺失语义、访问组件及其测试，保留原始按日事实和 A05。
+
+## ADMIN-20261213-A04｜结束原因与对局资格对照
+
+- 状态：用户逐项批准 A04，本地实施待验收。无用户原始 matchId，未同步、未部署。
+- 现象：认输和单方超时可以带来有效胜负，原界面无法拆分观察。最近对局查询另走通用搜索，未完整复用禁用账号、处置和精确构筑条件。
+- 根因：原参赛方临时投影只有合格席位，没有已确认结束原因及按局去重的可见总数。通用卡牌搜索不等同于合格携带席位。
+- 同型扫描：检查 L12RankedClock、协议和局、RankedConclusionKind、结算生成与应用、准备捕获、手牌摘要，以及管理端卡牌清单、单卡、主宰、禁选、CSV、缓存及权限路径。保留公共查询、比赛时钟、天梯和历史战绩行为。
+- 改动：MatchRecorder.AnalyticsOutcomes.cs 读取已应用结算，检查身份、哈希、胜者、赛季和结束时间。原因互斥、明确准备中断可交叉，按排除并集筛选。最近对局复用 AnalyticsEligibleSelect，独立权限、脱敏后返回。管理端主区保留样本和排除提示，AnalyticsOutcomes.vue 抽屉对照份数、胜率和原因。低样本不显示对照胜率。
+- 回归：AnalyticsOutcomesTests、DisasterSetupAnalyticsHttpTests、CacheIdentityTests、DisasterScopedAnalyticsTests、check-ui-contracts、test-admin-analytics-request-scope 及 check-batch302-card-analytics。覆盖未知、未应用、错误与冲突载荷、镜像、单方及双方超时、去重、权限、低样本、导出、窄屏与滚动复位。
+- 验证：A级 synthetic-dsc 实际认输及结算确认。B级 23 局受控样本分类对账。3,000 局单卡范围准备中位 23.20 → 69.36 ms，默认响应多 371 B，数据库及 WAL 无增长。专项 23/23，补充权限及结算 4/4，平台 Release 3,337/3,337，规则 Release 8,889/8,889。前端 Focused、类型、双构建、浏览器及架构锁通过。后端 Focused 与 Batch 被既有“猎杀时刻”声明检查阻塞，文档校验另有 52 项历史缺项。 证据见 D:/GPT/Legion12/artifacts/admin-a04-1213。未验证生产分布、并发和瞬时峰值。
+- 回滚：回退 A04 筛选、投影、确认后缓存失效及界面和测试。无数据迁移，不回写历史。分组不守恒、混用口径、权限泄露或超预算时停止发布。
+
+## ADMIN-20261213-A03｜单卡发动与结算的参赛方和事件计数分离
+
+- 状态：用户批准 A03 后本地实现，待验收。无原始个案 matchId，未推送、未部署。
+- 现象：一条部分失效会显示 0 份和 1 次。重复的使用漏斗和结算区容易被读作逐步转化或成功率。
+- 根因：精确存在标记按参赛方去重，事件次数包含全部已知精度。L12CardFactSignals 的 fizzle 也覆盖跳过、放弃及空结算，细分结果不等于确定的目标失效。现有压缩只保留结算汇总的证据等级。
+- 同型扫描：核对发动、触发、响应、宣告、正常结算、被无效、失效和无归属窗口，从 L12CardFactSignals、手牌和堆栈事件到 MatchRecorder 的原始事实、压缩、过期清理及查询。检查列表、低样本详情、完整详情、主宰、CSV 和筛选切换。仅改消费相关指标的单卡详情，清单、导出和采集不变。
+- 改动：MatchRecorder.CardAnalytics.cs 在单卡现有分组内计算仅部分或推断的参赛方份数。MatchRecorder.CardAnalyticsStatistics.cs 和 MatchAnalyticsModels.cs 在 activation 与 settlement 提供可选 participantCoverage。CardEffectEvidence.vue 合并重复指标，明细按份数、次数、结果分表。不计算成功率。
+- 回归：MatchAnalyticsTests.PlayedTacticProducesEffectEvidenceOnlyForTheActingSeat、EffectEvidenceSeparatesSeatsFromEventsAndSurvivesDetailPruning、check-batch302-card-analytics.mjs 和 check-ui-contracts.mjs。旧契约依赖已取消的漏斗文案，改为校验新组件接入、分组守恒、事件隔离并保留基线与因果边界检查。
+- 验证：A 级合成排位 effect-real-command 经先后手、调度、换回合、实际打出 S01-0008、响应及正式结束。B 级镜像与混合覆盖夹具验证清理前后一致。详情增 156 B，数据库及临时页采样无增量。专项 34/34。Release 规则 8,889/8,889、平台 3,304/3,304。前端 Focused、类型检查、正式和测试模式内存构建、320 和 390 像素窄屏及桌面交互通过。核对仅有部分记录、旧响应、分组矛盾、筛选变化、关闭后焦点、抽屉不发请求和 CSV。后端 Focused 及综合 Batch 仍受原有“猎杀时刻”声明检查阻断，历史文档校验原有 52 条缺项未修。
+- 回滚：回退 A03 的详情聚合、可选接口字段、单卡组件及配套契约。无需修改业务库。出现分组不守恒、无证据补零或无可靠分母显示成功率时禁止上线。
+
+## ADMIN-20261213-A02｜起手直入、调度与整局入手证据
+
+- 状态：用户批准 A02 后本地实现，待验收。无原始个案 matchId。未推送、未部署。
+- 现象：A01 下雷神起手直入后换出，100 局只认出 3 份上手，普通检索仅靠原始事实时也会随明细清理失去依据。历史样本无法证明整局未上手。
+- 根因：两处起手直入及两处非堆栈回手直接改动手牌，调度补牌缺少换出实例关联，原压缩只存抽取和使用等数据，无法逐份核对原构筑卡。
+- 同型扫描：沿用 ADMIN-20261213-A01 全池 324 条、159 条候选。核对 L12LibraryOps.Draw、L12PromptsAndSetup、L12AuthorityEvents、L12GameEngine 和 GM 手动移牌。S02-0305 缩减起手、S02-03M1 直入 S02-0301 及通常起手走同一核验。GM 路径不计为排位证据。两处赛果写入、恢复、后台压缩与到期清理均检查。
+- 改动：复用 draw 与 search-or-hand-add。MatchRecorder.HandEvidence 在结束事务内按零号检查点、主牌、命令和信号核对原始实例，以 v1 摘要记录来源及显式未上手证明。仅完整起点的新排位使用 analytics_version=3。详情提供按来源的参赛方份数。清单、主宰、详情与 CSV 复用四组，来源进入口径抽屉。
+- 回归：HandAnalyticsEvidenceTests、MatchAnalyticsTests.HandEvidenceUsesRealOpeningAndMulliganCommands、SequentialCardOperationTests、DisasterContinuousRuleLifecycleProfileTests，以及后台单卡、排位和主宰浏览器回归。
+- 验证：A 级合成正式命令 hand-recover、hand-ring 和 hand-search，检索预置场面后走真实命令。B 级回手、同名生成及损坏夹具。100 局 100 份确认上手，压实留存多 56 KiB。首次全量运行发现 6 项反射调用依赖原三参数 Draw。恢复入口后 Debug 与 Release 相关回归各 69/69，最终 Debug 全量规则 8,887/8,887。平台 Release 3,284/3,284，平台用例在恢复内部入口前构建。前端 Focused、类型、双模式内存构建和单卡、主宰、排位浏览器交互通过。后端 Focused 和综合 Batch 仍停在原有“猎杀时刻”声明检查，登记格式原有 52 条缺项未改。 证据见 ADMIN-1212。
+- 回滚：退回 A01 采集及查询，保留新列和既存摘要。已验证旧程序读取。缺事件仍生成对照、生成牌污染原件、清理改变新局分组或调度影响对局时禁止上线。
+
+## ADMIN-20261213-A01｜单卡上手统计不再把缺记录当作未上手
+
+- 状态：用户批准 A01 后本地实现，待验收。无原始个案 matchId，不对线上个案下结论。未推送、未部署。
+- 现象：携带但未记录抽卡、准备中断、特殊取得可能进入未上手分母。列表 CSV 又把已计算的分组标成未加载。
+- 根因：列表和详情都将缺少推断及部分抽卡事件等同整局覆盖。用原始抽卡样本作上手胜率分母，分子另有过滤。摘要只留抽卡等统计，不能证明所有入手均被采集。详见 docs/CARD-ANALYTICS-METRICS.md。
+- 同型扫描：在服务端 Data/cards.s1、s2、st.json 共 324 条上检索“手牌|抽取|抽卡|抽[一二三四五六七八九0-9]”命中 159 条候选，起始手牌相关为 S02-0305 与 S02-03M1，后者直接取得 S02-0301。检查 L12LibraryOps.Draw、Hand.Add/Insert、AddCardToHandByEffect 及事实、摘要、剪枝链路。全卡号共用查询，不针对雷神之锤特判，未改任何卡效。
+- 改动：MatchRecorder.CardAnalytics.cs 共用开打证据、入手和四组聚合。MatchAnalyticsModels 与 platform.ts 增加可判定、未知和未开打计数。单卡、主宰和 CSV 复用 cardHandMetrics，CardHandScope 收纳口径。无新持久化。
+- 回归：MatchAnalyticsTests 的 HandEvidenceUsesRealOpeningAndMulliganCommands 和 HandEvidenceSeparatesDrawAndSearchFromPlayOnlyAcrossMirrors，浏览器 check-batch302-card-analytics、check-ranked-analytics-dashboard、check-batch-b-data-analytics。
+- 验证：A 级真实命令 a01-opening、a01-interrupted。合成补测镜像、混合事实、重复抽卡、打出、明细压缩与清理。规则 8,875/8,875，平台 3,272/3,272。前端契约、类型、两种内存构建与窄屏交互通过。500 局测试数据库零增长，临时表采样多 16 KiB。原“猎杀时刻”声明检查与历史登记格式阻断全量门禁，详见 ADMIN-1212 台账。
+- 回滚：仅回退本批统计、展示和配套口径。保持旧库和历史记录，无数据回写。若未知进入对照组或胜率差在证据不足时仍给出方向，禁止上线。
+
 ## DOCK-20261212-INSPECTOR｜卡效提示原位覆盖卡牌详情
 
 - 状态：本地候选前端与测试服沙盒联测，未部署。需求附截图，无原始 matchId。

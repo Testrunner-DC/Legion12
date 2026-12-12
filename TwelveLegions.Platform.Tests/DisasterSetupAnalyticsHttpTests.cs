@@ -62,6 +62,61 @@ public sealed class DisasterSetupAnalyticsHttpTests
             }
             using (var denied = await http.Get($"/api/admin/matches/{f.Game.State.MatchId}", analytics.Token))
                 Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+            // This recorded game has no applied settlement. Default includes the result with an
+            // unknown reason. The same exclusions must reach each protected consumer.
+            var cardId = Uri.EscapeDataString(f.Catalog.DeckAt(0).CardIds.First());
+            var cardUri = "/api/admin/analytics/cards/" + cardId + "?minimumSample=1&effectVersion=all";
+            using (var detail = await http.Get(cardUri + "&excludeOutcomes=surrender", analytics.Token))
+            {
+                detail.EnsureSuccessStatusCode();
+                var text = await detail.Content.ReadAsStringAsync();
+                using var doc = JsonDocument.Parse(text);
+                var outcomes = doc.RootElement.GetProperty("outcomes");
+                Assert.Equal("surrender", outcomes.GetProperty("excluded").GetString());
+                Assert.Equal(1, outcomes.GetProperty("reasons").GetProperty("unknown").GetInt32());
+                Assert.Empty(doc.RootElement.GetProperty("recentMatches").EnumerateArray());
+                Assert.DoesNotContain(f.Game.State.MatchId, text);
+                Assert.DoesNotContain("synthetic-account", text);
+                Assert.DoesNotContain("fingerprint", text, StringComparison.OrdinalIgnoreCase);
+            }
+            var exact = Uri.EscapeDataString(f.Game.AnalyticsEffectVersion);
+            var exactUri = cardUri.Replace("effectVersion=all", "effectVersion=" + exact, StringComparison.Ordinal);
+            using (var detail = await http.Get(exactUri, analytics.Token))
+            {
+                detail.EnsureSuccessStatusCode();
+                using var doc = JsonDocument.Parse(await detail.Content.ReadAsStringAsync());
+                var versions = doc.RootElement.GetProperty("versionScope");
+                Assert.Equal(f.Game.AnalyticsEffectVersion, versions.GetProperty("appliedEffectVersion").GetString());
+                Assert.Equal(1, versions.GetProperty("carrying").GetProperty("matches").GetInt32());
+                Assert.Empty(doc.RootElement.GetProperty("recentMatches").EnumerateArray());
+            }
+            using (var missing = await http.Get(uri.Replace("effectVersion=all", "effectVersion=missing"), analytics.Token))
+            {
+                missing.EnsureSuccessStatusCode();
+                using var doc = JsonDocument.Parse(await missing.Content.ReadAsStringAsync());
+                var scope = doc.RootElement.GetProperty("cards").GetProperty("summary").GetProperty("versionScope");
+                Assert.Equal(0, scope.GetProperty("environment").GetProperty("versions").GetInt32());
+                Assert.Empty(scope.GetProperty("groups").EnumerateArray());
+            }
+            using (var master = await http.Get(uri + "&excludeOutcomes=unknown", analytics.Token))
+            {
+                master.EnsureSuccessStatusCode();
+                using var doc = JsonDocument.Parse(await master.Content.ReadAsStringAsync());
+                Assert.Equal(0, doc.RootElement.GetProperty("outcomes").GetProperty("selected").GetInt32());
+                Assert.Empty(doc.RootElement.GetProperty("items").EnumerateArray());
+                Assert.Equal(0, doc.RootElement.GetProperty("cards").GetProperty("summary")
+                    .GetProperty("eligibleMatches").GetInt32());
+            }
+            using (var list = await http.Get("/api/admin/analytics/cards?effectVersion=all&excludeOutcomes=unknown", analytics.Token))
+            {
+                list.EnsureSuccessStatusCode();
+                using var doc = JsonDocument.Parse(await list.Content.ReadAsStringAsync());
+                Assert.Equal(0, doc.RootElement.GetProperty("summary").GetProperty("eligibleMatches").GetInt32());
+            }
+            using (var empty = await http.Get(cardUri + "&excludeOutcomes=unknown", http.AdminToken))
+                Assert.Equal(HttpStatusCode.NotFound, empty.StatusCode);
+            using (var badFilter = await http.Get(uri + "&excludeOutcomes=early", analytics.Token))
+                Assert.Equal(HttpStatusCode.BadRequest, badFilter.StatusCode);
             using (var invalid = await http.Get(uri + "&disasterOrigin=bad", http.AdminToken))
                 Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
         }

@@ -164,14 +164,7 @@ public sealed partial class MatchRecorder
                     if (!reader.IsDBNull(column)) { var id = reader.GetString(column).Trim(); if (id.Length > 0) set.Add(id); }
             }
 
-        var pvCounts = await ReadDailyLongsAsync(connection, """
-            SELECT activity_day,SUM(views) FROM analytics_page_views
-            WHERE activity_day >= $from AND activity_day < $until GROUP BY activity_day;
-            """, historyFrom, to.AddDays(1), cancellationToken);
-        var uvCounts = await ReadDailyLongsAsync(connection, """
-            SELECT activity_day,COUNT(DISTINCT account_id) FROM analytics_page_visitors
-            WHERE activity_day >= $from AND activity_day < $until GROUP BY activity_day;
-            """, historyFrom, to.AddDays(1), cancellationToken);
+        var (pvCounts, uvCounts, pages) = await ReadGlobalVisitsAsync(connection, from, to, cancellationToken);
         var online = new Dictionary<DateOnly, List<(int Count, string At)>>();
         command = connection.CreateCommand();
         command.CommandText = """
@@ -207,43 +200,8 @@ public sealed partial class MatchRecorder
                 samples.Count == 0 ? 0 : Math.Round(samples.Average(sample => sample.Count), 2),
                 peak.Count, peak.At, newUsers, Math.Max(0, daily.Count - newUsers), pvCounts.GetValueOrDefault(day),
                 samples.Count, createdByDay.GetValueOrDefault(day)?.Count ?? 0, dayParticipants,
-                uvCounts.GetValueOrDefault(day)));
+                uvCounts.TryGetValue(day, out var knownVisitors) ? knownVisitors : null));
         }
-        command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT path,SUM(views) FROM analytics_page_views
-            WHERE activity_day >= $from AND activity_day <= $to
-            GROUP BY path ORDER BY SUM(views) DESC,path LIMIT 200;
-            """;
-        command.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd"));
-        command.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd"));
-        // 子页面浏览量归并到「主要页面」，玩家看到的是页面名称而不是地址。
-        var pageTotals = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
-        await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
-            while (await reader.ReadAsync(cancellationToken))
-            {
-                var key = PrimaryPageKey(reader.GetString(0));
-                pageTotals[key] = pageTotals.GetValueOrDefault(key) + reader.GetInt64(1);
-            }
-        command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT path,COUNT(DISTINCT account_id) FROM analytics_page_visitors
-            WHERE activity_day >= $from AND activity_day <= $to
-            GROUP BY path;
-            """;
-        command.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd"));
-        command.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd"));
-        var pageVisitors = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
-        await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
-            while (await reader.ReadAsync(cancellationToken))
-            {
-                var key = PrimaryPageKey(reader.GetString(0));
-                // 同一号同一天可能落到同一主页面下的多个子路径，合并后仍按主页面去重。
-                pageVisitors[key] = pageVisitors.GetValueOrDefault(key) + reader.GetInt64(1);
-            }
-        var pages = pageTotals.OrderByDescending(pair => pair.Value).ThenBy(pair => pair.Key, StringComparer.Ordinal)
-            .Select(pair => new L12GlobalPageView(pair.Key, PrimaryPageName(pair.Key), pair.Value,
-                pageVisitors.GetValueOrDefault(pair.Key))).ToList();
         // 留存：基于逐日活跃账号集合，次日与 7 日两个窗口；缺未来日期的自然为 0。
         var retention = new List<L12GlobalRetentionDay>();
         for (var day = from; day <= to; day = day.AddDays(1))
@@ -259,29 +217,78 @@ public sealed partial class MatchRecorder
                 cohort.Count == 0 ? 0 : Math.Round(day7Retained * 100d / cohort.Count, 1)));
         }
         return new(from.ToString("yyyy-MM-dd"), to.ToString("yyyy-MM-dd"), days, pages, "UTC", retention,
-            "页面访问量是「页面切换次数」，不代表人数；路径已移除查询参数。");
+            "浏览次数包含匿名访问。账号数按主页面在所选时段内去重，仅统计有账号记录的访问。", "primary-account-v1");
     }
 
-    /// <summary>把路径归并到主要页面键：子页面计入所属主页面。</summary>
-    private static string PrimaryPageKey(string path)
+    // Paths have already had query and fragment stripped at ingestion. Use the same
+    // mapping for both metrics before aggregating, including historical path aliases.
+    private const string PrimaryPageSql = """
+        CASE lower(substr(route,1,instr(route||'/','/')-1))
+            WHEN '' THEN 'home' WHEN 'news' THEN 'news' WHEN 'cards' THEN 'cards'
+            WHEN 'decks' THEN 'decks' WHEN 'rules' THEN 'rules' WHEN 'admin' THEN 'admin'
+            WHEN 'battle' THEN 'battle' WHEN 'game' THEN 'battle' WHEN 'rooms' THEN 'battle'
+            WHEN 'tournament' THEN 'tournaments' WHEN 'tournaments' THEN 'tournaments'
+            WHEN 'replays' THEN 'replays' WHEN 'replay' THEN 'replays'
+            WHEN 'me' THEN 'account' WHEN 'profile' THEN 'account' WHEN 'accounts' THEN 'account'
+            ELSE 'other' END
+        """;
+
+    private static async Task<(Dictionary<DateOnly, long> Views, Dictionary<DateOnly, long> Visitors,
+        IReadOnlyList<L12GlobalPageView> Pages)> ReadGlobalVisitsAsync(SqliteConnection connection,
+        DateOnly from, DateOnly to, CancellationToken cancellationToken)
     {
-        var value = (path ?? string.Empty).Trim();
-        if (value.Length == 0 || value == "/") return "home";
-        var segment = value.TrimStart('/').Split('/', '?', '#')[0].ToLowerInvariant();
-        return segment switch
-        {
-            "" => "home",
-            "news" => "news",
-            "cards" => "cards",
-            "decks" => "decks",
-            "battle" or "game" or "rooms" => "battle",
-            "tournaments" or "tournament" => "tournaments",
-            "replays" or "replay" => "replays",
-            "me" or "profile" or "accounts" => "account",
-            "rules" => "rules",
-            "admin" => "admin",
-            _ => "other",
-        };
+        // Use one read snapshot so visits arriving during a refresh cannot change the denominator.
+        using var tx = connection.BeginTransaction(deferred: true);
+        using var command = connection.CreateCommand();
+        command.Transaction = tx;
+        command.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd"));
+        command.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd"));
+        var views = new Dictionary<DateOnly, long>();
+        var visitors = new Dictionary<DateOnly, long>();
+        var totals = new Dictionary<string, long>(StringComparer.Ordinal);
+        var byPage = new Dictionary<string, long>(StringComparer.Ordinal);
+        command.CommandText = $"""
+            WITH paths AS (
+                SELECT activity_day,views,ltrim(trim(path),'/') AS route FROM analytics_page_views
+                WHERE activity_day BETWEEN $from AND $to)
+            SELECT activity_day,{PrimaryPageSql} AS page,SUM(views)
+            FROM paths GROUP BY activity_day,page;
+            """;
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                var day = DateOnly.ParseExact(reader.GetString(0), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+                var key = reader.GetString(1);
+                var count = reader.GetInt64(2);
+                views[day] = views.GetValueOrDefault(day) + count;
+                totals[key] = totals.GetValueOrDefault(key) + count;
+            }
+
+        command.CommandText = """
+            SELECT activity_day,COUNT(DISTINCT account_id) FROM analytics_page_visitors
+            WHERE activity_day BETWEEN $from AND $to GROUP BY activity_day;
+            """;
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+            while (await reader.ReadAsync(cancellationToken))
+                visitors[DateOnly.ParseExact(reader.GetString(0), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)]
+                    = reader.GetInt64(1);
+
+        command.CommandText = $"""
+            WITH paths AS (
+                SELECT account_id,ltrim(trim(path),'/') AS route FROM analytics_page_visitors
+                WHERE activity_day BETWEEN $from AND $to)
+            SELECT {PrimaryPageSql} AS page,COUNT(DISTINCT account_id)
+            FROM paths GROUP BY page;
+            """;
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+            while (await reader.ReadAsync(cancellationToken))
+                byPage[reader.GetString(0)] = reader.GetInt64(1);
+        tx.Commit();
+        // No historical coverage watermark exists. Absence can mean anonymous-only or missing data.
+        var pages = totals.OrderByDescending(pair => pair.Value).ThenBy(pair => pair.Key, StringComparer.Ordinal)
+            .Select(pair => new L12GlobalPageView(pair.Key, PrimaryPageName(pair.Key), pair.Value,
+                byPage.TryGetValue(pair.Key, out var known) ? known : null)).ToArray();
+        return (views, visitors, pages);
     }
 
     private static string PrimaryPageName(string key) => key switch

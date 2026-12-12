@@ -18,13 +18,38 @@ import MasterPanel from '/src/l12/site/AdminMasterAnalyticsPanel.vue'
 import { adminApi } from '/src/l12/platform.ts'
 import '/src/style.css'
 const coverage={schemaVersion:1,supportedKinds:[],exactFacts:100,inferredFacts:0,partialFacts:0,exactDeckSnapshots:80,inferredDeckSnapshots:0,privateDuringActiveMatch:false,metrics:[],limitations:[]}
-const card={cardId:'S01-0101',sampleSize:80,eligibleSampleSize:120,includedMatches:40,averageQuantity:2,inclusionRate:.66,wins:48,winRate:.6,winRateConfidence:{low:.49,high:.70},exactDrawCoverageSamples:80,gihSamples:40,gihWins:26,gihWinRate:.65,gihWinRateConfidence:{low:.49,high:.78},gnsSamples:40,gnsWins:18,gnsWinRate:.45,gnsWinRateConfidence:{low:.31,high:.60},inHandWinRateDelta:.2,inHandWinRateDeltaConfidence:{low:.01,high:.38},drawnMatches:40,playedMatches:30,drawnSamples:40,playedSamples:30,activatedSamples:20,settledSamples:20,resolvedSamples:18,negatedSamples:1,fizzledSamples:1,activatedCount:20,resolvedCount:18,negatedCount:1,fizzledCount:1,coverage}
-adminApi.globalAnalytics=async()=>({fromDate:'2026-08-25',toDate:'2026-09-23',days:Array.from({length:30},(_,i)=>({date:'2026-09-'+String(i+1).padStart(2,'0'),dailyActiveUsers:i===0?0:20+i,weeklyActiveUsers:80+i,monthlyActiveUsers:150+i,dailyMatches:12+i,weeklyMatches:90+i,monthlyMatches:300+i,averageOnline:5.2,peakOnline:12,peakOnlineAt:'2026-09-23T12:30:00Z',newUsers:2,returningUsers:18+i,pageViews:200+i*3})),pageViews:[{path:'/cards',views:900},{path:'/battle',views:700},{path:'/decks',views:500}]})
-adminApi.masterAnalytics=async query=>({items:[{masterId:'S01-0001',participantSamples:120,distinctMatches:60,distinctDecks:8,usageRate:.55,deckShare:.5,wins:68,winRate:.567,winRateConfidence:{low:.48,high:.65},averageDurationSeconds:510,firstSamples:60,firstWinRate:.58,secondSamples:60,secondWinRate:.55},{masterId:'S01-0002',participantSamples:98,distinctMatches:49,distinctDecks:6,usageRate:.45,deckShare:.5,wins:47,winRate:.48,winRateConfidence:{low:.38,high:.58},averageDurationSeconds:470,firstSamples:49,firstWinRate:.51,secondSamples:49,secondWinRate:.45}],matchups:[{masterId:'S01-0001',opponentMasterId:'S01-0002',samples:60,wins:34,winRate:.567},{masterId:'S01-0002',opponentMasterId:'S01-0001',samples:60,wins:26,winRate:.433}],trend:query.masterId?Array.from({length:14},(_,i)=>({date:'2026-09-'+String(i+1).padStart(2,'0'),samples:30+i,wins:17+i,winRate:(17+i)/(30+i)})):[],selectedMasterId:query.masterId||null,popularDecks:query.masterId?[{signature:'qa',samples:42,wins:25,winRate:.595,cards:[{cardId:'S01-0101',quantity:3,section:'main'},{cardId:'S01-0102',quantity:2,section:'main'}]}]:[],cards:query.masterId?{items:[card],total:1,page:1,pageSize:20,summary:{eligibleMatches:60,sampleSize:120,coverage}}:null})
+const card={cardId:'S01-0101',sampleSize:80,eligibleSampleSize:120,includedMatches:40,averageQuantity:2,inclusionRate:.66,wins:48,winRate:.6,winRateConfidence:{low:.49,high:.70},handCoverageSamples:80,unknownHandSamples:0,notStartedSamples:0,exactDrawCoverageSamples:80,gihSamples:40,gihWins:26,gihWinRate:.65,gihWinRateConfidence:{low:.49,high:.78},gnsSamples:40,gnsWins:18,gnsWinRate:.45,gnsWinRateConfidence:{low:.31,high:.60},inHandWinRateDelta:.2,inHandWinRateDeltaConfidence:{low:.01,high:.38},drawnMatches:40,playedMatches:30,drawnSamples:40,playedSamples:30,activatedSamples:20,settledSamples:20,resolvedSamples:18,negatedSamples:1,fizzledSamples:1,activatedCount:20,resolvedCount:18,negatedCount:1,fizzledCount:1,coverage}
+const currentBuild='l12-engine/2026.12.13+local/1234567890abcdef12345678'
+function versions(q,card=false,matches=100,samples=100) {
+  const all=q.effectVersion==='all'
+  const chosen=all?null:q.effectVersion==='current'?currentBuild:q.effectVersion
+  const span={versions:all?2:1,firstUtc:'2026-09-02T10:15:00Z',lastUtc:'2026-09-06T12:30:00Z'}
+  const environment={...span,matches,samples}
+  const carrying=card?{...span,matches:40,samples:49,firstUtc:'2026-09-03T12:10:00Z'}:null
+  const focus=carrying||environment
+  const group={effectVersion:chosen||currentBuild,matches:focus.matches,samples:focus.samples,firstUtc:focus.firstUtc,lastUtc:focus.lastUtc,seasonId:'S1',rulesVersion:'R1'}
+  return {appliedEffectVersion:chosen,environment,carrying,groups:all?[
+    {...group,firstUtc:'2026-09-04T00:00:00Z',matches:focus.matches-10,samples:focus.samples-10},
+    {...group,effectVersion:currentBuild.replace('13+local','12+local'),lastUtc:'2026-09-03T18:30:00Z',matches:10,samples:10}
+  ]:[group]}
+}
+window.buildId=currentBuild
+window.masterCalls=[]
+const globalReport=()=>({fromDate:'2026-09-01',toDate:'2026-09-30',days:Array.from({length:30},(_,i)=>({date:'2026-09-'+String(i+1).padStart(2,'0'),dailyActiveUsers:i===0?0:20+i,weeklyActiveUsers:80+i,monthlyActiveUsers:150+i,dailyMatches:12+i,weeklyMatches:90+i,monthlyMatches:300+i,averageOnline:5.2,peakOnline:12,peakOnlineAt:'2026-09-23T12:30:00Z',newUsers:2,returningUsers:18+i,pageViews:200+i*3})),pageVisitMethod:'primary-account-v1',pageViews:[['cards','图鉴',2400,311],['battle','对战',1800,221],['decks','牌库',1200,110],['news','资讯',800,null],['home','主页',600,90],['replays','对局记录',300,85],['other','其他',205,17]].map(([key,name,views,uniqueVisitors])=>({key,name,views,uniqueVisitors}))})
+adminApi.globalAnalytics=async()=>{
+  const report=globalReport()
+  if(window.caseName==='legacy') delete report.pageVisitMethod
+  if(window.caseName==='partial') report.pageViews.pop()
+  if(window.caseName==='none'){report.pageViews=[];for(const d of report.days)d.pageViews=0}
+  if(window.caseName==='failed') throw Error('测试读取失败')
+  if(window.caseName==='delayed') await new Promise(resolve=>{window.resolveOld=resolve})
+  return report
+}
+adminApi.masterAnalytics=async query=>(window.masterCalls.push({...query}),{versionScope:query.masterId?null:versions(query,false,109,218),items:[{masterId:'S01-0001',participantSamples:120,distinctMatches:60,distinctDecks:8,usageRate:.55,deckShare:.5,wins:68,winRate:.567,winRateConfidence:{low:.48,high:.65},averageDurationSeconds:510,firstSamples:60,firstWinRate:.58,secondSamples:60,secondWinRate:.55},{masterId:'S01-0002',participantSamples:98,distinctMatches:49,distinctDecks:6,usageRate:.45,deckShare:.5,wins:47,winRate:.48,winRateConfidence:{low:.38,high:.58},averageDurationSeconds:470,firstSamples:49,firstWinRate:.51,secondSamples:49,secondWinRate:.45}],matchups:[{masterId:'S01-0001',opponentMasterId:'S01-0002',samples:60,wins:34,winRate:.567},{masterId:'S01-0002',opponentMasterId:'S01-0001',samples:60,wins:26,winRate:.433}],trend:query.masterId?Array.from({length:14},(_,i)=>({date:'2026-09-'+String(i+1).padStart(2,'0'),samples:30+i,wins:17+i,winRate:(17+i)/(30+i)})):[],selectedMasterId:query.masterId||null,popularDecks:query.masterId?[{signature:'qa',samples:42,wins:25,winRate:.595,cards:[{cardId:'S01-0101',quantity:3,section:'main'},{cardId:'S01-0102',quantity:2,section:'main'}]}]:[],cards:query.masterId?{items:[card],total:1,page:1,pageSize:20,summary:{versionScope:versions(query,false,60,120),eligibleMatches:60,sampleSize:120,coverage}}:null})
 const App={setup(){const view=ref('global');return()=>h('main',{style:{minHeight:'100vh',background:'#071016',padding:'12px'}},[h('nav',[h('button',{onClick:()=>view.value='global'},'全局数据'),h('button',{onClick:()=>view.value='master'},'主宰数据')]),view.value==='global'?h(GlobalPanel):h(MasterPanel)])}}
 createApp(App).mount('#app')
 `
-const server = await createServer({ root, server: { host: '127.0.0.1', port: 0 }, plugins: [{
+const server = await createServer({ root, configLoader: 'runner', cacheDir: path.join(out, 'vite-cache'), server: { host: '127.0.0.1', port: 0 }, plugins: [{
   name: 'batch-b-analytics-fixture', resolveId(id) { if (id === '/__batch_b__.js') return id },
   load(id) { if (id === '/__batch_b__.js') return entry },
   configureServer(vite) { vite.middlewares.use((req, res, next) => {
@@ -37,7 +62,7 @@ let browser
 try {
   await server.listen()
   browser = await chromium.launch({ headless: true, channel: 'msedge' })
-  for (const width of [1280, 390]) {
+  for (const width of [1280, 390, 320]) {
     const page = await browser.newPage({ viewport: { width, height: 900 } })
     const errors = []; page.on('pageerror', error => errors.push(error.message))
     await page.route('**/*', route => {
@@ -54,10 +79,64 @@ try {
     assert.match(await page.locator('.bars').getAttribute('aria-label'), /PV逐日趋势，单位次/)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 2), false)
     await page.screenshot({ path: path.join(out, 'global-' + width + '.png'), fullPage: true })
+    const visits = page.getByRole('region', { name: '主要页面访问量' })
+    const rows = visits.getByRole('table', { name: '页面浏览量前五名' }).locator('tbody tr')
+    assert.equal(await rows.count(), 6)
+    assert.deepEqual(await rows.first().locator('th,td').allTextContents(), ['图鉴','2,400','311','32.9%'])
+    assert.deepEqual(await rows.last().locator('th,td').allTextContents(), ['其余页面','505','—','6.9%'])
+    assert.equal(await rows.nth(3).locator('td').nth(1).textContent(), '—')
+    await visits.screenshot({ path: path.join(out, 'visits-' + width + '.png') })
+    const details = visits.getByRole('button', { name: '全部页面与口径' })
+    await details.click()
+    const sheet = page.getByRole('dialog', { name: '全部页面与访问口径' })
+    assert.equal(await sheet.getByRole('table', { name: '全部主页面' }).locator('tbody tr').count(), 7)
+    assert.match(await sheet.innerText(), /共 7,305 次浏览/)
+    assert.ok(await sheet.locator('.body').evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth))
+    await sheet.screenshot({ path: path.join(out, 'visits-detail-' + width + '.png') })
+    await page.keyboard.press('Escape')
+    assert.ok(await details.evaluate(el => document.activeElement === el))
+    if (width === 1280) {
+      const reload = page.getByRole('button', { name: '查询', exact: true })
+      for (const state of ['legacy','partial','none']) {
+        await page.evaluate(s => { window.caseName = s }, state)
+        await reload.click()
+        await visits.getByText(state === 'none' ? /暂无页面访问/ : /暂不展示排名/).waitFor()
+        assert.equal(await rows.count(), 0)
+        assert.equal(await details.count(), state === 'none' ? 1 : 0)
+      }
+      await page.evaluate(() => { window.caseName = 'delayed' })
+      await reload.click()
+      await page.waitForFunction(() => !!window.resolveOld)
+      assert.equal(await visits.count(), 0)
+      await page.evaluate(() => {
+        window.caseName = 'partial'
+        document.querySelector('.analytics-summary form').requestSubmit()
+      })
+      await visits.getByText(/暂不展示排名/).waitFor()
+      await page.evaluate(() => window.resolveOld())
+      await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))
+      assert.equal(await rows.count(), 0)
+      await page.evaluate(() => { window.caseName = 'failed' })
+      await reload.click()
+      await page.getByText(/测试读取失败/).waitFor()
+      assert.equal(await visits.count(), 0)
+    }
     await page.getByRole('button', { name: '主宰数据' }).click()
     await page.getByRole('heading', { name: '主宰总览' }).waitFor()
+    await page.getByLabel('卡效版本', { exact: true }).selectOption('all')
+    await page.locator('.version-note').getByText(/跨版本描述性观察/).waitFor()
+    await page.getByRole('button', { name: '版本分布' }).click()
+    await page.getByRole('button', { name: '仅看版本 1' }).click()
+    await page.waitForFunction(() => window.masterCalls.at(-1)?.effectVersion === window.buildId)
     await page.locator('.master-list>button').first().click()
     await page.getByRole('heading', { name: '热门构筑' }).waitFor()
+    assert.ok(await page.evaluate(() => window.masterCalls.at(-1)?.effectVersion === window.buildId))
+    assert.match(await page.locator('.version-note').innerText(), /60 局/)
+    assert.match(await page.locator('.master-cards article').first().innerText(), /有效覆盖率 100\.0%/)
+    assert.match(await page.locator('.master-cards strong').first().innerText(), /上手胜率差 \+20\.0\s*百分点/)
+    await page.locator('.master-cards').getByRole('button', { name: '上手数据口径' }).click()
+    await page.getByRole('dialog', { name: '上手数据口径' }).waitFor()
+    await page.keyboard.press('Escape')
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 2), false)
     await page.screenshot({ path: path.join(out, 'master-' + width + '.png'), fullPage: true })
     assert.deepEqual(errors, [])

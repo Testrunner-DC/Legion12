@@ -76,7 +76,22 @@ public sealed record L12CardAnalyticsQuery(
     IReadOnlyList<string>? ExcludedAccountIds = null,
     string? DisasterMode = null,
     string? DisasterPoolId = null,
-    string? DisasterOrigin = null);
+    string? DisasterOrigin = null,
+    string? ExcludeOutcomes = null);
+
+public sealed record L12VersionSpan(long Matches, long Samples, long Versions, string? FirstUtc, string? LastUtc);
+
+public sealed record L12VersionGroup(string EffectVersion, long Matches, long Samples,
+    string FirstUtc, string LastUtc, string? SeasonId, string? RulesVersion);
+
+public sealed record L12VersionScope(string? AppliedEffectVersion, L12VersionSpan Environment,
+    L12VersionSpan? Carrying, IReadOnlyList<L12VersionGroup> Groups);
+
+public sealed record L12AnalyticsOutcomes(
+    long Visible, long Draws, long Invalid, long Unfinished, long Insufficient,
+    long Eligible, long Selected, long Interrupted, long SelectedInterrupted,
+    IReadOnlyDictionary<string, long> Reasons, string Excluded,
+    long BeforeSamples, long BeforeWins, long AfterSamples, long AfterWins);
 
 public sealed record L12AdminMatchPlayer(
     int PlayerIndex,
@@ -184,7 +199,14 @@ public sealed record L12AnalyticsUsageMetric(
     long InferredFacts,
     long PartialFacts,
     long? EligibleSamples,
-    string CoverageStatus);
+    string CoverageStatus)
+{
+    // Only the two effect metrics have per-participant evidence. The opportunity count stays unknown.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public L12EffectParticipantCoverage? ParticipantCoverage { get; init; }
+}
+
+public sealed record L12EffectParticipantCoverage(long Exact, long PartialOrInferredOnly, long Unknown);
 
 public sealed record L12CardAnalyticsUsage(
     IReadOnlyList<L12AnalyticsUsageMetric> Metrics);
@@ -259,10 +281,13 @@ public sealed record L12CardAnalyticsItem(
     L12AnalyticsSampleStructure? SampleStructure = null,
     L12AnalyticsStratifiedComparison? Comparison = null,
     L12CardAnalyticsUsage? Usage = null,
-    // The list is served without the fact tables (they are the expensive half). When that happens
-    // the fact counters below are 0 because nothing was read, not because nothing happened — this
-    // flag is the only honest way for a consumer to tell those apart.
-    bool FactsLoaded = true);
+    // FactsLoaded describes the detailed usage funnel. Hand groups are present on both paths.
+    bool FactsLoaded = true,
+    long UnknownHandSamples = 0,
+    long NotStartedSamples = 0)
+{
+    public long HandCoverageSamples => GihSamples + GnsSamples;
+}
 
 public sealed record L12CardAnalyticsPageSummary(
     long EligibleMatches,
@@ -270,7 +295,9 @@ public sealed record L12CardAnalyticsPageSummary(
     double? BaselineWinRate,
     int MinimumSampleSize,
     string StatisticalUnit,
-    L12AnalyticsCoverage Coverage);
+    L12AnalyticsCoverage Coverage,
+    L12AnalyticsOutcomes? Outcomes = null,
+    L12VersionScope? VersionScope = null);
 
 public sealed record L12CardAnalyticsPage(
     IReadOnlyList<L12CardAnalyticsItem> Items,
@@ -329,7 +356,14 @@ public sealed record L12CardAnalyticsDetail(
     // "insufficient-sample" means the card exists but has fewer eligible matches than the
     // requested threshold: the numbers are real, the breakdown lists are intentionally empty.
     // Absence of the card itself stays a 404 and must not be reported through this field.
-    string? Reason = null);
+    string? Reason = null,
+    L12HandSources? HandSources = null,
+    L12AnalyticsOutcomes? Outcomes = null,
+    L12VersionScope? VersionScope = null);
+
+// Seat/card counts. One original can arrive by several routes in the same game.
+public sealed record L12HandSources(long OpeningDirect, long OpeningDraw, long Exchanged,
+    long Redrawn, long Drawn, long Searched, long Returned, long Generated);
 
 public sealed record L12MasterAnalyticsItem(
     string MasterId,
@@ -376,7 +410,9 @@ public sealed record L12MasterAnalyticsReport(
     string? SelectedMasterId,
     IReadOnlyList<L12PopularMasterDeck> PopularDecks,
     L12CardAnalyticsPage? Cards,
-    L12DisasterAnalyticsReport? Disasters = null);
+    L12DisasterAnalyticsReport? Disasters = null,
+    L12AnalyticsOutcomes? Outcomes = null,
+    L12VersionScope? VersionScope = null);
 
 public sealed record L12DisasterAnalyticsCoverage(long ParticipantSamples, long DistinctMatches,
     long UsableSamples, long UsableMatches, long UnknownSamples, long IncompleteSamples,
@@ -415,9 +451,9 @@ public sealed record L12GlobalAnalyticsDay(
     int SampleMinutes = 0,
     long NewRegisteredUsers = 0,
     long MatchParticipants = 0,
-    long UniqueVisitors = 0);
+    long? UniqueVisitors = null);
 
-public sealed record L12GlobalPageView(string Key, string Name, long Views, long UniqueVisitors = 0);
+public sealed record L12GlobalPageView(string Key, string Name, long Views, long? UniqueVisitors = null);
 
 /// <summary>按自然日的留存：次日留存与 7 日留存（基于逐日活跃账号集合）。</summary>
 public sealed record L12GlobalRetentionDay(
@@ -435,4 +471,5 @@ public sealed record L12GlobalAnalyticsReport(
     IReadOnlyList<L12GlobalPageView> PageViews,
     string TimeZone = "UTC",
     IReadOnlyList<L12GlobalRetentionDay>? Retention = null,
-    string PageViewScopeNote = "");
+    string PageViewScopeNote = "",
+    string? PageVisitMethod = null);

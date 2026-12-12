@@ -11,7 +11,7 @@ withDefaults(defineProps<{ heading?: string; compact?: boolean }>(), {
   heading: '全局数据概览',
   compact: false,
 })
-const emit = defineEmits<{ loaded: [report: AdminGlobalAnalyticsReport] }>()
+const emit = defineEmits<{ loading: []; loaded: [report: AdminGlobalAnalyticsReport] }>()
 const report = ref<AdminGlobalAnalyticsReport | null>(null)
 const loading = ref(true)
 const error = ref('')
@@ -83,16 +83,21 @@ function barHeight(value: number | null) {
   if (value == null || maximum.value <= 0) return '0%'
   return `${Math.min(100, value / maximum.value * 100)}%`
 }
+let latestLoad = 0
 async function load() {
+  const ticket = ++latestLoad
+  emit('loading')
   loading.value = true
   error.value = ''
   try {
     const next = await adminApi.globalAnalytics({ from: from.value, to: to.value })
+    if (ticket !== latestLoad) return
     report.value = next
     emit('loaded', next)
   } catch (cause) {
+    if (ticket !== latestLoad) return
     error.value = cause instanceof Error ? cause.message : '全局数据加载失败'
-  } finally { loading.value = false }
+  } finally { if (ticket === latestLoad) loading.value = false }
 }
 onMounted(load)
 </script>

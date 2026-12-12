@@ -498,11 +498,17 @@ public sealed partial class L12GameEngine
             publicSource: false);
     }
 
+    // Opening placement and ordinary returns are acquisitions, but do not open an effect response.
+    private void AddTrackedHandCard(L12PlayerState player, L12CardInstance card, string originZone)
+    {
+        player.Hand.Add(card);
+        TrackCardFact("search-or-hand-add", player.PlayerIndex, card, originZone, "hand");
+    }
+
     private void AddCardToHandByEffect(L12PlayerState player, L12CardInstance card, string originZone, string reason)
     {
         ResetCardForPrivateZone(card);
-        player.Hand.Add(card);
-        TrackCardFact("search-or-hand-add", player.PlayerIndex, card, originZone, "hand");
+        AddTrackedHandCard(player, card, originZone);
         NotifyCardAddedToHandByEffect(player, card, originZone, reason);
     }
 

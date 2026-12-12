@@ -1,10 +1,15 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import CardHandScope from './CardHandScope.vue'
+import CardEffectEvidence from './CardEffectEvidence.vue'
+import { hasHandGroups, handRate, handCoverage, handDifference, canCompareHand } from './cardHandMetrics'
 import CardImage from '@/l12/CardImage.vue'
 import { loadDeckCatalog, type DeckCard } from '@/l12/decks'
 import SingleCardPicker, { type SingleCardPickerItem } from '@/l12/SingleCardPicker.vue'
 import PagedCollection from './PagedCollection.vue'
 import AdminMasterAnalyticsPanel from './AdminMasterAnalyticsPanel.vue'
+import AnalyticsVersionScope from './AnalyticsVersionScope.vue'
+import AnalyticsOutcomes, { outcomeLabel } from './AnalyticsOutcomes.vue'
 import StatisticsScope from './StatisticsScope.vue'
 import ScopedDisasterAnalytics from './ScopedDisasterAnalytics.vue'
 import {
@@ -48,10 +53,11 @@ const detailReason = computed(() => {
   if (detail.value?.reason !== 'insufficient-sample') return ''
   const observed = detail.value.summary?.sampleSize ?? 0
   const threshold = Math.max(1, filters.value.minimumSample)
-  return `样本不足：当前筛选下仅收录 ${observed} 场，未达到门槛 ${threshold} 场；下方切片与对局列表按约定留空。`
+  return `样本不足：当前筛选下仅收录 ${observed} 份，未达到门槛 ${threshold} 份；下方切片与对局列表按约定留空。`
 })
 function factsLabel(item: AdminCardAnalyticsItem) {
-  return item.factsLoaded === false ? '未加载' : ''
+  if (!hasHandGroups(item)) return item.factsLoaded === false ? '分组未加载' : '分组不可用'
+  return canCompareHand(item) ? '两组达标' : '上手对照不足'
 }
 const exporting = ref(false)
 function localDateInput(value: Date) {
@@ -64,7 +70,7 @@ const today = new Date()
 const thirtyDayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 29)
 const filters = ref({
   mode: 'ranked', from: localDateInput(thirtyDayStart), to: localDateInput(today), masterId: '', opponentMasterId: '',
-  initiative: '', rulesVersion: '', effectVersion: 'current', seasonId: '', minimumSample: 10,
+  excludeOutcomes: '', initiative: '', rulesVersion: '', effectVersion: 'current', seasonId: '', minimumSample: 10,
 })
 type CardAppliedScope = {
   range: AnalyticsRange
@@ -81,6 +87,7 @@ type CardAppliedScope = {
     effectVersion: string
     seasonId: string
     minimumSample: number
+    excludeOutcomes: string
   }
 }
 const listAppliedScope = ref<CardAppliedScope | null>(null)
@@ -115,8 +122,8 @@ const cardScopeItems = computed(() => {
   if (!query) return []
   return [
     '统计单位为参赛方 × 对局；只计入已结束、胜负明确、卡效版本有效且有精确赛后构筑快照的排位。',
-    `卡效版本：${query.effectVersion === 'current' ? '查询时当前版本，只纳入该版本记录' : '全部已记录版本，跨版本描述性观察；可展开版本切片'}；版本按引擎构建＋卡池标识，不合并旧版本事实。运营规则版本：${query.rulesVersion || '全部已记录版本'}；先后手：${query.initiative === 'first' ? '先手' : query.initiative === 'second' ? '后手' : '全部，切片分别展示'}。`,
-    '无样本或低样本不代表记录丢失；切换版本会改变纳入范围。跨版本汇总不作平衡变化结论；接口未返回样本首末时间及排除数量。',
+    `卡效版本：${query.effectVersion === 'current' ? '查询时当前版本，只纳入该版本记录' : query.effectVersion === 'all' ? '全部已记录版本，跨版本描述性观察' : '指定卡效标识，精确匹配'}；版本按引擎构建＋卡池标识，不合并旧版本事实。运营规则版本：${query.rulesVersion || '全部已记录版本'}；先后手：${query.initiative === 'first' ? '先手' : query.initiative === 'second' ? '后手' : '全部，切片分别展示'}。`,
+    '无样本或低样本不代表记录丢失；切换版本会改变纳入范围。版本分布按实际开局计算。跨版本汇总不作平衡变化结论。',
     `作废／暂扣对局及禁用／删除账号参与的对局不计；查询门槛为 ${query.minimumSample} 份，方向判断仍要求样本与置信区间支持，不把低样本相关性写成因果。`,
   ]
 })
@@ -143,8 +150,8 @@ function ratio(value: number, total: number) { return total > 0 ? Math.min(1, Ma
 function coverageLabel(value: AdminCardAnalyticsItem['coverage'] | AdminCardAnalyticsDetail['coverage']) {
   if (!value) return '暂无覆盖说明'
   if (value.inferredFacts || value.inferredDeckSnapshots) return '含历史推断数据'
-  if (value.partialFacts) return '精确事实 + 部分覆盖'
-  return '结构化精确事实'
+  if (value.partialFacts) return '含部分记录'
+  return value.exactFacts ? '有精确记录' : '缺少事实记录'
 }
 function metricLabel(metric: string) {
   return ({ inclusion: '构筑收录', draw: '首次抽到', play: '从手牌打出', activation: '效果发动', settlement: '结算状态', 'all-card-facts': '全部卡牌事实' } as Record<string, string>)[metric] || metric
@@ -171,23 +178,24 @@ function dateLabel(value?: string | null) {
 }
 function resultText(item: AdminCardAnalyticsItem) {
   if (isLowSample(item)) return '低样本，仅供参考'
-  if (item.gihSamples < 30 || item.gnsSamples < 30 || item.inHandWinRateDelta == null) return '精确上手对照不足，暂不判断单卡方向'
-  if (item.inHandWinRateDeltaConfidence?.low != null && item.inHandWinRateDeltaConfidence.low > 0) return '抽到后胜率高于未上手对照'
-  if (item.inHandWinRateDeltaConfidence?.high != null && item.inHandWinRateDeltaConfidence.high < 0) return '抽到后胜率低于未上手对照'
-  if (item.inHandWinRateDeltaConfidence) return '上手提升区间跨零，方向未确定'
-  if (item.comparison?.delta == null) return '同条件对照不足，无法可靠比较'
-  if (item.comparison.uncertainty?.status !== 'available') return '调整差值仅供描述，尚不能确认方向'
-  const interval = item.comparison.uncertainty
-  if (typeof interval.low === 'number' && interval.low > 0) return '区间支持正向关联，不代表因果'
-  if (typeof interval.high === 'number' && interval.high < 0) return '区间支持负向关联，不代表因果'
-  return '区间跨过零，方向未确定'
+  if (!hasHandGroups(item)) return '上手分组不可用'
+  if (!item.gnsSamples) return '暂无确认未上手样本，无法比较胜率'
+  if (!canCompareHand(item)) return '两组各需 30 份样本，暂不比较'
+  const interval = item.inHandWinRateDeltaConfidence
+  if (!interval) return '缺少差值区间，暂不判断方向'
+  if (interval.low > 0) return '上手组胜率较高，仅描述关联'
+  if (interval.high < 0) return '上手组胜率较低，仅描述关联'
+  return '上手胜率差区间跨零，方向未确定'
 }
 function isLowSample(item: AdminCardAnalyticsItem) {
   return item.sampleSize < Math.max(filters.value.minimumSample, 30)
 }
 function resultTone(item: AdminCardAnalyticsItem) {
-  if (isLowSample(item)) return 'neutral'
-  if (item.inHandWinRateDeltaConfidence) return deltaTone(item.inHandWinRateDeltaConfidence)
+  if (isLowSample(item) || !canCompareHand(item) || !item.inHandWinRateDeltaConfidence) return 'neutral'
+  return deltaTone(item.inHandWinRateDeltaConfidence)
+}
+function comparisonTone(item: AdminCardAnalyticsItem) {
+  if (isLowSample(item) || item.comparison?.delta == null) return 'neutral'
   const interval = item.comparison?.uncertainty
   if (interval?.status !== 'available' || interval.low == null || interval.high == null) return 'neutral'
   return deltaTone({ low: interval.low, high: interval.high })
@@ -221,6 +229,13 @@ function recentResult(match: AdminMatchSummary) {
 let listRequest = 0
 let detailRequest = 0
 function analyticsQuery() { return { ...filters.value } }
+function verifyCardVersion(requested: string, applied?: string | null) {
+  if (requested === 'all' ? applied != null : requested !== 'current' && applied !== requested)
+    throw new Error('卡效版本与返回范围不一致，请重新查询')
+}
+function verifyOutcomeScope(requested: string, applied?: string) {
+  if ((applied || '') !== requested) throw new Error('结束原因筛选与返回范围不一致，请重新查询')
+}
 function serverSort() {
   return ({ name: 'card', sampleSize: 'sample-size', inclusionRate: 'inclusion-rate', winRate: 'win-rate', gih: 'gih', iwd: 'iwd' } as Record<AnalyticsSort, string>)[sortKey.value]
 }
@@ -290,6 +305,8 @@ async function loadAnalytics() {
     const next = await adminApi.cardAnalytics({ ...query, search, page: listPage.value,
       limit: listPageSize, sort: serverSort(), direction: sortDirection.value })
     if (request !== listRequest) return
+    verifyOutcomeScope(query.excludeOutcomes, next.summary?.outcomes?.excluded)
+    verifyCardVersion(query.effectVersion, next.summary?.versionScope?.appliedEffectVersion)
     page.value = next
     listAppliedScope.value = nextScope
     listLoaded.value = true
@@ -314,6 +331,8 @@ async function selectCard(cardId = selectedCardId.value) {
   try {
     const next = await adminApi.cardAnalyticsDetail(cardId, query)
     if (request === detailRequest) {
+      verifyOutcomeScope(query.excludeOutcomes, next.outcomes?.excluded)
+      verifyCardVersion(query.effectVersion, next.versionScope?.appliedEffectVersion)
       detail.value = next
       detailAppliedScope.value = nextScope
       detailLoaded.value = true
@@ -340,6 +359,10 @@ function clearFiltersReload() {
 function discardInFlight() {
   ++listRequest
   ++detailRequest
+  listAppliedScope.value = null
+  detailAppliedScope.value = null
+  detail.value = null
+  page.value = { items: [], total: 0 }
   listPage.value = 1
   loading.value = false
   detailLoading.value = false
@@ -384,23 +407,37 @@ async function exportListCsv() {
   localError.value = ''
   try {
     const rows: AdminCardAnalyticsItem[] = []
+    const versions = summaryMetrics.value.versionScope
+    const versionName = scope.query.effectVersion === 'all' ? '全部版本' : scope.query.effectVersion === 'current' ? '当前版本' : '指定版本'
     let reportedTotal = 0
     for (let pageNumber = 1; pageNumber <= csvMaxPages; pageNumber++) {
       const next = await adminApi.cardAnalytics({ ...scope.query, search: scope.search, page: pageNumber,
         limit: listPageSize, sort: serverSort(), direction: sortDirection.value })
       if (listAppliedScope.value !== scope) return
+      verifyOutcomeScope(scope.query.excludeOutcomes, next.summary?.outcomes?.excluded)
+      if (JSON.stringify(next.summary?.versionScope) !== JSON.stringify(versions))
+        throw new Error('导出期间版本覆盖变化，请刷新清单后重新导出')
+      if (next.summary?.eligibleMatches !== summaryMetrics.value.eligibleMatches)
+        throw new Error('导出期间样本量变化，请刷新清单后重新导出')
       rows.push(...next.items)
       reportedTotal = next.total
       if (!next.items.length || rows.length >= reportedTotal) break
     }
     downloadCsv(`卡牌数据清单-${localDateInput(new Date())}.csv`, [
-      ['卡牌ID', '卡牌名称', '收录率', '携带胜率', '抽到胜率', '上手提升', '参赛方样本', '抽到样本', '样本提示', '结论'],
-      ...rows.map(item => [item.cardId, cardById.value.get(item.cardId)?.nameZh || item.cardId,
-        percent(item.inclusionRate), percent(item.winRate),
-        item.gihSamples >= 30 ? percent(item.gihWinRate) : '—',
-        item.gihSamples >= 30 && item.gnsSamples >= 30 ? signedPercent(item.inHandWinRateDelta) : '—',
-        String(item.sampleSize), item.factsLoaded === false ? '未加载' : String(item.gihSamples),
-        factsLabel(item) || (isLowSample(item) ? '样本不足' : '样本达标'), resultText(item)]),
+      ['卡牌ID', '卡牌名称', '收录率', '携带胜率', '上手胜率', '确认未上手胜率', '上手胜率差（百分点）',
+        '携带样本', '已上手', '确认未上手', '状态未知', '未正式开打', '有效覆盖率', '样本提示', '结论',
+        '版本范围', '实际卡效版本数', '环境最早开局 UTC', '环境最晚开局 UTC', '对局资格', '纳入排位局数'],
+      ...rows.map(item => [
+        item.cardId, cardById.value.get(item.cardId)?.nameZh || item.cardId,
+        percent(item.inclusionRate), percent(item.winRate), handRate(item, 'gih'), handRate(item, 'gns'),
+        handDifference(item), String(item.sampleSize),
+        ...[item.gihSamples, item.gnsSamples, item.unknownHandSamples, item.notStartedSamples]
+          .map(n => hasHandGroups(item) ? String(n) : '—'),
+        handCoverage(item), factsLabel(item), resultText(item),
+        versions?.appliedEffectVersion ? versionName + ' ' + versions.appliedEffectVersion : versionName,
+        String(versions?.environment.versions ?? '—'), versions?.environment.firstUtc ?? '—', versions?.environment.lastUtc ?? '—',
+        outcomeLabel(scope.query.excludeOutcomes), String(summaryMetrics.value.eligibleMatches ?? '—'),
+      ]),
     ])
     if (reportedTotal > rows.length) emit('notice', `导出达到 ${rows.length} 行上限（共 ${reportedTotal} 行），请缩小筛选范围后再导出`)
   } catch (error) {
@@ -422,7 +459,10 @@ onMounted(async () => {
   <section class="card-analytics">
     <header class="module-header">
       <div><small>排位卡牌仪表盘</small><h2>卡牌数据</h2><p>查看卡牌收录、胜率和实际使用表现。</p></div>
-      <button v-if="activeTab !== 'master'" :disabled="loading || detailLoading" @click="reloadActive()">{{ loading || detailLoading ? '刷新中…' : '刷新数据' }}</button>
+      <div v-if="activeTab !== 'master'" class="hand-actions">
+        <CardHandScope :sources="activeTab === 'single' ? detail?.handSources : null" />
+        <button :disabled="loading || detailLoading" @click="reloadActive()">{{ loading || detailLoading ? '刷新中…' : '刷新数据' }}</button>
+      </div>
     </header>
 
     <p v-if="detailReason" class="panel-note" role="status">{{ detailReason }}</p>
@@ -442,7 +482,7 @@ onMounted(async () => {
         分析卡牌
       </button>
       <fieldset class="range-filter"><legend>统计时间</legend><button type="button" :class="{ active: range === 'all' }" @click="applyRange('all')">全部</button><button type="button" :class="{ active: range === '7d' }" @click="applyRange('7d')">近 7 天</button><button type="button" :class="{ active: range === '30d' }" @click="applyRange('30d')">近 30 天</button><button type="button" :class="{ active: range === 'season' }" :disabled="!currentSeason" @click="applyRange('season')">{{ currentSeason ? `本赛季 · ${currentSeason.name}` : '本赛季读取中' }}</button></fieldset>
-      <label>卡效版本<select v-model="filters.effectVersion" aria-label="卡效版本"><option value="current">当前版本</option><option value="all">全部已记录版本</option></select></label>
+      <label>卡效版本<select v-model="filters.effectVersion" aria-label="卡效版本"><option value="current">当前版本</option><option value="all">全部已记录版本</option><option v-if="filters.effectVersion !== 'all' && filters.effectVersion !== 'current'" :value="filters.effectVersion">指定卡效版本</option></select></label>
       <div class="master-picker-filter"><span>对方主宰</span><div><button type="button" aria-label="选择对方主宰" @click="masterPickerTarget = 'opponentMasterId'"><CardImage v-if="filters.opponentMasterId" :card-id="filters.opponentMasterId" :legacy-url="cardById.get(filters.opponentMasterId)?.imageUrl" :alt="masterLabel(filters.opponentMasterId)" intent="thumb"/><span>{{ filters.opponentMasterId ? `${masterLabel(filters.opponentMasterId)} · ${filters.opponentMasterId}` : '全部主宰' }}</span></button><button v-if="filters.opponentMasterId" type="button" aria-label="清除对方主宰筛选" @click="clearMasterFilter('opponentMasterId')">清除</button></div></div>
       <label>先后手<select v-model="filters.initiative"><option value="">全部</option><option value="first">先手</option><option value="second">后手</option></select></label>
       <label>运营规则版本<input v-model.trim="filters.rulesVersion" placeholder="全部运营规则"/></label>
@@ -450,8 +490,15 @@ onMounted(async () => {
       <label>自定义开始日期<input v-model="filters.from" type="date" aria-label="自定义开始日期" @change="applyCustomDates()"/></label>
       <label>自定义结束日期<input v-model="filters.to" type="date" aria-label="自定义结束日期" @change="applyCustomDates()"/></label>
     </section>
-    <p v-if="activeTab !== 'master'" class="version-note">{{ filters.effectVersion === 'current' ? '当前范围只纳入查询时当前“引擎构建＋卡池”版本；切换后无样本不代表丢数。' : '全部版本仅供跨版本描述性观察；单卡可展开版本切片，不作平衡变化结论。' }}</p>
+    <AnalyticsVersionScope v-if="activeTab !== 'master' && activeCardScope"
+      :scope="activeTab === 'single' ? detail?.versionScope : summaryMetrics.versionScope"
+      :mode="activeCardScope.query.effectVersion" :subject="activeTab === 'single' ? '携带该卡' : '排位环境'"
+      @select="filters.effectVersion = $event" />
     <StatisticsScope v-if="activeTab !== 'master' && activeCardScope" :summary="cardScopeSummary" :sample="cardScopeSample" :items="cardScopeItems"/>
+    <AnalyticsOutcomes v-if="activeTab !== 'master' && (activeCardScope || filters.excludeOutcomes)"
+      :data="activeTab === 'single' ? detail?.outcomes : summaryMetrics.outcomes" :excluded="filters.excludeOutcomes"
+      :comparison="activeTab === 'single' ? '携带该卡' : '当前参赛方'" :minimum="filters.minimumSample"
+      @apply="filters.excludeOutcomes = $event" />
     <div v-if="activeTab === 'list' && listAppliedScope" class="scope-summary">
       <article><small>有效已结束排位</small><b>{{ summaryMetrics.eligibleMatches ?? 0 }}</b><span>已排除无效、错误与无明确胜者的记录</span></article>
       <article><small>参赛方样本</small><b>{{ summaryMetrics.sampleSize ?? 0 }}</b><span>统计单位：参赛方 × 对局</span></article>
@@ -466,19 +513,24 @@ onMounted(async () => {
         <template #default="{ items }">
           <div class="card-table-scroll" tabindex="0" aria-label="卡牌数据清单表格，可横向滚动">
             <table class="card-table">
-              <caption>卡牌数据清单：当前筛选与排序下的收录率、胜率、上手提升与样本</caption>
+              <caption>卡牌数据清单：当前筛选与排序下的收录率、胜率、上手胜率差、有效覆盖率与样本</caption>
               <thead><tr>
                 <th scope="col" :aria-sort="ariaSort('name')"><button type="button" @click="setSort('name')">卡牌{{ sortMarker('name') }}</button></th>
                 <th scope="col" :aria-sort="ariaSort('inclusionRate')"><button type="button" @click="setSort('inclusionRate')">收录率{{ sortMarker('inclusionRate') }}</button></th>
                 <th scope="col" :aria-sort="ariaSort('winRate')"><button type="button" @click="setSort('winRate')">携带胜率{{ sortMarker('winRate') }}</button></th>
-                <th scope="col" :aria-sort="ariaSort('gih')"><button type="button" @click="setSort('gih')">抽到胜率{{ sortMarker('gih') }}</button></th>
-                <th scope="col" :aria-sort="ariaSort('iwd')"><button type="button" @click="setSort('iwd')">上手提升{{ sortMarker('iwd') }}</button></th>
+                <th scope="col" :aria-sort="ariaSort('gih')"><button type="button" @click="setSort('gih')">上手胜率{{ sortMarker('gih') }}</button></th>
+                <th scope="col" :aria-sort="ariaSort('iwd')"><button type="button" @click="setSort('iwd')">上手胜率差{{ sortMarker('iwd') }}<small>百分点</small></button></th>
+                <th scope="col" class="coverage-col">有效覆盖率</th>
                 <th scope="col" :aria-sort="ariaSort('sampleSize')"><button type="button" @click="setSort('sampleSize')">参赛方样本{{ sortMarker('sampleSize') }}</button></th>
               </tr></thead>
               <tbody>
                 <tr v-for="item in items" :key="item.cardId" class="card-row" :data-low-sample="isLowSample(item)" @click="openCard(item.cardId)">
                   <th scope="row"><span class="card-cell"><CardImage :card-id="item.cardId" :legacy-url="cardById.get(item.cardId)?.imageUrl" :alt="cardById.get(item.cardId)?.nameZh || item.cardId" intent="thumb"/><span><b>{{ cardById.get(item.cardId)?.nameZh || item.cardId }}</b><small>{{ item.cardId }}</small><small v-if="isLowSample(item)" class="low-sample-tag">样本不足</small></span></span></th>
-                  <td>{{ percent(item.inclusionRate) }}</td><td>{{ percent(item.winRate) }}</td><td>{{ item.gihSamples >= 30 ? percent(item.gihWinRate) : '—' }}</td><td :data-tone="resultTone(item)">{{ item.gihSamples >= 30 && item.gnsSamples >= 30 ? signedPercent(item.inHandWinRateDelta) : '—' }}</td><td>{{ item.sampleSize }}</td>
+                  <td>{{ percent(item.inclusionRate) }}</td><td>{{ percent(item.winRate) }}</td>
+                  <td>{{ handRate(item, 'gih') }}<small v-if="hasHandGroups(item)">上手 {{ item.gihSamples }}</small></td>
+                  <td :data-tone="resultTone(item)">{{ handDifference(item) }}<small v-if="hasHandGroups(item)">确认未上手 {{ item.gnsSamples }}</small></td>
+                  <td>{{ handCoverage(item) }}<small v-if="hasHandGroups(item)">未知 {{ item.unknownHandSamples }}</small></td>
+                  <td>{{ item.sampleSize }}<small v-if="hasHandGroups(item)">未开打 {{ item.notStartedSamples }}</small></td>
                 </tr>
               </tbody>
             </table>
@@ -497,24 +549,29 @@ onMounted(async () => {
           <ScopedDisasterAnalytics v-if="detailAppliedScope" :key="detail.summary.cardId" :scope="detailAppliedScope.query" :card-id="detail.summary.cardId" :cards="cards" />
           <header class="card-heading">
             <CardImage :card-id="detail.summary.cardId" :legacy-url="selectedCatalogCard?.imageUrl" :alt="selectedCatalogCard?.nameZh || detail.summary.cardId" intent="detail" eager/>
-            <div><small>{{ detail.summary.cardId }} · {{ selectedCatalogCard?.faction || '未知阵营' }}</small><h3>{{ selectedCatalogCard?.nameZh || detail.summary.cardId }}</h3><p>{{ coverageLabel(detail.coverage) }} · {{ detail.summary.sampleSize }} 份参赛方样本 / {{ detail.summary.includedMatches }} 场</p><em class="conclusion-strip" :data-tone="resultTone(detail.summary)">{{ resultText(detail.summary) }}</em></div>
+            <div><small>{{ detail.summary.cardId }} · {{ selectedCatalogCard?.faction || '未知阵营' }}</small><h3>{{ selectedCatalogCard?.nameZh || detail.summary.cardId }}</h3><p>{{ detail.summary.sampleSize }} 份参赛方样本 / {{ detail.summary.includedMatches }} 场</p><em class="conclusion-strip" :data-tone="resultTone(detail.summary)">{{ resultText(detail.summary) }}</em></div>
           </header>
 
           <section class="key-metrics" aria-label="核心指标">
             <article><small>构筑收录率</small><b>{{ percent(detail.summary.inclusionRate) }}</b><span>{{ detail.summary.sampleSize }} / {{ detail.summary.eligibleSampleSize }} 份参赛方</span></article>
             <article><small>携带胜率（GP WR）</small><b>{{ percent(detail.summary.winRate) }}</b><span>{{ detail.summary.wins }} 胜 / {{ detail.summary.sampleSize }} 份</span></article>
-            <article title="仅统计抽卡事实为精确覆盖的参赛方；初始手牌与后续抽到均计入，同局多次只计一次。"><small>抽到胜率（GIH WR）ⓘ</small><b>{{ detail.summary.gihSamples >= 30 ? percent(detail.summary.gihWinRate) : '—' }}</b><span>精确样本 {{ detail.summary.gihSamples }} 份</span></article>
-            <article title="上手提升 = 抽到胜率 − 未上手胜率；与携带者对未携带者的调整差不同。"><small>上手提升（IWD）ⓘ</small><b :data-tone="resultTone(detail.summary)">{{ detail.summary.gihSamples >= 30 && detail.summary.gnsSamples >= 30 ? signedPercent(detail.summary.inHandWinRateDelta) : '—' }}</b><span>未上手 {{ detail.summary.gnsSamples }} 份 · GNS {{ detail.summary.gnsSamples >= 30 ? percent(detail.summary.gnsWinRate) : '—' }}</span></article>
+            <article><small>上手胜率</small><b>{{ handRate(detail.summary, 'gih') }}</b><span v-if="hasHandGroups(detail.summary)">{{ detail.summary.gihWins }} 胜 / 已上手 {{ detail.summary.gihSamples }} 份</span></article>
+            <article><small>上手胜率差（百分点）</small><b :data-tone="resultTone(detail.summary)">{{ handDifference(detail.summary) }}</b><span v-if="hasHandGroups(detail.summary)">确认未上手胜率 {{ handRate(detail.summary, 'gns') }} · {{ detail.summary.gnsSamples }} 份</span></article>
           </section>
+          <div class="hand-status" v-if="hasHandGroups(detail.summary)">
+            <b>有效覆盖率 {{ handCoverage(detail.summary) }}</b>
+            <span>可判定 {{ detail.summary.handCoverageSamples }} / {{ detail.summary.sampleSize }} 份</span>
+            <span>状态未知 {{ detail.summary.unknownHandSamples }} 份</span>
+            <span>未正式开打 {{ detail.summary.notStartedSamples }} 份</span>
+          </div>
 
           <section class="behavior-metrics" aria-label="真实使用指标">
             <article title="只统计收录该卡的赛后构筑快照"><small>平均携带数量ⓘ</small><b>{{ detail.summary.averageQuantity.toFixed(2) }}</b><span>收录构筑中的平均张数</span></article>
-            <article title="同主宰、同卡效版本、同对方主宰、同先后手的未携带参赛方"><small>同条件未携带基线ⓘ</small><b>{{ percent(detail.summary.baselineWinRate) }}</b><span>调整差 {{ signedPercent(detail.summary.winRateDelta) }} · 不代表因果</span></article>
+            <article title="同主宰、同卡效版本、同对方主宰、同先后手的未携带参赛方"><small>同条件未携带基线ⓘ</small><b>{{ percent(detail.summary.baselineWinRate) }}</b><span :data-tone="comparisonTone(detail.summary)">调整差 {{ signedPercent(detail.summary.winRateDelta) }} · 不代表因果</span></article>
             <article><small>记录到抽取</small><b>{{ observedPercent('draw', detail.summary.drawnSamples, detail.summary.sampleSize) }}</b><span>{{ observedLabel('draw', detail.summary.drawnSamples) }} / 收录样本</span></article>
             <article><small>记录到手牌打出</small><b>{{ observedPercent('play', detail.summary.playedSamples, detail.summary.sampleSize) }}</b><span>{{ observedLabel('play', detail.summary.playedSamples) }} / 收录样本</span></article>
-            <article><small>记录到效果发动</small><b>{{ observedPercent('activation', detail.summary.activatedSamples, detail.summary.sampleSize) }}</b><span>{{ observedLabel('activation', detail.summary.activatedSamples) }} / 收录样本</span></article>
-            <article><small>记录到结算状态</small><b>{{ observedPercent('settlement', detail.summary.settledSamples, detail.summary.sampleSize) }}</b><span>{{ observedLabel('settlement', detail.summary.settledSamples) }} / 收录样本</span></article>
           </section>
+          <CardEffectEvidence :key="detail.summary.cardId" :item="detail.summary" :name="selectedCatalogCard?.nameZh" />
 
           <details class="dashboard-panel diagnostic-fold" aria-label="样本可靠性">
             <summary><b>样本可靠性</b><span>展开查看玩家集中度与可比较样本</span></summary>
@@ -525,29 +582,6 @@ onMounted(async () => {
               <article><b>可比较样本</b><span>携带 {{ detail.summary.comparison?.carriedSamples ?? 0 }} / 未携带 {{ detail.summary.comparison?.comparisonSamples ?? 0 }} 份</span><small>对照不足排除 {{ detail.summary.comparison?.excludedIncludedSamples ?? 0 }} 份携带样本</small></article>
             </div>
           </details>
-
-          <div class="dashboard-pair">
-            <section class="dashboard-panel usage-panel">
-              <header><div><h3>实际使用情况</h3><p>各项独立统计；未记录不代表没有发生。</p></div></header>
-              <div class="funnel">
-                <article><span><b>构筑收录</b><em>{{ detail.summary.sampleSize }}</em></span><i><b style="width:100%"/></i></article>
-                <article><span><b>实际抽到</b><em>{{ observedLabel('draw', detail.summary.drawnSamples) }}</em></span><i v-if="detail.summary.drawnSamples"><b :style="{ width: `${ratio(detail.summary.drawnSamples, detail.summary.sampleSize) * 100}%` }"/></i></article>
-                <article><span><b>从手牌打出</b><em>{{ observedLabel('play', detail.summary.playedSamples) }}</em></span><i v-if="detail.summary.playedSamples"><b :style="{ width: `${ratio(detail.summary.playedSamples, detail.summary.sampleSize) * 100}%` }"/></i></article>
-                <article><span><b>效果发动</b><em>{{ observedLabel('activation', detail.summary.activatedSamples) }}</em></span><i v-if="detail.summary.activatedSamples"><b :style="{ width: `${ratio(detail.summary.activatedSamples, detail.summary.sampleSize) * 100}%` }"/></i></article>
-                <article><span><b>出现结算状态</b><em>{{ observedLabel('settlement', detail.summary.settledSamples) }}</em></span><i v-if="detail.summary.settledSamples"><b :style="{ width: `${ratio(detail.summary.settledSamples, detail.summary.sampleSize) * 100}%` }"/></i></article>
-              </div>
-            </section>
-
-            <section class="dashboard-panel settlement-panel">
-              <header><div><h3>结算状态</h3><p>上方为参赛方样本，下方保留事实事件次数。</p></div></header>
-              <div class="settlement-grid">
-                <article><small>正常结算</small><b>{{ detail.summary.resolvedSamples }}</b><span>{{ detail.summary.resolvedCount }} 次事实</span></article>
-                <article><small>被无效</small><b>{{ detail.summary.negatedSamples }}</b><span>{{ detail.summary.negatedCount }} 次事实</span></article>
-                <article><small>目标失效／空结算</small><b>{{ detail.summary.fizzledSamples }}</b><span>{{ detail.summary.fizzledCount }} 次事实</span></article>
-                <article><small>发动事件</small><b>{{ detail.summary.activatedSamples }}</b><span>{{ detail.summary.activatedCount }} 次事实</span></article>
-              </div>
-            </section>
-          </div>
 
           <div class="dashboard-pair distributions">
             <section class="dashboard-panel">
@@ -583,7 +617,7 @@ onMounted(async () => {
           </details>
 
           <details class="dashboard-panel quality-panel diagnostic-fold">
-            <summary><b>数据质量与覆盖</b><span>展开查看完整、部分与推断记录</span></summary>
+            <summary><b>数据质量与覆盖</b><span>{{ coverageLabel(detail.coverage) }} · 展开查看覆盖范围</span></summary>
             <div class="coverage-grid">
               <article v-for="metric in detail.coverage.metrics" :key="metric.metric"><b>{{ metricLabel(metric.metric) }}</b><span>观察 {{ metric.observedSamples }} / 可用 {{ metric.eligibleSamples }} 份</span><small>精确 {{ metric.exactFacts }} · 部分 {{ metric.partialFacts }} · 推断 {{ metric.inferredFacts }}</small></article>
             </div>
@@ -608,8 +642,8 @@ onMounted(async () => {
 
 <style scoped>
 .panel-note{margin:10px 0;padding:8px 12px;border:1px solid #8a6b25;background:rgba(48,34,10,.55);color:#f1d77e;font-size:13px}
-.master-picker-filter{display:grid;min-width:0;gap:6px;color:#aab4b7;font-size:13px;font-weight:900}.master-picker-filter>div{display:flex;min-width:0;gap:5px}.master-picker-filter>div>button:first-child{display:flex;flex:1;min-width:0;align-items:center;gap:7px;text-align:left}.master-picker-filter button span{min-width:0;overflow-wrap:anywhere}.master-picker-filter :deep(.l12-card-image){flex:none;width:23px;height:32px}.version-note{margin:0;padding:10px 12px;border:1px solid var(--line);background:#0b151d;color:#aab4b7;font-size:12px;line-height:1.65;overflow-wrap:anywhere}
-.card-analytics,.card-analytics :deep(*){font-family:'Microsoft YaHei','微软雅黑',system-ui,sans-serif}.card-analytics{--line:#33434d;--panel:#0e171f;--panel-2:#091117;--muted:#839198;--gold:#e0c46f;--cyan:#64c8ce;display:grid;gap:12px;color:#f1f3ef;color-scheme:dark}.module-header,.filter-panel,.scope-summary,.panel-shell{border:1px solid var(--line);background:var(--panel)}.module-header{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:19px 21px;background:linear-gradient(115deg,#101b24,#15160f)}.module-header small,.card-heading small{color:var(--gold);font-size:13px;font-weight:900;letter-spacing:.12em}.module-header h2{margin:4px 0;font-size:clamp(23px,2.2vw,30px)}.module-header p{max-width:850px;margin:0;color:#99a5a8;line-height:1.65}.module-header button,.filter-panel input,.filter-panel select,.filter-panel button{box-sizing:border-box;min-height:40px;border:1px solid #53636d;background:#060d12;color:#f4f3ed;padding:9px 10px;font-size:14px;font-weight:800}.module-header button{flex:none;color:var(--gold)}.filter-panel{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));align-items:end;gap:9px;padding:13px}.filter-panel .search{grid-column:span 2}.filter-panel label{display:flex;min-width:0;flex-direction:column;gap:6px;color:#aab4b7;font-size:13px;font-weight:900}.filter-panel input,.filter-panel select{width:100%;min-width:0}.filter-panel select option{background:#071016;color:#fff}.filter-panel input:focus,.filter-panel select:focus,.filter-panel button:focus-visible{border-color:var(--cyan);outline:2px solid #64c8ce55;outline-offset:1px}.filter-panel .query{border-color:#9a7c30;background:#31270e;color:#f4d77b}.scope-summary{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line)}.scope-summary article{display:flex;min-height:92px;flex-direction:column;justify-content:flex-end;gap:4px;padding:14px;background:#0a131a}.scope-summary small{color:#8f9da2;font-size:13px;font-weight:900}.scope-summary b{font-size:23px}.scope-summary span{color:#74838a;font-size:13px;line-height:1.45}.analytics-workspace{display:grid;grid-template-columns:minmax(300px,.58fr) minmax(640px,1.42fr);align-items:start;gap:12px}.panel-shell{min-width:0}.card-list{max-height:calc(100vh - 160px);overflow:auto}.card-list>header{position:sticky;z-index:2;top:0;display:flex;align-items:center;justify-content:space-between;padding:13px;background:#081118;border-bottom:1px solid var(--line)}.card-list>header div{display:grid;gap:3px}.card-list>header span,.card-list>header em{color:#77878e;font-size:13px;font-style:normal}.card-table{width:100%;min-width:640px;border-collapse:collapse;table-layout:fixed;font-size:13px}.card-table thead th:first-child{width:32%}.card-table thead th:nth-child(n+2){width:13.6%}.card-table caption{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.card-table thead th{padding:0;border-bottom:1px solid var(--line);background:#101c24;text-align:left}.card-table thead button{display:flex;box-sizing:border-box;width:100%;min-height:44px;align-items:center;gap:4px;padding:8px 10px;border:0;background:transparent;color:#aeb9bc;font-size:12px;font-weight:900;text-align:left;cursor:pointer}.card-table thead button:focus-visible{outline:2px solid var(--cyan);outline-offset:-2px}.card-table thead th:nth-child(n+2) button{justify-content:flex-end;text-align:right}.card-table thead th[aria-sort="ascending"] button,.card-table thead th[aria-sort="descending"] button{color:var(--gold)}.card-row{cursor:pointer;color:#fff}.card-row:hover,.card-row:focus-visible,.card-row.selected{background:#17242d}.card-row.selected{box-shadow:inset 3px 0 var(--gold)}.card-row[data-low-sample="true"]{box-shadow:inset 3px 0 #91772f}.card-row th,.card-row td{padding:9px 10px;border-bottom:1px solid #283740;text-align:right;font-size:13px;font-weight:900}.card-row th{text-align:left}.card-cell{display:flex;min-width:190px;align-items:center;gap:10px}.card-cell>span{display:flex;min-width:0;flex-direction:column;gap:3px}.card-cell>.l12-card-image{flex:none;width:38px;height:53px}.card-cell b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.card-cell small{color:#718189;font-size:12px;letter-spacing:.03em}.low-sample-tag{display:inline-block;width:fit-content;padding:1px 6px;border:1px solid #91772f;background:#241d0b;color:#e1c56e!important;font-size:11px;font-weight:900}.row-numbers{text-align:right}.row-numbers b{font-size:16px}.row-numbers small[data-tone="positive"],[data-tone="positive"]{color:#73ddb0!important}.row-numbers small[data-tone="negative"],[data-tone="negative"]{color:#ef8994!important}[data-tone="neutral"]{color:#e1c56e!important}[data-tone="unavailable"]{color:#73838a!important}.load-more{width:100%;padding:13px;border:0;background:#15222a;color:var(--gold);font-weight:900}.analysis-detail{padding:17px}.card-heading{display:grid;grid-template-columns:112px minmax(0,1fr);align-items:center;gap:17px;padding-bottom:16px;border-bottom:1px solid var(--line)}.card-heading>.l12-card-image{width:112px;height:156px}.card-heading h3{margin:6px 0;font-size:clamp(22px,2vw,28px)}.card-heading p{margin:0;color:#8d9a9f;line-height:1.55}.card-heading em{display:inline-block;margin-top:10px;padding:6px 9px;border:1px solid currentColor;background:#071016;font-size:13px;font-style:normal;font-weight:900}.key-metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}.key-metrics article{display:flex;min-height:98px;flex-direction:column;justify-content:flex-end;gap:4px;padding:13px;border:1px solid var(--line);background:#071016}.key-metrics small{color:#84939a;font-size:13px;font-weight:900}.key-metrics b{font-size:22px}.key-metrics span{color:#77868c;font-size:12px;line-height:1.5}.dashboard-pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}.dashboard-panel{min-width:0;margin-top:12px;padding:14px;border:1px solid var(--line);background:#071016}.dashboard-pair .dashboard-panel{margin-top:0}.dashboard-panel>header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding-bottom:10px;border-bottom:1px solid #2b3942}.dashboard-panel h3{margin:0;font-size:17px}.dashboard-panel p{margin:4px 0 0;color:#7d8c92;font-size:13px;line-height:1.55}.funnel{display:grid;gap:9px;margin-top:13px}.funnel article>span{display:flex;justify-content:space-between;margin-bottom:5px;font-size:13px}.funnel article>span em{color:var(--gold);font-style:normal}.funnel i,.quantity-bars i{display:block;height:8px;overflow:hidden;background:#18262e}.funnel i b,.quantity-bars i span{display:block;height:100%;min-width:2px;background:linear-gradient(90deg,#32878e,var(--gold))}.settlement-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:13px}.settlement-grid article{display:grid;min-height:78px;align-content:end;gap:4px;padding:11px;border:1px solid #2c3c45;background:#0d1820}.settlement-grid small{color:#89979c;font-size:12px}.settlement-grid b{font-size:20px}.settlement-grid span{color:#6f8087;font-size:12px}.quantity-bars,.turn-chart{display:grid;gap:9px;margin-top:13px}.quantity-bars article{display:grid;grid-template-columns:48px minmax(80px,1fr) minmax(120px,auto);align-items:center;gap:9px;font-size:12px}.quantity-bars em{color:#89979c;font-style:normal;text-align:right}.turn-chart{max-height:320px;overflow:auto}.turn-chart article{display:grid;grid-template-columns:68px 1fr 1fr;align-items:center;gap:8px;font-size:12px}.turn-chart article>div{position:relative;display:flex;height:18px;align-items:center;background:#14222a}.turn-chart i{height:100%;min-width:1px}.turn-chart i.draw{background:#47aeb5}.turn-chart i.play{background:#d4b354}.turn-chart article span{position:absolute;right:5px;color:#fff;font-size:11px;font-weight:900}.legend{display:flex;gap:10px;color:#8d999e;font-size:12px}.legend span::before{content:'';display:inline-block;width:8px;height:8px;margin-right:5px}.legend .draw::before{background:#47aeb5}.legend .play::before{background:#d4b354}.heat-scroll{margin-top:12px;overflow:auto}.heat-scroll table{width:100%;min-width:620px;border-collapse:collapse;font-size:12px}.heat-scroll th,.heat-scroll td{min-width:100px;padding:9px;border:1px solid #2c3b44;text-align:center}.heat-scroll th{background:#101c24;color:#b9c3c5}.heat-scroll td{background:#0c171e}.heat-scroll td[data-tone="positive"]{background:#0d342c}.heat-scroll td[data-tone="negative"]{background:#35141c}.heat-scroll td[data-tone="neutral"]{background:#302c17}.heat-scroll td b,.heat-scroll td span,.heat-scroll td small{display:block}.heat-scroll td b{font-size:15px}.heat-scroll td span{margin-top:3px;color:#90a0a5}.heat-scroll td small{margin-top:3px;color:currentColor}.breakdown-head,.breakdowns>article{display:grid;grid-template-columns:105px minmax(150px,1.3fr) 80px 80px 70px 70px 75px;align-items:center;gap:8px;padding:9px}.breakdown-head{margin-top:8px;color:#74838a;font-size:12px;font-weight:900}.breakdowns>article{border-top:1px solid #293840;font-size:12px}.breakdowns>article small{color:#70c1c6;font-weight:900}.breakdowns>article strong{text-align:right}.quality-panel>header>strong{color:var(--gold);font-size:13px}.coverage-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-top:12px}.coverage-grid article{display:grid;gap:5px;padding:11px;border:1px solid #2d3c44;background:#0c171e}.coverage-grid b{font-size:13px}.coverage-grid span,.coverage-grid small{color:#829198;font-size:12px;line-height:1.45}.quality-panel details{margin-top:11px;border:1px solid #2c3b43;background:#0a141a}.quality-panel summary{padding:10px;color:#c6b777;font-size:13px;cursor:pointer}.quality-panel ul{margin:0;padding:0 28px 12px;color:#87969b;font-size:12px;line-height:1.65}.recent-matches>button{display:grid;width:100%;grid-template-columns:minmax(0,1fr) 108px auto;align-items:center;gap:9px;padding:10px;border:0;border-bottom:1px solid #293840;background:transparent;color:#fff;text-align:left}.recent-matches>button:hover,.recent-matches>button:focus-visible{background:#15232b;outline:1px solid var(--cyan);outline-offset:-1px}.recent-matches>button span:first-child{display:flex;min-width:0;flex-direction:column;gap:4px}.recent-matches>button small{color:#74858b;font-size:12px}.recent-matches .match-id{overflow:hidden;color:#75909b;font-size:12px;text-overflow:ellipsis}.recent-matches em{color:var(--gold);font-size:12px;font-style:normal}.empty{display:grid;min-height:170px;place-items:center;color:#718189;text-align:center}.empty.compact{min-height:80px}button:disabled{cursor:not-allowed;opacity:.5}
+.master-picker-filter{display:grid;min-width:0;gap:6px;color:#aab4b7;font-size:13px;font-weight:900}.master-picker-filter>div{display:flex;min-width:0;gap:5px}.master-picker-filter>div>button:first-child{display:flex;flex:1;min-width:0;align-items:center;gap:7px;text-align:left}.master-picker-filter button span{min-width:0;overflow-wrap:anywhere}.master-picker-filter :deep(.l12-card-image){flex:none;width:23px;height:32px}
+.card-analytics,.card-analytics :deep(*){font-family:'Microsoft YaHei','微软雅黑',system-ui,sans-serif}.card-analytics{--line:#33434d;--panel:#0e171f;--panel-2:#091117;--muted:#839198;--gold:#e0c46f;--cyan:#64c8ce;display:grid;gap:12px;color:#f1f3ef;color-scheme:dark}.module-header,.filter-panel,.scope-summary,.panel-shell{border:1px solid var(--line);background:var(--panel)}.module-header{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:19px 21px;background:linear-gradient(115deg,#101b24,#15160f)}.module-header small,.card-heading small{color:var(--gold);font-size:13px;font-weight:900;letter-spacing:.12em}.module-header h2{margin:4px 0;font-size:clamp(23px,2.2vw,30px)}.module-header p{max-width:850px;margin:0;color:#99a5a8;line-height:1.65}.module-header button,.filter-panel input,.filter-panel select,.filter-panel button{box-sizing:border-box;min-height:40px;border:1px solid #53636d;background:#060d12;color:#f4f3ed;padding:9px 10px;font-size:14px;font-weight:800}.module-header button{flex:none;color:var(--gold)}.filter-panel{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));align-items:end;gap:9px;padding:13px}.filter-panel .search{grid-column:span 2}.filter-panel label{display:flex;min-width:0;flex-direction:column;gap:6px;color:#aab4b7;font-size:13px;font-weight:900}.filter-panel input,.filter-panel select{width:100%;min-width:0}.filter-panel select option{background:#071016;color:#fff}.filter-panel input:focus,.filter-panel select:focus,.filter-panel button:focus-visible{border-color:var(--cyan);outline:2px solid #64c8ce55;outline-offset:1px}.filter-panel .query{border-color:#9a7c30;background:#31270e;color:#f4d77b}.scope-summary{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line)}.scope-summary article{display:flex;min-height:92px;flex-direction:column;justify-content:flex-end;gap:4px;padding:14px;background:#0a131a}.scope-summary small{color:#8f9da2;font-size:13px;font-weight:900}.scope-summary b{font-size:23px}.scope-summary span{color:#74838a;font-size:13px;line-height:1.45}.analytics-workspace{display:grid;grid-template-columns:minmax(300px,.58fr) minmax(640px,1.42fr);align-items:start;gap:12px}.panel-shell{min-width:0}.card-list{max-height:calc(100vh - 160px);overflow:auto}.card-list>header{position:sticky;z-index:2;top:0;display:flex;align-items:center;justify-content:space-between;padding:13px;background:#081118;border-bottom:1px solid var(--line)}.card-list>header div{display:grid;gap:3px}.card-list>header span,.card-list>header em{color:#77878e;font-size:13px;font-style:normal}.card-table{width:100%;min-width:640px;border-collapse:collapse;table-layout:fixed;font-size:13px}.card-table thead th:first-child{width:32%}.card-table thead th:nth-child(n+2){width:13.6%}.card-table caption{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.card-table thead th{padding:0;border-bottom:1px solid var(--line);background:#101c24;text-align:left}.card-table thead button{display:flex;box-sizing:border-box;width:100%;min-height:44px;align-items:center;gap:4px;padding:8px 10px;border:0;background:transparent;color:#aeb9bc;font-size:12px;font-weight:900;text-align:left;cursor:pointer}.card-table thead button:focus-visible{outline:2px solid var(--cyan);outline-offset:-2px}.card-table thead th:nth-child(n+2) button{justify-content:flex-end;text-align:right}.card-table thead th[aria-sort="ascending"] button,.card-table thead th[aria-sort="descending"] button{color:var(--gold)}.card-row{cursor:pointer;color:#fff}.card-row:hover,.card-row:focus-visible,.card-row.selected{background:#17242d}.card-row.selected{box-shadow:inset 3px 0 var(--gold)}.card-row[data-low-sample="true"]{box-shadow:inset 3px 0 #91772f}.card-row th,.card-row td{padding:9px 10px;border-bottom:1px solid #283740;text-align:right;font-size:13px;font-weight:900}.card-row th{text-align:left}.card-cell{display:flex;min-width:190px;align-items:center;gap:10px}.card-cell>span{display:flex;min-width:0;flex-direction:column;gap:3px}.card-cell>.l12-card-image{flex:none;width:38px;height:53px}.card-cell b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.card-cell small{color:#718189;font-size:12px;letter-spacing:.03em}.low-sample-tag{display:inline-block;width:fit-content;padding:1px 6px;border:1px solid #91772f;background:#241d0b;color:#e1c56e!important;font-size:11px;font-weight:900}.row-numbers{text-align:right}.row-numbers b{font-size:16px}.row-numbers small[data-tone="positive"],[data-tone="positive"]{color:#73ddb0!important}.row-numbers small[data-tone="negative"],[data-tone="negative"]{color:#ef8994!important}[data-tone="neutral"]{color:#e1c56e!important}[data-tone="unavailable"]{color:#73838a!important}.load-more{width:100%;padding:13px;border:0;background:#15222a;color:var(--gold);font-weight:900}.analysis-detail{padding:17px}.card-heading{display:grid;grid-template-columns:112px minmax(0,1fr);align-items:center;gap:17px;padding-bottom:16px;border-bottom:1px solid var(--line)}.card-heading>.l12-card-image{width:112px;height:156px}.card-heading h3{margin:6px 0;font-size:clamp(22px,2vw,28px)}.card-heading p{margin:0;color:#8d9a9f;line-height:1.55}.card-heading em{display:inline-block;margin-top:10px;padding:6px 9px;border:1px solid currentColor;background:#071016;font-size:13px;font-style:normal;font-weight:900}.key-metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}.key-metrics article{display:flex;min-height:98px;flex-direction:column;justify-content:flex-end;gap:4px;padding:13px;border:1px solid var(--line);background:#071016}.key-metrics small{color:#84939a;font-size:13px;font-weight:900}.key-metrics b{font-size:22px}.key-metrics span{color:#77868c;font-size:12px;line-height:1.5}.dashboard-pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}.dashboard-panel{min-width:0;margin-top:12px;padding:14px;border:1px solid var(--line);background:#071016}.dashboard-pair .dashboard-panel{margin-top:0}.dashboard-panel>header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding-bottom:10px;border-bottom:1px solid #2b3942}.dashboard-panel h3{margin:0;font-size:17px}.dashboard-panel p{margin:4px 0 0;color:#7d8c92;font-size:13px;line-height:1.55}.quantity-bars i{display:block;height:8px;overflow:hidden;background:#18262e}.quantity-bars i span{display:block;height:100%;min-width:2px;background:linear-gradient(90deg,#32878e,var(--gold))}.quantity-bars,.turn-chart{display:grid;gap:9px;margin-top:13px}.quantity-bars article{display:grid;grid-template-columns:48px minmax(80px,1fr) minmax(120px,auto);align-items:center;gap:9px;font-size:12px}.quantity-bars em{color:#89979c;font-style:normal;text-align:right}.turn-chart{max-height:320px;overflow:auto}.turn-chart article{display:grid;grid-template-columns:68px 1fr 1fr;align-items:center;gap:8px;font-size:12px}.turn-chart article>div{position:relative;display:flex;height:18px;align-items:center;background:#14222a}.turn-chart i{height:100%;min-width:1px}.turn-chart i.draw{background:#47aeb5}.turn-chart i.play{background:#d4b354}.turn-chart article span{position:absolute;right:5px;color:#fff;font-size:11px;font-weight:900}.legend{display:flex;gap:10px;color:#8d999e;font-size:12px}.legend span::before{content:'';display:inline-block;width:8px;height:8px;margin-right:5px}.legend .draw::before{background:#47aeb5}.legend .play::before{background:#d4b354}.heat-scroll{margin-top:12px;overflow:auto}.heat-scroll table{width:100%;min-width:620px;border-collapse:collapse;font-size:12px}.heat-scroll th,.heat-scroll td{min-width:100px;padding:9px;border:1px solid #2c3b44;text-align:center}.heat-scroll th{background:#101c24;color:#b9c3c5}.heat-scroll td{background:#0c171e}.heat-scroll td[data-tone="positive"]{background:#0d342c}.heat-scroll td[data-tone="negative"]{background:#35141c}.heat-scroll td[data-tone="neutral"]{background:#302c17}.heat-scroll td b,.heat-scroll td span,.heat-scroll td small{display:block}.heat-scroll td b{font-size:15px}.heat-scroll td span{margin-top:3px;color:#90a0a5}.heat-scroll td small{margin-top:3px;color:currentColor}.breakdown-head,.breakdowns>article{display:grid;grid-template-columns:105px minmax(150px,1.3fr) 80px 80px 70px 70px 75px;align-items:center;gap:8px;padding:9px}.breakdown-head{margin-top:8px;color:#74838a;font-size:12px;font-weight:900}.breakdowns>article{border-top:1px solid #293840;font-size:12px}.breakdowns>article small{color:#70c1c6;font-weight:900}.breakdowns>article strong{text-align:right}.quality-panel>header>strong{color:var(--gold);font-size:13px}.coverage-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-top:12px}.coverage-grid article{display:grid;gap:5px;padding:11px;border:1px solid #2d3c44;background:#0c171e}.coverage-grid b{font-size:13px}.coverage-grid span,.coverage-grid small{color:#829198;font-size:12px;line-height:1.45}.quality-panel details{margin-top:11px;border:1px solid #2c3b43;background:#0a141a}.quality-panel summary{padding:10px;color:#c6b777;font-size:13px;cursor:pointer}.quality-panel ul{margin:0;padding:0 28px 12px;color:#87969b;font-size:12px;line-height:1.65}.recent-matches>button{display:grid;width:100%;grid-template-columns:minmax(0,1fr) 108px auto;align-items:center;gap:9px;padding:10px;border:0;border-bottom:1px solid #293840;background:transparent;color:#fff;text-align:left}.recent-matches>button:hover,.recent-matches>button:focus-visible{background:#15232b;outline:1px solid var(--cyan);outline-offset:-1px}.recent-matches>button span:first-child{display:flex;min-width:0;flex-direction:column;gap:4px}.recent-matches>button small{color:#74858b;font-size:12px}.recent-matches .match-id{overflow:hidden;color:#75909b;font-size:12px;text-overflow:ellipsis}.recent-matches em{color:var(--gold);font-size:12px;font-style:normal}.empty{display:grid;min-height:170px;place-items:center;color:#718189;text-align:center}.empty.compact{min-height:80px}button:disabled{cursor:not-allowed;opacity:.5}
 .key-metrics{grid-template-columns:repeat(4,1fr)}
 .key-metrics article,.coverage-grid article{min-width:0;overflow-wrap:anywhere}
 .breakdowns>article>b{min-width:0;overflow-wrap:anywhere}
@@ -622,10 +656,25 @@ onMounted(async () => {
 @media(max-width:1500px){.analytics-workspace{grid-template-columns:minmax(290px,.52fr) minmax(600px,1.48fr)}.filter-panel{grid-template-columns:repeat(4,minmax(140px,1fr))}.filter-panel .search{grid-column:span 2}}
 @media(max-width:1120px){.analytics-workspace{grid-template-columns:1fr}.key-metrics,.behavior-metrics{grid-template-columns:1fr 1fr}.scope-summary{grid-template-columns:1fr 1fr}.range-filter{grid-column:span 2}}
 @media(max-width:820px){.dashboard-pair{grid-template-columns:1fr}.breakdowns{overflow:auto}.breakdown-head,.breakdowns>article{min-width:720px}.module-header{align-items:flex-start}.module-header button{margin-top:3px}}
-@media(max-width:650px){.filter-panel{grid-template-columns:1fr 1fr}.filter-panel .search,.filter-panel .master-filter,.filter-panel .card-choice,.range-filter{grid-column:1/-1}.range-filter{grid-template-columns:1fr 1fr}.scope-summary,.key-metrics,.behavior-metrics{grid-template-columns:1fr 1fr}.analysis-detail{padding:12px}.card-heading{grid-template-columns:84px minmax(0,1fr)}.card-heading>.l12-card-image{width:84px;height:117px}.settlement-grid{grid-template-columns:1fr 1fr}.quantity-bars article{grid-template-columns:44px 1fr}.quantity-bars em{grid-column:1/-1;text-align:left}.recent-matches>button{grid-template-columns:1fr auto}.recent-matches .match-id{display:none}}
-@media(max-width:650px){.card-table{min-width:560px}.card-cell{min-width:150px}.card-list-hint{display:block}.pagination{gap:8px}.pagination button{flex:1}.filter-panel{grid-template-columns:1fr 1fr}.filter-panel .search,.filter-panel .master-filter,.filter-panel .card-choice,.range-filter{grid-column:1/-1}.range-filter{grid-template-columns:1fr 1fr}.scope-summary,.key-metrics,.behavior-metrics{grid-template-columns:1fr 1fr}.analysis-detail{padding:12px}.card-heading{grid-template-columns:84px minmax(0,1fr)}.card-heading>.l12-card-image{width:84px;height:117px}.settlement-grid{grid-template-columns:1fr 1fr}.quantity-bars article{grid-template-columns:44px 1fr}.quantity-bars em{grid-column:1/-1;text-align:left}.recent-matches>button{grid-template-columns:1fr auto}.recent-matches .match-id{display:none}}
-@media(max-width:430px){.filter-panel,.scope-summary,.key-metrics,.behavior-metrics,.settlement-grid{grid-template-columns:1fr}.module-header{display:grid}.module-header button{width:100%}.turn-chart article{grid-template-columns:62px 1fr}.turn-chart article>div:last-child{grid-column:2}.card-heading{grid-template-columns:72px minmax(0,1fr)}.card-heading>.l12-card-image{width:72px;height:100px}}
+@media(max-width:650px){.filter-panel{grid-template-columns:1fr 1fr}.filter-panel .search,.filter-panel .master-filter,.filter-panel .card-choice,.range-filter{grid-column:1/-1}.range-filter{grid-template-columns:1fr 1fr}.scope-summary,.key-metrics,.behavior-metrics{grid-template-columns:1fr 1fr}.analysis-detail{padding:12px}.card-heading{grid-template-columns:84px minmax(0,1fr)}.card-heading>.l12-card-image{width:84px;height:117px}.quantity-bars article{grid-template-columns:44px 1fr}.quantity-bars em{grid-column:1/-1;text-align:left}.recent-matches>button{grid-template-columns:1fr auto}.recent-matches .match-id{display:none}}
+@media(max-width:650px){.card-table{min-width:560px}.card-cell{min-width:150px}.card-list-hint{display:block}.pagination{gap:8px}.pagination button{flex:1}.filter-panel{grid-template-columns:1fr 1fr}.filter-panel .search,.filter-panel .master-filter,.filter-panel .card-choice,.range-filter{grid-column:1/-1}.range-filter{grid-template-columns:1fr 1fr}.scope-summary,.key-metrics,.behavior-metrics{grid-template-columns:1fr 1fr}.analysis-detail{padding:12px}.card-heading{grid-template-columns:84px minmax(0,1fr)}.card-heading>.l12-card-image{width:84px;height:117px}.quantity-bars article{grid-template-columns:44px 1fr}.quantity-bars em{grid-column:1/-1;text-align:left}.recent-matches>button{grid-template-columns:1fr auto}.recent-matches .match-id{display:none}}
+@media(max-width:430px){.filter-panel,.scope-summary,.key-metrics,.behavior-metrics{grid-template-columns:1fr}.module-header{display:grid}.module-header button{width:100%}.turn-chart article{grid-template-columns:62px 1fr}.turn-chart article>div:last-child{grid-column:2}.card-heading{grid-template-columns:72px minmax(0,1fr)}.card-heading>.l12-card-image{width:72px;height:100px}}
 .heat-scroll{max-height:520px}.heat-scroll th{position:sticky;top:0;z-index:1}.breakdowns :deep(article){display:grid;grid-template-columns:105px minmax(150px,1.3fr) 80px 80px 70px 70px 105px;align-items:center;gap:8px;padding:9px;border-top:1px solid #293840;font-size:12px}.breakdowns :deep(article>b){min-width:0;overflow-wrap:anywhere}.breakdowns :deep(article small){color:#70c1c6;font-weight:900}.breakdowns :deep(article strong){display:grid;gap:2px;text-align:right}.breakdowns :deep(article strong small){font-size:10px;font-weight:700}@media(max-width:820px){.breakdowns :deep(article){min-width:720px}}
 .card-analytics,.card-analytics>*,.module-header>*,.filter-panel,.scope-summary,.analytics-workspace{box-sizing:border-box;min-width:0;max-width:100%}.scroll-hint{margin:10px 0 0;color:#d8c16f!important;font-size:12px}.heat-scroll,.breakdowns{max-width:100%;overscroll-behavior-inline:contain;scrollbar-gutter:stable}.heat-scroll:focus-visible,.breakdowns:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}@container (max-width:820px){.filter-panel .range-filter{grid-column:1/-1;grid-template-columns:1fr 1fr}.dashboard-pair{grid-template-columns:1fr}.breakdowns{overflow-x:auto}.breakdown-head,.breakdowns :deep(article){min-width:720px}}@container (max-width:650px){.module-header{display:grid;align-items:start}.module-header button{width:100%}.filter-panel{grid-template-columns:1fr 1fr}.filter-panel .search,.filter-panel .master-filter,.filter-panel .card-choice,.range-filter{grid-column:1/-1}.range-filter{grid-template-columns:1fr 1fr}.scope-summary,.key-metrics,.behavior-metrics{grid-template-columns:1fr 1fr}.analysis-detail{padding:12px}.card-heading{grid-template-columns:84px minmax(0,1fr)}.dashboard-pair{grid-template-columns:1fr}.breakdowns{overflow-x:auto}.breakdown-head,.breakdowns :deep(article){min-width:720px}}
-@container (max-width:430px){.filter-panel,.scope-summary,.key-metrics,.behavior-metrics,.settlement-grid{grid-template-columns:1fr}.card-heading{grid-template-columns:72px minmax(0,1fr)}.range-filter{grid-template-columns:1fr}.pagination{gap:8px}.pagination button{min-width:0;flex:1}}
+@container (max-width:430px){.filter-panel,.scope-summary,.key-metrics,.behavior-metrics{grid-template-columns:1fr}.card-heading{grid-template-columns:72px minmax(0,1fr)}.range-filter{grid-template-columns:1fr}.pagination{gap:8px}.pagination button{min-width:0;flex:1}}
+.hand-actions{display:grid;grid-template-columns:auto auto;gap:10px;align-items:center;min-width:0}
+.hand-actions>button,.hand-actions :deep(.hand-help){box-sizing:border-box;min-width:0;width:100%;min-height:44px;margin:0}
+.hand-status{display:flex;align-items:center}
+.hand-status{flex-wrap:wrap;gap:6px 18px;padding:12px 0 0;color:#bdcdd4;font-size:13px;font-variant-numeric:tabular-nums}
+.hand-status b{color:#8de0dc}
+.card-table{min-width:856px;font-variant-numeric:tabular-nums}
+.card-table thead th:first-child{width:25%}
+.card-table thead th:nth-child(n+2){width:12.5%}
+.card-table thead th.coverage-col{text-align:right;padding-right:10px;color:#c5d3d9}
+.card-table thead button:disabled{opacity:1;color:#b7c5cc;cursor:default}
+.card-table thead button:has(small){flex-direction:column;align-items:flex-end;justify-content:center;gap:0}
+.card-row td small,.card-table thead small{display:block;margin-top:3px;font-size:12px;line-height:1.4;font-weight:400;color:#a9bdc7}
+.key-metrics small,.key-metrics span{color:#abbfc8}
+@container (max-width:650px){.hand-actions{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:650px){.hand-actions{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>

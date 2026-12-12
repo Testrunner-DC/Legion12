@@ -194,6 +194,14 @@ const articleBlockModel = read('../src/l12/site/articleBlocks.ts')
 const articleRenderer = read('../src/l12/site/ArticleContentRenderer.vue')
 const adminMatches = read('../src/l12/site/AdminMatchesPanel.vue')
 const adminCardAnalytics = read('../src/l12/site/AdminCardAnalyticsPanel.vue')
+const cardEffectEvidence = read('../src/l12/site/CardEffectEvidence.vue')
+const outcomePanel = read('../src/l12/site/AnalyticsOutcomes.vue')
+const analyticsSql = read('../../服务端WebSocket/TwelveLegions/MatchRecorder.CardAnalytics.cs')
+const eligibilitySql = analyticsSql.slice(analyticsSql.indexOf('private static string AnalyticsEligibleSelect('),
+  analyticsSql.indexOf('private static async Task<L12AnalyticsOutcomes?> PrepareAnalyticsScopeAsync('))
+const endingSql = read('../../服务端WebSocket/TwelveLegions/MatchRecorder.AnalyticsOutcomes.cs')
+const recentSql = read('../../服务端WebSocket/TwelveLegions/MatchRecorder.CardAnalyticsExecution.cs')
+const effectOverview = cardEffectEvidence.match(/<section class="effect-overview"[\s\S]*?<\/section>/)?.[0] ?? ''
 const adminMasterAnalytics = read('../src/l12/site/AdminMasterAnalyticsPanel.vue')
 const masterMatchupMatrix = read('../src/l12/site/MasterMatchupMatrix.vue')
 const deckSnapshotViewer = read('../src/l12/site/DeckSnapshotViewer.vue')
@@ -1568,8 +1576,13 @@ const contracts = [
     && adminMatches.includes("error.code === 'sandbox_replay_expired'") && adminMatches.includes('回放已过期')
     && replayPage.includes("reason.code === 'sandbox_replay_expired'") && replayPage.includes("? '回放已过期'"), '对局档案必须支持最近/按玩家查询和独立的管理员沙盒排查；沙盒不混入正式记录，管理员可排查各状态沙盒，过期回放明确失败关闭'],
   [deckSnapshotContractPassed, '对局档案必须以“查看构筑”打开不可变当局快照，复用牌库式搜索、分类、数量与卡牌详情，并可复制牌库码、导出牌库图或复制到我的牌库，档案正文不得继续平铺单卡'],
-  [adminCardAnalytics.includes('实际使用情况') && adminCardAnalytics.includes('构筑收录') && adminCardAnalytics.includes('实际抽到')
-    && adminCardAnalytics.includes('从手牌打出') && adminCardAnalytics.includes('效果发动') && adminCardAnalytics.includes('正常结算')
+  [adminCardAnalytics.includes('aria-label="真实使用指标"') && adminCardAnalytics.includes('构筑收录率')
+    && adminCardAnalytics.includes('记录到抽取') && adminCardAnalytics.includes('记录到手牌打出')
+    && adminCardAnalytics.includes('<CardEffectEvidence') && adminCardAnalytics.includes(':item="detail.summary"')
+    && effectOverview.includes('发动与结算') && effectOverview.includes('携带样本')
+    && cardEffectEvidence.includes('<dialog') && cardEffectEvidence.includes('正常结算')
+    && cardEffectEvidence.includes('被无效') && cardEffectEvidence.includes('份数未确认')
+    && cardEffectEvidence.includes('不能据此计算成功率')
     && adminCardAnalytics.includes('同条件未携带基线') && adminCardAnalytics.includes('不代表因果'), '卡牌数据必须展示独立使用指标、公平对照、样本与相关性边界，禁止用裸胜率冒充卡牌因果影响'],
   [adminCardAnalytics.includes('使用方主宰') && adminCardAnalytics.includes('对方主宰')
     && adminCardAnalytics.includes('function analyticsQuery() { return { ...filters.value } }')
@@ -1586,7 +1599,11 @@ const contracts = [
     && platform.includes("opponentMasterId?: string") && l12ServerSources.includes('OpponentMasterId'), '卡牌数据必须区分使用方/对方主宰，并让样本、入组率、基线与明细使用同一筛选，低样本必须明确警示'],
   [adminCardAnalytics.includes('参赛方 × 对局') && adminCardAnalytics.includes('同条件未携带基线')
     && adminCardAnalytics.includes('detail.summary.drawnSamples') && adminCardAnalytics.includes('detail.summary.playedSamples')
-    && adminCardAnalytics.includes('detail.summary.activatedSamples') && adminCardAnalytics.includes('detail.summary.settledSamples')
+    && cardEffectEvidence.includes("evidence('activation', '发动', props.item.activatedSamples)")
+    && cardEffectEvidence.includes("evidence('settlement', '结算', props.item.settledSamples)")
+    && cardEffectEvidence.includes('groups.exact + groups.partialOrInferredOnly + groups.unknown === total')
+    && cardEffectEvidence.includes('记录到的事件（次）') && !/eventCount|\.events|\.count\b/.test(effectOverview)
+    && !adminCardAnalytics.includes('settlement-panel') && !adminCardAnalytics.includes('class="funnel"')
     && platform.includes('drawnSamples: number') && platform.includes('settledSamples: number'), '卡牌数据使用路径必须统一使用参赛方样本，不能混入事件次数；没有对照时必须显示空值，不能伪造0%基线'],
   [adminCardAnalytics.includes('首次抽到／打出回合') && adminCardAnalytics.includes('携带数量分布')
     && adminCardAnalytics.includes('主宰对阵热图') && adminCardAnalytics.includes('数据质量与覆盖')
@@ -1596,8 +1613,21 @@ const contracts = [
     && platform.includes('matchups: Array') && platform.includes('metrics: AdminAnalyticsMetricCoverage[]'), '单卡事实仪表盘必须保留时点、携带量、对阵、切片、指标级覆盖与仅已结束下钻'],
   [platform.includes('function localDateBoundary') && platform.includes('toUtc: localDateBoundary(query.to, true)')
     && l12ServerSources.includes('QueryInclusiveEndDate') && l12ServerSources.includes('SanitizeAnalyticsRecentMatch')
-    && l12ServerSources.includes('Status: "completed"') && l12ServerSources.includes('AccountId = null')
+    && eligibilitySql.includes('m.ended_utc IS NOT NULL') && eligibilitySql.includes('m.error IS NULL')
+    && eligibilitySql.includes('m.winner IN (0,1)') && eligibilitySql.includes("p.deck_snapshot_coverage='exact'")
+    && eligibilitySql.includes('query.ExcludedMatchIds') && eligibilitySql.includes('query.ExcludedAccountIds')
+    && recentSql.includes('RecentEligibleMatchIds(execution, transaction, query, cardId)')
+    && endingSql.includes('AnalyticsEligibleSelect(query, false') && endingSql.includes('!OutcomeExcluded(excluded, VerifiedOutcome(rows)')
+    && analyticsSql.includes('if (!includeRecentMatches || statistics.Reason == "insufficient-sample")')
+    && recentSql.includes('items.Select(SanitizeAnalyticsRecentMatch)')
+    && analyticsSql.includes('AccountId = null') && analyticsSql.includes('DeckName = null')
+    && analyticsSql.includes('DisplayName = $"参赛方{player.PlayerIndex + 1}"')
     && !adminCardAnalytics.includes('monospace'), '日期筛选的结束日必须包含当天；分析权限响应不得泄露近期对局身份/牌库，仪表盘必须保持黑体栈'],
+  [outcomePanel.includes('r.visible !== r.eligible + r.draws + r.invalid + r.unfinished + r.insufficient')
+    && outcomePanel.includes('<dialog') && outcomePanel.includes('scope.beforeSamples') && outcomePanel.includes('scope.afterSamples')
+    && adminCardAnalytics.includes('outcomeLabel(scope.query.excludeOutcomes)') && adminCardAnalytics.includes('verifyOutcomeScope(')
+    && endingSql.includes("o.status='applied'") && endingSql.includes('PersistenceHash(json)')
+    && endingSql.includes('ValidateSettlement(result)'), '对局资格按局对账，核验已提交结算，同步筛选与导出范围'],
   [adminCardAnalytics.includes("mode: 'ranked'") && adminCardAnalytics.includes('today.getDate() - 29')
     && adminCardAnalytics.includes('平均携带数量') && adminCardAnalytics.includes('averageQuantity.toFixed(2)')
     && !adminCardAnalytics.includes('v-model="filters.mode"')

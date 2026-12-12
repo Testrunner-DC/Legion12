@@ -43,13 +43,14 @@ public sealed partial class MatchRecorder
         var scope = query with { MasterId = null, Page = 1, Search = null };
         var connection = execution.Connection;
         using var transaction = connection.BeginTransaction(deferred: true);
+        L12AnalyticsOutcomes? outcomes;
         IReadOnlyList<L12MasterAnalyticsItem> items;
         IReadOnlyList<L12MasterMatchup> matchups;
         IReadOnlyList<L12MasterAnalyticsTrend> trend;
         IReadOnlyList<L12PopularMasterDeck> popularDecks;
         {
-            execution.Measure(CardAnalyticsStage.ScopeTotal, () =>
-                PrepareAnalyticsScopeAsync(connection, scope, includeFacts: false, transaction: transaction).GetAwaiter().GetResult());
+            outcomes = execution.Measure(CardAnalyticsStage.ScopeTotal, () =>
+                PrepareAnalyticsScopeAsync(connection, scope, includeFacts: false, transaction: transaction, reportOutcomes: true).GetAwaiter().GetResult());
             var totalSamples = Convert.ToInt64(ScalarAsync(connection,
                 "SELECT COUNT(*) FROM temp.l12_analytics_eligible;", transaction).GetAwaiter().GetResult());
             var totalDecks = Convert.ToInt64(ScalarAsync(connection, """
@@ -70,6 +71,11 @@ public sealed partial class MatchRecorder
             trend = selectedMasterId is null ? [] : ReadMasterTrendAsync(connection, selectedMasterId, transaction).GetAwaiter().GetResult();
             popularDecks = selectedMasterId is null ? [] : ReadPopularMasterDecksAsync(connection, selectedMasterId, transaction).GetAwaiter().GetResult();
         }
+        // A selected master already has its own scoped card appendix. Only send its
+        // distribution once. The unselected overview describes the whole environment.
+        var versions = selectedMasterId is null
+            ? execution.Measure(CardAnalyticsStage.Coverage, () => ReadVersionScope(connection, scope, null, transaction))
+            : null;
         var disasters = execution.Measure(CardAnalyticsStage.Coverage, () =>
             ComputeDisasterAnalytics(execution, transaction, query));
         var orderedItems = string.Equals(query.Sort, "win-rate", StringComparison.OrdinalIgnoreCase)
@@ -77,7 +83,7 @@ public sealed partial class MatchRecorder
             : items.OrderByDescending(item => item.UsageRate).ThenByDescending(item => item.ParticipantSamples).ToArray();
         execution.Check();
         transaction.Commit();
-        return new(orderedItems, matchups, trend, selectedMasterId, popularDecks, null, disasters);
+        return new(orderedItems, matchups, trend, selectedMasterId, popularDecks, null, disasters, outcomes, versions);
     }
 
     private static async Task<IReadOnlyList<L12MasterAnalyticsItem>> ReadMasterItemsAsync(

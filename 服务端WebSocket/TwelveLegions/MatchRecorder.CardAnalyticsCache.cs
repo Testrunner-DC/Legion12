@@ -49,6 +49,7 @@ public sealed partial class MatchRecorder
             query.DisasterMode,
             query.DisasterPoolId,
             query.DisasterOrigin,
+            query.ExcludeOutcomes,
             query.ExcludedMatchIds,
             query.ExcludedAccountIds,
         });

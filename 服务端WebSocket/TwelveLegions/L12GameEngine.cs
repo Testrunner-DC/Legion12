@@ -1381,7 +1381,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             ResetCardForPrivateZone(card);
             player.Library.Add(card);
         }
-        Draw(player, chosen.Count);
+        DrawCards(player, chosen.Count, logEffectDraw: true, exchanged: chosen);
         ShuffleLibrary(player, "调度后重洗牌库");
         player.MulliganDone = true;
         AddEvent("mulligan", playerIndex, $"{player.Name} 完成调度（{chosen.Count} 张）");
@@ -1578,16 +1578,25 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         && State.EffectStack.Count == 0;
 
     private bool Draw(L12PlayerState player, int count, bool logEffectDraw = true)
+        => DrawCards(player, count, logEffectDraw, exchanged: null);
+
+    private bool DrawCards(L12PlayerState player, int count, bool logEffectDraw,
+        IReadOnlyList<L12CardInstance>? exchanged)
     {
         if (State.Phase == L12Phase.GameOver) return false;
         var origin = State.IsResolvingStack ? State.EffectStack.LastOrDefault() : null;
+        var replacement = 0;
         var result = L12LibraryOps.Draw(player, count, card =>
         {
             ResetCardForPrivateZone(card);
             if (L12ActiveDisasterRules.LibraryInformationPublic(State.ActiveDisaster?.CardId))
                 AddEvent("reveal", player.PlayerIndex,
                     $"〈天地异变〉公开{player.Name}抽到的〈{card.Name}〉", card);
-            TrackCardFact("draw", player.PlayerIndex, card, "library", "hand");
+            TrackCardFact("draw", player.PlayerIndex, card, "library", "hand",
+                data: exchanged is null ? null : new Dictionary<string, string>
+                {
+                    ["exchangedInstanceId"] = exchanged[replacement++].InstanceId,
+                });
             if (origin is not null)
                 NotifyCardAddedToHandByEffect(player, card, "library", $"{player.Name}因效果将{card.Name}加入手牌");
         });
@@ -1828,7 +1837,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
                     if (State.IsResolvingStack || State.EffectStack.Count > 0)
                         AddCardToHandByEffect(owner, foundation, "field",
                             $"{foundation.Name}随晋升叠放组合加入所有者手牌");
-                    else owner.Hand.Add(foundation);
+                    else AddTrackedHandCard(owner, foundation, "field");
                     break;
                 case "library-top": owner.Library.Insert(0, foundation); break;
                 case "library-bottom": owner.Library.Add(foundation); break;
@@ -2266,7 +2275,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
                 ResetCardForPrivateZone(card);
                 if (State.IsResolvingStack || State.EffectStack.Count > 0)
                     AddCardToHandByEffect(owner, card, "field", $"{card.Name}因效果加入所有者手牌");
-                else owner.Hand.Add(card);
+                else AddTrackedHandCard(owner, card, "field");
                 break;
             case "library-top": ResetCardForPrivateZone(card); owner.Library.Insert(0, card); break;
             case "library-bottom": ResetCardForPrivateZone(card); owner.Library.Add(card); break;

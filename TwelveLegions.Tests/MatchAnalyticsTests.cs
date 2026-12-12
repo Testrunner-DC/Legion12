@@ -360,23 +360,163 @@ public sealed class MatchAnalyticsTests
     }
 
     [Fact]
-    public async Task CardAnalyticsSeparatesExactDrawnAndNotDrawnParticipantWinRates()
+    public async Task EffectEvidenceSeparatesSeatsFromEventsAndSurvivesDetailPruning()
+    {
+        var path = Path.Combine(TestDirectory("effect-evidence"), "matches.db");
+        var catalog = Catalog();
+        var deck = catalog.DeckAt(0);
+        var cards = deck.CardIds.Distinct().Take(3).ToArray();
+        const string id = "effect-mirror";
+        await using var recorder = new MatchRecorder(path);
+        await recorder.InitializeAsync();
+        var game = new L12GameEngine(catalog, id, "GROUPS", 556, ["A", "B"], [deck, deck], skipPreparation: true);
+        await recorder.StartAsync(game, "ranked", "seat-a", "seat-b", [deck, deck]);
+        await using var db = new SqliteConnection($"Data Source={path}");
+        await db.OpenAsync();
+        var ordinal = 0;
+        Task Add(int card, int seat, string kind, string coverage)
+            => InsertCardFactAsync(db, id, $"fact-{++ordinal}", kind, seat, cards[card], 2, coverage);
+        await Add(0, 0, "activate", "exact");
+        await Add(0, 0, "activate", "exact");
+        await Add(0, 0, "activate", "partial");
+        await Add(0, 0, "resolve", "exact");
+        await Add(0, 0, "negate", "exact");
+        await Add(0, 0, "fizzle", "partial");
+        await Add(0, 1, "activate", "inferred");
+        await Add(0, 1, "activate", "partial");
+        await Add(0, 1, "fizzle", "partial");
+        await Add(1, 1, "fizzle", "partial");
+        game.ConcludeByAuthority(0, "evidence");
+        await recorder.AppendAuthorityAsync(game, 1, "evidence");
+        await recorder.CompleteAsync(game);
+
+        static L12AnalyticsUsageMetric Metric(L12CardAnalyticsItem item, string name)
+            => Assert.Single(item.Usage!.Metrics, metric => metric.Metric == name);
+        async Task Verify(string sort)
+        {
+            var q = new L12CardAnalyticsQuery(MinimumSampleSize: 1, Sort: sort);
+            var mixed = (await recorder.GetCardAnalyticsAsync(cards[0], q, false))!.Summary;
+            Assert.Equal(2, mixed.SampleSize);
+            var activation = Metric(mixed, "activation");
+            Assert.Equal(new L12EffectParticipantCoverage(1, 1, 0), activation.ParticipantCoverage);
+            Assert.Equal(5, activation.EventCount);
+            Assert.Equal(2, activation.ExactFacts);
+            Assert.Equal(2, activation.PartialFacts);
+            Assert.Equal(1, activation.InferredFacts);
+            Assert.Null(activation.EligibleSamples);
+            var settlement = Metric(mixed, "settlement");
+            Assert.Equal(new L12EffectParticipantCoverage(1, 1, 0), settlement.ParticipantCoverage);
+            Assert.Equal(4, settlement.EventCount);
+            Assert.Equal(1, mixed.SettledSamples);
+            Assert.Equal(1, mixed.ResolvedSamples);
+            Assert.Equal(1, mixed.NegatedSamples);
+            Assert.Equal(2, mixed.FizzledCount);
+            Assert.Null(settlement.EligibleSamples);
+            Assert.Null(Metric(mixed, "draw").ParticipantCoverage);
+            var partial = (await recorder.GetCardAnalyticsAsync(cards[1], q, false))!.Summary;
+            Assert.Equal(1, partial.FizzledCount);
+            Assert.Equal(0, partial.FizzledSamples);
+            Assert.Equal(new L12EffectParticipantCoverage(0, 1, 1), Metric(partial, "settlement").ParticipantCoverage);
+            Assert.Equal(new L12EffectParticipantCoverage(0, 0, 2), Metric(partial, "activation").ParticipantCoverage);
+            var absent = (await recorder.GetCardAnalyticsAsync(cards[2], q, false))!.Summary;
+            Assert.Equal(new L12EffectParticipantCoverage(0, 0, 2), Metric(absent, "settlement").ParticipantCoverage);
+        }
+
+        await Verify("card");
+        var below = await recorder.GetCardAnalyticsAsync(cards[1], new L12CardAnalyticsQuery(MinimumSampleSize: 10), false);
+        Assert.Equal("insufficient-sample", below!.Reason);
+        Assert.Equal(new L12EffectParticipantCoverage(0, 1, 1), Metric(below.Summary, "settlement").ParticipantCoverage);
+        using var raw = db.CreateCommand();
+        raw.CommandText = """
+            DELETE FROM match_card_fact_compactions WHERE match_id='effect-mirror';
+            DELETE FROM match_card_fact_summaries WHERE match_id='effect-mirror';
+            """;
+        await raw.ExecuteNonQueryAsync();
+        await Verify("gih");
+        Assert.Equal(1, await recorder.CompactCompletedCardFactsBatchAsync());
+        Assert.Equal(1, await recorder.PruneCompactedCardFactDetailsAsync(DateTimeOffset.UtcNow.AddDays(10)));
+        await Verify("win-rate");
+    }
+
+    [Fact]
+    public async Task PlayedTacticProducesEffectEvidenceOnlyForTheActingSeat()
+    {
+        var catalog = Catalog();
+        var basis = catalog.DeckAt(0);
+        const string tactic = "S01-0008";
+        var deck = new L12PresetDeckDefinition
+        {
+            MasterId = basis.MasterId, Name = "evidence", CardIds = [.. Enumerable.Repeat(tactic, 40)],
+            MoraleIds = [.. basis.MoraleIds], SpecialIds = [.. basis.SpecialIds],
+        };
+        var game = new L12GameEngine(catalog, "effect-real-command", "EFFECT", 93301,
+            ["A", "B"], [deck, deck], skipPreparation: false, disasterMode: "none", stateFormatVersion: 2);
+        await using var recorder = new MatchRecorder(Path.Combine(TestDirectory("effect-command"), "matches.db"));
+        await recorder.InitializeAsync();
+        await recorder.StartAsync(game, "ranked", "seat-a", "seat-b", [deck, deck]);
+        var sequence = 0;
+        async Task Send(int seat, L12Command cmd)
+        {
+            var result = game.Handle(seat, cmd);
+            Assert.True(result.Accepted, result.Error);
+            await recorder.AppendAsync(game, ++sequence, seat, JsonSerializer.Serialize(cmd), result);
+        }
+        var first = Assert.Single(game.State.PendingPrompts);
+        await Send(first.PlayerIndex, new("resolvePrompt", PromptId: first.PromptId, Choice: "first"));
+        for (var p = 0; p < 2; p++) await Send(p, new("mulligan", CardInstanceIds: []));
+        await Send(game.State.ActivePlayer, new("endTurn"));
+        var actor = game.State.ActivePlayer;
+        await Send(actor, new("playCard", game.State.Players[actor].Hand[0].InstanceId));
+        for (var i = 0; i < 10 && game.State.PendingPrompts.FirstOrDefault() is { Kind: "response" } prompt; i++)
+            await Send(prompt.PlayerIndex, new("resolvePrompt", PromptId: prompt.PromptId, Choice: "pass"));
+        Assert.Empty(game.State.EffectStack);
+        Assert.Empty(game.State.PendingPrompts);
+        game.ConcludeByAuthority(actor, "done");
+        await recorder.AppendAuthorityAsync(game, ++sequence, "done");
+        await recorder.CompleteAsync(game);
+
+        var q = new L12CardAnalyticsQuery(MinimumSampleSize: 1);
+        var summary = (await recorder.GetCardAnalyticsAsync(tactic, q, false))!.Summary;
+        Assert.Equal(2, summary.SampleSize);
+        Assert.Equal(1, summary.PlayedSamples);
+        Assert.Equal(1, summary.ActivatedSamples);
+        Assert.Equal(1, summary.SettledSamples);
+        foreach (var name in new[] { "activation", "settlement" })
+        {
+            var metric = Assert.Single(summary.Usage!.Metrics, m => m.Metric == name);
+            Assert.Equal(new L12EffectParticipantCoverage(1, 0, 1), metric.ParticipantCoverage);
+            Assert.Null(metric.EligibleSamples);
+        }
+    }
+
+    [Fact]
+    public async Task HandEvidenceSeparatesDrawAndSearchFromPlayOnlyAcrossMirrors()
     {
         var directory = TestDirectory("gih-gns-iwd");
         var path = Path.Combine(directory, "matches.db");
         var catalog = Catalog();
         var deck = catalog.DeckAt(0);
-        var targetCard = deck.CardIds[0];
         await using var recorder = new MatchRecorder(path);
         await recorder.InitializeAsync();
         var game = new L12GameEngine(catalog, "gih-gns-iwd", "GIHGNS", 556,
             ["胜方", "负方"], [deck, deck], skipPreparation: true);
+        var unseen = deck.CardIds.Distinct().Except(game.State.Players.SelectMany(p => p.Hand).Select(c => c.CardId)).ToArray();
+        var targetCard = unseen[0];
+        var search = unseen[1];
         await recorder.StartAsync(game, "ranked", "gih-winner", "gns-loser", [deck, deck]);
         await using (var connection = new SqliteConnection($"Data Source={path}"))
         {
             await connection.OpenAsync();
             await InsertCardFactAsync(connection, "gih-gns-iwd", "winner-draw",
                 "draw", 0, targetCard, turn: 2, coverage: "exact");
+            await InsertCardFactAsync(connection, "gih-gns-iwd", "draw-twice", "draw", 0, targetCard, 3, "exact");
+            await InsertCardFactAsync(connection, "gih-gns-iwd", "partial", "draw", 0, targetCard, 3, "partial");
+            await InsertCardFactAsync(connection, "gih-gns-iwd", "play-only", "play", 1, targetCard, 3, "exact");
+            await InsertCardFactAsync(connection, "gih-gns-iwd", "add", "search-or-hand-add", 1, search, 2, "exact");
+            await InsertCardFactAsync(connection, "gih-gns-iwd", "maybe", "search-or-hand-add", 0, search, 2, "partial");
+            var zone = connection.CreateCommand();
+            zone.CommandText = "UPDATE match_card_facts SET destination_zone='hand' WHERE kind='search-or-hand-add'";
+            await zone.ExecuteNonQueryAsync();
         }
         game.ConcludeByAuthority(0, "GIH/GNS 统计口径测试结束");
         await recorder.AppendAuthorityAsync(game, 1, "GIH/GNS 统计口径测试结束");
@@ -384,15 +524,24 @@ public sealed class MatchAnalyticsTests
 
         var item = Assert.Single((await recorder.ListCardAnalyticsAsync(new L12CardAnalyticsQuery(
             MinimumSampleSize: 1, CandidateCardIds: [targetCard]))).Items);
-        Assert.Equal(2, item.ExactDrawCoverageSamples);
+        Assert.Equal(1, item.ExactDrawCoverageSamples);
+        Assert.Equal(1, item.UnknownHandSamples);
+        Assert.Equal(0, item.NotStartedSamples);
         Assert.Equal(1, item.GihSamples);
         Assert.Equal(1, item.GihWins);
         Assert.Equal(1, item.GihWinRate);
-        Assert.Equal(1, item.GnsSamples);
+        Assert.Equal(0, item.GnsSamples);
         Assert.Equal(0, item.GnsWins);
-        Assert.Equal(0, item.GnsWinRate);
-        Assert.Equal(1, item.InHandWinRateDelta);
-        Assert.NotNull(item.InHandWinRateDeltaConfidence);
+        Assert.Null(item.GnsWinRate);
+        Assert.Null(item.InHandWinRateDelta);
+        Assert.Null(item.InHandWinRateDeltaConfidence);
+        var all = new L12CardAnalyticsQuery(MinimumSampleSize: 1);
+        var found = (await recorder.GetCardAnalyticsAsync(search, all, false))!.Summary;
+        Assert.Equal(1, found.GihSamples);
+        Assert.Equal(0, found.GihWins);
+        Assert.Equal(0, found.DrawnSamples);
+        Assert.Equal(1, found.UnknownHandSamples);
+        Assert.Equal(0, found.GnsSamples);
 
         var masters = await recorder.ReadMasterAnalyticsAsync(new L12CardAnalyticsQuery(
             MinimumSampleSize: 1, MasterId: deck.MasterId));
@@ -404,7 +553,101 @@ public sealed class MatchAnalyticsTests
         Assert.Single(masters.Trend);
         Assert.NotEmpty(masters.PopularDecks);
         Assert.NotNull(masters.Cards);
-        Assert.Contains(masters.Cards!.Items, card => card.CardId == targetCard);
+        var inner = Assert.Single(masters.Cards!.Items, card => card.CardId == targetCard);
+        Assert.Equal(item.UnknownHandSamples, inner.UnknownHandSamples);
+        Assert.Equal(item.GihSamples, inner.GihSamples);
+        // Reopen the same fixture before compaction, using a different cache key.
+        await using (var source = new SqliteConnection($"Data Source={path}"))
+        {
+            await source.OpenAsync();
+            var raw = source.CreateCommand();
+            raw.CommandText = """
+                DELETE FROM match_card_fact_compactions WHERE match_id='gih-gns-iwd';
+                DELETE FROM match_card_fact_summaries WHERE match_id='gih-gns-iwd';
+                """;
+            await raw.ExecuteNonQueryAsync();
+        }
+        var rawItem = (await recorder.GetCardAnalyticsAsync(search, all with { Sort = "card" }, false))!.Summary;
+        Assert.Equal(found.GihSamples, rawItem.GihSamples);
+        Assert.Equal(found.UnknownHandSamples, rawItem.UnknownHandSamples);
+        Assert.Equal(1, await recorder.CompactCompletedCardFactsBatchAsync());
+        Assert.Equal(1, await recorder.PruneCompactedCardFactDetailsAsync(DateTimeOffset.UtcNow.AddDays(10)));
+        var pruned = (await recorder.GetCardAnalyticsAsync(search, all with { Sort = "gih" }, false))!.Summary;
+        Assert.Equal(2, pruned.UnknownHandSamples);
+        Assert.Equal(0, pruned.GnsSamples);
+        Assert.Null(pruned.InHandWinRateDelta);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HandEvidenceUsesRealOpeningAndMulliganCommands(bool interrupted)
+    {
+        const string hammer = "S02-0301";
+        var catalog = Catalog();
+        var other = catalog.DeckAt(0);
+        var thor = new L12PresetDeckDefinition
+        {
+            Name = "起始手牌", MasterId = "S02-03M1",
+            CardIds = [hammer, .. other.CardIds], MoraleIds = [.. other.MoraleIds],
+            SpecialIds = [.. other.SpecialIds],
+        };
+        var decks = new[] { thor, other };
+        var id = interrupted ? "a01-interrupted" : "a01-opening";
+        await using var recorder = new MatchRecorder(Path.Combine(TestDirectory(id), "matches.db"));
+        await recorder.InitializeAsync();
+        var game = new L12GameEngine(catalog, id, "A01TEST", 93301, ["甲", "乙"], decks,
+            skipPreparation: false, disasterMode: "none", stateFormatVersion: 2);
+        await recorder.StartAsync(game, "ranked", "a01-a", "a01-b", decks);
+        var sequence = 0;
+        async Task Send(int player, L12Command command)
+        {
+            var result = game.Handle(player, command);
+            Assert.True(result.Accepted, result.Error);
+            await recorder.AppendAsync(game, ++sequence, player, JsonSerializer.Serialize(command), result);
+        }
+
+        string? returned = null;
+        if (!interrupted)
+        {
+            var first = Assert.Single(game.State.PendingPrompts);
+            await Send(first.PlayerIndex, new("resolvePrompt", PromptId: first.PromptId, Choice: "first"));
+            var setup = Assert.Single(game.State.PendingPrompts, p => p.Continuation == "setup-s2-thor-hammer");
+            await Send(0, new("resolvePrompt", PromptId: setup.PromptId, Choice: "yes"));
+            Assert.Contains(game.State.Players[0].Hand, c => c.CardId == hammer);
+            var card = game.State.Players[0].Hand.First(c => c.CardId != hammer);
+            returned = card.CardId;
+            await Send(0, new("mulligan", CardInstanceIds: [card.InstanceId]));
+            await Send(1, new("mulligan", CardInstanceIds: []));
+            await Send(game.State.ActivePlayer, new("endTurn"));
+            Assert.True(game.State.TurnSerial > 0);
+        }
+        game.ConcludeByAuthority(0, "上手口径回归");
+        await recorder.AppendAuthorityAsync(game, ++sequence, "上手口径回归");
+        await recorder.CompleteAsync(game);
+        var query = new L12CardAnalyticsQuery(MasterId: thor.MasterId, MinimumSampleSize: 1, Limit: 100);
+        var page = await recorder.ListCardAnalyticsAsync(query);
+        Assert.All(page.Items, item =>
+        {
+            Assert.Equal(1, item.SampleSize);
+            Assert.Equal(item.SampleSize, item.GihSamples + item.GnsSamples +
+                item.UnknownHandSamples + item.NotStartedSamples);
+            Assert.Equal(interrupted ? 1 : 0, item.NotStartedSamples);
+            if (interrupted) Assert.Equal(0, item.GnsSamples);
+            Assert.Null(item.InHandWinRateDelta);
+        });
+        var opening = Assert.Single(page.Items, i => i.CardId == hammer);
+        Assert.Equal(0, opening.UnknownHandSamples);
+        Assert.Equal(interrupted ? 0 : 1, opening.GihSamples);
+        if (returned is not null)
+        {
+            Assert.Contains(page.Items, i => i.GnsSamples == 1);
+            Assert.Equal(1, Assert.Single(page.Items, i => i.CardId == returned).GihSamples);
+            var detail = await recorder.GetCardAnalyticsAsync(returned, query, false);
+            Assert.Equal(1, detail!.Summary.GihSamples);
+            Assert.Equal(1, detail.HandSources!.Exchanged);
+            Assert.Equal(1, (await recorder.GetCardAnalyticsAsync(hammer, query, false))!.HandSources!.OpeningDirect);
+        }
     }
 
     [Fact]

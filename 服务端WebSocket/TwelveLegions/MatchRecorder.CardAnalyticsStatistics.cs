@@ -179,12 +179,17 @@ public sealed partial class MatchRecorder
         => new([
             Usage("draw", row.DrawnSamples, row.DrawCoverage),
             Usage("play", row.PlayedSamples, row.PlayCoverage),
-            Usage("activation", row.ActivatedSamples, row.ActivationCoverage),
-            Usage("settlement", row.SettledSamples, row.SettlementCoverage),
+            Usage("activation", row.ActivatedSamples, row.ActivationCoverage, row.IncludedSamples),
+            Usage("settlement", row.SettledSamples, row.SettlementCoverage, row.IncludedSamples),
         ]);
 
     private static L12AnalyticsUsageMetric Usage(string metric, long observedSamples,
-        MetricCoverageCounts coverage)
+        MetricCoverageCounts coverage, long? carriedSamples = null)
         => new(metric, observedSamples, coverage.Exact + coverage.Inferred + coverage.Partial,
-            coverage.Exact, coverage.Inferred, coverage.Partial, null, "event-observed-only");
+            coverage.Exact, coverage.Inferred, coverage.Partial, null, "event-observed-only")
+        {
+            ParticipantCoverage = carriedSamples is long total && coverage.PartialOrInferredOnlySamples is long weak
+                ? new L12EffectParticipantCoverage(observedSamples, weak, total - observedSamples - weak)
+                : null,
+        };
 }

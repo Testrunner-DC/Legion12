@@ -5574,6 +5574,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             MinimumSampleSize: QueryInt(request, 5, "minimumSampleSize", "minimumSample"),
             Search: search,
             CandidateCardIds: candidates,
+            ExcludeOutcomes: QueryValue(request, "excludeOutcomes"),
             ModeId: "ranked",
             MasterId: QueryValue(request, "masterId"),
             FromUtc: QueryDate(request, "fromUtc", "from"),

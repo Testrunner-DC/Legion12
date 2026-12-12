@@ -14,7 +14,8 @@ public sealed partial class MatchRecorder
         public double? BaselineWinRate => RateOrNull(Wins, SampleSize);
     }
 
-    private sealed record MetricCoverageCounts(long Exact, long Inferred, long Partial);
+    private sealed record MetricCoverageCounts(long Exact, long Inferred, long Partial,
+        long? PartialOrInferredOnlySamples = null);
 
     private sealed record CardAnalyticsRow(
         string CardId,
@@ -38,10 +39,11 @@ public sealed partial class MatchRecorder
         long InferredFacts,
         long PartialFacts,
         long TotalQuantity,
-        long ExactDrawCoverageSamples,
+        long GihSamples,
         long GihWins,
         long GnsSamples,
         long GnsWins,
+        long NotStartedSamples,
         MetricCoverageCounts DrawCoverage,
         MetricCoverageCounts PlayCoverage,
         MetricCoverageCounts ActivationCoverage,
@@ -76,7 +78,7 @@ public sealed partial class MatchRecorder
         L12CardAnalyticsQuery normalized)
     {
         var connection = execution.Connection;
-        execution.Measure(CardAnalyticsStage.ScopeTotal, () =>
+        var outcomes = execution.Measure(CardAnalyticsStage.ScopeTotal, () =>
             PrepareAnalyticsScopeAsync(connection, normalized, includeFacts: true).GetAwaiter().GetResult());
         var population = execution.Measure(CardAnalyticsStage.Population, () =>
             ReadAnalyticsPopulationAsync(connection, normalized).GetAwaiter().GetResult());
@@ -100,9 +102,10 @@ public sealed partial class MatchRecorder
         var coverage = execution.Measure(CardAnalyticsStage.Coverage, () =>
             ReadAnalyticsCoverageAsync(connection, normalized, population.SampleSize,
                 factsLoaded: false).GetAwaiter().GetResult());
+        var versions = execution.Measure(CardAnalyticsStage.Coverage, () => ReadVersionScope(connection, normalized));
         return new L12CardAnalyticsPage(items, total, null,
             new L12CardAnalyticsPageSummary(population.EligibleMatches, population.SampleSize,
-                population.BaselineWinRate, normalized.MinimumSampleSize, "participant", coverage),
+                population.BaselineWinRate, normalized.MinimumSampleSize, "participant", coverage, outcomes, versions),
             normalized.Page, normalized.Limit);
     }
 
@@ -129,26 +132,11 @@ public sealed partial class MatchRecorder
             var statistics = await ExecuteCardAnalyticsAsync(cacheKey, epoch, requestBudget.Token, timing,
                 execution => ComputeCardAnalyticsDetail(execution, normalizedCardId, normalized));
             if (statistics is null) return null;
-            if (!includeRecentMatches) return statistics!;
-            var recentQuery = new L12AdminMatchQuery(
-                    Limit: 20,
-                    ModeId: "ranked",
-                    Status: "completed",
-                    FromUtc: normalized.FromUtc,
-                    ToUtc: normalized.ToUtc,
-                    CardId: normalizedCardId,
-                    CardOwnerMasterId: normalized.MasterId,
-                    CardOwnerOpponentMasterId: normalized.OpponentMasterId,
-                    CardOwnerInitiative: normalized.Initiative,
-                    RulesVersion: normalized.RulesVersion,
-                    SeasonId: normalized.SeasonId,
-                    RequireDecisiveResult: true,
-                    EffectVersion: normalized.EffectVersion,
-                    RequireAnalyticsEligible: true);
+            if (!includeRecentMatches || statistics.Reason == "insufficient-sample") return statistics!;
             var recent = await ExecuteCardAnalyticsAsync<IReadOnlyList<L12AdminMatchSummary>>(
                 AnalyticsResultCacheKey("detail-recent", normalized, normalizedCardId), epoch,
                 requestBudget.Token, timing, execution => execution.Measure(CardAnalyticsStage.Recent,
-                    () => ReadCardAnalyticsRecentMatches(execution, recentQuery)), cacheResult: false);
+                    () => ReadCardAnalyticsRecentMatches(execution, normalized, normalizedCardId)), cacheResult: false);
             requestBudget.Token.ThrowIfCancellationRequested();
             if (AnalyticsCacheEpoch != epoch) throw CardAnalyticsUnavailableException.Changed();
             return statistics! with
@@ -168,20 +156,22 @@ public sealed partial class MatchRecorder
         string cardId, L12CardAnalyticsQuery query)
     {
         var connection = execution.Connection;
-        execution.Measure(CardAnalyticsStage.ScopeTotal, () =>
+        var outcomes = execution.Measure(CardAnalyticsStage.ScopeTotal, () =>
             PrepareAnalyticsScopeAsync(connection, query, cardId, includeFacts: true).GetAwaiter().GetResult());
         var population = execution.Measure(CardAnalyticsStage.Population, () =>
             ReadAnalyticsPopulationAsync(connection, query).GetAwaiter().GetResult());
         var row = execution.Measure(CardAnalyticsStage.Rows, () =>
             ReadSingleCardAnalyticsRowAsync(connection, query, cardId).GetAwaiter().GetResult());
         if (row is null) return null;
+        var versions = execution.Measure(CardAnalyticsStage.Coverage, () => ReadVersionScope(connection, query, cardId));
+        var sources = ReadHandSources(connection, cardId);
         if (row.IncludedSamples < query.MinimumSampleSize)
         {
             // The card exists in scope but is below the threshold. Returning null here used to make
             // this indistinguishable from "no such card"; the caller could only answer 404.
             var insufficient = ToAnalyticsItem(row, population, null, null, factsLoaded: true);
             return new L12CardAnalyticsDetail(insufficient, [], [], [], [], [],
-                insufficient.Coverage, "insufficient-sample");
+                insufficient.Coverage, "insufficient-sample", sources, outcomes, versions);
         }
         var target = new[] { cardId };
         var structures = execution.Measure(CardAnalyticsStage.Structures, () =>
@@ -200,7 +190,23 @@ public sealed partial class MatchRecorder
         var matchups = execution.Measure(CardAnalyticsStage.Matchups, () =>
             ReadMatchupsAsync(connection, query, cardId).GetAwaiter().GetResult());
         return new L12CardAnalyticsDetail(summary, breakdowns, quantities, turns, matchups, [],
-            summary.Coverage);
+            summary.Coverage, HandSources: sources, Outcomes: outcomes, VersionScope: versions);
+    }
+
+    private static L12HandSources? ReadHandSources(SqliteConnection connection, string cardId)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT SUM((hand_flags & 1)<>0),SUM((hand_flags & 2)<>0),SUM((hand_flags & 64)<>0),
+                   SUM((hand_flags & 4)<>0),SUM((hand_flags & 8)<>0),SUM((hand_flags & 16)<>0),
+                   SUM((hand_flags & 32)<>0),SUM((hand_flags & 128)<>0)
+            FROM temp.l12_analytics_inclusions WHERE card_id=$card AND hand_flags IS NOT NULL;
+            """;
+        command.Parameters.AddWithValue("$card", cardId);
+        using var reader = command.ExecuteReader();
+        return !reader.Read() || reader.IsDBNull(0) ? null : new L12HandSources(
+            reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2), reader.GetInt64(3),
+            reader.GetInt64(4), reader.GetInt64(5), reader.GetInt64(6), reader.GetInt64(7));
     }
 
     private static L12CardAnalyticsQuery NormalizeAnalyticsQuery(L12CardAnalyticsQuery query)
@@ -240,6 +246,7 @@ public sealed partial class MatchRecorder
             OpponentMasterId = string.IsNullOrWhiteSpace(query.OpponentMasterId)
                 ? null : query.OpponentMasterId.Trim(),
             Initiative = initiative,
+            ExcludeOutcomes = NormalizeOutcomeExclusions(query.ExcludeOutcomes),
             DisasterMode = disasterMode,
             DisasterPoolId = disasterPool,
             DisasterOrigin = disasterOrigin,
@@ -264,28 +271,43 @@ public sealed partial class MatchRecorder
         )
         """;
 
-    private static string AnalyticsEligibleSelect(L12CardAnalyticsQuery query,
-        out Dictionary<string, object> parameters)
+    // Only legacy data uses indirect proof of gameplay. V3 requires its own versioned evidence.
+    private const string HandStageSql = """
+        ,CASE
+           WHEN m.analytics_version>=3 THEN
+             CASE WHEN m.analytics_version=3 AND json_valid(h.hand_summary_json) THEN
+               CASE WHEN json_extract(h.hand_summary_json,'$.v')=1
+                 THEN CASE json_extract(h.hand_summary_json,'$.stage')
+                   WHEN 'complete' THEN 'complete' WHEN 'partial' THEN 'partial'
+                   WHEN 'interrupted' THEN 'interrupted' END END END
+           WHEN EXISTS(SELECT 1 FROM match_disaster_captures c
+                       WHERE c.match_id=m.match_id AND c.source='native' AND c.capture_version=1
+                         AND c.setup_status='interrupted') THEN 'interrupted'
+           WHEN EXISTS(SELECT 1 FROM match_card_fact_summaries s
+                       WHERE s.match_id=m.match_id AND (s.played=1 OR s.first_draw_turn>0))
+             THEN 'started'
+           WHEN EXISTS(SELECT 1 FROM match_card_facts a
+                       WHERE a.match_id=m.match_id AND a.coverage='exact'
+                         AND a.phase IN ('Disaster','Reset','Draw','Morale','Main','End','Defense'))
+             THEN 'started'
+           ELSE 'unknown'
+         END AS hand_stage,
+         CASE WHEN m.analytics_version=3 AND json_valid(h.hand_summary_json) THEN
+           CASE WHEN json_extract(h.hand_summary_json,'$.v')=1
+              AND json_extract(h.hand_summary_json,'$.stage') IN ('complete','partial')
+              AND json_type(h.hand_summary_json,'$.seats['||p.player_index||']')='object'
+             THEN json_extract(h.hand_summary_json,'$.seats['||p.player_index||']') END
+         END AS hand_payload
+        """;
+
+    private static string AnalyticsEligibleSelect(L12CardAnalyticsQuery query, bool includeFacts,
+        out Dictionary<string, object> parameters, out string visibleWhere)
     {
         parameters = new Dictionary<string, object>(StringComparer.Ordinal);
         var clauses = new List<string>
         {
             "m.mode_id='ranked'",
-            "m.analytics_version>=2",
-            "m.effect_version IS NOT NULL",
-            "trim(m.effect_version)<>''",
-            "lower(trim(m.effect_version))<>'unknown'",
-            "m.ended_utc IS NOT NULL",
-            "m.error IS NULL",
-            "m.winner IN (0,1)",
-            "p.deck_snapshot_coverage='exact'",
-            "EXISTS(SELECT 1 FROM match_deck_cards snapshot WHERE snapshot.match_id=p.match_id AND snapshot.player_index=p.player_index)",
         };
-        if (query.MasterId is not null)
-        {
-            clauses.Add("p.master_id=$master");
-            parameters["$master"] = query.MasterId;
-        }
         if (query.ExcludedMatchIds is { Count: > 0 })
         {
             clauses.Add("NOT EXISTS(SELECT 1 FROM json_each($excludedMatches) excluded WHERE excluded.value=m.match_id)");
@@ -297,17 +319,6 @@ public sealed partial class MatchRecorder
                 + "JOIN json_each($excludedAccounts) excluded ON excluded.value=excluded_participant.account_id "
                 + "WHERE excluded_participant.match_id=m.match_id)");
             parameters["$excludedAccounts"] = System.Text.Json.JsonSerializer.Serialize(query.ExcludedAccountIds);
-        }
-        if (query.OpponentMasterId is not null)
-        {
-            clauses.Add("opponent.master_id=$opponentMaster");
-            parameters["$opponentMaster"] = query.OpponentMasterId;
-        }
-        if (query.Initiative is not null)
-        {
-            clauses.Add(query.Initiative == "first"
-                ? "m.first_player=p.player_index"
-                : "m.first_player IS NOT NULL AND m.first_player<>p.player_index");
         }
         if (query.RulesVersion is not null)
         {
@@ -334,27 +345,76 @@ public sealed partial class MatchRecorder
             clauses.Add("m.started_utc < $to");
             parameters["$to"] = to.ToUniversalTime().ToString("O");
         }
+        visibleWhere = string.Join(" AND ", clauses);
+        var dimensions = new List<string>();
+        if (query.MasterId is not null)
+        {
+            dimensions.Add("p.master_id=$master");
+            parameters["$master"] = query.MasterId;
+        }
+        if (query.OpponentMasterId is not null)
+        {
+            dimensions.Add("opponent.master_id=$opponentMaster");
+            parameters["$opponentMaster"] = query.OpponentMasterId;
+        }
+        if (query.Initiative is not null)
+        {
+            dimensions.Add(query.Initiative == "first"
+                ? "m.first_player=p.player_index"
+                : "m.first_player IS NOT NULL AND m.first_player<>p.player_index");
+        }
+        if (dimensions.Count != 0)
+        {
+            var seatWhere = string.Join(" AND ", dimensions);
+            visibleWhere += $"""
+                 AND EXISTS(SELECT 1 FROM match_participants p
+                    JOIN match_participants opponent ON opponent.match_id=p.match_id
+                        AND opponent.player_index<>p.player_index
+                    WHERE p.match_id=m.match_id AND {seatWhere})
+                """;
+            clauses.Add(seatWhere);
+        }
+        clauses.AddRange([
+            "m.analytics_version>=2",
+            "m.effect_version IS NOT NULL",
+            "trim(m.effect_version)<>''",
+            "lower(trim(m.effect_version))<>'unknown'",
+            "m.ended_utc IS NOT NULL",
+            "m.error IS NULL",
+            "m.winner IN (0,1)",
+            "p.deck_snapshot_coverage='exact'",
+            "EXISTS(SELECT 1 FROM match_deck_cards snapshot WHERE snapshot.match_id=p.match_id AND snapshot.player_index=p.player_index)",
+        ]);
         return $"""
             SELECT m.match_id,m.mode_id,m.rules_version,m.effect_version,m.season_id,m.fact_schema_version,
                    m.winner,m.first_player,m.started_utc,p.player_index,p.account_id,p.master_id,
-                   opponent.master_id AS opponent_master_id
+                   opponent.master_id AS opponent_master_id{(includeFacts ? HandStageSql : "")}
             FROM matches m
             JOIN match_participants p ON p.match_id=m.match_id
             JOIN match_participants opponent ON opponent.match_id=p.match_id
                 AND opponent.player_index<>p.player_index
+            {(includeFacts ? "LEFT JOIN match_card_fact_compactions h ON h.match_id=m.match_id AND m.analytics_version=3" : "")}
             WHERE {string.Join(" AND ", clauses)}
             """;
     }
 
-    private static async Task PrepareAnalyticsScopeAsync(SqliteConnection connection,
+    private static async Task<L12AnalyticsOutcomes?> PrepareAnalyticsScopeAsync(SqliteConnection connection,
         L12CardAnalyticsQuery query, string? targetCardId = null, bool includeFacts = true,
-        SqliteTransaction? transaction = null)
+        SqliteTransaction? transaction = null, bool reportOutcomes = false)
     {
-        var eligibleSelect = AnalyticsEligibleSelect(query, out var parameters);
+        using var owned = transaction is null ? connection.BeginTransaction(deferred: true) : null;
+        transaction ??= owned;
+        var eligibleSelect = AnalyticsEligibleSelect(query, includeFacts, out var parameters, out var visibleWhere);
         var inclusionFilter = targetCardId is null ? string.Empty : "WHERE d.card_id=$targetCard";
         var factFilter = targetCardId is null ? string.Empty : " AND f.card_id=$targetCard";
         var summaryFilter = targetCardId is null ? string.Empty : " AND summary.card_id=$targetCard";
-        if (targetCardId is not null) parameters["$targetCard"] = targetCardId;
+
+        var handFlags = includeFacts
+            ? """
+              ,CASE WHEN e.hand_payload IS NOT NULL AND d.section='main'
+               THEN json_extract(e.hand_payload,'$."'||d.card_id||'"') END AS hand_flags
+              """
+            : string.Empty;
         var factStatsSql = includeFacts
             ? $"""
               CREATE TEMP TABLE l12_analytics_fact_stats AS
@@ -387,7 +447,9 @@ public sealed partial class MatchRecorder
                      SUM(CASE WHEN f.kind='activate' AND f.coverage='partial' THEN 1 ELSE 0 END) AS activation_partial,
                      SUM(CASE WHEN f.kind IN ('resolve','negate','fizzle') AND f.coverage='exact' THEN 1 ELSE 0 END) AS settlement_exact,
                      SUM(CASE WHEN f.kind IN ('resolve','negate','fizzle') AND f.coverage='inferred' THEN 1 ELSE 0 END) AS settlement_inferred,
-                     SUM(CASE WHEN f.kind IN ('resolve','negate','fizzle') AND f.coverage='partial' THEN 1 ELSE 0 END) AS settlement_partial
+                     SUM(CASE WHEN f.kind IN ('resolve','negate','fizzle') AND f.coverage='partial' THEN 1 ELSE 0 END) AS settlement_partial,
+                     MAX(CASE WHEN f.kind='search-or-hand-add' AND f.coverage='exact'
+                               AND f.destination_zone='hand' THEN 1 ELSE 0 END) AS hand_added
               FROM match_card_facts f
               JOIN temp.l12_analytics_eligible e
                 ON e.match_id=f.match_id AND e.player_index=f.player_index
@@ -399,7 +461,15 @@ public sealed partial class MatchRecorder
                     WHERE compacted.match_id=f.match_id)
               GROUP BY f.match_id,f.player_index,f.card_id;
               INSERT INTO temp.l12_analytics_fact_stats
-              SELECT summary.*
+              -- A compacted draw is durable. For other acquisitions use only an indexed
+              -- match/seat/card lookup while exact details still exist. No replay or backfill.
+              SELECT summary.*,
+                     CASE WHEN summary.drawn=0 AND summary.exact_facts>0 AND e.hand_stage='started'
+                          THEN EXISTS(SELECT 1 FROM match_card_facts a
+                                      WHERE a.match_id=summary.match_id AND a.player_index=summary.player_index
+                                        AND a.card_id=summary.card_id AND a.kind='search-or-hand-add'
+                                        AND a.coverage='exact' AND a.destination_zone='hand')
+                          ELSE 0 END
               FROM match_card_fact_summaries summary
               JOIN temp.l12_analytics_eligible e
                 ON e.match_id=summary.match_id AND e.player_index=summary.player_index
@@ -412,7 +482,7 @@ public sealed partial class MatchRecorder
               CREATE TEMP TABLE l12_analytics_fact_stats AS
               SELECT * FROM match_card_fact_summaries WHERE 0;
               """;
-        var command = connection.CreateCommand();
+        using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = $"""
             DROP TABLE IF EXISTS temp.l12_analytics_fact_stats;
@@ -428,10 +498,17 @@ public sealed partial class MatchRecorder
             -- 分层比较按 (master_id,opponent_master_id,effect_version) 探 eligible，前缀与上面那条
             -- 不匹配；但 2026-11-24 实测（4000/20000 场夹具，5 轮冷启动）加对齐索引后列表反而
             -- 慢 19%（2.55s→3.03s）、详情无改善，故不加。结论见 docs/l12/CARD-ANALYTICS-P1-VERIFICATION.md。
-
-
+            """;
+        AddParameters(command, parameters);
+        await command.ExecuteNonQueryAsync();
+        var outcomes = includeFacts || reportOutcomes || query.ExcludeOutcomes is not null
+            ? ReadAndFilterOutcomes(connection, transaction!, query, visibleWhere, parameters, targetCardId)
+            : null;
+        command.Parameters.Clear();
+        if (targetCardId is not null) command.Parameters.AddWithValue("$targetCard", targetCardId);
+        command.CommandText = $"""
             CREATE TEMP TABLE l12_analytics_inclusions AS
-            SELECT e.match_id,e.player_index,d.card_id,SUM(d.quantity) AS quantity
+            SELECT e.match_id,e.player_index,d.card_id,SUM(d.quantity) AS quantity{handFlags}
             FROM temp.l12_analytics_eligible e
             JOIN match_deck_cards d ON d.match_id=e.match_id AND d.player_index=e.player_index
             {inclusionFilter}
@@ -443,8 +520,9 @@ public sealed partial class MatchRecorder
             CREATE UNIQUE INDEX temp.ix_l12_analytics_fact_stats_card
                 ON l12_analytics_fact_stats(card_id,match_id,player_index);
             """;
-        AddParameters(command, parameters);
         await command.ExecuteNonQueryAsync();
+        owned?.Commit();
+        return outcomes;
     }
 
     private static async Task<AnalyticsPopulation> ReadAnalyticsPopulationAsync(SqliteConnection connection,
@@ -466,6 +544,21 @@ public sealed partial class MatchRecorder
             reader.IsDBNull(2) ? 0 : reader.GetInt64(2));
     }
 
+    // A missing key never implies a negative. Never=256 can coexist with Generated=128.
+    private const string InHandSql = """
+        ((e.hand_stage='started' AND (f.drawn=1 OR f.hand_added=1))
+          OR (e.hand_stage IN ('complete','partial') AND typeof(i.hand_flags)='integer'
+              AND i.hand_flags BETWEEN 1 AND 255 AND (i.hand_flags & 63)<>0))
+        """;
+    private const string NeverInHandSql = "e.hand_stage='complete' AND i.hand_flags IN (256,384)";
+    private const string HandTotalsSql = $"""
+        SUM(CASE WHEN {InHandSql} THEN 1 ELSE 0 END) AS gih_samples,
+        SUM(CASE WHEN {InHandSql} AND e.winner=e.player_index THEN 1 ELSE 0 END) AS gih_wins,
+        SUM(CASE WHEN {NeverInHandSql} THEN 1 ELSE 0 END) AS gns_samples,
+        SUM(CASE WHEN {NeverInHandSql} AND e.winner=e.player_index THEN 1 ELSE 0 END) AS gns_wins,
+        SUM(CASE WHEN e.hand_stage='interrupted' THEN 1 ELSE 0 END) AS not_started
+        """;
+
     // The window count rides on the same grouped pass, so total no longer needs its own GROUP BY.
     private static async Task<(List<CardAnalyticsRow> Rows, long Total)> ReadCardAnalyticsRowsAsync(
         SqliteConnection connection, L12CardAnalyticsQuery query, int take)
@@ -478,16 +571,14 @@ public sealed partial class MatchRecorder
         parameters["$minimum"] = query.MinimumSampleSize;
         parameters["$take"] = take;
         parameters["$offset"] = checked((query.Page - 1) * query.Limit);
-        var exactDraw = "COALESCE(f.draw_inferred,0)=0 AND COALESCE(f.draw_partial,0)=0";
-        var gihRate = $"(1.0*SUM(CASE WHEN COALESCE(f.drawn,0)=1 AND {exactDraw} AND e.winner=e.player_index THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN COALESCE(f.drawn,0)=1 AND {exactDraw} THEN 1 ELSE 0 END),0))";
-        var gnsRate = $"(1.0*SUM(CASE WHEN COALESCE(f.drawn,0)=0 AND {exactDraw} AND e.winner=e.player_index THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN COALESCE(f.drawn,0)=0 AND {exactDraw} THEN 1 ELSE 0 END),0))";
+        var gihRate = $"(1.0*SUM(CASE WHEN {InHandSql} AND e.winner=e.player_index THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN {InHandSql} THEN 1 ELSE 0 END),0))";
         var sortExpression = query.Sort switch
         {
             "card" => "i.card_id",
             "inclusion-rate" or "sample-size" => "COUNT(*)",
             "win-rate" => "(1.0*SUM(CASE WHEN e.winner=e.player_index THEN 1 ELSE 0 END)/COUNT(*))",
             "gih" => gihRate,
-            "iwd" => $"({gihRate}-{gnsRate})",
+            "iwd" => "CASE WHEN gih_samples>=30 AND gns_samples>=30 THEN 1.0*gih_wins/gih_samples - 1.0*gns_wins/gns_samples END",
             _ => "COUNT(*)",
         };
         var order = query.Direction == "asc" ? "ASC" : "DESC";
@@ -510,10 +601,7 @@ public sealed partial class MatchRecorder
                    SUM(COALESCE(f.activation_exact,0)),SUM(COALESCE(f.activation_inferred,0)),SUM(COALESCE(f.activation_partial,0)),
                    SUM(COALESCE(f.settlement_exact,0)),SUM(COALESCE(f.settlement_inferred,0)),SUM(COALESCE(f.settlement_partial,0)),
                    SUM(i.quantity),
-                   SUM(CASE WHEN {exactDraw} THEN 1 ELSE 0 END),
-                   SUM(CASE WHEN COALESCE(f.drawn,0)=1 AND {exactDraw} AND e.winner=e.player_index THEN 1 ELSE 0 END),
-                   SUM(CASE WHEN COALESCE(f.drawn,0)=0 AND {exactDraw} THEN 1 ELSE 0 END),
-                   SUM(CASE WHEN COALESCE(f.drawn,0)=0 AND {exactDraw} AND e.winner=e.player_index THEN 1 ELSE 0 END),
+                   {HandTotalsSql},
                    COUNT(*) OVER ()
             FROM inclusions i
             JOIN eligible e ON e.match_id=i.match_id AND e.player_index=i.player_index
@@ -522,7 +610,8 @@ public sealed partial class MatchRecorder
             {(filters.Count == 0 ? string.Empty : $"WHERE {string.Join(" AND ", filters)}")}
             GROUP BY i.card_id
             HAVING COUNT(*) >= $minimum
-            ORDER BY ({sortExpression}) IS NULL, {sortExpression} {order}, i.card_id
+            ORDER BY ({sortExpression}) IS NULL, {sortExpression} {order},
+                     {(query.Sort == "iwd" ? "COUNT(*) DESC," : "")} i.card_id
             LIMIT $take OFFSET $offset;
             """;
         AddParameters(command, parameters);
@@ -584,10 +673,13 @@ public sealed partial class MatchRecorder
                    SUM(COALESCE(f.activation_exact,0)),SUM(COALESCE(f.activation_inferred,0)),SUM(COALESCE(f.activation_partial,0)),
                    SUM(COALESCE(f.settlement_exact,0)),SUM(COALESCE(f.settlement_inferred,0)),SUM(COALESCE(f.settlement_partial,0)),
                    SUM(i.quantity),
-                   SUM(CASE WHEN COALESCE(f.draw_inferred,0)=0 AND COALESCE(f.draw_partial,0)=0 THEN 1 ELSE 0 END),
-                   SUM(CASE WHEN COALESCE(f.drawn,0)=1 AND COALESCE(f.draw_inferred,0)=0 AND COALESCE(f.draw_partial,0)=0 AND e.winner=e.player_index THEN 1 ELSE 0 END),
-                   SUM(CASE WHEN COALESCE(f.drawn,0)=0 AND COALESCE(f.draw_inferred,0)=0 AND COALESCE(f.draw_partial,0)=0 THEN 1 ELSE 0 END),
-                   SUM(CASE WHEN COALESCE(f.drawn,0)=0 AND COALESCE(f.draw_inferred,0)=0 AND COALESCE(f.draw_partial,0)=0 AND e.winner=e.player_index THEN 1 ELSE 0 END)
+                   {HandTotalsSql},
+                   -- Each joined row is one seat/card. Exact evidence wins over any number
+                   -- of partial or inferred events from the same participant.
+                   SUM(CASE WHEN f.activated_sample=0 AND (f.activation_partial>0 OR f.activation_inferred>0)
+                            THEN 1 ELSE 0 END) AS activation_nonexact_only,
+                   SUM(CASE WHEN f.settled_sample=0 AND (f.settlement_partial>0 OR f.settlement_inferred>0)
+                            THEN 1 ELSE 0 END) AS settlement_nonexact_only
             FROM inclusions i
             JOIN eligible e ON e.match_id=i.match_id AND e.player_index=i.player_index
             LEFT JOIN fact_stats f ON f.match_id=i.match_id AND f.player_index=i.player_index
@@ -597,20 +689,22 @@ public sealed partial class MatchRecorder
             """;
         AddParameters(command, parameters);
         await using var reader = await command.ExecuteReaderAsync();
-        return await reader.ReadAsync() ? ReadCardAnalyticsRow(reader) : null;
+        return await reader.ReadAsync() ? ReadCardAnalyticsRow(reader, includeEffectGroups: true) : null;
     }
 
-    private static CardAnalyticsRow ReadCardAnalyticsRow(SqliteDataReader reader)
+    private static CardAnalyticsRow ReadCardAnalyticsRow(SqliteDataReader reader, bool includeEffectGroups = false)
         => new(reader.GetString(0), reader.GetInt64(1), reader.GetInt64(2), ReadLong(reader, 3),
             ReadLong(reader, 4), ReadLong(reader, 5), ReadLong(reader, 6), ReadLong(reader, 7),
             ReadLong(reader, 8), ReadLong(reader, 9), ReadLong(reader, 10), ReadLong(reader, 11),
             ReadLong(reader, 12), ReadLong(reader, 13), ReadLong(reader, 14), ReadLong(reader, 15),
             ReadLong(reader, 16), ReadLong(reader, 17), ReadLong(reader, 18), ReadLong(reader, 19),
-            ReadLong(reader, 32), ReadLong(reader, 33), ReadLong(reader, 34), ReadLong(reader, 35), ReadLong(reader, 36),
+            ReadLong(reader, 32), ReadLong(reader, 33), ReadLong(reader, 34), ReadLong(reader, 35), ReadLong(reader, 36), ReadLong(reader, 37),
             new MetricCoverageCounts(ReadLong(reader, 20), ReadLong(reader, 21), ReadLong(reader, 22)),
             new MetricCoverageCounts(ReadLong(reader, 23), ReadLong(reader, 24), ReadLong(reader, 25)),
-            new MetricCoverageCounts(ReadLong(reader, 26), ReadLong(reader, 27), ReadLong(reader, 28)),
-            new MetricCoverageCounts(ReadLong(reader, 29), ReadLong(reader, 30), ReadLong(reader, 31)));
+            new MetricCoverageCounts(ReadLong(reader, 26), ReadLong(reader, 27), ReadLong(reader, 28),
+                includeEffectGroups ? reader.GetInt64(reader.GetOrdinal("activation_nonexact_only")) : null),
+            new MetricCoverageCounts(ReadLong(reader, 29), ReadLong(reader, 30), ReadLong(reader, 31),
+                includeEffectGroups ? reader.GetInt64(reader.GetOrdinal("settlement_nonexact_only")) : null));
 
     private static long ReadLong(SqliteDataReader reader, int ordinal)
         => reader.IsDBNull(ordinal) ? 0 : reader.GetInt64(ordinal);
@@ -666,13 +760,14 @@ public sealed partial class MatchRecorder
     {
         var winRate = Rate(row.Wins, row.IncludedSamples);
         var winRateConfidence = WilsonInterval(row.Wins, row.IncludedSamples);
-        var gihRate = RateOrNull(row.GihWins, row.DrawnSamples);
+        var gihRate = RateOrNull(row.GihWins, row.GihSamples);
         var gnsRate = RateOrNull(row.GnsWins, row.GnsSamples);
-        var gihConfidence = row.DrawnSamples > 0 ? WilsonInterval(row.GihWins, row.DrawnSamples) : null;
+        var gihConfidence = row.GihSamples > 0 ? WilsonInterval(row.GihWins, row.GihSamples) : null;
         var gnsConfidence = row.GnsSamples > 0 ? WilsonInterval(row.GnsWins, row.GnsSamples) : null;
-        double? iwd = gihRate is not null && gnsRate is not null
+        var comparable = row.GihSamples >= 30 && row.GnsSamples >= 30;
+        double? iwd = comparable && gihRate is not null && gnsRate is not null
             ? RoundRate(gihRate.Value - gnsRate.Value) : null;
-        var iwdConfidence = gihConfidence is not null && gnsConfidence is not null
+        var iwdConfidence = comparable && gihConfidence is not null && gnsConfidence is not null
             ? new L12AnalyticsConfidenceInterval(RoundRate(gihConfidence.Low - gnsConfidence.High),
                 RoundRate(gihConfidence.High - gnsConfidence.Low)) : null;
         var metrics = new List<L12AnalyticsMetricCoverage>
@@ -686,14 +781,16 @@ public sealed partial class MatchRecorder
         return new L12CardAnalyticsItem(row.CardId, row.IncludedSamples, population.SampleSize,
             row.IncludedMatches, Rate(row.TotalQuantity, row.IncludedSamples),
             Rate(row.IncludedSamples, population.SampleSize), row.Wins, winRate, winRateConfidence,
-            row.ExactDrawCoverageSamples, row.DrawnSamples, row.GihWins, gihRate, gihConfidence,
+            row.GihSamples + row.GnsSamples, row.GihSamples, row.GihWins, gihRate, gihConfidence,
             row.GnsSamples, row.GnsWins, gnsRate, gnsConfidence, iwd, iwdConfidence,
             comparison?.WinRate, null, comparison?.Delta, null,
             row.DrawnMatches, row.PlayedMatches, row.DrawnSamples, row.PlayedSamples,
             row.ActivatedSamples, row.SettledSamples, row.ResolvedSamples, row.NegatedSamples,
             row.FizzledSamples, row.ActivatedCount, row.ResolvedCount, row.NegatedCount,
             row.FizzledCount, coverage, ToSampleStructure(row, structure), comparison,
-            factsLoaded ? ToUsage(row) : null, FactsLoaded: factsLoaded);
+            factsLoaded ? ToUsage(row) : null, FactsLoaded: factsLoaded,
+            UnknownHandSamples: row.IncludedSamples - row.GihSamples - row.GnsSamples - row.NotStartedSamples,
+            NotStartedSamples: row.NotStartedSamples);
     }
 
     // One statement for all six dimensions: the scoped rows are materialized once in "base" and

@@ -251,6 +251,7 @@ export interface AdminReplayPage {
 export interface AdminCardAnalyticsItem {
   cardId: string; sampleSize: number; eligibleSampleSize: number; includedMatches: number; averageQuantity: number; inclusionRate: number; wins: number; winRate: number
   winRateConfidence: AdminAnalyticsConfidenceInterval; baselineWinRate?: number | null; baselineWinRateConfidence?: AdminAnalyticsConfidenceInterval | null
+  handCoverageSamples: number; unknownHandSamples: number; notStartedSamples: number
   exactDrawCoverageSamples: number; gihSamples: number; gihWins: number; gihWinRate?: number | null; gihWinRateConfidence?: AdminAnalyticsConfidenceInterval | null
   gnsSamples: number; gnsWins: number; gnsWinRate?: number | null; gnsWinRateConfidence?: AdminAnalyticsConfidenceInterval | null
   inHandWinRateDelta?: number | null; inHandWinRateDeltaConfidence?: AdminAnalyticsConfidenceInterval | null
@@ -269,6 +270,8 @@ export interface AdminAnalyticsUsageMetric {
   metric: string; observedParticipantSamples: number; eventCount: number
   exactFacts: number; inferredFacts: number; partialFacts: number
   eligibleSamples?: number | null; coverageStatus: string
+  // Per carrying seat, in order of precedence. No per-event denominator is implied.
+  participantCoverage?: { exact: number; partialOrInferredOnly: number; unknown: number } | null
 }
 export interface AdminAnalyticsUncertainty {
   status: string; method: string; low?: number | null; high?: number | null; reason?: string | null
@@ -284,17 +287,40 @@ export interface AdminAnalyticsStratifiedComparison {
   winRate?: number | null; delta?: number | null; weighting: string
   uncertainty?: AdminAnalyticsUncertainty | null
 }
+export interface AdminVersionSpan {
+  matches: number; samples: number; versions: number; firstUtc?: string | null; lastUtc?: string | null
+}
+export interface AdminVersionScope {
+  appliedEffectVersion?: string | null
+  environment: AdminVersionSpan
+  carrying?: AdminVersionSpan | null
+  groups: Array<{ effectVersion: string; matches: number; samples: number; firstUtc: string; lastUtc: string
+    seasonId?: string | null; rulesVersion?: string | null }>
+}
+export interface AdminAnalyticsOutcomes {
+  visible: number; draws: number; invalid: number; unfinished: number; insufficient: number
+  eligible: number; selected: number; interrupted: number; selectedInterrupted: number
+  reasons: Record<string, number>; excluded: string
+  beforeSamples: number; beforeWins: number; afterSamples: number; afterWins: number
+}
 export interface AdminCardAnalyticsPage {
   items: AdminCardAnalyticsItem[]; total: number; nextCursor?: string | null
   page?: number; pageSize?: number
-  summary?: { eligibleMatches?: number; sampleSize?: number; baselineWinRate?: number | null; minimumSampleSize?: number; statisticalUnit?: string; coverage?: AdminMatchDetail['coverage'] }
+  summary?: { versionScope?: AdminVersionScope | null; outcomes?: AdminAnalyticsOutcomes | null; eligibleMatches?: number; sampleSize?: number; baselineWinRate?: number | null; minimumSampleSize?: number; statisticalUnit?: string; coverage?: AdminMatchDetail['coverage'] }
 }
 export interface AdminCardAnalyticsBreakdown {
   dimension: string; value: string; sampleSize: number; eligibleSampleSize: number; includedMatches?: number; wins: number; winRate: number
   winRateConfidence: AdminAnalyticsConfidenceInterval; baselineWinRate?: number | null; baselineWinRateConfidence?: AdminAnalyticsConfidenceInterval | null
   winRateDelta?: number | null; winRateDeltaConfidence?: AdminAnalyticsConfidenceInterval | null
 }
+export interface AdminHandSources {
+  openingDirect: number; openingDraw: number; exchanged: number; redrawn: number
+  drawn: number; searched: number; returned: number; generated: number
+}
 export interface AdminCardAnalyticsDetail {
+  outcomes?: AdminAnalyticsOutcomes | null
+  versionScope?: AdminVersionScope | null
+  handSources?: AdminHandSources | null
   summary: AdminCardAnalyticsItem; breakdowns: AdminCardAnalyticsBreakdown[]
   quantityDistribution: Array<{ quantity: number; sampleSize: number; wins: number; winRate: number }>
   turnDistribution: Array<{ turn: number; firstDrawSamples: number; firstPlaySamples: number }>
@@ -310,6 +336,8 @@ export interface AdminMasterAnalyticsItem {
   secondSamples: number; secondWinRate?: number | null
 }
 export interface AdminMasterAnalyticsReport {
+  outcomes?: AdminAnalyticsOutcomes | null
+  versionScope?: AdminVersionScope | null
   items: AdminMasterAnalyticsItem[]
   matchups: Array<{ masterId: string; opponentMasterId: string; samples: number; wins: number; winRate?: number | null
     firstSamples?: number | null; firstWins?: number | null; secondSamples?: number | null; secondWins?: number | null }>
@@ -322,14 +350,15 @@ export interface AdminMasterAnalyticsReport {
 export interface AdminGlobalAnalyticsDay {
   date: string; dailyActiveUsers: number; weeklyActiveUsers: number; monthlyActiveUsers: number
   dailyMatches: number; weeklyMatches: number; monthlyMatches: number; averageOnline: number
-  peakOnline: number; peakOnlineAt?: string | null; newUsers: number; returningUsers: number; pageViews: number; uniqueVisitors?: number
+  peakOnline: number; peakOnlineAt?: string | null; newUsers: number; returningUsers: number; pageViews: number; uniqueVisitors?: number | null
   matchParticipants?: number; newRegisteredUsers?: number; sampleMinutes?: number
 }
 export interface AdminGlobalAnalyticsReport {
   fromDate: string; toDate: string; days: AdminGlobalAnalyticsDay[]
-  pageViews: Array<{ key?: string; name?: string; path?: string; views: number; uniqueVisitors?: number }>
+  pageViews: Array<{ key?: string; name?: string; path?: string; views: number; uniqueVisitors?: number | null }>
   retention?: Array<{ date: string; cohort: number; nextDayRetained: number; nextDayRate: number; day7Retained: number; day7Rate: number }>
   pageViewScopeNote?: string
+  pageVisitMethod?: string | null
   timeZone?: 'UTC'
 }
 export interface AdminCommand {
@@ -1618,21 +1647,21 @@ export const adminApi = {
     Object.entries(mapped).forEach(([key, value]) => { if (value !== undefined && value !== '') params.set(key, String(value)) })
     return platformRequest<AdminMatchPage>(`/api/admin/players/${encodeURIComponent(accountId)}/matches${params.size ? `?${params}` : ''}`)
   },
-  cardAnalytics: (query: { cursor?: string; page?: number; limit?: number; sort?: string; direction?: 'asc'|'desc'; from?: string; to?: string; mode?: string; masterId?: string; opponentMasterId?: string; initiative?: string; rulesVersion?: string; effectVersion?: string; seasonId?: string; search?: string; minimumSample?: number } = {}) => {
+  cardAnalytics: (query: { excludeOutcomes?: string; cursor?: string; page?: number; limit?: number; sort?: string; direction?: 'asc'|'desc'; from?: string; to?: string; mode?: string; masterId?: string; opponentMasterId?: string; initiative?: string; rulesVersion?: string; effectVersion?: string; seasonId?: string; search?: string; minimumSample?: number } = {}) => {
     const params = new URLSearchParams()
     const mapped = { ...query, modeId: query.mode, fromUtc: localDateBoundary(query.from), toUtc: localDateBoundary(query.to, true), minimumSampleSize: query.minimumSample }
     ;['mode', 'from', 'to', 'minimumSample'].forEach(key => delete (mapped as Record<string, unknown>)[key])
     Object.entries(mapped).forEach(([key, value]) => { if (value !== undefined && value !== '') params.set(key, String(value)) })
     return platformRequest<AdminCardAnalyticsPage>(`/api/admin/analytics/cards${params.size ? `?${params}` : ''}`)
   },
-  cardAnalyticsDetail: (cardId: string, query: { from?: string; to?: string; mode?: string; masterId?: string; opponentMasterId?: string; initiative?: string; rulesVersion?: string; effectVersion?: string; seasonId?: string; minimumSample?: number } = {}) => {
+  cardAnalyticsDetail: (cardId: string, query: { excludeOutcomes?: string; from?: string; to?: string; mode?: string; masterId?: string; opponentMasterId?: string; initiative?: string; rulesVersion?: string; effectVersion?: string; seasonId?: string; minimumSample?: number } = {}) => {
     const params = new URLSearchParams()
     const mapped = { ...query, modeId: query.mode, fromUtc: localDateBoundary(query.from), toUtc: localDateBoundary(query.to, true), minimumSampleSize: query.minimumSample }
     ;['mode', 'from', 'to', 'minimumSample'].forEach(key => delete (mapped as Record<string, unknown>)[key])
     Object.entries(mapped).forEach(([key, value]) => { if (value !== undefined && value !== '') params.set(key, String(value)) })
     return platformRequest<AdminCardAnalyticsDetail>(`/api/admin/analytics/cards/${encodeURIComponent(cardId)}${params.size ? `?${params}` : ''}`)
   },
-  masterAnalytics: (query: { from?: string; to?: string; masterId?: string; opponentMasterId?: string; initiative?: string
+  masterAnalytics: (query: { excludeOutcomes?: string; from?: string; to?: string; masterId?: string; opponentMasterId?: string; initiative?: string
     rulesVersion?: string; effectVersion?: string; seasonId?: string; minimumSample?: number; sort?: string
     disasterMode?: string; disasterPoolId?: string; disasterOrigin?: string } = {}) => {
     const params = new URLSearchParams()

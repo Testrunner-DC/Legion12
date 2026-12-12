@@ -5,6 +5,7 @@ import vm from 'node:vm'
 import { parse, compileScript } from '@vue/compiler-sfc'
 import ts from 'typescript'
 import * as Vue from 'vue'
+import * as handMetrics from '../src/l12/site/cardHandMetrics.ts'
 
 // Execute the real script-setup with Vue's reactivity/lifecycle, without a DOM,
 // a server, copied request logic, or any real analytics/session data.
@@ -37,6 +38,7 @@ function mount(file, overrides = {}, props = {}) {
   }
   const imports = {
     vue: Vue,
+    './cardHandMetrics': handMetrics,
     '../horizontalScrollArrows': { vHorizontalScrollArrows: {} },
     './horizontalScrollArrows': { vHorizontalScrollArrows: {} },
     '@/l12/decks': { loadDeckCatalog: async () => catalog }, './decks': { loadDeckCatalog: async () => catalog, filterableCardCost: c => c.cost ?? null },
@@ -67,6 +69,24 @@ async function masterFixture() {
 }
 const cases = []
 async function test(name, run) { try { await run(); cases.push({ name, passed: true }) } catch (error) { cases.push({ name, passed: false, error: error.message.split('\n').slice(0, 4).join(' ') }) } }
+
+await test('master ending filters invalidate prior drilldowns and require the server to echo the applied scope', async () => {
+  const f = await masterFixture()
+  try {
+    f.state.excludeOutcomes = 'interrupted,surrender'
+    assert.equal(f.state.report, null)
+    f.state.chooseMaster('B')
+    assert.equal(f.calls[1].query.excludeOutcomes, 'interrupted,surrender')
+    f.calls[1].resolve(reportFor('B')); await flush()
+    assert.equal(f.state.appliedScope, null)
+    f.state.chooseMaster('B')
+    const outcomes = { excluded: 'interrupted,surrender' }
+    f.calls[2].resolve({ ...reportFor('B'), outcomes, cards: { summary: { outcomes } } }); await flush()
+    assert.equal(f.state.appliedScope.excludeOutcomes, outcomes.excluded)
+    f.state.excludeOutcomes = ''
+    assert.equal(f.state.report, null)
+  } finally { f.unmount() }
+})
 
 await test('master A→B→B reply→A reply keeps B report and drilldown', async () => {
   const f = await masterFixture()

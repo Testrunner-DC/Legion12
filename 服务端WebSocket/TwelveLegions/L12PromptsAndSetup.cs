@@ -143,7 +143,7 @@ public sealed partial class L12GameEngine
             {
                 player.Library.Remove(hammer);
                 ResetCardForPrivateZone(hammer);
-                player.Hand.Add(hammer);
+                AddTrackedHandCard(player, hammer, "library");
                 AddEvent("setup", player.PlayerIndex, "〈雷神索尔〉将1张〈雷神之锤〉加入起始手牌", hammer);
             }
             if (player.Relic?.CardId == "S02-0305") startingHandSize = 4;
@@ -1226,7 +1226,7 @@ public sealed partial class L12GameEngine
                 {
                     player.Library.Remove(hammer);
                     ResetCardForPrivateZone(hammer);
-                    player.Hand.Add(hammer);
+                    AddTrackedHandCard(player, hammer, "library");
                     AddPresentationEvent("reveal", playerIndex, $"{player.Name}展示卡牌〈雷神之锤〉",
                         "S02-03M1", "setup-hammer",
                         new Dictionary<string, string>(StringComparer.Ordinal) { ["playerName"] = player.Name }, hammer);

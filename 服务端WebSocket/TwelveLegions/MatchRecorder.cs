@@ -254,7 +254,9 @@ public sealed partial class MatchRecorder : IAsyncDisposable
         command.Parameters.AddWithValue("$hashVersion", journalV2 ? 2 : 1);
         command.Parameters.AddWithValue("$effectVersion", normalizedMode == "ranked"
             ? (object?)engine?.AnalyticsEffectVersion ?? DBNull.Value : DBNull.Value);
-        command.Parameters.AddWithValue("$analyticsVersion", engine is not null && normalizedMode == "ranked" ? 2 : 0);
+        var analyticsVersion = normalizedMode != "ranked" || engine is null ? 0
+            : journalV2 && decks is not null && CanTrackHandOrigins(state, decks) ? 3 : 2;
+        command.Parameters.AddWithValue("$analyticsVersion", analyticsVersion);
         await command.ExecuteNonQueryAsync();
         await PersistMatchStartAnalyticsAsync(connection, transaction, state, decks, account0, account1,
             startedUtc, initialSignals);
@@ -392,7 +394,7 @@ public sealed partial class MatchRecorder : IAsyncDisposable
                 throw new InvalidOperationException("重复结束请求与已记录的正式赛果冲突");
         }
         if (changed || !await HasCardFactCompactionAsync(connection, transaction, engine.State.MatchId))
-            await CompactCardFactsForMatchAsync(connection, transaction, engine.State.MatchId, completedUtc);
+            await CompactCardFactsForMatchAsync(connection, transaction, engine.State.MatchId, completedUtc, engine);
         await FinalizeDisasterCaptureAsync(connection, transaction, engine.State.MatchId);
         if (!string.IsNullOrWhiteSpace(tournamentId) && !string.IsNullOrWhiteSpace(tournamentMatchId)
             && engine.State.Winner is { } tournamentWinner)
