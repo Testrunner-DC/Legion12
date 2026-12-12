@@ -60,16 +60,11 @@ function factsLabel(item: AdminCardAnalyticsItem) {
   return canCompareHand(item) ? '两组达标' : '上手对照不足'
 }
 const exporting = ref(false)
-function localDateInput(value: Date) {
-  const year = value.getFullYear()
-  const month = String(value.getMonth() + 1).padStart(2, '0')
-  const day = String(value.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
+function utcDateInput(value: Date) { return value.toISOString().slice(0, 10) }
 const today = new Date()
-const thirtyDayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 29)
+const thirtyDayStart = new Date(today.getTime() - 29 * 86400000)
 const filters = ref({
-  mode: 'ranked', from: localDateInput(thirtyDayStart), to: localDateInput(today), masterId: '', opponentMasterId: '',
+  mode: 'ranked', from: utcDateInput(thirtyDayStart), to: utcDateInput(today), masterId: '', opponentMasterId: '',
   excludeOutcomes: '', initiative: '', rulesVersion: '', effectVersion: 'current', seasonId: '', minimumSample: 10,
 })
 type CardAppliedScope = {
@@ -110,7 +105,9 @@ const cardScopeSummary = computed(() => {
   if (scope.range === 'season') return `本赛季 · ${scope.seasonName || scope.query.seasonId || '赛季名称未返回'}`
   if (scope.range === 'all') return '全部已记录时间（无日期限制）'
   const dates = `${scope.query.from || '未设置开始日'} 至 ${scope.query.to || '未设置结束日'}`
-  return scope.range === 'custom' ? `自定义区间 · ${dates}` : dates
+  const current = utcDateInput(new Date())
+  const open = (!scope.query.from || scope.query.from <= current) && (!scope.query.to || scope.query.to >= current)
+  return (scope.range === 'custom' ? '自定义区间 · ' : '') + dates + (open ? ' · 今日未结束' : '')
 })
 const cardScopeSample = computed(() => activeTab.value === 'single' && detail.value
   ? `${detail.value.summary.sampleSize} 份携带参赛方 · ${detail.value.summary.includedMatches} 场`
@@ -174,7 +171,7 @@ function masterLabel(masterId?: string | null) {
 function dateLabel(value?: string | null) {
   if (!value) return '—'
   const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false })
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false, timeZone: 'UTC' }) + ' UTC'
 }
 function resultText(item: AdminCardAnalyticsItem) {
   if (isLowSample(item)) return '低样本，仅供参考'
@@ -251,8 +248,8 @@ function applyRange(next: AnalyticsRange) {
   }
   if (next === 'all') return
   const days = next === '7d' ? 7 : 30
-  filters.value.from = localDateInput(new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1))
-  filters.value.to = localDateInput(now)
+  filters.value.from = utcDateInput(new Date(now.getTime() - (days - 1) * 86400000))
+  filters.value.to = utcDateInput(now)
 }
 function applyCustomDates() {
   range.value = 'custom'
@@ -423,10 +420,12 @@ async function exportListCsv() {
       reportedTotal = next.total
       if (!next.items.length || rows.length >= reportedTotal) break
     }
-    downloadCsv(`卡牌数据清单-${localDateInput(new Date())}.csv`, [
+    const start = scope.query.from || (scope.query.seasonId ? '赛季' : '不限')
+    const end = scope.query.to || (scope.query.seasonId ? '赛季' : '不限')
+    downloadCsv(`卡牌数据清单-UTC开局日-${start}-${end}.csv`, [
       ['卡牌ID', '卡牌名称', '收录率', '携带胜率', '上手胜率', '确认未上手胜率', '上手胜率差（百分点）',
         '携带样本', '已上手', '确认未上手', '状态未知', '未正式开打', '有效覆盖率', '样本提示', '结论',
-        '版本范围', '实际卡效版本数', '环境最早开局 UTC', '环境最晚开局 UTC', '对局资格', '纳入排位局数'],
+        '归日口径', '查询起日', '查询止日', '版本范围', '实际卡效版本数', '环境最早开局 UTC', '环境最晚开局 UTC', '对局资格', '纳入排位局数'],
       ...rows.map(item => [
         item.cardId, cardById.value.get(item.cardId)?.nameZh || item.cardId,
         percent(item.inclusionRate), percent(item.winRate), handRate(item, 'gih'), handRate(item, 'gns'),
@@ -434,6 +433,7 @@ async function exportListCsv() {
         ...[item.gihSamples, item.gnsSamples, item.unknownHandSamples, item.notStartedSamples]
           .map(n => hasHandGroups(item) ? String(n) : '—'),
         handCoverage(item), factsLabel(item), resultText(item),
+        'UTC 开局日', start, end,
         versions?.appliedEffectVersion ? versionName + ' ' + versions.appliedEffectVersion : versionName,
         String(versions?.environment.versions ?? '—'), versions?.environment.firstUtc ?? '—', versions?.environment.lastUtc ?? '—',
         outcomeLabel(scope.query.excludeOutcomes), String(summaryMetrics.value.eligibleMatches ?? '—'),
@@ -481,7 +481,7 @@ onMounted(async () => {
       <button v-if="activeTab === 'single'" class="card-choice" type="button" @click="pickerOpen = true">
         分析卡牌
       </button>
-      <fieldset class="range-filter"><legend>统计时间</legend><button type="button" :class="{ active: range === 'all' }" @click="applyRange('all')">全部</button><button type="button" :class="{ active: range === '7d' }" @click="applyRange('7d')">近 7 天</button><button type="button" :class="{ active: range === '30d' }" @click="applyRange('30d')">近 30 天</button><button type="button" :class="{ active: range === 'season' }" :disabled="!currentSeason" @click="applyRange('season')">{{ currentSeason ? `本赛季 · ${currentSeason.name}` : '本赛季读取中' }}</button></fieldset>
+      <fieldset class="range-filter"><legend>UTC 开局日</legend><button type="button" :class="{ active: range === 'all' }" @click="applyRange('all')">全部</button><button type="button" :class="{ active: range === '7d' }" @click="applyRange('7d')">近 7 天</button><button type="button" :class="{ active: range === '30d' }" @click="applyRange('30d')">近 30 天</button><button type="button" :class="{ active: range === 'season' }" :disabled="!currentSeason" @click="applyRange('season')">{{ currentSeason ? `本赛季 · ${currentSeason.name}` : '本赛季读取中' }}</button></fieldset>
       <label>卡效版本<select v-model="filters.effectVersion" aria-label="卡效版本"><option value="current">当前版本</option><option value="all">全部已记录版本</option><option v-if="filters.effectVersion !== 'all' && filters.effectVersion !== 'current'" :value="filters.effectVersion">指定卡效版本</option></select></label>
       <div class="master-picker-filter"><span>对方主宰</span><div><button type="button" aria-label="选择对方主宰" @click="masterPickerTarget = 'opponentMasterId'"><CardImage v-if="filters.opponentMasterId" :card-id="filters.opponentMasterId" :legacy-url="cardById.get(filters.opponentMasterId)?.imageUrl" :alt="masterLabel(filters.opponentMasterId)" intent="thumb"/><span>{{ filters.opponentMasterId ? `${masterLabel(filters.opponentMasterId)} · ${filters.opponentMasterId}` : '全部主宰' }}</span></button><button v-if="filters.opponentMasterId" type="button" aria-label="清除对方主宰筛选" @click="clearMasterFilter('opponentMasterId')">清除</button></div></div>
       <label>先后手<select v-model="filters.initiative"><option value="">全部</option><option value="first">先手</option><option value="second">后手</option></select></label>

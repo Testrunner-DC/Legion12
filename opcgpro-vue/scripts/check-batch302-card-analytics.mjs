@@ -91,7 +91,8 @@ let browser
 try {
   await server.listen()
   browser = await chromium.launch({ headless: true, channel: 'msedge' })
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: 'America/Los_Angeles' })
+  await page.clock.setFixedTime(new Date('2026-10-01T00:30:00Z'))
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   await page.route('**/*', route => {
@@ -236,6 +237,8 @@ try {
   assert.match(await versionPanel.innerText(), /排位环境 · 100 局 · 2 个卡效版本/)
   assert.match(await versionPanel.innerText(), /携带该卡 · 40 局 · 49 份/)
   assert.match(await versionPanel.innerText(), /平衡版本未确认/)
+  assert.match(await versionPanel.innerText(), /北京时间当日 08:00/)
+  assert.match(await versionPanel.innerText(), /2026-09-04 00:00:00/)
   await versionPanel.screenshot({ path: path.join(out, 'version-detail.png') })
   await versionPanel.getByRole('button', { name: '仅看版本 1' }).click()
   await page.waitForFunction(() => window.detailCalls.at(-1)?.effectVersion === window.buildId)
@@ -261,6 +264,8 @@ try {
   const sevenDayCall = await page.evaluate(() => window.detailCalls.at(-1))
   assert.equal((new Date(sevenDayCall.to + 'T00:00:00') - new Date(sevenDayCall.from + 'T00:00:00')) / 86400000, 6)
   assert.equal(sevenDayCall.seasonId, '')
+  assert.equal(sevenDayCall.from, '2026-09-25')
+  assert.equal(sevenDayCall.to, '2026-10-01')
 
   await page.getByRole('button', { name: '卡牌数据清单', exact: true }).click()
   await page.getByText('当前筛选结果').waitFor()
@@ -299,9 +304,12 @@ try {
   assert.ok(await outcomeButton.evaluate(el => document.activeElement === el))
   const downloading = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出 CSV' }).click()
+  assert.match((await downloading).suggestedFilename(), /UTC开局日-\d{4}-\d{2}-\d{2}-\d{4}-\d{2}-\d{2}/)
   const csv = fs.readFileSync(await (await downloading).path(), 'utf8')
   const lines = csv.replace(/^\uFEFF/, '').split('\r\n')
   assert.equal(lines.length, 24)
+  assert.match(lines[0], /归日口径,查询起日,查询止日/)
+  assert.ok(lines.slice(1).every(row => row.includes('UTC 开局日,' + firstListCall.from + ',' + firstListCall.to + ',')))
   assert.match(lines[0], /版本范围,实际卡效版本数,环境最早开局 UTC,环境最晚开局 UTC/)
   const id = await page.evaluate(() => window.buildId)
   assert.ok(lines.slice(1).every(line => line.includes('指定版本 ' + id + ',1,2026-09-02T10:15:00Z,2026-09-06T12:30:00Z,')))

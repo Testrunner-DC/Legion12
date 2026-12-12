@@ -9,13 +9,12 @@ const body = ref<HTMLDivElement | null>(null)
 const focus = computed(() => props.scope?.carrying ?? props.scope?.environment)
 const count = computed(() => focus.value?.versions ?? 0)
 const cross = computed(() => (props.scope?.environment.versions ?? 0) > 1)
-const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone
 const two = (n: number) => String(n).padStart(2, '0')
 function time(value?: string | null, seconds = false) {
   if (!value) return '—'
   const d = new Date(value)
   if (!Number.isFinite(d.getTime())) return '—'
-  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}${seconds ? ':' + two(d.getSeconds()) : ''}`
+  return `${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}-${two(d.getUTCDate())} ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}${seconds ? ':' + two(d.getUTCSeconds()) : ''}`
 }
 function identity(value: string) {
   const parts = /^l12-engine\/(.+)\/([0-9a-f]{24})$/i.exec(value)
@@ -42,7 +41,7 @@ watch(() => props.scope, () => dialog.value?.close())
   <section class="version-note" aria-label="样本覆盖" :class="{ mixed: cross }">
     <div aria-live="polite">
       <template v-if="focus?.matches">
-        <span>{{ subject }}实际开局</span>
+        <span>{{ subject }}实际开局（UTC）</span>
         <b>{{ time(focus.firstUtc) }} 至 {{ time(focus.lastUtc) }}</b>
         <strong>{{ focus.matches }} 局 · {{ count > 1 ? '跨 ' + count + ' 个卡效版本' : '单一卡效版本' }}</strong>
         <span v-if="cross" class="warning">{{ count === 1 ? '环境跨版本，携带样本仅一个版本' : '跨版本描述性观察，不能据此判断平衡变化' }}</span>
@@ -55,7 +54,7 @@ watch(() => props.scope, () => dialog.value?.close())
       <div class="sheet">
         <header><h3>观察周期与版本分布</h3><button type="button" autofocus @click="dialog?.close()">关闭</button></header>
         <div ref="body" class="body">
-          <p>按实际首末开局时间展示，时区为 {{ zone }}。中间可能有无对局的日期。镜像对局按一局计算，可有两份参赛方样本。</p>
+          <p>按 UTC 开局日统计。北京时间当日 08:00 起，至次日 08:00 前。跨日对局只计入开局日。首末开局之间可能有空白日期。镜像对局按一局计算，可有两份参赛方样本。</p>
           <template v-if="scope && focus">
             <div v-if="scope.carrying" class="context">
               <b>排位环境 · {{ scope.environment.matches }} 局 · {{ scope.environment.versions }} 个卡效版本</b>

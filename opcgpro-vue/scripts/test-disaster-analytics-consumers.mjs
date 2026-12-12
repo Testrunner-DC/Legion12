@@ -37,7 +37,7 @@ assert.ok(masterApi && ts.isArrowFunction(masterApi.initializer), 'test the real
 let mappedUrl = ''
 const apiCode = ts.transpileModule(`const build=${masterApi.initializer.getText(parsedApi)};`,
   { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
-const buildRequest = new Function('platformRequest', 'localDateBoundary', `${apiCode};return build;`)(
+const buildRequest = new Function('platformRequest', 'analyticsDateBoundary', `${apiCode};return build;`)(
   url => { mappedUrl = url; return Promise.resolve({}) }, (date, end) => date ? `${date}-${end ? 'to' : 'from'}` : undefined)
 await buildRequest({ from: '2026-10-01', to: '2026-10-17', masterId: 'qa-master', opponentMasterId: 'other-master',
   initiative: 'first', minimumSample: 1, effectVersion: 'all', seasonId: 'qa-season', disasterMode: 'season',
@@ -58,7 +58,7 @@ function request(kind,args){const id=++sequence;calls.push({id,kind,args});retur
 export const adminApi={masterAnalytics:q=>request('master',q),matches:q=>request('list',q),playerMatches:(id,q)=>request('list',{...q,accountId:id}),match:id=>request('detail',{matchId:id})};
 export const getEffectiveOperationsPolicy=async()=>({season:{id:'qa-season',name:'合成赛季'}});
 export const hasPermission=()=>true;
-export const localDateBoundary=value=>value;
+export const analyticsDateBoundary=value=>value;
 export const platformRequest=url=>url.includes('/disasters/strategy?')?request('strategy',Object.fromEntries(new URL(url,location.origin).searchParams)):Promise.reject(new Error('unexpected scoped query'));`
 const cards = [{ id: 'qa-master', cardType: 'master', nameZh: '合成主宰', effect: '合成主宰当前卡文' },
   { id: 'qa-opponent', cardType: 'master', nameZh: '合成对方', effect: '合成对方当前卡文' },

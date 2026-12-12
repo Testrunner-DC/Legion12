@@ -33,9 +33,11 @@ const hashes = () => Object.fromEntries(sourcePaths.map(file => [file,
 const before = hashes()
 const apiSource = fs.readFileSync(path.join(appRoot, 'src/l12/platform.ts'), 'utf8')
 const apiAst = ts.createSourceFile('platform.ts', apiSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
-const localDate = apiAst.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'localDateBoundary')
+const localDate = apiAst.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'analyticsDateBoundary')
 assert.ok(localDate, 'reuse existing date boundary, not server-local date parsing')
-const dateCode = ts.transpileModule(localDate.getText(apiAst), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+const validator = apiAst.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'analyticsUtcDate')
+assert.ok(validator)
+const dateCode = ts.transpileModule(validator.getText(apiAst) + '\n' + localDate.getText(apiAst), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
 const platformStub = `import {reactive} from 'vue';
 export const platformState=reactive({account:{id:'qa-a',permissionVersion:1},token:'synthetic-qa-a'});
 export const authState=reactive({verified:true});
@@ -80,7 +82,7 @@ async function lastCall(count = 1) { await page.waitForFunction(count => window.
 try {
   await page.goto(url);await page.waitForFunction(() => window.qaReady)
   await check('real-query-date-and-scope-mapping', async () => { const value=await page.evaluate(()=>window.qa.scopedDisasterPath({from:'2026-10-01',to:'2026-10-17',minimumSample:7,effectVersion:'all',initiative:'first',opponentMasterId:'M-B'},'C A'))
-    const q=new URL(value,url).searchParams;assert.equal(q.get('fromUtc'),'2026-09-30T16:00:00.000Z');assert.equal(q.get('toUtc'),'2026-10-17T16:00:00.000Z');assert.equal(q.get('minimumSampleSize'),'7');assert.equal(q.get('opponentMasterId'),'M-B');assert.equal(q.get('includedCardId'),'C A');assert.equal(q.has('from'),false) })
+    const q=new URL(value,url).searchParams;assert.equal(q.get('fromUtc'),'2026-10-01T00:00:00.000Z');assert.equal(q.get('toUtc'),'2026-10-18T00:00:00.000Z');assert.equal(q.get('minimumSampleSize'),'7');assert.equal(q.get('opponentMasterId'),'M-B');assert.equal(q.get('includedCardId'),'C A');assert.equal(q.has('from'),false) })
   for (const viewport of [{width:1366,height:900},{width:844,height:390},{width:390,height:844}]) await check(`scoped-visible-${viewport.width}`,async()=>{
     await page.setViewportSize(viewport);await page.evaluate(()=>window.qa.mount('scoped'));assert.equal(await page.evaluate(()=>window.qa.calls.length),0)
     await page.getByRole('button',{name:'查看禁选分析'}).click();const call=await lastCall();await page.evaluate(({id,data})=>window.qa.resolve(id,data),{id:call.id,data:report()})

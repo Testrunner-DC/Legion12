@@ -63,7 +63,8 @@ try {
   await server.listen()
   browser = await chromium.launch({ headless: true, channel: 'msedge' })
   for (const width of [1280, 390, 320]) {
-    const page = await browser.newPage({ viewport: { width, height: 900 } })
+    const page = await browser.newPage({ viewport: { width, height: 900 }, timezoneId: 'Asia/Shanghai' })
+    await page.clock.setFixedTime(new Date('2026-09-30T20:30:00Z'))
     const errors = []; page.on('pageerror', error => errors.push(error.message))
     await page.route('**/*', route => {
       const url = new URL(route.request().url())
@@ -123,6 +124,10 @@ try {
     }
     await page.getByRole('button', { name: '主宰数据' }).click()
     await page.getByRole('heading', { name: '主宰总览' }).waitFor()
+    await page.waitForFunction(() => window.masterCalls.length > 0)
+    const range = await page.evaluate(() => window.masterCalls.at(-1))
+    assert.equal(range.from, '2026-09-01')
+    assert.equal(range.to, '2026-09-30')
     await page.getByLabel('卡效版本', { exact: true }).selectOption('all')
     await page.locator('.version-note').getByText(/跨版本描述性观察/).waitFor()
     await page.getByRole('button', { name: '版本分布' }).click()

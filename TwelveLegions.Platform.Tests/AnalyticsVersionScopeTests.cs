@@ -85,4 +85,35 @@ public sealed class AnalyticsVersionScopeTests
         Assert.DoesNotContain("account-", JsonSerializer.Serialize(all));
         Assert.True(JsonSerializer.SerializeToUtf8Bytes(all).Length < 6144);
     }
+
+    [Fact]
+    public async Task UtcStartDayIsHalfOpenAcrossMidnightAndSeasonChange()
+    {
+        await using var f = new DisasterFactFixture("ranked");
+        await f.Recorder.InitializeAsync();
+        await f.Execute("""
+            INSERT INTO matches(match_id,room_code,seed,player_0,player_1,deck_0,deck_1,started_utc,ended_utc,
+                winner,mode_id,first_player,effect_version,analytics_version,season_id,rules_version)
+            SELECT id,'f',1,'a','b','A','B',t,'2026-10-01T00:02:00.0000000+00:00',0,'ranked',0,'build',2,s,'r'
+            FROM (SELECT 'before' id,'2026-09-30T23:59:59.9999999+00:00' t,'s1' s
+                UNION ALL SELECT 'exact','2026-10-01T00:00:00.0000000+00:00','s2');
+            INSERT INTO match_participants SELECT match_id,i,'fixture-'||i,'test',CASE i WHEN 0 THEN 'M' ELSE 'N' END,'m','d','exact'
+                FROM matches CROSS JOIN (SELECT 0 i UNION ALL SELECT 1);
+            INSERT INTO match_deck_cards SELECT match_id,player_index,'main','FOCUS',1 FROM match_participants;
+            """);
+        var boundary = DateTimeOffset.Parse("2026-10-01T08:00:00+08:00").ToUniversalTime();
+        var q = new L12CardAnalyticsQuery(MinimumSampleSize: 1, MasterId: "M", FromUtc: boundary.AddDays(-1), ToUtc: boundary);
+        foreach (var (query, date, key, season) in new[] {
+            (q, "2026-09-30", "before", "s1"),
+            (q with { FromUtc=boundary, ToUtc=boundary.AddDays(1) }, "2026-10-01", "exact", "s2") })
+        {
+            var result = await f.Recorder.ReadMasterAnalyticsAsync(query);
+            Assert.Equal(date, Assert.Single(result.Trend).Date);
+            var scope = result.Cards!.Summary.VersionScope!;
+            Assert.Equal(1, scope.Environment.Matches);
+            Assert.Equal(season, Assert.Single(scope.Groups).SeasonId);
+            Assert.Equal(key, Assert.Single((await f.Recorder.GetCardAnalyticsAsync("FOCUS", query))!.RecentMatches).MatchId);
+            Assert.Equal(1, (await f.Recorder.ListCardAnalyticsAsync(query with { SeasonId=season })).Summary.EligibleMatches);
+        }
+    }
 }

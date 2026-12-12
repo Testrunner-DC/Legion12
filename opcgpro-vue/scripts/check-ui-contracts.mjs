@@ -1628,13 +1628,18 @@ const contracts = [
     && adminCardAnalytics.includes('outcomeLabel(scope.query.excludeOutcomes)') && adminCardAnalytics.includes('verifyOutcomeScope(')
     && endingSql.includes("o.status='applied'") && endingSql.includes('PersistenceHash(json)')
     && endingSql.includes('ValidateSettlement(result)'), '对局资格按局对账，核验已提交结算，同步筛选与导出范围'],
-  [adminCardAnalytics.includes("mode: 'ranked'") && adminCardAnalytics.includes('today.getDate() - 29')
+  [adminCardAnalytics.includes("mode: 'ranked'") && adminCardAnalytics.includes("effectVersion: 'current'")
+    && [adminCardAnalytics, adminMasterAnalytics].every(panel =>
+      panel.includes('value.toISOString().slice(0, 10)') && panel.includes('today.getTime() - 29 * 86400000'))
+    && adminCardAnalytics.includes('from: utcDateInput(thirtyDayStart), to: utcDateInput(today)')
+    && adminMasterAnalytics.includes('const to = ref(dateText(today))')
+    && platform.split('fromUtc: analyticsDateBoundary(query.from), toUtc: analyticsDateBoundary(query.to, true)').length === 4
     && adminCardAnalytics.includes('平均携带数量') && adminCardAnalytics.includes('averageQuantity.toFixed(2)')
     && !adminCardAnalytics.includes('v-model="filters.mode"')
     && adminCardAnalytics.includes('filters.effectVersion') && adminCardAnalytics.includes('sampleStructure?.distinctPlayers')
     && adminCardAnalytics.includes('comparison?.delta') && adminCardAnalytics.includes("interval?.status !== 'available'")
     && !adminCardAnalytics.includes('winRateDelta >= .05')
-    && platform.includes('AdminAnalyticsConfidenceInterval') && platform.includes('averageQuantity: number'), '单卡仪表盘只能分析排位，默认当前卡效版本近30日；必须显示玩家样本结构和分层差值，仅可用的不确定性区间可用于方向着色'],
+    && platform.includes('AdminAnalyticsConfidenceInterval') && platform.includes('averageQuantity: number'), '单卡仅分析排位并默认当前卡效版本，卡牌与主宰按 UTC 开局日查询近 30 日，保留玩家样本结构和分层差值，仅用可用区间判断方向'],
   [l12ServerSources.includes('PrepareAnalyticsScopeAsync')
     && l12ServerSources.includes('CREATE TEMP TABLE l12_analytics_eligible')
     && l12ServerSources.includes('CREATE TEMP TABLE l12_analytics_fact_stats')

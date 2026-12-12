@@ -8,7 +8,7 @@ const code = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTa
 const exports = {}
 new Function('exports', 'require', code)(exports, id => {
   assert.equal(id, './platform')
-  return { localDateBoundary: (date, end) => `${date}-${end ? 'to' : 'from'}` }
+  return { analyticsDateBoundary: (date, end) => `${date}-${end ? 'to' : 'from'}` }
 })
 const url = exports.disasterStrategyPath({ masterId: 'A', opponentMasterId: 'B', initiative: 'second',
   from: '2026-10-01', to: '2026-10-18', effectVersion: 'all', disasterOrigin: 'player' })

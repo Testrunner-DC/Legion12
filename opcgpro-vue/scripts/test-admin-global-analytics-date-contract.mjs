@@ -26,7 +26,7 @@ if (!process.argv.includes('--child')) {
   const member = adminApi.initializer.properties.find(node => node.name?.getText(tree) === 'globalAnalytics')
   assert(member && ts.isPropertyAssignment(member))
   const helpers = tree.statements.filter(node => ts.isFunctionDeclaration(node)
-    && ['localDateBoundary', 'analyticsUtcDate'].includes(node.name?.text))
+    && ['localDateBoundary', 'analyticsUtcDate', 'analyticsDateBoundary'].includes(node.name?.text))
   const compiled = ts.transpileModule(`${helpers.map(node => node.getText(tree)).join('\n')}\nconst invoke=${member.initializer.getText(tree)}`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   }).outputText
@@ -41,6 +41,25 @@ if (!process.argv.includes('--child')) {
   let passed = 0
   async function check(name, work) {
     try { await work(); passed++ } catch (error) { failures.push(`${name}: ${error.message}`) }
+  }
+  for (const api of ['cardAnalytics','cardAnalyticsDetail','masterAnalytics']) {
+    const fn = adminApi.initializer.properties.find(node => node.name?.getText(tree) === api)
+    assert(fn && ts.isPropertyAssignment(fn))
+    const code = ts.transpileModule(helpers.map(node => node.getText(tree)).join('\n') + '\nconst request=' + fn.initializer.getText(tree), {
+      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+    }).outputText
+    const request = new Function('platformRequest','exports', code + '\nreturn request')(url => new URL(url, 'http://localhost').searchParams, {})
+    const run = q => api === 'cardAnalyticsDetail' ? request('A', q) : request(q)
+    await check(api + ' UTC start, exclusive end and exact instants', () => {
+      for (const [date, next] of [['2026-03-08','2026-03-09'],['2026-11-01','2026-11-02'],['2024-02-29','2024-03-01'],['2026-12-31','2027-01-01']]) {
+        const query = run({ from: date, to: date })
+        assert.equal(query.get('fromUtc'), date + 'T00:00:00.000Z')
+        assert.equal(query.get('toUtc'), next + 'T00:00:00.000Z')
+      }
+      assert.equal(run({ to: '2026-03-08T03:00:00-07:00' }).get('toUtc'), '2026-03-08T03:00:00-07:00')
+      assert.equal(run({}).has('toUtc'), false)
+      for (const from of ['2026-02-29', '2026-13-01', '0000-03-02']) assert.throws(() => run({from}), /日期/)
+    })
   }
   await check('literal inclusive dates', async () => {
     await invoke({ from: '2026-09-16', to: '2026-10-14' })
@@ -87,5 +106,5 @@ if (!process.argv.includes('--child')) {
     assert(summary.includes("timeZone: 'UTC'"))
   })
   assert.equal(failures.length, 0, failures.join('\n'))
-  console.log(`Global UTC query and display ${process.env.TZ}: ${passed}/9 actual-source cases passed.`)
+  console.log(`Global UTC query and display ${process.env.TZ}: ${passed}/12 actual-source cases passed.`)
 }

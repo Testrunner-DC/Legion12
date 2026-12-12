@@ -1614,6 +1614,23 @@ function analyticsUtcDate(value: string | undefined) {
   return day
 }
 
+export function analyticsDateBoundary(value: string | undefined, inclusiveEnd = false) {
+  if (!value) return undefined
+  // Explicit instants already describe the requested boundary, including any offset.
+  if (/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/i.test(value) && Number.isFinite(Date.parse(value))) {
+    analyticsUtcDate(value.slice(0, 10))
+    return value
+  }
+  const day = analyticsUtcDate(value)
+  if (!day) return undefined
+  const midnight = new Date(day + 'T00:00:00Z')
+  if (inclusiveEnd) {
+    if (day === '9999-12-31') throw new Error('统计结束日期超出范围')
+    midnight.setUTCDate(midnight.getUTCDate() + 1)
+  }
+  return midnight.toISOString()
+}
+
 export function localDateBoundary(value: string | undefined, inclusiveEnd = false) {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return value
   const [year, month, day] = value.split('-').map(Number)
@@ -1649,14 +1666,14 @@ export const adminApi = {
   },
   cardAnalytics: (query: { excludeOutcomes?: string; cursor?: string; page?: number; limit?: number; sort?: string; direction?: 'asc'|'desc'; from?: string; to?: string; mode?: string; masterId?: string; opponentMasterId?: string; initiative?: string; rulesVersion?: string; effectVersion?: string; seasonId?: string; search?: string; minimumSample?: number } = {}) => {
     const params = new URLSearchParams()
-    const mapped = { ...query, modeId: query.mode, fromUtc: localDateBoundary(query.from), toUtc: localDateBoundary(query.to, true), minimumSampleSize: query.minimumSample }
+    const mapped = { ...query, modeId: query.mode, fromUtc: analyticsDateBoundary(query.from), toUtc: analyticsDateBoundary(query.to, true), minimumSampleSize: query.minimumSample }
     ;['mode', 'from', 'to', 'minimumSample'].forEach(key => delete (mapped as Record<string, unknown>)[key])
     Object.entries(mapped).forEach(([key, value]) => { if (value !== undefined && value !== '') params.set(key, String(value)) })
     return platformRequest<AdminCardAnalyticsPage>(`/api/admin/analytics/cards${params.size ? `?${params}` : ''}`)
   },
   cardAnalyticsDetail: (cardId: string, query: { excludeOutcomes?: string; from?: string; to?: string; mode?: string; masterId?: string; opponentMasterId?: string; initiative?: string; rulesVersion?: string; effectVersion?: string; seasonId?: string; minimumSample?: number } = {}) => {
     const params = new URLSearchParams()
-    const mapped = { ...query, modeId: query.mode, fromUtc: localDateBoundary(query.from), toUtc: localDateBoundary(query.to, true), minimumSampleSize: query.minimumSample }
+    const mapped = { ...query, modeId: query.mode, fromUtc: analyticsDateBoundary(query.from), toUtc: analyticsDateBoundary(query.to, true), minimumSampleSize: query.minimumSample }
     ;['mode', 'from', 'to', 'minimumSample'].forEach(key => delete (mapped as Record<string, unknown>)[key])
     Object.entries(mapped).forEach(([key, value]) => { if (value !== undefined && value !== '') params.set(key, String(value)) })
     return platformRequest<AdminCardAnalyticsDetail>(`/api/admin/analytics/cards/${encodeURIComponent(cardId)}${params.size ? `?${params}` : ''}`)
@@ -1665,7 +1682,7 @@ export const adminApi = {
     rulesVersion?: string; effectVersion?: string; seasonId?: string; minimumSample?: number; sort?: string
     disasterMode?: string; disasterPoolId?: string; disasterOrigin?: string } = {}) => {
     const params = new URLSearchParams()
-    const mapped = { ...query, fromUtc: localDateBoundary(query.from), toUtc: localDateBoundary(query.to, true), minimumSampleSize: query.minimumSample }
+    const mapped = { ...query, fromUtc: analyticsDateBoundary(query.from), toUtc: analyticsDateBoundary(query.to, true), minimumSampleSize: query.minimumSample }
     ;['from', 'to', 'minimumSample'].forEach(key => delete (mapped as Record<string, unknown>)[key])
     Object.entries(mapped).forEach(([key, value]) => { if (value !== undefined && value !== '') params.set(key, String(value)) })
     return platformRequest<AdminMasterAnalyticsReport>(`/api/admin/analytics/masters${params.size ? `?${params}` : ''}`)

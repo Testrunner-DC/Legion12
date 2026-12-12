@@ -1,5 +1,5 @@
 import { computed, onBeforeUnmount, ref, watch, type Ref } from 'vue'
-import { authState, localDateBoundary, platformRequest, platformState, type AdminDisasterAnalyticsReport } from './platform'
+import { authState, analyticsDateBoundary, platformRequest, platformState, type AdminDisasterAnalyticsReport } from './platform'
 
 export interface VisibleDisasterSetup {
   coverage: string; status: string; mode?: string | null; firstPlayer?: number | null; visibility: 'self' | 'public'
@@ -16,7 +16,7 @@ export function scopedDisasterPath(scope: DisasterAnalyticsScope, cardId?: strin
   const query = new URLSearchParams()
   for (const [key, value] of Object.entries(scope)) {
     if (value === undefined || value === '') continue
-    if (key === 'from' || key === 'to') query.set(key === 'from' ? 'fromUtc' : 'toUtc', localDateBoundary(String(value), key === 'to')!)
+    if (key === 'from' || key === 'to') query.set(key === 'from' ? 'fromUtc' : 'toUtc', analyticsDateBoundary(String(value), key === 'to')!)
     else query.set(key === 'minimumSample' ? 'minimumSampleSize' : key, String(value))
   }
   if (cardId) query.set('includedCardId', cardId)

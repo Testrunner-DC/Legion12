@@ -45,8 +45,8 @@ type MasterAppliedScope = {
 }
 const appliedScope = ref<MasterAppliedScope | null>(null)
 const today = new Date()
-const dateText = (value: Date) => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`
-const from = ref(dateText(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 29)))
+const dateText = (value: Date) => value.toISOString().slice(0, 10)
+const from = ref(dateText(new Date(today.getTime() - 29 * 86400000)))
 const to = ref(dateText(today))
 const cardById = computed(() => new Map(cards.value.map(card => [card.id, card])))
 const selected = computed(() => appliedScope.value?.masterId === selectedMasterId.value
@@ -55,7 +55,7 @@ const selected = computed(() => appliedScope.value?.masterId === selectedMasterI
 const maximumTrend = computed(() => Math.max(1, ...(report.value?.trend.map(item => item.samples) || [1])))
 const masterScopeSummary = computed(() => appliedScope.value?.seasonId
   ? `本赛季 · ${appliedScope.value.seasonName || appliedScope.value.seasonId}`
-  : appliedScope.value ? `${appliedScope.value.from || '未设置开始日'} 至 ${appliedScope.value.to || '未设置结束日'}` : '')
+  : appliedScope.value ? `${appliedScope.value.from || '未设置开始日'} 至 ${appliedScope.value.to || '未设置结束日'}${appliedScope.value.to === dateText(new Date()) ? ' · 今日未结束' : ''}` : '')
 const masterScopeSample = computed(() => report.value
   ? `${report.value.items.reduce((total, item) => total + item.participantSamples, 0)} 份参赛方样本 · ${appliedScope.value?.effectVersion === 'all' ? '全部已记录卡效版本' : appliedScope.value?.effectVersion === 'current' ? '查询时当前卡效版本' : '指定卡效版本'}` : '')
 const masterScopeItems = computed(() => [
@@ -80,8 +80,9 @@ function masterName(id: string) { return cardById.value.get(id)?.nameZh || id }
 function setRange(next: typeof range.value) {
   range.value = next
   const days = next === '7d' ? 7 : 30
-  from.value = next === 'season' ? '' : dateText(new Date(today.getFullYear(), today.getMonth(), today.getDate() - days + 1))
-  to.value = next === 'season' ? '' : dateText(today)
+  const now = new Date()
+  from.value = next === 'season' ? '' : dateText(new Date(now.getTime() - (days - 1) * 86400000))
+  to.value = next === 'season' ? '' : dateText(now)
   void load()
 }
 let loadRequest = 0
@@ -156,7 +157,7 @@ onMounted(async () => {
 
 <template>
   <section class="master-analytics">
-    <div class="master-tools"><fieldset><legend>统计时间</legend><button :class="{ active: range === '7d' }" @click="setRange('7d')">近 7 天</button><button :class="{ active: range === '30d' }" @click="setRange('30d')">近 30 天</button><button :class="{ active: range === 'season' }" :disabled="!currentSeason" @click="setRange('season')">本赛季</button></fieldset><label>卡效版本<select v-model="effectVersion" aria-label="卡效版本" @change="load()"><option value="current">当前版本</option><option value="all">全部已记录版本</option><option v-if="effectVersion !== 'all' && effectVersion !== 'current'" :value="effectVersion">指定卡效版本</option></select></label><label>列表排序<select v-model="sort" @change="load()"><option value="usage-rate">使用率</option><option value="win-rate">胜率</option></select></label><button class="refresh" :disabled="loading" @click="load()">{{ loading ? '读取中…' : '刷新' }}</button></div>
+    <div class="master-tools"><fieldset><legend>UTC 开局日</legend><button :class="{ active: range === '7d' }" @click="setRange('7d')">近 7 天</button><button :class="{ active: range === '30d' }" @click="setRange('30d')">近 30 天</button><button :class="{ active: range === 'season' }" :disabled="!currentSeason" @click="setRange('season')">本赛季</button></fieldset><label>卡效版本<select v-model="effectVersion" aria-label="卡效版本" @change="load()"><option value="current">当前版本</option><option value="all">全部已记录版本</option><option v-if="effectVersion !== 'all' && effectVersion !== 'current'" :value="effectVersion">指定卡效版本</option></select></label><label>列表排序<select v-model="sort" @change="load()"><option value="usage-rate">使用率</option><option value="win-rate">胜率</option></select></label><button class="refresh" :disabled="loading" @click="load()">{{ loading ? '读取中…' : '刷新' }}</button></div>
     <AnalyticsVersionScope v-if="report && appliedScope"
       :scope="appliedScope.masterId ? report.cards?.summary?.versionScope : report.versionScope"
       :mode="appliedScope.effectVersion" :subject="appliedScope.masterId ? masterName(appliedScope.masterId) : '全部主宰'"
@@ -172,7 +173,7 @@ onMounted(async () => {
     <section class="master-list panel"><header><div><h3>主宰总览</h3><p>使用率按参赛方样本计算；构筑占比按去重构筑快照计算。低于30份的胜率仅供参考。</p></div></header><div class="master-head"><span>主宰</span><span>使用率 / 构筑占比</span><span>整体胜率</span><span>平均时长</span><span>先手 / 后手</span><span>样本</span></div><button v-for="item in report?.items || []" :key="item.masterId" :class="{ selected: selectedMasterId === item.masterId, low: item.participantSamples < 30 }" @click="chooseMaster(item.masterId)"><CardImage :card-id="item.masterId" :legacy-url="cardById.get(item.masterId)?.imageUrl" :alt="masterName(item.masterId)" intent="thumb"/><b>{{ masterName(item.masterId) }}</b><span><small>使用率 / 构筑占比</small><em>{{ percent(item.usageRate) }} / {{ percent(item.deckShare) }}</em></span><span><small>整体胜率</small><em>{{ item.participantSamples >= 30 ? percent(item.winRate) : '—' }}</em></span><span><small>平均时长</small><em>{{ Math.round(item.averageDurationSeconds / 60) }} 分钟</em></span><span><small>先手 / 后手</small><em>{{ item.firstSamples >= 30 ? percent(item.firstWinRate) : '—' }} / {{ item.secondSamples >= 30 ? percent(item.secondWinRate) : '—' }}</em></span><span><small>样本</small><em>{{ item.participantSamples }}</em></span></button><p v-if="loading" class="empty">正在读取主宰数据…</p><p v-else-if="report && !report.items.length" class="empty">所选时段及卡效版本暂无符合口径的排位样本；不代表旧版本记录丢失</p></section>
     <template v-if="selected">
       <section class="selected-summary"><article><small>当前主宰</small><b>{{ masterName(selected.masterId) }}</b><span>以 {{ selected.participantSamples >= 30 ? percent(selected.winRate) : '—' }} 整体胜率作为主宰内单卡比较基准</span></article><article><small>参赛方 / 去重构筑</small><b>{{ selected.participantSamples }} / {{ selected.distinctDecks }}</b><span>统计单位与卡牌数据一致</span></article><article><small>先手 / 后手胜率</small><b>{{ selected.firstSamples >= 30 ? percent(selected.firstWinRate) : '—' }} / {{ selected.secondSamples >= 30 ? percent(selected.secondWinRate) : '—' }}</b><span>{{ selected.firstSamples }} / {{ selected.secondSamples }} 份样本</span></article></section>
-      <section class="panel trend"><header><h3>胜率与使用趋势</h3><p>每日柱高表示样本量，标签显示当日胜率。</p></header><div v-horizontal-scroll-arrows="'主宰逐日趋势'" class="trend-bars"><article v-for="day in report?.trend || []" :key="day.date"><i :style="{ height: `${Math.max(3, day.samples / maximumTrend * 100)}%` }"></i><b>{{ day.samples >= 30 ? percent(day.winRate) : '—' }}</b><small>{{ day.date.slice(5) }} · {{ day.samples }}</small></article></div></section>
+      <section class="panel trend"><header><h3>胜率与使用趋势</h3><p>按 UTC 开局日统计，柱高为样本量，标签为胜率。</p></header><div v-horizontal-scroll-arrows="'主宰逐日趋势'" class="trend-bars"><article v-for="day in report?.trend || []" :key="day.date"><i :style="{ height: `${Math.max(3, day.samples / maximumTrend * 100)}%` }"></i><b>{{ day.samples >= 30 ? percent(day.winRate) : '—' }}</b><small>{{ day.date.slice(5) }} · {{ day.samples }}</small></article></div></section>
       <section class="panel"><header><h3>主宰对阵矩阵</h3><p>每格为行主宰对列主宰的胜率；少于30份显示“—”。横向滚动可查看全部对阵。</p></header><div v-horizontal-scroll-arrows="'主宰对阵矩阵'" class="matrix-scroll-access" tabindex="0" aria-label="主宰对阵矩阵，可横向滚动"><MasterMatchupMatrix :masters="matrixRows" :cells="matrixCells" :minimum-sample="30"/></div></section>
       <section class="panel master-cards">
         <header><div><h3>主宰内单卡表现</h3><p>两组各满 30 份时按上手胜率差降序排列，其余按携带份数排列。</p></div><CardHandScope /></header>

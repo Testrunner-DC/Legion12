@@ -1,4 +1,4 @@
-import { localDateBoundary, type AdminDisasterAnalyticsReport } from './platform'
+import { analyticsDateBoundary, type AdminDisasterAnalyticsReport } from './platform'
 import type { DisasterAnalyticsScope } from './disasterAnalytics'
 
 export interface DisasterStrategyComparison {
@@ -29,7 +29,7 @@ export function disasterStrategyPath(scope: DisasterAnalyticsScope) {
   const query = new URLSearchParams()
   for (const [key, value] of Object.entries(scope)) {
     if (value === undefined || value === '') continue
-    if (key === 'from' || key === 'to') query.set(key === 'from' ? 'fromUtc' : 'toUtc', localDateBoundary(String(value), key === 'to')!)
+    if (key === 'from' || key === 'to') query.set(key === 'from' ? 'fromUtc' : 'toUtc', analyticsDateBoundary(String(value), key === 'to')!)
     else query.set(key, String(value))
   }
   return `/api/admin/analytics/disasters/strategy?${query}`
