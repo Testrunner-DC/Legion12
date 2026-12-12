@@ -1084,6 +1084,13 @@ public sealed partial class L12GameEngine
         {
             if (!string.IsNullOrWhiteSpace(command.Choice)) chosen.Add(command.Choice);
             if (command.CardInstanceIds is not null) chosen.AddRange(command.CardInstanceIds);
+            if (prompt.Kind == "discard-or-decline")
+            {
+                if (chosen.Contains("decline") && chosen.Count != 1)
+                    return CommandResult.Reject("放弃不能与其他选项同时提交");
+                if (chosen.Count != chosen.Distinct().Count())
+                    return CommandResult.Reject("额外弃置的手牌不能重复选择");
+            }
             chosen = chosen.Distinct().ToList();
         }
         var isPendingActivationCancellation = boundActivation is not null
@@ -1099,7 +1106,8 @@ public sealed partial class L12GameEngine
             && chosen.Contains("cancel", StringComparer.OrdinalIgnoreCase)
             && prompt.ValidChoices.Contains("cancel", StringComparer.OrdinalIgnoreCase))
             return CommandResult.Reject("取消打出不能与其他选项同时提交");
-        var bypassSelectionValidation = isPendingActivationCancellation || isExplicitCancellation;
+        var declineDiscard = prompt.Kind == "discard-or-decline" && chosen is ["decline"];
+        var bypassSelectionValidation = isPendingActivationCancellation || isExplicitCancellation || declineDiscard;
         if (!bypassSelectionValidation
             && (chosen.Count < prompt.MinChoose || chosen.Count > prompt.MaxChoose))
             return CommandResult.Reject($"必须选择 {prompt.MinChoose} 至 {prompt.MaxChoose} 项");

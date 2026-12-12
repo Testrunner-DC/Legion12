@@ -95,19 +95,19 @@ public sealed partial class L12GameEngine
             case "地主的胁迫":
             case "landlord-coercion":
             {
-                // 同类叠加（用户 2026-12-01 裁定 A）：与〈狮心王理查一世〉累加到同一笔要求，
-                // 由抵挡/支援声明处那次统一提示收取；已完成收取或已有提示时退回本段单次提示。
-                if (target is not null && State.PendingDefense is { } stackedDefense
+                // 理查作用于整次进攻，地主只作用于本次防守声明。等该声明重新验明有效后
+                // 再统一收费，避免跳过其余响应或在费用不足时重新收一次单费。
+                // 同目标的在栈反击仅决定是否延后，计数只在本张实际结算时增加。
+                if (target is not null && State.PendingDefense is { } defense
                     && target.Data.GetValueOrDefault("richardExtraResolved") != "true"
-                    && !State.PendingPrompts.Any(prompt => prompt.Data.GetValueOrDefault("action") == "s2-richard-defense-extra-discard"))
+                    && (defense.RichardDefenseTaxActive || LandlordExtraDiscards(target) > 0
+                        || State.EffectStack.Any(other => other != item && !other.Negated
+                            && other.SourceCardId == item.SourceCardId && other.Trigger == item.Trigger
+                            && TargetAuthorityStackItem(other) == target)))
                 {
-                    stackedDefense.DefenseExtraDiscardRequired += 1;
-                    (stackedDefense.DefenseExtraDiscardSources ??= []).Add("地主的胁迫");
-                    if (BeginRequiredDefenseExtraDiscard(target))
-                    {
-                        FinishStackItem(item);
-                        return;
-                    }
+                    target.Data["landlordExtraDiscards"] = (LandlordExtraDiscards(target) + 1).ToString();
+                    FinishStackItem(item);
+                    return;
                 }
                 if (target is null)
                 {

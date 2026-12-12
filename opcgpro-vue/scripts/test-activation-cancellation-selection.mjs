@@ -103,6 +103,52 @@ const matrix = [
 for (const [name, value, selection, expected] of matrix)
   assert.equal(isPromptSelectionSubmittable(value, selection), expected, name)
 
+// Drive the component's actual selection and submission functions. An independent
+// decline sends only the sentinel, even after an incomplete or complete selection.
+const discardHarness = `
+const naturalChoiceLabel = (value, fallback) => value || fallback
+${['declineChoices', 'isDeclineChoiceForPrompt', 'isDeclineChoice', 'isActivationCancellationSelection',
+   'isPromptSelectionSubmittable', 'currentValidSelection', 'toggle', 'resolveChoice', 'confirm',
+   'withPromptBinding'].map(declarationText).join('\n')}
+const prompt = { value: null }
+const isPureEffectDecision = { value: false }
+const selected = { value: [] }
+const sent = []
+function sendAction(command, playerIndex) { sent.push({ command, playerIndex }) }
+export function simulate(p, clicks) {
+  prompt.value = p
+  selected.value = []
+  sent.length = 0
+  const progress = []
+  for (const id of clicks) {
+    if (id === 'confirm') confirm()
+    else toggle(id)
+    progress.push([...selected.value])
+  }
+  return { progress, sent: [...sent] }
+}
+`
+const compiledDiscard = ts.transpileModule(discardHarness, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+}).outputText
+const { simulate } = await import(`data:text/javascript;base64,${Buffer.from(compiledDiscard).toString('base64')}`)
+const defense = prompt({ kind: 'discard-or-decline', playerIndex: 1, validChoices: ['a', 'b', 'decline'],
+  minChoose: 2, maxChoose: 2, activationId: null, choiceLabels: { a: '同名', b: '同名', decline: '放弃' } })
+const payment = simulate(defense, ['a', 'confirm', 'a', 'b', 'a', 'confirm'])
+assert.deepEqual(payment.progress.slice(0, 5), [['a'], ['a'], [], ['b'], ['b', 'a']])
+assert.equal(payment.sent.length, 1)
+assert.equal(payment.sent[0].playerIndex, 1)
+assert.equal(payment.sent[0].command.promptId, defense.promptId)
+assert.deepEqual(payment.sent[0].command.cardInstanceIds, ['b', 'a'])
+for (const prior of [[], ['a'], ['b', 'a']]) {
+  const declined = simulate(defense, [...prior, 'decline'])
+  assert.deepEqual(declined.sent.map(x => x.command.cardInstanceIds), [['decline']])
+}
+const single = { ...defense, data: { choiceMode: 'instant' }, minChoose: 1, maxChoose: 1 }
+assert.deepEqual(simulate(single, ['a']).sent[0].command.cardInstanceIds, ['a'])
+assert.equal(simulate({ ...defense, kind: 'order' }, ['decline']).sent.length, 0)
+console.log('Defense discard: select, undo, pay, decline, binding and single-cost controls passed')
+
 const serverRoot = path.resolve(root, '../服务端WebSocket/TwelveLegions')
 const sameTypeSites = []
 for (const name of fs.readdirSync(serverRoot).filter(name => name.endsWith('.cs')).sort()) {

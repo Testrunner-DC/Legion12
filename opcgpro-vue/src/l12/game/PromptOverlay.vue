@@ -709,10 +709,14 @@ const focusedCandidate = computed(() => {
 const focusedCandidateDetail = computed(() => {
   const id = focusedCandidate.value
   if (!id) return null
+  const consequence = choiceConsequence(id)
+  // The strip already identifies a legal discard. Keep notices for unavailable cards.
+  if (props.mobileLayout && prompt.value?.kind === 'discard-or-decline' && prompt.value.minChoose > 1
+    && prompt.value.validChoices.includes(id) && !consequence) return null
   return {
     name: cardName(id),
     meta: cardMeta(id),
-    consequence: choiceConsequence(id),
+    consequence,
     unavailable: prompt.value?.data?.cardSelection === 'true' && !prompt.value.validChoices.includes(id),
     unavailableReason: disabledChoiceReason(id),
   }
@@ -1028,6 +1032,7 @@ function toggle(id: string) {
   const p = prompt.value
   if (!p || !p.validChoices.includes(id)) return
   if (id === 'cancel' && p.data?.allowCancel === 'true') { resolveChoice(id); return }
+  if (p.kind === 'discard-or-decline' && id === 'decline') { resolveChoice(id); return }
   if (p.data?.choiceMode === 'instant' || isPureEffectDecision.value) { resolveChoice(id); return }
   selected.value = currentValidSelection()
   const index = selected.value.indexOf(id)
@@ -1132,7 +1137,10 @@ function confirmAllPlacement(destination: 'top' | 'bottom') {
   }), p.playerIndex)
 }
 const isInfoConfirm = computed(() => ['disaster-reveal', 'disaster-trigger'].includes(prompt.value?.kind ?? ''))
+const stackedDefenseDiscard = computed(() =>
+  prompt.value?.kind === 'discard-or-decline' && prompt.value.minChoose > 1)
 const promptConfirmLabel = computed(() => {
+  if (stackedDefenseDiscard.value) return '确认弃置'
   const kind = prompt.value?.kind ?? ''
   if (isInfoConfirm.value) return '确认信息'
   if (kind === 'resource-return' || prompt.value?.data?.choiceMode === 'resource-return') return '确认返还'
@@ -1268,7 +1276,18 @@ function kindLabel() {
             :alt="dockSource.name" intent="detail" eager />
         </div>
         <p v-if="promptSituation && !isInitiative" class="prompt-situation effect-decision-text l12-effect-body">{{ isEffectDecision ? decisionEffectText : promptSituation }}</p>
-        <div v-if="!isInitiative" class="prompt-task-context" :data-actor-state="promptActor.state"><span class="prompt-actor">{{ promptActor.label }}</span><span v-if="!isPureEffectDecision && prompt.data?.choiceMode !== 'instant'" class="prompt-selection-range" role="status">{{ promptSelectionRange }} · {{ promptPendingSelection }}</span><span v-else class="prompt-selection-range">{{ promptSelectionRange }}</span></div>
+        <div v-if="!isInitiative" class="prompt-task-context" :data-actor-state="promptActor.state">
+          <span class="prompt-actor">{{ promptActor.label }}</span>
+          <template v-if="stackedDefenseDiscard">
+            <span class="prompt-selection-range" role="status">{{ promptPendingSelection }}</span>
+            <details v-if="prompt.presentation?.title" :key="prompt.promptId" class="defense-cost-sources">
+              <summary tabindex="0">费用来源</summary>
+              {{ prompt.presentation.title }}
+            </details>
+          </template>
+          <span v-else-if="!isPureEffectDecision && prompt.data?.choiceMode !== 'instant'" class="prompt-selection-range" role="status">{{ promptSelectionRange }} · {{ promptPendingSelection }}</span>
+          <span v-else class="prompt-selection-range">{{ promptSelectionRange }}</span>
+        </div>
         <p v-if="promptInstruction && !isInitiative" class="prompt-instruction">{{ promptInstruction }}</p>
         <p v-if="prompt.presentation?.paymentStatus && prompt.presentation?.paymentSummary" class="prompt-payment-state"
           :data-payment-status="prompt.presentation.paymentStatus">{{ promptPaymentCopy(prompt) }}</p>
@@ -1661,6 +1680,42 @@ function kindLabel() {
 .l12-prompt-overlay.mobile-safe-overlay .prompt-card-strip[data-more-start="false"][data-more-end="true"]{box-shadow:inset -16px 0 14px -13px #7adce5}
 .l12-prompt-overlay.mobile-safe-overlay .prompt-card-strip[data-more-start="true"][data-more-end="false"]{box-shadow:inset 16px 0 14px -13px #7adce5}
 .l12-prompt-overlay.mobile-safe-overlay .prompt-card-strip[data-more-start="true"][data-more-end="true"]{box-shadow:inset 16px 0 14px -13px #7adce5,inset -16px 0 14px -13px #7adce5}
+/* Keep the total, selection count and consequence above the card strip on short screens. */
+.l12-prompt-overlay.mobile-safe-overlay .prompt-choice-body:has(.defense-cost-sources){
+  display:grid;
+  grid-template-columns:auto 1fr;
+  grid-auto-rows:max-content;
+  gap:0 6px;
+  align-items:center;
+}
+.l12-prompt-overlay.mobile-safe-overlay .prompt-choice-body:has(.defense-cost-sources) > :is(.prompt-situation,.prompt-instruction){
+  margin:0;
+  padding:2px 4px;
+  line-height:1.35;
+}
+.l12-prompt-overlay.mobile-safe-overlay .prompt-choice-body:has(.defense-cost-sources) > .prompt-instruction{
+  grid-area:1 / 2;
+}
+.l12-prompt-overlay.mobile-safe-overlay .prompt-task-context:has(.defense-cost-sources){
+  grid-column:1 / -1;
+  margin:0;
+  gap:0 4px;
+}
+.l12-prompt-overlay.mobile-safe-overlay .prompt-task-context:has(.defense-cost-sources) > span{
+  flex-basis:auto;
+  padding:2px 4px;
+}
+.l12-prompt-overlay.mobile-safe-overlay .prompt-choice-body:has(.defense-cost-sources) > .prompt-choices{
+  grid-column:1 / -1;
+  min-width:0;
+}
+.l12-prompt-overlay.mobile-safe-overlay .prompt-choice-body:has(.defense-cost-sources) :deep(.prompt-card-candidate){
+  --l12-contained-card-h:max(102px,min(var(--l12-dialog-card-h),calc(100cqh - 63px))) !important;
+  grid-template-rows:minmax(0,1fr) 2.7em;
+}
+.defense-cost-sources{min-width:0;overflow-wrap:anywhere}
+.defense-cost-sources summary{cursor:pointer;padding:7px 5px;color:#a4e4ef}
+.defense-cost-sources summary:focus-visible{outline:2px solid currentColor}
 .prompt-task-context{display:flex;flex-wrap:wrap;align-items:center;gap:5px 10px;margin:8px 3px 0;color:#e8e2cc;font-size:var(--l12-board-copy,13px);font-weight:800;line-height:1.4}.prompt-task-context>span{padding:4px 8px;border:1px solid #43504d;background:#0c1213}.prompt-task-context .prompt-selection-range{min-width:0;flex:1 1 180px;color:#e8e2cc}.prompt-task-context[data-actor-state="self"] .prompt-actor{border-color:#4d9e72;background:#0d1c15;color:#79e4a3}.prompt-task-context[data-actor-state="opponent"] .prompt-actor{border-color:#8f454b;background:#1d1012;color:#ef9297}
 .prompt-information-panel{display:flex;flex-direction:column;overflow:hidden}
 .prompt-information-panel>.prompt-choice-body{min-height:0;flex:1 1 auto;overflow-x:hidden;overflow-y:auto}

@@ -2815,20 +2815,36 @@ public sealed partial class L12GameEngine
             case "s2-richard-defense-extra-discard":
             {
                 item.Data["richardExtraResolved"] = "true";
-                if (chosen[0] == "decline")
+                // The same attack may still offer ordinary defense after an effect block fails.
+                var extra = LandlordExtraDiscards(item);
+                if (extra > 0 && State.PendingDefense is { DefenseExtraDiscardSources: { } sourcesInPlay } defense)
+                {
+                    defense.DefenseExtraDiscardRequired -= extra;
+                    sourcesInPlay.RemoveRange(sourcesInPlay.Count - extra, extra);
+                    if (sourcesInPlay.Count == 0) defense.DefenseExtraDiscardSources = null;
+                    item.Data.Remove("landlordExtraDiscards");
+                }
+                if (chosen is ["decline"])
                 {
                     item.Data["invalid"] = "true";
+                    var sources = prompt.Presentation?.Title ?? "〈狮心王理查一世〉";
                     AddPlayerCombatEvent("defense", prompt.PlayerIndex,
-                        "未支付〈狮心王理查一世〉要求的额外弃牌费用，本次抵挡/支援无效",
+                        $"未支付{sources}要求的额外弃牌费用，本次抵挡/支援无效",
                         new(State.PendingDefense?.CombatId, "defense-invalid",
                             item.Data.GetValueOrDefault("action") == "support" ? "invalid-support" : "invalid-block",
                             "extra-cost-unpaid"));
                 }
-                else if (!MoveHandToGrave(State.Players[prompt.PlayerIndex], chosen[0], causedByEffect: false))
+                else if (chosen.FirstOrDefault(id => !player.Hand.Any(card => card.InstanceId == id)) is { } departed)
                 {
                     item.Data["invalid"] = "true";
-                    RecordTargetSettlementFailure(item, chosen[0],
+                    RecordTargetSettlementFailure(item, departed,
                         "所选额外弃置手牌已离开手牌区，本次抵挡/支援无效");
+                }
+                else
+                {
+                    // ResolvePrompt 已校验数量、实例唯一性和合法选项。所有牌仍在手中才开始扣费。
+                    var landlordOnly = State.PendingDefense?.RichardDefenseTaxActive == false;
+                    foreach (var id in chosen) MoveHandToGrave(player, id, causedByEffect: landlordOnly);
                 }
                 ResolveAuthorityEvent(item);
                 return true;

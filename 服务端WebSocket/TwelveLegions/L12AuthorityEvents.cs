@@ -278,11 +278,16 @@ public sealed partial class L12GameEngine
         FinishStackItem(item);
     }
 
+    private static int LandlordExtraDiscards(L12StackItem item)
+        => int.TryParse(item.Data.GetValueOrDefault("landlordExtraDiscards"), out var count) ? count : 0;
+
     private bool BeginRequiredDefenseExtraDiscard(L12StackItem item)
     {
+        var extra = LandlordExtraDiscards(item);
         if (item.Data.GetValueOrDefault("richardExtraResolved") == "true"
             || item.Data.GetValueOrDefault("invalid") == "true"
-            || State.PendingDefense?.RichardDefenseTaxActive != true) return false;
+            || State.PendingDefense is not { } defense
+            || (!defense.RichardDefenseTaxActive && extra == 0)) return false;
         var hasDeclaredDefense = item.Data.GetValueOrDefault("action") is "block" or "support"
             && (item.Data.GetValueOrDefault("effectBlock") == "true"
                 || !string.IsNullOrWhiteSpace(item.Data.GetValueOrDefault("blockIds"))
@@ -293,9 +298,10 @@ public sealed partial class L12GameEngine
         var excluded = item.Data.GetValueOrDefault("blockIds", string.Empty)
             .Split('|', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
         var defender = State.Players[item.Controller];
-        var sourceNames = State.PendingDefense?.DefenseExtraDiscardSources?.Distinct().ToArray() ?? [];
-        var required = Math.Max(1, State.PendingDefense?.DefenseExtraDiscardRequired ?? 1);
-        var sourceText = sourceNames.Length == 0 ? "对方效果" : string.Join("、", sourceNames.Select(name => $"〈{name}〉"));
+        var required = (defense.RichardDefenseTaxActive ? Math.Max(1, defense.DefenseExtraDiscardRequired) : 0) + extra;
+        var sourceNames = defense.DefenseExtraDiscardSources?.Distinct().Select(name => $"〈{name}〉").ToList() ?? [];
+        if (extra > 0) sourceNames.Add(extra == 1 ? "〈地主的胁迫〉" : $"〈地主的胁迫〉×{extra}");
+        var sourceText = sourceNames.Count == 0 ? "对方效果" : string.Join("、", sourceNames);
         var actionLabel = item.Data.GetValueOrDefault("action") == "support" ? "支援" : "抵挡";
         var choices = defender.Hand.Where(card => !excluded.Contains(card.InstanceId)).Select(card => card.InstanceId).ToList();
         if (choices.Count < required)
@@ -310,6 +316,26 @@ public sealed partial class L12GameEngine
             return false;
         }
         choices.Add("decline");
+        if (required > 1)
+        {
+            // Keep the pending-defense snapshot consistent with the prompt during recovery.
+            if (extra > 0)
+            {
+                defense.DefenseExtraDiscardRequired = required;
+                (defense.DefenseExtraDiscardSources ??= []).AddRange(Enumerable.Repeat("地主的胁迫", extra));
+            }
+            CreatePrompt(item.Controller, "discard-or-decline",
+                $"{sourceText}：本次{actionLabel}需额外弃置{required}张手牌，否则本次{actionLabel}无效",
+                choices, required, required, "card-effect", item.StackItemId, isPrivate: true,
+                data: WithPromptNarrative(
+                    new Dictionary<string, string>
+                    {
+                        ["action"] = "s2-richard-defense-extra-discard", ["decline"] = "放弃",
+                    },
+                    new(sourceText, $"额外弃置{required}张手牌", $"放弃则本次{actionLabel}无效。",
+                        L12PromptWaitingAction.CardSelection)));
+            return true;
+        }
         var consequences = choices.Where(choice => choice != "decline").ToDictionary(choice => choice,
             choice => $"弃置〈{defender.Hand.First(card => card.InstanceId == choice).Name}〉，本次{actionLabel}继续有效。",
             StringComparer.OrdinalIgnoreCase);
