@@ -1180,6 +1180,12 @@ function kindLabel() {
     <Transition name="initiative-result">
       <div v-if="initiativeResolutionMessage" class="initiative-resolution-message" role="status" aria-live="polite">{{ initiativeResolutionMessage }}</div>
     </Transition>
+    <!-- 停靠框层的折叠入口：不放进提示面板内部，避免破坏“纯二选一框只有两个等大按钮”的既有契约。 -->
+    <button v-if="dockActive && visible" type="button" class="prompt-dock-frame"
+      :style="dockActive && dockRect ? { left: (dockRect.left + dockRect.width - 52) + 'px', top: (dockRect.top - 4) + 'px' } : undefined"
+      :aria-label="minimized ? '展开停靠面板' : '收起停靠面板（决策仍保留）'"
+      :title="minimized ? '展开' : '收起'"
+      @click="minimized ? expandPrompt() : minimizePrompt()">{{ minimized ? '展开' : '收起' }}</button>
   </Teleport>
   <Teleport :to="mobileLayout && minimized && mobileDock?.context && !passiveWaiting ? mobileDock.context : passiveWaiting && passiveWaitTarget ? passiveWaitTarget : landscapeTeleportTarget()">
     <div v-if="visible" class="l12-prompt-overlay" :data-tutorial-prompt-id="prompt?.promptId" :data-inline-confirm="inlineConfirm ? 'true' : 'false'" :data-tutorial-prompt-kind="prompt?.kind"
@@ -1561,6 +1567,8 @@ function kindLabel() {
 .prompt-panel footer button.primary{border:2px solid #fff!important;background:#f2eee3!important;color:#090c0d!important}.prompt-panel footer button.primary:disabled{border-color:#646966!important;background:#2a2e2d!important;color:#929792!important}.l12-prompt-overlay.waiting{background:rgba(2,4,5,.3)!important;backdrop-filter:blur(2px)}.waiting-panel{position:relative;width:min(430px,calc(100vw - 32px));padding:25px;text-align:center}.waiting-panel>.prompt-minimize{right:10px;top:10px}.waiting-panel small{color:#73d7de;font-size:var(--l12-board-copy,13px);letter-spacing:.16em}.waiting-panel h2{margin:10px 0;color:#fff;font-size:max(21px,var(--l12-board-copy,13px))}.waiting-panel p{color:#c0c5bf;font-size:var(--l12-board-copy,13px)}.waiting-panel i{display:inline-block;width:7px;height:7px;margin:10px 4px 0;border-radius:50%;background:#70d7df;animation:waiting-pulse 1.2s infinite}.waiting-panel i:nth-of-type(2){animation-delay:.2s}.waiting-panel i:nth-of-type(3){animation-delay:.4s}@keyframes waiting-pulse{0%,70%,100%{opacity:.25;transform:translateY(0)}35%{opacity:1;transform:translateY(-4px)}}
 /* 停靠原型：位置由左栏矩形决定（浮于卡牌详情上层），不再是全屏遮罩；仍是模态决策框。 */
 /* 抽屉：锚定卡牌详情列左缘、浮于详情上层；宽度由内联几何给定，不重排棋盘。 */
+.prompt-dock-frame{position:fixed;z-index:2147483601;box-sizing:border-box;padding:2px 8px;border:1px solid #70d7df;border-radius:6px;background:#0b2226;color:#cdf3f7;font:inherit;font-size:12px;font-weight:900;cursor:pointer}
+.prompt-dock-frame:hover{background:#12454b;color:#fff}
 .l12-prompt-overlay.dock-left.minimized{left:var(--l12-dock-left,0)!important;top:var(--l12-dock-top,0)!important;right:auto!important;bottom:auto!important;width:var(--l12-dock-width,320px)!important;height:auto!important}
 .l12-prompt-overlay.dock-left{align-items:stretch!important;justify-content:flex-start!important;background:transparent!important;backdrop-filter:none!important;box-shadow:0 12px 32px #000000a6;
   left:var(--l12-dock-left,0)!important;top:var(--l12-dock-top,0)!important;right:auto!important;bottom:auto!important;
