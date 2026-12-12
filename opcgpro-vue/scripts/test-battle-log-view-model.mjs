@@ -7,6 +7,7 @@ import './test-battle-disaster-value.mjs'
 import './test-log-source-mill-20261030.mjs'
 import { PLAYER_LOG_REDLINE_TERMS, playerLogContainsForbiddenTerms, projectLog } from '../src/l12/game/logViewModel.ts'
 import { replayGameAt } from '../src/l12/replayModel.ts'
+import { diceValuesFromEventText } from '../src/l12/game/board/diceValues.ts'
 
 const card = (name, instanceId = name, hidden = false) => ({
   instanceId, cardId: `ID-${instanceId}`, name, cardType: 'legion', faction: '秩序', cost: 2,
@@ -234,6 +235,167 @@ const logWords = rows => rows.map(row => row.kind === 'line'
 assert.deepEqual(logWords(projectLog(replay.recentEvents ?? [], 0, [])), logWords(structuredTrialGroup),
   'live and replay trial semantics must project to exactly the same player log rows')
 
+
+// UI-03a. The chooser and the first player are different seats when choosing second.
+{
+  const names = ['甲', '乙']
+  const choice = (actor, text) => event(3, 'initiative-choice', text, [], actor)
+  const result = (entry, first, you = 0, neutral = false, players = names) =>
+    logWords(projectLog([entry, { ...entry }], you, players, neutral, first))
+  const expected = (actor, text) => [{ actor, parts: [text], badges: [] }]
+  for (const chooser of [1, 0]) for (const first of [0, 1]) {
+    const pick = chooser === first ? '先攻' : '后攻'
+    const text = `${names[chooser]} 选择${pick}；${names[first]} 为先攻玩家`
+    const entry = choice(chooser, text)
+    const snapshot = replayGameAt({
+      match: { matchId: 'initiative', roomCode: 'TEST' },
+      commands: [{ state: { Events: [entry], FirstPlayer: first }, revision: 1 }],
+    }, 0)
+    for (const [you, neutral] of [[0, false], [1, false], [0, true], [1, true]]) {
+      const side = seat => seat === you ? (neutral ? '下方' : '我方') : (neutral ? '上方' : '对方')
+      const row = expected(side(chooser), chooser === first ? '选择先攻' : `选择后攻，${side(first)}先攻`)
+      assert.deepEqual(result(entry, first, you, neutral), row)
+      assert.deepEqual(result(choice(chooser, ''), first, you, neutral), row)
+      assert.deepEqual(result(snapshot.recentEvents[0], snapshot.firstPlayer, you, neutral), row)
+      assert.deepEqual(result(snapshot.recentEvents[0], undefined, you, neutral), row)
+    }
+  }
+  for (const [legacy, first] of [['先攻', 1], ['后攻', 0], ['先手', 1], ['后手', 0]]) {
+    assert.deepEqual(result(choice(1, '选择' + legacy), undefined),
+      result(choice(1, ''), first))
+  }
+  const nick = '后手 选择后攻'
+  assert.deepEqual(result(choice(1, `${nick} 选择先攻；${nick} 为先攻玩家`), undefined, 0, false, ['甲', nick]),
+    expected('对方', '选择先攻'))
+  const unknown = expected('对方', '已选择先后攻（结果未记录）')
+  const old = replayGameAt({ match: {}, commands: [{ state: { Events: [choice(1, '')] } }] }, 0)
+  assert.deepEqual(result(old.recentEvents[0], undefined), unknown)
+  assert.deepEqual(result(choice(1, '选择先手'), 0), expected('对方', '选择后攻，我方先攻'))
+  for (const text of ['', '未知', '后手玩家', '选择后攻失败', '甲 选择后攻；乙 为先攻玩家']) {
+    assert.deepEqual(result(choice(1, text), undefined), unknown)
+  }
+  assert.deepEqual(result(choice(1, '未知'), -1), unknown)
+  assert.deepEqual(result({ ...choice(1, ''), playerIndex: undefined }, 0), expected(null, '我方先攻'))
+  assert.deepEqual(result(choice(4, '选择先攻'), undefined), expected(null, '先后攻结果未记录'))
+  assert.deepEqual(projectLog([choice(1, '选择先手'), choice(1, '选择后手')], 0, names), [])
+}
+
+// UI-03b. The two dice are recorded in seat order, not in viewing order.
+{
+  const pair = (left, right, names, active) => {
+    const suffix = left === right
+      ? `平点，双方均为最低玩家，当前回合玩家${names[active]}先处理，再由${names[1 - active]}处理`
+      : `最低玩家为${names[left < right ? 0 : 1]}`
+    return event(15, 'dice', `〈雷霆天怒〉掷骰：${names[0]} ${left}，${names[1]} ${right}；${suffix}`, [], null)
+  }
+  const original = pair(5, 1, ['合成甲', '合成乙'], 1)
+  assert.deepEqual(diceValuesFromEventText(original.text), [5, 1])
+  for (let a = 1; a <= 6; a++) for (let b = 1; b <= 6; b++) {
+    for (const active of a === b ? [0, 1] : [0]) {
+      const names = ['甲3', '乙 6']
+      const roll = pair(a, b, names, active)
+      const replay = replayGameAt({ match: {}, commands: [{ state: {
+        ActivePlayer: 1 - active, Events: [roll],
+      } }] }, 0)
+      for (const you of [0, 1]) for (const neutral of [false, true]) {
+        const [us, them] = neutral ? ['下方', '上方'] : ['我方', '对方']
+        const [x, y] = you ? [b, a] : [a, b]
+        const order = active === you ? [us, them] : [them, us]
+        const result = x === y ? `同为最低，${order[0]}先处理，${order[1]}后处理` : `${x < y ? us : them}最低`
+        const view = projectLog([roll, { ...roll }], you, names, neutral)
+        assert.deepEqual(logWords(view), [{ actor: null, parts: [`${us} ${x} 点，${them} ${y} 点，${result}`], badges: [] }])
+        assert.deepEqual(projectLog(replay.recentEvents, you, names, neutral), view)
+      }
+    }
+  }
+  for (const names of [['甲 4，编号2', '增加0；6'], ['1，6；七号', '2'], ['同名', '同名']]) {
+    const [row] = projectLog([pair(2, 2, names, 1)], 0, names)
+    assert.equal(row.parts[0].text, '我方 2 点，对方 2 点，同为最低，' +
+      (names[0] === names[1] ? '当前回合玩家先处理' : '对方先处理，我方后处理'))
+  }
+  for (const [text, expected] of [
+    ['〈雷霆天怒〉：第3军团进攻时掷骰结果为 4', 4], ['〈黯陨晨星〉掷骰结果为 6', 6],
+    ['〈魔龙降世〉掷骰结果为 2，清除第 1 列', 2], ['掷骰：5点', 5],
+  ]) {
+    assert.deepEqual(diceValuesFromEventText(text), [expected])
+    const [row] = projectLog([event(1, 'dice', text, [], 1)], 0, [])
+    assert.equal(row.actor, '对方')
+    assert.equal(row.badges[0].value, expected + '点')
+  }
+  const named = ['合成甲', '合成乙']
+  const grouped = projectLog([event(1, 'play', '打出', [a], 0, { playerLogGroupId: 't' }),
+    { ...original, playerLogGroupId: 't' }], 0, named)
+  assert.deepEqual(grouped[0].detail?.find(r => r.icon === 'dice')?.parts, [{ text: '我方 5 点，对方 1 点，对方最低' }])
+  assert.deepEqual(diceValuesFromEventText('掷骰：3，4'), [3, 4])
+  for (const text of ['掷骰：甲 6，乙 0', '掷骰：甲 6，乙', '掷骰结果为 13', '未知']) {
+    assert.deepEqual(diceValuesFromEventText(text), [])
+    const [row] = projectLog([event(1, 'dice', text, [], null)], 0, ['甲', '乙'])
+    assert.equal(row.badges.length, 0)
+    assert.match(row.parts[0].text, /未记录/)
+  }
+}
+
+// UI-03c: a face change has no quantity delta, even when a cost was paid.
+{
+  const { moraleFlipResultText } = await import('../src/l12/game/effectResultPresentation.ts')
+  const master = { ...card('奥林匹斯 诸神巅', 'master-0'), cardId: 'S02-05D1' }
+  const flip = event(10, 'morale', '翻转1张士气', [master])
+  const result = event(11, 'effect-result', '效果结算完成', [master], 0, {
+    effectText: '我方 回合1次 可翻转1张士气。', effectResultStatus: 'resolved', playerLogGroupId: 'stack-1',
+  })
+  const words = events => JSON.stringify(logWords(projectLog(events, 0, [])))
+  const forward = '1张士气翻为神力'
+  const unknown = '翻转1张士气，士气总数不变'
+  assert.ok(words([flip]).includes(forward), 'UI-03c: a flip must not be projected as +1 morale')
+  assert.equal(moraleFlipResultText(result, [flip, result]), forward)
+  const active = { ...result, effectSegmentCount: 1, playerLogTiming: 'active', playerLogSemantic: {
+    sourceInstanceId: 'master-0', outcomeLabel: '已支付费用：消耗1神力' } }
+  const declaration = [{ ...active, sequence: 6, type: 'target-selected' },
+    { ...active, sequence: 7, type: 'effect-activation' }, event(9, 'priority-pass', '', [])]
+  const paid = words([...declaration, flip, active])
+  assert.equal(paid.split(forward).length, 2)
+  assert.ok(paid.includes('消耗1神力，' + forward) && !paid.includes('段完成'))
+  assert.ok(words([event(9, 'cost', '消耗1士气', []), flip]).includes('士气 −1'))
+  assert.ok(words([event(1, 'morale', '观星从士气牌库追加1张活跃士气')]).includes('士气 +1'))
+  assert.ok(words([{ ...flip, cards: [] }]).includes(unknown))
+  for (const id of ['13', '18', '20', 'C1', 'C1A', 'D1']) {
+    const cards = [{ ...master, cardId: 'S02-05' + id }]
+    const end = { ...result, cards, effectText: '可翻转1张休整的士气。' }
+    assert.equal(moraleFlipResultText(end, [{ ...flip, cards }, end]), forward)
+  }
+  const turn = { playerLogGroupId: 'turn:2', playerLogTiming: 'turn-start' }
+  const mixed = words([{ ...flip, ...turn }, event(11, 'morale', '追加2张士气', [], 0, turn)])
+  assert.ok(mixed.includes(forward) && mixed.includes('追加2张士气') && !mixed.includes('追加3张'))
+  for (const text of ['阿塔兰忒阵亡时翻转1张士气', '阿尔忒弥斯将声明的士气翻转为神力', '〈荣耀之路〉翻转3张士气'])
+    assert.ok(words([{ ...flip, text }]).includes(text.includes('3张') ? '3张士气翻为神力' : forward))
+  for (const other of [{ playerIndex: 1 }, { causeSequence: 7 }, { cards: [b] }, { sequence: 9 }, { type: 'cost' }])
+    assert.equal(moraleFlipResultText(result, [{ ...flip, ...other }, result]), null)
+  for (const status of ['failed', 'skipped', 'negated', 'declined']) {
+    const failed = { ...result, effectResultStatus: status, playerLogSemantic: {
+      sourceInstanceId: master.instanceId, outcomeLabel: '原因：所选士气已离开士气区；已支付费用：消耗1神力' } }
+    const hint = moraleFlipResultText(failed, [flip, failed])
+    assert.ok(hint && !hint.includes(forward) && !hint.includes('可翻转') && !hint.includes('已支付'))
+    if (status === 'failed') assert.ok(hint.includes('已离开士气区'))
+    assert.ok(!moraleFlipResultText({ ...failed, cards: [b] }, [])?.includes('已离开士气区'))
+  }
+  const athena = { ...card('雅典娜', 'master-0'), cardId: 'ST05-M1' }
+  const terminal = { ...result, cards: [athena], effectText: '翻转已声明的1张士气' }
+  const toggle = { ...flip, text: '雅典娜翻转1张士气', cards: [athena] }
+  for (const isGodPower of [true, false, null]) {
+    const target = event(8, 'target-selected', '已选公开目标', [athena], 0, {
+      playerLogGroupId: 'stack-1', playerSelectedTargets: { sourceInstanceId: 'master-0',
+        facts: [{ id: 'm1', owner: 0, zone: 'morale', isGodPower }] } })
+    const pass = event(9, 'priority-pass', '不响应', [])
+    const expected = isGodPower == null ? unknown : isGodPower ? '1张神力翻为士气' : forward
+    const history = [target, pass, toggle, terminal]
+    assert.ok(words(history).includes(expected))
+    assert.equal(moraleFlipResultText(terminal, history), expected)
+    for (const prior of [[], [target], [target, { ...pass, type: 'cost' }],
+      [{ ...target, playerLogGroupId: 'stack-2' }, pass], [{ ...target, playerIndex: 1 }, pass]])
+      assert.equal(moraleFlipResultText(terminal, [...prior, toggle, terminal]), unknown)
+  }
+}
+
 const completedTrial = projectLog([
   event(1, 'trial', '完成试炼《寻找圣杯之旅》', [card('寻找圣杯之旅', 'grail-trial')], 0),
 ], 0, [])
@@ -253,12 +415,48 @@ const additiveTroops = projectLog([
 assert(additiveTroops[0].kind === 'line' && !additiveTroops[0].badges.some(item => item.value.includes('兵力')),
   'legacy signed text without an authoritative modifier fact must not manufacture a troop delta')
 
+{
+  const { effectResultPresentationText } = await import('../src/l12/game/effectResultPresentation.ts')
+  for (const text of ['符文 +1', '符文 +2', '符文 +1，已达上限', '符文已满，未增加' ]) {
+    const expected = text
+    const fact = event(2, 'runes', text, [source])
+    const result = event(3, 'effect-result', '完成', [source], 0, { effectText: text,
+      effectResultStatus: 'resolved', effectSegmentIndex: 1, effectSegmentCount: 2 })
+    assert.equal(effectResultPresentationText(result, source), expected)
+    for (const [you, neutral] of [[0, false], [1, false], [0, true]]) {
+      const line = projectLog([fact, { ...fact }], you, [], neutral)
+      assert.equal(line.length, 1)
+      assert.ok(line[0].parts.some(part => part.text.includes(expected)))
+      assert.equal(line[0].badges.length, 0)
+    }
+  }
+  const sky = event(3, 'effect-result', '完成', [source], 0, { effectResultStatus: 'resolved',
+    effectText: '符文 +1，已达上限；后续已选：回复2点血量、抽1张牌' })
+  assert.equal(effectResultPresentationText(sky, source), '符文 +1，已达上限\n已选：回复2点血量、抽1张牌')
+  const { factionRuneText } = await import('../src/l12/game/effectResultPresentation.ts')
+  const faction = { ...source, cardId: 'S02-06C1' }
+  const fact = event(1, 'runes', '彼界阵营效果使我方获得1符文', [faction])
+  assert.equal(factionRuneText(fact), '符文 +1')
+  assert.equal(factionRuneText({ ...fact, text: '符文已满，未增加' }), '符文已满，未增加')
+  assert.equal(factionRuneText({ ...fact, cards: [{ ...faction, hidden: true }] }), undefined)
+  assert.equal(factionRuneText({ ...fact, cards: [{ ...source, cardId: 'S02-0620' }] }), undefined)
+  const robin = event(5, 'effect-result', '完成', [{ ...source, cardId: 'S02-0617' }], 0,
+    { effectResultStatus: 'resolved', effectText: '符文已满，未增加' })
+  assert.equal(projectLog([robin, robin], 1, []).length, 1)
+  const noCard = projectLog([event(1, 'runes', '探寻天空之城：符文 +1，已达上限', [])], 0, [])
+  assert.ok(noCard[0].parts[0].text.includes('〈探寻天空之城〉：符文 +1，已达上限'))
+  for (const text of ['梅林登场时使我方获得1符文', '彼界阵营效果使我方获得1符文']) {
+    const full = projectLog([event(1, 'runes', text, [source])], 0, [])
+    assert.ok(full[0].parts.some(p => p.text.includes('符文 +1')))
+  }
+}
+
 const otherworldRune = projectLog([
   event(1, 'cost', '消耗2士气', [], 0),
   event(2, 'runes', '彼界阵营效果使我方获得1符文', [source], 0),
 ], 0, [])
 assert.equal(otherworldRune.length, 1, 'resource result stays merged into the compact effect row')
-assert(otherworldRune[0].kind === 'line' && otherworldRune[0].badges.some(item => item.value === '+1符文'),
+assert(otherworldRune[0].kind === 'line' && otherworldRune[0].parts.some(item => item.text.includes('符文 +1')),
   'otherworld faction rune gain must remain visible after compact projection')
 assert(otherworldRune[0].kind === 'line' && otherworldRune[0].badges.some(item => item.value === '士气 −2'),
   'the compact faction result must retain its paid resource')
@@ -509,6 +707,59 @@ assert.deepEqual(declinedEnterEffect[0].parts.map(part => part.text),
   ['打出', '〈来源卡〉', '；未发动登场时效果'],
   'a real card play remains in the record while its declined optional effect appears once')
 assert.equal(declinedEnterEffect[0].detail, undefined)
+// FAQ 34: a normal play reports a completed disaster adjustment, then an
+// unnumbered declined receipt. Only this second choice avoids the extra cost.
+{
+  const lotus = { ...card('黑色莲花', 'lotus'), cardId: 'S02-0010', cardType: 'tactic' }
+  const group = { playerLogGroupId: 'play:6', playerLogTiming: 'play' }
+  const play = event(6, 'play', '打出黑色莲花', [lotus], 0, group)
+  const disaster = event(15, 'disaster-value', '天灾值调整', [], null,
+    { ...group, playerDisasterValue: { before: 4, after: 5 } })
+  const first = event(16, 'effect-result', '完成', [lotus], 0, {
+    ...group, effectResultStatus: 'resolved', effectSegmentIndex: 1, effectSegmentCount: 2 })
+  const semantic = { actionLabel: '效果结果', sourceInstanceId: 'lotus', sourceName: '黑色莲花',
+    outcomeLabel: '原因：本段无法继续处理；之前完成的效果和已支付费用仍然有效' }
+  const declined = event(23, 'effect-result', '选择不发动', [lotus], 0,
+    { ...group, effectResultStatus: 'declined', playerLogSemantic: semantic })
+  const all = [play, disaster, first, declined]
+  const body = row => row.parts.map(part => part.text).join('')
+  const lines = (events, you = 0, neutral = false) => projectLog(events, you, [], neutral)
+    .flatMap(r => [body(r), ...(r.detail ?? []).map(body)])
+  for (const [you, neutral] of [[0, false], [1, false], [0, true]]) {
+    assert.deepEqual(lines([...all, ...all], you, neutral),
+      ['打出〈黑色莲花〉，天灾值 4→5，第二段未发动', '天灾值 4→5', '未额外支付3士气'])
+  }
+  for (const after of [3, 4]) {
+    const shown = lines([play, { ...disaster, playerDisasterValue: { before: 4, after } }, first, declined])
+    assert.ok(shown[0].includes(after === 3 ? '天灾值 4→3' : '天灾值保持 4'))
+  }
+  const paid = { ...semantic, outcomeLabel: '已支付费用：消耗3士气' }
+  for (const [status, expected] of [['resolved', '完成'], ['negated', '被无效'], ['skipped', '跳过'], ['failed', '未能完成']]) {
+    const fee = status === 'resolved' || status === 'negated'
+    const last = { ...declined, effectResultStatus: status, effectSegmentIndex: 2, effectSegmentCount: 2,
+      playerLogSemantic: fee ? paid : { ...semantic, outcomeLabel: '原因：来源已离场' } }
+    const text = lines([play, disaster, first, last]).join(' ')
+    assert.ok(text.includes(expected) && text.includes(fee ? '已支付费用：消耗3士气' : '来源已离场'), text)
+    assert.doesNotMatch(text, /未发动|未额外支付/)
+  }
+  for (const fragment of [
+    [declined], [first, declined], [play, declined],
+    [play, disaster, { ...first, playerIndex: 1 }, declined],
+    [play, disaster, { ...first, cards: [{ ...lotus, cardId: 'S01-0007' }] }, declined],
+    [play, disaster, { ...first, playerLogSemantic: paid }, declined],
+    [play, disaster, first, { ...declined, cards: [lotus, lotus], playerLogSemantic: paid }],
+    [play, disaster, first, { ...declined, playerLogSemantic: { ...semantic, targetName: '目标' } }],
+    [play, disaster, first, { ...declined, effectSegmentIndex: 1 }],
+    [play, disaster, first, { ...declined, playerLogSemantic: { ...semantic, sourceInstanceId: 'other' } }],
+    [play, disaster, first, { ...declined, cards: [{ ...lotus, hidden: true }] }],
+    [play, disaster, first, { ...declined, playerLogGroupId: 'stack-5' }],
+    [play, disaster, first, { ...declined, playerLogSemantic: paid }],
+  ]) assert.doesNotMatch(lines(fragment).join(' '), /未额外支付/)
+  assert.ok(lines([play, first, { ...declined, playerLogSemantic: paid }]).join('').includes('已支付费用：消耗3士气'))
+  const replay = replayGameAt({ match: { matchId: 'lotus' }, commands: [{ state: { events: all } }] }, 0)
+  assert.deepEqual(lines(replay.recentEvents), lines(all))
+}
+
 const declinedLaterSegment = projectLog([
   event(1, 'effect', '来源卡发动主动效果', [source], 0,
     { playerLogGroupId: 'effect:partial-decline', playerLogTiming: 'active' }),

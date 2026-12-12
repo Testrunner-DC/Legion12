@@ -12,6 +12,33 @@ internal sealed record L12EffectEventMetadata(
 
 public sealed partial class L12GameEngine
 {
+    // 资源事实和卡图共用本次权威差值。完整获得时保留原有来源、时机和数量。
+    private string GrantRunesForEffect(L12StackItem item, L12PlayerState player, int count,
+        string? fullAmountText = null, L12CardInstance? source = null, bool trialAdvanced = false)
+    {
+        var before = player.SpecialZones.Runes;
+        L12S2ZoneOps.GainRunes(player, count);
+        var actual = player.SpecialZones.Runes - before;
+        var receipt = actual <= 0 ? "符文已满，未增加"
+            : actual < count ? $"符文 +{actual}，已达上限" : $"符文 +{actual}";
+        // 本段同步终结时取走，后续段不继承。罗宾汉进攻时仅发布本段结果。
+        var followUp = item.Data.GetValueOrDefault("skySegments") switch
+        {
+            "runes|heal|draw" => "；后续已选：回复2点血量、抽1张牌",
+            "runes|heal" => "；后续已选：回复2点血量",
+            "runes|draw" => "；后续已选：抽1张牌",
+            _ => "",
+        };
+        item.Data["runeGainReceipt"] = (trialAdvanced ? "试炼 +1，" : "") + receipt + followUp;
+        if (fullAmountText is not null)
+        {
+            var prefix = source is null && !string.IsNullOrEmpty(item.SourceName) ? item.SourceName + "：" : "";
+            var text = actual == count ? fullAmountText : prefix + receipt;
+            AddEvent("runes", item.Controller, text, source is null ? [] : [source]);
+        }
+        return receipt;
+    }
+
     private const string EffectProcessedPublicTargetIdDataKey = "effectProcessedPublicTargetId";
     private const string EffectProcessedPublicTargetNameDataKey = "effectProcessedPublicTargetName";
     private void AddPresentationEvent(string type, int? playerIndex, string text,
@@ -110,6 +137,7 @@ public sealed partial class L12GameEngine
     private void AddEffectResultEvent(L12StackItem item, string resultStatus)
     {
         if (item.Data.GetValueOrDefault("effectResultPublished") == "true") return;
+        item.Data.Remove("runeGainReceipt", out var runeGain);
         // Source-free authority timings retain their own committed fact and stack lifecycle.
         // They are not card effects, so do not invent a card identity for result presentation.
         // Partial/unknown card sources and LKI snapshots still follow the strict existing path.
@@ -129,7 +157,9 @@ public sealed partial class L12GameEngine
         // Successful legacy effects already have public outcome events.  Unsuccessful effects
         // still need one authoritative terminal fact so the player log can explain why the
         // declared action produced no result.
-        if ((configured is null || configured.Flow is null) && resultStatus == "resolved"
+        // 罗宾汉进攻没有另发资源事件。只补这次获得符文的结算，不补抽牌段。
+        var robinRune = runeGain is not null && item.Data.GetValueOrDefault("attackPlan") == "robin-rune";
+        if (!robinRune && (configured is null || configured.Flow is null) && resultStatus == "resolved"
             && (!State.PresentationFactProtocolEnabled
                 || item.PresentationFactSequences is not { Count: > 0 })) return;
         item.Data["effectResultPublished"] = "true";
@@ -137,6 +167,8 @@ public sealed partial class L12GameEngine
         var effectText = State.EffectPresentationSnapshot?.FirstOrDefault(scene =>
                 string.Equals(scene.SceneId, sceneId, StringComparison.Ordinal))?.Text
             ?? configured?.DefaultText;
+        if (resultStatus == "resolved" && runeGain is not null)
+            effectText = runeGain;
         var summary = resultStatus switch
         {
             "negated" => $"〈{item.SourceName}〉的效果被无效",

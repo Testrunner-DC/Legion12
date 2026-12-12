@@ -854,8 +854,7 @@ public sealed partial class L12GameEngine
         }
         if (AtomicFlowKey(item, card) == "rune-gain")
         {
-            L12S2ZoneOps.GainRunes(player, 1);
-            AddEvent("runes", item.Controller, $"{card.Name}使我方获得1符文", card);
+            GrantRunesForEffect(item, player, 1, $"{card.Name}使我方获得1符文", card);
             FinishStackItem(item);
             return true;
         }
@@ -1931,8 +1930,7 @@ public sealed partial class L12GameEngine
         }
         if (ability == "factionGainRune" && source?.CardId == "S02-06C1")
         {
-            L12S2ZoneOps.GainRunes(player, 1);
-            AddEvent("runes", item.Controller, "彼界阵营效果使我方获得1符文", source);
+            GrantRunesForEffect(item, player, 1, "彼界阵营效果使我方获得1符文", source);
             FinishStackItem(item);
             return true;
         }

@@ -16,7 +16,7 @@ import { disasterSlotState, isCurrentTrial, isVisibleDisasterCard } from './boar
 import { adaptiveBoardToken, useInspectorFloat } from './board/useInspectorFloat'
 import { useDisasterActions } from './board/useDisasterActions'
 import { buildStatusTexts } from './board/statusTexts'
-import { diceValuesFromEventText } from './board/diceValues'
+import { presentDice } from './board/diceValues'
 import { promptExitSummary } from './board/promptExitSummary'
 import { promptSelectedLabel } from './board/promptSelectedLabel'
 import { isDisasterRevealEvent as isDisasterReveal } from './board/disasterEvents'
@@ -33,7 +33,7 @@ import CardStateTransitionLayer from './CardStateTransitionLayer.vue'
 import TroopsRollLayer from './TroopsRollLayer.vue'
 import AttackConnectionPresentationLayer from './AttackConnectionPresentationLayer.vue'
 import { cardEffectPresentationCards, effectResultPresentationFactContinuation, entryEffectContinuationTransaction, entryPresentationTransactionKey, isCardEffectPresentationEvent } from './visualTransitionProjection'
-import { effectResultPresentationText } from './effectResultPresentation'
+import { effectResultPresentationText, factionRuneText, moraleFlipResultText } from './effectResultPresentation'
 import CombatMotionPresentationLayer from './CombatMotionPresentationLayer.vue'
 import TroopsDeltaFloats from './TroopsDeltaFloats.vue'
 import DrawFlightLayer from './DrawFlightLayer.vue'
@@ -81,12 +81,14 @@ const props = withDefaults(defineProps<{
   revealBothHands?: boolean
   refereeLiveView?: boolean
   spectatorLiveView?: boolean
+  replayFirstPlayer?: number
   replayFocusCard?: Card | null
   replayPlaybackSpeed?: number | null
   gmPlacement?: GmPlacementRequest | null
   gmPanelOpen?: boolean
 }>(), { readOnly: false, revealBothHands: false, refereeLiveView: false, spectatorLiveView: false, replayFocusCard: null, replayPlaybackSpeed: null, gmPlacement: null, gmPanelOpen: false })
 const emit = defineEmits<{ gmPlacementResolved: []; settings: []; replayPresentationChange: [busy: boolean]; presentationChange: [busy: boolean] }>()
+const logFirstPlayer = computed(() => props.replayPlaybackSpeed == null ? props.game.firstPlayer : props.replayFirstPlayer)
 const neutralLogView = computed(() => props.spectatorLiveView || props.refereeLiveView
   || props.revealBothHands || (!props.readOnly && l12State.gmEnabled))
 // Preserve the desktop hierarchy while allowing the whole board to become
@@ -254,7 +256,8 @@ const publicRevealFaces = computed(() => {
   const reveal = publicReveal.value
   return reveal ? reveal.cards.map(card => ({ card, ownerKey: reveal.ownerKey })) : []
 })
-const diceReveal = ref<{ sequence: number; values: number[]; animatedValues: number[]; text: string; settled: boolean } | null>(null)
+type DiceReveal = ReturnType<typeof presentDice> & { sequence: number; text: string }
+const diceReveal = ref<(DiceReveal & { animatedValues: number[]; settled: boolean }) | null>(null)
 const customDisasterSlot = ref<number | null>(null)
 const promptMinimized = ref(false)
 const responseTargetIds = ref<string[]>([])
@@ -279,7 +282,7 @@ const lastHiddenRevealSequence = ref(0)
 const lastPublicRevealSequence = ref(0)
 const lastDiceSequence = ref(0)
 const publicRevealQueue: PublicRevealQueueItem[] = []
-const diceRevealQueue: Array<{ sequence: number; values: number[]; text: string }> = []
+const diceRevealQueue: DiceReveal[] = []
 const dicePresentationPending = ref(false)
 const replayZonePresentationBusy = ref(false)
 const replaySequencePresentationBusy = ref(false)
@@ -1060,6 +1063,10 @@ const publicRevealDisplayText = computed(() => {
   return text.split('\n').map(line => line.trim()).filter(line => line && !seen.has(line) && seen.add(line)).join('\n')
 })
 function publicRevealText(event: ActionEvent) {
+  const factionRune = factionRuneText(event)
+  if (factionRune) return factionRune
+  const flip = moraleFlipResultText(event, props.game.recentEvents ?? [])
+  if (flip) return flip
   if (event.type === 'effect-result') return effectResultPresentationText(event, presentationCards(event)[0])
   const override = event.effectText?.trim()
   if (override) return override
@@ -1075,15 +1082,12 @@ function isDisasterRevealEvent(event: ActionEvent) { return isDisasterReveal(eve
 function presentationCards(event: ActionEvent) {
   return cardEffectPresentationCards(event)
 }
-function diceValuesFromEvent(event: ActionEvent) {
-  return diceValuesFromEventText(event.text)
-}
 function showNextDiceReveal() {
   dicePresentationPending.value = Boolean(diceReveal.value || diceRevealQueue.length)
   if (diceReveal.value || !diceRevealQueue.length || modalPresentationPaused.value || replayZonePresentationBusy.value) return
   const next = diceRevealQueue.shift()
   if (!next) return
-  const values = next.values.length ? next.values : [1]
+  const { values } = next
   diceReveal.value = { ...next, values, animatedValues: values.map(() => 1 + Math.floor(Math.random() * 6)), settled: false }
   diceRollTimer = setInterval(() => {
     if (diceReveal.value) diceReveal.value.animatedValues = values.map(() => 1 + Math.floor(Math.random() * 6))
@@ -1105,8 +1109,11 @@ function showNextDiceReveal() {
 watch(() => props.game.recentEvents?.map(event => event.sequence).join(',') ?? '', () => {
   const fresh = (props.game.recentEvents ?? [])
     .filter(event => !isDisasterRevealEvent(event) && event.cards?.length && event.sequence > lastPublicRevealSequence.value
-      && (isCardEffectPresentationEvent(event)
+      && (isCardEffectPresentationEvent(event) || factionRuneText(event)
         || ((event.playerIndex === null || event.playerIndex !== props.game.you)
+          // Declaring or stacking an effect can mention a future reveal (e.g. 符文之力).
+          // Only its actual reveal belongs in the opponent's public-card queue.
+          && event.type !== 'effect-activation' && event.type !== 'stack-push'
           && (event.type === 'reveal' || event.text.includes('展示')
             || (event.type === 'search' && /展示|加入手牌/.test(event.effectText || event.text)))))
       && !(event.type === 'effect-trigger' && /展示|公开/.test(event.text)))
@@ -1263,9 +1270,13 @@ watch(() => props.game.recentEvents?.map(event => event.sequence).join(',') ?? '
     .filter(event => event.type === 'dice' && event.sequence > lastDiceSequence.value)
     .sort((left, right) => left.sequence - right.sequence)
   for (const event of fresh) {
-    diceRevealQueue.push({ sequence: event.sequence, values: diceValuesFromEvent(event), text: event.text })
+    if (event.sequence <= lastDiceSequence.value) continue
+    lastDiceSequence.value = event.sequence
+    const roll = presentDice(event.text, props.game.players.map(player => player.name), props.game.you, neutralLogView.value)
+    if (!roll.values.length) continue
+    const text = roll.labels.length ? event.text.match(/^〈[^〉]+〉/)?.[0] ?? '掷骰' : event.text
+    diceRevealQueue.push({ sequence: event.sequence, ...roll, text })
     dicePresentationPending.value = true
-    lastDiceSequence.value = Math.max(lastDiceSequence.value, event.sequence)
   }
   showNextDiceReveal()
 })
@@ -1906,9 +1917,14 @@ function statusTexts(card: Card) {
               <Transition name="dice-reveal">
                 <div v-if="diceReveal && !visibleBoardPromptId" :key="diceReveal.sequence" class="dice-reveal-animation" :class="{ settled: diceReveal.settled }" data-ui-contract="dice-event-animation">
                   <div class="dice-reveal-values">
-                    <b v-for="(value, index) in diceReveal.animatedValues" :key="index">{{ value }}</b>
+                    <span v-for="(value, index) in diceReveal.animatedValues" :key="index" class="dice-reveal-die">
+                      <small v-if="diceReveal.labels[index]">{{ diceReveal.labels[index] }}</small>
+                      <b>{{ value }}</b>
+                    </span>
                   </div>
-                  <strong>{{ diceReveal.text }}</strong>
+                  <strong :class="{ 'dice-pair-caption': diceReveal.labels.length }">
+                    {{ diceReveal.text }}<template v-if="diceReveal.settled && diceReveal.outcome"> · {{ diceReveal.outcome }}</template>
+                  </strong>
                 </div>
               </Transition>
             </Teleport>
@@ -2010,7 +2026,7 @@ function statusTexts(card: Card) {
           </section></BattleDockPortal>
           <BattleStackBar v-if="!mobileLandscapeViewport" :stack="game.effectStack ?? []" :names="game.players.map(player => player.name)" :you="game.you" />
           <section class="grand-panel log-panel record-log"><h3>对局记录</h3>
-            <BattleEventLog :events="game.recentEvents ?? []" :you="game.you" :names="game.players.map(player => player.name)" :neutral-view="neutralLogView" @focus="focusCard = $event" />
+            <BattleEventLog :first-player="logFirstPlayer" :events="game.recentEvents ?? []" :you="game.you" :names="game.players.map(player => player.name)" :neutral-view="neutralLogView" @focus="focusCard = $event" />
           </section>
           <BattleDockPortal lane="primary"><OperationDeadlineNotice v-if="!combat && !readOnly" :ranked-clock="l12State.rankedClock" :player-index="viewMe.playerIndex" :phase="game.phase" /><section v-if="!combat && !readOnly" class="grand-panel action-panel" :class="{ 'mobile-context-actions': mobileLandscapeViewport }"><h3>操作</h3><GameActions :game="game" :me="me" :mode="mode" :selected-id="selectedId"
             :mulligan-count="mulliganIds.length" :defense-ids="defenseIds" :defense-target-type="defenseTargetType"
@@ -2020,7 +2036,7 @@ function statusTexts(card: Card) {
       <Teleport :to="landscapeTeleportTarget()">
         <section v-if="mobileLandscapeViewport && mobileRecordOpen" class="mobile-record-overlay mobile-safe-overlay" role="dialog" aria-modal="true" aria-label="对局记录">
           <header><h2>对局记录</h2><div class="mobile-record-actions"><button type="button" @click="mobileRecordOpen = false; mobileRecordMinimized = true">最小化</button><button type="button" @click="mobileRecordOpen = false; mobileRecordMinimized = false">关闭</button></div></header>
-          <BattleEventLog :events="game.recentEvents ?? []" :you="game.you" :names="game.players.map(player => player.name)" :neutral-view="neutralLogView" @focus="focusCard = $event" />
+          <BattleEventLog :first-player="logFirstPlayer" :events="game.recentEvents ?? []" :you="game.you" :names="game.players.map(player => player.name)" :neutral-view="neutralLogView" @focus="focusCard = $event" />
         </section>
       </Teleport>
       <BattleDockPortal lane="context"><button v-if="mobileLandscapeViewport && mobileRecordMinimized" class="mobile-record-restore" type="button" @click="mobileRecordOpen = true; mobileRecordMinimized = false">恢复对局记录</button></BattleDockPortal>
@@ -2259,7 +2275,11 @@ function statusTexts(card: Card) {
 .public-reveal-animation,.public-reveal-cards{border:0!important;outline:0!important;background:transparent!important;box-shadow:none!important}.public-reveal-cards{perspective:900px}.public-reveal-cards .l12-card-image{border:0!important;outline:0!important;background:transparent!important;box-shadow:none!important;transform-style:preserve-3d;animation:l12-public-card-lift calc(720ms * var(--l12-animation-scale,1)) cubic-bezier(.18,.82,.2,1) both}.public-reveal-cards :deep(.l12-card-image__img),.public-reveal-cards :deep(.l12-card-image__resolving){background:transparent!important}@keyframes l12-public-card-lift{0%{transform:translate3d(0,18px,0) rotateX(7deg) scale(.94)}55%{transform:translate3d(0,-7px,18px) rotateX(-2deg) scale(1.035)}100%{transform:translate3d(0,0,0) rotateX(0) scale(1)}}:global(html[data-l12-animation="off"] .public-reveal-cards .l12-card-image){animation:none!important;transform:none!important}
 .public-reveal-cards .public-reveal-card-pending{visibility:hidden!important;animation:none!important}.public-reveal-cards .public-reveal-card-ready{visibility:visible}
 .session-disaster-strip button.replaceable{cursor:pointer}.session-disaster-strip button.replaceable:hover{border-color:#e6bd4a;box-shadow:0 0 12px #d49c3d80}
-.dice-reveal-animation{position:fixed;z-index:2147483001;left:50%;top:45%;display:grid;justify-items:center;gap:10px;transform:translate(-50%,-50%);pointer-events:none}.dice-reveal-values{display:flex;gap:14px}.dice-reveal-values b{display:grid;width:76px;height:76px;place-items:center;border:3px solid #e3c36d;border-radius:15px;background:#f1eee2;box-shadow:0 12px 30px #000,0 0 22px rgba(227,195,109,.35);color:#111;font-size:max(44px,var(--l12-board-copy,13px));line-height:1;animation:l12-dice-roll .18s infinite alternate}.dice-reveal-animation.settled .dice-reveal-values b{animation:l12-dice-land .32s ease-out}.dice-reveal-animation strong{max-width:min(720px,82vw);padding:7px 12px;border:1px solid #d5bc70;background:rgba(7,9,10,.92);box-shadow:0 7px 22px #000;color:#fff2c7;font-size:var(--l12-board-copy,13px);font-weight:900;text-align:center}.dice-reveal-enter-active,.dice-reveal-leave-active{transition:opacity .2s ease,filter .2s ease}.dice-reveal-enter-from,.dice-reveal-leave-to{opacity:0;filter:blur(5px)}@keyframes l12-dice-roll{from{transform:rotate(-10deg) scale(.94)}to{transform:rotate(10deg) scale(1.06)}}@keyframes l12-dice-land{0%{transform:scale(1.35) rotate(20deg)}100%{transform:scale(1) rotate(0)}}
+.dice-reveal-animation{position:fixed;z-index:2147483001;left:50%;top:45%;display:grid;justify-items:center;gap:10px;transform:translate(-50%,-50%);pointer-events:none}.dice-reveal-values{display:flex;gap:18px}
+.dice-reveal-animation strong.dice-pair-caption{width:max-content;max-width:min(720px,90vw)}
+.dice-reveal-die{display:grid;justify-items:center;gap:14px}
+.dice-reveal-die small{color:#fff2c7;background:#131617;padding:3px 10px;border-radius:6px;font-size:var(--l12-board-copy,13px);font-weight:900}
+.dice-reveal-values b{display:grid;width:76px;height:76px;place-items:center;border:3px solid #e3c36d;border-radius:15px;background:#f1eee2;box-shadow:0 12px 30px #000,0 0 22px rgba(227,195,109,.35);color:#111;font-size:max(44px,var(--l12-board-copy,13px));line-height:1;animation:l12-dice-roll .18s infinite alternate}.dice-reveal-animation.settled .dice-reveal-values b{animation:l12-dice-land .32s ease-out}.dice-reveal-animation strong{max-width:min(720px,82vw);padding:7px 12px;border:1px solid #d5bc70;background:rgba(7,9,10,.92);box-shadow:0 7px 22px #000;color:#fff2c7;font-size:var(--l12-board-copy,13px);font-weight:900;text-align:center}.dice-reveal-enter-active,.dice-reveal-leave-active{transition:opacity .2s ease,filter .2s ease}.dice-reveal-enter-from,.dice-reveal-leave-to{opacity:0;filter:blur(5px)}@keyframes l12-dice-roll{from{transform:rotate(-10deg) scale(.94)}to{transform:rotate(10deg) scale(1.06)}}@keyframes l12-dice-land{0%{transform:scale(1.35) rotate(20deg)}100%{transform:scale(1) rotate(0)}}
 /* Single declaration point for these battle layers.  Earlier base rules used to
    repeat the same selectors with different magnitudes, so the declared value was
    not the effective one. */

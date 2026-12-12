@@ -1181,7 +1181,11 @@ const contracts = [
     && friendChallengeNotifications.includes('@click="cancelOutgoingInvitation"') && friendChallengeNotifications.includes('outgoingInvitationMinimized')
     && l12Net.includes("l12State.spectating && message.message === '观战者不能执行对局操作'")
     && l12Net.includes('if (l12State.spectating || l12State.pendingAction) return'), '好友邀请必须是右下角无背板可最小化通知，发起方按服务端返回的精确邀请编号撤回，接收方只按匹配邀请撤销；观战端不得发送对局命令或重复显示权限提示'],
-  [battleLog.includes("import { projectLog } from './logViewModel'") && battleLog.includes('computed(() => projectLog(props.events, props.you, props.names, props.neutralView ?? false))')
+  [battleLog.includes("import { projectLog } from './logViewModel'") && battleLog.includes('computed(() => projectLog(props.events, props.you, props.names, props.neutralView ?? false, props.firstPlayer))')
+    && (boardComponent.match(/<BattleEventLog :first-player="logFirstPlayer"/g) ?? []).length === 2
+    && replayPage.includes(':replay-first-player="recordedFirstPlayer"')
+    && replayPage.includes('raw?.FirstPlayer ?? raw?.firstPlayer')
+    && boardComponent.includes('props.replayPlaybackSpeed == null ? props.game.firstPlayer : props.replayFirstPlayer')
     && battleLog.includes('class="combat-summary"') && battleLog.includes('class="combat-toggle"')
     && battleLog.includes('event-badge') && battleLog.includes('data-event-sequence')
     && battleLogViewModel.includes('PLAYER_LOG_VISIBLE_TYPES') && battleLogViewModel.includes('PLAYER_LOG_HIDDEN_TYPES')

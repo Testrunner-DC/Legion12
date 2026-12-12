@@ -160,6 +160,8 @@ reject('return label hidden in conditional descendant', 'replayMobileBlocker', c
   '<button @click="returnFromReplay">{{ returnLabel }}</button>',
   '<button @click="returnFromReplay"><span v-if="false">{{ returnLabel }}</span></button>'))
 
+reject('replay board substitutes default seat for actual initiative', 'replayBoardBinding', changed('replayPage',
+  ':replay-first-player="recordedFirstPlayer"', ':replay-first-player="currentGame.firstPlayer"'))
 reject('replay board wrong game model', 'replayBoardBinding', changed('replayPage',
   ':game="currentGame"', ':game="detail"'))
 reject('replay board loses read-only flag', 'replayBoardBinding', changed('replayPage',

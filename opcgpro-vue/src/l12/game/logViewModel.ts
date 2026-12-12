@@ -1,4 +1,6 @@
 import type { ActionEvent, Card, PlayerLibraryReturn } from '../types'
+import { declinedLotusText, moraleFlipResultText, moraleFlipText, publicPaidCostReceipt, runeOutcome, runeResult } from './effectResultPresentation.ts'
+import { presentDice } from './board/diceValues.ts'
 import { battlefieldSlotLabel } from './battlefieldTargetPresentation.ts'
 
 export type IconKind = 'attack' | 'defense' | 'support' | 'effect' | 'disaster'
@@ -359,24 +361,15 @@ function groupedResultDetail(event: ActionEvent, you: number, source: Card, show
   // the same cumulative paid-cost summary, so only its latest copy is shown.
   const paidMarker = '已支付费用：'
   const paidAt = receipt?.indexOf(paidMarker) ?? -1
-  const reason = paidAt < 0 ? receipt : receipt?.slice(0, paidAt).replace(/；$/, '')
+  const decline = declinedLotusText(event, source)
+  const reason = decline ? undefined : paidAt < 0 ? receipt : receipt?.slice(0, paidAt).replace(/；$/, '')
   const paid = showPaidCost ? publicPaidCostReceipt(event, source) : null
   return line(event.sequence, 'effect', side(event.playerIndex, you, neutralView), [
-    { text: `${segment}${resultLabels[status]}` },
+    { text: decline ?? `${segment}${resultLabels[status]}` },
     ...(processedTarget ? [{ text: `；实际处理目标：〈${processedTarget}〉` }] : []),
     ...(reason ? [{ text: `；${reason}` }] : []),
     ...(paid ? [{ text: `；${paid}` }] : []),
   ])
-}
-
-function publicPaidCostReceipt(event: ActionEvent, source: Card): string | null {
-  const matches = (event.cards ?? []).filter(card => card.instanceId === source.instanceId)
-  if (event.type !== 'effect-result' || !source.instanceId || matches.length !== 1
-    || matches[0].hidden || !matches[0].name?.trim()
-    || event.playerLogSemantic?.sourceInstanceId !== source.instanceId) return null
-  const paid = event.playerLogSemantic.outcomeLabel
-    ?.match(/(?:^|；)已支付费用：([^；]*)/)?.[1]?.trim()
-  return paid ? `已支付费用：${paid}` : null
 }
 
 // Keep public card references in the same row as their actual library discard.
@@ -400,7 +393,7 @@ function millLogParts(event: ActionEvent, you: number, neutralView: boolean, con
     ...cardParts(knownCards)]
 }
 
-function projectGroupedAction(events: ActionEvent[], indexes: number[], you: number, neutralView: boolean): LogLineRow | null {
+function projectGroupedAction(events: ActionEvent[], indexes: number[], you: number, neutralView: boolean, names: string[]): LogLineRow | null {
   const group = indexes.map(index => events[index])
   const play = group.find(event => event.type === 'play')
   const first = play ?? group[0]
@@ -409,16 +402,26 @@ function projectGroupedAction(events: ActionEvent[], indexes: number[], you: num
     return projectSelectedTargets(first, you, neutralView)
 
   if (first.playerLogTiming === 'turn-start' || first.playerLogGroupId?.startsWith('turn:')) {
+    // Avalon publishes its rune gain separately. Keep the public trial outcome in this turn group.
+    const advance = group.find(e => e.type === 'trial' && firstPublicCard(e)?.cardId === 'S02-06D1')
+    if (advance && group.some(e => e.type === 'effect-result' && e.effectText?.startsWith('试炼 +1，符文')
+      && firstPublicCard(e)?.instanceId === firstPublicCard(advance)?.instanceId))
+      return projectLine(advance, you, [], [], neutralView, names)
     const changes: LogPart[] = [{ text: '回合开始' }]
     const addChange = (parts: LogPart[]) => appendLogParts(changes, [{ text: '，' }, ...parts])
     const draw = group.filter(event => event.type === 'draw')
       .reduce((sum, event) => sum + numberAfter(event.text, /抽取\s*(\d+)\s*张/, countFrom(event.text)), 0)
-    const morale = group.filter(event => event.type === 'morale')
+    const resources = group.filter(event => event.type === 'morale')
+    const morale = resources.filter(event => !moraleFlipText(event, events))
       .reduce((sum, event) => sum + Math.abs(numberAfter(event.text, /追加\s*(\d+)\s*张/, countFrom(event.text))), 0)
     if (group.some(event => event.type === 'draw-skipped')) addChange([{ text: '先手首回合不抽牌' }])
     if (draw) addChange([{ text: `抽取${draw}张牌` }])
     for (const event of group.filter(event => event.type === 'mill'))
       addChange(millLogParts(event, you, neutralView, first.playerIndex))
+    for (const resource of resources) {
+      const flip = moraleFlipText(resource, events)
+      if (flip) addChange([{ text: flip }])
+    }
     if (morale) addChange([{ text: `追加${morale}张士气` }])
     for (const event of group) {
       const value = disasterValueText(event)
@@ -437,6 +440,15 @@ function projectGroupedAction(events: ActionEvent[], indexes: number[], you: num
   // the same group can be rendered normally.
   if (!source) return null
   const results = group.filter(event => event.type === 'effect-result')
+  const gain = results.map(runeResult).find(Boolean)
+  // Virtual repeats have no physical play and can waive costs. Only an
+  // ordinary play with both matching receipts proves this cost was declined.
+  const lotusDecline = play && results.length === 2 && results[0].effectResultStatus === 'resolved'
+    && results[0].effectSegmentIndex === 1 && results[0].effectSegmentCount === 2
+    && play.sequence < results[0].sequence && results[0].sequence < results[1].sequence
+    && results.every(e => e.playerIndex === play.playerIndex && e.cards?.length === 1
+      && e.cards[0].cardId === source.cardId && firstPublicCard(e)?.instanceId === source.instanceId)
+    && declinedLotusText(results[1], source)
   const singleDecline = results.length === 1 && results[0].effectResultStatus === 'declined'
   const parts: LogPart[] = play
     ? [{ text: '打出' }, cardPart(source)]
@@ -502,7 +514,13 @@ function projectGroupedAction(events: ActionEvent[], indexes: number[], you: num
   else if (singleDecline && play) suffix += `；未发动${timingLabel(first.playerLogTiming)}`
   else if (results.length === 1 && result?.effectResultStatus === 'skipped') suffix += `；${timingLabel(first.playerLogTiming)}跳过`
 
-  if (results.length > 1) {
+  if (gain) {
+    suffix += '，' + gain
+    if (results.length === 2 && runeResult(results[0]) && results[1].effectResultStatus === 'skipped')
+      suffix += '，后续效果跳过'
+  }
+  if (lotusDecline) suffix += '，' + lotusDecline
+  else if (results.length > 1 && !gain) {
     const counts = new Map<string, number>()
     for (const event of results) {
       if (event.effectResultStatus && resultLabels[event.effectResultStatus])
@@ -516,16 +534,20 @@ function projectGroupedAction(events: ActionEvent[], indexes: number[], you: num
   const negatedAfterPayment = results.length === 1 && result?.effectResultStatus === 'negated'
     && publicPaidCostReceipt(result, source)
   const row = line(first.sequence, play ? 'play' : 'effect', side(first.playerIndex, you, neutralView),
-    parts, negatedAfterPayment ? [{ value: '费用已支付', tone: 'info' }] : [], safeEffectText(first))
+    parts, negatedAfterPayment ? [{ value: '费用已支付', tone: 'info' }] : [], gain || lotusDecline ? undefined : safeEffectText(first))
   const lastPaidResult = results.filter(event => publicPaidCostReceipt(event, source)).at(-1)
   const detail = group.flatMap(event => {
+    if (lotusDecline && event === results[1] && event.playerLogSemantic?.sourceInstanceId === source.instanceId
+      && !event.playerLogSemantic.targetInstanceId && !event.playerLogSemantic.targetName && !lastPaidResult)
+      return [line(event.sequence, 'effect', side(event.playerIndex, you, neutralView), [{ text: '未额外支付3士气' }])]
     const resultDetail = groupedResultDetail(event, you, source, event === lastPaidResult, neutralView)
+    if (lotusDecline && event === results[0] && resultDetail?.parts.length === 1 && group.some(disasterValueText)) return []
     if (resultDetail) return singleDecline && resultDetail.parts.length === 1 ? [] : [resultDetail]
     if (event.type === 'effect-result' || event.type === 'cost' || event.type === 'mill'
       || (event === first && event.type !== 'target-selected')) return []
     const projected = event.type === 'target-selected'
       ? projectSelectedTargets(event, you, neutralView, false)
-      : projectLine(event, you, [], [], neutralView)
+      : projectLine(event, you, [], [], neutralView, names, events)
     return projected ? [projected] : []
   })
   if (detail.length) row.detail = detail
@@ -780,7 +802,33 @@ function projectSelectedTargets(event: ActionEvent, you: number, neutralView: bo
   ])
 }
 
-function projectLine(event: ActionEvent, you: number, costs: LogBadge[] = [], costDetails: LogPart[] = [], neutralView = false): LogLineRow | null {
+// Historical events may have only a choice label. Match the whole server phrase so
+// a nickname containing “后手” or “选择后攻” cannot determine the result.
+function recordedFirstPlayer(text: string, chooser: number, names: string[]) {
+  for (const word of ['先攻', '后攻', '先手', '后手']) {
+    const first = word.startsWith('先') ? chooser : 1 - chooser
+    const choice = `选择${word}`
+    if (text === choice) return first
+    if (!names[chooser] || !names[first]) continue
+    const prefix = `${names[chooser]} ${choice}`
+    if (text === prefix || text === `${prefix}；${names[first]} 为先攻玩家`) return first
+  }
+}
+
+function projectInitiative(event: ActionEvent, you: number, neutral: boolean, names: string[], firstPlayer?: number) {
+  const chooser = event.playerIndex === 0 || event.playerIndex === 1 ? event.playerIndex : undefined
+  const first = firstPlayer === 0 || firstPlayer === 1 ? firstPlayer
+    : chooser == null ? undefined : recordedFirstPlayer(event.text, chooser, names)
+  const actor = side(chooser, you, neutral)
+  const leader = side(first, you, neutral)
+  let text: string
+  if (!leader) text = actor ? '已选择先后攻（结果未记录）' : '先后攻结果未记录'
+  else if (!actor) text = `${leader}先攻`
+  else text = chooser === first ? '选择先攻' : `选择后攻，${leader}先攻`
+  return line(event.sequence, 'info', actor, [{ text }])
+}
+
+function projectLine(event: ActionEvent, you: number, costs: LogBadge[] = [], costDetails: LogPart[] = [], neutralView = false, names: string[] = [], history: ActionEvent[] = []): LogLineRow | null {
   if (event.playerLibraryReturn != null && LIBRARY_RETURN_EVENT_TYPES.has(event.type)) {
     return projectLibraryReturns([event], you, neutralView)
       ?? line(event.sequence, 'info', side(event.playerIndex, you, neutralView), [{ text: '返回牌库（位置未记录）' }])
@@ -794,10 +842,23 @@ function projectLine(event: ActionEvent, you: number, costs: LogBadge[] = [], co
   if (event.playerLogSemantic && event.type !== 'disaster-value')
     return projectSemanticPlayerLog(event, you, neutralView)
   if ((!PLAYER_LOG_VISIBLE_TYPES.has(event.type) && !isPrivateHandAddEvent(event))
-    || (event.type !== 'disaster-value' && containsOnlyZeroChange(event))) return null
+    || (event.type !== 'disaster-value' && event.type !== 'dice' && containsOnlyZeroChange(event))) return null
   const actor = side(event.playerIndex, you, neutralView)
   const card = firstPublicCard(event)
   const effectText = safeEffectText(event)
+  if (event.type === 'runes' || event.type === 'effect') {
+    const raw = event.text.trim()
+    const full = raw.match(/(?:获得|符文增加)\s*([1-3])\s*(?:枚?符文)?$/)?.[1]
+    const settled = runeOutcome(raw)
+    if (event.type === 'runes' || settled || /使我方获得[1-3]符文$/.test(raw)) {
+      const named = !card && event.type === 'runes' && !forbiddenPattern.test(raw)
+      const prefix = named ? raw.match(/^([^：]{1,18}?)(?:使我方获得|：)/)?.[1] : ''
+      const amount = settled ?? runeOutcome(raw.split('：').at(-1)) ?? (full ? `符文 +${full}` : '符文增量未记录')
+      const body = prefix ? `〈${prefix}〉：${amount}` : amount
+      return line(event.sequence, 'effect', actor,
+        [...(card ? [cardPart(card)] : []), { text: (card ? '：' : '') + body }, ...costDetails], costs)
+    }
+  }
   switch (event.type) {
     case 'play': return line(event.sequence, 'play', actor, [{ text: '打出' }, cardPart(card)], [], effectText)
     case 'counter-set': return line(event.sequence, 'play', actor, [{ text: '盖伏 1 张反击战术' }])
@@ -870,16 +931,15 @@ function projectLine(event: ActionEvent, you: number, costs: LogBadge[] = [], co
       return line(event.sequence, 'info', actor, [cardPart(card, /主宰/.test(event.text) ? '主宰' : '目标'), { text: '恢复' }], [{ value: `+${amount}点`, tone: 'pos' }])
     }
     case 'morale': {
+      const flip = moraleFlipText(event, history)
+      const added = numberAfter(event.text, /(?:获得|增加|追加)\s*(\d+)\s*张?(?:休整|活跃)?的?士气/, 0)
+      const outcome = flip ?? (added ? `士气 +${added}` : '')
+      if (outcome) return line(event.sequence, 'effect', actor,
+        [...(card ? [cardPart(card)] : []), { text: (card ? '：' : '') + outcome }, ...costDetails], costs)
       const amount = numberAfter(event.text, /士气[^-+\d]*([+-]?\d+)/, countFrom(event.text))
       return line(event.sequence, 'effect', actor,
         [...(card ? [cardPart(card), { text: '：士气变化' } satisfies LogPart] : [{ text: '士气变化' }]), ...costDetails],
         [badge(amount, '士气'), ...costs])
-    }
-    case 'runes': {
-      const amount = numberAfter(event.text, /符文[^-+\d]*([+-]?\d+)/, countFrom(event.text))
-      return line(event.sequence, 'effect', actor,
-        [...(card ? [cardPart(card), { text: '：符文变化' } satisfies LogPart] : [{ text: '符文变化' }]), ...costDetails],
-        [badge(amount, '符文'), ...costs])
     }
     case 'trial': {
       if (/完成试炼/.test(event.text))
@@ -894,7 +954,13 @@ function projectLine(event: ActionEvent, you: number, costs: LogBadge[] = [], co
       [...(card ? [cardPart(card), { text: '：发动试炼' } satisfies LogPart] : [{ text: '发动试炼' }]), ...costDetails],
       [{ value: '休整', tone: 'info' }, ...costs])
     case 'dice': {
-      const amount = numberAfter(event.text, /(?:掷骰|点数)[^\d]*(\d+)/, countFrom(event.text))
+      const { values, labels, outcome } = presentDice(event.text, names, you, neutralView)
+      if (values.length === 2) {
+        const results = values.map((value, i) => `${labels[i]} ${value} 点`)
+        return line(event.sequence, 'dice', null, [{ text: [...results, outcome].join('，') }])
+      }
+      if (!values.length) return line(event.sequence, 'dice', actor, [{ text: '掷骰点数未记录' }])
+      const [amount] = values
       return line(event.sequence, 'dice', actor, card ? [cardPart(card), { text: '掷骰' }] : [{ text: '掷骰' }], [{ value: `${amount}点`, tone: 'info' }])
     }
     case 'effect':
@@ -926,7 +992,6 @@ function projectLine(event: ActionEvent, you: number, costs: LogBadge[] = [], co
     case 'extra-turn': return line(event.sequence, 'effect', actor, [{ text: '获得额外回合' }], [{ value: '+1回合', tone: 'pos' }])
     case 'defense': return line(event.sequence, 'defense', actor, [{ text: '抵挡记录（结果未记录）' }])
     case 'support': return line(event.sequence, 'support', actor, [{ text: '支援记录（结果未记录）' }])
-    case 'initiative-choice': return line(event.sequence, 'info', actor, [{ text: `选择${/后手/.test(event.text) ? '后手' : '先手'}` }])
     case 'mulligan': return line(event.sequence, 'info', actor, [{ text: '调度手牌' }], [{ value: `${countFrom(event.text)}张`, tone: 'info' }])
     case 'disaster':
     case 'disaster-active': return line(event.sequence, 'disaster', null, [event.type === 'disaster' ? { text: '本局天灾：' } : { text: '天灾效果：' }, cardPart(card)])
@@ -1060,7 +1125,10 @@ function projectCombat(attack: ActionEvent, members: ActionEvent[], you: number,
 // detail，由 BattleEventLog 的「查看明细」展开。没有 cause 信息的事件（旧回放、准备期）保持独立成行。
 // 这些事件是"局面宣告"，玩家必须每回合都能看到：回合开始、天灾、试炼、胜负。它们虽在服务端继承了
 // 上一个意图的 CauseSequence，但不得被折叠——否则一次出牌之后的「回合开始，抽取1张牌」会消失。
-export function projectLog(events: ActionEvent[], you: number, _names: string[], neutralView = false): LogRow[] {
+export function projectLog(events: ActionEvent[], you: number, names: string[], neutralView = false, firstPlayer?: number): LogRow[] {
+  const declaration = (event: ActionEvent) => event.type === 'initiative-choice'
+    ? projectInitiative(event, you, neutralView, names, firstPlayer)
+    : projectLine(event, you, [], [], neutralView, names)
   const ordered = orderedUniqueEvents(events)
   const returnGroups = new Map<string, number[]>()
   const returnKey = libraryReturnOperationKey
@@ -1107,7 +1175,7 @@ export function projectLog(events: ActionEvent[], you: number, _names: string[],
         && projectLibraryReturns(pairedGroups[0][1].map(item => ordered[item]), you, neutralView)) continue
     }
     if (event.playerLibraryReturn != null || event.playerLogGroupId?.startsWith('library-return:')) {
-      const row = projectLine(event, you, [], [], neutralView)
+      const row = projectLine(event, you, [], [], neutralView, names)
       if (row) rows.push(row)
       continue
     }
@@ -1120,10 +1188,10 @@ export function projectLog(events: ActionEvent[], you: number, _names: string[],
         const declarationIndexes = indexes.filter(item => LOG_DECLARATION_TYPES.has(ordered[item].type))
         const actionIndexes = indexes.filter(item => !LOG_DECLARATION_TYPES.has(ordered[item].type))
         indexes.forEach(item => consumed.add(item))
-        const row = actionIndexes.length ? projectGroupedAction(ordered, actionIndexes, you, neutralView) : null
+        const row = actionIndexes.length ? projectGroupedAction(ordered, actionIndexes, you, neutralView, names) : null
         if (row) rows.push(row)
         for (const item of declarationIndexes) {
-          const declarationRow = projectLine(ordered[item], you, [], [], neutralView)
+          const declarationRow = declaration(ordered[item])
           if (declarationRow) rows.push(declarationRow)
         }
         if (!row) for (const item of actionIndexes) if (ordered[item].type === 'disaster-value') {
@@ -1136,7 +1204,7 @@ export function projectLog(events: ActionEvent[], you: number, _names: string[],
     // 局面宣告（回合开始等）即使带 playerLogGroupId 也必须独立成行：
     // 分组投影只处理“一次操作”，把这些宣告并进去就会出现“回合开始时有时无”。
     if (LOG_DECLARATION_TYPES.has(event.type)) {
-      const row = projectLine(event, you, [], [], neutralView)
+      const row = declaration(event)
       if (row) rows.push(row)
       consumed.add(index)
       continue
@@ -1148,13 +1216,47 @@ export function projectLog(events: ActionEvent[], you: number, _names: string[],
         .filter(item => !LOG_DECLARATION_TYPES.has(ordered[item].type))
       if (!indexes.length) { consumed.add(index); continue }
       if (indexes[0] !== index) continue
-      const row = projectGroupedAction(ordered, indexes, you, neutralView)
+      // A single active flip has one public selection, declaration and receipt.
+      // Show the settled outcome once. Keep composite actions and detached costs intact.
+      if (indexes.length === 3 && event.type === 'target-selected' && event.playerLogTiming === 'active') {
+        const end = indexes[2], result = ordered[end], fact = ordered[end - 1]
+        const source = firstPublicCard(result)
+        const flip = moraleFlipResultText(result, ordered)
+        const success = result.effectResultStatus === 'resolved'
+        if (flip && source && result.effectSegmentCount === 1 && ordered[indexes[1]].type === 'effect-activation'
+          && indexes.every(i => ordered[i].playerIndex === result.playerIndex
+            && firstPublicCard(ordered[i])?.instanceId === source.instanceId)
+          && !result.playerLogSemantic?.targetInstanceId
+          && (!success || (fact.type === 'morale' && !fact.playerLogGroupId && !fact.playerLogSemantic
+            && ordered[end - 2]?.type === 'priority-pass'))) {
+          const paid = publicPaidCostReceipt(result, source)
+          const row = line(event.sequence, 'effect', side(event.playerIndex, you, neutralView),
+            [cardPart(source), { text: '：' + (paid ? paid.slice('已支付费用：'.length) + '，' : '') + flip }])
+          const target = projectSelectedTargets(event, you, neutralView, false)
+          if (target) row.detail = [target]
+          rows.push(row)
+          indexes.forEach(i => consumed.add(i))
+          if (success) consumed.add(end - 1)
+          continue
+        }
+      }
+      const row = projectGroupedAction(ordered, indexes, you, neutralView, names)
       indexes.forEach(item => consumed.add(item))
       if (row) rows.push(row)
       else for (const item of indexes) if (ordered[item].type === 'disaster-value') {
         const valueRow = projectLine(ordered[item], you, [], [], neutralView)
         if (valueRow) rows.push(valueRow)
       }
+      continue
+    }
+    const gain = runeResult(event)
+    if (gain && !event.playerLogSemantic) {
+      const previous = ordered[index - 1]
+      const source = firstPublicCard(event)
+      const paired = previous?.playerIndex === event.playerIndex && previous?.sequence === event.sequence - 1
+        && (previous.type === 'runes' || (previous.type === 'effect' && runeOutcome(previous.text)))
+      if (!paired && source) rows.push(line(event.sequence, 'effect', side(event.playerIndex, you, neutralView),
+        [cardPart(source), { text: '：' + gain }]))
       continue
     }
     if (event.type === 'effect-result' && event.playerLogSemantic) {
@@ -1196,7 +1298,7 @@ export function projectLog(events: ActionEvent[], you: number, _names: string[],
       continue
     }
     if (event.type === 'trial-action') {
-      const row = projectLine(event, you, [], [], neutralView)
+      const row = projectLine(event, you, [], [], neutralView, names)
       const progress = ordered[index + 1]
       if (row && progress?.type === 'trial' && progress.playerIndex === event.playerIndex) {
         const progressBadge = trialProgressBadge(progress)
@@ -1220,7 +1322,7 @@ export function projectLog(events: ActionEvent[], you: number, _names: string[],
     const receivesCost = COST_MERGE_RESULT_TYPES.has(event.type)
     const row = projectLine(event, you,
       receivesCost ? costBadges(ordered, index, event) : [],
-      receivesCost ? costParts(ordered, index, event) : [], neutralView)
+      receivesCost ? costParts(ordered, index, event) : [], neutralView, names, ordered)
     if (row) rows.push(row)
   }
   // 「效果未能完成；原因：没有匹配的结算流程」是引擎内部诊断：没有可触发内容时不构成玩家事件，
@@ -1260,6 +1362,7 @@ function summaryParts(detail: LogLineRow[], headText = '', standaloneTexts: Set<
     const text = compactOutcome(row.parts.map(part => part.text).join('').trim().replace(SUMMARY_ACTOR_PREFIX, ''))
     // 跨行去重：摘要不说那些已经独立成行的事件，也不重复行首自己已经说过的内容。
     if (!text || SUMMARY_NOISE.test(text) || STANDALONE_LOG_TEXT.test(text)) continue
+    if (headText.includes('后续效果跳过') && /^效果跳过；原因：/.test(text) && !text.includes('已支付费用')) continue
     if (texts.includes(text) || headText.includes(text) || standaloneTexts.has(text)) continue
     texts.push(text)
   }

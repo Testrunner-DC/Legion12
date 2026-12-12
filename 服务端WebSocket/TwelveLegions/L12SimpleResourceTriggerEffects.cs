@@ -175,8 +175,7 @@ public sealed partial class L12GameEngine
                 break;
             }
             case L12SimpleResourceTriggerEffects.GainRunes:
-                L12S2ZoneOps.GainRunes(player, spec.Amount);
-                AddEvent("runes", item.Controller, spec.EventText, source is null ? [] : [source]);
+                GrantRunesForEffect(item, player, spec.Amount, spec.EventText, source);
                 break;
             case L12SimpleResourceTriggerEffects.FlipMoraleToGodPower:
             {

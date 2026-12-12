@@ -22,6 +22,35 @@ const prompts = readServer('服务端WebSocket/TwelveLegions/L12PromptsAndSetup.
 
 const inventory = []
 
+const s2 = readServer('服务端WebSocket/TwelveLegions/L12S2FactionEffects.cs')
+const starter = readServer('服务端WebSocket/TwelveLegions/L12StarterRemainingEffects.cs')
+const resources = readServer('服务端WebSocket/TwelveLegions/L12SimpleResourceTriggerEffects.cs')
+check(s2.includes('〈荣耀之路〉翻转{flipped}张士气') && s2.includes('已声明士气对象在逆结算后失效')
+  && s2.split('AddEvent("morale", item.Controller, "翻转1张士气"').length === 3, '核对普通士气翻为神力的实际数量')
+check(starter.includes('雅典娜翻转1张士气') && starter.includes('toGodPower: !morale.IsGodPower'),
+  '雅典娜的翻面方向须取自当次可见的牌面')
+check(resources.includes('阿塔兰忒阵亡时翻转1张士气') && resources.includes('阿尔忒弥斯将声明的士气翻转为神力'),
+  '单段触发的翻面数量不能记成士气增量')
+inventory.push('翻面结果 ← L12S2FactionEffects、L12StarterRemainingEffects、L12SimpleResourceTriggerEffects')
+
+const runeReceipts = readServer('服务端WebSocket/TwelveLegions/L12GameEngine.EffectPresentations.cs')
+for (const marker of ['符文已满，未增加', '符文 +{actual}，已达上限', '符文 +{actual}'])
+  check(runeReceipts.includes(marker), '核对实际符文增量及满额提示：' + marker)
+const runeBoard = read('src/l12/game/GameBoard.vue')
+check(runeBoard.includes("event.type !== 'effect-activation' && event.type !== 'stack-push'")
+  && runeBoard.includes("event.type === 'reveal'") && runeBoard.includes("event.type === 'search'"),
+  '发动与入栈中提及展示不能代替真实展示或检索')
+inventory.push('符文结果 ← GrantRunesForEffect 的实际增量、部分溢出和已满文案')
+
+const disasters = readServer('服务端WebSocket/TwelveLegions/L12Disasters.cs')
+const pair = '掷骰：{State.Players[0].Name} {first}，{State.Players[1].Name} {second}；'
+check(disasters.includes(pair + '最低玩家为'), '双方骰点与最低方应来自同一事件')
+check(disasters.includes(pair + '平点，双方均为最低玩家，当前回合玩家{State.Players[State.ActivePlayer].Name}先处理，再由{State.Players[other].Name}处理'),
+  '历史平点的处理顺序必须从当时的事件读取')
+check(actions.includes('进攻时掷骰结果为 {thunderRoll}') && disasters.includes('〈黯陨晨星〉掷骰结果为 {roll}')
+  && disasters.includes('〈魔龙降世〉掷骰结果为 {roll}，清除第'), '单骰点数不能与军团名和列号混淆')
+inventory.push('骰面与战报 ← L12Disasters.cs 双骰与单骰、L12Actions.cs 进攻检定')
+
 check(combat.includes('点战斗伤害'), '战斗层必须仍按「造成 N 点战斗伤害」取伤害数字')
 check(combat.includes('以当前兵力'), '战斗层必须仍按「防守军团以当前兵力 N 反击」取反击数字')
 check(combat.includes('进攻无损'), '战斗层必须仍识别「进攻无损」分支')

@@ -35,6 +35,24 @@ assert.equal(present(result('failed', {
 assert.equal(present(result('declined')), '展示牌库顶卡牌（选择不发动）')
 assert.equal(present(result('negated')), '展示牌库顶卡牌（被无效）')
 
+// The declined Lotus continuation has no segment ID in captured command 00483.
+{
+  const lotus = { ...source, cardId: 'S02-0010', name: '黑色莲花' }
+  const receipt = withReason('本段无法继续处理；之前完成的效果和已支付费用仍然有效')
+  const skippedChoice = result('declined', { cards: [lotus], effectText: '可消耗3士气：将此战术置入士气区',
+    playerLogSemantic: receipt })
+  assert.equal(present(skippedChoice, lotus), '第二段未发动')
+  assert.equal(present({ ...skippedChoice, effectSegmentIndex: 2, effectSegmentCount: 2 }, lotus), '第二段未发动')
+  const paid = { ...receipt, outcomeLabel: '已支付费用：消耗3士气' }
+  assert.match(present({ ...skippedChoice, playerLogSemantic: paid }, lotus), /已支付费用：消耗3士气/)
+  assert.match(present({ ...skippedChoice, effectResultStatus: 'failed' }, lotus), /未能完成；原因：本段无法继续处理/)
+  assert.match(present({ ...skippedChoice, effectResultStatus: 'negated', playerLogSemantic: paid }, lotus), /被无效；已支付费用：消耗3士气/)
+  assert.match(present({ ...skippedChoice, effectResultStatus: 'skipped' }, lotus), /跳过；原因：/)
+  for (const other of [undefined, { ...lotus, hidden: true }, { ...lotus, instanceId: 'other' }])
+    assert.doesNotMatch(effectResultPresentationText(skippedChoice, other), /第二段未发动/)
+  assert.doesNotMatch(present({ ...skippedChoice, effectSegmentIndex: 1 }, lotus), /第二段未发动/)
+}
+
 const first = result('resolved', { effectSegmentIndex: 1, effectSegmentCount: 2 })
 const declined = result('declined', { effectSegmentIndex: 2, effectSegmentCount: 2 })
 const failed = result('failed', { effectSegmentIndex: 2, effectSegmentCount: 2 })

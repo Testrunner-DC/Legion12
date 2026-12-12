@@ -1,5 +1,60 @@
 # Legion12 Bug 修复记录
 
+## CLIENT-20261213-LOTUS-DECLINE｜UI-03e 〈黑色莲花〉自愿放弃第二段
+
+- 状态：用户已单独批准。仅 D 盘隔离检出本地复测，未集成、未部署。无玩家原始 matchId。
+- 现象：00482→00483 选择不发动，天灾值已从 4 变成 5。明细又报本段无法继续处理，动画重播整段卡文及失败说明。
+- 根因：组合结算在可选支付前返回 declined，沿用通用终止说明，公开回执可无段号。客户端将该说明同时拼入记录与动画。
+- 同型扫描：扫描归档 2043 个编号帧首视角的结果事件，按卡号、场景、段号与回执去重。黄泉之门有真实支付，野外扎营的未选分支可与已付抽牌并存，均未套用本卡逻辑。47 个相关或 FAQ 帧与 2 个对照帧另核双方及观战。
+- 改动：effectResultPresentation.ts 和 logViewModel.ts 共享公开来源和支付信息。仅 S02-0010 的可确认放弃显示第二段未发动，实际出牌和同方同实例两段能对应且无支付冲突才提示未额外支付3士气。保留天灾值实变、真实失败、跳过和已支付费用。引擎、网络、每份存档均增 0 B。
+- 回归：test-effect-result-presentation.mjs 与 test-battle-log-view-model.mjs 覆盖段号缺失、付费后被无效、真正失败、来源冲突、片段缺失、重复事件、观战和回放。先复现后通过。
+- 验证：00461→00463、00482→00483、00560→00563 三次真实引擎命令均接受 mode:none，士气逐卡一致。147 个视角投影、前端专项、两项类型检查和双模式构建通过。浏览器与批量门禁详见 D:/GPT/Legion12/artifacts/ui03e-20261213/REPORT.md。
+- 回滚：按当前代码核验后仅反向应用本项 UI-03e.patch（6ef0f0a9），保留 UI-03a 至 d。无数据迁移。
+
+## CLIENT-20261213-RUNE-GAIN｜UI-03d 符文已满仍显示获得（本地复测）
+
+- 状态：用户批准 UI-03d，已按台账总原则取消增加存储的旧局兼容开关。未部署。没有玩家原始 matchId。
+- 现象：00283 的符文 2→3 和 00285 的 3→3 均记 +1，卡图均称获得一枚。对方还会将发动和入栈卡文里的“展示”误当成已公开的卡牌。
+- 根因：资源上限由 GainRunes 执行，消息沿用请求量，动画复述计划卡文。纯内存结果不能跨检查点复现，声明里的“展示”也不等于已执行检索。
+- 同型扫描：在 324 张卡的能力分段中检出 20 个含“获得数字符文”的卡号。核对 11 处实际调用，涉及彼界、试炼、进攻、起始套牌、原子效果和简单资源触发。同型扫描不等同于逐卡逐局浏览器验收。
+- 改动：L12GameEngine.EffectPresentations 的 GrantRunesForEffect 统一取本次实际增量，17 个来源沿用资源与结果事件，彼界阵营直接用资源事件。仅罗宾汉进攻获得符文成功时按补充批准增加一条带来源快照的结果事件。logViewModel、effectResultPresentation 和 GameBoard 区分实际获得、部分溢出和已满。对方视角不再将宣告或入栈文本误排为展示。保留真实展示、上限、费用、检索和完整性检查。
+- 回归：RunePowerReportsOnlySettledGain、SkyCityRuneGainUsesActualDelta、RobinRuneAttackPublishesOnlyItsOwnResult、RuneReceiptReportsOnlyAnActualTrialAdvance、RunePowerHiddenTopSearchRecognizesARingUniversalCardAtResolution，另有 test-battle-log-view-model、test-l12-text-dependency-inventory 及对方视角实际检索。
+- 验证：引擎专项 120 项、全套 8889 项均通过。五种尺寸三视角 30 组记录和动画、8 组导入回放、前端专项和双构建通过。真实检索可展示，窄屏后续说明遮挡单列。见 D:/GPT/Legion12/artifacts/ui03d-20261213/REPORT.md。
+- 回滚：先排空对局，独立反向应用 UI-03d 补丁 202db49b，不回退前三项。旧局相关命令重新演算可能不能通过哈希校验，不改写旧局或放松校验。
+
+## CLIENT-20261213-MORALE-FLIP｜UI-03c 士气翻面记录与卡图
+
+- 状态：用户批准 UI-03c。本地专项通过，未部署。无玩家原始 matchId。
+- 现象：原 00288 结算前后都只有一张士气，士气面翻为神力，记录误写 +1 士气，动画复述完整卡文。
+- 根因：客户端把翻面数量作为追加数，卡图只用能力说明。雅典娜支持双向翻面，不能从当前局面反推先前方向。
+- 同型扫描：核对 324 张牌及 FlipMoraleFace、AddEvent、结算失败和神力费用路径。翻面卡号 S02-0508、0513、0518、0520、0521、05C1、05C1A、05D1、05M1 和 ST05-C1、ST05-M1 共 11 个。ST05-C1 样本 00915 发出 S02-05C1 来源。消耗并翻转神力的费用仍独立处理。
+- 改动：effectResultPresentation.ts 只取本次公开翻面数量，以连续选定信息核实双向牌面。方向缺失时只说明总量不变。logViewModel.ts 分离翻面与追加，单段主动翻面合并费用、结果和可展开目标。GameBoard.vue 用实际翻面信息显示卡图，失败时取公开原因。未改服务端或存储。
+- 回归：test-battle-log-view-model 覆盖正反向、追加、回合分组、费用、中断、旧事件、失败和同型触发。test-l12-text-dependency-inventory 约束服务端文案。
+- 验证：A 级为复用 Tap.cs:37–54 引擎命令链和 00287、00288 记录。5 组原事件的 15 个视角、Edge 29 组动画与记录、5 组追加、5 组导入回放、类型检查与前端专项通过。补充构造样本只验证界面。见 D:/GPT/Legion12/artifacts/ui03c-20261213/REPORT.md。
+- 回滚：仅反向应用 UI-03c 独立补丁 d7862ff0。保留前两项。无需回写录像、卡牌或数据库。
+
+## CLIENT-20261213-DICE-PAIR｜UI-03b 双骰归属与平点顺序
+
+- 状态：用户批准 UI-03b。本地前端专项通过，未联网、未部署。无原始玩家 matchId。
+- 现象：原 x00011 中〈雷霆天怒〉掷出 5 和 1，记录和动画只给 5。测试起局为本地构造。
+- 根因：服务端在第二枚点数后接全角分号，旧动画提取器不识别，记录只读取首个数字，昵称数字也可能误入结果。
+- 同型扫描：S1、S2、ST 共 324 张按“掷骰|骰子”及后端 AddEvent("dice") 检索。仅 S01-DS01、S01-DS04、S01-DS05，含雷霆天怒平点和非平点、进攻检定、黯陨晨星与魔龙降世单骰。
+- 改动：diceValues.ts 统一解析，GameBoard 与 logViewModel 使用同一视角和结果。按原事件识别平点顺序，缺失或同名时保留先处理当前回合玩家的规则。无效骰点不虚构为 1。只变更表现和测试。
+- 回归：test-battle-log-view-model 覆盖 36 组点数、两种平点顺序、双方与观战、同序重发、分组、数字昵称和回放。test-l12-text-dependency-inventory 约束服务端事件原句。
+- 验证：A 级复用 Extra.cs 真实换回合及响应命令快照，原样本由只见 5 变为 5 与 1。24 组 Edge 联测含 15 组原帧、9 组边界，另 5 组桌面回放。前端专项、类型检查与两种内存构建通过。见 D:/GPT/Legion12/artifacts/ui03b-20261213/REPORT.md。
+- 回滚：仅撤回 UI-03b 的五个前端与测试文件增量。保留 UI-03a、弹框优先级、战报隐私和实际骰点。不回写录像或数据库。
+
+## CLIENT-20261213-INITIATIVE-LOG｜UI-03a 后攻被记录成先手
+
+- 状态：用户批准 UI-03a。仅独立检出本地验证，未部署，无原始 matchId。
+- 现象：乙选后攻，甲实际先攻。原 x00007 双方与观战均写乙选先手，x00009 是选择先攻的对照。
+- 根因：L12PromptsAndSetup.ResolveInitiativeChoice 发出“后攻”，原 logViewModel 仅匹配“后手”，未命中默认先手。回放未记录先攻时的座位 0 是占位值。
+- 同型扫描：检索 initiative-choice、选择先手、选择后手、选择先攻、选择后攻。S1、S2、ST 共 133+115+76 张无独立卡文命中。准备流程单一生产点，核对两处记录、回放、提示和教学，不修改其它规则。
+- 改动：GameBoard 与 BattleEventLog 传递先攻座位，ReplayPage 提取原始回放中确有记录的座位，logViewModel 按选择者和先攻者投影。旧事件仅完整匹配已知句式，缺失不推断。只展示一行。
+- 回归：test-battle-log-view-model、check-ui-contracts 和 replay-entry-template-contract 及其反例。覆盖两端、两座、正反观战、同序重发、昵称干扰、旧版与缺失输入。
+- 验证：A 级沿用 Extra.cs 第 81–87 行真实命令产生的 x00007、x00009，在本地 Edge 检查 30 组并重放乱序重复事件，另测 5 组回放输入。Focused、前端类型和两种内存构建通过。详见 D:/GPT/Legion12/artifacts/ui03a-20261213/REPORT.md。
+- 回滚：联合回退本条涉及的四个前端文件和四个测试文件，保留既有记录去重、隐私和回放只读约束。无协议、历史数据或数据库操作。
+
 ## SYNC-20261213-ALL｜主线集成的检查与记录
 
 - 状态：用户要求所有协作成果先并入主线，后台 A06、A09 随后实施。无玩家原始 matchId。未部署。

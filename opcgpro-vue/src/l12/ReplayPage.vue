@@ -58,6 +58,13 @@ const replayWindow = computed(() => {
     disasterBefore: window.disasterBefore } : null
 })
 const replayCatalog = computed(() => new Map(cards.value.map(card => [card.id, card])))
+// Keep the log independent of replayGameAt's seat-0 fallback for older archives.
+const recordedFirstPlayer = computed(() => {
+  const window = replayWindow.value
+  const raw = window?.detail.commands[window.step]?.state
+  const seat = raw?.FirstPlayer ?? raw?.firstPlayer
+  return seat === 0 || seat === 1 ? seat : undefined
+})
 const currentGame = computed(() => {
   const window = replayWindow.value
   const game = window ? replayGameAt(window.detail, window.step, replayCatalog.value, window.disasterBefore) : null
@@ -336,6 +343,7 @@ function openReplayFeedback() { void openBugFeedbackFromSettings(() => { setting
       <button @click="returnFromReplay">{{ returnLabel }}</button>
     </main>
     <GameBoard v-else-if="currentGame" :game="currentGame" :replay-focus-card="replayFocusCard"
+      :replay-first-player="recordedFirstPlayer"
       :replay-playback-speed="playbackSpeed" :reveal-both-hands="isAdminReplay" read-only @replay-presentation-change="replayPresentationBusy = $event" />
 
     <Teleport v-if="!mobileReplayBlocked" :to="landscapeTeleportTarget()">

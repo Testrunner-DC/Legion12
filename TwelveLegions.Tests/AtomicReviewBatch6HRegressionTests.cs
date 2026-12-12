@@ -472,6 +472,32 @@ public sealed class AtomicReviewBatch6HRegressionTests
         Assert.Contains(extra, defender.Hand);
     }
 
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(3, false)]
+    [InlineData(0, true)]
+    public void RobinRuneAttackPublishesOnlyItsOwnResult(int before, bool negated)
+    {
+        var game = Create(7608);
+        var player = game.State.Players[0];
+        player.SpecialZones.Runes = before;
+        var robin = Card("S02-0617", "robin-attack-rune");
+        AttackMaster(game, robin);
+        Assert.Single(game.State.EffectStack).Negated = negated;
+        PassResponses(game);
+        Assert.Equal(negated ? before : Math.Min(3, before + 1), player.SpecialZones.Runes);
+        Assert.DoesNotContain(game.State.Events, e => e.Type == "runes");
+        var raw = game.SerializeFullState();
+        Assert.DoesNotContain("runeGainReceipt", raw);
+        foreach (var view in new[] { game.SnapshotFor(0), game.SnapshotFor(1), game.SnapshotForSpectator() })
+        {
+            var result = Assert.Single(view.RecentEvents, e => e.Type == "effect-result" && e.EffectSceneId is not null
+                && e.Cards.Any(c => c.InstanceId == robin.InstanceId));
+            Assert.Equal(negated ? "negated" : "resolved", result.EffectResultStatus);
+            if (!negated) Assert.Equal(before == 3 ? "符文已满，未增加" : "符文 +1", result.EffectText);
+        }
+    }
+
     [Fact]
     [Trait("L12Evidence", "card:S02-0617")]
     [Trait("L12Evidence", "entry:robin-independent-attack-segments")]
@@ -491,6 +517,14 @@ public sealed class AtomicReviewBatch6HRegressionTests
         Assert.Equal(2, order.ValidChoices.Count);
         Assert.Contains(order.ValidChoices, id => order.Data[id].Contains("符文", StringComparison.Ordinal));
         Assert.Contains(order.ValidChoices, id => order.Data[id].Contains("抽牌", StringComparison.Ordinal));
+        var drawId = order.ValidChoices.Single(id => order.Data[id].Contains("抽牌", StringComparison.Ordinal));
+        ResolveMany(game, order.ValidChoices.Single(id => id != drawId), drawId);
+        Resolve(game, "mode:use");
+        PassResponses(game);
+        Assert.Single(player.Hand);
+        Assert.Equal(1, player.SpecialZones.Runes);
+        Assert.Single(game.State.Events, e => e.Type == "effect-result" && e.EffectText == "符文 +1");
+        Assert.DoesNotContain(game.State.Events, e => e.Type == "runes");
     }
 
     [Fact]

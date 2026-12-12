@@ -9,10 +9,10 @@ public sealed class StarterBatch3BRegressionTests
 {
     private static readonly L12Catalog Catalog = L12Catalog.Load(Path.Combine(AppContext.BaseDirectory, "Data"));
 
-    private static L12GameEngine Create(int seed, bool autoPassEmptyResponses = true)
+    private static L12GameEngine Create(int seed, bool autoPassEmptyResponses = true, int version = 0)
     {
         var game = new L12GameEngine(Catalog, "starter-3b", "STARTER3B", seed, ["甲", "乙"], [0, 1],
-            skipPreparation: true, autoPassEmptyResponses: autoPassEmptyResponses);
+            skipPreparation: true, autoPassEmptyResponses: autoPassEmptyResponses, stateFormatVersion: version);
         game.State.ActivePlayer = 0;
         game.State.FirstPlayer = 0;
         game.State.Round = 2;
@@ -1543,6 +1543,33 @@ public sealed class StarterBatch3BRegressionTests
         Assert.Single(skyPlayer.Hand);
         Assert.Equal(3, skyGame.State.Events.Count(entry => entry.Type is "stack-push" or "stack-deferred"
             && entry.Cards.Any(card => card.InstanceId == sky.InstanceId)));
+    }
+
+    [Theory]
+    [InlineData(0, "符文 +2")]
+    [InlineData(1, "符文 +2")]
+    [InlineData(2, "符文 +1，已达上限")]
+    [InlineData(3, "符文已满，未增加")]
+    public void SkyCityRuneGainUsesActualDelta(int before, string expected)
+    {
+        var game = Create(20414, version: L12PersistenceContract.CurrentStateFormatVersion);
+        var player = game.State.Players[0];
+        player.SpecialZones.Runes = before;
+        var sky = Card("ST06-S1", "sky-city");
+        sky.TrialCompleted = true;
+        player.SpecialZones.Trials.Add(sky);
+        player.Hp = player.MaxHp - 2;
+        player.Library.Add(Card("ST01-01", "sky-draw"));
+        Invoke(game, "QueueCompletedTrialTriggerBatch", 0, sky);
+        for (var i = 0; i < 3; i++) Choose(game, "mode:use");
+        PassResponses(game);
+        Assert.Equal(Math.Min(3, before + 2), player.SpecialZones.Runes);
+        Assert.Equal(player.MaxHp, player.Hp);
+        Assert.Single(player.Hand);
+        var view = game.SnapshotForSpectator();
+        Assert.Equal(before < 2 ? "探寻天空之城使我方获得2符文" : "探寻天空之城：" + expected, Assert.Single(view.RecentEvents, e => e.Type == "runes").Text);
+        Assert.Equal(expected + "；后续已选：回复2点血量、抽1张牌",
+            Assert.Single(view.RecentEvents, e => e.Type == "effect-result").EffectText);
     }
 
     [Fact]

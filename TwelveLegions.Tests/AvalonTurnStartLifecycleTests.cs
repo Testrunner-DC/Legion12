@@ -113,6 +113,22 @@ public sealed class AvalonTurnStartLifecycleTests
         _ = Result(game, "resolved");
     }
 
+    [Theory]
+    [InlineData(true, 0, "试炼 +1，符文 +1")]
+    [InlineData(false, 0, "符文 +1")]
+    [InlineData(true, 3, "试炼 +1，符文已满，未增加")]
+    [InlineData(false, 3, "符文已满，未增加")]
+    public void RuneReceiptReportsOnlyAnActualTrialAdvance(bool hasTrial, int before, string expected)
+    {
+        var game = Create(9124, withTrial: hasTrial);
+        game.State.Players[0].SpecialZones.Runes = before;
+        Queue(game);
+        PassResponses(game);
+        Assert.Equal(expected, Result(game, "resolved").EffectText);
+        Assert.Equal(hasTrial ? 1 : 0, game.State.Events.Count(e => e.Type == "trial"));
+        Assert.Equal(Math.Min(3, before + 1), game.State.Players[0].SpecialZones.Runes);
+    }
+
     [Fact]
     [L12AbilityEvidence(AbilityId, "negated")]
     public void NegatingTheCombinedEffectStopsBothAdvanceAndRuneGain()

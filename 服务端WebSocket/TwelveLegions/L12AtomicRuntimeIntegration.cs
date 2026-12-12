@@ -111,8 +111,10 @@ public sealed partial class L12GameEngine
                 case L12AtomKinds.GainRune:
                 {
                     var before = controller.SpecialZones.Runes;
-                    L12S2ZoneOps.GainRunes(controller, AtomicInt(atom, "amount"));
-                    EmitVerifiedAtomicEvent(atom, item.Controller, source, controller.SpecialZones.Runes - before);
+                    var requested = AtomicInt(atom, "amount");
+                    var receipt = GrantRunesForEffect(item, controller, requested);
+                    var gained = controller.SpecialZones.Runes - before;
+                    EmitVerifiedAtomicEvent(atom, item.Controller, source, gained, gained == requested ? null : receipt);
                     break;
                 }
                 case L12AtomKinds.FlipMorale:
@@ -226,10 +228,10 @@ public sealed partial class L12GameEngine
             ? value
             : throw new InvalidOperationException($"Atomic parameter {key} is not an integer for {atom.Kind}.");
 
-    private void EmitVerifiedAtomicEvent(L12EffectAtom atom, int playerIndex, L12CardInstance source, int value = 0)
+    private void EmitVerifiedAtomicEvent(L12EffectAtom atom, int playerIndex, L12CardInstance source, int value = 0, string? receipt = null)
     {
         if (!atom.Parameters.TryGetValue("event", out var message) || string.IsNullOrWhiteSpace(message)) return;
         AddEvent(atom.Parameters.GetValueOrDefault("eventType") ?? "effect", playerIndex,
-            message.Replace("{source}", source.Name).Replace("{value}", value.ToString()), source);
+            receipt ?? message.Replace("{source}", source.Name).Replace("{value}", value.ToString()), source);
     }
 }

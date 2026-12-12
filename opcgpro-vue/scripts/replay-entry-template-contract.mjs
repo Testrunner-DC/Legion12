@@ -324,6 +324,7 @@ export function replayEntryTemplateContract(sources) {
     && exactNode(node, {
       bindings: {
         game: 'currentGame', 'replay-focus-card': 'replayFocusCard',
+        'replay-first-player': 'recordedFirstPlayer',
         'replay-playback-speed': 'playbackSpeed', 'reveal-both-hands': 'isAdminReplay',
       },
       booleans: ['read-only'],

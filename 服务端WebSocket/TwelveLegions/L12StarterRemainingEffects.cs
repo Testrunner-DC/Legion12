@@ -495,8 +495,7 @@ public sealed partial class L12GameEngine
             case "lightSwordActive":
                 if (values.ElementAtOrDefault(0) == "mode:rune")
                 {
-                    L12S2ZoneOps.GainRunes(player, 1);
-                    AddEvent("runes", item.Controller, "光之剑使我方获得1符文", source is null ? [] : [source]);
+                    GrantRunesForEffect(item, player, 1, "光之剑使我方获得1符文", source);
                 }
                 else if (ResolveDeclaredOwnLegionTarget(item, values.ElementAtOrDefault(2),
                              card => FindOnField(player, card.InstanceId, out var row, out _) is not null
@@ -1384,8 +1383,7 @@ public sealed partial class L12GameEngine
                 var segment = index >= 0 && index < segments.Length ? segments[index] : string.Empty;
                 if (segment == "runes")
                 {
-                    L12S2ZoneOps.GainRunes(player, 2);
-                    AddEvent("runes", item.Controller, "探寻天空之城使我方获得2符文");
+                    GrantRunesForEffect(item, player, 2, "探寻天空之城使我方获得2符文");
                 }
                 else if (segment == "heal")
                     HealMaster(item.Controller, 2, "探寻天空之城");

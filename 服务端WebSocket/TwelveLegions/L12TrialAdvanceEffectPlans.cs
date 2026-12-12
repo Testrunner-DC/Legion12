@@ -242,10 +242,7 @@ public sealed partial class L12GameEngine
                 if (mode == "mode:trial") _ = AdvanceTrial(item.Controller, 1, item.SourceSnapshot ?? source);
                 else if (mode == "mode:rune")
                 {
-                    L12S2ZoneOps.GainRunes(player, 1);
-                    if ((item.SourceSnapshot ?? source) is { } constanceSource)
-                        AddEvent("runes", item.Controller, "康斯坦丝使我方获得1符文", constanceSource);
-                    else AddEvent("runes", item.Controller, "康斯坦丝使我方获得1符文");
+                    GrantRunesForEffect(item, player, 1, "康斯坦丝使我方获得1符文", item.SourceSnapshot ?? source);
                 }
                 break;
             case "lancelot-entry":
@@ -256,10 +253,7 @@ public sealed partial class L12GameEngine
                 if (mode == "mode:trial") _ = AdvanceTrial(item.Controller, 1, item.SourceSnapshot);
                 else if (mode == "mode:rune")
                 {
-                    L12S2ZoneOps.GainRunes(player, 1);
-                    if (item.SourceSnapshot is { } lancelotSource)
-                        AddEvent("runes", item.Controller, "兰斯洛特击杀效果使我方获得1符文", lancelotSource);
-                    else AddEvent("runes", item.Controller, "兰斯洛特击杀效果使我方获得1符文");
+                    GrantRunesForEffect(item, player, 1, "兰斯洛特击杀效果使我方获得1符文", item.SourceSnapshot);
                 }
                 break;
             case "finn-ready":
@@ -275,11 +269,8 @@ public sealed partial class L12GameEngine
                 _ = AdvanceTrial(item.Controller, 1, item.SourceSnapshot);
                 break;
             case "avalon":
-                _ = AdvanceTrial(item.Controller, 1, item.SourceSnapshot);
-                L12S2ZoneOps.GainRunes(player, 1);
-                if (item.SourceSnapshot is { } avalonSource)
-                    AddEvent("runes", item.Controller, "彼界 阿瓦隆在回合开始时获得1符文", avalonSource);
-                else AddEvent("runes", item.Controller, "彼界 阿瓦隆在回合开始时获得1符文");
+                var advanced = AdvanceTrial(item.Controller, 1, item.SourceSnapshot);
+                GrantRunesForEffect(item, player, 1, "彼界 阿瓦隆在回合开始时获得1符文", item.SourceSnapshot, advanced);
                 break;
         }
         FinishStackItem(item);

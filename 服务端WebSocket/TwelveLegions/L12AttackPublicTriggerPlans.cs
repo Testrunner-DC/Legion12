@@ -705,7 +705,7 @@ public sealed partial class L12GameEngine
                 }
                 Finish(); return true;
             case "robin-rune":
-                L12S2ZoneOps.GainRunes(player, 1);
+                GrantRunesForEffect(item, player, 1);
                 Finish(); return true;
             case "robin-draw":
                 _ = Draw(player, 1);

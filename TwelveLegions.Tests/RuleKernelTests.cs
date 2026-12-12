@@ -8,6 +8,67 @@ public sealed class RuleKernelTests
 {
     private static L12Catalog Catalog => L12Catalog.Load(Path.Combine(AppContext.BaseDirectory, "Data"));
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void RunePowerReportsOnlySettledGain(int before)
+    {
+        var catalog = Catalog;
+        var game = new L12GameEngine(catalog, "rune-display", "RUNES", 431, ["甲", "乙"],
+            new int[] { 5, 0 }, skipPreparation: true, disasterMode: "none", autoPassEmptyResponses: true,
+            concealHiddenResponseAvailability: false, stateFormatVersion: L12PersistenceContract.CurrentStateFormatVersion,
+            utcNow: () => DateTimeOffset.UnixEpoch);
+        var state = game.State;
+        state.ActivePlayer = 0; state.Phase = L12Phase.Main; state.Round = 3; state.TurnSerial = 5;
+        var player = state.Players[0];
+        player.Hand.Clear(); player.Morale.Clear(); player.SpecialZones.Runes = before;
+        player.Morale.Add(new L12MoraleCard { CardId = "S02-06C1", InstanceId = "morale-ui" });
+        var def = catalog.Cards["S02-0620"];
+        player.Hand.Add(new L12CardInstance { CardId = def.Id, Name = def.NameZh, InstanceId = "spell",
+            OwnerIndex = 0, CardType = "tactic", Cost = 1, HasPrintedCost = true, EffectText = def.Effect, Faction = def.Faction });
+        L12GameEngine Restore(string json) => L12GameEngine.RestoreCheckpoint(catalog, json,
+            game.RandomState!.Value, game.CardFactSignalSequence, true, false, () => DateTimeOffset.UnixEpoch);
+        L12GameSnapshot[] Views(L12GameEngine g) =>
+            [g.SnapshotFor(0), g.SnapshotFor(1), g.SnapshotForSpectator(), g.SnapshotForReferee()];
+        void Send(int actor, L12Command command)
+        {
+            var outcome = game.Handle(actor, command);
+            Assert.True(outcome.Accepted, outcome.Error);
+        }
+        Send(0, new("playCard", "spell"));
+        for (var i = 0; i < 16 && state.PendingPrompts.FirstOrDefault() is { } prompt; i++)
+        {
+            var choice = new[] { "pass", "morale-ui", "mode:none", "skip", "no" }
+                .FirstOrDefault(x => prompt.ValidChoices.Contains(x)) ?? prompt.ValidChoices.First();
+            Send(prompt.PlayerIndex, new("resolvePrompt", PromptId: prompt.PromptId, Choice: choice));
+        }
+        var end = Views(game);
+        Assert.Equal(Math.Min(3, before + 1), player.SpecialZones.Runes);
+        Assert.Single(state.Events, e => e.Type == "runes");
+        var raw = game.SerializeFullState();
+        var hash = game.ComputeStateHash();
+        var expected = before == 3 ? "符文已满，未增加" : "符文 +1";
+        foreach (var view in end)
+        {
+            Assert.Equal(before == 3 ? expected : "符文之力使我方获得1符文", Assert.Single(view.RecentEvents, e => e.Type == "runes").Text);
+            Assert.Equal(expected, Assert.Single(view.RecentEvents,
+                e => e.Type == "effect-result" && e.EffectSegmentIndex == 1).EffectText);
+            Assert.Equal("skipped", view.RecentEvents.Last(e => e.Type == "effect-result").EffectResultStatus);
+        }
+        var restored = Restore(raw);
+        Assert.Equal(hash, restored.ComputeStateHash());
+        Assert.Equal(raw, restored.SerializeFullState());
+        Assert.Equal(System.Text.Json.JsonSerializer.Serialize(end),
+            System.Text.Json.JsonSerializer.Serialize(Views(restored)));
+        Assert.DoesNotContain("runeGainReceipt\"", raw);
+        Assert.DoesNotContain("RuneGainReceiptsEnabled", raw);
+        Assert.Equal(hash, game.ComputeStateHash());
+        Assert.Equal(raw, game.SerializeFullState());
+        Assert.Empty(state.PendingPrompts);
+    }
+
     private static L12PlayerState Player() => new()
     {
         PlayerIndex = 0,

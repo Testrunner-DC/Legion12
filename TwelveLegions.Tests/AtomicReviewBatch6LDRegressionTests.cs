@@ -22,7 +22,7 @@ public sealed class AtomicReviewBatch6LDRegressionTests
             ["S02-DS05"] = 3, ["S02-DS06"] = 2,
         };
 
-    private static L12GameEngine Create(int seed = 8701, string firstMaster = "S02-06M1")
+    private static L12GameEngine Create(int seed = 8701, string firstMaster = "S02-06M1", int version = 0)
     {
         var baseDeck = Catalog.DeckAt(0);
         var firstDeck = new L12PresetDeckDefinition
@@ -35,7 +35,7 @@ public sealed class AtomicReviewBatch6LDRegressionTests
         };
         var game = new L12GameEngine(Catalog, "atomic-review-batch6ld", "ATOMIC6LD", seed,
             ["甲", "乙"], [firstDeck, baseDeck], skipPreparation: true,
-            autoPassEmptyResponses: false, concealHiddenResponseAvailability: false);
+            autoPassEmptyResponses: false, concealHiddenResponseAvailability: false, stateFormatVersion: version);
         game.State.ActivePlayer = 0;
         game.State.FirstPlayer = 0;
         game.State.Round = 2;
@@ -315,12 +315,15 @@ public sealed class AtomicReviewBatch6LDRegressionTests
         Assert.Contains(universal.InstanceId, Assert.Single(game.State.PendingPrompts).ValidChoices);
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
     [Trait("L12Evidence", "cards:S02-0620,S02-0008")]
-    public void RunePowerHiddenTopSearchRecognizesARingUniversalCardAtResolution()
+    public void RunePowerHiddenTopSearchRecognizesARingUniversalCardAtResolution(int before)
     {
-        var game = Create(8707);
+        var game = Create(8707, version: L12PersistenceContract.CurrentStateFormatVersion);
         var player = game.State.Players[0];
+        player.SpecialZones.Runes = before;
         var tactic = Card("S02-0620", "batch6ld-rune-power");
         var universal = Card("S02-0003", "batch6ld-rune-power-universal");
         player.Relic = Card("S02-0008", "batch6ld-rune-power-ring");
@@ -335,7 +338,9 @@ public sealed class AtomicReviewBatch6LDRegressionTests
         var play = game.Handle(0, new L12Command("playCard", tactic.InstanceId));
         Assert.True(play.Accepted, play.Error);
         PassResponses(game);
-        Assert.Equal(1, player.SpecialZones.Runes);
+        Assert.Equal(Math.Min(3, before + 1), player.SpecialZones.Runes);
+        Assert.Equal(before == 3 ? "符文已满，未增加" : "符文之力使我方获得1符文",
+            Assert.Single(game.SnapshotFor(0).RecentEvents, e => e.Type == "runes").Text);
         Resolve(game, "mode:search");
         Assert.All(player.Morale, morale => Assert.True(morale.Tapped));
         Assert.Equal("rune-search-choice", game.State.EffectStack[^1].Data["atomicFlow"]);

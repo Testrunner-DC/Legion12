@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { projectLog } from './logViewModel'
 import type { ActionEvent, Card } from '../types'
 
-const props = defineProps<{ events: ActionEvent[]; you: number; names: string[]; neutralView?: boolean }>()
+const props = defineProps<{ events: ActionEvent[]; you: number; names: string[]; neutralView?: boolean; firstPlayer?: number }>()
 const emit = defineEmits<{ focus: [card: Card] }>()
 const list = ref<HTMLElement | null>(null)
 const content = ref<HTMLElement | null>(null)
@@ -22,7 +22,7 @@ function display(text: string) {
     .replace(/抽取\s*(\d+)\s*张牌(?![库])/g, '摸$1张')
     .replace(/[，、]\s*$/, '')
 }
-const visible = computed(() => projectLog(props.events, props.you, props.names, props.neutralView ?? false))
+const visible = computed(() => projectLog(props.events, props.you, props.names, props.neutralView ?? false, props.firstPlayer))
 const icons = { attack: '⚔', defense: '🛡', support: '✚', effect: '✦', disaster: '☄', dice: '⚀', 'hand-add': '✋', draw: '◇', play: '▶', info: '·', 'game-over': '★' } as const
 
 function toggleCombat(sequence: number) {

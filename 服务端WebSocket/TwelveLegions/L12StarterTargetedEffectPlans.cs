@@ -478,8 +478,7 @@ public sealed partial class L12GameEngine
             {
                 if (One("mode") == "mode:rune")
                 {
-                    L12S2ZoneOps.GainRunes(player, 1);
-                    AddEvent("runes", item.Controller, "莫德雷德使我方获得1符文");
+                    GrantRunesForEffect(item, player, 1, "莫德雷德使我方获得1符文");
                 }
                 else if (One("mode") == "mode:charge"
                     && FindOnField(player, item.SourceInstanceId, out _, out _) is { } mordred)
