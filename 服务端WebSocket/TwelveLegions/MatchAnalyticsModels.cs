@@ -455,14 +455,14 @@ public sealed record L12GlobalAnalyticsDay(
 
 public sealed record L12GlobalPageView(string Key, string Name, long Views, long? UniqueVisitors = null);
 
-/// <summary>按自然日的留存：次日留存与 7 日留存（基于逐日活跃账号集合）。</summary>
+/// <summary>按 UTC 自然日计算注册留存或活跃回访。观察日未结束或无账号记录时，人数及比例均为空。</summary>
 public sealed record L12GlobalRetentionDay(
     string Date,
     long Cohort,
-    long NextDayRetained,
-    double NextDayRate,
-    long Day7Retained,
-    double Day7Rate);
+    long? NextDayRetained,
+    double? NextDayRate,
+    long? Day7Retained,
+    double? Day7Rate);
 
 public sealed record L12GlobalAnalyticsReport(
     string FromDate,
@@ -472,4 +472,6 @@ public sealed record L12GlobalAnalyticsReport(
     string TimeZone = "UTC",
     IReadOnlyList<L12GlobalRetentionDay>? Retention = null,
     string PageViewScopeNote = "",
-    string? PageVisitMethod = null);
+    string? PageVisitMethod = null,
+    IReadOnlyList<L12GlobalRetentionDay>? RegistrationRetention = null,
+    string? RetentionThrough = null);

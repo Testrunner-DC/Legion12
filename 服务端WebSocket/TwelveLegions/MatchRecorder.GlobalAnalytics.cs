@@ -122,6 +122,10 @@ public sealed partial class MatchRecorder
         if (from > to) throw new ArgumentException("开始日期必须早于结束日期");
         if (to.DayNumber - from.DayNumber > 365) throw new ArgumentException("单次最多查询366天");
         var historyFrom = from.AddDays(-29);
+        // Extend only the activity lookup. PV, online samples, matches and displayed days
+        // keep the original bounds, even for a single historical cohort.
+        var closedThrough = DateOnly.FromDateTime(_utcNow().UtcDateTime).AddDays(-1);
+        var activityTo = to.AddDays(Math.Clamp(closedThrough.DayNumber - to.DayNumber, 0, 7));
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
         var activities = new Dictionary<DateOnly, HashSet<string>>();
@@ -131,7 +135,7 @@ public sealed partial class MatchRecorder
             WHERE activity_day >= $from AND activity_day <= $to;
             """;
         command.Parameters.AddWithValue("$from", historyFrom.ToString("yyyy-MM-dd"));
-        command.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd"));
+        command.Parameters.AddWithValue("$to", activityTo.ToString("yyyy-MM-dd"));
         await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
             while (await reader.ReadAsync(cancellationToken))
             {
@@ -202,22 +206,32 @@ public sealed partial class MatchRecorder
                 samples.Count, createdByDay.GetValueOrDefault(day)?.Count ?? 0, dayParticipants,
                 uvCounts.TryGetValue(day, out var knownVisitors) ? knownVisitors : null));
         }
-        // 留存：基于逐日活跃账号集合，次日与 7 日两个窗口；缺未来日期的自然为 0。
+        // D+1 and D+7 are exact UTC calendar days. Never coerce an unobserved day
+        // to an empty set. Only an observed set with no intersection yields zero.
         var retention = new List<L12GlobalRetentionDay>();
+        var registration = new List<L12GlobalRetentionDay>();
         for (var day = from; day <= to; day = day.AddDays(1))
         {
-            var cohort = activities.GetValueOrDefault(day) ?? [];
-            if (cohort.Count == 0) continue;
-            var next = activities.GetValueOrDefault(day.AddDays(1)) ?? [];
-            var day7 = activities.GetValueOrDefault(day.AddDays(7)) ?? [];
-            var nextRetained = cohort.Count(next.Contains);
-            var day7Retained = cohort.Count(day7.Contains);
-            retention.Add(new L12GlobalRetentionDay(day.ToString("yyyy-MM-dd"), cohort.Count, nextRetained,
-                cohort.Count == 0 ? 0 : Math.Round(nextRetained * 100d / cohort.Count, 1), day7Retained,
-                cohort.Count == 0 ? 0 : Math.Round(day7Retained * 100d / cohort.Count, 1)));
+            AddRow(retention, day, activities.GetValueOrDefault(day));
+            AddRow(registration, day, createdByDay.GetValueOrDefault(day));
         }
         return new(from.ToString("yyyy-MM-dd"), to.ToString("yyyy-MM-dd"), days, pages, "UTC", retention,
-            "浏览次数包含匿名访问。账号数按主页面在所选时段内去重，仅统计有账号记录的访问。", "primary-account-v1");
+            "浏览次数包含匿名访问。账号数按主页面在所选时段内去重，仅统计有账号记录的访问。", "primary-account-v1",
+            registration, closedThrough.ToString("yyyy-MM-dd"));
+
+        void AddRow(List<L12GlobalRetentionDay> rows, DateOnly day, HashSet<string>? cohort)
+        {
+            if (cohort is not { Count: > 0 }) return;
+            int? Retained(int offset)
+            {
+                if (day.DayNumber + offset > closedThrough.DayNumber) return null;
+                return activities.TryGetValue(day.AddDays(offset), out var observed) ? cohort.Count(observed.Contains) : null;
+            }
+            double? Rate(int? n) => n is int count ? Math.Round(count * 100d / cohort.Count, 1) : null;
+            var next = Retained(1);
+            var week = Retained(7);
+            rows.Add(new(day.ToString("yyyy-MM-dd"), cohort.Count, next, Rate(next), week, Rate(week)));
+        }
     }
 
     // Paths have already had query and fragment stripped at ingestion. Use the same

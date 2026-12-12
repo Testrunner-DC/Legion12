@@ -38,6 +38,19 @@ window.masterCalls=[]
 const globalReport=()=>({fromDate:'2026-09-01',toDate:'2026-09-30',days:Array.from({length:30},(_,i)=>({date:'2026-09-'+String(i+1).padStart(2,'0'),dailyActiveUsers:i===0?0:20+i,weeklyActiveUsers:80+i,monthlyActiveUsers:150+i,dailyMatches:12+i,weeklyMatches:90+i,monthlyMatches:300+i,averageOnline:5.2,peakOnline:12,peakOnlineAt:'2026-09-23T12:30:00Z',newUsers:2,returningUsers:18+i,pageViews:200+i*3})),pageVisitMethod:'primary-account-v1',pageViews:[['cards','图鉴',2400,311],['battle','对战',1800,221],['decks','牌库',1200,110],['news','资讯',800,null],['home','主页',600,90],['replays','对局记录',300,85],['other','其他',205,17]].map(([key,name,views,uniqueVisitors])=>({key,name,views,uniqueVisitors}))})
 adminApi.globalAnalytics=async()=>{
   const report=globalReport()
+  report.retentionThrough='2026-09-29'
+  const row=(date,cohort,nextDayRetained,day7Retained)=>({
+    date:'2026-09-'+date,cohort,nextDayRetained,day7Retained,
+    nextDayRate:nextDayRetained==null?null:nextDayRetained*100/cohort,
+    day7Rate:day7Retained==null?null:day7Retained*100/cohort,
+  })
+  report.registrationRetention=[row(22,100,20,0),row(28,100,20,null),row(29,50,null,null)]
+  report.retention=[row(21,80,20,8),row(22,80,20,null),row(27,80,24,null),row(30,45,null,null)]
+  if (window.caseName==='legacy') delete report.retentionThrough
+  if (window.caseName==='none') {
+    report.retention=[]
+    report.registrationRetention=[row(30,35,null,null)]
+  }
   if(window.caseName==='legacy') delete report.pageVisitMethod
   if(window.caseName==='partial') report.pageViews.pop()
   if(window.caseName==='none'){report.pageViews=[];for(const d of report.days)d.pageViews=0}
@@ -80,6 +93,31 @@ try {
     assert.match(await page.locator('.bars').getAttribute('aria-label'), /PV逐日趋势，单位次/)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 2), false)
     await page.screenshot({ path: path.join(out, 'global-' + width + '.png'), fullPage: true })
+    const retention = page.getByRole('region', { name: '注册留存与活跃回访' })
+    const matrix = retention.getByRole('table', { name: '近期留存与回访' }).locator('td')
+    assert.deepEqual(await matrix.allTextContents(), [
+      '20.0%20 / 1002026-09-28','0.0%0 / 1002026-09-22',
+      '30.0%24 / 802026-09-27','10.0%8 / 802026-09-21',
+    ])
+    assert.ok(await retention.evaluate(el => el.scrollWidth <= el.clientWidth))
+    assert.ok(await retention.locator('table.latest tbody th').evaluateAll(cells => cells.length === 2 && cells.every(el => {
+      const r = document.createRange()
+      r.selectNodeContents(el)
+      return r.getClientRects().length === 1
+    })))
+    await retention.screenshot({ path: path.join(out, 'retention-' + width + '.png') })
+    const openRetention = retention.getByRole('button', { name: '逐日明细与口径' })
+    await openRetention.click()
+    const panel = retention.getByRole('dialog', { name: '逐日留存与回访' })
+    const grid = panel.getByRole('table', { name: '注册留存逐日明细' })
+    assert.match(await grid.locator('tbody tr').nth(1).innerText(), /观察中/)
+    assert.match(await grid.locator('tbody tr').nth(1).innerText(), /2026-10-06/)
+    await panel.getByRole('button', {name:'活跃回访'}).click()
+    assert.match(await panel.getByRole('table').locator('tbody tr').nth(8).innerText(), /记录不足/)
+    assert.ok(await panel.locator('.body').evaluate(el => el.scrollWidth <= el.clientWidth))
+    await panel.screenshot({ path: path.join(out, 'retention-detail-' + width + '.png') })
+    await page.keyboard.press('Escape')
+    assert.ok(await openRetention.evaluate(el => document.activeElement === el))
     const visits = page.getByRole('region', { name: '主要页面访问量' })
     const rows = visits.getByRole('table', { name: '页面浏览量前五名' }).locator('tbody tr')
     assert.equal(await rows.count(), 6)
@@ -104,6 +142,12 @@ try {
         await visits.getByText(state === 'none' ? /暂无页面访问/ : /暂不展示排名/).waitFor()
         assert.equal(await rows.count(), 0)
         assert.equal(await details.count(), state === 'none' ? 1 : 0)
+        if (state === 'legacy') assert.match(await retention.innerText(), /暂不展示留存率/)
+        if (state === 'none') {
+          assert.match(await matrix.first().innerText(), /观察中/)
+          assert.match(await matrix.last().innerText(), /无基数/)
+          assert.doesNotMatch(await retention.innerText(), /0\.0%/)
+        }
       }
       await page.evaluate(() => { window.caseName = 'delayed' })
       await reload.click()

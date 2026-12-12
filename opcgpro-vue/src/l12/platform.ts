@@ -353,10 +353,17 @@ export interface AdminGlobalAnalyticsDay {
   peakOnline: number; peakOnlineAt?: string | null; newUsers: number; returningUsers: number; pageViews: number; uniqueVisitors?: number | null
   matchParticipants?: number; newRegisteredUsers?: number; sampleMinutes?: number
 }
+export interface AdminRetentionDay {
+  date: string; cohort: number
+  nextDayRetained: number | null; nextDayRate: number | null
+  day7Retained: number | null; day7Rate: number | null
+}
 export interface AdminGlobalAnalyticsReport {
   fromDate: string; toDate: string; days: AdminGlobalAnalyticsDay[]
   pageViews: Array<{ key?: string; name?: string; path?: string; views: number; uniqueVisitors?: number | null }>
-  retention?: Array<{ date: string; cohort: number; nextDayRetained: number; nextDayRate: number; day7Retained: number; day7Rate: number }>
+  retention?: AdminRetentionDay[]
+  registrationRetention?: AdminRetentionDay[]
+  retentionThrough?: string | null
   pageViewScopeNote?: string
   pageVisitMethod?: string | null
   timeZone?: 'UTC'
