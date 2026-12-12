@@ -919,6 +919,20 @@ watch([prompt, () => visible.value], () => { void nextTick(measurePromptDock) },
 onMounted(() => { void nextTick(measurePromptDock); window.addEventListener('resize', measurePromptDock) })
 onBeforeUnmount(() => { window.removeEventListener('resize', measurePromptDock) })
 
+function applyDrawerGeometry() {
+  const el = document.querySelector('.l12-prompt-overlay') as HTMLElement | null
+  if (!el) return
+  const box = dockRect.value
+  if (!box) {
+    for (const prop of ['width', 'height', 'left', 'top']) el.style.removeProperty(prop)
+    return
+  }
+  el.style.setProperty('left', `${box.left}px`, 'important')
+  el.style.setProperty('top', `${box.top}px`, 'important')
+  el.style.setProperty('width', `${box.width}px`, 'important')
+  el.style.setProperty('height', `${box.height}px`, 'important')
+}
+
 function measurePromptDock() {
   if (!promptDockPrototype || typeof document === 'undefined') { dockReason.value = 'prototype-off'; return }
   const host = document.querySelector('.left-card-column') as HTMLElement | null
@@ -943,6 +957,9 @@ function measurePromptDock() {
   console.info('[l12-prompt-dock]', decision, { hostW: Math.round(rect.width), hostH: Math.round(rect.height), scale, kind: prompt.value?.kind })
   // 抽屉几何：锚定详情列左缘，宽度 320 起步（实测详情列 136 CSS px，塞不下决策内容）。
   dockRect.value = decision.dock ? promptDrawerRect({ left: rect.left, top: rect.top, height: rect.height }, window.innerWidth) : null
+  // 共享样式表里还有更具体的 width/height 规则，变量在部分构建里被压掉；
+  // 这里用内联 !important 直接落值，保证抽屉尺寸确定生效。
+  void nextTick(() => applyDrawerGeometry())
 }
 const minimizedTask = computed(() => {
   if (!prompt.value) return isMulligan.value
