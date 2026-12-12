@@ -9,7 +9,7 @@ namespace TwelveLegions.Platform.Tests;
 public sealed class TournamentWaitlistCheckInTests
 {
     [Fact]
-    public async Task WaitlistedPlayerCanCheckInAndLockOwnDeckWithoutChangingSeat()
+    public async Task FullRegistrationRejectsQueueAndSupplementReservesAndLocksInOneCommit()
     {
         await using var f = await AdminWorkbenchTimingTests.Fixture.Create(false);
         var host = f.Store.Accounts().Single(item => item.Username == "wbplayer");
@@ -21,26 +21,28 @@ public sealed class TournamentWaitlistCheckInTests
         var t = f.Store.CreateTournament(host,
             new L12TournamentCreatePayload("候补签到", "single", "public", 2, DateTimeOffset.UtcNow.AddHours(1),
                 "现行规则", "", "after", "none", "", 50, 5, DisasterCardIds: [], CardRestrictions: []), ctx, true);
-        foreach (var actor in new[] { host, first.Account!, waiting.Account! })
+        foreach (var actor in new[] { host, first.Account! })
             t = f.Store.RegisterTournament(actor, t.Id, new(), t.Version, ctx, true);
+        Assert.Throws<L12TournamentVersionConflictException>(() =>
+            f.Store.RegisterTournament(waiting.Account!, t.Id, new(), t.Version, ctx, true));
+        t = TournamentSupplementTests.Open(f.Store, host, t);
         var deck = f.Store.Decks(waiting.Account!.Id)[0];
         var payload = new L12TournamentPreCheckInPayload(deck.Name, "", deck.Id);
-        var preview = f.Store.PreCheckInTournament(waiting.Account, t.Id, payload, t.Version, ctx, false);
+        var preview = f.Store.JoinTournamentSupplement(waiting.Account, t.Id, payload, t.Version, ctx, false);
         Assert.NotNull(preview.Participants.Single(p => p.AccountId == waiting.Account.Id).TournamentCheckedInAt);
-        Assert.Null(f.Store.Tournament(waiting.Account, t.Id)!.Participants.Single(p => p.AccountId == waiting.Account.Id).TournamentCheckedInAt);
-        var saved = f.Store.PreCheckInTournament(waiting.Account, t.Id, payload, t.Version, ctx, true);
+        Assert.DoesNotContain(f.Store.Tournament(waiting.Account, t.Id)!.Participants, p => p.AccountId == waiting.Account.Id);
+        var saved = f.Store.JoinTournamentSupplement(waiting.Account, t.Id, payload, t.Version, ctx, true);
         var participant = saved.Participants.Single(p => p.AccountId == waiting.Account.Id);
-        Assert.True(participant.Waitlisted);
-        Assert.Equal(1, participant.WaitlistPosition);
+        Assert.False(participant.Waitlisted);
+        Assert.Null(participant.WaitlistPosition);
         Assert.NotNull(participant.TournamentCheckedInAt);
         Assert.NotNull(participant.Deck?.LockedAt);
-        var repeated = f.Store.PreCheckInTournament(waiting.Account, t.Id, payload, saved.Version, ctx, true);
-        Assert.Equal(saved.Version, repeated.Version);
-        Assert.Throws<L12TournamentVersionConflictException>(() => f.Store.PreCheckInTournament(waiting.Account, t.Id, payload, t.Version, ctx, true));
-        Assert.Throws<KeyNotFoundException>(() => f.Store.PreCheckInTournament(first.Account!, t.Id, payload, saved.Version, ctx, true));
+        Assert.Throws<L12TournamentScopeException>(() => f.Store.JoinTournamentSupplement(waiting.Account, t.Id, payload, saved.Version, ctx, true));
+        Assert.Throws<L12TournamentVersionConflictException>(() => f.Store.JoinTournamentSupplement(waiting.Account, t.Id, payload, t.Version, ctx, true));
+        Assert.Throws<L12TournamentScopeException>(() => f.Store.JoinTournamentSupplement(first.Account!, t.Id, payload, saved.Version, ctx, true));
     }
     [Fact]
-    public async Task HttpWaitlistCheckInIsAuthenticatedIdempotentAndPrivate()
+    public async Task HttpSupplementIsAuthenticatedIdempotentAndPrivate()
     {
         await using var f = await AdminWorkbenchTimingTests.Fixture.Create(false);
         var host = f.Store.Accounts().Single(item => item.Username == "wbplayer");
@@ -52,10 +54,11 @@ public sealed class TournamentWaitlistCheckInTests
         var t = f.Store.CreateTournament(host, new L12TournamentCreatePayload("候补接口", "single", "public", 2,
             DateTimeOffset.UtcNow.AddHours(1), "现行规则", "", "after", "none", "", 50, 5,
             DisasterCardIds: [], CardRestrictions: []), ctx, true);
-        foreach (var actor in new[] { host, first.Account!, waiting.Account! })
+        foreach (var actor in new[] { host, first.Account! })
             t = f.Store.RegisterTournament(actor, t.Id, new(), t.Version, ctx, true);
+        t = TournamentSupplementTests.Open(f.Store, host, t);
         var deck = f.Store.Decks(waiting.Account!.Id)[0];
-        var path = $"/api/tournaments/{t.Id}/pre-check-in";
+        var path = $"/api/tournaments/{t.Id}/supplement/join";
         var body = new TournamentPreCheckInRequest(deck.Name, "", deck.Id, "wait-http-commit", t.Version);
         using var client = new HttpClient { BaseAddress = f.Client.BaseAddress };
         using var anonymous = await client.PostAsJsonAsync(path, body);
@@ -73,7 +76,7 @@ public sealed class TournamentWaitlistCheckInTests
         f.Store.StorageFailureInjector = null;
         Assert.True(injected);
         Assert.False(failed.IsSuccessStatusCode);
-        Assert.Null(f.Store.Tournament(waiting.Account, t.Id)!.Participants.Single(p => p.AccountId == waiting.Account.Id).TournamentCheckedInAt);
+        Assert.DoesNotContain(f.Store.Tournament(waiting.Account, t.Id)!.Participants, p => p.AccountId == waiting.Account.Id);
         using var success = await client.PostAsJsonAsync(path, body);
         Assert.Equal(HttpStatusCode.OK, success.StatusCode);
         var saved = f.Store.Tournament(waiting.Account, t.Id)!;

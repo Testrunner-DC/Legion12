@@ -807,7 +807,13 @@ export interface TournamentDeckSnapshot {
   masterId: string; cardIds: string[]; moraleIds: string[]; specialIds: string[]
 }
 export interface TournamentStaff { accountId: string; username: string }
+export interface TournamentFinish {
+  stage: 'swiss' | 'provisional' | 'pending' | 'final' | 'eliminated' | 'not-qualified' | 'unknown'
+  swissRank?: number; swissRound?: number; finalRank?: number; round?: number; fieldSize?: number
+  exit?: 'dropped' | 'removed'
+}
 export interface TournamentParticipant {
+  finish?: TournamentFinish
   accountId: string; username: string; checkedIn: boolean; dropped: boolean; eliminated: boolean
   removed: boolean; registrationBanned: boolean; removalReason?: string; tournamentCheckedInAt?: string; seed: number
   deck?: TournamentDeckSnapshot; waitlisted: boolean; waitlistPosition?: number; promotedAt?: string
@@ -858,7 +864,30 @@ export interface TournamentBracketMatch {
   playerBName: string; result?: string; sourceMatchIds: string[]
 }
 export interface TournamentBracketRound { number: number; matches: TournamentBracketMatch[] }
+export interface TournamentPairingPolicy {
+  swissPairingVersion: number
+  closedAfterRound?: number | null
+  relaxedRounds: Array<{ round: number; winGap: number }>
+}
+export interface SwissClosurePreview {
+  proof: string; version: number; plannedRounds: number; completedRounds: number
+  cutSize?: number | null; standings: TournamentStanding[]
+}
+export interface TournamentScheduleSuggestion {
+  tournamentVersion: number; registered: number; checkedIn: number; eligiblePlayers: number
+  suggestedSwissRounds?: number | null; maxSwissRounds?: number | null
+  promotedWaitlistedPlayers: number; remainingWaitlisted: number; droppedPlayers: number
+  blockers: string[]; warnings: string[]
+}
+export interface TournamentSupplement {
+  state: 'ready' | 'open' | 'closed'
+  minutes: number; vacancies: number; closesAt?: string | null; serverTime?: string | null
+  canJoin: boolean
+}
 export interface Tournament {
+  supplement?: TournamentSupplement
+  serverTime?: string
+  pairingPolicy?: TournamentPairingPolicy
   announcement?: string | null
   registrationOpensAt?: string | null; registrationClosesAt?: string | null
   id: string; code: string; name: string; organizerAccountId: string; organizerName: string; referees: TournamentStaff[]
@@ -908,19 +937,24 @@ export interface PublicTournamentRules {
   cutSize?: number; lateGraceMinutes: number; timeControl: RankedTimeControlConfig
 }
 export interface PublicTournamentDetail extends PublicTournamentSummary {
+  supplement?: TournamentSupplement
+  pairingPolicy?: TournamentPairingPolicy
   announcement?: string | null
   registrationOpensAt?: string | null; registrationClosesAt?: string | null
   description: string; registrationVisibility: 'public' | 'staff'; registrationOpen: boolean; rules: PublicTournamentRules
   intermissionMinutes: number; automationStatus: TournamentAutomationStatus; nextAutomaticActionAt?: string
-  participants: Array<{ name: string; status: string }>
+  participants: Array<{ name: string; status: string; finish?: TournamentFinish }>
   rounds: Array<{ number: number; stage: 'swiss' | 'elimination'; status: TournamentRoundStatus; startedAt?: string; matches: PublicTournamentMatch[]; standings: PublicTournamentStanding[] }>
   finalStandings: PublicTournamentStanding[]
 }
 export interface TournamentStartCheck {
+  projectedEligiblePlayers?: number; promotedWaitlistedPlayers?: number; suggestedSwissRounds?: number | null
+  maxSwissRounds?: number | null; remainingWaitlisted?: number; droppedPlayers?: number; registeredPlayers?: number
   canStart: boolean; blockers: string[]; warnings: string[]; eligiblePlayers: number; waitlistedPlayers: number; openJudgeCases: number
   tournamentVersion?: number; checkedInWaitlistedPlayers?: number; format?: Tournament['format']; swissRounds?: number | null; cutSize?: number | null
 }
 export interface TournamentCareerEntry {
+  finish?: TournamentFinish
   tournamentId: string; code: string; name: string; status: TournamentStatus; format: Tournament['format']; completedAt?: string
   finalRank?: number; wins: number; losses: number; draws: number; organized: boolean; refereed: boolean
 }
@@ -929,6 +963,7 @@ export interface TournamentCareer {
   items: TournamentCareerEntry[]; page: number; pageSize: number; total: number; totalPages: number
 }
 export interface TournamentCreateInput {
+  supplementMinutes?: number
   registrationOpensAt?: string | null; registrationClosesAt?: string | null
   name: string; format: Tournament['format']; visibility: Tournament['visibility']; maxPlayers: number; startAt?: string
   ruleset: string; description: string; deckVisibility: TournamentDeckVisibility; disasterMode: TournamentDisasterMode
@@ -2056,20 +2091,30 @@ export const tournamentEligibilityApi = {
 }
 
 export const tournamentApi = {
-  list: (query: { status?: string; search?: string; mine?: boolean } = {}) => {
+  list: (query: { status?: string; search?: string; mine?: boolean; finishId?: string } = {}) => {
     const params = new URLSearchParams()
     Object.entries(query).forEach(([key, value]) => { if (value !== undefined && value !== '') params.set(key, String(value)) })
     return platformRequest<TournamentList>(`/api/tournaments${params.size ? `?${params}` : ''}`)
   },
   get: (id: string) => platformRequest<Tournament>(`/api/tournaments/${encodeURIComponent(id)}`),
   getByCode: (code: string) => platformRequest<Tournament>(`/api/tournaments/code/${encodeURIComponent(code)}`),
-  scheduleSuggestion: (id: string) => platformRequest<{
-    registered: number; checkedIn: number; suggestedSwissRounds: number
-  }>(`/api/tournaments/${encodeURIComponent(id)}/schedule-suggestion`),
-  setSchedule: (id: string, expectedVersion: number, maxPlayers: number | null, swissRounds: number | null, reason: string) =>
+  scheduleSuggestion: (id: string) => platformRequest<TournamentScheduleSuggestion>(`/api/tournaments/${encodeURIComponent(id)}/schedule-suggestion`),
+  setSchedule: (id: string, expectedVersion: number, maxPlayers: number | null, swissRounds: number | null, reason: string, supplementMinutes?: number) =>
     platformRequest<Tournament>(`/api/tournaments/${encodeURIComponent(id)}/schedule`, {
       method: 'PUT',
-      body: JSON.stringify(commandBody('tournament-schedule', { expectedVersion, maxPlayers, swissRounds, reason })),
+      body: JSON.stringify(commandBody('tournament-schedule', { expectedVersion, maxPlayers, swissRounds, reason, supplementMinutes })),
+    }),
+  openSupplement: (id: string, expectedVersion: number, minutes: number, reason: string) =>
+    platformRequest<Tournament>(`/api/tournaments/${encodeURIComponent(id)}/supplement/open`, {
+      method: 'POST', body: JSON.stringify(commandBody('tournament-supplement-open', { expectedVersion, minutes, reason })),
+    }),
+  closeSupplement: (id: string, expectedVersion: number, reason: string) =>
+    platformRequest<Tournament>(`/api/tournaments/${encodeURIComponent(id)}/supplement/close`, {
+      method: 'POST', body: JSON.stringify(commandBody('tournament-supplement-close', { expectedVersion, reason })),
+    }),
+  joinSupplement: (id: string, expectedVersion: number, deckId: string, deckName: string, deckCode = '') =>
+    platformRequest<Tournament>(`/api/tournaments/${encodeURIComponent(id)}/supplement/join`, {
+      method: 'POST', body: JSON.stringify(commandBody('tournament-supplement-join', { expectedVersion, deckId, deckName, deckCode })),
     }),
   setVisibility: (id: string, expectedVersion: number, visibility: Tournament['visibility'], registrationVisibility: Tournament['registrationVisibility'], reason: string) => platformRequest<Tournament>(`/api/tournaments/${encodeURIComponent(id)}/visibility`, {
     method: 'PUT', body: JSON.stringify(commandBody('tournament-visibility', { expectedVersion, visibility, registrationVisibility, reason })),
@@ -2145,7 +2190,10 @@ export const tournamentApi = {
     method: 'POST', body: JSON.stringify(commandBody('tournament-round', { expectedVersion, reason })),
   }),
   checkIn: (id: string, roundNumber: number, expectedVersion: number, accountId: string | undefined, ready: boolean) => platformRequest<Tournament>(`/api/tournaments/${encodeURIComponent(id)}/rounds/${roundNumber}/check-in`, {
-    method: 'POST', body: JSON.stringify(commandBody('tournament-check-in', { expectedVersion, accountId, ready })),
+    method: 'POST', body: JSON.stringify(commandBody('tournament-check-in', {
+      expectedVersion, accountId, ready,
+      idempotencyKey: accountId ? undefined : `arrive-${id}-${roundNumber}-${expectedVersion}-${Number(ready)}`,
+    })),
   }),
   startRound: (id: string, roundNumber: number, expectedVersion: number, reason: string) => platformRequest<Tournament>(`/api/tournaments/${encodeURIComponent(id)}/rounds/${roundNumber}/start`, {
     method: 'POST', body: JSON.stringify(commandBody('tournament-round-start', { expectedVersion, reason })),
@@ -2180,6 +2228,14 @@ export const tournamentApi = {
   linkMatch: (id: string, matchId: string, expectedVersion: number, recordedMatchId: string, reason: string) => platformRequest<Tournament>(`/api/tournaments/${encodeURIComponent(id)}/matches/${encodeURIComponent(matchId)}/reference`, {
     method: 'PUT', body: JSON.stringify(commandBody('tournament-reference', { expectedVersion, recordedMatchId, reason })),
   }),
+  previewSwissClosure: (id: string, expectedVersion: number, reason: string) =>
+    platformRequest<SwissClosurePreview>(`/api/tournaments/${encodeURIComponent(id)}/swiss-closure/preview`, {
+      method: 'POST', body: JSON.stringify({ expectedVersion, reason }),
+    }),
+  closeSwiss: (id: string, expectedVersion: number, reason: string, proof: string) =>
+    platformRequest<Tournament>(`/api/tournaments/${encodeURIComponent(id)}/swiss-closure`, {
+      method: 'POST', body: JSON.stringify({ expectedVersion, reason, proof, idempotencyKey: `swiss-close-${proof}` }),
+    }),
   complete: (id: string, expectedVersion: number, reason: string) => platformRequest<Tournament>(`/api/tournaments/${encodeURIComponent(id)}/complete`, {
     method: 'POST', body: JSON.stringify(commandBody('tournament-complete', { expectedVersion, reason })),
   }),

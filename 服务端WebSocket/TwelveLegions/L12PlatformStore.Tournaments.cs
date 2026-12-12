@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace TwelveLegions.Server;
 
@@ -43,7 +44,8 @@ public sealed record L12TournamentParticipantView(
     L12TournamentDeckSnapshotView? Deck,
     bool Waitlisted,
     int? WaitlistPosition,
-    DateTimeOffset? PromotedAt);
+    DateTimeOffset? PromotedAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] L12TournamentFinishView? Finish = null);
 
 public sealed record L12TournamentCountsView(
     int Registered,
@@ -222,6 +224,12 @@ public sealed record L12TournamentView(
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public L12TournamentKeyNotice? KeyNotice { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public L12SwissPairingPolicyView? PairingPolicy { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? ServerTime { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public L12TournamentSupplementView? Supplement { get; init; }
 }
 
 public sealed record L12TournamentListView(long PlatformVersion, IReadOnlyList<L12TournamentView> Items);
@@ -248,7 +256,8 @@ public sealed record L12TournamentCreatePayload(
     int LateGraceMinutes = 5,
     L12RankedTimeControlConfig? TimeControl = null,
     string OperationMode = "managed",
-    int IntermissionMinutes = 3, DateTimeOffset? RegistrationOpensAt = null, DateTimeOffset? RegistrationClosesAt = null);
+    int IntermissionMinutes = 3, DateTimeOffset? RegistrationOpensAt = null, DateTimeOffset? RegistrationClosesAt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? SupplementMinutes = null);
 
 public sealed record L12TournamentRegistrationPayload(string? DeckName = null, string? DeckCode = null);
 public sealed record L12TournamentPreCheckInPayload(string DeckName, string DeckCode, string? DeckId = null);
@@ -270,7 +279,8 @@ public sealed record L12TournamentCancelPayload(string Reason);
 public sealed record L12TournamentMatchPausePayload(bool Paused, string Reason);
 public sealed record L12TournamentAuthorityConclusionPayload(string Decision, string Reason);
 // 赛前调整：只带要改的两项，null 表示保持原值。
-public sealed record L12TournamentSchedulePayload(int? MaxPlayers, int? SwissRounds);
+public sealed record L12TournamentSchedulePayload(int? MaxPlayers, int? SwissRounds,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? SupplementMinutes = null);
 public sealed record L12TournamentJudgeCaseCreatePayload(string MatchId, string Category, string Urgency,
     string Message);
 public sealed record L12TournamentJudgeCaseAssignPayload(string CaseId, string AssigneeAccountId, string Reason);
@@ -352,7 +362,9 @@ public sealed class L12TournamentVersionConflictException : InvalidOperationExce
 
 public sealed class L12TournamentPairingException : InvalidOperationException
 {
-    public L12TournamentPairingException(string message) : base(message) { }
+    public bool NoMatching { get; }
+    public L12TournamentPairingException(string message, bool noMatching = false) : base(message)
+        => NoMatching = noMatching;
 }
 
 public sealed record L12TournamentRoomPlayer(
@@ -426,6 +438,8 @@ public sealed partial class L12PlatformStore
         public DateTimeOffset? TournamentCheckedInAt { get; set; }
         public int Seed { get; set; }
         public TournamentDeckSnapshotRow Deck { get; set; } = new();
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool MissedCheckIn { get; set; }
         public bool Waitlisted { get; set; }
         public int? WaitlistPosition { get; set; }
         public DateTimeOffset? PromotedAt { get; set; }
@@ -576,6 +590,10 @@ public sealed partial class L12PlatformStore
         public DateTimeOffset? StandingsCapturedAt { get; set; }
         public List<TournamentStandingRow> Standings { get; set; } = [];
         public string? PairingFailure { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? PairingWinGap { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? PairingReason { get; set; }
         public List<TournamentMatchRow> Matches { get; set; } = [];
     }
 
@@ -604,6 +622,19 @@ public sealed partial class L12PlatformStore
         public L12RankedTimeControlConfig? TimeControl { get; set; }
         public bool UsesLegacyRoundClock { get; set; }
         public int SwissRounds { get; set; } = 1;
+        // Absent for legacy events. These fields are private to the stored row.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? SwissTieVersion { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? SwissTieSeed { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? SwissPairingVersion { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? SupplementMinutes { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public SupplementWindow? Supplement { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public SwissClosureRow? SwissClosure { get; set; }
         public int? CutSize { get; set; }
         public string RegistrationVisibility { get; set; } = "public";
         public int LateGraceMinutes { get; set; } = 5;
@@ -632,7 +663,7 @@ public sealed partial class L12PlatformStore
     }
 
     public L12TournamentListView Tournaments(L12AccountView viewer, string? status = null, string? search = null,
-        bool mine = false)
+        bool mine = false, string? finishId = null)
     {
         lock (_gate)
         {
@@ -652,7 +683,8 @@ public sealed partial class L12PlatformStore
                 || row.Participants.Any(item => item.AccountId == viewer.Id));
             var rows = query.OrderByDescending(row => row.UpdatedAt).ToArray();
             PreflightOnlineDeckProjection(rows.SelectMany(row => VisibleTournamentDeckPayloads(row, viewer)));
-            return new L12TournamentListView(Version, rows.Select(row => ToView(row, viewer, includeAnnouncement: false)).ToArray());
+            return new L12TournamentListView(Version, rows.Select(row => ToView(row, viewer,
+                includeAnnouncement: false, includeFinish: row.Id == finishId)).ToArray());
         }
     }
 
@@ -668,7 +700,7 @@ public sealed partial class L12PlatformStore
                 && !CanGloballyAccessTournaments(viewer)
                 && !IsConfiguredStaff(row, viewer.Id)
                 && !row.Participants.Any(item => item.AccountId == viewer.Id)) return null;
-            return ToView(row, viewer);
+            return ToView(row, viewer, includeFinish: true);
         }
     }
 
@@ -682,7 +714,7 @@ public sealed partial class L12PlatformStore
             var row = _data.Tournaments.FirstOrDefault(item =>
                 string.Equals(item.Code, normalized, StringComparison.OrdinalIgnoreCase));
             // code 可见赛事不进入公开列表；持有稳定分享码本身即是读取详情与报名入口。
-            return row is null ? null : ToView(row, viewer);
+            return row is null ? null : ToView(row, viewer, includeFinish: true);
         }
     }
 
@@ -726,7 +758,7 @@ public sealed partial class L12PlatformStore
                 throw new L12TournamentScopeException("仅赛事主办者或全局赛事管理员可调整赛程");
             if (row.Status != "registration" || row.Rounds.Count != 0)
                 throw new L12TournamentVersionConflictException("赛事已开始，人数与轮数不可再调整");
-            var registered = row.Participants.Count(item => !item.Removed && !item.Dropped);
+            var registered = row.Participants.Count(item => !item.Removed && !item.Dropped && !item.Waitlisted);
             var maxPlayers = payload.MaxPlayers ?? row.MaxPlayers;
             if (maxPlayers is < 2 or > 256) throw new ArgumentException("赛事人数必须为 2–256");
             if (maxPlayers < registered)
@@ -739,10 +771,15 @@ public sealed partial class L12PlatformStore
             else if (swissRounds is < 1 or > 20) throw new ArgumentException("瑞士轮数必须为 1–20");
             if (row.CutSize is { } cut && cut > maxPlayers)
                 throw new ArgumentException("cut 人数不能超过人数上限");
-            if (row.MaxPlayers == maxPlayers && row.SwissRounds == swissRounds) return ToView(row, actor);
+            var duration = ValidateSupplementMinutes(row, payload.SupplementMinutes ?? row.SupplementMinutes);
+            if (row.Supplement is not null && (maxPlayers != row.MaxPlayers || duration != row.SupplementMinutes))
+                throw new L12TournamentVersionConflictException("签到结束后不可再改名额或补录时长");
+            if (row.MaxPlayers == maxPlayers && row.SwissRounds == swissRounds && duration == row.SupplementMinutes)
+                return ToView(row, actor);
             return Mutate(actor, row, "schedule-set", tournamentId, context, apply, working =>
             {
                 working.MaxPlayers = maxPlayers;
+                working.SupplementMinutes = duration;
                 if (working.Format != "single") working.SwissRounds = swissRounds;
             });
         }
@@ -768,8 +805,15 @@ public sealed partial class L12PlatformStore
             if (operationMode == "automated")
                 EnsurePermission(actor, L12Permission.TournamentsManage);
             var row = NewTournament(actor, payload with { OperationMode = operationMode });
+            row.SupplementMinutes = ValidateSupplementMinutes(row, payload.SupplementMinutes);
             InitializeTournamentReputationPolicy(row, actor.Id, context.CorrelationId);
             if (!apply) return ToView(row, actor);
+            // NewTournament is shared with legacy import. Only new persisted events opt in.
+            if (row.Format is "swiss" or "swiss-cut")
+            {
+                row.SwissTieVersion = L12SwissTieBreaker.Version;
+                row.SwissPairingVersion = 1;
+            }
             _data.Tournaments.Add(row);
             AddAdminAudit(actor, "tournament", "create", row.Id, null, row.Code, row.Name, context);
             Save();
@@ -840,8 +884,9 @@ public sealed partial class L12PlatformStore
             if (row.ReputationRuleVersion == TournamentReputationRuleVersion
                 && ProjectTournamentReputation(AccountById(actor.Id)?.TournamentReputation, registrationNow).Score < 60)
                 throw new L12TournamentScopeException("你的赛事信誉暂不满足新报名条件；恢复至60后可报名");
-            var waitlisted = row.Participants.Count(item => !item.Dropped && !item.Removed && !item.Waitlisted)
-                >= row.MaxPlayers;
+            if (row.Supplement is not null ||
+                row.Participants.Count(item => !item.Dropped && !item.Removed && !item.Waitlisted) >= row.MaxPlayers)
+                throw new L12TournamentVersionConflictException("赛事名额已满或报名已结束");
             return Mutate(actor, row, "register", actor.Id, context, apply, working =>
             {
                 var existing = working.Participants.FirstOrDefault(item => item.AccountId == actor.Id);
@@ -855,16 +900,14 @@ public sealed partial class L12PlatformStore
                     existing.CheckedIn = false;
                     existing.TournamentCheckedInAt = null;
                     existing.Deck = new TournamentDeckSnapshotRow();
-                    existing.Waitlisted = waitlisted;
-                    existing.WaitlistPosition = waitlisted ? NextWaitlistPosition(working) : null;
+                    existing.Waitlisted = false;
+                    existing.WaitlistPosition = null;
                     existing.PromotedAt = null;
                     return;
                 }
                 working.Participants.Add(new TournamentParticipantRow
                 {
                     AccountId = actor.Id, Seed = working.Participants.Count + 1,
-                    Waitlisted = waitlisted,
-                    WaitlistPosition = waitlisted ? NextWaitlistPosition(working) : null,
                 });
             });
         }
@@ -881,7 +924,7 @@ public sealed partial class L12PlatformStore
             var participant = row.Participants.FirstOrDefault(item => item.AccountId == actor.Id)
                 ?? throw new KeyNotFoundException("尚未报名该赛事");
             if (participant.Removed) throw new L12TournamentScopeException("已被移出赛事，不能修改报名");
-            if (row.ReputationRuleVersion == TournamentReputationRuleVersion && participant.Dropped)
+            if (row.Supplement is not null || participant.Waitlisted || participant.Dropped)
                 throw new L12TournamentScopeException("已退出的报名不能通过修改入口恢复名额");
             if (participant.TournamentCheckedInAt is not null)
                 throw new L12TournamentVersionConflictException("赛前签到已锁牌，不能通过报名入口换牌");
@@ -904,7 +947,9 @@ public sealed partial class L12PlatformStore
             if (row.Status != "registration") throw new L12TournamentVersionConflictException("赛事已停止赛前签到");
             var participant = row.Participants.FirstOrDefault(item => item.AccountId == actor.Id)
                 ?? throw new KeyNotFoundException("尚未报名该赛事");
-            if (participant.Removed || participant.Dropped)
+            if (row.Supplement is not null)
+                throw new L12TournamentVersionConflictException("赛前签到已结束");
+            if (participant.Removed || participant.Dropped || participant.Waitlisted)
                 throw new L12TournamentScopeException("当前报名资格不可签到");
 
             if (participant.TournamentCheckedInAt is not null)
@@ -948,7 +993,6 @@ public sealed partial class L12PlatformStore
                 participant.Dropped = true;
                 participant.AutomaticDropMatchId = null;
                 participant.CheckedIn = false;
-                if (working.Status == "registration") PromoteNextWaitlisted(working);
             });
         }
     }
@@ -1017,7 +1061,6 @@ public sealed partial class L12PlatformStore
                     }
                     FinalizeRoundIfComplete(working, round);
                 }
-                if (working.Status == "registration") PromoteNextWaitlisted(working);
             });
         }
     }
@@ -1153,6 +1196,9 @@ public sealed partial class L12PlatformStore
         }
     }
 
+    internal static bool IsTournamentGraceOpen(DateTimeOffset? deadline, DateTimeOffset now)
+        => deadline is { } until && now < until;
+
     public L12TournamentView CheckInTournament(L12AccountView actor, string tournamentId, int roundNumber,
         L12TournamentCheckInPayload payload, long expectedVersion, L12AdminAuditContext context, bool apply)
     {
@@ -1162,15 +1208,21 @@ public sealed partial class L12PlatformStore
             var accountId = string.IsNullOrWhiteSpace(payload.AccountId) ? actor.Id : payload.AccountId.Trim();
             if (accountId != actor.Id) RequireStaff(actor, row, L12Permission.TournamentsManage);
             var round = RequireRound(row, roundNumber);
-            if (round.Status is not ("checkin" or "running"))
+            if (row.Status != "running" || round.Status is not ("checkin" or "running"))
                 throw new L12TournamentVersionConflictException("当前轮次不接受签到");
-            if (!round.Matches.Any(match => match.PlayerAAccountId == accountId || match.PlayerBAccountId == accountId))
-                throw new KeyNotFoundException("账号不在当前轮次配对中");
-            var currentMatch = round.Matches.First(match => match.PlayerAAccountId == accountId
-                || match.PlayerBAccountId == accountId);
-            if (round.Status == "running" && (currentMatch.Status != "waiting"
-                    || currentMatch.GraceDeadline is not { } grace || grace < DateTimeOffset.UtcNow))
+            var currentMatch = round.Matches.FirstOrDefault(m => m.PlayerAAccountId == accountId
+                || m.PlayerBAccountId == accountId) ?? throw new KeyNotFoundException("账号不在当前轮次配对中");
+            if (!row.Participants.Any(p => p.AccountId == accountId && !p.Dropped && !p.Removed
+                    && !p.Waitlisted && !p.Eliminated))
+                throw new L12TournamentScopeException("当前报名状态不能签到");
+            if (round.Paused || currentMatch.Paused || currentMatch.PlayerBAccountId is null
+                || currentMatch.Status != "waiting")
+                throw new L12TournamentVersionConflictException("当前桌次不接受签到");
+            var now = DateTimeOffset.UtcNow;
+            if (round.Status == "running" && !IsTournamentGraceOpen(currentMatch.GraceDeadline, now))
                 throw new L12TournamentVersionConflictException("迟到宽限期已结束");
+            if ((currentMatch.PlayerAAccountId == accountId ? currentMatch.ReadyA : currentMatch.ReadyB) == payload.Ready)
+                return ToView(row, actor);
             return Mutate(actor, row, "check-in", accountId, context, apply, working =>
             {
                 var workingRound = RequireRound(working, roundNumber);
@@ -1183,9 +1235,12 @@ public sealed partial class L12PlatformStore
                 if (workingRound.Status == "running" && match.Status == "waiting"
                     && match.ReadyA && match.ReadyB)
                 {
-                    var now = DateTimeOffset.UtcNow;
                     match.Status = "running";
+                    match.GraceDeadline = null;
                     match.StartedAt = now;
+                    if (working.OperationMode == "automated")
+                        working.NextAutomaticActionAt = workingRound.Matches.Where(m => m.Status == "waiting")
+                            .Select(m => m.GraceDeadline).Min();
                     match.Deadline = working.UsesLegacyRoundClock
                         ? now.AddMinutes(working.RoundMinutes + match.TimeExtensionMinutes) : null;
                     match.Events.Add(NewMatchEvent("late-table-start", null, null, actor.Id,
@@ -1704,13 +1759,21 @@ public sealed partial class L12PlatformStore
         }
     }
 
+    // Called only for a successful registration -> running transition, inside the
+    // save transaction. Planning, previews, hydration and later rounds never draw.
+    private static void FreezeSwissTieSeed(TournamentRow row)
+    {
+        if (row.SwissTieVersion == L12SwissTieBreaker.Version && row.SwissTieSeed is null)
+            row.SwissTieSeed = Convert.ToHexString(RandomNumberGenerator.GetBytes(L12SwissTieBreaker.SeedBytes));
+    }
+
     private L12TournamentView Mutate(L12AccountView actor, TournamentRow row, string action, string target,
         L12AdminAuditContext context, bool apply, Action<TournamentRow> mutation)
     {
         if (apply && _adminTransactionDepth == 0)
             return ExecuteAdminTransaction(() => Mutate(actor, row, action, target, context, true, mutation));
         using var deployment = apply ? EnterDeploymentMutation(action is
-            "start" or "round-create" or "round-start" or "rematch" or "check-in") : null;
+            "start" or "round-create" or "round-start" or "rematch" or "check-in" or "swiss-close" or "supplement-join" or "supplement-open") : null;
         // 先在副本上完成全部校验与编排。配对等操作抛错时，
         // 不得在内存中留下半完成状态，即使 Save 尚未执行也一样。
         var working = CloneTournament(row);
@@ -1721,6 +1784,7 @@ public sealed partial class L12PlatformStore
         if (!apply) return ToView(working, actor);
         var index = _data.Tournaments.FindIndex(item => item.Id == row.Id);
         if (index < 0) throw new KeyNotFoundException("赛事不存在");
+        if (action == "start") FreezeSwissTieSeed(working);
         ApplyTournamentReputationTransition(actor, row, working, action, target, context, working.UpdatedAt);
         _data.Tournaments[index] = working;
         AddAdminAudit(actor, "tournament", action, target, (working.Version - 1).ToString(),
@@ -1738,7 +1802,7 @@ public sealed partial class L12PlatformStore
             "postpone" when before.StartAt != after.StartAt => "postpone",
             "cancel" when before.Status != "canceled" && after.Status == "canceled" => "cancel",
             "start" when before.Status != "running" && after.Status == "running" => "pairings",
-            "round-create" when after.Rounds.Count > before.Rounds.Count => "pairings",
+            "round-create" or "swiss-close" when after.Rounds.Count > before.Rounds.Count => "pairings",
             _ => null,
         };
         if (kind is null) return null;
@@ -1900,100 +1964,6 @@ public sealed partial class L12PlatformStore
             result.Add(round);
         }
         return result;
-    }
-
-    private TournamentRoundRow CreateSwissRound(TournamentRow tournament, int number)
-    {
-        var active = tournament.Participants.Where(item => !item.Dropped && !item.Removed && !item.Waitlisted
-                && item.TournamentCheckedInAt is not null && !item.Eliminated)
-            .OrderBy(item => item.Seed).ThenBy(item => item.AccountId, StringComparer.Ordinal).ToArray();
-        if (active.Length < 2) throw new ArgumentException("至少需要两名未退赛选手");
-        var standings = number == 1
-            ? active.Select((item, index) => new TournamentStandingRow
-            {
-                RoundNumber = 0, Rank = index + 1, AccountId = item.AccountId, Seed = item.Seed,
-            }).ToList()
-            : ComputeStandings(tournament, number - 1);
-        var standingByAccount = standings.ToDictionary(item => item.AccountId, StringComparer.Ordinal);
-        var ordered = active.OrderBy(item => standingByAccount[item.AccountId].Rank).ToArray();
-        var previousPairs = tournament.Rounds.Where(round => round.Stage == "swiss")
-            .SelectMany(round => round.Matches)
-            .Where(match => match.PlayerBAccountId is not null)
-            .Select(match => TournamentPairKey(match.PlayerAAccountId, match.PlayerBAccountId!))
-            .ToHashSet(StringComparer.Ordinal);
-
-        TournamentParticipantRow? bye = null;
-        List<(TournamentParticipantRow A, TournamentParticipantRow B)>? pairs = null;
-        if (ordered.Length % 2 == 0)
-        {
-            if (!TryBuildSwissPairs(ordered, standingByAccount, previousPairs, out pairs))
-                throw new L12TournamentPairingException("无法生成不重复交手的完整配对；本轮未创建");
-        }
-        else
-        {
-            var priorByes = tournament.Rounds.Where(round => round.Stage == "swiss")
-                .SelectMany(round => round.Matches)
-                .Where(match => match.PlayerBAccountId is null && match.Result == "bye")
-                .Select(match => match.PlayerAAccountId).ToHashSet(StringComparer.Ordinal);
-            var byeCandidates = ordered.OrderBy(item => priorByes.Contains(item.AccountId) ? 1 : 0)
-                .ThenByDescending(item => standingByAccount[item.AccountId].Rank).ToArray();
-            foreach (var candidate in byeCandidates)
-            {
-                var remaining = ordered.Where(item => item.AccountId != candidate.AccountId).ToArray();
-                if (!TryBuildSwissPairs(remaining, standingByAccount, previousPairs, out var attempt)) continue;
-                bye = candidate;
-                pairs = attempt;
-                break;
-            }
-            if (pairs is null)
-                throw new L12TournamentPairingException("无法生成不重复交手的完整配对；本轮未创建");
-        }
-
-        var round = new TournamentRoundRow { Number = number, Stage = "swiss" };
-        foreach (var pair in pairs!)
-            round.Matches.Add(NewTournamentMatch(tournament, pair.A, pair.B, round.Matches.Count + 1, []));
-        if (bye is not null)
-        {
-            var byeMatch = NewTournamentMatch(tournament, bye, null, round.Matches.Count + 1, []);
-            byeMatch.Events.Add(NewMatchEvent("bye", "bye", null, "system", "按最低排名且优先无轮空记录的确定性规则轮空"));
-            round.Matches.Add(byeMatch);
-        }
-        return round;
-    }
-
-    private static bool TryBuildSwissPairs(IReadOnlyList<TournamentParticipantRow> participants,
-        IReadOnlyDictionary<string, TournamentStandingRow> standings, IReadOnlySet<string> previousPairs,
-        out List<(TournamentParticipantRow A, TournamentParticipantRow B)> pairs)
-    {
-        var builtPairs = new List<(TournamentParticipantRow A, TournamentParticipantRow B)>();
-        bool Search(List<TournamentParticipantRow> remaining)
-        {
-            if (remaining.Count == 0) return true;
-            var first = remaining[0];
-            var firstStanding = standings[first.AccountId];
-            var candidates = remaining.Skip(1)
-                .Where(candidate => Math.Abs(firstStanding.Wins - standings[candidate.AccountId].Wins) <= 1
-                    && !previousPairs.Contains(TournamentPairKey(first.AccountId, candidate.AccountId)))
-                .OrderBy(candidate => standings[candidate.AccountId].Wins == firstStanding.Wins ? 0 : 1)
-                .ThenByDescending(candidate => standings[candidate.AccountId].Wins < firstStanding.Wins
-                    ? standings[candidate.AccountId].OpponentScore : int.MinValue)
-                .ThenBy(candidate => standings[candidate.AccountId].Rank)
-                .ThenBy(candidate => candidate.Seed)
-                .ToArray();
-            foreach (var opponent in candidates)
-            {
-                builtPairs.Add((first, opponent));
-                var next = remaining.Where(item => item.AccountId != first.AccountId
-                    && item.AccountId != opponent.AccountId).ToList();
-                if (Search(next)) return true;
-                builtPairs.RemoveAt(builtPairs.Count - 1);
-            }
-            return false;
-        }
-
-        var success = Search(participants.OrderBy(item => standings[item.AccountId].Rank).ToList());
-        pairs = builtPairs;
-        return success;
     }
 
     private TournamentRoundRow CreateInitialEliminationRound(TournamentRow tournament,
@@ -2205,8 +2175,6 @@ public sealed partial class L12PlatformStore
             _ => null,
         };
 
-    private static string TournamentPairKey(string first, string second)
-        => string.CompareOrdinal(first, second) < 0 ? $"{first}|{second}" : $"{second}|{first}";
 
     private NormalizedDeckPayload ReadTournamentDeckPayload(TournamentDeckSnapshotRow deck)
         => ReadExportDeckPayload(_data, deck.MasterId, deck.PayloadHash,
@@ -2231,9 +2199,12 @@ public sealed partial class L12PlatformStore
         => (opensAt is null || now >= opensAt) && (closesAt is null || now < closesAt);
 
     private static bool IsRegistrationAvailable(TournamentRow row, DateTimeOffset now)
-        => row.Status == "registration" && row.RegistrationOpen
+        => row.Status == "registration" && row.RegistrationOpen && row.Supplement is null
+            && row.Participants.Count(p => !p.Removed && !p.Dropped && !p.Waitlisted) < row.MaxPlayers
             && IsRegistrationWindowOpen(row.RegistrationOpensAt, row.RegistrationClosesAt, now);
-    private L12TournamentView ToView(TournamentRow row, L12AccountView viewer, bool includeAnnouncement = true)
+    private L12TournamentView ToView(TournamentRow row, L12AccountView viewer, bool includeAnnouncement = true,
+        // Command replies are persisted for idempotency. Only explicit reads request derived results.
+        bool includeFinish = false)
     {
         var organizer = _data.Accounts.FirstOrDefault(item => item.Id == row.OrganizerAccountId);
         var staff = row.RefereeAccountIds.Select(AccountById).Where(item => item is not null)
@@ -2246,6 +2217,8 @@ public sealed partial class L12PlatformStore
             ? row.Participants.Where(item => item.AccountId == viewer.Id)
             : row.Participants.AsEnumerable();
         visibleParticipantRows = visibleParticipantRows.ToArray();
+        var finishes = includeFinish
+            ? TournamentFinishes(row, participantIdentitiesRestricted ? viewer.Id : null) : null;
         PreflightOnlineDeckProjection(VisibleTournamentDeckPayloads(row, viewer));
         var participants = visibleParticipantRows.Select(item =>
         {
@@ -2267,7 +2240,7 @@ public sealed partial class L12PlatformStore
                 canViewParticipantModeration && banned,
                 canViewParticipantModeration ? item.RemovalReason : null,
                 item.TournamentCheckedInAt, item.Seed, deck, item.Waitlisted,
-                item.WaitlistPosition, item.PromotedAt);
+                item.WaitlistPosition, item.PromotedAt, finishes?.GetValueOrDefault(item.AccountId));
         }).ToArray();
         var bracket = row.Rounds.Where(round => round.Stage == "elimination")
             .Select((round, index) => new L12TournamentBracketRoundView(index + 1,
@@ -2330,7 +2303,16 @@ public sealed partial class L12PlatformStore
                 .Where(item => configuredStaff || JudgeCaseIncludesViewer(row, item, viewer.Id))
                 .Select(item => ToJudgeCaseView(row, item, viewer, configuredStaff)).ToArray(),
             row.OperationMode, row.IntermissionMinutes, row.AutomationStatus,
-            row.NextAutomaticActionAt, row.AutomationAttentionReason, row.RegistrationOpensAt, row.RegistrationClosesAt, includeAnnouncement ? row.Announcement ?? string.Empty : string.Empty);
+            row.NextAutomaticActionAt, row.AutomationAttentionReason, row.RegistrationOpensAt, row.RegistrationClosesAt, includeAnnouncement ? row.Announcement ?? string.Empty : string.Empty)
+        {
+            Supplement = includeFinish || !includeAnnouncement ? SupplementView(row, viewer) : null,
+            PairingPolicy = includeFinish ? SwissPairingPolicy(row) : null,
+            ServerTime = includeFinish && row.Status == "running"
+                && row.Rounds.LastOrDefault() is { Status: "running" } live
+                && live.Matches.Any(m => m.Status == "waiting" && m.GraceDeadline is not null
+                    && (m.PlayerAAccountId == viewer.Id || m.PlayerBAccountId == viewer.Id))
+                ? DateTimeOffset.UtcNow : null,
+        };
     }
 
     private L12TournamentOrganizerTransferView ToOrganizerTransferView(TournamentOrganizerTransferRow row)
@@ -2708,8 +2690,10 @@ public sealed partial class L12PlatformStore
             throw new ArgumentException("赛果决定无效");
         if (round.Stage == "elimination" && normalized == "draw")
             throw new ArgumentException("淘汰赛不允许平局赛果");
-        if (kind == "no-show")
+        if (kind == "no-show" || normalized is "no-show-a" or "no-show-b")
         {
+            if (round.Paused || match.Paused)
+                throw new L12TournamentVersionConflictException("暂停期间不能按未到场判负");
             if (match.GraceDeadline is null || match.GraceDeadline > DateTimeOffset.UtcNow)
                 throw new L12TournamentVersionConflictException("迟到宽限期尚未结束，不能判负");
             if (normalized == "no-show-a" && match.ReadyA || normalized == "no-show-b" && match.ReadyB)

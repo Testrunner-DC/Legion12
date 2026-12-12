@@ -74,10 +74,10 @@ const participant=(extra={})=>({accountId:account.id,username:account.username,c
 const opponent={accountId:'qa-opponent',username:'对手玩家',checkedIn:true,dropped:false,eliminated:false,removed:false,registrationBanned:false,seed:1,waitlisted:false,deck:{name:'对手牌组',hash:'opponent-hash',submittedAt:'2026-10-22T01:00:00Z',lockedAt:'2026-10-22T01:00:00Z',masterId:'S01-M02',cardIds:[],moraleIds:[],specialIds:[]}}
 const counts=()=>({registered:state.participants.filter(item=>!item.waitlisted).length,pendingCheckIn:state.participants.filter(item=>!item.waitlisted&&!item.deck).length,checkedIn:state.participants.filter(item=>Boolean(item.deck)).length,active:state.participants.filter(item=>!item.waitlisted&&!item.dropped&&!item.removed).length,waitlisted:state.participants.filter(item=>item.waitlisted).length,dropped:state.participants.filter(item=>item.dropped).length,removed:state.participants.filter(item=>item.removed).length,registrationBanned:state.participants.filter(item=>item.registrationBanned).length})
 let state={
- id:'qa-tournament',code:'QA-MOBILE',name:'移动端参赛操作验收赛',organizerAccountId:'qa-organizer',organizerName:'验收主办者',referees:[],status:'registration',phase:'pre-check-in',format:'swiss',visibility:'public',registrationVisibility:'public',registrationOpen:true,maxPlayers:scenario==='waitlist'?1:8,startAt:'2026-10-22T08:00:00Z',description:'合成状态仅验证普通参赛者的真实页面触控与状态回读。',
+ id:'qa-tournament',code:'QA-MOBILE',name:'移动端参赛操作验收赛',organizerAccountId:'qa-organizer',organizerName:'验收主办者',referees:[],status:'registration',phase:'pre-check-in',format:'swiss',visibility:'public',registrationVisibility:'public',registrationOpen:true,maxPlayers:scenario==='supplement'?2:8,startAt:'2026-10-22T08:00:00Z',description:'合成状态仅验证普通参赛者的真实页面触控与状态回读。',
  rules:{ruleset:'2026-current',disasterMode:'all',banList:'',disasterCardIds:[],cardRestrictions:[],deckVisibility:'after',ruleContentHash:'rule-content',hash:'rules-hash',capturedAt:'2026-10-22T00:00:00Z'},
  timeControl:{totalTimeSeconds:1500,operationTimeSeconds:240,reconnectGraceSeconds:240,disasterDecisionSeconds:60,mulliganDecisionSeconds:60},roundMinutes:50,checkInMinutes:10,lateGraceMinutes:5,usesLegacyRoundClock:false,
- participants:scenario==='waitlist'?[opponent]:[],rounds:[],version:1,legacyImported:false,createdAt:'2026-10-22T00:00:00Z',updatedAt:'2026-10-22T00:00:00Z',swissRounds:3,cutSize:null,finalSwissStandings:[],eliminationBracket:[],postponements:[],judgeCases:[],organizerTransferHistory:[]
+ participants:scenario==='supplement'?[opponent,participant({accountId:'qa-missing',username:'未签到玩家'})]:[],rounds:[],version:1,legacyImported:false,createdAt:'2026-10-22T00:00:00Z',updatedAt:'2026-10-22T00:00:00Z',swissRounds:3,cutSize:null,finalSwissStandings:[],eliminationBracket:[],postponements:[],judgeCases:[],organizerTransferHistory:[]
 }
 state.counts=counts()
 const reply=()=>structuredClone(state)
@@ -89,8 +89,23 @@ platform.tournamentApi.register=async(id,version)=>{
  requireMutation(id,version)
  requireFixture(state.status==='registration'&&!state.participants.some(item=>item.accountId===account.id),'registration eligibility')
  calls.push({action:'register',id,version})
- const waitlisted=scenario==='waitlist'
- state.participants.push(participant(waitlisted?{waitlisted:true,waitlistPosition:1}:{}))
+ requireFixture(state.registrationOpen && state.counts.registered < state.maxPlayers, 'ordinary capacity')
+ state.participants.push(participant())
+ return advance()
+}
+function openSupplement(){
+ requireFixture(state.counts.registered===state.maxPlayers, 'full before deadline')
+ state.participants=state.participants.filter(item=>item.accountId!=='qa-missing')
+ state.registrationOpen=false
+ state.supplement={state:'open',minutes:0,vacancies:1,canJoin:true}
+ advance();window.dispatchEvent(new Event('l12-resource-tournaments'))
+}
+platform.tournamentApi.joinSupplement=async(id,version,deckId,deckName,deckCode)=>{
+ requireMutation(id,version)
+ requireFixture(state.supplement.canJoin&&deckId==='deck-mobile'&&deckName==='移动秩序牌组'&&deckCode==='','supplement deck identity')
+ calls.push({action:'joinSupplement',id,version,deckName,deckCode,deckId})
+ state.participants.push(participant({deck:{name:deckName,hash:'qa-deck-hash',lockedAt:new Date().toISOString()},tournamentCheckedInAt:new Date().toISOString()}))
+ state.supplement={state:'closed',minutes:0,vacancies:0,canJoin:false}
  return advance()
 }
 platform.tournamentApi.drop=async(id,version)=>{
@@ -155,7 +170,7 @@ const router=createRouter({history:createMemoryHistory(),routes:[
 ]})
 await router.push('/battle/tournaments/QA-MOBILE')
 await router.isReady()
-window.__tournamentQa={calls,router,snapshot:()=>structuredClone(state),scenario,organizerOpensCheckin,organizerStartsRound}
+window.__tournamentQa={calls,router,openSupplement,snapshot:()=>structuredClone(state),scenario,organizerOpensCheckin,organizerStartsRound}
 createApp({render:()=>h(SiteShell,{},()=>h(RouterView))}).use(router).mount('#app')
 `
 
@@ -204,7 +219,7 @@ const viewports = [
 ]
 const flows = [
   { id: 'active-participant', purpose: '报名、选择账号牌库、赛前签到锁牌、本轮签到并进入对局' },
-  { id: 'waitlist-drop', purpose: '满员报名进入候补，并经两次真实触摸确认退出赛事' },
+  { id: 'supplement-drop', purpose: '满额不再报名，开放补录后主动选牌锁定并双击确认退出' },
 ]
 const report = {
   schemaVersion: 1, sourceSha, commit, status: 'running',
@@ -287,36 +302,39 @@ async function activeParticipantFlow(page, port) {
   return { touches, stateReadback: { route: snapshot.route, lockedDeck: '移动秩序牌组', roundReady: true, actionOrder: snapshot.calls.map(call => call.action) } }
 }
 
-async function waitlistDropFlow(page, port) {
-  await openScenario(page, port, 'waitlist')
+async function supplementDropFlow(page, port) {
+  await openScenario(page, port, 'supplement')
   const touches = {}
-  touches.register = await tapControl(page.getByRole('button', { name: '报名（暂不提交牌库）', exact: true }), '候补报名')
-  await page.getByText('当前候补第 1 位，正式席位释放后会自动递补。', { exact: true }).waitFor()
-  touches.openDeckSelector = await tapControl(page.getByRole('button', { name: '选择本人牌库', exact: true }), '候补打开牌库选择器')
+  await page.getByRole('heading', { name: '报名已满', exact: true }).waitFor()
+  assert.equal(await page.getByRole('button', { name: '报名（暂不提交牌库）' }).count(), 0)
+  await page.evaluate(() => window.__tournamentQa.openSupplement())
+  await page.getByRole('heading', { name: '补录中', exact: true }).waitFor()
+  touches.openDeckSelector = await tapControl(page.getByRole('button', { name: '选择本人牌库', exact: true }), '补录打开牌库选择器')
   await page.getByLabel('搜索牌库').fill('移动秩序')
-  await tapControl(page.getByRole('button', { name: '搜索', exact: true }), '搜索候补牌库')
-  await tapControl(page.locator('.selector-list > button').filter({ hasText: '移动秩序牌组' }), '选择候补本人牌库')
-  await tapControl(page.getByRole('button', { name: '确认使用', exact: true }), '确认候补牌库')
-  touches.preCheckIn = await tapControl(page.getByRole('button', { name: '签到并锁定牌库', exact: true }), '候补签到')
-  await page.getByText('牌库快照已锁定，赛前签到完成', { exact: true }).waitFor()
+  await tapControl(page.getByRole('button', { name: '搜索', exact: true }), '搜索补录牌库')
+  await tapControl(page.locator('.selector-list > button').filter({ hasText: '移动秩序牌组' }), '选择补录本人牌库')
+  await tapControl(page.getByRole('button', { name: '确认使用', exact: true }), '确认补录牌库')
+  touches.joinSupplement = await tapControl(page.getByRole('button', { name: '申请补录并锁定牌库', exact: true }), '补录锁牌')
+  await page.getByText('补录成功，已签到并锁定牌库', { exact: true }).waitFor()
   const signed = await page.evaluate(() => window.__tournamentQa.snapshot())
-  assert.equal(signed.participants.find(item => item.accountId === 'qa-player')?.waitlisted, true)
+  assert.equal(signed.supplement.state, 'closed')
+  assert.equal(signed.participants.find(item => item.accountId === 'qa-player')?.waitlisted, false)
   assert.equal(signed.participants.find(item => item.accountId === 'qa-player')?.deck?.name, '移动秩序牌组')
   const drop = page.getByRole('button', { name: '退出赛事', exact: true })
   touches.dropArm = await tapControl(drop, '退出赛事')
-  await page.getByText('再次点击确认退出赛事；正式席位释放后会自动递补候补玩家', { exact: true }).waitFor()
+  await page.getByText('再次点击确认退出赛事', { exact: true }).waitFor()
   touches.dropConfirm = await tapControl(page.getByRole('button', { name: '确认退出赛事', exact: true }), '确认退出赛事')
-  await page.getByText('已退出赛事；候补将自动递补', { exact: true }).waitFor()
-  await page.getByRole('button', { name: '报名（暂不提交牌库）', exact: true }).waitFor()
+  await page.getByText('已退出赛事', { exact: true }).waitFor()
+  assert.equal(await page.getByRole('button', { name: '报名（暂不提交牌库）' }).count(), 0)
   const snapshot = await page.evaluate(() => ({ calls: window.__tournamentQa.calls, state: window.__tournamentQa.snapshot() }))
-  assert.deepEqual(snapshot.calls.filter(call => ['register', 'drop'].includes(call.action)).map(call => call.action), ['register', 'drop'])
+  assert.deepEqual(snapshot.calls.filter(call => ['register', 'joinSupplement', 'preCheckIn', 'drop'].includes(call.action)).map(call => call.action), ['joinSupplement', 'drop'])
   assert.equal(snapshot.state.participants.some(item => item.accountId === 'qa-player'), false)
   assert.equal(snapshot.state.counts.waitlisted, 0)
-  await assertNoPageOverflow(page, 'waitlist drop final')
+  await assertNoPageOverflow(page, 'supplement drop final')
   return { touches, stateReadback: { participantPresent: false, waitlisted: 0, actionOrder: snapshot.calls.map(call => call.action) } }
 }
 
-const handlers = { 'active-participant': activeParticipantFlow, 'waitlist-drop': waitlistDropFlow }
+const handlers = { 'active-participant': activeParticipantFlow, 'supplement-drop': supplementDropFlow }
 
 try {
   appendProgress({ stage: 'started', matrix: { flows, viewports }, fixtureTransport: report.fixtureTransport })

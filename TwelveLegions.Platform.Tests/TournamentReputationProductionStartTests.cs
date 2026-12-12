@@ -43,15 +43,10 @@ public sealed class TournamentReputationProductionStartTests
     }
 
     [Fact]
-    public void ActualStartAtomicallySubstitutesLockedWaitingPlayerAndChargesOriginalMissingSeat()
+    public void ActualStartRetainsSupplementDeckAndChargesOnlyOriginalMissingSeat()
     {
         using var f = new ReputationProductionFixture();
-        var t = f.Create();
-        t = f.Register(t, f.Players[0]);
-        t = f.Register(t, f.Players[1]);
-        t = f.Register(t, f.Players[2]);
-        t = f.Lock(t, f.Players[0]);
-        t = f.Lock(t, f.Players[2]);
+        var t = Roster(f);
         var waitingHash = t.Participants.Single(item => item.AccountId == f.Players[2].Id).Deck!.Hash;
         var before = f.Store.Version;
         var check = f.Store.TournamentStartCheck(f.Host, t.Id);
@@ -81,15 +76,15 @@ public sealed class TournamentReputationProductionStartTests
         Assert.Equal("running", preview.Status);
         Assert.Equal(version, f.Store.Version); Assert.Equal(mirror, File.ReadAllText(f.MirrorPath));
         Assert.Equal(100, f.Score(f.Players[1]));
-        Assert.True(f.Store.Tournament(f.Host, t.Id)!.Participants.Single(item => item.AccountId == f.Players[2].Id).Waitlisted);
+        Assert.False(f.Store.Tournament(f.Host, t.Id)!.Participants.Single(item => item.AccountId == f.Players[2].Id).Waitlisted);
         f.Store.StorageFailureInjector = stage => { if (stage == failureStage) throw new IOException("synthetic atomic start failure"); };
         Assert.Throws<L12PlatformStorageUnavailableException>(() => f.Store.StartTournament(f.Host, t.Id, t.Version, f.Audit, true));
         f.Store.StorageFailureInjector = null;
         Assert.Equal(version, f.Store.Version); Assert.Equal(mirror, File.ReadAllText(f.MirrorPath));
         var restored = f.Restart().Tournament(f.Host, t.Id)!;
         Assert.Equal("registration", restored.Status); Assert.Empty(restored.Rounds);
-        Assert.False(restored.Participants.Single(item => item.AccountId == f.Players[1].Id).Dropped);
-        Assert.True(restored.Participants.Single(item => item.AccountId == f.Players[2].Id).Waitlisted);
+        Assert.True(restored.Participants.Single(item => item.AccountId == f.Players[1].Id).Dropped);
+        Assert.False(restored.Participants.Single(item => item.AccountId == f.Players[2].Id).Waitlisted);
         Assert.Equal(100, f.Score(f.Players[1]));
         t = f.Store.StartTournament(f.Host, t.Id, t.Version, f.Audit, true);
         Assert.Equal(80, f.Score(f.Players[1]));
@@ -106,22 +101,27 @@ public sealed class TournamentReputationProductionStartTests
         Assert.Throws<L12PlatformStorageConflictException>(() => f.Store.StartTournament(f.Host, t.Id, t.Version, f.Audit, true));
         var actual = f.Store.Tournament(f.Host, t.Id)!;
         Assert.Equal(newer.Version, actual.Version); Assert.Equal("registration", actual.Status); Assert.Empty(actual.Rounds);
-        Assert.True(actual.Participants.Single(item => item.AccountId == f.Players[2].Id).Waitlisted);
+        Assert.False(actual.Participants.Single(item => item.AccountId == f.Players[2].Id).Waitlisted);
         Assert.Equal(100, f.Score(f.Players[1]));
     }
 
     [Fact]
-    public void StartSkipsAnEarlierUnLockedCandidateAndPreservesOriginalSourceSnapshot()
+    public void FailedSupplementDoesNotReserveASeatOrChangeOriginalAbsenceSource()
     {
         using var f = new ReputationProductionFixture();
         var t = f.Create();
-        foreach (var player in f.Players) t = f.Register(t, player);
-        t = f.Lock(t, f.Players[0]); t = f.Lock(t, f.Players[3]);
+        foreach (var player in f.Players.Take(2)) t = f.Register(t, player);
+        t = f.Lock(t, f.Players[0]);
+        t = TournamentSupplementTests.Open(f.Store, f.Host, t);
+        Assert.Throws<KeyNotFoundException>(() => f.Store.JoinTournamentSupplement(f.Players[2],
+            t.Id, new("unknown", "", "invalid-deck"), t.Version, f.Audit, true));
+        Assert.Equal(t.Version, f.Store.Tournament(f.Host, t.Id)!.Version);
+        t = TournamentSupplementTests.Join(f.Store, f.Players[3], t);
         var check = f.Store.TournamentStartCheck(f.Host, t.Id);
-        Assert.Equal(1, check.EligiblePlayers); Assert.Equal(2, check.ProjectedEligiblePlayers);
-        Assert.Equal(1, check.PromotedWaitlistedPlayers);
+        Assert.Equal(2, check.EligiblePlayers); Assert.Equal(2, check.ProjectedEligiblePlayers);
+        Assert.Equal(0, check.PromotedWaitlistedPlayers);
         t = f.Store.StartTournament(f.Host, t.Id, t.Version, f.Audit, true);
-        Assert.True(t.Participants.Single(item => item.AccountId == f.Players[2].Id).Waitlisted);
+        Assert.DoesNotContain(t.Participants, item => item.AccountId == f.Players[2].Id);
         Assert.False(t.Participants.Single(item => item.AccountId == f.Players[3].Id).Waitlisted);
         Assert.Equal(100, f.Score(f.Players[2])); Assert.Equal(100, f.Score(f.Players[3]));
         var json = CommittedSnapshot(f.Store.TransactionalStoragePath);
@@ -146,7 +146,9 @@ public sealed class TournamentReputationProductionStartTests
     private static L12TournamentView Roster(ReputationProductionFixture f)
     {
         var t = f.Create();
-        foreach (var player in f.Players.Take(3)) t = f.Register(t, player);
-        t = f.Lock(t, f.Players[0]); return f.Lock(t, f.Players[2]);
+        foreach (var player in f.Players.Take(2)) t = f.Register(t, player);
+        t = f.Lock(t, f.Players[0]);
+        t = TournamentSupplementTests.Open(f.Store, f.Host, t);
+        return TournamentSupplementTests.Join(f.Store, f.Players[2], t);
     }
 }

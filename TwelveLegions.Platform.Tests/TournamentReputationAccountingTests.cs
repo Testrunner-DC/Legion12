@@ -94,9 +94,10 @@ public sealed class TournamentReputationAccountingTests
         var beforeOpen = f.Store.RecordTournamentReputationFact(f.Admin,
             new("before-open", t.Id, f.Player.Id, "withdrawal", at), t.Version, 0, f.Audit, true, at);
         Assert.Equal("before-check-in", beforeOpen.Exemption); Assert.Equal(100, beforeOpen.Projection.Score);
-        t = f.Store.RegisterTournament(f.Admin, t.Id, new(), t.Version, f.Audit, true);
         var waiting = f.Store.Register("rpwaiting", "password-123").Account!;
         t = f.Store.RegisterTournament(waiting, t.Id, new(), t.Version, f.Audit, true);
+        TournamentSupplementTests.MarkLegacy(f.Store, t.Id, waiting.Id);
+        t = f.Store.RegisterTournament(f.Admin, t.Id, new(), t.Version, f.Audit, true);
         t = f.Store.SetTournamentPhase(f.Admin, t.Id, new("pre-check-in", "synthetic open"), t.Version, f.Audit, true);
         at = DateTimeOffset.UtcNow;
         var result = f.Store.RecordTournamentReputationFact(f.Admin,
@@ -104,7 +105,7 @@ public sealed class TournamentReputationAccountingTests
         Assert.Equal("unpromoted-waitlist", result.Exemption); Assert.Equal(100, result.Projection.Score);
         Assert.Throws<L12TournamentScopeException>(() => f.Store.TournamentReputationProjection(f.Player, waiting.Id, at));
         t = f.Store.DropTournament(f.Player, t.Id, t.Version, f.Audit, true);
-        Assert.False(t.Participants.Single(item => item.AccountId == waiting.Id).Waitlisted);
+        Assert.True(t.Participants.Single(item => item.AccountId == waiting.Id).Waitlisted);
         Assert.Equal(100, new L12PlatformStore(f.Path).TournamentReputationProjection(waiting, waiting.Id, at).Score);
         Assert.Equal(1, f.Store.TournamentReputationProjection(waiting, waiting.Id, at).Revision);
         Assert.DoesNotContain("TournamentReputation", System.Text.Json.JsonSerializer.Serialize(f.Store.Account(f.Player.Id)));

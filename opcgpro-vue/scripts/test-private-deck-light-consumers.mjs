@@ -126,6 +126,7 @@ const bypassesNormalDrawDeck = card => isDerivedDeckSpecialCard(card) || Boolean
 const isNormalOpeningHandCard = card => Boolean(card && NORMAL_OPENING_HAND_CARD_TYPES.has(card.cardType) && !bypassesNormalDrawDeck(card))
 const normalOpeningHandCopies = (copies, cardForCopy) => copies.filter(copy => isNormalOpeningHandCard(cardForCopy(copy)))`)
 const decks = await import(productionModuleUrl(executableDeckSource))
+const tournamentSupplement = await import(productionModuleUrl(read('src/l12/tournamentSupplement.ts')))
 const tournamentRulingPolicy = await import(productionModuleUrl(sources['src/l12/tournamentRulingPolicy.ts']))
 const visibleResourceRead = await import(productionModuleUrl(read('src/l12/visibleResourceRead.ts')))
 
@@ -331,6 +332,13 @@ let creationBehavior = async (input, expectedVersion) => tournamentFixture({ id:
 let tournamentListBehavior = async () => ({ platformVersion: 1, items: tournamentList })
 let preCheckInBehavior = async args => tournamentFixture({ id: args[0], version: args[1] + 1 })
 const tournamentApi = {
+  joinSupplement: async (...args) => {
+    registrationActions.push(['joinSupplement', ...args])
+    tournamentList = [tournamentFixture({ version: 6, participants: [participantFixture({
+      deck: { name: args[3] }, tournamentCheckedInAt: '2031-01-01T12:00:00Z',
+    })], supplement: { state: 'closed', canJoin: false, vacancies: 0, minutes: 3 } })]
+    return tournamentList[0]
+  },
   register: async (...args) => { registrationActions.push(['register', ...args]); return tournamentFixture({ participants: [participantFixture()] }) },
   drop: async (...args) => { registrationActions.push(['drop', ...args]); return tournamentFixture() },
   checkIn: async (...args) => { registrationActions.push(['checkIn', ...args]); return tournamentFixture() },
@@ -412,8 +420,11 @@ function tournamentDetailComponent() {
     '../horizontalScrollArrows': { vHorizontalScrollArrows: {} },
     vue, 'vue-router': routeModule, '@/l12/decks': deckModule, '@/l12/net': netModule,
     '@/l12/platform': platformModule, '@/l12/tournamentLabels': noopLabels,
+    './TournamentSchedulePanel.vue': componentModule,
+    '@/l12/tournamentSupplement': tournamentSupplement,
     '@/l12/tournamentRulingPolicy': tournamentRulingPolicy,
     '@/l12/tournamentTime': timeModule, './TournamentJudgeDesk.vue': componentModule,
+    './TournamentPairingRules.vue': componentModule, './TournamentResults.vue': componentModule,
     './TournamentManagementPanel.vue': componentModule,
     './TournamentDisasterSummary.vue': componentModule,
     './RulesCardSummary.vue': componentModule,
@@ -432,10 +443,14 @@ function tournamentWorkbenchComponent() {
     '../visibleResourceRead': visibleResourceRead,
     '../horizontalScrollArrows': { vHorizontalScrollArrows: {} },
     vue, 'vue-router': routeModule, '@/l12/decks': deckModule, '@/l12/net': netModule,
+    './TournamentPairingRules.vue': componentModule, './TournamentResults.vue': componentModule,
+    './TournamentSwissClosure.vue': componentModule, './TournamentSupplementControls.vue': componentModule,
     './ConstructionRuleEditor.vue': componentModule, './DisasterPoolPicker.vue': componentModule,
     './RulesCardSummary.vue': componentModule, './TournamentParticipantCounts.vue': componentModule,
     '@/l12/useActionGate': actionGateModule, '@/l12/tournamentSnapshotMerge': { mergeTournamentSnapshot: items => items },
     '@/l12/tournamentTime': timeModule, '@/l12/platform': platformModule,
+    './TournamentSchedulePanel.vue': componentModule,
+    '@/l12/tournamentSupplement': tournamentSupplement,
     '@/l12/tournamentRulingPolicy': tournamentRulingPolicy,
     '@/l12/tournamentCreateFlow': tournamentCreateFlow,
   })
@@ -944,7 +959,7 @@ for (const status of ['dropped', 'removed']) await check(`historical ${status} s
   mounted.unmount()
 })
 
-await check('unregistered organizer joins explicitly; unchecked waitlist can select while locked waitlist and seated states cannot', async () => {
+await check('unregistered organizer joins explicitly, legacy waitlist and seated states cannot select before supplement', async () => {
   for (const status of ['unregistered', 'waitlisted', 'waitlisted-checked-in', 'checked-in']) {
     resetIdentity()
     const participants = status === 'unregistered' ? [] : [participantFixture(status === 'waitlisted'
@@ -959,13 +974,61 @@ await check('unregistered organizer joins explicitly; unchecked waitlist can sel
       assert.deepEqual(registrationActions, [['register', 'tournament-A', 5]])
       assert.equal(mounted.state.me.accountId, 'account-A')
     } else {
-      assert.match(nodeText(mounted.rootNode), status.startsWith('waitlisted') ? /当前候补第 2 位/ : /赛前签到已完成/)
-      assert.equal(hostNodes(mounted.rootNode).some(node => node.type === 'button' && nodeText(node) === '选择本人牌库'), status === 'waitlisted')
-      if (status === 'waitlisted-checked-in') assert.match(nodeText(mounted.rootNode), /已完成签到并锁定牌库/)
+      assert.match(nodeText(mounted.rootNode), status.startsWith('waitlisted') ? /历史候补记录/ : /赛前签到已完成/)
+      assert.equal(hostNodes(mounted.rootNode).some(node => node.type === 'button' && nodeText(node) === '选择本人牌库'), false)
+      if (status === 'waitlisted-checked-in') assert.doesNotMatch(nodeText(mounted.rootNode), /自动递补/)
       clickButton(mounted, '退出赛事'); await flush(); clickButton(mounted, '确认退出赛事'); await flush()
       assert.deepEqual(registrationActions, [['drop', 'tournament-A', 5]])
     }
     assert.deepEqual(requests, []); mounted.unmount()
+  }
+})
+
+await check('full, closed and ineligible entries reject ordinary registration, check-in and supplement writes', async () => {
+  for (const data of [
+    { maxPlayers: 2, counts: { registered: 2 } },
+    { maxPlayers: 2, counts: { registered: 3 } },
+    { registrationOpen: false },
+    { supplement: { state: 'closed', vacancies: 1, canJoin: true } },
+    { supplement: { state: 'open', vacancies: 0, canJoin: true } },
+    { supplement: { state: 'open', vacancies: 1, canJoin: false }, participants: [participantFixture({ dropped: true })] },
+    { supplement: { state: 'open', vacancies: 1, canJoin: true, closesAt: '2031-01-01T10:00:00Z', serverTime: '2031-01-01T10:00:00Z' } },
+  ]) {
+    resetIdentity()
+    tournamentList = [tournamentFixture({ registrationOpen: true, phase: 'pre-check-in', ...data })]
+    const mounted = mount(tournamentDetailComponent())
+    try {
+      await flush()
+      const buttons = hostNodes(mounted.rootNode).filter(node => node.type === 'button').map(nodeText)
+      for (const label of ['报名（暂不提交牌库）', '选择本人牌库', '申请补录并锁定牌库', '签到并锁定牌库'])
+        assert(!buttons.includes(label), label)
+      mounted.state.register(); mounted.state.confirmDeckSelection(summary()); mounted.state.preCheckIn()
+      mounted.state.joinSupplement(); await flush()
+      assert.deepEqual(registrationActions, []); assert.deepEqual(preCheckIns, [])
+    } finally { mounted.unmount() }
+  }
+})
+
+await check('eligible players and legacy reserves use the shared selector to supplement once and lock their owned ID', async () => {
+  for (const participants of [[], [participantFixture({ waitlisted: true })], [participantFixture({
+    waitlisted: true, deck: { name: '原锁定牌库' }, tournamentCheckedInAt: '2031-01-01T09:00:00Z' })]]) {
+    resetIdentity()
+    tournamentList = [tournamentFixture({ phase: 'pre-check-in', registrationOpen: false, participants,
+      supplement: { state: 'open', vacancies: 1, minutes: 0, canJoin: true } })]
+    captureRequests(requestPath => summaryPage(requestPath, [summary('owned-id', { name: '原锁定牌库' })], 1))
+    const mounted = mount(tournamentDetailComponent())
+    try {
+      await flush()
+      assert.match(nodeText(mounted.rootNode), /剩余 1 个名额/)
+      assert.doesNotMatch(nodeText(mounted.rootNode), /报名（暂不提交牌库）/)
+      mounted.state.register(); mounted.state.preCheckIn(); await flush()
+      assert.deepEqual(registrationActions, []); assert.deepEqual(preCheckIns, [])
+      await selectDeck(mounted, 'owned-id')
+      clickButton(mounted, '申请补录并锁定牌库'); clickButton(mounted, '申请补录并锁定牌库'); await flush()
+      assert.deepEqual(registrationActions, [['joinSupplement', 'tournament-A', 5, 'owned-id', '原锁定牌库', '']])
+      assert.doesNotMatch(nodeText(mounted.rootNode), /申请补录并锁定牌库/)
+      assert.equal(mounted.state.deckId, '')
+    } finally { mounted.unmount() }
   }
 })
 

@@ -39,6 +39,8 @@ function functions(key, names) {
   if (key === 'detail') assert.equal(derived.length, 2, 'actual participant-state guards must be present')
   return transpile([...derived, ...nodes].join('\n') + `\nglobalThis.handlers = {${names.join(',')}}`)
 }
+const entryPolicy = {}
+vm.runInNewContext(transpile(fs.readFileSync(new URL('../src/l12/tournamentSupplement.ts', import.meta.url), 'utf8')), { exports: entryPolicy })
 const names = {
   workbench: ['errorText', 'actorIsCurrent', 'runAction', 'ruleMatch', 'noShowLoss', 'removeParticipant', 'addTime', 'requestRematch', 'dropRegistration', 'join', 'unbanParticipant'],
   detail: ['mutate', 'remove', 'register', 'drop', 'pauseMatch', 'roundCheckIn', 'unban'],
@@ -50,7 +52,7 @@ function fixture(key, actor = 'actor-A', item = tournament()) {
   const calls = [], pending = [], notice = { value: '' }, busy = { value: false }
   const platformState = { account: actor ? { id: actor } : null, token: 'synthetic-token' }
   const api = new Proxy({}, { get: (_, name) => async (...args) => { calls.push({ name, args }); return item } })
-  const scope = { ...policy, Error, console, computed: work => ({ get value() { return work() } }), componentAlive: true, disposed: false, actorEpoch: 0, platformState,
+  const scope = { ...policy, ...entryPolicy, Error, console, computed: work => ({ get value() { return work() } }), componentAlive: true, disposed: false, actorEpoch: 0, platformState,
     route: { fullPath: '/synthetic/tournament' }, tournament: { value: item }, busy, notice, dropArmed: { value: true },
     readModelCurrent: { value: true }, tournamentLoadEpoch: 0,
     accountId: { get value() { return platformState.account?.id ?? '' } },
@@ -175,11 +177,12 @@ await test('both real template removal buttons track current actionable self-tab
 await test('actual add-time/rematch/drop/pause/check-in/register/unban handlers remain available on own table', async () => {
   for (const [key, name, args, api] of [
     ['workbench', 'addTime', [tournament(), match(), 5], 'extendMatch'], ['workbench', 'requestRematch', [tournament(), match()], 'rematch'],
-    ['workbench', 'dropRegistration', [tournament()], 'drop'], ['workbench', 'join', [tournament()], 'register'],
+    ['workbench', 'dropRegistration', [tournament()], 'drop'], ['workbench', 'join', [tournament([], { status: 'registration', registrationOpen: true, participants: [], counts: { registered: 0 }, maxPlayers: 2 })], 'register'],
     ['workbench', 'unbanParticipant', [tournament(), { accountId: 'actor-B' }], 'setRegistrationBan'],
     ['detail', 'pauseMatch', [match()], 'pauseMatch'], ['detail', 'roundCheckIn', [1, true], 'checkIn'],
     ['detail', 'register', [], 'register'], ['detail', 'drop', [], 'drop'], ['detail', 'unban', [{ accountId: 'actor-B' }], 'setRegistrationBan'],
-  ]) { const f = fixture(key); await f.invoke(name, ...args); assert.equal(f.calls.length, 1, `${key}.${name}`); assert.equal(f.calls[0].name, api) }
+  ]) { const f = name === 'register' ? fixture(key, 'actor-A', tournament([], { status: 'registration', registrationOpen: true,
+    participants: [], counts: { registered: 0 }, maxPlayers: 2 })) : fixture(key); await f.invoke(name, ...args); assert.equal(f.calls.length, 1, `${key}.${name}`); assert.equal(f.calls[0].name, api) }
   for (const button of templateButtons('workbench', ['addTime', 'requestRematch'])) assert.equal(disabled(button, { busy: false, accountId: 'actor-A', match: match() }), false)
 })
 await test('actual participant-state guards reject withdrawn and removed check-in/drop without changing staff identity', async () => {

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 
 namespace TwelveLegions.Server;
 
@@ -46,7 +47,8 @@ public sealed record L12PublicTournamentRulesView(
     int LateGraceMinutes,
     L12RankedTimeControlConfig TimeControl);
 
-public sealed record L12PublicTournamentParticipantView(string Name, string Status);
+public sealed record L12PublicTournamentParticipantView(string Name, string Status,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] L12TournamentFinishView? Finish = null);
 
 public sealed record L12PublicTournamentMatchView(
     int Table,
@@ -98,7 +100,9 @@ public sealed record L12PublicTournamentDetailView(
     L12PublicTournamentRulesView Rules,
     IReadOnlyList<L12PublicTournamentParticipantView> Participants,
     IReadOnlyList<L12PublicTournamentRoundView> Rounds,
-    IReadOnlyList<L12PublicTournamentStandingView> FinalStandings, DateTimeOffset? RegistrationOpensAt = null, DateTimeOffset? RegistrationClosesAt = null, string Announcement = "");
+    IReadOnlyList<L12PublicTournamentStandingView> FinalStandings, DateTimeOffset? RegistrationOpensAt = null, DateTimeOffset? RegistrationClosesAt = null, string Announcement = "",
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] L12SwissPairingPolicyView? PairingPolicy = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] L12TournamentSupplementView? Supplement = null);
 
 public sealed partial class L12PlatformStore
 {
@@ -181,10 +185,12 @@ public sealed partial class L12PlatformStore
     private L12PublicTournamentDetailView ToPublicTournamentDetail(TournamentRow row)
     {
         var namesVisible = row.RegistrationVisibility == "public";
+        var finishes = namesVisible ? TournamentFinishes(row) : null;
         var participants = namesVisible
             ? row.Participants.Where(item => !item.Removed)
                 .Select(item => new L12PublicTournamentParticipantView(
-                    PublicTournamentAccountName(item.AccountId), PublicTournamentParticipantStatus(item)))
+                    PublicTournamentAccountName(item.AccountId), PublicTournamentParticipantStatus(item),
+                    finishes!.GetValueOrDefault(item.AccountId)))
                 .ToArray()
             : [];
         var rounds = row.Rounds.OrderBy(item => item.Number).Select(round =>
@@ -212,7 +218,8 @@ public sealed partial class L12PlatformStore
             rules, participants, rounds,
             namesVisible
                 ? row.FinalSwissStandings.OrderBy(item => item.Rank).Select(ToPublicTournamentStanding).ToArray()
-                : [], row.RegistrationOpensAt, row.RegistrationClosesAt, row.Announcement ?? string.Empty);
+                : [], row.RegistrationOpensAt, row.RegistrationClosesAt, row.Announcement ?? string.Empty, SwissPairingPolicy(row),
+            SupplementView(row, null));
     }
 
     private L12PublicTournamentStandingView ToPublicTournamentStanding(TournamentStandingRow row)

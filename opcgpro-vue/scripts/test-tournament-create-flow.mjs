@@ -36,6 +36,7 @@ function fixture(options = {}) {
     '@/l12/platform': { platformState, tournamentApi: api, friendApi: { friends: async () => [] }, hasPermission: permission => platformState.account?.permissions?.includes(permission) === true, getEffectiveOperationsPolicy: async () => { policyCalls++; if (options.failInitialPolicy && policyCalls === 1) throw new Error('synthetic policy failure'); if (policyCalls > 1 && options.policyWait) await options.policyWait.promise; return policy } },
     '@/l12/decks': { loadDeckCatalog: async () => [] },
     './ConstructionRuleEditor.vue': { default: {} },
+    './TournamentPairingRules.vue': { default: {} },
     './DisasterPoolPicker.vue': { default: {} },
     './RulesCardSummary.vue': { default: {} },
   }
@@ -44,7 +45,7 @@ function fixture(options = {}) {
     if (id === './platform') return imports['@/l12/platform']
     if (id in imports) return imports[id]
     const relative = id.replace(/^@\/l12\//, '').replace(/^\.\//, '')
-    if (!/^(tournamentCreatePolicy|tournamentCreateFlow|tournamentTime)$/.test(relative)) throw new Error(`Unexpected import ${id}`)
+    if (!/^(tournamentCreatePolicy|tournamentCreateFlow|tournamentTime|tournamentSupplement)$/.test(relative)) throw new Error(`Unexpected import ${id}`)
     if (modules.has(relative)) return modules.get(relative)
     const module = { exports: {} }; modules.set(relative, module.exports)
     const source = readFileSync(new URL(`../src/l12/${relative}.ts`, import.meta.url), 'utf8')
@@ -214,7 +215,7 @@ await test('management preserves untouched timestamp precision while editing the
   const source = readFileSync(new URL('../src/l12/site/TournamentManagementPanel.vue', import.meta.url), 'utf8')
   const compiled = compileScript(parse(source).descriptor, { id: 'tournament-registration-management-runtime' })
   const module = { exports: {} }
-  const imports = { vue: Vue, 'vue-router': { useRoute: () => Vue.reactive({ fullPath: '/battle/tournaments/window-event' }) }, './TournamentAnnouncement.vue': { default: {} }, '@/l12/tournamentLabels': { tournamentAutomationStatusText: value => value },
+  const imports = { vue: Vue, 'vue-router': { useRoute: () => Vue.reactive({ fullPath: '/battle/tournaments/window-event' }) }, './TournamentSupplementControls.vue': { default: {} }, '@/l12/tournamentSupplement': {}, './TournamentSwissClosure.vue': { default: {} }, './TournamentAnnouncement.vue': { default: {} }, '@/l12/tournamentLabels': { tournamentAutomationStatusText: value => value },
     '@/l12/platform': { platformState: Vue.reactive({ token: 'session', account: { id: 'owner' } }), friendApi: { friends: async () => [] }, tournamentApi: { setRegistrationWindow: async (...args) => { calls.push(args); return original } } } }
   vm.runInNewContext(ts.transpileModule(compiled.content, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText,
     { module, exports: module.exports, require: id => { assert(id in imports); return imports[id] }, Date, Error, Map, console })
@@ -231,6 +232,28 @@ await test('management preserves untouched timestamp precision while editing the
     assert.equal(calls[1][2], original.registrationOpensAt)
     assert.equal(calls[1][3], new Date('2026-12-04T10:00').toISOString())
   } finally { renderer.render(null, root) }
+})
+await test('supplement defaults follow the mode, preview and creation preserve explicit minutes', async () => {
+  const f = await prepared({ admin: true })
+  try {
+    assert.equal(f.state.form.supplementMinutes, 0)
+    f.state.form.operationMode = 'automated'; f.state.form.startAt = '2031-01-01T12:00'
+    assert.equal(f.state.form.supplementMinutes, 3)
+    for (const invalid of [0, 61, 0.5, '']) {
+      f.state.form.supplementMinutes = invalid; await f.state.create()
+      assert.equal(f.calls.length, 0); assert.equal(f.state.step, 2)
+    }
+    f.state.form.supplementMinutes = 60; await f.state.create()
+    assert.deepEqual(f.calls.map(c => c.input.supplementMinutes), [60, 60])
+    f.state.form.operationMode = 'managed'
+    assert.equal(f.state.form.supplementMinutes, 0)
+  } finally { f.unmount() }
+})
+await test('restored automated drafts keep their explicit supplement duration or receive the default', async () => {
+  for (const duration of [undefined, 1]) {
+    const f = await prepared({ admin: true, draft: { operationMode: 'automated', supplementMinutes: duration } })
+    try { assert.equal(f.state.form.supplementMinutes, duration ?? 3) } finally { f.unmount() }
+  }
 })
 console.log(JSON.stringify({ suite: 'real tournament creation script-setup', passed: cases.filter(c => c.passed).length, total: cases.length, cases }, null, 2))
 assert(cases.every(c => c.passed), 'Tournament creation regressions failed')

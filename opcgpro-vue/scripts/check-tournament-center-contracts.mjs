@@ -23,6 +23,25 @@ const sharedRules = read('src/l12/site/RulesCardSummary.vue')
 const participantCounts = read('src/l12/site/TournamentParticipantCounts.vue')
 await import('./test-tournament-create-flow.mjs')
 await import('./test-tournament-management-drafts.mjs')
+const resultModule = ts.transpileModule(read('src/l12/site/tournamentResults.ts'), {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+}).outputText
+const { careerFinish } = await import('data:text/javascript;base64,' + Buffer.from(resultModule).toString('base64'))
+for (const [finish, expected] of [
+  [{ stage: 'final', finalRank: 1, swissRank: 2 }, '瑞士第 2 名 · 冠军'],
+  [{ stage: 'final', finalRank: 2 }, '亚军'],
+  [{ stage: 'swiss', finalRank: 2, swissRank: 2 }, '瑞士最终第 2 名'],
+  [{ stage: 'provisional', swissRound: 3, swissRank: 1 }, '瑞士第 3 轮暂列第 1 名'],
+  [{ stage: 'not-qualified', swissRank: 5 }, '瑞士第 5 名 · 未晋级淘汰赛'],
+  [{ stage: 'eliminated', fieldSize: 4 }, '止步四强'],
+  [{ stage: 'eliminated', fieldSize: 8 }, '止步八强'],
+  [{ stage: 'eliminated', round: 5 }, '止步第 5 轮'],
+  [{ stage: 'pending', fieldSize: 2 }, '决赛 · 名次待定'],
+  [{ stage: 'pending', fieldSize: 4, exit: 'dropped' }, '进入四强 · 已退赛'],
+  [{ stage: 'unknown', exit: 'removed' }, '赛果资料不足 · 已移除'],
+]) {
+  if (careerFinish(finish) !== expected) throw new Error('Unexpected tournament result for ' + JSON.stringify(finish))
+}
 const gamePage = read('src/l12/GamePage.vue')
 const roomLoadingState = read('src/l12/tournamentRoomLoadingState.ts')
 const tournamentServer = read('../服务端WebSocket/TwelveLegions/L12PlatformStore.Tournaments.cs')

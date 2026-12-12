@@ -71,8 +71,10 @@ expectFalse('accountNoticeText', account.replace(
   'v-if="notice" class="notice"', 'v-if="notice" v-text="notice" class="notice"'))
 expectFalse('scheduleEmpty', account.replace('赛程尚未生成', '赛程暂未生成'))
 expectFalse('standingsEmpty', account.replace(
-  'v-if="!(tournament.finalSwissStandings.length || rounds.at(-1)?.standings?.length)"',
-  'v-if="!tournament.finalSwissStandings.length"'))
+  'v-if="!hasResults && !standings.length"',
+  'v-if="!standings.length"'))
+expectFalse('standingsEmpty', account.replace(
+  'v-if="!hasResults && !standings.length"', 'v-if="!hasResults"'))
 expectFalse('passiveEmptyStates', account.replace(
   'v-if="!rounds.length" class="empty-state"', 'v-if="!rounds.length" class="empty-state" role="status"'))
 expectFalse('judgePersonalMatchCondition', account, replaceOnce(

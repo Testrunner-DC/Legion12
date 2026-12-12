@@ -8,15 +8,17 @@ namespace GrandUMI.Tests;
 [Collection("Platform environment")]
 public sealed class TournamentFullFlowTests
 {
-    [Fact]
-    public void SwissPairingIsRepeatFreeAndFailsAtomicallyWhenNoCompletePairingExists()
+    [Theory]
+    [InlineData("swiss")]
+    [InlineData("swiss-cut")]
+    public void SwissPairingIsRepeatFreeAndFailsAtomicallyWhenNoCompletePairingExists(string format)
     {
         var root = TempRoot();
         try
         {
-            var (store, organizer, players) = CreateStoreAndPlayers(root, 4, "SwissHard");
+            var (store, organizer, players) = CreateStoreAndPlayers(root, 6, "SwissHard");
             var tournament = CreateAndRegister(store, organizer, players,
-                Payload("swiss") with { SwissRounds = 4 });
+                Payload(format) with { SwissRounds = 4, CutSize = format == "swiss-cut" ? 2 : null });
             tournament = store.StartTournament(organizer, tournament.Id, tournament.Version,
                 Context("start"), true);
 
@@ -35,20 +37,36 @@ public sealed class TournamentFullFlowTests
 
                 var completed = tournament.Rounds.Single(item => item.Number == roundNumber);
                 Assert.Equal("completed", completed.Status);
-                Assert.Equal(4, completed.Standings.Count);
-                Assert.Equal(Enumerable.Range(1, 4), completed.Standings.Select(item => item.Rank));
+                Assert.Equal(6, completed.Standings.Count);
+                Assert.Equal(Enumerable.Range(1, 6), completed.Standings.Select(item => item.Rank));
+                // Four rounds are not legal at four attendees. Start with six and withdraw one full pair.
+                if (roundNumber == 1)
+                {
+                    var last = completed.Matches.Last();
+                    foreach (var player in players.Append(organizer).Where(p =>
+                        p.Id == last.PlayerAAccountId || p.Id == last.PlayerBAccountId))
+                        tournament = store.DropTournament(player, tournament.Id, tournament.Version, Context("drop"), true);
+                }
                 Assert.All(completed.Standings, item => Assert.Equal(roundNumber, item.RoundNumber));
                 if (roundNumber < 3)
                     tournament = store.CreateNextRound(organizer, tournament.Id, tournament.Version,
                         Context($"next-{roundNumber}"), true);
             }
 
+            Assert.Equal(7, pairings.Count);
             var before = tournament.Version;
             var error = Assert.Throws<L12TournamentPairingException>(() =>
                 store.CreateNextRound(organizer, tournament.Id, tournament.Version,
                     Context("no-legal-pairing"), true));
 
             Assert.Contains("无法生成不重复交手的完整配对", error.Message);
+            Assert.True(error.NoMatching);
+            if (format == "swiss-cut")
+            {
+                var ambiguous = Assert.Throws<L12TournamentVersionConflictException>(() =>
+                    store.PreviewSwissClosure(organizer, tournament.Id, before, "已确认无可用对手"));
+                Assert.Contains("晋级线同分", ambiguous.Message);
+            }
             var unchanged = store.Tournament(organizer, tournament.Id)!;
             Assert.Equal(before, unchanged.Version);
             Assert.Equal(3, unchanged.Rounds.Count);
@@ -1095,7 +1113,7 @@ public sealed class TournamentFullFlowTests
     }
 
     [Fact]
-    public void WaitlistPromotionLifecycleStartCheckAndCancellationAreAuthoritative()
+    public void FullRegistrationLifecycleStartCheckAndCancellationAreAuthoritative()
     {
         var root = TempRoot();
         try
@@ -1105,23 +1123,20 @@ public sealed class TournamentFullFlowTests
                 Payload("single") with { MaxPlayers = 2 }, Context("create-waitlist"), true);
             tournament = store.RegisterTournament(players[0], tournament.Id,
                 new L12TournamentRegistrationPayload(), tournament.Version, Context("register-formal"), true);
-            tournament = store.RegisterTournament(players[1], tournament.Id,
-                new L12TournamentRegistrationPayload(), tournament.Version, Context("register-waitlist"), true);
-            var waiting = tournament.Participants.Single(item => item.AccountId == players[1].Id);
-            Assert.True(waiting.Waitlisted);
-            Assert.Equal(1, waiting.WaitlistPosition);
-            Assert.Equal(1, tournament.Counts.Waitlisted);
-            var waitingDeck = store.Decks(players[1].Id)[0];
-            tournament = store.PreCheckInTournament(players[1], tournament.Id,
-                new L12TournamentPreCheckInPayload(waitingDeck.Name, string.Empty, waitingDeck.Id), tournament.Version,
-                Context("waitlist-lock"), true);
-            Assert.NotNull(tournament.Participants.Single(item => item.AccountId == players[1].Id).TournamentCheckedInAt);
-
+            Assert.Throws<L12TournamentVersionConflictException>(() => store.RegisterTournament(players[1], tournament.Id,
+                new(), tournament.Version, Context("register-full"), true));
+            Assert.Equal(0, tournament.Counts.Waitlisted);
+            Assert.False(tournament.RegistrationOpen);
             tournament = store.DropTournament(players[0], tournament.Id, tournament.Version,
                 Context("release-seat"), true);
-            var promoted = tournament.Participants.Single(item => item.AccountId == players[1].Id);
-            Assert.False(promoted.Waitlisted);
-            Assert.NotNull(promoted.PromotedAt);
+            Assert.True(tournament.RegistrationOpen);
+            tournament = store.RegisterTournament(players[1], tournament.Id, new(), tournament.Version, Context("take-seat"), true);
+            var deck = store.Decks(players[1].Id)[0];
+            tournament = store.PreCheckInTournament(players[1], tournament.Id, new(deck.Name, "", deck.Id),
+                tournament.Version, Context("lock"), true);
+            var registered = tournament.Participants.Single(item => item.AccountId == players[1].Id);
+            Assert.False(registered.Waitlisted);
+            Assert.Null(registered.PromotedAt);
             tournament = SelectDeck(store, organizer, tournament, update: true);
             Assert.NotNull(tournament.Participants.Single(item => item.AccountId == players[1].Id).Deck?.LockedAt);
             var check = store.TournamentStartCheck(organizer, tournament.Id);

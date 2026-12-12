@@ -407,7 +407,8 @@ public sealed partial class L12PlatformStore
             string? revokes = null)
         {
             if (!previousParticipants.TryGetValue(accountId, out var original)) return;
-            var source = new TournamentReputationSource(!original.Waitlisted && !original.Removed && !original.Dropped,
+            var source = new TournamentReputationSource(!original.Waitlisted && !original.Removed
+                && (!original.Dropped || original.MissedCheckIn),
                 after.CheckInStart?.EffectiveAt, root, sourceKind, matchId, round, deadline);
             var account = AccountById(accountId) ?? throw new KeyNotFoundException("信誉事实账号不存在");
             var fact = new L12TournamentReputationFact($"rp:{Hash(root + ":" + accountId)}", after.Id,
@@ -421,8 +422,8 @@ public sealed partial class L12PlatformStore
             Record(target, "withdrawal", $"{before.Id}:drop:{before.Version + 1}:{target}", now, "withdrawal");
 
         if (before.Status == "registration" && after.Status == "running")
-            foreach (var participant in before.Participants.Where(item => !item.Dropped && !item.Removed
-                         && !item.Waitlisted && item.TournamentCheckedInAt is null))
+            foreach (var participant in before.Participants.Where(item => (!item.Dropped || item.MissedCheckIn)
+                         && !item.Removed && !item.Waitlisted && item.TournamentCheckedInAt is null))
                 Record(participant.AccountId, "no-show", $"{before.Id}:start:{participant.AccountId}", now,
                     "registration-no-show");
 

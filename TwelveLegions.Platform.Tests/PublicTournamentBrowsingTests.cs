@@ -63,7 +63,11 @@ public sealed class PublicTournamentBrowsingTests
         AssertAllowlisted(detailJson.RootElement, "code", "name", "organizerName", "status", "format",
             "phase", "maxPlayers", "startAt", "roundMinutes", "checkInMinutes", "counts", "description",
             "registrationVisibility", "registrationOpen", "registrationOpensAt", "registrationClosesAt", "announcement", "operationMode", "intermissionMinutes",
-            "automationStatus", "nextAutomaticActionAt", "rules", "participants", "rounds", "finalStandings");
+            "automationStatus", "nextAutomaticActionAt", "rules", "participants", "rounds", "finalStandings", "pairingPolicy");
+        var policy = detailJson.RootElement.GetProperty("pairingPolicy");
+        AssertAllowlisted(policy, "swissPairingVersion", "closedAfterRound", "relaxedRounds");
+        Assert.Equal(1, policy.GetProperty("swissPairingVersion").GetInt32());
+        Assert.Empty(policy.GetProperty("relaxedRounds").EnumerateArray());
         AssertAllowlisted(detailJson.RootElement.GetProperty("rules"), "ruleset", "disasterMode", "banList",
             "disasterCardIds", "cardRestrictions", "deckVisibility", "swissRounds", "cutSize",
             "lateGraceMinutes", "timeControl");

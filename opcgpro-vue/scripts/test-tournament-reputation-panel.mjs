@@ -77,7 +77,7 @@ function environment() {
       return new Proxy({}, { get: (_, key) => key === 'vHorizontalScrollArrows' ? {} : () => '' })
     }
     const javascript = ts.transpileModule(compiled.content, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-    vm.runInNewContext(javascript, { module, exports: module.exports, require: imports, console, Date, Error, URLSearchParams,
+    vm.runInNewContext(javascript, { module, exports: module.exports, require: imports, console, Date, performance, Error, URLSearchParams,
       window: { innerWidth: 1000, addEventListener: noop, removeEventListener: noop, setTimeout: () => 1, clearTimeout: noop, matchMedia: () => ({ matches: false, addEventListener: noop, removeEventListener: noop }) },
       document: { visibilityState: 'visible', querySelector: () => null, addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name) }, setInterval: () => 1, clearInterval: noop }, { filename: name })
     cache.set(name, module.exports.default); return module.exports.default

@@ -5,6 +5,10 @@ import ts from 'typescript'
 import * as Vue from 'vue'
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc'
 
+const supplementModule = ts.transpileModule(fs.readFileSync(new URL('../src/l12/tournamentSupplement.ts', import.meta.url), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+}).outputText
+const supplement = await import('data:text/javascript;base64,' + Buffer.from(supplementModule).toString('base64'))
 const filename = new URL('../src/l12/site/TournamentManagementPanel.vue', import.meta.url)
 const sfc = fs.readFileSync(filename, 'utf8')
 const { descriptor, errors } = parse(sfc, { filename: filename.pathname })
@@ -46,7 +50,8 @@ function mount() {
   vm.runInNewContext(compiled, { module, exports: module.exports, console, Error, require(id) {
     if (id === 'vue') return Vue
     if (id === 'vue-router') return { useRoute: () => route }
-    if (id === './TournamentAnnouncement.vue') return { default: { render: () => null } }
+    if (id === '@/l12/tournamentSupplement') return supplement
+    if (id === './TournamentSupplementControls.vue' || id === './TournamentAnnouncement.vue' || id === './TournamentSwissClosure.vue') return { default: { render: () => null } }
     if (id === '@/l12/platform') return { platformState, tournamentApi: api, friendApi: { friends: () => Promise.resolve([]) } }
     if (id === '@/l12/tournamentLabels') return { tournamentAutomationStatusText: String, tournamentFormatText: String }
     throw new Error(`unexpected import ${id}`)
@@ -202,6 +207,41 @@ await check('announcement and start-check stale-version guards remain active', a
   f.state.tournament = { ...f.state.tournament, version: 12 }; await flush()
   checkGate.resolve({ canStart: true, blockers: [], warnings: [], tournamentVersion: 11 }); await checking; await flush()
   assert.equal(f.form.startCheck, null)
+})
+await check('only the current managed check-in can open supplement with vacancies, minutes and a reason', async f => {
+  const item = { ...f.state.tournament, phase: 'pre-check-in', operationMode: 'managed',
+    supplement: { state: 'ready', minutes: 0, vacancies: 1, canJoin: false } }
+  const input = { id: item.id, version: item.version, minutes: 0, reason: '  确认缺席  ' }
+  const send = async (overrides, change = {}) => {
+    f.state.tournament = { ...item, ...overrides }; await flush()
+    f.form.changeSupplement({ ...input, ...change }); await flush()
+  }
+  await send({ phase: 'registration-closed' })
+  await send({ operationMode: 'automated' })
+  await send({ supplement: { ...item.supplement, vacancies: 0 } })
+  await send({ supplement: { ...item.supplement, state: 'closed' } })
+  for (const change of [{ id: 'other' }, { version: 9 }, { reason: ' ' }, { minutes: -1 }, { minutes: 61 }, { minutes: 1.5 }])
+    await send({}, change)
+  assert.equal(f.calls.length, 0)
+  await send({})
+  assert.deepEqual(f.calls.map(call => call.method), ['openSupplement'])
+  assert.deepEqual([...f.calls[0].args], [item.id, item.version, 0, '确认缺席'])
+})
+await check('active supplement blocks phase/start and allows early manual close, closed blocks reopening registration', async f => {
+  const item = { ...f.state.tournament, phase: 'pre-check-in', operationMode: 'managed',
+    supplement: { state: 'open', minutes: 0, vacancies: 1, canJoin: false } }
+  f.state.tournament = item; await flush()
+  f.form.setPhase('registration-open', 'test'); f.form.saveRegistrationWindow()
+  f.form.startCheck = { canStart: true, tournamentVersion: item.version, eligiblePlayers: 2, checkedInWaitlistedPlayers: 0,
+    blockers: [], warnings: [], format: 'swiss', swissRounds: 2 }
+  f.form.start(); await f.form.checkStart(); await flush()
+  assert.equal(f.calls.length, 0)
+  f.form.changeSupplement({ id: item.id, version: item.version, reason: '结束补录' }); await flush()
+  assert.equal(f.calls[0].method, 'closeSupplement')
+  assert.deepEqual([...f.calls[0].args], [item.id, item.version, '结束补录'])
+  f.state.tournament = { ...item, supplement: { ...item.supplement, state: 'closed' } }; await flush()
+  f.form.setPhase('registration-open', 'test'); f.form.saveRegistrationWindow(); await flush()
+  assert.equal(f.calls.length, 1)
 })
 console.log(JSON.stringify({ actualSfcSetupAndVueLifecycle: true, noNetwork: true, results }))
 assert.equal(results.filter(result => !result.passed).length, 0, 'management draft regression failures')

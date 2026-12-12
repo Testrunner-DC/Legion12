@@ -1971,11 +1971,11 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 ? ApiError(request, "tournament_not_found", "赛事不存在", StatusCodes.Status404NotFound)
                 : Results.Ok(result);
         });
-        _app.MapGet("/api/tournaments", (HttpRequest request, string? status, string? search, bool? mine) =>
+        _app.MapGet("/api/tournaments", (HttpRequest request, string? status, string? search, bool? mine, string? finishId) =>
         {
             if (!TryAuthorize(request, L12Permission.TournamentsRead, out var authenticated, out var failure))
                 return failure;
-            var result = _platform.Tournaments(authenticated.Account, status, search, mine ?? false);
+            var result = _platform.Tournaments(authenticated.Account, status, search, mine ?? false, finishId);
             request.HttpContext.Response.Headers.ETag = $"\"{result.PlatformVersion}\"";
             return Results.Ok(result);
         });
@@ -2164,17 +2164,14 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         {
             if (!TryAuthorize(request, L12Permission.TournamentsRead, out var viewer, out var denied))
                 return denied;
-            var view = _platform.Tournament(viewer.Account, id);
-            if (view is null) return ApiError(request, "tournament_not_found", "赛事不存在",
+            var check = _platform.TournamentScheduleSuggestion(viewer.Account, id);
+            if (check is null) return ApiError(request, "tournament_not_found", "未找到可调整赛程的赛事",
                 StatusCodes.Status404NotFound);
-            // 报到人数优先：签到截止后按实际到场算，否则按报名人数。
-            var checkedIn = view.Participants.Count(item => item.TournamentCheckedInAt is not null && !item.Removed);
-            var registration = view.Participants.Count(item => !item.Removed);
             return Results.Ok(new
             {
-                registered = registration,
-                checkedIn,
-                suggestedSwissRounds = L12PlatformStore.SuggestedSwissRounds(checkedIn > 0 ? checkedIn : registration),
+                registered = check.RegisteredPlayers, checkedIn = check.ProjectedEligiblePlayers, check.SuggestedSwissRounds, check.MaxSwissRounds,
+                check.TournamentVersion, check.EligiblePlayers, check.PromotedWaitlistedPlayers,
+                check.RemainingWaitlisted, check.DroppedPlayers, check.Blockers, check.Warnings,
             });
         });
         _app.MapGet("/api/tournament-eligibility", (HttpRequest request) =>
@@ -2265,7 +2262,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             if (!TryAuthenticate(request, permission, out var authenticated, out var failure)) return failure;
             if (!TryTournamentCommandOptions(request, authenticated.Account, permission, body.IdempotencyKey,
                     body.ExpectedVersion, out var key, out var expected, out failure)) return failure;
-            var payload = new L12TournamentSchedulePayload(body.MaxPlayers, body.SwissRounds);
+            var payload = new L12TournamentSchedulePayload(body.MaxPlayers, body.SwissRounds, body.SupplementMinutes);
             var command = CommandEnvelope(request, authenticated.Account, permission,
                 "tournament.schedule.set", $"tournament:{id}/schedule", payload, key, expected,
                 body.DryRun, body.Reason);
@@ -2691,6 +2688,8 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                     expected, current.AuditContext, apply));
             return TournamentCommandResponse(request, command, outcome, id);
         });
+        MapSwissClosureRoutes();
+        MapTournamentSupplementRoutes();
         _app.MapPost("/api/tournaments/{id}/complete", (HttpRequest request, string id,
             TournamentActionRequest body) =>
         {

@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import TournamentSchedulePanel from './TournamentSchedulePanel.vue'
+import TournamentPairingRules from './TournamentPairingRules.vue'
+import TournamentSupplementControls from './TournamentSupplementControls.vue'
+import { applySupplementChange, defaultSupplementMinutes, supplementDelay, tournamentEntry, validSupplementMinutes, type SupplementChange } from '@/l12/tournamentSupplement'
+import TournamentSwissClosure from './TournamentSwissClosure.vue'
+import TournamentResults from './TournamentResults.vue'
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -50,29 +56,46 @@ async function refreshPendingEligibility() {
   try { pendingEligibility.value = await tournamentEligibilityApi.pending() } catch { pendingEligibility.value = [] }
 }
 // 赛前调整（用户 2026-11-26）：开赛前可改人数上限与瑞士轮数，并按实际人数采纳建议值。
-const scheduleDraft = reactive({ maxPlayers: 0, swissRounds: 1 })
+const scheduleDraft = reactive({ maxPlayers: 0, swissRounds: 1, supplementMinutes: 0 })
 const scheduleReason = ref('')
-const scheduleSuggestion = ref<{ registered: number; checkedIn: number; suggestedSwissRounds: number } | null>(null)
-function canEditSchedule(tournament: { status: string; rounds?: unknown[] }): boolean {
+const scheduleSuggestion = ref<Awaited<ReturnType<typeof tournamentApi.scheduleSuggestion>> | null>(null)
+let suggestionEpoch = 0
+function canEditSchedule(tournament: Tournament): boolean {
   return tournament.status === 'registration' && (tournament.rounds?.length ?? 0) === 0
+    && (isOrganizer(tournament) || canGloballyManage.value)
+    && tournament.supplement?.state !== 'open' && !(tournament.supplement?.state === 'closed' && tournament.format === 'single')
 }
-async function loadScheduleSuggestion(tournamentId: string | null) {
-  if (!tournamentId) { scheduleSuggestion.value = null; return }
-  try { scheduleSuggestion.value = await tournamentApi.scheduleSuggestion(tournamentId) }
-  catch { scheduleSuggestion.value = null }
+async function loadScheduleSuggestion() {
+  const epoch = ++suggestionEpoch, actor = actorEpoch
+  scheduleSuggestion.value = null
+  const target = detail.value
+  if (!target || !canEditSchedule(target)) return
+  scheduleDraft.supplementMinutes = target.supplement?.minutes ?? defaultSupplementMinutes(target.operationMode)
+  scheduleDraft.maxPlayers = target.maxPlayers
+  scheduleDraft.swissRounds = target.swissRounds ?? 1
+  if (target.format !== 'swiss' && target.format !== 'swiss-cut') return
+  try {
+    const suggestion = await tournamentApi.scheduleSuggestion(target.id)
+    if (epoch === suggestionEpoch && actor === actorEpoch && detail.value?.id === target.id
+      && suggestion.tournamentVersion === detail.value.version) scheduleSuggestion.value = suggestion
+  } catch { /* A failed read must never restore an obsolete suggestion. */ }
 }
-function adoptScheduleSuggestion() {
-  if (scheduleSuggestion.value) scheduleDraft.swissRounds = scheduleSuggestion.value.suggestedSwissRounds
-}
-async function saveSchedule(tournament: { id: string; version: number; format: string }) {
+async function saveSchedule(tournament: Tournament) {
+  if (!readModelCurrent.value || !canEditSchedule(tournament) || busy.value) return
+  const ready = tournamentEntry(tournament).ready
+  if (tournament.supplement?.state === 'open' || (!ready && tournament.format === 'single')) return
+  if (ready && !validSupplementMinutes(scheduleDraft.supplementMinutes, tournament.operationMode)) {
+    notice.value = '请检查补录时长，最多 60 分钟，自动赛事至少 1 分钟'
+    return
+  }
   if (!scheduleReason.value.trim()) { notice.value = '调整赛程需要填写理由'; return }
   try {
-    await tournamentApi.setSchedule(tournament.id, tournament.version, scheduleDraft.maxPlayers || null,
-      tournament.format === 'single' ? null : (scheduleDraft.swissRounds || null), scheduleReason.value.trim())
+    await tournamentApi.setSchedule(tournament.id, tournament.version, ready ? scheduleDraft.maxPlayers || null : null,
+      tournament.format === 'single' ? null : (scheduleDraft.swissRounds || null), scheduleReason.value.trim(),
+      ready ? scheduleDraft.supplementMinutes : undefined)
     notice.value = '赛前调整已保存'
     scheduleReason.value = ''
     await refreshTournaments()
-    await loadScheduleSuggestion(tournament.id)
   } catch (error) {
     notice.value = error instanceof Error ? error.message : '赛前调整保存失败'
   }
@@ -145,7 +168,7 @@ const form = reactive({
     disasterDecisionSeconds: 60, mulliganDecisionSeconds: 60 },
   swissRounds: 3, cutSize: 8, registrationVisibility: 'public' as 'public' | 'staff', lateGraceMinutes: 5,
   disasterCardIds: [] as string[], cardRestrictions: [] as OperationsCardRestriction[],
-  referees: [] as string[],
+  referees: [] as string[], supplementMinutes: 0,
 })
 const timeControlMinutes = reactive(tournamentTimeControlMinutes(form.timeControl))
 
@@ -153,12 +176,7 @@ const accountId = computed(() => platformState.account?.id ?? '')
 const deckPageCount = computed(() => Math.max(1, Math.ceil((deckDirectory.value?.total ?? 0) / 30)))
 const detail = computed(() => tournaments.value.find(item => item.id === detailId.value) ?? null)
 // 赛前调整草稿随打开的赛事同步（这里在 detailId 声明之后，避免 TDZ）。
-watch(detailId, id => {
-  scheduleSuggestion.value = null
-  const target = tournaments.value.find(item => item.id === id)
-  if (target) { scheduleDraft.maxPlayers = target.maxPlayers; scheduleDraft.swissRounds = target.swissRounds ?? 1 }
-  void loadScheduleSuggestion(id)
-})
+watch([detailId, () => detail.value?.version], () => { void loadScheduleSuggestion() }, { flush: 'sync' })
 const currentRound = computed(() => detail.value?.rounds.at(-1) ?? null)
 const canImportLegacy = computed(() => hasPermission('tournaments.import-legacy'))
 const canGloballyManage = computed(() => props.adminMode && hasPermission('tournaments.manage'))
@@ -176,8 +194,10 @@ const isStaff = (item: Tournament) => item.organizerAccountId === accountId.valu
 const isOrganizer = (item: Tournament) => item.organizerAccountId === accountId.value
 const canManageTournament = (item: Tournament) => isStaff(item) || canGloballyManage.value
 const canRuleTournament = (item: Tournament) => isStaff(item) || canGloballyRule.value
+const canRegisterFor = (item: Tournament) => !props.adminMode && tournamentEntry(item).canRegister
+  && !item.participants.some(person => person.accountId === accountId.value)
 const isParticipant = (item: Tournament) => item.participants.some(person => person.accountId === accountId.value && !person.dropped && !person.removed)
-const statusText = (status: TournamentStatus) => ({ registration: '报名中', running: '进行中', completed: '已结束', canceled: '已取消' }[status])
+const statusText = (status: TournamentStatus) => ({ registration: '赛前阶段', running: '进行中', completed: '已结束', canceled: '已取消' }[status])
 const formatText = (format: Tournament['format']) => ({ single: '单败淘汰', swiss: '纯瑞士轮', 'swiss-cut': '瑞士后 Cut 淘汰', league: '旧版循环赛' }[format])
 const disasterText = (mode: TournamentDisasterMode) => ({ all: '全部天灾', random: '随机天灾', season: '赛季天灾', none: '不使用天灾' }[mode])
 const deckVisibilityText = (mode: TournamentDeckVisibility) => ({ always: '全程公开牌库', after: '赛后公开牌库', private: '不公开牌库' }[mode])
@@ -231,7 +251,7 @@ async function readTournamentSnapshot(extraCurrent: () => boolean = () => true, 
   const baselineVersions = new Map(tournaments.value.map(item => [item.id, item.version]))
   loading.value = true
   try {
-    const result = await tournamentApi.list()
+    const result = await tournamentApi.list({ finishId: detailId.value ?? undefined })
     if (!current()) return
     platformVersion.value = Math.max(platformVersion.value, result.platformVersion)
     tournaments.value = mergeTournamentSnapshot(result.items, tournaments.value, baselineVersions)
@@ -342,7 +362,9 @@ function toggleStaffDraft(account: PlatformFriend) {
 
 function createTournament() { void runAction('tournament:create', async current => {
   if (!form.name.trim()) throw new Error('请输入赛事名称')
+  if (!validSupplementMinutes(form.supplementMinutes)) throw new Error('补录时长请填 0 至 60 的整数')
   const tournament: TournamentCreateInput = {
+    supplementMinutes: form.supplementMinutes,
     name: form.name.trim(), format: form.format, visibility: form.visibility,
     maxPlayers: Math.max(2, Math.min(256, Number(form.maxPlayers) || 16)),
     startAt: form.startAt ? new Date(form.startAt).toISOString() : undefined,
@@ -362,17 +384,16 @@ function createTournament() { void runAction('tournament:create', async current 
   if (!current()) return
   detailId.value = created.id
   tab.value = 'mine'
-  await syncAfterWrite(created, `赛事 ${created.code} 已建立，请在赛前签到并锁定牌库`, current)
+  await syncAfterWrite(created, `赛事 ${created.code} 已建立，如需参赛请先报名`, current)
 }) }
 function join(item: Tournament) { void runAction(tournamentActionKey(item), async () => {
-  const existing = item.participants.find(person => person.accountId === accountId.value)
-  const updated = existing?.dropped
-    ? await tournamentApi.updateRegistration(item.id, item.version, '', '')
-    : await tournamentApi.register(item.id, item.version)
+  if (!tournamentEntry(item).canRegister || item.participants.some(person => person.accountId === accountId.value)) return
+  const updated = await tournamentApi.register(item.id, item.version)
   await syncAfterWrite(updated, `已报名「${item.name}」，牌库将在赛前签到时校验并锁定`)
 }) }
 function saveDeck(item: Tournament, person: TournamentParticipant) { void runAction(tournamentActionKey(item), async () => {
   if (person.accountId !== accountId.value) throw new Error('只能为自己的报名完成赛前签到')
+  if (!tournamentEntry(item).ready || person.waitlisted || person.dropped || person.removed || person.tournamentCheckedInAt || person.deck) return
   const selected = selectedDeckFor(item.id)
   if (!selected?.id) throw new Error('请从账号牌库选择牌库')
   const account = platformState.account?.id, token = platformState.token, path = route.fullPath, actor = actorEpoch
@@ -412,7 +433,16 @@ function decideOrganizerTransfer(item: Tournament, accept: boolean) { void runAc
   await syncAfterWrite(await tournamentApi.decideOrganizerTransfer(item.id, item.version,
     item.pendingOrganizerTransfer.id, accept), accept ? '已接任赛事主办身份' : '已拒绝主办交接')
 }) }
+function changeSupplement(input: SupplementChange) {
+  const target = detail.value
+  if (!target || !(isOrganizer(target) || canGloballyManage.value)) return
+  void runAction(tournamentActionKey(target), async current => {
+    const result = await applySupplementChange(tournamentApi, target, input)
+    await syncAfterWrite(result, input.minutes === undefined ? '补录已结束' : '签到已结束，补录已开放', current)
+  })
+}
 function startTournament(item: Tournament) { void runAction(tournamentActionKey(item), async () => {
+  if (item.supplement?.state === 'open') return
   await syncAfterWrite(await tournamentApi.start(item.id, item.version, '主办者请求正式开启赛事'), '赛事已开启')
 }) }
 function toggleReady(item: Tournament, round: TournamentRound, match: TournamentMatch, side: 'A' | 'B') { void runAction(tournamentActionKey(item), async () => {
@@ -545,6 +575,12 @@ const visibleTournamentRead = createVisibleResourceRead({
   visible: () => document.visibilityState === 'visible', invalidate: invalidateTournamentRead,
   load: loadVisibleTournamentResources,
 })
+watch(tournaments, (items, _, cleanup) => {
+  const delays = items.map(item => supplementDelay(item.supplement)).filter((n): n is number => n !== undefined && n > 0)
+  if (!delays.length) return
+  const timer = window.setTimeout(() => visibleTournamentRead.request(), Math.min(...delays) + 50)
+  cleanup(() => window.clearTimeout(timer))
+})
 const onTournamentResource = () => { visibleTournamentRead.request() }
 const onVisibility = () => { visibleTournamentRead.request() }
 watch(() => JSON.stringify([platformState.account?.role, platformState.account?.permissionVersion,
@@ -635,37 +671,36 @@ onBeforeUnmount(() => {
     <section v-if="tab !== 'create'" class="registry">
       <input v-model="search" placeholder="搜索赛事名称、主办者或赛事代码"/>
       <div v-if="loading" class="empty">正在从服务端读取赛事…</div>
-      <article v-for="item in visibleTournaments" v-else :key="item.id"><div><small>{{ item.code }}</small><h2>{{ item.name }}</h2><p>{{ item.description || '赛事方尚未发布说明。' }}</p></div><dl><div><dt>状态</dt><dd>{{ statusText(item.status) }}</dd></div><div><dt>赛制</dt><dd>{{ formatText(item.format) }}</dd></div><div><dt>参赛人数</dt><dd><TournamentParticipantCounts :counts="item.counts" :max-players="item.maxPlayers"/></dd></div><div><dt>主办者</dt><dd>{{ item.organizerName }}</dd></div></dl><div class="actions"><button @click="openDetail(item)">赛事详情</button><button v-if="!props.adminMode&&item.status==='registration'&&!isParticipant(item)" class="gold" :disabled="actionPending(tournamentActionKey(item))" @click="join(item)">报名参赛</button><button @click="copyShareLink(item)">复制分享链接</button></div></article>
+      <article v-for="item in visibleTournaments" v-else :key="item.id"><div><small>{{ item.code }}</small><h2>{{ item.name }}</h2><p>{{ item.description || '赛事方尚未发布说明。' }}</p></div><dl><div><dt>状态</dt><dd>{{ item.status === 'registration' ? tournamentEntry(item).title : statusText(item.status) }}</dd></div><div><dt>赛制</dt><dd>{{ formatText(item.format) }}</dd></div><div><dt>参赛人数</dt><dd><TournamentParticipantCounts :settled="item.status === 'registration' && !tournamentEntry(item).ready" :counts="item.counts" :max-players="item.maxPlayers"/></dd></div><div><dt>主办者</dt><dd>{{ item.organizerName }}</dd></div></dl><div class="actions"><button @click="openDetail(item)">赛事详情</button><button v-if="canRegisterFor(item)" class="gold" :disabled="actionPending(tournamentActionKey(item))" @click="join(item)">报名参赛</button><button v-if="!props.adminMode && tournamentEntry(item).canJoin" class="gold" @click="router.push('/battle/tournaments/' + encodeURIComponent(item.code))">前往补录</button><button @click="copyShareLink(item)">复制分享链接</button></div></article>
       <div v-if="!loading&&!visibleTournaments.length" class="empty">暂无符合条件的服务端赛事</div>
     </section>
 
     <section v-else class="create-panel">
       <header><small>ORGANIZER WORKFLOW</small><h2>创建赛事</h2><p>创建者自动成为本场主办者；裁判只能从自己的好友中指定，两种身份均随赛事结束失效。</p></header>
       <div class="form-grid">
-        <label class="wide">赛事名称<input v-model="form.name" maxlength="40"/></label><label>赛制<select v-model="form.format"><option value="swiss">纯瑞士轮</option><option value="single">纯单败淘汰</option><option value="swiss-cut">瑞士后 Cut 淘汰</option></select></label><label>人数上限<input v-model.number="form.maxPlayers" type="number" min="2" max="256"/></label><label v-if="form.format!=='single'">瑞士轮数<input v-model.number="form.swissRounds" type="number" min="1" max="20"/></label><label v-if="form.format==='swiss-cut'">Cut 人数<input v-model.number="form.cutSize" type="number" min="2" :max="form.maxPlayers"/></label><label>加入方式<select v-model="form.visibility"><option value="public">公开发现或分享链接</option><option value="code">仅分享链接</option></select></label><label>报名名单<select v-model="form.registrationVisibility"><option value="public">公开报名名单</option><option value="staff">仅工作人员与本人</option></select></label><label>计划时间<input v-model="form.startAt" type="datetime-local"/></label><label>每轮签到窗口（分钟）<input v-model.number="form.checkInMinutes" type="number" min="1" max="60"/></label><label>迟到宽限（分钟）<input v-model.number="form.lateGraceMinutes" type="number" min="0" max="60"/></label><fieldset class="wide time-control"><legend>对局计时（单位：分钟；创建后冻结）</legend><label>每人累计操作<input v-model.number="timeControlMinutes.total" type="number" min="5" max="120" step="0.25"/></label><label>单次操作<input v-model.number="timeControlMinutes.operation" type="number" min="0.25" max="15" step="0.25"/></label><label>断线重连<input v-model.number="timeControlMinutes.reconnect" type="number" min="0.25" max="15" step="0.25"/></label><label>天灾选择<input v-model.number="timeControlMinutes.disaster" type="number" min="0.25" max="5" step="0.25"/></label><label>手牌调度<input v-model.number="timeControlMinutes.mulligan" type="number" min="0.25" max="5" step="0.25"/></label></fieldset><label>天灾模式<select v-model="form.disasterMode"><option value="all">全部天灾</option><option value="random">随机天灾</option><option value="season">赛季天灾</option><option value="none">不使用天灾</option></select></label><label>牌库公开<select v-model="form.deckVisibility"><option value="always">全程公开牌库</option><option value="after">赛后公开牌库</option><option value="private">不公开牌库</option></select></label><label class="wide">规则版本<input v-model="form.ruleset"/></label><fieldset v-if="form.disasterMode !== 'none'" class="wide"><legend>本场天灾池</legend><DisasterPoolPicker v-model="form.disasterCardIds" :cards="catalog" locked-id="S01-DS10"/></fieldset><fieldset class="wide"><legend>本场构筑规则</legend><ConstructionRuleEditor v-model="form.cardRestrictions" :cards="catalog"/></fieldset><label class="wide">补充规则说明<textarea v-model="form.banList" rows="2" placeholder="结构化规则以外的说明（可留空）"/></label>
+        <TournamentPairingRules v-if="form.format === 'swiss' || form.format === 'swiss-cut'" creating />
+        <label class="wide">赛事名称<input v-model="form.name" maxlength="40"/></label><label>赛制<select v-model="form.format"><option value="swiss">纯瑞士轮</option><option value="single">纯单败淘汰</option><option value="swiss-cut">瑞士后 Cut 淘汰</option></select></label><label>人数上限<input v-model.number="form.maxPlayers" type="number" min="2" max="256"/></label><label v-if="form.format!=='single'">瑞士轮数<input v-model.number="form.swissRounds" type="number" min="1" max="20"/></label><label v-if="form.format==='swiss-cut'">Cut 人数<input v-model.number="form.cutSize" type="number" min="2" :max="form.maxPlayers"/></label><label>加入方式<select v-model="form.visibility"><option value="public">公开发现或分享链接</option><option value="code">仅分享链接</option></select></label><label>报名名单<select v-model="form.registrationVisibility"><option value="public">公开报名名单</option><option value="staff">仅工作人员与本人</option></select></label><label>计划时间<input v-model="form.startAt" type="datetime-local"/></label><label>补录时长（分钟，0 表示手动结束）<input v-model.number="form.supplementMinutes" type="number" min="0" max="60" step="1" required/></label><label>每轮签到窗口（分钟）<input v-model.number="form.checkInMinutes" type="number" min="1" max="60"/></label><label>迟到宽限（分钟）<input v-model.number="form.lateGraceMinutes" type="number" min="0" max="60"/></label><fieldset class="wide time-control"><legend>对局计时（单位：分钟；创建后冻结）</legend><label>每人累计操作<input v-model.number="timeControlMinutes.total" type="number" min="5" max="120" step="0.25"/></label><label>单次操作<input v-model.number="timeControlMinutes.operation" type="number" min="0.25" max="15" step="0.25"/></label><label>断线重连<input v-model.number="timeControlMinutes.reconnect" type="number" min="0.25" max="15" step="0.25"/></label><label>天灾选择<input v-model.number="timeControlMinutes.disaster" type="number" min="0.25" max="5" step="0.25"/></label><label>手牌调度<input v-model.number="timeControlMinutes.mulligan" type="number" min="0.25" max="5" step="0.25"/></label></fieldset><label>天灾模式<select v-model="form.disasterMode"><option value="all">全部天灾</option><option value="random">随机天灾</option><option value="season">赛季天灾</option><option value="none">不使用天灾</option></select></label><label>牌库公开<select v-model="form.deckVisibility"><option value="always">全程公开牌库</option><option value="after">赛后公开牌库</option><option value="private">不公开牌库</option></select></label><label class="wide">规则版本<input v-model="form.ruleset"/></label><fieldset v-if="form.disasterMode !== 'none'" class="wide"><legend>本场天灾池</legend><DisasterPoolPicker v-model="form.disasterCardIds" :cards="catalog" locked-id="S01-DS10"/></fieldset><fieldset class="wide"><legend>本场构筑规则</legend><ConstructionRuleEditor v-model="form.cardRestrictions" :cards="catalog"/></fieldset><label class="wide">补充规则说明<textarea v-model="form.banList" rows="2" placeholder="结构化规则以外的说明（可留空）"/></label>
         <fieldset class="wide"><legend>从好友中选择本场裁判</legend><button v-for="friend in friends" :key="friend.accountId" type="button" :class="{selected:form.referees.includes(friend.accountId)}" @click="toggleReferee(friend)">{{ friend.username }}</button><span v-if="!friends.length">暂无可选好友；可先到好友页面添加裁判。</span></fieldset><label class="wide">赛事说明<textarea v-model="form.description" rows="4"/></label>
       </div><button class="gold create-action" :disabled="actionPending('tournament:create')||!hasPermission('tournaments.create')" @click="createTournament">{{ actionPending('tournament:create') ? '建立中…' : '建立服务端赛事' }}</button>
     </section>
 
     <div v-if="detail" class="mask" @click.self="detailId=null"><section class="detail">
       <header><div><small>{{ detail.code }} · v{{ detail.version }}</small><h2>{{ detail.name }}</h2></div><button aria-label="关闭" @click="detailId=null">×</button></header>
-      <section v-if="canEditSchedule(detail)" class="schedule-panel" data-tournament-schedule>
-        <b>赛前调整</b>
-        <p>人数上限与瑞士轮数在开赛前可调整；建议值按当前报到（否则报名）人数计算。</p>
-        <label>人数上限 <input v-model.number="scheduleDraft.maxPlayers" type="number" min="2" max="256"></label>
-        <label v-if="detail.format !== 'single'">瑞士轮数 <input v-model.number="scheduleDraft.swissRounds" type="number" min="1" max="20"></label>
-        <span v-if="scheduleSuggestion">建议 {{ scheduleSuggestion.suggestedSwissRounds }} 轮（按 {{ scheduleSuggestion.checkedIn || scheduleSuggestion.registered }} 人）
-          <button @click="adoptScheduleSuggestion">采纳</button></span>
-        <input v-model="scheduleReason" placeholder="调整理由（必填）">
-        <button class="gold" :disabled="busy || !scheduleReason.trim()" @click="saveSchedule(detail)">保存赛前调整</button>
-      </section><div class="summary"><span>{{ statusText(detail.status) }}</span><span>{{ formatText(detail.format) }}</span><span v-if="detail.swissRounds">计划 {{ detail.swissRounds }} 轮瑞士</span><span v-if="detail.cutSize">Cut {{ detail.cutSize }}</span><span>{{ disasterText(detail.rules.disasterMode) }}</span><span>{{ deckVisibilityText(detail.rules.deckVisibility) }}</span><span>{{ detail.registrationVisibility==='public'?'报名公开':'报名名单限定' }}</span><TournamentParticipantCounts :counts="detail.counts" :max-players="detail.maxPlayers"/><span>已移除 {{ detail.counts.removed }}</span><span>{{ tournamentTimeControlLabel(detail.timeControl) }}</span><span>每轮签到 {{ detail.checkInMinutes }} 分钟 · 迟到宽限 {{ detail.lateGraceMinutes }} 分钟</span><span v-if="detail.usesLegacyRoundClock">旧赛事沿用原桌次截止时间</span><span v-if="detail.legacyImported">已导入旧赛事</span></div><p>{{ detail.description || '赛事方尚未发布说明。' }}</p><section class="rules"><b>规则快照：{{ detail.rules.ruleset }}</b><RulesCardSummary :disaster-card-ids="detail.rules.disasterCardIds" :card-restrictions="detail.rules.cardRestrictions" :disaster-mode="detail.rules.disasterMode"/><span>补充说明：{{ detail.rules.banList || '无' }}</span><span>快照 {{ detail.rules.hash.slice(0,12) }}</span><span>计划开始：{{ detail.startAt ? new Date(detail.startAt).toLocaleString() : '由主办者通知' }}</span></section>
+      <TournamentSupplementControls v-if="isOrganizer(detail) || canGloballyManage" :key="detail.id" :tournament="detail" :disabled="busy" @change="changeSupplement" />
+      <TournamentSchedulePanel v-if="canEditSchedule(detail)" :tournament="detail" :draft="scheduleDraft" v-model:reason="scheduleReason"
+        :suggestion="scheduleSuggestion" :busy="busy" @save="saveSchedule(detail)" />
+      <div class="summary"><span>{{ detail.status === 'registration' ? tournamentEntry(detail).title : statusText(detail.status) }}</span><span>{{ formatText(detail.format) }}</span><span v-if="detail.swissRounds">计划 {{ detail.swissRounds }} 轮瑞士</span><span v-if="detail.cutSize">Cut {{ detail.cutSize }}</span><span>{{ disasterText(detail.rules.disasterMode) }}</span><span>{{ deckVisibilityText(detail.rules.deckVisibility) }}</span><span>{{ detail.registrationVisibility==='public'?'报名公开':'报名名单限定' }}</span><TournamentParticipantCounts :settled="detail.status === 'registration' && !tournamentEntry(detail).ready" :counts="detail.counts" :max-players="detail.maxPlayers"/><span>已移除 {{ detail.counts.removed }}</span><span>{{ tournamentTimeControlLabel(detail.timeControl) }}</span><span>每轮签到 {{ detail.checkInMinutes }} 分钟 · 迟到宽限 {{ detail.lateGraceMinutes }} 分钟</span><span v-if="detail.usesLegacyRoundClock">旧赛事沿用原桌次截止时间</span><span v-if="detail.legacyImported">已导入旧赛事</span></div><p>{{ detail.description || '赛事方尚未发布说明。' }}</p><section class="rules"><b>规则快照：{{ detail.rules.ruleset }}</b><RulesCardSummary :disaster-card-ids="detail.rules.disasterCardIds" :card-restrictions="detail.rules.cardRestrictions" :disaster-mode="detail.rules.disasterMode"/><span>补充说明：{{ detail.rules.banList || '无' }}</span><span>快照 {{ detail.rules.hash.slice(0,12) }}</span><span>计划开始：{{ detail.startAt ? new Date(detail.startAt).toLocaleString() : '由主办者通知' }}</span></section>
+      <TournamentPairingRules :policy="detail.pairingPolicy" />
+      <TournamentSwissClosure v-if="isOrganizer(detail) || canGloballyManage" :tournament="detail" :disabled="busy"
+        @updated="result => syncAfterWrite(result, '瑞士阶段已提前结束')" />
       <h3>本场工作人员</h3><div class="chips"><span>主办者 · {{ detail.organizerName }}</span><span v-for="person in detail.referees" :key="person.accountId">裁判 · {{ person.username }}</span></div><section v-if="detail.status !== 'completed' && isOrganizer(detail)" class="staff-editor"><button v-for="friend in friends" :key="friend.accountId" type="button" :class="{selected:staffDraft.includes(friend.accountId)}" @click="toggleStaffDraft(friend)">{{ friend.username }}</button><input v-model="staffReason" placeholder="本场裁判变更理由（写入审计）"/><button :disabled="actionPending(tournamentActionKey(detail))" @click="saveStaff(detail)">保存本场裁判</button><select v-model="transferAccountId"><option value="">选择接任主办者</option><option v-for="candidate in transferCandidates" :key="candidate.accountId" :value="candidate.accountId">{{ candidate.username }}</option></select><input v-model="transferReason" placeholder="主办交接说明"/><button :disabled="busy" @click="requestOrganizerTransfer(detail)">发起主办交接</button></section><section v-if="detail.pendingOrganizerTransfer" class="pending"><b>主办交接：{{ detail.pendingOrganizerTransfer.fromUsername }} → {{ detail.pendingOrganizerTransfer.toUsername }}</b><p>{{ detail.pendingOrganizerTransfer.reason }} · {{ new Date(detail.pendingOrganizerTransfer.expiresAt).toLocaleString() }} 前有效</p><footer v-if="detail.pendingOrganizerTransfer.toAccountId===accountId"><button class="gold" :disabled="busy" @click="decideOrganizerTransfer(detail,true)">确认接任</button><button :disabled="busy" @click="decideOrganizerTransfer(detail,false)">拒绝</button></footer></section>
-      <h3>参赛人员与牌库快照</h3><div class="participants"><div v-for="person in detail.participants" :key="person.accountId"><b>#{{ person.seed || '—' }} · {{ person.username }}<em v-if="person.removed"> · 已移除</em><em v-else-if="person.dropped"> · 已退赛</em><em v-else-if="person.eliminated"> · 已淘汰</em></b><span>{{ person.tournamentCheckedInAt ? '赛前已签到锁牌' : '待赛前签到' }}</span><template v-if="!props.adminMode&&person.accountId===accountId&&detail.status==='registration'&&!person.tournamentCheckedInAt&&deckDrafts[detail.id]"><div class="deck-picker"><form @submit.prevent="applyDeckSearch"><input v-model="deckSearchInput" aria-label="搜索账号牌库" placeholder="按牌库名称搜索" :disabled="deckLoading || actionPending(tournamentActionKey(detail))"><button type="submit" :disabled="deckLoading || actionPending(tournamentActionKey(detail))">搜索</button></form><select v-model="deckDrafts[detail.id].id" aria-label="选择账号牌库" :disabled="deckLoading || actionPending(tournamentActionKey(detail))" @change="selectDeckDraft(detail.id)"><option disabled value="">选择账号牌库</option><option v-if="selectedDeckFor(detail.id) && !savedDeckIds.has(selectedDeckFor(detail.id)?.id || '')" :value="selectedDeckFor(detail.id)?.id">{{ selectedDeckFor(detail.id)?.name }}（当前选择）</option><option v-for="deck in savedDecks" :key="deck.id" :value="deck.id">{{ deck.name }}</option></select><div class="deck-pages"><button type="button" :disabled="deckLoading || deckPage <= 1" @click="changeDeckPage(-1)">上一页</button><span>第 {{ deckPage }} / {{ deckPageCount }} 页 · 共 {{ deckDirectory?.total ?? 0 }} 副</span><button type="button" :disabled="deckLoading || deckPage >= deckPageCount" @click="changeDeckPage(1)">下一页</button></div><em v-if="deckLoading">正在读取牌库目录…</em><em v-else-if="deckError" class="deck-error" role="alert">{{ deckError }}</em><em v-else-if="deckDirectory && !deckDirectory.total">没有找到牌库，请调整搜索词或先到牌库保存。</em></div><button class="gold" :disabled="deckLoading||actionPending(tournamentActionKey(detail))||!selectedDeckFor(detail.id)?.id" @click="saveDeck(detail,person)">签到并锁定牌库</button></template><template v-else-if="person.deck"><span>{{ person.deck.name }}</span><code>{{ person.deck.masterId }} · {{ person.deck.hash.slice(0,12) }}</code></template><em v-else>尚未签到锁牌或牌库不可见</em><template v-if="(isOrganizer(detail)||canGloballyManage)&&detail.status!=='completed'&&person.accountId!==detail.organizerAccountId"><span v-if="!canManageParticipantRemovalWithoutSelfRuling(detail,accountId,person.accountId)">{{ tournamentSelfRulingMessage }}</span><input v-model="participantReasons[person.accountId]" placeholder="移除或解除限制理由"/><button v-if="!person.removed" class="danger" :disabled="busy||!canManageParticipantRemovalWithoutSelfRuling(detail,accountId,person.accountId)" @click="removeParticipant(detail,person,false)">移出赛事</button><button v-if="!person.removed" class="danger" :disabled="busy||!canManageParticipantRemovalWithoutSelfRuling(detail,accountId,person.accountId)" @click="removeParticipant(detail,person,true)">移出并禁报名</button><button v-if="person.registrationBanned" :disabled="busy" @click="unbanParticipant(detail,person)">解除禁报名</button></template></div></div>
+      <TournamentResults :participants="detail.participants" />
+      <h3>参赛人员与牌库快照</h3><div class="participants"><div v-for="person in detail.participants" :key="person.accountId"><b>#{{ person.seed || '—' }} · {{ person.username }}<em v-if="person.removed"> · 已移除</em><em v-else-if="person.dropped"> · 已退赛</em><em v-else-if="person.eliminated"> · 已淘汰</em></b><span v-if="person.waitlisted">历史候补</span><span v-else-if="!person.dropped && !person.removed">{{ person.tournamentCheckedInAt ? '赛前已签到锁牌' : '待赛前签到' }}</span><template v-if="!props.adminMode && person.accountId === accountId && tournamentEntry(detail).ready && !person.waitlisted && !person.removed && !person.dropped && !person.deck && !person.tournamentCheckedInAt && deckDrafts[detail.id]"><div class="deck-picker"><form @submit.prevent="applyDeckSearch"><input v-model="deckSearchInput" aria-label="搜索账号牌库" placeholder="按牌库名称搜索" :disabled="deckLoading || actionPending(tournamentActionKey(detail))"><button type="submit" :disabled="deckLoading || actionPending(tournamentActionKey(detail))">搜索</button></form><select v-model="deckDrafts[detail.id].id" aria-label="选择账号牌库" :disabled="deckLoading || actionPending(tournamentActionKey(detail))" @change="selectDeckDraft(detail.id)"><option disabled value="">选择账号牌库</option><option v-if="selectedDeckFor(detail.id) && !savedDeckIds.has(selectedDeckFor(detail.id)?.id || '')" :value="selectedDeckFor(detail.id)?.id">{{ selectedDeckFor(detail.id)?.name }}（当前选择）</option><option v-for="deck in savedDecks" :key="deck.id" :value="deck.id">{{ deck.name }}</option></select><div class="deck-pages"><button type="button" :disabled="deckLoading || deckPage <= 1" @click="changeDeckPage(-1)">上一页</button><span>第 {{ deckPage }} / {{ deckPageCount }} 页 · 共 {{ deckDirectory?.total ?? 0 }} 副</span><button type="button" :disabled="deckLoading || deckPage >= deckPageCount" @click="changeDeckPage(1)">下一页</button></div><em v-if="deckLoading">正在读取牌库目录…</em><em v-else-if="deckError" class="deck-error" role="alert">{{ deckError }}</em><em v-else-if="deckDirectory && !deckDirectory.total">没有找到牌库，请调整搜索词或先到牌库保存。</em></div><button class="gold" :disabled="deckLoading||actionPending(tournamentActionKey(detail))||!selectedDeckFor(detail.id)?.id" @click="saveDeck(detail,person)">签到并锁定牌库</button></template><template v-else-if="person.deck"><span>{{ person.deck.name }}</span><code>{{ person.deck.masterId }} · {{ person.deck.hash.slice(0,12) }}</code></template><em v-else>尚未签到锁牌或牌库不可见</em><template v-if="(isOrganizer(detail)||canGloballyManage)&&detail.status!=='completed'&&person.accountId!==detail.organizerAccountId"><span v-if="!canManageParticipantRemovalWithoutSelfRuling(detail,accountId,person.accountId)">{{ tournamentSelfRulingMessage }}</span><input v-model="participantReasons[person.accountId]" placeholder="移除或解除限制理由"/><button v-if="!person.removed" class="danger" :disabled="busy||!canManageParticipantRemovalWithoutSelfRuling(detail,accountId,person.accountId)" @click="removeParticipant(detail,person,false)">移出赛事</button><button v-if="!person.removed" class="danger" :disabled="busy||!canManageParticipantRemovalWithoutSelfRuling(detail,accountId,person.accountId)" @click="removeParticipant(detail,person,true)">移出并禁报名</button><button v-if="person.registrationBanned" :disabled="busy" @click="unbanParticipant(detail,person)">解除禁报名</button></template></div></div>
       <template v-if="standingSnapshots.length"><h3>瑞士排名快照</h3><details v-for="snapshotRound in standingSnapshots" :key="snapshotRound.id" class="standing-snapshot" :open="snapshotRound.number===standingSnapshots.at(-1)?.number"><summary>第 {{ snapshotRound.number }} 轮排名 · {{ snapshotRound.standingsCapturedAt ? new Date(snapshotRound.standingsCapturedAt).toLocaleString() : '已存档' }}<b v-if="detail.finalSwissStandings.length&&snapshotRound.number===standingSnapshots.at(-1)?.number"> · 最终瑞士排名</b></summary><div class="standings"><div class="standing-head"><b>名次</b><b>玩家</b><b>胜-负-和</b><b>对手分</b><b>对手的对手分</b><b>种子</b></div><div v-for="entry in snapshotRound.standings" :key="entry.accountId"><b>#{{ entry.rank }}</b><span>{{ entry.username }}</span><span>{{ entry.wins }}-{{ entry.losses }}-{{ entry.draws }}<small v-if="entry.byes"> · 轮空 {{ entry.byes }}</small></span><span>{{ entry.opponentScore }}</span><span>{{ entry.opponentsOpponentScore }}</span><span>{{ entry.seed }}</span></div></div></details></template>
       <template v-if="detail.eliminationBracket.length"><h3>淘汰树</h3><p class="scroll-hint">横向滚动查看后续轮次</p><div v-horizontal-scroll-arrows="'赛事淘汰树'" class="bracket" tabindex="0" aria-label="淘汰树，可横向滚动"><section v-for="round in detail.eliminationBracket" :key="round.number"><b>淘汰第 {{ round.number }} 轮</b><article v-for="match in round.matches" :key="match.id"><span>{{ match.playerAName }}</span><i>VS</i><span>{{ match.playerBName }}</span><em>{{ resultText(match.result) || '待定' }}</em></article></section></div></template>
       <template v-if="currentRound"><h3>第 {{ currentRound.number }} 轮 · {{ currentRound.stage==='elimination'?'淘汰赛':'瑞士轮' }} · {{ currentRound.status==='checkin'?'签到/准备':currentRound.status==='running'?'对局中':'已完成' }}</h3><div class="round-controls" v-if="canManageTournament(detail)&&detail.status!=='completed'"><input v-model="roundReason" placeholder="开轮、暂停或下一轮的操作理由（写入审计）"/><button v-if="currentRound.status==='checkin'" class="gold" :disabled="busy" @click="startRound(detail,currentRound)">开始本轮（已准备桌启动）</button><button v-if="currentRound.status==='running'" :disabled="busy" @click="pauseRound(detail,currentRound)">{{ currentRound.paused?'恢复赛事推进':'暂停赛事推进' }}</button><button v-if="currentRound.status==='completed'&&canCreateNextRound(detail,currentRound)" :disabled="busy" @click="nextRound(detail)">生成下一轮配对</button></div>
         <div class="matches"><article v-for="match in currentRound.matches" :key="match.id"><header><b>桌 {{ match.table }}</b><span>规则 {{ match.rulesHash.slice(0,10) }} · 重赛 {{ match.replayNumber }}</span><button v-if="match.canEnter" class="gold" :disabled="busy" @click="enterMatch(detail,match)">进入我的对局</button><button v-if="match.canSpectate" :disabled="busy" @click="enterMatch(detail,match,true)">工作人员观战</button></header><div><button :class="{ready:match.readyA}" :disabled="busy||currentRound.status!=='checkin'&&(match.status!=='waiting')||(match.playerAAccountId!==accountId&&!canManageTournament(detail))" @click="toggleReady(detail,currentRound,match,'A')">{{ match.playerAName }} · {{ match.readyA?'已准备':'准备' }}</button><i>VS</i><button :class="{ready:match.readyB}" :disabled="busy||!match.playerBAccountId||currentRound.status!=='checkin'&&(match.status!=='waiting')||(match.playerBAccountId!==accountId&&!canManageTournament(detail))" @click="toggleReady(detail,currentRound,match,'B')">{{ match.playerBName }} · {{ match.readyB?'已准备':'准备' }}</button></div><p v-if="match.deadline">本桌截止 {{ new Date(match.deadline).toLocaleTimeString() }} · 补时 {{ match.timeExtensionMinutes }} 分钟</p><p v-else-if="match.graceDeadline">未到齐；宽限至 {{ new Date(match.graceDeadline).toLocaleTimeString() }}，不阻塞其他桌</p><p v-if="match.result">{{ resultText(match.result) }}<span v-if="match.recordedMatchId"> · 权威记录 {{ match.recordedMatchId.slice(0,12) }}</span></p><ul v-if="match.rulings.length"><li v-for="ruling in match.rulings" :key="ruling.id">{{ ruling.actorName }}：{{ ruling.reason }}（{{ ruling.decision }}）</li></ul><ul v-if="match.events.length"><li v-for="event in match.events" :key="event.id">{{ new Date(event.createdAt).toLocaleTimeString() }} · {{ event.detail }}</li></ul><template v-if="(canManageTournament(detail)||canRuleTournament(detail))&&detail.status!=='completed'"><p v-if="!canDirectlyRuleTournamentMatch(accountId,match)" role="status">{{ tournamentSelfRulingMessage }}补时和重赛仍按原权限提供。</p><textarea v-model="rulingReasons[match.id]" placeholder="裁判理由（补时、赛果、判罚或重赛必填）"/><footer v-if="match.status!=='completed'"><button v-if="canManageTournament(detail)" :disabled="busy" @click="addTime(detail,match,5)">补时 5 分钟</button><button v-if="canRuleTournament(detail)" :disabled="busy||!canDirectlyRuleTournamentMatch(accountId,match)" @click="noShowLoss(detail,match)">宽限期后未入场判负</button><button v-if="canRuleTournament(detail)" :disabled="busy||!canDirectlyRuleTournamentMatch(accountId,match)" @click="ruleMatch(detail,match,'result','player-a')">A 胜</button><button v-if="canRuleTournament(detail)" :disabled="busy||!canDirectlyRuleTournamentMatch(accountId,match)||!match.playerBAccountId" @click="ruleMatch(detail,match,'result','player-b')">B 胜</button><button v-if="canRuleTournament(detail)&&currentRound.stage==='swiss'" :disabled="busy||!canDirectlyRuleTournamentMatch(accountId,match)||!match.playerBAccountId" @click="ruleMatch(detail,match,'result','draw')">平局</button><button v-if="canRuleTournament(detail)" :disabled="busy||!canDirectlyRuleTournamentMatch(accountId,match)" @click="ruleMatch(detail,match,'penalty','warning',match.playerAAccountId)">警告 A</button><button v-if="canRuleTournament(detail)" :disabled="busy||!canDirectlyRuleTournamentMatch(accountId,match)||!match.playerBAccountId" @click="ruleMatch(detail,match,'penalty','warning',match.playerBAccountId)">警告 B</button></footer><footer v-else-if="match.playerBAccountId&&canRuleTournament(detail)"><button :disabled="busy" @click="requestRematch(detail,match)">裁判发起重赛</button></footer></template></article></div>
-      </template><footer class="detail-actions"><button v-if="!props.adminMode&&detail.status==='registration'&&!isParticipant(detail)" class="gold" :disabled="busy" @click="join(detail)">报名参赛（暂不提交牌库）</button><button @click="copyShareLink(detail)">复制稳定分享链接</button><button v-if="!props.adminMode&&detail.status!=='completed'&&isParticipant(detail)&&!isOrganizer(detail)" class="danger" :disabled="busy" @click="dropRegistration(detail)">{{ detail.status==='running'?'退赛':'退出赛事' }}</button><button v-if="(isOrganizer(detail)||canGloballyManage)&&detail.status==='registration'" class="gold" :disabled="busy||detail.counts.checkedIn<2" @click="startTournament(detail)">正式开启赛事</button><button v-if="(isOrganizer(detail)||canGloballyManage)&&detail.status==='running'" class="danger" :disabled="busy" @click="finishTournament(detail)">结束并归档赛事</button></footer>
+      </template><footer class="detail-actions"><button v-if="!props.adminMode && tournamentEntry(detail).canJoin" class="gold" @click="router.push('/battle/tournaments/' + encodeURIComponent(detail.code))">前往补录</button><button v-if="canRegisterFor(detail)" class="gold" :disabled="busy" @click="join(detail)">报名参赛（暂不提交牌库）</button><button @click="copyShareLink(detail)">复制稳定分享链接</button><button v-if="!props.adminMode&&detail.status!=='completed'&&isParticipant(detail)&&!isOrganizer(detail)" class="danger" :disabled="busy" @click="dropRegistration(detail)">{{ detail.status==='running'?'退赛':'退出赛事' }}</button><button v-if="(isOrganizer(detail)||canGloballyManage)&&detail.status==='registration'" class="gold" :disabled="busy || detail.supplement?.state === 'open' || detail.counts.checkedIn < 2" @click="startTournament(detail)">正式开启赛事</button><button v-if="(isOrganizer(detail)||canGloballyManage)&&detail.status==='running'" class="danger" :disabled="busy" @click="finishTournament(detail)">结束并归档赛事</button></footer>
     </section></div><button v-if="notice" class="site-toast" @click="notice=''">{{ notice }}</button>
     </div>
   </div>

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import TournamentSchedulePanel from './TournamentSchedulePanel.vue'
+import TournamentPairingRules from './TournamentPairingRules.vue'
+import TournamentResults from './TournamentResults.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { platformState, publicTournamentApi, refreshCurrentAccount, tournamentApi, type PublicTournamentDetail, type Tournament } from '@/l12/platform'
@@ -8,6 +11,7 @@ import TournamentDisasterSummary from './TournamentDisasterSummary.vue'
 import RulesCardSummary from './RulesCardSummary.vue'
 import TournamentParticipantCounts from './TournamentParticipantCounts.vue'
 import TournamentAnnouncement from './TournamentAnnouncement.vue'
+import { defaultSupplementMinutes, validSupplementMinutes, supplementDelay, tournamentEntry } from '@/l12/tournamentSupplement'
 import { createVisibleResourceRead } from '../visibleResourceRead'
 
 const route = useRoute(); const router = useRouter()
@@ -15,7 +19,7 @@ const tournament = ref<PublicTournamentDetail | null>(null)
 const tab = ref('overview'); const loading = ref(true); const notice = ref('')
 const tabs = [['overview','概览'],['schedule','赛程'],['standings','排名'],['participants','参赛者'],['rules','规则']] as const
 const standings = computed(() => tournament.value?.finalStandings.length ? tournament.value.finalStandings : [...(tournament.value?.rounds || [])].reverse().find(round => round.standings.length)?.standings || [])
-const participantStatus = (value: string) => ({ active: '参赛中', registered: '已报名', checkedIn: '已签到', 'checked-in': '已签到', waitlisted: '候补', dropped: '已退赛', eliminated: '已淘汰', removed: '已退出' } as Record<string,string>)[value] || '已报名'
+const participantStatus = (value: string) => ({ active: '参赛中', registered: '已报名', checkedIn: '已签到', 'checked-in': '已签到', waitlisted: '历史候补', dropped: '已退赛', eliminated: '已淘汰', removed: '已退出' } as Record<string,string>)[value] || '已报名'
 let disposed = false; let generation = 0
 async function load() {
   const current = ++generation; loading.value = true; notice.value = ''
@@ -34,11 +38,12 @@ const visibleTournamentRead = createVisibleResourceRead({
 // 赛前调整（用户 2026-11-26）：主办者在开赛前可改人数上限与瑞士轮数。
 // 公开详情是只读投影（没有 id/version/organizer），主办者身份与版本改由带权限的 code 视图取。
 const organizerView = ref<Tournament | null>(null)
-const scheduleDraft = reactive({ maxPlayers: 0, swissRounds: 1 })
+const scheduleDraft = reactive({ maxPlayers: 0, swissRounds: 1, supplementMinutes: 0 })
 const scheduleReason = ref('')
 const scheduleNotice = ref('')
 const scheduleBusy = ref(false)
-const scheduleSuggestion = ref<{ registered: number; checkedIn: number; suggestedSwissRounds: number } | null>(null)
+const scheduleSuggestion = ref<Awaited<ReturnType<typeof tournamentApi.scheduleSuggestion>> | null>(null)
+let suggestionEpoch = 0
 // 身份可能在首帧还没就绪（直接打开详情页时缓存账号尚未回填），所以不进 computed 直接读，
 // 而是先落到 viewerId，再据此判定；同时暴露被拦的原因，避免再靠猜。
 const viewerId = ref('')
@@ -48,53 +53,78 @@ const scheduleBlocked = computed(() => {
   if (!viewerId.value) return 'no-identity'
   if (value.organizerAccountId !== viewerId.value) return 'not-organizer'
   if (value.status !== 'registration') return 'not-registration'
+  if (value.supplement?.state === 'open' || (value.supplement?.state === 'closed' && value.format === 'single')) return 'supplement'
   if ((value.rounds?.length ?? 0) > 0) return 'has-rounds'
   return ''
 })
 const canEditSchedule = computed(() => !!organizerView.value && scheduleBlocked.value === '')
 async function loadScheduleSuggestion() {
+  const epoch = ++suggestionEpoch, token = platformState.token
+  const current = () => !disposed && epoch === suggestionEpoch && token === platformState.token
+  organizerView.value = null
+  scheduleSuggestion.value = null
   const publicView = tournament.value
   if (!publicView) { organizerView.value = null; scheduleSuggestion.value = null; return }
   // 直接打开详情页时缓存账号可能还没回填：先确保拿到当前身份，再谈主办者判定。
   viewerId.value = platformState.account?.id ?? ''
   if (!viewerId.value && platformState.token) {
-    try { viewerId.value = (await refreshCurrentAccount())?.id ?? '' } catch { viewerId.value = '' }
+    try {
+      const account = await refreshCurrentAccount()
+      if (!current()) return
+      viewerId.value = account?.id ?? ''
+    } catch { return }
   }
   if (!viewerId.value) { organizerView.value = null; scheduleSuggestion.value = null; return }
-  try { organizerView.value = await tournamentApi.getByCode(publicView.code) } catch { organizerView.value = null }
-  const value = organizerView.value
-  if (!value) { scheduleSuggestion.value = null; return }
+  let value: Tournament
+  try { value = await tournamentApi.getByCode(publicView.code) } catch { return }
+  if (!current() || !value) return
+  organizerView.value = value
+  scheduleDraft.supplementMinutes = value.supplement?.minutes ?? defaultSupplementMinutes(value.operationMode)
   scheduleDraft.maxPlayers = value.maxPlayers
   scheduleDraft.swissRounds = value.swissRounds ?? 1
-  if (!canEditSchedule.value) { scheduleSuggestion.value = null; return }
-  try { scheduleSuggestion.value = await tournamentApi.scheduleSuggestion(value.id) }
-  catch { scheduleSuggestion.value = null }
+  if (!canEditSchedule.value || (value.format !== 'swiss' && value.format !== 'swiss-cut')) return
+  try {
+    const suggestion = await tournamentApi.scheduleSuggestion(value.id)
+    if (current() && suggestion.tournamentVersion === value.version) scheduleSuggestion.value = suggestion
+  } catch { /* Keep the draft without an outdated suggestion. */ }
 }
 async function saveSchedule() {
   const value = organizerView.value
-  if (!value || scheduleBusy.value) return
+  if (!value || !canEditSchedule.value || scheduleBusy.value) return
+  const ready = tournamentEntry(value).ready
+  if (value.supplement?.state === 'open' || (!ready && value.format === 'single')) return
+  if (ready && !validSupplementMinutes(scheduleDraft.supplementMinutes, value.operationMode)) {
+    scheduleNotice.value = '请检查补录时长，最多 60 分钟，自动赛事至少 1 分钟'
+    return
+  }
   if (!scheduleReason.value.trim()) { scheduleNotice.value = '调整理由必填'; return }
   scheduleBusy.value = true; scheduleNotice.value = ''
   try {
-    await tournamentApi.setSchedule(value.id, value.version, scheduleDraft.maxPlayers || null,
-      value.format === 'single' ? null : (scheduleDraft.swissRounds || null), scheduleReason.value.trim())
+    await tournamentApi.setSchedule(value.id, value.version, ready ? scheduleDraft.maxPlayers || null : null,
+      value.format === 'single' ? null : (scheduleDraft.swissRounds || null), scheduleReason.value.trim(),
+      ready ? scheduleDraft.supplementMinutes : undefined)
     scheduleNotice.value = '赛前调整已保存'
     scheduleReason.value = ''
     await load()
-    await loadScheduleSuggestion()
   } catch (error) { scheduleNotice.value = error instanceof Error ? error.message : '赛前调整保存失败' }
   finally { scheduleBusy.value = false }
 }
-watch(tournament, () => { void loadScheduleSuggestion() })
+watch([tournament, () => platformState.token, () => platformState.account?.id], () => { void loadScheduleSuggestion() }, { flush: 'sync' })
 function login() { void router.push({ name: 'me', query: { redirect: route.fullPath } }) }
 async function copyLink() {
   try { await navigator.clipboard.writeText(location.href); notice.value = '赛事链接已复制' }
   catch { notice.value = '无法复制，请复制浏览器地址栏中的链接' }
 }
+const entry = computed(() => tournament.value && tournamentEntry(tournament.value))
 let registrationBoundaryTimer: number | undefined
 watch(tournament, value => {
   window.clearTimeout(registrationBoundaryTimer)
   if (!value || value.status !== 'registration') return
+  const delay = supplementDelay(value.supplement)
+  if (delay !== undefined && delay > 0) {
+    registrationBoundaryTimer = window.setTimeout(() => visibleTournamentRead.request(), delay + 50)
+    return
+  }
   const now = Date.now()
   const next = [value.registrationOpensAt, value.registrationClosesAt]
     .filter((time): time is string => !!time)
@@ -117,27 +147,36 @@ onBeforeUnmount(() => { visibleTournamentRead.dispose(); window.clearTimeout(reg
     <p v-if="loading" class="panel" role="status">正在加载赛事…</p>
     <section v-else-if="!tournament" class="panel"><p class="notice" role="alert">{{ notice }}</p><button class="primary" @click="login">登录后继续</button></section>
     <template v-else>
-      <header class="page-head"><div><small>{{ tournament.code }} · {{ tournamentStatusText(tournament.status) }}</small><h1>{{ tournament.name }}</h1><p>{{ tournament.description || '暂无赛事简介' }}</p></div><div class="header-actions"><button @click="copyLink">复制链接</button><button class="primary" @click="login">{{ tournament.registrationOpen ? '登录并报名' : '登录查看我的赛事' }}</button></div></header>
-      <section v-if="tournament.status === 'registration'" class="panel registration-callout" aria-label="赛事报名"><div><small>REGISTRATION</small><h2>{{ tournament.registrationOpen ? '报名开放中' : '本场报名已关闭' }}</h2><p>{{ tournament.registrationOpen ? '登录后可直接报名；获得正式席位后，再在赛前签到时选择并锁定本人牌库。' : '仍可查看本场赛事信息、规则、赛程和公开参赛状态。' }}</p></div><button class="primary" :disabled="!tournament.registrationOpen" @click="login">{{ tournament.registrationOpen ? '登录后报名' : '报名已关闭' }}</button></section>
-      <section v-if="canEditSchedule" class="panel schedule-panel" data-tournament-schedule :data-schedule-blocked="scheduleBlocked || 'ready'">
-        <div><small>PRE-START</small><h2>赛前调整</h2><p>人数上限与瑞士轮数在开赛前可调整；建议值按当前报到（否则报名）人数计算。</p></div>
-        <label>人数上限 <input v-model.number="scheduleDraft.maxPlayers" type="number" min="2" max="256"></label>
-        <label v-if="tournament.format !== 'single'">瑞士轮数 <input v-model.number="scheduleDraft.swissRounds" type="number" min="1" max="20"></label>
-        <span v-if="scheduleSuggestion">建议 {{ scheduleSuggestion.suggestedSwissRounds }} 轮（按 {{ scheduleSuggestion.checkedIn || scheduleSuggestion.registered }} 人）
-          <button type="button" @click="scheduleDraft.swissRounds = scheduleSuggestion.suggestedSwissRounds">采纳</button></span>
-        <input v-model="scheduleReason" placeholder="调整理由（必填）">
-        <button type="button" class="primary" :disabled="!scheduleReason.trim() || scheduleBusy" @click="saveSchedule">保存赛前调整</button>
-        <p v-if="scheduleNotice" role="status">{{ scheduleNotice }}</p>
+      <header class="page-head"><div><small>{{ tournament.code }} · {{ tournamentStatusText(tournament.status) }}</small><h1>{{ tournament.name }}</h1><p>{{ tournament.description || '暂无赛事简介' }}</p></div><div class="header-actions"><button @click="copyLink">复制链接</button><button class="primary" @click="login">{{ entry?.available ? '登录查看补录资格' : entry?.canRegister ? '登录并报名' : '登录查看我的赛事' }}</button></div></header>
+      <section v-if="tournament.status === 'registration' && entry" class="panel registration-callout" aria-label="赛事报名">
+        <div><small>REGISTRATION</small><h2>{{ entry.title }}</h2>
+          <p v-if="entry.canRegister">登录后可直接报名，赛前签到时选择并锁定本人牌库。</p>
+          <p v-else>{{ entry.message }}{{ entry.available ? '登录后可查看资格，补录成功时锁定本人牌库。' : '' }}</p>
+        </div>
+        <button v-if="entry.available || entry.canRegister" class="primary" @click="login">{{ entry.available ? '登录后申请补录' : '登录后报名' }}</button>
       </section>
+      <TournamentSchedulePanel v-if="canEditSchedule && organizerView" class="panel" :tournament="organizerView"
+        :data-schedule-blocked="scheduleBlocked || 'ready'" :draft="scheduleDraft" v-model:reason="scheduleReason"
+        :suggestion="scheduleSuggestion" :busy="scheduleBusy" :notice="scheduleNotice" @save="saveSchedule" />
+      <TournamentPairingRules :policy="tournament.pairingPolicy" />
       <TournamentAnnouncement :tournament-id="tournament.code" :version="0" :announcement="tournament.announcement" :can-edit="false" :busy="false" />
       <nav class="tabs" aria-label="赛事详情"><button v-for="item in tabs" :key="item[0]" :class="{ active: tab === item[0] }" :aria-current="tab === item[0] ? 'page' : undefined" @click="tab = item[0]">{{ item[1] }}</button></nav>
       <p v-if="notice" class="notice" role="status">{{ notice }}</p>
-      <section v-if="tab === 'overview'" class="panel facts"><p v-if="tournament.registrationOpensAt || tournament.registrationClosesAt"><small>报名时间</small><b>{{ tournament.registrationOpensAt ? new Date(tournament.registrationOpensAt).toLocaleString('zh-CN') : '不限' }} 至 {{ tournament.registrationClosesAt ? new Date(tournament.registrationClosesAt).toLocaleString('zh-CN') : '不限' }}</b></p><p><small>主办者</small><b>{{ tournament.organizerName }}</b></p><p><small>赛制</small><b>{{ tournamentFormatText(tournament.format) }}</b></p><p><small>运行方式</small><b>{{ tournament.operationMode === 'automated' ? '自动运行' : '人工管理' }}</b></p><p><small>参赛人数</small><TournamentParticipantCounts :counts="tournament.counts" :max-players="tournament.maxPlayers"/></p><p><small>计划时间</small><b>{{ tournament.startAt ? new Date(tournament.startAt).toLocaleString('zh-CN') : '待定' }}</b></p><p><small>赛事阶段</small><b>{{ tournamentPhaseText(tournament.phase) }}</b></p><p><small>报名状态</small><b>{{ tournament.registrationOpen ? '报名开放' : '报名关闭' }}</b></p><p v-if="tournament.operationMode === 'automated'"><small>自动计时</small><b>轮间 {{ tournament.intermissionMinutes }} 分钟 · 迟到 {{ tournament.rules.lateGraceMinutes }} 分钟</b></p></section>
+      <section v-if="tab === 'overview'" class="panel facts"><p v-if="tournament.registrationOpensAt || tournament.registrationClosesAt"><small>报名时间</small><b>{{ tournament.registrationOpensAt ? new Date(tournament.registrationOpensAt).toLocaleString('zh-CN') : '不限' }} 至 {{ tournament.registrationClosesAt ? new Date(tournament.registrationClosesAt).toLocaleString('zh-CN') : '不限' }}</b></p><p><small>主办者</small><b>{{ tournament.organizerName }}</b></p><p><small>赛制</small><b>{{ tournamentFormatText(tournament.format) }}</b></p><p><small>运行方式</small><b>{{ tournament.operationMode === 'automated' ? '自动运行' : '人工管理' }}</b></p><p><small>参赛人数</small><TournamentParticipantCounts :settled="tournament.status === 'registration' && !entry?.ready" :counts="tournament.counts" :max-players="tournament.maxPlayers"/></p><p><small>计划时间</small><b>{{ tournament.startAt ? new Date(tournament.startAt).toLocaleString('zh-CN') : '待定' }}</b></p><p><small>赛事阶段</small><b>{{ tournament.status === 'registration' && !entry?.ready ? entry?.title : tournamentPhaseText(tournament.phase) }}</b></p><p><small>报名状态</small><b>{{ tournament.status === 'registration' ? entry?.title : '报名关闭' }}</b></p><p v-if="tournament.operationMode === 'automated'"><small>自动计时</small><b>轮间 {{ tournament.intermissionMinutes }} 分钟 · 迟到 {{ tournament.rules.lateGraceMinutes }} 分钟</b></p></section>
       <section v-else-if="tab === 'schedule'" class="rounds">
         <p v-if="!tournament.rounds.length" class="panel empty">赛程尚未公布</p>
         <section v-for="round in tournament.rounds" :key="round.number" class="panel round"><header><h2>第 {{ round.number }} 轮</h2><span>{{ round.stage === 'elimination' ? '淘汰赛' : '瑞士轮' }} · {{ tournamentRoundStatusText(round.status) }}</span></header><article v-for="match in round.matches" :key="match.table" class="match"><b>第 {{ match.table }} 桌</b><span>{{ match.playerAName || '参赛者' }} <i>vs</i> {{ match.playerBName || (match.result === 'bye' ? '轮空' : '参赛者') }}</span><span>{{ match.status === 'completed' ? tournamentResultText(match.result) : tournamentMatchStatusText(match.status) }}</span></article></section>
       </section>
-      <section v-else-if="tab === 'standings'" class="panel"><h2>赛事排名</h2><p v-if="tournament.registrationVisibility === 'staff'" class="empty">参赛名单和排名仅工作人员可见</p><p v-else-if="!standings.length" class="empty">排名尚未公布</p><div v-else class="standings"><div class="thead"><span>名次</span><span>参赛者</span><span>胜-负-平</span><span>对手胜场和</span></div><article v-for="person in standings" :key="person.rank"><b data-label="名次">{{ person.rank }}</b><span data-label="参赛者">{{ person.name }}</span><span data-label="胜-负-平">{{ person.wins }}-{{ person.losses }}-{{ person.draws }}</span><span data-label="对手胜场和">{{ person.opponentScore }}</span></article></div></section>
+      <section v-else-if="tab === 'standings'" class="panel"><h2>赛事排名</h2><p v-if="tournament.registrationVisibility === 'staff'" class="empty">参赛名单和排名仅工作人员可见</p>
+        <template v-else>
+          <TournamentResults :participants="tournament.participants" />
+          <p v-if="!standings.length && !tournament.participants.some(p => p.finish)" class="empty">排名尚未公布</p>
+          <details v-if="standings.length" :open="!tournament.participants.some(p => p.finish)">
+            <summary>{{ tournament.format === 'league' ? '分轮战绩' : '瑞士轮战绩' }}</summary>
+            <div class="standings"><div class="thead"><span>名次</span><span>参赛者</span><span>胜-负-平</span><span>对手胜场和</span></div><article v-for="person in standings" :key="person.rank"><b data-label="名次">{{ person.rank }}</b><span data-label="参赛者">{{ person.name }}</span><span data-label="胜-负-平">{{ person.wins }}-{{ person.losses }}-{{ person.draws }}</span><span data-label="对手胜场和">{{ person.opponentScore }}</span></article></div>
+          </details>
+        </template>
+      </section>
       <section v-else-if="tab === 'participants'" class="panel"><h2>参赛者</h2><p v-if="tournament.registrationVisibility === 'staff'" class="empty">参赛名单仅工作人员可见</p><p v-else-if="!tournament.participants.length" class="empty">暂无参赛者</p><div v-else class="participants"><article v-for="(person,index) in tournament.participants" :key="index"><b>{{ person.name }}</b><span>{{ participantStatus(person.status) }}</span></article></div></section>
       <section v-else class="panel rules"><h2>赛事规则</h2><p><small>规则版本</small>{{ tournament.rules.ruleset }}</p><p><small>天灾</small>{{ tournamentDisasterModeText(tournament.rules.disasterMode) }}</p><p><small>对局计时</small>{{ tournamentTimeControlLabel(tournament.rules.timeControl) }}</p><p><small>签到窗口</small>{{ tournament.checkInMinutes }} 分钟</p><p><small>迟到宽限</small>{{ tournament.rules.lateGraceMinutes }} 分钟</p><p v-if="tournament.rules.banList"><small>禁限说明</small>{{ tournament.rules.banList }}</p><RulesCardSummary :disaster-card-ids="tournament.rules.disasterCardIds" :card-restrictions="tournament.rules.cardRestrictions" :disaster-mode="tournament.rules.disasterMode"/></section>
     </template>

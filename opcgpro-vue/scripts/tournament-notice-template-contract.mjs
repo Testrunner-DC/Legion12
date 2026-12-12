@@ -224,7 +224,7 @@ export function tournamentNoticeTemplateContract(accountSource, judgeSource) {
     && hasOnlyDirective(node, 'if', undefined, '!rounds.length'))
   const standings = templateBranch(accountHost, account, 'section', 'else-if', "tab === 'standings'")
   const standingsEmpty = standings && unique(descendants(standings), node => node.tag === 'div' && hasClass(node, 'empty-state')
-    && hasOnlyDirective(node, 'if', undefined, '!(tournament.finalSwissStandings.length || rounds.at(-1)?.standings?.length)'))
+    && hasOnlyDirective(node, 'if', undefined, '!hasResults && !standings.length'))
 
   const judgeSection = templateBranch(accountHost, account, 'section', 'else-if', "tab === 'judge'")
   const managementSection = templateBranch(accountHost, account, 'section', 'else-if', "tab === 'manage'")

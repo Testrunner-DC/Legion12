@@ -151,20 +151,20 @@ await test('all rule consumers pass original snapshot arrays to the same compone
     assert.ok(descriptor.template.content.includes(`:card-restrictions="${restrictions}"`))
   }
 })
-await test('actual shared headcount separates registration, waiting, checked-in and waitlist', async () => {
+await test('actual shared headcount shows registration and check-in without a legacy queue', async () => {
   const counts = Vue.reactive({ registered: 1, pendingCheckIn: 1, checkedIn: 0, waitlisted: 0 })
   const countComponent = compile(read('site/TournamentParticipantCounts.vue'), 'TournamentParticipantCounts.vue', {})
   const view = mountComponent(countComponent, { counts, maxPlayers: 16 })
-  try { await flush(); assert.match(textOf(view.root), /已报名 1 \/ 16/); assert.match(textOf(view.root), /待签到 1 · 已签到 0 · 候补 0/)
+  try { await flush(); assert.match(textOf(view.root), /已报名 1 \/ 16/); assert.match(textOf(view.root), /待签到 1 · 已签到 0/); assert.doesNotMatch(textOf(view.root), /候补/)
     counts.pendingCheckIn = 0; counts.checkedIn = 1; counts.waitlisted = 2; await flush()
-    assert.match(textOf(view.root), /已报名 1 \/ 16/); assert.match(textOf(view.root), /待签到 0 · 已签到 1 · 候补 2/)
+    assert.match(textOf(view.root), /已报名 1 \/ 16/); assert.match(textOf(view.root), /待签到 0 · 已签到 1/); assert.doesNotMatch(textOf(view.root), /候补/)
     counts.registered = 0; counts.checkedIn = 0; await flush(); assert.match(textOf(view.root), /已报名 0 \/ 16/)
   } finally { view.unmount() }
 })
 await test('public headcount uses committed registration total and derives waiting without private identities', async () => {
   const view = mountComponent(compile(read('site/TournamentParticipantCounts.vue'), 'TournamentParticipantCounts.vue', {}),
     { counts: { registered: 3, checkedIn: 1, waitlisted: 2 }, maxPlayers: 16 })
-  try { await flush(); assert.match(textOf(view.root), /已报名 3 \/ 16/); assert.match(textOf(view.root), /待签到 2 · 已签到 1 · 候补 2/) }
+  try { await flush(); assert.match(textOf(view.root), /已报名 3 \/ 16/); assert.match(textOf(view.root), /待签到 2 · 已签到 1/); assert.doesNotMatch(textOf(view.root), /候补/) }
   finally { view.unmount() }
 })
 await test('construction editor keeps adding and deleting the exact card/master pair through shared slots', async () => {

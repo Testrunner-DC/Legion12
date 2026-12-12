@@ -92,7 +92,7 @@ function pageHarness(name) {
     tournamentApi: { getByCode: () => request('detail'), list: () => request('list'), summaries: () => request('summary'), career: () => request('career'), exportCsv: () => request('export') },
     window: { addEventListener() {}, removeEventListener() {}, clearTimeout() {}, setTimeout(callback, delay) { watchers.push({ callback, delay }); return watchers.length } },
     router: { replace() {}, push() {}, resolve: () => ({ fullPath: '/synthetic' }) },
-    loadCatalog: () => Promise.resolve(), loadDeckCatalog: () => Promise.resolve([]), loadDeckDirectory: () => Promise.resolve(),
+    loadScheduleSuggestion: () => Promise.resolve(), loadCatalog: () => Promise.resolve(), loadDeckCatalog: () => Promise.resolve([]), loadDeckDirectory: () => Promise.resolve(),
     runGatedAction: async (_key, work) => work(),
     connect: () => connections.shift()?.promise ?? Promise.resolve(), tournamentActionKey: item => `tournament:${item.id}`,
     enterTournamentMatch: () => calls.push('enter'), spectateTournamentMatch: () => calls.push('spectate'), l12State: {},
@@ -113,7 +113,7 @@ function pageHarness(name) {
   }).map(node => compile(node.getText(tree))).join('\n')
   const scope = Vue.effectScope()
   const api = scope.run(() => new Function(...Object.keys(env), 'watch', `
-    let generation=0,careerGeneration=0,disposed=false,actorEpoch=0,tournamentLoadEpoch=0,deckLoadEpoch=0;
+    let generation=0,careerGeneration=0,disposed=false,actorEpoch=0,tournamentLoadEpoch=0,deckLoadEpoch=0,readStartedAt=0;
     let componentAlive=true,catalogDemand=false,initialResourcesPending=false,searchTimer;
     ${functions}\n${initializers}\n${event}\n${visibility}\n${watchBindings}
     return { onResource:${eventName},onVisibility,dispose(){visibleTournamentRead.dispose();${name === 'TournamentHubPage' ? 'visibleCareerRead.dispose();' : ''}disposed=true;componentAlive=false;actorEpoch++;tournamentLoadEpoch++;generation++;careerGeneration++},

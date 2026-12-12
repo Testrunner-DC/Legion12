@@ -28,6 +28,8 @@ public sealed partial class L12PlatformStore
                 }
                 catch (Exception error) when (error is ArgumentException or InvalidOperationException)
                 {
+                    // Discard speculative changes (e.g. reset check-ins) before persisting a failed plan.
+                    working = CloneTournament(current);
                     action = "attention-required";
                     detail = error.Message;
                     SetAutomationAttention(working, detail);
@@ -56,6 +58,7 @@ public sealed partial class L12PlatformStore
         foreach (var plan in plans)
         {
             var (index, current, working, action, detail) = plan;
+            if (action == "start") FreezeSwissTieSeed(working);
             if (AccountById(working.OrganizerAccountId) is { } reputationActor)
                 ApplyTournamentReputationTransition(ToView(reputationActor), current, working, action,
                     working.Id, new L12AdminAuditContext($"tournament-automation:{working.Id}:{working.Version}",
@@ -191,7 +194,15 @@ public sealed partial class L12PlatformStore
         }
 
         if (tournament.Phase != "pre-check-in" || now < startAt) return false;
-        var check = BuildTournamentStartCheck(tournament);
+        if (tournament.Supplement is null && AvailableSupplementSeats(tournament) > 0)
+        {
+            BeginSupplement(tournament, SupplementMinutes(tournament), now);
+            action = "supplement-open";
+            detail = $"赛前签到结束，开放补录 {tournament.Supplement!.Seats} 席";
+            return true;
+        }
+        if (IsSupplementOpen(tournament, now)) return false;
+        var check = BuildTournamentStartCheck(tournament, now);
         if (!check.CanStart)
         {
             SetAutomationAttention(tournament, string.Join("；", check.Blockers));
@@ -318,8 +329,8 @@ public sealed partial class L12PlatformStore
         CaptureDueTournamentCheckInStart(working, now);
         CaptureTournamentCheckInStart(working, now, actorId is null ? "automatic-start" : "manual-start",
             actorId, correlationId);
-        ApplyTournamentStartingRoster(working, now);
-        var startCheck = BuildTournamentStartCheck(working);
+        ApplyTournamentStartingRoster(working);
+        var startCheck = BuildTournamentStartCheck(working, now);
         if (!startCheck.CanStart) throw new ArgumentException(string.Join("；", startCheck.Blockers));
         working.Status = "running";
         working.Phase = "running";
@@ -358,7 +369,7 @@ public sealed partial class L12PlatformStore
         {
             next = CreateNextEliminationRound(working, previous, previous.Number + 1);
         }
-        else if (working.Format == "swiss-cut" && previous.Number >= working.SwissRounds)
+        else if (working.Format == "swiss-cut" && previous.Number >= (working.SwissClosure?.CompletedRounds ?? working.SwissRounds))
         {
             working.FinalSwissStandings = previous.Standings.Select(CloneStanding).ToList();
             var activeStandings = working.FinalSwissStandings.Where(item =>

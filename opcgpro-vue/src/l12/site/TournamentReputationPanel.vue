@@ -24,7 +24,7 @@ const canRead = computed(() => authState.verified && !!platformState.token && !!
   && !platformState.account.mustChangePassword && !platformState.account.mustChangeUsername
   && (props.mode === 'self' || (hasPermission('admin.accounts.read') && !!props.accountId
     && String(route.params.accountId || '') === props.accountId)))
-const qualification = computed(() => data.value?.qualification === 'blocked' ? '暂不能新报名或加入候补'
+const qualification = computed(() => data.value?.qualification === 'blocked' ? '暂不能新报名或申请补录'
   : data.value?.qualification === 'warning' ? '报名可用，请留意履约' : '报名可用')
 const canCorrect = computed(() => canRead.value && props.mode === 'admin' && props.accountId !== platformState.account?.id
   && hasPermission('admin.accounts.status.write'))

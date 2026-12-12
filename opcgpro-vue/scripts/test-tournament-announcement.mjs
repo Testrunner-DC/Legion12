@@ -128,6 +128,9 @@ function managementFixture() {
     vue: Vue,
     'vue-router': { useRoute: () => route },
     './TournamentAnnouncement.vue': { default: {} },
+    './TournamentSwissClosure.vue': { default: {} },
+    './TournamentSupplementControls.vue': { default: {} },
+    '@/l12/tournamentSupplement': {},
     '@/l12/platform': { platformState, friendApi: { friends: async () => [] }, tournamentApi: {
       setAnnouncement: (id, version, text) => new Promise(resolve => pending.push({ id, version, text, resolve })),
       startCheck: id => new Promise(resolve => pendingChecks.push({ id, resolve })),

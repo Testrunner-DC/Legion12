@@ -2,7 +2,8 @@
 import { computed } from 'vue'
 
 const props = defineProps<{
-  counts: { registered: number; pendingCheckIn?: number; checkedIn: number; waitlisted: number }
+  counts: { registered: number; pendingCheckIn?: number; checkedIn: number }
+  settled?: boolean
   maxPlayers: number
 }>()
 const pending = computed(() => props.counts.pendingCheckIn
@@ -11,8 +12,11 @@ const pending = computed(() => props.counts.pendingCheckIn
 
 <template>
   <span class="tournament-participant-counts">
-    <strong>已报名 {{ counts.registered }} / {{ maxPlayers }}</strong>
-    <span>待签到 {{ pending }} · 已签到 {{ counts.checkedIn }} · 候补 {{ counts.waitlisted }}</span>
+    <strong v-if="settled">已签到 {{ counts.checkedIn }} / {{ maxPlayers }}</strong>
+    <template v-else>
+      <strong>已报名 {{ counts.registered }} / {{ maxPlayers }}</strong>
+      <span>待签到 {{ pending }} · 已签到 {{ counts.checkedIn }}</span>
+    </template>
   </span>
 </template>
 
