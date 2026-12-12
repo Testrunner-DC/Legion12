@@ -1377,8 +1377,7 @@ function kindLabel() {
           </template>
         </section>
         </main>
-        <!-- 停靠态即使没有其它页脚控件，也必须保留最小化入口（用户 2026-12-11 要求停靠弹窗可最小化）。 -->
-        <footer v-if="!isPureEffectDecision || dockActive" class="prompt-action-footer" data-ui-contract="equal-action-group">
+                <footer v-if="!isPureEffectDecision" class="prompt-action-footer" data-ui-contract="equal-action-group">
           <button type="button" class="prompt-minimize prompt-minimize--footer" aria-label="最小化弹框" title="最小化"
             :disabled="l12State.pendingAction" @click="minimizePrompt">—</button>
           <template v-if="prompt.data?.choiceMode !== 'optional-add'">
