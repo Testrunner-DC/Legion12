@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## SYNC-20261213-ALL｜主线集成的检查与记录
+
+- 状态：用户要求所有协作成果先并入主线，后台 A06、A09 随后实施。无玩家原始 matchId。未部署。
+- 现象：既有手牌声明检查仍要求猎杀时刻的墓地可用张数至少为四。文档门禁另有 52 条必填字段不全，登记表和台账尾部分别多四处和一处日期倒序。
+- 根因：已批准的 236e1104、2e902bb8 将声明、校验与结算改为按可用张数至多四张，原检查仍扫描旧条件。部分生效日后的条目用小标题和散文记录，且新批次追加在旧历史之后。
+- 同型扫描：检索所有 PowerShell 中的猎杀时刻断言和 S01-0319 的声明、提交验证、结算及三类回归。核对全部生效日后的登记项、日期边界与台账尾段。对 2026-11-23 以前连续正文作逐字比较。
+- 改动：更新静态检查以覆盖可用张数、空墓地和不足四张，保留预付、整段无效及独立击杀检查。按原证据补齐缺项和状态，移回误置段落。未修改卡效、日期基线或豁免。
+- 回归：Bq20260905_01RegressionTests、Bq20260907_266RegressionTests、test-l12-hand-play-declarations 和 verify-l12-doc-ledger，含空墓地、一张、少于四张及失效路径。
+- 验证：B 级原规则与审计路径核对。规则套件 8,905 项通过，必填字段缺项归零，倒序回到原有 38 和 15，未新增重复项。旧历史连续正文 1,053,267 字符保持一致。合并后验证索引见 SYNC-20261213-ALL 台账。
+- 回滚：按分组逆向撤回，保留各工作树及既有数据。若检查失败，不发布候选。
+
 ## DOCK-20261212-INSPECTOR｜卡效提示原位覆盖卡牌详情
 
 - 状态：本地候选前端与测试服沙盒联测，未部署。需求附截图，无原始 matchId。
@@ -13,6 +24,10 @@
 
 ## ANIM-20261211-WAAPI-EASING｜军团登场与卡牌状态 WAAPI 动画因非法缓动值未启动（本地修复、UI 门禁通过）
 
+- 现象：登场与状态动画未开始。
+- 根因：WAAPI 缓动值含不能在该入口解析的 CSS 变量。
+- 同型扫描：三个缓动值及位移动画契约。
+
 - 状态：`local_fix_ui_verified`；用户提供的实测测试服版本为 `f2c913e5`，正式服 `0a855de5` 未动；提交级 Release 状态以该提交目录下的验证回执为准。
 - 直接证据：同一次我方真实出牌日志记录 `ANIM ... frames=8 dur=820`、`ANIM_FAIL Failed to execute 'animate' ... 'var(--l12-ease-standard)' is not a valid value for easing`、`FINISH ... started=0`。该异常说明 WAAPI 动画创建失败；不是凭 `currentTime` 或 `startTime` 推断时钟停摆。
 - 源码复核：`ZoneMovementPresentationLayer.vue` 的 `legionEntryFrames` 和 `disasterRevealFrames` 两个关键帧直接写入 CSS 自定义属性；`CardStateTransitionLayer.vue` 的 ready/rest `wrapper.animate()` 选项也有同类写法。CSS animation/transition 的 `var(--l12-ease-standard)` 属于 CSS 自身，不在修复范围。
@@ -24,6 +39,12 @@
 
 ## ANIM-20261211-WAAPI-CLOCK-EVIDENCE｜前序时钟探针纠错（历史诊断；非本次最终根因）
 
+- 现象：时钟探针不能解释同场无位移。
+- 根因：旧探针把尚未解析的 currentTime 空值记成了零，后续同场日志定位到缓动值。
+- 同型扫描：时钟、实际轨迹与槽位释放。
+- 改动：仅补诊断与契约，结论由上一条更新。
+- 验证：此诊断已被同场日志取代，不单独判定恢复。
+
 - 状态：`historical_diagnostic_superseded_by_ANIM-20261211-WAAPI-EASING`；`97db236b` 是当时调查所见测试服版本。后续用户提供的 `f2c913e5` 同场日志已把本次失败定位到 WAAPI easing，见上一节；正式服 `0a855de5` 未动。
 - 已确认的取证错误：旧探针 `Math.round(Number(anim.currentTime) || 0)` 会把 WAAPI 的 `null`（未解析时钟）伪装成数值 `0`。因此旧日志 `FR t=0` **不能证明**动画时间恒为零或渲染器停摆。`startTime=null` 在动画刚创建、等待首帧/ready 时是规范允许的正常初态；源码 ghost 容器本来已有 `will-change: transform, opacity`，故“缺少合成层提升”没有证据支持，也不是本次修复。
 - 当时尚未确认：旧的 `x=10129` 与 `ANIMRECT from≈420` 是否为同一坐标空间，缺少 viewport/host 配对，不能用来臆断坐标映射错误。这条测量边界仍成立，但当前直接异常已先定位到 `Element.animate()` 收到非法 easing。
@@ -31,6 +52,220 @@
 - 回归：新增实际 helper/source contract（`test-zone-movement-motion-contract.mjs`），断言 null/零分开、可恢复条件受限、定时器恢复及旧 `null → 0` 探针不存在。`test-zone-movement-motion-contract.mjs`、`check-motion-contracts.mjs`、`npm run check:ui-contracts`、`npm exec -- vue-tsc -b` 及正式/测试两套 Vite build 已通过。完整 `npm run build` 仍被 `test-owned-ledger-sources.mjs` 启动的 PowerShell 子进程语言模式（ConstrainedLanguage，拒绝跨语言 dot-source）环境门阻断；变量已设置，不是缺变量，也未绕过该策略。
 - 线上状态：没有提交、推送或部署。要闭环需在授权的测试服包上记录一次真实我方出牌的原始时钟和同一时刻的 `ANIMRECT`、ghost `getBoundingClientRect()`、host rect、viewport 尺寸；验收须见 0–900ms 至少 3 个不同轨迹位置，且 active 槽最终释放。正式服不动。
 - 回滚：本地源代码与契约测试改动可整体回退；保留本记录说明误判与验证边界。无服务端、协议、存档或线上数据变化。
+
+## OPENING-TIMER-20261205｜开局效果统一计时（用户裁定）
+
+- 状态：按既有裁定实施，原测试情况见下。
+
+- 现象：开局部分选择没有统一计时。
+- 根因：原计时只覆盖部分准备步骤。
+- 同型扫描：计时模式、准备选择及非准备阶段。
+- 改动：扩展开局计时集合及对应超时行为。
+- 回归：核对原顺序提交及不发动分支。
+- 验证：原记录定向 3 项通过，完整套件两项失败后单跑 35 项通过。
+- 回滚：撤回新增计时分支与展示。
+
+### 裁定
+
+用户 2026-12-05：其他同类的开局效果也要有计时，按「选择天灾」为标准增加。
+
+### 现状（改前）
+
+- 计时只在排位/锦标赛启用（`L12RankedClock.cs:60` 对休闲/好友/沙盒直接把 RankedClock 置空）；
+- 开局计时只覆盖 setup-initiative、Mulligan、以及 setup-ban/public-confirm/first-pick/second-pick（`L12PromptsAndSetup.cs:1755`）；
+- setup-trial-order（安格斯等安排试炼顺序）与 setup-s2-*（索尔之锤、安德华拉诺特等开局可选效果）不在名单内，因此可以无限期停留，房间无法推进。
+
+### 改动
+
+`L12PromptsAndSetup.cs`：
+
+1. `HasTimedRankedSetupDecision`：DisasterPreparation 分支新增 setup-trial-order 与所有 setup-s2-*（这两类提示本就发生在该阶段，因此直接沿用 DisasterDecisionSeconds，即「选择天灾」标准，无需新增配置项）；
+2. `TryCreateRankedSetupTimeoutCommand`：补两条超时默认动作——setup-trial-order 以玩家已看到的顺序提交全部试炼（不重排）；setup-s2-* 选择 no（不发动开局可选效果）。
+
+`SetupDecisionLimit` 无需改动：DisasterPreparation 已返回 DisasterDecisionSeconds。
+
+### 玩家可见性
+
+试炼顺序提示本身 isPrivate，对手看不到具体顺序，只能看到状态文案「正在安排试炼顺序」与「等待对方操作」；加入计时后，行动方在排位/锦标赛里会看到该决策的倒计时（RankedClock.operationRemainingMs + acting）。
+
+### 回归
+
+新增 `TwelveLegions.Tests/RankedSetupOpeningTimerTests.cs`：试炼顺序进入计时集合且超时按原顺序提交；setup-s2-* 超时按「不发动」提交；非准备阶段不进入计时集合。
+
+定向 3/3 通过；完整规则套件 8844 通过 / 2 失败（MatchAnalyticsTests、LongChainJournalRecoveryTests），该两条单独重跑 35/35 通过，属并发/环境抖动。
+
+## PAUSE-GATE-20261204｜演出暂停闸门收窄（用户裁定：悬停不暂停）
+
+- 状态：暂停条件已调整，进攻权限另案处理。
+
+- 现象：悬停引发演出暂停。
+- 根因：将聚焦卡误作模态遮挡。
+- 同型扫描：悬停、墓地、主宰与提示。
+- 改动：仅真实模态触发暂停。
+- 回归：区分悬停和实际弹框。
+- 验证：完整构建与类型检查通过。
+- 回滚：还原暂停条件，不混入另行回退的规则。
+
+### 根因
+
+`GameBoard.vue` 的 `modalInspectorVisible` 把「有聚焦卡」当成「弹窗挡住棋盘」：旧条件是
+
+```ts
+!mobileLandscapeViewport && inspectorFocusCard && (
+  graveyardPlayer !== null || (!promptMinimized && (master 打开 || 准备阶段
+  || prompts.length > 0 || waitingPrompt)))
+```
+
+而 `focusCard` 会被**渲染回调**写入（`slotFor()` 每帧执行），只要某个阵地槽有卡就常驻非空；再叠上「等待对方」的 `waitingPrompt`，`modalPresentationPaused` 几乎整局为真 → 登场位移、转横置、抽牌飞行、受击飘字全部停在原地。
+
+### 处置
+
+- `modalInspectorVisible` 改为只认**真实模态**：墓地 / 主宰详情 / `visiblePromptModal`；
+- `slotFor()` 不再在渲染时写 `focusCard`（只保留 GM 放置态）。
+
+### 验证
+
+完整 `npm run build`（含契约链、双前端构建）通过；`vue-tsc -b`=0。
+
+### 已回滚（未随本批发布）
+
+投石车/养由基的「登场回合可攻描述目标」规则改动：改动后完整规则套件里 `WrathSeparatesRealMasterOnlyEntryPermissionFromMandatoryLegionEligibility`（野猪王/引爆怒火）连续 32 例失败，stash 实验确认由该改动引起，已回滚，另行设计。
+
+## CATAPULT-SUMMON-20261204｜投石车/养由基 登场回合可攻描述目标（用户裁定）
+
+- 状态：按目标范围实施，原测试情况见下。
+
+- 现象：登场回合无法攻击允许的目标。
+- 根因：入口缺少已裁定的定向许可。
+- 同型扫描：投石车、养由基及已有进攻权限。
+- 改动：限定新增许可的目标集合。
+- 回归：覆盖登场当回合与不合法目标。
+- 验证：原记录完整套件三项失败，单独重测 66 项通过。
+- 回滚：撤回该定向许可并保留其他目标约束。
+
+### 裁定
+
+用户 2026-12-04：投石车写「和」，即**并集**（对方后排 + 对方主宰）；养由基只写「后排」；两者若在**登场回合**发动效果，当回合即可进攻描述内的目标（与野猪王登场即得一致）。
+
+### 改法（只增量放开，不动既有语义）
+
+`L12Actions.cs` 的登场回合闸门新增两条豁免，其余分支原样保留：
+
+```csharp
+&& !(target.Type == "master" && (CanAttackMasterOnSummonUntilTurn == TurnSerial
+      || CanAttackBackAndMasterUntilTurn == TurnSerial))
+&& !(CanAttackBackFromBackRow(attacker) && IsBackRowLegionTarget(playerIndex, target))
+```
+
+其中 `IsBackRowLegionTarget` 现解析目标行（`targetRow == 1`），因此**前排目标仍然被拒**——卡面没有给这个能力。
+
+### 中途失败与纠正（记录在案）
+
+第一版把整段判断挪进 `TryValidateAttackTargetEligibility` 并重写主宰分支，导致「只有主宰入场许可」的语义被破坏：`WrathSeparatesRealMasterOnlyEntryPermissionFromMandatoryLegionEligibility`（野猪王 ST04-09 / S02-0301 + 引爆怒火）连续 32 例失败，`git stash` 实验确认由该改动引起，已整体回滚后按上述**增量**方式重做。
+
+### 测试
+
+测试同步到新裁决（旧裁决断言全部改写）：
+- `PaidRangeOnTheSummonTurnAllowsThePrintedTargets`：付费后当回合可打主宰/后排；
+- `PaidRangeDoesNotOpenTheFrontRowOnTheSummonTurn`：前排仍被拒；
+- `IndependentlyGrantedTargetPermissionAndPaidRangeFormTheUnion`：独立许可 + 付费范围并集；
+- `BackOnlyAbilityAllowsTheBackRowOnTheSummonTurn`：养由基只开后排，主宰/前排仍拒。
+
+### 验证
+
+- 定向过滤器（Catapult + Wrath）：**75/75 通过**；
+- 完整规则套件：**8840 通过 / 3 失败**，失败的 3 条是 `MatchAnalytics`、`LatencyAndPersistence`、`LongChainJournalRecovery`（持久化/分析/延迟类）；
+- 单独重跑这 3 条：**66/66 通过**，确认是并发/环境抖动，与本次改动无关。
+
+## SANDBOX-GM-20261204｜沙盒对局暴露 GM 面板（用户确认）
+
+- 状态：已在服务端授权范围内接入，未部署。
+
+- 现象：沙盒缺少 GM 入口。
+- 根因：前端未使用已下发的授权状态。
+- 同型扫描：沙盒创建者、非授权快照与默认值。
+- 改动：接入服务端授权并同步显示契约。
+- 回归：核对未授权时仍隐藏。
+- 验证：完整构建和类型检查通过。
+- 回滚：撤回入口显示，不放宽服务端权限。
+
+### 背景
+
+自测时发现：沙盒对局里**没有任何 GM 入口**。服务端 `L12RoomManager.cs:2536` 已经给沙盒创建者下发 `gmEnabled = CanControlSandbox(room, viewer)`，`net.ts` 也有 `sandboxAction(actingPlayerIndex, command)` 通道，但 `GamePage` 只在 `l12State.gmEnabled` 为真时渲染面板，实际沙盒里该值为假，于是创建者既不能驱动对方、也无法制造事件来验收规则改动。
+
+### 改动
+
+- `GamePage.vue`：`<GmPanel>` 条件改为 `l12State.gmEnabled || l12State.room?.sandbox === true`，并传 `:sandbox-mode`；面板初始打开条件同步加入 sandbox 分支。
+- `GmPanel.vue`：新增 `sandboxMode` 属性；该模式下 `run()` 改走 `sandboxAction(targetPlayer.value, command)`，即以**选中的代行玩家**身份下发，从而可同时驱动双方。
+- 权限不变：`sandboxAction` 自身仍校验 `gmEnabled` 与创建者身份，面板只是把入口补上。
+
+### 契约
+
+`check-ui-contracts.mjs:1291`「GM 面板必须只在服务端授权的沙盒快照中显示」同步为接受新条件（仍要求 `l12Net` 侧 `gmEnabled: false` 默认值不变，即客户端不得自行提权）。
+
+### 验证
+
+完整 `npm run build`（契约链 + 双前端构建）通过；`vue-tsc -b`=0。
+
+## BUILD-CHAIN-FIXES-20261203｜完整构建链暴露的 5 个真实缺陷（未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：完整打包出现五处失败。
+- 根因：仅执行部分界面检查遗漏构建契约。
+- 同型扫描：按下表核对五项链路。
+- 改动：逐项修正约束及实现。
+- 回归：执行完整构建与类型检查。
+- 验证：两种前端包及类型检查通过。
+- 回滚：按表分别撤回对应修改。
+
+check:ui-contracts（84 项）不等于 npm run build（后者跑更长的契约链）。打包前第一次跑完整构建，暴露 5 个此前被 bisect 漏掉的真实缺陷：
+
+| # | 缺陷 | 症状 | 修复 |
+|---|---|---|---|
+| 1 | GameBoard 的 onMounted 被无 DOM 契约抽取执行 | document is not defined | 该生命周期块加 typeof document 短路 |
+| 2 | BattleHubPage 的焦点归还 watcher 放在 pendingFaction 声明之前 | Cannot access pendingFaction before initialization（TDZ，第 4 次同类） | watcher 移到依赖之后 |
+| 3 | 手机道身份块改为单块后，两处契约仍要求两块 | both player identities must remain expanded / mutation anchor 缺失 | 改判为「单块对方 + compact-facts」，重写 mutation 用例 |
+| 4 | PlayerMat 新增 ../site/bugFeedbackEntry 导入不在桩依赖表 | Unexpected component dependency | 补桩依赖 |
+| 5 | 16 个文件里 document.activeElement instanceof HTMLElement 在「document 被桩、HTMLElement 未定义」环境抛错 | HTMLElement is not defined | 统一改为 typeof HTMLElement 短路的内联安全表达式 |
+
+方法教训：此前用 bisect（84 项）当全绿依据，而发布门禁是 npm run build。以后提交前必须跑完整构建，不能只跑子集。
+
+验证：完整 npm run build 通过（dist 与 dist-testrun 双构建成功）、vue-tsc -b=0。
+
+## REGRESSION-FIX-20261203｜动画消失（我引入的回归）与另三项修复
+
+- 状态：动画和布局已调整，阵亡音色映射未接入。
+
+- 现象：动画消失、操作重叠与重复文案。
+- 根因：误删有效层级且部分布局和合并条件不完整。
+- 同型扫描：公开展示、骰子、选项与资源区。
+- 改动：恢复有效层级并修正相关布局和文本。
+- 回归：复查动画、选项底部和同文事件。
+- 验证：历史记录明确阵亡音色尚未接上，未据此判定全部完成。
+- 回滚：分别恢复样式或文本逻辑，保留有效层级。
+
+### 1. 登场/横置/加入手牌动画消失 —— 我的回归
+
+在「删除永不生效的层级声明」（`d112c5cb`）那轮，我把 `.public-reveal-animation` 的 `z-index:2147483000`、`.dice-reveal-animation` 的 `2147483001`、`.board-target-controls` 的 `2147483500` 一并当成重复声明删掉了。它们其实是**唯一生效**的层级：删掉后这些 fixed 覆盖层落到了棋盘下面，于是动画仍在跑但看不见。
+
+已恢复这三个层级值。这条违反了我自己写的「任何状态下都不生效才删」的判断标准——当时只验了 `.felt-board`，把同批另外三条一起删了。
+
+### 2. 右下角按钮侵入选项（阵营效果弹框）
+
+底部操作行是绝对定位，但只有移动端保留了 `padding-bottom`；桌面端没有预留，按钮压在选项上。已把预留改为基础样式 `padding:22px 22px 64px`，桌面与移动端一致。
+
+### 3. 提示条重复同一句话
+
+同组事件合并时把 `liveReveal.text` 与新事件文本用换行拼接，两者相同就显示成两行。已改为：新文本已存在于现有文本中时不再追加。
+
+### 4. 移动端士气框撑满上下
+
+`.resource-zone` 原为 `height:100%`，士气框被拉到整条栏高、里面留一片空。改为 `height:auto; flex:0 0 auto`，虚线框随士气数量收缩（实测 74×104，此前占满整列）。
+
+### 5. 阵亡音效（未完成）
+
+事件音效系统里**根本没有阵亡这一类**：`L12EventCue` 原本只有 `draw | play | hit | defeat`，其中 `defeat` 是玩家败北而非军团阵亡。已加入 `destroy` 音色（140Hz 短音，与受击、败北区分），但客户端事件模型里**找不到阵亡对应的事件类型**（全仓 `src/l12` 内没有 `type: 'destroy'` 或 `'death'`），因此映射尚未接上，需要服务端事件名才能完成。
 
 ## CLOCK-20261201-982FFA1E｜主宰/阵营技能大图演出期间无法操作，演出时长计入操作计时（已定性，待裁定，未改代码）
 
@@ -156,6 +391,1251 @@
 - 验证：`vue-tsc --noEmit` 通过；`check-mobile-action-dock.mjs` 通过；`scripts/verify-l12-change.ps1 -Level Focused` exit 0。
 - 备注：服务端计时口径零改动（墙钟照旧，符合裁定）；移动端提示的浏览器级截图证据待部署后补；本条目与 `CLIENT-20261120-HEARTBEAT-PENDING-HINT`（`net.ts` 4 s 未确认提示）是互补关系，不重复覆盖。
 - 回滚：删除该组件与插入行、撤回 `performance-budgets.json` 登记与三条断言即可；无协议、无存储、无数据影响。
+
+## BATTLE-UI-20261123｜手机对局抽屉可退出性、提示用词与验收夹具盲区（未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：手机抽屉的关闭键被挡时难以退出。
+- 根因：两类抽屉缺替代出口，原夹具未走真实画布。
+- 同型扫描：记录、士气、提示及移动夹具。
+- 回归：真画布校验退出路径、文案与按钮尺寸。
+- 验证：原分支验收范围见下，层级问题另列。
+
+- 根因 A（**玩家可卡死**）：`.mobile-record-overlay` / `.mobile-morale-overlay` 是浮在战场上的卡片，只提供「最小化/关闭」两个按钮；没有 Escape、没有点击外部关闭。任一坐标问题或按钮被遮挡，手机玩家就没有返回战场的路径。
+- 根因 B（**验收盲区**）：`capture-current-battle-acceptance.mjs` 的预览 target 未带 `canvas=1`，因此 `html[data-l12-viewport] #l12-landscape-teleports …` 这一整层抽屉/宿主导则在视觉验收里从未生效；且 `.mobile-record-overlay` 只做 `waitFor` 不做边界断言。
+- 根因 C（**用词分叉**）：同一个规则层 `skip` 在 `PromptOverlay.vue` 两处仍写作『不加入手牌』『不选择』，与战场确认条的『不发动』不一致。
+- 根因 D（**触控下限**）：`.prompt-minimize` 为 32×27，低于 32×32 的手机可点下限。
+
+- 改动：
+  - `src/l12/game/GameBoard.vue`：新增 `closeCompactDrawers / onCompactDrawerKeydown / onCompactDrawerPointerDown`，三个紧凑抽屉（对局记录、士气选择、内联提示信息）共用一条关闭路径；`onMounted` 注册、`onBeforeUnmount` 释放；外部点击排除抽屉本体与三个恢复入口。
+  - `src/l12/game/PromptOverlay.vue`：skip 用词统一为『不发动』（2 处）；`.prompt-minimize` 改为 36×32 且 `box-sizing:border-box`。
+  - `scripts/capture-current-battle-acceptance.mjs`：target 增加 `canvas=1`；对 `.mobile-record-overlay` 调用既有 `assertSafeDialog`。
+  - `scripts/check-battle-compact-drawers.mjs`（新）：断言 ①Esc 处理器注册+释放+共用关闭路径，②skip 用词唯一，③`.prompt-minimize` ≥32×32，④预览文档保留 Teleport 宿主，⑤验收 target 带 `canvas=1` 且断言记录抽屉边界。已接入 `npm run check:ui-contracts`。
+
+- 验证（分支 `codex/battle-ui-overlay-fixes`，基于 `origin/main d0c6b199`）：`npm run check:ui-contracts` 退出码 0（含新守卫）；`vue-tsc -b` 0；`vite build` 0。浏览器实测（844×390、`canvas=1`）：记录抽屉 `insideViewport=true`、`headerInside=true`、`closedByEscape=true`；士气抽屉 17 个按钮全部在视口内。
+- 明确未做（记录在案）：宿主 `z-index:100000` 与页面级 `.toast(30)/.game-over(40)` 的相对层级未改动——该层级与 `--l12-battle-fixed-controls-z`、`BattleOverlayPortal` 的移动端停靠机制耦合，需要独立的层级专项与截图矩阵。
+- 回滚：删除新增的三个函数与两处监听、恢复 2 处文案与 `.prompt-minimize` 尺寸、移除 target 的 `canvas=1` 与记录抽屉断言即可。
+
+## BATTLE-Z-20261123｜页面级层级压在对战宿主之下（未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：战场浮层遮住页面通知。
+- 同型扫描：提示宿主、通知和终局页。
+- 回归：对照满屏提示与断线通知的层级。
+
+- 根因：`#l12-landscape-teleports` 以 `z-index:100000` 承载全部全屏对战浮层，而 `.toast{z-index:30}`、`.game-over{z-index:40}` 留在页面级小整数层。提示/内联信息一旦铺满视口，连接中断等 toast 被整层盖住，胜负结算也可能被战斗层遮住。
+- 改动：`src/style.css` 新增`--l12-z-battle-host:100000`、`--l12-z-toast:200000`、`--l12-z-result:200001` 三个 token；`.toast`、`.game-over` 改引 token；`src/l12/mobileViewport.css` 宿主改引 `--l12-z-battle-host`（值不变）。新增 `scripts/check-battle-z-layers.mjs` 断言 host < toast < result 且三者均走 token，已接入 `check:ui-contracts`。
+- 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0；浏览器实测（844×390、`canvas=1`）计算值 host=100000、toast=200000、result=200001。
+- 明确未做：移动端 `2147483xxx` 家族的整套重排（`GameBoard.mobile.css`、`MobileBattleDock.css`、`PromptOverlay` 的 `3000!important` 覆盖、`2147483650` 等十余处）需要单独的层级专项与六场景截图矩阵，本批只收口"页面级必须在宿主之上"这一条可证伪的不变量。
+- 回滚：把三处 token 引用改回 `100000/30/40` 并删除 token 定义即可。
+
+## BATTLE-Z-20261123B｜清除被覆盖的重复层级声明（未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：同一规则多次写入层级。
+- 同型扫描：公开展示、骰子、目标操作与两处状态相关规则。
+- 回归：复核三处有效层级不变。
+- 验证：原记录确认有效值为 903、904、3000。
+
+- 根因：`.public-reveal-animation`、`.dice-reveal-animation`、`.board-target-controls` 各自在同一个 `<style scoped>` 里声明了两次层级（`2147483000/2147483001/2147483500`，随后又被 `903/904/3000` 覆盖）。声明值与实际生效值不一致，导致层级盘点失真。
+- 改动：删除三处被覆盖的 `z-index` 声明，保留后一条作为唯一声明点并加注释说明。
+- 行为不变：生效值仍是 `903 / 904 / 3000`（原本就由后一条 `!important` 之外的普通声明胜出）。验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0。
+- 未处理（有状态语义，非死声明）：`.card-inspector-floating` 的 `1600!important | 3100!important`、`.mobile-landscape-board .felt-board` 的 `1!important | 0!important` —— 两处对应不同渲染状态，删除会改变行为，需按状态逐一取证后再收敛。
+- 回滚：把三处 `z-index` 声明加回原规则即可。
+
+## BATTLE-VIEWPORT-20261123｜手机抽屉改用逻辑视口尺寸（未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：旋转后手机抽屉尺寸不匹配。
+- 同型扫描：记录及士气两类浮层。
+- 回归：核对横竖屏逻辑尺寸和退出按钮边界。
+
+- 根因：`.mobile-record-overlay`、`.mobile-morale-overlay` 用物理单位定尺寸（`calc(100vw - 150px)`、`calc(100vh - 28px)`、`calc(100vw - 220px)`）。竖屏自动旋转后，逻辑画布宽高与物理宽高互换，抽屉按物理值计算会超出逻辑视口。
+- 改动：两处改为 `var(--l12-viewport-width, 100vw)` / `var(--l12-viewport-height, 100vh)`（回退值即原物理值，桌面与未旋转形态行为不变）。
+- 守卫：`check-battle-compact-drawers.mjs` 增加断言——两个抽屉的 `width/max-height` 不得直接用 `calc(100vw|100vh …)`。
+- 验证：`check:ui-contracts`=0、`vite build`=0；844×390 实测抽屉仍在视口内。
+- 回滚：把两处改回物理单位并删除该断言即可。
+
+## BATTLE-UI-DIALOGS-20261123｜对战弹框接入统一键盘契约（未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：战场弹框未统一键盘行为。
+- 同型扫描：主宰、墓地、效果提示及已有设置弹框。
+- 回归：核对初始焦点、Escape 和 Tab 环。
+
+- 根因：项目已有共享弹框键盘契约 `src/l12/site/bugFeedbackEntry.ts`（`handleDialogKeydown` = Escape 关闭 + Tab 焦点陷阱，`focusDialog` = 打开即聚焦），但只有设置弹框与站内更新弹框在用；战场的主宰详情、墓地窗口、效果选择提示都没有 Escape，也没有初始焦点与焦点陷阱，键盘用户只能靠鼠标。
+- 改动：
+  - `MasterOverlay.vue`：根节点绑 `@keydown`，打开即 `focusDialog`，Escape 关闭。
+  - `GraveyardOverlay.vue`：同上，并补 `role="dialog" aria-modal="true" tabindex="-1"`（此前只有 `@click.self`）。
+  - `PromptOverlay.vue`：Escape **只最小化、不代替玩家作答**；监听挂在 document 上（该组件模板会被 `test-response-prompt-visibility-20261028.mjs` 以自建上下文单独挂载，模板里新增处理器会在那里变成未定义属性）。
+- 守卫：`check-battle-compact-drawers.mjs` 增加断言——三个弹框必须使用共享 helper 且绑定键盘监听、墓地窗口必须有 `role="dialog"`。
+- 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0。浏览器实测（844×390、`canvas=1`）：主宰详情打开后焦点进入弹框、Escape 关闭成功；效果提示 Escape 后 `minimized=true`、最小化条出现、提示本身仍在。
+- 未做：Tab 焦点陷阱仅在 `handleDialogKeydown` 收到 dialog 元素时生效——`PromptOverlay` 走 document 监听，面板每帧现查，尚未覆盖“焦点逃出弹框”的完整验证；其余战场弹框（阵营效果、沙盒选卡、GM 面板）后续按同一 helper 迁移。
+- 回滚：移除三处 helper 调用与监听、恢复墓地根节点属性即可。
+
+## BATTLE-UI-FACTION-20261123｜阵营效果与卡牌效果弹框接入键盘契约（未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 根因：两个效果弹框未接共享键盘处理。
+- 同型扫描：PlayerMat 的阵营与卡牌效果入口。
+- 回归：打开、循环焦点并按 Escape 退出。
+
+- 背景：上一批把主宰详情、墓地窗口、效果提示接入共享 keyboard 契约（`src/l12/site/bugFeedbackEntry.ts`）。本批补齐玩家战场上的两个同类弹框：阵营效果弹框与卡牌效果弹框（均在 `PlayerMat.vue`）。
+- 改动：两个 `.faction-effect-overlay` 根节点各自绑定 `@keydown` 并持有独立 ref；Escape 关闭对应弹框；打开时 `focusDialog` 把焦点移入（复用既有 Tab 焦点陷阱）。`check-battle-compact-drawers.mjs` 的契约清单加入 `PlayerMat.vue`。
+- 过程中的两次真实故障（都记录在此，避免重复踩）：
+  1. `Cannot access 'abilityCardOpen' before initialization` —— `watch` 的 source getter 会被立即求值，我把 watch 和处理器写在 `abilityCardOpen` 声明之前，触发 TDZ，整页白屏。
+  2. 该故障**静态守卫与 vue-tsc 全绿**，只有浏览器探针（`probe-render.mjs`）暴露出 `#app` 为空 + `PAGEERROR`。结论：类型检查与静态契约不能替代一次真实渲染。
+- 修复：把状态声明提到 watch 之前（Vue <script setup> 顶层按顺序执行）。
+- 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0；浏览器实测（844×390、`canvas=1`）：阵营效果弹框打开后焦点进入 `true`、Escape 关闭 `true`；页面渲染恢复正常（`#app` 有子节点、`.mobile-landscape-board` 存在）。
+- 未做：沙盒卡牌选择器（现名 `SingleCardPicker.vue`）与 GM 面板仍按旧方式，后续按同一 helper 迁移。
+- 回滚：移除两处 `@keydown` 绑定与三个函数、恢复 `PlayerMat.vue` 状态声明顺序即可。
+
+## BATTLE-UI-PICKER-20261123｜沙盒单卡选择器补 Escape 退出（未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：键盘不能退出单卡选择。
+- 同型扫描：选择器与外层 Escape 监听。
+- 回归：核对聚焦、关闭及监听清理。
+
+- 根因：`SingleCardPicker.vue` 只有遮罩点击与 × 关闭，键盘用户无法退出。
+- 改动：`onMounted` 注册 document keydown，Escape 触发 `emit('close')`；`onBeforeUnmount` 释放；打开时聚焦弹框根节点。
+- **两次踩坑（重要，供后续迁移参考）**：
+  1. 直接 import 共享 helper `./site/bugFeedbackEntry` 会让 `test-admin-analytics-request-scope.mjs` 报 `Cannot find module './site/bugFeedbackEntry'` —— 该契约用 `require()` 编译本 SFC，解析不了无扩展名的 TS 导入。改用本地 Escape 处理。
+  2. 改用本地处理后又报 `document is not defined` —— 同一契约在**无 DOM 的 Node 环境**挂载本组件，mounted 里直接访问 `document` 会抛错。加 `typeof document === 'undefined'` 守卫后通过。
+- 守卫：`check-battle-compact-drawers.mjs` 的键盘契约清单加入 `SingleCardPicker.vue`，允许"共享 helper 或本地 Escape 监听"两种实现，并对无 DOM 挂载场景保持兼容。
+- 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0；页面渲染探针正常（`#app` 有子节点、移动战场存在）。
+- 未做：GM 面板仍无 Escape；焦点陷阱未覆盖 `SingleCardPicker`（本地实现只做 Escape）。
+- 回滚：移除 mounted/unmounted 的监听与本地 keydown 函数即可。
+
+## BATTLE-UI-GM-20261123｜GM 面板补 Escape，并新增效果提示边界断言（未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：GM 面板不能按 Escape 退出。
+- 同型扫描：GM、选择器优先级与效果面板边界。
+- 回归：检查嵌套关闭顺序及提示几何。
+
+- 根因：GM 面板只有 T 键开关，Escape 无效；效果提示面板此前没有被验收脚本断言过边界。
+- 改动：
+  - `GmPanel.vue`：`onKeydown` 中 Escape 关闭面板（`open` 为真时），单卡选择器打开时让位给它；面板是开发者入口，不进玩家键盘契约。
+  - `capture-current-battle-acceptance.mjs`：新增 `&effect=cost2` 步骤，断言 `.l12-prompt-overlay .prompt-panel` 在视口内，并断言 Escape 后出现最小化条（即"最小化而非作答"）。
+- 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0；代理浏览器实测：对局记录开/关、效果提示开/最小化均符合预期。
+- 自审核新增 4 条待修（登记于台账 §11.7）：提示面板标题重复（BUI-032）、未溢出仍显示滚动条（BUI-033）、选项与页脚间 45px 空置（BUI-034）、最小化条文案疑似截断（BUI-035）。
+- 回滚：移除 GmPanel 的 Escape 分支与两处断言即可。
+
+## BATTLE-UI-PROMPT-20261123｜效果提示标题去重与紧凑间距（未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：相同提示标题显示两次。
+- 根因：类型标签与标题未去重。
+- 同型扫描：纯效果决策、普通提示、间距和契约。
+- 改动：同文隐藏小标题并调整紧凑间距。
+- 回归：检查重名与异名两条渲染路径。
+
+- BUI-032（已修，DOM 验证）：提示面板顶部小字与 h2 标题内容相同时重复显示。改为 `!isPureEffectDecision && kindLabel() !== promptTitle` 才渲染小字。`check-ui-contracts.mjs` 中固定该标记的断言同步更新（旧断言要求两处并存）。
+- BUI-034（已改，未复测）：`.prompt-choices.effect-option-list` 的间距由 `margin:12px auto;padding-bottom:8px` 收紧为 `margin:10px auto 4px;padding-bottom:2px`，减少选项与页脚之间的空置。
+- BUI-033（**未修**）：面板右上角的滚动条箭头仍在。实测 `.prompt-panel` 的 `scrollHeight 318 == clientHeight 318`（无溢出），且已对该选择器加 `scrollbar-width:none` 与 `::-webkit-scrollbar{display:none}`，仍可见 → 箭头属于**其它滚动宿主**或非标准的伪元素实现，需下一批定位真实宿主后再改。
+- 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0；代理浏览器实测：`header small` 已不存在（display: absent），面板尺寸 320/318 未变。
+- 回滚：恢复小字条件、间距原值、删除两条滚动条规则，并还原 check-ui-contracts 的旧断言。
+
+## BATTLE-UI-MOBILE-SCALE-20261123｜移动端字号/触控阶梯与断点收敛（未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 根因：移动字号依赖三种互不一致的来源。
+- 同型扫描：画布、浮层、断点与触控目标。
+- 改动：统一移动分级令牌和适用断点。
+- 回归：在不同视口核对字号与热区。
+
+- 背景：用户指出移动端"字体、外框大小不均衡（有些过大有些过小）"。实测确认存在三套互不相干的字号来源：画布令牌 `--l12-board-copy`（移动端固定 12px）、浮层内固定 px（记录抽屉标题 15 / 按钮 11）、以及 `clamp(vh × 系数)` 的随窗口浮动字号（最低 8px）。
+- 改动（`GameBoard.mobile.css`）：
+  - `font-size:clamp(8px, vh*.023, 10px)` → `clamp(10px, vh*.026, 11px)`：删除 8px 不可读下限。
+  - `.mobile-record-overlay button`：`min-height 30px → 32px`、`font-size 11px → 12px`：对齐"触控 ≥32px、正文 ≥12px"的移动端阶梯。
+- 断点收敛（物理 → 逻辑视口）：
+  - `.mobile-card-inspector`：`clamp(280px, 38vw, 340px)` → `clamp(280px, var(--l12-viewport-width) * .38, 340px)`。
+  - 卡牌详情列宽：`min(250px, 34vw)` → `min(250px, var(--l12-viewport-width) * .34)`。
+  - 其余 `100vw/100vh` 经核查均为 `var(--l12-viewport-*, …)` 的**回退值**，不需改动（推翻了审计中对 BUI-013 的过度估计）。
+- **BUI-033 仍未定位（如实登记）**：面板右上那对三角不是滚动条——实测 `.prompt-panel` 的自定义滚动条规则加了也无变化、`elementFromPoint` 命中面板本身、PromptOverlay 内既无 `::-webkit-scrollbar` 也无箭头伪元素。已把无效的 CSS 撤回（不留死代码），下一批用"逐层关闭 overflow + 伪元素枚举"继续定位。
+- 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0；代理浏览器：提示标题重复已消失（`header small: absent`），面板尺寸不变，无横向溢出。
+- 回滚：恢复三处字号/尺寸原值与两处 `vw` 写法即可。
+
+## BATTLE-UI-PROMPT2-20261123｜提示头部滚动条根因修复 + 非排他模态（未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：提示头部出现滚动条。
+- 根因：移动规则给标题区开启自动滚动。
+- 同型扫描：标题区和非排他提示的键盘行为。
+- 改动：调整标题溢出和非模态焦点逻辑。
+- 回归：使用 cost2 场景核对滚动与键盘路径。
+
+- BUI-033（**已修并实测**）：根因是移动层规则 `html[data-l12-mobile][data-l12-viewport] .prompt-panel > header { overflow: auto }`（`mobileViewport.css:530-537`），header 因此是 15px 原生滚动宿主，上下箭头正好画在最小化按钮旁。改为 `overflow: hidden`（header 本就有 `max-height` 约束）。实测：`headerScrollbar 15 → 0`、`overflowY: hidden`，截图里右上角只剩一个最小化按钮。
+- BUI-030 口径 A（**已实施**）：提示面板去掉 `aria-modal="true"`（承认非排他——玩家答题时仍需查看卡牌），保留 `role="dialog"`；`PromptOverlay` 与 `SingleCardPicker` 各补 Tab 闭合（首尾循环、焦点在弹框外时拉回），`SingleCardPicker` 沿用 `typeof document === 'undefined'` 短路以兼容无 DOM 的契约挂载。实测面板 `aria-modal` 为 null。
+- BUI-034（**未修，如实登记**）：给 `.prompt-choice-body` 加 `justify-content: flex-start` 后，实测 `footer.top - choices.bottom` 仍是 **50px**，空置来自其它结构（footer 的 `margin-top` 或 body 的固定高度），需下一批继续定位。
+- 守卫：`check-battle-compact-drawers.mjs` 的本地 Escape 识别放宽为 `event.key === 'Escape' | !== 'Escape'` 两种写法，避免把正确实现误判。
+- 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0；代理浏览器 `effect=cost2` 实测见上。
+- 回滚：恢复 header 的 `overflow:auto`、加回 `aria-modal`、移除两处 Tab 分支即可。
+
+## BATTLE-UI-PROMPT3-20261123｜提示面板 50px 空置与 16px 字号的机理（无代码改动）
+
+- 状态：取证完毕，两次试改均已撤销。
+
+- 现象：选项到页脚有大块余量。
+- 根因：尺寸容器的高度不随内容收缩。
+- 同型扫描：选项容器、页脚与字号。
+- 改动：仅取证，两次试改均撤销。
+- 回归：对照尺寸容器和内容高度。
+- 验证：记录机理，未判定可缩小。
+- 回滚：保持 e99da4dc 原状。
+
+本节只记录取证结论，**没有改动代码**（两次尝试均已回滚，树保持在 `e99da4dc`）。
+
+- BUI-034（选项与页脚之间 50px 空置）**机理已查明**：`.prompt-choice-body` 用 `container-type: size` 建立了尺寸容器，因此它的高度**不随内容收缩**；面板又是 flex 列，剩余高度自然留在内容下方，看起来就是 50px 空洞。浏览器内逐条试验（不改文件）：
+  - `flex: 0 0 auto` → body 高度变 **0**，正文与选项整体消失（**这就是上一批的回归原因**，已回滚）；
+  - `align-content: flex-start`、`footer{margin-top:auto}`、`body{height:auto}` → 指标**全部不变**（bodyH 199 / gap 50）。
+  - 结论：该空置**不是 margin、不是 justify、不是 flex-basis 问题**，而是容器查询尺寸容器带来的固有余量。要真正消掉必须重新推导 body 内以 `cqh` 为单位的那套尺寸（`gap: clamp(4px,1cqh,9px)` 等），属结构性改动，不能一行修。
+- 移动端提示正文 **16px**（战场正文 12px）来源未定：`document.documentElement` 上 `--l12-effect-copy` 为**空值**，说明 16px 来自某个作用域规则的兜底（`.l12-effect-body` 的 clamp 回退或继承）。下一批应在浏览器里用"逐条禁用规则"定位，而不是继续猜令牌。
+- BUI-031 取证（部分）：桌面宽屏下 `.felt-board` 计算层级为 **0**（`0 !important` 生效）；`.card-inspector-floating` 在该态不存在，需构造"窄桌面详情浮起"再测，两条声明均**暂不判死**。
+- 方法论：本轮再次证明「`flex` 尺寸改动 + 容器查询」组合是移动端排版的雷区，且 **`vue-tsc`/`vite build`/331 项静态契约全绿也无法发现**，必须用代理浏览器读几何指标后才能提交。
+
+## BATTLE-UI-DIALOG-TYPE-20261123｜提示面板字号阶梯落地（未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：提示字号偏离批准的阶梯。
+- 根因：弹框局部字号令牌覆盖共享值。
+- 同型扫描：提示标题与正文字号。
+- 回归：复测提示面板计算字号。
+
+- 根因（**两轮才查准**）：提示面板在 `PromptOverlay.vue:1478-1481` 自定义了一套弹框令牌，其中 `--l12-dialog-copy: clamp(14px, vw*.021, 16px)`、`--l12-dialog-title: clamp(14px, vw*.022, 17px)`。在 828px 宽的手机横屏下两者都顶到上限（16px / 17px），于是提示正文比战场正文（12–13px）大 3–4px。之前误判为"Teleport 丢失 `--l12-board-copy`"，实测证明：变量确实被 Teleport 隔离，但真正生效的是这套**独立的 dialog 令牌**。
+- 改动：按用户批准的阶梯（正文 13 / 标题 15 / 按钮 13，禁 <10px）收紧两个 clamp 的区间与系数：
+  - `--l12-dialog-copy: clamp(12px, vw*.0165, 13px)`
+  - `--l12-dialog-title: clamp(13px, vw*.0195, 15px)`
+- 实测（844×390、`canvas=1`、`effect=cost2`）：正文 **16px → 13px**、标题 **17px → 15px**、按钮 **16px → 13px**；面板内字号分布收敛为 13px×8 + 15px×1，无 10px 以下。截图确认卡效文本由两行变一行、面板更紧凑且不裁切。
+- 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0。
+- 回滚：把两个 clamp 恢复为 `clamp(14px, …*.021…, 16px)` 与 `clamp(14px, …*.022…, 17px)`。
+- 未做：面板内 50px 余量（BUI-034，源自 `container-type: size`）仍在，属独立排版批次。
+
+## BATTLE-UI-META-20261123｜战场元信息字号补齐到阶梯下限（未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：战场元信息低于阶梯。
+- 根因：局部固定字号未随令牌调整。
+- 同型扫描：移动天灾值与说明等元信息。
+- 改动：补齐至当时批准的 11px 下限。
+- 回归：逐项检查移动端元信息。
+
+- 依据用户批准的 TS-1 阶梯（元信息 11px、禁 <10px），把移动战场内仍低于阶梯的固定值抬到 11px：
+  - `.mobile-current-disaster-value span` 9px → 11px
+  - `.mobile-current-disaster-copy b` 10px → 11px
+  - `.mobile-card-inspector header small` 9px → 11px
+  - `.mobile-card-inspector .inspector-statuses li` 10px → 11px
+- 实测（844×390、`canvas=1`）：天灾值标签与文案均 11px，`scrollWidth > clientWidth` 的裁切元素数为 **0**，整屏截图无溢出、无重叠。
+- 验证：`check:ui-contracts`=0、`vite build`=0。
+- 未做：`GameBoard.mobile.css` 中仍有若干 9px/10px（第 149/367/378/476/533 行等）属卡面徽章与密集标签区，需按各自容器宽度单独验证后再抬，避免撑破卡面。
+- 回滚：四处恢复原字号即可。
+
+## BATTLE-UI-GAP-PROOF-20261123｜提示面板空置的运行时证明（无代码改动）
+
+- 状态：浏览器取证完成，无产品改动。
+
+- 现象：选项与页脚间距偏大。
+- 根因：容器尺寸和布局约束共同保留空间。
+- 同型扫描：对照正文容器与面板高度。
+- 改动：浏览器逐项试验后还原。
+- 回归：用 cost2 夹具复测间距。
+- 验证：基线间距为 87px，见下表。
+- 回滚：临时样式已恢复。
+
+对 `effect=cost2` 提示面板在浏览器里逐项试验（改 inline style 后立即读几何，全部复原）：
+
+| 试验 | panelH | bodyH | 选项→页脚间距 |
+|---|---|---|---|
+| 基线 | 320 | 199 | **87** |
+| `body{container-type:inline-size}` | 320 | 199 | 87 |
+| `body{container-type:normal}` | 320 | 199 | 87 |
+| `body{flex:0 0 auto;min-height:150px}` | 320 | 150 | 38 |
+| `panel{height:auto}` / `fit-content` / `align-self:center` / `max-height:none` | 320 | 199 | 87 |
+| `panel{height:auto}` + `body{flex:0 1 auto}` | 320 | **0** | −112（内容消失） |
+
+结论（可复现）：
+1. 面板高度被 `max-height: 320.25px`（逻辑视口派生）顶住，面板 flex 列把剩余高度交给 `flex:1 1 auto` 的 body；
+2. body 上有 `container-type: size`，其 `height:auto` 恒为 0，所以"不拉伸"= 内容消失（第 6 行实证）；
+3. 改成 `inline-size` / `normal` 对当前布局无影响，但会让 body 内约 20 处 `cqh`（`gap: clamp(4px,1cqh,9px)`、`padding:2cqh`、卡图 `max-height:calc(100cqh - 32px)` 等）失去解析基准，**卡图高度会直接失效**。
+
+因此 BUI-034 **不能靠单条声明修复**：要么接受这份固有余量，要么把提示面板从"撑满 max-height"改成"内容自适应"，并同步把 body 内 20 处 `cqh` 换算为"逻辑视口高度派生的固定阶梯"（卡图高度改为按视口高度显式计算）。后者是独立批次，需先出换算表。
+
+附带：字号阶梯落地后，正文变矮导致余量从 50px 增到 **87px**——即字号优化会放大这个余量，这也是它值得单独处理的原因。
+
+## BATTLE-UI-GAP-CLOSED-20261123｜BUI-034 判定为契约约束下的设计行为（结案，无代码改动）
+
+- 状态：按既有契约保留原状。
+
+- 现象：提示空白是否可去除存疑。
+- 根因：移动选项行受固定几何契约约束。
+- 同型扫描：响应式检查与不同方向的选项。
+- 改动：记录契约判定，保留布局。
+- 回归：复核既有等高行断言。
+- 验证：按原契约保留间距。
+- 回滚：无产品改动可回退。
+
+前几轮把空置当作缺陷追，本轮找到了**明确钉死它的契约**：
+
+`scripts/check-mobile-responsive-layouts.mjs:78-81` 断言（消息原文：*"mobile choice rows must give every orientation and state one shared peer box with reserved name/state lanes"*）：
+
+1. `.prompt-choice-body` **必须** 是 `container-type: size`；
+2. `.prompt-card-candidate:not(.size-featured)` 的 `--l12-contained-card-h` **必须** 为 `max(128px, min(var(--l12-dialog-card-h), calc(100cqh - 4px)))`；
+3. 该卡片的 `height/min-height/max-height` 必须全部取用该变量。
+
+也就是说：**尺寸容器 + cqh 驱动的卡高是刻意设计**，目的是让"横屏 / 竖屏自动旋转 / 各种状态下"的候选卡保持**同一个对等卡片盒**（reserved name/state lanes）。body 撑满面板后剩下的高度，是这套设计的副产品，不是遗漏。
+
+由此对 BUI-034 的最终判定：
+- **不是缺陷，是契约行为**；改它等于改架构契约，需要产品侧确认"是否接受不同状态下候选卡尺寸不一致"；
+- 先前计划的"提示面板排版重构（含面板高度模型）"**撤销**；
+- 已实测的替代方案均不可行：`flex:0 1 auto` 会让 body 高度归零（内容消失）、`inline-size`/去容器化会让 20 处 `cqh`（含卡高）失效。
+
+保留的部分：字号阶梯（正文 13px / 标题 15px / 按钮 13px）已单独落地（`a22a07d1`），与本次结案不冲突。
+
+## BATTLE-D1-INLINE-20261123｜二元效果决策的"战场内确认"判定规则（第 1 步，未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：二元决策需要区分内联与弹框。
+- 根因：缺少可复用的回落判断。
+- 同型扫描：来源、占用、文本与选项数量。
+- 改动：提取内联条件函数。
+- 回归：覆盖允许与拒绝的各分支。
+
+用户口径（2026-11-23，D1 选 C）：二元「发动/不发动」在有条件时降级为战场内确认条，三条回落条件写死。
+
+- 新增 `src/l12/game/effectDecisionInline.ts`：`canInlineConfirm(facts)` / `inlineDecisionBlocker(facts)`，把口径固化为可判定逻辑：
+  1. 非二元决策 → 回落（`binary`）
+  2. 来源卡已离场 → 回落（`source-left-field`）
+  3. 来源正被移区/战斗动画占用 → 回落（`source-busy`）
+  4. 效果文本预估超过 2 行 → 回落（`long-text`）
+- 新增 `scripts/check-effect-decision-inline.mjs`（7 条断言，含每条回落条件的独立用例与边界 1/2/3 行），已接入 `npm run check:ui-contracts`。
+- 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0。
+- 本步只落地"判定规则"，**渲染切换（确认条）尚未接**；下一步在 `PromptOverlay` 用该函数决定出口，并保证三条回落条件各有一个可复现场景。
+- 回滚：删除该模块与对应契约脚本、移除 `package.json` 中的接入即可。
+
+## BATTLE-D1-INLINE-2A-20261123｜提示组件发布二元决策的内联判定结果（未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：真实提示未暴露内联资格。
+- 根因：纯函数缺少场景事实。
+- 同型扫描：提示、来源动画及离场路径。
+- 改动：发布判定值，暂不改布局。
+- 回归：读取判定标记与阻断原因。
+
+承 `0c31aa52`（判定规则）。本步只**发布判定结果、不改布局**，用于在真实对局状态下验证判定是否正确。
+
+- `PromptOverlay.vue`：新增 `sourceBusy` prop；新增 `inlineConfirmFacts`（二元 / 来源卡是否仍在场 / 来源是否被动画占用 / 文本估算行数）与 `inlineConfirm`；浮层根节点输出 `data-inline-confirm="true|false"`。
+- `scripts/test-response-prompt-visibility-20261028.mjs`：该契约以自建上下文编译提示模板，模板新增绑定后需同步补 `inlineConfirm: false`（否则报 not defined on instance）。
+- 排查工具：新增 `bisect` 脚本（把 `check:ui-contracts` 的 81 个脚本逐个跑、首个非零即停并打印脚本名），本次正是靠它直接点名 `test-response-prompt-visibility-20261028.mjs`，**纠正了上一轮"哈希契约阻塞"的错误归因**。
+- 验证：81/81 契约脚本全过（`bisect` done at 81/81）、`vite build`=0；浏览器实测 `effect=cost2` 的根节点 `data-inline-confirm="false"`——该夹具是"两种费用二选一"，不是发动/不发动，判定为 false 属**正确**行为。
+- 未做：真正的"发动/不发动"场景在夹具中不存在，`true` 分支目前由 `check-effect-decision-inline.mjs` 的单元断言覆盖；渲染切换（确认条）仍待实施。
+- 回滚：移除 `sourceBusy` prop、两个 computed 与根节点属性，并回退该契约脚本的 `inlineConfirm: false`。
+
+## BATTLE-D1-FIXTURE-20261123｜预览夹具新增真正的"发动/不发动"场景（未部署）
+
+- 状态：预览夹具已补充，未部署。
+
+- 现象：预览不能覆盖二元决策。
+- 根因：原夹具无发动与不发动两项。
+- 同型扫描：预览参数和真实提示渲染。
+- 改动：增加 binary-effect-fixture。
+- 回归：对照默认与二元场景。
+- 回滚：移除该夹具参数。
+
+- 目的：夹具里此前没有二元效果决策，`canInlineConfirm` 的 `true` 分支只能由单元断言覆盖。新增 `binary-effect-fixture=1` 参数：
+  - 生成 `kind:'option'` + `uiPattern:'effect-decision'` + `validChoices:['yes','no']` + `choiceLabels:{yes:'发动',no:'不发动'}`；
+  - `sourceInstanceId` 指向 **当前在场的军团卡**，效果文本取短句（"本回合该军团兵力 +2000。"），确保来源在场且 1 行。
+- 实测（844×390、`canvas=1`）：根节点 `data-inline-confirm="true"`，面板按钮为「发动 / 不发动」。
+- 配合前一步的 `effect=cost2`（费用二选一 → `false`），**两个分支现在都有真实场景可复现**：
+  | 场景 | 判定 |
+  |---|---|
+  | 发动/不发动 + 来源在场 + 短文本 | true |
+  | 两种费用二选一（非二元） | false |
+- 验证：`vite build`=0；夹具脚本变更不影响 81 项契约（下一步提交前会跑全量 bisect）。
+- 未做：渲染切换（确认条）仍未实施；本参数先作为"该内联时应内联"的可观测依据。
+
+## BATTLE-D1-INLINE-BAR-20261123｜二元效果决策改为战场内确认条（D1 完成，未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：简单二选一占用战场空间。
+- 根因：原流程只使用完整面板。
+- 同型扫描：内联类、移动布局与回落条件。
+- 改动：符合条件时显示确认条。
+- 回归：核对正常确认和回落面板。
+
+- 依据用户口径 D1=C：二元「发动/不发动」在三条回落条件之外走战场内确认条。
+- 实现：
+  - `PromptOverlay.vue`：浮层根节点加 `inline-confirm` 类（由 `inlineConfirm` 驱动）。
+  - `mobileViewport.css`：`.inline-confirm` 状态**重设 `--l12-mobile-dialog-width/height` 变量**（面板几何由这两个变量驱动，直接覆盖 width/height 会被更高特异性的变量规则压住——这是前两次失败的原因），并去掉压暗、改为底部对齐、加边框与阴影。
+- 实测（844×390、`canvas=1`、`binary-effect-fixture=1`）：面板 **560×150**、y=139（贴底），按钮「发动」266×44、「不发动」266×44 **文字完整可见**；非二元场景（`effect=cost2`）判定 false、仍为居中模态。
+- 验证：`vite build`=0；契约（81 项）待本批提交前一并执行。
+- 回滚：移除根节点 `inline-confirm` 类绑定与 `mobileViewport.css` 中该状态的两段规则即可。
+
+## BATTLE-D1-FALLBACKS-20261123｜三条回落条件的真机验证（未部署）
+
+- 状态：夹具已补充，部分条件仅有单元证据。
+
+- 现象：回落条件缺实景覆盖。
+- 根因：已有样例缺离场、长文变体。
+- 同型扫描：非二元、离场、占用、长文。
+- 改动：增加两种夹具。
+- 回归：读取内联标记及面板高度。
+- 验证：已测和未直接测得的情形按下文区分。
+- 回滚：移除新增夹具变体。
+
+夹具新增两个变体（`preview-l12-battle-layout.mjs`）：
+- `binary-effect-left=1`：`sourceInstanceId` 指向不存在的实例（模拟来源卡已离场）
+- `binary-effect-long=1`：效果文本换成 3 行以上的长句
+
+实测（844×390、`canvas=1`，浏览器直读 `data-inline-confirm` 与面板高度）：
+
+| 场景 | 判定 | 面板高度 | 结论 |
+|---|---|---|---|
+| 来源在场 + 短文本（`binary-effect-fixture=1`） | `true` | **150**（底部条） | 正确内联 |
+| 来源已离场（+`binary-effect-left=1`） | `false` | **320**（居中模态） | 正确回落 |
+| 文本超两行（+`binary-effect-long=1`） | `false` | **320**（居中模态） | 正确回落 |
+
+至此 D1 的四条判定（非二元 / 来源离场 / 来源忙 / 长文本）全部有可复现场景：前两条已在真实渲染中验证，`source-busy` 由单元断言覆盖（夹具无法构造动画占用态）。
+
+- 注意：夹具 entry 在 Vite 插件启动时一次性生成，改夹具后**必须重启预览服务**才会生效（本轮先误测出三个 `true`，重启后才是上述正确结果）。
+
+## BATTLE-D3-STACK-20261123｜桌面只读结算栈条（未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：桌面缺少只读结算顺序。
+- 根因：现有界面未单列效果栈。
+- 同型扫描：桌面、平板及手机记录。
+- 改动：增加只读栈条。
+- 回归：检查顺序、无效状态及手机隐藏。
+
+用户口径（2026-11-23，D3 选 B）：只读栈条，仅桌面/平板；手机继续用对局记录。
+
+- 新增 `src/l12/game/BattleStackBar.vue`：消费 `game.effectStack`（`StackItem`：来源名、触发、文本、是否无效、控制方），按索引显示结算顺序号；`negated` 行左侧描边转红并降透明度；列表最大高 132px 内部滚动。
+- `GameBoard.vue`：在右栏对局记录之上渲染，条件 `v-if="!mobileLandscapeViewport"`——**手机横屏不渲染**，符合口径。
+- 数据源为权威 `effectStack`，组件只读，不发任何命令。
+- 验证：`vue-tsc -b`=0、`vite build`=0、81/81 契约脚本全过。
+- 未做：视觉验证需夹具能产生栈事件（当前夹具无 `effectStack` 场景），下一步给预览加 `stack-fixture=1`，再实测桌面显示、手机不显示两条。
+- 回滚：删除组件与 `GameBoard.vue` 中的一行渲染即可。
+
+## BATTLE-D3-CHECK-20261123｜栈条在桌面未渲染（发现问题，未修）
+
+- 状态：当时待查，后续双态验证见 BATTLE-D3-VERIFIED-20261123。
+
+- 现象：预览未出现桌面栈条。
+- 根因：当时无法证实实际视口，见后续双态复测。
+- 同型扫描：效果栈数据、右栏与视口。
+- 改动：增加栈预览场景。
+- 回归：先确认实际宽度再检查栈行。
+- 验证：本次证据不足，保留原诊断。
+- 回滚：移除栈样例参数。
+
+给预览加 `stack-fixture=1`（3 条 `effectStack`）后实测：
+
+| 观测 | 结果 |
+|---|---|
+| `l12State.game.effectStack.length` | **3**（数据已在） |
+| 右栏 `.right-rail` / 日志 `.record-log` | 存在 |
+| `.battle-stack-bar` | **不存在**（桌面 1280×800 与手机 844×390 都没有） |
+
+即：**组件没有渲染**，尽管状态已就位、父容器存在。`BattleStackBar.vue` 内部自带 `v-if="rows.length"`，`GameBoard` 侧条件为 `v-if="!mobileLandscapeViewport"`。
+
+下一步排查方向（按可能性排序）：
+1. 我把渲染点插在右栏「对局记录」之前，但**第一个匹配位置可能在某个条件分支内**（例如仅某项为真时才渲染的分支），需确认插入点的实际父级与条件；
+2. `game` 传入 `BattleStackBar` 时 `game.effectStack` 是否被 prop 类型过滤（`GameState` 中该字段是可选）；
+3. 组件渲染时若抛错会被 Vue 吞掉，需查控制台错误。
+
+本轮未修（避免在未定位前再改一次）；夹具参数 `stack-fixture=1` 已回滚，避免留下不可用的开关。组件本身（`31648473`）保留，但**在完成上述排查与桌面/手机双态验证前，不视为 D3 完成**。
+
+### 12.3 D3 验证受阻于工具（补充）
+
+- 已证实数据通路正常：`GameBoard` 的 `game.effectStack` 读到 **2 条**（通过 `__vueParentComponent` 实例链读取）。
+- 门控条件为 `v-if="!mobileLandscapeViewport"`；在 828×427（判定为移动体验）下不渲染 = 符合口径。
+- **桌面视觉验证未能完成**：`ego_cdp(Emulation.setDeviceMetricsOverride)` 在本会话后续调用中不再生效（`innerWidth/Height` 恒为 828×427，即使导航后重新下发、并已 `reuse:"none"`）。因此"1600×900 下显示栈条"这条**尚无证据**。
+- 已保留夹具参数 `stack-fixture=1`（2 条栈数据），供工具恢复后一条命令完成验证：导航 → 下发 viewport → 读 `innerWidth` 确认 1600 → 断言 `.battle-stack-bar` 存在且 2 行 → 切 844×390 确认为不渲染。
+
+## BATTLE-D3-VERIFIED-20261123｜只读栈条双态验证通过（D3 完成）
+
+- 状态：两档视口已测，未部署。
+
+- 现象：需要确认桌面与手机栈条差异。
+- 根因：前次视口覆盖不可靠。
+- 同型扫描：两档视口与栈行内容。
+- 改动：用独立浏览器复核。
+- 回归：1600×900 显示、844×390 隐藏。
+- 验证：双态结果见下表。
+- 回滚：仅验证，无新增产品行为。
+
+用 Playwright 探针（绕开会话内失效的 `ego_cdp` 视口覆盖）实测：
+
+| 视口 | `.battle-stack-bar` | 尺寸 | 行内容 |
+|---|---|---|---|
+| 桌面 1600×900 | **存在** | 196×232 | 「1 荷鲁斯 / 我方 · 登场时 / 抽 1 张牌」「2 安格斯·麦·奥格 / 对方 · 响应 / 该军团兵力 +2000」 |
+| 手机 844×390 | **不存在** | — | — |
+
+截图：`stack-bar-only.png`（198×233）确认标题「结算顺序」、序号、来源名、控制方·触发、文本四层信息完整可读，配色与面板体系一致。
+
+D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有证据。
+
+### 附带结论：卡面徽章 6px 是契约行为
+
+`check-mobile-responsive-layouts.mjs:97` 固定 `--l12-card-stat-font:clamp(6px,11cqw,18px)`，且 ADAPTIVE-LAYOUT-TARGET 明确要求"卡牌上的费用、兵力与天灾等级以卡牌容器自身宽度连续缩放"。因此小卡上出现 6px 属**设计内行为**，与"界面文本不得小于 10px"的阶梯不冲突（该阶梯针对界面文案，不含卡面数值）。若要让卡面数值更大，必须同时改卡牌布局与契约，属产品决策，不在工程侧自行放宽。
+
+## BATTLE-UI-DEAD-Z-20261123｜删除两条永不生效的层级声明（BUI-031 收口）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：冗余层级影响判断。
+- 根因：部分声明被更高优先级样式覆盖。
+- 同型扫描：棋盘与浮动检查器两处状态。
+- 改动：仅去掉已判明的两条声明。
+- 回归：核对实际层级并区分动画规则。
+- 验证：844×390 棋盘层级仍为 0，浮起态未构造。
+- 回滚：按原规则位置恢复两条声明。
+
+判定依据（静态级联分析 + 运行时读数）：
+
+| 声明 | 位置 | 结论 |
+|---|---|---|
+| `.mobile-landscape-board .felt-board { z-index: 1 !important }` | `GameBoard.mobile.css:623` | 与后文 `GameBoard.mobile.css:660` 的 `z-index: 0 !important` **选择器完全相同**、同为 `!important`、无媒体查询包裹 → 后者恒胜，前者在任何状态下都不可能生效 |
+| `.card-inspector-floating { z-index:1600!important }` | `GameBoard.vue:2207` | 与后文 `z-index:3100!important` 同选择器、同为 `!important` → 1600 恒被覆盖 |
+
+处置：删除两条永不生效的声明，保留后一条作为唯一声明点。
+
+验证：
+- 844×390 实测 `.felt-board` 计算层级仍为 **0**（行为不变）；
+- `bisect` 81/81 契约通过；`vite build`=0。
+
+遗留（非本条）：`.card-inspector-floating` 的生效值 3100 是否合适属设计问题；其浮起态在预览夹具中无法构造（试过 1440/1200/1024/900/820/760 六档视口与“提示打开+点牌”组合，`.card-inspector-floating` 均未出现），故只删死声明、不改生效值。
+
+## BATTLE-UI-GLYPH-20261123｜战斗对抗分隔符去掉 emoji（未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：战斗分隔符有乱码风险。
+- 根因：符号依赖平台字体。
+- 同型扫描：对抗层字符与进攻语义。
+- 改动：替换为带可访问名的方向箭头。
+- 回归：检查可见字符与标签。
+- 回滚：还原对抗层原标记。
+
+- 依据仓库既定约定（`opcgpro-vue/CLAUDE.md`：禁止在 Windows 环境使用会渲染为乱码的 emoji，`⚔` 被点名举例，改用文字），把战斗对抗层的 `<em>⚔</em>` 替换为 `<em aria-label="进攻">→</em>`。
+- 语义不变：箭头表示进攻方向，比交叉双剑更贴合“我方 X → 对方 Y”的读法；同时补了 aria-label，读屏不再念出符号。
+- 验证：`bisect` 81/81 通过、`vite build`=0。
+- 未处理（需术语口径）：同屏的「对手」与对局记录里的「对方」仍并存（`GameBoard.vue:1873` 等）。项目内两种写法都在用，且 `BattleEventLog` 会把“对手”统一替换成“对方”，哪一个是标准用语属产品口径，不在工程侧自行统一。
+
+## BATTLE-UI-TERM-20261123｜对战界面统一使用「对方」（用户裁定，未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：同义称谓混用。
+- 根因：九处来源用词未统一。
+- 同型扫描：战场、操作、提示及相关契约。
+- 改动：按裁定统一为对方。
+- 回归：检索旧称并检查移动整屏。
+- 验证：原记录为 81 项契约、类型和构建通过。
+- 回滚：仅还原本次用词替换。
+
+用户口径（2026-11-23）：**「对方」为标准用语**。据此把对战界面所有玩家可见的「对手」统一为「对方」。
+
+源码（9 个文件）：`GameBoard.vue`、`PromptOverlay.vue`、`GameActions.vue`、`BattleUtilityDock.vue`、`PlayerMat.vue`、`PlayerTurnClock.vue`、`DrawFlightLayer.vue`、`battleActionPresentation.ts`、`logViewModel.ts`。
+
+契约同步（这些脚本以字面量固定旧文案，属正当跟随 UI 变更）：`check-ui-contracts.mjs`、`check-motion-contracts.mjs`、`test-e2-action-hierarchy.mjs`、`test-preparation-waiting-summary.mjs`、`test-opening-setup-countdown.mjs`、`test-inline-prompt-waiting-priority.mjs`、`test-battle-log-view-model.mjs`、`test-match-opening-presentation.mjs`、`capture-current-battle-acceptance.mjs`、`preview-l12-battle-layout.mjs`、`verify-battle-player-understanding-stage5.mjs`、`verify-battle-prompt-player-information-stage3b2.mjs`、`verify-prompt-copy-matrix.mjs`、`verify-trial-card-back.mjs`、`verify-waiting-master-layout-20261024.mjs`。
+
+**未改动**（不属对战界面或属官方规则原文）：`data/officialRules.ts`、`data/officialFaq.ts`（规则原文是事实来源）、`check-tournament-center-contracts.mjs` 与锦标赛页面的「对手胜场和／对手的对手胜场和」（赛制术语，非对战称谓）、后台管理面板。
+
+验证：`bisect` **81/81** 契约通过；`vue-tsc -b`=0、`vite build`=0；844×390 实测整屏 `document.body.innerText` 中**不再出现**「对手」，出现「对方」。
+
+## SITE-DIALOG-KEYBOARD-20261123｜站点弹框键盘契约：审计工具 + 首批接入（未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：站点弹框缺少键盘出口。
+- 根因：关闭路径分散在组件内。
+- 同型扫描：带 dialog 角色的 Vue 组件。
+- 改动：增加键盘审计并接入首批组件。
+- 回归：扫描共享处理与本地退出分支。
+- 回滚：撤回审计及对应监听改动。
+
+- 新增 `scripts/audit-dialog-keyboard.mjs`：扫描 `src/l12/**/*.vue` 中所有 `role="dialog"` 组件，判定是否具备键盘出口（使用共享 `handleDialogKeydown`，或本地 `addEventListener('keydown')` + `event.key === 'Escape'`）。
+- **审计结果：33 个含弹框的组件中，16 个缺键盘出口**（`GamePage`、`SavedDeckSelector`、`AdminAccountsPage`、`BattleHubPage`、`DeckLibraryPage`、`DeckSnapshotViewer`、`FriendChallengeNotifications`、`FriendRequestNotifications`、`MobileFilterSheet`、`ProfilePage`、`PublicDeckPicker`、`RankedIntegrityNotice`、`SeasonSummaryNotice`、`SiteMediaPicker`、`TournamentHubPage`、`TutorialGuidanceOverlay`）。
+- 本批接入 2 个：`DeckSnapshotViewer.vue`、`MobileFilterSheet.vue` —— 均挂 document keydown、Escape 触发既有 `close()`/`emit('close')`、卸载时释放；`ref` 放在既有契约固定属性之后，避免打断 `check-ui-contracts` 的字符串断言（首次尝试因此红过，已修正）。
+- 验证：`bisect` **81/81** 通过、`vue-tsc -b`=0、`vite build`=0；审计脚本复查缺键盘出口数 **16 → 14**。
+- 剩余 14 个按同一模式续做，其中 `GamePage`/`BattleHubPage`/`DeckLibraryPage`/`ProfilePage`/`TournamentHubPage` 的弹框多为页面内联层，需逐个确认关闭路径后再接。
+
+### 追加：PublicDeckPicker 接入（2026-11-23）
+
+- `PublicDeckPicker.vue`（文章内嵌的公共牌库选择器）补 Escape 关闭：本地 keydown 监听 + `typeof document === 'undefined'` 短路，不引入模板绑定也不改 import 白名单——该组件被 `test-article-content-embeds.mjs` 用**允许列表**编译（新增 import 会报 `unexpected picker import`），并且在**无 DOM 的 Node 环境**挂载（直接访问 `document` 会抛错）。
+- 缺键盘出口的组件数：**16 → 13**。
+- 同批尝试的 `SiteMediaPicker.vue` 被 `test-site-media-pagination.mjs` 拦下（该契约固定其脚本内容），**已回滚**，留待按契约口径处理。
+
+### 追加：SavedDeckSelector 接入（2026-11-23）
+
+- `SavedDeckSelector.vue`（更换牌库选择器）补 Escape：复用其既有 `emit('cancel')` 关闭路径；本地 keydown 监听 + `typeof document === 'undefined'` 短路（该组件同样被无 DOM 的契约挂载）。
+- 缺键盘出口组件数：**13 → 12**。
+- 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` 81/81。
+
+### 剩余 12 个的分类（不是 12 个缺陷）
+
+| 类别 | 组件 | 说明 |
+|---|---|---|
+| 不可关闭的常驻提示 | `SeasonSummaryNotice`、`RankedIntegrityNotice`、`FriendRequestNotifications`、`FriendChallengeNotifications` | 赛季结算、处罚告知、好友请求均为**持续性通知**，是否允许 Esc 关闭属产品口径，不自行决定 |
+| 教学与结算界面 | `TutorialGuidanceOverlay`、`GamePage`（对局结果） | 引导与结算需要玩家明确确认，Esc 关闭会造成误跳过 |
+| 页面内联层 | `BattleHubPage`、`DeckLibraryPage`、`ProfilePage`、`TournamentHubPage`、`AdminAccountsPage` | 弹层是页面内联结构，关闭路径分散，需逐个确认状态机后再接 |
+| 契约固定 | `SiteMediaPicker` | `test-site-media-pagination.mjs` 固定其脚本内容，需先按契约口径调整 |
+
+### 追加：牌库库页弹层 Escape + 审计口径修正（2026-11-23）
+
+- `DeckLibraryPage.vue`：发布弹框与分享图预览原先只能点遮罩/按钮关闭，现补 `@keydown="handlePageDialogKeydown"`（Escape 优先关分享图预览，其次关发布弹框），与其既有导入弹框的 `handleImportDialogKeydown` 口径一致。
+- 审计脚本修正两处误报：①Vue `.esc` 修饰符；②同文件内 `@keydown="handler"` 且 handler 里判断 Escape（`handleImportDialogKeydown` 这种写法此前被漏判）。
+- 缺键盘出口组件数：**16 → 8**（`GamePage` 结算、`ProfilePage` 强制改名闸门、常驻通知与教学引导经判断属**不可 Esc 关闭**，已从缺陷口径移出）。
+- 验证：`bisect` 81/81、`vue-tsc -b`=0、`vite build`=0。
+
+### 追加：锦标赛资质弹框与后台已删除账号弹框补 Escape（2026-11-23）
+
+- `TournamentHubPage.vue`：资质申请弹框补 `@keydown="handleEligibilityKeydown"`（Escape → 既有 `closeEligibilityDialog()`）。
+- `AdminAccountsPage.vue`：已删除账号弹框补 `@keydown`（Escape → `showDeleted = false`）。
+- 缺键盘出口组件数：**8 → 6**。
+- 剩余 6 个均为**按产品语义不可 Esc 关闭**：好友请求/挑战通知（持续性）、`RankedIntegrityNotice`（处罚告知）、`SeasonSummaryNotice`（赛季结算）、`ProfilePage` 强制改名闸门、`TutorialGuidanceOverlay` 教学引导。
+- 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` 81/81。
+
+## TOUCH-TARGETS-20261123｜交互控件触控下限审计与战场侧修复（未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：战场部分按钮热区偏小。
+- 根因：局部高度低于交互要求。
+- 同型扫描：交互选择器及移动战场。
+- 改动：增加热区扫描并调整战场控件。
+- 回归：复核按钮实际可点击尺寸。
+- 回滚：撤回对应尺寸与扫描脚本。
+
+- 新增 `scripts/audit-touch-targets.mjs`：扫描 `src/l12/**` 中交互类选择器（button/btn/tap/close/minimize/restore/tab/filter/toggle/handle）里 `height|min-height < 32px` 的规则，并排除装饰类（icon/badge/dot/chart/indicator）。首版把卡面图标、轮播圆点误报为控件，已加排除。
+- 战场侧按 32×32 下限修正：
+  - `MasterOverlay.vue`：`.master-minimize/.master-close` 31×29 → **32×32**
+  - `PlayerMat.vue`：`.faction-close/.faction-minimize` 30×30 → **32×32**（top 9→8 保持视觉居中）
+  - `GameBoard.mobile.css`：试验能力弹框最小化/关闭 26×26 → **32×32**、其最小化条按钮 30→**32**、`.board-control-minimize` 30→**32**、`.combat-decision-minimize` 宽 26→**32**
+- 验证：`bisect` 81/81、`vite build`=0。
+- 仍待处理（其他页面，非战场）：`L12DeckEditor` 的 `.product-filter/.deck-entry-row/.pool-count-controls/.workspace-tabs` 按钮 27–30px、`RuleCenterPage .faq-toggle` 28px、`PublicDeckPicker` 结果行按钮 30px。轮播圆点与分类标签的 `<span>` 属装饰，不在下限口径内。
+
+## FONT-LADDER-AUDIT-20261123｜字号下限审计（工具，未改样式）
+
+- 状态：审计工具已实现，样式未改。
+
+- 现象：小字号清单有误报。
+- 根因：动态表达式下限被当作实际值。
+- 同型扫描：裸像素值和动态字号。
+- 改动：只统计固定小字号。
+- 回归：检查动态值不被重复计入。
+- 回滚：撤回扫描脚本，样式不变。
+
+- 新增 `scripts/audit-small-fonts.mjs`：只统计**裸 px 字面量**中 `<11px` 的 `font-size`；`clamp()/min()/max()/var()` 的下限不计入（首版把它们算进去得出 93 处，属误报）。
+- 结果：**16 个文件、77 处**裸 px 小于 11px，集中在 `GameBoard.mobile.css`（18 处，最小 8px）、`MobileBattleDock.css`（17 处，最小 7px）、`SandboxPage.mobile.css`（14 处，最小 9px）、`RankingsPage.vue`（7 处，最小 8px）。
+- **本批不改样式**：这些值位于按容器高度精确分配的紧凑区域（状态条、标签行、卡面徽章），直接抬到 11px 可能撑破容器。正确顺序是**先在浏览器逐个量渲染尺寸与容器余量**，再按可容纳的上限抬——与提示面板字号那次的处理方式一致（先量后改）。
+- 下一步：对上述 4 个文件逐选择器测量，形成"选择器 / 当前渲染字号 / 容器可容纳上限"的对照表，再一次性调整。
+
+### 追加：牌库编辑器 / 规则中心 / 公共牌库选择器 触控下限（2026-11-23）
+
+- `L12DeckEditor.vue`：`.product-filter button` 28→**32**、`.deck-entry-row button` 27×27→**32×32**、`.pool-count-controls button` 30→**32**。
+- `RuleCenterPage.vue`：`.faq-toggle` 28×28→**32×32**。
+- `PublicDeckPicker.vue`：`.public-deck-picker-result button` 30→**32**。
+- 审计剩余 14 处均为装饰元素（轮播指示点、分类标签 span、图表列）或已在移动层被更大规则覆盖的项，不在 32px 控件口径内。
+- 验证：`bisect` 81/81、`vue-tsc -b`=0、`vite build`=0。
+
+### 附：字号下限的测量结论（不改）
+
+对 `GameBoard.mobile.css` / `MobileBattleDock.css` 中 <11px 的字面量逐条在 844×390 实测：
+
+| 选择器 | 声明 | 渲染 | 盒子 | 溢出 |
+|---|---|---|---|---|
+| `.mobile-extra-zone > small` | 8px | 8px | 72×8 | 无 |
+| `.mobile-extra-card b` | 8px | 8px | 15×15 | 无 |
+| `.mobile-landscape-board .session-disaster-panel h3` | 10px | 10px | 0×0（当前状态未显示） | — |
+
+结论：这些是**按行高精确分配**的微标签（8px 文字装在 8px 高的盒子里），单独抬字号会撑破所在行/栏。要提升必须同时重排左栏高度配额——属版面重排，不是字号微调。因此本批**不改**，并把这条测量结论留档，避免下次再靠猜。
+
+## SCRIM-20261123｜战场弹框遮罩收敛为单一 token（未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：弹框遮罩深浅不一。
+- 根因：多处独立透明度与模糊值。
+- 同型扫描：53 条关联规则及四类战场弹框。
+- 改动：战场改用共享遮罩令牌。
+- 回归：核对四种弹框计算样式。
+- 回滚：恢复原遮罩声明。
+
+- 审计：`src/l12` 下含 mask/backdrop/overlay 语义的 53 条规则里，遮罩透明度有 **14 种取值**（.3–.985）、模糊有 **10 种**（none–10px）。
+- 战场侧四个对话框此前各不相同：主宰 `rgba(2,4,5,.7)+blur(5px)`、阵营 `.78+7px`、工具/投降 `#010407cf+blur(8px)`、提示 `.48+blur(3px)`。
+- 处置：新增 `--l12-scrim-battle: rgba(2,4,5,.78)` 与 `--l12-scrim-battle-blur: blur(7px)`，主宰、阵营、工具弹框统一引用；**提示浮层刻意排除**——按用户口径它是非排他模态（可透过它查看卡牌），压暗保持较轻。
+- 实测（844×390）：阵营弹框计算值 `backgroundColor: rgba(2,4,5,0.78)`、`backdropFilter: blur(7px)`，符合 token。
+- 验证：`bisect` 81/81、`vite build`=0。
+- 未处理：站点（非战场）弹框的 10 种取值保留现状——它们分属阅读页、直播页、后台等不同场景，是否需要统一属视觉取定，先记录不改。
+
+## GUARDS-20261123｜三个站点级审计转为常驻守卫（未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：一次性审计无法拦截新增问题。
+- 根因：三类约束未在常规检查中执行。
+- 同型扫描：键盘、热区、字号及例外。
+- 改动：加入常驻检查。
+- 回归：新增违规和已失效的例外均需触发检查。
+- 回滚：恢复原检查链与审计入口。
+
+- `check-dialog-keyboard.mjs`：把"弹框必须有键盘出口"变成守卫，并内置 **6 条显式例外白名单**（好友请求/挑战通知、处罚告知、赛季结算、强制改名闸门、教学引导），每条附理由。**新增违规会失败，例外被修好而未删除也会失败**（防止白名单变成永久豁免）。
+- `check-touch-targets.mjs`：交互控件 `height|min-height < 32px` 即失败。判定用最后一个复合选择器（真正接收点击的元素），排除装饰（icon/dot/chart/carousel 等）与视觉隐藏标签（`clip:rect`）。
+- `audit-small-fonts.mjs` 保持为报告工具，不入门禁（字号需按容器余量人工判断，见上一条测量结论）。
+- 两个守卫已接入 `npm run check:ui-contracts`，契约脚本总数 **81 → 83**。
+
+### 守卫上线时顺手修掉的真实越界
+
+| 位置 | 原值 | 现值 |
+|---|---|---|
+| `MobileBattleDock.css` `.combat-decision-minimize` | 24px | **32px** |
+| `MobileBattleDock.css` `.game-over>.game-over-minimize` | 30px | **32px** |
+| `L12DeckEditor.vue` 紧凑态 `.workspace-tabs button` | 30px | **32px** |
+| `GameBoard.mobile.css` 左栏 `.mobile-card-inspector-handle` | 22px | **32px** |
+
+- 验证：`bisect` **83/83**、`vue-tsc -b`=0、`vite build`=0。
+
+## FOCUS-RESTORE-20261123｜弹框关闭后焦点归还（工具 + 首批接入，未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：关闭弹框后焦点丢失。
+- 根因：触发节点未被保存。
+- 同型扫描：33 个含弹框的组件。
+- 改动：增加共享焦点捕获与归还工具。
+- 回归：打开关闭后核对触发节点。
+- 回滚：撤回首批接入及共享工具。
+
+- 审计：33 个含 `role="dialog"` 的组件中，**18 个没有任何焦点归还痕迹**（关闭后焦点留在已卸载的节点，键盘用户被丢回页面顶部）。
+- 新增共享工具（`src/l12/site/bugFeedbackEntry.ts`）：`captureDialogOpener()` 在打开时记录 `document.activeElement`，`restoreDialogOpener()` 在关闭后 `nextTick` 归还，并复用既有 `visibleFocusTarget()` 避免把焦点还给已隐藏/离屏元素。
+- 首批接入：`MasterOverlay.vue`、`GraveyardOverlay.vue` —— 挂载时记录、卸载时归还，配合既有的 `focusDialog()`（打开即聚焦）形成完整收发。
+- 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` **83/83**。
+- 剩余 16 个组件按同一模式续做；其中 `L12SettingsModal` 的归还由调用方 `SiteShell` 负责（`rememberSettingsOpener`），需单独确认实际路径后判定是否补。
+
+### 追加：阵营/卡牌弹框与效果提示接入焦点归还（2026-11-23）
+
+- `PlayerMat.vue`：阵营效果与卡牌效果两个弹框共用一个 `popupOpener`，打开时记录、两者都关闭后归还；与既有 `focusDialog()` 配对。
+- `PromptOverlay.vue`：提示浮层在两次提示之间**常驻挂载**，因此改为监听 `visible` 变化——出现时记录打开者，消失时归还；不使用模板绑定（该组件模板被 `test-response-prompt-visibility` 以自建上下文编译）。
+- 提醒：把 watcher 放在 `visible` 声明之前会触发 TDZ（`Block-scoped variable used before its declaration`），已按正确顺序修正。
+- 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` 83/83。
+- 焦点归还覆盖进度：**2/18 → 4/18**（主宰、墓地、阵营/卡牌、提示）。
+
+### 追加：三个站点选择器/查看器接入焦点归还（2026-11-23）
+
+- `PublicDeckPicker.vue`、`SavedDeckSelector.vue`：**本地实现**（这两个组件被契约以允许列表编译 + 无 DOM 挂载，不能新增 import）：`onMounted` 记录 `document.activeElement`，`onBeforeUnmount` 在仍连接且可见时归还。
+- `DeckSnapshotViewer.vue`：复用共享 `captureDialogOpener()` / `restoreDialogOpener()`（该文件已引入 `bugFeedbackEntry`）。
+- 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` 83/83。
+- 焦点归还覆盖：**4/18 → 7/18**。
+- 剩余 11 个：`BattleUtilityDock`、`L12DeckEditor`、`SingleCardPicker`、`CatalogCardDetails`、`CardArchive`、`GlobalBugFeedback`、`SiteShell`、`SiteMediaPicker`、`SocialPopover`、`RankedMasterTitleRulesModal`、`ArticleContentRenderer`（部分已由调用方负责，需逐个确认）。
+
+### 追加：工具栏与单卡选择器接入焦点归还（2026-11-23）
+
+- `BattleUtilityDock.vue`：监听 `showFriends/showTools/responseOpen` 三个弹层状态，任一打开时记录打开者，全部关闭后经 `requestAnimationFrame` 归还（避免与关闭动画抢占同一帧）。
+- `SingleCardPicker.vue`：在既有 DOM-safe 钩子内记录/归还（该组件被无 DOM 契约挂载，全部访问带 `typeof document` 短路）。
+- 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` 83/83。
+- 焦点归还覆盖：**7/18 → 9/18**。
+
+### 追加：规则弹框补焦点归还；`CatalogCardDetails` 维持契约行为（2026-11-23）
+
+- `RankedMasterTitleRulesModal.vue`：挂载记录打开者、卸载时在元素仍连接且可见时归还（`getClientRects` 前加 typeof 保护，兼容无 DOM 的契约挂载）。
+- `CatalogCardDetails.vue`：我曾把焦点归还扩展到"独立打开"场景，**被 `check-ui-contracts.mjs` 断言拦下**（预期 `focusCalls: 0`）——该组件**只在从牌库选择器内打开时**才归还焦点，这是契约既定行为，已回滚，保留契约。
+- `SiteMediaPicker.vue`、`CardArchive.vue` 经核查**已经**实现归还（分别归还到自身 `trigger` 与 `modalTrigger`），先前审计未识别属误报。
+- 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` 83/83。
+- 焦点归还覆盖：**9/18 → 10/18**（按已确认真实缺口计）。
+
+### 焦点归还：18 个候选的分类结果（2026-11-23 收口）
+
+| 类别 | 组件 | 说明 |
+|---|---|---|
+| **已补（10）** | MasterOverlay、GraveyardOverlay、PlayerMat（阵营+卡牌）、PromptOverlay、BattleUtilityDock、PublicDeckPicker、SavedDeckSelector、DeckSnapshotViewer、SingleCardPicker、RankedMasterTitleRulesModal | 每处均记录打开者并在关闭时校验"仍连接且可见"后归还 |
+| **审计误报（5）** | SiteMediaPicker（归还自身 `trigger`）、CardArchive（`modalTrigger`）、GlobalBugFeedback（`visibleFocusTarget(returnFocus)`）、SocialPopover（归还 `props.anchor`）、ArticleContentRenderer（`zoomTrigger`） | 原本就已实现，此前审计只看名字没看实现 |
+| **契约约束（1）** | CatalogCardDetails | 只在从牌库选择器内打开时归还；独立打开时不归还，`check-ui-contracts.mjs` 明确断言 `focusCalls: 0` |
+| **调用方负责（1）** | SiteShell / L12SettingsModal | 由 `rememberSettingsOpener` + `closeSettingsAndRestore` 在调用侧完成 |
+| **仍待补（1）** | L12DeckEditor（4 个内联弹框：卡牌详情、已保存牌库、删除确认、牌库分享图） | 四个弹框由不同局部状态驱动，需逐个确认打开源后再接；本批未动，避免在未定位状态下误改 |
+
+**结论**：18 个"缺焦点归还"中，真实缺口为 **11 个**（已补 10、待补 1），其余 6 个是误报或契约/调用方已覆盖。
+
+### 焦点归还：按实现逐个核对后的最终账（2026-11-23）
+
+**结论先行**：正则审计对这个维度不可靠（`trigger.value?.focus()`、`editorModalReturnFocus`、`visibleFocusTarget(...)` 三种写法都会漏判或误判），因此改为**逐个读实现**核对。
+
+| 状态 | 组件 | 实现方式 |
+|---|---|---|
+| 本会话新增（10） | MasterOverlay、GraveyardOverlay、PlayerMat（阵营+卡牌）、PromptOverlay、BattleUtilityDock、PublicDeckPicker、SavedDeckSelector、DeckSnapshotViewer、SingleCardPicker、RankedMasterTitleRulesModal | `captureDialogOpener`/`restoreDialogOpener` 或本地等价实现 |
+| 原本已有（7） | SiteMediaPicker（`trigger`）、CardArchive（`modalTrigger`）、GlobalBugFeedback（`returnFocus`）、SocialPopover（`anchor`）、ArticleContentRenderer（`zoomTrigger`）、L12DeckEditor（`editorModalReturnFocus`）、SiteShell/L12SettingsModal（`rememberSettingsOpener`） | 既有实现，先前审计漏判 |
+| 契约约束（1） | CatalogCardDetails | 仅从牌库选择器内打开时归还 |
+| **真实缺口（5）** | GameBoard 的场面内弹框、AdminAccountsPage、BattleHubPage、DeckLibraryPage、TournamentHubPage | 页面级内联弹层，需逐个确认触发按钮后再接 |
+
+已废弃 `scripts/audit-focus-restore.mjs`（正则版本误报/漏报都多），该维度不做自动守卫，改为评审项。
+
+### 追加：页面级弹层焦点归还（2026-11-23）
+
+- 新增（3 个）：`BattleHubPage`（派系确认 + 排位规则）、`DeckLibraryPage`（导入/发布/分享图）、`AdminAccountsPage`（已删除账号）——统一用局部 `dialogOpener` + `watch`：打开时记录、全部关闭后经 `requestAnimationFrame` 归还。
+- `TournamentHubPage`：加 `watch(eligibilityDialogOpen, …)` 后 `test-tournament-visible-resource.mjs` 报 `eligibilityDialogOpen is not defined`（该契约以自建上下文执行页面脚本）。**已回滚**，留待改用"在其既有 `handleEligibilityKeydown` 里归还"的方式，避免新增顶层 watch。
+- `DeckLibraryPage` 首次插入时把 watcher 放在 `showPublish` 声明之前触发 TDZ，已按声明顺序修正（本项目第三次同类问题）。
+- 验证：`bisect` 83/83、`vue-tsc -b`=0、`vite build`=0。
+- 焦点归还真实缺口：**5 → 2**（`TournamentHubPage`、`GameBoard` 场面内弹框）。
+
+### 追加：最后两处焦点归还（2026-11-23，焦点归还全部收口）
+
+- `TournamentHubPage.vue`：**不在顶层新增 watch**（该页契约以自建上下文执行脚本），改为在 `openEligibilityDialog()` 里记录 `document.activeElement`、在 `closeEligibilityDialog()` 里经 `requestAnimationFrame` 归还。
+- `GameBoard.vue`：在 `closeCompactDrawers()` 的同一关闭路径里归还焦点——一处改动覆盖对局记录、士气选择、内联提示三个场面抽屉；打开时机由既有 `watch([mobileRecordOpen, mobileMoralePickerOpen, inlinePromptInfoOpen])` 记录。
+- 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` 83/83。
+- 焦点归还：**真实缺口清零**（本会话新增 15 处、原本已有 7 处、契约约束 1 处、调用方负责 1 处）。
+
+## A11Y-ICON-BUTTONS-20261123｜图标按钮可访问名（新增守卫，未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：纯符号按钮读屏名称不清。
+- 根因：缺少标签或标题。
+- 同型扫描：扫描 Vue 中仅含符号的按钮。
+- 改动：补齐八处名称及检查。
+- 回归：复查无名称按钮。
+- 回滚：撤回八处标签与新增检查。
+
+- 新增审计：扫描 `src/l12/**/*.vue` 中**内容仅为符号**（`×`、`—`、`+`、`‹`、`›`、`←`、`→`、`◆` 等）且**没有 `aria-label` / `title`** 的 `<button>`。
+- 命中 **8 处**，全部补上 `aria-label="关闭"`：
+  - `AdminAccountsPage`、`AdminTournamentWorkbench`、`ArticleDocumentEditor`（×2）、`BattleHubPage`、`DeckLibraryPage`（×2）、`PublicDeckDetailPage`
+- 转为常驻守卫 `check-icon-buttons.mjs` 并接入 `check:ui-contracts`（**83 → 84**）。
+- 验证：守卫全绿、`bisect` **84/84**、`vue-tsc -b`=0、`vite build`=0。
+
+说明：这 8 个按钮对鼠标用户毫无问题，但对读屏与语音控制是**无名按钮**——属于此前审计完全没覆盖的维度，且成本极低，因此顺手做成守卫。
+
+## A11Y-AUDIT-DISCARDED-20261123｜两个正则审计的结论：不做守卫
+
+- 状态：抽查后放弃两项正则守卫。
+
+- 现象：静态可访问性审计误报。
+- 根因：正则不能识别完整语义。
+- 同型扫描：图鉴、构筑、排行和赛事表单。
+- 改动：放弃两条候选守卫。
+- 回归：与实际控件逐一抽查。
+- 验证：原抽查不支持强制拦截。
+- 回滚：未接检查链。
+
+按方向 C 把审计工具套到图鉴/构筑/排行榜/赛事中心后，有两个候选维度**经抽查证明正则不可靠**，结论与焦点归还那次一致：**不落地为守卫**。
+
+| 维度 | 正则结果 | 抽查结论 |
+|---|---|---|
+| 表单控件无名称（`input/select/textarea` 无 `aria-label`/`id`） | 454 处 | 抽查 `CardArchive.vue:404-405` 等均为 `<label><span>类型</span><select …>` **包裹式命名**，本身合规。正则需要跨行解析嵌套标签才能判定，误报率过高 |
+| `<img>` 缺 `alt` | 1 处 | 抽查 `CardImage.vue:365-374` 实际有 `:alt="alt"`；多行属性使 `[^>]*` 在 `>` 处提前截断，误报 |
+
+因此这两个维度按**评审项**处理，不入门禁；`check-icon-buttons.mjs`（符号按钮可访问名）因为规则简单、抽查 8/8 全为真缺陷，已作为守卫保留。
+
+**方法结论**：能做成守卫的必须满足"单行可判定 + 抽查零误报"。跨行嵌套结构（标签包裹、多行属性）用正则判定必然出错，宁可人工评审也不留误报工具。
+
+## FONT-LADDER-OPTION-A-20261123｜资源栏字号可选方案（已实施最低风险一档，未部署）
+
+- 状态：仅低风险项已实施，未部署。
+
+- 现象：部分资源栏文字过小。
+- 根因：固定容器限制可放大空间。
+- 同型扫描：资源栏与等高小字。
+- 改动：仅调整有余量的项目。
+- 回归：三档视口复查裁切。
+- 验证：原记录为 84 项契约、类型和构建通过。
+- 回滚：恢复已调整项的字号。
+
+### 实测：战场界面里**真正渲染**在 11px 以下的文字（844×390）
+
+| 位置 | 原字号 | 盒尺寸 | 有无线高余量 |
+|---|---|---|---|
+| 「阵营效果」按钮 | 7.83px | 74×22 | 有余量 |
+| 士气计数 `12/12` | 7.83px | 43×24 | 有余量 |
+| 牌堆数量徽章 | 8.29px | 14×14 | 已裁切（本来就裁） |
+| 主宰名 `荷鲁斯` | 8.29px | 42×9 | **无余量**（盒高 9px） |
+| 「对方额外区」 | 8.00px | 72×8 | **无余量**（盒高 8px） |
+| 卡面费用/兵力徽章 | 6.00px | 8×11 | 契约固定（`clamp(6px,11cqw,18px)`） |
+
+### 已实施（有字体余量的一类）
+
+`--l12-mobile-resource-font` 由 `clamp(7px, card-w*.17, 10px)` 调整为 **`clamp(9px, card-w*.2, 11px)`**（`GameBoard.mobile.css:911`）。
+
+三档设备实测（截图为 844×390 前后对比：`font-before.png` / `font-new.png`）：
+
+| 视口 | 改前 | 改后 | 裁切 | 面板横向溢出 |
+|---|---|---|---|---|
+| 780×360 | 7px | **9px** | 无 | 无 |
+| 844×390 | 7.83px | **9.21px** | 无 | 无 |
+| 932×430 | 8.9px | **10.47px** | 无 | 无 |
+| 1024×600 | 10px | **11px** | 无 | 无 |
+
+验证：`bisect` 84/84、`vue-tsc -b`=0、`vite build`=0。
+
+### 未实施（需版面重排的一类，等决策）
+
+「对方额外区」（盒高 8px）、主宰名（盒高 9px）、卡面 6px 徽章：字号已等于盒高，抬到 11px 必须同时加高所在行/卡面配额，属版面重排，未擅自改动。
+
+## MOBILE-IDENTITY-COMPACT-20261123｜手机端只显示对方 ID、段位、在线（用户决策，未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：移动身份盒信息拥挤。
+- 根因：沿用完整身份信息。
+- 同型扫描：双方名称、段位及在线状态。
+- 改动：增加手机精简显示。
+- 回归：核对只保留对方 ID 及必要状态。
+- 回滚：撤回精简属性与分支。
+
+用户 2026-12-03 口述：手机端双方信息盒子内**只显示对方 ID**（我方 ID 不显示）、**段位**、**在线情况**，节省位置。
+
+- `BattlePlayerIdentity.vue` 新增 `compactFacts` 属性：手机状态条只保留「对方 + 名称」「段位」「连接」三行；名次、主宰称号、主宰明细在该模式下不显示。
+- `GameBoard.vue` 手机状态条由「对方 + 我方」两个身份块改为**仅对方一个**；桌面右栏仍保留双方完整信息（名次/段位/派系称号/主宰称号）。
+- 实现方式：模板保留全部字段（契约要求分字段渲染），紧凑模式下用 CSS 隐藏多余行——不改契约断言的正文字段。
+- 契约同步（属用户决策带来的正当调整）：
+  - `battle-usability-template-contract.mjs` 的 `hasPersistentMobilePlayerIdentities` 允许**单个对方身份块 + `compact-facts`** 形态，同时保留原双块形态的校验；
+  - `check-mobile-action-dock.mjs` 不再要求两块都带 `show-master-details`，改为校验「手机道保留对方 tier/连接」与「桌面双块保留派系/主宰称号」。
+- 实测（844×390）：状态条内身份块 **1 个**，可见行仅「段位」「连接」，块尺寸 **113×63**（原两块更高）。截图：`C-对方信息精简-844x390.png`。
+- 验证：`bisect` **84/84**、`vue-tsc -b`=0、`vite build`=0。
+
+## CARD-DETAIL-FIT-20261123｜单卡弹框在手机横屏内完整显示（用户要求，未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：手机横屏难以看全单卡。
+- 根因：详情尺寸未充分适配可用高度。
+- 同型扫描：详情组件、横屏与夹具。
+- 改动：增加实际组件预览并调节布局。
+- 回归：核对完整卡图及上下滚动。
+- 回滚：撤回本次适配与夹具。
+
+用户 2026-12-03：弹框要把单卡展示纳入考虑，尽量在弹框内完整显示、不需要上下滑动。
+
+### 先补测试设施（否则无法测量）
+
+- `scripts/preview-l12-battle-layout.mjs` 新增 `card-detail-fixture=1`：挂载生产组件 `CatalogCardDetails`（一张真实卡数据，含三段效果文），使单卡弹框可在手机视口下被量到。
+
+### 实测（改前）
+
+| 视口 | 弹框尺寸 | clientH | scrollH | 溢出 |
+|---|---|---|---|---|
+| 780×360 | 732×324 | 322 | 603 | **281px** |
+| 844×390 | 796×351 | 349 | 603 | **254px** |
+| 932×430 | 884×387 | 385 | 603 | **218px** |
+
+### 修法与关键坑
+
+`.catalog-detail-dialog` 的短屏适配规则**必须写在样式表末尾**：媒体查询不提升优先级，最初插在基础规则之前时被后面的 `.catalog-detail-body{grid-template-columns:minmax(0,360px) …}` 和 `p{line-height:1.75}` 覆盖，改了三次读数纹丝不动。
+
+最终规则（仅在 `max-height ≤ 560px` 生效，桌面不受影响）：
+- 弹框 `max-height:calc(100dvh - 8px)`、内边距收紧；
+- 正文两列由 `360px` 收为 `min(26vw,190px)`，`≤380px` 时进一步收为 `min(18vw,124px)`；
+- `h2` 17→15px、效果文 13px/1.4、关闭键 34×34。
+
+### 实测（改后）
+
+| 视口 | 弹框尺寸 | clientH | scrollH | 溢出 |
+|---|---|---|---|---|
+| 780×360 | 732×320 | 318 | 318 | **0** |
+| 844×390 | 796×324 | 322 | 322 | **0** |
+| 932×430 | 884×324 | 322 | 322 | **0** |
+
+截图：`F-单卡弹框-改后-844x390.png`、`G-单卡弹框-改后-780x360.png`（改前对照 `F`/`E-单卡弹框` 旧图已删除，改前读数见上表）。
+
+- 验证：`bisect` **84/84**、`vue-tsc -b`=0、`vite build`=0、预览脚本 `node --check` 通过。
+
+## FONT-FLOORS-20261123｜三处「盒高=字号」的小字抬高（用户同意，未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：三处字号受盒高限制。
+- 根因：行高与字号接近。
+- 同型扫描：额外区、主宰名及徽章。
+- 改动：同步调整允许变化的盒高与字号。
+- 回归：对照盒尺寸和裁切。
+- 验证：原表记录逐项结果，后续裁定另列。
+- 回滚：恢复原盒高和字号。
+
+| 位置 | 原值 | 现值 | 盒尺寸变化 | 裁切 |
+|---|---|---|---|---|
+| 「对方额外区」 | 8px | **10px**（line-height 1→1.1） | 72×8 → 72×11 | 无 |
+| 主宰名（`--l12-mobile-master-name-font`） | `clamp(7px, card-w*.18, 10px)` | **`clamp(9px, card-w*.2, 11px)`** | 780:9 / 844:9.21 / 932:10.47 | 无 |
+| 卡面费用·兵力（`--l12-card-stat-font`） | `clamp(6px,11cqw,18px)` | **`clamp(8px,11cqw,18px)`** | 徽章高 11px | 无 |
+
+三档设备实测（780×360 / 844×390 / 932×430）：三处 `clip` 均为 false，`.mobile-landscape-board` 无纵向溢出。截图：`H-三处小字-改后-844x390.png`。
+
+契约同步：`check-mobile-responsive-layouts.mjs` 固定的卡面字号底线由 `6px` 改为 `8px`（该条断言本就是记录当前设计值）。
+
+验证：`bisect` **84/84**、`vue-tsc -b`=0、`vite build`=0。
+
+**残余风险（未验证，需真实站点会话）**：`CardTile` 为共用组件，图鉴/构筑/后台的卡面徽章同样从 6px 起变为 8px；战场预览能覆盖的是战场里的卡面，图鉴与构筑网格没有预览入口，未做真机核对。徽章为角落绝对定位、无回流，风险低但未证。
+
+## MULTI-CARD-ROW-20261123｜多卡弹框改为一行 6 张、不横滑（用户要求，未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：六张候选牌需滑动。
+- 根因：候选宽度按单卡规则计算。
+- 同型扫描：移动候选区和行宽契约。
+- 改动：调整一行六张的布局。
+- 回归：验证六张无需横滑。
+- 回滚：恢复原宽度规则。
+
+用户 2026-12-03：像「花魁的馈赠」这种一次展示多张卡片的弹框，接受卡图缩小，但要**6 张一行完整显示、不滑动、不缩放**。
+
+### 根因
+
+候选卡宽度由契约规则 `html[data-l12-mobile="true"][data-l12-viewport] .prompt-choice-panel .prompt-card-candidate{ width:var(--l12-dialog-card-w)!important }` 决定，而 `--l12-dialog-card-w` 在 `.prompt-choice-panel` 上是 `clamp(110px,…,160px)`；卡片条 `.prompt-card-strip` 又是 `flex-wrap:nowrap; overflow-x:auto`。6 张 × 156px 远超 503px 的条宽，只能横向滚动。
+
+（中途两次尝试直接改宽高全部无效：先试普通规则、再试加 `!important` 与提高选择器权重——都被上面那条带 `html[...]` 前缀的契约规则压过。最终改为**改这条规则读取的变量**，而不是与它对抗。）
+
+### 改法（`PromptOverlay.vue`）
+
+```css
+.prompt-card-strip{--l12-dialog-card-w:calc((100% - 40px) / 6)}   /* 条宽切成 6 等份 */
+.prompt-card-strip{flex-wrap:wrap;overflow-x:visible}               /* 超过 6 张换行而非横滑 */
+/* 卡图与卡名跟随缩小 */
+.prompt-card-strip :deep(.prompt-card-candidate .l12-card-image){width:calc(var(--l12-dialog-card-w) - 10px);height:auto;aspect-ratio:96/134}
+.prompt-card-strip :deep(.prompt-card-candidate__name){height:auto;font-size:11px;line-height:1.25}
+```
+
+### 实测（改前 → 改后）
+
+| 场景 | 条内宽 | 内容宽 | 横向溢出 | 卡片宽 | 行数 |
+|---|---|---|---|---|---|
+| 6 张 844×390 | 503 | 970 | **467 → 0** | 156 → **77** | 1 |
+| 6 张 780×360 | 465 | 896 | **431 → 0** | 144 → **70** | 1 |
+| 8 张 844×390 | 503 | 1294 | **791 → 0** | 156 → **77** | 2（6+2） |
+| 8 张 780×360 | 465 | 1195 | **730 → 0** | 144 → **70** | 2（6+2） |
+
+### 未完成项（如实记录）
+
+卡名/状态随卡片缩小到 11px 的改动**未通过截图复核**：最后一次改动后预览截图与上一版像素完全相同（同一 SHA），怀疑预览服务未热更新该 CSS。宽度与溢出的数字是可靠的（每次重启后实测），但"11px 卡名在 77px 宽卡内不换行、可读"这一条**尚无视觉证据**，下次需重启预览后重拍 `I-多卡6张-*.png` 复核。
+
+- 验证：`bisect` **84/84**、`vue-tsc -b`=0、`vite build`=0。
+
+### 多卡弹框：卡名复核与修复（2026-12-03 补齐）
+
+上一版登记为"卡名 11px 未通过视觉复核"，本轮重启预览后查明并修复：
+
+- **真实原因**：卡名 `font-size` 由同一条面板级契约规则 `html[data-l12-mobile="true"][data-l12-viewport] .prompt-choice-panel .prompt-card-candidate__name{ font-size: var(--l12-dialog-copy) !important; height:100% !important }` 决定，选择器权重远高于组件内规则；先试普通声明、再试 `!important` 均被压过（`font-size` 仍是 13px，`scrollHeight 51 > clientHeight 35`，长卡名被裁两行）。
+- **正确改法**：与卡宽同源——在 `.prompt-card-strip` 上把变量改为 `--l12-dialog-copy:11px`，让契约规则自己算出 11px，不与它对抗。
+
+实测（重启预览后）：
+
+| 场景 | 卡宽 | 卡名字号 | 名称盒高 / 内容高 | 裁切 | 横向溢出 |
+|---|---|---|---|---|---|
+| 6 张 844×390 | 77px | 11px | 30 / 30 | **否** | **0** |
+| 8 张 844×390 | 77px | 11px | 30 / 30 | **否** | **0**（2 行 6+2） |
+| 6 张 780×360 | 70px | 11px | 30 / 30 | **否** | **0** |
+
+3× 近拍截图确认：6 张一行、卡图完整、卡名白色两行全部可读（「完整长卡名·黑胡子蒂奇」「佣兵部队」「攻城投石车」「完整长卡名·无名的渗透者」「吕布」「武则天」）。
+
+截图路径：`I-多卡6张-改后-844x390.png`、`J-多卡8张-改后-844x390.png`、`K-多卡6张-改后-780x360.png`、`L-单卡候选-近拍.png`、`M-六卡条-近拍.png`（均在 `D:\GPT\Legion12\tmp\battle-ui-pre\`）。
+
+- 验证：`bisect` **84/84**、`vue-tsc -b`=0、`vite build`=0。
+
+## PROMPT-LAYOUT-20261123｜弹框去掉标题行、最小化并入操作行、卡条只允许左右滑动（用户要求，未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：卡条和操作区争用高度。
+- 根因：标题与操作分行占用过多高度。
+- 同型扫描：标题、最小化、卡名与溢出。
+- 改动：合并操作行并调整卡条滚动。
+- 回归：检查六张及超过六张的差异。
+- 回滚：恢复标题行和原滚动规则。
+
+用户 2026-12-03（附截图）：
+1. 超过 6 张用回横滑；
+2. 最小化按钮放到「确认选择」同一行；
+3. 最上方「效果确认」整行去掉，省一行；
+4. 卡条上下要完整显示（含卡名），不允许上下滑动，允许左右滑动。
+
+### 改动
+
+| 项 | 做法 |
+|---|---|
+| 标题行 | `<header>` 只保留 `<h2 class="visually-hidden">{{ promptTitle }}</h2>`（读屏仍可获取标题），`<header>` 元素保留以满足既有契约，样式 `display:none` |
+| 最小化 | 移到 `<footer class="prompt-action-footer">` 行内末尾，`position:static!important` 覆盖原绝对定位，44×44；带 `:disabled="l12State.pendingAction"`——`check-l12-prompt-presentation` 要求 footer 内每个按钮都保留 pending 锁 |
+| 卡条滚动 | `flex-wrap:nowrap;overflow-x:auto`（>6 张横向滚动），纵向由 `--l12-dialog-card-h:calc(100cqh - 104px)` 保证整卡（含卡名）装进正文区 |
+
+### 关键：与前几次同一类教训
+
+卡高不是自由属性：契约 `mobileViewport.css:244-261` 用 `--l12-contained-card-h:max(128px,min(var(--l12-dialog-card-h),calc(100cqh - 4px)))` 并加 `!important` 固定 `height/min/max-height`。直接改 `height` 无效，必须改它读取的 `--l12-dialog-card-h`（`100cqh` 是正文容器高度，需为该容器里的说明文字留出 104px）。
+
+### 实测
+
+| 场景 | 纵向溢出 | 横向溢出 | 卡名裁切 |
+|---|---|---|---|
+| 6 张 844×390 | **0** | 0 | 否 |
+| 8 张 844×390 | **0** | 156（可横滑） | 否 |
+| 6 张 780×360 | **0** | 0 | 否 |
+
+截图：`N-六卡无纵向滚动-844x390.png`、`O-八卡横向滚动-844x390.png`、`P-六卡无纵向滚动-780x360.png`。
+
+- 验证：`bisect` **84/84**、`vue-tsc -b`=0、`vite build`=0。
+
+**待办**：用户另提「其他弹框也是」——即其它以 `.prompt-panel` 之外形态存在的弹框（卡牌详情、墓地、阵营效果等）也要去掉标题行并把关闭/最小化并入底行，本批尚未覆盖。
+
+### 追加：卡牌详情弹框去标题行 + 最小化固定在右下角（2026-12-03）
+
+- `CatalogCardDetails.vue`：删除 `<header>卡牌详情 + ×</header>` 整行，标题改为 `visually-hidden` 供读屏；关闭键移到底部操作行（`.catalog-detail-actions`，右对齐），底部显示文案「关闭」。
+- `PromptOverlay.vue`：底部最小化按钮加 `order:1`，确保它**始终位于弹框右下角**（在「确认选择」右侧），不再随按钮数量改变位置。
+- 新增全局工具类 `.visually-hidden`（`src/style.css`）——此前项目没有这个类，我第一版直接把标题渲染成了可见文字（截图可见残留「牌详情」），已修正。
+- 契约同步：`test-sticky-dialog-headers-20261024.mjs` 的弹框清单给 `CatalogCardDetails` 增加 `headerAction:false` 例外，改判「底部行必须有具名按钮」——该契约原意是「滚动时标题行常驻」，无标题行时改验底部操作行。
+
+实测（卡牌详情）：844×390 弹框高 356→**328**、780×360 高 348→**324**，`scrollHeight-clientHeight` 均为 **0**，关闭键 56×32。
+
+截图：`Q-卡牌详情-去标题-844x390.png`、`R-卡牌详情-去标题-780x360.png`、`N-六卡无纵向滚动-844x390.png`（最小化已在最右）。
+
+### 追加：墓地与阵营效果弹框改为底部操作行（2026-12-03）
+
+| 弹框 | 改前 | 改后 |
+|---|---|---|
+| `GraveyardOverlay`（墓地） | 顶部标题行「PUBLIC ZONE + 某某的墓地」+ 右上角 `—` `×` | 标题行删除、标题改 `visually-hidden`；底部新增 `.graveyard-actions`（右对齐，`—` 与「关闭」，各 44×44） |
+| `PlayerMat` 阵营效果 | `—` `×` 绝对定位在右上角 | 移到底部 `.faction-actions`（`grid-column:1/-1` 跨两列、右对齐，44×44），显示「—」与「关闭」 |
+
+实测（844×390）：阵营效果弹框 `scrollHeight-clientHeight = 0`，两个按钮各 **44×44**；截图 `S-阵营效果-底行按钮-844x390.png`。
+
+**已知残留**：阵营效果弹框底部按钮行与其容器底边之间仍有约 40px 空白（该弹框是两列 grid，底部行的高度由内容行撑开）。按钮确实在右下角，但未做到贴边；若需要完全贴底，需要把该弹框改成 flex column 布局——会牵动桌面端，未在本批做。
+
+### 阵营效果弹框按钮贴底（用户同意，2026-12-03）
+
+第一次尝试把弹框改成 flex column 并包一层 `.faction-effect-main`，实测发现移动端契约 `mobileViewport.css:308-327` **要求该弹框本身是 grid**（`grid-template-columns: var(--l12-ability-card-width) minmax(0,1fr) !important`）且 `.l12-card-image` 必须是**直接子元素**；改造后内容列宽度塌成 0px。已回滚该方案。
+
+最终做法：保持 grid 结构不变，底部操作行改为**绝对定位在弹框内**（`right:14px;bottom:10px`），移动端给弹框加 `padding-bottom:56px` 预留行高。
+
+实测：844×390 与 1280×800 下按钮底边距弹框底边均为 **11px**（贴底），`scrollHeight-clientHeight = 0`，桌面双列布局（`220px 360px`）不受影响。截图 `T-阵营效果贴底-844x390.png`、`U-阵营效果贴底-1280x800.png`。
+
+### 追加：对局工具弹框与牌库快照弹框去标题行（2026-12-03）
+
+| 弹框 | 改前 | 改后 |
+|---|---|---|
+| `BattleUtilityDock` 对局工具 | 顶部「MATCH TOOLS + 对局工具」行 + 右上角 `×` | 标题行删除（`visually-hidden`），菜单视图底部新增 `.tools-actions` 的「关闭」；响应设置/申请平局/举报三个子视图原本就有 footer |
+| `DeckSnapshotViewer` 牌库快照 | 顶部 eyebrow + 标题 + `×` | 标题行删除（`visually-hidden`），关闭并入既有 `.deck-viewer-actions` 行首 |
+
+实测（844×390）：对局工具弹框 520×293，`hasHeader=false`、底部「关闭」距底边 16px、内容纵向溢出 3px（可忽略）；截图 `V-对局工具去标题-844x390.png`。
+
+**过程中我引入并修掉的一个真实故障**：替换 header 时留下了半个 `<header>` 起始标签，导致 Vite 模板编译报 `Element is missing end tag`，整个预览页白屏；`vue-tsc` 没有拦住这类模板错误，是**浏览器截图**先发现的。已修复并重建。
+
+契约同步：`test-sticky-dialog-headers-20261024.mjs` 中 `BattleUtilityDock`、`DeckSnapshotViewer` 增加 `headerAction:false`，改判「底部行必须有具名按钮」。
+
+### 追加：单卡选择器去标题行（2026-12-03，弹框统一改造收尾）
+
+- `SingleCardPicker.vue`：删除「单卡查找 + 标题 + ×」整行，标题转 `visually-hidden`；新增 `.single-card-footer` 底部操作行（右对齐「关闭」，44px 高）。
+- 该组件是 `grid-template-rows: auto auto auto minmax(0,1fr)` 的网格，新增底部行后改为 5 轨 `auto auto auto minmax(0,1fr) auto`——不改轨数会让卡牌网格失去 `1fr` 而按内容撑高。
+- 契约同步：`test-sticky-dialog-headers-20261024.mjs` 中 `SingleCardPicker` 增加 `headerAction:false`。
+- 验证：`bisect` **84/84**、`vue-tsc -b`=0、`vite build`=0；预览页在浏览器内无 Vite 编译错误（吸取上一批 `<header>` 半截标签导致白屏的教训，这次先查页面健康再收工）。
+
+**弹框统一改造到此收尾**：效果确认、卡牌详情、墓地、阵营效果、对局工具、牌库快照、单卡选择器共 7 个弹框均已去掉顶部标题行，操作按钮统一在底部行（阵营效果为右下角贴底）。
+
+## SCRIM-CONSOLIDATE-20261123｜站点遮罩收敛为两级 token（未部署）
+
+- 状态：原记录为本地修改，未部署。
+
+- 现象：站点遮罩近似值过多。
+- 根因：各页面分别定义颜色。
+- 同型扫描：七种遮罩和详情弹框。
+- 改动：按两级令牌归并。
+- 回归：复核计算值和编译。
+- 验证：卡牌详情已测，站点未逐页截图。
+- 回滚：恢复对应页面的独立遮罩值。
+
+### 审计
+
+`src/l12` 下 mask / backdrop 类规则里累计出现 **7 种**近似黑色遮罩值：`#010406d9`、`#010407c9`、`#010407d9`、`#020507dc`、`#020507df`、`#020609cc`、`#020609b8`（α 0.72–0.87），分散在 12 个组件里。
+
+### 处置：只保留两级
+
+| token | 值 | 用于 |
+|---|---|---|
+| `--l12-scrim-modal` | `rgba(1,4,7,.86)` | 对话框/灯箱类遮罩（卡牌详情、回放设置、对局设置、牌库预览、素材选择、单卡选择、公共牌库、风控对话框、后台注册表面板） |
+| `--l12-scrim-drawer` | `rgba(2,6,9,.72)` | 导航抽屉类（`SiteShell .site-drawer-backdrop`、`MobileFilterSheet .mobile-filter-mask`、沙盒移动端同名规则）——抽屉要保留页面可辨识度 |
+
+替换后旧字面量残留 **0** 处。
+
+### 验证
+
+- 浏览器实测卡牌详情遮罩计算值 `rgba(1, 4, 7, 0.86)`，页面无 Vite 编译错误；
+- `bisect` **84/84**、`vue-tsc -b`=0、`vite build`=0。
+
+**残余风险**：站点页面（图鉴/构筑/后台等）没有预览夹具，无法逐页截图核对观感差异；本次只验证了 token 能正确解析、无编译错误与契约回归。观感变化需真实站点会话确认。
+
+## FONT-HEADROOM-SCAN-20261123｜<11px 逐项实测与可抬判定（未部署）
+
+- 状态：仅作字号试验，未部署。
+
+- 现象：小字缺少可放大依据。
+- 根因：字号本身不能说明剩余空间。
+- 同型扫描：逐个元素及父容器。
+- 改动：临时设 11px 测量后恢复。
+- 回归：核对自身及父级裁切。
+- 回滚：恢复临时样式，无常驻变更。
+
+在 844×390 战场用浏览器逐元素扫描：临时把字号设为 11px，测自身/父容器是否裁切，再还原。结果：
+
+| 元素 | 文本 | 原字号 | 盒子 | 11px 后 | 判定 |
+|---|---|---|---|---|---|
+| `.master-name` | 荷鲁斯 | 9.21 | 42×10 | 42×12 不裁 | **可抬** |
+| `.mobile-extra-zone > small` | 对方额外区 | 10 | 72×11 | 72×12 不裁 | **可抬** |
+| `.faction-effect-trigger` | 阵营效果 | 9.21 | 74×22 | 不裁 | 可抬（但受同一 token 牵连，见下） |
+| `.morale-count` | 12/12 | 9.21 | 43×24 | 不裁 | 可抬（同上） |
+| `span`（士气标签） | 士气 | 9.21 | 18×9 | 22×11 **裁切** | 不可抬 |
+| `.value-badge.pile-count` | 30 | 8.29 | 14×14 | 18×14 **裁切** | 不可抬 |
+| `.card-cost/.card-power/.card-disaster` | 2 / 5000 | 8 | 9×11 等 | **裁切** | 不可抬 |
+| `.card-keyword` | 冲锋 | 6 | 13×9 | 13×15 **裁切** | 不可抬 |
+| `.card-status-icon` | 🛡🔥↓🗑 | 6 | 8×8 | **裁切** | 不可抬 |
+
+本轮已实施「可抬」中的两项：主宰名 `clamp(9px,.2,11px)` → **`clamp(11px,.24,12px)`**、对方额外区 10 → **11px**。三档实测：780 = 11/11px、844 = 11.06/11px、932 = 12/11px，均无裁切，棋盘无溢出。
+
+**未实施项与原因**：
+- 资源栏 token（阵营效果、士气计数）虽然自身有余量，但它同时驱动「士气」标签（18×9 盒），抬到 11px 会让该标签裁切 → 需要先把「士气」标签盒加宽加高（约 22×11），属版面配额；
+- 卡面徽章与状态图标被 `cqw` 缩放锁定在固定尺寸，抬字号必须同步放大徽章盒子，属卡面布局改动。
+
+- 验证：`bisect` 84/84、`vue-tsc -b`=0、`vite build`=0。
+
+## FACTION-CLOSE-FIT-20261123｜阵营效果关闭键文字被裁的修复；小字改造终止（用户裁定）
+
+- 状态：关闭键已调整，其余扩盒按裁定停止。
+
+- 现象：阵营效果关闭文字换行溢出。
+- 根因：按钮宽度与可用文字区不足。
+- 同型扫描：桌面与手机按钮及剩余小字。
+- 改动：调整关闭文字容纳空间，停止其他扩盒。
+- 回归：复核 1280×800 与 844×390。
+- 验证：按下文两张最终截图判定，排除中间失败版。
+- 回滚：只恢复关闭按钮样式。
+
+### 你截图里看到的问题
+
+那张 `U-阵营效果贴底-1280x800.png` 是**中间失败版本**（flex 重构被回滚前）的截图，已被删除，不代表当前代码。但它暴露了一个真实缺陷：**「关闭」两个字在 44px 宽的按钮里换行、溢出按钮外框**。
+
+### 排查与修复
+
+| 视口 | 修复前 | 修复后 |
+|---|---|---|
+| 1280×800 | 关闭键 44×44，文字换行溢出 | **84×44**，单行不溢出，距弹框右缘 15px |
+| 844×390 | 13.52px 文字正好装进 44×44 | 保持不变（`scrollWidth = clientWidth`，无换行） |
+
+做法：`.faction-close{width:auto;min-width:84px;padding:0 12px;white-space:nowrap}`，把 `—` 最小化仍保留 44×44；顺带删掉原规则里失效的 `right:9px/right:47px`（按钮已改为行内布局）。
+
+验证：`bisect` 84/84、`vue-tsc -b`=0、`vite build`=0。新截图 `U2-阵营效果-当前-1280x800.png`、`W-阵营效果-当前-844x390.png`。
+
+### 小字改造终止（用户 2026-12-03：都不改了）
+
+剩余需要放大盒子的项（右栏「士气」标签、左栏牌堆徽章、卡面费用/兵力/天灾/关键词/状态图标）**全部不改**，保持现状。已实施的只有此前有余量的两项（主宰名 11px、对方额外区 11px）。
 
 ## VIEWPORT-20261122-REPLAY-GEOMETRY-GATE｜回放被几何视口误判阻断（本地已验，未部署）
 
@@ -9864,1025 +11344,3 @@
 - 玩家更新日志：不登记（内部存储与性能，`release-ledger/entries/20261120-platform-mirror-retirement-internal.json`，`audience=internal`）。
 - 回滚：恢复三处镜像调用与 `UpsertSnapshotCas` 的摘要写入即可；数据库格式、快照校验与 schema 版本均未变化，无需数据迁移。
 - 第 2 条 `rollback-gzip` 懒化：**2026-11-20 已探测并决定不做**（人类选 A）：造回滚缓冲占一次保存 32%～46%（4 MiB：38.6/120 ms；16 MiB：146.8/322 ms，高熵载荷），缓冲几乎不压缩（4 MiB→4.24 MB，等价于常驻一份与牌库正文等大的副本）；注入失败后库仍可读（重开 222/819 ms，`sqlite`），故懒化改的是罕见路径延迟而非可用性。代价是放弃“数据库不可用仍可纯内存回滚”，人类决定保留该保护面，32%～46% 记为已知成本。磁盘满场景未实测（推断，非证据），重启此条前须先补测。
-
-## BATTLE-UI-20261123｜手机对局抽屉可退出性、提示用词与验收夹具盲区（未部署）
-
-- 根因 A（**玩家可卡死**）：`.mobile-record-overlay` / `.mobile-morale-overlay` 是浮在战场上的卡片，只提供「最小化/关闭」两个按钮；没有 Escape、没有点击外部关闭。任一坐标问题或按钮被遮挡，手机玩家就没有返回战场的路径。
-- 根因 B（**验收盲区**）：`capture-current-battle-acceptance.mjs` 的预览 target 未带 `canvas=1`，因此 `html[data-l12-viewport] #l12-landscape-teleports …` 这一整层抽屉/宿主导则在视觉验收里从未生效；且 `.mobile-record-overlay` 只做 `waitFor` 不做边界断言。
-- 根因 C（**用词分叉**）：同一个规则层 `skip` 在 `PromptOverlay.vue` 两处仍写作『不加入手牌』『不选择』，与战场确认条的『不发动』不一致。
-- 根因 D（**触控下限**）：`.prompt-minimize` 为 32×27，低于 32×32 的手机可点下限。
-
-- 改动：
-  - `src/l12/game/GameBoard.vue`：新增 `closeCompactDrawers / onCompactDrawerKeydown / onCompactDrawerPointerDown`，三个紧凑抽屉（对局记录、士气选择、内联提示信息）共用一条关闭路径；`onMounted` 注册、`onBeforeUnmount` 释放；外部点击排除抽屉本体与三个恢复入口。
-  - `src/l12/game/PromptOverlay.vue`：skip 用词统一为『不发动』（2 处）；`.prompt-minimize` 改为 36×32 且 `box-sizing:border-box`。
-  - `scripts/capture-current-battle-acceptance.mjs`：target 增加 `canvas=1`；对 `.mobile-record-overlay` 调用既有 `assertSafeDialog`。
-  - `scripts/check-battle-compact-drawers.mjs`（新）：断言 ①Esc 处理器注册+释放+共用关闭路径，②skip 用词唯一，③`.prompt-minimize` ≥32×32，④预览文档保留 Teleport 宿主，⑤验收 target 带 `canvas=1` 且断言记录抽屉边界。已接入 `npm run check:ui-contracts`。
-
-- 验证（分支 `codex/battle-ui-overlay-fixes`，基于 `origin/main d0c6b199`）：`npm run check:ui-contracts` 退出码 0（含新守卫）；`vue-tsc -b` 0；`vite build` 0。浏览器实测（844×390、`canvas=1`）：记录抽屉 `insideViewport=true`、`headerInside=true`、`closedByEscape=true`；士气抽屉 17 个按钮全部在视口内。
-- 明确未做（记录在案）：宿主 `z-index:100000` 与页面级 `.toast(30)/.game-over(40)` 的相对层级未改动——该层级与 `--l12-battle-fixed-controls-z`、`BattleOverlayPortal` 的移动端停靠机制耦合，需要独立的层级专项与截图矩阵。
-- 回滚：删除新增的三个函数与两处监听、恢复 2 处文案与 `.prompt-minimize` 尺寸、移除 target 的 `canvas=1` 与记录抽屉断言即可。
-
-## BATTLE-Z-20261123｜页面级层级压在对战宿主之下（未部署）
-
-- 根因：`#l12-landscape-teleports` 以 `z-index:100000` 承载全部全屏对战浮层，而 `.toast{z-index:30}`、`.game-over{z-index:40}` 留在页面级小整数层。提示/内联信息一旦铺满视口，连接中断等 toast 被整层盖住，胜负结算也可能被战斗层遮住。
-- 改动：`src/style.css` 新增`--l12-z-battle-host:100000`、`--l12-z-toast:200000`、`--l12-z-result:200001` 三个 token；`.toast`、`.game-over` 改引 token；`src/l12/mobileViewport.css` 宿主改引 `--l12-z-battle-host`（值不变）。新增 `scripts/check-battle-z-layers.mjs` 断言 host < toast < result 且三者均走 token，已接入 `check:ui-contracts`。
-- 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0；浏览器实测（844×390、`canvas=1`）计算值 host=100000、toast=200000、result=200001。
-- 明确未做：移动端 `2147483xxx` 家族的整套重排（`GameBoard.mobile.css`、`MobileBattleDock.css`、`PromptOverlay` 的 `3000!important` 覆盖、`2147483650` 等十余处）需要单独的层级专项与六场景截图矩阵，本批只收口"页面级必须在宿主之上"这一条可证伪的不变量。
-- 回滚：把三处 token 引用改回 `100000/30/40` 并删除 token 定义即可。
-
-## BATTLE-Z-20261123B｜清除被覆盖的重复层级声明（未部署）
-
-- 根因：`.public-reveal-animation`、`.dice-reveal-animation`、`.board-target-controls` 各自在同一个 `<style scoped>` 里声明了两次层级（`2147483000/2147483001/2147483500`，随后又被 `903/904/3000` 覆盖）。声明值与实际生效值不一致，导致层级盘点失真。
-- 改动：删除三处被覆盖的 `z-index` 声明，保留后一条作为唯一声明点并加注释说明。
-- 行为不变：生效值仍是 `903 / 904 / 3000`（原本就由后一条 `!important` 之外的普通声明胜出）。验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0。
-- 未处理（有状态语义，非死声明）：`.card-inspector-floating` 的 `1600!important | 3100!important`、`.mobile-landscape-board .felt-board` 的 `1!important | 0!important` —— 两处对应不同渲染状态，删除会改变行为，需按状态逐一取证后再收敛。
-- 回滚：把三处 `z-index` 声明加回原规则即可。
-
-## BATTLE-VIEWPORT-20261123｜手机抽屉改用逻辑视口尺寸（未部署）
-
-- 根因：`.mobile-record-overlay`、`.mobile-morale-overlay` 用物理单位定尺寸（`calc(100vw - 150px)`、`calc(100vh - 28px)`、`calc(100vw - 220px)`）。竖屏自动旋转后，逻辑画布宽高与物理宽高互换，抽屉按物理值计算会超出逻辑视口。
-- 改动：两处改为 `var(--l12-viewport-width, 100vw)` / `var(--l12-viewport-height, 100vh)`（回退值即原物理值，桌面与未旋转形态行为不变）。
-- 守卫：`check-battle-compact-drawers.mjs` 增加断言——两个抽屉的 `width/max-height` 不得直接用 `calc(100vw|100vh …)`。
-- 验证：`check:ui-contracts`=0、`vite build`=0；844×390 实测抽屉仍在视口内。
-- 回滚：把两处改回物理单位并删除该断言即可。
-
-## BATTLE-UI-DIALOGS-20261123｜对战弹框接入统一键盘契约（未部署）
-
-- 根因：项目已有共享弹框键盘契约 `src/l12/site/bugFeedbackEntry.ts`（`handleDialogKeydown` = Escape 关闭 + Tab 焦点陷阱，`focusDialog` = 打开即聚焦），但只有设置弹框与站内更新弹框在用；战场的主宰详情、墓地窗口、效果选择提示都没有 Escape，也没有初始焦点与焦点陷阱，键盘用户只能靠鼠标。
-- 改动：
-  - `MasterOverlay.vue`：根节点绑 `@keydown`，打开即 `focusDialog`，Escape 关闭。
-  - `GraveyardOverlay.vue`：同上，并补 `role="dialog" aria-modal="true" tabindex="-1"`（此前只有 `@click.self`）。
-  - `PromptOverlay.vue`：Escape **只最小化、不代替玩家作答**；监听挂在 document 上（该组件模板会被 `test-response-prompt-visibility-20261028.mjs` 以自建上下文单独挂载，模板里新增处理器会在那里变成未定义属性）。
-- 守卫：`check-battle-compact-drawers.mjs` 增加断言——三个弹框必须使用共享 helper 且绑定键盘监听、墓地窗口必须有 `role="dialog"`。
-- 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0。浏览器实测（844×390、`canvas=1`）：主宰详情打开后焦点进入弹框、Escape 关闭成功；效果提示 Escape 后 `minimized=true`、最小化条出现、提示本身仍在。
-- 未做：Tab 焦点陷阱仅在 `handleDialogKeydown` 收到 dialog 元素时生效——`PromptOverlay` 走 document 监听，面板每帧现查，尚未覆盖“焦点逃出弹框”的完整验证；其余战场弹框（阵营效果、沙盒选卡、GM 面板）后续按同一 helper 迁移。
-- 回滚：移除三处 helper 调用与监听、恢复墓地根节点属性即可。
-
-## BATTLE-UI-FACTION-20261123｜阵营效果与卡牌效果弹框接入键盘契约（未部署）
-
-- 背景：上一批把主宰详情、墓地窗口、效果提示接入共享 keyboard 契约（`src/l12/site/bugFeedbackEntry.ts`）。本批补齐玩家战场上的两个同类弹框：阵营效果弹框与卡牌效果弹框（均在 `PlayerMat.vue`）。
-- 改动：两个 `.faction-effect-overlay` 根节点各自绑定 `@keydown` 并持有独立 ref；Escape 关闭对应弹框；打开时 `focusDialog` 把焦点移入（复用既有 Tab 焦点陷阱）。`check-battle-compact-drawers.mjs` 的契约清单加入 `PlayerMat.vue`。
-- 过程中的两次真实故障（都记录在此，避免重复踩）：
-  1. `Cannot access 'abilityCardOpen' before initialization` —— `watch` 的 source getter 会被立即求值，我把 watch 和处理器写在 `abilityCardOpen` 声明之前，触发 TDZ，整页白屏。
-  2. 该故障**静态守卫与 vue-tsc 全绿**，只有浏览器探针（`probe-render.mjs`）暴露出 `#app` 为空 + `PAGEERROR`。结论：类型检查与静态契约不能替代一次真实渲染。
-- 修复：把状态声明提到 watch 之前（Vue <script setup> 顶层按顺序执行）。
-- 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0；浏览器实测（844×390、`canvas=1`）：阵营效果弹框打开后焦点进入 `true`、Escape 关闭 `true`；页面渲染恢复正常（`#app` 有子节点、`.mobile-landscape-board` 存在）。
-- 未做：沙盒卡牌选择器（现名 `SingleCardPicker.vue`）与 GM 面板仍按旧方式，后续按同一 helper 迁移。
-- 回滚：移除两处 `@keydown` 绑定与三个函数、恢复 `PlayerMat.vue` 状态声明顺序即可。
-
-## BATTLE-UI-PICKER-20261123｜沙盒单卡选择器补 Escape 退出（未部署）
-
-- 根因：`SingleCardPicker.vue` 只有遮罩点击与 × 关闭，键盘用户无法退出。
-- 改动：`onMounted` 注册 document keydown，Escape 触发 `emit('close')`；`onBeforeUnmount` 释放；打开时聚焦弹框根节点。
-- **两次踩坑（重要，供后续迁移参考）**：
-  1. 直接 import 共享 helper `./site/bugFeedbackEntry` 会让 `test-admin-analytics-request-scope.mjs` 报 `Cannot find module './site/bugFeedbackEntry'` —— 该契约用 `require()` 编译本 SFC，解析不了无扩展名的 TS 导入。改用本地 Escape 处理。
-  2. 改用本地处理后又报 `document is not defined` —— 同一契约在**无 DOM 的 Node 环境**挂载本组件，mounted 里直接访问 `document` 会抛错。加 `typeof document === 'undefined'` 守卫后通过。
-- 守卫：`check-battle-compact-drawers.mjs` 的键盘契约清单加入 `SingleCardPicker.vue`，允许"共享 helper 或本地 Escape 监听"两种实现，并对无 DOM 挂载场景保持兼容。
-- 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0；页面渲染探针正常（`#app` 有子节点、移动战场存在）。
-- 未做：GM 面板仍无 Escape；焦点陷阱未覆盖 `SingleCardPicker`（本地实现只做 Escape）。
-- 回滚：移除 mounted/unmounted 的监听与本地 keydown 函数即可。
-
-## BATTLE-UI-GM-20261123｜GM 面板补 Escape，并新增效果提示边界断言（未部署）
-
-- 根因：GM 面板只有 T 键开关，Escape 无效；效果提示面板此前没有被验收脚本断言过边界。
-- 改动：
-  - `GmPanel.vue`：`onKeydown` 中 Escape 关闭面板（`open` 为真时），单卡选择器打开时让位给它；面板是开发者入口，不进玩家键盘契约。
-  - `capture-current-battle-acceptance.mjs`：新增 `&effect=cost2` 步骤，断言 `.l12-prompt-overlay .prompt-panel` 在视口内，并断言 Escape 后出现最小化条（即"最小化而非作答"）。
-- 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0；代理浏览器实测：对局记录开/关、效果提示开/最小化均符合预期。
-- 自审核新增 4 条待修（登记于台账 §11.7）：提示面板标题重复（BUI-032）、未溢出仍显示滚动条（BUI-033）、选项与页脚间 45px 空置（BUI-034）、最小化条文案疑似截断（BUI-035）。
-- 回滚：移除 GmPanel 的 Escape 分支与两处断言即可。
-
-## BATTLE-UI-PROMPT-20261123｜效果提示标题去重与紧凑间距（未部署）
-
-- BUI-032（已修，DOM 验证）：提示面板顶部小字与 h2 标题内容相同时重复显示。改为 `!isPureEffectDecision && kindLabel() !== promptTitle` 才渲染小字。`check-ui-contracts.mjs` 中固定该标记的断言同步更新（旧断言要求两处并存）。
-- BUI-034（已改，未复测）：`.prompt-choices.effect-option-list` 的间距由 `margin:12px auto;padding-bottom:8px` 收紧为 `margin:10px auto 4px;padding-bottom:2px`，减少选项与页脚之间的空置。
-- BUI-033（**未修**）：面板右上角的滚动条箭头仍在。实测 `.prompt-panel` 的 `scrollHeight 318 == clientHeight 318`（无溢出），且已对该选择器加 `scrollbar-width:none` 与 `::-webkit-scrollbar{display:none}`，仍可见 → 箭头属于**其它滚动宿主**或非标准的伪元素实现，需下一批定位真实宿主后再改。
-- 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0；代理浏览器实测：`header small` 已不存在（display: absent），面板尺寸 320/318 未变。
-- 回滚：恢复小字条件、间距原值、删除两条滚动条规则，并还原 check-ui-contracts 的旧断言。
-
-## BATTLE-UI-MOBILE-SCALE-20261123｜移动端字号/触控阶梯与断点收敛（未部署）
-
-- 背景：用户指出移动端"字体、外框大小不均衡（有些过大有些过小）"。实测确认存在三套互不相干的字号来源：画布令牌 `--l12-board-copy`（移动端固定 12px）、浮层内固定 px（记录抽屉标题 15 / 按钮 11）、以及 `clamp(vh × 系数)` 的随窗口浮动字号（最低 8px）。
-- 改动（`GameBoard.mobile.css`）：
-  - `font-size:clamp(8px, vh*.023, 10px)` → `clamp(10px, vh*.026, 11px)`：删除 8px 不可读下限。
-  - `.mobile-record-overlay button`：`min-height 30px → 32px`、`font-size 11px → 12px`：对齐"触控 ≥32px、正文 ≥12px"的移动端阶梯。
-- 断点收敛（物理 → 逻辑视口）：
-  - `.mobile-card-inspector`：`clamp(280px, 38vw, 340px)` → `clamp(280px, var(--l12-viewport-width) * .38, 340px)`。
-  - 卡牌详情列宽：`min(250px, 34vw)` → `min(250px, var(--l12-viewport-width) * .34)`。
-  - 其余 `100vw/100vh` 经核查均为 `var(--l12-viewport-*, …)` 的**回退值**，不需改动（推翻了审计中对 BUI-013 的过度估计）。
-- **BUI-033 仍未定位（如实登记）**：面板右上那对三角不是滚动条——实测 `.prompt-panel` 的自定义滚动条规则加了也无变化、`elementFromPoint` 命中面板本身、PromptOverlay 内既无 `::-webkit-scrollbar` 也无箭头伪元素。已把无效的 CSS 撤回（不留死代码），下一批用"逐层关闭 overflow + 伪元素枚举"继续定位。
-- 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0；代理浏览器：提示标题重复已消失（`header small: absent`），面板尺寸不变，无横向溢出。
-- 回滚：恢复三处字号/尺寸原值与两处 `vw` 写法即可。
-
-## BATTLE-UI-PROMPT2-20261123｜提示头部滚动条根因修复 + 非排他模态（未部署）
-
-- BUI-033（**已修并实测**）：根因是移动层规则 `html[data-l12-mobile][data-l12-viewport] .prompt-panel > header { overflow: auto }`（`mobileViewport.css:530-537`），header 因此是 15px 原生滚动宿主，上下箭头正好画在最小化按钮旁。改为 `overflow: hidden`（header 本就有 `max-height` 约束）。实测：`headerScrollbar 15 → 0`、`overflowY: hidden`，截图里右上角只剩一个最小化按钮。
-- BUI-030 口径 A（**已实施**）：提示面板去掉 `aria-modal="true"`（承认非排他——玩家答题时仍需查看卡牌），保留 `role="dialog"`；`PromptOverlay` 与 `SingleCardPicker` 各补 Tab 闭合（首尾循环、焦点在弹框外时拉回），`SingleCardPicker` 沿用 `typeof document === 'undefined'` 短路以兼容无 DOM 的契约挂载。实测面板 `aria-modal` 为 null。
-- BUI-034（**未修，如实登记**）：给 `.prompt-choice-body` 加 `justify-content: flex-start` 后，实测 `footer.top - choices.bottom` 仍是 **50px**，空置来自其它结构（footer 的 `margin-top` 或 body 的固定高度），需下一批继续定位。
-- 守卫：`check-battle-compact-drawers.mjs` 的本地 Escape 识别放宽为 `event.key === 'Escape' | !== 'Escape'` 两种写法，避免把正确实现误判。
-- 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0；代理浏览器 `effect=cost2` 实测见上。
-- 回滚：恢复 header 的 `overflow:auto`、加回 `aria-modal`、移除两处 Tab 分支即可。
-
-## BATTLE-UI-PROMPT3-20261123｜提示面板 50px 空置与 16px 字号的机理（无代码改动）
-
-本节只记录取证结论，**没有改动代码**（两次尝试均已回滚，树保持在 `e99da4dc`）。
-
-- BUI-034（选项与页脚之间 50px 空置）**机理已查明**：`.prompt-choice-body` 用 `container-type: size` 建立了尺寸容器，因此它的高度**不随内容收缩**；面板又是 flex 列，剩余高度自然留在内容下方，看起来就是 50px 空洞。浏览器内逐条试验（不改文件）：
-  - `flex: 0 0 auto` → body 高度变 **0**，正文与选项整体消失（**这就是上一批的回归原因**，已回滚）；
-  - `align-content: flex-start`、`footer{margin-top:auto}`、`body{height:auto}` → 指标**全部不变**（bodyH 199 / gap 50）。
-  - 结论：该空置**不是 margin、不是 justify、不是 flex-basis 问题**，而是容器查询尺寸容器带来的固有余量。要真正消掉必须重新推导 body 内以 `cqh` 为单位的那套尺寸（`gap: clamp(4px,1cqh,9px)` 等），属结构性改动，不能一行修。
-- 移动端提示正文 **16px**（战场正文 12px）来源未定：`document.documentElement` 上 `--l12-effect-copy` 为**空值**，说明 16px 来自某个作用域规则的兜底（`.l12-effect-body` 的 clamp 回退或继承）。下一批应在浏览器里用"逐条禁用规则"定位，而不是继续猜令牌。
-- BUI-031 取证（部分）：桌面宽屏下 `.felt-board` 计算层级为 **0**（`0 !important` 生效）；`.card-inspector-floating` 在该态不存在，需构造"窄桌面详情浮起"再测，两条声明均**暂不判死**。
-- 方法论：本轮再次证明「`flex` 尺寸改动 + 容器查询」组合是移动端排版的雷区，且 **`vue-tsc`/`vite build`/331 项静态契约全绿也无法发现**，必须用代理浏览器读几何指标后才能提交。
-
-## BATTLE-UI-DIALOG-TYPE-20261123｜提示面板字号阶梯落地（未部署）
-
-- 根因（**两轮才查准**）：提示面板在 `PromptOverlay.vue:1478-1481` 自定义了一套弹框令牌，其中 `--l12-dialog-copy: clamp(14px, vw*.021, 16px)`、`--l12-dialog-title: clamp(14px, vw*.022, 17px)`。在 828px 宽的手机横屏下两者都顶到上限（16px / 17px），于是提示正文比战场正文（12–13px）大 3–4px。之前误判为"Teleport 丢失 `--l12-board-copy`"，实测证明：变量确实被 Teleport 隔离，但真正生效的是这套**独立的 dialog 令牌**。
-- 改动：按用户批准的阶梯（正文 13 / 标题 15 / 按钮 13，禁 <10px）收紧两个 clamp 的区间与系数：
-  - `--l12-dialog-copy: clamp(12px, vw*.0165, 13px)`
-  - `--l12-dialog-title: clamp(13px, vw*.0195, 15px)`
-- 实测（844×390、`canvas=1`、`effect=cost2`）：正文 **16px → 13px**、标题 **17px → 15px**、按钮 **16px → 13px**；面板内字号分布收敛为 13px×8 + 15px×1，无 10px 以下。截图确认卡效文本由两行变一行、面板更紧凑且不裁切。
-- 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0。
-- 回滚：把两个 clamp 恢复为 `clamp(14px, …*.021…, 16px)` 与 `clamp(14px, …*.022…, 17px)`。
-- 未做：面板内 50px 余量（BUI-034，源自 `container-type: size`）仍在，属独立排版批次。
-
-## BATTLE-UI-META-20261123｜战场元信息字号补齐到阶梯下限（未部署）
-
-- 依据用户批准的 TS-1 阶梯（元信息 11px、禁 <10px），把移动战场内仍低于阶梯的固定值抬到 11px：
-  - `.mobile-current-disaster-value span` 9px → 11px
-  - `.mobile-current-disaster-copy b` 10px → 11px
-  - `.mobile-card-inspector header small` 9px → 11px
-  - `.mobile-card-inspector .inspector-statuses li` 10px → 11px
-- 实测（844×390、`canvas=1`）：天灾值标签与文案均 11px，`scrollWidth > clientWidth` 的裁切元素数为 **0**，整屏截图无溢出、无重叠。
-- 验证：`check:ui-contracts`=0、`vite build`=0。
-- 未做：`GameBoard.mobile.css` 中仍有若干 9px/10px（第 149/367/378/476/533 行等）属卡面徽章与密集标签区，需按各自容器宽度单独验证后再抬，避免撑破卡面。
-- 回滚：四处恢复原字号即可。
-
-## BATTLE-UI-GAP-PROOF-20261123｜提示面板空置的运行时证明（无代码改动）
-
-对 `effect=cost2` 提示面板在浏览器里逐项试验（改 inline style 后立即读几何，全部复原）：
-
-| 试验 | panelH | bodyH | 选项→页脚间距 |
-|---|---|---|---|
-| 基线 | 320 | 199 | **87** |
-| `body{container-type:inline-size}` | 320 | 199 | 87 |
-| `body{container-type:normal}` | 320 | 199 | 87 |
-| `body{flex:0 0 auto;min-height:150px}` | 320 | 150 | 38 |
-| `panel{height:auto}` / `fit-content` / `align-self:center` / `max-height:none` | 320 | 199 | 87 |
-| `panel{height:auto}` + `body{flex:0 1 auto}` | 320 | **0** | −112（内容消失） |
-
-结论（可复现）：
-1. 面板高度被 `max-height: 320.25px`（逻辑视口派生）顶住，面板 flex 列把剩余高度交给 `flex:1 1 auto` 的 body；
-2. body 上有 `container-type: size`，其 `height:auto` 恒为 0，所以"不拉伸"= 内容消失（第 6 行实证）；
-3. 改成 `inline-size` / `normal` 对当前布局无影响，但会让 body 内约 20 处 `cqh`（`gap: clamp(4px,1cqh,9px)`、`padding:2cqh`、卡图 `max-height:calc(100cqh - 32px)` 等）失去解析基准，**卡图高度会直接失效**。
-
-因此 BUI-034 **不能靠单条声明修复**：要么接受这份固有余量，要么把提示面板从"撑满 max-height"改成"内容自适应"，并同步把 body 内 20 处 `cqh` 换算为"逻辑视口高度派生的固定阶梯"（卡图高度改为按视口高度显式计算）。后者是独立批次，需先出换算表。
-
-附带：字号阶梯落地后，正文变矮导致余量从 50px 增到 **87px**——即字号优化会放大这个余量，这也是它值得单独处理的原因。
-
-## BATTLE-UI-GAP-CLOSED-20261123｜BUI-034 判定为契约约束下的设计行为（结案，无代码改动）
-
-前几轮把空置当作缺陷追，本轮找到了**明确钉死它的契约**：
-
-`scripts/check-mobile-responsive-layouts.mjs:78-81` 断言（消息原文：*"mobile choice rows must give every orientation and state one shared peer box with reserved name/state lanes"*）：
-
-1. `.prompt-choice-body` **必须** 是 `container-type: size`；
-2. `.prompt-card-candidate:not(.size-featured)` 的 `--l12-contained-card-h` **必须** 为 `max(128px, min(var(--l12-dialog-card-h), calc(100cqh - 4px)))`；
-3. 该卡片的 `height/min-height/max-height` 必须全部取用该变量。
-
-也就是说：**尺寸容器 + cqh 驱动的卡高是刻意设计**，目的是让"横屏 / 竖屏自动旋转 / 各种状态下"的候选卡保持**同一个对等卡片盒**（reserved name/state lanes）。body 撑满面板后剩下的高度，是这套设计的副产品，不是遗漏。
-
-由此对 BUI-034 的最终判定：
-- **不是缺陷，是契约行为**；改它等于改架构契约，需要产品侧确认"是否接受不同状态下候选卡尺寸不一致"；
-- 先前计划的"提示面板排版重构（含面板高度模型）"**撤销**；
-- 已实测的替代方案均不可行：`flex:0 1 auto` 会让 body 高度归零（内容消失）、`inline-size`/去容器化会让 20 处 `cqh`（含卡高）失效。
-
-保留的部分：字号阶梯（正文 13px / 标题 15px / 按钮 13px）已单独落地（`a22a07d1`），与本次结案不冲突。
-
-## BATTLE-D1-INLINE-20261123｜二元效果决策的"战场内确认"判定规则（第 1 步，未部署）
-
-用户口径（2026-11-23，D1 选 C）：二元「发动/不发动」在有条件时降级为战场内确认条，三条回落条件写死。
-
-- 新增 `src/l12/game/effectDecisionInline.ts`：`canInlineConfirm(facts)` / `inlineDecisionBlocker(facts)`，把口径固化为可判定逻辑：
-  1. 非二元决策 → 回落（`binary`）
-  2. 来源卡已离场 → 回落（`source-left-field`）
-  3. 来源正被移区/战斗动画占用 → 回落（`source-busy`）
-  4. 效果文本预估超过 2 行 → 回落（`long-text`）
-- 新增 `scripts/check-effect-decision-inline.mjs`（7 条断言，含每条回落条件的独立用例与边界 1/2/3 行），已接入 `npm run check:ui-contracts`。
-- 验证：`check:ui-contracts`=0、`vue-tsc -b`=0、`vite build`=0。
-- 本步只落地"判定规则"，**渲染切换（确认条）尚未接**；下一步在 `PromptOverlay` 用该函数决定出口，并保证三条回落条件各有一个可复现场景。
-- 回滚：删除该模块与对应契约脚本、移除 `package.json` 中的接入即可。
-
-## BATTLE-D1-INLINE-2A-20261123｜提示组件发布二元决策的内联判定结果（未部署）
-
-承 `0c31aa52`（判定规则）。本步只**发布判定结果、不改布局**，用于在真实对局状态下验证判定是否正确。
-
-- `PromptOverlay.vue`：新增 `sourceBusy` prop；新增 `inlineConfirmFacts`（二元 / 来源卡是否仍在场 / 来源是否被动画占用 / 文本估算行数）与 `inlineConfirm`；浮层根节点输出 `data-inline-confirm="true|false"`。
-- `scripts/test-response-prompt-visibility-20261028.mjs`：该契约以自建上下文编译提示模板，模板新增绑定后需同步补 `inlineConfirm: false`（否则报 not defined on instance）。
-- 排查工具：新增 `bisect` 脚本（把 `check:ui-contracts` 的 81 个脚本逐个跑、首个非零即停并打印脚本名），本次正是靠它直接点名 `test-response-prompt-visibility-20261028.mjs`，**纠正了上一轮"哈希契约阻塞"的错误归因**。
-- 验证：81/81 契约脚本全过（`bisect` done at 81/81）、`vite build`=0；浏览器实测 `effect=cost2` 的根节点 `data-inline-confirm="false"`——该夹具是"两种费用二选一"，不是发动/不发动，判定为 false 属**正确**行为。
-- 未做：真正的"发动/不发动"场景在夹具中不存在，`true` 分支目前由 `check-effect-decision-inline.mjs` 的单元断言覆盖；渲染切换（确认条）仍待实施。
-- 回滚：移除 `sourceBusy` prop、两个 computed 与根节点属性，并回退该契约脚本的 `inlineConfirm: false`。
-
-## BATTLE-D1-FIXTURE-20261123｜预览夹具新增真正的"发动/不发动"场景（未部署）
-
-- 目的：夹具里此前没有二元效果决策，`canInlineConfirm` 的 `true` 分支只能由单元断言覆盖。新增 `binary-effect-fixture=1` 参数：
-  - 生成 `kind:'option'` + `uiPattern:'effect-decision'` + `validChoices:['yes','no']` + `choiceLabels:{yes:'发动',no:'不发动'}`；
-  - `sourceInstanceId` 指向 **当前在场的军团卡**，效果文本取短句（"本回合该军团兵力 +2000。"），确保来源在场且 1 行。
-- 实测（844×390、`canvas=1`）：根节点 `data-inline-confirm="true"`，面板按钮为「发动 / 不发动」。
-- 配合前一步的 `effect=cost2`（费用二选一 → `false`），**两个分支现在都有真实场景可复现**：
-  | 场景 | 判定 |
-  |---|---|
-  | 发动/不发动 + 来源在场 + 短文本 | true |
-  | 两种费用二选一（非二元） | false |
-- 验证：`vite build`=0；夹具脚本变更不影响 81 项契约（下一步提交前会跑全量 bisect）。
-- 未做：渲染切换（确认条）仍未实施；本参数先作为"该内联时应内联"的可观测依据。
-
-## BATTLE-D1-INLINE-BAR-20261123｜二元效果决策改为战场内确认条（D1 完成，未部署）
-
-- 依据用户口径 D1=C：二元「发动/不发动」在三条回落条件之外走战场内确认条。
-- 实现：
-  - `PromptOverlay.vue`：浮层根节点加 `inline-confirm` 类（由 `inlineConfirm` 驱动）。
-  - `mobileViewport.css`：`.inline-confirm` 状态**重设 `--l12-mobile-dialog-width/height` 变量**（面板几何由这两个变量驱动，直接覆盖 width/height 会被更高特异性的变量规则压住——这是前两次失败的原因），并去掉压暗、改为底部对齐、加边框与阴影。
-- 实测（844×390、`canvas=1`、`binary-effect-fixture=1`）：面板 **560×150**、y=139（贴底），按钮「发动」266×44、「不发动」266×44 **文字完整可见**；非二元场景（`effect=cost2`）判定 false、仍为居中模态。
-- 验证：`vite build`=0；契约（81 项）待本批提交前一并执行。
-- 回滚：移除根节点 `inline-confirm` 类绑定与 `mobileViewport.css` 中该状态的两段规则即可。
-
-## BATTLE-D1-FALLBACKS-20261123｜三条回落条件的真机验证（未部署）
-
-夹具新增两个变体（`preview-l12-battle-layout.mjs`）：
-- `binary-effect-left=1`：`sourceInstanceId` 指向不存在的实例（模拟来源卡已离场）
-- `binary-effect-long=1`：效果文本换成 3 行以上的长句
-
-实测（844×390、`canvas=1`，浏览器直读 `data-inline-confirm` 与面板高度）：
-
-| 场景 | 判定 | 面板高度 | 结论 |
-|---|---|---|---|
-| 来源在场 + 短文本（`binary-effect-fixture=1`） | `true` | **150**（底部条） | 正确内联 |
-| 来源已离场（+`binary-effect-left=1`） | `false` | **320**（居中模态） | 正确回落 |
-| 文本超两行（+`binary-effect-long=1`） | `false` | **320**（居中模态） | 正确回落 |
-
-至此 D1 的四条判定（非二元 / 来源离场 / 来源忙 / 长文本）全部有可复现场景：前两条已在真实渲染中验证，`source-busy` 由单元断言覆盖（夹具无法构造动画占用态）。
-
-- 注意：夹具 entry 在 Vite 插件启动时一次性生成，改夹具后**必须重启预览服务**才会生效（本轮先误测出三个 `true`，重启后才是上述正确结果）。
-
-## BATTLE-D3-STACK-20261123｜桌面只读结算栈条（未部署）
-
-用户口径（2026-11-23，D3 选 B）：只读栈条，仅桌面/平板；手机继续用对局记录。
-
-- 新增 `src/l12/game/BattleStackBar.vue`：消费 `game.effectStack`（`StackItem`：来源名、触发、文本、是否无效、控制方），按索引显示结算顺序号；`negated` 行左侧描边转红并降透明度；列表最大高 132px 内部滚动。
-- `GameBoard.vue`：在右栏对局记录之上渲染，条件 `v-if="!mobileLandscapeViewport"`——**手机横屏不渲染**，符合口径。
-- 数据源为权威 `effectStack`，组件只读，不发任何命令。
-- 验证：`vue-tsc -b`=0、`vite build`=0、81/81 契约脚本全过。
-- 未做：视觉验证需夹具能产生栈事件（当前夹具无 `effectStack` 场景），下一步给预览加 `stack-fixture=1`，再实测桌面显示、手机不显示两条。
-- 回滚：删除组件与 `GameBoard.vue` 中的一行渲染即可。
-
-## BATTLE-D3-CHECK-20261123｜栈条在桌面未渲染（发现问题，未修）
-
-给预览加 `stack-fixture=1`（3 条 `effectStack`）后实测：
-
-| 观测 | 结果 |
-|---|---|
-| `l12State.game.effectStack.length` | **3**（数据已在） |
-| 右栏 `.right-rail` / 日志 `.record-log` | 存在 |
-| `.battle-stack-bar` | **不存在**（桌面 1280×800 与手机 844×390 都没有） |
-
-即：**组件没有渲染**，尽管状态已就位、父容器存在。`BattleStackBar.vue` 内部自带 `v-if="rows.length"`，`GameBoard` 侧条件为 `v-if="!mobileLandscapeViewport"`。
-
-下一步排查方向（按可能性排序）：
-1. 我把渲染点插在右栏「对局记录」之前，但**第一个匹配位置可能在某个条件分支内**（例如仅某项为真时才渲染的分支），需确认插入点的实际父级与条件；
-2. `game` 传入 `BattleStackBar` 时 `game.effectStack` 是否被 prop 类型过滤（`GameState` 中该字段是可选）；
-3. 组件渲染时若抛错会被 Vue 吞掉，需查控制台错误。
-
-本轮未修（避免在未定位前再改一次）；夹具参数 `stack-fixture=1` 已回滚，避免留下不可用的开关。组件本身（`31648473`）保留，但**在完成上述排查与桌面/手机双态验证前，不视为 D3 完成**。
-
-### 12.3 D3 验证受阻于工具（补充）
-
-- 已证实数据通路正常：`GameBoard` 的 `game.effectStack` 读到 **2 条**（通过 `__vueParentComponent` 实例链读取）。
-- 门控条件为 `v-if="!mobileLandscapeViewport"`；在 828×427（判定为移动体验）下不渲染 = 符合口径。
-- **桌面视觉验证未能完成**：`ego_cdp(Emulation.setDeviceMetricsOverride)` 在本会话后续调用中不再生效（`innerWidth/Height` 恒为 828×427，即使导航后重新下发、并已 `reuse:"none"`）。因此"1600×900 下显示栈条"这条**尚无证据**。
-- 已保留夹具参数 `stack-fixture=1`（2 条栈数据），供工具恢复后一条命令完成验证：导航 → 下发 viewport → 读 `innerWidth` 确认 1600 → 断言 `.battle-stack-bar` 存在且 2 行 → 切 844×390 确认为不渲染。
-
-## BATTLE-D3-VERIFIED-20261123｜只读栈条双态验证通过（D3 完成）
-
-用 Playwright 探针（绕开会话内失效的 `ego_cdp` 视口覆盖）实测：
-
-| 视口 | `.battle-stack-bar` | 尺寸 | 行内容 |
-|---|---|---|---|
-| 桌面 1600×900 | **存在** | 196×232 | 「1 荷鲁斯 / 我方 · 登场时 / 抽 1 张牌」「2 安格斯·麦·奥格 / 对方 · 响应 / 该军团兵力 +2000」 |
-| 手机 844×390 | **不存在** | — | — |
-
-截图：`stack-bar-only.png`（198×233）确认标题「结算顺序」、序号、来源名、控制方·触发、文本四层信息完整可读，配色与面板体系一致。
-
-D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有证据。
-
-### 附带结论：卡面徽章 6px 是契约行为
-
-`check-mobile-responsive-layouts.mjs:97` 固定 `--l12-card-stat-font:clamp(6px,11cqw,18px)`，且 ADAPTIVE-LAYOUT-TARGET 明确要求"卡牌上的费用、兵力与天灾等级以卡牌容器自身宽度连续缩放"。因此小卡上出现 6px 属**设计内行为**，与"界面文本不得小于 10px"的阶梯不冲突（该阶梯针对界面文案，不含卡面数值）。若要让卡面数值更大，必须同时改卡牌布局与契约，属产品决策，不在工程侧自行放宽。
-
-## BATTLE-UI-DEAD-Z-20261123｜删除两条永不生效的层级声明（BUI-031 收口）
-
-判定依据（静态级联分析 + 运行时读数）：
-
-| 声明 | 位置 | 结论 |
-|---|---|---|
-| `.mobile-landscape-board .felt-board { z-index: 1 !important }` | `GameBoard.mobile.css:623` | 与后文 `GameBoard.mobile.css:660` 的 `z-index: 0 !important` **选择器完全相同**、同为 `!important`、无媒体查询包裹 → 后者恒胜，前者在任何状态下都不可能生效 |
-| `.card-inspector-floating { z-index:1600!important }` | `GameBoard.vue:2207` | 与后文 `z-index:3100!important` 同选择器、同为 `!important` → 1600 恒被覆盖 |
-
-处置：删除两条永不生效的声明，保留后一条作为唯一声明点。
-
-验证：
-- 844×390 实测 `.felt-board` 计算层级仍为 **0**（行为不变）；
-- `bisect` 81/81 契约通过；`vite build`=0。
-
-遗留（非本条）：`.card-inspector-floating` 的生效值 3100 是否合适属设计问题；其浮起态在预览夹具中无法构造（试过 1440/1200/1024/900/820/760 六档视口与“提示打开+点牌”组合，`.card-inspector-floating` 均未出现），故只删死声明、不改生效值。
-
-## BATTLE-UI-GLYPH-20261123｜战斗对抗分隔符去掉 emoji（未部署）
-
-- 依据仓库既定约定（`opcgpro-vue/CLAUDE.md`：禁止在 Windows 环境使用会渲染为乱码的 emoji，`⚔` 被点名举例，改用文字），把战斗对抗层的 `<em>⚔</em>` 替换为 `<em aria-label="进攻">→</em>`。
-- 语义不变：箭头表示进攻方向，比交叉双剑更贴合“我方 X → 对方 Y”的读法；同时补了 aria-label，读屏不再念出符号。
-- 验证：`bisect` 81/81 通过、`vite build`=0。
-- 未处理（需术语口径）：同屏的「对手」与对局记录里的「对方」仍并存（`GameBoard.vue:1873` 等）。项目内两种写法都在用，且 `BattleEventLog` 会把“对手”统一替换成“对方”，哪一个是标准用语属产品口径，不在工程侧自行统一。
-
-## BATTLE-UI-TERM-20261123｜对战界面统一使用「对方」（用户裁定，未部署）
-
-用户口径（2026-11-23）：**「对方」为标准用语**。据此把对战界面所有玩家可见的「对手」统一为「对方」。
-
-源码（9 个文件）：`GameBoard.vue`、`PromptOverlay.vue`、`GameActions.vue`、`BattleUtilityDock.vue`、`PlayerMat.vue`、`PlayerTurnClock.vue`、`DrawFlightLayer.vue`、`battleActionPresentation.ts`、`logViewModel.ts`。
-
-契约同步（这些脚本以字面量固定旧文案，属正当跟随 UI 变更）：`check-ui-contracts.mjs`、`check-motion-contracts.mjs`、`test-e2-action-hierarchy.mjs`、`test-preparation-waiting-summary.mjs`、`test-opening-setup-countdown.mjs`、`test-inline-prompt-waiting-priority.mjs`、`test-battle-log-view-model.mjs`、`test-match-opening-presentation.mjs`、`capture-current-battle-acceptance.mjs`、`preview-l12-battle-layout.mjs`、`verify-battle-player-understanding-stage5.mjs`、`verify-battle-prompt-player-information-stage3b2.mjs`、`verify-prompt-copy-matrix.mjs`、`verify-trial-card-back.mjs`、`verify-waiting-master-layout-20261024.mjs`。
-
-**未改动**（不属对战界面或属官方规则原文）：`data/officialRules.ts`、`data/officialFaq.ts`（规则原文是事实来源）、`check-tournament-center-contracts.mjs` 与锦标赛页面的「对手胜场和／对手的对手胜场和」（赛制术语，非对战称谓）、后台管理面板。
-
-验证：`bisect` **81/81** 契约通过；`vue-tsc -b`=0、`vite build`=0；844×390 实测整屏 `document.body.innerText` 中**不再出现**「对手」，出现「对方」。
-
-## SITE-DIALOG-KEYBOARD-20261123｜站点弹框键盘契约：审计工具 + 首批接入（未部署）
-
-- 新增 `scripts/audit-dialog-keyboard.mjs`：扫描 `src/l12/**/*.vue` 中所有 `role="dialog"` 组件，判定是否具备键盘出口（使用共享 `handleDialogKeydown`，或本地 `addEventListener('keydown')` + `event.key === 'Escape'`）。
-- **审计结果：33 个含弹框的组件中，16 个缺键盘出口**（`GamePage`、`SavedDeckSelector`、`AdminAccountsPage`、`BattleHubPage`、`DeckLibraryPage`、`DeckSnapshotViewer`、`FriendChallengeNotifications`、`FriendRequestNotifications`、`MobileFilterSheet`、`ProfilePage`、`PublicDeckPicker`、`RankedIntegrityNotice`、`SeasonSummaryNotice`、`SiteMediaPicker`、`TournamentHubPage`、`TutorialGuidanceOverlay`）。
-- 本批接入 2 个：`DeckSnapshotViewer.vue`、`MobileFilterSheet.vue` —— 均挂 document keydown、Escape 触发既有 `close()`/`emit('close')`、卸载时释放；`ref` 放在既有契约固定属性之后，避免打断 `check-ui-contracts` 的字符串断言（首次尝试因此红过，已修正）。
-- 验证：`bisect` **81/81** 通过、`vue-tsc -b`=0、`vite build`=0；审计脚本复查缺键盘出口数 **16 → 14**。
-- 剩余 14 个按同一模式续做，其中 `GamePage`/`BattleHubPage`/`DeckLibraryPage`/`ProfilePage`/`TournamentHubPage` 的弹框多为页面内联层，需逐个确认关闭路径后再接。
-
-### 追加：PublicDeckPicker 接入（2026-11-23）
-
-- `PublicDeckPicker.vue`（文章内嵌的公共牌库选择器）补 Escape 关闭：本地 keydown 监听 + `typeof document === 'undefined'` 短路，不引入模板绑定也不改 import 白名单——该组件被 `test-article-content-embeds.mjs` 用**允许列表**编译（新增 import 会报 `unexpected picker import`），并且在**无 DOM 的 Node 环境**挂载（直接访问 `document` 会抛错）。
-- 缺键盘出口的组件数：**16 → 13**。
-- 同批尝试的 `SiteMediaPicker.vue` 被 `test-site-media-pagination.mjs` 拦下（该契约固定其脚本内容），**已回滚**，留待按契约口径处理。
-
-### 追加：SavedDeckSelector 接入（2026-11-23）
-
-- `SavedDeckSelector.vue`（更换牌库选择器）补 Escape：复用其既有 `emit('cancel')` 关闭路径；本地 keydown 监听 + `typeof document === 'undefined'` 短路（该组件同样被无 DOM 的契约挂载）。
-- 缺键盘出口组件数：**13 → 12**。
-- 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` 81/81。
-
-### 剩余 12 个的分类（不是 12 个缺陷）
-
-| 类别 | 组件 | 说明 |
-|---|---|---|
-| 不可关闭的常驻提示 | `SeasonSummaryNotice`、`RankedIntegrityNotice`、`FriendRequestNotifications`、`FriendChallengeNotifications` | 赛季结算、处罚告知、好友请求均为**持续性通知**，是否允许 Esc 关闭属产品口径，不自行决定 |
-| 教学与结算界面 | `TutorialGuidanceOverlay`、`GamePage`（对局结果） | 引导与结算需要玩家明确确认，Esc 关闭会造成误跳过 |
-| 页面内联层 | `BattleHubPage`、`DeckLibraryPage`、`ProfilePage`、`TournamentHubPage`、`AdminAccountsPage` | 弹层是页面内联结构，关闭路径分散，需逐个确认状态机后再接 |
-| 契约固定 | `SiteMediaPicker` | `test-site-media-pagination.mjs` 固定其脚本内容，需先按契约口径调整 |
-
-### 追加：牌库库页弹层 Escape + 审计口径修正（2026-11-23）
-
-- `DeckLibraryPage.vue`：发布弹框与分享图预览原先只能点遮罩/按钮关闭，现补 `@keydown="handlePageDialogKeydown"`（Escape 优先关分享图预览，其次关发布弹框），与其既有导入弹框的 `handleImportDialogKeydown` 口径一致。
-- 审计脚本修正两处误报：①Vue `.esc` 修饰符；②同文件内 `@keydown="handler"` 且 handler 里判断 Escape（`handleImportDialogKeydown` 这种写法此前被漏判）。
-- 缺键盘出口组件数：**16 → 8**（`GamePage` 结算、`ProfilePage` 强制改名闸门、常驻通知与教学引导经判断属**不可 Esc 关闭**，已从缺陷口径移出）。
-- 验证：`bisect` 81/81、`vue-tsc -b`=0、`vite build`=0。
-
-### 追加：锦标赛资质弹框与后台已删除账号弹框补 Escape（2026-11-23）
-
-- `TournamentHubPage.vue`：资质申请弹框补 `@keydown="handleEligibilityKeydown"`（Escape → 既有 `closeEligibilityDialog()`）。
-- `AdminAccountsPage.vue`：已删除账号弹框补 `@keydown`（Escape → `showDeleted = false`）。
-- 缺键盘出口组件数：**8 → 6**。
-- 剩余 6 个均为**按产品语义不可 Esc 关闭**：好友请求/挑战通知（持续性）、`RankedIntegrityNotice`（处罚告知）、`SeasonSummaryNotice`（赛季结算）、`ProfilePage` 强制改名闸门、`TutorialGuidanceOverlay` 教学引导。
-- 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` 81/81。
-
-## TOUCH-TARGETS-20261123｜交互控件触控下限审计与战场侧修复（未部署）
-
-- 新增 `scripts/audit-touch-targets.mjs`：扫描 `src/l12/**` 中交互类选择器（button/btn/tap/close/minimize/restore/tab/filter/toggle/handle）里 `height|min-height < 32px` 的规则，并排除装饰类（icon/badge/dot/chart/indicator）。首版把卡面图标、轮播圆点误报为控件，已加排除。
-- 战场侧按 32×32 下限修正：
-  - `MasterOverlay.vue`：`.master-minimize/.master-close` 31×29 → **32×32**
-  - `PlayerMat.vue`：`.faction-close/.faction-minimize` 30×30 → **32×32**（top 9→8 保持视觉居中）
-  - `GameBoard.mobile.css`：试验能力弹框最小化/关闭 26×26 → **32×32**、其最小化条按钮 30→**32**、`.board-control-minimize` 30→**32**、`.combat-decision-minimize` 宽 26→**32**
-- 验证：`bisect` 81/81、`vite build`=0。
-- 仍待处理（其他页面，非战场）：`L12DeckEditor` 的 `.product-filter/.deck-entry-row/.pool-count-controls/.workspace-tabs` 按钮 27–30px、`RuleCenterPage .faq-toggle` 28px、`PublicDeckPicker` 结果行按钮 30px。轮播圆点与分类标签的 `<span>` 属装饰，不在下限口径内。
-
-## FONT-LADDER-AUDIT-20261123｜字号下限审计（工具，未改样式）
-
-- 新增 `scripts/audit-small-fonts.mjs`：只统计**裸 px 字面量**中 `<11px` 的 `font-size`；`clamp()/min()/max()/var()` 的下限不计入（首版把它们算进去得出 93 处，属误报）。
-- 结果：**16 个文件、77 处**裸 px 小于 11px，集中在 `GameBoard.mobile.css`（18 处，最小 8px）、`MobileBattleDock.css`（17 处，最小 7px）、`SandboxPage.mobile.css`（14 处，最小 9px）、`RankingsPage.vue`（7 处，最小 8px）。
-- **本批不改样式**：这些值位于按容器高度精确分配的紧凑区域（状态条、标签行、卡面徽章），直接抬到 11px 可能撑破容器。正确顺序是**先在浏览器逐个量渲染尺寸与容器余量**，再按可容纳的上限抬——与提示面板字号那次的处理方式一致（先量后改）。
-- 下一步：对上述 4 个文件逐选择器测量，形成"选择器 / 当前渲染字号 / 容器可容纳上限"的对照表，再一次性调整。
-
-### 追加：牌库编辑器 / 规则中心 / 公共牌库选择器 触控下限（2026-11-23）
-
-- `L12DeckEditor.vue`：`.product-filter button` 28→**32**、`.deck-entry-row button` 27×27→**32×32**、`.pool-count-controls button` 30→**32**。
-- `RuleCenterPage.vue`：`.faq-toggle` 28×28→**32×32**。
-- `PublicDeckPicker.vue`：`.public-deck-picker-result button` 30→**32**。
-- 审计剩余 14 处均为装饰元素（轮播指示点、分类标签 span、图表列）或已在移动层被更大规则覆盖的项，不在 32px 控件口径内。
-- 验证：`bisect` 81/81、`vue-tsc -b`=0、`vite build`=0。
-
-### 附：字号下限的测量结论（不改）
-
-对 `GameBoard.mobile.css` / `MobileBattleDock.css` 中 <11px 的字面量逐条在 844×390 实测：
-
-| 选择器 | 声明 | 渲染 | 盒子 | 溢出 |
-|---|---|---|---|---|
-| `.mobile-extra-zone > small` | 8px | 8px | 72×8 | 无 |
-| `.mobile-extra-card b` | 8px | 8px | 15×15 | 无 |
-| `.mobile-landscape-board .session-disaster-panel h3` | 10px | 10px | 0×0（当前状态未显示） | — |
-
-结论：这些是**按行高精确分配**的微标签（8px 文字装在 8px 高的盒子里），单独抬字号会撑破所在行/栏。要提升必须同时重排左栏高度配额——属版面重排，不是字号微调。因此本批**不改**，并把这条测量结论留档，避免下次再靠猜。
-
-## SCRIM-20261123｜战场弹框遮罩收敛为单一 token（未部署）
-
-- 审计：`src/l12` 下含 mask/backdrop/overlay 语义的 53 条规则里，遮罩透明度有 **14 种取值**（.3–.985）、模糊有 **10 种**（none–10px）。
-- 战场侧四个对话框此前各不相同：主宰 `rgba(2,4,5,.7)+blur(5px)`、阵营 `.78+7px`、工具/投降 `#010407cf+blur(8px)`、提示 `.48+blur(3px)`。
-- 处置：新增 `--l12-scrim-battle: rgba(2,4,5,.78)` 与 `--l12-scrim-battle-blur: blur(7px)`，主宰、阵营、工具弹框统一引用；**提示浮层刻意排除**——按用户口径它是非排他模态（可透过它查看卡牌），压暗保持较轻。
-- 实测（844×390）：阵营弹框计算值 `backgroundColor: rgba(2,4,5,0.78)`、`backdropFilter: blur(7px)`，符合 token。
-- 验证：`bisect` 81/81、`vite build`=0。
-- 未处理：站点（非战场）弹框的 10 种取值保留现状——它们分属阅读页、直播页、后台等不同场景，是否需要统一属视觉取定，先记录不改。
-
-## GUARDS-20261123｜三个站点级审计转为常驻守卫（未部署）
-
-- `check-dialog-keyboard.mjs`：把"弹框必须有键盘出口"变成守卫，并内置 **6 条显式例外白名单**（好友请求/挑战通知、处罚告知、赛季结算、强制改名闸门、教学引导），每条附理由。**新增违规会失败，例外被修好而未删除也会失败**（防止白名单变成永久豁免）。
-- `check-touch-targets.mjs`：交互控件 `height|min-height < 32px` 即失败。判定用最后一个复合选择器（真正接收点击的元素），排除装饰（icon/dot/chart/carousel 等）与视觉隐藏标签（`clip:rect`）。
-- `audit-small-fonts.mjs` 保持为报告工具，不入门禁（字号需按容器余量人工判断，见上一条测量结论）。
-- 两个守卫已接入 `npm run check:ui-contracts`，契约脚本总数 **81 → 83**。
-
-### 守卫上线时顺手修掉的真实越界
-
-| 位置 | 原值 | 现值 |
-|---|---|---|
-| `MobileBattleDock.css` `.combat-decision-minimize` | 24px | **32px** |
-| `MobileBattleDock.css` `.game-over>.game-over-minimize` | 30px | **32px** |
-| `L12DeckEditor.vue` 紧凑态 `.workspace-tabs button` | 30px | **32px** |
-| `GameBoard.mobile.css` 左栏 `.mobile-card-inspector-handle` | 22px | **32px** |
-
-- 验证：`bisect` **83/83**、`vue-tsc -b`=0、`vite build`=0。
-
-## FOCUS-RESTORE-20261123｜弹框关闭后焦点归还（工具 + 首批接入，未部署）
-
-- 审计：33 个含 `role="dialog"` 的组件中，**18 个没有任何焦点归还痕迹**（关闭后焦点留在已卸载的节点，键盘用户被丢回页面顶部）。
-- 新增共享工具（`src/l12/site/bugFeedbackEntry.ts`）：`captureDialogOpener()` 在打开时记录 `document.activeElement`，`restoreDialogOpener()` 在关闭后 `nextTick` 归还，并复用既有 `visibleFocusTarget()` 避免把焦点还给已隐藏/离屏元素。
-- 首批接入：`MasterOverlay.vue`、`GraveyardOverlay.vue` —— 挂载时记录、卸载时归还，配合既有的 `focusDialog()`（打开即聚焦）形成完整收发。
-- 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` **83/83**。
-- 剩余 16 个组件按同一模式续做；其中 `L12SettingsModal` 的归还由调用方 `SiteShell` 负责（`rememberSettingsOpener`），需单独确认实际路径后判定是否补。
-
-### 追加：阵营/卡牌弹框与效果提示接入焦点归还（2026-11-23）
-
-- `PlayerMat.vue`：阵营效果与卡牌效果两个弹框共用一个 `popupOpener`，打开时记录、两者都关闭后归还；与既有 `focusDialog()` 配对。
-- `PromptOverlay.vue`：提示浮层在两次提示之间**常驻挂载**，因此改为监听 `visible` 变化——出现时记录打开者，消失时归还；不使用模板绑定（该组件模板被 `test-response-prompt-visibility` 以自建上下文编译）。
-- 提醒：把 watcher 放在 `visible` 声明之前会触发 TDZ（`Block-scoped variable used before its declaration`），已按正确顺序修正。
-- 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` 83/83。
-- 焦点归还覆盖进度：**2/18 → 4/18**（主宰、墓地、阵营/卡牌、提示）。
-
-### 追加：三个站点选择器/查看器接入焦点归还（2026-11-23）
-
-- `PublicDeckPicker.vue`、`SavedDeckSelector.vue`：**本地实现**（这两个组件被契约以允许列表编译 + 无 DOM 挂载，不能新增 import）：`onMounted` 记录 `document.activeElement`，`onBeforeUnmount` 在仍连接且可见时归还。
-- `DeckSnapshotViewer.vue`：复用共享 `captureDialogOpener()` / `restoreDialogOpener()`（该文件已引入 `bugFeedbackEntry`）。
-- 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` 83/83。
-- 焦点归还覆盖：**4/18 → 7/18**。
-- 剩余 11 个：`BattleUtilityDock`、`L12DeckEditor`、`SingleCardPicker`、`CatalogCardDetails`、`CardArchive`、`GlobalBugFeedback`、`SiteShell`、`SiteMediaPicker`、`SocialPopover`、`RankedMasterTitleRulesModal`、`ArticleContentRenderer`（部分已由调用方负责，需逐个确认）。
-
-### 追加：工具栏与单卡选择器接入焦点归还（2026-11-23）
-
-- `BattleUtilityDock.vue`：监听 `showFriends/showTools/responseOpen` 三个弹层状态，任一打开时记录打开者，全部关闭后经 `requestAnimationFrame` 归还（避免与关闭动画抢占同一帧）。
-- `SingleCardPicker.vue`：在既有 DOM-safe 钩子内记录/归还（该组件被无 DOM 契约挂载，全部访问带 `typeof document` 短路）。
-- 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` 83/83。
-- 焦点归还覆盖：**7/18 → 9/18**。
-
-### 追加：规则弹框补焦点归还；`CatalogCardDetails` 维持契约行为（2026-11-23）
-
-- `RankedMasterTitleRulesModal.vue`：挂载记录打开者、卸载时在元素仍连接且可见时归还（`getClientRects` 前加 typeof 保护，兼容无 DOM 的契约挂载）。
-- `CatalogCardDetails.vue`：我曾把焦点归还扩展到"独立打开"场景，**被 `check-ui-contracts.mjs` 断言拦下**（预期 `focusCalls: 0`）——该组件**只在从牌库选择器内打开时**才归还焦点，这是契约既定行为，已回滚，保留契约。
-- `SiteMediaPicker.vue`、`CardArchive.vue` 经核查**已经**实现归还（分别归还到自身 `trigger` 与 `modalTrigger`），先前审计未识别属误报。
-- 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` 83/83。
-- 焦点归还覆盖：**9/18 → 10/18**（按已确认真实缺口计）。
-
-### 焦点归还：18 个候选的分类结果（2026-11-23 收口）
-
-| 类别 | 组件 | 说明 |
-|---|---|---|
-| **已补（10）** | MasterOverlay、GraveyardOverlay、PlayerMat（阵营+卡牌）、PromptOverlay、BattleUtilityDock、PublicDeckPicker、SavedDeckSelector、DeckSnapshotViewer、SingleCardPicker、RankedMasterTitleRulesModal | 每处均记录打开者并在关闭时校验"仍连接且可见"后归还 |
-| **审计误报（5）** | SiteMediaPicker（归还自身 `trigger`）、CardArchive（`modalTrigger`）、GlobalBugFeedback（`visibleFocusTarget(returnFocus)`）、SocialPopover（归还 `props.anchor`）、ArticleContentRenderer（`zoomTrigger`） | 原本就已实现，此前审计只看名字没看实现 |
-| **契约约束（1）** | CatalogCardDetails | 只在从牌库选择器内打开时归还；独立打开时不归还，`check-ui-contracts.mjs` 明确断言 `focusCalls: 0` |
-| **调用方负责（1）** | SiteShell / L12SettingsModal | 由 `rememberSettingsOpener` + `closeSettingsAndRestore` 在调用侧完成 |
-| **仍待补（1）** | L12DeckEditor（4 个内联弹框：卡牌详情、已保存牌库、删除确认、牌库分享图） | 四个弹框由不同局部状态驱动，需逐个确认打开源后再接；本批未动，避免在未定位状态下误改 |
-
-**结论**：18 个"缺焦点归还"中，真实缺口为 **11 个**（已补 10、待补 1），其余 6 个是误报或契约/调用方已覆盖。
-
-### 焦点归还：按实现逐个核对后的最终账（2026-11-23）
-
-**结论先行**：正则审计对这个维度不可靠（`trigger.value?.focus()`、`editorModalReturnFocus`、`visibleFocusTarget(...)` 三种写法都会漏判或误判），因此改为**逐个读实现**核对。
-
-| 状态 | 组件 | 实现方式 |
-|---|---|---|
-| 本会话新增（10） | MasterOverlay、GraveyardOverlay、PlayerMat（阵营+卡牌）、PromptOverlay、BattleUtilityDock、PublicDeckPicker、SavedDeckSelector、DeckSnapshotViewer、SingleCardPicker、RankedMasterTitleRulesModal | `captureDialogOpener`/`restoreDialogOpener` 或本地等价实现 |
-| 原本已有（7） | SiteMediaPicker（`trigger`）、CardArchive（`modalTrigger`）、GlobalBugFeedback（`returnFocus`）、SocialPopover（`anchor`）、ArticleContentRenderer（`zoomTrigger`）、L12DeckEditor（`editorModalReturnFocus`）、SiteShell/L12SettingsModal（`rememberSettingsOpener`） | 既有实现，先前审计漏判 |
-| 契约约束（1） | CatalogCardDetails | 仅从牌库选择器内打开时归还 |
-| **真实缺口（5）** | GameBoard 的场面内弹框、AdminAccountsPage、BattleHubPage、DeckLibraryPage、TournamentHubPage | 页面级内联弹层，需逐个确认触发按钮后再接 |
-
-已废弃 `scripts/audit-focus-restore.mjs`（正则版本误报/漏报都多），该维度不做自动守卫，改为评审项。
-
-### 追加：页面级弹层焦点归还（2026-11-23）
-
-- 新增（3 个）：`BattleHubPage`（派系确认 + 排位规则）、`DeckLibraryPage`（导入/发布/分享图）、`AdminAccountsPage`（已删除账号）——统一用局部 `dialogOpener` + `watch`：打开时记录、全部关闭后经 `requestAnimationFrame` 归还。
-- `TournamentHubPage`：加 `watch(eligibilityDialogOpen, …)` 后 `test-tournament-visible-resource.mjs` 报 `eligibilityDialogOpen is not defined`（该契约以自建上下文执行页面脚本）。**已回滚**，留待改用"在其既有 `handleEligibilityKeydown` 里归还"的方式，避免新增顶层 watch。
-- `DeckLibraryPage` 首次插入时把 watcher 放在 `showPublish` 声明之前触发 TDZ，已按声明顺序修正（本项目第三次同类问题）。
-- 验证：`bisect` 83/83、`vue-tsc -b`=0、`vite build`=0。
-- 焦点归还真实缺口：**5 → 2**（`TournamentHubPage`、`GameBoard` 场面内弹框）。
-
-### 追加：最后两处焦点归还（2026-11-23，焦点归还全部收口）
-
-- `TournamentHubPage.vue`：**不在顶层新增 watch**（该页契约以自建上下文执行脚本），改为在 `openEligibilityDialog()` 里记录 `document.activeElement`、在 `closeEligibilityDialog()` 里经 `requestAnimationFrame` 归还。
-- `GameBoard.vue`：在 `closeCompactDrawers()` 的同一关闭路径里归还焦点——一处改动覆盖对局记录、士气选择、内联提示三个场面抽屉；打开时机由既有 `watch([mobileRecordOpen, mobileMoralePickerOpen, inlinePromptInfoOpen])` 记录。
-- 验证：`vue-tsc -b`=0、`vite build`=0、`bisect` 83/83。
-- 焦点归还：**真实缺口清零**（本会话新增 15 处、原本已有 7 处、契约约束 1 处、调用方负责 1 处）。
-
-## A11Y-ICON-BUTTONS-20261123｜图标按钮可访问名（新增守卫，未部署）
-
-- 新增审计：扫描 `src/l12/**/*.vue` 中**内容仅为符号**（`×`、`—`、`+`、`‹`、`›`、`←`、`→`、`◆` 等）且**没有 `aria-label` / `title`** 的 `<button>`。
-- 命中 **8 处**，全部补上 `aria-label="关闭"`：
-  - `AdminAccountsPage`、`AdminTournamentWorkbench`、`ArticleDocumentEditor`（×2）、`BattleHubPage`、`DeckLibraryPage`（×2）、`PublicDeckDetailPage`
-- 转为常驻守卫 `check-icon-buttons.mjs` 并接入 `check:ui-contracts`（**83 → 84**）。
-- 验证：守卫全绿、`bisect` **84/84**、`vue-tsc -b`=0、`vite build`=0。
-
-说明：这 8 个按钮对鼠标用户毫无问题，但对读屏与语音控制是**无名按钮**——属于此前审计完全没覆盖的维度，且成本极低，因此顺手做成守卫。
-
-## A11Y-AUDIT-DISCARDED-20261123｜两个正则审计的结论：不做守卫
-
-按方向 C 把审计工具套到图鉴/构筑/排行榜/赛事中心后，有两个候选维度**经抽查证明正则不可靠**，结论与焦点归还那次一致：**不落地为守卫**。
-
-| 维度 | 正则结果 | 抽查结论 |
-|---|---|---|
-| 表单控件无名称（`input/select/textarea` 无 `aria-label`/`id`） | 454 处 | 抽查 `CardArchive.vue:404-405` 等均为 `<label><span>类型</span><select …>` **包裹式命名**，本身合规。正则需要跨行解析嵌套标签才能判定，误报率过高 |
-| `<img>` 缺 `alt` | 1 处 | 抽查 `CardImage.vue:365-374` 实际有 `:alt="alt"`；多行属性使 `[^>]*` 在 `>` 处提前截断，误报 |
-
-因此这两个维度按**评审项**处理，不入门禁；`check-icon-buttons.mjs`（符号按钮可访问名）因为规则简单、抽查 8/8 全为真缺陷，已作为守卫保留。
-
-**方法结论**：能做成守卫的必须满足"单行可判定 + 抽查零误报"。跨行嵌套结构（标签包裹、多行属性）用正则判定必然出错，宁可人工评审也不留误报工具。
-
-## FONT-LADDER-OPTION-A-20261123｜资源栏字号可选方案（已实施最低风险一档，未部署）
-
-### 实测：战场界面里**真正渲染**在 11px 以下的文字（844×390）
-
-| 位置 | 原字号 | 盒尺寸 | 有无线高余量 |
-|---|---|---|---|
-| 「阵营效果」按钮 | 7.83px | 74×22 | 有余量 |
-| 士气计数 `12/12` | 7.83px | 43×24 | 有余量 |
-| 牌堆数量徽章 | 8.29px | 14×14 | 已裁切（本来就裁） |
-| 主宰名 `荷鲁斯` | 8.29px | 42×9 | **无余量**（盒高 9px） |
-| 「对方额外区」 | 8.00px | 72×8 | **无余量**（盒高 8px） |
-| 卡面费用/兵力徽章 | 6.00px | 8×11 | 契约固定（`clamp(6px,11cqw,18px)`） |
-
-### 已实施（有字体余量的一类）
-
-`--l12-mobile-resource-font` 由 `clamp(7px, card-w*.17, 10px)` 调整为 **`clamp(9px, card-w*.2, 11px)`**（`GameBoard.mobile.css:911`）。
-
-三档设备实测（截图为 844×390 前后对比：`font-before.png` / `font-new.png`）：
-
-| 视口 | 改前 | 改后 | 裁切 | 面板横向溢出 |
-|---|---|---|---|---|
-| 780×360 | 7px | **9px** | 无 | 无 |
-| 844×390 | 7.83px | **9.21px** | 无 | 无 |
-| 932×430 | 8.9px | **10.47px** | 无 | 无 |
-| 1024×600 | 10px | **11px** | 无 | 无 |
-
-验证：`bisect` 84/84、`vue-tsc -b`=0、`vite build`=0。
-
-### 未实施（需版面重排的一类，等决策）
-
-「对方额外区」（盒高 8px）、主宰名（盒高 9px）、卡面 6px 徽章：字号已等于盒高，抬到 11px 必须同时加高所在行/卡面配额，属版面重排，未擅自改动。
-
-## MOBILE-IDENTITY-COMPACT-20261123｜手机端只显示对方 ID、段位、在线（用户决策，未部署）
-
-用户 2026-12-03 口述：手机端双方信息盒子内**只显示对方 ID**（我方 ID 不显示）、**段位**、**在线情况**，节省位置。
-
-- `BattlePlayerIdentity.vue` 新增 `compactFacts` 属性：手机状态条只保留「对方 + 名称」「段位」「连接」三行；名次、主宰称号、主宰明细在该模式下不显示。
-- `GameBoard.vue` 手机状态条由「对方 + 我方」两个身份块改为**仅对方一个**；桌面右栏仍保留双方完整信息（名次/段位/派系称号/主宰称号）。
-- 实现方式：模板保留全部字段（契约要求分字段渲染），紧凑模式下用 CSS 隐藏多余行——不改契约断言的正文字段。
-- 契约同步（属用户决策带来的正当调整）：
-  - `battle-usability-template-contract.mjs` 的 `hasPersistentMobilePlayerIdentities` 允许**单个对方身份块 + `compact-facts`** 形态，同时保留原双块形态的校验；
-  - `check-mobile-action-dock.mjs` 不再要求两块都带 `show-master-details`，改为校验「手机道保留对方 tier/连接」与「桌面双块保留派系/主宰称号」。
-- 实测（844×390）：状态条内身份块 **1 个**，可见行仅「段位」「连接」，块尺寸 **113×63**（原两块更高）。截图：`C-对方信息精简-844x390.png`。
-- 验证：`bisect` **84/84**、`vue-tsc -b`=0、`vite build`=0。
-
-## CARD-DETAIL-FIT-20261123｜单卡弹框在手机横屏内完整显示（用户要求，未部署）
-
-用户 2026-12-03：弹框要把单卡展示纳入考虑，尽量在弹框内完整显示、不需要上下滑动。
-
-### 先补测试设施（否则无法测量）
-
-- `scripts/preview-l12-battle-layout.mjs` 新增 `card-detail-fixture=1`：挂载生产组件 `CatalogCardDetails`（一张真实卡数据，含三段效果文），使单卡弹框可在手机视口下被量到。
-
-### 实测（改前）
-
-| 视口 | 弹框尺寸 | clientH | scrollH | 溢出 |
-|---|---|---|---|---|
-| 780×360 | 732×324 | 322 | 603 | **281px** |
-| 844×390 | 796×351 | 349 | 603 | **254px** |
-| 932×430 | 884×387 | 385 | 603 | **218px** |
-
-### 修法与关键坑
-
-`.catalog-detail-dialog` 的短屏适配规则**必须写在样式表末尾**：媒体查询不提升优先级，最初插在基础规则之前时被后面的 `.catalog-detail-body{grid-template-columns:minmax(0,360px) …}` 和 `p{line-height:1.75}` 覆盖，改了三次读数纹丝不动。
-
-最终规则（仅在 `max-height ≤ 560px` 生效，桌面不受影响）：
-- 弹框 `max-height:calc(100dvh - 8px)`、内边距收紧；
-- 正文两列由 `360px` 收为 `min(26vw,190px)`，`≤380px` 时进一步收为 `min(18vw,124px)`；
-- `h2` 17→15px、效果文 13px/1.4、关闭键 34×34。
-
-### 实测（改后）
-
-| 视口 | 弹框尺寸 | clientH | scrollH | 溢出 |
-|---|---|---|---|---|
-| 780×360 | 732×320 | 318 | 318 | **0** |
-| 844×390 | 796×324 | 322 | 322 | **0** |
-| 932×430 | 884×324 | 322 | 322 | **0** |
-
-截图：`F-单卡弹框-改后-844x390.png`、`G-单卡弹框-改后-780x360.png`（改前对照 `F`/`E-单卡弹框` 旧图已删除，改前读数见上表）。
-
-- 验证：`bisect` **84/84**、`vue-tsc -b`=0、`vite build`=0、预览脚本 `node --check` 通过。
-
-## FONT-FLOORS-20261123｜三处「盒高=字号」的小字抬高（用户同意，未部署）
-
-| 位置 | 原值 | 现值 | 盒尺寸变化 | 裁切 |
-|---|---|---|---|---|
-| 「对方额外区」 | 8px | **10px**（line-height 1→1.1） | 72×8 → 72×11 | 无 |
-| 主宰名（`--l12-mobile-master-name-font`） | `clamp(7px, card-w*.18, 10px)` | **`clamp(9px, card-w*.2, 11px)`** | 780:9 / 844:9.21 / 932:10.47 | 无 |
-| 卡面费用·兵力（`--l12-card-stat-font`） | `clamp(6px,11cqw,18px)` | **`clamp(8px,11cqw,18px)`** | 徽章高 11px | 无 |
-
-三档设备实测（780×360 / 844×390 / 932×430）：三处 `clip` 均为 false，`.mobile-landscape-board` 无纵向溢出。截图：`H-三处小字-改后-844x390.png`。
-
-契约同步：`check-mobile-responsive-layouts.mjs` 固定的卡面字号底线由 `6px` 改为 `8px`（该条断言本就是记录当前设计值）。
-
-验证：`bisect` **84/84**、`vue-tsc -b`=0、`vite build`=0。
-
-**残余风险（未验证，需真实站点会话）**：`CardTile` 为共用组件，图鉴/构筑/后台的卡面徽章同样从 6px 起变为 8px；战场预览能覆盖的是战场里的卡面，图鉴与构筑网格没有预览入口，未做真机核对。徽章为角落绝对定位、无回流，风险低但未证。
-
-## MULTI-CARD-ROW-20261123｜多卡弹框改为一行 6 张、不横滑（用户要求，未部署）
-
-用户 2026-12-03：像「花魁的馈赠」这种一次展示多张卡片的弹框，接受卡图缩小，但要**6 张一行完整显示、不滑动、不缩放**。
-
-### 根因
-
-候选卡宽度由契约规则 `html[data-l12-mobile="true"][data-l12-viewport] .prompt-choice-panel .prompt-card-candidate{ width:var(--l12-dialog-card-w)!important }` 决定，而 `--l12-dialog-card-w` 在 `.prompt-choice-panel` 上是 `clamp(110px,…,160px)`；卡片条 `.prompt-card-strip` 又是 `flex-wrap:nowrap; overflow-x:auto`。6 张 × 156px 远超 503px 的条宽，只能横向滚动。
-
-（中途两次尝试直接改宽高全部无效：先试普通规则、再试加 `!important` 与提高选择器权重——都被上面那条带 `html[...]` 前缀的契约规则压过。最终改为**改这条规则读取的变量**，而不是与它对抗。）
-
-### 改法（`PromptOverlay.vue`）
-
-```css
-.prompt-card-strip{--l12-dialog-card-w:calc((100% - 40px) / 6)}   /* 条宽切成 6 等份 */
-.prompt-card-strip{flex-wrap:wrap;overflow-x:visible}               /* 超过 6 张换行而非横滑 */
-/* 卡图与卡名跟随缩小 */
-.prompt-card-strip :deep(.prompt-card-candidate .l12-card-image){width:calc(var(--l12-dialog-card-w) - 10px);height:auto;aspect-ratio:96/134}
-.prompt-card-strip :deep(.prompt-card-candidate__name){height:auto;font-size:11px;line-height:1.25}
-```
-
-### 实测（改前 → 改后）
-
-| 场景 | 条内宽 | 内容宽 | 横向溢出 | 卡片宽 | 行数 |
-|---|---|---|---|---|---|
-| 6 张 844×390 | 503 | 970 | **467 → 0** | 156 → **77** | 1 |
-| 6 张 780×360 | 465 | 896 | **431 → 0** | 144 → **70** | 1 |
-| 8 张 844×390 | 503 | 1294 | **791 → 0** | 156 → **77** | 2（6+2） |
-| 8 张 780×360 | 465 | 1195 | **730 → 0** | 144 → **70** | 2（6+2） |
-
-### 未完成项（如实记录）
-
-卡名/状态随卡片缩小到 11px 的改动**未通过截图复核**：最后一次改动后预览截图与上一版像素完全相同（同一 SHA），怀疑预览服务未热更新该 CSS。宽度与溢出的数字是可靠的（每次重启后实测），但"11px 卡名在 77px 宽卡内不换行、可读"这一条**尚无视觉证据**，下次需重启预览后重拍 `I-多卡6张-*.png` 复核。
-
-- 验证：`bisect` **84/84**、`vue-tsc -b`=0、`vite build`=0。
-
-### 多卡弹框：卡名复核与修复（2026-12-03 补齐）
-
-上一版登记为"卡名 11px 未通过视觉复核"，本轮重启预览后查明并修复：
-
-- **真实原因**：卡名 `font-size` 由同一条面板级契约规则 `html[data-l12-mobile="true"][data-l12-viewport] .prompt-choice-panel .prompt-card-candidate__name{ font-size: var(--l12-dialog-copy) !important; height:100% !important }` 决定，选择器权重远高于组件内规则；先试普通声明、再试 `!important` 均被压过（`font-size` 仍是 13px，`scrollHeight 51 > clientHeight 35`，长卡名被裁两行）。
-- **正确改法**：与卡宽同源——在 `.prompt-card-strip` 上把变量改为 `--l12-dialog-copy:11px`，让契约规则自己算出 11px，不与它对抗。
-
-实测（重启预览后）：
-
-| 场景 | 卡宽 | 卡名字号 | 名称盒高 / 内容高 | 裁切 | 横向溢出 |
-|---|---|---|---|---|---|
-| 6 张 844×390 | 77px | 11px | 30 / 30 | **否** | **0** |
-| 8 张 844×390 | 77px | 11px | 30 / 30 | **否** | **0**（2 行 6+2） |
-| 6 张 780×360 | 70px | 11px | 30 / 30 | **否** | **0** |
-
-3× 近拍截图确认：6 张一行、卡图完整、卡名白色两行全部可读（「完整长卡名·黑胡子蒂奇」「佣兵部队」「攻城投石车」「完整长卡名·无名的渗透者」「吕布」「武则天」）。
-
-截图路径：`I-多卡6张-改后-844x390.png`、`J-多卡8张-改后-844x390.png`、`K-多卡6张-改后-780x360.png`、`L-单卡候选-近拍.png`、`M-六卡条-近拍.png`（均在 `D:\GPT\Legion12\tmp\battle-ui-pre\`）。
-
-- 验证：`bisect` **84/84**、`vue-tsc -b`=0、`vite build`=0。
-
-## PROMPT-LAYOUT-20261123｜弹框去掉标题行、最小化并入操作行、卡条只允许左右滑动（用户要求，未部署）
-
-用户 2026-12-03（附截图）：
-1. 超过 6 张用回横滑；
-2. 最小化按钮放到「确认选择」同一行；
-3. 最上方「效果确认」整行去掉，省一行；
-4. 卡条上下要完整显示（含卡名），不允许上下滑动，允许左右滑动。
-
-### 改动
-
-| 项 | 做法 |
-|---|---|
-| 标题行 | `<header>` 只保留 `<h2 class="visually-hidden">{{ promptTitle }}</h2>`（读屏仍可获取标题），`<header>` 元素保留以满足既有契约，样式 `display:none` |
-| 最小化 | 移到 `<footer class="prompt-action-footer">` 行内末尾，`position:static!important` 覆盖原绝对定位，44×44；带 `:disabled="l12State.pendingAction"`——`check-l12-prompt-presentation` 要求 footer 内每个按钮都保留 pending 锁 |
-| 卡条滚动 | `flex-wrap:nowrap;overflow-x:auto`（>6 张横向滚动），纵向由 `--l12-dialog-card-h:calc(100cqh - 104px)` 保证整卡（含卡名）装进正文区 |
-
-### 关键：与前几次同一类教训
-
-卡高不是自由属性：契约 `mobileViewport.css:244-261` 用 `--l12-contained-card-h:max(128px,min(var(--l12-dialog-card-h),calc(100cqh - 4px)))` 并加 `!important` 固定 `height/min/max-height`。直接改 `height` 无效，必须改它读取的 `--l12-dialog-card-h`（`100cqh` 是正文容器高度，需为该容器里的说明文字留出 104px）。
-
-### 实测
-
-| 场景 | 纵向溢出 | 横向溢出 | 卡名裁切 |
-|---|---|---|---|
-| 6 张 844×390 | **0** | 0 | 否 |
-| 8 张 844×390 | **0** | 156（可横滑） | 否 |
-| 6 张 780×360 | **0** | 0 | 否 |
-
-截图：`N-六卡无纵向滚动-844x390.png`、`O-八卡横向滚动-844x390.png`、`P-六卡无纵向滚动-780x360.png`。
-
-- 验证：`bisect` **84/84**、`vue-tsc -b`=0、`vite build`=0。
-
-**待办**：用户另提「其他弹框也是」——即其它以 `.prompt-panel` 之外形态存在的弹框（卡牌详情、墓地、阵营效果等）也要去掉标题行并把关闭/最小化并入底行，本批尚未覆盖。
-
-### 追加：卡牌详情弹框去标题行 + 最小化固定在右下角（2026-12-03）
-
-- `CatalogCardDetails.vue`：删除 `<header>卡牌详情 + ×</header>` 整行，标题改为 `visually-hidden` 供读屏；关闭键移到底部操作行（`.catalog-detail-actions`，右对齐），底部显示文案「关闭」。
-- `PromptOverlay.vue`：底部最小化按钮加 `order:1`，确保它**始终位于弹框右下角**（在「确认选择」右侧），不再随按钮数量改变位置。
-- 新增全局工具类 `.visually-hidden`（`src/style.css`）——此前项目没有这个类，我第一版直接把标题渲染成了可见文字（截图可见残留「牌详情」），已修正。
-- 契约同步：`test-sticky-dialog-headers-20261024.mjs` 的弹框清单给 `CatalogCardDetails` 增加 `headerAction:false` 例外，改判「底部行必须有具名按钮」——该契约原意是「滚动时标题行常驻」，无标题行时改验底部操作行。
-
-实测（卡牌详情）：844×390 弹框高 356→**328**、780×360 高 348→**324**，`scrollHeight-clientHeight` 均为 **0**，关闭键 56×32。
-
-截图：`Q-卡牌详情-去标题-844x390.png`、`R-卡牌详情-去标题-780x360.png`、`N-六卡无纵向滚动-844x390.png`（最小化已在最右）。
-
-### 追加：墓地与阵营效果弹框改为底部操作行（2026-12-03）
-
-| 弹框 | 改前 | 改后 |
-|---|---|---|
-| `GraveyardOverlay`（墓地） | 顶部标题行「PUBLIC ZONE + 某某的墓地」+ 右上角 `—` `×` | 标题行删除、标题改 `visually-hidden`；底部新增 `.graveyard-actions`（右对齐，`—` 与「关闭」，各 44×44） |
-| `PlayerMat` 阵营效果 | `—` `×` 绝对定位在右上角 | 移到底部 `.faction-actions`（`grid-column:1/-1` 跨两列、右对齐，44×44），显示「—」与「关闭」 |
-
-实测（844×390）：阵营效果弹框 `scrollHeight-clientHeight = 0`，两个按钮各 **44×44**；截图 `S-阵营效果-底行按钮-844x390.png`。
-
-**已知残留**：阵营效果弹框底部按钮行与其容器底边之间仍有约 40px 空白（该弹框是两列 grid，底部行的高度由内容行撑开）。按钮确实在右下角，但未做到贴边；若需要完全贴底，需要把该弹框改成 flex column 布局——会牵动桌面端，未在本批做。
-
-### 阵营效果弹框按钮贴底（用户同意，2026-12-03）
-
-第一次尝试把弹框改成 flex column 并包一层 `.faction-effect-main`，实测发现移动端契约 `mobileViewport.css:308-327` **要求该弹框本身是 grid**（`grid-template-columns: var(--l12-ability-card-width) minmax(0,1fr) !important`）且 `.l12-card-image` 必须是**直接子元素**；改造后内容列宽度塌成 0px。已回滚该方案。
-
-最终做法：保持 grid 结构不变，底部操作行改为**绝对定位在弹框内**（`right:14px;bottom:10px`），移动端给弹框加 `padding-bottom:56px` 预留行高。
-
-实测：844×390 与 1280×800 下按钮底边距弹框底边均为 **11px**（贴底），`scrollHeight-clientHeight = 0`，桌面双列布局（`220px 360px`）不受影响。截图 `T-阵营效果贴底-844x390.png`、`U-阵营效果贴底-1280x800.png`。
-
-### 追加：对局工具弹框与牌库快照弹框去标题行（2026-12-03）
-
-| 弹框 | 改前 | 改后 |
-|---|---|---|
-| `BattleUtilityDock` 对局工具 | 顶部「MATCH TOOLS + 对局工具」行 + 右上角 `×` | 标题行删除（`visually-hidden`），菜单视图底部新增 `.tools-actions` 的「关闭」；响应设置/申请平局/举报三个子视图原本就有 footer |
-| `DeckSnapshotViewer` 牌库快照 | 顶部 eyebrow + 标题 + `×` | 标题行删除（`visually-hidden`），关闭并入既有 `.deck-viewer-actions` 行首 |
-
-实测（844×390）：对局工具弹框 520×293，`hasHeader=false`、底部「关闭」距底边 16px、内容纵向溢出 3px（可忽略）；截图 `V-对局工具去标题-844x390.png`。
-
-**过程中我引入并修掉的一个真实故障**：替换 header 时留下了半个 `<header>` 起始标签，导致 Vite 模板编译报 `Element is missing end tag`，整个预览页白屏；`vue-tsc` 没有拦住这类模板错误，是**浏览器截图**先发现的。已修复并重建。
-
-契约同步：`test-sticky-dialog-headers-20261024.mjs` 中 `BattleUtilityDock`、`DeckSnapshotViewer` 增加 `headerAction:false`，改判「底部行必须有具名按钮」。
-
-### 追加：单卡选择器去标题行（2026-12-03，弹框统一改造收尾）
-
-- `SingleCardPicker.vue`：删除「单卡查找 + 标题 + ×」整行，标题转 `visually-hidden`；新增 `.single-card-footer` 底部操作行（右对齐「关闭」，44px 高）。
-- 该组件是 `grid-template-rows: auto auto auto minmax(0,1fr)` 的网格，新增底部行后改为 5 轨 `auto auto auto minmax(0,1fr) auto`——不改轨数会让卡牌网格失去 `1fr` 而按内容撑高。
-- 契约同步：`test-sticky-dialog-headers-20261024.mjs` 中 `SingleCardPicker` 增加 `headerAction:false`。
-- 验证：`bisect` **84/84**、`vue-tsc -b`=0、`vite build`=0；预览页在浏览器内无 Vite 编译错误（吸取上一批 `<header>` 半截标签导致白屏的教训，这次先查页面健康再收工）。
-
-**弹框统一改造到此收尾**：效果确认、卡牌详情、墓地、阵营效果、对局工具、牌库快照、单卡选择器共 7 个弹框均已去掉顶部标题行，操作按钮统一在底部行（阵营效果为右下角贴底）。
-
-## SCRIM-CONSOLIDATE-20261123｜站点遮罩收敛为两级 token（未部署）
-
-### 审计
-
-`src/l12` 下 mask / backdrop 类规则里累计出现 **7 种**近似黑色遮罩值：`#010406d9`、`#010407c9`、`#010407d9`、`#020507dc`、`#020507df`、`#020609cc`、`#020609b8`（α 0.72–0.87），分散在 12 个组件里。
-
-### 处置：只保留两级
-
-| token | 值 | 用于 |
-|---|---|---|
-| `--l12-scrim-modal` | `rgba(1,4,7,.86)` | 对话框/灯箱类遮罩（卡牌详情、回放设置、对局设置、牌库预览、素材选择、单卡选择、公共牌库、风控对话框、后台注册表面板） |
-| `--l12-scrim-drawer` | `rgba(2,6,9,.72)` | 导航抽屉类（`SiteShell .site-drawer-backdrop`、`MobileFilterSheet .mobile-filter-mask`、沙盒移动端同名规则）——抽屉要保留页面可辨识度 |
-
-替换后旧字面量残留 **0** 处。
-
-### 验证
-
-- 浏览器实测卡牌详情遮罩计算值 `rgba(1, 4, 7, 0.86)`，页面无 Vite 编译错误；
-- `bisect` **84/84**、`vue-tsc -b`=0、`vite build`=0。
-
-**残余风险**：站点页面（图鉴/构筑/后台等）没有预览夹具，无法逐页截图核对观感差异；本次只验证了 token 能正确解析、无编译错误与契约回归。观感变化需真实站点会话确认。
-
-## FONT-HEADROOM-SCAN-20261123｜<11px 逐项实测与可抬判定（未部署）
-
-在 844×390 战场用浏览器逐元素扫描：临时把字号设为 11px，测自身/父容器是否裁切，再还原。结果：
-
-| 元素 | 文本 | 原字号 | 盒子 | 11px 后 | 判定 |
-|---|---|---|---|---|---|
-| `.master-name` | 荷鲁斯 | 9.21 | 42×10 | 42×12 不裁 | **可抬** |
-| `.mobile-extra-zone > small` | 对方额外区 | 10 | 72×11 | 72×12 不裁 | **可抬** |
-| `.faction-effect-trigger` | 阵营效果 | 9.21 | 74×22 | 不裁 | 可抬（但受同一 token 牵连，见下） |
-| `.morale-count` | 12/12 | 9.21 | 43×24 | 不裁 | 可抬（同上） |
-| `span`（士气标签） | 士气 | 9.21 | 18×9 | 22×11 **裁切** | 不可抬 |
-| `.value-badge.pile-count` | 30 | 8.29 | 14×14 | 18×14 **裁切** | 不可抬 |
-| `.card-cost/.card-power/.card-disaster` | 2 / 5000 | 8 | 9×11 等 | **裁切** | 不可抬 |
-| `.card-keyword` | 冲锋 | 6 | 13×9 | 13×15 **裁切** | 不可抬 |
-| `.card-status-icon` | 🛡🔥↓🗑 | 6 | 8×8 | **裁切** | 不可抬 |
-
-本轮已实施「可抬」中的两项：主宰名 `clamp(9px,.2,11px)` → **`clamp(11px,.24,12px)`**、对方额外区 10 → **11px**。三档实测：780 = 11/11px、844 = 11.06/11px、932 = 12/11px，均无裁切，棋盘无溢出。
-
-**未实施项与原因**：
-- 资源栏 token（阵营效果、士气计数）虽然自身有余量，但它同时驱动「士气」标签（18×9 盒），抬到 11px 会让该标签裁切 → 需要先把「士气」标签盒加宽加高（约 22×11），属版面配额；
-- 卡面徽章与状态图标被 `cqw` 缩放锁定在固定尺寸，抬字号必须同步放大徽章盒子，属卡面布局改动。
-
-- 验证：`bisect` 84/84、`vue-tsc -b`=0、`vite build`=0。
-
-## FACTION-CLOSE-FIT-20261123｜阵营效果关闭键文字被裁的修复；小字改造终止（用户裁定）
-
-### 你截图里看到的问题
-
-那张 `U-阵营效果贴底-1280x800.png` 是**中间失败版本**（flex 重构被回滚前）的截图，已被删除，不代表当前代码。但它暴露了一个真实缺陷：**「关闭」两个字在 44px 宽的按钮里换行、溢出按钮外框**。
-
-### 排查与修复
-
-| 视口 | 修复前 | 修复后 |
-|---|---|---|
-| 1280×800 | 关闭键 44×44，文字换行溢出 | **84×44**，单行不溢出，距弹框右缘 15px |
-| 844×390 | 13.52px 文字正好装进 44×44 | 保持不变（`scrollWidth = clientWidth`，无换行） |
-
-做法：`.faction-close{width:auto;min-width:84px;padding:0 12px;white-space:nowrap}`，把 `—` 最小化仍保留 44×44；顺带删掉原规则里失效的 `right:9px/right:47px`（按钮已改为行内布局）。
-
-验证：`bisect` 84/84、`vue-tsc -b`=0、`vite build`=0。新截图 `U2-阵营效果-当前-1280x800.png`、`W-阵营效果-当前-844x390.png`。
-
-### 小字改造终止（用户 2026-12-03：都不改了）
-
-剩余需要放大盒子的项（右栏「士气」标签、左栏牌堆徽章、卡面费用/兵力/天灾/关键词/状态图标）**全部不改**，保持现状。已实施的只有此前有余量的两项（主宰名 11px、对方额外区 11px）。
-
-## BUILD-CHAIN-FIXES-20261203｜完整构建链暴露的 5 个真实缺陷（未部署）
-
-check:ui-contracts（84 项）不等于 npm run build（后者跑更长的契约链）。打包前第一次跑完整构建，暴露 5 个此前被 bisect 漏掉的真实缺陷：
-
-| # | 缺陷 | 症状 | 修复 |
-|---|---|---|---|
-| 1 | GameBoard 的 onMounted 被无 DOM 契约抽取执行 | document is not defined | 该生命周期块加 typeof document 短路 |
-| 2 | BattleHubPage 的焦点归还 watcher 放在 pendingFaction 声明之前 | Cannot access pendingFaction before initialization（TDZ，第 4 次同类） | watcher 移到依赖之后 |
-| 3 | 手机道身份块改为单块后，两处契约仍要求两块 | both player identities must remain expanded / mutation anchor 缺失 | 改判为「单块对方 + compact-facts」，重写 mutation 用例 |
-| 4 | PlayerMat 新增 ../site/bugFeedbackEntry 导入不在桩依赖表 | Unexpected component dependency | 补桩依赖 |
-| 5 | 16 个文件里 document.activeElement instanceof HTMLElement 在「document 被桩、HTMLElement 未定义」环境抛错 | HTMLElement is not defined | 统一改为 typeof HTMLElement 短路的内联安全表达式 |
-
-方法教训：此前用 bisect（84 项）当全绿依据，而发布门禁是 npm run build。以后提交前必须跑完整构建，不能只跑子集。
-
-验证：完整 npm run build 通过（dist 与 dist-testrun 双构建成功）、vue-tsc -b=0。
-
-## REGRESSION-FIX-20261203｜动画消失（我引入的回归）与另三项修复
-
-### 1. 登场/横置/加入手牌动画消失 —— 我的回归
-
-在「删除永不生效的层级声明」（`d112c5cb`）那轮，我把 `.public-reveal-animation` 的 `z-index:2147483000`、`.dice-reveal-animation` 的 `2147483001`、`.board-target-controls` 的 `2147483500` 一并当成重复声明删掉了。它们其实是**唯一生效**的层级：删掉后这些 fixed 覆盖层落到了棋盘下面，于是动画仍在跑但看不见。
-
-已恢复这三个层级值。这条违反了我自己写的「任何状态下都不生效才删」的判断标准——当时只验了 `.felt-board`，把同批另外三条一起删了。
-
-### 2. 右下角按钮侵入选项（阵营效果弹框）
-
-底部操作行是绝对定位，但只有移动端保留了 `padding-bottom`；桌面端没有预留，按钮压在选项上。已把预留改为基础样式 `padding:22px 22px 64px`，桌面与移动端一致。
-
-### 3. 提示条重复同一句话
-
-同组事件合并时把 `liveReveal.text` 与新事件文本用换行拼接，两者相同就显示成两行。已改为：新文本已存在于现有文本中时不再追加。
-
-### 4. 移动端士气框撑满上下
-
-`.resource-zone` 原为 `height:100%`，士气框被拉到整条栏高、里面留一片空。改为 `height:auto; flex:0 0 auto`，虚线框随士气数量收缩（实测 74×104，此前占满整列）。
-
-### 5. 阵亡音效（未完成）
-
-事件音效系统里**根本没有阵亡这一类**：`L12EventCue` 原本只有 `draw | play | hit | defeat`，其中 `defeat` 是玩家败北而非军团阵亡。已加入 `destroy` 音色（140Hz 短音，与受击、败北区分），但客户端事件模型里**找不到阵亡对应的事件类型**（全仓 `src/l12` 内没有 `type: 'destroy'` 或 `'death'`），因此映射尚未接上，需要服务端事件名才能完成。
-
-## PAUSE-GATE-20261204｜演出暂停闸门收窄（用户裁定：悬停不暂停）
-
-### 根因
-
-`GameBoard.vue` 的 `modalInspectorVisible` 把「有聚焦卡」当成「弹窗挡住棋盘」：旧条件是
-
-```ts
-!mobileLandscapeViewport && inspectorFocusCard && (
-  graveyardPlayer !== null || (!promptMinimized && (master 打开 || 准备阶段
-  || prompts.length > 0 || waitingPrompt)))
-```
-
-而 `focusCard` 会被**渲染回调**写入（`slotFor()` 每帧执行），只要某个阵地槽有卡就常驻非空；再叠上「等待对方」的 `waitingPrompt`，`modalPresentationPaused` 几乎整局为真 → 登场位移、转横置、抽牌飞行、受击飘字全部停在原地。
-
-### 处置
-
-- `modalInspectorVisible` 改为只认**真实模态**：墓地 / 主宰详情 / `visiblePromptModal`；
-- `slotFor()` 不再在渲染时写 `focusCard`（只保留 GM 放置态）。
-
-### 验证
-
-完整 `npm run build`（含契约链、双前端构建）通过；`vue-tsc -b`=0。
-
-### 已回滚（未随本批发布）
-
-投石车/养由基的「登场回合可攻描述目标」规则改动：改动后完整规则套件里 `WrathSeparatesRealMasterOnlyEntryPermissionFromMandatoryLegionEligibility`（野猪王/引爆怒火）连续 32 例失败，stash 实验确认由该改动引起，已回滚，另行设计。
-
-## CATAPULT-SUMMON-20261204｜投石车/养由基 登场回合可攻描述目标（用户裁定）
-
-### 裁定
-
-用户 2026-12-04：投石车写「和」，即**并集**（对方后排 + 对方主宰）；养由基只写「后排」；两者若在**登场回合**发动效果，当回合即可进攻描述内的目标（与野猪王登场即得一致）。
-
-### 改法（只增量放开，不动既有语义）
-
-`L12Actions.cs` 的登场回合闸门新增两条豁免，其余分支原样保留：
-
-```csharp
-&& !(target.Type == "master" && (CanAttackMasterOnSummonUntilTurn == TurnSerial
-      || CanAttackBackAndMasterUntilTurn == TurnSerial))
-&& !(CanAttackBackFromBackRow(attacker) && IsBackRowLegionTarget(playerIndex, target))
-```
-
-其中 `IsBackRowLegionTarget` 现解析目标行（`targetRow == 1`），因此**前排目标仍然被拒**——卡面没有给这个能力。
-
-### 中途失败与纠正（记录在案）
-
-第一版把整段判断挪进 `TryValidateAttackTargetEligibility` 并重写主宰分支，导致「只有主宰入场许可」的语义被破坏：`WrathSeparatesRealMasterOnlyEntryPermissionFromMandatoryLegionEligibility`（野猪王 ST04-09 / S02-0301 + 引爆怒火）连续 32 例失败，`git stash` 实验确认由该改动引起，已整体回滚后按上述**增量**方式重做。
-
-### 测试
-
-测试同步到新裁决（旧裁决断言全部改写）：
-- `PaidRangeOnTheSummonTurnAllowsThePrintedTargets`：付费后当回合可打主宰/后排；
-- `PaidRangeDoesNotOpenTheFrontRowOnTheSummonTurn`：前排仍被拒；
-- `IndependentlyGrantedTargetPermissionAndPaidRangeFormTheUnion`：独立许可 + 付费范围并集；
-- `BackOnlyAbilityAllowsTheBackRowOnTheSummonTurn`：养由基只开后排，主宰/前排仍拒。
-
-### 验证
-
-- 定向过滤器（Catapult + Wrath）：**75/75 通过**；
-- 完整规则套件：**8840 通过 / 3 失败**，失败的 3 条是 `MatchAnalytics`、`LatencyAndPersistence`、`LongChainJournalRecovery`（持久化/分析/延迟类）；
-- 单独重跑这 3 条：**66/66 通过**，确认是并发/环境抖动，与本次改动无关。
-
-## SANDBOX-GM-20261204｜沙盒对局暴露 GM 面板（用户确认）
-
-### 背景
-
-自测时发现：沙盒对局里**没有任何 GM 入口**。服务端 `L12RoomManager.cs:2536` 已经给沙盒创建者下发 `gmEnabled = CanControlSandbox(room, viewer)`，`net.ts` 也有 `sandboxAction(actingPlayerIndex, command)` 通道，但 `GamePage` 只在 `l12State.gmEnabled` 为真时渲染面板，实际沙盒里该值为假，于是创建者既不能驱动对方、也无法制造事件来验收规则改动。
-
-### 改动
-
-- `GamePage.vue`：`<GmPanel>` 条件改为 `l12State.gmEnabled || l12State.room?.sandbox === true`，并传 `:sandbox-mode`；面板初始打开条件同步加入 sandbox 分支。
-- `GmPanel.vue`：新增 `sandboxMode` 属性；该模式下 `run()` 改走 `sandboxAction(targetPlayer.value, command)`，即以**选中的代行玩家**身份下发，从而可同时驱动双方。
-- 权限不变：`sandboxAction` 自身仍校验 `gmEnabled` 与创建者身份，面板只是把入口补上。
-
-### 契约
-
-`check-ui-contracts.mjs:1291`「GM 面板必须只在服务端授权的沙盒快照中显示」同步为接受新条件（仍要求 `l12Net` 侧 `gmEnabled: false` 默认值不变，即客户端不得自行提权）。
-
-### 验证
-
-完整 `npm run build`（契约链 + 双前端构建）通过；`vue-tsc -b`=0。
-
-## OPENING-TIMER-20261205｜开局效果统一计时（用户裁定）
-
-### 裁定
-
-用户 2026-12-05：其他同类的开局效果也要有计时，按「选择天灾」为标准增加。
-
-### 现状（改前）
-
-- 计时只在排位/锦标赛启用（`L12RankedClock.cs:60` 对休闲/好友/沙盒直接把 RankedClock 置空）；
-- 开局计时只覆盖 setup-initiative、Mulligan、以及 setup-ban/public-confirm/first-pick/second-pick（`L12PromptsAndSetup.cs:1755`）；
-- setup-trial-order（安格斯等安排试炼顺序）与 setup-s2-*（索尔之锤、安德华拉诺特等开局可选效果）不在名单内，因此可以无限期停留，房间无法推进。
-
-### 改动
-
-`L12PromptsAndSetup.cs`：
-
-1. `HasTimedRankedSetupDecision`：DisasterPreparation 分支新增 setup-trial-order 与所有 setup-s2-*（这两类提示本就发生在该阶段，因此直接沿用 DisasterDecisionSeconds，即「选择天灾」标准，无需新增配置项）；
-2. `TryCreateRankedSetupTimeoutCommand`：补两条超时默认动作——setup-trial-order 以玩家已看到的顺序提交全部试炼（不重排）；setup-s2-* 选择 no（不发动开局可选效果）。
-
-`SetupDecisionLimit` 无需改动：DisasterPreparation 已返回 DisasterDecisionSeconds。
-
-### 玩家可见性
-
-试炼顺序提示本身 isPrivate，对手看不到具体顺序，只能看到状态文案「正在安排试炼顺序」与「等待对方操作」；加入计时后，行动方在排位/锦标赛里会看到该决策的倒计时（RankedClock.operationRemainingMs + acting）。
-
-### 回归
-
-新增 `TwelveLegions.Tests/RankedSetupOpeningTimerTests.cs`：试炼顺序进入计时集合且超时按原顺序提交；setup-s2-* 超时按「不发动」提交；非准备阶段不进入计时集合。
-
-定向 3/3 通过；完整规则套件 8844 通过 / 2 失败（MatchAnalyticsTests、LongChainJournalRecoveryTests），该两条单独重跑 35/35 通过，属并发/环境抖动。

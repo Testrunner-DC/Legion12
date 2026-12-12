@@ -66,10 +66,25 @@ if ($huntPlan -match 'hunt-kill-effect|hunt-grave-bottom-effect|grave-bottom|Pre
     throw 'Hunting Moment must not restore a grave cost or independent second stack item.'
 }
 $huntDeclaration = [regex]::Match($plans, '(?s)case "S01-0319":(.*?)case "S01-0419":').Groups[1].Value
-foreach ($pattern in @('>= 4', 'GraveEffectSelectionStep', '"graveEffect"', '"killTarget"')) {
-    Assert-Contains $huntDeclaration $pattern 'Hunting Moment must skip only the unavailable grave-return declaration.'
+foreach ($pattern in @('Math.Min(4, graveCards.Sum(L12StructuredCardRules.StarterGraveCardCopies))',
+    'if (graveRequired > 0)', 'GraveEffectSelectionStep', '"graveEffect", graveCards, required: graveRequired', '"killTarget"')) {
+    Assert-Contains $huntDeclaration $pattern 'Hunting Moment must declare every available copy up to four and still select the kill target.'
+}
+$huntValidation = [regex]::Match($plans, '(?s)private static bool ValidateHuntingMomentGraveEffect\(.*?\n    \}').Value
+foreach ($pattern in @('Math.Min(4, available)', 'required <= 0 ? values.Length == 0',
+    'TryResolveFixedGraveEffectDeclaration(player, values, required,')) {
+    Assert-Contains $huntValidation $pattern 'Hunting Moment validation must enforce the same available-copy count.'
 }
 $huntResolver = [regex]::Match($s1Faction, '(?s)case "hunt-effect":(.*?)case "法老王的庆典":').Groups[1].Value
+foreach ($pattern in @('Math.Min(4, player.Graveyard.Where(CanEnterHandOrLibrary)', 'StarterGraveCardCopies',
+    'graveRequired > 0 && TryResolveFixedGraveEffectDeclaration(player, declared, graveRequired,', 'graveRequired == 0')) {
+    Assert-Contains $huntResolver $pattern 'Hunting Moment must recheck the available-copy count at resolution.'
+}
+$huntLowGraveTests = Read-Source 'Bq20260905_01RegressionTests.cs'
+foreach ($test in @('HuntingMomentReturnsEveryAvailableGraveCardWhenFewerThanFour',
+    'HuntingMomentWithOneGraveCardReturnsItAndStillKills', 'HuntingMomentWithEmptyGraveSkipsTheReturnAndStillKills')) {
+    Assert-Contains $huntLowGraveTests $test "Missing low-grave regression: $test"
+}
 Assert-Contains $huntResolver '不返回墓地卡牌' 'Hunting Moment needs an explicit unavailable-return path.'
 if ($huntResolver.IndexOf('MoveGraveToLibraryBottom', [StringComparison]::Ordinal) -lt 0 -or
     $huntResolver.IndexOf('KillTarget', [StringComparison]::Ordinal) -le

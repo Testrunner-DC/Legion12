@@ -1,5 +1,12 @@
 # 十二军团任务台账
 
+## 2026-12-13 协作成果并入主线（SYNC-20261213-ALL）
+
+- 顺序。用户批准 A06、A09，明确先将所有协作者工作并入主线。先合并 2bb2d7f0 同基点的对战 UI-03a 至 e、赛事 T01 至 T07 和后台 A01 至 A05、A08。主线回读后才启动 A06 与 A09。保留原检出和所有已有改动。历史分支以已合并或已有替代证据判断，不复活旧实现，不发布本机日志、设计草稿或预览。无部署。
+- 假设。独立检出与后台、赛事可无损合并。共享脚本、接口类型、服务路由和三份记录逐段核对。保留 P0 至 P4 以及既有兼容边界。同步检查需与已批准的猎杀时刻规则及登记格式一致，无卡效修改、无降低检查标准。
+- 反证与回退。比对独立差异、检查拒绝路径与回归、构建、规则和平台测试、文档门禁、远端快进关系及主线回读。发现漏项、冲突或敏感文件则停下对应部分排查。分组提交，必要时用相应的逆向提交回退，不重置工作树。
+- 合并验证。B 级。128 个文件，124 个代码和检查文件逐一核对内容摘要，四份文档单独检查。受管 Batch 规则 8,905/8,905、平台 3,385/3,385，架构、原子审计、生产和测试环境前端构建通过。登记 81 项必填检查无缺失，反例仍能拦截缺少根因。旧历史正文未改动，原有 2 个重复标识、38 和 15 处倒序仍在历史基线内。见 D:/GPT/Legion12/artifacts/merge-1213-a69/integration-batch.log 及 schema.log。两次测试临时目录已清除，分别 310,532,817 和 183,409,208 B。集成检查不增加业务持久数据。未实测线上环境，未执行部署。
+
 ## 2026-12-12 卡效提示覆盖详情框（DOCK-1212，P4）
 
 - 本批目标为桌面卡效提示等大覆盖详情面板，保留底层详情、来源图和现有右下角最小化。用户已明确覆盖关系。起点为干净的 d4aa9606，修改限于 GameBoard、PromptOverlay、promptDockAdmission、前端回归与记录，不动结算、命令、隐藏信息和移动布局。
@@ -135,6 +142,29 @@
 - **回归**：`test-zone-movement-motion-contract.mjs` 覆盖 zone 与 state WAAPI，不允许 easing 表达式传入 `var(...)`，并以敌对变异验证该保护；`check-motion-contracts.mjs` 与 Delta feedback 合约改为检查“解析后合法且与标准曲线一致”。
 - **已通过**：定向位移契约（33 个敌对变异）、动画契约 50/50、Delta feedback 52 assertions、全量 `npm run check:ui-contracts`（367 项 UI 契约）及 `git diff --check`。canonical 隔离 Release 只执行用户要求的一次尝试；结果以提交目录的 `timings.json` / `l12-release-<commit>.json` 回执为准，不自动重试。
 - **边界**：需以打包后测试服真实对局确认可见运动及 active 正常释放；测试服当前仍是 `f2c913e5`，正式服 `0a855de5` 未改。本任务不包含部署。
+
+## 2026-12-06 对局战报 causeSequence（服务端基础，从 batch306 移植）
+
+- 服务端：`L12ActionEvent` 新增可空 `CauseSequence`（`JsonIgnoreCondition.WhenWritingNull`，空值不序列化）；唯一写入口 `AddEventCoreWithEffectMetadata` 赋值：意图事件指向自身，其余事件继承最近一次意图序号（`State.Events` 128 事件窗口内回扫），无前序意图时留空。意图集合 13 类收敛在 `L12GameEngine.IntentEventTypes`，不新增持久化状态、不改任何规则结算。
+- 客户端类型与回放：`ActionEvent.causeSequence?` 与 `replayModel` 的解析补字段，仅承载数据，暂无 UI 消费方。
+- 回归：新增 `TwelveLegions.Tests/BattleLogCauseSequenceTests.cs`（意图事件 cause=自身；其后续段结算事件同 cause；准备期事件为 null）。
+- 验证：`dotnet build` 成功；`dotnet test --filter BattleLogCauseSequence` **2/2 通过**；完整 `npm run build`（84 条 UI 契约 + 类型检查 + 双前端构建）**EXIT=0**。
+- 未完成（下一批）：战报 UI 的「一行一操作 + `+N` 展开」尚未移植。原因：batch306 的 UI 改动基于旧架构的单文件 `BattleEventLog.vue`，而当前 main 已把投影重构进 `opcgpro-vue/src/l12/game/logViewModel.ts`（`projectLog` 约 1000 行，已自带战斗与返回牌库分组），整文件覆盖会回退 2838 行并破坏既有契约。正确做法是在 `projectLog` 内增加按 `causeSequence ?? sequence` 的折叠层，并同步改 `check-ui-contracts.mjs` 的战报断言。
+- 移植说明：原提交在 `codex/battle-ui-fixes-20260922`（基线落后 main 1645 个提交），无法直接合并；本批只取与架构无关的服务端与类型部分。
+## 2026-12-06 对局战报按操作折叠（UI 落地）
+
+- `logViewModel.projectLog` 末尾新增 `foldCauseDetails`：以事件的 `causeSequence ?? sequence` 为键，意图事件保持行首，其后续段事件懒赋值收进行首的 `detail`；没有 cause 信息（旧回放、准备期）或本就带 detail 的行走原路径，未收到明细的行保持 `detail === undefined`。
+- 渲染层无需改动：`BattleEventLog.vue` 已有 `action-toggle`（查看明细 ▾）与 `expandedActions` 展开逻辑，折叠后自动生效。
+- 契约：`check-ui-contracts.mjs` 新增「按 causeSequence 折叠」断言（锁定 `foldCauseDetails`、`event.causeSequence ?? event.sequence`、渲染侧 `action-toggle`/`expandedActions`）。
+- 验证：`npx vue-tsc --noEmit -p tsconfig.app.json` = 0；`test-library-return-log.mjs` **43/43**；完整 `npm run build`（84 条 UI 契约 + 类型检查 + 双前端构建）**EXIT=0**。
+- 说明：本批与「causeSequence 服务端基础」配套；服务端未部署前 UI 折叠为 no-op（causeSequence 缺失时退化为逐行）。
+## 2026-12-06 P1 冻结机制改造：可加性事件表面差异（用户批准）
+
+- 背景：战报按操作折叠需要 `L12ActionEvent.CauseSequence`，而该字段会改变事件表面与含事件的投影哈希，原冻结机制要求夹具逐字节相等，无法表达「可加性线缆变更」。
+- 机制改造：`ArchitectureP1ContractFreezeTests` 新增 `WithReviewedAdditiveEventSurface`——两份历史夹具仍保留原始值，由显式映射表登记「旧哈希 → 已审阅哈希」，两张夹具各自的 postCommand 差异都被登记；未登记的哈希原样保留，因此只有真正受影响的表面才会改变。
+- 新增守卫：`CauseSequenceIsAnOptionalWirePropertyAndDoesNotAlterLegacyEvents` 钉住「可空、`WhenWritingNull`、旧事件序列化逐字不变」，与既有 PlayerDeparture 守卫同构。
+- 战报折叠：`logViewModel.foldCauseDetails` 以 `causeSequence ?? sequence` 分组，意图事件成行、结算细节懒赋值进 `detail`，复用现成 `action-toggle` 展开；无明细的行保持 `detail === undefined`。
+- 验证：`ArchitectureP1ContractFreeze` **11/11**；完整规则套件 **4907 通过 / 2 失败**（`SeasonCutoverRepair…`、`LongChainJournalRecovery…` 为已知本机负载下不稳的基建用例，隔离复跑通过）；完整 `npm run build`（84 条 UI 契约 + 类型检查 + 双前端构建）**EXIT=0**。
 
 ## 2026-12-03 D3/D4/D5：卡背转 WebP（2.46 → 0.40 MB）、playmat 冷归档、剩余大件清理
 
@@ -7167,26 +7197,3 @@ OPS-20260907-276：保持维护时完成发布健康核验。发布前发现业�
 - **当前线上状态（复核）**：`https://legion-12.com/health` → `serverVersion=c9b91fdefc76…`、`maintenance=true`、首页 200；活动 release 未变；无 blocked 标记、无 staging 残留、无围栏；服务器只剩 1 份有效快照（`c9b91fdefc76`），可用 `16.02 GB`，容量预检余量约 4.9 GB。
 - 部署入口每次都会为目标 HEAD 重新验证并生成自己的包（本轮为 438ae0df 生成 `71fb8cb2…`），因此「本地已有包」并不等于「可跳过验证」；不同 HEAD 也会触发新的验证。
 - 下次建议：① SSH 静默 30 分钟以上的单一窗口，用标准入口执行一次，期间我这边零探测；② 或由网络稳定的机器执行（需在那台机器上以目标 HEAD 跑通 Release 再 `deploy-l12.ps1`）；③ 不建议手工拼 `deploy-legion12-release deploy` 的裸命令，因为它还包含 share-pages 激活等后置步骤，绕过会把发布状态搞成工具不认识的样子。
-
-## 2026-12-06 对局战报 causeSequence（服务端基础，从 batch306 移植）
-
-- 服务端：`L12ActionEvent` 新增可空 `CauseSequence`（`JsonIgnoreCondition.WhenWritingNull`，空值不序列化）；唯一写入口 `AddEventCoreWithEffectMetadata` 赋值：意图事件指向自身，其余事件继承最近一次意图序号（`State.Events` 128 事件窗口内回扫），无前序意图时留空。意图集合 13 类收敛在 `L12GameEngine.IntentEventTypes`，不新增持久化状态、不改任何规则结算。
-- 客户端类型与回放：`ActionEvent.causeSequence?` 与 `replayModel` 的解析补字段，仅承载数据，暂无 UI 消费方。
-- 回归：新增 `TwelveLegions.Tests/BattleLogCauseSequenceTests.cs`（意图事件 cause=自身；其后续段结算事件同 cause；准备期事件为 null）。
-- 验证：`dotnet build` 成功；`dotnet test --filter BattleLogCauseSequence` **2/2 通过**；完整 `npm run build`（84 条 UI 契约 + 类型检查 + 双前端构建）**EXIT=0**。
-- 未完成（下一批）：战报 UI 的「一行一操作 + `+N` 展开」尚未移植。原因：batch306 的 UI 改动基于旧架构的单文件 `BattleEventLog.vue`，而当前 main 已把投影重构进 `opcgpro-vue/src/l12/game/logViewModel.ts`（`projectLog` 约 1000 行，已自带战斗与返回牌库分组），整文件覆盖会回退 2838 行并破坏既有契约。正确做法是在 `projectLog` 内增加按 `causeSequence ?? sequence` 的折叠层，并同步改 `check-ui-contracts.mjs` 的战报断言。
-- 移植说明：原提交在 `codex/battle-ui-fixes-20260922`（基线落后 main 1645 个提交），无法直接合并；本批只取与架构无关的服务端与类型部分。
-## 2026-12-06 对局战报按操作折叠（UI 落地）
-
-- `logViewModel.projectLog` 末尾新增 `foldCauseDetails`：以事件的 `causeSequence ?? sequence` 为键，意图事件保持行首，其后续段事件懒赋值收进行首的 `detail`；没有 cause 信息（旧回放、准备期）或本就带 detail 的行走原路径，未收到明细的行保持 `detail === undefined`。
-- 渲染层无需改动：`BattleEventLog.vue` 已有 `action-toggle`（查看明细 ▾）与 `expandedActions` 展开逻辑，折叠后自动生效。
-- 契约：`check-ui-contracts.mjs` 新增「按 causeSequence 折叠」断言（锁定 `foldCauseDetails`、`event.causeSequence ?? event.sequence`、渲染侧 `action-toggle`/`expandedActions`）。
-- 验证：`npx vue-tsc --noEmit -p tsconfig.app.json` = 0；`test-library-return-log.mjs` **43/43**；完整 `npm run build`（84 条 UI 契约 + 类型检查 + 双前端构建）**EXIT=0**。
-- 说明：本批与「causeSequence 服务端基础」配套；服务端未部署前 UI 折叠为 no-op（causeSequence 缺失时退化为逐行）。
-## 2026-12-06 P1 冻结机制改造：可加性事件表面差异（用户批准）
-
-- 背景：战报按操作折叠需要 `L12ActionEvent.CauseSequence`，而该字段会改变事件表面与含事件的投影哈希，原冻结机制要求夹具逐字节相等，无法表达「可加性线缆变更」。
-- 机制改造：`ArchitectureP1ContractFreezeTests` 新增 `WithReviewedAdditiveEventSurface`——两份历史夹具仍保留原始值，由显式映射表登记「旧哈希 → 已审阅哈希」，两张夹具各自的 postCommand 差异都被登记；未登记的哈希原样保留，因此只有真正受影响的表面才会改变。
-- 新增守卫：`CauseSequenceIsAnOptionalWirePropertyAndDoesNotAlterLegacyEvents` 钉住「可空、`WhenWritingNull`、旧事件序列化逐字不变」，与既有 PlayerDeparture 守卫同构。
-- 战报折叠：`logViewModel.foldCauseDetails` 以 `causeSequence ?? sequence` 分组，意图事件成行、结算细节懒赋值进 `detail`，复用现成 `action-toggle` 展开；无明细的行保持 `detail === undefined`。
-- 验证：`ArchitectureP1ContractFreeze` **11/11**；完整规则套件 **4907 通过 / 2 失败**（`SeasonCutoverRepair…`、`LongChainJournalRecovery…` 为已知本机负载下不稳的基建用例，隔离复跑通过）；完整 `npm run build`（84 条 UI 契约 + 类型检查 + 双前端构建）**EXIT=0**。
