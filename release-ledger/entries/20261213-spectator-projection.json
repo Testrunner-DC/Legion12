@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "20261213-spectator-projection",
+  "date": "2026-12-13",
+  "audience": "internal",
+  "reason": "同次广播内复用相同权限和视角的观战投影，回执仍单独编码并可靠发送。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12RoomManager.cs"
+  ]
+}

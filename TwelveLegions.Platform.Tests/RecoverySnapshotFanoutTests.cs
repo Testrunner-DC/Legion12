@@ -13,6 +13,31 @@ public sealed class RecoverySnapshotFanoutTests
 {
     private static readonly JsonSerializerOptions WireJson = new(JsonSerializerDefaults.Web);
 
+    [Fact]
+    public async Task ObserverReceiptSharesOnlyTheCurrentProjectionAndNeverItsEnvelope()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var owner = fixture.Sessions[2];
+        var peer = fixture.Sessions[3];
+        var frames = fixture.Broadcast(false, owner, "observer-receipt").ToDictionary(m => m.SessionId);
+        object State(OutgoingMessage frame) => frame.Payload.GetType().GetProperty("state")!.GetValue(frame.Payload)!;
+        Assert.False(frames[owner].ReplaceableGameState);
+        Assert.True(frames[peer].ReplaceableGameState);
+        Assert.Same(State(frames[owner]), State(frames[peer]));
+        Assert.NotSame(State(frames[owner]), State(frames[fixture.Sessions[0]]));
+        foreach (var frame in frames.Values)
+        {
+            var wire = Encoding.UTF8.GetString(frame.PreparedWire!);
+            fixture.AssertPrivacy(frame.SessionId, wire);
+            Assert.Equal(frame.SessionId == owner, wire.Contains("observer-receipt", StringComparison.Ordinal));
+        }
+        var next = fixture.Broadcast(false).ToDictionary(m => m.SessionId);
+        Assert.NotSame(State(frames[peer]), State(next[peer]));
+        Assert.Same(next[owner].PreparedWire, next[peer].PreparedWire);
+        Assert.DoesNotContain("observer-receipt", Encoding.UTF8.GetString(next[owner].PreparedWire!), StringComparison.Ordinal);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(frames[peer].PreparedWire!), JsonNode.Parse(next[peer].PreparedWire!)));
+    }
+
     [Theory]
     [InlineData(0, false)]
     [InlineData(1, false)]
@@ -179,11 +204,12 @@ public sealed class RecoverySnapshotFanoutTests
             if (joinSpectators) foreach (var id in sessions.Skip(2)) manager.SpectateRoom(id, code);
             return fixture;
         }
-        public IReadOnlyList<OutgoingMessage> Broadcast(bool critical)
+        public IReadOnlyList<OutgoingMessage> Broadcast(bool critical, Guid? requester = null, string? requestId = null)
         {
             var method = typeof(L12RoomManager).GetMethod("BroadcastGame", BindingFlags.NonPublic | BindingFlags.Instance)!;
             // Supports the RED baseline and the new appended optional argument; does not alter product flags.
             var args = new object?[method.GetParameters().Length]; args[0] = Room; args[1] = critical;
+            args[2] = requester; args[3] = requestId;
             return (IReadOnlyList<OutgoingMessage>)method.Invoke(Manager, args)!;
         }
         public void AssertPrivacy(Guid recipient, string json)

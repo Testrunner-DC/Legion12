@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "20261213-outbound-wire-accounting",
+  "date": "2026-12-13",
+  "audience": "internal",
+  "reason": "记录单连接等待队列的已编码字节与峰值，不保留消息内容。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12OutboundConnection.cs"
+  ]
+}

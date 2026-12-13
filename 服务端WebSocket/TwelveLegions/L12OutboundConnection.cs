@@ -52,6 +52,24 @@ internal sealed class L12OutboundConnection : IAsyncDisposable
     private long _mergedCount;
     private long _droppedCount;
     private int _maximumDepth;
+    // Logical full-frame bytes waiting in this queue, excluding in-flight data and chat.
+    // Shared frames count once per recipient. No serialization or retained payload history.
+    private long _queuedWireBytes;
+    private long _peakQueuedWireBytes;
+    internal (long Current, long Peak) QueuedWireBytes
+    {
+        get { lock (_gate) return (_queuedWireBytes, _peakQueuedWireBytes); }
+    }
+
+    private static long WireBytes(PendingMessage message)
+        => message.Payload is L12QueuedPayload wire ? wire.FullPayload.LongLength : 0;
+
+    private void AddWireBytesLocked(long bytes)
+    {
+        _queuedWireBytes += bytes;
+        _peakQueuedWireBytes = Math.Max(_peakQueuedWireBytes, _queuedWireBytes);
+    }
+
     // Lazy and deliberately unused by production callers until the separate socket bridge is reviewed.
     private ChatLane? _chatLane;
 
@@ -122,8 +140,11 @@ internal sealed class L12OutboundConnection : IAsyncDisposable
                     queued.Discarded();
                 }
                 _queue.Clear();
+                _queuedWireBytes = 0;
                 DiscardQueuedChatLocked();
-                _queue.AddLast(new PendingMessage(payload, replaceableGameState: false, delivered));
+                var terminal = new PendingMessage(payload, replaceableGameState: false, delivered);
+                _queue.AddLast(terminal);
+                AddWireBytesLocked(WireBytes(terminal));
                 UpdateMaximumDepth(_queue.Count);
 
                 // One permit exposes the terminal frame; the second lets the sender observe the
@@ -157,6 +178,7 @@ internal sealed class L12OutboundConnection : IAsyncDisposable
             {
                 _replaceableTail.Value.Delivered?.TrySetCanceled();
                 _replaceableTail.Value.Discarded();
+                AddWireBytesLocked(WireBytes(message) - WireBytes(_replaceableTail.Value));
                 _replaceableTail.Value = message;
                 Interlocked.Increment(ref _mergedCount);
                 message.Diagnostic?.OutboundEnqueued(Stopwatch.GetTimestamp(), _queue.Count);
@@ -188,12 +210,14 @@ internal sealed class L12OutboundConnection : IAsyncDisposable
                 if (ReferenceEquals(_replaceableTail, discardable)) _replaceableTail = null;
                 discardable.Value.Delivered?.TrySetCanceled();
                 discardable.Value.Discarded();
+                _queuedWireBytes -= WireBytes(discardable.Value);
                 _queue.Remove(discardable);
                 Interlocked.Increment(ref _droppedCount);
                 reusedQueueSlot = true;
             }
 
             var node = _queue.AddLast(message);
+            AddWireBytesLocked(WireBytes(message));
             if (message.ReplaceableGameState) _replaceableTail = node;
             UpdateMaximumDepth(_queue.Count);
             message.Diagnostic?.OutboundEnqueued(Stopwatch.GetTimestamp(), _queue.Count);
@@ -224,6 +248,7 @@ internal sealed class L12OutboundConnection : IAsyncDisposable
                     message.Discarded();
                 }
                 _queue.Clear();
+                _queuedWireBytes = 0;
                 DiscardQueuedChatLocked();
                 if (!_stopRequested && !_senderLoop.IsCompleted) cancel = true;
                 _stopRequested = true;
@@ -254,6 +279,7 @@ internal sealed class L12OutboundConnection : IAsyncDisposable
                     message = first.Value;
                     if (ReferenceEquals(_replaceableTail, first)) _replaceableTail = null;
                     _queue.RemoveFirst();
+                    _queuedWireBytes -= WireBytes(message);
                     remainingDepth = _queue.Count;
                 }
                 else if (_completed)
@@ -318,6 +344,7 @@ internal sealed class L12OutboundConnection : IAsyncDisposable
                         queued.Discarded();
                     }
                     _queue.Clear();
+                    _queuedWireBytes = 0;
                     DiscardQueuedChatLocked();
                 }
                 CloseChatStarts();
@@ -630,6 +657,7 @@ internal sealed class L12OutboundConnection : IAsyncDisposable
                     queued.Discarded();
                 }
                 _queue.Clear();
+                _queuedWireBytes = 0;
                 DiscardQueuedChatLocked();
             }
             CloseChatStarts();

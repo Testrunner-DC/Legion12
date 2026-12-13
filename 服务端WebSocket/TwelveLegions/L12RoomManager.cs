@@ -2597,6 +2597,8 @@ public sealed partial class L12RoomManager
         var playerBadges = platformView?.Badges ?? [];
         var state = room.Game!.State;
         var replaceable = !forceCritical && state.Phase != L12Phase.GameOver;
+        // The room gate protects this broadcast. Bind display names once for this revision.
+        var projectionGame = ProjectionGame(room);
         var messages = room.Sessions.Select(id =>
         {
             var viewer = _sessions[id];
@@ -2604,7 +2606,7 @@ public sealed partial class L12RoomManager
             var reveal = CanControlSandbox(room, viewer);
             L12ExperienceMetrics.Elapsed(mode, ExperienceStage.Permission, accessStart);
             var projectionStart = Stopwatch.GetTimestamp();
-            var snapshot = L12KernelProjection.ForPlayer(ProjectionGame(room), _sessions[id].PlayerIndex!.Value,
+            var snapshot = L12KernelProjection.ForPlayer(projectionGame, viewer.PlayerIndex!.Value,
                 revealAllForGm: reveal);
             L12ExperienceMetrics.Elapsed(mode, ExperienceStage.Player, projectionStart);
             var matchGovernance = MatchGovernanceForClient(room, viewer, platformView);
@@ -2652,17 +2654,30 @@ public sealed partial class L12RoomManager
         IEnumerable<OutgoingMessage> SpectatorMessages()
         {
             if (spectators.Length == 0) yield break;
-            // 每个观战者有自己的观战视角（谁的对局、谁在下方），因此载荷按视角分别缓存。
-            var spectatorPayloads = new Dictionary<string, object>(StringComparer.Ordinal);
-            object SpectatorPayload(bool referee, bool controls, int perspective)
+            // One broadcast only. A private receipt uses a new envelope but the same
+            // projection as observers with the exact same permissions and perspective.
+            var views = new Dictionary<(bool Referee, bool Controls, int Perspective),
+                (L12GameSnapshot State, object? Shared)>();
+            object SpectatorPayload(bool referee, bool controls, int perspective, string? ack)
             {
-                var key = (referee ? "r" : "p") + (controls ? "c" : "") + perspective;
-                if (!spectatorPayloads.TryGetValue(key, out var payload))
-                    spectatorPayloads[key] = payload = BuildSpectatorPayload(referee, controls, perspective);
-                return payload;
+                var key = (referee, controls, perspective);
+                if (!views.TryGetValue(key, out var view))
+                {
+                    var game = SpectatorProjection(projectionGame, perspective);
+                    view = (referee ? L12KernelProjection.ForReferee(game)
+                        : L12KernelProjection.ForSpectator(game), null);
+                    views.Add(key, view);
+                }
+                if (ack is not null) return Envelope(referee, controls, view.State, ack);
+                if (view.Shared is null)
+                {
+                    view.Shared = Envelope(referee, controls, view.State, null);
+                    views[key] = view;
+                }
+                return view.Shared;
             }
-            object BuildSpectatorPayload(bool referee, bool controls, int perspective,
-                string? acknowledgedRequestId = null) => new
+            object Envelope(bool referee, bool controls, L12GameSnapshot snapshot,
+                string? acknowledgedRequestId) => new
             {
                 type = "gameState", spectating = true, gmEnabled = false,
                 requestId = acknowledgedRequestId,
@@ -2671,9 +2686,7 @@ public sealed partial class L12RoomManager
                 tournamentId = room.TournamentId, tournamentCode = room.TournamentCode,
                 tournamentMatchId = room.TournamentMatchId, playerBadges, rankedClock,
                 spectators = spectatorViews,
-                state = referee
-                    ? L12KernelProjection.ForReferee(SpectatorProjection(ProjectionGame(room), perspective))
-                    : L12KernelProjection.ForSpectator(SpectatorProjection(room.Game!, perspective)),
+                state = snapshot,
             };
             foreach (var id in spectators)
             {
@@ -2712,11 +2725,11 @@ public sealed partial class L12RoomManager
                     continue;
                 }
                 var projectionStart = Stopwatch.GetTimestamp();
-                var payload = id == requestSessionId && requestId is not null
-                    ? BuildSpectatorPayload(referee, controls, spectator.SpectatorPerspective, requestId)
-                    : SpectatorPayload(referee, controls, spectator.SpectatorPerspective);
+                var payload = SpectatorPayload(referee, controls, spectator.SpectatorPerspective,
+                    id == requestSessionId ? requestId : null);
                 L12ExperienceMetrics.Elapsed(mode, ExperienceStage.Spectator, projectionStart);
-                yield return new OutgoingMessage(id, payload, replaceable,
+                // A referee receipt is a delivery boundary just like a player's confirmation.
+                yield return new OutgoingMessage(id, payload, replaceable && id != requestSessionId,
                     IsGameState: true, ForceFullGameState: RequiresFull(id)
                         || room.TournamentId is not null && room.TournamentMatchId is not null)
                 {
