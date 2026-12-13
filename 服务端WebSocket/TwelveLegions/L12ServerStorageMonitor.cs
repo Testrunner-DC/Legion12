@@ -1,14 +1,16 @@
+using System.Text.Json.Serialization;
+
 namespace TwelveLegions.Server;
 
 public sealed record L12StorageVolumeView(string Id, string Label, long TotalBytes, long UsedBytes, long FreeBytes,
-    string MountPoint);
+    [property: JsonIgnore] string MountPoint);
 
 // A category is either measured (Ok) or refused for a reason the operator can act on. Collapsing
 // them into "0 B / available=false" made a permission problem look like an empty directory.
 public enum L12StorageCategoryState { Ok, Missing, Denied, Timeout }
 
 public sealed record L12StorageCategoryView(string Id, string Label, long Bytes, string State,
-    string? VolumeMount);
+    [property: JsonIgnore] string? VolumeMount, string? VolumeId = null);
 public sealed record L12StorageCategorySample(long Bytes, L12StorageCategoryState State);
 public sealed record L12StorageThresholdView(int WarningPercent, int CriticalPercent, string Source);
 public sealed record L12StorageTrendPointView(DateTimeOffset ObservedAt, long WorkingSetBytes,
@@ -20,7 +22,7 @@ public sealed record L12ServerStorageView(DateTimeOffset ObservedAt, long Workin
     string TrendScope, string TrendDescription, string SampleState, int UnavailableSourceCount,
     // When this snapshot was measured. A request that cannot enter the sampler in time is served
     // this older snapshot instead of waiting for a traversal, so the page can say how old it is.
-    DateTimeOffset CachedFrom);
+    DateTimeOffset CachedFrom, bool Stale = false);
 
 internal sealed record L12StorageVolumeSample(long TotalBytes, long FreeBytes, string MountPoint);
 internal sealed record L12StorageVolumeProbeResult(
@@ -70,7 +72,7 @@ internal static class L12ServerStorageMonitor
         // Bounded wait: if another request is already sampling, take its result when it lands within
         // the budget, otherwise serve the previous snapshot instead of parking this thread.
         if (!Gate.Wait(GateWait))
-            return _cached ?? UnavailableSnapshot();
+            return _cached is { } older ? older with { Stale = true } : UnavailableSnapshot();
         try
         {
             if (usesSystemProbe && FreshSnapshot() is { } recheckedFresh) return recheckedFresh;
@@ -106,8 +108,9 @@ internal static class L12ServerStorageMonitor
                         ? Math.Max(0, last.Bytes) : 0,
                     _ => 0,
                 };
-                return new L12StorageCategoryView(item.Id, item.Label, bytes, WireState(state),
-                    ResolveVolumeMount(item.Path, volumes));
+                var mount = ResolveVolumeMount(item.Path, volumes);
+                var volumeId = mount is null ? null : volumes.FirstOrDefault(volume => volume.MountPoint == mount)?.Id;
+                return new L12StorageCategoryView(item.Id, item.Label, bytes, WireState(state), mount, volumeId);
             }).ToArray();
             var workingSet = SafeRead(probe.ReadWorkingSet, 0L, out var workingSetFailed);
             if (workingSetFailed) unavailable++;
@@ -140,6 +143,10 @@ internal static class L12ServerStorageMonitor
             IReadOnlyList<L12StorageTrendPointView> trend;
             if (usesSystemProbe)
             {
+                // Volume ids are positional. Do not compare different sets of mounts across samples.
+                if (_cached is { } previous && !previous.Volumes.Select(item => item.MountPoint)
+                    .SequenceEqual(volumes.Select(item => item.MountPoint), StringComparer.Ordinal))
+                    Trend.Clear();
                 Trend.Add(point);
                 Trend.RemoveAll(item => item.ObservedAt < now.AddHours(-24));
                 if (Trend.Count > 120) Trend.RemoveRange(0, Trend.Count - 120);

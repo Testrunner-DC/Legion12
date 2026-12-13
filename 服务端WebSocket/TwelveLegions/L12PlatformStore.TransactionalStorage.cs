@@ -758,12 +758,12 @@ public sealed partial class L12PlatformStore
 
     internal L12HistoryPage<L12AdminAuditView> AuditPage(string? category, int limit, string? outcome,
         string? actorId, string? commandId, string? correlationId, string? eventId, string? targetAccountId,
-        L12HistoryKey? after)
+        L12HistoryKey? after, DateTimeOffset? fromUtc = null, DateTimeOffset? untilUtc = null)
     {
         try
         {
             return ReadAuditWindow(category, limit, outcome, actorId, commandId, correlationId,
-                eventId, targetAccountId, after, true);
+                eventId, targetAccountId, after, true, fromUtc, untilUtc);
         }
         catch (SqliteException error)
         { throw new L12PlatformStorageUnavailableException("完整审计账本当前不可读", error); }
@@ -771,7 +771,7 @@ public sealed partial class L12PlatformStore
 
     private L12HistoryPage<L12AdminAuditView> ReadAuditWindow(string? category, int limit, string? outcome,
         string? actorId, string? commandId, string? correlationId, string? eventId, string? targetAccountId,
-        L12HistoryKey? after, bool paged)
+        L12HistoryKey? after, bool paged, DateTimeOffset? fromUtc = null, DateTimeOffset? untilUtc = null)
     {
         if (!Volatile.Read(ref _storageWritable) || !Volatile.Read(ref _committedSessionActivity).Available)
             throw new L12PlatformStorageUnavailableException("完整审计账本当前不可读");
@@ -804,12 +804,14 @@ public sealed partial class L12PlatformStore
                      OR (json_extract(payload_json,'$.Action')='account.session.revoke'
                           AND instr(json_extract(payload_json,'$.Target'),'account:'||$target||'/session:')=1))))
             """ + (paged
-                ? "\nAND (created_utc,id) < ($time,$id) ORDER BY created_utc DESC,id DESC LIMIT $limit"
+                ? "\nAND created_utc >= $from AND created_utc < $until AND (created_utc,id) < ($time,$id) ORDER BY created_utc DESC,id DESC LIMIT $limit"
                 : "\nORDER BY json_extract(payload_json,'$.CreatedAt') DESC, json_extract(payload_json,'$.Id') DESC LIMIT $limit");
         command.Parameters.AddWithValue("$event", (object?)eventId ?? DBNull.Value);
         command.Parameters.AddWithValue("$target", (object?)targetAccountId ?? DBNull.Value);
         if (paged)
         {
+            command.Parameters.AddWithValue("$from", fromUtc?.ToUniversalTime().ToString("O") ?? "");
+            command.Parameters.AddWithValue("$until", untilUtc?.ToUniversalTime().ToString("O") ?? "~");
             command.Parameters.AddWithValue("$time", after?.Time.ToString("O") ?? "~");
             command.Parameters.AddWithValue("$id", after?.Id ?? "");
         }

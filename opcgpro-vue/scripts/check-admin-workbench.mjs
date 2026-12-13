@@ -65,7 +65,8 @@ api.usernameChangeRequests=async q=>{
 }
 api.serverStorage=async()=>{
   const result=await original.serverStorage()
-  result.cachedFrom='2026-09-20T02:00:00Z'
+  result.cachedFrom=result.observedAt
+  result.stale=true
   return result
 }
 api.accountsPage=async q=>({...qaPage(qaAccounts.filter(a=>!!a.deleted===!!q.deleted),q),activeCount:qaAccounts.length,deletedCount:0})
@@ -183,17 +184,20 @@ try{
   await page.getByRole('dialog').waitFor({state:'hidden'})
   assert.match(await page.locator('.activity-list a').getAttribute('href'),/eventId=audit-1/)
   await page.locator('.workbench a[href="/admin/operations/global"]').click()
-  await text('活跃趋势');await text('无样本')
+  await text('DAU趋势');await text('无样本')
   assert.equal(await page.locator('.global-data .metric-switch button').count(),11)
   assert.match(await page.locator('.metric-grid b').first().innerText(),/^0 /)
-  await click('最高在线')
+  await click('最高在线');await text('最高在线趋势')
   assert.equal(await page.locator('.bars article').last().getAttribute('data-missing'),'true')
+  assert.equal(await page.locator('.history .row').count(),0)
+  await click('逐日明细')
   assert.match(await page.locator('.history .row').nth(1).innerText(),/无样本/)
+  await page.keyboard.press('Escape')
   await mode('failed');await go('/admin/system/security')
   await text('审计归档读取失败');await text('活跃管理员')
-  await mode('normal');await click('重试');await text('暂无归档记录')
+  await mode('normal');await click('重试');await click('归档历史');await text('暂无归档记录');await page.keyboard.press('Escape')
   await mode('failed');await go('/admin/system/releases')
-  await text('发布记录读取失败');await text('发布适配器只读快照')
+  await text('发布记录读取失败');await text('环境与执行能力')
   await mode('normal');await click('重试');await text('本发布台账暂无记录')
   await mode('failed');await go('/admin/users/renames');await text('模拟队列错误')
   assert.equal(await page.locator('.username-request-admin .empty').count(),0)

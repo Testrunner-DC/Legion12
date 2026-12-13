@@ -1481,7 +1481,7 @@ const contracts = [
     && siteContentStore.includes('payload[0] &= 0x10') && hasAtomicMediaPreparation(siteContentStore)
     && siteContentStore.includes('new PendingMediaFile(desktopWebp')
     && siteContentStore.includes('row.ContentHash = string.IsNullOrWhiteSpace(row.ContentHash) ? row.OriginalHash')
-    && adminSiteContent.includes('独立三版本') && adminSiteContent.includes('三个版本统一保护、统一软删除'), '轮播素材必须以桌面、移动、缩略三个独立构图文件和各自替代文字一次原子提交；原图按方向解码，服务端按RIFF区块净化交付WebP并按单一素材组哈希、引用与软删除，旧素材仍可读'],
+    && adminSiteContent.includes('独立三版本') && adminSiteContent.includes('按素材组统一保护和软删除') && adminSiteContent.includes('asset.referenceCount !== 0'), '轮播素材必须以桌面、移动、缩略三个独立构图文件和各自替代文字一次原子提交；原图按方向解码，服务端按RIFF区块净化交付WebP并按单一素材组哈希、引用与软删除，旧素材仍可读'],
   [articleDocumentEditor.includes('contenteditable="true"') && articleDocumentEditor.includes('class="editor-canvas"')
     && articleDocumentEditor.includes("command('bold')") && articleDocumentEditor.includes("command('italic')")
     && articleDocumentEditor.includes("command('underline')") && articleDocumentEditor.includes("command('strikeThrough')")
@@ -1693,18 +1693,19 @@ const contracts = [
   [platform.includes('/api/admin/v1/commands') && platform.includes('idempotencyKey: body.idempotencyKey || commandKey(prefix)')
     && platform.includes('dryRun: boolean; expectedVersion?: number') && platform.includes('failureReason?: string; correlationId: string; resourceVersion: number')
     && adminPage.includes('管理操作记录') && adminPage.includes('新操作直接执行并写入审计')
-    && adminPage.includes('历史待处理请求不会自动执行') && adminPage.includes('命令详情') && adminPage.includes('失败：')
+    && adminPage.includes('历史待处理请求不会自动执行') && adminPage.includes('命令详情') && adminPage.includes('失败原因') && adminPage.includes('command.failureReason') && adminPage.includes('selected.failureReason')
     && l12AdminControlPlane.includes('L12Authorization.HasPermission(command.Actor, permission)')
     && l12AdminControlPlane.includes('HighRiskAuditAvailable()') && l12AdminControlPlane.includes('idempotency_conflict')
     && l12AdminControlPlane.includes('version_conflict') && l12AdminControlPlane.includes('PersistAdminCommandResult')
     && l12AdminControlPlane.includes('Outcome = normalized.DryRun ? "dry-run"')
     && l12AdminControlPlane.includes('"approval_disabled"'), '后台新命令必须由有权限管理员直接执行，同时保留幂等、版本冲突、高风险审计失败关闭、持久结果和历史待审批隔离'],
-  [platform.includes('/api/admin/v1/content/publish') && platform.includes('/api/admin/v1/content/rollback') && adminSiteContent.includes('直接发布') && adminSiteContent.includes('直接回滚') && !adminSiteContent.includes('双人审批'), '官网内容必须通过服务端批量命令直接发布与回滚，不得恢复前端逐键发布或双人审批'],
-  [adminSiteContent.includes('previewContent') && adminSiteContent.includes('发布预览完成') && adminSiteContent.includes('wouldChange') && adminSiteContent.includes('未写入线上内容'), '内容后台必须展示不写入的发布预览与变化摘要'],
+  [platform.includes('/api/admin/v1/content/publish') && platform.includes('/api/admin/v1/content/rollback') && adminSiteContent.includes('adminApi.publishContent(keys)') && adminSiteContent.includes('adminApi.rollbackContent(batch.id)') && adminSiteContent.includes('回滚整个批次') && adminSiteContent.includes('!result.applied') && !adminSiteContent.includes('双人审批'), '官网内容必须通过服务端批量命令直接发布与回滚，不得恢复前端逐键发布或双人审批'],
+  [adminSiteContent.includes('previewContent') && adminSiteContent.includes('发布预览完成') && adminSiteContent.includes('wouldChange') && adminSiteContent.includes('当前线上内容未变') && adminSiteContent.includes('changedKeys(item.publishedValue, item.draftValue)'), '内容后台必须展示不写入的发布预览与变化摘要'],
   [adminPage.includes('v-model="filters.outcome"')
     && ['actorId','commandId','correlationId'].every(key => adminPage.includes('v-model.trim="draft.' + key + '"'))
     && adminPage.includes('@submit.prevent="apply"') && adminPage.includes('Object.assign(filters, values)')
-    && adminPage.includes('eventId: eventId.value } : { ...filters }')
+    && adminPage.includes('eventId: eventId.value } : { ...filters,')
+    && ['fromUtc','untilUtc'].every(key => adminPage.includes(key + ": filters." + key + " ? filters." + key + " + 'Z' : undefined"))
     && adminPage.includes('targetAccountId: props.accountId') && adminPage.includes('actorId: props.accountId')
     && adminPage.includes('AdminHistoryNav'), '审计页必须可按结果、命令 ID 与关联 ID 筛选，并按账号目标和操作者翻页'],
   [platform.includes("releaseArtifacts: () => platformRequest<VerifiedReleaseArtifact[]>('/api/admin/v1/releases/artifacts')") && !platform.includes('registerReleaseArtifact') && hasReadonlyReleaseArtifactSource(releasePage), '发布后台只能读取适配器提供的已验证工件，不得提供客户端工件注册或自报 verified 入口'],

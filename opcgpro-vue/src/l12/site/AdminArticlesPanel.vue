@@ -380,7 +380,7 @@ onMounted(load)
           <img v-if="article.coverUrl" :src="article.coverUrl" :alt="article.title"><span v-else class="empty-cover">无封面</span>
           <span><b>{{ article.title || '未命名稿件' }}</b><small>{{ article.category || '未分类' }} · v{{ article.revision }}</small></span>
           <span><b>{{ statusLabel(article.status) }}</b><em v-if="article.hasUnpublishedChanges">有未发布修改</em></span>
-          <time>{{ article.status === 'scheduled' ? '计划公开' : '更新' }} {{ new Date(article.status === 'scheduled' && article.publishAt ? article.publishAt : article.updatedAt).toLocaleString() }}</time>
+          <time>{{ article.publishAt ? (article.status === 'scheduled' ? '计划公开 ' : '发布时间 ') + new Date(article.publishAt).toLocaleString() : '尚未设置发布时间' }}</time>
         </button></PagedCollection>
         <div v-if="!loadError && !articles.length" class="article-empty">{{ busy ? '正在加载…' : `暂无${copy.singular}稿件` }}</div>
       </aside>
@@ -425,7 +425,7 @@ onMounted(load)
     <AdminDrawer v-if="extra === 'schedule' && selected" title="发布时间" @close="closeTools">
       <label class="extra">按当前设备时间安排公开
         <input v-model="selected.publishAt" type="datetime-local">
-        <small>留空或过去时间会在正式发布时立即公开。修改后需保存草稿并确认发布。</small>
+        <small>留空或过去时间会在正式发布时立即公开。未来时间到点自动公开。公开排序只使用置顶与此时间，若相同则按编号排序。修改后需保存草稿并确认发布。</small>
         <button @click="closeTools">返回草稿</button>
       </label>
     </AdminDrawer>

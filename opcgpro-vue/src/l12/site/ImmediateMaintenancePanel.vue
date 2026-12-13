@@ -5,6 +5,24 @@ import { l12State } from '@/l12/net'
 import AdminRiskActionDialog from './AdminRiskActionDialog.vue'
 import { useAdminRiskAction } from './useAdminRiskAction'
 
+const gate = ref<Awaited<ReturnType<typeof getEffectiveOperationsPolicy>>['maintenance']>()
+const checkedAt = ref('')
+const scheduled = computed(() => {
+  if (!gate.value || !current.value) return '未核对'
+  const plan = current.value.config.maintenance
+  if (!plan.enabled) return '未启用'
+  if (!gate.value.entryBlocked) return '未阻断'
+  const now = Date.parse(checkedAt.value)
+  if (plan.endsAt && now >= Date.parse(plan.endsAt)) return '已到期'
+  if (plan.startsAt && now < Date.parse(plan.startsAt) - 3600000) return '已预约，未到准入限制时间'
+  return plan.startsAt && now < Date.parse(plan.startsAt) ? '开始前一小时，已阻断' : '维护生效，已阻断'
+})
+function acceptPolicy(policy: Awaited<ReturnType<typeof getEffectiveOperationsPolicy>>) {
+  if (!current.value || current.value.version !== policy.version || (l12State.operationsPolicy?.version ?? 0) > policy.version)
+    throw new Error('配置版本已变化，请重新核对准入')
+  gate.value = policy.maintenance
+  checkedAt.value = new Date().toISOString()
+}
 const current = ref<OperationsConfigView | null>(null)
 const hours = ref(2)
 const busy = ref(false)
@@ -19,13 +37,16 @@ const { riskAction, riskBusy, riskError, requestRiskAction, cancelRiskAction, co
 async function refresh() {
   if (busy.value) return
   busy.value = true
+  gate.value = undefined
+  notice.value = ''
   try {
     current.value = await adminApi.operationsConfig()
     if (current.value.immediateMaintenance) hours.value = current.value.immediateMaintenance.expectedDurationHours
+    acceptPolicy(await getEffectiveOperationsPolicy())
     failed.value = false
   } catch (error) {
     failed.value = true
-    notice.value = error instanceof Error ? error.message : '维护状态读取失败，系统将自动重试'
+    notice.value = error instanceof Error ? error.message : '维护状态读取失败，请重试'
   } finally { busy.value = false }
 }
 async function performMaintenanceChange(begin: boolean) {
@@ -38,12 +59,14 @@ async function performMaintenanceChange(begin: boolean) {
       ? await adminApi.beginImmediateMaintenance(hours.value, '管理员开启即时维护，允许进行中对局完成', current.value.version)
       : await adminApi.endImmediateMaintenance('管理员结束即时维护', current.value.version)
     current.value = result.current
+    gate.value = undefined
     notice.value = begin
       ? `即时维护已开启：新对局已关闭，进行中的对局可以打完。预计维护 ${result.current.immediateMaintenance?.expectedDurationHours ?? hours.value} 小时。`
       : '即时维护已结束；原预约维护计划保持不变。'
     // Failed read-back must not misreport a successfully applied command.
     try {
       const policy = await getEffectiveOperationsPolicy()
+      acceptPolicy(policy)
       if (policy.version >= (l12State.operationsPolicy?.version ?? 0)) l12State.operationsPolicy = policy
       if (!begin && policy.maintenance.entryBlocked) notice.value += '预约维护仍在生效，新对局暂未开放。'
       else if (!begin) notice.value += '新对局已恢复开放。'
@@ -72,7 +95,13 @@ onMounted(refresh)
   <section class="immediate-maintenance" data-ui-contract="immediate-maintenance-independent">
     <AdminRiskActionDialog v-if="riskAction" :review="riskAction.review" :title="riskAction.title" :target="riskAction.target" :target-label="riskAction.targetLabel" :impact="riskAction.impact" :confirm-label="riskAction.confirmLabel" :severity="riskAction.severity" :busy="riskBusy" :error="riskError" @cancel="cancelRiskAction" @confirm="confirmRiskAction"/>
     <header><div><h3>立即维护</h3><p>只关闭新开对局，现有对局可继续和重连；网站、后台保持可用。</p></div><button type="button" :disabled="busy" @click="refresh">刷新状态</button></header>
-    <p class="maintenance-state">当前状态：{{ !current ? '正在读取' : active ? '即时维护中 · 新对局已关闭' : '即时维护未开启' }}</p>
+    <div v-if="gate && current" class="admission">
+      <b>{{ gate.entryBlocked ? '新对局关闭' : '新对局开放' }}</b>
+      <span>即时维护 · {{ active ? '生效，已阻断' : '未开启' }}</span>
+      <span>预约维护 · {{ scheduled }}</span>
+      <small>策略 v{{ current.version }} · 核对时间 {{ new Date(checkedAt).toLocaleString() }} · 预约时段以本地时间显示，未保存编辑不计入。</small>
+    </div>
+    <p v-else class="maintenance-state">{{ busy ? '正在核对准入…' : '新对局准入未取得，请刷新确认' }}</p>
     <p v-if="current && !supported" class="maintenance-note">当前后端尚不支持即时维护，请先部署匹配版本。</p>
     <div v-if="canWrite" class="immediate-maintenance-actions">
       <label>预计维护时长（小时）<input v-model.number="hours" type="number" min="1" max="168" step="1" :disabled="busy || active"/></label>
@@ -85,6 +114,7 @@ onMounted(refresh)
 </template>
 
 <style scoped>
+.admission{display:flex;align-items:center;flex-wrap:wrap;gap:10px 18px;margin-top:12px}.admission b{font-size:18px;color:#f1d58b}.admission small{width:100%}
 .immediate-maintenance{padding:18px;border:1px solid #8e7540;background:#131b1e;margin-bottom:18px;color:#e7e8e1;font-size:14px;line-height:1.65}
 .immediate-maintenance header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
 .immediate-maintenance h3{margin:0;font-size:20px;font-weight:800}.immediate-maintenance p{margin:8px 0}

@@ -51,7 +51,7 @@ export const router = createRouter({
         { path: 'system/releases', name: 'admin-releases', component: () => import('@/l12/site/AdminReleasesPage.vue'), meta: { adminSection: 'releases' } },
         { path: 'system/security', name: 'admin-security', component: () => import('@/l12/site/AdminSecurityPage.vue'), meta: { adminSection: 'security' } },
         { path: 'system/storage', name: 'admin-storage', component: () => import('@/l12/site/AdminServerStoragePanel.vue'), meta: { adminSection: 'storage' } },
-        { path: 'system/commands', name: 'admin-commands', component: () => import('@/l12/site/AdminCommandsPage.vue'), meta: { adminSection: 'commands' } },
+        { path: 'system/commands', name: 'admin-commands', props: route => ({ commandId: typeof route.query.commandId === 'string' ? route.query.commandId.trim() : '' }), component: () => import('@/l12/site/AdminCommandsPage.vue'), meta: { adminSection: 'commands' } },
         { path: 'system/audit', name: 'admin-audit', component: () => import('@/l12/site/AdminAuditPage.vue'), meta: { adminSection: 'audit' } },
       ],
     },

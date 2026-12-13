@@ -93,6 +93,13 @@ public sealed class AdminHistoryTests(ITestOutputHelper output)
         var record = await Get(f, "audit?paged=true&eventId=wb-synthetic-00001");
         Assert.Equal("A", Assert.Single(record.GetProperty("items").EnumerateArray()).GetProperty("actorId").GetString());
         Assert.Empty((await Get(f, "audit?paged=true&eventId=missing")).GetProperty("items").EnumerateArray());
+        var observed = record.GetProperty("items")[0].GetProperty("createdAt").GetDateTimeOffset();
+        var boundary = Uri.EscapeDataString(observed.ToString("O"));
+        var exact = "audit?paged=true&targetAccountId=B&eventId=wb-synthetic-00001";
+        Assert.Single((await Get(f, exact + "&fromUtc=" + boundary)).GetProperty("items").EnumerateArray());
+        Assert.Empty((await Get(f, exact + "&untilUtc=" + boundary)).GetProperty("items").EnumerateArray());
+        await Get(f, exact + "&fromUtc=" + boundary + "&untilUtc=" + boundary, HttpStatusCode.BadRequest);
+        await Get(f, exact + "&fromUtc=" + boundary, HttpStatusCode.Unauthorized, f.RevokedToken);
         Assert.Equal(200, (await Get(f, "audit")).GetArrayLength());
         var summary = await Get(f, "workbench/summary");
         Assert.Contains(summary.GetProperty("anomalies").EnumerateArray(), x => x.GetProperty("path").GetString() == "/admin?runtime=1");

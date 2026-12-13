@@ -60,6 +60,7 @@ async function fixture(render = false, permitted = true) {
     return () => Vue.h('section', [Vue.h('button', { onClick: () => emit('close') }, '关闭'), slots.default()])
   } } }, './AdminListBar.vue': { __esModule: true, default: { render: () => null }, localTime: value => value }, './PagedCollection.vue': { __esModule: true, default: compile(pagedSource, {}, true) } }, render)
   const root = node('root'), app = renderer.createApp(component); app.config.errorHandler = error => errors.push(error)
+  app.component('RouterLink', { props:['to'], setup:(_,{slots})=>()=>Vue.h('a',slots.default?.()) })
   app.mount(root); await flush()
   return { state: app._instance.setupState, calls, legacyCalls, details, errors, allowed, platformState, root, unmount: () => app.unmount() }
 }

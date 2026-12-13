@@ -115,6 +115,8 @@ try {
   const context = await browser.newContext({ viewport: { width: 1380, height: 1000 }, timezoneId: 'Asia/Shanghai' })
   const page = await context.newPage()
   const pageErrors = []
+  let immediate=false, scheduled=false
+  page.setDefaultTimeout(9000)
   page.on('pageerror', error => pageErrors.push(error.message))
   await page.route('**/*', async route => {
     const request = route.request()
@@ -125,9 +127,13 @@ try {
     const body = request.postDataJSON?.()
     requests.push({ path: url.pathname, method: request.method(), body })
     if (url.pathname === '/api/admin/operations/config' && request.method() === 'GET') return route.fulfill({ json: {
-      version, versionId: 'fixture-' + version, updatedBy: '维护测试管理员', updatedAt: '2026-09-26T18:00:00Z', config: currentConfig,
+      version, versionId: 'fixture-' + version, updatedBy: '维护测试管理员', updatedAt: '2026-09-26T18:00:00Z', immediateMaintenance:{enabled:immediate, expectedDurationHours:2},
+      config: scheduled ? {...currentConfig,maintenance:{...currentConfig.maintenance,enabled:true,startsAt:null,endsAt:null}} : currentConfig,
       sectionRevisions, fieldRevisions,
     } })
+    if (url.pathname === '/api/operations/effective-policy') return route.fulfill({ json: { version, maintenance: {
+      enabled: scheduled || immediate || currentConfig.maintenance.enabled, immediateActive: immediate, entryBlocked: scheduled || immediate || currentConfig.maintenance.enabled,
+    } } })
     if (/^\/api\/admin\/operations\/config\/sections\/[^/]+\/history$/.test(url.pathname)) return route.fulfill({ json: [] })
     if (url.pathname === '/api/admin/runtime/status') return route.fulfill({ json: {} })
     if (url.pathname === '/api/admin/ranked/config') return route.fulfill({ json: rankedConfig })
@@ -169,6 +175,17 @@ try {
 
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__operations_preview__`)
   await page.getByText('维护与启服', { exact: true }).click()
+  await page.locator('.admission').getByText('新对局开放').waitFor()
+  for (const pair of [[true,true], [false,true], [true,false], [false,false]]) {
+    ;[immediate, scheduled] = pair
+    await page.getByRole('button',{name:'刷新状态',exact:true}).click()
+    const gate = page.locator('.admission')
+    await gate.getByText(immediate || scheduled ? '新对局关闭' : '新对局开放').waitFor()
+    await gate.getByText(immediate ? '即时维护 · 生效，已阻断' : '即时维护 · 未开启').waitFor()
+    await gate.getByText(scheduled ? '预约维护 · 维护生效，已阻断' : '预约维护 · 未启用').waitFor()
+  }
+  assert.equal(requests.filter(item=>item.method!=='GET').length,0)
+
   const planToggle = page.locator('label').filter({ hasText: '启用维护计划' }).locator('input')
   const message = page.getByLabel('维护提示')
   const startsAt = page.getByLabel('开始时间', { exact: true })
@@ -197,6 +214,14 @@ try {
     element.value = '弹框打开后的未预览篡改'
     element.dispatchEvent(new Event('input', { bubbles: true }))
   })
+  await page.getByRole('dialog').getByRole('alert').waitFor()
+  assert.equal(await page.getByRole('button',{name:'确认保存分区'}).count(),0)
+  assert.equal(requests.filter(item=>item.path.endsWith('/sections/maintenance')&&item.method==='PUT').length,0)
+  await page.getByRole('button',{name:'关闭'}).click()
+  await message.fill('正式服维护 · 中文提示')
+  await previewButton.click()
+  await page.getByText('预览通过 · maintenance r1 → r2', { exact: false }).waitFor()
+  await saveButton.click()
   currentConfig.announcements = [{ id: 'concurrent', content: '另一管理员公告', enabled: true, sortOrder: 0 }]
   await page.getByRole('button', { name: '确认保存分区', exact: true }).click()
   await page.getByText('maintenance 分区 r2 已保存并写入审计', { exact: false }).waitFor()

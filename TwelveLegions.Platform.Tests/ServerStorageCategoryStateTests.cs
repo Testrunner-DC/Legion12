@@ -65,6 +65,13 @@ public sealed class ServerStorageCategoryStateTests
         var deployment = snapshot.Categories.Single(category => category.Id == "deployment-backups");
         Assert.Equal("/www", releases.VolumeMount);
         Assert.Equal("/", deployment.VolumeMount);
+        Assert.Equal(snapshot.Volumes[1].Id, releases.VolumeId);
+        Assert.Equal(snapshot.Volumes[0].Id, deployment.VolumeId);
+        var json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.DoesNotContain("/www", json);
+        Assert.DoesNotContain("mountPoint", json);
+        Assert.DoesNotContain("volumeMount", json);
+        Assert.Contains("\"volumeId\":\"volume-2\"", json);
     }
 
     [Fact]

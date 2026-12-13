@@ -100,7 +100,7 @@ const app=createApp({render:()=>h(RouterView)});app.use(router);await router.pus
 `
 
 const extraMocks = `
-platform.platformState.account.permissions=[...new Set([...(platform.platformState.account.permissions||[]),'admin.accounts.read','admin.operations.read','admin.operations.write','admin.content.read','admin.content.draft','admin.content.publish','admin.content.rollback','admin.matches.read','admin.match-governance.read','admin.match-governance.write','admin.ranked-integrity.read','admin.commands.read','releases.read','releases.runtime.read','tournaments.manage','tournaments.rulings.write'])]
+platform.platformState.account.permissions=[...new Set([...(platform.platformState.account.permissions||[]),'admin.accounts.read','admin.operations.read','admin.operations.write','admin.content.read','admin.content.draft','admin.content.publish','admin.content.rollback','admin.matches.read','admin.match-governance.read','admin.match-governance.write','admin.ranked-integrity.read','admin.commands.read','releases.execute','releases.read','releases.runtime.read','tournaments.manage','tournaments.rulings.write'])]
 const qaAccounts=[{id:'account-001',username:'长昵称玩家一号',role:'player',disabled:false,deleted:false,permissions:[]},{id:'account-002',username:'长昵称玩家二号',role:'player',disabled:false,deleted:false,permissions:[]}]
 platform.adminApi.accountsPage=async(query={})=>{const rows=qaAccounts.filter(item=>Boolean(item.deleted)===Boolean(query.deleted)&&(!query.search||item.username.includes(query.search)||item.id.includes(query.search)));return{items:rows.slice(0,20),page:1,pageSize:20,total:rows.length,activeCount:qaAccounts.length,deletedCount:0}}
 platform.adminApi.usernameChangeRequests=async()=>[{id:'rename-1',accountId:'account-001',currentUsername:'超长当前用户名用于移动端边界验证',requestedUsername:'超长目标用户名用于移动端边界验证',reason:'希望统一公开身份并验证长文本在移动端不会越界。',status:'pending',createdAt:'2026-09-25T08:00:00Z'}]
@@ -172,6 +172,7 @@ platform.adminApi.globalAnalytics=async()=>({fromDate:'2026-09-19',toDate:'2026-
 const qaOriginalFetch=window.fetch.bind(window)
 window.fetch=async(input,init)=>{
  const url=String(typeof input==='string'?input:input.url)
+ if(new URL(url,location.origin).pathname==='/api/admin/v1/audit')return Response.json({items:await platform.adminApi.audit(),nextCursor:null,hasMore:false})
  if(url.includes('/api/operations/effective-policy'))return new Response(JSON.stringify({version:37,season:operationsConfigPayload.season,disasterCardIds:operationsConfigPayload.disasterPool.cardIds,matchModes:operationsConfigPayload.matchModes,defaultRoomConfig:operationsConfigPayload.defaultRoomConfig,seasonDisasterModeAvailable:true,cardRestrictions:operationsConfigPayload.cardRestrictions,defaultPresetDeckIds:operationsConfigPayload.defaultPresetDeckIds,maintenance:{...operationsConfigPayload.maintenance,active:false,entryBlocked:false,status:'upcoming',broadcastMessage:operationsConfigPayload.maintenance.message},announcements:operationsConfigPayload.announcements}),{status:200,headers:{'Content-Type':'application/json'}})
  if(url.includes('/api/decks/summaries?')){const params=new URL(url,location.origin).searchParams;return new Response(JSON.stringify({items:[],total:0,page:Number(params.get('page')||1),pageSize:Number(params.get('pageSize')||30),generation:1,permissionVersion:8,catalogVersion:'A'.repeat(64),policyVersion:37,facets:{masters:[],legal:0,illegal:0}}),{status:200,headers:{'Content-Type':'application/json'}})}
  return qaOriginalFetch(input,init)
@@ -217,7 +218,7 @@ const readyText={
  '/admin/matches/governance':'draw-request-responsive-qa','/admin/matches/integrity':'MATCH-INTEGRITY-0',
  '/admin/operations/config':'operations-config-responsive-qa-v37','/admin/operations/global':'逐日明细',
  '/admin/operations/sandbox':'测试沙盒',
- '/admin/system/releases':'发布适配器只读快照','/admin/system/security':'qa-warning',
+ '/admin/system/releases':'环境与执行能力','/admin/system/security':'qa-warning',
  '/admin/system/storage':'存储容量需要关注','/admin/system/commands':'command-very-long-identifier-0123456789abcdef',
  '/admin/system/audit':'account-001',
 }
@@ -270,14 +271,17 @@ async function prepareRoute(page,route){
   await page.getByLabel('赛季 ID').waitFor({state:'visible'})
   await page.getByRole('button',{name:'预览赛季定义'}).waitFor({state:'visible'})
   await page.getByRole('button',{name:'预览切季影响'}).click();await page.getByText('切季影响预览',{exact:true}).waitFor({state:'visible'});await page.getByPlaceholder('预约或取消预约的理由（必填）').fill('响应式验收预约理由');await page.getByRole('button',{name:'确认预约'}).click();await page.locator('.admin-risk-dialog').waitFor({state:'visible'});await page.getByRole('dialog').getByRole('button',{name:'取消'}).click()
-  await page.getByRole('button',{name:/排位与七曜/}).click();await page.getByLabel('定级场次').waitFor({state:'visible'});await page.getByText('近期排位快讯',{exact:true}).waitFor({state:'visible'});assert.equal(await page.getByText('暂无排位快讯',{exact:true}).count(),0,'ranked broadcast success fixture')
-  await page.getByRole('button',{name:/版本与状态/}).click();await page.getByText('2026.09.25-responsive-qa-long-version',{exact:true}).waitFor({state:'visible'});await page.getByText('上一版响应式验收配置',{exact:true}).waitFor({state:'visible'})
+  await page.getByRole('button',{name:/排位与七曜/}).click();await page.getByLabel('定级场次').waitFor({state:'visible'});await page.locator('summary').filter({hasText:'当前运行快讯'}).click();await page.getByText('近期排位快讯',{exact:true}).waitFor({state:'visible'});assert.equal(await page.getByText('暂无排位快讯',{exact:true}).count(),0,'ranked broadcast success fixture')
+  await page.getByRole('button',{name:/配置版本/}).click();await page.getByText('上一版响应式验收配置',{exact:true}).waitFor({state:'visible'})
   await page.getByRole('button',{name:/赛季与天灾/}).click();await page.getByLabel('赛季 ID').waitFor({state:'visible'})
  }
  if(route==='/admin/operations/global'){
   await page.getByRole('button',{name:'逐日明细',exact:true}).click()
   await page.locator('.history .row:not(.head)').first().waitFor({state:'visible'})
   assert.ok(await page.locator('.history .row:not(.head)').count()>=7,'global daily data rows')
+ }
+ if(route==='/admin/system/storage'){
+  await page.getByText('2026.09.25-responsive-qa-long-version',{exact:true}).waitFor({state:'visible'})
  }
  if(route==='/admin/system/releases'){
   assert.equal(await page.getByLabel('已验证工件').inputValue(),'artifact-with-a-very-long-production-identifier','release artifact success fixture')

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import PagedCollection from './PagedCollection.vue'
-import { computed, onMounted, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, onMounted, reactive, ref, shallowRef, toRaw, watch } from 'vue'
+import AdminDrawer from './AdminDrawer.vue'
 import { loadDeckCatalog, type DeckCard } from '@/l12/decks'
 import ImmediateMaintenancePanel from './ImmediateMaintenancePanel.vue'
 import AdminRiskActionDialog from './AdminRiskActionDialog.vue'
@@ -10,6 +11,7 @@ import { useAdminRiskAction } from './useAdminRiskAction'
 import {
   freezeOperationsSectionPreview,
   mergeOperationsSection,
+  operationsSectionChangedFields,
   operationsSectionPreviewMatches,
   operationsSectionPreviewRequest,
   operationsSectionPreviewSubmission,
@@ -31,7 +33,7 @@ import {
   type OperationsSectionPayload,
   type OperationsSectionPreview,
   type OperationsSectionVersion,
-  type RuntimeStatus,
+
   type RankedBroadcast,
   PlatformRequestError,
   type SeasonCatalog,
@@ -52,7 +54,21 @@ const history = ref<OperationsSectionVersion[]>([])
 const sectionRevisions = ref<Record<string, number>>({})
 const fieldRevisions = ref<Record<string, number>>({})
 const baseline = ref<OperationsConfigPayload | null>(null)
-const runtime = ref<RuntimeStatus | null>(null)
+const historyError = ref('')
+const historyLoading = ref(false)
+const historyReason = ref('')
+const historyTarget = ref<OperationsSectionVersion>()
+let historyGeneration = 0
+const announcementId = ref('')
+const announcement = computed(() => form.announcements.find(item => item.id === announcementId.value))
+const asOf = ref(Date.now())
+function announcementState(item: OperationsConfigPayload['announcements'][number]) {
+  if (!item.enabled) return '停用'
+  const from = item.startsAt ? Date.parse(item.startsAt) : -Infinity
+  const until = item.endsAt ? Date.parse(item.endsAt) : Infinity
+  if (!item.content.trim() || !(from < until)) return '内容或时段有误'
+  return until <= asOf.value ? '已过期' : from > asOf.value ? '定时' : '生效时段内'
+}
 const reason = ref('')
 const catalog = ref<DeckCard[]>([])
 const presetDecks = ref('')
@@ -67,10 +83,10 @@ const sections: Array<{ id: OperationsSection; title: string; summary: string }>
   { id: 'ranked', title: '排位与七曜', summary: '派系、五段位、七曜结算、称号与广播' },
   { id: 'construction', title: '构筑规则', summary: '禁限卡与新账号默认预组' },
   { id: 'room', title: '对战与房间', summary: '模式开关与默认房间规则' },
-  { id: 'features', title: '功能开关', summary: '大厅、沙盒、观战、赛事等模块' },
+  { id: 'features', title: '功能开关', summary: '公开牌库、赛事等模块' },
   { id: 'announcements', title: '长期公告', summary: '大厅固定公告、顺序与生效时间' },
   { id: 'maintenance', title: '维护与启服', summary: '维护窗口、结束时间与显式启服' },
-  { id: 'versions', title: '版本与状态', summary: '配置历史、回滚及后端运行状态' },
+  { id: 'versions', title: '配置版本', summary: '分区历史、字段差异与恢复' },
 ]
 const currentSection = computed(() => sections.find(item => item.id === activeSection.value) ?? sections[0])
 const form = reactive<OperationsConfigPayload>({
@@ -124,11 +140,16 @@ const { riskAction, riskBusy, riskError, requestRiskAction, cancelRiskAction, co
   }
 })
 
-const observedAt = computed(() => runtime.value ? new Date(runtime.value.observedAt).toLocaleString() : '未加载')
-const httpBudgetState = computed(() => {
-  const performance = runtime.value?.httpPerformance
-  if (!performance?.sampleSufficient) return '采样不足'
-  return performance.withinBudget ? '预算内' : '超出预算'
+const roomPolicy = computed(() => {
+  const room = form.defaultRoomConfig
+  const spectator = { public: '所有玩家', friends: '仅好友', disabled: '禁止观战' }
+  const disaster = { all: '全部天灾', random: '随机天灾', season: '赛季天灾', none: '不使用天灾' }
+  return [
+    ['排位对战', '所有玩家', '申请查看', '赛季天灾', '固定'],
+    ['休闲对战', '所有玩家', '申请查看', '全部天灾', '固定'],
+    ['好友房间', spectator[room.spectating], room.spectating === 'disabled' ? '不适用' : room.handVisibility === 'public' ? '默认公开' : '申请查看', disaster[room.disasterMode], '默认值，房主可调'],
+    ['赛事', '禁止普通观战', '不适用', '赛事规则', '裁判权限独立'],
+  ]
 })
 const previewMatchesForm = computed(() => {
   if (!preview.value?.valid || !previewGuard.value) return false
@@ -151,11 +172,31 @@ function lines(value: string) {
   return value.split(/\r?\n/).map(item => item.trim()).filter(Boolean)
 }
 function parseFlags(value: string) {
+  const seen = new Set<string>()
   return Object.fromEntries(lines(value).map((line, index) => {
-    const [key, raw = 'false'] = line.split('=').map(item => item.trim())
-    if (!key || !['true', 'false'].includes(raw.toLowerCase())) throw new Error(`功能开关第 ${index + 1} 行格式应为 key=true/false`)
+    const [key, raw = '', ...extra] = line.split('=').map(item => item.trim())
+    if (!key || extra.length || !['true', 'false'].includes(raw.toLowerCase()))
+      throw new Error(`功能开关第 ${index + 1} 行应为 key=true/false`)
+    if (seen.has(key.toLowerCase())) throw new Error(`第 ${index + 1} 行开关名称重复`)
+    seen.add(key.toLowerCase())
     return [key, raw.toLowerCase() === 'true']
-  }))
+  })) as Record<string,boolean>
+}
+const flags = computed(() => {
+  try { return { values: parseFlags(featureFlags.value), error: '' } }
+  catch (cause) { return { values: {} as Record<string,boolean>, error: String(cause) } }
+})
+const flagItems = computed(() => Object.entries(flags.value.values).map(([key, enabled]) => {
+  const known = new Map([
+    ['publicdecks', ['公开牌库','公开牌库访问']],
+    ['tournaments', ['赛事','公开赛事与赛事功能']],
+  ]).get(key.toLowerCase())
+  return { key, enabled, name: known?.[0] ?? key, scope: known?.[1] ?? '自定义开关，作用范围待核对' }
+}))
+function setFlag(key: string, enabled: boolean) {
+  if (!canWrite.value || flags.value.error) return
+  featureFlags.value = Object.entries({ ...flags.value.values, [key]: enabled })
+    .map(([name, value]) => `${name}=${value}`).join('\n')
 }
 function toLocalDateTimeInput(value?: string | null) {
   if (!value) return undefined
@@ -375,7 +416,7 @@ async function previewSeasonDefinition() {
   state.preview = null
   state.guard = null
   state.error = ''
-  state.submitIntent = undefined
+  // Only a byte-equivalent re-preview with the same token and reason may reuse the prior key.
   try {
     const result = await adminApi.previewSeasonDefinition(state.definition.definitionId, draft,
       state.definition.revision, state.operationsVersion)
@@ -465,10 +506,7 @@ async function load(discardSlot?: SeasonSlot) {
   preview.value = null
   previewGuard.value = null
   try {
-    const [current, versions, status] = await Promise.all([
-      adminApi.operationsConfig(), adminApi.operationsSectionHistory(historySection.value),
-      adminApi.runtimeStatus(),
-    ])
+    const current = await adminApi.operationsConfig()
     const [cards, broadcasts] = await Promise.all([
       loadDeckCatalog(), rankedApi.broadcasts(30),
     ])
@@ -478,8 +516,7 @@ async function load(discardSlot?: SeasonSlot) {
     updatedAt.value = current.updatedAt
     sectionRevisions.value = { ...(current.sectionRevisions ?? {}) }
     fieldRevisions.value = { ...(current.fieldRevisions ?? {}) }
-    history.value = versions
-    runtime.value = status
+    if (activeSection.value === 'versions') void readHistory()
     catalog.value = cards
     rankedBroadcasts.value = broadcasts
     baseline.value = structuredClone(current.config)
@@ -512,6 +549,7 @@ function toggleMaintenanceEnd(event: Event) {
 function addAnnouncement() {
   const id = globalThis.crypto?.randomUUID?.() ?? `announcement-${Date.now().toString(36)}`
   form.announcements.push({ id, content: '', enabled: false, sortOrder: form.announcements.length })
+  announcementId.value = id
 }
 function moveAnnouncement(index: number, direction: -1 | 1) {
   const target = index + direction
@@ -589,8 +627,7 @@ async function performApplyChanges(section: OperationsConfigSection, config: Ope
     reason.value = ''
     preview.value = null
     previewGuard.value = null
-    if (historySection.value === section)
-      history.value = await adminApi.operationsSectionHistory(section)
+    if (historySection.value === section) history.value = []
   } catch (error) { emit('notice', error instanceof Error ? error.message : '运营配置应用失败'); throw error }
 }
 function applyChanges() {
@@ -607,28 +644,57 @@ function applyChanges() {
     inputs: () => [activeSection.value, previewGuard.value, preview.value, reason.value, sectionRevisions.value[guard.section]],
     title: '应用运营配置分区', target: `${guard.section} · r${guard.currentRevision} → r${guard.nextRevision}`, targetLabel: '分区 / 修订', impact: `${preview.value.changes.length} 个字段或条目已冻结预览；仅合并该分区已编辑字段，其它运营分区与赛季定义保持不变。`, confirmLabel: '确认保存分区', run: () => performApplyChanges(guard.section, submission.config, applyReason, submission.expectedRevision, submission.expectedFieldRevisions) })
 }
+function historyFields(target: OperationsSectionVersion) {
+  if (!baseline.value || target.section !== historySection.value) return []
+  const next = mergeOperationsSection(baseline.value, target.section, toRaw(target.config))
+  return operationsSectionChangedFields(target.section, baseline.value, next)
+}
+function openHistory(section: OperationsConfigSection) {
+  historySection.value = section
+  activeSection.value = 'versions'
+}
+async function readHistory() {
+  const section = historySection.value
+  const id = ++historyGeneration
+  history.value = []
+  historyTarget.value = undefined
+  historyLoading.value = true
+  historyError.value = ''
+  try {
+    const result = await adminApi.operationsSectionHistory(section)
+    if (id !== historyGeneration || historySection.value !== section) return
+    if (!result.every(item => item.section === section)) throw new Error('分区历史与选择不一致，请重新读取')
+    history.value = result
+  } catch (cause) {
+    if (id === historyGeneration) historyError.value = cause instanceof Error ? cause.message : '分区历史读取失败'
+  } finally { if (id === historyGeneration) historyLoading.value = false }
+}
 async function performRollback(target: OperationsSectionVersion) {
   if (!canWrite.value) return
-  if (!reason.value.trim()) { emit('notice', '回滚配置前请填写变更理由'); return }
+  if (!historyReason.value.trim()) { emit('notice', '回滚配置前请填写变更理由'); return }
   const section = target.section
   try {
     const result = await adminApi.rollbackOperationsSection(section, target.id,
-      sectionRevisions.value[section] ?? 1, reason.value.trim())
+      sectionRevisions.value[section] ?? 1, historyReason.value.trim())
     acceptOperationsSection(section, result.current)
     emit('notice', result.applied ? `已将 ${section} 分区回滚至历史 r${target.revision}` : '该分区已是目标状态')
-    reason.value = ''
+    historyReason.value = ''
     preview.value = null
     previewGuard.value = null
-    history.value = await adminApi.operationsSectionHistory(section)
+    await readHistory()
   } catch (error) { emit('notice', error instanceof Error ? error.message : '运营配置回滚失败'); throw error }
 }
 function rollback(target: OperationsSectionVersion) {
   if (!canWrite.value) return
-  if (!reason.value.trim()) { emit('notice', '回滚配置前请填写变更理由'); return }
+  if (!historyReason.value.trim()) { emit('notice', '回滚配置前请填写变更理由'); return }
+  if (target.section !== historySection.value || !history.value.includes(target)) return
+  const changed = historyFields(target)
+  if (!changed.length) return
+  historyTarget.value = undefined
   requestRiskAction({
-    review: { id: target.id, reason: reason.value.trim() }, allowed: () => canWrite.value,
-    inputs: () => [historySection.value, history.value, sectionRevisions.value[target.section], target.id, reason.value],
-    title: '回滚运营配置分区', target: `${target.section} · r${target.revision} · ${target.id}`, targetLabel: '分区 / 目标修订', impact: '只恢复所选分区；其它分区、当前赛季、下赛季草稿和即时维护均不改写。', confirmLabel: '确认回滚分区', run: () => performRollback(target) })
+    review: { id: target.id, reason: historyReason.value.trim() }, allowed: () => canWrite.value,
+    inputs: () => [historySection.value, history.value, sectionRevisions.value[target.section], target.id, historyReason.value],
+    title: '回滚运营配置分区', target: `${target.section} · r${target.revision} · ${target.id}`, targetLabel: '分区 / 目标修订', impact: `覆盖本分区的本地编辑，恢复字段 ${changed.join('、')}。其他分区、当前赛季、下赛季草稿和即时维护保持原状。`, confirmLabel: '确认回滚分区', run: () => performRollback(target) })
 }
 function deleteBroadcast(id: string) {
   if (!canWrite.value) return
@@ -644,12 +710,13 @@ watch([activeSection, selectedSeasonSlot], () => {
   preview.value = null
   previewGuard.value = null
 }, { flush: 'sync' })
-watch(historySection, async section => {
-  try {
-    const result = await adminApi.operationsSectionHistory(section)
-    if (historySection.value === section) history.value = result
-  }
-  catch (error) { emit('notice', error instanceof Error ? error.message : '分区历史加载失败') }
+watch([historySection, activeSection], () => {
+  historyReason.value = ''
+  historyTarget.value = undefined
+  announcementId.value = ''
+  asOf.value = Date.now()
+  if (activeSection.value === 'versions') void readHistory()
+  else { historyGeneration++; historyLoading.value = false }
 })
 onMounted(load)
 </script>
@@ -668,10 +735,10 @@ onMounted(load)
     </nav>
 
     <section v-if="activeSection !== 'versions'" class="panel config-panel">
-      <header><div><h2>{{ currentSection.title }}</h2><p>{{ currentSection.summary }}</p></div><span class="version-badge">配置 v{{ version }}</span></header>
+      <header><div><h2>{{ currentSection.title }}</h2><p>{{ currentSection.summary }}</p></div><button v-if="editableOperationsSection" type="button" @click="openHistory(editableOperationsSection)">分区历史 · r{{ sectionRevisions[editableOperationsSection] ?? '—' }}</button><span v-else class="version-badge">配置 v{{ version }}</span></header>
       <nav v-if="isSeasonSection" class="season-slot-switcher" aria-label="赛季配置槽位">
-        <button type="button" :class="{ active: selectedSeasonSlot === 'current' }" @click="selectedSeasonSlot = 'current'"><b>当前赛季</b><small>{{ currentSeason?.definition.seasonId || '未加载' }} · 立即生效</small></button>
-        <button type="button" :class="{ active: selectedSeasonSlot === 'next' }" @click="selectedSeasonSlot = 'next'"><b>下赛季草稿</b><small>{{ nextSeason?.definition.seasonId || '空槽' }} · 不立即生效</small></button>
+        <button type="button" :class="{ active: selectedSeasonSlot === 'current' }" @click="selectedSeasonSlot = 'current'"><b>当前赛季</b><small>{{ currentSeason?.definition.seasonId || '未加载' }} · 立即生效</small><small v-if="currentSeason">{{ currentSeason.definition.name }} · r{{ currentSeason.definition.revision }} · {{ seasonStateDirty(currentSeason) ? '有编辑' : '已保存' }}</small></button>
+        <button type="button" :class="{ active: selectedSeasonSlot === 'next' }" @click="selectedSeasonSlot = 'next'"><b>下赛季草稿</b><small>{{ nextSeason?.definition.seasonId || '空槽' }} · 不立即生效</small><small v-if="nextSeason">{{ nextSeason.definition.name }} · r{{ nextSeason.definition.revision }} · {{ seasonStateDirty(nextSeason) ? '有编辑' : '已保存' }}</small></button>
       </nav>
       <div v-if="isSeasonSection && selectedSeasonState" class="season-slot-meta">
         <span class="slot-badge">{{ selectedSeasonSlot === 'current' ? '当前生效槽' : '下赛季草稿槽' }}</span>
@@ -685,22 +752,60 @@ onMounted(load)
         :can-write="canWrite" :configuration-dirty="nextSeason ? seasonStateDirty(nextSeason) : false"
         @notice="emit('notice', $event)" @authority-conflict="refreshSeasonAuthority"
         @changed="refreshSeasonAuthority"/>
+      <div :key="version"><ImmediateMaintenancePanel v-if="activeSection === 'maintenance'"/></div>
       <fieldset class="operations-write-scope" :disabled="!canWrite">
-      <ImmediateMaintenancePanel v-if="activeSection === 'maintenance'"/>
       <div class="config-grid section-grid">
         <SeasonConfigurationEditor v-if="isSeasonSection && selectedSeasonState" v-model="selectedSeasonState.draft" class="wide"
           :slot="selectedSeasonSlot" :section="activeSection as SeasonSection" :cards="catalog" :broadcasts="rankedBroadcasts"
+          :original="selectedSeasonState.definition" :can-write="canWrite"
           @delete-broadcast="deleteBroadcast"/>
         <div v-else-if="isSeasonSection && selectedSeasonSlot === 'next'" class="wide empty-next" data-ui-contract="empty-next-season">
           <b>尚未创建下赛季草稿</b><p>创建动作由服务器生成真实初始草稿，不会在浏览器中静默复制当前赛季。</p>
           <input v-if="canWrite" v-model="createDraftReason" placeholder="创建草稿理由（必填）"/><button v-if="canWrite" class="confirm" type="button" @click="createNextSeasonDraft">创建下赛季草稿</button>
         </div>
         <template v-else-if="activeSection === 'room'">
+          <div class="wide room-compare" tabindex="0" aria-label="模式规则对照">
+            <table><thead><tr><th>模式</th><th>观战</th><th>手牌</th><th>天灾</th><th>调整范围</th></tr></thead>
+              <tbody><tr v-for="row in roomPolicy" :key="row[0]"><td v-for="(cell,i) in row" :key="i">{{ cell }}</td></tr></tbody>
+            </table>
+          </div>
           <fieldset><legend>允许的对战模式</legend><article v-for="mode in form.matchModes" :key="mode.id" class="toggle-row"><span><b>{{ mode.name }}</b><small>{{ mode.id }}</small></span><input v-model="mode.enabled" type="checkbox"/></article><span v-if="!form.matchModes.length">暂无服务端定义的模式</span></fieldset>
           <fieldset class="room-defaults"><legend>默认房间配置</legend><label>默认模式<select v-model="form.defaultRoomConfig.matchModeId"><option v-for="mode in form.matchModes" :key="mode.id" :value="mode.id">{{ mode.name }} · {{ mode.enabled ? '启用' : '停用' }}</option></select></label><label>观战权限<select v-model="form.defaultRoomConfig.spectating"><option value="public">允许所有玩家观战</option><option value="friends">仅好友观战</option><option value="disabled">禁止观战</option></select></label><label>观战手牌<select v-model="form.defaultRoomConfig.handVisibility"><option value="request">查看前申请</option><option value="public">默认公开</option></select></label><label>天灾模式<select v-model="form.defaultRoomConfig.disasterMode"><option value="all">全部天灾</option><option value="random">随机天灾</option><option value="season">赛季天灾</option><option value="none">不使用天灾</option></select></label><p class="wide contract-note">这里定义新房间的初始值；房主修改后的配置仍须通过当前模式和维护策略校验。</p></fieldset>
         </template>
-        <fieldset v-else-if="activeSection === 'announcements'" class="wide announcement-editor" data-ui-contract="independent-long-term-announcements"><legend>大厅长期公告</legend><p class="wide field-help">独立于维护提示。启用且处于有效时间的公告按顺序固定显示在大厅“更换牌库”区域上方；不设置时间表示长期有效。</p><button class="wide" type="button" @click="addAnnouncement">＋ 新增公告</button><article v-for="(item,index) in form.announcements" :key="item.id" class="wide announcement-row"><header><b>公告 {{ index + 1 }}</b><span><button type="button" :disabled="index === 0" @click="moveAnnouncement(index,-1)">上移</button><button type="button" :disabled="index === form.announcements.length - 1" @click="moveAnnouncement(index,1)">下移</button><button type="button" @click="removeAnnouncement(index)">删除</button></span></header><label class="wide">内容<textarea v-model="item.content" rows="3" placeholder="输入长期公告内容"/></label><label>开始时间（可选）<input v-model="item.startsAt" type="datetime-local"/></label><label>结束时间（可选）<input v-model="item.endsAt" type="datetime-local"/></label><label class="toggle-row wide"><span><b>启用此公告</b><small>空内容或无效时间范围无法保存。</small></span><input v-model="item.enabled" type="checkbox"/></label></article><span v-if="!form.announcements.length" class="wide">暂无长期公告。</span></fieldset>
-        <fieldset v-else-if="activeSection === 'features'" class="wide"><legend>模块功能开关</legend><p class="field-help">格式：key=true/false。关闭后前端入口会灰置，服务端仍进行权威校验。</p><label class="wide"><textarea v-model="featureFlags" rows="16"/></label></fieldset>
+        <fieldset v-else-if="activeSection === 'announcements'" class="wide announcement-editor" data-ui-contract="independent-long-term-announcements"><legend>大厅长期公告</legend><p class="wide field-help">独立于维护提示。启用且处于有效时间的公告按顺序固定显示在大厅“更换牌库”区域上方；不设置时间表示长期有效。</p><button class="wide" type="button" @click="addAnnouncement">＋ 新增公告</button>
+          <p class="wide">按本地时间 {{ new Date(asOf).toLocaleString() }} 预览草稿状态，保存后生效。<button type="button" @click="asOf = Date.now()">更新时点</button></p>
+          <article v-for="(item,index) in form.announcements" :key="item.id" class="wide announcement-row">
+            <header><b>{{ index + 1 }} · {{ announcementState(item) }}</b><span>
+              <button type="button" :disabled="index === 0" @click="moveAnnouncement(index,-1)">上移</button>
+              <button type="button" :disabled="index === form.announcements.length - 1" @click="moveAnnouncement(index,1)">下移</button>
+              <button type="button" @click="announcementId = item.id">查看与编辑</button>
+            </span></header>
+            <span class="excerpt">{{ item.content || '未填写正文' }}</span>
+            <small>{{ item.startsAt?.replace('T',' ') || '不限开始' }} 至 {{ item.endsAt?.replace('T',' ') || '长期' }}</small>
+          </article>
+          <AdminDrawer v-if="announcement" title="大厅公告" @close="announcementId = ''">
+            <div class="announcement-row">
+              <label class="wide">内容<textarea v-model="announcement.content" rows="5"/></label>
+              <label>开始时间（可选）<input v-model="announcement.startsAt" type="datetime-local"/></label>
+              <label>结束时间（可选）<input v-model="announcement.endsAt" type="datetime-local"/></label>
+              <label class="toggle-row wide">启用此公告<input v-model="announcement.enabled" type="checkbox"/></label>
+              <section class="wide"><b>正文预览 · {{ announcementState(announcement) }}</b><p class="preview-copy">{{ announcement.content || '未填写正文' }}</p></section>
+              <p class="wide">关闭后保留草稿，需在列表预览并保存分区。</p>
+              <button type="button" @click="removeAnnouncement(form.announcements.indexOf(announcement))">从草稿移除</button>
+            </div>
+          </AdminDrawer>
+          <span v-if="!form.announcements.length" class="wide">暂无长期公告。</span></fieldset>
+        <fieldset v-else-if="activeSection === 'features'" class="wide"><legend>模块功能开关</legend>
+          <p v-if="flags.error" role="alert">{{ flags.error }}</p>
+          <label v-for="item in flagItems" :key="item.key" class="toggle-row">
+            <span><b>{{ item.name }} · {{ item.enabled ? '已启用' : '已停用' }}</b><small>{{ item.scope }}</small></span>
+            <input type="checkbox" :checked="item.enabled" @change="setFlag(item.key, !item.enabled)"/>
+          </label>
+          <p v-if="!flags.error && !flagItems.length">当前未配置开关。</p>
+          <details class="wide"><summary>高级 · 原始配置</summary>
+            <label>每行一个 key=true/false，保留未识别项<textarea v-model="featureFlags" rows="6"/></label>
+          </details>
+        </fieldset>
         <fieldset v-else-if="activeSection === 'maintenance'" class="wide"><legend>预约维护计划</legend><label class="toggle-row"><span><b>启用维护计划</b><small>到达开始前1小时自动关闭所有新开局入口。</small></span><input v-model="form.maintenance.enabled" type="checkbox"/></label><label class="wide">维护提示<textarea v-model="form.maintenance.message" rows="4" placeholder="启用维护时必填"/></label><label>开始时间<input v-model="form.maintenance.startsAt" type="datetime-local"/></label><label>结束时间（可选）<input v-model="form.maintenance.endsAt" type="datetime-local" :disabled="!form.maintenance.endsAt"/></label><label class="toggle-row wide"><span><b>不设置结束时间</b><small>预约维护持续到管理员点击下方解除按钮。</small></span><input type="checkbox" :checked="!form.maintenance.endsAt" @change="toggleMaintenanceEnd"/></label><label>提前广播（小时）<input v-model.number="form.maintenance.advanceBroadcastHours" type="number" min="1" max="168"/></label><label>预计维护时长（小时）<input v-model.number="form.maintenance.expectedDurationHours" type="number" min="1" max="168"/></label><p class="wide contract-note">下方按钮只解除预约维护，不会结束上方即时维护，也不提交本页其他未保存编辑；重复点击不会再次增加配置版本。两种维护均解除后才开放新对局。</p><button v-if="canWrite" class="confirm wide" type="button" :disabled="startingServer || !loadedMaintenanceEnabled" data-ui-contract="idempotent-server-start" @click="startServer">{{ startingServer ? '正在解除…' : loadedMaintenanceEnabled ? '启动服务器（解除预约维护）' : '预约维护未开启' }}</button></fieldset>
       </div>
       <footer v-if="canWrite && isSeasonSection && selectedSeasonState" class="config-actions"><input v-model="selectedSeasonState.reason" placeholder="此槽位的变更理由（必填）"/><button @click="previewSeasonDefinition">预览赛季定义</button><button class="confirm" @click="applySeasonDefinition">{{ selectedSeasonSlot === 'current' ? '保存当前配置' : '保存下赛季草稿' }}</button></footer>
@@ -711,21 +816,43 @@ onMounted(load)
     </section>
 
     <template v-else>
-      <section class="panel runtime-panel">
-        <header><div><h2>后端运行状态</h2><p>运行探针只在此处展示，不与运营配置字段混排。</p></div><button :disabled="loading" @click="load()">刷新</button></header>
-        <div v-if="runtime" class="runtime-grid"><article><small>服务版本</small><b>{{ runtime.serviceVersion }}</b><span>{{ observedAt }}</span></article><article><small>在线账号 / WS</small><b>{{ runtime.onlineAccountCount }} / {{ runtime.webSocketConnectionCount }}</b><span>账号 / 连接</span></article><article><small>房间 / 对局</small><b>{{ runtime.roomCount }} / {{ runtime.activeGameCount }}</b><span>房间 / 进行中</span></article><article><small>卡牌数据</small><b>{{ runtime.cardCount }}</b><span>当前加载卡牌</span></article><article><small>卡图 CDN</small><b>{{ runtime.cdn.state }}</b><span>{{ runtime.cdn.configured ? '已配置' : '未配置' }} · {{ runtime.cdn.detail || runtime.cdn.name }}</span></article><article class="http-budget" :class="{ failed: runtime.httpPerformance.withinBudget === false }"><small>HTTP 低卡顿预算</small><b>{{ httpBudgetState }}</b><span>最近 {{ runtime.httpPerformance.windowSeconds }} 秒 · {{ runtime.httpPerformance.sampleCount }} 个有效样本</span></article><article><small>样本构成</small><b>{{ runtime.httpPerformance.readSampleCount }} / {{ runtime.httpPerformance.mutationSampleCount }}</b><span>读取 / 写入 · 状态探针 {{ runtime.httpPerformance.diagnosticRequestCount }}</span></article><article><small>应用延迟</small><b>{{ runtime.httpPerformance.averageDurationMilliseconds }} ms</b><span>P95 {{ runtime.httpPerformance.p95LatencyBand }}</span></article><article><small>在途 / 峰值</small><b>{{ runtime.httpPerformance.inFlight }} / {{ runtime.httpPerformance.peakInFlight }}</b><span>当前 / 最近一分钟峰值</span></article><article><small>慢请求</small><b>{{ runtime.httpPerformance.slowRequestCount }}</b><span>{{ runtime.httpPerformance.slowRequestPercent }}% · 超过 {{ runtime.httpPerformance.slowRequestThresholdMilliseconds }} ms</span></article><article><small>429 / 5xx</small><b>{{ runtime.httpPerformance.rateLimitedCount }} / {{ runtime.httpPerformance.serverErrorCount }}</b><span>{{ runtime.httpPerformance.rateLimitedPercent }}% / {{ runtime.httpPerformance.serverErrorPercent }}%</span></article><article><small>计划性 503 / 客户端断开</small><b>{{ runtime.httpPerformance.expectedUnavailableCount }} / {{ runtime.httpPerformance.clientCancelledCount }}</b><span>独立观察，不计入 5xx 故障率</span></article></div>
-      </section>
+
       <section class="panel history-panel">
         <header><div><h2>分区版本历史</h2><p>每次只恢复所选分区，不改写其它运营预设、赛季定义或即时维护状态。</p></div><label>分区<select v-model="historySection"><option value="room">对战与房间</option><option value="features">功能开关</option><option value="announcements">长期公告</option><option value="maintenance">预约维护</option></select></label></header>
-        <label class="history-reason">回滚理由（必填）<input v-model="reason" placeholder="说明为何恢复该分区"/></label>
-        <PagedCollection :items="history" v-slot="{ items: paged27988 }"><article v-for="item in paged27988" :key="item.id"><span><b>{{ item.section }} r{{ item.revision }} · {{ item.action }}</b><small>全局 v{{ item.operationsVersion }} · {{ item.actorName }} · {{ new Date(item.createdAt).toLocaleString() }}</small></span><p>{{ item.reason || '无备注' }}</p><small v-if="item.changedFields.length">字段：{{ item.changedFields.join('、') }}</small><button v-if="canWrite" @click="rollback(item)">仅回滚此分区</button></article></PagedCollection>
-        <span v-if="!history.length">暂无分区历史</span>
+        <p v-if="historyLoading" role="status">正在读取分区历史…</p>
+        <p v-else-if="historyError" role="alert">{{ historyError }} <button type="button" @click="readHistory">重试</button></p>
+        <PagedCollection v-else :items="history" v-slot="{ items }">
+          <article v-for="item in items" :key="item.id" class="version-item">
+            <span><b>r{{ item.revision }} · {{ item.action }}</b><small>全局 v{{ item.operationsVersion }} · {{ item.actorName }} · {{ new Date(item.createdAt).toLocaleString() }}</small></span>
+            <span class="excerpt">{{ item.reason || '无备注' }}</span>
+            <button type="button" @click="historyTarget = item">核对差异</button>
+          </article>
+        </PagedCollection>
+        <span v-if="!historyLoading && !historyError && !history.length">暂无分区历史</span>
+        <AdminDrawer v-if="historyTarget" title="分区版本差异" @close="historyTarget = undefined">
+          <h3>{{ currentSection.title }} · {{ historySection }} r{{ sectionRevisions[historySection] ?? '—' }} → r{{ historyTarget.revision }}</h3>
+          <p>{{ historyTarget.actorName }} · {{ historyTarget.reason || '无备注' }}</p>
+          <p>与已读取版本相比，将恢复 {{ historyFields(historyTarget).length }} 项字段。</p>
+          <ul><li v-for="field in historyFields(historyTarget)" :key="field">{{ field }}</li></ul>
+          <details><summary>历史分区内容</summary><pre class="preview-copy">{{ JSON.stringify(historyTarget.config,null,2) }}</pre></details>
+          <template v-if="canWrite && historyFields(historyTarget).length">
+            <label class="history-reason">回滚理由（必填）<input v-model="historyReason" placeholder="说明为何恢复该分区"/></label>
+            <button class="confirm" type="button" :disabled="!historyReason.trim() || loading" @click="rollback(historyTarget)">仅回滚此分区</button>
+          </template>
+        </AdminDrawer>
       </section>
     </template>
   </div>
 </template>
 
 <style scoped>
+.version-item{display:grid;gap:8px;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;padding:10px 0;border-bottom:1px solid #36464f}
+.version-item span{display:grid}.panel summary{cursor:pointer;color:#dfc789;padding:8px 0}
+.excerpt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.preview-copy{white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit}
+.room-compare{min-width:0;max-width:100%;overflow:auto}.room-compare table{width:100%;min-width:580px;text-align:left;border-collapse:collapse}
+.room-compare th,.room-compare td{padding:10px;border-bottom:1px solid #3d4a50}
+@media(max-width:700px){.version-item{grid-template-columns:1fr}.announcement-row header{flex-wrap:wrap}}
 .operations-write-scope{min-width:0;max-width:100%;margin:0;padding:0;border:0}.operations-write-scope:disabled{opacity:.72}
 .season-slot-switcher{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:14px}.season-slot-switcher button{display:flex;min-width:0;min-height:52px;flex-direction:column;align-items:flex-start;gap:4px;white-space:normal;overflow-wrap:anywhere}.season-slot-switcher button.active{border-color:#c29c3d;background:#2c2512;color:#f5d775}.season-slot-switcher small{color:#7f8b91}.season-slot-meta{display:flex;min-width:0;align-items:center;flex-wrap:wrap;gap:10px;margin-top:10px;padding:10px;border:1px solid #35424a;overflow-wrap:anywhere}.season-slot-meta small{margin-right:auto}.slot-badge{padding:5px 8px;border:1px solid #b7953f;color:#e6ca77!important}.slot-error,.empty-next{margin-top:10px;padding:12px;border:1px solid #9c3e47;background:#2a1014;color:#ffc8ce;overflow-wrap:anywhere}.empty-next{display:grid;gap:10px}.empty-next input{width:100%}
 .ranked-shared-tiers{display:grid;grid-template-columns:1fr;gap:16px}.ranked-shared-tiers article{min-width:0;padding:18px;border:1px solid #44515b;background:#0a1117}.ranked-shared-tiers h3{margin:0 0 14px;font-size:18px}.tier-name-fields,.tier-number-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-top:12px}.ranked-shared-tiers input{width:100%;min-width:0}

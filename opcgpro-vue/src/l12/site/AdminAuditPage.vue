@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import type { AdminAudit } from '@/l12/platform'
+import { hasPermission, type AdminAudit } from '@/l12/platform'
 import AdminDrawer from './AdminDrawer.vue'
 import AdminHistoryNav from './AdminHistoryNav.vue'
 import PagedCollection from './PagedCollection.vue'
@@ -15,22 +15,25 @@ const props = defineProps<{ accountId?: string }>()
 const route = useRoute()
 const eventId = computed(() => props.accountId ? '' : String(route.query.eventId ?? '').trim())
 const scope = ref<'target' | 'actor'>('target')
-const filters = reactive({ category: '', outcome: '', actorId: '', commandId: '', correlationId: '' })
-const fields = { category: '类型', outcome: '结果', actorId: '操作者', commandId: '命令', correlationId: '关联' }
+const filters = reactive({ category: '', outcome: '', actorId: '', commandId: '', correlationId: '', targetAccountId: '', fromUtc: '', untilUtc: '' })
+const fields = { category: '类型', outcome: '结果', actorId: '操作者', commandId: '命令', correlationId: '关联', targetAccountId: '目标账号', fromUtc: '起始 UTC', untilUtc: '截止前 UTC' }
+const link = computed(() => props.accountId || eventId.value ? '' : String(route.query.commandId || route.query.correlationId || '').trim())
+const linkKey = computed(() => route.query.commandId ? 'commandId' : 'correlationId')
 const active = computed(() => Object.keys(fields).filter(k => filters[k as keyof typeof fields]) as (keyof typeof fields)[])
 function clearFilter(key: keyof typeof fields) {
   filters[key] = ''
   void load()
 }
 const selected = ref<AdminAudit>()
-const draft = ref<Pick<typeof filters, 'actorId'|'commandId'|'correlationId'>>()
+const draft = ref<Omit<typeof filters, 'category'|'outcome'>>()
+const timeInvalid = computed(() => Boolean(draft.value?.fromUtc && draft.value.untilUtc && draft.value.fromUtc >= draft.value.untilUtc))
 const dirty = computed(() => !!draft.value && Object.entries(draft.value).some(([k,v]) => filters[k as keyof typeof filters] !== v))
 function advanced() {
-  const { actorId, commandId, correlationId } = filters
-  draft.value = { actorId, commandId, correlationId }
+  const { actorId, commandId, correlationId, targetAccountId, fromUtc, untilUtc } = filters
+  draft.value = { actorId, commandId, correlationId, targetAccountId, fromUtc, untilUtc }
 }
 function apply() {
-  if (!draft.value || !allowed.value) return
+  if (!draft.value || !allowed.value || timeInvalid.value) return
   const values = draft.value
   draft.value = undefined
   Object.assign(filters, values)
@@ -39,7 +42,8 @@ function apply() {
 const { state, rows, allowed, move, load } = useAdminHistory<AdminAudit>('admin.audit.read',
   () => '/api/admin/v1/audit', () => {
     if (props.accountId) return scope.value === 'target' ? { targetAccountId: props.accountId } : { actorId: props.accountId }
-    return eventId.value ? { eventId: eventId.value } : { ...filters }
+    return eventId.value ? { eventId: eventId.value } : { ...filters,
+      fromUtc: filters.fromUtc ? filters.fromUtc + 'Z' : undefined, untilUtc: filters.untilUtc ? filters.untilUtc + 'Z' : undefined }
   }, () => { draft.value = undefined; selected.value = undefined })
 const actions: Record<string, string> = {
   'account.role.set': '调整角色', 'account.status.set': '调整账号状态', 'account.password-admin-reset': '重置密码',
@@ -62,8 +66,18 @@ function change(next: typeof scope.value) {
   scope.value = next
   void load()
 }
-watch(eventId, () => { void load() })
-onMounted(load)
+function loadRoute() {
+  if (!props.accountId) {
+    filters.commandId = filters.correlationId = ''
+    if (link.value) {
+      Object.assign(filters, { category: '', outcome: '', actorId: '', targetAccountId: '', fromUtc: '', untilUtc: '' })
+      filters[linkKey.value] = link.value
+    }
+  }
+  void load()
+}
+watch([eventId, link, linkKey], loadRoute)
+onMounted(loadRoute)
 </script>
 <template>
   <section class="audit-page admin-list" :class="{ expanded: showCategory }">
@@ -90,7 +104,11 @@ onMounted(load)
         <label>操作者 ID<input v-model.trim="draft.actorId" placeholder="操作者 ID"></label>
         <label>命令 ID<input v-model.trim="draft.commandId" placeholder="命令 ID"></label>
         <label>关联 ID<input v-model.trim="draft.correlationId" placeholder="关联 ID"></label>
-        <button :disabled="!allowed">应用筛选</button>
+        <label>目标账号 ID<input v-model.trim="draft.targetAccountId" placeholder="仅有明确编号的处置或命令"/></label>
+        <label>起始时间（UTC，含）<input v-model="draft.fromUtc" type="datetime-local"/></label>
+        <label>截止时间（UTC，不含）<input v-model="draft.untilUtc" type="datetime-local"/></label>
+        <p v-if="timeInvalid" role="alert">截止时间须晚于起始时间。</p>
+        <button :disabled="!allowed || timeInvalid">应用筛选</button>
       </form>
     </AdminDrawer>
     <AdminListBar v-model="showCategory" optional="类型">
@@ -125,14 +143,15 @@ onMounted(load)
         <dt>理由</dt><dd>{{ selected.reason || '未记录' }}</dd>
         <template v-if="selected.comment && selected.comment !== selected.reason"><dt>备注</dt><dd>{{ selected.comment }}</dd></template>
         <dt>审计编号</dt><dd>{{ selected.id }}</dd>
-        <dt>命令编号</dt><dd>{{ selected.commandId || '—' }}</dd>
-        <dt>关联编号</dt><dd>{{ selected.correlationId || '—' }}</dd>
+        <dt>命令编号</dt><dd>{{ selected.commandId || '—' }} <router-link v-if="selected.commandId && hasPermission('admin.commands.read')" :to="{ path:'/admin/system/commands', query:{ commandId: selected.commandId } }">查看操作结果</router-link></dd>
+        <dt>关联编号</dt><dd>{{ selected.correlationId || '—' }} <router-link v-if="selected.correlationId" :to="{ path:'/admin/system/audit', query:{ correlationId: selected.correlationId } }">查同一关联编号</router-link></dd>
         <dt>权限</dt><dd>{{ selected.permission || '—' }}</dd>
       </dl>
     </AdminDrawer>
   </section>
 </template>
 <style scoped>
+.audit-page a,dd a{color:#b9ddeb}
 .audit-page{box-sizing:border-box;min-width:0;padding:clamp(10px,2vw,20px);border:1px solid #35424a;background:#0e161d;overflow-wrap:anywhere;container-type:inline-size}
 h2{margin:0 0 14px;font-size:20px}
 p,small,dt,.headings{color:#b3c1c9;line-height:1.6}

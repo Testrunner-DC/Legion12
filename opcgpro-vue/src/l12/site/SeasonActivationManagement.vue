@@ -262,14 +262,21 @@ function disarm() {
       <strong :data-status="planStatus">{{ statusLabel(planStatus) }}</strong>
     </header>
 
-    <div v-if="next || plan" class="plan-grid">
+    <div class="readiness" aria-label="切季准备状态">
+      <span><small>排位准入</small><b>{{ impact && impactCurrent && !configurationDirty ? admissionLabel(impact.rankedAdmissionImpact) : '待预览确认' }}</b></span>
+      <span><small>结算就绪情况</small><b>{{ impact && impactCurrent && !configurationDirty ? readinessSummary(impact) : '暂无有效预览' }}</b></span>
+      <span><small>等待 / 阻断</small><b>{{ plan?.lastErrorCode ? codeLabel(plan.lastErrorCode) : impact && impactCurrent && !configurationDirty ? impact.blockingCodes.map(codeLabel).join('、') || (impact.valid ? '本次预览通过' : '预览未通过') : '请先核对切季影响' }}</b></span>
+    </div>
+    <details v-if="next || plan" :open="planStatus === 'completed'">
+      <summary>计划详情 · {{ formatTime(plan?.scheduledAt || planDefinition?.startsAt) }} · {{ plan ? codeLabel(plan.suggestedActionCode) : '未预约' }}</summary>
+      <div class="plan-grid">
       <article><small>计划版本 / 意图</small><b>{{ plan ? `g${plan.generation}` : '未生成' }}</b><span>{{ plan?.intentMask || '未预约' }}</span></article>
       <article><small>预约 / 切换时间</small><b>{{ formatTime(plan?.armedAt) }}</b><span>{{ formatTime(plan?.scheduledAt || planDefinition?.startsAt) }}</span></article>
       <article><small>执行权</small><b>{{ leaseLabel(plan?.leaseState) }}</b><span>{{ plan?.leaseExpiresAt ? `有效至 ${formatTime(plan.leaseExpiresAt)}` : '当前无执行者占用' }}</span></article>
       <article><small>最近尝试</small><b>{{ plan?.attemptCount ?? 0 }} 次</b><span>{{ formatTime(plan?.lastAttemptAt) }}</span></article>
       <article v-if="plan?.status === 'completed'" data-ui-contract="completed-season-activation"><small>完成时间</small><b>{{ formatTime(plan.completedAt) }}</b><span>最近切季已完成</span></article>
-      <article class="wide"><small>等待 / 阻断</small><b>{{ plan?.lastErrorCode ? codeLabel(plan.lastErrorCode) : '当前无阻断' }}</b><span>{{ plan ? codeLabel(plan.suggestedActionCode) : '先预览切季影响，再确认预约' }}</span></article>
-    </div>
+      </div>
+    </details>
     <p v-else class="empty-state">创建并保存下赛季草稿后，才能预览和预约自动切季。</p>
 
     <div v-if="next" class="action-row">
@@ -295,7 +302,7 @@ function disarm() {
         <span><b>{{ impact.summaryNotificationCount }}</b><small>赛季总结通知（预估）</small></span>
       </div>
       <p>{{ settlementPreviewNotice }}</p>
-      <p><b>排位准入：</b>{{ admissionLabel(impact.rankedAdmissionImpact) }}；{{ readinessSummary(impact) }}。</p>
+      <p>该预览反映上方观测时点的状态，切换前仍须复核。</p>
       <ul v-if="impact.blockingCodes.length"><li v-for="code in impact.blockingCodes" :key="code">{{ codeLabel(code) }}</li></ul>
       <p v-if="impact.suggestedActionCodes.length"><b>建议动作：</b>{{ impact.suggestedActionCodes.map(codeLabel).join('；') }}</p>
     </section>
@@ -303,6 +310,9 @@ function disarm() {
 </template>
 
 <style scoped>
+.readiness{display:grid;grid-template-columns:1fr 2fr 1fr;gap:10px}.readiness span{display:grid;gap:4px;align-content:start;overflow-wrap:anywhere}
+.readiness small{color:#9eafb7}.activation-management summary{cursor:pointer;color:#d1c298;padding:5px 0}
+@media(max-width:850px){.readiness{grid-template-columns:1fr}}
 .activation-management{box-sizing:border-box;display:grid;min-width:0;max-width:100%;gap:12px;margin-top:16px;padding:16px;border:1px solid #4a4030;background:#0b1218;overflow-wrap:anywhere}.activation-management>header,.impact-preview>header{display:flex;min-width:0;align-items:center;justify-content:space-between;gap:12px}.activation-management h3{margin:2px 0;font-size:20px}.activation-management p{margin:0;color:#93a0a5;font-size:14px}.activation-management header small{color:#c8a84f;letter-spacing:.08em}.activation-management header strong{flex:none;padding:6px 9px;border:1px solid #756535;color:#efd16f}.plan-grid{display:grid;min-width:0;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.plan-grid article{display:flex;min-width:0;flex-direction:column;gap:5px;padding:10px;border:1px solid #334049;background:#101821}.plan-grid .wide{grid-column:1/-1}.plan-grid small,.plan-grid span{color:#87949a;font-size:13px}.plan-grid b{overflow-wrap:anywhere}.action-row{display:grid;min-width:0;grid-template-columns:minmax(180px,1fr) auto auto auto;gap:8px}.action-row input,.action-row button{box-sizing:border-box;min-width:0;max-width:100%;min-height:44px;border:1px solid #4c5961;background:#080e13;padding:9px;color:#fff;font:700 14px 'Microsoft YaHei'}.action-row button:disabled{opacity:.45}.action-row .confirm{border-color:#b9953f;background:#2c2411;color:#f0d582}.action-row .danger{border-color:#9c3e47;background:#2a1014;color:#ffc8ce}.notice,.error,.empty-state{padding:10px;border:1px solid #5a512f}.error{border-color:#9c3e47!important;background:#2a1014;color:#ffc8ce!important}.impact-preview{display:grid;min-width:0;gap:10px;padding:12px;border:1px solid #866f35;background:#17150d}.impact-preview.blocked{border-color:#9c3e47;background:#211014}.impact-preview header small{letter-spacing:0;color:#87949a}.transition{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.transition span{display:flex;min-width:0;flex-direction:column;gap:4px;padding:9px;border:1px solid #39464d}.transition small{color:#87949a}.impact-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.impact-counts span{display:flex;min-width:0;flex-direction:column;align-items:center;padding:10px;border:1px solid #39464d;text-align:center}.impact-counts b{font-size:20px;color:#efd16f}.impact-counts small{color:#87949a}.impact-preview ul{margin:0;padding-left:20px;color:#ffc8ce}.impact-preview li+li{margin-top:5px}
 @media(max-width:1000px){.plan-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.action-row{grid-template-columns:1fr 1fr}.action-row input{grid-column:1/-1}}
 @media(max-width:650px){.activation-management{padding:12px}.activation-management>header,.impact-preview>header{align-items:flex-start;flex-direction:column}.plan-grid,.action-row,.transition,.impact-counts{grid-template-columns:1fr}.plan-grid .wide,.action-row input{grid-column:auto}.action-row button{width:100%}}

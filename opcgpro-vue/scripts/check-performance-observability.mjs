@@ -12,7 +12,7 @@ const reliability = read('服务端WebSocket/TwelveLegions/L12HttpReliability.cs
 const server = read('服务端WebSocket/TwelveLegions/L12WebSocketServer.cs')
 const runtimeModel = read('服务端WebSocket/TwelveLegions/L12RuntimeStatus.cs')
 const platform = read('opcgpro-vue/src/l12/platform.ts')
-const operationsPanel = read('opcgpro-vue/src/l12/site/AdminOperationsPanel.vue')
+const operationsPanel = read('opcgpro-vue/src/l12/site/AdminServerStoragePanel.vue')
 const packageDocument = readJson('opcgpro-vue/package.json')
 
 let checks = 0

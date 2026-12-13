@@ -4386,15 +4386,18 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         });
         _app.MapGet("/api/admin/audit", (HttpRequest request, string? category, string? outcome,
             string? actorId, string? commandId, string? correlationId, int? limit,
-            bool? paged, string? after, string? eventId, string? targetAccountId) =>
+            bool? paged, string? after, string? eventId, string? targetAccountId,
+            DateTimeOffset? fromUtc, DateTimeOffset? untilUtc) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminAuditRead, out _, out var failure)) return failure;
-            if (paged == true || after is not null || eventId is not null || targetAccountId is not null)
+            if (fromUtc >= untilUtc) return Results.BadRequest(new { message = "截止时间须晚于起始时间" });
+            if (paged == true || after is not null || eventId is not null || targetAccountId is not null
+                || fromUtc is not null || untilUtc is not null)
             {
                 if (!L12HistoryKey.TryParse(after, out var cursor))
                     return Results.BadRequest(new { message = "无效的分页位置，请从首页重新查询" });
                 return Results.Ok(_platform.AuditPage(category, Math.Clamp(limit ?? 50, 1, 100), outcome,
-                    actorId, commandId, correlationId, eventId, targetAccountId, cursor));
+                    actorId, commandId, correlationId, eventId, targetAccountId, cursor, fromUtc, untilUtc));
             }
             return Results.Ok(_platform.AdminAudit(category, limit ?? 200, outcome, actorId, commandId,
                 correlationId));

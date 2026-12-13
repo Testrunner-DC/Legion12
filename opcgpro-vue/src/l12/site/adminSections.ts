@@ -28,13 +28,14 @@ export const adminSections = [
   { id: 'bugs', label: 'Bug 闭环', domain: 'quality', path: '/admin/users/bugs', icon: '⚑', permissions: ['admin.bugs.read'] },
   { id: 'releases', label: '软件发布', domain: 'system', path: '/admin/system/releases', icon: '⇧', permissions: ['releases.read', 'releases.runtime.read'] },
   { id: 'security', label: '安全状态', domain: 'system', path: '/admin/system/security', icon: '◆', permissions: ['admin.security.read'] },
-  { id: 'storage', label: '服务器状态', domain: 'system', path: '/admin/system/storage', icon: '▤', permissions: ['admin.security.read'] },
+  { id: 'storage', label: '运行与存储', domain: 'system', path: '/admin/system/storage', icon: '▤', permissions: ['admin.security.read'] },
   { id: 'commands', label: '操作记录', domain: 'system', path: '/admin/system/commands', icon: '⌁', permissions: ['admin.commands.read'] },
   { id: 'audit', label: '审计日志', domain: 'system', path: '/admin/system/audit', icon: '≡', permissions: ['admin.audit.read'] },
 ] as const
 export type AdminTab = typeof adminSections[number]['id']
 export type AdminDomain = typeof adminDomains[number]['id']
 export function visibleAdminSections(allowed: (permission: string) => boolean) {
-  return adminSections.filter(item => !item.permissions.length || item.permissions.some(allowed))
+  return adminSections.filter(item => !item.permissions.length || item.permissions.some(allowed)
+    || (item.id === 'storage' && allowed('admin.runtime.read') && allowed('releases.runtime.read')))
 }
 export function adminSection(id: string | undefined) { return adminSections.find(item => item.id === id) }
