@@ -62,7 +62,9 @@ async function fixture(render = false) {
     updateBug: (id, body) => { const call = { id, body: { ...body }, ...deferred() }; writes.push(call); return call.promise },
   }
   const paged = compile(pagedSource, {}, true)
-  const component = compile(source, { 'vue-router': { useRoute: () => route }, '@/l12/platform': { adminApi, platformState, hasPermission: () => allowed.value }, './PagedCollection.vue': { __esModule: true, default: paged } }, render)
+  const component = compile(source, { 'vue-router': { useRoute: () => route }, '@/l12/platform': { adminApi, platformState, hasPermission: () => allowed.value }, './AdminDrawer.vue': { __esModule: true, default: { emits: ['close','step'], setup(_, { emit, slots }) {
+    return () => Vue.h('section', [Vue.h('button', { onClick: () => emit('close') }, '关闭'), slots.default()])
+  } } }, './AdminListBar.vue': { __esModule: true, default: { render: () => null }, localTime: value => value }, './PagedCollection.vue': { __esModule: true, default: paged } }, render)
   const root = node('root'), app = renderer.createApp(component)
   app.component('router-link', { props: ['to'], setup: (props, { slots }) => () => Vue.h('a', { href: props.to }, slots.default?.()) })
   app.config.errorHandler = error => errors.push(error)
@@ -194,11 +196,13 @@ try {
       history: [{ id: 'synthetic-data-proof', action: 'data-correction-proof', actorName: 'synthetic-verifier',
         createdAt: '2026-10-27T01:00:00Z', comment: 'synthetic operator evidence binding only' }] }
     f.calls.at(-1).resolve(incoming); await pending; await flush()
-    const historyDetails = walk(f.root).find(child => child.tag === 'details')
-    assert.ok(historyDetails?.props.onToggle)
-    historyDetails.props.onToggle({ target: { open: true } }); await flush()
+    const historyButton = walk(f.root).find(child => child.tag === 'button' && text(child).startsWith('处理记录'))
+    assert.ok(historyButton?.props.onClick)
+    assert.equal(f.detailCalls.length, 0)
+    historyButton.props.onClick(); await flush()
     assert.equal(f.detailCalls.length, 1)
     f.detailCalls[0].resolve(incoming.items[0]); await flush()
+    assert.match(text(f.root), /synthetic operator evidence binding only/)
     assert.match(text(f.root), /数据修正已核验/)
     const definitions = walk(f.root).filter(child => child.tag === 'dt').map(text)
     assert.deepEqual(definitions, ['数据核验', '核验时版本', '核验记录'])

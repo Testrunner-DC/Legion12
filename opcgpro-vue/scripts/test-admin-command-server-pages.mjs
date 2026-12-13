@@ -56,7 +56,9 @@ async function fixture(render = false, permitted = true) {
     commandsPage: query => { const call = { query: { ...query }, ...deferred() }; calls.push(call); return call.promise },
     command: id => { const call = { id, ...deferred() }; details.push(call); return call.promise },
   }
-  const component = compile(source, { '@/l12/platform': { adminApi, platformState, hasPermission: () => allowed.value }, './PagedCollection.vue': { __esModule: true, default: compile(pagedSource, {}, true) } }, render)
+  const component = compile(source, { '@/l12/platform': { adminApi, platformState, hasPermission: () => allowed.value }, './AdminDrawer.vue': { __esModule: true, default: { emits: ['close','step'], setup(_, { emit, slots }) {
+    return () => Vue.h('section', [Vue.h('button', { onClick: () => emit('close') }, '关闭'), slots.default()])
+  } } }, './AdminListBar.vue': { __esModule: true, default: { render: () => null }, localTime: value => value }, './PagedCollection.vue': { __esModule: true, default: compile(pagedSource, {}, true) } }, render)
   const root = node('root'), app = renderer.createApp(component); app.config.errorHandler = error => errors.push(error)
   app.mount(root); await flush()
   return { state: app._instance.setupState, calls, legacyCalls, details, errors, allowed, platformState, root, unmount: () => app.unmount() }
@@ -123,13 +125,15 @@ await test('permission absent on mount causes zero list/detail requests', async 
   const f = await fixture(false, false); try { assert.equal(f.calls.length, 0); assert.equal(f.legacyCalls.length, 0); await f.state.show(row(1).id); assert.equal(f.details.length, 0) } finally { f.unmount() }
 })
 await test('real full SFC/Paged template navigates intact rows, closes pending detail, reads payload/result only', () => use(async f => {
-  assert.equal(walk(f.root).filter(child => child.props.class === 'row').length, 10)
+  assert.equal(walk(f.root).filter(child => child.props.class === 'row admin-grid').length, 10)
   button(f.root, '下一页').props.onClick(); f.calls.at(-1).resolve(pageFor(2)); await flush(); assert.equal(f.state.page, 2)
-  assert.equal(walk(f.root).filter(child => child.props.class === 'row').length, 10)
-  walk(f.root).find(child => child.props.class === 'row').props.onClick(); await flush(); button(f.root, '关闭').props.onClick(); f.details[0].resolve(row(11)); await flush(); assert.equal(f.state.selected, null)
-  walk(f.root).find(child => child.props.class === 'row').props.onClick(); f.details[1].resolve(row(11)); await flush()
+  assert.equal(walk(f.root).filter(child => child.props.class === 'row admin-grid').length, 10)
+  walk(f.root).find(child => child.props.class === 'row admin-grid').props.onClick(); await flush(); button(f.root, '关闭').props.onClick(); f.details[0].resolve(row(11)); await flush(); assert.equal(f.state.selected, null)
+  walk(f.root).find(child => child.props.class === 'row admin-grid').props.onClick(); f.details[1].resolve(row(11)); await flush()
   assert.ok(text(f.root).includes('synthetic-payload')); assert.ok(text(f.root).includes('synthetic-result'))
-  assert.equal(walk(f.root).some(child => child.tag === 'button' && /批准|执行/.test(text(child))), false)
+  assert.equal(walk(f.root).some(child => child.tag === 'button' && child.props.class !== 'row admin-grid' && /批准|执行/.test(text(child))), false)
+  assert.equal(walk(f.root).filter(child => child.props.class === 'row admin-grid').length, 10)
+  assert.equal(f.details.length, 2)
   const select = walk(f.root).find(child => child.tag === 'select'); select.options.forEach(option => { option.selected = option.props.value === 'requested' }); select.dispatch('change'); await flush()
   assert.equal(f.calls.at(-1).query.status, 'requested'); assert.equal(f.calls.at(-1).query.page, 1); assert.equal(f.state.selected, null)
   f.calls.at(-1).reject(new Error('visible read failure')); await flush(); assert.ok(text(f.root).includes('visible read failure')); assert.ok(!text(f.root).includes('暂无命令记录'))

@@ -117,7 +117,7 @@ try {
       const overflow = await page.evaluate(() => [document.documentElement, ...document.querySelectorAll('dialog[open]')]
         .map(el => el.scrollWidth - el.clientWidth))
       assert.ok(overflow.every(value => value <= 1), name + ' overflow ' + width + ' ' + overflow)
-      if (width !== 320) await page.screenshot({ path: path.join(out, name + '-' + width + '.png') })
+      if (width !== 320 && !process.env.L12_QA_COMPACT) await page.screenshot({ path: path.join(out, name + '-' + width + '.png') })
     }
     results.push(name)
   }
@@ -176,6 +176,7 @@ try {
   assert.equal((await audits()).at(-1).after, 'after-1')
   const actorInput = page.getByPlaceholder('操作者 ID')
   for (const value of ['legacy', 'slow', 'latest']) {
+    await click('高级筛选')
     await actorInput.fill(value)
     await actorInput.press('Enter')
     if (value === 'legacy') await wait('未返回有效的分页结果')

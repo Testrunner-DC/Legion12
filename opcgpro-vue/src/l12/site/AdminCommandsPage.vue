@@ -2,6 +2,11 @@
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { adminApi, hasPermission, platformState, type AdminCommand } from '@/l12/platform'
 import PagedCollection from './PagedCollection.vue'
+import AdminDrawer from './AdminDrawer.vue'
+import AdminListBar, { localTime } from './AdminListBar.vue'
+const showActor = ref(true)
+const labels: Record<string,string> = { requested: '历史待处理', executed: '已执行', failed: '失败', rejected: '已拒绝' }
+const risks: Record<string, string> = { low:'低风险', medium:'中风险', high:'高风险', critical:'严重风险' }
 type CommandPage = Awaited<ReturnType<typeof adminApi.commandsPage>>
 const commands = ref<AdminCommand[]>([]), result = ref<CommandPage | null>(null)
 const selected = ref<AdminCommand | null>(null), selectedId = ref('')
@@ -60,25 +65,36 @@ onMounted(() => { mounted = true; void load() })
 onBeforeUnmount(() => { disposed = true; retireActor() })
 </script>
 <template>
-  <section class="commands-page">
-    <header><div><h2>管理操作记录</h2><p>新操作直接执行并写入审计；历史待处理请求不会自动执行。执行结果、关联编号和失败原因集中查看。</p></div><div><select v-model="status" @change="load(1)"><option value="">全部状态</option><option value="requested">历史待处理</option><option value="executed">已执行</option><option value="failed">失败</option><option value="rejected">已拒绝</option></select><button :disabled="loading" @click="load()">刷新</button></div></header>
+  <section class="commands-page admin-list">
+    <header><div><h2>管理操作记录</h2><p>新操作直接执行并写入审计。历史待处理请求不会自动执行。</p></div><div><select aria-label="操作状态" v-model="status" @change="load(1)"><option value="">全部状态</option><option value="requested">历史待处理</option><option value="executed">已执行</option><option value="failed">失败</option><option value="rejected">已拒绝</option></select><button :disabled="loading" @click="load()">刷新</button></div></header>
     <p v-if="notice" class="notice" role="alert">{{ notice }}</p><p v-else-if="loading">正在读取命令记录…</p>
-    <div class="layout">
-      <section class="panel">
-        <PagedCollection :items="commands" :page-size="pageSize" :server-page="page" :server-total="result?.total ?? 0" :busy="loading" @page="load" v-slot="{ items }"><button v-for="command in items" :key="command.id" class="row" @click="show(command.id)"><code>{{ command.id }}</code><b>{{ command.type }}</b><span>{{ command.actorName }} · {{ command.status }}</span><small v-if="command.failureReason">失败：{{ command.failureReason }}</small></button></PagedCollection>
+    <AdminListBar v-model="showActor" optional="操作者" :total="result?.total" :page="page" :count="commands.length">
+      <button v-if="status" type="button" @click="status = ''; load(1)">状态 · {{ labels[status] || status }} ×</button>
+    </AdminListBar>
+    <section class="panel" :class="{ compact: !showActor }">
+      <div v-if="commands.length" class="admin-grid headings"><span>发起时间（本地）</span><span>命令编号</span><span>类型</span><span v-if="showActor">操作者</span><span>状态 / 风险</span></div>
+        <PagedCollection :items="commands" :page-size="pageSize" :server-page="page" :server-total="result?.total ?? 0" :busy="loading" @page="load" v-slot="{ items }">
+          <button v-for="command in items" :key="command.id" class="row admin-grid" @click="show(command.id)">
+            <time>{{ localTime(command.requestedAt) }}</time><code>{{ command.id }}</code>
+            <b>{{ command.type }}</b><span v-if="showActor">{{ command.actorName || '未记录' }}</span>
+            <span>{{ command.dryRun ? '预览 · ' : '' }}{{ labels[command.status] || command.status || '未知' }} · {{ risks[command.risk] || command.risk || '风险未知' }}</span>
+            <small v-if="command.failureReason">失败原因　{{ command.failureReason }}</small>
+          </button>
+        </PagedCollection>
         <p v-if="result && !commands.length && !loading">暂无命令记录。</p>
       </section>
-      <section class="panel detail">
-        <header v-if="selectedId"><h3>命令详情</h3><button @click="closeDetail">关闭</button></header>
-        <p v-if="detailLoading">正在读取命令详情…</p><p v-else-if="detailError" class="notice" role="alert">{{ detailError }}</p>
-        <template v-else-if="selected"><dl><dt>类型 / 状态</dt><dd>{{ selected.type }} · {{ selected.status }}</dd><dt>权限 / 作用域</dt><dd>{{ selected.permission }} · {{ selected.scope }}</dd><dt>关联 ID</dt><dd><code>{{ selected.correlationId }}</code></dd><dt>结果</dt><dd>{{ selected.resultMessage || selected.failureReason || '待处理' }}</dd></dl><pre>{{ JSON.stringify({ payload: selected.payload, result: selected.result }, null, 2) }}</pre></template>
-        <p v-else>选择一条命令查看详情。</p>
-      </section>
-    </div>
+      <AdminDrawer v-if="selectedId" title="命令详情" :index="commands.findIndex(row => row.id === selectedId)" :count="commands.length" @step="show(commands[$event]!.id)" @close="closeDetail">
+        <div class="detail">
+        <h3>{{ selectedId }}</h3>
+        <p v-if="detailLoading">正在读取命令详情…</p><p v-else-if="detailError" class="notice" role="alert">{{ detailError }} <button @click="show(selectedId)">重试</button></p>
+        <template v-else-if="selected"><dl><dt>类型 / 状态</dt><dd>{{ selected.type }} · {{ labels[selected.status] || selected.status }}</dd><dt>权限 / 作用域</dt><dd>{{ selected.permission }} · {{ selected.scope }}</dd><dt>关联 ID</dt><dd><code>{{ selected.correlationId }}</code></dd><dt>结果</dt><dd>{{ selected.resultMessage || selected.failureReason || '待处理' }}</dd></dl><pre>{{ JSON.stringify({ payload: selected.payload, result: selected.result }, null, 2) }}</pre></template>
+        </div>
+      </AdminDrawer>
+
   </section>
 </template>
 <style scoped>
-.commands-page{display:grid;gap:14px}.commands-page>header,.commands-page>header>div{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}.commands-page h2,.commands-page h3{margin:0 0 6px}.commands-page p,.commands-page span,.commands-page small{color:#89979d}.commands-page button,.commands-page select{min-height:38px;padding:7px 10px;border:1px solid #4b5961;background:#080e13;color:#fff}.layout{display:grid;grid-template-columns:minmax(320px,.8fr) minmax(0,1.2fr);gap:14px}.panel{min-width:0;padding:16px;border:1px solid #35424a;background:#0e161d}.row{display:grid;width:100%;grid-template-columns:minmax(0,1fr) minmax(120px,.7fr);gap:5px;border-width:1px 0 0!important;text-align:left}.row code,.row small{grid-column:1/-1;overflow-wrap:anywhere}.detail>header{display:flex;justify-content:space-between}.detail dl{display:grid;grid-template-columns:120px minmax(0,1fr);gap:8px}.detail dd{margin:0;overflow-wrap:anywhere}.detail pre{overflow:auto;padding:10px;background:#080e13;color:#aeb8bc}.notice{padding:10px;border-left:3px solid #d1b25c;background:#241c0a;color:#edd584!important}
-@media(max-width:850px){.commands-page>header{flex-direction:column}.layout{grid-template-columns:1fr}.detail dl{grid-template-columns:1fr}}
-.commands-page,.commands-page>header,.commands-page>header>div,.layout,.panel,.row,.detail pre{box-sizing:border-box;min-width:0;max-width:100%}.row b,.row span{min-width:0;overflow-wrap:anywhere}.commands-page>header>div:last-child{flex-wrap:wrap}
+.commands-page{display:grid;gap:6px}.commands-page>header,.commands-page>header>div{display:flex;align-items:flex-start;flex-wrap:wrap;justify-content:space-between;gap:10px}.commands-page>header>div:first-child{display:block}.commands-page header p{margin:0}.commands-page h2,.commands-page h3{margin:0 0 6px}.commands-page p,.commands-page .row span,.commands-page small{color:#becbd1}.commands-page button,.commands-page select{min-height:38px;padding:7px 10px;border:1px solid #4b5961;background:#080e13;color:#fff}.panel{min-width:0;padding:16px;border:1px solid #35424a;background:#0e161d}.row small{grid-column:1/-1}.panel{--cols:155px 1.6fr 1.2fr 1fr 1fr}.panel.compact{--cols:155px 1.6fr 1.2fr 1fr}.detail{padding-top:16px}.detail dl{display:grid;grid-template-columns:120px minmax(0,1fr);gap:8px}.detail dd{margin:0;overflow-wrap:anywhere}.detail pre{overflow:auto;padding:10px;background:#080e13;color:#aeb8bc}.notice{padding:10px;border-left:3px solid #d1b25c;background:#241c0a;color:#edd584!important}
+@media(max-width:850px){.commands-page>header{flex-direction:column}.detail dl{grid-template-columns:1fr}}
+.commands-page,.commands-page>header,.commands-page>header>div,.panel,.row,.detail pre{box-sizing:border-box;min-width:0;max-width:100%}.row b,.row span{min-width:0;overflow-wrap:anywhere}.commands-page>header>div:last-child{flex-wrap:wrap}
 </style>

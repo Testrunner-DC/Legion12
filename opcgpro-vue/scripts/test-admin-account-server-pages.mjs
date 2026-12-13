@@ -59,7 +59,7 @@ async function fixture() {
     resetAccountPassword: async (...args) => { mutationCalls.push({ kind: 'reset', args }); return resetGate.promise },
     deleteAccount: async (...args) => { mutationCalls.push({ kind: 'delete', args }); return { removedPrivateRecords: 0, revokedSessions: 1 } },
   }
-  const component = compile(accountSource, { '@/l12/platform': { adminApi, hasPermission: () => true, platformState }, './PagedCollection.vue': { default: {} }, './AdminRiskActionDialog.vue': { default: {} }, './useAdminRiskAction': { useAdminRiskAction: () => ({ riskAction, riskBusy, riskError, requestRiskAction: action => { riskCalls.push(action); riskAction.value = action }, cancelRiskAction: () => { riskAction.value = null }, confirmRiskAction() {} }) } }, {
+  const component = compile(accountSource, { '@/l12/platform': { adminApi, hasPermission: () => true, platformState }, './AdminDrawer.vue': { default: {} }, './AdminListBar.vue': { default: {}, localTime: value => value }, './PagedCollection.vue': { default: {} }, './AdminRiskActionDialog.vue': { default: {} }, './useAdminRiskAction': { useAdminRiskAction: () => ({ riskAction, riskBusy, riskError, requestRiskAction: action => { riskCalls.push(action); riskAction.value = action }, cancelRiskAction: () => { riskAction.value = null }, confirmRiskAction() {} }) } }, {
     setTimeout: callback => { const id = ++timerId; timers.set(id, callback); return id }, clearTimeout: id => timers.delete(id),
     navigator: { clipboard: { writeText: () => clipboardGate.promise } },
   })

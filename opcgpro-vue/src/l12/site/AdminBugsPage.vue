@@ -3,6 +3,8 @@ import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { adminApi, hasPermission, platformState, type BugReport } from '@/l12/platform'
 import PagedCollection from './PagedCollection.vue'
+import AdminDrawer from './AdminDrawer.vue'
+import { localTime } from './AdminListBar.vue'
 
 type ClosureDisposition = NonNullable<BugReport['closureDisposition']>
 type BugPage = Awaited<ReturnType<typeof adminApi.bugsPage>>
@@ -25,9 +27,10 @@ const notice = ref('')
 const loading = ref(false)
 const loadError = ref('')
 const saving = reactive<Record<string, boolean>>({})
-const detailLoading = reactive<Record<string, boolean>>({})
-const detailErrors = reactive<Record<string, string>>({})
-const details = reactive<Record<string, BugReport | undefined>>({})
+const historyItem = ref<BugReport>()
+const history = ref<BugReport['history']>()
+const detailError = ref('')
+let historySequence = 0
 // Cache only unsaved editor fields, not full reports/history or a second list.
 // Bases and latestRows hold the current page's authoritative read only.
 const drafts = new Map<string, Draft>()
@@ -64,8 +67,7 @@ function installRow(row: BugReport, version: number) {
 }
 function invalidateRead() {
   ++requestSequence; result.value = null; bugs.value = []; bases.clear(); latestRows.clear(); loadError.value = ''; loading.value = false
-  Object.keys(details).forEach(key => delete details[key])
-  Object.keys(detailErrors).forEach(key => delete detailErrors[key])
+  closeHistory()
 }
 function currentRow(item: BugReport) { return actorOwner()() && bugs.value.includes(item) && bases.has(item.id) }
 function draftConflict(item: BugReport) { return result.value && bases.get(item.id)?.version !== result.value.platformVersion }
@@ -94,23 +96,28 @@ const displayHistoryValue = (value?: string) => value && (dispositionLabels[valu
 const closureLabel = (item: BugReport) => item.status !== 'closed' && item.status !== 'resolved'
   ? '处理中'
   : item.closureDisposition ? dispositionLabels[item.closureDisposition] : '历史关闭'
-const historyFor = (id: string) => details[id]?.history ?? []
-
-async function loadHistory(item: BugReport, event: Event) {
-  const target = event.target as HTMLDetailsElement | null
-  if (!target?.open || details[item.id] || detailLoading[item.id]) return
-  const ownsActor = actorOwner()
-  detailLoading[item.id] = true; delete detailErrors[item.id]
+function closeHistory() {
+  ++historySequence
+  historyItem.value = undefined
+  history.value = undefined
+  detailError.value = ''
+}
+async function loadHistory(item: BugReport) {
+  if (!currentRow(item) || !hasPermission('admin.bugs.read')) return
+  closeHistory()
+  historyItem.value = item
+  const sequence = historySequence
+  const current = () => sequence === historySequence && currentRow(item) && hasPermission('admin.bugs.read')
   try {
     const detail = await adminApi.bugDetail(item.id)
-    if (!ownsActor()) return
-    details[item.id] = detail
+    if (!current()) return
+    if (detail.id !== item.id || !Array.isArray(detail.history)) throw new Error('处理记录回执无效，请重试')
+    history.value = detail.history
   } catch (cause) {
-    if (ownsActor()) detailErrors[item.id] = cause instanceof Error ? cause.message : '处理记录读取失败'
-  } finally {
-    if (ownsActor()) detailLoading[item.id] = false
+    if (current()) detailError.value = cause instanceof Error ? cause.message : '处理记录读取失败'
   }
 }
+watch(() => hasPermission('admin.bugs.read'), closeHistory, { flush: 'sync' })
 
 async function load(nextPage = page.value) {
   if (!actorOwner()()) return
@@ -243,7 +250,7 @@ onBeforeUnmount(() => { disposed = true; retireActor() })
             <template v-if="item.verifiedBy && item.verifiedAt"><dt>{{ item.closureDisposition === 'data_corrected_verified' ? '核验记录' : '复测记录' }}</dt><dd>{{ item.verifiedBy }} · {{ new Date(item.verifiedAt).toLocaleString() }}</dd></template>
             <template v-if="item.duplicateOf"><dt>关联反馈</dt><dd>{{ item.duplicateOf }}</dd></template>
           </dl>
-          <details @toggle="loadHistory(item, $event)"><summary>处理记录{{ details[item.id] ? `（${historyFor(item.id).length}）` : '（按需读取）' }}</summary><p v-if="detailLoading[item.id]">正在读取处理记录…</p><p v-else-if="detailErrors[item.id]" class="notice">{{ detailErrors[item.id] }}</p><ol v-else-if="details[item.id]" ><li v-for="entry in historyFor(item.id)" :key="entry.id"><b>{{ actionLabel(entry.action) }}</b><span>{{ entry.actorName }} · {{ new Date(entry.createdAt).toLocaleString() }}</span><p>{{ entry.comment || `${displayHistoryValue(entry.fromValue) || '无'} → ${displayHistoryValue(entry.toValue) || '无'}` }}</p></li></ol></details>
+          <button type="button" @click="loadHistory(item)">处理记录（按需读取）</button>
         </div>
         <fieldset v-if="hasPermission('admin.bugs.write')" :disabled="saving[item.id]" class="editor">
           <p v-if="draftConflict(item)" class="notice">服务器版本已变化；本条未保存草稿和原提交版本已保留。请核对当前记录，或<button type="button" @click="discardDraft(item)">放弃本条未保存草稿并用当前服务端记录</button>。</p>
@@ -287,6 +294,21 @@ onBeforeUnmount(() => { disposed = true; retireActor() })
         </fieldset>
       </article>
     </PagedCollection>
+    <AdminDrawer v-if="historyItem" title="处理记录" :index="bugs.indexOf(historyItem)" :count="bugs.length"
+      @step="loadHistory(bugs[$event]!)" @close="closeHistory">
+      <h3>{{ historyItem.title }}</h3><code>{{ historyItem.id }}</code>
+      <p v-if="detailError" role="alert">{{ detailError }} <button @click="loadHistory(historyItem)">重试</button></p>
+      <p v-else-if="!history" role="status">正在读取处理记录…</p>
+      <p v-else-if="!history.length">暂无处理记录。</p>
+      <ol v-else>
+        <PagedCollection :key="historyItem.id" :items="history" v-slot="{ items }">
+          <li v-for="entry in items" :key="entry.id">
+            <b>{{ actionLabel(entry.action) }}</b> · {{ entry.actorName }} · {{ localTime(entry.createdAt) }}
+            <p>{{ entry.comment || `${displayHistoryValue(entry.fromValue) || '无'} → ${displayHistoryValue(entry.toValue) || '无'}` }}</p>
+          </li>
+        </PagedCollection>
+      </ol>
+    </AdminDrawer>
     <p v-if="result && !bugs.length && !loading" class="empty">暂无符合筛选条件的反馈。</p>
   </section>
 </template>

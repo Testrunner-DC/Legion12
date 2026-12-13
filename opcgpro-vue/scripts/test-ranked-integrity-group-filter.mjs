@@ -124,6 +124,7 @@ async function fixture() {
       } },
   }, historyPath)
   const Panel = loadSfc(panelPath, {
+    './AdminListBar.vue': { __esModule: true, default: loadSfc(path.join(root, 'src/l12/site/AdminListBar.vue')), localTime: value => value },
     './PagedCollection.vue': { __esModule: true, default: PagedCollection }, './RankedIntegrityActions.vue': { __esModule: true, default: Actions },
     './AdminAccountPicker.vue': { __esModule: true, default: Picker }, '../rankedIntegrity': { integrityLabel: value => value },
     'vue-router': router, './adminHistory': history,
