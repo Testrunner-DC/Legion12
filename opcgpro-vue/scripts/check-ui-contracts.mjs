@@ -1699,7 +1699,10 @@ const contracts = [
     && l12AdminControlPlane.includes('"approval_disabled"'), '后台新命令必须由有权限管理员直接执行，同时保留幂等、版本冲突、高风险审计失败关闭、持久结果和历史待审批隔离'],
   [platform.includes('/api/admin/v1/content/publish') && platform.includes('/api/admin/v1/content/rollback') && adminSiteContent.includes('直接发布') && adminSiteContent.includes('直接回滚') && !adminSiteContent.includes('双人审批'), '官网内容必须通过服务端批量命令直接发布与回滚，不得恢复前端逐键发布或双人审批'],
   [adminSiteContent.includes('previewContent') && adminSiteContent.includes('发布预览完成') && adminSiteContent.includes('wouldChange') && adminSiteContent.includes('未写入线上内容'), '内容后台必须展示不写入的发布预览与变化摘要'],
-  [adminPage.includes('commandId: commandId.value') && adminPage.includes('correlationId: correlationId.value') && adminPage.includes('outcome: outcome.value'), '审计页必须可按结果、命令 ID 与关联 ID 筛选'],
+  [['commandId','correlationId','outcome'].every(key => adminPage.includes('filters.' + key + '"'))
+    && adminPage.includes('eventId: eventId.value } : { ...filters }')
+    && adminPage.includes('targetAccountId: props.accountId') && adminPage.includes('actorId: props.accountId')
+    && adminPage.includes('AdminHistoryNav'), '审计页必须可按结果、命令 ID 与关联 ID 筛选，并按账号目标和操作者翻页'],
   [platform.includes("releaseArtifacts: () => platformRequest<VerifiedReleaseArtifact[]>('/api/admin/v1/releases/artifacts')") && !platform.includes('registerReleaseArtifact') && hasReadonlyReleaseArtifactSource(releasePage), '发布后台只能读取适配器提供的已验证工件，不得提供客户端工件注册或自报 verified 入口'],
   [platform.includes('/api/admin/v1/releases/deploy') && platform.includes('/api/admin/v1/releases/rollback')
     && platform.includes("commandBody('release-deploy', { artifactId, environment, expectedVersion, dryRun, reason })")

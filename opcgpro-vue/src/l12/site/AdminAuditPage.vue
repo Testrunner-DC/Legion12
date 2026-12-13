@@ -1,16 +1,112 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { adminApi, type AdminAudit } from '@/l12/platform'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import type { AdminAudit } from '@/l12/platform'
+import AdminDrawer from './AdminDrawer.vue'
+import AdminHistoryNav from './AdminHistoryNav.vue'
 import PagedCollection from './PagedCollection.vue'
-const audits = ref<AdminAudit[]>([]); const category = ref(''); const outcome = ref(''); const actorId = ref(''); const commandId = ref(''); const correlationId = ref(''); const loading = ref(false); const notice = ref('')
-async function load() { loading.value = true; try { audits.value = await adminApi.audit({ category: category.value, outcome: outcome.value, actorId: actorId.value, commandId: commandId.value, correlationId: correlationId.value }) } catch (cause) { notice.value = cause instanceof Error ? cause.message : '审计记录读取失败' } finally { loading.value = false } }
+import { useAdminHistory } from './adminHistory'
+
+const props = defineProps<{ accountId?: string }>()
+const route = useRoute()
+const eventId = computed(() => props.accountId ? '' : String(route.query.eventId ?? '').trim())
+const scope = ref<'target' | 'actor'>('target')
+const filters = reactive({ category: '', outcome: '', actorId: '', commandId: '', correlationId: '' })
+const selected = ref<AdminAudit>()
+const { state, rows, allowed, move, load } = useAdminHistory<AdminAudit>('admin.audit.read',
+  () => '/api/admin/v1/audit', () => {
+    if (props.accountId) return scope.value === 'target' ? { targetAccountId: props.accountId } : { actorId: props.accountId }
+    return eventId.value ? { eventId: eventId.value } : { ...filters }
+  }, () => { selected.value = undefined })
+const actions: Record<string, string> = {
+  'account.role.set': '调整角色', 'account.status.set': '调整账号状态', 'account.password-admin-reset': '重置密码',
+  'account.logical-delete': '逻辑删除', 'account.session.revoke': '撤销会话', 'account.sessions.revoke-all': '撤销全部会话',
+  'reputation.account-revoke': '撤销赛事信誉记录', 'ranked-ban-set': '设置排位禁赛', 'ranked-ban-clear': '解除排位禁赛',
+  'username-changed': '变更用户名', 'username-self-change': '本人改名', 'username-request-approved': '批准改名',
+  'logical-delete': '逻辑删除', 'tournament-reputation-fact': '赛事信誉变更',
+}
+function actionLabel(row: AdminAudit) {
+  if ((row.category === 'account' || row.category === 'command') && Object.prototype.hasOwnProperty.call(actions, row.action))
+    return actions[row.action]
+  return row.category + ' · ' + row.action
+}
+const result = (row: AdminAudit) => {
+  const labels: Record<string, string> = { succeeded: '成功', executed: '已执行', denied: '拒绝', failed: '失败' }
+  return (row.dryRun ? '预览 · ' : '') + (labels[row.outcome || ''] || row.outcome || '结果未知')
+}
+function change(next: typeof scope.value) {
+  if (scope.value === next) { if (!state.ready && !state.loading) void load(); return }
+  scope.value = next
+  void load()
+}
+watch(eventId, () => { void load() })
 onMounted(load)
 </script>
 <template>
-  <section class="audit-page panel"><header><div><h2>管理与安全审计</h2><p>按操作者、命令和关联编号追溯管理动作。</p></div><div class="filters"><select v-model="category"><option value="">全部类型</option><option value="account">账号权限</option><option value="session">会话安全</option><option value="security">安全</option><option value="command">命令</option><option value="content">内容</option><option value="effect">卡效</option><option value="release">发布</option></select><select v-model="outcome"><option value="">全部结果</option><option value="succeeded">成功</option><option value="executed">已执行</option><option value="failed">失败</option><option value="denied">拒绝</option></select><input v-model="actorId" placeholder="操作者 ID"><input v-model="commandId" placeholder="命令 ID"><input v-model="correlationId" placeholder="关联 ID"><button :disabled="loading" @click="load">查询</button></div></header><p v-if="notice" class="notice">{{ notice }}</p><PagedCollection :items="audits" v-slot="{ items }"><article v-for="audit in items" :key="audit.id"><span>{{ new Date(audit.createdAt).toLocaleString() }}<small>{{ audit.actorName }}</small></span><b>{{ audit.category }} · {{ audit.action }}<small>{{ audit.outcome || 'success' }}</small></b><code>{{ audit.target }}</code><span>{{ audit.fromValue || '无' }} → {{ audit.toValue || '无' }}<small v-if="audit.comment">{{ audit.comment }}</small><code v-if="audit.correlationId">关联：{{ audit.correlationId }}</code></span></article></PagedCollection><p v-if="!audits.length && !loading">暂无管理操作记录。</p></section>
+  <section class="audit-page">
+    <h2>{{ accountId ? '账号审计' : '管理与安全审计' }}</h2>
+    <template v-if="accountId">
+      <div class="scopes">
+        <button :disabled="!allowed" :aria-pressed="scope === 'target'" @click="change('target')">涉及该账号的处理</button>
+        <button :disabled="!allowed" :aria-pressed="scope === 'actor'" @click="change('actor')">该账号执行的操作</button>
+      </div>
+      <p v-if="scope === 'target'">按明确的账号编号查找处置和命令。仅记录旧名称或缺少目标编号的历史无法归属。一次处理可能留下多条审计。</p>
+      <p v-else>按操作者编号查询。本人操作自己的账号时，两组都能查到。</p>
+    </template>
+    <p v-else-if="eventId">指定审计记录 · {{ eventId }}　<router-link to="/admin/system/audit">查看全部</router-link></p>
+    <form v-else class="filters" @submit.prevent="load">
+        <select aria-label="操作类型" v-model="filters.category"><option value="">全部类型</option><option value="account">账号权限</option><option value="session">会话安全</option><option value="security">安全</option><option value="command">命令</option><option value="content">内容</option><option value="effect">卡效</option><option value="release">发布</option></select>
+        <select aria-label="处理结果" v-model="filters.outcome"><option value="">全部结果</option><option value="succeeded">成功</option><option value="executed">已执行</option><option value="failed">失败</option><option value="denied">拒绝</option></select>
+        <input v-model.trim="filters.actorId" placeholder="操作者 ID">
+        <input v-model.trim="filters.commandId" placeholder="命令 ID">
+        <input v-model.trim="filters.correlationId" placeholder="关联 ID">
+        <button :disabled="state.loading || !allowed">查询</button>
+    </form>
+    <AdminHistoryNav :state="state" :allowed="allowed" :count="rows.length" @move="move"/>
+    <p v-if="state.ready && !rows.length">{{ eventId ? '未找到该审计记录，可能已归档。' : '当前范围内没有可确认的记录。' }}</p>
+    <div v-if="rows.length" class="audit-line headings"><span>时间</span><span>操作者</span><span>操作与对象</span><span>结果</span></div>
+    <PagedCollection :items="rows" :page-size="50" v-slot="{ items }">
+      <button v-for="row in items" :key="row.id" class="audit-line entry" @click="selected = row">
+        <time>{{ new Date(row.createdAt).toLocaleString() }}</time>
+        <span>{{ row.actorName }}<small>{{ row.actorId || '未记录编号' }}</small></span>
+        <span>{{ actionLabel(row) }}<small>{{ row.target || '对象未记录' }}</small></span>
+        <span>{{ result(row) }}<small>查看详情 ›</small></span>
+      </button>
+    </PagedCollection>
+    <AdminDrawer v-if="selected" title="审计详情" @close="selected = undefined">
+      <h3>{{ actionLabel(selected) }}</h3>
+      <small>{{ selected.category }} · {{ selected.action }}</small>
+      <p>{{ new Date(selected.createdAt).toLocaleString() }} · {{ result(selected) }}</p>
+      <dl>
+        <dt>操作者</dt><dd>{{ selected.actorName }} · {{ selected.actorId || '未记录编号' }}</dd>
+        <dt>处理对象</dt><dd>{{ selected.target || '未记录' }}</dd>
+        <dt>变更前</dt><dd>{{ selected.fromValue ?? '未记录' }}</dd>
+        <dt>变更后</dt><dd>{{ selected.toValue ?? '未记录' }}</dd>
+        <dt>理由</dt><dd>{{ selected.reason || '未记录' }}</dd>
+        <template v-if="selected.comment && selected.comment !== selected.reason"><dt>备注</dt><dd>{{ selected.comment }}</dd></template>
+        <dt>审计编号</dt><dd>{{ selected.id }}</dd>
+        <dt>命令编号</dt><dd>{{ selected.commandId || '—' }}</dd>
+        <dt>关联编号</dt><dd>{{ selected.correlationId || '—' }}</dd>
+        <dt>权限</dt><dd>{{ selected.permission || '—' }}</dd>
+      </dl>
+    </AdminDrawer>
+  </section>
 </template>
 <style scoped>
-.panel{padding:18px;border:1px solid #35424a;background:#0e161d}.panel>header{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}.panel h2{margin:0 0 6px}.panel p,.panel small{color:#89979d}.filters{display:grid;grid-template-columns:repeat(3,minmax(120px,1fr));gap:7px}.filters button,.filters input,.filters select{box-sizing:border-box;min-height:38px;padding:7px 9px;border:1px solid #4b5961;background:#080e13;color:#fff}.panel article{display:grid;grid-template-columns:minmax(150px,.7fr) minmax(140px,.8fr) minmax(120px,.7fr) minmax(220px,1.4fr);gap:12px;padding:12px 0;border-top:1px solid #303c43}.panel article>span,.panel article>b{display:grid;gap:4px;min-width:0}.panel code{overflow-wrap:anywhere}.notice{padding:10px;border-left:3px solid #d1b25c;background:#241c0a;color:#edd584!important}
-@media(max-width:950px){.panel>header{flex-direction:column}.filters{width:100%}}@media(max-width:700px){.filters{grid-template-columns:1fr}.panel article{grid-template-columns:1fr}}
-.audit-page,.audit-page>header,.filters,.panel article{box-sizing:border-box;min-width:0;max-width:100%}.filters>*{min-width:0;max-width:100%}.panel article>*{min-width:0;overflow-wrap:anywhere}@container (max-width:700px){.panel>header{flex-direction:column}.filters{width:100%;grid-template-columns:1fr}.panel article{grid-template-columns:1fr}}
+.audit-page{box-sizing:border-box;min-width:0;padding:clamp(10px,2vw,20px);border:1px solid #35424a;background:#0e161d;overflow-wrap:anywhere;container-type:inline-size}
+h2{margin:0 0 14px;font-size:20px}
+p,small,dt,.headings{color:#b3c1c9;line-height:1.6}
+small{display:block;font-size:13px}
+dt{margin-top:14px}dd{margin:3px 0;white-space:pre-wrap}
+.filters,.scopes{display:flex;flex-wrap:wrap;gap:8px}
+input,select,button{min-width:0;max-width:100%;box-sizing:border-box;background:#14212b;border:1px solid #495c69;padding:9px;color:#e8eef1;font:inherit;font-size:14px}
+input{flex:1 1 150px}button,a{cursor:pointer;color:#eed488}
+[aria-pressed=true],.entry:hover,.entry:focus-visible{border-color:#d1b35f;background:#252314}
+.audit-line{display:grid;align-items:center;grid-template-columns:1fr 1.1fr 1.6fr .7fr;gap:12px;width:100%;padding:12px 8px;text-align:left;font-size:14px}
+.audit-line>*{min-width:0;overflow-wrap:anywhere}
+.entry{border-width:1px 0 0;background:transparent;color:#f0f3f6}
+.entry small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.entry>span:last-child small{color:#dec67c}
+@container (max-width:680px){.audit-line{grid-template-columns:1fr 1fr;gap:8px}.headings{display:none}.entry small{white-space:normal}.scopes button{flex:1 1 160px}}
+@container (max-width:380px){.audit-line{grid-template-columns:1fr}.entry>span:last-child{display:flex;justify-content:space-between}}
 </style>

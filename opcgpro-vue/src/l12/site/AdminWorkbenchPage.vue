@@ -1,10 +1,34 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { adminApi, hasPermission, type AdminWorkbenchSummary } from '@/l12/platform'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { adminApi, hasPermission, platformState, type AdminWorkbenchSummary, type RuntimeStatus } from '@/l12/platform'
+import AdminDrawer from './AdminDrawer.vue'
 import { visibleAdminSections } from './adminSections'
 import AdminGlobalAnalyticsSummary from './AdminGlobalAnalyticsSummary.vue'
 import UiButton from './UiButton.vue'
 import UiNotice from './UiNotice.vue'
+
+const route = useRoute()
+const router = useRouter()
+const showRuntime = computed(() => route.query.runtime === '1')
+const runtime = ref<RuntimeStatus>()
+const runtimeError = ref('')
+const perf = computed(() => runtime.value?.httpPerformance)
+watch([showRuntime, () => hasPermission('admin.runtime.read') && hasPermission('releases.runtime.read'), () => platformState.account?.id,
+  () => platformState.token, () => platformState.account?.permissionVersion], async ([show, canRead], _, cleanup) => {
+  let current = true
+  cleanup(() => { current = false })
+  runtime.value = undefined
+  runtimeError.value = ''
+  if (!show) return
+  if (!canRead) { runtimeError.value = '当前账号无运行状态读取权限'; return }
+  try {
+    const result = await adminApi.runtimeStatus()
+    if (current) runtime.value = result
+  } catch (cause) {
+    if (current) runtimeError.value = cause instanceof Error ? cause.message : '运行状态读取失败'
+  }
+}, { immediate: true, flush: 'sync' })
 
 const summary = ref<AdminWorkbenchSummary | null>(null)
 const loading = ref(true)
@@ -23,6 +47,19 @@ onMounted(load)
 
 <template>
   <section class="workbench ui-state-scope">
+    <AdminDrawer v-if="showRuntime" title="服务运行状态" @close="router.replace('/admin')">
+      <p v-if="runtimeError" role="alert">{{ runtimeError }}</p>
+      <template v-else-if="runtime && perf">
+        <h3>{{ perf.withinBudget == null ? '样本不足' : perf.withinBudget ? '请求性能在预算内' : '请求性能超出预算' }}</h3>
+        <p>最近 {{ perf.windowSeconds }} 秒 · {{ perf.sampleCount }} 个有效样本</p>
+        <ul v-if="perf.budgetFailures.length"><li v-for="reason in perf.budgetFailures" :key="reason">{{ reason }}</li></ul>
+        <p>延迟 P95　{{ perf.p95LatencyBand }} · 慢请求 {{ perf.slowRequestCount }} 次</p>
+        <p>限流 {{ perf.rateLimitedCount }} 次 · 服务错误 {{ perf.serverErrorCount }} 次</p>
+        <p>在线 {{ runtime.onlineAccountCount }} 人 · 进行中 {{ runtime.activeGameCount }} 场</p>
+        <p>{{ runtime.serviceVersion }} · {{ new Date(runtime.observedAt).toLocaleString() }}</p>
+      </template>
+      <p v-else role="status">正在读取运行状态…</p>
+    </AdminDrawer>
     <header>
       <div><small>CONTROL CENTER</small><h2>工作台</h2><p>待办、异常和最近活动由服务端一次聚合，并按当前账号权限过滤。</p></div>
       <div class="sampling"><span v-if="summary">采样于 {{ new Date(summary.sampledAt).toLocaleString() }}</span><UiButton :busy="loading" @click="load">{{ loading ? '读取中…' : '刷新摘要' }}</UiButton></div>
@@ -32,8 +69,8 @@ onMounted(load)
     <UiNotice v-if="summary?.partial" kind="warning">部分摘要暂时不可用；其余数据仍可操作。不可用区块：{{ summary.unavailableSections.join('、') }}</UiNotice>
     <AdminGlobalAnalyticsSummary v-if="hasPermission('admin.analytics.read')" compact heading="全局数据概览"/>
     <section class="summary-section" aria-labelledby="pending-title"><h3 id="pending-title">待处理事项</h3><div class="action-grid"><router-link class="ui-card" v-for="item in summary?.pending || []" :key="item.id" :to="item.path" :data-state="item.severity"><small>{{ item.kind }}</small><b>{{ item.count ?? item.label }}</b><span>{{ item.detail }}</span></router-link><UiNotice v-if="summary && !summary.pending.length" kind="empty">权限范围内没有待办。</UiNotice></div></section>
-    <section class="summary-section" aria-labelledby="anomaly-title"><h3 id="anomaly-title">运行与异常</h3><div class="action-grid"><router-link class="ui-card" v-for="item in summary?.anomalies || []" :key="item.id" :to="item.path" :data-state="item.severity"><small>{{ item.kind }}</small><b>{{ item.label }}</b><span>{{ item.detail }}</span></router-link><UiNotice v-if="summary && !summary.anomalies.length" kind="empty">权限范围内没有异常摘要。</UiNotice></div></section>
-    <section class="summary-section" aria-labelledby="activity-title"><h3 id="activity-title">最近活动</h3><div class="activity-list"><router-link class="ui-card" v-for="item in summary?.recentActivities || []" :key="item.id" :to="item.path"><span><b>{{ item.label }}</b><small>{{ item.kind }} · {{ item.occurredAt ? new Date(item.occurredAt).toLocaleString() : '本次采样' }}</small></span><em>{{ item.detail }}</em></router-link><UiNotice v-if="summary && !summary.recentActivities.length" kind="empty">权限范围内暂无最近活动。</UiNotice></div></section>
+    <section class="summary-section" aria-labelledby="anomaly-title"><h3 id="anomaly-title">运行与异常</h3><div class="action-grid"><router-link class="ui-card" v-for="item in summary?.anomalies || []" :key="item.id" :to="item.id === 'runtime' ? '/admin?runtime=1' : item.path" :data-state="item.severity"><small>{{ item.kind }}</small><b>{{ item.label }}</b><span>{{ item.detail }}</span></router-link><UiNotice v-if="summary && !summary.anomalies.length" kind="empty">权限范围内没有异常摘要。</UiNotice></div></section>
+    <section class="summary-section" aria-labelledby="activity-title"><h3 id="activity-title">最近活动</h3><div class="activity-list"><router-link class="ui-card" v-for="item in summary?.recentActivities || []" :key="item.id" :to="item.occurredAt ? { path: '/admin/system/audit', query: { eventId: item.id } } : item.path"><span><b>{{ item.label }}</b><small>{{ item.kind }} · {{ item.occurredAt ? new Date(item.occurredAt).toLocaleString() : '本次采样' }}</small></span><em>{{ item.detail }}</em></router-link><UiNotice v-if="summary && !summary.recentActivities.length" kind="empty">权限范围内暂无最近活动。</UiNotice></div></section>
     <section class="summary-section" aria-labelledby="modules-title"><h3 id="modules-title">全部可用任务</h3><div class="module-grid"><router-link class="ui-card" v-for="item in modules" :key="item.id" :to="item.path"><small>{{ item.domain }}</small><b>{{ item.icon }} {{ item.label }}</b><span>进入任务</span></router-link></div></section>
   </section>
 </template>

@@ -1,14 +1,17 @@
 <script setup lang="ts">
+import { hasPermission } from '@/l12/platform'
 defineProps<{ matchId: string; accountId?: string }>()
 </script>
 <template>
   <nav class="match-context" aria-label="对局关联任务">
     <span><small>对局对象</small><code>{{ matchId }}</code></span>
-    <router-link :to="`/admin/matches/archive/${encodeURIComponent(matchId)}`">档案</router-link>
-    <router-link :to="{ path: '/admin/matches/governance', query: { search: matchId } }">治理记录</router-link>
-    <router-link :to="{ path: '/admin/matches/integrity', query: { matchId } }">完整性审计</router-link>
-    <router-link to="/admin/matches/tournaments">赛事上下文</router-link>
-    <router-link v-if="accountId" :to="`/admin/users/accounts/${encodeURIComponent(accountId)}`">账号详情</router-link>
+    <router-link v-if="hasPermission('admin.matches.read')" :to="`/admin/matches/archive/${encodeURIComponent(matchId)}`">档案</router-link>
+    <router-link v-if="hasPermission('admin.match-governance.read')" :to="{ path: '/admin/matches/governance', query: { matchId } }">治理记录</router-link>
+    <router-link v-if="hasPermission('admin.audit.read')" :to="{ path: '/admin/matches/integrity', query: { matchId } }">完整性审计</router-link>
+    <router-link v-if="hasPermission('tournaments.read') && (hasPermission('tournaments.manage') || hasPermission('tournaments.rulings.write'))"
+      :to="{ path: '/admin/matches/tournaments', query: { matchId } }">赛事桌次</router-link>
+    <small v-else>无赛事桌次读取权限</small>
+    <router-link v-if="accountId && hasPermission('admin.accounts.read')" :to="`/admin/users/accounts/${encodeURIComponent(accountId)}`">账号详情</router-link>
   </nav>
 </template>
 <style scoped>

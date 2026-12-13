@@ -181,6 +181,21 @@ const currentRound = computed(() => detail.value?.rounds.at(-1) ?? null)
 const canImportLegacy = computed(() => hasPermission('tournaments.import-legacy'))
 const canGloballyManage = computed(() => props.adminMode && hasPermission('tournaments.manage'))
 const canGloballyRule = computed(() => props.adminMode && hasPermission('tournaments.rulings.write'))
+// Use the permission-filtered snapshot already on screen. A rematch can have a different result.
+const recorded = computed(() => props.adminMode ? String(route.query.matchId ?? '').trim() : '')
+const linkedTable = computed(() => {
+  const id = recorded.value
+  if (!id || !readModelCurrent.value || !(canGloballyManage.value || canGloballyRule.value)) return
+  let found
+  for (const tournament of tournaments.value) for (const round of tournament.rounds) for (const match of round.matches) {
+    const previous = match.events?.find(event => event.recordedMatchId === id)
+    if (match.recordedMatchId !== id && !previous) continue
+    if (found) return null
+    found = { tournament, round: round.number, table: match.table, first: match.playerAName,
+      second: match.playerBName, result: match.recordedMatchId === id ? match.result : previous?.result }
+  }
+  return found
+})
 const visibleTournaments = computed(() => tournaments.value.filter(item => {
   if (tab.value === 'current' && item.status === 'completed') return false
   if (tab.value === 'completed' && item.status !== 'completed') return false
@@ -566,6 +581,7 @@ watch(() => JSON.stringify([platformState.account?.id, platformState.token]), ()
   visibleTournamentRead.request()
 }, { flush: 'sync' })
 watch(() => route.fullPath, () => {
+  if (props.adminMode) detailId.value = null
   actorEpoch++; tournamentLoadEpoch++; deckLoadEpoch++
   loading.value = false; deckLoading.value = false
   readModelOwner.value++; visibleTournamentRead.request()
@@ -643,6 +659,17 @@ onBeforeUnmount(() => {
     <p v-if="!readModelCurrent" role="status">{{ notice || '正在重新核验赛事…' }}</p>
     <div v-show="readModelCurrent" :key="readModelOwner" :inert="!readModelCurrent" class="tournament-read-model">
     <header class="page-head"><div><small>TOURNAMENT OPERATIONS</small><h1>{{ props.adminMode ? '赛事管理' : '赛事中心' }}</h1><p>{{ props.adminMode ? '查看并管理玩家创建的全部赛事；全局管理操作保留版本校验、理由与审计记录。' : '在这里报名、完成赛前签到、查看配对并进入比赛；参赛牌库会在赛前签到时锁定。' }}</p></div><button v-if="!props.adminMode && hasPermission('tournaments.create') && (eligibility?.effective ?? false)" class="gold" @click="tab = 'create'">举办赛事</button></header>
+    <section v-if="recorded" class="eligibility-panel linked-table" aria-label="指定赛事桌次">
+      <small>指定对局 · {{ recorded }}</small>
+      <p v-if="!canGloballyManage && !canGloballyRule" role="alert">当前账号无权读取赛事桌次。</p>
+      <template v-else-if="linkedTable">
+        <h2>{{ linkedTable.tournament.name }} · 第 {{ linkedTable.round }} 轮 · 桌 {{ linkedTable.table }}</h2>
+        <p>{{ linkedTable.first }} 对 {{ linkedTable.second || '轮空' }} · {{ linkedTable.result ? resultText(linkedTable.result) : '未记录赛果' }}</p>
+        <button type="button" @click="openDetail(linkedTable.tournament)">查看该赛事</button>
+      </template>
+      <p v-else role="status">{{ linkedTable === null ? '同一编号关联多桌，需人工核实。' : '可见赛事中未找到关联桌次。' }}</p>
+      <router-link to="/admin/matches/tournaments">查看全部赛事</router-link>
+    </section>
     <section v-if="!props.adminMode" class="eligibility-panel" data-tournament-eligibility>
       <div><small>TOURNAMENT ELIGIBILITY</small><b>赛事资质：{{ eligibilityLabel }}</b>
         <p v-if="eligibility?.effective">已具备赛事资质，可以举办赛事。</p>
@@ -654,7 +681,7 @@ onBeforeUnmount(() => {
         <button class="gold" :disabled="eligibilityBusy || eligibilityReason.trim().length < 10" @click="submitEligibility">申请赛事资格</button>
       </template>
     </section>
-    <section v-if="props.adminMode && pendingEligibility.length" class="eligibility-panel" data-tournament-eligibility-review>
+    <section v-if="props.adminMode && !recorded && pendingEligibility.length" class="eligibility-panel" data-tournament-eligibility-review>
       <div><small>TOURNAMENT ELIGIBILITY</small><b>待审赛事资质（{{ pendingEligibility.length }}）</b></div>
       <ul>
         <li v-for="item in pendingEligibility" :key="item.accountId">
@@ -666,6 +693,7 @@ onBeforeUnmount(() => {
     </section>
     <section v-if="!props.adminMode && legacyCandidates.length" class="migration"><div><b>检测到 {{ legacyCandidates.length }} 个本机旧赛事</b><p>旧 localStorage 仅作为待导入来源，不再参与赛事展示或写入。必须先预览，再明确确认导入。</p></div><button v-if="canImportLegacy" :disabled="actionPending('tournament:legacy-import')" @click="previewLegacyImport">预览导入（dry-run）</button><button v-if="legacyPreview" class="gold" :disabled="actionPending('tournament:legacy-import')" @click="confirmLegacyImport">确认导入 {{ legacyPreview.tournaments.length }} 个赛事</button><span v-else-if="!canImportLegacy">当前账号没有旧赛事导入权限</span></section>
     <section v-if="!props.adminMode && legacyPreview" class="migration-preview"><b>导入预览未写入</b><span>摘要 {{ legacyPreview.previewHash }}</span><span v-for="item in legacyPreview.tournaments" :key="item.id">{{ item.code }} · {{ item.name }} · {{ item.participants.length }} 人</span></section>
+    <template v-if="!recorded">
     <nav class="tabs" :class="{ 'admin-tabs': props.adminMode }"><button :class="{active:tab==='current'}" @click="tab='current'">当前赛事</button><button :class="{active:tab==='completed'}" @click="tab='completed'">结束赛事</button><button v-if="!props.adminMode" :class="{active:tab==='mine'}" @click="tab='mine'">我的赛程</button><button v-if="!props.adminMode" :class="{active:tab==='create'}" @click="tab='create'">创建向导</button></nav>
 
     <section v-if="tab !== 'create'" class="registry">
@@ -684,6 +712,7 @@ onBeforeUnmount(() => {
       </div><button class="gold create-action" :disabled="actionPending('tournament:create')||!hasPermission('tournaments.create')" @click="createTournament">{{ actionPending('tournament:create') ? '建立中…' : '建立服务端赛事' }}</button>
     </section>
 
+    </template>
     <div v-if="detail" class="mask" @click.self="detailId=null"><section class="detail">
       <header><div><small>{{ detail.code }} · v{{ detail.version }}</small><h2>{{ detail.name }}</h2></div><button aria-label="关闭" @click="detailId=null">×</button></header>
       <TournamentSupplementControls v-if="isOrganizer(detail) || canGloballyManage" :key="detail.id" :tournament="detail" :disabled="busy" @change="changeSupplement" />
@@ -707,6 +736,9 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.linked-table{overflow-wrap:anywhere;padding:16px;border:1px solid #655933;background:#101a21}
+.linked-table h2{font-size:20px;margin:10px 0}.linked-table small{color:#bdcbd0}
+.linked-table button,.linked-table a{display:inline-block;box-sizing:border-box;margin:8px 12px 0 0;min-height:40px;padding:9px 12px;color:#ecd389;border:1px solid #6c603c;background:#201e15;font:inherit;text-decoration:none;cursor:pointer}
 .tournament-read-model{display:contents}
 .tournament-page.embedded{box-sizing:border-box;width:100%;margin:0;padding:0}
 .tabs.admin-tabs{grid-template-columns:repeat(2,1fr)}

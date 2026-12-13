@@ -1154,10 +1154,17 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             catch (L12OperationsConfigException error) { return Results.BadRequest(new { code = error.Code, message = error.Message }); }
         });
         _app.MapGet("/api/admin/ranked/integrity-audits", (HttpRequest request, string? accountId,
-            string? matchId, bool? reviewOnly, int? limit) =>
+            string? matchId, bool? reviewOnly, int? limit, bool? paged, string? after) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminAuditRead, out var authenticated, out var failure))
                 return failure;
+            if (paged == true || after is not null)
+            {
+                if (!L12HistoryKey.TryParse(after, out var cursor))
+                    return Results.BadRequest(new { message = "无效的分页位置，请从首页重新查询" });
+                return Results.Ok(_platform.IntegrityPage(authenticated.Account, accountId, matchId,
+                    reviewOnly ?? false, Math.Clamp(limit ?? 50, 1, 100), cursor));
+            }
             return Results.Ok(_platform.RankedIntegrityAudits(authenticated.Account, accountId, matchId,
                 reviewOnly ?? false, limit ?? 200));
         });
@@ -3238,13 +3245,13 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             }
             if (L12Authorization.HasPermission(account, L12Permission.AdminRuntimeRead))
             {
-                Capture(L12WorkbenchStage.Runtime, "runtime", "runtime", "服务运行状态", "/admin/system/releases", anomalies, () =>
+                Capture(L12WorkbenchStage.Runtime, "runtime", "runtime", "服务运行状态", "/admin?runtime=1", anomalies, () =>
                 {
                     var performance = _httpPerformance.Snapshot();
                     anomalies.Add(new("runtime", "runtime", "服务运行状态",
                         performance.WithinBudget == false ? "请求性能超出预算，请检查运行状态" :
                         $"{_rooms.RuntimeStats().ActiveGameCount} 场进行中",
-                        "/admin/system/releases", performance.WithinBudget == false ? "warning" : "ok"));
+                        "/admin?runtime=1", performance.WithinBudget == false ? "warning" : "ok"));
                 });
             }
             if (L12Authorization.HasPermission(account, L12Permission.AdminSecurityRead))
@@ -3269,7 +3276,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 Capture(L12WorkbenchStage.Audit, "audit", "audit", "最近活动", "/admin/system/audit", recent, () =>
                     recent.AddRange(_platform.AdminAudit(limit: 6).Select(item => new L12AdminWorkbenchItemView(
                         item.Id, item.Category, item.Action, $"{item.ActorName} · {item.Target}",
-                        "/admin/system/audit", item.Outcome is "failed" or "denied" ? "warning" : "neutral",
+                        $"/admin/system/audit?eventId={Uri.EscapeDataString(item.Id)}", item.Outcome is "failed" or "denied" ? "warning" : "neutral",
                         OccurredAt: item.CreatedAt))));
             }
             request.HttpContext.Response.Headers["Server-Timing"] = timing.ToServerTiming();
@@ -3410,17 +3417,33 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             return AdminCommandResponse(request, command, outcome);
         });
         _app.MapGet("/api/admin/match-governance/draw-requests",
-            (HttpRequest request, string? status, string? search) =>
+            (HttpRequest request, string? status, string? search, string? matchId, bool? paged,
+                int? limit, string? after) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminMatchGovernanceRead,
                     out var authenticated, out var failure)) return failure;
+            if (paged == true || after is not null || matchId is not null)
+            {
+                if (!L12HistoryKey.TryParse(after, out var cursor))
+                    return Results.BadRequest(new { message = "无效的分页位置，请从首页重新查询" });
+                return Results.Ok(_platform.DrawRequestPage(authenticated.Account, status, search,
+                    matchId, Math.Clamp(limit ?? 50, 1, 100), cursor));
+            }
             return Results.Ok(_platform.MatchDrawRequests(authenticated.Account, status, search));
         });
         _app.MapGet("/api/admin/match-governance/player-reports",
-            (HttpRequest request, string? status, string? search) =>
+            (HttpRequest request, string? status, string? search, string? matchId, bool? paged,
+                int? limit, string? after) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminMatchGovernanceRead,
                     out var authenticated, out var failure)) return failure;
+            if (paged == true || after is not null || matchId is not null)
+            {
+                if (!L12HistoryKey.TryParse(after, out var cursor))
+                    return Results.BadRequest(new { message = "无效的分页位置，请从首页重新查询" });
+                return Results.Ok(_platform.PlayerReportPage(authenticated.Account, status, search,
+                    matchId, Math.Clamp(limit ?? 50, 1, 100), cursor));
+            }
             return Results.Ok(_platform.PlayerMatchReports(authenticated.Account, status, search));
         });
         _app.MapPatch("/api/admin/match-governance/draw-requests/{id}",
@@ -4349,9 +4372,17 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             return Results.Ok(_platform.RehearseAuditArchiveRecovery(authenticated.Account));
         });
         _app.MapGet("/api/admin/audit", (HttpRequest request, string? category, string? outcome,
-            string? actorId, string? commandId, string? correlationId, int? limit) =>
+            string? actorId, string? commandId, string? correlationId, int? limit,
+            bool? paged, string? after, string? eventId, string? targetAccountId) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminAuditRead, out _, out var failure)) return failure;
+            if (paged == true || after is not null || eventId is not null || targetAccountId is not null)
+            {
+                if (!L12HistoryKey.TryParse(after, out var cursor))
+                    return Results.BadRequest(new { message = "无效的分页位置，请从首页重新查询" });
+                return Results.Ok(_platform.AuditPage(category, Math.Clamp(limit ?? 50, 1, 100), outcome,
+                    actorId, commandId, correlationId, eventId, targetAccountId, cursor));
+            }
             return Results.Ok(_platform.AdminAudit(category, limit ?? 200, outcome, actorId, commandId,
                 correlationId));
         });

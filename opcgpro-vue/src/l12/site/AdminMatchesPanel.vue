@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useAdminReturn } from './adminHistory'
 import PagedCollection from './PagedCollection.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -11,6 +12,7 @@ import { loadDeckCatalog, type DeckCard } from '@/l12/decks'
 import {
   adminApi,
   authState,
+  hasPermission,
   platformState,
   PlatformRequestError,
   type AdminMatchDetail,
@@ -46,18 +48,39 @@ const filters = ref({
 })
 
 const cardById = computed(() => new Map(cards.value.map(card => [card.id, card])))
+const listPage = ref(1)
+const pageOffset = ref(0)
+const listError = ref('')
+const listReady = ref(false)
+const allowed = computed(() => hasPermission('admin.matches.read'))
+let windows: { cursor?: string; offset: number }[] = []
+const restored = useAdminReturn('archive', () => {
+  const offset = (listPage.value - 1) * 10
+  const start = windows[Math.floor(offset / 50)]
+  return { view: view.value, filters: { ...filters.value }, account: selectedAccountId.value, match: lastMatchId.value,
+    cursor: start?.cursor, page: listPage.value + pageOffset.value, offset: pageOffset.value + (start?.offset ?? 0) / 10 }
+})
+if (restored) {
+  view.value = restored.view
+  filters.value = restored.filters
+  selectedAccountId.value = restored.account
+}
 const visibleMatches = computed(() => page.value.items)
-const completedCount = computed(() => visibleMatches.value.filter(match => match.status === 'completed').length)
-const abnormalCount = computed(() => visibleMatches.value.filter(match => match.status === 'invalid' || match.error).length)
+const currentItems = computed(() => visibleMatches.value.slice((listPage.value - 1) * 10, listPage.value * 10))
+const competitive = computed(() => visibleMatches.value.filter(match => ['ranked','tournament'].includes(match.modeId)))
+const completed = computed(() => competitive.value.filter(match => match.status === 'completed' && !match.error))
+const abnormalCount = computed(() => competitive.value.filter(match => match.status === 'invalid' || match.error).length)
+const durations = computed(() => completed.value.map(match => match.durationSeconds)
+  .filter((value): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0))
 const averageDuration = computed(() => {
-  const durations = visibleMatches.value.map(match => match.durationSeconds).filter((value): value is number => typeof value === 'number' && value >= 0)
-  return durations.length ? Math.round(durations.reduce((sum, value) => sum + value, 0) / durations.length) : 0
+  const values = durations.value
+  return values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : null
 })
 const playerSummary = computed(() => {
   if (view.value !== 'player') return null
   let wins = 0
   let losses = 0
-  for (const match of visibleMatches.value) {
+  for (const match of completed.value) {
     const player = match.players.find(item => item.accountId === selectedAccountId.value)
     if (player?.result === 'win') wins++
     if (player?.result === 'loss') losses++
@@ -100,7 +123,9 @@ function factLabel(type: string) {
 }
 
 async function ensureReferenceData() {
-  if (!cards.value.length) cards.value = await loadDeckCatalog()
+  if (cards.value.length) return
+  try { cards.value = await loadDeckCatalog() }
+  catch { if (!disposed) emit('notice', '卡牌目录暂不可用，仍可查阅对局记录') }
 }
 let listGeneration = 0
 let detailGeneration = 0
@@ -116,12 +141,21 @@ function clearDetail() {
   detail.value = null; deckViewer.value = null; expiredReplayId.value = ''; detailError.value = ''
   lastMatchId.value = ''; detailLoading.value = false
 }
-function invalidateArchive() { ++listGeneration; loading.value = false; page.value = { items: [], total: 0 }; clearDetail() }
+function invalidateArchive() {
+  ++listGeneration
+  loading.value = listReady.value = false
+  page.value = { items: [], total: 0 }
+  listPage.value = 1; pageOffset.value = 0; windows = []; listError.value = ''
+  clearDetail()
+}
 watch([view, selectedAccountId, () => JSON.stringify(filters.value), () => props.initialMatchId, () => platformState.account?.id,
-  () => platformState.account?.permissionVersion, () => platformState.token, () => authState.verified],
+  () => platformState.account?.permissionVersion, () => platformState.token, () => authState.verified, allowed],
 invalidateArchive, { flush: 'sync' })
-async function loadMatches(reset = true) {
-  if (disposed) return
+let retryFrom: typeof restored
+async function loadMatches(reset = true, from?: typeof restored) {
+  if (disposed || !allowed.value || (!reset && !page.value.nextCursor)) return
+  retryFrom = from
+  listError.value = ''
   if (view.value === 'player' && !selectedAccountId.value) {
     page.value = { items: [], total: 0 }
     detail.value = null
@@ -130,24 +164,36 @@ async function loadMatches(reset = true) {
   const generation = ++listGeneration
   const scope = requestScope()
   const isCurrent = () => !disposed && generation === listGeneration && scope === requestScope()
-  if (reset) clearDetail()
+  if (reset) {
+    clearDetail()
+    listReady.value = false
+    page.value = { items: [], total: 0 }
+    windows = []
+  }
   loading.value = true
   try {
-    const cursor = reset ? undefined : page.value.nextCursor || undefined
+    const cursor = reset ? from?.cursor : page.value.nextCursor || undefined
     const query = { ...filters.value, mode: view.value === 'sandbox' ? 'sandbox' : filters.value.mode || undefined, player: filters.value.player || undefined, cursor, limit: 50 }
     const next = view.value === 'player'
       ? await adminApi.playerMatches(selectedAccountId.value, query)
       : await adminApi.matches(query)
     if (!isCurrent()) return
+    const start = page.value.items.length
+    windows.push({ cursor, offset: start })
     page.value = reset ? next : { ...next, items: [...page.value.items, ...next.items] }
+    listReady.value = true
     if (reset) {
-      const requested = props.initialMatchId || next.items[0]?.matchId
+      pageOffset.value = from?.offset || 0
+      listPage.value = Math.max(1, Math.min(Math.ceil(next.items.length / 10), (from?.page || 1) - pageOffset.value))
+      const requested = from?.match || props.initialMatchId || queryText('matchId') || next.items[0]?.matchId
       if (requested) await selectMatch(requested)
       else detail.value = null
-    }
+    } else if (next.items.length) listPage.value = Math.floor(start / 10) + 1
   } catch (error) {
     if (!isCurrent()) return
-    emit('notice', error instanceof Error ? error.message : '对局档案加载失败')
+    const denied = error instanceof PlatformRequestError && [401, 403].includes(error.status)
+    if (denied) { page.value = { items: [], total: 0 }; listReady.value = false; clearDetail() }
+    listError.value = denied ? '当前账号无权读取对局档案，或登录已失效' : error instanceof Error ? error.message : '对局档案加载失败'
   } finally { if (isCurrent()) loading.value = false }
 }
 async function selectMatch(matchId: string) {
@@ -198,19 +244,18 @@ function playReplay() {
       view: view.value, accountId: selectedAccountId.value || undefined,
       from: filters.value.from || undefined, to: filters.value.to || undefined,
       mode: filters.value.mode || undefined, status: filters.value.status || undefined,
-      player: filters.value.player || undefined, masterId: filters.value.masterId || undefined,
+      masterId: filters.value.masterId || undefined,
     },
   })
 }
 
-watch(() => props.initialMatchId, async matchId => {
-  if (!matchId) return
+watch(() => props.initialMatchId, async () => {
   view.value = 'recent'
-  await selectMatch(matchId)
+  await loadMatches(true)
 })
 onMounted(async () => {
   await ensureReferenceData()
-  if (!disposed) await loadMatches(true)
+  if (!disposed) await loadMatches(true, restored)
 })
 onBeforeUnmount(() => { disposed = true; invalidateArchive() })
 </script>
@@ -242,25 +287,32 @@ onBeforeUnmount(() => { disposed = true; invalidateArchive() })
       <button class="query" :disabled="loading || (view === 'player' && !selectedAccountId)" @click="loadMatches(true)">查询</button>
     </section>
 
-    <div class="metric-strip">
-      <article><small>符合条件</small><b>{{ page.total }}</b><span>{{ view === 'sandbox' ? '场沙盒记录' : '场正式对局' }}</span></article>
-      <article><small>本页已结束</small><b>{{ completedCount }}</b><span>{{ view === 'sandbox' ? '管理员排查专用' : '不含沙盒' }}</span></article>
-      <article><small>异常／无效</small><b>{{ abnormalCount }}</b><span>便于快速复盘</span></article>
-      <article><small>平均时长</small><b>{{ durationLabel(averageDuration) }}</b><span>本页可计算对局</span></article>
-      <article v-if="playerSummary"><small>{{ selectedPlayerName || '玩家' }}</small><b>{{ playerSummary.wins }}-{{ playerSummary.losses }}</b><span>{{ (playerSummary.rate * 100).toFixed(1) }}% 胜率</span></article>
+    <p v-if="!allowed" role="alert">当前账号没有对局档案读取权限</p>
+    <p v-else-if="listError" role="alert" class="archive-scope">{{ listError }}<button @click="loadMatches(!listReady, retryFrom)">重试</button></p>
+    <p v-else-if="!listReady && !loading" class="archive-scope">请确认筛选条件后查询。</p>
+    <p v-if="listReady" role="status" class="archive-scope">
+      符合条件 {{ page.total }} 条 · 已加载 {{ visibleMatches.length }} 条 · {{ page.nextCursor ? '还有更多' : '已到末尾' }}
+      <template v-if="pageOffset"> · 从第 {{ pageOffset + 1 }} 页恢复，刷新可回到最新记录</template>
+      <template v-if="competitive.length"> · 以下仅统计已加载的排位和赛事</template>
+    </p>
+    <div v-if="listReady && competitive.length" class="metric-strip">
+      <article><small>已结束</small><b>{{ completed.length }}</b><span>排除异常记录</span></article>
+      <article><small>异常／无效</small><b>{{ abnormalCount }}</b><span>排位与赛事</span></article>
+      <article><small>平均时长</small><b>{{ durationLabel(averageDuration) }}</b><span>已结束且有时长 {{ durations.length }} 场</span></article>
+      <article v-if="playerSummary"><small>{{ selectedPlayerName || '玩家' }} · 胜负</small><b>{{ playerSummary.wins }}-{{ playerSummary.losses }}</b><span>{{ playerSummary.games ? (playerSummary.rate * 100).toFixed(1) + '%' : '—' }} 胜率（不含平局）</span></article>
     </div>
 
     <div class="match-workspace">
       <section class="match-list panel-shell">
         <header><b>{{ view === 'recent' ? '最近记录' : view === 'sandbox' ? '沙盒排查记录' : `${selectedPlayerName || '玩家'}的记录` }}</b><span>按开始时间倒序</span></header>
-        <PagedCollection :items="visibleMatches" v-slot="{ items: paged12624 }"><button v-for="match in paged12624" :key="match.matchId" class="match-row" :class="{ selected: detail?.summary.matchId === match.matchId || expiredReplayId === match.matchId }" @click="selectMatch(match.matchId)">
+        <PagedCollection :items="currentItems" :server-page="listPage" :server-total="visibleMatches.length" :page-offset="pageOffset" :busy="loading" @page="listPage = $event" v-slot="{ items: paged12624 }"><button v-for="match in paged12624" :key="match.matchId" class="match-row" :class="{ selected: detail?.summary.matchId === match.matchId || expiredReplayId === match.matchId }" @click="selectMatch(match.matchId)">
           <span class="match-identity"><small>{{ modeLabel(match.modeId) }} · {{ dateLabel(match.startedUtc) }}</small><b><template v-for="(player,index) in match.players" :key="player.accountId || player.displayName"><em v-if="index"> VS </em>{{ player.displayName }}</template></b><code>{{ match.matchId.slice(0, 12) }}</code></span>
           <span class="match-result"><b>{{ statusLabel(match) }}</b><small>{{ durationLabel(match.durationSeconds) }} · {{ match.commandCount }} 次操作</small></span>
           <span class="match-players"><i v-for="player in match.players" :key="`${match.matchId}-${player.accountId}`" :data-result="player.result"><CardImage v-if="player.masterId" :card-id="player.masterId" :alt="player.masterId" intent="thumb"/><em>{{ player.deckName || '未记录牌库' }}</em><b>{{ resultLabel(player.result) }}</b></i></span>
         </button></PagedCollection>
         <div v-if="loading" class="empty">正在读取对局档案…</div>
-        <div v-else-if="!visibleMatches.length" class="empty">{{ view === 'sandbox' ? '没有符合条件的沙盒记录' : '没有符合条件的正式对局' }}</div>
-        <button v-if="page.nextCursor" class="load-more" :disabled="loading" @click="loadMatches(false)">加载更早记录</button>
+        <div v-else-if="listReady && !visibleMatches.length" class="empty">{{ view === 'sandbox' ? '没有符合条件的沙盒记录' : '没有符合条件的正式对局' }}</div>
+        <button v-if="page.nextCursor && !listError" class="load-more" :disabled="loading" @click="loadMatches(false)">加载更早记录</button>
       </section>
 
       <section class="match-detail panel-shell">
@@ -297,6 +349,7 @@ onBeforeUnmount(() => { disposed = true; invalidateArchive() })
 </template>
 
 <style scoped>
+.module-header>button{flex-shrink:0;white-space:nowrap}.archive-scope{line-height:1.7;color:#c8d4d9;overflow-wrap:anywhere}.archive-scope button{margin-left:10px}
 .match-admin{display:grid;gap:12px}.module-header,.filter-panel,.metric-strip,.panel-shell,.sandbox-retention-note{border:1px solid #35424a;background:#101821}.module-header{display:flex;align-items:center;justify-content:space-between;padding:18px 20px}.module-header h2{margin:4px 0}.module-header p{margin:0}.module-header button,.filter-panel input,.filter-panel select,.filter-panel button{border:1px solid #4c5961;background:#080e13;color:#fff;padding:9px;font:700 14px 'Microsoft YaHei'}.view-tabs{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid #35424a;background:#080e13}.view-tabs button{padding:13px;border:0;border-bottom:3px solid transparent;background:transparent;color:#87949a;font-weight:900}.view-tabs button.active{border-bottom-color:#d4b65d;background:#201b10;color:#f0d579}.sandbox-retention-note{display:flex;align-items:center;gap:14px;padding:12px 16px;border-color:#66592f;background:#19170f;color:#a7b1b5}.sandbox-retention-note b{flex:none;color:#f0d579}.filter-panel{display:grid;grid-template-columns:minmax(180px,1.4fr) repeat(5,minmax(125px,1fr)) auto;align-items:end;gap:8px;padding:12px}.filter-panel label{display:flex;min-width:0;flex-direction:column;gap:5px;color:#87949a;font-size:14px;font-weight:900}.filter-panel input,.filter-panel select{box-sizing:border-box;min-width:0;width:100%}.filter-panel select:disabled{opacity:1;color:#f0d579}.filter-panel .query{border-color:#91752e;background:#2b220d;color:#f1d471}.metric-strip{display:grid;grid-template-columns:repeat(5,1fr);gap:1px;background:#35424a}.metric-strip article{display:flex;min-height:82px;flex-direction:column;justify-content:flex-end;gap:3px;padding:13px;background:#0c141a}.metric-strip b{font-size:21px}.metric-strip span{color:#77858b;font-size:14px}.match-workspace{display:grid;grid-template-columns:minmax(400px,.82fr) minmax(560px,1.18fr);gap:12px;align-items:start}.panel-shell{min-width:0}.match-list{max-height:calc(100vh - 185px);overflow:auto}.match-list>header{position:sticky;z-index:2;top:0;display:flex;justify-content:space-between;padding:13px;background:#0b1218;border-bottom:1px solid #35424a}.match-list>header span{color:#738087;font-size:14px}.match-row{display:grid;width:100%;grid-template-columns:minmax(190px,1fr) 100px;gap:9px;padding:13px;border:0;border-bottom:1px solid #29353c;background:transparent;color:#fff;text-align:left}.match-row:hover,.match-row.selected{background:#172129}.match-row.selected{box-shadow:inset 3px 0 #d0ae4f}.match-identity{display:flex;min-width:0;flex-direction:column;gap:4px}.match-identity small,.match-result small{color:#76848a;font-size:14px}.match-identity b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.match-identity b em{color:#c8aa52;font-style:normal}.match-identity code{color:#587179;font-size:14px}.match-result{text-align:right}.match-result b,.match-result small{display:block}.match-players{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:5px}.match-players i{display:grid;grid-template-columns:25px minmax(0,1fr) auto;align-items:center;gap:6px;padding:5px;border:1px solid #2f3b42;background:#0a1116;font-style:normal}.match-players .l12-card-image{width:25px;height:34px}.match-players em{overflow:hidden;color:#929da0;font-size:14px;font-style:normal;text-overflow:ellipsis;white-space:nowrap}.match-players i[data-result="win"] b{color:#72d1a7}.match-players i[data-result="loss"] b{color:#e7848e}.load-more{width:100%;padding:12px;border:0;background:#182229;color:#d5b85e;font-weight:900}.match-detail{padding:17px}.detail-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding-bottom:13px;border-bottom:1px solid #35424a}.detail-header h3{margin:5px 0;font-size:18px}.detail-header p{margin:0}.detail-header code{max-width:240px;color:#6e858e;font-size:14px;overflow-wrap:anywhere}.participant-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px}.participant-card{min-width:0;padding:12px;border:1px solid #35424a;background:#0a1117}.participant-card>header{display:flex;align-items:center;gap:9px}.participant-card>header .l12-card-image{flex:none;width:42px;height:58px}.participant-card>header span{display:flex;min-width:0;flex-direction:column}.participant-card>header em{color:#829096;font-size:14px;font-style:normal}.view-construction{display:flex;width:100%;align-items:center;justify-content:space-between;margin-top:10px;padding:10px;border:1px solid #7e6b36;background:#231e10;color:#f0d276;font-weight:900}.view-construction small{color:#a99d79!important}.privacy-note{padding:15px;border:1px dashed #435159;color:#87949a}.fact-timeline{margin-top:12px;padding:12px;border:1px solid #35424a;background:#0a1117}.fact-timeline>header{display:flex;align-items:center;justify-content:space-between}.fact-timeline h3{margin:0}.fact-timeline p{margin:3px 0}.fact-timeline>header>b{color:#d8ba63}.fact-timeline ol{max-height:360px;overflow:auto;margin:10px 0 0;padding:0;list-style:none}.fact-timeline li{display:grid;grid-template-columns:50px minmax(120px,.8fr) minmax(150px,1fr) auto;align-items:center;gap:8px;padding:7px;border-top:1px solid #263239}.fact-timeline li>code{color:#6e858e}.fact-timeline li>span{display:flex;min-width:0;align-items:center;gap:7px}.fact-timeline li>span:nth-child(2){align-items:flex-start;flex-direction:column;gap:1px}.fact-timeline li small{color:#66767d!important;letter-spacing:0!important}.fact-timeline li .l12-card-image{flex:none;width:26px;height:36px}.fact-timeline li em{overflow:hidden;font-size:14px;font-style:normal;text-overflow:ellipsis;white-space:nowrap}.fact-timeline li>strong{color:#e5c76c}.replay-launch{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:12px;padding:12px;border:1px solid #39474e;background:#080e13}.replay-launch h3{margin:0;color:#d6bd70}.replay-launch p{margin:4px 0 0;color:#7f8d91;font-size:14px}.replay-launch button{flex:none;padding:10px 18px;border:1px solid #b79c4e;background:#2c2612;color:#f4dda0;font-weight:900}.replay-launch button:disabled{cursor:not-allowed;opacity:.35}.empty{display:grid;min-height:170px;place-items:center;color:#718087}.empty.compact{min-height:90px}.expired-replay{align-content:center;gap:8px;text-align:center}.expired-replay b{color:#f0d579;font-size:20px}.expired-replay code{color:#60737b}.privacy-note{font-size:14px}.match-admin small{color:#d5b85e;font:900 14px monospace;letter-spacing:.12em}
 @media(max-width:1450px){.filter-panel{grid-template-columns:repeat(4,minmax(130px,1fr))}.match-workspace{grid-template-columns:minmax(360px,.75fr) minmax(520px,1.25fr)}}
 @media(max-width:1050px){.match-workspace{grid-template-columns:1fr}.match-list{max-height:520px}.metric-strip{grid-template-columns:repeat(3,1fr)}}

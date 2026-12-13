@@ -98,6 +98,10 @@ public sealed partial class L12PlatformStore
 
     public IReadOnlyList<L12RankedIntegrityAuditView> RankedIntegrityAudits(L12AccountView actor,
         string? accountId = null, string? matchId = null, bool reviewOnly = false, int limit = 200)
+        => IntegrityPage(actor, accountId, matchId, reviewOnly, Math.Clamp(limit, 1, 500), null).Items;
+
+    internal L12HistoryPage<L12RankedIntegrityAuditView> IntegrityPage(L12AccountView actor,
+        string? accountId, string? matchId, bool reviewOnly, int limit, L12HistoryKey? after)
     {
         EnsureOperationsPermission(actor, L12Permission.AdminAuditRead);
         lock (_gate)
@@ -110,8 +114,7 @@ public sealed partial class L12PlatformStore
                     StringComparison.OrdinalIgnoreCase));
             if (reviewOnly) rows = rows.Where(row => row.ReviewRecommended
                 && !IsTerminalRankedIntegrityDisposition(RankedIntegrityDispositionLocked(row.MatchId)));
-            return rows.OrderByDescending(row => row.CreatedAt)
-                .Take(Math.Clamp(limit, 1, 500)).Select(RankedIntegrityView).ToArray();
+            return HistoryPage(rows, limit, after, row => new(row.CreatedAt, row.Id), RankedIntegrityView);
         }
     }
 

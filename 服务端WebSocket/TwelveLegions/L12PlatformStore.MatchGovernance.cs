@@ -324,32 +324,42 @@ public sealed partial class L12PlatformStore
 
     public IReadOnlyList<L12MatchDrawRequestView> MatchDrawRequests(
         L12AccountView actor, string? status = null, string? search = null)
+        => DrawRequestPage(actor, status, search, null, 500, null).Items;
+
+    internal L12HistoryPage<L12MatchDrawRequestView> DrawRequestPage(L12AccountView actor,
+        string? status, string? search, string? matchId, int limit, L12HistoryKey? after)
     {
         EnsureMatchGovernancePermission(actor, L12Permission.AdminMatchGovernanceRead);
         lock (_gate)
         {
-            return _data.MatchDrawRequests
+            var rows = _data.MatchDrawRequests
+                .Where(row => matchId is null || row.MatchId == matchId)
                 .Where(row => string.IsNullOrWhiteSpace(status)
                     || row.Status.Equals(status, StringComparison.OrdinalIgnoreCase)
                     || row.AdminStatus.Equals(status, StringComparison.OrdinalIgnoreCase))
                 .Where(row => MatchesGovernanceSearch(search, row.Id, row.MatchId, row.RoomCode,
-                    row.RequesterName, row.ResponderName, row.Reason))
-                .OrderByDescending(row => row.RequestedAt).Take(500).Select(DrawView).ToArray();
+                    row.RequesterName, row.ResponderName, row.Reason));
+            return HistoryPage(rows, limit, after, row => new(row.RequestedAt, row.Id), DrawView);
         }
     }
 
     public IReadOnlyList<L12PlayerMatchReportView> PlayerMatchReports(
         L12AccountView actor, string? status = null, string? search = null)
+        => PlayerReportPage(actor, status, search, null, 500, null).Items;
+
+    internal L12HistoryPage<L12PlayerMatchReportView> PlayerReportPage(L12AccountView actor,
+        string? status, string? search, string? matchId, int limit, L12HistoryKey? after)
     {
         EnsureMatchGovernancePermission(actor, L12Permission.AdminMatchGovernanceRead);
         lock (_gate)
         {
-            return _data.PlayerMatchReports
+            var rows = _data.PlayerMatchReports
+                .Where(row => matchId is null || row.MatchId == matchId)
                 .Where(row => string.IsNullOrWhiteSpace(status)
                     || row.Status.Equals(status, StringComparison.OrdinalIgnoreCase))
                 .Where(row => MatchesGovernanceSearch(search, row.Id, row.MatchId, row.RoomCode,
-                    row.ReporterName, row.ReportedName, row.Description))
-                .OrderByDescending(row => row.CreatedAt).Take(500).Select(ReportView).ToArray();
+                    row.ReporterName, row.ReportedName, row.Description));
+            return HistoryPage(rows, limit, after, row => new(row.CreatedAt, row.Id), ReportView);
         }
     }
 

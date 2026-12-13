@@ -753,6 +753,25 @@ public sealed partial class L12PlatformStore
 
     private IReadOnlyList<L12AdminAuditView> QueryAdminAudit(string? category, int limit, string? outcome,
         string? actorId, string? commandId, string? correlationId)
+        => ReadAuditWindow(category, Math.Clamp(limit, 1, 1000), outcome, actorId, commandId,
+            correlationId, null, null, null, false).Items;
+
+    internal L12HistoryPage<L12AdminAuditView> AuditPage(string? category, int limit, string? outcome,
+        string? actorId, string? commandId, string? correlationId, string? eventId, string? targetAccountId,
+        L12HistoryKey? after)
+    {
+        try
+        {
+            return ReadAuditWindow(category, limit, outcome, actorId, commandId, correlationId,
+                eventId, targetAccountId, after, true);
+        }
+        catch (SqliteException error)
+        { throw new L12PlatformStorageUnavailableException("完整审计账本当前不可读", error); }
+    }
+
+    private L12HistoryPage<L12AdminAuditView> ReadAuditWindow(string? category, int limit, string? outcome,
+        string? actorId, string? commandId, string? correlationId, string? eventId, string? targetAccountId,
+        L12HistoryKey? after, bool paged)
     {
         if (!Volatile.Read(ref _storageWritable) || !Volatile.Read(ref _committedSessionActivity).Available)
             throw new L12PlatformStorageUnavailableException("完整审计账本当前不可读");
@@ -769,14 +788,37 @@ public sealed partial class L12PlatformStore
               AND ($actor IS NULL OR actor_id=$actor OR json_extract(payload_json,'$.ActorId')=$actor)
               AND ($command IS NULL OR command_id=$command OR json_extract(payload_json,'$.CommandId')=$command)
               AND ($correlation IS NULL OR correlation_id=$correlation OR json_extract(payload_json,'$.CorrelationId')=$correlation)
-            ORDER BY json_extract(payload_json,'$.CreatedAt') DESC, json_extract(payload_json,'$.Id') DESC LIMIT $limit;
-            """;
+              AND ($event IS NULL OR id=$event)
+              AND ($target IS NULL OR
+                  (category='account' AND (
+                     (json_extract(payload_json,'$.Action') IN ('username-changed','username-self-change',
+                         'username-request-approved','logical-delete') AND json_extract(payload_json,'$.Target')=$target)
+                     OR (json_extract(payload_json,'$.Action') IN ('ranked-ban-set','ranked-ban-clear',
+                         'tournament-reputation-fact') AND json_extract(payload_json,'$.Target')='account:'||$target)))
+                  OR (category='command' AND (
+                     (json_extract(payload_json,'$.Action') IN ('account.role.set','account.status.set',
+                          'account.password-admin-reset','account.logical-delete','reputation.account-revoke')
+                          AND json_extract(payload_json,'$.Target')='account:'||$target)
+                     OR (json_extract(payload_json,'$.Action')='account.sessions.revoke-all'
+                          AND json_extract(payload_json,'$.Target')='account:'||$target||'/sessions')
+                     OR (json_extract(payload_json,'$.Action')='account.session.revoke'
+                          AND instr(json_extract(payload_json,'$.Target'),'account:'||$target||'/session:')=1))))
+            """ + (paged
+                ? "\nAND (created_utc,id) < ($time,$id) ORDER BY created_utc DESC,id DESC LIMIT $limit"
+                : "\nORDER BY json_extract(payload_json,'$.CreatedAt') DESC, json_extract(payload_json,'$.Id') DESC LIMIT $limit");
+        command.Parameters.AddWithValue("$event", (object?)eventId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$target", (object?)targetAccountId ?? DBNull.Value);
+        if (paged)
+        {
+            command.Parameters.AddWithValue("$time", after?.Time.ToString("O") ?? "~");
+            command.Parameters.AddWithValue("$id", after?.Id ?? "");
+        }
         command.Parameters.AddWithValue("$category", string.IsNullOrWhiteSpace(category) ? DBNull.Value : category);
         command.Parameters.AddWithValue("$outcome", string.IsNullOrWhiteSpace(outcome) ? DBNull.Value : outcome);
         command.Parameters.AddWithValue("$actor", string.IsNullOrWhiteSpace(actorId) ? DBNull.Value : actorId);
         command.Parameters.AddWithValue("$command", string.IsNullOrWhiteSpace(commandId) ? DBNull.Value : commandId);
         command.Parameters.AddWithValue("$correlation", string.IsNullOrWhiteSpace(correlationId) ? DBNull.Value : correlationId);
-        command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 1000));
+        command.Parameters.AddWithValue("$limit", paged ? limit + 1 : limit);
         using var reader = command.ExecuteReader();
         var result = new List<L12AdminAuditView>();
         while (reader.Read())
@@ -784,7 +826,13 @@ public sealed partial class L12PlatformStore
             var row = ReadValidatedAudit(reader);
             result.Add(ToView(row));
         }
-        return ResolveAuditActorNames(result);
+        string? next = null;
+        if (result.Count > limit)
+        {
+            result.RemoveAt(limit);
+            next = new L12HistoryKey(result[^1].CreatedAt, result[^1].Id).Encode();
+        }
+        return new(ResolveAuditActorNames(result), next);
     }
 
     private static ValidatedAuditAppend? MergeIndependentAudit(SqliteConnection connection, DataFile data,

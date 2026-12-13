@@ -2,14 +2,15 @@
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { adminApi, hasPermission, platformState, type AdminAudit, type PlatformAccount, type PlatformSession, type AccountRankedRestriction } from '@/l12/platform'
+import { adminApi, hasPermission, platformState, type PlatformAccount, type PlatformSession, type AccountRankedRestriction } from '@/l12/platform'
+import AdminAuditPage from './AdminAuditPage.vue'
 import AdminRiskActionDialog from './AdminRiskActionDialog.vue'
 import TournamentReputationPanel from './TournamentReputationPanel.vue'
 import { useAdminRiskAction } from './useAdminRiskAction'
 const route = useRoute(); const router = useRouter()
 const tabs = [{ id: 'profile', label: '基本资料' }, { id: 'access', label: '身份与状态' }, { id: 'sessions', label: '登录会话' }, { id: 'audit', label: '审计记录' }] as const
 const tab = computed(() => tabs.some(item => item.id === route.query.tab) ? route.query.tab as typeof tabs[number]['id'] : 'profile')
-const account = ref<PlatformAccount | null>(null); const sessions = ref<PlatformSession[]>([]); const audits = ref<AdminAudit[]>([])
+const account = ref<PlatformAccount | null>(null); const sessions = ref<PlatformSession[]>([])
 const loading = ref(false); const notice = ref(''); const reason = ref('')
 const rankedRestriction = ref<AccountRankedRestriction | null>(null)
 const restrictionDays = ref<number | string>(7); const restrictionReason = ref(''); const restrictionError = ref('')
@@ -23,6 +24,7 @@ const accountId = computed(() => String(route.params.accountId || ''))
 function selectTab(next: string) { void router.push({ query: { ...route.query, tab: next } }) }
 async function load() {
   const generation = ++loadGeneration; const id = accountId.value
+  if (account.value?.id !== id) { account.value = null; sessions.value = [] }
   rankedRestriction.value = null; restrictionError.value = ''
   loading.value = true; notice.value = ''
   try {
@@ -38,7 +40,7 @@ async function load() {
       }
     }
     if (tab.value === 'sessions' && hasPermission('admin.sessions.read')) sessions.value = await adminApi.sessions(found.id)
-    if (tab.value === 'audit' && hasPermission('admin.audit.read')) audits.value = await adminApi.audit({ actorId: found.id })
+
   } catch (error) { notice.value = error instanceof Error ? error.message : '账号详情读取失败' }
   finally { if (generation === loadGeneration) loading.value = false }
 }
@@ -107,7 +109,7 @@ onMounted(load)
       </template>
     </section>
     <section v-else-if="account && tab === 'sessions'" class="panel"><h3>登录会话</h3><article v-for="session in sessions" :key="session.id"><span><b>{{ session.current ? '当前管理会话' : '其他设备' }}</b><code>{{ session.id }}</code></span><span>{{ new Date(session.createdAt).toLocaleString() }}<small>到期 {{ new Date(session.expiresAt).toLocaleString() }}</small></span><button :disabled="!hasPermission('admin.sessions.revoke')" @click="revokeSession(session)">撤销</button></article><p v-if="!sessions.length">暂无有效会话</p></section>
-    <section v-else-if="account && tab === 'audit'" class="panel"><h3>审计记录</h3><article v-for="audit in audits" :key="audit.id"><span>{{ new Date(audit.createdAt).toLocaleString() }} · {{ audit.actorName }}</span><b>{{ audit.category }} / {{ audit.action }}</b><code>{{ audit.target }}</code></article><p v-if="!audits.length">暂无可见审计记录</p></section>
+    <AdminAuditPage v-else-if="account && account.id === accountId && tab === 'audit' && !loading" :key="accountId" :account-id="accountId"/>
   </section>
 </template>
 <style scoped>

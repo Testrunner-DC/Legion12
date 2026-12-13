@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="T">
 import { computed, ref, watch } from 'vue'
-const props = withDefaults(defineProps<{ items: readonly T[]; pageSize?: number; label?: string; serverPage?: number; serverTotal?: number; busy?: boolean }>(), { pageSize: 10, label: '记录', busy: false })
+const props = withDefaults(defineProps<{ items: readonly T[]; pageSize?: number; label?: string; pageOffset?: number; serverPage?: number; serverTotal?: number; busy?: boolean }>(), { pageSize: 10, label: '记录', busy: false })
 const emit = defineEmits<{ page: [page: number] }>()
 const page = ref(1)
 const size = computed(() => Math.max(1, props.pageSize))
@@ -23,7 +23,7 @@ watch(pages, count => { if (!serverMode.value) page.value = Math.min(page.value,
   <slot :items="visible" :offset="(currentPage - 1) * size"/>
   <nav v-if="total > size" class="collection-pagination" :aria-label="`${label}分页`">
     <button type="button" :disabled="busy || currentPage === 1" @click="changePage(currentPage - 1)">上一页</button>
-    <span aria-live="polite">第 {{ currentPage }} / {{ pages }} 页 · 共 {{ total }} 条</span>
+    <span aria-live="polite">第 {{ currentPage + (pageOffset || 0) }} / {{ pages + (pageOffset || 0) }} 页 · {{ pageOffset ? '本段' : '共' }} {{ total }} 条</span>
     <button type="button" :disabled="busy || currentPage === pages" @click="changePage(currentPage + 1)">下一页</button>
   </nav>
 </template>

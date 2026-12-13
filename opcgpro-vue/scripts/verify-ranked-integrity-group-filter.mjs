@@ -33,9 +33,11 @@ const entry = `
 import { createApp, h } from 'vue';
 import Panel from '/src/l12/site/AdminRankedIntegrityPanel.vue';
 window.__rows=${JSON.stringify(rows)};window.__plans=[];window.__queries=[];
-createApp({render:()=>h(Panel)}).mount('#app');`
+createApp({render:()=>h(Panel)}).component('RouterLink',{render:()=>null}).mount('#app');`
 const virtual = {
-  'platform': `export const adminApi={rankedIntegrityAudits:async(query)=>{window.__queries.push({...query});const plan=window.__plans.shift();if(plan?.delay)await new Promise(resolve=>setTimeout(resolve,plan.delay));if(plan?.error)throw new Error(plan.error);const rows=plan?.rows??window.__rows;return structuredClone(query.reviewOnly?rows.filter(row=>row.reviewRecommended&&!['normal','insufficient','system-error','confirmed'].includes(row.effectiveDisposition)):rows)}};`,
+  'platform': `export const hasPermission=()=>true, platformState={}, authState={verified:true}; export class PlatformRequestError extends Error {}
+    export async function platformRequest(path){const query=Object.fromEntries(new URL(path,location.origin).searchParams);window.__queries.push(query);const plan=window.__plans.shift();if(plan?.delay)await new Promise(resolve=>setTimeout(resolve,plan.delay));if(plan?.error)throw new Error(plan.error);const rows=plan?.rows??window.__rows;return {items:structuredClone(query.reviewOnly?rows.filter(row=>row.reviewRecommended&&!['normal','insufficient','system-error','confirmed'].includes(row.effectiveDisposition)):rows)}}`,
+  'router': `export const useRoute=()=>({query:{}}),onBeforeRouteLeave=()=>{}`,
   'actions': `import {h} from 'vue';export default {props:['rows','selected'],render(){return h('div',{class:'selected-fixture','data-selected':this.selected.join(',')},'已选 '+this.selected.length+' 条')}};`,
   'picker': `import {h} from 'vue';export default {props:['modelValue','label'],emits:['update:modelValue','change'],render(){return h('span',this.label)}};`,
   'label': `export const integrityLabel=value=>value;`,
@@ -51,7 +53,8 @@ const server = await createServer({
   plugins: [{ name: 'integrity-group-fixture', enforce: 'pre',
     resolveId(id, importer) {
       if (id === '/__group_entry__.js') return '\0group-entry'
-      if (importer?.endsWith('AdminRankedIntegrityPanel.vue')) {
+      if (importer?.endsWith('AdminRankedIntegrityPanel.vue') || importer?.endsWith('adminHistory.ts')) {
+        if (id === 'vue-router') return '\0group-router'
         const kind = id === '@/l12/platform' ? 'platform' : id === './RankedIntegrityActions.vue' ? 'actions'
           : id === './AdminAccountPicker.vue' ? 'picker' : id === '../rankedIntegrity' ? 'label' : null
         if (kind) return `\0group-${kind}`
@@ -136,7 +139,7 @@ try {
     assert.match(await pagination(), /第 1 \/ 9 页.*共 86 条/)
     assert.equal(await page.locator('.group-filter').count(), 0)
     assert.equal(await page.evaluate(() => window.__queries.length), queryCount)
-    assert.match(await page.locator('.query-scope').innerText(), /300.*完整对局历史/)
+    assert.match(await page.locator('.query-scope').innerText(), /本批.*完整对局历史/)
     await page.setViewportSize({ width: 1280, height: 900 })
   })
   await check('query reload invalidates previous group identity and selections', async () => {
@@ -171,7 +174,7 @@ try {
     assert.equal(await page.locator('.group-filter').count(), 0)
   })
   assert.deepEqual(errors, [])
-  assert.ok(await page.evaluate(() => window.__queries.every(query => query.limit === 300)), 'existing query limit changed')
+  assert.ok(await page.evaluate(() => window.__queries.every(query => query.limit === '50' && query.paged === 'true')), 'paged query contract changed')
   assert.deepEqual(hashes(), before, 'source changed during real component test')
   fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify({ status: 'passed', passed, checks, sources: before, errors }, null, 2))
   console.log(`Ranked integrity group filtering: ${passed}/${passed} actual Vue/PagedCollection behavior checks passed.`)

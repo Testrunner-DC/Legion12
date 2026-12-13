@@ -432,7 +432,8 @@ public sealed class ControlPlanePlatformStoreTests
                 Assert.Contains(summary.Anomalies, item => item.Id == "runtime");
                 Assert.Contains(summary.Anomalies, item => item.Id == "storage");
                 Assert.NotEmpty(summary.RecentActivities);
-                Assert.All(summary.RecentActivities, item => Assert.Equal("/admin/system/audit", item.Path));
+                Assert.All(summary.RecentActivities, item =>
+                    Assert.Equal("/admin/system/audit?eventId=" + Uri.EscapeDataString(item.Id), item.Path));
             }
 
             using (var storage = Authorized(HttpMethod.Get, "/api/admin/server-storage", admin.Token!,

@@ -11,7 +11,9 @@ try {
 } catch { /* Storage is optional; in-memory navigation still works. */ }
 export function useSectionScroll(identity: () => string, contentReady: () => boolean = () => true) {
   const route = useRoute()
-  let key = `${identity()}:${route.fullPath}`
+  // Admin links may include record IDs and filters. Never persist these coordinates.
+  const currentKey = () => `${identity()}:${route.fullPath}`
+  let key = currentKey()
   let observer: ResizeObserver | undefined
   let revision = 0
   let userScrolled = false
@@ -22,13 +24,13 @@ export function useSectionScroll(identity: () => string, contentReady: () => boo
     const element = surface()
     if (element) positions.set(key, element.scrollTop)
     if (positions.size > 100) positions.delete(positions.keys().next().value!)
-    try { sessionStorage.setItem('l12-section-scroll', JSON.stringify([...positions])) } catch { /* Optional storage. */ }
+    try { sessionStorage.setItem('l12-section-scroll', JSON.stringify([...positions].filter(([path]) => !path.includes(':/admin')))) } catch { /* Optional storage. */ }
     stop()
   }
   async function restore() {
     stop()
     const version = ++revision
-    key = `${identity()}:${route.fullPath}`
+    key = currentKey()
     const top = positions.get(key) ?? 0
     await nextTick()
     if (version !== revision) return

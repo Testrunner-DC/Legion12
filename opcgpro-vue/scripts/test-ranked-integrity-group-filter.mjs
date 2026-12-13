@@ -112,13 +112,26 @@ const settle = async () => { await Promise.resolve(); await Vue.nextTick(); awai
 const fixtures = []
 async function fixture() {
   const queries = [], plans = []
+  const router = { useRoute: () => ({ query: {} }) }
+  const historyPath = path.join(root, 'src/l12/site/adminHistory.ts')
+  const history = evaluate(fs.readFileSync(historyPath, 'utf8'), {
+    'vue-router': router,
+    '@/l12/platform': { hasPermission: () => true, platformState: {}, authState: { verified: true },
+      PlatformRequestError: class extends Error {}, async platformRequest(path) {
+        queries.push(Object.fromEntries(new URL(path, 'http://fixture').searchParams))
+        // Deliberately oversize a page to keep the 50-selection cap under test.
+        return { items: plans.length ? await plans.shift() : structuredClone(rows) }
+      } },
+  }, historyPath)
   const Panel = loadSfc(panelPath, {
     './PagedCollection.vue': { __esModule: true, default: PagedCollection }, './RankedIntegrityActions.vue': { __esModule: true, default: Actions },
     './AdminAccountPicker.vue': { __esModule: true, default: Picker }, '../rankedIntegrity': { integrityLabel: value => value },
-    '@/l12/platform': { adminApi: { rankedIntegrityAudits(query) { queries.push({ ...query }); return plans.length ? plans.shift() : Promise.resolve(structuredClone(rows)) } } },
+    'vue-router': router, './adminHistory': history,
+    './AdminHistoryNav.vue': { __esModule: true, default: loadSfc(path.join(root, 'src/l12/site/AdminHistoryNav.vue')) },
   })
   const container = node('root')
   const app = renderer.createApp(Panel)
+  app.component('RouterLink', { render: () => null })
   app.config.warnHandler = message => warnings.push(message)
   app.config.errorHandler = error => { throw error }
   app.mount(container)
@@ -155,7 +168,7 @@ try {
     assert.equal(f.paged().setupState.visible.length, 10)
     assert.equal(f.visible().length, 10)
     assert.equal(f.queries.length, 1)
-    assert.equal(f.queries[0].limit, 300)
+    assert.equal(f.queries[0].limit, '50')
   })
   await check('click group from display page three filters actual child items and resets to page one', async () => {
     await f.click('下一页'); await f.click('下一页')
@@ -214,7 +227,7 @@ try {
     assert.equal(f.state.activeGroup, null)
     assert.equal(f.state.selected.length, 0)
     assert.equal(f.queries.length, 1)
-    assert.match(text(findAll(f.container, child => hasClass(child, 'query-scope'))[0]), /最多300条.*不代表完整对局历史/)
+    assert.match(text(findAll(f.container, child => hasClass(child, 'query-scope'))[0]), /本批.*不代表完整对局历史/)
   })
   await check('query reload clears previous group and selected IDs', async () => {
     await f.click(/^Alpha \/ Beta/)
@@ -230,14 +243,14 @@ try {
     assert.equal(f.paged().props.items.length, 0)
     assert.equal(f.visible().length, 0)
     assert.equal(findAll(f.container, child => hasClass(child, 'empty')).length, 1)
-    assert.equal(f.state.notice, '')
+    assert.equal(f.state.state.error, '')
   })
   await check('failed query keeps no old rows and is not presented as an empty history', async () => {
     f.plans.push(Promise.reject(new Error('synthetic read error'))); await f.state.load(); await settle()
     assert.equal(f.paged().props.items.length, 0)
     assert.equal(f.visible().length, 0)
     assert.equal(findAll(f.container, child => hasClass(child, 'empty')).length, 0)
-    assert.equal(f.state.notice, 'synthetic read error')
+    assert.equal(f.state.state.error, 'synthetic read error')
     assert.match(text(findAll(f.container, child => hasClass(child, 'query-scope'))[0]), /当前查询加载失败/)
   })
   await check('ABA old error/finally cannot clear current loading or overwrite the newest A result', async () => {
@@ -247,18 +260,18 @@ try {
     f.state.accountId = 'gamma'; const secondLoad = f.state.load()
     f.state.accountId = 'alpha'; const thirdLoad = f.state.load()
     await settle()
-    assert.equal(f.state.loading, true)
+    assert.equal(f.state.state.loading, true)
     middleB.reject(new Error('stale B failure')); await secondLoad; await settle()
-    assert.equal(f.state.loading, true)
-    assert.equal(f.state.notice, '')
+    assert.equal(f.state.state.loading, true)
+    assert.equal(f.state.state.error, '')
     newA.resolve(rows.filter(item => item.matchId.startsWith('A-')).slice(4, 7)); await thirdLoad; await settle()
     assert.equal(f.visible().length, 3)
-    assert.equal(f.state.loading, false)
+    assert.equal(f.state.state.loading, false)
     oldA.resolve(rows); await firstLoad; await settle()
     assert.equal(f.paged().props.items.length, 3)
     assert.ok(f.visible().every(id => id.startsWith('A-')))
     assert.equal(f.state.activeGroup, null)
-    assert.equal(f.state.notice, '')
+    assert.equal(f.state.state.error, '')
     assert.deepEqual(f.queries.slice(-3).map(query => query.accountId), ['alpha', 'gamma', 'alpha'])
   })
   await check('unmount ignores late success without mutating captured real setup state', async () => {
@@ -268,8 +281,8 @@ try {
     unmounted.unmount()
     pending.resolve(rows); await load; await settle()
     assert.equal(unmounted.state.rows.length, 0)
-    assert.equal(unmounted.state.notice, '')
-    assert.equal(unmounted.state.loading, true)
+    assert.equal(unmounted.state.state.error, '')
+    assert.equal(unmounted.state.state.loading, true)
     assert.equal(unmounted.container.children.length, 0)
   })
   await check('unmount ignores late failure and its finally block', async () => {
@@ -279,10 +292,10 @@ try {
     unmounted.unmount()
     pending.reject(new Error('unmounted failure')); await load; await settle()
     assert.equal(unmounted.state.rows.length, 0)
-    assert.equal(unmounted.state.notice, '')
-    assert.equal(unmounted.state.loading, true)
+    assert.equal(unmounted.state.state.error, '')
+    assert.equal(unmounted.state.state.loading, true)
   })
-  assert.ok(fixtures.every(item => item.queries.every(query => query.limit === 300)), 'existing query limit changed')
+  assert.ok(fixtures.every(item => item.queries.every(query => query.limit === '50' && query.paged === 'true')), 'paged query contract changed')
   assert.deepEqual(warnings, [])
   assert.deepEqual([panelPath, pagedPath, ownPath].map(fingerprint), before, 'source changed during test')
   if (process.env.L12_GROUP_TEST_OUT) {
