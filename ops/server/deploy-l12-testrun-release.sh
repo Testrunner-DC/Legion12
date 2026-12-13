@@ -622,7 +622,7 @@ load_failure_records() {
   if [[ ! -e "$failure_dir" && ! -L "$failure_dir" ]]; then return 0; fi
   assert_cleanup_root "$failure_dir" || { log "storage cleanup refused: failure receipt root is unsafe or unreadable"; return 1; }
   local listing row kind record name failed_commit
-  listing="$(find "$failure_dir" -mindepth 1 -maxdepth 1 -printf '%y:%p\n' | sort)" \
+  listing="$(find "$failure_dir" -mindepth 1 -maxdepth 1 -printf '%y:%p\n' | LC_ALL=C sort)" \
     || { log "storage cleanup refused: failure receipt enumeration failed"; return 1; }
   while IFS= read -r row || [[ -n "$row" ]]; do
     [[ -n "$row" ]] || continue
@@ -633,6 +633,23 @@ load_failure_records() {
       assert_cleanup_child "$record" "$failure_dir" && completed_diagnostic_has_no_backup_dependencies "$record" \
         || { log "runtime snapshot cleanup refused: diagnostic evidence is incomplete or not restored: ${record}"; return 1; }
       log "runtime snapshot cleanup preserved completed diagnostic evidence without backup dependencies: ${record}"
+      continue
+    fi
+    # Only the runtime-backup planner may recognise a reconciled copy. In C order
+    # the normal receipt has already passed the full parser below. Preserve that
+    # authority and its runtimeBackup binding, never infer ownership from a name.
+    if [[ "$allow_completed_diagnostic" == 1 && "$kind" == f && "$name" =~ ^deployment-blocked-reconciled-([0-9a-f]{8})[.]txt$ ]]; then
+      local prefix="${BASH_REMATCH[1]}" original matched=0
+      [[ -f "$record" && ! -L "$record" && -r "$record" ]] || return 1
+      for original in "${failure_records[@]}"; do
+        [[ -f "$original" && ! -L "$original" ]] || return 1
+        if cmp -s -- "$original" "$record" && grep -Eq "^previousCommit=${prefix}[0-9a-f]{32}$" "$original"; then
+          matched=1
+          break
+        fi
+      done
+      (( matched == 1 )) || { log "runtime snapshot cleanup refused: unbound reconciled receipt: ${record}"; return 1; }
+      log "runtime snapshot cleanup preserved duplicate receipt and original backup binding: ${record}"
       continue
     fi
     if [[ "$kind" != "f" || ! "$name" =~ ^deploy-[0-9a-f]{12}-[0-9]{8}T[0-9]{6}Z[.]txt$ || ! -f "$record" || -L "$record" || ! -r "$record" ]]; then

@@ -328,6 +328,51 @@ stop_service_and_confirm
         Assert-True ($dailySource.Contains($contract)) "Missing minimal testrun retention contract: $contract"
     }
 
+    # Use the actual parser. A second name is accepted only for byte-identical
+    # backup evidence and never changes release ownership decisions.
+    $receiptProbe = Join-Path $fixture "reconciled.sh"
+    $receiptFunctions = foreach ($fn in 'assert_cleanup_root','load_failure_records') {
+        $match = [regex]::Match($dailySource, "(?ms)^$fn\(\) \{\r?\n.*?^\}")
+        Assert-True $match.Success "Missing receipt guard $fn"
+        $match.Value
+    }
+    $receiptCases = @'
+set -Eeuo pipefail
+export PATH="/usr/bin:/bin"
+log(){ printf '%s\n' "$*"; }
+mkdir -p "$1"
+failure_dir="$(readlink -f "$1")"
+original="$failure_dir/deploy-aaaaaaaaaaaa-20261212T123456Z.txt"
+copy="$failure_dir/deployment-blocked-reconciled-bbbbbbbb.txt"
+cat > "$original" <<'EOF'
+status=failed
+failedCommit=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+failureStage=verify-new-release
+disposition=manual reconciliation
+previousCommit=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+previousTarget=/fixture/previous
+runtime=/fixture/runtime
+runtimeBackup=/fixture/runtime-before-aaaaaaaaaaaa-20261212T123456Z.tar.gz
+recordedAt=2026-12-12T12:34:56Z
+EOF
+cp "$original" "$copy"
+load_failure_records 1
+[[ ${#failure_records[@]} == 1 && ${failure_records[0]} == "$original" ]]
+cmp -s "$original" "$copy"
+if load_failure_records 0; then exit 31; fi
+printf 'extra=1\n' >> "$copy"
+if load_failure_records 1; then exit 32; fi
+cp "$original" "$copy"
+mv "$copy" "$failure_dir/deployment-blocked-reconciled-cccccccc.txt"
+if load_failure_records 1; then exit 33; fi
+mv "$failure_dir/deployment-blocked-reconciled-cccccccc.txt" "$copy"
+mv "$original" "$failure_dir/../saved.txt"
+if load_failure_records 1; then exit 34; fi
+'@
+    [IO.File]::WriteAllText($receiptProbe,(($receiptFunctions + $receiptCases) -join "`n").Replace("`r",""),[Text.UTF8Encoding]::new($false))
+    $receiptResult = Invoke-NativeCapture $shell @((ConvertTo-MsysPath $receiptProbe), (ConvertTo-MsysPath (Join-Path $fixture "receipt-copy")))
+    Assert-True ($receiptResult.ExitCode -eq 0) "Reconciled receipt protection failed: $($receiptResult.Output)"
+
     # Execute the actual release-layout projection against cold, hot, partial,
     # conflicting, and unsafe cache trees. This locks the projection to the
     # exact path/type/content decisions made before the service can be stopped.
