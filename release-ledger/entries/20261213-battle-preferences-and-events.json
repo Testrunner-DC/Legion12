@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "id": "20261213-battle-preferences-and-events",
+  "date": "2026-12-13",
+  "audience": "players",
+  "title": "晋升费用、对局提示与赛事成绩",
+  "changes": [
+    {
+      "category": "card-effects",
+      "text": "匠神锻造炉、奥林匹斯 诸神巅提供的本回合晋升减免不再带到下一回合。选择晋升前可查看所需神力，对局记录显示实际支付量。",
+      "paths": [
+        "opcgpro-vue\\src\\l12\\game\\GameBoard.vue",
+        "服务端WebSocket/TwelveLegions/L12Actions.cs",
+        "服务端WebSocket/TwelveLegions/L12S2RemainingEffects.cs",
+        "服务端WebSocket/TwelveLegions/Models.cs"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "多项效果同时要求抵挡或支援额外弃牌时，可一次选齐所需手牌，也可单独放弃本次抵挡或支援。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/promptPlayerCopy.ts",
+        "opcgpro-vue\\src\\l12\\game\\PromptOverlay.vue",
+        "服务端WebSocket/TwelveLegions/L12AtomicRuntimeIntegration.cs",
+        "服务端WebSocket/TwelveLegions/L12AttackPublicTriggerPlans.cs",
+        "服务端WebSocket/TwelveLegions/L12S2CounterTactics.cs",
+        "服务端WebSocket/TwelveLegions/L12SimpleResourceTriggerEffects.cs",
+        "服务端WebSocket/TwelveLegions/L12StarterRemainingEffects.cs",
+        "服务端WebSocket/TwelveLegions/L12StarterTargetedEffectPlans.cs",
+        "服务端WebSocket/TwelveLegions/L12TrialAdvanceEffectPlans.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "冲田总司没有可用位置时不再提供无法完成的打出选项。盖伏前会再次核对位置，位置失效时保留原卡。重复发动黑色莲花时，不再重复结算受限制的部分。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12CardEffects.cs",
+        "服务端WebSocket/TwelveLegions/L12CompositeEffectPlans.cs",
+        "服务端WebSocket/TwelveLegions/L12EffectGeneratedPlay.cs",
+        "服务端WebSocket/TwelveLegions/L12GameEngine.EffectPresentations.cs",
+        "服务端WebSocket/TwelveLegions/L12S2FactionEffects.cs"
+      ]
+    },
+    {
+      "category": "replays",
+      "text": "对局记录区分先攻和后攻，双骰点数对应各自的投掷方。士气翻面和符文变化按实际结果显示。主动放弃黑色莲花第二段时，提示为未发动。",
+      "paths": [
+        "opcgpro-vue/src/l12/ReplayPage.vue",
+        "opcgpro-vue/src/l12/game/BattleEventLog.vue",
+        "opcgpro-vue/src/l12/game/board/diceValues.ts",
+        "opcgpro-vue/src/l12/game/effectResultPresentation.ts",
+        "opcgpro-vue/src/l12/game/logViewModel.ts",
+        "opcgpro-vue/src/l12/game/publicRevealPresentation.ts",
+        "opcgpro-vue/src/l12/game/publicRevealReceipt.ts",
+        "服务端WebSocket/TwelveLegions/L12AuthorityEvents.cs"
+      ]
+    },
+    {
+      "category": "ui",
+      "text": "使用快速档或关闭动画时，自己在主要阶段从手牌连续登场的军团会更快落位。需要选择或响应的提示仍会保留。",
+      "paths": [
+        "opcgpro-vue/src/l12/GamePage.vue",
+        "opcgpro-vue/src/l12/net.ts",
+        "opcgpro-vue\\src\\l12\\game\\GameBoard.vue",
+        "opcgpro-vue\\src\\l12\\game\\ZoneMovementPresentationLayer.vue"
+      ]
+    },
+    {
+      "category": "accounts",
+      "text": "连续调整音量等设置时，按先后顺序保存最后的选择。只调整一项时，其他设置保持不变。",
+      "paths": [
+        "opcgpro-vue/src/App.vue",
+        "opcgpro-vue/src/l12/platform.ts",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.cs",
+        "服务端WebSocket/TwelveLegions/L12WebSocketServer.cs"
+      ]
+    },
+    {
+      "category": "tournaments",
+      "text": "赛事成绩分开展示瑞士轮名次与淘汰赛结果，决赛尚未确认时不会提前显示冠军。赛前可按赛事安排补签、补录，满额即停止报名。",
+      "paths": [
+        "opcgpro-vue/src/l12/site/TournamentAccountDetail.vue",
+        "opcgpro-vue/src/l12/site/TournamentCreateWizard.vue",
+        "opcgpro-vue/src/l12/site/TournamentHubPage.vue",
+        "opcgpro-vue/src/l12/site/TournamentManagementPanel.vue",
+        "opcgpro-vue/src/l12/site/TournamentPairingRules.vue",
+        "opcgpro-vue/src/l12/site/TournamentParticipantCounts.vue",
+        "opcgpro-vue/src/l12/site/TournamentPublicDetail.vue",
+        "opcgpro-vue/src/l12/site/TournamentReputationPanel.vue",
+        "opcgpro-vue/src/l12/site/TournamentResults.vue",
+        "opcgpro-vue/src/l12/site/TournamentSchedulePanel.vue",
+        "opcgpro-vue/src/l12/site/TournamentSummaryList.vue",
+        "opcgpro-vue/src/l12/site/TournamentSupplementControls.vue",
+        "opcgpro-vue/src/l12/site/TournamentSwissClosure.vue",
+        "opcgpro-vue/src/l12/site/tournamentResults.ts",
+        "opcgpro-vue/src/l12/tournamentSupplement.ts",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.TournamentAutomation.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.TournamentFinishes.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.TournamentOperations.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.TournamentReputation.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.TournamentSupplement.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.TournamentSwissClosure.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.Tournaments.cs",
+        "服务端WebSocket/TwelveLegions/L12SwissPairing.cs",
+        "服务端WebSocket/TwelveLegions/L12SwissRanking.cs",
+        "服务端WebSocket/TwelveLegions/L12SwissStrength.cs",
+        "服务端WebSocket/TwelveLegions/L12SwissTieBreaker.cs",
+        "服务端WebSocket/TwelveLegions/L12WebSocketServer.SwissClosure.cs",
+        "服务端WebSocket/TwelveLegions/L12WebSocketServer.TournamentSupplement.cs"
+      ]
+    }
+  ]
+}
