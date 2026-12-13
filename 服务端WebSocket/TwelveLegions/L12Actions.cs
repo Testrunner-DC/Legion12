@@ -501,21 +501,31 @@ public sealed partial class L12GameEngine
             .ToArray();
     }
 
-    private Dictionary<string, string[]> BuildS2PromotionOptions(L12PlayerState player)
+    private const int FreePromotionDiscount = 99;
+
+    private static L12PromotionCost PromotionPrice(L12PlayerState player, L12CardInstance card)
     {
+        var printed = S2PromotionGodPowerCost(card);
+        var discount = player.NextS2PromotionGodPowerDiscount;
+        var paid = Math.Max(0, printed - discount);
+        var source = paid == printed ? null : discount >= FreePromotionDiscount ? "奥林匹斯 诸神巅" : "匠神锻造炉";
+        return new(printed, paid, source);
+    }
+
+    private static Dictionary<string, string[]> BuildS2PromotionOptions(L12PlayerState player, L12CardInstance[] hand)
+    {
+        var options = new Dictionary<string, string[]>(StringComparer.Ordinal);
         var activeGodPower = player.Morale.Count(card => card.IsGodPower && !card.Tapped);
-        return player.Hand
-            .Where(IsS2PromotionCard)
-            .Select(promoted => new
-            {
-                Promoted = promoted,
-                Cost = Math.Max(0, S2PromotionGodPowerCost(promoted) - player.NextS2PromotionGodPowerDiscount),
-                Foundations = S2PromotionFoundations(player, promoted),
-            })
-            .Where(option => option.Cost <= activeGodPower && option.Foundations.Length > 0)
-            .ToDictionary(option => option.Promoted.InstanceId,
-                option => option.Foundations.Select(card => card.InstanceId).ToArray(),
-                StringComparer.Ordinal);
+        foreach (var promoted in hand.Where(IsS2PromotionCard))
+        {
+            var cost = PromotionPrice(player, promoted);
+            if (cost.Paid > activeGodPower) continue;
+            var foundations = S2PromotionFoundations(player, promoted);
+            if (foundations.Length == 0) continue;
+            promoted.PromotionCost = cost;
+            options.Add(promoted.InstanceId, foundations.Select(card => card.InstanceId).ToArray());
+        }
+        return options;
     }
 
     private static int S2PromotionGodPowerCost(L12CardInstance card)
@@ -538,8 +548,8 @@ public sealed partial class L12GameEngine
 
         var player = State.Players[playerIndex];
         var hasFoundation = S2PromotionFoundations(player, promoted).Length > 0;
-        var promotionCost = Math.Max(0, S2PromotionGodPowerCost(promoted) - player.NextS2PromotionGodPowerDiscount);
-        var canPromote = hasFoundation && player.Morale.Count(card => card.IsGodPower && !card.Tapped) >= promotionCost;
+        var promotionCost = PromotionPrice(player, promoted);
+        var canPromote = hasFoundation && player.Morale.Count(card => card.IsGodPower && !card.Tapped) >= promotionCost.Paid;
         var normalCost = GetPlayCost(playerIndex, promoted, useSelfDamageDiscount: false);
         var hasNormalSlot = command.Row is >= 0 and <= 1 && command.Slot is >= 0 and <= 2
             && player.Field[command.Row.Value][command.Slot.Value] is null;
@@ -565,14 +575,13 @@ public sealed partial class L12GameEngine
         CreatePrompt(playerIndex, "option", $"{promoted.Name}：选择登场方式", ["cancel", "normal", "promotion"], 1, 1,
             "s2-promotion-mode", isPrivate: true,
             data: WithPromptNarrative(data,
-                new(promoted.Name, $"你正在打出〈{promoted.Name}〉，当前既可以普通登场，也可以叠放到同名军团上方晋升登场。",
-                    "请选择登场方式；取消会终止本次打出且不支付费用。",
+                new(promoted.Name, $"〈{promoted.Name}〉晋升费用 · {promotionCost.Description()}",
+                    "请选择登场方式。取消不扣费。",
                     L12PromptWaitingAction.EffectDecision,
                     new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
                     {
-                        ["cancel"] = "取消整次打出，不支付士气或神力。",
-                        ["normal"] = $"支付{normalCost}士气，并在当前选择的战场位置普通登场。",
-                        ["promotion"] = $"消耗并翻转{promotionCost}神力，再选择1张同名非【晋升者】军团进行叠放。",
+                        ["normal"] = $"支付{normalCost}士气。",
+                        ["promotion"] = "选择同名军团叠放。",
                     })));
         return CommandResult.Ok();
     }
@@ -586,8 +595,11 @@ public sealed partial class L12GameEngine
         var foundationId = command.Choice?.StartsWith("promotion:", StringComparison.Ordinal) == true
             ? command.Choice["promotion:".Length..]
             : null;
+        var cost = PromotionPrice(player, promoted);
         if (foundationId is null)
         {
+            if (player.Morale.Count(card => card.IsGodPower && !card.Tapped) < cost.Paid)
+                return CommandResult.Reject($"需要{cost.Paid}张活跃的神力完成晋升");
             var data = new Dictionary<string, string>
             {
                 ["cardInstanceId"] = promoted.InstanceId,
@@ -599,27 +611,24 @@ public sealed partial class L12GameEngine
                 candidate => candidate.InstanceId,
                 candidate => $"将〈{promoted.Name}〉叠放到〈{candidate.Name}〉上方，完成晋升登场。",
                 StringComparer.OrdinalIgnoreCase);
-            foundationConsequences["cancel"] = "取消本次晋升登场，不消耗神力。";
             CreatePrompt(playerIndex, "friendly-target", $"{promoted.Name}：选择要叠放的同名非【晋升者】军团",
                 foundations.Select(card => card.InstanceId).Append("cancel"), 1, 1,
                 "s2-promotion-foundation", isPrivate: true,
                 data: WithPromptNarrative(data,
-                    new(promoted.Name, $"你已选择让〈{promoted.Name}〉晋升登场，需要指定1张同名非【晋升者】军团作为叠放基础。",
-                        "请选择1张合法基础军团；取消会终止本次晋升登场。",
+                    new(promoted.Name, $"〈{promoted.Name}〉 · {cost.Description()}",
+                        "选同名非【晋升者】军团叠放。取消不扣费。",
                         L12PromptWaitingAction.TargetSelection, foundationConsequences)));
             return CommandResult.Ok();
         }
 
         var foundation = foundations.FirstOrDefault(card => card.InstanceId == foundationId);
         if (foundation is null) return CommandResult.Reject("选择的晋升基础已不合法");
-        var printedCost = S2PromotionGodPowerCost(promoted);
-        var actualCost = Math.Max(0, printedCost - player.NextS2PromotionGodPowerDiscount);
-        if (!L12S2ZoneOps.Promote(player, foundation, promoted, actualCost, ResetCardForFieldEntry))
-            return CommandResult.Reject($"需要{actualCost}张活跃的神力完成晋升");
+        if (!L12S2ZoneOps.Promote(player, foundation, promoted, cost.Paid, ResetCardForFieldEntry))
+            return CommandResult.Reject($"需要{cost.Paid}张活跃的神力完成晋升");
 
         if (player.NextS2PromotionGodPowerDiscount > 0) player.NextS2PromotionGodPowerDiscount = 0;
         ApplyDisasterLevelOnEntry(playerIndex, promoted, deferTriggerUntilStackSettles: true);
-        AddEvent("promotion", playerIndex, $"{player.Name}将〈{promoted.Name}〉叠放至〈{foundation.Name}〉上方晋升登场", promoted, foundation);
+        AddEvent("promotion", playerIndex, $"{player.Name}将〈{promoted.Name}〉叠放至〈{foundation.Name}〉晋升登场 {cost.Receipt()}", promoted, foundation);
         ResolveOnPlayContinuousEffects(playerIndex, promoted);
         RecalculateContinuousTroops();
 

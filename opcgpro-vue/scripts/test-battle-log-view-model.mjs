@@ -18,6 +18,21 @@ const b = card('乙军团', 'b')
 const source = card('来源卡', 'source')
 const event = (sequence, type, text, cards = [a], playerIndex = 0, extra = {}) => ({ sequence, type, text, cards, playerIndex, ...extra })
 
+{
+  const promoted = card('阿喀琉斯·晋升')
+  for (const receipt of ['神力实付2', '神力2→1 匠神锻造炉', '神力2→0 奥林匹斯 诸神巅', '神力1→0 匠神锻造炉', '']) {
+    const suffix = receipt ? ' ' + receipt : ''
+    const promotion = event(9, 'promotion', '甲将〈阿喀琉斯·晋升〉叠放至〈阿喀琉斯〉晋升登场' + suffix, [promoted, a])
+    for (const [you, neutral] of [[0, false], [1, false], [0, true]]) {
+      const rows = projectLog([promotion], you, ['甲', '乙'], neutral)
+      assert.equal(rows.length, 1)
+      const text = rows[0].parts.map(p => p.text).join('')
+      assert.ok(text.endsWith(receipt ? '晋升登场 · ' + receipt : '晋升登场'))
+      assert.equal((text.match(/神力/g) ?? []).length, receipt ? 1 : 0)
+    }
+  }
+}
+
 const representative = [
   event(1, 'turn-start', '第 2 回合'),
   event(2, 'play', '打出甲军团'),

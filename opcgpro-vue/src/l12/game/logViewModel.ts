@@ -865,7 +865,11 @@ function projectLine(event: ActionEvent, you: number, costs: LogBadge[] = [], co
     case 'put': return line(event.sequence, 'play', actor, [cardPart(card), { text: '登场' }], [], effectText)
     case 'enter': return line(event.sequence, 'play', actor, [cardPart(card), { text: '登场' }, ...costDetails],
       [...(/休整/.test(event.text) ? [{ value: '休整', tone: 'info' } satisfies LogBadge] : []), ...costs])
-    case 'promotion': return line(event.sequence, 'play', actor, [cardPart(card), { text: '晋升登场' }], [], effectText)
+    case 'promotion': {
+      // Only the settled event can attest to the price. The live discount has already been consumed.
+      const receipt = event.text.match(/晋升登场 (神力(?:实付\d+|\d+→\d+ [^\r\n]+))$/u)?.[1]
+      return line(event.sequence, 'play', actor, [cardPart(card), { text: receipt ? `晋升登场 · ${receipt}` : '晋升登场' }], [], effectText)
+    }
     // 回合开始是服务端合并后的单条宣告（抽取N张、追加M张士气、首回合特例），必须始终显示。
     case 'turn-begin': return line(event.sequence, 'info', actor, [{ text: event.text }])
     case 'draw': {

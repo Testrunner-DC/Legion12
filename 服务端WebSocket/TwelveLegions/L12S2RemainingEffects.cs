@@ -389,7 +389,7 @@ public sealed partial class L12GameEngine
                     ? ResolveDeclaredS2FlipMorale(item, source, divinityFlipTarget, onlyTapped: false)
                     : PromptS2FlipMorale(item, source); // Old V2 checkpoints retain their resolution prompt.
             case "divinityFreePromotion" when source?.CardId == "S02-05D1":
-                player.NextS2PromotionGodPowerDiscount = Math.Max(player.NextS2PromotionGodPowerDiscount, 99);
+                player.NextS2PromotionGodPowerDiscount = Math.Max(player.NextS2PromotionGodPowerDiscount, FreePromotionDiscount);
                 AddEvent("effect", item.Controller, "本回合我方下一张【奥林匹斯】军团晋升登场无需消耗并翻转神力", source);
                 FinishStackItem(item); return true;
             case "divinityPower" when source?.CardId == "S02-05D1":
