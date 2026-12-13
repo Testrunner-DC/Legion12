@@ -441,6 +441,7 @@ function tournamentDetailComponent() {
 function tournamentWorkbenchComponent() {
   return compileComponent('src/l12/site/AdminTournamentWorkbench.vue', {
     './AdminRiskActionDialog.vue': componentModule,
+    './AdminDrawer.vue': componentModule,
     './useAdminRiskAction': { useAdminRiskAction: () => ({
       riskAction: vue.shallowRef(null), riskBusy: vue.ref(false), riskError: vue.ref(''),
       requestRiskAction() { throw new Error('deck selection must not request administration actions') },
