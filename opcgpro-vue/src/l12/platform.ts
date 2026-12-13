@@ -193,6 +193,7 @@ export interface AdminMatchSummary {
   matchId: string; modeId: string; status: 'completed' | 'ongoing' | 'invalid' | string
   players: AdminMatchPlayerSummary[]; startedUtc: string; endedUtc?: string | null
   durationSeconds?: number | null; commandCount: number; error?: string | null
+  finalRound?: number | null; outcomeReason?: string | null
 }
 export interface AdminMatchPage {
   items: AdminMatchSummary[]; total: number; nextCursor?: string | null
@@ -334,8 +335,15 @@ export interface AdminMasterAnalyticsItem {
   usageRate: number; deckShare: number; wins: number; winRate: number; winRateConfidence: AdminAnalyticsConfidenceInterval
   averageDurationSeconds: number; firstSamples: number; firstWinRate?: number | null
   secondSamples: number; secondWinRate?: number | null
+  distinctPlayers?: number; knownPlayerSamples?: number; topPlayerSamples?: number
+}
+export interface EnvironmentSummary {
+  matches: number; samples: number; knownPlayerSamples: number; distinctPlayers: number
+  firstSamples: number; firstWins: number; secondSamples: number; secondWins: number
+  timedMatches: number; averageSeconds?: number | null; activeDays: number; identifiedMasters: number
 }
 export interface AdminMasterAnalyticsReport {
+  environment?: EnvironmentSummary | null
   outcomes?: AdminAnalyticsOutcomes | null
   versionScope?: AdminVersionScope | null
   items: AdminMasterAnalyticsItem[]
@@ -1659,7 +1667,7 @@ export const adminApi = {
     Object.entries(query).forEach(([key, value]) => { if (value !== undefined && value !== '' && value !== false) params.set(key, String(value)) })
     return platformRequest<RankedIntegrityAudit[]>(`/api/admin/ranked/integrity-audits${params.size ? `?${params}` : ''}`)
   },
-  matches: (query: { cursor?: string; limit?: number; from?: string; to?: string; mode?: string; status?: string; player?: string; masterId?: string } = {}) => {
+  matches: (query: { cursor?: string; limit?: number; from?: string; to?: string; mode?: string; status?: string; player?: string; masterId?: string; opponentMasterId?: string; cardId?: string; factKind?: string } = {}) => {
     const params = new URLSearchParams()
     const mapped = { ...query, modeId: query.mode, fromUtc: localDateBoundary(query.from), toUtc: localDateBoundary(query.to, true) }
     ;['mode', 'from', 'to'].forEach(key => delete (mapped as Record<string, unknown>)[key])
@@ -1692,6 +1700,17 @@ export const adminApi = {
     ;['mode', 'from', 'to', 'minimumSample'].forEach(key => delete (mapped as Record<string, unknown>)[key])
     Object.entries(mapped).forEach(([key, value]) => { if (value !== undefined && value !== '') params.set(key, String(value)) })
     return platformRequest<AdminCardAnalyticsDetail>(`/api/admin/analytics/cards/${encodeURIComponent(cardId)}${params.size ? `?${params}` : ''}`)
+  },
+  masterProjection: <T>(view: 'previous' | 'study', query: {
+    from: string; to: string; masterId?: string; opponentMasterId?: string; initiative?: string
+    effectVersion: string; seasonId?: string; minimumSample: number; excludeOutcomes?: string
+    focusCard?: string; companion?: string; page?: number
+  }) => {
+    const { from, to, minimumSample, ...filters } = query
+    const params = new URLSearchParams({ view, minimumSampleSize: String(minimumSample) })
+    Object.entries({ ...filters, fromUtc: analyticsDateBoundary(from), toUtc: analyticsDateBoundary(to, true) })
+      .forEach(([key, value]) => { if (value !== undefined && value !== '') params.set(key, String(value)) })
+    return platformRequest<T>(`/api/admin/analytics/masters?${params}`)
   },
   masterAnalytics: (query: { excludeOutcomes?: string; from?: string; to?: string; masterId?: string; opponentMasterId?: string; initiative?: string
     rulesVersion?: string; effectVersion?: string; seasonId?: string; minimumSample?: number; sort?: string

@@ -288,8 +288,11 @@ export function deckSnapshotTemplateContract(sources) {
   const participant = matchHost && unique(descendants(matchHost), node => node.tag === 'article'
     && hasClass(node, 'participant-card') && exactVisibility(node, 'for', 'participant in detail.participants')
     && !hasVisualHidingOverride(node)
-    && visibleAncestorPath(matches, node, matchHost, [ancestor => ancestor.tag === 'template'
-      && exactVisibility(ancestor, 'else-if', 'detail')]))
+    && visibleAncestorPath(matches, node, matchHost, [
+      ancestor => ancestor.tag === 'template' && exactVisibility(ancestor, 'else-if', 'detail'),
+      ancestor => componentTag(ancestor, 'AdminDrawer', 'admin-drawer') && hasClass(ancestor, 'archive-drawer')
+        && exactVisibility(ancestor, 'if', 'lastMatchId && !deckViewer'),
+    ]))
   const launcher = participant && unique(renderedChildren(participant), node => node.tag === 'button'
     && hasClass(node, 'view-construction') && exactVisibility(node, 'if', 'participant.deckCards?.length')
     && !hasVisualHidingOverride(node))

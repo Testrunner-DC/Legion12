@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useAdminReturn } from './adminHistory'
+import AdminDrawer from './AdminDrawer.vue'
 import PagedCollection from './PagedCollection.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -44,7 +45,8 @@ const expiredReplayId = ref('')
 const deckViewer = ref<AdminMatchParticipant | null>(null)
 const filters = ref({
   from: queryText('from'), to: queryText('to'), mode: initialView === 'sandbox' ? 'sandbox' : queryText('mode'), status: queryText('status') || (initialView === 'sandbox' ? '' : 'completed'),
-  player: queryText('player'), masterId: queryText('masterId'),
+  player: queryText('player'), masterId: queryText('masterId'), opponentMasterId: queryText('opponentMasterId'),
+  cardId: initialView === 'sandbox' ? '' : queryText('cardId'), factKind: initialView === 'sandbox' ? '' : queryText('factKind'),
 })
 
 const cardById = computed(() => new Map(cards.value.map(card => [card.id, card])))
@@ -68,30 +70,35 @@ if (restored) {
 const visibleMatches = computed(() => page.value.items)
 const currentItems = computed(() => visibleMatches.value.slice((listPage.value - 1) * 10, listPage.value * 10))
 const competitive = computed(() => visibleMatches.value.filter(match => ['ranked','tournament'].includes(match.modeId)))
-const completed = computed(() => competitive.value.filter(match => match.status === 'completed' && !match.error))
-const abnormalCount = computed(() => competitive.value.filter(match => match.status === 'invalid' || match.error).length)
-const durations = computed(() => completed.value.map(match => match.durationSeconds)
-  .filter((value): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0))
-const averageDuration = computed(() => {
-  const values = durations.value
-  return values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : null
-})
-const playerSummary = computed(() => {
-  if (view.value !== 'player') return null
-  let wins = 0
-  let losses = 0
-  for (const match of completed.value) {
-    const player = match.players.find(item => item.accountId === selectedAccountId.value)
-    if (player?.result === 'win') wins++
-    if (player?.result === 'loss') losses++
-  }
-  return { games: wins + losses, wins, losses, rate: wins + losses ? wins / (wins + losses) : 0 }
-})
+const selectedIndex = computed(() => currentItems.value.findIndex(match => match.matchId === lastMatchId.value))
+const summaries = computed(() => ['ranked', 'tournament'].flatMap(mode => {
+  const matches = competitive.value.filter(match => match.modeId === mode)
+  if (!matches.length) return []
+  const completed = matches.filter(match => match.status === 'completed' && !match.error)
+  const durations = completed.map(match => match.durationSeconds)
+    .filter((value): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0)
+  const results = completed.map(match => match.players.find(item => item.accountId === selectedAccountId.value)?.result)
+  return [{ mode, completed: completed.length, abnormal: matches.filter(match => match.status === 'invalid' || match.error).length,
+    average: durations.length ? Math.round(durations.reduce((sum, value) => sum + value, 0) / durations.length) : null,
+    durationSamples: durations.length, wins: results.filter(x => x === 'win').length, losses: results.filter(x => x === 'loss').length }]
+}))
+function ending(match: AdminMatchSummary) {
+  if (match.status !== 'completed' || match.error) return statusLabel(match)
+  if (match.players.every(item => item.result === 'draw')) return '和局'
+  return ({ normal: '正常结束', surrender: '投降', 'operation-timeout': '操作超时', 'total-timeout': '总时限到',
+    'disconnect-timeout': '断线超时', other: '其他结束方式' } as Record<string, string>)[match.outcomeReason || ''] || '原因未知'
+}
+function masterLabel(id?: string) { return id ? cardById.value.get(id)?.nameZh || id : '主宰未记录' }
+function stepMatch(index: number) {
+  const match = currentItems.value[index]
+  if (match) void selectMatch(match.matchId)
+}
+let openLinkedMatch = true
 function modeLabel(mode: string) {
   return ({ ranked: '排位', casual: '休闲', friendly: '好友房', tournament: '赛事', sandbox: '沙盒', legacy: '历史' } as Record<string, string>)[mode] || mode || '未知模式'
 }
 function resultLabel(result: string) {
-  return ({ win: '胜', loss: '负', draw: '和', invalid: '无效', pending: '进行中' } as Record<string, string>)[result] || result
+  return ({ win: '胜', loss: '负', draw: '和', invalid: '无效', pending: '进行中', ongoing: '进行中' } as Record<string, string>)[result] || result
 }
 function statusLabel(match: AdminMatchSummary) {
   if (match.status === 'ongoing') return '进行中'
@@ -156,6 +163,10 @@ async function loadMatches(reset = true, from?: typeof restored) {
   if (disposed || !allowed.value || (!reset && !page.value.nextCursor)) return
   retryFrom = from
   listError.value = ''
+  if (filters.value.factKind && !filters.value.cardId.trim()) {
+    listError.value = '请选择卡牌或输入完整卡牌编号后再检索行为'
+    return
+  }
   if (view.value === 'player' && !selectedAccountId.value) {
     page.value = { items: [], total: 0 }
     detail.value = null
@@ -185,7 +196,8 @@ async function loadMatches(reset = true, from?: typeof restored) {
     if (reset) {
       pageOffset.value = from?.offset || 0
       listPage.value = Math.max(1, Math.min(Math.ceil(next.items.length / 10), (from?.page || 1) - pageOffset.value))
-      const requested = from?.match || props.initialMatchId || queryText('matchId') || next.items[0]?.matchId
+      const requested = from?.match || (openLinkedMatch ? props.initialMatchId || queryText('matchId') : '')
+      openLinkedMatch = false
       if (requested) await selectMatch(requested)
       else detail.value = null
     } else if (next.items.length) listPage.value = Math.floor(start / 10) + 1
@@ -197,7 +209,7 @@ async function loadMatches(reset = true, from?: typeof restored) {
   } finally { if (isCurrent()) loading.value = false }
 }
 async function selectMatch(matchId: string) {
-  if (disposed) return
+  if (disposed || !allowed.value) return
   clearDetail()
   const generation = detailGeneration
   const scope = requestScope()
@@ -226,6 +238,7 @@ async function selectMatch(matchId: string) {
 }
 async function changeView(next: MatchView) {
   view.value = next
+  if (next === 'sandbox') { filters.value.cardId = ''; filters.value.factKind = '' }
   filters.value.mode = next === 'sandbox' ? 'sandbox' : ''
   filters.value.status = next === 'sandbox' ? '' : 'completed'
   expiredReplayId.value = ''
@@ -245,11 +258,13 @@ function playReplay() {
       from: filters.value.from || undefined, to: filters.value.to || undefined,
       mode: filters.value.mode || undefined, status: filters.value.status || undefined,
       masterId: filters.value.masterId || undefined,
+      opponentMasterId: filters.value.opponentMasterId || undefined, cardId: filters.value.cardId || undefined, factKind: filters.value.factKind || undefined,
     },
   })
 }
 
 watch(() => props.initialMatchId, async () => {
+  openLinkedMatch = true
   view.value = 'recent'
   await loadMatches(true)
 })
@@ -283,10 +298,16 @@ onBeforeUnmount(() => { disposed = true; invalidateArchive() })
       <label>状态<select v-model="filters.status"><option value="">全部状态</option><option value="completed">已结束</option><option value="ongoing">进行中</option><option value="invalid">异常／无效</option></select></label>
       <label>开始日期<input v-model="filters.from" type="date"/></label>
       <label>结束日期<input v-model="filters.to" type="date"/></label>
-      <label>主宰编号<input v-model="filters.masterId" placeholder="例如 S01-01M1"/></label>
+      <label>主宰<select v-model="filters.masterId"><option value="">任意主宰</option><option v-for="card in cards.filter(c => c.cardType === 'master')" :key="card.id" :value="card.id">{{ card.nameZh }}</option><option v-if="filters.masterId && !cardById.has(filters.masterId)" :value="filters.masterId">{{ filters.masterId }}</option></select></label>
+      <label>对方主宰<select v-model="filters.opponentMasterId"><option value="">任意主宰</option><option v-for="card in cards.filter(c => c.cardType === 'master')" :key="card.id" :value="card.id">{{ card.nameZh }}</option><option v-if="filters.opponentMasterId && !cardById.has(filters.opponentMasterId)" :value="filters.opponentMasterId">{{ filters.opponentMasterId }}</option></select></label>
+      <template v-if="view !== 'sandbox'">
+        <label>卡牌<input v-model.trim="filters.cardId" list="archive-card-options" placeholder="按卡名选择或输入编号" @keyup.enter="loadMatches(true)"/></label>
+        <datalist id="archive-card-options"><option v-for="card in cards" :key="card.id" :value="card.id">{{ card.nameZh }}</option></datalist>
+        <label>卡牌行为<select v-model="filters.factKind"><option value="">携带</option><option v-for="kind in ['draw','play','activate','resolve','negate','fizzle']" :key="kind" :value="kind">{{ factLabel(kind) }}</option></select></label>
+      </template>
       <button class="query" :disabled="loading || (view === 'player' && !selectedAccountId)" @click="loadMatches(true)">查询</button>
     </section>
-
+    <p v-if="filters.cardId || filters.factKind" class="archive-scope">按所选主宰{{ view === 'player' ? '与所选账号' : '' }}一侧检索。仅查已结束的精确构筑或精确行为。未采集的对局不会命中，缺记录不能推断为未使用。</p>
     <p v-if="!allowed" role="alert">当前账号没有对局档案读取权限</p>
     <p v-else-if="listError" role="alert" data-read-state="error" class="archive-scope">{{ listError }}<button @click="loadMatches(!listReady, retryFrom)">重试</button></p>
     <p v-else-if="!listReady && !loading" class="archive-scope">请确认筛选条件后查询。</p>
@@ -295,32 +316,36 @@ onBeforeUnmount(() => { disposed = true; invalidateArchive() })
       <template v-if="pageOffset"> · 从第 {{ pageOffset + 1 }} 页恢复，刷新可回到最新记录</template>
       <template v-if="competitive.length"> · 以下仅统计已加载的排位和赛事</template>
     </p>
-    <div v-if="listReady && competitive.length" class="metric-strip">
-      <article><small>已结束</small><b>{{ completed.length }}</b><span>排除异常记录</span></article>
-      <article><small>异常／无效</small><b>{{ abnormalCount }}</b><span>排位与赛事</span></article>
-      <article><small>平均时长</small><b>{{ durationLabel(averageDuration) }}</b><span>已结束且有时长 {{ durations.length }} 场</span></article>
-      <article v-if="playerSummary"><small>{{ selectedPlayerName || '玩家' }} · 胜负</small><b>{{ playerSummary.wins }}-{{ playerSummary.losses }}</b><span>{{ playerSummary.games ? (playerSummary.rate * 100).toFixed(1) + '%' : '—' }} 胜率（不含平局）</span></article>
-    </div>
+    <details v-if="listReady && competitive.length" class="archive-scope">
+      <summary>本次已加载的对局摘要 · 仅供排查</summary>
+      <div v-for="item in summaries" :key="item.mode" class="metric-strip">
+        <article><small>{{ modeLabel(item.mode) }} · 已结束</small><b>{{ item.completed }}</b><span>排除异常记录</span></article>
+        <article><small>异常／无效</small><b>{{ item.abnormal }}</b></article>
+        <article><small>平均时长</small><b>{{ durationLabel(item.average) }}</b><span>有时长 {{ item.durationSamples }} 场</span></article>
+        <article v-if="view === 'player'"><small>{{ selectedPlayerName || '玩家' }} · 胜负</small><b>{{ item.wins }}-{{ item.losses }}</b><span>{{ item.wins + item.losses ? (item.wins / (item.wins + item.losses) * 100).toFixed(1) + '%' : '—' }} 胜率（不含平局）</span></article>
+      </div>
+    </details>
 
     <div class="match-workspace">
       <section class="match-list panel-shell">
         <header><b>{{ view === 'recent' ? '最近记录' : view === 'sandbox' ? '沙盒排查记录' : `${selectedPlayerName || '玩家'}的记录` }}</b><span>按开始时间倒序</span></header>
         <PagedCollection :items="currentItems" :server-page="listPage" :server-total="visibleMatches.length" :page-offset="pageOffset" :busy="loading" @page="listPage = $event" v-slot="{ items: paged12624 }"><button v-for="match in paged12624" :key="match.matchId" class="match-row" :class="{ selected: detail?.summary.matchId === match.matchId || expiredReplayId === match.matchId }" @click="selectMatch(match.matchId)">
-          <span class="match-identity"><small>{{ modeLabel(match.modeId) }} · {{ dateLabel(match.startedUtc) }}</small><b><template v-for="(player,index) in match.players" :key="player.accountId || player.displayName"><em v-if="index"> VS </em>{{ player.displayName }}</template></b><code>{{ match.matchId.slice(0, 12) }}</code></span>
-          <span class="match-result"><b>{{ statusLabel(match) }}</b><small>{{ durationLabel(match.durationSeconds) }} · {{ match.commandCount }} 次操作</small></span>
-          <span class="match-players"><i v-for="player in match.players" :key="`${match.matchId}-${player.accountId}`" :data-result="player.result"><CardImage v-if="player.masterId" :card-id="player.masterId" :alt="player.masterId" intent="thumb"/><em>{{ player.deckName || '未记录牌库' }}</em><b>{{ resultLabel(player.result) }}</b></i></span>
+          <span class="match-identity"><b>{{ modeLabel(match.modeId) }} · {{ dateLabel(match.startedUtc) }}</b><small>{{ match.matchId.slice(0, 12) }}</small></span>
+          <span v-for="(player,index) in match.players" :key="index" class="match-seat"><b>{{ masterLabel(player.masterId) }} · {{ resultLabel(player.result) }}</b><small>{{ player.displayName }}</small></span>
+          <span class="match-result"><b>{{ match.finalRound != null ? match.finalRound + ' 轮' : '轮数未知' }} · {{ durationLabel(match.durationSeconds) }}</b><small>{{ ending(match) }}</small></span>
         </button></PagedCollection>
         <div v-if="loading" role="status" data-read-state="loading">正在读取对局档案…</div>
         <div v-else-if="listReady && !visibleMatches.length" class="empty">{{ view === 'sandbox' ? '没有符合条件的沙盒记录' : '没有符合条件的正式对局' }}</div>
         <button v-if="page.nextCursor && !listError" class="load-more" :disabled="loading" @click="loadMatches(false)">加载更早记录</button>
       </section>
 
+      <AdminDrawer v-if="lastMatchId && !deckViewer" class="archive-drawer" title="对局档案" :index="selectedIndex" :count="currentItems.length" @close="clearDetail" @step="stepMatch">
       <section class="match-detail panel-shell">
         <div v-if="detailLoading" class="empty">正在读取赛后权威记录…</div>
         <div v-else-if="detailError" class="empty" role="alert"><p>{{ detailError }}</p><button v-if="lastMatchId" @click="selectMatch(lastMatchId)">重试详情</button></div>
         <div v-else-if="expiredReplayId" class="empty expired-replay"><b>回放已过期</b><span>该沙盒记录已超过保留期限，无法继续读取详情或播放回放。</span><code>{{ expiredReplayId }}</code></div>
         <template v-else-if="detail">
-          <header class="detail-header"><div><small>{{ modeLabel(detail.summary.modeId) }} · {{ coverageLabel(detail.coverage) }}</small><h3>{{ detail.summary.players.map(player => player.displayName).join(' VS ') }}</h3><p>{{ dateLabel(detail.summary.startedUtc) }} · {{ durationLabel(detail.summary.durationSeconds) }} · {{ statusLabel(detail.summary) }}</p></div><code>{{ detail.summary.matchId }}</code></header>
+          <header class="detail-header"><div><small>{{ modeLabel(detail.summary.modeId) }} · {{ coverageLabel(detail.coverage) }}</small><h3>{{ detail.summary.players.map(player => player.displayName).join(' VS ') }}</h3><p>{{ dateLabel(detail.summary.startedUtc) }} · {{ durationLabel(detail.summary.durationSeconds) }} · {{ ending(detail.summary) }} · {{ detail.summary.finalRound != null ? detail.summary.finalRound + ' 轮' : '轮数未知' }}</p></div><code>{{ detail.summary.matchId }}</code></header>
           <AdminMatchContextLinks :match-id="detail.summary.matchId" :account-id="detail.participants[0]?.accountId || undefined"/>
 
           <section class="participant-grid">
@@ -335,14 +360,15 @@ onBeforeUnmount(() => { disposed = true; invalidateArchive() })
 
           <section class="fact-timeline">
             <header><div><h3>结构化对局时间线</h3><p>只使用权威事实，不从中文日志猜测卡牌行为。</p></div><b>{{ detail.cardFacts?.length || 0 }} 条</b></header>
-            <ol v-if="detail.cardFacts?.length"><PagedCollection :items="detail.cardFacts.slice(-120)" v-slot="{ items: paged16000 }"><li v-for="fact in paged16000" :key="`${fact.commandSequence}-${fact.kind}-${fact.cardId}-${fact.cardInstanceId}`"><code>#{{ fact.commandSequence }}</code><span><b>{{ factLabel(fact.kind) }}</b><small>回合 {{ fact.round ?? '—' }} · {{ fact.phase || '—' }}</small></span><span v-if="fact.cardId || fact.relatedCardId"><CardImage :card-id="fact.cardId || fact.relatedCardId || ''" :alt="cardById.get(fact.cardId || fact.relatedCardId || '')?.nameZh || fact.cardId || fact.relatedCardId || '卡牌'" intent="thumb"/><em>{{ cardById.get(fact.cardId || fact.relatedCardId || '')?.nameZh || fact.cardId || fact.relatedCardId }}</em></span><strong v-if="fact.amount">{{ fact.amount > 0 ? '+' : '' }}{{ fact.amount }}</strong></li></PagedCollection></ol>
-            <div v-else class="empty compact">旧记录尚无结构化卡牌事实；仍可查看赛果和构筑覆盖状态。</div>
+            <ol v-if="detail.cardFacts?.length"><PagedCollection :items="detail.cardFacts" v-slot="{ items: paged16000 }"><li v-for="fact in paged16000" :key="`${fact.commandSequence}-${fact.kind}-${fact.cardId}-${fact.cardInstanceId}`"><code>#{{ fact.commandSequence }}</code><span><b>{{ factLabel(fact.kind) }}</b><small>回合 {{ fact.round ?? '—' }} · {{ fact.phase || '—' }}</small></span><span v-if="fact.cardId || fact.relatedCardId"><CardImage :card-id="fact.cardId || fact.relatedCardId || ''" :alt="cardById.get(fact.cardId || fact.relatedCardId || '')?.nameZh || fact.cardId || fact.relatedCardId || '卡牌'" intent="thumb"/><em>{{ cardById.get(fact.cardId || fact.relatedCardId || '')?.nameZh || fact.cardId || fact.relatedCardId }}</em></span><strong v-if="fact.amount">{{ fact.amount > 0 ? '+' : '' }}{{ fact.amount }}</strong></li></PagedCollection></ol>
+            <div v-else class="empty compact">未返回详细卡牌事实。历史明细可能已压缩，仅保留行为汇总。</div>
           </section>
 
           <section class="replay-launch"><div><h3>对局回放</h3><p>命令只在点击播放后按页读取，并使用玩家对局记录与 JSON 回放共用的全屏播放器。沙盒排查可读取进行中、已结束或异常记录。</p></div><button :disabled="!canPlayReplay(detail.summary)" @click="playReplay">播放回放</button></section>
         </template>
         <div v-else class="empty">选择一场对局查看玩家、构筑和时间线</div>
       </section>
+      </AdminDrawer>
     </div>
     <DeckSnapshotViewer v-if="deckViewer" :entries="deckViewer.deckCards" :catalog="cards" :master-id="deckViewer.masterId || ''" :title="`${deckViewer.displayName} · ${deckViewer.deckName || '未命名构筑'}`" :deck-name="deckViewer.deckName || `${deckViewer.displayName}的对局构筑`" @close="deckViewer = null" @notice="emit('notice', $event)"/>
   </section>
@@ -355,4 +381,11 @@ onBeforeUnmount(() => { disposed = true; invalidateArchive() })
 @media(max-width:1050px){.match-workspace{grid-template-columns:1fr}.match-list{max-height:520px}.metric-strip{grid-template-columns:repeat(3,1fr)}}
 @media(max-width:720px){.filter-panel{grid-template-columns:1fr 1fr}.participant-grid{grid-template-columns:1fr}.metric-strip{grid-template-columns:1fr 1fr}.detail-header{flex-direction:column}.fact-timeline li{grid-template-columns:42px 1fr}.fact-timeline li>span:nth-child(3){grid-column:2}.match-players{grid-template-columns:1fr}}
 .match-admin,.match-admin>*{box-sizing:border-box;min-width:0;max-width:100%}.module-header>*,.sandbox-retention-note>*{min-width:0}.module-header button,.filter-panel button,.view-tabs button{max-width:100%;white-space:normal}@container (max-width:720px){.filter-panel{grid-template-columns:1fr 1fr}.participant-grid{grid-template-columns:1fr}.metric-strip{grid-template-columns:1fr 1fr}.detail-header{flex-direction:column}.fact-timeline li{grid-template-columns:42px minmax(0,1fr)}.fact-timeline li>span:nth-child(3){grid-column:2}.match-players{grid-template-columns:1fr}.sandbox-retention-note{align-items:flex-start;flex-direction:column}}
+.match-workspace{grid-template-columns:minmax(0,1fr)}.match-list{max-height:none;overflow:visible}.match-list>header{position:static}
+.archive-drawer{width:min(820px,100%)}.match-detail{box-sizing:border-box;min-width:0;overflow-wrap:anywhere}
+.match-list .match-row{grid-template-columns:minmax(180px,1.15fr) repeat(2,minmax(0,1fr)) minmax(135px,.7fr);gap:10px;padding:9px 14px;align-items:center;cursor:pointer}
+.match-row>span{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}.match-row>span small{color:#b7c5cd;font-size:13px}.match-row>span b{font-size:14px;white-space:normal}.match-result{text-align:right;font-variant-numeric:tabular-nums}
+.filter-panel{grid-template-columns:repeat(auto-fit,minmax(min(168px,100%),1fr))}.archive-scope{margin:0}.archive-scope summary{cursor:pointer}
+@media(max-width:900px){.match-list .match-row{grid-template-columns:repeat(2,minmax(0,1fr))}.match-row>.match-result{grid-row:1;grid-column:2}.match-row>.match-identity b{white-space:normal}.match-detail{padding:8px}}
+@media(max-width:600px){.match-admin .filter-panel{grid-template-columns:repeat(2,minmax(0,1fr))}.fact-timeline li{grid-template-columns:repeat(2,minmax(0,1fr))}.fact-timeline{padding:5px}.fact-timeline>header{flex-wrap:wrap}}
 </style>

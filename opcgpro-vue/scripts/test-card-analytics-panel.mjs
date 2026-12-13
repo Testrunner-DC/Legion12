@@ -22,14 +22,18 @@ assert.doesNotMatch(source, /2000|完整筛选清单|visibleListItems|analyticsL
 for (const key of ['name', 'sampleSize', 'inclusionRate', 'winRate', 'gih', 'iwd'])
   assert.ok(source.includes(`setSort('${key}')`), `missing sortable analytics column: ${key}`)
 
-assert.match(source, /activeTab === 'single'/, 'single-card dashboard must be the primary subtab')
+assert.match(source, /activeTab === 'single'/, 'single-card dashboard must remain available')
+assert.match(source, /const activeTab = ref<AnalyticsTab>\('list'\)/, 'open the bounded list first')
+assert.match(source, /\['表现', '使用', '构筑', '对阵', '历史', '证据'\]/, 'independent detail sections')
 assert.match(source, /activeTab === 'list'/, 'sortable card list must be a separate subtab')
 assert.match(source, /activeTab === 'master'/, 'master analytics must be a separate subtab')
 assert.match(source, /AdminMasterAnalyticsPanel/, 'master analytics subtab must use its dedicated panel')
 assert.match(source, /import PagedCollection from '\.\/PagedCollection\.vue'/,
   'long detail breakdowns must use the shared bounded pagination component')
+assert.match(source, /onMounted\([\s\S]*activeTab.value === 'list' && initial === listRequest\) void loadAnalytics\(\)/,
+  'only an untouched list can load the first server page on mount')
 assert.doesNotMatch(source, /onMounted\([\s\S]*await loadAnalytics\(\)/,
-  'opening the primary single-card tab must not prefetch the complete list')
+  'the startup must not block on full list retrieval')
 assert.match(source, /function observedPercent[\s\S]*coverageStatus === 'complete'/,
   'usage-rate enrichment must preserve unknown coverage instead of fabricating zeroes')
 

@@ -100,6 +100,10 @@ const equivalentEventModifiers = changed('deckSnapshotViewer', '@click="copyCode
   '@click.stop.prevent="copyCode">复制牌库码')
 accept('stop and prevent click modifiers preserve the action contract', equivalentEventModifiers)
 
+reject('archive drawer cannot silently hide participants', 'archiveLauncher', changed('adminMatches',
+  'v-if="lastMatchId && !deckViewer"', 'v-if="lastMatchId && !deckViewer && !detail"'))
+reject('unrecognized archive drawer branch', 'archiveLauncher', changed('adminMatches',
+  'class="archive-drawer"', 'class="other-drawer"'))
 reject('launcher wrong condition', 'archiveLauncher', changed('adminMatches',
   'v-if="participant.deckCards?.length"', 'v-if="participant.deckCards?.length && detail"'))
 reject('launcher wrong click target', 'archiveLauncher', changed('adminMatches',

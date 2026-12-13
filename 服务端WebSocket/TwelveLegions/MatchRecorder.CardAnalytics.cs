@@ -400,7 +400,7 @@ public sealed partial class MatchRecorder
 
     private static async Task<L12AnalyticsOutcomes?> PrepareAnalyticsScopeAsync(SqliteConnection connection,
         L12CardAnalyticsQuery query, string? targetCardId = null, bool includeFacts = true,
-        SqliteTransaction? transaction = null, bool reportOutcomes = false)
+        SqliteTransaction? transaction = null, bool reportOutcomes = false, bool eligibleOnly = false)
     {
         using var owned = transaction is null ? connection.BeginTransaction(deferred: true) : null;
         transaction ??= owned;
@@ -504,6 +504,11 @@ public sealed partial class MatchRecorder
         var outcomes = includeFacts || reportOutcomes || query.ExcludeOutcomes is not null
             ? ReadAndFilterOutcomes(connection, transaction!, query, visibleWhere, parameters, targetCardId)
             : null;
+        if (eligibleOnly)
+        {
+            owned?.Commit();
+            return outcomes;
+        }
         command.Parameters.Clear();
         if (targetCardId is not null) command.Parameters.AddWithValue("$targetCard", targetCardId);
         command.CommandText = $"""

@@ -52,7 +52,9 @@ public sealed record L12AdminMatchQuery(
     string? SeasonId = null,
     bool RequireDecisiveResult = false,
     string? EffectVersion = null,
-    bool RequireAnalyticsEligible = false);
+    bool RequireAnalyticsEligible = false,
+    string? OpponentMasterId = null,
+    string? FactKind = null);
 
 public sealed record L12CardAnalyticsQuery(
     string? Cursor = null,
@@ -110,7 +112,9 @@ public sealed record L12AdminMatchSummary(
     string? EndedUtc,
     int? DurationSeconds,
     int CommandCount,
-    string? Error);
+    string? Error,
+    int? FinalRound = null,
+    string? OutcomeReason = null);
 
 public sealed record L12AdminMatchPage(
     IReadOnlyList<L12AdminMatchSummary> Items,
@@ -379,7 +383,10 @@ public sealed record L12MasterAnalyticsItem(
     long FirstSamples,
     double? FirstWinRate,
     long SecondSamples,
-    double? SecondWinRate);
+    double? SecondWinRate,
+    long DistinctPlayers = 0,
+    long KnownPlayerSamples = 0,
+    long TopPlayerSamples = 0);
 
 public sealed record L12MasterAnalyticsTrend(
     string Date,
@@ -412,7 +419,8 @@ public sealed record L12MasterAnalyticsReport(
     L12CardAnalyticsPage? Cards,
     L12DisasterAnalyticsReport? Disasters = null,
     L12AnalyticsOutcomes? Outcomes = null,
-    L12VersionScope? VersionScope = null);
+    L12VersionScope? VersionScope = null,
+    L12EnvironmentSummary? Environment = null);
 
 public sealed record L12DisasterAnalyticsCoverage(long ParticipantSamples, long DistinctMatches,
     long UsableSamples, long UsableMatches, long UnknownSamples, long IncompleteSamples,

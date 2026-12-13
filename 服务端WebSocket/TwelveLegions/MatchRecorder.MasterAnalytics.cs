@@ -44,6 +44,7 @@ public sealed partial class MatchRecorder
         var connection = execution.Connection;
         using var transaction = connection.BeginTransaction(deferred: true);
         L12AnalyticsOutcomes? outcomes;
+        L12EnvironmentSummary environment;
         IReadOnlyList<L12MasterAnalyticsItem> items;
         IReadOnlyList<L12MasterMatchup> matchups;
         IReadOnlyList<L12MasterAnalyticsTrend> trend;
@@ -51,8 +52,8 @@ public sealed partial class MatchRecorder
         {
             outcomes = execution.Measure(CardAnalyticsStage.ScopeTotal, () =>
                 PrepareAnalyticsScopeAsync(connection, scope, includeFacts: false, transaction: transaction, reportOutcomes: true).GetAwaiter().GetResult());
-            var totalSamples = Convert.ToInt64(ScalarAsync(connection,
-                "SELECT COUNT(*) FROM temp.l12_analytics_eligible;", transaction).GetAwaiter().GetResult());
+            environment = ReadEnvironmentSummary(connection, transaction);
+            var totalSamples = environment.Samples;
             var totalDecks = Convert.ToInt64(ScalarAsync(connection, """
                 WITH ordered AS (
                     SELECT d.match_id,d.player_index,d.section,d.card_id,d.quantity
@@ -88,7 +89,7 @@ public sealed partial class MatchRecorder
             .ThenBy(item => item.MasterId, StringComparer.Ordinal).ToArray();
         execution.Check();
         transaction.Commit();
-        return new(orderedItems, matchups, trend, selectedMasterId, popularDecks, null, disasters, outcomes, versions);
+        return new(orderedItems, matchups, trend, selectedMasterId, popularDecks, null, disasters, outcomes, versions, environment);
     }
 
     private static async Task<IReadOnlyList<L12MasterAnalyticsItem>> ReadMasterItemsAsync(
@@ -104,17 +105,25 @@ public sealed partial class MatchRecorder
                 ORDER BY d.match_id,d.player_index,d.section,d.card_id),
             signatures AS (
                 SELECT match_id,player_index,group_concat(section||':'||card_id||'x'||quantity,'|') signature
-                FROM ordered GROUP BY match_id,player_index)
+                FROM ordered GROUP BY match_id,player_index),
+            per_player AS (
+                SELECT master_id,lower(trim(account_id)) AS player,COUNT(*) n
+                FROM temp.l12_analytics_eligible
+                WHERE nullif(trim(account_id),'') IS NOT NULL GROUP BY master_id,player),
+            players AS (
+                SELECT master_id,COUNT(*) people,SUM(n) known,MAX(n) peak FROM per_player GROUP BY master_id)
             SELECT e.master_id,COUNT(*),COUNT(DISTINCT e.match_id),COUNT(DISTINCT s.signature),
                    SUM(CASE WHEN e.winner=e.player_index THEN 1 ELSE 0 END),
                    AVG(MAX(0,(julianday(m.ended_utc)-julianday(m.started_utc))*86400.0)),
                    SUM(CASE WHEN e.first_player=e.player_index THEN 1 ELSE 0 END),
                    SUM(CASE WHEN e.first_player=e.player_index AND e.winner=e.player_index THEN 1 ELSE 0 END),
-                   SUM(CASE WHEN e.first_player IS NOT NULL AND e.first_player<>e.player_index THEN 1 ELSE 0 END),
-                   SUM(CASE WHEN e.first_player IS NOT NULL AND e.first_player<>e.player_index AND e.winner=e.player_index THEN 1 ELSE 0 END)
+                   SUM(CASE WHEN e.first_player IN (0,1) AND e.first_player<>e.player_index THEN 1 ELSE 0 END),
+                   SUM(CASE WHEN e.first_player IN (0,1) AND e.first_player<>e.player_index AND e.winner=e.player_index THEN 1 ELSE 0 END),
+                   COALESCE(MAX(p.people),0),COALESCE(MAX(p.known),0),COALESCE(MAX(p.peak),0)
             FROM temp.l12_analytics_eligible e
             JOIN matches m ON m.match_id=e.match_id
             LEFT JOIN signatures s ON s.match_id=e.match_id AND s.player_index=e.player_index
+            LEFT JOIN players p ON p.master_id=e.master_id
             WHERE e.master_id IS NOT NULL AND e.master_id<>''
             GROUP BY e.master_id;
             """;
@@ -132,7 +141,8 @@ public sealed partial class MatchRecorder
             result.Add(new(reader.GetString(0), samples, reader.GetInt64(2), decks,
                 Rate(samples, totalSamples), Rate(decks, totalDecks), wins, Rate(wins, samples),
                 WilsonInterval(wins, samples), reader.IsDBNull(5) ? 0 : Math.Round(reader.GetDouble(5), 1),
-                firstSamples, RateOrNull(firstWins, firstSamples), secondSamples, RateOrNull(secondWins, secondSamples)));
+                firstSamples, RateOrNull(firstWins, firstSamples), secondSamples, RateOrNull(secondWins, secondSamples),
+                ReadLong(reader, 10), ReadLong(reader, 11), ReadLong(reader, 12)));
         }
         return result;
     }

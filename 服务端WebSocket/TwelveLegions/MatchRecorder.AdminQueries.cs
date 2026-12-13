@@ -21,15 +21,21 @@ public sealed partial class MatchRecorder
                       THEN conclusion.command_json ELSE '{}' END,'$.agreedDraw')=1
         )
         """;
-    private static readonly string AdminMatchSelect = $"""
+    private static readonly string AdminMatchSelect = BuildAdminSelect(includeConclusion: false);
+    private static readonly string AdminArchiveSelect = BuildAdminSelect(includeConclusion: true);
+
+    // Only the archive may return these fields. Do not add settlement data to card statistics.
+    private static string BuildAdminSelect(bool includeConclusion) => $"""
         SELECT m.match_id,m.mode_id,m.started_utc,m.ended_utc,m.winner,m.error,
                (SELECT COUNT(*) FROM match_events e WHERE e.match_id=m.match_id),
                p0.account_id,p0.display_name,p0.master_id,p0.deck_name,
                p1.account_id,p1.display_name,p1.master_id,p1.deck_name,
                CASE WHEN {AdminAgreedDrawPredicate} THEN 1 ELSE 0 END
+               {(includeConclusion ? ", m.match_id,m.winner,m.season_id,m.ended_utc,o.payload_json,o.payload_hash" : "")}
         FROM matches m
         JOIN match_participants p0 ON p0.match_id=m.match_id AND p0.player_index=0
         JOIN match_participants p1 ON p1.match_id=m.match_id AND p1.player_index=1
+        {(includeConclusion ? OutcomeJoin : "")}
         """;
 
     private static readonly string[] AnalyticsLimitations =
@@ -63,7 +69,7 @@ public sealed partial class MatchRecorder
 
         var command = connection.CreateCommand();
         command.CommandText = $"""
-            {AdminMatchSelect}
+            {AdminArchiveSelect}
             WHERE {pageWhere}
             ORDER BY m.started_utc DESC,m.match_id DESC
             LIMIT $take;
@@ -101,7 +107,7 @@ public sealed partial class MatchRecorder
         var summaryCommand = connection.CreateCommand();
         summaryCommand.Transaction = transaction;
         summaryCommand.CommandText = $"""
-            {AdminMatchSelect}
+            {AdminArchiveSelect}
             WHERE m.match_id=$match;
             """;
         summaryCommand.Parameters.AddWithValue("$match", matchId);
@@ -581,9 +587,27 @@ public sealed partial class MatchRecorder
             clauses.Add("m.effect_version=$effectVersion");
             parameters["$effectVersion"] = query.EffectVersion.Trim();
         }
+        if (!string.IsNullOrWhiteSpace(query.OpponentMasterId))
+        {
+            // Both seats must exist, including when filtering for a mirror.
+            var seat = string.IsNullOrWhiteSpace(query.MasterId) ? "" : "AND own.master_id=$master";
+            clauses.Add($"""
+                EXISTS(SELECT 1 FROM match_participants own
+                    JOIN match_participants rival ON rival.match_id=own.match_id AND rival.player_index<>own.player_index
+                    WHERE own.match_id=m.match_id {seat} AND rival.master_id=$opponent)
+                """);
+            parameters["$opponent"] = query.OpponentMasterId.Trim();
+        }
+        if (!string.IsNullOrWhiteSpace(query.FactKind) && string.IsNullOrWhiteSpace(query.CardId))
+            throw new ArgumentException("检索行为需要指定卡牌编号", nameof(query));
         if (!string.IsNullOrWhiteSpace(query.CardId))
         {
-            var ownerClauses = new List<string> { "dc.match_id=m.match_id", "dc.card_id=$card" };
+            // Hidden hands and decks must not be inferable by querying ongoing games.
+            clauses.Add("m.ended_utc IS NOT NULL AND m.mode_id <> 'sandbox'");
+            var ownerClauses = new List<string> { "owner.match_id=m.match_id" };
+            if (!string.IsNullOrWhiteSpace(query.MasterId)) ownerClauses.Add("owner.master_id=$master");
+            if (!string.IsNullOrWhiteSpace(query.OpponentMasterId)) ownerClauses.Add("opponent.master_id=$opponent");
+            if (!string.IsNullOrWhiteSpace(query.AccountId)) ownerClauses.Add("owner.account_id=$account");
             if (!string.IsNullOrWhiteSpace(query.CardOwnerMasterId))
             {
                 ownerClauses.Add("owner.master_id=$cardOwnerMaster");
@@ -603,7 +627,40 @@ public sealed partial class MatchRecorder
                     ? "m.first_player=owner.player_index"
                     : "m.first_player IS NOT NULL AND m.first_player<>owner.player_index");
             }
-            clauses.Add($"EXISTS(SELECT 1 FROM match_deck_cards dc JOIN match_participants owner ON owner.match_id=dc.match_id AND owner.player_index=dc.player_index JOIN match_participants opponent ON opponent.match_id=owner.match_id AND opponent.player_index<>owner.player_index WHERE {string.Join(" AND ", ownerClauses)})");
+            var kind = query.FactKind?.Trim().ToLowerInvariant();
+            if (kind is null or "" or "deck-included")
+            {
+                ownerClauses.Add("""
+                    owner.deck_snapshot_coverage='exact' AND EXISTS(
+                        SELECT 1 FROM match_deck_cards dc WHERE dc.match_id=owner.match_id
+                          AND dc.player_index=owner.player_index AND dc.card_id=$card)
+                    """);
+            }
+            else
+            {
+                // Match the exact-only durable counters produced by CompactCardFacts.
+                var column = kind switch
+                {
+                    "draw" => "drawn", "play" => "played", "activate" => "activated_sample",
+                    "resolve" => "resolved_sample", "negate" => "negated_sample", "fizzle" => "fizzled_sample",
+                    _ => throw new ArgumentException("卡牌行为筛选无效", nameof(query)),
+                };
+                ownerClauses.Add($"""
+                    (EXISTS(SELECT 1 FROM match_card_fact_summaries sf WHERE sf.match_id=owner.match_id
+                        AND sf.player_index=owner.player_index AND sf.card_id=$card AND sf.{column}=1)
+                     OR (NOT EXISTS(SELECT 1 FROM match_card_fact_compactions cf WHERE cf.match_id=owner.match_id)
+                         AND EXISTS(SELECT 1 FROM match_card_facts f WHERE f.match_id=owner.match_id
+                            AND f.player_index=owner.player_index AND f.card_id=$card
+                            AND f.kind=$factKind AND f.coverage='exact')))
+                    """);
+                parameters["$factKind"] = kind;
+            }
+            clauses.Add($"""
+                EXISTS(SELECT 1 FROM match_participants owner
+                    JOIN match_participants opponent ON opponent.match_id=owner.match_id
+                        AND opponent.player_index<>owner.player_index
+                    WHERE {string.Join(" AND ", ownerClauses)})
+                """);
             parameters["$card"] = query.CardId.Trim();
         }
         if (includeCursor && !string.IsNullOrWhiteSpace(query.Cursor))
@@ -643,8 +700,12 @@ public sealed partial class MatchRecorder
                 reader.IsDBNull(13) ? null : reader.GetString(13), hideDeck || reader.IsDBNull(14) ? null : reader.GetString(14),
                 MatchResult(status, winner, 1)),
         };
+        int? finalRound = null;
+        var reason = mode == "ranked" && endedUtc is not null && reader.FieldCount > 16
+            ? VerifiedOutcome(reader, 16, out finalRound) : null;
         return new L12AdminMatchSummary(reader.GetString(0), reader.GetString(1), status, players,
-            startedUtc, endedUtc, DurationSeconds(startedUtc, endedUtc), reader.GetInt32(6), error);
+            startedUtc, endedUtc, DurationSeconds(startedUtc, endedUtc), reader.GetInt32(6), error,
+            finalRound, reason);
     }
 
     private static string MatchResult(string status, int? winner, int playerIndex)

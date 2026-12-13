@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
+import AdminEnvironmentOverview from './AdminEnvironmentOverview.vue'
+import AdminDrawer from './AdminDrawer.vue'
+import AdminDisasterObservation from './AdminDisasterObservation.vue'
 import CardHandScope from './CardHandScope.vue'
 import { directionMinimum, queryMinimum, sampledRate, hasHandGroups, handRate, handCoverage, handDifference } from './cardHandMetrics'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ScopedDisasterAnalytics from './ScopedDisasterAnalytics.vue'
 import MasterDisasterStrategyPanel from './MasterDisasterStrategyPanel.vue'
 import CardImage from '@/l12/CardImage.vue'
@@ -70,10 +73,74 @@ const masterScopeItems = computed(() => [
   `先手与后手各用本组份数。各项胜率需满 ${minimum.value} 份，低样本保留数量且不参与胜率排名。附表只列携带不少于 ${queryMinimum(minimumSample.value)} 份的卡牌。`,
   '无样本或低样本不代表记录丢失；切换版本会改变纳入范围。版本分布按实际开局时间计算。',
 ])
-const matrixRows = computed<MasterMatchupMatrixMaster[]>(() => (report.value?.items ?? []).map((item, index) => ({
-  id: item.masterId, name: masterName(item.masterId), imageUrl: masterProfileUrl(item.masterId), rank: sort.value === 'win-rate' && item.participantSamples < minimum.value ? null : index + 1,
-  winRate: item.participantSamples >= minimum.value ? item.winRate : null,
-})))
+const pane = ref<'overview' | 'matrix' | 'disaster'>('overview')
+const inspected = ref('')
+const studyHeading = ref<HTMLElement>()
+function enterStudy() {
+  dismiss()
+  if (!selected.value) { viewPane('overview'); return }
+  void nextTick(() => studyHeading.value?.focus())
+}
+const throughYesterday = ref(false)
+const overview = computed(() => {
+  const opponents = new Map<string, { samples: number; wins: number }>()
+  for (const cell of report.value?.matchups || []) {
+    if (!cell.opponentMasterId || cell.opponentMasterId === cell.masterId) continue
+    const group = opponents.get(cell.masterId) || { samples: 0, wins: 0 }
+    group.samples += cell.samples
+    group.wins += cell.wins
+    opponents.set(cell.masterId, group)
+  }
+  return (report.value?.items || []).map(item => {
+    const group = opponents.get(item.masterId)
+    const samples = group?.samples ?? 0
+    const rate = samples && group ? group.wins / samples : null
+    const concentration = item.knownPlayerSamples && item.topPlayerSamples != null
+      ? item.topPlayerSamples / item.knownPlayerSamples : null
+    return { ...item, concentration, nonMirrorSamples: samples, nonMirrorRate: rate,
+      interval: rate == null || samples < minimum.value ? '—' : wilson(rate, samples) }
+  })
+})
+function wilson(rate: number, n: number) {
+  const z = 1.96
+  const center = (rate + z ** 2 / (2 * n)) / (1 + z ** 2 / n)
+  const margin = z * Math.sqrt((rate * (1 - rate) + z ** 2 / (4 * n)) / n) / (1 + z ** 2 / n)
+  return percent(Math.max(0, center - margin)) + '–' + percent(Math.min(1, center + margin))
+}
+function dismiss() {
+  inspected.value = ''
+  popularDeck.value = null
+}
+let baseReport: { scope: MasterAppliedScope; data: AdminMasterAnalyticsReport } | null = null
+function viewPane(next: typeof pane.value) {
+  dismiss()
+  pane.value = next
+  if (next === 'disaster' || !selectedMasterId.value) return
+  selectedMasterId.value = ''
+  if (baseReport && JSON.stringify(baseReport.scope) === JSON.stringify(currentScope())) {
+    report.value = baseReport.data
+    appliedScope.value = baseReport.scope
+  } else void load()
+}
+function inspectItem(index: number) {
+  const item = overview.value[index]
+  if (item) chooseMaster(item.masterId)
+}
+const selectedIndex = computed(() => overview.value.findIndex(item => item.masterId === inspected.value))
+const matrixRows = computed<MasterMatchupMatrixMaster[]>(() => {
+  const rows: MasterMatchupMatrixMaster[] = (report.value?.items ?? []).map((item, index) => ({
+    id: item.masterId, name: masterName(item.masterId), imageUrl: masterProfileUrl(item.masterId),
+    rank: sort.value === 'win-rate' && item.participantSamples < minimum.value ? null : index + 1,
+    winRate: item.participantSamples >= minimum.value ? item.winRate : null,
+  }))
+  const seen = new Set(rows.map(row => row.id))
+  for (const { opponentMasterId: id } of report.value?.matchups || []) {
+    if (!id || seen.has(id)) continue
+    rows.push({ id, name: masterName(id), imageUrl: masterProfileUrl(id), rank: null, winRate: null })
+    seen.add(id)
+  }
+  return rows
+})
 const matrixCells = computed<MasterMatchupMatrixCell[]>(() => (report.value?.matchups ?? []).map(item => ({
   masterId: item.masterId, opponentMasterId: item.opponentMasterId, samples: item.samples, winRate: item.winRate,
   firstSamples: item.firstSamples ?? undefined, firstWins: item.firstWins ?? undefined,
@@ -84,7 +151,7 @@ function masterName(id: string) { return cardById.value.get(id)?.nameZh || id }
 function setRange(next: typeof range.value) {
   range.value = next
   const days = next === '7d' ? 7 : 30
-  const now = new Date()
+  const now = new Date(Date.now() - (throughYesterday.value && next !== 'season' ? 86400000 : 0))
   from.value = next === 'season' ? '' : dateText(new Date(now.getTime() - (days - 1) * 86400000))
   to.value = next === 'season' ? '' : dateText(now)
   void load()
@@ -111,6 +178,8 @@ watch([from, to, selectedMasterId, range, sort, minimumSample, effectVersion, op
   () => currentSeason.value?.id, () => currentSeason.value?.name], invalidateRequest, { flush: 'sync' })
 watch([() => platformState.account?.id, () => platformState.account?.permissionVersion,
   () => platformState.token, () => authState.verified], () => {
+  dismiss()
+  baseReport = null
   invalidateRequest()
 }, { flush: 'sync' })
 async function load() {
@@ -135,6 +204,7 @@ async function load() {
     const requested = nextScope.effectVersion
     if (requested === 'all' ? applied != null : requested !== 'current' && applied !== requested)
       throw new Error('主宰卡效版本与请求不一致，请重新查询')
+    if (!nextScope.masterId) baseReport = { scope: nextScope, data: next }
     report.value = next
     appliedScope.value = nextScope
   } catch (error) {
@@ -143,7 +213,11 @@ async function load() {
     emit('notice', errorText.value)
   } finally { if (isCurrent()) loading.value = false }
 }
-function chooseMaster(id: string) { selectedMasterId.value = id; void load() }
+function chooseMaster(id: string, open = true) {
+  inspected.value = open ? id : ''
+  selectedMasterId.value = id
+  void load()
+}
 function choosePopularDeck(deck: AdminMasterAnalyticsReport['popularDecks'][number]) {
   if (!disposed && !loading.value && selected.value && appliedScope.value
     && JSON.stringify(appliedScope.value) === JSON.stringify(currentScope())
@@ -161,7 +235,7 @@ onMounted(async () => {
 
 <template>
   <section class="master-analytics">
-    <div class="master-tools"><fieldset><legend>UTC 开局日</legend><button :class="{ active: range === '7d' }" @click="setRange('7d')">近 7 天</button><button :class="{ active: range === '30d' }" @click="setRange('30d')">近 30 天</button><button :class="{ active: range === 'season' }" :disabled="!currentSeason" @click="setRange('season')">本赛季</button></fieldset><label>卡效版本<select v-model="effectVersion" aria-label="卡效版本" @change="load()"><option value="current">当前版本</option><option value="all">全部已记录版本</option><option v-if="effectVersion !== 'all' && effectVersion !== 'current'" :value="effectVersion">指定卡效版本</option></select></label><label>最低样本<input v-model.number="minimumSample" type="number" min="1" max="1000" @change="load()" /></label><label>列表排序<select v-model="sort" @change="load()"><option value="usage-rate">使用率</option><option value="win-rate">胜率</option></select></label><button class="refresh" :disabled="loading" @click="load()">{{ loading ? '读取中…' : '刷新' }}</button></div>
+    <div class="master-tools"><fieldset><legend>UTC 开局日</legend><button :class="{ active: range === '7d' }" @click="setRange('7d')">近 7 天</button><button :class="{ active: range === '30d' }" @click="setRange('30d')">近 30 天</button><button :class="{ active: range === 'season' }" :disabled="!currentSeason" @click="setRange('season')">本赛季</button></fieldset><label class="until"><input type="checkbox" v-model="throughYesterday" :disabled="range === 'season'" @change="setRange(range)">截至昨日</label><label>卡效版本<select v-model="effectVersion" aria-label="卡效版本" @change="load()"><option value="current">当前版本</option><option value="all">全部已记录版本</option><option v-if="effectVersion !== 'all' && effectVersion !== 'current'" :value="effectVersion">指定卡效版本</option></select></label><label>最低样本<input v-model.number="minimumSample" type="number" min="1" max="1000" @change="load()" /></label><label>列表排序<select v-model="sort" @change="load()"><option value="usage-rate">使用率</option><option value="win-rate">胜率</option></select></label><button class="refresh" :disabled="loading" @click="load()">{{ loading ? '读取中…' : '刷新' }}</button></div>
     <AnalyticsVersionScope v-if="report && appliedScope"
       :scope="appliedScope.masterId ? report.cards?.summary?.versionScope : report.versionScope"
       :mode="appliedScope.effectVersion" :subject="appliedScope.masterId ? masterName(appliedScope.masterId) : '全部主宰'"
@@ -174,11 +248,59 @@ onMounted(async () => {
       :population="selectedMasterId ? masterName(selectedMasterId) : '全部主宰'"
       :comparison="selectedMasterId ? masterName(selectedMasterId) : '当前参赛方'" :excluded="excludeOutcomes" :minimum="minimum"
       @apply="excludeOutcomes = $event; load()" />
-    <section class="master-list panel"><header><div><h3>主宰总览</h3><p>使用率按参赛方计算，构筑占比按构筑去重。各项胜率至少 {{ minimum }} 份。</p></div></header><div class="master-head"><span>主宰</span><span>使用率 / 构筑占比</span><span>整体胜率</span><span>平均时长</span><span>先手 / 后手</span><span>样本</span></div><button v-for="item in report?.items || []" :key="item.masterId" :class="{ selected: selectedMasterId === item.masterId, low: item.participantSamples < minimum }" @click="chooseMaster(item.masterId)"><CardImage :card-id="item.masterId" :legacy-url="cardById.get(item.masterId)?.imageUrl" :alt="masterName(item.masterId)" intent="thumb"/><b>{{ masterName(item.masterId) }}</b><span><small>使用率 / 构筑占比</small><em>{{ percent(item.usageRate) }} / {{ percent(item.deckShare) }}</em></span><span><small>整体胜率</small><em>{{ sampledRate(item.winRate, item.participantSamples, minimum) }}</em></span><span><small>平均时长</small><em>{{ Math.round(item.averageDurationSeconds / 60) }} 分钟</em></span><span><small>先手 / 后手</small><em>{{ sampledRate(item.firstWinRate, item.firstSamples, minimum) }} / {{ sampledRate(item.secondWinRate, item.secondSamples, minimum) }}</em><small>{{ item.firstSamples }} / {{ item.secondSamples }} 份</small></span><span><small>样本</small><em>{{ item.participantSamples }}</em></span></button><p v-if="loading" class="empty">正在读取主宰数据…</p><p v-else-if="report && !report.items.length" class="empty">所选时段及卡效版本暂无符合口径的排位样本；不代表旧版本记录丢失</p></section>
-    <template v-if="selected">
+    <nav aria-label="主宰观察视图" class="observation-nav">
+      <button :aria-pressed="pane === 'overview'" @click="viewPane('overview')">环境与主宰</button>
+      <button :aria-pressed="pane === 'matrix'" @click="viewPane('matrix')">对阵矩阵</button>
+      <button :aria-pressed="pane === 'disaster'" @click="viewPane('disaster')">天灾观察</button>
+    </nav>
+    <p v-if="loading && !inspected" role="status" class="empty">正在读取主宰数据…</p>
+    <template v-if="pane === 'overview'">
+      <div v-if="selected && !inspected" class="observation-nav">
+        <strong tabindex="-1" ref="studyHeading">深度观察 · {{ masterName(selected.masterId) }}</strong>
+        <button type="button" @click="viewPane('overview')">返回全环境</button>
+      </div>
+      <AdminEnvironmentOverview v-if="report && appliedScope && !inspected" :report="report" :scope="appliedScope" :cards="cards" :minimum="minimum" @select="chooseMaster" />
+      <section class="master-list panel">
+        <header><div><h3>主宰总览 · {{ sort === 'win-rate' ? '整体胜率' : '使用率' }}降序</h3>
+          <p>胜率按各组至少 {{ minimum }} 份展示。集中度为可识别样本中单人最高占比。非镜像列附 95% Wilson 区间，重复玩家会影响区间精度。</p>
+        </div></header>
+        <div class="master-head">
+          <span>主宰</span><span>参赛方 / 使用率</span><span>已知玩家 / 集中度</span><span>整体胜率</span><span>非镜像胜率 / 份数</span><span>先手 / 后手</span>
+        </div>
+        <button v-for="item in overview" :key="item.masterId" :class="{ selected: selectedMasterId === item.masterId, low: item.participantSamples < minimum }" @click="chooseMaster(item.masterId)">
+          <CardImage :card-id="item.masterId" :legacy-url="cardById.get(item.masterId)?.imageUrl" :alt="masterName(item.masterId)" intent="thumb"/>
+          <b>{{ masterName(item.masterId) }}</b>
+          <span><small>参赛方 / 使用率</small><em>{{ item.participantSamples }} · {{ percent(item.usageRate) }}</em><i>{{ item.distinctMatches }} 场</i></span>
+          <span><small>已知玩家 / 集中度</small><em>{{ item.distinctPlayers ?? '—' }} 人 · {{ percent(item.concentration) }}</em><i>已识别 {{ item.knownPlayerSamples ?? '—' }} 份</i></span>
+          <span><small>整体胜率</small><em>{{ sampledRate(item.winRate, item.participantSamples, minimum) }}</em><i>{{ item.participantSamples < minimum ? '样本不足' : '含镜像' }}</i></span>
+          <span><small>非镜像胜率 / 份数</small><em>{{ sampledRate(item.nonMirrorRate, item.nonMirrorSamples, minimum) }} · {{ item.nonMirrorSamples }} 份</em><i>{{ item.interval }}</i></span>
+          <span><small>先手 / 后手</small><em>{{ sampledRate(item.firstWinRate, item.firstSamples, minimum) }} / {{ sampledRate(item.secondWinRate, item.secondSamples, minimum) }}</em><i>{{ item.firstSamples }} / {{ item.secondSamples }} 份</i></span>
+        </button>
+        <p v-if="report && !report.items.length" class="empty">所选时段及卡效版本暂无符合口径的排位样本。旧版本记录可另查。</p>
+      </section>
+    </template>
+    <template v-else-if="pane === 'matrix'">
+      <section class="panel"><header><h3>主宰对阵矩阵</h3><p>按{{ sort === 'win-rate' ? '整体胜率' : '使用率' }}排序。每格为行主宰对列主宰的胜率，镜像不比较。少于 {{ minimum }} 份显示“—”。横向滚动可查看全部对阵。</p></header><div v-horizontal-scroll-arrows="'主宰对阵矩阵'" class="matrix-scroll-access" tabindex="0" aria-label="主宰对阵矩阵，可横向滚动"><MasterMatchupMatrix :masters="matrixRows" :cells="matrixCells" :minimum-sample="minimum"/></div></section>
+    </template>
+    <template v-else>
+      <div class="master-tools">
+        <label>观察主宰<select aria-label="天灾观察主宰" :value="selectedMasterId" @change="chooseMaster(($event.target as HTMLSelectElement).value, false)">
+          <option value="">全环境覆盖</option>
+          <option v-for="card in cards.filter(item => item.cardType === 'master')" :key="card.id" :value="card.id">{{ card.nameZh }}</option>
+        </select></label>
+      </div>
+      <AdminDisasterObservation v-if="report && appliedScope" :data="report.disasters" :cards="cards" :master-id="appliedScope.masterId" :minimum="minimum" />
+      <MasterDisasterStrategyPanel v-if="selected && appliedScope" :scope="{ from: appliedScope.from, to: appliedScope.to, masterId: appliedScope.masterId, seasonId: appliedScope.seasonId, effectVersion: appliedScope.effectVersion, excludeOutcomes: appliedScope.excludeOutcomes }" :cards="cards" :initial-opponent="appliedScope.opponentMasterId" :initial-initiative="appliedScope.initiative" />
+    </template>
+    <AdminDrawer v-if="inspected && !popularDeck" class="master-drawer" :title="masterName(inspected)" :index="selectedIndex" :count="overview.length" @step="inspectItem" @close="enterStudy">
+      <p v-if="loading" role="status">正在读取主宰详情…</p>
+      <p v-else-if="errorText" role="alert">{{ errorText }} <button @click="chooseMaster(inspected)">重试</button></p>
+      <p v-else-if="!selected">当前范围暂无主宰样本。</p>
+      <template v-if="selected">
+        <p>构筑占比 {{ percent(selected.deckShare) }} · 每份平均时长 {{ Math.round(selected.averageDurationSeconds / 60) }} 分钟</p>
+        <div class="observation-nav"><button @click="enterStudy">进入深度观察</button><button @click="viewPane('matrix')">全宽查看对阵矩阵</button><button @click="viewPane('disaster')">该主宰的天灾观察</button></div>
       <section class="selected-summary"><article><small>当前主宰</small><b>{{ masterName(selected.masterId) }}</b><span>以 {{ sampledRate(selected.winRate, selected.participantSamples, minimum) }} 整体胜率作为主宰内单卡比较基准</span></article><article><small>参赛方 / 去重构筑</small><b>{{ selected.participantSamples }} / {{ selected.distinctDecks }}</b><span>统计单位与卡牌数据一致</span></article><article><small>先手 / 后手胜率</small><b>{{ sampledRate(selected.firstWinRate, selected.firstSamples, minimum) }} / {{ sampledRate(selected.secondWinRate, selected.secondSamples, minimum) }}</b><span>{{ selected.firstSamples }} / {{ selected.secondSamples }} 份样本</span></article></section>
       <section class="panel trend"><header><h3>胜率与使用趋势</h3><p>按 UTC 开局日统计，柱高为样本量，标签为胜率。</p></header><div v-horizontal-scroll-arrows="'主宰逐日趋势'" class="trend-bars"><article v-for="day in report?.trend || []" :key="day.date"><i :style="{ height: `${Math.max(3, day.samples / maximumTrend * 100)}%` }"></i><b>{{ sampledRate(day.winRate, day.samples, minimum) }}</b><small>{{ day.date.slice(5) }} · {{ day.samples }}</small></article></div></section>
-      <section class="panel"><header><h3>主宰对阵矩阵</h3><p>每格为行主宰对列主宰的胜率；少于 {{ minimum }} 份显示“—”。横向滚动可查看全部对阵。</p></header><div v-horizontal-scroll-arrows="'主宰对阵矩阵'" class="matrix-scroll-access" tabindex="0" aria-label="主宰对阵矩阵，可横向滚动"><MasterMatchupMatrix :masters="matrixRows" :cells="matrixCells" :minimum-sample="minimum"/></div></section>
       <section class="panel master-cards">
         <header><div><h3>主宰内单卡表现</h3><p>两组各满 {{ minimum }} 份时按上手胜率差降序排列，其余按携带份数排列。</p></div><CardHandScope :minimum="minimum" /></header>
         <article v-for="item in report?.cards?.items || []" :key="item.cardId">
@@ -190,9 +312,9 @@ onMounted(async () => {
           <strong>上手胜率差 {{ handDifference(item, minimum) }}<small>百分点</small></strong>
         </article>
       </section>
-      <MasterDisasterStrategyPanel v-if="appliedScope" :scope="{ from: appliedScope.from, to: appliedScope.to, masterId: appliedScope.masterId, seasonId: appliedScope.seasonId, effectVersion: appliedScope.effectVersion, excludeOutcomes: appliedScope.excludeOutcomes }" :cards="cards" :initial-opponent="appliedScope.opponentMasterId" :initial-initiative="appliedScope.initiative" />
       <section class="panel popular"><header><h3>热门构筑</h3><p>按完全一致的赛后构筑快照聚合；查看构筑可核对组成。</p></header><article v-for="(deck, index) in report?.popularDecks || []" :key="deck.signature"><span><b>构筑 {{ index + 1 }}</b><small>{{ deck.samples }} 份 · 胜率 {{ sampledRate(deck.winRate, deck.samples, minimum) }}</small></span><button type="button" @click="choosePopularDeck(deck)">查看构筑</button></article><p v-if="!report?.popularDecks.length" class="empty compact">暂无符合当前范围的构筑快照</p></section>
-    </template>
+      </template>
+    </AdminDrawer>
     <DeckSnapshotViewer v-if="popularDeck && selected" :entries="popularDeck.cards" :catalog="cards" :master-id="selected.masterId" :title="`${masterName(selected.masterId)} · 热门构筑`" :deck-name="`${masterName(selected.masterId)} 热门构筑`" eyebrow="统计构筑快照" @close="popularDeck = null" @notice="emit('notice', $event)">
       <ScopedDisasterAnalytics v-if="appliedScope" :key="popularDeck.signature" :scope="{ from: appliedScope.from, to: appliedScope.to, masterId: appliedScope.masterId, opponentMasterId: appliedScope.opponentMasterId, initiative: appliedScope.initiative, seasonId: appliedScope.seasonId, effectVersion: appliedScope.effectVersion, excludeOutcomes: appliedScope.excludeOutcomes }" :deck-signature="popularDeck.signature" :cards="cards" title="所选热门构筑的天灾禁选分析" />
     </DeckSnapshotViewer>
@@ -207,4 +329,12 @@ onMounted(async () => {
 .master-cards article span,.master-cards article strong{min-width:0;line-height:1.5;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .master-cards article{font-size:13px}
 @media(max-width:960px){.master-cards article{grid-template-columns:38px minmax(0,1fr) minmax(0,1fr)}.master-cards article span,.master-cards article strong{grid-column:2/-1}}
+.observation-nav{display:flex;gap:6px;flex-wrap:wrap;padding:8px}.observation-nav button,.master-drawer button{border:1px solid #4b606d;background:#14242f;color:#dbe6ed;padding:8px 12px;cursor:pointer;font:inherit}
+.observation-nav button[aria-pressed=true]{color:#ffe3a4;background:#332a19;border-color:#af9057}.master-analytics>.master-drawer{width:min(880px,100%)}.master-drawer .panel,.master-drawer .selected-summary{margin-top:12px}
+.master-list .master-head{color:#bccbd2;font-size:13px}.master-list>button>span{min-width:0;font-size:14px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.master-list>button>span i{display:block;color:#afc2ce;font-size:12px;font-style:normal;margin-top:4px}.master-list>button.low{opacity:1}.master-list>button.low i{color:#e4c489}
+.master-tools label.until{display:flex;align-items:center;gap:6px;padding:10px 0}.master-tools .until input{width:auto}
+@media(min-width:901px){.master-list .master-head,.master-list>button{grid-template-columns:42px minmax(90px,.9fr) 1fr 1.1fr .75fr 1.25fr 1.15fr}}
+@media(max-width:900px){.master-list>button{grid-template-columns:42px 1fr 1fr}.master-list>button>b{grid-column:2/-1}.master-list>button>span{grid-column:auto}.master-list>button>span:nth-child(odd){grid-column:2}.master-list>button>span>small{color:#b5c6cd}}
+@media(max-width:460px){.master-list>button{grid-template-columns:42px 1fr}.master-list>button>span{grid-column:2;display:block}.master-list>button>span small{display:block}.master-tools fieldset{flex-wrap:wrap}}
 </style>

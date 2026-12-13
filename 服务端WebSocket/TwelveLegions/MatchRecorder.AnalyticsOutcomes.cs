@@ -36,22 +36,27 @@ public sealed partial class MatchRecorder
         """;
 
     private static string VerifiedOutcome(SqliteDataReader row)
+        => VerifiedOutcome(row, 0, out _);
+
+    private static string VerifiedOutcome(SqliteDataReader row, int offset, out int? finalRound)
     {
-        if (row.IsDBNull(4) || row.IsDBNull(5) || row.IsDBNull(2) || row.IsDBNull(3)) return "unknown";
-        var json = row.GetString(4);
-        if (!string.Equals(PersistenceHash(json), row.GetString(5), StringComparison.Ordinal)) return "unknown";
+        finalRound = null;
+        if (row.IsDBNull(offset + 4) || row.IsDBNull(offset + 5) || row.IsDBNull(offset + 2) || row.IsDBNull(offset + 3)) return "unknown";
+        var json = row.GetString(offset + 4);
+        if (!string.Equals(PersistenceHash(json), row.GetString(offset + 5), StringComparison.Ordinal)) return "unknown";
         try
         {
             var result = JsonSerializer.Deserialize<L12RankedSettlementEnvelope>(json, RankedPersistenceJson);
             if (result is null) return "unknown";
             ValidateSettlement(result);
-            var season = row.GetString(2);
-            if (!string.Equals(result.MatchId, row.GetString(0), StringComparison.OrdinalIgnoreCase)
+            var season = row.GetString(offset + 2);
+            if (!string.Equals(result.MatchId, row.GetString(offset + 0), StringComparison.OrdinalIgnoreCase)
                 || string.IsNullOrWhiteSpace(season)
                 || result.Version >= 2 && !string.Equals(result.SeasonId, season, StringComparison.OrdinalIgnoreCase)
-                || result.Winner != (row.IsDBNull(1) ? (int?)null : row.GetInt32(1))
-                || !DateTimeOffset.TryParse(row.GetString(3), out var ended) || ended != result.EndedAt)
+                || result.Winner != (row.IsDBNull(offset + 1) ? (int?)null : row.GetInt32(offset + 1))
+                || !DateTimeOffset.TryParse(row.GetString(offset + 3), out var ended) || ended != result.EndedAt)
                 return "unknown";
+            finalRound = result.FinalRound > 0 ? result.FinalRound : null;
             return result.ConclusionKind switch
             {
                 L12GameEngine.AgreedDrawConclusionKind => result.Winner is null ? "draw" : "unknown",

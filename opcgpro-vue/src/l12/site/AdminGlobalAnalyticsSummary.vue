@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import GlobalParticipation from './GlobalParticipation.vue'
 import GlobalRetention from './GlobalRetention.vue'
-import { adminApi, type AdminGlobalAnalyticsDay, type AdminGlobalAnalyticsReport } from '@/l12/platform'
+import { adminApi, authState, platformState, type AdminGlobalAnalyticsDay, type AdminGlobalAnalyticsReport } from '@/l12/platform'
 
 type TrendMetricKey = keyof Pick<AdminGlobalAnalyticsDay,
   'dailyActiveUsers'|'weeklyActiveUsers'|'monthlyActiveUsers'|'dailyMatches'|'weeklyMatches'|'monthlyMatches'|
@@ -15,6 +15,8 @@ withDefaults(defineProps<{ heading?: string; compact?: boolean }>(), {
 })
 const emit = defineEmits<{ loading: []; loaded: [report: AdminGlobalAnalyticsReport] }>()
 const report = ref<AdminGlobalAnalyticsReport | null>(null)
+const views = ['运营', '用户与留存', '对局参与', '页面访问'] as const
+const view = ref<typeof views[number]>('运营')
 const loading = ref(true)
 const error = ref('')
 const today = new Date()
@@ -67,6 +69,21 @@ function barHeight(value: number | null) {
   return `${Math.min(100, value / maximum.value * 100)}%`
 }
 let latestLoad = 0
+const coverage = computed(() => {
+  const days = report.value?.days || []
+  const pending = days.some(day => day.date === dateText(new Date()))
+  return days.length ? `已返回 ${days.length} 日 · 截至 ${days.at(-1)?.date} UTC${pending ? ' · 今日未结束' : ''}` : ''
+})
+function invalidate() {
+  ++latestLoad
+  emit('loading')
+  report.value = null
+  loading.value = false
+  error.value = ''
+}
+watch([from, to, () => platformState.account?.id, () => platformState.account?.permissionVersion, () => platformState.token, () => authState.verified],
+  invalidate, { flush: 'sync' })
+onBeforeUnmount(() => { ++latestLoad })
 async function load() {
   const ticket = ++latestLoad
   emit('loading')
@@ -74,6 +91,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
+    if (!from.value || !to.value || from.value > to.value) throw new Error('请设置有效日期范围')
     const next = await adminApi.globalAnalytics({ from: from.value, to: to.value })
     if (ticket !== latestLoad) return
     report.value = next
@@ -98,17 +116,37 @@ onMounted(load)
     </header>
     <p v-if="error" class="state error" role="alert" data-read-state="error">{{ error }} <button type="button" @click="load">重试</button></p>
     <p v-else-if="loading && !report" class="state" data-read-state="loading" role="status">正在读取全局数据…</p>
-    <div v-else-if="latest" class="metric-grid">
+    <p v-else-if="!report" class="state">请确认日期后查询。</p>
+    <nav class="analysis-views" aria-label="全局数据视图">
+      <button v-for="tab in views" :key="tab" :aria-pressed="view === tab" @click="view = tab">{{ tab }}</button>
+      <slot name="history"/>
+    </nav>
+    <p v-if="latest" class="coverage">{{ coverage }} · 摘要取最后一日，趋势使用查询区间。</p>
+    <div v-if="latest && view === '运营'" class="metric-grid">
       <article title="当日有登录活动记录的去重账号"><small>DAU / WAU / MAU</small><b>{{ latest.dailyActiveUsers }} / {{ latest.weeklyActiveUsers }} / {{ latest.monthlyActiveUsers }}</b><span>日 / 近 7 日 / 近 30 日活跃账号</span></article>
       <article><small>排位与赛事 · 场次</small><b v-if="latest.participation">{{ latest.dailyMatches }} / {{ latest.weeklyMatches }} / {{ latest.monthlyMatches }}</b><b v-else>—</b><span>UTC 结束日 · 当日 / 近 7 日 / 近 30 日</span></article>
       <article title="均值只包括已采样分钟的峰值，不是全天时间加权平均，未采样分钟不补零"><small>采样分钟峰值均值 / 最高在线</small><b v-if="latest.sampleMinutes === 0">无样本</b><b v-else>{{ number(latest.averageOnline) }} / {{ number(latest.peakOnline) }} 人</b><span>采样覆盖：{{ sampleCoverage(latest) }}</span><span>峰值时刻：{{ dateTime(latest.peakOnlineAt) }}</span></article>
       <article title="新增活跃是当日注册且当日有活动的账号；新增注册按当前账号表统计，包括未活跃者，不含已删除账号"><small>新增活跃 / 其余活跃 / PV</small><b>{{ latest.newUsers }} / {{ latest.returningUsers }} / {{ latest.pageViews }}</b><span>新增注册（当前账号表）：{{ number(latest.newRegisteredUsers) }} · 其余活跃占比 {{ otherShare(latest) }}</span></article>
     </div>
-    <p v-else class="state empty">所选日期没有逐日样本。</p>
-    <GlobalParticipation v-if="report?.days.length" :days="report.days" />
-    <GlobalRetention v-if="report" :report="report" />
-    <section v-if="report" class="trend-panel">
-      <header><div><h4>活跃趋势</h4><span>{{ report.fromDate }} 至 {{ report.toDate }} · 单位：{{ selectedMetric.unit }} · — 表示缺少数据或无样本</span></div></header>
+    <p v-else-if="report && !latest" class="state empty">所选日期没有逐日样本。</p>
+    <template v-if="latest && view === '用户与留存'">
+      <div class="metric-grid">
+        <article><small>当日新增注册</small><b>{{ number(latest.newRegisteredUsers) }}</b><span>按当前账号表核算</span></article>
+        <article><small>当日新增活跃</small><b>{{ number(latest.newUsers) }}</b><span>当日注册且有活动</span></article>
+        <article><small>当日其余活跃</small><b>{{ number(latest.returningUsers) }}</b><span>占当日活跃 {{ otherShare(latest) }}</span></article>
+        <article><small>留存观察截止日</small><b>{{ report?.retentionThrough || '未知' }}</b><span>未到观察日的比例不补零</span></article>
+      </div>
+      <GlobalRetention v-if="report" :report="report" />
+    </template>
+    <template v-if="view === '对局参与'">
+      <GlobalParticipation v-if="report?.days.length" :days="report.days" />
+    </template>
+    <template v-if="latest && view === '页面访问'">
+      <p class="coverage">当日 PV {{ number(latest.pageViews) }} · 区间访客按页面去重，无法跨页相加。</p>
+      <slot name="visits"/>
+    </template>
+    <section v-if="report && view === '运营'" class="trend-panel">
+      <header><div><h4>{{ selectedMetric.label }}趋势</h4><span>{{ report.fromDate }} 至 {{ report.toDate }} · 单位：{{ selectedMetric.unit }} · — 表示缺少数据或无样本</span></div></header>
       <div class="metric-switch" role="group" aria-label="趋势指标">
         <button v-for="metric in trendMetrics" :key="metric.key" type="button" :aria-pressed="trendMetric === metric.key" :class="{ active: trendMetric === metric.key }" @click="trendMetric = metric.key">{{ metric.label }}</button>
       </div>
@@ -129,4 +167,6 @@ onMounted(load)
 @media(max-width:700px){.metric-switch{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.metric-switch button{min-width:0;padding:7px 5px;white-space:normal}.bars{height:200px}}
 @media(max-width:560px){.metric-grid{grid-template-columns:1fr}.filters{display:grid;grid-template-columns:1fr 1fr}.filters label,.filters input{width:100%;min-width:0}.filters button{grid-column:1/-1;width:100%}}
 @media(max-width:430px){.metric-switch{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.analysis-views{display:flex;flex-wrap:wrap;gap:6px}.analysis-views button{padding:8px 14px;background:#112333;color:#cfdae2;font:inherit;border:1px solid #38505f;cursor:pointer}.analysis-views button[aria-pressed=true]{background:#372d19;border-color:#ab904f;color:#f5db92}
+.coverage{color:#b5c8d2;line-height:1.6;margin:0;overflow-wrap:anywhere}
 </style>

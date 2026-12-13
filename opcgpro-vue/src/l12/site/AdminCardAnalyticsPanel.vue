@@ -13,7 +13,7 @@ import AnalyticsOutcomes, { outcomeLabel } from './AnalyticsOutcomes.vue'
 import StatisticsScope from './StatisticsScope.vue'
 import ScopedDisasterAnalytics from './ScopedDisasterAnalytics.vue'
 import {
-  adminApi,
+  adminApi, authState, platformState, hasPermission,
   getEffectiveOperationsPolicy,
   type AdminAnalyticsConfidenceInterval,
   type AdminCardAnalyticsBreakdown,
@@ -31,7 +31,10 @@ const emit = defineEmits<{ notice: [message: string]; openMatch: [matchId: strin
 const page = ref<AdminCardAnalyticsPage>({ items: [], total: 0 })
 const detail = ref<AdminCardAnalyticsDetail | null>(null)
 const cards = ref<DeckCard[]>([])
-const activeTab = ref<AnalyticsTab>('single')
+const activeTab = ref<AnalyticsTab>('list')
+const detailSections = ['表现', '使用', '构筑', '对阵', '历史', '证据'] as const
+const detailSection = ref<typeof detailSections[number]>('表现')
+let disposed = false
 const range = ref<AnalyticsRange>('30d')
 const currentSeason = ref<{ id: string; name: string } | null>(null)
 const pickerOpen = ref(false)
@@ -262,6 +265,7 @@ function applyCustomDates() {
 }
 function chooseCard(card: SingleCardPickerItem) {
   pickerOpen.value = false
+  detailSection.value = '表现'
   selectedCardId.value = card.id
   detail.value = null
   detailAppliedScope.value = null
@@ -288,8 +292,17 @@ function ariaSort(key: AnalyticsSort) {
   if (sortKey.value !== key) return 'none'
   return sortDirection.value === 'asc' ? 'ascending' : 'descending'
 }
+function switchTab(next: AnalyticsTab) {
+  clearFiltersReload()
+  localError.value = ''
+  activeTab.value = next
+  if (next === 'list' && !listLoaded.value && !loading.value) void loadAnalytics()
+  if (next === 'single' && selectedCardId.value && !detailLoaded.value && !detailLoading.value) void selectCard()
+}
 function openCard(cardId: string) {
+  clearFiltersReload()
   activeTab.value = 'single'
+  detailSection.value = '表现'
   void selectCard(cardId)
 }
 function changeListPage(next: number) { listPage.value = next; void loadAnalytics() }
@@ -321,6 +334,7 @@ async function loadAnalytics() {
 }
 async function selectCard(cardId = selectedCardId.value) {
   if (!cardId) return
+  localError.value = ''
   selectedCardId.value = cardId
   const request = ++detailRequest
   const query = analyticsQuery()
@@ -333,6 +347,7 @@ async function selectCard(cardId = selectedCardId.value) {
   try {
     const next = await adminApi.cardAnalyticsDetail(cardId, query)
     if (request === detailRequest) {
+      if (next.summary?.cardId !== cardId) throw new Error('单卡数据与查询对象不匹配，请重新读取')
       verifyOutcomeScope(query.excludeOutcomes, next.outcomes?.excluded)
       verifyCardVersion(query.effectVersion, next.versionScope?.appliedEffectVersion)
       detail.value = next
@@ -391,7 +406,13 @@ watch(listSearch, () => {
   discardInFlight()
   scheduleFiltersReload()
 }, { flush: 'post' })
-onBeforeUnmount(clearFiltersReload)
+watch([() => platformState.account?.id, () => platformState.account?.permissionVersion, () => platformState.token, () => authState.verified], () => {
+  clearFiltersReload()
+  discardInFlight()
+  pickerOpen.value = false
+  masterPickerTarget.value = null
+}, { flush: 'sync' })
+onBeforeUnmount(() => { disposed = true; clearFiltersReload(); discardInFlight() })
 
 function csvCell(value: string) { return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value }
 function downloadCsv(filename: string, rows: string[][]) {
@@ -451,12 +472,15 @@ async function exportListCsv() {
 }
 
 onMounted(async () => {
+  const initial = listRequest
   const [catalogResult, policyResult] = await Promise.allSettled([loadDeckCatalog(), getEffectiveOperationsPolicy()])
+  if (disposed) return
   if (catalogResult.status === 'fulfilled') cards.value = catalogResult.value
   else emit('notice', catalogResult.reason instanceof Error ? catalogResult.reason.message : '卡牌图鉴加载失败')
   if (policyResult.status === 'fulfilled') {
     currentSeason.value = { id: policyResult.value.season.id, name: policyResult.value.season.name }
   } else emit('notice', '当前赛季读取失败；其余时间范围仍可使用')
+  if (activeTab.value === 'list' && initial === listRequest) void loadAnalytics()
 })
 </script>
 
@@ -474,9 +498,9 @@ onMounted(async () => {
     <p v-if="localError" class="panel-error" role="alert" data-read-state="error"><span>{{ localError }}</span><button type="button" @click="localError = ''">关闭</button></p>
 
     <nav class="module-tabs" aria-label="卡牌数据视图">
-      <button :class="{ active: activeTab === 'single' }" @click="activeTab = 'single'">单卡仪表盘</button>
-      <button :class="{ active: activeTab === 'list' }" @click="activeTab = 'list'; reloadList()">卡牌数据清单</button>
-      <button :class="{ active: activeTab === 'master' }" @click="activeTab = 'master'">主宰</button>
+      <button :class="{ active: activeTab === 'list' }" @click="switchTab('list')">卡牌数据清单</button>
+      <button :class="{ active: activeTab === 'single' }" @click="switchTab('single')">单卡仪表盘</button>
+      <button :class="{ active: activeTab === 'master' }" @click="switchTab('master')">主宰</button>
     </nav>
 
     <AdminMasterAnalyticsPanel v-if="activeTab === 'master'" @notice="emit('notice', $event)"/>
@@ -530,7 +554,7 @@ onMounted(async () => {
               </tr></thead>
               <tbody>
                 <tr v-for="item in items" :key="item.cardId" class="card-row" :data-low-sample="isLowSample(item)" @click="openCard(item.cardId)">
-                  <th scope="row"><span class="card-cell"><CardImage :card-id="item.cardId" :legacy-url="cardById.get(item.cardId)?.imageUrl" :alt="cardById.get(item.cardId)?.nameZh || item.cardId" intent="thumb"/><span><b>{{ cardById.get(item.cardId)?.nameZh || item.cardId }}</b><small>{{ item.cardId }}</small><small v-if="isLowSample(item)" class="low-sample-tag">样本不足</small></span></span></th>
+                  <th scope="row"><button class="card-cell" type="button" @click.stop="openCard(item.cardId)"><CardImage :card-id="item.cardId" :legacy-url="cardById.get(item.cardId)?.imageUrl" :alt="cardById.get(item.cardId)?.nameZh || item.cardId" intent="thumb"/><span><b>{{ cardById.get(item.cardId)?.nameZh || item.cardId }}</b><small>{{ item.cardId }}</small><small v-if="isLowSample(item)" class="low-sample-tag">样本不足</small></span></button></th>
                   <td>{{ percent(item.inclusionRate) }}</td><td>{{ sampledRate(item.winRate, item.sampleSize, minimum) }}</td>
                   <td>{{ handRate(item, 'gih', minimum) }}<small v-if="hasHandGroups(item)">上手 {{ item.gihSamples }}</small></td>
                   <td :data-tone="resultTone(item)">{{ handDifference(item, minimum) }}<small v-if="hasHandGroups(item)">确认未上手 {{ item.gnsSamples }}</small></td>
@@ -551,34 +575,37 @@ onMounted(async () => {
       <main v-else-if="activeTab === 'single'" class="analysis-detail panel-shell">
         <div v-if="detailLoading" class="empty" role="status">正在读取卡牌数据…</div>
         <template v-else-if="detail">
-          <ScopedDisasterAnalytics v-if="detailAppliedScope" :key="detail.summary.cardId" :scope="detailAppliedScope.query" :card-id="detail.summary.cardId" :cards="cards" />
           <header class="card-heading">
             <CardImage :card-id="detail.summary.cardId" :legacy-url="selectedCatalogCard?.imageUrl" :alt="selectedCatalogCard?.nameZh || detail.summary.cardId" intent="detail" eager/>
             <div><small>{{ detail.summary.cardId }} · {{ selectedCatalogCard?.faction || '未知阵营' }}</small><h3>{{ selectedCatalogCard?.nameZh || detail.summary.cardId }}</h3><p>{{ detail.summary.sampleSize }} 份参赛方样本 / {{ detail.summary.includedMatches }} 场</p><em class="conclusion-strip" :data-tone="resultTone(detail.summary)">{{ resultText(detail.summary) }}</em></div>
           </header>
-
-          <section class="key-metrics" aria-label="核心指标">
+          <nav class="detail-sections" aria-label="单卡分析分组">
+            <button v-for="section in detailSections" :key="section" type="button" :aria-pressed="section === detailSection" @click="detailSection = section">{{ section }}</button>
+            <button type="button" @click="switchTab('list')">返回清单</button>
+          </nav>
+          <section v-if="detailSection === '表现'" class="key-metrics" aria-label="核心指标">
             <article><small>构筑收录率</small><b>{{ percent(detail.summary.inclusionRate) }}</b><span>{{ detail.summary.sampleSize }} / {{ detail.summary.eligibleSampleSize }} 份参赛方</span></article>
             <article><small>携带胜率（GP WR）</small><b>{{ sampledRate(detail.summary.winRate, detail.summary.sampleSize, minimum) }}</b><span>{{ detail.summary.wins }} 胜 / {{ detail.summary.sampleSize }} 份</span></article>
             <article><small>上手胜率</small><b>{{ handRate(detail.summary, 'gih', minimum) }}</b><span v-if="hasHandGroups(detail.summary)">{{ detail.summary.gihWins }} 胜 / 已上手 {{ detail.summary.gihSamples }} 份</span></article>
-            <article><small>上手胜率差（百分点）</small><b :data-tone="resultTone(detail.summary)">{{ handDifference(detail.summary, minimum) }}</b><span v-if="hasHandGroups(detail.summary)">确认未上手胜率 {{ handRate(detail.summary, 'gns', minimum) }} · {{ detail.summary.gnsSamples }} 份</span></article>
+            <article><small>上手胜率差（百分点）</small><b :data-tone="resultTone(detail.summary)">{{ handDifference(detail.summary, minimum) }}</b><span v-if="hasHandGroups(detail.summary)">确认未上手胜率 {{ handRate(detail.summary, 'gns', minimum) }} · {{ detail.summary.gnsWins }} 胜 / {{ detail.summary.gnsSamples }} 份</span></article>
           </section>
           <div class="hand-status" v-if="hasHandGroups(detail.summary)">
             <b>有效覆盖率 {{ handCoverage(detail.summary) }}</b>
             <span>可判定 {{ detail.summary.handCoverageSamples }} / {{ detail.summary.sampleSize }} 份</span>
             <span>状态未知 {{ detail.summary.unknownHandSamples }} 份</span>
             <span>未正式开打 {{ detail.summary.notStartedSamples }} 份</span>
+            <button @click="detailSection = '证据'">核查样本与关联对局</button>
           </div>
 
-          <section class="behavior-metrics" aria-label="真实使用指标">
+          <section v-if="detailSection === '使用'" class="behavior-metrics" aria-label="真实使用指标">
             <article title="只统计收录该卡的赛后构筑快照"><small>平均携带数量ⓘ</small><b>{{ detail.summary.averageQuantity.toFixed(2) }}</b><span>收录构筑中的平均张数</span></article>
             <article title="同主宰、同卡效版本、同对方主宰、同先后手的未携带参赛方"><small>同条件未携带基线</small><b>{{ comparable(detail.summary) ? percent(detail.summary.baselineWinRate) : '—' }}</b><span v-if="comparable(detail.summary) && detail.summary.winRateDelta != null" :data-tone="comparisonTone(detail.summary)">调整差 {{ signedPercent(detail.summary.winRateDelta) }} 个百分点 · 不代表因果</span><span v-else>{{ detail.summary.comparison ? '对照样本不足' : '无可核对的对照组' }}</span></article>
             <article><small>记录到抽取</small><b>{{ observedPercent('draw', detail.summary.drawnSamples, detail.summary.sampleSize) }}</b><span>{{ observedLabel('draw', detail.summary.drawnSamples) }} / 收录样本</span></article>
             <article><small>记录到手牌打出</small><b>{{ observedPercent('play', detail.summary.playedSamples, detail.summary.sampleSize) }}</b><span>{{ observedLabel('play', detail.summary.playedSamples) }} / 收录样本</span></article>
           </section>
-          <CardEffectEvidence :key="detail.summary.cardId" :item="detail.summary" :name="selectedCatalogCard?.nameZh" />
+          <CardEffectEvidence v-if="detailSection === '使用'" :key="detail.summary.cardId" :item="detail.summary" :name="selectedCatalogCard?.nameZh" />
 
-          <details class="dashboard-panel diagnostic-fold" aria-label="样本可靠性">
+          <details v-if="detailSection === '表现'" open class="dashboard-panel diagnostic-fold" aria-label="样本可靠性">
             <summary><b>样本可靠性</b><span>展开查看玩家集中度与可比较样本</span></summary>
             <div class="coverage-grid">
               <article><b>独立对局</b><span>{{ detail.summary.sampleStructure?.distinctMatches ?? '—' }} 场</span></article>
@@ -588,15 +615,15 @@ onMounted(async () => {
             </div>
           </details>
 
-          <div class="dashboard-pair distributions">
-            <section class="dashboard-panel">
+          <div v-if="detailSection === '构筑' || detailSection === '使用'" class="dashboard-pair distributions">
+            <section v-if="detailSection === '构筑'" class="dashboard-panel">
               <header><div><h3>携带数量分布</h3><p>按赛后构筑记录统计。</p></div></header>
               <div v-if="detail.quantityDistribution.length" class="quantity-bars">
                 <article v-for="bucket in detail.quantityDistribution" :key="bucket.quantity"><b>{{ bucket.quantity }} 张</b><i><span :style="{ width: `${ratio(bucket.sampleSize, maximumQuantity) * 100}%` }"/></i><em>{{ bucket.sampleSize }} 份 · 胜率 {{ sampledRate(bucket.winRate, bucket.sampleSize, minimum) }}</em></article>
               </div>
               <div v-else class="empty compact">没有精确携带数量</div>
             </section>
-            <section class="dashboard-panel">
+            <section v-else class="dashboard-panel">
               <header><div><h3>首次抽到／打出回合</h3><p>只显示完整记录的首次时点。</p></div><div class="legend"><span class="draw">抽到</span><span class="play">打出</span></div></header>
               <div v-if="detail.turnDistribution.length" class="turn-chart">
                 <article v-for="bucket in detail.turnDistribution" :key="bucket.turn"><b>回合 {{ bucket.turn }}</b><div><i class="draw" :style="{ width: `${ratio(bucket.firstDrawSamples, maximumTiming) * 100}%` }"/><span>{{ bucket.firstDrawSamples }}</span></div><div><i class="play" :style="{ width: `${ratio(bucket.firstPlaySamples, maximumTiming) * 100}%` }"/><span>{{ bucket.firstPlaySamples }}</span></div></article>
@@ -604,8 +631,8 @@ onMounted(async () => {
               <div v-else class="empty compact">没有精确首次抽到／打出事实</div>
             </section>
           </div>
-
-          <details class="dashboard-panel matchup-panel diagnostic-fold">
+          <ScopedDisasterAnalytics v-if="detailSection === '构筑' && detailAppliedScope" :key="detail.summary.cardId" :scope="detailAppliedScope.query" :card-id="detail.summary.cardId" :cards="cards" />
+          <details v-if="detailSection === '对阵'" open class="dashboard-panel matchup-panel diagnostic-fold">
             <summary><b>主宰对阵热图</b><span>展开查看使用方与对方主宰切片</span></summary>
             <p v-if="detail.matchups.length" class="scroll-hint">横向滚动查看全部对阵列</p>
             <div v-if="detail.matchups.length" class="heat-scroll" tabindex="0" aria-label="主宰对阵热图，可横向滚动">
@@ -614,14 +641,14 @@ onMounted(async () => {
             <div v-else class="empty compact">当前样本不足以形成对阵格</div>
           </details>
 
-          <details class="dashboard-panel breakdowns diagnostic-fold" tabindex="0" aria-label="条件切片与版本趋势，可横向滚动">
+          <details v-if="detailSection === '历史'" open class="dashboard-panel breakdowns diagnostic-fold" tabindex="0" aria-label="条件切片与版本趋势，可横向滚动">
             <summary><b>条件切片与版本趋势</b><span>展开后可横向滚动查看全部维度</span></summary>
             <div class="breakdown-head"><span>维度</span><span>条件</span><span>收录样本</span><span>层内总样本</span><span>胜率</span><span>胜场</span><span>95% 区间</span></div>
             <PagedCollection :items="detail.breakdowns" :page-size="10" label="条件切片"><template #default="{ items }"><article v-for="row in items" :key="`${row.dimension}-${row.value}`"><small>{{ dimensionLabel(row.dimension) }}</small><b>{{ dimensionValue(row) }}</b><span>{{ row.sampleSize }}</span><span>{{ row.eligibleSampleSize }}</span><span>{{ sampledRate(row.winRate, row.sampleSize, minimum) }}</span><span>{{ row.wins }}</span><strong>{{ row.sampleSize >= minimum ? confidenceLabel(row.winRateConfidence) : '—' }}</strong></article></template></PagedCollection>
             <div v-if="!detail.breakdowns.length" class="empty compact">样本尚不足以形成条件切片</div>
           </details>
 
-          <details class="dashboard-panel quality-panel diagnostic-fold">
+          <details v-if="detailSection === '证据'" open class="dashboard-panel quality-panel diagnostic-fold">
             <summary><b>数据质量与覆盖</b><span>{{ coverageLabel(detail.coverage) }} · 展开查看覆盖范围</span></summary>
             <div class="coverage-grid">
               <article v-for="metric in detail.coverage.metrics" :key="metric.metric"><b>{{ metricLabel(metric.metric) }}</b><span>观察 {{ metric.observedSamples }} / 可用 {{ metric.eligibleSamples }} 份</span><small>精确 {{ metric.exactFacts }} · 部分 {{ metric.partialFacts }} · 推断 {{ metric.inferredFacts }}</small></article>
@@ -630,10 +657,13 @@ onMounted(async () => {
             <details><summary>已知限制（{{ detail.coverage.limitations.length }}）</summary><ul><li v-for="limitation in detail.coverage.limitations" :key="limitation">{{ limitation }}</li></ul></details>
           </details>
 
-          <details class="dashboard-panel recent-matches diagnostic-fold">
+          <details v-if="detailSection === '证据'" open class="dashboard-panel recent-matches diagnostic-fold">
             <summary><b>最近已结束对局</b><span>展开下钻对局档案</span></summary>
+            <p v-if="!hasPermission('admin.matches.read')">当前账号没有对局档案查看权限。</p>
+            <template v-else>
             <button v-for="match in detail.recentMatches" :key="match.matchId" @click="emit('openMatch', match.matchId)"><span><b>{{ recentMatchup(match) }}</b><small>{{ modeLabel(match.modeId) }} · {{ dateLabel(match.endedUtc || match.startedUtc) }} · {{ recentResult(match) }}</small></span><span class="match-id">{{ match.matchId.slice(0, 12) }}</span><em>查看档案 →</em></button>
             <div v-if="!detail.recentMatches.length" class="empty compact">暂无符合当前切片的已结束对局</div>
+            </template>
           </details>
         </template>
         <div v-else-if="localError" class="empty">单卡数据加载失败，已在上方提示；可点击“刷新数据”重试</div>
@@ -682,4 +712,11 @@ onMounted(async () => {
 .key-metrics small,.key-metrics span{color:#abbfc8}
 @container (max-width:650px){.hand-actions{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:650px){.hand-actions{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.detail-sections{display:flex;flex-wrap:wrap;gap:6px;margin-block:10px}
+.detail-sections button,.hand-status button{font:inherit;background:#14242d;border:1px solid #485d68;padding:7px 12px;color:#daeaef;cursor:pointer}
+.detail-sections button[aria-pressed=true]{color:#f4daa0;border-color:#cab477;background:#393323}
+.detail-sections button:last-child{margin-left:auto}.card-table .card-cell{width:100%;text-align:left;font:inherit;border:0;background:none;color:inherit;cursor:pointer;padding:0}
+.analysis-detail .dashboard-pair.distributions{grid-template-columns:minmax(0,1fr)}.analysis-detail .hand-status{align-items:center}
+.card-table tbody th:first-child{position:sticky;left:0;z-index:1;background:#101b25}.card-table thead th:first-child{position:sticky;left:0;z-index:2;background:#0d1720}
+@media(max-width:650px){.card-table tbody th:first-child,.card-table thead th:first-child{max-width:135px}.card-table .card-cell{min-width:0;max-width:130px;white-space:normal;overflow-wrap:anywhere}.card-table .card-cell small{white-space:normal;overflow-wrap:anywhere}}
 </style>

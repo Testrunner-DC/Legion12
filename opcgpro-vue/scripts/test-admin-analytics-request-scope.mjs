@@ -201,5 +201,113 @@ await test('two master-only picker entries preserve all/clear, filters, and full
     try { assert.equal(picker.state.available.length, 2); picker.state.query = '主宰B'; assert.equal(picker.state.filtered[0].id, 'B') } finally { picker.unmount() }
   } finally { f.unmount() }
 })
+await test('F02 independent non-mirror denominator, yesterday, detail to study and return to same environment', async () => {
+  const f = await masterFixture()
+  try {
+    f.state.throughYesterday = true
+    f.state.setRange('7d')
+    assert.equal(f.calls[1].query.to, new Date(Date.now() - 86400000).toISOString().slice(0, 10))
+    assert.equal(Date.parse(f.calls[1].query.to) - Date.parse(f.calls[1].query.from), 6 * 86400000)
+    const source = reportFor('')
+    source.items[0] = { ...source.items[0], knownPlayerSamples: 80, topPlayerSamples: 30, participantSamples: 96 }
+    source.matchups = [
+      { masterId: 'A', opponentMasterId: 'B', wins: 14, samples: 20 },
+      { masterId: 'A', opponentMasterId: 'X', wins: 4, samples: 10 },
+      { masterId: 'A', opponentMasterId: 'A', wins: 33, samples: 66 },
+    ]
+    f.calls[1].resolve(source); await flush()
+    assert.equal(f.state.overview[0].nonMirrorSamples, 30)
+    assert.equal(f.state.overview[0].nonMirrorRate, .6)
+    assert.equal(f.state.overview[0].concentration, .375)
+    assert.match(f.state.overview[0].interval, /42.3%–75.4%/)
+    assert.equal(f.state.overview[1].interval, '—')
+    assert.equal(f.state.matrixRows.at(-1).id, 'X')
+    f.state.chooseMaster('A')
+    f.calls[2].resolve(reportFor('A')); await flush()
+    f.state.enterStudy(); await flush()
+    assert.equal(f.state.inspected, '')
+    assert.equal(f.state.appliedScope.masterId, 'A')
+    f.state.viewPane('overview'); await flush()
+    assert.equal(f.state.appliedScope.masterId, '')
+    assert.equal(f.state.overview[0].nonMirrorSamples, 30)
+    assert.equal(f.calls.length, 3)
+  } finally { f.unmount() }
+})
+await test('F03 bounded list loads once, same page survives a detail read, mismatched detail blocked', async () => {
+  const queries = []
+  const f = mount('site/AdminCardAnalyticsPanel.vue', { '@/l12/platform': { adminApi: {
+    cardAnalytics: async query => { queries.push(query); return { items: [{ cardId: 'C' }], total: 1 } },
+    cardAnalyticsDetail: async () => ({ summary: { cardId: 'A' } }),
+  } } })
+  try {
+    await flush()
+    assert.equal(f.state.activeTab, 'list')
+    assert.equal(queries.length, 1)
+    assert.equal(queries[0].page, 1)
+    assert.equal(queries[0].limit, 20)
+    f.state.openCard('C'); await flush()
+    assert.equal(f.state.detail, null)
+    assert.match(f.state.localError, /不匹配/)
+    f.state.switchTab('list')
+    assert.equal(f.state.page.items[0].cardId, 'C')
+    assert.equal(queries.length, 1)
+  } finally { f.unmount() }
+})
+await test('F04 hidden pick groups cannot leak through step drilldown or filters', async () => {
+  const ban = { cardId: 'C', step: 0, initiative: 'first', action: 'ban', origin: 'player', opportunities: 20, selections: 3 }
+  const pick = { ...ban, action: 'pick', step: 4, origin: 'server-setup-timeout' }
+  const f = mount('site/AdminDisasterObservation.vue', { '@/l12/disasterStrategy': {} }, {
+    cards: catalog, masterId: 'A', minimum: 30, data: { selectedMasterId: 'A', privatePickGroupsHidden: true, items: [ban, pick] },
+  })
+  try {
+    assert.equal(f.state.rows.length, 1)
+    assert.equal(f.state.ratio(ban), '15.0%')
+    assert.equal(f.state.result(ban), '—')
+    f.state.target = ban
+    assert.equal(f.state.sequence.length, 1)
+    f.state.origin = 'server-setup-timeout'
+    assert.equal(f.state.target, null)
+    assert.equal(f.state.rows.length, 0)
+  } finally { f.unmount() }
+})
+await test('F05 archive has no first-row prefetch, splits modes, rejects a late response after closing', async () => {
+  const gate = deferred()
+  let reads = 0
+  const items = ['ranked', 'tournament', 'friendly', 'casual'].map((modeId, i) =>
+    ({ matchId: String(i), status: 'completed', modeId, durationSeconds: i * 10, players: [] }))
+  const f = mount('site/AdminMatchesPanel.vue', {
+    'vue-router': { useRoute: () => ({ query: {} }), useRouter: () => ({}) }, './adminHistory': { useAdminReturn: () => null },
+    '@/l12/platform': { hasPermission: () => true, adminApi: {
+      matches: async () => ({ items, total: 4 }), match: () => { reads++; return gate.promise },
+    } },
+  })
+  try {
+    await flush()
+    assert.equal(reads, 0)
+    assert.equal(f.state.summaries.length, 2)
+    assert.equal(f.state.summaries[0].average, 0)
+    assert.equal(f.state.summaries[1].average, 10)
+    f.state.selectMatch('0')
+    f.state.clearDetail()
+    gate.resolve({ summary: items[0] }); await flush()
+    assert.equal(f.state.detail, null)
+  } finally { f.unmount() }
+})
+await test('F06 metric groups share one query and new dates invalidate a late response', async () => {
+  const gate = deferred()
+  let requests = 0
+  const f = mount('site/AdminGlobalAnalyticsSummary.vue', {
+    '@/l12/platform': { adminApi: { globalAnalytics: () => { requests++; return gate.promise } } },
+  })
+  try {
+    await flush()
+    for (const view of f.state.views) f.state.view = view
+    assert.equal(requests, 1)
+    f.state.from = '2026-01-01'
+    gate.resolve({ days: [{ date: '2026-01-02', pageViews: 2 }] }); await flush()
+    assert.equal(f.state.report, null)
+    assert.equal(f.state.latest, undefined)
+  } finally { f.unmount() }
+})
 for (const result of cases) console.log(`${result.passed ? 'PASS' : 'FAIL'} ${result.name}${result.error ? `: ${result.error}` : ''}`)
 assert.equal(cases.filter(result => !result.passed).length, 0, `${cases.length} real analytics component cases`)

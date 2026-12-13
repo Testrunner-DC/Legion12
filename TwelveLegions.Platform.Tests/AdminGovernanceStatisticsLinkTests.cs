@@ -52,6 +52,30 @@ public sealed class AdminGovernanceStatisticsLinkTests
         Assert.Equal(JsonSerializer.Serialize(before.Summary), JsonSerializer.Serialize(warm.Summary));
         var masters = await Get<L12MasterAnalyticsReport>(f, masterPath, f.AdminToken);
         Assert.Equal(4, masters.Items.Sum(item => item.ParticipantSamples));
+        var selectedId = masters.Items[0].MasterId;
+        var studyPath = masterPath + "&view=study&masterId=" + Uri.EscapeDataString(selectedId);
+        using (var denied = await Send(f, HttpMethod.Get, studyPath, f.PlayerToken))
+            Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        var study = await Get<L12MasterStudy>(f, studyPath, f.AdminToken);
+        Assert.Equal(masters.Items[0].ParticipantSamples, study.All.Samples);
+        Assert.Equal(study.All.Samples, study.Tiers.Where(t => t.Key != "未知").Sum(t => t.Samples));
+        var previousPath = masterPath + "&view=previous&fromUtc=2026-01-01T00:00:00Z&toUtc=2026-01-08T00:00:00Z";
+        var prior = await Get<L12PreviousEnvironment>(f, previousPath, f.AdminToken);
+        Assert.Equal(0, prior.Environment.Samples);
+        Assert.Null(prior.Environment.AverageSeconds);
+        using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={f.Store.TransactionalStoragePath};Pooling=False"))
+        {
+            db.Open();
+            using var audit = db.CreateCommand();
+            audit.CommandText = """
+                SELECT COUNT(*),MAX(length(CAST(payload_json AS BLOB))) FROM admin_audit_events
+                WHERE payload_json LIKE '%read-master-study%' OR payload_json LIKE '%read-master-previous%';
+                """;
+            using var rows = audit.ExecuteReader();
+            Assert.True(rows.Read());
+            Assert.Equal(2, rows.GetInt32(0));
+            Assert.InRange(rows.GetInt32(1), 1, 2048);
+        }
         _ = await Get<L12MasterAnalyticsReport>(f, masterPath, f.AdminToken);
         Assert.Equal(2, (await Get<L12PlayerStatisticsView>(f, "/api/me/statistics?range=all", f.PlayerToken)).Ranked.Games);
 

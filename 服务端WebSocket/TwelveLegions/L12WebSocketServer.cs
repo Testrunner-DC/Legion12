@@ -617,6 +617,19 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                     DisasterPoolId = QueryValue(request, "disasterPoolId"),
                     DisasterOrigin = QueryValue(request, "disasterOrigin"),
                 };
+                if (QueryValue(request, "view") is { } view)
+                {
+                    object projection = view switch
+                    {
+                        "previous" => await _recorder.ReadPreviousEnvironmentAsync(query, cancellation.Token, timing),
+                        "study" => await _recorder.ReadMasterStudyAsync(query, QueryValue(request, "focusCard"),
+                            QueryValue(request, "companion"), _platform, cancellation.Token, timing),
+                        _ => throw new ArgumentException("未知主宰分析视图"),
+                    };
+                    _platform.RecordAdminRead(authenticated.Account, permission, "analytics", "read-master-" + view,
+                        query.MasterId ?? "masters", AuditContext(request, permission), request.HttpContext.RequestAborted);
+                    return Results.Ok(projection);
+                }
                 var report = await _recorder.ReadMasterAnalyticsAsync(query, cancellation.Token, timing);
                 if (!L12Authorization.HasPermission(authenticated.Account, L12Permission.AdminMatchesRead)
                     && report.Disasters is { } disasters)
@@ -5583,7 +5596,10 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             FromUtc: QueryDate(request, "fromUtc", "from"),
             ToUtc: QueryInclusiveEndDate(request, "toUtc", "to"),
             RulesVersion: QueryValue(request, "rulesVersion"),
-            SeasonId: QueryValue(request, "seasonId"));
+            SeasonId: QueryValue(request, "seasonId"),
+            OpponentMasterId: QueryValue(request, "opponentMasterId"),
+            CardId: QueryValue(request, "cardId"),
+            FactKind: QueryValue(request, "factKind"));
 
     private L12CardAnalyticsQuery CardAnalyticsQuery(HttpRequest request)
     {
