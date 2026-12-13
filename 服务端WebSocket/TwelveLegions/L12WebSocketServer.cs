@@ -1281,11 +1281,11 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             catch (InvalidOperationException error) { return ApiError(request, "username_change_unavailable", error.Message, StatusCodes.Status409Conflict); }
             catch (ArgumentException error) { return ApiError(request, "username_change_invalid", error.Message, StatusCodes.Status400BadRequest); }
         });
-        _app.MapPut("/api/auth/audio-preferences", (HttpRequest request, L12AudioPreferencesView body) =>
+        _app.MapPut("/api/auth/audio-preferences", (HttpRequest request, L12AudioPreferencesUpdate body) =>
         {
             var account = _platform.Authenticate(request.Headers.Authorization);
             return account is null ? Results.Unauthorized()
-                : Results.Ok(_platform.UpdateAudioPreferences(account.Id, body));
+                : Results.Ok(_platform.ApplyAudioPreferences(account.Id, body));
         });
         _app.MapGet("/api/auth/email", (HttpRequest request) =>
         {

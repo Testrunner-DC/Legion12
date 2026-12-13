@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { l12AnimationDuration, l12BattleMotionDisabled } from '../audioPreferences'
+import { audioPreferences, l12AnimationDuration, l12BattleMotionDisabled } from '../audioPreferences'
 import { landscapeTeleportElement, landscapeTeleportTarget, settleElementGeometry, viewportLayoutRect, visibleViewport } from '../mobileViewport'
 import { CARD_IMAGE_PLACEHOLDER, resolveCardAssetUrls } from '../cardAssets'
 import type { ActionEvent, Card, PlayerView, Prompt } from '../types'
@@ -52,6 +52,7 @@ type Movement = {
   playedCard: boolean
   legionEntry: boolean
   entrySimplified: boolean
+  compactFlightMs?: number
   entryImpactTier?: LegionEntryImpactTier
   entryImpactStrength: number
   entryImpactNode?: HTMLElement
@@ -68,6 +69,7 @@ const props = withDefaults(defineProps<{
   viewerPlayerIndex: number
   synchronizing?: boolean
   paused?: boolean
+  allowCompactEntry?: boolean
   playbackSpeed?: number | null
   sequenceCoordinator: PresentationSequenceCoordinator
 }>(), { synchronizing: false, paused: false, playbackSpeed: null })
@@ -696,12 +698,27 @@ function disasterRevealFrames(movement: Movement): Keyframe[] {
   ]
 }
 
+// Reservations enter the active queue one at a time. Size a hand-to-field
+// flight from the delivered facts, before awaiting the first reservation.
+// Never compress an opponent's reveal, a mixed batch or a guessed origin.
+function compactEntryFlight(drafts: { event: ActionEvent; draft: Movement }[], fresh: ActionEvent[],
+  viewer: number, speed: typeof audioPreferences.animation) {
+  if (speed === 'standard' || !drafts.length || drafts.length !== fresh.length) return
+  if (!drafts.every(({ event, draft }, index) => fresh[index] === event && event.playerIndex === viewer
+    && !event.effectSceneId && draft.legionEntry && !draft.concealed && !draft.covered
+    && draft.from === 'hand' && draft.sourceEvidence !== 'fallback' && draft.card?.instanceId)) return
+  const count = drafts.length
+  if (speed === 'off') return count === 1 ? 140 : count === 2 ? 100 : 80
+  return count === 1 ? 330 : count === 2 ? 155 : 100
+}
+
 function movementDuration(movement: Movement) {
   if (movement.disasterReveal)
     return movement.disasterSimplified ? replayDuration(130, 80, 60) : replayDuration(1040, 520, 260)
   if (movement.legionEntry) {
     // 有登场弹窗的军团原先只有 130ms，玩家看起来等于"没有动画"；提到肉眼可辨的时长。
-  if (movement.entrySimplified) return replayDuration(320, 200, 140)
+    if (movement.compactFlightMs !== undefined) return movement.compactFlightMs
+    if (movement.entrySimplified) return replayDuration(320, 200, 140)
     return replayDuration(820, 320, 160)
   }
   if (movement.playedCard) return replayDuration(520, 260, 140)
@@ -1447,6 +1464,10 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
     }
   }
   if (transactionBatch) finalizeMovementTransactionBatch(movementClaims, transactionBatch, authoritativeZones)
+  if (props.allowCompactEntry && !props.playbackSpeed && !props.paused && !props.prompts.length) {
+    const duration = compactEntryFlight(drafts, fresh, props.viewerPlayerIndex, audioPreferences.animation)
+    if (duration !== undefined) for (const { draft } of drafts) draft.compactFlightMs = duration
+  }
   const reservations = drafts.map(({ event, draft }) => {
     const visualKey = draft.card?.instanceId
     const reservation = props.sequenceCoordinator.reserve(event.sequence, 20, {

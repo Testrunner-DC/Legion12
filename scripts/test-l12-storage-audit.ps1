@@ -42,6 +42,21 @@ try {
     Sized-Fixture "$fixture\app\TwelveLegions.Tests\bin\synthetic.bin" (601MB)
     Assert ((Run-Audit) -ne 0) 'Backend output overage silently passed'
     Remove-Item -LiteralPath "$fixture\app\TwelveLegions.Tests\bin\synthetic.bin"
+    $output="$fixture\app\TwelveLegions.Tests\bin"
+    $mirror="$fixture\cache\task\batch\TwelveLegions.Tests\bin"
+    [IO.Directory]::Delete($output)
+    New-Item -ItemType Junction -Path $output -Target "$fixture\outside" | Out-Null
+    Assert ((Run-Audit) -ne 0) 'Build link outside the approved task mirror accepted'
+    [IO.Directory]::Delete($output)
+    Sized-Fixture "$mirror\synthetic.bin" (601MB)
+    New-Item -ItemType Junction -Path $output -Target $mirror | Out-Null
+    Assert ((Run-Audit) -ne 0) 'Mirrored build overage silently passed'
+    Remove-Item -LiteralPath "$mirror\synthetic.bin"
+    Assert ((Run-Audit) -eq 0) 'Exact ordinary build mirror rejected'
+    New-Item -ItemType Junction -Path "$mirror\nested" -Target "$fixture\outside" | Out-Null
+    Assert ((Run-Audit) -ne 0) 'Nested build link accepted'
+    [IO.Directory]::Delete("$mirror\nested")
+    [IO.Directory]::Delete($output)
     New-Item -ItemType Junction -Path "$fixture\app\unexpected-linked-source" -Target "$fixture\outside" | Out-Null
     Assert ((Run-Audit) -ne 0) 'Active linked descendant silently counted as zero'
     [IO.Directory]::Delete("$fixture\app\unexpected-linked-source")
@@ -99,8 +114,20 @@ try {
     [IO.File]::WriteAllText($regressedProbe,$regressed.Replace($header,$header+$injection.Replace('__TRACE__',$trace.Replace("'","''"))),[Text.UTF8Encoding]::new($false))
     Assert ((Run-Audit -Candidate $candidate -Script $regressedProbe) -ne 0) 'Unbounded Active negative control did not fail'
     Assert (([IO.File]::ReadAllText((Join-Path $fixture 'last-audit.log'))) -like '*TEST_UNRELATED_LEGACY_SCAN*') 'Negative control failed for an unrelated reason'
+    # Retired app and dangling workspace pointing to the original app path.
+    # Active must measure an actual tracked project, not any folder containing .git.
+    $retired=Join-Path $fixture 'retired-fixture-app'
+    [IO.Directory]::Move("$fixture\app",$retired)
+    Assert ((Run-Audit -Candidate $candidate) -ne 0) 'Bare candidate accepted for absent app'
+    Sized-Fixture "$candidate\opcgpro-vue\package.json" 2
+    Sized-Fixture "$candidate\服务端WebSocket\GrandUMIServer.csproj" 2
+    Assert ((Run-Audit -Candidate $candidate) -ne 0) 'Untracked project accepted for absent app'
+    & git -C $candidate add -- opcgpro-vue/package.json 服务端WebSocket/GrandUMIServer.csproj
+    if($LASTEXITCODE -ne 0){throw 'Could not track synthetic project files'}
+    Assert ((Run-Audit -Candidate $candidate) -eq 0) 'Tracked active checkout rejected for absent app'
+    [IO.Directory]::Move($retired,"$fixture\app")
     $passed=$true
-    Write-Host '[L12 storage audit] 11 scoped-budget, dependency, link, compatibility and legacy protection guards passed.'
+    Write-Host '[L12 storage audit] 18 scoped-budget, dependency, link, compatibility and legacy protection guards passed.'
     Write-Host '[L12 storage audit] Actual instrumented subprocesses: Active measured only 18 active rows; Inventory measured all original 9 legacy rows and retained its over-budget failure.'
     Write-Host '[L12 storage audit] Negative control: a regressed unbounded Active copy was rejected by the actual legacy-scan interception.'
 } finally {

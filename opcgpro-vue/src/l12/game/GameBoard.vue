@@ -1900,6 +1900,8 @@ function statusTexts(card: Card) {
               :players="game.players" :prompts="game.prompts ?? []" :revision="game.revision"
               :synchronizing="synchronizingAuthoritySnapshot"
               :paused="modalPresentationPaused"
+              :allow-compact-entry="!readOnly && !replayPlaybackSpeed && isMyMain && !hasBlockingPrompt
+                && !game.pendingDefense && !game.effectStack?.length && !l12State.gmEnabled"
               :viewer-player-index="game.you" :playback-speed="replayPlaybackSpeed"
               :sequence-coordinator="cardPresentationCoordinator"
               @busy-change="replayZonePresentationBusy = $event" />

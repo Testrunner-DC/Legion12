@@ -139,7 +139,8 @@ public sealed class SiteContentPlatformStoreTests
                 rowType.GetProperty("Target")!.SetValue(row, "original-" + index);
                 rows.Add(row);
             }
-            store.UpdateAudioPreferences(admin.Id, new());
+            // Force a real commit of the seeded audit window. Identical settings no longer flush it.
+            store.UpdateAudioPreferences(admin.Id, new(MusicEnabled: false));
             var before = Ids(store);
             Assert.Equal(5000, before.Length);
             store.StorageFailureInjector = stage =>
