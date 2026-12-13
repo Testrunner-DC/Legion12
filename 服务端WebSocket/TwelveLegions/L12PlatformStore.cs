@@ -8,6 +8,11 @@ namespace TwelveLegions.Server;
 public sealed record L12AudioPreferencesView(bool MusicEnabled = true, double MusicVolume = 0.35,
     bool SfxEnabled = true, double SfxVolume = 0.7, string CardSize = "auto", string Animation = "standard",
     string MobileLayout = "auto", string? FontSize = null);
+// A legacy PUT can omit newer fields. Resolve omissions against the locked row,
+// never against DTO constructor defaults or a projection read before taking the lock.
+internal sealed record L12AudioPreferencesUpdate(bool? MusicEnabled = null, double? MusicVolume = null,
+    bool? SfxEnabled = null, double? SfxVolume = null, string? CardSize = null, string? Animation = null,
+    string? MobileLayout = null, string? FontSize = null);
 public sealed record L12AccountView(string Id, string Username, string Role, DateTimeOffset CreatedAt,
     bool PublicHistory, int PermissionVersion = 1, bool Disabled = false,
     DateTimeOffset? DisabledAt = null, string? DisabledReason = null, bool MustChangePassword = false,
@@ -907,24 +912,73 @@ public sealed partial class L12PlatformStore
     }
 
     public L12AudioPreferencesView UpdateAudioPreferences(string accountId, L12AudioPreferencesView value)
+        => ApplyAudioPreferences(accountId, new(value.MusicEnabled, value.MusicVolume, value.SfxEnabled,
+            value.SfxVolume, value.CardSize, value.Animation, value.MobileLayout, value.FontSize));
+
+    private static L12AudioPreferencesView AudioView(AccountRow row) =>
+        new(row.MusicEnabled, row.MusicVolume, row.SfxEnabled, row.SfxVolume,
+            row.CardSize, row.Animation, row.MobileLayout, NormalizeFontSize(row.FontSize));
+
+    internal L12AudioPreferencesView ApplyAudioPreferences(string accountId, L12AudioPreferencesUpdate value)
     {
         lock (_gate)
         {
             var row = _data.Accounts.First(item => item.Id == accountId && !item.Deleted && !item.Disabled);
-            row.MusicEnabled = value.MusicEnabled;
-            row.MusicVolume = Math.Clamp(value.MusicVolume, 0, 1);
-            row.SfxEnabled = value.SfxEnabled;
-            row.SfxVolume = Math.Clamp(value.SfxVolume, 0, 1);
-            row.CardSize = value.CardSize is "small" or "medium" or "large" ? value.CardSize : "auto";
-            row.Animation = value.Animation is "off" or "fast" ? value.Animation : "standard";
-            row.MobileLayout = value.MobileLayout is "on" or "off" ? value.MobileLayout : "auto";
-            // Legacy clients omit this field. Their full preference PUT must not
-            // erase a size selected by a newer client on the same account.
-            if (value.FontSize is not null) row.FontSize = NormalizeFontSize(value.FontSize);
+            var current = AudioView(row);
+            var size = value.CardSize ?? current.CardSize;
+            var animation = value.Animation ?? current.Animation;
+            var layout = value.MobileLayout ?? current.MobileLayout;
+            var next = new L12AudioPreferencesView(
+                value.MusicEnabled ?? current.MusicEnabled, Math.Clamp(value.MusicVolume ?? current.MusicVolume, 0, 1),
+                value.SfxEnabled ?? current.SfxEnabled, Math.Clamp(value.SfxVolume ?? current.SfxVolume, 0, 1),
+                size is "small" or "medium" or "large" ? size : "auto",
+                animation is "off" or "fast" ? animation : "standard",
+                layout is "on" or "off" ? layout : "auto",
+                NormalizeFontSize(value.FontSize ?? current.FontSize));
+            if (next == current)
+            {
+                // A second store may have committed since this instance was loaded.
+                // Keep the deployment, read-only and revision guards without a write.
+                if (_adminTransactionDepth == 0) VerifyUnchangedAudioRevision();
+                return current;
+            }
+            row.MusicEnabled = next.MusicEnabled;
+            row.MusicVolume = next.MusicVolume;
+            row.SfxEnabled = next.SfxEnabled;
+            row.SfxVolume = next.SfxVolume;
+            row.CardSize = next.CardSize;
+            row.Animation = next.Animation;
+            row.MobileLayout = next.MobileLayout;
+            row.FontSize = next.FontSize!;
             SaveFrom(SaveEntry.Settings);
-            return new L12AudioPreferencesView(row.MusicEnabled, row.MusicVolume, row.SfxEnabled, row.SfxVolume,
-                row.CardSize, row.Animation, row.MobileLayout, NormalizeFontSize(row.FontSize));
+            return next;
         }
+    }
+
+    private void VerifyUnchangedAudioRevision()
+    {
+        using var deployment = EnterDeploymentMutation();
+        if (!_storageWritable)
+            throw new L12PlatformStorageUnavailableException(_storageIssue ?? "事务存储处于只读回退模式");
+        long revision, finalized;
+        try
+        {
+            using var connection = OpenDatabase(_databasePath, readOnly: true);
+            using var transaction = connection.BeginTransaction(deferred: true);
+            revision = ReadStorageRevision(connection, transaction);
+            finalized = ReadLatestSeasonFinalizationRevision(connection, transaction);
+        }
+        catch (Exception error)
+        {
+            throw new L12PlatformStorageUnavailableException("无法确认设置版本", error);
+        }
+        var expected = _data.Version;
+        if (revision == expected && finalized <= expected) return;
+        RefreshTransactionalStateAfterConflict();
+        if (expected < finalized)
+            throw new L12SeasonFinalizationStaleWriteException(
+                $"平台状态版本 {expected} 早于已完成赛季结算版本 {finalized}，请重试原操作");
+        throw new L12PlatformStorageConflictException(expected, revision);
     }
 
     public string ResponsePreference(string accountId)
@@ -2129,8 +2183,7 @@ public sealed partial class L12PlatformStore
     private static L12AccountView ToView(AccountRow row) => new(row.Id, PublicUsername(row), row.Role, row.CreatedAt,
         row.PublicHistory, row.PermissionVersion, row.Disabled, row.DisabledAt, row.DisabledReason,
         row.MustChangePassword, row.MustChangeUsername, row.Deleted, row.DeletedAt, MaskEmail(row.Email), row.EmailVerifiedAt is not null,
-        new L12AudioPreferencesView(row.MusicEnabled, row.MusicVolume, row.SfxEnabled, row.SfxVolume,
-            row.CardSize, row.Animation, row.MobileLayout, NormalizeFontSize(row.FontSize)),
+        AudioView(row),
         // 账号列表/详情都要能看出赛事资质状态（用户 2026-11-27：批准之后在
         // 「账号、权限与会话」看不出这个用户到底有没有资质）。
         row.TournamentEligibility?.Status ?? "none");

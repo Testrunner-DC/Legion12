@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { l12State, startAutomaticConnection, stopAutomaticConnection } from '@/l12/net'
 import { authState, platformState, updateAudioPreferences } from '@/l12/platform'
@@ -34,6 +34,8 @@ let battleTrack = 0
 let primed = false
 let applyingAccountPreferences = false
 let audioSaveTimer = 0
+let pendingAudioGeneration: number | undefined
+const accountSaves = new Map<string, Promise<void>>()
 let audioSaveGeneration = 0
 const battleTracks = ['/audio/legion12-battle-1.mp3', '/audio/legion12-battle-2.mp3']
 const desiredTrack = () => route.path === '/game' ? battleTracks[battleTrack] : '/audio/legion12-site.mp3'
@@ -56,34 +58,60 @@ function refreshBackgroundMusic() {
 }
 function primeMusic() { primed = true; refreshBackgroundMusic() }
 watch(() => route.path, () => refreshBackgroundMusic())
+function cancelAudioSave() {
+  audioSaveGeneration++
+  pendingAudioGeneration = undefined
+  window.clearTimeout(audioSaveTimer)
+}
+// Invalidate even on A -> B -> A within the same tick. In-flight requests keep
+// their place in the per-account queue but never publish into a later session.
+watch([() => platformState.account?.id, () => platformState.token], cancelAudioSave, { flush: 'sync' })
 watch(audioPreferences, value => {
+  // Applying an account can change several fields synchronously. Its single
+  // syncAudioStore call persists the complete projection, never an intermediate mix.
+  if (applyingAccountPreferences) return
   syncAudioStore()
   refreshBackgroundMusic()
+  const owner = platformState.account?.id
+  const token = platformState.token
+  if (!owner || !token) return
   const generation = ++audioSaveGeneration
+  pendingAudioGeneration = generation
+  const snapshot = { ...value }
   window.clearTimeout(audioSaveTimer)
-  if (!applyingAccountPreferences && platformState.account) {
-    const snapshot = { ...value }
-    audioSaveTimer = window.setTimeout(() => {
-      void updateAudioPreferences(snapshot).then(saved => {
-        if (generation !== audioSaveGeneration) return
-        if (platformState.account) platformState.account.audioPreferences = saved
-      }).catch(() => undefined)
-    }, 500)
-  }
-}, { deep: true })
-watch(() => platformState.account?.audioPreferences, async value => {
-  if (!value) return
+  audioSaveTimer = window.setTimeout(() => {
+    const stale = () => generation !== audioSaveGeneration || platformState.account?.id !== owner
+      || platformState.token !== token
+    const save = async () => {
+      if (stale()) return
+      try {
+        const saved = await updateAudioPreferences(snapshot)
+        if (stale() || !platformState.account) return
+        pendingAudioGeneration = undefined
+        platformState.account.audioPreferences = saved
+      } catch {
+        // Preserve the local preference. A failed mutation must not block later edits.
+        if (!stale()) pendingAudioGeneration = undefined
+      }
+    }
+    const task = (accountSaves.get(owner) ?? Promise.resolve()).then(save)
+    accountSaves.set(owner, task)
+    void task.finally(() => {
+      if (accountSaves.get(owner) === task) accountSaves.delete(owner)
+    })
+  }, 500)
+}, { deep: true, flush: 'sync' })
+watch([() => platformState.account?.id, () => platformState.account?.audioPreferences], ([, value]) => {
+  if (!value || pendingAudioGeneration !== undefined) return
   applyingAccountPreferences = true
-  applyAudioPreferences(value)
-  await nextTick()
-  applyingAccountPreferences = false
-}, { immediate: true, deep: true })
+  try { applyAudioPreferences(value) } finally { applyingAccountPreferences = false }
+  refreshBackgroundMusic()
+}, { immediate: true, deep: true, flush: 'sync' })
 onMounted(() => {
   window.addEventListener('pointerdown', primeMusic, { once: true })
 })
 onBeforeUnmount(() => {
-  audioSaveGeneration++
-  window.clearTimeout(audioSaveTimer)
+  cancelAudioSave()
   backgroundMusic.destroy()
   window.removeEventListener('pointerdown', primeMusic)
 })

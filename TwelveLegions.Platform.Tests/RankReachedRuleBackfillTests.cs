@@ -174,7 +174,8 @@ public sealed class RankReachedRuleBackfillTests
         Assert.All(players, player => Assert.Empty(f.Store.PendingAlternateArtGrantNotifications(player.Id)));
         Assert.Equal(auditIds, f.Store.AdminAudit().Select(row => row.Id).Order());
         f.Store.StorageFailureInjector = null;
-        f.Store.UpdateAudioPreferences(f.Admin.Id, new());
+        // Force a real subsequent commit so leaked backfill state cannot hide behind a no-op.
+        f.Store.UpdateAudioPreferences(f.Admin.Id, new(MusicEnabled: false));
         var reopened = f.Reopen();
         Assert.Equal(rules, reopened.AlternateArtAwardRules());
         Assert.Empty(reopened.AlternateArtGrants());
