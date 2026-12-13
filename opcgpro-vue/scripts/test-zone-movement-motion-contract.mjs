@@ -55,6 +55,30 @@ export function hasScopedZoneMovementMotion(source, troopSource = impactSource) 
       }).outputText
       return Function('battlefieldImpactStrengthFromTroops', js + '\nreturn ' + name)(troopStrength)
     }
+    const compact = actualFunction('compactEntryFlight')
+    const entries = Array.from({ length: 3 }, (_, n) => ({
+      event: { playerIndex: 0, sequence: n + 1, type: 'put' },
+      draft: { legionEntry: true, from: 'hand', sourceEvidence: 'cursor', card: { instanceId: String(n) } },
+    }))
+    const checkFlight = (list, speed = 'fast', viewer = 0, fresh = list.map(item => item.event)) =>
+      compact(list, fresh, viewer, speed)
+    for (const n of [1, 2, 3]) {
+      const batch = entries.slice(0, n)
+      const fast = checkFlight(batch)
+      assert(fast > 0 && n * fast <= 350)
+      assert(checkFlight(batch, 'off') > 0 && checkFlight(batch, 'off') <= fast)
+      assert.equal(checkFlight(batch, 'standard'), undefined)
+      assert.equal(checkFlight(batch, 'fast', 1), undefined)
+    }
+    for (const patch of [{ concealed:true }, { covered:true }, { from:'library' },
+      { sourceEvidence:'fallback' }, { legionEntry:false }, { card:undefined }]) {
+      const other = { ...entries[1], draft: { ...entries[1].draft, ...patch } }
+      assert.equal(checkFlight([entries[0], other]), undefined)
+    }
+    assert.equal(checkFlight([{ ...entries[0], event:{ playerIndex:0, effectSceneId:'public' } }]), undefined)
+    assert.equal(checkFlight(entries, 'fast', 0, [...entries.map(x => x.event), { type:'reveal' }]), undefined)
+    assert(setup.includes('props.allowCompactEntry && !props.playbackSpeed && !props.paused && !props.prompts.length'))
+    assert(setup.includes('if (movement.compactFlightMs !== undefined) return movement.compactFlightMs'))
     const formatAnimationClock = actualFunction('formatMovementAnimationClockValue')
     assert.equal(formatAnimationClock(null), 'null')
     assert.equal(formatAnimationClock(undefined), 'undefined')
