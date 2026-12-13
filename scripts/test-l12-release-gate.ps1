@@ -432,6 +432,42 @@ $originalToolPathFirst = $env:L12_TOOL_PATH_FIRST
 
 try {
     New-Item -ItemType Directory -Path (Join-Path $fixtureRepo "ops\windows"), (Join-Path $fixtureRepo "scripts"), (Join-Path $fixtureRepo "TwelveLegions.Tests"), (Join-Path $fixtureRepo "opcgpro-vue\src\l12\site"), (Join-Path $fixtureRepo "opcgpro-vue\scripts"), (Join-Path $fixtureRepo "服务端WebSocket\TwelveLegions\Data"), $fixtureOutput, $fixtureCardAssets, $fakeBin -Force | Out-Null
+    # Exercise real tar/gzip and Windows same-volume hard links entirely inside the gate fixture.
+    $archiveTool = Join-Path $repoRoot 'ops/windows/New-L12CardArchive.ps1'
+    $sample = Join-Path $fixtureRoot 'c'
+    $null = New-Item -ItemType Directory -Path "$sample/src/cards","$sample/A","$sample/B","$sample/C","$sample/D","$sample/E"
+    $version = 'a' * 64
+    $name = "l12-card-assets-$version.tar.gz"
+    Set-Content -LiteralPath "$sample/src/card-assets.manifest.json" -Value (@{assetVersion=$version}|ConvertTo-Json)
+    Set-Content -LiteralPath "$sample/src/card-assets.preload.json" -Value '[]'
+    Set-Content -LiteralPath "$sample/src/cards/a.webp" -Value 'fixture-a'
+    $pair = @('A','B' | ForEach-Object -Parallel {
+        try { & $using:archiveTool -Source "$using:sample/src" -Cache "$using:sample/o" `
+            -Destination "$using:sample/$_/$using:name" -AssetVersion $using:version | ConvertFrom-Json }
+        catch { throw "$($_.Exception.Message) $($_.ScriptStackTrace)" }
+    } -ThrottleLimit 2)
+    Assert-True ($pair.Count -eq 2 -and @($pair | Where-Object reuse).Count -eq 1 -and
+        $pair[0].sha256 -eq $pair[1].sha256) 'Concurrent builds must publish exactly one card object.'
+    $initial = $pair[0].sha256
+    Assert-True ((Get-Item -LiteralPath "$sample/B/$name").LinkType -eq 'HardLink') 'Card reference must share the object.'
+    Remove-Item -LiteralPath "$sample/A/$name" -Force
+    (Get-Item -LiteralPath "$sample/src/cards/a.webp").LastWriteTimeUtc = [datetime]::UtcNow.AddDays(-5)
+    $cold = & $archiveTool -Source "$sample/src" -Cache "$sample/x" -Destination "$sample/C/$name" -AssetVersion $version | ConvertFrom-Json
+    Assert-True ($cold.sha256 -eq $initial) 'Timestamps must not change the archive digest.'
+    $again = & $archiveTool -Source "$sample/src" -Cache "$sample/o" -Destination "$sample/A/$name" -AssetVersion $version | ConvertFrom-Json
+    $surviving = [IO.File]::OpenRead("$sample/B/$name")
+    try { $flags = [IO.File]::GetAttributes($surviving.SafeFileHandle) } finally { $surviving.Dispose() }
+    Assert-True ($again.reuse -and ($flags -band [IO.FileAttributes]::ReadOnly)) 'A surviving reference must remain reusable.'
+    Set-Content -LiteralPath "$sample/src/cards/a.webp" -Value 'fixture-b'
+    $changed = & $archiveTool -Source "$sample/src" -Cache "$sample/o" -Destination "$sample/D/$name" -AssetVersion $version | ConvertFrom-Json
+    Assert-True ($changed.sha256 -ne $initial -and (Get-FileHash -LiteralPath "$sample/B/$name").Hash -eq $initial) 'Card changes must preserve rollback bytes.'
+    (Get-Item -LiteralPath "$sample/D/$name").IsReadOnly = $false
+    Set-Content -LiteralPath "$sample/D/$name" -Value 'damaged'
+    $rejected = $false
+    try { & $archiveTool -Source "$sample/src" -Cache "$sample/o" -Destination "$sample/E/$name" -AssetVersion $version }
+    catch { $rejected = $_.Exception.Message -like '*Corrupt card object*' }
+    Assert-True ($rejected -and -not (Test-Path -LiteralPath "$sample/E/$name")) 'Corrupt archive was linked.'
+    Write-Host '[L12 release gate] deterministic, shared and failure-closed card archives passed.'
     Copy-Item -LiteralPath $verifyScript -Destination (Join-Path $fixtureRepo "ops\windows\verify-l12.ps1") -Force
     New-Item -ItemType Directory -Path (Join-Path $fixtureRepo 'scripts/lib') -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $repoRoot 'scripts/lib/l12-test-storage.ps1') -Destination (Join-Path $fixtureRepo 'scripts/lib/l12-test-storage.ps1')
