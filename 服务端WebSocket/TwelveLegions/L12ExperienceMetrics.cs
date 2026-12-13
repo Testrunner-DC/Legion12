@@ -1,0 +1,229 @@
+using System.Diagnostics;
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+
+namespace TwelveLegions.Server;
+
+internal enum ExperienceMode { None, Ordinary, Ranked, Tournament, Sandbox, Spectator, Recovery, Terminal }
+internal enum ExperienceStage { Gate, Permission, Player, Spectator, Encode, Queue, Prepare, Send }
+internal enum SaveEntry { Other, Registration, Login, LoginDenied, Logout, Settings, PrivateDeck, Friend, Ranked, Tournament, Admin, Maintenance }
+
+public sealed record L12ExperienceView(DateTimeOffset Since, int[] UpperBoundsMs,
+    Dictionary<string, long> Client, Dictionary<string, long[]> Timings,
+    Dictionary<string, L12SaveTotals> Saves);
+public sealed record L12SaveTotals(long Attempts, long Failures, long Rows, long SnapshotBytes,
+    long AllocatedBytes, long WalDeltaBytes, long MissingAllocation, long MissingWal, long MissingRows);
+
+// Process lifetime only. No text from the wire, object IDs, paths or source addresses in the snapshot.
+// A read can overlap updates. Histograms contain disjoint counts, with an open-ended last bin.
+internal sealed class L12ExperienceMetrics
+{
+    internal static readonly bool Enabled = Environment.GetEnvironmentVariable("L12_EXPERIENCE_METRICS") != "0";
+    internal static readonly L12ExperienceMetrics Current = new();
+    internal const int ClientSampleMinimumIntervalSeconds = 10;
+    private static readonly int[] Bounds = [16, 50, 100, 250, 350, 500, 1000, 1500, 3000, 5000];
+    private static readonly string[] Steps = ["inputToSend", "inputToFeedbackFrame", "sendToAck",
+        "ackHandler", "handlerToFrame", "frameToFree", "inputToFree"];
+    private static readonly string[] Outcome = ["accepted", "actionRejected", "cancelled", "timeout", "reconnect"];
+    private readonly DateTimeOffset _since = DateTimeOffset.UtcNow;
+    private readonly long[] _last = new long[4096];
+    private readonly long[] _client = new long[22];
+    private readonly Histogram[] _steps = Rows<Histogram>(7);
+    private readonly Histogram[] _rooms = Rows<Histogram>(Enum.GetValues<ExperienceMode>().Length * StageCount);
+    private readonly SaveRow[] _saves = Rows<SaveRow>(Enum.GetValues<SaveEntry>().Length);
+    private const int StageCount = (int)ExperienceStage.Send + 1;
+    private static T[] Rows<T>(int n) where T : new() => Enumerable.Range(0, n).Select(_ => new T()).ToArray();
+
+    private sealed class Histogram
+    {
+        internal readonly long[] Bins = new long[11];
+        internal long Failures, Timeouts;
+        internal void Add(double ms, bool failed = false, bool timeout = false)
+        {
+            var i = 0;
+            while (i < Bounds.Length && ms > Bounds[i]) i++;
+            Interlocked.Increment(ref Bins[i]);
+            if (failed || timeout) Interlocked.Increment(ref Failures);
+            if (timeout) Interlocked.Increment(ref Timeouts);
+        }
+        internal void Copy(Dictionary<string, long[]> to, string name)
+        {
+            var bins = (long[])Bins.Clone();
+            // Last two fields are subsets of the preceding 11 bins, never extra observations.
+            if (bins.Any(x => x != 0)) to[name] = [.. bins, Volatile.Read(ref Failures), Volatile.Read(ref Timeouts)];
+        }
+    }
+
+    internal static void Elapsed(ExperienceMode mode, ExperienceStage stage, long start,
+        bool failed = false, bool timeout = false)
+    {
+        if (!Enabled || mode == ExperienceMode.None || start == 0) return;
+        Current._rooms[(int)mode * StageCount + (int)stage].Add(
+            Stopwatch.GetElapsedTime(start).TotalMilliseconds, failed, timeout);
+    }
+
+    private sealed class SaveRow
+    {
+        internal readonly Histogram Total = new(), Commit = new();
+        internal long Rows, Snapshot, Allocated, Wal, MissingAllocation, MissingWal, MissingRows, Attempts;
+    }
+
+    internal static long WalSize(string path)
+    {
+        if (!Enabled) return -1;
+        try { return new FileInfo(path + "-wal").Length; }
+        catch (FileNotFoundException) { return 0; }
+        catch { return -1; }
+    }
+
+    internal static long Changes(SqliteConnection connection)
+    {
+        if (!Enabled) return -1;
+        try { return SQLitePCL.raw.sqlite3_total_changes(connection.Handle); }
+        catch { return -1; }
+    }
+
+    internal static void Saved(SaveEntry entry, L12PlatformMetricSample metric, bool success,
+        long rows, long snapshot, long before, long after, double commitMs, bool committed)
+    {
+        if (!Enabled) return;
+        var row = Current._saves[(int)entry];
+        Interlocked.Increment(ref row.Attempts);
+        if (metric.Available) row.Total.Add(metric.DurationMilliseconds, !success);
+        else if (!success) Interlocked.Increment(ref row.Total.Failures);
+        if (commitMs >= 0) row.Commit.Add(commitMs, !committed);
+        if (metric.AllocationAvailable) Interlocked.Add(ref row.Allocated, metric.AllocatedBytes);
+        else Interlocked.Increment(ref row.MissingAllocation);
+        if (before >= 0 && after >= 0) Interlocked.Add(ref row.Wal, after - before);
+        else Interlocked.Increment(ref row.MissingWal);
+        if (!committed) return;
+        Interlocked.Add(ref row.Snapshot, snapshot);
+        if (rows >= 0) Interlocked.Add(ref row.Rows, rows);
+        else Interlocked.Increment(ref row.MissingRows);
+    }
+
+    internal int Reject(int status) { Interlocked.Increment(ref _client[1]); return status; }
+    internal int Drop() { Interlocked.Increment(ref _client[2]); return 204; }
+
+    // One fixed hash slot per source. A collision is counted as a drop, never stored as an identity.
+    internal int Receive(ReadOnlyMemory<byte> body, int sourceHash)
+    {
+        if (body.Length > L12PerformanceMetrics.ClientSampleMaxBytes) return Reject(413);
+        try
+        {
+            using var document = JsonDocument.Parse(body, new JsonDocumentOptions { MaxDepth = 4 });
+            var root = document.RootElement;
+            int version;
+            bool lossOnly;
+            try
+            {
+                if (!Valid(root, out version, out lossOnly)) return Reject(400);
+            }
+            // JsonDocument can defer property name decoding until enumeration.
+            catch (InvalidOperationException) { return Reject(400); }
+            ref var slot = ref _last[sourceHash & (_last.Length - 1)];
+            var now = Stopwatch.GetTimestamp();
+            var previous = Volatile.Read(ref slot);
+            if ((previous != 0 && now - previous < Stopwatch.Frequency * ClientSampleMinimumIntervalSeconds)
+                || Interlocked.CompareExchange(ref slot, now, previous) != previous) return Drop();
+            Interlocked.Increment(ref _client[0]);
+            if (version == 2) Interlocked.Add(ref _client[4], root.GetProperty("lost").GetInt32());
+            if (lossOnly) return 204;
+            if (version == 1) Interlocked.Increment(ref _client[3]);
+            else
+            {
+                var i = 0;
+                foreach (var stage in root.GetProperty("stages").EnumerateArray())
+                {
+                    var bins = _steps[i++].Bins;
+                    var j = 0;
+                    foreach (var n in stage.EnumerateArray()) Interlocked.Add(ref bins[j++], n.GetInt32());
+                }
+                i = 5;
+                foreach (var n in root.GetProperty("outcomes").EnumerateArray()) Interlocked.Add(ref _client[i++], n.GetInt32());
+                foreach (var n in root.GetProperty("visibility").EnumerateArray()) Interlocked.Add(ref _client[i++], n.GetInt32());
+                Interlocked.Add(ref _client[12], root.GetProperty("long").GetInt32());
+            }
+            Interlocked.Add(ref _client[13], root.GetProperty("msg").GetInt32());
+            Interlocked.Add(ref _client[14], (long)Math.Round(root.GetProperty("parse")[0].GetDouble() * 10));
+            Interlocked.Add(ref _client[15], (long)Math.Round(root.GetProperty("handler")[0].GetDouble() * 10));
+            Maximum(16, root.GetProperty("bytes").GetInt32());
+            if (version == 2) Maximum(17, (long)Math.Ceiling(root.GetProperty("frameMax").GetDouble()));
+            Maximum(18, (long)Math.Ceiling(root.GetProperty("ready").GetDouble()));
+            Maximum(19, (long)Math.Ceiling(root.GetProperty("parse")[1].GetDouble()));
+            Maximum(20, (long)Math.Ceiling(root.GetProperty("handler")[1].GetDouble()));
+            if (version == 1) Interlocked.Add(ref _client[21], root.GetProperty("pending")[0].GetInt32());
+            return 204;
+        }
+        catch (JsonException) { return Reject(400); }
+    }
+
+    private void Maximum(int key, long value)
+    {
+        long current;
+        while ((current = Volatile.Read(ref _client[key])) < value)
+            if (Interlocked.CompareExchange(ref _client[key], value, current) == current) return;
+    }
+
+    private static bool Valid(JsonElement root, out int version, out bool lossOnly)
+    {
+        version = 0;
+        lossOnly = false;
+        static bool Count(JsonElement x) => x.ValueKind == JsonValueKind.Number && x.TryGetInt32(out var n) && n is >= 0 and <= 1_000_000;
+        static bool Time(JsonElement x) => x.ValueKind == JsonValueKind.Number && x.TryGetDouble(out var n) && n is >= 0 and <= 2_147_483_647;
+        static bool ArrayOf(JsonElement a, int length, Func<JsonElement, bool> valid)
+            => a.ValueKind == JsonValueKind.Array && a.GetArrayLength() == length && a.EnumerateArray().All(valid);
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("v", out var v) || !Count(v)) return false;
+        version = v.GetInt32();
+        if (version is not (1 or 2)) return false;
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var p in root.EnumerateObject())
+        {
+            var x = p.Value;
+            var name = p.Name;
+            if (!names.Add(name)) return false;
+            var valid = name switch
+            {
+                "v" => true,
+                "msg" or "long" => Count(x),
+                "bytes" => x.ValueKind == JsonValueKind.Number && x.TryGetInt32(out var n) && n >= 0,
+                "frameMax" or "elapsed" or "ready" => Time(x),
+                "parse" or "handler" => ArrayOf(x, 2, Time),
+                "pending" => ArrayOf(x, 3, Time) && Count(x[0]),
+                "lost" => version == 2 && Count(x),
+                "outcomes" => version == 2 && ArrayOf(x, 5, Count),
+                "visibility" => version == 2 && ArrayOf(x, 2, Count),
+                "stages" => version == 2 && ArrayOf(x, 7, row => ArrayOf(row, 11, Count)),
+                _ => false,
+            };
+            if (!valid) return false;
+        }
+        lossOnly = version == 2 && names.Count == 2 && names.Contains("lost") && root.GetProperty("lost").GetInt32() > 0;
+        return lossOnly || names.Count == (version == 1 ? 10 : 14);
+    }
+
+    internal L12ExperienceView Snapshot()
+    {
+        string[] keys = ["received", "rejected", "dropped", "legacy", "reportedLost", .. Outcome,
+            "hidden", "resumed", "longFramesV2", "messages", "parseTenthsMs", "handlerTenthsMs",
+            "maxBytes", "maxFrameMsV2", "maxReadyMs", "maxParseMs", "maxHandlerMs", "legacyPending"];
+        var client = new Dictionary<string, long>();
+        for (var i = 0; i < keys.Length; i++) client.Add(keys[i], Volatile.Read(ref _client[i]));
+        var timings = new Dictionary<string, long[]>();
+        for (var i = 0; i < Steps.Length; i++) _steps[i].Copy(timings, "client." + Steps[i]);
+        foreach (var mode in Enum.GetValues<ExperienceMode>())
+            foreach (var stage in Enum.GetValues<ExperienceStage>())
+                _rooms[(int)mode * StageCount + (int)stage].Copy(timings, $"{mode}.{stage}");
+        var saves = new Dictionary<string, L12SaveTotals>();
+        foreach (var entry in Enum.GetValues<SaveEntry>())
+        {
+            var row = _saves[(int)entry];
+            if (row.Attempts == 0) continue;
+            saves[entry.ToString()] = new(row.Attempts, row.Total.Failures, row.Rows, row.Snapshot,
+                row.Allocated, row.Wal, row.MissingAllocation, row.MissingWal, row.MissingRows);
+            row.Total.Copy(timings, $"save.{entry}");
+            row.Commit.Copy(timings, $"commit.{entry}");
+        }
+        return new(_since, [.. Bounds], client, timings, saves);
+    }
+}

@@ -297,7 +297,7 @@ function armPendingActionNotice() {
   }, PENDING_ACTION_NOTICE_DELAY_MS)
 }
 
-function completePendingAction(responseRequestId?: unknown) {
+function completePendingAction(responseRequestId: unknown, received: number, result: 'accepted' | 'rejected' | 'timeout' = 'accepted') {
   if (!pendingActionEnvelope) return
   if (negotiatedRequestIds
     && String(responseRequestId || '') !== String(pendingActionEnvelope.requestId || '')) return
@@ -305,7 +305,7 @@ function completePendingAction(responseRequestId?: unknown) {
   pendingActionResentAttempt = -1
   l12State.pendingAction = false
   clearPendingActionNotice()
-  notePendingLockEnd()
+  notePendingLockEnd(result, received)
 }
 
 function cancelPendingAction() {
@@ -313,7 +313,7 @@ function cancelPendingAction() {
   pendingActionResentAttempt = -1
   l12State.pendingAction = false
   clearPendingActionNotice()
-  notePendingLockEnd()
+  notePendingLockEnd('cancelled')
 }
 
 function cloneDeltaContainer(value: any) {
@@ -978,7 +978,7 @@ export function connect(): Promise<void> {
           l12State.observerView = 'public'
           l12State.gmEnabled = false
           l12State.refereeControlsEnabled = false
-          completePendingAction(message.requestId)
+          completePendingAction(message.requestId, perfStartedAt)
         }
         syncGameReentry()
       }
@@ -1052,7 +1052,7 @@ export function connect(): Promise<void> {
       }
       else if (message.type === 'operationsBlocked') {
         l12State.notice = message.message || '当前运营规则不允许执行此操作'
-        completePendingAction(message.requestId)
+        completePendingAction(message.requestId, perfStartedAt, 'rejected')
       }
       else if (message.type === 'maintenanceWarning') {
         l12State.notice = message.message || '服务器即将维护，请尽快结束当前对局。'
@@ -1191,7 +1191,7 @@ export function connect(): Promise<void> {
             ? { ...projectedTutorial, accountId: l12State.accountId, sessionId: l12State.sessionId,
                 connectionGeneration: l12State.connectionGeneration, roomCode, matchId: incoming.matchId }
             : null
-          completePendingAction(message.requestId)
+          completePendingAction(message.requestId, perfStartedAt)
           l12State.rankedSettlement = message.rankedSettlement || null
           if (message.responsePreference) l12State.responsePreference = message.responsePreference as ResponsePreferenceState
           if (l12State.status === 'connecting') l12State.recoveryPhase = 'snapshot-received'
@@ -1300,7 +1300,7 @@ export function connect(): Promise<void> {
         settle()
       }
       else if (message.type === 'refereeActionReceipt') {
-        completePendingAction(message.requestId)
+        completePendingAction(message.requestId, perfStartedAt)
         l12State.notice = '上次裁判调整已保存'
       }
       else if (message.type === 'error' || message.type === 'actionRejected' || message.type === 'deckRejected'
@@ -1309,7 +1309,7 @@ export function connect(): Promise<void> {
         || message.type === 'sandboxForbidden'
         || message.type === 'tournamentRoomRejected' || message.type === 'tournamentResultPending') {
         if (!(l12State.spectating && message.message === '观战者不能执行对局操作')) l12State.notice = message.message
-        completePendingAction(message.requestId)
+        completePendingAction(message.requestId, perfStartedAt, message.type === 'tutorialRequestExpired' ? 'timeout' : 'rejected')
         l12State.leavingRoom = false
         syncGameReentry()
       }
@@ -1341,6 +1341,7 @@ export function connect(): Promise<void> {
         else if (event.code === 4002) l12State.connectionIssue = 'superseded'
         else if (l12State.connectionIssue === 'none') l12State.connectionIssue = 'websocket'
         l12State.recoveryPhase = event.code === 4002 ? 'superseded' : 'disconnected'
+        notePendingLockEnd('reconnect')
         if (!negotiatedRequestIds || [4001, 4002, 1008].includes(event.code)) cancelPendingAction()
         l12State.gmEnabled = false
         l12State.refereeControlsEnabled = false

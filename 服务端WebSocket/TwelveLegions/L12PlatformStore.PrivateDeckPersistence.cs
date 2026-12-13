@@ -87,11 +87,11 @@ public sealed partial class L12PlatformStore
     {
         if (!PrivateDeckObjectPersistenceEnabled || _adminTransactionDepth > 0)
         {
-            Save();
+            SaveFrom(SaveEntry.PrivateDeck);
             return;
         }
         PersistTransactionalData(true, (connection, transaction) =>
-            PersistPrivateDeckObject(connection, transaction, mutation), privateDeckObjectWrite: true);
+            PersistPrivateDeckObject(connection, transaction, mutation), privateDeckObjectWrite: true, SaveEntry.PrivateDeck);
     }
 
     private static void EnsurePrivateDeckIdentity(DeckRow deck)

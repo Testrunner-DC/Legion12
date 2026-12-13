@@ -67,7 +67,7 @@ public sealed partial class L12PlatformStore
             var errors = new Exception?[batch.Length];
             try
             {
-                ExecuteAdminTransaction(() =>
+                ExecuteAdminTransactionFor(SaveEntry.Logout, () =>
                 {
                     // Validate all admitted callers against the same staged
                     // authority before any revocation in this atomic batch.

@@ -5,7 +5,14 @@ using System.Buffers;
 namespace TwelveLegions.Server;
 
 internal sealed record L12QueuedPayload(byte[] FullPayload, bool IsGameState, bool ForceFullGameState,
-    bool IsPresenceSnapshot = false, bool ForceFullPresence = false);
+    bool IsPresenceSnapshot = false, bool ForceFullPresence = false)
+{
+    internal ExperienceMode Mode { get; init; }
+    internal long QueuedAt { get; init; }
+    // Single outbound consumer. A linked timeout may fire before the socket's own timer.
+    internal long SendStartedAt { get; set; }
+    internal bool SocketTimeout { get; set; }
+}
 internal sealed record L12PreparedWirePayload(byte[] Payload, Action Commit, bool IsDelta);
 
 /// <summary>

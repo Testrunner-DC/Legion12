@@ -507,7 +507,7 @@ public sealed partial class L12PlatformStore
                 $"operations:config:{normalizedSection}", currentRevision.ToString(),
                 (currentRevision + (changes.Count > 0 ? 1 : 0)).ToString(), string.Join(",", changes),
                 context with { DryRun = true, Outcome = "dry-run" });
-            Save(false);
+            SaveFrom(SaveEntry.Admin, false);
             return new L12OperationsSectionPreviewView(true, normalizedSection, currentRevision,
                 currentRevision + (changes.Count > 0 ? 1 : 0),
                 ToSectionPayload(candidate, normalizedSection), validatedFields, changes,
@@ -536,7 +536,7 @@ public sealed partial class L12PlatformStore
                     $"operations:config:{normalizedSection}", currentRevision.ToString(),
                     currentRevision.ToString(), normalizedReason,
                     context with { Outcome = "already-applied", Reason = normalizedReason });
-                Save(false);
+                SaveFrom(SaveEntry.Admin, false);
                 return new L12OperationsSectionOperationView(false,
                     ToSectionView(current, normalizedSection), null, changes);
             }
@@ -551,7 +551,7 @@ public sealed partial class L12PlatformStore
                 $"operations:config:{normalizedSection}", currentRevision.ToString(),
                 SectionRevision(next, normalizedSection).ToString(), normalizedReason,
                 context with { Outcome = "succeeded", Reason = normalizedReason });
-            Save();
+            SaveFrom(SaveEntry.Admin);
             return new L12OperationsSectionOperationView(true, ToSectionView(next, normalizedSection),
                 ToSectionView(history, normalizedSection), changes);
         }
@@ -589,7 +589,7 @@ public sealed partial class L12PlatformStore
                     $"operations:config:{normalizedSection}", currentRevision.ToString(),
                     currentRevision.ToString(), $"{normalizedReason}; target={target.Id}",
                     context with { Outcome = "already-applied", Reason = normalizedReason });
-                Save(false);
+                SaveFrom(SaveEntry.Admin, false);
                 return new L12OperationsSectionOperationView(false,
                     ToSectionView(current, normalizedSection), null, changes);
             }
@@ -606,7 +606,7 @@ public sealed partial class L12PlatformStore
                 SectionRevision(next, normalizedSection).ToString(),
                 $"{normalizedReason}; target={target.Id}",
                 context with { Outcome = "succeeded", Reason = normalizedReason });
-            Save();
+            SaveFrom(SaveEntry.Admin);
             return new L12OperationsSectionOperationView(true, ToSectionView(next, normalizedSection),
                 ToSectionView(history, normalizedSection), changes);
         }
@@ -630,7 +630,7 @@ public sealed partial class L12PlatformStore
             AddAdminAudit(actor, "operations", "config-preview", "operations:config",
                 current.Version.ToString(), (current.Version + 1).ToString(), string.Join(",", changes),
                 context with { DryRun = true, Outcome = "dry-run" });
-            Save(false);
+            SaveFrom(SaveEntry.Admin, false);
             return new L12OperationsConfigPreviewView(true, current.Version, current.Version + 1,
                 normalized, changes, warnings);
         }
@@ -661,7 +661,7 @@ public sealed partial class L12PlatformStore
             AddAdminAudit(actor, "operations", "config-apply", "operations:config",
                 current.Version.ToString(), next.Version.ToString(), normalizedReason,
                 context with { Outcome = "succeeded", Reason = normalizedReason });
-            Save();
+            SaveFrom(SaveEntry.Admin);
             return new L12OperationsConfigOperationView(true, ToView(next), ToView(history), changes);
         }
     }
@@ -696,7 +696,7 @@ public sealed partial class L12PlatformStore
             AddAdminAudit(actor, "operations", "config-rollback", "operations:config",
                 current.Version.ToString(), next.Version.ToString(), $"{normalizedReason}; target={target.Id}",
                 context with { Outcome = "succeeded", Reason = normalizedReason });
-            Save();
+            SaveFrom(SaveEntry.Admin);
             return new L12OperationsConfigOperationView(true, ToView(next), ToView(history), changes);
         }
     }
@@ -714,7 +714,7 @@ public sealed partial class L12PlatformStore
                 AddAdminAudit(actor, "operations", "server-start", "operations:server",
                     current.Version.ToString(), current.Version.ToString(), normalizedReason,
                     context with { Outcome = "already-applied", Reason = normalizedReason });
-                Save(false);
+                SaveFrom(SaveEntry.Admin, false);
                 return new L12ServerStartOperationView(false, true, ToView(current));
             }
             EnsureOperationsVersion(current, expectedVersion);
@@ -737,7 +737,7 @@ public sealed partial class L12PlatformStore
             AddAdminAudit(actor, "operations", "server-start", "operations:server",
                 current.Version.ToString(), next.Version.ToString(), normalizedReason,
                 context with { Outcome = "succeeded", Reason = normalizedReason });
-            Save();
+            SaveFrom(SaveEntry.Admin);
             return new L12ServerStartOperationView(true, false, ToView(next));
         }
     }
@@ -757,7 +757,7 @@ public sealed partial class L12PlatformStore
                 AddAdminAudit(actor, "operations", "immediate-maintenance-start", "operations:server",
                     current.Version.ToString(), current.Version.ToString(), normalizedReason,
                     context with { Outcome = "already-applied", Reason = normalizedReason });
-                Save(false);
+                SaveFrom(SaveEntry.Admin, false);
                 return new L12ImmediateMaintenanceOperationView(false, true, ToView(current));
             }
             EnsureOperationsVersion(current, expectedVersion);
@@ -776,7 +776,7 @@ public sealed partial class L12PlatformStore
             AddAdminAudit(actor, "operations", "immediate-maintenance-start", "operations:server",
                 current.Version.ToString(), next.Version.ToString(), normalizedReason,
                 context with { Outcome = "succeeded", Reason = normalizedReason });
-            Save();
+            SaveFrom(SaveEntry.Admin);
             return new L12ImmediateMaintenanceOperationView(true, false, ToView(next));
         }
     }
@@ -794,7 +794,7 @@ public sealed partial class L12PlatformStore
                 AddAdminAudit(actor, "operations", "immediate-maintenance-end", "operations:server",
                     current.Version.ToString(), current.Version.ToString(), normalizedReason,
                     context with { Outcome = "already-applied", Reason = normalizedReason });
-                Save(false);
+                SaveFrom(SaveEntry.Admin, false);
                 return new L12ImmediateMaintenanceOperationView(false, true, ToView(current));
             }
             EnsureOperationsVersion(current, expectedVersion);
@@ -812,7 +812,7 @@ public sealed partial class L12PlatformStore
             AddAdminAudit(actor, "operations", "immediate-maintenance-end", "operations:server",
                 current.Version.ToString(), next.Version.ToString(), normalizedReason,
                 context with { Outcome = "succeeded", Reason = normalizedReason });
-            Save();
+            SaveFrom(SaveEntry.Admin);
             return new L12ImmediateMaintenanceOperationView(true, false, ToView(next));
         }
     }
@@ -951,7 +951,7 @@ public sealed partial class L12PlatformStore
                 }
                 previousHistoryPayload = historyPayload;
             }
-            if (changed) Save();
+            if (changed) SaveFrom(SaveEntry.Maintenance);
         }
     }
 

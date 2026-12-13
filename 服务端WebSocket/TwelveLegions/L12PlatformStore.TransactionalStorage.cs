@@ -293,14 +293,15 @@ public sealed partial class L12PlatformStore
         return legacyData;
     }
 
-    private void PersistTransactionalData(bool businessChange)
-        => PersistTransactionalData(businessChange, null, privateDeckObjectWrite: false);
-
     private void PersistTransactionalData(bool businessChange,
         Action<SqliteConnection, SqliteTransaction>? objectWrite,
-        bool privateDeckObjectWrite)
+        bool privateDeckObjectWrite, SaveEntry entry)
     {
         var operationMetric = L12PlatformOperationMetrics.Begin();
+        var walBefore = L12ExperienceMetrics.WalSize(_databasePath);
+        long changes = -1, snapshotBytes = 0;
+        double commitMs = -1;
+        var committed = false;
         var operationSucceeded = false;
         _auditComparedRows = 0;
         _auditInsertedRows = 0;
@@ -333,6 +334,7 @@ public sealed partial class L12PlatformStore
             _data.Version++;
             if (businessChange) _data.BusinessVersion++;
             using var transaction = connection.BeginTransaction(deferred: false);
+            var initialChanges = L12ExperienceMetrics.Changes(connection);
             var validatedAudit = MergeIndependentAudit(connection, _data, transaction, prepareAppend: true);
             var completedFinalizationRevision = ReadLatestSeasonFinalizationRevision(connection, transaction);
             if (expectedRevision < completedFinalizationRevision)
@@ -362,6 +364,14 @@ public sealed partial class L12PlatformStore
             StorageFailureInjector?.Invoke("before-snapshot-write");
             var snapshot = PrepareCoreSnapshot(_data, connection, transaction);
             if (privateDeckObjectWrite) StorageFailureInjector?.Invoke("before-private-deck-snapshot");
+            // Reuse the size already computed by the serializer. Never walk the snapshot again.
+            snapshotBytes = snapshot.JsonValue switch
+            {
+                StreamedCoreSnapshot streamed => streamed.ByteLength,
+                byte[] bytes => bytes.Length,
+                string legacy => (long)legacy.Length * sizeof(char),
+                _ => 0,
+            };
             var snapshotChecksum = snapshot.Checksum;
             UpsertSnapshotCas(connection, transaction, snapshot, snapshotChecksum,
                 _data, expectedRevision, privateDeckObjectWrite);
@@ -376,11 +386,19 @@ public sealed partial class L12PlatformStore
             // the same-generation anchor alongside the committed read indexes.
             var broadcastReadAnchor = PrepareRankedBroadcastReadAnchor(_data, rollbackSnapshot, snapshotChecksum);
             StorageFailureInjector?.Invoke("after-rollback-serialize");
-            using (L12PlatformOperationMetrics.Measure(L12PlatformOperationPhase.SqliteCommit))
-                transaction.Commit();
+            var commitAt = System.Diagnostics.Stopwatch.GetTimestamp();
+            try
+            {
+                using (L12PlatformOperationMetrics.Measure(L12PlatformOperationPhase.SqliteCommit))
+                    transaction.Commit();
+                committed = true;
+            }
+            finally { commitMs = System.Diagnostics.Stopwatch.GetElapsedTime(commitAt).TotalMilliseconds; }
             _lastCommittedSnapshot = rollbackSnapshot;
             PublishCommittedSessionActivity(sessionActivity);
             _rankedBroadcastReadAnchor = broadcastReadAnchor;
+            var finalChanges = L12ExperienceMetrics.Changes(connection);
+            if (initialChanges >= 0 && finalChanges >= initialChanges) changes = finalChanges - initialChanges;
             _storageIssue = null;
         }
         catch (L12PrivateDeckMutationConflictException)
@@ -413,8 +431,11 @@ public sealed partial class L12PlatformStore
         {
             foreach (var accountId in chatAccountDeletions)
                 _pendingChatAccountDeletions.Remove(accountId);
-            L12PlatformOperationMetrics.RecordOperation(operationMetric.Stop(),
+            var sample = operationMetric.Stop();
+            L12PlatformOperationMetrics.RecordOperation(sample,
                 L12PlatformOperationKind.TransactionalSave, !operationSucceeded);
+            L12ExperienceMetrics.Saved(entry, sample, operationSucceeded, changes, snapshotBytes,
+                walBefore, L12ExperienceMetrics.WalSize(_databasePath), commitMs, committed);
         }
     }
 

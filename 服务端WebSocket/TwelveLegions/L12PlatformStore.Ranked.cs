@@ -425,7 +425,7 @@ public sealed partial class L12PlatformStore
                 });
                 changed = true;
             }
-            if (changed) Save();
+            if (changed) SaveFrom(SaveEntry.Ranked);
         }
     }
 
@@ -505,7 +505,7 @@ public sealed partial class L12PlatformStore
             SyncActiveSeasonDefinitionFromRuntime(actor);
             AddAdminAudit(actor, "operations", "ranked-config-apply", "ranked:config", null, null,
                 normalizedReason, context with { Reason = normalizedReason, Outcome = "succeeded" });
-            Save();
+            SaveFrom(SaveEntry.Ranked);
             return ToView(normalized);
         }
     }
@@ -544,7 +544,7 @@ public sealed partial class L12PlatformStore
                 row.WinStreak = row.LossStreak = row.HighestFloor = 0;
                 row.ReachedHighestTier = false;
                 row.SelectedMasterTitle = null;
-                Save();
+                SaveFrom(SaveEntry.Ranked);
             }
             return ProfileView(row);
         }
@@ -562,7 +562,7 @@ public sealed partial class L12PlatformStore
                 throw new ArgumentException("只能选择当前赛季已获得的最强主宰称号");
             row.SelectedMasterTitle = string.IsNullOrWhiteSpace(normalized) ? null : available
                 .First(item => item.Equals(normalized, StringComparison.OrdinalIgnoreCase));
-            Save();
+            SaveFrom(SaveEntry.Ranked);
             return ProfileView(row);
         }
     }
@@ -629,7 +629,7 @@ public sealed partial class L12PlatformStore
                 ?? throw new KeyNotFoundException("赛季总结不存在");
             if (row.SummarySeenAt is not null) return;
             row.SummarySeenAt = DateTimeOffset.UtcNow;
-            Save();
+            SaveFrom(SaveEntry.Ranked);
         }
     }
 
@@ -1203,7 +1203,7 @@ public sealed partial class L12PlatformStore
                 _data.RankedMasterRecordedMatchIds.Add(match.MatchId);
                 imported++;
             }
-            if (imported > 0) Save();
+            if (imported > 0) SaveFrom(SaveEntry.Ranked);
             return imported;
         }
     }
@@ -1246,7 +1246,7 @@ public sealed partial class L12PlatformStore
             {
                 _data.RankedBroadcastDeliveries.RemoveAll(row => row.BroadcastId == id);
                 AddAdminAudit(actor, "operations", "ranked-broadcast-delete", $"ranked:broadcast:{id}", null, null, null, context);
-                Save();
+                SaveFrom(SaveEntry.Ranked);
             }
             return removed;
         }
@@ -1288,7 +1288,7 @@ public sealed partial class L12PlatformStore
                     && ImportRankedMasterTitleFactLocked(new L12RankedMasterTitleMatchFact(
                         matchId, firstAccountId, secondAccountId, firstMasterId ?? string.Empty,
                         secondMasterId ?? string.Empty, winner, integrity.FinalRound, integrity.EndedAt,
-                        integrity.ConclusionKind, true))) Save();
+                        integrity.ConclusionKind, true))) SaveFrom(SaveEntry.Ranked);
                 return replay;
             }
 
@@ -1360,7 +1360,7 @@ public sealed partial class L12PlatformStore
                 _data.RankedBroadcasts.RemoveAll(row => removedIds.Contains(row.Id));
                 _data.RankedBroadcastDeliveries.RemoveAll(row => removedIds.Contains(row.BroadcastId));
             }
-            Save();
+            SaveFrom(SaveEntry.Ranked);
             return new(ToView(firstSettlement), ToView(secondSettlement), broadcasts.Select(ToView).ToArray());
         }
     }
@@ -1387,7 +1387,7 @@ public sealed partial class L12PlatformStore
                     || firstReplay.Before != firstReplay.After || secondReplay.Before != secondReplay.After)
                     throw new InvalidOperationException("排位平局重放参数与已结算结果冲突");
                 if (EnsureRankedIntegrityAuditLocked(matchId, firstAccountId, secondAccountId, null,
-                        firstMasterId, secondMasterId, integrity, seasonId)) Save(false);
+                        firstMasterId, secondMasterId, integrity, seasonId)) SaveFrom(SaveEntry.Ranked, false);
                 return new(ToView(firstReplay), ToView(secondReplay), []);
             }
             if (_data.RankedIntegrityAudits.Any(row => string.Equals(row.MatchId, matchId,
@@ -1431,7 +1431,7 @@ public sealed partial class L12PlatformStore
             _data.RankedSettlements.Add(secondSettlement);
             EnsureRankedIntegrityAuditLocked(matchId, firstAccountId, secondAccountId, null,
                 firstMasterId, secondMasterId, integrity, seasonId);
-            Save();
+            SaveFrom(SaveEntry.Ranked);
             return new(ToView(firstSettlement), ToView(secondSettlement), []);
         }
     }
@@ -1869,7 +1869,7 @@ public sealed partial class L12PlatformStore
                 $"competitiveStartAt={plan.CompetitiveStartAt:O};seven=0;placement=0;match-stats=0", normalizedReason,
                 context with { ExpectedVersion = expectedOperationsVersion, Reason = normalizedReason,
                     Outcome = "succeeded" });
-            Save();
+            SaveFrom(SaveEntry.Ranked);
             return RankedSeasonResetRepairView(marker, false);
         }
     }

@@ -116,7 +116,7 @@ function receiver(l12State) {
     }
     const before = l12State.game
     baseline = run(`let lastGameStateEnvelope = baseline; ${receiveBranch}; return lastGameStateEnvelope`, {
-      message: structuredClone(message), l12State, baseline, wireWasPlainGameState: true,
+      message: structuredClone(message), l12State, baseline, wireWasPlainGameState: true, perfStartedAt: performance.now(),
       chatResource: { retireOpponent() {} }, gameStateCardFrameRecovery: { recordPublishedPlainFrame() {} },
       tutorialProjection: () => null, completePendingAction() {}, clearSnapshotRecovery() {},
       clearMatchmakingRecovery() {}, syncGameReentry() {},
