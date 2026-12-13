@@ -310,5 +310,14 @@ await test('F06 metric groups share one query and new dates invalidate a late re
     assert.equal(f.state.latest, undefined)
   } finally { f.unmount() }
 })
+await test('sample drawer keeps an empty main deck distinct from an unavailable count', async () => {
+  const f = mount('site/AdminSampleSwitch.vue')
+  try {
+    assert.equal(f.state.mainCountLabel(43), '43 张主牌')
+    assert.equal(f.state.mainCountLabel(0), '缺少主牌')
+    for (const value of [null, undefined, -1, 0.5]) assert.equal(f.state.mainCountLabel(value), '主牌数量不可用')
+  } finally { f.unmount() }
+})
+
 for (const result of cases) console.log(`${result.passed ? 'PASS' : 'FAIL'} ${result.name}${result.error ? `: ${result.error}` : ''}`)
 assert.equal(cases.filter(result => !result.passed).length, 0, `${cases.length} real analytics component cases`)

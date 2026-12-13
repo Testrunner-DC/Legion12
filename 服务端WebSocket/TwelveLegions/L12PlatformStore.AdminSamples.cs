@@ -34,12 +34,37 @@ public sealed partial class L12PlatformStore
     internal object SampleDecks()
     {
         lock (_gate)
+        {
+            // Save compacts the card lists. Count copies from the committed body,
+            // checking each reference even when another deck shares its hash.
+            var counts = new Dictionary<string, long>(StringComparer.Ordinal);
+            long? MainCount(DeckRow deck)
+            {
+                try
+                {
+                    RequireDeckPayload(_data, deck.PayloadHash, deck.MasterId);
+                    if (!counts.TryGetValue(deck.PayloadHash, out var count))
+                    {
+                        var payload = ReadReferencedDeckPayload(_data, deck.PayloadHash);
+                        count = CountRecoveryCards(ReadRecoveryCardCounts(payload.MainJson));
+                        counts.Add(deck.PayloadHash, count);
+                    }
+                    return count;
+                }
+                catch (InvalidDataException)
+                {
+                    // Zero is reserved for a verified empty main deck.
+                    return null;
+                }
+            }
+
             return _data.Decks.Select(deck => new
             {
-                deck.Name, deck.MasterId, count = deck.CardIds.Count,
+                deck.Name, deck.MasterId, count = MainCount(deck),
                 owner = _data.Accounts.Single(a => a.Id == deck.AccountId).Username,
                 published = _data.PublishedDecks.Any(d => d.OwnerId == deck.AccountId && d.Name == deck.Name)
             }).ToArray();
+        }
     }
 
     private void SeedAdminSamples(L12Catalog catalog, DateTimeOffset at)

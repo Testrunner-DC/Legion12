@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "20261214-admin-sample-counts",
+  "date": "2026-12-14",
+  "audience": "internal",
+  "reason": "仅修正隔离测试服后台验收样本的主牌计数与异常行提示，不改动真实牌库。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.AdminSamples.cs",
+    "opcgpro-vue/src/l12/site/AdminSampleSwitch.vue"
+  ]
+}

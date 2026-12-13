@@ -4,7 +4,7 @@ import { adminSample, hasPermission, platformRequest } from '@/l12/platform'
 import AdminDrawer from './AdminDrawer.vue'
 
 type Info = { revision: string; until: string; card: string; cardName: string; master: string; lowMaster: string; canReset: boolean; season: string }
-type Deck = { name: string; owner: string; count: number; published: boolean }
+type Deck = { name: string; owner: string; count?: number | null; published: boolean }
 const info = toRef(adminSample, 'info')
 let disposed = false
 onBeforeUnmount(() => { disposed = true })
@@ -38,6 +38,10 @@ async function load(reset = false) {
     dialog.value = false
   } catch (e) { error.value = e instanceof Error ? e.message : '样本不可用' }
   finally { busy.value = false }
+}
+function mainCountLabel(count: Deck['count']) {
+  if (count == null || !Number.isSafeInteger(count) || count < 0) return '主牌数量不可用'
+  return count === 0 ? '缺少主牌' : count + ' 张主牌'
 }
 async function showDecks() {
   if (decks.value.length || busy.value) return
@@ -73,7 +77,7 @@ async function showDecks() {
         <p>最近 8 场赛事提供引擎生成的准备阶段和裁定结束录像。其余仅含统计摘要。合成数据只用于验收。</p>
         <details v-if="hasPermission('admin.accounts.read')" @toggle="($event.target as HTMLDetailsElement).open && showDecks()">
           <summary>查看 24 套构筑</summary>
-          <p v-for="deck in decks" :key="deck.name">{{ deck.owner }} · {{ deck.name }} · {{ deck.published ? '公开' : '私密' }} · {{ deck.count ? deck.count + ' 张主牌' : '缺少主牌' }}</p>
+          <p v-for="deck in decks" :key="deck.name">{{ deck.owner }} · {{ deck.name }} · <span class="deck-count">{{ deck.published ? '公开' : '私密' }} · {{ mainCountLabel(deck.count) }}</span></p>
         </details>
         <h3>恢复样本</h3>
         <p>允许演练改名审核。重置会丢弃测试服所有验收人员对样本的操作，恢复 6 条待审核申请。真实测试数据不变。</p>
@@ -96,6 +100,7 @@ async function showDecks() {
 .sample-switch [role=alert],.sample-details [role=alert]{color:#ffb69b;overflow-wrap:anywhere}
 .sample-details{font-size:15px;color:#dce6ef;line-height:1.7;overflow-wrap:anywhere}
 .sample-details h3{font-size:16px;margin-block:18px 6px;color:#f5d18e}
+.sample-details .deck-count{white-space:nowrap}
 .sample-details ul{padding-inline-start:20px}
 .sample-details summary{cursor:pointer;padding:10px 0;color:#a9e3dc}
 @media(max-width:720px){.sample-switch{width:100%;order:3}.sample-switch button{min-height:44px;padding:6px 9px}}

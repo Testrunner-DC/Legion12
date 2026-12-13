@@ -15,6 +15,54 @@ public sealed class AdminSampleTests(ITestOutputHelper log)
     private static L12Catalog Catalog() =>
         L12Catalog.Load(Path.Combine(AppContext.BaseDirectory, "TwelveLegions", "Data"));
 
+    private static void AssertSampleDecks(JsonElement decks, L12Catalog catalog)
+    {
+        Assert.Equal(24, decks.GetArrayLength());
+        var byName = decks.EnumerateArray().ToDictionary(row => row.GetProperty("name").GetString()!);
+        for (var i = 0; i < 24; i++)
+        {
+            var template = catalog.DeckAt(i % 6);
+            var row = byName[$"[验收] {template.Name} · {i + 1:00}"];
+            Assert.Equal(template.MasterId, row.GetProperty("masterId").GetString());
+            Assert.Equal(i < 12, row.GetProperty("published").GetBoolean());
+            Assert.Equal(i == 23 ? 0 : template.CardIds.Count, row.GetProperty("count").GetInt32());
+        }
+    }
+
+    [Fact]
+    public async Task SampleDeckCountsDistinguishInvalidReferencesFromAnEmptyMainDeck()
+    {
+        var catalog = Catalog();
+        await using var data = await AdminSampleData.CreateAsync(catalog, new DateOnly(2026, 12, 12));
+        var store = data.Platform;
+        var expansions = new List<string>();
+        store.DeckPayloadExpansionObserver = expansions.Add;
+        JsonElement Read() => JsonSerializer.SerializeToElement(store.SampleDecks(), JsonSerializerOptions.Web);
+        AssertSampleDecks(Read(), catalog);
+
+        // Inject faults only into this disposable generation. Deck 07 shares 01's
+        // payload and must still be counted when 01 references a different master.
+        var state = typeof(L12PlatformStore).GetProperty("_data",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(store)!;
+        var rows = ((System.Collections.IEnumerable)state.GetType().GetProperty("Decks")!.GetValue(state)!).Cast<object>().ToArray();
+        var hash = rows[0].GetType().GetProperty("PayloadHash")!;
+        hash.SetValue(rows[0], hash.GetValue(rows[1]));
+        hash.SetValue(rows[2], "missing-reference");
+        // The same master with an empty body still cannot satisfy the full
+        // body's hash. Reject the substituted body without affecting row 24.
+        var bodies = (System.Collections.IDictionary)state.GetType().GetProperty("DeckPayloads")!.GetValue(state)!;
+        bodies[hash.GetValue(rows[5])!] = bodies[hash.GetValue(rows[23])!];
+        var result = Read().EnumerateArray().ToDictionary(row => row.GetProperty("name").GetString()!);
+        JsonElement Count(int i) => result[$"[验收] {catalog.DeckAt(i % 6).Name} · {i + 1:00}"].GetProperty("count");
+        Assert.Equal(JsonValueKind.Null, Count(0).ValueKind);
+        Assert.Equal(JsonValueKind.Null, Count(2).ValueKind);
+        Assert.Equal(catalog.DeckAt(1).CardIds.Count, Count(1).GetInt32());
+        Assert.Equal(catalog.DeckAt(0).CardIds.Count, Count(6).GetInt32());
+        Assert.Equal(JsonValueKind.Null, Count(5).ValueKind);
+        Assert.Equal(0, Count(23).GetInt32());
+        Assert.Empty(expansions);
+    }
+
     [Fact]
     public async Task FixedAnswersUseActualQueryAndReplayPaths()
     {
@@ -120,7 +168,10 @@ public sealed class AdminSampleTests(ITestOutputHelper log)
             Assert.Equal(35, cards.GetProperty("summary").GetProperty("gihSamples").GetInt32());
             Assert.Equal(0, (await client.GetFromJsonAsync<JsonElement>("/api/admin/matches")).GetProperty("total").GetInt32());
             Assert.Equal(320, (await client.GetFromJsonAsync<JsonElement>(Sample("matches"))).GetProperty("total").GetInt32());
-            foreach (var path in new[] { "accounts/query", "bugs/query", "articles", "sample-decks",
+            async Task CheckDecksAsync() =>
+                AssertSampleDecks(await client.GetFromJsonAsync<JsonElement>(Sample("sample-decks")), catalog);
+            await CheckDecksAsync();
+            foreach (var path in new[] { "accounts/query", "bugs/query", "articles",
                 "audit", "seasons", "alternate-art-grants/search", "match-governance/draw-requests" })
                 Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(Sample(path))).StatusCode);
             var summary = await client.GetFromJsonAsync<JsonElement>(Sample("workbench/summary"));
@@ -140,6 +191,7 @@ public sealed class AdminSampleTests(ITestOutputHelper log)
             Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
             var pending = Sample("username-change-requests") + "&status=pending";
             Assert.Equal(5, (await client.GetFromJsonAsync<JsonElement>(pending)).GetArrayLength());
+            await CheckDecksAsync();
             Assert.Empty(store.UsernameChangeRequests("pending"));
             Assert.Null(store.Account("sample-player-01"));
             const string reset = "/api/admin/sample-reset";
@@ -151,6 +203,7 @@ public sealed class AdminSampleTests(ITestOutputHelper log)
             revision = (await restored.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("revision").GetString();
             Assert.Equal(6, (await client.GetFromJsonAsync<JsonElement>(Sample("username-change-requests")
                 + "&status=pending")).GetArrayLength());
+            await CheckDecksAsync();
             Assert.Equal(2, store.Accounts().Count);
         }
         finally
