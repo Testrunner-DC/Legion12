@@ -42,7 +42,7 @@ const [viewportCss, viewportTs, battleLayout, mobileDialogLayout, app, archive, 
   read('src/style.css'),
 ])
 const board = `${boardComponent}\n${boardMobileStyle}`
-const adminModule = await read('src/l12/site/AdminAccountsPage.vue') + await read('src/l12/site/AdminBugsPage.vue') + await read('src/l12/site/AdminEffectsPage.vue')
+const adminModule = await read('src/l12/site/AdminAccountsPage.vue') + await read('src/l12/site/AdminAccountAccess.vue') + await read('src/l12/site/AdminBugsPage.vue') + await read('src/l12/site/AdminEffectsPage.vue')
 const matchRecords = await read('src/l12/MatchRecords.vue')
 const deckEditor = await read('src/l12/L12DeckEditor.vue')
 const mobileDeferredCardImage = await read('src/l12/MobileDeferredCardImage.vue')

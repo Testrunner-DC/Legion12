@@ -103,6 +103,7 @@ async function fixture({ permitted = true, active = false, readFails = false, fa
     './useAdminRiskAction': { useAdminRiskAction: () => risk },
     './AdminRiskActionDialog.vue': { __esModule: true, default: { render: () => null } },
     // Audit and reputation are covered by their own mounted-component regressions.
+    './AdminAccountAccess.vue': { __esModule: true, default: { render: () => null } },
     './AdminAuditPage.vue': { __esModule: true, default: { render: () => null } },
     './TournamentReputationPanel.vue': { __esModule: true, default: { render: () => null } },
   }).default

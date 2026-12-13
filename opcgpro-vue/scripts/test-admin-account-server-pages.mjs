@@ -59,7 +59,7 @@ async function fixture() {
     resetAccountPassword: async (...args) => { mutationCalls.push({ kind: 'reset', args }); return resetGate.promise },
     deleteAccount: async (...args) => { mutationCalls.push({ kind: 'delete', args }); return { removedPrivateRecords: 0, revokedSessions: 1 } },
   }
-  const component = compile(accountSource, { '@/l12/platform': { adminApi, hasPermission: () => true, platformState }, './AdminDrawer.vue': { default: {} }, './AdminListBar.vue': { default: {}, localTime: value => value }, './PagedCollection.vue': { default: {} }, './AdminRiskActionDialog.vue': { default: {} }, './useAdminRiskAction': { useAdminRiskAction: () => ({ riskAction, riskBusy, riskError, requestRiskAction: action => { riskCalls.push(action); riskAction.value = action }, cancelRiskAction: () => { riskAction.value = null }, confirmRiskAction() {} }) } }, {
+  const component = compile(accountSource, { '@/l12/platform': { adminApi, hasPermission: () => true, platformState }, './AdminAccountAccess.vue': { default: {} }, './AdminDrawer.vue': { default: {} }, './AdminListBar.vue': { default: {}, localTime: value => value }, './PagedCollection.vue': { default: {} }, './AdminRiskActionDialog.vue': { default: {} }, './useAdminRiskAction': { useAdminRiskAction: () => ({ riskAction, riskBusy, riskError, requestRiskAction: action => { riskCalls.push(action); riskAction.value = action }, cancelRiskAction: () => { riskAction.value = null }, confirmRiskAction() {} }) } }, {
     setTimeout: callback => { const id = ++timerId; timers.set(id, callback); return id }, clearTimeout: id => timers.delete(id),
     navigator: { clipboard: { writeText: () => clipboardGate.promise } },
   })
@@ -177,7 +177,10 @@ await test('risk reasons/CAS/protected controls preserved and late password resp
   const f = await fixture()
   try {
     assert.match(accountSource, /account.username === 'Admin' \|\| account.id === platformState.account\?\.id/)
-    for (const permission of ['admin.accounts.roles.write', 'admin.accounts.status.write', 'admin.sessions.revoke']) assert.ok(accountSource.includes(permission))
+    const access = fs.readFileSync(new URL('../src/l12/site/AdminAccountAccess.vue', import.meta.url), 'utf8')
+    assert.match(accountSource, /<AdminAccountAccess /)
+    for (const permission of ['admin.accounts.roles.write', 'admin.accounts.status.write']) assert.ok(access.includes(permission))
+    assert.ok(accountSource.includes('admin.sessions.revoke'))
     f.state.resetPassword(row(7)); assert.equal(f.riskCalls.length, 0, 'reason required')
     f.state.reasons['synthetic-7'] = 'synthetic reason'; f.state.resetPassword(row(7)); const pending = f.riskCalls[0].run()
     assert.deepEqual(f.mutationCalls[0].args, ['synthetic-7', 'synthetic reason', 7])

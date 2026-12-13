@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { createServer } from 'vite'
+import { playerFixtures, checkPlayerQueues } from './admin-player-queue-fixtures.mjs'
 
 const root = path.resolve(import.meta.dirname, '..')
 const output = process.env.L12_QA_OUT
@@ -13,6 +14,8 @@ import { createApp, h, nextTick } from 'vue'
 import { createRouter, createWebHistory, RouterView } from 'vue-router'
 import Shell from '/src/l12/site/AdminPage.vue'
 import accounts from '/src/l12/site/AdminAccountsPage.vue'
+import detail from '/src/l12/site/AdminAccountDetailPage.vue'
+import renames from '/src/l12/site/AdminUsernameChangeRequestsPanel.vue'
 import commands from '/src/l12/site/AdminCommandsPage.vue'
 import audit from '/src/l12/site/AdminAuditPage.vue'
 import integrity from '/src/l12/site/AdminRankedIntegrityPanel.vue'
@@ -22,7 +25,7 @@ import { adminApi, authState, platformState } from '/src/l12/platform.ts'
 import { l12State } from '/src/l12/net.ts'
 import { adminSections } from '/src/l12/site/adminSections.ts'
 import '/src/style.css'
-const permissions = [...new Set([...adminSections.flatMap(s => s.permissions), 'admin.accounts.status.write', 'admin.accounts.roles.write','admin.bugs.write','admin.match-governance.write'])]
+const permissions = [...new Set([...adminSections.flatMap(s => s.permissions), 'admin.accounts.status.write', 'admin.accounts.roles.write', 'admin.sessions.read', 'admin.sessions.revoke','admin.bugs.write','admin.match-governance.write'])]
 const actor = { id: 'admin-01', role: 'admin', permissions, permissionVersion: 1 }
 platformState.account = { ...actor }
 platformState.token = 'local-fixture'
@@ -30,9 +33,10 @@ authState.initialized = authState.verified = true
 l12State.endpoint = 'wss://admin.invalid/ws'
 const requests = []
 const blank = { render: () => h('p','选择任务') }
-const panels={accounts,commands,audit,integrity,bugs,'match-governance':governance}
+const panels={'username-requests':renames,accounts,commands,audit,integrity,bugs,'match-governance':governance}
 const children=adminSections.map(s=>({path:s.path==='/admin'?'':s.path.slice(7),component:panels[s.id]||blank,meta:{adminSection:s.id}}))
-for(const path of ['users/accounts/:accountId','users/bugs/:bugId','matches/archive/:matchId']) children.push({path,component:blank})
+children.push({path:'users/accounts/:accountId',component:detail,meta:{adminSection:'accounts'}})
+for(const path of ['users/bugs/:bugId','matches/archive/:matchId']) children.push({path,component:blank})
 const router = createRouter({history:createWebHistory(),routes:[{path:'/admin',component:Shell,children},{path:'/me',component:blank}]})
 const date='2026-12-12T00:10:00Z'
 const many=(n,fn)=>Array.from({length:n},(_,i)=>fn(i+1))
@@ -41,7 +45,8 @@ function result(kind,q,fn) {
   const total=q.search==='empty'?0:21
   return {...q,total,platformVersion:3,items:many(Math.min(10,total-(q.page-1)*10),i=>fn(i+(q.page-1)*10))}
 }
-adminApi.accountsPage=async q=>({...result('accounts',q,i=>({id:'player-'+i,username:i===11?'LongName'.repeat(18):'用户 '+i,disabled:i===3,
+${playerFixtures}
+adminApi.accountsPage=async q=>({...result('accounts',q,i=>({deleted:q.deleted,id:'player-'+i,username:i===11?'LongName'.repeat(18):'用户 '+i,disabled:i===3,
   role:'player',permissions:[],permissionVersion:1,tournamentEligibilityStatus:'approved'})),activeCount:21,deletedCount:0})
 const cmd=i=>({id:'operation-'+i,requestedAt:date,actorName:'合成操作者',type:'account.status',status:'executed',risk:'high'})
 adminApi.commandsPage=async q=>result('commands',q,cmd)
@@ -169,8 +174,9 @@ try {
   }
   await go('/admin/users/accounts')
   await layout('accounts','.account-row')
-  const first=btn('管理 用户 1')
-  await sample('columns',()=>click('隐藏权限数'),()=>click('显示权限数'))
+  const first=btn('查看 用户 1 player-1')
+  assert.doesNotMatch(await page.locator('.account-row').first().innerText(),/已具备|权限/)
+  await sample('columns',async()=>{await click('显示资质和权限数');assert.match(await page.locator('.account-row').first().innerText(),/已具备/)},()=>click('隐藏资质和权限数'))
   await sample('account',()=>first.click(),esc)
   assert.equal(await count('accounts'),1)
   await first.click()
@@ -199,9 +205,9 @@ try {
   await click('放弃更改')
   assert.ok(await focus(first))
   await click('下一页')
-  await btn('管理 用户 12').waitFor()
+  await btn('查看 用户 12 player-12').waitFor()
   await responsive('long-name')
-  await btn('管理 用户 20').click()
+  await btn('查看 用户 20 player-20').click()
   assert.ok(await btn('下一条').isDisabled())
   await esc()
   await page.locator('.accounts-page input[type=search]').fill('empty')
@@ -210,6 +216,7 @@ try {
   await click('搜索 · empty ×')
   await first.waitFor()
   assert.equal(await count('accounts'),4)
+  await checkPlayerQueues({page,go,wait,btn,click,open,esc,focus,layout,responsive,screenshot,count,calls,sample})
   await go('/admin/system/commands')
   await layout('commands','.commands-page .row')
   assert.equal(await count('command'),0)
@@ -307,5 +314,5 @@ try {
   console.log(JSON.stringify(result))
   fs.writeFileSync(path.join(output,'drawer-results.json'),JSON.stringify(result))
   for(const [name,values] of Object.entries(memory))assert.ok(values[2]<=256*1024,name+' retained bytes')
-  for(const name of ['accounts','audit','commands','governance','integrity'])assert.ok(heights[name]>=10,name+' first screen '+heights[name])
+  for(const name of ['accounts','renames','audit','commands','governance','integrity'])assert.ok(heights[name]>=10,name+' first screen '+heights[name])
 } finally {await browser?.close();await server.close()}

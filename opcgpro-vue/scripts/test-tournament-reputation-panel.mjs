@@ -94,7 +94,26 @@ async function test(name, fn) { try { await fn(); results.push({ name, passed: t
 
 await test('actual My overview mounts one private self consumer within existing three-read budget', async () => { const e = environment(); const f = e.mount('ProfilePage.vue'); try { await flush(); assert.equal(e.entries.length, 1); assert.equal(e.entries[0].mode, 'self'); assert.equal(e.profileReads.length + e.entries.length, 3); e.route.query.section = 'security'; await flush(); assert.equal(e.entries[0].active, false) } finally { f.close() } })
 await test('actual authenticated tournament overview mounts only self consumer', async () => { const e = environment(); e.route.fullPath = '/battle/tournaments/A'; const f = e.mount('TournamentAccountDetail.vue'); try { await flush(); assert.equal(e.entries.length, 1); assert.equal(e.entries[0].mode, 'self'); assert.equal(e.entries[0].target, undefined) } finally { f.close() } })
-await test('actual account management mounts matching global-admin target only', async () => { const e = environment(); e.route.fullPath = '/admin/accounts/target'; const f = e.mount('AdminAccountDetailPage.vue'); try { await flush(); assert.equal(e.entries.length, 1); assert.equal(e.entries[0].mode, 'admin'); assert.equal(e.entries[0].target, 'target'); e.platformState.account.permissions = []; await flush(); e.route.params.accountId = 'other'; await flush(); assert.equal(e.entries.length, 1) } finally { f.close() } })
+await test('actual account management opens reputation only on demand for matching global admin', async () => {
+  const e = environment()
+  e.route.fullPath = '/admin/users/accounts/target'
+  const f = e.mount('AdminAccountDetailPage.vue')
+  try {
+    await flush()
+    assert.equal(e.entries.length, 0)
+    e.route.query.tab = 'reputation'
+    await flush()
+    assert.equal(e.entries.length, 1)
+    assert.equal(e.entries[0].mode, 'admin')
+    assert.equal(e.entries[0].target, 'target')
+    e.platformState.account.permissions = []
+    await flush()
+    assert.equal(e.entries[0].active, false)
+    e.route.params.accountId = 'other'
+    await flush()
+    assert.equal(e.entries.length, 1)
+  } finally { f.close() }
+})
 
 if (!process.env.L12_REPUTATION_UI_ENTRY_BASELINE && existsSync(new URL('TournamentReputationPanel.vue', rootUrl))) {
   await test('admin existing-fact revoke requires reason, server preview and explicit risk confirmation', async () => {

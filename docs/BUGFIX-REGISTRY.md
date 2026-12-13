@@ -1,5 +1,27 @@
 # Legion12 Bug 修复记录
 
+## ADMIN-20261213-E02｜玩家账号列表与对象隔离
+
+- 状态：已批准，实施待验收，未部署。无用户原始 matchId。
+- 现象：账号表格并列多个高风险操作，切换对象可能读到上个账号的会话，返回后难以定位原行。
+- 根因：操作控件和列表争用空间，异步回写没有完整核对账号、权限和请求次序，列表离开后丢失位置。
+- 同型扫描：核对主表、已删除记录、账号详情、信誉、身份权限、排位限制、设备撤销和操作者切换。
+- 改动：AdminAccountsPage、AdminAccountDetailPage 共用 AdminAccountAccess 管理表单。AdminPage 仅在当前分区保留列表定位，详情校验请求次序、权限和目标。区分读取失败与空记录，删除记录按需查看。
+- 回归：check-admin-lists-drawers、admin-player-queue-fixtures、check-admin-safety-contracts、test-admin-account-server-pages、test-account-ranked-restriction、test-tournament-reputation-panel。
+- 验证：B 级。逆序会话、同名异号、撤权、焦点恢复与设备撤销目标通过。专项 13、10、17 项及双环境构建通过。gzip +2,426 B，同等操作新增业务持久量 0 B。
+- 回滚：按 1cb91c3a 回退账号页、详情及分区定位，撤去共享表单，不改权限、会话、审计和账号记录。
+
+## ADMIN-20261213-E03｜改名审核状态、等待时间和处理抽屉
+
+- 状态：已批准，实施待验收，未部署。无用户原始 matchId。
+- 现象：只读人员可能把待审看成已驳回，理由、操作和历史挤占主表。
+- 根因：显示分支混用申请状态与操作者权限，编辑区分散在每一行。
+- 同型扫描：核对待审和全部队列、已批准与已驳回记录、撤权、冲突、异常时间、处理后排序与分页边界。
+- 改动：AdminUsernameChangeRequestsPanel 按申请状态显示，保留原名与申请名、等候时间及查看入口。抽屉核对目标、权限及驳回说明，处理冲突后保留说明。每页渲染 10 条，接口未改。
+- 回归：check-admin-lists-drawers、admin-player-queue-fixtures、check-mobile-responsive-layouts、check-admin-safety-contracts。
+- 验证：B 级。只读待审、驳回必填、双击一次提交、409 后重试、撤权、时间异常、四宽度与双环境构建通过。gzip +1,709 B，同等操作新增业务持久量 0 B。K01-U1 两项旧失败不变。
+- 回滚：按 1cb91c3a 回退改名组件与相应测试，无需改变申请记录、审批权限和接口。
+
 ## ADMIN-20261213-D04｜后台首屏状态和样本可读性
 
 - 状态：已批准，实施待验收，未部署。无用户原始 matchId。

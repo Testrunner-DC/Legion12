@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, provide, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { authState, canAccessAdmin, hasPermission, platformState, refreshCurrentAccount } from '@/l12/platform'
 import { adminDomains, visibleAdminSections } from './adminSections'
@@ -40,6 +40,12 @@ function escapeNavigation() {
 }
 watch([() => route.fullPath, () => current.value?.domain, () => platformState.account?.id,
   () => platformState.account?.permissionVersion], resetNavigation, { immediate: true })
+// Keep only return coordinates, never an account record or a search term in the URL.
+const position: { saved?: { id: string; page: number; search: string; extra: boolean } } = {}
+provide('account-list-position', position)
+watch([() => current.value?.id === 'accounts', () => platformState.account?.id,
+  () => platformState.token, () => platformState.account?.permissionVersion, () => platformState.account?.permissions?.join()],
+() => { delete position.saved }, { flush: 'sync' })
 const notice = ref('')
 const cachedAdminSections = ['AdminCardAnalyticsPage']
 watch([() => route.fullPath, () => platformState.account?.id, () => platformState.account?.permissionVersion], () => { notice.value = '' })
