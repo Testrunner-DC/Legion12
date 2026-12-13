@@ -25,6 +25,13 @@ internal sealed class L12OutboundConnection : IAsyncDisposable
         internal bool ReplaceableGameState { get; }
         internal TaskCompletionSource? Delivered { get; }
         internal L12SyntheticTransportSample? Diagnostic { get; }
+
+        internal void Discarded()
+        {
+            Diagnostic?.Discarded();
+            if (Payload is L12QueuedPayload pending)
+                L12ExperienceMetrics.Elapsed(pending.Mode, ExperienceStage.Queue, pending.QueuedAt, failed: true);
+        }
     }
 
     private readonly object _gate = new();
@@ -112,7 +119,7 @@ internal sealed class L12OutboundConnection : IAsyncDisposable
                 foreach (var queued in _queue)
                 {
                     queued.Delivered?.TrySetCanceled();
-                    queued.Diagnostic?.Discarded();
+                    queued.Discarded();
                 }
                 _queue.Clear();
                 DiscardQueuedChatLocked();
@@ -149,7 +156,7 @@ internal sealed class L12OutboundConnection : IAsyncDisposable
             if (message.ReplaceableGameState && _replaceableTail is not null)
             {
                 _replaceableTail.Value.Delivered?.TrySetCanceled();
-                _replaceableTail.Value.Diagnostic?.Discarded();
+                _replaceableTail.Value.Discarded();
                 _replaceableTail.Value = message;
                 Interlocked.Increment(ref _mergedCount);
                 message.Diagnostic?.OutboundEnqueued(Stopwatch.GetTimestamp(), _queue.Count);
@@ -180,7 +187,7 @@ internal sealed class L12OutboundConnection : IAsyncDisposable
                 }
                 if (ReferenceEquals(_replaceableTail, discardable)) _replaceableTail = null;
                 discardable.Value.Delivered?.TrySetCanceled();
-                discardable.Value.Diagnostic?.Discarded();
+                discardable.Value.Discarded();
                 _queue.Remove(discardable);
                 Interlocked.Increment(ref _droppedCount);
                 reusedQueueSlot = true;
@@ -214,7 +221,7 @@ internal sealed class L12OutboundConnection : IAsyncDisposable
                 foreach (var message in _queue)
                 {
                     message.Delivered?.TrySetCanceled();
-                    message.Diagnostic?.Discarded();
+                    message.Discarded();
                 }
                 _queue.Clear();
                 DiscardQueuedChatLocked();
@@ -281,11 +288,13 @@ internal sealed class L12OutboundConnection : IAsyncDisposable
                 continue;
             }
             if (message is null) continue;
+            CancellationToken sendToken = default;
             message.Diagnostic?.OutboundDequeued(Stopwatch.GetTimestamp(), remainingDepth);
             try
             {
                 using var sendTimeout = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
                 if (_sendTimeout is { } timeout) sendTimeout.CancelAfter(timeout);
+                sendToken = sendTimeout.Token;
                 if (_timedSender is null)
                     await _sender(message.Payload, sendTimeout.Token);
                 else
@@ -294,6 +303,9 @@ internal sealed class L12OutboundConnection : IAsyncDisposable
             }
             catch (Exception error)
             {
+                if (message.Payload is L12QueuedPayload { SendStartedAt: > 0 } failed)
+                    L12ExperienceMetrics.Elapsed(failed.Mode, ExperienceStage.Send, failed.SendStartedAt,
+                        failed: true, timeout: failed.SocketTimeout || (sendToken.IsCancellationRequested && !_stop.IsCancellationRequested));
                 message.Delivered?.TrySetException(error);
                 message.Diagnostic?.SendFault();
                 lock (_gate)
@@ -303,7 +315,7 @@ internal sealed class L12OutboundConnection : IAsyncDisposable
                     foreach (var queued in _queue)
                     {
                         queued.Delivered?.TrySetException(error);
-                        queued.Diagnostic?.Discarded();
+                        queued.Discarded();
                     }
                     _queue.Clear();
                     DiscardQueuedChatLocked();
@@ -615,7 +627,7 @@ internal sealed class L12OutboundConnection : IAsyncDisposable
                 foreach (var queued in _queue)
                 {
                     queued.Delivered?.TrySetException(error);
-                    queued.Diagnostic?.Discarded();
+                    queued.Discarded();
                 }
                 _queue.Clear();
                 DiscardQueuedChatLocked();

@@ -74,7 +74,7 @@ public sealed partial class L12PlatformStore
             changed.Add(working.Id);
             if (CreateKeyNotice(current, working, action) is { } notice) notices.Add(notice);
         }
-        Save();
+        SaveFrom(SaveEntry.Maintenance);
         return new(changed.Count, changed, notices);
     }
 

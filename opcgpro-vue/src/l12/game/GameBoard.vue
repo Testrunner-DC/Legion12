@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { observeBoardBusy } from '../perf/clientPerf'
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
 import MobileBattleDock from './MobileBattleDock.vue'
 import BattleDockPortal from './BattleDockPortal.vue'
@@ -429,6 +430,12 @@ const synchronizingAuthoritySnapshot = computed(() => !props.replayPlaybackSpeed
 const unavailableRecoveryPhases = ['disconnected', 'snapshot-mismatch', 'opening-websocket', 'authenticating']
 const boardInteractionSuspended = computed(() => !props.replayPlaybackSpeed
   && unavailableRecoveryPhases.includes(l12State.recoveryPhase))
+let stopObserving: (() => void) | undefined
+watch(() => !props.readOnly && !props.replayPlaybackSpeed, active => {
+  stopObserving?.()
+  stopObserving = active ? observeBoardBusy(() => freeActionBusy.value || boardInteractionSuspended.value) : undefined
+}, { immediate: true })
+onBeforeUnmount(() => stopObserving?.())
 let presentationBoundaryMatchId = props.game.matchId
 let presentationBoundaryRevision = props.game.revision
 watch(() => [props.game.matchId, props.game.revision, synchronizingAuthoritySnapshot.value,

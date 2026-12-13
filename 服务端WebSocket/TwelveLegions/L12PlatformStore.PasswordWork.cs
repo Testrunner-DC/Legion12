@@ -47,7 +47,7 @@ public sealed partial class L12PlatformStore
     {
         PruneLoginThrottles(DateTimeOffset.UtcNow);
         AddAuthenticationAudit(null, normalizedUsername, "rate-limited", context, "denied");
-        Save(false);
+        SaveFrom(SaveEntry.LoginDenied, false);
         return new(false, "登录尝试过多，请稍后重试", null, null, "login_rate_limited", retryAfter);
     }
 }

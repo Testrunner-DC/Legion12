@@ -2138,11 +2138,12 @@ contracts.push(
     '牌库编辑器必须把已拥有异画与原画平行展示，以同一规则卡编号共享数量上限并保存逐副本卡图'],
 )
 
-// 方案 §7 客户端埋点：采样率、会话上限、单条体积、上报方式与服务端「只打日志不落库」必须可查。
+// 方案 §7 客户端埋点：采样率、会话上限、单条体积、上报方式与服务端「纯内存不落库」必须可查。
 const clientPerfModule = read('../src/l12/perf/clientPerf.ts')
 const clientPerfNet = read('../src/l12/net.ts')
 const clientPerfMain = read('../src/main.ts')
 const clientPerfServer = read('../../服务端WebSocket/TwelveLegions/L12WebSocketServer.cs')
+const experience = read('../../服务端WebSocket/TwelveLegions/L12ExperienceMetrics.cs')
 const clientPerfServerMetrics = read('../../服务端WebSocket/TwelveLegions/L12PerformanceMetrics.cs')
 contracts.push(
   [clientPerfModule.includes('CLIENT_PERF_SAMPLE_DENOMINATOR = 10')
@@ -2157,7 +2158,10 @@ contracts.push(
     && clientPerfNet.includes('noteClientMessageParsed(performance.now() - parseStartedAt)')
     && clientPerfNet.includes('queueMicrotask(() => noteClientMessageHandled(perfStartedAt, encodedMessage.length))')
     && clientPerfNet.includes('function armPendingActionNotice() {\n  notePendingLockStart()')
-    && clientPerfNet.includes('clearPendingActionNotice()\n  notePendingLockEnd()')
+    && clientPerfNet.includes('clearPendingActionNotice()\n  notePendingLockEnd(result, received)')
+    && clientPerfNet.includes("notePendingLockEnd('cancelled')")
+    && clientPerfNet.includes("notePendingLockEnd('reconnect')")
+    && clientPerfNet.includes("completePendingAction(message.requestId, perfStartedAt, 'rejected')")
     && clientPerfMain.includes('initClientPerf()')
     && clientPerfMain.includes('markClientReady()'),
     '消息解析、处理总耗时与首屏里程碑必须挂到真实的 socket 消息与启动路径上，不能只存在于模块里'],
@@ -2165,8 +2169,11 @@ contracts.push(
     && clientPerfServer.includes('L12PerformanceMetrics.ClientSampleMaxBytes')
     && clientPerfServer.includes('Environment.GetEnvironmentVariable("L12_CLIENT_PERF_LOG") == "0"')
     && clientPerfServerMetrics.includes('internal const int ClientSampleMaxBytes = 512')
-    && clientPerfServerMetrics.includes('ClientSampleMinimumIntervalSeconds = 10')
-    && clientPerfServerMetrics.includes('[L12性能] 客户端样本=1')
+    && experience.includes('ClientSampleMinimumIntervalSeconds = 10')
+    && experience.includes('Interlocked.CompareExchange(ref slot, now, previous)')
+    && clientPerfServer.includes('metrics.Receive(buffer.AsMemory(0, read), source?.GetHashCode()')
+    && clientPerfServer.includes('L12ExperienceMetrics.Current.Snapshot()')
+    && !clientPerfServerMetrics.includes('performance.client')
     && !clientPerfServer.slice(clientPerfServer.indexOf('_app.MapPost("/api/perf/client"'),
       clientPerfServer.indexOf('_app.MapGet("/api/matches"')).includes('_platform'),
     '客户端样本入口必须保留 512 字节上限、10 秒来源节流、可关开关，并且不得触碰平台存储（否则等于把主因喂得更大）'],

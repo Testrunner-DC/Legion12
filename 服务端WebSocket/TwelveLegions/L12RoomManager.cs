@@ -9,7 +9,10 @@ public sealed record OutgoingMessage(Guid SessionId, object Payload, bool Replac
     bool ForceFullPresence = false,
     // Authoritative bytes materialized while the room gate still fences the state this payload
     // projects. Null means the frame has not been encoded yet and the sender must encode it.
-    byte[]? PreparedWire = null);
+    byte[]? PreparedWire = null)
+{
+    internal ExperienceMode Mode { get; init; }
+}
 
 public sealed record L12OnlinePresence(
     string AccountId,
@@ -1097,7 +1100,9 @@ public sealed partial class L12RoomManager
         if (!_sessions.TryGetValue(sessionId, out var session)
             || session.RoomCode is null
             || !_rooms.TryGetValue(session.RoomCode, out var room)) return [];
+        var gateStart = Stopwatch.GetTimestamp();
         await room.Gate.WaitAsync();
+        L12ExperienceMetrics.Elapsed(ExperienceMode.Recovery, ExperienceStage.Gate, gateStart);
         try
         {
             if (room.Tutorial is not null && room.Closed)
@@ -1139,7 +1144,9 @@ public sealed partial class L12RoomManager
         if (!_sessions.TryGetValue(sessionId, out var session)) return Error(sessionId, "会话不存在");
         if (session.RoomCode is null || !_rooms.TryGetValue(session.RoomCode, out var room))
             return [RecoveryComplete(session, recovered, null)];
+        var gateStart = Stopwatch.GetTimestamp();
         await room.Gate.WaitAsync();
+        L12ExperienceMetrics.Elapsed(ExperienceMode.Recovery, ExperienceStage.Gate, gateStart);
         try
         {
             if (room.Tutorial is not null && room.Closed)
@@ -1483,13 +1490,17 @@ public sealed partial class L12RoomManager
             }
             // 观战者/裁判中途加入要立刻纳入本桌频道受众（P4 切片③），否则要等下一次房间变更。
             RefreshOpponentChatScopeLocked(room);
-            return [RoomStateForViewer(room, session), new OutgoingMessage(sessionId, new
+            var roomState = RoomStateForViewer(room, session);
+            var started = Stopwatch.GetTimestamp();
+            var snapshot = L12KernelProjection.ForSpectator(
+                SpectatorProjection(ProjectionGame(room), session.SpectatorPerspective));
+            L12ExperienceMetrics.Elapsed(ExperienceMode.Spectator, ExperienceStage.Spectator, started);
+            return [roomState, new OutgoingMessage(sessionId, new
             {
                 type = "gameState",
                 spectating = true,
-                state = L12KernelProjection.ForSpectator(
-                    SpectatorProjection(ProjectionGame(room), session.SpectatorPerspective)),
-            }, IsGameState: true, ForceFullGameState: true)];
+                state = snapshot,
+            }, IsGameState: true, ForceFullGameState: true) { Mode = ExperienceMode.Spectator }];
             }
             finally { room.Gate.Release(); }
         }
@@ -1925,7 +1936,9 @@ public sealed partial class L12RoomManager
         if (!TryGetMembership(sessionId, out var session, out var room, out var error))
             return Error(sessionId, error, requestId: requestId);
         transportDiagnostic?.GateWaitStarted(Stopwatch.GetTimestamp());
+        var gateStart = Stopwatch.GetTimestamp();
         await room.Gate.WaitAsync();
+        L12ExperienceMetrics.Elapsed(ModeOf(room), ExperienceStage.Gate, gateStart);
         transportDiagnostic?.GateAcquired(Stopwatch.GetTimestamp());
         using var recorderObservation = L12SyntheticRecorderObservation.Begin(
             transportDiagnostic?.RecorderObserver);
@@ -2112,7 +2125,9 @@ public sealed partial class L12RoomManager
             return Error(sessionId, error, requestId: requestId);
         if (!CanControlSandbox(room, session))
             return Error(sessionId, "GM 指令只允许由单人测试沙盒的创建者执行", "actionRejected", requestId);
+        var gateStart = Stopwatch.GetTimestamp();
         await room.Gate.WaitAsync();
+        L12ExperienceMetrics.Elapsed(ExperienceMode.Sandbox, ExperienceStage.Gate, gateStart);
         try
         {
             if (!CanControlSandbox(room, session))
@@ -2196,7 +2211,9 @@ public sealed partial class L12RoomManager
         if (actingPlayerIndex is < 0 or > 1)
             return Error(sessionId, "沙盒代行玩家无效", "actionRejected", requestId);
 
+        var gateStart = Stopwatch.GetTimestamp();
         await room.Gate.WaitAsync();
+        L12ExperienceMetrics.Elapsed(ExperienceMode.Sandbox, ExperienceStage.Gate, gateStart);
         try
         {
             if (!CanControlSandbox(room, session))
@@ -2547,6 +2564,11 @@ public sealed partial class L12RoomManager
         return names;
     }
 
+    private static ExperienceMode ModeOf(Room room)
+        => room.TournamentId is not null ? ExperienceMode.Tournament
+            : room.IsTraining ? ExperienceMode.Sandbox
+            : room.Options.MatchModeId == "ranked" ? ExperienceMode.Ranked : ExperienceMode.Ordinary;
+
     private IReadOnlyList<OutgoingMessage> BroadcastGame(Room room, bool forceCritical = false,
         Guid? requestSessionId = null, string? requestId = null, Guid? forceFullSessionId = null,
         bool allowCriticalDelta = false)
@@ -2563,15 +2585,25 @@ public sealed partial class L12RoomManager
             spectatorViews.Add(new { accountId = spectator.AccountId, name = spectator.Name });
         }
         var rankedClock = RankedClockView(room);
+        var mode = !L12ExperienceMetrics.Enabled ? ExperienceMode.None
+            : forceFullSessionId.HasValue ? ExperienceMode.Recovery
+            : room.Game!.State.Phase == L12Phase.GameOver ? ExperienceMode.Terminal : ModeOf(room);
+        var permissionStart = Stopwatch.GetTimestamp();
         var platformView = GamePlatformView(room);
+        L12ExperienceMetrics.Elapsed(mode, ExperienceStage.Permission, permissionStart);
         var playerBadges = platformView?.Badges ?? [];
         var state = room.Game!.State;
         var replaceable = !forceCritical && state.Phase != L12Phase.GameOver;
         var messages = room.Sessions.Select(id =>
         {
             var viewer = _sessions[id];
+            var accessStart = Stopwatch.GetTimestamp();
+            var reveal = CanControlSandbox(room, viewer);
+            L12ExperienceMetrics.Elapsed(mode, ExperienceStage.Permission, accessStart);
+            var projectionStart = Stopwatch.GetTimestamp();
             var snapshot = L12KernelProjection.ForPlayer(ProjectionGame(room), _sessions[id].PlayerIndex!.Value,
-                revealAllForGm: CanControlSandbox(room, viewer));
+                revealAllForGm: reveal);
+            L12ExperienceMetrics.Elapsed(mode, ExperienceStage.Player, projectionStart);
             var matchGovernance = MatchGovernanceForClient(room, viewer, platformView);
             var immediateInteraction = SnapshotRequiresCriticalDelivery(snapshot)
                                        || matchGovernance.DrawRequest?.ViewerCanRespond == true;
@@ -2601,7 +2633,7 @@ public sealed partial class L12RoomManager
                 // state must not be merged/dropped, but its receiver can reconstruct a delta
                 // from its own last successfully sent baseline. Recovery is reliable for the
                 // whole room, but only its requester has an explicit full-snapshot boundary.
-                ForceFullGameState: RequiresFull(id));
+                ForceFullGameState: RequiresFull(id)) { Mode = mode };
         })
             .Concat(SpectatorMessages()).ToArray();
         L12PerformanceMetrics.Duration("snapshot.build", snapshotStartedAt);
@@ -2676,12 +2708,17 @@ public sealed partial class L12RoomManager
                     });
                     continue;
                 }
+                var projectionStart = Stopwatch.GetTimestamp();
                 var payload = id == requestSessionId && requestId is not null
                     ? BuildSpectatorPayload(referee, controls, spectator.SpectatorPerspective, requestId)
                     : SpectatorPayload(referee, controls, spectator.SpectatorPerspective);
+                L12ExperienceMetrics.Elapsed(mode, ExperienceStage.Spectator, projectionStart);
                 yield return new OutgoingMessage(id, payload, replaceable,
                     IsGameState: true, ForceFullGameState: RequiresFull(id)
-                        || room.TournamentId is not null && room.TournamentMatchId is not null);
+                        || room.TournamentId is not null && room.TournamentMatchId is not null)
+                {
+                    Mode = L12ExperienceMetrics.Enabled ? ExperienceMode.Spectator : ExperienceMode.None,
+                };
             }
         }
     }
@@ -2701,6 +2738,7 @@ public sealed partial class L12RoomManager
             {
                 var serializationStartedAt = L12PerformanceMetrics.Start();
                 wire = L12SnapshotJson.SerializeToUtf8Bytes(message.Payload);
+                L12ExperienceMetrics.Elapsed(message.Mode, ExperienceStage.Encode, serializationStartedAt);
                 L12PerformanceMetrics.Duration("websocket.serialize", serializationStartedAt);
                 encoded[message.Payload] = wire;
                 L12PerformanceMetrics.Bytes("websocket.full-payload", wire.Length);

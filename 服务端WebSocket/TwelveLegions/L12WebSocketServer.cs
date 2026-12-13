@@ -285,12 +285,14 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             request.HttpContext.Response.Headers.CacheControl = "no-store";
             return Results.Ok(policy);
         });
-        // 方案 §7：客户端聚合样本的唯一入口。只校验形状并打印一条 [L12性能] 日志，
-        // 不读平台存储、不写审计、不改快照，因此不会把主因（平台保存）喂得更大。
+        // 有界数字汇总，不保留地址、请求体或玩家标识。读取仅在授权运行状态中提供。
         _app.MapPost("/api/perf/client", async (HttpRequest request) =>
         {
-            if (Environment.GetEnvironmentVariable("L12_CLIENT_PERF_LOG") == "0") return Results.NoContent();
-            if (request.ContentLength is > L12PerformanceMetrics.ClientSampleMaxBytes) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+            var metrics = L12ExperienceMetrics.Current;
+            if (!L12ExperienceMetrics.Enabled || Environment.GetEnvironmentVariable("L12_CLIENT_PERF_LOG") == "0")
+                return Results.StatusCode(metrics.Drop());
+            if (request.ContentLength is > L12PerformanceMetrics.ClientSampleMaxBytes)
+                return Results.StatusCode(metrics.Reject(413));
             var buffer = new byte[L12PerformanceMetrics.ClientSampleMaxBytes + 1];
             var read = 0;
             while (read < buffer.Length)
@@ -299,24 +301,8 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 if (chunk == 0) break;
                 read += chunk;
             }
-            if (read == 0 || read > L12PerformanceMetrics.ClientSampleMaxBytes) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
-            string body;
-            try { body = Encoding.UTF8.GetString(buffer, 0, read); }
-            catch { return Results.BadRequest(); }
-            try
-            {
-                using var document = JsonDocument.Parse(body);
-                if (document.RootElement.ValueKind != JsonValueKind.Object) return Results.BadRequest();
-                foreach (var property in document.RootElement.EnumerateObject())
-                {
-                    if (property.Name is not ("v" or "msg" or "parse" or "handler" or "bytes" or "long" or "frameMax" or "pending" or "ready" or "elapsed"))
-                        return Results.BadRequest();
-                }
-            }
-            catch { return Results.BadRequest(); }
-            var source = L12TrustedClientAddress.Resolve(request.HttpContext)?.ToString() ?? "unknown";
-            L12PerformanceMetrics.ClientSample("<client>", body, read);
-            return Results.NoContent();
+            var source = L12TrustedClientAddress.Resolve(request.HttpContext);
+            return Results.StatusCode(metrics.Receive(buffer.AsMemory(0, read), source?.GetHashCode() ?? 0));
         });
         _app.MapGet("/api/matches", async (HttpRequest request, int? limit) =>
         {
@@ -3297,7 +3283,10 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 rooms.ActiveGameCount, releases,
                 new L12RuntimeDependencyView("cdn", false, "unavailable",
                     "no-authoritative-source", observedAt),
-                _httpPerformance.Snapshot());
+                _httpPerformance.Snapshot())
+            {
+                Experience = L12ExperienceMetrics.Enabled ? L12ExperienceMetrics.Current.Snapshot() : null,
+            };
             return Results.Ok(status);
         });
         _app.MapGet("/api/admin/accounts/{accountId}/sessions", (HttpRequest request, string accountId) =>
@@ -5242,6 +5231,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 {
                     var serializationStartedAt = L12PerformanceMetrics.Start();
                     bytes = SerializeForWire(message);
+                    L12ExperienceMetrics.Elapsed(message.Mode, ExperienceStage.Encode, serializationStartedAt);
                     var serializationCompletedAt = messageDiagnostic is null ? 0 : Stopwatch.GetTimestamp();
                     L12PerformanceMetrics.Duration("websocket.serialize", serializationStartedAt);
                     messageDiagnostic?.Serialization(serializationStartedAt, serializationCompletedAt);
@@ -5250,12 +5240,17 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 serializedByPayload[message.Payload] = bytes;
             }
             var queued = new L12QueuedPayload(bytes, message.IsGameState, message.ForceFullGameState,
-                message.IsPresenceSnapshot, message.ForceFullPresence);
+                message.IsPresenceSnapshot, message.ForceFullPresence)
+            {
+                Mode = message.Mode,
+                QueuedAt = message.Mode == ExperienceMode.None ? 0 : Stopwatch.GetTimestamp(),
+            };
             if (outbound.TryEnqueue(queued, message.ReplaceableGameState, messageDiagnostic))
             {
                 L12PerformanceMetrics.Value("websocket.queue-depth", outbound.QueuedCount);
                 continue;
             }
+            L12ExperienceMetrics.Elapsed(queued.Mode, ExperienceStage.Queue, queued.QueuedAt, failed: true);
             if (message.ReplaceableGameState) continue;
             // 队列中全是不可丢关键消息时，隔离此慢连接，绝不反压房间动作链。
             if (_sockets.TryGetValue(message.SessionId, out var slowSocket)) slowSocket.Abort();
@@ -5324,16 +5319,20 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         L12SyntheticTransportSample? transportDiagnostic,
         CancellationToken cancellationToken)
     {
+        var queued = (L12QueuedPayload)payload;
+        L12ExperienceMetrics.Elapsed(queued.Mode, ExperienceStage.Queue, queued.QueuedAt,
+            failed: socket.State != WebSocketState.Open);
         if (socket.State != WebSocketState.Open)
         {
             transportDiagnostic?.SendFault();
             return;
         }
-        var prepareStartedAt = transportDiagnostic is null ? 0 : Stopwatch.GetTimestamp();
-        var queued = (L12QueuedPayload)payload;
+        var prepareStartedAt = transportDiagnostic is null && queued.Mode == ExperienceMode.None
+            ? 0 : Stopwatch.GetTimestamp();
         var prepared = queued.IsPresenceSnapshot
             ? presenceSnapshotCodec.Prepare(queued)
             : snapshotCodec.Prepare(queued);
+        L12ExperienceMetrics.Elapsed(queued.Mode, ExperienceStage.Prepare, prepareStartedAt);
         transportDiagnostic?.Prepared(prepareStartedAt, Stopwatch.GetTimestamp(), prepared.Payload.Length,
             prepared.IsDelta);
         L12PerformanceMetrics.Bytes(prepared.IsDelta
@@ -5341,7 +5340,18 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(SocketSendTimeout);
         var sendStartedAt = L12PerformanceMetrics.Start();
-        await StartPreparedTextSend(socket, prepared.Payload.AsMemory(), timeout.Token);
+        queued.SendStartedAt = sendStartedAt;
+        try
+        {
+            await StartPreparedTextSend(socket, prepared.Payload.AsMemory(), timeout.Token);
+        }
+        catch
+        {
+            queued.SocketTimeout = timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested;
+            throw;
+        }
+        L12ExperienceMetrics.Elapsed(queued.Mode, ExperienceStage.Send, sendStartedAt);
+        queued.SendStartedAt = 0;
         var sendCompletedAt = transportDiagnostic is null ? 0 : Stopwatch.GetTimestamp();
         L12PerformanceMetrics.Duration("websocket.send", sendStartedAt);
         transportDiagnostic?.Sent(sendStartedAt, sendCompletedAt);

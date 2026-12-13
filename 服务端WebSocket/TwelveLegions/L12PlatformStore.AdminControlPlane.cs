@@ -128,6 +128,9 @@ public sealed partial class L12PlatformStore
     private bool _adminTransactionBusinessChanged;
 
     internal T ExecuteAdminTransaction<T>(Func<T> action)
+        => ExecuteAdminTransactionFor(SaveEntry.Admin, action);
+
+    private T ExecuteAdminTransactionFor<T>(SaveEntry entry, Func<T> action)
     {
         var operationMetric = L12PlatformOperationMetrics.Begin();
         var waitMetric = default(L12PlatformMetricMeasurement);
@@ -211,7 +214,7 @@ public sealed partial class L12PlatformStore
                         var preparedRevocations = PreparePendingSessionRevocations();
                         if (_adminTransactionSaveRequested)
                         {
-                            PersistData(_adminTransactionBusinessChanged);
+                            PersistData(_adminTransactionBusinessChanged, entry);
                             committedRevocations = preparedRevocations;
                         }
                     }
@@ -346,7 +349,7 @@ public sealed partial class L12PlatformStore
                 UpdatedAt = DateTimeOffset.UtcNow,
             };
             _data.AdminCommands.Add(row);
-            Save(false);
+            SaveFrom(SaveEntry.Admin, false);
             return Stored(row);
         }
     }
@@ -371,7 +374,7 @@ public sealed partial class L12PlatformStore
             row.FailureReason = failureReason;
             row.ResourceVersion = Version + (_adminTransactionBusinessChanged ? 1 : 0);
             row.UpdatedAt = DateTimeOffset.UtcNow;
-            Save(false);
+            SaveFrom(SaveEntry.Admin, false);
             return Stored(row);
         }
     }
@@ -388,7 +391,7 @@ public sealed partial class L12PlatformStore
                 RequesterName = requester.Username,
                 RequestedAt = DateTimeOffset.UtcNow,
             });
-            Save(false);
+            SaveFrom(SaveEntry.Admin, false);
         }
     }
 
@@ -404,7 +407,7 @@ public sealed partial class L12PlatformStore
             row.Decision = status;
             row.Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
             row.ReviewedAt = DateTimeOffset.UtcNow;
-            Save(false);
+            SaveFrom(SaveEntry.Admin, false);
         }
     }
 
@@ -422,7 +425,7 @@ public sealed partial class L12PlatformStore
                     Outcome = outcome,
                     Reason = reason,
                 });
-            Save(false);
+            SaveFrom(SaveEntry.Admin, false);
         }
     }
 
@@ -513,7 +516,7 @@ public sealed partial class L12PlatformStore
             _data.ContentBatches.Add(batch);
             AddAdminAudit(actor, "content", "publish-batch", batch.Id, null,
                 string.Join(',', batch.Items.Select(item => item.Key)), null, context);
-            Save();
+            SaveFrom(SaveEntry.Admin);
             return ToView(batch);
         }
     }
@@ -606,7 +609,7 @@ public sealed partial class L12PlatformStore
             _data.ContentBatches.Add(batch);
             AddAdminAudit(actor, "content", "rollback-batch", batch.Id, source.Id,
                 string.Join(',', batch.Items.Select(item => item.Key)), null, context);
-            Save();
+            SaveFrom(SaveEntry.Admin);
             return ToView(batch);
         }
     }

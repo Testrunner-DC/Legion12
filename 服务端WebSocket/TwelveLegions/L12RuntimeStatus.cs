@@ -45,7 +45,10 @@ public sealed record L12RuntimeStatusView(
     int ActiveGameCount,
     IReadOnlyList<L12ReleaseEnvironmentView> ReleaseEnvironments,
     L12RuntimeDependencyView Cdn,
-    L12HttpPerformanceView HttpPerformance);
+    L12HttpPerformanceView HttpPerformance)
+{
+    public L12ExperienceView? Experience { get; init; }
+}
 
 public sealed record L12AdminWorkbenchItemView(
     string Id,

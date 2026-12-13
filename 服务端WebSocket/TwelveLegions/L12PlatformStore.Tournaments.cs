@@ -816,7 +816,7 @@ public sealed partial class L12PlatformStore
             }
             _data.Tournaments.Add(row);
             AddAdminAudit(actor, "tournament", "create", row.Id, null, row.Code, row.Name, context);
-            Save();
+            SaveFrom(SaveEntry.Tournament);
             return ToView(row, actor);
         }
     }
@@ -858,7 +858,7 @@ public sealed partial class L12PlatformStore
             foreach (var row in added)
                 AddAdminAudit(actor, "tournament", "import-legacy", row.Id, row.LegacySourceId, row.Code,
                     "localStorage legacy import", context);
-            if (added.Length > 0) Save();
+            if (added.Length > 0) SaveFrom(SaveEntry.Tournament);
             return new L12TournamentLegacyImportView(previewHash, true, prepared.Select(row => ToView(_data.Tournaments.FirstOrDefault(existing =>
                 existing.LegacySourceId == row.LegacySourceId && existing.OrganizerAccountId == actor.Id) ?? row,
                 actor)).ToArray());
@@ -1654,7 +1654,7 @@ public sealed partial class L12PlatformStore
                     "对局在工作人员裁决后结束；保留裁决赛果并绑定对局记录"));
                 tournament.Version++;
                 tournament.UpdatedAt = DateTimeOffset.UtcNow;
-                Save();
+                SaveFrom(SaveEntry.Tournament);
                 return ToView(tournament, ToView(AccountById(tournament.OrganizerAccountId)!));
             }
             if (match.Status != "running")
@@ -1669,7 +1669,7 @@ public sealed partial class L12PlatformStore
             FinalizeRoundIfComplete(tournament, round);
             tournament.Version++;
             tournament.UpdatedAt = DateTimeOffset.UtcNow;
-            Save();
+            SaveFrom(SaveEntry.Tournament);
             return ToView(tournament, ToView(AccountById(tournament.OrganizerAccountId)!));
         }
     }
@@ -1789,7 +1789,7 @@ public sealed partial class L12PlatformStore
         _data.Tournaments[index] = working;
         AddAdminAudit(actor, "tournament", action, target, (working.Version - 1).ToString(),
             working.Version.ToString(), context.Reason, context);
-        Save();
+        SaveFrom(SaveEntry.Tournament);
         return ToView(working, actor) with { KeyNotice = CreateKeyNotice(row, working, action) };
     }
 

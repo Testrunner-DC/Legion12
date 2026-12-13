@@ -634,7 +634,7 @@ public sealed partial class L12PlatformStore
             _data.Accounts.Add(row);
             SeedOfficialDecks(row.Id);
             var token = IssueToken(row.Id);
-            Save();
+            SaveFrom(SaveEntry.Registration);
             return (true, "注册成功", ToView(row), token);
         }
     }
@@ -701,7 +701,7 @@ public sealed partial class L12PlatformStore
                     retryAfter > 0 ? "locked" : row?.Deleted == true ? "account-deleted"
                         : row?.Disabled == true ? "account-disabled" : "invalid-credentials",
                     context, "denied");
-                Save(false);
+                SaveFrom(SaveEntry.LoginDenied, false);
                 return retryAfter > 0
                     ? new(false, "登录尝试过多，请稍后重试", null, null,
                         "login_rate_limited", retryAfter)
@@ -711,7 +711,7 @@ public sealed partial class L12PlatformStore
             ClearLoginFailures(throttleKeys);
             var token = IssueToken(row.Id);
             AddAuthenticationAudit(ToView(row), normalizedUsername, "authenticated", context, "succeeded");
-            Save();
+            SaveFrom(SaveEntry.Login);
             return new(true, "登录成功", ToView(row), token, "ok", 0);
         }
     }
@@ -921,7 +921,7 @@ public sealed partial class L12PlatformStore
             // Legacy clients omit this field. Their full preference PUT must not
             // erase a size selected by a newer client on the same account.
             if (value.FontSize is not null) row.FontSize = NormalizeFontSize(value.FontSize);
-            Save();
+            SaveFrom(SaveEntry.Settings);
             return new L12AudioPreferencesView(row.MusicEnabled, row.MusicVolume, row.SfxEnabled, row.SfxVolume,
                 row.CardSize, row.Animation, row.MobileLayout, NormalizeFontSize(row.FontSize));
         }
@@ -954,7 +954,7 @@ public sealed partial class L12PlatformStore
             }
             row.ResponseMode = mode;
             row.ResponseModeOperationId = operationId;
-            Save();
+            SaveFrom(SaveEntry.Settings);
             return row.ResponseMode;
         }
     }
@@ -989,7 +989,7 @@ public sealed partial class L12PlatformStore
             var relation = FindFriendRow(accountId, blockedAccountId);
             if (relation is not null) _data.Friends.Remove(relation);
             _data.BlockedAccounts.Add(new BlockedAccountRow { AccountId = accountId, BlockedAccountId = blockedAccountId });
-            Save();
+            SaveFrom(SaveEntry.Friend);
             return (true, "已屏蔽该玩家");
         }
     }
@@ -1003,7 +1003,7 @@ public sealed partial class L12PlatformStore
             foreach (var row in rows) _data.BlockedAccounts.Remove(row);
             _data.Friends.RemoveAll(row => row.Status == "suppressed"
                 && row.RequesterId == blockedAccountId && row.AddresseeId == accountId);
-            Save();
+            SaveFrom(SaveEntry.Friend);
             return true;
         }
     }
@@ -1050,7 +1050,7 @@ public sealed partial class L12PlatformStore
             // indistinguishable and bounded to one per pair.
             _data.Friends.Add(new FriendRow { RequesterId = accountId, AddresseeId = targetAccountId,
                 Status = suppressed ? "suppressed" : "pending" });
-            Save();
+            SaveFrom(SaveEntry.Friend);
             return (true, "好友申请已发送");
         }
     }
@@ -1071,7 +1071,7 @@ public sealed partial class L12PlatformStore
                 row.UpdatedAt = DateTimeOffset.UtcNow;
             }
             else _data.Friends.Remove(row);
-            Save();
+            SaveFrom(SaveEntry.Friend);
             return (true, accept ? "已成为好友" : "已拒绝好友申请");
         }
     }
@@ -1083,7 +1083,7 @@ public sealed partial class L12PlatformStore
             var row = FindFriendRow(accountId, friendId);
             if (row is null) return false;
             _data.Friends.Remove(row);
-            Save();
+            SaveFrom(SaveEntry.Friend);
             return true;
         }
     }
@@ -1266,7 +1266,7 @@ public sealed partial class L12PlatformStore
             {
                 AddAdminAudit(actor, "account", "role-denied", row!.Username, row.Role, role,
                     "必须至少保留一个启用的管理员账号", context);
-                Save(false);
+                SaveFrom(SaveEntry.Admin, false);
                 return false;
             }
             if (row is null || !CanSetRoleLocked(row, role)) return false;
@@ -1274,7 +1274,7 @@ public sealed partial class L12PlatformStore
             row.Role = role;
             if (!string.Equals(previous, role, StringComparison.OrdinalIgnoreCase)) row.PermissionVersion++;
             AddAdminAudit(actor, "account", "role", row.Username, previous, role, null, context);
-            Save();
+            SaveFrom(SaveEntry.Admin);
             return true;
         }
     }
@@ -1611,7 +1611,7 @@ public sealed partial class L12PlatformStore
             row.UpdatedAt = DateTimeOffset.UtcNow;
             AddAdminAudit(actor, "bug", "update", row.Id, null, row.Status,
                 string.IsNullOrWhiteSpace(comment) ? null : comment.Trim(), context);
-            Save();
+            SaveFrom(SaveEntry.Admin);
             return ToView(row);
         }
     }
@@ -1704,7 +1704,7 @@ public sealed partial class L12PlatformStore
             entry.DraftValue = value;
             entry.PublishedValue = value;
             entry.Status = "published";
-            Save();
+            SaveFrom(SaveEntry.Admin);
         }
     }
 
@@ -1741,7 +1741,7 @@ public sealed partial class L12PlatformStore
             row.UpdatedAt = DateTimeOffset.UtcNow;
             row.Version++;
             AddAdminAudit(actor, "content", "save-draft", canonical, previous, value, null, context);
-            Save();
+            SaveFrom(SaveEntry.Admin);
             return ToView(row);
         }
     }
@@ -1777,7 +1777,7 @@ public sealed partial class L12PlatformStore
             row.StructureHash = structureHash?.Trim() ?? string.Empty;
             AddAdminAudit(actor, "effect", "review", abilityId is null ? cardId : $"{cardId}/{abilityId}",
                 previous, status, row.Note, context);
-            Save();
+            SaveFrom(SaveEntry.Admin);
             return ToView(row);
         }
     }
@@ -1810,7 +1810,7 @@ public sealed partial class L12PlatformStore
                     review = null;
                 return review is null ? ability : ability with { ReviewStatus = review.Status, ReviewSource = $"后台人工确认：{review.Reviewer}" };
             }).ToArray();
-            if (migrated) Save();
+            if (migrated) SaveFrom(SaveEntry.Admin);
             var status = cardReview?.Status ?? L12EffectReviewAggregation.CardStatus(abilities, effect.ReviewStatus);
             var source = cardReview is null
                 ? L12EffectReviewAggregation.CardSource(abilities, effect.ReviewSource)
@@ -1837,7 +1837,7 @@ public sealed partial class L12PlatformStore
         {
             AddAdminAudit(actor, "security", "denied", context.RequestPath ?? "admin-api", null, null,
                 reason, context with { Permission = permission, Reason = reason, Outcome = "denied" });
-            Save(false);
+            SaveFrom(SaveEntry.Admin, false);
         }
     }
 
@@ -1857,7 +1857,7 @@ public sealed partial class L12PlatformStore
                     Outcome = "succeeded",
                     Reason = "read",
                 });
-            Save(false);
+            SaveFrom(SaveEntry.Admin, false);
             return;
         }
         AppendCommittedReadAudit(actor, permission, category, action, target, context, cancellationToken);
@@ -1870,7 +1870,7 @@ public sealed partial class L12PlatformStore
         {
             AddAdminAudit(actor, "command", commandType, scope, null, null, reason,
                 context with { Reason = reason });
-            Save(false);
+            SaveFrom(SaveEntry.Admin, false);
         }
     }
 
@@ -1895,7 +1895,7 @@ public sealed partial class L12PlatformStore
             {
                 _data.Accounts.Add(CreateAccount("Admin",
                     string.IsNullOrWhiteSpace(configuredPassword) ? "L12master" : configuredPassword, "admin"));
-                Save();
+                SaveFrom(SaveEntry.Maintenance);
             }
             else
             {
@@ -1910,7 +1910,7 @@ public sealed partial class L12PlatformStore
                     SetPassword(row, configuredPassword);
                     changed = true;
                 }
-                if (changed) Save();
+                if (changed) SaveFrom(SaveEntry.Maintenance);
             }
         }
     }
@@ -1928,7 +1928,7 @@ public sealed partial class L12PlatformStore
                 account.MustChangeUsername = mustChange;
                 changed = true;
             }
-            if (changed) Save();
+            if (changed) SaveFrom(SaveEntry.Maintenance);
         }
     }
 
@@ -2009,7 +2009,7 @@ public sealed partial class L12PlatformStore
             {
                 AddAdminAudit(actor, "session", "revoke", $"{accountId}/{sessionId}", null, null,
                     "session-not-found", audit with { Outcome = "rejected", Reason = "session-not-found" });
-                Save();
+                SaveFrom(actor.Id == accountId ? SaveEntry.Logout : SaveEntry.Admin);
                 return new L12SessionRevocationResult(false, sessionId, 0, false, []);
             }
 
@@ -2018,7 +2018,7 @@ public sealed partial class L12PlatformStore
             {
                 AddAdminAudit(actor, "session", "revoke", $"{accountId}/{sessionId}", null, null,
                     "already-revoked", audit with { Reason = "already-revoked" });
-                Save();
+                SaveFrom(actor.Id == accountId ? SaveEntry.Logout : SaveEntry.Admin);
                 return new L12SessionRevocationResult(true, sessionId, 0, true, []);
             }
 
@@ -2026,14 +2026,14 @@ public sealed partial class L12PlatformStore
             {
                 AddAdminAudit(actor, "session", "revoke", $"{account.Username}/{sessionId}", "active", "active",
                     "dry-run", audit with { Reason = "dry-run" });
-                Save();
+                SaveFrom(actor.Id == accountId ? SaveEntry.Logout : SaveEntry.Admin);
                 return new L12SessionRevocationResult(true, sessionId, 0, false, []);
             }
 
             row.RevokedAt = DateTimeOffset.UtcNow;
             AddAdminAudit(actor, "session", "revoke", $"{account.Username}/{sessionId}", "active", "revoked",
                 context?.Reason, audit);
-            Save();
+            SaveFrom(actor.Id == accountId ? SaveEntry.Logout : SaveEntry.Admin);
             result = new L12SessionRevocationResult(true, sessionId, 1, false, [sessionId]);
         }
         NotifySessionsRevoked(result.RevokedSessionIds);
@@ -2055,7 +2055,7 @@ public sealed partial class L12PlatformStore
             {
                 AddAdminAudit(actor, "session", "revoke-all", accountId, null, null, "account-not-found",
                     audit with { Outcome = "rejected", Reason = "account-not-found" });
-                Save();
+                SaveFrom(actor.Id == accountId ? SaveEntry.Logout : SaveEntry.Admin);
                 return new L12SessionRevocationResult(false, null, 0, false, []);
             }
 
@@ -2067,7 +2067,7 @@ public sealed partial class L12PlatformStore
             {
                 AddAdminAudit(actor, "session", "revoke-all", account.Username, null, null,
                     $"dry-run:{active.Length}", audit with { Reason = "dry-run" });
-                Save();
+                SaveFrom(actor.Id == accountId ? SaveEntry.Logout : SaveEntry.Admin);
                 return new L12SessionRevocationResult(true, null, 0, active.Length == 0, []);
             }
 
@@ -2077,7 +2077,7 @@ public sealed partial class L12PlatformStore
             AddAdminAudit(actor, "session", action, account.Username, active.Length.ToString(), "0",
                 active.Length == 0 ? "already-revoked" : context?.Reason,
                 active.Length == 0 ? audit with { Reason = "already-revoked" } : audit);
-            Save();
+            SaveFrom(actor.Id == accountId ? SaveEntry.Logout : SaveEntry.Admin);
             result = new L12SessionRevocationResult(true, null, revokedIds.Length, revokedIds.Length == 0, revokedIds);
         }
         NotifySessionsRevoked(result.RevokedSessionIds);
@@ -2314,7 +2314,9 @@ public sealed partial class L12PlatformStore
         catch { return new DataFile(); }
     }
 
-    private void Save(bool businessChange = true)
+    private void Save(bool businessChange = true) => SaveFrom(SaveEntry.Other, businessChange);
+
+    private void SaveFrom(SaveEntry entry, bool businessChange = true)
     {
         if (_adminTransactionDepth > 0)
         {
@@ -2322,9 +2324,9 @@ public sealed partial class L12PlatformStore
             _adminTransactionBusinessChanged |= businessChange;
             return;
         }
-        PersistData(businessChange);
+        PersistData(businessChange, entry);
     }
 
-    private void PersistData(bool businessChange)
-        => PersistTransactionalData(businessChange);
+    private void PersistData(bool businessChange, SaveEntry entry)
+        => PersistTransactionalData(businessChange, null, privateDeckObjectWrite: false, entry);
 }
