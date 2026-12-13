@@ -129,6 +129,7 @@ function managementFixture() {
     'vue-router': { useRoute: () => route },
     './TournamentAnnouncement.vue': { default: {} },
     './TournamentSwissClosure.vue': { default: {} },
+    './TournamentPlanSummary.vue': { default: {} },
     './TournamentSupplementControls.vue': { default: {} },
     '@/l12/tournamentSupplement': {},
     '@/l12/platform': { platformState, friendApi: { friends: async () => [] }, tournamentApi: {

@@ -143,7 +143,8 @@ public sealed record L12TournamentJudgeCaseView(
     string Status, string RequesterAccountId, string RequesterName, string PlayerMessage,
     string? AssigneeAccountId, string? AssigneeName, string? StaffNote, string? Resolution,
     DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, DateTimeOffset? AppealedAt,
-    string? AppealReason, bool CanManage);
+    string? AppealReason, bool CanManage,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? BlocksProgress = null);
 
 public sealed record L12TournamentRoundView(
     string Id,
@@ -230,6 +231,8 @@ public sealed record L12TournamentView(
     public DateTimeOffset? ServerTime { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public L12TournamentSupplementView? Supplement { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public L12TournamentProgress? Progress { get; init; }
 }
 
 public sealed record L12TournamentListView(long PlatformVersion, IReadOnlyList<L12TournamentView> Items);
@@ -561,6 +564,11 @@ public sealed partial class L12PlatformStore
         public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
         public DateTimeOffset? AppealedAt { get; set; }
         public string? AppealReason { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? BlocksProgress { get; set; }
+        // Appeal audit: independent review survives reassignment, restart and audit rotation.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? OriginalRuler { get; set; }
     }
 
     private sealed class TournamentRoomCommandRow
@@ -625,6 +633,10 @@ public sealed partial class L12PlatformStore
         // Absent for legacy events. These fields are private to the stored row.
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public int? SwissTieVersion { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? SwissRankingVersion { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool BetweenRoundDrop { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? SwissTieSeed { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -811,6 +823,8 @@ public sealed partial class L12PlatformStore
             // NewTournament is shared with legacy import. Only new persisted events opt in.
             if (row.Format is "swiss" or "swiss-cut")
             {
+                row.SwissRankingVersion = 1;
+                row.BetweenRoundDrop = true;
                 row.SwissTieVersion = L12SwissTieBreaker.Version;
                 row.SwissPairingVersion = 1;
             }
@@ -990,6 +1004,9 @@ public sealed partial class L12PlatformStore
             return Mutate(actor, row, "drop", actor.Id, context, apply, working =>
             {
                 var participant = working.Participants.First(item => item.AccountId == actor.Id);
+                if (participant.AutomaticDropMatchId is not null || participant.Removed ||
+                    working.Status != "registration" && !MayWithdraw(working, participant, DateTimeOffset.UtcNow))
+                    throw new L12TournamentVersionConflictException("当前不能退出，请核对本桌赛果、申诉及下一轮配对状态");
                 participant.Dropped = true;
                 participant.AutomaticDropMatchId = null;
                 participant.CheckedIn = false;
@@ -1341,6 +1358,8 @@ public sealed partial class L12PlatformStore
             RequireStaff(actor, row, L12Permission.TournamentRulingsWrite);
             var (matchRound, match) = RequireMatch(row, matchId);
             RequireIndependentMatchStaff(actor.Id, match);
+            if (row.Status != "running" || row.Rounds[^1] != matchRound)
+                throw new L12TournamentVersionConflictException("不能改写已归档或已有后续轮次的对局");
             var kind = payload.Kind.Trim().ToLowerInvariant();
             if (kind is not ("result" or "penalty" or "no-show"))
                 throw new ArgumentException("裁决类型必须为 result、penalty 或 no-show");
@@ -1451,6 +1470,8 @@ public sealed partial class L12PlatformStore
             var row = RequireTournament(tournamentId, expectedVersion);
             RequireStaff(actor, row, L12Permission.TournamentRulingsWrite);
             var (round, match) = RequireMatch(row, matchId);
+            RequireIndependentMatchStaff(actor.Id, match);
+            if (row.Status != "running") throw new L12TournamentVersionConflictException("赛事未进行中");
             if (match.Status != "completed" || match.PlayerBAccountId is null)
                 throw new L12TournamentVersionConflictException("只能对已完成的非轮空桌次发起重赛");
             if (row.Rounds.Any(item => item.Number > round.Number))
@@ -1652,6 +1673,13 @@ public sealed partial class L12PlatformStore
                 match.RecordedMatchId = reference;
                 match.Events.Add(NewMatchEvent("game-result-after-ruling", result, reference, "game-engine",
                     "对局在工作人员裁决后结束；保留裁决赛果并绑定对局记录"));
+                if (tournament.SwissRankingVersion == 1 && tournament.Status == "running" &&
+                    tournament.Rounds.LastOrDefault() == round && round.Stage == "swiss" &&
+                    round.Status == "completed" && round.Standings.Count == 0)
+                {
+                    FinalizeRoundIfComplete(tournament, round);
+                    if (round.Standings.Count > 0) ResumeAutomationAfterClosedCases(tournament, DateTimeOffset.UtcNow);
+                }
                 tournament.Version++;
                 tournament.UpdatedAt = DateTimeOffset.UtcNow;
                 SaveFrom(SaveEntry.Tournament);
@@ -2109,6 +2137,8 @@ public sealed partial class L12PlatformStore
             OpponentsOpponentScore = opponentOpponentScores[participant.AccountId],
             Seed = participant.Seed,
         }).ToList();
+        if (tournament.SwissRankingVersion is not null)
+            return OfficialSwissOrder(tournament, roundNumber, result);
         result.Sort((first, second) => CompareStanding(tournament, matches, first, second));
         for (var index = 0; index < result.Count; index++) result[index].Rank = index + 1;
         return result;
@@ -2142,6 +2172,12 @@ public sealed partial class L12PlatformStore
         if (round.Stage == "swiss")
         {
             round.Standings = ComputeStandings(tournament, round.Number);
+            if (tournament.SwissRankingVersion is not null && round.Standings.Count == 0)
+            {
+                round.StandingsCapturedAt = null;
+                tournament.FinalSwissStandings = [];
+                return;
+            }
             round.StandingsCapturedAt ??= DateTimeOffset.UtcNow;
             if (tournament.Format is "swiss" or "swiss-cut" && round.Number >= tournament.SwissRounds)
                 tournament.FinalSwissStandings = round.Standings.Select(CloneStanding).ToList();
@@ -2307,6 +2343,7 @@ public sealed partial class L12PlatformStore
         {
             Supplement = includeFinish || !includeAnnouncement ? SupplementView(row, viewer) : null,
             PairingPolicy = includeFinish ? SwissPairingPolicy(row) : null,
+            Progress = includeFinish ? Progress(row, viewer.Id) : null,
             ServerTime = includeFinish && row.Status == "running"
                 && row.Rounds.LastOrDefault() is { Status: "running" } live
                 && live.Matches.Any(m => m.Status == "waiting" && m.GraceDeadline is not null
@@ -2796,7 +2833,7 @@ public sealed partial class L12PlatformStore
         foreach (var judgeCase in row.JudgeCases)
             if (judgeCase.UpdatedAt == default) judgeCase.UpdatedAt = judgeCase.CreatedAt;
         foreach (var round in row.Rounds.Where(item => item.Stage == "swiss" && item.Status == "completed"
-                     && item.Standings.Count == 0).OrderBy(item => item.Number))
+                     && row.SwissRankingVersion is null && item.Standings.Count == 0).OrderBy(item => item.Number))
         {
             round.Standings = ComputeStandings(row, round.Number);
             round.StandingsCapturedAt ??= row.UpdatedAt;

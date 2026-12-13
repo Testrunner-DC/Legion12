@@ -36,6 +36,7 @@ function fixture(options = {}) {
     '@/l12/platform': { platformState, tournamentApi: api, friendApi: { friends: async () => [] }, hasPermission: permission => platformState.account?.permissions?.includes(permission) === true, getEffectiveOperationsPolicy: async () => { policyCalls++; if (options.failInitialPolicy && policyCalls === 1) throw new Error('synthetic policy failure'); if (policyCalls > 1 && options.policyWait) await options.policyWait.promise; return policy } },
     '@/l12/decks': { loadDeckCatalog: async () => [] },
     './ConstructionRuleEditor.vue': { default: {} },
+    './TournamentPlanSummary.vue': { default: {} },
     './TournamentPairingRules.vue': { default: {} },
     './DisasterPoolPicker.vue': { default: {} },
     './RulesCardSummary.vue': { default: {} },
@@ -45,7 +46,7 @@ function fixture(options = {}) {
     if (id === './platform') return imports['@/l12/platform']
     if (id in imports) return imports[id]
     const relative = id.replace(/^@\/l12\//, '').replace(/^\.\//, '')
-    if (!/^(tournamentCreatePolicy|tournamentCreateFlow|tournamentTime|tournamentSupplement)$/.test(relative)) throw new Error(`Unexpected import ${id}`)
+    if (!/^(tournamentCreatePolicy|tournamentCreateFlow|tournamentTime|tournamentSupplement|tournamentPlan)$/.test(relative)) throw new Error(`Unexpected import ${id}`)
     if (modules.has(relative)) return modules.get(relative)
     const module = { exports: {} }; modules.set(relative, module.exports)
     const source = readFileSync(new URL(`../src/l12/${relative}.ts`, import.meta.url), 'utf8')
@@ -215,7 +216,7 @@ await test('management preserves untouched timestamp precision while editing the
   const source = readFileSync(new URL('../src/l12/site/TournamentManagementPanel.vue', import.meta.url), 'utf8')
   const compiled = compileScript(parse(source).descriptor, { id: 'tournament-registration-management-runtime' })
   const module = { exports: {} }
-  const imports = { vue: Vue, 'vue-router': { useRoute: () => Vue.reactive({ fullPath: '/battle/tournaments/window-event' }) }, './TournamentSupplementControls.vue': { default: {} }, '@/l12/tournamentSupplement': {}, './TournamentSwissClosure.vue': { default: {} }, './TournamentAnnouncement.vue': { default: {} }, '@/l12/tournamentLabels': { tournamentAutomationStatusText: value => value },
+  const imports = { vue: Vue, 'vue-router': { useRoute: () => Vue.reactive({ fullPath: '/battle/tournaments/window-event' }) }, './TournamentPlanSummary.vue': { default: {} }, './TournamentSupplementControls.vue': { default: {} }, '@/l12/tournamentSupplement': {}, './TournamentSwissClosure.vue': { default: {} }, './TournamentAnnouncement.vue': { default: {} }, '@/l12/tournamentLabels': { tournamentAutomationStatusText: value => value },
     '@/l12/platform': { platformState: Vue.reactive({ token: 'session', account: { id: 'owner' } }), friendApi: { friends: async () => [] }, tournamentApi: { setRegistrationWindow: async (...args) => { calls.push(args); return original } } } }
   vm.runInNewContext(ts.transpileModule(compiled.content, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText,
     { module, exports: module.exports, require: id => { assert(id in imports); return imports[id] }, Date, Error, Map, console })
@@ -254,6 +255,62 @@ await test('restored automated drafts keep their explicit supplement duration or
     const f = await prepared({ admin: true, draft: { operationMode: 'automated', supplementMinutes: duration } })
     try { assert.equal(f.state.form.supplementMinutes, duration ?? 3) } finally { f.unmount() }
   }
+})
+await test('manual 3 rounds and top 4 survive both requests, including the same local start instant', async () => {
+  const f = await prepared({})
+  try {
+    f.state.applyTemplate('swiss-cut')
+    Object.assign(f.state.form, { swissRounds: 3, cutSize: 4, startAt: '2031-12-21T20:00' })
+    await flush()
+    assert.equal(f.state.planIssue, null)
+    assert.equal(f.state.previewPlan.swissRounds, 3)
+    assert.equal(f.state.previewPlan.cutSize, 4)
+    await f.state.create()
+    assert.equal(f.calls.length, 2)
+    for (const { input } of f.calls) {
+      assert.equal(input.swissRounds, 3)
+      assert.equal(input.cutSize, 4)
+      assert.equal(input.startAt, new Date('2031-12-21T20:00').toISOString())
+    }
+  } finally { f.unmount() }
+})
+await test('a restored oversized cut must be corrected explicitly, even after reducing capacity', async () => {
+  const f = await prepared({ draft: { format: 'swiss-cut', maxPlayers: 6, cutSize: 8, swissRounds: 3 } })
+  try {
+    assert.equal(f.state.form.cutSize, 8)
+    await f.state.create()
+    assert.equal(f.state.step, 2)
+    assert.match(f.state.notice, /晋级人数/)
+    f.state.form.cutSize = 4
+    for (const value of [0, 21, 1.5, '']) {
+      f.state.form.swissRounds = value
+      await f.state.create()
+      assert.match(f.state.notice, /瑞士轮数/)
+    }
+    assert.equal(f.calls.length, 0)
+    f.state.form.swissRounds = 3
+    f.state.form.format = 'single'
+    await flush()
+    await f.state.create()
+    assert.equal(f.calls.length, 2)
+    assert.equal(f.calls[1].input.swissRounds, 0)
+    assert.equal(f.calls[1].input.cutSize, undefined)
+    assert.equal(f.calls[1].input.startAt, undefined)
+  } finally { f.unmount() }
+})
+await test('invalid timing and reversed registration dates are rejected before a preview command', async () => {
+  const f = await prepared({})
+  try {
+    f.state.form.lateGraceMinutes = 61
+    await f.state.create()
+    assert.equal(f.state.step, 4)
+    f.state.form.lateGraceMinutes = 0
+    f.state.registrationOpensLocal = '2031-01-10T15:00'
+    f.state.registrationClosesLocal = '2031-01-10T14:00'
+    await f.state.create()
+    assert.equal(f.state.step, 1)
+    assert.equal(f.calls.length, 0)
+  } finally { f.unmount() }
 })
 console.log(JSON.stringify({ suite: 'real tournament creation script-setup', passed: cases.filter(c => c.passed).length, total: cases.length, cases }, null, 2))
 assert(cases.every(c => c.passed), 'Tournament creation regressions failed')

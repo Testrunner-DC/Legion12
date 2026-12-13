@@ -1,5 +1,60 @@
 # Legion12 Bug 修复记录
 
+## TOURNAMENT-20261213-MAIN｜集成正式瑞士排序和轮间推进保护
+
+- 状态：用户要求并入主线。以 cc8ed206 为基线，已通过本地联合回归，未部署，未操作线上问题队列。无用户原始 matchId。
+- 现象：测试服核验版本 37ea127f 的同分样例可产生三种前二。申诉未决时仍可手动生成下轮。自动赛在第 1 秒即可配对。统计路径被当作普通赛事编号。
+- 根因：早期版本包含候选计算，正式排名和推进仍沿用原流程，后续独立补丁尚未纳入该版本。合入时裁决回写处的保存调用已有计量变更。
+- 同型扫描：检查范围包括公开与登录详情、报名和开赛预检、自动与手动推进、资格顺延、提前收赛、申诉回避和参与报表。逐行比较所有交叠文件，保留保存计量、后台及私人牌库检查、已登录会话传递。
+- 改动：本批合入 T08、T09 和后续联合补丁。保留 L12PlatformStore.Tournaments 中的 SaveFrom(SaveEntry.Tournament) 和裁决后真实对局回写，待确认排名重新核实后再推进。T14、T17 暂缓。
+- 回归：TournamentJointApprovalTests、TournamentRankingExplanationTests、TournamentSwissRankingTests 及隔离对照。24 种名单均为 C、A、B、D，C 退出后 A、B 晋级。手动和自动赛均不越过申诉。8 席满员拒绝第 9 人，签到缺 1 人只补 1 人。
+- 验证：A 级本地命令和引擎，规则 9131 项、平台 3424 项通过。B 级页面及文件核对，见 D:/GPT/Legion12/artifacts/tournament-main-20261213/latest/compare1.trx 和 overlap.json。
+- 回滚：未部署前保留主线基线。启用后停止后续新赛切换，保留已公告排名办法、已确认赛果、退出事实、申诉阻断和审计，避免旧程序覆盖新字段。
+
+## TOURNAMENT-20261213-TESTREADBACK｜测试服赛事版本覆盖不足
+
+- 状态：测试服 37ea127f 部分覆盖。核验记录，未修复、未部署、未关闭问题。无用户原始 matchId。
+- 现象：八人已完赛样例仍显示对手胜场和，公开排名明细返回空白 404。相同发布程序集的循环同分复算随名单顺序改变晋级前二。
+- 根因：该次发布基于 ad1160d6，已含 72f33e06 的前期工作，未包含 T08、T09 和后续联合代码。旧 ComputeStandings 按对手胜场和、逐对交锋排序，候选办法尚未决定正式排名。
+- 同型扫描：正式榜、名单、晋级、自动推进、手动推进、补录、提醒、进度和参与报表。统计路径命中通用赛事编号查询，匿名 401 不代表有报表。
+- 改动：仅留核验回执。原联合补丁直接应用在裁决回写处有上下文冲突，隔离索引三方试合通过，保留 SaveFrom(SaveEntry.Tournament)。
+- 回归：SixEngineGamesResolveTheCycleWithoutRewritingTheOriginalStandings、SeatAcceptance、DeployedFlows、PackageProbe。固定六桌命令赛果，24 种输入中 AB、CA、BC 各出现 8 次。手动赛申诉中仍能配对，自动赛正常暂停，另测无争议时第 1 秒即配对。
+- 验证：A 级同哈希发布程序集的隔离命令。B 级线上公开读回和代码核对。D:/GPT/Legion12/artifacts/tournament-test-post-37ea127f-20261213/核验报告.md。未在远程创建赛事，无新增业务持久字段。
+- 回滚：无版本或维护变更。保留原赛果和独立补丁，下一次集成后在新建赛事重验。
+
+## TOURNAMENT-20261213-JOINT｜瑞士排名、轮间退出、争议和参与统计
+
+- 状态：用户统一批准 T01–T03 正式接入、T10–T13、T15、T16 本地试验及 U1–U4 联测。T14、T17 暂缓。基线 00c5e555 加 T08、T09，隔离验证，待统一并入。无用户原始 matchId。
+- 现象：多人循环同分可能因输入顺序改变晋级名单。轮间退出可能晚于配对。手动推进和自动推进对申诉的处理不一致。提前关闭补录丢失剩余名额，影响到场率。
+- 根因：旧排序逐对处理交锋，展示、配对和晋级使用不同事实。推进前缺少共同的资格与争议检查。补录关闭时把未填席位归零。
+- 同型扫描：P2 公开与登录投影、历史名单、提醒、排行说明、轮空、开轮、自动及手动配对、晋级、提前结束、归档、裁判分派、申诉和补录。沿用 P3 原有事务与版本检查，P4 使用当前身份和重新读取的服务端状态。
+- 改动：L12PlatformStore.OfficialSwiss、TournamentProgress、TournamentOperations、TournamentParticipation、TournamentSupplement、L12SwissPairing 和赛事页面。新建瑞士类赛事按六项办法统一处理。成绩不完整待复核。退出保留成绩。申诉保留原裁决人并要求独立复核。统计按权限查询。
+- 回归：TournamentJointApprovalTests、TournamentSwissRankingTests、TournamentSwissTieBreakerTests、TournamentRankingExplanationTests、TournamentSupplementTests。另有隔离账号对局、重启、重复退出、复参与浏览器联测。
+- 验证：A 级本机命令、HTTP 和结算，B 级界面与受控样本。每场新增两个 24 B 标记，非阻断咨询 23 B，正式申诉原裁决人标识样本 51 B。操作与回执另计。证据见 D:/GPT/Legion12/artifacts/tournament-joint-20261213/summary.json。
+- 回滚：只停止新赛启用，保留已公告的办法和退出时间、已确认成绩、退出事实及申诉审计。未明确结案的争议继续阻止相关推进。可独立关闭报表。
+
+## TOURNAMENT-20261213-T09｜创建预览、报名详情和开赛检查一致
+
+- 状态：用户批准完整方案，基于 e8558964 隔离验证，待统一并入。未部署。没有用户原始 matchId。
+- 现象：自定义 3 轮前 4 名晋级仍预览为 Cut 8。名额减少后，原晋级数可能在提交时被自动缩小。计划开赛时间缺少时区。
+- 根因：预览按模板标题展示，提交时另做数值归一化。登录与公开视图的轮数和晋级数所在层级不同，开窗前公开详情缺少补录时长。
+- 同型扫描：创建向导、草稿恢复、报名时间、登录与公开详情、赛前调整、主办预检。单败、纯瑞士、瑞士加淘汰、手动和自动赛。保留后台编辑流程、签到资格和实际开赛判定。
+- 改动：TournamentPlanSummary 按来源读取已有配置，主办检查使用同版本检查值。无效输入先提示，计划开赛转成明确的 UTC 时刻。只在公开赛前且未开窗时增加 supplementMinutes，调整对照仅保留于当前页面。
+- 回归：PublicPlanMatchesSavedCutAndExposesOnlyDurationBeforeSupplement、test-tournament-create-flow、test-tournament-visible-resource、check-tournament-center-contracts、test-tournament-start-check。T08 和 T09 双序重放，组合源码通过本地 HTTP 与 Edge 联测。
+- 验证：A 级本地平台命令与 HTTP。专项 26/26、全平台 3,392/3,392。B 级浏览器两种宽度与代码核对。新增固定业务存储 0 B，公开详情样本增加 22–23 B。证据在 D:/GPT/Legion12/artifacts/tournament-t09-20261213/summary.json。
+- 回滚：撤下 T09 展示、输入约束和只读字段。保留已保存的时间、赛制和名额，不改旧赛及 T08，不需数据库迁移。
+
+## TOURNAMENT-20261213-T08｜区分正式瑞士排名与六项同分试算
+
+- 状态：用户批准 T08。独立检出以主线 0cb5081c 为基线。没有原始玩家 matchId，未部署或关闭线上问题。
+- 现象：只看战绩不能解释同为两胜的选手顺序。三人循环同分时，任取两人直接交锋可能与已公布顺序相悖。
+- 根因：正式榜按胜场与两级对手胜场和等比较，原登录页只有静态说明。已经实现的两级平均胜率、同分组判断和随机种子仍属试算，不能据此解释正式结果。
+- 同型扫描：登录和公开页面的排名与规则、瑞士及瑞士加淘汰、受限名单、码访问、仅看本人、未完成轮、晋级、裁定、退赛、抽签和重启。单败和联赛不套用瑞士指标。保留原名单权限和服务器唯一结算。
+- 改动：按选定瑞士轮次和两个名次读取已确认快照。服务端仅复制必要计算输入，复用 T01 至 T03 并在锁外比较。三人以上正式同分组明示无法归因于单场。六项试算显示准确分数、跳过原因和决定项。未知实战待核实，瑞士结束前不公开签位。查询不返回账号标识、牌库、签值或原始种子。
+- 回归：TournamentRankingExplanationTests、TournamentSwissRankingTests、check-tournament-center-contracts 和 test-private-deck-light-consumers。E3 的 C 和 A 两级均为 5/9 和 16/27，三人整组跳过交锋，试算按负场轮次平方和 9 大于 4 判 C 在前。正式名次与数据库文件未变。
+- 验证：A 级本地六场引擎对局、权限收回和重启。定向 45 项通过。B 级 360 与 1440 像素 Edge 实测及源码核对。51 次读取无新增查询、写页或镜像字节。每场持久化新增 0 B。详见 D:/GPT/Legion12/artifacts/tournament-t08-20261213/summary.json。没有实机弱网或正式服负载结论。
+- 回滚：撤下两个页面的明细入口、规则展示与只读接口，保留 T01 至 T07 和正式排名。无数据库迁移，不重排历史成绩。
+
 ## PERF-20261213-AUDIO-ROWS｜隔离测试服试用版本化偏好行并核对恢复与回填
 
 - 状态：已实施，待验收。无玩家原始 matchId。

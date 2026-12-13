@@ -144,7 +144,7 @@ public sealed class TournamentHttpLifecycleTests
         Assert.All(tournament.Rounds[0].Matches, m => Assert.True(m.ReadyA && m.ReadyB));
 
         // Assignment/resolve remain match-local; a participating organizer
-        // can assign the case to the independent referee, never to themselves.
+        // cannot act on their own case, including the initial assignment.
         var ownMatch = tournament.Rounds[0].Matches.Single(m =>
             m.PlayerAAccountId == organizer.Account.Id || m.PlayerBAccountId == organizer.Account.Id);
         var opponent = identities[ownMatch.PlayerAAccountId == organizer.Account.Id
@@ -168,7 +168,7 @@ public sealed class TournamentHttpLifecycleTests
         Assert.False(Assert.Single(tournament.JudgeCases).CanManage);
         Assert.Null(Assert.Single(tournament.JudgeCases).AssigneeAccountId);
         Assert.Empty(tournament.Rounds[0].Matches.Single(m => m.Id == ownMatch.Id).Rulings);
-        tournament = await Write(f.Client, organizer, path + "/judge-cases/assign",
+        tournament = await Write(f.Client, referee, path + "/judge-cases/assign",
             new TournamentJudgeCaseAssignRequest(caseId, referee.Account.Id, "independent referee",
                 "th-assign-referee", tournament.Version), ct);
         var refereeView = await GetTournament(f.Client, referee, path, ct);
@@ -210,6 +210,11 @@ public sealed class TournamentHttpLifecycleTests
             new TournamentActionRequest("th-early-complete", tournament.Version), HttpStatusCode.Conflict, ct);
         tournament = await GetTournament(f.Client, organizer, path, ct);
         Assert.Equal(semiVersion, tournament.Version);
+        await Expect(f.Client, organizer, HttpMethod.Post, path + "/rounds",
+            new TournamentActionRequest("th-blocked", tournament.Version, false, "open case"), HttpStatusCode.Conflict, ct);
+        tournament = await Write(f.Client, referee, path + "/judge-cases/resolve",
+            new TournamentJudgeCaseResolveRequest(caseId, "closed", "ruling confirmed", "synthetic-staff-note",
+                "case closure", "th-close", tournament.Version), ct);
         tournament = await Write(f.Client, organizer, path + "/rounds",
             new TournamentActionRequest("th-final-round", tournament.Version, false, "synthetic final pairing"), ct);
         Assert.Equal(2, tournament.Rounds.Count);

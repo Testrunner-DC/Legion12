@@ -19,6 +19,7 @@ public sealed class TournamentFullFlowTests
             var (store, organizer, players) = CreateStoreAndPlayers(root, 6, "SwissHard");
             var tournament = CreateAndRegister(store, organizer, players,
                 Payload(format) with { SwissRounds = 4, CutSize = format == "swiss-cut" ? 2 : null });
+            TournamentCompatibilitySample.Legacy(store, tournament.Id);
             tournament = store.StartTournament(organizer, tournament.Id, tournament.Version,
                 Context("start"), true);
 
@@ -45,7 +46,7 @@ public sealed class TournamentFullFlowTests
                     var last = completed.Matches.Last();
                     foreach (var player in players.Append(organizer).Where(p =>
                         p.Id == last.PlayerAAccountId || p.Id == last.PlayerBAccountId))
-                        tournament = store.DropTournament(player, tournament.Id, tournament.Version, Context("drop"), true);
+                        TournamentCompatibilitySample.HistoricalDrop(store, tournament.Id, player.Id);
                 }
                 Assert.All(completed.Standings, item => Assert.Equal(roundNumber, item.RoundNumber));
                 if (roundNumber < 3)
@@ -85,6 +86,7 @@ public sealed class TournamentFullFlowTests
                 Payload("swiss") with { SwissRounds = 3 });
             tournament = store.StartTournament(organizer, tournament.Id, tournament.Version,
                 Context("downfloat-start"), true);
+            TournamentCompatibilitySample.Legacy(store, tournament.Id);
             var accountBySeed = tournament.Participants.ToDictionary(item => item.Seed,
                 item => item.AccountId);
 
@@ -335,8 +337,9 @@ public sealed class TournamentFullFlowTests
 
             var droppedWinner = semifinals[0].PlayerAAccountId;
             var advancingWinner = semifinals[1].PlayerAAccountId;
-            tournament = store.DropTournament(accounts[droppedWinner], tournament.Id, tournament.Version,
-                Context("drop-semifinal-winner"), true);
+            Assert.Throws<L12TournamentVersionConflictException>(() => store.DropTournament(accounts[droppedWinner],
+                tournament.Id, tournament.Version, Context("drop-semifinal-winner"), true));
+            TournamentCompatibilitySample.HistoricalDrop(store, tournament.Id, droppedWinner);
             tournament = store.CreateNextRound(organizer, tournament.Id, tournament.Version,
                 Context("create-final-bye"), true);
 
@@ -1200,7 +1203,9 @@ public sealed class TournamentFullFlowTests
                 tournament.Id, new L12TournamentJudgeCaseAssignPayload(judgeCase.Id, organizer.Id, "自行受理"),
                 tournament.Version, Context("conflicted-assign"), true));
 
-            tournament = store.AssignTournamentJudgeCase(organizer, tournament.Id,
+            Assert.Throws<L12TournamentScopeException>(() => store.AssignTournamentJudgeCase(organizer, tournament.Id,
+                new(judgeCase.Id, referee.Id, "本人桌次"), tournament.Version, Context("recusal"), true));
+            tournament = store.AssignTournamentJudgeCase(referee, tournament.Id,
                 new L12TournamentJudgeCaseAssignPayload(judgeCase.Id, referee.Id, "分派无利益冲突裁判"),
                 tournament.Version, Context("assign"), true);
             tournament = store.ResolveTournamentJudgeCase(referee, tournament.Id,

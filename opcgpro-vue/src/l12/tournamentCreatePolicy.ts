@@ -28,9 +28,10 @@ export function normalizeTournamentFormatFields<T extends Pick<TournamentCreateI
 export function normalizeTournamentFormatInPlace(target: Pick<TournamentCreateInput,
   'format' | 'maxPlayers' | 'swissRounds' | 'cutSize'>) {
   const normalized = normalizeTournamentFormatFields(target)
-  target.maxPlayers = normalized.maxPlayers
-  target.swissRounds = normalized.swissRounds
-  target.cutSize = normalized.cutSize
+  // Preserve invalid user input for the wizard to flag, including restored drafts.
+  if (target.format === 'single') target.swissRounds = 0
+  else if (target.swissRounds == null) target.swissRounds = 4
+  if (target.format !== 'swiss-cut' || target.cutSize == null) target.cutSize = normalized.cutSize
 }
 
 export function tournamentDisasterSnapshot(mode: TournamentDisasterMode,

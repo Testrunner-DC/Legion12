@@ -79,13 +79,16 @@ public sealed partial class L12PlatformStore
             || row.SwissPairingVersion != 1 || row.SwissClosure is not null
             || row.Rounds.Count == 0 || row.Rounds.Count >= row.SwissRounds)
             throw new L12TournamentVersionConflictException("本场不适用提前结束瑞士阶段");
-        if (row.JudgeCases.Any(c => c.Status is not ("closed" or "rejected"))
+        if (row.JudgeCases.Any(BlocksProgress)
             || row.Rounds.Where((r, i) => r.Stage != "swiss" || r.Number != i + 1 || r.Status != "completed"
                 || r.Paused || r.StandingsCapturedAt is null || r.Standings.Count == 0 || r.Matches.Count == 0
                 || r.Matches.Any(m => m.Status != "completed" || m.Paused || m.Result is null)).Any())
             throw new L12TournamentVersionConflictException("仍有未结桌次、裁判事项或缺失成绩，请先复核");
 
+        RequireConfirmedSwiss(row);
         var last = row.Rounds[^1];
+        if (WithdrawalDeadline(row, last) is { } until && DateTimeOffset.UtcNow < until)
+            throw new L12TournamentVersionConflictException("请等待选手退出窗口结束后再收赛");
         var active = row.Participants.Where(p => !p.Dropped && !p.Removed && !p.Waitlisted
             && !p.Eliminated && p.TournamentCheckedInAt is not null).Select(p => p.AccountId).ToHashSet();
         if (active.Count == 0)
@@ -111,7 +114,7 @@ public sealed partial class L12PlatformStore
         var qualifiers = standings.Where(s => active.Contains(s.AccountId)).ToArray();
         if (row.CutSize is not { } cut || cut < 2 || qualifiers.Length < cut)
             throw new L12TournamentVersionConflictException("有效人数不足原定晋级人数，请复核或取消赛事");
-        if (qualifiers.Length > cut)
+        if (row.SwissRankingVersion is null && qualifiers.Length > cut)
         {
             // Avoid relying on a seeded fallback or a circular head-to-head across the cut line.
             var boundary = qualifiers[cut - 1];

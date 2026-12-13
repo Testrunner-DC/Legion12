@@ -36,7 +36,13 @@ internal static class L12SwissRanking
     }
 
     internal static Result Rank(IEnumerable<string> participantIds, IEnumerable<Match> snapshots, int throughRound)
+        => Rank(participantIds, snapshots, throughRound, out _);
+
+    // The comparison view consumes the exact same, already normalized scores.
+    internal static Result Rank(IEnumerable<string> participantIds, IEnumerable<Match> snapshots, int throughRound,
+        out IReadOnlyDictionary<string, Score>? metrics)
     {
+        metrics = null;
         ArgumentOutOfRangeException.ThrowIfNegative(throughRound);
         var losses = participantIds.ToDictionary(id => id, _ => 0, StringComparer.Ordinal);
         var rows = snapshots as IReadOnlyList<Match> ?? snapshots.ToArray();
@@ -88,6 +94,7 @@ internal static class L12SwissRanking
         // Unknown play changes the denominators of both layers. Do not infer an order.
         if (review.Count != 0) return new([], losses, review);
         var scores = Calculate(losses.Keys, games, throughRound);
+        metrics = scores;
         var tiers = scores.GroupBy(x => (x.Value.Wins, x.Value.OpponentRate, x.Value.OpponentsOpponentRate),
                 x => x.Key)
             .OrderByDescending(g => g.Key.Wins)

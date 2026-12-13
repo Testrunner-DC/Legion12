@@ -1970,6 +1970,24 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                     StatusCodes.Status400BadRequest);
             }
         });
+        IResult RankingExplanation(HttpRequest request, L12AccountView? viewer, string code, int round, int first, int second)
+        {
+            request.HttpContext.Response.Headers.CacheControl = "no-store";
+            var result = _platform.TournamentRankingExplanation(viewer, code, round, first, second);
+            return result is null
+                ? ApiError(request, "ranking_not_found", "当前没有可查看的排名明细", StatusCodes.Status404NotFound)
+                : Results.Ok(result);
+        }
+        _app.MapGet("/api/public/tournaments/code/{code}/rank-comparison",
+            (HttpRequest request, string code, int round, int first, int second) =>
+                RankingExplanation(request, null, code, round, first, second));
+        _app.MapGet("/api/tournaments/code/{code}/rank-comparison",
+            (HttpRequest request, string code, int round, int first, int second) =>
+            {
+                if (!TryAuthorize(request, L12Permission.TournamentsRead, out var authenticated, out var failure))
+                    return failure;
+                return RankingExplanation(request, authenticated.Account, code, round, first, second);
+            });
         _app.MapGet("/api/public/tournaments/code/{code}", (HttpRequest request, string code) =>
         {
             var result = _platform.PublicTournamentByCode(code);
@@ -1994,6 +2012,14 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 page ?? 1, pageSize ?? 24, startFrom, startTo);
             request.HttpContext.Response.Headers.ETag = $"\"{result.PlatformVersion}\"";
             return Results.Ok(result);
+        });
+        _app.MapGet("/api/tournaments/participation-report", (HttpRequest request, int? offsetDays) =>
+        {
+            if (!TryAuthorize(request, L12Permission.TournamentsManage, out var authenticated, out var failure))
+                return failure;
+            if (offsetDays is < 0 or > 365) return Results.BadRequest();
+            request.HttpContext.Response.Headers.CacheControl = "private, no-store";
+            return Results.Ok(_platform.TournamentParticipation(authenticated.Account, offsetDays ?? 0));
         });
         _app.MapGet("/api/tournaments/career", (HttpRequest request, int? page, int? pageSize) =>
         {

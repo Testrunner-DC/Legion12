@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import TournamentSchedulePanel from './TournamentSchedulePanel.vue'
 import TournamentPairingRules from './TournamentPairingRules.vue'
+import TournamentProgressPanel from './TournamentProgressPanel.vue'
+import TournamentRankingRules from './TournamentRankingRules.vue'
+import TournamentRankingDetails from './TournamentRankingDetails.vue'
 import TournamentResults from './TournamentResults.vue'
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
@@ -11,7 +14,7 @@ import { hasPermission, platformState, tournamentApi, type Tournament, type Tour
 import { defaultSupplementMinutes, validSupplementMinutes, supplementDelay, tournamentEntry } from '@/l12/tournamentSupplement'
 import { createVisibleResourceRead } from '../visibleResourceRead'
 import { landscapeTeleportTarget } from '../mobileViewport'
-import { tournamentDeckVisibilityText, tournamentDisasterModeText, tournamentFormatText, tournamentMatchStatusText, tournamentPhaseText, tournamentResultText, tournamentRoundStatusText, tournamentStatusText } from '@/l12/tournamentLabels'
+import { tournamentDeckVisibilityText, tournamentDisasterModeText, tournamentMatchStatusText, tournamentPhaseText, tournamentResultText, tournamentRoundStatusText, tournamentStatusText } from '@/l12/tournamentLabels'
 import { tournamentTimeControlLabel } from '@/l12/tournamentTime'
 import { canManageParticipantRemovalWithoutSelfRuling, tournamentSelfRulingMessage } from '@/l12/tournamentRulingPolicy'
 import TournamentJudgeDesk from './TournamentJudgeDesk.vue'
@@ -20,11 +23,19 @@ import TournamentDisasterSummary from './TournamentDisasterSummary.vue'
 import SavedDeckSelector from '@/l12/SavedDeckSelector.vue'
 import RulesCardSummary from './RulesCardSummary.vue'
 import TournamentParticipantCounts from './TournamentParticipantCounts.vue'
+import TournamentPlanSummary from './TournamentPlanSummary.vue'
+import { updatePlanHistory, type PlanHistory } from '@/l12/tournamentPlan'
 import TournamentAnnouncement from './TournamentAnnouncement.vue'
 import TournamentReputationPanel from './TournamentReputationPanel.vue'
 
 type Tab = 'overview'|'schedule'|'standings'|'participants'|'rules'|'judge'|'manage'
 const route = useRoute(); const router = useRouter(); const tournament = ref<Tournament | null>(null)
+const planHistory = ref<PlanHistory>()
+watch(tournament, value => {
+  if (value) planHistory.value = updatePlanHistory(value, planHistory.value)
+}, { flush: 'sync' })
+watch([() => route.fullPath, () => platformState.token, () => platformState.account?.id, () => platformState.account?.permissionVersion],
+  () => { planHistory.value = undefined }, { flush: 'sync' })
 const tab = ref<Tab>('overview'); const loading = ref(true); const busy = ref(false); const notice = ref('')
 const readModelCurrent = ref(false)
 const readModelOwner = ref(0)
@@ -104,18 +115,11 @@ const standings = computed(() => tournament.value?.finalSwissStandings.length
   : [...rounds.value].reverse().find(round => round.stage === 'swiss' && round.status === 'completed' && round.standings.length)?.standings || [])
 const hasResults = computed(() => tournament.value?.participants.some(p => p.finish))
 const hasSwissStandings = computed(() => tournament.value?.format === 'swiss' || tournament.value?.format === 'swiss-cut')
-const rankingOrder = [
-  { name: '胜场', explanation: '胜场多者在前；轮空计 1 胜。' },
-  { name: '对手胜场和', explanation: '实际交手过的每位对手，其胜场相加；分数较高者在前。轮空不产生对手。' },
-  { name: '对手的对手胜场和', explanation: '把每位实际交手对手的“对手胜场和”相加；分数较高者在前。' },
-  { name: '最近直接交锋', explanation: '双方最近一次已完成的直接交锋若分出胜者，胜者在前；否则继续比较。' },
-  { name: '种子', explanation: '种子号较小者在前。' },
-  { name: '最终同分顺序', explanation: '以上条件仍相同时，系统按固定顺序确定先后；相同赛果不会随机换位。' },
-] as const
 
 let disposed = false
 let actorEpoch = 0
 let tournamentLoadEpoch = 0
+let pendingNotice = true
 let readStartedAt = 0
 async function load() {
   const requestEpoch = ++tournamentLoadEpoch, account = platformState.account?.id, token = platformState.token
@@ -128,8 +132,22 @@ async function load() {
     const value = await tournamentApi.getByCode(code)
     if (!current()) return
     readStartedAt = started
-    tournament.value = value; readModelCurrent.value = true; document.title = `${value.name} · 赛事中心`
-  } catch (error) { if (current()) notice.value = error instanceof Error ? error.message : '赛事不存在' }
+    const locate = route.query?.notice && (!readModelCurrent.value || !tournament.value || pendingNotice)
+    tournament.value = value; readModelCurrent.value = true;
+    if (locate) {
+      pendingNotice = false
+      tab.value = 'overview'
+      const kind = route.query?.notice
+      void Promise.resolve().then(() => {
+        if (!current() || typeof document.querySelector !== 'function') return
+        const selector = kind === 'announcement' ? '.tournament-announcement' :
+          kind === 'postpone' ? '.plan-summary' : kind === 'cancel' ? '.alert' : '.next'
+        const target = document.querySelector<HTMLElement>('.tournament-read-model ' + selector) || noticeTarget.value
+        if (target) { target.tabIndex = -1; target.focus?.({ preventScroll: true }); target.scrollIntoView?.({ block: 'center' }) }
+      })
+    }
+    document.title = `${value.name} · 赛事中心`
+  } catch (error) { if (current()) { planHistory.value = undefined; notice.value = error instanceof Error ? error.message : '赛事不存在' } }
   finally { if (current()) loading.value = false }
 }
 async function mutate(work: (item: Tournament) => Promise<Tournament>, success: string, extraCurrent: () => boolean = () => true) {
@@ -157,6 +175,10 @@ async function mutate(work: (item: Tournament) => Promise<Tournament>, success: 
 function register() {
   if (!tournament.value || me.value || !tournamentEntry(tournament.value).canRegister) return
   void mutate(item => tournamentApi.register(item.id, item.version), '报名成功；牌组将在赛前签到时锁定')
+}
+function withdrawAfterRound() {
+  if (!readModelCurrent.value || tournament.value?.progress?.withdrawalCost == null || busy.value) return
+  void mutate(item => tournamentApi.drop(item.id, item.version), '已退出后续轮次，已完成的赛果保留')
 }
 function drop() { if (!activeRegistration.value) { notice.value = '当前没有可退出的有效报名'; return }; if (!dropArmed.value) { dropArmed.value = true; notice.value = '再次点击确认退出赛事'; return } void mutate(item => tournamentApi.drop(item.id, item.version), '已退出赛事') }
 function preCheckIn() { if (!canPreCheckIn.value) { notice.value = '当前报名状态不能签到'; return }; const deck = selectedDeck.value; if (!deck?.id) { notice.value = '请先选择账号牌库'; return }; void mutate(item => tournamentApi.preCheckIn(item.id, item.version, deck.name, '', deck.id), '牌库快照已锁定，赛前签到完成', () => activeRegistration.value && deckId.value === deck.id) }
@@ -217,6 +239,9 @@ const myDesk = computed(() => {
   return { match, round, paused: round.paused || match.paused, ready: sideA ? match.readyA : match.readyB,
     otherReady: sideA ? match.readyB : match.readyA }
 })
+const currentSeat = computed(() => rounds.value.at(-1)?.matches.find(m =>
+  m.playerAAccountId === accountId.value || m.playerBAccountId === accountId.value))
+const noticeTarget = ref<HTMLElement>()
 const remaining = ref(0)
 const countdown = computed(() => [Math.floor(remaining.value / 60), remaining.value % 60]
   .map(part => String(part).padStart(2, '0')).join(':'))
@@ -281,6 +306,7 @@ function confirmDeckSelection(deck: PrivateDeckSummary | SavedL12Deck) {
   selectedDeckMetadata.value = deck; deckId.value = deck.id; deckSelectorOpen.value = false; deckError.value = ''
 }
 watch(() => JSON.stringify([platformState.account?.id, platformState.token, route.fullPath]), () => {
+  pendingNotice = true
   actorEpoch++; tournamentLoadEpoch++; loading.value = false; busy.value = false
   deckLoadEpoch++
   catalog.value = []; deckId.value = ''; selectedDeckMetadata.value = null; deckError.value = ''; deckLoading.value = false; deckSelectorOpen.value = false
@@ -303,7 +329,7 @@ onBeforeUnmount(() => { visibleTournamentRead.dispose(); window.clearTimeout(reg
     <button class="back" @click="router.push('/battle/tournaments')">← 返回赛事中心</button>
     <p v-if="loading" class="state-panel" role="status">正在加载赛事…</p><p v-else-if="!tournament || !readModelCurrent" class="notice" role="alert">{{ notice }}</p>
     <div v-if="tournament" v-show="readModelCurrent" :key="readModelOwner" :inert="!readModelCurrent" class="tournament-read-model">
-      <header class="detail-page-head"><div><span class="eyebrow"><small>{{ tournament.code }}</small><i>{{ tournamentStatusText(tournament.status) }}</i><i>{{ tournament.status === 'registration' && !entry?.ready ? entry?.title : tournamentPhaseText(tournament.phase) }}</i></span><h1>{{ tournament.name }}</h1><p>{{ tournament.description || '暂无赛事简介' }}</p></div><div class="header-actions"><button @click="copyLink">复制链接</button><button @click="exportCsv">导出 CSV</button></div></header>
+      <header ref="noticeTarget" class="detail-page-head"><div><span class="eyebrow"><small>{{ tournament.code }}</small><i>{{ tournamentStatusText(tournament.status) }}</i><i>{{ tournament.status === 'registration' && !entry?.ready ? entry?.title : tournamentPhaseText(tournament.phase) }}</i></span><h1>{{ tournament.name }}</h1><p>{{ tournament.description || '暂无赛事简介' }}</p></div><div class="header-actions"><button @click="copyLink">复制链接</button><button @click="exportCsv">导出 CSV</button></div></header>
       <aside v-if="tournament.status === 'canceled'" class="alert" role="alert"><b>赛事已取消</b><span>{{ tournament.cancellationReason || '请联系主办者了解详情' }}</span></aside>
       <aside v-else-if="me" class="next"><span class="next-label">YOUR NEXT STEP</span><b>你的下一步</b><span v-if="entry?.canJoin">可申请补录。{{ me.waitlisted && me.deck ? '请在下方选择原锁定牌库「' + me.deck.name + '」。' : '请在下方选择本人牌库，确认后立即锁定。' }}</span><span v-else-if="me.removed">已被移出赛事，不能签到或选择参赛牌库。</span><span v-else-if="me.dropped">已退出赛事，本次报名不再参与签到。{{ entry?.available ? '不能参加补录。' : '' }}</span><span v-else-if="me.waitlisted">历史候补记录，无正式席位。{{ entry?.ready ? '如开放补录，请主动申请。' : '' }}</span><span v-else-if="tournament.status === 'registration' && !entry?.ready && !me.deck && !me.tournamentCheckedInAt">赛前签到已结束，本次未签到，不能参加补录。</span><span v-else-if="tournament.status === 'registration' && !me.deck && !me.tournamentCheckedInAt">开赛前请完成签到并锁定牌组。</span><span v-else-if="tournament.status === 'registration'">赛前签到已完成，请等待主办者开赛。</span><span v-else-if="myDesk" class="arrival">
         <b>第 {{ myDesk.round.number }} 轮 · 第 {{ myDesk.match.table }} 桌</b>
@@ -318,12 +344,25 @@ onBeforeUnmount(() => { visibleTournamentRead.dispose(); window.clearTimeout(reg
           <button v-if="canSign && tab !== 'schedule'" class="primary" :disabled="busy" @click="roundCheckIn(myDesk.round.number,true)">{{ myDesk.round.status === 'running' ? '补签' : '本轮签到' }}</button>
         </template>
         <button v-else-if="myDesk.match.canEnter && tab !== 'schedule'" class="primary" :disabled="busy" @click="room(myDesk.match,false)">进入对局</button>
-      </span><span v-else>查看下方赛程，进入自己的桌次。</span></aside>
+      </span><button v-else-if="canPreCheckIn || entry?.canJoin" class="primary" @click="tab = 'overview'; deckSelectorOpen = true">选择本人牌库</button>
+        <button v-else-if="tournament.status === 'completed' || me.eliminated" class="primary" @click="tab = 'standings'">{{ me.eliminated ? '已淘汰 · 查看成绩' : '赛事结束 · 查看成绩' }}</button>
+        <span v-else-if="currentSeat && !currentSeat.playerBAccountId">本轮轮空，无需进桌。</span>
+        <span v-else-if="currentSeat?.status === 'completed'">本桌已结束，请等待本轮结果。</span>
+        <span v-else>等待最新对阵。</span></aside>
+      <TournamentProgressPanel v-if="tournament.progress" :progress="tournament.progress" :version="tournament.version"
+        :status="tournament.status" :busy="busy" :standing-round="standings[0]?.roundNumber" :swiss="hasSwissStandings"
+        :restricted="tournament.registrationVisibility === 'staff' && !canJudge" :started="readStartedAt"
+        @expired="visibleTournamentRead.request()" @withdraw="withdrawAfterRound" />
       <TournamentPairingRules :policy="tournament.pairingPolicy" />
       <TournamentAnnouncement :tournament-id="tournament.id" :version="tournament.version" :announcement="tournament.announcement" :can-edit="false" :busy="false" />
       <nav v-horizontal-scroll-arrows="'赛事详情分区'" class="tabs" aria-label="赛事详情"><button v-for="item in ([['overview','概览'],['schedule','赛程'],['standings','排名'],['participants','参赛者'],['rules','规则'],['judge','裁判台'],...(canViewManage ? [['manage','主办管理']] : [])] as [Tab,string][] )" :key="item[0]" :class="{active: tab === item[0]}" :aria-current="tab === item[0] ? 'page' : undefined" @click="tab=item[0]">{{ item[1] }}</button></nav>
       <p v-if="notice" class="notice" role="status" aria-live="polite">{{ notice }}</p>
-      <section v-if="tab === 'overview'" class="panel overview"><p v-if="tournament.registrationOpensAt || tournament.registrationClosesAt"><small>报名时间</small><b>{{ tournament.registrationOpensAt ? new Date(tournament.registrationOpensAt).toLocaleString('zh-CN') : '不限' }} 至 {{ tournament.registrationClosesAt ? new Date(tournament.registrationClosesAt).toLocaleString('zh-CN') : '不限' }}</b></p><p><small>主办者</small><b>{{ tournament.organizerName }}</b></p><p><small>赛制</small><b>{{ tournamentFormatText(tournament.format) }}</b></p><p><small>参赛人数</small><TournamentParticipantCounts :settled="tournament.status === 'registration' && !entry?.ready" :counts="tournament.counts" :max-players="tournament.maxPlayers"/></p><p><small>计划时间</small><b>{{ tournament.startAt ? new Date(tournament.startAt).toLocaleString('zh-CN') : '待定' }}</b></p><p><small>赛事阶段</small><b>{{ tournament.status === 'registration' && !entry?.ready ? entry?.title : tournamentPhaseText(tournament.phase) }}</b></p><div v-if="tournament.postponements.length" class="wide timeline"><h2>时间变更</h2><p v-for="item in tournament.postponements" :key="item.id"><time>{{ new Date(item.newStartAt).toLocaleString('zh-CN') }}</time><span>{{ item.reason }}</span></p></div>
+      <p v-if="tab === 'manage' && planHistory?.changes.length" class="notice plan-updates" role="status">
+        赛前安排已调整 · {{ planHistory.changes.join(' · ') }}
+      </p>
+      <section v-if="tab === 'overview'" class="panel overview">
+        <TournamentPlanSummary :source="tournament" :changes="planHistory?.changes" />
+        <p><small>主办者</small><b>{{ tournament.organizerName }}</b></p><p><small>参赛人数</small><TournamentParticipantCounts :settled="tournament.status === 'registration' && !entry?.ready" :counts="tournament.counts" :max-players="tournament.maxPlayers"/></p><p><small>赛事阶段</small><b>{{ tournament.status === 'registration' && !entry?.ready ? entry?.title : tournamentPhaseText(tournament.phase) }}</b></p><div v-if="tournament.postponements.length" class="wide timeline"><h2>时间变更</h2><p v-for="item in tournament.postponements" :key="item.id"><time>{{ new Date(item.newStartAt).toLocaleString('zh-CN') }}</time><span>{{ item.reason }}</span></p></div>
         <div v-if="tournament.status === 'registration' && entry" class="wide personal">
           <header><small>PLAYER ACTION</small><h2>{{ me && entry.ready ? '参赛操作' : entry.title }}</h2>
             <p v-if="!me || !entry.ready">{{ entry.message }}</p>
@@ -345,22 +384,18 @@ onBeforeUnmount(() => { visibleTournamentRead.dispose(); window.clearTimeout(reg
       <section v-else-if="tab === 'schedule'" class="panel schedule"><div v-if="!rounds.length" class="empty-state"><b>赛程尚未生成</b><span>主办者完成开赛检查后，这里会显示轮次与桌次。</span></div><article v-for="round in rounds" :key="round.id" class="round"><header><div><small>ROUND {{ round.number }}</small><h2>第 {{ round.number }} 轮</h2><span>{{ tournamentRoundStatusText(round.status) }}<i v-if="round.paused">整轮已暂停</i></span></div><div v-if="canJudge" class="round-actions"><button v-if="round.status !== 'running' && round.status !== 'completed'" @click="startRound(round.number)">开始本轮</button><button v-if="round.status === 'running'" @click="pauseRound(round.number, round.paused)">{{ round.paused ? '恢复整轮' : '暂停整轮' }}</button><button v-if="round.status === 'completed' && tournament.status === 'running'" class="primary" @click="nextRound">生成下一轮</button></div></header><div class="match-list"><article v-for="match in round.matches" :key="match.id" class="match"><div class="match-table"><small>TABLE</small><b>第 {{ match.table }} 桌</b></div><div class="match-players"><b>{{ match.playerAName }} <span>对</span> {{ match.playerBName }}</b><span>{{ match.result ? tournamentResultText(match.result) : tournamentMatchStatusText(match.status) }}<em v-if="match.paused">已暂停：{{ match.pauseReason }}</em></span></div><div class="match-actions"><button v-if="canSign && myDesk?.match.id === match.id" class="primary" :disabled="busy" @click="roundCheckIn(round.number,true)">{{ round.status === 'running' ? '补签' : '本轮签到' }}</button><button v-if="match.canEnter && !round.paused && !match.paused" class="primary" @click="room(match,false)">进入对局</button><button v-if="match.canSpectate" @click="room(match,true)">观战</button><template v-if="canJudge && match.status === 'running'"><input v-model.trim="matchReasons[match.id]" aria-label="暂停或恢复理由" placeholder="暂停或恢复理由"><button @click="pauseMatch(match)">{{ match.paused ? '恢复本桌' : '暂停本桌' }}</button></template></div></article></div></article></section>
       <section v-else-if="tab === 'standings'" class="panel standings"><div class="section-title"><small>STANDINGS</small><h2>赛事排名</h2></div>
         <TournamentResults :participants="tournament.participants" />
+        <TournamentRankingDetails v-if="hasSwissStandings" :key="accountId" :standings="standings" :code="tournament.code" />
         <div v-if="!hasResults && !standings.length" class="empty-state">
           <b>排名尚未产生</b><span>完成轮次后会在这里显示权威排名。</span>
         </div>
         <details v-if="hasSwissStandings || standings.length" :open="!hasResults">
           <summary>{{ hasSwissStandings ? '瑞士轮战绩与排名规则' : '分轮战绩' }}</summary>
-          <div v-if="hasSwissStandings" class="ranking-method" aria-label="瑞士轮排名顺序">
-        <div class="ranking-method-heading"><h3>瑞士轮排名顺序</h3><p>依次比较，前一项分出高低后不再比较下一项。负场和平局仅展示，不参与以下排序。</p></div>
-        <ol><li v-for="step in rankingOrder" :key="step.name"><strong>{{ step.name }}</strong><span>{{ step.explanation }}</span></li></ol>
-      </div><div v-if="standings.length" class="standings-table"><div class="thead"><span>名次</span><span>玩家</span><span>胜-负-平</span><span>对手分</span></div><article v-for="item in standings" :key="item.accountId"><b data-label="名次">#{{ item.rank }}</b><strong data-label="玩家">{{ item.username }}</strong><span data-label="胜-负-平">{{ item.wins }}-{{ item.losses }}-{{ item.draws }}</span><span data-label="对手分">{{ item.opponentScore }}</span></article></div>
+          <TournamentRankingRules v-if="hasSwissStandings" :official="tournament.progress?.officialRates" />
+          <div v-if="standings.length" class="standings-table"><div class="thead"><span>名次</span><span>玩家</span><span>胜-负-平</span><span>{{ tournament.progress?.officialRates ? '轮空' : '对手分' }}</span></div><article v-for="item in standings" :key="item.accountId"><b data-label="名次">#{{ item.rank }}</b><strong data-label="玩家">{{ item.username }}</strong><span data-label="胜-负-平">{{ item.wins }}-{{ item.losses }}-{{ item.draws }}</span><span :data-label="tournament.progress?.officialRates ? '轮空' : '对手分'">{{ tournament.progress?.officialRates ? item.byes : item.opponentScore }}</span></article></div>
         </details>
       </section>
       <section v-else-if="tab === 'participants'" class="panel participants"><div class="section-title"><small>PARTICIPANTS</small><h2>参赛者</h2><p>主办者可在赛前和赛中移出玩家，并决定是否禁止其再次报名。</p></div><article v-for="person in tournament.participants" :key="person.accountId" class="person"><div class="person-info"><b>{{ person.username }}</b><span class="person-tags"><small v-if="person.waitlisted">历史候补</small><small v-else-if="person.deck">已锁定牌组</small><small v-if="person.removed">已移出</small><small v-if="person.registrationBanned">禁止再次报名</small></span></div><div v-if="canOrganize && person.accountId !== tournament.organizerAccountId" class="person-actions"><span v-if="!canManageParticipantRemovalWithoutSelfRuling(tournament,accountId,person.accountId)">{{ tournamentSelfRulingMessage }}</span><label><span>操作理由</span><input v-model.trim="participantReasons[person.accountId]" placeholder="仅工作人员可见"></label><button v-if="!person.removed" :disabled="busy||!canManageParticipantRemovalWithoutSelfRuling(tournament,accountId,person.accountId)" @click="remove(person,false)">移出</button><button v-if="!person.removed" class="danger" :disabled="busy||!canManageParticipantRemovalWithoutSelfRuling(tournament,accountId,person.accountId)" @click="remove(person,true)">移出并禁报名</button><button v-if="person.registrationBanned" @click="unban(person)">解除禁报名</button></div></article></section>
-      <section v-else-if="tab === 'rules'" class="panel rules"><div class="rule-grid"><p><small>规则版本</small><b>{{ tournament.rules.ruleset }}</b></p><p><small>牌组公开</small><b>{{ tournamentDeckVisibilityText(tournament.rules.deckVisibility) }}</b></p><p><small>天灾范围</small><b>{{ tournamentDisasterModeText(tournament.rules.disasterMode) }}</b></p><p><small>运行方式</small><b>{{ tournament.operationMode === 'automated' ? `自动运行 · 轮间 ${tournament.intermissionMinutes} 分钟 · 迟到 ${tournament.lateGraceMinutes} 分钟` : '人工管理' }}</b></p><p><small>计时规范</small><b>{{ tournamentTimeControlLabel(tournament.timeControl) }}</b></p></div><div v-if="hasSwissStandings" class="ranking-method" aria-label="瑞士轮排名顺序">
-        <div class="ranking-method-heading"><h3>瑞士轮排名顺序</h3><p>依次比较，前一项分出高低后不再比较下一项。负场和平局仅展示，不参与以下排序。</p></div>
-        <ol><li v-for="step in rankingOrder" :key="step.name"><strong>{{ step.name }}</strong><span>{{ step.explanation }}</span></li></ol>
-      </div><RulesCardSummary :cards="catalog" :disaster-card-ids="tournament.rules.disasterCardIds" :card-restrictions="tournament.rules.cardRestrictions" :disaster-mode="tournament.rules.disasterMode"/><p v-if="tournament.rules.banList">补充规则：{{ tournament.rules.banList }}</p></section>
+      <section v-else-if="tab === 'rules'" class="panel rules"><div class="rule-grid"><p><small>规则版本</small><b>{{ tournament.rules.ruleset }}</b></p><p><small>牌组公开</small><b>{{ tournamentDeckVisibilityText(tournament.rules.deckVisibility) }}</b></p><p><small>天灾范围</small><b>{{ tournamentDisasterModeText(tournament.rules.disasterMode) }}</b></p><p><small>运行方式</small><b>{{ tournament.operationMode === 'automated' ? `自动运行 · 轮间 ${tournament.intermissionMinutes} 分钟 · 迟到 ${tournament.lateGraceMinutes} 分钟` : '人工管理' }}</b></p><p><small>计时规范</small><b>{{ tournamentTimeControlLabel(tournament.timeControl) }}</b></p></div><TournamentRankingRules v-if="hasSwissStandings" :official="tournament.progress?.officialRates" /><RulesCardSummary :cards="catalog" :disaster-card-ids="tournament.rules.disasterCardIds" :card-restrictions="tournament.rules.cardRestrictions" :disaster-mode="tournament.rules.disasterMode"/><p v-if="tournament.rules.banList">补充规则：{{ tournament.rules.banList }}</p></section>
       <section v-else-if="tab === 'judge'" class="panel"><TournamentJudgeDesk :tournament="tournament" :can-judge="canJudge" @updated="visibleTournamentRead.request()" @notice="value => notice = value" /></section>
       <section v-else-if="tab === 'manage'" class="panel"><TournamentManagementPanel :tournament="tournament" :account-id="accountId" :can-organize="canOrganize" @updated="visibleTournamentRead.request()" @notice="value => notice = value" /></section>
       <TournamentSchedulePanel v-if="canEditSchedule" class="panel" :tournament="tournament" :draft="scheduleDraft"
@@ -387,6 +422,4 @@ onBeforeUnmount(() => { visibleTournamentRead.dispose(); window.clearTimeout(reg
 @media(max-width:1000px){.overview{grid-template-columns:repeat(3,minmax(0,1fr))}.match{grid-template-columns:80px 1fr}.match-actions{grid-column:1/-1;justify-content:flex-start}.rule-grid{grid-template-columns:1fr 1fr}}
 @media(max-width:700px){.detail-page{padding:16px 10px calc(42px + env(safe-area-inset-bottom));gap:12px}.detail-page button,.match-actions input,.person-actions input{min-height:44px}.deck-directory input,.deck-directory select{min-height:44px}.detail-page-head{align-items:flex-start;flex-direction:column}.detail-page-head h1{font-size:27px}.header-actions{display:grid;width:100%;grid-template-columns:1fr 1fr}.next{grid-template-columns:1fr;gap:5px}.next-label{grid-row:auto}.tabs{margin-inline:-10px;border-right:0;border-left:0;border-radius:0}.tabs button{min-width:92px}.panel{padding:14px;box-shadow:none}.overview{grid-template-columns:1fr 1fr}.timeline>p{grid-template-columns:1fr;gap:3px}.personal{grid-template-columns:1fr;align-items:start}.personal-actions{display:grid;grid-template-columns:1fr 1fr;justify-content:stretch}.deck-directory{grid-column:1/-1;width:100%;min-width:0}.round>header{align-items:flex-start;flex-direction:column}.round-actions{display:grid;width:100%;grid-template-columns:1fr 1fr}.match{grid-template-columns:72px 1fr;gap:10px;padding:12px}.match-actions{display:grid;grid-template-columns:1fr 1fr}.match-actions input{grid-column:1/-1;width:100%}.standings-table{border:0}.standings-table .thead{display:none}.standings-table>article{grid-template-columns:1fr 1fr;gap:10px;margin-bottom:8px;padding:12px;border:1px solid var(--l12-ui-line);background:var(--l12-ui-control)}.standings-table>article>*::before{content:attr(data-label);display:block;margin-bottom:3px;color:var(--l12-ui-text-muted);font-size:10px}.person{grid-template-columns:1fr}.person-actions{display:grid;grid-template-columns:1fr 1fr;justify-content:stretch}.person-actions label{grid-column:1/-1}.rule-grid,.rule-details{grid-template-columns:1fr}.rule-grid{gap:7px}}
 @media(max-width:390px){.overview{grid-template-columns:1fr}.wide{grid-column:auto}.personal-actions,.round-actions,.match-actions,.person-actions{grid-template-columns:1fr}.deck-directory,.match-actions input,.person-actions label{grid-column:auto}.deck-directory form,.deck-pages{display:grid;grid-template-columns:1fr}.deck-pages span{order:-1}.match{grid-template-columns:1fr}.match-actions{grid-column:auto}.header-actions{grid-template-columns:1fr}}
-.ranking-method{min-width:0;padding:16px;border:1px solid var(--l12-ui-line);background:var(--l12-ui-control)}.ranking-method-heading h3{margin:0 0 5px;font-size:16px}.ranking-method-heading p{margin:0;color:var(--l12-ui-text-muted);font-size:13px;line-height:1.6}.ranking-method ol{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0 0;padding:0;list-style:none;counter-reset:ranking}.ranking-method li{display:grid;grid-template-columns:27px minmax(0,1fr);align-content:start;gap:3px 8px;min-width:0;padding:10px;border:1px solid var(--l12-ui-line);counter-increment:ranking}.ranking-method li::before{content:counter(ranking,decimal-leading-zero);grid-row:1/3;color:var(--l12-ui-accent);font-size:12px;font-weight:900}.ranking-method li strong{overflow-wrap:anywhere;font-size:13px}.ranking-method li span{overflow-wrap:anywhere;color:var(--l12-ui-text-muted);font-size:12px;line-height:1.55}
-@media(max-width:1000px){.ranking-method ol{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:700px){.ranking-method{padding:12px}.ranking-method ol{grid-template-columns:1fr}.ranking-method li{padding:10px}}</style>
+</style>

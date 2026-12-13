@@ -904,7 +904,7 @@ export interface TournamentPostponement {
 export interface TournamentJudgeCase {
   id: string; roundNumber: number; matchId: string; table: number; category: string; urgency: string; status: string
   requesterAccountId: string; requesterName: string; playerMessage: string; assigneeAccountId?: string; assigneeName?: string
-  staffNote?: string; resolution?: string; createdAt: string; updatedAt: string; appealedAt?: string; appealReason?: string; canManage: boolean
+  staffNote?: string; resolution?: string; createdAt: string; updatedAt: string; appealedAt?: string; appealReason?: string; canManage: boolean; blocksProgress?: boolean
 }
 export interface TournamentRound {
   id: string; number: number; status: TournamentRoundStatus; paused: boolean; startedAt?: string; pausedAt?: string
@@ -936,7 +936,15 @@ export interface TournamentSupplement {
   minutes: number; vacancies: number; closesAt?: string | null; serverTime?: string | null
   canJoin: boolean
 }
+export interface TournamentProgress {
+  officialRates: boolean; betweenRoundDrop: boolean; automatic: boolean
+  round: number; remaining: number; paused: number; underReview: number; rankingReview: boolean
+  withdrawalUntil?: string | null; preparationUntil?: string | null; serverNow?: string | null
+  withdrawalCost?: number | null
+}
+
 export interface Tournament {
+  progress?: TournamentProgress
   supplement?: TournamentSupplement
   serverTime?: string
   pairingPolicy?: TournamentPairingPolicy
@@ -989,6 +997,8 @@ export interface PublicTournamentRules {
   cutSize?: number; lateGraceMinutes: number; timeControl: RankedTimeControlConfig
 }
 export interface PublicTournamentDetail extends PublicTournamentSummary {
+  progress?: TournamentProgress
+  supplementMinutes?: number
   supplement?: TournamentSupplement
   pairingPolicy?: TournamentPairingPolicy
   announcement?: string | null

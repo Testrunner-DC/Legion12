@@ -16,7 +16,8 @@ public sealed partial class L12PlatformStore
                 .OrderBy(p => p.Rank).ToArray();
         var index = standings.Select((p, i) => (p.AccountId, i))
             .ToDictionary(p => p.AccountId, p => p.i, StringComparer.Ordinal);
-        var entries = standings.Select(p => new L12SwissPairing.Seat(p.Wins, p.OpponentScore, p.Byes > 0)).ToArray();
+        var entries = standings.Select(p => new L12SwissPairing.Seat(p.Wins,
+            tournament.SwissRankingVersion is null ? p.OpponentScore : -p.Rank, p.Byes > 0)).ToArray();
         var played = new List<(int, int)>();
         foreach (var round in tournament.Rounds.Where(r => r.Stage == "swiss"))
         foreach (var match in round.Matches)

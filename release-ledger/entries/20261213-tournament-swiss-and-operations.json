@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "id": "20261213-tournament-swiss-and-operations",
+  "date": "2026-12-13",
+  "audience": "players",
+  "title": "瑞士赛排名、赛前安排和申诉复核",
+  "changes": [
+    {
+      "category": "tournaments",
+      "text": "新建瑞士赛按胜场、两级对手平均胜率、符合条件的双人直接交锋、负场轮次平方和及开赛抽签依次排名。可在排名页查看同分比较依据。已创建的赛事沿用原办法。",
+      "paths": [
+        "opcgpro-vue/src/l12/site/TournamentRankingDetails.vue",
+        "opcgpro-vue/src/l12/site/TournamentRankingRules.vue",
+        "opcgpro-vue/src/l12/tournamentRanking.ts",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.OfficialSwiss.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.TournamentFinishes.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.TournamentRankingExplanation.cs",
+        "服务端WebSocket/TwelveLegions/L12SwissPairing.cs",
+        "服务端WebSocket/TwelveLegions/L12SwissRanking.cs"
+      ]
+    },
+    {
+      "category": "tournaments",
+      "text": "创建和报名时可核对瑞士轮数、晋级人数、开赛时间与补录安排。打开赛事提醒可定位当前操作，并查看剩余桌数和最近确认的成绩。",
+      "paths": [
+        "opcgpro-vue/src/l12/platform.ts",
+        "opcgpro-vue/src/l12/site/SiteShell.vue",
+        "opcgpro-vue/src/l12/site/TournamentAccountDetail.vue",
+        "opcgpro-vue/src/l12/site/TournamentCreateWizard.vue",
+        "opcgpro-vue/src/l12/site/TournamentManagementPanel.vue",
+        "opcgpro-vue/src/l12/site/TournamentPlanSummary.vue",
+        "opcgpro-vue/src/l12/site/TournamentPublicDetail.vue",
+        "opcgpro-vue/src/l12/site/TournamentSchedulePanel.vue",
+        "opcgpro-vue/src/l12/tournamentCreatePolicy.ts",
+        "opcgpro-vue/src/l12/tournamentPlan.ts",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.PublicBrowsing.cs",
+        "服务端WebSocket/TwelveLegions/L12WebSocketServer.cs"
+      ]
+    },
+    {
+      "category": "tournaments",
+      "text": "新建瑞士赛中，本桌成绩确认后可在下轮配对前退出，确认时会显示信誉影响。自动赛在全轮结束后另留 60 秒，原有准备时间不变。",
+      "paths": [
+        "opcgpro-vue/src/l12/site/TournamentProgressPanel.vue",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.TournamentAutomation.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.TournamentProgress.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.Tournaments.cs"
+      ]
+    },
+    {
+      "category": "tournaments",
+      "text": "影响比赛结果的争议解决前，相关配对、开轮和晋级将暂停。申诉由未参与原裁决且无利益冲突的裁判复核。",
+      "paths": [
+        "opcgpro-vue/src/l12/site/TournamentJudgeDesk.vue",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.TournamentOperations.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.TournamentSwissClosure.cs"
+      ]
+    }
+  ]
+}

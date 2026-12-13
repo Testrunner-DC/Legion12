@@ -87,7 +87,8 @@ public sealed partial class L12PlatformStore
                     {
                         if (!IsSupplementOpen(working, now))
                             throw new L12TournamentVersionConflictException("当前没有开放中的补录");
-                        working.Supplement = new(now.UtcTicks, 0);
+                        // Closing the clock does not fill an unclaimed seat. Preserve the unused count for reporting.
+                        working.Supplement = new(now.UtcTicks, working.Supplement!.Seats);
                     }
                 });
         }

@@ -182,14 +182,14 @@ public sealed class TournamentSwissTieBreakerTests(ITestOutputHelper output)
         Assert.Equal(Status.Resolved, candidate.Status);
         Assert.Equal(0, candidate.Ranking.Cut(1).OpenPlaces);
         Assert.True(candidate.Ranking.Cut(2).Confirmed.SetEquals([ids[0], ids[2]]));
-        Assert.Equal(new[] { ids[0], ids[2] }, t.FinalSwissStandings.Take(2).Select(x => x.AccountId));
+        Assert.Equal(Order(candidate.Ranking), t.FinalSwissStandings.Select(x => x.AccountId));
         var restarted = f.Open();
         var replay = Resolve(L12SwissRanking.Rank(ids.Reverse(), games.Reverse(), 1), t.Id, 1, f.Seed(t.Id));
         Assert.Equal(Order(candidate.Ranking), Order(replay.Ranking));
         var next = restarted.CreateNextRound(f.Admin, t.Id, t.Version, Context(), true);
         var final = Assert.Single(next.Rounds.Single(r => r.Stage == "elimination").Matches);
-        Assert.Equal(ids[0], final.PlayerAAccountId);
-        Assert.Equal(ids[2], final.PlayerBAccountId);
+        Assert.Equal(t.FinalSwissStandings[0].AccountId, final.PlayerAAccountId);
+        Assert.Equal(t.FinalSwissStandings[1].AccountId, final.PlayerBAccountId);
         Assert.Equal(seed, f.Seed(t.Id));
         output.WriteLine("engine=" + string.Join(",", played.Select(m => m.RecordedMatchId))
             + " privateOrderStable=true officialCutUnchanged=true");

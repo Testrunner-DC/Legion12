@@ -942,7 +942,7 @@ onBeforeUnmount(() => {
 
     <aside v-if="currentTournamentNotice" class="tournament-key-notice" role="status" aria-live="polite">
       <span><b>{{ currentTournamentNotice.name }}</b> · {{ tournamentNoticeText[currentTournamentNotice.kind] }}</span>
-      <router-link :to="'/battle/tournaments/' + encodeURIComponent(currentTournamentNotice.code)" @click="dismissTournamentNotice()">查看赛事</router-link>
+      <router-link :to="'/battle/tournaments/' + encodeURIComponent(currentTournamentNotice.code) + '?notice=' + currentTournamentNotice.kind" @click="dismissTournamentNotice()">{{ currentTournamentNotice.kind === 'pairings' ? '查看我的桌次' : '查看赛事' }}</router-link>
       <button type="button" aria-label="关闭赛事提醒" @click="dismissTournamentNotice()">×</button>
     </aside>
     <SeasonSummaryNotice :suspended="Boolean(currentAlternateArtNotification)"/>

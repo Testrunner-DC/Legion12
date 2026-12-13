@@ -10,7 +10,7 @@ using Xunit;
 namespace GrandUMI.Tests;
 
 [Collection("Platform environment")]
-public sealed class PublicTournamentBrowsingTests
+public sealed class PublicTournamentBrowsingTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     [Fact]
     public async Task AnonymousBrowseShowsOnlyPublicAllowlistedTournamentAndNeverDependsOnIdentity()
@@ -63,7 +63,11 @@ public sealed class PublicTournamentBrowsingTests
         AssertAllowlisted(detailJson.RootElement, "code", "name", "organizerName", "status", "format",
             "phase", "maxPlayers", "startAt", "roundMinutes", "checkInMinutes", "counts", "description",
             "registrationVisibility", "registrationOpen", "registrationOpensAt", "registrationClosesAt", "announcement", "operationMode", "intermissionMinutes",
-            "automationStatus", "nextAutomaticActionAt", "rules", "participants", "rounds", "finalStandings", "pairingPolicy");
+            "automationStatus", "nextAutomaticActionAt", "rules", "participants", "rounds", "finalStandings", "pairingPolicy", "supplementMinutes", "progress");
+        AssertAllowlisted(detailJson.RootElement.GetProperty("progress"), "officialRates", "betweenRoundDrop",
+            "automatic", "round", "remaining", "paused", "underReview", "rankingReview",
+            "withdrawalUntil", "preparationUntil", "serverNow", "withdrawalCost");
+        Assert.Equal(0, detailJson.RootElement.GetProperty("supplementMinutes").GetInt32());
         var policy = detailJson.RootElement.GetProperty("pairingPolicy");
         AssertAllowlisted(policy, "swissPairingVersion", "closedAfterRound", "relaxedRounds");
         Assert.Equal(1, policy.GetProperty("swissPairingVersion").GetInt32());
@@ -97,6 +101,61 @@ public sealed class PublicTournamentBrowsingTests
     }
 
     [Fact]
+    public async Task PublicPlanMatchesSavedCutAndExposesOnlyDurationBeforeSupplement()
+    {
+        await using var f = await Fixture.CreateAsync();
+        var t = f.Store.CreateTournament(f.Organizer, Payload("赛制核对", "public") with
+        {
+            Format = "swiss-cut", SwissRounds = 3, CutSize = 4, RegistrationVisibility = "staff",
+            SupplementMinutes = 7
+        }, Context("create-plan"), true);
+        t = f.Store.RegisterTournament(f.Organizer, t.Id, new(), t.Version, Context("register"), true);
+        var url = $"/api/public/tournaments/code/{t.Code}";
+        async Task Check(int minutes, int rounds)
+        {
+            var before = FileHash(f.PlatformPath);
+            var check = f.Store.TournamentStartCheck(f.Organizer, t.Id);
+            Assert.False(check.CanStart);
+            Assert.Equal(1, check.RegisteredPlayers);
+            Assert.Equal(0, check.EligiblePlayers);
+            Assert.Equal(4, check.CutSize);
+            Assert.Equal(rounds, check.SwissRounds);
+            Assert.Null(t.Supplement); // The persisted command receipt excludes derived details.
+            var detail = f.Store.TournamentByCode(f.Organizer, t.Code)!;
+            Assert.Equal(minutes, detail.Supplement!.Minutes);
+            using var response = await f.Client.GetAsync(url);
+            response.EnsureSuccessStatusCode();
+            AssertNoStore(response);
+            var text = await response.Content.ReadAsStringAsync();
+            using var doc = JsonDocument.Parse(text);
+            var root = doc.RootElement;
+            AssertNoForbiddenProperties(root);
+            Assert.Empty(root.GetProperty("participants").EnumerateArray());
+            Assert.False(root.TryGetProperty("supplement", out _));
+            Assert.Equal(rounds, root.GetProperty("rules").GetProperty("swissRounds").GetInt32());
+            Assert.Equal(4, root.GetProperty("rules").GetProperty("cutSize").GetInt32());
+            Assert.Equal(minutes, root.GetProperty("supplementMinutes").GetInt32());
+            var field = ",\"supplementMinutes\":" + minutes;
+            var size = System.Text.Encoding.UTF8.GetByteCount(text);
+            var delta = size - System.Text.Encoding.UTF8.GetByteCount(text.Replace(field, ""));
+            Assert.Equal(minutes < 10 ? 22 : 23, delta);
+            Assert.Equal(before, FileHash(f.PlatformPath));
+            output.WriteLine($"T09 minutes={minutes} bytes={size} delta={delta} storageUnchanged=true");
+        }
+        await Check(7, 3);
+        t = f.Store.SetTournamentSchedule(f.Organizer, t.Id, new(12, 4, 15), t.Version,
+            Context("schedule") with { Reason = "调整测试" }, true);
+        await Check(15, 4);
+        t = f.Store.SetTournamentPhase(f.Organizer, t.Id, new("pre-check-in", "签到"), t.Version, Context("phase"), true);
+        t = f.Store.SetTournamentSupplement(f.Organizer, t.Id, true, 9, t.Version,
+            Context("open") with { Reason = "开放补录" }, true);
+        using var opened = JsonDocument.Parse(await f.Client.GetStringAsync(url));
+        Assert.False(opened.RootElement.TryGetProperty("supplementMinutes", out _));
+        Assert.Equal(9, opened.RootElement.GetProperty("supplement").GetProperty("minutes").GetInt32());
+        Assert.False(opened.RootElement.GetProperty("supplement").GetProperty("canJoin").GetBoolean());
+    }
+
+    [Fact]
     public async Task StaffOnlyRegistrationNeverLeaksParticipantIdentityThroughPublicDetail()
     {
         await using var fixture = await Fixture.CreateAsync();
@@ -125,6 +184,7 @@ public sealed class PublicTournamentBrowsingTests
         Assert.DoesNotContain(player.Username, text, StringComparison.Ordinal);
         using var json = JsonDocument.Parse(text);
         Assert.Empty(json.RootElement.GetProperty("participants").EnumerateArray());
+        Assert.False(json.RootElement.TryGetProperty("supplementMinutes", out _));
         Assert.Equal(2, json.RootElement.GetProperty("counts").GetProperty("registered").GetInt32());
         var publicRound = Assert.Single(json.RootElement.GetProperty("rounds").EnumerateArray());
         Assert.Empty(publicRound.GetProperty("standings").EnumerateArray());

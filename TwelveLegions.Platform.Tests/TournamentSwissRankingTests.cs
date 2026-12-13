@@ -303,6 +303,22 @@ public sealed class TournamentSwissRankingTests(ITestOutputHelper output)
             var original = JsonSerializer.Serialize(saved);
             string[] Files() => Directory.GetFiles(root, "*.db*").Order().Select(Digest).ToArray();
             var before = Files();
+            var c = saved.FinalSwissStandings.Single(x => names[x.AccountId] == "C");
+            var aStanding = saved.FinalSwissStandings.Single(x => names[x.AccountId] == "A");
+            var comparison = store.TournamentRankingExplanation(null, item.Code, 3,
+                Math.Min(c.Rank, aStanding.Rank), Math.Max(c.Rank, aStanding.Rank))!;
+            Assert.Equal("loss-squares", comparison.OfficialBasis);
+            Assert.Equal(new[] { "C", "A", "B", "D" }, saved.FinalSwissStandings.Select(x => names[x.AccountId]));
+            Assert.Equal("multi", comparison.Trial.Direct);
+            Assert.Equal(3, comparison.Trial.GroupSize);
+            Assert.Equal("loss-squares", comparison.Trial.Basis);
+            Assert.Equal(c.Rank, comparison.Trial.HigherRank);
+            Assert.Equal(9, (c.Rank < aStanding.Rank ? comparison.Trial.First : comparison.Trial.Second)!.LossSquares);
+            Assert.Equal(4, (c.Rank < aStanding.Rank ? comparison.Trial.Second : comparison.Trial.First)!.LossSquares);
+            Assert.Equal("5/9", comparison.Trial.First!.OpponentRate);
+            Assert.Equal(comparison.Trial.First.OpponentsOpponentRate, comparison.Trial.Second!.OpponentsOpponentRate);
+            Assert.Null(store.TournamentRankingExplanation(host, item.Code, 4, 1, 2));
+            output.WriteLine("T08 cycle " + JsonSerializer.Serialize(comparison));
             Assert.Contains(before, line => line.StartsWith("matches.db "));
             Assert.Contains(before, line => line.StartsWith("platform.db "));
             for (var i = 0; i < 100; i++)

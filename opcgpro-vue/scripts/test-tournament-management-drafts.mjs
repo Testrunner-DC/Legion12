@@ -51,7 +51,7 @@ function mount() {
     if (id === 'vue') return Vue
     if (id === 'vue-router') return { useRoute: () => route }
     if (id === '@/l12/tournamentSupplement') return supplement
-    if (id === './TournamentSupplementControls.vue' || id === './TournamentAnnouncement.vue' || id === './TournamentSwissClosure.vue') return { default: { render: () => null } }
+    if (id === './TournamentPlanSummary.vue' || id === './TournamentSupplementControls.vue' || id === './TournamentAnnouncement.vue' || id === './TournamentSwissClosure.vue') return { default: { render: () => null } }
     if (id === '@/l12/platform') return { platformState, tournamentApi: api, friendApi: { friends: () => Promise.resolve([]) } }
     if (id === '@/l12/tournamentLabels') return { tournamentAutomationStatusText: String, tournamentFormatText: String }
     throw new Error(`unexpected import ${id}`)

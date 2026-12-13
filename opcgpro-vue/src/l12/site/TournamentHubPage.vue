@@ -3,13 +3,31 @@ import { careerFinish } from './tournamentResults'
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { authState, platformState, publicTournamentApi, tournamentApi, tournamentEligibilityApi, type TournamentEligibility, type TournamentCareer, type TournamentSummaryPage, type TournamentSummary, type PublicTournamentSummary } from '@/l12/platform'
+import { authState, hasPermission, platformRequest, platformState, publicTournamentApi, tournamentApi, tournamentEligibilityApi, type TournamentEligibility, type TournamentCareer, type TournamentSummaryPage, type TournamentSummary, type PublicTournamentSummary } from '@/l12/platform'
 import { tournamentFormatText, tournamentStatusText } from '@/l12/tournamentLabels'
 import TournamentCreateWizard from './TournamentCreateWizard.vue'
 import TournamentSummaryList from './TournamentSummaryList.vue'
 import { tournamentHubSection, type TournamentHubSection as Section } from './tournamentHubNavigation'
 import { createVisibleResourceRead } from '../visibleResourceRead'
 
+const reporting = ref(false)
+async function exportReport(days: number) {
+  if (reporting.value || !hasPermission('tournaments.manage')) return
+  const owner = platformState.token
+  reporting.value = true
+  try {
+    const report = await platformRequest('/api/tournaments/participation-report?offsetDays=' + days, { cache: 'no-store' })
+    if (disposed || !owner || owner !== platformState.token || !hasPermission('tournaments.manage')) return
+    const link = document.createElement('a')
+    const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }))
+    link.href = url
+    link.download = 'tournament-' + (days ? 'previous' : 'recent') + '-30-days.json'
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  } catch {
+    if (!disposed && owner === platformState.token) notice.value = '无法导出赛事参与报表，请核对权限后重试。'
+  } finally { reporting.value = false }
+}
 const route = useRoute(); const router = useRouter()
 const section = ref<Section>(tournamentHubSection(route.query.section)); const search = ref(''); const format = ref(''); const timeRange = ref('')
 const loading = ref(false); const notice = ref(''); const page = ref(1)
@@ -143,6 +161,12 @@ onMounted(() => { void refreshEligibility() })
         <b v-if="identity && eligibility?.effective" class="eligibility-badge">已获得赛事资质</b>
         <b v-else-if="identity && eligibility?.status === 'pending'" class="eligibility-badge pending">赛事资质待审核</b>
         <b v-else-if="identity && eligibility?.status === 'rejected'" class="eligibility-badge rejected">资质申请已驳回</b>
+        <details v-if="identity && hasPermission('tournaments.manage')">
+          <summary>参赛报表</summary>
+          <p>按首轮实际开始的 UTC 日期汇总，仅导出脱敏统计。缺少记录或分母时比率为空。</p>
+          <button :disabled="reporting" @click="exportReport(0)">最近 30 个完整日</button>
+          <button :disabled="reporting" @click="exportReport(30)">前 30 日（含复参）</button>
+        </details>
         <button class="primary create-button" type="button" @click="openCreateOrEligibility">{{ !identity ? '登录举办赛事' : (eligibility?.effective ? '创建赛事' : (eligibility?.status === 'pending' ? '等待资质审核' : '申请赛事资格')) }}</button>
       </div>
     </header>

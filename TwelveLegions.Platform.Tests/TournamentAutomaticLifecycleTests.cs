@@ -373,11 +373,13 @@ public sealed class TournamentAutomaticLifecycleTests
             fixture.Store.AdvanceAutomaticTournaments(start.AddMinutes(8));
             tournament = fixture.Store.Tournament(fixture.Admin, tournament.Id)!;
             var beforeExplicitDrop = tournament.Version;
-            tournament = fixture.Store.DropTournament(absent, tournament.Id, tournament.Version,
-                Context("explicit-drop-after-no-show"), true);
+            Assert.Throws<L12TournamentVersionConflictException>(() => fixture.Store.DropTournament(absent,
+                tournament.Id, tournament.Version, Context("explicit-drop-after-no-show"), true));
+            Assert.Equal(beforeExplicitDrop, fixture.Store.Tournament(fixture.Admin, tournament.Id)!.Version);
+            TournamentCompatibilitySample.HistoricalDrop(fixture.Store, tournament.Id, absent.Id);
             Assert.Throws<L12TournamentVersionConflictException>(() => fixture.Store.RequestTournamentRematch(
                 fixture.Judge, tournament.Id, match.Id, new L12TournamentRematchPayload("竞争中的旧重赛"),
-                beforeExplicitDrop, Context("stale-rematch-after-drop"), true));
+                beforeExplicitDrop - 1, Context("stale-rematch-after-drop"), true));
             Assert.Throws<L12TournamentVersionConflictException>(() => fixture.Store.RequestTournamentRematch(
                 fixture.Judge, tournament.Id, match.Id, new L12TournamentRematchPayload("不得恢复主动退赛"),
                 tournament.Version, Context("fresh-rematch-after-drop"), true));

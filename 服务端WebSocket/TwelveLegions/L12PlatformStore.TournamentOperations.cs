@@ -372,12 +372,17 @@ public sealed partial class L12PlatformStore
             if (!IsConfiguredStaff(row, assigneeId))
                 throw new L12TournamentScopeException("受理人必须是本场主办者或裁判");
             var match = RequireMatch(row, judgeCase.MatchId).Match;
+            RequireIndependentMatchStaff(actor.Id, match);
             RequireIndependentMatchStaff(assigneeId, match);
+            RequireIndependentReviewer(judgeCase, assigneeId);
+            if (judgeCase.Status is "closed" or "ruled" or "rejected")
+                throw new L12TournamentVersionConflictException("已裁决案件不能重新分派");
             _ = RequireText(payload.Reason, "分派理由", 500);
             return Mutate(actor, row, "judge-case-assign", judgeCase.Id, context, apply, working =>
             {
                 var target = RequireJudgeCase(working, judgeCase.Id);
                 target.AssigneeAccountId = assigneeId;
+                target.BlocksProgress = null;
                 target.Status = "assigned";
                 target.UpdatedAt = DateTimeOffset.UtcNow;
             });
@@ -398,20 +403,28 @@ public sealed partial class L12PlatformStore
             if (judgeCase.AssigneeAccountId is not null && judgeCase.AssigneeAccountId != actor.Id
                 && row.OrganizerAccountId != actor.Id)
                 throw new L12TournamentScopeException("案件已分派给其他裁判");
-            var status = Allowed(payload.Status, "案件状态", "investigating", "ruled", "closed", "rejected");
-            var resolution = status is "ruled" or "closed"
+            RequireIndependentReviewer(judgeCase, actor.Id);
+            var status = Allowed(payload.Status, "案件状态", "investigating", "ruled", "closed", "rejected", "consultation");
+            var consultation = status == "consultation";
+            if (judgeCase.Status is "closed" or "rejected" ||
+                judgeCase.Status == "ruled" && status != "closed")
+                throw new L12TournamentVersionConflictException("裁定后只可结案或由参赛者申诉");
+            if (consultation && (judgeCase.Category is not ("rules" or "technical") || judgeCase.AppealedAt is not null))
+                throw new L12TournamentVersionConflictException("迟到、赛果和申诉必须先完成裁判复核");
+            var resolution = status is "ruled" or "closed" or "consultation" or "rejected"
                 ? RequireText(payload.Resolution, "处理结论", 1000)
                 : OptionalText(payload.Resolution, 1000);
             var staffNote = OptionalText(payload.StaffNote, 2000);
             return Mutate(actor, row, "judge-case-resolve", judgeCase.Id, context, apply, working =>
             {
                 var target = RequireJudgeCase(working, judgeCase.Id);
-                target.AssigneeAccountId ??= actor.Id;
-                target.Status = status;
+                if (target.Status != "ruled") target.AssigneeAccountId = actor.Id;
+                target.BlocksProgress = consultation ? false : null;
+                target.Status = consultation ? "investigating" : status;
                 target.Resolution = resolution;
                 target.StaffNote = staffNote;
                 target.UpdatedAt = DateTimeOffset.UtcNow;
-                if (status is "closed" or "rejected")
+                if (!BlocksProgress(target))
                     ResumeAutomationAfterClosedCases(working, target.UpdatedAt);
             });
         }
@@ -436,6 +449,8 @@ public sealed partial class L12PlatformStore
             return Mutate(actor, row, "judge-case-appeal", judgeCase.Id, context, apply, working =>
             {
                 var target = RequireJudgeCase(working, judgeCase.Id);
+                target.OriginalRuler = target.AssigneeAccountId;
+                target.BlocksProgress = null;
                 target.Status = "appealed";
                 target.AppealedAt = DateTimeOffset.UtcNow;
                 target.AppealReason = reason;
@@ -609,6 +624,23 @@ public sealed partial class L12PlatformStore
         }
     }
 
+    private static bool BlocksProgress(TournamentJudgeCaseRow c)
+        => c.Status is not ("closed" or "rejected") &&
+           !(c.BlocksProgress == false && c.AppealedAt is null && c.Status == "investigating"
+             && c.Category is "technical" or "rules" && !string.IsNullOrWhiteSpace(c.Resolution));
+
+    private static void RequireNoBlockingDispute(TournamentRow row)
+    {
+        if (row.JudgeCases.Any(BlocksProgress))
+            throw new L12TournamentVersionConflictException("存在待复核的裁判案件，请先处理再推进比赛");
+    }
+
+    private static void RequireIndependentReviewer(TournamentJudgeCaseRow item, string account)
+    {
+        if (item.AppealedAt is not null && (string.IsNullOrEmpty(item.OriginalRuler) || item.OriginalRuler == account))
+            throw new L12TournamentScopeException("申诉需由原裁决以外的独立裁判复核，原裁决人不明时请先核实");
+    }
+
     private static TournamentJudgeCaseRow RequireJudgeCase(TournamentRow row, string caseId)
         => row.JudgeCases.FirstOrDefault(item => item.Id == caseId)
            ?? throw new KeyNotFoundException("裁判案件不存在");
@@ -629,14 +661,15 @@ public sealed partial class L12PlatformStore
         var requester = AccountById(judgeCase.RequesterAccountId);
         var assignee = judgeCase.AssigneeAccountId is null ? null : AccountById(judgeCase.AssigneeAccountId);
         var conflict = IsTournamentMatchParticipant(viewer.Id, match);
-        var canManage = configuredStaff && !conflict;
+        var canManage = configuredStaff && !conflict && (judgeCase.AppealedAt is null ||
+                judgeCase.OriginalRuler is { Length: > 0 } id && id != viewer.Id);
         return new L12TournamentJudgeCaseView(judgeCase.Id, judgeCase.RoundNumber, judgeCase.MatchId,
             match.Table, judgeCase.Category, judgeCase.Urgency, judgeCase.Status,
             judgeCase.RequesterAccountId, requester is null ? "已删除账号" : PublicUsername(requester),
             judgeCase.PlayerMessage, judgeCase.AssigneeAccountId,
             assignee is null ? null : PublicUsername(assignee), canManage ? judgeCase.StaffNote : null,
             judgeCase.Resolution, judgeCase.CreatedAt, judgeCase.UpdatedAt, judgeCase.AppealedAt,
-            judgeCase.AppealReason, canManage);
+            judgeCase.AppealReason, canManage, judgeCase.BlocksProgress);
     }
 
     private static string Csv(string value)

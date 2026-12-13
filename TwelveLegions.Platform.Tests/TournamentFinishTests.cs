@@ -171,7 +171,8 @@ public sealed class TournamentFinishTests(ITestOutputHelper output)
         using var f = new Fixture(4);
         var t = Rule(f, Start(f, "single"));
         var winner = f.Players.Single(p => p.Id == t.Rounds[0].Matches[0].PlayerAAccountId);
-        t = f.Store.DropTournament(winner, t.Id, t.Version, Context(), true);
+        Assert.Throws<L12TournamentVersionConflictException>(() => f.Store.DropTournament(winner, t.Id, t.Version, Context(), true));
+        TournamentCompatibilitySample.HistoricalDrop(f.Store, t.Id, winner.Id);
         f.Store.CreateNextRound(f.Admin, t.Id, t.Version, Context(), true);
         t = f.Store.Tournament(f.Admin, t.Id)!;
         Assert.Equal("bye", Assert.Single(t.Rounds.Last().Matches).Result);

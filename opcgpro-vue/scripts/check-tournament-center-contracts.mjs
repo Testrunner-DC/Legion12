@@ -8,11 +8,15 @@ import { tournamentNoticeGroups, tournamentNoticeTemplateContract } from './tour
 const root = process.cwd()
 const read = file => fs.readFileSync(path.join(root, file), 'utf8')
 const detail = read('src/l12/site/TournamentAccountDetail.vue')
+const rankingRules = read('src/l12/site/TournamentRankingRules.vue')
+const rankingDetails = read('src/l12/site/TournamentRankingDetails.vue')
+const rankingRead = read('src/l12/tournamentRanking.ts')
 const publicDetail = read('src/l12/site/TournamentPublicDetail.vue')
 const management = read('src/l12/site/TournamentManagementPanel.vue')
 const judge = read('src/l12/site/TournamentJudgeDesk.vue')
 const summary = read('src/l12/site/TournamentSummaryList.vue')
 const wizard = read('src/l12/site/TournamentCreateWizard.vue')
+const planSummary = read('src/l12/site/TournamentPlanSummary.vue')
 const hub = read('src/l12/site/TournamentHubPage.vue')
 const platform = read('src/l12/platform.ts')
 const router = read('src/router/index.ts')
@@ -140,6 +144,10 @@ const throwsWith = (work, expected) => {
 }
 const policyCards = [...Array.from({ length: 8 }, (_, index) => `S01-DS0${index + 1}`), 'S01-DS10']
 const formatBase = { format: 'swiss-cut', maxPlayers: 16, swissRounds: 4, cutSize: 8 }
+const plan = await loadTypeScriptModule(read('src/l12/tournamentPlan.ts'))
+const event = { code: 'A', status: 'registration', format: 'swiss-cut', maxPlayers: 16, rules: { swissRounds: 4, cutSize: 4 }, supplementMinutes: 0 }
+const changed = { ...event, rules: { swissRounds: 3, cutSize: 4 }, supplementMinutes: 7 }
+const history = plan.updatePlanHistory(changed, plan.updatePlanHistory(event))
 const roomBase = {
   status: 'online', recoveryPhase: 'snapshot-acknowledged', connectionIssue: 'none', notice: '',
   room: { tournamentId: 't-1', tournamentMatchId: 'm-1', started: false, yourPlayerIndex: 0,
@@ -183,17 +191,18 @@ const checks = [
   ['dangerous organizer actions are visually separated', management.includes('class="danger-zone"') && management.includes('class="danger" @click="cancel"') && hasDangerRemoveAction(detail)],
   ['responsive standings become labeled cards', detail.includes('class="standings-table"') && detail.includes('data-label="胜-负-平"') && detail.includes('.standings-table .thead{display:none}')],
   ['Swiss ranking explanation matches the authoritative comparator without exposing account IDs',
-    detail.match(/class="ranking-method"/g)?.length === 2
-      && detail.match(/v-if="hasSwissStandings"/g)?.length === 2
+    detail.match(/<TournamentRankingRules v-if="hasSwissStandings"/g)?.length === 2
       && detail.includes("tournament.value?.format === 'swiss' || tournament.value?.format === 'swiss-cut'")
-      && detail.includes('轮空计 1 胜')
-      && detail.includes('轮空不产生对手')
-      && detail.includes("name: '对手胜场和', explanation: '实际交手过的每位对手，其胜场相加；分数较高者在前。轮空不产生对手。'")
-      && detail.includes("name: '对手的对手胜场和', explanation: '把每位实际交手对手的“对手胜场和”相加；分数较高者在前。'")
-      && detail.includes("name: '最终同分顺序', explanation: '以上条件仍相同时，系统按固定顺序确定先后；相同赛果不会随机换位。'")
-      && !detail.includes('账号 ID')
+      && [detail, publicDetail].every(source => source.includes('<TournamentRankingDetails') && source.includes('<TournamentRankingRules'))
+      && publicDetail.includes(':code="tournament.code" anonymous')
+      && rankingRules.includes('轮空计 1 胜') && rankingRules.includes('轮空不产生对手')
+      && rankingRules.includes('有对手的已结算桌次') && rankingRules.includes('把各位对手的对手胜场和相加')
+      && rankingRules.includes('系统按固定顺序确定先后') && rankingRules.includes('三人及以上整组跳过')
+      && rankingDetails.includes('不影响正式排名和晋级') && rankingDetails.includes('决定项')
+      && rankingRead.includes('sameSnapshot') && rankingRead.includes('rank-comparison?')
+      && !detail.includes('账号 ID') && !/accountId|swissTieSeed/i.test(rankingRead + rankingRules + rankingDetails)
       && tournamentServer.includes('if (match.Result == "bye") { wins[match.PlayerAAccountId]++; byes[match.PlayerAAccountId]++; }')
-      && appearsInOrder(detail, ["name: '胜场'", "name: '对手胜场和'", "name: '对手的对手胜场和'", "name: '最近直接交锋'", "name: '种子'", "name: '最终同分顺序'"])
+      && appearsInOrder(rankingRules, ["name: '胜场'", "name: '对手胜场和'", "name: '对手的对手胜场和'", "name: '最近直接交锋'", "name: '种子'", "name: '最终同分顺序'"])
       && appearsInOrder(standingComparator, ['second.Wins.CompareTo(first.Wins)', 'second.OpponentScore.CompareTo(first.OpponentScore)', 'second.OpponentsOpponentScore.CompareTo(first.OpponentsOpponentScore)', 'matches.LastOrDefault', 'first.Seed.CompareTo(second.Seed)', 'string.CompareOrdinal(first.AccountId, second.AccountId)'])],
   ['creation progress and tournament timing stay visibly structured', wizard.includes('class="stepper"') && wizard.includes('TOURNAMENT TIMING') && wizard.includes('轮次与对局计时') && wizard.includes('报名时无需提交，赛前签到时锁定')],
   ['public detail exposes event facts and an explicit registration path before sign-in', publicDetail.includes('class="panel registration-callout"') && publicDetail.includes('登录并报名') && publicDetail.includes('登录后可直接报名') && publicDetail.includes('赛前签到时选择并锁定本人牌库')],
@@ -215,6 +224,9 @@ const checks = [
   ['critical tournament actions use inline reasons', !detail.includes('prompt(') && !judge.includes('prompt(') && !management.includes('confirm(') && detail.includes('participantReasons[person.accountId]') && judge.includes('appealReasons[item.id]')],
   ['organizer transfer uses eligible named candidates', management.includes('transferCandidates') && management.includes('选择本场裁判或主办者好友')],
   ['career history is visible and server-paged', hub.includes('个人赛事履历') && hub.includes('career.totalPages') && platform.includes("params.set('pageSize', String(query.pageSize))")],
+  ['plan summary uses the actual settings at all four entry points', [wizard, detail, publicDetail, management].every(s => s.includes('<TournamentPlanSummary')) && !wizard.includes('templates.find(item => item.format') && planSummary.includes('报名时无需提交，赛前签到时锁定') && planSummary.includes('前 {{ plan.cutSize }} 名晋级淘汰赛')],
+  ['saved changes use the public plan alone and cannot cross events', history.changes.length === 2 && history.changes[0].includes('4 轮 → 3 轮') && history.changes[1].includes('手动结束 → 7 分钟') && !plan.updatePlanHistory({ ...event, code: 'B' }, history).changes.length],
+  ['duration advertised before opening yields to the actual window', plan.planOf({ ...changed, supplement: { state: 'open', minutes: 11 } }).supplementMinutes === 11],
   ['tournament visible timing uses minutes while authority stays in seconds', [detail, wizard, admin].every(source => !source.includes('（秒）') && !source.includes('操作秒数') && !source.includes('重连秒数') && !source.includes('选择秒数') && !source.includes('调度秒数') && !source.includes(' }} 秒')) && wizard.includes('timeControlMinutes') && admin.includes('timeControlMinutes') && time.includes('tournamentTimeControlSeconds') && time.includes('tournamentMinutesLabel')],
   ['format switches remove mutually exclusive cut fields', createPolicy.includes("input.format === 'single'") && createPolicy.includes('swissRounds: 0, cutSize: undefined') && createPolicy.includes("input.format === 'swiss-cut'") && createPolicy.includes('cutSize: undefined')],
   ['single elimination hides the mutually exclusive swiss-round input', wizard.includes(`<label v-if="form.format !== 'single'">瑞士轮数`) && admin.includes(`<label v-if="form.format!=='single'">瑞士轮数`)],

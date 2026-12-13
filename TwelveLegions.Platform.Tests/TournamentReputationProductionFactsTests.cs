@@ -112,11 +112,13 @@ public sealed class TournamentReputationProductionFactsTests
         else
         {
             var beforeExplicitDrop = t.Version;
-            t = f.Store.DropTournament(absent, t.Id, t.Version, f.Audit, true);
-            Assert.Equal(beforeExplicitDrop + 1, t.Version);
+            Assert.Throws<L12TournamentVersionConflictException>(() =>
+                f.Store.DropTournament(absent, t.Id, t.Version, f.Audit, true));
+            Assert.Equal(beforeExplicitDrop, f.Store.Tournament(f.Admin, t.Id)!.Version);
+            TournamentCompatibilitySample.HistoricalDrop(f.Store, t.Id, absent.Id);
             Assert.Equal(1, f.Store.TournamentReputationProjection(absent, absent.Id, start).Revision);
             Assert.Throws<L12TournamentVersionConflictException>(() => f.Store.RequestTournamentRematch(f.Admin,
-                t.Id, match.Id, new("synthetic stale rematch"), beforeExplicitDrop, f.Audit, true));
+                t.Id, match.Id, new("synthetic stale rematch"), beforeExplicitDrop - 1, f.Audit, true));
             Assert.Throws<L12TournamentVersionConflictException>(() => f.Store.RequestTournamentRematch(f.Admin,
                 t.Id, match.Id, new("synthetic explicit withdrawal cannot be undone"), t.Version, f.Audit, true));
         }

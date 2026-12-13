@@ -23,7 +23,7 @@ public sealed partial class L12PlatformStore
             return results;
 
         bool Wanted(string id) => onlyAccount is null || id == onlyAccount;
-        var disputed = row.JudgeCases.Where(c => c.Status is not ("closed" or "rejected"))
+        var disputed = row.JudgeCases.Where(BlocksProgress)
             .Select(c => c.MatchId).ToHashSet(StringComparer.Ordinal);
         var swiss = row.Rounds.LastOrDefault(r => r.Stage == "swiss" && r.Status == "completed"
             && r.StandingsCapturedAt is not null && r.Standings.Count > 0);

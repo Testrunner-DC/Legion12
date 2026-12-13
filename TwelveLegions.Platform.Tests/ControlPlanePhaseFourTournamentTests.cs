@@ -230,6 +230,9 @@ public sealed class ControlPlanePhaseFourTournamentTests
             tournament = store.ApplyTournamentRuling(admin, tournament.Id, match.Id,
                 new L12TournamentRulingPayload("result", null, "player-a", "signed result"),
                 tournament.Version, Context("flow-result"), true);
+            Assert.Throws<L12TournamentVersionConflictException>(() => store.CompleteTournament(organizer,
+                tournament.Id, tournament.Version, Context("unverified-result"), true));
+            tournament = store.RecordTournamentGameResult(tournament.Id, match.Id, Guid.NewGuid().ToString("N"), 0);
             tournament = store.CompleteTournament(organizer, tournament.Id, tournament.Version,
                 Context("flow-complete"), true);
 

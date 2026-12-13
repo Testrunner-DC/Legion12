@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "20261213-tournament-participation",
+  "date": "2026-12-13",
+  "audience": "internal",
+  "reason": "有赛事管理权限者可按完整 UTC 日期导出脱敏参与报表。关闭补录时保留未填席位，用于核对原报名与实际出席情况。",
+  "paths": [
+    "opcgpro-vue/src/l12/site/TournamentHubPage.vue",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.TournamentParticipation.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.TournamentSupplement.cs"
+  ]
+}

@@ -79,7 +79,7 @@ function pageHarness(name) {
     createVisibleResourceRead: helper.createVisibleResourceRead,
     document: doc, platformState: account, route: Vue.reactive({ fullPath: '/t/synthetic', params: { code: 'synthetic' }, query: {} }),
     loading: ref(false), busy: ref(false), notice: ref(''), readModelCurrent: ref(true), readModelOwner: ref(0),
-    tournament: model, tournaments: rows, result, career: ref({ private: true }), identity: ref('synthetic-token'),
+    planHistory: ref(undefined), tournament: model, tournaments: rows, result, career: ref({ private: true }), identity: ref('synthetic-token'),
     section: ref('mine'), format: ref(''), timeRange: ref(''), page: ref(1), careerPage: ref(1), search: ref(''),
     emptyResult: () => ({ items: [] }), accountId: ref('actor'), activeRegistration: Vue.computed(() => !!model.value?.participants?.some(person => person.accountId === 'actor')),
     catalog: ref([]), deckId: ref('unsaved-deck'), selectedDeckMetadata: ref({ id: 'unsaved-deck' }), deckSelectorOpen: ref(true),

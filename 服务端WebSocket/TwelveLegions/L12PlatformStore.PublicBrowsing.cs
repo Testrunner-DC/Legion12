@@ -102,7 +102,9 @@ public sealed record L12PublicTournamentDetailView(
     IReadOnlyList<L12PublicTournamentRoundView> Rounds,
     IReadOnlyList<L12PublicTournamentStandingView> FinalStandings, DateTimeOffset? RegistrationOpensAt = null, DateTimeOffset? RegistrationClosesAt = null, string Announcement = "",
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] L12SwissPairingPolicyView? PairingPolicy = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] L12TournamentSupplementView? Supplement = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] L12TournamentSupplementView? Supplement = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? SupplementMinutes = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] L12TournamentProgress? Progress = null);
 
 public sealed partial class L12PlatformStore
 {
@@ -219,7 +221,9 @@ public sealed partial class L12PlatformStore
             namesVisible
                 ? row.FinalSwissStandings.OrderBy(item => item.Rank).Select(ToPublicTournamentStanding).ToArray()
                 : [], row.RegistrationOpensAt, row.RegistrationClosesAt, row.Announcement ?? string.Empty, SwissPairingPolicy(row),
-            SupplementView(row, null));
+            SupplementView(row, null),
+            // Announce only the configured duration until the public window has its own status.
+            row.Status == "registration" && row.Supplement is null ? SupplementMinutes(row) : null, Progress(row, null));
     }
 
     private L12PublicTournamentStandingView ToPublicTournamentStanding(TournamentStandingRow row)

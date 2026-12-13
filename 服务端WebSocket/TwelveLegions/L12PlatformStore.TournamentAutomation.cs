@@ -98,6 +98,7 @@ public sealed partial class L12PlatformStore
 
         if (round.Status == "checkin")
         {
+            if (tournament.JudgeCases.Any(BlocksProgress)) return false;
             if (tournament.NextAutomaticActionAt is { } due && due > now) return false;
             StartTournamentRoundCore(tournament, round.Number, now, "tournament-automation");
             action = "round-start";
@@ -136,7 +137,7 @@ public sealed partial class L12PlatformStore
         }
 
         if (round.Status != "completed") return false;
-        if (tournament.JudgeCases.Any(item => item.Status is not ("closed" or "rejected")))
+        if (tournament.JudgeCases.Any(BlocksProgress))
         {
             SetAutomationAttention(tournament, "存在未关闭的裁判案件，自动推进已暂停");
             action = "attention-required";
@@ -159,6 +160,7 @@ public sealed partial class L12PlatformStore
             return true;
         }
 
+        if (WithdrawalDeadline(tournament, round) is { } until && now < until) return false;
         CreateNextRoundCore(tournament, now);
         action = "round-create";
         detail = $"第 {round.Number} 轮完成，已自动生成下一轮";
@@ -237,8 +239,15 @@ public sealed partial class L12PlatformStore
     {
         if (tournament.OperationMode != "automated"
             || tournament.AutomationStatus != "attention-required"
-            || tournament.JudgeCases.Any(item => item.Status is not ("closed" or "rejected"))) return;
+            || tournament.JudgeCases.Any(BlocksProgress)) return;
         var round = tournament.Rounds.LastOrDefault();
+        if (round?.Status == "checkin")
+        {
+            tournament.AutomationStatus = "preparing-round";
+            tournament.AutomationAttentionReason = null;
+            tournament.NextAutomaticActionAt ??= now.AddMinutes(tournament.IntermissionMinutes);
+            return;
+        }
         if (round?.Status != "completed") return;
         tournament.AutomationStatus = "round-running";
         tournament.NextAutomaticActionAt = now;
@@ -363,7 +372,11 @@ public sealed partial class L12PlatformStore
     private void CreateNextRoundCore(TournamentRow working, DateTimeOffset now)
     {
         foreach (var participant in working.Participants) participant.CheckedIn = false;
+        RequireNoBlockingDispute(working);
+        RequireConfirmedSwiss(working);
         var previous = working.Rounds.Last();
+        if (WithdrawalDeadline(working, previous) is { } until && now < until)
+            throw new L12TournamentVersionConflictException("请等待选手退出窗口结束后再配对");
         TournamentRoundRow next;
         if (previous.Stage == "elimination")
         {
@@ -375,7 +388,8 @@ public sealed partial class L12PlatformStore
             var activeStandings = working.FinalSwissStandings.Where(item =>
             {
                 var participant = working.Participants.First(candidate => candidate.AccountId == item.AccountId);
-                return !participant.Dropped && !participant.Removed && !participant.Waitlisted;
+                return !participant.Dropped && !participant.Removed && !participant.Waitlisted
+                    && (working.SwissRankingVersion is null || participant.TournamentCheckedInAt is not null);
             }).ToArray();
             if (activeStandings.Length < working.CutSize!.Value)
                 throw new L12TournamentPairingException("未退赛选手数少于 cut 人数，未创建淘汰轮");
@@ -406,6 +420,8 @@ public sealed partial class L12PlatformStore
     private static void StartTournamentRoundCore(TournamentRow working, int roundNumber,
         DateTimeOffset now, string actorId)
     {
+        RequireNoBlockingDispute(working);
+        RequireConfirmedSwiss(working);
         var target = RequireRound(working, roundNumber);
         target.Status = "running";
         target.StartedAt = now;
@@ -445,6 +461,8 @@ public sealed partial class L12PlatformStore
         working.Phase = "completed";
         working.RegistrationOpen = false;
         working.CompletedAt = now;
+        RequireNoBlockingDispute(working);
+        RequireConfirmedSwiss(working);
         working.AutomationStatus = working.OperationMode == "automated" ? "completed" : "disabled";
         working.NextAutomaticActionAt = null;
         working.AutomationAttentionReason = null;
