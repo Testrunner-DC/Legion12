@@ -97,23 +97,51 @@ public sealed class TournamentSwissClosureTests(ITestOutputHelper output)
         output.WriteLine($"T07 http receipt={ (await first.Content.ReadAsByteArrayAsync()).Length } replayed=true");
     }
 
-    [Fact]
-    public void WidenOnlyWhenNecessaryAndKeepThePriorDrawOnRestart()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void WidenOnlyWhenNecessaryAndKeepThePriorDrawOnRestart(int expectedGap)
     {
         using var f = new ReputationProductionFixture();
         var t = FirstRound(f.Store, f.Host, f.Players);
-        t = FinishRound(f.Store, f.Host, f.Store.CreateNextRound(f.Host, t.Id, t.Version, Audit, true));
+        var opening = t.Rounds.Single().Matches;
+
+        // FirstRound gives both wins to side A. In round two the winners meet and the losers meet.
+        // A1 faces B2 in round three. If B1 wins now, A1 and B2 are 2-0 and 0-2.
+        // If B2 wins instead, both remaining pairs are one win apart.
+        var undefeated = opening[0].PlayerAAccountId;
+        var otherWinner = expectedGap == 2 ? opening[0].PlayerBAccountId : opening[1].PlayerBAccountId;
+        bool Wins(string id) => id == undefeated || id == otherWinner;
+
+        t = f.Store.CreateNextRound(f.Host, t.Id, t.Version, Audit, true);
+        foreach (var match in t.Rounds.Last().Matches)
+        {
+            Assert.NotNull(match.PlayerBAccountId);
+            var sideAWins = Wins(match.PlayerAAccountId);
+            Assert.NotEqual(sideAWins, Wins(match.PlayerBAccountId));
+            t = f.Store.ApplyTournamentRuling(f.Host, t.Id, match.Id,
+                new("result", null, sideAWins ? "player-a" : "player-b", "确认赛果"), t.Version, Audit, true);
+        }
+
+        var wins = t.Rounds.Last().Standings.ToDictionary(p => p.AccountId, p => p.Wins);
         Assert.Throws<L12TournamentVersionConflictException>(() =>
             f.Store.PreviewSwissClosure(f.Host, t.Id, t.Version, Reason));
         t = f.Store.CreateNextRound(f.Host, t.Id, t.Version, Audit, true);
-        var restored = f.Restart().Tournament(f.Host, t.Id)!;
-        var relaxed = Assert.Single(restored.PairingPolicy!.RelaxedRounds);
-        Assert.Equal(3, relaxed.Round);
-        Assert.Equal(2, relaxed.WinGap);
+        var third = t.Rounds.Last().Matches;
+        Assert.Equal(2, third.Count);
+        Assert.Equal(expectedGap, third.Max(m => Math.Abs(wins[m.PlayerAAccountId] - wins[m.PlayerBAccountId!])));
         Assert.Equal(6, t.Rounds.SelectMany(r => r.Matches)
             .Select(m => string.Join("/", new[] { m.PlayerAAccountId, m.PlayerBAccountId }.Order())).Distinct().Count());
-        Assert.Equal(relaxed, f.Store.PublicTournamentByCode(t.Code)!.PairingPolicy!.RelaxedRounds.Single());
-        Measure(f, t.Id, "gap");
+
+        L12SwissRelaxedRound[] expected = expectedGap == 2 ? [new(3, 2)] : [];
+        var beforeRestart = f.Store.Tournament(f.Host, t.Id)!;
+        var restored = f.Restart().Tournament(f.Host, t.Id)!;
+        Assert.Equal(expected, beforeRestart.PairingPolicy!.RelaxedRounds);
+        Assert.Equal(expected, restored.PairingPolicy!.RelaxedRounds);
+        Assert.Equal(expected, f.Store.PublicTournamentByCode(t.Code)!.PairingPolicy!.RelaxedRounds);
+        Assert.Equal(third.Select(m => (m.PlayerAAccountId, m.PlayerBAccountId)),
+            restored.Rounds.Last().Matches.Select(m => (m.PlayerAAccountId, m.PlayerBAccountId)));
+        if (expectedGap == 2) Measure(f, t.Id, "gap");
     }
 
     [Fact]

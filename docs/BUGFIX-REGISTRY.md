@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## TOURNAMENT-20261214-T07｜四人瑞士赛按选手控制两种胜差回归
+
+- 状态：T07 原自动测试不稳定项已通过同包专项复验和平台全量回归。无用户原始 matchId。未改产品或部署。
+- 现象：原 WidenOnlyWhenNecessaryAndKeepThePriorDrawOnRestart 偶尔断言第三轮缺少放宽记录。旧版 20 场对照中，12 场只需 1 胜差，8 场必须放宽至 2。
+- 根因：前两轮固定让每桌 A 方胜出。首轮同胜场的选手在第二轮可能交换座次，导致胜者变化。第三轮不重复交手时的实际胜差随之改变。
+- 同型扫描：核对 TournamentSwissClosureTests、TournamentSwissPairingTests 对 RelaxedRounds、PairingWinGap 和 PairingReason 的检查。其他配对枚举独立计算所需胜差，原有提前收赛测试继续使用原流程。
+- 改动：仅更改 TournamentSwissClosureTests 的该用例。按首轮两桌的对手关系指定第二轮胜者，检查第三轮实际最大胜差、六组对手唯一、主办详情和公开读回一致、重启后对阵不变。保留可配对时拒绝提前收赛以及放宽时的落库断言。
+- 回归：两个参数化用例分别要求不登记放宽和只在第 3 轮登记胜差 2。测试服 4648b226 同哈希程序独立运行 20 次，两种用例各 20 次全部通过。
+- 验证：A 级真实平台命令和重启，专项 20 项、平台 3437 项均通过，零失败零跳过。证据见 D:/GPT/Legion12/artifacts/tournament-t07-1214/summary.json。
+- 回滚：仅撤本批测试和记录即可。原测试的随机误报会恢复。运行数据与已公布赛事成绩无须回退。
+
 ## PERF-20261214-JOINT-QA｜分开核对回执、演出与持久化尾延迟
 
 - 状态：诊断进展，原问题待验。未发布、未关单。
@@ -10,6 +21,17 @@
 - 回归：AudioRowTests、AudioPreferenceSaveTests、RecoverySnapshotFanoutTests、OutboundIsolationBudgetTests、TerminalOutboundFenceTests。另测 30 房终局双方 60 份确认，模拟阻塞后队列归零。
 - 验证：隔离服 4648b226 受控对局 4a56052cd3a44f5389d0a37a97828eb4 和 67c35c47def04eb181e03bde8ffcfeb7 恢复后一致。无原玩家 matchId。网络模拟和归档回放仅补充证据，原始测量见 D:/GPT/Legion12/artifacts/perf-joint-1214/MATRIX.md。
 - 回滚：本批只需撤销新增记录。构建副本按独立清单指向的同哈希依赖重新生成，未动业务数据与恢复点。
+
+## TOURNAMENT-20261214-ACCEPT｜测试服赛事复验与 T07 配对回归不稳定
+
+- 状态：4648b226 的赛事功能复验。T07 实际配对通过，原自动回归预期需单独处理，未修改代码或关闭工单。无用户原始 matchId。
+- 现象：TournamentSwissClosureTests 第 110 行首轮未找到放宽记录。相同测试在同包复跑通过。
+- 根因：两轮均给各桌 A 方胜，第二轮座次可能变化。三轮不重复交手时，第三轮所需最大胜差可为 1 或 2。原断言固定要求 2。L12SwissPairing.cs 第 27–37、78–80 行优先检验 1 胜差，超出才记录放宽。
+- 同型扫描：复核无解配对、提前收赛、公开榜、主办详情、重启、申诉拦截与上一版循环同分反例。
+- 改动：仅登记实测。新建赛用新办法，旧赛仍按已公布名次解释，未修改测试服数据。
+- 回归：同一 367 项复跑均通过。另用 20 场逐桌回算，12 场常规配对，8 场放宽，重启和公开结果一致。轮次可见性追加对照通过。
+- 验证：A 级同包引擎及命令，B 级测试站页面与资源。见 D:/GPT/Legion12/artifacts/tournament-accept-1214/ 的 verified.trx、pairing.trx 与 progress.trx。
+- 回滚：本次仅核验。保留线上版、既有赛事与在编文件，撤回记录只涉及本条。
 
 ## TEST-20261214-JOINT｜合并赛事摘要与测试样本权限
 
