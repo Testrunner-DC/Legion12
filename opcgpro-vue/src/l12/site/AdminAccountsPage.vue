@@ -17,24 +17,36 @@ function tournamentEligibilityLabel(account: PlatformAccount) {
 }
 async function grantTournamentEligibility(account: PlatformAccount) {
   if (eligibilityBusy.value) return
-  eligibilityBusy.value = account.id
-  try {
-    const note = reasons[account.id]?.trim() || '管理员在账号页直接授予'
-    await tournamentEligibilityApi.grant(account.id, note)
-    notice.value = `已授予 ${account.username} 赛事资质`
-  } catch (error) { notice.value = error instanceof Error ? error.message : '授予赛事资质失败' }
-  finally { eligibilityBusy.value = '' }
+  const note = reasons[account.id]?.trim() || '管理员在账号页直接授予'
+  requestScopedRiskAction({ title: '授予赛事资质', target: account.username, impact: '该账号将获得赛事资质。', confirmLabel: '确认授予',
+    review: { id: account.id, reason: note }, allowed: () => hasPermission('tournaments.manage'),
+    inputs: () => [activeResult.value, activePage.value, search.value, account.id, account.role, account.tournamentEligibilityStatus, reasons[account.id]],
+    run: async isCurrent => {
+      if (!isCurrent()) return
+      eligibilityBusy.value = account.id
+      try {
+        await tournamentEligibilityApi.grant(account.id, note)
+        if (!isCurrent()) return
+        notice.value = `已授予 ${account.username} 赛事资质`
+      } finally { eligibilityBusy.value = '' }
+    } })
 }
 async function revokeTournamentEligibility(account: PlatformAccount) {
   if (eligibilityBusy.value) return
   const reason = reasons[account.id]?.trim()
   if (!reason) { notice.value = '撤销赛事资质需要先填写理由'; return }
-  eligibilityBusy.value = account.id
-  try {
-    await tournamentEligibilityApi.revoke(account.id, reason)
-    notice.value = `已撤销 ${account.username} 的赛事资质`
-  } catch (error) { notice.value = error instanceof Error ? error.message : '撤销赛事资质失败' }
-  finally { eligibilityBusy.value = '' }
+  requestScopedRiskAction({ title: '撤销赛事资质', target: account.username, impact: '该账号将失去赛事资质。', confirmLabel: '确认撤销',
+    review: { id: account.id, reason }, allowed: () => hasPermission('tournaments.manage'),
+    inputs: () => [activeResult.value, activePage.value, search.value, account.id, account.role, account.tournamentEligibilityStatus, reasons[account.id]],
+    run: async isCurrent => {
+      if (!isCurrent()) return
+      eligibilityBusy.value = account.id
+      try {
+        await tournamentEligibilityApi.revoke(account.id, reason)
+        if (!isCurrent()) return
+        notice.value = `已撤销 ${account.username} 的赛事资质`
+      } finally { eligibilityBusy.value = '' }
+    } })
 }
 import PagedCollection from './PagedCollection.vue'
 import AdminRiskActionDialog from './AdminRiskActionDialog.vue'
@@ -146,23 +158,38 @@ function requireReason(account: PlatformAccount) {
 }
 function saveRole(account: PlatformAccount) {
   const nextRole = account.role as 'player'|'admin'
-  requestScopedRiskAction({ title: '确认账号身份变更', target: account.username, targetLabel: '账号', impact: nextRole === 'admin' ? '账号会立即获得全部管理员权限。' : '账号会立即失去管理员权限。', confirmLabel: '确认变更', run: async isCurrent => { await adminApi.setRole(account.id, nextRole, account.permissionVersion); if (!isCurrent()) return; notice.value = '身份已更新并写入审计'; await load() } })
+  requestScopedRiskAction({
+    review: { id: account.id }, allowed: () => hasPermission('admin.accounts.roles.write'),
+    inputs: () => [activeResult.value, activePage.value, search.value, account.id, account.username, account.permissionVersion, account.role, account.disabled],
+    title: '确认账号身份变更', target: account.username, targetLabel: '账号', impact: nextRole === 'admin' ? '账号会立即获得全部管理员权限。' : '账号会立即失去管理员权限。', confirmLabel: '确认变更', run: async isCurrent => { await adminApi.setRole(account.id, nextRole, account.permissionVersion); if (!isCurrent()) return; notice.value = '身份已更新并写入审计'; await load() } })
 }
 function saveStatus(account: PlatformAccount) {
   const reason = requireReason(account); if (!reason) return
   const disable = !account.disabled
-  requestScopedRiskAction({ title: disable ? '禁用账号' : '启用账号', target: account.username, targetLabel: '账号', impact: disable ? '账号会停止登录，全部有效会话立即失效。' : '账号会恢复登录资格，旧会话不会恢复。', confirmLabel: disable ? '确认禁用' : '确认启用', severity: disable ? 'danger' : 'warning', run: async isCurrent => { const result = await adminApi.setAccountStatus(account.id, disable, reason, account.permissionVersion); if (!isCurrent()) return; reasons[account.id] = ''; notice.value = `状态已更新，撤销 ${result.revokedSessions} 个会话`; await load() } })
+  requestScopedRiskAction({
+    review: { id: account.id, reason }, allowed: () => hasPermission('admin.accounts.status.write'),
+    inputs: () => [activeResult.value, activePage.value, search.value, account.id, account.username, account.permissionVersion, account.role, account.disabled, reasons[account.id]],
+    title: disable ? '禁用账号' : '启用账号', target: account.username, targetLabel: '账号', impact: disable ? '账号会停止登录，全部有效会话立即失效。' : '账号会恢复登录资格，旧会话不会恢复。', confirmLabel: disable ? '确认禁用' : '确认启用', severity: disable ? 'danger' : 'warning', run: async isCurrent => { const result = await adminApi.setAccountStatus(account.id, disable, reason, account.permissionVersion); if (!isCurrent()) return; reasons[account.id] = ''; notice.value = `状态已更新，撤销 ${result.revokedSessions} 个会话`; await load() } })
 }
 function revokeSessions(account: PlatformAccount) {
-  requestScopedRiskAction({ title: '撤销全部会话', target: account.username, targetLabel: '账号', impact: '该账号所有设备需要重新登录，撤销不可恢复。', confirmLabel: '确认撤销', run: async isCurrent => { const result = await adminApi.revokeSessions(account.id); if (!isCurrent()) return; notice.value = `已撤销 ${result.revokedCount} 个会话` } })
+  requestScopedRiskAction({
+    review: { id: account.id }, allowed: () => hasPermission('admin.sessions.revoke'),
+    inputs: () => [activeResult.value, activePage.value, search.value, account.id, account.username, account.permissionVersion, account.role, account.disabled],
+    title: '撤销全部会话', target: account.username, targetLabel: '账号', impact: '该账号所有设备需要重新登录，撤销不可恢复。', confirmLabel: '确认撤销', run: async isCurrent => { const result = await adminApi.revokeSessions(account.id); if (!isCurrent()) return; notice.value = `已撤销 ${result.revokedCount} 个会话` } })
 }
 function resetPassword(account: PlatformAccount) {
   const reason = requireReason(account); if (!reason) return
-  requestScopedRiskAction({ title: '生成一次性临时密码', target: account.username, targetLabel: '账号', impact: '新密码只显示一次，同时撤销该账号全部会话。', confirmLabel: '生成并撤销会话', run: async isCurrent => { const result = await adminApi.resetAccountPassword(account.id, reason, account.permissionVersion); if (!isCurrent()) return; if (!result.temporaryPassword) throw new Error('服务端未返回临时密码，请检查命令记录'); temporaryPassword.value = result.temporaryPassword; temporaryPasswordAccount.value = account.username; reasons[account.id] = ''; await load() } })
+  requestScopedRiskAction({
+    review: { id: account.id, reason }, allowed: () => hasPermission('admin.accounts.status.write'),
+    inputs: () => [activeResult.value, activePage.value, search.value, account.id, account.username, account.permissionVersion, account.role, account.disabled, reasons[account.id]],
+    title: '生成一次性临时密码', target: account.username, targetLabel: '账号', impact: '新密码只显示一次，同时撤销该账号全部会话。', confirmLabel: '生成并撤销会话', run: async isCurrent => { const result = await adminApi.resetAccountPassword(account.id, reason, account.permissionVersion); if (!isCurrent()) return; if (!result.temporaryPassword) throw new Error('服务端未返回临时密码，请检查命令记录'); temporaryPassword.value = result.temporaryPassword; temporaryPasswordAccount.value = account.username; reasons[account.id] = ''; await load() } })
 }
 function deleteAccount(account: PlatformAccount) {
   const reason = requireReason(account); if (!reason) return
-  requestScopedRiskAction({ title: '删除账号与清理数据', target: account.username, targetLabel: '账号', impact: '账号将被逻辑删除，个人数据被清理，全部会话立即撤销。后台不提供恢复。', confirmLabel: '确认删除与清理', severity: 'danger', run: async isCurrent => { const result = await adminApi.deleteAccount(account.id, reason, account.permissionVersion); if (!isCurrent()) return; notice.value = `已清理 ${result.removedPrivateRecords} 条私有记录并撤销 ${result.revokedSessions} 个会话`; reasons[account.id] = ''; await load() } })
+  requestScopedRiskAction({
+    review: { id: account.id, reason }, allowed: () => hasPermission('admin.accounts.status.write'),
+    inputs: () => [activeResult.value, activePage.value, search.value, account.id, account.username, account.permissionVersion, account.role, account.disabled, reasons[account.id]],
+    title: '删除账号与清理数据', target: account.username, targetLabel: '账号', impact: '账号将被逻辑删除，个人数据被清理，全部会话立即撤销。后台不提供恢复。', confirmLabel: '确认删除与清理', severity: 'danger', run: async isCurrent => { const result = await adminApi.deleteAccount(account.id, reason, account.permissionVersion); if (!isCurrent()) return; notice.value = `已清理 ${result.removedPrivateRecords} 条私有记录并撤销 ${result.revokedSessions} 个会话`; reasons[account.id] = ''; await load() } })
 }
 async function copyPassword() {
   const isCurrent = actorOwner()
@@ -202,13 +229,13 @@ onBeforeUnmount(() => { disposed = true; retireActor() })
 
 <template>
   <section class="accounts-page panel">
-    <AdminRiskActionDialog v-if="riskAction" :title="riskAction.title" :target="riskAction.target" :target-label="riskAction.targetLabel" :impact="riskAction.impact" :confirm-label="riskAction.confirmLabel" :severity="riskAction.severity" :busy="riskBusy" :error="riskError" @cancel="cancelRiskAction" @confirm="confirmRiskAction"/>
+    <AdminRiskActionDialog v-if="riskAction" :review="riskAction.review" :title="riskAction.title" :target="riskAction.target" :target-label="riskAction.targetLabel" :impact="riskAction.impact" :confirm-label="riskAction.confirmLabel" :severity="riskAction.severity" :busy="riskBusy" :error="riskError" @cancel="cancelRiskAction" @confirm="confirmRiskAction"/>
     <AdminRiskActionDialog v-if="temporaryPassword" title="一次性临时密码已生成" :target="temporaryPasswordAccount" target-label="账号" impact="该密码只显示这一次，请通过受控渠道交付。" confirm-label="我已安全保存" severity="warning" :allow-cancel="false" :busy="false" @confirm="temporaryPassword = ''"><div class="secret"><code>{{ temporaryPassword }}</code><button @click="copyPassword">复制</button></div></AdminRiskActionDialog>
     <header><div><h2>账号、权限与会话</h2><p>账号变更立即执行并完整审计；根 Admin 与操作者自身受保护。列表使用服务端搜索与分页，详情使用单账号接口。</p></div><div class="toolbar"><input v-model="search" type="search" maxlength="200" placeholder="搜索用户名 / ID / 邮箱"><button @click="showDeleted = true">已删除 {{ deletedCount ?? '—' }}</button><button :disabled="loading" @click="load">刷新</button></div></header>
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
     <p v-if="activeError" class="notice" role="alert">{{ activeError }}</p>
     <p v-else-if="loading" class="empty">正在读取账号列表…</p>
-    <PagedCollection :items="activeAccounts" :page-size="pageSize" :server-page="activePage" :server-total="activeResult?.total ?? 0" :busy="loading" @page="loadActive" v-slot="{ items }"><article v-for="account in items" :key="account.id" class="account-row"><span><router-link :to="`/admin/users/accounts/${encodeURIComponent(account.id)}`"><b>{{ account.username }}</b></router-link><small>{{ account.disabled ? '已禁用' : '正常' }}<template v-if="account.mustChangeUsername"> · 待修改用户名</template> · {{ account.permissions?.length ?? 0 }} 项权限 · 赛事资质：<b>{{ tournamentEligibilityLabel(account) }}</b></small><code>{{ account.id }}</code></span><label>长期身份<select v-model="account.role" :disabled="account.username === 'Admin' || !hasPermission('admin.accounts.roles.write')"><option value="player">玩家</option><option value="admin">管理员</option></select></label><div class="actions"><input v-if="hasPermission('admin.accounts.status.write')" v-model="reasons[account.id]" placeholder="状态 / 重置 / 删除理由"><button v-if="hasPermission('admin.accounts.roles.write')" :disabled="account.username === 'Admin'" @click="saveRole(account)">保存身份</button><button v-if="hasPermission('admin.accounts.status.write')" :disabled="account.username === 'Admin' || account.id === platformState.account?.id" @click="saveStatus(account)">{{ account.disabled ? '启用' : '禁用' }}</button><button v-if="hasPermission('admin.sessions.revoke')" @click="revokeSessions(account)">撤销会话</button><button v-if="hasPermission('admin.accounts.status.write')" :disabled="account.username === 'Admin' || account.id === platformState.account?.id" @click="resetPassword(account)">重置密码</button><button v-if="hasPermission('admin.accounts.status.write')" class="danger" :disabled="account.username === 'Admin' || account.id === platformState.account?.id" @click="deleteAccount(account)">删除与清理</button><button v-if="hasPermission('tournaments.manage')" :disabled="eligibilityBusy === account.id || account.role === 'admin' || account.tournamentEligibilityStatus === 'approved'" @click="grantTournamentEligibility(account)">授予赛事资质</button><button v-if="hasPermission('tournaments.manage')" :disabled="eligibilityBusy === account.id || account.role === 'admin' || account.tournamentEligibilityStatus !== 'approved'" @click="revokeTournamentEligibility(account)">撤销赛事资质</button></div></article></PagedCollection>
+    <PagedCollection :items="activeAccounts" :page-size="pageSize" :server-page="activePage" :server-total="activeResult?.total ?? 0" :busy="loading" @page="loadActive" v-slot="{ items }"><article v-for="account in items" :key="account.id" class="account-row"><span><router-link :to="`/admin/users/accounts/${encodeURIComponent(account.id)}`"><b>{{ account.username }}</b></router-link><small>{{ account.disabled ? '已禁用' : '正常' }}<template v-if="account.mustChangeUsername"> · 待修改用户名</template> · {{ account.permissions?.length ?? 0 }} 项权限 · 赛事资质：<b>{{ tournamentEligibilityLabel(account) }}</b></small><code>{{ account.id }}</code></span><label v-if="hasPermission('admin.accounts.roles.write')">长期身份<select v-model="account.role" :disabled="account.username === 'Admin' || !hasPermission('admin.accounts.roles.write')"><option value="player">玩家</option><option value="admin">管理员</option></select></label><span v-else>{{ account.role === 'admin' ? '管理员' : '玩家' }}</span><div class="actions"><input v-if="hasPermission('admin.accounts.status.write') || hasPermission('tournaments.manage')" v-model="reasons[account.id]" placeholder="状态 / 重置 / 删除理由"><button v-if="hasPermission('admin.accounts.roles.write')" :disabled="account.username === 'Admin'" @click="saveRole(account)">保存身份</button><button v-if="hasPermission('admin.accounts.status.write')" :disabled="account.username === 'Admin' || account.id === platformState.account?.id" @click="saveStatus(account)">{{ account.disabled ? '启用' : '禁用' }}</button><button v-if="hasPermission('admin.sessions.revoke')" @click="revokeSessions(account)">撤销会话</button><button v-if="hasPermission('admin.accounts.status.write')" :disabled="account.username === 'Admin' || account.id === platformState.account?.id" @click="resetPassword(account)">重置密码</button><button v-if="hasPermission('admin.accounts.status.write')" class="danger" :disabled="account.username === 'Admin' || account.id === platformState.account?.id" @click="deleteAccount(account)">删除与清理</button><button v-if="hasPermission('tournaments.manage')" :disabled="eligibilityBusy === account.id || account.role === 'admin' || account.tournamentEligibilityStatus === 'approved'" @click="grantTournamentEligibility(account)">授予赛事资质</button><button v-if="hasPermission('tournaments.manage')" :disabled="eligibilityBusy === account.id || account.role === 'admin' || account.tournamentEligibilityStatus !== 'approved'" @click="revokeTournamentEligibility(account)">撤销赛事资质</button></div></article></PagedCollection>
     <p v-if="activeResult && !activeAccounts.length && !loading" class="empty">没有符合条件的有效账号。</p>
     <Teleport to="body"><div v-if="showDeleted" class="overlay" @click.self="showDeleted = false" @keydown="handleDeletedDialogKeydown"><section class="deleted-dialog ui-state-scope" role="dialog" aria-modal="true" aria-label="已删除账号"><header><h2>已删除账号</h2><button aria-label="关闭" @click="showDeleted = false">×</button></header><p v-if="deletedError" class="notice" role="alert">{{ deletedError }}</p><p v-else-if="deletedLoading">正在读取已删除账号…</p><PagedCollection :items="deletedAccounts" :page-size="pageSize" :server-page="deletedPage" :server-total="deletedResult?.total ?? 0" :busy="deletedLoading" label="已删除账号" @page="loadDeleted" v-slot="{ items }"><article v-for="account in items" :key="account.id"><b>{{ account.username }}</b><code>{{ account.id }}</code><span>{{ account.deletedAt ? new Date(account.deletedAt).toLocaleString() : '未记录删除时间' }}</span></article></PagedCollection><p v-if="deletedResult && !deletedAccounts.length && !deletedLoading">没有符合条件的记录。</p></section></div></Teleport>
   </section>

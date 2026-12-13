@@ -42,7 +42,7 @@ function functions(key, names) {
 const entryPolicy = {}
 vm.runInNewContext(transpile(fs.readFileSync(new URL('../src/l12/tournamentSupplement.ts', import.meta.url), 'utf8')), { exports: entryPolicy })
 const names = {
-  workbench: ['errorText', 'actorIsCurrent', 'runAction', 'ruleMatch', 'noShowLoss', 'removeParticipant', 'addTime', 'requestRematch', 'dropRegistration', 'join', 'unbanParticipant'],
+  workbench: ['errorText', 'actorIsCurrent', 'runAction', 'confirmTableAction', 'confirmTournamentAction', 'ruleMatch', 'noShowLoss', 'removeParticipant', 'addTime', 'requestRematch', 'dropRegistration', 'join', 'unbanParticipant'],
   detail: ['mutate', 'remove', 'register', 'drop', 'pauseMatch', 'roundCheckIn', 'unban'],
 }
 const methodCode = Object.fromEntries(Object.keys(names).map(key => [key, functions(key, names[key])]))
@@ -52,7 +52,7 @@ function fixture(key, actor = 'actor-A', item = tournament()) {
   const calls = [], pending = [], notice = { value: '' }, busy = { value: false }
   const platformState = { account: actor ? { id: actor } : null, token: 'synthetic-token' }
   const api = new Proxy({}, { get: (_, name) => async (...args) => { calls.push({ name, args }); return item } })
-  const scope = { ...policy, ...entryPolicy, Error, console, computed: work => ({ get value() { return work() } }), componentAlive: true, disposed: false, actorEpoch: 0, platformState,
+  const scope = { props: { adminMode: false }, ...policy, ...entryPolicy, Error, console, computed: work => ({ get value() { return work() } }), componentAlive: true, disposed: false, actorEpoch: 0, platformState,
     route: { fullPath: '/synthetic/tournament' }, tournament: { value: item }, busy, notice, dropArmed: { value: true },
     readModelCurrent: { value: true }, tournamentLoadEpoch: 0,
     accountId: { get value() { return platformState.account?.id ?? '' } },
@@ -111,6 +111,32 @@ await test('actual result and penalty handlers refuse A and B, independently of 
     const f = fixture('workbench', actor); await f.invoke('ruleMatch', tournament(), match(), kind, decision, target)
     assert.equal(f.calls.length, 0, `${actor}/${kind}/${decision}`); assert.match(f.notice.value, /独立|利益冲突/)
   }
+})
+await test('admin table rulings wait for approval and bind the table, actor, reason and version', async () => {
+  const row = match({table:3, playerAName:'甲',playerBName:'乙'}), item = tournament([row])
+  const f = fixture('workbench', 'actor-C', item)
+  const reviews = []
+  Object.assign(f.scope, { props:{adminMode:true}, detail:{value:item}, currentRound:{value:item.rounds[0]},
+    canRuleTournament:()=>true, canManageTournament:()=>false, requestRiskAction:action=>reviews.push(action) })
+  await f.invoke('ruleMatch', item, row, 'result', 'player-b')
+  assert.equal(f.calls.length, 0)
+  assert.equal(reviews.length, 1)
+  const review = reviews[0]
+  assert.equal(review.review.id, item.id + ' / ' + row.id)
+  assert.equal(review.review.reason, 'synthetic reason')
+  assert.match(review.impact, /乙 胜/)
+  assert.equal(review.allowed(), true)
+  f.scope.detail.value = {...item, version:20}
+  assert.equal(review.allowed(), false)
+  f.scope.detail.value = item
+  f.scope.platformState.account.id = 'actor-A'
+  assert.equal(review.allowed(), false)
+  f.scope.platformState.account.id = 'actor-C'
+  await f.invoke('ruleMatch', item, row, 'result', 'player-b')
+  await reviews[1].run()
+  assert.equal(f.calls.length, 1)
+  assert.equal(f.calls[0].name, 'ruleMatch')
+  assert.equal(f.calls[0].args[3].reason,'synthetic reason')
 })
 await test('actual no-show handler refuses both own sides even when opponent is the absent player', async () => {
   for (const actor of ['actor-A', 'actor-B']) for (const readyA of [false, true]) {

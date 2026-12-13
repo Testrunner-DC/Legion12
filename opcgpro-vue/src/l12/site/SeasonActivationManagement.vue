@@ -29,7 +29,8 @@ const error = ref('')
 const previewing = ref(false)
 let actionIntent: ActionIntent | undefined
 const { riskAction, riskBusy, riskError, requestRiskAction, cancelRiskAction, confirmRiskAction }
-  = useAdminRiskAction()
+  = useAdminRiskAction(() => { previewGeneration++; impact.value = null; actionIntent = undefined })
+let previewGeneration = 0
 
 const current = computed(() => props.catalog?.current)
 const next = computed(() => props.catalog?.next)
@@ -58,6 +59,7 @@ const canDisarm = computed(() => Boolean(planOwner.value === 'next' && plan.valu
   && !['unarmed', 'disarmed', 'completed'].includes(plan.value.status)))
 
 watch(authorityBinding, () => {
+  previewGeneration++
   const confirmationWasOpen = Boolean(riskAction.value)
   if (confirmationWasOpen) {
     const submitting = riskBusy.value
@@ -130,6 +132,7 @@ function transitionLabel(value: { seasonId: string; seasonName: string }) {
 
 async function previewImpact() {
   if (!current.value || !next.value || !props.catalog) return
+  const generation = ++previewGeneration
   const requestedBinding = authorityBinding.value
   previewing.value = true
   impact.value = null
@@ -138,6 +141,7 @@ async function previewImpact() {
   try {
     const result = await adminApi.previewSeasonActivation(next.value.definitionId,
       current.value.revision, next.value.revision, props.catalog.operationsVersion)
+    if (generation !== previewGeneration) return
     if (requestedBinding !== authorityBinding.value) {
       error.value = '预览返回前权威赛季状态已变化，本次结果已忽略。'
       return
@@ -169,6 +173,8 @@ function arm() {
   })
   const key = intentKey(`arm|${frozen.binding}|${frozen.previewToken}|${actionReason}`)
   requestRiskAction({
+    review: { id: frozen.definitionId, reason: actionReason, preview: true }, allowed: () => props.canWrite && impactCurrent.value,
+    inputs: () => [authorityBinding.value, impact.value, props.configurationDirty, reason.value],
     title: '预约自动切换赛季',
     target: `${transitionLabel(snapshot.currentToHistory)} → ${transitionLabel(snapshot.nextToCurrent)}`,
     targetLabel: '当前 → 下赛季',
@@ -213,6 +219,8 @@ function disarm() {
   })
   const key = intentKey(`disarm|${frozen.binding}|${frozen.expectedPlanGeneration}|${actionReason}`)
   requestRiskAction({
+    review: { id: frozen.definitionId, reason: actionReason }, allowed: () => props.canWrite && canDisarm.value,
+    inputs: () => [authorityBinding.value, reason.value, plan.value],
     title: '取消自动切季',
     target: `${next.value.name}（${next.value.seasonId}）· 计划 g${frozen.expectedPlanGeneration} · ${frozen.intentMask}`,
     targetLabel: '下赛季 / 计划版本',
@@ -243,7 +251,7 @@ function disarm() {
 
 <template>
   <section class="activation-management" data-ui-contract="season-activation-management">
-    <AdminRiskActionDialog v-if="riskAction" :title="riskAction.title" :target="riskAction.target"
+    <AdminRiskActionDialog v-if="riskAction" :review="riskAction.review" :title="riskAction.title" :target="riskAction.target"
       :target-label="riskAction.targetLabel" :impact="riskAction.impact"
       :confirm-label="riskAction.confirmLabel" :severity="riskAction.severity"
       :busy="riskBusy" :error="riskError" @cancel="cancelRiskAction" @confirm="confirmRiskAction"/>
@@ -265,12 +273,12 @@ function disarm() {
     <p v-else class="empty-state">创建并保存下赛季草稿后，才能预览和预约自动切季。</p>
 
     <div v-if="next" class="action-row">
-      <input v-model="reason" :disabled="!canWrite" placeholder="预约或取消预约的理由（必填）"/>
-      <button type="button" :disabled="previewing || configurationDirty" @click="previewImpact">
+      <input v-if="canWrite" v-model="reason" :disabled="!canWrite" placeholder="预约或取消预约的理由（必填）"/>
+      <button v-if="canWrite" type="button" :disabled="previewing || configurationDirty" @click="previewImpact">
         {{ previewing ? '正在预览…' : '预览切季影响' }}
       </button>
-      <button class="confirm" type="button" :disabled="!canWrite || !impact?.valid || !impactCurrent || configurationDirty || canDisarm" @click="arm">确认预约</button>
-      <button class="danger" type="button" :disabled="!canWrite || !canDisarm" @click="disarm">取消预约</button>
+      <button v-if="canWrite" class="confirm" type="button" :disabled="!canWrite || !impact?.valid || !impactCurrent || configurationDirty || canDisarm" @click="arm">确认预约</button>
+      <button v-if="canWrite" class="danger" type="button" :disabled="!canWrite || !canDisarm" @click="disarm">取消预约</button>
     </div>
     <p v-if="configurationDirty" class="notice">下赛季尚有未保存的配置或理由；保存后才能预览切季影响。</p>
     <p v-if="error" class="error" role="alert">{{ error }}。本地双槽编辑未被覆盖。</p>

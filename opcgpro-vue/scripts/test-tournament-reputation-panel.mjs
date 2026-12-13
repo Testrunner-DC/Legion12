@@ -72,7 +72,7 @@ function environment() {
       if (id.endsWith('/net')) return { l12State: Vue.reactive({ status: 'offline' }), connect: noop }
       if (id.endsWith('browserStorage')) return { optionalLocalStorage: storage, optionalSessionStorage: storage, BrowserLoginStorageError: Error }
       if (id.endsWith('useSectionScroll')) return { useSectionScroll: noop }
-      if (id.endsWith('useAdminRiskAction')) { const module = { exports: {} }; vm.runInNewContext(ts.transpileModule(readFileSync(new URL('useAdminRiskAction.ts', rootUrl), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { module, exports: module.exports, require: () => Vue, Error }); return module.exports }
+      if (id.endsWith('useAdminRiskAction')) { const module = { exports: {} }; vm.runInNewContext(ts.transpileModule(readFileSync(new URL('useAdminRiskAction.ts', rootUrl), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { module, exports: module.exports, require: name => name === 'vue' ? Vue : { platformState, authState, apiBase: () => 'https://admin.invalid' }, Error, URL }); return module.exports }
       if (id.endsWith('/decks')) return { loadDeckCatalog: async () => [] }
       return new Proxy({}, { get: (_, key) => key === 'vHorizontalScrollArrows' ? {} : () => '' })
     }

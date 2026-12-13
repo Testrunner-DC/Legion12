@@ -23,6 +23,7 @@ export function useSectionScroll(identity: () => string, contentReady: () => boo
   const save = () => {
     const element = surface()
     if (element) positions.set(key, element.scrollTop)
+    if (key.includes(':/admin')) { stop(); return } // Never write even an empty history on admin navigation.
     if (positions.size > 100) positions.delete(positions.keys().next().value!)
     try { sessionStorage.setItem('l12-section-scroll', JSON.stringify([...positions].filter(([path]) => !path.includes(':/admin')))) } catch { /* Optional storage. */ }
     stop()

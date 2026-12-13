@@ -130,6 +130,40 @@ public sealed class AdminHistoryTests(ITestOutputHelper output)
         }
     }
 
+    [Fact]
+    public async Task ConfirmedAccountStatusUsesOneCommandAndNoAuditOnReadback()
+    {
+        await using var f = await Fixture.Create(false);
+        var player = f.Store.AuthenticateToken(f.PlayerToken)!;
+        using var db = new SqliteConnection($"Data Source={f.Store.TransactionalStoragePath};Mode=ReadOnly;Pooling=False");
+        db.Open();
+        long AuditCount()
+        {
+            using var query = db.CreateCommand();
+            query.CommandText = "SELECT count(*) FROM admin_audit_events";
+            return (long)query.ExecuteScalar()!;
+        }
+
+        var before = AuditCount();
+        using var request = f.Request(f.AdminToken);
+        request.Method = HttpMethod.Put;
+        request.RequestUri = new Uri($"/api/admin/accounts/{player.Id}/status", UriKind.Relative);
+        request.Content = System.Net.Http.Json.JsonContent.Create(new
+        {
+            disabled = true, reason = "reviewed in admin", expectedVersion = player.PermissionVersion,
+            idempotencyKey = "account-status-admin-confirmation-01"
+        });
+        using var response = await f.Client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var after = AuditCount();
+        var events = await Get(f, $"audit?paged=true&targetAccountId={player.Id}");
+        var actions = events.GetProperty("items").EnumerateArray();
+        Assert.Single(actions, row => row.GetProperty("action").GetString() == "account.status.set");
+        Assert.Equal(after, AuditCount());
+        Assert.True(f.Store.Account(player.Id)!.Disabled);
+        output.WriteLine($"Existing account status audit rows: {after - before}, added by readback: {AuditCount() - after}");
+    }
+
     private static void SeedAudit(L12PlatformStore store, int rows)
     {
         using var db = new SqliteConnection($"Data Source={store.TransactionalStoragePath};Pooling=False");

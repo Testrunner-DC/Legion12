@@ -329,6 +329,8 @@ function deleteCenterItem(item: { collection: string; id: string; title: string;
   }
   const published = item.state !== 'draft'
   requestRiskAction({
+    review: { id: item.collection + ' / ' + item.id }, allowed: () => canDraft.value && !centerReorderPending.value,
+    inputs: () => [centerVersion.value, item.id, item.state, item.title],
     title: published ? '删除已发布规则资料' : '删除规则资料草稿',
     target: item.title,
     impact: published ? '此项会从玩家端公开规则中移除；审计历史保留。' : '此草稿将删除；编号不会复用。',
@@ -479,7 +481,7 @@ onMounted(load)
 
 <template>
   <section class="ruling-admin">
-    <AdminRiskActionDialog v-if="riskAction" :title="riskAction.title" :target="riskAction.target" :impact="riskAction.impact" :confirm-label="riskAction.confirmLabel" :severity="riskAction.severity" :busy="riskBusy" :error="riskError" @cancel="cancelRiskAction" @confirm="confirmRiskAction" />
+    <AdminRiskActionDialog v-if="riskAction" :review="riskAction.review" :title="riskAction.title" :target="riskAction.target" :impact="riskAction.impact" :confirm-label="riskAction.confirmLabel" :severity="riskAction.severity" :busy="riskBusy" :error="riskError" @cancel="cancelRiskAction" @confirm="confirmRiskAction" />
     <header><div><small>RULE CENTER REVIEW</small><h3>规则中心与 FAQ 裁定库</h3><p>每条内容的预览、草稿保存和审核发布集中在同一工作区。玩家只读取已发布快照。</p></div><div class="actions"><button :disabled="centerReorderPending || mutationBusy || publishPendingBusy" @click="load">{{ busy ? '读取中…' : '刷新' }}</button><button v-if="canDraft" :disabled="mutationBusy || publishPendingBusy" @click="addRuling()">＋ 新建裁定</button><button v-if="canDraft" :disabled="centerReorderPending || mutationBusy || publishPendingBusy" @click="save()">保存全部草稿</button><button v-if="canDraft" :disabled="centerReorderPending || mutationBusy || publishPendingBusy" @click="preview">预览全部差异</button><button v-if="hasPermission('admin.content.publish')" class="publish batch-publish" :disabled="!pendingPublishCount || centerReorderPending || mutationBusy || publishPendingBusy" @click="publishPending">{{ publishPendingBusy ? '发布中…' : `发布待审核项（${pendingPublishCount}）` }}</button></div></header>
     <nav class="workspace-tabs" aria-label="规则审核工作区"><button v-for="(_, id) in workspaceLabels" :key="id" :class="{ active: workspace === id }" @click="workspace = id"><b>{{ workspaceLabels[id] }}</b><span>{{ workspaceCounts[id] }}</span></button></nav>
     <div class="review-summary"><b>规则中心 {{ centerVersion }} · 裁定库 {{ rulingVersion }}</b><span>状态由草稿、已发布快照、生效时间、字段差异和替代关系自动派生。</span></div>

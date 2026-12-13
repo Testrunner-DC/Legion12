@@ -169,7 +169,8 @@ function fixture() {
     },
   }
   const component = evaluate(script.content, {
-    '../platform': { platformState: state }, '../rankedIntegrity': { ...api, integrityApi },
+    './useAdminRiskAction': { riskFailure: error => error.message },
+    '../platform': { platformState: state, authState: { verified: true }, apiBase: () => 'https://admin.invalid' }, '../rankedIntegrity': { ...api, integrityApi },
   }, source).default
   component.render = evaluate(template.code, {}, source + '.template').render
   const row = { matchId: 'match-a', firstAccountId: 'player-a', firstPlayer: '玩家甲',

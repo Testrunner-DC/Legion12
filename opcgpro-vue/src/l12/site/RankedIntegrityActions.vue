@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { platformState, type RankedIntegrityAudit } from '../platform'
+import { apiBase, authState, platformState, type RankedIntegrityAudit } from '../platform'
 import { integrityApi, integrityLabel, integrityNotificationMessage, integrityRequestId, type IntegrityAction, type IntegrityPreview, type IntegrityDecision, type IntegrityAppeal, type IntegrityDisposition, type IntegrityScope } from '../rankedIntegrity'
+import { riskFailure } from './useAdminRiskAction'
 const props = defineProps<{ rows: RankedIntegrityAudit[]; selected: string[] }>()
 const emit = defineEmits<{ refresh: [] }>()
 const form = reactive({ disposition: 'review' as IntegrityDisposition, scope: 'match' as IntegrityScope,
@@ -12,14 +13,15 @@ const busy = ref(false); const notice = ref(''); const decisions = ref<Integrity
 const decisionCursor = ref<string | null>(); const appealCursor = ref<string | null>()
 let formGeneration = 0
 const replies = reactive<Record<string, string>>({}); const replyRequests = new Map<string, string>()
-const canWrite = computed(() => platformState.account?.permissions?.includes('admin.match-governance.write') ?? false)
+const canWrite = computed(() => authState.verified && !!platformState.account?.permissions?.includes('admin.match-governance.write'))
 const participants = computed(() => {
   const names = new Map<string, string>()
   props.rows.filter(row => props.selected.includes(row.matchId)).forEach(row => { names.set(row.firstAccountId, row.firstPlayer); names.set(row.secondAccountId, row.secondPlayer) })
   return [...names].map(([id, name]) => ({ id, name }))
 })
 const targets = computed(() => form.revoke ? decisions.value.find(row => row.decisionId === form.revoke)?.matchIds || [] : props.selected)
-watch([() => JSON.stringify(form), () => props.selected.join('|'), () => platformState.account?.id], () => { formGeneration++; preview.value = null; frozenInput.value = null }, { flush: 'sync' })
+watch([() => JSON.stringify(form), () => props.selected.join('|'), () => platformState.account?.id, () => platformState.account?.permissionVersion,
+  () => platformState.token, canWrite, apiBase], () => { formGeneration++; preview.value = null; frozenInput.value = null }, { flush: 'sync' })
 watch(() => props.selected.join('|'), () => { form.restricted = form.restricted.filter(id => participants.value.some(p => p.id === id)); form.accountTargets = form.accountTargets.filter(id => participants.value.some(p => p.id === id)); form.revoke = '' })
 async function loadHistory() {
   try {
@@ -48,11 +50,17 @@ async function makePreview() {
 async function confirm() {
   if (busy.value || !preview.value?.canConfirm || !frozenInput.value || !canWrite.value) return
   busy.value = true; notice.value = ''
+  const generation = formGeneration
   try {
     const decision = await integrityApi.confirm(frozenInput.value, preview.value.revision)
+    if (generation !== formGeneration) return
     notice.value = `已登记：${integrityLabel(decision.disposition)}。${integrityNotificationMessage(decision.playerNotificationAccountIds, true)}`
     preview.value = null; frozenInput.value = null; form.revoke = ''; await loadHistory(); emit('refresh')
-  } catch (cause) { notice.value = cause instanceof Error ? cause.message : '确认失败；请核对状态后重试' }
+  } catch (cause) {
+    if (generation !== formGeneration) return
+    preview.value = null; frozenInput.value = null
+    notice.value = riskFailure(cause) + ' 请重新预览。'
+  }
   finally { busy.value = false }
 }
 function prepareRevoke(decision: IntegrityDecision) { form.revoke = decision.decisionId; form.disposition = 'revoked'; form.scope = decision.scope || 'match'; form.accountTargets = [...(decision.targetAccountIds || [])]; form.reason = ''; form.evidence = ''; form.restricted = []; notice.value = '请填写撤销理由与复核证据，再预览影响。撤销范围与原处置完全一致。' }
@@ -91,7 +99,11 @@ onMounted(loadHistory)
       <label>复核或处置原因<textarea v-model="form.reason" required maxlength="1000" rows="3" placeholder="说明违规事实或复核结论；实际影响排位资格或收益时会告知玩家，不包含IP、设备标识、其他玩家隐私。"/></label>
       <button :disabled="!targets.length || targets.length > 50 || (form.disposition === 'confirmed' && form.scope === 'account' && !form.accountTargets.length)">预览影响</button><button v-if="form.revoke" type="button" @click="form.revoke = ''; form.disposition = 'review'">取消撤销操作</button>
     </fieldset></form>
-    <div v-if="preview" class="preview"><h4>确认前预览</h4><p v-for="reason in preview.blockingReasons" :key="reason" class="error">{{ reason }}</p><article v-for="effect in preview.accountEffects" :key="effect.accountId"><b>{{ effect.username }}</b><span>七曜值调整 {{ effect.scoreDelta > 0 ? '+' : '' }}{{ effect.scoreDelta }}</span><span>{{ integrityLabel(effect.rewardOutcome) }}</span><span v-if="effect.restrictionUntil">排位限制截至 {{ new Date(effect.restrictionUntil).toLocaleString() }}</span><span v-if="effect.blockedReason" class="error">{{ effect.blockedReason }}</span></article><p v-if="preview.canConfirm">{{ integrityNotificationMessage(preview.playerNotificationAccountIds) }}处置证据会保存在后台，无需第二名管理员批准。</p><p v-else>本次暂不能执行，不会保存处置或发送通知。</p><button :disabled="busy || !preview.canConfirm" @click="confirm">{{ busy ? '处理中…' : '确认执行本次处置' }}</button></div>
+    <div v-if="canWrite && preview && frozenInput" class="preview"><h4>确认前预览 · 服务端预览</h4>
+      <p>环境 {{ apiBase() }} · {{ integrityLabel(frozenInput.disposition) }} · {{ frozenInput.matchIds.length }} 场</p>
+      <p>理由 {{ frozenInput.reason }}</p>
+      <details><summary>核对对局编号</summary>{{ frozenInput.matchIds.join('、') }}</details>
+      <p v-for="reason in preview.blockingReasons" :key="reason" class="error">{{ reason }}</p><article v-for="effect in preview.accountEffects" :key="effect.accountId"><b>{{ effect.username }} · {{ effect.accountId }}</b><span>七曜值调整 {{ effect.scoreDelta > 0 ? '+' : '' }}{{ effect.scoreDelta }}</span><span>{{ integrityLabel(effect.rewardOutcome) }}</span><span v-if="effect.restrictionUntil">排位限制截至 {{ new Date(effect.restrictionUntil).toLocaleString() }}</span><span v-if="effect.blockedReason" class="error">{{ effect.blockedReason }}</span></article><p v-if="preview.canConfirm">{{ integrityNotificationMessage(preview.playerNotificationAccountIds) }}处置证据会保存在后台，无需第二名管理员批准。</p><p v-else>本次暂不能执行，不会保存处置或发送通知。</p><button :disabled="busy || !preview.canConfirm" @click="confirm">{{ busy ? '处理中…' : '确认执行本次处置' }}</button></div>
     <p v-if="notice" role="status" class="notice">{{ notice }}</p>
     <h3>处置历史 <button :disabled="busy" @click="loadHistory">刷新</button></h3>
     <div class="history"><article v-for="decision in decisions" :key="decision.decisionId">

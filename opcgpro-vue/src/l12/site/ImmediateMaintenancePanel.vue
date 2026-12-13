@@ -57,6 +57,8 @@ async function performMaintenanceChange(begin: boolean) {
 function changeMaintenance(begin: boolean) {
   if (busy.value || !current.value || !supported.value || !canWrite.value || (begin && !validHours.value)) return
   requestRiskAction({
+    review: { id: 'immediate-maintenance / v' + current.value.version, reason: begin ? '管理员开启即时维护，允许进行中对局完成' : '管理员结束即时维护' }, allowed: () => canWrite.value,
+    inputs: () => [current.value?.version, active.value, supported.value, hours.value],
     title: begin ? '立即进入维护' : '结束即时维护', target: begin ? `预计 ${hours.value} 小时` : '当前即时维护', targetLabel: '维护状态',
     impact: begin ? '所有新对局入口会立即关闭，进行中对局仍可完成与重连。预计时长只用于广播，不会自动结束维护。' : '即时维护门禁会解除；若预约维护仍在生效，新对局仍不会开放。',
     confirmLabel: begin ? '确认进入维护' : '确认结束即时维护', severity: begin ? 'danger' : 'warning',
@@ -68,11 +70,11 @@ onMounted(refresh)
 
 <template>
   <section class="immediate-maintenance" data-ui-contract="immediate-maintenance-independent">
-    <AdminRiskActionDialog v-if="riskAction" :title="riskAction.title" :target="riskAction.target" :target-label="riskAction.targetLabel" :impact="riskAction.impact" :confirm-label="riskAction.confirmLabel" :severity="riskAction.severity" :busy="riskBusy" :error="riskError" @cancel="cancelRiskAction" @confirm="confirmRiskAction"/>
+    <AdminRiskActionDialog v-if="riskAction" :review="riskAction.review" :title="riskAction.title" :target="riskAction.target" :target-label="riskAction.targetLabel" :impact="riskAction.impact" :confirm-label="riskAction.confirmLabel" :severity="riskAction.severity" :busy="riskBusy" :error="riskError" @cancel="cancelRiskAction" @confirm="confirmRiskAction"/>
     <header><div><h3>立即维护</h3><p>只关闭新开对局，现有对局可继续和重连；网站、后台保持可用。</p></div><button type="button" :disabled="busy" @click="refresh">刷新状态</button></header>
     <p class="maintenance-state">当前状态：{{ !current ? '正在读取' : active ? '即时维护中 · 新对局已关闭' : '即时维护未开启' }}</p>
     <p v-if="current && !supported" class="maintenance-note">当前后端尚不支持即时维护，请先部署匹配版本。</p>
-    <div class="immediate-maintenance-actions">
+    <div v-if="canWrite" class="immediate-maintenance-actions">
       <label>预计维护时长（小时）<input v-model.number="hours" type="number" min="1" max="168" step="1" :disabled="busy || active"/></label>
       <button type="button" class="maintenance-begin" :disabled="busy || !canWrite || !current || !supported || active || !validHours" @click="changeMaintenance(true)">{{ busy ? '处理中…' : '维护服务器' }}</button>
       <button type="button" :disabled="busy || !canWrite || !supported || !active" @click="changeMaintenance(false)">结束即时维护</button>

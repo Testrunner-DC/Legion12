@@ -7,8 +7,12 @@ import { useAdminRiskAction } from './useAdminRiskAction'
 const status = ref<SecurityStatus | null>(null); const archives = ref<AuditArchiveSegment[]>([])
 const preview = ref<AuditArchiveOperation | null>(null); const recovery = ref<AuditArchiveRecovery | null>(null)
 const archivePreviewKey = ref('')
+let previewGeneration = 0
+const previewing = ref(false)
 const retentionDays = ref(365); const reason = ref('定期安全审计归档'); const loading = ref(false); const notice = ref('')
-const { riskAction, riskBusy, riskError, requestRiskAction, cancelRiskAction, confirmRiskAction } = useAdminRiskAction()
+const { riskAction, riskBusy, riskError, requestRiskAction, cancelRiskAction, confirmRiskAction } = useAdminRiskAction(() => {
+  previewGeneration++; preview.value = null; archivePreviewKey.value = ''
+})
 const archiveInputKey = computed(() => [retentionDays.value, status.value?.platformVersion ?? '', reason.value.trim()].join('\n'))
 const previewReady = computed(() => Boolean(preview.value && !preview.value.applied && archivePreviewKey.value === archiveInputKey.value))
 
@@ -19,30 +23,48 @@ async function load() {
   finally { loading.value = false }
 }
 async function performArchive(dryRun: boolean) {
+  if (previewing.value || !hasPermission('admin.audit.archive') || (!dryRun && !previewReady.value)) return
   if (!status.value || !reason.value.trim()) { notice.value = '请填写归档理由'; return }
-  const result = await adminApi.archiveAudit(retentionDays.value, status.value.platformVersion, dryRun, reason.value.trim())
-  if ('commandId' in result) notice.value = `归档命令已提交：${result.commandId}`
-  else { preview.value = result; archivePreviewKey.value = dryRun ? archiveInputKey.value : ''; notice.value = result.applied ? '审计归档已执行' : `预演完成：${result.eligibleEvents} 条可归档` }
-  await load()
+  const key = archiveInputKey.value
+  const generation = ++previewGeneration
+  if (dryRun) { preview.value = null; previewing.value = true }
+  try {
+    const result = await adminApi.archiveAudit(retentionDays.value, status.value.platformVersion, dryRun, reason.value.trim())
+    if (generation !== previewGeneration || key !== archiveInputKey.value || !hasPermission('admin.audit.archive')) return
+    if ('commandId' in result) notice.value = `归档命令已提交：${result.commandId}`
+    else { preview.value = result; archivePreviewKey.value = dryRun ? archiveInputKey.value : ''; notice.value = result.applied ? '审计归档已执行' : `预演完成：${result.eligibleEvents} 条可归档` }
+    await load()
+  } catch (error) {
+    if (!dryRun) throw error
+    if (generation === previewGeneration) notice.value = error instanceof Error ? error.message : '归档预演失败'
+  } finally {
+    if (dryRun) previewing.value = false
+    else archivePreviewKey.value = ''
+  }
 }
 function archive() {
   if (!previewReady.value || !preview.value) { notice.value = '请先对当前保留天数、平台版本和理由完成归档预演'; return }
-  requestRiskAction({ title: '执行审计归档', target: `${preview.value.eligibleEvents} 条审计事件`, targetLabel: '范围', impact: '系统会创建校验归档段；主审计事件保持不删除。', confirmLabel: '确认执行归档', severity: 'danger', run: () => performArchive(false) })
+  requestRiskAction({
+    review: { id: 'audit / v' + status.value?.platformVersion + ' · 保留 ' + retentionDays.value + ' 天', reason: reason.value.trim(), preview: true }, allowed: () => hasPermission('admin.audit.archive') && previewReady.value,
+    inputs: () => [archiveInputKey.value, preview.value, archivePreviewKey.value, loading.value],
+    title: '执行审计归档', target: `${preview.value.eligibleEvents} 条审计事件`, targetLabel: '范围', impact: '系统会创建校验归档段；主审计事件保持不删除。', confirmLabel: '确认执行归档', severity: 'danger', run: () => performArchive(false) })
 }
 async function rehearse() { try { recovery.value = await adminApi.rehearseAuditRecovery(); notice.value = recovery.value.success ? '恢复演练通过' : `恢复演练失败：${recovery.value.error || '未知错误'}` } catch (cause) { notice.value = cause instanceof Error ? cause.message : '恢复演练失败' } }
-watch(archiveInputKey, () => { preview.value = null; archivePreviewKey.value = '' })
+watch([archiveInputKey, () => hasPermission('admin.audit.archive')], () => {
+  previewGeneration++; preview.value = null; archivePreviewKey.value = ''
+}, { flush: 'sync' })
 onMounted(load)
 </script>
 
 <template>
   <section class="security-page">
-    <AdminRiskActionDialog v-if="riskAction" :title="riskAction.title" :target="riskAction.target" :target-label="riskAction.targetLabel" :impact="riskAction.impact" :confirm-label="riskAction.confirmLabel" :severity="riskAction.severity" :busy="riskBusy" :error="riskError" @cancel="cancelRiskAction" @confirm="confirmRiskAction"/>
+    <AdminRiskActionDialog v-if="riskAction" :review="riskAction.review" :title="riskAction.title" :target="riskAction.target" :target-label="riskAction.targetLabel" :impact="riskAction.impact" :confirm-label="riskAction.confirmLabel" :severity="riskAction.severity" :busy="riskBusy" :error="riskError" @cancel="cancelRiskAction" @confirm="confirmRiskAction"/>
     <header><div><h2>安全治理</h2><p>查看安全结论、审计可用性和恢复边界；归档执行必须先预演。</p></div><button :disabled="loading" @click="load">刷新</button></header>
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
     <section v-if="status" class="metrics"><article><small>活跃管理员</small><b>{{ status.activeApprovers }}</b><span>具备管理权限的账号</span></article><article><small>高风险审计</small><b>{{ status.highRiskAuditAvailable ? '可用' : '阻断' }}</b><span>保留 {{ status.auditRetentionDays }} 天</span></article><article><small>禁用 / 登录锁定</small><b>{{ status.disabledAccounts }} / {{ status.activeLoginLocks }}</b></article><article><small>平台版本</small><b>v{{ status.platformVersion }}</b></article></section>
     <section v-if="status?.alerts.length" class="panel alerts"><h3>需要关注</h3><article v-for="alert in status.alerts" :key="alert.code" :data-severity="alert.severity"><b>{{ alert.code }} · {{ alert.count }}</b><span>{{ alert.message }}</span></article></section>
     <section class="panel"><h3>恢复边界</h3><p>服务器离线恢复：{{ status?.offlineBootstrapUsed ? '一次性入口已使用' : status?.offlineBootstrapEnabled && status?.offlineBootstrapCredentialConfigured ? '显式启用' : '默认关闭或未配置' }}</p><p>仅服务器 CLI 可用；后台操作不要求另一名管理员批准。</p><p>MFA：{{ status?.mfa.enrollmentEnabled ? '已启用' : '未启用' }}</p><button @click="rehearse">执行只读恢复演练</button><p v-if="recovery">{{ recovery.success ? '通过' : '失败' }} · {{ recovery.segments }} 段 / {{ recovery.events }} 条</p></section>
-    <section class="panel archive"><h3>独立审计归档</h3><label>保留天数<input v-model.number="retentionDays" type="number" min="30" max="3650"></label><label>理由<input v-model="reason" maxlength="500"></label><div><button @click="performArchive(true)">1. 预演</button><button class="danger" :disabled="!previewReady || !hasPermission('admin.audit.archive')" @click="archive">2. 执行</button></div><article v-for="item in archives" :key="item.id"><code>{{ item.id }}</code><span>{{ item.eventCount }} 条 · {{ new Date(item.createdAt).toLocaleString() }}</span></article></section>
+    <section class="panel archive"><h3>独立审计归档</h3><template v-if="hasPermission('admin.audit.archive')"><label>保留天数<input v-model.number="retentionDays" type="number" min="30" max="3650"></label><label>理由<input v-model="reason" maxlength="500"></label><div><button :disabled="previewing || loading" @click="performArchive(true)">1. 预演</button><button class="danger" :disabled="!previewReady || previewing || loading || !hasPermission('admin.audit.archive')" @click="archive">2. 执行</button></div></template><article v-for="item in archives" :key="item.id"><code>{{ item.id }}</code><span>{{ item.eventCount }} 条 · {{ new Date(item.createdAt).toLocaleString() }}</span></article></section>
   </section>
 </template>
 

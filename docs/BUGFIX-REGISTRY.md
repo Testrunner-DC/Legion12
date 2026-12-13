@@ -1,5 +1,27 @@
 # Legion12 Bug 修复记录
 
+## ADMIN-20261213-C01｜高风险确认绑定和过期保护
+
+- 状态：用户批准，实施待验收，未部署。无用户原始 matchId。
+- 现象：确认框内目标和作用范围难核对，部分操作执行时重新读取理由，过期输入可能被用来执行。
+- 根因：公共确认只处理忙碌和错误，未统一监视操作者、环境与命令参数。部分结果提示随刷新清空。
+- 同型扫描：11 个 Admin 共用入口页面、即时维护、切季、赛事信誉，以及独立赛事桌次和完整性处置。检查打开、输入、授权、预演、提交、失败及审计。
+- 改动：useAdminRiskAction、AdminRiskActionDialog 和接入组件显示目标及环境，旧确认不能重用，保留回执和结果未明提示。保留服务端授权、审计和请求契约。
+- 回归：check-admin-approval、verify-admin-p1-safety、test-tournament-ruling-policy、账号与异画专项，AdminHistoryTests.ConfirmedAccountStatusUsesOneCommandAndNoAuditOnReadback。
+- 验证：B 级。权限或环境切回、同名异人、双击与超时检查通过。隔离数据库原有账号处置写 2 条审计，回读 0 条。前端 gzip 增加 4,352 B，持久增量 0 B。
+- 回滚：仅撤回确认与入口改动。保留实际业务结果、权限和日志。
+
+## ADMIN-20261213-D01｜按任务组织后台导航
+
+- 状态：用户批准，实施待验收，未部署。无用户原始 matchId。
+- 现象：统计、运营与客服任务混排，窄屏需要逐项翻找入口。
+- 根因：旧菜单按六个跨岗位分区展示，手机独立下拉没有检索。
+- 同型扫描：20 项原路由、旧链接、账号子页、权限列表、工作台、焦点和后台滚动记录。
+- 改动：adminSections、AdminPage 和 useSectionScroll 统一为九区，检索、折叠及键盘返回，后台不写入空滚动键。
+- 回归：check-admin-approval、check-mobile-responsive-layouts、check-ui-contracts 和旧路由转换检查。保留原存储监控专项异常记录 K01-U1。
+- 验证：B 级。四档宽度下空结果、撤权、焦点返回及目标定位通过。前端 gzip 增加 992 B，新增导航请求与浏览器持久量为零。
+- 回滚：撤回导航外壳及分组。原路由和权限矩阵未改。
+
 ## ADMIN-20261213-B01｜后台告警与指定记录定位
 
 - 状态：用户批准，实施待验收，未部署。无用户原始 matchId。

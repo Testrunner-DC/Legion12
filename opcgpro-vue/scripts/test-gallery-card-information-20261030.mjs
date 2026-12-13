@@ -27,7 +27,7 @@ const sources = new Map()
 function evaluate(code,imports,globals={}) {
   const module={exports:{}}
   const output=ts.transpileModule(code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
-  vm.runInNewContext(output,{module,exports:module.exports,require:name=>{assert(name in imports,'Unexpected import '+name);return imports[name]},console,...globals})
+  vm.runInNewContext(output,{URL,module,exports:module.exports,require:name=>{assert(name in imports,'Unexpected import '+name);return imports[name]},console,...globals})
   return module.exports
 }
 function compile(file,imports,globals={}) {
@@ -48,8 +48,9 @@ const adminApi={alternateArtProducts:async()=>{if(failRefresh){failRefresh=false
   saveAlternateArt:async draft=>{calls.save.push(plain(draft));stored={...stored,...plain(draft),id:draft.id||'created-card'};return stored},
   saveAlternateArtMetadata:async draft=>{calls.metadata.push(plain(draft));return stored},
   saveAlternateArtProduct:async draft=>{calls.product.push(plain(draft));const product={id:'legacy:new-gallery',name:draft.name,active:true};products.push(product);return product}}
-const risk = evaluate(fs.readFileSync(path.join(project,'src/l12/site/useAdminRiskAction.ts'),'utf8'),{vue:Vue})
-const imports={vue:Vue,'@/l12/platform':{adminApi,hasPermission:()=>true,platformState:Vue.reactive({account:{id:'admin'}})},
+const platformState = Vue.reactive({ account: { id: 'admin' } })
+const risk = evaluate(fs.readFileSync(path.join(project,'src/l12/site/useAdminRiskAction.ts'),'utf8'),{vue:Vue,'@/l12/platform':{apiBase:()=> 'https://admin.invalid',authState:{verified:true},platformState}})
+const imports={vue:Vue,'@/l12/platform':{adminApi,hasPermission:()=>true,platformState},
   '@/l12/decks':{loadDeckCatalog:async()=>[]},'@/l12/factionPresentation':{isOfficialFaction:value=>value === 'tianting',normalizeFactionKey:value=>value},'./useAdminRiskAction':risk,'@/l12/deploymentBase':{sharedGalleryAdminPath:'',usesSharedGallery:false},'./alternateArtRuleExplanation':{alternateArtRuleExplanation:()=>''}}
 for(const name of ['./MediaUploadField.vue','./SiteMediaPicker.vue','@/l12/SingleCardPicker.vue','@/l12/CardImage.vue','@/l12/CatalogCardDetails.vue','./AdminRiskActionDialog.vue','./AdminAccountPicker.vue'])imports[name]=stubs
 const listeners=new Map(),window={addEventListener:(name,fn)=>listeners.set(name,fn),removeEventListener:name=>listeners.delete(name)}

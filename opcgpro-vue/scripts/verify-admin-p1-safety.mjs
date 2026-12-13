@@ -16,12 +16,15 @@ import {createApp,defineComponent,h,ref} from 'vue'
 import '/src/style.css'
 import AdminRiskActionDialog from '/src/l12/site/AdminRiskActionDialog.vue'
 import {useAdminRiskAction} from '/src/l12/site/useAdminRiskAction.ts'
-
+import {platformState,authState} from '/src/l12/platform.ts'
+platformState.account = {id:'admin-demo',permissions:[],role:'admin'}
+authState.verified = true
 const App=defineComponent({
  setup(){
   const allowed=ref(true), secret=ref(false), attempts=ref(0)
   const risk=useAdminRiskAction()
   const openRisk=()=>risk.requestRiskAction({
+   allowed:()=>allowed.value,inputs:()=>[allowed.value],review:{id:'demo-user',reason:'测试理由'},
    title:'确认禁用账号',target:'风险验收玩家',targetLabel:'账号',
    impact:'账号将立即禁止登录，全部有效会话会被撤销。',
    confirmLabel:'禁用并撤销会话',severity:'danger',
@@ -34,6 +37,7 @@ const App=defineComponent({
    h('button',{id:'secret-trigger',onClick:()=>secret.value=true},'显示一次性临时密码'),
    h('output',{id:'attempts'},String(attempts.value)),
    risk.riskAction.value?h(AdminRiskActionDialog,{
+    review:risk.riskAction.value.review,
     title:risk.riskAction.value.title,target:risk.riskAction.value.target,targetLabel:risk.riskAction.value.targetLabel,
     impact:risk.riskAction.value.impact,confirmLabel:risk.riskAction.value.confirmLabel,severity:risk.riskAction.value.severity,
     busy:risk.riskBusy.value,error:risk.riskError.value,onCancel:risk.cancelRiskAction,onConfirm:risk.confirmRiskAction
@@ -50,7 +54,7 @@ createApp(App).mount('#app')
 let browser
 const server = await createServer({
   root, configLoader: 'runner',
-  cacheDir: path.join(root, '.tmp', 'vite-admin-p1-safety'),
+  cacheDir: process.env.L12_VITE_CACHE_DIR || path.join(root, '.tmp', 'vite-admin-p1-safety'),
   server: { host: '127.0.0.1', port: 0, strictPort: false },
   plugins: [{
     name: 'admin-p1-safety-fixture',
@@ -94,6 +98,9 @@ try {
     await confirm.evaluate(element => { element.click(); element.click() })
     await dialog.getByRole('alert').waitFor()
     assert.equal(await page.locator('#attempts').textContent(), '1', `double submit was not locked at ${suffix(viewport)}`)
+    assert.equal(await confirm.count(), 0)
+    await dialog.getByRole('button',{name:'关闭'}).click()
+    await trigger.click()
     await confirm.click()
     await dialog.waitFor({ state: 'detached' })
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'danger-trigger', `focus was not returned at ${suffix(viewport)}`)

@@ -114,7 +114,15 @@ const rankedBroadcasts = ref<RankedBroadcast[]>([])
 const startingServer = ref(false)
 const loadedMaintenanceEnabled = ref(false)
 const canWrite = computed(() => hasPermission('admin.operations.write'))
-const { riskAction, riskBusy, riskError, requestRiskAction, cancelRiskAction, confirmRiskAction } = useAdminRiskAction()
+let previewGeneration = 0
+const { riskAction, riskBusy, riskError, requestRiskAction, cancelRiskAction, confirmRiskAction } = useAdminRiskAction(() => {
+  previewGeneration++
+  preview.value = null
+  previewGuard.value = null
+  for (const slot of [currentSeason.value, nextSeason.value]) {
+    if (slot) { slot.preview = null; slot.guard = null; slot.submitIntent = undefined }
+  }
+})
 
 const observedAt = computed(() => runtime.value ? new Date(runtime.value.observedAt).toLocaleString() : '未加载')
 const httpBudgetState = computed(() => {
@@ -359,6 +367,7 @@ async function refreshSeasonAuthority() {
   }
 }
 async function previewSeasonDefinition() {
+  const generation = ++previewGeneration
   const state = selectedSeasonState.value
   if (!canWrite.value || !state) return
   const draft = serializeSeasonDraft(state)
@@ -370,6 +379,7 @@ async function previewSeasonDefinition() {
   try {
     const result = await adminApi.previewSeasonDefinition(state.definition.definitionId, draft,
       state.definition.revision, state.operationsVersion)
+    if (generation !== previewGeneration || !canWrite.value || state !== selectedSeasonState.value) return
     if (seasonDefinitionFingerprint(serializeSeasonDraft(state)) !== requestFingerprint) {
       state.error = '预览返回前草稿已继续编辑，本次迟到响应已忽略，请重新预览。'
       return
@@ -393,6 +403,8 @@ function applySeasonDefinition() {
   const submission = seasonDefinitionPreviewSubmission(state.guard)
   const key = seasonIntentKey(state, `${state.guard.fingerprint}|${state.guard.previewToken}|${applyReason}`)
   requestRiskAction({
+    review: { id: state.definition.definitionId, reason: applyReason, preview: true }, allowed: () => canWrite.value && selectedSeasonPreviewMatches.value,
+    inputs: () => [activeSection.value, selectedSeasonSlot.value, selectedSeasonState.value, state.guard, state.preview, state.reason, state.definition.revision, state.operationsVersion],
     title: selectedSeasonSlot.value === 'current' ? '应用当前赛季配置' : '保存下赛季草稿',
     target: `${state.definition.seasonId} · ${selectedSeasonSlot.value} · r${state.definition.revision}/v${state.operationsVersion}`,
     targetLabel: '目标 / 槽位 / 版本',
@@ -414,7 +426,10 @@ function createNextSeasonDraft() {
   const applyReason = createDraftReason.value.trim()
   if (!current || expectedVersion === undefined || !applyReason) { emit('notice', '创建草稿前请填写理由'); return }
   const key = lifecycleIntentKey(`create|${current.revision}|${expectedVersion}|${applyReason}`)
-  requestRiskAction({ title: '创建下赛季草稿',
+  requestRiskAction({
+    review: { id: current.definitionId, reason: applyReason }, allowed: () => canWrite.value,
+    inputs: () => [seasonCatalog.value, current.revision, seasonCatalog.value?.operationsVersion, selectedSeasonSlot.value, createDraftReason.value],
+    title: '创建下赛季草稿',
     target: `${current.seasonId} · next · r${current.revision}/v${expectedVersion}`,
     targetLabel: '来源 / 槽位 / 版本', impact: `由服务器创建真实草稿，不静默复制当前配置。理由：${applyReason}`,
     confirmLabel: '确认创建草稿', severity: 'warning', run: async () => {
@@ -430,7 +445,10 @@ function deleteNextSeasonDraft() {
   const applyReason = state?.reason.trim()
   if (!state || !applyReason) { emit('notice', '删除草稿前请填写理由'); return }
   const key = lifecycleIntentKey(`delete|${state.definition.definitionId}|${state.definition.revision}|${state.operationsVersion}|${applyReason}`)
-  requestRiskAction({ title: '删除下赛季草稿',
+  requestRiskAction({
+    review: { id: state.definition.definitionId, reason: applyReason }, allowed: () => canWrite.value,
+    inputs: () => [nextSeason.value, selectedSeasonSlot.value, state.definition.revision, state.operationsVersion, state.reason],
+    title: '删除下赛季草稿',
     target: `${state.definition.seasonId} · next · r${state.definition.revision}/v${state.operationsVersion}`,
     targetLabel: '目标 / 槽位 / 版本', impact: `只删除草稿，当前赛季不受影响。理由：${applyReason}`,
     confirmLabel: '确认删除', run: async () => {
@@ -519,9 +537,13 @@ async function performStartServer() {
 function startServer() {
   if (!canWrite.value) return
   if (!reason.value.trim()) { emit('notice', '启服前请填写变更理由'); return }
-  requestRiskAction({ title: '解除预约维护', target: `运营配置 v${version.value}`, targetLabel: '当前版本', impact: '预约维护门禁会被解除；若即时维护未开启，新对局入口将立即恢复。', confirmLabel: '确认启动服务器', severity: 'warning', run: performStartServer })
+  requestRiskAction({
+    review: { id: 'maintenance / v' + version.value, reason: reason.value.trim() }, allowed: () => canWrite.value,
+    inputs: () => [activeSection.value, version.value, loadedMaintenanceEnabled.value, reason.value],
+    title: '解除预约维护', target: `运营配置 v${version.value}`, targetLabel: '当前版本', impact: '预约维护门禁会被解除；若即时维护未开启，新对局入口将立即恢复。', confirmLabel: '确认启动服务器', severity: 'warning', run: performStartServer })
 }
 async function previewChanges() {
+  const generation = ++previewGeneration
   if (!canWrite.value) return
   const section = editableOperationsSection.value
   if (!section || !baseline.value) return
@@ -534,6 +556,7 @@ async function previewChanges() {
     if (!request.changes.length) { emit('notice', '当前分区没有待保存变更'); return }
     const result = await adminApi.previewOperationsSection(section, request.config,
       request.expectedRevision, request.expectedFieldRevisions)
+    if (generation !== previewGeneration || !canWrite.value || section !== editableOperationsSection.value) return
     preview.value = result
     if (result.valid) previewGuard.value = freezeOperationsSectionPreview(result)
     emit('notice', result.valid ? `预览通过：${result.changes.length} 项变更` : '预览未通过，请检查警告')
@@ -579,7 +602,10 @@ function applyChanges() {
     emit('notice', '配置已变化或尚未通过预览，请重新预览后再应用'); return
   }
   const submission = operationsSectionPreviewSubmission(guard)
-  requestRiskAction({ title: '应用运营配置分区', target: `${guard.section} · r${guard.currentRevision} → r${guard.nextRevision}`, targetLabel: '分区 / 修订', impact: `${preview.value.changes.length} 个字段或条目已冻结预览；仅合并该分区已编辑字段，其它运营分区与赛季定义保持不变。`, confirmLabel: '确认保存分区', run: () => performApplyChanges(guard.section, submission.config, applyReason, submission.expectedRevision, submission.expectedFieldRevisions) })
+  requestRiskAction({
+    review: { id: guard.section + ' / r' + guard.currentRevision, reason: applyReason, preview: true }, allowed: () => canWrite.value && previewMatchesForm.value,
+    inputs: () => [activeSection.value, previewGuard.value, preview.value, reason.value, sectionRevisions.value[guard.section]],
+    title: '应用运营配置分区', target: `${guard.section} · r${guard.currentRevision} → r${guard.nextRevision}`, targetLabel: '分区 / 修订', impact: `${preview.value.changes.length} 个字段或条目已冻结预览；仅合并该分区已编辑字段，其它运营分区与赛季定义保持不变。`, confirmLabel: '确认保存分区', run: () => performApplyChanges(guard.section, submission.config, applyReason, submission.expectedRevision, submission.expectedFieldRevisions) })
 }
 async function performRollback(target: OperationsSectionVersion) {
   if (!canWrite.value) return
@@ -599,18 +625,25 @@ async function performRollback(target: OperationsSectionVersion) {
 function rollback(target: OperationsSectionVersion) {
   if (!canWrite.value) return
   if (!reason.value.trim()) { emit('notice', '回滚配置前请填写变更理由'); return }
-  requestRiskAction({ title: '回滚运营配置分区', target: `${target.section} · r${target.revision} · ${target.id}`, targetLabel: '分区 / 目标修订', impact: '只恢复所选分区；其它分区、当前赛季、下赛季草稿和即时维护均不改写。', confirmLabel: '确认回滚分区', run: () => performRollback(target) })
+  requestRiskAction({
+    review: { id: target.id, reason: reason.value.trim() }, allowed: () => canWrite.value,
+    inputs: () => [historySection.value, history.value, sectionRevisions.value[target.section], target.id, reason.value],
+    title: '回滚运营配置分区', target: `${target.section} · r${target.revision} · ${target.id}`, targetLabel: '分区 / 目标修订', impact: '只恢复所选分区；其它分区、当前赛季、下赛季草稿和即时维护均不改写。', confirmLabel: '确认回滚分区', run: () => performRollback(target) })
 }
 function deleteBroadcast(id: string) {
   if (!canWrite.value) return
   const broadcast = rankedBroadcasts.value.find(item => item.id === id)
-  requestRiskAction({ title: '删除排位快讯', target: broadcast?.message || id, targetLabel: '快讯', impact: '该快讯会从待播放与历史展示中删除，不能在后台恢复。', confirmLabel: '确认删除', run: async () => { await adminApi.deleteRankedBroadcast(id); rankedBroadcasts.value = rankedBroadcasts.value.filter(item => item.id !== id) } })
+  requestRiskAction({
+    review: { id: id }, allowed: () => canWrite.value,
+    inputs: () => [rankedBroadcasts.value, broadcast?.message],
+    title: '删除排位快讯', target: broadcast?.message || id, targetLabel: '快讯', impact: '该快讯会从待播放与历史展示中删除，不能在后台恢复。', confirmLabel: '确认删除', run: async () => { await adminApi.deleteRankedBroadcast(id); rankedBroadcasts.value = rankedBroadcasts.value.filter(item => item.id !== id) } })
 }
 
-watch(activeSection, () => {
+watch([activeSection, selectedSeasonSlot], () => {
+  previewGeneration++
   preview.value = null
   previewGuard.value = null
-})
+}, { flush: 'sync' })
 watch(historySection, async section => {
   try {
     const result = await adminApi.operationsSectionHistory(section)
@@ -623,7 +656,7 @@ onMounted(load)
 
 <template>
   <div class="operations-workbench">
-    <AdminRiskActionDialog v-if="riskAction" :title="riskAction.title" :target="riskAction.target" :target-label="riskAction.targetLabel" :impact="riskAction.impact" :confirm-label="riskAction.confirmLabel" :severity="riskAction.severity" :busy="riskBusy" :error="riskError" @cancel="cancelRiskAction" @confirm="confirmRiskAction"/>
+    <AdminRiskActionDialog v-if="riskAction" :review="riskAction.review" :title="riskAction.title" :target="riskAction.target" :target-label="riskAction.targetLabel" :impact="riskAction.impact" :confirm-label="riskAction.confirmLabel" :severity="riskAction.severity" :busy="riskBusy" :error="riskError" @cancel="cancelRiskAction" @confirm="confirmRiskAction"/>
     <header class="operations-header">
       <div><small>GAME OPERATIONS</small><h2>游戏运营</h2><p>配置保存后由构筑、房间与对战服务按版本读取。进行中的对局保持创建时规则。</p></div>
       <div class="operations-version"><span>当前生效</span><b>v{{ version }}</b><small>{{ versionId || '等待加载' }}</small><button :disabled="loading" @click="load()">{{ loading ? '加载中' : '刷新' }}</button></div>
@@ -644,7 +677,7 @@ onMounted(load)
         <b>{{ selectedSeasonState.definition.seasonId }} · {{ selectedSeasonState.definition.name }}</b>
         <small>定义 r{{ selectedSeasonState.definition.revision }} · 运营 v{{ selectedSeasonState.operationsVersion }} · {{ seasonStateDirty(selectedSeasonState) ? '本地有未保存内容' : '已同步' }}</small>
         <button v-if="selectedSeasonState.remote || selectedSeasonState.remoteMissing" type="button" @click="load(selectedSeasonSlot)">刷新并丢弃本地编辑</button>
-        <button v-if="selectedSeasonSlot === 'next'" type="button" :disabled="!canWrite" @click="deleteNextSeasonDraft">删除下赛季草稿</button>
+        <button v-if="canWrite && selectedSeasonSlot === 'next'" type="button" :disabled="!canWrite" @click="deleteNextSeasonDraft">删除下赛季草稿</button>
       </div>
       <p v-if="isSeasonSection && selectedSeasonState?.error" class="slot-error" role="alert">{{ selectedSeasonState.error }}</p>
       <SeasonActivationManagement v-if="activeSection === 'season'" :catalog="seasonCatalog"
@@ -659,7 +692,7 @@ onMounted(load)
           @delete-broadcast="deleteBroadcast"/>
         <div v-else-if="isSeasonSection && selectedSeasonSlot === 'next'" class="wide empty-next" data-ui-contract="empty-next-season">
           <b>尚未创建下赛季草稿</b><p>创建动作由服务器生成真实初始草稿，不会在浏览器中静默复制当前赛季。</p>
-          <input v-model="createDraftReason" placeholder="创建草稿理由（必填）"/><button class="confirm" type="button" @click="createNextSeasonDraft">创建下赛季草稿</button>
+          <input v-if="canWrite" v-model="createDraftReason" placeholder="创建草稿理由（必填）"/><button v-if="canWrite" class="confirm" type="button" @click="createNextSeasonDraft">创建下赛季草稿</button>
         </div>
         <template v-else-if="activeSection === 'room'">
           <fieldset><legend>允许的对战模式</legend><article v-for="mode in form.matchModes" :key="mode.id" class="toggle-row"><span><b>{{ mode.name }}</b><small>{{ mode.id }}</small></span><input v-model="mode.enabled" type="checkbox"/></article><span v-if="!form.matchModes.length">暂无服务端定义的模式</span></fieldset>
@@ -667,10 +700,10 @@ onMounted(load)
         </template>
         <fieldset v-else-if="activeSection === 'announcements'" class="wide announcement-editor" data-ui-contract="independent-long-term-announcements"><legend>大厅长期公告</legend><p class="wide field-help">独立于维护提示。启用且处于有效时间的公告按顺序固定显示在大厅“更换牌库”区域上方；不设置时间表示长期有效。</p><button class="wide" type="button" @click="addAnnouncement">＋ 新增公告</button><article v-for="(item,index) in form.announcements" :key="item.id" class="wide announcement-row"><header><b>公告 {{ index + 1 }}</b><span><button type="button" :disabled="index === 0" @click="moveAnnouncement(index,-1)">上移</button><button type="button" :disabled="index === form.announcements.length - 1" @click="moveAnnouncement(index,1)">下移</button><button type="button" @click="removeAnnouncement(index)">删除</button></span></header><label class="wide">内容<textarea v-model="item.content" rows="3" placeholder="输入长期公告内容"/></label><label>开始时间（可选）<input v-model="item.startsAt" type="datetime-local"/></label><label>结束时间（可选）<input v-model="item.endsAt" type="datetime-local"/></label><label class="toggle-row wide"><span><b>启用此公告</b><small>空内容或无效时间范围无法保存。</small></span><input v-model="item.enabled" type="checkbox"/></label></article><span v-if="!form.announcements.length" class="wide">暂无长期公告。</span></fieldset>
         <fieldset v-else-if="activeSection === 'features'" class="wide"><legend>模块功能开关</legend><p class="field-help">格式：key=true/false。关闭后前端入口会灰置，服务端仍进行权威校验。</p><label class="wide"><textarea v-model="featureFlags" rows="16"/></label></fieldset>
-        <fieldset v-else-if="activeSection === 'maintenance'" class="wide"><legend>预约维护计划</legend><label class="toggle-row"><span><b>启用维护计划</b><small>到达开始前1小时自动关闭所有新开局入口。</small></span><input v-model="form.maintenance.enabled" type="checkbox"/></label><label class="wide">维护提示<textarea v-model="form.maintenance.message" rows="4" placeholder="启用维护时必填"/></label><label>开始时间<input v-model="form.maintenance.startsAt" type="datetime-local"/></label><label>结束时间（可选）<input v-model="form.maintenance.endsAt" type="datetime-local" :disabled="!form.maintenance.endsAt"/></label><label class="toggle-row wide"><span><b>不设置结束时间</b><small>预约维护持续到管理员点击下方解除按钮。</small></span><input type="checkbox" :checked="!form.maintenance.endsAt" @change="toggleMaintenanceEnd"/></label><label>提前广播（小时）<input v-model.number="form.maintenance.advanceBroadcastHours" type="number" min="1" max="168"/></label><label>预计维护时长（小时）<input v-model.number="form.maintenance.expectedDurationHours" type="number" min="1" max="168"/></label><p class="wide contract-note">下方按钮只解除预约维护，不会结束上方即时维护，也不提交本页其他未保存编辑；重复点击不会再次增加配置版本。两种维护均解除后才开放新对局。</p><button class="confirm wide" type="button" :disabled="startingServer || !loadedMaintenanceEnabled" data-ui-contract="idempotent-server-start" @click="startServer">{{ startingServer ? '正在解除…' : loadedMaintenanceEnabled ? '启动服务器（解除预约维护）' : '预约维护未开启' }}</button></fieldset>
+        <fieldset v-else-if="activeSection === 'maintenance'" class="wide"><legend>预约维护计划</legend><label class="toggle-row"><span><b>启用维护计划</b><small>到达开始前1小时自动关闭所有新开局入口。</small></span><input v-model="form.maintenance.enabled" type="checkbox"/></label><label class="wide">维护提示<textarea v-model="form.maintenance.message" rows="4" placeholder="启用维护时必填"/></label><label>开始时间<input v-model="form.maintenance.startsAt" type="datetime-local"/></label><label>结束时间（可选）<input v-model="form.maintenance.endsAt" type="datetime-local" :disabled="!form.maintenance.endsAt"/></label><label class="toggle-row wide"><span><b>不设置结束时间</b><small>预约维护持续到管理员点击下方解除按钮。</small></span><input type="checkbox" :checked="!form.maintenance.endsAt" @change="toggleMaintenanceEnd"/></label><label>提前广播（小时）<input v-model.number="form.maintenance.advanceBroadcastHours" type="number" min="1" max="168"/></label><label>预计维护时长（小时）<input v-model.number="form.maintenance.expectedDurationHours" type="number" min="1" max="168"/></label><p class="wide contract-note">下方按钮只解除预约维护，不会结束上方即时维护，也不提交本页其他未保存编辑；重复点击不会再次增加配置版本。两种维护均解除后才开放新对局。</p><button v-if="canWrite" class="confirm wide" type="button" :disabled="startingServer || !loadedMaintenanceEnabled" data-ui-contract="idempotent-server-start" @click="startServer">{{ startingServer ? '正在解除…' : loadedMaintenanceEnabled ? '启动服务器（解除预约维护）' : '预约维护未开启' }}</button></fieldset>
       </div>
-      <footer v-if="isSeasonSection && selectedSeasonState" class="config-actions"><input v-model="selectedSeasonState.reason" placeholder="此槽位的变更理由（必填）"/><button @click="previewSeasonDefinition">预览赛季定义</button><button class="confirm" @click="applySeasonDefinition">{{ selectedSeasonSlot === 'current' ? '保存当前配置' : '保存下赛季草稿' }}</button></footer>
-      <footer v-else-if="editableOperationsSection" class="config-actions"><input v-model="reason" placeholder="此分区的变更理由（必填）"/><button @click="previewChanges">预览分区差异</button><button class="confirm" @click="applyChanges">保存当前分区</button></footer>
+      <footer v-if="canWrite && isSeasonSection && selectedSeasonState" class="config-actions"><input v-model="selectedSeasonState.reason" placeholder="此槽位的变更理由（必填）"/><button @click="previewSeasonDefinition">预览赛季定义</button><button class="confirm" @click="applySeasonDefinition">{{ selectedSeasonSlot === 'current' ? '保存当前配置' : '保存下赛季草稿' }}</button></footer>
+      <footer v-else-if="canWrite && editableOperationsSection" class="config-actions"><input v-model="reason" placeholder="此分区的变更理由（必填）"/><button @click="previewChanges">预览分区差异</button><button class="confirm" @click="applyChanges">保存当前分区</button></footer>
       <div v-if="isSeasonSection && selectedSeasonState?.preview" class="preview-box"><b>{{ selectedSeasonState.preview.valid ? (selectedSeasonPreviewMatches ? '预览通过' : '配置已编辑，请重新预览') : '预览未通过' }} · {{ selectedSeasonState.preview.slot }} r{{ selectedSeasonState.preview.currentRevision }} → r{{ selectedSeasonState.preview.nextRevision }} · v{{ selectedSeasonState.preview.operationsVersion }}</b><ul><li v-for="item in selectedSeasonState.preview.changes" :key="item">{{ item }}</li></ul><p v-for="item in selectedSeasonState.preview.warnings" :key="item">警告：{{ item }}</p></div>
       <div v-else-if="editableOperationsSection && preview" class="preview-box"><b>{{ preview.valid ? (previewMatchesForm ? '预览通过' : '配置已编辑，请重新预览') : '预览未通过' }} · {{ preview.section }} r{{ preview.currentRevision }} → r{{ preview.nextRevision }}</b><ul><li v-for="item in preview.changes" :key="item">{{ item }}</li></ul><p v-for="item in preview.warnings" :key="item">警告：{{ item }}</p></div>
       </fieldset>
@@ -684,7 +717,7 @@ onMounted(load)
       <section class="panel history-panel">
         <header><div><h2>分区版本历史</h2><p>每次只恢复所选分区，不改写其它运营预设、赛季定义或即时维护状态。</p></div><label>分区<select v-model="historySection"><option value="room">对战与房间</option><option value="features">功能开关</option><option value="announcements">长期公告</option><option value="maintenance">预约维护</option></select></label></header>
         <label class="history-reason">回滚理由（必填）<input v-model="reason" placeholder="说明为何恢复该分区"/></label>
-        <PagedCollection :items="history" v-slot="{ items: paged27988 }"><article v-for="item in paged27988" :key="item.id"><span><b>{{ item.section }} r{{ item.revision }} · {{ item.action }}</b><small>全局 v{{ item.operationsVersion }} · {{ item.actorName }} · {{ new Date(item.createdAt).toLocaleString() }}</small></span><p>{{ item.reason || '无备注' }}</p><small v-if="item.changedFields.length">字段：{{ item.changedFields.join('、') }}</small><button :disabled="!canWrite" @click="rollback(item)">仅回滚此分区</button></article></PagedCollection>
+        <PagedCollection :items="history" v-slot="{ items: paged27988 }"><article v-for="item in paged27988" :key="item.id"><span><b>{{ item.section }} r{{ item.revision }} · {{ item.action }}</b><small>全局 v{{ item.operationsVersion }} · {{ item.actorName }} · {{ new Date(item.createdAt).toLocaleString() }}</small></span><p>{{ item.reason || '无备注' }}</p><small v-if="item.changedFields.length">字段：{{ item.changedFields.join('、') }}</small><button v-if="canWrite" @click="rollback(item)">仅回滚此分区</button></article></PagedCollection>
         <span v-if="!history.length">暂无分区历史</span>
       </section>
     </template>

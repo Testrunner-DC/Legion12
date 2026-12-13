@@ -15,7 +15,7 @@ const correction = ref<TournamentReputationHistoryItem | null>(null)
 const correctionReason = ref('')
 const correctionError = ref('')
 const correctionBusy = ref(false)
-const { riskAction, riskBusy, riskError, requestRiskAction, cancelRiskAction, confirmRiskAction } = useAdminRiskAction()
+const { riskAction, riskBusy, riskError, requestRiskAction, cancelRiskAction, confirmRiskAction } = useAdminRiskAction(clearCorrection)
 let correctionGeneration = 0
 let generation = 0
 let disposed = false
@@ -63,7 +63,10 @@ async function previewCorrection() {
       expectedTournamentVersion: preview.tournamentVersion, expectedReputationRevision: revision,
       idempotencyKey: `reputation-revoke-${globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`}` })
     const recovery = (value: string | null) => value ? time(value) : '无待恢复'
-    requestRiskAction({ title: '撤销赛事信誉处置', target, targetLabel: '账号', severity: 'warning', confirmLabel: '确认撤销',
+    requestRiskAction({
+      review: { id: target + ' / ' + original.id, reason, preview: true }, allowed: () => current(),
+      inputs: () => [correctionReason.value, data.value?.revision, props.accountId, correction.value?.id],
+      title: '撤销赛事信誉处置', target, targetLabel: '账号', severity: 'warning', confirmLabel: '确认撤销',
       impact: `撤销「${original.tournamentName}」的${kind(original)}事实并重新核算，不删除原记录、不改赛事赛果。当前预演 ${preview.before.score} → ${preview.after.score} 分；恢复时间 ${recovery(preview.before.nextRecoveryAt)} → ${recovery(preview.after.nextRecoveryAt)}。执行时按有效事实重算，不是固定返还分数。原因：${reason}`,
       run: async () => {
         if (!current() || correctionReason.value.trim() !== reason) throw new Error('账号、记录或原因已变化，请重新预演')
@@ -121,7 +124,7 @@ onBeforeUnmount(() => { disposed = true; generation++; clearCorrection(); data.v
 
 <template>
   <section v-if="canRead" class="reputation-panel" aria-label="赛事履约信誉">
-    <AdminRiskActionDialog v-if="canCorrect && riskAction" :title="riskAction.title" :target="riskAction.target" :target-label="riskAction.targetLabel" :impact="riskAction.impact" :confirm-label="riskAction.confirmLabel" :severity="riskAction.severity" :busy="riskBusy" :error="riskError" @cancel="cancelRiskAction" @confirm="confirmRiskAction" />
+    <AdminRiskActionDialog v-if="canCorrect && riskAction" :review="riskAction.review" :title="riskAction.title" :target="riskAction.target" :target-label="riskAction.targetLabel" :impact="riskAction.impact" :confirm-label="riskAction.confirmLabel" :severity="riskAction.severity" :busy="riskBusy" :error="riskError" @cancel="cancelRiskAction" @confirm="confirmRiskAction" />
     <header><div><h2>{{ mode === 'admin' ? '该账号的赛事信誉' : '我的赛事信誉' }}</h2><p>独立赛事履约分，不影响七曜、段位或胜率。</p></div><button type="button" :disabled="loading" @click="load()">{{ error ? '重试' : '刷新' }}</button></header>
     <p v-if="loading" role="status">正在读取信誉…</p>
     <p v-else-if="error" role="alert">信誉未知，暂时无法读取；请稍后重试。</p>

@@ -29,7 +29,7 @@ function evaluate(code, imports) {
   }, module, module.exports)
   return module.exports
 }
-const { useAdminRiskAction } = evaluate(fs.readFileSync(riskPath, 'utf8'), {})
+const riskSource = fs.readFileSync(riskPath, 'utf8')
 
 // Exercise the actual three API members and their existing command helpers,
 // without evaluating unrelated platform globals or copying request behavior.
@@ -81,8 +81,9 @@ const walk = child => [child, ...child.children.flatMap(walk)]
 function button(root, label) { const matches = walk(root).filter(n => n.tag === 'button' && content(n) === label); assert.equal(matches.length, 1, label); return matches[0] }
 async function fixture({ permitted = true, active = false, readFails = false, failOnce = false } = {}) {
   const calls = [], route = Vue.reactive({ params: { accountId: 'player-a' }, query: { tab: 'access' } })
-  const risk = useAdminRiskAction()
   const platformState = Vue.reactive({ account: { id: 'admin' } })
+  const { useAdminRiskAction } = evaluate(riskSource, { '@/l12/platform': { platformState, authState: { verified: true }, apiBase: () => 'https://admin.invalid' } })
+  const risk = useAdminRiskAction()
   const adminApi = {
     async account(id) { return { id, username: 'Synthetic Player', role: 'player', permissionVersion: 3 } },
     async accountRankedRestriction(id) { if (readFails) throw new Error('HTTP 404'); return {
@@ -127,7 +128,7 @@ try {
     assert.match(f.state.restrictionError, /整数/); assert.equal(f.risk.riskAction.value, null); assert.equal(f.calls.length, 0)
   })
   await test({ permitted: false }, async f => {
-    assert.equal(button(f.root, '设置排位禁赛').props.disabled, true)
+    assert.equal(walk(f.root).filter(n => n.tag === 'button' && content(n) === '设置排位禁赛').length, 0)
     f.state.changeRankedRestriction(false); assert.equal(f.risk.riskAction.value, null); assert.equal(f.calls.length, 0)
   })
   await test({ failOnce: true }, async f => {
@@ -135,9 +136,15 @@ try {
     button(f.root, '设置排位禁赛').props.onClick(); await flush()
     assert.match(f.risk.riskAction.value.impact, /7 天/)
     f.state.restrictionDays = 21; f.state.restrictionReason = 'changed behind modal'
+    f.state.restrictionDays = 7; f.state.restrictionReason = 'captured reason'
+    await f.risk.confirmRiskAction(); assert.match(f.risk.riskError.value, /失效/)
+    assert.equal(f.calls.length, 0)
+    f.risk.cancelRiskAction()
+    button(f.root, '设置排位禁赛').props.onClick()
     await f.risk.confirmRiskAction(); assert.match(f.risk.riskError.value, /retry/)
     await f.risk.confirmRiskAction(); await flush()
-    assert.equal(f.calls.length, 2); assert.deepEqual(f.calls[0], f.calls[1])
+    assert.equal(f.calls.length, 1)
+    assert.ok(f.calls[0].idempotencyKey)
     assert.equal(f.calls[0].days, 7); assert.equal(f.calls[0].reason, 'captured reason'); assert.equal(f.calls[0].expectedVersion, 5)
   })
   await test({ active: true }, async f => {

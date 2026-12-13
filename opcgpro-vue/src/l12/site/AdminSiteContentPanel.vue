@@ -18,6 +18,8 @@ const section = ref<SiteSection>('media')
 const composition = reactive<HomeComposition>(defaultHomeComposition())
 const legal = reactive<SiteLegalContent>(defaultSiteLegal())
 const ruleNotice = ref('')
+const draftGeneration = ref(0)
+watch([composition, legal, ruleNotice], () => { draftGeneration.value++ }, { deep: true, flush: 'sync' })
 const contentEntries = reactive<Record<string, ContentEntry | undefined>>({})
 const contentBatches = ref<ContentBatch[]>([])
 const media = ref<SiteMedia[]>([])
@@ -162,8 +164,11 @@ async function preview(keys: string[], saver: (show?: boolean) => Promise<boolea
   }, 350)
 }
 async function performPublish(keys: string[], saver: (show?: boolean) => Promise<boolean>) {
+  const generation = draftGeneration.value
   await runMutation('site-content:publish', async () => {
     if (!(await saver(false))) return
+    if (generation !== draftGeneration.value || !canPublish.value || !riskAction.value)
+      throw new Error('草稿已保存，操作条件已变化，未发布')
     try {
       await adminApi.publishContent(keys)
       showNotice('站点内容已正式发布')
@@ -173,7 +178,10 @@ async function performPublish(keys: string[], saver: (show?: boolean) => Promise
 }
 function publish(keys: string[], saver: (show?: boolean) => Promise<boolean>) {
   if (!canPublish.value) return
-  requestRiskAction({ title: '确认正式发布站点内容', target: `${keys.length} 项内容`, impact: '草稿会替换对应线上内容，并生成可审计的发布批次。', confirmLabel: '正式发布', severity: 'danger', run: () => performPublish(keys, saver) })
+  requestRiskAction({
+    review: { id: keys.join('、') }, allowed: () => canPublish.value && canDraft.value,
+    inputs: () => [section.value, draftGeneration.value, ...keys.map(key => contentEntries[key]?.version)],
+    title: '确认正式发布站点内容', target: `${keys.length} 项内容`, impact: '草稿会替换对应线上内容，并生成可审计的发布批次。', confirmLabel: '正式发布', severity: 'danger', run: () => performPublish(keys, saver) })
 }
 async function performRollback(batch: ContentBatch) {
   try {
@@ -183,7 +191,10 @@ async function performRollback(batch: ContentBatch) {
 }
 function rollback(batch: ContentBatch) {
   if (!hasPermission('admin.content.rollback')) return
-  requestRiskAction({ title: '确认回滚发布批次', target: batch.id, impact: `将恢复该批次涉及的 ${batch.items.length} 项历史内容，并生成新的审计记录。`, confirmLabel: '执行回滚', severity: 'danger', run: () => performRollback(batch) })
+  requestRiskAction({
+    review: { id: batch.id }, allowed: () => hasPermission('admin.content.rollback'),
+    inputs: () => [batch.id, batch.status, contentBatches.value],
+    title: '确认回滚发布批次', target: batch.id, impact: `将恢复该批次涉及的 ${batch.items.length} 项历史内容，并生成新的审计记录。`, confirmLabel: '执行回滚', severity: 'danger', run: () => performRollback(batch) })
 }
 async function performDeleteMedia(item: SiteMedia) {
   try { await adminApi.deleteSiteMedia(item.id); media.value = media.value.filter(row => row.id !== item.id); await loadMediaPage(mediaPage.value); showNotice('素材记录已软删除') }
@@ -191,7 +202,10 @@ async function performDeleteMedia(item: SiteMedia) {
 }
 function deleteMedia(item: SiteMedia) {
   if (!canDraft.value || item.referenceCount > 0) return
-  requestRiskAction({ title: '确认软删除素材组', target: item.altText || item.contentHash.slice(0, 12), impact: '素材记录将从可选素材库中移除；内容寻址文件保留用于恢复。', confirmLabel: '软删除素材', severity: 'danger', run: () => performDeleteMedia(item) })
+  requestRiskAction({
+    review: { id: item.id }, allowed: () => canDraft.value && !item.referenceCount,
+    inputs: () => [item.id, mediaPage.value, mediaPageItems.value],
+    title: '确认软删除素材组', target: item.altText || item.contentHash.slice(0, 12), impact: '素材记录将从可选素材库中移除；内容寻址文件保留用于恢复。', confirmLabel: '软删除素材', severity: 'danger', run: () => performDeleteMedia(item) })
 }
 async function createCategory() {
   if (!canDraft.value) return
@@ -235,7 +249,10 @@ function deleteCategory(item: SiteCategory) {
   if (!canDraft.value) return
   const target = categoryMigration[item.id] || undefined
   if (item.itemCount > 0 && !target) return
-  requestRiskAction({ title: '确认删除内容分类', target: item.name, impact: item.itemCount ? `${item.itemCount} 个内容快照会先原子迁移到所选分类，再删除此分类。` : '空分类会被永久删除。', confirmLabel: '删除分类', severity: 'danger', run: () => performDeleteCategory(item, target) })
+  requestRiskAction({
+    review: { id: target ? item.id + ' → ' + target : item.id }, allowed: () => canDraft.value,
+    inputs: () => [item.id, item.itemCount, categoryMigration[item.id], categories.value],
+    title: '确认删除内容分类', target: item.name, impact: item.itemCount ? `${item.itemCount} 个内容快照会先原子迁移到所选分类，再删除此分类。` : '空分类会被永久删除。', confirmLabel: '删除分类', severity: 'danger', run: () => performDeleteCategory(item, target) })
 }
 
 onMounted(load)
@@ -243,7 +260,7 @@ onMounted(load)
 
 <template>
   <section class="site-content-admin">
-    <AdminRiskActionDialog v-if="riskAction" :title="riskAction.title" :target="riskAction.target" :impact="riskAction.impact" :confirm-label="riskAction.confirmLabel" :severity="riskAction.severity" :busy="riskBusy" :error="riskError" @cancel="cancelRiskAction" @confirm="confirmRiskAction"/>
+    <AdminRiskActionDialog v-if="riskAction" :review="riskAction.review" :title="riskAction.title" :target="riskAction.target" :impact="riskAction.impact" :confirm-label="riskAction.confirmLabel" :severity="riskAction.severity" :busy="riskBusy" :error="riskError" @cancel="cancelRiskAction" @confirm="confirmRiskAction"/>
     <header class="site-content-head"><div><small>SITE CONTENT</small><h2>站点内容</h2><p>素材、首页、资讯、视频、商品、分类与法务由管理员直接维护，并保留权限、审计和持久化边界。</p></div><button :disabled="busy || mutationBusy" @click="load">{{ busy ? '读取中…' : '刷新全部' }}</button></header>
     <nav v-horizontal-scroll-arrows="'站点内容模块'" class="site-content-nav" aria-label="站点内容模块"><button v-for="item in sections" :key="item.id" :class="{ active: section === item.id }" @click="section = item.id">{{ item.label }}</button></nav>
 
@@ -254,7 +271,7 @@ onMounted(load)
     </section>
 
     <section v-else-if="section === 'hero'" class="content-panel home-compose">
-      <header><div><h3>首页轮播图</h3><p>每张轮播分别维护图片、可选文本与整图点击链接；启用项发布前必须绑定后台上传素材。</p></div><div class="panel-actions"><button v-if="canDraft" :disabled="mutationBusy" @click="addSlide">＋ 轮播</button><button v-if="canDraft" :disabled="mutationBusy" @click="saveHome()">保存草稿</button><button v-if="canDraft" :disabled="mutationBusy" @click="preview([homeCompositionKey], saveHome)">预览</button><button v-if="canPublish" :disabled="mutationBusy" class="publish" @click="publish([homeCompositionKey], saveHome)">直接发布</button></div></header>
+      <header><div><h3>首页轮播图</h3><p>每张轮播分别维护图片、可选文本与整图点击链接；启用项发布前必须绑定后台上传素材。</p></div><div class="panel-actions"><button v-if="canDraft" :disabled="mutationBusy" @click="addSlide">＋ 轮播</button><button v-if="canDraft" :disabled="mutationBusy" @click="saveHome()">保存草稿</button><button v-if="canDraft" :disabled="mutationBusy" @click="preview([homeCompositionKey], saveHome)">预览</button><button v-if="canPublish && canDraft" :disabled="mutationBusy" class="publish" @click="publish([homeCompositionKey], saveHome)">直接发布</button></div></header>
       <h4>轮播主视觉 <em :data-status="contentEntries[homeCompositionKey]?.status">{{ contentEntries[homeCompositionKey]?.status === 'draft' ? '有未发布草稿' : '已发布' }}</em></h4>
       <article v-for="(slide, index) in composition.heroSlides" :key="slide.id" class="compose-row hero-compose-row">
         <div class="compose-order"><button @click="move(composition.heroSlides, index, -1)">↑</button><b>{{ index + 1 }}</b><button @click="move(composition.heroSlides, index, 1)">↓</button></div>
@@ -271,23 +288,23 @@ onMounted(load)
     </section>
 
     <section v-else-if="section === 'notices'" class="content-panel home-compose">
-      <header><div><h3>首页通知按钮</h3><p>通知按钮数量、内容、链接、颜色、排序和启停均独立维护。</p></div><div class="panel-actions"><button v-if="canDraft" :disabled="mutationBusy" @click="addNotice">＋ 通知按钮</button><button v-if="canDraft" :disabled="mutationBusy" @click="saveHome()">保存草稿</button><button v-if="canDraft" :disabled="mutationBusy" @click="preview([homeCompositionKey], saveHome)">预览</button><button v-if="canPublish" :disabled="mutationBusy" class="publish" @click="publish([homeCompositionKey], saveHome)">直接发布</button></div></header>
+      <header><div><h3>首页通知按钮</h3><p>通知按钮数量、内容、链接、颜色、排序和启停均独立维护。</p></div><div class="panel-actions"><button v-if="canDraft" :disabled="mutationBusy" @click="addNotice">＋ 通知按钮</button><button v-if="canDraft" :disabled="mutationBusy" @click="saveHome()">保存草稿</button><button v-if="canDraft" :disabled="mutationBusy" @click="preview([homeCompositionKey], saveHome)">预览</button><button v-if="canPublish && canDraft" :disabled="mutationBusy" class="publish" @click="publish([homeCompositionKey], saveHome)">直接发布</button></div></header>
       <article v-for="(item, index) in composition.notices" :key="item.id" class="notice-compose-row"><b>{{ index + 1 }}</b><input v-model="item.label" maxlength="80" placeholder="通知显示文字"><select v-model="item.href" @change="syncNoticeLabel(item)"><option value="">选择一篇已发布资讯</option><option v-for="article in publishedNews" :key="article.id" :value="`/news/${article.id}`">{{ article.title }}</option></select><select v-model="item.tone"><option value="light">浅色</option><option value="dark">深色</option><option value="accent">强调</option></select><label><input v-model="item.enabled" type="checkbox">启用</label><button @click="move(composition.notices, index, -1)">↑</button><button @click="move(composition.notices, index, 1)">↓</button><button class="danger" @click="removeNotice(index)">删除</button></article>
       <p v-if="!composition.notices.length" class="empty">暂无通知按钮；点击“＋ 通知按钮”新增。</p>
     </section>
 
     <section v-else-if="section === 'home-news'" class="content-panel home-compose">
-      <header><div><h3>资讯区外观</h3><p>只控制主页资讯区标题与说明；已发布资讯在“资讯稿件”独立维护。</p></div><div class="panel-actions"><button v-if="canDraft" @click="saveHome()">保存草稿</button><button v-if="canDraft" @click="preview([homeCompositionKey], saveHome)">预览</button><button v-if="canPublish" class="publish" @click="publish([homeCompositionKey], saveHome)">直接发布</button></div></header>
+      <header><div><h3>资讯区外观</h3><p>只控制主页资讯区标题与说明；已发布资讯在“资讯稿件”独立维护。</p></div><div class="panel-actions"><button v-if="canDraft" @click="saveHome()">保存草稿</button><button v-if="canDraft" @click="preview([homeCompositionKey], saveHome)">预览</button><button v-if="canPublish && canDraft" class="publish" @click="publish([homeCompositionKey], saveHome)">直接发布</button></div></header>
       <div class="section-copy-grid"><label>英文标题<input v-model="composition.newsEyebrow"></label><label>中文标题<input v-model="composition.newsTitle"></label></div>
     </section>
 
     <section v-else-if="section === 'home-product'" class="content-panel home-compose">
-      <header><div><h3>产品上新区外观</h3><p>只控制主页产品上新区标题与说明；已发布产品在“产品稿件”独立维护。</p></div><div class="panel-actions"><button v-if="canDraft" @click="saveHome()">保存草稿</button><button v-if="canDraft" @click="preview([homeCompositionKey], saveHome)">预览</button><button v-if="canPublish" class="publish" @click="publish([homeCompositionKey], saveHome)">直接发布</button></div></header>
+      <header><div><h3>产品上新区外观</h3><p>只控制主页产品上新区标题与说明；已发布产品在“产品稿件”独立维护。</p></div><div class="panel-actions"><button v-if="canDraft" @click="saveHome()">保存草稿</button><button v-if="canDraft" @click="preview([homeCompositionKey], saveHome)">预览</button><button v-if="canPublish && canDraft" class="publish" @click="publish([homeCompositionKey], saveHome)">直接发布</button></div></header>
       <div class="section-copy-grid"><label>英文标题<input v-model="composition.productEyebrow"></label><label>中文标题<input v-model="composition.productTitle"></label></div>
     </section>
 
     <section v-else-if="section === 'home-video'" class="content-panel home-compose">
-      <header><div><h3>最新视频区外观</h3><p>只控制主页视频区标题与说明；已发布视频在“视频稿件”独立维护。</p></div><div class="panel-actions"><button v-if="canDraft" @click="saveHome()">保存草稿</button><button v-if="canDraft" @click="preview([homeCompositionKey], saveHome)">预览</button><button v-if="canPublish" class="publish" @click="publish([homeCompositionKey], saveHome)">直接发布</button></div></header>
+      <header><div><h3>最新视频区外观</h3><p>只控制主页视频区标题与说明；已发布视频在“视频稿件”独立维护。</p></div><div class="panel-actions"><button v-if="canDraft" @click="saveHome()">保存草稿</button><button v-if="canDraft" @click="preview([homeCompositionKey], saveHome)">预览</button><button v-if="canPublish && canDraft" class="publish" @click="publish([homeCompositionKey], saveHome)">直接发布</button></div></header>
       <div class="section-copy-grid"><label>英文标题<input v-model="composition.videoEyebrow"></label><label>中文标题<input v-model="composition.videoTitle"></label></div>
     </section>
 
@@ -301,7 +318,7 @@ onMounted(load)
     </section>
 
     <section v-else class="content-panel legal-editor">
-      <header><div><h3>页尾与法务</h3><p>版权、商标、备案与联系信息独立于首页结构；与规则页公告同批预览并直接发布。</p></div><div class="panel-actions"><button v-if="canDraft" :disabled="mutationBusy" @click="saveLegal()">保存草稿</button><button v-if="canDraft" :disabled="mutationBusy" @click="preview([siteLegalKey, 'rules.notice'], saveLegal)">预览</button><button v-if="canPublish" :disabled="mutationBusy" class="publish" @click="publish([siteLegalKey, 'rules.notice'], saveLegal)">直接发布</button></div></header>
+      <header><div><h3>页尾与法务</h3><p>版权、商标、备案与联系信息独立于首页结构；与规则页公告同批预览并直接发布。</p></div><div class="panel-actions"><button v-if="canDraft" :disabled="mutationBusy" @click="saveLegal()">保存草稿</button><button v-if="canDraft" :disabled="mutationBusy" @click="preview([siteLegalKey, 'rules.notice'], saveLegal)">预览</button><button v-if="canPublish && canDraft" :disabled="mutationBusy" class="publish" @click="publish([siteLegalKey, 'rules.notice'], saveLegal)">直接发布</button></div></header>
       <label>版权行<input v-model="legal.copyright" maxlength="300"></label><label>商标与权利声明<textarea v-model="legal.trademark" rows="5" maxlength="1200"></textarea></label><label>备案 / 登记信息<input v-model="legal.registration" maxlength="200"></label><label>联系标签<input v-model="legal.contactLabel" maxlength="100"></label><label>联系链接<input v-model="legal.contactHref" maxlength="2000" placeholder="mailto: 不允许；使用站内页或 https://"></label><label>规则页公告<textarea v-model="ruleNotice" rows="5"></textarea></label>
       <details class="batch-history"><summary>发布与回滚批次（{{ contentBatches.length }}）</summary><PagedCollection :items="contentBatches" v-slot="{ items: paged20499 }"><article v-for="batch in paged20499" :key="batch.id"><span><code>{{ batch.id }}</code><b>{{ batch.action }} · {{ batch.status }}</b><small>{{ batch.actorName }} · {{ new Date(batch.createdAt).toLocaleString() }} · {{ batch.items.length }} 项</small></span><button v-if="batch.action === 'publish' && batch.status === 'published' && hasPermission('admin.content.rollback')" @click="rollback(batch)">直接回滚</button></article></PagedCollection></details>
     </section>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AdminRiskActionDialog from './AdminRiskActionDialog.vue'
+import { useAdminRiskAction } from './useAdminRiskAction'
 import TournamentSchedulePanel from './TournamentSchedulePanel.vue'
 import TournamentPairingRules from './TournamentPairingRules.vue'
 import TournamentSupplementControls from './TournamentSupplementControls.vue'
@@ -52,7 +54,7 @@ async function submitEligibility() {
   } finally { eligibilityBusy.value = false }
 }
 async function refreshPendingEligibility() {
-  if (!props.adminMode) return
+  if (!props.adminMode || !canGloballyManage.value) return
   try { pendingEligibility.value = await tournamentEligibilityApi.pending() } catch { pendingEligibility.value = [] }
 }
 // 赛前调整（用户 2026-11-26）：开赛前可改人数上限与瑞士轮数，并按实际人数采纳建议值。
@@ -100,16 +102,24 @@ async function saveSchedule(tournament: Tournament) {
     notice.value = error instanceof Error ? error.message : '赛前调整保存失败'
   }
 }
-async function reviewEligibility(item: TournamentEligibility, approve: boolean) {
-  if (eligibilityBusy.value) return
-  eligibilityBusy.value = true
-  try {
-    await tournamentEligibilityApi.review(item.accountId, approve, approve ? '管理员审核通过' : '管理员驳回')
-    notice.value = approve ? `已批准 ${item.username} 的赛事资质` : `已驳回 ${item.username} 的赛事资质申请`
-    await refreshPendingEligibility()
-  } catch (error) {
-    notice.value = error instanceof Error ? error.message : '审核失败'
-  } finally { eligibilityBusy.value = false }
+function reviewEligibility(item: TournamentEligibility, approve: boolean) {
+  if (eligibilityBusy.value || !canGloballyManage.value) return
+  const reason = approve ? '管理员审核通过' : '管理员驳回'
+  requestRiskAction({
+    title: approve ? '通过赛事资质申请' : '驳回赛事资质申请', target: item.username,
+    review: { id: item.accountId, reason }, allowed: () => canGloballyManage.value && !eligibilityBusy.value,
+    inputs: () => [pendingEligibility.value, item.accountId, item.status],
+    impact: approve ? '账号将获得赛事资质。' : '结束本次申请，不授予资质。',
+    run: async () => {
+      eligibilityBusy.value = true
+      try {
+        await tournamentEligibilityApi.review(item.accountId, approve, reason)
+        if (!riskAction.value) return
+        notice.value = approve ? `已批准 ${item.username} 的赛事资质` : `已驳回 ${item.username} 的赛事资质申请`
+        await refreshPendingEligibility()
+      } finally { eligibilityBusy.value = false }
+    },
+  })
 }
 import {
   friendApi, getEffectiveOperationsPolicy, hasPermission, platformState, tournamentApi,
@@ -133,6 +143,7 @@ const search = ref('')
 const detailId = ref<string | null>(null)
 const notice = ref('')
 const { pending: actionBusy, isPending: actionPending, run: runGatedAction } = useActionGate()
+const { riskAction, riskBusy, riskError, requestRiskAction, cancelRiskAction, confirmRiskAction } = useAdminRiskAction()
 const loading = ref(false)
 const readModelCurrent = ref(false)
 const readModelOwner = ref(0)
@@ -301,12 +312,12 @@ const transferCandidates = computed(() => {
   candidates.delete(accountId.value)
   return [...candidates].map(([accountId, username]) => ({ accountId, username }))
 })
-async function runAction(key: string, work: (isCurrent: () => boolean) => Promise<void>) {
+async function runAction(key: string, work: (isCurrent: () => boolean) => Promise<void>, reportFailure = false) {
   if (!readModelCurrent.value) return
   const account = platformState.account?.id, token = platformState.token, path = route.fullPath, actor = actorEpoch
   const current = () => actorIsCurrent(account, token, path, actor)
   await runGatedAction(key, async () => {
-    try { await work(current) } catch (error) { if (current()) notice.value = errorText(error) }
+    try { await work(current) } catch (error) { if (current()) notice.value = errorText(error); if (reportFailure) throw error }
   })
 }
 async function loadFriends() {
@@ -421,22 +432,45 @@ function saveDeck(item: Tournament, person: TournamentParticipant) { void runAct
 function dropRegistration(item: Tournament) { void runAction(tournamentActionKey(item), async () => {
   await syncAfterWrite(await tournamentApi.drop(item.id, item.version), '已退出该赛事')
 }) }
-function saveStaff(item: Tournament) { void runAction(tournamentActionKey(item), async () => {
-  if (!staffReason.value.trim()) throw new Error('请填写工作人员变更理由')
-  await syncAfterWrite(await tournamentApi.setStaff(item.id, item.version, staffDraft.value, staffReason.value.trim()), '工作人员已更新')
-}) }
-function removeParticipant(item: Tournament, person: TournamentParticipant, banRegistration: boolean) { void runAction(tournamentActionKey(item), async () => {
-  if (!canManageParticipantRemovalWithoutSelfRuling(item, accountId.value, person.accountId)) throw new Error(tournamentSelfRulingMessage)
-  const reason = participantReasons[person.accountId]?.trim()
-  if (!reason) throw new Error('移除玩家必须填写理由')
-  const result = await tournamentApi.removeParticipant(item.id, item.version, person.accountId, banRegistration, reason)
-  await syncAfterWrite(result, banRegistration ? '玩家已移出，并禁止再次报名本场赛事' : '玩家已移出赛事')
-}) }
-function unbanParticipant(item: Tournament, person: TournamentParticipant) { void runAction(tournamentActionKey(item), async () => {
-  const reason = participantReasons[person.accountId]?.trim()
-  if (!reason) throw new Error('解除限制必须填写理由')
-  await syncAfterWrite(await tournamentApi.setRegistrationBan(item.id, item.version, person.accountId, false, reason), '已解除本场禁报名限制')
-}) }
+function confirmTournamentAction(item: Tournament, title: string, impact: string, reason: () => string,
+  work: (current: () => boolean) => Promise<void>, participant?: TournamentParticipant) {
+  if (!props.adminMode) { void runAction(tournamentActionKey(item), work); return }
+  const comment = reason().trim()
+  if (!comment) { notice.value = '请先填写操作理由'; return }
+  const version = item.version
+  const canAct = () => readModelCurrent.value && !busy.value && detail.value?.id === item.id
+    && detail.value.version === version && (participant ? canManageTournament(item) : isOrganizer(item) || canGloballyManage.value)
+  requestRiskAction({
+    title, target: participant ? item.name + ' · ' + participant.username : item.name,
+    review: { id: participant ? item.id + ' / ' + participant.accountId : item.id, reason: comment },
+    impact, allowed: canAct,
+    inputs: () => [reason(), detail.value?.version, item.status, participant?.removed, participant?.registrationBanned,
+      item.supplement?.state, ...staffDraft.value],
+    run: () => runAction(tournamentActionKey(item), work, true),
+  })
+}
+function saveStaff(item: Tournament) {
+  confirmTournamentAction(item, '变更赛事工作人员', '更新裁判名单，保存后有权处理本赛事。新名单 ' + (staffDraft.value.join('、') || '无'), () => staffReason.value, async current => {
+    if (!staffReason.value.trim()) throw new Error('请填写工作人员变更理由')
+    await syncAfterWrite(await tournamentApi.setStaff(item.id, item.version, staffDraft.value, staffReason.value.trim()), '工作人员已更新', current)
+  })
+}
+function removeParticipant(item: Tournament, person: TournamentParticipant, banRegistration: boolean) {
+  confirmTournamentAction(item, '移出参赛者', banRegistration ? '移出本场并禁止再次报名。' : '移出本场赛事。', () => participantReasons[person.accountId] || '', async current => {
+    if (!canManageParticipantRemovalWithoutSelfRuling(item, accountId.value, person.accountId)) throw new Error(tournamentSelfRulingMessage)
+    const reason = participantReasons[person.accountId]?.trim()
+    if (!reason) throw new Error('移除玩家必须填写理由')
+    const result = await tournamentApi.removeParticipant(item.id, item.version, person.accountId, banRegistration, reason)
+    await syncAfterWrite(result, banRegistration ? '玩家已移出，并禁止再次报名本场赛事' : '玩家已移出赛事', current)
+  }, person)
+}
+function unbanParticipant(item: Tournament, person: TournamentParticipant) {
+  confirmTournamentAction(item, '解除报名限制', '将允许该账号再次报名本场赛事。', () => participantReasons[person.accountId] || '', async current => {
+    const reason = participantReasons[person.accountId]?.trim()
+    if (!reason) throw new Error('解除限制必须填写理由')
+    await syncAfterWrite(await tournamentApi.setRegistrationBan(item.id, item.version, person.accountId, false, reason), '已解除本场禁报名限制', current)
+  }, person)
+}
 function requestOrganizerTransfer(item: Tournament) { void runAction(tournamentActionKey(item), async () => {
   if (!transferAccountId.value) throw new Error('请选择接任账号')
   if (!transferReason.value.trim()) throw new Error('请填写交接说明')
@@ -456,10 +490,12 @@ function changeSupplement(input: SupplementChange) {
     await syncAfterWrite(result, input.minutes === undefined ? '补录已结束' : '签到已结束，补录已开放', current)
   })
 }
-function startTournament(item: Tournament) { void runAction(tournamentActionKey(item), async () => {
-  if (item.supplement?.state === 'open') return
-  await syncAfterWrite(await tournamentApi.start(item.id, item.version, '主办者请求正式开启赛事'), '赛事已开启')
-}) }
+function startTournament(item: Tournament) {
+  confirmTournamentAction(item, '开启赛事', '确认已核对本场参赛名单，正式开赛。', () => '主办者请求正式开启赛事', async current => {
+    if (item.supplement?.state === 'open') return
+    await syncAfterWrite(await tournamentApi.start(item.id, item.version, '主办者请求正式开启赛事'), '赛事已开启', current)
+  })
+}
 function toggleReady(item: Tournament, round: TournamentRound, match: TournamentMatch, side: 'A' | 'B') { void runAction(tournamentActionKey(item), async () => {
   const targetId = side === 'A' ? match.playerAAccountId : match.playerBAccountId
   const ready = side === 'A' ? match.readyA : match.readyB
@@ -481,32 +517,62 @@ function pauseRound(item: Tournament, round: TournamentRound) { void runAction(t
 function nextRound(item: Tournament) { void runAction(tournamentActionKey(item), async () => {
   await syncAfterWrite(await tournamentApi.nextRound(item.id, item.version, roundReason.value.trim() || '上一轮结果已复核'), '下一轮配对已建立')
 }) }
-function addTime(item: Tournament, match: TournamentMatch, minutes: number) { void runAction(tournamentActionKey(item), async () => {
+function confirmTableAction(item: Tournament, match: TournamentMatch, title: string, impact: string,
+  work: (current: () => boolean) => Promise<void>, rule: 'ruling' | 'rematch' | 'manage' = 'manage') {
+  if (!props.adminMode) { void runAction(tournamentActionKey(item), work); return }
   const reason = rulingReasons[match.id]?.trim()
-  if (!reason) throw new Error('补时必须填写裁判理由')
-  await syncAfterWrite(await tournamentApi.extendMatch(item.id, match.id, item.version, minutes, reason), `本桌已补时 ${minutes} 分钟`)
-}) }
-function ruleMatch(item: Tournament, match: TournamentMatch, kind: 'result' | 'penalty' | 'no-show', decision: string, targetAccountId?: string) { void runAction(tournamentActionKey(item), async () => {
-  if (!canDirectlyRuleTournamentMatch(accountId.value, match)) throw new Error(tournamentSelfRulingMessage)
-  const reason = rulingReasons[match.id]?.trim()
-  if (!reason) throw new Error('赛果与判罚必须填写裁判理由')
-  const result = await tournamentApi.ruleMatch(item.id, match.id, item.version, { kind, decision, targetAccountId, reason })
-  await syncAfterWrite(result, '裁判决定已记录')
-}) }
+  if (!reason) { notice.value = '请先填写裁判理由'; return }
+  if (rule === 'ruling' && !canDirectlyRuleTournamentMatch(accountId.value, match)) { notice.value = tournamentSelfRulingMessage; return }
+  const version = item.version
+  const allowed = () => readModelCurrent.value && !busy.value && detail.value?.id === item.id
+    && detail.value.version === version && !!currentRound.value?.matches.some(row => row.id === match.id)
+    && (rule === 'manage' ? canManageTournament(item) : canRuleTournament(item)
+      && (rule === 'rematch' || canDirectlyRuleTournamentMatch(accountId.value, match)))
+  requestRiskAction({
+    title, target: item.name + ' · 第 ' + currentRound.value?.number + ' 轮 · 桌 ' + match.table,
+    review: { id: item.id + ' / ' + match.id, reason }, impact, allowed,
+    inputs: () => [rulingReasons[match.id], detail.value?.version, match.status, match.readyA, match.readyB,
+      match.playerAAccountId, match.playerBAccountId, match.replayNumber, match.recordedMatchId],
+    run: () => runAction(tournamentActionKey(item), work, true),
+  })
+}
+function addTime(item: Tournament, match: TournamentMatch, minutes: number) {
+  confirmTableAction(item, match, '确认补时', '本桌延长 ' + minutes + ' 分钟。', async current => {
+    const reason = rulingReasons[match.id]?.trim()
+    if (!reason) throw new Error('补时必须填写裁判理由')
+    await syncAfterWrite(await tournamentApi.extendMatch(item.id, match.id, item.version, minutes, reason), `本桌已补时 ${minutes} 分钟`, current)
+  })
+}
+function ruleMatch(item: Tournament, match: TournamentMatch, kind: 'result' | 'penalty' | 'no-show', decision: string, targetAccountId?: string) {
+  const target = targetAccountId === match.playerAAccountId ? match.playerAName : match.playerBName
+  const outcome = decision === 'player-a' ? match.playerAName + ' 胜' : decision === 'player-b' ? match.playerBName + ' 胜'
+    : decision === 'draw' ? '平局' : (kind === 'penalty' ? '警告 ' : '未入场判负 ') + target + ' · ' + targetAccountId
+  confirmTableAction(item, match, '确认赛事裁定', '将记录本桌裁定，' + outcome + '。', async current => {
+    if (!canDirectlyRuleTournamentMatch(accountId.value, match)) throw new Error(tournamentSelfRulingMessage)
+    const reason = rulingReasons[match.id]?.trim()
+    if (!reason) throw new Error('赛果与判罚必须填写裁判理由')
+    const result = await tournamentApi.ruleMatch(item.id, match.id, item.version, { kind, decision, targetAccountId, reason })
+    await syncAfterWrite(result, '裁判决定已记录', current)
+  }, 'ruling')
+}
 function noShowLoss(item: Tournament, match: TournamentMatch) {
   if (!canDirectlyRuleTournamentMatch(accountId.value, match)) { notice.value = tournamentSelfRulingMessage; return }
   if (!match.readyA && match.readyB) ruleMatch(item, match, 'no-show', 'no-show-a', match.playerAAccountId)
   else if (match.readyA && !match.readyB && match.playerBAccountId) ruleMatch(item, match, 'no-show', 'no-show-b', match.playerBAccountId)
   else notice.value = '仅有一方未准备时才可提交未入场判负'
 }
-function requestRematch(item: Tournament, match: TournamentMatch) { void runAction(tournamentActionKey(item), async () => {
-  const reason = rulingReasons[match.id]?.trim()
-  if (!reason) throw new Error('重赛必须填写裁判理由')
-  await syncAfterWrite(await tournamentApi.rematch(item.id, match.id, item.version, reason), '重赛已记录，本桌需重新签到')
-}) }
-function finishTournament(item: Tournament) { void runAction(tournamentActionKey(item), async () => {
-  await syncAfterWrite(await tournamentApi.complete(item.id, item.version, '全部轮次与赛果已复核，结束并归档'), '赛事已结束并归档')
-}) }
+function requestRematch(item: Tournament, match: TournamentMatch) {
+  confirmTableAction(item, match, '确认重赛', '将记录本桌重赛，双方需重新签到。', async current => {
+    const reason = rulingReasons[match.id]?.trim()
+    if (!reason) throw new Error('重赛必须填写裁判理由')
+    await syncAfterWrite(await tournamentApi.rematch(item.id, match.id, item.version, reason), '重赛已记录，本桌需重新签到', current)
+  }, 'rematch')
+}
+function finishTournament(item: Tournament) {
+  confirmTournamentAction(item, '结束并归档赛事', '赛事结束后归档，不能继续推进入围轮次。', () => '全部轮次与赛果已复核，结束并归档', async current => {
+    await syncAfterWrite(await tournamentApi.complete(item.id, item.version, '全部轮次与赛果已复核，结束并归档'), '赛事已结束并归档', current)
+  })
+}
 
 function readLegacyCandidates(): LegacyTournamentInput[] {
   for (const key of legacyStorageKeys) {
@@ -656,6 +722,8 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="tournament-page" :class="{ embedded: props.embedded }" :aria-busy="actionBusy">
+    <AdminRiskActionDialog v-if="riskAction" :review="riskAction.review" :title="riskAction.title" :target="riskAction.target"
+      :impact="riskAction.impact" :busy="riskBusy" :error="riskError" @cancel="cancelRiskAction" @confirm="confirmRiskAction"/>
     <p v-if="!readModelCurrent" role="status">{{ notice || '正在重新核验赛事…' }}</p>
     <div v-show="readModelCurrent" :key="readModelOwner" :inert="!readModelCurrent" class="tournament-read-model">
     <header class="page-head"><div><small>TOURNAMENT OPERATIONS</small><h1>{{ props.adminMode ? '赛事管理' : '赛事中心' }}</h1><p>{{ props.adminMode ? '查看并管理玩家创建的全部赛事；全局管理操作保留版本校验、理由与审计记录。' : '在这里报名、完成赛前签到、查看配对并进入比赛；参赛牌库会在赛前签到时锁定。' }}</p></div><button v-if="!props.adminMode && hasPermission('tournaments.create') && (eligibility?.effective ?? false)" class="gold" @click="tab = 'create'">举办赛事</button></header>
@@ -681,7 +749,7 @@ onBeforeUnmount(() => {
         <button class="gold" :disabled="eligibilityBusy || eligibilityReason.trim().length < 10" @click="submitEligibility">申请赛事资格</button>
       </template>
     </section>
-    <section v-if="props.adminMode && !recorded && pendingEligibility.length" class="eligibility-panel" data-tournament-eligibility-review>
+    <section v-if="canGloballyManage && !recorded && pendingEligibility.length" class="eligibility-panel" data-tournament-eligibility-review>
       <div><small>TOURNAMENT ELIGIBILITY</small><b>待审赛事资质（{{ pendingEligibility.length }}）</b></div>
       <ul>
         <li v-for="item in pendingEligibility" :key="item.accountId">

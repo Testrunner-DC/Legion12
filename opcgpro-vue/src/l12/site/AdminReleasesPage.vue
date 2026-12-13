@@ -9,7 +9,7 @@ const environmentId = ref('staging'); const artifactId = ref(''); const reason =
 const releasePreviewKey = ref(''); const rollbackPreviewKey = ref('')
 const loading = ref(false); const notice = ref('')
 const previewing = ref(false)
-const { riskAction, riskBusy, riskError, requestRiskAction, cancelRiskAction, confirmRiskAction } = useAdminRiskAction()
+const { riskAction, riskBusy, riskError, requestRiskAction, cancelRiskAction, confirmRiskAction } = useAdminRiskAction(invalidatePreview)
 const environment = computed(() => environments.value.find(item => item.environment === environmentId.value))
 const availableArtifacts = computed(() => artifacts.value.filter(item => item.environments.includes(environmentId.value)))
 function adapterReady(target?: ReleaseEnvironment) { return target?.adapterConfigured === true && target.state !== 'unconfigured' }
@@ -72,11 +72,14 @@ async function perform(dryRun: boolean) {
     if ('commandId' in result) notice.value = `发布命令已提交：${result.commandId}`
     else { preview.value = result; releasePreviewKey.value = dryRun ? inputKey : ''; notice.value = result.applied ? '发布已执行并写入审计' : '预演完成，请核对后执行' }
     await load()
-  } finally { if (dryRun) previewing.value = false }
+  } finally { if (dryRun) previewing.value = false; else releasePreviewKey.value = '' }
 }
 function execute() {
   if (!previewReady.value || !environment.value || loading.value || riskBusy.value || previewing.value) { notice.value = '必须先对当前可用环境和工件完成预演'; return }
-  requestRiskAction({ title: '执行版本发布', target: `${environment.value.environment} · ${artifactId.value}`, targetLabel: '环境与工件', impact: '系统会激活已验证工件并执行健康检查。', confirmLabel: '确认执行发布', severity: 'danger', run: () => perform(false) })
+  requestRiskAction({
+    review: { id: artifactId.value, environment: environment.value.environment, reason: reason.value.trim(), preview: true }, allowed: () => !!previewReady.value && !loading.value,
+    inputs: () => [releaseInputKey.value, releasePreviewKey.value, preview.value],
+    title: '执行版本发布', target: `${environment.value.environment} · ${artifactId.value}`, targetLabel: '环境与工件', impact: '系统会激活已验证工件并执行健康检查。', confirmLabel: '确认执行发布', severity: 'danger', run: () => perform(false) })
 }
 async function previewRollback(run: ReleaseRun) {
   if (!canPreviewRollback(run)) { notice.value = '回滚需要已接入的目标环境、成功记录、兼容工件、执行权限及理由'; return }
@@ -94,21 +97,30 @@ function rollback(run: ReleaseRun) {
   if (!canPreviewRollback(run) || rollbackPreviewKey.value !== rollbackInputKey(run)) { notice.value = '必须先对当前可用环境、工件、版本和理由完成回滚预演'; return }
   const target = environments.value.find(item => item.environment === run.environment); if (!target) return
   const inputKey = rollbackInputKey(run)
-  requestRiskAction({ title: '生成并执行回滚', target: `${run.environment} · ${run.id}`, targetLabel: '发布记录', impact: '系统会先按当前版本前置执行回滚命令并保留审计。', confirmLabel: '确认回滚', severity: 'danger', run: async () => {
+  requestRiskAction({
+    review: { id: run.id, environment: run.environment, reason: reason.value.trim(), preview: true }, allowed: () => rollbackAllowed(run) && !loading.value,
+    inputs: () => [rollbackInputKey(run), rollbackPreviewKey.value, runs.value, environmentId.value], title: '生成并执行回滚', target: `${run.environment} · ${run.id}`, targetLabel: '发布记录', impact: '系统会先按当前版本前置执行回滚命令并保留审计。', confirmLabel: '确认回滚', severity: 'danger', run: async () => {
     if (!rollbackAllowed(run) || rollbackPreviewKey.value !== inputKey || inputKey !== rollbackInputKey(run)) throw new Error('回滚能力或输入已变化，请重新预演')
+    rollbackPreviewKey.value = ''
     const result = await adminApi.rollbackRelease(run.id, target.version, false, reason.value.trim()); notice.value = 'commandId' in result ? `回滚命令已提交：${result.commandId}` : '回滚已执行'; await load()
   } })
 }
-watch([releaseInputKey, availabilityKey], () => { ++previewGeneration; preview.value = null; releasePreviewKey.value = ''; rollbackPreviewKey.value = '' }, { flush: 'sync' })
+function invalidatePreview() {
+  ++previewGeneration
+  preview.value = null
+  releasePreviewKey.value = ''
+  rollbackPreviewKey.value = ''
+}
+watch([releaseInputKey, availabilityKey], invalidatePreview, { flush: 'sync' })
 onMounted(load)
 </script>
 
 <template>
   <section class="releases-page">
-    <AdminRiskActionDialog v-if="riskAction" :title="riskAction.title" :target="riskAction.target" :target-label="riskAction.targetLabel" :impact="riskAction.impact" :confirm-label="riskAction.confirmLabel" :severity="riskAction.severity" :busy="riskBusy" :error="riskError" @cancel="cancelRiskAction" @confirm="confirmRiskAction"/>
+    <AdminRiskActionDialog v-if="riskAction" :review="riskAction.review" :title="riskAction.title" :target="riskAction.target" :target-label="riskAction.targetLabel" :impact="riskAction.impact" :confirm-label="riskAction.confirmLabel" :severity="riskAction.severity" :busy="riskBusy" :error="riskError" @cancel="cancelRiskAction" @confirm="confirmRiskAction"/>
     <header><div><h2>发布与环境</h2><p>后台发布能力需单独接入并验收；未接入时继续使用既有外部部署流程。执行前必须对当前环境、工件和版本完成预演。</p></div><button :disabled="loading || previewing || riskBusy" @click="load">刷新</button></header>
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
-    <section class="panel compose"><h3>发布计划</h3><label>目标环境<select v-model="environmentId"><option v-for="item in environments" :key="item.environment" :value="item.environment">{{ item.environment }} · 发布台账版本 v{{ item.version }}</option></select></label><label>已验证工件<select v-model="artifactId"><option v-for="item in availableArtifacts" :key="item.id" :value="item.id">{{ item.id }} · {{ item.commit }}</option></select></label><p v-if="environment && !adapterReady(environment)">未接入后台发布能力；预演、发布及回滚不可用。</p><p v-else-if="!availableArtifacts.length">当前环境没有可用的已验证工件。</p><label>变更理由<textarea v-model="reason" rows="3" maxlength="500"></textarea></label><div class="actions"><button :disabled="!canPreview" @click="perform(true)">1. 预演</button><button class="danger" :disabled="!previewReady || loading || previewing || riskBusy" @click="execute">2. 执行发布</button></div><p v-if="preview">{{ preview.applied ? '已应用' : '预演未应用' }} · {{ preview.plan.steps.length }} 个步骤</p></section>
+    <section v-if="hasPermission('releases.execute')" class="panel compose"><h3>发布计划</h3><label>目标环境<select v-model="environmentId"><option v-for="item in environments" :key="item.environment" :value="item.environment">{{ item.environment }} · 发布台账版本 v{{ item.version }}</option></select></label><label>已验证工件<select v-model="artifactId"><option v-for="item in availableArtifacts" :key="item.id" :value="item.id">{{ item.id }} · {{ item.commit }}</option></select></label><p v-if="environment && !adapterReady(environment)">未接入后台发布能力；预演、发布及回滚不可用。</p><p v-else-if="!availableArtifacts.length">当前环境没有可用的已验证工件。</p><label>变更理由<textarea v-model="reason" rows="3" maxlength="500"></textarea></label><div class="actions"><button :disabled="!canPreview" @click="perform(true)">1. 预演</button><button class="danger" :disabled="!previewReady || loading || previewing || riskBusy" @click="execute">2. 执行发布</button></div><p v-if="preview">{{ preview.applied ? '已应用' : '预演未应用' }} · {{ preview.plan.steps.length }} 个步骤</p></section>
     <section class="panel"><h3>发布适配器只读快照</h3><p>以下为适配器观测及发布台账记录；台账版本不是运行服务版本。未接入不代表服务未部署，未检查不代表运行服务故障。</p><article v-for="item in environments" :key="item.environment" class="runtime-row"><b>{{ item.environment }}</b><span>发布台账版本 v{{ item.version }} · {{ adapterReady(item) ? item.state : '未接入后台发布能力' }}<small>健康：{{ probeLabel(item.health) }}</small><small>WebSocket：{{ probeLabel(item.webSocket) }}</small><small>活动版本记录：{{ item.activeCommit || '适配器未返回活动版本' }}</small><small>活动工件记录：{{ item.activeArtifactId || '适配器未返回活动工件' }}</small><small>关联运行记录：{{ item.lastRunId || '该台账未返回关联运行记录' }}</small><small>观测于 {{ new Date(item.observedAt).toLocaleString() }}</small></span></article></section>
     <section class="panel"><h3>发布、失败与回滚记录</h3><article v-for="run in runs" :key="run.id"><span><b>{{ run.environment }} · {{ run.status }}</b><small>{{ new Date(run.startedAt).toLocaleString() }}</small><small>健康与 WebSocket 冒烟：{{ run.checks.length ? run.checks.map(check => `${check.kind} ${check.success ? '通过' : '失败'}`).join(' · ') : '无检查记录' }}</small></span><code>{{ run.artifactId }}</code><div v-if="hasPermission('releases.execute')" class="rollback-actions"><button :disabled="!canPreviewRollback(run)" @click="previewRollback(run)">回滚预演</button><button :disabled="!canPreviewRollback(run) || rollbackPreviewKey !== rollbackInputKey(run)" @click="rollback(run)">执行回滚</button></div></article><p v-if="!runs.length">本发布台账暂无记录，不包含既有外部部署流程历史。</p></section>
   </section>

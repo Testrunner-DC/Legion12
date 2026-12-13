@@ -284,13 +284,18 @@ try {
     await page.screenshot({ path: path.join(output, `admin-overview-${suffix(viewport)}.png`), fullPage: true })
 
     if (compactAdmin) {
-      const picker = page.locator('.admin-mobile-navigation select')
+      const chooseTask = async path => {
+        await page.locator('button.admin-mobile-navigation').click()
+        const link = page.locator('.admin-sidebar a[href="' + path + '"]')
+        await page.getByRole('searchbox', { name: '搜索后台任务' }).fill((await link.textContent()).trim())
+        await link.click()
+      }
       const bounds = await page.locator('.admin-mobile-navigation').evaluate(element => {
         const rect = element.getBoundingClientRect()
         return { left: rect.left, right: rect.right, width: rect.width }
       })
       assert(bounds.left >= -1 && bounds.right <= viewport.width + 1, `admin picker leaves safe viewport at ${suffix(viewport)}`)
-      await picker.selectOption('/admin/users/accounts')
+      await chooseTask('/admin/users/accounts')
       await page.getByRole('heading', { name: '账号、权限与会话' }).waitFor()
       assert.equal(await overflow(page), false, `admin accounts overflow at ${suffix(viewport)}`)
       await page.screenshot({ path: path.join(output, `admin-accounts-${suffix(viewport)}.png`), fullPage: true })
@@ -300,7 +305,7 @@ try {
       await page.locator('.secret code').waitFor()
       assert.equal((await page.locator('.secret code').textContent())?.length, 32, `temporary password length mismatch at ${suffix(viewport)}`)
       await page.getByRole('dialog').getByRole('button', { name: '我已安全保存' }).click()
-      await picker.selectOption('/admin/users/bugs')
+      await chooseTask('/admin/users/bugs')
       await page.getByRole('heading', { name: 'Bug 分诊与证据闭环' }).waitFor()
       assert.equal(await overflow(page), false, `admin bugs overflow at ${suffix(viewport)}`)
       await page.screenshot({ path: path.join(output, `admin-bugs-${suffix(viewport)}.png`), fullPage: true })
@@ -321,7 +326,7 @@ try {
         await closure.screenshot({ path: path.join(output, `admin-bugs-close-${suffix(viewport)}.png`) })
       }
       if (viewport.width === 390 || viewport.width === 768) {
-        await picker.selectOption('/admin/content/effects')
+        await chooseTask('/admin/content/effects')
         await page.getByRole('heading', { name: '卡效原子化与发布工作台' }).first().waitFor()
         assert.equal(await overflow(page), false, `admin effects overflow at ${suffix(viewport)}`)
         await page.screenshot({ path: path.join(output, `admin-effects-${suffix(viewport)}.png`), fullPage: true })

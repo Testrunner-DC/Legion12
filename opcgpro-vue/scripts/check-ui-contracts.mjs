@@ -1564,7 +1564,7 @@ const contracts = [
   [!hasUndersizedSiteWorkbenchText && adminSiteContent.includes('font-size:14px')
     && adminArticles.includes('font-size:14px') && mediaUploadField.includes('font-size:14px')
     && articleDocumentEditor.includes('font-size:16px'), '站点内容工作台、素材上传与正文编辑器不得恢复 9–11px 密集排版；正文画布应为16px，控件与辅助文字至少12px并保留分组间距'],
-  [adminSections.includes("domain: 'matches'") && adminSections.includes("domain: 'operations'") && router.includes('AdminMatchesPage.vue') && router.includes('AdminGlobalDataPanel.vue') && router.includes('AdminCardAnalyticsPage.vue')
+  [['matches', 'global-data', 'card-analytics'].every(id => adminSections.split('\n').some(line => line.includes(`id: '${id}'`) && line.includes("domain: 'analytics'"))) && router.includes('AdminMatchesPage.vue') && router.includes('AdminGlobalDataPanel.vue') && router.includes('AdminCardAnalyticsPage.vue')
     && adminSections.includes("permissions: ['admin.matches.read']") && adminSections.includes("permissions: ['admin.analytics.read']")
     && platform.includes('/api/admin/matches') && platform.includes('/api/admin/analytics/global') && platform.includes('/api/admin/analytics/cards'), '后台必须以独立权限和正式模块提供对局档案、全局数据与卡牌数据，不得塞入 Bug 管理或复用玩家私有记录接口'],
   [adminMatches.includes("type MatchView = 'recent' | 'player' | 'sandbox'") && adminMatches.includes("view === 'recent'") && adminMatches.includes("view === 'player'")

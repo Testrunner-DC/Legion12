@@ -104,7 +104,10 @@ async function performAction(kind: 'validate' | 'review' | 'publish') {
 function action(kind: 'validate' | 'review' | 'publish') {
   if (!canWrite.value) return
   if (kind !== 'publish') { void performAction(kind).catch(() => {}); return }
-  requestRiskAction({ title: '确认发布卡效版本', target: `${props.effect.cardId} · ${props.effect.name}`, impact: '新建对局将使用当前复核后的呈现文本；现有历史版本保留。', confirmLabel: '发布卡效版本', severity: 'danger', run: () => performAction(kind) })
+  requestRiskAction({
+    review: { id: props.effect.cardId + ' / v' + workbench.value?.version, reason: reason.value.trim() }, allowed: () => canWrite.value,
+    inputs: () => [props.effect.cardId, workbench.value?.version, workbench.value?.status, reason.value, busy.value],
+    title: '确认发布卡效版本', target: `${props.effect.cardId} · ${props.effect.name}`, impact: '新建对局将使用当前复核后的呈现文本；现有历史版本保留。', confirmLabel: '发布卡效版本', severity: 'danger', run: () => performAction(kind) })
 }
 
 async function performRollback(versionId: string) {
@@ -118,7 +121,10 @@ async function performRollback(versionId: string) {
 }
 function rollback(versionId: string) {
   if (!canWrite.value || !workbench.value) return
-  requestRiskAction({ title: '确认生成卡效回退版本', target: `${props.effect.name} · ${versionId}`, impact: '所选历史版本会复制为新的已发布版本，新建对局随即采用；历史不会被覆盖。', confirmLabel: '生成并发布回退版本', severity: 'danger', run: () => performRollback(versionId) })
+  requestRiskAction({
+    review: { id: props.effect.cardId + ' / ' + versionId, reason: reason.value.trim() }, allowed: () => canWrite.value,
+    inputs: () => [props.effect.cardId, workbench.value?.version, workbench.value?.status, reason.value, busy.value],
+    title: '确认生成卡效回退版本', target: `${props.effect.name} · ${versionId}`, impact: '所选历史版本会复制为新的已发布版本，新建对局随即采用；历史不会被覆盖。', confirmLabel: '生成并发布回退版本', severity: 'danger', run: () => performRollback(versionId) })
 }
 
 function addErrata() {
@@ -148,7 +154,7 @@ watch(() => props.effect.cardId, load, { immediate: true })
 </script>
 
 <template>
-  <AdminRiskActionDialog v-if="riskAction" :title="riskAction.title" :target="riskAction.target" :impact="riskAction.impact" :confirm-label="riskAction.confirmLabel" :severity="riskAction.severity" :busy="riskBusy" :error="riskError" @cancel="cancelRiskAction" @confirm="confirmRiskAction"/>
+  <AdminRiskActionDialog v-if="riskAction" :review="riskAction.review" :title="riskAction.title" :target="riskAction.target" :impact="riskAction.impact" :confirm-label="riskAction.confirmLabel" :severity="riskAction.severity" :busy="riskBusy" :error="riskError" @cancel="cancelRiskAction" @confirm="confirmRiskAction"/>
   <section class="effect-maintenance" data-ui-contract="effect-workbench">
     <header>
       <div><small>STRUCTURED EFFECT WORKBENCH</small><h3>卡效统一工作台</h3><p>卡文、勘误、产品、Cost/响应边界与全部呈现场景在同一版本中维护；原子身份和生命周期保持只读。</p></div>
@@ -234,7 +240,7 @@ watch(() => props.effect.cardId, load, { immediate: true })
         <ul v-if="workbench.validation.warnings.length" class="warnings"><li v-for="message in workbench.validation.warnings" :key="message">{{ message }}</li></ul>
       </section>
 
-      <footer class="workbench-actions">
+      <footer v-if="canWrite" class="workbench-actions">
         <label>本次变更原因<input v-model="reason" placeholder="用于审计与回退记录" :disabled="!canWrite"/></label>
         <button :disabled="!canWrite || !!busy" @click="save">{{ busy === 'save' ? '保存中…' : '保存草稿' }}</button>
         <button :disabled="!canWrite || workbench.version === 0 || !!busy" @click="action('validate')">结构校验</button>
@@ -248,7 +254,7 @@ watch(() => props.effect.cardId, load, { immediate: true })
           <article v-for="version in workbench.history" :key="version.id">
             <span><b>v{{ version.version }}</b><code>{{ version.id }}</code><small>{{ new Date(version.publishedAt).toLocaleString() }} · {{ version.publishedBy }}</small></span>
             <p>{{ version.reason || '未填写原因' }}</p>
-            <button :disabled="!canWrite || !reason.trim() || version.id === workbench.publishedVersionId || !!busy" @click="rollback(version.id)">{{ busy === `rollback:${version.id}` ? '回退中…' : version.id === workbench.publishedVersionId ? '当前版本' : '生成回退版本' }}</button>
+            <button v-if="canWrite" :disabled="!canWrite || !reason.trim() || version.id === workbench.publishedVersionId || !!busy" @click="rollback(version.id)">{{ busy === `rollback:${version.id}` ? '回退中…' : version.id === workbench.publishedVersionId ? '当前版本' : '生成回退版本' }}</button>
           </article>
         </div>
       </section>

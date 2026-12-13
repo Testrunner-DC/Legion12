@@ -9,7 +9,7 @@ const panel = new URL('../src/l12/site/AdminAlternateArtsPanel.vue', import.meta
 const source = fs.readFileSync(panel, 'utf8')
 const compile = code => ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
 const module = { exports: {} }
-new Function('require', 'module', 'exports', compile(fs.readFileSync(new URL('../src/l12/site/useAdminRiskAction.ts', import.meta.url), 'utf8')))(id => { assert.equal(id, 'vue'); return Vue }, module, module.exports)
+new Function('require', 'module', 'exports', compile(fs.readFileSync(new URL('../src/l12/site/useAdminRiskAction.ts', import.meta.url), 'utf8')))(id => id === 'vue' ? Vue : { apiBase: () => 'https://admin.invalid', authState: { verified: true }, platformState: Vue.reactive({ account: { id: 'admin' } }) }, module, module.exports)
 const reset = source.match(/^function resetRule\(\).+$/m)?.[0]
 assert(reset)
 const code = compile(reset + '\n' + source.slice(source.indexOf('async function performSaveRule('), source.indexOf('function addEventAccount(')))
@@ -29,10 +29,10 @@ for (const [kind, active, message] of [['rank-reached', true, /缺失权益已�
     const f = fixture({ kind, active }); f.saveRule(); assert.equal(f.calls.length, 0); await f.confirmRiskAction(); assert.equal(f.calls.length, 1); assert.match(f.notices.at(-1), message)
   })
 }
-await test('confirmation submits exactly the original rule even if the backing form changes', async () => {
-  const f = fixture(), original = structuredClone(Vue.toRaw(f.ruleForm)); f.saveRule()
+await test('confirmation expires after changing the selected rule', async () => {
+  const f = fixture(); f.saveRule()
   Object.assign(f.ruleForm, { alternateArtId: 'art-b', seasonId: 'S02', minimumTierIndex: 4, active: false, kind: 'event' })
-  await f.confirmRiskAction(); assert.deepEqual(f.calls, [original])
+  await f.confirmRiskAction(); assert.equal(f.calls.length, 0); assert.match(f.riskError.value, /失效/)
 })
 for (const drift of ['permission', 'actor', 'token']) await test('confirmation rejects changed ' + drift + ' before any request', async () => {
   const f = fixture(); f.saveRule()

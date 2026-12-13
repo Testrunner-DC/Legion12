@@ -23,6 +23,8 @@ function review(request: UsernameChangeRequest, approve: boolean) {
   if (!approve && !notes[request.id]?.trim()) { notice('驳回时请填写处理说明'); return }
   const action = approve ? '通过' : '驳回'
   requestRiskAction({
+    review: { id: request.accountId + ' / ' + request.id, reason: notes[request.id] }, allowed: () => hasPermission('admin.accounts.status.write'),
+    inputs: () => [requests.value, request.id, request.status, request.requestedUsername, notes[request.id], filter.value],
     title: `${action}改名申请`, target: `${request.currentUsername} → ${request.requestedUsername}`, targetLabel: '用户名',
     impact: approve ? '通过后用户名立即变更，目标名称会再次检查占用情况并写入审计。' : '驳回后本次申请结束，处理说明会对审核记录永久留痕。',
     confirmLabel: `确认${action}`, severity: approve ? 'warning' : 'danger',
@@ -39,7 +41,7 @@ onMounted(load)
 
 <template>
   <section class="username-request-admin">
-    <AdminRiskActionDialog v-if="riskAction" :title="riskAction.title" :target="riskAction.target" :target-label="riskAction.targetLabel" :impact="riskAction.impact" :confirm-label="riskAction.confirmLabel" :severity="riskAction.severity" :busy="riskBusy" :error="riskError" @cancel="cancelRiskAction" @confirm="confirmRiskAction"/>
+    <AdminRiskActionDialog v-if="riskAction" :review="riskAction.review" :title="riskAction.title" :target="riskAction.target" :target-label="riskAction.targetLabel" :impact="riskAction.impact" :confirm-label="riskAction.confirmLabel" :severity="riskAction.severity" :busy="riskBusy" :error="riskError" @cancel="cancelRiskAction" @confirm="confirmRiskAction"/>
     <header><div><small>USERNAME REVIEW</small><h2>改名审核</h2><p>玩家首次自助改名后，才可在“我的”提交再次改名申请。通过前会再次确认目标用户名未被占用；所有决定均写入审计记录。</p></div><div><select v-model="filter" @change="load"><option value="pending">待审核</option><option value="approved">已通过</option><option value="rejected">已驳回</option><option value="">全部</option></select><button @click="load">{{ busy ? '读取中…' : '刷新' }}</button></div></header>
     <article v-for="request in requests" :key="request.id" :class="request.status"><div class="request-main"><b>{{ request.currentUsername }} <i>→</i> {{ request.requestedUsername }}</b><span>申请人 ID：{{ request.accountId }}</span><p>{{ request.reason }}</p><small>提交于 {{ new Date(request.createdAt).toLocaleString() }}<template v-if="request.reviewedAt"> · {{ request.reviewedByUsername || '管理员' }} 于 {{ new Date(request.reviewedAt).toLocaleString() }}处理</template></small><em v-if="request.reviewNote">处理说明：{{ request.reviewNote }}</em></div><div v-if="request.status === 'pending' && hasPermission('admin.accounts.status.write')" class="review-actions"><textarea v-model.trim="notes[request.id]" rows="3" maxlength="400" placeholder="处理说明；驳回时必填"></textarea><div><button class="reject" @click="review(request, false)">驳回</button><button class="approve" @click="review(request, true)">通过并改名</button></div></div><strong v-else>{{ request.status === 'approved' ? '已通过' : '已驳回' }}</strong></article>
     <p v-if="!requests.length" class="empty">暂无符合当前筛选条件的改名申请。</p>

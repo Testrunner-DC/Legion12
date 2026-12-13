@@ -440,6 +440,12 @@ function tournamentDetailComponent() {
 }
 function tournamentWorkbenchComponent() {
   return compileComponent('src/l12/site/AdminTournamentWorkbench.vue', {
+    './AdminRiskActionDialog.vue': componentModule,
+    './useAdminRiskAction': { useAdminRiskAction: () => ({
+      riskAction: vue.shallowRef(null), riskBusy: vue.ref(false), riskError: vue.ref(''),
+      requestRiskAction() { throw new Error('deck selection must not request administration actions') },
+      cancelRiskAction() {}, confirmRiskAction() {},
+    }) },
     '../visibleResourceRead': visibleResourceRead,
     '../horizontalScrollArrows': { vHorizontalScrollArrows: {} },
     vue, 'vue-router': routeModule, '@/l12/decks': deckModule, '@/l12/net': netModule,

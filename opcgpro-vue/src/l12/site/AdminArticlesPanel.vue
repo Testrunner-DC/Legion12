@@ -47,7 +47,11 @@ const modianCategoryId = ref('')
 const modianSelectedIds = ref<string[]>([])
 const modianReimportIds = ref<string[]>([])
 const modianOverwriteIds = ref<string[]>([])
-const { riskAction, riskBusy, riskError, requestRiskAction, cancelRiskAction, confirmRiskAction } = useAdminRiskAction()
+let previewGeneration = 0
+const { riskAction, riskBusy, riskError, requestRiskAction, cancelRiskAction, confirmRiskAction } = useAdminRiskAction(() => {
+  previewGeneration++; modianPreview.value = null; modianSelectedIds.value = []
+  modianReimportIds.value = []; modianOverwriteIds.value = []
+})
 
 const activeCategories = computed(() => categories.value.filter(item => item.active))
 const selectedIsSaved = computed(() => Boolean(selected.value?.id))
@@ -110,7 +114,8 @@ function inlineMediaUploaded(value: SiteMedia) {
 }
 
 async function load() {
-  busy.value = true; notice.value = ''
+  busy.value = true
+  if (!riskBusy.value) notice.value = ''
   try {
     const [items, nextCategories] = await Promise.all([
       adminApi.articles({ kind: props.kind, status: status.value, category: category.value, search: search.value.trim() }),
@@ -165,6 +170,8 @@ function mutate(action: 'publish' | 'withdraw' | 'archive' | 'restore') {
   if (!selected.value?.id) { showNotice('请先保存稿件'); return }
   const labels = { publish: '发布 / 安排发布', withdraw: '停用公开内容', archive: '归档稿件', restore: '恢复为草稿' }
   requestRiskAction({
+    review: { id: selected.value.id }, allowed: () => hasPermission(permission),
+    inputs: () => [selected.value, selected.value?.id, selected.value?.title, selected.value?.publishAt, selected.value?.status, props.kind],
     title: `确认${labels[action]}`,
     target: selected.value.title || '未命名稿件',
     impact: action === 'publish' ? '内容将立即公开或按设定时间自动公开。' : action === 'withdraw' ? '公开入口会立即停止展示该内容。' : action === 'archive' ? '内容将退出公开展示并进入归档。' : '归档内容将恢复为可编辑草稿。',
@@ -188,7 +195,10 @@ async function performRestoreRevision(revision: number) {
 }
 function restoreRevision(revision: number) {
   if (!hasPermission('admin.content.draft') || !selected.value?.id) return
-  requestRiskAction({ title: '确认恢复历史版本', target: `${selected.value.title || '未命名稿件'} · v${revision}`, impact: '该历史版本会复制成新的草稿；当前线上快照保持不变。', confirmLabel: '恢复为草稿', severity: 'warning', run: () => performRestoreRevision(revision) })
+  requestRiskAction({
+    review: { id: selected.value.id + ' / v' + revision }, allowed: () => hasPermission('admin.content.draft'),
+    inputs: () => [selected.value, selected.value?.id, revisions.value, props.kind],
+    title: '确认恢复历史版本', target: `${selected.value.title || '未命名稿件'} · v${revision}`, impact: '该历史版本会复制成新的草稿；当前线上快照保持不变。', confirmLabel: '恢复为草稿', severity: 'warning', run: () => performRestoreRevision(revision) })
 }
 
 const modianStateLabel = (state: string) => ({
@@ -197,10 +207,12 @@ const modianStateLabel = (state: string) => ({
 }[state] || state)
 
 async function previewModianUpdates(preserveResult = false) {
+  const generation = ++previewGeneration
   modianBusy.value = true
   if (!preserveResult) modianResult.value = null
   try {
     const result = await adminApi.previewModianUpdates()
+    if (generation !== previewGeneration) return
     modianPreview.value = result
     modianSelectedIds.value = result.items.filter(item => item.state === 'new').map(item => item.updateId)
     modianReimportIds.value = []
@@ -237,7 +249,10 @@ function importModianUpdates() {
   if (!modianSelectedIds.value.length) { showNotice('请至少选择一条项目更新'); return }
   const reimport = modianReimportIds.value.filter(id => modianSelectedIds.value.includes(id))
   const overwrite = modianOverwriteIds.value.filter(id => reimport.includes(id))
-  requestRiskAction({ title: overwrite.length ? '确认覆盖本地草稿' : '确认同步项目更新', target: `${modianSelectedIds.value.length} 条项目更新`, impact: overwrite.length ? `其中 ${overwrite.length} 条会覆盖本地草稿编辑；已发布快照保持不变。` : reimport.length ? `其中 ${reimport.length} 条会按来源变化重新导入；不会自动发布。` : '所选条目会生成本站草稿；不会自动发布。', confirmLabel: overwrite.length ? '覆盖并同步' : '同步为草稿', severity: overwrite.length ? 'danger' : 'warning', run: () => performImportModianUpdates(reimport, overwrite) })
+  requestRiskAction({
+    review: { id: modianSelectedIds.value.join('、'), preview: true }, allowed: () => !!modianPreview.value && hasPermission('admin.content.draft'),
+    inputs: () => [modianPreview.value, modianCategoryId.value, ...modianSelectedIds.value, ...modianReimportIds.value, ...modianOverwriteIds.value],
+    title: overwrite.length ? '确认覆盖本地草稿' : '确认同步项目更新', target: `${modianSelectedIds.value.length} 条项目更新`, impact: overwrite.length ? `其中 ${overwrite.length} 条会覆盖本地草稿编辑；已发布快照保持不变。` : reimport.length ? `其中 ${reimport.length} 条会按来源变化重新导入；不会自动发布。` : '所选条目会生成本站草稿；不会自动发布。', confirmLabel: overwrite.length ? '覆盖并同步' : '同步为草稿', severity: overwrite.length ? 'danger' : 'warning', run: () => performImportModianUpdates(reimport, overwrite) })
 }
 
 watch(() => props.kind, () => { selected.value = null; void load() })
@@ -246,7 +261,7 @@ onMounted(load)
 
 <template>
   <section class="article-workbench">
-    <AdminRiskActionDialog v-if="riskAction" :title="riskAction.title" :target="riskAction.target" :impact="riskAction.impact" :confirm-label="riskAction.confirmLabel" :severity="riskAction.severity" :busy="riskBusy" :error="riskError" @cancel="cancelRiskAction" @confirm="confirmRiskAction"/>
+    <AdminRiskActionDialog v-if="riskAction" :review="riskAction.review" :title="riskAction.title" :target="riskAction.target" :impact="riskAction.impact" :confirm-label="riskAction.confirmLabel" :severity="riskAction.severity" :busy="riskBusy" :error="riskError" @cancel="cancelRiskAction" @confirm="confirmRiskAction"/>
     <header class="article-page-head">
       <div><small>{{ copy.en }}</small><h2>{{ copy.title }}</h2><p>复用统一稿件、草稿、发布、停用、审计和历史恢复链路；封面只能从后台素材库上传或选择。</p></div>
       <button v-if="hasPermission('admin.content.draft')" class="new-button" @click="createArticle">＋ 新建{{ copy.singular }}</button>
