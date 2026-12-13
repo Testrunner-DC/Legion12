@@ -6,6 +6,7 @@ provideMobileBattleDock()
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import GameBoard from './game/GameBoard.vue'
+import { gameOverTitle } from './game/logViewModel'
 import GmPanel from './game/GmPanel.vue'
 import TournamentRefereePanel from './game/TournamentRefereePanel.vue'
 import TutorialGuidanceOverlay from './tutorial/TutorialGuidanceOverlay.vue'
@@ -419,7 +420,7 @@ async function retryGameLoad() {
       <div v-if="game.phase === 'GameOver' && gameOverPresentationReady && !osirisSequencePlaying && !gameOverMinimized" class="game-over"
         data-ui-contract="manual-game-over-exit" role="dialog" aria-modal="true" aria-label="对局结果">
         <button class="game-over-minimize" type="button" aria-label="最小化对局结果" @click="gameOverMinimized = true">—</button>
-        <p>{{ game.winner == null ? (agreedDraw ? '平局' : '对局无效') : (game.winner === game.you ? '胜利' : '败北') }}</p>
+        <p>{{ gameOverTitle(game, l12State.spectating, Boolean(agreedDraw)) }}</p>
         <strong>{{ playerFacingWinnerReason }}</strong>
         <section v-if="l12State.rankedSettlement" class="ranked-result">
           <b>{{ l12State.rankedSettlement.faction }} · {{ ['held', 'voided'].includes(l12State.rankedSettlement.rewardStatus || '') ? l12State.rankedSettlement.tierBefore : l12State.rankedSettlement.tierAfter }}</b>

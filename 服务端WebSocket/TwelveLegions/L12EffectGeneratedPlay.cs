@@ -78,10 +78,7 @@ public sealed partial class L12GameEngine
         if (card.CardType == "tactic" && IsCounterTactic(card.CardId))
         {
             var controllerPlayer = State.Players[controller];
-            var counterSlots = Enumerable.Range(0, 3)
-                .Where(slot => controllerPlayer.Field[1][slot] is null
-                    || CanReplaceOwnCoveredCounter(controller, controllerPlayer, 1, controllerPlayer.Field[1][slot]))
-                .Select(slot => $"1:{slot}").ToArray();
+            var counterSlots = AvailableCounterSlots(controllerPlayer).Select(slot => $"1:{slot}").ToArray();
             if (counterSlots.Length == 0)
             {
                 RecordEffectGeneratedPlayFailure(controller,
@@ -152,6 +149,21 @@ public sealed partial class L12GameEngine
 
         var location = locations[0];
         var card = location.Card;
+        // 反击盖位的合法性可能在声明期间改变。必须先复验原格，再写入卡牌、移出来源区。
+        var counterSlot = -1;
+        if (card.CardType == "tactic" && IsCounterTactic(card.CardId))
+        {
+            var declared = activation.DeclaredValues.GetValueOrDefault("entrySlot", []).SingleOrDefault()
+                ?? activation.DeclaredTargets.SingleOrDefault();
+            if (declared is null || !declared.StartsWith("1:", StringComparison.Ordinal)
+                || !int.TryParse(declared[2..], out counterSlot) || counterSlot is < 0 or > 2
+                || !CanUseEntrySlot(activation.Controller, player, 1, counterSlot))
+            {
+                AbortEffectGeneratedFreePlay(activation,
+                    $"{reason}声明的反击战术覆盖位置已失效；不覆盖、不改选，卡牌保留在原区域");
+                return;
+            }
+        }
         card.OwnerIndex ??= activation.Controller;
         if (card.CardType == "legion")
         {
@@ -217,23 +229,8 @@ public sealed partial class L12GameEngine
         }
 
         // 冲田总司的免费盖放：与正常盖放同样的落位与顶替规则，只是不支付费用。
-        if (card.CardType == "tactic" && IsCounterTactic(card.CardId))
+        if (counterSlot >= 0)
         {
-            var declaredCounterSlot = activation.DeclaredValues.GetValueOrDefault("entrySlot", []).SingleOrDefault()
-                ?? activation.DeclaredTargets.SingleOrDefault();
-            var counterSlot = -1;
-            var counterSlotOk = declaredCounterSlot is { Length: > 0 }
-                && declaredCounterSlot.StartsWith("1:", StringComparison.Ordinal)
-                && int.TryParse(declaredCounterSlot[2..], out counterSlot) && counterSlot is >= 0 and < 3;
-            if (!counterSlotOk
-                || player.Field[1][counterSlot] is { } blockingOccupant
-                && !CanReplaceOwnCoveredCounter(activation.Controller, player, 1, blockingOccupant))
-            {
-                AbortEffectGeneratedFreePlay(activation,
-                    $"{reason}声明的反击战术覆盖位置已失效；不覆盖、不改选，卡牌保留在原区域");
-                return;
-            }
-            // 与 legion 分支一致：建立声明时卡牌已离开来源区域，这里只做落位，不再重复移除。
             if (player.Field[1][counterSlot] is { } replaced)
             {
                 replaced.Hidden = false;

@@ -89,3 +89,37 @@ export function findLinkedPublicContinuationParent<T extends { sequence: number 
   const parent = batchParents.get(decision.parentSequence)
   return parent && queue.at(-1) === parent ? parent : null
 }
+
+export type RevealCaption = { event: ActionEvent; text: string }
+
+// A shared banner may contain distinct settlements. Only adjacent receipts
+// with the same visible source and target can share a count, never a total.
+export function publicRevealSummary(captions: readonly RevealCaption[]) {
+  const seen = new Set<number>()
+  const lines: { text: string; key: string; label: string; count: number }[] = []
+  for (const { event, text } of captions) {
+    if (!text || seen.has(event.sequence)) continue
+    seen.add(event.sequence)
+    const card = event.cards?.[0]
+    const source = card && !card.hidden && card.instanceId && card.name ? card : undefined
+    const semantic = source && event.playerLogSemantic?.sourceInstanceId === source.instanceId
+      ? event.playerLogSemantic : undefined
+    const targetId = semantic?.targetInstanceId
+    const target = targetId && !event.cards?.some(c => c.instanceId === targetId && c.hidden)
+      ? semantic?.targetName : undefined
+    const key = source ? JSON.stringify([event.playerIndex, event.type, event.effectAbilityId,
+      event.effectSegmentId, event.effectSegmentIndex, event.effectBranchId, event.effectResultStatus,
+      source.instanceId, targetId, event.cards?.slice(1).filter(c => !c.hidden).map(c => c.instanceId)]) : ''
+    const last = lines.at(-1)
+    if (key && last?.text === text && last.key === key) {
+      last.count++
+      continue
+    }
+    const label = source ? `〈${source.name}〉${target ? '→〈' + target + '〉' : ''}：` : ''
+    lines.push({ text, key, label, count: 1 })
+  }
+  return lines.map(line => {
+    const prefix = lines.some(other => other !== line && other.text === line.text) ? line.label : ''
+    return prefix + line.text + (line.count > 1 ? ` ×${line.count}` : '')
+  }).join('\n')
+}

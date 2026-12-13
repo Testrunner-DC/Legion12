@@ -5,7 +5,8 @@ import './test-battle-troops-modifier.mjs'
 import './test-battle-selected-targets.mjs'
 import './test-battle-disaster-value.mjs'
 import './test-log-source-mill-20261030.mjs'
-import { PLAYER_LOG_REDLINE_TERMS, playerLogContainsForbiddenTerms, projectLog } from '../src/l12/game/logViewModel.ts'
+import { effectResultPresentationText } from '../src/l12/game/effectResultPresentation.ts'
+import { gameOverTitle, PLAYER_LOG_REDLINE_TERMS, playerLogContainsForbiddenTerms, projectLog } from '../src/l12/game/logViewModel.ts'
 import { replayGameAt } from '../src/l12/replayModel.ts'
 import { diceValuesFromEventText } from '../src/l12/game/board/diceValues.ts'
 
@@ -17,6 +18,86 @@ const a = card('甲军团', 'a')
 const b = card('乙军团', 'b')
 const source = card('来源卡', 'source')
 const event = (sequence, type, text, cards = [a], playerIndex = 0, extra = {}) => ({ sequence, type, text, cards, playerIndex, ...extra })
+
+{
+  const promoted = card('阿喀琉斯·晋升')
+  for (const receipt of ['神力实付2', '神力2→1 匠神锻造炉', '神力2→0 奥林匹斯 诸神巅', '神力1→0 匠神锻造炉', '']) {
+    const suffix = receipt ? ' ' + receipt : ''
+    const promotion = event(9, 'promotion', '甲将〈阿喀琉斯·晋升〉叠放至〈阿喀琉斯〉晋升登场' + suffix, [promoted, a])
+    for (const [you, neutral] of [[0, false], [1, false], [0, true]]) {
+      const rows = projectLog([promotion], you, ['甲', '乙'], neutral)
+      assert.equal(rows.length, 1)
+      const text = rows[0].parts.map(p => p.text).join('')
+      assert.ok(text.endsWith(receipt ? '晋升登场 · ' + receipt : '晋升登场'))
+      assert.equal((text.match(/神力/g) ?? []).length, receipt ? 1 : 0)
+    }
+  }
+}
+
+{
+  const replacement = { ...card('复苏的奥西里斯'), cardId: 'S01-02M2' }
+  const players = [{ playerIndex: 1, name: '乙' }, { playerIndex: 0, name: '甲' }]
+  for (const winner of [0, 1]) {
+    const outcome = event(5, 'game-over', '获胜', [], winner)
+    const special = event(6, 'special-victory', '特殊胜利', [replacement], winner, { causeSequence: 5 })
+    for (const you of [0, 1]) for (const spectator of [false, true]) {
+      const actor = spectator ? you === winner ? '下方' : '上方' : you === winner ? '我方' : '对方'
+      const rows = projectLog([special, outcome, special], you, [], spectator)
+      assert.equal(rows.length, 1)
+      assert.equal(rows[0].parts.map(p => p.text).join(''), `〈复苏的奥西里斯〉替换〈伊西斯〉，${actor}达成特殊胜利`)
+      assert.equal(projectLog([outcome], you, [], spectator)[0].parts[0].text, actor + '胜利')
+      assert.equal(gameOverTitle({ winner, you, players }, spectator, false),
+        spectator ? `${actor}（${winner ? '乙' : '甲'}）获胜` : winner === you ? '胜利' : '败北')
+    }
+    assert.equal(projectLog([outcome, { ...special, playerIndex: 1 - winner }], 0, []).length, 2)
+    assert.equal(projectLog([outcome, { ...special, causeSequence: 2 }], 0, []).length, 2)
+  }
+  assert.equal(gameOverTitle({ winner: null }, true, true), '平局')
+  assert.equal(gameOverTitle({ winner: null }, true, false), '对局无效')
+}
+
+{
+  const thor = { ...card('雷神索尔', 'master-0'), cardId: 'S02-03M1' }
+  const ability = {
+    effectAbilityId: 'S02-03M1:ability:active:54e6f9c40764f804',
+    effectText: '本回合我方所有【阿斯加德】军团在登场时获得ABILITY 3。我方主宰本局无法因效果增加血量。',
+    effectSegmentIndex: 1, effectSegmentCount: 1, playerLogGroupId: 'stack-1', playerLogTiming: 'active',
+  }
+  const declare = event(4, 'effect-activation', '', [thor], 0, { ...ability, effectResultStatus: 'declared' })
+  const receipt = event(12, 'effect-result', '', [thor], 0, { ...ability, effectResultStatus: 'resolved',
+    playerLogSemantic: { sourceInstanceId: thor.instanceId, outcomeLabel: '已支付费用：消耗2士气' } })
+  const shown = projectLog([receipt, declare, receipt], 0, [])
+  for (const text of [shown[0].effectText, effectResultPresentationText(receipt, thor)]) {
+    assert.match(text, /本回合.*我方.*阿斯加德.*登场时获得冲锋.*主宰本局.*增加血量/)
+    assert.doesNotMatch(text, /ABILITY/)
+  }
+  assert.deepEqual(shown[0].detail[0].parts, [{ text: '已支付费用：消耗2士气' }])
+  assert.match(effectResultPresentationText({ ...receipt, effectAbilityId: 'other' }, thor), /ABILITY 3/)
+  const failed = { ...receipt, effectResultStatus: 'failed' }
+  assert.match(JSON.stringify(projectLog([declare, failed], 0, [])), /未能完成/)
+  assert.doesNotMatch(JSON.stringify(shown), /1\/1段完成/)
+}
+
+{
+  const open = event(29, 'attack', '进攻主宰', [a], 0, { playerCombat: { combatId: 'c', eventKind: 'attack' } })
+  const damage = event(36, 'damage', '乙的主宰因进攻失去 1 点血量', [], 1, { causeSequence: 29 })
+  const unblocked = event(38, 'defense', '未抵挡', [], 1, {
+    playerCombat: { combatId: 'c', eventKind: 'defense', outcomeCode: 'unblocked', masterDamage: 1 },
+  })
+  const separate = { ...damage, sequence: 35, playerCombat: { eventKind: 'master-damage', outcomeCode: 'effect', masterDamage: 1 } }
+  const lines = projectLog([open, separate, damage, unblocked], 0, [])
+  assert.equal(lines[0].damage, 1)
+  assert.equal(lines[0].detail[0].badges.length, 0)
+  const receipts = lines.flatMap(row => [row, ...row.detail ?? []])
+    .filter(r => r.kind === 'line' && r.badges.some(b => b.value === '−1点'))
+  assert.deepEqual(receipts.map(r => r.sequence), [35, 36])
+  assert.equal(projectLog([open, {...damage, text: '主宰受到1点伤害'}, unblocked], 0, [])[0].detail[0].badges.length, 0)
+  for (const unrelated of [{...damage, causeSequence: 28}, {...damage, playerIndex: 0}]) {
+    const projected = projectLog([open, unrelated, unblocked], 0, [])
+    assert.equal(projected.find(row => row.kind === 'combat').detail[0].badges.length, 1)
+  }
+  assert.equal(projectLog([open, separate, unblocked], 0, [])[0].detail[0].badges.length, 1)
+}
 
 const representative = [
   event(1, 'turn-start', '第 2 回合'),

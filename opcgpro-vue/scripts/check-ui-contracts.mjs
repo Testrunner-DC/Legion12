@@ -1332,7 +1332,9 @@ const contracts = [
     && !prompt.includes("return isDeclineChoice(id) ? '不发动' : '发动'") && prompt.includes('decisionEffectText')
     && prompt.includes("if (p.data?.choiceMode === 'instant' || isPureEffectDecision.value) { resolveChoice(id); return }")
     && prompt.includes('<footer v-if="!isPureEffectDecision"') && prompt.includes('<h2 class="visually-hidden">{{ promptTitle }}</h2>')
-    && prompt.includes('(hasCardChoices.value || (isEffectDecision.value && !isPureEffectDecision.value))'), '纯二选一卡效发动框必须仅显示来源、当前效果文本和等大的发动/不发动按钮，点击立即提交；费用选择不得误判为纯发动，拒绝动作须与确认选择保留在底部'],
+    && prompt.includes('(hasCardChoices.value || (prompt.value && responsePassOnly(prompt.value))')
+    && prompt.includes('|| (isEffectDecision.value && !isPureEffectDecision.value))')
+    && prompt.includes('displayedChoices.value.filter(id => !isDeclineChoice(id))'), '纯二选一卡效发动框必须仅显示来源、当前效果文本和等大的发动/不发动按钮，点击立即提交；费用选择不得误判为纯发动，拒绝动作须与确认选择保留在底部'],
   [l12TrialAdvancePlans.includes('["mode:none", "mode:trial", "mode:rune"]')
     && l12PromptSetup.includes('var isMultiModeDecision = kind == "option"')
     && l12PromptSetup.includes('validChoices.Any(choice => choice.Equals("mode:none"')
@@ -1357,7 +1359,7 @@ const contracts = [
   [l12PromptSetup.includes('"discard-or-decline", "optional-card", "search"') && l12PromptSetup.includes('data.TryAdd("layout", "single-row")') && l12PromptSetup.includes('data["displayCardIds"]') && prompt.includes("prompt.value?.data?.layout === 'single-row'") && prompt.includes('displayCardIds') && prompt.includes('unavailable'), '弃牌及查看多张选择部分必须使用横向全卡图列表，并将不合法卡灰置不可选'],
   [l12PromptSetup.includes('ExpandGraveyardSelectionDisplay(playerIndex, kind, validChoices, data)')
     && l12PromptSetup.includes('kind.Equals("grave-card"') && l12PromptSetup.includes('SelectMany(player => player.Graveyard)')
-    && prompt.includes('displayCardIds') && prompt.includes(':unavailable="isCardSelectionPrompt && !prompt.validChoices.includes(choice)"'), '墓地选择必须统一展示对应墓地全部卡牌，并仅允许服务端合法候选被点击'],
+    && prompt.includes('displayCardIds') && prompt.includes(':unavailable="(isCardSelectionPrompt && !prompt.validChoices.includes(choice)) || conflictsWithSelectedName(prompt, activeSelected, choice)"'), '墓地选择必须统一展示对应墓地全部卡牌，并仅允许服务端合法候选被点击'],
   [prompt.includes('displayChoiceIds') && prompt.includes('disabledChoiceReason')
     && prompt.includes("'unavailable-choice': Boolean(disabledChoiceReason(choice))")
     && prompt.includes('<small v-if="disabledChoiceReason(choice)">{{ disabledChoiceReason(choice) }}</small>'), '多分支效果必须能同时展示可用与灰置选项，并显示服务端给出的不可用原因'],
@@ -1369,7 +1371,7 @@ const contracts = [
     && prompt.includes("? '匿名手牌' : ''") && prompt.includes(':name="cardName(choice)" :meta="cardMeta(choice)"')
     && promptCardCandidate.includes('<div') && promptCardCandidate.includes('<button v-if="removable"') && !promptCardCandidate.includes('<i v-if="removable"')
     && prompt.includes(':badge="selectionHint(choice)"') && promptCardCandidate.includes('prompt-card-candidate__badge')
-    && prompt.includes("prompt.value?.data?.cardSelection === 'true'") && prompt.includes(':unavailable="isCardSelectionPrompt && !prompt.validChoices.includes(choice)"')
+    && prompt.includes("prompt.value?.data?.cardSelection === 'true'") && prompt.includes(':unavailable="(isCardSelectionPrompt && !prompt.validChoices.includes(choice)) || conflictsWithSelectedName(prompt, activeSelected, choice)"')
     && prompt.includes("'prompt-card-strip': hasCardChoices") && prompt.includes('overflow-x:auto;overflow-y:hidden')
     && !prompt.includes('card-grid') && !prompt.includes('placement-mini-card') && !prompt.includes('prompt-featured-card'), '普通选卡、非法灰置、回顶回底排序与调度必须复用同一卡牌候选组件，卡图在上卡名在下且超出横向滚动'],
   [prompt.includes('previewPresentation') && prompt.includes('showPreviewCard')
@@ -2041,7 +2043,8 @@ contracts.push(
     && adminMatchGovernance.includes('平局申请与玩家举报独立于普通 Bug')
     && adminSections.includes("permissions: ['admin.match-governance.read']") && router.includes('AdminMatchGovernancePanel.vue')
     && gamePage.includes("event.type === 'game-draw'")
-    && gamePage.includes("agreedDraw ? '平局' : '对局无效'"),
+    && gamePage.includes('gameOverTitle(game, l12State.spectating, Boolean(agreedDraw))')
+    && battleLogViewModel.includes("if (game.winner == null) return agreedDraw ? '平局' : '对局无效'"),
     '平局申请和玩家举报必须使用独立治理协议、后台与RBAC；同意平局不得沿用无效局文案'],
   [responsiveTypeCheck.includes('{ width: 1920, height: 1080 }') && responsiveTypeCheck.includes('{ width: 1440, height: 810 }')
     && responsiveTypeCheck.includes('{ width: 1280, height: 720 }') && responsiveTypeCheck.includes('{ width: 760, height: 900 }')

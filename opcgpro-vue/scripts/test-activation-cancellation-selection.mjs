@@ -71,6 +71,7 @@ const naturalChoiceLabel = (value, fallback) => typeof value === 'string' && val
 ${declarationText('declineChoices')}
 ${declarationText('isDeclineChoiceForPrompt')}
 ${declarationText('isActivationCancellationSelection')}
+${declarationText('conflictsWithSelectedName')}
 ${declarationText('isPromptSelectionSubmittable')}
 export { isPromptSelectionSubmittable };
 `
@@ -108,7 +109,7 @@ for (const [name, value, selection, expected] of matrix)
 const discardHarness = `
 const naturalChoiceLabel = (value, fallback) => value || fallback
 ${['declineChoices', 'isDeclineChoiceForPrompt', 'isDeclineChoice', 'isActivationCancellationSelection',
-   'isPromptSelectionSubmittable', 'currentValidSelection', 'toggle', 'resolveChoice', 'confirm',
+   'conflictsWithSelectedName', 'isPromptSelectionSubmittable', 'currentValidSelection', 'toggle', 'resolveChoice', 'confirm',
    'withPromptBinding'].map(declarationText).join('\n')}
 const prompt = { value: null }
 const isPureEffectDecision = { value: false }
@@ -132,6 +133,19 @@ const compiledDiscard = ts.transpileModule(discardHarness, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText
 const { simulate } = await import(`data:text/javascript;base64,${Buffer.from(compiledDiscard).toString('base64')}`)
+const canute = prompt({ kind: 'cards', validChoices: ['a', 'b', 'c', 'skip'], minChoose: 1, maxChoose: 2,
+  data: { selectionConstraint: 'distinct-card-names', 'a:name': '雷神之锤', 'b:name': '雷神之锤', 'c:name': '阿尔维达' } })
+for (const [first, second] of [['a', 'b'], ['b', 'a']]) {
+  assert.equal(isPromptSelectionSubmittable(canute, [first, second]), false)
+  const result = simulate(canute, [first, second, first, second, 'c', 'confirm'])
+  assert.deepEqual(result.progress.slice(0, 5), [[first], [first], [], [second], [second, 'c']])
+  assert.deepEqual(result.sent.map(x => x.command.cardInstanceIds), [[second, 'c']])
+}
+assert.deepEqual(simulate(canute, ['a', 'confirm']).sent[0].command.cardInstanceIds, ['a'])
+assert.equal(isPromptSelectionSubmittable(canute, ['skip']), true)
+assert.deepEqual(simulate({ ...canute, data: { ...canute.data, selectionConstraint: undefined } },
+  ['a', 'b', 'confirm']).sent[0].command.cardInstanceIds, ['a', 'b'])
+console.log('Name constraint: both orders, undo, activation cancellation and unrestricted controls passed')
 const defense = prompt({ kind: 'discard-or-decline', playerIndex: 1, validChoices: ['a', 'b', 'decline'],
   minChoose: 2, maxChoose: 2, activationId: null, choiceLabels: { a: '同名', b: '同名', decline: '放弃' } })
 const payment = simulate(defense, ['a', 'confirm', 'a', 'b', 'a', 'confirm'])

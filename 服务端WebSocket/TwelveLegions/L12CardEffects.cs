@@ -167,7 +167,7 @@ public sealed partial class L12GameEngine
     /// 其余触发器（含通用 effect）落到这里说明该卡效没有权威结算流程，必须留下可见失败。
     /// </summary>
     private static bool IsPipelineCompletionTrigger(string trigger) => trigger is
-        "composite-continuation" or "response-block" or "response-negate" or "response-retarget-master";
+        "opponent-attack" or "composite-continuation" or "response-block" or "response-negate" or "response-retarget-master";
 
     private static string NormalizeAtomicFlowKey(string value)
         => value == "\u5819\u706D" ? "湮灭" : value;

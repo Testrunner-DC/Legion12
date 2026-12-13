@@ -119,6 +119,15 @@ public sealed class L12RoomOptions
     public bool UseCardRestrictions { get; init; }
 }
 
+public sealed record L12PromotionCost(int Printed, int Paid, string? Source)
+{
+    public string Description() => Source is null
+        ? $"神力原价{Printed}，实付{Paid}"
+        : $"神力原价{Printed}，{Source}减{Printed - Paid}，实付{Paid}";
+
+    public string Receipt() => Source is null ? $"神力实付{Paid}" : $"神力{Printed}→{Paid} {Source}";
+}
+
 public sealed class L12CardInstance
 {
     public required string InstanceId { get; init; }
@@ -141,6 +150,9 @@ public sealed class L12CardInstance
     /// PlayCost 只显示已经生效的费用，客户端仅用本字段判断是否可开始打出流程。
     /// </summary>
     public int? MinimumPlayCost { get; set; }
+    /// <summary>只在可执行晋升的手牌投影上赋值，不写入实体、事件卡或检查点。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public L12PromotionCost? PromotionCost { get; set; }
     /// <summary>当前公开场面下禁止从手牌打出此牌的权威原因；为空表示未被静态规则禁止。</summary>
     public string? PlayBlockedReason { get; set; }
     /// <summary>当前快照中该公开场上卡可作为哪一类支付资源；为空表示当前不可支付。</summary>

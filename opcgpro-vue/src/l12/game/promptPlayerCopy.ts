@@ -1,4 +1,4 @@
-import type { Prompt } from '../types'
+import type { Prompt, StackItem } from '../types'
 
 // Display-only copy. Never mutate a Prompt, infer a rule, shorten card prose,
 // resolve identities, or use this module for logs / commands / catalog text.
@@ -66,6 +66,40 @@ function oneResponseQuestion(value: string): string {
   return `${lines.filter(line => line.trim() !== '是否响应？').join('\n').trimEnd()}\n是否响应？`
 }
 
+export function responsePassOnly(prompt: Prompt) {
+  return prompt.kind === 'response' && prompt.validChoices.length === 1 && prompt.validChoices[0] === 'pass'
+}
+
+// Each paragraph comes from DescribeResponse for this recipient. Preserve the
+// original text if any boundary or source cannot be paired with its stack item.
+export function responseLayerCopy(prompt: Prompt, stack: readonly StackItem[] = []) {
+  if (prompt.kind !== 'response' || stack.length < 2 || prompt.data?.responseContext) return
+  const blocks = prompt.presentation?.situation?.trim().split(/\r?\n\r?\n/)
+  if (!blocks || blocks.length !== stack.length || blocks.some(block => !block.endsWith('是否响应？'))) return
+  const layers = blocks.map(block => block.slice(0, -'是否响应？'.length).trim())
+  const top = stack[stack.length - 1]
+  const current = layers[layers.length - 1]
+  const owner = top.controller === prompt.playerIndex ? '你' : '对手'
+  if (!top.sourceName || !current.startsWith(`${owner}使用〈${top.sourceName}〉`)) return
+  let summary = current
+  // An effect can target any earlier layer. Never assume it targets the one below.
+  if (top.trigger === 'response-negate' && top.text === '无效堆叠中的效果'
+      && !top.negated && top.targets?.length === 1 && top.publicTargetLabels?.length === 1) {
+    const index = stack.findIndex(item => item.stackItemId === top.targets[0])
+    const target = stack[index]
+    if (index >= 0 && index < stack.length - 1 && target?.sourceName) {
+      const label = `${target.controller === prompt.playerIndex ? '你' : '对手'}的〈${target.sourceName}〉`
+      const cost = prompt.data?.responsePaidCostSummary?.trim()
+      const discard = current.match(/(?:^|\n)时点：[^\n]+，(弃置\d+张手牌)\r?\n/)?.[1]
+      if (top.publicTargetLabels[0].startsWith(`${label}效果：`) && (cost || discard)) {
+        const payment = cost ? `已支付：${cost}` : `费用：${discard}`
+        summary = `${owner}〈${top.sourceName}〉 · ${payment}\n尝试无效${label}的效果（第${index + 1}层）`
+      }
+    }
+  }
+  return { headline: `第${layers.length}层 · ${summary}`, layers }
+}
+
 function hasDeclineButton(prompt: Prompt): boolean {
   return prompt.validChoices.some(id =>
     compactPromptCopy(prompt.choiceLabels?.[id] || prompt.data?.[id]).replace(/[。；]+$/, '') === '不发动')
@@ -127,6 +161,7 @@ export function promptSituationCopy(prompt: Prompt): string {
 export function promptInstructionCopy(prompt: Prompt, fallback = ''): string {
   if (structuredResourcePayment(prompt)) return '请选择要支付的资源。'
   const raw = compactPromptCopy(prompt.presentation?.instruction || fallback)
+  if (responsePassOnly(prompt) && raw === '请选择1张可响应的卡牌，或选择“不响应”。') return ''
   const instruction = prompt.kind === 'option' && /^请决定是否执行〈[^〉]+〉的效果。$/.test(raw)
     ? '请选择处理方式。'
     : prompt.presentation?.instruction && hasDeclineButton(prompt) ? declineInstruction(raw) : raw

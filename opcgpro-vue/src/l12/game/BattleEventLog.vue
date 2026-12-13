@@ -132,7 +132,7 @@ onBeforeUnmount(() => {
         <div v-else :class="row.detail?.length ? 'action-summary' : ''" :data-event-sequence="row.sequence">
           <p :class="['battle-event', `event-${row.icon}`]">
             <span class="event-icon" aria-hidden="true">{{ icons[row.icon] }}</span>
-            <span class="event-message"><strong v-if="row.actor" class="event-side">{{ row.actor }} </strong><template v-for="(part, index) in row.parts" :key="index"><button v-if="part.card" class="log-card-link" @click="emit('focus', part.card)">{{ display(part.text) }}</button><span v-else>{{ display(part.text) }}</span></template><span v-if="row.effectText" class="event-effect-text">{{ display('（' + row.effectText + '）') }}</span><span v-for="item in row.badges" :key="item.value" :class="['event-badge', item.tone]">{{ item.value }}</span><span v-if="row.effectText" class="event-effect">{{ row.effectText }}</span></span>
+            <span class="event-message"><strong v-if="row.actor" class="event-side">{{ row.actor }} </strong><template v-for="(part, index) in row.parts" :key="index"><button v-if="part.card" class="log-card-link" @click="emit('focus', part.card)">{{ display(part.text) }}</button><span v-else>{{ display(part.text) }}</span></template><span v-for="item in row.badges" :key="item.value" :class="['event-badge', item.tone]">{{ item.value }}</span><span v-if="row.effectText" class="event-effect">{{ row.effectText }}</span></span>
           </p>
           <button v-if="row.detail?.length" class="action-toggle" :aria-expanded="expandedActions.has(row.sequence)" @click="toggleAction(row.sequence)">
             {{ expandedActions.has(row.sequence) ? '收起明细 ▴' : '查看明细 ▾' }}

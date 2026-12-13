@@ -94,8 +94,34 @@ for (const type of ['effect-trigger', 'effect-response', 'effect-activation']) {
     `${type} 不得显示成结算失败`)
 }
 
+import { compactRevealReceipt, continuationReadingMs } from '../src/l12/game/publicRevealReceipt.ts'
+const receiptSource = { cardId: 'S01-0305', instanceId: 'hero' }
+const receipt = { sequence: 22, causeSequence: 9, type: 'effect-result', playerIndex: 0, cards: [receiptSource],
+  effectResultStatus: 'resolved', playerLogTiming: 'death', playerPresentationFactSequences: [20],
+  playerLogSemantic: { sourceInstanceId: 'hero', outcomeLabel: '已支付费用：对我方主宰造成1点伤害；将墓地中的〈甲〉置于牌库底部；将墓地中的〈乙〉置于牌库底部' } }
+const summonEvent = { sequence: 20, causeSequence: 9, type: 'put', playerIndex: 0, cards: [{ ...receiptSource, tapped: true }] }
+const moves = [11, 12].map(sequence => ({sequence, causeSequence: 9, type: 'return', playerIndex: 0,
+  playerLibraryReturn: { libraryOwner: 0, bottomCount: 1 }}))
+const pay = '我方主宰自伤1点，墓地2张牌返回牌库底。'
+assert.equal(compactRevealReceipt(receipt, receiptSource, [...moves,summonEvent]), pay + '勇士比约恩休整登场。')
+assert.equal(compactRevealReceipt(receipt, receiptSource, moves), pay)
+for (const other of [{...summonEvent, sequence: 19}, {...summonEvent, causeSequence: 10}, {...summonEvent, cards: [{...receiptSource,instanceId:'other'}]}])
+  assert.equal(compactRevealReceipt(receipt, receiptSource, [...moves,other]), pay)
+assert.equal(compactRevealReceipt(receipt, receiptSource, [summonEvent]), undefined)
+assert.equal(compactRevealReceipt({...receipt,effectResultStatus:'failed'}, receiptSource, moves), undefined)
+assert.equal(compactRevealReceipt(receipt, {...receiptSource,hidden:true}, moves), undefined)
+const master = {...receiptSource,cardId:'S02-05D1'}
+const freeReceipt = {...receipt,cards:[master],effectAbilityId:'S02-05D1:ability:active:f160e84288ecb28c'}
+assert.match(compactRevealReceipt(freeReceipt,master,[]), /本回合.*下次.*奥林匹斯.*晋升免付神力/)
+assert.equal(compactRevealReceipt({...freeReceipt,effectAbilityId:'other'},master,[]), undefined)
+assert.equal(compactRevealReceipt({...freeReceipt,effectResultStatus:'negated'},master,[]), undefined)
+assert.equal(continuationReadingMs('短句'),900)
+assert.ok(continuationReadingMs(pay)>continuationReadingMs('短句'))
+assert.equal(continuationReadingMs('长'.repeat(150)),3000)
+
 const board = readFileSync(new URL('../src/l12/game/GameBoard.vue', import.meta.url), 'utf8')
-assert(board.includes("if (event.type === 'effect-result') return effectResultPresentationText(event, presentationCards(event)[0])"),
+assert(board.includes("if (event.type === 'effect-result') {")
+  && board.includes("compactRevealReceipt(event, source, props.game.recentEvents ?? []) ?? effectResultPresentationText(event, source)"),
   '真实动画入口必须只为 effect-result 调用权威结果格式化')
 assert(board.includes('event.sequence > lastPublicRevealSequence.value')
   && board.includes('lastPublicRevealSequence.value = Math.max(lastPublicRevealSequence.value, event.sequence)'),
@@ -104,7 +130,7 @@ assert(board.includes("kind === 'fact-continuation' || kind === 'entry-continuat
   'only explicitly proven fact/entry/public continuations may use the short text-tail budget')
 assert(board.includes('publicRevealDuration(publicReveal.value.kind)'),
   'the queue must choose its reading budget from the proven presentation kind')
-assert(board.includes('l12AnimationDuration(900, 260)'),
+assert(board.includes("continuationReadingMs(publicReveal.value?.text ?? '')") && board.includes('l12AnimationDuration(budget, 260)'),
   'the live continuation tail keeps a clear standard/fast/off reading budget')
 assert(board.includes('return cardRevealDuration()'),
   'full-card and conservative fallback presentations retain the complete card budget')
@@ -181,7 +207,8 @@ if (process.argv.includes('--browser')) {
         const overlay = document.querySelector('.public-reveal-animation')
         if (!overlay) return
         const text = overlay.querySelector('strong')?.textContent ?? ''
-        const card = overlay.querySelector('img')?.alt ?? ''
+        const card = Array.from(overlay.querySelectorAll('img'), image => image.alt).join(',')
+        if (!card) return
         const key = `${text}|${card}`
         if (window.__stage3bSeen.at(-1) !== key) window.__stage3bSeen.push(key)
       }, 20)
@@ -217,8 +244,8 @@ if (process.argv.includes('--browser')) {
         await push(ordered, incoming)
         await ordered.waitForTimeout(2300)
         assert.deepEqual(await seen(ordered), [
-          '前段（跳过）|普罗米修斯', '后段（跳过）|普罗米修斯',
-        ], '同批乱序按权威 sequence 顺序各展示一次')
+          '前段（跳过）\n后段（跳过）|普罗米修斯',
+        ], '同批合并卡图，独立结果按权威 sequence 顺序各展示一行')
       } finally { await ordered.close() }
     }
 
@@ -239,9 +266,33 @@ if (process.argv.includes('--browser')) {
         liveEvent(1002, '相同文案', '来源乙')])
       await sameCopy.waitForTimeout(2300)
       assert.deepEqual(await seen(sameCopy), [
-        '相同文案（跳过）|来源甲', '相同文案（跳过）|来源乙',
-      ], '不同 sequence 的同文案事件必须分别展示')
+        '〈来源甲〉：相同文案（跳过）\n〈来源乙〉：相同文案（跳过）|来源甲,来源乙',
+      ], '相同文案、不同来源必须保留两张卡图及各自结果')
     } finally { await sameCopy.close() }
+
+    const repeated = await livePage()
+    try {
+      await push(repeated, [1002, 1001, 1001].map(seq => liveEvent(seq, '同源同文')))
+      await repeated.waitForTimeout(2300)
+      assert.deepEqual(await seen(repeated), ['同源同文（跳过） ×2|普罗米修斯'],
+        '同源同文按权威序号计次，重复送达不计')
+    } finally { await repeated.close() }
+
+    const targeted = await livePage()
+    try {
+      const target = (sequence, name) => {
+        const item = liveEvent(sequence, '同文')
+        item.playerLogSemantic = {
+          sourceInstanceId: item.cards[0].instanceId, targetInstanceId: 'target-' + name, targetName: name,
+        }
+        return item
+      }
+      await push(targeted, [target(1002, '乙'), target(1001, '甲')])
+      await targeted.waitForTimeout(2300)
+      assert.deepEqual(await seen(targeted), [
+        '〈普罗米修斯〉→〈甲〉：同文（跳过）\n〈普罗米修斯〉→〈乙〉：同文（跳过）|普罗米修斯',
+      ], '同源、不同目标按权威序号分别展示')
+    } finally { await targeted.close() }
 
     for (const viewport of [
       { width: 1440, height: 900, mobile: false },

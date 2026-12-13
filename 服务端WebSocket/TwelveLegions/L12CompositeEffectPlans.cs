@@ -1617,8 +1617,7 @@ public sealed partial class L12GameEngine
             case "black-lotus-morale":
             {
                 var resources = CompositeOrdinaryPaymentChoices(player).ToArray();
-                var repeatedEffectOnly = item.Data.GetValueOrDefault("repeatedEffectOnly") == "true";
-                if (!repeatedEffectOnly && resources.Length < segment.Cost) return false;
+                if (resources.Length < segment.Cost) return false;
                 var requiredMode = segment.RequiredMode ?? "mode:morale";
                 steps.Add(CompositeStep("option", "mode",
                     "黑色莲花：是否消耗3士气，将此战术休整置入士气区？",
@@ -1627,11 +1626,10 @@ public sealed partial class L12GameEngine
                         ["mode:none"] = "不发动后续效果，此战术结算后置入墓地",
                         [requiredMode] = "消耗3士气：将此战术休整置入士气区并视为1张士气",
                     }));
-                if (!repeatedEffectOnly)
-                    steps.Add(CompositeStep("composite-ordinary-payment", segment.CostKey ?? "lotusCost",
-                        "黑色莲花：选择将此战术置入士气区所消耗的3份资源",
-                        resources, segment.Cost, segment.Cost, requiredChoice: requiredMode,
-                        autoSelectEquivalentOrdinaryMorale: true));
+                steps.Add(CompositeStep("composite-ordinary-payment", segment.CostKey ?? "lotusCost",
+                    "黑色莲花：选择将此战术置入士气区所消耗的3份资源",
+                    resources, segment.Cost, segment.Cost, requiredChoice: requiredMode,
+                    autoSelectEquivalentOrdinaryMorale: true));
                 return true;
             }
             case "qianyang-draw":
@@ -2131,6 +2129,9 @@ public sealed partial class L12GameEngine
         for (var nextIndex = current + 1; nextIndex < segments.Count; nextIndex++)
         {
             var next = segments[nextIndex];
+            // FAQ 34：再次发动只复制天灾调整。原战术不在结算区，不能另开声明、响应或跳过记录。
+            if (next.Flow == "black-lotus-morale" && item.Data.GetValueOrDefault("repeatedEffectOnly") == "true")
+                continue;
             if (next.RequiresPreviousSuccess
                 && item.Data.GetValueOrDefault("effectResultStatus") is { Length: > 0 } priorStatus
                 && !priorStatus.Equals("resolved", StringComparison.OrdinalIgnoreCase))

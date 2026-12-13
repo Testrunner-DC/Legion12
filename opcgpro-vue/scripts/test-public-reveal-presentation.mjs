@@ -6,7 +6,7 @@ const source = readFileSync(new URL('../src/l12/game/publicRevealPresentation.ts
 const output = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText
-const { createPublicRevealPresentationTracker, findLinkedPublicContinuationParent } = await import(
+const { createPublicRevealPresentationTracker, findLinkedPublicContinuationParent, publicRevealSummary } = await import(
   `data:text/javascript;base64,${Buffer.from(output).toString('base64')}`)
 
 const publicCard = { instanceId:'focused-oiran-public-card', cardId:'S01-0212', name:'合成公开高天原军团',
@@ -17,6 +17,31 @@ const event = (sequence, type, overrides = {}) => ({
   effectAbilityId:abilityId, effectSceneId:`${abilityId}:presentation:${type === 'reveal' ? 'reveal-add' : 'search-add'}`,
   cards:[publicCard], ...overrides,
 })
+{
+  const caption = (sequence, overrides, text = '天灾值 +1') => ({
+    event: event(sequence, 'effect-result', overrides), text,
+  })
+  const a = caption(1), b = caption(2)
+  assert.equal(publicRevealSummary([a, a]), '天灾值 +1')
+  assert.equal(publicRevealSummary([a, b, a, caption(3), b]), '天灾值 +1 ×3')
+  const distinct = '〈合成公开高天原军团〉：天灾值 +1'
+  assert.equal(publicRevealSummary([a, caption(2, {}, '抽牌'), caption(3)]),
+    [distinct, '抽牌', distinct].join('\n'))
+  for (const other of [{ playerIndex: 1 }, { effectSegmentIndex: 2 }, { effectBranchId: 'second' },
+    { cards: [{ ...publicCard, instanceId: 'second-copy' }] }]) {
+    assert.equal(publicRevealSummary([a, caption(2, other)]), [distinct, distinct].join('\n'))
+  }
+  const hidden = { ...publicCard, instanceId: 'secret', name: '秘密卡', hidden: true }
+  const semantic = { sourceInstanceId: publicCard.instanceId, targetName: hidden.name, targetInstanceId: hidden.instanceId }
+  const redacted = caption(2, { cards: [publicCard, hidden], playerLogSemantic: semantic })
+  assert.equal(publicRevealSummary([a, redacted]), [distinct, distinct].join('\n'))
+  assert.equal(publicRevealSummary([a, caption(2, { cards: [hidden], playerLogSemantic: semantic })]),
+    [distinct, '天灾值 +1'].join('\n'))
+  assert.equal(publicRevealSummary([a, caption(2, { playerLogSemantic: { ...semantic, sourceInstanceId: 'mismatch' } })]),
+    '天灾值 +1 ×2')
+}
+console.log('Public reveal captions: sequence, count, order, source, segment and privacy passed.')
+
 const classify = (...events) => {
   const tracker = createPublicRevealPresentationTracker()
   return events.map(item => tracker.classify(item))

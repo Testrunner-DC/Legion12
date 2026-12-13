@@ -1,5 +1,5 @@
-import type { ActionEvent, Card, PlayerLibraryReturn } from '../types'
-import { declinedLotusText, moraleFlipResultText, moraleFlipText, publicPaidCostReceipt, runeOutcome, runeResult } from './effectResultPresentation.ts'
+import type { ActionEvent, Card, GameState, PlayerLibraryReturn } from '../types'
+import { declinedLotusText, moraleFlipResultText, moraleFlipText, playerEffectText, publicPaidCostReceipt, runeOutcome, runeResult } from './effectResultPresentation.ts'
 import { presentDice } from './board/diceValues.ts'
 import { battlefieldSlotLabel } from './battlefieldTargetPresentation.ts'
 
@@ -75,6 +75,14 @@ function side(playerIndex: number | undefined, you: number, neutralView = false)
     : playerIndex === you ? neutralView ? '下方' : '我方' : neutralView ? '上方' : '对方'
 }
 
+export function gameOverTitle(game: Pick<GameState, 'winner' | 'players' | 'you'>, neutralView: boolean, agreedDraw: boolean) {
+  if (game.winner == null) return agreedDraw ? '平局' : '对局无效'
+  if (!neutralView) return game.winner === game.you ? '胜利' : '败北'
+  const position = side(game.winner, game.you, true)
+  const name = game.players.find(player => player.playerIndex === game.winner)?.name
+  return name ? `${position}（${name}）获胜` : `${position}获胜`
+}
+
 function publicCards(event: ActionEvent) {
   return [...new Map((event.cards ?? [])
     .filter(card => !card.hidden && Boolean(card.name))
@@ -108,7 +116,7 @@ function containsOnlyZeroChange(event: ActionEvent) {
   return changes.length > 0 && changes.every(item => Number(item[1]) === 0)
 }
 function safeEffectText(event: ActionEvent) {
-  const value = event.effectText?.trim()
+  const value = playerEffectText(event)
   return value && !forbiddenPattern.test(value) ? value : undefined
 }
 function sourceCard(event: ActionEvent, excluded?: Card) {
@@ -364,12 +372,15 @@ function groupedResultDetail(event: ActionEvent, you: number, source: Card, show
   const decline = declinedLotusText(event, source)
   const reason = decline ? undefined : paidAt < 0 ? receipt : receipt?.slice(0, paidAt).replace(/；$/, '')
   const paid = showPaidCost ? publicPaidCostReceipt(event, source) : null
-  return line(event.sequence, 'effect', side(event.playerIndex, you, neutralView), [
-    { text: decline ?? `${segment}${resultLabels[status]}` },
-    ...(processedTarget ? [{ text: `；实际处理目标：〈${processedTarget}〉` }] : []),
-    ...(reason ? [{ text: `；${reason}` }] : []),
-    ...(paid ? [{ text: `；${paid}` }] : []),
-  ])
+  const onlyStep = status === 'resolved' && event.effectSegmentIndex === 1 && event.effectSegmentCount === 1
+  const parts = [
+    onlyStep ? null : decline ?? `${segment}${resultLabels[status]}`,
+    processedTarget && `实际处理目标：〈${processedTarget}〉`,
+    reason,
+    paid,
+  ].filter((text): text is string => Boolean(text))
+  return parts.length ? line(event.sequence, 'effect', side(event.playerIndex, you, neutralView),
+    parts.map((text, i) => ({ text: i ? '；' + text : text }))) : null
 }
 
 // Keep public card references in the same row as their actual library discard.
@@ -596,7 +607,7 @@ function effectOutcomeBadges(event: ActionEvent) {
     if (value) addUniqueBadge(badges, badge(value, unit))
   }
   for (const [pattern, value] of [
-    [/获得冲锋/, '获得冲锋'],
+    [/获得冲锋/, event.text.includes('【阿斯加德】军团登场时获得冲锋') ? '阿斯加德军团登场时获得冲锋' : '获得冲锋'],
     [/获得强攻/, '获得强攻'],
     [/获得震击/, '获得震击'],
   ] as const) {
@@ -865,7 +876,11 @@ function projectLine(event: ActionEvent, you: number, costs: LogBadge[] = [], co
     case 'put': return line(event.sequence, 'play', actor, [cardPart(card), { text: '登场' }], [], effectText)
     case 'enter': return line(event.sequence, 'play', actor, [cardPart(card), { text: '登场' }, ...costDetails],
       [...(/休整/.test(event.text) ? [{ value: '休整', tone: 'info' } satisfies LogBadge] : []), ...costs])
-    case 'promotion': return line(event.sequence, 'play', actor, [cardPart(card), { text: '晋升登场' }], [], effectText)
+    case 'promotion': {
+      // Only the settled event can attest to the price. The live discount has already been consumed.
+      const receipt = event.text.match(/晋升登场 (神力(?:实付\d+|\d+→\d+ [^\r\n]+))$/u)?.[1]
+      return line(event.sequence, 'play', actor, [cardPart(card), { text: receipt ? `晋升登场 · ${receipt}` : '晋升登场' }], [], effectText)
+    }
     // 回合开始是服务端合并后的单条宣告（抽取N张、追加M张士气、首回合特例），必须始终显示。
     case 'turn-begin': return line(event.sequence, 'info', actor, [{ text: event.text }])
     case 'draw': {
@@ -995,9 +1010,12 @@ function projectLine(event: ActionEvent, you: number, costs: LogBadge[] = [], co
     case 'mulligan': return line(event.sequence, 'info', actor, [{ text: '调度手牌' }], [{ value: `${countFrom(event.text)}张`, tone: 'info' }])
     case 'disaster':
     case 'disaster-active': return line(event.sequence, 'disaster', null, [event.type === 'disaster' ? { text: '本局天灾：' } : { text: '天灾效果：' }, cardPart(card)])
-    case 'game-over':
-    case 'special-victory': return line(event.sequence, 'game-over', null,
-      [{ text: `${side(event.playerIndex, you, neutralView) ?? (neutralView ? '上方' : '对方')}胜利` }])
+    case 'game-over': return line(event.sequence, 'game-over', null, [{ text: `${actor ?? ''}胜利` }])
+    case 'special-victory': return line(event.sequence, 'game-over', null, [
+      ...(card?.cardId === 'S01-02M2'
+        ? [cardPart(card), { text: `替换〈伊西斯〉，${actor ?? ''}达成特殊胜利` }]
+        : [{ text: `${actor ?? ''}达成特殊胜利` }]),
+    ])
     default: return null
   }
 }
@@ -1036,7 +1054,8 @@ function hasConflictingCombatAuthority(members: ActionEvent[]) {
     || (outcomes.has('invalid-support') && outcomes.has('supported'))
 }
 
-function projectCombat(attack: ActionEvent, members: ActionEvent[], you: number, neutralView: boolean): LogCombatRow | null {
+function projectCombat(attack: ActionEvent, members: ActionEvent[], you: number, neutralView: boolean,
+  history: ActionEvent[]): LogCombatRow | null {
   const cards = publicCards(attack)
   const attacker = cards[0]
   if (!attacker) return null
@@ -1073,15 +1092,21 @@ function projectCombat(attack: ActionEvent, members: ActionEvent[], you: number,
     const reason = combat.publicReasonCode && combatReasonLabels[combat.publicReasonCode]
     const publicParticipants = publicCards(event)
     switch (combat.eventKind) {
-      case 'defense':
+      case 'defense': {
+        // Combat damage has its own log row. Effect damage has playerCombat metadata
+        // and must never suppress the fallback when the combat receipt is missing.
+        const damageReported = combat.outcomeCode === 'unblocked' && combat.masterDamage != null
+          && history.filter(e => e.type === 'damage' && !e.playerCombat && e.causeSequence === attack.sequence
+            && e.playerIndex === event.playerIndex && e.sequence > attack.sequence && e.sequence < event.sequence).length === 1
         const blockers = publicParticipants.filter(card => card.instanceId !== combat.attackerInstanceId
           && card.instanceId !== combat.targetInstanceId)
         detail.push(line(event.sequence, 'defense', null,
           combat.outcomeCode === 'blocked'
             ? [{ text: `${actor}完成抵挡：` }, ...cardParts(blockers)]
             : [{ text: `${actor}未抵挡` }],
-          combat.masterDamage == null ? [] : [{ value: `主宰受到 ${combat.masterDamage} 点伤害`, tone: 'neg' }]))
+          combat.masterDamage == null || damageReported ? [] : [{ value: `主宰受到 ${combat.masterDamage} 点伤害`, tone: 'neg' }]))
         break
+      }
       case 'support': {
         const supporters = publicParticipants.filter(card => card.instanceId !== combat.attackerInstanceId
           && card.instanceId !== combat.targetInstanceId)
@@ -1129,7 +1154,14 @@ export function projectLog(events: ActionEvent[], you: number, names: string[], 
   const declaration = (event: ActionEvent) => event.type === 'initiative-choice'
     ? projectInitiative(event, you, neutralView, names, firstPlayer)
     : projectLine(event, you, [], [], neutralView, names)
-  const ordered = orderedUniqueEvents(events)
+  const ordered = orderedUniqueEvents(events).filter((event, index, all) => {
+    // SetWinner publishes the outcome immediately before the replacement receipt.
+    const next = all[index + 1]
+    return !(event.type === 'game-over' && next?.type === 'special-victory'
+      && event.playerIndex != null && event.playerIndex === next.playerIndex
+      && next.sequence === event.sequence + 1
+      && (next.causeSequence == null || next.causeSequence === event.sequence))
+  })
   const returnGroups = new Map<string, number[]>()
   const returnKey = libraryReturnOperationKey
   ordered.forEach((event, index) => {
@@ -1293,7 +1325,7 @@ export function projectLog(events: ActionEvent[], you: number, names: string[], 
     }
     if (event.type === 'attack' || event.playerCombat?.eventKind === 'attack') {
       const members = event.playerCombat?.combatId ? combats.get(event.playerCombat.combatId) ?? [] : []
-      const combat = projectCombat(event, members, you, neutralView)
+      const combat = projectCombat(event, members, you, neutralView, ordered)
       if (combat) rows.push(combat)
       continue
     }

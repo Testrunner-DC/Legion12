@@ -176,6 +176,7 @@ export interface Card {
   currentCost?: number
   playCost?: number
   minimumPlayCost?: number
+  promotionCost?: { printed: number; paid: number; source?: string | null }
   playBlockedReason?: string
   spendableResourceType?: string
   tapped: boolean

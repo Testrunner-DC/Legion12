@@ -120,10 +120,19 @@ function segmentLabel(event: ActionEvent) {
     ? `第${index}/${count}段` : ''
 }
 
+export function playerEffectText(event: ActionEvent) {
+  const text = event.effectText?.trim()
+  // The same slot number names different keywords on other abilities.
+  if (event.effectAbilityId !== 'S02-03M1:ability:active:54e6f9c40764f804' || !text) return text
+  if (event.effectResultStatus === 'resolved' && text.includes('登场时获得ABILITY 3'))
+    return '本回合，我方【阿斯加德】军团登场时获得冲锋。我方主宰本局无法因效果增加血量。'
+  return text.replace(/ABILITY\s*3\b/g, '冲锋')
+}
+
 export function effectResultPresentationText(event: ActionEvent, displayedSource: Card | undefined) {
   const subject = displayedSource && !displayedSource.hidden && displayedSource.name
     ? `〈${displayedSource.name}〉的效果` : '效果'
-  const base = event.effectText?.trim() || subject
+  const base = playerEffectText(event) || subject
   if (event.type !== 'effect-result') return base
 
   const decline = declinedLotusText(event, displayedSource)

@@ -431,7 +431,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
                 master = MasterSnapshot(player),
                 factionEffect = FactionEffectSnapshot(player),
                 libraryCount = player.Library.Count, libraryTop = L12ActiveDisasterRules.LibraryFlipped(State.ActiveDisaster?.CardId) ? player.Library.FirstOrDefault() : null,
-                hand = SnapshotHand(index), promotionOptions = BuildS2PromotionOptions(player), player.MoraleDeck,
+                hand = SnapshotPlayableHand(index, out var promotionOptions), promotionOptions, player.MoraleDeck,
                 morale = SnapshotMorale(player),
                 field = SnapshotField(player, viewer, visibility.CoveredBattlefieldIdentity), Relic = ProjectTroopsCard(player.Relic), ExtraRelics = player.ExtraRelics.Select(card => ProjectTroopsCard(card)).ToArray(), Resolving = player.Resolving.Select(card => ProjectTroopsCard(card)).ToArray(), Graveyard = SnapshotGraveyard(player), Removed = player.Removed.Select(card => ProjectTroopsCard(card)).ToArray(), specialZones = SpecialZonesSnapshot(player, index, viewer, visibility.AllDisasters),
                 player.TemporaryMorale, spendableResourceCount = ActiveResourceCount(player), player.NextLegionChargeMaxCost, player.NextLegionEntryDiscount, player.NextS2PromotionGodPowerDiscount, player.MulliganDone,
@@ -1527,6 +1527,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         current.NextFactionLegionDiscount = 0;
         current.NextS2SunDisasterLegionDiscount = 0;
         current.NextS2OlympusLegionDiscount = 0;
+        current.NextS2PromotionGodPowerDiscount = 0;
         current.NextOtherworldLegionEntryDiscount = 0;
         current.MasterMoraleWaiverUntilTurn = -1;
         current.NextMasterDamageToOpponentBecomesTwoUntilTurn = -1;
@@ -2479,6 +2480,13 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             snapshot.Troops = snapshot.CurrentTroops;
             return snapshot;
         }).ToArray();
+
+    private L12CardInstance[] SnapshotPlayableHand(int index, out Dictionary<string, string[]> promotionOptions)
+    {
+        var hand = SnapshotHand(index);
+        promotionOptions = BuildS2PromotionOptions(State.Players[index], hand);
+        return hand;
+    }
 
     private L12CardInstance[] SnapshotHand(int playerIndex)
         => State.Players[playerIndex].Hand.Select(card =>
