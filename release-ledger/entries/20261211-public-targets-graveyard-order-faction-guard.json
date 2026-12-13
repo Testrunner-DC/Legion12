@@ -7,7 +7,7 @@
   "changes": [
     {
       "category": "battle",
-      "text": "效果选定对象后，双方都能在场上看到这些对象的高亮（青色描边并标注「已选择」）——发动效果选择对象是已知信息，对手在决定是否响应时不再只能看到一句「正在选择」。",
+      "text": "效果选定场上的目标后，双方都能看到目标周围的青色轮廓，方便决定是否响应。",
       "paths": [
         "opcgpro-vue/src/l12/game/GameBoard.vue",
         "opcgpro-vue/src/l12/game/PlayerMat.vue",
@@ -16,28 +16,28 @@
     },
     {
       "category": "battle",
-      "text": "从墓地选卡时，可选的卡牌会排在最前面。例如，〈伊西斯〉从墓地选择〈卡诺匹斯〉圣物时，可以直接看到可选的圣物。",
+      "text": "从墓地选卡时，可选的卡牌排在最前面。例如，〈伊西斯〉可以更快找到墓地中名称包含“卡诺匹斯”的圣物。",
       "paths": [
         "服务端WebSocket/TwelveLegions/L12PromptsAndSetup.cs"
       ]
     },
     {
       "category": "ui",
-      "text": "修复大厅里被误提示「匹配、房间、观战或对局期间不能更换派系」的问题：对局已结束留下的占位、已不存在的房间号残留、失效的匹配条目都不再阻塞更换派系；真实房间与匹配中仍照常限制。",
+      "text": "对局结束后，回到大厅即可正常更换派系。匹配、房间、观战和对局期间仍不能更换。",
       "paths": [
         "服务端WebSocket/TwelveLegions/L12RoomManager.cs"
       ]
     },
     {
       "category": "ui",
-      "text": "位移管线的调试信息窗不再因为浏览器里遗留过排查标记而常驻显示（此前会在对局界面左下角出现绿色文字框）；只有在该页网址显式带 ?movedebug=1 时才出现。",
+      "text": "对局界面左下角不再因浏览器保留的旧设置而一直显示绿色调试框。",
       "paths": [
         "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue"
       ]
     },
     {
       "category": "battle",
-      "text": "对局记录不再出现「本回合含〈陵墓〉名称的军团离场累计 N 张、登场费用相应降低」这类内部计数流水行；〈陵墓圣武士〉的费用计算不受影响，玩家可在卡牌详情看到当前费用。",
+      "text": "对局记录不再逐条显示名称包含“陵墓”的军团离场计数。〈陵墓圣武士〉的费用计算保持不变，可在卡牌详情查看当前费用。",
       "paths": [
         "服务端WebSocket/TwelveLegions/L12GameEngine.cs",
         "opcgpro-vue/src/l12/game/eventPresentationCatalog.ts"
