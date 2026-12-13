@@ -17,7 +17,7 @@ import SetupDecisionClock from './SetupDecisionClock.vue'
 import { openingDiceLayout } from './openingDiceLayout'
 import { landscapeTeleportTarget } from '../mobileViewport'
 import { battlefieldTargetIds, battlefieldTargetLabel, findBattlefieldTarget } from './battlefieldTargetPresentation'
-import { mulliganCopy, promptConsequenceCopy, promptInstructionCopy, promptPaymentCopy, promptSituationCopy, promptSubmissionCopy } from './promptPlayerCopy'
+import { mulliganCopy, promptConsequenceCopy, promptInstructionCopy, promptPaymentCopy, promptSituationCopy, promptSubmissionCopy, responseLayerCopy, responsePassOnly } from './promptPlayerCopy'
 import { battleActionActorPresentation, battleActionSelectionRange, battleActionSelectionStatus } from './battleActionPresentation'
 
 const props = withDefaults(defineProps<{
@@ -547,6 +547,7 @@ function cardName(id: string) {
     ?? label(id)
 }
 function selectionHint(id: string) {
+  if (prompt.value && conflictsWithSelectedName(prompt.value, activeSelected.value, id)) return '同名'
   const orderHint = triggerOrderHint(id)
   if (orderHint) return orderHint
   const value = naturalChoiceLabel(prompt.value?.choiceLabels?.[id], id)
@@ -670,9 +671,14 @@ function isActivationCancellationSelection(p: Prompt | null | undefined, choices
   return Boolean(p?.activationId && p.validChoices.includes('skip')
     && choices.length === 1 && choices[0] === 'skip')
 }
+function conflictsWithSelectedName(p: Prompt, choices: readonly string[], id: string) {
+  if (p.data?.selectionConstraint !== 'distinct-card-names') return false
+  const name = p.data[`${id}:name`]
+  return Boolean(name && choices.some(other => other !== id && p.data?.[`${other}:name`] === name))
+}
 function isPromptSelectionSubmittable(p: Prompt | null | undefined, choices: readonly string[]) {
   if (!p || choices.length !== new Set(choices).size
-      || choices.some(choice => !p.validChoices.includes(choice))) return false
+      || choices.some(choice => !p.validChoices.includes(choice) || conflictsWithSelectedName(p, choices, choice))) return false
   if (isActivationCancellationSelection(p, choices)) return true
   return choices.length >= p.minChoose && choices.length <= p.maxChoose
     && !(choices.some(choice => isDeclineChoiceForPrompt(p, choice)) && choices.length > 1)
@@ -717,11 +723,13 @@ const focusedCandidateDetail = computed(() => {
     name: cardName(id),
     meta: cardMeta(id),
     consequence,
-    unavailable: prompt.value?.data?.cardSelection === 'true' && !prompt.value.validChoices.includes(id),
+    unavailable: Boolean(prompt.value && ((prompt.value.data?.cardSelection === 'true' && !prompt.value.validChoices.includes(id))
+      || conflictsWithSelectedName(prompt.value, activeSelected.value, id))),
     unavailableReason: disabledChoiceReason(id),
   }
 })
 function disabledChoiceReason(choice: string) {
+  if (prompt.value && conflictsWithSelectedName(prompt.value, activeSelected.value, choice)) return '已选择同名卡牌，请先撤选。'
   return prompt.value?.data?.[`disabledChoice:${choice}`] ?? ''
 }
 function updateCardStripEdges(element: HTMLElement) {
@@ -842,7 +850,8 @@ watch(() => `${prompt.value?.promptId ?? ''}:${visible.value}:${minimized.value}
   refreshCardStrips()
 }, { immediate: true })
 onBeforeUnmount(() => { rotatedBodyTouch = null; cardStripDrag = null })
-const primaryChoices = computed(() => (hasCardChoices.value || (isEffectDecision.value && !isPureEffectDecision.value))
+const primaryChoices = computed(() => (hasCardChoices.value || (prompt.value && responsePassOnly(prompt.value))
+    || (isEffectDecision.value && !isPureEffectDecision.value))
   ? displayedChoices.value.filter(id => !isDeclineChoice(id)) : displayedChoices.value)
 const supplementalChoices = computed(() => currentChoices.value
   .filter(id => !primaryChoices.value.includes(id)))
@@ -895,7 +904,8 @@ function legacyPromptInstruction(p: Prompt) {
 }
 const promptTitle = computed(() => prompt.value?.presentation?.title?.trim()
   || (prompt.value ? legacyPromptTitle(prompt.value) : ''))
-const promptSituation = computed(() => prompt.value ? promptSituationCopy(prompt.value) : '')
+const responseLayers = computed(() => prompt.value ? responseLayerCopy(prompt.value, props.game.effectStack) : undefined)
+const promptSituation = computed(() => responseLayers.value?.headline ?? (prompt.value ? promptSituationCopy(prompt.value) : ''))
 const promptInstruction = computed(() => prompt.value
   ? promptInstructionCopy(prompt.value, legacyPromptInstruction(prompt.value)) : '')
 const promptActor = computed(() => {
@@ -904,6 +914,7 @@ const promptActor = computed(() => {
 const promptSelectionRange = computed(() => {
   const current = prompt.value
   if (!current) return ''
+  if (responsePassOnly(current)) return '等待确认'
   return battleActionSelectionRange(current.minChoose, current.maxChoose)
 })
 const promptPendingSelection = computed(() => prompt.value
@@ -954,7 +965,8 @@ function measurePromptDock() {
   const decision = resolvePromptDock({
     kind: prompt.value.kind,
     displaysManyCards: displayedChoices.value.length > 4 || reservePlacementDetailSpace.value
-      || (hasCardChoices.value && primaryChoices.value.length > 1),
+      || (hasCardChoices.value && (primaryChoices.value.length > 1
+        || Boolean(responseLayers.value && dockSource.value))),
     desktopLayout: !props.mobileLayout,
     hostWidth: rect.width,
     hostHeight: rect.height,
@@ -1031,6 +1043,7 @@ const decisionEffectText = computed(() => {
 function toggle(id: string) {
   const p = prompt.value
   if (!p || !p.validChoices.includes(id)) return
+  if (conflictsWithSelectedName(p, selected.value, id) && !selected.value.includes(id)) return
   if (id === 'cancel' && p.data?.allowCancel === 'true') { resolveChoice(id); return }
   if (p.kind === 'discard-or-decline' && id === 'decline') { resolveChoice(id); return }
   if (p.data?.choiceMode === 'instant' || isPureEffectDecision.value) { resolveChoice(id); return }
@@ -1278,7 +1291,11 @@ function kindLabel() {
         <p v-if="promptSituation && !isInitiative" class="prompt-situation effect-decision-text l12-effect-body">{{ isEffectDecision ? decisionEffectText : promptSituation }}</p>
         <div v-if="!isInitiative" class="prompt-task-context" :data-actor-state="promptActor.state">
           <span class="prompt-actor">{{ promptActor.label }}</span>
-          <template v-if="stackedDefenseDiscard">
+          <details v-if="responseLayers" :key="prompt.promptId" class="response-layers">
+            <summary>查看响应顺序（{{ responseLayers.layers.length }} 层）</summary>
+            <p v-for="(layer, index) in responseLayers.layers" :key="index">第{{ index + 1 }}层 · {{ layer }}</p>
+          </details>
+          <template v-else-if="stackedDefenseDiscard">
             <span class="prompt-selection-range" role="status">{{ promptPendingSelection }}</span>
             <details v-if="prompt.presentation?.title" :key="prompt.promptId" class="defense-cost-sources">
               <summary tabindex="0">费用来源</summary>
@@ -1288,7 +1305,7 @@ function kindLabel() {
           <span v-else-if="!isPureEffectDecision && prompt.data?.choiceMode !== 'instant'" class="prompt-selection-range" role="status">{{ promptSelectionRange }} · {{ promptPendingSelection }}</span>
           <span v-else class="prompt-selection-range">{{ promptSelectionRange }}</span>
         </div>
-        <p v-if="promptInstruction && !isInitiative" class="prompt-instruction">{{ promptInstruction }}</p>
+        <p v-if="promptInstruction && !isInitiative && !(responseLayers && promptInstruction === '请选择1张可响应的卡牌，或选择“不响应”。')" class="prompt-instruction">{{ promptInstruction }}</p>
         <p v-if="prompt.presentation?.paymentStatus && prompt.presentation?.paymentSummary" class="prompt-payment-state"
           :data-payment-status="prompt.presentation.paymentStatus">{{ promptPaymentCopy(prompt) }}</p>
         <p v-if="promptSubmissionCopy(prompt)" class="prompt-submit-consequence">{{ promptSubmissionCopy(prompt) }}</p>
@@ -1382,7 +1399,7 @@ function kindLabel() {
               :badge="selectionHint(choice)" :position-label="positionFor(choice)"
               :consequence="choiceConsequence(choice)" :unavailable-reason="disabledChoiceReason(choice)"
               :horizontal="isHorizontalCardType(detailFor(choice)?.cardType)" :selected="activeSelected.includes(choice)"
-              :unavailable="isCardSelectionPrompt && !prompt.validChoices.includes(choice)"
+              :unavailable="(isCardSelectionPrompt && !prompt.validChoices.includes(choice)) || conflictsWithSelectedName(prompt, activeSelected, choice)"
               :intent="usesDetailCardImages ? 'detail' : 'thumb'" :size="isInfoConfirm ? 'featured' : 'standard'"
               :selection-order="!isTriggerOrder && selectedActionChoices.includes(choice) && prompt.maxChoose > 1 ? selectedActionChoices.indexOf(choice) + 1 : undefined"
               @focus="focusChoice(choice)" @select="toggle(choice)"/>
@@ -1712,6 +1729,25 @@ function kindLabel() {
 .l12-prompt-overlay.mobile-safe-overlay .prompt-choice-body:has(.defense-cost-sources) :deep(.prompt-card-candidate){
   --l12-contained-card-h:max(102px,min(var(--l12-dialog-card-h),calc(100cqh - 63px))) !important;
   grid-template-rows:minmax(0,1fr) 2.7em;
+}
+.response-layers{min-width:0;overflow-wrap:anywhere}
+/* Leave room for the full battlefield position when a short response row has spare space. */
+@media (max-height:520px){
+  .l12-prompt-overlay.mobile-safe-overlay .prompt-choice-body:has(.response-layers) .prompt-card-strip:not(:has(> :nth-child(4))){
+    --l12-dialog-card-w:max(86px,calc((100% - 32px) / 5));
+  }
+}
+.response-layers summary{cursor:pointer;padding:5px;color:#a4e4ef}
+.l12-prompt-overlay.mobile-safe-overlay .prompt-choice-body:has(.response-layers){gap:0}
+.l12-prompt-overlay.mobile-safe-overlay .prompt-task-context:has(.response-layers) > .prompt-actor{padding:2px 4px}
+.response-layers p{white-space:pre-line;margin:6px 0;line-height:1.5}
+.l12-prompt-overlay.mobile-safe-overlay .prompt-choice-body:has(.response-layers) > :is(.prompt-situation,.prompt-task-context,.prompt-choices){
+  margin:0;
+  padding:1px 3px;
+  line-height:1.35;
+}
+.l12-prompt-overlay.mobile-safe-overlay .prompt-choice-body:has(.response-layers) :deep(.prompt-card-candidate){
+  --l12-contained-card-h:max(92px,min(var(--l12-dialog-card-h),calc(100cqh - 82px))) !important;
 }
 .defense-cost-sources{min-width:0;overflow-wrap:anywhere}
 .defense-cost-sources summary{cursor:pointer;padding:7px 5px;color:#a4e4ef}

@@ -154,6 +154,28 @@
 - 验证：00461→00463、00482→00483、00560→00563 三次真实引擎命令均接受 mode:none，士气逐卡一致。147 个视角投影、前端专项、两项类型检查和双模式构建通过。浏览器与批量门禁详见 D:/GPT/Legion12/artifacts/ui03e-20261213/REPORT.md。
 - 回滚：按当前代码核验后仅反向应用本项 UI-03e.patch（6ef0f0a9），保留 UI-03a 至 d。无数据迁移。
 
+## EFFECT-20261213-ENTRY-SETTLEMENT｜普通登场、盖伏与重复发动的边界
+
+- 状态：已批准 CA-03、CA-04、CA-05、CA-06 与 V-04 修正，V-03、V-06 仅验证。无原玩家 matchId，未部署。
+- 现象：默认普通登场不能替换盖伏，重复发动黑色莲花仍有禁用段，冲田无位仍提供打出，盖位在选定后失效可导致原卡消失，普通进攻产生空流程失败。
+- 根因：晋升分支只认空位，重复发动没有在第二段入队前应用 FAQ 34，免费盖放缺少前置校验且先移牌再验格，进攻响应时点漏列正常结束。
+- 同型扫描：五张晋升者、18 种反击战术、181 张军团和衍生物、两座重复发动及正常支付。起始无位与声明后失效遵循不同裁定。
+- 改动：L12Actions 与 L12EffectGeneratedPlay 共享位置条件并在移牌前复验。L12S2FactionEffects 对冲田无位走已有入手流程。L12CompositeEffectPlans 排除禁用段。L12CardEffects 补正 opponent-attack，仍拒绝未知结算流程。
+- 回归：CardSettlementBoundaryTests，含后排禁放、替换、原版莲花、盖伏入手、占位注入、恢复及七张普通军团双座对照。
+- 验证：本地 629 项专项通过，失效注入前后原牌由丢失改为留在原区。未证实正式对局有自然插入窗口。详见 D:/GPT/Legion12/artifacts/ca03-20261213/REPORT.md。
+- 回滚：排空后仅撤回本批核对过的差异，重测法定位置、费用、响应、入手及检查点恢复。旧局重演可能改变哈希，无数据迁移。
+
+## UI-20261213-BATTLE-READABILITY｜对局选择、胜负与重复结算显示
+
+- 状态：UI-01a、02a、03f～h、04a、04d～h 和 V-01、02、05 获批。无原玩家 matchId，未部署。
+- 现象：缩放后决策不可继续，异名约束只在服务端生效，响应指令与选项不符。胜负、关键词、卡文和扣血显示存在重复或指代错误。无图续段被遮挡，同文独立结果可能被合并。
+- 根因：移动最小化状态未复原，界面未应用选择约束，展示未按视角、事件身份、实际支付与操作区边界处理。
+- 同型扫描：两种提示入口、无牌和有牌响应、四至六层堆叠、真实同源双次与异源同文、双方与观战、最长正式费用和原因。未发现混合支付正式生产者。
+- 改动：GameBoard、PromptOverlay、promptPlayerCopy、GamePage、BattleEventLog、logViewModel 与公开动画格式化模块。保留单次确认、等待时序、独立事件与明细，复用现有协议。
+- 回归：test-battle-log-view-model、test-effect-result-presentation、test-activation-cancellation-selection、test-prompt-player-copy 和 UI 契约。验证重发、逆序、目标、卡图动作、隐藏区及控制栏。
+- 验证：五种窗口，两个尺寸各 146 个响应样本，三视角 1,278 份记录，按钮中心与边缘 20 次。实体手机未验。详见 D:/GPT/Legion12/artifacts/ca03-20261213/REPORT.md。
+- 回滚：仅撤回核对过的本批差异，复查三视角、触控与动画顺序。无新增协议、存档或素材。
+
 ## EFFECT-20261213-PROMOTION-PRICE｜本回合晋升减免跨回合残留
 
 - 状态：CA-02、V-07、UI-04c 获批合测。测试对局 promotion-discount，无玩家原始 matchId，未部署。

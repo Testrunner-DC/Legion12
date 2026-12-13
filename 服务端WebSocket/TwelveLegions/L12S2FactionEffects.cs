@@ -3367,7 +3367,9 @@ public sealed partial class L12GameEngine
         // 不排除反击战术。反击战术的「打出」即免费盖放（位置由玩家选择）。
         var eligible = L12StructuredCardRules.HasFaction(player, top, "gaotianyuan")
             && L12StructuredCardRules.CurrentCostAtMost(top, 3);
-        if (!eligible || top.CardType == "legion" && !EffectGeneratedFreePlaySlots(player).Any())
+        if (!eligible
+            || top.CardType == "legion" && !EffectGeneratedFreePlaySlots(player).Any()
+            || IsCounterTactic(top.CardId) && !AvailableCounterSlots(player).Any())
         {
             AddS2OkitaRevealedCardToHand(item);
             return;

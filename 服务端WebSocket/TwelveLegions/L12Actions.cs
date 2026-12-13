@@ -146,16 +146,9 @@ public sealed partial class L12GameEngine
         if (IsS2PromotionCard(card)
             && command.Choice?.StartsWith("normal-entry", StringComparison.Ordinal) != true)
             return BeginS2PromotionEntry(playerIndex, card, command);
-        if (card.CardType == "legion" && (command.Row is null or < 0 or > 1 || command.Slot is null or < 0 or > 2))
-            return CommandResult.Reject("请选择合法阵地");
-        if (card.CardType == "legion" && L12ActiveDisasterRules.ForbidsBackRowLegionPlacement(State.ActiveDisaster?.CardId) && command.Row == 1)
-            return CommandResult.Reject("《腐秽大地》持续期间后排无法放置军团");
-        if (card.CardType == "legion" && targetBattlefield.Field[command.Row!.Value][command.Slot!.Value] is { } occupant)
-        {
-            var canReplaceOwnCounter = CanReplaceOwnCoveredCounter(
-                playerIndex, targetBattlefield, command.Row.Value, occupant);
-            if (!canReplaceOwnCounter) return CommandResult.Reject("阵地已被占用");
-        }
+        if (card.CardType == "legion"
+            && HandLegionSlotBlockReason(playerIndex, targetBattlefield, command) is { } blocked)
+            return CommandResult.Reject(blocked);
 
         if (card.CardId == "ST03-01" && command.Choice?.StartsWith("sigurd:", StringComparison.Ordinal) != true)
         {
@@ -339,20 +332,14 @@ public sealed partial class L12GameEngine
             MoveGraveToLibraryBottom(player, [sigurdReturn]);
         if (card.CardType == "legion")
         {
-            if (command.Row is null or < 0 or > 1 || command.Slot is null or < 0 or > 2)
-                return CommandResult.Reject("请选择合法阵地");
+            if (HandLegionSlotBlockReason(playerIndex, targetBattlefield, command) is { } slotError)
+                return CommandResult.Reject(slotError);
             var row = command.Row.GetValueOrDefault();
             var slot = command.Slot.GetValueOrDefault();
-            if (L12ActiveDisasterRules.ForbidsBackRowLegionPlacement(State.ActiveDisaster?.CardId) && row == 1)
-                return CommandResult.Reject("〈腐秽大地〉持续期间后排无法放置军团");
-            var occupyingCard = targetBattlefield.Field[row][slot];
-            var displacesOwnCounter = CanReplaceOwnCoveredCounter(
-                playerIndex, targetBattlefield, row, occupyingCard);
-            if (occupyingCard is not null && !displacesOwnCounter) return CommandResult.Reject("阵地已被占用");
             player.Hand.Remove(card);
-            if (displacesOwnCounter)
+            if (targetBattlefield.Field[row][slot] is { } occupyingCard)
             {
-                occupyingCard!.Hidden = false;
+                occupyingCard.Hidden = false;
                 ResetCardForPrivateZone(occupyingCard);
                 CardOwner(occupyingCard, player).Graveyard.Add(occupyingCard);
                 AddEvent("counter-displaced", playerIndex,
@@ -551,8 +538,7 @@ public sealed partial class L12GameEngine
         var promotionCost = PromotionPrice(player, promoted);
         var canPromote = hasFoundation && player.Morale.Count(card => card.IsGodPower && !card.Tapped) >= promotionCost.Paid;
         var normalCost = GetPlayCost(playerIndex, promoted, useSelfDamageDiscount: false);
-        var hasNormalSlot = command.Row is >= 0 and <= 1 && command.Slot is >= 0 and <= 2
-            && player.Field[command.Row.Value][command.Slot.Value] is null;
+        var hasNormalSlot = HandLegionSlotBlockReason(playerIndex, player, command) is null;
         var canEnterNormally = hasNormalSlot && ActiveResourceCount(player) >= normalCost;
 
         if (!canPromote && !canEnterNormally)
@@ -755,7 +741,7 @@ public sealed partial class L12GameEngine
         var player = State.Players[playerIndex];
         var slot = command.Slot.Value;
         var occupant = player.Field[1][slot];
-        if (occupant is not null && !CanReplaceOwnCoveredCounter(playerIndex, player, 1, occupant))
+        if (!CanUseEntrySlot(playerIndex, player, 1, slot))
             return CommandResult.Reject("阵地已被占用");
         var freeFromDisaster = L12ActiveDisasterRules.CounterTacticsAreFree(State.ActiveDisaster?.CardId);
         var freeFromEffect = !freeFromDisaster && player.FreeTacticCount > 0;
@@ -786,6 +772,22 @@ public sealed partial class L12GameEngine
         AddEvent("counter-set", playerIndex, $"{player.Name} 在后排覆盖 1 张反击战术");
         return CommandResult.Ok();
     }
+
+    private string? HandLegionSlotBlockReason(int actor, L12PlayerState battlefield, L12Command command)
+    {
+        if (command.Row is null or < 0 or > 1 || command.Slot is null or < 0 or > 2)
+            return "请选择合法阵地";
+        if (command.Row == 1 && L12ActiveDisasterRules.ForbidsBackRowLegionPlacement(State.ActiveDisaster?.CardId))
+            return "《腐秽大地》持续期间后排无法放置军团";
+        return CanUseEntrySlot(actor, battlefield, command.Row.Value, command.Slot.Value) ? null : "阵地已被占用";
+    }
+
+    private bool CanUseEntrySlot(int actor, L12PlayerState battlefield, int row, int slot)
+        => battlefield.Field[row][slot] is not { } occupant
+           || CanReplaceOwnCoveredCounter(actor, battlefield, row, occupant);
+
+    private IEnumerable<int> AvailableCounterSlots(L12PlayerState player)
+        => Enumerable.Range(0, 3).Where(slot => CanUseEntrySlot(player.PlayerIndex, player, 1, slot));
 
     private bool CanReplaceOwnCoveredCounter(int actingPlayerIndex, L12PlayerState battlefield,
         int row, L12CardInstance? occupant)

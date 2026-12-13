@@ -62,7 +62,8 @@ import { battleGalleryDetailDemand, createBattleGalleryReader } from './battleGa
 import { landscapeTeleportTarget, viewportRect } from '../mobileViewport'
 import { useBattleViewportLayout } from './battleViewportLayout'
 import { createPresentationSequenceCoordinator, type PresentationReservation } from './presentationSequenceCoordinator'
-import { createPublicRevealPresentationTracker, findLinkedPublicContinuationParent } from './publicRevealPresentation'
+import { compactRevealReceipt, continuationReadingMs } from './publicRevealReceipt'
+import { createPublicRevealPresentationTracker, findLinkedPublicContinuationParent, publicRevealSummary, type RevealCaption } from './publicRevealPresentation'
 
 type GmPlacementRequest = {
   type: 'placeCard' | 'playHandCard'
@@ -234,6 +235,7 @@ const graveyardInspectionAllowed = computed(() => !(props.game.prompts?.length ?
 const phasePlaybackPhase = ref<Phase | null>(null)
 const hiddenRevealCard = ref<Card | null>(null)
 type PublicRevealPresentation = {
+  captions: RevealCaption[]
   ownerKey: string
   sequence: number
   cards: Card[]
@@ -247,6 +249,7 @@ type PublicRevealQueueItem = {
   cards: Card[]
   text: string
   linkedContinuationTexts: string[]
+  mergedCaptions: RevealCaption[]
   event: ActionEvent
   linkedPublicContinuation: boolean
   reservation: PresentationReservation
@@ -447,8 +450,9 @@ function cardRevealDuration() {
 }
 function publicRevealDuration(kind: PublicRevealPresentation['kind']) {
   if (kind === 'fact-continuation' || kind === 'entry-continuation' || kind === 'linked-public-continuation') {
-    if (!props.replayPlaybackSpeed) return l12AnimationDuration(900, 260)
-    return Math.max(160, Math.round(l12AnimationDuration(600, 220) / props.replayPlaybackSpeed))
+    const budget = continuationReadingMs(publicReveal.value?.text ?? '')
+    if (!props.replayPlaybackSpeed) return l12AnimationDuration(budget, 260)
+    return Math.max(160, Math.round(l12AnimationDuration(budget - 300, 220) / props.replayPlaybackSpeed))
   }
   return cardRevealDuration()
 }
@@ -1000,7 +1004,13 @@ watch(controlledPlayerIndex, () => {
   closeMobileTrialAbility()
 })
 watch(mobileLandscapeViewport, mobile => {
-  if (!mobile) closeMobileTrialAbility()
+  if (!mobile) {
+    // Desktop has no restore controls for the mobile dock. Keep the selection
+    // and prompt binding intact while returning its inline controls.
+    boardControlMinimized.value = false
+    mobileMoralePickerMinimized.value = false
+    closeMobileTrialAbility()
+  }
 })
 watch(() => props.game.recentEvents?.map(event => event.sequence).join(',') ?? '', () => {
   const event = [...(props.game.recentEvents ?? [])].reverse().find(item => item.type === 'hidden-reveal' && item.cards?.length)
@@ -1046,11 +1056,17 @@ async function showNextPublicReveal() {
   const kind = linkedPublicContinuation ? 'linked-public-continuation'
     : presentationFacts ? 'fact-continuation' : entryTransactionKey ? 'entry-continuation' : 'full-card'
   resetPublicRevealCardReadiness()
+  // Only a proven producer pair contributes text to one receipt.
+  const captions = [
+    { event: next.event, text: [next.text, ...next.linkedContinuationTexts].join('\n') },
+    ...next.mergedCaptions,
+  ]
   publicReveal.value = {
     ownerKey,
     sequence: next.sequence,
     cards: continuation || linkedPublicContinuation ? [] : next.cards,
-    text: [next.text, ...next.linkedContinuationTexts].join('\n'),
+    captions,
+    text: publicRevealSummary(captions),
     kind,
     transactionKey: presentationFacts ? `facts:${presentationFacts.join(',')}` : entryTransactionKey ?? undefined,
     group: next.event.playerLogGroupId?.trim() || undefined,
@@ -1061,20 +1077,15 @@ async function showNextPublicReveal() {
     if (epoch === presentationEpoch) retirePublicReveal(ownerKey)
   }, duration)
 }
-// The same sentence can arrive from two events (e.g. a card added twice in one
-// resolution).  Collapse repeated lines at render time so the banner never shows the
-// identical line twice, whatever produced it.
-const publicRevealDisplayText = computed(() => {
-  const text = publicReveal.value?.text ?? ''
-  const seen = new Set<string>()
-  return text.split('\n').map(line => line.trim()).filter(line => line && !seen.has(line) && seen.add(line)).join('\n')
-})
 function publicRevealText(event: ActionEvent) {
   const factionRune = factionRuneText(event)
   if (factionRune) return factionRune
   const flip = moraleFlipResultText(event, props.game.recentEvents ?? [])
   if (flip) return flip
-  if (event.type === 'effect-result') return effectResultPresentationText(event, presentationCards(event)[0])
+  if (event.type === 'effect-result') {
+    const source = presentationCards(event)[0]
+    return compactRevealReceipt(event, source, props.game.recentEvents ?? []) ?? effectResultPresentationText(event, source)
+  }
   const override = event.effectText?.trim()
   if (override) return override
   const text = event.text.trim()
@@ -1149,14 +1160,8 @@ watch(() => props.game.recentEvents?.map(event => event.sequence).join(',') ?? '
       for (const card of presentationCards(event))
         if (!mergedLive.some(item => item.instanceId === card.instanceId)) mergedLive.push(card)
       if (mergedLive.length <= 4) {
-        // A continuation usually carries the same sentence; appending it verbatim showed
-        // the player the identical line twice inside one banner.
-        const nextText = publicRevealText(event)
-        publicReveal.value = {
-          ...liveReveal,
-          cards: mergedLive,
-          text: liveReveal.text.split('\n').includes(nextText) ? liveReveal.text : [liveReveal.text, nextText].join('\n'),
-        }
+        const captions = [...liveReveal.captions, { event, text: publicRevealText(event) }]
+        publicReveal.value = { ...liveReveal, cards: mergedLive, captions, text: publicRevealSummary(captions) }
         lastPublicRevealSequence.value = Math.max(lastPublicRevealSequence.value, event.sequence)
         continue
       }
@@ -1179,7 +1184,7 @@ watch(() => props.game.recentEvents?.map(event => event.sequence).join(',') ?? '
       if (merged.length <= 4) {
         mergeTarget.cards = merged
         if (event.sequence !== mergeTarget.sequence)
-          mergeTarget.linkedContinuationTexts.push(publicRevealText(event))
+          mergeTarget.mergedCaptions.push({ event, text: publicRevealText(event) })
         tickTail = mergeTarget
         lastPublicRevealSequence.value = Math.max(lastPublicRevealSequence.value, event.sequence)
         continue
@@ -1194,6 +1199,7 @@ watch(() => props.game.recentEvents?.map(event => event.sequence).join(',') ?? '
       cards: presentationCards(event),
       text: publicRevealText(event),
       linkedContinuationTexts: [],
+      mergedCaptions: [],
       event,
       linkedPublicContinuation: publicRevealDecision.kind === 'linked-continuation',
       reservation: cardPresentationCoordinator.reserve(event.sequence, 10),
@@ -1909,7 +1915,7 @@ function statusTexts(card: Card) {
             <Teleport :to="landscapeTeleportTarget()">
               <Transition name="public-reveal" @after-leave="finishPublicReveal">
                 <div v-if="publicReveal && !visibleBoardPromptId" :key="publicReveal.ownerKey" class="public-reveal-animation"
-                  :class="{ 'public-reveal-animation--entry-continuation': publicReveal.kind === 'entry-continuation' }"
+                  :class="{ 'public-reveal-animation--text-only': !publicReveal.cards.length }"
                   data-ui-contract="public-card-reveal-animation" :data-presentation-kind="publicReveal.kind"
                   :data-entry-transaction-key="publicReveal.transactionKey" :data-presentation-owner-key="publicReveal.ownerKey"
                   @vue:mounted="onPublicRevealMounted">
@@ -1918,7 +1924,7 @@ function statusTexts(card: Card) {
                       :class="{ horizontal: isHorizontalCardType(entry.card.cardType), 'public-reveal-card-ready': publicRevealReadyInstanceIds.has(entry.card.instanceId), 'public-reveal-card-pending': !publicRevealReadyInstanceIds.has(entry.card.instanceId) }"
                       @load="markPublicRevealCardReady(entry.ownerKey, entry.card, $event)" />
                   </div>
-                  <strong class="l12-effect-body l12-effect-body--prominent">{{ publicRevealDisplayText }}</strong>
+                  <strong class="l12-effect-body l12-effect-body--prominent">{{ publicReveal.text }}</strong>
                 </div>
               </Transition>
               <Transition name="dice-reveal">
@@ -2256,7 +2262,7 @@ function statusTexts(card: Card) {
 .session-disaster-panel{flex:none;padding:9px 10px}.session-disaster-panel h3{margin:0 0 7px}.session-disaster-strip{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.session-disaster-strip button{min-width:0;padding:2px;border:1px solid #59625f;background:#070a0b;color:#d9ddd8;cursor:pointer}.session-disaster-strip button.hidden{border-color:#343b39;cursor:default}.session-disaster-strip button.inactive img,.session-disaster-strip button.inactive .l12-card-image{filter:grayscale(.85) brightness(.45)}.session-disaster-strip img,.session-disaster-strip .l12-card-image{display:block;width:100%;height:auto;aspect-ratio:8/5}.session-disaster-strip span{display:block;overflow:hidden;padding:2px 2px 1px;font-size:var(--l12-board-copy,13px);font-weight:900;text-overflow:ellipsis;white-space:nowrap}.session-disaster-strip button:not(.hidden):hover{border-color:#73d4c5;box-shadow:0 0 8px rgba(115,212,197,.3)}
 .board-mode-hint.promotion-price{pointer-events:none;line-height:1.45;max-width:90%;width:max-content;overflow-wrap:anywhere;text-align:center}
 .board-mode-hint{position:absolute;z-index:28;left:50%;top:50%;display:flex;align-items:center;gap:10px;padding:8px 9px 8px 16px;border:1px solid #e0b85a;background:rgba(8,10,11,.95);color:#fff3c2;box-shadow:0 7px 22px #000;transform:translate(-50%,-50%);font-size:var(--l12-board-copy,13px);font-weight:900;pointer-events:auto}.board-mode-hint button{min-width:58px;min-height:44px;padding:6px 12px;border:1px solid #747d7b;background:#171b1c;color:#f1eee4;font-size:var(--l12-board-copy,13px);font-weight:900}.board-mode-hint button:hover{border-color:#e0b85a;background:#292419}
-.public-reveal-animation{position:fixed;z-index:2147483000;left:50%;top:50%;display:grid;min-width:190px;max-width:min(760px,80vw);justify-items:center;gap:10px;transform:translate(-50%,-50%);pointer-events:none}.public-reveal-animation--entry-continuation{min-width:0}.public-reveal-cards{display:flex;max-width:100%;align-items:center;justify-content:center;gap:8px;overflow:visible}.public-reveal-cards .l12-card-image{width:118px;height:165px;filter:drop-shadow(0 10px 15px #000) drop-shadow(0 0 16px rgba(213,188,112,.38))}.public-reveal-cards .l12-card-image.horizontal{width:190px;height:auto;aspect-ratio:8/5}.public-reveal-animation strong{padding:7px 12px;border:1px solid #d5bc70;background:rgba(7,9,10,.9);box-shadow:0 7px 22px #000;color:#fff2c7;font-size:var(--l12-board-copy,13px);font-weight:900;letter-spacing:.04em;text-align:center;white-space:pre-wrap;overflow-wrap:anywhere}.public-reveal-enter-active,.public-reveal-leave-active{transition:opacity .24s ease,filter .24s ease}.public-reveal-enter-from,.public-reveal-leave-to{opacity:0;filter:blur(5px)}
+.public-reveal-animation{position:fixed;z-index:2147483000;left:50%;top:50%;display:grid;min-width:190px;max-width:min(760px,80vw);justify-items:center;gap:10px;transform:translate(-50%,-50%);pointer-events:none}.public-reveal-animation--text-only{min-width:0}.public-reveal-cards{display:flex;max-width:100%;align-items:center;justify-content:center;gap:8px;overflow:visible}.public-reveal-cards .l12-card-image{width:118px;height:165px;filter:drop-shadow(0 10px 15px #000) drop-shadow(0 0 16px rgba(213,188,112,.38))}.public-reveal-cards .l12-card-image.horizontal{width:190px;height:auto;aspect-ratio:8/5}.public-reveal-animation strong{padding:7px 12px;border:1px solid #d5bc70;background:rgba(7,9,10,.9);box-shadow:0 7px 22px #000;color:#fff2c7;font-size:var(--l12-board-copy,13px);font-weight:900;letter-spacing:.04em;text-align:center;white-space:pre-wrap;overflow-wrap:anywhere}.public-reveal-enter-active,.public-reveal-leave-active{transition:opacity .24s ease,filter .24s ease}.public-reveal-enter-from,.public-reveal-leave-to{opacity:0;filter:blur(5px)}
 .combat-presentation{position:absolute;z-index:20;left:50%;top:50%;width:760px;height:1px;transform:translate(-50%,-50%);pointer-events:none}.combat-versus{position:absolute;left:50%;top:0;display:flex;width:max-content;max-width:760px;align-items:center;gap:12px;padding:10px 18px;border:1px solid #8e7650;background:rgba(7,9,10,.95);box-shadow:0 8px 26px #000;transform:translate(-50%,-50%);font-weight:900}.combat-versus span{max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.combat-versus span.mine{color:#74d0d3}.combat-versus span.opponent{color:#e6757c}.combat-versus>b{display:flex;align-items:baseline;gap:4px;padding:4px 7px;background:#342a25;color:#fff}.combat-versus b small{color:#c8bba3;font-size:var(--l12-board-copy,13px)}.combat-versus em{color:#e5bd60;font-size:max(18px,var(--l12-board-copy,13px));font-style:normal}.combat-resolution-panel{position:absolute;left:50%;top:34px;width:390px;padding:10px 12px;border:1px solid #8e7650;background:rgba(8,11,12,.96);box-shadow:0 12px 30px #000;transform:translateX(-50%);pointer-events:auto}.combat-resolution-panel :deep(.l12-actions){gap:6px}.combat-resolution-panel :deep(.l12-actions p){margin:0;font-size:var(--l12-board-copy,13px)}.combat-resolution-panel :deep(.l12-actions button){padding:7px 9px}
 .combat-decision-info-trigger{position:absolute;top:calc(50% + 38px);left:calc(50% + 205px);z-index:22;min-height:38px;padding:4px 8px;border:1px solid #d7ad62;background:#4b331d;color:#fff;font-size:var(--l12-board-copy,13px);font-weight:900;pointer-events:auto}
 .combat-decision-info-panel{position:fixed;top:50%;left:50%;z-index:2147483600;box-sizing:border-box;width:min(390px,calc(100vw - 24px));max-height:min(70vh,450px);padding:10px;overflow-y:auto;border:1px solid #d7ad62;background:#111819;box-shadow:0 12px 30px #000;color:#fff;transform:translate(-50%,-50%);pointer-events:auto}
@@ -2296,9 +2302,16 @@ function statusTexts(card: Card) {
    not the effective one. */
 .public-reveal-animation{z-index:903}.dice-reveal-animation{z-index:904}.board-target-controls{z-index:3000}.card-inspector-floating{z-index:3100!important}
 @media (max-width:900px) and (max-height:400px) and (orientation:landscape){.public-reveal-animation{top:calc((100dvh - 64px)/2);width:min(560px,calc(100vw - 180px));min-width:0;max-width:none;grid-template-columns:80px minmax(0,1fr);align-items:center;justify-items:stretch;gap:8px}.public-reveal-cards .l12-card-image{width:80px;height:112px}.public-reveal-cards .l12-card-image.horizontal{width:80px;height:auto}.public-reveal-animation strong{max-height:calc(100dvh - 88px);overflow-y:auto}}
-@media (max-width:900px) and (max-height:400px) and (orientation:landscape){.public-reveal-animation--entry-continuation{width:min(420px,calc(100vw - 180px));grid-template-columns:minmax(0,1fr)}}
+@media (max-width:900px) and (max-height:400px) and (orientation:landscape){.public-reveal-animation--text-only{width:min(420px,calc(100vw - 180px));grid-template-columns:minmax(0,1fr)}}
 @media (max-width:430px) and (min-height:700px) and (orientation:portrait){:global(html[data-l12-rotated=true] .public-reveal-animation){top:calc((100dvw - 64px)/2);width:min(560px,calc(100dvh - 180px));min-width:0;max-width:none;grid-template-columns:80px minmax(0,1fr);align-items:center;justify-items:stretch;gap:8px}:global(html[data-l12-rotated=true] .public-reveal-cards .l12-card-image){width:80px;height:112px}:global(html[data-l12-rotated=true] .public-reveal-cards .l12-card-image.horizontal){width:80px;height:auto}:global(html[data-l12-rotated=true] .public-reveal-animation strong){max-height:calc(100dvw - 88px);overflow-y:auto}}
-@media (max-width:430px) and (min-height:700px) and (orientation:portrait){:global(html[data-l12-rotated=true] .public-reveal-animation--entry-continuation){width:min(420px,calc(100dvh - 180px));grid-template-columns:minmax(0,1fr)}}
+@media (max-width:430px) and (min-height:700px) and (orientation:portrait){:global(html[data-l12-rotated=true] .public-reveal-animation--text-only){width:min(420px,calc(100dvh - 180px));grid-template-columns:minmax(0,1fr)}}
+/* The mobile overlay lives in the rotated viewport. Keep the entire caption between both control rails. */
+:global(html[data-l12-mobile=true] .public-reveal-animation){
+  --reveal-start:var(--l12-mobile-left-rail-w,78px);
+  --reveal-end:var(--l12-mobile-dock-width,112px);
+  left:calc((var(--l12-viewport-width,100vw) + var(--reveal-start) - var(--reveal-end)) / 2);
+  max-width:calc(var(--l12-viewport-width,100vw) - var(--reveal-start) - var(--reveal-end) - 16px);
+}
 .battle-title{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}.battle-title b,.battle-title i{padding:3px 6px;border:1px solid #82663a;border-radius:3px;background:#261b0c;color:#f2d27a;font-size:var(--l12-board-copy,13px);font-style:normal;font-weight:900}.battle-title i{border-color:#75509a;background:#1b1028;color:#dfbdff}
 /* A dropped socket must read as "nothing will happen", not as a live board. The
    veil is a sibling overlay on purpose: a filter or opacity on .stage-layout

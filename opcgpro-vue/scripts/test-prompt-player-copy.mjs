@@ -66,6 +66,33 @@ for (const kind of ['response', 'discard-cost', 'target', 'slot', 'card', 'optio
   item.presentation.situation = JSON.parse(before).presentation.situation
   equal(JSON.stringify(item), before)
 }
+const response = prompt({kind: 'response', playerIndex: 0, validChoices: ['pass'], data: {},
+  presentation: {situation: '对手使用〈攻城投石车〉。', instruction: '请选择1张可响应的卡牌，或选择“不响应”。'} })
+equal(copy.promptInstructionCopy(response), '')
+equal(copy.promptInstructionCopy({ ...response, validChoices: ['x', 'pass'] }), response.presentation.instruction)
+equal(copy.promptInstructionCopy({ ...response, kind: 'option' }), response.presentation.instruction)
+equal(copy.promptInstructionCopy({ ...response, presentation: { instruction: '已支付费用不返还。' } }), '已支付费用不返还。')
+
+for (const depth of [4, 5, 6]) {
+  const stack = Array.from({length:depth}, (_, i) => ({
+    controller: i === depth - 1 ? 1 : 0, sourceName: i === 0 ? '全军出击' : '绝对防御',
+    stackItemId: 'layer-' + i, trigger: i === 0 ? 'play' : 'response-negate',
+    text: '无效堆叠中的效果', targets: ['layer-0'], publicTargetLabels: ['你的〈全军出击〉效果：冲锋'],
+  }))
+  const layers = stack.map(s => (s.controller ? '对手' : '你') + '使用〈' + s.sourceName
+    + '〉\n时点：对方 进攻或发动效果时，弃置1张手牌\n效果：无效该效果')
+  const p = { ...response, presentation: { ...response.presentation, situation: layers.map(l => l + '\n是否响应？').join('\n\n') } }
+  const copy1 = copy.responseLayerCopy(p, stack)
+  equal(copy1.layers, layers)
+  equal(copy1.headline, '第' + depth + '层 · 对手〈绝对防御〉 · 费用：弃置1张手牌\n尝试无效你的〈全军出击〉的效果（第1层）')
+  equal(copy.responseLayerCopy({ ...p, data:{responsePaidCostSummary:'弃置1张手牌'} }, stack).headline.includes('已支付：弃置1张手牌'), true)
+  equal(copy.responseLayerCopy(p, stack.slice(1)), undefined)
+  equal(copy.responseLayerCopy({ ...p, kind: 'response-target' }, stack), undefined)
+  stack.at(-1).publicTargetLabels = []
+  equal(copy.responseLayerCopy(p, stack).headline, '第' + depth + '层 · ' + layers.at(-1))
+  stack.at(-1).sourceName = '旧的来源'
+  equal(copy.responseLayerCopy(p, stack), undefined)
+}
 const stackedResponse = prompt({ kind: 'response', data: {}, presentation: {
   situation: '对手使用〈天诛〉。\n已选目标：我方前排左格〈陵墓守卫〉。\n是否响应？\n\n你使用〈守护〉。\n是否响应？',
 } })
