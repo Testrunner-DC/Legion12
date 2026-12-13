@@ -22,13 +22,13 @@ public sealed partial class L12WebSocketServer
         app.MapGet("/api/admin/alternate-art-products", (HttpRequest request, bool? includeInactive) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminContentRead, out _, out var failure)) return failure;
-            return Results.Ok(_platform.AlternateArtProducts(includeInactive == true));
-        });
+            return Results.Ok(AdminData(request).AlternateArtProducts(includeInactive == true));
+        }).WithMetadata(AllowSample);
         app.MapGet("/api/admin/alternate-art-rarities", (HttpRequest request, bool? includeInactive) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminContentRead, out _, out var failure)) return failure;
-            return Results.Ok(_platform.AlternateArtRarities(includeInactive == true));
-        });
+            return Results.Ok(AdminData(request).AlternateArtRarities(includeInactive == true));
+        }).WithMetadata(AllowSample);
         app.MapPut("/api/admin/alternate-art-rarities", (HttpRequest request, L12AlternateArtRarityDraft draft) =>
         {
             const L12Permission permission = L12Permission.AdminContentDraft;
@@ -62,22 +62,22 @@ public sealed partial class L12WebSocketServer
         app.MapGet("/api/admin/alternate-arts", (HttpRequest request, bool? includeInactive) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminContentRead, out _, out var failure)) return failure;
-            return Results.Ok(_platform.AdminAlternateArts(includeInactive == true));
-        });
+            return Results.Ok(AdminData(request).AdminAlternateArts(includeInactive == true));
+        }).WithMetadata(AllowSample);
         app.MapGet("/api/admin/alternate-arts/search", (HttpRequest request, string? name, string? artCode,
             string? baseCard, int? page, int? pageSize, bool? includeInactive) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminContentRead, out _, out var failure)) return failure;
-            return Results.Ok(_platform.SearchAlternateArts(name, artCode, baseCard, page ?? 1, pageSize ?? 20,
+            return Results.Ok(AdminData(request).SearchAlternateArts(name, artCode, baseCard, page ?? 1, pageSize ?? 20,
                 includeInactive != false));
-        });
+        }).WithMetadata(AllowSample);
         app.MapGet("/api/admin/gallery/regular-cards/search", (HttpRequest request, string? name,
             string? cardCode, string? productId, int? page, int? pageSize) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminContentRead, out _, out var failure)) return failure;
-            return Results.Ok(_platform.SearchRegularGalleryCards(name, cardCode, productId,
+            return Results.Ok(AdminData(request).SearchRegularGalleryCards(name, cardCode, productId,
                 page ?? 1, pageSize ?? 20));
-        });
+        }).WithMetadata(AllowSample);
         app.MapPut("/api/admin/gallery/regular-cards/metadata",
             (HttpRequest request, L12RegularGalleryCardMetadataDraft draft) =>
         {
@@ -127,15 +127,15 @@ public sealed partial class L12WebSocketServer
         app.MapGet("/api/admin/alternate-art-grants", (HttpRequest request, string? username) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminContentRead, out _, out var failure)) return failure;
-            return Results.Ok(_platform.AlternateArtGrants(username));
-        });
+            return Results.Ok(AdminData(request).AlternateArtGrants(username));
+        }).WithMetadata(AllowSample);
         app.MapGet("/api/admin/alternate-art-grants/search", (HttpRequest request, string? query,
             string? sourceKind, string? state, int? page, int? pageSize) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminContentRead, out _, out var failure)) return failure;
             try
             {
-                return Results.Ok(_platform.SearchAlternateArtGrants(query, sourceKind, state,
+                return Results.Ok(AdminData(request).SearchAlternateArtGrants(query, sourceKind, state,
                     page ?? 1, pageSize ?? 20));
             }
             catch (ArgumentException error)
@@ -143,7 +143,7 @@ public sealed partial class L12WebSocketServer
                 return ApiError(request, "alternate_art_grant_search_invalid", error.Message,
                     StatusCodes.Status400BadRequest);
             }
-        });
+        }).WithMetadata(AllowSample);
         app.MapPost("/api/admin/alternate-art-grants", (HttpRequest request, L12AlternateArtGrantDraft draft) =>
         {
             const L12Permission permission = L12Permission.AdminContentDraft;
@@ -167,8 +167,8 @@ public sealed partial class L12WebSocketServer
         app.MapGet("/api/admin/alternate-art-award-rules", (HttpRequest request) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminContentRead, out _, out var failure)) return failure;
-            return Results.Ok(_platform.AlternateArtAwardRules());
-        });
+            return Results.Ok(AdminData(request).AlternateArtAwardRules());
+        }).WithMetadata(AllowSample);
         app.MapPut("/api/admin/alternate-art-award-rules", (HttpRequest request, L12AlternateArtAwardRuleDraft draft) =>
         {
             const L12Permission permission = L12Permission.AdminContentDraft;

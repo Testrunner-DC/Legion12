@@ -91,6 +91,7 @@ const props = withDefaults(defineProps<{
 }>(), { readOnly: false, revealBothHands: false, refereeLiveView: false, spectatorLiveView: false, replayFocusCard: null, replayPlaybackSpeed: null, gmPlacement: null, gmPanelOpen: false })
 const emit = defineEmits<{ gmPlacementResolved: []; settings: []; replayPresentationChange: [busy: boolean]; presentationChange: [busy: boolean] }>()
 const logFirstPlayer = computed(() => props.replayPlaybackSpeed == null ? props.game.firstPlayer : props.replayFirstPlayer)
+const pendingCombatId = computed(() => props.game.phase === 'Defense' ? props.game.pendingDefense?.combatId : undefined)
 const neutralLogView = computed(() => props.spectatorLiveView || props.refereeLiveView
   || props.revealBothHands || (!props.readOnly && l12State.gmEnabled))
 // Preserve the desktop hierarchy while allowing the whole board to become
@@ -2051,7 +2052,7 @@ function statusTexts(card: Card) {
           </section></BattleDockPortal>
           <BattleStackBar v-if="!mobileLandscapeViewport" :stack="game.effectStack ?? []" :names="game.players.map(player => player.name)" :you="game.you" />
           <section class="grand-panel log-panel record-log"><h3>对局记录</h3>
-            <BattleEventLog :first-player="logFirstPlayer" :events="game.recentEvents ?? []" :you="game.you" :names="game.players.map(player => player.name)" :neutral-view="neutralLogView" @focus="focusCard = $event" />
+            <BattleEventLog :first-player="logFirstPlayer" :pending-combat-id="pendingCombatId" :events="game.recentEvents ?? []" :you="game.you" :names="game.players.map(player => player.name)" :neutral-view="neutralLogView" @focus="focusCard = $event" />
           </section>
           <BattleDockPortal lane="primary"><OperationDeadlineNotice v-if="!combat && !readOnly" :ranked-clock="l12State.rankedClock" :player-index="viewMe.playerIndex" :phase="game.phase" /><section v-if="!combat && !readOnly" class="grand-panel action-panel" :class="{ 'mobile-context-actions': mobileLandscapeViewport }"><h3>操作</h3><GameActions :game="game" :me="me" :mode="mode" :selected-id="selectedId"
             :mulligan-count="mulliganIds.length" :defense-ids="defenseIds" :defense-target-type="defenseTargetType"
@@ -2061,7 +2062,7 @@ function statusTexts(card: Card) {
       <Teleport :to="landscapeTeleportTarget()">
         <section v-if="mobileLandscapeViewport && mobileRecordOpen" class="mobile-record-overlay mobile-safe-overlay" role="dialog" aria-modal="true" aria-label="对局记录">
           <header><h2>对局记录</h2><div class="mobile-record-actions"><button type="button" @click="mobileRecordOpen = false; mobileRecordMinimized = true">最小化</button><button type="button" @click="mobileRecordOpen = false; mobileRecordMinimized = false">关闭</button></div></header>
-          <BattleEventLog :first-player="logFirstPlayer" :events="game.recentEvents ?? []" :you="game.you" :names="game.players.map(player => player.name)" :neutral-view="neutralLogView" @focus="focusCard = $event" />
+          <BattleEventLog :first-player="logFirstPlayer" :pending-combat-id="pendingCombatId" :events="game.recentEvents ?? []" :you="game.you" :names="game.players.map(player => player.name)" :neutral-view="neutralLogView" @focus="focusCard = $event" />
         </section>
       </Teleport>
       <BattleDockPortal lane="context"><button v-if="mobileLandscapeViewport && mobileRecordMinimized" class="mobile-record-restore" type="button" @click="mobileRecordOpen = true; mobileRecordMinimized = false">恢复对局记录</button></BattleDockPortal>

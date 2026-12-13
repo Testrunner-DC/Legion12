@@ -1,5 +1,6 @@
+import { watch } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
-import { authState, canAccessAdmin, platformState, refreshCurrentAccount } from '@/l12/platform'
+import { authState, canAccessAdmin, clearAdminSample, platformState, refreshCurrentAccount } from '@/l12/platform'
 import {
   beginRouteNavigation,
   finishRouteNavigation,
@@ -79,6 +80,13 @@ router.onError((error, to) => {
 
 router.afterEach(to => { finishRouteNavigation(to.fullPath) })
 
+// The app remounts the shell on each path change. Keep the selection through
+// admin navigation and replay only. A cancelled navigation must not switch data.
+watch([() => platformState.token, () => platformState.account?.id, () => platformState.account?.permissionVersion],
+  clearAdminSample, { flush: 'sync' })
+router.afterEach((to, _from, failure) => {
+  if (!failure && to.meta.requiresAdmin !== true) clearAdminSample()
+})
 router.beforeEach(async to => {
   beginRouteNavigation(to.fullPath)
   if (to.name === 'admin' && typeof to.query.section === 'string') {

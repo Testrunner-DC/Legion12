@@ -234,6 +234,24 @@ html[data-l12-mobile=true][data-l12-viewport] .prompt-choice-panel :is(.prompt-c
   display: none;
 }
 html[data-l12-mobile=true][data-l12-viewport] .prompt-choice-panel .prompt-card-strip { padding-block: 2px !important; }
+/* The card panel's compact padding otherwise wins over the native scroll
+   gutters. Reserve the arrow lanes only while the row actually overflows. */
+html[data-l12-mobile=true][data-l12-viewport] .prompt-choice-panel .prompt-choices.prompt-card-strip {
+  --l12-scroll-edge-clearance: 6px;
+}
+html[data-l12-mobile=true][data-l12-viewport] .prompt-choice-panel .prompt-choices.prompt-card-strip[data-l12-native-scroll-arrows=true] {
+  padding-inline: var(--l12-scroll-gutter-start) var(--l12-scroll-gutter-end) !important;
+  scroll-padding-inline: var(--l12-scroll-gutter-start) var(--l12-scroll-gutter-end);
+  /* Keep moving cards outside the two arrow lanes, including while paging. */
+  clip-path: inset(0 calc(var(--l12-scroll-gutter-end) - 3px) 0 calc(var(--l12-scroll-gutter-start) - 3px));
+}
+/* Let the existing strip gesture own drags that start on a card image. */
+.prompt-choice-panel .prompt-choices.prompt-card-strip[data-l12-native-scroll-arrows=true] .prompt-card-candidate img {
+  -webkit-user-drag: none;
+}
+.prompt-choice-panel .l12-horizontal-scroll-arrows:has(+ .prompt-choices.prompt-card-strip) > button:disabled {
+  pointer-events: none;
+}
 html[data-l12-mobile=true][data-l12-viewport] .prompt-choice-panel .prompt-action-footer {
   flex: 0 0 auto;
   justify-content: space-between;

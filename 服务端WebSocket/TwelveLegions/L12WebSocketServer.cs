@@ -163,6 +163,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             context.Items[L12CorrelationIds.ContextItemName] = correlationId;
             var originalPath = context.Request.Path.Value ?? string.Empty;
             context.Items[L12CorrelationIds.OriginalPathItemName] = originalPath;
+            ResolveSampleRoute(context);
             if (context.Request.Path.StartsWithSegments("/api/admin/v1", out var remaining))
                 context.Request.Path = "/api/admin" + remaining;
             context.Response.Headers[L12CorrelationIds.HeaderName] = correlationId;
@@ -248,6 +249,8 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             await next();
         });
         _app.UseRouting();
+        _app.Use(InvokeSampleAsync);
+        MapAdminSamples(_app);
         MapDeploymentDrainEndpoints();
         MapDisasterAnalyticsEndpoints();
         _app.MapGet("/health", () =>
@@ -373,7 +376,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             request.HttpContext.Response.Headers.CacheControl = "no-store";
             try
             {
-                var page = await _recorder.ListAdminMatchesAsync(AdminMatchQuery(request));
+                var page = await AdminRecorder(request).ListAdminMatchesAsync(AdminMatchQuery(request));
                 _platform.RecordAdminRead(authenticated.Account, permission, "match", "read-list", "matches",
                     AuditContext(request, permission), request.HttpContext.RequestAborted);
                 return Results.Ok(page);
@@ -382,7 +385,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             {
                 return ApiError(request, "invalid_match_query", error.Message, StatusCodes.Status400BadRequest);
             }
-        });
+        }).WithMetadata(AllowSample);
         _app.MapGet("/api/admin/matches/{matchId}", async (HttpRequest request, string matchId) =>
         {
             const L12Permission permission = L12Permission.AdminMatchesRead;
@@ -392,7 +395,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 StringComparison.OrdinalIgnoreCase);
             try
             {
-                if (includeReplay && await _recorder.IsPlayerReplayPayloadExpiredAsync(matchId,
+                if (includeReplay && await AdminRecorder(request).IsPlayerReplayPayloadExpiredAsync(matchId,
                         request.HttpContext.RequestAborted))
                 {
                     _platform.RecordAdminRead(authenticated.Account, permission, "match",
@@ -401,9 +404,9 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                         "该休闲／好友房录像已按保留规则清理；对局摘要与结算结果仍保留。",
                         StatusCodes.Status410Gone);
                 }
-                var match = await _recorder.GetAdminMatchAsync(matchId, includeReplay,
+                var match = await AdminRecorder(request).GetAdminMatchAsync(matchId, includeReplay,
                     request.HttpContext.RequestAborted);
-                var expired = match is null && await _recorder.IsSandboxReplayExpiredAsync(matchId,
+                var expired = match is null && await AdminRecorder(request).IsSandboxReplayExpiredAsync(matchId,
                     request.HttpContext.RequestAborted);
                 var replayPayloadExpired = includeReplay && match is not null
                     && match.Summary.CommandCount == 0
@@ -439,7 +442,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                     $"回放超过在线读取上限（最多 {error.MaximumCommands} 条命令或 {error.MaximumBytes / 1024 / 1024} MiB），已在反序列化前拒绝以保护服务。",
                     StatusCodes.Status413PayloadTooLarge);
             }
-        });
+        }).WithMetadata(AllowSample);
         _app.MapGet("/api/admin/matches/{matchId}/replay", async (HttpRequest request,
             string matchId, int? limit) =>
         {
@@ -448,7 +451,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             request.HttpContext.Response.Headers.CacheControl = "no-store";
             try
             {
-                if (await _recorder.IsPlayerReplayPayloadExpiredAsync(matchId,
+                if (await AdminRecorder(request).IsPlayerReplayPayloadExpiredAsync(matchId,
                         request.HttpContext.RequestAborted))
                 {
                     _platform.RecordAdminRead(authenticated.Account, permission, "match",
@@ -457,9 +460,9 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                         "该休闲／好友房录像已按保留规则清理；对局摘要与结算结果仍保留。",
                         StatusCodes.Status410Gone);
                 }
-                var page = await _recorder.GetAdminReplayPageAsync(matchId, QueryValue(request, "cursor"),
+                var page = await AdminRecorder(request).GetAdminReplayPageAsync(matchId, QueryValue(request, "cursor"),
                     limit ?? 50, request.HttpContext.RequestAborted);
-                var expired = page is null && await _recorder.IsSandboxReplayExpiredAsync(matchId,
+                var expired = page is null && await AdminRecorder(request).IsSandboxReplayExpiredAsync(matchId,
                     request.HttpContext.RequestAborted);
                 var replayPayloadExpired = page is { TotalCommands: 0 };
                 _platform.RecordAdminRead(authenticated.Account, permission, "match",
@@ -496,7 +499,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                     $"单条回放状态超过分页上限（{error.MaximumBytes / 1024 / 1024} MiB），已在 JSON 反序列化前拒绝。",
                     StatusCodes.Status413PayloadTooLarge);
             }
-        });
+        }).WithMetadata(AllowSample);
         _app.MapGet("/api/admin/players/{accountId}/matches", async (HttpRequest request, string accountId) =>
         {
             const L12Permission permission = L12Permission.AdminMatchesRead;
@@ -504,7 +507,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             request.HttpContext.Response.Headers.CacheControl = "no-store";
             try
             {
-                var page = await _recorder.ListAdminMatchesForAccountAsync(accountId, AdminMatchQuery(request));
+                var page = await AdminRecorder(request).ListAdminMatchesForAccountAsync(accountId, AdminMatchQuery(request));
                 _platform.RecordAdminRead(authenticated.Account, permission, "match", "read-player-matches",
                     accountId, AuditContext(request, permission), request.HttpContext.RequestAborted);
                 return Results.Ok(page);
@@ -513,7 +516,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             {
                 return ApiError(request, "invalid_match_query", error.Message, StatusCodes.Status400BadRequest);
             }
-        });
+        }).WithMetadata(AllowSample);
         _app.MapGet("/api/admin/analytics/cards", async (HttpRequest request) =>
         {
             const L12Permission permission = L12Permission.AdminAnalyticsRead;
@@ -524,7 +527,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 request.HttpContext.RequestAborted, _app.Lifetime.ApplicationStopping);
             try
             {
-                var page = await _recorder.ListCardAnalyticsAsync(CardAnalyticsQuery(request),
+                var page = await AdminRecorder(request).ListCardAnalyticsAsync(CardAnalyticsQuery(request),
                     cancellation.Token, timing);
                 _platform.RecordAdminRead(authenticated.Account, permission, "analytics", "read-card-list",
                     "cards", AuditContext(request, permission), cancellation.Token);
@@ -547,7 +550,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             }
             finally { request.HttpContext.Response.Headers["Server-Timing"] = timing.ToServerTiming(); }
-        });
+        }).WithMetadata(AllowSample);
         _app.MapGet("/api/admin/analytics/cards/{cardId}", async (HttpRequest request, string cardId) =>
         {
             const L12Permission permission = L12Permission.AdminAnalyticsRead;
@@ -560,7 +563,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             {
                 var includeRecentMatches = L12Authorization.HasPermission(authenticated.Account,
                     L12Permission.AdminMatchesRead);
-                var detail = await _recorder.GetCardAnalyticsAsync(cardId, CardAnalyticsQuery(request),
+                var detail = await AdminRecorder(request).GetCardAnalyticsAsync(cardId, CardAnalyticsQuery(request),
                     includeRecentMatches, cancellation.Token, timing);
                 _platform.RecordAdminRead(authenticated.Account, permission, "analytics", "read-card-detail",
                     cardId, AuditContext(request, permission), cancellation.Token);
@@ -586,7 +589,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             }
             finally { request.HttpContext.Response.Headers["Server-Timing"] = timing.ToServerTiming(); }
-        });
+        }).WithMetadata(AllowSample);
         _app.MapGet("/api/admin/analytics/masters", async (HttpRequest request) =>
         {
             const L12Permission permission = L12Permission.AdminAnalyticsRead;
@@ -607,16 +610,16 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 {
                     object projection = view switch
                     {
-                        "previous" => await _recorder.ReadPreviousEnvironmentAsync(query, cancellation.Token, timing),
-                        "study" => await _recorder.ReadMasterStudyAsync(query, QueryValue(request, "focusCard"),
-                            QueryValue(request, "companion"), _platform, cancellation.Token, timing),
+                        "previous" => await AdminRecorder(request).ReadPreviousEnvironmentAsync(query, cancellation.Token, timing),
+                        "study" => await AdminRecorder(request).ReadMasterStudyAsync(query, QueryValue(request, "focusCard"),
+                            QueryValue(request, "companion"), AdminData(request), cancellation.Token, timing),
                         _ => throw new ArgumentException("未知主宰分析视图"),
                     };
                     _platform.RecordAdminRead(authenticated.Account, permission, "analytics", "read-master-" + view,
                         query.MasterId ?? "masters", AuditContext(request, permission), request.HttpContext.RequestAborted);
                     return Results.Ok(projection);
                 }
-                var report = await _recorder.ReadMasterAnalyticsAsync(query, cancellation.Token, timing);
+                var report = await AdminRecorder(request).ReadMasterAnalyticsAsync(query, cancellation.Token, timing);
                 if (!L12Authorization.HasPermission(authenticated.Account, L12Permission.AdminMatchesRead)
                     && report.Disasters is { } disasters)
                 {
@@ -650,7 +653,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
             { return Results.StatusCode(StatusCodes.Status503ServiceUnavailable); }
             finally { request.HttpContext.Response.Headers["Server-Timing"] = timing.ToServerTiming(); }
-        });
+        }).WithMetadata(AllowSample);
         _app.MapGet("/api/admin/analytics/global", async (HttpRequest request) =>
         {
             const L12Permission permission = L12Permission.AdminAnalyticsRead;
@@ -661,7 +664,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 var today = DateOnly.FromDateTime(DateTime.UtcNow);
                 var from = QueryGlobalAnalyticsDate(request, "fromDate", "fromUtc", "from") ?? today.AddDays(-29);
                 var to = QueryGlobalAnalyticsDate(request, "toDate", "toUtc", "to") ?? today;
-                var report = await _recorder.ReadGlobalAnalyticsAsync(from, to, _platform.Accounts(),
+                var report = await AdminRecorder(request).ReadGlobalAnalyticsAsync(from, to, AdminData(request).Accounts(),
                     request.HttpContext.RequestAborted);
                 _platform.RecordAdminRead(authenticated.Account, permission, "analytics", "read-global-report",
                     $"{from:yyyy-MM-dd}:{to:yyyy-MM-dd}", AuditContext(request, permission), request.HttpContext.RequestAborted);
@@ -671,7 +674,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             {
                 return ApiError(request, "invalid_analytics_query", error.Message, StatusCodes.Status400BadRequest);
             }
-        });
+        }).WithMetadata(AllowSample);
         _app.MapGet("/api/rankings", async (HttpRequest request, string? faction, string? range) =>
         {
             var account = _platform.Authenticate(request.Headers.Authorization);
@@ -754,8 +757,8 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         {
             if (!TryAuthorize(request, L12Permission.AdminOperationsRead, out var authenticated, out var failure))
                 return failure;
-            return Results.Ok(_platform.SeasonCatalog(authenticated.Account, _seasonActivationUtcNow()));
-        });
+            return Results.Ok(AdminData(request).SeasonCatalog(authenticated.Account, _seasonActivationUtcNow()));
+        }).WithMetadata(AllowSample);
         _app.MapGet("/api/admin/seasons/archives", (HttpRequest request) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminOperationsRead, out var authenticated, out var failure))
@@ -1999,20 +2002,20 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         {
             if (!TryAuthorize(request, L12Permission.TournamentsRead, out var authenticated, out var failure))
                 return failure;
-            var result = _platform.Tournaments(authenticated.Account, status, search, mine ?? false, finishId);
+            var result = AdminData(request).Tournaments(authenticated.Account, status, search, mine ?? false, finishId);
             request.HttpContext.Response.Headers.ETag = $"\"{result.PlatformVersion}\"";
             return Results.Ok(result);
-        });
+        }).WithMetadata(AllowSample);
         _app.MapGet("/api/tournaments/summaries", (HttpRequest request, string? section, string? format,
             string? search, int? page, int? pageSize, DateTimeOffset? startFrom, DateTimeOffset? startTo) =>
         {
             if (!TryAuthorize(request, L12Permission.TournamentsRead, out var authenticated, out var failure))
                 return failure;
-            var result = _platform.TournamentSummaries(authenticated.Account, section, format, search,
+            var result = AdminData(request).TournamentSummaries(authenticated.Account, section, format, search,
                 page ?? 1, pageSize ?? 24, startFrom, startTo);
             request.HttpContext.Response.Headers.ETag = $"\"{result.PlatformVersion}\"";
             return Results.Ok(result);
-        });
+        }).WithMetadata(AllowSample);
         _app.MapGet("/api/tournaments/participation-report", (HttpRequest request, int? offsetDays) =>
         {
             if (!TryAuthorize(request, L12Permission.TournamentsManage, out var authenticated, out var failure))
@@ -2032,22 +2035,22 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         {
             if (!TryAuthorize(request, L12Permission.TournamentsRead, out var authenticated, out var failure))
                 return failure;
-            var result = _platform.TournamentByCode(authenticated.Account, code);
+            var result = AdminData(request).TournamentByCode(authenticated.Account, code);
             if (result is null) return ApiError(request, "tournament_not_found", "赛事不存在",
                 StatusCodes.Status404NotFound);
             request.HttpContext.Response.Headers.ETag = $"\"{result.Version}\"";
             return Results.Ok(result);
-        });
+        }).WithMetadata(AllowSample);
         _app.MapGet("/api/tournaments/{id}", (HttpRequest request, string id) =>
         {
             if (!TryAuthorize(request, L12Permission.TournamentsRead, out var authenticated, out var failure))
                 return failure;
-            var result = _platform.Tournament(authenticated.Account, id);
+            var result = AdminData(request).Tournament(authenticated.Account, id);
             if (result is null) return ApiError(request, "tournament_not_found", "赛事不存在",
                 StatusCodes.Status404NotFound);
             request.HttpContext.Response.Headers.ETag = $"\"{result.Version}\"";
             return Results.Ok(result);
-        });
+        }).WithMetadata(AllowSample);
         _app.MapGet("/api/tournaments/{id}/start-check", (HttpRequest request, string id) =>
         {
             if (!TryAuthenticate(request, L12Permission.TournamentsManage, out var authenticated, out var failure))
@@ -2230,14 +2233,14 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         _app.MapGet("/api/admin/tournament-eligibility", (HttpRequest request) =>
         {
             if (!TryAuthenticate(request, L12Permission.TournamentsManage, out _, out var denied)) return denied;
-            return Results.Ok(_platform.PendingTournamentEligibility());
-        });
+            return Results.Ok(AdminData(request).PendingTournamentEligibility());
+        }).WithMetadata(AllowSample);
         _app.MapGet("/api/admin/tournament-eligibility/{accountId}", (HttpRequest request, string accountId) =>
         {
             if (!TryAuthenticate(request, L12Permission.TournamentsManage, out _, out var denied)) return denied;
-            try { return Results.Ok(_platform.ReadTournamentEligibility(accountId)); }
+            try { return Results.Ok(AdminData(request).ReadTournamentEligibility(accountId)); }
             catch (KeyNotFoundException error) { return ApiError(request, "account_not_found", error.Message, StatusCodes.Status404NotFound); }
-        });
+        }).WithMetadata(AllowSample);
         _app.MapPost("/api/admin/tournament-eligibility/{accountId}/review", (HttpRequest request,
             string accountId, L12TournamentEligibilityReviewPayload body) =>
         {
@@ -2843,17 +2846,17 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         _app.MapGet("/api/admin/accounts", (HttpRequest request) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminAccountsRead, out _, out var failure)) return failure;
-            return Results.Ok(_platform.Accounts());
-        });
+            return Results.Ok(AdminData(request).Accounts());
+        }).WithMetadata(AllowSample);
         _app.MapGet("/api/admin/accounts/query", (HttpRequest request, int? page, int? pageSize,
             string? search, bool? deleted) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminAccountsRead, out _, out var failure)) return failure;
-            try { return Results.Ok(_platform.QueryAccounts(page ?? 1, pageSize ?? 10, search,
+            try { return Results.Ok(AdminData(request).QueryAccounts(page ?? 1, pageSize ?? 10, search,
                 deleted ?? false, request.HttpContext.RequestAborted)); }
             catch (ArgumentException)
             { return ApiError(request, "account_query_invalid", "账号搜索最多200个字符", StatusCodes.Status400BadRequest); }
-        });
+        }).WithMetadata(AllowSample);
         _app.MapGet("/api/admin/accounts/{accountId}/tournament-reputation", (HttpRequest request,
             string accountId, int? page, int? pageSize, long? expectedRevision) =>
         {
@@ -2866,11 +2869,11 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         _app.MapGet("/api/admin/accounts/{accountId}", (HttpRequest request, string accountId) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminAccountsRead, out _, out var failure)) return failure;
-            var account = _platform.Account(accountId);
+            var account = AdminData(request).Account(accountId);
             return account is null
                 ? ApiError(request, "account_not_found", "账号不存在", StatusCodes.Status404NotFound)
                 : Results.Ok(account);
-        });
+        }).WithMetadata(AllowSample);
         _app.MapPost("/api/admin/accounts/{accountId}/tournament-reputation/{eventId}/revoke/preview",
             (HttpRequest request, string accountId, string eventId, TournamentReputationRevokeRequest body) =>
                 RevokeTournamentReputationResponse(request, accountId, eventId, body, preview: true));
@@ -2880,19 +2883,19 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         _app.MapGet("/api/admin/username-change-requests", (HttpRequest request, string? status) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminAccountsRead, out _, out var failure)) return failure;
-            return Results.Ok(_platform.UsernameChangeRequests(status));
-        });
+            return Results.Ok(AdminData(request).UsernameChangeRequests(status));
+        }).WithMetadata(AllowSample);
         _app.MapPost("/api/admin/username-change-requests/{id}/review", (HttpRequest request, string id,
             UsernameChangeReviewRequest body) =>
         {
             const L12Permission permission = L12Permission.AdminAccountStatusWrite;
             if (!TryAuthorize(request, permission, out var authenticated, out var failure)) return failure;
-            try { return Results.Ok(_platform.ReviewUsernameChangeRequest(authenticated.Account, id, body.Approve,
+            try { return Results.Ok(AdminData(request).ReviewUsernameChangeRequest(authenticated.Account, id, body.Approve,
                 body.Note, RequestAuditContext(request, permission))); }
             catch (KeyNotFoundException error) { return ApiError(request, "username_change_request_missing", error.Message, StatusCodes.Status404NotFound); }
             catch (InvalidOperationException error) { return ApiError(request, "username_change_request_conflict", error.Message, StatusCodes.Status409Conflict); }
             catch (ArgumentException error) { return ApiError(request, "username_change_request_invalid", error.Message, StatusCodes.Status400BadRequest); }
-        });
+        }).WithMetadata(AllowSample);
         _app.MapPut("/api/admin/accounts/{id}/role", (HttpRequest request, string id, RoleRequest body) =>
         {
             const L12Permission permission = L12Permission.AdminAccountRolesWrite;
@@ -3252,7 +3255,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             {
                 Capture(L12WorkbenchStage.Bugs, "bugs", "bug", "Bug 闭环", "/admin/users/bugs", pending, () =>
                 {
-                    var openBugs = _platform.OpenBugCount();
+                    var openBugs = AdminData(request).OpenBugCount();
                     pending.Add(new("bugs", "bug", "Bug 闭环", openBugs == 0 ? "当前没有待处理 Bug" :
                         $"{openBugs} 条需要确认、处理或验证", "/admin/users/bugs",
                         openBugs == 0 ? "ok" : "attention", openBugs));
@@ -3262,13 +3265,13 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             {
                 Capture(L12WorkbenchStage.Renames, "renames", "account", "改名审核", "/admin/users/renames", pending, () =>
                 {
-                    var renameCount = _platform.UsernameChangeRequests("pending").Count;
+                    var renameCount = AdminData(request).UsernameChangeRequests("pending").Count;
                     pending.Add(new("renames", "account", "改名审核", renameCount == 0 ? "当前没有待审核申请" :
                         $"{renameCount} 条等待处理", "/admin/users/renames",
                         renameCount == 0 ? "ok" : "attention", renameCount));
                 });
             }
-            if (L12Authorization.HasPermission(account, L12Permission.AdminRuntimeRead))
+            if (Sample(request) is null && L12Authorization.HasPermission(account, L12Permission.AdminRuntimeRead))
             {
                 Capture(L12WorkbenchStage.Runtime, "runtime", "runtime", "服务运行状态", "/admin?runtime=1", anomalies, () =>
                 {
@@ -3279,7 +3282,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                         "/admin?runtime=1", performance.WithinBudget == false ? "warning" : "ok"));
                 });
             }
-            if (L12Authorization.HasPermission(account, L12Permission.AdminSecurityRead))
+            if (Sample(request) is null && L12Authorization.HasPermission(account, L12Permission.AdminSecurityRead))
             {
                 Capture(L12WorkbenchStage.Storage, "storage", "storage", "存储容量", "/admin/system/storage", anomalies, () =>
                 {
@@ -3299,7 +3302,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             if (L12Authorization.HasPermission(account, L12Permission.AdminAuditRead))
             {
                 Capture(L12WorkbenchStage.Audit, "audit", "audit", "最近活动", "/admin/system/audit", recent, () =>
-                    recent.AddRange(_platform.AdminAudit(limit: 6).Select(item => new L12AdminWorkbenchItemView(
+                    recent.AddRange(AdminData(request).AdminAudit(limit: 6).Select(item => new L12AdminWorkbenchItemView(
                         item.Id, item.Category, item.Action, $"{item.ActorName} · {item.Target}",
                         $"/admin/system/audit?eventId={Uri.EscapeDataString(item.Id)}", item.Outcome is "failed" or "denied" ? "warning" : "neutral",
                         OccurredAt: item.CreatedAt))));
@@ -3307,7 +3310,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             request.HttpContext.Response.Headers["Server-Timing"] = timing.ToServerTiming();
             return Results.Ok(new L12AdminWorkbenchSummaryView(sampledAt, pending, anomalies, recent,
                 unavailable.Count > 0, unavailable));
-        });
+        }).WithMetadata(AllowSample);
         _app.MapGet("/api/admin/runtime/status", (HttpRequest request) =>
         {
             const L12Permission permission = L12Permission.AdminRuntimeRead;
@@ -3331,9 +3334,9 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         _app.MapGet("/api/admin/accounts/{accountId}/sessions", (HttpRequest request, string accountId) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminSessionsRead, out var authenticated, out var failure)) return failure;
-            if (!_platform.AccountExists(accountId)) return ApiError(request, "account_not_found", "账号不存在", StatusCodes.Status404NotFound);
-            return Results.Ok(_platform.Sessions(accountId, authenticated.SessionId));
-        });
+            if (!AdminData(request).AccountExists(accountId)) return ApiError(request, "account_not_found", "账号不存在", StatusCodes.Status404NotFound);
+            return Results.Ok(AdminData(request).Sessions(accountId, authenticated.SessionId));
+        }).WithMetadata(AllowSample);
         _app.MapDelete("/api/admin/accounts/{accountId}/sessions/{sessionId}",
             (HttpRequest request, string accountId, string sessionId) =>
         {
@@ -3366,15 +3369,15 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         _app.MapGet("/api/admin/bugs", (HttpRequest request, string? status, string? priority, string? assignee, string? search) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminBugsRead, out _, out var failure)) return failure;
-            return Results.Ok(_platform.Bugs(status, priority, assignee, search));
-        });
+            return Results.Ok(AdminData(request).Bugs(status, priority, assignee, search));
+        }).WithMetadata(AllowSample);
         _app.MapGet("/api/admin/bugs/query", (HttpRequest request, int? page, int? pageSize,
             string? status, string? priority, string? assignee, string? search, bool? includeDetails) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminBugsRead, out _, out var failure)) return failure;
             try
             {
-                return Results.Ok(_platform.QueryBugs(page ?? 1, pageSize ?? 10, status, priority,
+                return Results.Ok(AdminData(request).QueryBugs(page ?? 1, pageSize ?? 10, status, priority,
                     assignee, search, request.HttpContext.RequestAborted, includeDetails ?? true));
             }
             catch (ArgumentException)
@@ -3382,14 +3385,14 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 return ApiError(request, "invalid_bug_query", "Bug搜索最多200个字符",
                     StatusCodes.Status400BadRequest);
             }
-        });
+        }).WithMetadata(AllowSample);
         _app.MapGet("/api/admin/bugs/{id}", (HttpRequest request, string id) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminBugsRead, out _, out var failure)) return failure;
-            var bug = _platform.GetBug(id);
+            var bug = AdminData(request).GetBug(id);
             return bug is null ? ApiError(request, "bug_not_found", "Bug 不存在", StatusCodes.Status404NotFound)
                 : Results.Ok(bug);
-        });
+        }).WithMetadata(AllowSample);
         _app.MapPatch("/api/admin/bugs/{id}", (HttpRequest request, string id, BugUpdateRequest body) =>
         {
             const L12Permission permission = L12Permission.AdminBugsWrite;
@@ -3454,11 +3457,11 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             {
                 if (!L12HistoryKey.TryParse(after, out var cursor))
                     return Results.BadRequest(new { message = "无效的分页位置，请从首页重新查询" });
-                return Results.Ok(_platform.DrawRequestPage(authenticated.Account, status, search,
+                return Results.Ok(AdminData(request).DrawRequestPage(authenticated.Account, status, search,
                     matchId, Math.Clamp(limit ?? 50, 1, 100), cursor));
             }
-            return Results.Ok(_platform.MatchDrawRequests(authenticated.Account, status, search));
-        });
+            return Results.Ok(AdminData(request).MatchDrawRequests(authenticated.Account, status, search));
+        }).WithMetadata(AllowSample);
         _app.MapGet("/api/admin/match-governance/player-reports",
             (HttpRequest request, string? status, string? search, string? matchId, bool? paged,
                 int? limit, string? after) =>
@@ -3469,11 +3472,11 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             {
                 if (!L12HistoryKey.TryParse(after, out var cursor))
                     return Results.BadRequest(new { message = "无效的分页位置，请从首页重新查询" });
-                return Results.Ok(_platform.PlayerReportPage(authenticated.Account, status, search,
+                return Results.Ok(AdminData(request).PlayerReportPage(authenticated.Account, status, search,
                     matchId, Math.Clamp(limit ?? 50, 1, 100), cursor));
             }
-            return Results.Ok(_platform.PlayerMatchReports(authenticated.Account, status, search));
-        });
+            return Results.Ok(AdminData(request).PlayerMatchReports(authenticated.Account, status, search));
+        }).WithMetadata(AllowSample);
         _app.MapPatch("/api/admin/match-governance/draw-requests/{id}",
             (HttpRequest request, string id, L12MatchGovernanceUpdate body) =>
         {
@@ -3586,8 +3589,8 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             string? search, int? limit, string? kind) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminContentRead, out _, out var failure)) return failure;
-            return Results.Ok(_platform.AdminArticles(status, category, search, limit ?? 300, kind ?? "news"));
-        });
+            return Results.Ok(AdminData(request).AdminArticles(status, category, search, limit ?? 300, kind ?? "news"));
+        }).WithMetadata(AllowSample);
         _app.MapGet("/api/admin/articles/modian/preview", async (HttpRequest request,
             CancellationToken cancellationToken) =>
         {
@@ -3661,12 +3664,12 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         _app.MapGet("/api/admin/articles/{id}/revisions", (HttpRequest request, string id) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminContentRead, out _, out var failure)) return failure;
-            try { return Results.Ok(_platform.ArticleRevisions(id)); }
+            try { return Results.Ok(AdminData(request).ArticleRevisions(id)); }
             catch (KeyNotFoundException error)
             {
                 return ApiError(request, "article_not_found", error.Message, StatusCodes.Status404NotFound);
             }
-        });
+        }).WithMetadata(AllowSample);
         _app.MapPost("/api/admin/articles/{id}/revisions/{revision:long}/restore",
             (HttpRequest request, string id, long revision) =>
                 ArticleMutationResponse(request, L12Permission.AdminContentDraft, id, "restore-revision",
@@ -3675,19 +3678,19 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         {
             if (!TryAuthorize(request, L12Permission.AdminContentRead, out _, out var failure)) return failure;
             return Results.Ok(L12PlatformStore.SiteMediaPolicies());
-        });
+        }).WithMetadata(AllowSample);
         _app.MapGet("/api/admin/site/media", (HttpRequest request, string? kind, int? limit) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminContentRead, out _, out var failure)) return failure;
-            return Results.Ok(_platform.AdminSiteMedia(kind, limit ?? 500));
-        });
+            return Results.Ok(AdminData(request).AdminSiteMedia(kind, limit ?? 500));
+        }).WithMetadata(AllowSample);
         _app.MapGet("/api/admin/site/media/search", (HttpRequest request, string? kind, string? search, int? page, int? pageSize, string? id, string? ids) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminContentRead, out _, out var failure)) return failure;
-            try { return Results.Ok(_platform.SearchSiteMedia(kind, search, page ?? 1, pageSize ?? 24, id, ids?.Split(','))); }
+            try { return Results.Ok(AdminData(request).SearchSiteMedia(kind, search, page ?? 1, pageSize ?? 24, id, ids?.Split(','))); }
             catch (ArgumentException error)
             { return ApiError(request, "media_search_invalid", error.Message, StatusCodes.Status400BadRequest); }
-        });
+        }).WithMetadata(AllowSample);
         _app.MapPost("/api/admin/site/media", async (HttpRequest request) =>
         {
             const L12Permission permission = L12Permission.AdminContentDraft;
@@ -3810,8 +3813,8 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         _app.MapGet("/api/admin/site/categories", (HttpRequest request, string? kind) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminContentRead, out _, out var failure)) return failure;
-            return Results.Ok(_platform.AdminSiteCategories(kind));
-        });
+            return Results.Ok(AdminData(request).AdminSiteCategories(kind));
+        }).WithMetadata(AllowSample);
         _app.MapPost("/api/admin/site/categories", (HttpRequest request, SiteCategoryRequest body) =>
             SaveSiteCategoryResponse(request, null, body));
         _app.MapPut("/api/admin/site/categories/{id}", (HttpRequest request, string id, SiteCategoryRequest body) =>
@@ -3857,12 +3860,12 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         _app.MapGet("/api/admin/content/{key}", (HttpRequest request, string key) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminContentRead, out _, out var failure)) return failure;
-            try { return Results.Ok(_platform.GetContentEntry(key)); }
+            try { return Results.Ok(AdminData(request).GetContentEntry(key)); }
             catch (ArgumentException error)
             {
                 return ApiError(request, "content_key_not_allowed", error.Message, StatusCodes.Status400BadRequest);
             }
-        });
+        }).WithMetadata(AllowSample);
         _app.MapPut("/api/admin/content/{key}/draft", (HttpRequest request, string key, ContentRequest body) =>
         {
             const L12Permission permission = L12Permission.AdminContentDraft;
@@ -3958,13 +3961,13 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         _app.MapGet("/api/admin/content/keys", (HttpRequest request) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminContentRead, out _, out var failure)) return failure;
-            return Results.Ok(_platform.ContentKeys());
-        });
+            return Results.Ok(AdminData(request).ContentKeys());
+        }).WithMetadata(AllowSample);
         _app.MapGet("/api/admin/content/batches", (HttpRequest request, int? limit) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminContentRead, out _, out var failure)) return failure;
-            return Results.Ok(_platform.ContentBatches(limit ?? 100));
-        });
+            return Results.Ok(AdminData(request).ContentBatches(limit ?? 100));
+        }).WithMetadata(AllowSample);
         _app.MapPost("/api/admin/content/preview", (HttpRequest request, ContentBatchRequest body) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminContentRead, out _, out var failure)) return failure;
@@ -4411,12 +4414,12 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             {
                 if (!L12HistoryKey.TryParse(after, out var cursor))
                     return Results.BadRequest(new { message = "无效的分页位置，请从首页重新查询" });
-                return Results.Ok(_platform.AuditPage(category, Math.Clamp(limit ?? 50, 1, 100), outcome,
+                return Results.Ok(AdminData(request).AuditPage(category, Math.Clamp(limit ?? 50, 1, 100), outcome,
                     actorId, commandId, correlationId, eventId, targetAccountId, cursor, fromUtc, untilUtc));
             }
-            return Results.Ok(_platform.AdminAudit(category, limit ?? 200, outcome, actorId, commandId,
+            return Results.Ok(AdminData(request).AdminAudit(category, limit ?? 200, outcome, actorId, commandId,
                 correlationId));
-        });
+        }).WithMetadata(AllowSample);
         _app.Map("/ws", async context =>
         {
             if (!context.WebSockets.IsWebSocketRequest)
@@ -5642,7 +5645,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
 
     private L12CardAnalyticsQuery CardAnalyticsQuery(HttpRequest request)
     {
-        var exclusions = _platform.ReadCommittedStatisticsExclusions();
+        var exclusions = AdminData(request).ReadCommittedStatisticsExclusions();
         var search = QueryValue(request, "search");
         var candidates = search is null ? null : _catalog.Cards.Values
             .Where(card => card.Id.Contains(search, StringComparison.OrdinalIgnoreCase)
@@ -5669,7 +5672,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             Initiative: QueryValue(request, "initiative"),
             RulesVersion: QueryValue(request, "rulesVersion"),
             SeasonId: QueryValue(request, "seasonId"),
-            EffectVersion: _recorder.ResolveAnalyticsEffectVersion(QueryValue(request, "effectVersion")),
+            EffectVersion: AdminRecorder(request).ResolveAnalyticsEffectVersion(QueryValue(request, "effectVersion")),
             ExcludedMatchIds: exclusions.MatchIds.ToArray(),
             ExcludedAccountIds: exclusions.AccountIds.ToArray());
     }

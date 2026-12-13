@@ -16,10 +16,10 @@ public sealed partial class L12WebSocketServer
         {
             if (!TryAuthorize(request, L12Permission.AdminAccountsRead, out var auth, out var failure))
                 return failure;
-            try { return Results.Ok(_platform.AccountRankedRestriction(auth.Account, id)); }
+            try { return Results.Ok(AdminData(request).AccountRankedRestriction(auth.Account, id)); }
             catch (KeyNotFoundException error)
             { return ApiError(request, "account_not_found", error.Message, 404); }
-        });
+        }).WithMetadata(AllowSample);
         IResult Mutate(HttpRequest request, string id, AccountRankedRestrictionRequest body, bool clear)
         {
             const L12Permission permission = L12Permission.AdminAccountStatusWrite;

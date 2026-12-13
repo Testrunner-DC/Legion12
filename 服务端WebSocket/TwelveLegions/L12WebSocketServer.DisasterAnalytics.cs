@@ -51,7 +51,7 @@ public sealed partial class L12WebSocketServer
             {
                 var query = CardAnalyticsQuery(request) with { DisasterMode = QueryValue(request, "disasterMode"),
                     DisasterPoolId = QueryValue(request, "disasterPoolId"), DisasterOrigin = QueryValue(request, "disasterOrigin") };
-                var report = await _recorder.ReadDisasterStrategyAsync(query, cancellation.Token, timing);
+                var report = await AdminRecorder(request).ReadDisasterStrategyAsync(query, cancellation.Token, timing);
                 if (!IsCurrentDisasterReader(request, captured)) return Results.Unauthorized();
                 var current = _platform.AuthenticateSession(request.Headers.Authorization)!;
                 if (!L12Authorization.HasPermission(current.Account, permission))
@@ -65,14 +65,14 @@ public sealed partial class L12WebSocketServer
                 return Results.Ok(report);
             }
             finally { request.HttpContext.Response.Headers["Server-Timing"] = timing.ToServerTiming(); }
-        }));
+        })).WithMetadata(AllowSample);
         app.MapGet("/api/admin/analytics/disasters", (HttpRequest request) => DisasterRead(request, async () =>
         {
             const L12Permission permission = L12Permission.AdminAnalyticsRead;
             if (!TryAuthorize(request, permission, out var captured, out var failure)) return failure;
             var query = CardAnalyticsQuery(request) with { DisasterMode = QueryValue(request, "disasterMode"),
                 DisasterPoolId = QueryValue(request, "disasterPoolId"), DisasterOrigin = QueryValue(request, "disasterOrigin") };
-            var report = await _recorder.ReadScopedDisasterAnalyticsAsync(query,
+            var report = await AdminRecorder(request).ReadScopedDisasterAnalyticsAsync(query,
                 QueryValue(request, "includedCardId"), QueryValue(request, "deckSignature"), request.HttpContext.RequestAborted);
             if (!IsCurrentDisasterReader(request, captured)) return Results.Unauthorized();
             var current = _platform.AuthenticateSession(request.Headers.Authorization)!;
@@ -81,7 +81,7 @@ public sealed partial class L12WebSocketServer
             _platform.RecordAdminRead(current.Account, permission, "analytics", "read-scoped-disasters",
                 "disasters", AuditContext(request, permission), request.HttpContext.RequestAborted);
             return Results.Ok(ProjectDisasterStatistics(report, current.Account));
-        }));
+        })).WithMetadata(AllowSample);
         app.MapGet("/api/me/matches/{matchId}/disasters", (HttpRequest request, string matchId) => DisasterRead(request, async () =>
         {
             var captured = _platform.AuthenticateSession(request.Headers.Authorization);

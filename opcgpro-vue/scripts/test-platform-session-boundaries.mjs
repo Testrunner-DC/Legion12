@@ -28,7 +28,7 @@ const declarationNames = new Set([
   'AUTH_REFRESH_RETRY_BASE_MS', 'AUTH_REFRESH_REQUEST_TIMEOUT_MS', 'AUTH_REFRESH_RETRY_MAX_MS',
   'authRefreshRetryTimer', 'authRefreshRetryAttempts', 'clearAuthRefreshRetry', 'isTemporaryAuthFailure',
   'platformSessionIsCurrent', 'scheduleAuthRefreshRetry', 'retryAfterMilliseconds', 'retryableReadFailure',
-  'requestFingerprint', 'hasIdempotencyKey', 'newLogicalCorrelationId', 'privateDeckConflictRevision', 'platformRequest', 'remember', 'refreshCurrentAccount',
+  'requestFingerprint', 'hasIdempotencyKey', 'newLogicalCorrelationId', 'privateDeckConflictRevision', 'adminSample', 'samplePath', 'platformRequest', 'remember', 'refreshCurrentAccount',
   'forgetAccount', 'logout', 'changeUsername',
 ])
 const requiredNames = new Set([
@@ -38,7 +38,7 @@ const requiredNames = new Set([
   'AUTH_REFRESH_RETRY_BASE_MS', 'AUTH_REFRESH_REQUEST_TIMEOUT_MS', 'AUTH_REFRESH_RETRY_MAX_MS',
   'authRefreshRetryTimer', 'authRefreshRetryAttempts', 'clearAuthRefreshRetry', 'isTemporaryAuthFailure',
   'scheduleAuthRefreshRetry', 'retryAfterMilliseconds', 'retryableReadFailure', 'requestFingerprint', 'hasIdempotencyKey', 'newLogicalCorrelationId',
-  'platformRequest', 'remember', 'refreshCurrentAccount', 'forgetAccount', 'logout', 'changeUsername',
+  'adminSample', 'samplePath', 'platformRequest', 'remember', 'refreshCurrentAccount', 'forgetAccount', 'logout', 'changeUsername',
 ])
 function declaredNames(node) {
   if ((ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) && node.name) return [node.name.text]

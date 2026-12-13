@@ -99,6 +99,8 @@ await using var server = new L12WebSocketServer(rooms, recorder, platform, catal
 
 L12Log.Info("program", "Twelve Legions online battle server");
 L12Log.Info("program", $"Loaded {catalog.Cards.Count} S1-S2 cards and {catalog.PresetDecks.Count} preset decks.");
+await server.PrepareAdminSamplesAsync(ephemeralTestMatches,
+    Environment.GetEnvironmentVariable(L12TestRunStorageProfile.AcceptanceDataEnvironmentKey));
 await server.StartAsync(port);
 var processMetricStart = L12ProcessMetricArchiveStartup.TryStart(runtimePath,
     runtimeBuild.ServerRelease, processMetricInstance,

@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "20261214-battle-candidates-and-results",
+  "date": "2026-12-14",
+  "audience": "players",
+  "title": "对局候选卡与战斗记录",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "选牌时，左右翻页按钮会为候选卡留出空间。进攻选位后，同一笔战斗伤害只显示一次，等待防守时会提示战斗仍在进行。冲田总司选位后无法盖伏时，记录会按已公开的结果说明卡牌去向。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/BattleEventLog.vue",
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/PromptOverlay.vue",
+        "opcgpro-vue/src/l12/game/effectResultPresentation.ts",
+        "opcgpro-vue/src/l12/game/logViewModel.ts",
+        "opcgpro-vue/src/l12/game/publicRevealReceipt.ts",
+        "opcgpro-vue/src/l12/mobileViewport.css",
+        "opcgpro-vue/src/l12/types.ts"
+      ]
+    }
+  ]
+}

@@ -13,7 +13,7 @@ import AnalyticsOutcomes, { outcomeLabel } from './AnalyticsOutcomes.vue'
 import StatisticsScope from './StatisticsScope.vue'
 import ScopedDisasterAnalytics from './ScopedDisasterAnalytics.vue'
 import {
-  adminApi, authState, platformState, hasPermission,
+  adminApi, adminStudyDate, adminSample, authState, platformState, hasPermission,
   getEffectiveOperationsPolicy,
   type AdminAnalyticsConfidenceInterval,
   type AdminCardAnalyticsBreakdown,
@@ -64,7 +64,7 @@ function factsLabel(item: AdminCardAnalyticsItem) {
 }
 const exporting = ref(false)
 function utcDateInput(value: Date) { return value.toISOString().slice(0, 10) }
-const today = new Date()
+const today = adminStudyDate()
 const thirtyDayStart = new Date(today.getTime() - 29 * 86400000)
 const filters = ref({
   mode: 'ranked', from: utcDateInput(thirtyDayStart), to: utcDateInput(today), masterId: '', opponentMasterId: '',
@@ -249,7 +249,7 @@ function applyRange(next: AnalyticsRange) {
   filters.value.seasonId = ''
   filters.value.from = ''
   filters.value.to = ''
-  const now = new Date()
+  const now = adminStudyDate()
   if (next === 'season') {
     filters.value.seasonId = currentSeason.value?.id || ''
     return
@@ -419,7 +419,7 @@ function downloadCsv(filename: string, rows: string[][]) {
   const content = rows.map(row => row.map(csvCell).join(',')).join('\r\n')
   const link = document.createElement('a')
   link.href = URL.createObjectURL(new Blob([`\ufeff${content}`], { type: 'text/csv;charset=utf-8' }))
-  link.download = filename
+  link.download = adminSample.revision ? '验收样本-' + filename : filename
   link.click()
   URL.revokeObjectURL(link.href)
 }
@@ -473,7 +473,8 @@ async function exportListCsv() {
 
 onMounted(async () => {
   const initial = listRequest
-  const [catalogResult, policyResult] = await Promise.allSettled([loadDeckCatalog(), getEffectiveOperationsPolicy()])
+  const [catalogResult, policyResult] = await Promise.allSettled([loadDeckCatalog(), adminSample.info
+    ? Promise.resolve({ season: { id: adminSample.info.season, name: '验收赛季' } }) : getEffectiveOperationsPolicy()])
   if (disposed) return
   if (catalogResult.status === 'fulfilled') cards.value = catalogResult.value
   else emit('notice', catalogResult.reason instanceof Error ? catalogResult.reason.message : '卡牌图鉴加载失败')

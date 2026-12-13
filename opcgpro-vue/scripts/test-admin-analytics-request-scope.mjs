@@ -28,6 +28,7 @@ function mount(file, overrides = {}, props = {}) {
   const module = { exports: {} }
   const notices = []
   const platform = {
+    adminSample: { revision: '', until: '' }, adminStudyDate: () => new Date(),
     adminApi: {}, getEffectiveOperationsPolicy: async () => ({ season: { id: 'S1', name: '合成赛季' } }),
     platformState: Vue.reactive({ token: 'fixture-admin-token', account: {
       id: 'fixture-admin', username: '分析夹具管理员', role: 'admin', createdAt: '2026-01-01T00:00:00Z', publicHistory: false,

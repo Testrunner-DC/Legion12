@@ -111,6 +111,22 @@ export function declinedLotusText(event: ActionEvent, source: Card | undefined) 
   return '第二段未发动'
 }
 
+// A failed generated play emits a cardless diagnostic just before its parent
+// result. Use only this public pair, never the prompt or the current board.
+export function failedCounterSlotText(result: ActionEvent, source: Card | undefined, events: readonly ActionEvent[]) {
+  if (result.type !== 'effect-result' || result.effectResultStatus !== 'failed'
+    || result.effectAbilityId !== 'S02-0403:ability:attack:f4e897276bb153c0'
+    || result.playerLogTiming !== 'attack' || result.playerIndex == null || result.causeSequence == null
+    || !source?.instanceId || source.hidden || source.cardId !== 'S02-0403'
+    || result.cards?.length !== 1 || result.cards[0].hidden
+    || result.cards[0].cardId !== source.cardId || result.cards[0].instanceId !== source.instanceId) return
+  const facts = events.filter(e => e.sequence === result.sequence - 1)
+  if (facts.length && facts.every(e => e.type === 'effect-failed' && e.effectResultStatus === 'failed'
+    && e.playerIndex === result.playerIndex && e.causeSequence === result.causeSequence
+    && e.text === '〈冲田总司〉声明的反击战术覆盖位置已失效；不覆盖、不改选，卡牌保留在原区域'))
+    return '所选位置已无法盖伏，卡牌留在原区域'
+}
+
 function segmentLabel(event: ActionEvent) {
   const index = event.effectSegmentIndex
   const count = event.effectSegmentCount

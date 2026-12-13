@@ -3,7 +3,7 @@ import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import GlobalParticipation from './GlobalParticipation.vue'
 import GlobalRetention from './GlobalRetention.vue'
-import { adminApi, authState, platformState, type AdminGlobalAnalyticsDay, type AdminGlobalAnalyticsReport } from '@/l12/platform'
+import { adminApi, adminStudyDate, authState, platformState, type AdminGlobalAnalyticsDay, type AdminGlobalAnalyticsReport } from '@/l12/platform'
 
 type TrendMetricKey = keyof Pick<AdminGlobalAnalyticsDay,
   'dailyActiveUsers'|'weeklyActiveUsers'|'monthlyActiveUsers'|'dailyMatches'|'weeklyMatches'|'monthlyMatches'|
@@ -19,7 +19,7 @@ const views = ['运营', '用户与留存', '对局参与', '页面访问'] as c
 const view = ref<typeof views[number]>('运营')
 const loading = ref(true)
 const error = ref('')
-const today = new Date()
+const today = adminStudyDate()
 const dateText = (date: Date) => `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`
 const from = ref(dateText(new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - 29))))
 const to = ref(dateText(today))

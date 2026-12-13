@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { adminApi, hasPermission, platformState, type AlternateArt, type AlternateArtAwardRule, type AlternateArtGrant, type AlternateArtGrantSearchPage, type AlternateArtProduct, type AlternateArtRarity, type AlternateArtRankedParticipantDispatchPreview, type AlternateArtSearchPage, type PlatformAccount, type SeasonCatalog, type SiteMedia } from '@/l12/platform'
+import { adminApi, adminSample, hasPermission, platformState, type AlternateArt, type AlternateArtAwardRule, type AlternateArtGrant, type AlternateArtGrantSearchPage, type AlternateArtProduct, type AlternateArtRarity, type AlternateArtRankedParticipantDispatchPreview, type AlternateArtSearchPage, type PlatformAccount, type SeasonCatalog, type SiteMedia } from '@/l12/platform'
 import { loadDeckCatalog, type DeckCard } from '@/l12/decks'
 import MediaUploadField from './MediaUploadField.vue'
 import SiteMediaPicker from './SiteMediaPicker.vue'
@@ -124,7 +124,8 @@ const betaGrantForm = reactive({ alternateArtId: '', seasonId: '' })
 const betaGrantPreview = ref<AlternateArtRankedParticipantDispatchPreview | null>(null)
 const rankedParticipantScope = ref<'current' | 'specified'>('current')
 const artPickerTarget = ref<'base' | 'grant' | 'participants' | 'rule' | null>(null)
-const canWrite = computed(() => hasPermission('admin.content.draft'))
+const isSample = computed(() => usesSharedGallery && !!adminSample.revision)
+const canWrite = computed(() => !isSample.value && hasPermission('admin.content.draft'))
 const { riskAction, riskBusy, riskError, requestRiskAction, cancelRiskAction, confirmRiskAction } = useAdminRiskAction(() => {
   participantGeneration++; betaGrantPreview.value = null
 })
@@ -830,7 +831,8 @@ onBeforeUnmount(() => {
     <p v-if="readPending" role="status" data-read-state="loading">正在读取画廊资料…</p>
     <p v-else-if="readFailure" role="alert" data-read-state="error">画廊资料读取失败 · {{ readFailure }}<span v-if="readReady">以下内容未完整刷新，请核对后再操作。</span></p>
     <template v-if="readReady">
-    <section v-if="usesSharedGallery" class="task-strip shared-gallery-source"><div><h4>共用卡图与图鉴资料</h4><p>两服使用同一份画廊资料。上传卡图、维护卡片与收录产品请进入正式资料库；修改会同时影响两服，并使用正式服账号校验权限。</p><p>下方权益与派发仅属于测试服，不会影响正式玩家。</p></div><a :href="sharedGalleryAdminPath" target="_blank" rel="noopener noreferrer">打开资料库管理</a></section>
+    <p v-if="isSample">验收样本仅供核对权益，已隐藏资料库入口和派发操作。</p>
+    <section v-else-if="usesSharedGallery" class="task-strip shared-gallery-source"><div><h4>共用卡图与图鉴资料</h4><p>两服使用同一份画廊资料。上传卡图、维护卡片与收录产品请进入正式资料库；修改会同时影响两服，并使用正式服账号校验权限。</p><p>下方权益与派发仅属于测试服，不会影响正式玩家。</p></div><a :href="sharedGalleryAdminPath" target="_blank" rel="noopener noreferrer">打开资料库管理</a></section>
     <nav v-else class="workspace-tabs" aria-label="画廊后台工作区"><button :class="{ active: workspace === 'regular' }" @click="workspace = 'regular'">常规卡</button><button :class="{ active: workspace === 'gallery' }" @click="workspace = 'gallery'">异画 / 联动卡</button><button :class="{ active: workspace === 'rights' }" @click="workspace = 'rights'">权益与派发</button></nav>
     <form v-if="!usesSharedGallery && workspace !== 'rights'" class="cross-search" @submit.prevent="searchBothCatalogs">
       <small>共用资料 · 影响正式服和测试服</small>
@@ -893,7 +895,7 @@ onBeforeUnmount(() => {
 </div></fieldset><label v-if="artForm.kind === 'gallery-card'" class="full-field">联动卡卡效（可选）<textarea v-model.trim="artForm.effect" rows="4" maxlength="2000" placeholder="填写在画廊展示的正式卡效文本；不会接入对局结算"></textarea></label><fieldset class="metadata-choice"><legend>收录产品（可多选） <button v-if="canWrite" type="button" @click="openProductDialog">新建产品</button></legend><label v-for="item in products.filter(product => product.active || artForm.productIds.includes(product.id))" :key="item.id" class="check"><input v-model="artForm.productIds" type="checkbox" :value="item.id"><span>{{ item.name }}<small>{{ item.categoryName || '未分类' }} · {{ item.source === 'catalog' ? '卡牌目录' : '画廊资料' }}</small></span></label></fieldset><fieldset class="metadata-choice"><legend>罕贵（可多选） <button v-if="canWrite" type="button" @click="rarityManagerOpen = !rarityManagerOpen">管理罕贵</button></legend><label v-for="item in rarities.filter(rarity => rarity.active || artForm.rarityIds.includes(rarity.id))" :key="item.id" class="check"><input v-model="artForm.rarityIds" type="checkbox" :value="item.id">{{ item.code }} · {{ item.name }}</label><p v-if="!rarities.length">尚未建立罕贵定义。</p></fieldset><label v-if="!artForm.id">卡图素材<SiteMediaPicker v-model="artForm.mediaAssetId" kind="card-art" :selected-media="media.find(item => item.id === artForm.mediaAssetId)" @selected="uploaded"/></label><label class="check"><input v-model="artForm.active" type="checkbox" :disabled="artForm.builtIn">启用并在画廊展示</label></div><MediaUploadField v-if="canWrite && !artForm.id" kind="card-art" :initial-alt="artForm.kind === 'gallery-card' ? artForm.displayName || '联动卡图' : selectedBaseCard?.nameZh || '异画卡图'" @uploaded="uploaded" @notice="notice"/><section v-if="rarityManagerOpen" class="inline-manager"><h5>可复用罕贵</h5><div class="form-grid"><label>罕贵代码<input v-model.trim="rarityForm.code" maxlength="40" placeholder="例如：UR"></label><label>显示名称<input v-model.trim="rarityForm.name" maxlength="80" placeholder="例如：终极罕贵"></label><label class="check"><input v-model="rarityForm.active" type="checkbox">可继续选用</label></div><div class="actions"><button @click="resetRarity">清空</button><button class="primary" @click="saveRarity">保存罕贵定义</button></div><article v-for="rarity in rarities" :key="rarity.id"><span><b>{{ rarity.code }}</b> · {{ rarity.name }} · {{ rarity.active ? '可用' : '已停用' }}</span><button @click="editRarity(rarity)">编辑</button></article></section><div class="actions"><button @click="closeEditor">取消</button><button v-if="canWrite" class="primary" @click="saveArt">保存卡片资料</button></div></section>
     </div>
     <div v-else class="rights-workspace">
-      <p>权益范围 · {{ usesSharedGallery ? '仅测试服' : '当前服务器，测试服权益独立' }}</p>
+      <p>权益范围 · {{ isSample ? '验收样本' : usesSharedGallery ? '仅测试服' : '当前服务器，测试服权益独立' }}</p>
       <nav class="rights-tabs" aria-label="权益工作区">
         <button :aria-pressed="rightArea==='history'" @click="rightArea='history'">权益记录</button>
         <button :aria-pressed="rightArea==='rules'" @click="rightArea='rules'">自动规则</button>

@@ -10,6 +10,7 @@ import './test-canopic-relic-presentation.mjs'
 import './test-deck-cover.mjs'
 import './test-match-opening-presentation.mjs'
 import './test-picker-detail-overlay.mjs'
+import './test-pd-candidate-scroll.mjs'
 import './test-admin-account-server-pages.mjs'
 import { hasReadonlyReleaseArtifactSource, hasReadonlyReleaseRuntimeSnapshot } from './test-admin-release-capability.mjs'
 import { hasProfileAuthTemplate, hasProfileStatusNoticeBeforeRank } from './profile-auth-template-contract.mjs'
@@ -1191,8 +1192,8 @@ const contracts = [
     && friendChallengeNotifications.includes('@click="cancelOutgoingInvitation"') && friendChallengeNotifications.includes('outgoingInvitationMinimized')
     && l12Net.includes("l12State.spectating && message.message === '观战者不能执行对局操作'")
     && l12Net.includes('if (l12State.spectating || l12State.pendingAction) return'), '好友邀请必须是右下角无背板可最小化通知，发起方按服务端返回的精确邀请编号撤回，接收方只按匹配邀请撤销；观战端不得发送对局命令或重复显示权限提示'],
-  [battleLog.includes("import { projectLog } from './logViewModel'") && battleLog.includes('computed(() => projectLog(props.events, props.you, props.names, props.neutralView ?? false, props.firstPlayer))')
-    && (boardComponent.match(/<BattleEventLog :first-player="logFirstPlayer"/g) ?? []).length === 2
+  [battleLog.includes("import { projectLog } from './logViewModel'") && battleLog.includes('computed(() => projectLog(props.events, props.you, props.names, props.neutralView ?? false, props.firstPlayer, props.pendingCombatId))')
+    && (boardComponent.match(/<BattleEventLog :first-player="logFirstPlayer" :pending-combat-id="pendingCombatId"/g) ?? []).length === 2
     && replayPage.includes(':replay-first-player="recordedFirstPlayer"')
     && replayPage.includes('raw?.FirstPlayer ?? raw?.firstPlayer')
     && boardComponent.includes('props.replayPlaybackSpeed == null ? props.game.firstPlayer : props.replayFirstPlayer')
@@ -1207,7 +1208,8 @@ const contracts = [
     && battleLogViewModel.includes('event.playerCombat?.combatId')
     && combatProjection.includes('combat.outcomeCode') && combatProjection.includes('combat.eventKind')
     && combatProjection.includes('combat.publicReasonCode') && combatProjection.includes('combatReasonLabels')
-    && battleLogViewModel.includes('战斗结果未记录')
+    && battleLogViewModel.includes('战斗结果未记录') && battleLogViewModel.includes('战斗进行中')
+    && boardComponent.includes('props.game.pendingDefense?.combatId')
     && battleLog.includes('v-if="row.attackTroops != null"')
     && battleLog.includes('v-if="row.defendTroops != null"')
     && !battleLogViewModel.includes('isInvalidDefenseEvent')

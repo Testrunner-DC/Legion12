@@ -267,6 +267,7 @@ export interface GameState {
   prompts?: Prompt[]
   effectStack?: StackItem[]
   pendingDefense?: {
+    combatId?: string
     attackerPlayer: number
     attackerInstanceId: string
     target: { type: string; instanceId?: string }

@@ -249,6 +249,7 @@ public sealed partial class L12WebSocketServer
             try { _modianImports.Dispose(); }
             catch (Exception error) { errors.Add(error); }
             if (_app is not null) await CollectShutdownErrorAsync(() => _app.DisposeAsync().AsTask(), errors);
+            if (_samples is not null) await CollectShutdownErrorAsync(() => _samples.DisposeAsync().AsTask(), errors);
             if (errors.Count == 0) completion.TrySetResult();
             else completion.TrySetException(new AggregateException("Server disposal failed after joining owners", errors));
         }

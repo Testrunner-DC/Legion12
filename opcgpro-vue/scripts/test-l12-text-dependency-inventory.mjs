@@ -22,6 +22,13 @@ const prompts = readServer('服务端WebSocket/TwelveLegions/L12PromptsAndSetup.
 
 const inventory = []
 
+const generatedPlay = readServer('服务端WebSocket/TwelveLegions/L12EffectGeneratedPlay.cs')
+const slotFailure = '声明的反击战术覆盖位置已失效；不覆盖、不改选，卡牌保留在原区域'
+check(generatedPlay.includes('{reason}' + slotFailure)
+  && read('src/l12/game/effectResultPresentation.ts').includes('〈冲田总司〉' + slotFailure),
+  '冲田总司的盖伏失败原因必须对应服务端同次选位失败，禁止透传内部原文')
+inventory.push('冲田总司盖伏失败 ← L12EffectGeneratedPlay 选位复验')
+
 const s2 = readServer('服务端WebSocket/TwelveLegions/L12S2FactionEffects.cs')
 const starter = readServer('服务端WebSocket/TwelveLegions/L12StarterRemainingEffects.cs')
 const resources = readServer('服务端WebSocket/TwelveLegions/L12SimpleResourceTriggerEffects.cs')

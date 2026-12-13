@@ -1,4 +1,5 @@
 import type { ActionEvent, Card } from '../types'
+import { failedCounterSlotText } from './effectResultPresentation.ts'
 
 // Fast/off playback still uses the player's animation scale. Keep short receipts brief.
 export function continuationReadingMs(text: string) {
@@ -8,6 +9,7 @@ export function continuationReadingMs(text: string) {
 
 // Only shorten the animation. The log keeps each payment and the declared return order.
 export function compactRevealReceipt(event: ActionEvent, source: Card | undefined, events: readonly ActionEvent[]) {
+  if (event.effectResultStatus === 'failed') return failedCounterSlotText(event, source, events)
   if (event.type !== 'effect-result' || event.effectResultStatus !== 'resolved'
     || !source?.instanceId || source.hidden || source.instanceId !== event.playerLogSemantic?.sourceInstanceId
     || event.cards?.[0]?.instanceId !== source.instanceId || event.cards[0].hidden) return

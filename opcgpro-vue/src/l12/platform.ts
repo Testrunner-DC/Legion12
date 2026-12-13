@@ -1236,7 +1236,27 @@ async function requestFingerprint(value: string) {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
+// Bound to the mounted admin shell only. No persisted selection, shared session
+// flag, or change to player traffic. The server independently opts routes in.
+export const adminSample = reactive<{
+  revision: string; until: string
+  info?: { revision: string; until: string; card: string; cardName: string; master: string; lowMaster: string; canReset: boolean; season: string }
+}>({ revision: '', until: '' })
+export function clearAdminSample() {
+  adminSample.info = undefined
+  adminSample.revision = adminSample.until = ''
+}
+export function adminStudyDate() {
+  return adminSample.until ? new Date(adminSample.until + 'T00:00:00Z') : new Date()
+}
+function samplePath(path: string, revision: string) {
+  if (!revision || path === '/api/admin/sample-info' || path === '/api/admin/sample-reset') return path
+  if (!/^\/api\/(admin\/|tournaments(?:\/|\?|$))/.test(path)) return path
+  return '/api/sample-view/' + path.slice(5) + (path.includes('?') ? '&' : '?') + 'sampleRevision=' + revision
+}
+
 export async function platformRequest<T>(path: string, init: PlatformRequestInit = {}): Promise<T> {
+  path = samplePath(path, adminSample.revision)
   const { reliability = {}, responseType = 'json', ...fetchInit } = init
   const method = String(fetchInit.method || 'GET').toUpperCase()
   const safeRead = method === 'GET' || method === 'HEAD'

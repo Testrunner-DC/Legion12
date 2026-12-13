@@ -51,6 +51,8 @@ console.log('PASS api-query-mapping')
 const platformStub = `import {reactive} from 'vue';
 window.__dscStubLoads=(window.__dscStubLoads||0)+1;
 export const platformState=reactive({account:{id:'qa-a',permissionVersion:1},token:'synthetic-qa-a'});
+export const adminSample=reactive({revision:'',until:''});
+export const adminStudyDate=()=>new Date();
 export const authState=reactive({verified:true});
 export class PlatformRequestError extends Error { constructor(message,status,code){super(message);this.status=status;this.code=code;} }
 export const calls=window.__dscCalls=[];export const pending=window.__dscPending=new Map();let sequence=0;
@@ -157,6 +159,7 @@ async function masterSelected(variant) {
   await page.locator('.master-list > button').click()
   call = await waitCall('master', 2)
   await page.evaluate(({ id, variant }) => window.qa.resolveMaster(id, variant), { id: call.id, variant })
+  await page.getByRole('button', { name: '该主宰的天灾观察', exact: true }).click()
   await page.getByRole('region', { name: '主宰天灾对阵策略' }).waitFor()
   assert.match(await page.locator('.disaster-strategy').innerText(), /先选择面对的主宰/)
   assert.equal(await page.evaluate(() => window.qa.calls.filter(c=>c.kind==='strategy').length), 0)
@@ -181,8 +184,11 @@ try {
       assert.equal(overflow, false, 'document overflow must not be hidden by fixture CSS')
       const select = await page.getByLabel('策略我方先后手').evaluate(el => ({ background: getComputedStyle(el).backgroundColor, option: getComputedStyle(el.options[0]).backgroundColor }))
       assert.notEqual(select.background, 'rgb(255, 255, 255)'); assert.notEqual(select.option, 'rgb(255, 255, 255)')
-      const position = await page.evaluate(()=>{const cards=document.querySelector('.master-cards'), strategy=document.querySelector('.disaster-strategy'), popular=document.querySelector('.popular');return !!(cards.compareDocumentPosition(strategy)&Node.DOCUMENT_POSITION_FOLLOWING)&&!!(strategy.compareDocumentPosition(popular)&Node.DOCUMENT_POSITION_FOLLOWING)})
-      assert.equal(position,true,'strategy must follow card performance and precede popular decks')
+      // The strategy now has a dedicated pane. Card data and popular decks stay in the master drawer.
+      assert.equal(await page.getByRole('button',{name:'天灾观察',exact:true}).getAttribute('aria-pressed'),'true')
+      assert.equal(await page.locator('.master-cards,.popular,.master-drawer').count(),0)
+      assert.ok(await page.evaluate(()=>!!(document.querySelector('.observation')
+        .compareDocumentPosition(document.querySelector('.disaster-strategy')) & Node.DOCUMENT_POSITION_FOLLOWING)))
       await panel.locator('.strategy-step details > summary').first().click()
       assert.match(await panel.innerText(),/本步实际候选/)
       assert.doesNotMatch(await panel.innerText(),/禁止泄露哨兵Q7/)
@@ -260,14 +266,15 @@ try {
     await page.evaluate(() => window.qa.mount('matches'))
     let call = await waitCall('list', 1)
     await page.evaluate(id => window.qa.resolveList(id), call.id)
+    await page.locator('.match-row').first().click()
     const first = await waitCall('detail', 1)
-    await page.locator('.match-row').nth(1).click()
+    await page.getByRole('button', { name: '下一条' }).click()
     const second = await waitCall('detail', 2)
     await page.evaluate(id => window.qa.resolveDetail(id), second.id)
     await page.evaluate(id => window.qa.resolveDetail(id), first.id)
     assert.match(await page.locator('.detail-header').innerText(), /m2/)
     assert.match(await page.locator('.disaster-summary').innerText(), /摘要不依赖录像留存/)
-    await page.locator('.match-row').first().click()
+    await page.getByRole('button', { name: '上一条' }).click()
     const failed = await waitCall('detail', 3)
     await page.evaluate(id => window.qa.reject(id), failed.id)
     assert.equal(await page.locator('.disaster-summary').count(), 0)

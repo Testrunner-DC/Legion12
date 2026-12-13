@@ -642,6 +642,13 @@ watch(() => `${prompt.value?.promptId ?? ''}:${prompt.value?.data?.sourceInstanc
   const sourceInstanceId = prompt.value?.data?.sourceInstanceId
   emit('autoFocusCard', sourceInstanceId ? cardObjectFor(sourceInstanceId) ?? null : null)
 }, { immediate: true })
+function keepCandidateVisible(event: FocusEvent) {
+  const card = event.target
+  if (card instanceof HTMLElement && card.matches('.prompt-card-candidate:focus-visible')
+    && card.parentElement?.hasAttribute('data-l12-native-scroll-arrows')) {
+    card.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+  }
+}
 function focusChoice(id: string) {
   hoveredChoice.value = id
   const card = cardObjectFor(id)
@@ -1387,7 +1394,7 @@ function kindLabel() {
             </div>
           </section>
         </div>
-        <div v-else v-horizontal-scroll-arrows="'候选卡牌'" class="prompt-choices" :class="{ 'prompt-card-strip': hasCardChoices, 'effect-option-list': isEffectOptionList, 'uniform-text-option-list': isUniformTextOptionList, 'response-target-list': prompt.kind === 'response-target' }"
+        <div v-else v-horizontal-scroll-arrows="'候选卡牌'" class="prompt-choices" @focusin="keepCandidateVisible" :class="{ 'prompt-card-strip': hasCardChoices, 'effect-option-list': isEffectOptionList, 'uniform-text-option-list': isUniformTextOptionList, 'response-target-list': prompt.kind === 'response-target' }"
           :data-ui-contract="hasCardChoices ? 'equal-card-option-group' : 'equal-option-group'">
           <template v-for="choice in primaryChoices" :key="choice">
             <article v-if="prompt.kind === 'response-target'" class="response-target-row" :class="{ selected: activeSelected.includes(choice) }">

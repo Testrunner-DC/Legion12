@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "20261214-admin-test-samples",
+  "date": "2026-12-14",
+  "audience": "internal",
+  "reason": "仅隔离测试服的后台验收样本、批次校验及权限隔离。保留真实会话和原业务权限。",
+  "paths": [
+    "opcgpro-vue/src/l12/platform.ts",
+    "opcgpro-vue/src/l12/site/AdminAlternateArtsPanel.vue",
+    "opcgpro-vue/src/l12/site/AdminCardAnalyticsPanel.vue",
+    "opcgpro-vue/src/l12/site/AdminGlobalAnalyticsSummary.vue",
+    "opcgpro-vue/src/l12/site/AdminMasterAnalyticsPanel.vue",
+    "opcgpro-vue/src/l12/site/AdminPage.vue",
+    "opcgpro-vue/src/l12/site/AdminSampleSwitch.vue",
+    "opcgpro-vue/src/l12/site/AdminWorkbenchPage.vue",
+    "opcgpro-vue/src/router/index.ts",
+    "服务端WebSocket/Program.cs",
+    "服务端WebSocket/TwelveLegions/AdminSampleData.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.AdminSamples.cs",
+    "服务端WebSocket/TwelveLegions/L12WebSocketServer.AccountRankedRestrictions.cs",
+    "服务端WebSocket/TwelveLegions/L12WebSocketServer.AdminSamples.cs",
+    "服务端WebSocket/TwelveLegions/L12WebSocketServer.DisasterAnalytics.cs",
+    "服务端WebSocket/TwelveLegions/L12WebSocketServer.Gallery.cs",
+    "服务端WebSocket/TwelveLegions/L12WebSocketServer.Lifecycle.cs",
+    "服务端WebSocket/TwelveLegions/L12WebSocketServer.cs"
+  ]
+}

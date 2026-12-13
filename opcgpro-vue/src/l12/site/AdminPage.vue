@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, provide, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { authState, canAccessAdmin, hasPermission, platformState, refreshCurrentAccount } from '@/l12/platform'
+import AdminSampleSwitch from './AdminSampleSwitch.vue'
+import { usesSharedGallery } from '@/l12/deploymentBase'
+import { adminSample, authState, canAccessAdmin, hasPermission, platformState, refreshCurrentAccount } from '@/l12/platform'
 import { adminDomains, visibleAdminSections } from './adminSections'
 import { useSectionScroll } from './useSectionScroll'
 
@@ -47,6 +49,9 @@ watch([() => current.value?.id === 'accounts', () => platformState.account?.id,
   () => platformState.token, () => platformState.account?.permissionVersion, () => platformState.account?.permissions?.join()],
 () => { delete position.saved }, { flush: 'sync' })
 const notice = ref('')
+const sampleSections = new Set(['overview','global-data','card-analytics','matches','accounts','username-requests',
+  'match-governance','bugs','audit','alternate-arts','content','tournaments'])
+watch(() => adminSample.revision, () => { delete position.saved; notice.value = ''; resetNavigation() }, { flush: 'sync' })
 const cachedAdminSections = ['AdminCardAnalyticsPage']
 watch([() => route.fullPath, () => platformState.account?.id, () => platformState.account?.permissionVersion], () => { notice.value = '' })
 useSectionScroll(() => platformState.account?.id ?? 'guest')
@@ -58,6 +63,7 @@ onMounted(() => { void refreshCurrentAccount() })
   <div class="admin-page">
     <header>
       <h1>管理后台</h1>
+      <AdminSampleSwitch v-if="usesSharedGallery && canAccessAdmin && hasPermission('admin.analytics.read')" :key="platformState.account?.id + '/' + platformState.account?.permissionVersion"/>
       <router-link to="/me">← 返回我的</router-link>
     </header>
     <section v-if="!authState.initialized || authState.refreshing" class="denied" role="status" aria-busy="true"><b>正在验证管理员权限</b><span>管理数据只会在服务端身份确认后加载。</span></section>
@@ -83,12 +89,13 @@ onMounted(() => { void refreshCurrentAccount() })
           </div>
         </nav>
       </aside>
-      <main class="admin-content" :aria-label="current?.label || '后台任务'"><p v-if="!current" class="denied" role="alert">当前账号无权查看此任务，请从导航选择其他任务。</p><template v-else><router-view v-slot="{ Component }"><KeepAlive :include="cachedAdminSections"><component :is="Component" @notice="notice = $event"/></KeepAlive></router-view></template><p v-if="notice" class="admin-notice" role="status">{{ notice }}</p></main>
+      <main class="admin-content" :key="adminSample.revision" :aria-label="current?.label || '后台任务'"><p v-if="!current" class="denied" role="alert">当前账号无权查看此任务，请从导航选择其他任务。</p><p v-else-if="adminSample.revision && !sampleSections.has(current.id)" class="denied" role="status">此页面保留真实状态，请切换到「真实测试」查看。</p><template v-else><p v-if="adminSample.revision" class="sample-note" role="status">验收样本 · 截至 {{ adminSample.until }} UTC · 可演练改名审核，其余业务只读</p><router-view v-slot="{ Component }"><KeepAlive :include="cachedAdminSections"><component :is="Component" @notice="notice = $event"/></KeepAlive></router-view></template><p v-if="notice" class="admin-notice" role="status">{{ notice }}</p></main>
     </div>
   </div>
 </template>
 
 <style scoped>
+.admin-page>header{flex-wrap:wrap}.admin-page .sample-note{color:#ffda97;padding:8px 12px;margin:0 0 12px;background:#2a2419;border-inline-start:3px solid #d7ad66;overflow-wrap:anywhere}
 .admin-page{box-sizing:border-box;width:100%;max-width:2000px;min-height:100%;margin:0 auto;padding:19px clamp(18px,3vw,46px) 70px;font-family:var(--l12-font-sans);font-weight:400;background:#0b1118;color:#e9eef2;color-scheme:dark;font-variant-numeric:tabular-nums}.admin-page>header{display:flex;align-items:center;justify-content:space-between;gap:20px;padding-bottom:13px;border-bottom:1px solid #283743}.admin-page h1{margin:0;font-size:17px;font-weight:600;color:#c6d3dc}.admin-page p{color:#bbc9d1;font-size:14px;line-height:1.7}.admin-page>header a{color:#e1c36e;text-decoration:none;font-size:14px;font-weight:600}.admin-shell{display:grid;grid-template-columns:224px minmax(0,1fr);gap:18px;margin-top:14px}.admin-shell>*{min-width:0}
 .admin-sidebar{align-self:start;position:sticky;top:16px;max-height:calc(100dvh - 32px);overflow:auto;padding:10px;border:1px solid #35424a;background:#0b1218;box-sizing:border-box}
 .admin-sidebar input,.admin-mobile-navigation{box-sizing:border-box;width:100%;min-width:0;border:1px solid #46545d;background:#101b24;color:#edf2f3;padding:10px;font:inherit;font-size:14px}

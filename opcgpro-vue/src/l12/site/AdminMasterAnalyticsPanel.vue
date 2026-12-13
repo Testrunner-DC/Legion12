@@ -11,7 +11,7 @@ import MasterDisasterStrategyPanel from './MasterDisasterStrategyPanel.vue'
 import CardImage from '@/l12/CardImage.vue'
 import { loadDeckCatalog, type DeckCard } from '@/l12/decks'
 import { masterProfileUrl } from '@/l12/specialAssets'
-import { adminApi, authState, platformState, getEffectiveOperationsPolicy, type AdminMasterAnalyticsReport } from '@/l12/platform'
+import { adminApi, adminStudyDate, adminSample, authState, platformState, getEffectiveOperationsPolicy, type AdminMasterAnalyticsReport } from '@/l12/platform'
 import DeckSnapshotViewer from './DeckSnapshotViewer.vue'
 import MasterMatchupMatrix, { type MasterMatchupMatrixCell, type MasterMatchupMatrixMaster } from './MasterMatchupMatrix.vue'
 import AnalyticsVersionScope from './AnalyticsVersionScope.vue'
@@ -50,7 +50,7 @@ type MasterAppliedScope = {
   accountKey: string
 }
 const appliedScope = ref<MasterAppliedScope | null>(null)
-const today = new Date()
+const today = adminStudyDate()
 const dateText = (value: Date) => value.toISOString().slice(0, 10)
 const from = ref(dateText(new Date(today.getTime() - 29 * 86400000)))
 const to = ref(dateText(today))
@@ -81,7 +81,7 @@ function enterStudy() {
   if (!selected.value) { viewPane('overview'); return }
   void nextTick(() => studyHeading.value?.focus())
 }
-const throughYesterday = ref(false)
+const throughYesterday = ref(!!adminSample.revision)
 const overview = computed(() => {
   const opponents = new Map<string, { samples: number; wins: number }>()
   for (const cell of report.value?.matchups || []) {
@@ -225,7 +225,8 @@ function choosePopularDeck(deck: AdminMasterAnalyticsReport['popularDecks'][numb
 }
 onBeforeUnmount(() => { disposed = true; invalidateRequest() })
 onMounted(async () => {
-  const [catalog, policy] = await Promise.allSettled([loadDeckCatalog(), getEffectiveOperationsPolicy()])
+  const [catalog, policy] = await Promise.allSettled([loadDeckCatalog(), adminSample.info
+    ? Promise.resolve({ season: { id: adminSample.info.season, name: '验收赛季' } }) : getEffectiveOperationsPolicy()])
   if (disposed) return
   if (catalog.status === 'fulfilled') cards.value = catalog.value
   if (policy.status === 'fulfilled') currentSeason.value = { id: policy.value.season.id, name: policy.value.season.name }

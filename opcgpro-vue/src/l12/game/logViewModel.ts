@@ -1,5 +1,5 @@
 import type { ActionEvent, Card, GameState, PlayerLibraryReturn } from '../types'
-import { declinedLotusText, moraleFlipResultText, moraleFlipText, playerEffectText, publicPaidCostReceipt, runeOutcome, runeResult } from './effectResultPresentation.ts'
+import { declinedLotusText, failedCounterSlotText, moraleFlipResultText, moraleFlipText, playerEffectText, publicPaidCostReceipt, runeOutcome, runeResult } from './effectResultPresentation.ts'
 import { presentDice } from './board/diceValues.ts'
 import { battlefieldSlotLabel } from './battlefieldTargetPresentation.ts'
 
@@ -470,6 +470,8 @@ function projectGroupedAction(events: ActionEvent[], indexes: number[], you: num
     && publicCards(event).some(card => card.instanceId === source?.instanceId))
   const trial = group.find(event => event.type === 'trial')
   const result = results.length === 1 ? results[0] : results.at(-1)
+  const failedSlot = results.length === 1 && result && first.playerIndex === result.playerIndex
+    ? failedCounterSlotText(result, source, events) : undefined
 
   if (play && restPaid && result?.effectResultStatus === 'negated'
     && timingLabel(first.playerLogTiming) === '登场时效果')
@@ -513,7 +515,8 @@ function projectGroupedAction(events: ActionEvent[], indexes: number[], you: num
     }
   }
 
-  if (results.length === 1 && result?.effectResultStatus && resultLabels[result.effectResultStatus]
+  if (failedSlot) suffix += `，${failedSlot}`
+  else if (results.length === 1 && result?.effectResultStatus && resultLabels[result.effectResultStatus]
     && result.effectSegmentCount != null && result.effectSegmentCount > 1
     && result.effectSegmentIndex != null) {
     suffix += `；第${result.effectSegmentIndex}/${result.effectSegmentCount}段${resultLabels[result.effectResultStatus]}`
@@ -545,9 +548,10 @@ function projectGroupedAction(events: ActionEvent[], indexes: number[], you: num
   const negatedAfterPayment = results.length === 1 && result?.effectResultStatus === 'negated'
     && publicPaidCostReceipt(result, source)
   const row = line(first.sequence, play ? 'play' : 'effect', side(first.playerIndex, you, neutralView),
-    parts, negatedAfterPayment ? [{ value: '费用已支付', tone: 'info' }] : [], gain || lotusDecline ? undefined : safeEffectText(first))
+    parts, negatedAfterPayment ? [{ value: '费用已支付', tone: 'info' }] : [], gain || lotusDecline || failedSlot ? undefined : safeEffectText(first))
   const lastPaidResult = results.filter(event => publicPaidCostReceipt(event, source)).at(-1)
   const detail = group.flatMap(event => {
+    if (failedSlot && event === result && !event.playerLogSemantic) return []
     if (lotusDecline && event === results[1] && event.playerLogSemantic?.sourceInstanceId === source.instanceId
       && !event.playerLogSemantic.targetInstanceId && !event.playerLogSemantic.targetName && !lastPaidResult)
       return [line(event.sequence, 'effect', side(event.playerIndex, you, neutralView), [{ text: '未额外支付3士气' }])]
@@ -1029,7 +1033,24 @@ const combatReasonLabels: Record<string, string> = {
   'thunder-roll-failed': '雷霆天怒掷骰未满足进攻条件',
 }
 
-function combatResult(members: ActionEvent[]) {
+// Only combat damage lacks playerCombat metadata. A choice resolved during the
+// attack can become the cause of the remaining combat stages and damage.
+function hasCombatDamage(attack: ActionEvent, defense: ActionEvent, history: ActionEvent[]) {
+  const span = history.filter(e => e.sequence > attack.sequence && e.sequence < defense.sequence)
+  const hits = span.filter(e => e.type === 'damage' && !e.playerCombat && e.playerIndex === defense.playerIndex)
+  if (hits.length !== 1) return false
+  const hit = hits[0]
+  if (hit.causeSequence === attack.sequence) return true
+  if (!attack.playerCombat?.combatId || attack.playerCombat.combatId !== defense.playerCombat?.combatId
+    || defense.playerIndex == null || attack.playerIndex === defense.playerIndex
+    || span.some(e => e.type === 'attack' || e.playerCombat?.eventKind === 'attack' || e.type === 'turn-start')) return false
+  const choice = span.find(e => e.sequence === hit.causeSequence)
+  return choice?.type === 'prompt-resolved' && choice.causeSequence === choice.sequence
+    && span.some(e => e.type === 'combat-stage' && e.causeSequence === choice.sequence
+      && e.sequence > choice.sequence && e.sequence < hit.sequence && e.playerIndex === defense.playerIndex)
+}
+
+function combatResult(members: ActionEvent[], pending = false) {
   const outcomes = members.map(event => event.playerCombat?.outcomeCode)
   const has = (outcome: string) => outcomes.includes(outcome)
   const damage = members.find(event => event.playerCombat?.masterDamage != null)?.playerCombat?.masterDamage
@@ -1040,7 +1061,7 @@ function combatResult(members: ActionEvent[]) {
         : has('supported') ? '完成支援'
           : has('blocked') ? '完成抵挡'
             : has('unblocked') ? '未抵挡'
-              : '战斗结果未记录'
+              : pending && !has('completed') && !invalid ? '战斗进行中' : '战斗结果未记录'
   return { result: has('aborted') ? '进攻中止' : invalid ? `${invalid}；${settled}` : settled, damage }
 }
 
@@ -1055,7 +1076,7 @@ function hasConflictingCombatAuthority(members: ActionEvent[]) {
 }
 
 function projectCombat(attack: ActionEvent, members: ActionEvent[], you: number, neutralView: boolean,
-  history: ActionEvent[]): LogCombatRow | null {
+  history: ActionEvent[], pendingCombatId?: string): LogCombatRow | null {
   const cards = publicCards(attack)
   const attacker = cards[0]
   if (!attacker) return null
@@ -1082,7 +1103,7 @@ function projectCombat(attack: ActionEvent, members: ActionEvent[], you: number,
       : ['defense', 'support'].includes(finalTargetEvent.playerCombat?.eventKind ?? '')
         ? declaredDefender : '目标'
     : declaredDefender
-  const { result, damage } = combatResult(related)
+  const { result, damage } = combatResult(related, !!pendingCombatId && declared?.combatId === pendingCombatId)
   const detail: LogLineRow[] = []
   const shownInvalid = new Set<string>()
   for (const event of related) {
@@ -1093,11 +1114,8 @@ function projectCombat(attack: ActionEvent, members: ActionEvent[], you: number,
     const publicParticipants = publicCards(event)
     switch (combat.eventKind) {
       case 'defense': {
-        // Combat damage has its own log row. Effect damage has playerCombat metadata
-        // and must never suppress the fallback when the combat receipt is missing.
         const damageReported = combat.outcomeCode === 'unblocked' && combat.masterDamage != null
-          && history.filter(e => e.type === 'damage' && !e.playerCombat && e.causeSequence === attack.sequence
-            && e.playerIndex === event.playerIndex && e.sequence > attack.sequence && e.sequence < event.sequence).length === 1
+          && hasCombatDamage(attack, event, history)
         const blockers = publicParticipants.filter(card => card.instanceId !== combat.attackerInstanceId
           && card.instanceId !== combat.targetInstanceId)
         detail.push(line(event.sequence, 'defense', null,
@@ -1150,7 +1168,7 @@ function projectCombat(attack: ActionEvent, members: ActionEvent[], you: number,
 // detail，由 BattleEventLog 的「查看明细」展开。没有 cause 信息的事件（旧回放、准备期）保持独立成行。
 // 这些事件是"局面宣告"，玩家必须每回合都能看到：回合开始、天灾、试炼、胜负。它们虽在服务端继承了
 // 上一个意图的 CauseSequence，但不得被折叠——否则一次出牌之后的「回合开始，抽取1张牌」会消失。
-export function projectLog(events: ActionEvent[], you: number, names: string[], neutralView = false, firstPlayer?: number): LogRow[] {
+export function projectLog(events: ActionEvent[], you: number, names: string[], neutralView = false, firstPlayer?: number, pendingCombatId?: string): LogRow[] {
   const declaration = (event: ActionEvent) => event.type === 'initiative-choice'
     ? projectInitiative(event, you, neutralView, names, firstPlayer)
     : projectLine(event, you, [], [], neutralView, names)
@@ -1325,7 +1343,7 @@ export function projectLog(events: ActionEvent[], you: number, names: string[], 
     }
     if (event.type === 'attack' || event.playerCombat?.eventKind === 'attack') {
       const members = event.playerCombat?.combatId ? combats.get(event.playerCombat.combatId) ?? [] : []
-      const combat = projectCombat(event, members, you, neutralView, ordered)
+      const combat = projectCombat(event, members, you, neutralView, ordered, pendingCombatId)
       if (combat) rows.push(combat)
       continue
     }

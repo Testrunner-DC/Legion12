@@ -20,7 +20,7 @@ const uncertainty={status:'unknown',method:'none',low:null,high:null,reason:'重
 const item={cardId:'S01-0101',sampleSize:80,eligibleSampleSize:160,includedMatches:40,averageQuantity:2,inclusionRate:.5,wins:44,winRate:.55,winRateConfidence:{low:.45,high:.73},handCoverageSamples:80,unknownHandSamples:0,notStartedSamples:0,exactDrawCoverageSamples:80,gihSamples:40,gihWins:24,gihWinRate:.6,gihWinRateConfidence:{low:.45,high:.73},gnsSamples:40,gnsWins:20,gnsWinRate:.5,gnsWinRateConfidence:{low:.35,high:.65},inHandWinRateDelta:.1,inHandWinRateDeltaConfidence:{low:-.03,high:.23},baselineWinRate:.4,baselineWinRateConfidence:{low:.2,high:.5},winRateDelta:.2,winRateDeltaConfidence:{low:.05,high:.3},drawnMatches:30,playedMatches:20,drawnSamples:30,playedSamples:20,activatedSamples:19,settledSamples:18,resolvedSamples:16,negatedSamples:1,fizzledSamples:1,activatedCount:32,resolvedCount:29,negatedCount:1,fizzledCount:2,coverage,sampleStructure:{participantSamples:80,distinctMatches:40,distinctPlayers:3,knownPlayerSamples:80,anonymousPlayerSamples:0,maximumPlayerContribution:60,maximumPlayerContributionRate:.75,dependencyStatus:'dependent',uncertainty},comparison:{carriedSamples:32,comparisonSamples:35,insufficientStrata:2,excludedIncludedSamples:8,winRate:.52,delta:.08,weighting:'included-sample',uncertainty}}
 window.analyticsCalls=[];window.detailCalls=[]
 adminApi.cardAnalytics=async query=>{window.analyticsCalls.push(query);return {items:new URLSearchParams(location.search).has('empty')?[]:[item],total:1,summary:{eligibleMatches:80,sampleSize:80,coverage}}}
-adminApi.cardAnalyticsDetail=async(cardId,query)=>{window.detailCalls.push(query);return {summary:item,breakdowns:[{dimension:'effect-version',value:'l12-engine/abcdef123456789012345678901234567890/abcdefgh1234567812345678',sampleSize:40,eligibleSampleSize:80,wins:24,winRate:.6,winRateConfidence:{low:.45,high:.73},baselineWinRate:.5,winRateDelta:.1}],quantityDistribution:[{quantity:2,sampleSize:40,wins:24,winRate:.6}],turnDistribution:[],matchups:[],recentMatches:[],coverage}}
+adminApi.cardAnalyticsDetail=async(cardId,query)=>{window.detailCalls.push(query);return {summary:{...item,cardId},breakdowns:[{dimension:'effect-version',value:'l12-engine/abcdef123456789012345678901234567890/abcdefgh1234567812345678',sampleSize:40,eligibleSampleSize:80,wins:24,winRate:.6,winRateConfidence:{low:.45,high:.73},baselineWinRate:.5,winRateDelta:.1}],quantityDistribution:[{quantity:2,sampleSize:40,wins:24,winRate:.6}],turnDistribution:[],matchups:[],recentMatches:[],coverage}}
 createApp({render:()=>h('main',{class:'fixture-scroll',style:{height:'100vh',overflow:'auto'}},[h(Panel)])}).mount('#app')
 `
 const server = await createServer({ root, server: { host: '127.0.0.1', port: 0 }, plugins: [{
@@ -44,6 +44,7 @@ try {
     page.on('pageerror', error => errors.push(error.message))
     await page.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort())
     await page.goto('http://127.0.0.1:' + server.httpServer.address().port + '/__analytics__?fixture=1')
+    await page.getByRole('button', { name: '单卡仪表盘', exact: true }).click()
     await page.getByRole('button', { name: '分析卡牌', exact: true }).click()
     await page.getByRole('dialog', { name: '选择要分析的卡牌' }).waitFor()
     await page.locator('.single-card-actions').first().getByRole('button', { name: '选择', exact: true }).click()
@@ -78,6 +79,7 @@ try {
     assert.equal(overflow, false, 'Dashboard has horizontal page overflow at ' + width)
     await page.getByText('样本可靠性', { exact: true }).scrollIntoViewIfNeeded()
     await page.screenshot({ path: path.join(out, 'analytics-detail-' + width + '.png') })
+    await page.getByRole('button', { name: '证据', exact: true }).click()
     await page.getByText('数据质量与覆盖', { exact: true }).scrollIntoViewIfNeeded()
     const bottomVisible = await page.getByText('数据质量与覆盖', { exact: true })
       .evaluate(element => { const rect = element.getBoundingClientRect(); return rect.top >= 0 && rect.bottom <= innerHeight })

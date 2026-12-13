@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { adminApi, hasPermission, platformState, type AdminWorkbenchItem, type AdminWorkbenchSummary, type RuntimeStatus } from '@/l12/platform'
+import { adminApi, adminSample, hasPermission, platformState, type AdminWorkbenchItem, type AdminWorkbenchSummary, type RuntimeStatus } from '@/l12/platform'
 import AdminDrawer from './AdminDrawer.vue'
 import { visibleAdminSections } from './adminSections'
 import { localTime } from './AdminListBar.vue'
@@ -10,7 +10,7 @@ import UiNotice from './UiNotice.vue'
 
 const route = useRoute()
 const router = useRouter()
-const showRuntime = computed(() => route.query.runtime === '1')
+const showRuntime = computed(() => !adminSample.revision && route.query.runtime === '1')
 const runtime = ref<RuntimeStatus>()
 const runtimeError = ref('')
 const perf = computed(() => runtime.value?.httpPerformance)
@@ -55,7 +55,7 @@ function destination(item: AdminWorkbenchItem) {
 }
 function canHandle(item: AdminWorkbenchItem) {
   return item.severity !== 'unavailable' && !!item.count && (item.id === 'bugs'
-    ? hasPermission('admin.bugs.write') : item.id === 'renames' && hasPermission('admin.accounts.status.write'))
+    ? !adminSample.revision && hasPermission('admin.bugs.write') : item.id === 'renames' && hasPermission('admin.accounts.status.write'))
 }
 let sequence = 0
 async function load() {
@@ -117,7 +117,8 @@ onBeforeUnmount(() => { ++sequence })
       <UiNotice v-if="summary?.partial" kind="warning">
         部分摘要暂时不可用 · {{ summary.unavailableSections.map(key => names[key] || key).join('、') }}。其余区块可查看。
       </UiNotice>
-      <section v-if="canMonitor" class="block" aria-labelledby="anomaly-title">
+      <p v-if="canMonitor && adminSample.revision">运行状态、存储与安全告警请切换到「真实测试」查看。</p>
+      <section v-else-if="canMonitor" class="block" aria-labelledby="anomaly-title">
         <h3 id="anomaly-title">运行与异常</h3>
         <article v-for="item in issues" :key="item.id" class="signal" :data-state="item.severity">
           <strong>{{ signals[item.severity] || '待核实' }}</strong>

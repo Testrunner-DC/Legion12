@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import ts from 'typescript'
+import { reactive, watch } from 'vue'
 import { parse } from '@vue/compiler-sfc'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
@@ -14,16 +15,19 @@ const SyntheticPage = { render: () => null }
 
 function createActualRouter({ verified = true, account = { id: 'synthetic-user' }, admin = true } = {}) {
   const authState = { verified }
-  const platformState = { account }
+  const platformState = reactive({ account })
+  let sampleClears = 0
   const canAccessAdmin = { value: admin }
   let refreshCalls = 0
   const module = { exports: {} }
   const syntheticRequire = id => {
+    if (id === 'vue') return { watch }
     if (id === 'vue-router') return { createRouter, createWebHistory: createMemoryHistory }
     if (id === '@/l12/platform') return {
       authState,
       canAccessAdmin,
       platformState,
+      clearAdminSample: () => { sampleClears++ },
       refreshCurrentAccount: async () => { refreshCalls++ },
     }
     if (id === '@/chunkRecovery') return {
@@ -47,6 +51,7 @@ function createActualRouter({ verified = true, account = { id: 'synthetic-user' 
     authState,
     platformState,
     canAccessAdmin,
+    sampleClears: () => sampleClears,
     refreshCalls: () => refreshCalls,
   }
 }
@@ -78,6 +83,17 @@ assert.match(routerSource, /name: 'not-found', component: \(\) => import\('@\/l1
 assert.match(notFoundSource, />页面不存在</); assert.match(notFoundSource, /to="\/"/); checks += 2
 assert.doesNotMatch(notFoundSource, /useRoute|\$route|fullPath|pathMatch|route\.path/, 'the 404 page must not echo an untrusted URL'); checks++
 assert.match(notFoundSource, /font-family:'Microsoft YaHei','微软雅黑',system-ui,sans-serif/, 'the page must keep the shared Chinese sans-serif stack'); checks++
+
+const scope = createActualRouter()
+await navigate(scope.router, '/admin')
+await navigate(scope.router, '/admin/matches/archive')
+assert.equal(scope.sampleClears(), 0, 'admin navigation retains its sample'); checks++
+scope.platformState.account.permissionVersion = 2
+assert.equal(scope.sampleClears(), 1, 'a permission change clears the current sample'); checks++
+scope.platformState.token = 'synthetic-session'
+assert.equal(scope.sampleClears(), 2, 'a session change clears the current sample'); checks++
+await navigate(scope.router, adminUnknownTarget)
+assert.equal(scope.sampleClears(), 3, 'an unrecognised admin path leaves the sample scope'); checks++
 
 const authorized = createActualRouter()
 const legacyRedirects = [
