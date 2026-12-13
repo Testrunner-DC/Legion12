@@ -333,7 +333,7 @@ public sealed partial class L12PlatformStore
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "SELECT storage_revision FROM platform_state WHERE singleton_id=1;";
+        command.CommandText = $"SELECT {CurrentRevisionSql} FROM platform_state WHERE singleton_id=1;";
         var value = command.ExecuteScalar();
         if (value is null || value is DBNull)
             throw new InvalidDataException("保存缺少平台状态");
@@ -344,6 +344,7 @@ public sealed partial class L12PlatformStore
         CoreSnapshot snapshot, string snapshotChecksum, DataFile data,
         long expectedStorageRevision, bool privateDeckObjectWrite)
     {
+        var baseRevision = FoldAudioRows(connection, transaction, expectedStorageRevision);
         using var metric = L12PlatformOperationMetrics.Measure(L12PlatformOperationPhase.SnapshotWrite);
         using (var command = connection.CreateCommand())
         {
@@ -364,7 +365,7 @@ public sealed partial class L12PlatformStore
             command.Parameters.AddWithValue("$json", CoreSnapshotParameter(snapshot));
             command.Parameters.AddWithValue("$checksum", snapshotChecksum);
             command.Parameters.AddWithValue("$updated", DateTimeOffset.UtcNow.ToString("O"));
-            command.Parameters.AddWithValue("$expected", expectedStorageRevision);
+            command.Parameters.AddWithValue("$expected", baseRevision);
             if (command.ExecuteNonQuery() != 1)
             {
                 var current = ReadStorageRevision(connection, transaction);

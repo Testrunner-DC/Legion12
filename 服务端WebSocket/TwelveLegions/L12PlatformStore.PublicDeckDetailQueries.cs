@@ -33,8 +33,8 @@ public sealed partial class L12PlatformStore
         using (var state = connection.CreateCommand())
         {
             state.Transaction = transaction;
-            state.CommandText = """
-                SELECT schema_version,storage_revision,(SELECT value FROM storage_meta WHERE key='schema_version')
+            state.CommandText = $"""
+                SELECT schema_version,{CurrentRevisionSql},(SELECT value FROM storage_meta WHERE key='schema_version')
                 FROM platform_state WHERE singleton_id=1;
                 """;
             using var stored = state.ExecuteReader();

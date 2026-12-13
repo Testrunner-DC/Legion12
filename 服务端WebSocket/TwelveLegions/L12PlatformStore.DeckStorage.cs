@@ -267,6 +267,7 @@ public sealed partial class L12PlatformStore
         if (!FixedEquals(stored.Checksum, Sha256(stored.Json)))
             throw new InvalidDataException("牌库启动平台快照校验失败");
         var captured = DeserializeDataAndValidate(stored.Json);
+        HydrateAudioRows(connection, read, captured);
         if (captured.Version != ReadStorageRevision(connection, read))
             throw new InvalidDataException("牌库启动平台版本不一致");
         HydrateDeckDomain(connection, captured, read);

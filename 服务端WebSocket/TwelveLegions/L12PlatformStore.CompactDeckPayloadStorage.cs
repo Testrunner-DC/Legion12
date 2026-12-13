@@ -228,6 +228,14 @@ public sealed partial class L12PlatformStore
     private static void SetStorageSchemaVersion(SqliteConnection connection, SqliteTransaction transaction,
         int version)
     {
+        // Pending audio rows forbid a legacy writer from advancing or replacing the base.
+        // Opening an already-current store needs no schema UPDATE.
+        if (ReadMeta(connection, "audio_v1_revision", transaction) is not null)
+        {
+            if (version != PlatformStorageSchemaVersion || ReadMeta(connection, "schema_version", transaction) != version.ToString())
+                throw new InvalidDataException("偏好回填前禁止变更平台存储格式");
+            return;
+        }
         SetStorageMeta(connection, transaction, "schema_version", version.ToString());
         using var state = connection.CreateCommand();
         state.Transaction = transaction;

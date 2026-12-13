@@ -310,8 +310,8 @@ public sealed partial class L12PlatformStore
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = """
-            SELECT schema_version,storage_revision FROM platform_state WHERE singleton_id=1;
+        command.CommandText = $"""
+            SELECT schema_version,{CurrentRevisionSql} FROM platform_state WHERE singleton_id=1;
             """;
         using var reader = command.ExecuteReader();
         if (!reader.Read() || reader.GetInt32(0) != PlatformStorageSchemaVersion)

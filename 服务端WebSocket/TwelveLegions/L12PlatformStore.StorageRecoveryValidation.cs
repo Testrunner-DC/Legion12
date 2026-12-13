@@ -20,7 +20,7 @@ public sealed partial class L12PlatformStore
         using (var business = connection.CreateCommand())
         {
             business.Transaction = transaction;
-            business.CommandText = "SELECT business_version FROM platform_state WHERE singleton_id=1;";
+            business.CommandText = $"SELECT business_version+({CurrentRevisionSql}-storage_revision) FROM platform_state WHERE singleton_id=1;";
             if (Convert.ToInt64(business.ExecuteScalar()) != (data.BusinessVersion ?? data.Version))
                 throw new InvalidDataException("恢复副本平台业务版本不一致");
         }

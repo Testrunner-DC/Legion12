@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "20261213-test-preference-rows",
+  "date": "2026-12-13",
+  "audience": "internal",
+  "reason": "仅隔离测试服试点按账号提交偏好，普通服务保留完整保存路径。补齐版本冲突、恢复和回填校验。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.AudioRows.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.ChatPersistence.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.CompactDeckPayloadStorage.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.DeckStorage.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.PrivateDeckPersistence.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.PublicDeckDetailQueries.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.PublicDeckReferenceQueries.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.RankedBroadcastStorage.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.StorageRecoveryValidation.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.TransactionalStorage.cs"
+  ]
+}

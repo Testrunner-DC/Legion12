@@ -55,10 +55,13 @@ public sealed class AudioPreferenceSaveTests(ITestOutputHelper output)
         Assert.Equal(latest, f.Store.Login(user.Username, "Password123!").Account!.AudioPreferences);
     }
 
-    [Fact]
-    public async Task LegacyHttpUpdatePreservesAbsentFieldsAndFinalValueSurvivesLogin()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LegacyHttpUpdatePreservesAbsentFieldsAndFinalValueSurvivesLogin(bool rowWrites)
     {
         using var f = new RankedIdentityFixture();
+        f.Store.TestRunAudioRowWrites = rowWrites;
         var user = f.CreateAccount("perf7c");
         var login = f.Store.Login(user.Username, "Password123!");
         await using var recorder = new MatchRecorder(Path.Combine(Path.GetDirectoryName(f.Path)!, "prefs.db"));

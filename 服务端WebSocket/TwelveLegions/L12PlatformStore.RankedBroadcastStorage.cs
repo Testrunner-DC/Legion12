@@ -730,6 +730,7 @@ public sealed partial class L12PlatformStore
         var stored = ReadSnapshot(connection, transaction)
             ?? throw new InvalidDataException("排位广播事务缺少平台快照");
         var latest = DeserializeDataAndValidate(ValidateSnapshot(stored));
+        HydrateAudioRows(connection, transaction, latest);
         if (latest.Version != ReadStorageRevision(connection, transaction))
             throw new InvalidDataException("排位广播事务平台版本不一致");
         HydrateDeckDomain(connection, latest, transaction);
@@ -824,9 +825,9 @@ public sealed partial class L12PlatformStore
         using (var header = connection.CreateCommand())
         {
             header.Transaction = transaction;
-            header.CommandText = "SELECT storage_revision,snapshot_sha256 FROM platform_state WHERE singleton_id=1;";
+            header.CommandText = $"SELECT storage_revision,snapshot_sha256 FROM platform_state WHERE singleton_id=1 AND storage_revision={CurrentRevisionSql};";
             using var reader = header.ExecuteReader();
-            if (!reader.Read()) throw new InvalidDataException("排位广播事务缺少平台快照");
+            if (!reader.Read()) return false; // No base-only shortcut when audio rows are pending.
             if (reader.GetInt64(0) != unchanged.Version || !FixedEquals(reader.GetString(1), anchor.CoreChecksum))
                 return false;
         }
@@ -920,6 +921,7 @@ public sealed partial class L12PlatformStore
             var stored = ReadSnapshot(connection, transaction)
                 ?? throw new InvalidDataException("排位广播反向迁移缺少平台快照");
             var data = DeserializeDataAndValidate(ValidateSnapshot(stored));
+            HydrateAudioRows(connection, transaction, data);
             if (data.Version != ReadStorageRevision(connection, transaction))
                 throw new InvalidDataException("排位广播反向迁移平台版本不一致");
             HydrateDeckDomain(connection, data, transaction);

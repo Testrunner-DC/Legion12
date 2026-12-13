@@ -40,6 +40,7 @@ if (sharedGallery is not null) await sharedGallery.StartAsync();
 var platform = new L12PlatformStore(Path.Combine(runtimePath, "platform.json"), catalog.PresetDecks,
     officialCards: catalog.Cards, officialAlternateArts: catalog.OfficialAlternateArts,
     officialCardProducts: catalog.CardProducts, sharedGallery: sharedGallery);
+platform.TestRunAudioRowWrites = ephemeralTestMatches;
 platform.ApplyPrivateDeckPersistenceStartup(privateDeckObjectPersistenceEnabled);
 if (L12TestRunStorageProfile.AcceptanceDataEnabled(ephemeralTestMatches,
         Environment.GetEnvironmentVariable(L12TestRunStorageProfile.AcceptanceDataEnvironmentKey)))

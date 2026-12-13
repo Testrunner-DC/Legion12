@@ -148,6 +148,7 @@ public sealed partial class L12PlatformStore
                 var recoveredData = DeserializeDataAndValidate(snapshot.Json);
                 if (!FixedEquals(snapshot.Checksum, Sha256(snapshot.Json)))
                     throw new InvalidDataException("恢复副本快照校验和不匹配");
+                HydrateAudioRows(recovered, transaction, recoveredData);
                 ValidateRecoveredDeckDomain(recovered, transaction, recoveredData);
                 HydrateRankedBroadcastObjects(recovered, recoveredData, transaction);
                 transaction.Commit();
@@ -177,23 +178,24 @@ public sealed partial class L12PlatformStore
             using var connection = OpenDatabase(_databasePath, readOnly: false);
             InitializeStorageSchema(connection);
             AssertDatabaseIntegrity(connection);
-            var snapshot = ReadSnapshot(connection);
+            (string Json, string Checksum)? snapshot;
             DataFile data;
+            using (var read = connection.BeginTransaction(deferred: true))
+            {
+                snapshot = ReadSnapshot(connection, read);
+                if (snapshot is { } stored)
+                {
+                    _snapshotChecksumValid = FixedEquals(stored.Checksum, Sha256(stored.Json));
+                    if (!_snapshotChecksumValid)
+                        throw new InvalidDataException("SQLite 平台快照校验和不匹配");
+                    data = DeserializeDataAndValidate(stored.Json);
+                    HydrateAudioRows(connection, read, data);
+                }
+                else data = LoadLegacyForMigration();
+            }
 
-            if (snapshot is null)
-            {
-                data = LoadLegacyForMigration();
-                PersistInitialSnapshot(connection, data);
-            }
-            else
-            {
-                var stored = snapshot.Value;
-                _snapshotChecksumValid = FixedEquals(stored.Checksum, Sha256(stored.Json));
-                if (!_snapshotChecksumValid)
-                    throw new InvalidDataException("SQLite 平台快照校验和不匹配");
-                data = DeserializeDataAndValidate(stored.Json);
-                data = ImportChangedLegacyMirrorIfNeeded(connection, data);
-            }
+            if (snapshot is null) PersistInitialSnapshot(connection, data);
+            else data = ImportChangedLegacyMirrorIfNeeded(connection, data);
 
             data = EnsureAndHydrateDeckDomainStorage(connection, data);
             data = EnsureAndHydrateAccountSessionStorage(connection, data);
@@ -295,7 +297,7 @@ public sealed partial class L12PlatformStore
 
     private void PersistTransactionalData(bool businessChange,
         Action<SqliteConnection, SqliteTransaction>? objectWrite,
-        bool privateDeckObjectWrite, SaveEntry entry)
+        bool privateDeckObjectWrite, SaveEntry entry, AccountRow? audioOnly = null)
     {
         var operationMetric = L12PlatformOperationMetrics.Begin();
         var walBefore = L12ExperienceMetrics.WalSize(_databasePath);
@@ -327,15 +329,19 @@ public sealed partial class L12PlatformStore
         try
         {
             using var connection = OpenDatabase(_databasePath, readOnly: false);
-            if (objectWrite is null) InitializeStorageSchema(connection);
-            FilterMigratedAuditSnapshot(connection, _data);
+            if (audioOnly is null)
+            {
+                if (objectWrite is null) InitializeStorageSchema(connection);
+                FilterMigratedAuditSnapshot(connection, _data);
+            }
             var expectedRevision = _data.Version;
             _data.BusinessVersion ??= _data.Version;
             _data.Version++;
             if (businessChange) _data.BusinessVersion++;
             using var transaction = connection.BeginTransaction(deferred: false);
             var initialChanges = L12ExperienceMetrics.Changes(connection);
-            var validatedAudit = MergeIndependentAudit(connection, _data, transaction, prepareAppend: true);
+            var validatedAudit = audioOnly is null
+                ? MergeIndependentAudit(connection, _data, transaction, prepareAppend: true) : null;
             var completedFinalizationRevision = ReadLatestSeasonFinalizationRevision(connection, transaction);
             if (expectedRevision < completedFinalizationRevision)
                 throw new L12SeasonFinalizationStaleWriteException(
@@ -346,45 +352,54 @@ public sealed partial class L12PlatformStore
                 if (currentRevision != expectedRevision)
                     throw new L12PlatformStorageConflictException(expectedRevision, currentRevision);
             }
-            if (objectWrite is null) PersistDeckDomainSnapshot(connection, transaction, _data);
-            else objectWrite(connection, transaction);
-            if (privateDeckObjectWrite)
+            string? snapshotChecksum = null;
+            if (audioOnly is not null)
             {
-                var currentStorageRevision = ReadStorageRevision(connection, transaction);
-                if (currentStorageRevision != expectedRevision)
-                    throw new L12PrivateDeckStorageConflictException(expectedRevision, currentStorageRevision);
+                WriteAudioRow(connection, transaction, expectedRevision, audioOnly.Id, AudioView(audioOnly));
             }
-            SynchronizeRankedBroadcastObjectsForFullSave(connection, transaction, _data);
-            if (objectWrite is null && chatAccountDeletions.Length != 0)
-                SynchronizeChatAccountDeletions(connection, transaction, _data, chatAccountDeletions);
-            SynchronizeAccountSessionRows(connection, transaction, _data.Sessions);
-            SynchronizeLoginThrottleRows(connection, transaction, _data.LoginThrottles);
-            SynchronizeFriendRows(connection, transaction, _data.Friends);
-            SynchronizeBlockedAccountRows(connection, transaction, _data.BlockedAccounts);
-            StorageFailureInjector?.Invoke("before-snapshot-write");
-            var snapshot = PrepareCoreSnapshot(_data, connection, transaction);
-            if (privateDeckObjectWrite) StorageFailureInjector?.Invoke("before-private-deck-snapshot");
-            // Reuse the size already computed by the serializer. Never walk the snapshot again.
-            snapshotBytes = snapshot.JsonValue switch
+            else
             {
-                StreamedCoreSnapshot streamed => streamed.ByteLength,
-                byte[] bytes => bytes.Length,
-                string legacy => (long)legacy.Length * sizeof(char),
-                _ => 0,
-            };
-            var snapshotChecksum = snapshot.Checksum;
-            UpsertSnapshotCas(connection, transaction, snapshot, snapshotChecksum,
-                _data, expectedRevision, privateDeckObjectWrite);
-            StorageFailureInjector?.Invoke("before-audit-append");
-            AppendIndependentAudit(connection, transaction, _data.AdminAudit, validatedAudit);
-            StorageFailureInjector?.Invoke("after-audit-append");
+                if (objectWrite is null) PersistDeckDomainSnapshot(connection, transaction, _data);
+                else objectWrite(connection, transaction);
+                if (privateDeckObjectWrite)
+                {
+                    var currentStorageRevision = ReadStorageRevision(connection, transaction);
+                    if (currentStorageRevision != expectedRevision)
+                        throw new L12PrivateDeckStorageConflictException(expectedRevision, currentStorageRevision);
+                }
+                SynchronizeRankedBroadcastObjectsForFullSave(connection, transaction, _data);
+                if (objectWrite is null && chatAccountDeletions.Length != 0)
+                    SynchronizeChatAccountDeletions(connection, transaction, _data, chatAccountDeletions);
+                SynchronizeAccountSessionRows(connection, transaction, _data.Sessions);
+                SynchronizeLoginThrottleRows(connection, transaction, _data.LoginThrottles);
+                SynchronizeFriendRows(connection, transaction, _data.Friends);
+                SynchronizeBlockedAccountRows(connection, transaction, _data.BlockedAccounts);
+                StorageFailureInjector?.Invoke("before-snapshot-write");
+                var snapshot = PrepareCoreSnapshot(_data, connection, transaction);
+                if (privateDeckObjectWrite) StorageFailureInjector?.Invoke("before-private-deck-snapshot");
+                // Reuse the size already computed by the serializer. Never walk the snapshot again.
+                snapshotBytes = snapshot.JsonValue switch
+                {
+                    StreamedCoreSnapshot streamed => streamed.ByteLength,
+                    byte[] bytes => bytes.Length,
+                    string legacy => (long)legacy.Length * sizeof(char),
+                    _ => 0,
+                };
+                snapshotChecksum = snapshot.Checksum;
+                UpsertSnapshotCas(connection, transaction, snapshot, snapshotChecksum,
+                    _data, expectedRevision, privateDeckObjectWrite);
+                StorageFailureInjector?.Invoke("before-audit-append");
+                AppendIndependentAudit(connection, transaction, _data.AdminAudit, validatedAudit);
+                StorageFailureInjector?.Invoke("after-audit-append");
+            }
             StorageFailureInjector?.Invoke("before-commit");
             var rollbackSnapshot = SerializeRollbackState(_data);
             var sessionActivity = PrepareCommittedSessionActivityMeasured(_data, rollbackSnapshot);
             // The broadcast objects were synchronized and read back in this same
             // transaction. Prepare all allocations before commit, then publish
             // the same-generation anchor alongside the committed read indexes.
-            var broadcastReadAnchor = PrepareRankedBroadcastReadAnchor(_data, rollbackSnapshot, snapshotChecksum);
+            var broadcastReadAnchor = snapshotChecksum is null ? null
+                : PrepareRankedBroadcastReadAnchor(_data, rollbackSnapshot, snapshotChecksum);
             StorageFailureInjector?.Invoke("after-rollback-serialize");
             var commitAt = System.Diagnostics.Stopwatch.GetTimestamp();
             try
@@ -460,6 +475,7 @@ public sealed partial class L12PlatformStore
             using (L12PlatformOperationMetrics.Measure(L12PlatformOperationPhase.Hydration))
             {
                 latest = DeserializeDataAndValidate(stored.Json);
+                HydrateAudioRows(connection, transaction, latest);
                 if (latest.Version != ReadStorageRevision(connection, transaction))
                     throw new InvalidDataException("冲突刷新平台版本不一致");
                 StorageFailureInjector?.Invoke("after-conflict-snapshot-read");
@@ -556,6 +572,7 @@ public sealed partial class L12PlatformStore
                 using (L12PlatformOperationMetrics.Measure(L12PlatformOperationPhase.Hydration))
                 {
                     latest = stored.DeserializeAndValidate();
+                    HydrateAudioRows(connection, transaction, latest);
                     var committedSessionActivity = Volatile.Read(ref _committedSessionActivity);
                     sessionAuthorityRequiresRefresh = !committedSessionActivity.Available
                         || committedSessionActivity.Revision != latest.Version;
@@ -695,6 +712,7 @@ public sealed partial class L12PlatformStore
     private static void UpsertSnapshot(SqliteConnection connection, SqliteTransaction transaction,
         CoreSnapshot snapshot, string snapshotChecksum, string mirrorChecksum, DataFile data)
     {
+        FoldAudioRows(connection, transaction, data.Version - 1);
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = $"""
@@ -1630,6 +1648,7 @@ public sealed partial class L12PlatformStore
                 using (L12PlatformOperationMetrics.Measure(L12PlatformOperationPhase.Hydration))
                 {
                     restored = DeserializeDataAndValidate(stored.Json);
+                    HydrateAudioRows(connection, transaction, restored);
                     ValidateRecoveredDeckDomain(connection, transaction, restored);
                     HydrateRankedBroadcastObjects(connection, restored, transaction);
                     MergeIndependentAudit(connection, restored, transaction);

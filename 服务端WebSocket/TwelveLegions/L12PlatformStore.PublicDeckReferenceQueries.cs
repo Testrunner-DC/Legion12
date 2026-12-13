@@ -47,8 +47,8 @@ public sealed partial class L12PlatformStore
             throw new L12PlatformStorageUnavailableException(_storageIssue ?? "公开牌库事务存储当前不可用");
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = """
-            SELECT schema_version,storage_revision,
+        command.CommandText = $"""
+            SELECT schema_version,{CurrentRevisionSql},
                    (SELECT value FROM storage_meta WHERE key='schema_version'),
                    (SELECT value FROM storage_meta WHERE key='deck_payload_format_state')
             FROM platform_state WHERE singleton_id=1;

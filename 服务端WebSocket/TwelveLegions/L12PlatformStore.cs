@@ -942,15 +942,11 @@ public sealed partial class L12PlatformStore
                 if (_adminTransactionDepth == 0) VerifyUnchangedAudioRevision();
                 return current;
             }
-            row.MusicEnabled = next.MusicEnabled;
-            row.MusicVolume = next.MusicVolume;
-            row.SfxEnabled = next.SfxEnabled;
-            row.SfxVolume = next.SfxVolume;
-            row.CardSize = next.CardSize;
-            row.Animation = next.Animation;
-            row.MobileLayout = next.MobileLayout;
-            row.FontSize = next.FontSize!;
-            SaveFrom(SaveEntry.Settings);
+            SetAudio(row, next);
+            if (TestRunAudioRowWrites && _adminTransactionDepth == 0)
+                PersistTransactionalData(true, null, false, SaveEntry.Settings, row);
+            else
+                SaveFrom(SaveEntry.Settings);
             return next;
         }
     }
