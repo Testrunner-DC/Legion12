@@ -173,7 +173,8 @@ try {
       assert.equal(await row.count(), 1, 'The precise built-in code must select one entry')
       return row
     }
-    await (await queryRow()).getByRole('button', { name: '更换卡图', exact: true }).click()
+    await (await queryRow()).getByRole('button', { name: '资料详情' }).click()
+    await page.getByRole('dialog', { name: '卡片资料' }).getByRole('button', { name: '更换卡图', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: '更换卡图', exact: true })
     stage = 'builtin-upload-and-replace'
     const media = await upload(page, dialog, '#195b7e')
@@ -209,7 +210,8 @@ try {
     art = (await page.evaluate(() => window.__galleryHttpQa.readPublic())).find(item => item.id === baseline.id)
     assertIdentity(art); assert.equal(art.mediaAssetId, media.id)
     stage = 'builtin-restore-through-risk-dialog'
-    await (await queryRow()).getByRole('button', { name: '更换卡图', exact: true }).click()
+    await (await queryRow()).getByRole('button', { name: '资料详情' }).click()
+    await page.getByRole('dialog', { name: '卡片资料' }).getByRole('button', { name: '更换卡图', exact: true }).click()
     const restoredResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/admin/alternate-arts/image' && response.request().method() === 'PUT')
     await dialog.getByRole('button', { name: '恢复系统卡图', exact: true }).click()
     await page.locator('.admin-risk-dialog').getByRole('button', { name: '恢复系统卡图', exact: true }).click()
@@ -239,6 +241,7 @@ try {
     await page.getByLabel('编号', { exact: true }).fill(code)
     await page.getByRole('button', { name: '查询', exact: true }).click()
     const row = page.locator('.gallery-list article').filter({ hasText: code })
+    await row.getByRole('button', { name: '资料详情' }).click()
     await row.getByRole('button', { name: '编辑资料', exact: true }).click()
     const editor = page.locator('.art-editor')
     await editor.getByRole('button', { name: '新建产品', exact: true }).click()
@@ -269,6 +272,7 @@ try {
     await page.getByRole('button', { name: '查询', exact: true }).click()
     const persistedRow = page.locator('.gallery-list article').filter({ hasText: code })
     await persistedRow.getByText(title, { exact: false }).waitFor()
+    await persistedRow.getByRole('button', { name: '资料详情' }).click()
     await persistedRow.getByRole('button', { name: '编辑资料', exact: true }).click()
     assert.equal(await page.locator('.art-editor .metadata-choice label').filter({ hasText: title }).locator('input[type=checkbox]').isChecked(), true)
     const publicContext = await browser.newContext({ viewport: { width: 1366, height: 900 } })
@@ -326,6 +330,7 @@ try {
   await page.getByLabel('编号', { exact: true }).fill(code)
   await page.getByRole('button', { name: '查询', exact: true }).click()
   const row = page.locator('.gallery-list article').filter({ hasText: code })
+  await row.getByRole('button', { name: '资料详情' }).click()
   await row.getByRole('button', { name: '更换卡图', exact: true }).click()
   const imageDialog = page.getByRole('dialog', { name: '更换卡图', exact: true })
   const secondMedia = await upload(page, imageDialog, '#8b4fa0')

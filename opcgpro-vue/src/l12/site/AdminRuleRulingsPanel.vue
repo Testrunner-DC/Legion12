@@ -7,6 +7,7 @@ import SingleCardPicker, { type SingleCardPickerItem } from '@/l12/SingleCardPic
 import MediaUploadField from './MediaUploadField.vue'
 import SiteMediaPicker from './SiteMediaPicker.vue'
 import { loadSiteMediaReferences } from './siteMediaReferences'
+import AdminDrawer from './AdminDrawer.vue'
 import AdminRiskActionDialog from './AdminRiskActionDialog.vue'
 import { useAdminRiskAction } from './useAdminRiskAction'
 import { useActionGate } from '../useActionGate'
@@ -20,6 +21,43 @@ const emit = defineEmits<{ notice: [value: string] }>()
 const { riskAction, riskBusy, riskError, requestRiskAction, cancelRiskAction, confirmRiskAction } = useAdminRiskAction()
 const { pending: mutationBusy, run: runMutation } = useActionGate()
 const workspace = ref<Workspace | null>(null)
+const documentType = ref<'center'|'ruling'>('center')
+const reference = ref<'sources'|'history'|null>(null)
+function selectWorkspace(area: Workspace) {
+  if (area === 'sources' || area === 'history') { reference.value = area; return }
+  workspace.value = area
+  reference.value = null
+}
+const comparison = ref<{ id: string; collection: string }>()
+const fieldLabels: Record<string, string> = {
+  id: '编号', question: '问题', answer: '裁定', status: '状态', cardIds: '关联卡牌',
+  productIds: '收录产品', sourceIds: '来源', supersedes: '替代项', sourceKind: '来源类型',
+  sourceRef: '来源说明', effectiveAt: '生效时间', recordedAt: '记录日期', scope: '内容类型',
+  category: '分类', chapter: '板块', topic: '章节', title: '标题', text: '正文', body: '内容',
+  summary: '摘要', mediaAssetId: '图片编号', tags: '标签', topics: '规则主题',
+}
+function fieldText(value: unknown): string {
+  if (value === undefined || value === null || value === '') return '未填写'
+  if (Array.isArray(value)) return value.map(fieldText).join('、') || '无'
+  if (typeof value === 'object') return JSON.stringify(value)
+  return String(value)
+}
+const difference = computed(() => {
+  const target = comparison.value
+  if (!target) return
+  const { id, collection } = target
+  const entry = collection === 'entries' ? entries.value.find(row => row.id === id) : undefined
+  const draft = entry || centerItems.value.find(item => item.collection === collection && item.id === id)?.row
+  if (!draft) return
+  const live = entry ? findPublishedRuling(entry) : findPublishedCenter(collection, id)
+  const field = (data: object | undefined, key: string) => (data as Record<string, unknown> | undefined)?.[key]
+  const changes = [...new Set([...Object.keys(draft), ...Object.keys(live || {})])].flatMap(key => {
+    const previous = field(live, key), next = field(draft, key)
+    if (JSON.stringify(previous) === JSON.stringify(next)) return []
+    return [{ key, label: fieldLabels[key] || key, before: fieldText(previous), after: fieldText(next) }]
+  })
+  return { changes, exists: !!live }
+})
 const entries = ref<RuleRuling[]>([])
 const ruleCenterDocument = ref<RuleCenterDocument>(createRuleCenterDraft())
 const ruleCenterDraft = computed(() => JSON.stringify(ruleCenterDocument.value, null, 2))
@@ -112,11 +150,13 @@ const centerItems = computed(() => {
 const rulingItems = computed(() => entries.value.map((item, index) => ({ item, index, state: rulingState(item) })))
 const activeCenterItems = computed(() => centerItems.value.filter(item => workspace.value === 'drafts'
   ? item.state === 'draft' || item.state === 'changed' : item.state === 'published' || item.state === 'scheduled'))
-const activeRulingItems = computed(() => rulingItems.value.filter(item => workspace.value === 'drafts'
+const visibleRulings = computed(() => rulingItems.value.filter(item => workspace.value === 'drafts'
   ? item.state === 'draft' || item.state === 'changed' : item.state === 'published' || item.state === 'scheduled'))
 const supersededCenterItems = computed(() => centerItems.value.filter(item => item.state === 'superseded'))
 const supersededRulingItems = computed(() => rulingItems.value.filter(item => item.state === 'superseded'))
+const activeRulingItems = computed(() => documentType.value === 'ruling' ? visibleRulings.value : [])
 const activeCenterGroup = computed(() => {
+  if (documentType.value !== 'center') return
   const group = centerCollectionDefinitions.find(item => item.id === activeCenterCollection.value)
   if (!group) return undefined
   return { ...group, items: activeCenterItems.value.filter(item => item.collection === group.id) }
@@ -231,6 +271,9 @@ function addRuling(sourceId = '') {
     status: 'pending', cardIds: [], productIds: [], tags: [], topics: ['effects-stack'],
     sourceIds: sourceId ? [sourceId] : [], supersedes: sourceId ? [sourceId] : [] })
   workspace.value = 'drafts'
+  documentType.value = 'ruling'
+  reference.value = null
+  void revealDraftItem(id)
 }
 function startFromSource(sourceId: string) { selectedSource.value = sourceId; addRuling(sourceId) }
 function removeRuling(index: number) {
@@ -262,6 +305,7 @@ async function addCenterItem(collection: string = activeCenterCollection.value) 
     const document = ruleCenterDocument.value as unknown as Record<string, Array<Record<string, unknown>>>
     const itemId = String(document[collection]?.at(-1)?.id || '')
     workspace.value = 'drafts'
+    activeCenterCollection.value = centerCollectionDefinitions.find(item => item.id === collection)?.id ?? activeCenterCollection.value
     notice('已新建规则资料子板块；稳定编号由系统自动分配')
     if (itemId) await revealDraftItem(itemId)
   } catch (error) { notice(error instanceof Error ? error.message : '规则资料子板块新建失败') }
@@ -493,17 +537,24 @@ onMounted(load)
     <p v-if="readPending" role="status" data-read-state="loading">正在读取规则资料…</p>
     <p v-else-if="readFailure" role="alert" data-read-state="error">规则资料读取失败 · {{ readFailure }}<span v-if="workspace">以下内容未完整刷新，请核对后再操作。</span></p>
     <template v-if="workspace">
-    <nav class="workspace-tabs" aria-label="规则审核工作区"><button v-for="(_, id) in workspaceLabels" :key="id" :class="{ active: workspace === id }" @click="workspace = id"><b>{{ workspaceLabels[id] }}</b><span>{{ workspaceCounts[id] }}</span></button></nav>
+    <nav class="workspace-tabs" aria-label="规则审核工作区"><button v-for="(_, id) in workspaceLabels" :key="id" :class="{ active: workspace === id }" @click="selectWorkspace(id)"><b>{{ workspaceLabels[id] }}</b><span>{{ workspaceCounts[id] }}</span></button></nav>
     <div class="review-summary"><b>规则中心 {{ centerVersion }} · 裁定库 {{ rulingVersion }}</b><span>状态由草稿、已发布快照、生效时间、字段差异和替代关系自动派生。</span></div>
     </template>
 
     <section v-if="workspace === 'drafts' || workspace === 'published'" class="workspace-panel">
       <header><div><small>{{ workspace === 'drafts' ? 'DRAFT REVIEW' : 'PUBLISHED' }}</small><h4>{{ workspaceLabels[workspace] }}</h4></div><p>{{ workspace === 'drafts' ? '待审核和已发布后修改的对象在这里处理。' : '当前已生效和已审核待生效的对象在这里查看。' }}</p></header>
+      <nav class="document-type" aria-label="内容类型">
+        <button :aria-pressed="documentType === 'center'" @click="documentType='center'">规则正文 · {{ activeCenterItems.length }}</button>
+        <button :aria-pressed="documentType === 'ruling'" @click="documentType='ruling'">裁定问答 · {{ visibleRulings.length }}</button>
+      </nav>
+      <template v-if="documentType === 'center'">
       <nav class="center-collection-tabs" aria-label="规则资料板块"><button v-for="group in centerCollectionDefinitions" :key="group.id" type="button" :class="{ active: activeCenterCollection === group.id }" @click="activeCenterCollection = group.id"><span>{{ group.label }}</span><b>{{ centerCollectionCounts[group.id] || 0 }}</b></button></nav>
       <section v-if="canDraft && workspace === 'drafts'" class="center-create-bar"><span>新建规则资料子板块</span><div><button v-for="group in centerCollectionDefinitions" :key="group.id" type="button" @click="addCenterItem(group.id)">＋ {{ group.label }}</button></div></section>
+      </template>
       <section v-if="activeCenterGroup" class="item-group"><header class="center-group-heading"><div><h4>{{ activeCenterGroup.label }} · {{ activeCenterGroup.items.length }} 项</h4><p>当前只显示这个板块的内容。</p></div><button v-if="canDraft && workspace === 'drafts'" type="button" @click="addCenterItem()">＋ 新增</button></header>
         <details v-for="item in activeCenterGroup.items" :id="`admin-rule-item-${item.id}`" :key="`${item.collection}-${item.id}`" class="admin-item-card center-editor">
           <summary><span><b>{{ item.title }}</b><small>{{ stateLabels[item.state] }}</small></span><em>{{ workspace === 'published' ? '查看已发布内容' : '查看与操作' }}</em></summary>
+          <button v-if="workspace === 'drafts'" class="compare" @click="comparison={id:item.id,collection:item.collection}">核对公开版本</button>
           <template v-if="workspace === 'published'"><div class="admin-item-preview published-preview"><small>玩家端预览 · {{ stateLabels[item.state] }}</small><b>{{ item.title }}</b><p>{{ item.row.text || item.row.body || item.row.summary }}</p><span>{{ item.row.effectiveAt ? `${item.state === 'scheduled' ? '计划生效' : '生效时间'}：${new Date(String(item.row.effectiveAt)).toLocaleString('zh-CN')}` : '当前已生效' }}</span></div><div class="item-actions published-actions"><button v-if="canDraft" @click="returnCenter(item.row, item.id)">退回修改</button></div></template>
           <template v-else><div class="admin-item-preview"><small>玩家端预览</small><b>{{ item.title }}</b><p>{{ item.row.text || item.row.body || item.row.summary }}</p><span v-if="item.row.effectiveAt">计划生效：{{ new Date(item.row.effectiveAt).toLocaleString('zh-CN') }}</span></div>
           <fieldset :disabled="!canDraft"><div class="form-grid">
@@ -519,6 +570,7 @@ onMounted(load)
       <section v-if="activeRulingItems.length" class="item-group"><h4>裁定问答</h4>
         <details v-for="row in activeRulingItems" :id="`admin-rule-item-${row.item.id}`" :key="row.item.id" class="admin-item-card ruling-editor" @toggle="trackRulingEditor(row.item.id, $event)">
           <summary><span><b>{{ row.item.question || row.item.id }}</b><small>{{ rulingHeading(row.item) }} · {{ row.item.id }} · {{ stateLabels[row.state] }}</small></span><em>{{ workspace === 'published' ? '查看已发布内容' : '查看与操作' }}</em></summary>
+          <button v-if="workspace === 'drafts'" class="compare" @click="comparison={id:row.item.id,collection:'entries'}">核对公开版本</button>
           <template v-if="openRulingEditors.has(row.item.id)"><template v-if="workspace === 'published'"><div class="admin-item-preview published-preview"><small>玩家端预览 · {{ stateLabels[row.state] }}</small><b>问：{{ row.item.question || '尚未填写问题' }}</b><p>答：{{ row.item.answer || '尚未填写裁定' }}</p><span>{{ row.item.effectiveAt ? `${row.state === 'scheduled' ? '计划生效' : '生效时间'}：${new Date(row.item.effectiveAt).toLocaleString('zh-CN')}` : '当前已生效' }}</span></div><div class="item-actions published-actions"><button v-if="canDraft" @click="returnRuling(row.item)">退回修改</button></div></template><template v-else><div class="admin-item-preview"><small>玩家端预览 · {{ rulingHeading(row.item) }}</small><b>问：{{ row.item.question || '尚未填写问题' }}</b><p>答：{{ row.item.answer || '尚未填写裁定' }}</p><span>{{ row.item.category }}<template v-if="row.item.effectiveAt"> · 计划生效：{{ new Date(row.item.effectiveAt).toLocaleString('zh-CN') }}</template></span></div>
           <fieldset :disabled="!canDraft"><div class="form-grid">
             <label>稳定 ID<input v-model.trim="row.item.id" maxlength="100"></label><label>草稿状态<select v-model="row.item.status"><option value="pending">待复核</option><option value="published">已有发布版本</option><option value="superseded">已替代</option></select></label>
@@ -533,27 +585,49 @@ onMounted(load)
           <div class="item-actions"><button v-if="canDraft" @click="saveRulingItem(row.item)">保存此项</button><button v-if="canDraft && row.state === 'draft'" class="danger" @click="removeRuling(row.index)">移除草稿</button><button v-if="hasPermission('admin.content.publish')" class="publish-toggle" :aria-checked="isPublishQueued('rules.rulings', 'entries', row.item.id)" @click="togglePublishQueue('rules.rulings', 'entries', row.item.id)">{{ isPublishQueued('rules.rulings', 'entries', row.item.id) ? '已列入待发布' : '待审核 / 发布' }}</button></div></template></template>
         </details>
       </section>
-      <p v-if="!activeCenterItems.length && !activeRulingItems.length" class="empty">此工作区暂无对象</p>
+      <p v-if="documentType === 'center' ? !activeCenterGroup?.items.length : !activeRulingItems.length" class="empty">当前分组暂无条目</p>
     </section>
 
-    <section v-else-if="workspace === 'sources'" class="workspace-panel source-workspace"><header><div><small>SOURCES</small><h4>来源</h4></div><p>原始资料只供复核，不会直接成为公开答案。</p></header>
+    <AdminDrawer v-if="comparison && difference" title="草稿与公开内容" @close="comparison=undefined">
+      <h4>{{ comparison.id }}</h4>
+      <p v-if="!difference.exists">当前没有公开版本</p>
+      <p v-if="!difference.changes.length">内容字段一致。排序变化请在板块中核对。</p>
+      <dl class="field-diff">
+        <template v-for="change in difference.changes" :key="change.key">
+          <dt>{{ change.label }}</dt>
+          <dd v-if="difference.exists"><b>公开</b> {{ change.before }}</dd>
+          <dd><b>草稿</b> {{ change.after }}</dd>
+        </template>
+      </dl>
+    </AdminDrawer>
+    <AdminDrawer v-if="reference" :title="workspaceLabels[reference]" @close="reference=null">
+    <section v-if="reference === 'sources'" class="workspace-panel source-workspace"><header><div><small>SOURCES</small><h4>来源</h4></div><p>原始资料只供复核，不会直接成为公开答案。</p></header>
       <div class="review-summary"><b>原始来源复核：{{ reviewCount }} / {{ LEGACY_FAQ_SOURCES.length }}</b><span>发现冲突时先标记、再改写；不能从卡效实现或其他游戏术语反推答案。</span></div>
       <input v-model="sourceQuery" class="source-search" placeholder="搜索原始问题或关键词">
       <div class="source-list"><article v-for="source in visibleSources" :key="source.id" :data-state="source.reviewState"><div><small>{{ source.id }} · {{ source.type }} · {{ sourceStates[source.reviewState] }}</small><b>{{ source.question }}</b><p>{{ source.answer }}</p><em v-if="source.note">{{ source.note }}</em></div><button v-if="canDraft && (source.reviewState === 'pending-review' || source.reviewState === 'conflict-flagged')" @click="startFromSource(source.id)">据此新建草稿</button></article></div>
       <p v-if="selectedSource" class="selected-source">最近选用来源：{{ selectedSource }}</p>
     </section>
 
-    <section v-else-if="workspace === 'history'" class="workspace-panel history-workspace"><header><div><small>HISTORY</small><h4>历史与已替代</h4></div><p>已替代对象与逐项发布记录集中核对，历史不会一键覆盖当前草稿。</p></header>
-      <section v-if="supersededCenterItems.length || supersededRulingItems.length" class="superseded-list"><h4>已替代对象</h4><article v-for="item in supersededCenterItems" :key="item.id"><b>{{ item.title }}</b><span>{{ item.id }} · 规则资料</span></article><article v-for="row in supersededRulingItems" :key="row.item.id"><b>{{ row.item.question || row.item.id }}</b><span>{{ row.item.id }} · 裁定问答</span></article></section>
+    <section v-else-if="reference === 'history'" class="workspace-panel history-workspace"><header><div><small>HISTORY</small><h4>历史与已替代</h4></div><p>已替代对象与逐项发布记录集中核对，历史不会一键覆盖当前草稿。</p></header>
+      <section v-if="supersededCenterItems.length || supersededRulingItems.length" class="superseded-list"><h4>已替代对象</h4><article v-for="item in supersededCenterItems" :key="item.id"><b>{{ item.title }}</b><span>{{ item.id }} · 规则资料</span></article><article v-for="row in supersededRulingItems" :key="row.item.id"><b>{{ row.item.question || row.item.id }}</b><span>{{ row.item.id }} · 裁定问答</span><p v-for="next in entries.filter(candidate => candidate.supersedes.includes(row.item.id))" :key="next.id">替代项 · {{ next.id }} {{ next.question }}</p></article></section>
       <section class="rule-history"><h4>规则发布历史</h4><details v-for="batch in ruleHistory" :key="batch.id"><summary><span><b>{{ historySummary(batch) }}</b><small>{{ batch.actorName }} · {{ new Date(batch.createdAt).toLocaleString('zh-CN') }}</small></span><code>{{ batch.sourceBatchId }}</code></summary><div class="history-diff"><p>{{ historyChanges(batch) }}</p><p><b>发布前</b>{{ historyPreview(batch, 'before') }}</p><p><b>发布后</b>{{ historyPreview(batch, 'after') }}</p></div></details><p v-if="!ruleHistory.length" class="empty">尚无逐项发布历史</p></section>
       <details class="raw-rule-document"><summary>高级：查看原始结构（只读）</summary><pre>{{ ruleCenterDraft }}</pre></details>
     </section>
+    </AdminDrawer>
     <SingleCardPicker v-if="pickerTarget" title="选择关联规则的卡牌" @select="selectCard" @close="pickerTarget = null" />
     <CatalogCardDetails v-if="detailCard" :card="detailCard" @close="detailCard = null"/>
   </section>
 </template>
 
 <style scoped>
+.document-type{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}
+.document-type button[aria-pressed=true]{color:#f4d48d;border-color:#c59859;background:#362912}
+.compare{margin:8px 0}.field-diff dt{margin:10px 0;color:#e8c47c}
+.field-diff dd{margin:0 0 6px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}.field-diff b{color:#aabecb}
+.ruling-admin :deep(dialog) .workspace-panel{padding:0;max-width:100%;overflow-wrap:anywhere}
+.ruling-admin :deep(dialog) :is(.workspace-panel>header,.source-list article,.rule-history summary,.superseded-list article){display:flex;flex-direction:column;align-items:stretch;gap:8px}
+.ruling-admin :deep(dialog) :is(.source-list,.history-diff){display:grid;grid-template-columns:minmax(0,1fr)}
+
 .ruling-admin{box-sizing:border-box;width:min(100%,1680px);margin:0 auto;padding:22px;border:1px solid #35424a;background:#0e161d;font-family:'Microsoft YaHei','微软雅黑',sans-serif}.ruling-admin>header{display:flex;align-items:center;justify-content:space-between;gap:20px;margin:-22px -22px 18px;padding:22px;border-bottom:1px solid #35424a;background:#101821}.ruling-admin small{color:#55c6cd;font-size:12px;font-weight:900;letter-spacing:.12em}.ruling-admin h3{margin:6px 0}.ruling-admin p{color:#98a4a9;font-size:14px;line-height:1.65}.actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}.ruling-admin button,.ruling-admin input,.ruling-admin textarea,.ruling-admin select{box-sizing:border-box;min-height:40px;padding:9px 11px;border:1px solid #4a5860;background:#070d12;color:#fff;font:14px 'Microsoft YaHei','微软雅黑',sans-serif}.workspace-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin-bottom:12px}.workspace-tabs button{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left}.workspace-tabs button.active{border-color:#d1ad54;background:#2b2515;color:#f0d47b}.workspace-tabs span{display:grid;min-width:24px;height:24px;place-items:center;border-radius:12px;background:#15242a;color:#9adadd;font-size:12px}.review-summary{display:flex;gap:14px;padding:14px;border-left:3px solid #d1ad54;background:#171811;color:#c9c4b6;font-size:14px;line-height:1.7}.review-summary b{flex:0 0 auto;color:#efd170}.workspace-panel{margin-top:14px;padding:16px;border:1px solid #3d4a52;background:#091016}.workspace-panel>header{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;margin-bottom:12px}.workspace-panel>header h4{margin:4px 0 0;font-size:18px}.workspace-panel>header p{margin:0}.item-group{display:grid;gap:8px;margin-top:14px}.item-group>h4,.rule-history>h4,.superseded-list>h4{margin:0 0 4px;color:#d8bc69}.admin-item-card{border:1px solid #344149;background:#0d151b}.admin-item-card>summary{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px;cursor:pointer}.admin-item-card>summary span{display:grid;gap:4px}.admin-item-card>summary small{letter-spacing:0}.admin-item-card>summary em{color:#8f9ba0;font-size:12px;font-style:normal}.admin-item-preview{display:grid;gap:7px;margin:0 12px;padding:12px;border-left:3px solid #47747a;background:#091116}.admin-item-preview small{letter-spacing:0}.admin-item-preview b{color:#e7eceb}.admin-item-preview p{margin:0;white-space:pre-line}.admin-item-preview span{color:#87969c;font-size:12px}.published-preview{border-left-color:#b09147;background:#11150f}.admin-item-card fieldset{margin:0;padding:0;border:0}.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:12px}.form-grid label{display:grid;gap:6px;color:#c0c8ca;font-size:13px;font-weight:800}.form-grid input,.form-grid textarea,.form-grid select{width:100%}.form-grid textarea{resize:vertical}.form-grid .wide{grid-column:1/-1}.item-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;padding:12px;border-top:1px solid #303c43}.published-actions{border-top:0}.item-actions .publish{border-color:#2f785e;background:#0d251c;color:#7fe0b9}.danger{border-color:#81434c!important;background:#281117!important;color:#eea6ae!important}.topic-selector{display:flex;flex-wrap:wrap;gap:7px;padding:10px;border:1px solid #35424a}.topic-selector legend,.linked-cards>span{color:#c0c8ca;font-size:13px;font-weight:800}.topic-selector button.active{border-color:#d1ad54;background:#2b2515;color:#efd170}.linked-cards{display:grid;gap:7px}.linked-cards>div{display:flex;flex-wrap:wrap;gap:7px}.card-chip{border-color:#427278!important;background:#10272a!important;color:#9ee4e8!important}.source-search{width:100%;margin:12px 0}.source-list{display:grid;gap:8px}.source-list article{display:flex;justify-content:space-between;gap:14px;padding:13px;border:1px solid #35424a;background:#0d151b}.source-list article[data-state="conflict-flagged"]{border-color:#a46145;background:#241713}.source-list article[data-state="replaced"]{opacity:.65}.source-list article div{display:grid;gap:6px}.source-list article small{color:#d7bc69;letter-spacing:0}.source-list article p{margin:0;white-space:pre-line}.source-list article em{color:#e2b37e;font-size:13px;font-style:normal}.source-list article button{height:max-content;flex:0 0 auto}.selected-source{color:#d8bc69!important}.superseded-list,.rule-history{display:grid;gap:8px}.superseded-list article,.rule-history>details{padding:10px;border:1px solid #344149;background:#0d151b}.superseded-list article{display:grid;gap:4px}.superseded-list span{color:#8d999f;font-size:12px}.rule-history{margin-top:18px}.rule-history>details>summary{display:flex;align-items:center;justify-content:space-between;gap:12px}.rule-history>details>summary span{display:grid;gap:3px}.history-diff{display:grid;gap:5px;margin-top:10px;padding:10px;background:#081016}.history-diff p{display:grid;grid-template-columns:72px 1fr;gap:8px;color:#c6ced0}.history-diff p:first-child{display:block;color:#e2c878}.rule-history code{color:#d8bc69;font-size:12px;overflow-wrap:anywhere}.raw-rule-document{margin-top:16px}.raw-rule-document summary{cursor:pointer;color:#d8bc69;font-weight:900}.raw-rule-document pre{max-height:360px;overflow:auto;padding:12px;background:#05090c;color:#aeb9bd;font:12px/1.55 Consolas,'Courier New',monospace;white-space:pre-wrap}.empty{padding:32px;text-align:center}
 .linked-cards{align-content:start}.linked-card-grid{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:9px!important}.linked-card-grid article{display:grid;grid-template-columns:80px minmax(0,1fr);gap:10px;padding:8px;border:1px solid #35424a;background:#091116}.linked-card-image{width:80px;min-height:112px!important;padding:0!important;overflow:hidden}.linked-card-image :deep(.l12-card-image),.linked-card-image :deep(img){width:100%;height:100%;object-fit:contain}.linked-card-grid article>div{display:flex!important;min-width:0;flex-direction:column;align-items:flex-start;gap:5px!important}.linked-card-grid article b{overflow-wrap:anywhere}.linked-card-grid article small{color:#91a0a5;letter-spacing:0}.linked-card-grid .card-chip{margin-top:auto}.missing-link{grid-column:1/-1;margin:0;padding:10px;border:1px dashed #765e34;color:#d8bc69;font-size:12px}.derived-products{display:grid;align-content:start;gap:7px}.derived-products>span{color:#c0c8ca;font-size:13px;font-weight:800}.derived-products>div{display:flex;min-height:40px;flex-wrap:wrap;align-items:center;gap:6px;padding:7px;border:1px solid #35424a;background:#070d12}.derived-products b{padding:4px 7px;background:#16242a;color:#8ad5d8;font-size:12px}.derived-products em,.derived-products small{color:#849197;font-size:12px;font-style:normal;line-height:1.5}
 .center-create-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;padding:12px;border:1px solid #3d4a52;background:#0d151b}.center-create-bar>span,.rule-media-editor>span{color:#d8bc69;font-size:13px;font-weight:900}.center-create-bar>div{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7px}.center-collection-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;margin-top:14px}.center-collection-tabs button{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left}.center-collection-tabs button.active{border-color:#d1ad54;background:#2b2515;color:#f0d47b}.center-collection-tabs b{display:grid;min-width:24px;height:24px;place-items:center;border-radius:12px;background:#15242a;color:#9adadd;font-size:12px}.center-group-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.center-group-heading h4{margin:0}.center-group-heading p{margin:4px 0 0;color:#87969c;font-size:12px}.rule-media-editor{display:grid;gap:9px;padding:12px;border:1px solid #35424a;background:#091116}.rule-media-editor>select{width:100%}.rule-media-editor>img{display:block;max-width:min(100%,520px);max-height:300px;object-fit:contain;border:1px solid #45535b;background:#04080b}.rule-media-editor>details{border:1px solid #35424a}.rule-media-editor>details>summary{padding:10px;cursor:pointer;color:#8ad5d8;font-weight:900}.rule-media-editor>details :deep(.media-upload-field){margin:10px}.published-order-actions{border-top:1px solid #303c43}

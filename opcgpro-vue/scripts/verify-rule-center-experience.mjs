@@ -75,6 +75,7 @@ adminApi.getContent=async key=>contentView(key)
 adminApi.contentBatches=async()=>[]
 adminApi.saveContentDraftBatch=async(items)=>items.map(({key,value})=>({...contentView(key),draftValue:value,version:8}))
 adminApi.siteMedia=async()=>[{id:'rule-media-001',kind:'rule',altText:'规则示意图',contentHash:'rule-media-content-hash',thumbnailUrl:ruleImage,desktopUrl:ruleImage,mobileUrl:ruleImage,desktopWidth:960,desktopHeight:360,mobileWidth:960,mobileHeight:360}]
+adminApi.searchSiteMedia=async query=>({items:(await adminApi.siteMedia()).filter(item=>query.ids?.includes(item.id)),total:1,page:1,pageSize:100})
 window.__savedDrafts=[]
 adminApi.saveContentDraft=async(key,value)=>{window.__savedDrafts.push({key,value});return {...contentView(key),draftValue:value,version:8}}
 adminApi.previewContent=async()=>({items:[]})
@@ -101,7 +102,7 @@ createApp(component).use(router).mount('#app')
 const server = await createServer({
   root,
   configLoader: 'runner',
-  cacheDir: path.join(root, '.tmp', 'vite-rule-center-experience'),
+  cacheDir: process.env.L12_VITE_CACHE_DIR || path.join(root, '.tmp', 'vite-rule-center-experience'),
   server: { host: '127.0.0.1', port: 0, strictPort: false },
   plugins: [{
     name: 'rule-center-experience-fixture',
@@ -162,6 +163,8 @@ try {
   browser = await chromium.launch({ headless: true, channel: 'msedge' })
   const report = []
 
+  const adminOnly = process.argv.includes('--admin-only')
+  if (!adminOnly) {
   for (const viewport of viewports) {
     const context = await browser.newContext({ viewport, hasTouch: viewport.input === 'touch' })
     const page = await context.newPage()
@@ -379,6 +382,7 @@ try {
     assert.match(decodeURIComponent(deepLink.url()), new RegExp('product=' + selected), 'product query state did not survive history navigation')
   }
   await deepLink.close()
+  }
 
   for (const viewport of adminViewports) {
     const context = await browser.newContext({ viewport, hasTouch: viewport.width < 900 })
@@ -406,6 +410,9 @@ try {
     assert.equal(await centerDraftCard.getByText(/稳定 ID|页码|栏目|主题/).count(), 0,
       `removed rule fields leaked back into the editor at ${suffix(viewport)}`)
 
+    await centerDraftCard.getByRole('button', { name: '核对公开版本' }).click()
+    await admin.getByRole('dialog', {name:'草稿与公开内容'}).waitFor()
+    await admin.keyboard.press('Escape')
     const draftCard = centerDraftCard
     assert.equal(await draftCard.locator('.admin-item-preview').count(), 1,
       `draft object lost its inline preview at ${suffix(viewport)}`)
@@ -431,6 +438,8 @@ try {
     assert.equal(await publishedCenterCard.getByRole('button', { name: '删除并取消公开' }).count(), 1,
       `published rule block cannot be deleted from public content at ${suffix(viewport)}`)
 
+    await admin.getByRole('button', {name:/^裁定问答 ·/}).click()
+    assert.equal(await admin.locator('.center-editor').count(),0)
     const publishedRulingCard = admin.locator('.ruling-editor').first()
     await publishedRulingCard.locator(':scope > summary').click()
     assert.equal(await publishedRulingCard.locator('input, textarea, select').count(), 0,
@@ -455,6 +464,8 @@ try {
     }
 
     if (viewport.width === 1366) {
+      await admin.getByRole('button', {name:/^规则正文 ·/}).click()
+      await publishedCenterCard.locator(':scope > summary').click()
       const returnedId = await publishedCenterCard.getAttribute('id')
       await publishedCenterCard.locator('.item-actions').getByRole('button', { name: '退回修改' }).click()
       const returnedCard = admin.locator(`#${returnedId}`)
@@ -465,6 +476,7 @@ try {
       assert.equal(await admin.locator('.workspace-tabs button.active').getByText(/待审核/).count(), 1,
         'return action did not switch to drafts')
 
+      await admin.getByRole('button', {name:/^裁定问答 ·/}).click()
       const rulingEditor = admin.locator('.ruling-editor').filter({ hasText: 'ADMIN-DRAFT' })
       await rulingEditor.locator(':scope > summary').click()
       await rulingEditor.getByText('锡瓦的卡巴', { exact: true }).waitFor()
@@ -482,7 +494,8 @@ try {
       })
       assert.deepEqual(savedProducts, ['第1季|天御', '第1季|天御·再临', '第1季|典藏版'], 'admin save did not persist derived products')
       await admin.getByRole('button', { name: /^来源/ }).click()
-      await admin.locator('.source-list').waitFor()
+      await admin.getByRole('dialog',{name:'来源'}).locator('.source-list').waitFor()
+      await admin.keyboard.press('Escape')
       await admin.getByRole('button', { name: /历史与已替代/ }).click()
       await admin.locator('.history-workspace').waitFor()
       await admin.screenshot({ path: path.join(output, 'admin-history-1366x900.png'), fullPage: true })
@@ -490,9 +503,9 @@ try {
     await context.close()
   }
 
-  fs.writeFileSync(path.join(output, 'report.json'), JSON.stringify({ status: 'passed', viewports, adminViewports, report }, null, 2))
-  console.log(JSON.stringify({ status: 'passed', output, viewports: viewports.length, adminViewports: adminViewports.length,
-    screenshots: viewports.length * 3 + adminViewports.length + 2 }, null, 2))
+  fs.writeFileSync(path.join(output, 'report.json'), JSON.stringify({ status: 'passed', viewports: adminOnly ? [] : viewports, adminViewports, report }, null, 2))
+  console.log(JSON.stringify({ status: 'passed', output, viewports: adminOnly ? 0 : viewports.length, adminViewports: adminViewports.length,
+    screenshots: adminOnly ? adminViewports.length + 1 : viewports.length * 3 + adminViewports.length + 2 }, null, 2))
 } finally {
   await browser?.close()
   await server.close()

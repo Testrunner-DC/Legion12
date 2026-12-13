@@ -9,6 +9,7 @@ import { useAdminHistory } from './adminHistory'
 import AdminHistoryNav from './AdminHistoryNav.vue'
 import AdminListBar, { localTime } from './AdminListBar.vue'
 const showSeason = ref(true)
+const area = ref<'risk' | 'decisions' | 'appeals'>('risk')
 import { integrityLabel } from '../rankedIntegrity'
 
 const route = useRoute()
@@ -81,6 +82,7 @@ function selectable(row: RankedIntegrityAudit) {
 }
 
 watch(linked, id => {
+  area.value = 'risk'
   accountId.value = ''
   matchId.value = id
   reviewOnly.value = !id
@@ -93,8 +95,14 @@ onMounted(load)
   <section class="integrity-panel admin-list" data-ui-contract="ranked-integrity-review">
     <header>
       <div><small>RANKED INTEGRITY</small><h2>排位完整性审计</h2><p>风险不等于违规。强复合风险可暂缓收益；人工处置须核查证据，不自动扣减七曜、封禁或限制正常重复对局。</p></div>
-      <div class="filters"><AdminAccountPicker v-model="accountId" label="玩家账号" @change="load"/><input v-model="matchId" placeholder="对局 ID" @keyup.enter="load"/><label><input v-model="reviewOnly" type="checkbox"/>仅需复核</label><button :disabled="state.loading" @click="load">{{ state.loading ? '加载中' : '查询' }}</button></div>
+      <div v-if="area === 'risk'" class="filters"><AdminAccountPicker v-model="accountId" label="玩家账号" @change="load"/><input v-model="matchId" placeholder="对局 ID" @keyup.enter="load"/><label><input v-model="reviewOnly" type="checkbox"/>仅需复核</label><button :disabled="state.loading" @click="load">{{ state.loading ? '加载中' : '查询' }}</button></div>
     </header>
+    <nav v-if="allowed && (!linked || rows.length)" class="review-tabs" aria-label="完整性工作区">
+      <button :aria-pressed="area === 'risk'" @click="area='risk'">风险复核{{ selected.length ? ' · 已选 ' + selected.length : '' }}</button>
+      <button :aria-pressed="area === 'decisions'" @click="area='decisions'">处罚与处置记录</button>
+      <button :aria-pressed="area === 'appeals'" @click="area='appeals'">玩家申诉</button>
+    </nav>
+    <template v-if="area === 'risk' || !allowed || (linked && !rows.length)">
     <AdminListBar v-model="showSeason" optional="赛季">
       <AdminHistoryNav batch :state="state" :allowed="allowed" :count="rows.length" @move="move"/>
       <button v-if="reviewOnly" type="button" @click="reviewOnly = false; load()">仅需复核 ×</button>
@@ -115,11 +123,15 @@ onMounted(load)
       <span><b>{{ dispositionLabel(row.effectiveDisposition) }}</b> · <small class="review">{{ selectable(row) ? (row.reviewRecommended ? '建议人工核对' : '仅留痕') : '已完成处理' }}</small><small>收益状态：{{ row.enforcement === 'none' ? '无' : integrityLabel(row.enforcement) }}</small></span>
     </article></PagedCollection>
     <div v-if="state.ready && !rows.length" class="empty">{{ matchId ? '未找到符合条件的指定排位对局' : '当前筛选下没有排位风险记录' }}</div>
-    <RankedIntegrityActions v-if="allowed && (!linked || rows.length)" :rows="rows" :selected="selected" @refresh="load"/>
+    </template>
+    <RankedIntegrityActions :area="area" @review="area='risk'" v-if="allowed && (!linked || rows.length)" :rows="rows" :selected="selected" @refresh="load"/>
   </section>
 </template>
 
 <style scoped>
+.review-tabs{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0 0}
+.review-tabs button{padding:7px 11px;background:#142330;color:#dae9ed;border:1px solid #425667;font-size:14px;cursor:pointer}
+.integrity-panel>.admin-list-bar{padding:0}.integrity-panel .query-scope{margin:6px 0}.review-tabs button[aria-pressed=true]{background:#332912;border-color:#cead64;color:#ffdf91}
 .group-filter{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin:12px 0;padding:10px;border:1px solid #6e654a;color:#e9ddb5}.group-filter span{min-width:0;overflow-wrap:anywhere}.group-filter button{max-width:100%;min-height:40px;padding:8px 10px;border:1px solid #6e654a;background:#201f16;color:#e9ddb5;font:inherit}.risk-groups button[aria-pressed="true"]{border-color:#d7b95f;background:#302915}.integrity-panel .query-scope{margin-top:12px}
 .risk-groups{margin:12px 0;padding:12px;border:1px solid #55656e;max-height:240px;overflow:auto}.risk-groups button{display:block;max-width:100%;margin:8px 0;padding:10px;border:1px solid #6e654a;background:#201f16;color:#e9ddb5;white-space:normal;text-align:left;font:inherit}
 .integrity-panel{border:1px solid #35424a;background:#101821;padding:20px}.integrity-panel>header{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;border-bottom:1px solid #36434a;padding-bottom:13px}.integrity-panel h2{margin:4px 0}.integrity-panel p{margin:0;color:#b3c1c9;font-size:14px}.integrity-panel small{display:block;color:#b3c1c9;font-size:14px}.filters{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap}.filters input,.filters button{box-sizing:border-box;padding:9px;border:1px solid #4c5961;background:#080e13;color:#fff}.filters label{display:flex;align-items:center;gap:5px;color:#aab3b6;font-size:14px}.filters label input{width:auto}.integrity-head,.integrity-row{display:grid;grid-template-columns:1.1fr 1.1fr 2fr .75fr;gap:12px;padding:10px}.integrity-head{color:#bfccd4;font-size:14px;font-weight:900}.integrity-row{border-top:1px solid #303c43;color:#c8cecc;font-size:14px}.integrity-row[data-review="true"]{border-left:3px solid #d28f3e;background:#1a140c}.integrity-row span{min-width:0}.integrity-row b,.integrity-row code,.integrity-row small{display:block;margin-top:4px}.integrity-row code{color:#d7b95f;overflow-wrap:anywhere}.integrity-row em{display:inline-block;margin:0 4px 4px 0;padding:4px 6px;border:1px solid #7b5930;background:#241b0d;color:#e6c87b;font-size:14px;font-style:normal}.notice{margin:10px 0;padding:9px;border-left:3px solid #a9404c;background:#281116;color:#efadb4!important}.empty{padding:36px;color:#75828a;text-align:center}@media(max-width:900px){.integrity-panel>header{align-items:stretch;flex-direction:column}.filters{justify-content:flex-start}.integrity-head{display:none}.integrity-row{grid-template-columns:1fr}}
@@ -133,6 +145,8 @@ onMounted(load)
 .integrity-row .match-key{display:block}
 .integrity-row .match-key code{display:inline}
 @container (min-width:1000px){
+  .integrity-panel>header{padding-bottom:6px}
+  .integrity-panel .integrity-row{padding-block:5px}
   .integrity-head,.integrity-row{grid-template-columns:1.28fr 1fr 1.9fr .85fr}
   .integrity-row{padding:6px 10px;line-height:1.32}
   .integrity-row b,.integrity-row small,.integrity-row code{margin:0}

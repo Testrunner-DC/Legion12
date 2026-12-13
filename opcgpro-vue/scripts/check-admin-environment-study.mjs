@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { createServer } from 'vite'
+import { siteFixture, checkSite } from './admin-content-fixtures.mjs'
 import { comparisonBlock, previousWindow, studyQuery } from '../src/l12/site/environmentScope.ts'
 
 const scope = { from:'2026-09-01',to:'2026-09-07',masterId:'',seasonId:'',minimumSample:30,accountKey:'local-only',
@@ -55,7 +56,8 @@ adminApi.masterProjection = async (type, q) => {
     deckCount:1,variants:[{samples:110,wins:52,signature:'main:Ax2',cards:[{cardId:'A',section:'main',quantity:2}]}]}
 }
 const panel = {render:()=>h(Panel,{report,scope:scope.value,cards,minimum:30,onSelect:masterId=>scope.value={...scope.value,masterId}})}
-const router=createRouter({history:createWebHistory(),routes:[{path:'/admin',component:panel}]})
+${siteFixture}
+const router=createRouter({history:createWebHistory(),routes:[{path:'/admin',component:panel},{path:'/content',component:Content},{path:'/admin/content/effects/:cardId?',component:Effects}]})
 const app=createApp({render:()=>h(RouterView)})
 app.use(router)
 await router.isReady()
@@ -68,7 +70,7 @@ const server = await createServer({root,configLoader:'runner',cacheDir:process.e
     load(id){ if(id==='/__environment.js')return entry },
     configureServer(vite){
       vite.middlewares.use((req,res,next)=>{
-        if(req.url!=='/admin')return next()
+        if(req.url!=='/admin' && req.url!=='/content' && req.url!=='/admin/content/effects')return next()
         res.setHeader('Content-Type','text/html')
         res.end('<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><div id="app" style="display:block;min-width:0;width:100%;padding:10px;box-sizing:border-box"></div><script type="module" src="/__environment.js"></script>')
       })
@@ -86,12 +88,14 @@ try {
   await page.route('**/*',r=>r.request().url().startsWith(origin+'/') && !r.request().url().startsWith(origin+'/api/') ? r.continue() : r.abort())
   const click = text=>page.getByRole('button',{name:text}).first().click()
   const fit = async key=>{
+    await page.evaluate(()=>window.scrollTo(0,0))
     const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)
     assert.ok(overflow<=1,key+' page overflow '+overflow)
     if(key) await page.screenshot({path:path.join(output,key+'.jpg'),quality:80,fullPage:true})
   }
   for(const width of [1440,390,320]){
     await page.setViewportSize({width,height:900})
+    await checkSite(page,origin,fit,width)
     await page.goto(origin+'/admin')
     await page.getByText('排位环境').first().waitFor()
     assert.deepEqual(await page.evaluate(()=>window.calls),[])
@@ -121,5 +125,5 @@ try {
     assert.deepEqual(await page.evaluate(()=>window.calls),['previous','study','study'])
   }
   assert.deepEqual(errors,[])
-  console.log('Environment, previous windows, identity, coverage, study and combinations passed at 1440, 390 and 320 px')
+  console.log('Content, environment, previous windows, identity, coverage, study and combinations passed at 1440, 390 and 320 px')
 } finally {await browser?.close(); await server.close()}

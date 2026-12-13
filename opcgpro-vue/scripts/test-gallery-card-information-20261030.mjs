@@ -52,7 +52,7 @@ const platformState = Vue.reactive({ account: { id: 'admin' } })
 const risk = evaluate(fs.readFileSync(path.join(project,'src/l12/site/useAdminRiskAction.ts'),'utf8'),{vue:Vue,'@/l12/platform':{apiBase:()=> 'https://admin.invalid',authState:{verified:true},platformState}})
 const imports={vue:Vue,'@/l12/platform':{adminApi,hasPermission:()=>true,platformState},
   '@/l12/decks':{loadDeckCatalog:async()=>[]},'@/l12/factionPresentation':{isOfficialFaction:value=>value === 'tianting',normalizeFactionKey:value=>value},'./useAdminRiskAction':risk,'@/l12/deploymentBase':{sharedGalleryAdminPath:'',usesSharedGallery:false},'./alternateArtRuleExplanation':{alternateArtRuleExplanation:()=>''}}
-for(const name of ['./MediaUploadField.vue','./SiteMediaPicker.vue','@/l12/SingleCardPicker.vue','@/l12/CardImage.vue','@/l12/CatalogCardDetails.vue','./AdminRiskActionDialog.vue','./AdminAccountPicker.vue'])imports[name]=stubs
+for(const name of ['./MediaUploadField.vue','./SiteMediaPicker.vue','@/l12/SingleCardPicker.vue','@/l12/CardImage.vue','@/l12/CatalogCardDetails.vue','./AdminDrawer.vue','./AdminRiskActionDialog.vue','./AdminAccountPicker.vue'])imports[name]=stubs
 const listeners=new Map(),window={addEventListener:(name,fn)=>listeners.set(name,fn),removeEventListener:name=>listeners.delete(name)}
 const component=compile('site/AdminAlternateArtsPanel.vue',imports,{window})
 const root=makeNode('root'),app=renderer.createApp({render:()=>Vue.h(component)})
@@ -60,6 +60,18 @@ app.mount(root);await flush()
 const state=app._instance.subTree.component.setupState
 let cases=0;const failures=[]
 const check=(name,run)=>{cases++;try{run()}catch(error){failures.push({name,error:error.message})}}
+const lookups=[]
+adminApi.searchRegularGalleryCards=async query=>{lookups.push(query);return {items:[],page:1,pageSize:20,total:0}}
+state.catalogName='样本甲'
+state.catalogCode='2026'
+await state.searchBothCatalogs();await flush()
+check('unified search sends the same name and code via paginated catalog APIs',()=>{
+  assert.equal(state.crossSearch,'样本甲 · 2026')
+  assert.equal(state.registry.total,1)
+  assert.equal(state.registryFilters.artCode,'2026')
+  assert.equal(state.registryFilters.name,'样本甲')
+  assert.deepEqual(plain(lookups),[{name:'样本甲',cardCode:'2026',productId:'',page:1,pageSize:20}])
+})
 state.openNewArt();state.artForm.kind='gallery-card';await flush()
 check('all eleven new fields start empty',()=>assert.deepEqual(plain(state.optionalCardInformation()),Object.fromEntries(Object.keys(information).map(key=>[key,null]))))
 check('optional fieldset exists without native required controls',()=>{const group=descendants(root).find(n=>n.tag==='fieldset'&&textContent(n).includes('卡牌资料（全部选填）'));assert(group);assert(descendants(group).filter(n=>['input','select'].includes(n.tag)).length===11);assert(descendants(group).every(n=>n.props.required==null||n.props.required===false))})

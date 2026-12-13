@@ -330,7 +330,7 @@ onBeforeUnmount(() => { disposed = true; invalidateArchive() })
       <section class="match-list panel-shell">
         <header><b>{{ view === 'recent' ? '最近记录' : view === 'sandbox' ? '沙盒排查记录' : `${selectedPlayerName || '玩家'}的记录` }}</b><span>按开始时间倒序</span></header>
         <PagedCollection :items="currentItems" :server-page="listPage" :server-total="visibleMatches.length" :page-offset="pageOffset" :busy="loading" @page="listPage = $event" v-slot="{ items: paged12624 }"><button v-for="match in paged12624" :key="match.matchId" class="match-row" :class="{ selected: detail?.summary.matchId === match.matchId || expiredReplayId === match.matchId }" @click="selectMatch(match.matchId)">
-          <span class="match-identity"><b>{{ modeLabel(match.modeId) }} · {{ dateLabel(match.startedUtc) }}</b><small>{{ match.matchId.slice(0, 12) }}</small></span>
+          <span class="match-identity"><b>{{ modeLabel(match.modeId) }} · {{ dateLabel(match.startedUtc) }}</b><small :title="match.matchId" :aria-label="match.matchId">{{ match.matchId.length > 16 ? match.matchId.slice(0, 8) + '…' + match.matchId.slice(-6) : match.matchId }}</small></span>
           <span v-for="(player,index) in match.players" :key="index" class="match-seat"><b>{{ masterLabel(player.masterId) }} · {{ resultLabel(player.result) }}</b><small>{{ player.displayName }}</small></span>
           <span class="match-result"><b>{{ match.finalRound != null ? match.finalRound + ' 轮' : '轮数未知' }} · {{ durationLabel(match.durationSeconds) }}</b><small>{{ ending(match) }}</small></span>
         </button></PagedCollection>

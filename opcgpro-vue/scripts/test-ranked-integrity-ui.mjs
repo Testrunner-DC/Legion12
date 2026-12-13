@@ -5,13 +5,14 @@ import { createRequire } from 'node:module'
 import { createServer } from 'vite'
 const root = path.resolve(import.meta.dirname, '..')
 const { chromium } = createRequire(import.meta.url)(process.env.L12_PLAYWRIGHT || 'C:/Users/neptu/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright')
-const out = path.resolve(root, '../artifacts/integrity-ui')
+const out = process.env.L12_WORKBENCH_EVIDENCE || process.env.L12_QA_OUT
+assert.ok(out && process.env.L12_VITE_CACHE_DIR, 'Use governed QA and Vite directories')
 fs.mkdirSync(out, { recursive: true })
 const entry = `
 import {createApp,h} from 'vue';import {createRouter,createMemoryHistory} from 'vue-router';
 import Admin from '/src/l12/site/AdminRankedIntegrityPanel.vue';import Notice from '/src/l12/site/RankedIntegrityNotice.vue';import History from '/src/l12/site/RankedPenaltyHistory.vue';
-import {platformState} from '/src/l12/platform.ts';import {l12State} from '/src/l12/net.ts';import '/src/style.css';
-platformState.account={id:'qa-owner',username:'对方测试长昵称十二军团',role:'admin',permissions:['admin.audit.read','admin.match-governance.write']};platformState.token='fixture-only';
+import {platformState,authState} from '/src/l12/platform.ts';import {l12State} from '/src/l12/net.ts';import '/src/style.css';
+platformState.account={id:'qa-owner',username:'对方测试长昵称十二军团',role:'admin',permissions:['admin.audit.read','admin.match-governance.write']};platformState.token='fixture-only';authState.verified=true;
 l12State.endpoint=location.origin.replace('http','ws')+'/ws';window.qaAccount=(id)=>platformState.account={id,username:id,role:'player',permissions:[]};
 const mode=new URLSearchParams(location.search).get('mode');const router=createRouter({history:createMemoryHistory(),routes:[{path:'/:pathMatch(.*)*',component:{render:()=>null}}]});
 createApp({render:()=>h(mode==='admin'?Admin:mode==='history'?History:Notice)}).use(router).mount('#app');`
@@ -31,7 +32,7 @@ try {
     if (!url.pathname.startsWith('/api/')) return route.continue()
     const method = route.request().method(); const body = route.request().postDataJSON?.(); requests.push({ path: url.pathname, method, body })
     let value = {}; let status = 200
-    if (url.pathname.endsWith('integrity-audits')) value = [row]
+    if (url.pathname.endsWith('integrity-audits')) value = { items: [{ ...row, effectiveDisposition: 'unreviewed' }], nextCursor: null }
     else if (url.pathname.endsWith('/preview')) value = { revision: 1, requestId: body.requestId, disposition: body.disposition, canConfirm: true, blockingReasons: [], matchIds: body.matchIds, accountEffects: [effect] }
     else if (url.pathname.endsWith('/decisions')) value = method === 'POST' ? decision : { items: [decision], nextCursor: null }
     else if (url.pathname.endsWith('/notifications')) value = { items: url.searchParams.get('unreadOnly') === 'true' && acked ? [] : [notification], unreadCount: acked ? 0 : 1 }
@@ -41,6 +42,13 @@ try {
   })
   const base = `http://127.0.0.1:${server.httpServer.address().port}/__integrity__?mode=`
   await page.goto(base + 'admin'); await page.getByText('选择此局', { exact: true }).click()
+  assert.equal(requests.filter(r => /\/(decisions|appeals)$/.test(r.path)).length,0)
+  await page.getByRole('button', {name:'处罚与处置记录'}).click()
+  await page.getByText('复核撤销').waitFor()
+  await page.getByRole('button', {name:'玩家申诉'}).click()
+  await page.getByText('暂无申诉', { exact:false }).waitFor()
+  await page.getByRole('button', {name:/风险复核/}).click()
+  assert.ok(await page.locator('.integrity-row input').first().isChecked())
   await page.locator('.integrity-actions select').selectOption('confirmed')
   await page.locator('.restriction input[type="checkbox"]').first().check()
   await page.locator('.restriction input[type="number"]').fill('14')

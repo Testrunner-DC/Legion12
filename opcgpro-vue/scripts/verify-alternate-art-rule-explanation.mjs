@@ -45,6 +45,7 @@ try {
   await page.route('**/*', route => { const url = new URL(route.request().url()); if (url.origin !== new URL(page.url() === 'about:blank' ? url : page.url()).origin || url.pathname.startsWith('/api/')) return route.abort(); return route.continue() })
   for (const viewport of [{width:1440,height:900},{width:390,height:844},{width:844,height:390}]) {
     await page.setViewportSize(viewport); await page.goto(url); await page.getByRole('button',{name:'权益与派发',exact:true}).click()
+    await page.getByRole('button',{name:'自动规则',exact:true}).click()
     const panel = page.locator('.award-rules'), draft = panel.locator('.rule-draft-explanation')
     await panel.locator('article').first().waitFor()
     assert.equal(await panel.locator('article .rule-explanation').count(),4)

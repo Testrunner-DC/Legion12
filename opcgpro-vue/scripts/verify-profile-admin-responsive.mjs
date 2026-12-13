@@ -273,7 +273,7 @@ try {
     await page.getByRole('heading',{name:'待处理事项'}).waitFor()
     assert.equal(await page.locator('.workbench .metric-switch').count(),0)
     await page.locator('.workbench a[href="/admin/operations/global"]').click()
-    await page.getByRole('heading', { name: '活跃趋势' }).waitFor()
+    await page.getByRole('heading', { name: 'DAU趋势' }).waitFor()
     assert.equal(await page.locator('.global-data .metric-switch button').count(), 11, `global trend switch incomplete at ${suffix(viewport)}`)
     await page.locator('.admin-mobile-navigation:visible').count().then(async n=>{if(n)await page.locator('.admin-mobile-navigation').click()})
     await page.locator('.admin-sidebar a[href="/admin"]').click()
@@ -316,6 +316,7 @@ try {
       assert.equal(await overflow(page), false, `admin bugs overflow at ${suffix(viewport)}`)
       await page.screenshot({ path: path.join(output, `admin-bugs-${suffix(viewport)}.png`), fullPage: true })
       if (viewport.width === 390) {
+        await page.locator('.bug-row').first().getByRole('button',{name:'查看'}).click()
         await page.getByRole('button', { name: '关闭反馈', exact: true }).click()
         const closure = page.locator('.closure-panel')
         await page.getByLabel('关闭类型').selectOption('fixed_verified')
@@ -330,6 +331,7 @@ try {
         await page.getByLabel('关闭类型').selectOption('fixed_verified')
         assert.equal(await overflow(page), false, `admin bug closure overflows at ${suffix(viewport)}`)
         await closure.screenshot({ path: path.join(output, `admin-bugs-close-${suffix(viewport)}.png`) })
+        await page.keyboard.press('Escape')
       }
       if (viewport.width === 390 || viewport.width === 768) {
         await chooseTask('/admin/content/effects')
@@ -341,6 +343,7 @@ try {
     if (viewport.width === 1440) {
       await page.evaluate(()=>window.__qaRouter.push('/admin/users/bugs'))
       await page.getByRole('heading', { name: 'Bug 分诊与证据闭环' }).waitFor()
+      await page.locator('.bug-row').first().getByRole('button',{name:'查看'}).click()
       await page.getByRole('button', { name: '关闭反馈', exact: true }).click()
       const closure = page.locator('.closure-panel')
       await page.getByLabel('关闭类型').selectOption('fixed_verified')
@@ -355,6 +358,7 @@ try {
       await page.getByLabel('关闭类型').selectOption('fixed_verified')
       assert.equal(await overflow(page), false, `admin bug closure overflows at ${suffix(viewport)}`)
       await closure.screenshot({ path: path.join(output, `admin-bugs-close-${suffix(viewport)}.png`) })
+      await page.keyboard.press('Escape')
     }
     if (viewport.width === 390 || viewport.width === 1440) {
       await page.evaluate(()=>window.__qaRouter.push('/admin/users/accounts/account-001?tab=sessions'))

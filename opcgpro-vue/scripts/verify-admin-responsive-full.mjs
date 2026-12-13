@@ -107,7 +107,7 @@ platform.adminApi.usernameChangeRequests=async()=>[{id:'rename-1',accountId:'acc
 const qaImage='data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 351"%3E%3Crect width="600" height="351" fill="%230b2830"/%3E%3Ccircle cx="90" cy="176" r="70" fill="%23d9b65f"/%3E%3C/svg%3E'
 const qaHome={version:1,heroSlides:[{id:'hero-qa',eyebrow:'SEASON 01 / RESPONSIVE QA',title:'后台响应式完整内容验收',summary:'这是一行刻意保留手动换行且长度足以触发局部横向滚动的轮播说明文字，用于确认滚动只停留在预览框内。',footer:'2026-09-28 · 管理后台专项',href:'/news/qa-news',linkLabel:'查看详情',mediaAssetId:'media-hero',enabled:true}],notices:[{id:'notice-qa',label:'响应式验收通知',href:'/news/qa-news',tone:'accent',enabled:true}],newsEyebrow:'NEWS',newsTitle:'资讯一览',newsDescription:'后台编辑块验收',videoEyebrow:'VIDEO',videoTitle:'最新视频',videoDescription:'后台编辑块验收',productEyebrow:'PRODUCTS',productTitle:'产品上新',productDescription:'后台编辑块验收'}
 const qaLegal={copyright:'© 2026 Cynic Games',trademark:'十二军团后台响应式验收声明',registration:'沪 ICP 备 QA 号',contactLabel:'联系运营',contactHref:'https://example.test/contact'}
-platform.adminApi.getContent=async key=>({key,draftValue:key==='home.composition'?JSON.stringify(qaHome):key==='site.footer'?JSON.stringify(qaLegal):'规则中心公告验收内容',publishedValue:key==='home.composition'?JSON.stringify(qaHome):key==='site.footer'?JSON.stringify(qaLegal):'规则中心公告验收内容',status:'published',version:7,updatedBy:'移动端验收管理员',updatedAt:'2026-09-25T08:00:00Z'})
+platform.adminApi.getContent=async key=>({key,draftValue:key==='home.composition'?JSON.stringify(qaHome):key==='site.footer'?JSON.stringify(qaLegal):key==='rules.notice'?'规则中心公告验收内容':'',publishedValue:key==='home.composition'?JSON.stringify(qaHome):key==='site.footer'?JSON.stringify(qaLegal):key==='rules.notice'?'规则中心公告验收内容':'',status:'published',version:7,updatedBy:'移动端验收管理员',updatedAt:'2026-09-25T08:00:00Z'})
 const qaMedia=[{id:'media-hero',kind:'hero',altText:'响应式验收轮播主视觉',focalX:.5,focalY:.5,originalFormat:'svg',contentHash:'0123456789abcdef0123456789abcdef',desktopUrl:qaImage,mobileUrl:qaImage,thumbnailUrl:qaImage,desktopWidth:600,desktopHeight:351,mobileWidth:390,mobileHeight:520,thumbnailWidth:300,thumbnailHeight:176,originalBytes:4096,deliveryBytes:2048,createdBy:'qa-admin',createdAt:'2026-09-25T08:00:00Z',referenceCount:0,desktopAltText:'桌面轮播验收图',mobileAltText:'移动轮播验收图',thumbnailAltText:'缩略轮播验收图',independentVariants:true},{id:'media-card-art',kind:'card-art',altText:'验收异画素材',focalX:.5,focalY:.5,originalFormat:'svg',contentHash:'abcdef0123456789abcdef0123456789',desktopUrl:qaImage,mobileUrl:qaImage,thumbnailUrl:qaImage,desktopWidth:500,desktopHeight:700,mobileWidth:500,mobileHeight:700,thumbnailWidth:250,thumbnailHeight:350,originalBytes:4096,deliveryBytes:2048,createdBy:'qa-admin',createdAt:'2026-09-25T08:00:00Z',referenceCount:1,desktopAltText:'验收异画',mobileAltText:'验收异画',thumbnailAltText:'验收异画',independentVariants:false}]
 platform.adminApi.siteMedia=async kind=>kind?qaMedia.filter(item=>item.kind===kind):qaMedia
 platform.adminApi.searchSiteMedia=async query=>{const items=query?.kind?qaMedia.filter(item=>item.kind===query.kind):qaMedia;return{items,total:items.length,page:query?.page||1,pageSize:query?.pageSize||24,hasMore:false}}
@@ -215,7 +215,7 @@ const readyText={
  '/admin/content/rules':'规则中心与 FAQ 裁定库','/admin/content/effects':'移动端长名称卡效验收卡牌',
  '/admin/content/alternate-arts':'移动端验收限定异画','/admin/matches/archive':'MATCH-QA-RESPONSIVE-001-LONG-IDENTIFIER',
  '/admin/matches/governance':'draw-request-responsive-qa','/admin/matches/integrity':'MATCH-INTEGRITY-0',
- '/admin/operations/config':'operations-config-responsive-qa-v37','/admin/operations/global':'逐日历史',
+ '/admin/operations/config':'operations-config-responsive-qa-v37','/admin/operations/global':'逐日明细',
  '/admin/operations/sandbox':'测试沙盒',
  '/admin/system/releases':'发布适配器只读快照','/admin/system/security':'qa-warning',
  '/admin/system/storage':'存储容量需要关注','/admin/system/commands':'command-very-long-identifier-0123456789abcdef',
@@ -233,22 +233,34 @@ async function prepareRoute(page,route){
  await page.locator('.admin-content').waitFor({state:'visible'})
  if(route==='/admin/content/site'){
   await page.getByRole('button',{name:'刷新全部'}).waitFor({state:'visible'})
-  const nav=page.locator('.site-content-nav button');await nav.first().waitFor({state:'visible'});assert.equal(await nav.count(),11,'site content navigation count')
-  for(let index=0;index<11;index++)assert.equal(await nav.nth(index).isVisible(),true,'site content navigation button '+index+' visible')
+  const nav=page.locator('.site-content-nav button');await nav.first().waitFor({state:'visible'});assert.equal(await nav.count(),5,'site content group count')
+  for(let index=0;index<5;index++)assert.equal(await nav.nth(index).isVisible(),true,'site content group '+index+' visible')
+  await page.getByRole('button',{name:'稿件',exact:true}).click()
+  assert.equal(await page.locator('nav.content-parts button').count(),3,'three kinds of articles')
+  await page.getByRole('button',{name:'首页编排',exact:true}).click()
+  assert.equal(await page.locator('nav.content-parts button').count(),5,'five home sections')
   await page.getByRole('button',{name:'轮播图',exact:true}).click()
   await page.getByText('首页轮播图',{exact:true}).waitFor({state:'visible'})
   await page.locator('.hero-compose-row').waitFor({state:'visible'})
  }else if(route==='/admin/matches/tournaments'){
   await page.getByText('十二军团后台响应式验收公开赛',{exact:true}).waitFor({state:'visible'})
   await page.getByRole('button',{name:'赛事详情'}).click()
+  await page.getByRole('button',{name:'排名与淘汰树',exact:true}).click()
   await page.locator('.bracket').waitFor({state:'visible'})
+ }else if(route==='/admin/matches/archive'){
+  const archiveRow=page.locator('.match-list .match-row').first()
+  await archiveRow.waitFor({state:'visible'})
+  assert.equal(await archiveRow.locator('.match-identity small').getAttribute('title'), readyText[route])
+  assert.equal(await page.locator('.match-detail').count(),0,'no detail prefetch on first read')
+  await archiveRow.click()
+  await page.locator('.detail-header').getByText(readyText[route],{exact:true}).waitFor({state:'visible'})
  }else if(route==='/admin/operations/cards'){
   await page.getByRole('button',{name:'卡牌数据清单'}).click()
   await page.locator('.card-list .card-row').first().waitFor({state:'visible'})
   await page.locator('.card-list .card-row').first().click()
   await page.locator('.analysis-detail .card-heading').waitFor({state:'visible'})
-  await page.locator('.matchup-panel').evaluate(el=>{el.open=true})
-  await page.locator('.breakdowns').evaluate(el=>{el.open=true})
+  await page.getByRole('button',{name:'对阵',exact:true}).click()
+  await page.locator('.matchup-panel').waitFor({state:'visible'})
  }else{
   const marker=readyText[route]
   if(!marker)throw new Error('Missing explicit route readiness marker for '+route)
@@ -263,6 +275,8 @@ async function prepareRoute(page,route){
   await page.getByRole('button',{name:/赛季与天灾/}).click();await page.getByLabel('赛季 ID').waitFor({state:'visible'})
  }
  if(route==='/admin/operations/global'){
+  await page.getByRole('button',{name:'逐日明细',exact:true}).click()
+  await page.locator('.history .row:not(.head)').first().waitFor({state:'visible'})
   assert.ok(await page.locator('.history .row:not(.head)').count()>=7,'global daily data rows')
  }
  if(route==='/admin/system/releases'){
@@ -313,11 +327,13 @@ async function inspectTargetedInteractions(page,viewport){
  checks.push(await auditEnabledControls(page,'.gallery-workspace',`alternate gallery ${viewportName}`))
  const rightsTab=page.getByRole('button',{name:'权益与派发',exact:true});checks.push(await assertTouchControl(rightsTab,`rights tab ${viewportName}`));await rightsTab.click();await page.locator('.rights-workspace').waitFor({state:'visible'})
  checks.push(await auditEnabledControls(page,'.rights-workspace',`alternate rights ${viewportName}`))
+ await page.getByRole('button',{name:'单人补发',exact:true}).click()
  const artPicker=page.locator('.rights-workspace .art-choice').first();checks.push(await assertTouchControl(artPicker,`rights art picker ${viewportName}`));await artPicker.click();await page.locator('.single-card-picker').waitFor({state:'visible'});checks.push(await auditEnabledControls(page,'.single-card-picker',`rights card picker ${viewportName}`));await page.getByRole('dialog').getByRole('button',{name:'关闭'}).click()
- const galleryTab=page.getByRole('button',{name:'画廊卡片',exact:true});checks.push(await assertTouchControl(galleryTab,`gallery tab ${viewportName}`));await galleryTab.click();await page.locator('.gallery-workspace').waitFor({state:'visible'})
+ const galleryTab=page.getByRole('button',{name:'异画 / 联动卡',exact:true});checks.push(await assertTouchControl(galleryTab,`gallery tab ${viewportName}`));await galleryTab.click();await page.locator('.gallery-workspace').waitFor({state:'visible'})
  const upload=page.getByRole('button',{name:'上传新卡 / 异画',exact:true});checks.push(await assertTouchControl(upload,`alternate upload ${viewportName}`));await upload.click();await page.locator('.art-editor').waitFor({state:'visible'});checks.push(await auditEnabledControls(page,'.art-editor',`alternate editor ${viewportName}`))
  const product=page.getByRole('button',{name:'新建产品',exact:true});checks.push(await assertTouchControl(product,`alternate product draft ${viewportName}`));await product.click();await page.locator('.product-dialog').waitFor({state:'visible'});checks.push(await auditEnabledControls(page,'.product-dialog',`alternate product dialog ${viewportName}`));await page.locator('.product-dialog').getByRole('button',{name:'取消'}).click()
  const rarity=page.getByRole('button',{name:'管理罕贵',exact:true});checks.push(await assertTouchControl(rarity,`alternate rarity manager ${viewportName}`));await rarity.click();await page.locator('.inline-manager').waitFor({state:'visible'});checks.push(await auditEnabledControls(page,'.inline-manager',`alternate rarity panel ${viewportName}`));await page.locator('.art-editor').getByRole('button',{name:'关闭'}).click()
+ await page.getByRole('button',{name:'资料详情',exact:true}).first().click()
  const image=page.getByRole('button',{name:'更换卡图',exact:true});checks.push(await assertTouchControl(image,`alternate replace image ${viewportName}`));await image.click();await page.locator('.image-dialog').waitFor({state:'visible'});checks.push(await auditEnabledControls(page,'.image-dialog',`alternate image dialog ${viewportName}`));await page.locator('.image-dialog').getByRole('button',{name:'取消'}).click()
  await prepareRoute(page,'/admin/operations/sandbox');checks.push(await auditEnabledControls(page,'.sandbox-page',`sandbox ${viewportName}`))
  const deckButtons=page.getByRole('button',{name:'更换牌库',exact:true});assert.equal(await deckButtons.count(),2,`sandbox deck entry count ${viewportName}`)
@@ -364,12 +380,12 @@ try{
    const viewportName=viewport.width+'x'+viewport.height;await page.setViewportSize(viewport);await page.goto(`http://127.0.0.1:${port}/__admin_audit__`);await page.locator('.admin-shell').waitFor()
    await prepareRoute(page,'/admin/operations/global');contentCoverage.push(await inspectLocalScroll(page,'.table','global daily table',viewportName))
    await prepareRoute(page,'/admin/content/site');contentCoverage.push(await inspectLocalScroll(page,'.hero-copy-preview','hero copy preview',viewportName))
-   await page.evaluate(path=>window.__qaRouter.push(path),'/admin');await page.getByText('待处理事项',{exact:true}).waitFor({state:'visible'});await page.evaluate(path=>window.__qaRouter.push(path),'/admin/content/site');await page.getByRole('button',{name:'刷新全部'}).waitFor({state:'visible'});await page.locator('.media-grid b').filter({hasText:'响应式验收轮播主视觉'}).waitFor({state:'visible'});await page.getByRole('button',{name:'软删除素材组'}).click();await page.locator('.admin-risk-dialog').waitFor({state:'visible'})
+   await page.evaluate(path=>window.__qaRouter.push(path),'/admin');await page.getByText('待处理事项',{exact:true}).waitFor({state:'visible'});await page.evaluate(path=>window.__qaRouter.push(path),'/admin/content/site');await page.getByRole('button',{name:'刷新全部'}).waitFor({state:'visible'});await page.locator('.media-grid b').filter({hasText:'响应式验收轮播主视觉'}).waitFor({state:'visible'});await page.getByRole('button',{name:'查看版本与引用'}).first().click();await page.getByRole('button',{name:'软删除素材组'}).click();await page.locator('.admin-risk-dialog').waitFor({state:'visible'})
    const dialog=await page.locator('.admin-risk-dialog').evaluate(el=>{const r=el.getBoundingClientRect();const controls=[...el.querySelectorAll('button,input,select,textarea,a')].map(node=>{const b=node.getBoundingClientRect();return {left:b.left,right:b.right,top:b.top,bottom:b.bottom}});return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,innerWidth,innerHeight,controlsReachable:controls.every(b=>b.left>=-1&&b.right<=innerWidth+1&&b.top>=-1&&b.bottom<=innerHeight+1)}})
    assert.ok(dialog.left>=-1&&dialog.right<=dialog.innerWidth+1&&dialog.top>=-1&&dialog.bottom<=dialog.innerHeight+1&&dialog.controlsReachable,'risk dialog unreachable at '+viewportName);riskDialogs.push({viewport:viewportName,...dialog});await page.screenshot({path:path.join(output,'risk-dialog-'+viewportName+'.png'),fullPage:true});await page.getByRole('button',{name:'取消'}).click()
    await prepareRoute(page,'/admin/operations/config');await page.getByRole('button',{name:'预览切季影响'}).click();await page.getByText('切季影响预览',{exact:true}).waitFor({state:'visible'});await page.getByPlaceholder('预约或取消预约的理由（必填）').fill('响应式危险弹框验收');await page.getByRole('button',{name:'确认预约'}).click();await page.locator('.admin-risk-dialog').waitFor({state:'visible'});const activationDialog=await page.locator('.admin-risk-dialog').evaluate(el=>{const r=el.getBoundingClientRect();const controls=[...el.querySelectorAll('button,input,select,textarea,a')].map(node=>{const b=node.getBoundingClientRect();return {left:b.left,right:b.right,top:b.top,bottom:b.bottom}});return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,innerWidth,innerHeight,controlsReachable:controls.every(b=>b.left>=-1&&b.right<=innerWidth+1&&b.top>=-1&&b.bottom<=innerHeight+1)}});assert.ok(activationDialog.left>=-1&&activationDialog.right<=activationDialog.innerWidth+1&&activationDialog.top>=-1&&activationDialog.bottom<=activationDialog.innerHeight+1&&activationDialog.controlsReachable,'season activation dialog unreachable at '+viewportName);riskDialogs.push({viewport:viewportName,kind:'season-activation',...activationDialog});await page.screenshot({path:path.join(output,'season-activation-risk-'+viewportName+'.png'),fullPage:true});await page.getByRole('dialog').getByRole('button',{name:'取消'}).click()
-   await prepareRoute(page,'/admin/operations/cards');contentCoverage.push(await inspectLocalScroll(page,'.heat-scroll','card matchup heatmap',viewportName));contentCoverage.push(await inspectLocalScroll(page,'.breakdowns','card breakdown details',viewportName))
-   await page.getByRole('button',{name:'主宰',exact:true}).click();await page.locator('.master-list>button').first().waitFor({state:'visible'});await page.locator('.master-list>button').first().click();await page.locator('.matrix-scroll-access').waitFor({state:'visible'});contentCoverage.push(await inspectLocalScroll(page,'.matrix-scroll-access','master matchup matrix',viewportName));await page.screenshot({path:path.join(output,'operations--cards-master-'+viewportName+'.png'),fullPage:true})
+   await prepareRoute(page,'/admin/operations/cards');contentCoverage.push(await inspectLocalScroll(page,'.heat-scroll','card matchup heatmap',viewportName));await page.getByRole('button',{name:'历史',exact:true}).click();contentCoverage.push(await inspectLocalScroll(page,'.breakdowns','card breakdown details',viewportName))
+   await page.getByRole('button',{name:'主宰',exact:true}).click();await page.locator('.master-list>button').first().waitFor({state:'visible'});await page.locator('.master-list>button').first().click();await page.getByRole('button',{name:'全宽查看对阵矩阵'}).click();await page.locator('.matrix-scroll-access').waitFor({state:'visible'});contentCoverage.push(await inspectLocalScroll(page,'.matrix-scroll-access','master matchup matrix',viewportName));await page.screenshot({path:path.join(output,'operations--cards-master-'+viewportName+'.png'),fullPage:true})
    await prepareRoute(page,'/admin/matches/tournaments');contentCoverage.push(await inspectLocalScroll(page,'.bracket','tournament bracket',viewportName))
   }
   const failures=report.filter(item=>item.overflow||item.contentOverflow||item.unreachable.length||item.adminPageWidth>2000)

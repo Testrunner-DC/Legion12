@@ -7,6 +7,7 @@ import SiteMediaPicker from './SiteMediaPicker.vue'
 import SingleCardPicker, { type SingleCardPickerItem } from '@/l12/SingleCardPicker.vue'
 import CardImage from '@/l12/CardImage.vue'
 import CatalogCardDetails from '@/l12/CatalogCardDetails.vue'
+import AdminDrawer from './AdminDrawer.vue'
 import AdminRiskActionDialog from './AdminRiskActionDialog.vue'
 import AdminAccountPicker from './AdminAccountPicker.vue'
 import { useAdminRiskAction } from './useAdminRiskAction'
@@ -60,6 +61,25 @@ const regularRegistryLoaded = ref(false)
 const regularRegistryFilters = reactive({ name: '', cardCode: '', productId: '' })
 const regularRegistry = ref<AlternateArtSearchPage>({ items: [], total: 0, page: 1, pageSize: 20 })
 const regularRegistryPages = computed(() => Math.max(1, Math.ceil(regularRegistry.value.total / regularRegistry.value.pageSize)))
+const catalogName = ref(''), catalogCode = ref('')
+const crossSearch = ref('')
+const registryError = ref(''), regularError = ref('')
+const metadata = ref('')
+let registryGeneration = 0, regularGeneration = 0
+async function searchBothCatalogs() {
+  if (usesSharedGallery || registryBusy.value || regularRegistryBusy.value || !catalogName.value && !catalogCode.value) return
+  Object.assign(regularRegistryFilters, { name: catalogName.value, cardCode: catalogCode.value, productId: '' })
+  Object.assign(registryFilters, { name: catalogName.value, artCode: catalogCode.value, baseCard: '' })
+  const label = [catalogName.value, catalogCode.value].filter(Boolean).join(' · ')
+  await Promise.all([searchRegistry(), searchRegularRegistry()])
+  if (registryBusy.value || regularRegistryBusy.value) return
+  crossSearch.value = label
+  if (!regularError.value && regularRegistry.value.total > 0 && !registry.value.total && workspace.value === 'gallery' && !editorOpen.value) workspace.value = 'regular'
+}
+const rightArea = ref<'history' | 'rules' | 'event' | 'season' | 'grant'>('history')
+const grantError = ref('')
+const rightsError = ref('')
+
 const grantForm = reactive({ alternateArtId: '', accountId: '', sourceKind: 'manual' as AlternateArtGrant['sourceKind'], sourceReference: '' })
 const grantFilters = reactive({ query: '', sourceKind: '', state: '' as '' | 'active' | 'revoked' })
 const grantRegistryBusy = ref(false)
@@ -189,31 +209,41 @@ async function openArtPicker(target: 'base' | 'grant' | 'participants' | 'rule')
   artPickerTarget.value = target
 }
 async function searchRegistry(page = 1) {
+  const request = ++registryGeneration
+  crossSearch.value = metadata.value = registryError.value = ''
   registryBusy.value = true
   try {
-    registry.value = await adminApi.searchAlternateArts({ ...registryFilters, page, pageSize: registry.value.pageSize, includeInactive: true })
-  } catch (error) { notice(error instanceof Error ? error.message : '已登记异画查询失败') }
-  finally { registryBusy.value = false }
+    const next = await adminApi.searchAlternateArts({ ...registryFilters, page, pageSize: registry.value.pageSize, includeInactive: true })
+    if (request === registryGeneration) registry.value = next
+  } catch (error) {
+    if (request === registryGeneration) registryError.value = error instanceof Error ? error.message : '已登记异画查询失败'
+  } finally { if (request === registryGeneration) registryBusy.value = false }
 }
 function resetRegistryFilters() { Object.assign(registryFilters, { name: '', artCode: '', baseCard: '' }); void searchRegistry(1) }
 async function searchRegularRegistry(page = 1) {
+  const request = ++regularGeneration
+  crossSearch.value = metadata.value = regularError.value = ''
   regularRegistryBusy.value = true
   try {
-    regularRegistry.value = await adminApi.searchRegularGalleryCards({
+    const next = await adminApi.searchRegularGalleryCards({
       ...regularRegistryFilters, page, pageSize: regularRegistry.value.pageSize,
     })
+    if (request !== regularGeneration) return
+    regularRegistry.value = next
     regularRegistryLoaded.value = true
-  } catch (error) { notice(error instanceof Error ? error.message : '常规卡画廊资料查询失败') }
-  finally { regularRegistryBusy.value = false }
+  } catch (error) {
+    if (request === regularGeneration) regularError.value = error instanceof Error ? error.message : '常规卡画廊资料查询失败'
+  } finally { if (request === regularGeneration) regularRegistryBusy.value = false }
 }
 async function searchGrantRegistry(page = 1) {
   const request = ++grantSearchRequest
+  grantError.value = ''
   grantRegistryBusy.value = true
   try {
     const next = await adminApi.searchAlternateArtGrants({ ...grantFilters, page, pageSize: grantRegistry.value.pageSize })
     if (request === grantSearchRequest) grantRegistry.value = next
   } catch (error) {
-    if (request === grantSearchRequest) notice(error instanceof Error ? error.message : '异画权益记录查询失败')
+    if (request === grantSearchRequest) grantError.value = error instanceof Error ? error.message : '异画权益记录查询失败'
   } finally { if (request === grantSearchRequest) grantRegistryBusy.value = false }
 }
 function resetRegularRegistryFilters() {
@@ -340,6 +370,8 @@ function resetGrantFilters() {
 function invalidateRightsState() {
   rightsLoadRequest += 1
   grantSearchRequest += 1
+  rightArea.value = 'history'
+  rightsError.value = grantError.value = ''
   grantRegistryBusy.value = false
   rightsLoaded.value = false
   grantRegistry.value = { items: [], total: 0, page: 1, pageSize: grantRegistry.value.pageSize }
@@ -385,6 +417,7 @@ async function loadRights() {
   if (!platformState.account) { invalidateRightsState(); return }
   if (rightsLoaded.value) return
   const request = ++rightsLoadRequest
+  rightsError.value = grantError.value = ''
   const grantRequest = ++grantSearchRequest
   busy.value = true
   grantRegistryBusy.value = true
@@ -407,14 +440,20 @@ async function loadRights() {
     seasonCatalogError.value = nextSeasonError
     rightsLoaded.value = true
     if (seasonCatalogError.value) notice(`权益资料已读取，但赛季目录不可用：${seasonCatalogError.value}`)
-  } catch (error) { if (request === rightsLoadRequest) notice(error instanceof Error ? error.message : '权益与派发资料读取失败') }
+  } catch (error) { if (request === rightsLoadRequest) rightsError.value = error instanceof Error ? error.message : '权益与派发资料读取失败' }
   finally {
     if (request === rightsLoadRequest) busy.value = false
     if (grantRequest === grantSearchRequest) grantRegistryBusy.value = false
   }
 }
 async function reloadRights() { rightsLoaded.value = false; await loadRights() }
+watch([canWrite, () => platformState.account?.permissionVersion], () => {
+  metadata.value = ''
+  rightArea.value = 'history'
+  if (!canWrite.value) { closeEditor(); closeRegularEditor(); closeImageEditor() }
+}, { flush: 'sync' })
 watch(workspace, value => {
+  metadata.value = ''
   closeEditor()
   closeRegularEditor()
   if (value === 'rights') void loadRights()
@@ -651,7 +690,7 @@ function grant() {
   requestRiskAction({
     review: { id: grantForm.accountId + ' / ' + grantForm.alternateArtId }, allowed: () => canWrite.value,
     inputs: () => [...Object.values(grantForm), selectedArt.value],
-    title: '确认直接派发异画权益', target: grantForm.accountId, impact: '该玩家刷新构筑后即可选用所选异画；操作会写入权益与审计记录。', confirmLabel: '派发权益', severity: 'warning', run: performGrant })
+    title: '确认直接派发异画权益', target: grantForm.accountId + ' · ' + (selectedArt.value?.displayName || grantForm.alternateArtId), impact: '1 名玩家。相同异画、来源及原因的有效记录将刷新派发时间和未读通知。其他来源独立记录。原因会原样展示给玩家。', confirmLabel: '派发权益', severity: 'warning', run: performGrant })
 }
 async function performRevoke(grant: AlternateArtGrant) {
   try { await adminApi.revokeAlternateArtGrant(grant.id); await searchGrantRegistry(grantRegistry.value.page); notice('异画权益已撤回') }
@@ -662,7 +701,7 @@ function revoke(grant: AlternateArtGrant) {
   requestRiskAction({
     review: { id: grant.accountId + ' / ' + grant.id }, allowed: () => canWrite.value,
     inputs: () => [grant.id, grantRegistry.value],
-    title: '确认撤回异画权益', target: grant.username, impact: '该玩家现有构筑中的异画会自动回退为原卡图。', confirmLabel: '撤回权益', severity: 'danger', run: () => performRevoke(grant) })
+    title: '确认撤回异画权益', target: grant.username + ' · ' + (artById.value.get(grant.alternateArtId)?.displayName || grant.alternateArtId), impact: '仅撤回所选的 1 条权益。若仍有其他有效来源，玩家可能继续拥有该异画。', confirmLabel: '撤回权益', severity: 'danger', run: () => performRevoke(grant) })
 }
 async function performSaveRule(snapshot: Parameters<typeof adminApi.saveAlternateArtAwardRule>[0]) {
   if (!snapshot.alternateArtId) { notice('请先选择要派发的异画'); return }
@@ -686,8 +725,8 @@ function saveRule() {
     inputs: () => [...Object.values(ruleForm), actorId !== platformState.account?.id, token !== platformState.token],
     title: '确认保存自动派发规则', target: selectedRuleArt.value?.displayName || ruleForm.alternateArtId,
     impact: !ruleForm.active ? '规则将以停用状态保存，不会自动派发。'
-      : ruleForm.kind === 'rank-reached' ? '保存后会立即检查所选赛季当前所有已达标玩家并补发缺失权益，之后仍在排位结算时自动检查。'
-      : '规则启用后会在对应赛季、结算或活动流程中自动授予玩家权益。',
+      : ruleForm.kind === 'rank-reached' ? '保存后会立即检查所选赛季当前所有已达标玩家并补发缺失权益。人数待服务端核对，之后仍在排位结算时自动检查。'
+      : ruleForm.kind === 'event' ? '保存后需手动确认名单才能派发。' : '对应赛季结算时检查达标账号。人数取决于实际结算，同来源有效权益不重复派发。',
     confirmLabel: '保存规则', severity: ruleForm.active ? 'danger' : 'warning', run: async () => {
       if (!canWrite.value || actorId !== platformState.account?.id || token !== platformState.token)
         throw new Error('登录状态或权限已变化，请重新确认')
@@ -703,9 +742,10 @@ function removeEventAccount(accountId: string) {
 }
 watch(() => platformState.account?.id, (next, previous) => {
   if (next === previous) return
+  metadata.value = ''
   invalidateRightsState()
   if (next && workspace.value === 'rights') void loadRights()
-})
+}, { flush: 'sync' })
 async function performDispatchEvent(rule: AlternateArtAwardRule, accountIds: string[]) {
   try {
     const created = await adminApi.dispatchAlternateArtEvent(rule.id, accountIds)
@@ -722,7 +762,7 @@ function dispatchEvent(rule: AlternateArtAwardRule) {
   requestRiskAction({
     review: { id: rule.id + ' / ' + rule.alternateArtId }, allowed: () => canWrite.value,
     inputs: () => [awardRules.value, rule.id, rule.active, ...eventAccounts.value.map(item => item.id)],
-    title: '确认执行活动名单派发', target: `${rule.eventId || '活动'} · ${accountIds.length} 名玩家`, impact: '系统会按唯一玩家ID逐名校验、授予异画权益并写入派发记录。', confirmLabel: '执行活动派发', severity: 'danger', run: () => performDispatchEvent(rule, accountIds) })
+    title: '确认执行活动名单派发', target: `${rule.eventId || '活动'} · ${accountIds.length} 名玩家`, impact: '已按账号去重。同一活动同一异画已生效的权益不会重复发放。名单 ' + accountIds.join('、'), confirmLabel: '执行活动派发', severity: 'danger', run: () => performDispatchEvent(rule, accountIds) })
 }
 let participantGeneration = 0
 watch([() => betaGrantForm.alternateArtId, () => betaGrantForm.seasonId, rankedParticipantScope,
@@ -766,7 +806,7 @@ function dispatchBetaGrant() {
     title: '确认向排位参与者派发异画', target: `${preview.seasonId} · ${preview.toGrant} 名玩家`, impact: `将新增 ${preview.toGrant} 条权益；已拥有同来源权益的 ${preview.alreadyGranted} 人不会重复派发。`, confirmLabel: '确认派发', severity: 'danger', run: performDispatchBetaGrant })
 }
 function onWindowKeydown(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || riskAction.value || detailCard.value) return
+  if (event.key !== 'Escape' || riskAction.value || detailCard.value || metadata.value) return
   if (productFilterDialogOpen.value) productFilterDialogOpen.value = false
   else if (productMergeDialogOpen.value) productMergeDialogOpen.value = false
   else if (productDialogOpen.value) productDialogOpen.value = false
@@ -792,16 +832,57 @@ onBeforeUnmount(() => {
     <template v-if="readReady">
     <section v-if="usesSharedGallery" class="task-strip shared-gallery-source"><div><h4>共用卡图与图鉴资料</h4><p>两服使用同一份画廊资料。上传卡图、维护卡片与收录产品请进入正式资料库；修改会同时影响两服，并使用正式服账号校验权限。</p><p>下方权益与派发仅属于测试服，不会影响正式玩家。</p></div><a :href="sharedGalleryAdminPath" target="_blank" rel="noopener noreferrer">打开资料库管理</a></section>
     <nav v-else class="workspace-tabs" aria-label="画廊后台工作区"><button :class="{ active: workspace === 'regular' }" @click="workspace = 'regular'">常规卡</button><button :class="{ active: workspace === 'gallery' }" @click="workspace = 'gallery'">异画 / 联动卡</button><button :class="{ active: workspace === 'rights' }" @click="workspace = 'rights'">权益与派发</button></nav>
+    <form v-if="!usesSharedGallery && workspace !== 'rights'" class="cross-search" @submit.prevent="searchBothCatalogs">
+      <small>共用资料 · 影响正式服和测试服</small>
+      <input v-model.trim="catalogName" maxlength="160" aria-label="跨库卡名" placeholder="按名称检索所有卡片">
+      <input v-model.trim="catalogCode" maxlength="100" aria-label="跨库编号" placeholder="卡号或异画编号">
+      <button :disabled="registryBusy || regularRegistryBusy || !catalogName && !catalogCode">跨库查询</button>
+      <div v-if="crossSearch" role="status">
+        {{ crossSearch }} ·
+        <button type="button" @click="workspace='regular'">常规 {{ regularError ? '读取失败' : regularRegistry.total }}</button>
+        <button type="button" @click="workspace='gallery'">异画与联动 {{ registryError ? '读取失败' : registry.total }}</button>
+      </div>
+    </form>
     <div v-if="!usesSharedGallery && workspace === 'regular'" class="gallery-workspace regular-gallery-workspace">
       <section class="task-strip"><div><small>REGULAR CARDS</small><h4>常规卡画廊资料</h4><p>管理官方常规卡在图鉴中使用的产品、罕贵、画师、联动和展示卡图，不修改卡效、构筑或对战身份。</p></div><div class="task-actions"><button v-if="canWrite" type="button" @click="productFilterDialogOpen = true">管理收录产品</button><button v-if="canWrite" type="button" @click="openProductMergeDialog">合并重复产品</button></div></section>
       <form class="gallery-filters" @submit.prevent="searchRegularRegistry(1)"><label>卡名<input v-model.trim="regularRegistryFilters.name" placeholder="常规卡名称"></label><label>卡号<input v-model.trim="regularRegistryFilters.cardCode" placeholder="官方卡号"></label><label>收录产品<select v-model="regularRegistryFilters.productId"><option value="">全部产品</option><option v-for="item in products" :key="item.id" :value="item.id">{{ item.name }} · {{ item.categoryName || '未分类' }}</option></select></label><div class="filter-actions"><button type="button" @click="resetRegularRegistryFilters">重置</button><button class="primary" type="submit">查询</button></div></form>
-      <section class="gallery-list" :aria-busy="regularRegistryBusy"><header><div><h4>常规卡列表</h4><p>当前结果 {{ regularRegistry.total }} 项；此处资料只控制画廊展示。</p></div></header><article v-for="card in regularRegistry.items" :key="card.id"><button class="gallery-card-open" type="button" :aria-label="`查看${card.displayName}详情`" @click="showCardDetails(card)"><CardImage :card-id="card.cardImageId || card.baseCardId || card.id" :legacy-url="card.thumbnailUrl || card.imageUrl" :alt="card.displayName" intent="thumb"/></button><div class="art-summary"><b>{{ card.displayName }}</b><span>{{ card.artCode }} · 官方常规卡</span><div class="chips"><em v-for="item in card.products || []" :key="item.id">{{ item.name }}</em><em v-for="item in card.rarities || []" :key="item.id">{{ item.code }}</em><em v-if="card.artist">画师：{{ card.artist }}</em><em v-if="card.collaboration">联动：{{ card.collaboration }}</em></div></div><div v-if="canWrite" class="row-actions"><button type="button" @click="editRegularCard(card)">编辑资料</button><button class="primary" type="button" @click="openImageEditor(card)">更换画廊卡图</button></div></article><p v-if="!regularRegistryBusy && !regularRegistry.items.length">没有符合条件的常规卡。</p><footer><span>第 {{ regularRegistry.page }} / {{ regularRegistryPages }} 页</span><div><button :disabled="regularRegistryBusy || regularRegistry.page <= 1" @click="searchRegularRegistry(regularRegistry.page - 1)">上一页</button><button :disabled="regularRegistryBusy || regularRegistry.page >= regularRegistryPages" @click="searchRegularRegistry(regularRegistry.page + 1)">下一页</button></div></footer></section>
+      <p v-if="regularError" role="alert">{{ regularError }} · 请重新查询</p>
+      <section v-else class="gallery-list" :aria-busy="regularRegistryBusy"><header><div><h4>常规卡列表</h4><p>当前结果 {{ regularRegistry.total }} 项；此处资料只控制画廊展示。</p></div></header><article v-for="card in regularRegistry.items" :key="card.id"><button class="gallery-card-open" type="button" :aria-label="`查看${card.displayName}详情`" @click="showCardDetails(card)"><CardImage :card-id="card.cardImageId || card.baseCardId || card.id" :legacy-url="card.thumbnailUrl || card.imageUrl" :alt="card.displayName" intent="thumb"/></button><div class="art-summary"><b>{{ card.displayName }}</b><span>{{ card.artCode }} · 官方常规卡</span></div>
+          <button type="button" @click="metadata=card.id">资料详情</button>
+          <AdminDrawer v-if="metadata === card.id" title="卡片资料" @close="metadata=''">
+            <div class="metadata">
+              <small>共用资料 · 正式服及测试服</small>
+              <h3>{{ card.displayName }}</h3>
+              <p>展示编号 · {{ card.artCode || '未记录' }}</p>
+              <p>对战身份 · {{ card.baseCardId || card.id }}</p>
+              <h4>收录、罕贵与创作资料</h4>
+              <div class="chips"><em v-for="item in card.products || []" :key="item.id">{{ item.name }}</em><em v-for="item in card.rarities || []" :key="item.id">{{ item.code }}</em><em v-if="card.artist">画师：{{ card.artist }}</em><em v-if="card.collaboration">联动：{{ card.collaboration }}</em></div>
+              <p v-if="!card.products?.length && !card.rarities?.length && !card.artist && !card.collaboration">暂无资料</p>
+              <div v-if="canWrite" class="row-actions"><button type="button" @click="metadata=''; editRegularCard(card)">编辑资料</button><button class="primary" type="button" @click="metadata=''; openImageEditor(card)">更换画廊卡图</button></div>
+            </div>
+          </AdminDrawer>
+        </article><p v-if="!regularRegistryBusy && !regularRegistry.items.length">没有符合条件的常规卡。</p><footer><span>第 {{ regularRegistry.page }} / {{ regularRegistryPages }} 页</span><div><button :disabled="regularRegistryBusy || regularRegistry.page <= 1" @click="searchRegularRegistry(regularRegistry.page - 1)">上一页</button><button :disabled="regularRegistryBusy || regularRegistry.page >= regularRegistryPages" @click="searchRegularRegistry(regularRegistry.page + 1)">下一页</button></div></footer></section>
       <section v-if="regularEditorOpen && canWrite" class="art-editor ui-state-scope" role="dialog" aria-modal="true" aria-labelledby="regular-gallery-editor-title"><header class="editor-heading"><div><small>REGULAR CARD</small><h4 id="regular-gallery-editor-title">编辑常规卡画廊资料</h4></div><button type="button" @click="closeRegularEditor">关闭</button></header><div class="form-grid"><label>卡号<input :value="regularForm.cardCode" disabled></label><label>卡名<input :value="regularForm.displayName" disabled></label><label>画师<input v-model.trim="regularForm.artist" maxlength="120" placeholder="例如：画师姓名或署名"></label><label>联动<input v-model.trim="regularForm.collaboration" maxlength="120" placeholder="联动作品或合作方（可选）"></label><fieldset class="metadata-choice"><legend>收录产品（可多选） <button v-if="canWrite" type="button" @click="openProductDialog">新建产品</button></legend><label v-for="item in products.filter(product => product.active || regularForm.productIds.includes(product.id))" :key="item.id" class="check"><input v-model="regularForm.productIds" type="checkbox" :value="item.id"><span>{{ item.name }}<small>{{ item.categoryName || '未分类' }} · {{ item.source === 'catalog' ? '卡牌目录' : '画廊资料' }}</small></span></label></fieldset><fieldset class="metadata-choice"><legend>罕贵（可多选） <button v-if="canWrite" type="button" @click="rarityManagerOpen = !rarityManagerOpen">管理罕贵</button></legend><label v-for="item in rarities.filter(rarity => rarity.active || regularForm.rarityIds.includes(rarity.id))" :key="item.id" class="check"><input v-model="regularForm.rarityIds" type="checkbox" :value="item.id">{{ item.code }} · {{ item.name }}</label><p v-if="!rarities.length">尚未建立罕贵定义。</p></fieldset></div><section v-if="rarityManagerOpen" class="inline-manager"><h5>可复用罕贵</h5><div class="form-grid"><label>罕贵代码<input v-model.trim="rarityForm.code" maxlength="40" placeholder="例如：UR"></label><label>显示名称<input v-model.trim="rarityForm.name" maxlength="80" placeholder="例如：终极罕贵"></label><label class="check"><input v-model="rarityForm.active" type="checkbox">可继续选用</label></div><div class="actions"><button @click="resetRarity">清空</button><button class="primary" @click="saveRarity">保存罕贵定义</button></div><article v-for="rarity in rarities" :key="rarity.id"><span><b>{{ rarity.code }}</b> · {{ rarity.name }} · {{ rarity.active ? '可用' : '已停用' }}</span><button @click="editRarity(rarity)">编辑</button></article></section><div class="actions"><button @click="closeRegularEditor">取消</button><button v-if="canWrite" class="primary" @click="saveRegularCard">保存画廊资料</button></div></section>
     </div>
     <div v-else-if="!usesSharedGallery && workspace === 'gallery'" class="gallery-workspace">
       <section class="task-strip"><div><small>ALTERNATE &amp; COLLAB</small><h4>上传与维护异画 / 联动卡</h4><p>从独立列表编辑资料或更换卡图；权益派发保留在单独页签。</p></div><div class="task-actions"><button v-if="canWrite" type="button" @click="productFilterDialogOpen = true">管理收录产品</button><button v-if="canWrite" type="button" @click="openProductMergeDialog">合并重复产品</button><button v-if="canWrite" class="primary" type="button" @click="openNewArt">上传新卡 / 异画</button></div></section>
       <form class="gallery-filters" @submit.prevent="searchRegistry(1)"><label>名称<input v-model.trim="registryFilters.name" placeholder="异画或联动卡名称"></label><label>编号<input v-model.trim="registryFilters.artCode" placeholder="异画或联动编号"></label><label>绑定原卡<input v-model.trim="registryFilters.baseCard" placeholder="原卡名或编号"></label><div class="filter-actions"><button type="button" @click="resetRegistryFilters">重置</button><button class="primary" type="submit">查询</button></div></form>
-<section class="gallery-list" :aria-busy="registryBusy"><header><div><h4>卡片列表</h4><p>当前结果 {{ registry.total }} 项；收录产品用于画廊归属、筛选与排序，独立于商品发布。</p></div></header><article v-for="art in registry.items" :key="art.id"><button class="gallery-card-open" type="button" :aria-label="`查看${art.displayName}详情`" @click="showCardDetails(art)"><CardImage v-if="art.builtIn" :card-id="art.cardImageId" :legacy-url="art.thumbnailUrl || art.imageUrl" :alt="art.displayName" intent="thumb"/><img v-else :src="art.thumbnailUrl || art.imageUrl" :alt="art.displayName"></button><div class="art-summary"><b>{{ art.displayName }}</b><span>{{ art.artCode || '待补编号' }} · {{ art.kind === 'gallery-card' ? '独立联动展示卡' : `${art.baseCardId} · ${art.baseCardName || cardById.get(art.baseCardId)?.nameZh || '原卡资料加载中'}` }}</span><div class="chips"><em v-for="item in art.products" :key="item.id">{{ item.name }}</em><em v-for="item in art.rarities" :key="item.id">{{ item.code }}</em><em v-if="art.artist">画师：{{ art.artist }}</em><em v-if="art.collaboration">联动：{{ art.collaboration }}</em><em>{{ art.active ? '展示中' : '已停用' }}</em></div></div><div v-if="canWrite" class="row-actions"><button type="button" @click="editRegistryArt(art)">编辑资料</button><button class="primary" type="button" @click="openImageEditor(art)">更换卡图</button></div></article><p v-if="!registryBusy && !registry.items.length">没有符合条件的画廊卡片。</p><footer><span>第 {{ registry.page }} / {{ registryPages }} 页</span><div><button :disabled="registryBusy || registry.page <= 1" @click="searchRegistry(registry.page - 1)">上一页</button><button :disabled="registryBusy || registry.page >= registryPages" @click="searchRegistry(registry.page + 1)">下一页</button></div></footer></section>
+      <p v-if="registryError" role="alert">{{ registryError }} · 请重新查询</p>
+<section v-else class="gallery-list" :aria-busy="registryBusy"><header><div><h4>卡片列表</h4><p>当前结果 {{ registry.total }} 项；收录产品用于画廊归属、筛选与排序，独立于商品发布。</p></div></header><article v-for="art in registry.items" :key="art.id"><button class="gallery-card-open" type="button" :aria-label="`查看${art.displayName}详情`" @click="showCardDetails(art)"><CardImage v-if="art.builtIn" :card-id="art.cardImageId" :legacy-url="art.thumbnailUrl || art.imageUrl" :alt="art.displayName" intent="thumb"/><img v-else :src="art.thumbnailUrl || art.imageUrl" :alt="art.displayName"></button><div class="art-summary"><b>{{ art.displayName }}</b><span>{{ art.artCode || '待补编号' }} · {{ art.kind === 'gallery-card' ? '独立联动展示卡' : `${art.baseCardId} · ${art.baseCardName || cardById.get(art.baseCardId)?.nameZh || '原卡资料加载中'}` }}</span><small>{{ art.active ? '展示中' : '已停用' }}</small></div>
+          <button type="button" @click="metadata=art.id">资料详情</button>
+          <AdminDrawer v-if="metadata === art.id" title="卡片资料" @close="metadata=''">
+            <div class="metadata">
+              <small>共用资料 · 正式服及测试服</small>
+              <h3>{{ art.displayName }}</h3>
+              <p>展示编号 · {{ art.artCode || '未记录' }}</p>
+              <p>对战身份 · {{ art.kind === 'gallery-card' ? '联动展示卡，不参与对战、构筑和权益' : art.baseCardId || '原卡未记录' }}</p>
+              <h4>收录、罕贵与创作资料</h4>
+              <div class="chips"><em v-for="item in art.products" :key="item.id">{{ item.name }}</em><em v-for="item in art.rarities" :key="item.id">{{ item.code }}</em><em v-if="art.artist">画师：{{ art.artist }}</em><em v-if="art.collaboration">联动：{{ art.collaboration }}</em><em>{{ art.active ? '展示中' : '已停用' }}</em></div>
+              <p v-if="!art.products?.length && !art.rarities?.length && !art.artist && !art.collaboration">暂无资料</p>
+              <div v-if="canWrite" class="row-actions"><button type="button" @click="metadata=''; editRegistryArt(art)">编辑资料</button><button class="primary" type="button" @click="metadata=''; openImageEditor(art)">更换卡图</button></div>
+            </div>
+          </AdminDrawer>
+        </article><p v-if="!registryBusy && !registry.items.length">没有符合条件的画廊卡片。</p><footer><span>第 {{ registry.page }} / {{ registryPages }} 页</span><div><button :disabled="registryBusy || registry.page <= 1" @click="searchRegistry(registry.page - 1)">上一页</button><button :disabled="registryBusy || registry.page >= registryPages" @click="searchRegistry(registry.page + 1)">下一页</button></div></footer></section>
       <section v-if="editorOpen && canWrite" class="art-editor ui-state-scope" role="dialog" aria-modal="true" aria-labelledby="alternate-art-editor-title"><header class="editor-heading"><div><small>{{ artForm.id ? 'EDIT ENTRY' : 'CREATE ENTRY' }}</small><h4 id="alternate-art-editor-title">{{ artForm.id ? '编辑卡片资料' : '上传新卡 / 异画' }}</h4></div><button type="button" @click="closeEditor">关闭</button></header><div class="form-grid"><label>条目类型<select v-model="artForm.kind" :disabled="Boolean(artForm.id)"><option value="alternate-art">已有卡的异画</option><option value="gallery-card">独立联动展示卡</option></select></label><label>编号<input v-model.trim="artForm.artCode" maxlength="80" placeholder="例如：ALT-S01-001 / COLLAB-001"></label><label v-if="artForm.kind === 'alternate-art'">绑定原卡<button class="art-choice" type="button" :disabled="artForm.builtIn || Boolean(artForm.id)" @click="openArtPicker('base')">{{ selectedBaseCard ? `${selectedBaseCard.number} · ${selectedBaseCard.nameZh}` : '打开单卡筛选选择原卡' }}</button></label><label v-if="artForm.kind === 'alternate-art'">卡名（随原卡）<input :value="selectedBaseCard?.nameZh || artForm.displayName || '选择原卡后自动带入'" disabled></label><label v-else>联动卡名称<input v-model.trim="artForm.displayName" maxlength="120" placeholder="独立撰写名称"></label><label>画师<input v-model.trim="artForm.artist" maxlength="120" placeholder="例如：画师姓名或署名"></label><label>联动<input v-model.trim="artForm.collaboration" maxlength="120" placeholder="联动作品或合作方（可选）"></label><fieldset v-if="artForm.kind === 'gallery-card'" class="metadata-choice full-field"><legend>卡牌资料（全部选填）</legend><div class="form-grid full-field">
 <label>卡牌类型<select v-model="cardInformationForm.cardType"><option value="">未填写</option><option value="master">主宰</option><option value="legion">军团</option><option value="tactic">战术</option><option value="artifact">圣物</option><option value="rune">士气卡</option><option value="divinity">主城</option><option value="disaster">天灾</option><option value="destruction">天灾终局</option><option value="trial">试炼卡</option><option value="token">衍生卡</option></select></label>
 <label>阵营<input v-model.trim="cardInformationForm.faction" maxlength="120" placeholder="仅填写六阵营或通用；联动请填特征／联动字段"></label>
@@ -812,11 +893,28 @@ onBeforeUnmount(() => {
 </div></fieldset><label v-if="artForm.kind === 'gallery-card'" class="full-field">联动卡卡效（可选）<textarea v-model.trim="artForm.effect" rows="4" maxlength="2000" placeholder="填写在画廊展示的正式卡效文本；不会接入对局结算"></textarea></label><fieldset class="metadata-choice"><legend>收录产品（可多选） <button v-if="canWrite" type="button" @click="openProductDialog">新建产品</button></legend><label v-for="item in products.filter(product => product.active || artForm.productIds.includes(product.id))" :key="item.id" class="check"><input v-model="artForm.productIds" type="checkbox" :value="item.id"><span>{{ item.name }}<small>{{ item.categoryName || '未分类' }} · {{ item.source === 'catalog' ? '卡牌目录' : '画廊资料' }}</small></span></label></fieldset><fieldset class="metadata-choice"><legend>罕贵（可多选） <button v-if="canWrite" type="button" @click="rarityManagerOpen = !rarityManagerOpen">管理罕贵</button></legend><label v-for="item in rarities.filter(rarity => rarity.active || artForm.rarityIds.includes(rarity.id))" :key="item.id" class="check"><input v-model="artForm.rarityIds" type="checkbox" :value="item.id">{{ item.code }} · {{ item.name }}</label><p v-if="!rarities.length">尚未建立罕贵定义。</p></fieldset><label v-if="!artForm.id">卡图素材<SiteMediaPicker v-model="artForm.mediaAssetId" kind="card-art" :selected-media="media.find(item => item.id === artForm.mediaAssetId)" @selected="uploaded"/></label><label class="check"><input v-model="artForm.active" type="checkbox" :disabled="artForm.builtIn">启用并在画廊展示</label></div><MediaUploadField v-if="canWrite && !artForm.id" kind="card-art" :initial-alt="artForm.kind === 'gallery-card' ? artForm.displayName || '联动卡图' : selectedBaseCard?.nameZh || '异画卡图'" @uploaded="uploaded" @notice="notice"/><section v-if="rarityManagerOpen" class="inline-manager"><h5>可复用罕贵</h5><div class="form-grid"><label>罕贵代码<input v-model.trim="rarityForm.code" maxlength="40" placeholder="例如：UR"></label><label>显示名称<input v-model.trim="rarityForm.name" maxlength="80" placeholder="例如：终极罕贵"></label><label class="check"><input v-model="rarityForm.active" type="checkbox">可继续选用</label></div><div class="actions"><button @click="resetRarity">清空</button><button class="primary" @click="saveRarity">保存罕贵定义</button></div><article v-for="rarity in rarities" :key="rarity.id"><span><b>{{ rarity.code }}</b> · {{ rarity.name }} · {{ rarity.active ? '可用' : '已停用' }}</span><button @click="editRarity(rarity)">编辑</button></article></section><div class="actions"><button @click="closeEditor">取消</button><button v-if="canWrite" class="primary" @click="saveArt">保存卡片资料</button></div></section>
     </div>
     <div v-else class="rights-workspace">
-    <section v-if="canWrite" class="grant-panel"><h4>直接派发（兜底）</h4><p>赛季达段、赛季结算和活动派发将使用同一权益记录；此处可处理补发、修正与活动名单。</p><div class="form-grid"><label>异画<button class="art-choice" type="button" @click="openArtPicker('grant')">{{ selectedArt ? `${selectedArt.artCode} · ${selectedArt.displayName}` : '打开异画卡查选择' }}</button></label><AdminAccountPicker v-model="grantForm.accountId"/><label>派发来源<select v-model="grantForm.sourceKind"><option value="manual">后台直接派发</option><option value="rank-reached">赛季达到段位</option><option value="season-final">赛季结算</option><option value="event">活动派发</option></select></label><label>派发原因<input v-model.trim="grantForm.sourceReference" maxlength="240" :placeholder="selectedArt ? `例如：${selectedArt.displayName} 补发` : '可留空；填写后会原样展示给玩家'"></label></div><button v-if="hasPermission('admin.content.draft')" class="primary" @click="grant">派发异画权益</button></section>
-    <section class="award-rules"><h4>自动派发规则</h4><p>“达到段位”规则保存并启用时会为当前已达标玩家补发，之后在排位结算后继续检查；“赛季结算”和“最强主宰”在后台归档旧赛季时自动执行（“最强主宰”不填赛季＝长期生效，新主宰上线后补建一条对应规则即可）；活动规则需由管理员在名单确认后执行。</p><template v-if="canWrite"><div class="form-grid"><label>异画<button class="art-choice" type="button" @click="openArtPicker('rule')">{{ selectedRuleArt ? `${selectedRuleArt.artCode} · ${selectedRuleArt.displayName}` : '打开异画卡查选择' }}</button></label><label>规则类型<select v-model="ruleForm.kind"><option value="rank-reached">赛季达到段位</option><option value="season-final">赛季结算</option><option value="master-champion-season-final">赛季最强主宰</option><option value="event">活动派发</option></select></label><label v-if="ruleForm.kind !== 'event'">对应赛季<select v-model="ruleForm.seasonId" :disabled="!ruleSeasonOptions.length"><option value="" disabled>{{ seasonCatalogError ? '赛季目录读取失败' : '请选择赛季' }}</option><option v-for="season in ruleSeasonOptions" :key="season.id" :value="season.id">{{ season.label }}</option></select><small v-if="seasonCatalogError" class="field-error">{{ seasonCatalogError }}</small></label><label v-else>活动编号<input v-model.trim="ruleForm.eventId" maxlength="160" placeholder="例如：2026-国庆活动"></label><label v-if="ruleForm.kind === 'master-champion-season-final'">指定主宰<select v-model="ruleForm.masterId"><option value="">所有最强主宰得主</option><option v-for="card in catalog.filter(item => item.cardType === 'master')" :key="card.id" :value="card.id">{{ card.nameZh }}</option></select></label><label v-if="ruleForm.kind === 'rank-reached' || ruleForm.kind === 'season-final'">最低段位<select v-model.number="ruleForm.minimumTierIndex"><option v-for="index in 5" :key="index - 1" :value="index - 1">第 {{ index }} 档及以上</option></select></label><label class="check"><input v-model="ruleForm.active" type="checkbox">启用此规则</label></div><dl class="rule-explanation rule-draft-explanation" aria-label="当前规则派发说明"><div><dt>达成条件</dt><dd>{{ ruleExplanation.condition }}</dd></div><div><dt>发放时机</dt><dd>{{ ruleExplanation.timing }}</dd></div><div><dt>共同前提</dt><dd>{{ ruleExplanation.prerequisite }}</dd></div></dl><div class="actions"><button @click="resetRule">清空</button><button v-if="hasPermission('admin.content.draft')" class="primary" @click="saveRule">保存规则</button></div></template><article v-for="rule in awardRules" :key="rule.id" :class="{ inactive: !rule.active }"><div><b>{{ artById.get(rule.alternateArtId)?.displayName || rule.alternateArtId }}</b><span>{{ rule.kind === 'rank-reached' ? `赛季达段 · ${rule.seasonId} · 第 ${rule.minimumTierIndex + 1} 档及以上` : rule.kind === 'season-final' ? `赛季结算 · ${rule.seasonId} · 第 ${rule.minimumTierIndex + 1} 档及以上` : rule.kind === 'master-champion-season-final' ? `赛季最强主宰 · ${rule.seasonId} · ${rule.masterId || '全部主宰'}` : `活动派发 · ${rule.eventId}` }}</span><small>{{ rule.active ? '已启用' : '已停用' }}</small><dl class="rule-explanation" aria-label="已保存规则派发说明"><div><dt>达成条件</dt><dd>{{ explainRule(rule).condition }}</dd></div><div><dt>发放时机</dt><dd>{{ explainRule(rule).timing }}</dd></div></dl></div><button v-if="canWrite" @click="editRule(rule)">编辑</button></article><p v-if="!awardRules.length">尚未设置自动派发规则。</p></section>
-    <section v-if="canWrite" class="event-dispatch"><h4>赛季排位参与者派发</h4><p>选择异画后先预览。默认只覆盖本赛季参与过排位的玩家；也可明确填写一个历史赛季。确认后同一异画、同一赛季只会派发一次。</p><div class="form-grid"><label>异画<button class="art-choice" type="button" @click="openArtPicker('participants')">{{ selectedParticipantArt ? `${selectedParticipantArt.artCode} · ${selectedParticipantArt.displayName}` : '打开异画卡查选择' }}</button></label><label>派发范围<select v-model="rankedParticipantScope" @change="betaGrantPreview = null"><option value="current">本赛季参与过排位的玩家</option><option value="specified">指定赛季参与过排位的玩家</option></select></label><label v-if="rankedParticipantScope === 'specified'">指定赛季<input v-model.trim="betaGrantForm.seasonId" maxlength="100" placeholder="例如：S01" @input="betaGrantPreview = null"></label></div><p v-if="betaGrantPreview">{{ betaGrantPreview.seasonId }} 赛季可参与 {{ betaGrantPreview.eligibleAccounts }} 人；已拥有同来源权益 {{ betaGrantPreview.alreadyGranted }} 人；本次新增 {{ betaGrantPreview.toGrant }} 人。</p><div class="actions"><button @click="previewBetaGrant">预览派发范围</button><button v-if="betaGrantPreview && hasPermission('admin.content.draft')" class="primary" @click="dispatchBetaGrant">确认派发</button></div></section>
-    <section v-if="canWrite && awardRules.some(rule => rule.active && rule.kind === 'event')" class="event-dispatch"><h4>执行活动名单</h4><p>逐名从统一账号候选加入获奖玩家；重名账号以唯一玩家ID区分，系统提交前仍会校验账号状态。</p><AdminAccountPicker v-model="eventAccountId" label="加入获奖玩家" @change="addEventAccount"/><div class="event-accounts"><p v-if="!eventAccounts.length">尚未加入获奖玩家。</p><button v-for="account in eventAccounts" :key="account.id" type="button" @click="removeEventAccount(account.id)"><b>{{ account.username }}</b><code>{{ account.id }}</code><span>移除</span></button></div><div v-for="rule in awardRules.filter(rule => rule.active && rule.kind === 'event')" :key="rule.id" class="event-rule"><span>{{ artById.get(rule.alternateArtId)?.displayName || rule.alternateArtId }} · {{ rule.eventId }}</span><button v-if="hasPermission('admin.content.draft')" class="primary" @click="dispatchEvent(rule)">按此规则派发</button></div></section>
-    <section class="grant-list" :aria-busy="grantRegistryBusy"><header><div><h4>派发记录</h4><p>由服务端按条件查询，共 {{ grantRegistry.total }} 条；当前只加载本页 {{ grantRegistry.items.length }} 条。</p></div><button v-if="grantFilters.query || grantFilters.sourceKind || grantFilters.state" type="button" @click="resetGrantFilters">清除筛选</button></header><form class="grant-filters" @submit.prevent="searchGrantRegistry(1)"><label>搜索<input v-model.trim="grantFilters.query" type="search" maxlength="160" placeholder="玩家、异画或派发原因"></label><label>来源<select v-model="grantFilters.sourceKind"><option value="">全部来源</option><option value="manual">后台直接派发</option><option value="rank-reached">赛季达到段位</option><option value="season-final">赛季结算</option><option value="master-champion-season-final">赛季最强主宰</option><option value="ranked-participants">排位参与者</option><option value="event">活动派发</option></select></label><label>状态<select v-model="grantFilters.state"><option value="">全部状态</option><option value="active">有效</option><option value="revoked">已撤回</option></select></label><button class="primary" type="submit" :disabled="grantRegistryBusy">查询</button></form><article v-for="grantRow in grantRegistry.items" :key="grantRow.id" :class="{ revoked: grantRow.revokedAt }"><div><b>{{ grantRow.username }}</b><span>{{ artById.get(grantRow.alternateArtId)?.displayName || grantRow.alternateArtId }}</span><small>{{ grantRow.sourceKind }}{{ grantRow.sourceReference ? ` · ${grantRow.sourceReference}` : '' }} · {{ new Date(grantRow.grantedAt).toLocaleString() }}</small></div><button v-if="!grantRow.revokedAt && hasPermission('admin.content.draft')" class="danger" @click="revoke(grantRow)">撤回</button><em v-else-if="grantRow.revokedAt">已撤回</em></article><p v-if="!grantRegistryBusy && !grantRegistry.total">没有符合当前筛选条件的派发记录。</p><footer v-if="grantRegistry.total" role="navigation" aria-label="派发记录分页"><span>第 {{ grantRegistry.page }} / {{ grantRegistryPages }} 页 · 共 {{ grantRegistry.total }} 条</span><div><button :disabled="grantRegistryBusy || grantRegistry.page <= 1" @click="searchGrantRegistry(grantRegistry.page - 1)">上一页</button><button :disabled="grantRegistryBusy || grantRegistry.page >= grantRegistryPages" @click="searchGrantRegistry(grantRegistry.page + 1)">下一页</button></div></footer></section>
+      <p>权益范围 · {{ usesSharedGallery ? '仅测试服' : '当前服务器，测试服权益独立' }}</p>
+      <nav class="rights-tabs" aria-label="权益工作区">
+        <button :aria-pressed="rightArea==='history'" @click="rightArea='history'">权益记录</button>
+        <button :aria-pressed="rightArea==='rules'" @click="rightArea='rules'">自动规则</button>
+        <template v-if="canWrite">
+          <button :aria-pressed="rightArea==='event'" @click="rightArea='event'">活动名单</button>
+          <button :aria-pressed="rightArea==='season'" @click="rightArea='season'">赛季派发</button>
+          <button :aria-pressed="rightArea==='grant'" @click="rightArea='grant'">单人补发</button>
+        </template>
+      </nav>
+      <p v-if="!platformState.account" role="alert">登录已失效，权益记录已清空</p>
+      <p v-else-if="rightsError" role="alert">{{ rightsError }} <button @click="reloadRights">重试</button></p>
+      <p v-else-if="!rightsLoaded" role="status">正在读取权益资料…</p>
+      <template v-else>
+    <section v-if="canWrite && rightArea === 'grant'" class="grant-panel"><h4>直接派发（兜底）</h4><p>赛季达段、赛季结算和活动派发将使用同一权益记录；此处可处理补发、修正与活动名单。</p><div class="form-grid"><label>异画<button class="art-choice" type="button" @click="openArtPicker('grant')">{{ selectedArt ? `${selectedArt.artCode} · ${selectedArt.displayName}` : '打开异画卡查选择' }}</button></label><AdminAccountPicker v-model="grantForm.accountId"/><label>派发来源<select v-model="grantForm.sourceKind"><option value="manual">后台直接派发</option><option value="rank-reached">赛季达到段位</option><option value="season-final">赛季结算</option><option value="event">活动派发</option></select></label><label>派发原因<input v-model.trim="grantForm.sourceReference" maxlength="240" :placeholder="selectedArt ? `例如：${selectedArt.displayName} 补发` : '可留空；填写后会原样展示给玩家'"></label></div><button v-if="hasPermission('admin.content.draft')" class="primary" @click="grant">派发异画权益</button></section>
+    <section v-if="rightArea === 'rules'" class="award-rules"><h4>自动派发规则</h4><p>“达到段位”规则保存并启用时会为当前已达标玩家补发，之后在排位结算后继续检查；“赛季结算”和“最强主宰”在后台归档旧赛季时自动执行（“最强主宰”不填赛季＝长期生效，新主宰上线后补建一条对应规则即可）；活动规则需由管理员在名单确认后执行。</p><template v-if="canWrite"><div class="form-grid"><label>异画<button class="art-choice" type="button" @click="openArtPicker('rule')">{{ selectedRuleArt ? `${selectedRuleArt.artCode} · ${selectedRuleArt.displayName}` : '打开异画卡查选择' }}</button></label><label>规则类型<select v-model="ruleForm.kind"><option value="rank-reached">赛季达到段位</option><option value="season-final">赛季结算</option><option value="master-champion-season-final">赛季最强主宰</option><option value="event">活动派发</option></select></label><label v-if="ruleForm.kind !== 'event'">对应赛季<select v-model="ruleForm.seasonId" :disabled="!ruleSeasonOptions.length"><option value="" disabled>{{ seasonCatalogError ? '赛季目录读取失败' : '请选择赛季' }}</option><option v-for="season in ruleSeasonOptions" :key="season.id" :value="season.id">{{ season.label }}</option></select><small v-if="seasonCatalogError" class="field-error">{{ seasonCatalogError }}</small></label><label v-else>活动编号<input v-model.trim="ruleForm.eventId" maxlength="160" placeholder="例如：2026-国庆活动"></label><label v-if="ruleForm.kind === 'master-champion-season-final'">指定主宰<select v-model="ruleForm.masterId"><option value="">所有最强主宰得主</option><option v-for="card in catalog.filter(item => item.cardType === 'master')" :key="card.id" :value="card.id">{{ card.nameZh }}</option></select></label><label v-if="ruleForm.kind === 'rank-reached' || ruleForm.kind === 'season-final'">最低段位<select v-model.number="ruleForm.minimumTierIndex"><option v-for="index in 5" :key="index - 1" :value="index - 1">第 {{ index }} 档及以上</option></select></label><label class="check"><input v-model="ruleForm.active" type="checkbox">启用此规则</label></div><dl class="rule-explanation rule-draft-explanation" aria-label="当前规则派发说明"><div><dt>达成条件</dt><dd>{{ ruleExplanation.condition }}</dd></div><div><dt>发放时机</dt><dd>{{ ruleExplanation.timing }}</dd></div><div><dt>共同前提</dt><dd>{{ ruleExplanation.prerequisite }}</dd></div></dl><div class="actions"><button @click="resetRule">清空</button><button v-if="hasPermission('admin.content.draft')" class="primary" @click="saveRule">保存规则</button></div></template><article v-for="rule in awardRules" :key="rule.id" :class="{ inactive: !rule.active }"><div><b>{{ artById.get(rule.alternateArtId)?.displayName || rule.alternateArtId }}</b><span>{{ rule.kind === 'rank-reached' ? `赛季达段 · ${rule.seasonId} · 第 ${rule.minimumTierIndex + 1} 档及以上` : rule.kind === 'season-final' ? `赛季结算 · ${rule.seasonId} · 第 ${rule.minimumTierIndex + 1} 档及以上` : rule.kind === 'master-champion-season-final' ? `赛季最强主宰 · ${rule.seasonId} · ${rule.masterId || '全部主宰'}` : `活动派发 · ${rule.eventId}` }}</span><small>{{ rule.active ? '已启用' : '已停用' }}</small><dl class="rule-explanation" aria-label="已保存规则派发说明"><div><dt>达成条件</dt><dd>{{ explainRule(rule).condition }}</dd></div><div><dt>发放时机</dt><dd>{{ explainRule(rule).timing }}</dd></div></dl></div><button v-if="canWrite" @click="editRule(rule)">编辑</button></article><p v-if="!awardRules.length">尚未设置自动派发规则。</p></section>
+    <section v-if="canWrite && rightArea === 'season'" class="event-dispatch"><h4>赛季排位参与者派发</h4><p>选择异画后先预览。默认只覆盖本赛季参与过排位的玩家；也可明确填写一个历史赛季。确认后同一异画、同一赛季只会派发一次。</p><div class="form-grid"><label>异画<button class="art-choice" type="button" @click="openArtPicker('participants')">{{ selectedParticipantArt ? `${selectedParticipantArt.artCode} · ${selectedParticipantArt.displayName}` : '打开异画卡查选择' }}</button></label><label>派发范围<select v-model="rankedParticipantScope" @change="betaGrantPreview = null"><option value="current">本赛季参与过排位的玩家</option><option value="specified">指定赛季参与过排位的玩家</option></select></label><label v-if="rankedParticipantScope === 'specified'">指定赛季<input v-model.trim="betaGrantForm.seasonId" maxlength="100" placeholder="例如：S01" @input="betaGrantPreview = null"></label></div><p v-if="betaGrantPreview">{{ betaGrantPreview.seasonId }} 赛季可参与 {{ betaGrantPreview.eligibleAccounts }} 人；已拥有同来源权益 {{ betaGrantPreview.alreadyGranted }} 人；本次新增 {{ betaGrantPreview.toGrant }} 人。</p><div class="actions"><button @click="previewBetaGrant">预览派发范围</button><button v-if="betaGrantPreview && hasPermission('admin.content.draft')" class="primary" @click="dispatchBetaGrant">确认派发</button></div></section>
+    <p v-if="canWrite && rightArea === 'event' && !awardRules.some(rule => rule.active && rule.kind === 'event')">请先在自动规则中启用活动派发规则。</p>
+    <section v-else-if="canWrite && rightArea === 'event'" class="event-dispatch"><h4>执行活动名单</h4><p>逐名从统一账号候选加入获奖玩家；重名账号以唯一玩家ID区分，系统提交前仍会校验账号状态。</p><AdminAccountPicker v-model="eventAccountId" label="加入获奖玩家" @change="addEventAccount"/><div class="event-accounts"><p v-if="!eventAccounts.length">尚未加入获奖玩家。</p><button v-for="account in eventAccounts" :key="account.id" type="button" @click="removeEventAccount(account.id)"><b>{{ account.username }}</b><code>{{ account.id }}</code><span>移除</span></button></div><div v-for="rule in awardRules.filter(rule => rule.active && rule.kind === 'event')" :key="rule.id" class="event-rule"><span>{{ artById.get(rule.alternateArtId)?.displayName || rule.alternateArtId }} · {{ rule.eventId }}</span><button v-if="hasPermission('admin.content.draft')" class="primary" @click="dispatchEvent(rule)">按此规则派发</button></div></section>
+    <p v-if="rightArea === 'history' && grantError" role="alert">{{ grantError }} <button @click="searchGrantRegistry(1)">重试</button></p>
+    <section v-else-if="rightArea === 'history'" class="grant-list" :aria-busy="grantRegistryBusy"><header><div><h4>派发记录</h4><p>由服务端按条件查询，共 {{ grantRegistry.total }} 条；当前只加载本页 {{ grantRegistry.items.length }} 条。</p></div><button v-if="grantFilters.query || grantFilters.sourceKind || grantFilters.state" type="button" @click="resetGrantFilters">清除筛选</button></header><form class="grant-filters" @submit.prevent="searchGrantRegistry(1)"><label>搜索<input v-model.trim="grantFilters.query" type="search" maxlength="160" placeholder="玩家、异画或派发原因"></label><label>来源<select v-model="grantFilters.sourceKind"><option value="">全部来源</option><option value="manual">后台直接派发</option><option value="rank-reached">赛季达到段位</option><option value="season-final">赛季结算</option><option value="master-champion-season-final">赛季最强主宰</option><option value="ranked-participants">排位参与者</option><option value="event">活动派发</option></select></label><label>状态<select v-model="grantFilters.state"><option value="">全部状态</option><option value="active">有效</option><option value="revoked">已撤回</option></select></label><button class="primary" type="submit" :disabled="grantRegistryBusy">查询</button></form><article v-for="grantRow in grantRegistry.items" :key="grantRow.id" :class="{ revoked: grantRow.revokedAt }"><div><b>{{ grantRow.username }}</b><span>{{ artById.get(grantRow.alternateArtId)?.displayName || grantRow.alternateArtId }}</span><small>{{ grantRow.sourceKind }}{{ grantRow.sourceReference ? ` · ${grantRow.sourceReference}` : '' }} · {{ new Date(grantRow.grantedAt).toLocaleString() }}</small></div><button v-if="!grantRow.revokedAt && hasPermission('admin.content.draft')" class="danger" @click="revoke(grantRow)">撤回</button><em v-else-if="grantRow.revokedAt">已撤回</em></article><p v-if="!grantRegistryBusy && !grantRegistry.total">没有符合当前筛选条件的派发记录。</p><footer v-if="grantRegistry.total" role="navigation" aria-label="派发记录分页"><span>第 {{ grantRegistry.page }} / {{ grantRegistryPages }} 页 · 共 {{ grantRegistry.total }} 条</span><div><button :disabled="grantRegistryBusy || grantRegistry.page <= 1" @click="searchGrantRegistry(grantRegistry.page - 1)">上一页</button><button :disabled="grantRegistryBusy || grantRegistry.page >= grantRegistryPages" @click="searchGrantRegistry(grantRegistry.page + 1)">下一页</button></div></footer></section>
+      </template>
     </div>
     <Teleport to="body">
       <div v-if="imageDialogOpen && imageTarget && canWrite" class="registry-mask" @click.self="closeImageEditor">
@@ -838,6 +936,12 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.cross-search,.rights-tabs{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0;overflow-wrap:anywhere}
+.cross-search input{min-width:0;max-width:100%;flex:1 1 160px}.cross-search small,.metadata small{color:#f0cf8c}
+.rights-tabs button[aria-pressed=true]{background:#3c2d10;color:#ffdc98;border-color:#bba362}
+.metadata{padding:14px 0;overflow-wrap:anywhere}.metadata .chips,.metadata .row-actions{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}
+.metadata em{font-style:normal;padding:5px;border:1px solid #486073}
+
 .shared-gallery-source{margin-bottom:16px}.shared-gallery-source>div{min-width:0}.shared-gallery-source>a{display:flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:44px;flex-shrink:0;padding:10px 14px;border:1px solid #8b773c;background:#221d11;color:#efd27b;font-weight:900;text-align:center;text-decoration:none}.shared-gallery-source>a:focus-visible{outline:2px solid #60d2d9;outline-offset:3px}
 .alternate-admin{padding:22px;border:1px solid #35424a;background:#0e161d}.alternate-admin>header{display:flex;justify-content:space-between;gap:18px;margin:-22px -22px 20px;padding:22px;border-bottom:1px solid #35424a;background:#101821}.alternate-admin h3,.alternate-admin h4{margin:5px 0 10px}.alternate-admin p,.alternate-admin span,.alternate-admin small{color:#93a0a6;font-size:14px;line-height:1.65}.alternate-admin small{color:#56c4cc;font-family:monospace;letter-spacing:.08em}.alternate-admin button,.alternate-admin input,.alternate-admin select{box-sizing:border-box;min-height:38px;padding:8px 10px;border:1px solid #4a5860;background:#070d12;color:#fff;font-size:14px}.art-editor,.art-list,.grant-panel,.grant-list,.product-editor{margin-top:16px;padding:16px;border:1px solid #35424a;background:#091016}.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.form-grid label{display:grid;gap:5px;color:#c4ccce;font-size:13px;font-weight:800}.form-grid .check{display:flex;align-items:center;gap:8px}.actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}.primary{border-color:#d8ba68!important;background:#d8ba68!important;color:#080b0d!important;font-weight:900}.art-list article,.grant-list article,.product-editor article{display:flex;align-items:center;gap:12px;margin-top:8px;padding:9px;border:1px solid #35424a;background:#101820}.art-list img,.art-list :deep(.l12-card-image){width:46px;height:64px;flex:0 0 46px;object-fit:cover}.art-list article div,.grant-list article div{display:grid;min-width:0;gap:3px;flex:1}.art-list button,.grant-list button,.product-editor button{margin-left:auto}.grant-panel>p{margin-top:-4px}.grant-list article.revoked{opacity:.58}.danger{border-color:#81434c!important;background:#281117!important;color:#eea6ae!important}@media(max-width:760px){.alternate-admin>header{align-items:flex-start;flex-direction:column}.form-grid{grid-template-columns:1fr}}
 .award-rules,.event-dispatch{margin-top:16px;padding:16px;border:1px solid #35424a;background:#091016}.award-rules article{display:flex;align-items:center;gap:12px;margin-top:8px;padding:9px;border:1px solid #35424a;background:#101820}.award-rules article div{display:grid;min-width:0;gap:3px;flex:1}.award-rules article.inactive{opacity:.58}.event-dispatch textarea{box-sizing:border-box;width:100%;margin:8px 0;padding:10px;border:1px solid #4a5860;background:#070d12;color:#fff;font:14px/1.5 ui-monospace,monospace}.event-rule{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;padding:9px;border:1px solid #35424a}.event-rule span{color:#c4ccce}.art-choice{text-align:left;font-weight:800}.art-picker-mask{position:fixed;z-index:3400;inset:0;display:grid;padding:36px;background:var(--l12-scrim-modal,rgba(1,4,7,.86));place-items:center}.art-picker{display:grid;width:min(1080px,96vw);height:min(780px,90vh);grid-template-rows:auto auto minmax(0,1fr);border:1px solid #66572b;background:#0b1116;color:#eff2ef;box-shadow:0 30px 100px #000}.art-picker>header{display:flex;align-items:center;justify-content:space-between;padding:15px 18px;border-bottom:1px solid #374147}.art-picker h2{margin:4px 0 0;font-size:22px}.art-picker small{color:#cfad43;font:900 12px monospace;letter-spacing:.08em}.art-picker>header button{border:0;background:transparent;color:#fff;font-size:28px}.art-picker>input{margin:12px;padding:10px;border:1px solid #445159;background:#070c10;color:#fff;font-weight:800}.art-picker-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:11px;overflow:auto;padding:14px;align-content:start}.art-picker-card{display:grid;gap:6px;padding:8px;border:1px solid #39464d;background:#111a21;color:#fff;text-align:left}.art-picker-card:hover{border-color:#e1bd50;box-shadow:0 0 14px #c598383d}.art-picker-card img{width:100%;aspect-ratio:5/7;object-fit:cover;background:#050708}.art-picker-card b,.art-picker-card small,.art-picker-card span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.art-picker-card span{color:#93a0a6;font-size:12px}@media(max-width:760px){.art-picker-mask{padding:8px}.art-picker{width:100%;height:96vh}.art-picker-grid{grid-template-columns:repeat(auto-fill,minmax(110px,1fr))}}

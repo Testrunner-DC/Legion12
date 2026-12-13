@@ -46,6 +46,8 @@ if (process.argv.includes('--memory-concurrency')) {
     const imports = {
       vue: { ...Vue, onMounted() {}, onBeforeUnmount() {} },
       '@/l12/platform': { adminApi: api, hasPermission: () => true, platformState },
+      './alternateArtRuleExplanation': { alternateArtRuleExplanation: () => ({}) },
+      '@/l12/factionPresentation': { isOfficialFaction: () => false, normalizeFactionKey: key => key },
       '@/l12/decks': { loadDeckCatalog: () => request('catalog', [{ id: 'base-card' }]) },
       '@/l12/deploymentBase': { usesSharedGallery: shared, sharedGalleryAdminPath: '/admin/content/alternate-arts' },
       './useAdminRiskAction': { useAdminRiskAction: () => ({ riskAction: Vue.ref(null), riskBusy: Vue.ref(false),
@@ -78,10 +80,10 @@ if (process.argv.includes('--memory-concurrency')) {
     const loading = state.load()
     assert.equal(calls.join(','), 'catalog,products,rarities', 'second wave must not start before first settles')
     await drain(); await loading
-    assert.equal([...calls].sort().join(','), ['catalog','products','rarities','categories','registry'].sort().join(','))
+    assert.equal([...calls].sort().join(','), ['catalog','products','rarities','registry'].sort().join(','))
     assert.equal(state.catalog.value[0].id, 'base-card')
     assert.equal(state.products.value[0].id, 'product'); assert.equal(state.rarities.value[0].id, 'rarity')
-    assert.equal(state.productCategories.value.map(item => item.id).join(','), 'active-category')
+    assert.equal(calls.includes('categories'), false, 'gallery products do not depend on site categories')
     assert.equal(state.registry.value.total, 0); assert.equal(state.busy.value, false)
   })
   await scenario('shared catalog does not overlap rights and lazy reread retains arts cache', true, async ({ state, calls, drain }) => {
@@ -105,19 +107,19 @@ if (process.argv.includes('--memory-concurrency')) {
     const loading = state.loadRights(); await drain('grants'); await loading
     assert.equal(state.rightsLoaded.value, false); assert.equal(state.busy.value, false)
     assert.equal(state.grantRegistryBusy.value, false)
-    assert.ok(notices.some(value => value.includes('synthetic grants failure')))
+    assert.match(state.rightsError.value, /synthetic grants failure/)
   })
   await scenario('regular registry remains available after metadata waves', false, async ({ state, calls, drain, flush }) => {
     state.workspace.value = 'regular'; await flush(); await drain()
     calls.length = 0
     const loading = state.load(); await drain(); await loading
-    assert.equal([...calls].sort().join(','), ['catalog','products','rarities','categories','regular'].sort().join(','))
+    assert.equal([...calls].sort().join(','), ['catalog','products','rarities','regular'].sort().join(','))
     assert.equal(state.regularRegistry.value.total, 0); assert.equal(state.regularRegistryLoaded.value, true)
   })
   await scenario('failed common metadata reports failure and clears busy', false, async ({ state, notices, drain }) => {
     const loading = state.load(); await drain('products'); await loading
     assert.equal(state.busy.value, false)
-    assert.ok(notices.some(value => value.includes('synthetic products failure')))
+    assert.match(state.readFailure.value, /synthetic products failure/)
   })
   await scenario('retired account request cannot start its second wave or publish stale rights', true, async ({ state, calls, drain }) => {
     const loading = state.loadRights()
@@ -204,7 +206,7 @@ check('season-select-reuses-authoritative-catalog', () => {
   assert.match(panel, /原规则 · \$\{current\}（赛季目录中不存在）/)
   assert.match(panel, /<label v-if="ruleForm\.kind !== 'event'">对应赛季<select v-model="ruleForm\.seasonId"/)
   assert.doesNotMatch(panel, /赛季编号<input v-model\.trim="ruleForm\.seasonId"/)
-  assert.match(panel, /if \(ruleForm\.kind !== 'event' && !ruleForm\.seasonId\.trim\(\)\) \{ notice\('请选择对应赛季'\)/)
+  assert.match(panel, /if \(ruleForm\.kind !== 'event' && ruleForm\.kind !== 'master-champion-season-final' && !ruleForm\.seasonId\.trim\(\)\) \{ notice\('请选择对应赛季'\)/)
 })
 
 check('season-catalog-failure-does-not-invent-options', () => {
@@ -296,10 +298,12 @@ try {
     await list.getByText(/共 23 条；当前只加载本页 20 条/).waitFor()
     const seasonSelect = page.getByLabel('对应赛季')
     if (visualOnly) {
+      await page.getByRole('button',{name:'自动规则',exact:true}).click()
       await seasonSelect.waitFor()
       const awardRules = page.locator('.award-rules')
       await awardRules.scrollIntoViewIfNeeded()
       await awardRules.screenshot({ path: path.join(output, `gallery-award-rules-${viewport.width}x${viewport.height}.png`) })
+      await page.getByRole('button',{name:'权益记录',exact:true}).click()
       const pager = page.getByRole('navigation', { name: '派发记录分页' })
       await pager.getByRole('button', { name: '下一页' }).click()
       assert.match(await pager.innerText(), /第 2 \/ 2 页 · 共 23 条/)
@@ -325,6 +329,7 @@ try {
     await list.getByText('没有符合当前筛选条件的派发记录。').waitFor()
     await list.getByRole('button', { name: '清除筛选' }).click()
     assert.equal(await list.locator('article').count(), 20)
+    await page.getByRole('button',{name:'自动规则',exact:true}).click()
     assert.deepEqual(await seasonSelect.locator('option').evaluateAll(options => options.map(option => ({ value: option.value, text: option.textContent }))), [
       { value: '', text: '请选择赛季' },
       { value: 'S01', text: '当前赛季 · 当前赛季（S01）' },
@@ -351,7 +356,8 @@ try {
     await page.screenshot({ path: path.join(output, `gallery-dispatch-${viewport.width}x${viewport.height}.png`), fullPage: true })
     const callsBeforeLogout = await page.evaluate(() => window.__dispatchQa.calls.grants.length)
     await page.evaluate(() => window.__dispatchQa.setAccount(null))
-    await list.getByText('没有符合当前筛选条件的派发记录。').waitFor()
+    await page.getByText('登录已失效，权益记录已清空').waitFor()
+    assert.equal(await list.count(),0)
     await page.waitForTimeout(30)
     assert.equal(await page.evaluate(() => window.__dispatchQa.calls.grants.length), callsBeforeLogout, 'logout issued an unauthenticated rights reload')
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, `horizontal overflow at ${viewport.width}x${viewport.height}`)

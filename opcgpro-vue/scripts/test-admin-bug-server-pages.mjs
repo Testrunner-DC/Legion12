@@ -141,6 +141,18 @@ try {
     assert.equal(f.state.bugs[0].adminNotes, 'keep stale draft'); assert.equal(f.state.closureDrafts[item.id], 'rejected')
     f.state.discardDraft(f.state.bugs[0]); assert.equal(f.state.bugs[0].adminNotes, 'remote update'); assert.equal(f.state.comments[item.id], '')
   }))
+  await test('all three closure types require evidence before dispatch', () => use(async f => {
+    const item = f.state.bugs[0]
+    f.state.openClosure(item)
+    for (const disposition of ['rejected', 'fixed_verified', 'duplicate']) {
+      f.state.closureDrafts[item.id] = disposition
+      await f.state.closeBug(item)
+      assert.equal(f.writes.length, 0)
+    }
+    item.duplicateOf = item.id
+    await f.state.closeBug(item)
+    assert.equal(f.writes.length, 0)
+  }))
   await test('closing retains three exact dispositions/evidence and never drops JSON-omitted fields/comments', async () => {
     for (const disposition of ['fixed_verified', 'duplicate', 'rejected']) await use(async f => {
       const item = f.state.bugs[0]; item.fixCommit = 'synthetic commit'; item.regressionTest = 'named regression'; item.deployedVersion = 'deployed'; item.duplicateOf = 'synthetic-bug-5'; f.state.comments[item.id] = 'reason'; f.state.openClosure(item); f.state.closureDrafts[item.id] = disposition
@@ -196,6 +208,8 @@ try {
       history: [{ id: 'synthetic-data-proof', action: 'data-correction-proof', actorName: 'synthetic-verifier',
         createdAt: '2026-10-27T01:00:00Z', comment: 'synthetic operator evidence binding only' }] }
     f.calls.at(-1).resolve(incoming); await pending; await flush()
+    assert.equal(walk(f.root).filter(child => child.tag === 'fieldset').length, 0)
+    walk(f.root).find(child => child.tag === 'button' && text(child) === '查看').props.onClick(); await flush()
     const historyButton = walk(f.root).find(child => child.tag === 'button' && text(child).startsWith('处理记录'))
     assert.ok(historyButton?.props.onClick)
     assert.equal(f.detailCalls.length, 0)
@@ -226,6 +240,9 @@ try {
     assert.equal(walk(f.root).filter(child => child.props.class === 'bug-row').length, 10)
     button(f.root, '下一页').props.onClick(); f.calls.at(-1).resolve(pageFor(2)); await flush()
     assert.equal(f.state.page, 2); assert.equal(walk(f.root).filter(child => child.props.class === 'bug-row').length, 10)
+    walk(f.root).find(child => child.tag === 'button' && text(child) === '查看').props.onClick(); await flush()
+    assert.equal(walk(f.root).filter(child => child.tag === 'fieldset').length, 1)
+    assert.equal(f.detailCalls.length, 0)
     const submitted = f.state.save(f.state.bugs[0]); await flush()
     assert.equal(walk(f.root).find(child => child.tag === 'fieldset').props.disabled, true)
     await f.state.save(f.state.bugs[0]); assert.equal(f.writes.length, 1, 'disabled editor is also guarded by the real handler')
