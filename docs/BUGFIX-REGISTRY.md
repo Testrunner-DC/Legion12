@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## PERF-20261214-JOINT-QA｜分开核对回执、演出与持久化尾延迟
+
+- 状态：诊断进展，原问题待验。未发布、未关单。
+- 现象：玩家反馈操作等待。30 房混合短测出牌 P99 首轮 334.99 ms，后两轮均低于 84 ms。
+- 根因：未确定单一根因。受控增加往返时间会增加确认等待，公开展示在确认后仍可见。万账号本机实验同时存在索引分配和事务提交长尾。
+- 同型扫描：复核请求号、权限、撤权、重连、观战投影、出站队列、终局双方、回放与偏好保存。未把客户端无错误等同于服务端零失败。
+- 改动：仅补验证记录。公开名处理候选和固定牌序只用于独立测量，不进入应用。
+- 回归：AudioRowTests、AudioPreferenceSaveTests、RecoverySnapshotFanoutTests、OutboundIsolationBudgetTests、TerminalOutboundFenceTests。另测 30 房终局双方 60 份确认，模拟阻塞后队列归零。
+- 验证：隔离服 4648b226 受控对局 4a56052cd3a44f5389d0a37a97828eb4 和 67c35c47def04eb181e03bde8ffcfeb7 恢复后一致。无原玩家 matchId。网络模拟和归档回放仅补充证据，原始测量见 D:/GPT/Legion12/artifacts/perf-joint-1214/MATRIX.md。
+- 回滚：本批只需撤销新增记录。构建副本按独立清单指向的同哈希依赖重新生成，未动业务数据与恢复点。
+
 ## TEST-20261214-JOINT｜合并赛事摘要与测试样本权限
 
 - 状态：已合并，待测试服验收。
