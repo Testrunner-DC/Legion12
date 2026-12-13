@@ -101,6 +101,22 @@ if ($Scope -eq 'Active') {
         }
         Assert-OrdinaryAncestors $frontendDependencies
     }
+    # Only the final build directory may redirect, to the exact mirror in
+    # this task's batch cache. Inspect that ordinary tree under the same
+    # budget. This read-only exception grants no cleanup permission.
+    function Get-ActiveOutputPath([string]$Relative) {
+        $source=Join-Path $candidate $Relative
+        Assert-OrdinaryAncestors (Split-Path -Parent $source)
+        $item=Get-Item -LiteralPath $source -Force -ErrorAction Ignore
+        if (!$item -or !($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $source }
+        $expected=[IO.Path]::GetFullPath((Join-Path $cacheRoot "batch\$Relative"))
+        if (!$expected.StartsWith("$resolvedRoot\cache\",[StringComparison]::OrdinalIgnoreCase) -or
+            $item.LinkType -ne 'Junction' -or @($item.Target).Count -ne 1 -or
+            [IO.Path]::GetFullPath([string]$item.Target) -ne $expected) { throw "Unexpected build output link: $source" }
+        Assert-OrdinaryAncestors $expected
+        if (!(Test-Path -LiteralPath $expected -PathType Container)) { throw "Missing build output target: $expected" }
+        return $expected
+    }
     $activeRows=@(
         @{ Name='candidate source'; Path=$candidate; Budget=2200MB; Exclude=@('.git','.tmp','.runtime','.l12-cache','node_modules','bin','obj','dist','dist-testrun') },
         @{ Name='candidate frontend dependencies'; Path=$frontendDependencies; Budget=220MB; Exclude=@() },
@@ -112,14 +128,14 @@ if ($Scope -eq 'Active') {
         @{ Name='task dotnet home'; Path=(Join-Path $cacheRoot 'dotnet-home'); Budget=200MB; Exclude=@() },
         # A single hot configuration includes ~530 MiB native libraries.
         # 600 MiB admits that observed build but rejects Debug+Release copies.
-        @{ Name='server bin'; Path=(Join-Path $candidate '服务端WebSocket/bin'); Budget=600MB; Exclude=@() },
-        @{ Name='server obj'; Path=(Join-Path $candidate '服务端WebSocket/obj'); Budget=150MB; Exclude=@() },
-        @{ Name='rules bin'; Path=(Join-Path $candidate 'TwelveLegions.Tests/bin'); Budget=600MB; Exclude=@() },
-        @{ Name='rules obj'; Path=(Join-Path $candidate 'TwelveLegions.Tests/obj'); Budget=150MB; Exclude=@() },
-        @{ Name='platform bin'; Path=(Join-Path $candidate 'TwelveLegions.Platform.Tests/bin'); Budget=600MB; Exclude=@() },
-        @{ Name='platform obj'; Path=(Join-Path $candidate 'TwelveLegions.Platform.Tests/obj'); Budget=150MB; Exclude=@() },
-        @{ Name='candidate dist'; Path=(Join-Path $candidate 'opcgpro-vue/dist'); Budget=100MB; Exclude=@() },
-        @{ Name='candidate test dist'; Path=(Join-Path $candidate 'opcgpro-vue/dist-testrun'); Budget=100MB; Exclude=@() },
+        @{ Name='server bin'; Path=(Get-ActiveOutputPath '服务端WebSocket/bin'); Budget=600MB; Exclude=@() },
+        @{ Name='server obj'; Path=(Get-ActiveOutputPath '服务端WebSocket/obj'); Budget=150MB; Exclude=@() },
+        @{ Name='rules bin'; Path=(Get-ActiveOutputPath 'TwelveLegions.Tests/bin'); Budget=600MB; Exclude=@() },
+        @{ Name='rules obj'; Path=(Get-ActiveOutputPath 'TwelveLegions.Tests/obj'); Budget=150MB; Exclude=@() },
+        @{ Name='platform bin'; Path=(Get-ActiveOutputPath 'TwelveLegions.Platform.Tests/bin'); Budget=600MB; Exclude=@() },
+        @{ Name='platform obj'; Path=(Get-ActiveOutputPath 'TwelveLegions.Platform.Tests/obj'); Budget=150MB; Exclude=@() },
+        @{ Name='candidate dist'; Path=(Get-ActiveOutputPath 'opcgpro-vue/dist'); Budget=100MB; Exclude=@() },
+        @{ Name='candidate test dist'; Path=(Get-ActiveOutputPath 'opcgpro-vue/dist-testrun'); Budget=100MB; Exclude=@() },
         @{ Name='owned test temporary'; Path=(Join-Path $cacheRoot 'test-temp'); Budget=200MB; Exclude=@() },
         @{ Name='test receipts'; Path=(Join-Path $cacheRoot 'test-evidence'); Budget=500MB; Exclude=@() }
     ) | ForEach-Object {
@@ -131,6 +147,25 @@ if ($Scope -eq 'Active') {
 }
 
 $required = @('app', 'source-library', 'references', 'tools', 'cache', 'temp', 'artifacts', 'archives')
+# An active checkout can replace a retired app path for the source check only.
+# Still validate the compatibility target below. Inventory keeps its old layout.
+if ($Scope -eq 'Active' -and !(Test-Path -LiteralPath (Join-Path $resolvedRoot 'app'))) {
+    Assert-OrdinaryAncestors (Join-Path $candidate '.git')
+    $top = & git -C $candidate rev-parse --show-toplevel
+    if ($LASTEXITCODE -ne 0 -or [IO.Path]::GetFullPath($top).TrimEnd('\') -ne $candidate.TrimEnd('\')) {
+        throw 'Cannot verify active project checkout'
+    }
+    $projectFiles = @('opcgpro-vue/package.json','服务端WebSocket/GrandUMIServer.csproj')
+    foreach ($relative in $projectFiles) {
+        $item = Join-Path $candidate $relative
+        Assert-OrdinaryAncestors $item
+        if (!(Test-Path -LiteralPath $item -PathType Leaf)) { throw "Missing active project file: $relative" }
+    }
+    & git -C $candidate ls-files --error-unmatch -- $projectFiles | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Untracked active project files' }
+    Write-Warning "Legacy app missing. Active project verified at $candidate"
+    $required = @($required | Where-Object { $_ -ne 'app' })
+}
 $missing = @($required | Where-Object { -not (Test-Path -LiteralPath (Join-Path $resolvedRoot $_)) })
 $workspace = Join-Path $resolvedRoot 'workspace'
 $workspaceItem = Get-Item -LiteralPath $workspace -Force -ErrorAction SilentlyContinue

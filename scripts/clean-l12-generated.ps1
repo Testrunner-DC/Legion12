@@ -2,6 +2,8 @@
 param(
     [string]$Root = 'D:\GPT\Legion12',
     [switch]$Apply,
+    [switch]$ReleaseInventory,
+    [string]$CheckoutRoot = '',
     [ValidateRange(2,100)][int]$TestRunsToKeep = 2,
     [ValidateRange(2,100)][int]$DeployDirectoriesToKeep = 2,
     [ValidateRange(24,8760)][int]$MinimumAgeHours = 24,
@@ -15,7 +17,15 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $resolvedRoot = [IO.Path]::GetFullPath($Root).TrimEnd('\')
+# Preview can run from a governed worktree even when the historical app path
+# has been retired. Never enable deletion through a new checkout or inventory.
+if ($Apply -and ($ReleaseInventory -or $CheckoutRoot)) { throw 'Inventory and checkout overrides are preview only' }
 $app = Join-Path $resolvedRoot 'app'
+if (-not $Apply) {
+    $scriptCheckout = [IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
+    if ($CheckoutRoot) { $app = [IO.Path]::GetFullPath($CheckoutRoot).TrimEnd('\') }
+    elseif ($scriptCheckout.StartsWith("$resolvedRoot\", [StringComparison]::OrdinalIgnoreCase)) { $app = $scriptCheckout }
+}
 $targets = [Collections.Generic.List[object]]::new()
 $cutoff = [DateTime]::UtcNow.AddHours(-$MinimumAgeHours)
 
@@ -57,11 +67,17 @@ function Test-InUse([string]$Path, $Processes) {
     }
     return $false
 }
-if (-not (Test-Path -LiteralPath (Join-Path $app '.git'))) { throw 'Canonical app checkout missing' }
 Assert-PlainPath $app
+Assert-PlainPath (Join-Path $app '.git')
+$top = & git -C $app rev-parse --show-toplevel
+if ($LASTEXITCODE -or [IO.Path]::GetFullPath($top) -ne $app) { throw 'Invalid checkout root' }
 $headCommit = & git -C $app rev-parse HEAD
 if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve app HEAD' }
-$processes = Get-ProcessSnapshot
+try { $processes = @(Get-ProcessSnapshot) } catch {
+    if ($Apply) { throw }
+    # Inaccessible process information cannot establish that any path is idle.
+    $processes = @([pscustomobject]@{ Name='unknown'; CommandLine='' })
+}
 function Add-Target([string]$Path, [string]$Reason, [bool]$RequireAge = $false, [string]$ExpectedSha256='') {
     if (-not (Test-Path -LiteralPath $Path)) { return }
     $tree = @(Get-PlainTree $Path)
@@ -92,7 +108,14 @@ function Test-CompleteRelease([string]$Path) {
 # Other worktrees and raw source libraries are never candidates.
 $deployRoot = Join-Path $resolvedRoot 'artifacts\deploy'
 $verifiedUnretainedCards=@{}
-if ($ProductionCommit -and $RollbackCommit -and $TestCommit) {
+if (-not $Apply -and ($ReleaseInventory -or (Test-Path -LiteralPath $deployRoot))) {
+    . (Join-Path $PSScriptRoot 'lib/l12-release-inventory.ps1')
+    $inventory = Get-L12ReleaseInventory -Directory $deployRoot -Head $headCommit -Required @($ProductionCommit,$RollbackCommit,$TestCommit) -Pending $PendingCommits -Keep $DeployDirectoriesToKeep -CutoffUtc $cutoff -ProcessSnapshot $processes
+    if ($ReleaseInventory) { return $inventory }
+    Write-Host ("[release preview only] {0} groups, known logical {1} B, allocated {2} B, estimated {3} B, pins verified {4}" -f
+        $inventory.directoryCount,$inventory.knownLogicalBytes,$inventory.knownAllocatedBytes,$inventory.estimatedReclaimableBytes,$inventory.pinsVerified)
+    $inventory.directories | Select-Object commit,status,reason,logicalBytes,allocatedBytes,estimatedReclaimableBytes | Format-Table -AutoSize
+} elseif ($ProductionCommit -and $RollbackCommit -and $TestCommit) {
     foreach ($commit in @($ProductionCommit,$RollbackCommit,$TestCommit) + $PendingCommits) {
         if ($commit -notmatch '^[0-9a-f]{40}$') { throw 'Full production, rollback and pending hashes required' }
     }

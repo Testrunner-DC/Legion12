@@ -1,6 +1,8 @@
 [CmdletBinding()]
 param([string]$FixtureParent = 'D:\GPT\Legion12\temp')
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '../ops/windows/L12GeneratedStorage.ps1')
+$FixtureParent = Assert-L12GeneratedPath $FixtureParent
 $fixture = Join-Path $FixtureParent ('cleanup-test-' + [Guid]::NewGuid().ToString('N'))
 $cleaner = Join-Path $PSScriptRoot 'clean-l12-generated.ps1'
 New-Item -ItemType Directory -Path "$fixture\app", "$fixture\artifacts\deploy", "$fixture\temp" -Force | Out-Null
@@ -15,8 +17,82 @@ function Write-Fixture([string]$Path, [string]$Content='fixture') {
     New-Item -ItemType Directory -Path (Split-Path -Parent $Path) -Force | Out-Null
     Set-Content -LiteralPath $Path -Value $Content
 }
+# The schema-3 inventory is a separate, read-only contract. The legacy
+# execution test below must still see exactly the original schema-1 fixture.
+function Test-ReleaseInventory {
+    $homePath = Join-Path $fixture 'preview-only'
+    $packages = Join-Path $homePath 'artifacts\deploy'
+    $checkout = Join-Path $homePath 'worktrees\active'
+    New-Item -ItemType Directory -Path $checkout -Force | Out-Null
+    git -C $checkout init -q
+    git -C $checkout -c user.name=Fixture -c user.email=fixture@example.invalid commit --allow-empty -qm fixture
+    if ($LASTEXITCODE) { throw 'Preview worktree init' }
+    $opts = @{ Root=$homePath; ReleaseInventory=$true; CheckoutRoot=$checkout
+        ProductionCommit=$production; RollbackCommit=$rollback; TestCommit=$testCommit }
+    $legacy='1'*40; $modern='2'*40; $failedId='3'*40; $broken='4'*40; $missing='5'*40
+    $active='6'*40; $unknown='7'*40; $linked='8'*40
+    foreach ($id in @($legacy,$modern,$failedId,$broken,$missing,$active,$unknown,$production,$rollback,$testCommit)) {
+        $dir = Join-Path $packages $id
+        $artHash = 'e'*64
+        $bundle = if ($id -eq $legacy) { "$packages\l12-card-assets-$id.tar.gz" } else { "$dir\l12-card-assets-$artHash.tar.gz" }
+        $tar = "$dir\l12-release-$id.tar.gz"
+        Write-Fixture $tar ('a'*5000)
+        Write-Fixture $bundle ('b'*5000)
+        $data = @{schema=3;commit=$id;releaseArchive=$tar;releaseSha256=(Get-FileHash $tar).Hash
+            cardAssetsHash=$artHash;cardAssetsArchive=$bundle;cardAssetsSha256=(Get-FileHash $bundle).Hash
+            deploymentDrainProtocol=1;requiresExternalStopPermit=$true;runtimeDataCompatibility='l12-runtime-v1';runtimeSourceCompatibility=('c'*64)}
+        if ($id -eq $legacy) { $data.schema=1 }
+        if ($id -eq $broken) { $data.cardAssetsSha256='0'*64 }
+        if ($id -eq $missing) { [IO.File]::Delete($bundle) }
+        if ($id -eq $failedId) { Write-Fixture "$dir\FAILED.json" }
+        if ($id -eq $unknown) { Write-Fixture "$dir\mystery.bin" }
+        Write-Fixture "$dir\l12-release-$id.json" ($data | ConvertTo-Json)
+        Get-ChildItem -LiteralPath $dir | ForEach-Object { $_.LastWriteTimeUtc=[DateTime]::UtcNow.AddDays(-5) }
+        $age=if ($id -in @($production,$rollback,$testCommit)) { 2 } else { 5 }
+        (Get-Item -LiteralPath $dir).LastWriteTimeUtc=[DateTime]::UtcNow.AddDays(-$age)
+    }
+    $fakeProcesses = @([pscustomobject]@{ Name='node.exe'; CommandLine="node $packages\$active\file" })
+    function ManifestFingerprints {
+        (Get-ChildItem -LiteralPath $packages -File -Recurse | Sort-Object FullName |
+            ForEach-Object { $_.FullName + (Get-FileHash -LiteralPath $_.FullName).Hash }) -join ';'
+    }
+    $before = ManifestFingerprints
+    $report = & $cleaner @opts
+    Assert ($report.previewOnly -and $report.pinsVerified -and $report.directoryCount -eq 10) 'Incomplete inventory'
+    $byId = @{}
+    foreach ($entry in $report.directories) { $byId[$entry.commit]=$entry }
+    Assert ($byId[$legacy].status -eq 'regenerable' -and $byId[$modern].status -eq 'regenerable') 'Both verified formats required'
+    Assert ($byId[$production].status -eq 'protected' -and $byId[$failedId].reason -eq 'protected-evidence') 'Failed or pinned group'
+    Assert ($byId[$broken].reason -eq 'archive-hash' -and $byId[$missing].reason -eq 'missing-or-linked-archive') 'Missing or bad card accepted'
+    Assert ($byId[$unknown].status -eq 'unknown' -and $byId[$active].status -eq 'busy') 'Unknown or active group'
+    Assert ($report.knownLogicalBytes -gt 0 -and $report.estimatedReclaimableBytes -gt 0 -and
+        $report.estimatedReclaimableBytes -eq $byId[$legacy].allocatedBytes+$byId[$modern].allocatedBytes) 'Allocation estimate'
+    $opts.RollbackCommit=''
+    $incomplete = & $cleaner @opts
+    Assert (-not $incomplete.pinsVerified -and $incomplete.estimatedReclaimableBytes -eq 0) 'Missing pin must protect all'
+    $opts.RollbackCommit=$broken
+    $unsafe = & $cleaner @opts
+    Assert (-not $unsafe.pinsVerified -and $unsafe.estimatedReclaimableBytes -eq 0) 'Corrupt pin must protect all'
+    $opts.RollbackCommit=$rollback
+    $refused=$false
+    try { & $cleaner @opts -Apply | Out-Null } catch { $refused=$true }
+    Assert $refused 'Inventory cannot be applied'
+    $junction = Join-Path $packages $linked
+    New-Item -ItemType Junction -Path $junction -Target $checkout | Out-Null
+    try {
+        $linkedReport = & $cleaner @opts
+        Assert (($linkedReport.directories | Where-Object commit -eq $linked).status -eq 'unknown') 'Linked group accepted'
+        $opts.CheckoutRoot = $junction
+        $refused=$false
+        try { & $cleaner @opts | Out-Null } catch { $refused=$true }
+        Assert $refused 'Linked checkout accepted'
+    } finally { [IO.Directory]::Delete($junction) }
+    Assert ($before -eq (ManifestFingerprints)) 'Read-only preview changed fixture bytes'
+    Write-Host 'Release inventory passed: worktree, v1/v3, pins, hashes, failure, links, activity, unchanged files'
+}
 $deploy = "$fixture\artifacts\deploy"
 $production = 'a' * 40; $rollback = 'b' * 40; $old = 'c' * 40; $testCommit = 'd' * 40
+Test-ReleaseInventory
 foreach ($hash in @($production,$rollback,$old,$testCommit)) {
     $archive = "$deploy\$hash\l12-release-$hash.tar.gz"
     $card = "$deploy\l12-card-assets-$hash.tar.gz"
