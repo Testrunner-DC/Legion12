@@ -19,7 +19,7 @@ type PublicationState = 'draft' | 'changed' | 'scheduled' | 'published' | 'super
 const emit = defineEmits<{ notice: [value: string] }>()
 const { riskAction, riskBusy, riskError, requestRiskAction, cancelRiskAction, confirmRiskAction } = useAdminRiskAction()
 const { pending: mutationBusy, run: runMutation } = useActionGate()
-const workspace = ref<Workspace>('drafts')
+const workspace = ref<Workspace | null>(null)
 const entries = ref<RuleRuling[]>([])
 const ruleCenterDocument = ref<RuleCenterDocument>(createRuleCenterDraft())
 const ruleCenterDraft = computed(() => JSON.stringify(ruleCenterDocument.value, null, 2))
@@ -354,12 +354,18 @@ async function revealDraftItem(itemId: string) {
   editor.open = true
   editor.scrollIntoView({ block: 'center' })
 }
+const readPending = ref(false)
+const readFailure = ref('')
+
 async function load() {
+  if (readPending.value) return
   if (centerReorderPending.value) {
     notice('规则资料调序正在合并保存，请稍候')
     return
   }
   busy.value = true
+  readFailure.value = ''
+  readPending.value = true
   try {
     const [rulings, center, batches] = await Promise.all([
       adminApi.getContent('rules.rulings'), adminApi.getContent('rules.center'), adminApi.contentBatches(),
@@ -386,8 +392,9 @@ async function load() {
     ruleMedia.value = await loadSiteMediaReferences((collections.coreBlocks || [])
       .flatMap(block => typeof block.mediaAssetId === 'string' && block.mediaAssetId ? [block.mediaAssetId] : []))
     pendingPublishTargets.value = new Set()
-  } catch (error) { notice(error instanceof Error ? error.message : '裁定草稿读取失败') }
-  finally { busy.value = false }
+    workspace.value ??= 'drafts'
+  } catch (error) { readFailure.value = error instanceof Error ? error.message : '请重试' }
+  finally { readPending.value = false; busy.value = false }
 }
 async function saveRulings(message = '裁定草稿已保存') {
   normalizeAllRulingProducts()
@@ -482,9 +489,13 @@ onMounted(load)
 <template>
   <section class="ruling-admin">
     <AdminRiskActionDialog v-if="riskAction" :review="riskAction.review" :title="riskAction.title" :target="riskAction.target" :impact="riskAction.impact" :confirm-label="riskAction.confirmLabel" :severity="riskAction.severity" :busy="riskBusy" :error="riskError" @cancel="cancelRiskAction" @confirm="confirmRiskAction" />
-    <header><div><small>RULE CENTER REVIEW</small><h3>规则中心与 FAQ 裁定库</h3><p>每条内容的预览、草稿保存和审核发布集中在同一工作区。玩家只读取已发布快照。</p></div><div class="actions"><button :disabled="centerReorderPending || mutationBusy || publishPendingBusy" @click="load">{{ busy ? '读取中…' : '刷新' }}</button><button v-if="canDraft" :disabled="mutationBusy || publishPendingBusy" @click="addRuling()">＋ 新建裁定</button><button v-if="canDraft" :disabled="centerReorderPending || mutationBusy || publishPendingBusy" @click="save()">保存全部草稿</button><button v-if="canDraft" :disabled="centerReorderPending || mutationBusy || publishPendingBusy" @click="preview">预览全部差异</button><button v-if="hasPermission('admin.content.publish')" class="publish batch-publish" :disabled="!pendingPublishCount || centerReorderPending || mutationBusy || publishPendingBusy" @click="publishPending">{{ publishPendingBusy ? '发布中…' : `发布待审核项（${pendingPublishCount}）` }}</button></div></header>
+    <header><div><small>RULE CENTER REVIEW</small><h3>规则中心与 FAQ 裁定库</h3><p>每条内容的预览、草稿保存和审核发布集中在同一工作区。玩家只读取已发布快照。</p></div><div class="actions"><button :disabled="busy || centerReorderPending || mutationBusy || publishPendingBusy" @click="load">{{ busy ? '读取中…' : readFailure ? '重试' : '刷新' }}</button><template v-if="workspace"><button v-if="canDraft" :disabled="mutationBusy || publishPendingBusy" @click="addRuling()">＋ 新建裁定</button><button v-if="canDraft" :disabled="centerReorderPending || mutationBusy || publishPendingBusy" @click="save()">保存全部草稿</button><button v-if="canDraft" :disabled="centerReorderPending || mutationBusy || publishPendingBusy" @click="preview">预览全部差异</button><button v-if="hasPermission('admin.content.publish')" class="publish batch-publish" :disabled="!pendingPublishCount || centerReorderPending || mutationBusy || publishPendingBusy" @click="publishPending">{{ publishPendingBusy ? '发布中…' : `发布待审核项（${pendingPublishCount}）` }}</button></template></div></header>
+    <p v-if="readPending" role="status" data-read-state="loading">正在读取规则资料…</p>
+    <p v-else-if="readFailure" role="alert" data-read-state="error">规则资料读取失败 · {{ readFailure }}<span v-if="workspace">以下内容未完整刷新，请核对后再操作。</span></p>
+    <template v-if="workspace">
     <nav class="workspace-tabs" aria-label="规则审核工作区"><button v-for="(_, id) in workspaceLabels" :key="id" :class="{ active: workspace === id }" @click="workspace = id"><b>{{ workspaceLabels[id] }}</b><span>{{ workspaceCounts[id] }}</span></button></nav>
     <div class="review-summary"><b>规则中心 {{ centerVersion }} · 裁定库 {{ rulingVersion }}</b><span>状态由草稿、已发布快照、生效时间、字段差异和替代关系自动派生。</span></div>
+    </template>
 
     <section v-if="workspace === 'drafts' || workspace === 'published'" class="workspace-panel">
       <header><div><small>{{ workspace === 'drafts' ? 'DRAFT REVIEW' : 'PUBLISHED' }}</small><h4>{{ workspaceLabels[workspace] }}</h4></div><p>{{ workspace === 'drafts' ? '待审核和已发布后修改的对象在这里处理。' : '当前已生效和已审核待生效的对象在这里查看。' }}</p></header>
@@ -532,7 +543,7 @@ onMounted(load)
       <p v-if="selectedSource" class="selected-source">最近选用来源：{{ selectedSource }}</p>
     </section>
 
-    <section v-else class="workspace-panel history-workspace"><header><div><small>HISTORY</small><h4>历史与已替代</h4></div><p>已替代对象与逐项发布记录集中核对，历史不会一键覆盖当前草稿。</p></header>
+    <section v-else-if="workspace === 'history'" class="workspace-panel history-workspace"><header><div><small>HISTORY</small><h4>历史与已替代</h4></div><p>已替代对象与逐项发布记录集中核对，历史不会一键覆盖当前草稿。</p></header>
       <section v-if="supersededCenterItems.length || supersededRulingItems.length" class="superseded-list"><h4>已替代对象</h4><article v-for="item in supersededCenterItems" :key="item.id"><b>{{ item.title }}</b><span>{{ item.id }} · 规则资料</span></article><article v-for="row in supersededRulingItems" :key="row.item.id"><b>{{ row.item.question || row.item.id }}</b><span>{{ row.item.id }} · 裁定问答</span></article></section>
       <section class="rule-history"><h4>规则发布历史</h4><details v-for="batch in ruleHistory" :key="batch.id"><summary><span><b>{{ historySummary(batch) }}</b><small>{{ batch.actorName }} · {{ new Date(batch.createdAt).toLocaleString('zh-CN') }}</small></span><code>{{ batch.sourceBatchId }}</code></summary><div class="history-diff"><p>{{ historyChanges(batch) }}</p><p><b>发布前</b>{{ historyPreview(batch, 'before') }}</p><p><b>发布后</b>{{ historyPreview(batch, 'after') }}</p></div></details><p v-if="!ruleHistory.length" class="empty">尚无逐项发布历史</p></section>
       <details class="raw-rule-document"><summary>高级：查看原始结构（只读）</summary><pre>{{ ruleCenterDraft }}</pre></details>

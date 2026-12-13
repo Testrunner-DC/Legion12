@@ -471,7 +471,7 @@ onMounted(async () => {
     </header>
 
     <p v-if="detailReason" class="panel-note" role="status">{{ detailReason }}</p>
-    <p v-if="localError" class="panel-error" role="alert"><span>{{ localError }}</span><button type="button" @click="localError = ''">关闭</button></p>
+    <p v-if="localError" class="panel-error" role="alert" data-read-state="error"><span>{{ localError }}</span><button type="button" @click="localError = ''">关闭</button></p>
 
     <nav class="module-tabs" aria-label="卡牌数据视图">
       <button :class="{ active: activeTab === 'single' }" @click="activeTab = 'single'">单卡仪表盘</button>
@@ -542,7 +542,7 @@ onMounted(async () => {
           </div>
         </template>
       </PagedCollection>
-      <p v-if="loading" class="empty" role="status">正在读取卡牌清单…</p>
+      <p v-if="loading" class="empty" role="status" data-read-state="loading">正在读取卡牌清单…</p>
       <p v-else-if="!page.items.length && listLoaded" class="empty">已加载完成：当前筛选下没有卡牌达到样本门槛</p>
       <p v-else-if="!page.items.length && localError" class="empty">清单加载失败，已在上方提示；可点击“刷新数据”重试</p>
       <p v-else-if="!page.items.length" class="empty">尚未加载卡牌清单：修改任一筛选会在 300 毫秒后自动加载，也可点击“刷新数据”</p>

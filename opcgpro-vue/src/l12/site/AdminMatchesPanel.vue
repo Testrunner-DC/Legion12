@@ -288,7 +288,7 @@ onBeforeUnmount(() => { disposed = true; invalidateArchive() })
     </section>
 
     <p v-if="!allowed" role="alert">当前账号没有对局档案读取权限</p>
-    <p v-else-if="listError" role="alert" class="archive-scope">{{ listError }}<button @click="loadMatches(!listReady, retryFrom)">重试</button></p>
+    <p v-else-if="listError" role="alert" data-read-state="error" class="archive-scope">{{ listError }}<button @click="loadMatches(!listReady, retryFrom)">重试</button></p>
     <p v-else-if="!listReady && !loading" class="archive-scope">请确认筛选条件后查询。</p>
     <p v-if="listReady" role="status" class="archive-scope">
       符合条件 {{ page.total }} 条 · 已加载 {{ visibleMatches.length }} 条 · {{ page.nextCursor ? '还有更多' : '已到末尾' }}
@@ -310,7 +310,7 @@ onBeforeUnmount(() => { disposed = true; invalidateArchive() })
           <span class="match-result"><b>{{ statusLabel(match) }}</b><small>{{ durationLabel(match.durationSeconds) }} · {{ match.commandCount }} 次操作</small></span>
           <span class="match-players"><i v-for="player in match.players" :key="`${match.matchId}-${player.accountId}`" :data-result="player.result"><CardImage v-if="player.masterId" :card-id="player.masterId" :alt="player.masterId" intent="thumb"/><em>{{ player.deckName || '未记录牌库' }}</em><b>{{ resultLabel(player.result) }}</b></i></span>
         </button></PagedCollection>
-        <div v-if="loading" class="empty">正在读取对局档案…</div>
+        <div v-if="loading" role="status" data-read-state="loading">正在读取对局档案…</div>
         <div v-else-if="listReady && !visibleMatches.length" class="empty">{{ view === 'sandbox' ? '没有符合条件的沙盒记录' : '没有符合条件的正式对局' }}</div>
         <button v-if="page.nextCursor && !listError" class="load-more" :disabled="loading" @click="loadMatches(false)">加载更早记录</button>
       </section>

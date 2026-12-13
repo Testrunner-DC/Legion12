@@ -355,14 +355,21 @@ function invalidateRightsState() {
   resetRule()
   busy.value = false
 }
+const readPending = ref(false)
+const readFailure = ref('')
+const readReady = ref(false)
 async function load() {
+  if (readPending.value) return
   busy.value = true
+  readFailure.value = ''
+  readPending.value = true
   try {
     if (usesSharedGallery) {
       rightsLoaded.value = false
       artsLoaded.value = false
       catalog.value = await loadDeckCatalog()
       await loadRights()
+      readReady.value = true
       return
     }
     const [nextCatalog, nextProducts, nextRarities] = await Promise.all([
@@ -370,8 +377,9 @@ async function load() {
     ])
     await (workspace.value === 'regular' ? searchRegularRegistry(regularRegistry.value.page) : searchRegistry(registry.value.page))
     catalog.value = nextCatalog; products.value = nextProducts; rarities.value = nextRarities
-  } catch (error) { notice(error instanceof Error ? error.message : '异画资料读取失败') }
-  finally { busy.value = false }
+    readReady.value = true
+  } catch (error) { readFailure.value = error instanceof Error ? error.message : '请重试' }
+  finally { readPending.value = false; busy.value = false }
 }
 async function loadRights() {
   if (!platformState.account) { invalidateRightsState(); return }
@@ -778,7 +786,10 @@ onBeforeUnmount(() => {
   <section class="alternate-admin">
     <CatalogCardDetails v-if="detailCard" :card="detailCard" within-picker @close="detailCard = null"/>
     <AdminRiskActionDialog v-if="riskAction" :review="riskAction.review" :title="riskAction.title" :target="riskAction.target" :impact="riskAction.impact" :confirm-label="riskAction.confirmLabel" :severity="riskAction.severity" :busy="riskBusy" :error="riskError" @cancel="cancelRiskAction" @confirm="confirmRiskAction"/>
-    <header><div><small>GALLERY WORKBENCH</small><h3>画廊卡片后台</h3><p v-if="usesSharedGallery">卡图与图鉴统一管理，测试服权益单独维护。</p><p v-else>上传新卡、替换已有卡图并维护必要资料。联动卡填写正式卡效文本，但不接入对局结算、牌池、构筑或权益。</p></div><button @click="workspace === 'rights' ? reloadRights() : load()">{{ busy ? '读取中…' : '刷新当前资料' }}</button></header>
+    <header><div><small>GALLERY WORKBENCH</small><h3>画廊卡片后台</h3><p v-if="usesSharedGallery">卡图与图鉴统一管理，测试服权益单独维护。</p><p v-else>上传新卡、替换已有卡图并维护必要资料。联动卡填写正式卡效文本，但不接入对局结算、牌池、构筑或权益。</p></div><button :disabled="busy" @click="readReady && workspace === 'rights' ? reloadRights() : load()">{{ busy ? '读取中…' : readFailure ? '重试' : '刷新当前资料' }}</button></header>
+    <p v-if="readPending" role="status" data-read-state="loading">正在读取画廊资料…</p>
+    <p v-else-if="readFailure" role="alert" data-read-state="error">画廊资料读取失败 · {{ readFailure }}<span v-if="readReady">以下内容未完整刷新，请核对后再操作。</span></p>
+    <template v-if="readReady">
     <section v-if="usesSharedGallery" class="task-strip shared-gallery-source"><div><h4>共用卡图与图鉴资料</h4><p>两服使用同一份画廊资料。上传卡图、维护卡片与收录产品请进入正式资料库；修改会同时影响两服，并使用正式服账号校验权限。</p><p>下方权益与派发仅属于测试服，不会影响正式玩家。</p></div><a :href="sharedGalleryAdminPath" target="_blank" rel="noopener noreferrer">打开资料库管理</a></section>
     <nav v-else class="workspace-tabs" aria-label="画廊后台工作区"><button :class="{ active: workspace === 'regular' }" @click="workspace = 'regular'">常规卡</button><button :class="{ active: workspace === 'gallery' }" @click="workspace = 'gallery'">异画 / 联动卡</button><button :class="{ active: workspace === 'rights' }" @click="workspace = 'rights'">权益与派发</button></nav>
     <div v-if="!usesSharedGallery && workspace === 'regular'" class="gallery-workspace regular-gallery-workspace">
@@ -822,6 +833,7 @@ onBeforeUnmount(() => {
       </div>
       <SingleCardPicker v-if="artPickerTarget" :title="artPickerTarget === 'base' ? '选择异画绑定的原卡' : '选择异画'" :items="artPickerTarget === 'base' ? basePickerItems : artPickerItems" @select="choosePickerItem" @close="artPickerTarget = null"/>
     </Teleport>
+    </template>
   </section>
 </template>
 

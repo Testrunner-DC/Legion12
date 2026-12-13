@@ -167,6 +167,61 @@ public sealed class AdminBugQueryTests
         Assert.Equal(expected, (int)response.StatusCode);
     }
 
+    [Fact]
+    public async Task UnfinishedQueueMatchesWorkbenchBeforePagingWithoutChangingLegacyOrWriting()
+    {
+        await using var f = await AdminWorkbenchTimingTests.Fixture.Create(false);
+        var actor = f.Store.AuthenticateTokenSession(f.AdminToken)!.Account;
+        const string queue = "/api/admin/bugs/query?status=unfinished&includeDetails=false";
+        foreach (var terminal in new[] { "closed", "resolved" })
+        {
+            var item = f.Store.AddBug(actor, terminal, "synthetic", "/synthetic", null, null, "synthetic");
+            f.Store.UpdateBug(actor, item.Id, terminal, "high", null, null, "synthetic rejection", closureDisposition: "rejected");
+        }
+        using var empty = await Get(f, queue);
+        Assert.Equal(0, empty.RootElement.GetProperty("total").GetInt32());
+        var stages = new[] { "new", "decision", "implementation", "retest", "deploy", "confirmed", "in-progress" };
+        for (var i = 0; i < 14; i++)
+        {
+            var item = f.Store.AddBug(actor, $"queue item {i}", "synthetic", "/synthetic", null, null, "synthetic");
+            f.Store.UpdateBug(actor, item.Id, stages[i % stages.Length], i < 4 ? "high" : "normal", null, null);
+        }
+        var mirror = File.ReadAllBytes(f.MirrorPath);
+        var version = f.Store.Version;
+        using var summary = await Get(f, "/api/admin/workbench/summary");
+        var total = summary.RootElement.GetProperty("pending").EnumerateArray()
+            .Single(item => item.GetProperty("id").GetString() == "bugs").GetProperty("count").GetInt32();
+        Assert.Equal(14, total);
+        var seen = new HashSet<string>();
+        for (var page = 1; page <= 2; page++)
+        {
+            using var response = await Get(f, queue + "&page=" + page);
+            var body = response.RootElement;
+            Assert.Equal(total, body.GetProperty("total").GetInt32());
+            Assert.Equal(page == 1 ? 10 : 4, body.GetProperty("items").GetArrayLength());
+            foreach (var entry in body.GetProperty("items").EnumerateArray())
+            {
+                Assert.Contains(entry.GetProperty("status").GetString(), stages);
+                Assert.True(seen.Add(entry.GetProperty("id").GetString()!));
+            }
+        }
+        Assert.Equal(total, seen.Count);
+        using var priority = await Get(f, queue + "&priority=high&search=queue");
+        Assert.Equal(4, priority.RootElement.GetProperty("total").GetInt32());
+        Assert.Equal(16, f.Store.QueryBugs().Total);
+        Assert.Equal(2, f.Store.QueryBugs(status: "retest").Total);
+        Assert.Empty(f.Store.Bugs("unfinished"));
+        Assert.Equal(version, f.Store.Version);
+        Assert.Equal(mirror, File.ReadAllBytes(f.MirrorPath));
+        f.Store.QueryBugs(status: "unfinished", includeDetails: false);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var sample = f.Store.QueryBugs(status: "unfinished", includeDetails: false);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(total, sample.Total);
+        Assert.InRange(allocated, 0L, 256 * 1024L);
+        Console.WriteLine($"Unfinished first page of {total} allocated {allocated} bytes");
+    }
+
     private static async Task<HttpResponseMessage> Send(AdminWorkbenchTimingTests.Fixture f, string path, string? token = null)
     {
         using var request = f.Request(token == "" ? null : token ?? f.AdminToken);

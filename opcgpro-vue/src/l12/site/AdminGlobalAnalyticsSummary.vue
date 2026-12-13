@@ -45,7 +45,9 @@ function percent(value?: number | null) {
 const selectedMetric = computed(() => trendMetrics.find(metric => metric.key === trendMetric.value)!)
 const trendPoints = computed(() => (report.value?.days ?? []).map(day => {
   // Older reports counted every mode. Never display those values under the new label.
-  const raw = trendMetric.value.endsWith('Matches') && !day.participation ? null : day[trendMetric.value]
+  const missingMatches = trendMetric.value.endsWith('Matches') && !day.participation
+  const noSamples = day.sampleMinutes === 0 && (trendMetric.value === 'averageOnline' || trendMetric.value === 'peakOnline')
+  const raw = missingMatches || noSamples ? null : day[trendMetric.value]
   return { date: day.date, value: typeof raw === 'number' && Number.isFinite(raw) ? Math.max(0, raw) : null }
 }))
 const maximum = computed(() => Math.max(0, ...trendPoints.value.map(point => point.value ?? 0)))
@@ -94,19 +96,19 @@ onMounted(load)
         <button type="submit" :disabled="loading">{{ loading ? '读取中…' : '查询' }}</button>
       </form>
     </header>
-    <p v-if="error" class="state error" role="status">{{ error }} <button type="button" @click="load">重试</button></p>
-    <p v-else-if="loading && !report" class="state" role="status">正在读取全局数据…</p>
+    <p v-if="error" class="state error" role="alert" data-read-state="error">{{ error }} <button type="button" @click="load">重试</button></p>
+    <p v-else-if="loading && !report" class="state" data-read-state="loading" role="status">正在读取全局数据…</p>
     <div v-else-if="latest" class="metric-grid">
       <article title="当日有登录活动记录的去重账号"><small>DAU / WAU / MAU</small><b>{{ latest.dailyActiveUsers }} / {{ latest.weeklyActiveUsers }} / {{ latest.monthlyActiveUsers }}</b><span>日 / 近 7 日 / 近 30 日活跃账号</span></article>
       <article><small>排位与赛事 · 场次</small><b v-if="latest.participation">{{ latest.dailyMatches }} / {{ latest.weeklyMatches }} / {{ latest.monthlyMatches }}</b><b v-else>—</b><span>UTC 结束日 · 当日 / 近 7 日 / 近 30 日</span></article>
-      <article title="均值只包括已采样分钟的峰值，不是全天时间加权平均，未采样分钟不补零"><small>采样分钟峰值均值 / 最高在线</small><b>{{ number(latest.averageOnline) }} / {{ latest.peakOnline }}</b><span>采样覆盖：{{ sampleCoverage(latest) }}</span><span>峰值时刻：{{ dateTime(latest.peakOnlineAt) }}</span></article>
+      <article title="均值只包括已采样分钟的峰值，不是全天时间加权平均，未采样分钟不补零"><small>采样分钟峰值均值 / 最高在线</small><b v-if="latest.sampleMinutes === 0">无样本</b><b v-else>{{ number(latest.averageOnline) }} / {{ number(latest.peakOnline) }} 人</b><span>采样覆盖：{{ sampleCoverage(latest) }}</span><span>峰值时刻：{{ dateTime(latest.peakOnlineAt) }}</span></article>
       <article title="新增活跃是当日注册且当日有活动的账号；新增注册按当前账号表统计，包括未活跃者，不含已删除账号"><small>新增活跃 / 其余活跃 / PV</small><b>{{ latest.newUsers }} / {{ latest.returningUsers }} / {{ latest.pageViews }}</b><span>新增注册（当前账号表）：{{ number(latest.newRegisteredUsers) }} · 其余活跃占比 {{ otherShare(latest) }}</span></article>
     </div>
     <p v-else class="state empty">所选日期没有逐日样本。</p>
     <GlobalParticipation v-if="report?.days.length" :days="report.days" />
     <GlobalRetention v-if="report" :report="report" />
     <section v-if="report" class="trend-panel">
-      <header><div><h4>活跃趋势</h4><span>{{ report.fromDate }} 至 {{ report.toDate }} · 单位：{{ selectedMetric.unit }}</span></div></header>
+      <header><div><h4>活跃趋势</h4><span>{{ report.fromDate }} 至 {{ report.toDate }} · 单位：{{ selectedMetric.unit }} · — 表示缺少数据或无样本</span></div></header>
       <div class="metric-switch" role="group" aria-label="趋势指标">
         <button v-for="metric in trendMetrics" :key="metric.key" type="button" :aria-pressed="trendMetric === metric.key" :class="{ active: trendMetric === metric.key }" @click="trendMetric = metric.key">{{ metric.label }}</button>
       </div>

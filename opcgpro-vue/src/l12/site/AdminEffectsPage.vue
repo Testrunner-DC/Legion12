@@ -13,7 +13,12 @@ const page = ref(1); const total = ref(0); const loading = ref(false); const not
 const requestedCardId = () => typeof route.params.cardId === 'string' ? route.params.cardId : ''
 const reviewLabel = (value: string) => ({ 'human-assisted': '人工辅助', confirmed: '人工确认', rejected: '退回修正', unreviewed: '待审查' } as Record<string,string>)[value] || value
 
+const listError = ref('')
+let generation = 0
 async function load(reset = false) {
+  const ticket = ++generation
+  listError.value = ''
+  notice.value = ''
   if (reset) page.value = 1
   loading.value = true
   try {
@@ -21,6 +26,7 @@ async function load(reset = false) {
       adminApi.effects({ search: search.value || requestedCardId(), status: status.value, product: product.value, atomKind: atomKind.value, page: page.value, pageSize: 50 }),
       atoms.value.length ? Promise.resolve(atoms.value) : adminApi.effectAtoms(),
     ])
+    if (ticket !== generation) return
     cards.value = result.items; total.value = result.total; coverage.value = result.coverage; atoms.value = descriptors
     const id = requestedCardId()
     if (id && selected.value?.cardId !== id) {
@@ -28,8 +34,8 @@ async function load(reset = false) {
       if (summary) await select(summary, false)
       else notice.value = `当前筛选结果中未找到 ${id}`
     }
-  } catch (cause) { notice.value = cause instanceof Error ? cause.message : '卡效清单加载失败' }
-  finally { loading.value = false }
+  } catch (cause) { if (ticket === generation) listError.value = cause instanceof Error ? cause.message : '卡效清单加载失败' }
+  finally { if (ticket === generation) loading.value = false }
 }
 async function select(card: AtomicCardEffect, navigate = true) {
   try {
@@ -47,8 +53,11 @@ onMounted(() => { void load() })
   <section class="effects-page">
     <header><div><h2>卡效原子化与发布工作台</h2><p>列表、详情和发布状态使用同一权威卡效资源，不建立第二套工作台。</p></div><button :disabled="loading" @click="load()">刷新</button></header>
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
-    <section v-if="coverage" class="coverage"><article><small>卡牌</small><b>{{ coverage.totalCards }}</b></article><article><small>能力</small><b>{{ coverage.totalAbilities }}</b></article><article><small>原子</small><b>{{ coverage.totalAtoms }}</b></article><article><small>已验证</small><b>{{ coverage.verifiedAbilities }}</b></article></section>
-    <div class="layout"><section class="list panel"><div class="filters"><input v-model="search" placeholder="卡号 / 卡名 / 原文" @keyup.enter="load(true)"><select v-model="product" @change="load(true)"><option value="">全部卡池</option><option value="S01">S01</option><option value="S02">S02</option></select><select v-model="status" @change="load(true)"><option value="">全部状态</option><option value="verified">实战已验证</option><option value="legacy-backed">旧实现兜底</option><option value="partially-atomized">部分原子化</option><option value="declarative-ready">声明就绪</option></select><select v-model="atomKind" @change="load(true)"><option value="">全部原子</option><option v-for="atom in atoms" :key="atom.kind" :value="atom.kind">{{ atom.label }}</option></select></div><div class="effect-scroll" tabindex="0"><button v-for="card in cards" :key="card.cardId" class="card-row" :aria-current="selected?.cardId === card.cardId ? 'true' : undefined" @click="select(card)"><CardImage :card-id="card.cardId" :legacy-url="card.imageUrl" :alt="card.name" intent="thumb" fit="cover"/><span><code>{{ card.cardId }}</code><b>{{ card.name }}</b><small>{{ card.faction }} · {{ cardTypeLabel(card.cardType, card.isCounterTactic) }}</small><small>{{ reviewLabel(card.reviewStatus) }} · {{ card.migrationStatus === 'verified' ? '实战已验证' : card.migrationStatus === 'legacy-backed' ? '旧实现兜底' : card.migrationStatus }}</small></span><em>{{ card.abilities.length }} 能力</em></button></div><footer><button :disabled="page <= 1" @click="previous">上一页</button><span>第 {{ page }} 页 · 共 {{ total }} 张</span><button :disabled="page * 50 >= total" @click="next">下一页</button></footer></section><section class="detail panel"><template v-if="selected"><section class="atomic-source"><header><h3>{{ selected.name }}</h3><span>{{ cardTypeLabel(selected.cardType, selected.isCounterTactic) }}</span></header><p class="l12-effect-body">{{ selected.effectText }}</p><article v-for="ability in selected.abilities" :key="ability.abilityId"><header><b>ABILITY {{ ability.sequence }}</b><span>{{ ability.migrationStatus }}</span></header><span v-if="ability.costText" class="l12-effect-body">{{ ability.costText }}</span><span class="l12-effect-body">{{ ability.resolutionText }}</span><div class="atom-flow"><code v-for="atom in ability.atoms" :key="atom.atomId">{{ atom.kind }}</code></div><p v-if="ability.hasLegacyFallback">旧实现兜底仍保留；新旧实现不会同时结算。</p><details><summary>原子定义 JSON</summary><pre>{{ JSON.stringify(ability.atoms, null, 2) }}</pre></details></article></section><AdminEffectWorkbenchPanel :effect="selected" @notice="notice = $event"/></template><div v-else class="empty">选择一张卡牌进入详情工作台。</div></section></div>
+    <p v-if="loading" role="status" data-read-state="loading">正在读取卡效清单…</p>
+    <p v-else-if="listError" role="alert" data-read-state="error">卡效清单读取失败 · {{ listError }} <button type="button" @click="load()">重试</button></p>
+    <p v-else-if="!cards.length" class="empty">当前条件下没有匹配的卡效。</p>
+    <section v-if="coverage && !listError && !loading" class="coverage"><article><small>卡牌</small><b>{{ coverage.totalCards }}</b></article><article><small>能力</small><b>{{ coverage.totalAbilities }}</b></article><article><small>原子</small><b>{{ coverage.totalAtoms }}</b></article><article><small>已验证</small><b>{{ coverage.verifiedAbilities }}</b></article></section>
+    <div class="layout"><section class="list panel"><div class="filters"><input v-model="search" placeholder="卡号 / 卡名 / 原文" @keyup.enter="load(true)"><select v-model="product" @change="load(true)"><option value="">全部卡池</option><option value="S01">S01</option><option value="S02">S02</option></select><select v-model="status" @change="load(true)"><option value="">全部状态</option><option value="verified">实战已验证</option><option value="legacy-backed">旧实现兜底</option><option value="partially-atomized">部分原子化</option><option value="declarative-ready">声明就绪</option></select><select v-model="atomKind" @change="load(true)"><option value="">全部原子</option><option v-for="atom in atoms" :key="atom.kind" :value="atom.kind">{{ atom.label }}</option></select></div><div v-if="!listError && !loading" class="effect-scroll" tabindex="0"><button v-for="card in cards" :key="card.cardId" class="card-row" :aria-current="selected?.cardId === card.cardId ? 'true' : undefined" @click="select(card)"><CardImage :card-id="card.cardId" :legacy-url="card.imageUrl" :alt="card.name" intent="thumb" fit="cover"/><span><code>{{ card.cardId }}</code><b>{{ card.name }}</b><small>{{ card.faction }} · {{ cardTypeLabel(card.cardType, card.isCounterTactic) }}</small><small>{{ reviewLabel(card.reviewStatus) }} · {{ card.migrationStatus === 'verified' ? '实战已验证' : card.migrationStatus === 'legacy-backed' ? '旧实现兜底' : card.migrationStatus }}</small></span><em>{{ card.abilities.length }} 能力</em></button></div><footer><button :disabled="page <= 1" @click="previous">上一页</button><span>第 {{ page }} 页 · 共 {{ total }} 张</span><button :disabled="page * 50 >= total" @click="next">下一页</button></footer></section><section class="detail panel"><template v-if="selected"><section class="atomic-source"><header><h3>{{ selected.name }}</h3><span>{{ cardTypeLabel(selected.cardType, selected.isCounterTactic) }}</span></header><p class="l12-effect-body">{{ selected.effectText }}</p><article v-for="ability in selected.abilities" :key="ability.abilityId"><header><b>ABILITY {{ ability.sequence }}</b><span>{{ ability.migrationStatus }}</span></header><span v-if="ability.costText" class="l12-effect-body">{{ ability.costText }}</span><span class="l12-effect-body">{{ ability.resolutionText }}</span><div class="atom-flow"><code v-for="atom in ability.atoms" :key="atom.atomId">{{ atom.kind }}</code></div><p v-if="ability.hasLegacyFallback">旧实现兜底仍保留；新旧实现不会同时结算。</p><details><summary>原子定义 JSON</summary><pre>{{ JSON.stringify(ability.atoms, null, 2) }}</pre></details></article></section><AdminEffectWorkbenchPanel :effect="selected" @notice="notice = $event"/></template><div v-else class="empty">选择一张卡牌进入详情工作台。</div></section></div>
   </section>
 </template>
 

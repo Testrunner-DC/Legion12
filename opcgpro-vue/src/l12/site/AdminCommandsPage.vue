@@ -67,7 +67,7 @@ onBeforeUnmount(() => { disposed = true; retireActor() })
 <template>
   <section class="commands-page admin-list">
     <header><div><h2>管理操作记录</h2><p>新操作直接执行并写入审计。历史待处理请求不会自动执行。</p></div><div><select aria-label="操作状态" v-model="status" @change="load(1)"><option value="">全部状态</option><option value="requested">历史待处理</option><option value="executed">已执行</option><option value="failed">失败</option><option value="rejected">已拒绝</option></select><button :disabled="loading" @click="load()">刷新</button></div></header>
-    <p v-if="notice" class="notice" role="alert">{{ notice }}</p><p v-else-if="loading">正在读取命令记录…</p>
+    <p v-if="notice" class="notice" role="alert">{{ notice }} <button type="button" @click="load()">重试</button></p><p v-else-if="loading" role="status" data-read-state="loading">正在读取命令记录…</p>
     <AdminListBar v-model="showActor" optional="操作者" :total="result?.total" :page="page" :count="commands.length">
       <button v-if="status" type="button" @click="status = ''; load(1)">状态 · {{ labels[status] || status }} ×</button>
     </AdminListBar>

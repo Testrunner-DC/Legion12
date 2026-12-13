@@ -92,13 +92,14 @@ const AdminEffects=(await import('/src/l12/site/AdminEffectsPage.vue')).default
 const AdminStorage=(await import('/src/l12/site/AdminServerStoragePanel.vue')).default
 const Profile=(await import('/src/l12/site/ProfilePage.vue')).default
 const SeasonSummary=(await import('/src/l12/site/SeasonSummaryNotice.vue')).default
+const GlobalData=(await import('/src/l12/site/AdminGlobalDataPanel.vue')).default
 const Empty={template:'<section class="qa-empty">当前模块不在本次截图范围</section>'}
 const moduleRoutes=[
  ['users/renames','username-requests'],['content/site','content'],['content/rules','rules'],['content/alternate-arts','alternate-arts'],
  ['matches/archive/:matchId?','matches'],['matches/governance','match-governance'],['matches/integrity','integrity'],['matches/tournaments','tournaments'],
  ['operations/config','operations'],['operations/global','global-data'],['operations/cards','card-analytics'],['system/releases','releases'],
  ['system/security','security'],['system/storage','storage'],['system/commands','commands'],['system/audit','audit'],
-].map(([path,adminSection])=>({path,component:adminSection==='storage'?AdminStorage:Empty,meta:{adminSection}}))
+].map(([path,adminSection])=>({path,component:adminSection==='storage'?AdminStorage:adminSection==='global-data'?GlobalData:Empty,meta:{adminSection}}))
 const router=createRouter({history:createMemoryHistory(),routes:[
  {path:'/me',component:Profile},
  {path:'/season-summary',component:SeasonSummary},
@@ -269,9 +270,13 @@ try {
 
     await page.goto(`http://127.0.0.1:${port}/__profile_admin__?mode=admin`)
     await page.locator('.admin-shell').waitFor()
-    await page.getByRole('heading', { name: '全局数据概览' }).waitFor()
+    await page.getByRole('heading',{name:'待处理事项'}).waitFor()
+    assert.equal(await page.locator('.workbench .metric-switch').count(),0)
+    await page.locator('.workbench a[href="/admin/operations/global"]').click()
     await page.getByRole('heading', { name: '活跃趋势' }).waitFor()
-    assert.equal(await page.locator('.workbench .metric-switch button').count(), 11, `workbench trend switch incomplete at ${suffix(viewport)}`)
+    assert.equal(await page.locator('.global-data .metric-switch button').count(), 11, `global trend switch incomplete at ${suffix(viewport)}`)
+    await page.locator('.admin-mobile-navigation:visible').count().then(async n=>{if(n)await page.locator('.admin-mobile-navigation').click()})
+    await page.locator('.admin-sidebar a[href="/admin"]').click()
     await page.getByText(/部分摘要暂时不可用/).waitFor()
     const adminBase = await page.evaluate(() => ({
       overflow: document.documentElement.scrollWidth > innerWidth + 1,
@@ -299,6 +304,7 @@ try {
       await page.getByRole('heading', { name: '账号、权限与会话' }).waitFor()
       assert.equal(await overflow(page), false, `admin accounts overflow at ${suffix(viewport)}`)
       await page.screenshot({ path: path.join(output, `admin-accounts-${suffix(viewport)}.png`), fullPage: true })
+      await page.locator('.account-row button').first().click()
       await page.locator('.actions input').first().fill('浏览器安全验收')
       await page.getByRole('button',{name:'重置密码',exact:true}).first().click()
       await page.getByRole('dialog').getByRole('button', { name: '生成并撤销会话' }).click()

@@ -248,8 +248,8 @@ onBeforeUnmount(() => { disposed = true; retireActor() })
       <button v-if="search.trim()" type="button" @click="search = ''">搜索 · {{ search.trim() }} ×</button>
     </AdminListBar>
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
-    <p v-if="activeError" class="notice" role="alert">{{ activeError }}</p>
-    <p v-else-if="loading" class="empty">正在读取账号列表…</p>
+    <p v-if="activeError" class="notice" role="alert">{{ activeError }} <button type="button" @click="loadActive()">重试</button></p>
+    <p v-else-if="loading" role="status" data-read-state="loading">正在读取账号列表…</p>
     <div v-if="activeAccounts.length" class="admin-grid headings"><span>账号 / 编号</span><span>状态</span><span>长期身份</span><span>赛事资质</span><span v-if="showPermissions" class="numeric">权限（项）</span><span>操作</span></div>
     <PagedCollection :items="activeAccounts" :page-size="pageSize" :server-page="activePage" :server-total="activeResult?.total ?? 0" :busy="loading" @page="loadActive" v-slot="{ items }">
       <article v-for="account in items" :key="account.id" class="account-row admin-grid">

@@ -14,6 +14,9 @@ public sealed partial class L12PlatformStore
         string? search = null, CancellationToken cancellationToken = default,
         bool includeDetails = true)
     {
+        // Queue-only filter. Unfinished is never a stored status or a legacy Bugs() filter.
+        var unfinished = status == "unfinished";
+        if (unfinished) status = null;
         search = search?.Trim() ?? string.Empty;
         if (search.Length > 200) throw new ArgumentException("Bug搜索最多200个字符", nameof(search));
         pageSize = Math.Clamp(pageSize, 1, 100);
@@ -23,7 +26,8 @@ public sealed partial class L12PlatformStore
             var matching = _data.BugReports.Where(row =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                return MatchesBugQuery(row, status, priority, assignee, search);
+                return (!unfinished || !IsTerminalBugStatus(row.Status))
+                    && MatchesBugQuery(row, status, priority, assignee, search);
             }).OrderByDescending(row => row.CreatedAt).ThenBy(row => row.Id, StringComparer.Ordinal).ToArray();
             var pages = Math.Max(1, (int)Math.Ceiling(matching.Length / (double)pageSize));
             page = Math.Clamp(page, 1, pages);

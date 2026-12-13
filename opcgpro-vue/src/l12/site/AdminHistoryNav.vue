@@ -8,10 +8,10 @@ defineEmits<{ move: [direction: 'first' | 'previous' | 'next' | 'retry'] }>()
 
 <template>
   <nav aria-label="历史查询范围" class="history-nav">
-    <span v-if="!allowed" role="alert">当前账号没有读取权限</span>
-    <span v-else-if="state.loading" role="status">正在读取记录…</span>
+    <span v-if="!allowed" role="alert" data-read-state="error">当前账号没有读取权限</span>
+    <span v-else-if="state.loading" role="status" data-read-state="loading">正在读取记录…</span>
     <template v-else-if="state.error">
-      <span role="alert">{{ state.error }}</span>
+      <span role="alert" data-read-state="error">{{ state.error }}</span>
       <button type="button" @click="$emit('move','retry')">重试</button>
       <button type="button" @click="$emit('move','first')">从首页查询</button>
     </template>

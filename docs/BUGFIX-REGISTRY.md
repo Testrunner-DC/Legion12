@@ -1,5 +1,27 @@
 # Legion12 Bug 修复记录
 
+## ADMIN-20261213-D04｜后台首屏状态和样本可读性
+
+- 状态：已批准，实施待验收，未部署。无用户原始 matchId。
+- 现象：底纹、重复标题和并排操作干扰阅读。零样本分钟可能读成在线 0 人，失败可能露出空表单。
+- 根因：页面共用站点底纹，首次加载、空结果、分区失败及缺样在各入口分别处理。
+- 同型扫描：20 个后台入口首层，复核全局卡片、趋势和逐日表，内容编辑、安全、发布、存储、清单与权限。
+- 改动：AdminPage 范围内统一底色、文字、状态和焦点。无样本按缺失展示，保留真实 0。编辑器读入后显示，单区失败保留已读状态。未调整对局统计。
+- 回归：check-admin-workbench、check-admin-lists-drawers、check-admin-approval、test-admin-release-capability、test-a3-rule-center-template-contract。
+- 验证：B 级。四宽度 80 组首屏，14 个视口的后台响应式段，45 项规则模板反证、369 项 UI 契约、生产及测试服构建通过。gzip +2,612 B，新增业务持久量 0 B。K01-U1 两项存储检查基线不变。
+- 回滚：按页撤回展示和首读状态。保留既有权限和规则资料发布契约，无数据回滚。
+
+## ADMIN-20261213-E01｜工作台未结束数量与队列对齐
+
+- 状态：已批准，实施待验收，未部署。无用户原始 matchId。
+- 现象：完整趋势和重复菜单挤占工作台。点未结数量进入含终态的全部阶段。
+- 根因：工作台排除已关闭及已解决，Bug 列表只接受单阶段，原链接未携带队列范围。
+- 同型扫描：核对工作台摘要、改名待审、权限、运行抽屉、审计定位、单阶段和旧阶段、普通直达以及分页前的查询过滤。
+- 改动：AdminWorkbenchPage 优先异常、待办及活动，完整趋势由全局页承载。AdminBugsPage 和 L12PlatformStore.AdminBugQueries 增加只读 unfinished 条件，复用终态判断。
+- 回归：AdminBugQueryTests、AdminWorkbenchTimingTests、AdminHistoryTests、test-admin-bug-server-pages、check-admin-history、check-admin-workbench。
+- 验证：B 级。14 条未结分页 10 加 4，2 条终态不混入。平台 3,398 项和专项 26 项通过，前端 Bug 分页 15 项。gzip −480 B，服务端程序集与业务持久增量 0 B，未部署。
+- 回滚：先还原工作台和队列参数，再撤只读条件。无新增持久字段，原记录和已完成操作保留。
+
 ## ADMIN-20261213-D02｜列表查询范围与可读性
 
 - 状态：已批准，实施待验收，未部署。无用户原始 matchId。

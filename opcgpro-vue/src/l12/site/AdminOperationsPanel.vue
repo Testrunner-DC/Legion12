@@ -661,7 +661,8 @@ onMounted(load)
       <div><small>GAME OPERATIONS</small><h2>游戏运营</h2><p>配置保存后由构筑、房间与对战服务按版本读取。进行中的对局保持创建时规则。</p></div>
       <div class="operations-version"><span>当前生效</span><b>v{{ version }}</b><small>{{ versionId || '等待加载' }}</small><button :disabled="loading" @click="load()">{{ loading ? '加载中' : '刷新' }}</button></div>
     </header>
-    <p v-if="loadError" class="load-error"><b>运营配置加载失败</b><span>{{ loadError }}</span><button @click="load()">重新加载</button></p>
+    <p v-if="loading" role="status" data-read-state="loading">正在读取运营配置…</p>
+    <p v-else-if="loadError" role="alert" class="load-error"><b>运营配置加载失败</b><span>{{ loadError }}</span><button @click="load()">重新加载</button></p>
     <nav class="operations-nav" aria-label="运营配置分组">
       <button v-for="item in sections" :key="item.id" :class="{ active: activeSection === item.id }" @click="activeSection = item.id"><b>{{ item.title }}</b><small>{{ item.summary }}</small></button>
     </nav>

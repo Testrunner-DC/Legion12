@@ -103,8 +103,14 @@ function searchMedia() { mediaAppliedSearch.value = mediaSearch.value.trim(); vo
 watch(mediaKind, () => { mediaSearch.value = ''; mediaAppliedSearch.value = ''; void loadMediaPage(1) })
 onBeforeUnmount(() => { mediaReadGeneration++ })
 
+const readPending = ref(false)
+const readFailure = ref('')
+const readReady = ref(false)
 async function load() {
+  if (readPending.value) return
   busy.value = true
+  readFailure.value = ''
+  readPending.value = true
   try {
     const [home, footer, rules] = await Promise.all([
       adminApi.getContent(homeCompositionKey), adminApi.getContent(siteLegalKey), adminApi.getContent('rules.notice'),
@@ -123,8 +129,9 @@ async function load() {
     const missing = composition.heroSlides.map(slide => slide.mediaAssetId)
       .filter(id => id && !media.value.some(item => item.id === id))
     media.value.push(...await loadSiteMediaReferences(missing))
-  } catch (error) { showNotice(error instanceof Error ? error.message : '站点内容加载失败') }
-  finally { busy.value = false }
+    readReady.value = true
+  } catch (error) { readFailure.value = error instanceof Error ? error.message : '请重试' }
+  finally { readPending.value = false; busy.value = false }
 }
 async function saveHome(show = true) {
   if (!canDraft.value) { showNotice('当前账号没有保存内容草稿的权限'); return false }
@@ -261,7 +268,10 @@ onMounted(load)
 <template>
   <section class="site-content-admin">
     <AdminRiskActionDialog v-if="riskAction" :review="riskAction.review" :title="riskAction.title" :target="riskAction.target" :impact="riskAction.impact" :confirm-label="riskAction.confirmLabel" :severity="riskAction.severity" :busy="riskBusy" :error="riskError" @cancel="cancelRiskAction" @confirm="confirmRiskAction"/>
-    <header class="site-content-head"><div><small>SITE CONTENT</small><h2>站点内容</h2><p>素材、首页、资讯、视频、商品、分类与法务由管理员直接维护，并保留权限、审计和持久化边界。</p></div><button :disabled="busy || mutationBusy" @click="load">{{ busy ? '读取中…' : '刷新全部' }}</button></header>
+    <header class="site-content-head"><div><small>SITE CONTENT</small><h2>站点内容</h2><p>素材、首页、资讯、视频、商品、分类与法务由管理员直接维护，并保留权限、审计和持久化边界。</p></div><button :disabled="busy || mutationBusy" @click="load">{{ busy ? '读取中…' : readFailure ? '重试' : '刷新全部' }}</button></header>
+    <p v-if="readPending" role="status" data-read-state="loading">正在读取站点内容…</p>
+    <p v-else-if="readFailure" role="alert" data-read-state="error">站点内容读取失败 · {{ readFailure }}<span v-if="readReady">以下内容未完整刷新，请核对后再操作。</span></p>
+    <template v-if="readReady">
     <nav v-horizontal-scroll-arrows="'站点内容模块'" class="site-content-nav" aria-label="站点内容模块"><button v-for="item in sections" :key="item.id" :class="{ active: section === item.id }" @click="section = item.id">{{ item.label }}</button></nav>
 
     <section v-if="section === 'media'" class="content-panel media-library">
@@ -322,6 +332,7 @@ onMounted(load)
       <label>版权行<input v-model="legal.copyright" maxlength="300"></label><label>商标与权利声明<textarea v-model="legal.trademark" rows="5" maxlength="1200"></textarea></label><label>备案 / 登记信息<input v-model="legal.registration" maxlength="200"></label><label>联系标签<input v-model="legal.contactLabel" maxlength="100"></label><label>联系链接<input v-model="legal.contactHref" maxlength="2000" placeholder="mailto: 不允许；使用站内页或 https://"></label><label>规则页公告<textarea v-model="ruleNotice" rows="5"></textarea></label>
       <details class="batch-history"><summary>发布与回滚批次（{{ contentBatches.length }}）</summary><PagedCollection :items="contentBatches" v-slot="{ items: paged20499 }"><article v-for="batch in paged20499" :key="batch.id"><span><code>{{ batch.id }}</code><b>{{ batch.action }} · {{ batch.status }}</b><small>{{ batch.actorName }} · {{ new Date(batch.createdAt).toLocaleString() }} · {{ batch.items.length }} 项</small></span><button v-if="batch.action === 'publish' && batch.status === 'published' && hasPermission('admin.content.rollback')" @click="rollback(batch)">直接回滚</button></article></PagedCollection></details>
     </section>
+    </template>
   </section>
 </template>
 

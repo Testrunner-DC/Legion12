@@ -130,8 +130,9 @@ onMounted(load)
         <button type="button" :disabled="loading" @click="load">{{ refreshLabel }}</button>
       </div>
     </header>
+    <p v-if="loading && !status" role="status" data-read-state="loading">正在读取存储状态…</p>
     <p v-if="staleLabel" class="stale" role="status">{{ staleLabel }}</p>
-    <p v-if="error" class="failure" role="status">{{ error }} <button type="button" :disabled="loading" @click="load">重试</button></p>
+    <p v-if="error" class="failure" role="alert">{{ error }} <button type="button" :disabled="loading" @click="load">重试</button></p>
     <template v-if="status">
       <section class="health-summary" :data-health="status.health"><small>当前结论</small><h3>{{ status.conclusion }}</h3><p>{{ status.impact }}</p><b>{{ status.recommendedAction }}</b></section>
       <section class="volumes">

@@ -42,7 +42,7 @@ watch([() => route.fullPath, () => current.value?.domain, () => platformState.ac
   () => platformState.account?.permissionVersion], resetNavigation, { immediate: true })
 const notice = ref('')
 const cachedAdminSections = ['AdminCardAnalyticsPage']
-watch(() => route.fullPath, () => { notice.value = '' })
+watch([() => route.fullPath, () => platformState.account?.id, () => platformState.account?.permissionVersion], () => { notice.value = '' })
 useSectionScroll(() => platformState.account?.id ?? 'guest')
 
 onMounted(() => { void refreshCurrentAccount() })
@@ -51,11 +51,11 @@ onMounted(() => { void refreshCurrentAccount() })
 <template>
   <div class="admin-page">
     <header>
-      <div><h1>管理后台</h1></div>
+      <h1>管理后台</h1>
       <router-link to="/me">← 返回我的</router-link>
     </header>
-    <section v-if="!authState.initialized || authState.refreshing" class="denied"><b>正在验证管理员权限</b><span>管理数据只会在服务端身份确认后加载。</span></section>
-    <section v-else-if="!canAccessAdmin" class="denied"><b>需要管理员权限</b><span>请先在“我的”页面登录管理员账号。</span></section>
+    <section v-if="!authState.initialized || authState.refreshing" class="denied" role="status" aria-busy="true"><b>正在验证管理员权限</b><span>管理数据只会在服务端身份确认后加载。</span></section>
+    <section v-else-if="!canAccessAdmin" class="denied" role="alert"><b>需要管理员权限</b><span>请先在“我的”页面登录管理员账号。</span></section>
     <div v-else class="admin-shell">
       <button ref="mobile" type="button" class="admin-mobile-navigation" aria-controls="admin-tasks" :aria-expanded="open" @click="toggleMobile">
         <span>{{ current?.label || '后台任务' }}</span><span>{{ open ? '收起' : '切换任务' }} {{ open ? '⌃' : '⌄' }}</span>
@@ -77,13 +77,13 @@ onMounted(() => { void refreshCurrentAccount() })
           </div>
         </nav>
       </aside>
-      <main class="admin-content"><p v-if="!current" class="denied" role="status">当前账号无权查看此任务，请从导航选择其他任务。</p><template v-else><router-view v-slot="{ Component }"><KeepAlive :include="cachedAdminSections"><component :is="Component" @notice="notice = $event"/></KeepAlive></router-view></template><p v-if="notice" class="admin-notice" role="status">{{ notice }}</p></main>
+      <main class="admin-content" :aria-label="current?.label || '后台任务'"><p v-if="!current" class="denied" role="alert">当前账号无权查看此任务，请从导航选择其他任务。</p><template v-else><router-view v-slot="{ Component }"><KeepAlive :include="cachedAdminSections"><component :is="Component" @notice="notice = $event"/></KeepAlive></router-view></template><p v-if="notice" class="admin-notice" role="status">{{ notice }}</p></main>
     </div>
   </div>
 </template>
 
 <style scoped>
-.admin-page{box-sizing:border-box;width:100%;max-width:2000px;min-height:100%;margin:0 auto;padding:30px clamp(18px,3vw,46px) 70px;font-family:'Microsoft YaHei','微软雅黑',sans-serif}.admin-page>header{display:flex;align-items:flex-start;justify-content:space-between;gap:20px}.admin-page h1{margin:5px 0;font-size:25px}.admin-page p{color:#7d898e;font-size:14px;line-height:1.7}.admin-page>header a{color:#e1c36e;text-decoration:none;font-size:14px;font-weight:900}.admin-shell{display:grid;grid-template-columns:224px minmax(0,1fr);gap:18px;margin-top:14px}.admin-shell>*{min-width:0}
+.admin-page{box-sizing:border-box;width:100%;max-width:2000px;min-height:100%;margin:0 auto;padding:19px clamp(18px,3vw,46px) 70px;font-family:var(--l12-font-sans);font-weight:400;background:#0b1118;color:#e9eef2;color-scheme:dark;font-variant-numeric:tabular-nums}.admin-page>header{display:flex;align-items:center;justify-content:space-between;gap:20px;padding-bottom:13px;border-bottom:1px solid #283743}.admin-page h1{margin:0;font-size:17px;font-weight:600;color:#c6d3dc}.admin-page p{color:#bbc9d1;font-size:14px;line-height:1.7}.admin-page>header a{color:#e1c36e;text-decoration:none;font-size:14px;font-weight:600}.admin-shell{display:grid;grid-template-columns:224px minmax(0,1fr);gap:18px;margin-top:14px}.admin-shell>*{min-width:0}
 .admin-sidebar{align-self:start;position:sticky;top:16px;max-height:calc(100dvh - 32px);overflow:auto;padding:10px;border:1px solid #35424a;background:#0b1218;box-sizing:border-box}
 .admin-sidebar input,.admin-mobile-navigation{box-sizing:border-box;width:100%;min-width:0;border:1px solid #46545d;background:#101b24;color:#edf2f3;padding:10px;font:inherit;font-size:14px}
 .admin-sidebar input{margin-bottom:8px}
@@ -98,5 +98,32 @@ onMounted(() => { void refreshCurrentAccount() })
 .admin-sidebar :focus-visible,.admin-mobile-navigation:focus-visible{outline:2px solid #edd584;outline-offset:-2px}
 .admin-content{container-type:inline-size;min-width:0;max-width:100%;overflow-wrap:anywhere}.admin-notice{margin-top:12px;padding:10px 12px;border-left:3px solid #d1b25c;background:#241c0a;color:#edd584}.admin-mobile-navigation{display:none}.denied{display:flex;flex-direction:column;gap:7px;margin-top:22px;padding:20px;border:1px solid #35424a;background:#101821}.denied span{color:#7e8a90}
 @media(max-width:850px){.admin-page{padding:18px max(12px,env(safe-area-inset-left)) 46px;padding-right:max(12px,env(safe-area-inset-right))}.admin-shell{display:block}.admin-sidebar{display:none}.admin-mobile-navigation{display:flex;margin-bottom:12px;min-height:44px;color:#f0d579}.admin-sidebar.open{display:block;position:static;margin-bottom:12px;max-height:65dvh}.admin-sidebar :is(button,a){min-height:44px}}
-@media(max-width:560px){.admin-page>header{align-items:center;gap:8px}.admin-page>header a{align-self:center}.admin-page h1{font-size:21px}}
+@media(max-width:560px){.admin-page>header{align-items:center;gap:8px}.admin-page>header a{align-self:center}.admin-page h1{font-size:16px}}
+</style>
+
+<style>
+/* Confine the opaque reading surface to the mounted admin shell. */
+body:has(.admin-page)::before{display:none}
+.admin-page .admin-content{color:#e7edf2;font-weight:400;line-height:1.45}
+.admin-page .admin-content :is(button,input,textarea,select){font-family:inherit;font-variant-numeric:tabular-nums}
+.admin-page :is(a,button,summary,input,textarea,select,[tabindex]):focus-visible{outline:2px solid #ffdc89;outline-offset:2px}
+.admin-page .admin-content :is(button,select):not(:disabled){cursor:pointer}
+.admin-page .admin-content :is(button,select){font-weight:600}
+.admin-page .admin-content :is(b,strong,th){font-weight:600}
+.admin-page .admin-content>*>header>div>small:first-child:has(+ :is(h2,h3)){display:none}
+.admin-page .admin-content>*>header :is(h1,h2,h3){font-size:21px;line-height:1.35;font-weight:650;color:#f0f4f7;margin:0 0 5px}
+.admin-page .admin-content>*>header>div>p{font-size:14px;line-height:1.55;color:#b7c6cf;margin:4px 0 0}
+.admin-page .admin-content :is(th,.headings,.integrity-head){color:#c3d3dd;font-weight:600}
+.admin-page .admin-content :is(.metrics,.metric-grid,.coverage) article>small{color:#b5c4ce}
+.admin-page .admin-content :is(.empty,.state.empty,[data-read-state]){box-sizing:border-box;min-width:0;max-width:100%;padding:14px 12px;line-height:1.5;font-size:14px;color:#bfced7;overflow-wrap:anywhere}
+.admin-page .admin-content :is([data-read-state],.notice[role=alert],.failure,.load-error,.state.error,.stale,.denied){
+  display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:10px 0;padding:10px 12px;
+  border:1px solid #394b58;border-left:3px solid #88acc3;background:#14212d;color:#d7e8f1;text-align:left
+}
+.admin-page .admin-content :is([data-read-state=error],.notice[role=alert],.failure,.load-error,.state.error,.denied){border-color:#794e46;border-left-color:#f49b85;background:#271b1b;color:#ffcebf!important}
+.admin-page .admin-content :is([data-read-state=stale],.stale){background:#282312;color:#f1d894;border-color:#8e7334}
+.admin-page .admin-content [data-read-state=error] button{margin-left:auto}
+.admin-page .admin-content [data-read-state=loading]{color:#c1d7e5}
+.admin-page .admin-content :is(.admin-grid time,.admin-grid code,.admin-grid small,.integrity-row small){font-weight:400}
+@media(max-width:600px){.admin-page .admin-content>*>header :is(h1,h2,h3){font-size:19px}}
 </style>

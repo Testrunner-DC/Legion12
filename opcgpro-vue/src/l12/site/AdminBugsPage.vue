@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { adminApi, hasPermission, platformState, type BugReport } from '@/l12/platform'
 import PagedCollection from './PagedCollection.vue'
 import AdminDrawer from './AdminDrawer.vue'
@@ -17,7 +17,16 @@ const bugs = ref<BugReport[]>([])
 const result = ref<BugPage | null>(null)
 const page = ref(1)
 const pageSize = 10
-const status = ref('')
+const router = useRouter()
+const stageFromRoute = () => {
+  const value = route.query?.status
+  return typeof value === 'string' && ['unfinished','new','decision','implementation','retest','deploy','closed'].includes(value) ? value : ''
+}
+const status = ref(stageFromRoute())
+function changeStage(value: string) {
+  if (stageFromRoute() === value) return load(1)
+  return router.replace({ query: { ...route.query, status: value || undefined } })
+}
 const priority = ref('')
 const search = ref(typeof route.params.bugId === 'string' ? route.params.bugId : '')
 const comments = reactive<Record<string, string>>({})
@@ -211,7 +220,11 @@ function retireActor() {
   for (const values of [comments, closing, closureDrafts, saving]) Object.keys(values).forEach(key => delete values[key])
 }
 watch([status, priority, search], () => { captureDrafts(); invalidateRead(); page.value = 1 }, { flush: 'sync' })
-watch(() => route.params.bugId, value => { search.value = typeof value === 'string' ? value : ''; void load(1) }, { flush: 'sync' })
+watch([() => route.params.bugId, stageFromRoute], ([value, stage], [last]) => {
+  if (last !== value) search.value = typeof value === 'string' ? value : ''
+  status.value = stage
+  void load(1)
+}, { flush: 'sync' })
 watch([() => platformState.account?.id, () => platformState.token, () => platformState.account?.permissionVersion], () => {
   retireActor(); const ownsActor = actorOwner()
   void nextTick(() => { if (mounted && ownsActor()) void load(1) })
@@ -226,14 +239,19 @@ onBeforeUnmount(() => { disposed = true; retireActor() })
       <div><h2>Bug 分诊与证据闭环</h2><p>日常分诊只填写处理信息；关闭时选择原因，系统会显示对应的必要项目。</p></div>
       <div class="filters">
         <input v-model="search" maxlength="200" placeholder="编号 / 标题 / 玩家 / 对局" @keyup.enter="load(1)">
-        <select v-model="status" @change="load(1)"><option value="">全部阶段</option><option value="new">待分诊</option><option value="decision">待裁定</option><option value="implementation">待实施 / 实施中</option><option value="retest">待复测</option><option value="deploy">待部署</option><option value="closed">已关闭</option></select>
+        <select aria-label="处理阶段筛选" :value="status" @change="changeStage(($event.target as HTMLSelectElement).value)"><option value="">全部阶段</option><option value="unfinished">未结束</option><option value="new">待分诊</option><option value="decision">待裁定</option><option value="implementation">待实施 / 实施中</option><option value="retest">待复测</option><option value="deploy">待部署</option><option value="closed">已关闭</option></select>
         <select v-model="priority" @change="load(1)"><option value="">全部优先级</option><option value="low">低</option><option value="normal">普通</option><option value="high">高</option><option value="critical">紧急</option></select>
         <button :disabled="loading" @click="load()">查询</button>
       </div>
     </header>
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
-    <p v-if="loadError" class="notice" role="alert">{{ loadError }}</p>
-    <p v-else-if="loading" class="empty">正在读取 Bug 列表…</p>
+    <p v-if="loadError" class="notice" role="alert">{{ loadError }} <button type="button" @click="load()">重试</button></p>
+    <p v-else-if="loading" role="status" data-read-state="loading">正在读取 Bug 列表…</p>
+    <div v-if="status === 'unfinished'" class="queue-filter">
+      <span>未结束 · 排除已关闭和已解决</span>
+      <strong v-if="result" role="status">当前匹配 {{ result.total }} 条</strong>
+      <button type="button" @click="changeStage('')">清除阶段 ×</button>
+    </div>
     <PagedCollection :items="bugs" :page-size="pageSize" :server-page="page" :server-total="result?.total ?? 0" :busy="loading" @page="load" v-slot="{ items }">
       <article v-for="item in items" :key="item.id" class="bug-row">
         <div class="summary">
@@ -315,6 +333,7 @@ onBeforeUnmount(() => { disposed = true; retireActor() })
 
 <style scoped>
 .panel{padding:20px;border:1px solid #35424a;background:#0e161d}.panel>header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}.panel h2,.panel h3,.closure-panel h4{margin:0 0 6px}.panel p,.panel small{color:#8d9ba0;line-height:1.6}.filters{display:flex;flex-wrap:wrap;gap:7px}.filters input{min-width:220px}.panel button,.panel input,.panel select,.panel textarea{box-sizing:border-box;min-height:38px;padding:7px 10px;border:1px solid #4b5961;background:#080e13;color:#fff}.bug-row{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:18px;padding:18px 0;border-top:1px solid #303c43}.summary>a{color:#e1c36e}.closure-state{display:inline-block;margin:2px 0 8px;padding:4px 7px;border:1px solid #52616a;color:#aab8be;font-size:12px}.closure-state[data-closed="true"]{border-color:#357d61;color:#80d6af}.summary dl{display:grid;grid-template-columns:90px minmax(0,1fr);gap:6px;margin:12px 0}.summary dt{color:#77858b}.summary dd{margin:0;overflow-wrap:anywhere}.summary details summary,.evidence-editor>summary{cursor:pointer;color:#d8ba68}.summary li{margin:8px 0}.summary li span{margin-left:8px;color:#77858b;font-size:12px}.editor{display:grid;align-content:start;gap:8px}.editor label{display:grid;gap:4px}.editor label>span{color:#8d9ba0;font-size:12px}.editor button{border-color:#9b8138;color:#f1d576}.evidence-editor{padding:9px;border:1px solid #35424a}.evidence-editor>*:not(summary){width:100%;margin-top:8px}.close-trigger{border-color:#7c4f48!important;color:#efb0a7!important}.closure-panel{display:grid;gap:8px;padding:12px;border:1px solid #7c6332;background:#14110a}.closure-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}.closure-actions .secondary{border-color:#4b5961;color:#c7d0d4}.notice{padding:10px;border-left:3px solid #d1b25c;background:#241c0a;color:#edd584!important}.empty{text-align:center}
+.queue-filter{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:8px 0;color:#cfdae2}.queue-filter strong{color:#f1d381}
 @media(max-width:900px){.panel>header{flex-direction:column}.filters,.filters>*{width:100%}.bug-row{grid-template-columns:1fr}}
 .bugs-page,.bugs-page>header,.filters,.bug-row,.summary,.editor{box-sizing:border-box;min-width:0;max-width:100%}.filters>*{max-width:100%}.summary{overflow-wrap:anywhere}@media(max-width:900px){.filters input{min-width:0}}
 .editor{margin:0;padding:0;border:0}
