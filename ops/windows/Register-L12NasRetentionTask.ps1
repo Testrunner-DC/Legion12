@@ -25,6 +25,6 @@ if ($PSCmdlet.ShouldProcess($TaskName,"register NAS retention $mode task")) {
     $trigger = New-ScheduledTaskTrigger -Daily -At $time
     $principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
     $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew
-    Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description 'L12 NAS retention; keeps recent verified groups and protected evidence, deleting at most one verified old group per run.' -Force | Out-Null
+    Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description 'L12 NAS retention; retains recent distinct recovery points and protected evidence, retiring all verified expired groups oldest first.' -Force | Out-Null
 }
 [pscustomobject]@{ taskName = $TaskName; mode = $mode; dailyAt = $DailyAt; status = if ($WhatIfPreference) {'what-if'} else {'registered'} }
