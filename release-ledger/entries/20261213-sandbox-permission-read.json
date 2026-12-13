@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "20261213-sandbox-permission-read",
+  "date": "2026-12-13",
+  "audience": "internal",
+  "reason": "仅调整测试沙盒读取已提交授权的方式，维持房间成员、会话与维护权限要求。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12RoomManager.cs",
+    "服务端WebSocket/TwelveLegions/L12RoomManager.Tutorial.cs",
+    "服务端WebSocket/TwelveLegions/L12WebSocketServer.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.SessionActivity.cs"
+  ]
+}

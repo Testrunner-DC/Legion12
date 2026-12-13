@@ -6,7 +6,7 @@ public sealed partial class L12PlatformStore
 {
     // One in-memory projection of the existing committed authority; never a token/role cache.
     private sealed record CommittedSessionActivity(long Revision, byte[] RollbackSnapshot,
-        FrozenDictionary<string, DateTimeOffset> Sessions, bool Available,
+        FrozenDictionary<string, CommittedAuthentication> Sessions, bool Available,
         L12DeploymentPlatformReadiness DeploymentReadiness,
         CommittedRankedIdentity? RankedIdentity,
         CommittedGameplayReads? GameplayReads)
@@ -23,7 +23,7 @@ public sealed partial class L12PlatformStore
     private sealed record CommittedAuthentication(L12AuthenticatedSession Session, DateTimeOffset ExpiresAt);
 
     private static readonly CommittedSessionActivity UnavailableSessionActivity = new(-1, [],
-        FrozenDictionary<string, DateTimeOffset>.Empty, false,
+        FrozenDictionary<string, CommittedAuthentication>.Empty, false,
         L12DeploymentPlatformReadiness.Unknown("committed_generation_unavailable"), null, null);
     private CommittedSessionActivity _committedSessionActivity = UnavailableSessionActivity;
     private readonly List<string> _pendingSessionRevocations = [];
@@ -43,7 +43,7 @@ public sealed partial class L12PlatformStore
         foreach (var account in firstAccounts.Values)
             if (!account.Disabled && !account.Deleted) accountViews.Add(account.Id, ToView(account));
         var tokenAuthorities = new HashSet<string>(StringComparer.Ordinal);
-        var sessions = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
+        var sessions = new Dictionary<string, CommittedAuthentication>(StringComparer.Ordinal);
         foreach (var row in data.Sessions)
         {
             if (row.RevokedAt is not null || row.ExpiresAt <= now) continue;
@@ -51,11 +51,13 @@ public sealed partial class L12PlatformStore
             if (string.IsNullOrWhiteSpace(row.TokenHash) || !tokenAuthorities.Add(row.TokenHash))
                 throw new InvalidDataException("已提交会话凭据标识为空或重复");
             if (!accounts.Contains(row.AccountId)) continue;
-            if (string.IsNullOrWhiteSpace(row.Id) || !sessions.TryAdd(row.Id, row.ExpiresAt))
+            if (string.IsNullOrWhiteSpace(row.Id) || sessions.ContainsKey(row.Id))
                 throw new InvalidDataException("已提交会话标识为空或重复");
             if (!firstAccounts.TryGetValue(row.AccountId, out var account)
                 || account.Disabled || account.Deleted) continue;
-            authentication.Add(row.TokenHash, new(new(accountViews[account.Id], row.Id), row.ExpiresAt));
+            var binding = new CommittedAuthentication(new(accountViews[account.Id], row.Id), row.ExpiresAt);
+            sessions.Add(row.Id, binding);
+            authentication.Add(row.TokenHash, binding);
         }
         var prepared = new CommittedSessionActivity(data.Version, rollbackSnapshot,
             sessions.ToFrozenDictionary(StringComparer.Ordinal), true,
@@ -82,8 +84,30 @@ public sealed partial class L12PlatformStore
         if (!committed.Available)
             throw new L12PlatformStorageUnavailableException("平台已提交状态不可恢复");
         if (string.IsNullOrEmpty(sessionId)) return false;
-        return committed.Sessions.TryGetValue(sessionId, out var expiresAt)
-            && expiresAt > DateTimeOffset.UtcNow;
+        return committed.Sessions.TryGetValue(sessionId, out var binding)
+            && binding.ExpiresAt > DateTimeOffset.UtcNow;
+    }
+
+    // Account, socket and maintenance policy must all belong to this one durable publication.
+    internal bool CanUseCommittedSandbox(string accountId, string? sessionId, bool requireAdmin,
+        DateTimeOffset? checkMaintenanceAt = null)
+    {
+        var committed = Volatile.Read(ref _committedSessionActivity);
+        if (!committed.Available || !committed.ActiveAccounts.TryGetValue(accountId, out var account)
+            || account.Disabled || account.Deleted || account.MustChangePassword || account.MustChangeUsername)
+            return false;
+        // Only direct in-process room callers lack a platform session. Network hello always binds one.
+        if (sessionId is not null
+            && (!committed.Sessions.TryGetValue(sessionId, out var binding)
+                || binding.ExpiresAt <= DateTimeOffset.UtcNow || binding.Session.Account.Id != accountId))
+            return false;
+        if (checkMaintenanceAt is { } now)
+        {
+            if (committed.GameplayReads?.Policy is not { } policy) return false;
+            requireAdmin |= policy.IsNewGameEntryBlocked(now);
+        }
+        return !requireAdmin || (account.Role == "admin"
+            && L12Authorization.HasPermission(account, L12Permission.AdminOperationsWrite));
     }
 
     private L12AuthenticatedSession? ReadCommittedAuthentication(string tokenHash)

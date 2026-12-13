@@ -40,6 +40,7 @@ public sealed partial class L12RoomManager
     {
         public required Guid Id { get; init; }
         public string? AccountId { get; init; }
+        public string? PlatformSessionId { get; init; }
         public required string Name { get; set; }
         public string? RoomCode { get; set; }
         public int? PlayerIndex { get; set; }
@@ -205,7 +206,7 @@ public sealed partial class L12RoomManager
     }
 
     public async Task<L12SessionClaimResult> ConnectAsync(Guid sessionId, string accountId, string? requestedName,
-        string? integrityClientKey = null, string? rankedBrowserKey = null)
+        string? integrityClientKey = null, string? rankedBrowserKey = null, string? platformSessionId = null)
     {
         if (!TryDeploymentMixedGuard(out var deploymentGuard)) throw new L12DeploymentBarrierClosedException();
         using var deployment = deploymentGuard;
@@ -240,6 +241,7 @@ public sealed partial class L12RoomManager
                 {
                     Id = sessionId,
                     AccountId = source.AccountId,
+                    PlatformSessionId = platformSessionId,
                     Name = name,
                     RoomCode = source.RoomCode,
                     PlayerIndex = source.PlayerIndex,
@@ -384,6 +386,7 @@ public sealed partial class L12RoomManager
                 replacement = new Session
                 {
                     Id = sessionId, AccountId = accountId, Name = name,
+                    PlatformSessionId = platformSessionId,
                     IntegrityClientKey = integrityClientKey ?? string.Empty,
                     RankedBrowserKey = rankedBrowserKey ?? string.Empty,
                     ConnectionGeneration = generation,
@@ -2611,7 +2614,7 @@ public sealed partial class L12RoomManager
             {
                 type = "gameState", state = snapshot,
                 requestId = id == requestSessionId ? requestId : null,
-                gmEnabled = CanControlSandbox(room, viewer),
+                gmEnabled = reveal,
                 tutorial = TutorialView(room),
                 tournamentId = room.TournamentId, tournamentCode = room.TournamentCode,
                 tournamentMatchId = room.TournamentMatchId,
@@ -2972,23 +2975,16 @@ public sealed partial class L12RoomManager
         L12OperationsPolicySnapshot policy)
         => OperationsBlocked(sessionId, "maintenance_active", "维护即将开始/维护中，对局功能已关闭。");
 
-    private bool HasPlayerSandboxPermission(Session session)
-    {
-        if (_platform is null || !session.Connected || session.IsVirtual
-            || !_sessions.TryGetValue(session.Id, out var current) || !ReferenceEquals(session, current)
-            || string.IsNullOrWhiteSpace(session.AccountId)) return false;
-        return _platform.Account(session.AccountId) is
-            { Disabled: false, Deleted: false, MustChangePassword: false, MustChangeUsername: false };
-    }
+    private bool HasPlayerSandboxPermission(Session session, bool requireAdmin = false,
+        DateTimeOffset? checkMaintenanceAt = null)
+        => _platform is not null && session.Connected && !session.IsVirtual
+           && _sessions.TryGetValue(session.Id, out var current) && ReferenceEquals(session, current)
+           && !string.IsNullOrWhiteSpace(session.AccountId)
+           && _platform.CanUseCommittedSandbox(session.AccountId, session.PlatformSessionId,
+               requireAdmin, checkMaintenanceAt);
 
     private bool HasMaintenanceSandboxPermission(Session session)
-    {
-        if (_platform is null || string.IsNullOrWhiteSpace(session.AccountId)) return false;
-        var account = _platform.Account(session.AccountId);
-        return account is { Disabled: false, Deleted: false, MustChangePassword: false, MustChangeUsername: false }
-               && string.Equals(account.Role, "admin", StringComparison.Ordinal)
-               && L12Authorization.HasPermission(account, L12Permission.AdminOperationsWrite);
-    }
+        => HasPlayerSandboxPermission(session, requireAdmin: true);
 
     private bool MaintenanceSandboxFenceActive()
     {

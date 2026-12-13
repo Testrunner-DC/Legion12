@@ -5014,7 +5014,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 claim = await _rooms.ConnectAsync(sessionId, authenticated.Account.Id,
                     authenticated.Account.Username,
                     _socketRankedNetworkFingerprints.GetValueOrDefault(sessionId),
-                    _socketRankedDevices.GetValueOrDefault(sessionId));
+                    _socketRankedDevices.GetValueOrDefault(sessionId), platformSessionId: authenticated.SessionId);
                 _socketPlatformSessions[sessionId] = new SocketPlatformBinding(authenticated.SessionId,
                     authenticated.Account.Id, claim.ConnectionGeneration);
                 _activeAccountSockets[authenticated.Account.Id] = sessionId;

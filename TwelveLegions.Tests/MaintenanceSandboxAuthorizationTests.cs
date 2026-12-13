@@ -156,6 +156,63 @@ public sealed class MaintenanceSandboxAuthorizationTests
         }
     }
 
+    [Fact]
+    public async Task SandboxProjectionDoesNotWaitForStagedSettingsAndRejectsRevokedBindings()
+    {
+        var root = TempRoot();
+        try
+        {
+            var catalog = Catalog;
+            await using var recorder = new MatchRecorder(Path.Combine(root, "matches.db"));
+            await recorder.InitializeAsync();
+            var store = new L12PlatformStore(Path.Combine(root, "platform.json"), catalog.PresetDecks);
+            var login = store.Register("sboxperf", "password-123");
+            var auth = store.AuthenticateTokenSession(login.Token)!;
+            var account = auth.Account;
+            var admin = store.Login("Admin", "L12master").Account!;
+            Assert.False(store.CanUseCommittedSandbox(admin.Id, auth.SessionId, false));
+            var manager = new L12RoomManager(catalog, recorder, store);
+            var id = Guid.NewGuid();
+            await manager.ConnectAsync(id, account.Id, account.Username, platformSessionId: auth.SessionId);
+            var created = await manager.CreateSandboxAsync(id, new L12SandboxRequest());
+            Assert.True(EnvelopeFor(id, created, "gameState").GetProperty("gmEnabled").GetBoolean());
+            using var blocked = new ManualResetEventSlim();
+            using var release = new ManualResetEventSlim();
+            store.StorageFailureInjector = stage =>
+            {
+                if (stage != "before-commit") return;
+                blocked.Set();
+                if (!release.Wait(TimeSpan.FromSeconds(15))) throw new TimeoutException();
+            };
+            var writer = Task.Run(() => store.UpdateAudioPreferences(account.Id,
+                account.AudioPreferences! with { MusicVolume = .73 }));
+            try
+            {
+                Assert.True(blocked.Wait(TimeSpan.FromSeconds(5)));
+                var projection = await Task.Run(() => manager.RecoveryState(id)).WaitAsync(TimeSpan.FromSeconds(3));
+                Assert.True(EnvelopeFor(id, projection, "gameState").GetProperty("gmEnabled").GetBoolean());
+                Assert.False(writer.IsCompleted);
+            }
+            finally
+            {
+                release.Set();
+                await writer;
+                store.StorageFailureInjector = null;
+            }
+            store.RevokeOwnSession(auth, auth.SessionId);
+            Assert.False(EnvelopeFor(id, manager.RecoveryState(id), "gameState").GetProperty("gmEnabled").GetBoolean());
+            var next = store.AuthenticateTokenSession(store.Login(account.Username, "password-123").Token)!;
+            var replacement = Guid.NewGuid();
+            await manager.ConnectAsync(replacement, account.Id, account.Username, platformSessionId: next.SessionId);
+            Assert.True(EnvelopeFor(replacement, manager.RecoveryState(replacement), "gameState").GetProperty("gmEnabled").GetBoolean());
+            Assert.False(store.CanUseCommittedSandbox(account.Id, auth.SessionId, false));
+            store.SetAccountDisabled(admin, account.Id, true, "synthetic", new("disable"), true);
+            Assert.False(store.CanUseCommittedSandbox(account.Id, next.SessionId, false));
+            Assert.False(store.CanUseCommittedSandbox(account.Id, null, false));
+        }
+        finally { await DeleteTempRootAsync(root); }
+    }
+
     private static L12AdminAuditContext Context(string correlationId)
         => new(correlationId, L12Authorization.Key(L12Permission.AdminOperationsWrite));
 

@@ -1112,9 +1112,7 @@ public sealed partial class L12RoomManager
         => room.IsSandbox && room.GmControllerSessionId == session.Id
            && IsCurrentPlayerMembership(session.Id, session, room)
            && (room.TrustedSandboxFixture && _platform is null
-               || HasPlayerSandboxPermission(session)
-               && (!CaptureOperationsPolicy().IsNewGameEntryBlocked(_utcNow())
-                   || HasMaintenanceSandboxPermission(session)));
+               || HasPlayerSandboxPermission(session, checkMaintenanceAt: _utcNow()));
 
     internal Task<IReadOnlyList<OutgoingMessage>> CreateSandboxForTestsAsync(Guid sessionId,
         L12SandboxRequest? request)
