@@ -272,11 +272,9 @@ function tutorialProjection(value: unknown): TutorialProjection | null {
     stepId: candidate.stepId.trim(), status: candidate.status }
 }
 
-// 上一步操作等确认时界面不能看起来"点了没反应"：4 s 没有对应响应就给出可见提示。
-// 这里**不解锁**——协商过 requestId 的操作断线后仍按同号重放（服务端按 requestId 幂等），
-// 抢先解锁只会让玩家发出第二个真实动作。
-const PENDING_ACTION_NOTICE_DELAY_MS = 4_000
-const PENDING_ACTION_NOTICE = '服务器响应较慢，上一步操作仍在等待确认…'
+// Transport ownership stays with the envelope. Feedback must never unlock or replay it.
+const PENDING_ACTION_NOTICE_DELAY_MS = 900
+const TUTORIAL_ACTION_NOTICE = '正在等待确认…'
 let pendingActionNoticeTimer: ReturnType<typeof setTimeout> | null = null
 
 function clearPendingActionNotice() {
@@ -284,17 +282,26 @@ function clearPendingActionNotice() {
     window.clearTimeout(pendingActionNoticeTimer)
     pendingActionNoticeTimer = null
   }
-  if (l12State.notice === PENDING_ACTION_NOTICE) l12State.notice = ''
+  l12State.pendingActionWaiting = false
+  if (l12State.notice === TUTORIAL_ACTION_NOTICE) l12State.notice = ''
 }
 
 function armPendingActionNotice() {
   notePendingLockStart()
   clearPendingActionNotice()
-  pendingActionNoticeTimer = window.setTimeout(() => {
+  const owner = pendingActionEnvelope
+  if (!owner) return
+  // Tutorial creation has no board to host the status. Keep its existing notice delay.
+  const tutorial = owner.type === 'createTutorial'
+  const timer = window.setTimeout(() => {
+    if (timer !== pendingActionNoticeTimer || pendingActionEnvelope !== owner) return
     pendingActionNoticeTimer = null
-    if (!pendingActionEnvelope) return
-    if (!l12State.notice) l12State.notice = PENDING_ACTION_NOTICE
-  }, PENDING_ACTION_NOTICE_DELAY_MS)
+    if (l12State.status !== 'online' || l12State.leavingRoom) return
+    if (tutorial) {
+      if (!l12State.notice) l12State.notice = TUTORIAL_ACTION_NOTICE
+    } else l12State.pendingActionWaiting = true
+  }, tutorial ? 4_000 : PENDING_ACTION_NOTICE_DELAY_MS)
+  pendingActionNoticeTimer = timer
 }
 
 function completePendingAction(responseRequestId: unknown, received: number, result: 'accepted' | 'rejected' | 'timeout' = 'accepted') {
@@ -607,6 +614,7 @@ export const l12State = reactive({
   tutorialAvailable: false,
   tutorial: null as ActiveTutorialState | null,
   pendingAction: false,
+  pendingActionWaiting: false,
   notice: '',
   tournamentNotices: [] as TournamentKeyNoticeView[],
   operationsPolicy: null as EffectiveOperationsPolicy | null,
@@ -1295,6 +1303,7 @@ export function connect(): Promise<void> {
           && pendingActionResentAttempt !== attempt && socket.readyState === WebSocket.OPEN) {
           pendingActionResentAttempt = attempt
           socket.send(JSON.stringify(pendingActionEnvelope))
+          armPendingActionNotice()
         }
         syncGameReentry()
         settle()
@@ -1342,6 +1351,7 @@ export function connect(): Promise<void> {
         else if (l12State.connectionIssue === 'none') l12State.connectionIssue = 'websocket'
         l12State.recoveryPhase = event.code === 4002 ? 'superseded' : 'disconnected'
         notePendingLockEnd('reconnect')
+        clearPendingActionNotice()
         if (!negotiatedRequestIds || [4001, 4002, 1008].includes(event.code)) cancelPendingAction()
         l12State.gmEnabled = false
         l12State.refereeControlsEnabled = false

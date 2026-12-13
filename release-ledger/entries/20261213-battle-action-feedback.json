@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "20261213-battle-action-feedback",
+  "date": "2026-12-13",
+  "audience": "players",
+  "title": "对局操作确认提示",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "对局中提交操作后会显示“操作已发送”。约 0.9 秒仍未收到回复时提示“等待服务器确认”，动画播放时显示“演出中”。",
+      "paths": [
+        "opcgpro-vue/src/l12/net.ts",
+        "opcgpro-vue/src/l12/GamePage.vue"
+      ]
+    }
+  ]
+}
