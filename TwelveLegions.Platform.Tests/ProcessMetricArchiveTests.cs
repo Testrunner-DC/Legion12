@@ -586,6 +586,77 @@ public sealed class ProcessMetricArchiveTests
         root.Success();
     }
 
+    private static async Task StableMetrics(L12ProcessMetricFileArchive archive, DateTimeOffset day)
+    {
+        for (var index = 0; index < 3; index++)
+            Assert.True((await archive.WriteAsync(Entry(day.AddSeconds(index * 10), 1000 + index * 10000,
+                InstanceA), default)).Succeeded);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ColdSegmentIsLosslessAndRetiresOnlyAfterCompleteVerification(bool corrupt)
+    {
+        using var root = new TestRoot();
+        var today = UtcDay();
+        var old = today.AddDays(-6);
+        var bytes = Enumerable.Repeat(Line(Entry(old, 1, InstanceB)), 32).SelectMany(line => line).ToArray();
+        var path = root.WriteOwnedDay(old, InstanceB, raw: bytes);
+        var yesterday = root.WriteOwnedDay(today.AddDays(-1), InstanceB);
+        var pinned = root.WriteOwnedDay(today.AddDays(-7), InstanceB, pinned: true);
+        var incomplete = root.WriteOwnedDay(today.AddDays(-5), InstanceB, unknownFile: true);
+        await using (var archive = new L12ProcessMetricFileArchive(root.Path, Commit, InstanceA)
+            { CompressClosedDays = true })
+            await StableMetrics(archive, today);
+        Assert.Empty(Directory.GetFiles(path, "*.jsonl"));
+        var zipped = Assert.Single(Directory.GetFiles(path, "*.jsonl.gz"));
+        Assert.True(new FileInfo(zipped).Length < bytes.Length);
+        foreach (var untouched in new[] { yesterday, pinned, incomplete })
+            Assert.Single(Directory.GetFiles(untouched, "*.jsonl"));
+        using (var input = File.OpenRead(zipped))
+        using (var zip = new System.IO.Compression.GZipStream(input, System.IO.Compression.CompressionMode.Decompress))
+        using (var output = new MemoryStream())
+        {
+            zip.CopyTo(output);
+            Assert.Equal(bytes, output.ToArray());
+        }
+        if (corrupt)
+        {
+            var content = File.ReadAllBytes(zipped);
+            File.WriteAllBytes(zipped, content[..^1]);
+        }
+        // An opt-out on restart disables new writes but preserves the retention reader.
+        await using (var reader = Archive(root, InstanceA))
+            await StableMetrics(reader, today.AddDays(2));
+        Assert.Equal(corrupt, File.Exists(zipped));
+        Assert.True(Directory.Exists(pinned));
+        root.Success();
+    }
+
+    [Fact]
+    public async Task CompressionDefaultsOffAndInterruptedPairsStayProtected()
+    {
+        using var root = new TestRoot();
+        var today = UtcDay();
+        var old = today.AddDays(-4);
+        var path = root.WriteOwnedDay(old, InstanceB);
+        await using (var archive = Archive(root, InstanceA))
+            await StableMetrics(archive, today);
+        var raw = Assert.Single(Directory.GetFiles(path, "*.jsonl"));
+        var original = File.ReadAllBytes(raw);
+        await using (var writer = new L12ProcessMetricFileArchive(root.Path, Commit, InstanceA)
+            { CompressClosedDays = true })
+            await StableMetrics(writer, today.AddDays(1));
+        var zipped = Assert.Single(Directory.GetFiles(path, "*.jsonl.gz"));
+        File.WriteAllBytes(raw, original);
+        await using (var cleanup = Archive(root, InstanceA))
+            await StableMetrics(cleanup, today.AddDays(5));
+        Assert.Equal(original, File.ReadAllBytes(raw));
+        Assert.True(File.Exists(zipped));
+        root.Success();
+    }
+
     [Theory]
     [InlineData(5)]
     [InlineData(-1)]

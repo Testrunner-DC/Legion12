@@ -104,7 +104,9 @@ await server.PrepareAdminSamplesAsync(ephemeralTestMatches,
 await server.StartAsync(port);
 var processMetricStart = L12ProcessMetricArchiveStartup.TryStart(runtimePath,
     runtimeBuild.ServerRelease, processMetricInstance,
-    reason => L12Log.Error("program", $"Process metrics degraded: {reason}."));
+    reason => L12Log.Error("program", $"Process metrics degraded: {reason}."),
+    compressClosedDays: ephemeralTestMatches &&
+        Environment.GetEnvironmentVariable("L12_TEST_COMPRESS_CLOSED_METRICS") == "1");
 var processMetricRuntime = processMetricStart.Runtime;
 if (!processMetricStart.Started)
     L12Log.Error("program", $"Process metrics unavailable: {processMetricStart.Reason}.");

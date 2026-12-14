@@ -180,14 +180,18 @@ internal readonly record struct L12ProcessMetricStartupResult(
 internal static class L12ProcessMetricArchiveStartup
 {
     internal static L12ProcessMetricStartupResult TryStart(string logicalRuntimePath, string commit,
-        Guid instance, Action<L12ProcessMetricArchiveReason>? alert = null)
+        Guid instance, Action<L12ProcessMetricArchiveReason>? alert = null, bool compressClosedDays = false)
     {
         if (instance == Guid.Empty) return new(null, L12ProcessMetricStartupReason.InvalidIdentity);
         if (!L12ResolvedProcessMetricArchiveRoot.TryResolve(logicalRuntimePath, out var root, out var reason))
             return new(null, reason);
         try
         {
-            var archive = new L12ProcessMetricFileArchive(root!, commit, instance);
+            var archive = new L12ProcessMetricFileArchive(root!, commit, instance)
+            {
+                CompressClosedDays = compressClosedDays,
+                CompressionError = _ => alert?.Invoke(L12ProcessMetricArchiveReason.WriteFailure),
+            };
             var collector = new L12ProcessMetricCollector(TimeProvider.System,
                 L12ProcessMetricProbe.System(), archive,
                 new L12ProcessMetricArchiveIdentity(commit, instance.ToString("N")), alert: alert);

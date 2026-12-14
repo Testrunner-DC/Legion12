@@ -709,7 +709,7 @@ internal sealed class L12CompactStageMetricV2JsonConverter : JsonConverter<L12Co
     }
 }
 
-internal sealed class L12ProcessMetricFileArchive : IL12ProcessMetricArchiveSink, IAsyncDisposable
+internal sealed partial class L12ProcessMetricFileArchive : IL12ProcessMetricArchiveSink, IAsyncDisposable
 {
     internal const long DefaultDailyCapacityBytes = 80L * 1024 * 1024;
     internal const long DefaultRootCapacityBytes = 768L * 1024 * 1024;
@@ -834,6 +834,8 @@ internal sealed class L12ProcessMetricFileArchive : IL12ProcessMetricArchiveSink
                 _poisoned = true;
                 throw;
             }
+            if (stableClock && CompressClosedDays)
+                CompactOneClosedSegment(metric.ArchiveUtc.UtcDateTime, cancellationToken);
             return L12ProcessMetricArchiveWriteResult.Success;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -978,7 +980,8 @@ internal sealed class L12ProcessMetricFileArchive : IL12ProcessMetricArchiveSink
                 if (!markerSeen) return false;
             }
             else if (file.Name == PinFileName) pinned = true;
-            else if (TryParseSegment(file.Name, out var instance))
+            else if (TryParseSegment(file.Name, out var instance)
+                || TryParseArchiveName(file.Name, out instance))
                 files.Add(new(file.FullName, instance, length, file.LastWriteTimeUtc));
             else structurallyOwned = false;
         }
@@ -987,6 +990,8 @@ internal sealed class L12ProcessMetricFileArchive : IL12ProcessMetricArchiveSink
             if (names.Count != 0) return false;
             structurallyOwned = false;
         }
+        if (files.Select(file => file.Instance).Distinct(StringComparer.Ordinal).Count() != files.Count)
+            structurallyOwned = false;
         names.Sort(StringComparer.Ordinal);
         entry = new(day, directory.FullName, structurallyOwned && markerSeen, pinned,
             files, totalBytes, string.Join("\n", names));
@@ -1024,14 +1029,20 @@ internal sealed class L12ProcessMetricFileArchive : IL12ProcessMetricArchiveSink
         _validationCache.TryGetValue(segment.Path, out var cached)
         && cached.Length == segment.Length && cached.LastWriteUtc == segment.LastWriteUtc && !cached.Valid);
 
-    private static bool ValidateSegmentContent(SegmentEntry segment, DateTime expectedDay)
+    private bool ValidateSegmentContent(SegmentEntry segment, DateTime expectedDay)
     {
         var line = ArrayPool<byte>.Shared.Rent(L12ProcessMetricCollector.MaximumLineBytes);
         var buffer = ArrayPool<byte>.Shared.Rent(4096);
         try
         {
-            using var stream = new FileStream(segment.Path, FileMode.Open, FileAccess.Read, FileShare.Read,
+            using var input = new FileStream(segment.Path, FileMode.Open, FileAccess.Read, FileShare.Read,
                 4096, FileOptions.SequentialScan);
+            var compressed = segment.Path.EndsWith(".jsonl.gz", StringComparison.Ordinal);
+            if (compressed && !VerifyArchive(input, Path.GetFileName(segment.Path), _dailyCapacityBytes, out _))
+                return false;
+            using var gzip = compressed ? new System.IO.Compression.GZipStream(input,
+                System.IO.Compression.CompressionMode.Decompress, leaveOpen: true) : null;
+            Stream stream = gzip is null ? input : gzip;
             var lineLength = 0;
             var lineCount = 0;
             string? commit = null;
