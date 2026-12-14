@@ -43,7 +43,7 @@ if ([string]::IsNullOrWhiteSpace($CacheRoot)) {
     if (-not [string]::IsNullOrWhiteSpace($env:L12_WORK_CACHE)) {
         $CacheRoot = $env:L12_WORK_CACHE
     }
-    elseif (Test-Path -LiteralPath "D:\GPT\Legion12") {
+    elseif ($windowsHost -and (Test-Path -LiteralPath "D:\GPT\Legion12")) {
         $CacheRoot = "D:\GPT\Legion12\cache\primary"
     }
     else {
@@ -54,15 +54,15 @@ if ([string]::IsNullOrWhiteSpace($CacheRoot)) {
 $resolvedCacheRoot = [IO.Path]::GetFullPath($CacheRoot)
 if ([string]::IsNullOrWhiteSpace($DependencyCacheRoot)) {
     $DependencyCacheRoot = if ($env:L12_DEPENDENCY_CACHE) { $env:L12_DEPENDENCY_CACHE }
-        elseif (Test-Path -LiteralPath 'D:\GPT\Legion12') { 'D:\GPT\Legion12\cache\primary' }
+        elseif ($windowsHost -and (Test-Path -LiteralPath 'D:\GPT\Legion12')) { 'D:\GPT\Legion12\cache\primary' }
         else { $resolvedCacheRoot }
 }
 $resolvedDependencyRoot = [IO.Path]::GetFullPath($DependencyCacheRoot)
 # Check actual junction targets before creating any directories. Never silently fall back to C.
 $null=Assert-L12GeneratedPath -Path $resolvedCacheRoot -Purpose 'build cache'
 $null=Assert-L12GeneratedPath -Path $resolvedDependencyRoot -Purpose 'dependency cache'
-$artifactRoot=if($env:L12_ARTIFACT_ROOT){$env:L12_ARTIFACT_ROOT}elseif(Test-Path -LiteralPath 'D:\GPT\Legion12'){'D:\GPT\Legion12\artifacts'}else{Join-Path $repoRoot 'artifacts'}
-$archiveRoot=if($env:L12_ARCHIVE_ROOT){$env:L12_ARCHIVE_ROOT}elseif(Test-Path -LiteralPath 'E:\'){'E:\Legion12-ColdStorage'}else{Join-Path $artifactRoot 'archives'}
+$artifactRoot=if($env:L12_ARTIFACT_ROOT){$env:L12_ARTIFACT_ROOT}elseif ($windowsHost -and (Test-Path -LiteralPath 'D:\GPT\Legion12')){'D:\GPT\Legion12\artifacts'}else{Join-Path $repoRoot 'artifacts'}
+$archiveRoot=if($env:L12_ARCHIVE_ROOT){$env:L12_ARCHIVE_ROOT}elseif ($windowsHost -and (Test-Path -LiteralPath 'E:\')){'E:\Legion12-ColdStorage'}else{Join-Path $artifactRoot 'archives'}
 $null=Assert-L12GeneratedPath -Path $artifactRoot -Purpose 'acceptance evidence'
 $null=Assert-L12GeneratedPath -Path $archiveRoot -Purpose 'long-term archive'
 New-Item -ItemType Directory -Path $resolvedCacheRoot -Force | Out-Null
@@ -108,43 +108,71 @@ $env:npm_config_fund = "false"
 # children only need a small, explicit toolchain path.  Keep optional
 # L12_TOOL_PATH entries, but never inherit the unbounded process PATH.
 $boundedToolPath = [Collections.Generic.List[string]]::new()
-$pythonExecutable = Get-Command python.exe -CommandType Application -ErrorAction SilentlyContinue |
-    Where-Object { Test-Path -LiteralPath $_.Source -PathType Leaf } | Select-Object -First 1
-if (-not $pythonExecutable) {
-    $pythonExecutable = Get-Command python3.exe -CommandType Application -ErrorAction SilentlyContinue |
-        Where-Object { Test-Path -LiteralPath $_.Source -PathType Leaf } | Select-Object -First 1
-}
 function Add-L12ToolPath {
     param([AllowNull()][string]$Path)
     if ([string]::IsNullOrWhiteSpace($Path)) { return }
     $resolved = try { [IO.Path]::GetFullPath($Path) } catch { return }
     if (-not (Test-Path -LiteralPath $resolved -PathType Container)) { return }
-    if (-not ($boundedToolPath | Where-Object { $_ -ieq $resolved })) {
+    if ($windowsHost -and $boundedToolPath -contains $resolved) { return }
+    if (-not $boundedToolPath.Contains($resolved)) {
         [void]$boundedToolPath.Add($resolved)
     }
 }
-foreach ($path in @(
-        (Join-Path $env:SystemRoot 'System32'),
-        $env:SystemRoot,
-        (Join-Path $env:SystemRoot 'System32\Wbem'),
-        (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0'),
-        (Join-Path $env:SystemRoot 'System32\OpenSSH'),
-        $(if ($env:ProgramFiles) { Join-Path $env:ProgramFiles 'dotnet' } else { $null }),
-        $(if (${env:ProgramFiles(x86)}) { Join-Path ${env:ProgramFiles(x86)} 'dotnet' } else { $null }),
-        $(if ($env:L12_NODE_ROOT) { $env:L12_NODE_ROOT } else { $null }),
-        $(if ($pythonExecutable) { Split-Path -Parent $pythonExecutable.Source } else { $null }),
-        $(if ($pythonExecutable) { Join-Path (Split-Path -Parent $pythonExecutable.Source) 'Scripts' } else { $null }),
-        $(if ($pythonExecutable) { Join-Path (Split-Path -Parent $pythonExecutable.Source) 'Library\bin' } else { $null }),
-        $(if ($env:CONDA_PREFIX) { $env:CONDA_PREFIX } else { $null }),
-        $(if ($env:CONDA_PREFIX) { Join-Path $env:CONDA_PREFIX 'Scripts' } else { $null }),
-        $(if ($env:CONDA_PREFIX) { Join-Path $env:CONDA_PREFIX 'Library\bin' } else { $null }),
-        (Join-Path $env:USERPROFILE '.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin'),
-        (Join-Path $env:USERPROFILE '.cache\codex-runtimes\codex-primary-runtime\dependencies\native\git\cmd'),
-        (Join-Path $env:USERPROFILE '.cache\codex-runtimes\codex-primary-runtime\dependencies\native\powershell'),
-        (Join-Path ${env:ProgramFiles} 'Git\cmd'),
-        (Join-Path ${env:ProgramFiles} 'Git\bin'),
-        'C:\nodejs'
-    )) { Add-L12ToolPath $path }
+if ($windowsHost) {
+    $pythonExecutable = Get-Command python.exe -CommandType Application -ErrorAction SilentlyContinue |
+        Where-Object { Test-Path -LiteralPath $_.Source -PathType Leaf } | Select-Object -First 1
+    if (-not $pythonExecutable) {
+        $pythonExecutable = Get-Command python3.exe -CommandType Application -ErrorAction SilentlyContinue |
+            Where-Object { Test-Path -LiteralPath $_.Source -PathType Leaf } | Select-Object -First 1
+    }
+    if ($env:SystemRoot) {
+        Add-L12ToolPath (Join-Path $env:SystemRoot 'System32')
+        Add-L12ToolPath $env:SystemRoot
+        foreach ($tool in @('System32\Wbem','System32\WindowsPowerShell\v1.0','System32\OpenSSH')) {
+            Add-L12ToolPath (Join-Path $env:SystemRoot $tool)
+        }
+    }
+    foreach ($path in @(
+            $(if ($env:ProgramFiles) { Join-Path $env:ProgramFiles 'dotnet' } else { $null }),
+            $(if (${env:ProgramFiles(x86)}) { Join-Path ${env:ProgramFiles(x86)} 'dotnet' } else { $null }),
+            $(if ($env:L12_NODE_ROOT) { $env:L12_NODE_ROOT } else { $null }),
+            $(if ($pythonExecutable) { Split-Path -Parent $pythonExecutable.Source } else { $null }),
+            $(if ($pythonExecutable) { Join-Path (Split-Path -Parent $pythonExecutable.Source) 'Scripts' } else { $null }),
+            $(if ($pythonExecutable) { Join-Path (Split-Path -Parent $pythonExecutable.Source) 'Library\bin' } else { $null }),
+            $(if ($env:CONDA_PREFIX) { $env:CONDA_PREFIX } else { $null }),
+            $(if ($env:CONDA_PREFIX) { Join-Path $env:CONDA_PREFIX 'Scripts' } else { $null }),
+            $(if ($env:CONDA_PREFIX) { Join-Path $env:CONDA_PREFIX 'Library\bin' } else { $null })
+        )) { Add-L12ToolPath $path }
+    if ($env:USERPROFILE) {
+        $tools = Join-Path $env:USERPROFILE '.cache\codex-runtimes\codex-primary-runtime\dependencies'
+        foreach ($tool in @('node\bin','native\git\cmd','native\powershell')) {
+            Add-L12ToolPath (Join-Path $tools $tool)
+        }
+    }
+    if ($env:ProgramFiles) {
+        Add-L12ToolPath (Join-Path $env:ProgramFiles 'Git\cmd')
+        Add-L12ToolPath (Join-Path $env:ProgramFiles 'Git\bin')
+    }
+    Add-L12ToolPath 'C:\nodejs'
+} else {
+    # setup-node prepends its selected version in later Actions steps.
+    # Admit only the hosted tool-cache layout, never copy the inherited PATH.
+    if ($env:L12_NODE_ROOT -clike '/*') { Add-L12ToolPath $env:L12_NODE_ROOT }
+    if ($env:RUNNER_TOOL_CACHE -clike '/*') {
+        $nodeRoot = [regex]::Escape($env:RUNNER_TOOL_CACHE.TrimEnd('/'))
+        foreach ($dir in ($env:PATH -split ':')) {
+            if ($dir -cmatch "^$nodeRoot/node/[0-9]+\.[0-9]+\.[0-9]+/(x64|arm64)/bin$" -and
+                (Test-Path -LiteralPath (Join-Path $dir 'node') -PathType Leaf)) {
+                Add-L12ToolPath $dir
+                break
+            }
+        }
+    }
+    if ($env:DOTNET_ROOT -clike '/*') { Add-L12ToolPath $env:DOTNET_ROOT }
+    foreach ($dir in @($PSHOME, '/usr/local/bin', '/usr/bin', '/bin', '/usr/share/dotnet')) {
+        Add-L12ToolPath $dir
+    }
+}
 if ($env:L12_TOOL_PATH) {
     foreach ($path in $env:L12_TOOL_PATH -split [IO.Path]::PathSeparator) { Add-L12ToolPath $path }
 }
@@ -161,9 +189,9 @@ if ($env:L12_TOOL_PATH_FIRST) {
         if (-not ($prependedToolPath | Where-Object { $_ -ieq $resolvedFirst })) { [void]$prependedToolPath.Add($resolvedFirst) }
     }
 }
-$env:Path = (@($prependedToolPath) + $boundedToolPath) -join [IO.Path]::PathSeparator
-if ($env:Path.Length -gt 4096) { throw "L12_BOUNDED_TOOL_PATH_TOO_LONG: $($env:Path.Length)" }
-Write-Host "[L12 构建] 受限工具 PATH 长度：$($env:Path.Length)"
+$env:PATH = (@($prependedToolPath) + $boundedToolPath) -join [IO.Path]::PathSeparator
+if ($env:PATH.Length -gt 4096) { throw "L12_BOUNDED_TOOL_PATH_TOO_LONG: $($env:PATH.Length)" }
+Write-Host "[L12 构建] 受限工具 PATH 长度：$($env:PATH.Length)"
 
 foreach ($name in @("TEMP", "TMP", "DOTNET_CLI_HOME", "NUGET_PACKAGES", "NUGET_HTTP_CACHE_PATH", "npm_config_cache", "COREPACK_HOME")) {
     $resolvedPath = [IO.Path]::GetFullPath([Environment]::GetEnvironmentVariable($name, "Process"))

@@ -309,22 +309,26 @@ try {
     $pythonCommand = Get-Command -Name $pythonNames -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($null -eq $pythonCommand) { throw '缺少 Python 命令，无法执行发布围栏回归。' }
     $pythonExecutable = $pythonCommand.Source
-    $npmCommand = Get-Command "npm.cmd" -ErrorAction SilentlyContinue
-    $npmExecutable = if ($null -ne $npmCommand) { $npmCommand.Source } else { "npm" }
-    # npm lifecycle scripts are launched by cmd.exe and need the real Node
-    # installation on PATH, not only the PowerShell command shim.  Some
-    # managed shells resolve npm.cmd but pass a shortened child PATH, which
-    # makes `npm ci` pass while `npm run build` cannot find node/npm.
-    $nodeCommand = @(Get-Command "node.exe" -CommandType Application -ErrorAction Stop |
-        Where-Object { $_.Source -ieq 'C:\nodejs\node.exe' } |
-        Select-Object -First 1)
-    if ($nodeCommand.Count -eq 0) {
-        $nodeCommand = @(Get-Command "node.exe" -CommandType Application -ErrorAction Stop | Select-Object -First 1)
+    $windowsHost = [IO.Path]::DirectorySeparatorChar -eq '\'
+    $npmExecutable = 'npm'
+    if ($windowsHost) {
+        $npmCommand = Get-Command "npm.cmd" -ErrorAction SilentlyContinue
+        $npmExecutable = if ($null -ne $npmCommand) { $npmCommand.Source } else { "npm" }
+        # npm lifecycle scripts are launched by cmd.exe and need the real Node
+        # installation on PATH, not only the PowerShell command shim.  Some
+        # managed shells resolve npm.cmd but pass a shortened child PATH, which
+        # makes `npm ci` pass while `npm run build` cannot find node/npm.
+        $nodeCommand = @(Get-Command "node.exe" -CommandType Application -ErrorAction Stop |
+            Where-Object { $_.Source -ieq 'C:\nodejs\node.exe' } |
+            Select-Object -First 1)
+        if ($nodeCommand.Count -eq 0) {
+            $nodeCommand = @(Get-Command "node.exe" -CommandType Application -ErrorAction Stop | Select-Object -First 1)
+        }
+        $nodeCommand = $nodeCommand[0]
+        $nodeDirectory = [IO.Path]::GetDirectoryName($nodeCommand.Source)
+        if ([string]::IsNullOrWhiteSpace($nodeDirectory)) { throw '无法确定 Node.js 安装目录。' }
+        $env:PATH = $nodeDirectory + [IO.Path]::PathSeparator + $env:PATH
     }
-    $nodeCommand = $nodeCommand[0]
-    $nodeDirectory = [IO.Path]::GetDirectoryName($nodeCommand.Source)
-    if ([string]::IsNullOrWhiteSpace($nodeDirectory)) { throw '无法确定 Node.js 安装目录。' }
-    $env:PATH = $nodeDirectory + [IO.Path]::PathSeparator + $env:PATH
     $commit = (& git rev-parse HEAD).Trim()
     if ($LASTEXITCODE -ne 0 -or $commit -notmatch '^[0-9a-f]{40}$') { throw "无法读取当前提交" }
     Assert-CleanCommit -ExpectedCommit $commit -Operation "验证或复用发布包"
@@ -518,18 +522,20 @@ try {
         if ($null -eq $isolatedPackage.scripts -or [string]::IsNullOrWhiteSpace([string]$isolatedPackage.scripts.build)) {
             throw '隔离前端 package.json 缺少 build 脚本。'
         }
-        $buildScript = [string]$isolatedPackage.scripts.build
-        $gitCommand = Get-Command 'git.exe' -CommandType Application -ErrorAction Stop | Select-Object -First 1
-        $gitDirectory = [IO.Path]::GetDirectoryName($gitCommand.Source)
-        $pythonDirectory = [IO.Path]::GetDirectoryName($pythonExecutable)
-        $nodeBinDirectory = Join-Path $frontendBuildDirectory 'node_modules\.bin'
-        $pathPrefix = 'set "PATH=' + $nodeDirectory + ';' + $nodeBinDirectory + ';' + $gitDirectory + ';' + $pythonDirectory + ';C:\Windows\System32;C:\Windows" && '
-        if (-not $buildScript.StartsWith('set "PATH=', [StringComparison]::OrdinalIgnoreCase)) {
-            $isolatedPackage.scripts.build = $pathPrefix + $buildScript
-            # Node/Vite reads this generated manifest directly; Windows PowerShell's
-            # `utf8` encoding adds a BOM that makes package/PostCSS JSON parsing fail.
-            $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-            [System.IO.File]::WriteAllText($isolatedPackageJson, ($isolatedPackage | ConvertTo-Json -Depth 30), $utf8NoBom)
+        if ($windowsHost) {
+            $buildScript = [string]$isolatedPackage.scripts.build
+            $gitCommand = Get-Command 'git.exe' -CommandType Application -ErrorAction Stop | Select-Object -First 1
+            $gitDirectory = [IO.Path]::GetDirectoryName($gitCommand.Source)
+            $pythonDirectory = [IO.Path]::GetDirectoryName($pythonExecutable)
+            $nodeBinDirectory = Join-Path $frontendBuildDirectory 'node_modules\.bin'
+            $pathPrefix = 'set "PATH=' + $nodeDirectory + ';' + $nodeBinDirectory + ';' + $gitDirectory + ';' + $pythonDirectory + ';C:\Windows\System32;C:\Windows" && '
+            if (-not $buildScript.StartsWith('set "PATH=', [StringComparison]::OrdinalIgnoreCase)) {
+                $isolatedPackage.scripts.build = $pathPrefix + $buildScript
+                # Node/Vite reads this generated manifest directly; Windows PowerShell's
+                # `utf8` encoding adds a BOM that makes package/PostCSS JSON parsing fail.
+                $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+                [System.IO.File]::WriteAllText($isolatedPackageJson, ($isolatedPackage | ConvertTo-Json -Depth 30), $utf8NoBom)
+            }
         }
         $previousClientRelease = $env:VITE_APP_VERSION
         $previousQaSourceRepo = $env:L12_QA_SOURCE_REPO
