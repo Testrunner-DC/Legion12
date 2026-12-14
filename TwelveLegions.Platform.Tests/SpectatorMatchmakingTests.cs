@@ -652,6 +652,111 @@ public sealed class SpectatorMatchmakingTests
     private sealed record Peer(string AccountId, string Name, Guid SessionId);
     private sealed record Observation(Peer Host, Peer Guest, string RoomCode, string MatchId, object RuntimeRoom);
 
+    [Fact]
+    public async Task PublicDirectoryOnlyShowsActivePublicGamesAndUsesTheSpectatorProjection()
+    {
+        await using var f = await Fixture.CreateAsync();
+        var viewer = f.Connect("viewer").SessionId;
+        var other = f.Connect("other").SessionId;
+        var game = await f.CreateObservationRoomAsync("listed");
+        await f.CreateObservationRoomAsync("friends", "friends");
+        await f.CreateObservationRoomAsync("disabled", "disabled");
+        f.Manager.CreateRoom(f.Connect("waiting").SessionId, new L12RoomOptions { Spectating = "public" });
+        var list = PayloadFor(f.Manager.ListSpectatableRooms(viewer, 7, "all", 10), viewer, "spectatableRooms");
+        Assert.Equal(7, list.GetProperty("requestId").GetInt32());
+        Assert.Equal(1, list.GetProperty("page").GetInt32());
+        Assert.Equal(1, list.GetProperty("total").GetInt32());
+        var row = Assert.Single(list.GetProperty("rows").EnumerateArray());
+        Assert.Equal("friendly", row.GetProperty("mode").GetString());
+        Assert.Equal(game.Host.Name, row.GetProperty("players")[0].GetProperty("name").GetString());
+        Assert.Equal(game.Guest.Name, row.GetProperty("players")[1].GetProperty("name").GetString());
+        Assert.Equal(new[] { "ticket", "mode", "round", "spectators", "players" }, row.EnumerateObject().Select(p => p.Name));
+        foreach (var seat in row.GetProperty("players").EnumerateArray())
+            Assert.Equal(new[] { "name", "masterId", "masterName" }, seat.EnumerateObject().Select(p => p.Name));
+        var ticket = row.GetProperty("ticket").GetString();
+        PayloadFor(f.Manager.SpectatePublicRoom(other, ticket), other, "error");
+        PayloadFor(f.Manager.SpectatePublicRoom(viewer, game.RoomCode), viewer, "error");
+        var watched = PayloadFor(f.Manager.SpectatePublicRoom(viewer, ticket), viewer, "gameState");
+        Assert.True(watched.GetProperty("spectating").GetBoolean());
+        Assert.Equal(game.MatchId, watched.GetProperty("state").GetProperty("matchId").GetString());
+        f.Manager.LeaveRoom(viewer);
+        PayloadFor(f.Manager.SpectatePublicRoom(viewer, ticket), viewer, "error");
+    }
+
+    [Fact]
+    public async Task PublicTicketsAreRevokedOnRefreshAndBlockEvenWithACachedDirectory()
+    {
+        await using var f = await Fixture.CreateAsync();
+        var game = await f.CreateObservationRoomAsync("blocked");
+        var viewer = f.Connect("watcher");
+        var id = viewer.SessionId;
+        JsonElement List(string mode) => PayloadFor(f.Manager.ListSpectatableRooms(id, 2, mode, 1),
+            id, "spectatableRooms").GetProperty("rows");
+        var old = List("friendly")[0].GetProperty("ticket").GetString();
+        Assert.Empty(List("ranked").EnumerateArray());
+        PayloadFor(f.Manager.SpectatePublicRoom(id, old), id, "error");
+        var ticket = List("all")[0].GetProperty("ticket").GetString();
+        Assert.True(f.Store.BlockAccount(game.Guest.AccountId, viewer.AccountId).Success);
+        PayloadFor(f.Manager.SpectatePublicRoom(id, ticket), id, "error");
+        Assert.Empty(List("all").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task PublicDirectoryFiltersAndPagesRealMatchmakingAndFriendlyRooms()
+    {
+        await using var f = await Fixture.CreateAsync();
+        for (var i = 0; i < 4; i++) await f.CreateObservationRoomAsync($"page-{i}");
+        await f.Manager.JoinMatchmakingAsync(f.Connect("one").SessionId, "casual", null);
+        await f.Manager.JoinMatchmakingAsync(f.Connect("two").SessionId, "casual", null);
+        var id = f.Connect("viewer").SessionId;
+        JsonElement Page(string mode, int page) => PayloadFor(f.Manager.ListSpectatableRooms(id, 1, mode, page),
+            id, "spectatableRooms");
+        Assert.Equal(4, Page("all", 1).GetProperty("rows").GetArrayLength());
+        var last = Page("all", 2);
+        Assert.Equal(5, last.GetProperty("total").GetInt32());
+        Assert.Single(last.GetProperty("rows").EnumerateArray());
+        Assert.Equal(1, Page("casual", 1).GetProperty("total").GetInt32());
+        Assert.Equal(4, Page("friendly", 1).GetProperty("total").GetInt32());
+    }
+
+    [Fact]
+    public async Task ExpiredAndFinishedMatchesCannotBeEnteredFromTheDirectory()
+    {
+        var now = DateTimeOffset.UtcNow;
+        await using var f = await Fixture.CreateAsync(() => now);
+        var game = await f.CreateObservationRoomAsync("finished");
+        var id = f.Connect("observer").SessionId;
+        JsonElement List() => PayloadFor(f.Manager.ListSpectatableRooms(id, 1, "all", 1),
+            id, "spectatableRooms").GetProperty("rows");
+        var expired = List()[0].GetProperty("ticket").GetString();
+        now = now.AddMinutes(3);
+        PayloadFor(f.Manager.SpectatePublicRoom(id, expired), id, "error");
+        var current = List()[0].GetProperty("ticket").GetString();
+        await f.Manager.HandleActionAsync(game.Host.SessionId, JsonSerializer.SerializeToElement(new { type = "surrender" }));
+        PayloadFor(f.Manager.SpectatePublicRoom(id, current), id, "error");
+        Assert.Empty(List().EnumerateArray());
+    }
+
+    [Fact]
+    public async Task RankedDirectoryShowsTheActualPairOnlyToOtherViewers()
+    {
+        await using var f = await Fixture.CreateAsync();
+        var first = f.Connect("ranked1");
+        var second = f.Connect("ranked2");
+        f.Store.SelectRankedFaction(first.AccountId, "order");
+        f.Store.SelectRankedFaction(second.AccountId, "chaos");
+        await f.Manager.JoinMatchmakingAsync(first.SessionId, "ranked", null);
+        var started = await f.Manager.JoinMatchmakingAsync(second.SessionId, "ranked", null);
+        PayloadFor(started, second.SessionId, "matchmakingFound");
+        var id = f.Connect("observer").SessionId;
+        var result = PayloadFor(f.Manager.ListSpectatableRooms(id, 4, "ranked", 1), id, "spectatableRooms");
+        var row = Assert.Single(result.GetProperty("rows").EnumerateArray());
+        Assert.Equal("ranked", row.GetProperty("mode").GetString());
+        Assert.Equal(new[] { first.Name, second.Name }, row.GetProperty("players").EnumerateArray()
+            .Select(p => p.GetProperty("name").GetString()));
+        PayloadFor(f.Manager.ListSpectatableRooms(first.SessionId, 4, "ranked", 1), first.SessionId, "error");
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private int _accountOrdinal;
@@ -672,7 +777,7 @@ public sealed class SpectatorMatchmakingTests
         public MatchRecorder Recorder { get; }
         public L12RoomManager Manager { get; }
 
-        public static async Task<Fixture> CreateAsync()
+        public static async Task<Fixture> CreateAsync(Func<DateTimeOffset>? clock = null)
         {
             var root = Path.Combine(Path.GetTempPath(),
                 "l12-spectator-matchmaking-" + Guid.NewGuid().ToString("N"));
@@ -683,7 +788,7 @@ public sealed class SpectatorMatchmakingTests
             var recorder = new MatchRecorder(Path.Combine(root, "matches.db"));
             await recorder.InitializeAsync();
             return new Fixture(root, catalog, store, recorder,
-                new L12RoomManager(catalog, recorder, store));
+                new L12RoomManager(catalog, recorder, store, clock));
         }
 
         public Peer Register(string stem)
@@ -703,12 +808,12 @@ public sealed class SpectatorMatchmakingTests
             return peer;
         }
 
-        public async Task<Observation> CreateObservationRoomAsync(string stem)
+        public async Task<Observation> CreateObservationRoomAsync(string stem, string rule = "public")
         {
             var host = Connect(stem + "-host");
             var guest = Connect(stem + "-guest");
             var created = Manager.CreateRoom(host.SessionId,
-                new L12RoomOptions { Spectating = "public", DisasterMode = "none" });
+                new L12RoomOptions { Spectating = rule, DisasterMode = "none" });
             var roomCode = Payload(created[0]).GetProperty("roomCode").GetString()!;
             Manager.JoinRoom(guest.SessionId, roomCode);
             await Manager.SetReadyAsync(host.SessionId, true);

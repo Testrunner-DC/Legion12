@@ -979,6 +979,9 @@ export function connect(): Promise<void> {
         socket.close(4002, 'session superseded')
       }
       else if (['chatAck', 'chatMessage', 'chatHistory', 'chatReadAck'].includes(message.type)) chatResource.receive(message)
+      else if (message.type === 'spectatableRooms') {
+        if (watchRequest && watchRequest.id === message.requestId) watchRequest.resolve(message)
+      }
       else if (message.type === 'pong') l12State.lastPongAt = new Date().toISOString()
       else if (message.type === 'roomState') {
         if (l12State.leavingRoom) return
@@ -1335,6 +1338,7 @@ export function connect(): Promise<void> {
     socket.onerror = () => failConnection('暂时无法连接服务器，正在自动重试。')
     socket.onclose = (event) => {
       if (isCurrentAttempt()) {
+        watchRequest?.resolve()
         chatResource.disconnected()
         failed = true
         clearSnapshotRecovery()
@@ -1524,6 +1528,39 @@ export const resolveFriendInvitation = (invitationId: string, accept: boolean) =
 // 避免"点了 A 的观战却看到以 B 为下方"的错位。
 let pendingSpectateTargetAccountId: string | undefined
 export const setSpectateTarget = (accountId?: string) => { pendingSpectateTargetAccountId = accountId }
+export type WatchMode = 'ranked' | 'casual' | 'friendly'
+export type WatchPlayer = { name: string; masterId: string; masterName: string }
+export type WatchGame = { ticket: string; mode: WatchMode; round: number; spectators: number; players: [WatchPlayer, WatchPlayer] }
+type WatchPage = { requestId: number; page: number; total: number; rows: WatchGame[] }
+
+let watchRequestId = 0
+let watchRequest: { id: number; resolve: (page?: WatchPage) => void } | undefined
+
+// Only the mounted lobby owns a request. A late reply cannot replace a newer filter or account.
+export function listSpectatableRooms(mode: WatchMode | 'all', page: number, signal: AbortSignal) {
+  watchRequest?.resolve()
+  return new Promise<WatchPage | undefined>((resolve) => {
+    if (signal.aborted || l12State.socket?.readyState !== WebSocket.OPEN) return resolve(undefined)
+    const requestId = ++watchRequestId
+    const cancel = () => finish()
+    const timeout = window.setTimeout(cancel, 8000)
+    function finish(result?: WatchPage) {
+      window.clearTimeout(timeout)
+      signal.removeEventListener('abort', cancel)
+      if (watchRequest?.id === requestId) watchRequest = undefined
+      resolve(result)
+    }
+    watchRequest = { id: requestId, resolve: finish }
+    signal.addEventListener('abort', cancel, { once: true })
+    send({ type: 'listSpectatableRooms', requestId, mode, page })
+  })
+}
+
+export function spectatePublicRoom(ticket: string) {
+  l12State.leavingRoom = false
+  send({ type: 'spectatePublicRoom', ticket })
+}
+
 export const spectateRoom = (roomCode: string) => {
   l12State.leavingRoom = false
   send({ type: 'spectateRoom', roomCode, targetAccountId: pendingSpectateTargetAccountId ?? null })

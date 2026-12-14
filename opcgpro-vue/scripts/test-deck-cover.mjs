@@ -239,23 +239,25 @@ for (const preservedLobbyContract of [
 assert.doesNotMatch(battleHub, /tutorial-return|battle-hub\.tutorial-mode|<header[^>]+tab !== 'tutorial'|<div[^>]+class="mode-tabs"[^>]+tab !== 'tutorial'/,
   'teaching must stay inside the same visible lobby shell instead of switching to a special full-page layout')
 assert.match(battleHub, /data-lobby-art-slot="tutorial"[^>]*:class="\{ active: tab === 'tutorial' \}"/,
-  'the teaching illustration must remain the selected third lobby tab while its content is open')
+  'the teaching illustration must remain the selected fourth lobby tab while its content is open')
 assert.match(battleHub, /initialTab\?: 'match' \| 'friendly' \| 'tutorial'/)
 assert.match(battleHub, /watch\(\(\) => props\.initialTab, next => \{ tab\.value = next \}, \{ immediate: true \}\)/,
   'the shared lobby instance must follow direct tutorial-route props without losing its other local state')
 assert.match(battleHub, /data-lobby-art-slot="match"/)
 assert.match(battleHub, /data-lobby-art-slot="friendly"/)
 assert.match(battleHub, /data-lobby-art-slot="tutorial"/)
-for (const asset of ['Match_1_w.png','Match_1_m.png','Match_2_w.png','Match_2_m.png','Match_3_w.png','Match_3_m.png']) {
+for (const asset of ['Match_1_w.png','Match_1_m.png','Match_2_w.png','Match_2_m.png','Match_3_w.png','Match_3_m.png','Match_4_w.png','Match_4_m.png']) {
   assert.ok(existsSync(new URL(`../src/assets/l12/battle/${asset}`, import.meta.url)), `${asset} must be bundled from the source asset tree`)
   assert.ok(battleHub.includes(`from '@/assets/l12/battle/${asset}'`), `${asset} must be imported through Vite`)
 }
 for (const contract of [
   '<small>MATCH</small><b>匹配</b>',
+  '<small>WATCH</small><b>观战</b>',
   '<small>ROOM</small><b>好友房</b>',
   '<small>TUTORIAL</small><b>教学</b>',
   'source media="(max-width: 700px)" :srcset="matchModeMobile"',
   'source media="(max-width: 700px)" :srcset="roomModeMobile"',
+  'source media="(max-width: 700px)" :srcset="watchModeMobile"',
   'source media="(max-width: 700px)" :srcset="tutorialModeMobile"',
 ]) assert.ok(battleHub.includes(contract), `lobby artwork contract missing: ${contract}`)
 assert.match(battleHub, /\.mode-tab-art\{[^}]*filter:grayscale\(1\) brightness\(\.42\) contrast\(\.9\)/,
@@ -264,7 +266,7 @@ assert.match(battleHub, /\.mode-tabs button\.active \.mode-tab-art\{filter:none}
   'only the selected mode artwork may retain its original color')
 assert.match(battleHub, /button:not\(\.active\):hover \.mode-tab-art,\.mode-tabs button:not\(\.active\):focus-visible \.mode-tab-art\{filter:grayscale\(1\)/,
   'hover and keyboard focus must keep an unselected mode gray')
-assert.equal((battleHub.match(/<button data-lobby-art-slot=/g) || []).length, 3,
+assert.equal((battleHub.match(/<button data-lobby-art-slot=/g) || []).length, 4,
   'each functional lobby mode tab must own exactly one replaceable illustration slot')
 assert.match(battleHub, /\.mode-tabs button\{[^}]*min-height:112px/,
   'lobby mode navigation must render as functional illustrated blocks')

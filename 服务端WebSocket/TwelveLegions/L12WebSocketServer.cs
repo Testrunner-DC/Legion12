@@ -4689,6 +4689,9 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                     "cancelFriendInvitation" => _rooms.CancelFriendInvitation(sessionId, GetString(root, "invitationId")),
                     "resolveFriendInvitation" => _rooms.ResolveFriendInvitation(sessionId,
                         GetString(root, "invitationId"), GetBool(root, "accept", false)),
+                    "listSpectatableRooms" => _rooms.ListSpectatableRooms(sessionId,
+                        GetInt(root, "requestId"), GetString(root, "mode"), GetInt(root, "page", 1)),
+                    "spectatePublicRoom" => _rooms.SpectatePublicRoom(sessionId, GetString(root, "ticket")),
                     "spectateRoom" => _rooms.SpectateRoom(sessionId, GetString(root, "roomCode"),
                         targetAccountId: GetString(root, "targetAccountId")),
                     "spectateTournamentMatch" => _rooms.SpectateTournamentMatch(sessionId,
@@ -4733,7 +4736,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 };
                 await SendManyAsync(outgoing, cancellationToken, transportDiagnostic, sessionId);
                 if (messageType is "hello" or "createRoom" or "createSandbox" or "createTutorial" or "joinMatchmaking"
-                    or "cancelMatchmaking" or "joinRoom" or "enterTournamentMatch" or "spectateRoom"
+                    or "cancelMatchmaking" or "joinRoom" or "enterTournamentMatch" or "spectateRoom" or "spectatePublicRoom"
                     or "spectateTournamentMatch" or "leaveRoom" or "ready" or "resolveFriendInvitation")
                     NotifyPresenceChanged();
             }

@@ -47,6 +47,7 @@ public sealed partial class L12RoomManager
         public int? PlayerIndex { get; set; }
         public int SelectedDeckIndex { get; set; }
         public L12PresetDeckDefinition? CustomDeck { get; set; }
+        public volatile WatchTicket[] WatchTickets = [];
         public bool IsSpectator { get; set; }
 
         /// <summary>观战者选择的视角（被观战者的玩家索引）。0/1；默认 0 保持旧行为。</summary>
@@ -1524,6 +1525,9 @@ public sealed partial class L12RoomManager
 
     public IReadOnlyList<OutgoingMessage> SpectateRoom(Guid sessionId, string? roomCode,
         int viewerPerspective = 0, string? targetAccountId = null)
+        => SpectateRoomCore(sessionId, roomCode, null);
+
+    private IReadOnlyList<OutgoingMessage> SpectateRoomCore(Guid sessionId, string? roomCode, WatchTicket? ticket)
     {
         if (!TryDeploymentGuard(admission: false, out var deploymentGuard)) return DeploymentEntryRejected(sessionId);
         using var deployment = deploymentGuard;
@@ -1548,6 +1552,7 @@ public sealed partial class L12RoomManager
                 }
             }
         }
+        if (ticket is not null && !IsPublicGame(room)) return Error(sessionId, WatchUnavailable);
         var spectatingRule = room.Options.Spectating;
         if (spectatingRule == "disabled") return Error(sessionId, "该房间禁止观战");
         Guid[]? friendRoster = null;
@@ -1581,6 +1586,8 @@ public sealed partial class L12RoomManager
             var currentPolicy = CaptureOperationsPolicy();
             if (currentPolicy.IsNewGameEntryBlocked(DateTimeOffset.UtcNow))
                 return MaintenanceBlocked(sessionId, currentPolicy);
+            if (ticket is not null && !CanRedeemWatchTicket(session, room, ticket))
+                return Error(sessionId, WatchUnavailable);
             if (room.Options.Spectating != spectatingRule) return Error(sessionId, "观战规则已变化，请重新申请观战");
             if (friendRoster is not null && !friendRoster.SequenceEqual(room.Sessions))
                 return Error(sessionId, "房间成员已变化，请重新申请观战");
@@ -1596,6 +1603,7 @@ public sealed partial class L12RoomManager
                 if (room.Closed || room.Game is null || !_rooms.TryGetValue(code, out var currentRoom)
                     || !ReferenceEquals(room, currentRoom))
                     return Error(sessionId, "房间已经关闭");
+                session.WatchTickets = [];
                 room.Spectators.Add(sessionId);
                 session.RoomCode = room.Code;
                 session.PlayerIndex = null;

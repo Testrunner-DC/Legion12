@@ -1109,7 +1109,9 @@ const contracts = [
     && !decks.includes('commitDeckCache(localStorage,'), '当前牌库必须按排位、休闲、好友房及沙盒双方隔离持久化，删除后的选择须与缓存单次提交一同逻辑失效（行为由test-deck-sync-authority覆盖）'],
   [lobby.includes("import SavedDeckSelector from '@/l12/SavedDeckSelector.vue'")
     && lobby.includes("scope === 'ranked'") && lobby.includes("scope === 'friendly' && friendlyUsesRestrictions()")
-    && lobby.includes("const tab = ref<'match' | 'friendly' | 'tutorial'>('match')")
+    && lobby.includes("const tab = ref<'match' | 'friendly' | 'watch' | 'tutorial'>('match')")
+    && lobby.includes("<PublicWatchPanel v-else-if=\"tab === 'watch'\"")
+    && lobby.includes('data-lobby-art-slot="watch"')
     && !lobby.includes("tab.value === 'sandbox'") && lobby.includes('<TutorialPage v-else embedded />')
     && !lobby.includes('进入教学目录')
     && !lobby.includes('/decks?from=%2Fbattle%2Flobby')
