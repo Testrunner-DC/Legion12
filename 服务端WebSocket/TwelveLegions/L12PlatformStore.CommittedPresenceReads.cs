@@ -158,6 +158,38 @@ public sealed partial class L12PlatformStore
             recipientActive ? recipient!.Username : string.Empty);
     }
 
+    // A weak identity prevents an obsolete fan-out plan retaining account data.
+    // Any new committed generation forces a complete refresh, including revocations.
+    internal object? PresenceGeneration()
+    {
+        var view = Volatile.Read(ref _committedSessionActivity);
+        return view.Available ? view.PresenceReads : null;
+    }
+
+    internal IReadOnlyCollection<string>? PresenceViewersForChanges(object? generation,
+        IEnumerable<string> changed)
+    {
+        if (generation is not CommittedPresenceReads { Positions: not null } reads
+            || !ReferenceEquals(generation, PresenceGeneration())) return null;
+        var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var id in changed)
+        {
+            if (!reads.Usernames.ContainsKey(id)) return null;
+            targets.Add(id);
+            if (!reads.Positions.TryGetValue(id, out var rows)) continue;
+            // Include pending, blocked and duplicate rows here. The regular
+            // projection alone decides which facts that viewer may see.
+            foreach (var index in rows)
+            {
+                var row = reads.Friends[index];
+                var other = row.RequesterId == id ? row.AddresseeId : row.RequesterId;
+                if (string.IsNullOrWhiteSpace(other)) return null;
+                targets.Add(other);
+            }
+        }
+        return targets;
+    }
+
     internal L12CommittedPresencePlatformView ReadCommittedPresencePlatformView(string viewerId)
     {
         CommittedPresenceReads reads;

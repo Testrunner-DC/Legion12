@@ -239,6 +239,14 @@ public sealed partial class MatchRecorder
     // at most four extra full snapshots here. Further rooms use the durable fallback.
     private readonly SemaphoreSlim _checkpointPreparationSlots = new(4, 4);
 
+    private async ValueTask<CheckpointPreparationSlot> ReserveCheckpointPreparationAsync()
+    {
+        // Saturated preparation must not fall back to compression inside the
+        // shared writer. Only checkpoint rooms queue here, before write admission.
+        await _checkpointPreparationSlots.WaitAsync();
+        return new CheckpointPreparationSlot(_checkpointPreparationSlots);
+    }
+
     private sealed class CheckpointPreparationSlot(SemaphoreSlim slots) : IDisposable
     {
         public void Dispose() => slots.Release();
@@ -284,8 +292,7 @@ public sealed partial class MatchRecorder
 
         using var preparation = !inactivityMaintenance && journalV2 && !lightweightRejection
             && (engine.State.Phase == L12Phase.GameOver || sequence % CheckpointInterval == 0)
-            && _checkpointPreparationSlots.Wait(0)
-                ? new CheckpointPreparationSlot(_checkpointPreparationSlots) : null;
+                ? await ReserveCheckpointPreparationAsync() : null;
         if (preparation is not null)
         {
             // The room still owns the engine. Predict the common boundaries only. A skipped

@@ -372,7 +372,7 @@ public sealed partial class MatchRecorder
         await brotli.CopyToAsync(output, cancellationToken);
         if (output.Length != expectedBytes) throw new InvalidDataException("对局检查点长度校验失败");
         return new L12PersistedCheckpoint(reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2),
-            Encoding.UTF8.GetString(output.ToArray()), reader.GetInt64(6), ReadRandomState(reader),
+            Encoding.UTF8.GetString(output.GetBuffer(), 0, checked((int)output.Length)), reader.GetInt64(6), ReadRandomState(reader),
             reader.GetInt64(7),
             reader.GetInt32(8) == 1, reader.GetInt32(9) == 1);
     }
@@ -457,6 +457,7 @@ public sealed partial class MatchRecorder
         command.Parameters.AddWithValue("$last", lastSequence);
         var result = new List<L12RecordedCommand>();
         var expectedSequence = initial.Sequence;
+        using var pageBuffer = maximumInputBytes is { } budget ? new ReplayInputBuffer(matchId, budget) : null;
         await using var rows = await command.ExecuteReaderAsync(cancellationToken);
         while (await rows.ReadAsync(cancellationToken))
         {
@@ -517,8 +518,8 @@ public sealed partial class MatchRecorder
                 }
                 continue;
             }
-            var state = maximumInputBytes is { } stateLimit
-                ? SerializeBoundedReplayState(engine.State, matchId, stateLimit)
+            var state = pageBuffer is not null
+                ? SerializeBoundedReplayState(engine.State, pageBuffer)
                 : JsonSerializer.SerializeToElement(engine.State);
             var item = new L12RecordedCommand(sequence, rows.GetString(1), rows.GetInt32(2),
                 commandRoot.Clone(), accepted, rows.IsDBNull(5) ? null : rows.GetString(5),
@@ -946,17 +947,18 @@ public sealed partial class MatchRecorder
         await brotli.CopyToAsync(output, cancellationToken);
         if (output.Length != expectedBytes) throw new InvalidDataException("对局检查点长度校验失败");
         return new L12PersistedCheckpoint(reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2),
-            Encoding.UTF8.GetString(output.ToArray()), reader.GetInt64(6), ReadRandomState(reader),
+            Encoding.UTF8.GetString(output.GetBuffer(), 0, checked((int)output.Length)), reader.GetInt64(6), ReadRandomState(reader),
             reader.GetInt64(7),
             reader.GetInt32(8) == 1, reader.GetInt32(9) == 1);
     }
 
-    private static JsonElement SerializeBoundedReplayState(object state, string matchId, long maximumBytes)
+    private static JsonElement SerializeBoundedReplayState(object state, ReplayInputBuffer output)
     {
-        using var output = new ReplayInputBuffer(matchId, maximumBytes);
+        // One bounded buffer per page, never shared across users. Clone the
+        // element before the next frame overwrites the backing memory.
+        output.SetLength(0);
         JsonSerializer.Serialize(output, state);
-        output.Position = 0;
-        using var document = JsonDocument.Parse(output);
+        using var document = JsonDocument.Parse(output.GetBuffer().AsMemory(0, checked((int)output.Length)));
         return document.RootElement.Clone();
     }
 

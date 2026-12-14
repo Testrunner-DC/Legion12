@@ -7,6 +7,7 @@ namespace TwelveLegions.Server;
 internal sealed record L12QueuedPayload(byte[] FullPayload, bool IsGameState, bool ForceFullGameState,
     bool IsPresenceSnapshot = false, bool ForceFullPresence = false)
 {
+    internal L12SpectatorEncoding? SpectatorEncoding { get; init; }
     internal ExperienceMode Mode { get; init; }
     internal long QueuedAt { get; init; }
     // Single outbound consumer. A linked timeout may fire before the socket's own timer.
@@ -14,6 +15,37 @@ internal sealed record L12QueuedPayload(byte[] FullPayload, bool IsGameState, bo
     internal bool SocketTimeout { get; set; }
 }
 internal sealed record L12PreparedWirePayload(byte[] Payload, Action Commit, bool IsDelta);
+
+// One materialized spectator view in one broadcast. Never share a commit callback,
+// a mutable JSON document or a delta built against a different delivered byte array.
+internal sealed class L12SpectatorEncoding(byte[] full)
+{
+    private readonly Dictionary<(byte[]? Baseline, int Features), (byte[] Payload, bool Delta)> _frames = new();
+    private int _bytes;
+
+    internal (byte[] Payload, bool Delta) Encode(byte[] current, byte[]? baseline, int features,
+        Func<(byte[] Payload, bool Delta)> create)
+    {
+        if (!ReferenceEquals(current, full)) return create();
+        lock (_frames)
+        {
+            var key = (baseline, features);
+            if (_frames.TryGetValue(key, out var cached)) return cached;
+            if (_frames.Count < 8)
+            {
+                var frame = create();
+                var size = (long)frame.Payload.Length + (baseline?.Length ?? 0);
+                if (size <= 4 * 1024 * 1024 - _bytes)
+                {
+                    _frames.Add(key, frame);
+                    _bytes += (int)size;
+                }
+                return frame;
+            }
+        }
+        return create();
+    }
+}
 
 /// <summary>
 /// 每条连接独占一个实例，基线永不跨玩家/观战视角共享。差量在单发送循环真正发送前
@@ -77,6 +109,28 @@ internal sealed class L12SnapshotWireCodec
         lock (_gate)
         {
             var version = _configurationVersion;
+            if (queued.SpectatorEncoding is { } shared)
+            {
+                var deltaAllowed = _enabled && !queued.ForceFullGameState && _baseline is not null
+                    && _sinceFull < FullSnapshotInterval - 1;
+                int features = (_enabled ? 1 : 0) | (_eventWindowEnabled ? 2 : 0) | (_handArrayEnabled ? 4 : 0)
+                    | (_cardSnapshotFrameEnabled ? 8 : 0) | (_propertyFrameEnabled ? 16 : 0);
+                var frame = shared.Encode(queued.FullPayload, deltaAllowed ? _baseline : null, features, () =>
+                {
+                    var encoded = PrepareSnapshot(queued);
+                    return (_propertyFrameEnabled && L12PropertySnapshotFrame.TryEncode(encoded.Payload, out var bytes)
+                        ? bytes : encoded.Payload, encoded.IsDelta);
+                });
+                return new(frame.Payload, () =>
+                {
+                    lock (_gate)
+                    {
+                        if (_configurationVersion != version || (!_enabled && !_cardSnapshotFrameEnabled)) return;
+                        _baseline = queued.FullPayload;
+                        _sinceFull = frame.Delta ? _sinceFull + 1 : 0;
+                    }
+                }, frame.Delta);
+            }
             var prepared = PrepareSnapshot(queued);
             var payload = _propertyFrameEnabled && L12PropertySnapshotFrame.TryEncode(prepared.Payload, out var packed)
                 ? packed : prepared.Payload;

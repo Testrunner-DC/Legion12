@@ -54,11 +54,12 @@ public sealed partial class L12WebSocketServer
     };
 
     private IReadOnlyList<object> PresenceFor(string accountId,
-        IReadOnlyDictionary<string, L12RoomManager.OnlineParticipant>? online = null)
+        IReadOnlyDictionary<string, L12RoomManager.OnlineParticipant>? online = null,
+        L12RoomManager.PresencePolicy? presencePolicy = null)
     {
         var platform = _platform.ReadCommittedPresencePlatformView(accountId);
         online ??= _rooms.CaptureOnlineParticipants();
-        var presence = _rooms.DescribeOnlinePresence(accountId, platform.AcceptedFriendIds, online);
+        var presence = _rooms.DescribeOnlinePresence(accountId, platform.AcceptedFriendIds, online, presencePolicy);
         return presence.Values
             .Where(state => platform.Usernames.ContainsKey(state.AccountId) && (state.AccountId == accountId
                 || platform.Relationships.GetValueOrDefault(state.AccountId)?.Status == "accepted"))
@@ -86,14 +87,15 @@ public sealed partial class L12WebSocketServer
     }
 
     private OutgoingMessage PresenceSnapshotMessage(Guid sessionId, string accountId, long revision,
-        IReadOnlyDictionary<string, L12RoomManager.OnlineParticipant>? online = null)
+        IReadOnlyDictionary<string, L12RoomManager.OnlineParticipant>? online = null,
+        L12RoomManager.PresencePolicy? presencePolicy = null)
         => new(sessionId, new
         {
             type = "presenceSnapshot",
             resource = PresenceResource,
             epoch = _resourceEpoch,
             revision,
-            items = PresenceFor(accountId, online),
+            items = PresenceFor(accountId, online, presencePolicy),
         }, IsPresenceSnapshot: true);
 
     private IReadOnlyList<OutgoingMessage> SyncPresence(Guid sessionId)
@@ -112,16 +114,49 @@ public sealed partial class L12WebSocketServer
         _presenceRefreshCoalescer.Request(revision, accountIds);
     }
 
-    private Task FlushPresenceRefreshAsync(L12PresenceRefreshBatch batch,
+    // The coalescer owns a single serialized emitter. Only compare two full
+    // batches, never a partial send, a failed attempt, or a prior generation.
+    private PresenceAudience? _lastAudience;
+    internal sealed record PresenceAudience(WeakReference<object> Generation,
+        L12RoomManager.PresencePolicy Policy, IReadOnlyDictionary<string, L12RoomManager.OnlineParticipant> Online)
+    {
+        internal IReadOnlyCollection<string>? ChangedViewers(L12PlatformStore platform,
+            object? generation, L12RoomManager.PresencePolicy policy,
+            IReadOnlyDictionary<string, L12RoomManager.OnlineParticipant> online)
+        {
+            if (generation is null || !Generation.TryGetTarget(out var before)
+                || !ReferenceEquals(before, generation) || Policy != policy || online.Count != Online.Count)
+                return null;
+            var changed = new List<string>();
+            foreach (var (id, current) in online)
+            {
+                // Equal counts can hide a join and departure in the same window.
+                if (!Online.TryGetValue(id, out var previous) || previous.SessionId != current.SessionId)
+                    return null;
+                if (current != previous) changed.Add(id);
+            }
+            return platform.PresenceViewersForChanges(generation, changed);
+        }
+    }
+
+    private async Task FlushPresenceRefreshAsync(L12PresenceRefreshBatch batch,
         CancellationToken cancellationToken)
     {
-        var targets = batch.AllAccounts ? _activeAccountSockets.Keys.ToArray() : batch.AccountIds;
+        var before = _lastAudience;
+        _lastAudience = null;
+        var generation = _platform.PresenceGeneration();
         var online = _rooms.CaptureOnlineParticipants();
-        var messages = new List<OutgoingMessage>();
+        var policy = _rooms.ReadPresencePolicy();
+        IReadOnlyCollection<string> targets = batch.AllAccounts
+            ? before?.ChangedViewers(_platform, generation, policy, online) ?? _activeAccountSockets.Keys.ToArray()
+            : batch.AccountIds;
+        var messages = new List<OutgoingMessage>(targets.Count);
         foreach (var accountId in targets)
             if (_activeAccountSockets.TryGetValue(accountId, out var sessionId))
-                messages.Add(PresenceSnapshotMessage(sessionId, accountId, batch.Revision, online));
-        return SendManyAsync(messages, cancellationToken);
+                messages.Add(PresenceSnapshotMessage(sessionId, accountId, batch.Revision, online, policy));
+        await SendManyAsync(messages, cancellationToken);
+        if (batch.AllAccounts && generation is not null && ReferenceEquals(generation, _platform.PresenceGeneration()))
+            _lastAudience = new(new(generation), policy, online);
     }
 
     private void NotifyAccountResourceChanged(string resource, IEnumerable<string> accountIds)

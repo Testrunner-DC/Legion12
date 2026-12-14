@@ -42,6 +42,75 @@ public sealed class RoomWorkIsolationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SaturatedCheckpointSlotsLeaveTheWriterAvailableToNonCheckpointRooms()
+    {
+        var busy = Game("saturating", "SATURA");
+        var other = Game("ordinary", "ORDINA");
+        await _recorder.StartAsync(busy);
+        await _recorder.StartAsync(other);
+        for (var i = 1; i < MatchRecorder.CheckpointInterval; i++) await AppendAsync(busy, i);
+        var slots = (SemaphoreSlim)typeof(MatchRecorder).GetField("_checkpointPreparationSlots",
+            BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(_recorder)!;
+        var reserved = slots.CurrentCount;
+        for (int i = 0; i < reserved; i++) Assert.True(slots.Wait(0));
+        Task waiting;
+        try
+        {
+            waiting = AppendAsync(busy, MatchRecorder.CheckpointInterval);
+            await AppendAsync(other, 1).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(waiting.IsCompleted);
+            Assert.Equal(other.ComputeStateHash(),
+                (await _recorder.LoadJournalEngineAsync("ordinary"))!.Engine.ComputeStateHash());
+        }
+        finally { slots.Release(reserved); }
+        await waiting.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(reserved, slots.CurrentCount);
+        Assert.Equal(busy.ComputeStateHash(),
+            (await _recorder.LoadJournalEngineAsync("saturating"))!.Engine.ComputeStateHash());
+    }
+
+    [Fact]
+    public void SpectatorsShareOnlyMatchingCapabilityAndBaselineWithoutSharingCommit()
+    {
+        static byte[] Frame(int revision) => JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            type = "gameState", spectating = true,
+            state = new { matchId = "same-view", revision, stable = new string('a', 2048) }
+        });
+        static L12QueuedPayload Message(int revision)
+        {
+            var bytes = Frame(revision);
+            return new(bytes, true, false) { SpectatorEncoding = new(bytes) };
+        }
+        var a = new L12SnapshotWireCodec();
+        var b = new L12SnapshotWireCodec();
+        a.SetDeltaEnabled(true); b.SetDeltaEnabled(true);
+        var one = Message(1);
+        a.Prepare(one).Commit(); b.Prepare(one).Commit();
+        var two = Message(2);
+        var left = a.Prepare(two);
+        var right = b.Prepare(two);
+        Assert.True(left.IsDelta);
+        Assert.Same(left.Payload, right.Payload);
+        left.Commit();
+        var three = Message(3);
+        var a3 = a.Prepare(three);
+        var b3 = b.Prepare(three);
+        Assert.NotSame(a3.Payload, b3.Payload);
+        Assert.Equal(2, JsonSerializer.Deserialize<JsonElement>(a3.Payload).GetProperty("baseRevision").GetInt32());
+        Assert.Equal(1, JsonSerializer.Deserialize<JsonElement>(b3.Payload).GetProperty("baseRevision").GetInt32());
+        Assert.False(b.Prepare(three with { ForceFullGameState = true }).IsDelta);
+        b.SetDeltaEnabled(false);
+        right.Commit();
+        Assert.Same(three.FullPayload, b.Prepare(three).Payload);
+        b.SetDeltaEnabled(true, true);
+        Assert.False(b.Prepare(three).IsDelta);
+        var different = three with { FullPayload = Frame(4) };
+        var differentWire = a.Prepare(different);
+        Assert.Equal(4, JsonSerializer.Deserialize<JsonElement>(differentWire.Payload).GetProperty("revision").GetInt32());
+    }
+
+    [Fact]
     public async Task CheckpointPreparationDoesNotOccupyAnotherRoomsWriterAndFailureIsNotAcknowledged()
     {
         var busy = Game("busy", "BUSYAA");

@@ -12,6 +12,7 @@ public sealed record OutgoingMessage(Guid SessionId, object Payload, bool Replac
     byte[]? PreparedWire = null)
 {
     internal ExperienceMode Mode { get; init; }
+    internal bool ShareSpectatorEncoding { get; init; }
 }
 
 public sealed record L12OnlinePresence(
@@ -955,7 +956,15 @@ public sealed partial class L12RoomManager
             _rooms.Values.Count(room => room.Game is not null && room.Game.State.Phase != L12Phase.GameOver));
     }
 
-    internal readonly record struct OnlineParticipant(string? RoomCode, bool IsSpectator, bool InRoom);
+    internal readonly record struct OnlineParticipant(string? RoomCode, bool IsSpectator, bool InRoom,
+        bool Playing, string? Spectating, Guid SessionId);
+    internal readonly record struct PresencePolicy(bool Maintenance, string? Message);
+    internal PresencePolicy ReadPresencePolicy()
+    {
+        var policy = CaptureOperationsPolicy();
+        var blocked = policy.IsNewGameEntryBlocked(DateTimeOffset.UtcNow);
+        return new(blocked, blocked ? policy.Maintenance.Message : null);
+    }
 
     // Reuse only connected session facts within one refresh. Relationships, room access
     // and the resulting wire view must still be evaluated separately for every viewer.
@@ -969,8 +978,10 @@ public sealed partial class L12RoomManager
                         && _rooms.TryGetValue(candidate.RoomCode, out var candidateRoom) && candidateRoom.Game is not null)
                     .ThenByDescending(candidate => candidate.RoomCode is not null)
                     .First();
-                return new OnlineParticipant(chosen.RoomCode, chosen.IsSpectator,
-                    group.Any(session => session.RoomCode is not null));
+                var room = chosen.RoomCode is { } code ? _rooms.GetValueOrDefault(code) : null;
+                return new OnlineParticipant(room?.Code, chosen.IsSpectator,
+                    group.Any(session => session.RoomCode is not null), room?.Game is not null,
+                    room?.Options.Spectating, chosen.Id);
             }, StringComparer.OrdinalIgnoreCase);
 
     public IReadOnlyDictionary<string, L12OnlinePresence> DescribeOnlinePresence(string viewerAccountId,
@@ -978,11 +989,12 @@ public sealed partial class L12RoomManager
         => DescribeOnlinePresence(viewerAccountId, committedFriendIds, CaptureOnlineParticipants());
 
     internal IReadOnlyDictionary<string, L12OnlinePresence> DescribeOnlinePresence(string viewerAccountId,
-        IReadOnlySet<string>? committedFriendIds, IReadOnlyDictionary<string, OnlineParticipant> online)
+        IReadOnlySet<string>? committedFriendIds, IReadOnlyDictionary<string, OnlineParticipant> online,
+        PresencePolicy? capturedPolicy = null)
     {
         var viewerInRoom = online.TryGetValue(viewerAccountId, out var viewer) && viewer.InRoom;
-        var currentPolicy = CaptureOperationsPolicy();
-        var maintenanceActive = currentPolicy.IsNewGameEntryBlocked(DateTimeOffset.UtcNow);
+        var currentPolicy = capturedPolicy ?? ReadPresencePolicy();
+        var maintenanceActive = currentPolicy.Maintenance;
         // Trusted in-process callers without a relationship projection retain their room view.
         // Player endpoints always supply a committed set, including the empty set.
         var ids = committedFriendIds is null ? online.Keys
@@ -994,29 +1006,29 @@ public sealed partial class L12RoomManager
                 var isSelf = string.Equals(id, viewerAccountId, StringComparison.OrdinalIgnoreCase);
                 var friends = !isSelf && (committedFriendIds is not null
                     ? committedFriendIds.Contains(id) : _platform?.AreFriends(viewerAccountId, id) == true);
-                if (session.RoomCode is null || !_rooms.TryGetValue(session.RoomCode, out var room))
+                if (session.RoomCode is null)
                     return new L12OnlinePresence(id, "idle", null,
                         !maintenanceActive && !isSelf && friends && !viewerInRoom, false,
-                        isSelf ? "当前账号" : maintenanceActive ? currentPolicy.Maintenance.Message
+                        isSelf ? "当前账号" : maintenanceActive ? currentPolicy.Message
                             : !friends ? "成为好友后可邀请对战" : viewerInRoom ? "请先离开当前房间" : null);
 
                 if (session.IsSpectator)
                     return new L12OnlinePresence(id, "spectating", null, false, false,
                         isSelf ? "当前账号" : "该玩家正在观战");
-                if (room.Game is null)
+                if (!session.Playing)
                     return new L12OnlinePresence(id, "inRoom", null, false, false,
                         isSelf ? "当前账号" : "该玩家正在房间中");
 
                 var canSpectate = !maintenanceActive && !isSelf && !viewerInRoom
-                    && room.Options.Spectating != "disabled"
-                    && (room.Options.Spectating != "friends" || friends);
+                    && session.Spectating != "disabled"
+                    && (session.Spectating != "friends" || friends);
                 var reason = isSelf ? "当前账号"
-                    : maintenanceActive ? currentPolicy.Maintenance.Message
+                    : maintenanceActive ? currentPolicy.Message
                     : viewerInRoom ? "请先离开当前房间"
-                    : room.Options.Spectating == "disabled" ? "该房间禁止观战"
-                    : room.Options.Spectating == "friends" && !friends ? "该房间仅限好友观战"
+                    : session.Spectating == "disabled" ? "该房间禁止观战"
+                    : session.Spectating == "friends" && !friends ? "该房间仅限好友观战"
                     : null;
-                return new L12OnlinePresence(id, "playing", canSpectate ? room.Code : null,
+                return new L12OnlinePresence(id, "playing", canSpectate ? session.RoomCode : null,
                     false, canSpectate, reason);
             }, StringComparer.OrdinalIgnoreCase);
     }
@@ -2855,6 +2867,7 @@ public sealed partial class L12RoomManager
                         || room.TournamentId is not null && room.TournamentMatchId is not null)
                 {
                     Mode = L12ExperienceMetrics.Enabled ? ExperienceMode.Spectator : ExperienceMode.None,
+                    ShareSpectatorEncoding = id != requestSessionId,
                 };
             }
         }

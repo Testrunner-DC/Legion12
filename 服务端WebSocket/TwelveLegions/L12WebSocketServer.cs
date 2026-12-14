@@ -5248,6 +5248,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         L12SyntheticTransportSample? transportDiagnostic = null, Guid diagnosticSessionId = default)
     {
         var serializedByPayload = new Dictionary<object, byte[]>(ReferenceEqualityComparer.Instance);
+        Dictionary<byte[], L12SpectatorEncoding>? sharedFrames = null;
         var diagnosticAssigned = false;
         foreach (var message in messages)
         {
@@ -5279,9 +5280,16 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 }
                 serializedByPayload[message.Payload] = bytes;
             }
+            L12SpectatorEncoding? shared = null;
+            if (message.ShareSpectatorEncoding && message.IsGameState && message.PreparedWire is not null)
+            {
+                sharedFrames ??= new(ReferenceEqualityComparer.Instance);
+                if (!sharedFrames.TryGetValue(bytes, out shared)) sharedFrames.Add(bytes, shared = new(bytes));
+            }
             var queued = new L12QueuedPayload(bytes, message.IsGameState, message.ForceFullGameState,
                 message.IsPresenceSnapshot, message.ForceFullPresence)
             {
+                SpectatorEncoding = shared,
                 Mode = message.Mode,
                 QueuedAt = message.Mode == ExperienceMode.None ? 0 : Stopwatch.GetTimestamp(),
             };
