@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { writeFileSync } from 'node:fs'
+import { measureBattleFrames } from './measure-battle-frames.mjs'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import path from 'node:path'
@@ -20,7 +22,7 @@ const read = async () => (await lines.next()).value
 const { endpoint, tokens } = JSON.parse(await read())
 assert.match(endpoint, /^ws:\/\/127\.0\.0\.1:\d+\/ws$/)
 const { chromium } = createRequire(import.meta.url)(process.env.L12_PLAYWRIGHT || 'playwright')
-const entry = `import { createApp, h } from 'vue'
+const entry = `import { createApp, h, shallowRef } from 'vue'
 import '/src/style.css'
 import '/src/l12/motion.css'
 import '/src/l12/site/uiSystem.css'
@@ -29,7 +31,21 @@ import { deploymentStorageKey } from '/src/l12/deploymentBase'
 import { probeBusy } from '/src/l12/perf/clientPerf'
 import Board from '/src/l12/game/GameBoard.vue'
 const state = net.l12State
-createApp({ render: () => state.game ? h(Board, { game: state.game }) : null }).mount('#app')
+const liveApp = createApp({ render: () => state.game ? h(Board, { game: state.game }) : null })
+liveApp.mount('#app')
+window.logVisits = 0
+window.replayLab = () => {
+  const snapshot = JSON.parse(JSON.stringify(state.game))
+  const model = shallowRef()
+  let busy = false
+  liveApp.unmount()
+  const lab = createApp({ render: () => model.value ? h(Board, {
+    game: model.value, key: model.value.matchId, readOnly: true, replayPlaybackSpeed: 2,
+    onReplayPresentationChange: value => { busy = value },
+  }) : null })
+  lab.mount('#app')
+  return { show: game => { model.value = game }, snapshot, busy: () => busy, dispose: () => lab.unmount() }
+}
 const now = () => performance.timeOrigin + performance.now()
 let trace
 window.pair = {
@@ -87,6 +103,8 @@ const server = await createServer({ root, configLoader: 'runner', cacheDir, logL
     load(id) { if (id === '/__pair.js') return entry },
     transform(code, id) {
       if (id.endsWith('/src/l12/perf/clientPerf.ts')) return code + '\nexport const probeBusy = () => boardBusy?.()'
+      if (id.endsWith('/src/l12/game/logViewModel.ts'))
+        return inject(code, 'pendingCombatId?: string): LogRow[] {', 'pendingCombatId?: string): LogRow[] { window.logVisits++;')
       if (!id.endsWith('/src/l12/net.ts')) return
       code = inject(code, 'l12State.socket.send(JSON.stringify(payload))', 'if (payload?.type === "gameAction") window.sent?.(); l12State.socket.send(JSON.stringify(payload))')
       code = inject(code, 'notePendingLockEnd(result, received)', 'window.ack?.(result); notePendingLockEnd(result, received)')
@@ -154,6 +172,11 @@ try {
       peerRx: ms(peer.received), peerPublish: ms(peer.published), peerFrame: ms(peer.paint), peerFree: ms(peer.free),
       bothFree: ms(Math.max(own.free, peer.free)) }))
     assert.equal(await read(), 'recorded')
+  }
+  if (process.env.L12_PAIRED_SCENARIOS === '1') {
+    const frames = await measureBattleFrames(pages[0])
+    assert.deepEqual(errors, [])
+    writeFileSync(path.join(process.env.L12_PAIRED_OUT, 'battle-frames.json'), JSON.stringify(frames), { flag: 'wx' })
   }
   assert.deepEqual(errors, [])
 } finally {

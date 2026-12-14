@@ -132,15 +132,6 @@ function line(sequence: number, icon: IconKind, actor: LogLineRow['actor'], part
   return { kind: 'line', sequence, icon, actor, parts, badges, effectText }
 }
 
-function groupedIndexes(events: ActionEvent[], groupId: string) {
-  const indexes: number[] = []
-  events.forEach((event, index) => {
-    if (event.playerLogGroupId === groupId
-      && !(event.playerLibraryReturn != null && LIBRARY_RETURN_EVENT_TYPES.has(event.type))) indexes.push(index)
-  })
-  return indexes
-}
-
 function playerLogMetadataScore(event: ActionEvent) {
   return Number(Boolean(event.playerLogGroupId))
     + Number(Boolean(event.playerLogTiming))
@@ -329,6 +320,10 @@ function coalesceDuplicateEvents(events: ActionEvent[]): ActionEvent | null {
 }
 
 function orderedUniqueEvents(events: ActionEvent[]) {
+  // A live ordered window already has one authority per sequence. Reconnect
+  // copies, ties and unordered archives still take the conservative merge.
+  if (events.every((event, i) => Number.isSafeInteger(event.sequence)
+    && (i === 0 || event.sequence > events[i - 1]!.sequence))) return events
   const bySequence = new Map<number, ActionEvent[]>()
   for (const event of [...events].sort((left, right) => left.sequence - right.sequence)) {
     const copies = bySequence.get(event.sequence) ?? []
@@ -1181,10 +1176,18 @@ export function projectLog(events: ActionEvent[], you: number, names: string[], 
       && (next.causeSequence == null || next.causeSequence === event.sequence))
   })
   const returnGroups = new Map<string, number[]>()
+  const actionGroups = new Map<string, number[]>()
+  function append(map: Map<string, number[]>, key: string, index: number) {
+    const group = map.get(key)
+    if (group) group.push(index)
+    else map.set(key, [index])
+  }
   const returnKey = libraryReturnOperationKey
   ordered.forEach((event, index) => {
     const key = returnKey(event)
-    if (key) returnGroups.set(key, [...(returnGroups.get(key) ?? []), index])
+    if (key) append(returnGroups, key, index)
+    if (event.playerLogGroupId && !(event.playerLibraryReturn != null && LIBRARY_RETURN_EVENT_TYPES.has(event.type)))
+      append(actionGroups, event.playerLogGroupId, index)
   })
   const combats = new Map<string, ActionEvent[]>()
   for (const event of ordered) {
@@ -1232,7 +1235,7 @@ export function projectLog(events: ActionEvent[], you: number, names: string[], 
     if (event.type === 'turn-start') {
       rows.push({ kind: 'turn', sequence: event.sequence, round: numberAfter(event.text, /第\s*(\d+)\s*回合/, 0), side: side(event.playerIndex, you, neutralView) ?? (neutralView ? '上方' : '对方') })
       if (event.playerLogGroupId) {
-        const indexes = groupedIndexes(ordered, event.playerLogGroupId)
+        const indexes = (actionGroups.get(event.playerLogGroupId) ?? [])
         // 与回合分隔同组的“回合开始”宣告必须自己成行：整组投影会把它吞进分隔行，
         // 表现为第 3 回合之后每个回合都看不到“回合开始”。
         const declarationIndexes = indexes.filter(item => LOG_DECLARATION_TYPES.has(ordered[item].type))
@@ -1262,7 +1265,7 @@ export function projectLog(events: ActionEvent[], you: number, names: string[], 
     if (event.playerLogGroupId) {
       // 独立成行的局面/效果事件不参与分组：否则它们会被并进上一条操作，
       // 表现为“回合开始时有时无”“效果结果与打出混成一句”。
-      const indexes = groupedIndexes(ordered, event.playerLogGroupId)
+      const indexes = (actionGroups.get(event.playerLogGroupId) ?? [])
         .filter(item => !LOG_DECLARATION_TYPES.has(ordered[item].type))
       if (!indexes.length) { consumed.add(index); continue }
       if (indexes[0] !== index) continue

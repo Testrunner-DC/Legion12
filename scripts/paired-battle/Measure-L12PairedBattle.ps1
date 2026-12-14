@@ -3,7 +3,8 @@
 param(
     [Parameter(Mandatory)][string]$CacheRoot,
     [Parameter(Mandatory)][string]$WorkRoot,
-    [Parameter(Mandatory)][string]$EvidenceRoot
+    [Parameter(Mandatory)][string]$EvidenceRoot,
+    [switch]$IncludeLongFrames
 )
 
 $ErrorActionPreference = 'Stop'
@@ -16,6 +17,7 @@ $out = Assert-L12GeneratedPath $EvidenceRoot
 . "$repo/scripts/lib/l12-test-storage.ps1"
 
 $env:L12_LISTEN_HOST = '127.0.0.1'
+$env:L12_PAIRED_SCENARIOS = if ($IncludeLongFrames) { '1' } else { '0' }
 $env:L12_PAIRED_FRONT = Join-Path $repo 'opcgpro-vue'
 $env:L12_WORK_CACHE = $work
 $env:L12_ARTIFACT_ROOT = $out

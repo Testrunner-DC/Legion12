@@ -89,6 +89,13 @@ const props = withDefaults(defineProps<{
   gmPanelOpen?: boolean
 }>(), { readOnly: false, revealBothHands: false, refereeLiveView: false, spectatorLiveView: false, replayFocusCard: null, replayPlaybackSpeed: null, gmPlacement: null, gmPanelOpen: false })
 const emit = defineEmits<{ gmPlacementResolved: []; settings: []; replayPresentationChange: [busy: boolean]; presentationChange: [busy: boolean] }>()
+// A presentation or pointer update must not invalidate the entire combat log.
+// Preserve both player order and the original public names across revisions.
+const logPlayerNames = computed<string[]>((previous) => {
+  const players = props.game.players
+  return previous && previous.length === players.length && players.every((player, i) => previous[i] === player.name)
+    ? previous : players.map(player => player.name)
+})
 const logFirstPlayer = computed(() => props.replayPlaybackSpeed == null ? props.game.firstPlayer : props.replayFirstPlayer)
 const pendingCombatId = computed(() => props.game.phase === 'Defense' ? props.game.pendingDefense?.combatId : undefined)
 const neutralLogView = computed(() => props.spectatorLiveView || props.refereeLiveView
@@ -2077,9 +2084,9 @@ function statusTexts(card: Card) {
             <PlayerTurnClock class="mobile-rail-clock my-player-clock" :player-index="viewMe.playerIndex" side="my"
               :active="game.activePlayer === viewMe.playerIndex" :phase="game.phase" :ranked-clock="l12State.rankedClock" />
           </section></BattleDockPortal>
-          <BattleStackBar v-if="!mobileLandscapeViewport" :stack="game.effectStack ?? []" :names="game.players.map(player => player.name)" :you="game.you" />
+          <BattleStackBar v-if="!mobileLandscapeViewport" :stack="game.effectStack ?? []" :names="logPlayerNames" :you="game.you" />
           <section ref="recordPanel" class="grand-panel log-panel record-log"><h3>对局记录</h3>
-            <BattleEventLog :first-player="logFirstPlayer" :pending-combat-id="pendingCombatId" :events="game.recentEvents ?? []" :you="game.you" :names="game.players.map(player => player.name)" :neutral-view="neutralLogView" @focus="focusCard = $event" />
+            <BattleEventLog :first-player="logFirstPlayer" :pending-combat-id="pendingCombatId" :events="game.recentEvents ?? []" :you="game.you" :names="logPlayerNames" :neutral-view="neutralLogView" @focus="focusCard = $event" />
           </section>
           <BattleDockPortal lane="primary"><OperationDeadlineNotice v-if="!combat && !readOnly" :ranked-clock="l12State.rankedClock" :player-index="viewMe.playerIndex" :phase="game.phase" /><section v-if="!combat && !readOnly" class="grand-panel action-panel" :class="{ 'mobile-context-actions': mobileLandscapeViewport }"><h3>操作</h3><GameActions :game="game" :me="me" :mode="mode" :selected-id="selectedId"
             :mulligan-count="mulliganIds.length" :defense-ids="defenseIds" :defense-target-type="defenseTargetType"
@@ -2089,7 +2096,7 @@ function statusTexts(card: Card) {
       <Teleport :to="landscapeTeleportTarget()">
         <section v-if="mobileLandscapeViewport && mobileRecordOpen" class="mobile-record-overlay mobile-safe-overlay" role="dialog" aria-modal="true" aria-label="对局记录">
           <header><h2>对局记录</h2><div class="mobile-record-actions"><button type="button" @click="mobileRecordOpen = false; mobileRecordMinimized = true">最小化</button><button type="button" @click="mobileRecordOpen = false; mobileRecordMinimized = false">关闭</button></div></header>
-          <BattleEventLog :first-player="logFirstPlayer" :pending-combat-id="pendingCombatId" :events="game.recentEvents ?? []" :you="game.you" :names="game.players.map(player => player.name)" :neutral-view="neutralLogView" @focus="focusCard = $event" />
+          <BattleEventLog :first-player="logFirstPlayer" :pending-combat-id="pendingCombatId" :events="game.recentEvents ?? []" :you="game.you" :names="logPlayerNames" :neutral-view="neutralLogView" @focus="focusCard = $event" />
         </section>
       </Teleport>
       <BattleDockPortal lane="context"><button v-if="mobileLandscapeViewport && mobileRecordMinimized" class="mobile-record-restore" type="button" @click="mobileRecordOpen = true; mobileRecordMinimized = false">恢复对局记录</button></BattleDockPortal>

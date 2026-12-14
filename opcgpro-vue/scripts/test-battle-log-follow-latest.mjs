@@ -95,6 +95,20 @@ async function fixture({ events = history(), observer = true, neutral = false } 
 const results = []
 async function check(name, run) { await run(); results.push(name); console.log(`PASS ${name}`) }
 
+await check('long action chains are indexed once and unordered duplicate histories remain equivalent', async () => {
+  let reads = 0
+  const rows = Array.from({ length: 720 }, (_, i) => ({
+    ...event(i + 1), type: i % 3 ? 'effect-result' : 'play',
+    cards: [{ cardId: 'synthetic', instanceId: 'u' + (i - i % 3), name: '合成军团', cardType: 'legion' }],
+    get playerLogGroupId() { reads++; return 'play:' + Math.floor(i / 3) },
+  }))
+  const project = input => logViewModel.projectLog(input, 0, ['甲', '乙'])
+  const ordered = project(rows)
+  assert.ok(ordered.length >= 240)
+  assert.ok(reads < rows.length * 30, 'each group must not scan the entire event list')
+  assert.deepEqual(project([...rows].reverse()), ordered)
+  assert.deepEqual(project([...rows, rows[17]]), ordered)
+})
 await check('mount and ordinary append follow actual compiled projection', async () => {
   const f = await fixture(); assert(f.atBottom()); assert.equal(f.state.followLatest, true)
   f.events.value.push(event(13)); await flush(); assert(f.atBottom()); f.app.unmount()

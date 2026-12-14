@@ -1,0 +1,75 @@
+// Run only in the paired loopback host. Start from a projected synthetic seat,
+// then drive a read-only board. These event histories are rendering workloads,
+// never authoritative combat outcomes or measurements of the remote service.
+export async function measureBattleFrames(page) {
+  return page.evaluate(async () => {
+    const { show, snapshot, dispose, busy } = window.replayLab()
+    const frame = () => new Promise(resolve => requestAnimationFrame(() => resolve(performance.now())))
+    const rounded = value => Math.round(value * 100) / 100
+    const card = { instanceId: 'scenario', cardId: 'synthetic', name: '合成军团', cardType: 'legion', troops: 4000 }
+    const action = (sequence, type, fields = {}) => ({
+      sequence, type, text: type === 'draw' ? '摸1张' : '合成效果', cards: [card], playerIndex: 0, ...fields,
+    })
+    function batch(kind, start) {
+      if (kind === 'combat') {
+        const combat = (offset, eventKind, outcomeCode) => action(start + offset, eventKind, {
+          playerIndex: offset === 0 ? 0 : 1,
+          playerCombat: { combatId: 'attack-' + start, eventKind, outcomeCode, attackerTroops: 4000 },
+        })
+        return [combat(0, 'attack', 'declared'), combat(1, 'defense', 'unblocked')]
+      }
+      const group = { playerLogGroupId: 'play:' + start, playerLogTiming: 'enter' }
+      return [action(start, 'play', group),
+        ...[1, 2, 3].map(i => action(start + i, 'effect-result',
+          { ...group, causeSequence: start, effectText: '摸' + i + '张' }))]
+    }
+    const results = []
+    try {
+      for (const [kind, count] of [['combat', 80], ['chain', 80], ['long', 400]]) {
+        const events = []
+        for (let i = 0; i < count; i++)
+          events.push(...batch(kind, events.length + 1))
+        const base = { ...snapshot, matchId: 'lab-' + kind, phase: 'Main', pendingPrompt: null, pendingDefense: null,
+          effectStack: [], revision: 1, recentEvents: events }
+        await frame()
+        const start = performance.now()
+        show(base)
+        const mounted = await frame()
+        await frame()
+        const readLog = () => [...document.querySelectorAll('.battle-event-log [data-event-sequence]')]
+          .map(row => row.getAttribute('data-event-sequence') + ':' + row.textContent).join('|')
+        const text = readLog()
+        if (!text || document.hidden) throw Error('Unobservable board')
+        const rowCount = document.querySelectorAll('.battle-event-log [data-event-sequence]').length
+        const measured = []
+        const samples = window.logVisits
+        let last = await frame()
+        for (let i = 0; i < 12; i++) {
+          // Re-publish the same event window on otherwise changing board snapshots.
+          const begin = performance.now()
+          show({ ...base, players: base.players.map(player => ({ ...player })), revision: i + 2 })
+          const at = await frame()
+          measured.push({ work: rounded(at - begin), gap: rounded(at - last) })
+          last = at
+        }
+        if (text !== readLog() || document.hidden) throw Error('Unchanged events altered the log')
+        const repeats = window.logVisits - samples
+        const extra = batch(kind, events.length + 1)
+        const updateAt = await frame()
+        show({ ...base, revision: 14, recentEvents: events.concat(extra) })
+        const updated = await frame()
+        if (text === readLog()) throw Error('New events never reached log')
+        const deadline = updated + 8000
+        let end = await frame()
+        while (busy() && end < deadline) end = await frame()
+        if (busy() || document.hidden) throw Error('Presentation did not finish')
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(readLog()))
+        results.push({ kind, events: events.length, rows: rowCount, repeats, initialMs: rounded(mounted - start),
+          updateMs: rounded(updated - updateAt), settledMs: rounded(end - updateAt),
+          gapsMs: measured.map(sample => sample.gap), above50ms: measured.filter(sample => sample.gap > 50).length,
+          logHash: Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('') })
+      }
+    } finally { dispose() }
+    return results
+  })
+}
