@@ -235,8 +235,8 @@ public sealed partial class MatchRecorder
         };
     }
 
-    // Never queue behind a speculative compression. A burst of room endings can retain
-    // at most four extra full snapshots here. Further rooms use the durable fallback.
+    // Bound in-flight preparation through commit. Checkpoint rooms wait outside
+    // the writer; ordinary events never consume a preparation slot.
     private readonly SemaphoreSlim _checkpointPreparationSlots = new(4, 4);
 
     private async ValueTask<CheckpointPreparationSlot> ReserveCheckpointPreparationAsync()
@@ -341,8 +341,8 @@ public sealed partial class MatchRecorder
                     throw new InvalidOperationException("无活动平局仅适用于好友和休闲对局");
             }
             var transactionStartedAt = L12PerformanceMetrics.Start();
-            var identityReplacements = await ReadIdentityReplacementsAsync(
-                connection, transaction, engine.State);
+            var (identityReplacements, durableSignal, lastCheckpointSequence, previous) =
+                await ReadAppendContextAsync(connection, transaction, engine.State, sequence, journalV2 && !lightweightRejection);
             if (identityReplacements.Count > 0)
             {
                 // Never save a precompressed candidate containing a newly scrubbed identity.
@@ -353,51 +353,39 @@ public sealed partial class MatchRecorder
             }
             if (journalV2) ValidateJournalV2CommandStateJson(stateJson);
 
-            var duplicate = connection.CreateCommand();
-            duplicate.Transaction = transaction;
-            duplicate.CommandText = """
-                SELECT player_index,accepted,revision,state_hash,request_id
-                FROM match_events WHERE match_id=$match AND sequence=$sequence;
-                """;
-            duplicate.Parameters.AddWithValue("$match", engine.State.MatchId);
-            duplicate.Parameters.AddWithValue("$sequence", sequence);
-            await using (var reader = await duplicate.ExecuteReaderAsync())
+            if (previous is not null)
             {
-                if (await reader.ReadAsync())
+                var same = previous.PlayerIndex == playerIndex
+                    && previous.Accepted == result.Accepted
+                    && previous.Revision == engine.State.Revision
+                    && string.Equals(previous.Hash, stateHash, StringComparison.Ordinal)
+                    && string.Equals(previous.RequestId, requestId, StringComparison.Ordinal);
+                if (!same)
+                    throw new InvalidOperationException("同一对局命令序号的重复写入与已记录状态冲突");
+                await PersistDisasterObservationsAsync(connection, transaction, engine, sequence,
+                    result.Accepted, disasterOrigin, duplicate: true);
+                if (rankedSettlement is not null)
+                    await VerifyRankedCompletionAsync(connection, transaction, rankedSettlement, stateHash);
+                if (responsePreference is not null)
+                    await InsertOrVerifyResponsePreferenceOutboxAsync(connection, transaction, responsePreference);
+                if (inactivityCommit is not null)
                 {
-                    var same = reader.GetInt32(0) == playerIndex
-                        && (reader.GetInt32(1) == 1) == result.Accepted
-                        && reader.GetInt64(2) == engine.State.Revision
-                        && string.Equals(reader.GetString(3), stateHash, StringComparison.Ordinal)
-                        && string.Equals(reader.IsDBNull(4) ? null : reader.GetString(4), requestId,
-                            StringComparison.Ordinal);
-                    if (!same)
-                        throw new InvalidOperationException("同一对局命令序号的重复写入与已记录状态冲突");
-                    await PersistDisasterObservationsAsync(connection, transaction, engine, sequence,
-                        result.Accepted, disasterOrigin, duplicate: true);
-                    if (rankedSettlement is not null)
-                        await VerifyRankedCompletionAsync(connection, transaction, rankedSettlement, stateHash);
-                    if (responsePreference is not null)
-                        await InsertOrVerifyResponsePreferenceOutboxAsync(connection, transaction, responsePreference);
-                    if (inactivityCommit is not null)
-                    {
-                        await CompleteMatchInTransactionAsync(connection, transaction, engine, stateHash);
-                        budget!.Token.ThrowIfCancellationRequested();
-                        inactivityCommit.Attempted = true;
-                    }
-                    await transaction.CommitAsync();
-                    if (inactivityCommit is not null)
-                    {
-                        inactivityCommit.Committed = true;
-                        _factLocationBaselines.TryRemove(engine.State.MatchId, out _);
-                        InvalidateAnalyticsCache();
-                        engine.MarkEventsPersisted(engine.State.EventSequence);
-                        engine.MarkCardFactsPersisted(engine.CardFactSignalSequence);
-                    }
-                    engine.ClearDisasterSetupObservations();
-                    engine.DiscardRecordedCommandTiming();
-                    return true;
+                    await CompleteMatchInTransactionAsync(connection, transaction, engine, stateHash);
+                    budget!.Token.ThrowIfCancellationRequested();
+                    inactivityCommit.Attempted = true;
                 }
+                await transaction.CommitAsync();
+                if (inactivityCommit is not null)
+                {
+                    inactivityCommit.Committed = true;
+                    _factLocationBaselines.TryRemove(engine.State.MatchId, out _);
+                    InvalidateAnalyticsCache();
+                    engine.MarkEventsPersisted(engine.State.EventSequence);
+                    engine.MarkCardFactsPersisted(engine.CardFactSignalSequence);
+                }
+                engine.ClearDisasterSetupObservations();
+                engine.DiscardRecordedCommandTiming();
+                return true;
             }
 
             var authorityConclusion = playerIndex == -1 && result.Accepted
@@ -411,15 +399,6 @@ public sealed partial class MatchRecorder
 
             if (journalV2 && !lightweightRejection)
             {
-                var checkpointBoundary = connection.CreateCommand();
-                checkpointBoundary.Transaction = transaction;
-                checkpointBoundary.CommandText = """
-                    SELECT COALESCE(MAX(sequence),0) FROM match_state_checkpoints
-                    WHERE match_id=$match;
-                    """;
-                checkpointBoundary.Parameters.AddWithValue("$match", engine.State.MatchId);
-                var lastCheckpointSequence = Convert.ToInt64(
-                    await checkpointBoundary.ExecuteScalarAsync());
                 writeCheckpoint = engine.State.Phase == L12Phase.GameOver
                                   || sequence - lastCheckpointSequence >= CheckpointInterval;
                 if (writeCheckpoint)
@@ -441,13 +420,7 @@ public sealed partial class MatchRecorder
             long lastSignalSequence;
             if (journalV2)
             {
-                var context = connection.CreateCommand();
-                context.Transaction = transaction;
-                context.CommandText = "SELECT last_fact_signal_sequence FROM matches WHERE match_id=$match;";
-                context.Parameters.AddWithValue("$match", engine.State.MatchId);
-                var value = await context.ExecuteScalarAsync();
-                if (value is null) throw new KeyNotFoundException("找不到待追加的正式对局记录");
-                lastSignalSequence = Convert.ToInt64(value);
+                lastSignalSequence = durableSignal;
                 if (!_factLocationBaselines.TryGetValue(engine.State.MatchId, out previousLocations))
                     throw new InvalidOperationException("追加日志缺少内存事实基线，必须先完成权威恢复");
             }
@@ -642,17 +615,35 @@ public sealed partial class MatchRecorder
         }
     }
 
-    private static async Task<IReadOnlyList<(string Value, string Replacement)>>
-        ReadIdentityReplacementsAsync(SqliteConnection connection, SqliteTransaction transaction,
-            L12GameState state)
+    private sealed record ExistingAppend(int PlayerIndex, bool Accepted, long Revision, string Hash, string? RequestId);
+
+    // Read all preconditions from the same transaction. No cached watermark or
+    // room-local identity can override a deletion or a previously committed retry.
+    private static async ValueTask<(IReadOnlyList<(string Value, string Replacement)> Replacements,
+        long Signal, long Checkpoint, ExistingAppend? Previous)> ReadAppendContextAsync(
+        SqliteConnection connection, SqliteTransaction transaction, L12GameState state, long sequence, bool checkpoint)
     {
-        var command = connection.CreateCommand();
+        using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "SELECT player_0,player_1,identity_scrubbed FROM matches WHERE match_id=$match;";
+        command.CommandText = """
+            SELECT m.player_0, m.player_1, m.identity_scrubbed, m.last_fact_signal_sequence,
+                   CASE WHEN $check THEN COALESCE(
+                       (SELECT MAX(sequence) FROM match_state_checkpoints WHERE match_id=$match),0) ELSE 0 END,
+                   e.sequence, e.player_index, e.accepted, e.revision, e.state_hash, e.request_id
+            FROM matches AS m
+            LEFT JOIN match_events AS e ON e.match_id=m.match_id AND e.sequence=$sequence
+            WHERE m.match_id=$match;
+            """;
         command.Parameters.AddWithValue("$match", state.MatchId);
+        command.Parameters.AddWithValue("$sequence", sequence);
+        command.Parameters.AddWithValue("$check", checkpoint);
         await using var reader = await command.ExecuteReaderAsync();
         if (!await reader.ReadAsync()) throw new KeyNotFoundException("找不到待追加的正式对局记录");
-        if (reader.GetInt32(2) != 1) return [];
+        var signal = reader.GetInt64(3);
+        var boundary = reader.GetInt64(4);
+        var previous = reader.IsDBNull(5) ? null : new ExistingAppend(reader.GetInt32(6), reader.GetInt32(7) == 1,
+            reader.GetInt64(8), reader.GetString(9), reader.IsDBNull(10) ? null : reader.GetString(10));
+        if (reader.GetInt32(2) != 1) return ([], signal, boundary, previous);
 
         var replacements = new List<(string Value, string Replacement)>();
         for (var playerIndex = 0; playerIndex < state.Players.Length; playerIndex++)
@@ -663,7 +654,7 @@ public sealed partial class MatchRecorder
                 && !string.Equals(inMemoryName, persistedName, StringComparison.Ordinal))
                 replacements.Add((inMemoryName, persistedName));
         }
-        return replacements;
+        return (replacements, signal, boundary, previous);
     }
 
     private static string ApplyIdentityReplacements(string json,
