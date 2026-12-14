@@ -982,6 +982,17 @@ public sealed class MatchAnalyticsTests
         Assert.True(detail.TurnDistribution.Count <= 200);
         Assert.True(detail.Matchups.Count <= 200);
         Assert.True(detail.RecentMatches.Count <= 20);
+        // Both seats carry the card. A match counts once per bucket and there is no
+        // non-including control. Resolve same-day ties by the stored text ID.
+        var master = Assert.Single(detail.Breakdowns, x => x.Dimension == "master" && x.Value == "MASTER-000");
+        Assert.Equal(400, master.SampleSize);
+        Assert.Equal(200, master.IncludedMatches);
+        Assert.Equal(200, master.Wins);
+        var comparison = Assert.IsType<L12AnalyticsStratifiedComparison>(detail.Summary.Comparison);
+        Assert.Equal(0, comparison.ComparisonSamples);
+        Assert.Equal(100_000, comparison.ExcludedIncludedSamples);
+        Assert.Equal(Enumerable.Range(0, 20).Select(i => $"perf-{9995 - i * 7}"),
+            detail.RecentMatches.Select(item => item.MatchId));
     }
 
     [Fact]

@@ -799,8 +799,17 @@ public sealed partial class MatchRecorder
             NotStartedSamples: row.NotStartedSamples);
     }
 
-    // One statement for all six dimensions: the scoped rows are materialized once in "base" and
-    // projected six ways, instead of running the same eligible/inclusions join per dimension.
+    // Materialize the seat join once. Aggregate each narrow projection before UNION ALL
+    // so only buckets, not six copies of the full population, reach the window sort.
+    // Both arguments are fixed SQL fragments below, never request values.
+    private static string BreakdownGroup(string dimension, string key) => $"""
+        SELECT '{dimension}' AS dimension,{key} AS value,COUNT(*) AS population,
+               COUNT(card_id) AS included,
+               COUNT(DISTINCT CASE WHEN card_id IS NOT NULL THEN match_id END) AS included_matches,
+               SUM(CASE WHEN card_id IS NOT NULL AND winner=player_index THEN 1 ELSE 0 END) AS wins
+        FROM base GROUP BY {key} HAVING COUNT(card_id) >= $minimum
+        """;
+
     private static async Task<IReadOnlyList<L12CardAnalyticsBreakdown>> ReadBreakdownsAsync(
         SqliteConnection connection, L12CardAnalyticsQuery query, string cardId)
     {
@@ -812,7 +821,7 @@ public sealed partial class MatchRecorder
         var command = connection.CreateCommand();
         command.CommandText = $"""
             {cte},
-            base AS (
+            base AS MATERIALIZED (
                 SELECT e.match_id AS match_id, e.player_index AS player_index, e.winner AS winner,
                        i.card_id AS card_id, e.master_id AS master_id,
                        e.opponent_master_id AS opponent_master_id, e.rules_version AS rules_version,
@@ -822,23 +831,13 @@ public sealed partial class MatchRecorder
                 LEFT JOIN inclusions i ON i.match_id=e.match_id AND i.player_index=e.player_index
                                        AND i.card_id=$card
             ),
-            buckets AS (
-                SELECT 'master' AS dimension, COALESCE(master_id,'unknown') AS value, base.* FROM base
-                UNION ALL SELECT 'opponent-master', COALESCE(opponent_master_id,'unknown'), base.* FROM base
-                UNION ALL SELECT 'initiative', initiative, base.* FROM base
-                UNION ALL SELECT 'rules-version', COALESCE(rules_version,'legacy'), base.* FROM base
-                UNION ALL SELECT 'effect-version', effect_version, base.* FROM base
-                UNION ALL SELECT 'season', COALESCE(season_id,'unassigned'), base.* FROM base
-            ),
             grouped AS (
-                SELECT dimension, value,
-                       COUNT(*) AS population,
-                       SUM(CASE WHEN card_id IS NOT NULL THEN 1 ELSE 0 END) AS included,
-                       COUNT(DISTINCT CASE WHEN card_id IS NOT NULL THEN match_id END) AS included_matches,
-                       SUM(CASE WHEN card_id IS NOT NULL AND winner=player_index THEN 1 ELSE 0 END) AS wins
-                FROM buckets
-                GROUP BY dimension, value
-                HAVING SUM(CASE WHEN card_id IS NOT NULL THEN 1 ELSE 0 END) >= $minimum
+                {BreakdownGroup("master", "COALESCE(master_id,'unknown')")}
+                UNION ALL {BreakdownGroup("opponent-master", "COALESCE(opponent_master_id,'unknown')")}
+                UNION ALL {BreakdownGroup("initiative", "initiative")}
+                UNION ALL {BreakdownGroup("rules-version", "COALESCE(rules_version,'legacy')")}
+                UNION ALL {BreakdownGroup("effect-version", "effect_version")}
+                UNION ALL {BreakdownGroup("season", "COALESCE(season_id,'unassigned')")}
             )
             SELECT dimension, value, population, included, included_matches, wins
             FROM (

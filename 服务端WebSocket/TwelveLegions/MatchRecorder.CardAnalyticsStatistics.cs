@@ -32,11 +32,10 @@ public sealed partial class MatchRecorder
                   ON e.match_id=i.match_id AND e.player_index=i.player_index
                 WHERE i.card_id IN ({cardFilter})
             ), contributions AS (
-                SELECT card_id,player_cluster,MAX(known_player) AS known_player,COUNT(*) AS sample_count
-                FROM samples GROUP BY card_id,player_cluster
+                SELECT card_id,player_cluster,COUNT(*) AS sample_count
+                FROM samples WHERE known_player=1 GROUP BY card_id,player_cluster
             ), maxima AS (
-                SELECT card_id,MAX(CASE WHEN known_player=1 THEN sample_count ELSE 0 END)
-                    AS maximum_contribution
+                SELECT card_id,MAX(sample_count) AS maximum_contribution
                 FROM contributions GROUP BY card_id
             )
             SELECT s.card_id,COUNT(*),COUNT(DISTINCT s.match_id),
@@ -44,7 +43,7 @@ public sealed partial class MatchRecorder
                    SUM(s.known_player),SUM(CASE WHEN s.known_player=0 THEN 1 ELSE 0 END),
                    COALESCE(m.maximum_contribution,0)
             FROM samples s
-            JOIN maxima m ON m.card_id=s.card_id
+            LEFT JOIN maxima m ON m.card_id=s.card_id
             GROUP BY s.card_id;
             """;
         AddParameters(command, parameters);
@@ -81,25 +80,22 @@ public sealed partial class MatchRecorder
                   ON e.match_id=i.match_id AND e.player_index=i.player_index
                 WHERE i.card_id IN ({cardFilter})
                 GROUP BY i.card_id,e.master_id,e.opponent_master_id,initiative,e.effect_version,reliable
+            ), population AS (
+                -- The inclusion index is unique per card and seat. Subtract included
+                -- counts once per stratum instead of rejoining all seats for each card.
+                SELECT master_id,opponent_master_id,effect_version,
+                       CASE WHEN first_player=player_index THEN 'first' ELSE 'second' END AS initiative,
+                       COUNT(*) AS samples,SUM(winner=player_index) AS wins
+                FROM temp.l12_analytics_eligible
+                WHERE first_player IN (0,1)
+                GROUP BY master_id,opponent_master_id,effect_version,initiative
             ), strata AS (
-                SELECT s.card_id,s.master_id,s.opponent_master_id,s.initiative,s.effect_version,s.reliable,
-                       s.included_samples,s.included_wins,
-                       SUM(CASE WHEN not_including.card_id IS NULL AND e.match_id IS NOT NULL THEN 1 ELSE 0 END) AS comparison_samples,
-                       SUM(CASE WHEN not_including.card_id IS NULL AND e.match_id IS NOT NULL
-                                     AND e.winner=e.player_index THEN 1 ELSE 0 END)
-                           AS comparison_wins
+                SELECT s.*,p.samples-s.included_samples AS comparison_samples,
+                       p.wins-s.included_wins AS comparison_wins
                 FROM included_strata s
-                LEFT JOIN temp.l12_analytics_eligible e
-                  ON s.reliable=1
-                 AND e.master_id=s.master_id AND e.opponent_master_id=s.opponent_master_id
-                 AND e.effect_version=s.effect_version
-                 AND CASE WHEN e.first_player=e.player_index THEN 'first'
-                          WHEN e.first_player IN (0,1) THEN 'second' ELSE NULL END=s.initiative
-                LEFT JOIN temp.l12_analytics_inclusions not_including
-                  ON not_including.match_id=e.match_id AND not_including.player_index=e.player_index
-                 AND not_including.card_id=s.card_id
-                GROUP BY s.card_id,s.master_id,s.opponent_master_id,s.initiative,s.effect_version,
-                         s.reliable,s.included_samples,s.included_wins
+                LEFT JOIN population p ON s.reliable=1
+                  AND p.master_id=s.master_id AND p.opponent_master_id=s.opponent_master_id
+                  AND p.effect_version=s.effect_version AND p.initiative=s.initiative
             )
             SELECT card_id,
                    SUM(CASE WHEN reliable=1 AND comparison_samples>0 THEN included_samples ELSE 0 END),

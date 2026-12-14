@@ -166,10 +166,15 @@ public sealed partial class MatchRecorder
         command.CommandText = $"""
             SELECT {(excluded.Length == 0 ? "m.match_id" : OutcomeFields)}
             FROM matches m {(excluded.Length == 0 ? "" : OutcomeJoin)}
-            WHERE m.match_id IN (
-                SELECT e.match_id FROM ({eligible}) e
+            -- Walk ix_matches_admin_started newest first. Stop only after the reader
+            -- has accepted 20 outcomes. Keep the seat and its deck in the same EXISTS.
+            WHERE m.mode_id='ranked'
+              {(query.FromUtc is null ? "" : "AND m.started_utc >= $from")}
+              {(query.ToUtc is null ? "" : "AND m.started_utc < $to")}
+              AND EXISTS (
+                SELECT 1 FROM ({eligible}) e
                 JOIN match_deck_cards d ON d.match_id=e.match_id AND d.player_index=e.player_index
-                WHERE d.card_id=$card)
+                WHERE e.match_id=m.match_id AND d.card_id=$card)
             ORDER BY m.started_utc DESC,m.match_id DESC;
             """;
         AddParameters(command, parameters);
