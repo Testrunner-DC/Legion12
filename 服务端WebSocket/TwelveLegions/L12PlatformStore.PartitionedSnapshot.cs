@@ -312,11 +312,23 @@ public sealed partial class L12PlatformStore
         if (snapshot.Length <= 64 || !ValidMember(cold)
             || !CryptographicOperations.FixedTimeEquals(snapshot.AsSpan(32, 32), cold.AsSpan(0, 32)))
             throw new InvalidDataException("历史回滚缓存校验失败");
-        // Join the two gzip members only on a failed transaction, never on success.
-        var buffer = new MemoryStream(checked(snapshot.Length - 64 + cold.Length - 32));
-        buffer.Write(snapshot.AsSpan(64));
-        buffer.Write(cold.AsSpan(32));
-        buffer.Position = 0;
-        return buffer;
+        // Present both verified gzip members as one stream. Each segment holds
+        // its own generation alive, without copying all historical bytes on rollback.
+        var first = new RollbackSegment(snapshot.AsMemory(64));
+        var last = first.Append(cold.AsMemory(32));
+        var bytes = new ReadOnlySequence<byte>(first, 0, last, last.Memory.Length);
+        return System.IO.Pipelines.PipeReader.Create(bytes).AsStream();
+    }
+
+    private sealed class RollbackSegment : ReadOnlySequenceSegment<byte>
+    {
+        internal RollbackSegment(ReadOnlyMemory<byte> memory) => Memory = memory;
+
+        internal RollbackSegment Append(ReadOnlyMemory<byte> memory)
+        {
+            var segment = new RollbackSegment(memory) { RunningIndex = RunningIndex + Memory.Length };
+            Next = segment;
+            return segment;
+        }
     }
 }

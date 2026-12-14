@@ -160,6 +160,44 @@ public sealed class PartitionedSnapshotTests
     }
 
     [Fact]
+    public void HistoryDamageAndRehashedReplacementBothFailBeforeReadingAnyRollbackBytes()
+    {
+        using var f = new RankedIdentityFixture();
+        f.CreateAccount("coldproof");
+        SeedHistory(f.Store);
+        Assert.True(f.Store.Login("coldproof", "Password123!").Success);
+        var type = typeof(L12PlatformStore);
+        var key = (byte[])type.GetField("_lastCommittedSnapshot", Instance)!.GetValue(f.Store)!;
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static;
+        var table = type.GetField("RollbackHistory", flags)!.GetValue(null)!;
+        object?[] args = [key, null];
+        Assert.True((bool)table.GetType().GetMethod("TryGetValue")!.Invoke(table, args)!);
+        var cold = (byte[])args[1]!.GetType().GetProperty("Compressed")!.GetValue(args[1])!;
+        var open = type.GetMethod("OpenRollbackMembers", flags)!;
+        var original = cold.ToArray();
+        try
+        {
+            cold[^1] ^= 1;
+            void Reject()
+            {
+                var error = Assert.Throws<TargetInvocationException>(() => open.Invoke(null, [key]));
+                Assert.IsType<InvalidDataException>(error.InnerException);
+            }
+            Reject();
+            SHA256.HashData(cold.AsSpan(32), cold.AsSpan(0, 32));
+            Reject(); // A valid history checksum must also match this exact generation.
+        }
+        finally { original.CopyTo(cold, 0); }
+        using var stream = (Stream)open.Invoke(null, [key])!;
+        // Odd-sized reads cross the segment boundary. Neither member header belongs to the stream.
+        var block = new byte[137];
+        using var actual = new MemoryStream();
+        int read;
+        while ((read = stream.Read(block)) > 0) actual.Write(block, 0, read);
+        Assert.Equal(key[64..].Concat(cold[32..]), actual.ToArray());
+    }
+
+    [Fact]
     public void EqualLengthDifferentContentRequiresFullSaveAndRollbackRebuild()
     {
         using var f = new RankedIdentityFixture();
