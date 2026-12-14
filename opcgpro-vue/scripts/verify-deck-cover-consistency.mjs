@@ -43,7 +43,7 @@ const hashes=()=>Object.fromEntries(tracked.map(p=>[p,crypto.createHash('sha256'
 const report={baseline,fanBaseline,sourceBefore:hashes(),cases:[],failures:[],pageErrors:[],productionWrites:0,scope:'actual shared Cover/BattleHub/Editor with App-equivalent path-keyed RouterView transition; synthetic guest state; not physical mobile or live accounts'};let browser
 try{
  await server.listen();browser=await chromium.launch({channel:'msedge',headless:true})
- const cases=fanBaseline?[['gallery',1440,1100]]:[['gallery',1440,1100],...baseline?[]:[['route',1440,1000]],['hub',1440,1000],['friendly',1440,1000],['room',1440,1000],['hub',390,844],['friendly',390,844],['room',390,844],['hub',844,390],['friendly',844,390],['room',844,390],['narrow',844,390],...baseline?[]:[['editor',1440,1000],['editor',390,844]]]
+ const cases=fanBaseline?[['gallery',1440,1100]]:[['gallery',1440,1100],...baseline?[]:[['route',1440,1000]],['hub',1440,1000],['hub',1366,768],['hub',320,640],['friendly',1440,1000],['room',1440,1000],['hub',390,844],['friendly',390,844],['room',390,844],['hub',844,390],['friendly',844,390],['room',844,390],['narrow',844,390],...baseline?[]:[['editor',1440,1000],['editor',390,844]]]
  for(const [mode,width,height] of cases.filter(c=>!process.argv.includes('--editor-only')||c[0]==='editor')){
   const touch=width<=844&&!['gallery','editor'].includes(mode);const ctx=await browser.newContext({viewport:{width,height},reducedMotion:'reduce',hasTouch:touch});await ctx.routeWebSocket(/.*/,s=>s.close())
   await ctx.route('**/*',r=>{const u=new URL(r.request().url());if(u.hostname!=='127.0.0.1')return r.abort();if(u.pathname.startsWith('/api/'))return r.fulfill({json:u.pathname.includes('effective-policy')?policy:[]});if(u.pathname.startsWith('/card-assets/')){const b=path.resolve('D:/L12-assets/published/current'),f=path.resolve(b,decodeURIComponent(u.pathname.slice(13)));assert.ok(f.startsWith(b+path.sep));return fs.existsSync(f)?r.fulfill({path:f}):r.abort()}return r.continue()})
@@ -101,8 +101,9 @@ try{
    else assert.ok(integration.trigger.top>=integration.header.bottom,'mobile deck cover must stack below status copy')
   }
   if(!baseline&&mode==='hub'){
-   const totals=page.locator('[data-ui-contract="faction-totals-above-public-match"] article');assert.equal(await totals.count(),3,'ranked lobby must retain all three faction totals')
-   assert.deepEqual((await totals.allTextContents()).map(value=>value.replace(/\s/g,'')),['秩序七曜值371,500','混沌七曜值280,500','命运七曜值298,500'])
+   assert.equal((await page.locator('.ranked-profile span').first().textContent()).trim(),'个人七曜值 1,234')
+   const totals=page.locator('[data-ui-contract="season-totals-before-deck"] article');assert.equal(await totals.count(),3,'ranked lobby must retain all three faction totals')
+   assert.deepEqual((await totals.allTextContents()).map(value=>value.replace(/\s/g,'')),['秩序371,500','混沌280,500','命运298,500'])
    for(const name of ['排位规则','改选派系','排位匹配','休闲匹配','开始排位匹配'])assert.equal(await page.getByRole('button',{name,exact:true}).count(),1,'ranked lobby must retain '+name)
   }
   if(!baseline&&mode==='friendly'){

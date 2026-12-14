@@ -3,7 +3,6 @@ import { observeBoardBusy } from '../perf/clientPerf'
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
 import MobileBattleDock from './MobileBattleDock.vue'
 import BattleDockPortal from './BattleDockPortal.vue'
-import BattleOverlayPortal from './BattleOverlayPortal.vue'
 import { provideMobileBattleDock } from './mobileBattleDock'
 provideMobileBattleDock()
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type VNode } from 'vue'
@@ -23,7 +22,6 @@ import { promptSelectedLabel } from './board/promptSelectedLabel'
 import { isDisasterRevealEvent as isDisasterReveal } from './board/disasterEvents'
 import { gameAction, gmAction, l12State, sandboxAction } from '../net'
 import GameActions from './GameActions.vue'
-import DefenseDecisionExplanation from './DefenseDecisionExplanation.vue'
 import BattleEventLog from './BattleEventLog.vue'
 import BattleStackBar from './BattleStackBar.vue'
 import BattleUtilityDock from './BattleUtilityDock.vue'
@@ -33,7 +31,7 @@ import ZoneMovementPresentationLayer from './ZoneMovementPresentationLayer.vue'
 import CardStateTransitionLayer from './CardStateTransitionLayer.vue'
 import TroopsRollLayer from './TroopsRollLayer.vue'
 import AttackConnectionPresentationLayer from './AttackConnectionPresentationLayer.vue'
-import { cardEffectPresentationCards, effectResultPresentationFactContinuation, entryEffectContinuationTransaction, entryPresentationTransactionKey, isCardEffectPresentationEvent } from './visualTransitionProjection'
+import { cardEffectPresentationCards, effectResultPresentationFactContinuation, entryEffectContinuationTransaction, entryPresentationTransactionKey, isCardEffectPresentationEvent, movingZoneFaces } from './visualTransitionProjection'
 import { effectResultPresentationText, factionRuneText, moraleFlipResultText } from './effectResultPresentation'
 import CombatMotionPresentationLayer from './CombatMotionPresentationLayer.vue'
 import TroopsDeltaFloats from './TroopsDeltaFloats.vue'
@@ -44,6 +42,7 @@ import GraveyardOverlay from './GraveyardOverlay.vue'
 import HandArea from './HandArea.vue'
 import { l12AnimationDuration } from '../audioPreferences'
 import MasterOverlay from './MasterOverlay.vue'
+import { paymentDockInstruction, promptDockPrototypeEnabled } from './promptDockAdmission'
 import PhaseTrack from './PhaseTrack.vue'
 import PlayerMat from './PlayerMat.vue'
 import PlayerTurnClock from './PlayerTurnClock.vue'
@@ -114,6 +113,7 @@ const {
     updateInspectorFloatRect()
     // 浮动详情的 transform 在本帧才写入，必须等 Vue 提交后再同步覆盖层。
     void nextTick(() => promptOverlayRef.value?.measurePromptDock())
+    measureRecordDock()
   }),
 })
 const mobileRecordOpen = ref(false)
@@ -184,7 +184,7 @@ const focusDetailCard = computed<BattleDetailCard | null>(() => {
   }
 })
 const inspectorAnchor = ref<HTMLElement | null>(null)
-const inspectorPanel = ref<HTMLElement | null>(null)
+const recordPanel = ref<HTMLElement | null>(null)
 const promptOverlayRef = ref<InstanceType<typeof PromptOverlay> | null>(null)
 const inspectorFloatStyle = ref<Record<string, string>>({})
 watch(() => props.replayFocusCard, card => {
@@ -217,21 +217,6 @@ function closeInlinePromptInfo() {
   void nextTick(() => inlinePromptInfoTrigger.value?.focus())
 }
 const combatDecisionMinimized = ref(false)
-const combatDecisionInfoOpen = ref(false)
-const combatInfoTrigger = ref<HTMLButtonElement | null>(null)
-const combatInfoClose = ref<HTMLButtonElement | null>(null)
-async function toggleCombatDecisionInfo() {
-  combatDecisionInfoOpen.value = !combatDecisionInfoOpen.value
-  await nextTick()
-  const focusTarget = combatDecisionInfoOpen.value ? combatInfoClose.value : combatInfoTrigger.value
-  focusTarget?.focus()
-}
-async function closeCombatDecisionInfo() {
-  if (!combatDecisionInfoOpen.value) return
-  combatDecisionInfoOpen.value = false
-  await nextTick()
-  combatInfoTrigger.value?.focus()
-}
 const inspectionLayerMinimized = computed(() => promptMinimized.value || boardControlMinimized.value || mobileMoralePickerMinimized.value || combatDecisionMinimized.value)
 const graveyardInspectionAllowed = computed(() => !(props.game.prompts?.length ?? 0) || inspectionLayerMinimized.value)
 const phasePlaybackPhase = ref<Phase | null>(null)
@@ -479,6 +464,8 @@ const enemy = computed(() => props.game.players[1 - controlledPlayerIndex.value]
 // The sandbox actor may change for prompts, but the observing player's board orientation never changes.
 const viewMe = computed(() => props.game.players[props.game.you])
 const viewEnemy = computed(() => props.game.players[1 - props.game.you])
+const myMovingFaces = computed(() => movingZoneFaces(viewMe.value, props.game.recentEvents ?? [], presentationVisualOwnerKeys.value))
+const enemyMovingFaces = computed(() => movingZoneFaces(viewEnemy.value, props.game.recentEvents ?? [], presentationVisualOwnerKeys.value))
 // Phones keep one hand lane. Interactive GM sandbox follows the controlled actor;
 // ordinary players and every read-only view keep the observing player's hand there.
 const mobilePrimaryHandPlayerIndex = computed(() => !props.readOnly && l12State.gmEnabled
@@ -664,6 +651,41 @@ const resourceSelectionPrompt = computed(() => presentationPrompts.value.find(pr
   || prompt.data?.choiceMode === 'resource-selection' || prompt.data?.choiceMode === 'board-selection'
   || prompt.kind === 'target-morale',
 ) ?? null)
+// Resource choices use the board itself, so they bypass PromptOverlay.
+const allowRecordDock = promptDockPrototypeEnabled(typeof location === 'undefined' ? '' : location.search)
+const paymentDock = ref<Record<string,string>>()
+const defenseDock = ref(false)
+const defenseChoice = computed(() => props.game.phase === 'Defense' && props.game.pendingDefense?.stage === 'DefenseChoice'
+  && isControlledPlayer(1 - props.game.pendingDefense.attackerPlayer) && !props.readOnly)
+function measureRecordDock() {
+  const host = recordPanel.value
+  const rect = allowRecordDock && !mobileLandscapeViewport.value && (resourceSelectionPrompt.value || defenseChoice.value)
+    && !props.readOnly && host?.isConnected ? host.getBoundingClientRect() : null
+  const fits = rect && rect.width >= 132 && rect.height >= 175
+  defenseDock.value = !!fits && defenseChoice.value && !resourceSelectionPrompt.value
+  if (!defenseDock.value && !mobileLandscapeViewport.value) combatDecisionMinimized.value = false
+  paymentDock.value = resourceSelectionPrompt.value && rect && fits ? {
+    left: rect.left + 'px', width: rect.width + 'px', bottom: (window.innerHeight - rect.bottom) + 'px',
+    maxHeight: rect.height + 'px',
+  } : undefined
+  if (resourceSelectionPrompt.value && !paymentDock.value && !mobileLandscapeViewport.value)
+    boardControlMinimized.value = false
+}
+watch([recordPanel, mobileLandscapeViewport, defenseChoice, resourceSelectionPrompt, () => props.readOnly], (_, __, cleanup) => {
+  measureRecordDock()
+  if (!recordPanel.value || (!resourceSelectionPrompt.value && !defenseChoice.value) || typeof ResizeObserver === 'undefined') return
+  const observer = new ResizeObserver(measureRecordDock)
+  observer.observe(recordPanel.value)
+  cleanup(() => observer.disconnect())
+}, { flush:'post' })
+function paymentDockSituation(prompt: Prompt) {
+  const text = promptSituationCopy(prompt)
+  return text === prompt.presentation?.paymentSummary?.trim() || text === inlinePromptTitle(prompt) ? '' : text
+}
+const paymentInstruction = computed(() => {
+  const prompt = resourceSelectionPrompt.value
+  return prompt ? paymentDockInstruction(inlinePromptInstruction(prompt), promptSituationCopy(prompt), prompt.presentation?.paymentSummary) : ''
+})
 function inlinePromptRange(prompt: Prompt) {
   return battleActionSelectionRange(prompt.minChoose, prompt.maxChoose)
 }
@@ -859,7 +881,6 @@ const inspectorProvenance = computed(() => focusCard.value ? 'explicit' : prompt
 watch(activeBoardPromptId, () => { boardControlMinimized.value = false; inlinePromptInfoOpen.value = false })
 watch(() => [props.game.phase, props.game.pendingDefense?.stage, props.game.turnSerial], () => {
   combatDecisionMinimized.value = false
-  combatDecisionInfoOpen.value = false
   if (props.game.pendingDefense) playArmed.value = false
 })
 // User decision 2026-12-03: an inspector only counts as a blocking layer when a real
@@ -1825,7 +1846,7 @@ function statusTexts(card: Card) {
               <Teleport :to="landscapeTeleportTarget()" :disabled="!modalInspectorVisible">
                 <div class="board-rail inspector-style-scope">
                   <div class="inspector-stack" data-ui-contract="selected-card-inspector-stack" :style="modalInspectorVisible ? inspectorFloatStyle : undefined" :class="{ 'card-inspector-floating': modalInspectorVisible }">
-                    <section ref="inspectorPanel" class="grand-panel card-inspector archive-detail" data-ui-contract="selected-card-inspector" :data-inspector-provenance="inspectorProvenance" :class="{ 'horizontal-inspector': inspectorFocusCard && isHorizontalCardType(inspectorFocusCard.cardType), 'card-inspector-auto-face-suppressed': autoInspectorFaceSuppressed }">
+                    <section class="grand-panel card-inspector archive-detail" data-ui-contract="selected-card-inspector" :data-inspector-provenance="inspectorProvenance" :class="{ 'horizontal-inspector': inspectorFocusCard && isHorizontalCardType(inspectorFocusCard.cardType), 'card-inspector-auto-face-suppressed': autoInspectorFaceSuppressed }">
                       <i class="corner tl"/><i class="corner tr"/><i class="corner bl"/><i class="corner br"/>
                       <template v-if="inspectorFocusCard && focusDetailCard">
                         <CardDetailContent :card="focusDetailCard" :show-catalog-only="false" />
@@ -1864,7 +1885,21 @@ function statusTexts(card: Card) {
           <div class="felt-board" data-l12-game-board data-ui-contract="persistent-board-safe-layout">
             <span class="presentation-zone-anchor" data-l12-zone="resolving" aria-hidden="true" />
             <div ref="passiveWaitTarget" class="passive-wait-slot" data-ui-contract="passive-wait-slot" />
-            <PlayerMat class="battlefield-half opponent-half" :player="viewEnemy" side="opponent" :controllable="isControlledPlayer(viewEnemy.playerIndex)"
+            <!-- Capture the previous physical faces before Vue patches either seat. -->
+            <ZoneMovementPresentationLayer :events="game.recentEvents ?? []" :match-id="game.matchId"
+              :players="game.players" :prompts="game.prompts ?? []" :revision="game.revision"
+              :synchronizing="synchronizingAuthoritySnapshot"
+              :paused="modalPresentationPaused"
+              :allow-compact-entry="!readOnly && !replayPlaybackSpeed && isMyMain && !hasBlockingPrompt
+                && !game.pendingDefense && !game.effectStack?.length && !l12State.gmEnabled"
+              :viewer-player-index="game.you" :playback-speed="replayPlaybackSpeed"
+              :sequence-coordinator="cardPresentationCoordinator"
+              @busy-change="replayZonePresentationBusy = $event" />
+            <CardStateTransitionLayer :players="game.players" :events="game.recentEvents ?? []" :match-id="game.matchId" :revision="game.revision"
+              :synchronizing="synchronizingAuthoritySnapshot"
+              :paused="modalPresentationPaused"
+              :playback-speed="replayPlaybackSpeed" :sequence-coordinator="cardPresentationCoordinator" />
+            <PlayerMat class="battlefield-half opponent-half" :player="viewEnemy" :moving-faces="enemyMovingFaces" side="opponent" :controllable="isControlledPlayer(viewEnemy.playerIndex)"
               :mobile-layout="mobileLandscapeViewport"
               :active="game.activePlayer === viewEnemy.playerIndex && !combat && !(mode === 'attack' && selectedId)" :viewer-player-index="game.you"
               :selected-id="selectedId" :selected-ids="supportIds" :actions-enabled="!hasBlockingPrompt && !readOnly && isControlledPlayer(viewEnemy.playerIndex) && isMyMain && !freeActionBusy"
@@ -1897,25 +1932,13 @@ function statusTexts(card: Card) {
             <PhasePlayback :events="game.recentEvents ?? []" @phase-change="phasePlaybackPhase = $event" />
             <ActionPresentationLayer :events="game.recentEvents ?? []" :match-id="game.matchId" :player-names="boardPlayerNames"
               :paused="passivePresentationPaused" />
-            <ZoneMovementPresentationLayer :events="game.recentEvents ?? []" :match-id="game.matchId"
-              :players="game.players" :prompts="game.prompts ?? []" :revision="game.revision"
-              :synchronizing="synchronizingAuthoritySnapshot"
-              :paused="modalPresentationPaused"
-              :allow-compact-entry="!readOnly && !replayPlaybackSpeed && isMyMain && !hasBlockingPrompt
-                && !game.pendingDefense && !game.effectStack?.length && !l12State.gmEnabled"
-              :viewer-player-index="game.you" :playback-speed="replayPlaybackSpeed"
-              :sequence-coordinator="cardPresentationCoordinator"
-              @busy-change="replayZonePresentationBusy = $event" />
-            <CardStateTransitionLayer :players="game.players" :events="game.recentEvents ?? []" :match-id="game.matchId" :revision="game.revision"
-              :synchronizing="synchronizingAuthoritySnapshot"
-              :paused="modalPresentationPaused"
-              :playback-speed="replayPlaybackSpeed" :sequence-coordinator="cardPresentationCoordinator" />
             <TroopsRollLayer :events="game.recentEvents ?? []" :match-id="game.matchId" />
             <AttackConnectionPresentationLayer :pending-defense="game.pendingDefense" :events="game.recentEvents ?? []"
               :match-id="game.matchId" :revision="game.revision" :viewer-player-index="game.you"
               :synchronizing="synchronizingAuthoritySnapshot" :paused="modalPresentationPaused" />
             <TroopsDeltaFloats :events="game.recentEvents ?? []" :match-id="game.matchId" :paused="modalPresentationPaused" />
-            <DrawFlightLayer :events="game.recentEvents ?? []" :match-id="game.matchId" :paused="modalPresentationPaused" />
+            <DrawFlightLayer :events="game.recentEvents ?? []" :match-id="game.matchId" :paused="modalPresentationPaused"
+              :revision="game.revision" :synchronizing="synchronizingAuthoritySnapshot" />
             <DeckPulseLayer :events="game.recentEvents ?? []" :match-id="game.matchId" :paused="modalPresentationPaused" />
             <CombatMotionPresentationLayer :events="game.recentEvents ?? []" :match-id="game.matchId"
               :playback-speed="replayPlaybackSpeed" :sequence-coordinator="cardPresentationCoordinator"
@@ -1967,22 +1990,24 @@ function statusTexts(card: Card) {
                 <b>{{ combat.targetValue }}<small>{{ combat.targetUnit }}</small></b>
               </div>
               <button v-if="mobileLandscapeViewport && game.phase === 'Defense' && game.pendingDefense?.stage === 'DefenseChoice' && !readOnly && !combatDecisionMinimized"
-                class="combat-decision-minimize" type="button" aria-label="最小化支援或抵挡选择" @click="combatDecisionMinimized = true; combatDecisionInfoOpen = false">−</button>
-              <BattleDockPortal lane="primary"><div v-if="game.phase === 'Defense' && game.pendingDefense?.stage === 'DefenseChoice' && !readOnly && !combatDecisionMinimized" class="combat-resolution-panel">
-                  <GameActions :game="game" :me="me" :mode="mode" :selected-id="selectedId"
-                    :mulligan-count="mulliganIds.length" :defense-ids="defenseIds" :defense-target-type="defenseTargetType"
-                    :support-ids="supportIds" :can-support="eligibleSupportIds.length > 0" :support-ready="supportReady" :busy="gameActionsBusy" @command="gameActionsCommand" />
-                </div></BattleDockPortal>
+                class="combat-decision-minimize" type="button" aria-label="最小化支援或抵挡选择" @click="combatDecisionMinimized = true">−</button>
+              <BattleDockPortal lane="primary">
+                <Teleport :to="recordPanel || 'body'" :disabled="!defenseDock">
+                  <button v-if="defenseDock && combatDecisionMinimized" type="button" class="defense-dock-restore"
+                    @click="combatDecisionMinimized = false">恢复{{ defenseTargetType === 'master' ? '抵挡' : '支援' }}</button>
+                  <div v-if="game.phase === 'Defense' && game.pendingDefense?.stage === 'DefenseChoice' && !readOnly && !combatDecisionMinimized"
+                    class="combat-resolution-panel" :class="{ 'defense-docked': defenseDock }">
+                    <button v-if="defenseDock" class="defense-dock-fold" type="button" aria-label="最小化支援或抵挡选择" @click="combatDecisionMinimized = true">−</button>
+                    <GameActions :game="game" :me="me" :mode="mode" :selected-id="selectedId"
+                      :mulligan-count="mulliganIds.length" :defense-ids="defenseIds" :defense-target-type="defenseTargetType"
+                      :support-ids="supportIds" :can-support="eligibleSupportIds.length > 0" :support-ready="supportReady" :busy="gameActionsBusy" @command="gameActionsCommand" />
+                  </div>
+                </Teleport>
+              </BattleDockPortal>
             </div></BattleDockPortal>
-            <BattleDockPortal lane="tools"><button v-if="combat && game.phase === 'Defense' && game.pendingDefense?.stage === 'DefenseChoice' && !readOnly && !combatDecisionMinimized && isControlledPlayer(1 - game.pendingDefense.attackerPlayer)"
-              ref="combatInfoTrigger" class="combat-decision-info-trigger" type="button" :aria-expanded="combatDecisionInfoOpen" @click="toggleCombatDecisionInfo">{{ combatDecisionInfoOpen ? '关闭说明' : '操作说明' }}</button></BattleDockPortal>
-            <BattleOverlayPortal><div v-if="combatDecisionInfoOpen && combat && game.phase === 'Defense' && game.pendingDefense?.stage === 'DefenseChoice' && !readOnly && isControlledPlayer(1 - game.pendingDefense.attackerPlayer)" class="combat-decision-info-panel" role="dialog" aria-label="抵挡或支援操作说明" @keydown.esc="closeCombatDecisionInfo">
-              <DefenseDecisionExplanation :game="game" :me="me" :defense-ids="defenseIds" :support-ids="supportIds" :defense-target-type="defenseTargetType" />
-              <button ref="combatInfoClose" type="button" @click="closeCombatDecisionInfo">返回选择</button>
-            </div></BattleOverlayPortal>
             <BattleDockPortal lane="context"><button v-if="mobileLandscapeViewport && combat && game.phase === 'Defense' && game.pendingDefense?.stage === 'DefenseChoice' && combatDecisionMinimized"
               class="combat-decision-restore" type="button" @click="combatDecisionMinimized = false">恢复支援/抵挡</button></BattleDockPortal>
-            <PlayerMat class="battlefield-half my-half" :player="viewMe" side="my" :controllable="isControlledPlayer(viewMe.playerIndex)"
+            <PlayerMat class="battlefield-half my-half" :player="viewMe" :moving-faces="myMovingFaces" side="my" :controllable="isControlledPlayer(viewMe.playerIndex)"
               :mobile-layout="mobileLandscapeViewport"
               :active="game.activePlayer === viewMe.playerIndex && !combat && !(mode === 'attack' && selectedId)" :viewer-player-index="game.you"
               :turn-serial="game.turnSerial" :round="game.round" :hidden-reveal-card="hiddenRevealCard" :interaction-prompt-active="Boolean(hasBlockingPrompt)"
@@ -2051,7 +2076,7 @@ function statusTexts(card: Card) {
               :active="game.activePlayer === viewMe.playerIndex" :phase="game.phase" :ranked-clock="l12State.rankedClock" />
           </section></BattleDockPortal>
           <BattleStackBar v-if="!mobileLandscapeViewport" :stack="game.effectStack ?? []" :names="game.players.map(player => player.name)" :you="game.you" />
-          <section class="grand-panel log-panel record-log"><h3>对局记录</h3>
+          <section ref="recordPanel" class="grand-panel log-panel record-log"><h3>对局记录</h3>
             <BattleEventLog :first-player="logFirstPlayer" :pending-combat-id="pendingCombatId" :events="game.recentEvents ?? []" :you="game.you" :names="game.players.map(player => player.name)" :neutral-view="neutralLogView" @focus="focusCard = $event" />
           </section>
           <BattleDockPortal lane="primary"><OperationDeadlineNotice v-if="!combat && !readOnly" :ranked-clock="l12State.rankedClock" :player-index="viewMe.playerIndex" :phase="game.phase" /><section v-if="!combat && !readOnly" class="grand-panel action-panel" :class="{ 'mobile-context-actions': mobileLandscapeViewport }"><h3>操作</h3><GameActions :game="game" :me="me" :mode="mode" :selected-id="selectedId"
@@ -2194,10 +2219,24 @@ function statusTexts(card: Card) {
         <button v-if="boardSlotPrompt.validChoices.includes('skip')"
           @click="continuePrompt(boardSlotPrompt, { cardInstanceIds: ['skip'] })">{{ promptChoiceText(boardSlotPrompt, 'skip', '取消') }}</button>
       </div></BattleDockPortal>
+      <Teleport to="body" :disabled="!paymentDock">
       <BattleDockPortal lane="context"><div v-if="resourceSelectionPrompt && !readOnly && !boardControlMinimized" class="board-target-controls resource-payment-controls inline-prompt-controls"
+        :class="{ 'payment-docked': paymentDock }" :style="paymentDock"
         data-tutorial-anchor="payment-panel" :data-tutorial-prompt-id="resourceSelectionPrompt.promptId">
         <span v-if="mobileLandscapeViewport" class="inline-prompt-brief" role="status">{{ inlinePromptBrief(resourceSelectionPrompt) }}</span>
-        <div v-if="!mobileLandscapeViewport" class="inline-prompt-copy">
+        <div v-if="paymentDock" class="inline-prompt-copy">
+          <div class="inline-prompt-operation"><strong>{{ inlinePromptTitle(resourceSelectionPrompt) }}</strong></div>
+          <span v-if="paymentDockSituation(resourceSelectionPrompt)">{{ paymentDockSituation(resourceSelectionPrompt) }}</span>
+          <span v-if="paymentInstruction">{{ paymentInstruction }}</span>
+          <div v-if="inlinePromptPayment(resourceSelectionPrompt)" class="inline-prompt-payment"
+            :data-payment-status="resourceSelectionPrompt.presentation?.paymentStatus">{{ inlinePromptPayment(resourceSelectionPrompt) }}</div>
+          <div v-if="promptSubmissionCopy(resourceSelectionPrompt)" class="inline-prompt-result">{{ promptSubmissionCopy(resourceSelectionPrompt) }}</div>
+        </div>
+        <span v-if="paymentDock" class="payment-progress" role="status" :title="inlinePromptSelectionSummary(resourceSelectionPrompt, paymentResourceIds)">
+          {{ battleActionSelectionStatus(paymentResourceIds.length, resourceSelectionPrompt.maxChoose) }}
+          <template v-if="resourceSelectionPrompt.minChoose !== resourceSelectionPrompt.maxChoose"> · {{ inlinePromptRange(resourceSelectionPrompt) }}</template>
+        </span>
+        <div v-if="!mobileLandscapeViewport && !paymentDock" class="inline-prompt-copy">
           <div class="inline-prompt-operation" :data-actor-state="inlinePromptActorState(resourceSelectionPrompt)"><small class="inline-prompt-actor-badge">{{ inlinePromptActor(resourceSelectionPrompt) }}</small><strong>{{ inlinePromptTitle(resourceSelectionPrompt) }}</strong></div>
           <div class="inline-prompt-legal"><span v-if="promptSituationCopy(resourceSelectionPrompt)">{{ promptSituationCopy(resourceSelectionPrompt) }}</span><span v-if="inlinePromptInstruction(resourceSelectionPrompt)">{{ inlinePromptInstruction(resourceSelectionPrompt) }}</span><span>{{ inlinePromptRange(resourceSelectionPrompt) }}</span></div>
           <div class="inline-prompt-pending"><span role="status">{{ inlinePromptSelectionSummary(resourceSelectionPrompt, paymentResourceIds) }}</span></div>
@@ -2206,6 +2245,7 @@ function statusTexts(card: Card) {
         </div>
         <button v-if="mobileLandscapeViewport" ref="inlinePromptInfoTrigger" type="button" @click="openInlinePromptInfo">任务说明</button>
         <button v-if="mobileLandscapeViewport" class="board-control-minimize" type="button" @click="boardControlMinimized = true">最小化</button>
+        <button v-if="paymentDock" type="button" class="payment-fold" aria-label="最小化弹框" title="最小化" @click="boardControlMinimized = true">—</button>
         <button v-if="resourceSelectionPrompt.validChoices.includes('skip')" @click="confirmResourcePayment(true)">{{ promptChoiceText(resourceSelectionPrompt, 'skip', '不发动') }}</button>
         <button v-if="resourceSelectionPrompt.validChoices.includes('cancel')" @click="cancelResourcePayment">{{ promptChoiceText(resourceSelectionPrompt, 'cancel', resourceSelectionPrompt.data?.cancel ?? '取消打出') }}</button>
         <button class="primary" data-tutorial-action="confirm-payment" :disabled="paymentResourceIds.length < resourceSelectionPrompt.minChoose || paymentResourceIds.length > resourceSelectionPrompt.maxChoose"
@@ -2214,9 +2254,13 @@ function statusTexts(card: Card) {
             : resourceSelectionPrompt.kind === 'resource-payment' || resourceSelectionPrompt.data?.choiceMode === 'resource-payment'
               ? '确认支付' : '确认选择' }}</button>
       </div></BattleDockPortal>
+      <button v-if="paymentDock && boardControlMinimized && resourceSelectionPrompt" type="button"
+        class="payment-dock-restore" :style="paymentDock" :title="minimizedBoardTask"
+        @click="boardControlMinimized = false">展开 · {{ battleActionSelectionStatus(paymentResourceIds.length, resourceSelectionPrompt.maxChoose) }}</button>
+      </Teleport>
       <BattleDockPortal lane="context"><button v-if="mobileLandscapeViewport && boardControlMinimized && (gmPlacement || boardTargetPrompt || boardSlotPrompt || resourceSelectionPrompt)" class="board-control-restore" type="button" :data-tutorial-action="resourceSelectionPrompt ? 'restore-payment' : undefined" :aria-label="gmPlacement ? '恢复 GM 登场位置选择' : minimizedBoardTask" :title="gmPlacement ? '恢复 GM 登场位置选择' : minimizedBoardTask" @click="boardControlMinimized = false">{{ gmPlacement ? '恢复 GM 选择' : minimizedBoardTask }}</button></BattleDockPortal>
       <PromptOverlay v-if="replayPromptOverlayMounted" :game="game" :read-only="readOnly" :suppressed-prompt-id="activeBoardPromptId" :suppressed-prompt-ids="activeBoardPromptIds" :suppress-defense-wait="Boolean(combat)" :mulligan-selected-ids="mulliganIds" :busy="l12State.pendingAction" :inspector-visible="modalInspectorVisible" :mobile-layout="mobileLandscapeViewport" :passive-wait-target="passiveWaitTarget"
-        ref="promptOverlayRef" :dock-host="inspectorPanel" :dock-scale="scale"
+        ref="promptOverlayRef" :dock-host="recordPanel" :dock-scale="scale"
         @focus-card="focusCard = $event" @auto-focus-card="promptAutoFocusCard = $event" @mulligan-toggle="toggle(mulliganIds, $event)" @mulligan-confirm="freeCommand('mulligan')" @mulligan-keep-all="keepAllMulligan" @minimized-change="promptMinimized = $event" @response-targets-change="responseTargetIds = $event" />
     </div>
   </div>
@@ -2255,7 +2299,21 @@ function statusTexts(card: Card) {
 .board-status-lane{position:relative;z-index:38;display:flex;box-sizing:border-box;height:auto;min-height:0;justify-content:flex-end;overflow:hidden;pointer-events:none}.board-player-clock{position:relative;right:auto;top:auto;bottom:auto;width:100%;max-width:var(--l12-clock-track-width);transform:none}.opponent-status-lane{grid-row:1;align-self:stretch;align-items:flex-end}.my-status-lane{grid-row:3;align-self:stretch;align-items:flex-start}.opponent-status-lane,.my-status-lane{order:0}
 .player-panel{display:grid;box-sizing:border-box;height:auto!important;min-height:0;flex:none;gap:8px;overflow:hidden!important}.player-panel :deep(.battle-player-identity){padding:2px}.player-panel :deep(.battle-player-identity__facts>div){grid-template-columns:64px minmax(0,1fr)}.player-panel :deep(.battle-player-identity__name>strong){font-size:max(14px,calc(var(--l12-board-copy,13px) - 1px))}.player-panel :deep(.battle-player-identity dd){font-size:calc(var(--l12-board-copy,13px) - 1px)}.player-panel :deep(.battle-player-identity .ranked-identity-badge){max-width:100%}.player-panel :deep(.battle-player-identity .ranked-identity-badge>span){min-width:0;overflow-wrap:anywhere;white-space:normal}
 .player-panel>hr{margin:9px 0!important}
-.right-rail .record-log{min-height:120px;overflow:hidden}.right-rail .record-log>.event-list{min-height:0;overflow-y:auto}
+.right-rail .record-log{position:relative;min-height:120px;overflow:hidden}
+.record-log .defense-docked,.record-log .defense-dock-restore{
+  position:absolute;inset:auto 0 0;z-index:20;width:100%;box-sizing:border-box;transform:none;
+  border:1px solid #579899;background:#0b1214;color:#ecf7f7;pointer-events:auto
+}
+.defense-docked .defense-dock-fold{position:absolute;top:5px;right:6px;z-index:1;width:36px;height:32px;padding:0}
+.defense-docked :deep(.l12-actions){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.defense-docked :deep(.l12-actions>.action-actor-badge){grid-column:1/-1;min-height:20px;justify-self:start}
+.defense-docked :deep(.defense-decision-explanation){grid-column:1/-1}
+.defense-docked :deep(.l12-actions button),.record-log .defense-dock-restore{min-height:42px;padding:5px 6px}
+
+.board-viewport:not(.mobile-landscape-board) .right-rail:has(> .battle-stack-bar){
+  grid-template-rows:auto auto minmax(0,1fr) auto;
+}
+.right-rail .record-log>.event-list{min-height:0;overflow-y:auto}
 .felt-board :deep(.battlefield-half){position:relative;box-sizing:border-box;width:100%;min-height:0;align-self:stretch;justify-self:center}
 .felt-board :deep(.battlefield-half)::before{content:'';position:absolute;z-index:1;inset:0;box-sizing:border-box;border:1px solid rgba(238,238,228,.18);pointer-events:none}
 .felt-board :deep(.battlefield-half.opponent-half)::before{border-color:rgba(196,40,50,.34)}
@@ -2274,9 +2332,6 @@ function statusTexts(card: Card) {
 .board-mode-hint{position:absolute;z-index:28;left:50%;top:50%;display:flex;align-items:center;gap:10px;padding:8px 9px 8px 16px;border:1px solid #e0b85a;background:rgba(8,10,11,.95);color:#fff3c2;box-shadow:0 7px 22px #000;transform:translate(-50%,-50%);font-size:var(--l12-board-copy,13px);font-weight:900;pointer-events:auto}.board-mode-hint button{min-width:58px;min-height:44px;padding:6px 12px;border:1px solid #747d7b;background:#171b1c;color:#f1eee4;font-size:var(--l12-board-copy,13px);font-weight:900}.board-mode-hint button:hover{border-color:#e0b85a;background:#292419}
 .public-reveal-animation{position:fixed;z-index:2147483000;left:50%;top:50%;display:grid;min-width:190px;max-width:min(760px,80vw);justify-items:center;gap:10px;transform:translate(-50%,-50%);pointer-events:none}.public-reveal-animation--text-only{min-width:0}.public-reveal-cards{display:flex;max-width:100%;align-items:center;justify-content:center;gap:8px;overflow:visible}.public-reveal-cards .l12-card-image{width:118px;height:165px;filter:drop-shadow(0 10px 15px #000) drop-shadow(0 0 16px rgba(213,188,112,.38))}.public-reveal-cards .l12-card-image.horizontal{width:190px;height:auto;aspect-ratio:8/5}.public-reveal-animation strong{padding:7px 12px;border:1px solid #d5bc70;background:rgba(7,9,10,.9);box-shadow:0 7px 22px #000;color:#fff2c7;font-size:var(--l12-board-copy,13px);font-weight:900;letter-spacing:.04em;text-align:center;white-space:pre-wrap;overflow-wrap:anywhere}.public-reveal-enter-active,.public-reveal-leave-active{transition:opacity .24s ease,filter .24s ease}.public-reveal-enter-from,.public-reveal-leave-to{opacity:0;filter:blur(5px)}
 .combat-presentation{position:absolute;z-index:20;left:50%;top:50%;width:760px;height:1px;transform:translate(-50%,-50%);pointer-events:none}.combat-versus{position:absolute;left:50%;top:0;display:flex;width:max-content;max-width:760px;align-items:center;gap:12px;padding:10px 18px;border:1px solid #8e7650;background:rgba(7,9,10,.95);box-shadow:0 8px 26px #000;transform:translate(-50%,-50%);font-weight:900}.combat-versus span{max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.combat-versus span.mine{color:#74d0d3}.combat-versus span.opponent{color:#e6757c}.combat-versus>b{display:flex;align-items:baseline;gap:4px;padding:4px 7px;background:#342a25;color:#fff}.combat-versus b small{color:#c8bba3;font-size:var(--l12-board-copy,13px)}.combat-versus em{color:#e5bd60;font-size:max(18px,var(--l12-board-copy,13px));font-style:normal}.combat-resolution-panel{position:absolute;left:50%;top:34px;width:390px;padding:10px 12px;border:1px solid #8e7650;background:rgba(8,11,12,.96);box-shadow:0 12px 30px #000;transform:translateX(-50%);pointer-events:auto}.combat-resolution-panel :deep(.l12-actions){gap:6px}.combat-resolution-panel :deep(.l12-actions p){margin:0;font-size:var(--l12-board-copy,13px)}.combat-resolution-panel :deep(.l12-actions button){padding:7px 9px}
-.combat-decision-info-trigger{position:absolute;top:calc(50% + 38px);left:calc(50% + 205px);z-index:22;min-height:38px;padding:4px 8px;border:1px solid #d7ad62;background:#4b331d;color:#fff;font-size:var(--l12-board-copy,13px);font-weight:900;pointer-events:auto}
-.combat-decision-info-panel{position:fixed;top:50%;left:50%;z-index:2147483600;box-sizing:border-box;width:min(390px,calc(100vw - 24px));max-height:min(70vh,450px);padding:10px;overflow-y:auto;border:1px solid #d7ad62;background:#111819;box-shadow:0 12px 30px #000;color:#fff;transform:translate(-50%,-50%);pointer-events:auto}
-.combat-decision-info-panel>button{display:block;width:100%;min-height:38px;margin-top:8px;border:1px solid #d7ad62;background:#4b331d;color:#fff;font-weight:900}
 .record-log .event-list p{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:5px;margin:0 0 7px}.record-log .event-list p.event-turn-start{display:block;padding:4px 0;text-align:center}.record-log .event-message{min-width:0;white-space:normal;overflow-wrap:anywhere;word-break:break-word}.turn-divider{color:#e0b641;font-size:var(--l12-board-copy,13px);white-space:nowrap}.event-tag{flex:none;padding:2px 4px;border:1px solid #5c4a86;color:#cbaaff;font-size:var(--l12-board-copy,13px);line-height:1.25}.event-play .event-tag,.event-put .event-tag{border-color:#126f82;color:#5fd5e2}.event-attack .event-tag,.event-combat .event-tag{border-color:#8d2942;color:#ff6687}.event-response .event-tag,.event-defense .event-tag,.event-support .event-tag{border-color:#9a501b;color:#f0a45e}.event-disaster .event-tag,.event-disaster-active .event-tag,.event-disaster-value .event-tag{border-color:#9e722b;color:#efc15b}.event-damage .event-tag,.event-leave .event-tag{border-color:#813c40;color:#dd7c81}.event-move .event-tag{border-color:#26757c;color:#65cbd0}
 .board-target-controls{position:fixed;z-index:2147483500;left:50%;top:76px;display:flex;align-items:center;gap:10px;max-width:760px;padding:10px 13px;border:1px solid #70d7df;background:#091011;box-shadow:0 14px 36px #000;transform:translateX(-50%)}.board-target-controls strong{max-width:430px;color:#fff;font-size:var(--l12-board-copy,13px)}.board-target-controls span{color:#8f9894;font-size:var(--l12-board-copy,13px)}.board-target-controls button{box-sizing:border-box;width:112px;min-width:112px;max-width:112px;height:44px;min-height:44px;max-height:44px;padding:6px 8px;border:1px solid #999;background:#1b2020;color:#fff;font-weight:900;line-height:1.2;text-align:center;white-space:normal;overflow:hidden;text-wrap:balance}.board-target-controls button.primary{border-color:#72e09a;background:#174d2d}.board-target-controls button:disabled{opacity:.38}
 .inline-prompt-controls{box-sizing:border-box;width:min(860px,calc(100vw - 20px));max-width:calc(100vw - 20px)}
@@ -2310,7 +2365,28 @@ function statusTexts(card: Card) {
 /* Single declaration point for these battle layers.  Earlier base rules used to
    repeat the same selectors with different magnitudes, so the declared value was
    not the effective one. */
-.public-reveal-animation{z-index:903}.dice-reveal-animation{z-index:904}.board-target-controls{z-index:3000}.card-inspector-floating{z-index:3100!important}
+.public-reveal-animation{z-index:903}.dice-reveal-animation{z-index:904}.board-target-controls{z-index:3000}
+.board-target-controls.payment-docked,.payment-dock-restore {
+  position:fixed;z-index:3101;box-sizing:border-box;top:auto;transform:none;
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:stretch;gap:5px;padding:6px;
+  background:#091011;border:1px solid #70d7df;color:#fff;font-size:13px;
+}
+.board-target-controls.payment-docked {grid-template-rows:minmax(0,auto) auto}
+.payment-docked .inline-prompt-copy {grid-column:1/-1;min-height:0;max-height:145px;overflow:auto}
+.payment-docked .payment-progress {grid-column:1/-1;grid-row:2;align-self:center;padding-right:38px;overflow-wrap:anywhere}
+.payment-docked button.primary:last-child:nth-of-type(2) {grid-column:1/-1}
+.board-target-controls.payment-docked button {
+  min-width:0;max-width:none;width:auto;height:auto;min-height:34px;
+  max-height:none;padding:4px;overflow-wrap:anywhere;
+}
+.board-target-controls.payment-docked .payment-fold {grid-column:2;grid-row:2;min-width:34px;justify-self:end}
+.payment-dock-restore {display:flex;min-height:36px;align-items:center;justify-content:center}
+@media (pointer:coarse) {
+  .board-target-controls.payment-docked button,.payment-dock-restore {min-height:44px}
+  .board-target-controls.payment-docked .payment-fold {min-width:44px}
+  .payment-docked .payment-progress {padding-right:48px}
+}
+.card-inspector-floating{z-index:3100!important}
 @media (max-width:900px) and (max-height:400px) and (orientation:landscape){.public-reveal-animation{top:calc((100dvh - 64px)/2);width:min(560px,calc(100vw - 180px));min-width:0;max-width:none;grid-template-columns:80px minmax(0,1fr);align-items:center;justify-items:stretch;gap:8px}.public-reveal-cards .l12-card-image{width:80px;height:112px}.public-reveal-cards .l12-card-image.horizontal{width:80px;height:auto}.public-reveal-animation strong{max-height:calc(100dvh - 88px);overflow-y:auto}}
 @media (max-width:900px) and (max-height:400px) and (orientation:landscape){.public-reveal-animation--text-only{width:min(420px,calc(100vw - 180px));grid-template-columns:minmax(0,1fr)}}
 @media (max-width:430px) and (min-height:700px) and (orientation:portrait){:global(html[data-l12-rotated=true] .public-reveal-animation){top:calc((100dvw - 64px)/2);width:min(560px,calc(100dvh - 180px));min-width:0;max-width:none;grid-template-columns:80px minmax(0,1fr);align-items:center;justify-items:stretch;gap:8px}:global(html[data-l12-rotated=true] .public-reveal-cards .l12-card-image){width:80px;height:112px}:global(html[data-l12-rotated=true] .public-reveal-cards .l12-card-image.horizontal){width:80px;height:auto}:global(html[data-l12-rotated=true] .public-reveal-animation strong){max-height:calc(100dvw - 88px);overflow-y:auto}}

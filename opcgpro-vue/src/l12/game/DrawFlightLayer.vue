@@ -1,12 +1,17 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { ActionEvent } from '../types'
+import { acquireAuthoritativeCardVisibility } from './authoritativeCardVisibility'
 
-// 抽牌演出从"单 active 槽的位移层"里独立出来（EFF-03 + EFF-11 折中）：
-// 位移层同一时刻只播一个位移，连抽 5 张会变成 5 段串行；抽牌本身只是"卡背从牌库飞到手上"，
-// 不需要位移层那套可见性租约，因此这里用独立图层并行播、按 70 ms 错开。
-// 只画卡背、不画牌面：抽到的牌身份对对方不可见（与服务端 isMovementCardConcealed 的口径一致）。
-const props = defineProps<{ events: ActionEvent[]; matchId?: string | null; paused?: boolean }>()
+// Draws fly in parallel. Only the newly rendered hand positions participate,
+// including anonymous backs. Do not read face data to infer private identities.
+const props = defineProps<{
+  events: ActionEvent[]
+  matchId?: string | null
+  revision: number
+  paused?: boolean
+  synchronizing?: boolean
+}>()
 
 type Flight = {
   key: string
@@ -21,7 +26,9 @@ type Flight = {
 }
 
 const flights = ref<Flight[]>([])
-const timers = new Set<ReturnType<typeof setTimeout>>()
+const landings = new Map<string, { target: HTMLElement; finish: () => void }>()
+let hands = new Map<number, HTMLElement[]>()
+let lastRevision = -1
 // 同上：-1 = 未建立基线，避免中途挂载时把历史抽牌一次性补播。
 let cursor = -1
 let serial = 0
@@ -46,41 +53,54 @@ function rectOf(selector: string) {
 }
 
 function clearFlights() {
-  for (const timer of timers) clearTimeout(timer)
-  timers.clear()
-  flights.value = []
+  for (const landing of landings.values()) landing.finish()
 }
 
-watch(() => props.matchId, () => {
-  cursor = -1
-  clearFlights()
-})
-
-// 解除暂停时重跑一次：把暂停期间被扣住的抽牌补播。
-watch(() => props.paused, paused => { if (!paused) processDrawEvents() })
-
-watch(() => props.events, () => processDrawEvents())
+function handSlots() {
+  const result = new Map<number, HTMLElement[]>()
+  for (const row of document.querySelectorAll<HTMLElement>('[data-l12-game-stage] .l12-hand[data-player-index]')) {
+    const slots = row.querySelectorAll<HTMLElement>(':scope > .hand-card-wrap, :scope > .card-back')
+    result.set(Number(row.dataset.playerIndex), [...slots])
+  }
+  return result
+}
 
 function processDrawEvents() {
   const events = props.events
-  if (!events?.length) return
+  const previous = hands
+  hands = handSlots()
+  for (const landing of landings.values()) if (!landing.target.isConnected) landing.finish()
+  if (props.synchronizing || props.revision < lastRevision) {
+    cursor = -1
+    clearFlights()
+  }
+  lastRevision = props.revision
   if (cursor < 0) {
-    cursor = Math.max(...events.map(event => event.sequence))
+    cursor = Math.max(0, ...events.map(event => event.sequence))
     return
   }
-  const fresh = events
-    .filter(event => event.sequence > cursor)
-    .sort((left, right) => left.sequence - right.sequence)
-  let stagger = 0
+  const fresh = events.filter(event => event.sequence > cursor).sort((a,b) => a.sequence - b.sequence)
+  const draws = new Map<number, number[]>()
   for (const event of fresh) {
+    cursor = event.sequence
     const drawn = drawCountOf(event)
-    // 弹窗期间不推进游标：抽牌事件必须先留着，解除暂停后再补播。
-    // 旧顺序（先推游标再看 paused）会让暂停期间的每次抽牌都被永久吞掉。
-    if (props.paused && drawn > 0) return
-    cursor = Math.max(cursor, event.sequence)
-    // 抽牌由本图层处理：draw 之外，turn-begin 里的“摸N张”也算一次抽牌（见 drawCountOf）。
     if (event.type !== 'draw' && drawn <= 0) continue
-    const playerIndex = event.playerIndex ?? 0
+    const seat = event.playerIndex
+    if (seat == null) continue
+    const batch = draws.get(seat) ?? []
+    for (let i = 0; i < drawn; i++) batch.push(event.sequence)
+    draws.set(seat, batch)
+  }
+  // Once the hand is visible behind a decision, never replay an old draw over it.
+  if (props.paused || document.documentElement.dataset.l12Animation === 'off') return
+  let stagger = 0
+  for (const [playerIndex, sequences] of draws) {
+    const before = previous.get(playerIndex)
+    const after = hands.get(playerIndex)
+    if (!before || !after || after.length - before.length !== sequences.length) continue
+    const targets = after.filter(node => !before.includes(node))
+    // Mixed/replaced hands are ambiguous. Leave their slots visible.
+    if (targets.length !== sequences.length) continue
     const from = rectOf(`[data-l12-zone="library"][data-tutorial-player-index="${playerIndex}"]`)
     const to = rectOf(`[data-l12-zone="hand"][data-player-index="${playerIndex}"]`)
     // 锚点缺失时宁可不播，也不要猜一个位置。
@@ -95,32 +115,37 @@ function processDrawEvents() {
     const width = handCard && handCard.width > 0 ? Math.round(handCard.width) : Math.round(height / 1.42)
     const duration = Math.max(160, Math.round(420 * scale()))
     // turn-begin 可能一次报“摸N张”：按张数播放，每张错开 70ms。
-    for (let copy = 0; copy < drawn; copy++) {
+    for (const [copy, target] of targets.entries()) {
       const delay = stagger
       stagger = Math.min(210, stagger + 70)
-      const key = `${event.sequence}:${++serial}`
+      const key = `${sequences[copy]}:${++serial}`
       flights.value = [...flights.value, {
         key,
         x: from.left + from.width / 2 - width / 2,
         y: from.top + from.height / 2 - height / 2,
         width,
         height,
-      dx: to.left + to.width / 2 - width / 2 - (from.left + from.width / 2 - width / 2),
+        dx: to.left + to.width / 2 - width / 2 - (from.left + from.width / 2 - width / 2),
         dy: to.top + to.height / 2 - height / 2 - (from.top + from.height / 2 - height / 2),
         duration,
         delay,
       }]
-      const timer = setTimeout(() => {
+      const release = acquireAuthoritativeCardVisibility(target)
+      const finish = () => {
+        if (!landings.delete(key)) return
+        clearTimeout(timer)
         flights.value = flights.value.filter(item => item.key !== key)
-        timers.delete(timer)
-      }, duration + delay + 140)
-      timers.add(timer)
+        release()
+      }
+      const timer = setTimeout(finish, duration + delay + 140)
+      landings.set(key, { target, finish })
     }
   }
 }
 
-processDrawEvents()
-
+onMounted(processDrawEvents)
+watch(() => props.matchId, () => { cursor = -1; clearFlights() })
+watch(() => [props.matchId, props.revision, props.synchronizing, props.events], processDrawEvents, { flush:'post' })
 onBeforeUnmount(clearFlights)
 </script>
 
@@ -128,6 +153,8 @@ onBeforeUnmount(clearFlights)
   <Teleport to="body">
     <span v-for="flight in flights" :key="flight.key" class="draw-flight-back" aria-hidden="true"
       data-ui-contract="draw-flight-back"
+      @animationend.self="landings.get(flight.key)?.finish()"
+      @animationcancel.self="landings.get(flight.key)?.finish()"
       :style="{
         left: `${flight.x}px`,
         top: `${flight.y}px`,
@@ -143,6 +170,6 @@ onBeforeUnmount(clearFlights)
 
 <style scoped>
 .draw-flight-back{position:fixed;z-index:var(--l12-battle-vfx-layer,5060);border:1px solid rgba(202,170,96,.85);border-radius:4px;background:linear-gradient(160deg,#1b2330,#0b1017 62%,#161d27);background-image:url('/assets/l12/card-back-official-v3.webp');background-size:cover;background-position:center;box-shadow:0 6px 16px rgba(0,0,0,.55);pointer-events:none;opacity:0;animation-name:draw-flight-move;animation-timing-function:cubic-bezier(.3,.6,.35,1);animation-fill-mode:both}
-@keyframes draw-flight-move{0%{opacity:0;transform:translate(0,0) scale(.86)}14%{opacity:1}100%{opacity:1;transform:translate(var(--draw-dx),var(--draw-dy)) scale(1)}}
+@keyframes draw-flight-move{0%{opacity:1;transform:translate(0,0) scale(.86)}100%{opacity:1;transform:translate(var(--draw-dx),var(--draw-dy)) scale(1)}}
 :global(html[data-l12-animation="off"] .draw-flight-back){display:none}
 </style>

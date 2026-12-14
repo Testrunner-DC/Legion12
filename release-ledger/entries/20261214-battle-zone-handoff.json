@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "20261214-battle-zone-handoff",
+  "date": "2026-12-14",
+  "audience": "players",
+  "title": "对局卡牌移动显示",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "修复孙悟空返回主宰区、再次登场和抽牌、入墓、回到牌库时可能出现的卡牌重影与残留。弹框和卡牌详情仍显示卡图。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/CardStateTransitionLayer.vue",
+        "opcgpro-vue/src/l12/game/DrawFlightLayer.vue",
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/PlayerMat.vue",
+        "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue",
+        "opcgpro-vue/src/l12/game/presentationSequenceCoordinator.ts",
+        "opcgpro-vue/src/l12/game/visualTransitionProjection.ts"
+      ]
+    }
+  ]
+}

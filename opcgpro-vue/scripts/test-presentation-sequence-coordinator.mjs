@@ -239,4 +239,30 @@ assert.equal(authoritativeCardVisibilityLeaseCount(discardedTarget),0,
 assert.equal(discardedTarget.style.visibility,'',
   'a discarded successor restores final authority visibility')
 
-console.log('Presentation sequence coordinator passed: 41/41 assertions')
+// Replacing a generic back while its reservation is already on screen must
+// hand off the very same instance, including the node disposed on release.
+for (const exit of ['grant', 'cancel', 'reset']) {
+  const changes = []
+  const c = createPresentationSequenceCoordinator(undefined, (key, owned) => changes.push([key,owned]))
+  const visible = new Set(), disposed = []
+  const makeOwner = label => ({
+    show: () => visible.add(label),
+    hide: () => visible.delete(label),
+    dispose: () => { visible.delete(label); disposed.push(label) },
+  })
+  const flight = c.reserve(17, 20, { visualKey:'moving' })
+  flight.prepareVisualOwner(makeOwner('back'))
+  const face = makeOwner('face')
+  flight.prepareVisualOwner(face)
+  assert.deepEqual([...visible], ['face'], 'replacement remains the single visible owner before grant')
+  flight.prepareVisualOwner(face)
+  if (exit === 'grant') (await flight.waitUntilGranted())(true)
+  else if (exit === 'cancel') flight.cancel()
+  else c.reset()
+  assert.deepEqual(disposed, ['back','face'], 'release the replacement exactly once on ' + exit)
+  assert.equal(visible.size, 0, 'no on-screen node survives ' + exit)
+  assert.deepEqual(changes, [['moving',true],['moving',false]], 'one ownership interval on ' + exit)
+  flight.prepareVisualOwner(makeOwner('late'))
+  assert.deepEqual(disposed, ['back','face','late'], 'a late decode cannot reacquire a settled reservation')
+}
+console.log('Presentation sequence coordinator passed: 56/56 assertions')

@@ -11,7 +11,7 @@ export interface PromptDockInput {
   displaysManyCards: boolean
   /** 桌面布局判定（既有判定，不按 UA 推测）。 */
   desktopLayout: boolean
-  /** 卡牌详情面板实际可见尺寸，不含观战名单和下方工具栏。 */
+  /** 记录面板实际可见尺寸，不含玩家信息、结算顺序和常驻操作。 */
   hostWidth: number
   hostHeight: number
   /** 可视区尺寸（CSS 像素）。 */
@@ -57,4 +57,22 @@ export function promptDockPrototypeEnabled(search: string): boolean {
 /** 同一视口坐标系，保留棋盘缩放产生的亚像素，避免挤到阶段栏。 */
 export function promptDrawerRect({ left, top, width, height }: Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>) {
   return { left, top, width, height }
+}
+
+/** Preserve the log's lower-right anchor where possible, even on short boards. */
+export function expandedPromptDrawer(rect: ReturnType<typeof promptDrawerRect>, width: number, height: number) {
+  const w = Math.min(width - 16, Math.max(rect.width, 360))
+  const h = Math.min(height - 16, Math.max(rect.height, 388))
+  return {
+    width: w, height: h,
+    left: Math.max(8, Math.min(width - 8, rect.left + rect.width) - w),
+    top: Math.max(8, Math.min(height - 8, rect.top + rect.height) - h),
+  }
+}
+
+/** 仅合并重复内容和由数量、按钮已表达的通用操作句。保留有额外条件的说明。 */
+export function paymentDockInstruction(text: string, situation: string, payment?: string | null) {
+  if (text === situation || text === payment?.trim()) return ''
+  if (text === '请选择要支付的资源。' || /^请从(?:费用选项|合法对象|当前合法候选)中选择\d+(?:至\d+)?项并确认。$/.test(text)) return ''
+  return text
 }

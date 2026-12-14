@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "20261214-lobby-library",
+  "date": "2026-12-14",
+  "audience": "players",
+  "title": "大厅与牌库显示优化",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/site/BattleHubPage.vue"
+      ],
+      "text": "大厅将匹配操作提前，分开显示个人七曜值和赛季派系七曜值。"
+    },
+    {
+      "category": "decks",
+      "paths": [
+        "opcgpro-vue/src/l12/site/DeckLibraryPage.vue"
+      ],
+      "text": "修正进入牌库时可能出现的空白页，用青色下划线标示公开牌库和我的牌库的当前选择。"
+    },
+    {
+      "category": "content",
+      "paths": [
+        "opcgpro-vue/src/l12/CardArchive.vue"
+      ],
+      "text": "图鉴简化普通卡牌的外框，保留选中边线，增强键盘焦点和编号的可见性。"
+    }
+  ]
+}

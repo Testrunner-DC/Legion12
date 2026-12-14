@@ -462,23 +462,8 @@ try {
         "(rmdir '$remoteTransfer' 2>/dev/null || true)"
     ) -join " && "
     Invoke-External ssh @sshOptions $endpoint.Destination $remoteCommand
-    if (-not $DryRun) {
-    # release 目录此前没有任何保留策略，每部署一次就多留 136M，直到撞上 1.5 GiB 程序预算。
-    # 这里在部署成功后只保留最新 3 个，且永不删除当前活动提交对应的目录。
-    $releaseRoot = '/opt/legion12-testrun-releases'
-    $listing = @(& ssh @sshOptions $endpoint.Destination "ls -1dt $releaseRoot/*/ 2>/dev/null")
-    $releaseDirs = @($listing | ForEach-Object { $_.Trim() } | Where-Object { $_ -like "$releaseRoot/*" })
-    if ($releaseDirs.Count -gt 3) {
-        $activeMatches = @($releaseDirs | Where-Object { $_ -like "*$($artifact.Commit)*" })
-        $toDelete = @($releaseDirs | Select-Object -Skip 3 | Where-Object { $activeMatches -notcontains $_ })
-        if ($toDelete.Count -gt 0) {
-            $removeArguments = ($toDelete | ForEach-Object { "'" + $_.TrimEnd('/') + "'" }) -join ' '
-            Invoke-External ssh @sshOptions $endpoint.Destination "rm -rf $removeArguments"
-            Write-Host "[L12 testrun deploy] pruned $($toDelete.Count) old release director(ies); kept the newest 3 and the active commit."
-        }
-    }
-}
-if ($DryRun) { Write-Host "[L12 testrun deploy] Dry-run passed; the active testrun release was unchanged." }
+    # The server owns program retention under its deployment lock. Never prune here.
+    if ($DryRun) { Write-Host "[L12 testrun deploy] Dry-run passed; the active testrun release was unchanged." }
     else { Write-Host "[L12 testrun deploy] Deployment passed: https://legion-12.com/testrun/" }
 }
 finally {

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "20261214-battle-dock",
+  "date": "2026-12-14",
+  "audience": "players",
+  "title": "对局弹框操作",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "桌面对局中的单卡提示和士气选择移到右侧对局记录区。滚动长说明时，选项和确认按钮保持可见。弹框卡图缩小到原来的八成，仍可最小化和展开。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/PromptOverlay.vue",
+        "opcgpro-vue/src/l12/game/promptDockAdmission.ts"
+      ]
+    }
+  ]
+}

@@ -211,7 +211,7 @@ assert.match(battleHub, /\.deck-selection-trigger\{[^}]*max-width:520px;justify-
 assert.match(battleHub, /@media\(max-width:700px\)\{[\s\S]*?\.deck-selection-block\{grid-template-columns:1fr[^}]*}[\s\S]*?\.deck-selection-trigger\{max-width:none;justify-self:stretch/,
   'mobile deck selection must stack its status above the full-width cover')
 for (const preservedLobbyContract of [
-  'data-ui-contract="faction-totals-above-public-match"',
+  'data-ui-contract="season-totals-before-deck"',
   'ranked.factionTotals[faction.name]',
   "operationsPolicy.season.name",
   ">排位规则</button>",

@@ -1,5 +1,49 @@
 # Legion12 Bug 修复记录
 
+## JOINT-20261214-EVE｜U00 牌库入口与 DP-03 防守信息
+
+- 状态：代码整合，本地页面通过，未部署。用户已在看到四条路径证据后批准 U00。
+- 现象：牌库直达或大厅进入出现空白。抵挡说明重复，旧移动端隐藏摘要。
+- 根因：弹框焦点监听立即读取尚未初始化的 imagePreview。抵挡摘要、说明浮层与操作分开渲染，手机样式又隐藏了摘要。
+- 同型扫描：核对两个弹窗状态、预览销毁、牌库路由、主宰抵挡、军团支援、费用、观战、裁判和移动停靠。其他读牌图不属于游戏区域副本。
+- 改动：把预览 ref 前移到监听之前。移除防守说明入口和长文，保留动态兵力、特殊费用和真实操作。桌面停靠共用记录区尺寸检测。保留手牌选中态，切换决策重置收起状态。
+- 回归：check-ui-contracts.mjs、check-prompt-dock-admission.mjs、verify-battle-defense-information-stage2c.mjs、verify-deck-cover-consistency.mjs 和区域投影测试。复测开发及构建版各两种牌库入口。
+- 验证：本地四条路由均进入牌库并切换页签，8 个窗口的抵挡和支援共 16 组，另验额外费用、确认提交和旁观隔离。测试使用合成页面和已有引擎轨迹，缺玩家原局。
+- 回滚：按模块反向提交，保留 U00 的初始化顺序与 STORE-01A/C 的保护。出现保留依据冲突时停止退役。
+
+## STORE-20261214-RELEASES｜测试服仅从服务端决定程序版本退役（本地验证）
+
+- 状态：STORE-01B 本地回归通过，未部署。运维流程，无对局编号。
+- 现象：同一副本在快照检查被识别，程序保留检查拒绝。Windows 外层仍按目录时间删除较老版本。
+- 根因：副本原件校验仅在快照路径开启，外层选择未核对失败关联和固定标记。仅匹配副本字节还可能遗漏原件中前代版本与目录的矛盾。
+- 同型扫描：核对 Windows 调用、服务端发布前与发布后保留、失败回执写入、两种回执读取、活动及回退、备份与静态资源引用。正式服不变。
+- 改动：移除 Windows 二次删除。服务端在锁内核对唯一原件、名称和前代路径，保留按部署时间最近三版及额外保护项。移除前重验候选、活动指向、固定标记、提交号和目录身份。预演不删程序，清理计划失效时不继续移除依赖资源。
+- 回归：scripts/test-l12-testrun-deploy-behavior.ps1 使用原函数和九个合成目录，覆盖同字节副本、缺失/篡改/错代/歧义、原件目录冲突、临时加锁、回执新增和标识漂移。重复执行无新增删除。
+- 验证：本机九个目录只退役一个普通旧版本，八个保留。发布行为回归和 13 项预算边界通过。整批中的旧预算断言见 d741ea86，原失败保留，续验通过。只读核对六份历史回执及三个版本目录均符合身份约束。未在真实服务上执行新清理代码。
+- 回滚：保留现场，异常时停止退役。不要重新启用外层删除。未恢复的历史快照不得计入恢复能力。
+
+## 2026-12-14 PROMPT-INSTANT-1214 即时操作精简（DP-07）
+
+用户直接要求的界面精简。PromptOverlay.vue 原即时分支额外输出一行说明。普通确认及顺序确认仅在非即时模式显示，空的停靠操作栏不占位。提交函数、卡图、最小化及选牌规则保持不变。check-prompt-dock-admission.mjs 已加守卫。前端完整双构建、6 个定向脚本、32 组布局通过。真实引擎测试快照中不响应与收起按钮可见，主宰、弹框及详情都保留卡图。无玩家原始对局标识。仅回退本批即可恢复说明。
+
+## 2026-12-14 CARD-ZONES-1214 物理区域交接、堆顶与抽牌
+
+- 用户裁定并批准。只约束同一实体在游戏区域和移动动画之间的可见份数。CARD-OWN-03 撤出，弹框、读牌大图、悬停详情保持现有展示。未取得玩家原始对局。参照 FIX-20261026-PERSISTENT-MASTER-ZONE 及下方 UI-DOCK-UNIQUE-1214 的 324 张全池筛查和三处克隆路径，原查询与八项命中不变。区域移交是共用行为，主宰军团置真入口只命中孙悟空。
+- CARD-OWN-01。presentationSequenceCoordinator.ts 更新同一预约的当前对象，拒绝结束后的换图。ZoneMovementPresentationLayer.vue 从占位到公开卡面只用一层飞行动画，不再超时强行展示第二个节点。只查询棋盘区域，保留墓地浏览器。旧版异常加载的六个复现场景均已清场。
+- CARD-OWN-02。GameBoard.vue 在双方阵地刷新前抓取源卡。主宰区使用席位锚点，CardStateTransitionLayer.vue 和 visualTransitionProjection.ts 只关联公开、同席位同主宰的返回实例。合并快照不重复推断归返自带的横置。首次复验只数节点，漏掉卡面空白，改用实际图片和画布验收，完整 24 场景通过。姓名、血量、区域框保留。
+- CARD-OWN-05、06。PlayerMat.vue 只暂时遮住与动画同实例的公开堆顶。DrawFlightLayer.vue 仅对能与新增手牌位置逐张对应的抽牌播放卡背，完成、取消、离手或卸载时释放。关闭动画、重同步、弹框已显示或手牌混合变化难以匹配时保留落点，避免事后补播。没有根据名称、图案或对手私有身份猜牌。
+- A 级本地证据。以 CardInstanceZoneResetTests.cs 的 WukongRealTransformAttackNextOwnTurnAndTransformAgainKeepsIdentityAndReadies 为基础，23 次真实引擎操作生成含初态的 24 组双方与旁观快照。真实卡面以同尺寸测试图替代。快慢两档分别 1,462 和 2,775 帧，物理显示始终一份，卸载残留为零。另验合并快照、抽牌和悬停读图。专项夹具对照 12 向移区、8 条路径各正常与断图、5 组抽牌边界。回执位于本地 dock-unique-1214。
+- 回归脚本 test-presentation-sequence-coordinator、test-battle-visual-transition-projection、test-zone-movement-motion-contract、test-l12-delta-feedback-contracts。11 项定向脚本、独立 vue-tsc 和 npm run build 双构建通过。仅本地，未变更发布环境。回退仅反向本批，保留上一批停靠框和并行修改。
+
+## 2026-12-14 UI-DOCK-UNIQUE-1214 停靠操作更新与同卡多副本调查
+
+- 停靠交互。GameBoard.vue 以记录区作为锚点，独立的士气选择也能收起和恢复。PromptOverlay.vue 将不超过四个文字选项移出滚动正文，只保留一组事件入口。鼠标标准按钮最小高度 34px，触控保留 44px。promptDockAdmission.ts 处理扩展边界和通用费用指引。回退可用 ?dockprompt=0 关闭桌面停靠，完整撤回只反向本批。check-prompt-dock-admission.mjs、前端完整构建、独立 vue-tsc 和定向脚本通过，Edge 844×475 至 1697×1183 共 32 组通过。测试图为占位资源。
+- CARD-OWN-01、02 当时仅排查，后续见上方区域修理记录。03 已按用户裁定撤销。基线 29a8eba4。沿用 CardInstanceZoneResetTests.cs 的 WukongRealTransformAttackNextOwnTurnAndTransformAgainKeepsIdentityAndReadies 场景构造初态，23 次引擎指令生成 24 组快照。双方与旁观共 72 个投影均满足主宰区和阵地合计一个实例。未取得玩家原局。快速推进时对手视角卸载后残留 2 个，延长间隔后残留 3 个。后者事件序号 17、42、86 的替换和释放均指向不同节点。己方和旁观卸载后为零。
+- 持续残留。ZoneMovementPresentationLayer.vue 的占位、图片失败和主宰区面图准备分支可为同一预约创建第二个节点。presentationSequenceCoordinator.ts 中 prepareVisualOwner 处置前一对象后，activeVisualOwners 仍保留它，handoffVisualOwner 遇到同一预约仅显示新对象。释放时旧对象被再次处置，旧对象还会从 pendingMovementHolders 中移除当前移动。独立 12 例验证仅替换对象触发正常完成后可见残留，取消时可留隐藏节点。单次、刷新同一对象和不同实例未复现。直接 reset 能清理，释放后再 reset 已找不到新对象。建议同步两处登记，验证正常、取消、插队、恢复和卸载。
+- 短时重影与自动读图。快节奏己方第 12 步有 11 个采样帧同时显示横置节点和主宰面。CardStateTransitionLayer.vue 以实例查目标，master-legion-0-4 与 master-0 是同一张卡在两区的呈现身份。另见 PromptOverlay.vue 的 dockSource 自行出图。应核实席位和实例关联，保留姓名、血量、卡位及同名异卡。不要按名称或印刷编号全局去重。
+- 范围扫描。324 张有效卡文本查 返回主宰区、从主宰区、作为…军团…登场、视为/当作/变为…军团、草薙剑、特洛伊、替换…登场，补查 S01-0417。命中杨戬、复苏的奥西里斯、草薙剑、须佐之男、孙悟空、哮天犬·稚、冲田总司、渴求死亡的勇士。服务端 IsMasterLegion 置真仅孙悟空。另查移动、横置和战斗三处克隆。卡文命中仅用于筛查。8 条跨区夹具正常图片均清场。模拟加载失败时草薙剑从圣物区登场、墓地登场、公开结算区登场、手牌弃置、手牌打出圣物、手牌免费登场均残留。牌库登场和连续打出两张未复现。
+- 本地回执 dock-unique-1214 下的 authority.json、base3、details、paced、coordinator-probe.json、cross-zone 和 scan.json。原局和服务器未验证，等待修复范围裁定。
+
 ## STORE-20261214-GAPS｜测试快照预演反查缺失归档
 
 - 状态：本地定向回归通过，未部署。无对局数据。

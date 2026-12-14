@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
-import { promptDockPrototypeEnabled, promptDrawerRect, resolvePromptDock } from './promptDockAdmission'
+import { expandedPromptDrawer, promptDockPrototypeEnabled, promptDrawerRect, resolvePromptDock } from './promptDockAdmission'
 import { useMobileBattleDock } from './mobileBattleDock'
 const mobileDock = useMobileBattleDock()
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -946,20 +946,28 @@ const dockSource = computed(() => {
   }
 })
 
+// Keep a single copy of the controls inside the dialog, outside the scrolling text.
+const choicePanel = ref<HTMLElement | null>(null)
+const dockOptions = ref<HTMLElement | null>(null)
+const dockNeedsSpace = ref(false)
+watch(() => prompt.value?.promptId, () => { dockNeedsSpace.value = false })
 const dockRect = ref<ReturnType<typeof promptDrawerRect> | null>(null)
 const dockReason = ref('not-measured')
 // 收起时完全交还给原有展开条，避免旧宽高残留。
 const dockActive = computed(() => !minimized.value && Boolean(dockRect.value))
+const pinTextChoices = computed(() => !hasCardChoices.value && !isPreparation.value && !isInitiative.value
+  && displayedChoices.value.length <= 4 && (dockActive.value || props.mobileLayout))
 const dockStyle = computed(() => {
-  const box = dockRect.value
-  if (!box) return
+  const rect = dockRect.value
+  if (!rect) return
+  const box = dockNeedsSpace.value ? expandedPromptDrawer(rect, window.innerWidth, window.innerHeight) : rect
   const scale = props.dockScale || 1
-  // 与 GameBoard 的卡图宽度及详情内边距对齐，按钮和正文仍使用屏幕像素。
+  // 仅缩小停靠来源图，按钮和正文使用屏幕像素。
   return {
     left: `${box.left}px`, top: `${box.top}px`,
     width: `${box.width}px`, height: `${box.height}px`,
-    '--dock-image-width': `${(dockSource.value?.horizontal ? 250 : 207) * scale}px`,
-    '--dock-inset': `${15 * scale - 1}px`,
+    '--dock-image-width': `${(dockSource.value?.horizontal ? 250 : 207) * scale * 0.8}px`,
+    '--dock-inset': `${Math.min(10, Math.max(5, 10 * scale))}px`,
   }
 })
 function measurePromptDock() {
@@ -985,7 +993,25 @@ function measurePromptDock() {
   if (decision.dock) dockRect.value = promptDrawerRect(rect)
 }
 
-// 观战名单影响可用高度。棋盘缩放只改变 transform，由 GameBoard 的布局回调同步。
+// 结算顺序及计时会改变记录区高度。缩放只改变 transform，由棋盘布局回调同步。
+// Only grow during the current decision. Shrinking again as text reflows
+// would cause a resize loop and move a button underneath the pointer.
+watch([dockActive, choicePanel, dockOptions, () => prompt.value?.promptId], (_, __, cleanup) => {
+  if (!dockActive.value || typeof ResizeObserver === 'undefined') return
+  const panel = choicePanel.value
+  const body = panel?.querySelector<HTMLElement>('.prompt-choice-body')
+  if (!panel || !body) return
+  const observer = new ResizeObserver(() => {
+    if (!dockNeedsSpace.value && panel.isConnected && (body.clientHeight < 64 || panel.scrollHeight > panel.clientHeight + 1
+      || panel.scrollWidth > panel.clientWidth + 1)) {
+      observer.disconnect()
+      dockNeedsSpace.value = true
+    }
+  })
+  observer.observe(body)
+  observer.observe(panel)
+  cleanup(() => observer.disconnect())
+}, { flush:'post' })
 defineExpose({ measurePromptDock })
 watch([prompt, visible, minimized, () => props.mobileLayout, () => props.inspectorVisible, () => props.dockHost],
   measurePromptDock, { flush: 'post', immediate: true })
@@ -1280,7 +1306,7 @@ function kindLabel() {
         <button v-if="!diceSettled && !openingIntroSkipped" type="button" class="initiative-skip" @click="skipOpeningIntro">跳过演出</button>
       </section>
 
-      <section v-else-if="prompt" class="prompt-panel prompt-choice-panel" :class="{ 'prompt-information-panel': true, 'has-card-choices': hasCardChoices, 'single-card-row': isSingleCardRow, 'effect-decision': isEffectDecision }" role="dialog" :aria-label="promptTitle">
+      <section v-else-if="prompt" ref="choicePanel" class="prompt-panel prompt-choice-panel" :class="{ 'prompt-information-panel': true, 'has-card-choices': hasCardChoices, 'single-card-row': isSingleCardRow, 'effect-decision': isEffectDecision }" role="dialog" :aria-label="promptTitle">
         <!-- User decision 2026-12-03: the dialog's title row cost a full line of board
              space, so the prompt states itself in the body and the minimize control
              moved next to the confirm buttons. -->
@@ -1394,7 +1420,8 @@ function kindLabel() {
             </div>
           </section>
         </div>
-        <div v-else v-horizontal-scroll-arrows="'候选卡牌'" class="prompt-choices" @focusin="keepCandidateVisible" :class="{ 'prompt-card-strip': hasCardChoices, 'effect-option-list': isEffectOptionList, 'uniform-text-option-list': isUniformTextOptionList, 'response-target-list': prompt.kind === 'response-target' }"
+        <Teleport v-else :to="dockOptions || 'body'" :disabled="!pinTextChoices || !dockOptions">
+        <div v-horizontal-scroll-arrows="'候选卡牌'" class="prompt-choices" @focusin="keepCandidateVisible" :class="{ 'prompt-card-strip': hasCardChoices, 'effect-option-list': isEffectOptionList, 'uniform-text-option-list': isUniformTextOptionList, 'response-target-list': prompt.kind === 'response-target' }"
           :data-ui-contract="hasCardChoices ? 'equal-card-option-group' : 'equal-option-group'">
           <template v-for="choice in primaryChoices" :key="choice">
             <article v-if="prompt.kind === 'response-target'" class="response-target-row" :class="{ selected: activeSelected.includes(choice) }">
@@ -1421,6 +1448,7 @@ function kindLabel() {
             </button>
           </template>
         </div>
+        </Teleport>
         <section v-if="triggerResolutionPreview.length" class="trigger-resolution-preview" aria-label="确认前的实际结算顺序">
           <strong>结算顺序（先 → 后）</strong>
           <ol><li v-for="choice in triggerResolutionPreview" :key="choice">{{ label(choice) }}</li></ol>
@@ -1436,6 +1464,7 @@ function kindLabel() {
           </template>
         </section>
         </main>
+        <div v-if="pinTextChoices" ref="dockOptions" class="prompt-dock-options"></div>
         <footer v-if="!isPureEffectDecision" class="prompt-action-footer" data-ui-contract="equal-action-group">
           <button v-if="!dockActive" type="button" class="prompt-minimize prompt-minimize--footer" aria-label="最小化弹框" title="最小化"
             :disabled="l12State.pendingAction" @click="minimizePrompt">—</button>
@@ -1472,24 +1501,23 @@ function kindLabel() {
             <button :disabled="l12State.pendingAction" @click="resolveChoice('skip')">不发动</button>
             <button class="primary" :disabled="l12State.pendingAction || activeSelected.length !== 1" @click="resolveChoice(activeSelected[0])">加入手牌</button>
           </template>
-          <template v-else-if="prompt.data?.choiceMode === 'instant'">
-            <span>点击即确认</span>
-          </template>
-          <template v-else-if="isTriggerOrder">
-            <span class="order-final-preview" data-ui-contract="trigger-order-lifo-hint">{{ triggerResolutionPreview.length ? `确认后实际结算（先 → 后）：${triggerResolutionPreview.map(label).join(' → ')}` : '后选择的效果先结算；每个选项角标显示实际结算顺序。' }}</span>
-            <button class="primary prompt-confirm-choice" data-tutorial-action="confirm-prompt" :disabled="l12State.pendingAction || activeSelected.length !== prompt.maxChoose" @click="confirm">
-              {{ l12State.pendingAction ? '处理中…' : '确认发动顺序' }}
-            </button>
-          </template>
-          <template v-else>
-            <span v-if="isInfoConfirm">双方均确认后继续</span>
-            <button v-if="prompt.minChoose === 0 && !isInfoConfirm" :disabled="l12State.pendingAction" @click="selected = []; confirm()">不发动</button>
-            <button class="primary prompt-confirm-choice" data-tutorial-action="confirm-prompt" :disabled="l12State.pendingAction || !isPromptSelectionSubmittable(prompt, activeSelected)" @click="confirm">
-              {{ l12State.pendingAction ? '处理中…' : promptConfirmLabel }}
-            </button>
+          <template v-else-if="prompt.data?.choiceMode !== 'instant'">
+            <template v-if="isTriggerOrder">
+              <span class="order-final-preview" data-ui-contract="trigger-order-lifo-hint">{{ triggerResolutionPreview.length ? `确认后实际结算（先 → 后）：${triggerResolutionPreview.map(label).join(' → ')}` : '后选择的效果先结算；每个选项角标显示实际结算顺序。' }}</span>
+              <button class="primary prompt-confirm-choice" data-tutorial-action="confirm-prompt" :disabled="l12State.pendingAction || activeSelected.length !== prompt.maxChoose" @click="confirm">
+                {{ l12State.pendingAction ? '处理中…' : '确认发动顺序' }}
+              </button>
+            </template>
+            <template v-else>
+              <span v-if="isInfoConfirm">双方均确认后继续</span>
+              <button v-if="prompt.minChoose === 0 && !isInfoConfirm" :disabled="l12State.pendingAction" @click="selected = []; confirm()">不发动</button>
+              <button class="primary prompt-confirm-choice" data-tutorial-action="confirm-prompt" :disabled="l12State.pendingAction || !isPromptSelectionSubmittable(prompt, activeSelected)" @click="confirm">
+                {{ l12State.pendingAction ? '处理中…' : promptConfirmLabel }}
+              </button>
+            </template>
           </template>
         </footer>
-        <div v-if="dockActive" class="prompt-dock-tools">
+        <div v-if="dockActive || isPureEffectDecision" class="prompt-dock-tools">
           <button type="button" class="prompt-minimize prompt-minimize--footer" aria-label="最小化弹框" title="最小化"
             :disabled="l12State.pendingAction" @click="minimizePrompt">—</button>
         </div>
@@ -1791,7 +1819,7 @@ function kindLabel() {
    Keep the full name below a proportionally contained face and the existing 48px actions. */
 :global(html[data-l12-mobile="true"][data-l12-viewport] .l12-prompt-overlay.mobile-safe-overlay .mulligan-card.prompt-card-candidate){height:100%!important;min-height:0!important;max-height:184px!important}
 :global(html[data-l12-mobile="true"][data-l12-viewport] .l12-prompt-overlay.mobile-safe-overlay .mulligan-card .l12-card-image){height:calc(100% - 32px)!important;min-height:0!important;max-height:148px!important;flex:0 1 auto}
-/* 桌面卡效面板独立覆盖详情，底层查看器仍可更新。3100 是浮动详情层。 */
+/* 桌面卡效面板覆盖记录，保留记录的原始滚动位置。3100 是浮动详情层。 */
 .l12-prompt-overlay.dock-left {
   z-index:3101!important;
   right:auto;bottom:auto;padding:0;overflow:hidden;
@@ -1811,21 +1839,52 @@ function kindLabel() {
   box-sizing:border-box;width:var(--dock-image-width);max-width:100%;margin:0 auto 10px;
   overflow:hidden;flex-shrink:0;
 }
-.dock-left .prompt-choices:not(.prompt-card-strip) {
-  display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-height:0;
-  width:100%;max-width:100%;margin:8px 0 0;padding:0;
-}
-.dock-left .prompt-choices:not(.prompt-card-strip)>button,
-.dock-left .prompt-action-footer>button {
-  box-sizing:border-box;flex:1 1 100%;width:100%;min-width:0!important;max-width:100%;
-  height:auto;min-height:48px!important;max-height:none;padding:7px 6px!important;
-  white-space:normal;overflow-wrap:anywhere;
+.dock-left .prompt-dock-options {min-width:0;flex:none}
+.dock-left .prompt-dock-options .prompt-choices:not(.prompt-card-strip) {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:auto;
+  gap:5px;width:100%;min-height:0;max-height:none;overflow:visible;margin:5px 0 0;padding:0;
 }
 .dock-left .prompt-panel .prompt-action-footer {
-  flex:0 0 auto;min-height:0;max-height:42%;padding-top:6px;gap:6px;
-  overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
+  flex:0 0 auto;min-height:0;gap:5px;padding-top:5px;
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,64px),1fr));
+  align-items:stretch;max-height:none;overflow:visible;
 }
-.prompt-dock-tools {display:flex;flex:none;justify-content:flex-end;padding-top:6px}
+.dock-left .prompt-panel .prompt-action-footer:not(:has(> button)) {display:none}
+.dock-left .prompt-action-footer > span {grid-column:1/-1}
+.dock-left .prompt-dock-options .prompt-choices:not(.prompt-card-strip) button,
+.dock-left .prompt-panel .prompt-action-footer > button {
+  box-sizing:border-box;width:100%;min-width:0!important;max-width:100%;
+  height:auto;min-height:34px!important;max-height:none;padding:5px 4px!important;
+  font-size:var(--l12-board-copy,13px);line-height:1.3;white-space:normal;overflow-wrap:anywhere;overflow:visible;
+}
+.prompt-dock-options .prompt-choices:empty {display:none}
+.dock-left .prompt-dock-options .prompt-choices > :last-child:nth-child(odd) {grid-column:1/-1}
+.l12-prompt-overlay:not(.dock-left) .prompt-dock-options .prompt-choices {
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,110px),1fr));
+  margin:6px auto 0;gap:6px;max-height:none;
+}
+.l12-prompt-overlay:not(.dock-left) .prompt-dock-options .prompt-choices button {
+  height:auto;min-height:44px!important;padding:6px!important;line-height:1.25;overflow-wrap:anywhere;
+}
+.prompt-dock-tools {display:flex;flex:none;justify-content:flex-end;padding-top:5px}
+.dock-left .prompt-dock-tools .prompt-minimize--footer {
+  width:34px!important;min-width:34px!important;max-width:34px!important;
+  height:34px!important;min-height:34px!important;max-height:34px!important;
+}
+/* Share the last line with a single action. Leave long labels room to wrap. */
+@media (pointer:fine) {
+  .dock-left .prompt-action-footer:has(>button:only-of-type) {padding-right:39px}
+  .dock-left .prompt-action-footer:has(>button:only-of-type) + .prompt-dock-tools {
+    margin-top:-34px;padding:0;pointer-events:none;
+  }
+  .dock-left .prompt-dock-tools button {pointer-events:auto}
+}
+@media (pointer:coarse) {
+  .dock-left .prompt-panel .prompt-action-footer > button,
+  .dock-left .prompt-dock-options .prompt-choices:not(.prompt-card-strip) button,
+  .dock-left .prompt-dock-tools .prompt-minimize--footer {min-height:44px!important}
+  .dock-left .prompt-dock-tools .prompt-minimize--footer {min-width:44px!important}
+}
 @container (max-width:210px) {
   .dock-left>.prompt-panel.prompt-choice-panel {--l12-board-copy:13px;--l12-effect-copy:13px}
   .dock-left .prompt-situation {margin:0;padding:6px;line-height:1.5}
@@ -1833,6 +1892,5 @@ function kindLabel() {
   .dock-left .prompt-task-context {gap:4px}
   .dock-left .prompt-task-context>span {padding:2px 4px}
   .dock-left .prompt-source-image {margin-bottom:6px}
-  .dock-left .prompt-choices:not(.prompt-card-strip)>button {min-height:44px!important;padding:5px!important}
 }
 </style>

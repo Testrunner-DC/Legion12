@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "20261214-battle-prompt-copy",
+  "date": "2026-12-14",
+  "audience": "players",
+  "title": "对局弹框提示精简",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "对局弹框中可直接提交的选项不再显示“点击即确认”，为卡牌效果说明留出更多空间。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/PromptOverlay.vue"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "抵挡和支援时直接显示进攻值、已选张数和兵力，移除操作说明按钮。需要额外弃牌时单独提示。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/GameActions.vue",
+        "opcgpro-vue/src/l12/game/DefenseDecisionExplanation.vue",
+        "opcgpro-vue/src/l12/game/MobileBattleDock.css"
+      ]
+    }
+  ]
+}

@@ -509,6 +509,13 @@ function resetFilters() {
 </template>
 
 <style scoped>
+.archive-card{border-color:transparent;background:transparent}
+.archive-card:hover{transform:none;border-color:transparent;background:#55c7ce0d;box-shadow:none}
+.archive-card.selected{border-color:var(--cyan);background:#55c7ce12;box-shadow:none}
+.archive-card:focus-visible,.archive-tabs button:focus-visible{outline:2px solid #f2d68a;outline-offset:0}
+.archive-tabs button.active{color:#f1f8fa;background:#55c7ce12;box-shadow:inset 0 -3px #63d1d6}
+.archive-card>small{color:#a3b1b4}
+
 .archive-workspace{grid-template-columns:minmax(0,1fr) var(--l12-card-detail-sidebar-width,274px)}
 .archive-card-image{box-sizing:border-box;display:grid;min-width:0;min-height:0;place-items:stretch}
 .archive-image-open,

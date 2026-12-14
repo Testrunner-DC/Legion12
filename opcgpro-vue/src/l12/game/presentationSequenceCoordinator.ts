@@ -98,6 +98,9 @@ export function createPresentationSequenceCoordinator(
     if (!visualKey || !owner) return
     const previous = activeVisualOwners.get(visualKey)
     if (previous?.item === item) {
+      // A decoded face may replace a placeholder in the same reservation.
+      // The previous face was disposed in prepareVisualOwner. Release the new one.
+      previous.owner = owner
       owner.show()
       return
     }
@@ -140,6 +143,10 @@ export function createPresentationSequenceCoordinator(
   }
 
   const prepareVisualOwner = (item: PendingPresentation, owner: PreparedVisualOwner) => {
+    if (item.cancelled || item.released || !item.visualKey) {
+      if (item.visualOwner !== owner) owner.dispose()
+      return
+    }
     if (item.visualOwner === owner) {
       const visualKey = item.visualKey
       const current = visualKey ? activeVisualOwners.get(visualKey) : undefined
@@ -150,11 +157,11 @@ export function createPresentationSequenceCoordinator(
     }
     item.visualOwner?.dispose()
     item.visualOwner = owner
-    if (item.cancelled || !item.visualKey) {
-      owner.dispose()
+    const current = activeVisualOwners.get(item.visualKey)
+    if (current?.item === item) {
+      handoffVisualOwner(item, false)
       return
     }
-    const current = activeVisualOwners.get(item.visualKey)
     if (current) {
       if (current.item.released && orderedForVisualKey(item.visualKey)[0] === item)
         handoffVisualOwner(item, true)
@@ -303,6 +310,7 @@ export function createPresentationSequenceCoordinator(
     if (active?.visualOwner) owners.add(active.visualOwner)
     for (const { owner } of activeVisualOwners.values()) owners.add(owner)
     const visualKeys = [...activeVisualOwners.keys()]
+    if (active) active.cancelled = true
     for (const item of pending) item.cancelled = true
     pending.clear()
     entryMovementTransactions.clear()

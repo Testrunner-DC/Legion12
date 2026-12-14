@@ -622,7 +622,7 @@ load_failure_records() {
   if [[ ! -e "$failure_dir" && ! -L "$failure_dir" ]]; then return 0; fi
   assert_cleanup_root "$failure_dir" || { log "storage cleanup refused: failure receipt root is unsafe or unreadable"; return 1; }
   local listing row kind record name failed_commit
-  listing="$(find "$failure_dir" -mindepth 1 -maxdepth 1 -printf '%y:%p\n' | LC_ALL=C sort)" \
+  listing="$(find "$failure_dir" -mindepth 1 -maxdepth 1 -name $'*\n*' -printf 'x:unsafe\n' -o -printf '%y:%p\n' | LC_ALL=C sort)" \
     || { log "storage cleanup refused: failure receipt enumeration failed"; return 1; }
   while IFS= read -r row || [[ -n "$row" ]]; do
     [[ -n "$row" ]] || continue
@@ -635,21 +635,22 @@ load_failure_records() {
       log "runtime snapshot cleanup preserved completed diagnostic evidence without backup dependencies: ${record}"
       continue
     fi
-    # Only the runtime-backup planner may recognise a reconciled copy. In C order
-    # the normal receipt has already passed the full parser below. Preserve that
-    # authority and its runtimeBackup binding, never infer ownership from a name.
-    if [[ "$allow_completed_diagnostic" == 1 && "$kind" == f && "$name" =~ ^deployment-blocked-reconciled-([0-9a-f]{8})[.]txt$ ]]; then
+    # In C order all originals have already passed the parser below. A copy
+    # is never an independent authority, for either program or backup retention.
+    if [[ "$kind" == f && "$name" =~ ^deployment-blocked-reconciled-([0-9a-f]{8})[.]txt$ ]]; then
       local prefix="${BASH_REMATCH[1]}" original matched=0
       [[ -f "$record" && ! -L "$record" && -r "$record" ]] || return 1
       for original in "${failure_records[@]}"; do
         [[ -f "$original" && ! -L "$original" ]] || return 1
-        if cmp -s -- "$original" "$record" && grep -Eq "^previousCommit=${prefix}[0-9a-f]{32}$" "$original"; then
-          matched=1
-          break
+        if cmp -s -- "$original" "$record"; then
+          grep -Eq "^previousCommit=${prefix}[0-9a-f]{32}$" "$original" || return 1
+          matched=$((matched+1))
+        else
+          [[ "$?" == 1 ]] || return 1
         fi
       done
-      (( matched == 1 )) || { log "runtime snapshot cleanup refused: unbound reconciled receipt: ${record}"; return 1; }
-      log "runtime snapshot cleanup preserved duplicate receipt and original backup binding: ${record}"
+      (( matched == 1 )) || { log "storage cleanup refused: unbound or ambiguous reconciled receipt: ${record}"; return 1; }
+      log "storage cleanup preserved duplicate receipt and original backup binding: ${record}"
       continue
     fi
     if [[ "$kind" != "f" || ! "$name" =~ ^deploy-[0-9a-f]{12}-[0-9]{8}T[0-9]{6}Z[.]txt$ || ! -f "$record" || -L "$record" || ! -r "$record" ]]; then
@@ -673,91 +674,112 @@ load_failure_records() {
         print value["failedCommit"]
       }
     ' "$record")" || { log "storage cleanup refused: failure receipt is incomplete or cannot be parsed exactly once: ${record}"; return 1; }
+    if [[ "$allow_completed_diagnostic" == 0 ]]; then
+      [[ "$name" == "deploy-${failed_commit:0:12}-"* ]] ||
+        { log "storage cleanup refused: failure receipt commit does not match its name"; return 1; }
+    fi
     failure_records+=("$record")
   done <<< "$listing"
 }
 
 select_retained_releases() {
-  local active_target="$1" row candidate marker commit pin record grep_status failure_protected uncertain=0
-  local rollback_count=0
+  local active_target="$1" listing row candidate marker commit pin record grep_status failure_protected
+  local rank=0 active_seen=0 identity
   local -a failure_records
+  retained_releases=()
+  retirement_candidates=()
+  assert_cleanup_root "$releases_dir" || return 1
   load_failure_records || return 1
-  retained_releases=("$active_target")
-  assert_cleanup_child "$active_target" "$releases_dir" || return 1
-  [[ -d "$active_target" ]] || return 1
-  mapfile -t release_rows < <(find "$releases_dir" -mindepth 1 -maxdepth 1 -type d -printf '%T@:%p\n' | sort -rn)
-  for row in "${release_rows[@]}"; do
-    candidate="${row#*:}"
-    [[ "$candidate" == "$active_target" ]] && continue
-    pin="${candidate}/.PINNED"
-    if [[ -e "$pin" || -L "$pin" ]]; then
-      if [[ -f "$pin" && ! -L "$pin" ]]; then
-        retained_releases+=("$candidate")
-        log "storage cleanup retained explicitly PINNED release: ${candidate}"
-        continue
-      fi
-      log "storage cleanup refused: PINNED marker is unsafe: ${candidate}"
-      uncertain=1
-      continue
+  # An identical copy cannot validate a contradictory original. Older
+  # predecessors need not still exist, but their recorded identity must agree.
+  for record in "${failure_records[@]}"; do
+    awk -F= -v base="$releases_dir/" '
+      $1 == "previousCommit" { prev=$2 }
+      $1 == "previousTarget" { target=$2 }
+      END {
+        prefix=base prev "-"
+        if (length(prev) != 40 || index(target, prefix) != 1 ||
+            substr(target, length(prefix)+1) !~ /^[0-9]{8}T[0-9]{6}Z$/) exit 42
+      }' "$record" || { log "storage cleanup refused: inconsistent predecessor binding: $record"; return 1; }
+  done
+  [[ "$(readlink -f "$active_dir")" == "$active_target" ]] || return 1
+
+  # Deployment UTC stamps, not mutable directory mtimes, define the newest three.
+  # Capture the pipeline status before consuming any rows. Unknown entries,
+  # including links or malformed names, prevent the entire cleanup pass.
+  listing="$(find "$releases_dir" -mindepth 1 -maxdepth 1 -name $'*\n*' -printf 'unsafe\n' -o -printf '%y:%f\n' |
+    LC_ALL=C sort -r -t- -k2,2)" || return 1
+  while IFS= read -r row; do
+    if [[ ! "$row" =~ ^d:([0-9a-f]{40})-[0-9]{8}T[0-9]{6}Z$ ]]; then
+      log "storage cleanup refused: release may be incomplete or ownership is unknown: $row"
+      return 1
     fi
+    commit="${BASH_REMATCH[1]}"
+    candidate="${releases_dir}/${row#*:}"
     marker="${candidate}/.deployment-commit"
-    if ! assert_cleanup_child "$candidate" "$releases_dir" || [[ ! -f "$marker" || -L "$marker" ]]; then
-      log "storage cleanup refused: release may be incomplete or ownership is unknown: ${candidate}"
-      uncertain=1
-      continue
-    fi
-    commit="$(tr -d '\r\n' < "$marker")"
-    if [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then
-      log "storage cleanup refused: release identity is invalid: ${candidate}"
-      uncertain=1
+    pin="${candidate}/.PINNED"
+    assert_cleanup_child "$candidate" "$releases_dir" || return 1
+    [[ -d "$candidate" && -f "$marker" && ! -L "$marker" ]] &&
+      awk -v hash="$commit" '{ sub(/\r$/, ""); if ("x" $0 != "x" hash) exit 1 } END { if (NR != 1) exit 1 }' "$marker" ||
+      { log "storage cleanup refused: release identity is invalid: $candidate"; return 1; }
+    rank=$((rank+1))
+    if [[ "$candidate" == "$active_target" ]]; then active_seen=1; fi
+    if [[ -e "$pin" || -L "$pin" ]]; then
+      [[ -f "$pin" && ! -L "$pin" ]] || { log "storage cleanup refused: PINNED marker is unsafe: $candidate"; return 1; }
+      retained_releases+=("$candidate")
+      log "storage cleanup retained explicitly PINNED release: $candidate"
       continue
     fi
     failure_protected=0
     for record in "${failure_records[@]}"; do
-      if grep -Fqx "failedCommit=${commit}" "$record"; then
+      if grep -Fqx -e "failedCommit=$commit" -e "previousCommit=$commit" "$record"; then
         failure_protected=1
         break
       else
         grep_status=$?
         if [[ "$grep_status" -ne 1 ]]; then
-          log "storage cleanup refused: failure receipt read failed during ownership match: ${record}"
-          uncertain=1
-          break
+          log "storage cleanup refused: failure receipt read failed during ownership match: $record"
+          return 1
         fi
       fi
     done
-    (( uncertain == 0 )) || continue
     if (( failure_protected == 1 )); then
       retained_releases+=("$candidate")
-      log "storage cleanup retained failed release evidence: ${candidate}"
-    elif (( rollback_count < 1 )); then
+      log "storage cleanup retained failed release evidence: $candidate"
+    elif (( rank <= 3 )) || [[ "$candidate" == "$active_target" || "$candidate" == "${previous_target:-}" ]]; then
       retained_releases+=("$candidate")
-      rollback_count=$((rollback_count + 1))
+    else
+      identity="$(find "$candidate" -maxdepth 0 -type d -printf '%D:%i')" || return 1
+      [[ "$identity" =~ ^[0-9]+:[0-9]+$ ]] || return 1
+      retirement_candidates+=("$identity|$candidate")
     fi
-  done
-  (( uncertain == 0 )) || return 1
+  done <<< "$listing"
+  (( active_seen == 1 )) || return 1
   log "storage cleanup retained releases: ${retained_releases[*]}"
 }
 
 prune_release_set() {
-  local row candidate keep retained marker commit
-  for row in "${release_rows[@]}"; do
-    candidate="${row#*:}"
-    keep=0
-    for retained in "${retained_releases[@]}"; do [[ "$candidate" == "$retained" ]] && keep=1; done
-    (( keep == 1 )) && continue
-    assert_cleanup_child "$candidate" "$releases_dir" || continue
-    marker="${candidate}/.deployment-commit"
-    [[ -f "$marker" && ! -L "$marker" ]] \
-      || { log "storage cleanup skipped unverified release: ${candidate}"; continue; }
-    commit="$(tr -d '\r\n' < "$marker")"
-    [[ "$commit" =~ ^[0-9a-f]{40}$ ]] \
-      || { log "storage cleanup skipped release with invalid identity: ${candidate}"; continue; }
-    if ! rm -rf -- "$candidate"; then log "storage cleanup could not remove release; retained: ${candidate}"; continue; fi
-    log "storage cleanup removed release: ${candidate}"
+  local active_target="$1" row candidate identity marker commit
+  local -a planned=("${retirement_candidates[@]}")
+  (( ${#planned[@]} )) || return 0
+  # Still under the deployment lock. Revalidate every receipt and the complete
+  # candidate set before the first removal, then recheck each physical target.
+  select_retained_releases "$active_target" || return 1
+  [[ "${planned[*]}" == "${retirement_candidates[*]}" ]] || { log "storage cleanup stopped: release plan changed"; return 1; }
+  for row in "${planned[@]}"; do
+    candidate="${row#*|}"
+    identity="${row%%|*}"
+    marker="$candidate/.deployment-commit"
+    commit="${candidate##*/}"
+    assert_cleanup_child "$candidate" "$releases_dir" || return 1
+    [[ "$(readlink -f "$active_dir")" == "$active_target" && "$candidate" != "$active_target" &&
+       ! -e "$candidate/.PINNED" && ! -L "$candidate/.PINNED" && -d "$candidate" &&
+       "$(find "$candidate" -maxdepth 0 -type d -printf '%D:%i')" == "$identity" && -f "$marker" && ! -L "$marker" &&
+       "$(tr -d '\r' < "$marker")" == "${commit%%-*}" ]] || { log "storage cleanup stopped: release changed: $candidate"; return 1; }
+    rm -rf -- "$candidate" || { log "storage cleanup could not remove release: $candidate"; return 1; }
+    log "storage cleanup removed release: $candidate"
   done
 }
-
 runtime_backup_pair_verified() {
   local backup="$1" deadline="$2" checksum="${1}.sha256" name expected actual remaining size
   name="$(basename "$backup")" || return 1
@@ -982,12 +1004,14 @@ converge_testrun_storage() {
   local before after released
   before="$(tree_bytes "$releases_dir" "$backup_dir" "$incoming_dir" "$static_card_assets_dir" "$static_web_assets_dir")" || before=0
   select_retained_releases "$1" || { log "post-deploy storage cleanup skipped: release retention cannot be proven"; return 0; }
+  # The incoming proof still needs the release markers. Prune dependent assets
+  # only after successful program retirement, so they survive a changed plan.
+  prune_consumed_incoming || log "incoming cleanup skipped"
+  prune_release_set "$1" || { log "post-deploy storage cleanup skipped: release plan changed"; return 1; }
   prune_runtime_backup_groups || log "runtime snapshot cleanup skipped"
   prune_card_asset_versions || log "card asset cleanup skipped"
-  prune_consumed_incoming || log "incoming cleanup skipped"
   prune_managed_staging || log "staging cleanup skipped"
   if ! prune_web_assets "${retained_releases[@]}"; then log "web asset cleanup skipped; compatibility assets remain available"; fi
-  prune_release_set
   after="$(tree_bytes "$releases_dir" "$backup_dir" "$incoming_dir" "$static_card_assets_dir" "$static_web_assets_dir")" || after="$before"
   released=$((before > after ? before - after : 0))
   log "post-deploy storage cleanup: before=${before} bytes, after=${after} bytes, released=${released} bytes"
@@ -1394,8 +1418,8 @@ fi
 # again (the old order deadlocked the testrun host at 1630/1536 MB). Retention keeps the
 # active release plus its rollback window, failures and pins, so this only removes what
 # the post-deploy cleanup would have removed anyway.
-if [[ -z "$test_root" ]]; then
-  if select_retained_releases "$budget_previous_target" && prune_release_set; then
+if [[ -z "$test_root" && "$mode" == deploy ]]; then
+  if select_retained_releases "$budget_previous_target" && prune_release_set "$budget_previous_target"; then
     log "pre-budget release retention applied before the storage projection"
   else
     log "pre-budget release retention skipped: release retention cannot be proven"

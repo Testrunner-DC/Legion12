@@ -292,7 +292,8 @@ stop_service_and_confirm
     foreach ($contract in @(
         'failure_stage="post-success-storage-cleanup"',
         'converge_testrun_storage "$release_dir"',
-        'rollback_count < 1',
+        'rank <= 3',
+        'if [[ -z "$test_root" && "$mode" == deploy ]]; then',
         'program_budget_bytes=$((1536 * 1024 * 1024))',
         'data_budget_bytes=$((512 * 1024 * 1024))',
         'temporary_budget_bytes=$((1024 * 1024 * 1024))',
@@ -300,7 +301,9 @@ stop_service_and_confirm
         'storage cleanup retained explicitly PINNED release:',
         'storage cleanup retained failed release evidence:',
         'storage cleanup refused: release may be incomplete or ownership is unknown:',
-        '(( uncertain == 0 )) || return 1',
+        '(( active_seen == 1 )) || return 1',
+        'prune_release_set "$budget_previous_target"',
+        'prune_release_set "$1" ||',
         'newWebMissing=${new_web_growth}',
         'accounting=logical',
         'release_logical + hydrate_logical',
@@ -329,9 +332,9 @@ stop_service_and_confirm
     }
 
     # Use the actual parser. A second name is accepted only for byte-identical
-    # backup evidence and never changes release ownership decisions.
+    # evidence, with the original still authoritative for both consumers.
     $receiptProbe = Join-Path $fixture "reconciled.sh"
-    $receiptFunctions = foreach ($fn in 'assert_cleanup_root','load_failure_records') {
+    $receiptFunctions = foreach ($fn in 'assert_cleanup_root','assert_cleanup_child','load_failure_records','select_retained_releases','prune_release_set') {
         $match = [regex]::Match($dailySource, "(?ms)^$fn\(\) \{\r?\n.*?^\}")
         Assert-True $match.Success "Missing receipt guard $fn"
         $match.Value
@@ -359,19 +362,94 @@ cp "$original" "$copy"
 load_failure_records 1
 [[ ${#failure_records[@]} == 1 && ${failure_records[0]} == "$original" ]]
 cmp -s "$original" "$copy"
-if load_failure_records 0; then exit 31; fi
+load_failure_records 0
+[[ ${#failure_records[@]} == 1 && ${failure_records[0]} == "$original" ]]
 printf 'extra=1\n' >> "$copy"
-if load_failure_records 1; then exit 32; fi
+if load_failure_records 1 || load_failure_records 0; then exit 32; fi
 cp "$original" "$copy"
 mv "$copy" "$failure_dir/deployment-blocked-reconciled-cccccccc.txt"
-if load_failure_records 1; then exit 33; fi
+if load_failure_records 1 || load_failure_records 0; then exit 33; fi
 mv "$failure_dir/deployment-blocked-reconciled-cccccccc.txt" "$copy"
 mv "$original" "$failure_dir/../saved.txt"
-if load_failure_records 1; then exit 34; fi
+if load_failure_records 1 || load_failure_records 0; then exit 34; fi
+mv "$failure_dir/../saved.txt" "$original"
+second="$failure_dir/deploy-aaaaaaaaaaaa-20261212T123457Z.txt"
+cp "$original" "$second"
+if load_failure_records 0; then exit 35; fi
+mv "$second" "$failure_dir/../ambiguous.txt"
+
+# All mutations are confined to this test's disposable directory.
+releases_dir="$failure_dir/../versions"
+mkdir "$releases_dir"
+releases_dir="$(readlink -f "$releases_dir")"
+version() {
+  local sha
+  sha="$(printf '%040d' "$1")"
+  printf '%s/%s-202612%02dT123456Z' "$releases_dir" "$sha" "$1"
+}
+for i in 1 2 3 4 5 6 7 8 9; do
+  path="$(version "$i")"; mkdir "$path"; printf '%040d\n' "$i" > "$path/.deployment-commit"
+done
+active_dir="$(version 1)"
+previous_target="$(version 2)"
+touch "$(version 3)/.PINNED"
+# Versions 4 and 5 are the failed and previous commits. Version 6 has
+# newer mtime than 7, but its deployment stamp is older.
+failed="$(printf '%040d' 4)"
+prior="$(printf '%040d' 5)"
+mv "$original" "$failure_dir/../sample.txt"
+mv "$copy" "$failure_dir/../duplicate.txt"
+original="$failure_dir/deploy-${failed:0:12}-20261204T123456Z.txt"
+copy="$failure_dir/deployment-blocked-reconciled-${prior:0:8}.txt"
+printf 'status=failed\nfailedCommit=%s\nfailureStage=verify-new-release\ndisposition=preserve\npreviousCommit=%s\npreviousTarget=%s\nruntime=/fixture/runtime\nruntimeBackup=\nrecordedAt=2026-12-04T12:34:56Z\n' \
+  "$failed" "$prior" "$(version 5)" > "$original"
+cp "$original" "$copy"
+touch -t 203012121234 "$(version 6)"
+# A syntactically valid receipt that points at a different predecessor must
+# not let that directory become eligible, even with an identical copy.
+mv "$original" "$failure_dir/../correct.txt"
+sed "s|^previousTarget=.*|previousTarget=$(version 6)|" "$failure_dir/../correct.txt" > "$original"
+cp "$original" "$copy"
+if select_retained_releases "$active_dir"; then echo 'mismatched predecessor accepted'; exit 41; fi
+mv "$failure_dir/../correct.txt" "$original"
+cp "$original" "$copy"
+select_retained_releases "$active_dir"
+[[ ${#retained_releases[@]} == 8 ]]
+touch "$(version 6)/.PINNED"
+if prune_release_set "$active_dir"; then exit 36; fi
+[[ -d "$(version 6)" ]]
+mv "$(version 6)/.PINNED" "$failure_dir/../held"
+select_retained_releases "$active_dir"
+printf 'unknown\n' > "$failure_dir/unknown.txt"
+if prune_release_set "$active_dir"; then exit 37; fi
+[[ -d "$(version 6)" ]]
+mv "$failure_dir/unknown.txt" "$failure_dir/../unknown.txt"
+select_retained_releases "$active_dir"
+printf '%040d\n' 1 > "$(version 6)/.deployment-commit"
+if prune_release_set "$active_dir"; then exit 38; fi
+[[ -d "$(version 6)" ]]
+printf '%040d\n' 6 > "$(version 6)/.deployment-commit"
+mkdir "$releases_dir/unowned"
+if select_retained_releases "$active_dir"; then exit 39; fi
+rmdir "$releases_dir/unowned"
+if select_retained_releases "$(version 6)"; then exit 40; fi
+select_retained_releases "$active_dir"
+prune_release_set "$active_dir"
+[[ ! -e "$(version 6)" ]]
+for i in 1 2 3 4 5 7 8 9; do [[ -d "$(version "$i")" ]]; done
+cmp -s "$original" "$copy"
+select_retained_releases "$active_dir"
+prune_release_set "$active_dir"
+[[ ${#retained_releases[@]} == 8 ]]
+printf 'retention fixture passed\n'
 '@
     [IO.File]::WriteAllText($receiptProbe,(($receiptFunctions + $receiptCases) -join "`n").Replace("`r",""),[Text.UTF8Encoding]::new($false))
     $receiptResult = Invoke-NativeCapture $shell @((ConvertTo-MsysPath $receiptProbe), (ConvertTo-MsysPath (Join-Path $fixture "receipt-copy")))
     Assert-True ($receiptResult.ExitCode -eq 0) "Reconciled receipt protection failed: $($receiptResult.Output)"
+
+    Assert-True ($receiptResult.Output.Contains('retention fixture passed')) 'Program retention regression did not finish.'
+    Assert-True (-not $windowsSource.Contains('/opt/legion12-testrun-releases') -and -not $windowsSource.Contains('rm -rf')) 'Windows must not prune releases outside server retention.'
+    Write-Host '[L12 testrun] exact receipts, retained versions, late protection, stale identity and unknown entries passed.'
 
     # Execute the actual release-layout projection against cold, hot, partial,
     # conflicting, and unsafe cache trees. This locks the projection to the
@@ -839,7 +917,7 @@ runtime_dir=synthetic-runtime; backup_dir=synthetic-backups; failure_dir=synthet
     }
     $root = Join-Path $fixture "server"
     $rootPosix = ConvertTo-MsysPath $root
-    $oldRelease = Join-Path $root "opt\legion12-testrun-releases\$commitA-old"
+    $oldRelease = Join-Path $root "opt\legion12-testrun-releases\$commitA-20250103T000000Z"
     $runtime = Join-Path $root "opt\legion12-testrun-runtime"
     $incoming = Join-Path $root "opt\legion12-testrun-deployment\incoming"
     $fakeBin = Join-Path $root "fake-bin"
@@ -1081,14 +1159,14 @@ exit 0
     & $tar -czf $successArchive -C $releaseRoot .
     $releaseBase = Join-Path $root "opt\legion12-testrun-releases"
     $expiredCommit = "d" * 40
-    $expiredRelease = Join-Path $releaseBase "$expiredCommit-expired"
+    $expiredRelease = Join-Path $releaseBase "$expiredCommit-20250102T000000Z"
     New-Item -ItemType Directory -Path (Join-Path $expiredRelease "opcgpro-vue\dist\assets"), (Join-Path $expiredRelease "opcgpro-vue\dist-testrun\assets") -Force | Out-Null
     Write-Utf8NoBom (Join-Path $expiredRelease ".deployment-commit") "$expiredCommit`n"
     Write-Utf8NoBom (Join-Path $expiredRelease "opcgpro-vue\dist\assets\expired.js") "expired"
     Write-Utf8NoBom (Join-Path $expiredRelease "opcgpro-vue\dist-testrun\assets\expired.js") "expired"
     (Get-Item -LiteralPath $expiredRelease).LastWriteTimeUtc = [DateTime]::UtcNow.AddDays(-10)
     $pinnedCommit = "5" * 40
-    $pinnedRelease = Join-Path $releaseBase "$pinnedCommit-pinned"
+    $pinnedRelease = Join-Path $releaseBase "$pinnedCommit-20250101T000000Z"
     New-Item -ItemType Directory -Path (Join-Path $pinnedRelease "opcgpro-vue\dist\assets"), (Join-Path $pinnedRelease "opcgpro-vue\dist-testrun\assets") -Force | Out-Null
     Write-Utf8NoBom (Join-Path $pinnedRelease ".deployment-commit") "$pinnedCommit`n"
     Write-Utf8NoBom (Join-Path $pinnedRelease ".PINNED") "operator evidence hold`n"
@@ -1122,8 +1200,8 @@ exit 0
     finally { foreach ($entry in $successSaved.GetEnumerator()) { [Environment]::SetEnvironmentVariable($entry.Key, $entry.Value, "Process") } }
     Assert-True ($successDeploy.ExitCode -eq 0) "Successful storage-convergence fixture failed: $($successDeploy.Output)"
     Assert-True ((Get-Content -LiteralPath (Join-Path $root "opt\legion12-testrun") -Raw).Contains($commitC)) "Successful deploy did not activate the expected commit."
-    Assert-True (@(Get-ChildItem -LiteralPath $releaseBase -Directory).Count -eq 4) "Release retention did not converge to current + one rollback + failed/PINNED evidence."
-    Assert-True (-not (Test-Path -LiteralPath $expiredRelease)) "Ordinary release outside current + one rollback was retained."
+    Assert-True (@(Get-ChildItem -LiteralPath $releaseBase -Directory).Count -eq 4) "Release retention did not converge to three newest plus pinned evidence."
+    Assert-True (-not (Test-Path -LiteralPath $expiredRelease)) "Ordinary release outside the three newest was retained."
     Assert-True (Test-Path -LiteralPath $pinnedRelease -PathType Container) "Explicitly PINNED release evidence was deleted."
     Assert-True ($successDeploy.Output.Contains("retained failed release evidence") -and $successDeploy.Output.Contains("retained explicitly PINNED release")) `
         "Protected release reasons were not reported."
@@ -1156,14 +1234,14 @@ exit 0
     }
     finally { foreach ($entry in $repeatSaved.GetEnumerator()) { [Environment]::SetEnvironmentVariable($entry.Key, $entry.Value, "Process") } }
     Assert-True ($repeatDeploy.ExitCode -eq 0) "Repeated storage-convergence run was not idempotent: $($repeatDeploy.Output)"
-    Assert-True (@(Get-ChildItem -LiteralPath $releaseBase -Directory).Count -eq 4) "Repeated cleanup did not preserve current + one rollback + protected evidence."
+    Assert-True (@(Get-ChildItem -LiteralPath $releaseBase -Directory).Count -eq 5) "Repeated cleanup did not preserve three newest plus failed predecessor and pinned evidence."
     Assert-True ($null -ne (Get-ChildItem -LiteralPath $releaseBase -Directory | Where-Object Name -Like "$commitC-*" | Select-Object -First 1)) "Repeated cleanup removed the immediately previous release."
     Assert-True (Test-Path -LiteralPath $pinnedRelease -PathType Container) "Repeated cleanup deleted PINNED evidence."
     Assert-True (Test-Path -LiteralPath $unprovenIncoming -PathType Leaf) "Repeated cleanup deleted an unproven incoming artifact."
 
     $failureDirectory = Join-Path $root "opt\legion12-testrun-deployment\failures"
     $cleanupProbeCommit = "6" * 40
-    $cleanupProbeRelease = Join-Path $releaseBase "$cleanupProbeCommit-cleanup-probe"
+    $cleanupProbeRelease = Join-Path $releaseBase "$cleanupProbeCommit-20241231T000000Z"
     New-Item -ItemType Directory -Path (Join-Path $cleanupProbeRelease "opcgpro-vue\dist\assets"), (Join-Path $cleanupProbeRelease "opcgpro-vue\dist-testrun\assets") -Force | Out-Null
     Write-Utf8NoBom (Join-Path $cleanupProbeRelease ".deployment-commit") "$cleanupProbeCommit`n"
     (Get-Item -LiteralPath $cleanupProbeRelease).LastWriteTimeUtc = [DateTime]::UtcNow.AddDays(-30)

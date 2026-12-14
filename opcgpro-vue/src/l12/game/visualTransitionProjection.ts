@@ -88,6 +88,29 @@ export function persistentMasterMovementAnchorId(event: Pick<ActionEvent, 'playe
   return player?.master.masterId === card.cardId ? `master-${player.playerIndex}` : null
 }
 
+// The public seat anchor carries no private id. Only a public return for
+// this seat's current master proves which moving instance it represents.
+export function returnedMasterLegion(player: PlayerView, events: ActionEvent[]) {
+  if (player.master.deployedAsLegion) return
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i]!
+    if (event.playerIndex !== player.playerIndex || (event.type !== 'return' && event.type !== 'leave')) continue
+    const returning = event.cards?.find(card =>
+      persistentMasterMovementAnchorId(event, card, 'field', 'master', [player]) !== null)
+    if (returning) return returning
+  }
+}
+
+// Piles render just their public top. Readers and prompt art are separate views.
+export function movingZoneFaces(player: PlayerView, events: ActionEvent[], owned: ReadonlySet<string>) {
+  const covers = (card?: Card | null) => Boolean(card?.instanceId && owned.has(card.instanceId))
+  return {
+    master: owned.size > 0 && covers(returnedMasterLegion(player, events)),
+    library: covers(player.libraryTop),
+    graveyard: covers(player.graveyard?.at(-1)),
+  }
+}
+
 export function resolveMovementSourceZone(originZone: unknown, instanceId: string | undefined,
   fallback: VisualZone, cursorZone?: VisualZone, hintedZone?: VisualZone):
   { zone: VisualZone; evidence: MovementSourceEvidence } {
@@ -460,6 +483,14 @@ export function claimCardStateTransitions(state: CardStateClaimState, revision: 
     // A zone migration carries its terminal orientation. The metadata frame
     // and a relic becoming a legion are not independent rest/ready actions.
     if (priorZone && nextZone && priorZone !== nextZone) return false
+    // A combined snapshot can start and finish with the same master anchor.
+    // Its returning legion already carries the terminal rotation. Do not also
+    // animate a synthetic turn of the seat. Explicit later facts still win.
+    if (nextZone === 'master' && freshEvents.some(event =>
+      (event.type === 'return' || event.type === 'leave')
+      && event.playerIndex != null && change.instanceId === `master-${event.playerIndex}`
+      && event.cards?.some(card => card.cardType === 'master' && card.isMasterLegion === true
+        && !card.hidden && card.instanceId && card.tapped === change.toTapped))) return false
     const lastEvent = [...freshEvents].reverse().find(event =>
       event.cards?.some(card => card.instanceId === change.instanceId))
     if (!lastEvent || (lastEvent.type !== 'put' && lastEvent.type !== 'enter')) return true

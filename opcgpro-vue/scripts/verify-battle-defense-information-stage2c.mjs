@@ -10,6 +10,7 @@ const output = path.resolve('artifacts/stage2c-defense-information')
 fs.mkdirSync(output, { recursive: true })
 const viewports = [
   { width: 1280, height: 720, mobile: false },
+  { width: 1696, height: 1184, mobile: false },
   { width: 320, height: 568, mobile: true },
   { width: 360, height: 800, mobile: true },
   { width: 390, height: 844, mobile: true },
@@ -41,29 +42,6 @@ async function visibleHitbox(locator, label) {
   assert.ok(evidence.insideViewport && evidence.clippedBy.length === 0 && evidence.hit,
     `${label}: control must be initially visible and hit-testable without auto-scroll: ${JSON.stringify(evidence)}`)
   return evidence
-}
-async function visibleExplanationTrigger(page, viewport, label) {
-  const trigger = page.locator('.combat-decision-info-trigger')
-  const hitbox = await visibleHitbox(trigger, label)
-  const evidence = await trigger.evaluate(button => {
-    const rect = button.getBoundingClientRect()
-    const style = getComputedStyle(button)
-    const visualCover = [...document.querySelectorAll('.combat-presentation, .combat-versus')].flatMap(element => {
-      const cover = element.getBoundingClientRect()
-      const overlapWidth = Math.max(0, Math.min(rect.right, cover.right) - Math.max(rect.left, cover.left))
-      const overlapHeight = Math.max(0, Math.min(rect.bottom, cover.bottom) - Math.max(rect.top, cover.top))
-      return overlapWidth * overlapHeight > 1 ? [{ className: element.className, overlapWidth, overlapHeight }] : []
-    })
-    return { lane: button.parentElement?.className, display: style.display, visibility: style.visibility,
-      opacity: Number(style.opacity), visualCover }
-  })
-  assert.ok(evidence.display !== 'none' && evidence.visibility === 'visible' && evidence.opacity > 0,
-    `${label}: explanation entry must be visually rendered: ${JSON.stringify(evidence)}`)
-  if (viewport.mobile) {
-    assert.match(evidence.lane, /mobile-battle-dock__tools/, `${label}: explanation entry needs its own dock row`)
-    assert.deepEqual(evidence.visualCover, [], `${label}: combat values must not paint over explanation entry`)
-  }
-  return { ...hitbox, ...evidence }
 }
 async function visibleDecisionButtons(panel, decision, label) {
   const confirm = panel.getByRole('button', { name: `确认${decision}` })
@@ -98,19 +76,17 @@ try {
     const decision = kind === 'defense' ? '抵挡' : '支援'
     assert.equal(await panel.getByRole('button', { name: `不${decision}` }).count(), 1)
     await visibleDecisionButtons(panel, decision, `${viewport.width}x${viewport.height} ${kind} initial`)
-    const triggerEvidence = await visibleExplanationTrigger(page, viewport, `${viewport.width}x${viewport.height} ${kind} explanation trigger`)
-    const details = page.locator('.combat-decision-info-panel')
-    await page.screenshot({ path: path.join(output, `${kind}-${viewport.width}x${viewport.height}-before.png`) })
-    await page.locator('.combat-decision-info-trigger').click()
-    await details.waitFor()
-    assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), '返回选择')
-    const text = await details.innerText()
-    assert.match(text, /进攻值/)
-    assert.match(text, /已选/)
-    assert.match(text, /立即提交放弃/)
-    assert.match(text, kind === 'defense' ? /弃置这些军团/ : /支援军团阵亡/)
+    assert.equal(await page.locator('.combat-decision-info-trigger, .combat-decision-info-panel').count(), 0)
+    const summary = panel.locator('.defense-explanation')
+    await summary.waitFor({ state: 'visible' })
+    const initial = await summary.innerText()
+    assert.match(initial, /^进攻值\d+ \/ 已选0张，兵力\d+$/)
+    assert.equal(await panel.locator('.defense-extra-cost').count(), 0)
+    const before = Number(initial.split('兵力')[1])
+    if (kind === 'defense') assert.equal(before, 0)
+    else assert.ok(before > 0)
     const geometry = await page.evaluate(() => {
-      const selector = document.querySelector('.combat-decision-info-panel') || document.querySelector('.combat-resolution-panel')
+      const selector = document.querySelector('.combat-resolution-panel')
       const rect = selector.getBoundingClientRect()
       const root = document.documentElement
       return { rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom },
@@ -118,10 +94,8 @@ try {
     })
     assert.ok(geometry.scrollWidth <= geometry.viewportWidth + 1, `${viewport.width}x${viewport.height} ${kind}: horizontal overflow ${JSON.stringify(geometry)}`)
     assert.ok(geometry.rect.left >= -1 && geometry.rect.right <= viewport.width + 1 && geometry.rect.top >= -1 && geometry.rect.bottom <= viewport.height + 1,
-      `${viewport.width}x${viewport.height} ${kind}: explanation outside viewport ${JSON.stringify(geometry)}`)
+      `${viewport.width}x${viewport.height} ${kind}: decision outside viewport ${JSON.stringify(geometry)}`)
     await page.screenshot({ path: path.join(output, `${kind}-${viewport.width}x${viewport.height}.png`) })
-    await details.getByRole('button', { name: '返回选择' }).click()
-    assert.ok(await page.locator('.combat-decision-info-trigger').evaluate(node => node === document.activeElement), 'closing explanation must restore focus')
     if (viewport.mobile) {
       await page.locator('.combat-decision-minimize').click()
       await page.locator('.combat-decision-restore').click()
@@ -134,24 +108,31 @@ try {
       assert.equal(expected, 1, 'selected blocker must be retained before decline')
     } else {
       await page.locator('.my-half .formation-slot').nth(3).click()
-      await page.locator('.combat-decision-info-trigger').click()
-      assert.match(await page.locator('.combat-decision-info-panel').innerText(), /已选 1 张支援军团/)
-      await page.locator('.combat-decision-info-panel').getByRole('button', { name: '返回选择' }).click()
     }
+    const selected = await summary.innerText()
+    if (!viewport.mobile) {
+      assert.equal(await page.locator('.record-log .combat-resolution-panel.defense-docked').count(), 1)
+      const minimize = page.locator('.defense-dock-fold')
+      await visibleHitbox(minimize, 'defense minimize')
+      await minimize.click()
+      await page.locator('.defense-dock-restore').click()
+      assert.equal(await summary.innerText(), selected)
+    }
+    assert.match(selected, /^进攻值\d+ \/ 已选1张，兵力\d+$/)
+    assert.ok(Number(selected.split('兵力')[1]) > before)
     await visibleDecisionButtons(panel, decision, `${viewport.width}x${viewport.height} ${kind} before decline`)
     await panel.getByRole('button', { name: `不${decision}` }).click()
     const command = await page.evaluate(() => window.__sentCommands.at(-1)?.command)
     assert.equal(command?.type, 'resolveDefense')
     assert.deepEqual(command.cardInstanceIds, [], `${kind} decline must submit an empty choice despite local selection`)
-    results.push({ viewport: `${viewport.width}x${viewport.height}`, kind, geometry, triggerEvidence })
+    results.push({ viewport: `${viewport.width}x${viewport.height}`, kind, geometry, initial, selected })
   }
   await page.setViewportSize({ width: 1280, height: 720 })
   for (const kind of ['defense', 'support']) {
     await page.goto(`${target}?field=full&hand=6&${kind}=1&easy-defense=1&richard-tax=1`, { waitUntil: 'domcontentloaded' })
     await page.locator('.combat-resolution-panel').waitFor()
-    await page.locator('.combat-decision-info-trigger').click()
-    assert.match(await page.locator('.combat-decision-info-panel').innerText(), /额外弃置 1 张手牌/)
-    await page.locator('.combat-decision-info-panel').getByRole('button', { name: '返回选择' }).click()
+    assert.equal(await page.locator('.combat-resolution-panel .defense-extra-cost').innerText(), '另弃1张手牌')
+    assert.match(await page.locator('.combat-resolution-panel .defense-explanation').innerText(), /^进攻值1000 /)
     const chosen = kind === 'defense'
       ? await page.locator('.l12-hand[data-player-index="0"] .hand-card-wrap').first().getAttribute('data-flip-id')
       : 'fixture-support-back-row'

@@ -12,6 +12,26 @@ const card = (instanceId, cardId = 'S02-0609', tapped = false) => ({
   instanceId, cardId, name: instanceId, cardType: 'legion', faction: 'otherworld', cost: 1,
   baseTroops: 1000, troops: 1000, disasterLevel: 0, tapped, summonRound: 1,
 })
+// Physical zones only. The same illustration on another card or in a reader
+// must not cause the top of a pile or the other seat's master to disappear.
+{
+  const first = card('first'), twin = card('twin')
+  const master = { ...card('deployed','test-master'), cardType:'master', isMasterLegion:true }
+  const event = { type:'return', playerIndex:0, cards:[master], text:'返回主宰区' }
+  const player = { playerIndex:0, master:{ masterId:'test-master' }, libraryTop:twin, graveyard:[twin,first] }
+  const owned = new Set([first.instanceId, master.instanceId])
+  const zones = (p=player, events=[event]) => model.movingZoneFaces(p, events, owned)
+  assert.deepEqual(zones(), { library:false, graveyard:true, master:true })
+  assert.deepEqual(zones({ ...player, libraryTop:first, graveyard:[first,twin] }),
+    { library:true, graveyard:false, master:true })
+  assert.equal(zones({ ...player, playerIndex:1 }).master, false)
+  assert.equal(zones({ ...player, master:{masterId:'another'} }).master, false)
+  assert.equal(zones(player,[{ ...event, cards:[{ ...master, hidden:true }] }]).master, false)
+  assert.equal(zones(player,[event,{...event,cards:[{ ...master, instanceId:'another' }]}]).master, false)
+  assert.equal(zones({ ...player, libraryTop:null }).library, false)
+  owned.clear()
+  assert.deepEqual(zones(), { library:false, graveyard:false, master:false })
+}
 const sourceCard = card('nuada', 'ST06-M1')
 const targetCard = card('target')
 assert.deepEqual(model.resolveMovementSourceZone('hand', sourceCard.instanceId, 'field', 'field', 'graveyard'),
@@ -361,6 +381,18 @@ const returnedPlayer={...transformPlayer,field:[[null,null,null],[null,null,null
 transformEqual(model.collectVisualFieldState([returnedPlayer]).get('master-0'),{instanceId:'master-0',tapped:true,zone:'master'},
   'a returned master resumes its ordinary public state identity')
 const transformState=model.createCardStateClaimState()
+// Coalesced updates expose the seat on both sides of a full round trip.
+const seatBefore = model.collectVisualFieldState([{ ...returnedPlayer, master:{...returnedPlayer.master,tapped:false} }])
+const seatAfter = model.collectVisualFieldState([returnedPlayer])
+const returnedEvent = { sequence:21,type:'return',playerIndex:0,cards:[transformSource] }
+model.resetCardStateClaimState(transformState,20,seatBefore,20)
+transformEqual(model.claimCardStateTransitions(transformState,21,seatAfter,[returnedEvent]),[],
+  'return already carries final rotation, including a merged snapshot')
+model.resetCardStateClaimState(transformState,20,seatBefore,20)
+transformEqual(model.claimCardStateTransitions(transformState,21,seatAfter,[{ ...returnedEvent,playerIndex:1 }]).length,1,
+  'a return on the other seat does not consume this master turn')
+transformEqual(model.returnedMasterLegion(returnedPlayer,[returnedEvent])?.instanceId,transformSource.instanceId,
+  'a new turn during the return keeps the same physical owner')
 const priorTransform=new Map([[transformSource.instanceId,{instanceId:transformSource.instanceId,tapped:true}]])
 const nextTransform=new Map([[transformSource.instanceId,{instanceId:transformSource.instanceId,tapped:false}]])
 const transformEvent={sequence:21,type:'put',playerIndex:0,originZone:'master',cards:[{...transformSource,tapped:false}]}
@@ -395,4 +427,4 @@ transformEqual(model.claimCardStateTransitions(transformState,21,new Map([[trans
   {instanceId:transformSource.instanceId,tapped:false,zone:'field'}]]),[]),[],
   'a known relic-to-field boundary is not an inferred standalone state turn, including legacy event shapes')
 
-console.log(`Battle visual transition projection passed: ${107+transformAssertions}/${107+transformAssertions} assertions`)
+console.log(`Battle visual transition projection passed: ${115+transformAssertions}/${115+transformAssertions} assertions`)

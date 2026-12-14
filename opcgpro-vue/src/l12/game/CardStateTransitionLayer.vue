@@ -5,7 +5,7 @@ import { landscapeTeleportElement, settleElementGeometry, viewportLayoutRect } f
 import type { ActionEvent, PlayerView } from '../types'
 import { acquireAuthoritativeCardVisibility } from './authoritativeCardVisibility'
 import { snapshotDecodedAuthoritativeCardVisual } from './authoritativeCardVisualSnapshot'
-import { battleMotionStrength, claimCardStateTransitions, collectVisualFieldState, createCardStateClaimState, resetCardStateClaimState } from './visualTransitionProjection'
+import { battleMotionStrength, claimCardStateTransitions, collectVisualFieldState, createCardStateClaimState, resetCardStateClaimState, returnedMasterLegion } from './visualTransitionProjection'
 import type { PreparedVisualOwner, PresentationReservation, PresentationSequenceCoordinator } from './presentationSequenceCoordinator'
 
 type Transition = {
@@ -73,6 +73,14 @@ let activePreparation: AbortController | null = null
 
 function cardElement(instanceId: string) {
   return document.querySelector(`[data-l12-game-stage] [data-card-instance-id="${CSS.escape(instanceId)}"]`)
+}
+
+// Keep the seat id for DOM geometry. A queued turn of a returning master
+// must wait for the physical card's flight instead of using a separate lane.
+function transitionOwner(instanceId: string) {
+  const seat = props.players.find(player => instanceId === `master-${player.playerIndex}`)
+  const returned = seat && returnedMasterLegion(seat, props.events)
+  return returned ? { visualKey: returned.instanceId } : { visualKey: instanceId }
 }
 
 function attackTargetElement(transition: Transition) {
@@ -206,6 +214,10 @@ function createPreparedTransition(transition: Omit<Transition,
   sourceGhost.querySelectorAll('[data-card-instance-id]').forEach(node => node.removeAttribute('data-card-instance-id'))
   sourceGhost.classList.remove('tapped', 'selected')
   sourceGhost.dataset.l12CardStateAnimationFace = 'true'
+  // A preceding move may be covering the persistent inner surface when
+  // we take the snapshot. Only the clone should lose that inherited lease.
+  const face = sourceGhost.querySelector<HTMLElement>('[data-l12-authoritative-card-visibility-surface]')
+  if (face) face.style.visibility = 'visible'
   Object.assign(sourceGhost.style, {
     width: '100%', height: '100%', margin: '0', transform: 'none', transition: 'none',
     visibility: 'visible', pointerEvents: 'none',
@@ -524,7 +536,7 @@ watch(() => [props.revision, props.synchronizing, collectVisualFieldState(props.
     sourceGhost.style.visibility = 'visible'
     const sourcePixelsReady = snapshotDecodedAuthoritativeCardVisual(source, sourceGhost)
     const presentationReservation = props.sequenceCoordinator.reserve(change.orderingSequence, 30,
-      { visualKey: instanceId })
+      transitionOwner(instanceId))
     presentationReservation.setPaused(props.paused)
     const transition = createPreparedTransition({
       key: transitionKey,
@@ -563,7 +575,7 @@ function requeueInterruptedTransition() {
   sourceGhost.style.visibility = 'visible'
   const sourcePixelsReady = snapshotDecodedAuthoritativeCardVisual(source, sourceGhost)
   const reservation = props.sequenceCoordinator.reserve(previous.orderingSequence, 30,
-    { visualKey: previous.instanceId })
+    transitionOwner(previous.instanceId))
   reservation.setPaused(false)
   const rebuilt = createPreparedTransition({
     key: previous.key,

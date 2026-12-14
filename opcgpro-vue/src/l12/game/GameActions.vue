@@ -43,13 +43,13 @@ const blockReady = computed(() => selectedBlockers.value.length > 0 && (attackVa
     </template>
     <template v-else-if="game.phase === 'Defense' && game.pendingDefense?.stage === 'DefenseChoice' && me.playerIndex === 1 - game.pendingDefense.attackerPlayer && defenseTargetType === 'master'">
       <small class="action-actor-badge self">你在防守</small>
-      <DefenseDecisionExplanation :game="game" :me="me" :defense-ids="defenseIds" :support-ids="supportIds" :defense-target-type="defenseTargetType" compact />
+      <DefenseDecisionExplanation :game="game" :me="me" :defense-ids="defenseIds" :support-ids="supportIds" :defense-target-type="defenseTargetType" />
       <button class="primary" data-tutorial-action="confirm-defense" :disabled="!blockReady || busy" @click="emit('command', 'resolveDefense')">确认抵挡</button>
       <button class="danger" data-tutorial-action="decline-defense" :disabled="busy" @click="emit('command', 'resolveDefense', { cardInstanceIds: [] })">不抵挡</button>
     </template>
     <template v-else-if="game.phase === 'Defense' && game.pendingDefense?.stage === 'DefenseChoice' && me.playerIndex === 1 - game.pendingDefense.attackerPlayer && defenseTargetType === 'legion'">
       <small class="action-actor-badge self">你在防守</small>
-      <DefenseDecisionExplanation :game="game" :me="me" :defense-ids="defenseIds" :support-ids="supportIds" :defense-target-type="defenseTargetType" compact />
+      <DefenseDecisionExplanation :game="game" :me="me" :defense-ids="defenseIds" :support-ids="supportIds" :defense-target-type="defenseTargetType" />
       <button class="primary" data-tutorial-action="confirm-defense" :disabled="!supportReady || busy" @click="emit('command', 'resolveDefense')">确认支援</button>
       <button class="danger" data-tutorial-action="decline-defense" :disabled="busy" @click="emit('command', 'resolveDefense', { cardInstanceIds: [], supportInstanceId: null })">不支援</button>
     </template>

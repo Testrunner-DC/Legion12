@@ -44,6 +44,21 @@ check(drawLayer.includes('data-ui-contract="draw-flight-back"'), '抽牌飞行�
 check(drawLayer.includes('html[data-l12-animation="off"]'), '抽牌飞行必须在关动画时关闭')
 check(!/cardId|imageUrl/.test(drawLayer), '抽牌飞行不得读取卡面身份：只画卡背')
 
+check(drawLayer.includes('acquireAuthoritativeCardVisibility(target)') && drawLayer.includes('release()')
+  && drawLayer.includes('@animationend.self=') && drawLayer.includes('@animationcancel.self=')
+  && drawLayer.includes('onBeforeUnmount(clearFlights)'), '抽牌飞行时只遮新增落点，完成、中断和卸载均需还原')
+check(drawLayer.includes('targets.length !== sequences.length') && drawLayer.includes('!before.includes(node)')
+  && drawLayer.includes('props.synchronizing'), '重连与混合手牌变化不猜测抽牌落点')
+check(board.indexOf('<ZoneMovementPresentationLayer') >= 0
+  && board.indexOf('<ZoneMovementPresentationLayer') < board.indexOf('<PlayerMat')
+  && board.indexOf('<CardStateTransitionLayer') >= 0
+  && board.indexOf('<CardStateTransitionLayer') < board.indexOf('<PlayerMat'),
+  '移区和横置必须在双方区域重绘前抓取旧卡面')
+check(['library','graveyard','master'].every(zone => playerMat.includes('movingFaces?.' + zone))
+  && playerMat.includes('.pile.face-in-motion > .pile-card')
+  && playerMat.includes('.master-column.face-in-motion .master-visual-body')
+  && board.split(':moving-faces="').length === 3, '双方牌库、墓地与主宰区只遮移动实体的卡图')
+
 const projection = read('src/l12/game/visualTransitionProjection.ts')
 const publicFaceBody = projection.slice(projection.indexOf('export function isAuthoritativePublicFaceMovement'),
   projection.indexOf('export function isMovementCardConcealed'))

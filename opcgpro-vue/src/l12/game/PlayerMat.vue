@@ -17,6 +17,7 @@ import { landscapeTeleportTarget } from '../mobileViewport'
 
 const props = defineProps<{
   player: PlayerView
+  movingFaces?: { master: boolean; library: boolean; graveyard: boolean }
   side: 'my' | 'opponent'
   controllable?: boolean
   viewerPlayerIndex?: number
@@ -447,7 +448,7 @@ onBeforeUnmount(() => {
           </button>
         </template>
       </div>
-      <div class="master-column" data-l12-zone="master">
+      <div class="master-column" data-l12-zone="master" :class="{ 'face-in-motion': movingFaces?.master }">
         <button class="mini-master" data-l12-persistent-card-zone data-tutorial-anchor="master" :data-tutorial-player-index="player.playerIndex"
           :data-card-instance-id="`master-${player.playerIndex}`" :aria-label="`${player.master.masterName}，生命 ${player.master.hp}/${player.master.maxHp}`"
           :class="{ targetable: !controllable && attackMode && masterTargetable, tapped: player.master.tapped, 'combat-target': combatTargetMaster, 'master-legion-deployed': player.master.deployedAsLegion }"
@@ -552,14 +553,14 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="mat-piles">
-      <div class="pile deck" data-l12-zone="library" data-tutorial-anchor="library" :data-tutorial-player-index="player.playerIndex">
+      <div class="pile deck" data-l12-zone="library" :class="{ 'face-in-motion': movingFaces?.library }" data-tutorial-anchor="library" :data-tutorial-player-index="player.playerIndex">
         <div class="pile-card" :class="{ 'card-back': !player.libraryTop }"><CardImage v-if="player.libraryTop" :card-id="player.libraryTop.cardId" :legacy-url="player.libraryTop.imageUrl" :alt="player.libraryTop.name" intent="thumb" eager @mouseenter="emit('focus', player.libraryTop)"/><i v-else>XII</i></div>
         <b class="value-badge pile-count" :key="player.libraryCount"
           :class="{ 'count-loss': (libraryCountDelta ?? 0) < 0, 'count-gain': (libraryCountDelta ?? 0) > 0 }">{{ player.libraryCount }}<em
             v-if="libraryCountDelta !== null" :key="`lib-delta-${player.libraryCount}`" class="value-delta"
             :class="{ gain: libraryCountDelta > 0 }" aria-hidden="true">{{ libraryCountDelta > 0 ? `+${libraryCountDelta}` : libraryCountDelta }}</em></b><span>牌库</span>
       </div>
-      <button class="pile graveyard" data-l12-zone="graveyard" @click="emit('graveyard', player.playerIndex)">
+      <button class="pile graveyard" data-l12-zone="graveyard" :class="{ 'face-in-motion': movingFaces?.graveyard }" @click="emit('graveyard', player.playerIndex)">
         <div class="pile-card">
           <CardImage v-if="topGraveyard" :card-id="topGraveyard.cardId" :legacy-url="topGraveyard.imageUrl" :alt="topGraveyard.name" intent="thumb" eager />
           <i v-else>墓</i>
@@ -676,6 +677,10 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+/* Only the physical face yields to an animation. Keep count, health, frame
+   and click targets in place, including the graveyard reader. */
+.pile.face-in-motion > .pile-card,
+.master-column.face-in-motion .master-visual-body { visibility:hidden; opacity:0 }
 .l12-player-mat{--commander-area:300px;box-sizing:border-box;width:min(100%,1320px);margin-inline:auto;grid-template-columns:minmax(270px,300px) minmax(500px,1fr) 100px 132px;grid-template-rows:auto auto minmax(30px,1fr);justify-content:center;gap:6px 10px}
 .commander-zone{position:relative;grid-column:1;grid-row:1/-1;align-self:center;grid-template-columns:140px 100px;min-height:200px}.battle-zone{grid-column:2;grid-row:1/-1;align-self:center;transform:none}.mat-piles{grid-column:3;grid-row:1/-1;align-self:center;width:100px;height:286px;grid-template-rows:repeat(2,140px);gap:6px;transform:none}.mat-piles .pile,.mat-piles .pile.deck{box-sizing:border-box;width:100px;height:140px;min-height:140px}.mat-piles .pile-card{width:96px;height:134px}.mat-piles .pile span{left:5px;bottom:5px;padding:3px 6px;border:1px solid rgba(238,238,228,.38);background:rgba(5,7,8,.78);line-height:1;white-space:nowrap}.mat-piles .pile .pile-count{right:5px;top:5px;min-width:34px!important;height:28px!important;padding:0 8px!important;font-size:max(17px,var(--l12-board-copy,13px))!important}.master-column .mini-master{width:140px;height:196px}.master-column .mini-master>span{left:8px;right:8px;bottom:40px;overflow:visible;white-space:nowrap;text-overflow:clip;line-height:1.35}.relic-zone{width:100px;height:140px}
 .resource-zone{grid-column:4;grid-row:1/-1;display:flex;box-sizing:border-box;width:132px;max-width:132px;align-self:center;justify-self:start;flex-direction:column;gap:7px}.resource-faction-action,.resource-morale-summary,.resource-morale-stack{box-sizing:border-box;width:132px;max-width:132px;flex:none}.resource-faction-action{order:1;justify-self:start}.resource-morale-summary{order:2;display:grid;grid-template-columns:56px 76px;height:34px;align-items:stretch}.resource-morale-stack{order:3}.side-opponent .resource-morale-stack{order:1;flex-wrap:wrap-reverse;align-content:flex-end}.side-opponent .resource-morale-summary{order:2}.side-opponent .resource-faction-action{order:3}.resource-morale-label{display:grid;box-sizing:border-box;min-width:56px;height:34px;place-items:center;padding:0 5px;border:1px solid color-mix(in srgb,var(--resource-accent,#d2c8a5) 48%,#5b625f);border-right:0;background:rgba(7,10,11,.64);color:#d2d4cf;font-size:var(--l12-board-copy,13px);font-weight:900;letter-spacing:.08em;line-height:1;white-space:nowrap}.resource-morale-count{box-sizing:border-box;width:76px;max-width:76px;justify-self:stretch;margin:0}.resource-morale-stack{display:flex;min-height:46px;flex-flow:row wrap;align-content:flex-start;align-items:center;justify-content:flex-start;gap:6px;padding:5px 5px;border:1px solid color-mix(in srgb,var(--resource-accent,#d2c8a5) 38%,#454c49);background:linear-gradient(145deg,rgba(19,23,23,.78),rgba(5,8,9,.62));box-shadow:inset 3px 0 color-mix(in srgb,var(--resource-accent,#d2c8a5) 65%,transparent)}
