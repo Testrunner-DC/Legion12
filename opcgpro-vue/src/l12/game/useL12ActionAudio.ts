@@ -18,6 +18,25 @@ function ensureContext() {
   return context
 }
 
+// Device discovery can block the renderer for hundreds of milliseconds.
+// Only prepare on a visible board after first paint. No resume or tone here:
+// the first trusted input still unlocks suspended contexts where required.
+export function scheduleL12ActionAudio() {
+  if (context || typeof window === 'undefined' || !window.requestIdleCallback) return
+  let idle: number | undefined
+  const paint = window.requestAnimationFrame(() => {
+    idle = window.requestIdleCallback(() => {
+      const { isMuted, sfxVolume } = useAudioStore.getState()
+      if (context || document.hidden || isMuted || sfxVolume <= 0) return
+      try { ensureContext() } catch { /* Retry on a user gesture. */ }
+    })
+  })
+  return () => {
+    window.cancelAnimationFrame(paint)
+    if (idle !== undefined) window.cancelIdleCallback(idle)
+  }
+}
+
 export function primeL12ActionAudio() {
   const current = ensureContext()
   if (current?.state === 'suspended') void current.resume().catch(() => undefined)

@@ -1,12 +1,80 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
+import ts from 'typescript'
+import { runInNewContext } from 'node:vm'
 import { actionPresentationFromEvent } from '../src/l12/game/actionPresentation.ts'
 
 // 2026-12-02：阶段音效从「源码字符串存在」升级为行为断言 + 服务端文案集合比对。
 const root = path.resolve(import.meta.dirname, '..')
 const serverRoot = path.resolve(root, '..', '服务端WebSocket/TwelveLegions')
 const clientSource = fs.readFileSync(path.join(root, 'src/l12/game/actionPresentation.ts'), 'utf8')
+
+// Execute the actual board audio module with deterministic scheduling and a
+// suspended device. No test needs to start a physical output device.
+const audioModule = ts.transpileModule(fs.readFileSync(path.join(root, 'src/l12/game/useL12ActionAudio.ts'), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText
+function device({ muted = false, volume = 1, hidden = false, failFirst = false, legacy = false } = {}) {
+  const events = []
+  const prefs = { isMuted: muted, sfxVolume: volume }
+  let paint, idle
+  class Context {
+    constructor() {
+      events.push('create')
+      if (failFirst) { failFirst = false; throw Error('gesture required') }
+      this.state = 'suspended'
+    }
+    async resume() { events.push('resume'); this.state = 'running' }
+  }
+  const fakeWindow = {
+    AudioContext: Context, requestAnimationFrame(fn) { paint = fn; return 1 },
+    cancelAnimationFrame() { paint = undefined },
+    requestIdleCallback: legacy ? undefined : fn => { idle = fn; return 2 },
+    cancelIdleCallback() { idle = undefined },
+  }
+  const api = {}
+  runInNewContext(audioModule, {
+    exports: api, window: fakeWindow, document: { hidden },
+    require(name) {
+      assert.equal(name, '@/store/audioStore')
+      return { useAudioStore: { getState: () => prefs } }
+    },
+  })
+  return { api, events, prefs, paint: () => paint?.(), idle: () => idle?.() }
+}
+for (const settings of [{ muted: true }, { volume: 0 }, { hidden: true }, { legacy: true }]) {
+  const d = device(settings)
+  d.api.scheduleL12ActionAudio()
+  d.paint(); d.idle()
+  assert.deepEqual(d.events, [])
+}
+for (const afterPaint of [true, false]) {
+  const d = device()
+  const cancel = d.api.scheduleL12ActionAudio()
+  if (afterPaint) d.paint()
+  cancel(); d.paint(); d.idle()
+  assert.deepEqual(d.events, [])
+}
+for (const failFirst of [true, false]) {
+  const d = device({ failFirst })
+  d.api.scheduleL12ActionAudio()
+  assert.deepEqual(d.events, [])
+  d.paint()
+  assert.deepEqual(d.events, [])
+  d.idle()
+  assert.deepEqual(d.events, ['create'])
+  d.api.primeL12ActionAudio()
+  d.api.primeL12ActionAudio()
+  assert.deepEqual(d.events, failFirst ? ['create', 'create', 'resume'] : ['create', 'resume'])
+}
+{
+  const d = device()
+  d.api.scheduleL12ActionAudio()
+  d.paint(); d.api.primeL12ActionAudio(); d.idle()
+  assert.deepEqual(d.events, ['create', 'resume'])
+}
+console.log('Board audio idle preparation passed (9 scenarios).')
 
 let assertions = 0
 const check = (condition, message) => { assertions += 1; assert.ok(condition, message) }

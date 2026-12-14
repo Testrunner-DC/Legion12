@@ -68,6 +68,7 @@ export async function measureBattleFrames(page) {
         const list = document.querySelector('.battle-event-log .event-list')
         const countRows = () => list.querySelectorAll('[data-event-sequence]').length
         if (!list || !list.clientHeight || list.scrollTop <= 0) throw Error('Hidden log window')
+        const viewport = list.clientHeight, scrollHeight = list.scrollHeight
         const tail = readLog()
         list.dispatchEvent(new WheelEvent('wheel', { deltaY: -1 }))
         list.scrollTop = 1
@@ -83,7 +84,7 @@ export async function measureBattleFrames(page) {
         const historyRows = countRows()
         if (list.scrollTop > 1 || !readLog().endsWith(tail)) throw Error('History mismatch ' + [kind, historyRows, list.scrollTop, readLog().endsWith(tail)])
         const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(readLog()))
-        results.push({ kind, events: events.length, rows: rowCount, historyRows, repeats, initialMs: rounded(mounted - start),
+        results.push({ kind, events: events.length, rows: rowCount, viewport, scrollHeight, historyRows, repeats, initialMs: rounded(mounted - start),
           updateMs: rounded(updated - updateAt), settledMs: rounded(end - updateAt),
           gapsMs: measured.map(sample => sample.gap), above50ms: measured.filter(sample => sample.gap > 50).length,
           logHash: Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('') })

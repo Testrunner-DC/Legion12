@@ -6,7 +6,7 @@ import {
   actionPresentationFromEvent,
   type ActionPresentation,
 } from './actionPresentation'
-import { playL12ActionSound, primeL12ActionAudio } from './useL12ActionAudio'
+import { playL12ActionSound, primeL12ActionAudio, scheduleL12ActionAudio } from './useL12ActionAudio'
 import { landscapeTeleportTarget } from '../mobileViewport'
 
 const props = withDefaults(defineProps<{
@@ -86,12 +86,15 @@ watch(() => props.paused, paused => {
   if (!paused) showNext()
 })
 
+let cancelAudioPreparation: (() => void) | undefined
 onMounted(() => {
+  cancelAudioPreparation = scheduleL12ActionAudio()
   window.addEventListener('pointerdown', primeL12ActionAudio, { once: true })
   window.addEventListener('keydown', primeL12ActionAudio, { once: true })
 })
 
 onBeforeUnmount(() => {
+  cancelAudioPreparation?.()
   window.removeEventListener('pointerdown', primeL12ActionAudio)
   window.removeEventListener('keydown', primeL12ActionAudio)
   resetPresentation()

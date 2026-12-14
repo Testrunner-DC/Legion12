@@ -59,10 +59,56 @@ window.pair = {
   arm(actor) {
     if (!this.idle() || document.hidden) throw Error('Board unavailable')
     const { matchId, revision } = state.game
-    const t = trace = { actor, revision }
+    const t = trace = { actor, revision, earlierAudioInit: window.pairedAudioInit ?? 0 }
+    const audioStarts = window.pairedAudioStarts = []
+    // Only keep numeric intervals inside this test. Do not collect URLs,
+    // attribution, content, user identifiers or raw input.
+    const tasks = []
+    const frames = []
+    const frameSupport = actor && PerformanceObserver.supportedEntryTypes.includes('long-animation-frame')
+    const collectFrames = entries => {
+      for (const entry of entries) {
+        const end = entry.startTime + entry.duration
+        if (entry.styleAndLayoutStart > 0) frames.push(['layout', entry.styleAndLayoutStart, end])
+        for (const item of entry.scripts ?? []) frames.push(['script', item.startTime, item.startTime + item.duration])
+      }
+    }
+    const frameObserver = frameSupport ? new PerformanceObserver(list => collectFrames(list.getEntries())) : null
+    frameObserver?.observe({ type: 'long-animation-frame' })
+    const supported = actor && PerformanceObserver.supportedEntryTypes.includes('longtask')
+    const record = entries => {
+      for (const entry of entries) {
+        const start = performance.timeOrigin + entry.startTime
+        tasks.push([start, start + entry.duration])
+      }
+    }
+    const observer = supported ? new PerformanceObserver(list => record(list.getEntries())) : null
+    observer?.observe({ type: 'longtask' })
     const fail = () => { t.failed = true }
     document.addEventListener('visibilitychange', fail, { once: true })
-    t.cleanup = () => document.removeEventListener('visibilitychange', fail)
+    t.cleanup = () => {
+      document.removeEventListener('visibilitychange', fail)
+      t.audioInit = audioStarts.reduce((sum, [a, b]) => sum + b - a, 0)
+      t.audioOverlap = audioStarts.reduce((sum, [a, b]) =>
+        sum + Math.max(0, Math.min(t.captured, b) - Math.max(t.click, a)), 0)
+      if (frameObserver) {
+        collectFrames(frameObserver.takeRecords())
+        frameObserver.disconnect()
+        const from = t.click - performance.timeOrigin, to = t.captured - performance.timeOrigin
+        const sum = type => frames.reduce((total, [key, start, end]) =>
+          total + (key === type ? Math.max(0, Math.min(end, to) - Math.max(start, from)) : 0), 0)
+        t.inputScript = sum('script')
+        t.inputLayout = sum('layout')
+      }
+      if (!observer) return
+      record(observer.takeRecords())
+      observer.disconnect()
+      const overlap = (from, to) => tasks.reduce((sum, [start, end]) =>
+        sum + Math.max(0, Math.min(to, end) - Math.max(from, start)), 0)
+      t.longTaskInput = overlap(t.click, t.captured)
+      t.longTaskHandler = overlap(t.captured, t.sent)
+      t.longTaskAfter = overlap(t.sent, t.free)
+    }
     if (actor) window.addEventListener('click', e => {
       if (!e.isTrusted) return fail()
       // A busy renderer may dispatch this trusted click well after it was queued.
@@ -89,6 +135,7 @@ window.pair = {
   },
   done: () => trace.failed || !!trace.free,
   finish() {
+    trace.audioRunning = Number(window.pairedAudioContext?.state === 'running')
     trace.cleanup()
     window.sent = window.ack = window.published = undefined
     return trace
@@ -99,6 +146,52 @@ function inject(code, marker, replacement) {
   assert.equal(code.split(marker).length, 2, 'Timing boundary changed')
   return code.replace(marker, replacement)
 }
+// Optional CPU samples only on this synthetic loopback page. Discard the
+// raw trace, script URLs, arguments and sources. Retain local module/line
+// counts and generic runtime buckets only for the pre-dispatch interval.
+async function startInputSampling(page, base) {
+  if (process.env.L12_PAIRED_INPUT_SAMPLES !== '1') return
+  assert.equal(new URL(page.url()).origin, base)
+  const session = await page.context().newCDPSession(page)
+  await session.send('Performance.enable')
+  await session.send('Profiler.enable')
+  const origin = await page.evaluate(() => performance.timeOrigin)
+  const navigation = (await session.send('Performance.getMetrics')).metrics.find(x => x.name === 'NavigationStart')
+  assert.ok(navigation?.value)
+  await session.send('Profiler.start')
+  return async (trace, actor) => {
+    const { profile } = await session.send('Profiler.stop')
+    await session.detach()
+    const parent = new Map(), labels = new Map()
+    for (const node of profile.nodes) {
+      for (const child of node.children ?? []) parent.set(child, node.id)
+      const { url, lineNumber, functionName } = node.callFrame
+      const local = url.startsWith(base + '/') ? new URL(url).pathname : ''
+      const pathLabel = local.match(/^\/(?:src\/l12|node_modules|@fs)\/.*\/([a-zA-Z0-9_.-]+)$/)?.[1]
+      const known = ['(idle)', '(program)', '(garbage collector)'].includes(functionName)
+      labels.set(node.id, pathLabel ? pathLabel + ':' + (lineNumber + 1) : known ? functionName : 'other')
+    }
+    const start = (trace.click - origin) * 1000 + navigation.value * 1e6
+    const end = start + (trace.captured - trace.click) * 1000
+    const counts = new Map()
+    let at = profile.startTime
+    for (const [i, id] of profile.samples.entries()) {
+      at += profile.timeDeltas[i]
+      if (at < start || at > end) continue
+      const stack = []
+      for (let key = id; key != null && stack.length < 6; key = parent.get(key)) {
+        const label = labels.get(key)
+        if (label && label !== 'other' && label !== stack.at(-1)) stack.push(label)
+      }
+      const key = stack.join(' <- ') || 'other'
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+    const samples = [...counts.entries()].sort((a,b) => b[1] - a[1]).slice(0, 12)
+    writeFileSync(path.join(process.env.L12_PAIRED_OUT, 'input-' + actor + '.json'),
+      JSON.stringify({ delay: trace.captured - trace.click, samples }))
+  }
+}
+
 const server = await createServer({ root, configLoader: 'runner', cacheDir, logLevel: 'error',
   server: { host: '127.0.0.1', port: 0, hmr: false }, plugins: [{
     name: 'paired-battle-timing', enforce: 'pre',
@@ -106,6 +199,8 @@ const server = await createServer({ root, configLoader: 'runner', cacheDir, logL
     load(id) { if (id === '/__pair.js') return entry },
     transform(code, id) {
       if (id.endsWith('/src/l12/perf/clientPerf.ts')) return code + '\nexport const probeBusy = () => boardBusy?.()'
+      if (id.endsWith('/src/l12/game/useL12ActionAudio.ts'))
+        return inject(code, 'context = new Constructor()', 'const start = performance.timeOrigin + performance.now(); context = new Constructor(); window.pairedAudioContext = context; window.pairedAudioInit = performance.timeOrigin + performance.now() - start; window.pairedAudioStarts?.push([start, performance.timeOrigin + performance.now()])')
       if (id.endsWith('/src/l12/game/logViewModel.ts'))
         return inject(code, 'pendingCombatId?: string): LogRow[] {', 'pendingCombatId?: string): LogRow[] { window.logVisits++;')
       if (!id.endsWith('/src/l12/net.ts')) return
@@ -157,13 +252,17 @@ try {
     const button = pages[actor].locator('[data-tutorial-action="keep-all-mulligan"]:visible')
     await button.click({ trial: true })
     await both(p => p.waitForFunction(() => window.pair.idle()))
+    const stopSampling = await startInputSampling(pages[actor], base)
     await both((p, i) => p.evaluate(active => window.pair.arm(active), i === actor))
     console.log('arm')
     assert.equal(await read(), 'ready')
     await button.click()
     await both(p => p.waitForFunction(() => window.pair.done()))
-    const traces = await both(p => p.evaluate(() => window.pair.finish()))
+    // Allow timing entries to be delivered after both free stamps are sealed.
+    const traces = await both(p => p.evaluate(() =>
+      new Promise(resolve => requestAnimationFrame(() => resolve(window.pair.finish())))))
     const own = traces[actor], peer = traces[1 - actor]
+    await stopSampling?.(own, actor)
     assert.equal(own.revision, peer.revision)
     assert.ok(own.click && own.captured >= own.click && own.sent >= own.captured)
     assert.ok(own.ack >= own.received && own.free >= own.ack)
@@ -172,6 +271,13 @@ try {
     }
     const ms = stamp => Math.round((stamp - own.click) * 100) / 100
     console.log('sample ' + JSON.stringify({
+      longTaskSupported: Number(own.longTaskInput !== undefined),
+      longFrameSupported: Number(own.inputScript !== undefined),
+      earlierAudioInit: own.earlierAudioInit, audioRunning: own.audioRunning,
+      audioInit: own.audioInit, audioOverlap: own.audioOverlap,
+      inputScript: own.inputScript ?? 0, inputLayoutAndPaint: own.inputLayout ?? 0,
+      inputBlocked: own.longTaskInput ?? 0, handlerBlocked: own.longTaskHandler ?? 0,
+      afterSendBlocked: own.longTaskAfter ?? 0,
       clickToCapture: ms(own.captured), captureToSend: Math.round((own.sent - own.captured) * 100) / 100,
       send: ms(own.sent), actorRx: ms(own.received),
       actorPublish: ms(own.published), ack: ms(own.ack), actorFrame: ms(own.paint), actorFree: ms(own.free),

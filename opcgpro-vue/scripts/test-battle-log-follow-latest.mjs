@@ -192,17 +192,34 @@ await check('no ResizeObserver fallback still follows updates and neutral view',
   const f = await fixture({ observer: false, neutral: true }); assert(f.atBottom())
   f.events.value.push(event(13)); await flush(); assert(f.atBottom()); f.app.unmount()
 })
+await check('large viewport adds a scroll buffer and preserves latest anchor after resize', async () => {
+  const f = await fixture({ events: Array.from({ length: 180 }, (_, i) => event(i + 1)) })
+  f.list.viewport = 2600
+  await f.resize()
+  await flush()
+  assert(f.list.scrollHeight >= 1.2 * f.list.clientHeight)
+  assert.equal(f.state.visible.at(-1).sequence, 180)
+  assert(f.atBottom())
+  f.wheel(-1)
+  f.scroll(170)
+  const first = f.state.visible[0].sequence
+  f.list.viewport = 2900
+  await f.resize()
+  assert.equal(f.state.visible[0].sequence, first)
+  f.app.unmount()
+})
+
 await check('long history grows upward on demand, anchors reading and keeps the newest rows live', async () => {
   const events = Array.from({ length: 180 }, (_, i) => event(i + 1))
   const f = await fixture({ events })
-  assert.equal(f.state.visible.length, 48)
+  assert.equal(f.state.visible.length, 24)
   assert.equal(f.state.visible.at(-1).sequence, 180)
   assert(f.atBottom())
   f.wheel(-1)
   const old = f.list.scrollHeight
   f.scroll(2)
   await flush()
-  assert.equal(f.state.visible.length, 96)
+  assert.equal(f.state.visible.length, 72)
   assert.equal(f.list.scrollTop, 2 + f.list.scrollHeight - old)
   const first = f.state.visible[0].sequence
   f.events.value.push(event(181))
@@ -216,7 +233,7 @@ await check('long history grows upward on demand, anchors reading and keeps the 
   assert.equal(f.list.scrollTop, 0)
   f.state.latest()
   await flush()
-  assert.equal(f.state.visible.length, 48)
+  assert.equal(f.state.visible.length, 24)
   assert.equal(f.state.visible.at(-1).sequence, 181)
   assert(f.atBottom())
   f.app.unmount()

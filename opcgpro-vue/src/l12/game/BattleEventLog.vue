@@ -25,11 +25,15 @@ function display(text: string) {
 const projected = computed(() => projectLog(props.events, props.you, props.names, props.neutralView ?? false, props.firstPlayer, props.pendingCombatId))
 // Group the full event stream before windowing. Otherwise a combat or chain
 // whose opening event is outside the window would lose its details.
-const recentRows = 48
+// Most boards show fewer than ten rows. Start with a buffer, then grow
+// for tall panels and small fonts without measuring every individual row.
+const recentRows = ref(24)
+let growingWindow = false
+const revealBatch = 48
 const firstWhileReading = ref<number | null>(null)
 const start = computed(() => {
   const rows = projected.value
-  if (followLatest.value || firstWhileReading.value == null) return Math.max(0, rows.length - recentRows)
+  if (followLatest.value || firstWhileReading.value == null) return Math.max(0, rows.length - recentRows.value)
   // Appending should leave a reader's first row in place. When the server
   // rolls its history window forward, keep all remaining rows available.
   return Math.max(0, rows.findIndex(row => row.sequence === firstWhileReading.value))
@@ -44,7 +48,7 @@ function pauseFollowing() {
 async function revealEarlier(node: HTMLElement, all = false) {
   if (!start.value || followLatest.value) return
   const height = node.scrollHeight
-  const index = all ? 0 : Math.max(0, start.value - recentRows)
+  const index = all ? 0 : Math.max(0, start.value - revealBatch)
   firstWhileReading.value = projected.value[index].sequence
   await nextTick()
   if (!disposed && list.value === node && !followLatest.value) {
@@ -112,7 +116,20 @@ function onPointerDown(event: PointerEvent) {
 }
 async function scrollLatestIfFollowing() {
   await nextTick()
-  if (!disposed && followLatest.value && list.value && list.value.clientHeight > 0) list.value.scrollTop = list.value.scrollHeight
+  const node = list.value
+  if (disposed || !followLatest.value || !node || node.clientHeight <= 0) return
+  if (!growingWindow && start.value > 0 && node.scrollHeight < node.clientHeight * 1.2) {
+    // Coalesce resize and mount callbacks. One extra viewport is enough even
+    // when a flex container starts exactly as tall as its content.
+    growingWindow = true
+    recentRows.value = Math.min(projected.value.length, recentRows.value * 2)
+    await nextTick()
+    growingWindow = false
+    if (disposed || !followLatest.value || node !== list.value) return
+    if (start.value > 0 && node.scrollHeight < node.clientHeight * 1.2)
+      void scrollLatestIfFollowing()
+  }
+  node.scrollTop = node.scrollHeight
 }
 function latest() {
   followLatest.value = true
