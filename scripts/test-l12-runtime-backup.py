@@ -338,8 +338,31 @@ class RuntimeProofTests(unittest.TestCase):
         with patch.object(proof, "LIMIT_SECONDS", -1):
             self.assert_rejected("TIME_BUDGET_EXCEEDED", "path_guard")
 
-    def test_runtime_budget_is_bounded_to_five_minutes(self):
-        self.assertEqual(300, proof.LIMIT_SECONDS)
+    def test_runtime_budget_defaults_only_when_absent(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(840, proof._limit_seconds())
+            for raw in ("310", "600", "840", "899", "1800"):
+                os.environ["L12_RUNTIME_PROOF_LIMIT_SECONDS"] = raw
+                self.assertEqual(int(raw), proof._limit_seconds())
+            for raw in ("", "300", "309", "0310", "310 ", "+310", "1801", "invalid", "9" * 200):
+                with self.subTest(raw=raw):
+                    os.environ["L12_RUNTIME_PROOF_LIMIT_SECONDS"] = raw
+                    self.assertIsNone(proof._limit_seconds())
+
+    def test_invalid_budget_refuses_before_access_without_echo(self):
+        result = subprocess.run(
+            [sys.executable, "-B", str(root / "ops/server/verify-l12-runtime-backup.py"),
+             "never-read", "never-read", self.sha],
+            env={**os.environ, "L12_RUNTIME_PROOF_LIMIT_SECONDS": "private-invalid"},
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+        self.assertEqual(1, result.returncode)
+        self.assertEqual("", result.stderr)
+        self.assertNotIn("private-invalid", result.stdout)
+        payload = json.loads(result.stdout)
+        self.assertFalse(payload["verified"])
+        self.assertEqual("PROOF_REJECTED", payload["reasonCode"])
+        self.assertEqual([], payload["stageTimings"])
 
     def test_production_path_whitelist_rejected(self):
         with self.assertRaises(proof.ProofError) as caught:

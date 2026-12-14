@@ -90,16 +90,18 @@ readonly web_asset_retention_minutes="${L12_WEB_ASSET_RETENTION_MINUTES:-2880}"
 # Includes the bounded runtime proof, release switch, exact health
 # checks, and a bounded old-process restart/cancel attempt before the outer cutoff.
 readonly deployment_recovery_reserve_seconds=900
-readonly runtime_proof_timeout_seconds="${L12_RUNTIME_PROOF_TIMEOUT_SECONDS:-900}"
-# 校验器自身的预算必须略小于外层超时，否则恢复钩子没有执行余量（2026-11-27 事故）。
-readonly runtime_proof_limit_seconds="${L12_RUNTIME_PROOF_LIMIT_SECONDS:-840}"
+# Default only when unset. Validate canonical decimal seconds before arithmetic,
+# then pass the exact same value to Python and to the millisecond receipt check.
+readonly runtime_proof_timeout_seconds="${L12_RUNTIME_PROOF_TIMEOUT_SECONDS-900}"
+readonly runtime_proof_limit_seconds="${L12_RUNTIME_PROOF_LIMIT_SECONDS-840}"
+[[ "$runtime_proof_timeout_seconds" =~ ^[1-9][0-9]{2}$ ]] \
+  && (( runtime_proof_timeout_seconds >= 311 && runtime_proof_timeout_seconds <= 900 )) \
+  || { fail "runtime 停服证明外层超时必须为 311—900 的十进制整数秒"; exit 2; }
+[[ "$runtime_proof_limit_seconds" =~ ^[1-9][0-9]{2}$ ]] \
+  && (( runtime_proof_limit_seconds >= 310 && runtime_proof_limit_seconds < runtime_proof_timeout_seconds )) \
+  || { fail "runtime 停服证明预算必须为不低于 310 且小于外层超时的十进制整数秒"; exit 2; }
 readonly runtime_proof_limit_ms="$((runtime_proof_limit_seconds * 1000))"
 export L12_RUNTIME_PROOF_LIMIT_SECONDS="$runtime_proof_limit_seconds"
-[[ "$runtime_proof_timeout_seconds" =~ ^[0-9]+$ ]] && (( runtime_proof_timeout_seconds >= 310 && runtime_proof_timeout_seconds <= 900 )) \
-  || { fail "runtime 停服证明超时必须在 310—900 秒范围内"; exit 2; }
-[[ "$runtime_proof_limit_seconds" =~ ^[0-9]+$ ]] \
-  && (( runtime_proof_limit_seconds >= 300 && runtime_proof_limit_seconds < runtime_proof_timeout_seconds )) \
-  || { fail "runtime 停服证明预算必须小于外层超时且不低于 300 秒"; exit 2; }
 [[ "$web_asset_retention_minutes" =~ ^[0-9]+$ ]] \
   && (( web_asset_retention_minutes >= 1440 && web_asset_retention_minutes <= 2880 )) \
   || { fail "前端哈希资源保留窗口只允许 1440—2880 分钟"; exit 2; }

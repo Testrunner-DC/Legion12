@@ -23,11 +23,12 @@ PERSISTENT_NAMES = tuple(name + suffix for name in DATABASES for suffix in ("", 
 # 允许环境变量覆盖，默认 840 s，给外层 900 s 超时留出恢复余量。
 def _limit_seconds():
     raw = os.environ.get("L12_RUNTIME_PROOF_LIMIT_SECONDS", "840")
-    try:
-        value = int(raw)
-    except ValueError:
-        return 840
-    return value if 310 <= value <= 1800 else 840
+    # Standalone proofs retain their wider upper bound. Never silently extend
+    # an explicitly invalid budget or accept different number formats from Bash.
+    if not re.fullmatch(r"[1-9][0-9]{2,3}", raw):
+        return None
+    value = int(raw)
+    return value if 310 <= value <= 1800 else None
 
 
 LIMIT_SECONDS = _limit_seconds()
@@ -152,6 +153,8 @@ def persistent_facts(runtime, start):
 
 
 def verify(runtime, backup, expected_sha, *, test_only=False):
+    if LIMIT_SECONDS is None:
+        raise ProofError("PROOF_REJECTED")
     start = time.monotonic()
     current_stage = "path_guard"
     timings = []

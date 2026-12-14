@@ -17,7 +17,7 @@ cleanup() {
 }
 trap cleanup EXIT
 helpers="$owner_root/actual-functions.sh"
-for name in assert_cleanup_root assert_cleanup_child completed_diagnostic_has_no_backup_dependencies load_failure_records runtime_backup_pair_verified prune_runtime_backup_groups; do
+for name in assert_cleanup_root assert_cleanup_child completed_diagnostic_has_no_backup_dependencies load_failure_records runtime_backup_pair_verified report_runtime_backup_gaps prune_runtime_backup_groups; do
   awk -v start="$name() {" '
     { sub(/\r$/, "") }
     $0 == start { copying=1; found=1 }
@@ -119,6 +119,35 @@ else:raise ValueError('unknown synthetic mutation')
 PY
 }
 
+# Plans must surface missing evidence even when no rotation is eligible.
+case_root="$owner_root/gaps"
+backup_dir="$case_root/backups"; failure_dir="$case_root/failures"
+mkdir -p "$backup_dir" "$failure_dir"
+runtime_backup_keep_groups=2; prune_runtime_backups_enabled=0; runtime_backup=""
+bound="$backup_dir/runtime-before-000000000001-20261001T000001Z.tar.gz"
+other="$backup_dir/runtime-before-000000000001-20261001T000002Z.tar.gz"
+failure_record "$bound"
+prune_runtime_backup_groups plan || fail 'plan with no archives failed'
+grep -Fq "failure-bound archive missing: ${bound##*/}" "$owner_root/operations.log" || fail 'missing bound archive without checksum was silent'
+case_passed plan-reports-missing-archive-without-checksum
+
+printf 'preserve-bound\n' > "$bound.sha256"
+printf 'preserve-unbound\n' > "$other.sha256"
+touch "$backup_dir/PINNED"
+prune_runtime_backup_groups plan || fail 'globally pinned plan failed'
+grep -Fq "unbound checksum without archive: ${other##*/}.sha256" "$owner_root/operations.log" || fail 'unbound checksum was silent'
+grep -Fq 'paired_files=0 missing_bound=1 unbound_checksums=1 missing_checksums=0 deletion=0' "$owner_root/operations.log" || fail 'bound sidecar counted twice'
+[[ "$(cat "$bound.sha256")" == preserve-bound && "$(cat "$other.sha256")" == preserve-unbound && ! -e "$bound" && ! -e "$other" ]] || fail 'plan changed missing evidence'
+case_passed plan-reconciles-sidecars-on-pinned-root
+
+rm "$backup_dir/PINNED"
+touch "$bound" "$other"
+rm "$other.sha256"
+prune_runtime_backup_groups plan || fail 'plan at keep count failed'
+grep -Fq 'paired_files=1 missing_bound=0 unbound_checksums=0 missing_checksums=1 deletion=0' "$owner_root/operations.log" || fail 'unpaired archive hidden at keep count'
+assert_count 2
+case_passed plan-distinguishes-file-pairs-from-verified-archives
+
 seed_case default-off; prune_runtime_backups_enabled=0
 printf partial > "$backup_dir/runtime-before-synthetic.partial"
 ok; assert_count 5; assert_exists "$backup_dir/runtime-before-synthetic.partial"; case_passed default-off
@@ -208,6 +237,12 @@ prune_runtime_backup_groups plan || fail 'protected plan failed'
 assert_count 5
 grep -Fq "eligible one pair=${snapshots[1]}; deletion=0" "$owner_root/operations.log" || fail 'plan did not preserve exact failure binding'
 case_passed plan-preserves-failure-binding
+seed_case plan-old-gaps; failure_record "${snapshots[0]}"
+rm "${snapshots[0]}" "${snapshots[1]}"
+prune_runtime_backup_groups plan || fail 'historical gaps changed preview eligibility'
+grep -Fq "eligible one pair=${snapshots[2]}; deletion=0" "$owner_root/operations.log" || fail 'wrong rotation after orphan checks'
+assert_exists "${snapshots[0]}.sha256"; assert_exists "${snapshots[1]}.sha256"; assert_count 3
+case_passed plan-gaps-do-not-change-eligible-pair
 seed_case plan-corrupt-retained; printf bad >> "${snapshots[4]}"
 if prune_runtime_backup_groups plan; then fail 'plan accepted corrupt retained snapshot'; fi
 assert_count 5; case_passed plan-refuses-corrupt-retained-group
@@ -307,4 +342,4 @@ seed_rotate_cli unknown-failure; printf 'synthetic unknown failure\n' > "$failur
 rotate_refused; case_passed cli-rotate-refuses-unknown-failure
 
 passed=1
-printf 'PASS all 70 synthetic retention cases; backup-only rotation requires explicit opt-in, completed diagnostic evidence preserved, program retention unchanged; no service, real backup, database or player data accessed\n'
+printf 'PASS all 74 synthetic retention cases; backup-only rotation requires explicit opt-in, completed diagnostic evidence preserved, program retention unchanged; no service, real backup, database or player data accessed\n'

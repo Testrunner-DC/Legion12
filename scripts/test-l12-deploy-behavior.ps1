@@ -511,7 +511,32 @@ stop_service_and_confirm
         "正式 gzip 激活器缺少唯一站点定位、add_header 拒绝或失败回滚。"
     Assert-True ($upstreamKeepaliveActivatorSource.Contains('include /etc/nginx/snippets/legion12-upstream-keepalive.conf;') -and $upstreamKeepaliveActivatorSource.Contains('http block marker is missing or ambiguous') -and $upstreamKeepaliveActivatorSource.Contains('proxy_set_header Connection "";') -and $upstreamKeepaliveActivatorSource.Contains('trap rollback EXIT ERR INT TERM')) `
         "正式 upstream keepalive 激活器缺少 http 上下文定位、keepalive 三件套或失败回滚。"
-    Assert-True ($serverDeploySource.Contains('runtime_proof_timeout_seconds="${L12_RUNTIME_PROOF_TIMEOUT_SECONDS:-900}"') -and
+    # Run only the real budget preflight. No deployment commands or database access.
+    $budgetBlock = [regex]::Match($serverDeploySource, '(?ms)^readonly runtime_proof_timeout_seconds=.*?(?=^\[\[ "\$web_asset_retention_minutes")')
+    Assert-True $budgetBlock.Success 'Runtime budget preflight missing.'
+    $budgetProbe = @'
+set -eu
+fail() { exit 2; }
+unset L12_RUNTIME_PROOF_TIMEOUT_SECONDS L12_RUNTIME_PROOF_LIMIT_SECONDS
+if [[ "$1" != default ]]; then export L12_RUNTIME_PROOF_TIMEOUT_SECONDS="$1"; fi
+if [[ "$2" != default ]]; then export L12_RUNTIME_PROOF_LIMIT_SECONDS="$2"; fi
+'@
+    $budgetProbe += ("`n" + $budgetBlock.Value + 'printf "%s/%s/%s" "$runtime_proof_timeout_seconds" "$L12_RUNTIME_PROOF_LIMIT_SECONDS" "$runtime_proof_limit_ms"')
+    foreach ($case in @(
+        'default,default,900/840/840000','311,310,311/310/310000','900,899,900/899/899000',
+        '900,300','900,309','310,310','840,default','900,900','901,840','900,0310',
+        '900,','900,invalid','900,999999999999999999999',',840'
+    )) {
+        $inputs = $case.Split(',')
+        $result = Invoke-NativeCapture -Executable $bashPath -Arguments @(
+            '-c', ($budgetProbe.Replace("`r", '')), 'budget', $inputs[0], $inputs[1])
+        if ($inputs.Count -eq 3) {
+            Assert-True ($result.ExitCode -eq 0 -and $result.Output -ceq $inputs[2]) "Budget propagation mismatch for $case"
+        } else {
+            Assert-True ($result.ExitCode -eq 2) "Invalid runtime budget accepted for $case"
+        }
+    }
+    Assert-True ($serverDeploySource.Contains('runtime_proof_timeout_seconds="${L12_RUNTIME_PROOF_TIMEOUT_SECONDS-900}"') -and
         $serverDeploySource.Contains('timeout "$runtime_proof_timeout_seconds" python3 -B "$runtime_verifier"')) `
         "停服数据库证明没有使用受界 900 秒可配置外层超时。"
     Assert-True ($serverDeploySource.Contains('runtimeProofFailureCode=%s')) `

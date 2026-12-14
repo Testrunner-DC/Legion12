@@ -779,6 +779,50 @@ runtime_backup_pair_verified() {
   timeout "${remaining}s" tar -tzf "$backup" >/dev/null 2>&1 || return 1
 }
 
+# Metadata only. A pair of filenames is not a verified restore point. The plan
+# must also report failed deployments whose archive AND checksum are both gone.
+report_runtime_backup_gaps() {
+  local row backup name listing paired=0 missing_bound=0 unbound=0 missing_checksums=0
+  local -A bound=()
+  for backup in "${protected_backups[@]}"; do
+    name="${backup##*/}"
+    [[ -z "${bound[$name]:-}" ]] || continue
+    bound[$name]=1
+    if [[ ! -e "$backup" && ! -L "$backup" ]]; then
+      log "runtime snapshot warning: failure-bound archive missing: $name"
+      missing_bound=$((missing_bound + 1))
+    elif [[ -L "$backup" || ! -f "$backup" ]]; then
+      log "runtime snapshot plan refused: unsafe bound archive: $name"; return 1
+    fi
+  done
+  for row in "${backup_rows[@]}"; do
+    backup="${row#*:}"
+    if [[ ! -e "$backup.sha256" && ! -L "$backup.sha256" ]]; then
+      log "runtime snapshot warning: archive without checksum: ${backup##*/}"
+      missing_checksums=$((missing_checksums + 1))
+    elif [[ -L "$backup.sha256" || ! -f "$backup.sha256" ]]; then
+      log "runtime snapshot plan refused: unsafe checksum: ${backup##*/}.sha256"; return 1
+    else
+      paired=$((paired + 1))
+    fi
+  done
+  listing="$(find "$backup_dir" -maxdepth 1 -name 'runtime-before-*.tar.gz.sha256' -printf '%f\n')" \
+    || { log "runtime snapshot plan refused: checksum enumeration failed"; return 1; }
+  while IFS= read -r name; do
+    [[ "$name" =~ ^runtime-before-[0-9a-f]{12}-[0-9]{8}T[0-9]{6}Z[.]tar[.]gz[.]sha256$ ]] || continue
+    name="${name%.sha256}"
+    backup="$backup_dir/$name"
+    if [[ -L "$backup.sha256" || ! -f "$backup.sha256" || -L "$backup" || ( -e "$backup" && ! -f "$backup" ) ]]; then
+      log "runtime snapshot plan refused: unsafe pair: $name"; return 1
+    fi
+    if [[ ! -e "$backup" && -z "${bound[$name]:-}" ]]; then
+      log "runtime snapshot warning: unbound checksum without archive: $name.sha256"
+      unbound=$((unbound + 1))
+    fi
+  done <<< "$listing"
+  log "runtime snapshot inventory: paired_files=$paired missing_bound=$missing_bound unbound_checksums=$unbound missing_checksums=$missing_checksums deletion=0"
+}
+
 prune_runtime_backup_groups() {
   local action="${1:-apply}"
   [[ "$action" == "apply" || "$action" == "plan" ]] || { log "runtime snapshot cleanup refused: invalid action"; return 1; }
@@ -805,12 +849,17 @@ prune_runtime_backup_groups() {
     log "runtime snapshot deletion skipped by default; explicit authorization is required"
     return 0
   fi
-  [[ ! -e "$backup_dir/PINNED" && ! -L "$backup_dir/PINNED" ]] || { log "runtime snapshots are globally PINNED"; return 0; }
+  local pinned=0
+  if [[ -e "$backup_dir/PINNED" || -L "$backup_dir/PINNED" ]]; then
+    log "runtime snapshots are globally PINNED"
+    [[ "$action" == plan ]] || return 0
+    pinned=1
+  fi
   [[ "$runtime_backup_keep_groups" =~ ^[0-9]{1,2}$ ]] \
     && (( runtime_backup_keep_groups >= 2 && runtime_backup_keep_groups <= 20 )) \
     || { log "runtime snapshot cleanup refused: retain 2-20 groups"; return 1; }
   keep="$runtime_backup_keep_groups"
-  (( ${#backup_rows[@]} > keep )) || return 0
+  if [[ "$action" != plan ]] && (( ${#backup_rows[@]} <= keep )); then return 0; fi
   load_failure_records 1 || return 1
   for record in "${failure_records[@]}"; do
     reference="$(awk -F= '$1 == "runtimeBackup" { print $2 }' "$record")" || return 1
@@ -820,6 +869,13 @@ prune_runtime_backup_groups() {
       || { log "runtime snapshot cleanup refused: failure binding is unknown"; return 1; }
     protected_backups+=("$reference")
   done
+  if [[ "$action" == plan ]]; then
+    report_runtime_backup_gaps || return 1
+    if (( pinned || ${#backup_rows[@]} <= keep )); then
+      log "runtime snapshot plan: no eligible old complete pair; deletion=0"
+      return 0
+    fi
+  fi
   # Optional cleanup never delays the release indefinitely: 15 seconds total,
   # at least the newest two proven groups, at most one old complete pair removed.
   deadline=$((SECONDS + 15))
