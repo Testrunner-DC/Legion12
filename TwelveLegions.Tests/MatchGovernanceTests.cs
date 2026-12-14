@@ -543,7 +543,8 @@ public sealed class MatchGovernanceTests
         await server.StartAsync(0);
         try
         {
-            var endpoint = new UriBuilder(Assert.Single(server.Addresses)) { Host = "127.0.0.1" }.Uri;
+            var endpoint = new Uri(Assert.Single(server.Addresses));
+            Assert.Equal("127.0.0.1", endpoint.Host);
             using var client = new HttpClient { BaseAddress = endpoint };
             var playerLogin = platform.Login(reporter.Username, "Password123!");
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", playerLogin.Token);

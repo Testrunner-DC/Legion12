@@ -1,5 +1,27 @@
 # Legion12 Bug 修复记录
 
+## CLIENT-20261214-PENDING｜动画播放期间移除额外状态提示（PERF-18A）
+
+- 状态：本地回归通过，未部署
+- 现象：收到服务器确认后，只要战场仍在播放动画，页面仍显示“演出中”。来自用户体验要求，无原局 matchId。
+- 根因：GamePage.vue 的 actionStatus 在没有待确认指令时继续读取播放状态，导致本应清空的提示仍有文字。
+- 同型扫描：搜索 opcgpro-vue/src 下的“演出中”、battle-action-status 和终局交接，只有 GamePage 提供这条状态。纯展示变更，未改变卡牌、演出指令或结算。
+- 改动：只有未确认操作显示状态。背景仅在有文字时绘制。保留原有播放、重连、终局和观战条件，追加玩家更新条目。
+- 回归：test-spectator-game-over-presentation-handoff.mjs 新增 verifyActionStatusDuringPresentation，检查播放、等待、断开、确认和结束。
+- 验证：原版本播放断言失败，修改后通过。连接恢复 51 项、界面契约 369 项通过。无真机或线上验收。
+- 回滚：仅还原状态文案和对应回归，保留终局等待、请求锁与确认时机。历史发布记录保持不变。
+
+## TEST-20261214-LOCALHOST｜测试进程在不同输出目录触发入站提示
+
+- 状态：仅测试代码，监听范围已抽查
+- 现象：本地测试目录变化后 Windows 再次提示 testhost 网络访问。无对局数据。
+- 根因：没有指定 L12_LISTEN_HOST 时，L12WebSocketServer.cs 按服务端默认值监听所有接口。客户端改写目标地址无法约束服务端监听，个别测试结束后还会清空进程设置。
+- 同型扫描：两套测试工程检索 L12_LISTEN_HOST 和 server.Addresses，覆盖共享启动、覆盖值还原及真实端点。未修改服务端默认值。
+- 改动：测试模块初始化时设置进程回环地址。覆盖该值的用例恢复前值，避免影响后续测试。不改系统环境或入站规则。
+- 回归：GovernanceAdminHttpRoutesEnforceRbacAndPersistUpdates 与 LegacyHttpUpdatePreservesAbsentFieldsAndFinalValueSurvivesLogin 直接检查并使用服务器报告的地址。
+- 验证：规则测试 9131 项通过。平台测试进程抽样 5 条监听均为本机回环。不同系统通知策略下的弹窗表现仍需观察。
+- 回滚：按测试工程恢复引导与端点检查，保留环境变量还原和测试隔离。
+
 ## OPS-OPEN-1214｜解除维护误报已开放
 
 - 证据 A。旧脚本从 config.immediateMaintenance 读到空值，按关闭处理并提前退出。实际即时开关在 L12OperationsConfigView.immediateMaintenance。实测后台版本 194 即时开启、计划关闭，公网仍拒绝进入。

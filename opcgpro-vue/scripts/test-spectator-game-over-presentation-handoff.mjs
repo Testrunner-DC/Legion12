@@ -154,6 +154,34 @@ async function verifyActualGamePageContract(source = gamePageSource) {
   return true
 }
 
+function verifyActionStatusDuringPresentation() {
+  const fixture = createActualFixture()
+  const { l12State, game, handoff } = fixture
+  Object.assign(l12State, { recoveryPhase: 'snapshot-acknowledged', pendingAction: false, pendingActionWaiting: false })
+  const setup = parse(gamePageSource).descriptor.scriptSetup.content
+  const tree = ts.createSourceFile('GamePage.setup.ts', setup, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+  const declaration = tree.statements.find(node => ts.isVariableStatement(node)
+    && node.declarationList.declarations.some(item => item.name.getText(tree) === 'actionStatus'))
+  assert(declaration, 'GamePage action status is missing')
+  const deps = { computed, game, l12State, gameOverPresentationReady: handoff.resultReady,
+    tutorialTransition: ref(false) }
+  const status = Function(...Object.keys(deps), declaration.getText(tree) + '\nreturn actionStatus')(...Object.values(deps))
+  handoff.presentationListener.value(true)
+  assert.equal(status.value, '', 'Playback alone must not show an action notice')
+  l12State.pendingAction = true
+  assert.equal(status.value, '操作已发送')
+  l12State.pendingActionWaiting = true
+  assert.equal(status.value, '等待服务器确认…')
+  l12State.status = 'offline'
+  assert.equal(status.value, '')
+  l12State.status = 'online'
+  l12State.pendingAction = false
+  assert.equal(status.value, '', 'Acknowledgement clears the notice while the animation continues')
+  handoff.presentationListener.value(false)
+  assert.equal(status.value, '')
+}
+
+verifyActionStatusDuringPresentation()
 await verifyActualGamePageContract()
 const missingSourceGuard = gamePageSource.replace(
   '    if (!matchId || game.value?.matchId !== matchId) return\n',

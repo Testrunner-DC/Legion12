@@ -8,5 +8,10 @@ namespace TwelveLegions.Platform.Tests;
 internal static class TestEnvironmentDefaults
 {
     [ModuleInitializer]
-    internal static void Apply() => L12PlatformStore.EligibilityGateEnabled = false;
+    internal static void Apply()
+    {
+        // Test servers use ephemeral ports and never need LAN access.
+        Environment.SetEnvironmentVariable("L12_LISTEN_HOST", "127.0.0.1");
+        L12PlatformStore.EligibilityGateEnabled = false;
+    }
 }

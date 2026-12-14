@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "20261214-battle-pending-feedback",
+  "date": "2026-12-14",
+  "audience": "players",
+  "title": "对局操作反馈",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "对局中提交操作后显示“操作已发送”，等待较久时显示“等待服务器确认”。收到回复后提示消失，动画播放期间不再额外提示。",
+      "paths": [
+        "opcgpro-vue/src/l12/GamePage.vue"
+      ]
+    }
+  ]
+}

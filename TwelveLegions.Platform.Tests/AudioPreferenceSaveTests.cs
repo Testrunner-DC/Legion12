@@ -71,7 +71,9 @@ public sealed class AudioPreferenceSaveTests(ITestOutputHelper output)
         await server.StartAsync(0);
         try
         {
-            using var http = new HttpClient { BaseAddress = new UriBuilder(Assert.Single(server.Addresses)) { Host = "127.0.0.1" }.Uri };
+            var endpoint = new Uri(Assert.Single(server.Addresses));
+            Assert.Equal("127.0.0.1", endpoint.Host);
+            using var http = new HttpClient { BaseAddress = endpoint };
             const string url = "api/auth/audio-preferences";
             using var denied = await http.PutAsJsonAsync(url, new { musicVolume = .35 });
             Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);

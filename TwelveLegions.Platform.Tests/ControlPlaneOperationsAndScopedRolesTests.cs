@@ -829,6 +829,7 @@ public sealed class ControlPlaneOperationsAndScopedRolesTests
     {
         // 实测 v188：六套官方预组都带 3 张 S01-0002，而运营禁限卡把它限到 2 张，
         // 于是"合法官方预组 = 0"。房间不能因此整条拒绝，否则玩家带着自己的合法牌组也建不了房。
+        var previousHost = Environment.GetEnvironmentVariable("L12_LISTEN_HOST");
         var root = Path.Combine(Path.GetTempPath(), "l12-restricted-room-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         L12WebSocketServer? server = null;
@@ -920,7 +921,7 @@ public sealed class ControlPlaneOperationsAndScopedRolesTests
             }
             if (recorder is not null) await recorder.DisposeAsync();
             SqliteConnection.ClearAllPools();
-            Environment.SetEnvironmentVariable("L12_LISTEN_HOST", null);
+            Environment.SetEnvironmentVariable("L12_LISTEN_HOST", previousHost);
             TwelveLegions.Platform.Tests.PlatformTestDirectoryCleanup.Delete(root);
         }
     }

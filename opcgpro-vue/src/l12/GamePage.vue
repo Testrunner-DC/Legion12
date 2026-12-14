@@ -151,9 +151,7 @@ function createGameOverPresentationHandoff() {
       readyMatchId.value = matchId
   }, { immediate: true, flush: 'post' })
 
-  const presenting = computed(() => presentationState.value.busy
-    && presentationState.value.matchId === game.value?.matchId)
-  return { presentationListener, resultReady, presenting }
+  return { presentationListener, resultReady }
 }
 function retryTutorialProgressSave() {
   const current = tutorial.value
@@ -318,14 +316,14 @@ watch(() => [game.value?.matchId ?? '', game.value?.recentEvents?.map(event => e
 const osirisSequencePlaying = computed(() => Boolean(osirisSequenceKey.value
   && completedOsirisSequence.value !== osirisSequenceKey.value))
 const { presentationListener: battlePresentationListener,
-  resultReady: gameOverPresentationReady, presenting } = createGameOverPresentationHandoff()
+  resultReady: gameOverPresentationReady } = createGameOverPresentationHandoff()
 const actionStatus = computed(() => {
   if (!game.value || l12State.status !== 'online' || l12State.leavingRoom
     || l12State.recoveryPhase !== 'snapshot-acknowledged'
     || (l12State.spectating && !l12State.refereeControlsEnabled)
     || gameOverPresentationReady.value || tutorialTransition.value) return ''
-  if (l12State.pendingAction) return l12State.pendingActionWaiting ? '等待服务器确认…' : '操作已发送'
-  return presenting.value ? '演出中' : ''
+  if (!l12State.pendingAction) return ''
+  return l12State.pendingActionWaiting ? '等待服务器确认…' : '操作已发送'
 })
 function completeOsirisSequence() {
   completedOsirisSequence.value = osirisSequenceKey.value
@@ -474,10 +472,9 @@ async function retryGameLoad() {
   font-weight: 700;
   line-height: 1.4;
   color: #bcf2db;
-  background: #0a191bee;
   border-radius: 5px;
 }
-.battle-action-status:not(:empty) { padding: 4px 10px; box-shadow: inset 0 0 0 1px #427664; }
+.battle-action-status:not(:empty) { background: #0a191bee; padding: 4px 10px; box-shadow: inset 0 0 0 1px #427664; }
 .battle-action-status.waiting:not(:empty) { color: #ffe7ac; box-shadow: inset 0 0 0 1px #ad884b; }
 @media (max-width: 900px) {
   .game-page:not(:has(.mobile-landscape-board)) .battle-action-status { top: 54px; }
