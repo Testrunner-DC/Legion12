@@ -21,12 +21,21 @@ public sealed class RankedAnalyticsLookupTests
         var page = f.Store.RankedLeaderboard(limit: 1, viewerAccountId: gamma.Id.ToUpperInvariant());
         Assert.Equal(new[] { "rankalpha", "rankgamma" }, page.Select(row => row.Username));
         Assert.Equal(new[] { 1, 3 }, page.Select(row => row.Rank));
+        Assert.Equal(3, f.Store.LastLeaderboardIndexUpdates);
         var faction = f.Store.RankedLeaderboard("ORDER");
+        Assert.Equal(0, f.Store.LastLeaderboardIndexUpdates);
         Assert.Equal(new[] { "rankbeta", "rankgamma" }, faction.Select(row => row.Username));
         Assert.Equal(faction[1].Titles, page[1].Titles);
         Assert.Equal(2, faction[1].Rank);
         f.CommitProfile(gamma.Id, "order", 12000, 10);
         Assert.Equal("rankgamma", f.Store.RankedLeaderboard().First().Username);
+        Assert.Equal(1, f.Store.LastLeaderboardIndexUpdates);
+        f.CommitProfile(gamma.Id, "chaos", 12000, 10);
+        Assert.Equal("rankbeta", Assert.Single(f.Store.RankedLeaderboard("order")).Username);
+        Assert.Equal(0, f.Store.LastLeaderboardIndexUpdates);
+        f.CommitProfile(gamma.Id, "order", 12000, 0);
+        Assert.Equal(2, f.Store.RankedLeaderboard().Count);
+        Assert.Equal(1, f.Store.LastLeaderboardIndexUpdates);
     }
 
     [Theory]

@@ -892,6 +892,63 @@ public sealed partial class L12PlatformStore
         return (left.Length - leftIndex).CompareTo(right.Length - rightIndex);
     }
 
+    // Source positions preserve the stable LINQ tie break even for legacy duplicates.
+    // Only immutable sort keys survive a request. Never retain rows from an old
+    // transaction, a viewer-specific result, or time-dependent champion titles.
+    private readonly record struct RankSortKey(int Points, double Rating, string Name, int Position)
+        : IComparable<RankSortKey>
+    {
+        public int CompareTo(RankSortKey other)
+        {
+            var order = other.Points.CompareTo(Points);
+            if (order == 0) order = other.Rating.CompareTo(Rating);
+            if (order == 0) order = StringComparer.OrdinalIgnoreCase.Compare(Name, other.Name);
+            return order == 0 ? Position.CompareTo(other.Position) : order;
+        }
+    }
+
+    private readonly SortedSet<RankSortKey> _rankOrder = new();
+    private readonly List<RankSortKey?> _rankKeys = [];
+    internal int LastLeaderboardIndexUpdates { get; private set; }
+
+    private RankedProfileRow[] CurrentRankedOrder(string season, string? faction,
+        Dictionary<string, bool> active, Func<string, string> name)
+    {
+        // Called under _gate. Recheck eligibility on every read, including
+        // configuration, account changes, rollback and imported profiles.
+        var profiles = _data.RankedProfiles;
+        LastLeaderboardIndexUpdates = 0;
+        for (int i = 0; i < Math.Max(_rankKeys.Count, profiles.Count); i++)
+        {
+            RankSortKey? key = null;
+            if (i < profiles.Count)
+            {
+                var row = profiles[i];
+                if (SeasonIdsEqual(row.SeasonId, season)
+                    && row.PlacementPlayed >= _data.RankedConfig!.PlacementMatches
+                    && !string.IsNullOrWhiteSpace(row.Faction)
+                    && active.GetValueOrDefault(row.AccountId, true))
+                    key = new(row.SevenValue, row.HiddenRating, name(row.AccountId), i);
+            }
+            if (i == _rankKeys.Count) _rankKeys.Add(null);
+            if (_rankKeys[i] == key) continue;
+            if (_rankKeys[i] is { } prior) _rankOrder.Remove(prior);
+            if (key is { } next) _rankOrder.Add(next);
+            _rankKeys[i] = key;
+            LastLeaderboardIndexUpdates++;
+        }
+        if (_rankKeys.Count > profiles.Count)
+            _rankKeys.RemoveRange(profiles.Count, _rankKeys.Count - profiles.Count);
+        var rows = new List<RankedProfileRow>(_rankOrder.Count);
+        foreach (var key in _rankOrder)
+        {
+            var row = profiles[key.Position];
+            if (string.IsNullOrWhiteSpace(faction) || string.Equals(row.Faction, faction, StringComparison.OrdinalIgnoreCase))
+                rows.Add(row);
+        }
+        return rows.ToArray();
+    }
+
     public IReadOnlyList<L12RankedLeaderboardEntry> RankedLeaderboard(string? faction = null, int limit = 50,
         string? viewerAccountId = null)
     {
@@ -909,13 +966,7 @@ public sealed partial class L12PlatformStore
             }
             string Name(string id) => accounts.TryGetValue(id, out var account)
                 ? PublicUsername(account) : "已注销玩家";
-            var rows = _data.RankedProfiles.Where(row => SeasonIdsEqual(row.SeasonId, season)
-                    && row.PlacementPlayed >= _data.RankedConfig!.PlacementMatches
-                    && !string.IsNullOrWhiteSpace(row.Faction)
-                    && active.GetValueOrDefault(row.AccountId, true)
-                    && (string.IsNullOrWhiteSpace(faction) || string.Equals(row.Faction, faction, StringComparison.OrdinalIgnoreCase)))
-                .OrderByDescending(row => row.SevenValue).ThenByDescending(row => row.HiddenRating)
-                .ThenBy(row => Name(row.AccountId), StringComparer.OrdinalIgnoreCase).ToArray();
+            var rows = CurrentRankedOrder(season, faction, active, Name);
             var champions = CurrentMasterChampions();
             var visibleLimit = Math.Clamp(limit, 1, 50);
             var visible = rows.Take(visibleLimit).Select((row, index) => (Row: row, Rank: index + 1)).ToList();
