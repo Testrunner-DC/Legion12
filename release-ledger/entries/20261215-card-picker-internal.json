@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "20261215-card-picker-internal",
+  "date": "2026-12-15",
+  "audience": "internal",
+  "reason": "记录单卡选择器在管理端卡图派发、天灾、主宰分析、研究和对局档案中的接入。",
+  "paths": [
+    "opcgpro-vue/src/l12/site/AdminAlternateArtsPanel.vue",
+    "opcgpro-vue/src/l12/site/AdminDisasterObservation.vue",
+    "opcgpro-vue/src/l12/site/AdminMasterAnalyticsPanel.vue",
+    "opcgpro-vue/src/l12/site/AdminMasterStudy.vue",
+    "opcgpro-vue/src/l12/site/AdminMatchesPanel.vue",
+    "opcgpro-vue/src/l12/site/MasterDisasterStrategyPanel.vue"
+  ]
+}

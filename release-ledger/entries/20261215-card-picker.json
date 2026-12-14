@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "id": "20261215-card-picker",
+  "date": "2026-12-15",
+  "audience": "players",
+  "title": "统一选卡窗口",
+  "changes": [
+    {
+      "category": "decks",
+      "paths": [
+        "opcgpro-vue/src/l12/CardChoiceField.vue",
+        "opcgpro-vue/src/l12/CatalogCardDetails.vue",
+        "opcgpro-vue/src/l12/L12DeckEditor.vue",
+        "opcgpro-vue/src/l12/SavedDeckSelector.vue",
+        "opcgpro-vue/src/l12/SingleCardPicker.vue",
+        "opcgpro-vue/src/l12/site/DeckLibraryPage.vue"
+      ],
+      "text": "在牌库中筛选主宰、选择对局卡图时，可以在选卡窗口查看并选择可用卡牌和异画。"
+    },
+    {
+      "category": "tournaments",
+      "paths": [
+        "opcgpro-vue/src/l12/site/ConstructionRuleEditor.vue"
+      ],
+      "text": "配置赛事构筑规则时，可以从选卡窗口选取适用的主宰。"
+    },
+    {
+      "category": "battle",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GmPanel.vue"
+      ],
+      "text": "沙盒内选择场上目标时，可以按位置区分同名卡牌。"
+    }
+  ]
+}
