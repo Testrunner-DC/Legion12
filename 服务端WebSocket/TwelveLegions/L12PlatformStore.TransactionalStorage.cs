@@ -355,7 +355,7 @@ public sealed partial class L12PlatformStore
             }
             string? snapshotChecksum = null;
             string? verifiedBase = null;
-            bool patched = false;
+            bool patched = false, skipped = false;
             if (audioOnly is not null)
             {
                 WriteAudioRow(connection, transaction, expectedRevision, audioOnly.Id, AudioView(audioOnly));
@@ -378,9 +378,10 @@ public sealed partial class L12PlatformStore
                 SynchronizeFriendRows(connection, transaction, _data.Friends);
                 SynchronizeBlockedAccountRows(connection, transaction, _data.BlockedAccounts);
                 StorageFailureInjector?.Invoke("before-snapshot-write");
-                phases.Start();
-                var snapshot = PrepareCoreSnapshot(_data, connection, transaction);
-                phases.Prepare = phases.ElapsedMs();
+                var eligible = entry is SaveEntry.Login or SaveEntry.LoginDenied or SaveEntry.Friend
+                    && objectWrite is null && !privateDeckObjectWrite && chatAccountDeletions.Length == 0;
+                var snapshot = PrepareSmallMutation(connection, transaction, expectedRevision, eligible,
+                    ref phases, out patched, out skipped, out verifiedBase);
                 if (privateDeckObjectWrite) StorageFailureInjector?.Invoke("before-private-deck-snapshot");
                 // Reuse the size already computed by the serializer. Never walk the snapshot again.
                 snapshotBytes = snapshot.JsonValue switch
@@ -391,15 +392,6 @@ public sealed partial class L12PlatformStore
                     _ => 0,
                 };
                 snapshotChecksum = snapshot.Checksum;
-                if (snapshot.JsonValue is StreamedCoreSnapshot { ByteLength: >= LargeCoreBytes } largeCore
-                    && entry is SaveEntry.Login or SaveEntry.LoginDenied or SaveEntry.Friend
-                    && objectWrite is null && !privateDeckObjectWrite && chatAccountDeletions.Length == 0)
-                {
-                    phases.Start();
-                    patched = TryPatchCoreVersions(connection, transaction, largeCore, expectedRevision,
-                        snapshotChecksum, out verifiedBase);
-                    phases.SqlWrite = phases.ElapsedMs();
-                }
                 if (!patched)
                     UpsertSnapshotCas(connection, transaction, snapshot, snapshotChecksum,
                         _data, expectedRevision, privateDeckObjectWrite, ref phases);
@@ -409,10 +401,9 @@ public sealed partial class L12PlatformStore
             }
             StorageFailureInjector?.Invoke("before-commit");
             phases.Start();
-            HistoryMember? history = null;
             var reusedHistory = false;
             var rollbackSnapshot = snapshotBytes >= LargeCoreBytes && snapshotChecksum is not null
-                ? PreparePartitionedRollback(snapshotChecksum, patched ? verifiedBase : null, out history, out reusedHistory)
+                ? PreparePartitionedRollback(snapshotChecksum, patched ? verifiedBase : null, checked((int)snapshotBytes), out reusedHistory)
                 : SerializeRollbackState(_data);
             phases.RollbackImage = phases.ElapsedMs();
             phases.Start();
@@ -433,7 +424,7 @@ public sealed partial class L12PlatformStore
             }
             finally { commitMs = System.Diagnostics.Stopwatch.GetElapsedTime(commitAt).TotalMilliseconds; }
             _lastCommittedSnapshot = rollbackSnapshot;
-            _historyMember = history;
+            LastSaveSkippedCoreEncoding = skipped;
             LastSavePatchedCore = patched;
             LastSaveReusedHistory = reusedHistory;
             PublishCommittedSessionActivity(sessionActivity);
@@ -1172,11 +1163,16 @@ public sealed partial class L12PlatformStore
     }
 
     private static JsonSerializerOptions CreatePlatformJsonOptions(bool writeIndented, bool includeAuditLedger,
-        bool includeSessions, bool includeLoginThrottles, bool includeAccountRelationships)
+        bool includeSessions, bool includeLoginThrottles, bool includeAccountRelationships, bool coreProof = false)
     {
         var resolver = new DefaultJsonTypeInfoResolver();
         resolver.Modifiers.Add(typeInfo =>
         {
+            if (coreProof)
+                foreach (var field in typeInfo.Properties)
+                    if ((typeInfo.Type == typeof(DataFile) && field.Name is nameof(DataFile.Version) or nameof(DataFile.BusinessVersion))
+                        || (typeInfo.Type == typeof(AdminCommandRow) && field.Name is nameof(AdminCommandRow.PayloadJson) or nameof(AdminCommandRow.ResultJson)))
+                        field.ShouldSerialize = static (_, _) => false;
             if (typeInfo.Type == typeof(DataFile))
             {
                 // The audit ledger lives in admin_audit_events and the sessions live in
@@ -1787,7 +1783,7 @@ public sealed partial class L12PlatformStore
         if (snapshot.Length <= 32 || !CryptographicOperations.FixedTimeEquals(
                 snapshot.AsSpan(0, 32), SHA256.HashData(snapshot.AsSpan(32))))
             throw new InvalidDataException("完整回滚缓存校验失败");
-        using var bytes = new MemoryStream(snapshot, 32, snapshot.Length - 32, writable: false);
+        using var bytes = OpenRollbackMembers(snapshot);
         using var compressed = new GZipStream(bytes, CompressionMode.Decompress);
         return JsonSerializer.Deserialize<DataFile>(compressed, PlatformMigrationJsonOptions)
             ?? throw new InvalidDataException("完整回滚缓存为空");

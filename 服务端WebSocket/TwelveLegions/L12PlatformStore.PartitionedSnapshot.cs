@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.IO.Compression;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -13,8 +14,83 @@ public sealed partial class L12PlatformStore
     // No alternate durable format. The canonical SQL payload must be byte-identical
     // to this transaction's normal serializer output, including both counters.
     private const int LargeCoreBytes = 4 * 1024 * 1024;
-    private sealed record HistoryMember(WeakReference<byte[]> Snapshot, string CoreHash, int Offset);
-    private HistoryMember? _historyMember;
+    // The byte[] is still the generation token used by the committed read indexes.
+    // Each token owns its own hot bytes and a strong reference to an immutable
+    // history member. There is no chain of previous snapshots or dependency on SQL.
+    private sealed record HistoryMember(string CoreHash, int CoreBytes, byte[] Compressed, CoreProof? Proof);
+    private static readonly ConditionalWeakTable<byte[], HistoryMember> RollbackHistory = new();
+    private sealed record CoreProof(string RemainingHash, (string? Payload, string? Result)[] Commands);
+    private static readonly JsonSerializerOptions ProofOptions = CreatePlatformJsonOptions(
+        false, false, false, false, false, coreProof: true);
+    internal bool LastSaveSkippedCoreEncoding { get; private set; }
+
+    // PayloadJson and ResultJson are immutable strings. Compare their values
+    // in row order, and hash every remaining canonical field except the two
+    // counters whose exact encoding is checked against the SQL header below.
+    private static string RemainingCoreHash(DataFile data)
+    {
+        using var measured = new CoreSnapshotHashStream();
+        JsonSerializer.Serialize(measured, data, ProofOptions);
+        return measured.Checksum();
+    }
+
+    private static CoreProof? CaptureCoreProof(DataFile data)
+    {
+        long chars = 0;
+        foreach (var row in data.AdminCommands)
+        {
+            chars += (long)(row.PayloadJson?.Length ?? 0) + (row.ResultJson?.Length ?? 0);
+            if (chars >= 2 * 1024 * 1024) break;
+        }
+        if (chars < 2 * 1024 * 1024) return null;
+        return new(RemainingCoreHash(data), data.AdminCommands
+            .Select(row => ((string?)row.PayloadJson, row.ResultJson)).ToArray());
+    }
+
+    private static bool MatchesCoreProof(DataFile data, CoreProof proof)
+    {
+        if (proof.Commands.Length != data.AdminCommands.Count) return false;
+        for (int i = 0; i < proof.Commands.Length; i++)
+        {
+            var row = data.AdminCommands[i];
+            if (proof.Commands[i].Payload != row.PayloadJson || proof.Commands[i].Result != row.ResultJson)
+                return false;
+        }
+        return FixedEquals(proof.RemainingHash, RemainingCoreHash(data));
+    }
+
+    private CoreSnapshot PrepareSmallMutation(SqliteConnection connection, SqliteTransaction transaction,
+        long expected, bool eligible, ref L12SavePhases phases, out bool patched, out bool skipped,
+        out string? verifiedBase)
+    {
+        patched = skipped = false;
+        verifiedBase = null;
+        phases.Start();
+        if (eligible && RollbackHistory.TryGetValue(_lastCommittedSnapshot, out var anchor)
+            && anchor.Proof is { } proof && MatchesCoreProof(_data, proof))
+        {
+            phases.Prepare = phases.ElapsedMs();
+            phases.Start();
+            var candidate = new StreamedCoreSnapshot(_data, anchor.CoreBytes);
+            if (TryPatchCoreVersions(connection, transaction, candidate, expected, null, anchor.CoreHash,
+                    out verifiedBase, out var next))
+            {
+                phases.SqlWrite = phases.ElapsedMs();
+                patched = skipped = true;
+                return new(candidate, next!);
+            }
+        }
+        var snapshot = PrepareCoreSnapshot(_data, connection, transaction);
+        phases.Prepare = phases.ElapsedMs();
+        if (eligible && snapshot.JsonValue is StreamedCoreSnapshot { ByteLength: >= LargeCoreBytes } large)
+        {
+            phases.Start();
+            patched = TryPatchCoreVersions(connection, transaction, large, expected, snapshot.Checksum, null,
+                out verifiedBase, out _);
+            phases.SqlWrite = phases.ElapsedMs();
+        }
+        return snapshot;
+    }
     internal bool LastSaveReusedHistory { get; private set; }
     internal bool LastSavePatchedCore { get; private set; }
 
@@ -23,9 +99,11 @@ public sealed partial class L12PlatformStore
             $"{{\"Version\":{revision},\"BusinessVersion\":{business},"));
 
     private static bool TryPatchCoreVersions(SqliteConnection connection, SqliteTransaction transaction,
-        StreamedCoreSnapshot streamed, long expected, string checksum, out string? oldChecksum)
+        StreamedCoreSnapshot streamed, long expected, string? candidateChecksum, string? verifiedAnchor,
+        out string? oldChecksum, out string? checksum)
     {
-        oldChecksum = null;
+        checksum = oldChecksum = null;
+        if (candidateChecksum is null && verifiedAnchor is null) return false;
         using var metric = L12PlatformOperationMetrics.Measure(L12PlatformOperationPhase.SnapshotWrite);
         using var header = connection.CreateCommand();
         header.Transaction = transaction;
@@ -42,6 +120,7 @@ public sealed partial class L12PlatformStore
                 || reader.GetInt64(1) != expected) return false;
             business = reader.GetInt64(2);
             oldChecksum = reader.GetString(3);
+            if (verifiedAnchor is not null && !FixedEquals(oldChecksum, verifiedAnchor)) return false;
         }
         var data = streamed.Data;
         var prior = VersionPrefix(expected, business);
@@ -70,7 +149,8 @@ public sealed partial class L12PlatformStore
                 }
             }
             finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
-            if (!FixedEquals(checksum, Convert.ToHexStringLower(hash.GetHashAndReset()))
+            checksum = Convert.ToHexStringLower(hash.GetHashAndReset());
+            if ((candidateChecksum is not null && !FixedEquals(checksum, candidateChecksum))
                 || !FixedEquals(oldChecksum, Convert.ToHexStringLower(original.GetHashAndReset()))) return false;
             blob.Position = 0;
             blob.Write(next);
@@ -97,14 +177,13 @@ public sealed partial class L12PlatformStore
         or nameof(DataFile.RankedSettlements) or nameof(DataFile.RankedSettlementProfileFacts)
         or nameof(DataFile.RankedIntegrityAudits) or nameof(DataFile.RankedMasterRecords);
 
-    private byte[] PreparePartitionedRollback(string checksum, string? verifiedBase,
-        out HistoryMember member, out bool reused)
+    private byte[] PreparePartitionedRollback(string checksum, string? verifiedBase, int coreBytes,
+        out bool reused)
     {
         using var metric = L12PlatformOperationMetrics.Measure(L12PlatformOperationPhase.RollbackGzip);
         CompactRuntimeDeckDomain(_data);
-        using var bytes = new L12SegmentedWriteBuffer();
         var first = true;
-        void WriteMember(bool history)
+        void WriteMember(L12SegmentedWriteBuffer bytes, bool history)
         {
             // RFC 1952 concatenated members decompress to a single complete JSON
             // object. An older cache is never needed to restore the new generation.
@@ -121,20 +200,45 @@ public sealed partial class L12PlatformStore
             }
             if (history) output.WriteByte((byte)'}');
         }
-        WriteMember(false);
-        int offset = checked(32 + (int)bytes.Length);
-        var anchor = _historyMember;
+        using var hot = new L12SegmentedWriteBuffer();
+        WriteMember(hot, false);
         var prior = _lastCommittedSnapshot;
-        reused = anchor is not null && verifiedBase == anchor.CoreHash
-            && anchor.Snapshot.TryGetTarget(out var original) && ReferenceEquals(original, prior)
-            && prior.Length > anchor.Offset && CryptographicOperations.FixedTimeEquals(
-                prior.AsSpan(0, 32), SHA256.HashData(prior.AsSpan(32)));
-        if (!reused) WriteMember(true);
-        // Copy cached compressed history straight to the independent rollback
-        // image without renting a second history-sized set of segments.
-        var snapshot = bytes.ToArrayWithSuffix(32, reused ? prior.AsSpan(anchor!.Offset) : default);
+        reused = RollbackHistory.TryGetValue(prior, out var anchor) && verifiedBase == anchor.CoreHash
+            && ValidMember(prior) && ValidMember(anchor.Compressed)
+            && CryptographicOperations.FixedTimeEquals(prior.AsSpan(32, 32), anchor.Compressed.AsSpan(0, 32));
+        byte[] cold;
+        if (reused) cold = anchor!.Compressed;
+        else
+        {
+            using var history = new L12SegmentedWriteBuffer();
+            WriteMember(history, true);
+            cold = history.ToArray(prefixLength: 32);
+            SHA256.HashData(cold.AsSpan(32), cold.AsSpan(0, 32));
+        }
+        var snapshot = hot.ToArray(prefixLength: 64);
+        cold.AsSpan(0, 32).CopyTo(snapshot.AsSpan(32));
         SHA256.HashData(snapshot.AsSpan(32), snapshot.AsSpan(0, 32));
-        member = new(new(snapshot), checksum, offset);
+        RollbackHistory.Add(snapshot, new HistoryMember(checksum, coreBytes, cold,
+            reused ? anchor!.Proof : CaptureCoreProof(_data)));
         return snapshot;
+    }
+
+    private static bool ValidMember(byte[] member) => member.Length > 32
+        && CryptographicOperations.FixedTimeEquals(member.AsSpan(0, 32), SHA256.HashData(member.AsSpan(32)));
+
+    private static Stream OpenRollbackMembers(byte[] snapshot)
+    {
+        if (!RollbackHistory.TryGetValue(snapshot, out var history))
+            return new MemoryStream(snapshot, 32, snapshot.Length - 32, writable: false);
+        var cold = history.Compressed;
+        if (snapshot.Length <= 64 || !ValidMember(cold)
+            || !CryptographicOperations.FixedTimeEquals(snapshot.AsSpan(32, 32), cold.AsSpan(0, 32)))
+            throw new InvalidDataException("历史回滚缓存校验失败");
+        // Join the two gzip members only on a failed transaction, never on success.
+        var buffer = new MemoryStream(checked(snapshot.Length - 64 + cold.Length - 32));
+        buffer.Write(snapshot.AsSpan(64));
+        buffer.Write(cold.AsSpan(32));
+        buffer.Position = 0;
+        return buffer;
     }
 }

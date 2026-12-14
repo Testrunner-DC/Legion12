@@ -68,7 +68,7 @@ public sealed class PartitionedSnapshotTests
             var login = f.Store.Login("rowprobe", "Password123!");
             Assert.True(login.Success);
             token = login.Token;
-            if (f.Store.LastSavePatchedCore && f.Store.LastSaveReusedHistory) hits++;
+            if (f.Store.LastSavePatchedCore && f.Store.LastSaveReusedHistory && f.Store.LastSaveSkippedCoreEncoding) hits++;
         }
         Assert.InRange(hits, 3, 5);
         var v = f.Store.Version;
@@ -91,6 +91,35 @@ public sealed class PartitionedSnapshotTests
         Assert.True(fresh.AreFriends(account.Id, other.Id));
         Assert.Equal(v + 2, fresh.Version);
         Assert.Equal(145, Rows(fresh, "AdminCommands").Count);
+    }
+
+    [Fact]
+    public void SplitHistoryCanRecoverAnOlderGenerationWithoutTheDatabase()
+    {
+        using var f = new RankedIdentityFixture();
+        f.CreateAccount("oldproof");
+        SeedHistory(f.Store);
+        for (var i = 0; i < 4; i++) Assert.True(f.Store.Login("oldproof", "Password123!").Success);
+        var key = typeof(L12PlatformStore).GetField("_lastCommittedSnapshot", Instance)!;
+        var saved = (byte[])key.GetValue(f.Store)!;
+        var originalVersion = f.Store.Version;
+        var row = Rows(f.Store, "AdminCommands")[0]!;
+        var status = row.GetType().GetProperty("Status")!;
+        status.SetValue(row, "changed");
+        Assert.True(f.Store.Login("oldproof", "Password123!").Success);
+        Assert.False(f.Store.LastSaveSkippedCoreEncoding);
+        Assert.False(f.Store.LastSavePatchedCore);
+        var restore = typeof(L12PlatformStore).GetMethod("DeserializeCompleteInMemoryState",
+            BindingFlags.NonPublic | BindingFlags.Static)!;
+        var before = restore.Invoke(null, [saved])!;
+        Assert.Equal(originalVersion, before.GetType().GetProperty("Version")!.GetValue(before));
+        var commands = (System.Collections.IList)before.GetType().GetProperty("AdminCommands")!.GetValue(before)!;
+        Assert.Equal(145, commands.Count);
+        Assert.NotEqual("changed", status.GetValue(commands[0]));
+        var clone = (byte[])saved.Clone();
+        Assert.Throws<TargetInvocationException>(() => restore.Invoke(null, [clone]));
+        saved[^1] ^= 1;
+        Assert.Throws<TargetInvocationException>(() => restore.Invoke(null, [saved]));
     }
 
     [Fact]

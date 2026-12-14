@@ -14,13 +14,11 @@ internal sealed class L12SegmentedWriteBuffer(ArrayPool<byte>? pool = null) : St
     private int _length;
     private bool _disposed;
 
-    internal byte[] ToArray(int prefixLength = 0) => ToArrayWithSuffix(prefixLength, default);
-
-    internal byte[] ToArrayWithSuffix(int prefixLength, ReadOnlySpan<byte> suffix)
+    internal byte[] ToArray(int prefixLength = 0)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentOutOfRangeException.ThrowIfNegative(prefixLength);
-        var result = new byte[checked(prefixLength + _length + suffix.Length)];
+        var result = new byte[checked(prefixLength + _length)];
         var remaining = _length;
         var offset = prefixLength;
         foreach (var segment in _segments)
@@ -30,7 +28,6 @@ internal sealed class L12SegmentedWriteBuffer(ArrayPool<byte>? pool = null) : St
             offset += count;
             remaining -= count;
         }
-        suffix.CopyTo(result.AsSpan(offset));
         return result;
     }
 
