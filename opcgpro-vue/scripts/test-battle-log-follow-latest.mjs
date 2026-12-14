@@ -192,6 +192,35 @@ await check('no ResizeObserver fallback still follows updates and neutral view',
   const f = await fixture({ observer: false, neutral: true }); assert(f.atBottom())
   f.events.value.push(event(13)); await flush(); assert(f.atBottom()); f.app.unmount()
 })
+await check('long history grows upward on demand, anchors reading and keeps the newest rows live', async () => {
+  const events = Array.from({ length: 180 }, (_, i) => event(i + 1))
+  const f = await fixture({ events })
+  assert.equal(f.state.visible.length, 48)
+  assert.equal(f.state.visible.at(-1).sequence, 180)
+  assert(f.atBottom())
+  f.wheel(-1)
+  const old = f.list.scrollHeight
+  f.scroll(2)
+  await flush()
+  assert.equal(f.state.visible.length, 96)
+  assert.equal(f.list.scrollTop, 2 + f.list.scrollHeight - old)
+  const first = f.state.visible[0].sequence
+  f.events.value.push(event(181))
+  await flush()
+  assert.equal(f.state.visible[0].sequence, first)
+  let prevented = false
+  f.list.props.onKeydown({ target: f.list, key: 'Home', preventDefault() { prevented = true } })
+  await flush()
+  assert(prevented)
+  assert.equal(f.state.visible[0].sequence, 1)
+  assert.equal(f.list.scrollTop, 0)
+  f.state.latest()
+  await flush()
+  assert.equal(f.state.visible.length, 48)
+  assert.equal(f.state.visible.at(-1).sequence, 181)
+  assert(f.atBottom())
+  f.app.unmount()
+})
 await check('unmount disconnects observer and cancels queued DOM writes', async () => {
   const f = await fixture(); f.state.latest(); const before = f.list.writes.length
   f.app.unmount(); f.observers[0].callback([]); await flush()

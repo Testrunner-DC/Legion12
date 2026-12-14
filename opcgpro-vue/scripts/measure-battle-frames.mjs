@@ -63,8 +63,27 @@ export async function measureBattleFrames(page) {
         let end = await frame()
         while (busy() && end < deadline) end = await frame()
         if (busy() || document.hidden) throw Error('Presentation did not finish')
+        // Read back the entire history separately from initial paint and append
+        // timing. Its digest must still match the non-windowed reference.
+        const list = document.querySelector('.battle-event-log .event-list')
+        const countRows = () => list.querySelectorAll('[data-event-sequence]').length
+        if (!list || !list.clientHeight || list.scrollTop <= 0) throw Error('Hidden log window')
+        const tail = readLog()
+        list.dispatchEvent(new WheelEvent('wheel', { deltaY: -1 }))
+        list.scrollTop = 1
+        list.dispatchEvent(new Event('scroll'))
+        await frame()
+        await frame()
+        if (countRows() <= rowCount || list.scrollTop <= 1) throw Error('Earlier log was not anchored')
+        // Synthetic keyboard events do not perform the browser's default
+        // scroll when all rows have already loaded and Home is not intercepted.
+        if (list.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', cancelable: true }))) list.scrollTop = 0
+        await frame()
+        await frame()
+        const historyRows = countRows()
+        if (list.scrollTop > 1 || !readLog().endsWith(tail)) throw Error('History mismatch ' + [kind, historyRows, list.scrollTop, readLog().endsWith(tail)])
         const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(readLog()))
-        results.push({ kind, events: events.length, rows: rowCount, repeats, initialMs: rounded(mounted - start),
+        results.push({ kind, events: events.length, rows: rowCount, historyRows, repeats, initialMs: rounded(mounted - start),
           updateMs: rounded(updated - updateAt), settledMs: rounded(end - updateAt),
           gapsMs: measured.map(sample => sample.gap), above50ms: measured.filter(sample => sample.gap > 50).length,
           logHash: Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('') })

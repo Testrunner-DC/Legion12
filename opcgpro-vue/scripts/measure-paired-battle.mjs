@@ -65,7 +65,10 @@ window.pair = {
     t.cleanup = () => document.removeEventListener('visibilitychange', fail)
     if (actor) window.addEventListener('click', e => {
       if (!e.isTrusted) return fail()
+      // A busy renderer may dispatch this trusted click well after it was queued.
+      // Keep the original clock for all end-to-end stamps.
       t.click = performance.timeOrigin + e.timeStamp
+      t.captured = now()
     }, { once: true, capture: true })
     window.sent = () => { if (actor && t.click && !t.sent) t.sent = now(); else fail() }
     window.ack = result => { if (actor && result === 'accepted' && t.sent) t.ack = now(); else fail() }
@@ -162,12 +165,15 @@ try {
     const traces = await both(p => p.evaluate(() => window.pair.finish()))
     const own = traces[actor], peer = traces[1 - actor]
     assert.equal(own.revision, peer.revision)
-    assert.ok(own.click && own.sent >= own.click && own.ack >= own.received && own.free >= own.ack)
+    assert.ok(own.click && own.captured >= own.click && own.sent >= own.captured)
+    assert.ok(own.ack >= own.received && own.free >= own.ack)
     for (const t of traces) {
       assert.ok(!t.failed && t.received >= own.click && t.published >= t.received && t.paint >= t.published && t.free >= t.paint)
     }
     const ms = stamp => Math.round((stamp - own.click) * 100) / 100
-    console.log('sample ' + JSON.stringify({ send: ms(own.sent), actorRx: ms(own.received),
+    console.log('sample ' + JSON.stringify({
+      clickToCapture: ms(own.captured), captureToSend: Math.round((own.sent - own.captured) * 100) / 100,
+      send: ms(own.sent), actorRx: ms(own.received),
       actorPublish: ms(own.published), ack: ms(own.ack), actorFrame: ms(own.paint), actorFree: ms(own.free),
       peerRx: ms(peer.received), peerPublish: ms(peer.published), peerFrame: ms(peer.paint), peerFree: ms(peer.free),
       bothFree: ms(Math.max(own.free, peer.free)) }))

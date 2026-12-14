@@ -22,7 +22,35 @@ function display(text: string) {
     .replace(/抽取\s*(\d+)\s*张牌(?![库])/g, '摸$1张')
     .replace(/[，、]\s*$/, '')
 }
-const visible = computed(() => projectLog(props.events, props.you, props.names, props.neutralView ?? false, props.firstPlayer, props.pendingCombatId))
+const projected = computed(() => projectLog(props.events, props.you, props.names, props.neutralView ?? false, props.firstPlayer, props.pendingCombatId))
+// Group the full event stream before windowing. Otherwise a combat or chain
+// whose opening event is outside the window would lose its details.
+const recentRows = 48
+const firstWhileReading = ref<number | null>(null)
+const start = computed(() => {
+  const rows = projected.value
+  if (followLatest.value || firstWhileReading.value == null) return Math.max(0, rows.length - recentRows)
+  // Appending should leave a reader's first row in place. When the server
+  // rolls its history window forward, keep all remaining rows available.
+  return Math.max(0, rows.findIndex(row => row.sequence === firstWhileReading.value))
+})
+const visible = computed(() => start.value ? projected.value.slice(start.value) : projected.value)
+
+function pauseFollowing() {
+  if (!followLatest.value) return
+  firstWhileReading.value = visible.value[0]?.sequence ?? null
+  followLatest.value = false
+}
+async function revealEarlier(node: HTMLElement, all = false) {
+  if (!start.value || followLatest.value) return
+  const height = node.scrollHeight
+  const index = all ? 0 : Math.max(0, start.value - recentRows)
+  firstWhileReading.value = projected.value[index].sequence
+  await nextTick()
+  if (!disposed && list.value === node && !followLatest.value) {
+    node.scrollTop = all ? 0 : node.scrollTop + node.scrollHeight - height
+  }
+}
 const icons = { attack: '⚔', defense: '🛡', support: '✚', effect: '✦', disaster: '☄', dice: '⚀', 'hand-add': '✋', draw: '◇', play: '▶', info: '·', 'game-over': '★' } as const
 
 function toggleCombat(sequence: number) {
@@ -41,7 +69,9 @@ function onScroll() {
   const node = list.value
   // Layout/anchoring can also emit scroll events. Only user input pauses
   // following; reaching the bottom always resumes it.
-  if (node && isAtBottom(node)) followLatest.value = true
+  if (!node) return
+  if (isAtBottom(node)) followLatest.value = true
+  else if (!followLatest.value && node.scrollTop < node.clientHeight) void revealEarlier(node)
 }
 function isAtBottom(node: HTMLElement) {
   return node.scrollHeight - node.scrollTop - node.clientHeight <= 2
@@ -49,7 +79,8 @@ function isAtBottom(node: HTMLElement) {
 function onScrollIntent(delta: number) {
   const node = list.value
   if (!node || !delta) return
-  if ((delta < 0 && node.scrollTop > 0) || (delta > 0 && !isAtBottom(node))) followLatest.value = false
+  if ((delta < 0 && (node.scrollTop > 0 || start.value > 0)) || (delta > 0 && !isAtBottom(node))) pauseFollowing()
+  if (delta < 0 && node.scrollTop === 0) void revealEarlier(node)
 }
 function onWheel(event: WheelEvent) { onScrollIntent(event.deltaY) }
 function onTouchStart(event: TouchEvent) { touchY = event.touches[0]?.clientY }
@@ -60,6 +91,12 @@ function onTouchMove(event: TouchEvent) {
 }
 function onKeydown(event: KeyboardEvent) {
   if (event.target !== list.value) return
+  if (event.key === 'Home' && list.value && start.value > 0) {
+    event.preventDefault()
+    pauseFollowing()
+    void revealEarlier(list.value, true)
+    return
+  }
   if (['ArrowUp', 'PageUp', 'Home'].includes(event.key) || (event.key === ' ' && event.shiftKey)) onScrollIntent(-1)
   if (['ArrowDown', 'PageDown', 'End'].includes(event.key) || (event.key === ' ' && !event.shiftKey)) onScrollIntent(1)
 }
@@ -71,7 +108,7 @@ function onPointerDown(event: PointerEvent) {
   if (!node) return
   const scrollbarWidth = node.offsetWidth - node.clientWidth
   if (scrollbarWidth > 0 && event.clientX >= node.getBoundingClientRect().right - scrollbarWidth
-    && node.scrollHeight > node.clientHeight) followLatest.value = false
+    && node.scrollHeight > node.clientHeight) pauseFollowing()
 }
 async function scrollLatestIfFollowing() {
   await nextTick()
@@ -153,7 +190,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.event-list>.event-content{display:flex;flex:none;flex-direction:column;gap:7px}
+.event-list>.event-content{overflow-anchor:none;display:flex;flex:none;flex-direction:column;gap:7px}
 .battle-event-log{display:flex;min-height:0;flex:1;flex-direction:column;position:relative}.event-list{display:flex;flex:1;min-height:0;flex-direction:column;gap:7px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding-right:5px}.battle-event-log .battle-event{display:grid;grid-template-columns:1.6em minmax(0,1fr);gap:6px;margin:0;padding:7px 0;border:0;border-bottom:1px solid #39434a;background:none;font-size:var(--l12-board-copy,13px);line-height:1.55}.event-icon{display:grid;width:1.6em;height:1.6em;place-items:center;color:#8addf3}.event-message{min-width:0;overflow-wrap:anywhere;color:#d7dfdf;font-size:calc(var(--l12-board-copy,13px) * var(--l12-font-scale,1));line-height:1.55}.event-side{font-weight:500;color:#9aa8b1}.battle-event-log .log-card-link{display:inline;padding:0;border:0;border-bottom:1px solid currentColor;background:none;color:#87d9ed;font-size:inherit;font-weight:700;line-height:inherit;text-align:left}.event-badge{display:inline-block;margin-left:5px;padding:0 5px;border:1px solid #687882;background:#182328;color:#d9e0e2;line-height:1.45}.event-badge.pos{border-color:#4d8d67;color:#91deb0}.event-badge.neg{border-color:#9d5661;color:#f0a1ad}.event-effect{display:block;margin-top:5px;color:#b9c4c8;white-space:pre-wrap}.turn-divider{margin:9px 0 2px;padding:7px 0;color:#e7c760;text-align:center;font-size:var(--l12-board-copy,13px);border-block:1px solid #665829}.combat-summary{border:1px solid #485963;background:#111a1f}.combat-main{display:grid;grid-template-columns:1.6em minmax(0,1fr) auto;align-items:center;gap:6px;padding:8px;font-size:var(--l12-board-copy,13px);line-height:1.55}.combat-cards{min-width:0;overflow-wrap:anywhere;color:#d7dfdf;font-size:calc(var(--l12-board-copy,13px) * var(--l12-font-scale,1));line-height:1.55}.combat-cards b{margin-inline:3px;color:#f0d889}.combat-toggle{align-self:stretch;min-width:52px;border:0;border-left:1px solid #43535c;background:transparent;color:#a9cbd5;font:inherit}.combat-detail{margin:0 8px 5px;padding-left:8px;border-left:2px solid #354750}.combat-detail .battle-event:last-child{border-bottom:0}.jump-latest{min-height:34px;border:1px solid #586873;background:#172630;color:#e5d29b;font-size:var(--l12-board-copy,13px)}
 .action-summary{border:1px solid #43535c;background:#111a1f}.action-summary>.battle-event{margin:0 8px;border-bottom:0}.action-toggle{display:block;width:100%;min-height:32px;border:0;border-top:1px solid #354750;background:transparent;color:#a9cbd5;font:inherit;text-align:right;padding:3px 10px}.action-summary .combat-detail{margin-top:5px}
 </style>
