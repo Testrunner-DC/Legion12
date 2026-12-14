@@ -25,7 +25,7 @@ export function createPlayerReplayReader(matchId: string) {
   let identity: string | undefined
   return async (cursor: string | undefined, signal: AbortSignal): Promise<PlayerReplayPage> => {
     current(signal)
-    const query = new URLSearchParams({ limit: String(plan.limit(cursor)) })
+    const query = new URLSearchParams({ limit: String(plan.limit(cursor)), align: 'checkpoint' })
     if (cursor !== undefined) query.set('cursor', cursor)
     const page = await platformRequest<PlayerReplayPage>(
       `/api/matches/${encodeURIComponent(matchId)}/replay?${query}`, {

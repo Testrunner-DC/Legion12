@@ -1709,6 +1709,7 @@ export const adminApi = {
   replayPage: (matchId: string, cursor?: string, limit = 50, signal?: AbortSignal) => {
     const params = new URLSearchParams({ limit: String(Math.max(1, Math.min(100, limit))) })
     if (cursor) params.set('cursor', cursor)
+    params.set('align', 'checkpoint')
     return platformRequest<AdminReplayPage>(`/api/admin/matches/${encodeURIComponent(matchId)}/replay?${params}`, { signal })
   },
   playerMatches: (accountId: string, query: { cursor?: string; limit?: number; from?: string; to?: string; mode?: string; status?: string } = {}) => {

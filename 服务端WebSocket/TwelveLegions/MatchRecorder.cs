@@ -54,7 +54,9 @@ public sealed partial class MatchRecorder : IAsyncDisposable
     private readonly string _connectionString;
     private readonly Func<DateTimeOffset> _utcNow;
     private readonly SemaphoreSlim _appendWriteGate = new(1, 1);
-    private readonly ConcurrentDictionary<string, Dictionary<string, CardLocation>> _factLocationBaselines =
+    // LastCheckpoint is only a preparation hint. The transaction always checks the durable boundary.
+    private sealed record FactBaseline(Dictionary<string, CardLocation> Locations, long? LastCheckpoint);
+    private readonly ConcurrentDictionary<string, FactBaseline> _factLocationBaselines =
         new(StringComparer.OrdinalIgnoreCase);
     internal int FactLocationBaselineCount => _factLocationBaselines.Count;
 
@@ -278,7 +280,7 @@ public sealed partial class MatchRecorder : IAsyncDisposable
         engine?.ClearDisasterSetupObservations();
         if (journalV2)
         {
-            _factLocationBaselines[state.MatchId] = CaptureLocations(state);
+            _factLocationBaselines[state.MatchId] = new(CaptureLocations(state), 0);
             engine!.MarkEventsPersisted(engine.State.EventSequence);
             engine.MarkCardFactsPersisted(engine.CardFactSignalSequence);
         }

@@ -157,7 +157,7 @@ public sealed partial class MatchRecorder
     {
         engine.ClearDisasterSetupObservations();
         if (!UsesJournalV2(engine)) return;
-        _factLocationBaselines[engine.State.MatchId] = CaptureLocations(engine.State);
+        _factLocationBaselines[engine.State.MatchId] = new(CaptureLocations(engine.State), null);
         engine.MarkEventsPersisted(engine.State.EventSequence);
         engine.MarkCardFactsPersisted(engine.CardFactSignalSequence);
     }

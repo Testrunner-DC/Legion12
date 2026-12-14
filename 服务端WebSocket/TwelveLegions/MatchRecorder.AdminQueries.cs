@@ -175,8 +175,29 @@ public sealed partial class MatchRecorder
                 MaximumInlineReplayCommands, MaximumInlineReplayBytes);
     }
 
+    // A rejected command can delay a checkpoint beyond the nominal interval.
+    // Use a stored boundary inside the already-authorized page. Never extend the
+    // request, materialize states here, or trust a checkpoint to skip validation.
+    private static async Task<long> ReplayBoundaryAsync(SqliteConnection connection, string matchId,
+        List<long> sequences, int count, bool align, CancellationToken cancellationToken)
+    {
+        var last = sequences[count - 1];
+        if (!align || count < CheckpointInterval) return last;
+        using var query = connection.CreateCommand();
+        query.CommandText = """
+            SELECT sequence FROM match_state_checkpoints
+            WHERE match_id=$match AND sequence BETWEEN $first AND $last
+            ORDER BY sequence DESC LIMIT 1;
+            """;
+        query.Parameters.AddWithValue("$match", matchId);
+        query.Parameters.AddWithValue("$first", sequences[Math.Max(count - CheckpointInterval, (count - 1) / 2)]);
+        query.Parameters.AddWithValue("$last", last);
+        return await query.ExecuteScalarAsync(cancellationToken) is long boundary
+            && sequences.BinarySearch(0, count, boundary, null) >= 0 ? boundary : last;
+    }
+
     public async Task<L12AdminReplayPage?> GetAdminReplayPageAsync(string matchId, string? cursor,
-        int limit = 50, CancellationToken cancellationToken = default)
+        int limit = 50, CancellationToken cancellationToken = default, bool alignCheckpoints = false)
     {
         if (string.IsNullOrWhiteSpace(matchId)) return null;
         var normalizedMatchId = matchId.Trim();
@@ -275,8 +296,10 @@ public sealed partial class MatchRecorder
             if (storageVersion >= JournalStorageVersion)
             {
                 pageBytes = 0;
+                var last = await ReplayBoundaryAsync(connection, normalizedMatchId, sequences, sequences.Count,
+                    alignCheckpoints && hasMore, cancellationToken);
                 var reconstructed = await ReconstructJournalCommandsAsync(connection,
-                    normalizedMatchId, sequences[^1], afterSequence, cancellationToken);
+                    normalizedMatchId, last, afterSequence, cancellationToken);
                 foreach (var item in reconstructed.Where(item => item.Sequence > afterSequence))
                 {
                     var rowBytes = Encoding.UTF8.GetByteCount(item.Command.GetRawText())
@@ -411,7 +434,8 @@ public sealed partial class MatchRecorder
         new(new Microsoft.AspNetCore.Http.Json.JsonOptions().SerializerOptions);
 
     public async Task<L12PlayerReplayPage?> GetPlayerReplayPageAsync(string matchId, string accountId,
-        string legacyPlayerName, string? cursor, int limit = 50, CancellationToken cancellationToken = default)
+        string legacyPlayerName, string? cursor, int limit = 50, CancellationToken cancellationToken = default,
+        bool alignCheckpoints = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var viewer = await ReadPlayerReplayViewerAsync(matchId, accountId, legacyPlayerName, cancellationToken);
@@ -466,6 +490,8 @@ public sealed partial class MatchRecorder
             var last = sequences[Math.Min(take, sequences.Count) - 1];
             if (storageVersion >= JournalStorageVersion)
             {
+                last = await ReplayBoundaryAsync(connection, matchId, sequences, Math.Min(take, sequences.Count),
+                    alignCheckpoints && hasMore, cancellationToken);
                 await ReconstructJournalCommandsAsync(connection, matchId, last, after, cancellationToken,
                     Accept, MaximumReplayPageBytes);
             }

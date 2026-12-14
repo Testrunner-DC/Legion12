@@ -290,13 +290,18 @@ public sealed partial class MatchRecorder
         L12PerformanceMetrics.Duration("persistence.serialize-and-hash", serializationStartedAt);
         L12PerformanceMetrics.Bytes("persistence.command-state-json", stateJson.Length);
 
+        bool CheckpointExpected() =>
+            _factLocationBaselines.TryGetValue(engine.State.MatchId, out var baseline)
+                && baseline.LastCheckpoint is long last
+                ? sequence - last >= CheckpointInterval
+                : sequence % CheckpointInterval == 0;
         using var preparation = !inactivityMaintenance && journalV2 && !lightweightRejection
-            && (engine.State.Phase == L12Phase.GameOver || sequence % CheckpointInterval == 0)
+            && (engine.State.Phase == L12Phase.GameOver || CheckpointExpected())
                 ? await ReserveCheckpointPreparationAsync() : null;
         if (preparation is not null)
         {
-            // The room still owns the engine. Predict the common boundaries only. A skipped
-            // rejection, a recovered checkpoint or a retry can shift the durable boundary.
+            // Follow postponed checkpoints outside the writer. Recovery and retries
+            // can still miss this prediction, so retain the transactional fallback.
             var started = L12PerformanceMetrics.Start();
             checkpointStateJson = engine.SerializeFullState();
             L12PerformanceMetrics.Duration("persistence.checkpoint-serialize", started);
@@ -416,13 +421,15 @@ public sealed partial class MatchRecorder
             }
 
             string? previousStateJson = null;
+            FactBaseline? previousBaseline = null;
             Dictionary<string, CardLocation>? previousLocations = null;
             long lastSignalSequence;
             if (journalV2)
             {
                 lastSignalSequence = durableSignal;
-                if (!_factLocationBaselines.TryGetValue(engine.State.MatchId, out previousLocations))
+                if (!_factLocationBaselines.TryGetValue(engine.State.MatchId, out previousBaseline))
                     throw new InvalidOperationException("追加日志缺少内存事实基线，必须先完成权威恢复");
+                previousLocations = previousBaseline.Locations;
             }
             else
             {
@@ -576,7 +583,11 @@ public sealed partial class MatchRecorder
             if (journalV2)
             {
                 if (rankedSettlement is null && !inactivityMaintenance)
-                    _factLocationBaselines[engine.State.MatchId] = CaptureLocations(engine.State);
+                {
+                    var lastCheckpoint = lightweightRejection ? previousBaseline!.LastCheckpoint
+                        : writeCheckpoint ? sequence : lastCheckpointSequence;
+                    _factLocationBaselines[engine.State.MatchId] = new(CaptureLocations(engine.State), lastCheckpoint);
+                }
                 else
                     _factLocationBaselines.TryRemove(engine.State.MatchId, out _);
                 engine.MarkEventsPersisted(engine.State.EventSequence);

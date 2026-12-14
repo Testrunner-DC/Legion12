@@ -344,7 +344,8 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             try
             {
                 var page = await _recorder.GetPlayerReplayPageAsync(matchId, account.Id, account.Username,
-                    QueryValue(request, "cursor"), limit ?? 50, request.HttpContext.RequestAborted);
+                    QueryValue(request, "cursor"), limit ?? 50, request.HttpContext.RequestAborted,
+                    alignCheckpoints: QueryValue(request, "align") == "checkpoint");
                 request.HttpContext.RequestAborted.ThrowIfCancellationRequested();
                 if (_platform.Authenticate(request.Headers.Authorization)?.Id != account.Id)
                     return Results.Unauthorized();
@@ -461,7 +462,8 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                         StatusCodes.Status410Gone);
                 }
                 var page = await AdminRecorder(request).GetAdminReplayPageAsync(matchId, QueryValue(request, "cursor"),
-                    limit ?? 50, request.HttpContext.RequestAborted);
+                    limit ?? 50, request.HttpContext.RequestAborted,
+                    alignCheckpoints: QueryValue(request, "align") == "checkpoint");
                 var expired = page is null && await AdminRecorder(request).IsSandboxReplayExpiredAsync(matchId,
                     request.HttpContext.RequestAborted);
                 var replayPayloadExpired = page is { TotalCommands: 0 };

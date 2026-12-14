@@ -291,13 +291,31 @@ public sealed class RoomWorkIsolationTests : IAsyncLifetime
         Assert.Equal("旁观甲", JsonSerializer.SerializeToElement(original)[0].GetProperty("name").GetString());
     }
 
-    [Fact]
-    public async Task AlignedReplayPagesPreserveEveryPlayerFrameWithoutRepeatedPrefixes()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AlignedReplayPagesPreserveEveryPlayerFrameWithoutRepeatedPrefixes(bool delayed)
     {
         Assert.Equal(32, MatchRecorder.CheckpointInterval);
         var game = Game("longpage", "PAGEBB");
         await _recorder.StartAsync(game, account0: "p0", account1: "p1");
-        for (var i = 1; i <= 128; i++) await AppendAsync(game, i);
+        var prepared = new List<int>();
+        var current = 0;
+        _recorder.StorageFailureInjector = stage =>
+        {
+            if (stage == "after-foreground-checkpoint-preparation") prepared.Add(current);
+        };
+        for (var i = 1; i <= 128; i++)
+        {
+            current = i;
+            if (!delayed || i != 32) { await AppendAsync(game, i); continue; }
+            var rejected = new L12Command("invalid");
+            var result = game.Handle(0, rejected);
+            Assert.False(result.Accepted);
+            await _recorder.AppendAsync(game, i, 0, JsonSerializer.Serialize(rejected), result, "invalid");
+        }
+        _recorder.StorageFailureInjector = null;
+        Assert.Equal(delayed ? new[] { 33, 65, 97 } : new[] { 32, 64, 96, 128 }, prepared);
         var command = new L12Command("surrender");
         var end = game.Handle(0, command);
         Assert.True(end.Accepted);
@@ -317,8 +335,15 @@ public sealed class RoomWorkIsolationTests : IAsyncLifetime
                 query.CommandText = "SELECT MAX(sequence) FROM match_state_checkpoints WHERE match_id='longpage' AND sequence<=$after";
                 query.Parameters.AddWithValue("$after", after);
                 repeated += after - Convert.ToInt64(await query.ExecuteScalarAsync());
-                var limit = !aligned ? 50 : after == 0 ? 32 : 64 - (int)(after % 32);
-                var page = (await _recorder.GetPlayerReplayPageAsync("longpage", "p0", "甲", cursor, limit))!;
+                var limit = !aligned ? 50 : after == 0 ? 40 : 64;
+                var page = (await _recorder.GetPlayerReplayPageAsync("longpage", "p0", "甲", cursor, limit,
+                    alignCheckpoints: aligned))!;
+                if (aligned && after == 0)
+                {
+                    Assert.Equal(delayed ? 33 : 32, page.Items.Count);
+                    Assert.Null(await _recorder.GetPlayerReplayPageAsync("longpage", "outsider", "乙丙", null,
+                        limit, alignCheckpoints: true));
+                }
                 Assert.NotEmpty(page.Items);
                 foreach (var item in page.Items)
                 {
@@ -336,6 +361,30 @@ public sealed class RoomWorkIsolationTests : IAsyncLifetime
         Assert.Equal(baseline.Digests, optimized.Digests);
         Assert.True(baseline.Repeated > 0);
         Assert.Equal(0, optimized.Repeated);
+
+        // Admin frames include full state. The byte ceiling can cut a page
+        // earlier than the corresponding player page, even with the same limit.
+        async Task<List<string>> AdminDigests(bool aligned)
+        {
+            string? cursor = null;
+            var hashes = new List<string>();
+            do
+            {
+                var page = (await _recorder.GetAdminReplayPageAsync("longpage", cursor, 40,
+                    alignCheckpoints: aligned))!;
+                Assert.InRange(page.Items.Count, 1, 40);
+                Assert.InRange(page.PageBytes, 1, MatchRecorder.MaximumReplayPageBytes);
+                foreach (var item in page.Items)
+                {
+                    Assert.Equal(hashes.Count + 1L, item.Sequence);
+                    hashes.Add(item.StateHash);
+                }
+                cursor = page.NextCursor;
+            } while (cursor is not null);
+            Assert.Equal(129, hashes.Count);
+            return hashes;
+        }
+        Assert.Equal(await AdminDigests(false), await AdminDigests(true));
     }
 
     [Fact]
