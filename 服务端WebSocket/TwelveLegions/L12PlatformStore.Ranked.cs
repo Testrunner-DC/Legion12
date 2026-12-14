@@ -911,11 +911,34 @@ public sealed partial class L12PlatformStore
     private readonly List<RankSortKey?> _rankKeys = [];
     internal int LastLeaderboardIndexUpdates { get; private set; }
 
-    private RankedProfileRow[] CurrentRankedOrder(string season, string? faction,
-        Dictionary<string, bool> active, Func<string, string> name)
+    private readonly record struct LeaderboardSlot(int Position, int FactionRank, string Name);
+    private sealed class SeasonOrder
     {
-        // Called under _gate. Recheck eligibility on every read, including
-        // configuration, account changes, rollback and imported profiles.
+        internal readonly List<LeaderboardSlot> Slots = [];
+        internal readonly Dictionary<string, int> FirstRank = new(StringComparer.OrdinalIgnoreCase);
+
+        internal void Add(LeaderboardSlot slot, string id)
+        {
+            Slots.Add(slot);
+            FirstRank.TryAdd(id, Slots.Count);
+        }
+    }
+    private sealed record SeasonIndex(WeakReference<byte[]> Generation, WeakReference<DataFile> Source,
+        string Season, int PlacementMatches, SeasonOrder Overall, Dictionary<string, SeasonOrder> Factions);
+    private SeasonIndex? _seasonIndex;
+    internal bool LastSeasonIndexHit { get; private set; }
+
+    private SeasonIndex BuildSeasonIndex(string season)
+    {
+        // Preserve both historical comparers and first-occurrence semantics.
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        var active = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        foreach (var account in _data.Accounts)
+        {
+            names.TryAdd(account.Id, PublicUsername(account));
+            active.TryAdd(account.Id, !account.Disabled && !account.Deleted);
+        }
+        string name(string id) => names.GetValueOrDefault(id, "已注销玩家");
         var profiles = _data.RankedProfiles;
         LastLeaderboardIndexUpdates = 0;
         for (int i = 0; i < Math.Max(_rankKeys.Count, profiles.Count); i++)
@@ -939,56 +962,63 @@ public sealed partial class L12PlatformStore
         }
         if (_rankKeys.Count > profiles.Count)
             _rankKeys.RemoveRange(profiles.Count, _rankKeys.Count - profiles.Count);
-        var rows = new List<RankedProfileRow>(_rankOrder.Count);
+        var all = new SeasonOrder();
+        var groups = new Dictionary<string, SeasonOrder>(StringComparer.OrdinalIgnoreCase);
+        var ranks = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var key in _rankOrder)
         {
             var row = profiles[key.Position];
-            if (string.IsNullOrWhiteSpace(faction) || string.Equals(row.Faction, faction, StringComparison.OrdinalIgnoreCase))
-                rows.Add(row);
+            var faction = row.Faction!;
+            if (!groups.TryGetValue(faction, out var group)) groups.Add(faction, group = new());
+            ranks[faction] = ranks.GetValueOrDefault(faction) + 1;
+            var slot = new LeaderboardSlot(key.Position, ranks[faction], key.Name);
+            all.Add(slot, row.AccountId);
+            group.Add(slot, row.AccountId);
         }
-        return rows.ToArray();
+        return new(new(_lastCommittedSnapshot), new(_data), season, _data.RankedConfig!.PlacementMatches, all, groups);
     }
 
     public IReadOnlyList<L12RankedLeaderboardEntry> RankedLeaderboard(string? faction = null, int limit = 50,
         string? viewerAccountId = null)
     {
+        var nested = Monitor.IsEntered(_gate);
         lock (_gate)
         {
             var season = RequireOperationsConfig().Season.Id;
-            // Match the two legacy lookups exactly: active status ignores case, while
-            // the display name requires an exact id. First imported row wins in both.
-            var accounts = new Dictionary<string, AccountRow>(StringComparer.Ordinal);
-            var active = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-            foreach (var account in _data.Accounts)
+            var committed = Volatile.Read(ref _committedSessionActivity);
+            var canReuse = !nested && _adminTransactionDepth == 0 && committed.Available
+                && ReferenceEquals(_lastCommittedSnapshot, committed.RollbackSnapshot)
+                && committed.Revision == _data.Version;
+            LastLeaderboardIndexUpdates = 0;
+            var index = _seasonIndex;
+            LastSeasonIndexHit = canReuse && index is not null && index.Season == season
+                && index.PlacementMatches == _data.RankedConfig!.PlacementMatches
+                && index.Generation.TryGetTarget(out var generation) && ReferenceEquals(generation, _lastCommittedSnapshot)
+                && index.Source.TryGetTarget(out var source) && ReferenceEquals(source, _data);
+            if (!LastSeasonIndexHit)
             {
-                accounts.TryAdd(account.Id, account);
-                active.TryAdd(account.Id, !account.Disabled && !account.Deleted);
+                index = BuildSeasonIndex(season);
+                if (canReuse) _seasonIndex = index;
             }
-            string Name(string id) => accounts.TryGetValue(id, out var account)
-                ? PublicUsername(account) : "已注销玩家";
-            var rows = CurrentRankedOrder(season, faction, active, Name);
-            var champions = CurrentMasterChampions();
-            var visibleLimit = Math.Clamp(limit, 1, 50);
-            var visible = rows.Take(visibleLimit).Select((row, index) => (Row: row, Rank: index + 1)).ToList();
-            if (!string.IsNullOrWhiteSpace(viewerAccountId))
+            var order = string.IsNullOrWhiteSpace(faction) ? index!.Overall : index!.Factions.GetValueOrDefault(faction);
+            if (order is null || order.Slots.Count == 0) return [];
+            // The rolling title window must still be evaluated at read time.
+            var champions = canReuse && committed.RankedIdentity is { Available: true, MasterTitleIndex: { } facts } identity
+                ? ChampionRecords(ProjectRankedMasterTitleChampions(facts, facts.FactsByMaster.Keys,
+                    identity.ExcludedMatchIds, identity.KnownInactiveAccountIds, identity.ChampionEligibleAccountIds,
+                    identity.SelectableMasterIds, DateTimeOffset.UtcNow, identity.ExcludedParticipants), season)
+                : CurrentMasterChampions();
+            var visibleLimit = Math.Min(order.Slots.Count, Math.Clamp(limit, 1, 50));
+            var visible = new List<(RankedProfileRow Row, int Rank, LeaderboardSlot Slot)>(visibleLimit + 1);
+            void Add(int rank)
             {
-                var viewerIndex = Array.FindIndex(rows, row => string.Equals(row.AccountId, viewerAccountId,
-                    StringComparison.OrdinalIgnoreCase));
-                if (viewerIndex >= visibleLimit)
-                    visible.Add((rows[viewerIndex], viewerIndex + 1));
+                var slot = order.Slots[rank - 1];
+                visible.Add((_data.RankedProfiles[slot.Position], rank, slot));
             }
-            // The global order restricted to one faction is exactly its local order.
-            // Count through the viewer outside the first page as well.
-            if (visible.Count == 0) return [];
-            var counts = new Dictionary<string, int>(StringComparer.Ordinal);
-            var ranks = new Dictionary<RankedProfileRow, int>();
-            for (var i = 0; i < visible[^1].Rank; i++)
-            {
-                var row = rows[i];
-                var key = row.Faction!;
-                counts[key] = counts.GetValueOrDefault(key) + 1;
-                ranks.TryAdd(row, counts[key]);
-            }
+            for (int rank = 1; rank <= visibleLimit; rank++) Add(rank);
+            if (!string.IsNullOrWhiteSpace(viewerAccountId)
+                && order.FirstRank.TryGetValue(viewerAccountId, out var viewerRank) && viewerRank > visibleLimit)
+                Add(viewerRank);
             var requested = visible.Select(item => item.Row.AccountId).ToHashSet(StringComparer.Ordinal);
             var favorites = _data.RankedMasterRecords
                 .Where(item => requested.Contains(item.AccountId) && item.Games > 0 && SeasonIdsEqual(item.SeasonId, season))
@@ -996,8 +1026,8 @@ public sealed partial class L12PlatformStore
                 .ToDictionary(group => group.Key, group => group.OrderByDescending(item => item.Games)
                     .ThenByDescending(item => item.Wins).ThenBy(item => item.MasterId, StringComparer.OrdinalIgnoreCase)
                     .First(), StringComparer.Ordinal);
-            return visible.Select(item => LeaderboardView(item.Row, item.Rank, champions, ranks[item.Row],
-                Name(item.Row.AccountId), favorites.GetValueOrDefault(item.Row.AccountId))).ToArray();
+            return visible.Select(item => LeaderboardView(item.Row, item.Rank, champions, item.Slot.FactionRank,
+                item.Slot.Name, favorites.GetValueOrDefault(item.Row.AccountId))).ToArray();
         }
     }
 

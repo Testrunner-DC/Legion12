@@ -133,7 +133,12 @@ public sealed partial class L12PlatformStore
             .ToHashSet(StringComparer.Ordinal);
         var projected = ProjectRankedMasterTitleChampions(index, index.FactsByMaster.Keys,
             excluded, inactive, eligible, selectable, utcNow, ProjectRankedPersonalRewardExclusions(_data));
-        var seasonId = RequireOperationsConfig().Season.Id;
+        return ChampionRecords(projected, RequireOperationsConfig().Season.Id);
+    }
+
+    private static Dictionary<string, RankedMasterRecordRow> ChampionRecords(
+        Dictionary<string, RankedMasterTitleChampionProjection> projected, string seasonId)
+    {
         return projected.ToDictionary(item => item.Key, item => new RankedMasterRecordRow
         {
             AccountId = item.Value.AccountId,

@@ -37,7 +37,21 @@ public sealed partial class L12PlatformStore
         foreach (var account in data.Accounts) names.TryAdd(account.Id, PublicUsername(account));
         var friends = data.Friends.Select(row => new CommittedPresenceFriend(row.RequesterId,
             row.AddresseeId, row.Status, row.CreatedAt)).ToImmutableArray();
-        var previous = Volatile.Read(ref _committedSessionActivity).PresenceReads;
+        var committed = Volatile.Read(ref _committedSessionActivity);
+        var previous = committed.PresenceReads;
+        // Presence depends on the ordered public relationship facts, not on the
+        // platform revision. Session authentication is published separately.
+        // Duplicate imports and staged admin reads always take the full path.
+        if (prepareChatIndex && committed.Available && previous is not null
+            && data.Accounts.Count == names.Count && names.Count == previous.Usernames.Count
+            && friends.Length == previous.Friends.Length
+            && data.BlockedAccounts.Count == previous.Blocked.Count
+            && friends.AsSpan().SequenceEqual(previous.Friends.AsSpan())
+            && data.Accounts.All(account => previous.Usernames.TryGetValue(account.Id, out var name)
+                && name == names[account.Id]
+                && committed.ActiveAccounts.ContainsKey(account.Id) == (!account.Disabled && !account.Deleted))
+            && previous.Blocked.SetEquals(data.BlockedAccounts.Select(row => (row.AccountId, row.BlockedAccountId))))
+            return previous;
         var pairs = prepareChatIndex
             ? PrepareCommittedChatPairs(friends, previous)
             : FrozenDictionary<(string, string), bool>.Empty;
@@ -159,7 +173,7 @@ public sealed partial class L12PlatformStore
     }
 
     // A weak identity prevents an obsolete fan-out plan retaining account data.
-    // Any new committed generation forces a complete refresh, including revocations.
+    // A changed public projection forces a complete refresh. Roster and socket identity are checked separately.
     internal object? PresenceGeneration()
     {
         var view = Volatile.Read(ref _committedSessionActivity);

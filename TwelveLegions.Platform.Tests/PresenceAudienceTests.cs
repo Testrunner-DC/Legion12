@@ -22,6 +22,12 @@ public sealed class PresenceAudienceTests
         var generation = store.PresenceGeneration()!;
         var baseline = new L12WebSocketServer.PresenceAudience(new(generation), default, online);
         Assert.Empty(baseline.ChangedViewers(store, generation, default, online)!);
+        // A successful login changes the committed session index but not the public graph.
+        var loggedIn = store.Login("audiencec", "Password123!");
+        Assert.True(loggedIn.Success);
+        Assert.Equal(c, store.AuthenticateTokenSession(loggedIn.Token!)!.Account.Id);
+        Assert.Same(generation, store.PresenceGeneration());
+        Assert.Empty(baseline.ChangedViewers(store, store.PresenceGeneration(), default, online)!);
         var next = new Dictionary<string, Member>(online);
         next[b] = next[b] with { RoomCode = "TEST01", InRoom = true };
         var affected = baseline.ChangedViewers(store, generation, default, next)!;
