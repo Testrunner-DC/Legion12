@@ -451,8 +451,7 @@ public sealed partial class MatchRecorder
                      MAX(CASE WHEN f.kind='search-or-hand-add' AND f.coverage='exact'
                                AND f.destination_zone='hand' THEN 1 ELSE 0 END) AS hand_added
               FROM match_card_facts f
-              JOIN temp.l12_analytics_eligible e
-                ON e.match_id=f.match_id AND e.player_index=f.player_index
+              -- Inclusions already contain only eligible seats, keyed by match, player and card.
               JOIN temp.l12_analytics_inclusions i
                 ON i.match_id=f.match_id AND i.player_index=f.player_index AND i.card_id=f.card_id
               WHERE f.card_id IS NOT NULL AND f.kind<>'deck-included'{factFilter}
