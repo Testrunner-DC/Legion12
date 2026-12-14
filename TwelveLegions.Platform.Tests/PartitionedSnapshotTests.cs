@@ -70,7 +70,7 @@ public sealed class PartitionedSnapshotTests
             token = login.Token;
             if (f.Store.LastSavePatchedCore && f.Store.LastSaveReusedHistory && f.Store.LastSaveSkippedCoreEncoding) hits++;
         }
-        Assert.InRange(hits, 3, 5);
+        Assert.Equal(5, hits);
         var v = f.Store.Version;
         Assert.False(f.Store.Login("rowprobe", "wrong").Success);
         Assert.Equal(v, f.Store.Version);
@@ -91,6 +91,43 @@ public sealed class PartitionedSnapshotTests
         Assert.True(fresh.AreFriends(account.Id, other.Id));
         Assert.Equal(v + 2, fresh.Version);
         Assert.Equal(145, Rows(fresh, "AdminCommands").Count);
+    }
+
+    [Fact]
+    public void DecimalCarryKeepsCanonicalTailLengthAndStillChecksPhysicalBytes()
+    {
+        using var f = new RankedIdentityFixture();
+        f.CreateAccount("tailtest");
+        SeedHistory(f.Store);
+        using var connection = new SqliteConnection($"Data Source={Path.ChangeExtension(f.Path, ".db")};Pooling=False");
+        connection.Open();
+        using var query = connection.CreateCommand();
+        query.CommandText = "SELECT storage_revision FROM platform_state";
+        var revision = (long)query.ExecuteScalar()!;
+        var boundary = 10L;
+        while (boundary <= revision) boundary *= 10;
+        Assert.InRange(boundary - revision, 1, 10);
+        query.CommandText = "SELECT length(CAST(snapshot_json AS BLOB)) FROM platform_state";
+        var size = query.ExecuteScalar();
+        while (revision++ < boundary)
+        {
+            Assert.True(f.Store.Login("tailtest", "Password123!").Success);
+            Assert.True(f.Store.LastSaveSkippedCoreEncoding);
+            Assert.True(f.Store.LastSaveReusedHistory);
+            Assert.Equal(size, query.ExecuteScalar());
+        }
+        VerifyCore(f.Path);
+        using (var blob = new SqliteBlob(connection, "platform_state", "snapshot_json", 1))
+        {
+            blob.Position = blob.Length / 2;
+            blob.WriteByte((byte)'!');
+        }
+        Assert.True(f.Store.Login("tailtest", "Password123!").Success);
+        Assert.False(f.Store.LastSaveSkippedCoreEncoding);
+        Assert.False(f.Store.LastSaveReusedHistory);
+        VerifyCore(f.Path);
+        var fresh = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        Assert.Equal(f.Store.Version, fresh.Version);
     }
 
     [Fact]

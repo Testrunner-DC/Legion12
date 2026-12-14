@@ -1163,11 +1163,27 @@ public sealed partial class L12PlatformStore
     }
 
     private static JsonSerializerOptions CreatePlatformJsonOptions(bool writeIndented, bool includeAuditLedger,
-        bool includeSessions, bool includeLoginThrottles, bool includeAccountRelationships, bool coreProof = false)
+        bool includeSessions, bool includeLoginThrottles, bool includeAccountRelationships, bool coreProof = false, bool versionTail = false)
     {
         var resolver = new DefaultJsonTypeInfoResolver();
         resolver.Modifiers.Add(typeInfo =>
         {
+            if (versionTail && typeInfo.Type == typeof(DataFile))
+            {
+                foreach (var field in typeInfo.Properties)
+                {
+                    if (field.Name == nameof(DataFile.Version))
+                    {
+                        field.Order = int.MaxValue - 1;
+                        field.CustomConverter = new VersionNumber();
+                    }
+                    else if (field.Name == nameof(DataFile.BusinessVersion))
+                    {
+                        field.Order = int.MaxValue;
+                        field.CustomConverter = new NullableVersionNumber();
+                    }
+                }
+            }
             if (coreProof)
                 foreach (var field in typeInfo.Properties)
                     if ((typeInfo.Type == typeof(DataFile) && field.Name is nameof(DataFile.Version) or nameof(DataFile.BusinessVersion))
@@ -1716,7 +1732,7 @@ public sealed partial class L12PlatformStore
         {
             using var metric = L12PlatformOperationMetrics.Measure(L12PlatformOperationPhase.SnapshotSerialize);
             using var measured = new CoreSnapshotHashStream();
-            JsonSerializer.Serialize(measured, data, PlatformSnapshotJsonOptions);
+            JsonSerializer.Serialize(measured, data, CoreWriteOptions(data));
             return new(new StreamedCoreSnapshot(data, checked((int)measured.Length)), measured.Checksum());
         }
         return SerializeCoreSnapshot(data, encoding ?? string.Empty);

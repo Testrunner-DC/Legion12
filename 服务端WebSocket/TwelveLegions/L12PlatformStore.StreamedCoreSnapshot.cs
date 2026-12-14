@@ -25,7 +25,7 @@ public sealed partial class L12PlatformStore
         if (blob.Length != streamed.ByteLength)
             throw new InvalidDataException("平台流式快照预留长度不一致");
         using var writer = new CoreSnapshotHashStream(blob);
-        JsonSerializer.Serialize(writer, streamed.Data, PlatformSnapshotJsonOptions);
+        JsonSerializer.Serialize(writer, streamed.Data, CoreWriteOptions(streamed.Data));
         if (writer.Length != streamed.ByteLength || !FixedEquals(writer.Checksum(), snapshot.Checksum))
             throw new InvalidDataException("平台流式快照内容在准备后发生变化");
         // Caller retains ownership of the transaction; any mismatch/partial write rolls back.

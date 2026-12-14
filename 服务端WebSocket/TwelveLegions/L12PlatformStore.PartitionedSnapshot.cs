@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Data.Sqlite;
 
 namespace TwelveLegions.Server;
@@ -34,15 +35,51 @@ public sealed partial class L12PlatformStore
         return measured.Checksum();
     }
 
-    private static CoreProof? CaptureCoreProof(DataFile data)
+    // The hot counters finish a large UTF-8 snapshot. Standard JSON whitespace
+    // reserves room for any Int64. Old readers still get the same numeric fields,
+    // and old snapshots are read unchanged until the next complete write.
+    private static readonly JsonSerializerOptions TailOptions = CreatePlatformJsonOptions(
+        false, false, false, false, false, versionTail: true);
+    private static string VersionDigits(long value) => value.ToString(CultureInfo.InvariantCulture).PadLeft(20);
+    private static byte[] VersionTail(long revision, long business)
+        => Encoding.UTF8.GetBytes($",\"Version\":{VersionDigits(revision)},\"BusinessVersion\":{VersionDigits(business)}}}");
+
+    private sealed class VersionNumber : JsonConverter<long>
+    {
+        public override long Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+            => reader.GetInt64();
+        public override void Write(Utf8JsonWriter writer, long value, JsonSerializerOptions options)
+            => writer.WriteRawValue(VersionDigits(value));
+    }
+
+    private sealed class NullableVersionNumber : JsonConverter<long?>
+    {
+        public override long? Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+            => reader.GetInt64();
+        public override void Write(Utf8JsonWriter writer, long? value, JsonSerializerOptions options)
+        {
+            if (value.HasValue) writer.WriteRawValue(VersionDigits(value.Value));
+            else writer.WriteNullValue();
+        }
+    }
+
+    private static JsonSerializerOptions CoreWriteOptions(DataFile data)
+        => data.BusinessVersion.HasValue && HasLargeCommandHistory(data) ? TailOptions : PlatformSnapshotJsonOptions;
+
+    private static bool HasLargeCommandHistory(DataFile data)
     {
         long chars = 0;
         foreach (var row in data.AdminCommands)
         {
             chars += (long)(row.PayloadJson?.Length ?? 0) + (row.ResultJson?.Length ?? 0);
-            if (chars >= 2 * 1024 * 1024) break;
+            if (chars >= 2 * 1024 * 1024) return true;
         }
-        if (chars < 2 * 1024 * 1024) return null;
+        return false;
+    }
+
+    private static CoreProof? CaptureCoreProof(DataFile data)
+    {
+        if (!HasLargeCommandHistory(data)) return null;
         return new(RemainingCoreHash(data), data.AdminCommands
             .Select(row => ((string?)row.PayloadJson, row.ResultJson)).ToArray());
     }
@@ -123,37 +160,78 @@ public sealed partial class L12PlatformStore
             if (verifiedAnchor is not null && !FixedEquals(oldChecksum, verifiedAnchor)) return false;
         }
         var data = streamed.Data;
-        var prior = VersionPrefix(expected, business);
-        var next = VersionPrefix(data.Version, data.BusinessVersion ?? data.Version);
-        if (prior.Length != next.Length) return false;
-        using (var blob = new SqliteBlob(connection, "platform_state", "snapshot_json", 1))
+        if (ReferenceEquals(CoreWriteOptions(data), TailOptions))
         {
-            if (blob.Length != streamed.ByteLength) return false;
-            Span<byte> prefix = stackalloc byte[prior.Length];
-            blob.ReadExactly(prefix);
-            if (!prefix.SequenceEqual(prior)) return false;
-            // The caller measured the canonical candidate under the write lock. Verify
-            // the ENTIRE resulting body, not just the entry name or its byte length.
+            var priorTail = VersionTail(expected, business);
+            var nextTail = VersionTail(data.Version, data.BusinessVersion ?? data.Version);
+            using var body = new SqliteBlob(connection, "platform_state", "snapshot_json", 1);
+            if (body.Length != streamed.ByteLength || body.Length <= priorTail.Length) return false;
+            var offset = body.Length - priorTail.Length;
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            hash.AppendData(next);
-            using var original = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            original.AppendData(prior);
             var buffer = ArrayPool<byte>.Shared.Rent(65536);
             try
             {
-                int read;
-                while ((read = blob.Read(buffer)) > 0)
+                while (body.Position < offset)
                 {
-                    hash.AppendData(buffer.AsSpan(0, read));
-                    original.AppendData(buffer.AsSpan(0, read));
+                    var span = buffer.AsSpan(0, (int)Math.Min(buffer.Length, offset - body.Position));
+                    body.ReadExactly(span);
+                    hash.AppendData(span);
                 }
+                var tail = buffer.AsSpan(0, priorTail.Length);
+                body.ReadExactly(tail);
+                if (!tail.SequenceEqual(priorTail)) return false;
             }
             finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+
+            // Verify both exact byte strings. Only the short suffix differs.
+            // No hash state is shared with any other transaction.
+            try
+            {
+                using var original = hash.Clone();
+                original.AppendData(priorTail);
+                if (!FixedEquals(oldChecksum, Convert.ToHexStringLower(original.GetHashAndReset()))) return false;
+            }
+            catch (PlatformNotSupportedException) { return false; }
+            hash.AppendData(nextTail);
             checksum = Convert.ToHexStringLower(hash.GetHashAndReset());
-            if ((candidateChecksum is not null && !FixedEquals(checksum, candidateChecksum))
-                || !FixedEquals(oldChecksum, Convert.ToHexStringLower(original.GetHashAndReset()))) return false;
-            blob.Position = 0;
-            blob.Write(next);
+            if (candidateChecksum is not null && !FixedEquals(checksum, candidateChecksum)) return false;
+            body.Position = offset;
+            body.Write(nextTail);
+        }
+        else
+        {
+            var prior = VersionPrefix(expected, business);
+            var next = VersionPrefix(data.Version, data.BusinessVersion ?? data.Version);
+            if (prior.Length != next.Length) return false;
+            using (var blob = new SqliteBlob(connection, "platform_state", "snapshot_json", 1))
+            {
+                if (blob.Length != streamed.ByteLength) return false;
+                Span<byte> prefix = stackalloc byte[prior.Length];
+                blob.ReadExactly(prefix);
+                if (!prefix.SequenceEqual(prior)) return false;
+                // The caller measured the canonical candidate under the write lock. Verify
+                // the ENTIRE resulting body, not just the entry name or its byte length.
+                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                hash.AppendData(next);
+                using var original = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                original.AppendData(prior);
+                var buffer = ArrayPool<byte>.Shared.Rent(65536);
+                try
+                {
+                    int read;
+                    while ((read = blob.Read(buffer)) > 0)
+                    {
+                        hash.AppendData(buffer.AsSpan(0, read));
+                        original.AppendData(buffer.AsSpan(0, read));
+                    }
+                }
+                finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+                checksum = Convert.ToHexStringLower(hash.GetHashAndReset());
+                if ((candidateChecksum is not null && !FixedEquals(checksum, candidateChecksum))
+                    || !FixedEquals(oldChecksum, Convert.ToHexStringLower(original.GetHashAndReset()))) return false;
+                blob.Position = 0;
+                blob.Write(next);
+            }
         }
         header.CommandText = """
             UPDATE platform_state SET storage_revision=$revision,business_version=$business,
