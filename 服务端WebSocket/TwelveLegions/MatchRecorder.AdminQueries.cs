@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 
@@ -302,8 +303,10 @@ public sealed partial class MatchRecorder
                     normalizedMatchId, last, afterSequence, cancellationToken);
                 foreach (var item in reconstructed.Where(item => item.Sequence > afterSequence))
                 {
-                    var rowBytes = Encoding.UTF8.GetByteCount(item.Command.GetRawText())
-                                   + Encoding.UTF8.GetByteCount(item.State.GetRawText())
+                    // Length of the exact stored UTF-8 slices. Do not expand every
+                    // full-state frame to a UTF-16 string just to count its bytes.
+                    var rowBytes = (long)JsonMarshal.GetRawUtf8Value(item.Command).Length
+                                   + JsonMarshal.GetRawUtf8Value(item.State).Length
                                    + Encoding.UTF8.GetByteCount(item.StateHash)
                                    + Encoding.UTF8.GetByteCount(item.ReceivedUtc)
                                    + Encoding.UTF8.GetByteCount(item.Error ?? string.Empty);
@@ -455,8 +458,16 @@ public sealed partial class MatchRecorder
         {
             cancellationToken.ThrowIfCancellationRequested();
             var projected = ProjectPlayerReplayCommand(raw, viewer);
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(projected, PlayerReplayWireJson).LongLength;
-            var candidateBytes = pageBytes + bytes + (items.Count == 0 ? 0 : 1);
+            // Stream to the existing bounded counter instead of retaining a second
+            // large wire buffer. An oversized continuation belongs to the next page.
+            using var counter = new ReplayInputSizer(matchId, MaximumReplayPageBytes);
+            try { JsonSerializer.Serialize(counter, projected, PlayerReplayWireJson); }
+            catch (L12ReplayPayloadTooLargeException) when (items.Count > 0)
+            {
+                hasMore = true;
+                return false;
+            }
+            var candidateBytes = pageBytes + counter.Length + (items.Count == 0 ? 0 : 1);
             // Reserve the actual public envelope with the longest possible cursor for this row.
             var envelope = new L12PlayerReplayPage(summary, [], EncodeReplayCursor(matchId, raw.Sequence),
                 take, candidateBytes, summary.CommandCount, viewer);

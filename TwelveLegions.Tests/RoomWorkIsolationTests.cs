@@ -42,6 +42,30 @@ public sealed class RoomWorkIsolationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task OrdinaryAppendRepairsMissingFirstPlayerWithoutRewritingUnchangedMatchMetadata()
+    {
+        var game = Game("metadata", "METAAA");
+        await _recorder.StartAsync(game);
+        await using var db = await _recorder.OpenWriteConnectionAsync();
+        using var command = db.CreateCommand();
+        command.CommandText = """
+            UPDATE matches SET first_player=NULL WHERE match_id='metadata';
+            CREATE TABLE observed_updates(first_player INTEGER);
+            CREATE TRIGGER observe_metadata AFTER UPDATE OF first_player,last_fact_signal_sequence ON matches
+              WHEN NEW.match_id='metadata'
+              BEGIN INSERT INTO observed_updates VALUES(NEW.first_player); END;
+            """;
+        await command.ExecuteNonQueryAsync();
+        await AppendAsync(game, 1);
+        await AppendAsync(game, 2);
+        command.CommandText = "SELECT COUNT(*) FROM observed_updates";
+        Assert.Equal(1L, (long)(await command.ExecuteScalarAsync())!);
+        command.CommandText = "SELECT first_player FROM observed_updates";
+        Assert.Equal(game.State.FirstPlayer, Convert.ToInt32(await command.ExecuteScalarAsync()));
+        Assert.Equal(game.ComputeStateHash(), (await _recorder.LoadJournalEngineAsync("metadata"))!.Engine.ComputeStateHash());
+    }
+
+    [Fact]
     public async Task SaturatedCheckpointSlotsLeaveTheWriterAvailableToNonCheckpointRooms()
     {
         var busy = Game("saturating", "SATURA");
@@ -374,6 +398,9 @@ public sealed class RoomWorkIsolationTests : IAsyncLifetime
                     alignCheckpoints: aligned))!;
                 Assert.InRange(page.Items.Count, 1, 40);
                 Assert.InRange(page.PageBytes, 1, MatchRecorder.MaximumReplayPageBytes);
+                static long Bytes(string? value) => System.Text.Encoding.UTF8.GetByteCount(value ?? "");
+                Assert.Equal(page.Items.Sum(item => Bytes(item.Command.GetRawText()) + Bytes(item.State.GetRawText())
+                    + Bytes(item.StateHash) + Bytes(item.ReceivedUtc) + Bytes(item.Error)), page.PageBytes);
                 foreach (var item in page.Items)
                 {
                     Assert.Equal(hashes.Count + 1L, item.Sequence);

@@ -308,6 +308,9 @@ public sealed partial class MatchRecorder
             preparedCheckpoint = await PrepareCheckpointAsync(checkpointStateJson);
             StorageFailureInjector?.Invoke("after-foreground-checkpoint-preparation");
         }
+        // This room owns the engine until commit. Capture only the value fields used by
+        // facts before competing for SQLite. The previous baseline is still read inside.
+        var currentLocations = CaptureLocations(engine.State);
         L12SyntheticRecorderObservation.Record(L12SyntheticRecorderObservation.Append,
             L12SyntheticRecorderObservation.WaitStarted);
         if (inactivityMaintenance)
@@ -346,7 +349,7 @@ public sealed partial class MatchRecorder
                     throw new InvalidOperationException("无活动平局仅适用于好友和休闲对局");
             }
             var transactionStartedAt = L12PerformanceMetrics.Start();
-            var (identityReplacements, durableSignal, lastCheckpointSequence, previous) =
+            var (identityReplacements, durableSignal, lastCheckpointSequence, previous, sameFirst, sandboxActive) =
                 await ReadAppendContextAsync(connection, transaction, engine.State, sequence, journalV2 && !lightweightRejection);
             if (identityReplacements.Count > 0)
             {
@@ -501,7 +504,8 @@ public sealed partial class MatchRecorder
             if (!lightweightRejection)
             {
                 foreach (var fact in ExtractDeltaFacts(
-                             previousLocations ?? CaptureLocations(previousStateJson!), engine.State, sequence, occurredUtc,
+                             previousLocations ?? CaptureLocations(previousStateJson!), currentLocations,
+                             engine.State, sequence, occurredUtc,
                              explicitFacts))
                     await InsertFactAsync(connection, transaction, fact);
             }
@@ -518,18 +522,24 @@ public sealed partial class MatchRecorder
                         identityReplacements)));
             }
 
-            var update = connection.CreateCommand();
-            update.Transaction = transaction;
-            update.CommandText = """
-                UPDATE matches SET first_player=$first,last_fact_signal_sequence=$signal
-                WHERE match_id=$match;
-                """;
-            update.Parameters.AddWithValue("$first", engine.State.FirstPlayer);
-            update.Parameters.AddWithValue("$signal", newSignals.Length == 0
-                ? lastSignalSequence : newSignals.Max(signal => signal.Sequence));
-            update.Parameters.AddWithValue("$match", engine.State.MatchId);
-            await update.ExecuteNonQueryAsync();
-            await TouchSandboxRecordingAsync(connection, transaction, engine.State.MatchId, occurredUtc);
+            // The same transaction read both preconditions. No in-memory room
+            // mode or prior append can suppress a first-player change or sandbox touch.
+            if (!sameFirst || newSignals.Length != 0)
+            {
+                var update = connection.CreateCommand();
+                update.Transaction = transaction;
+                update.CommandText = """
+                    UPDATE matches SET first_player=$first,last_fact_signal_sequence=$signal
+                    WHERE match_id=$match;
+                    """;
+                update.Parameters.AddWithValue("$first", engine.State.FirstPlayer);
+                update.Parameters.AddWithValue("$signal", newSignals.Length == 0
+                    ? lastSignalSequence : newSignals.Max(signal => signal.Sequence));
+                update.Parameters.AddWithValue("$match", engine.State.MatchId);
+                await update.ExecuteNonQueryAsync();
+            }
+            if (sandboxActive)
+                await TouchSandboxRecordingAsync(connection, transaction, engine.State.MatchId, occurredUtc);
             StorageFailureInjector?.Invoke(rankedRuntime is null
                 ? "after-match-fact-write" : "after-ranked-fact-write");
 
@@ -586,7 +596,7 @@ public sealed partial class MatchRecorder
                 {
                     var lastCheckpoint = lightweightRejection ? previousBaseline!.LastCheckpoint
                         : writeCheckpoint ? sequence : lastCheckpointSequence;
-                    _factLocationBaselines[engine.State.MatchId] = new(CaptureLocations(engine.State), lastCheckpoint);
+                    _factLocationBaselines[engine.State.MatchId] = new(currentLocations, lastCheckpoint);
                 }
                 else
                     _factLocationBaselines.TryRemove(engine.State.MatchId, out _);
@@ -631,7 +641,8 @@ public sealed partial class MatchRecorder
     // Read all preconditions from the same transaction. No cached watermark or
     // room-local identity can override a deletion or a previously committed retry.
     private static async ValueTask<(IReadOnlyList<(string Value, string Replacement)> Replacements,
-        long Signal, long Checkpoint, ExistingAppend? Previous)> ReadAppendContextAsync(
+        long Signal, long Checkpoint, ExistingAppend? Previous, bool SameFirst, bool SandboxActive)>
+        ReadAppendContextAsync(
         SqliteConnection connection, SqliteTransaction transaction, L12GameState state, long sequence, bool checkpoint)
     {
         using var command = connection.CreateCommand();
@@ -640,7 +651,9 @@ public sealed partial class MatchRecorder
             SELECT m.player_0, m.player_1, m.identity_scrubbed, m.last_fact_signal_sequence,
                    CASE WHEN $check THEN COALESCE(
                        (SELECT MAX(sequence) FROM match_state_checkpoints WHERE match_id=$match),0) ELSE 0 END,
-                   e.sequence, e.player_index, e.accepted, e.revision, e.state_hash, e.request_id
+                   e.sequence, e.player_index, e.accepted, e.revision, e.state_hash, e.request_id,
+                   m.first_player, EXISTS(SELECT 1 FROM sandbox_recordings
+                       WHERE match_id=m.match_id AND status='active')
             FROM matches AS m
             LEFT JOIN match_events AS e ON e.match_id=m.match_id AND e.sequence=$sequence
             WHERE m.match_id=$match;
@@ -654,7 +667,9 @@ public sealed partial class MatchRecorder
         var boundary = reader.GetInt64(4);
         var previous = reader.IsDBNull(5) ? null : new ExistingAppend(reader.GetInt32(6), reader.GetInt32(7) == 1,
             reader.GetInt64(8), reader.GetString(9), reader.IsDBNull(10) ? null : reader.GetString(10));
-        if (reader.GetInt32(2) != 1) return ([], signal, boundary, previous);
+        var sameFirst = !reader.IsDBNull(11) && reader.GetInt64(11) == state.FirstPlayer;
+        var sandboxActive = reader.GetBoolean(12);
+        if (reader.GetInt32(2) != 1) return ([], signal, boundary, previous, sameFirst, sandboxActive);
 
         var replacements = new List<(string Value, string Replacement)>();
         for (var playerIndex = 0; playerIndex < state.Players.Length; playerIndex++)
@@ -665,7 +680,7 @@ public sealed partial class MatchRecorder
                 && !string.Equals(inMemoryName, persistedName, StringComparison.Ordinal))
                 replacements.Add((inMemoryName, persistedName));
         }
-        return (replacements, signal, boundary, previous);
+        return (replacements, signal, boundary, previous, sameFirst, sandboxActive);
     }
 
     private static string ApplyIdentityReplacements(string json,
@@ -720,16 +735,21 @@ public sealed partial class MatchRecorder
 
     private static IReadOnlyList<PendingCardFact> ExtractDeltaFacts(
         IReadOnlyDictionary<string, CardLocation> previous,
+        IReadOnlyDictionary<string, CardLocation> current,
         L12GameState currentState,
         long commandSequence,
         string occurredUtc,
         IReadOnlySet<(string Kind, string InstanceId)> explicitFacts)
     {
-        var current = CaptureLocations(currentState);
         var facts = new List<PendingCardFact>();
         var ordinal = 0;
 
-        foreach (var pair in current.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        // Sort only potential delta producers. Keep the old ordinal order for
+        // generated/moved/damaged cards and then for cards that disappeared.
+        bool Changed(KeyValuePair<string, CardLocation> pair) =>
+            !previous.TryGetValue(pair.Key, out var prior)
+            || prior.Zone != pair.Value.Zone || prior.Troops > pair.Value.Troops;
+        foreach (var pair in current.Where(Changed).OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
             var currentCard = pair.Value;
             if (!previous.TryGetValue(pair.Key, out var previousCard))
@@ -765,9 +785,9 @@ public sealed partial class MatchRecorder
             }
         }
 
-        foreach (var pair in previous.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        foreach (var pair in previous.Where(pair => !current.ContainsKey(pair.Key))
+                     .OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
-            if (current.ContainsKey(pair.Key)) continue;
             var card = pair.Value;
             facts.Add(DeltaFact("zone-move", ++ordinal, currentState, commandSequence,
                 occurredUtc, card, null, card.Zone, "vanished",
