@@ -14,7 +14,7 @@
     },
     {
       "category": "battle",
-      "text": "抵挡和支援时直接显示进攻值、已选张数和兵力，移除操作说明按钮。需要额外弃牌时单独提示。",
+      "text": "抵挡和支援时显示进攻值、已选张数和兵力，移除操作说明按钮。手机上保留“你在防守”，额外弃牌单独提示。",
       "paths": [
         "opcgpro-vue/src/l12/game/GameBoard.vue",
         "opcgpro-vue/src/l12/game/GameActions.vue",

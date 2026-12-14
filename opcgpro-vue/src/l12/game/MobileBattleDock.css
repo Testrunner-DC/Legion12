@@ -185,7 +185,7 @@ html[data-l12-mobile=true] {
   grid-template-columns:repeat(2,minmax(0,1fr)) !important; gap:4px !important; padding:0 !important;
 }
 #l12-landscape-teleports .mobile-battle-dock__primary .combat-resolution-panel .l12-actions > .action-actor-badge {
-  display:none !important;
+  grid-column:1/-1; justify-self:start; max-width:100%;
 }
 #l12-landscape-teleports .mobile-battle-dock__primary .combat-resolution-panel .l12-actions > button {
   grid-column:auto !important; width:auto !important; min-height:42px !important; height:42px !important;

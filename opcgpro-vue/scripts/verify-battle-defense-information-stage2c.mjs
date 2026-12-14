@@ -79,6 +79,15 @@ try {
     assert.equal(await page.locator('.combat-decision-info-trigger, .combat-decision-info-panel').count(), 0)
     const summary = panel.locator('.defense-explanation')
     await summary.waitFor({ state: 'visible' })
+    const actor = panel.locator('.action-actor-badge')
+    assert.equal(await actor.innerText(), '你在防守')
+    assert.ok(await actor.isVisible())
+    const actorBox = await actor.boundingBox(), summaryBox = await summary.boundingBox()
+    // Portrait devices render the landscape board rotated clockwise by 90 degrees.
+    const follows = viewport.mobile && viewport.height > viewport.width
+      ? summaryBox.x + summaryBox.width <= actorBox.x + 1
+      : actorBox.y + actorBox.height <= summaryBox.y + 1
+    assert.ok(follows, 'defense summary must follow the actor row')
     const initial = await summary.innerText()
     assert.match(initial, /^进攻值\d+ \/ 已选0张，兵力\d+$/)
     assert.equal(await panel.locator('.defense-extra-cost').count(), 0)
