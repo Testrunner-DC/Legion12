@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "20261215-watch-entry",
+  "date": "2026-12-15",
+  "audience": "players",
+  "title": "大厅公开观战",
+  "changes": [
+    {
+      "category": "battle",
+      "paths": [
+        "opcgpro-vue/src/assets/l12/battle/Match_4_m.png",
+        "opcgpro-vue/src/assets/l12/battle/Match_4_w.png",
+        "opcgpro-vue/src/l12/net.ts",
+        "opcgpro-vue/src/l12/site/BattleHubPage.vue",
+        "opcgpro-vue/src/l12/site/PublicWatchPanel.vue",
+        "opcgpro-vue/src/l12/site/WatchMatchup.vue",
+        "服务端WebSocket/TwelveLegions/L12RoomManager.Watch.cs",
+        "服务端WebSocket/TwelveLegions/L12RoomManager.cs",
+        "服务端WebSocket/TwelveLegions/L12WebSocketServer.cs"
+      ],
+      "text": "可从大厅的观战入口查看公开对局，点选对局即可进入观战。仍可凭观战码进入。"
+    }
+  ]
+}

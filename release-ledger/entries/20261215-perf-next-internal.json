@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "20261215-perf-next-internal",
+  "date": "2026-12-15",
+  "audience": "internal",
+  "reason": "减少管理端卡牌统计的分层和分组运算，按时间顺序读取符合条件的最近记录。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/MatchRecorder.AnalyticsOutcomes.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.CardAnalytics.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.CardAnalyticsStatistics.cs"
+  ]
+}

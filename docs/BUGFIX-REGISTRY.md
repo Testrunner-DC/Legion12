@@ -1,5 +1,15 @@
 # Legion12 Bug 修复记录
 
+## 2026-12-15 PERF-13、CI-01　全站性能第三批
+
+- 边界　授权性能工程和已登记的主线超时复核。无玩家对局号。未改变卡牌、效果、规则、权限、数据库表、发布流程或服务器状态。
+- 平台　大主体把易变版本放在开头时，旧值和新值要分别计算整个摘要，位数变化还要重写。PartitionedSnapshot、StreamedCoreSnapshot、TransactionalStorage 在适用的大历史流式写入中用合法 JSON 空白给两个尾部数值定宽，分别验证旧尾、整块 SHA-256 和新尾。保留旧库完整重写、非适用编码、回滚及提交次序。PartitionedSnapshotTests 覆盖进位、正文损坏、失败、重启和历史恢复。回退三文件须同组，旧读者仍按字段名读数字。
+- 对战　MatchRecorder.CardFacts 将身份清理、重复命令、检查点和事实水位读集合并进原事务，保留冲突、结算与失败不确认。每版 26,240 次写入，410 条最终回放摘要逐项一致。GameBoard 和 logViewModel 稳定同名数组引用并一次建立行动分组，重复或乱序仍用原顺序规则。配对脚本的 IncludeLongFrames 在本机使用只读合成事件，四次攻防、连锁、长局最终日志一致。服务端和前端可分开撤回。
+- 在线与排名　CommittedPresenceReads 只在账号可用性、名称、好友有序事实和屏蔽集合相等时复用公开投影，另行鉴权。Ranked 和 RankedMasterTitles 按已提交回滚快照和数据对象、赛季与定级条件复用位置，读取时重算时效称号。PresenceAudienceTests、RankedAnalyticsLookupTests 覆盖登录、关系、换代、阵营和榜外本人。可分别退回原投影或原榜单读取。
+- 回放　玩家及管理端的 50 步固定分页使常规 32 步检查点之间重复重演。ReplayPage、playerReplayArchive 和 replayArchiveLoader 共用每次加载独立的分页计划，从 32 步开始，后续最多 64 步，按照实际末步调整。原游标、权限、前缀校验、私有状态上限和截页边界均保留。RoomWorkIsolationTests 核对 129 步摘要，前端验证恢复和截页。回退时一起恢复旧客户端分页和界面契约。
+- CI-01　第 1843 次验证与本地 MatchAnalyticsTests 同一详情超时。最近 20 场先生成全部匹配标识，六维明细在分组前膨胀，分层对照反复关联参赛方。MatchRecorder.AnalyticsOutcomes、CardAnalytics 和 CardAnalyticsStatistics 按时间索引扫描合格席位，逐条核验排除原因，按维度聚合后再合并，依靠每卡每席唯一性用总体减携带。5 万场样本校验双席去重、对照数与同日顺序，另用 7,200 场做 64 组 SQL 对照。管理查询可独立回退。未放宽任何时限。
+- 回归　见同日 HANDOFF。所有加速数字限所列样本，单房间和检查点延迟、首屏长帧以及线上长尾继续跟踪。
+
 ## CLIENT-20261215-WATCH｜对战大厅缺少公开观战入口与双侧玩家身份（本机验收，未部署）
 
 - 状态：WATCH-1215。A 级本地真实房间命令和回环 WebSocket 入场，B 级界面路径与合成多尺寸检查。无玩家原始 matchId。
