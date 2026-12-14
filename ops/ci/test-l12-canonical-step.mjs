@@ -33,7 +33,10 @@ print('synthetic input only')
 `)
 fs.writeFileSync(path.join(mirror, 'ops/ci/l12-canonical-artifacts.py'), `import json,os,sys
 with open(os.environ['L12_SYNTHETIC_TRACE'],'a',encoding='utf8') as out: out.write(json.dumps({'step':'qualify','args':sys.argv[1:]})+'\\n')
-if os.environ['L12_SYNTHETIC_MODE']=='invalid-output': sys.exit(23)
+if os.environ['L12_SYNTHETIC_MODE']=='invalid-output':
+    print('ValueError: CANONICAL_OUTPUT_PATH private-test-noise', file=sys.stderr)
+    print('ValueError: CANONICAL_OUTPUT_PATH', file=sys.stderr)
+    sys.exit(23)
 root=sys.argv[sys.argv.index('--output-root')+1]
 print(json.dumps({key:root+'/'+key for key in ['manifest','releaseArchive','cardAssetsArchive']}))
 `)
@@ -82,6 +85,11 @@ for (const mode of ['cold','warm','corrupt','owner-failure','invalid-output','ex
   assert.equal(fs.existsSync(github),success,'failure cannot export successful output paths')
   if (success) assert.equal(fs.readFileSync(github,'utf8').trim().split(/\r?\n/).length,3)
   else if (mode !== 'existing-output') assert.match(result.stdout,/::error title=L12 canonical actual failure::/)
+  if (mode === 'invalid-output') {
+    const annotation = result.stdout.split(/\r?\n/).find(line => line.startsWith('::error title=L12 canonical actual failure::'))
+    assert.match(annotation, /CANONICAL_OUTPUT_PATH$/, 'qualification reason missing from annotation')
+    assert.doesNotMatch(annotation, /private-test-noise/)
+  }
   fs.writeFileSync(path.join(item,'captured.log'),result.stdout+'\n'+result.stderr)
   cases++
 }

@@ -1,3 +1,4 @@
+using TwelveLegions.Platform.Tests;
 using TwelveLegions.Server;
 using Xunit;
 
@@ -44,8 +45,7 @@ public sealed class ServerStorageSamplingGuardTests
                 return new(2048, L12StorageCategoryState.Ok);
             });
 
-            var snapshots = await Task.WhenAll(Enumerable.Range(0, 10)
-                .Select(_ => Task.Run(() => L12ServerStorageMonitor.Read(probe, useSharedCache: true))));
+            var snapshots = await StorageConcurrentReaders.ReadTenAsync(probe);
 
             var categories = Assert.Single(snapshots.Select(item => item.Categories.Count).Distinct());
             Assert.True(categories > 0);

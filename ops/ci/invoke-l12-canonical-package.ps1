@@ -25,6 +25,7 @@ $python = $pythonCommand.Source
 $log = Join-Path $env:L12_ARTIFACT_ROOT 'canonical-native.log'
 $null = Assert-L12GeneratedPath -Path $log -Purpose 'canonical CI native log'
 New-Item -ItemType Directory -Path $env:L12_ARTIFACT_ROOT -Force | Out-Null
+$qualificationReason = ''
 try {
     if ((& git -C $repo rev-parse HEAD).Trim() -cne $Commit -or $LASTEXITCODE -ne 0) { throw 'Canonical CI checkout mismatch' }
     if (Test-Path -LiteralPath $CardAssetRoot) {
@@ -42,8 +43,17 @@ try {
     $canonicalExit = $LASTEXITCODE
     if ($canonicalExit -ne 0) { throw "Canonical CI verification failed with exit $canonicalExit" }
     $qualified = & $python -I -B (Join-Path $repo 'ops/ci/l12-canonical-artifacts.py') `
-        --output-root $OutputRoot --commit $Commit --lock $lock
-    if ($LASTEXITCODE -ne 0) { throw 'Canonical CI output manifest or archives rejected' }
+        --output-root $OutputRoot --commit $Commit --lock $lock 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        # The native build log precedes qualification. Preserve a bounded reason
+        # after its tail without copying arbitrary Python error text into annotations.
+        foreach ($line in $qualified) {
+            if ([string]$line -cmatch '^ValueError: (CANONICAL_[A-Z_]{1,40})$') {
+                $qualificationReason = $Matches[1]
+            }
+        }
+        throw 'Canonical CI output manifest or archives rejected'
+    }
     $qualified = $qualified | ConvertFrom-Json
     foreach ($name in @('manifest','releaseArchive','cardAssetsArchive')) {
         $value = [string]$qualified.$name
@@ -53,6 +63,7 @@ try {
 } catch {
     $tail = ($_ | Out-String)
     if (Test-Path -LiteralPath $log) { $tail += (Get-Content -LiteralPath $log -Tail 24) -join "`n" }
+    if ($qualificationReason) { $tail += "`n$qualificationReason" }
     $tailBytes = [Text.Encoding]::UTF8.GetBytes($tail)
     if ($tailBytes.Length -gt 3000) {
         $start = $tailBytes.Length - 3000

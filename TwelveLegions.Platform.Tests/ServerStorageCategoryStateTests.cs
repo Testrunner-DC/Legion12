@@ -148,8 +148,8 @@ public sealed class ServerStorageCategoryStateTests
         finally { Environment.SetEnvironmentVariable("L12_STORAGE_CATEGORIES", previous); }
     }
 
-[Fact]
-    public void ConcurrentReadsShareOneTraversal()
+    [Fact]
+    public async Task ConcurrentReadsShareOneTraversal()
     {
         var traversals = 0;
         var probe = new L12ServerStorageProbe(
@@ -165,12 +165,56 @@ public sealed class ServerStorageCategoryStateTests
         L12ServerStorageMonitor.ResetCacheForTest();
         try
         {
-            var results = new System.Collections.Concurrent.ConcurrentBag<L12ServerStorageView>();
-            Parallel.For(0, 10, _ => results.Add(L12ServerStorageMonitor.Read(probe, useSharedCache: true)));
+            var results = await StorageConcurrentReaders.ReadTenAsync(probe);
 
             // Ten concurrent requests, one traversal: everyone else waited for the same snapshot.
             Assert.Equal(6, traversals);
             Assert.Single(results.Select(result => result.ObservedAt).Distinct());
+        }
+        finally { L12ServerStorageMonitor.ResetCacheForTest(); }
+    }
+
+    [Fact]
+    public async Task ColdReaderTimesOutWithoutStartingAnotherTraversal()
+    {
+        L12ServerStorageMonitor.ResetCacheForTest();
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var visits = 0;
+        var probe = new L12ServerStorageProbe(
+            () => DateTimeOffset.UtcNow,
+            () =>
+            {
+                Interlocked.Increment(ref visits);
+                entered.Set();
+                if (!release.Wait(TimeSpan.FromSeconds(15))) throw new TimeoutException();
+                return new L12StorageVolumeProbeResult([new(1_000, 400, "/")], 0);
+            },
+            _ => new L12StorageCategorySample(1, L12StorageCategoryState.Ok),
+            () => 256);
+        try
+        {
+            var owner = Task.Factory.StartNew(
+                () => L12ServerStorageMonitor.Read(probe, useSharedCache: true),
+                CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            L12ServerStorageView completed;
+            try
+            {
+                Assert.True(entered.Wait(TimeSpan.FromSeconds(10)));
+                var waiting = L12ServerStorageMonitor.Read(probe, useSharedCache: true);
+                Assert.Equal("unavailable", waiting.SampleState);
+                Assert.Empty(waiting.Categories);
+                Assert.Equal(1, Volatile.Read(ref visits));
+            }
+            finally
+            {
+                release.Set();
+                completed = await owner;
+            }
+
+            Assert.Equal("complete", completed.SampleState);
+            Assert.Same(completed, L12ServerStorageMonitor.Read(probe, useSharedCache: true));
+            Assert.Equal(1, Volatile.Read(ref visits));
         }
         finally { L12ServerStorageMonitor.ResetCacheForTest(); }
     }
@@ -258,5 +302,28 @@ public sealed class ServerStorageCategoryStateTests
         {
             try { Directory.Delete(root, true); } catch (IOException) { }
         }
+    }
+}
+
+internal static class StorageConcurrentReaders
+{
+    internal static async Task<L12ServerStorageView[]> ReadTenAsync(L12ServerStorageProbe probe)
+    {
+        // The sampler queues category probes to the pool. Its synchronous callers must
+        // not starve those probes on small runners while waiting for the same snapshot.
+        const int count = 10;
+        using var start = new Barrier(count);
+        var readers = Enumerable.Range(0, count).Select(_ => Task.Factory.StartNew(() =>
+        {
+            if (!start.SignalAndWait(TimeSpan.FromSeconds(10)))
+                throw new TimeoutException("Storage readers did not reach the start barrier.");
+            return L12ServerStorageMonitor.Read(probe, useSharedCache: true);
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToArray();
+
+        var results = await Task.WhenAll(readers);
+        Assert.Equal(count, results.Length);
+        Assert.Equal("complete", results[0].SampleState);
+        Assert.All(results, result => Assert.Same(results[0], result));
+        return results;
     }
 }
