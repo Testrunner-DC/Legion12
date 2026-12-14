@@ -1,0 +1,113 @@
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using TwelveLegions.Server;
+using Xunit;
+
+namespace TwelveLegions.Platform.Tests;
+
+[Collection("Platform environment")]
+public sealed class PartitionedSnapshotTests
+{
+    private static readonly BindingFlags Instance = BindingFlags.NonPublic | BindingFlags.Instance;
+
+    private static object State(L12PlatformStore store)
+        => typeof(L12PlatformStore).GetProperty("_data", Instance)!.GetValue(store)!;
+
+    private static System.Collections.IList Rows(L12PlatformStore store, string property)
+    {
+        var data = State(store);
+        return (System.Collections.IList)data.GetType().GetProperty(property)!.GetValue(data)!;
+    }
+
+    private static void SeedHistory(L12PlatformStore store)
+    {
+        var commands = Rows(store, "AdminCommands");
+        var type = commands.GetType().GetGenericArguments()[0];
+        for (var index = 0; index < 145; index++)
+        {
+            var row = Activator.CreateInstance(type, nonPublic: true)!;
+            type.GetProperty("PayloadJson")!.SetValue(row, JsonSerializer.Serialize(new string('a', 32768)));
+            commands.Add(row);
+        }
+        typeof(L12PlatformStore).GetMethod("Save", Instance)!.Invoke(store, [true]);
+    }
+
+    private static void VerifyCore(string path)
+    {
+        using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.ChangeExtension(path, ".db"), Mode = SqliteOpenMode.ReadOnly, Pooling = false,
+        }.ToString());
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT storage_revision,business_version,snapshot_json,snapshot_sha256 FROM platform_state";
+        using var reader = command.ExecuteReader();
+        Assert.True(reader.Read());
+        var bytes = Encoding.UTF8.GetBytes(reader.GetString(2));
+        Assert.Equal(reader.GetString(3), Convert.ToHexStringLower(SHA256.HashData(bytes)));
+        using var document = JsonDocument.Parse(bytes);
+        Assert.Equal(reader.GetInt64(0), document.RootElement.GetProperty("Version").GetInt64());
+        Assert.Equal(reader.GetInt64(1), document.RootElement.GetProperty("BusinessVersion").GetInt64());
+        Assert.Equal(145, document.RootElement.GetProperty("AdminCommands").GetArrayLength());
+    }
+
+    [Fact]
+    public void VersionOnlyCoreUpdatesSurviveFailureRestartAndSocialWrites()
+    {
+        using var f = new RankedIdentityFixture();
+        var account = f.CreateAccount("rowprobe");
+        var other = f.CreateAccount("rowfriend");
+        SeedHistory(f.Store);
+        var hits = 0;
+        string? token = null;
+        for (var index = 0; index < 5; index++)
+        {
+            var login = f.Store.Login("rowprobe", "Password123!");
+            Assert.True(login.Success);
+            token = login.Token;
+            if (f.Store.LastSavePatchedCore && f.Store.LastSaveReusedHistory) hits++;
+        }
+        Assert.InRange(hits, 3, 5);
+        var v = f.Store.Version;
+        Assert.False(f.Store.Login("rowprobe", "wrong").Success);
+        Assert.Equal(v, f.Store.Version);
+        Assert.True(f.Store.SendFriendRequest(account.Id, other.Id).Success);
+        Assert.True(f.Store.ResolveFriendRequest(other.Id, account.Id, true).Success);
+        f.Store.StorageFailureInjector = stage =>
+        {
+            if (stage == "after-rollback-serialize") throw new IOException("rollback before commit");
+        };
+        Assert.Throws<L12PlatformStorageUnavailableException>(() => f.Store.RemoveFriend(account.Id, other.Id));
+        f.Store.StorageFailureInjector = null;
+        Assert.True(f.Store.AreFriends(account.Id, other.Id));
+        Assert.Equal(145, Rows(f.Store, "AdminCommands").Count);
+        Assert.Equal(v + 2, f.Store.Version);
+        VerifyCore(f.Path);
+        var fresh = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        Assert.Equal(account.Id, fresh.AuthenticateTokenSession(token)!.Account.Id);
+        Assert.True(fresh.AreFriends(account.Id, other.Id));
+        Assert.Equal(v + 2, fresh.Version);
+        Assert.Equal(145, Rows(fresh, "AdminCommands").Count);
+    }
+
+    [Fact]
+    public void EqualLengthDifferentContentRequiresFullSaveAndRollbackRebuild()
+    {
+        using var f = new RankedIdentityFixture();
+        f.CreateAccount("rowguard");
+        SeedHistory(f.Store);
+        var command = Rows(f.Store, "AdminCommands")[0]!;
+        var property = command.GetType().GetProperty("PayloadJson")!;
+        var changed = JsonSerializer.Serialize(new string('b', 32768));
+        property.SetValue(command, changed);
+        Assert.True(f.Store.Login("rowguard", "Password123!").Success);
+        Assert.False(f.Store.LastSavePatchedCore);
+        Assert.False(f.Store.LastSaveReusedHistory);
+        VerifyCore(f.Path);
+        var fresh = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        Assert.Equal(changed, property.GetValue(Rows(fresh, "AdminCommands")[0]));
+    }
+}

@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "20261215-platform-persistence",
+  "date": "2026-12-15",
+  "audience": "internal",
+  "reason": "在同一事务内验证大快照内容并复用未变的回滚分段。保留既有存储格式、版本冲突处理、失败恢复和完整写入路径。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.TransactionalStorage.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.PartitionedSnapshot.cs",
+    "服务端WebSocket/TwelveLegions/L12SegmentedWriteBuffer.cs"
+  ]
+}

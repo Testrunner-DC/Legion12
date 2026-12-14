@@ -354,6 +354,8 @@ public sealed partial class L12PlatformStore
                     throw new L12PlatformStorageConflictException(expectedRevision, currentRevision);
             }
             string? snapshotChecksum = null;
+            string? verifiedBase = null;
+            bool patched = false;
             if (audioOnly is not null)
             {
                 WriteAudioRow(connection, transaction, expectedRevision, audioOnly.Id, AudioView(audioOnly));
@@ -389,15 +391,29 @@ public sealed partial class L12PlatformStore
                     _ => 0,
                 };
                 snapshotChecksum = snapshot.Checksum;
-                UpsertSnapshotCas(connection, transaction, snapshot, snapshotChecksum,
-                    _data, expectedRevision, privateDeckObjectWrite, ref phases);
+                if (snapshot.JsonValue is StreamedCoreSnapshot { ByteLength: >= LargeCoreBytes } largeCore
+                    && entry is SaveEntry.Login or SaveEntry.LoginDenied or SaveEntry.Friend
+                    && objectWrite is null && !privateDeckObjectWrite && chatAccountDeletions.Length == 0)
+                {
+                    phases.Start();
+                    patched = TryPatchCoreVersions(connection, transaction, largeCore, expectedRevision,
+                        snapshotChecksum, out verifiedBase);
+                    phases.SqlWrite = phases.ElapsedMs();
+                }
+                if (!patched)
+                    UpsertSnapshotCas(connection, transaction, snapshot, snapshotChecksum,
+                        _data, expectedRevision, privateDeckObjectWrite, ref phases);
                 StorageFailureInjector?.Invoke("before-audit-append");
                 AppendIndependentAudit(connection, transaction, _data.AdminAudit, validatedAudit);
                 StorageFailureInjector?.Invoke("after-audit-append");
             }
             StorageFailureInjector?.Invoke("before-commit");
             phases.Start();
-            var rollbackSnapshot = SerializeRollbackState(_data);
+            HistoryMember? history = null;
+            var reusedHistory = false;
+            var rollbackSnapshot = snapshotBytes >= LargeCoreBytes && snapshotChecksum is not null
+                ? PreparePartitionedRollback(snapshotChecksum, patched ? verifiedBase : null, out history, out reusedHistory)
+                : SerializeRollbackState(_data);
             phases.RollbackImage = phases.ElapsedMs();
             phases.Start();
             var sessionActivity = PrepareCommittedSessionActivityMeasured(_data, rollbackSnapshot);
@@ -417,6 +433,9 @@ public sealed partial class L12PlatformStore
             }
             finally { commitMs = System.Diagnostics.Stopwatch.GetElapsedTime(commitAt).TotalMilliseconds; }
             _lastCommittedSnapshot = rollbackSnapshot;
+            _historyMember = history;
+            LastSavePatchedCore = patched;
+            LastSaveReusedHistory = reusedHistory;
             PublishCommittedSessionActivity(sessionActivity);
             _rankedBroadcastReadAnchor = broadcastReadAnchor;
             var finalChanges = L12ExperienceMetrics.Changes(connection);
