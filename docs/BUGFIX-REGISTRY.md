@@ -1,5 +1,11 @@
 # Legion12 Bug 修复记录
 
+## 2026-12-14 PERF-13、STORE-01D、PERF-31 全站性能评估
+
+- 范围与证据　本次为工程评估，没有玩家原始 matchId。B 级调用链见 L12PlatformStore.cs 646–720、2366–2380，L12PlatformStore.TransactionalStorage.cs 337–461，L12RoomManager.RankedPersistence.cs 507–579，MatchRecorder.RankedPersistence.cs 329–381，L12PlatformStore.CommittedPresenceReads.cs 121–166 和 DeckCover.vue 29–38。
+- 隔离对照　四档保存实验、六档读路径实验和三条已有在线关系回归均通过。在 111 MiB 人工主体上，原保存、跳过主体重写、再用增量回滚的中位耗时约 1953、913、17 毫秒。小主体收益降到约两倍。单条排位待办点查几乎无收益。62 个封面共享索引只节省约 0.74 毫秒。分开记录局部耗时与端到端体验。
+- 反证及待验　模拟库检查了拒绝、回滚、令牌淘汰、重启、再次完整写入和摘要。还缺实际并发、旧版兼容、故障恢复和同版高峰验证。指标压缩仅作内存往返与容量推算。未改变采样、存储格式、保留规则或服务器。无线上修复结案。回退只需撤回本批文档。
+
 ## 2026-12-14 STORE-01D、PERF-29/31、CI-01 与大厅评审
 
 - 状态　工程评审，无原始对局。STORE-01D 既有容量守卫正确拦截的风险，非磁盘已满。审核 deploy-l12-testrun-release.sh 的 data_after 与 L12ProcessMetricArchive.cs 的 UTC 日清理、保留和保护分支。两次等时点分类差额与新增指标字节相符。实测 A 级，日峰仅为推算，后续须重新预检。未改变任何删除规则。
