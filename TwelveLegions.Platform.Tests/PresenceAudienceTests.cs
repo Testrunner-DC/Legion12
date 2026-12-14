@@ -8,6 +8,24 @@ namespace TwelveLegions.Platform.Tests;
 public sealed class PresenceAudienceTests
 {
     [Fact]
+    public void DistantFriendDecisionsDoNotRefreshUnchangedMiddlePair()
+    {
+        using var fixture = new RankedIdentityFixture();
+        var store = fixture.Store;
+        var ids = Enumerable.Range(0, 6).Select(i => fixture.CreateAccount($"gapuser{i}").Id).ToArray();
+        for (int i = 0; i < 6; i += 2)
+            Assert.True(store.SendFriendRequest(ids[i], ids[i + 1]).Success);
+        var prior = store.PresenceGeneration()!;
+        Assert.True(store.ResolveFriendRequest(ids[1], ids[0], true).Success);
+        Assert.True(store.ResolveFriendRequest(ids[5], ids[4], true).Success);
+        var changed = store.PresenceViewersForChanges(prior, store.PresenceGeneration(), [])!;
+        Assert.Equal(new[] { ids[0], ids[1], ids[4], ids[5] }.Order(), changed.Order());
+        Assert.True(store.ReadCommittedChatPair(ids[1], ids[0]).AcceptedAndUnblocked);
+        Assert.False(store.ReadCommittedChatPair(ids[3], ids[2]).AcceptedAndUnblocked);
+        Assert.True(store.ReadCommittedChatPair(ids[5], ids[4]).AcceptedAndUnblocked);
+    }
+
+    [Fact]
     public void RoomChangesOnlyProjectAffectedFriendsAndSelfButMembershipAndPolicyFallBack()
     {
         using var fixture = new RankedIdentityFixture();

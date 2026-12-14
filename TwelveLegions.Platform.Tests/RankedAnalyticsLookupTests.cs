@@ -36,10 +36,12 @@ public sealed class RankedAnalyticsLookupTests
         Assert.Equal("rankgamma", f.Store.RankedLeaderboard().First().Username);
         Assert.False(f.Store.LastSeasonIndexHit);
         Assert.Equal(1, f.Store.LastLeaderboardIndexUpdates);
+        Assert.True(f.Store.LastSeasonIndexAdjusted);
         Assert.Equal("rankbeta", f.Store.RankedLeaderboard("order", 1, beta.Id).Last().Username);
         Assert.True(f.Store.LastSeasonIndexHit);
         f.CommitProfile(gamma.Id, "chaos", 12000, 10);
         Assert.Equal("rankbeta", Assert.Single(f.Store.RankedLeaderboard("order")).Username);
+        Assert.False(f.Store.LastSeasonIndexAdjusted);
         Assert.False(f.Store.LastSeasonIndexHit);
         Assert.Equal(0, f.Store.LastLeaderboardIndexUpdates);
         f.CommitProfile(gamma.Id, "order", 12000, 0);

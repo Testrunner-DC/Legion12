@@ -68,7 +68,7 @@ public sealed partial class L12PlatformStore
             Authentication = authentication.ToFrozenDictionary(StringComparer.Ordinal),
             ActiveAccounts = accountViews.ToFrozenDictionary(StringComparer.Ordinal),
             CommittedTournaments = PrepareCommittedTournamentReads(data),
-            PresenceReads = PrepareCommittedPresenceReads(data),
+            PresenceReads = PrepareCommittedPresenceReads(data, activeViews: accountViews),
             StatisticsExclusions = PrepareCommittedStatisticsExclusions(data),
         };
         var prior = Volatile.Read(ref _committedSessionActivity);

@@ -32,29 +32,37 @@ public sealed partial class L12PlatformStore
         FrozenDictionary<(string FirstId, string SecondId), bool> ChatRelationships,
         FrozenDictionary<string, ImmutableArray<int>>? Positions);
 
-    private CommittedPresenceReads PrepareCommittedPresenceReads(DataFile data, bool prepareChatIndex = true)
+    private CommittedPresenceReads PrepareCommittedPresenceReads(DataFile data, bool prepareChatIndex = true,
+        IReadOnlyDictionary<string, L12AccountView>? activeViews = null)
     {
         var committed = Volatile.Read(ref _committedSessionActivity);
         var previous = committed.PresenceReads;
         var reuse = prepareChatIndex && committed.Available && previous is not null;
         // Check ordered inputs before allocating new frozen maps. Account order matters
         // for the leaderboard's first-match semantics on imported case variants.
+        // ToView already normalized the first active account's public name.
+        // Duplicate imports and staged reads still use the original row.
+        string Name(AccountRow account) => activeViews is not null && activeViews.TryGetValue(account.Id, out var view)
+            ? view.Username : PublicUsername(account);
         var sameAccounts = reuse && data.Accounts.Count == previous!.Usernames.Count
             && data.Accounts.Count == previous.AccountOrder.Length;
         for (int i = 0; sameAccounts && i < data.Accounts.Count; i++)
         {
             var account = data.Accounts[i];
             sameAccounts = previous!.AccountOrder[i] == account.Id
-                && previous.Usernames[account.Id] == PublicUsername(account)
+                && previous.Usernames[account.Id] == Name(account)
                 && committed.ActiveAccounts.ContainsKey(account.Id) == (!account.Disabled && !account.Deleted);
         }
-        var sameFriends = reuse && data.Friends.Count == previous!.Friends.Length;
-        for (int i = 0; sameFriends && i < data.Friends.Count; i++)
+        var sameEndpoints = reuse && data.Friends.Count == previous!.Friends.Length;
+        var samePairs = sameEndpoints;
+        var sameFriends = sameEndpoints;
+        for (int i = 0; sameEndpoints && i < data.Friends.Count; i++)
         {
             var current = data.Friends[i];
             var old = previous!.Friends[i];
-            sameFriends = current.RequesterId == old.RequesterId && current.AddresseeId == old.AddresseeId
-                && current.Status == old.Status && current.CreatedAt.EqualsExact(old.CreatedAt);
+            sameEndpoints = current.RequesterId == old.RequesterId && current.AddresseeId == old.AddresseeId;
+            samePairs = samePairs && sameEndpoints && current.Status == old.Status;
+            sameFriends = sameFriends && samePairs && current.CreatedAt.EqualsExact(old.CreatedAt);
         }
         var sameBlocks = reuse && data.BlockedAccounts.Count == previous!.Blocked.Count
             && previous.Blocked.SetEquals(data.BlockedAccounts.Select(row => (row.AccountId, row.BlockedAccountId)));
@@ -63,22 +71,23 @@ public sealed partial class L12PlatformStore
         FrozenDictionary<string, string> Names()
         {
             var map = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var account in data.Accounts) map.TryAdd(account.Id, PublicUsername(account));
+            foreach (var account in data.Accounts) map.TryAdd(account.Id, Name(account));
             return map.ToFrozenDictionary(StringComparer.Ordinal);
         }
         var names = sameAccounts ? previous!.Usernames : Names();
         var order = sameAccounts ? previous!.AccountOrder : data.Accounts.Select(a => a.Id).ToImmutableArray();
         var friends = sameFriends ? previous!.Friends : data.Friends.Select(row => new CommittedPresenceFriend(
             row.RequesterId, row.AddresseeId, row.Status, row.CreatedAt)).ToImmutableArray();
-        var pairs = prepareChatIndex
-            ? PrepareCommittedChatPairs(friends, previous)
-            : FrozenDictionary<(string, string), bool>.Empty;
+        // Chat depends only on endpoints and status. Pass the proven prior array
+        // for timestamp-only edits, while presence retains the new timestamps.
+        var pairFacts = samePairs ? previous!.Friends : friends;
+        var pairs = !prepareChatIndex ? FrozenDictionary<(string, string), bool>.Empty
+            : PrepareCommittedChatPairs(pairFacts, previous);
         // A staged admin read runs once against unpublished facts. Never reuse committed
         // positions there. Published generations share only the immutable row offsets,
         // so a timestamp or block change can never return the previous row's values.
         var positions = !prepareChatIndex ? null
-            : previous is not null && SameOrderedChatFacts(friends, previous.Friends)
-                ? previous.Positions : IndexPresencePositions(friends);
+            : sameEndpoints ? previous!.Positions : IndexPresencePositions(friends);
         return new(names, order, friends,
             sameBlocks ? previous!.Blocked : data.BlockedAccounts.Select(row => (row.AccountId, row.BlockedAccountId)).ToFrozenSet(), pairs,
             positions);
@@ -118,8 +127,7 @@ public sealed partial class L12PlatformStore
     private static FrozenDictionary<(string FirstId, string SecondId), bool> PrepareCommittedChatPairs(
         ImmutableArray<CommittedPresenceFriend> friends, CommittedPresenceReads? previous)
     {
-        if (previous is not null && SameOrderedChatFacts(friends, previous.Friends))
-            return previous.ChatRelationships;
+        if (previous is not null && friends == previous.Friends) return previous.ChatRelationships;
         if (friends.IsEmpty) return FrozenDictionary<(string, string), bool>.Empty;
 
         var first = new Dictionary<(string, string), bool>(friends.Length);
@@ -131,20 +139,6 @@ public sealed partial class L12PlatformStore
             first.TryAdd(ChatPair(row.RequesterId, row.AddresseeId), row.Status == "accepted");
         }
         return first.ToFrozenDictionary();
-    }
-
-    private static bool SameOrderedChatFacts(ImmutableArray<CommittedPresenceFriend> current,
-        ImmutableArray<CommittedPresenceFriend> previous)
-    {
-        if (current.Length != previous.Length) return false;
-        for (var index = 0; index < current.Length; index++)
-        {
-            var row = current[index];
-            var old = previous[index];
-            if (row.RequesterId != old.RequesterId || row.AddresseeId != old.AddresseeId
-                || row.Status != old.Status) return false;
-        }
-        return true;
     }
 
     private static (string FirstId, string SecondId) ChatPair(string firstId, string secondId)
@@ -218,8 +212,14 @@ public sealed partial class L12PlatformStore
                     { left = left[1..]; right = right[1..]; }
                 while (!left.IsEmpty && !right.IsEmpty && left[^1] == right[^1])
                     { left = left[..^1]; right = right[..^1]; }
-                foreach (var row in left) { targets.Add(row.RequesterId); targets.Add(row.AddresseeId); }
-                foreach (var row in right) { targets.Add(row.RequesterId); targets.Add(row.AddresseeId); }
+                // Several distant status changes can be coalesced into one push.
+                // Unchanged rows between them do not require a fresh projection.
+                for (int i = 0; i < Math.Max(left.Length, right.Length); i++)
+                {
+                    if (i < left.Length && i < right.Length && left[i] == right[i]) continue;
+                    if (i < left.Length) { targets.Add(left[i].RequesterId); targets.Add(left[i].AddresseeId); }
+                    if (i < right.Length) { targets.Add(right[i].RequesterId); targets.Add(right[i].AddresseeId); }
+                }
             }
             if (!ReferenceEquals(old.Blocked, reads.Blocked))
             {
