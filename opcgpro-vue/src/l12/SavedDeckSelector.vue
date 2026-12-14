@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CardChoiceField from './CardChoiceField.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import DeckCover from './DeckCover.vue'
 import { deckCountSummary, loadPrivateDeckSummaryPage, validateDeck, type DeckCard, type L12DeckPickerScope,
@@ -191,7 +192,9 @@ const selected = computed(() => authenticated.value
   : guestRows.value.find(row => row.deck.name === draftName.value))
 const pageCount = computed(() => Math.max(1, Math.ceil((directoryPage.value?.total ?? 0) / pageSize)))
 const selectedOutsidePage = computed(() => authenticated.value && Boolean(draftId.value) && !selected.value)
-const masterFacets = computed(() => directoryPage.value?.facets.masters ?? [])
+const masterFacets = computed(() => (directoryPage.value?.facets.masters ?? []).map(item => ({
+  id: item.masterId, subtitle: item.count + ' 个牌库',
+})))
 
 function summaryCountLabel(deck: PrivateDeckSummary) {
   return deck.counts.uncountedMain ? `${deck.counts.main}(${deck.counts.uncountedMain})` : String(deck.counts.main)
@@ -257,11 +260,8 @@ function confirm() {
         <div class="selector-content">
         <form v-if="authenticated" class="selector-filters" @submit.prevent="applySearch">
           <label><span>搜索牌库</span><input v-model="keywordDraft" type="search" maxlength="64" placeholder="按名称搜索"></label>
-          <label><span>主宰</span><select v-model="masterId" :disabled="directoryLoading" @change="loadDirectoryPage(1)">
-            <option value="">全部主宰</option>
-            <option v-if="masterId && !masterFacets.some(item => item.masterId === masterId)" :value="masterId">{{ byId.get(masterId)?.nameZh || masterId }}</option>
-            <option v-for="item in masterFacets" :key="item.masterId" :value="item.masterId">{{ byId.get(item.masterId)?.nameZh || item.masterId }}（{{ item.count }}）</option>
-          </select></label>
+          <CardChoiceField v-model="masterId" label="主宰" placeholder="全部主宰" :disabled="directoryLoading"
+            :cards="catalog" :facets="masterFacets" @change="loadDirectoryPage(1)"/>
           <label><span>当前赛季</span><select v-model="legal" :disabled="directoryLoading" @change="loadDirectoryPage(1)"><option value="">全部</option><option value="legal">可用</option><option value="illegal">不可用</option></select></label>
           <label><span>排序</span><select v-model="sort" :disabled="directoryLoading" @change="loadDirectoryPage(1)"><option value="latest">最近更新</option><option value="name">名称</option></select></label>
           <button type="submit" :disabled="directoryLoading">搜索</button>

@@ -24,7 +24,7 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport :to="landscapeTeleportTarget()"><div class="catalog-detail-mask" :class="{ 'within-picker': withinPicker }" @click.self="emit('close')">
-    <section class="catalog-detail-dialog" role="dialog" aria-modal="true" :aria-label="card.nameZh">
+    <section class="catalog-detail-dialog" @keydown.esc="keydown" @keydown.tab.stop="withinPicker && $event.preventDefault()" role="dialog" aria-modal="true" :aria-label="card.nameZh">
       <!-- User decision 2026-12-03: a dialog's title row costs a whole line of board
            space, so the heading stays for screen readers only and the close control
            joins the action row at the bottom. -->

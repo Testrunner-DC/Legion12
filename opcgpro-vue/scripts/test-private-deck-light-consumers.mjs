@@ -438,6 +438,7 @@ function tournamentDetailComponent() {
     '@/l12/SavedDeckSelector.vue': { default: compileComponent('src/l12/SavedDeckSelector.vue', {
       vue, './decks': { ...decks, loadDeckCatalog: deckModule.loadDeckCatalog },
       './platform': platformModule, './mobileViewport': { landscapeTeleportTarget: () => teleportRoot },
+      './CardChoiceField.vue': componentModule,
       './DeckCover.vue': { default: { props: ['name'], render() { return vue.h('span', this.name) } } },
     }, true) },
   }, true)

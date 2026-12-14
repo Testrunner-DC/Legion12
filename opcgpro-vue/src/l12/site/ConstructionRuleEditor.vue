@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CardChoiceField from '../CardChoiceField.vue'
 import { computed, ref } from 'vue'
 import SingleCardPicker, { type SingleCardPickerItem } from '@/l12/SingleCardPicker.vue'
 import RulesCardSummary from './RulesCardSummary.vue'
@@ -37,7 +38,7 @@ function remove(rule: OperationsCardRestriction) {
     <div class="rule-builder">
       <div class="rule-fields">
         <label>已选卡牌<button class="single-card-trigger" type="button" @click="pickerOpen = true">{{ byId.get(selectedCardId)?.nameZh ? `${byId.get(selectedCardId)?.number} · ${byId.get(selectedCardId)?.nameZh}` : '打开单卡卡查选择' }}</button></label>
-        <label v-if="allowMasterRules">适用范围<select v-model="masterId"><option value="">所有主宰</option><option v-for="master in masters" :key="master.id" :value="master.id">{{ master.nameZh }} · {{ master.id }}</option></select></label>
+        <CardChoiceField v-if="allowMasterRules" v-model="masterId" label="适用范围" placeholder="所有主宰" :cards="masters"/>
         <label>构筑上限<select v-model.number="maxCopies"><option v-for="value in [0,1,2,3]" :key="value" :value="value">{{ value }}{{ value === 0 ? '（禁用）' : ' 张' }}</option></select></label>
         <label class="reason">说明<input v-model="reason" maxlength="500" placeholder="可选"/></label>
         <button type="button" :disabled="!selectedCardId" @click="save">添加 / 更新规则</button>

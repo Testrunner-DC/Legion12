@@ -165,9 +165,16 @@ async function masterSelector(f, expect = true) {
   await banner.scrollIntoViewIfNeeded(); await banner.tap()
   const area = f.width < 820 ? page.getByRole('dialog', { name: '卡牌详情', exact: true }) : page.locator('.deck-detail-panel')
   if (f.width < 820) await area.waitFor()
-  const select = area.locator('.alternate-art-selector select')
+  const select = area.locator('.alternate-art-selector .choice-open')
   if (expect) await select.waitFor()
   return { area, select }
+}
+async function chooseArt(trigger, id) {
+  await trigger.tap()
+  const picker = trigger.page().locator('.single-card-picker')
+  await picker.locator('.single-card-result-card[data-choice-id="' + id + '"] .single-card-image').tap()
+  await picker.waitFor({ state: 'hidden' })
+  assert.equal(await trigger.getAttribute('data-choice-id'), id)
 }
 async function closeDetails(f) {
   const modal = f.page.getByRole('dialog', { name: '卡牌详情', exact: true })
@@ -257,11 +264,11 @@ async function purePlayerChain({ desktop, peer, a, b, deckA, deckB, art, admin }
   assert((await api('GET', '/api/me/alternate-arts', a.token)).some(item => item.id === art.id))
   assert(!(await api('GET', '/api/me/alternate-arts', b.token)).some(item => item.id === art.id))
   await open(desktop, 'ArtOwnerQa', deckA)
-  await (await masterSelector(desktop)).select.selectOption(art.id)
+  await chooseArt((await masterSelector(desktop)).select, art.id)
   const saved = await save(desktop)
   assert.equal(saved.id, deckA.id); assert.equal(saved.alternateArtSelections[art.baseCardId], art.id)
   await desktop.page.reload(); await desktop.page.locator('.deck-builder-grid').waitFor()
-  assert.equal(await (await masterSelector(desktop)).select.inputValue(), art.id)
+  assert.equal(await (await masterSelector(desktop)).select.getAttribute('data-choice-id'), art.id)
   await exactPlayerLobby(desktop, saved); await exactPlayerLobby(peer, deckB)
   // Only normal rendered controls below. No QA selectCustomDeck/createRoom/joinRoom/ready calls.
   await desktop.page.locator('.room-settings select').nth(3).selectOption('none')
@@ -373,10 +380,10 @@ try {
   let savedA = prior ? deckA : null
   if (!prior) await check('desktop granted master selection saves and survives real reload', async () => {
     await open(desktop, 'ArtOwnerQa', deckA)
-    const { select } = await masterSelector(desktop); await select.selectOption(art.id)
+    const { select } = await masterSelector(desktop); await chooseArt(select, art.id)
     savedA = await save(desktop); assert.equal(savedA.alternateArtSelections[art.baseCardId], art.id)
     await desktop.page.reload(); await desktop.page.locator('.deck-builder-grid').waitFor()
-    assert.equal(await (await masterSelector(desktop)).select.inputValue(), art.id)
+    assert.equal(await (await masterSelector(desktop)).select.getAttribute('data-choice-id'), art.id)
     await desktop.page.screenshot({ path: path.join(out, 'master-selector-desktop.png'), fullPage: true })
   })
   if (!prior) await check('real component sidebar hides warnings while pool retains them', async () => {
@@ -392,7 +399,14 @@ try {
     await desktop.page.evaluate(() => window.__masterQa.router.push('/deck-editor'))
     await desktop.page.evaluate(async () => { await window.__masterQa.p.login('ArtOtherQa', 'SyntheticOnly123!') })
     await desktop.page.waitForFunction(() => window.__masterQa.p.platformState.account?.username === 'ArtOtherQa')
-    await desktop.page.waitForFunction(id => ![...document.querySelectorAll('.alternate-art-selector option')].some(node => node.value === id), art.id)
+    const trigger = desktop.page.locator('.alternate-art-selector .choice-open:visible')
+    if (await trigger.count()) {
+      await trigger.tap()
+      const picker = desktop.page.locator('.single-card-picker')
+      await picker.waitFor()
+      assert.equal(await picker.locator('.single-card-result-card[data-choice-id="' + art.id + '"]').count(), 0)
+      await picker.getByRole('button', { name: '关闭', exact: true }).tap()
+    }
   })
   report.stage = 'prepare uploaded master media'
   let custom = arts.find(row => row.artCode === 'QA-MASTER-CUSTOM')
@@ -420,11 +434,11 @@ try {
   const mobile = await context(390, 844, restricted)
   await open(mobile, 'ArtOwnerQa', savedA)
   if (!previouslyPassed('touch master picker selects uploaded art and persists through reload')) await check('touch master picker selects uploaded art and persists through reload', async () => {
-    const { select } = await masterSelector(mobile); assert.equal(await select.inputValue(), art.id)
-    await select.selectOption(custom.id); savedA = await save(mobile)
+    const { select } = await masterSelector(mobile); assert.equal(await select.getAttribute('data-choice-id'), art.id)
+    await chooseArt(select, custom.id); savedA = await save(mobile)
     assert.equal(savedA.alternateArtSelections[art.baseCardId], custom.id)
     await mobile.page.reload(); await mobile.page.locator('.deck-builder-grid').waitFor()
-    const { select: reloaded } = await masterSelector(mobile); assert.equal(await reloaded.inputValue(), custom.id)
+    const { select: reloaded } = await masterSelector(mobile); assert.equal(await reloaded.getAttribute('data-choice-id'), custom.id)
     await mobile.page.screenshot({ path: path.join(out, 'master-selector-mobile.png'), fullPage: true }); await closeDetails(mobile)
   })
   if (!previouslyPassed('touch lobby keeps cover action and actual ready restriction'))
@@ -436,8 +450,12 @@ try {
       await api('DELETE', '/api/admin/alternate-art-grants/' + customGrant.id, admin.token)
     assert(!(await api('GET', '/api/me/alternate-arts', a.token)).some(row => row.id === custom.id))
     await open(mobile, 'ArtOwnerQa', savedA); const { select } = await masterSelector(mobile)
-    assert.equal(await select.locator('option[value="' + custom.id + '"]').count(), 0)
-    assert.equal(await select.inputValue(), '')
+    await select.tap()
+    const choices = mobile.page.locator('.single-card-picker')
+    await choices.waitFor()
+    assert.equal(await choices.locator('.single-card-result-card[data-choice-id="' + custom.id + '"]').count(), 0)
+    await choices.getByRole('button', { name: '关闭', exact: true }).tap()
+    assert.equal(await select.getAttribute('data-choice-id'), '')
     savedA = await save(mobile)
     assert(!savedA.alternateArtSelections?.[art.baseCardId])
     const sanitized = await api('PUT', '/api/decks/by-id/' + savedA.id, a.token, { expectedRevision: savedA.revision,

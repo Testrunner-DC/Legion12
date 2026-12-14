@@ -56,7 +56,16 @@ try {
       const t = await draft.innerText(); assert(t.includes('达成条件') && t.includes('发放时机'))
       assert.match(t, value === 'rank-reached' ? /立即检查.*补发/s : value === 'event' ? /选择玩家并执行派发/ : /归档该旧赛季/)
       if(value==='rank-reached') { await selects.nth(2).selectOption('4'); assert.match(await draft.innerText(),/第 5 档/); await selects.nth(1).selectOption('season-qa'); assert.match(await draft.innerText(),/season-qa/) }
-      if(value==='master-champion-season-final') { const option=selects.nth(2).locator('option').nth(1); const id=await option.getAttribute('value'), name=await option.innerText(); assert(id && name); await selects.nth(2).selectOption(id); assert((await draft.innerText()).includes(name)); await selects.nth(2).selectOption(''); assert.match(await draft.innerText(),/所有主宰/) }
+      if (value === 'master-champion-season-final') {
+        await panel.getByRole('button', { name: '选择指定主宰' }).click()
+        const option = page.locator('.single-card-result-card').first()
+        const id = await option.getAttribute('data-choice-id'), name = await option.locator('b').innerText()
+        assert(id && name)
+        await option.locator('.single-card-actions').getByText('选择', { exact: true }).click()
+        assert((await draft.innerText()).includes(name))
+        await panel.getByRole('button', { name: '清除指定主宰' }).click()
+        assert.match(await draft.innerText(), /所有主宰/)
+      }
       const checkbox=panel.locator('.form-grid input[type=checkbox]'); await checkbox.uncheck(); assert.match(await draft.innerText(),/当前已停用/); await checkbox.check()
       const geometry=await panel.evaluate(el=>{const targets=[el,...el.querySelectorAll('.rule-explanation, .rule-explanation dd')];return{overflow:document.documentElement.scrollWidth>innerWidth+1,bad:targets.filter(n=>{const b=n.getBoundingClientRect();return b.left < -1 || b.right>innerWidth+1 || n.scrollWidth>n.clientWidth+1}).map(n=>n.tagName)}})
       assert.deepEqual(geometry,{overflow:false,bad:[]}); results.push({viewport,kind:value,geometry})

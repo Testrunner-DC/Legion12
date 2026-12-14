@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CardChoiceField from '../CardChoiceField.vue'
 import { computed, ref, watch } from 'vue'
 import type { DeckCard } from '@/l12/decks'
 import type { AdminDisasterAnalyticsReport } from '@/l12/platform'
@@ -17,6 +18,11 @@ const byId = computed(() => new Map(props.cards.map(c => [c.id, c.nameZh])))
 const name = (id: string) => byId.value.get(id) || id
 const groups = computed(() => (props.data?.items || []).filter(row => !props.data?.privatePickGroupsHidden || row.action === 'ban'))
 const choices = computed(() => [...new Set(groups.value.map(row => row.cardId))])
+const facets = computed(() => choices.value.map(id => ({ id })))
+watch(choices, ids => { if (!ids.includes(card.value)) card.value = '' })
+watch(() => props.data?.privatePickGroupsHidden, hidden => {
+  if (hidden && action.value === 'pick') action.value = ''
+})
 const rows = computed(() => groups.value.filter(row =>
   (!card.value || row.cardId === card.value) && (!side.value || side.value === row.initiative) &&
   (!action.value || action.value === row.action) && (!origin.value || origin.value === row.origin))
@@ -42,7 +48,7 @@ const result = (row: Row) => row.selections >= threshold.value && typeof row.sel
       <p v-if="!masterId">选择观察主宰后，按实际候选次数核对各步禁选。</p>
       <template v-else-if="data.coverage.usableSamples">
         <div class="controls">
-          <label>天灾<select v-model="card"><option value="">全部</option><option v-for="id in choices" :key="id" :value="id">{{ name(id) }}</option></select></label>
+          <CardChoiceField :key="String(data.privatePickGroupsHidden)" v-model="card" label="天灾" placeholder="全部" :cards="cards" :facets="facets"/>
           <label>先后手<select v-model="side"><option value="">全部</option><option value="first">先手</option><option value="second">后手</option></select></label>
           <label>阶段<select v-model="action"><option value="">全部可见阶段</option><option value="ban">禁用</option><option v-if="!data.privatePickGroupsHidden" value="pick">选择</option></select></label>
           <label>来源<select v-model="origin"><option value="">全部</option><option value="player">玩家主动</option><option value="server-setup-timeout">超时代选</option></select></label>

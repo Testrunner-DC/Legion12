@@ -28,16 +28,20 @@ export interface SingleCardPickerItem {
 
 const props = withDefaults(defineProps<{
   title?: string
-  items?: SingleCardPickerItem[]
+  items?: readonly SingleCardPickerItem[]
+  cards?: readonly DeckCard[]
+  allowArchiveId?: boolean
   allowedTypes?: string[]
 }>(), { title: '选择卡片', items: undefined, allowedTypes: () => [] })
-const emit = defineEmits<{ select: [card: SingleCardPickerItem]; close: [] }>()
+const emit = defineEmits<{ select: [card: SingleCardPickerItem]; archiveId: [id: string]; close: [] }>()
 const dialogRoot = ref<HTMLElement | null>(null)
 // Local Escape handling: this SFC is also compiled by the admin analytics contract
 // harness with plain require(), which cannot resolve an extensionless TS import of
 // the shared dialog helper.
 const FOCUSABLE = 'button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])'
 function onDialogKeydown(event: KeyboardEvent) {
+  if (detailCard.value || event.isComposing) return
+  if (event.key === 'Escape' || event.key === 'Tab') event.stopPropagation()
   if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); emit('close'); return }
   if (event.key !== 'Tab' || typeof document === 'undefined' || !dialogRoot.value) return
   const targets = Array.from(dialogRoot.value.querySelectorAll<HTMLElement>(FOCUSABLE))
@@ -64,7 +68,7 @@ onBeforeUnmount(() => {
   if (opener?.isConnected && opener.getClientRects().length) opener.focus()
 })
 const catalogItems = ref<SingleCardPickerItem[]>([])
-const loading = ref(!props.items)
+const loading = ref(!props.items && !props.cards)
 const errorText = ref('')
 const detailCard = ref<DeckCard | null>(null)
 const query = ref('')
@@ -76,7 +80,7 @@ const disaster = ref('all')
 
 function fromCatalog(card: DeckCard): SingleCardPickerItem {
   return {
-    id: card.id, cardId: card.id, number: card.number, name: card.nameZh, nameZh: card.nameZh,
+    id: card.id, cardId: card.id, number: card.number || card.id, name: card.nameZh, nameZh: card.nameZh,
     cardType: card.cardType, faction: card.faction, product: card.product, cost: card.cost,
     disasterLevel: card.disasterLevel, effect: card.effect, imageUrl: card.imageUrl,
     cardImageId: card.id, detailCard: card,
@@ -84,13 +88,13 @@ function fromCatalog(card: DeckCard): SingleCardPickerItem {
 }
 
 onMounted(async () => {
-  if (props.items) return
+  if (props.items || props.cards) return
   try { catalogItems.value = (await loadDeckCatalog()).map(fromCatalog) }
   catch (error) { errorText.value = error instanceof Error ? error.message : '卡牌加载失败' }
   finally { loading.value = false }
 })
 
-const sourceItems = computed(() => props.items ?? catalogItems.value)
+const sourceItems = computed(() => props.items ?? props.cards?.map(fromCatalog) ?? catalogItems.value)
 const available = computed(() => props.allowedTypes.length
   ? sourceItems.value.filter(card => props.allowedTypes.includes(cardTypeFilterKey(card.cardType)))
   : sourceItems.value)
@@ -133,7 +137,7 @@ const filtered = computed(() => {
         </div>
         <p class="single-card-result">{{ loading ? '正在读取卡牌图鉴…' : errorText || `${filtered.length} 张符合条件` }}</p>
         <div v-if="!loading && !errorText" class="single-card-grid">
-          <article v-for="card in filtered" :key="card.id" class="single-card-result-card" :class="{ horizontal: isHorizontalCardType(card.cardType) }">
+          <article v-for="card in filtered" :key="card.id" :data-choice-id="card.id" class="single-card-result-card" :class="{ horizontal: isHorizontalCardType(card.cardType) }">
             <button class="single-card-image" type="button" :aria-label="card.detailCard ? `查看${card.name}详情` : `选择${card.name}`" @click="card.detailCard ? detailCard = card.detailCard : emit('select', card)">
               <CardImage v-if="card.cardImageId || card.imageUrl" :card-id="card.cardImageId" :legacy-url="card.imageUrl" :alt="card.name" intent="thumb" native-orientation/>
               <span v-else>暂无卡图</span>
@@ -144,7 +148,11 @@ const filtered = computed(() => {
           </article>
           <p v-if="!filtered.length" class="single-card-empty">没有符合条件的卡牌。</p>
         </div>
-        <footer class="single-card-footer"><button type="button" aria-label="关闭" @click="emit('close')">关闭</button></footer>
+        <footer class="single-card-footer">
+          <button v-if="allowArchiveId && query.trim() && !available.some(c => c.cardId === query.trim()) && !filtered.length" type="button"
+            @click="emit('archiveId', query.trim())">使用历史编号</button>
+          <button type="button" aria-label="关闭" @click="emit('close')">关闭</button>
+        </footer>
       </section>
     </div>
   </Teleport>

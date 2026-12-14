@@ -104,15 +104,15 @@ const server = await createServer({ root: appRoot, configLoader: 'runner', cache
       if (id === '/__dsc_main.js') return '\0dsc-entry'
       if (id === 'dsc-platform' || id === '@/l12/platform' || id === './platform' && (importer?.replaceAll('\\', '/').endsWith('/disasterAnalytics.ts') || importer?.replaceAll('\\', '/').endsWith('/disasterStrategy.ts'))
         || /\/src\/l12\/platform(?:\.ts)?$/.test(normalized)) return '\0dsc-platform'
-      if (id === '@/l12/decks' || /\/src\/l12\/decks(?:\.ts)?$/.test(normalized)) return '\0dsc-decks'
+      if (id === './decks' || id === '@/l12/decks' || /\/src\/l12\/decks(?:\.ts)?$/.test(normalized)) return '\0dsc-decks'
       if (id === '@/l12/specialAssets' || /\/src\/l12\/specialAssets(?:\.ts)?$/.test(normalized)) return '\0dsc-assets'
-      if (id === '@/l12/CardImage.vue' || normalized.endsWith('/src/l12/CardImage.vue')) return '\0dsc-card'
-      if (/^\.\/(DeckSnapshotViewer|AdminAccountPicker|AdminMatchContextLinks)\.vue$/.test(id)) return '\0dsc-child'
+      if (id === './CardImage.vue' || id === '@/l12/CardImage.vue' || normalized.endsWith('/src/l12/CardImage.vue')) return '\0dsc-card'
+      if (/^\.\/(CatalogCardDetails|DeckSnapshotViewer|AdminAccountPicker|AdminMatchContextLinks)\.vue$/.test(id)) return '\0dsc-child'
     },
     load(id) {
       if (id === '\0dsc-entry') return entry
       if (id === '\0dsc-platform') return platformStub
-      if (id === '\0dsc-decks') return `export const loadDeckCatalog=async()=>(${JSON.stringify(cards)});`
+      if (id === '\0dsc-decks') return `export const filterableCardCost=c=>c.cost??null; export const loadDeckCatalog=async()=>(${JSON.stringify(cards)});`
       if (id === '\0dsc-assets') return 'export const masterProfileUrl=()=>"";'
       if (id === '\0dsc-card') return `import {defineComponent,h} from 'vue';export default defineComponent({props:['cardId','alt'],setup:p=>()=>h('span',{'data-card-id':p.cardId},p.alt)});`
       if (id === '\0dsc-child') return `import {defineComponent,h} from 'vue';export default defineComponent({setup:()=>()=>h('span')});`
@@ -148,6 +148,13 @@ async function check(id, run) {
     if (await page.evaluate(() => window.qa.calls.length === 0)) throw error
   }
 }
+async function chooseOpponent(id) {
+  await page.getByRole('button', { name: '策略对方主宰', exact: true }).click()
+  const picker = page.getByRole('dialog', { name: '策略对方主宰' })
+  await picker.getByRole('searchbox').fill(id)
+  await picker.locator('.single-card-actions').getByText('选择', { exact: true }).click()
+  await picker.waitFor({ state: 'hidden' })
+}
 async function waitCall(kind, count) {
   await page.waitForFunction(({ kind, count }) => window.qa.calls.filter(call => call.kind === kind).length >= count, { kind, count }, { timeout: 8000 })
   return await page.evaluate(kind => window.qa.calls.filter(call => call.kind === kind).at(-1), kind)
@@ -163,7 +170,7 @@ async function masterSelected(variant) {
   await page.getByRole('region', { name: '主宰天灾对阵策略' }).waitFor()
   assert.match(await page.locator('.disaster-strategy').innerText(), /先选择面对的主宰/)
   assert.equal(await page.evaluate(() => window.qa.calls.filter(c=>c.kind==='strategy').length), 0)
-  await page.getByLabel('策略对方主宰').selectOption('qa-opponent')
+  await chooseOpponent('qa-opponent')
   const strategy = await waitCall('strategy', 1)
   await page.evaluate(({id,variant})=>window.qa.resolveStrategy(id,variant), {id:strategy.id,variant})
 }
@@ -230,9 +237,9 @@ try {
   })
   if (algorithmCases.length) await check('opponent-switch-and-mismatched-response', async () => {
     await masterSelected()
-    await page.getByLabel('策略对方主宰').selectOption('qa-other')
+    await chooseOpponent('qa-other')
     const old = await waitCall('strategy', 2)
-    await page.getByLabel('策略对方主宰').selectOption('qa-opponent')
+    await chooseOpponent('qa-opponent')
     const current = await waitCall('strategy', 3)
     assert.equal(current.args.opponentMasterId, 'qa-opponent')
     await page.evaluate(id=>window.qa.resolveStrategy(id,'fresh'),current.id)

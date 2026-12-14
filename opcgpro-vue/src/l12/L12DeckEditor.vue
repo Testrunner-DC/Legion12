@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CardChoiceField from './CardChoiceField.vue'
 import { vHorizontalScrollArrows } from './horizontalScrollArrows'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
@@ -335,6 +336,19 @@ const availableTrials = computed(() => catalog.value.filter(card => card.cardTyp
 const selectedTrials = computed(() => specialIds.value.map(id => byId.value.get(id)).filter(Boolean) as DeckCard[])
 const selectedAlternateArts = computed(() => selected.value
   ? ownedAlternateArts.value.filter(art => art.baseCardId === selected.value!.id) : [])
+const artChoices = computed(() => {
+  const card = selected.value
+  if (!card) return []
+  const base = { cardId: card.id, number: card.number, cardType: card.cardType, faction: card.faction }
+  return [
+    { ...base, id: '', name: '使用原始卡图', nameZh: '使用原始卡图', cardImageId: card.id, imageUrl: card.imageUrl },
+    ...selectedAlternateArts.value.map(art => {
+      const name = art.artCode + ' · ' + art.displayName
+      return { ...base, id: art.id, name, nameZh: name, cardImageId: art.cardImageId || card.id,
+        imageUrl: art.builtIn ? undefined : art.thumbnailUrl || art.imageUrl }
+    }),
+  ]
+})
 const alternateArtsById = computed(() => new Map(ownedAlternateArts.value.map(art => [art.id, art])))
 const masterAppearances = computed<PoolCardAppearance[]>(() => masters.value.flatMap(card => [
   { key: `${card.id}:original`, card },
@@ -1347,14 +1361,11 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
         <header class="detail-panel-heading"><div><p class="kicker">卡牌信息</p><h2>卡牌详情</h2></div><div class="detail-panel-actions"><button class="mobile-saved-decks-side-trigger" aria-haspopup="dialog" aria-controls="mobile-saved-decks-dialog" @click="mobileSavedDecksOpen = true">选择牌库</button><button @click="detailCollapsed = !detailCollapsed">{{ detailCollapsed ? '展开' : '收起' }}</button></div></header>
         <section v-if="selected && !detailCollapsed" class="builder-card-detail archive-detail">
           <CardDetailContent :card="selected" :show-catalog-only="false"/>
-          <label v-if="selectedAlternateArts.length && !MAIN_DECK_TYPES.has(selected.cardType)" class="alternate-art-selector">
-            <span>对局卡图</span>
-            <select :value="alternateArtSelections[selected.id] ?? ''" @change="selectAlternateArt(selected!.id, ($event.target as HTMLSelectElement).value)">
-              <option value="">使用原始卡图</option>
-              <option v-for="art in selectedAlternateArts" :key="art.id" :value="art.id">{{ art.artCode }} · {{ art.displayName }}</option>
-            </select>
+          <div v-if="selectedAlternateArts.length && !MAIN_DECK_TYPES.has(selected.cardType)" class="alternate-art-selector">
+            <CardChoiceField :key="selected.id" label="对局卡图" placeholder="使用原始卡图" required :items="artChoices"
+              :model-value="alternateArtSelections[selected.id] ?? ''" @update:model-value="selectAlternateArt(selected!.id, $event)"/>
             <small>已选择的异画只改变本人的对局显示，不改变卡牌规则。</small>
-          </label>
+          </div>
         </section>
         <p v-else-if="!detailCollapsed" class="empty-detail">选择卡牌后在此查看详情。</p>
       </aside>
@@ -1480,13 +1491,10 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
       <section class="mobile-card-detail" role="dialog" aria-modal="true" aria-label="卡牌详情">
         <header><b>{{ selected.nameZh }}</b><button aria-label="关闭卡牌详情" @click="mobileDetailOpen = false">×</button></header>
         <CardDetailContent :card="selected" :show-catalog-only="false"/>
-        <label v-if="selectedAlternateArts.length && !MAIN_DECK_TYPES.has(selected.cardType)" class="alternate-art-selector">
-          <span>对局卡图</span>
-          <select :value="alternateArtSelections[selected.id] ?? ''" @change="selectAlternateArt(selected!.id, ($event.target as HTMLSelectElement).value)">
-            <option value="">使用原始卡图</option>
-            <option v-for="art in selectedAlternateArts" :key="art.id" :value="art.id">{{ art.artCode }} · {{ art.displayName }}</option>
-          </select>
-        </label>
+        <div v-if="selectedAlternateArts.length && !MAIN_DECK_TYPES.has(selected.cardType)" class="alternate-art-selector">
+          <CardChoiceField :key="selected.id" label="对局卡图" placeholder="使用原始卡图" required :items="artChoices"
+            :model-value="alternateArtSelections[selected.id] ?? ''" @update:model-value="selectAlternateArt(selected!.id, $event)"/>
+        </div>
       </section>
     </div>
     <div v-if="settingsOpen" class="builder-modal-mask" @click.self="closeEditorSettings">

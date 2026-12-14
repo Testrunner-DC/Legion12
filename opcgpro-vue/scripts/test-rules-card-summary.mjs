@@ -170,6 +170,7 @@ await test('public headcount uses committed registration total and derives waiti
 await test('construction editor keeps adding and deleting the exact card/master pair through shared slots', async () => {
   const changes = []
   const component = compile(read('site/ConstructionRuleEditor.vue'), 'ConstructionRuleEditor.vue', {
+    '../CardChoiceField.vue': { default: { render: () => null } },
     '@/l12/SingleCardPicker.vue': { default: { render: () => null } },
     './RulesCardSummary.vue': { default: componentFor(source) },
   })

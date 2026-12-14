@@ -9,7 +9,7 @@ const front=path.resolve(import.meta.dirname,'..'),repo=path.dirname(front),asse
 const out=process.env.L12_E4_OUTPUT || path.join('D:/GPT/Legion12/artifacts/e4-portrait-implementation-20261004',new Date().toISOString().replace(/[:.]/g,'-'))
 fs.mkdirSync(out,{recursive:true})
 const hash=value=>crypto.createHash('sha256').update(value).digest('hex')
-const watched=['src/App.vue','src/router/index.ts','src/l12/L12DeckEditor.vue','src/l12/deckEditorViewport.ts','src/l12/mobileViewport.ts','src/l12/mobileViewport.css','src/l12/decks.ts','src/l12/site/deckEditorDraft.ts','src/l12/site/PublicDeckContentEditor.vue','src/l12/SingleCardPicker.vue','src/l12/CardImage.vue','src/l12/site/deckShare.ts','src/l12/GamePage.vue','src/l12/game/GameBoard.vue','src/l12/site/SandboxPage.vue','src/l12/site/SiteShell.vue','src/l12/CardArchive.vue','src/l12/ReplayPage.vue']
+const watched=['src/App.vue','src/router/index.ts','src/l12/L12DeckEditor.vue','src/l12/deckEditorViewport.ts','src/l12/mobileViewport.ts','src/l12/mobileViewport.css','src/l12/decks.ts','src/l12/site/deckEditorDraft.ts','src/l12/site/PublicDeckContentEditor.vue','src/l12/SingleCardPicker.vue','src/l12/CardChoiceField.vue','src/l12/CardImage.vue','src/l12/site/deckShare.ts','src/l12/GamePage.vue','src/l12/game/GameBoard.vue','src/l12/site/SandboxPage.vue','src/l12/site/SiteShell.vue','src/l12/CardArchive.vue','src/l12/ReplayPage.vue']
 const fingerprints=()=>Object.fromEntries(watched.map(f=>[f,hash(fs.readFileSync(path.join(front,f)))]))
 watched.push('src/l12/site/siteUiStateScope.ts')
 watched.push('src/l12/site/uiSystem.css', 'src/l12/site/GlobalBugFeedback.vue', 'src/l12/site/FriendRequestNotifications.vue', 'src/l12/site/RankedIntegrityNotice.vue')
@@ -46,7 +46,7 @@ await router.push('/deck-editor?deckId=e4-deck-1&returnTo='+encodeURIComponent('
 createApp(App).use(router).mount('#app');window.__e4={router,audioPreferences,syncAudioStore,platformState,alternateArtApi,publicDeckApi,preset,first,mountBattle,l12State}
 `
 report.fixtureHash=hash(entry);report.scriptHash=hash(fs.readFileSync(import.meta.filename))
-const server=await createServer({root:front,configLoader:'runner',cacheDir:'D:/GPT/Legion12/cache/e4-implementation/vite',server:{host:'127.0.0.1',port:0},plugins:[{name:'e4-isolated-acceptance',resolveId(id){if(id==='/__e4__.js')return id},load(id){if(id==='/__e4__.js')return entry},configureServer(v){v.middlewares.use((req,res,next)=>{if(new URL(req.url||'/','http://fixture').pathname==='/__e4__'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><html lang="zh"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body><div id="app"></div><script type="module" src="/__e4__.js"></script></body></html>');return}next()})}}]})
+const server=await createServer({root:front,configLoader:'runner',cacheDir:process.env.L12_VITE_CACHE_DIR || 'D:/GPT/Legion12/cache/e4-implementation/vite',server:{host:'127.0.0.1',port:0},plugins:[{name:'e4-isolated-acceptance',resolveId(id){if(id==='/__e4__.js')return id},load(id){if(id==='/__e4__.js')return entry},configureServer(v){v.middlewares.use((req,res,next)=>{if(new URL(req.url||'/','http://fixture').pathname==='/__e4__'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><html lang="zh"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body><div id="app"></div><script type="module" src="/__e4__.js"></script></body></html>');return}next()})}}]})
 let browser
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 function check(value,message){if(!value)throw Error(message)}
@@ -102,17 +102,55 @@ async function more(page){const button=page.locator('.more-actions-trigger');if(
 async function visible(page,selector){const loc=page.locator(selector);for(let i=0;i<await loc.count();i++)if(await loc.nth(i).isVisible())return loc.nth(i);throw Error('No visible '+selector)}
 async function shot(page,name){await page.screenshot({path:path.join(out,name+'.png')})}
 async function switchAccount(page,id){await page.evaluate(id=>{const p=window.__e4.platformState;p.token='e4-local-token-'+id;p.account={...p.account,id,username:'E4合成 '+id}},id)}
-async function accountRaces(){
+async function currentDraft(page, account) {
+  const result = await page.waitForFunction(async id => {
+    const { readTransactionalDeckDrafts, transactionalDraftScope } = await import('/src/l12/site/deckEditorDraft.ts')
+    return (await readTransactionalDeckDrafts(transactionalDraftScope(id)))[0]?.draft
+  }, account)
+  return result.jsonValue()
+}
+async function ownedArtDraft(page) {
+  await page.evaluate(() => { window.__e4.platformState.token = 'e4-local-token-e4-acceptance' })
+  await page.locator('.catalog-tabs button').first().tap()
+  await page.locator('.deck-card').filter({hasText:'E4-OWNED'}).first().locator('.card-image').tap()
+  const trigger = page.locator('.alternate-art-selector .choice-open:visible')
+  const picker = page.locator('.single-card-picker')
+  for (const id of ['e4-owned-art', '', 'e4-owned-art']) {
+    await trigger.tap()
+    await picker.waitFor()
+    check(await picker.locator('.single-card-result-card').count() === 2, 'Only owned and original art allowed')
+    await picker.locator('.single-card-result-card[data-choice-id="' + id + '"] .single-card-image').tap()
+    await picker.waitFor({state:'hidden'})
+    check(await trigger.getAttribute('data-choice-id') === id, 'Art ID changed')
+    check(await trigger.evaluate(n => n === document.activeElement), 'Art trigger lost focus')
+  }
+  await trigger.tap()
+  await page.keyboard.press('Escape')
+  await trigger.waitFor()
+  check(await trigger.getAttribute('data-choice-id') === 'e4-owned-art', 'Cancel changed art')
+  if (await page.locator('.mobile-card-detail').isVisible()) await page.getByRole('button',{name:'关闭卡牌详情',exact:true}).tap()
+  await more(page)
+  await page.getByRole('button',{name:'暂存草稿',exact:true}).tap()
+  const draft = await currentDraft(page, 'e4-acceptance')
+  check(Object.values(draft.deck.alternateArtSelections).includes('e4-owned-art'), 'Owned art missing from draft')
+  if (await page.locator('.secondary-actions.open').isVisible()) await page.locator('.more-actions-trigger').tap()
+  return {ownedOptions:1,localDraftOnly:true}
+}
+async function accountRaces(artOnly=false){
  {
   const {page,context}=await open(390,844,'medium',true),r={name:'account-art-out-of-order',tasks:[]};report.accounts.push(r)
   await task(r,'old-grant-response-never-crosses-account',async()=>{
    await page.evaluate(()=>{window.__grantRequests=[];window.__e4.alternateArtApi.mine=()=>new Promise(resolve=>window.__grantRequests.push({id:window.__e4.platformState.account.id,resolve}))})
-   await switchAccount(page,'e4-second');await switchAccount(page,'e4-acceptance')
+   await switchAccount(page,'e4-second')
+   await page.waitForFunction(() => window.__grantRequests.length === 1)
+   await switchAccount(page,'e4-acceptance')
+   await page.waitForFunction(() => window.__grantRequests.length === 2)
    await page.evaluate(()=>{const base={id:'e4-current-art',artCode:'E4-CURRENT',baseCardId:window.__e4.preset.masterId,displayName:'当前授权',cardImageId:window.__e4.preset.masterId,active:true};window.__grantRequests[1].resolve([base]);window.__grantRequests[0].resolve([{...base,id:'e4-stale-art'}])})
-   await page.locator('.catalog-tabs button').first().tap();await page.locator('.deck-card .card-image').first().tap();let selector=page.locator('.mobile-card-detail .alternate-art-selector select');await selector.waitFor();check(await selector.locator('option[value="e4-current-art"]').count()===1,'Latest account grant missing');check(await selector.locator('option[value="e4-stale-art"]').count()===0,'Stale account grant leaked');await page.getByRole('button',{name:'关闭卡牌详情',exact:true}).tap()
-   await page.evaluate(()=>{window.__e4.alternateArtApi.mine=async()=>[]});await switchAccount(page,'e4-second');await page.locator('.catalog-tabs button').first().tap();await page.locator('.deck-card .card-image').first().tap();check(await page.locator('.mobile-card-detail .alternate-art-selector').count()===0,'New account retains old grants');await page.getByRole('button',{name:'关闭卡牌详情',exact:true}).tap();await more(page);await page.getByRole('button',{name:'暂存草稿',exact:true}).tap();const draft=await page.evaluate(()=>JSON.parse(localStorage.getItem('l12:deck-editor-draft:v1:account%3Ae4-second')));check(Object.keys(draft.deck.alternateArtSelections??{}).length===0&&draft.baseDeckId===null,'New account draft contains previous identity/art');return {staleGrantRejected:true,secondAccountIsolated:true}
+   await page.locator('.catalog-tabs button').first().tap();await page.locator('.deck-card').filter({hasText:'E4-CURRENT'}).first().locator('.card-image').tap();await page.locator('.mobile-card-detail .alternate-art-selector .choice-open').tap();const selector=page.locator('.single-card-picker');await selector.waitFor();check(await selector.locator('.single-card-result-card[data-choice-id="e4-current-art"]').count()===1,'Latest account grant missing');check(await selector.locator('.single-card-result-card[data-choice-id="e4-stale-art"]').count()===0,'Stale account grant leaked');await selector.getByRole('button',{name:'关闭',exact:true}).tap();await page.getByRole('button',{name:'关闭卡牌详情',exact:true}).tap()
+   await page.evaluate(()=>{window.__e4.alternateArtApi.mine=async()=>[]});await switchAccount(page,'e4-second');await page.locator('.catalog-tabs button').first().tap();await page.locator('.deck-card .card-image').first().tap();check(await page.locator('.mobile-card-detail .alternate-art-selector').count()===0,'New account retains old grants');await page.getByRole('button',{name:'关闭卡牌详情',exact:true}).tap();await more(page);await page.getByRole('button',{name:'暂存草稿',exact:true}).tap();const draft=await currentDraft(page,'e4-second');check(Object.keys(draft.deck.alternateArtSelections??{}).length===0&&draft.baseDeckId===null,'New account draft contains previous identity/art');return {staleGrantRejected:true,secondAccountIsolated:true}
   });await context.close()
  }
+ if (artOnly) return
  for(const boundary of ['account','document']){
   const {page,context}=await open(390,844),r={name:'deferred-save-'+boundary,tasks:[]};report.accounts.push(r)
   await task(r,'late-save-does-not-rebind-editor',async()=>{
@@ -141,6 +179,16 @@ async function accountRaces(){
 }
 try{
  await server.listen();browser=await chromium.launch({headless:true,channel:'msedge'})
+ if (process.argv.includes('--art-picker')) {
+  await accountRaces(true)
+  for (const [width,height] of [[320,568],[390,844],[768,1024],[1440,900]]) {
+   const {page,context}=await open(width,height,'medium',true)
+   const r={name:'art-'+width,tasks:[]}
+   report.extras.push(r)
+   await task(r,'owned-art-local-draft-preserves-permission',()=>ownedArtDraft(page))
+   await context.close()
+  }
+ } else {
  await navigationSweep()
  if(process.env.L12_E4_NAV_ONLY==='1') {
   if(report.failures.length)throw Error('Navigation sweep failed; see named failing tasks')
@@ -210,7 +258,7 @@ try{
  }
  for(const [width,height] of [[320,568],[390,844],[768,1024],[1920,1080]]){
   const {page,context}=await open(width,height,'medium',true),r={name:'features-'+width+'x'+height,tasks:[]};report.extras.push(r)
-  await task(r,'owned-art-local-draft-preserves-permission',async()=>{await page.locator('.catalog-tabs button').first().tap();const first=page.locator('.deck-card').filter({hasText:'已选择'}).first();await first.locator('.card-image').tap();const selector=await visible(page,'.alternate-art-selector select');check(await selector.locator('option').count()===2,'Owned art selector missing or ungranted options included');await selector.selectOption('e4-owned-art');if(await page.locator('.mobile-card-detail').isVisible())await page.getByRole('button',{name:'关闭卡牌详情',exact:true}).tap();await more(page);await page.getByRole('button',{name:'暂存草稿',exact:true}).tap();const draft=await page.evaluate(()=>JSON.parse(localStorage.getItem('l12:deck-editor-draft:v1:account%3Ae4-acceptance')));check(Object.values(draft.deck.alternateArtSelections).includes('e4-owned-art'),'Owned art missing from draft');if(await page.locator('.secondary-actions.open').isVisible())await page.locator('.more-actions-trigger').tap();return {ownedOptions:1,localDraftOnly:true}})
+  await task(r,'owned-art-local-draft-preserves-permission',()=>ownedArtDraft(page))
   await task(r,'delete-dialog-safe-and-cancellable',async()=>{await more(page);await page.getByRole('button',{name:'删除牌库',exact:true}).tap();const box=await page.locator('.delete-confirm-dialog').boundingBox();check(box.x>=-1&&box.y>=-1&&box.x+box.width<=width+1&&box.y+box.height<=height+1,'Delete dialog out of bounds');const initialFocus=await page.evaluate(()=>document.activeElement?.textContent?.trim());await page.keyboard.press('Tab');check(await page.evaluate(()=>document.querySelector('.delete-confirm-dialog')?.contains(document.activeElement)),'Delete focus escaped');await page.keyboard.press('Shift+Tab');await shot(page,r.name+'-delete');await page.keyboard.press('Escape');check(!await page.locator('.delete-confirm-dialog').isVisible(),'Escape did not cancel delete');check(initialFocus==='取消','Delete confirmation focuses destructive action first');return {cancelOnly:true,box,initialFocus}})
   await task(r,'generated-deck-image-dialog-safe',async()=>{await more(page);await page.getByRole('button',{name:/生成牌库图|生成中/}).tap();await page.locator('.deck-image-dialog').waitFor({timeout:20000});const box=await page.locator('.deck-image-dialog').boundingBox();check(box.x>=-1&&box.y>=-1&&box.x+box.width<=width+1&&box.y+box.height<=height+1,'Generated image dialog out of bounds');check(await page.locator('.deck-image-dialog img').evaluate(n=>n.naturalWidth>0),'Generated image not decoded');await shot(page,r.name+'-image');await page.keyboard.press('Escape');check(!await page.locator('.deck-image-dialog').isVisible(),'Escape did not close image');return {box,downloaded:false}})
   await task(r,'public-guide-and-unified-picker-reachable',async()=>{if(await page.locator('.deck-mobile-nav button').first().isVisible())await page.locator('.deck-mobile-nav button').filter({hasText:'公开内容'}).tap();else await page.locator('.workspace-tabs button').filter({hasText:'公开内容'}).tap();await page.locator('.public-content-editor textarea').first().fill('E4指南编辑');await page.getByRole('button',{name:'添加主宰',exact:true}).tap();const oldMaster=await page.locator('.card-picker-trigger').textContent();await page.locator('.card-picker-trigger').tap();const box=await page.locator('.single-card-picker').boundingBox();check(box.x>=-1&&box.y>=-1&&box.x+box.width<=width+1&&box.y+box.height<=height+1,'Unified card picker out of bounds');await page.waitForFunction(()=>{const image=document.querySelector('.single-card-image img');return image?.naturalWidth>0});const image=await page.locator('.single-card-image img').first().evaluate(n=>({src:n.currentSrc,width:n.naturalWidth,fit:getComputedStyle(n).objectFit}));await shot(page,r.name+'-picker');await page.locator('.single-card-actions button').filter({hasText:'选择'}).nth(1).tap();await pause(40);check(!await page.locator('.single-card-picker').isVisible(),'Picker did not close after selection');check(await page.locator('.card-picker-trigger').textContent()!==oldMaster,'Fixture did not select a different master');check(await page.locator('.card-picker-trigger').evaluate(n=>n===document.activeElement),'Selecting another master loses focus to parent fallback');check(await page.locator('.public-content-editor textarea').first().inputValue()==='E4指南编辑','Picker lost guide input');check(!image.src.includes('card-back-official'),'Public guide picker uses fallback card-back instead of known master image');return {box,image,writeSubmitted:false,selectionRestoresTriggerFocus:true}})
@@ -223,6 +271,7 @@ try{
   })
   await task(r,'empty-deck-draft-not-cloud-valid',async()=>{await more(page);page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'新建牌库',exact:true}).tap();check(await page.getByRole('button',{name:'保存牌库',exact:true}).isDisabled(),'Empty deck can cloud-save');await more(page);check(await page.getByRole('button',{name:'公开牌库',exact:true}).isDisabled(),'Empty deck can publish');await page.getByRole('button',{name:'暂存草稿',exact:true}).tap();const draft=await page.evaluate(()=>JSON.parse(localStorage.getItem('l12:deck-editor-draft:v1:account%3Ae4-acceptance')));check(draft.deck.cardIds.length===0,'Empty local draft did not save');return {localIncompleteDraft:true,cloudBlocked:true}})
   await context.close()
+ }
  }
  }
 }catch(error){report.fatal=error.stack;report.failures.push({fatal:error.message})}

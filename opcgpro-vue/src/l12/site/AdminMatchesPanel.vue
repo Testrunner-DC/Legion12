@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CardChoiceField from '../CardChoiceField.vue'
 import { useAdminReturn } from './adminHistory'
 import AdminDrawer from './AdminDrawer.vue'
 import PagedCollection from './PagedCollection.vue'
@@ -298,11 +299,10 @@ onBeforeUnmount(() => { disposed = true; invalidateArchive() })
       <label>状态<select v-model="filters.status"><option value="">全部状态</option><option value="completed">已结束</option><option value="ongoing">进行中</option><option value="invalid">异常／无效</option></select></label>
       <label>开始日期<input v-model="filters.from" type="date"/></label>
       <label>结束日期<input v-model="filters.to" type="date"/></label>
-      <label>主宰<select v-model="filters.masterId"><option value="">任意主宰</option><option v-for="card in cards.filter(c => c.cardType === 'master')" :key="card.id" :value="card.id">{{ card.nameZh }}</option><option v-if="filters.masterId && !cardById.has(filters.masterId)" :value="filters.masterId">{{ filters.masterId }}</option></select></label>
-      <label>对方主宰<select v-model="filters.opponentMasterId"><option value="">任意主宰</option><option v-for="card in cards.filter(c => c.cardType === 'master')" :key="card.id" :value="card.id">{{ card.nameZh }}</option><option v-if="filters.opponentMasterId && !cardById.has(filters.opponentMasterId)" :value="filters.opponentMasterId">{{ filters.opponentMasterId }}</option></select></label>
+      <CardChoiceField v-model="filters.masterId" label="主宰" placeholder="任意主宰" :cards="cards" master-only/>
+      <CardChoiceField v-model="filters.opponentMasterId" label="对方主宰" placeholder="任意主宰" :cards="cards" master-only/>
       <template v-if="view !== 'sandbox'">
-        <label>卡牌<input v-model.trim="filters.cardId" list="archive-card-options" placeholder="按卡名选择或输入编号" @keyup.enter="loadMatches(true)"/></label>
-        <datalist id="archive-card-options"><option v-for="card in cards" :key="card.id" :value="card.id">{{ card.nameZh }}</option></datalist>
+        <CardChoiceField v-model="filters.cardId" label="卡牌" placeholder="全部卡牌" :cards="cards" allow-archive-id/>
         <label>卡牌行为<select v-model="filters.factKind"><option value="">携带</option><option v-for="kind in ['draw','play','activate','resolve','negate','fizzle']" :key="kind" :value="kind">{{ factLabel(kind) }}</option></select></label>
       </template>
       <button class="query" :disabled="loading || (view === 'player' && !selectedAccountId)" @click="loadMatches(true)">查询</button>

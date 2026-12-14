@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CardChoiceField from '../CardChoiceField.vue'
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
 import AdminEnvironmentOverview from './AdminEnvironmentOverview.vue'
 import AdminDrawer from './AdminDrawer.vue'
@@ -241,7 +242,7 @@ onMounted(async () => {
       :scope="appliedScope.masterId ? report.cards?.summary?.versionScope : report.versionScope"
       :mode="appliedScope.effectVersion" :subject="appliedScope.masterId ? masterName(appliedScope.masterId) : '全部主宰'"
       @select="effectVersion = $event; load()" />
-    <div class="master-tools scope-tools"><label>对方主宰<select v-model="opponentMasterId" aria-label="对方主宰" @change="load()"><option value="">全部主宰</option><option v-for="card in cards.filter(item => item.cardType === 'master')" :key="card.id" :value="card.id">{{ card.nameZh }}</option></select></label><label>先后手<select v-model="initiative" aria-label="先后手" @change="load()"><option value="">全部</option><option value="first">先手</option><option value="second">后手</option></select></label></div>
+    <div class="master-tools scope-tools"><CardChoiceField v-model="opponentMasterId" label="对方主宰" hint="对方主宰" placeholder="全部主宰" :cards="cards" master-only @change="load()"/><label>先后手<select v-model="initiative" aria-label="先后手" @change="load()"><option value="">全部</option><option value="first">先手</option><option value="second">后手</option></select></label></div>
     <p v-if="errorText" role="alert">{{ errorText }}</p>
     <StatisticsScope v-if="report && appliedScope" :summary="masterScopeSummary" :sample="masterScopeSample" :items="masterScopeItems"/>
     <AnalyticsOutcomes v-if="report || excludeOutcomes"
@@ -285,10 +286,8 @@ onMounted(async () => {
     </template>
     <template v-else>
       <div class="master-tools">
-        <label>观察主宰<select aria-label="天灾观察主宰" :value="selectedMasterId" @change="chooseMaster(($event.target as HTMLSelectElement).value, false)">
-          <option value="">全环境覆盖</option>
-          <option v-for="card in cards.filter(item => item.cardType === 'master')" :key="card.id" :value="card.id">{{ card.nameZh }}</option>
-        </select></label>
+        <CardChoiceField label="观察主宰" hint="天灾观察主宰" placeholder="全环境覆盖" :cards="cards" master-only
+          :model-value="selectedMasterId" @update:model-value="chooseMaster($event, false)"/>
       </div>
       <AdminDisasterObservation v-if="report && appliedScope" :data="report.disasters" :cards="cards" :master-id="appliedScope.masterId" :minimum="minimum" />
       <MasterDisasterStrategyPanel v-if="selected && appliedScope" :scope="{ from: appliedScope.from, to: appliedScope.to, masterId: appliedScope.masterId, seasonId: appliedScope.seasonId, effectVersion: appliedScope.effectVersion, excludeOutcomes: appliedScope.excludeOutcomes }" :cards="cards" :initial-opponent="appliedScope.opponentMasterId" :initial-initiative="appliedScope.initiative" />

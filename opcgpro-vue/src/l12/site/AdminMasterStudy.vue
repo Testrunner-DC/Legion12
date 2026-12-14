@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CardChoiceField from '../CardChoiceField.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { adminApi, type AdminMasterAnalyticsReport } from '../platform'
 import type { DeckCard } from '../decks'
@@ -29,14 +30,8 @@ const detail = ref<Deck>()
 const label = ref('')
 const marked = ref(new Map<string, string>())
 const candidates = ref(['', ''])
-const filter = ref('')
 const cardsById = computed(() => new Map(props.cards.map(c => [c.id, c])))
 const name = (id: string) => cardsById.value.get(id)?.nameZh || id
-const choices = computed(() => {
-  const q = filter.value.toLowerCase().trim()
-  return props.cards.filter(c => candidates.value.includes(c.id) ||
-    !q || [c.id, c.number, c.nameZh].some(value => value?.toLowerCase().includes(q)))
-})
 const groups = computed(() => {
   const result = new Map<string, { variants: number; samples: number; wins: number }>()
   for (const deck of data.value?.variants || []) {
@@ -120,13 +115,8 @@ function switchView(key: keyof typeof views) {
     </div>
     <template v-if="view">
       <div v-if="view === 'pairs'" class="study-bar">
-        <label>查找候选卡<input v-model="filter" placeholder="卡名或编号" /></label>
-        <label v-for="i in [0, 1]" :key="i">卡牌 {{ i ? 'B' : 'A' }}
-          <select v-model="candidates[i]" :disabled="loading">
-            <option value="">请选择</option>
-            <option v-for="card in choices" :key="card.id" :value="card.id" :disabled="candidates[1-i] === card.id">{{ card.nameZh }} · {{ card.number || card.id }}</option>
-          </select>
-        </label>
+        <CardChoiceField v-for="i in [0, 1]" :key="i" v-model="candidates[i]" :label="i ? '卡牌 B' : '卡牌 A'"
+          :cards="cards" :exclude-id="candidates[1-i]" :disabled="loading" placeholder="请选择"/>
         <button :disabled="loading || !candidates[0] || !candidates[1] || candidates[0] === candidates[1]" @click="load(1, true)">比较携带组合</button>
       </div>
       <div v-if="error" role="alert">{{ error }} <button v-if="view !== 'pairs'" @click="load()">重试</button></div>

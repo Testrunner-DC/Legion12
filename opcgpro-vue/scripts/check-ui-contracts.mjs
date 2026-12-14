@@ -1,3 +1,4 @@
+import './check-single-card-fields.mjs'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { publicMasterSortingVerified } from './check-statistics-credibility.mjs'

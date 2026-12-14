@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## CLIENT-20261215-PICKER｜单卡、实例及异画仍有下拉选择（本地专项通过，未部署）
+
+- 状态：PICKER-1214，界面与查询边界 B 级。没有玩家原始 matchId，不作线上或对局引擎结论。
+- 现象：全站 11 个使用页面有 20 处原生下拉或输入候选。长列表辨认困难，同名实例缺少位置。公开目录过滤为零时会误报整个目录为空。
+- 根因：各页面各自枚举卡牌，未统一复用选卡弹层。目录空状态在当前条数为零的分支内又以当前条数判断目录是否有数据。
+- 同型扫描：check-single-card-fields.mjs 遍历模板元素及脚本建控件路径。以 8dd786b0 为反例复现 19 个 select 与 1 个 datalist。账号候选和属性枚举作负对照。
+- 改动：CardChoiceField 管理触发、清除和受限来源，复用 SingleCardPicker。AdminDisasterObservation 在权限变化时丢弃旧弹层。GmPanel 按实例再校验。DeckLibraryPage 取已有未筛选摘要判空。L12DeckEditor 只传同卡的已授权版本。没有修改服务端、数据模型或账号授权。
+- 回归：test-single-card-fields.mjs 覆盖互斥、延迟提交、隐藏项、权限收回、过期实例、目录计数与嵌套焦点。test-disaster-analytics-consumers.mjs、verify-alternate-art-rule-explanation.mjs、verify-public-deck-library-flow.mjs、verify-deck-editor-portrait.mjs --art-picker 覆盖请求隔离、规则、三种尺寸的列表返回及四种尺寸的异画草稿。
+- 验证：前端 npm run build 通过。界面专项使用本地浏览器和合成响应，未调用线上写接口。未获授权的卡、失效实例和取消操作均不得转为提交。未覆盖真实裁判服务端、实机或测试服。旧版编辑器综合套件尚有失败，详见台账。
+- 回滚：只反向本批前端与检查文件，不动其他归档、并行任务或数据库。
+
 ## 2026-12-14 PERF-13、STORE-01D、PERF-31 全站性能评估
 
 - 范围与证据　本次为工程评估，没有玩家原始 matchId。B 级调用链见 L12PlatformStore.cs 646–720、2366–2380，L12PlatformStore.TransactionalStorage.cs 337–461，L12RoomManager.RankedPersistence.cs 507–579，MatchRecorder.RankedPersistence.cs 329–381，L12PlatformStore.CommittedPresenceReads.cs 121–166 和 DeckCover.vue 29–38。

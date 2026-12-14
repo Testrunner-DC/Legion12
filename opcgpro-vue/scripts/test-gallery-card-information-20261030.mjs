@@ -52,7 +52,7 @@ const platformState = Vue.reactive({ account: { id: 'admin' } })
 const risk = evaluate(fs.readFileSync(path.join(project,'src/l12/site/useAdminRiskAction.ts'),'utf8'),{vue:Vue,'@/l12/platform':{apiBase:()=> 'https://admin.invalid',authState:{verified:true},platformState}})
 const imports={vue:Vue,'@/l12/platform':{adminApi,hasPermission:()=>true,platformState},
   '@/l12/decks':{loadDeckCatalog:async()=>[]},'@/l12/factionPresentation':{isOfficialFaction:value=>value === 'tianting',normalizeFactionKey:value=>value},'./useAdminRiskAction':risk,'@/l12/deploymentBase':{sharedGalleryAdminPath:'',usesSharedGallery:false},'./alternateArtRuleExplanation':{alternateArtRuleExplanation:()=>''}}
-for(const name of ['./MediaUploadField.vue','./SiteMediaPicker.vue','@/l12/SingleCardPicker.vue','@/l12/CardImage.vue','@/l12/CatalogCardDetails.vue','./AdminDrawer.vue','./AdminRiskActionDialog.vue','./AdminAccountPicker.vue'])imports[name]=stubs
+for(const name of ['../CardChoiceField.vue','./MediaUploadField.vue','./SiteMediaPicker.vue','@/l12/SingleCardPicker.vue','@/l12/CardImage.vue','@/l12/CatalogCardDetails.vue','./AdminDrawer.vue','./AdminRiskActionDialog.vue','./AdminAccountPicker.vue'])imports[name]=stubs
 const listeners=new Map(),window={addEventListener:(name,fn)=>listeners.set(name,fn),removeEventListener:name=>listeners.delete(name)}
 const component=compile('site/AdminAlternateArtsPanel.vue',imports,{window})
 const root=makeNode('root'),app=renderer.createApp({render:()=>Vue.h(component)})

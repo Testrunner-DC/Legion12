@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CardChoiceField from '../CardChoiceField.vue'
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
 import { computed, ref, watch } from 'vue'
 import type { DeckCard } from '@/l12/decks'
@@ -43,7 +44,7 @@ async function read() { if (opponent.value) await load() }
   <section class="disaster-strategy" aria-label="主宰天灾对阵策略">
     <header><div><h3>天灾禁选 · 对阵策略</h3><p>我方 {{ name(scope.masterId) }}：面对谁，先手或后手，如何准备？历史观察不是必胜推荐。</p></div><button :disabled="pending || !opponent" @click="read">{{ pending ? '读取中…' : report ? '刷新策略观察' : '分析此对阵' }}</button></header>
     <div class="strategy-controls">
-      <label>面对的主宰<select v-model="opponent" aria-label="策略对方主宰" @change="read"><option value="">请选择对方主宰</option><option v-for="card in masters" :key="card.id" :value="card.id">{{ card.nameZh }}</option></select></label>
+      <CardChoiceField v-model="opponent" label="面对的主宰" hint="策略对方主宰" placeholder="请选择对方主宰" :cards="masters" @change="read()"/>
       <label>我方先后手<select v-model="initiative" aria-label="策略我方先后手" @change="read"><option value="first">先手</option><option value="second">后手</option></select></label>
     </div>
     <p v-if="!opponent" class="strategy-empty">先选择面对的主宰。未指定对阵时，不用全体天灾排行冒充针对策略。</p>

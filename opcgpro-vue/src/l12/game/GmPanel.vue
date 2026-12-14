@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CardChoiceField from '../CardChoiceField.vue'
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
 import BattleDockPortal from './BattleDockPortal.vue'
 import BattleOverlayPortal from './BattleOverlayPortal.vue'
@@ -57,6 +58,28 @@ const fieldLegions = computed(() => target.value?.field.flat()
 const defendingLegions = computed(() => props.game.players[1 - targetPlayer.value]?.field.flat()
   .filter((card): card is Card => card !== null && card.cardType === 'legion' && !card.hidden) || [])
 
+function instanceChoices(cards: Card[], playerIndex: number): SingleCardPickerItem[] {
+  const player = props.game.players[playerIndex]
+  return cards.filter(c => !c.hidden && c.instanceId).map(c => {
+    const row = player.field.findIndex(line => line.some(item => item?.instanceId === c.instanceId))
+    const slot = row < 0 ? -1 : player.field[row].findIndex(item => item?.instanceId === c.instanceId)
+    const position = row < 0 ? '遗物' : (row === 0 ? '前排' : '后排') + ['左格', '中格', '右格'][slot]
+    return {
+      id: c.instanceId, cardId: c.cardId, number: c.cardId, name: c.name, nameZh: c.name,
+      cardImageId: c.cardId, imageUrl: c.imageUrl, cardType: c.cardType, faction: c.faction,
+      cost: c.cost, subtitle: [position, c.cardType === 'legion' ? '兵力 ' + c.troops : '', c.instanceId].filter(Boolean).join(' · '),
+    }
+  })
+}
+const fieldChoices = computed(() => instanceChoices(publicCards.value, targetPlayer.value))
+const attackChoices = computed(() => instanceChoices(fieldLegions.value, targetPlayer.value))
+const defenseChoices = computed(() => instanceChoices(defendingLegions.value, 1 - targetPlayer.value))
+const hasTarget = computed(() => fieldChoices.value.some(c => c.id === selectedInstanceId.value))
+const hasAttacker = computed(() => attackChoices.value.some(c => c.id === attackerInstanceId.value))
+// An expired target must never silently redirect an attack to the opposing master.
+const hasDefender = computed(() => !attackTargetInstanceId.value || defenseChoices.value.some(c => c.id === attackTargetInstanceId.value))
+const refereeBlocked = computed(() => props.refereeMode && (!l12State.rankedClock?.paused || !props.refereeReason.trim() || l12State.pendingAction))
+
 watch(targetPlayer, () => {
   selectedInstanceId.value = ''
   selectedHandInstanceId.value = ''
@@ -67,6 +90,13 @@ watch(targetPlayer, () => {
 watch(() => props.game.disasterValue, value => { disaster.value = value })
 
 function run(type: string, extra: Record<string, unknown> = {}) {
+  if (refereeBlocked.value) return
+  if (type === 'setTroops' || type === 'startAttack') {
+    if (!hasAttacker.value || extra.cardInstanceId !== attackerInstanceId.value) return
+    if (type === 'startAttack' && (!hasDefender.value || extra.targetInstanceId !== (attackTargetInstanceId.value || null))) return
+  } else if (['setCardState', 'returnCardToHand', 'resetCardEffects', 'destroyCard'].includes(type)) {
+    if (!hasTarget.value || extra.cardInstanceId !== selectedInstanceId.value) return
+  }
   const command = { type, targetPlayer: targetPlayer.value, ...extra }
   // A sandbox action is dispatched by the engine command switch, which only knows player
   // commands (playCard/attack/...).  GM commands such as addCard/placeCard live in the GM
@@ -176,7 +206,7 @@ onBeforeUnmount(() => { stopRecordExport(); window.removeEventListener('keydown'
     <header><div><small>{{ refereeMode ? '裁判干预' : 'TEST AUTHORITY' }}</small><b>{{ refereeMode ? '赛事 GM 面板' : 'GM 调试面板' }}</b></div><button aria-label="收起 GM 面板" @click="open = false">×</button></header>
     <p class="security">{{ refereeMode ? '调整前须暂停本桌，填写理由；操作留存于对局记录。' : '仅本次单人沙盒有效 · 所有操作由服务端校验并记录' }}</p>
     <slot name="referee-controls" />
-    <fieldset class="gm-commands" :disabled="refereeMode && (!l12State.rankedClock?.paused || !refereeReason.trim() || l12State.pendingAction)">
+    <fieldset class="gm-commands" :disabled="refereeBlocked">
 
     <div class="target-tabs"><button :class="{ active: targetMode === 'self' }" @click="targetMode = 'self'">{{ refereeMode ? '玩家 A' : '我方' }}</button><button :class="{ active: targetMode === 'opponent' }" @click="targetMode = 'opponent'">{{ refereeMode ? '玩家 B' : '对方' }}</button></div>
     <section v-if="refereeMode || sandboxMode"><h3>军团放置格位</h3><div class="two"><select v-model.number="placementRow" aria-label="放置排"><option :value="0">前排</option><option :value="1">后排</option></select><select v-model.number="placementSlot" aria-label="放置列"><option :value="0">左格</option><option :value="1">中格</option><option :value="2">右格</option></select></div></section>
@@ -189,9 +219,9 @@ onBeforeUnmount(() => { stopRecordExport(); window.removeEventListener('keydown'
 
     <section><h3>{{ targetMode === 'self' ? '我方' : '对方' }}手牌</h3><div v-horizontal-scroll-arrows="'管理手牌'" class="gm-hand"><button v-for="card in targetHand" :key="card.instanceId" :class="{ active: selectedHandInstanceId === card.instanceId }" @click="selectedHandInstanceId = card.instanceId"><CardImage :card-id="card.cardId" :legacy-url="card.imageUrl" :alt="card.name" intent="thumb"/><span>{{ card.name }}</span></button><p v-if="!targetHand.length">该方没有手牌</p></div><select v-model="handDestination"><option value="graveyard">置入墓地</option><option value="library-top">置于牌库顶部</option><option value="library-bottom">置于牌库底部</option><option value="removed">移出游戏</option></select><button :disabled="!selectedHandCard" @click="moveHandCard">移动所选手牌</button><button class="primary" :disabled="!selectedHandCard" @click="playHandCard">无视费用打出所选手牌</button><button :disabled="!selectedHandCard" @click="enginePlayHandCard">按引擎规则出牌</button></section>
 
-    <section><h3>场上卡牌</h3><select v-model="selectedInstanceId"><option value="">选择目标卡牌</option><option v-for="card in publicCards" :key="card.instanceId" :value="card.instanceId">{{ card.name }} · {{ card.instanceId }}</option></select><div class="two"><button :disabled="!selectedInstanceId" @click="run('setCardState', { cardInstanceId: selectedInstanceId, destination: 'ready' })">活跃</button><button :disabled="!selectedInstanceId" @click="run('setCardState', { cardInstanceId: selectedInstanceId, destination: 'rested' })">休整</button><button :disabled="!selectedInstanceId" @click="run('returnCardToHand', { cardInstanceId: selectedInstanceId })">返回手牌</button><button :disabled="!selectedInstanceId" @click="run('resetCardEffects', { cardInstanceId: selectedInstanceId })">重置效果</button><button class="danger" :disabled="!selectedInstanceId" @click="run('destroyCard', { cardInstanceId: selectedInstanceId })">击杀/弃置</button></div><div class="two"><button @click="run('readyAll')">全场活跃</button><button @click="run('restAll')">全场休整</button></div><button class="danger wide" @click="run('destroyAll')">击杀该方全部军团</button></section>
+    <section><h3>场上卡牌</h3><CardChoiceField v-model="selectedInstanceId" label="场上目标" placeholder="选择目标卡牌" :items="fieldChoices" :key="'target-' + targetPlayer" :disabled="refereeBlocked"/><div class="two"><button :disabled="!hasTarget" @click="run('setCardState', { cardInstanceId: selectedInstanceId, destination: 'ready' })">活跃</button><button :disabled="!hasTarget" @click="run('setCardState', { cardInstanceId: selectedInstanceId, destination: 'rested' })">休整</button><button :disabled="!hasTarget" @click="run('returnCardToHand', { cardInstanceId: selectedInstanceId })">返回手牌</button><button :disabled="!hasTarget" @click="run('resetCardEffects', { cardInstanceId: selectedInstanceId })">重置效果</button><button class="danger" :disabled="!hasTarget" @click="run('destroyCard', { cardInstanceId: selectedInstanceId })">击杀/弃置</button></div><div class="two"><button @click="run('readyAll')">全场活跃</button><button @click="run('restAll')">全场休整</button></div><button class="danger wide" @click="run('destroyAll')">击杀该方全部军团</button></section>
 
-    <section><h3>兵力与测试进攻</h3><select v-model="attackerInstanceId"><option value="">选择该方军团</option><option v-for="card in fieldLegions" :key="card.instanceId" :value="card.instanceId">{{ card.name }} · 当前 {{ card.troops }}</option></select><div class="number-row"><input v-model.number="troops" type="number" min="0" max="99999" step="1000"/><button :disabled="!attackerInstanceId" @click="run('setTroops', { cardInstanceId: attackerInstanceId, value: troops })">设置当前兵力</button></div><select v-model="attackTargetInstanceId"><option value="">对方主宰</option><option v-for="card in defendingLegions" :key="card.instanceId" :value="card.instanceId">{{ card.name }} · 当前 {{ card.troops }}</option></select><button class="primary wide" :disabled="!attackerInstanceId" @click="run('startAttack', { cardInstanceId: attackerInstanceId, targetInstanceId: attackTargetInstanceId || null })">发起规则内测试进攻</button></section>
+    <section><h3>兵力与测试进攻</h3><CardChoiceField v-model="attackerInstanceId" label="进攻军团" placeholder="选择该方军团" :items="attackChoices" :key="'attacker-' + targetPlayer" :disabled="refereeBlocked"/><div class="number-row"><input v-model.number="troops" type="number" min="0" max="99999" step="1000"/><button :disabled="!hasAttacker" @click="run('setTroops', { cardInstanceId: attackerInstanceId, value: troops })">设置当前兵力</button></div><CardChoiceField v-model="attackTargetInstanceId" label="进攻目标" placeholder="对方主宰" :items="defenseChoices" :key="'defender-' + targetPlayer" :disabled="refereeBlocked" clear-label="对方主宰"/><button class="primary wide" :disabled="!hasAttacker || !hasDefender" @click="run('startAttack', { cardInstanceId: attackerInstanceId, targetInstanceId: attackTargetInstanceId || null })">发起规则内测试进攻</button></section>
 
     <section><h3>士气、抽牌与牌库</h3><div class="number-row"><input v-model.number="count" type="number" min="1" max="20"/><button @click="run('addMorale', { value: count })">追加活跃士气</button></div><div class="two"><button @click="run('readyMorale')">全部士气活跃</button><button @click="run('restMorale')">全部士气休整</button><button @click="run('draw', { value: count })">抽取 {{ count }} 张</button><button @click="run('mill', { value: count })">弃置牌库顶 {{ count }} 张</button></div><button class="wide" @click="run('shuffleLibrary')">洗切牌库</button></section>
 
