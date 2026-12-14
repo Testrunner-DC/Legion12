@@ -1,5 +1,9 @@
 # Legion12 Bug 修复记录
 
+## 2026-12-14 TESTRUN-ONLINE-1214 发布路径补登
+
+- 现象与根因：从 a958e03f 到 194caaea 的首次完整发布检查发现好友日志漏列 platform.ts、L12PlatformStore.CommittedPresenceReads.cs 与 L12RoomManager.cs。无原局。核对整个发布区间的玩家目录，补充原条目路径，保持文案及应用源码不变。以 release-ledger.mjs release 的全区间覆盖和源码一致性为门槛。撤回记录会使发布检查再次拒绝。
+
 ## PLATFORM-20261214-ONLINE｜撤下全服个人在线明细，保留在线人数和好友入口
 
 - 状态：本地专项通过，未部署

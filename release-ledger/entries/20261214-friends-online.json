@@ -12,7 +12,10 @@
         "opcgpro-vue/src/l12/site/SiteShell.vue",
         "opcgpro-vue/src/l12/site/FriendsPage.vue",
         "服务端WebSocket/TwelveLegions/L12WebSocketServer.ResourceSync.cs",
-        "服务端WebSocket/TwelveLegions/L12WebSocketServer.cs"
+        "服务端WebSocket/TwelveLegions/L12WebSocketServer.cs",
+        "opcgpro-vue/src/l12/platform.ts",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.CommittedPresenceReads.cs",
+        "服务端WebSocket/TwelveLegions/L12RoomManager.cs"
       ]
     }
   ]
