@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import DeckCover from './DeckCover.vue'
 import { deckCountSummary, loadPrivateDeckSummaryPage, validateDeck, type DeckCard, type L12DeckPickerScope,
   type PrivateDeckSummary, type PrivateDeckSummaryPage, type SavedL12Deck } from './decks'
@@ -36,26 +36,42 @@ const props = withDefaults(defineProps<{
   actionError: '',
 })
 
-// Escape cancels the picker exactly like its own cancel control (local handling:
-// the selector is mounted in DOM-less contract harnesses as well).
-function onDialogKeydown(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || event.defaultPrevented) return
-  event.preventDefault()
-  emit('cancel')
-}
+const dialog = ref<HTMLElement | null>(null)
 let dialogOpener: HTMLElement | null = null
-onMounted(() => {
-  if (typeof document === 'undefined') return
-  dialogOpener = (typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null)
-  document.addEventListener('keydown', onDialogKeydown)
-})
-onBeforeUnmount(() => {
+
+function onDialogKeydown(event: KeyboardEvent) {
+  const root = dialog.value
+  if (!props.open || !root || event.defaultPrevented || event.isComposing) return
+  if (event.target instanceof Element && event.target !== document.body && !root.contains(event.target)) return
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    cancel()
+    return
+  }
+  if (event.key !== 'Tab') return
+  const controls = root.querySelectorAll<HTMLElement>('button:enabled,input:enabled,select:enabled')
+  const first = controls[0]
+  const last = controls[controls.length - 1]
+  if (!first || !last) return
+  if (!root.contains(document.activeElement) || document.activeElement === (event.shiftKey ? first : last)) {
+    event.preventDefault()
+    const target = event.shiftKey ? last : first
+    target.focus()
+  }
+}
+
+function releaseDialogFocus() {
   if (typeof document === 'undefined') return
   document.removeEventListener('keydown', onDialogKeydown)
   const opener = dialogOpener
   dialogOpener = null
-  if (opener?.isConnected && opener.getClientRects().length) opener.focus()
-})
+  if (!opener) return
+  nextTick(() => {
+    if (!dialog.value && opener.isConnected && opener.getClientRects().length
+      && !opener.matches(':disabled') && !opener.closest('[inert]')) opener.focus({ preventScroll: true })
+  })
+}
 
 const emit = defineEmits<{
   cancel: []
@@ -135,6 +151,24 @@ onBeforeUnmount(() => {
   requestEpoch++
 })
 
+// The host keeps the selector mounted between opens. Capture the trigger when
+// the dialog opens, once all current-deck props for this mode are available.
+watch(() => props.open, open => {
+  if (!open) return releaseDialogFocus()
+  resetDraftSelection()
+  if (typeof document === 'undefined' || typeof HTMLElement === 'undefined') return
+  dialogOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  document.addEventListener('keydown', onDialogKeydown)
+  nextTick(() => dialog.value?.querySelector('button')?.focus({ preventScroll: true }))
+}, { immediate: true })
+onBeforeUnmount(releaseDialogFocus)
+
+watch([directoryError, () => props.actionError], ([directory, action]) => {
+  if ((directory || action) && typeof HTMLElement !== 'undefined') {
+    dialog.value?.querySelector('.directory-error')?.scrollIntoView({ block: 'nearest' })
+  }
+}, { flush: 'post' })
+
 const modeLabel = computed(() => ({
   ranked: '排位匹配',
   casual: '休闲匹配',
@@ -179,6 +213,12 @@ function rowStatus(deck: DeckSelectionCandidate, error: string) {
     : '当前赛季不可用'
 }
 
+function isCurrent(deck: DeckSelectionCandidate) {
+  return 'counts' in deck
+    ? deck.id === props.currentDeckId && deck.revision === props.currentDeckRevision
+    : deck.name === props.currentDeckName
+}
+
 function choose(deck: DeckSelectionCandidate) {
   if (props.disabled || props.confirming) return
   draftName.value = deck.name
@@ -208,10 +248,9 @@ function confirm() {
   <Teleport :to="props.teleportTarget || landscapeTeleportTarget()">
     <div v-if="open" class="saved-deck-selector-mask" data-ui-contract="l12-saved-deck-selector"
       @click.self="cancel">
-      <section class="saved-deck-selector" role="dialog" aria-modal="true" :aria-label="`${modeLabel}更换牌库`">
+      <section ref="dialog" class="saved-deck-selector" role="dialog" aria-modal="true" :aria-label="`${modeLabel}更换牌库`">
         <header>
-          <div><small>SAVED DECKS · {{ modeLabel }}</small><h2>更换牌库</h2>
-            <p>这里只选择已保存牌库；确认前不会改变当前模式。</p></div>
+          <div><small>SAVED DECKS · {{ modeLabel }}</small><h2>更换牌库</h2></div>
           <button type="button" aria-label="取消更换牌库" @click="cancel">×</button>
         </header>
 
@@ -227,26 +266,30 @@ function confirm() {
           <label><span>排序</span><select v-model="sort" :disabled="directoryLoading" @change="loadDirectoryPage(1)"><option value="latest">最近更新</option><option value="name">名称</option></select></label>
           <button type="submit" :disabled="directoryLoading">搜索</button>
         </form>
-        <p v-if="directoryError" class="directory-error">{{ directoryError }} <button type="button" :disabled="directoryLoading" @click="loadDirectoryPage(directoryPage?.page || 1)">重新读取</button></p>
-        <p v-if="actionError" class="directory-error">{{ actionError }} <button v-if="authenticated" type="button" :disabled="directoryLoading" @click="loadDirectoryPage(directoryPage?.page || 1)">刷新当前页</button></p>
-        <p v-if="selectedOutsidePage" class="selection-outside-page">当前牌库不在本页；取消不会更换已选牌库。</p>
+        <p v-if="directoryError" role="alert" class="directory-error">{{ directoryError }} <button type="button" :disabled="directoryLoading" @click="loadDirectoryPage(directoryPage?.page || 1)">重新读取</button></p>
+        <p v-if="actionError" role="alert" class="directory-error">{{ actionError }} <button v-if="authenticated" type="button" :disabled="directoryLoading" @click="loadDirectoryPage(directoryPage?.page || 1)">刷新当前页</button></p>
+        <p v-if="selectedOutsidePage && !directoryLoading && !directoryError" class="selection-outside-page">已选牌库不在本页。取消不会更换当前牌库。</p>
         <div v-if="directoryLoading && !rows.length" class="selector-empty"><b>正在读取牌库…</b></div>
         <div v-else-if="!rows.length && !directoryError" class="selector-empty">
           <b>没有已保存牌库</b><span>请先在牌库页建立并保存牌库，再返回此大厅选择。</span>
         </div>
         <p v-if="noUsableGuestDeck" class="no-usable-deck">当前模式没有可用牌库，请调整构筑后重试。</p>
-        <div v-else class="selector-list">
+        <div v-if="rows.length" class="selector-list">
           <button v-for="row in rows" :key="'counts' in row.deck ? `${row.deck.id}:${row.deck.revision}` : row.deck.name" type="button"
-            :class="{ selected: 'counts' in row.deck ? draftId === row.deck.id && draftRevision === row.deck.revision : draftName === row.deck.name, invalid: !!row.error }"
-            :disabled="!!row.error || disabled || confirming" :aria-pressed="'counts' in row.deck ? draftId === row.deck.id && draftRevision === row.deck.revision : draftName === row.deck.name"
+            :class="{ selected: selected?.deck === row.deck, invalid: !!row.error }"
+            :disabled="!!row.error || disabled || confirming" :aria-pressed="selected?.deck === row.deck"
+            :aria-current="isCurrent(row.deck) ? 'true' : undefined" :title="row.deck.name"
             @click="choose(row.deck)">
             <DeckCover variant="compact" :name="row.deck.name" :master-id="row.deck.masterId"
               :master-name="byId.get(row.deck.masterId)?.nameZh" :catalog="catalog"
               :cover-card-ids="'counts' in row.deck ? row.deck.coverCardIds : row.deck.representativeCardIds"
               :source-card-ids="'counts' in row.deck ? undefined : row.deck.cardIds"
-              :context="'counts' in row.deck ? '云端牌库' : '本地牌库'" :meta="rowMeta(row.deck)"
-              :selected="'counts' in row.deck ? draftId === row.deck.id && draftRevision === row.deck.revision : draftName === row.deck.name"/>
-            <span class="legality" :class="{ valid: !row.error && (!('counts' in row.deck) || !usesSeasonRestrictions || row.deck.legal) }">{{ rowStatus(row.deck, row.error) }}</span>
+              :meta="rowMeta(row.deck)" :selected="selected?.deck === row.deck"/>
+            <span class="row-status">
+              <strong v-if="selected?.deck === row.deck" class="selection-label"><span aria-hidden="true">✓</span> 已选</strong>
+              <span v-if="isCurrent(row.deck)" class="current-label">当前使用</span>
+              <span class="legality" :class="{ valid: !row.error && (!('counts' in row.deck) || !usesSeasonRestrictions || row.deck.legal) }">{{ rowStatus(row.deck, row.error) }}</span>
+            </span>
           </button>
         </div>
 
@@ -257,7 +300,7 @@ function confirm() {
         </nav>
         </div>
         <footer>
-          <span>{{ authenticated ? '选择要使用的牌库' : `${rows.length} 副本地牌库` }}</span>
+          <span role="status">{{ selected && !isCurrent(selected.deck) ? '已选 ' + selected.deck.name : authenticated ? '选择要使用的牌库' : `${rows.length} 副本地牌库` }}</span>
           <button type="button" @click="cancel">取消</button>
           <button class="confirm" type="button" :disabled="disabled || loading || confirming || !selected || !!selected.error" @click="confirm">{{ confirming ? '正在校验…' : '确认使用' }}</button>
         </footer>
@@ -267,14 +310,121 @@ function confirm() {
 </template>
 
 <style scoped>
-.saved-deck-selector>.selector-content{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}.selector-content>.selector-list{overflow:visible}.saved-deck-selector>header,.saved-deck-selector>footer{flex:none}
-.saved-deck-selector-mask{position:fixed;z-index:120;inset:0;display:grid;place-items:center;padding:20px;background:rgba(1,4,6,.82);backdrop-filter:blur(8px)}
-.saved-deck-selector{display:flex;width:min(760px,96vw);max-height:min(760px,92vh);flex-direction:column;overflow:hidden;border:1px solid #596770;background:#101821;box-shadow:0 30px 90px #000b;color:#f1eee5;font-family:'Microsoft YaHei','微软雅黑',sans-serif}
-.saved-deck-selector>header{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;padding:22px;border-bottom:1px solid #354149}.saved-deck-selector small{color:#55c6cd;font:900 14px monospace;letter-spacing:.18em}.saved-deck-selector h2{margin:5px 0 4px;font-size:24px}.saved-deck-selector header p{margin:0;color:#829097;font-size:14px}.saved-deck-selector header>button{width:34px;height:34px;border:1px solid #4c5a63;background:#0a1117;color:#fff;font-size:20px}
-.selector-filters{display:grid;grid-template-columns:minmax(180px,1.6fr) repeat(3,minmax(120px,1fr)) auto;gap:8px;padding:14px 18px;border-bottom:1px solid #354149;background:#0b131a}.selector-filters label{display:grid;gap:5px;min-width:0}.selector-filters span{color:#91a0a8;font-size:12px;font-weight:800}.selector-filters input,.selector-filters select{box-sizing:border-box;width:100%;min-height:40px;padding:8px 10px;border:1px solid #46545c;background:#070c10;color:#fff;outline:none}.selector-filters input:focus,.selector-filters select:focus{border-color:#53c4cb}.selector-filters>button,.directory-error button,.selector-pages button{padding:9px 12px;border:1px solid #52606a;background:#121b23;color:#fff;font-weight:900}.selector-filters>button{align-self:end;min-height:40px}.selector-filters button:disabled,.selector-pages button:disabled{opacity:.4}.directory-error,.selection-outside-page{margin:12px 18px 0;padding:10px;border-left:3px solid #b53a47;background:#241118;color:#efb0b6;font-size:14px;line-height:1.55}.selection-outside-page{border-left-color:#c9a958;background:#211c10;color:#e8d28e}
-.selector-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:22px 18px 18px;overflow:auto}.selector-list>button{display:grid;min-width:0;padding:0;overflow:visible;border:1px solid #39464f;border-radius:0;background:#0a1117;color:#fff;text-align:left;transition:transform .3s cubic-bezier(.4,0,.2,1)}.selector-list>button.selected{border-color:#e1c36f}.selector-list>button.invalid{opacity:.56;cursor:not-allowed}.legality{display:block;min-height:30px;padding:8px 12px;border-top:1px solid #303b42;color:#e79ca3;font-size:14px;line-height:1.45}.legality.valid{color:#7ed4ad}.selector-empty{display:grid;min-height:260px;place-items:center;align-content:center;gap:8px;padding:30px;color:#7e8b92;text-align:center}.selector-empty b{color:#d9dde0}.selector-empty span{font-size:14px}.no-usable-deck{margin:0 18px 14px;padding:10px;border-left:3px solid #b53a47;background:#241118;color:#efb0b6;font-size:14px}.saved-deck-selector>footer{display:flex;align-items:center;justify-content:flex-end;gap:9px;padding:15px 18px;border-top:1px solid #354149}.saved-deck-selector footer>span{margin-right:auto;color:#7e8b92;font-size:14px}.saved-deck-selector footer button{padding:10px 15px;border:1px solid #52606a;background:#121b23;color:#fff;font-weight:900}.saved-deck-selector footer .confirm{border-color:#e0c16c;background:#e0c16c;color:#090d0f}.saved-deck-selector footer button:disabled{opacity:.38;cursor:not-allowed}
-.selector-pages{display:flex;align-items:center;justify-content:center;gap:12px;padding:0 18px 14px;color:#91a0a8;font-size:13px}.selector-pages span{min-width:0;text-align:center}.selector-pages button{flex:none;white-space:nowrap}
-@media(max-width:760px){.selector-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.selector-filters>button{grid-column:span 2}}@media(max-width:640px){.saved-deck-selector-mask{padding:10px}.selector-list{grid-template-columns:1fr}.saved-deck-selector>footer{flex-wrap:wrap}.saved-deck-selector footer>span{width:100%;margin-right:0}.selector-pages{justify-content:space-between}.selector-filters{grid-template-columns:1fr}.selector-filters>button{grid-column:auto}}
-@media(hover:hover) and (pointer:fine){.selector-list>button:not(:disabled):hover,.selector-list>button:not(:disabled):focus-visible{transform:translateY(-4px)}.selector-list>button:hover :deep(.deck-cover),.selector-list>button:focus-visible :deep(.deck-cover){transform:none}}
-@media(max-width:900px),(pointer:coarse){.saved-deck-selector header>button{box-sizing:border-box;width:44px;height:44px;flex:0 0 44px;padding:0}}
+.saved-deck-selector-mask {
+  position:fixed;
+  z-index:120;
+  inset:0;
+  display:grid;
+  grid-template:minmax(0,1fr) / minmax(0,1fr);
+  place-items:center;
+  padding:max(10px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right))
+    max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));
+  background:#03080ec2;
+  backdrop-filter:blur(5px);
+}
+.saved-deck-selector {
+  --selector-line:#9bbec533;
+  --selector-active:#72d7de;
+  box-sizing:border-box;
+  display:flex;
+  flex-direction:column;
+  width:min(1000px,100%);
+  max-width:100%;
+  max-height:min(760px,92dvh,100%);
+  overflow:hidden;
+  border-top:1px solid #90bfc2;
+  background:linear-gradient(140deg,#1d303a,#0d181f 65%);
+  box-shadow:0 22px 65px #000a;
+  color:#f1eee5;
+}
+.saved-deck-selector > header,.saved-deck-selector > footer { display:flex;flex:none;gap:12px }
+.saved-deck-selector > header { align-items:flex-start;justify-content:space-between;padding:19px 22px 16px;border-bottom:1px solid var(--selector-line) }
+.saved-deck-selector small { color:var(--selector-active);font-size:11px;font-weight:900;letter-spacing:.14em }
+.saved-deck-selector h2 { margin:5px 0 4px;font-size:24px }
+.saved-deck-selector button { min-height:44px;padding:6px 12px;border:0;background:none;color:#d2e2e5;font-weight:800;cursor:pointer }
+.saved-deck-selector header > button { flex:0 0 44px;padding:0;font-size:22px }
+.saved-deck-selector button:disabled { opacity:.5;cursor:not-allowed }
+.saved-deck-selector :is(button,input,select):focus-visible { outline:2px solid #f2d68a;outline-offset:3px }
+.selector-content { flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;container-type:inline-size }
+.selector-filters {
+  display:grid;
+  grid-template-columns:minmax(0,1.6fr) repeat(3,minmax(0,1fr)) auto;
+  gap:10px;
+  padding:14px 18px;
+  border-bottom:1px solid var(--selector-line);
+}
+.selector-filters label { display:grid;gap:5px;min-width:0 }
+.selector-filters span { color:#aec1c7;font-size:12px;font-weight:800 }
+.selector-filters input,.selector-filters select { box-sizing:border-box;width:100%;min-width:0;min-height:44px;padding:8px 10px;border:1px solid #46545c;background:#070c10;color:#fff }
+.selector-filters > button,.directory-error button,.selector-pages button { border:1px solid #52606a;background:#121b23 }
+.selector-filters > button { align-self:end }
+.directory-error,.selection-outside-page,.no-usable-deck { margin:12px 18px 0;padding:10px;border-left:3px solid #b53a47;background:#241118;color:#efb0b6;font-size:14px;line-height:1.55;overflow-wrap:anywhere }
+.selection-outside-page { border-left-color:#c9a958;background:#211c10;color:#e8d28e }
+.selector-empty { display:grid;min-height:160px;place-items:center;align-content:center;gap:8px;padding:24px;color:#aabcc2;text-align:center }
+.selector-empty b { color:#d9dde0 }
+.selector-empty span { font-size:14px }
+
+.selector-list {
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(min(100%,255px),1fr));
+  align-items:start;
+  gap:18px;
+  padding:22px 18px 18px;
+}
+.selector-list > button { min-width:0;padding:0;border-radius:0;text-align:left;transition:transform .16s ease }
+.selector-list > button.invalid { opacity:1 }
+.selector-list > button.invalid :deep(.deck-cover) { opacity:.6 }
+.selector-list > button :deep(.deck-cover) { border-color:color-mix(in srgb,var(--deck-cover-accent) 37%,#46535e);box-shadow:none;transform:none }
+.selector-list > button :deep(.deck-cover--compact::after) { height:65%;background:linear-gradient(0deg,#030608ed,#03060870 60%,transparent) }
+.selector-list > button.selected :deep(.deck-cover) { border-color:var(--selector-active);box-shadow:0 2px var(--selector-active) }
+.row-status { display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 10px;padding-top:8px;font-size:13px;line-height:19px }
+.selection-label,.current-label { white-space:nowrap }
+.selection-label,.selected .legality.valid { color:var(--selector-active) }
+.current-label { color:#f0d48f }
+.legality { min-width:0;color:#ffbc8a;overflow-wrap:anywhere }
+.legality.valid { color:#b3c5c9 }
+.selector-pages { display:flex;align-items:center;justify-content:center;gap:10px;padding:0 14px 14px;color:#afc2ca;font-size:13px }
+.selector-pages span { min-width:0;text-align:center }
+.selector-pages button { flex:none;white-space:nowrap }
+.saved-deck-selector > footer { align-items:center;padding:12px 20px;border-top:1px solid var(--selector-line) }
+.saved-deck-selector footer > span { min-width:0;margin-right:auto;overflow:hidden;color:#adc0c6;font-size:14px;white-space:nowrap;text-overflow:ellipsis }
+.saved-deck-selector footer button { flex:none;white-space:nowrap }
+.saved-deck-selector footer .confirm {
+  width:128px;
+  min-height:46px;
+  background:linear-gradient(100deg,#b99348,#f1d581 22%,#dfbf69 48%,#e7c774 77%,#be9445);
+  color:#211704;
+  font-size:15px;
+  font-weight:900;
+  box-shadow:inset 0 1px #fff3c6,inset 0 -2px #765222,0 3px 4px #0009;
+}
+.saved-deck-selector footer .confirm:disabled { background:#33424a;color:#bac5c9;box-shadow:none;opacity:1 }
+.saved-deck-selector footer .confirm:active:not(:disabled) { box-shadow:inset 0 2px 5px #4c300d88 }
+
+@container (max-width:700px) {
+  .selector-filters { grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:12px 14px }
+  .selector-filters > button { grid-column:1/-1 }
+  .selector-list { gap:12px }
+}
+@media (max-width:640px) {
+  .saved-deck-selector > header { padding:14px 16px 12px }
+  .saved-deck-selector h2 { font-size:20px }
+  .saved-deck-selector footer > span { font-size:12px }
+  .saved-deck-selector > footer { gap:8px;padding:10px 14px }
+  .saved-deck-selector footer button { padding-inline:6px;font-size:14px }
+  .saved-deck-selector footer .confirm { width:102px }
+  .selector-pages button { padding-inline:8px }
+}
+@media (max-height:460px) {
+  .saved-deck-selector { max-height:100% }
+  .saved-deck-selector > header,.saved-deck-selector > footer { padding:6px 12px }
+  .selector-list { grid-template-columns:repeat(auto-fill,minmax(min(100%,224px),1fr));gap:10px;padding:10px 14px }
+  .saved-deck-selector h2 { display:inline-block;margin-left:12px;font-size:18px }
+}
+@media(hover:hover) and (pointer:fine) {
+  .selector-list > button:hover:not(:disabled) { transform:translateY(-2px) }
+  .selector-list > button:hover:not(.selected):not(:disabled) :deep(.deck-cover) { border-color:#aec9cd }
+  .saved-deck-selector :is(header,footer) button:not(.confirm):hover { background:#62d3dd16;color:#fff }
+  .saved-deck-selector footer .confirm:hover:not(:disabled) { filter:brightness(1.08) }
+}
 </style>

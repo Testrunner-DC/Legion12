@@ -355,7 +355,10 @@ function showPage(nextPage: ArchivePage) {
 }
 
 function openDetail(card: CatalogCard, trigger: Event, versions: readonly CatalogCard[] = []) {
-  modalTrigger = trigger.currentTarget instanceof HTMLElement ? trigger.currentTarget : null
+  // Double-clicks originate on the artwork, but the enclosing card owns focus.
+  modalTrigger = trigger.currentTarget instanceof HTMLElement
+    ? trigger.currentTarget.closest<HTMLElement>('.archive-card')
+    : null
   modalCard.value = card
   modalVersions.value = versions.length > 1 ? [...versions] : []
   nextTick(() => modalCloseButton.value?.focus())
@@ -364,17 +367,41 @@ function openDetail(card: CatalogCard, trigger: Event, versions: readonly Catalo
 function closeDetail() {
   modalCard.value = null
   modalVersions.value = []
-  nextTick(() => modalTrigger?.focus())
+  nextTick(() => {
+    if (modalCard.value) return
+    if (modalTrigger?.isConnected) modalTrigger?.focus()
+    modalTrigger = null
+  })
+}
+
+function modalCopy() {
+  return modalCloseButton.value?.parentElement?.querySelector<HTMLElement>('.archive-modal-detail')
 }
 
 function cycleModalVersion(direction: -1 | 1) {
   if (!modalCard.value || modalVersions.value.length < 2) return
   const current = modalVersionIndex.value < 0 ? 0 : modalVersionIndex.value
   modalCard.value = modalVersions.value[(current + direction + modalVersions.value.length) % modalVersions.value.length]
+  modalCopy()?.scrollTo({ top: 0 })
 }
 
 function onWindowKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && modalCard.value) closeDetail()
+  if (!modalCard.value || event.defaultPrevented || event.isComposing) return
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    closeDetail()
+    return
+  }
+  if (event.key !== 'Tab') return
+  const close = modalCloseButton.value
+  const copy = modalCopy()
+  if (!close || !copy) return
+  if (event.target === document.body || event.target === (event.shiftKey ? close : copy)) {
+    event.preventDefault()
+    const target = event.shiftKey ? copy : close
+    target.focus()
+  }
 }
 
 function resetFilters() {
@@ -483,14 +510,14 @@ function resetFilters() {
 
     <Teleport to="body">
       <div v-if="modalCard" class="archive-modal-backdrop" @click.self="closeDetail">
-        <section class="archive-modal" role="dialog" aria-modal="true" aria-labelledby="archive-modal-title">
+        <section class="archive-modal" role="dialog" aria-modal="true" aria-labelledby="archive-modal-title" @keydown="onWindowKeydown">
           <button ref="modalCloseButton" class="archive-modal-close" type="button" aria-label="关闭卡牌详情" @click="closeDetail">×</button>
-          <CardDetailContent v-if="modalDetailCard" :card="modalDetailCard" layout="modal" title-id="archive-modal-title">
+          <CardDetailContent v-if="modalDetailCard" :card="modalDetailCard" layout="modal" title-id="archive-modal-title" focusable-copy>
             <template #image-overlay>
               <template v-if="modalVersions.length > 1">
                 <button class="archive-modal-version-arrow previous" type="button" aria-label="大图上一版本" title="上一版本" @click="cycleModalVersion(-1)">‹</button>
                 <button class="archive-modal-version-arrow next" type="button" aria-label="大图下一版本" title="下一版本" @click="cycleModalVersion(1)">›</button>
-                <b class="archive-modal-version-count">{{ modalVersionIndex + 1 }}/{{ modalVersions.length }}</b>
+                <b class="archive-modal-version-count" aria-live="polite">{{ modalVersionIndex + 1 }}/{{ modalVersions.length }}</b>
               </template>
             </template>
             <template #catalog-extra>
@@ -524,12 +551,76 @@ function resetFilters() {
 .archive-image-open :deep(.l12-card-image__img){box-sizing:border-box;min-width:0;min-height:0;width:100%;height:100%}
 .archive-image-open :deep(.l12-card-image__img){object-fit:contain!important;object-position:center!important}
 :global(.archive-card.landscape-thumbnail .archive-card-image){aspect-ratio:8/5}
+/* Only archive readers use this treatment. The editor and battle inspectors
+   share CardDetailContent but keep their own layout and visual hierarchy. */
+.archive-detail { min-width:0;background:none }
+.archive-detail :deep(.archive-detail-image),
+.archive-modal :deep(.archive-modal-image) {
+  border:0;
+  background:none;
+  box-shadow:0 4px 18px #0008;
+}
+:is(.archive-detail,.archive-modal) :deep(.card-detail-copy) {
+  min-width:0;
+  overflow-wrap:anywhere;
+}
+:is(.archive-detail,.archive-modal) :deep(.archive-tags) {
+  flex-wrap:wrap;
+  gap:6px 0;
+}
+:is(.archive-detail,.archive-modal) :deep(.archive-tags span) {
+  padding:0 10px 0 0;
+  border:0;
+  background:none;
+  color:#c5d2d5;
+}
+:is(.archive-detail,.archive-modal) :deep(.archive-tags span + span) {
+  padding-left:10px;
+  border-left:1px solid #52727d;
+}
+:is(.archive-detail,.archive-modal) :deep(dl) {
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:0;
+  margin-bottom:0;
+  background:none;
+}
+:is(.archive-detail,.archive-modal) :deep(dl > *) {
+  background:none;
+  border-bottom:1px solid #9bbec52e;
+}
+:is(.archive-detail,.archive-modal) :deep(dt) { color:#a9babe }
+:is(.archive-detail,.archive-modal) :deep(dl + .archive-effect) { border-top:0 }
+.archive-modal-backdrop { background:#02070cbd;backdrop-filter:blur(6px) }
 .archive-modal {
   box-sizing: border-box;
+  container-type: size;
+  grid-template-rows: minmax(0, 1fr);
+  border: 0;
+  border-top: 1px solid #69878b;
+  background: linear-gradient(140deg,#1b2d35,#0a141b 80%);
+  box-shadow: 0 20px 80px #000b;
   width: min(1040px, 100%);
   height: min(820px, calc(100dvh - 56px));
   max-height: min(820px, calc(100dvh - 56px));
   overflow: hidden;
+}
+.archive-modal::before { content:none }
+.archive-modal-close {
+  top:8px;
+  right:8px;
+  width:44px;
+  height:44px;
+  border:0;
+  background:#14313bf2;
+  color:#cff3f5;
+  font-size:24px;
+}
+.archive-modal-close:hover { background:#205f65;color:#fff }
+.archive-modal .archive-modal-close:focus-visible,
+.archive-modal .archive-modal-version-arrow:focus-visible,
+.archive-modal :deep(.archive-modal-detail:focus-visible) {
+  outline:2px solid #f2d68a;
+  outline-offset:2px;
 }
 .archive-modal :deep(.archive-modal-image) {
   width: min(100%, 480px, calc((100dvh - 112px) * 5 / 7));
@@ -541,9 +632,12 @@ function resetFilters() {
 }
 .archive-modal :deep(.archive-modal-detail) {
   min-height: 0;
+  margin-block-start: 30px;
+  padding-block-start: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+.archive-modal :deep(.archive-modal-detail h2) { margin-right:0 }
 @media (max-width: 760px) {
   .archive-modal-backdrop {
     padding:
@@ -553,20 +647,26 @@ function resetFilters() {
       max(10px, env(safe-area-inset-left));
   }
   .archive-modal {
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
+    padding-top: 26px;
     width: 100%;
     height: min(820px, calc(100dvh - 20px));
     max-height: calc(100dvh - 20px);
   }
   .archive-modal :deep(.archive-modal-image) {
     width: min(68vw, 330px, calc(48dvh * 5 / 7));
+    /* Leave the 44px close target clear of the top corner of portrait art. */
+    max-width: calc(100% - 76px);
     max-height: none;
   }
   .archive-modal :deep(.archive-modal-image.horizontal) {
     width: min(100%, 86vw, 480px, calc(48dvh * 8 / 5));
+    max-width: 100%;
     margin-block-start: 30px;
   }
   .archive-modal :deep(.archive-modal-detail) {
+    margin-block-start: 0;
     padding: 0 12px 12px 4px;
     scrollbar-gutter: stable;
   }
@@ -593,8 +693,31 @@ function resetFilters() {
     width: min(100%, 560px, calc((100dvh - 48px) * 8 / 5));
   }
   .archive-modal :deep(.archive-modal-detail) {
-    padding: 12px 8px 8px 0;
+    margin-block-start: 44px;
+    padding: 0 8px 8px 0;
   }
+}
+@media (min-width: 480px) and (max-width: 760px) and (max-height: 480px) {
+  .archive-modal {
+    grid-template-columns: minmax(0,1fr) minmax(0,1fr);
+    grid-template-rows: minmax(0,1fr);
+    padding: 12px;
+  }
+  .archive-modal :deep(.archive-modal-image),
+  .archive-modal :deep(.archive-modal-image.horizontal) {
+    width: 100%;
+    margin-block: auto;
+  }
+  .archive-modal :deep(.archive-modal-detail) {
+    margin-block-start: 44px;
+    padding: 0 4px 4px;
+  }
+}
+@media (min-width: 761px), (min-width: 480px) and (max-height: 480px) {
+  /* In two columns the viewport cap and safe-area padding can both reduce
+     the actual height available to the image. Keep its full native ratio. */
+  .archive-modal :deep(.archive-modal-image) { max-width:min(100%,calc(100cqh * 5 / 7)) }
+  .archive-modal :deep(.archive-modal-image.horizontal) { max-width:min(100%,calc(100cqh * 8 / 5)) }
 }
 @media (max-width: 900px), (max-height: 640px) {
   /* SiteShell switches to the compact navigation for either a narrow width or
@@ -641,7 +764,6 @@ function resetFilters() {
   }
   .archive-detail { display: none; }
   :global(.archive-search input) { min-height: 38px !important; }
-  :global(.archive-modal-close) { width: 38px; height: 38px; }
   .archive-grid { min-height: auto; max-height: none; overflow: visible; padding-right: 0; }
   .archive-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }

@@ -182,7 +182,13 @@ for (const path of consumers) {
 for (const path of ['../src/l12/SavedDeckSelector.vue', '../src/l12/L12DeckEditor.vue']) {
   const contents = source(path)
   assert.match(contents, /@media\(hover:hover\) and \(pointer:fine\)/)
-  assert.match(contents, /transform:translateY\(-4px\)/)
+  if (path.endsWith('/SavedDeckSelector.vue')) {
+    assert.match(contents, /\.selector-list > button:hover:not\(:disabled\)\s*\{\s*transform:translateY\(-2px\)/)
+    assert.match(contents, /class="selection-label"/)
+    assert.match(contents, /class="current-label"/)
+  } else {
+    assert.match(contents, /transform:translateY\(-4px\)/)
+  }
   assert.match(contents, /:deep\(\.deck-cover\).*transform:none/,
     `${path} must lift its outer host and suppress the nested duplicate translation`)
   assert.doesNotMatch(contents, /border-radius:13px/,

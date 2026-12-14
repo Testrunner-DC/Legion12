@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const out = process.env.L12_QA_OUT || 'D:/GPT/Legion12/artifacts/batch293'
+const out = process.env.L12_QA_OUT
+assert(out, 'L12_QA_OUT must name a governed acceptance directory for this run')
 const require = createRequire(import.meta.url)
 const { chromium } = require(process.env.L12_PLAYWRIGHT || 'C:/Users/neptu/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright')
 const read = relative => fs.readFileSync(path.join(root, relative), 'utf8')
@@ -88,6 +89,7 @@ try {
   await page.route('**/*', route => {
     const url = new URL(route.request().url())
     if (url.pathname === '/api/alternate-arts') return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' })
+    if (url.pathname === '/api/gallery/presentation') return route.fulfill({ json: { regularCards: [], filterProducts: [] } })
     return url.hostname === '127.0.0.1' ? route.continue() : route.abort()
   })
 
@@ -109,7 +111,14 @@ try {
   for (const viewport of viewports) {
     await page.setViewportSize(viewport)
     await page.goto(`http://127.0.0.1:${port}/__shared_card_detail__?mode=deck`)
-    const detail = page.locator('.builder-card-detail')
+    const mobile = viewport.width <= 820 || (viewport.width <= 900 && viewport.height <= 520)
+    const panel = page.locator('.builder-card-detail')
+    if (mobile) {
+      await panel.waitFor({ state: 'attached' })
+      assert.equal(await panel.isVisible(), false, 'mobile must not duplicate the desktop panel')
+      await page.locator('.deck-card .card-image').first().click()
+    }
+    const detail = mobile ? page.getByRole('dialog', { name: '卡牌详情' }) : panel
     await detail.locator('[data-card-detail-context="builder"]').waitFor()
     const deck = await detail.evaluate(element => ({
       display: getComputedStyle(element).display,
@@ -127,7 +136,7 @@ try {
     assert(deck.tags >= 1, `builder card type/traits missing at ${viewport.width}x${viewport.height}`)
     assert(deck.values >= 1, `builder numeric values missing at ${viewport.width}x${viewport.height}`)
     assert(deck.scrollWidth <= deck.clientWidth + 1, `builder detail overflows horizontally at ${viewport.width}x${viewport.height}`)
-    assert.equal(deck.overflowX, 'hidden', `builder detail must contain horizontal overflow at ${viewport.width}x${viewport.height}`)
+    assert.equal(deck.overflowX, mobile ? 'auto' : 'hidden', `builder detail must contain horizontal overflow at ${viewport.width}x${viewport.height}`)
     const scroll = await detail.evaluate(element => {
       element.scrollTop = element.scrollHeight
       return { clientHeight: element.clientHeight, scrollHeight: element.scrollHeight, scrollTop: element.scrollTop }
@@ -135,6 +144,10 @@ try {
     if (scroll.scrollHeight > scroll.clientHeight + 1) assert(scroll.scrollTop > 0, `builder detail must scroll internally at ${viewport.width}x${viewport.height}`)
     await detail.evaluate(element => { element.scrollTop = 0 })
     await page.screenshot({ path: path.join(out, `deck-${viewport.width}x${viewport.height}.png`) })
+    if (mobile) {
+      await detail.getByRole('button', { name: '关闭卡牌详情' }).click()
+      await detail.waitFor({ state: 'detached' })
+    }
     reports.push({ viewport, deck, scroll })
   }
 
@@ -179,7 +192,16 @@ try {
   await modal.locator('.archive-modal-version-arrow.next').click()
   assert.notEqual(await modal.locator('.archive-number').innerText(), beforeVersion, 'archive modal version switch must update detail identity')
   await page.screenshot({ path: path.join(out, 'archive-modal-1920x1080.png') })
-  await modal.locator('.archive-modal-close').click()
+  const close = modal.locator('.archive-modal-close')
+  const copy = modal.locator('.archive-modal-detail')
+  await close.focus()
+  await page.keyboard.press('Shift+Tab')
+  assert(await copy.evaluate(el => el === document.activeElement), 'long copy must be keyboard accessible')
+  await page.keyboard.press('Tab')
+  assert(await close.evaluate(el => el === document.activeElement), 'Tab should wrap to close')
+  await page.keyboard.press('Escape')
+  await modal.waitFor({ state: 'detached' })
+  assert(await versionCard.evaluate(el => el === document.activeElement), 'restore the triggering card after Escape')
 
   await page.setViewportSize({ width: 760, height: 900 })
   await page.goto(`http://127.0.0.1:${port}/__shared_card_detail__?mode=archive`)

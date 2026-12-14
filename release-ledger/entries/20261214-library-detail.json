@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "20261214-library-detail",
+  "date": "2026-12-14",
+  "audience": "players",
+  "title": "更换牌库与查看卡牌详情",
+  "changes": [
+    {
+      "category": "decks",
+      "paths": [
+        "opcgpro-vue/src/l12/SavedDeckSelector.vue"
+      ],
+      "text": "更换牌库时，可分别看到当前使用和已选的牌库。确认使用后才会更换，取消后保留原牌库。"
+    },
+    {
+      "category": "content",
+      "paths": [
+        "opcgpro-vue/src/l12/CardArchive.vue",
+        "opcgpro-vue/src/l12/CardDetailContent.vue"
+      ],
+      "text": "图鉴详情简化了属性和效果的排版，横屏可并排查看卡图与说明。关闭详情后，焦点回到原卡牌。"
+    }
+  ]
+}

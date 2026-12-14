@@ -12,6 +12,7 @@ const props = withDefaults(defineProps<{
   layout?: 'panel' | 'modal'
   showCatalogOnly?: boolean
   titleId?: string
+  focusableCopy?: boolean
 }>(), {
   layout: 'panel',
   showCatalogOnly: true,
@@ -46,7 +47,7 @@ function hasCostDimension(card: DeckCard) {
     <CardImage :card-id="card.id" :legacy-url="card.imageUrl" :alt="card.nameZh" intent="detail" eager/>
     <slot name="image-overlay"/>
   </div>
-  <div class="card-detail-copy" :class="{ 'archive-modal-detail': layout === 'modal' }"
+  <div class="card-detail-copy" :tabindex="focusableCopy ? 0 : undefined" :class="{ 'archive-modal-detail': layout === 'modal' }"
     :data-card-detail-context="showCatalogOnly ? 'catalog' : 'builder'" :data-card-detail-layout="layout">
     <p class="archive-number">
       {{ displayCardNumber(card) }}<template v-if="showCatalogOnly && card.product"> · {{ card.product }}</template>
