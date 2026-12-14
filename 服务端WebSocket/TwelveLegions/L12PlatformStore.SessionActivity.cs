@@ -16,6 +16,7 @@ public sealed partial class L12PlatformStore
         public FrozenDictionary<string, L12AccountView> ActiveAccounts { get; init; }
             = FrozenDictionary<string, L12AccountView>.Empty;
         public CommittedTournamentReads? CommittedTournaments { get; init; }
+        public object SeasonOrderVersion { get; init; } = new();
         public CommittedPresenceReads? PresenceReads { get; init; }
         public L12CommittedStatisticsExclusions? StatisticsExclusions { get; init; }
     }
@@ -70,6 +71,14 @@ public sealed partial class L12PlatformStore
             PresenceReads = PrepareCommittedPresenceReads(data),
             StatisticsExclusions = PrepareCommittedStatisticsExclusions(data),
         };
+        var prior = Volatile.Read(ref _committedSessionActivity);
+        // Only the sort positions survive unrelated commits. Current titles,
+        // eligibility and authentication still come from this commit.
+        if (prior.Available && prior.RankedIdentity is { Available: true } oldRank
+            && prepared.RankedIdentity is { Available: true } nextRank
+            && ReferenceEquals(oldRank.Profiles, nextRank.Profiles)
+            && ReferenceEquals(prior.PresenceReads?.Usernames, prepared.PresenceReads.Usernames))
+            prepared = prepared with { SeasonOrderVersion = prior.SeasonOrderVersion };
         StorageFailureInjector?.Invoke("after-session-index-build");
         return prepared;
     }

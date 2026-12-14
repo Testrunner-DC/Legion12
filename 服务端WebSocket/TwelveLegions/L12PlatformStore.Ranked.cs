@@ -923,12 +923,12 @@ public sealed partial class L12PlatformStore
             FirstRank.TryAdd(id, Slots.Count);
         }
     }
-    private sealed record SeasonIndex(WeakReference<byte[]> Generation, WeakReference<DataFile> Source,
+    private sealed record SeasonIndex(object OrderVersion, WeakReference<DataFile> Source,
         string Season, int PlacementMatches, SeasonOrder Overall, Dictionary<string, SeasonOrder> Factions);
     private SeasonIndex? _seasonIndex;
     internal bool LastSeasonIndexHit { get; private set; }
 
-    private SeasonIndex BuildSeasonIndex(string season)
+    private SeasonIndex BuildSeasonIndex(string season, object orderVersion)
     {
         // Preserve both historical comparers and first-occurrence semantics.
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -975,7 +975,7 @@ public sealed partial class L12PlatformStore
             all.Add(slot, row.AccountId);
             group.Add(slot, row.AccountId);
         }
-        return new(new(_lastCommittedSnapshot), new(_data), season, _data.RankedConfig!.PlacementMatches, all, groups);
+        return new(orderVersion, new(_data), season, _data.RankedConfig!.PlacementMatches, all, groups);
     }
 
     public IReadOnlyList<L12RankedLeaderboardEntry> RankedLeaderboard(string? faction = null, int limit = 50,
@@ -993,11 +993,11 @@ public sealed partial class L12PlatformStore
             var index = _seasonIndex;
             LastSeasonIndexHit = canReuse && index is not null && index.Season == season
                 && index.PlacementMatches == _data.RankedConfig!.PlacementMatches
-                && index.Generation.TryGetTarget(out var generation) && ReferenceEquals(generation, _lastCommittedSnapshot)
+                && ReferenceEquals(index.OrderVersion, committed.SeasonOrderVersion)
                 && index.Source.TryGetTarget(out var source) && ReferenceEquals(source, _data);
             if (!LastSeasonIndexHit)
             {
-                index = BuildSeasonIndex(season);
+                index = BuildSeasonIndex(season, committed.SeasonOrderVersion);
                 if (canReuse) _seasonIndex = index;
             }
             var order = string.IsNullOrWhiteSpace(faction) ? index!.Overall : index!.Factions.GetValueOrDefault(faction);

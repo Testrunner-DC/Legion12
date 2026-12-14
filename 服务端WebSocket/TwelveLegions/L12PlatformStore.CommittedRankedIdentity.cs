@@ -107,16 +107,28 @@ public sealed partial class L12PlatformStore
         var accounts = data.Accounts.ToFrozenDictionary(row => row.Id,
             row => new CommittedRankedAccount(PublicUsername(row), !row.Disabled && !row.Deleted),
             StringComparer.Ordinal);
-        var profiles = data.RankedProfiles.Select((row, sourceOrder) =>
+        var previous = Volatile.Read(ref _committedSessionActivity).RankedIdentity;
+        // Never trust a row count or the identity of a mutable profile. SourceOrder
+        // also prevents duplicate account IDs from passing as an unchanged list.
+        var reuseProfiles = previous is { Available: true }
+            && previous.Profiles.Count == data.RankedProfiles.Count;
+        for (int i = 0; reuseProfiles && i < data.RankedProfiles.Count; i++)
+        {
+            var row = data.RankedProfiles[i];
+            reuseProfiles = previous!.Profiles.TryGetValue(row.AccountId, out var profile)
+                && profile.SourceOrder == i && profile.SeasonId == row.SeasonId && profile.Faction == row.Faction
+                && profile.HiddenRating.Equals(row.HiddenRating) && profile.SevenValue == row.SevenValue
+                && profile.PlacementPlayed == row.PlacementPlayed && profile.SelectedMasterTitle == row.SelectedMasterTitle;
+        }
+        var profiles = reuseProfiles ? previous!.Profiles : data.RankedProfiles.Select((row, sourceOrder) =>
                 new CommittedRankedProfile(row.AccountId, sourceOrder, row.SeasonId, row.Faction,
                     row.HiddenRating, row.SevenValue, row.PlacementPlayed, row.SelectedMasterTitle))
             .ToFrozenDictionary(row => row.AccountId, StringComparer.Ordinal);
         // RankedBattleIdentityAt remains an exact historical-time projection. Keep every committed
         // fact here; this index bounds query fan-out by master, not authoritative history retention.
-        var previous = Volatile.Read(ref _committedSessionActivity).RankedIdentity;
         var reuseFacts = previous is { Available: true, MasterTitleIndex: not null }
             && SameCommittedMasterTitleFacts(data, previous.MasterTitleFacts);
-        // Only the immutable fact index is reused. Accounts, eligibility, season,
+        // Only immutable inputs are reused. Accounts, eligibility, season,
         // exclusions and the enclosing committed generation are always rebuilt.
         var facts = reuseFacts ? previous!.MasterTitleFacts
             : data.RankedMasterRecords.SelectMany(row => row.TitleFacts ?? [])

@@ -23,6 +23,9 @@ public sealed class RankedAnalyticsLookupTests
         Assert.Equal(new[] { 1, 3 }, page.Select(row => row.Rank));
         Assert.Equal(3, f.Store.LastLeaderboardIndexUpdates);
         Assert.False(f.Store.LastSeasonIndexHit);
+        var revision = f.Store.Version;
+        Assert.True(f.Store.Login("rankalpha", "Password123!").Success);
+        Assert.True(f.Store.Version > revision);
         var faction = f.Store.RankedLeaderboard("ORDER");
         Assert.True(f.Store.LastSeasonIndexHit);
         Assert.Equal(0, f.Store.LastLeaderboardIndexUpdates);
@@ -37,6 +40,7 @@ public sealed class RankedAnalyticsLookupTests
         Assert.True(f.Store.LastSeasonIndexHit);
         f.CommitProfile(gamma.Id, "chaos", 12000, 10);
         Assert.Equal("rankbeta", Assert.Single(f.Store.RankedLeaderboard("order")).Username);
+        Assert.False(f.Store.LastSeasonIndexHit);
         Assert.Equal(0, f.Store.LastLeaderboardIndexUpdates);
         f.CommitProfile(gamma.Id, "order", 12000, 0);
         Assert.Equal(2, f.Store.RankedLeaderboard().Count);

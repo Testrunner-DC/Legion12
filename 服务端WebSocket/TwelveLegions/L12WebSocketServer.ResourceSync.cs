@@ -125,7 +125,7 @@ public sealed partial class L12WebSocketServer
             IReadOnlyDictionary<string, L12RoomManager.OnlineParticipant> online)
         {
             if (generation is null || !Generation.TryGetTarget(out var before)
-                || !ReferenceEquals(before, generation) || Policy != policy || online.Count != Online.Count)
+                || Policy != policy || online.Count != Online.Count)
                 return null;
             var changed = new List<string>();
             foreach (var (id, current) in online)
@@ -135,7 +135,7 @@ public sealed partial class L12WebSocketServer
                     return null;
                 if (current != previous) changed.Add(id);
             }
-            return platform.PresenceViewersForChanges(generation, changed);
+            return platform.PresenceViewersForChanges(before, generation, changed);
         }
     }
 

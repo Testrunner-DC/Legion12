@@ -26,6 +26,7 @@ public sealed partial class L12PlatformStore
     private sealed record CommittedPresenceFriend(string RequesterId, string AddresseeId,
         string Status, DateTimeOffset CreatedAt);
     private sealed record CommittedPresenceReads(FrozenDictionary<string, string> Usernames,
+        ImmutableArray<string> AccountOrder,
         ImmutableArray<CommittedPresenceFriend> Friends,
         FrozenSet<(string AccountId, string BlockedAccountId)> Blocked,
         FrozenDictionary<(string FirstId, string SecondId), bool> ChatRelationships,
@@ -33,25 +34,42 @@ public sealed partial class L12PlatformStore
 
     private CommittedPresenceReads PrepareCommittedPresenceReads(DataFile data, bool prepareChatIndex = true)
     {
-        var names = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var account in data.Accounts) names.TryAdd(account.Id, PublicUsername(account));
-        var friends = data.Friends.Select(row => new CommittedPresenceFriend(row.RequesterId,
-            row.AddresseeId, row.Status, row.CreatedAt)).ToImmutableArray();
         var committed = Volatile.Read(ref _committedSessionActivity);
         var previous = committed.PresenceReads;
-        // Presence depends on the ordered public relationship facts, not on the
-        // platform revision. Session authentication is published separately.
-        // Duplicate imports and staged admin reads always take the full path.
-        if (prepareChatIndex && committed.Available && previous is not null
-            && data.Accounts.Count == names.Count && names.Count == previous.Usernames.Count
-            && friends.Length == previous.Friends.Length
-            && data.BlockedAccounts.Count == previous.Blocked.Count
-            && friends.AsSpan().SequenceEqual(previous.Friends.AsSpan())
-            && data.Accounts.All(account => previous.Usernames.TryGetValue(account.Id, out var name)
-                && name == names[account.Id]
-                && committed.ActiveAccounts.ContainsKey(account.Id) == (!account.Disabled && !account.Deleted))
-            && previous.Blocked.SetEquals(data.BlockedAccounts.Select(row => (row.AccountId, row.BlockedAccountId))))
-            return previous;
+        var reuse = prepareChatIndex && committed.Available && previous is not null;
+        // Check ordered inputs before allocating new frozen maps. Account order matters
+        // for the leaderboard's first-match semantics on imported case variants.
+        var sameAccounts = reuse && data.Accounts.Count == previous!.Usernames.Count
+            && data.Accounts.Count == previous.AccountOrder.Length;
+        for (int i = 0; sameAccounts && i < data.Accounts.Count; i++)
+        {
+            var account = data.Accounts[i];
+            sameAccounts = previous!.AccountOrder[i] == account.Id
+                && previous.Usernames[account.Id] == PublicUsername(account)
+                && committed.ActiveAccounts.ContainsKey(account.Id) == (!account.Disabled && !account.Deleted);
+        }
+        var sameFriends = reuse && data.Friends.Count == previous!.Friends.Length;
+        for (int i = 0; sameFriends && i < data.Friends.Count; i++)
+        {
+            var current = data.Friends[i];
+            var old = previous!.Friends[i];
+            sameFriends = current.RequesterId == old.RequesterId && current.AddresseeId == old.AddresseeId
+                && current.Status == old.Status && current.CreatedAt.EqualsExact(old.CreatedAt);
+        }
+        var sameBlocks = reuse && data.BlockedAccounts.Count == previous!.Blocked.Count
+            && previous.Blocked.SetEquals(data.BlockedAccounts.Select(row => (row.AccountId, row.BlockedAccountId)));
+        if (sameAccounts && sameFriends && sameBlocks) return previous!;
+
+        FrozenDictionary<string, string> Names()
+        {
+            var map = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var account in data.Accounts) map.TryAdd(account.Id, PublicUsername(account));
+            return map.ToFrozenDictionary(StringComparer.Ordinal);
+        }
+        var names = sameAccounts ? previous!.Usernames : Names();
+        var order = sameAccounts ? previous!.AccountOrder : data.Accounts.Select(a => a.Id).ToImmutableArray();
+        var friends = sameFriends ? previous!.Friends : data.Friends.Select(row => new CommittedPresenceFriend(
+            row.RequesterId, row.AddresseeId, row.Status, row.CreatedAt)).ToImmutableArray();
         var pairs = prepareChatIndex
             ? PrepareCommittedChatPairs(friends, previous)
             : FrozenDictionary<(string, string), bool>.Empty;
@@ -61,8 +79,8 @@ public sealed partial class L12PlatformStore
         var positions = !prepareChatIndex ? null
             : previous is not null && SameOrderedChatFacts(friends, previous.Friends)
                 ? previous.Positions : IndexPresencePositions(friends);
-        return new(names.ToFrozenDictionary(StringComparer.Ordinal), friends,
-            data.BlockedAccounts.Select(row => (row.AccountId, row.BlockedAccountId)).ToFrozenSet(), pairs,
+        return new(names, order, friends,
+            sameBlocks ? previous!.Blocked : data.BlockedAccounts.Select(row => (row.AccountId, row.BlockedAccountId)).ToFrozenSet(), pairs,
             positions);
     }
 
@@ -173,19 +191,46 @@ public sealed partial class L12PlatformStore
     }
 
     // A weak identity prevents an obsolete fan-out plan retaining account data.
-    // A changed public projection forces a complete refresh. Roster and socket identity are checked separately.
+    // An expired generation or changed accounts require a complete refresh.
     internal object? PresenceGeneration()
     {
         var view = Volatile.Read(ref _committedSessionActivity);
         return view.Available ? view.PresenceReads : null;
     }
 
-    internal IReadOnlyCollection<string>? PresenceViewersForChanges(object? generation,
+    internal IReadOnlyCollection<string>? PresenceViewersForChanges(object? before, object? generation,
         IEnumerable<string> changed)
     {
         if (generation is not CommittedPresenceReads { Positions: not null } reads
             || !ReferenceEquals(generation, PresenceGeneration())) return null;
         var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!ReferenceEquals(before, generation))
+        {
+            if (before is not CommittedPresenceReads old || !ReferenceEquals(old.Usernames, reads.Usernames))
+                return null;
+            // A removed relation no longer exists in the new position index. Cover
+            // both endpoints in *both* snapshots, even if several commits coalesced.
+            if (old.Friends != reads.Friends)
+            {
+                var left = old.Friends.AsSpan();
+                var right = reads.Friends.AsSpan();
+                while (!left.IsEmpty && !right.IsEmpty && left[0] == right[0])
+                    { left = left[1..]; right = right[1..]; }
+                while (!left.IsEmpty && !right.IsEmpty && left[^1] == right[^1])
+                    { left = left[..^1]; right = right[..^1]; }
+                foreach (var row in left) { targets.Add(row.RequesterId); targets.Add(row.AddresseeId); }
+                foreach (var row in right) { targets.Add(row.RequesterId); targets.Add(row.AddresseeId); }
+            }
+            if (!ReferenceEquals(old.Blocked, reads.Blocked))
+            {
+                foreach (var row in old.Blocked)
+                    if (!reads.Blocked.Contains(row)) { targets.Add(row.AccountId); targets.Add(row.BlockedAccountId); }
+                foreach (var row in reads.Blocked)
+                    if (!old.Blocked.Contains(row)) { targets.Add(row.AccountId); targets.Add(row.BlockedAccountId); }
+            }
+            if (targets.Any(id => string.IsNullOrWhiteSpace(id) || !reads.Usernames.ContainsKey(id)))
+                return null;
+        }
         foreach (var id in changed)
         {
             if (!reads.Usernames.ContainsKey(id)) return null;

@@ -49,6 +49,16 @@ public sealed class PresenceAudienceTests
         Assert.Null(baseline.ChangedViewers(store, generation, default, next));
         Assert.True(store.RemoveFriend(a, b));
         Assert.Null(baseline.ChangedViewers(store, generation, default, online));
+        var removed = baseline.ChangedViewers(store, store.PresenceGeneration(), default, online)!;
+        Assert.Equal(2, removed.Count);
+        Assert.Contains(a, removed);
+        Assert.Contains(b, removed);
+        Assert.DoesNotContain(c, removed);
+        Assert.True(store.SendFriendRequest(b, c).Success);
+        Assert.True(store.ResolveFriendRequest(c, b, true).Success);
+        Assert.Equal(3, baseline.ChangedViewers(store, store.PresenceGeneration(), default, online)!.Count);
+        fixture.CreateAccount("audienced");
         Assert.Null(baseline.ChangedViewers(store, store.PresenceGeneration(), default, online));
+        GC.KeepAlive(generation);
     }
 }

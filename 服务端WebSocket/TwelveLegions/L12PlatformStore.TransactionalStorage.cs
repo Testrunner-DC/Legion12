@@ -336,6 +336,20 @@ public sealed partial class L12PlatformStore
                 FilterMigratedAuditSnapshot(connection, _data);
             }
             var expectedRevision = _data.Version;
+            var eligible = entry is SaveEntry.Login or SaveEntry.LoginDenied or SaveEntry.Friend
+                && objectWrite is null && !privateDeckObjectWrite && chatAccountDeletions.Length == 0;
+            if (eligible && Environment.Is64BitProcess
+                && RollbackHistory.TryGetValue(_lastCommittedSnapshot, out var priorCore)
+                && priorCore.CoreBytes >= LargeCoreBytes && priorCore.Proof is not null)
+            {
+                // Read the immutable part of a large snapshot through SQLite's bounded
+                // read-only mapping. This private, unpooled connection closes after the
+                // save. SQLite can cap/disable mapping and still uses its pager for WAL.
+                // Never skip checking the original bytes, even on a history hit.
+                using var mapping = connection.CreateCommand();
+                mapping.CommandText = "PRAGMA mmap_size=134217728;";
+                mapping.ExecuteNonQuery();
+            }
             _data.BusinessVersion ??= _data.Version;
             _data.Version++;
             if (businessChange) _data.BusinessVersion++;
@@ -378,8 +392,6 @@ public sealed partial class L12PlatformStore
                 SynchronizeFriendRows(connection, transaction, _data.Friends);
                 SynchronizeBlockedAccountRows(connection, transaction, _data.BlockedAccounts);
                 StorageFailureInjector?.Invoke("before-snapshot-write");
-                var eligible = entry is SaveEntry.Login or SaveEntry.LoginDenied or SaveEntry.Friend
-                    && objectWrite is null && !privateDeckObjectWrite && chatAccountDeletions.Length == 0;
                 var snapshot = PrepareSmallMutation(connection, transaction, expectedRevision, eligible,
                     ref phases, out patched, out skipped, out verifiedBase);
                 if (privateDeckObjectWrite) StorageFailureInjector?.Invoke("before-private-deck-snapshot");
