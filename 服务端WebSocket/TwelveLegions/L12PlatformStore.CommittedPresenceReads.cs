@@ -28,7 +28,8 @@ public sealed partial class L12PlatformStore
     private sealed record CommittedPresenceReads(FrozenDictionary<string, string> Usernames,
         ImmutableArray<CommittedPresenceFriend> Friends,
         FrozenSet<(string AccountId, string BlockedAccountId)> Blocked,
-        FrozenDictionary<(string FirstId, string SecondId), bool> ChatRelationships);
+        FrozenDictionary<(string FirstId, string SecondId), bool> ChatRelationships,
+        FrozenDictionary<string, ImmutableArray<int>>? Positions);
 
     private CommittedPresenceReads PrepareCommittedPresenceReads(DataFile data, bool prepareChatIndex = true)
     {
@@ -36,11 +37,50 @@ public sealed partial class L12PlatformStore
         foreach (var account in data.Accounts) names.TryAdd(account.Id, PublicUsername(account));
         var friends = data.Friends.Select(row => new CommittedPresenceFriend(row.RequesterId,
             row.AddresseeId, row.Status, row.CreatedAt)).ToImmutableArray();
+        var previous = Volatile.Read(ref _committedSessionActivity).PresenceReads;
         var pairs = prepareChatIndex
-            ? PrepareCommittedChatPairs(friends, Volatile.Read(ref _committedSessionActivity).PresenceReads)
+            ? PrepareCommittedChatPairs(friends, previous)
             : FrozenDictionary<(string, string), bool>.Empty;
+        // A staged admin read runs once against unpublished facts. Never reuse committed
+        // positions there. Published generations share only the immutable row offsets,
+        // so a timestamp or block change can never return the previous row's values.
+        var positions = !prepareChatIndex ? null
+            : previous is not null && SameOrderedChatFacts(friends, previous.Friends)
+                ? previous.Positions : IndexPresencePositions(friends);
         return new(names.ToFrozenDictionary(StringComparer.Ordinal), friends,
-            data.BlockedAccounts.Select(row => (row.AccountId, row.BlockedAccountId)).ToFrozenSet(), pairs);
+            data.BlockedAccounts.Select(row => (row.AccountId, row.BlockedAccountId)).ToFrozenSet(), pairs,
+            positions);
+    }
+
+    private static FrozenDictionary<string, ImmutableArray<int>> IndexPresencePositions(
+        ImmutableArray<CommittedPresenceFriend> friends)
+    {
+        if (friends.IsEmpty) return FrozenDictionary<string, ImmutableArray<int>>.Empty;
+        var byAccount = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        void Add(string? id, int index)
+        {
+            if (id is null) return;
+            if (!byAccount.TryGetValue(id, out var rows)) byAccount.Add(id, rows = []);
+            rows.Add(index);
+        }
+        for (var index = 0; index < friends.Length; index++)
+        {
+            var row = friends[index];
+            Add(row.RequesterId, index);
+            if (row.AddresseeId != row.RequesterId) Add(row.AddresseeId, index);
+        }
+        return byAccount.ToFrozenDictionary(pair => pair.Key, pair => pair.Value.ToImmutableArray(),
+            StringComparer.Ordinal);
+    }
+
+    private static CommittedPresenceFriend[] PresenceRows(CommittedPresenceReads reads, string viewerId)
+    {
+        if (reads.Positions is null)
+            return reads.Friends.Where(row => row.RequesterId == viewerId || row.AddresseeId == viewerId).ToArray();
+        if (!reads.Positions.TryGetValue(viewerId, out var offsets)) return [];
+        var rows = new CommittedPresenceFriend[offsets.Length];
+        for (var index = 0; index < offsets.Length; index++) rows[index] = reads.Friends[offsets[index]];
+        return rows;
     }
 
     private static FrozenDictionary<(string FirstId, string SecondId), bool> PrepareCommittedChatPairs(
@@ -129,7 +169,7 @@ public sealed partial class L12PlatformStore
                 throw new L12PlatformStorageUnavailableException("平台已提交在线读取状态不可恢复");
             reads = committed.PresenceReads;
         }
-        var rows = reads.Friends.Where(row => row.RequesterId == viewerId || row.AddresseeId == viewerId).ToArray();
+        var rows = PresenceRows(reads, viewerId);
         var first = new Dictionary<string, CommittedPresenceFriend>(StringComparer.Ordinal);
         foreach (var row in rows)
             first.TryAdd(row.RequesterId == viewerId ? row.AddresseeId : row.RequesterId, row);

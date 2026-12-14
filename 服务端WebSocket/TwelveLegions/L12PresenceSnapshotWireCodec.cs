@@ -28,6 +28,12 @@ internal sealed class L12PresenceSnapshotWireCodec
     }
 
     internal L12PreparedWirePayload Prepare(L12QueuedPayload queued)
+        => PrepareCore(queued, skipUnchanged: false)!;
+
+    internal L12PreparedWirePayload? PrepareRefresh(L12QueuedPayload queued)
+        => PrepareCore(queued, skipUnchanged: true);
+
+    private L12PreparedWirePayload? PrepareCore(L12QueuedPayload queued, bool skipUnchanged)
     {
         if (!queued.IsPresenceSnapshot) return new(queued.FullPayload, static () => { }, false);
         lock (_gate)
@@ -49,6 +55,12 @@ internal sealed class L12PresenceSnapshotWireCodec
                 if (!previous.Items.TryGetValue(accountId, out var oldItem)
                     || !JsonElement.DeepEquals(oldItem, current.Items[accountId]))
                     upserts.Add(JsonSerializer.SerializeToNode(current.Items[accountId]));
+            // A global room change can leave this viewer completely unaffected.
+            // Skip only an unsolicited, negotiated refresh. Never advance the
+            // connection baseline when no message will reach the client.
+            if (skipUnchanged && removed.Count == 0 && upserts.Count == 0
+                && previous.Order.SequenceEqual(current.Order, StringComparer.Ordinal)) return null;
+
             var delta = new JsonObject
             {
                 ["type"] = "presenceDelta",

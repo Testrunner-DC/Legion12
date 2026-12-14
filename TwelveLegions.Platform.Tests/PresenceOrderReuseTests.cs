@@ -11,6 +11,35 @@ namespace TwelveLegions.Platform.Tests;
 
 public sealed class PresenceOrderReuseTests(ITestOutputHelper output)
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void UnaffectedViewerSkipsRefreshWithoutAdvancingTheLastDeliveredRevision(bool reuseOrder)
+    {
+        var codec = new L12PresenceSnapshotWireCodec();
+        codec.SetDeltaEnabled(true, reuseOrder);
+        var initial = Queue(Snapshot(1, Entries()));
+        codec.PrepareRefresh(initial)!.Commit();
+        var same = Queue(Snapshot(2, Entries()));
+        Assert.Null(codec.PrepareRefresh(same));
+        Assert.False(codec.PrepareRefresh(same with { ForceFullPresence = true })!.IsDelta);
+        var ordered = Entries();
+        (ordered[1], ordered[2]) = (ordered[2], ordered[1]);
+        Assert.NotNull(codec.PrepareRefresh(Queue(Snapshot(3, ordered))));
+        var changed = Entries();
+        changed[0]["onlineCount"] = 97;
+        var update = codec.PrepareRefresh(Queue(Snapshot(4, changed)))!;
+        Assert.True(update.IsDelta);
+        Assert.Equal(1L, JsonNode.Parse(update.Payload)!["baseRevision"]!.GetValue<long>());
+        update.Commit();
+        Assert.Null(codec.PrepareRefresh(Queue(Snapshot(5, changed))));
+        changed.RemoveAt(1);
+        Assert.NotNull(codec.PrepareRefresh(Queue(Snapshot(6, changed))));
+        codec.SetDeltaEnabled(false);
+        codec.PrepareRefresh(initial)!.Commit();
+        Assert.False(codec.PrepareRefresh(same)!.IsDelta);
+    }
+
     [Fact]
     public void NegotiatedStableOrderReusesBaselineAndPreservesAllEntryValues()
     {

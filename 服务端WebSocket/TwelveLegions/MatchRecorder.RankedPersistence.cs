@@ -332,8 +332,23 @@ public sealed partial class MatchRecorder
     internal Task<IReadOnlyList<L12RankedSettlementOutboxEntry>> ListRankedSettlementReconciliationAsync()
         => ListRankedSettlementOutboxAsync(includeApplied: true);
 
+    internal async Task<IReadOnlyList<L12RankedSettlementOutboxEntry>> PendingRankedSettlementForMatchAsync(
+        string matchId)
+    {
+        // Current matches are lower-case N GUIDs. A historical id can have arbitrary
+        // casing or a different format. Preserve the original ordinal comparison on
+        // a miss; startup reconciliation and season cutovers always read the full set.
+        if (Guid.TryParseExact(matchId, "N", out var id) && id.ToString("N") == matchId)
+        {
+            var exact = await ListRankedSettlementOutboxAsync(includeApplied: false, exactMatchId: matchId);
+            if (exact.Count != 0) return exact;
+        }
+        return (await ListPendingRankedSettlementsAsync()).Where(entry =>
+            string.Equals(entry.MatchId, matchId, StringComparison.OrdinalIgnoreCase)).ToArray();
+    }
+
     private async Task<IReadOnlyList<L12RankedSettlementOutboxEntry>> ListRankedSettlementOutboxAsync(
-        bool includeApplied)
+        bool includeApplied, string? exactMatchId = null)
     {
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync();
@@ -342,10 +357,11 @@ public sealed partial class MatchRecorder
             SELECT o.match_id,o.payload_json,o.payload_hash,o.status,o.attempts,m.season_id
             FROM ranked_settlement_outbox o
             JOIN matches m ON m.match_id=o.match_id AND m.mode_id='ranked'
-            WHERE o.status='pending' OR ($includeApplied=1 AND o.status='applied')
-            ORDER BY o.created_utc,o.match_id;
-            """;
+            WHERE (o.status='pending' OR ($includeApplied=1 AND o.status='applied'))
+            """ + (exactMatchId is null ? "" : " AND o.match_id=$match") +
+            " ORDER BY o.created_utc,o.match_id;";
         command.Parameters.AddWithValue("$includeApplied", includeApplied ? 1 : 0);
+        if (exactMatchId is not null) command.Parameters.AddWithValue("$match", exactMatchId);
         var result = new List<L12RankedSettlementOutboxEntry>();
         await using var reader = await command.ExecuteReaderAsync();
         while (await reader.ReadAsync())

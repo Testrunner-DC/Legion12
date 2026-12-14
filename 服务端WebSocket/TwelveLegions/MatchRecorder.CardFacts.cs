@@ -235,6 +235,15 @@ public sealed partial class MatchRecorder
         };
     }
 
+    // Never queue behind a speculative compression. A burst of room endings can retain
+    // at most four extra full snapshots here. Further rooms use the durable fallback.
+    private readonly SemaphoreSlim _checkpointPreparationSlots = new(4, 4);
+
+    private sealed class CheckpointPreparationSlot(SemaphoreSlim slots) : IDisposable
+    {
+        public void Dispose() => slots.Release();
+    }
+
     private async Task<bool> AppendWithCardFactsAsync(L12GameEngine engine, long sequence, int playerIndex,
         string commandJson, CommandResult result, L12RankedRuntimeCheckpoint? rankedRuntime,
         L12RankedSettlementEnvelope? rankedSettlement, string? requestId,
@@ -272,6 +281,21 @@ public sealed partial class MatchRecorder
         if (budget is not null) budget.CancelAfter(TimeSpan.FromMilliseconds(250));
         L12PerformanceMetrics.Duration("persistence.serialize-and-hash", serializationStartedAt);
         L12PerformanceMetrics.Bytes("persistence.command-state-json", stateJson.Length);
+
+        using var preparation = !inactivityMaintenance && journalV2 && !lightweightRejection
+            && (engine.State.Phase == L12Phase.GameOver || sequence % CheckpointInterval == 0)
+            && _checkpointPreparationSlots.Wait(0)
+                ? new CheckpointPreparationSlot(_checkpointPreparationSlots) : null;
+        if (preparation is not null)
+        {
+            // The room still owns the engine. Predict the common boundaries only. A skipped
+            // rejection, a recovered checkpoint or a retry can shift the durable boundary.
+            var started = L12PerformanceMetrics.Start();
+            checkpointStateJson = engine.SerializeFullState();
+            L12PerformanceMetrics.Duration("persistence.checkpoint-serialize", started);
+            preparedCheckpoint = await PrepareCheckpointAsync(checkpointStateJson);
+            StorageFailureInjector?.Invoke("after-foreground-checkpoint-preparation");
+        }
         L12SyntheticRecorderObservation.Record(L12SyntheticRecorderObservation.Append,
             L12SyntheticRecorderObservation.WaitStarted);
         if (inactivityMaintenance)
@@ -316,6 +340,7 @@ public sealed partial class MatchRecorder
             {
                 // Never save a precompressed candidate containing a newly scrubbed identity.
                 if (inactivityMaintenance) return false;
+                preparedCheckpoint = null;
                 commandJson = ApplyIdentityReplacements(commandJson, identityReplacements);
                 stateJson = ApplyIdentityReplacements(stateJson, identityReplacements);
             }
@@ -392,12 +417,14 @@ public sealed partial class MatchRecorder
                                   || sequence - lastCheckpointSequence >= CheckpointInterval;
                 if (writeCheckpoint)
                 {
-                    var checkpointSerializationStartedAt = L12PerformanceMetrics.Start();
-                    checkpointStateJson ??= engine.SerializeFullState();
+                    if (checkpointStateJson is null)
+                    {
+                        var started = L12PerformanceMetrics.Start();
+                        checkpointStateJson = engine.SerializeFullState();
+                        L12PerformanceMetrics.Duration("persistence.checkpoint-serialize", started);
+                    }
                     checkpointStateJson = ApplyIdentityReplacements(
                         checkpointStateJson, identityReplacements);
-                    L12PerformanceMetrics.Duration("persistence.checkpoint-serialize",
-                        checkpointSerializationStartedAt);
                     L12PerformanceMetrics.Bytes("persistence.checkpoint-json", checkpointStateJson.Length);
                 }
             }

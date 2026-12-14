@@ -64,7 +64,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
     private readonly ConcurrentDictionary<Guid, ProtocolCapabilities> _socketCapabilities = new();
     private readonly ConcurrentDictionary<string, Guid> _activeAccountSockets =
         new(StringComparer.OrdinalIgnoreCase);
-    private readonly SemaphoreSlim _socketClaimGate = new(1, 1);
+    private readonly L12AccountClaimGate _socketClaimGate = new();
     private readonly ConcurrentDictionary<Guid, string> _socketRankedNetworkFingerprints = new();
     private readonly string? _rankedIntegrityHmacKey;
     private readonly L12RankedDevicePrivacy _rankedDevicePrivacy;
@@ -4789,8 +4789,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             CancellationTokenSource? terminalTimeout = null;
             var ownerReleased = false;
             var retired = false;
-            await _socketClaimGate.WaitAsync(cancellationToken);
-            try
+            using (await _socketClaimGate.EnterAsync(binding.AccountId, cancellationToken))
             {
                 if (!_socketPlatformSessions.TryGetValue(sessionId, out var currentBinding))
                     return false;
@@ -4844,7 +4843,6 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                         new L12QueuedPayload(bytes, false, false), terminalTimeout.Token);
                 }
             }
-            finally { _socketClaimGate.Release(); }
 
             if (retired)
             {
@@ -5007,8 +5005,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             var capabilities = ReadProtocolCapabilities(root);
             Guid? previousSocket;
             IReadOnlyList<OutgoingMessage> recovery;
-            await _socketClaimGate.WaitAsync();
-            try
+            using (await _socketClaimGate.EnterAsync(authenticated.Account.Id))
             {
                 // Natural expiry permanently retires this transport before it releases the claim
                 // fence. A hello already read from that transport must not reclaim the same Guid.
@@ -5049,7 +5046,6 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 recovery = await _rooms.RecoveryStateWithAckAsync(sessionId, claim.Recovered);
                 _establishedInboundConnections[sessionId] = 0;
             }
-            finally { _socketClaimGate.Release(); }
 
             var replaced = claim.ReplacedSessionId ?? previousSocket;
             if (replaced is { } oldSessionId && oldSessionId != sessionId)
@@ -5374,9 +5370,10 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         var prepareStartedAt = transportDiagnostic is null && queued.Mode == ExperienceMode.None
             ? 0 : Stopwatch.GetTimestamp();
         var prepared = queued.IsPresenceSnapshot
-            ? presenceSnapshotCodec.Prepare(queued)
+            ? presenceSnapshotCodec.PrepareRefresh(queued)
             : snapshotCodec.Prepare(queued);
         L12ExperienceMetrics.Elapsed(queued.Mode, ExperienceStage.Prepare, prepareStartedAt);
+        if (prepared is null) return;
         transportDiagnostic?.Prepared(prepareStartedAt, Stopwatch.GetTimestamp(), prepared.Payload.Length,
             prepared.IsDelta);
         L12PerformanceMetrics.Bytes(prepared.IsDelta

@@ -329,6 +329,8 @@ public sealed partial class L12RoomManager
                 };
                 if (!_sessions.TryAdd(placeholderId, session))
                     throw new InvalidOperationException("恢复会话占位符冲突");
+                _accountSessionIds.AddOrUpdate(source.AccountIds[player], [placeholderId],
+                    (_, ids) => [.. ids, placeholderId]);
                 addedPlaceholders.Add(placeholderId);
                 room.Sessions.Add(placeholderId);
                 _accountConnectionGenerations.AddOrUpdate(source.AccountIds[player], generation,
@@ -506,7 +508,8 @@ public sealed partial class L12RoomManager
         var failed = 0;
         var entries = includeApplied
             ? await _recorder.ListRankedSettlementReconciliationAsync()
-            : await _recorder.ListPendingRankedSettlementsAsync();
+            : matchId is not null ? await _recorder.PendingRankedSettlementForMatchAsync(matchId)
+                : await _recorder.ListPendingRankedSettlementsAsync();
         foreach (var item in entries
                      .Where(item => matchId is null || string.Equals(item.MatchId, matchId,
                          StringComparison.OrdinalIgnoreCase)))

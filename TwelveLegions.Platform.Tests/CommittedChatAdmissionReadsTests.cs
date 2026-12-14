@@ -389,6 +389,13 @@ public sealed class CommittedChatAdmissionReadsTests
         var reused = prepare.Invoke(null, new[] { friends, presence });
         Assert.Same(Index(f.Store), reused);
         var oldIndex = Index(f.Store);
+        var positions = presence.GetType().GetProperty("Positions")!;
+        var originalPositions = positions.GetValue(presence);
+        Assert.NotNull(originalPositions);
+        var byAccount = Assert.IsAssignableFrom<IReadOnlyDictionary<string, System.Collections.Immutable.ImmutableArray<int>>>(
+            originalPositions);
+        Assert.Equal(rowCount * 2, byAccount.Values.Sum(offsets => offsets.Length));
+        Assert.All(byAccount.Values, offsets => Assert.True(offsets.SequenceEqual(offsets.Order())));
         f.Mutate(() =>
         {
             if (rowCount > 0)
@@ -400,6 +407,7 @@ public sealed class CommittedChatAdmissionReadsTests
             RankedIdentityTestState.SetAccountUsername(f.Store, f.Recipient.Id, "chatrenamed");
         });
         Assert.Same(oldIndex, Index(f.Store));
+        Assert.Same(originalPositions, positions.GetValue(Presence(f.Store)));
         var oldHolder = Holder(f.Store);
         // Blocking changes its own committed set, not the ordered relationship index.
         Assert.True(f.Store.BlockAccount(f.Sender.Id, f.Recipient.Id).Success);

@@ -500,6 +500,23 @@ public sealed partial class MatchRecorder
                 throw new InvalidDataException($"v2 命令重放校验失败：{sequence}");
             }
             cancellationToken.ThrowIfCancellationRequested();
+            // A page may start between checkpoints. Validate the prefix exactly as before,
+            // but no reader consumes its frames. Keep the player input guard (including
+            // envelope overhead) without constructing a JsonDocument or cloning its state.
+            if (sequence <= afterSequence)
+            {
+                if (maximumInputBytes is { } prefixLimit)
+                {
+                    using var sizing = new ReplayInputSizer(matchId, prefixLimit);
+                    JsonSerializer.Serialize(sizing, new
+                    {
+                        Sequence = sequence, ReceivedUtc = rows.GetString(1), PlayerIndex = rows.GetInt32(2),
+                        Command = commandRoot, Accepted = accepted, Error = rows.IsDBNull(5) ? null : rows.GetString(5),
+                        Revision = revision, StateHash = stateHash, State = engine.State,
+                    });
+                }
+                continue;
+            }
             var state = maximumInputBytes is { } stateLimit
                 ? SerializeBoundedReplayState(engine.State, matchId, stateLimit)
                 : JsonSerializer.SerializeToElement(engine.State);
@@ -508,12 +525,12 @@ public sealed partial class MatchRecorder
                 revision, stateHash, state);
             if (maximumInputBytes is { } frameLimit)
             {
-                using var frameBuffer = new ReplayInputBuffer(matchId, frameLimit);
+                using var frameBuffer = new ReplayInputSizer(matchId, frameLimit);
                 JsonSerializer.Serialize(frameBuffer, item);
             }
             cancellationToken.ThrowIfCancellationRequested();
             if (acceptProjectedFrame is null) result.Add(item);
-            else if (sequence > afterSequence && !acceptProjectedFrame(item)) break;
+            else if (!acceptProjectedFrame(item)) break;
         }
         return result;
         }
@@ -941,6 +958,29 @@ public sealed partial class MatchRecorder
         output.Position = 0;
         using var document = JsonDocument.Parse(output);
         return document.RootElement.Clone();
+    }
+
+    // This check only needs the exact encoded length. Never retain a second copy of a
+    // potentially multi-megabyte frame just to discard it after checking the input limit.
+    private sealed class ReplayInputSizer(string matchId, long maximumBytes) : Stream
+    {
+        private long _written;
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => _written;
+        public override long Position { get => _written; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => Count(count);
+        public override void Write(ReadOnlySpan<byte> buffer) => Count(buffer.Length);
+        private void Count(int count)
+        {
+            if (count > maximumBytes - _written) throw PlayerReplayInputTooLarge(matchId);
+            _written += count;
+        }
     }
 
     // Opt-in player-page input protection. Legacy/admin decoders retain their original path.

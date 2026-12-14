@@ -71,6 +71,8 @@ public sealed partial class L12RoomManager
         public required DateTimeOffset CreatedAt { get; init; }
     }
 
+    private sealed record SpectatorView(string? accountId, string name);
+
     private sealed class Room
     {
         private const int MaximumProcessedActionRequests = 256;
@@ -78,6 +80,7 @@ public sealed partial class L12RoomManager
         public required string Code { get; init; }
         public List<Guid> Sessions { get; } = [];
         public List<Guid> Spectators { get; } = [];
+        public IReadOnlyList<SpectatorView> SpectatorViews { get; set; } = [];
         public L12RoomOptions Options { get; set; } = new();
         public required L12OperationsPolicySnapshot OperationsPolicy { get; set; }
         public bool[] Ready { get; } = [false, false];
@@ -159,6 +162,11 @@ public sealed partial class L12RoomManager
     private readonly MatchRecorder _recorder;
     private readonly L12PlatformStore? _platform;
     private readonly ConcurrentDictionary<Guid, Session> _sessions = new();
+    // Only real sessions can be reclaimed. Startup can restore several historical
+    // placeholders; the next successful claim consolidates them into one occupant.
+    private readonly ConcurrentDictionary<string, Guid[]> _accountSessionIds =
+        new(StringComparer.OrdinalIgnoreCase);
+    private readonly L12AccountClaimGate _accountClaims = new();
     private readonly ConcurrentDictionary<string, long> _accountConnectionGenerations =
         new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, L12ConnectionClaimDiagnosticView> _connectionClaimDiagnostics =
@@ -211,22 +219,94 @@ public sealed partial class L12RoomManager
         if (!TryDeploymentMixedGuard(out var deploymentGuard)) throw new L12DeploymentBarrierClosedException();
         using var deployment = deploymentGuard;
         var name = NormalizeName(requestedName);
-        await _sessionRecoveryGate.WaitAsync();
+        using var accountClaim = await _accountClaims.EnterAsync(accountId);
+        KeyValuePair<Guid, Session>[] existing;
+        Room? recoveredRoom = null;
+        var admissionHeld = false;
+        long generation = 0;
         try
         {
-            var existing = _sessions.Where(pair => pair.Key != sessionId && !pair.Value.IsVirtual
-                    && string.Equals(pair.Value.AccountId, accountId, StringComparison.OrdinalIgnoreCase))
-                .OrderByDescending(pair => pair.Value.RoomCode is not null
-                    && _rooms.ContainsKey(pair.Value.RoomCode))
-                .ThenByDescending(pair => pair.Value.ConnectionGeneration)
-                .ToArray();
+            while (true)
+            {
+                if (!admissionHeld)
+                {
+                    await _sessionRecoveryGate.WaitAsync();
+                    admissionHeld = true;
+                }
+                existing = (_accountSessionIds.GetValueOrDefault(accountId) ?? [])
+                    .Where(id => id != sessionId)
+                    .Select(id => _sessions.GetValueOrDefault(id))
+                    .OfType<Session>()
+                    .Where(member => !member.IsVirtual && string.Equals(member.AccountId, accountId,
+                        StringComparison.OrdinalIgnoreCase))
+                    .OrderByDescending(member => member.RoomCode is not null && _rooms.ContainsKey(member.RoomCode))
+                    .ThenByDescending(member => member.ConnectionGeneration)
+                    .Select(member => new KeyValuePair<Guid, Session>(member.Id, member))
+                    .ToArray();
+                // Reserve once, before waiting on the room, just like a non-contended
+                // claim. Only a successful recovery publishes the new session.
+                if (generation == 0)
+                {
+                    var latest = existing.Length == 0 ? 0 : existing.Max(pair => pair.Value.ConnectionGeneration);
+                    generation = Math.Max(_accountConnectionGenerations.GetValueOrDefault(accountId), latest) + 1;
+                    _accountConnectionGenerations[accountId] = generation;
+                }
+                if (existing.FirstOrDefault().Value is not { RoomCode: { } code } source
+                    || !_rooms.TryGetValue(code, out var candidate)
+                    || !CanRecoverTournamentRoom(candidate, accountId, source.IsSpectator))
+                {
+                    recoveredRoom?.Gate.Release();
+                    recoveredRoom = null;
+                    break;
+                }
+                if (recoveredRoom is not null && !ReferenceEquals(recoveredRoom, candidate))
+                {
+                    recoveredRoom.Gate.Release();
+                    recoveredRoom = null;
+                }
+
+                // Never wait for a busy room under the cross-account admission fence.
+                // Re-read membership after waiting: the previous owner may have exited,
+                // changed its matchmaking observation, or been retired by maintenance.
+                if (recoveredRoom is null && !candidate.Gate.Wait(0))
+                {
+                    admissionHeld = false;
+                    _sessionRecoveryGate.Release();
+                    await candidate.Gate.WaitAsync();
+                    recoveredRoom = candidate;
+                    // An unrelated admission may have started while we were queued.
+                    // A single active seat is protected by both the account and room.
+                    // Keep its place ahead of old socket commands even in that case.
+                    if (existing.Length == 1 && candidate.Game is not null
+                        && IsCurrentPlayerMembership(source.Id, source, candidate, requireConnected: false)
+                        && CanRecoverTournamentRoom(candidate, accountId, spectator: false)) break;
+
+                    // A transfer or queued observer must re-read under admission.
+                    // Never wait on the admission fence while holding a room.
+                    if (_sessionRecoveryGate.Wait(0)) admissionHeld = true;
+                    else
+                    {
+                        candidate.Gate.Release();
+                        recoveredRoom = null;
+                    }
+                    continue;
+                }
+                recoveredRoom = candidate;
+                // Queued spectators can transfer rooms under the admission fence.
+                // A seated player in a running game is fully fenced by the room and
+                // account gates, including through a failed durable reconnect.
+                if (candidate.Game is not null
+                    && IsCurrentPlayerMembership(source.Id, source, candidate, requireConnected: false))
+                {
+                    admissionHeld = false;
+                    _sessionRecoveryGate.Release();
+                }
+                break;
+            }
             var previous = existing.FirstOrDefault();
             var hasPrevious = previous.Value is not null;
             var previousGeneration = existing.Length == 0 ? (long?)null
                 : existing.Max(pair => pair.Value.ConnectionGeneration);
-            var knownGeneration = _accountConnectionGenerations.GetValueOrDefault(accountId);
-            var generation = Math.Max(knownGeneration, previousGeneration ?? 0) + 1;
-            _accountConnectionGenerations[accountId] = generation;
 
             string? roomCode = null;
             string? matchId = null;
@@ -258,12 +338,8 @@ public sealed partial class L12RoomManager
                         ? source.RankedBrowserKey : rankedBrowserKey,
                     ConnectionGeneration = generation,
                 };
-                if (source.RoomCode is not null && _rooms.TryGetValue(source.RoomCode, out var recoveredRoom)
-                    && CanRecoverTournamentRoom(recoveredRoom, accountId, source.IsSpectator))
+                if (recoveredRoom is not null)
                 {
-                    await recoveredRoom.Gate.WaitAsync();
-                    try
-                    {
                         var sourceStillMember = _sessions.TryGetValue(previous.Key, out var currentSource)
                             && ReferenceEquals(source, currentSource) && source.RoomCode == recoveredRoom.Code
                             && source.IsSpectator == replacement.IsSpectator
@@ -363,8 +439,6 @@ public sealed partial class L12RoomManager
                         recoveredRoom.Closed = false;
                         RefreshOpponentChatScopeLocked(recoveredRoom);
                         }
-                    }
-                    finally { recoveredRoom.Gate.Release(); }
                 }
                 else
                 {
@@ -394,13 +468,18 @@ public sealed partial class L12RoomManager
                 _sessions[sessionId] = replacement;
             }
 
+            _accountSessionIds[accountId] = [sessionId];
             var capturedAt = _utcNow();
             _connectionClaimDiagnostics[accountId] = new L12ConnectionClaimDiagnosticView(capturedAt,
                 decision, generation, previousGeneration, roomCode, matchId, recoveryRevision, null);
             return new L12SessionClaimResult("session", sessionId, name, recovered, roomCode, generation,
                 decision, previousGeneration, hasPrevious ? previous.Key : null, recoveryRevision);
         }
-        finally { _sessionRecoveryGate.Release(); }
+        finally
+        {
+            recoveredRoom?.Gate.Release();
+            if (admissionHeld) _sessionRecoveryGate.Release();
+        }
     }
 
     public object Connect(Guid sessionId, string? requestedName)
@@ -2591,6 +2670,36 @@ public sealed partial class L12RoomManager
             : room.IsTraining ? ExperienceMode.Sandbox
             : room.Options.MatchModeId == "ranked" ? ExperienceMode.Ranked : ExperienceMode.Ordinary;
 
+    // Recheck every membership and name. Only the immutable display list can survive
+    // a broadcast, never permissions, a request envelope or a connection baseline.
+    private IReadOnlyList<SpectatorView> CaptureSpectatorViews(Room room, Guid[] spectators)
+    {
+        var previous = room.SpectatorViews;
+        List<SpectatorView>? changed = null;
+        var count = 0;
+        foreach (var spectatorId in spectators)
+        {
+            if (!_sessions.TryGetValue(spectatorId, out var spectator)
+                || !spectator.IsSpectator || spectator.IsVirtual || !spectator.Connected
+                || spectator.RoomCode != room.Code) continue;
+            var name = spectator.Name;
+            if (changed is null && count < previous.Count && previous[count].accountId == spectator.AccountId
+                && previous[count].name == name)
+            {
+                count++;
+                continue;
+            }
+            if (changed is null)
+            {
+                changed = new List<SpectatorView>(spectators.Length);
+                for (var i = 0; i < count; i++) changed.Add(previous[i]);
+            }
+            changed.Add(new SpectatorView(spectator.AccountId, name));
+        }
+        if (changed is null && count == previous.Count) return previous;
+        return room.SpectatorViews = (changed ?? previous.Take(count).ToList()).AsReadOnly();
+    }
+
     private IReadOnlyList<OutgoingMessage> BroadcastGame(Room room, bool forceCritical = false,
         Guid? requestSessionId = null, string? requestId = null, Guid? forceFullSessionId = null,
         bool allowCriticalDelta = false)
@@ -2598,14 +2707,7 @@ public sealed partial class L12RoomManager
         var snapshotStartedAt = L12PerformanceMetrics.Start();
         Guid[] spectators;
         lock (room.Spectators) spectators = [.. room.Spectators];
-        var spectatorViews = new List<object>(spectators.Length);
-        foreach (var spectatorId in spectators)
-        {
-            if (!_sessions.TryGetValue(spectatorId, out var spectator)
-                || !spectator.IsSpectator || spectator.IsVirtual || !spectator.Connected
-                || spectator.RoomCode != room.Code) continue;
-            spectatorViews.Add(new { accountId = spectator.AccountId, name = spectator.Name });
-        }
+        var spectatorViews = CaptureSpectatorViews(room, spectators);
         var rankedClock = RankedClockView(room);
         var mode = !L12ExperienceMetrics.Enabled ? ExperienceMode.None
             : forceFullSessionId.HasValue ? ExperienceMode.Recovery
