@@ -20,6 +20,8 @@ const authorizedUpload = `        if: success() && steps.policy.outputs.package 
           overwrite: false`
 
 export function check(source) {
+  const job = source.split('\n  verify-release:\n')[1]?.split('\n    steps:\n')[0] || ''
+  assert.match(job, /^    timeout-minutes: 60$/m, 'bounded full verification must allow the 60-minute job budget')
   assert.match(source, /^concurrency:\n  group: l12-verify-\$\{\{ github\.ref \}\}\n  cancel-in-progress: false$/m,
     'running verification must finish; ordinary synchronization must not cancel it or wait for it')
   assert.doesNotMatch(source, /tar\s+-[a-zA-Z]*c|dotnet\s+publish|releaseSha256\s*"?\s*:/,
@@ -94,6 +96,10 @@ export function check(source) {
 }
 
 check(workflow)
+for (const limit of ['45', '360', '']) {
+  const changed = workflow.replace('    timeout-minutes: 60', limit ? '    timeout-minutes: ' + limit : '')
+  assert.throws(() => check(changed), /60-minute job budget/)
+}
 for (const marker of ['.deployment-drain-capability.json', 'dist-testrun', 'testrun-shared-files.txt']) {
   assert.ok(standard.includes(marker), `standard package retains ${marker}`)
   assert.ok(deploy.includes(marker), `deployer still requires ${marker}`)
@@ -146,4 +152,4 @@ const ownerCall = canonicalCi.split('    & $env:L12_PWSH -NoProfile -NonInteract
 assert(ownerCall && !/-Force\b/.test(ownerCall), 'canonical owner cannot be forced; New-Item directory creation is unrelated')
 for (const project of ['TwelveLegions.Tests', 'TwelveLegions.Platform.Tests'])
   assert.ok(standard.includes(`'${project}/${project}.csproj'`), 'canonical owner retains both full suites')
-console.log('CI single release entry: current workflow, twenty original, ten upload and one concurrency negative mutations passed; running verification preserved, exact three-file publication and all original gates retained.')
+console.log('CI single release entry: current workflow, twenty original, ten upload, one concurrency and three timeout negative mutations passed; running verification preserved, exact three-file publication and all original gates retained.')

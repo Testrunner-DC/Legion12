@@ -18,9 +18,9 @@ permissions:
 jobs:
   verify-release:
     runs-on: ubuntu-latest
-    # Actual Linux rules alone take ~17 min; include the bounded first asset
-    # fetch plus platform/frontend/publish without weakening any individual gate.
-    timeout-minutes: 45
+    # Run 1833 hit the 45-minute job limit during the full canonical build.
+    # Allow time for runner variance, archive checks and the three-file upload.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
