@@ -127,7 +127,6 @@ watch(() => authState.verified, () => {
 }, { flush: 'sync' })
 watch(() => [route.name, route.params.matchId] as const,
 () => { clearReadSession(); error.value = '回放入口已变化，请重新打开' }, { flush: 'sync' })
-watch(selectedStep, step => { archive.value?.focus(step); archive.value?.prefetch(step) })
 onMounted(() => {
   window.addEventListener('online', resumeAfterReadFailure)
   if (!mobileReplayBlocked) void loadReplay()
@@ -206,8 +205,7 @@ async function loadReplay() {
     if (!isCurrentRead(generation)) return
     if (!detail.value) throw new Error('未找到可播放的回放，请返回对局记录重新选择')
     if (!totalSteps.value) throw new Error('这场对局没有可播放的状态快照')
-    selectedStep.value = 0
-    archive.value?.prefetch(0)
+    selectStep(0)
   } catch (reason) {
     if (!isCurrentRead(generation)) return
     error.value = reason instanceof PlatformRequestError && reason.status === 410 && reason.code === 'sandbox_replay_expired'

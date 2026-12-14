@@ -207,6 +207,19 @@ if(process.argv.includes('--baseline')){
     assert.equal(f.state.playing.value,false);assert.equal(f.calls.length,calls)
    }finally{f.dispose()}
   })
+ await test('one replay step performs one focus and one prefetch across Vue updates',async()=>{
+  const f=fixture(async cursor=>makePage(pageNumber(cursor)))
+  try{
+   await f.state.loadReplay();await flush()
+   const loader=f.state.archive.value, calls=[]
+   for(const operation of ['focus','prefetch']){
+    const original=loader[operation].bind(loader)
+    loader[operation]=step=>{calls.push([operation,step]);return original(step)}
+   }
+   f.state.selectStep(1);await flush()
+   assert.deepEqual(calls,[['focus',1],['prefetch',1]])
+  }finally{f.dispose()}
+ })
  await test('actual SFC preserves board during prefetch failure and recovers without page error',async()=>{
   let failures=0;const f=fixture(async cursor=>{if(cursor==='p1'&&failures++===0)throw new RequestError(503,'storage_unavailable');return makePage(pageNumber(cursor))})
   try{await f.state.loadReplay();assert(f.state.currentGame.value);assert.equal(f.state.error.value,'');await new Promise(resolve=>setTimeout(resolve,600));await flush()

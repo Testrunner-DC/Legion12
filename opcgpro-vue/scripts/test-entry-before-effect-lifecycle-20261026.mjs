@@ -150,6 +150,7 @@ class Element {
     this.style = {}
     this.classList = { contains: () => false, add: () => {}, remove: () => {} }
   }
+  matches() { return false }
   cloneNode() { return new Element() }
 }
 
@@ -185,6 +186,7 @@ function reserveEntryWithActualZoneWatcher({ coordinator, paused, effectEvent = 
     resolveMovementSourceZone: projection.resolveMovementSourceZone,
     isMovementCardConcealed: projection.isMovementCardConcealed,
     isAuthoritativePublicFaceMovement: projection.isAuthoritativePublicFaceMovement,
+    persistentMasterMovementAnchorId: projection.persistentMasterMovementAnchorId,
     isLegionEntryMovement,
     legionEntryImpact: () => ({ strength: 0 }),
     movementFactKey: projection.movementFactKey,
@@ -198,7 +200,7 @@ function reserveEntryWithActualZoneWatcher({ coordinator, paused, effectEvent = 
   const source = new Element()
   const callback = compileExpression(movementTree,
     watchCallbackContaining(movementTree, 'claimFreshMovementEvents(props.events, movementClaims)'), {
-      awaitingMatchBaseline: false, props, movementClaims, reset: () => trace.push('zone-reset'),
+      debugOn: { value: false }, awaitingMatchBaseline: false, props, movementClaims, reset: () => trace.push('zone-reset'),
       claimFreshMovementEvents: projection.claimFreshMovementEvents,
       collectKnownCardZones: projection.collectKnownCardZones,
       beginMovementTransactionBatch: projection.beginMovementTransactionBatch,
@@ -244,7 +246,7 @@ function queueEffectWithActualGameBoardWatcher({ coordinator, events, paused }) 
       lastPublicRevealSequence: { value: 79 },
       publicRevealPresentationTracker: { classify: () => ({ kind: 'full-card' }) },
       findLinkedPublicContinuationParent: () => null,
-      publicRevealQueue,
+      publicRevealQueue, publicReveal: { value: null },
       presentationCards: projection.cardEffectPresentationCards,
       publicRevealText: event => event.effectText || event.text,
       entryPresentationTransactionKey: projection.entryPresentationTransactionKey,
@@ -337,7 +339,7 @@ function actualPromptRouting({ prompt = null, readOnly = false, minimized = fals
     computed, props, activeBoardPromptIds, presentationPrompts,
   })
   const visiblePromptModal = compileExpression(boardTree, variableInitializer(boardTree, 'visiblePromptModal'), {
-    computed, promptOverlayMounted, routedPromptModal, promptMinimized: ref(minimized),
+    computed, props, promptOverlayMounted, routedPromptModal, promptMinimized: ref(minimized),
   })
   const modalPresentationPaused = compileExpression(boardTree, variableInitializer(boardTree, 'modalPresentationPaused'), {
     computed,
@@ -369,7 +371,7 @@ function actualPromptRouting({ prompt = null, readOnly = false, minimized = fals
 
 function runActualZonePause(paused) {
   const callback = pausedWatcherCallback(movementTree)
-  const active = { value: { key: 'generic-entry-flight' } }
+  const active = { value: { key: 'generic-entry-flight', presentationStarted: true } }
   const trace = []
   const pendingReservations = new Set([{
     setPaused: value => trace.push(`reservation-paused:${value}`),

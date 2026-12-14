@@ -1032,6 +1032,8 @@ watch(controlledPlayerIndex, () => {
   promptMinimized.value = false
   closeMobileTrialAbility()
 })
+// Keep each presentation consumer independent, sharing only its sequence key.
+const recentEventSequence = computed(() => props.game.recentEvents?.map(event => event.sequence).join(',') ?? '')
 watch(mobileLandscapeViewport, mobile => {
   if (!mobile) {
     // Desktop has no restore controls for the mobile dock. Keep the selection
@@ -1041,7 +1043,7 @@ watch(mobileLandscapeViewport, mobile => {
     closeMobileTrialAbility()
   }
 })
-watch(() => props.game.recentEvents?.map(event => event.sequence).join(',') ?? '', () => {
+watch(recentEventSequence, () => {
   const event = [...(props.game.recentEvents ?? [])].reverse().find(item => item.type === 'hidden-reveal' && item.cards?.length)
   if (!event?.cards?.[0] || event.sequence <= lastHiddenRevealSequence.value) return
   lastHiddenRevealSequence.value = event.sequence
@@ -1049,7 +1051,7 @@ watch(() => props.game.recentEvents?.map(event => event.sequence).join(',') ?? '
   if (hiddenRevealTimer) clearTimeout(hiddenRevealTimer)
   hiddenRevealTimer = setTimeout(() => { hiddenRevealCard.value = null }, cardRevealDuration())
 })
-watch(() => props.game.recentEvents?.map(event => event.sequence).join(',') ?? '', () => {
+watch(recentEventSequence, () => {
   const specialVictory = [...(props.game.recentEvents ?? [])].reverse().find(item => item.type === 'special-victory'
     && item.cards?.some(card => card.cardId === 'S01-02M2'))
   if (!specialVictory) return
@@ -1153,7 +1155,7 @@ function showNextDiceReveal() {
     showNextDiceReveal()
   }, l12AnimationDuration(2200, 700))
 }
-watch(() => props.game.recentEvents?.map(event => event.sequence).join(',') ?? '', () => {
+watch(recentEventSequence, () => {
   const fresh = (props.game.recentEvents ?? [])
     .filter(event => !isDisasterRevealEvent(event) && event.cards?.length && event.sequence > lastPublicRevealSequence.value
       && (isCardEffectPresentationEvent(event) || factionRuneText(event)
@@ -1307,7 +1309,7 @@ watch([modalPresentationPaused, replayZonePresentationBusy], ([modalPaused, zone
     if (!zoneBusy) showNextDiceReveal()
   }
 })
-watch(() => props.game.recentEvents?.map(event => event.sequence).join(',') ?? '', () => {
+watch(recentEventSequence, () => {
   const fresh = (props.game.recentEvents ?? [])
     .filter(event => event.type === 'dice' && event.sequence > lastDiceSequence.value)
     .sort((left, right) => left.sequence - right.sequence)

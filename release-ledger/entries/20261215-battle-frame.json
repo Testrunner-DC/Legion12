@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "20261215-battle-frame",
+  "date": "2026-12-15",
+  "audience": "players",
+  "title": "对战画面与回放操作优化",
+  "changes": [
+    {
+      "category": "battle",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue",
+        "opcgpro-vue/src/l12/net.ts"
+      ],
+      "text": "减少战斗记录较多时每次出牌需要重复处理的画面数据。"
+    },
+    {
+      "category": "replays",
+      "paths": [
+        "opcgpro-vue/src/l12/ReplayPage.vue"
+      ],
+      "text": "跳转回放时，减少重复定位。"
+    }
+  ]
+}

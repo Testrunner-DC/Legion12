@@ -329,6 +329,15 @@ function cloneDeltaContainer(value: any) {
   return value
 }
 
+// Wire frames are fresh JSON trees. Copy-on-write deltas inherit only already
+// sealed subtrees, so publishing a delta need not revisit their descendants.
+function freezePublishedFrame<T>(value: T): T {
+  if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value
+  Object.freeze(value)
+  for (const key of Object.keys(value)) freezePublishedFrame((value as Record<string, unknown>)[key])
+  return value
+}
+
 function cloneDeltaValue(value: any): any {
   if (Array.isArray(value)) return value.map(cloneDeltaValue)
   if (value && typeof value === 'object') {
@@ -1172,10 +1181,10 @@ export function connect(): Promise<void> {
           const resolvesOnlineSnapshotMismatch = l12State.status === 'online'
             && l12State.recoveryPhase === 'snapshot-mismatch'
             && (!incoming.roomCode || l12State.room?.roomCode === incoming.roomCode)
+          lastGameStateEnvelope = freezePublishedFrame(message)
           l12State.game = incoming
           if (current && current.matchId !== incoming.matchId) chatResource.retireOpponent(current.matchId)
           if (incoming.phase === 'GameOver') chatResource.retireOpponent(incoming.matchId)
-          lastGameStateEnvelope = JSON.parse(JSON.stringify(message))
           if (wireWasPlainGameState) gameStateCardFrameRecovery.recordPublishedPlainFrame(message)
           l12State.rankedClock = message.rankedClock
             ? { ...(message.rankedClock as RankedClockView), receivedAtMs: Date.now() }

@@ -1131,15 +1131,15 @@ function showNext() {
         if (movement.playedCard && !movement.legionEntry && !movement.disasterReveal)
           frames.splice(0, frames.length, ...playedCardFrames(movement))
         if (movement.disasterReveal) wrapper.classList.add('zone-card-movement', 'movement-ready')
-        dbgStep(`ANIM ${movement.from}>${movement.to} t=${Math.round(performance.now())} frames=${frames.length} dur=${duration}`)
-        dbgStep('ANIMFRAMES ' + JSON.stringify(frames).slice(0, 420))
-        dbgStep('ANIMRECT from=' + Math.round(movement.fromRect.x) + ',' + Math.round(movement.fromRect.y)
-          + ' ' + Math.round(movement.fromRect.width) + 'x' + Math.round(movement.fromRect.height)
-          + ' to=' + Math.round(movement.toRect.x) + ',' + Math.round(movement.toRect.y)
-          + ' ' + Math.round(movement.toRect.width) + 'x' + Math.round(movement.toRect.height)
-          + ' dx=' + Math.round(dx) + ' dy=' + Math.round(dy)
-          + ' sx=' + scaleX.toFixed(3) + ' sy=' + scaleY.toFixed(3))
         if (debugOn.value) {
+          dbgStep(`ANIM ${movement.from}>${movement.to} t=${Math.round(performance.now())} frames=${frames.length} dur=${duration}`)
+          dbgStep('ANIMFRAMES ' + JSON.stringify(frames).slice(0, 420))
+          dbgStep('ANIMRECT from=' + Math.round(movement.fromRect.x) + ',' + Math.round(movement.fromRect.y)
+            + ' ' + Math.round(movement.fromRect.width) + 'x' + Math.round(movement.fromRect.height)
+            + ' to=' + Math.round(movement.toRect.x) + ',' + Math.round(movement.toRect.y)
+            + ' ' + Math.round(movement.toRect.width) + 'x' + Math.round(movement.toRect.height)
+            + ' dx=' + Math.round(dx) + ' dy=' + Math.round(dy)
+            + ' sx=' + scaleX.toFixed(3) + ' sy=' + scaleY.toFixed(3))
           const hostRect = landscapeTeleportElement()?.getBoundingClientRect()
           const visual = window.visualViewport
           dbgStep(`ANIMCOORD expected=${Math.round(source.x)},${Math.round(source.y)} host=${hostRect
@@ -1152,7 +1152,7 @@ function showNext() {
         try {
           activeGhostAnimation = wrapper.animate(frames,
             { duration, easing: movement.legionEntry || movement.disasterReveal || movement.playedCard ? 'linear' : 'cubic-bezier(.2,.72,.2,1)', fill: 'forwards' })
-          dbgStep('ANIM_CREATED playState=' + activeGhostAnimation.playState
+          if (debugOn.value) dbgStep('ANIM_CREATED playState=' + activeGhostAnimation.playState
             + ' startTime=' + String(activeGhostAnimation.startTime)
             + ' currentTime=' + formatMovementAnimationClockValue(activeGhostAnimation.currentTime)
             + ' timeline=' + formatMovementAnimationClockValue(activeGhostAnimation.timeline?.currentTime)
@@ -1386,9 +1386,12 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
   const transactionBatch = beginMovementTransactionBatch(movementClaims, revision, authoritativeZones)
   const fresh = transactionBatch ? claimFreshMovementEvents(props.events, movementClaims) : []
   const drafts: Array<{ event: ActionEvent; cardIndex: number; draft: Movement }> = []
-  dbgStep(`batch=${transactionBatch ? 'ok' : 'REJECTED'} fresh=${fresh.length} rev=${revision} paused=${props.paused ? 1 : 0} q=${queue.length}`)
-  dbgStep("fresh " + fresh.map(e => e.type + ":" + (e.cards ? e.cards.length : 0)).join(","))
-  if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1')
+  if (debugOn.value) {
+    dbgStep(`batch=${transactionBatch ? 'ok' : 'REJECTED'} fresh=${fresh.length} rev=${revision} paused=${props.paused ? 1 : 0} q=${queue.length}`)
+    dbgStep("fresh " + fresh.map(e => e.type + ":" + (e.cards ? e.cards.length : 0)).join(","))
+  }
+  const debugMovement = typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1'
+  if (debugMovement)
     console.debug('[l12-move] batch', { hasBatch: Boolean(transactionBatch), fresh: fresh.length })
   if (transactionBatch) for (const event of fresh) {
     if (isSupersededLeaveEvent(event, fresh) || isCombatDefeatLeaveEvent(event)) continue
@@ -1398,7 +1401,7 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
       const draft = movementFromEvent(event, cardIndex,
         fallbackRect('center', event.playerIndex ?? props.viewerPlayerIndex),
         fallbackRect('center', event.playerIndex ?? props.viewerPlayerIndex), card, transactionBatch.cursor)
-      if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1')
+      if (debugMovement)
         console.debug('[l12-move] draft', { type: event.type, seq: event.sequence, instanceId: card?.instanceId,
           ok: Boolean(draft), from: draft?.from, to: draft?.to })
       if (!draft) continue
@@ -1411,9 +1414,11 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
         to: draft.to,
         allowSameZone: event.type === 'move' || event.type === 'disaster-reveal',
       })
-      if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1')
-      dbgStep(`CLAIM ${event.type} ${draft.from}>${draft.to} claimed=${claimed ? 1 : 0} concealed=${draft.concealed ? 1 : 0} src=${draft.sourceEvidence ?? '-'}`)
-      dbgStep(`EV seq=${event.sequence} id=${draft.card?.instanceId ?? '-'} rev=${revision} origin=${String(event.originZone ?? '-')} cursor=${movementClaims.zones.get(draft.card?.instanceId ?? '') ?? '-'}`)
+      if (debugOn.value) {
+        dbgStep(`CLAIM ${event.type} ${draft.from}>${draft.to} claimed=${claimed ? 1 : 0} concealed=${draft.concealed ? 1 : 0} src=${draft.sourceEvidence ?? '-'}`)
+        dbgStep(`EV seq=${event.sequence} id=${draft.card?.instanceId ?? '-'} rev=${revision} origin=${String(event.originZone ?? '-')} cursor=${movementClaims.zones.get(draft.card?.instanceId ?? '') ?? '-'}`)
+      }
+      if (debugMovement)
         console.debug('[l12-move] claim-result', { claimed, type: event.type, from: draft.from, to: draft.to,
           instanceId: draft.card?.instanceId })
       if (claimed) {
@@ -1426,7 +1431,7 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
           : draft.sourceEvidence
         const entryTransactionKey = entryMovementTransactionKey(event, draft.from, draft.to, entrySourceEvidence)
         draft.entryTransactionKey = entryTransactionKey ?? undefined
-        dbgStep(`DRAFT ${event.type} ${draft.from}>${draft.to} concealed=${draft.concealed ? 1 : 0} legion=${draft.legionEntry ? 1 : 0}`)
+        if (debugOn.value) dbgStep(`DRAFT ${event.type} ${draft.from}>${draft.to} concealed=${draft.concealed ? 1 : 0} legion=${draft.legionEntry ? 1 : 0}`)
         drafts.push({ event, cardIndex, draft })
       }
     }
