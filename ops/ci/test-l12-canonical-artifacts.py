@@ -26,7 +26,7 @@ class Boundaries(unittest.TestCase):
         folder.mkdir()
         self.manifest = folder / ("l12-release-" + COMMIT + ".json")
         self.release = folder / ("l12-release-" + COMMIT + ".tar.gz")
-        self.cards = self.root / ("l12-card-assets-" + LOCK["assetVersion"] + ".tar.gz")
+        self.cards = folder / ("l12-card-assets-" + LOCK["assetVersion"] + ".tar.gz")
         self.release.write_bytes(b"synthetic-runtime-not-a-package")
         self.cards.write_bytes(b"synthetic-public-images-not-a-package")
         self.document = dict(schema=3, commit=COMMIT, deploymentDrainProtocol=1,
@@ -92,8 +92,21 @@ class Boundaries(unittest.TestCase):
         self.save()
         with self.assertRaisesRegex(ValueError, "OUTPUT_PATH"): self.check()
 
+    def test_cards_must_belong_to_the_manifest_commit(self):
+        # Even a byte-identical archive cannot come from a shared root or
+        # another release. Only the three exact paths are exported to Actions.
+        for directory in (self.root, self.root / ("b" * 40)):
+            with self.subTest(directory=directory.name):
+                directory.mkdir(exist_ok=True)
+                other = directory / self.cards.name
+                other.write_bytes(self.cards.read_bytes())
+                self.document["cardAssetsArchive"] = str(other)
+                self.save()
+                with self.assertRaisesRegex(ValueError, "CANONICAL_OUTPUT_PATH"):
+                    self.check()
+
     def test_lexical_traversal(self):
-        self.document["cardAssetsArchive"] = str(self.root / "dir" / ".." / self.cards.name)
+        self.document["cardAssetsArchive"] = str(self.cards.parent / "dir" / ".." / self.cards.name)
         self.save()
         with self.assertRaisesRegex(ValueError, "OUTPUT_PATH"): self.check()
 
@@ -131,6 +144,10 @@ class Boundaries(unittest.TestCase):
         old = self.root / "original"
         self.release.rename(old)
         os.link(old, self.release)
+        with self.assertRaisesRegex(ValueError, "FILE_NOT_PLAIN"): self.check()
+
+    def test_cards_hard_link(self):
+        os.link(self.cards, self.root / "cache-object")
         with self.assertRaisesRegex(ValueError, "FILE_NOT_PLAIN"): self.check()
 
     def test_directory_is_not_archive(self):

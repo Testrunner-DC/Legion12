@@ -37,9 +37,9 @@ if os.environ['L12_SYNTHETIC_MODE']=='invalid-output': sys.exit(23)
 root=sys.argv[sys.argv.index('--output-root')+1]
 print(json.dumps({key:root+'/'+key for key in ['manifest','releaseArchive','cardAssetsArchive']}))
 `)
-fs.writeFileSync(path.join(mirror, 'ops/windows/verify-l12.ps1'), `param([string]$OutputDirectory,[string]$CacheRoot,[string]$CardAssetDirectory)
+fs.writeFileSync(path.join(mirror, 'ops/windows/verify-l12.ps1'), `param([string]$OutputDirectory,[string]$CacheRoot,[string]$CardAssetDirectory,[switch]$IndependentCardArchive)
 $ErrorActionPreference='Stop'
-@{step='owner';output=$OutputDirectory;cache=$CacheRoot;input=$CardAssetDirectory;host=[Environment]::ProcessPath}|ConvertTo-Json -Compress|Add-Content -LiteralPath $env:L12_SYNTHETIC_TRACE
+@{step='owner';independent=$IndependentCardArchive.IsPresent;output=$OutputDirectory;cache=$CacheRoot;input=$CardAssetDirectory;host=[Environment]::ProcessPath}|ConvertTo-Json -Compress|Add-Content -LiteralPath $env:L12_SYNTHETIC_TRACE
 Write-Host 'synthetic canonical stdout; not a package'
 if($env:L12_SYNTHETIC_MODE -eq 'owner-failure'){[Console]::Error.WriteLine('synthetic native failure');exit 37}
 exit 0
@@ -73,6 +73,7 @@ for (const mode of ['cold','warm','corrupt','owner-failure','invalid-output','ex
   }
   const owner = entries.find(row=>row.step==='owner')
   if (owner) {
+    assert.equal(owner.independent, true, 'CI must request a standalone card archive')
     assert.equal(path.resolve(owner.input), input)
     assert.equal(path.resolve(owner.cache), cache)
     assert.equal(path.resolve(owner.output), output)

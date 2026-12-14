@@ -450,6 +450,17 @@ try {
         $pair[0].sha256 -eq $pair[1].sha256) 'Concurrent builds must publish exactly one card object.'
     $initial = $pair[0].sha256
     Assert-True ((Get-Item -LiteralPath "$sample/B/$name").LinkType -eq 'HardLink') 'Card reference must share the object.'
+    # Exercise the upload boundary on both a cache miss and a cache hit.
+    foreach ($mode in @('cold','warm')) {
+        $destination = Join-Path (New-Item -ItemType Directory -Path "$sample/$mode").FullName $name
+        $artifact = & $archiveTool -Source "$sample/src" -Cache "$sample/ci" -Destination $destination -AssetVersion $version -IndependentCopy | ConvertFrom-Json
+        Assert-True ($artifact.reuse -eq ($mode -eq 'warm') -and $artifact.sha256 -eq $initial -and
+            -not (Get-Item -LiteralPath $destination).LinkType) 'CI must export one independent file with the original digest.'
+    }
+    $refused = $false
+    try { & $archiveTool -Source "$sample/src" -Cache "$sample/o" -Destination "$sample/B/$name" -AssetVersion $version -IndependentCopy }
+    catch { $refused = $_.Exception.Message -like '*fresh destination*' }
+    Assert-True ($refused -and (Get-Item -LiteralPath "$sample/B/$name").LinkType -eq 'HardLink') 'CI cannot adopt or replace a linked output.'
     Remove-Item -LiteralPath "$sample/A/$name" -Force
     (Get-Item -LiteralPath "$sample/src/cards/a.webp").LastWriteTimeUtc = [datetime]::UtcNow.AddDays(-5)
     $cold = & $archiveTool -Source "$sample/src" -Cache "$sample/x" -Destination "$sample/C/$name" -AssetVersion $version | ConvertFrom-Json

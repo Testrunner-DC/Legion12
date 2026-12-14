@@ -49,7 +49,7 @@ def qualify(root, commit, lock):
     result = {"manifest": str(manifest)}
     for key, hash_key, expected, budget in [
         ("releaseArchive", "releaseSha256", root / commit / ("l12-release-" + commit + ".tar.gz"), 150 * 1024**2),
-        ("cardAssetsArchive", "cardAssetsSha256", root / ("l12-card-assets-" + lock["assetVersion"] + ".tar.gz"), assets.MAX_TOTAL_BYTES),
+        ("cardAssetsArchive", "cardAssetsSha256", root / commit / ("l12-card-assets-" + lock["assetVersion"] + ".tar.gz"), assets.MAX_TOTAL_BYTES),
     ]:
         assets.require(document.get(key) == str(expected), "CANONICAL_OUTPUT_PATH")
         plain(expected)

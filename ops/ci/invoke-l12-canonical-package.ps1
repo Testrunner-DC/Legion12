@@ -37,7 +37,7 @@ try {
     # A fresh, actual initialized host captures all native output (including
     # Out-Host inside the one owner). No hand tar/publish, test filter or skip flag.
     & $env:L12_PWSH -NoProfile -NonInteractive -File (Join-Path $repo 'ops/windows/verify-l12.ps1') `
-        -OutputDirectory $OutputRoot -CacheRoot $env:L12_WORK_CACHE -CardAssetDirectory $CardAssetRoot 2>&1 |
+        -OutputDirectory $OutputRoot -CacheRoot $env:L12_WORK_CACHE -CardAssetDirectory $CardAssetRoot -IndependentCardArchive 2>&1 |
         Tee-Object -FilePath $log -Append
     $canonicalExit = $LASTEXITCODE
     if ($canonicalExit -ne 0) { throw "Canonical CI verification failed with exit $canonicalExit" }

@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory)][string]$Source,
     [Parameter(Mandatory)][string]$Cache,
     [Parameter(Mandatory)][string]$Destination,
-    [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$AssetVersion
+    [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$AssetVersion,
+    [switch]$IndependentCopy
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -137,7 +138,11 @@ try {
     if (-not ($flags -band [IO.FileAttributes]::ReadOnly)) {
         [IO.File]::SetAttributes($object, ($flags -bor [IO.FileAttributes]::ReadOnly))
     }
-    if (-not (Test-Path -LiteralPath $Destination)) {
+    # The CI uploader accepts only single-link files. Keep local releases deduplicated.
+    if ($IndependentCopy) {
+        if (Test-Path -LiteralPath $Destination) { throw 'Independent card archive requires a fresh destination' }
+        [IO.File]::Copy($object, $Destination, $false)
+    } elseif (-not (Test-Path -LiteralPath $Destination)) {
         $null = New-Item -ItemType HardLink -Path $Destination -Target $object
     }
     Assert-L12PlainTestPath $Destination

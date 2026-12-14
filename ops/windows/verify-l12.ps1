@@ -6,7 +6,8 @@ param(
     [string]$ProductionBaseCommit = "",
     [ValidateRange(1L, 1099511627776L)][long]$EvidenceBudgetBytes = 480MB,
     [switch]$Force,
-    [switch]$NoReuseSuccessfulStages
+    [switch]$NoReuseSuccessfulStages,
+    [switch]$IndependentCardArchive
 )
 
 $ErrorActionPreference = "Stop"
@@ -348,6 +349,9 @@ try {
     $catalogFiles = (@('cards.s1.json','cards.s2.json','cards.st.json') | ForEach-Object { Join-Path $catalogRoot $_ }) -join ';'
     Invoke-External node (Join-Path $repoRoot 'opcgpro-vue/scripts/audit-l12-card-cdn.mjs') --root $CardAssetDirectory --catalog-files $catalogFiles --presentation-catalog (Join-Path $catalogRoot 'card-archive-assets.json')
 
+    if ($IndependentCardArchive -and (Test-Path -LiteralPath $OutputDirectory)) {
+        throw 'Independent CI artifacts require a fresh output root'
+    }
     New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
     $artifactDirectory = Join-Path $OutputDirectory $commit
     New-Item -ItemType Directory -Path $artifactDirectory -Force | Out-Null
@@ -660,9 +664,11 @@ try {
     # archive next to the manifest, so writing it one level up produced a manifest that pointed at a
     # file no deployer could find.
     $cardAssetsArchive = Join-Path $artifactDirectory "l12-card-assets-$cardAssetsHash.tar.gz"
+    $cardArchiveOptions = @()
+    if ($IndependentCardArchive) { $cardArchiveOptions += '-IndependentCopy' }
     Invoke-TimedExternal "card-assets-archive" pwsh -NoProfile -File (Join-Path $PSScriptRoot "New-L12CardArchive.ps1") `
         -Source $CardAssetDirectory -Cache (Join-Path $env:L12_DEPENDENCY_CACHE 'card-archive-v1') `
-        -Destination $cardAssetsArchive -AssetVersion $cardAssetsHash
+        -Destination $cardAssetsArchive -AssetVersion $cardAssetsHash @cardArchiveOptions
     $cardAssetsSha256 = (Get-FileHash -LiteralPath $cardAssetsArchive -Algorithm SHA256).Hash.ToLowerInvariant()
     # A manifest is only useful if both archives exist where it says they do; assert it here instead
     # of letting a deployer discover a dangling path after a 25-minute package run.
