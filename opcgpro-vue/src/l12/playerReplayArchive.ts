@@ -21,10 +21,11 @@ function invalid(): never {
 
 // This adapter is only for the account-owned route. Read-only rendering grants no archive privilege.
 export function createPlayerReplayReader(matchId: string) {
+  const plan = ReplayArchiveLoader.pagePlan()
   let identity: string | undefined
   return async (cursor: string | undefined, signal: AbortSignal): Promise<PlayerReplayPage> => {
     current(signal)
-    const query = new URLSearchParams({ limit: '50' })
+    const query = new URLSearchParams({ limit: String(plan.limit(cursor)) })
     if (cursor !== undefined) query.set('cursor', cursor)
     const page = await platformRequest<PlayerReplayPage>(
       `/api/matches/${encodeURIComponent(matchId)}/replay?${query}`, {
@@ -49,7 +50,7 @@ export function createPlayerReplayReader(matchId: string) {
     if (identity !== undefined && incomingIdentity !== identity) invalid()
     identity = incomingIdentity
     current(signal)
-    return page
+    return plan.observe(page)
   }
 }
 

@@ -43,12 +43,32 @@ export async function runPlayerReplayPagingTests() {
   }
   const number = cursor => cursor === null || cursor === undefined ? 0 : Number(cursor.slice(1))
   try {
+    await test('align continuations and retries without parsing cursors or sharing readers', async () => {
+      const { ReplayArchiveLoader } = await import(loaderUri)
+      const first = ReplayArchiveLoader.pagePlan(), second = ReplayArchiveLoader.pagePlan()
+      assert.equal(first.limit(), 32)
+      for (const [sequence, expected] of [[32, 64], [63, 33], [77, 51], [96, 64]]) {
+        const cursor = 'opaque/' + sequence
+        first.observe({ items: [{ sequence }], nextCursor: cursor })
+        assert.equal(first.limit(cursor), expected)
+        assert.equal(first.limit(cursor), expected)
+        assert.equal((sequence + expected) % 32, 0)
+        assert.equal(second.limit(cursor), 64)
+      }
+      const calls = []
+      const read = createPlayerReplayReader(match.matchId)
+      globalThis.__playerReplayRequest = async url => { calls.push(url); return page(calls.length - 1) }
+      const signal = new AbortController().signal
+      const start = await read(undefined, signal)
+      await read(start.nextCursor, signal)
+      assert.equal(calls[1], '/api/matches/synthetic-player/replay?limit=62&cursor=p1')
+    })
     await test('provider only uses owned page endpoint with caller signal and one attempt', async () => {
       const calls = [], controller = new AbortController()
       globalThis.__playerReplayRequest = async (...args) => { calls.push(args); return page(0, 1) }
       const result = await createPlayerReplayReader(match.matchId)(undefined, controller.signal)
       assert.equal(result.viewerPlayerIndex, 1); assert.equal(calls.length, 1)
-      assert.equal(calls[0][0], '/api/matches/synthetic-player/replay?limit=50')
+      assert.equal(calls[0][0], '/api/matches/synthetic-player/replay?limit=32')
       assert.equal(calls[0][1].signal, controller.signal); assert.equal(calls[0][1].reliability.maxAttempts, 1)
       assert.equal(calls[0][1].cache, 'no-store')
     })

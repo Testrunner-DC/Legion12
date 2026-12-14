@@ -292,6 +292,53 @@ public sealed class RoomWorkIsolationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AlignedReplayPagesPreserveEveryPlayerFrameWithoutRepeatedPrefixes()
+    {
+        Assert.Equal(32, MatchRecorder.CheckpointInterval);
+        var game = Game("longpage", "PAGEBB");
+        await _recorder.StartAsync(game, account0: "p0", account1: "p1");
+        for (var i = 1; i <= 128; i++) await AppendAsync(game, i);
+        var command = new L12Command("surrender");
+        var end = game.Handle(0, command);
+        Assert.True(end.Accepted);
+        await _recorder.AppendAsync(game, 129, 0, JsonSerializer.Serialize(command), end, "end");
+        await _recorder.CompleteAsync(game);
+        await using var connection = new SqliteConnection($"Data Source={_path}");
+        await connection.OpenAsync();
+
+        async Task<(List<string> Digests, long Repeated)> Read(bool aligned)
+        {
+            var digests = new List<string>();
+            string? cursor = null;
+            long after = 0, repeated = 0;
+            do
+            {
+                using var query = connection.CreateCommand();
+                query.CommandText = "SELECT MAX(sequence) FROM match_state_checkpoints WHERE match_id='longpage' AND sequence<=$after";
+                query.Parameters.AddWithValue("$after", after);
+                repeated += after - Convert.ToInt64(await query.ExecuteScalarAsync());
+                var limit = !aligned ? 50 : after == 0 ? 32 : 64 - (int)(after % 32);
+                var page = (await _recorder.GetPlayerReplayPageAsync("longpage", "p0", "甲", cursor, limit))!;
+                Assert.NotEmpty(page.Items);
+                foreach (var item in page.Items)
+                {
+                    Assert.Equal(++after, item.Sequence);
+                    digests.Add(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                        JsonSerializer.SerializeToUtf8Bytes(item))));
+                }
+                cursor = page.NextCursor;
+            } while (cursor is not null);
+            Assert.Equal(129, digests.Count);
+            return (digests, repeated);
+        }
+        var baseline = await Read(false);
+        var optimized = await Read(true);
+        Assert.Equal(baseline.Digests, optimized.Digests);
+        Assert.True(baseline.Repeated > 0);
+        Assert.Equal(0, optimized.Repeated);
+    }
+
+    [Fact]
     public async Task MidCheckpointPageStillValidatesHiddenPrefixAndBothOwnershipBoundaries()
     {
         var game = Game("paged", "PAGEAA");

@@ -156,12 +156,14 @@ async function loadReplay() {
     else if (isAdminReplay.value) {
       const matchId = String(route.params.matchId ?? '')
       if (matchId) {
-        const [summary, firstPage] = await Promise.all([adminApi.match(matchId), adminApi.replayPage(matchId, undefined, 50, controller.signal)])
+        const plan = ReplayArchiveLoader.pagePlan()
+        const [summary, firstPage] = await Promise.all([adminApi.match(matchId), adminApi.replayPage(matchId, undefined, plan.limit(), controller.signal)])
         if (!isCurrentRead(generation)) return
         detail.value = { ...adminReplayDetail({ ...summary, replay: firstPage.items }), commands: [] }
         detail.value.match.commandCount = firstPage.totalCommands
         indexBuilder = createReplayIndexAccumulator(detail.value.viewerPlayerIndex, true)
-        const loader = new ReplayArchiveLoader((cursor, signal) => adminApi.replayPage(matchId, cursor, 50, signal), {
+        const loader = new ReplayArchiveLoader(async (cursor, signal) =>
+          plan.observe(await adminApi.replayPage(matchId, cursor, plan.limit(cursor), signal)), {
           matchId,
           onPage: (commands, start) => indexBuilder.append(commands, start),
           onChange: () => {
@@ -175,7 +177,7 @@ async function loadReplay() {
           },
         })
         archive.value = loader
-        loader.seed(firstPage)
+        loader.seed(plan.observe(firstPage))
       }
     } else if (route.name === 'match-replay') {
       const matchId = String(route.params.matchId ?? '')

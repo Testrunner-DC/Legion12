@@ -45,6 +45,24 @@ function sleep(milliseconds: number, signal: AbortSignal): Promise<void> {
 // This is a bounded cache of already authorized archive frames, never game authority.
 // Descriptors and the public index survive eviction; private raw states do not.
 export class ReplayArchiveLoader {
+  // Journal V2 checkpoints are normally 32 events apart. Start with a small
+  // page, then ask for two intervals. A byte-limited page can stop early, so
+  // use its last actual sequence, never decode or synthesize the opaque cursor.
+  static pagePlan() {
+    const interval = 32
+    const continuation = new Map<string, number>()
+    return {
+      limit: (cursor?: string) => cursor === undefined ? interval : continuation.get(cursor) ?? interval * 2,
+      observe<T extends ReplayArchivePage>(page: T): T {
+        const last = page.items.at(-1)?.sequence
+        if (page.nextCursor && last !== undefined && Number.isSafeInteger(last) && last > 0
+          && last % interval !== 0 && !continuation.has(page.nextCursor))
+          continuation.set(page.nextCursor, interval * 2 - last % interval)
+        return page
+      },
+    }
+  }
+
   readonly pages: PageEntry[] = []
   total = 0
   issue: ReplayReadIssue | null = null

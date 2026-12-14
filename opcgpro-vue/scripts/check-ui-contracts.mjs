@@ -1077,7 +1077,8 @@ const contracts = [
     && gamePage.includes('leaveRoom()') && gamePage.includes('router.push(destination)')
     && !gamePage.includes('returnToRoom'), '胜负结算必须保持到玩家主动返回；返回时离开当前房间，并按教学、测试沙盒、赛事或普通大厅的来源回到对应入口'],
   [adminMatches.includes("name: 'admin-match-replay'")
-    && replayPage.includes('Promise.all([adminApi.match(matchId), adminApi.replayPage(matchId, undefined, 50, controller.signal)])')
+    && replayPage.includes('Promise.all([adminApi.match(matchId), adminApi.replayPage(matchId, undefined, plan.limit(), controller.signal)])')
+    && replayPage.includes('plan.observe(await adminApi.replayPage(matchId, cursor, plan.limit(cursor), signal))')
     && replayPage.includes('ensureReplayStepLoaded') && replayPage.includes('new ReplayArchiveLoader(')
     && adminMatches.includes('view: view.value') && replayPage.includes("query: { ...route.query, section: 'matches'")
     && replayModel.includes('export function adminReplayDetail')
