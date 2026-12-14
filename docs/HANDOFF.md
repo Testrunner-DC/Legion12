@@ -1,5 +1,11 @@
 # 十二军团简短交接
 
+## 2026-12-15 PERF-13　全站性能第二批
+
+基于 23dfe111。按同日 TASK-LEDGER 和 BUGFIX-REGISTRY 逐项回看。平台、跨房间、好友、赛季榜、观战、回放已完成本地验证。双端探针只在隔离 Vite 和本机测试宿主启用，不改变发布客户端、协议或玩家数据采集。对战 9,143 项、平台 3,452 项，合计 12,595 项通过，零跳过。前端 14 组检查、两套类型检查与双构建通过。部署继续暂停。
+
+双端复跑用单独 pwsh 运行 scripts/paired-battle/Measure-L12PairedBattle.ps1，传入受管依赖根 CacheRoot、独立热目录 WorkRoot、全新证据目录 EvidenceRoot。环境需要已安装项目依赖、Playwright 与 Edge。输出 paired-battle.json，client 内各字段均为相对本机点击的累计毫秒，engineMs、persistenceMs 分别为服务器耗时，不能与端到端相加。继续核查进位完整保存、32 房间常规操作延迟与长局交互。
+
 ## 2026-12-15 PERF-13、STORE-01D　全站性能首批
 
 已接入 fda5cd74 并补齐其选择器发布记录。五组源码见 22bf2b94、37c9d659、6ef7a9e5、0ad311b9、2a7d8ce5。串行游戏、平台合计 12,591 项通过，合并后前端双构建通过。验证与后续按同日 TASK-LEDGER、BUGFIX-REGISTRY 分项追踪。保留上次部署状态，不自动部署或修改维护。首要后续为大库非命中时的写入与分配，以及高峰时段点击到双方可操作帧。
