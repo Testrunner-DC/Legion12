@@ -45,17 +45,26 @@ public sealed partial class L12PlatformStore
         }
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = """
-            SELECT deck.name,deck.current_version,deck.current_payload_hash,deck.owner_id,deck.public_code,
-                   deck.updated_utc,content.revision,content.content_hash,content.updated_utc,
-                   EXISTS(SELECT 1 FROM published_deck_content_revisions WHERE publication_id=deck.publication_id),deck.representative_card_ids_json
-            FROM published_decks deck
-            LEFT JOIN published_deck_content_heads content ON content.publication_id=deck.publication_id
-            WHERE deck.publication_id=$id AND deck.is_deleted=0;
-            """;
+        command.CommandText = PublicDeckHeadSql + " WHERE deck.publication_id=$id AND deck.is_deleted=0;";
         command.Parameters.AddWithValue("$id", row.Id);
         using var reader = command.ExecuteReader();
-        if (!reader.Read() || row.Version < 1 || reader.GetString(0) != row.Name || reader.GetInt32(1) != row.Version
+        if (!reader.Read()) throw new InvalidDataException("公开牌库头与已提交代际不一致");
+        return ReadPublicDeckHead(reader, row, catalog, policy, viewer, frozenCatalogVersion, frozenAuthor);
+    }
+
+    private const string PublicDeckHeadSql = """
+            SELECT deck.name,deck.current_version,deck.current_payload_hash,deck.owner_id,deck.public_code,
+                   deck.updated_utc,content.revision,content.content_hash,content.updated_utc,
+                   EXISTS(SELECT 1 FROM published_deck_content_revisions WHERE publication_id=deck.publication_id),deck.representative_card_ids_json,deck.publication_id
+            FROM published_decks deck
+            LEFT JOIN published_deck_content_heads content ON content.publication_id=deck.publication_id
+            """;
+
+    private PublicDeckReadHead ReadPublicDeckHead(SqliteDataReader reader, PublishedDeckRow row,
+        L12Catalog catalog, L12OperationsPolicySnapshot policy, L12AuthenticatedSession? viewer,
+        string? frozenCatalogVersion, string? frozenAuthor)
+    {
+        if (row.Version < 1 || reader.GetString(0) != row.Name || reader.GetInt32(1) != row.Version
             || reader.GetString(2) != row.PayloadHash || reader.GetString(3) != row.OwnerId
             || reader.GetString(4) != row.PublicCode || DateTimeOffset.Parse(reader.GetString(5)) != row.UpdatedAt
             || !Equals(RepresentativeJson(row.RepresentativeCardIds), reader.IsDBNull(10) ? DBNull.Value : reader.GetString(10)))

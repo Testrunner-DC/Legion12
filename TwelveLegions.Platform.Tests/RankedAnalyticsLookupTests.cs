@@ -6,6 +6,29 @@ namespace TwelveLegions.Platform.Tests;
 [Collection("Platform environment")]
 public sealed class RankedAnalyticsLookupTests
 {
+    [Fact]
+    public void SeasonPagePreservesFactionTitlesOrderingAndViewerRankBeyondCutoff()
+    {
+        using var f = new RankedIdentityFixture();
+        var alpha = f.CreateAccount("rankalpha");
+        var beta = f.CreateAccount("rankbeta");
+        var gamma = f.CreateAccount("rankgamma");
+        var outsider = f.CreateAccount("rankout");
+        f.CommitProfile(gamma.Id, "order", 9000, 10);
+        f.CommitProfile(beta.Id, "order", 9000, 10);
+        f.CommitProfile(alpha.Id, "chaos", 10000, 10);
+        f.CommitProfile(outsider.Id, "order", 11000, 0);
+        var page = f.Store.RankedLeaderboard(limit: 1, viewerAccountId: gamma.Id.ToUpperInvariant());
+        Assert.Equal(new[] { "rankalpha", "rankgamma" }, page.Select(row => row.Username));
+        Assert.Equal(new[] { 1, 3 }, page.Select(row => row.Rank));
+        var faction = f.Store.RankedLeaderboard("ORDER");
+        Assert.Equal(new[] { "rankbeta", "rankgamma" }, faction.Select(row => row.Username));
+        Assert.Equal(faction[1].Titles, page[1].Titles);
+        Assert.Equal(2, faction[1].Rank);
+        f.CommitProfile(gamma.Id, "order", 12000, 10);
+        Assert.Equal("rankgamma", f.Store.RankedLeaderboard().First().Username);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

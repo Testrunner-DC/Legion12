@@ -208,16 +208,15 @@ watch(() => [platformState.account?.id, platformState.token], async () => {
   // 账号切换后的首批读取常常早于本机牌库打开：先等它就绪，别把「正在打开」报成错误。
   const switchEpoch = libraryAccountEpoch
   await whenDeckCacheReady()
-  if (switchEpoch !== libraryAccountEpoch) return
-  const context = libraryContext(), snapshot = loadSavedDecksState()
-  saved.value = snapshot.status === 'unavailable' ? {} : snapshot.decks
+  if (libraryDisposed || switchEpoch !== libraryAccountEpoch) return
+  const context = libraryContext()
+  applyLibraryCacheSnapshot()
   privateSummaryPage.value = null
   privateLoadState.value = platformState.account ? 'loading' : 'available'
   privateLoadError.value = ''
   ownedAlternateArts.value = []
   deletingMine.value = ''; publishName.value = ''; showPublish.value = false
   closeImagePreview()
-  notice.value = snapshot.status === 'unavailable' ? snapshot.error.message : ''
   ownReferences.value = []; referenceState.value = 'idle'; referenceError.value = ''
   if (libraryMounted) {
     await loadSummarySources()
@@ -227,11 +226,15 @@ watch(() => [platformState.account?.id, platformState.token], async () => {
     await initializeDeckCache()
     if (libraryDisposed || !libraryContextCurrent(context, false)) return
     applyLibraryCacheSnapshot()
-    const [decks, arts] = await Promise.all([
+    // An identity change can supersede the initial mount before its catalog
+    // batch starts. The static catalog loader already coalesces in-flight work.
+    const [decks, arts, cards] = await Promise.all([
       platformState.account ? loadMineDirectory().then(() => null) : ensureOfficialPrebuiltDecks(),
       platformState.account ? alternateArtApi.mine() : Promise.resolve([] as AlternateArt[]),
+      catalog.value.length ? null : loadDeckCatalog().catch(() => null),
     ])
     if (!libraryDisposed && libraryContextCurrent(context, false)) {
+      if (cards) catalog.value = cards
       if (decks) saved.value = decks
       ownedAlternateArts.value = arts
     }
@@ -323,21 +326,30 @@ onMounted(async () => {
     window.addEventListener('pointerup', releaseHotDeckTouches, true)
     window.addEventListener('pointercancel', releaseHotDeckTouches, true)
   }
+  // Flush restored filters before enabling the change watchers. The public
+  // directory can render while the local database is still opening.
+  await nextTick()
+  if (libraryDisposed) return
   libraryMounted = true
-  // 首次快照前先等本机牌库就绪，避免把「正在打开」显示成错误。
-  await whenDeckCacheReady()
-  window.addEventListener('l12-deck-cache-changed', applyLibraryCacheSnapshot)
-  if (!platformState.account) privateLoadState.value = 'available'
   const context = libraryContext()
+  const summaryRead = loadSummarySources()
+  await whenDeckCacheReady()
+  if (libraryDisposed) return
+  window.addEventListener('l12-deck-cache-changed', applyLibraryCacheSnapshot)
+  if (!libraryContextCurrent(context, false)) return
+  if (!platformState.account) privateLoadState.value = 'available'
   try { await initializeDeckCache() }
   catch (error) { if (libraryContextCurrent(context, false)) notice.value = error instanceof Error ? error.message : '本机事务牌库未就绪' }
   if (libraryDisposed || !libraryContextCurrent(context, false)) return
   applyLibraryCacheSnapshot()
-  await loadSummarySources()
+  await summaryRead
   if (libraryDisposed || !libraryContextCurrent(context, false)) return
   try {
-    const [cards, decks, arts] = await Promise.all([
-      loadDeckCatalog().then(cards => { catalog.value = cards; return cards }),
+    const [, decks, arts] = await Promise.all([
+      loadDeckCatalog().then(cards => {
+        if (!libraryDisposed && libraryContextCurrent(context, false)) catalog.value = cards
+        return cards
+      }),
       (platformState.account ? loadMineDirectory().then(() => null) : ensureOfficialPrebuiltDecks()).catch(error => {
         if (libraryContextCurrent(context, false) && deckErrorBelongsToCurrentAccount(error))
           notice.value = error instanceof Error ? error.message : '本机牌库暂不可读取'
@@ -345,12 +357,11 @@ onMounted(async () => {
       }),
       platformState.account ? alternateArtApi.mine().catch(() => [] as AlternateArt[]) : Promise.resolve([] as AlternateArt[]),
     ])
-    if (!libraryContextCurrent(context, false)) return
-    catalog.value = cards
+    if (libraryDisposed || !libraryContextCurrent(context, false)) return
     if (decks) saved.value = decks
     ownedAlternateArts.value = arts
     const policy = await getEffectiveOperationsPolicy().catch(() => null)
-    if (!libraryContextCurrent(context, false)) return
+    if (libraryDisposed || !libraryContextCurrent(context, false)) return
     operationsPolicy.value = policy
     void loadOwnReferences()
     await nextTick()
@@ -433,20 +444,30 @@ const referenceGate = createSummaryRequestGate(() => JSON.stringify({ ...library
 async function loadSummarySources() {
   if (!libraryMounted || libraryDisposed) return
   const request = summaryQuery(), current = summaryGate.begin()
-  const baseline: PublicDeckSummaryQuery = { source: 'all', page: 1, pageSize: 16, sort: 'trend' }
+  const baseline = { source: 'all', page: 1, pageSize: 16, sort: 'trend' } satisfies PublicDeckSummaryQuery
   // Keep the last successful page visible during revalidation. Clearing the
   // entire grid for every filter/navigation read makes a transient timeout
   // look like data loss and encourages manual refresh storms.
   if (!summaryPage.value) publicLoadState.value = 'loading'
   publicLoadError.value = ''
   try {
-    const [response, baselineResponse] = await Promise.all([deckLibraryApi.summaries(request), deckLibraryApi.summaries(baseline)])
-    const page = validateSummaryPage(response, request), global = validateSummaryPage(baselineResponse, baseline)
+    // Only an unfiltered first trend page contains both the global facets and
+    // the full hot strip. A false legal filter is still a filter.
+    const coversTrend = request.source === baseline.source && request.page === baseline.page
+      && request.sort === baseline.sort && (request.pageSize ?? 0) >= baseline.pageSize
+      && request.keyword === undefined && request.masterId === undefined && request.faction === undefined
+      && request.legal === undefined && request.environment === undefined && request.cardId === undefined
+      && request.updatedAfter === undefined
+    const [response, baselineResponse] = await Promise.all([
+      deckLibraryApi.summaries(request), coversTrend ? null : deckLibraryApi.summaries(baseline),
+    ])
+    const page = validateSummaryPage(response, request)
+    const global = coversTrend ? page : validateSummaryPage(baselineResponse!, baseline)
     if (!current()) return
     if (page.catalogVersion !== global.catalogVersion || page.policyVersion !== global.policyVersion)
       throw new Error('牌库目录规则正在变化，请刷新后重新筛选')
     summaryPage.value = page; published.value = page.items; publicLoadState.value = 'available'
-    facetPage.value = global; hotSummaries.value = global.items
+    facetPage.value = global; hotSummaries.value = global.items.slice(0, baseline.pageSize)
     if (plazaPage.value > Math.max(1, Math.ceil(page.total / PAGE_SIZE))) plazaPage.value = Math.max(1, Math.ceil(page.total / PAGE_SIZE))
   } catch (error) {
     if (current()) {

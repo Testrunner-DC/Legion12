@@ -46,7 +46,11 @@ public sealed partial class L12PlatformStore
                 // Official-only reads must not decode or hash every published deck. Besides
                 // avoiding needless work, this preserves the feature-disabled semantics when
                 // the public directory is switched off by policy.
-                publishedInputs = !publicEnabled || string.Equals(query.Source, "official", StringComparison.Ordinal)
+                var includePublic = publicEnabled && !string.Equals(query.Source, "official", StringComparison.Ordinal);
+                var owners = new Dictionary<string, AccountRow>(StringComparer.Ordinal);
+                if (includePublic && data.PublishedDecks.Count != 0)
+                    foreach (var account in data.Accounts) owners.TryAdd(account.Id, account);
+                publishedInputs = !includePublic
                     ? [] : data.PublishedDecks.Select(row =>
                 {
                     var payload = RequireDeckPayload(data, row.PayloadHash, row.MasterId);
@@ -61,7 +65,7 @@ public sealed partial class L12PlatformStore
                     foreach (var representative in row.RepresentativeCardIds ?? [])
                         fingerprint.Append(representative).Append(',');
                     fingerprint.Append('\u001e');
-                    var owner = data.Accounts.FirstOrDefault(account => account.Id == row.OwnerId);
+                    var owner = owners.GetValueOrDefault(row.OwnerId);
                     return new PublishedDeckSummaryInput(row.Id, row.OwnerId,
                         owner is null ? "已注销玩家" : PublicUsername(owner), row.Name, row.MasterId,
                         row.PublicCode, row.Version, row.CreatedAt, row.UpdatedAt, row.PayloadHash,
@@ -164,20 +168,40 @@ public sealed partial class L12PlatformStore
                 using var transaction = connection.BeginTransaction(deferred: true);
                 ValidatePublicDeckReadGeneration(connection, transaction, cacheKey.DataVersion);
                 pinned = new L12PublicDeckSummaryView[items.Length];
+                // Validate the read generation once. The page (at most 100 items)
+                // and all heads below share this exact SQLite read transaction.
+                using var command = connection.CreateCommand();
+                command.Transaction = transaction;
+                var pending = new Dictionary<string, int>(StringComparer.Ordinal);
+                var parameters = new List<string>();
                 for (var index = 0; index < items.Length; index++)
                 {
                     var item = includeCover ? items[index] : items[index] with { CoverCardIds = null };
-                    if (item.Source == "official")
+                    pinned[index] = item with { ReadToken = null };
+                    if (item.Source == "official") continue;
+                    if (!publishedById.ContainsKey(item.Id) || !pending.TryAdd(item.Id, index))
+                        throw new InvalidDataException("公开牌库摘要页引用了不存在或重复的已提交目录项");
+                    var parameter = "$id" + index.ToString(CultureInfo.InvariantCulture);
+                    parameters.Add(parameter);
+                    command.Parameters.AddWithValue(parameter, item.Id);
+                }
+                if (pending.Count != 0)
+                {
+                    command.CommandText = PublicDeckHeadSql + " WHERE deck.is_deleted=0 AND deck.publication_id IN ("
+                        + string.Join(",", parameters) + ");";
+                    using var reader = command.ExecuteReader();
+                    while (reader.Read())
                     {
-                        pinned[index] = item with { ReadToken = null };
-                        continue;
+                        var id = reader.GetString(11);
+                        if (!pending.Remove(id, out var index))
+                            throw new InvalidDataException("公开牌库头与已提交代际不一致");
+                        var input = publishedById[id];
+                        var head = ReadPublicDeckHead(reader, PublishedDeckRowFromSummaryInput(input),
+                            catalog, policy, viewer, catalogVersion, input.Author);
+                        pinned[index] = pinned[index] with { ReadToken = head.Token };
                     }
-                    if (!publishedById.TryGetValue(item.Id, out var input))
-                        throw new InvalidDataException("公开牌库摘要页引用了不存在的已提交目录项");
-                    var row = PublishedDeckRowFromSummaryInput(input);
-                    var head = CapturePublicDeckReadHead(connection, transaction, row, catalog, policy, viewer, catalogVersion,
-                        input.Author, cacheKey.DataVersion);
-                    pinned[index] = item with { ReadToken = head.Token };
+                    if (pending.Count != 0)
+                        throw new InvalidDataException("公开牌库头与已提交代际不一致");
                 }
                 transaction.Commit();
             }

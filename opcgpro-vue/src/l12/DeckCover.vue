@@ -1,10 +1,33 @@
+<script lang="ts">
+import { computed, type ComputedRef } from 'vue'
+import type { DeckCard } from './decks'
+
+// All covers of a directory page receive the same catalog. Index that array
+// once, retaining reactive invalidation for card replacements within it.
+const coverIndexes = new WeakMap<readonly DeckCard[], ComputedRef<ReadonlyMap<string, DeckCard>>>()
+function coverIndex(catalog: readonly DeckCard[]) {
+  let index = coverIndexes.get(catalog)
+  if (!index) {
+    index = computed(() => {
+      const cards = new Map<string, DeckCard>()
+      for (const card of catalog) {
+        cards.set(card.id, card)
+        cards.set(card.id.toLocaleUpperCase('en-US'), card)
+      }
+      return cards
+    })
+    coverIndexes.set(catalog, index)
+  }
+  return index.value
+}
+</script>
+
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
 import CardImage from './CardImage.vue'
 import { getFactionPresentation } from './factionPresentation'
 import { masterDeckBannerUrl as resolveMasterDeckBannerUrl } from './specialAssets'
 import { selectDeckCoverCardIds, validateDeckCoverCardIds } from './deckCover'
-import type { DeckCard } from './decks'
 
 const props = withDefaults(defineProps<{
   name: string
@@ -26,14 +49,7 @@ const props = withDefaults(defineProps<{
   sourceCardIds: undefined,
 })
 
-const byId = computed(() => {
-  const cards = new Map<string, DeckCard>()
-  for (const card of props.catalog) {
-    cards.set(card.id, card)
-    cards.set(card.id.toLocaleUpperCase('en-US'), card)
-  }
-  return cards
-})
+const byId = computed(() => coverIndex(props.catalog))
 const master = computed(() => byId.value.get(props.masterId) ?? byId.value.get(props.masterId.toLocaleUpperCase('en-US')))
 const presentation = computed(() => getFactionPresentation(props.faction || master.value?.faction))
 const cards = computed(() => {

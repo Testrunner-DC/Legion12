@@ -845,12 +845,13 @@ await unavailablePrivateCacheDoesNotBlockPublicLibrary()
     { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
   for (const scenario of ['same-context', 'actor-changed', 'disposed']) {
     const publicRead = deferred(), snapshot = { value: [] }, notice = { value: '' }
-    let contextCurrent = true, privateStarts = 0
+    const cacheReady = deferred()
+    let contextCurrent = true, privateStarts = 0, summaryStarts = 0
     const environment = {
       restoreFiltersFromRoute: () => {}, libraryMounted: false,
-      window: { addEventListener() {} }, initializeDeckCache: async () => {}, whenDeckCacheReady: async () => true,
+      window: { addEventListener() {} }, initializeDeckCache: async () => {}, whenDeckCacheReady: () => cacheReady.promise,
       libraryContext: () => ({}), libraryContextCurrent: () => contextCurrent,
-      loadSummarySources: () => publicRead.promise, loadOwnReferences: () => {},
+      loadSummarySources: () => { summaryStarts++; return publicRead.promise }, loadOwnReferences: () => {},
       loadDeckCatalog: async () => { privateStarts++; return [] },
       ensureOfficialPrebuiltDecks: async () => { privateStarts++; return {} },
       loadMineDirectory: async () => { privateStarts++ },
@@ -868,12 +869,53 @@ await unavailablePrivateCacheDoesNotBlockPublicLibrary()
       + ';return {initialize,dispose(){libraryDisposed=true;}}')(...Object.values(environment))
     const running = runtime.initialize()
     await Promise.resolve()
+    assert.equal(summaryStarts, 1, 'Public directory starts before local cache is ready')
+    cacheReady.resolve(true)
+    await Promise.resolve(); await Promise.resolve()
     assert.equal(privateStarts, 0, 'No private/catalog/art batch starts while public directory reads are pending')
     if (scenario === 'actor-changed') contextCurrent = false
     if (scenario === 'disposed') runtime.dispose()
     publicRead.resolve(); await running
     assert.equal(privateStarts, scenario === 'same-context' ? 3 : 0)
     assert.equal(notice.value, '')
+  }
+}
+// An account switch can supersede the initial mount before the static catalog
+// started. Its replacement batch still needs cards, without stale account data.
+{
+  const script = actualScript('../src/l12/site/DeckLibraryPage.vue')
+  const watcher = script.statements.find(node => ts.isExpressionStatement(node) && ts.isCallExpression(node.expression)
+    && node.expression.expression.getText(script) === 'watch'
+    && node.expression.arguments[0]?.getText(script).includes('platformState.account?.id, platformState.token'))
+  const code = ts.transpileModule('const switchAccount = ' + watcher.expression.arguments[1].getText(script),
+    { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+  for (const stale of [false, true]) {
+    let current = true, catalogStarts = 0, snapshots = 0
+    const catalog = { value: [] }, arts = { value: [] }, pending = deferred()
+    const variables = ['privateSummaryPage', 'privateLoadState', 'privateLoadError', 'deletingMine', 'publishName',
+      'showPublish', 'ownReferences', 'referenceState', 'referenceError', 'notice', 'saved']
+    const env = {
+      ...Object.fromEntries(variables.map(key => [key, { value: null }])),
+      libraryAccountEpoch: 0, privateDirectorySequence: 0, privateDirectoryRequests: new Map(),
+      mineBodyReadSequence: 0, publishRequestSequence: 0, pendingPublicDeckPublish: null,
+      libraryMounted: true, libraryDisposed: false, platformState: { account: { id: 'synthetic' } },
+      whenDeckCacheReady: async () => true, libraryContext: () => ({}), libraryContextCurrent: () => current,
+      applyLibraryCacheSnapshot: () => { snapshots++ }, initializeDeckCache: async () => {}, closeImagePreview: () => {},
+      loadSummarySources: async () => {}, loadMineDirectory: async () => {}, loadOwnReferences: async () => {},
+      ownedAlternateArts: arts, alternateArtApi: { mine: async () => ['synthetic-art'] }, catalog,
+      loadDeckCatalog: async () => { catalogStarts++; return pending.promise },
+      deckErrorBelongsToCurrentAccount: () => true,
+    }
+    const switchAccount = new Function(...Object.keys(env), code + ';return switchAccount')(...Object.values(env))
+    const running = switchAccount()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(snapshots, 2); assert.equal(catalogStarts, 1)
+    current = !stale
+    pending.resolve(['synthetic-card'])
+    await running
+    assert.deepEqual(catalog.value, stale ? [] : ['synthetic-card'])
+    assert.deepEqual(arts.value, stale ? [] : ['synthetic-art'])
+    assert.equal(env.notice.value, null)
   }
 }
 console.log('Deck authority/migration/Quota/unavailable, real queued public copies, authentication ABA, editor stage and public-init isolation passed')

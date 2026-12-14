@@ -82,6 +82,28 @@ for (const name of ['DeckCover.vue', 'SavedDeckSelector.vue', 'L12DeckEditor.vue
   assert(component.styles.every(style => !style.content.includes('prefers-reduced-motion')),
     `shared deck-cover hover must not be suppressed in ${name}`)
 }
+const cover = parse(fs.readFileSync(path.join(front, 'src/l12/DeckCover.vue'), 'utf8')).descriptor
+assert.match(cover.scriptSetup.content, /computed\(\(\) => coverIndex\(props.catalog\)\)/)
+const shared = ts.transpileModule(cover.script.content, {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+}).outputText
+const coverIndex = new Function('exports', 'require', shared + ';return coverIndex')({}, id => {
+  assert.equal(id, 'vue')
+  return { computed }
+})
+const catalog = ref([{ id: 'c-1', nameZh: '初始' }])
+const grid = Array.from({ length: 62 }, () => computed(() => coverIndex(catalog.value)))
+const previous = grid[0].value
+assert.equal(new Set(grid.map(row => row.value)).size, 1)
+assert.equal(previous.get('C-1').nameZh, '初始')
+catalog.value[0] = { id: 'c-2', nameZh: '更换' }
+assert.equal(grid[1].value.has('C-1'), false)
+assert.equal(grid[1].value.get('C-2').nameZh, '更换')
+assert.equal(new Set(grid.map(row => row.value)).size, 1)
+catalog.value = [{ id: 'c-1', nameZh: '另一目录' }]
+assert.notEqual(grid[0].value, previous)
+assert.equal(grid[0].value.get('C-1').nameZh, '另一目录')
+assert.equal(previous.get('C-1').nameZh, '初始')
 const battleMotion = fs.readFileSync(path.join(front, 'src/l12/motion.css'), 'utf8')
 assert.match(battleMotion, /@media \(prefers-reduced-motion: reduce\)/,
   'the bounded deck ruling must not remove the existing other-motion safety fallback')

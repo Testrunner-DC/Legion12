@@ -11,6 +11,32 @@ namespace TwelveLegions.Platform.Tests;
 public sealed class PublicDeckSummaryProjectionTests
 {
     [Fact]
+    public void SummaryPinsAllVisibleHeadsInOneSnapshotWithoutPerItemReads()
+    {
+        using var fixture = new PublicDeckSummaryFixture();
+        foreach (var name in new[] { "deck C", "deck A", "deck B", "deck D" }) fixture.Publish(name);
+        var page = fixture.Page(new(Source: "public", Sort: "name"), fixture.Viewer);
+        long Selects(int size)
+        {
+            using var scope = L12PlatformStore.BeginSyntheticStorageMeasurement();
+            var result = fixture.Page(new(Source: "public", Sort: "name", PageSize: size), fixture.Viewer);
+            Assert.Equal(size, result.Items.Count);
+            return scope.Complete().SelectStatements;
+        }
+        var one = Selects(1);
+        Assert.True(one > 0);
+        Assert.Equal(one, Selects(4));
+        Assert.Equal(new[] { "deck A", "deck B", "deck C", "deck D" }, page.Items.Select(item => item.Name));
+        foreach (var item in page.Items)
+        {
+            Assert.False(string.IsNullOrEmpty(item.ReadToken));
+            Assert.Equal("ok", fixture.Store.ReadPublicDeckCurrent(fixture.Catalog, item.Id,
+                item.ReadToken, fixture.Viewer).Status);
+        }
+        fixture.Complete();
+    }
+
+    [Fact]
     public void UnifiedGlobalPagingFiltersAndFacetsAreConsistentBeforeSlicing()
     {
         using var fixture = new PublicDeckSummaryFixture();

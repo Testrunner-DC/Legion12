@@ -162,6 +162,27 @@ if (process.env.L12_SUMMARY_BASELINE_ONLY !== '1') {
       dispose: () => { summaryGate.dispose(); referenceGate.dispose() },
       respond: (index, value) => { const response = structuredClone(value); response.page = requests[index].query.page; response.pageSize = requests[index].query.pageSize; requests[index].resolve(response) } }
   }
+  await check('unfiltered first trend page supplies one bounded hot strip without a second request', async () => {
+    const rows = consumers()
+    Object.assign(rows.input, { keyword: undefined, masterId: undefined, sort: 'trend' })
+    const task = rows.load()
+    assert.equal(rows.requests.length, 1)
+    rows.respond(0, page(Array.from({ length: 30 }, (_, index) => item('deck-' + index))))
+    await task
+    assert.equal(rows.published.value.length, 30)
+    assert.deepEqual(rows.hotSummaries.value, rows.published.value.slice(0, 16))
+    assert.equal(rows.facetPage.value.facets.cards[0].value, 'outside-card')
+  })
+  await check('illegal-only trend result does not replace global hot decks', async () => {
+    const rows = consumers()
+    Object.assign(rows.input, { keyword: undefined, masterId: undefined, sort: 'trend', legal: false })
+    const task = rows.load()
+    assert.equal(rows.requests.length, 2)
+    rows.respond(0, page([])); rows.respond(1, page([item('hot')]))
+    await task
+    assert.equal(rows.published.value.length, 0)
+    assert.equal(rows.hotSummaries.value[0].id, 'hot')
+  })
   await check('actual consumer uses bounded filtered page plus global hot/facets request', async () => {
     const rows = consumers(), promise = rows.load(); assert.equal(rows.requests.length, 2)
     assert.equal(rows.requests[0].query.keyword, 'selected'); assert.equal(rows.requests[0].query.sort, 'name')

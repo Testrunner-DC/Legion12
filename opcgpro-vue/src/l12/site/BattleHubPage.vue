@@ -379,12 +379,14 @@ function consumeOperationsPolicy(policy: EffectiveOperationsPolicy) {
 async function refreshOperationsPolicy() {
   if (refreshingOperationsPolicy) return
   refreshingOperationsPolicy = true
+  const epoch = identityEpoch, account = platformState.account?.id, token = platformState.token
   try {
     const policy = await getEffectiveOperationsPolicy()
+    if (!identityCurrent(epoch, account, token)) return
     consumeOperationsPolicy(policy)
     l12State.operationsPolicy = policy
   } catch (error) {
-    policyError.value = error instanceof Error ? error.message : '运营规则加载失败'
+    if (identityCurrent(epoch, account, token)) policyError.value = error instanceof Error ? error.message : '运营规则加载失败'
   } finally {
     refreshingOperationsPolicy = false
   }
@@ -449,6 +451,9 @@ onMounted(async () => {
   window.addEventListener('l12-resource-operationsPolicy', onOperationsResource)
   const epoch = identityEpoch
   const account = platformState.account?.id, token = platformState.token
+  // Policy and local deck hydration are independent. Keep rank data off
+  // the critical path for an authenticated offline session's connection.
+  const policyReady = refreshOperationsPolicy()
   try {
     const [decks, cards] = await Promise.all([
       account && token ? initializeDeckCache().then(() => loadSavedDecks()) : ensureOfficialPrebuiltDecks(),
@@ -464,16 +469,17 @@ onMounted(async () => {
       l12State.notice = error instanceof Error ? error.message : '牌库暂不可读取'
   }
   if (!identityCurrent(epoch, account, token)) return
-  await refreshOperationsPolicy()
+  await policyReady
   if (!identityCurrent(epoch, account, token)) return
-  try { ranked.value = normalizeRankedOverview(await rankedApi.overview()) }
-  catch (error) {
+  const connection = account && token && l12State.status === 'offline'
+    ? connect().catch(() => { /* 页面保留离线提示，创建/加入时仍可重试。 */ }) : undefined
+  try {
+    const overview = await rankedApi.overview()
+    if (identityCurrent(epoch, account, token)) ranked.value = normalizeRankedOverview(overview)
+  } catch (error) {
     if (identityCurrent(epoch, account, token)) l12State.notice = error instanceof Error ? error.message : '排位资料加载失败'
   }
-  if (!identityCurrent(epoch, account, token)) return
-  if (platformState.account && platformState.token && l12State.status === 'offline') {
-    try { await connect() } catch { /* 页面保留离线提示，创建/加入时仍可重试。 */ }
-  }
+  await connection
 })
 
 onBeforeUnmount(() => {

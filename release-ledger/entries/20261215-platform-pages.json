@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "20261215-platform-pages",
+  "date": "2026-12-15",
+  "audience": "players",
+  "title": "大厅、排行与牌库加载优化",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/site/BattleHubPage.vue"
+      ],
+      "text": "进入对战大厅时，连接对战服务和读取排位资料可以同时进行。切换账号后，旧账号的加载结果不会覆盖新资料。"
+    },
+    {
+      "category": "ranking",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.Ranked.cs"
+      ],
+      "text": "减少查看赛季榜单和本人排名时重复整理战绩的等待。"
+    },
+    {
+      "category": "decks",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.PublicDeckDetailQueries.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.PublicDeckSummaryQueries.cs",
+        "opcgpro-vue/src/l12/DeckCover.vue",
+        "opcgpro-vue/src/l12/site/DeckLibraryPage.vue"
+      ],
+      "text": "浏览公开牌库时，热门推荐和默认列表可以共用一次查询，减少重复加载。"
+    }
+  ]
+}

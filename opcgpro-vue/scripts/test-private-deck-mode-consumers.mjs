@@ -280,7 +280,7 @@ function emptyMessageMap() {
   return { ranked: '', casual: '', friendly: '', 'sandbox-player': '', 'sandbox-opponent': '' }
 }
 
-async function runAuthenticatedMount(relative) {
+async function runAuthenticatedMount(relative, overrides = {}) {
   let officialCalls = 0
   const ensureOfficialPrebuiltDecks = async () => { officialCalls++; throw new Error('authenticated mount requested full collection') }
   const cachedDecks = ref({})
@@ -306,6 +306,7 @@ async function runAuthenticatedMount(relative) {
     normalizeRankedOverview: value => value,
     rankedApi: { overview: async () => ({}) },
     connect: async () => {},
+    ...overrides,
   }
   const callback = evaluateExpression(mountedCallback(relative), dependencies)
   await callback()
@@ -639,6 +640,27 @@ async function main() {
     const sandbox = await runAuthenticatedMount(sources.sandbox)
     assert.equal(battle.officialCalls, 0)
     assert.equal(sandbox.officialCalls, 0)
+  })
+
+  await check('BattleHub overlaps deck and policy reads, connects before rank and drops late rank after identity change', 'positive', async () => {
+    const catalog = Promise.withResolvers(), policy = Promise.withResolvers(), rank = Promise.withResolvers()
+    const calls = [], ranked = ref(null)
+    let current = true
+    const mounted = runAuthenticatedMount(sources.battle, {
+      ranked, identityCurrent: () => current, l12State: { status: 'offline', notice: '' },
+      loadDeckCatalog: () => { calls.push('catalog'); return catalog.promise },
+      refreshOperationsPolicy: () => { calls.push('policy'); return policy.promise },
+      rankedApi: { overview: () => { calls.push('rank'); return rank.promise } },
+      connect: async () => { calls.push('connect') },
+    })
+    assert.deepEqual([...calls].sort(), ['catalog', 'policy'])
+    catalog.resolve([]); await new Promise(resolve => setImmediate(resolve))
+    assert.equal(calls.length, 2)
+    policy.resolve(); await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(calls.slice(2).sort(), ['connect', 'rank'])
+    current = false
+    rank.resolve({ profile: { faction: 'old' } }); await mounted
+    assert.equal(ranked.value, null)
   })
 
   await check('guest mounts retain the official local body seeding path', 'positive', async () => {
