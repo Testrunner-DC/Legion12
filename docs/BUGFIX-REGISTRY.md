@@ -1,5 +1,11 @@
 # Legion12 Bug 修复记录
 
+## OPS-OPEN-1214｜解除维护误报已开放
+
+- 证据 A。旧脚本从 config.immediateMaintenance 读到空值，按关闭处理并提前退出。实际即时开关在 L12OperationsConfigView.immediateMaintenance。实测后台版本 194 即时开启、计划关闭，公网仍拒绝进入。
+- 改为分别读取两项布尔值，按版本解除。无写入路径也核验配置、健康与公开准入。首次修正后生产版本 195 确认开放。双开关、缺字段、并发版本变化及拒绝准入在本地模拟验证。
+- 回归命令为 pwsh -NoProfile -File scripts/test-l12-maintenance-open.ps1。线上未制造计划维护或双开关场景。回退时保留独立开放核验。
+
 ## ADMIN-ACCEPT-1214-D01｜样本构筑计数与引用校验
 
 - 状态：本地回归通过，纳入联合候选。线上结果见 PROD-JOINT-1214 回执。

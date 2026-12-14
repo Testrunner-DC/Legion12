@@ -12,8 +12,8 @@ role=admin 即具备 AdminOperationsWrite）。本脚本把它固定成一条可
   -> -CredentialFile（JSON：含 username+password 或已铸造的 token）
 仓库内不得出现任何凭据；令牌从不回显。
 
-行为：登录 -> 读运营配置版本 -> 已开放则直接返回 -> 否则 POST /api/admin/operations/server/maintenance/end
-（带 Idempotency-Key 与 expectedVersion）-> 复核 /health 的 maintenance=false。
+先读取两项独立维护开关，按版本依次解除已启用的即时和计划维护。
+即使无需变更，也回读运营配置、健康状态与公开准入策略。
 
 .NOTES
 -DryRun 只读：登录、读版本、报告当前是否在维护，不发写请求。
@@ -79,89 +79,74 @@ catch {
 }
 
 $version = [long]$config.version
-$enabled = $false
-if ($config.config.PSObject.Properties['immediateMaintenance']) {
-    $maintenance = $config.config.immediateMaintenance
-    if ($null -ne $maintenance -and $maintenance.PSObject.Properties['enabled'] -and $null -ne $maintenance.enabled) {
-        $enabled = [bool]$maintenance.enabled
+# L12OperationsConfigView 把即时维护放在顶层；计划维护属于 Config。
+function Get-L12MaintenanceFlags($View) {
+    if (-not $View.PSObject.Properties['immediateMaintenance'] -or
+        -not $View.PSObject.Properties['config'] -or $null -eq $View.config -or
+        -not $View.config.PSObject.Properties['maintenance']) {
+        Fail "L12_MAINTENANCE_SHAPE_INVALID" "缺少维护配置" 4
     }
-}
-Write-Host "[L12 maintenance] 当前运营配置版本=$version，即时维护=$enabled"
-
-# 两条维护开关互相独立：immediateMaintenance（即时维护）与 maintenance.enabled（计划维护窗口）。
-# /health 的 maintenance 由 "Maintenance.Enabled || immediateActive" 决定，计划窗口过期不会自动关闭，
-# 所以只看即时维护会误判"已开放"，正式服可能一直停在维护态（2026-12-11 真实发生过）。
-$scheduledEnabled = $false
-if ($config.config.PSObject.Properties['maintenance']) {
-    $scheduled = $config.config.maintenance
-    if ($null -ne $scheduled -and $scheduled.PSObject.Properties['enabled'] -and $null -ne $scheduled.enabled) {
-        $scheduledEnabled = [bool]$scheduled.enabled
+    $immediate = $View.immediateMaintenance
+    $scheduled = $View.config.maintenance
+    if ($null -eq $immediate -or -not $immediate.PSObject.Properties['enabled'] -or $immediate.enabled -isnot [bool] -or
+        $null -eq $scheduled -or -not $scheduled.PSObject.Properties['enabled'] -or $scheduled.enabled -isnot [bool]) {
+        Fail "L12_MAINTENANCE_SHAPE_INVALID" "运营配置缺少有效的即时或计划维护开关" 4
     }
-}
-Write-Host "[L12 maintenance] 即时维护=$enabled，计划维护 maintenance.enabled=$scheduledEnabled"
-
-if (-not $enabled -and -not $scheduledEnabled) {
-    Write-Host "[L12 maintenance] 服务已处于开放状态，无需解除。"
-    exit 0
+    [pscustomobject]@{ Immediate = $immediate.enabled; Scheduled = $scheduled.enabled }
 }
 
-if (-not $enabled -and $scheduledEnabled) {
-    Write-Host "[L12 maintenance] 仅计划维护处于开启状态：开发放（operations/server/start），不改窗口配置本身。"
-    if ($DryRun) { Write-Host "[L12 maintenance] DryRun：不会发送写请求。"; exit 0 }
-    $startKey = [guid]::NewGuid().ToString("N")
-    $startBody = @{ expectedVersion = [long]$version; idempotencyKey = $startKey; reason = $Reason } | ConvertTo-Json -Compress
-    $startHeaders = @{ Authorization = "Bearer $token"; "Idempotency-Key" = $startKey }
-    try {
-        $startResult = Invoke-RestMethod -Method Post -Uri "$LoginBaseUrl/api/admin/operations/server/start" -Headers $startHeaders -ContentType "application/json" -Body $startBody -TimeoutSec 30
-    }
-    catch {
-        Fail "L12_SERVER_START_FAILED" "开发放请求失败：$($_.Exception.Message)" 5
-    }
-    if ($null -eq $startResult.applied -or -not $startResult.applied) {
-        if ($null -eq $startResult.alreadyStarted -or -not $startResult.alreadyStarted) {
-            Fail "L12_SERVER_START_REJECTED" "服务端未应用开发放（applied=false）" 5
+function Assert-L12ServerOpen {
+    $latest = Invoke-RestMethod -Method Get -Uri "$LoginBaseUrl/api/admin/operations/config" -Headers $headers -TimeoutSec 30
+    $flags = Get-L12MaintenanceFlags $latest
+    $health = Invoke-RestMethod -Method Get -Uri "$LoginBaseUrl/health" -TimeoutSec 20
+    $effective = (Invoke-RestMethod -Method Get -Uri "$LoginBaseUrl/api/operations/effective-policy" -TimeoutSec 20).maintenance
+    foreach ($value in @($flags.Immediate, $flags.Scheduled, $health.maintenance,
+            $effective.enabled, $effective.active, $effective.immediateActive, $effective.entryBlocked)) {
+        if ($value -isnot [bool] -or $value) {
+            Fail "L12_MAINTENANCE_STILL_ON" "后台配置、健康接口或公开准入策略尚未确认开放" 6
         }
     }
+    if ($health.status -ne 'ok') { Fail "L12_HEALTH_NOT_READY" "健康接口尚未就绪" 6 }
+    Write-Host "[L12 maintenance] version=$($latest.version) immediate=$($flags.Immediate) scheduled=$($flags.Scheduled) status=$($health.status) maintenance=$($health.maintenance) entryBlocked=$($effective.entryBlocked) serverVersion=$($health.serverVersion)"
+}
+
+$flags = Get-L12MaintenanceFlags $config
+$enabled = $flags.Immediate
+$scheduledEnabled = $flags.Scheduled
+Write-Host "[L12 maintenance] version=$version immediate=$enabled scheduled=$scheduledEnabled"
+if ($DryRun -and ($enabled -or $scheduledEnabled)) {
+    Write-Host "[L12 maintenance] DryRun：将解除上述已启用的维护开关。"
+    exit 0
+}
+
+function Invoke-L12MaintenanceChange([string]$Route, [long]$ExpectedVersion) {
+    $key = [guid]::NewGuid().ToString("N")
+    $payload = @{ reason = $Reason; idempotencyKey = $key; expectedVersion = $ExpectedVersion } | ConvertTo-Json -Compress
+    $writeHeaders = @{ Authorization = "Bearer $token"; "Idempotency-Key" = $key }
     try {
-        $health = Invoke-RestMethod -Method Get -Uri "$LoginBaseUrl/health" -TimeoutSec 20
+        $response = Invoke-RestMethod -Method Post -Uri "$LoginBaseUrl/api/admin/operations/server/$Route" -Headers $writeHeaders -ContentType "application/json" -Body $payload -TimeoutSec 30
     }
     catch {
-        Fail "L12_HEALTH_READ_FAILED" "健康接口读取失败：$($_.Exception.Message)" 6
+        Fail "L12_MAINTENANCE_CHANGE_FAILED" "维护变更失败，需复核运营配置后再试" 5
     }
-    if ([bool]$health.maintenance) { Fail "L12_MAINTENANCE_STILL_ON" "健康接口仍报告 maintenance=true" 6 }
-    Write-Host "[L12 maintenance] 健康接口确认：status=$($health.status) maintenance=$($health.maintenance) serverVersion=$($health.serverVersion)"
-    exit 0
+    if ($response.applied -isnot [bool] -or -not $response.applied -or
+        [long]$response.current.version -ne ($ExpectedVersion + 1)) {
+        Fail "L12_MAINTENANCE_CHANGE_REJECTED" "变更未应用或返回版本异常" 5
+    }
+    Write-Host "[L12 maintenance] $Route $ExpectedVersion -> $($response.current.version)"
+    return $response.current
 }
 
-if ($DryRun) {
-    Write-Host "[L12 maintenance] DryRun：将解除维护（不会发送写请求）。"
-    exit 0
+if ($enabled) {
+    $current = Invoke-L12MaintenanceChange 'maintenance/end' $version
+    $after = Get-L12MaintenanceFlags $current
+    if ($after.Immediate -or $after.Scheduled -ne $scheduledEnabled) {
+        Fail "L12_MAINTENANCE_CHANGED" "即时维护解除后的状态与原计划不一致" 6
+    }
+    $version = [long]$current.version
 }
-
-$idempotencyKey = [guid]::NewGuid().ToString("N")
-$endBody = @{ reason = $Reason; idempotencyKey = $idempotencyKey; expectedVersion = $version } | ConvertTo-Json -Compress
-$writeHeaders = @{ Authorization = "Bearer $token"; "Idempotency-Key" = $idempotencyKey }
-$endUri = "$LoginBaseUrl/api/admin/operations/server/maintenance/end"
-try {
-    $result = Invoke-RestMethod -Method Post -Uri $endUri -Headers $writeHeaders -ContentType "application/json" -Body $endBody -TimeoutSec 30
+if ($scheduledEnabled) {
+    $null = Invoke-L12MaintenanceChange 'start' $version
 }
-catch {
-    Fail "L12_MAINTENANCE_END_FAILED" "解除维护请求失败：$($_.Exception.Message)" 5
-}
-
-if ($null -eq $result.applied -or -not $result.applied) {
-    Fail "L12_MAINTENANCE_END_REJECTED" "服务端未应用解除维护（applied=false）" 5
-}
-$newVersion = $version + 1
-if ($null -ne $result.current) { $newVersion = [long]$result.current.version }
-Write-Host "[L12 maintenance] 已解除维护，运营配置版本 $version -> $newVersion"
-
-try {
-    $health = Invoke-RestMethod -Method Get -Uri "$LoginBaseUrl/health" -TimeoutSec 20
-}
-catch {
-    Fail "L12_HEALTH_READ_FAILED" "健康接口读取失败：$($_.Exception.Message)" 6
-}
-if ([bool]$health.maintenance) { Fail "L12_MAINTENANCE_STILL_ON" "健康接口仍报告 maintenance=true" 6 }
-Write-Host "[L12 maintenance] 健康接口确认：status=$($health.status) maintenance=$($health.maintenance) serverVersion=$($health.serverVersion)"
+Assert-L12ServerOpen
 exit 0
