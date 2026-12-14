@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "20261215-perf-four-internal",
+  "date": "2026-12-15",
+  "audience": "internal",
+  "reason": "管理端卡牌统计复用已筛选的携带记录，减少生成样本时的重复查询。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/MatchRecorder.CardAnalytics.cs"
+  ]
+}
