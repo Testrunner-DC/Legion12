@@ -1,0 +1,47 @@
+# Run in a separate pwsh process. Requires the frontend dependencies, Playwright and Edge.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$CacheRoot,
+    [Parameter(Mandatory)][string]$WorkRoot,
+    [Parameter(Mandatory)][string]$EvidenceRoot
+)
+
+$ErrorActionPreference = 'Stop'
+$repo = (Resolve-Path "$PSScriptRoot/../..").Path
+. "$repo/ops/windows/L12GeneratedStorage.ps1"
+$cache = Assert-L12GeneratedPath $CacheRoot
+$work = Assert-L12GeneratedPath $WorkRoot
+$out = Assert-L12GeneratedPath $EvidenceRoot
+. "$repo/ops/windows/Initialize-L12BuildEnvironment.ps1" -CacheRoot $cache -DependencyCacheRoot $cache
+. "$repo/scripts/lib/l12-test-storage.ps1"
+
+$env:L12_LISTEN_HOST = '127.0.0.1'
+$env:L12_PAIRED_FRONT = Join-Path $repo 'opcgpro-vue'
+$env:L12_WORK_CACHE = $work
+$env:L12_ARTIFACT_ROOT = $out
+$env:L12_PAIRED_OUT = $out
+$env:L12_VITE_CACHE_DIR = Assert-L12GeneratedPath "$work/pair-vite"
+$env:L12_BROWSER_PROFILE = Assert-L12GeneratedPath "$work/pair-profile"
+$env:L12_PWSH = (Get-Process -Id $PID).Path
+$env:L12_PLAYWRIGHT = (Resolve-Path "$env:L12_PAIRED_FRONT/node_modules/playwright").Path
+$artifacts = Assert-L12GeneratedPath "$work/probepair"
+$temporary = Assert-L12GeneratedPath "$work/pair-temp"
+$receipts = Assert-L12GeneratedPath "$out/tests"
+$result = Assert-L12GeneratedPath "$out/paired-battle.json"
+if (Test-Path -LiteralPath $result) { throw 'Choose a new evidence directory to avoid reusing a previous measurement.' }
+$null = New-Item -ItemType Directory -Force -Path $temporary,$receipts
+$env:TEMP = $env:TMP = $env:TMPDIR = $temporary
+$arguments = @(
+    'test', "$repo/TwelveLegions.Tests/TwelveLegions.Tests.csproj", '-c', 'Release',
+    '--artifacts-path', $artifacts, '--filter', 'FullyQualifiedName~PairedBattleMeasurement',
+    "-p:CustomAfterMicrosoftCommonTargets=$PSScriptRoot/PairedBattle.targets",
+    '-p:NuGetAudit=false', '--verbosity', 'quiet', '--', 'xUnit.ParallelizeTestCollections=false'
+)
+Push-Location $repo
+try {
+    Invoke-L12TestRun -Executable (Get-Command dotnet).Source -Arguments $arguments `
+        -TemporaryBase $temporary -EvidenceBase $receipts -Label 'paired-battle'
+    Get-Content -LiteralPath $result -Raw
+} finally {
+    Pop-Location
+}

@@ -1,0 +1,5 @@
+<Project>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'TwelveLegions.Tests'">
+    <Compile Include="$(MSBuildThisFileDirectory)PairedBattleMeasurement.cs" />
+  </ItemGroup>
+</Project>
