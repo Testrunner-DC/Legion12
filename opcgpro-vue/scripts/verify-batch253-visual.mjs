@@ -24,6 +24,7 @@ import RankingsPage from '/src/l12/site/RankingsPage.vue'
 import DeckConstructionBrowser from '/src/l12/site/DeckConstructionBrowser.vue'
 import SiteShell from '/src/l12/site/SiteShell.vue'
 import FriendChallengeNotifications from '/src/l12/site/FriendChallengeNotifications.vue'
+import {friendResource} from '/src/l12/friendResource.ts'
 import {friendApi,platformState,rankedApi} from '/src/l12/platform.ts'
 import {loadDeckCatalog} from '/src/l12/decks.ts'
 import {l12State} from '/src/l12/net.ts'
@@ -130,8 +131,12 @@ if(isInviteFixture||isOutgoingInviteFixture){platformState.account={id:'me',user
 if(isOnlineFixture){
  platformState.account={id:'me',username:'当前账号',role:'player',createdAt:'2026-01-01',publicHistory:false}
  platformState.token='visual-token'
- friendApi.presence=async()=>[
-  {accountId:'me',username:'当前账号',online:true,activity:'idle',canInvite:false,canSpectate:false,friendStatus:'self',friendDirection:'none'},
+ const request={accountId:'incoming',username:'发来申请的玩家',direction:'incoming',status:'pending'}
+ friendResource.accountId='me'
+ friendResource.requests=[request]
+ friendApi.overview=async()=>({friends:[],requests:[request],blocked:[]})
+ l12State.presence=[
+  {accountId:'me',username:'当前账号',onlineCount:42,online:true,activity:'idle',canInvite:false,canSpectate:false,friendStatus:'self',friendDirection:'none'},
   {accountId:'friend-playing',username:'已是好友且正在对局',online:true,activity:'playing',roomCode:'PLAY01',canInvite:false,canSpectate:true,friendStatus:'accepted',friendDirection:'none'},
   {accountId:'new-playing',username:'可添加并观战的玩家',online:true,activity:'playing',roomCode:'PLAY02',canInvite:false,canSpectate:true,friendStatus:'none',friendDirection:'none'},
   {accountId:'incoming',username:'发来申请的玩家',online:true,activity:'idle',canInvite:false,canSpectate:false,friendStatus:'pending',friendDirection:'incoming'},
@@ -331,9 +336,10 @@ try {
  await unreadButton.click()
  const entries=page.locator('.online-entry')
  await entries.first().waitFor()
- assert.equal(await entries.count(),4,'online fixture must render every presence row')
+ assert.equal(await entries.count(),2,'only an accepted friend and the independent incoming request are visible')
+ assert.equal(await entries.filter({hasText:'可添加并观战的玩家'}).count(),0)
  assert.equal(await page.locator('.online-unread').count(),1,'incoming request row must keep an explicit unread prompt')
- for(const [name,actions] of [['已是好友且正在对局',['好友 · 邀战','观战']],['可添加并观战的玩家',['添加好友','观战']]]){
+ for(const [name,actions] of [['已是好友且正在对局',['观战']],['发来申请的玩家',['接受','拒绝']]]){
   const row=entries.filter({hasText:name})
   for(const action of actions)await row.getByRole('button',{name:action,exact:true}).waitFor()
  }

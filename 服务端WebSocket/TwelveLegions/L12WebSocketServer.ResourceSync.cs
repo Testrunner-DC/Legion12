@@ -53,41 +53,47 @@ public sealed partial class L12WebSocketServer
         },
     };
 
-    private IReadOnlyList<object> PresenceFor(string accountId)
+    private IReadOnlyList<object> PresenceFor(string accountId,
+        IReadOnlyDictionary<string, L12RoomManager.OnlineParticipant>? online = null)
     {
         var platform = _platform.ReadCommittedPresencePlatformView(accountId);
-        var presence = _rooms.DescribeOnlinePresence(accountId, platform.AcceptedFriendIds);
-        return platform.Usernames
-            .Where(player => presence.ContainsKey(player.Key))
-            .OrderBy(player => player.Value)
-            .Select(player =>
+        online ??= _rooms.CaptureOnlineParticipants();
+        var presence = _rooms.DescribeOnlinePresence(accountId, platform.AcceptedFriendIds, online);
+        return presence.Values
+            .Where(state => platform.Usernames.ContainsKey(state.AccountId) && (state.AccountId == accountId
+                || platform.Relationships.GetValueOrDefault(state.AccountId)?.Status == "accepted"))
+            .OrderBy(state => platform.Usernames[state.AccountId])
+            .ThenBy(state => state.AccountId, StringComparer.Ordinal)
+            .Select(state =>
             {
-                var state = presence[player.Key];
-                var relationship = platform.Relationships.GetValueOrDefault(player.Key);
+                var relationship = platform.Relationships.GetValueOrDefault(state.AccountId);
                 return (object)new
                 {
-                    accountId = player.Key,
-                    Username = player.Value,
+                    accountId = state.AccountId,
+                    Username = platform.Usernames[state.AccountId],
                     online = true,
+                    // Keep the aggregate on self so a count change updates just one delta row.
+                    onlineCount = state.AccountId == accountId ? (int?)online.Count : null,
                     state.Activity,
                     state.RoomCode,
                     state.CanInvite,
                     state.CanSpectate,
                     state.ActionReason,
-                    friendStatus = player.Key == accountId ? "self" : relationship?.Status ?? "none",
+                    friendStatus = state.AccountId == accountId ? "self" : relationship?.Status ?? "none",
                     friendDirection = relationship?.Direction ?? "none",
                 };
             }).ToArray();
     }
 
-    private OutgoingMessage PresenceSnapshotMessage(Guid sessionId, string accountId, long revision)
+    private OutgoingMessage PresenceSnapshotMessage(Guid sessionId, string accountId, long revision,
+        IReadOnlyDictionary<string, L12RoomManager.OnlineParticipant>? online = null)
         => new(sessionId, new
         {
             type = "presenceSnapshot",
             resource = PresenceResource,
             epoch = _resourceEpoch,
             revision,
-            items = PresenceFor(accountId),
+            items = PresenceFor(accountId, online),
         }, IsPresenceSnapshot: true);
 
     private IReadOnlyList<OutgoingMessage> SyncPresence(Guid sessionId)
@@ -110,10 +116,11 @@ public sealed partial class L12WebSocketServer
         CancellationToken cancellationToken)
     {
         var targets = batch.AllAccounts ? _activeAccountSockets.Keys.ToArray() : batch.AccountIds;
+        var online = _rooms.CaptureOnlineParticipants();
         var messages = new List<OutgoingMessage>();
         foreach (var accountId in targets)
             if (_activeAccountSockets.TryGetValue(accountId, out var sessionId))
-                messages.Add(PresenceSnapshotMessage(sessionId, accountId, batch.Revision));
+                messages.Add(PresenceSnapshotMessage(sessionId, accountId, batch.Revision, online));
         return SendManyAsync(messages, cancellationToken);
     }
 

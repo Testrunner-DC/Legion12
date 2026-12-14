@@ -374,6 +374,74 @@ public sealed class PresenceSnapshotDeltaTests
         }
     }
 
+    [Fact]
+    public async Task PresenceOnlyExposesSelfAndConfirmedFriendsAcrossHttpHelloAndSync()
+    {
+        using var f = new RankedIdentityFixture();
+        var store = f.Store;
+        var viewer = store.Register("watchme", "password-123");
+        var friend = store.Register("playwith", "password-123");
+        var stranger = store.Register("stranger", "password-123");
+        var pending = store.Register("requested", "password-123");
+        var blocked = store.Register("blocked", "password-123");
+        var me = viewer.Account!.Id;
+        var peer = friend.Account!.Id;
+        Assert.True(store.SendFriendRequest(me, peer).Success);
+        Assert.True(store.ResolveFriendRequest(peer, me, true).Success);
+        Assert.True(store.SendFriendRequest(me, pending.Account!.Id).Success);
+        Assert.True(store.BlockAccount(me, blocked.Account!.Id).Success);
+        await using var recorder = new MatchRecorder(Path.Combine(Path.GetDirectoryName(f.Path)!, "social.db"));
+        await recorder.InitializeAsync();
+        var rooms = new L12RoomManager(f.Catalog, recorder, store);
+        await using var server = new L12WebSocketServer(rooms, recorder, store, f.Catalog);
+        await server.StartAsync(0);
+        var endpoint = new Uri(Assert.Single(server.Addresses));
+        var uri = new UriBuilder(endpoint) { Scheme = "ws", Path = "/ws" }.Uri;
+        var sockets = new List<ClientWebSocket>();
+        try
+        {
+            foreach (var other in new[] { friend, stranger, pending, blocked })
+                sockets.Add((await ConnectAsync(uri, other.Token!, presenceDelta: false)).Socket);
+            var self = await ConnectAsync(uri, viewer.Token!, presenceDelta: true);
+            sockets.Add(self.Socket);
+            void Verify(JsonArray items, bool accepted)
+            {
+                Assert.Equal(accepted ? 2 : 1, items.Count);
+                var own = Assert.Single(items.Where(row => row!["accountId"]!.GetValue<string>() == me))!;
+                Assert.Equal(5, own["onlineCount"]!.GetValue<int>());
+                if (!accepted) return;
+                var visible = Assert.Single(items.Where(row => row!["accountId"]!.GetValue<string>() == peer))!;
+                Assert.Equal("accepted", visible["friendStatus"]!.GetValue<string>());
+                Assert.True(visible["canInvite"]!.GetValue<bool>());
+            }
+            Verify(self.InitialPresence["items"]!.AsArray(), true);
+            using var http = new HttpClient { BaseAddress = endpoint };
+            using (var denied = await http.GetAsync("api/presence"))
+                Assert.Equal(System.Net.HttpStatusCode.Unauthorized, denied.StatusCode);
+            http.DefaultRequestHeaders.Authorization = new("Bearer", viewer.Token);
+            async Task<JsonArray> ReadHttp() => JsonNode.Parse(await http.GetStringAsync("api/presence"))!.AsArray();
+            Verify(await ReadHttp(), true);
+            // Name lookup is for adding a friend, never for discovering presence.
+            var results = JsonNode.Parse(await http.GetStringAsync("api/players?search=stranger"))!.AsArray();
+            var found = Assert.Single(results)!.AsObject();
+            Assert.Equal(stranger.Account!.Id, found["accountId"]!.GetValue<string>());
+            Assert.False(found.ContainsKey("online"));
+            Assert.False(found.ContainsKey("activity"));
+            Assert.False(found.ContainsKey("roomCode"));
+            Assert.True(store.RemoveFriend(me, peer));
+            Verify(await ReadHttp(), false);
+            await SendAsync(self.Socket, new { type = "syncPresence" });
+            var sync = await ReceivePresenceAsync(self.Socket, message =>
+                message["type"]?.GetValue<string>() == "presenceSnapshot" && message["items"]!.AsArray().Count == 1);
+            Verify(sync["items"]!.AsArray(), false);
+        }
+        finally
+        {
+            foreach (var socket in sockets) socket.Dispose();
+            await server.StopAsync();
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -396,6 +464,15 @@ public sealed class PresenceSnapshotDeltaTests
                 .Select(index => store.Register($"presence{index:D2}", "password-123"))
                 .ToArray();
             Assert.All(accounts, account => Assert.True(account.Success));
+            // Both receiving accounts must be friends of every entry in this delta/legacy fixture.
+            for (int viewer = 0; viewer < 2; viewer++)
+                for (int index = viewer + 1; index < accounts.Length; index++)
+                {
+                    var from = accounts[viewer].Account!.Id;
+                    var to = accounts[index].Account!.Id;
+                    Assert.True(store.SendFriendRequest(from, to).Success);
+                    Assert.True(store.ResolveFriendRequest(to, from, true).Success);
+                }
             server = new L12WebSocketServer(new L12RoomManager(catalog, recorder, store), recorder, store, catalog);
             await server.StartAsync(0);
             var uri = new UriBuilder(Assert.Single(server.Addresses)) { Scheme = "ws", Path = "/ws" }.Uri;

@@ -876,37 +876,56 @@ public sealed partial class L12RoomManager
             _rooms.Values.Count(room => room.Game is not null && room.Game.State.Phase != L12Phase.GameOver));
     }
 
-    public IReadOnlyDictionary<string, L12OnlinePresence> DescribeOnlinePresence(string viewerAccountId,
-        IReadOnlySet<string>? committedFriendIds = null)
-    {
-        var viewerInRoom = _sessions.Values.Any(session => session.Connected && !session.IsVirtual
-            && string.Equals(session.AccountId, viewerAccountId, StringComparison.OrdinalIgnoreCase)
-            && session.RoomCode is not null);
-        var currentPolicy = CaptureOperationsPolicy();
-        var maintenanceActive = currentPolicy.IsNewGameEntryBlocked(DateTimeOffset.UtcNow);
-        return _sessions.Values
+    internal readonly record struct OnlineParticipant(string? RoomCode, bool IsSpectator, bool InRoom);
+
+    // Reuse only connected session facts within one refresh. Relationships, room access
+    // and the resulting wire view must still be evaluated separately for every viewer.
+    internal IReadOnlyDictionary<string, OnlineParticipant> CaptureOnlineParticipants()
+        => _sessions.Values
             .Where(session => session.Connected && !session.IsVirtual && !string.IsNullOrWhiteSpace(session.AccountId))
             .GroupBy(session => session.AccountId!, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group =>
             {
-                var session = group.OrderByDescending(candidate => candidate.RoomCode is not null && !candidate.IsSpectator
+                var chosen = group.OrderByDescending(candidate => candidate.RoomCode is not null && !candidate.IsSpectator
                         && _rooms.TryGetValue(candidate.RoomCode, out var candidateRoom) && candidateRoom.Game is not null)
                     .ThenByDescending(candidate => candidate.RoomCode is not null)
                     .First();
-                var isSelf = string.Equals(group.Key, viewerAccountId, StringComparison.OrdinalIgnoreCase);
+                return new OnlineParticipant(chosen.RoomCode, chosen.IsSpectator,
+                    group.Any(session => session.RoomCode is not null));
+            }, StringComparer.OrdinalIgnoreCase);
+
+    public IReadOnlyDictionary<string, L12OnlinePresence> DescribeOnlinePresence(string viewerAccountId,
+        IReadOnlySet<string>? committedFriendIds = null)
+        => DescribeOnlinePresence(viewerAccountId, committedFriendIds, CaptureOnlineParticipants());
+
+    internal IReadOnlyDictionary<string, L12OnlinePresence> DescribeOnlinePresence(string viewerAccountId,
+        IReadOnlySet<string>? committedFriendIds, IReadOnlyDictionary<string, OnlineParticipant> online)
+    {
+        var viewerInRoom = online.TryGetValue(viewerAccountId, out var viewer) && viewer.InRoom;
+        var currentPolicy = CaptureOperationsPolicy();
+        var maintenanceActive = currentPolicy.IsNewGameEntryBlocked(DateTimeOffset.UtcNow);
+        // Trusted in-process callers without a relationship projection retain their room view.
+        // Player endpoints always supply a committed set, including the empty set.
+        var ids = committedFriendIds is null ? online.Keys
+            : committedFriendIds.Append(viewerAccountId).Distinct(StringComparer.OrdinalIgnoreCase);
+        return ids.Where(online.ContainsKey)
+            .ToDictionary(id => id, id =>
+            {
+                var session = online[id];
+                var isSelf = string.Equals(id, viewerAccountId, StringComparison.OrdinalIgnoreCase);
                 var friends = !isSelf && (committedFriendIds is not null
-                    ? committedFriendIds.Contains(group.Key) : _platform?.AreFriends(viewerAccountId, group.Key) == true);
+                    ? committedFriendIds.Contains(id) : _platform?.AreFriends(viewerAccountId, id) == true);
                 if (session.RoomCode is null || !_rooms.TryGetValue(session.RoomCode, out var room))
-                    return new L12OnlinePresence(group.Key, "idle", null,
+                    return new L12OnlinePresence(id, "idle", null,
                         !maintenanceActive && !isSelf && friends && !viewerInRoom, false,
                         isSelf ? "当前账号" : maintenanceActive ? currentPolicy.Maintenance.Message
                             : !friends ? "成为好友后可邀请对战" : viewerInRoom ? "请先离开当前房间" : null);
 
                 if (session.IsSpectator)
-                    return new L12OnlinePresence(group.Key, "spectating", null, false, false,
+                    return new L12OnlinePresence(id, "spectating", null, false, false,
                         isSelf ? "当前账号" : "该玩家正在观战");
                 if (room.Game is null)
-                    return new L12OnlinePresence(group.Key, "inRoom", null, false, false,
+                    return new L12OnlinePresence(id, "inRoom", null, false, false,
                         isSelf ? "当前账号" : "该玩家正在房间中");
 
                 var canSpectate = !maintenanceActive && !isSelf && !viewerInRoom
@@ -918,7 +937,7 @@ public sealed partial class L12RoomManager
                     : room.Options.Spectating == "disabled" ? "该房间禁止观战"
                     : room.Options.Spectating == "friends" && !friends ? "该房间仅限好友观战"
                     : null;
-                return new L12OnlinePresence(group.Key, "playing", canSpectate ? room.Code : null,
+                return new L12OnlinePresence(id, "playing", canSpectate ? room.Code : null,
                     false, canSpectate, reason);
             }, StringComparer.OrdinalIgnoreCase);
     }

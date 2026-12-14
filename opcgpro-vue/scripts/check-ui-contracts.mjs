@@ -568,11 +568,16 @@ const contracts = [
     && rankedIdentityBadge.includes('linear-gradient(135deg, #b47716 0%, #6f3d08 48%, #3a1d02 100%)')
     && rankedIdentityBadge.includes('color: inherit !important;') && rankedIdentityBadge.includes('max-width: none;') && rankedIdentityBadge.includes('text-overflow: clip;'), '排行榜、个人页和对战摘要必须复用同一排位身份徽章；对战摘要按全服名次、段位、派系段位称号、主宰称号分字段显示，缺失项不伪造占位'],
   [adminIntegrity.includes('data-ui-contract="ranked-integrity-review"') && adminIntegrity.includes('不自动扣减七曜') && adminIntegrity.includes('建议人工核对'), '防刷分信号必须只进入管理员人工复核，不得自动惩罚正常重复对局'],
-  [shell.includes('friendApi.request(player.accountId)') && shell.includes('inviteFriend(player.accountId)') && shell.includes('spectateRoom(player.roomCode)')
-    && shell.includes("player.activity === 'playing'") && shell.includes(':disabled="!player.canSpectate"')
-    && shell.includes('const incomingRequestCount = computed') && shell.includes('class="utility-unread"')
-    && shell.includes("player.friendStatus === 'accepted'") && shell.includes('>好友 · 邀战</button>') && shell.includes('>观战</button>'), '在线玩家窗口必须支持相邻的好友与观战操作，并在侧栏及玩家行提示未读好友申请'],
-  [shell.includes('friendApi.resolve(player.accountId, accept)') && shell.includes("player.friendDirection === 'incoming'") && shell.includes('resolveOnlineFriend(player, false)') && shell.includes('resolveOnlineFriend(player, true)') && shell.includes('>拒绝</button>') && shell.includes("'接受'"), '在线玩家窗口必须允许直接接受或拒绝收到的好友申请，不能只显示待处理状态'],
+  [shell.includes("player.friendStatus === 'accepted'") && shell.includes('v-for="player in onlineFriends"')
+    && !shell.includes('v-for="player in onlinePlayers"') && shell.includes('self.onlineCount')
+    && shell.includes('inviteFriend(player.accountId)') && shell.includes('spectateRoom(player.roomCode)')
+    && shell.includes(':disabled="!player.canSpectate"') && shell.includes(':disabled="!player.canInvite"')
+    && shell.includes('openFriendSearch') && friendsPage.includes('friendApi.players(query.value.trim())')
+    && !friendsPage.includes("player.online ? '在线' : '离线'"), '保留全服在线人数，个人状态仅展示在线好友，按用户名添加好友，保留有权限的观战和邀战'],
+  [shell.includes('friendResource.requests.filter') && shell.includes("player.direction === 'incoming'")
+    && shell.includes('friendApi.resolve(player.accountId, accept)') && shell.includes('class="utility-unread"')
+    && shell.includes('resolveOnlineFriend(player, false)') && shell.includes('resolveOnlineFriend(player, true)')
+    && shell.includes('>拒绝</button>') && shell.includes("'接受'"), '好友申请不依赖在线状态，保留提醒与接受、拒绝操作'],
   [!shell.includes('/assets/l12/card-back-navy-v3.webp'), '主页入口不得回退为卡背'],
   [shell.includes("{ to: '/battle', icon: 'battle', label: '大厅' }") && !shell.includes("label: '对战主页'") && router.includes("{ path: '/battle', name: 'battle', component: () => import('@/l12/site/BattleHubPage.vue')") && router.includes("{ path: '/battle/lobby', redirect: '/battle' }"), '对战区域必须直接以大厅为主页，不得恢复多余的对战主页层级'],
   [l12Net.includes("matchFound: null as null") && l12Net.includes("type: 'syncState'")

@@ -61,6 +61,7 @@ export interface PlatformFriend {
   direction: 'none' | 'incoming' | 'outgoing'; createdAt: string; online?: boolean
 }
 export interface PlatformPresence {
+  onlineCount?: number | null
   accountId: string; username: string; online: boolean
   activity: 'idle' | 'inRoom' | 'playing' | 'spectating'; roomCode?: string
   canInvite: boolean; canSpectate: boolean; actionReason?: string

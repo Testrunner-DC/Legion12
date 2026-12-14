@@ -133,7 +133,8 @@ public sealed partial class L12PlatformStore
         var first = new Dictionary<string, CommittedPresenceFriend>(StringComparer.Ordinal);
         foreach (var row in rows)
             first.TryAdd(row.RequesterId == viewerId ? row.AddresseeId : row.RequesterId, row);
-        var accepted = first.Where(pair => pair.Value.Status == "accepted")
+        var accepted = first.Where(pair => pair.Value.Status == "accepted"
+                && !reads.Blocked.Contains((viewerId, pair.Key)) && !reads.Blocked.Contains((pair.Key, viewerId)))
             .Select(pair => pair.Key).ToFrozenSet(StringComparer.Ordinal);
         var friends = new Dictionary<string, L12FriendView>(StringComparer.OrdinalIgnoreCase);
         foreach (var other in rows.Where(row => row.Status == "accepted")

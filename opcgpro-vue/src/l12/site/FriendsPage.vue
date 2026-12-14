@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { connect, inviteFriend, l12State, setSpectateTarget, spectateRoom } from '@/l12/net'
 import { friendApi, platformState, type PlatformFriend } from '@/l12/platform'
 import { friendResource, refreshFriendResource, resetFriendResource } from '@/l12/friendResource'
@@ -10,6 +11,16 @@ const FriendHistoryPanel = defineAsyncComponent(() => import('./FriendHistoryPan
 const historyVisible = ref(false)
 
 const tab = ref<'friends' | 'requests' | 'add' | 'blocked'>('friends')
+const route = useRoute()
+const router = useRouter()
+watch(() => route.query.tab, value => {
+  if (value === 'add') tab.value = 'add'
+}, { immediate: true })
+watch(tab, value => {
+  if (value !== 'add' && route.query.tab === 'add') {
+    void router.replace({ query: { ...route.query, tab: undefined }, hash: route.hash })
+  }
+})
 const query = ref('')
 const friends = computed(() => friendResource.friends)
 const requests = computed(() => friendResource.requests)
@@ -42,6 +53,7 @@ async function refresh() {
   catch (error) { notice.value = error instanceof Error ? error.message : '好友数据读取失败' }
 }
 async function search() {
+  if (busy.value || !query.value.trim()) return
   busy.value = true; notice.value = ''
   try { results.value = await friendApi.players(query.value.trim()) }
   catch (error) { notice.value = error instanceof Error ? error.message : '搜索失败' }
@@ -134,7 +146,7 @@ onBeforeUnmount(() => {
     </section>
     <section v-else-if="tab === 'add'" class="panel add-panel">
       <label>搜索用户名<input v-model="query" placeholder="输入完整或部分用户名" @keyup.enter="search"/></label><button :disabled="busy || !query.trim()" @click="search">{{ busy ? '搜索中…' : '搜索玩家' }}</button>
-      <div class="search-results"><article v-for="player in results" :key="player.accountId"><div><b>{{ player.username }}</b><span>{{ player.online ? '在线' : '离线' }}</span></div><button v-if="player.status === 'none'" :disabled="actionPending(actionKey(player))" @click="add(player)">申请好友</button><span v-else-if="player.status === 'accepted'">已是好友</span><span v-else>{{ player.direction === 'incoming' ? '对方已申请你' : '申请已发送' }}</span></article></div>
+      <div class="search-results"><article v-for="player in results" :key="player.accountId"><div><b>{{ player.username }}</b></div><button v-if="player.status === 'none'" :disabled="actionPending(actionKey(player))" @click="add(player)">申请好友</button><span v-else-if="player.status === 'accepted'">已是好友</span><span v-else>{{ player.direction === 'incoming' ? '对方已申请你' : '申请已发送' }}</span></article></div>
     </section>
     <section v-else class="panel blocked-panel"><header><div><h2>已屏蔽玩家</h2><p>不会再收到该玩家的好友申请，对方不会收到屏蔽通知；取消屏蔽后可重新申请。</p></div><b>{{ blocked.length }}</b></header><article v-for="player in blocked" :key="player.accountId"><div><b>{{ player.username }}</b><span>已屏蔽</span></div><button class="quiet" :disabled="actionPending(actionKey(player))" @click="unblock(player)">取消屏蔽</button></article><div v-if="!blocked.length" class="empty">暂无已屏蔽玩家</div></section>
   </div>

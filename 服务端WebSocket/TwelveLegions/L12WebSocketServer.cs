@@ -1399,9 +1399,8 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         _app.MapGet("/api/players", (HttpRequest request, string? search) =>
         {
             var account = _platform.Authenticate(request.Headers.Authorization);
-            return account is null ? Results.Unauthorized() : Results.Ok(_platform.FindPlayers(account.Id, search)
-                .Select(player => new { player.AccountId, player.Username, player.Status, player.Direction,
-                    player.CreatedAt, online = _rooms.IsAccountOnline(player.AccountId) }));
+            // Name search carries relationship metadata only, never real-time presence.
+            return account is null ? Results.Unauthorized() : Results.Ok(_platform.FindPlayers(account.Id, search));
         });
         _app.MapGet("/api/presence", async (HttpRequest request) =>
         {

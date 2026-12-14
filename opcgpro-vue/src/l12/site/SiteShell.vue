@@ -3,10 +3,11 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { usesSiteUiStates } from './siteUiStateScope'
 import { useRoute, useRouter } from 'vue-router'
 import { inviteFriend, l12State, setSpectateTarget, spectateRoom, tournamentNoticeTokenMatches } from '@/l12/net'
-import { alternateArtApi, friendApi, login, platformState, register, telemetryApi, type AlternateArtGrantNotification, type PlatformPresence } from '@/l12/platform'
+import { alternateArtApi, friendApi, login, platformState, register, telemetryApi, type AlternateArtGrantNotification, type PlatformFriend, type PlatformPresence } from '@/l12/platform'
 import SiteIcon from './SiteIcon.vue'
 import SocialPopover from './SocialPopover.vue'
 import { chatResource } from '../chatResource'
+import { friendResource } from '../friendResource'
 import L12SettingsModal from './L12SettingsModal.vue'
 import { closeSettingsAndRestore, focusDialog, handleDialogKeydown, openBugFeedbackFromSettings, rememberSettingsOpener, visibleFocusTarget } from './bugFeedbackEntry'
 import MaintenanceTicker from './MaintenanceTicker.vue'
@@ -675,11 +676,24 @@ async function submitAuth() {
   } finally { authBusy.value = false }
 }
 
-const onlinePlayers = computed(() => l12State.presence as PlatformPresence[])
-const onlineCount = computed(() => onlinePlayers.value.length)
-const incomingRequestCount = computed(() => onlinePlayers.value.filter(player => player.friendStatus === 'pending' && player.friendDirection === 'incoming').length)
+const presenceRows = computed(() => {
+  const me = platformState.account?.id
+  const rows = l12State.presence
+  const owner = rows.find(player => player.friendStatus === 'self')
+  return !me || (owner && owner.accountId !== me) ? [] : rows
+})
+const onlineFriends = computed(() => presenceRows.value.filter(player =>
+  player.online && player.friendStatus === 'accepted' && player.accountId !== platformState.account?.id))
+const onlineCount = computed(() => {
+  const self = presenceRows.value.find(player => player.friendStatus === 'self')
+  // Older servers send the complete list without an aggregate. A missing snapshot is unknown.
+  return self ? self.onlineCount ?? presenceRows.value.length : '—'
+})
+const incomingRequests = computed(() => friendResource.accountId === platformState.account?.id
+  ? friendResource.requests.filter(player => player.direction === 'incoming') : [])
+const incomingRequestCount = computed(() => incomingRequests.value.length)
 const socialPendingCount = computed(() => incomingRequestCount.value + chatUnread.value)
-const socialLabel = computed(() => `在线玩家与好友消息：${onlineCount.value} 人在线${socialPendingCount.value ? `，${socialPendingCount.value} 条待查看消息或申请` : ''}`)
+const socialLabel = computed(() => `在线人数与好友消息：${onlineCount.value} 人在线${socialPendingCount.value ? `，${socialPendingCount.value} 条待查看消息或申请` : ''}`)
 const { isPending: onlineActionPending, run: runOnlineAction } = useActionGate()
 const onlineNotice = ref('')
 const onlineFriendActionKey = (playerId: string, accountId = platformState.account?.id ?? 'anonymous') =>
@@ -776,26 +790,30 @@ async function refreshPresence() {
     l12State.presence = []
     return
   }
-  try { l12State.presence = await friendApi.presence() } catch { /* Keep the last confirmed presence snapshot. */ }
+  const accountId = platformState.account.id
+  const token = platformState.token
+  const previous = l12State.presence
+  try {
+    const rows = await friendApi.presence()
+    if (platformState.account?.id === accountId && platformState.token === token
+      && l12State.status !== 'online' && l12State.presence === previous) l12State.presence = rows
+  } catch { /* Keep the last confirmed presence snapshot. */ }
 }
-const activityLabel = (player: PlatformPresence) => ({ idle: '在线 · 空闲', inRoom: '在线 · 房间中', playing: '在线 · 对局中', spectating: '在线 · 观战中' }[player.activity])
-async function addOnlineFriend(player: PlatformPresence) {
-  const accountId = platformState.account?.id
-  await runOnlineAction(onlineFriendActionKey(player.accountId, accountId), async () => {
-    onlineNotice.value = ''
-    try {
-      const result = await friendApi.request(player.accountId)
-      if (accountId === platformState.account?.id) onlineNotice.value = result.message
-    } catch (error) { if (accountId === platformState.account?.id) onlineNotice.value = error instanceof Error ? error.message : '好友申请发送失败' }
-  })
+const activityLabel = (player: PlatformPresence) => ({ idle: '空闲', inRoom: '房间中', playing: '对局中', spectating: '观战中' }[player.activity])
+function openFriendSearch() {
+  socialOpen.value = false
+  void router.push({ name: 'friends', query: { tab: 'add' } })
 }
-async function resolveOnlineFriend(player: PlatformPresence, accept: boolean) {
+async function resolveOnlineFriend(player: PlatformFriend, accept: boolean) {
   const accountId = platformState.account?.id
   await runOnlineAction(onlineFriendActionKey(player.accountId, accountId), async () => {
     onlineNotice.value = ''
     try {
       const result = await friendApi.resolve(player.accountId, accept)
-      if (accountId === platformState.account?.id) onlineNotice.value = result.message
+      if (accountId !== platformState.account?.id) return
+      onlineNotice.value = result.message
+      friendResource.requests = friendResource.requests.filter(request => request.accountId !== player.accountId)
+      window.dispatchEvent(new Event('l12-friends-changed'))
     } catch (error) { if (accountId === platformState.account?.id) onlineNotice.value = error instanceof Error ? error.message : '好友申请处理失败' }
   })
 }
@@ -898,23 +916,26 @@ onBeforeUnmount(() => {
     </div>
     <SocialPopover v-if="socialOpen" :anchor="socialAnchor" :initial-tab="socialInitialTab" :initial-peer-id="socialInitialPeerId" @close="socialOpen = false">
       <template #online>
-        <p v-if="onlineNotice" class="online-notice">{{ onlineNotice }}</p>
-        <div v-for="player in onlinePlayers" :key="player.accountId" class="online-entry">
-          <i/><div class="online-identity"><b>{{ player.username }}</b><span>{{ player.accountId === platformState.account?.id ? '在线 · 当前账号' : activityLabel(player) }}</span><em v-if="player.friendStatus === 'pending' && player.friendDirection === 'incoming'" class="online-unread">新好友申请</em></div>
-          <div v-if="player.friendStatus !== 'self'" class="online-actions">
-            <template v-if="player.friendStatus === 'pending' && player.friendDirection === 'incoming'">
-              <button class="quiet" :disabled="onlineActionPending(onlineFriendActionKey(player.accountId))" @click="resolveOnlineFriend(player, false)">拒绝</button>
-              <button :disabled="onlineActionPending(onlineFriendActionKey(player.accountId))" @click="resolveOnlineFriend(player, true)">{{ onlineActionPending(onlineFriendActionKey(player.accountId)) ? '处理中' : '接受' }}</button>
-            </template>
-            <template v-else>
-              <button v-if="player.friendStatus === 'accepted'" class="quiet" :disabled="!player.canInvite" :title="player.actionReason || '邀请好友直接建立房间'" @click="inviteOnlinePlayer(player)">好友 · 邀战</button>
-              <button v-else-if="player.friendStatus === 'pending'" disabled>好友 · 已申请</button>
-              <button v-else :disabled="onlineActionPending(onlineFriendActionKey(player.accountId))" @click="addOnlineFriend(player)">{{ onlineActionPending(onlineFriendActionKey(player.accountId)) ? '发送中' : '添加好友' }}</button>
-            </template>
-            <button v-if="player.activity === 'playing'" :disabled="!player.canSpectate" :title="player.actionReason || '进入该玩家的对局观战'" @click="watchOnlinePlayer(player)">观战</button>
+        <div class="online-summary">
+          <b>在线好友 {{ onlineFriends.length }}</b>
+          <button type="button" @click="openFriendSearch">添加好友</button>
+        </div>
+        <p v-if="onlineNotice" class="online-notice" role="status">{{ onlineNotice }}</p>
+        <div v-for="player in incomingRequests" :key="'request-' + player.accountId" class="online-entry">
+          <div class="online-identity"><b>{{ player.username }}</b><em class="online-unread">好友申请</em></div>
+          <div class="online-actions">
+            <button class="quiet" :disabled="onlineActionPending(onlineFriendActionKey(player.accountId))" @click="resolveOnlineFriend(player, false)">拒绝</button>
+            <button :disabled="onlineActionPending(onlineFriendActionKey(player.accountId))" @click="resolveOnlineFriend(player, true)">{{ onlineActionPending(onlineFriendActionKey(player.accountId)) ? '处理中' : '接受' }}</button>
           </div>
         </div>
-        <div v-if="onlinePlayers.length === 0" class="modal-empty">登录并连接服务器后可查看在线玩家。</div>
+        <div v-for="player in onlineFriends" :key="player.accountId" class="online-entry">
+          <i/><div class="online-identity"><b>{{ player.username }}</b><span>{{ activityLabel(player) }}</span></div>
+          <div class="online-actions">
+            <button v-if="player.activity === 'playing'" :disabled="!player.canSpectate" :title="player.actionReason || '进入该玩家的对局观战'" @click="watchOnlinePlayer(player)">观战</button>
+            <button v-else class="quiet" :disabled="!player.canInvite" :title="player.actionReason || '邀请好友直接建立房间'" @click="inviteOnlinePlayer(player)">邀战</button>
+          </div>
+        </div>
+        <div v-if="!onlineFriends.length" class="modal-empty">{{ onlineCount === '—' ? '连接后可查看在线好友' : '暂无好友在线' }}</div>
       </template>
     </SocialPopover>
 
@@ -961,6 +982,9 @@ onBeforeUnmount(() => {
 @media(max-width:700px){.mobile-brand img{width:30px;height:30px;border:0;border-radius:0;object-fit:contain;filter:brightness(0) invert(1)}.mobile-brand b{display:none}}
 .auth-modal>p{color:#87939a;font-size:14px;line-height:1.7}.auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:18px 0}.auth-tabs button,.auth-home{padding:11px;border:1px solid #46535b;background:#080e13;color:#9aa3a7;font-weight:900}.auth-tabs button.active{border-color:#e1c16c;background:#2a2414;color:#f2d985}.auth-modal label{display:block;margin:13px 0;color:#abb3b6;font-size:14px;font-weight:900}.auth-modal input{display:block;width:100%;margin-top:7px;padding:12px;border:1px solid #4b5860;background:#080e13;color:#fff}.auth-submit{width:100%;margin-top:16px;padding:12px;border:1px solid #e1c16c;background:#e1c16c;color:#080b0d;font-weight:900}.auth-submit:disabled{opacity:.45}.auth-home{width:100%;margin-top:8px}.auth-notice{padding:9px!important;border-left:3px solid #a72e39;background:#291016;color:#e5aab0!important}.account-gate{z-index:140}
 .alternate-art-notification-mask{z-index:180}.alternate-art-notification{width:min(660px,92vw)}.alternate-art-reward{display:grid;grid-template-columns:minmax(150px,220px) minmax(0,1fr);align-items:center;gap:24px;margin-top:18px}.alternate-art-reward>img,.alternate-art-reward>:deep(.l12-card-image){width:100%;max-height:330px;object-fit:contain;background:#050708}.alternate-art-reward p{margin:0;color:#f2d77e;font-size:18px;font-weight:900;line-height:1.75}.alternate-art-reward span,.alternate-art-reward small{display:block;margin-top:10px;color:#8e9ba0}.alternate-art-confirm{width:100%;margin-top:20px;padding:12px;border:1px solid #e1c16c;background:#e1c16c;color:#080b0d;font-weight:900}@media(max-width:700px){.alternate-art-notification-mask{align-items:center;padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}.alternate-art-notification{width:min(520px,100%);border:1px solid #526067}.alternate-art-reward{grid-template-columns:110px minmax(0,1fr);gap:14px}.alternate-art-reward p{font-size:15px}.alternate-art-reward>img,.alternate-art-reward>:deep(.l12-card-image){max-height:190px}}
+.online-summary{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px;color:#b6dedb}
+.online-summary button{min-height:40px;border:1px solid #397474;background:#0e292e;color:#a9e5da;padding:6px 12px;font-size:14px;font-weight:700}
+.online-entry .online-identity{overflow-wrap:anywhere}
 .online-actions button.quiet{border-color:#4b565c;background:#0b1217;color:#9ba5aa}
 .update-modal{width:min(680px,94vw)}
 .update-modal h3{font-size:17px}

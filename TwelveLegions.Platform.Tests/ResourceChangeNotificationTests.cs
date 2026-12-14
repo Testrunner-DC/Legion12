@@ -56,18 +56,12 @@ public sealed class ResourceChangeNotificationTests
             Assert.True(senderChange["revision"]!.GetValue<long>() > 0);
             Assert.True(recipientChange["revision"]!.GetValue<long>() > 0);
 
-            // The coalesced full snapshot must reflect the committed relationship,
-            // not merely deliver a friends invalidation or an older queued hello.
-            var senderPresence = await ReceiveUntilAsync(senderSocket, "presenceSnapshot", "presence",
-                message => message["items"]!.AsArray().Any(item =>
-                    item?["accountId"]?.GetValue<string>() == recipient.Account!.Id
-                    && item["friendStatus"]?.GetValue<string>() == "pending"
-                    && item["friendDirection"]?.GetValue<string>() == "outgoing"));
-            var recipientPresence = await ReceiveUntilAsync(recipientSocket, "presenceSnapshot", "presence",
-                message => message["items"]!.AsArray().Any(item =>
-                    item?["accountId"]?.GetValue<string>() == sender.Account!.Id
-                    && item["friendStatus"]?.GetValue<string>() == "pending"
-                    && item["friendDirection"]?.GetValue<string>() == "incoming"));
+            // Requests use the account-scoped friends resource. Neither side may infer
+            // the other account's presence before this request has been accepted.
+            var senderPresence = await ReceiveUntilAsync(senderSocket, "presenceSnapshot", "presence");
+            var recipientPresence = await ReceiveUntilAsync(recipientSocket, "presenceSnapshot", "presence");
+            Assert.Equal(sender.Account!.Id, Assert.Single(senderPresence["items"]!.AsArray())!["accountId"]!.GetValue<string>());
+            Assert.Equal(recipient.Account!.Id, Assert.Single(recipientPresence["items"]!.AsArray())!["accountId"]!.GetValue<string>());
             Assert.Equal(senderPresence["epoch"]!.GetValue<string>(), recipientPresence["epoch"]!.GetValue<string>());
             Assert.True(senderPresence["revision"]!.GetValue<long>() > 0);
             Assert.True(recipientPresence["revision"]!.GetValue<long>() > 0);
@@ -79,6 +73,28 @@ public sealed class ResourceChangeNotificationTests
             var incoming = Assert.Single(overview!["requests"]!.AsArray());
             Assert.Equal(sender.Account!.Id, incoming!["accountId"]!.GetValue<string>());
             Assert.Equal("incoming", incoming["direction"]!.GetValue<string>());
+
+            using var outgoingRequest = Authorized(HttpMethod.Get, "/api/friends/overview", sender.Token!);
+            using var outgoingResponse = await client.SendAsync(outgoingRequest);
+            var outgoingOverview = await outgoingResponse.Content.ReadFromJsonAsync<JsonObject>();
+            var outgoing = Assert.Single(outgoingOverview!["requests"]!.AsArray());
+            Assert.Equal(recipient.Account.Id, outgoing!["accountId"]!.GetValue<string>());
+            Assert.Equal("outgoing", outgoing["direction"]!.GetValue<string>());
+
+            using var accept = Authorized(HttpMethod.Post, $"/api/friends/requests/{sender.Account.Id}/resolve",
+                recipient.Token!, new { accept = true });
+            using var accepted = await client.SendAsync(accept);
+            Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+            static bool Visible(JsonObject message, string peer) => message["items"]!.AsArray().Any(item =>
+                item!["accountId"]!.GetValue<string>() == peer && item["friendStatus"]!.GetValue<string>() == "accepted");
+            await ReceiveUntilAsync(senderSocket, "presenceSnapshot", "presence", message => Visible(message, recipient.Account.Id));
+            await ReceiveUntilAsync(recipientSocket, "presenceSnapshot", "presence", message => Visible(message, sender.Account.Id));
+
+            using var remove = Authorized(HttpMethod.Delete, $"/api/friends/{recipient.Account.Id}", sender.Token!);
+            using var removed = await client.SendAsync(remove);
+            Assert.Equal(HttpStatusCode.OK, removed.StatusCode);
+            await ReceiveUntilAsync(senderSocket, "presenceSnapshot", "presence", message => message["items"]!.AsArray().Count == 1);
+            await ReceiveUntilAsync(recipientSocket, "presenceSnapshot", "presence", message => message["items"]!.AsArray().Count == 1);
         }
         finally
         {

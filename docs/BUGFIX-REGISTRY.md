@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## PLATFORM-20261214-ONLINE｜撤下全服个人在线明细，保留在线人数和好友入口
+
+- 状态：本地专项通过，未部署
+- 现象：名单未打开时，刷新仍会给每个账号准备所有在线者的活动和可用动作。用户要求在负担显著时取消。没有原局 matchId。
+- 根因：L12WebSocketServer.ResourceSync.cs 逐接收者枚举全账号和所有连接，完整序列化后才计算差量。单独的用户名搜索也逐条查询在线状态。
+- 同型扫描：检查 PresenceFor、DescribeOnlinePresence、IsAccountOnline、presenceSnapshot、syncPresence、/api/players 及好友、邀战、聊天与观战调用。保留受权管理及同桌功能，不改变卡牌、对局命令、赛事或存储模型。
+- 改动：每轮共享连接事实，按已提交的好友关系分别计算权限。HTTP、首包、刷新和重同步仅含本人及确认好友。本人条目携带在线总数。申请使用好友资源。用户名搜索和结果不暴露在线状态，侧栏可直达添加好友。
+- 回归：PresenceOnlyExposesSelfAndConfirmedFriendsAcrossHttpHelloAndSync、FriendMutationPushesTargetedResourceChangeAndAggregatedOverview、LoopbackNegotiationLegacySyncAndReconnectKeepFullFallbacks 与 verify-chat-ui.mjs。测试先复现 5 人返回 5 项，收窄为本人和唯一确认好友共 2 项，再去掉搜索旁路。
+- 验证：本地 109 项专项和 18 组浏览器场景通过。200 人、每人 9 位好友的合成刷新每轮分配中位数从 113.62 MiB 降至 7.52 MiB。未把稳定差量字节当作首次快照成本，也未作线上高峰断言。
+- 回滚：同步处理消息范围、人数读取、搜索、好友申请及按钮。回退前复核会恢复的在线信息范围。不得以放宽好友、屏蔽和观战权限处理兼容问题。
+
 ## CLIENT-20261214-PENDING｜动画播放期间移除额外状态提示（PERF-18A）
 
 - 状态：本地回归通过，未部署

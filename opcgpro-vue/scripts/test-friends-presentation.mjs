@@ -37,6 +37,7 @@ for (const file of ['FriendsPage.vue', 'SocialPopover.vue']) {
   const presence = vue.reactive([{ accountId: 'offline', online: false }, { accountId: 'online', online: true }])
   const resource = { accountId: 'owner', friends, requests: [], blocked: [] }
   const dependencies = {
+    'vue-router': { useRoute: () => ({ query: {} }), useRouter: () => ({}) },
     vue: { ...vue, onMounted: () => {}, onBeforeUnmount: () => {}, watch: () => {} },
     '@/l12/net': { l12State: { presence } }, '../net': { l12State: { presence } },
     '@/l12/platform': { platformState: {} }, '../platform': {},
