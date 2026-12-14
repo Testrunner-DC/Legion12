@@ -1,5 +1,13 @@
 # Legion12 Bug 修复记录
 
+## 2026-12-14 PERF-13-SPLIT　按入口定位保存峰值
+
+- 状态及现象　诊断性变更，无原始 matchId。独立计数窗口中完整保存可跨过阶段刷新边界。当前证据不支持认定单一玩家、磁盘或索引为根因。
+- 路径及同型扫描　L12PlatformStore.TransactionalStorage.cs 的 PersistTransactionalData → PrivateDeckPersistence.cs 的 UpsertSnapshotCas → WriteCoreSnapshotPayload → 回退镜像、索引和提交。逐一核对所有调用和行级偏好分支，未向对局持久化或初始迁移套用平台保存口径。
+- 改动　沿用 L12ExperienceMetrics 的入口枚举和现有管理员读取权限。仅在更慢的成功保存时原子替换只读数值，失败照常计数。不保存身份和内容，不增加数据库或日志写入。WAL 文件长度差不能替代写入量或 IO 等待时间。
+- 回归及验证　A级本地 ExperienceMetricsTests 登录、管理员授权、并发、拒绝与回滚，连同相关平台专项 39/39。新度量未在正式服出现，未证实延迟改善。下一步 PERF-13-IO 比较同次慢保存与系统 IO 观测。
+- 回滚　撤回本组代码及测试，无存储格式迁移。
+
 ## JOINT-20261214-ROW｜窄屏防守者行
 
 - 状态：本批实现偏差，已恢复原布局，本地复测通过。

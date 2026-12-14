@@ -342,10 +342,11 @@ public sealed partial class L12PlatformStore
 
     private static void UpsertSnapshotCas(SqliteConnection connection, SqliteTransaction transaction,
         CoreSnapshot snapshot, string snapshotChecksum, DataFile data,
-        long expectedStorageRevision, bool privateDeckObjectWrite)
+        long expectedStorageRevision, bool privateDeckObjectWrite, ref L12SavePhases phases)
     {
         var baseRevision = FoldAudioRows(connection, transaction, expectedStorageRevision);
         using var metric = L12PlatformOperationMetrics.Measure(L12PlatformOperationPhase.SnapshotWrite);
+        phases.Start();
         using (var command = connection.CreateCommand())
         {
             command.Transaction = transaction;
@@ -375,7 +376,10 @@ public sealed partial class L12PlatformStore
             }
         }
 
+        phases.SqlWrite = phases.ElapsedMs();
+        phases.Start();
         WriteCoreSnapshotPayload(connection, snapshot);
+        if (snapshot.JsonValue is StreamedCoreSnapshot) phases.Stream = phases.ElapsedMs();
     }
 
 }

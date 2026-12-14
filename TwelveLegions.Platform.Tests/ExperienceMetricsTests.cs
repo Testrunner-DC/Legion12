@@ -89,6 +89,11 @@ public sealed class ExperienceMetricsTests(ITestOutputHelper output)
             http.DefaultRequestHeaders.Authorization = new("Bearer", f.Store.Login("Admin", "L12master").Token);
             var status = await http.GetFromJsonAsync<L12RuntimeStatusView>(path);
             var read = Assert.IsType<L12ExperienceView>(status!.Experience);
+            var peak = Assert.IsType<L12SavePeak>(read.Saves["Login"].Peak);
+            Assert.True(peak.SnapshotBytes > 0 && peak.PrepareMs > 0 && peak.SqlWriteMs > 0);
+            Assert.True(peak.StreamMs > 0 && peak.RollbackImageMs > 0 && peak.IndexAndAnchorMs > 0);
+            Assert.InRange(peak.PrepareMs + peak.SqlWriteMs + peak.StreamMs + peak.RollbackImageMs
+                + peak.IndexAndAnchorMs + peak.CommitMs, 0, peak.TotalMs + 0.001);
             Assert.Equal(before["received"] + 1, read.Client["received"]);
             Assert.Equal(before["rejected"] + 4, read.Client["rejected"]);
         }
@@ -137,9 +142,34 @@ public sealed class ExperienceMetricsTests(ITestOutputHelper output)
         f.Store.StorageFailureInjector = null;
         var row = L12ExperienceMetrics.Current.Snapshot().Saves["Settings"];
         Assert.Equal(previous.Failures + 1, row.Failures);
+        Assert.Same(previous.Peak, row.Peak);
         Assert.Equal(previous.Rows, row.Rows);
         Assert.True(row.SnapshotBytes > 0 && row.Rows > 0 && row.AllocatedBytes > 0);
         Assert.True(f.Store.Login(account.Username, "Password123!").Account!.AudioPreferences!.MusicEnabled);
+    }
+
+    [Fact]
+    public void PeakKeepsOneSuccessfulSavePerEntryAcrossConcurrentUpdates()
+    {
+        var metrics = new L12ExperienceMetrics();
+        void Record(int n, bool success, bool committed, SaveEntry entry = SaveEntry.Login)
+            => metrics.Saved(entry, new(true, n, true, 1), success, 1, n * 10, -1, n * 11,
+                n / 3d, committed, new L12SavePhases { SqlWrite = n / 4d, Stream = n / 5d });
+        Parallel.For(1, 501, n => Record(n, true, true));
+        Record(800, false, true);
+        Record(900, false, false);
+        Record(1000, true, true, SaveEntry.Settings);
+        var view = metrics.Snapshot();
+        var peak = Assert.IsType<L12SavePeak>(view.Saves["Login"].Peak);
+        Assert.Equal(500, peak.TotalMs);
+        Assert.Equal(5000, peak.SnapshotBytes);
+        Assert.Null(peak.WalBeforeBytes);
+        Assert.Equal(5500, peak.WalAfterBytes);
+        Assert.Equal(125, peak.SqlWriteMs);
+        Assert.Equal(100, peak.StreamMs);
+        Assert.Equal(500 / 3d, peak.CommitMs);
+        Assert.Equal(1000, view.Saves["Settings"].Peak!.TotalMs);
+        Assert.Equal(2, view.Saves["Login"].Failures);
     }
 
     [Fact]

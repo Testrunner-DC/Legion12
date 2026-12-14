@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "20261214-save-peak-internal",
+  "date": "2026-12-14",
+  "audience": "internal",
+  "reason": "只在管理端运行状态中保留各入口最慢成功保存的分段数据，不改玩家功能或数据库格式。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12ExperienceMetrics.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.PrivateDeckPersistence.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.TransactionalStorage.cs"
+  ]
+}

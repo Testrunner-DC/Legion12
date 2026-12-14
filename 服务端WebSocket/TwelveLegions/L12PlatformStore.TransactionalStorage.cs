@@ -303,6 +303,7 @@ public sealed partial class L12PlatformStore
         var walBefore = L12ExperienceMetrics.WalSize(_databasePath);
         long changes = -1, snapshotBytes = 0;
         double commitMs = -1;
+        var phases = new L12SavePhases();
         var committed = false;
         var operationSucceeded = false;
         _auditComparedRows = 0;
@@ -375,7 +376,9 @@ public sealed partial class L12PlatformStore
                 SynchronizeFriendRows(connection, transaction, _data.Friends);
                 SynchronizeBlockedAccountRows(connection, transaction, _data.BlockedAccounts);
                 StorageFailureInjector?.Invoke("before-snapshot-write");
+                phases.Start();
                 var snapshot = PrepareCoreSnapshot(_data, connection, transaction);
+                phases.Prepare = phases.ElapsedMs();
                 if (privateDeckObjectWrite) StorageFailureInjector?.Invoke("before-private-deck-snapshot");
                 // Reuse the size already computed by the serializer. Never walk the snapshot again.
                 snapshotBytes = snapshot.JsonValue switch
@@ -387,19 +390,23 @@ public sealed partial class L12PlatformStore
                 };
                 snapshotChecksum = snapshot.Checksum;
                 UpsertSnapshotCas(connection, transaction, snapshot, snapshotChecksum,
-                    _data, expectedRevision, privateDeckObjectWrite);
+                    _data, expectedRevision, privateDeckObjectWrite, ref phases);
                 StorageFailureInjector?.Invoke("before-audit-append");
                 AppendIndependentAudit(connection, transaction, _data.AdminAudit, validatedAudit);
                 StorageFailureInjector?.Invoke("after-audit-append");
             }
             StorageFailureInjector?.Invoke("before-commit");
+            phases.Start();
             var rollbackSnapshot = SerializeRollbackState(_data);
+            phases.RollbackImage = phases.ElapsedMs();
+            phases.Start();
             var sessionActivity = PrepareCommittedSessionActivityMeasured(_data, rollbackSnapshot);
             // The broadcast objects were synchronized and read back in this same
             // transaction. Prepare all allocations before commit, then publish
             // the same-generation anchor alongside the committed read indexes.
             var broadcastReadAnchor = snapshotChecksum is null ? null
                 : PrepareRankedBroadcastReadAnchor(_data, rollbackSnapshot, snapshotChecksum);
+            phases.IndexAndAnchor = phases.ElapsedMs();
             StorageFailureInjector?.Invoke("after-rollback-serialize");
             var commitAt = System.Diagnostics.Stopwatch.GetTimestamp();
             try
@@ -449,8 +456,8 @@ public sealed partial class L12PlatformStore
             var sample = operationMetric.Stop();
             L12PlatformOperationMetrics.RecordOperation(sample,
                 L12PlatformOperationKind.TransactionalSave, !operationSucceeded);
-            L12ExperienceMetrics.Saved(entry, sample, operationSucceeded, changes, snapshotBytes,
-                walBefore, L12ExperienceMetrics.WalSize(_databasePath), commitMs, committed);
+            L12ExperienceMetrics.Current.Saved(entry, sample, operationSucceeded, changes, snapshotBytes,
+                walBefore, L12ExperienceMetrics.WalSize(_databasePath), commitMs, committed, phases);
         }
     }
 

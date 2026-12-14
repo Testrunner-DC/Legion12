@@ -12,7 +12,29 @@ public sealed record L12ExperienceView(DateTimeOffset Since, int[] UpperBoundsMs
     Dictionary<string, long> Client, Dictionary<string, long[]> Timings,
     Dictionary<string, L12SaveTotals> Saves);
 public sealed record L12SaveTotals(long Attempts, long Failures, long Rows, long SnapshotBytes,
-    long AllocatedBytes, long WalDeltaBytes, long MissingAllocation, long MissingWal, long MissingRows);
+    long AllocatedBytes, long WalDeltaBytes, long MissingAllocation, long MissingWal, long MissingRows)
+{
+    // The slowest successful save per entry in this process. All fields are from one transaction.
+    public L12SavePeak? Peak { get; init; }
+}
+
+public sealed record L12SavePeak(double TotalMs, double PrepareMs, double SqlWriteMs,
+    double StreamMs, double RollbackImageMs, double IndexAndAnchorMs, double CommitMs,
+    long SnapshotBytes, long? WalBeforeBytes, long? WalAfterBytes);
+
+internal struct L12SavePhases
+{
+    internal double Prepare, SqlWrite, Stream, RollbackImage, IndexAndAnchor;
+    private long _start;
+
+    internal void Start()
+    {
+        if (L12ExperienceMetrics.Enabled) _start = Stopwatch.GetTimestamp();
+    }
+
+    internal readonly double ElapsedMs() =>
+        L12ExperienceMetrics.Enabled ? Stopwatch.GetElapsedTime(_start).TotalMilliseconds : 0;
+}
 
 // Process lifetime only. No text from the wire, object IDs, paths or source addresses in the snapshot.
 // A read can overlap updates. Histograms contain disjoint counts, with an open-ended last bin.
@@ -65,6 +87,7 @@ internal sealed class L12ExperienceMetrics
     private sealed class SaveRow
     {
         internal readonly Histogram Total = new(), Commit = new();
+        internal L12SavePeak? Peak;
         internal long Rows, Snapshot, Allocated, Wal, MissingAllocation, MissingWal, MissingRows, Attempts;
     }
 
@@ -83,11 +106,11 @@ internal sealed class L12ExperienceMetrics
         catch { return -1; }
     }
 
-    internal static void Saved(SaveEntry entry, L12PlatformMetricSample metric, bool success,
-        long rows, long snapshot, long before, long after, double commitMs, bool committed)
+    internal void Saved(SaveEntry entry, L12PlatformMetricSample metric, bool success,
+        long rows, long snapshot, long before, long after, double commitMs, bool committed, in L12SavePhases phases)
     {
         if (!Enabled) return;
-        var row = Current._saves[(int)entry];
+        var row = _saves[(int)entry];
         Interlocked.Increment(ref row.Attempts);
         if (metric.Available) row.Total.Add(metric.DurationMilliseconds, !success);
         else if (!success) Interlocked.Increment(ref row.Total.Failures);
@@ -100,6 +123,20 @@ internal sealed class L12ExperienceMetrics
         Interlocked.Add(ref row.Snapshot, snapshot);
         if (rows >= 0) Interlocked.Add(ref row.Rows, rows);
         else Interlocked.Increment(ref row.MissingRows);
+
+        if (!success || !metric.Available || commitMs < 0) return;
+        var peak = Volatile.Read(ref row.Peak);
+        if (peak is not null && peak.TotalMs >= metric.DurationMilliseconds) return;
+        // Only a new maximum allocates. A concurrent reader never sees phases from another save.
+        var candidate = new L12SavePeak(metric.DurationMilliseconds, phases.Prepare, phases.SqlWrite,
+            phases.Stream, phases.RollbackImage, phases.IndexAndAnchor, commitMs, snapshot,
+            before < 0 ? null : before, after < 0 ? null : after);
+        while (peak is null || peak.TotalMs < candidate.TotalMs)
+        {
+            var previous = Interlocked.CompareExchange(ref row.Peak, candidate, peak);
+            if (ReferenceEquals(previous, peak)) break;
+            peak = previous;
+        }
     }
 
     internal int Reject(int status) { Interlocked.Increment(ref _client[1]); return status; }
@@ -220,7 +257,8 @@ internal sealed class L12ExperienceMetrics
             var row = _saves[(int)entry];
             if (row.Attempts == 0) continue;
             saves[entry.ToString()] = new(row.Attempts, row.Total.Failures, row.Rows, row.Snapshot,
-                row.Allocated, row.Wal, row.MissingAllocation, row.MissingWal, row.MissingRows);
+                row.Allocated, row.Wal, row.MissingAllocation, row.MissingWal, row.MissingRows)
+                { Peak = Volatile.Read(ref row.Peak) };
             row.Total.Copy(timings, $"save.{entry}");
             row.Commit.Copy(timings, $"commit.{entry}");
         }
