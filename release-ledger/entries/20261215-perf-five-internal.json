@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "20261215-perf-five-internal",
+  "date": "2026-12-15",
+  "audience": "internal",
+  "reason": "管理端卡牌统计准备样本时省去未被后续查询使用的临时索引。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/MatchRecorder.CardAnalytics.cs"
+  ]
+}
