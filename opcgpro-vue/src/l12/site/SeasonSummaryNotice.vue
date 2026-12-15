@@ -2,10 +2,12 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { platformState, seasonSummaryApi, type SeasonSummaryNotification } from '@/l12/platform'
 import RankedIdentityBadge from '@/l12/RankedIdentityBadge.vue'
+import { useIdleNotice } from './useIdleNotice'
 
 const props = defineProps<{ suspended?: boolean }>()
 const notifications = ref<SeasonSummaryNotification[]>([])
-const current = computed(() => props.suspended ? null : notifications.value[0] ?? null)
+const idleNotice = useIdleNotice(() => Boolean(props.suspended), () => notifications.value.length > 0, refresh)
+const current = computed(() => idleNotice.visible.value ? notifications.value[0] ?? null : null)
 let accountGeneration = 0
 let readGeneration = 0
 const activeReads = new Map<number, symbol>()
@@ -24,11 +26,11 @@ async function refresh() {
   const request = Symbol('season-summary-read')
   activeReads.set(requestGeneration, request)
   dirtyGenerations.delete(requestGeneration)
+  let requiresPostAcknowledgeRefresh = false
   try {
     const result = await seasonSummaryApi.notifications()
     if (requestGeneration !== readGeneration || accountId !== platformState.account?.id) return
     const authoritativeIds = new Set(result.map(item => item.id))
-    let requiresPostAcknowledgeRefresh = false
     for (const key of acknowledgedTombstones) {
       if (!key.startsWith(`${accountId}:`) || pendingAcknowledgements.has(key)) continue
       const id = key.slice(accountId.length + 1)
@@ -48,7 +50,12 @@ async function refresh() {
       && requestGeneration === readGeneration
     const readInvalidated = requestGeneration !== readGeneration
     if ((rerunCurrent || readInvalidated) && platformState.account && platformState.token
-        && !document.hidden && !activeReads.has(readGeneration)) void refresh()
+        && !activeReads.has(readGeneration)) {
+      // An identical GET already in flight before the POST may have been shared.
+      // Only this stale acknowledgement needs an immediate second read.
+      if (requiresPostAcknowledgeRefresh && rerunCurrent) idleNotice.reconcile()
+      else idleNotice.request()
+    }
   }
 }
 
@@ -70,7 +77,7 @@ async function acknowledge() {
     pendingAcknowledgements.delete(key)
     if (accountId === platformState.account?.id) {
       postAcknowledgeRefreshes.add(key)
-      void refresh()
+      idleNotice.reconcile()
     }
   } catch {
     if (pendingAcknowledgements.get(key) !== acknowledgement) return
@@ -81,20 +88,19 @@ async function acknowledge() {
     if (acknowledgementAccountGeneration === accountGeneration
         && !notifications.value.some(candidate => candidate.id === item.id))
       notifications.value = [item, ...notifications.value]
-    void refresh()
+    idleNotice.reconcile()
   }
 }
 
 function percent(value?: number | null) { return value == null ? '—' : `${value.toFixed(1)}%` }
-function onResource() { void refresh() }
-watch(() => platformState.account?.id, () => {
+function onResource() { idleNotice.request() }
+watch([() => platformState.account?.id, () => platformState.token], () => {
   accountGeneration += 1
   readGeneration += 1
   notifications.value = []
-  if (platformState.account && platformState.token) void refresh()
-})
+  if (platformState.account && platformState.token) idleNotice.request()
+}, { flush: 'sync' })
 onMounted(() => {
-  void refresh()
   window.addEventListener('l12-resource-seasonSummaryNotifications', onResource)
 })
 onBeforeUnmount(() => window.removeEventListener('l12-resource-seasonSummaryNotifications', onResource))

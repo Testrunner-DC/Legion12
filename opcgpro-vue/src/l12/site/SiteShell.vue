@@ -13,6 +13,7 @@ import { closeSettingsAndRestore, focusDialog, handleDialogKeydown, openBugFeedb
 import MaintenanceTicker from './MaintenanceTicker.vue'
 import CardImage from '@/l12/CardImage.vue'
 import SeasonSummaryNotice from './SeasonSummaryNotice.vue'
+import { useIdleNotice } from './useIdleNotice'
 import { useActionGate } from '@/l12/useActionGate'
 import { generatedPlayerRelease, generatedPlayerReleaseHistory } from './generatedPlayerRelease'
 
@@ -699,7 +700,15 @@ const onlineNotice = ref('')
 const onlineFriendActionKey = (playerId: string, accountId = platformState.account?.id ?? 'anonymous') =>
   `online-friend:${accountId}:${playerId}`
 const alternateArtNotifications = ref<AlternateArtGrantNotification[]>([])
-const currentAlternateArtNotification = computed(() => alternateArtNotifications.value[0] ?? null)
+const noticePaused = computed(() => Boolean(route.meta.immersive || route.path === '/game'
+  || l12State.pendingAction || l12State.matchFound || l12State.matchmaking?.queued
+  || (l12State.game && l12State.game.phase !== 'GameOver')
+  || modal.value || mobileOpen.value || socialOpen.value))
+const artNotice = useIdleNotice(() => noticePaused.value,
+  () => alternateArtNotifications.value.length > 0, refreshAlternateArtNotifications)
+const currentAlternateArtNotification = computed(() =>
+  artNotice.visible.value ? alternateArtNotifications.value[0] ?? null : null)
+let alternateArtGeneration = 0
 let alternateArtReading = false
 let alternateArtDirty = false
 async function refreshAlternateArtNotifications() {
@@ -708,12 +717,16 @@ async function refreshAlternateArtNotifications() {
   const accountId = platformState.account.id
   alternateArtReading = true
   alternateArtDirty = false
-  try { alternateArtNotifications.value = await alternateArtApi.notifications() }
+  const generation = alternateArtGeneration
+  try {
+    const items = await alternateArtApi.notifications()
+    if (generation === alternateArtGeneration && accountId === platformState.account?.id)
+      alternateArtNotifications.value = items
+  }
   catch { /* Preserve the last confirmed notifications on a transient failure. */ }
   finally {
     alternateArtReading = false
-    if (alternateArtDirty && accountId === platformState.account?.id && !document.hidden)
-      void refreshAlternateArtNotifications()
+    if (alternateArtDirty) artNotice.request()
   }
 }
 async function closeAlternateArtNotification() {
@@ -848,16 +861,16 @@ watch(() => [platformState.account?.id, platformState.token], () => {
 function onPresenceResource(event: Event) {
   if ((event as CustomEvent).detail?.fallback === true && l12State.status !== 'online') void refreshPresence()
 }
-function onAlternateArtResource() { void refreshAlternateArtNotifications() }
-watch(() => platformState.account?.id, () => {
+function onAlternateArtResource() { artNotice.request() }
+watch([() => platformState.account?.id, () => platformState.token], () => {
   onlineNotice.value = ''
+  alternateArtGeneration += 1
   alternateArtNotifications.value = []
-  void refreshAlternateArtNotifications()
-})
+  if (platformState.account && platformState.token) artNotice.request()
+}, { flush: 'sync' })
 onMounted(() => {
   window.addEventListener('keydown', onMobileNavKeydown)
   window.addEventListener('resize', refreshSocialReturnAnchor)
-  void refreshAlternateArtNotifications()
   window.addEventListener('l12-resource-presence', onPresenceResource)
   window.addEventListener('l12-resource-alternateArtNotifications', onAlternateArtResource)
 })
@@ -966,7 +979,7 @@ onBeforeUnmount(() => {
       <router-link :to="'/battle/tournaments/' + encodeURIComponent(currentTournamentNotice.code) + '?notice=' + currentTournamentNotice.kind" @click="dismissTournamentNotice()">{{ currentTournamentNotice.kind === 'pairings' ? '查看我的桌次' : '查看赛事' }}</router-link>
       <button type="button" aria-label="关闭赛事提醒" @click="dismissTournamentNotice()">×</button>
     </aside>
-    <SeasonSummaryNotice :suspended="Boolean(currentAlternateArtNotification)"/>
+    <SeasonSummaryNotice :suspended="noticePaused || Boolean(currentAlternateArtNotification)"/>
 
   </div>
 </template>
