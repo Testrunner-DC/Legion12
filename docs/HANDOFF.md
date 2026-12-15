@@ -5612,3 +5612,7 @@ CI-01 的公开推送已获明确授权，独立提交 a0d58bd3 已在 main 回�
 - 测试服沙盒可直接复现：`/testrun/sandbox` → 建立测试沙盒 → GM 面板；
 - GM 采样脚本要点：`pendingAction` 会吞掉 150ms 内的连续点击，命令间隔需 ≥600ms；`全部士气活跃` 比反复「追加活跃士气」可靠；
 - 格位占用会以 `阵地已被占用` 拒绝，换 `放置列` 即可。
+
+## 2026-12-15　TUT-01　独立本地候选
+
+教学第二章中断动作恢复与旧基线清理，见同号 BUGFIX-REGISTRY、TASK-LEDGER 和 D:/GPT/Legion12/artifacts/tutorial-assess-1215/TUT-01/RESULT.md。分支 codex/tutorial-tut01-20261215。尚未集成、同步或部署。移动端提示重叠 TUT-02 和观战合成终局 U-05 未关闭。单独教学台账 D:/GPT/Legion12/docs/新手教学重做逐项修改台账-20261215.md。

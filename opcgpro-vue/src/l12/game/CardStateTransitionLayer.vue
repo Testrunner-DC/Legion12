@@ -47,6 +47,8 @@ const props = withDefaults(defineProps<{
 
 const active = ref<Transition | null>(null)
 const queue: Transition[] = []
+// Keep the interrupted turn's original sequence until the pause watcher can rebuild it.
+let pausedReplay: Transition | null = null
 const stateClaims = createCardStateClaimState()
 let awaitingMatchBaseline = true
 
@@ -428,7 +430,10 @@ function stateDbg(label: string) {
 }
 
 function showNext() {
-  if (active.value || starting || props.paused || !queue.length) {
+  // A revision and modal close can arrive in one render. The revision watcher
+  // already sees paused=false before the pause watcher restores the earlier turn.
+  // Starting a later turn here would leave both reservations waiting for each other.
+  if (active.value || starting || props.paused || pausedReplay || !queue.length) {
     if (queue.length)
       stateDbg('blocked reason=' + (active.value ? 'active' : starting ? 'starting' : 'paused')
         + ' q=' + queue.length)
@@ -438,13 +443,9 @@ function showNext() {
   if (!transition) return
   stateDbg('show key=' + transition.key + ' ' + (transition.fromTapped ? 'rested' : 'active')
     + '>' + (transition.toTapped ? 'rested' : 'active'))
-  if (!transition) return
   starting = transition
   transition.presentationReservation.setPaused(props.paused)
-  // Start the transition immediately. The ghost is created hidden and only becomes visible when
-  // it starts, so waiting for a coordinator grant turned one stuck reservation into silence for
-  // the rest of the match (the real card had already snapped by then). The grant is still
-  // recorded when it arrives so ordering/busy bookkeeping stays correct.
+  // Only the local queue head can request a grant from the shared coordinator.
   void transition.presentationReservation.waitUntilGranted().then(release => {
     if (transition.settled) { release(false); return }
     transition.presentationRelease = release
@@ -455,6 +456,8 @@ function showNext() {
 }
 
 function cancelQueuedTransitions() {
+  // Match changes, recovery, backward seeks and unmount discard the old visual baseline.
+  pausedReplay = null
   if (starting) {
     starting.visualPreparation.abort()
     starting.holderWrapper.remove()
@@ -520,7 +523,7 @@ watch(() => [props.revision, props.synchronizing, collectVisualFieldState(props.
   for (const change of claimedChanges) {
     const instanceId = change.instanceId
     const transitionKey = `${props.matchId}:${change.transactionKey}`
-    if (active.value?.key === transitionKey || starting?.key === transitionKey
+    if (active.value?.key === transitionKey || starting?.key === transitionKey || pausedReplay?.key === transitionKey
       || queue.some(item => item.key === transitionKey)) continue
     const source = cardElement(instanceId)
     if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1')
@@ -559,10 +562,6 @@ watch(() => [props.revision, props.synchronizing, collectVisualFieldState(props.
   showNext()
 }, { flush: 'pre', immediate: true })
 
-// 被弹窗打断的那一次状态切换：解除暂停后按原起止状态重放，
-// 否则玩家只会看到"状态直接变了、动画没有"。
-let pausedReplay: Transition | null = null
-
 function requeueInterruptedTransition() {
   const previous = pausedReplay
   pausedReplay = null
@@ -597,8 +596,7 @@ function requeueInterruptedTransition() {
 }
 
 watch(() => props.paused, paused => {
-  // 已经开始的展示让位给阻塞弹框，不重排也不重播；尚未开始的仍保留顺序。
-  // 先记下被打断的那一次切换（用于解除暂停后重放），再按既有契约取消它。
+  // Rebuild only the interrupted animation. Queued turns retain their existing reservations.
   if (paused && active.value && animation) pausedReplay = active.value
   if (paused && active.value && animation) cancelActive()
   starting?.presentationReservation?.setPaused(paused)
