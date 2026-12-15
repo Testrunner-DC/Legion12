@@ -2676,6 +2676,7 @@ public sealed partial class L12GameEngine
         {
             var trojanHorses = CurrentGlobalTroopsPenaltySources(player).Length;
             var globalModifier = -1000 * trojanHorses;
+            var tachibanaDeaths = State.Players[1 - player.PlayerIndex].TachibanaDeathFieldCostGrantedTurns?.Count ?? 0;
             for (var row = 0; row < player.Field.Length; row++)
             for (var slot = 0; slot < player.Field[row].Length; slot++)
             {
@@ -2688,6 +2689,7 @@ public sealed partial class L12GameEngine
                 var masterAura = L12StructuredCardSemantics.MasterFieldAuraRule(player.MasterId);
                 if (masterAura?.TargetCardId == card.CardId)
                     card.ContinuousCostModifier += masterAura.CostAdjustment;
+                if (!card.Hidden) card.ContinuousCostModifier -= tachibanaDeaths;
                 var bonus = GetTurnAndPositionContinuousTroops(player, card, row, slot);
                 L12DerivedStats.ApplyContinuousModifiers(card, bonus, globalModifier, State.TurnSerial,
                     State.TimedTroopsReductionAbsorptionProtocolEnabled);

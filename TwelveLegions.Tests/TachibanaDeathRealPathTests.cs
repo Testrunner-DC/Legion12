@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json.Nodes;
 using TwelveLegions.Server;
 using Xunit;
 
@@ -34,6 +35,8 @@ public sealed class TachibanaDeathRealPathTests
             player.Graveyard.Clear();
             player.Resolving.Clear();
             player.Morale.Clear();
+            for (var i = 0; i < 5; i++)
+                player.Library.Add(Card("S01-0003", $"draw-{player.PlayerIndex}-{i}", player.PlayerIndex, 2000));
         }
         return game;
     }
@@ -89,8 +92,101 @@ public sealed class TachibanaDeathRealPathTests
 
         Assert.Contains(owner.Graveyard, card => card.InstanceId == tachibana.InstanceId);
         Assert.Contains(game.State.Events, entry => entry.Text.Contains("立花誾千代阵亡"));
-        var modifier = attackerSide.Field.SelectMany(row => row)
-            .Where(card => card is not null).Sum(card => card!.CostModifier);
-        Assert.True(modifier <= -1, $"对方每张军团应各 -1 费用，实际合计 {modifier}");
+        Assert.Equal(attacker.Cost - 1, attacker.CurrentCost);
+        Assert.Equal(bystander.Cost - 1, bystander.CurrentCost);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LaterEntryUsesNormalPaymentButItsFieldCostStaysReducedUntilTheControllersNextTurnEnds(bool restore)
+    {
+        var game = Create(73002);
+        var owner = game.State.Players[0];
+        var enemy = game.State.Players[1];
+        owner.Field[0][0] = Card("S01-0412", "tachibana", 0, 1000);
+        enemy.Field[0][1] = Card("S01-0003", "attacker", 1, 8000);
+        var late = Card("S01-0003", "late", 1, 2000);
+        enemy.Hand.Add(late);
+        var payment = Enumerable.Range(0, late.Cost).Select(i => $"morale-{i}").ToArray();
+        foreach (var id in payment)
+            enemy.Morale.Add(new L12MoraleCard { InstanceId = id, CardId = "S01-01C1" });
+
+        Send(game, 1, new("attack", "attacker", Target: new("legion", "tachibana")));
+        Assert.Contains(owner.Graveyard, card => card.InstanceId == "tachibana");
+        if (restore) game = Restore(game, game.SerializeFullState());
+        enemy = game.State.Players[1];
+
+        Send(game, 1, new("playCard", "late", Row: 0, Slot: 0, CardInstanceIds: [.. payment]));
+        var onBoard = Assert.IsType<L12CardInstance>(enemy.Field[0][0]);
+        Assert.Equal(onBoard.Cost, enemy.Morale.Count(card => card.Tapped && payment.Contains(card.InstanceId)));
+        Assert.Equal(onBoard.Cost - 1, onBoard.CurrentCost);
+
+        game.State.ExtraTurnsForPlayer = 1;
+        Send(game, 1, new("endTurn"));
+        Assert.Equal(1, game.State.ActivePlayer);
+        Assert.Equal(onBoard.Cost - 1, onBoard.CurrentCost);
+        Send(game, 1, new("endTurn"));
+        Assert.Equal(0, game.State.ActivePlayer);
+        Assert.Equal(onBoard.Cost - 1, onBoard.CurrentCost);
+        Send(game, 0, new("endTurn"));
+        Assert.Equal(onBoard.Cost, onBoard.CurrentCost);
+    }
+
+    [Fact]
+    public void EmptyEnemyFieldStillReceivesTheEffectAndTwoDeathsStackForLaterEntries()
+    {
+        var game = Create(73003);
+        var owner = game.State.Players[0];
+        var enemy = game.State.Players[1];
+        for (var slot = 0; slot < 2; slot++)
+        {
+            var source = Card("S01-0412", $"tachibana-{slot}", 0, 1000);
+            owner.Field[0][slot] = source;
+            var result = game.HandleGm(new("destroyCard", 0, CardInstanceId: source.InstanceId));
+            Assert.True(result.Accepted, result.Error);
+            Drain(game);
+        }
+        var late = Card("S01-0003", "late", 1, 2000);
+        enemy.Hand.Add(late);
+        var payment = Enumerable.Range(0, late.Cost).Select(i => $"morale-{i}").ToArray();
+        foreach (var id in payment)
+            enemy.Morale.Add(new L12MoraleCard { InstanceId = id, CardId = "S01-01C1" });
+        Send(game, 1, new("playCard", "late", Row: 0, Slot: 0, CardInstanceIds: [.. payment]));
+        Assert.Same(late, enemy.Field[0][0]);
+        Assert.Equal(late.Cost - 2, late.CurrentCost);
+    }
+
+    [Fact]
+    public void OlderCheckpointWithoutTheCapabilityKeepsThePerCardEffect()
+    {
+        var game = Create(73004);
+        var state = JsonNode.Parse(game.SerializeFullState())!.AsObject();
+        Assert.True(state.Remove(nameof(L12GameState.TachibanaDeathFieldCostProtocolEnabled)));
+        game = Restore(game, state.ToJsonString());
+        var owner = game.State.Players[0];
+        var enemy = game.State.Players[1];
+        owner.Field[0][0] = Card("S01-0412", "tachibana", 0, 1000);
+        enemy.Field[0][1] = Card("S01-0003", "attacker", 1, 8000);
+        Send(game, 1, new("attack", "attacker", Target: new("legion", "tachibana")));
+        var attacker = Assert.IsType<L12CardInstance>(enemy.Field[0][1]);
+        Assert.Contains(attacker.TimedModifiers, modifier => modifier.Source == "立花誾千代" && modifier.CostDelta == -1);
+        Assert.DoesNotContain(nameof(L12PlayerState.TachibanaDeathFieldCostGrantedTurns), game.SerializeFullState());
+    }
+
+    private static void Send(L12GameEngine game, int actor, L12Command command)
+    {
+        var result = game.Handle(actor, command);
+        Assert.True(result.Accepted, result.Error);
+        Drain(game);
+        Assert.Empty(game.State.PendingPrompts);
+    }
+
+    private static L12GameEngine Restore(L12GameEngine game, string state)
+    {
+        var restored = L12GameEngine.RestoreCheckpoint(Catalog, state, game.RandomState!.Value,
+            game.CardFactSignalSequence, autoPassEmptyResponses: true, concealHiddenResponseAvailability: false);
+        Assert.Equal(state, restored.SerializeFullState());
+        return restored;
     }
 }

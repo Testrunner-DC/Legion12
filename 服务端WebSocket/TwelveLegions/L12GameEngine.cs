@@ -156,6 +156,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             AttackBuffLogProtocolEnabled = stateFormatVersion >= L12PersistenceContract.MinimumCheckpointRecoveryVersion,
             SourceVacatedEntrySlotProtocolEnabled = stateFormatVersion >= L12PersistenceContract.MinimumCheckpointRecoveryVersion,
             LibraryReturnFactsProtocolEnabled = stateFormatVersion >= L12PersistenceContract.MinimumCheckpointRecoveryVersion,
+            TachibanaDeathFieldCostProtocolEnabled = stateFormatVersion >= L12PersistenceContract.MinimumCheckpointRecoveryVersion,
             MatchId = matchId,
             RoomCode = roomCode,
             Seed = seed,
@@ -266,6 +267,10 @@ public sealed partial class L12GameEngine : IL12MatchKernel
 
         foreach (var player in state.Players)
         {
+            if (player.TachibanaDeathFieldCostGrantedTurns is { } grants
+                && (!state.TachibanaDeathFieldCostProtocolEnabled || grants.Count == 0
+                    || grants.Any(turn => turn < 0 || turn > state.TurnSerial)))
+                throw new InvalidDataException("对局检查点的立花誾千代阵亡期限无效");
             var prefix = $"player:{player.PlayerIndex}";
             foreach (var card in player.Library) Add(card, $"{prefix}:library");
             foreach (var card in player.Hand) Add(card, $"{prefix}:hand");
@@ -1532,6 +1537,11 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         current.MasterMoraleWaiverUntilTurn = -1;
         current.NextMasterDamageToOpponentBecomesTwoUntilTurn = -1;
         current.NextActiveTacticSurcharge = 0;
+        if (current.TachibanaDeathFieldCostGrantedTurns is { } grants)
+        {
+            grants.RemoveAll(turn => turn < State.TurnSerial);
+            if (grants.Count == 0) current.TachibanaDeathFieldCostGrantedTurns = null;
+        }
         foreach (var player in State.Players)
         {
             player.MasterDamageTakenThisTurn = 0;

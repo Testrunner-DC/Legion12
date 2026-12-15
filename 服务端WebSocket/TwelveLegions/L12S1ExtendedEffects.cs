@@ -492,8 +492,11 @@ public sealed partial class L12GameEngine
                 FinishStackItem(item); return true;
             }
             case "立花誾千代":
-                foreach (var target in PublicLegions(State.Players[1 - item.Controller]))
-                    AddTimedModifierUntilNextOwnEnd(target, 0, -1, item.Controller, "立花誾千代");
+                if (State.TachibanaDeathFieldCostProtocolEnabled)
+                    (player.TachibanaDeathFieldCostGrantedTurns ??= []).Add(State.TurnSerial);
+                else
+                    foreach (var target in PublicLegions(State.Players[1 - item.Controller]))
+                        AddTimedModifierUntilNextOwnEnd(target, 0, -1, item.Controller, "立花誾千代");
                 AddEvent("effect", item.Controller, "立花誾千代阵亡：直到下个我方回合结束前，对方所有军团费用-1", card);
                 FinishStackItem(item);
                 return true;
