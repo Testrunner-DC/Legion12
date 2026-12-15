@@ -347,6 +347,15 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             && State.PendingPrompts.Any(prompt => prompt.PromptId == command.PromptId
                 && prompt.PlayerIndex == playerIndex);
         var reconciledPendingTransactions = WithinEffectWorkDispatch(ReconcilePendingActivationTransactions);
+        // The queues are checkpointed, but the dispatch wakeup is process-local.
+        // Recover before considering the next player's action, never in a viewer projection.
+        if (playerIndex == State.ActivePlayer && command.Type != "surrender" && HasStrandedMainTriggers())
+        {
+            RequestStackProgress();
+            State.Revision++;
+            CheckWinner();
+            return CommandResult.Reject("已恢复待结算的触发效果，请先完成结算");
+        }
         if (reconciledPendingTransactions) State.Revision++;
 
         // Capture this before resolving the command: a disaster prompt/stack item may be
@@ -399,6 +408,9 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         });
         if (result.Accepted)
         {
+            // Do not publish a main-phase boundary with no decision owner while
+            // the last stack item has left trigger work behind.
+            if (HasStrandedMainTriggers()) RequestStackProgress();
             State.Revision++;
             CheckWinner();
         }
@@ -1582,11 +1594,20 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         return CommandResult.Ok();
     }
 
-    private bool CanAct(int playerIndex) => State.ActivePlayer == playerIndex
-        && State.Phase == L12Phase.Main
-        && State.PendingDefense is null
+    private bool HasPendingTriggers => State.PendingTriggerBatches.Count > 0
+        || State.PendingTriggerStackCandidates.Count > 0;
+
+    private bool MainDecisionBoundaryFree() => State.Phase == L12Phase.Main
+        && State.PendingDefense is null && State.ResponseWindow is null
         && State.PendingPrompts.Count == 0
-        && State.EffectStack.Count == 0;
+        && State.PendingActivations.Count == 0
+        && State.EffectStack.Count == 0 && State.DeferredEffectStack.Count == 0;
+
+    private bool HasStrandedMainTriggers() => HasPendingTriggers && MainDecisionBoundaryFree()
+        && _effectWorkDispatchDepth == 0 && !_stackProgressDraining;
+
+    private bool CanAct(int playerIndex) => State.ActivePlayer == playerIndex
+        && MainDecisionBoundaryFree() && !HasPendingTriggers;
 
     private bool Draw(L12PlayerState player, int count, bool logEffectDraw = true)
         => DrawCards(player, count, logEffectDraw, exchanged: null);
