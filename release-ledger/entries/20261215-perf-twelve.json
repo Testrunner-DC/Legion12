@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "20261215-perf-twelve",
+  "date": "2026-12-15",
+  "audience": "players",
+  "title": "缩短快速和关闭动画时的普通登场等待",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue",
+        "opcgpro-vue/src/l12/game/HandArea.vue",
+        "opcgpro-vue/src/l12/useFlip.ts"
+      ],
+      "text": "普通军团登场时更早准备公开卡图，减少手牌反复排版。快速和关闭档会根据设备准备耗时调整过渡时间，标准档保留原时长。"
+    }
+  ]
+}
