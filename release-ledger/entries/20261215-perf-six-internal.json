@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "20261215-perf-six-internal",
+  "date": "2026-12-15",
+  "audience": "internal",
+  "reason": "补充保存阶段耗时、局部写入字节数和历史复用次数的汇总，用于区分等待与实际提交成本。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12ExperienceMetrics.cs"
+  ]
+}

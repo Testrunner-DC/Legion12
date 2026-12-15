@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "20261215-perf-six",
+  "date": "2026-12-15",
+  "audience": "players",
+  "title": "加快账号保存与普通军团登场",
+  "changes": [
+    {
+      "category": "accounts",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.PartitionedSnapshot.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.StreamedCoreSnapshot.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.TransactionalStorage.cs"
+      ],
+      "text": "当历史数据较多时，减少登录、保存牌组、调整设置、退出和排位资料更新时重复写入的数据。"
+    },
+    {
+      "category": "battle",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue"
+      ],
+      "text": "快速和关闭档下，普通军团登场后可更早继续操作。标准档、需要回应的效果及独立展示保持原时长。"
+    }
+  ]
+}
