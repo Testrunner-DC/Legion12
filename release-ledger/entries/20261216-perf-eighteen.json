@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-perf-eighteen",
+  "date": "2026-12-16",
+  "audience": "internal",
+  "reason": "精简会话表对账，在连续的对局写入之间短暂复用数据库连接，为当前视角的对局记录合并重复索引。保持原事务边界、账号权限、对局裁定和显示内容。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.SessionStorage.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.CardFacts.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.Inactivity.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.cs",
+    "opcgpro-vue/src/l12/game/logViewModel.ts"
+  ]
+}

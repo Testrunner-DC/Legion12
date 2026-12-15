@@ -77,7 +77,7 @@ const viewportApp = createApp({
 viewportApp.mount('#app')
 const liveApp = createApp({ render: () => state.game ? h(Board, { game: state.game }) : null })
 liveApp.mount('#paired-board')
-window.logVisits = 0
+window.logVisits = window.logProjectionMs = 0
 let liveMounted = true
 window.replayLab = (liveTiming = false) => {
   const snapshot = JSON.parse(JSON.stringify(state.game))
@@ -373,7 +373,9 @@ const server = await createServer({ root, configLoader: 'runner', cacheDir, logL
         function measuredDuration(movement: Movement) {`)
       }
       if (id.endsWith('/src/l12/game/logViewModel.ts'))
-        return inject(code, 'pendingCombatId?: string): LogRow[] {', 'pendingCombatId?: string): LogRow[] { window.logVisits++;')
+        return inject(inject(code, 'pendingCombatId?: string): LogRow[] {',
+          'pendingCombatId?: string): LogRow[] { window.logVisits++; const projectedAt = performance.now();'),
+        '  return visibleRows', '  window.logProjectionMs += performance.now() - projectedAt; return visibleRows')
       if (!id.endsWith('/src/l12/net.ts')) return
       code = inject(code, 'l12State.socket.send(JSON.stringify(payload))', 'if (payload?.type === "gameAction") window.sent?.(payload.command.type); l12State.socket.send(JSON.stringify(payload))')
       code = inject(code, 'notePendingLockEnd(result, received)', 'window.ack?.(result); notePendingLockEnd(result, received)')

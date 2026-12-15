@@ -69,6 +69,7 @@ export function useRealtimeNotifications() {
   let notificationSessionEpoch = 0
 
   function signal(kind: RealtimeNotificationKind, target: string, accountId: string) {
+    if (l12State.director) return
     const now = Date.now()
     if (rateLimiter.allow('sound', kind, now)) playL12FriendRequestSound()
     if (browserNotificationCanDisplayNow() && rateLimiter.allow('desktop', kind, now)) {

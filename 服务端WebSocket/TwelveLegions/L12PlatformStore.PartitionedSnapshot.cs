@@ -150,7 +150,7 @@ public sealed partial class L12PlatformStore
         {
             if (!WriteSuffix(snapshot.Data, expected, capacity, out var used)
                 || used + SuffixReserve.Length != capacity) return 0;
-            using var blob = new SqliteBlob(connection, "platform_state", "snapshot_json", 1, readOnly: true);
+            using var blob = new SqliteBlob(connection, CoreBodyTable, "snapshot_json", 1, readOnly: true);
             if (blob.Length != snapshot.ByteLength) return 0;
             blob.Position = blob.Length - capacity;
             for (int pos = 0; pos < capacity;)
@@ -272,7 +272,7 @@ public sealed partial class L12PlatformStore
             if (!reader.Read() || reader.GetInt32(0) != PlatformStorageSchemaVersion
                 || reader.GetInt64(1) != expected || !FixedEquals(reader.GetString(2), anchor.CoreHash)) return false;
         }
-        using (var body = new SqliteBlob(connection, "platform_state", "snapshot_json", 1))
+        using (var body = new SqliteBlob(connection, CoreBodyTable, "snapshot_json", 1))
         {
             if (body.Length != anchor.CoreBytes || body.Length <= suffix.Length) return false;
             long offset = body.Length - suffix.Length;

@@ -18,6 +18,7 @@ import { landscapeTeleportTarget } from '../mobileViewport'
 
 const props = defineProps<{
   player: PlayerView
+  formationOnly?: boolean
   movingFaces?: { master: boolean; library: boolean; graveyard: boolean }
   side: 'my' | 'opponent'
   controllable?: boolean
@@ -437,6 +438,7 @@ onBeforeUnmount(() => {
 <template>
   <section v-bind="$attrs" class="l12-player-mat" :class="[`side-${side}`, `faction-${player.faction}`, { 'active-turn': active, 'action-guidance': actionGuidanceActive }]"
     :data-player-index="player.playerIndex" :data-tutorial-player-index="player.playerIndex">
+    <template v-if="!formationOnly">
     <div class="commander-zone">
       <span v-if="mobileMoralePicker" class="mobile-hand-count" :aria-label="`${side === 'opponent' ? '对方' : '我方'}手牌 ${player.handCount ?? player.hand?.length ?? 0} 张`"><i>手牌</i><b>{{ player.handCount ?? player.hand?.length ?? 0 }}</b></span>
       <Teleport :to="markerHost || 'body'" :disabled="!markerHost">
@@ -514,6 +516,7 @@ onBeforeUnmount(() => {
         </div>
     </div>
 
+    </template>
     <div class="battle-zone">
       <div class="formation" data-l12-zone="field">
         <template v-for="row in (side === 'opponent' ? [1, 0] : [0, 1])" :key="row">
@@ -524,6 +527,7 @@ onBeforeUnmount(() => {
             data-ui-contract="actual-combat-target-only"
             data-tutorial-anchor="field-slot" :data-tutorial-player-index="player.playerIndex"
             :data-tutorial-row="row" :data-tutorial-slot="slot"
+            :style="formationOnly ? { gridRow: slot + 1, gridColumn: side === 'my' ? 2 - row : row + 1 } : undefined"
             :data-tutorial-card-instance="!player.field[row][slot]?.hidden ? player.field[row][slot]?.instanceId : undefined"
             :aria-label="slotAccessibilityLabel(row, slot, player.field[row][slot])"
             :class="{
@@ -577,6 +581,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <template v-if="!formationOnly">
     <div class="mat-piles">
       <div class="pile deck" data-l12-zone="library" :class="{ 'face-in-motion': movingFaces?.library }" data-tutorial-anchor="library" :data-tutorial-player-index="player.playerIndex">
         <div class="pile-card" :class="{ 'card-back': !player.libraryTop }"><CardImage v-if="player.libraryTop" :card-id="player.libraryTop.cardId" :legacy-url="player.libraryTop.imageUrl" :alt="player.libraryTop.name" intent="thumb" eager @mouseenter="emit('focus', player.libraryTop)"/><i v-else>XII</i></div>
@@ -641,6 +646,7 @@ onBeforeUnmount(() => {
         aria-label="打开士气选择" title="打开士气选择" @click.stop="openMoralePanel"></button>
       </div>
     </div>
+    </template>
   </section>
 
   <Teleport :to="mobileLayout && factionMinimized && mobileDock?.context ? mobileDock.context : landscapeTeleportTarget()">

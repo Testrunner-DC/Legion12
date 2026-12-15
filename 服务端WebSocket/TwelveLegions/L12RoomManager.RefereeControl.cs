@@ -16,7 +16,7 @@ public sealed partial class L12RoomManager
     {
         if (requestId is null) return Error(sessionId, "裁判操作必须携带请求标识", "actionRejected");
         if (!_sessions.TryGetValue(sessionId, out var observer) || !observer.Connected
-            || !observer.IsSpectator || observer.AccountId is null
+            || !observer.IsSpectator || observer.Director || observer.AccountId is null
             || observer.RoomCode is null || !_rooms.TryGetValue(observer.RoomCode, out var room))
             return Error(sessionId, "裁判观战连接已失效", "actionRejected", requestId);
         await room.Gate.WaitAsync();

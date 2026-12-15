@@ -326,8 +326,8 @@ const rankedWinRate = computed(() => {
 </script>
 
 <template>
-  <div class="profile-page ui-state-scope">
-    <header><small>PROFILE</small><h1>我的</h1><p>管理账号身份、牌库、战绩公开范围与个人收藏。</p></header>
+  <div class="profile-page ui-state-scope" :data-guest="!platformState.account">
+    <header><small>PROFILE</small><h1>{{ platformState.account ? '我的' : '账号与安全' }}</h1></header>
     <nav v-if="platformState.account" class="profile-section-nav" aria-label="个人中心分区"><UiButton v-for="item in profileNavigation" :key="item.id" :selected="section === item.id" :aria-current="section === item.id ? 'page' : undefined" @click="switchProfileSection(item.id)">{{ item.label }}</UiButton></nav>
     <p v-if="sectionLoading" role="status">正在加载当前分区…</p>
     <UiNotice v-if="sectionError" kind="error">{{ sectionError }}<template #action><UiButton @click="loadAccountData">重试</UiButton></template></UiNotice>
@@ -335,15 +335,18 @@ const rankedWinRate = computed(() => {
       <div class="avatar">{{ (platformState.account?.username || '游').slice(0,1) }}</div>
       <div class="identity-copy"><small>当前玩家</small><h2>{{ platformState.account?.username || '游客' }}</h2><span>{{ platformState.account.role === 'admin' ? '管理员' : '玩家' }} · {{ l12State.status === 'online' ? '服务器在线' : '尚未连接对战服务' }}</span></div>
       <div v-if="ranked || playerStatistics" class="record-chip"><b>{{ ranked?.profile.placed ? ranked.profile.tier : overallGames }}</b><span>{{ ranked?.profile.placed ? `七曜值 ${ranked.profile.sevenValue.toLocaleString()}` : `${statisticsRangeLabel}对局` }}</span></div>
-      <nav v-if="canUseSandbox || canAccessAdmin" class="identity-actions" aria-label="管理与测试">
-        <router-link v-if="canUseSandbox" class="profile-action sandbox-button" to="/sandbox">▧ 测试沙盒</router-link>
-        <router-link v-if="canAccessAdmin" class="profile-action admin-button" to="/admin">⚙ 管理后台</router-link>
-      </nav>
+      <div class="player-actions">
+        <router-link class="profile-action library" to="/decks">我的牌库 →</router-link>
+        <nav v-if="canUseSandbox || canAccessAdmin" class="identity-actions" aria-label="管理与测试">
+          <router-link v-if="canUseSandbox" class="profile-action sandbox-button" to="/sandbox">▧ 测试沙盒</router-link>
+          <router-link v-if="canAccessAdmin" class="profile-action admin-button" to="/admin">⚙ 管理后台</router-link>
+        </nav>
+      </div>
     </section>
     <UiNotice v-if="notice" class="notice" role="status" aria-live="polite" aria-atomic="true">{{ notice }}</UiNotice>
-    <TournamentReputationPanel v-if="canUseSandbox && section === 'overview'" />
     <div v-if="platformState.account && section === 'overview'" class="ranked-season-panel">
     <section v-if="ranked" class="rank-overview"><header><div><small>RANKED PROFILE</small><h2>本赛季排位</h2></div><div class="rank-links"><router-link to="/battle/rankings">查看排行榜 →</router-link></div></header><div class="rank-body"><article><span>派系</span><b>{{ ranked.profile.faction || '尚未选择' }}</b></article><article><span>段位</span><RankedIdentityBadge variant="tier" :faction="ranked.profile.faction" :label="ranked.profile.rankLabel"/></article><article><span>七曜值</span><b>{{ ranked.profile.sevenValue.toLocaleString() }}</b></article><article><span>排位胜率</span><b>{{ rankedWinRate }}</b></article></div><div v-if="ranked.profile.titles.length" class="profile-titles"><RankedIdentityBadge v-for="title in ranked.profile.titles" :key="title" :variant="profileTitleVariant(title)" :faction="ranked.profile.faction" :label="title"/></div><p v-else>达到称号条件后会在这里展示派系与最强主宰称号。</p><section class="title-manager"><div class="title-manager-heading"><b>最强称号管理</b><button type="button" @click="masterTitleRulesOpen = true">最强称号规则</button></div><span class="title-manager-description">对战中依次显示全服名次、段位、已获得的派系段位称号和1个已选择的最强主宰称号；没有的称号不会显示。</span><div v-if="ranked.profile.masterTitles.length" class="title-manager-controls"><select v-model="selectedMasterTitle"><option v-for="title in ranked.profile.masterTitles" :key="title" :value="title">{{ title }}</option></select><button :disabled="authBusy || selectedMasterTitle === (ranked.profile.selectedMasterTitle || '')" @click="saveRankedTitle">保存称号</button></div><em v-else>近 30 日尚未获得最强主宰称号</em></section></section>
+    <TournamentReputationPanel v-if="canUseSandbox" />
     <section class="statistics-range-panel">
       <div><small>PERFORMANCE RANGE</small><h2>总体战绩 · {{ statisticsRangeLabel }}</h2><p>近 7 天与近 30 天跨赛季统计；本赛季只统计当前赛季。</p></div>
       <nav aria-label="战绩时间范围"><button v-for="item in statisticsRanges" :key="item.id" type="button" :aria-pressed="statisticsRange === item.id" @click="switchStatisticsRange(item.id)">{{ item.label }}</button></nav>
@@ -366,14 +369,16 @@ const rankedWinRate = computed(() => {
     </div>
     <section v-if="platformState.account && section === 'overview' && playerStatistics" class="performance-panel"><header><div><small>PLAYER PERFORMANCE</small><h2>战绩详情 · {{ statisticsRangeLabel }}</h2></div><span>你的对局表现</span></header><div class="side-stats"><article><span>先手</span><b>{{ playerStatistics.overall.firstGames }} 场 · {{ sideWinRate(playerStatistics.overall.firstWins, playerStatistics.overall.firstGames) }}</b></article><article><span>后手</span><b>{{ playerStatistics.overall.secondGames }} 场 · {{ sideWinRate(playerStatistics.overall.secondWins, playerStatistics.overall.secondGames) }}</b></article><article><span>排位胜率</span><b>{{ winRate(playerStatistics.ranked) }}</b></article><article><span>最近统计</span><b>{{ playerStatistics.updatedAt ? new Date(playerStatistics.updatedAt).toLocaleDateString() : '暂无' }}</b></article></div><details class="master-records" :open="!compactProfile || profileSections.masterRecords" @toggle="rememberProfileSection('masterRecords', $event)"><summary><b>主宰战绩</b><span>按主宰查看胜负与先后手表现 · 展开 / 收起</span></summary><div class="master-records-head"><span>主宰</span><span>总体战绩</span><span>排位表现</span><span>先后手胜率</span></div><article v-for="master in playerStatistics.masters" :key="master.masterId"><div class="master-record"><img loading="lazy" decoding="async" :src="masterProfileUrl(master.masterId)" :alt="`${master.masterName}头像`"><span><b>{{ master.masterName }}</b><small>{{ master.masterId }}</small></span></div><span>整体 {{ master.overall.wins }}胜 {{ master.overall.losses }}负 {{ master.overall.draws }}平 · <b>{{ winRate(master.overall) }}</b></span><span>排位 {{ master.ranked.games }} 场 · <b>{{ winRate(master.ranked) }}</b></span><span>先手 {{ sideWinRate(master.overall.firstWins, master.overall.firstGames) }} / 后手 {{ sideWinRate(master.overall.secondWins, master.overall.secondGames) }}</span></article><p v-if="!playerStatistics.masters.length">完成对局后，这里会按主宰展示战绩。</p></details></section>
     <details v-if="!platformState.account || section === 'security'" class="panel account-panel" open>
-      <summary><span><b>账号与安全</b><small>{{ platformState.account ? `${platformState.account.username} · 点击展开管理` : '登录或建立账号' }}</small></span><i>展开 / 收起</i></summary>
+      <summary v-show="platformState.account"><span><b>账号与安全</b><small>{{ platformState.account?.username }}</small></span><i>展开 / 收起</i></summary>
       <template v-if="!platformState.account">
         <div class="auth-tabs"><UiButton :disabled="authBusy" :selected="authMode === 'login'" :class="{ active: authMode === 'login' }" @click="selectAuthMode('login')">登录</UiButton><UiButton :disabled="authBusy" :selected="authMode === 'register'" :class="{ active: authMode === 'register' }" @click="selectAuthMode('register')">注册</UiButton></div>
         <form class="account-form auth-form" :aria-busy="authBusy" @submit.prevent="submitAuth">
           <label>用户名<input v-model="auth.username" autocomplete="username" required :disabled="authBusy"/></label>
           <label>密码<input v-model="auth.password" type="password" maxlength="128" :autocomplete="authMode === 'login' ? 'current-password' : 'new-password'" required :disabled="authBusy"/></label>
           <UiButton class="primary" tone="primary" type="submit" :busy="authBusy" :disabled="authBusy || !auth.username.trim() || !auth.password">{{ authSubmitLabel }}</UiButton>
-          <small class="form-support">长度为 2–11 个可见字符，不得包含冒充官方、辱骂、色情、违法交易或广告导流内容。</small>
+          <template v-if="authMode === 'register'">
+            <small class="form-support">用户名长度为 2–11 个可见字符，不得包含冒充官方、辱骂、色情、违法交易或广告导流内容。</small>
+          </template>
           <UiNotice v-if="authNotice" class="auth-notice" kind="error" role="alert" aria-live="assertive" aria-atomic="true">{{ authNotice }}</UiNotice>
         </form>
       </template>
@@ -394,7 +399,7 @@ const rankedWinRate = computed(() => {
         </details>
       </template>
     </details>
-    <div v-if="platformState.account && section === 'collection'" class="profile-grid"><section class="panel public-settings"><header><h2>公开设置</h2><span>账号偏好</span></header><div class="switch-row"><div><b>公开我的战绩</b><span>关闭后，好友无法查看你的战绩和最近对局。</span></div><button :class="{ on: publicHistory }" :disabled="historySaving" @click="saveHistoryPreference">{{ historySaving ? '保存中…' : publicHistory ? '已公开' : '不公开' }}</button></div><p v-if="historyNotice" role="status">{{ historyNotice }}</p></section><section class="panel alternate-art-collection"><header><h2>我的异画</h2><span>{{ ownedAlternateArts.length }} 项使用权</span></header><div v-if="ownedAlternateArts.length" class="alternate-art-grid"><article v-for="art in ownedAlternateArts" :key="art.id"><CardImage v-if="art.builtIn" :card-id="art.cardImageId" :alt="art.displayName" intent="thumb"/><img loading="lazy" decoding="async" v-else :src="art.thumbnailUrl || art.imageUrl" :alt="art.displayName"><div><b>{{ art.displayName }} · {{ art.artCode }}</b><span>对应原画：{{ art.baseCardName || art.baseCardId }}</span><small>获得时间：{{ art.grantedAt ? new Date(art.grantedAt).toLocaleString() : '历史权益' }}</small></div></article></div><p v-else class="alternate-art-empty">{{ platformState.account ? '尚未获得异画使用权。' : '登录后查看已获得的异画使用权。' }}</p></section></div>
+    <div v-if="platformState.account && section === 'collection'" class="profile-grid"><section class="panel public-settings"><header><h2>公开设置</h2><span>账号偏好</span></header><div class="switch-row"><div><b>公开我的战绩</b><span>{{ publicHistory ? '好友可查看你的战绩和最近对局。' : '好友无法查看你的战绩和最近对局。' }}</span></div><button role="switch" aria-label="向好友公开战绩" :aria-checked="publicHistory" :class="{ on: publicHistory }" :disabled="historySaving" @click="saveHistoryPreference">{{ historySaving ? '保存中…' : publicHistory ? '已公开' : '不公开' }}</button></div><p v-if="historyNotice" role="status">{{ historyNotice }}</p></section><section class="panel alternate-art-collection"><header><h2>我的异画</h2><span>{{ ownedAlternateArts.length }} 项使用权</span></header><div v-if="ownedAlternateArts.length" class="alternate-art-grid"><article v-for="art in ownedAlternateArts" :key="art.id"><CardImage v-if="art.builtIn" :card-id="art.cardImageId" :alt="art.displayName" intent="thumb"/><img loading="lazy" decoding="async" v-else :src="art.thumbnailUrl || art.imageUrl" :alt="art.displayName"><div><b>{{ art.displayName }} · {{ art.artCode }}</b><span>对应原画：{{ art.baseCardName || art.baseCardId }}</span><small>获得时间：{{ art.grantedAt ? new Date(art.grantedAt).toLocaleString() : '历史权益' }}</small></div></article></div><p v-else class="alternate-art-empty">{{ platformState.account ? '尚未获得异画使用权。' : '登录后查看已获得的异画使用权。' }}</p></section></div>
     <details v-if="platformState.account && section === 'overview'" class="penalty-history-shell" @toggle="showPenaltyHistory"><summary>判罚历史与申诉 · 展开查看</summary><RankedPenaltyHistory v-if="visitedPerformance" /></details>
     <RankedMasterTitleRulesModal v-model="masterTitleRulesOpen"/>
     <div v-if="platformState.account?.mustChangeUsername" class="username-change-gate" role="dialog" aria-modal="true" aria-labelledby="username-change-title">
@@ -462,5 +467,50 @@ const rankedWinRate = computed(() => {
 .ranked-season-panel>.season-history{min-width:0;margin:0;border:0;background:#101821}
 @media(max-width:700px){.ranked-season-panel>.rank-overview{padding:14px}.ranked-season-panel>.season-stats{grid-template-columns:repeat(2,minmax(0,1fr));padding:14px}.ranked-season-panel>.season-history{padding:14px}}
 .penalty-history-shell{min-width:0;margin:12px 0;border:1px solid #4f5e65;background:#111b24}.penalty-history-shell>summary{min-height:44px;padding:12px 18px;cursor:pointer;color:#d8bc69;font-weight:900}.penalty-history-shell>.penalty-history{margin:0;border:0;border-top:1px solid #4f5e65}
+
+.profile-page[data-guest=true]{max-width:510px;margin:auto;padding-top:clamp(18px,9vh,94px)}
+[data-guest=true] .account-panel{margin-top:16px;padding:clamp(16px,4vw,28px);border:0;border-top:1px solid #589194;background:linear-gradient(130deg,#172a34eb,#0c171fe6)}
+[data-guest=true] .auth-tabs,.profile-page .profile-section-nav{gap:0;border-bottom:1px solid #8db8c12c}
+[data-guest=true] .auth-tabs{margin:0 0 16px}
+[data-guest=true] .auth-tabs button,.profile-page .profile-section-nav button{color:#b3c6cc;background:none;border:0;box-shadow:none}
+[data-guest=true] .auth-tabs button.active,.profile-page .profile-section-nav button[aria-current=page]{background:linear-gradient(transparent,#358b983b);color:white;box-shadow:inset 0 -2px #68d1d6}
+[data-guest=true] .auth-form{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+[data-guest=true] .auth-form label{margin:0;color:#cedbdf}
+[data-guest=true] .auth-form label input{min-width:0;width:100%;font-size:16px;border:0;border-bottom:1px solid #577781;background:#08131b}
+[data-guest=true] .auth-form label input:focus{border-color:#7edeeb}
+[data-guest=true] .auth-form .primary{width:100%;margin:2px 0}
+[data-guest=true] .form-support{margin:0;color:#bfced1}
+.profile-page .identity,.profile-page .rank-overview,.profile-page .public-settings,.profile-page .alternate-art-collection,.profile-page .reputation-panel{background:linear-gradient(120deg,#192e39db,#0e1b24d9);border:0;border-top:1px solid #8ac4ce38}
+.profile-page .identity{margin:12px 0;gap:14px}
+.identity .identity-copy,.identity h2{min-width:0;overflow-wrap:anywhere}
+.profile-page .player-actions{grid-column:4;min-width:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.profile-page .player-actions .identity-actions{display:contents}
+.profile-page .player-actions .profile-action{min-width:0;width:auto;padding:8px 12px;flex:auto;text-align:center;color:#9ccbd1;background:none;border:0}
+.profile-page .player-actions .library{color:#e8ce92;background:#d7b46510}
+.profile-page .rank-body{gap:0;background:#07131b65}
+.profile-page .rank-body article{background:none;border:0;padding:12px}
+.profile-page .rank-body b{font-variant-numeric:tabular-nums}
+.profile-page .rank-overview>header small{color:#81cbce}
+.profile-page .title-manager{border:0;border-top:1px solid #95cbd327;background:transparent}
+.profile-page .switch-row{align-items:center;gap:12px}
+.profile-page .switch-row button{flex:none;min-width:90px;width:auto;min-height:44px}
+@media(max-width:700px){
+ .profile-page .identity{display:grid;grid-template-columns:auto minmax(0,1fr) auto;padding:12px;gap:10px}
+ .profile-page .identity .record-chip{grid-column:auto;width:auto;padding:0;border:0;display:grid;gap:4px;text-align:right}
+ .profile-page .identity .player-actions{grid-column:1/-1;flex-direction:row;min-width:0;width:100%}
+ .profile-page .rank-body{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .profile-page .switch-row{display:flex;flex-direction:row}
+ .profile-page .identity .record-chip b{font-size:16px}
+ .profile-page .identity .record-chip span{font-size:12px}
+}
+@media(max-height:480px){.profile-page[data-guest=true]{padding-top:8px}[data-guest=true] .account-panel{margin:8px 0;padding:12px}[data-guest=true] .auth-form{gap:10px}}
+.profile-page .ranked-season-panel{border:0;background:transparent}
+.profile-page .ranked-season-panel .rank-overview,.profile-page .rank-overview>header{border-color:#97b4c02b}
+.profile-page .rank-overview .rank-links a{color:#88d6d5}
+.profile-page .rank-body b{color:#ece8da}
+.profile-page .rank-overview :is(p,.title-manager-description,.rank-body span){color:#adc1ca}
+.profile-page .reputation-panel{margin-block:12px}
+@media(max-width:360px){.profile-page .identity .record-chip{grid-column:2/-1;display:flex;gap:10px;text-align:left}}
+@media(min-width:701px) and (max-width:1100px){.profile-page .identity .player-actions{grid-column:2/-1;justify-self:end}}
 </style>
 

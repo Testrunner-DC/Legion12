@@ -39,7 +39,7 @@ const denied = storage => ({
   getItem() { throw new Error('synthetic read denial') },
   setItem() { storage.writes++; assert.fail('unreadable storage must not be overwritten') },
 })
-const state = (introductionRead, reviewedScenes) => ({ version: 2, introductionRead, reviewedScenes })
+const state = done => ({ version: 3, done })
 const projection = (accountId, lessonId, overrides = {}) => ({ lessonId, version: 1, stepId: 'completed', status: 'completed',
   accountId, sessionId: `${accountId}-session`, connectionGeneration: 7, roomCode: 'ROOM', matchId: `${accountId}-${lessonId}`, ...overrides })
 const binding = (accountId, lessonId, overrides = {}) => ({ accountId, sessionId: `${accountId}-session`,
@@ -51,44 +51,43 @@ function check(name, fn) { fn(); results.push({ name, status: 'passed' }) }
 
 check('recovered readable storage with the longer prefix wins without being overwritten', () => {
   const accountId = 'persistent-longer', storage = new MemoryStorage(), blocked = denied(storage)
-  assert.equal(progress.markGuidedIntroductionRead(accountId, blocked), false)
+  assert.equal(progress.recordGuidedSceneReview(projection(accountId, 'breach'), binding(accountId, 'breach'), blocked), false)
   assert.equal(progress.recordGuidedSceneReview(projection(accountId, 'deploy'), binding(accountId, 'deploy'), blocked), false)
-  seed(storage, accountId, state(true, ['deploy', 'move']))
+  seed(storage, accountId, state(2))
   const writesBefore = storage.writes
-  assert.deepEqual(progress.loadGuidedTutorialProgress(accountId, storage), state(true, ['deploy', 'move']))
+  assert.deepEqual(progress.loadGuidedTutorialProgress(accountId, storage), state(2))
   assert.equal(storage.writes, writesBefore)
-  assert.equal(progress.recordGuidedSceneReview(projection(accountId, 'combat'), binding(accountId, 'combat'), storage), true)
-  assert.deepEqual(stored(storage, accountId), state(true, ['deploy', 'move', 'combat']))
+  assert.equal(progress.recordGuidedSceneReview(projection(accountId, 'move'), binding(accountId, 'move'), storage), true)
+  assert.deepEqual(stored(storage, accountId), state(3))
 })
 
 check('longer unsaved memory stays monotonic and persists after storage recovers', () => {
   const accountId = 'memory-longer', storage = new MemoryStorage(), blocked = denied(storage)
-  assert.equal(progress.markGuidedIntroductionRead(accountId, blocked), false)
-  for (const lessonId of ['deploy', 'move'])
+  for (const lessonId of ['breach', 'deploy'])
     assert.equal(progress.recordGuidedSceneReview(projection(accountId, lessonId), binding(accountId, lessonId), blocked), false)
-  seed(storage, accountId, state(true, ['deploy']))
-  assert.deepEqual(progress.loadGuidedTutorialProgress(accountId, storage), state(true, ['deploy', 'move']))
-  assert.equal(progress.markGuidedIntroductionRead(accountId, storage), true)
-  assert.deepEqual(stored(storage, accountId), state(true, ['deploy', 'move']))
+  seed(storage, accountId, state(1))
+  assert.deepEqual(progress.loadGuidedTutorialProgress(accountId, storage), state(2))
+  assert.equal(progress.retryGuidedTutorialProgress(accountId, storage), true)
+  assert.deepEqual(stored(storage, accountId), state(2))
 })
 
 check('unsaved state survives a room change and retries only the same account', () => {
   const accountId = 'room-left-unsaved', otherAccount = 'room-left-other'
   const storage = new MemoryStorage(), blocked = denied(storage)
-  assert.equal(progress.markGuidedIntroductionRead(accountId, blocked), false)
+  assert.equal(progress.recordGuidedSceneReview(projection(accountId, 'breach'), binding(accountId, 'breach'), blocked), false)
   assert.deepEqual(progress.guidedTutorialPersistenceState(accountId, blocked), { unsaved: true })
   assert.deepEqual(progress.guidedTutorialPersistenceState(otherAccount, storage), { unsaved: false })
   assert.equal(progress.retryGuidedTutorialProgress(otherAccount, storage), true)
   assert.equal(storage.getItem(progress.guidedTutorialStorageKey(accountId)), null,
     'another account must not flush the pending tutorial progress')
   assert.equal(progress.retryGuidedTutorialProgress(accountId, storage), true)
-  assert.deepEqual(stored(storage, accountId), state(true, []))
+  assert.deepEqual(stored(storage, accountId), state(1))
   assert.deepEqual(progress.guidedTutorialPersistenceState(accountId, storage), { unsaved: false })
 })
 
 check('failed retry remains visible and a later retry is idempotent', () => {
   const accountId = 'retry-visible', storage = new MemoryStorage(), blocked = denied(storage)
-  assert.equal(progress.markGuidedIntroductionRead(accountId, blocked), false)
+  assert.equal(progress.recordGuidedSceneReview(projection(accountId, 'breach'), binding(accountId, 'breach'), blocked), false)
   assert.equal(progress.retryGuidedTutorialProgress(accountId, blocked), false)
   assert.deepEqual(progress.guidedTutorialPersistenceState(accountId, blocked), { unsaved: true })
   assert.equal(progress.retryGuidedTutorialProgress(accountId, storage), true)
@@ -99,23 +98,23 @@ check('failed retry remains visible and a later retry is idempotent', () => {
 
 check('failed explicit reset cannot revive old storage when reads recover', () => {
   const accountId = 'pending-reset', storage = new MemoryStorage()
-  seed(storage, accountId, state(true, ['deploy', 'move', 'combat']))
+  seed(storage, accountId, state(3))
   assert.equal(progress.restartGuidedTutorial(accountId, denied(storage)), false)
-  assert.deepEqual(progress.loadGuidedTutorialProgress(accountId, storage), state(false, []))
-  assert.deepEqual(stored(storage, accountId), state(true, ['deploy', 'move', 'combat']))
-  assert.equal(progress.markGuidedIntroductionRead(accountId, storage), true)
-  assert.deepEqual(stored(storage, accountId), state(true, []))
+  assert.deepEqual(progress.loadGuidedTutorialProgress(accountId, storage), state(0))
+  assert.deepEqual(stored(storage, accountId), state(3))
+  assert.equal(progress.recordGuidedSceneReview(projection(accountId, 'breach'), binding(accountId, 'breach'), storage), true)
+  assert.deepEqual(stored(storage, accountId), state(1))
 })
 
 check('duplicate completion is stable and wrong identity cannot write', () => {
   const accountId = 'identity', otherAccount = 'other', storage = new MemoryStorage()
-  assert.equal(progress.markGuidedIntroductionRead(accountId, storage), true)
+  assert.equal(progress.recordGuidedSceneReview(projection(accountId, 'breach'), binding(accountId, 'breach'), storage), true)
   assert.equal(progress.recordGuidedSceneReview(projection(accountId, 'deploy'), binding(accountId, 'deploy'), storage), true)
   const expected = JSON.stringify(stored(storage, accountId))
   assert.equal(progress.recordGuidedSceneReview(projection(accountId, 'deploy'), binding(accountId, 'deploy'), storage), true)
   assert.equal(progress.recordGuidedSceneReview(projection(accountId, 'move'), binding(accountId, 'move', { sessionId: 'wrong' }), storage), false)
   assert.equal(JSON.stringify(stored(storage, accountId)), expected)
-  assert.deepEqual(progress.loadGuidedTutorialProgress(otherAccount, storage), state(false, []))
+  assert.deepEqual(progress.loadGuidedTutorialProgress(otherAccount, storage), state(0))
 })
 
 const report = { status: 'passed', total: results.length, failed: 0, results,

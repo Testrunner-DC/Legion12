@@ -137,7 +137,7 @@ public sealed partial class L12RoomManager
             {
                 if (!_sessions.TryGetValue(spectatorSession, out var observer) || !observer.Connected
                     || !observer.IsSpectator || string.IsNullOrWhiteSpace(observer.AccountId)
-                    || observer.RoomCode != room.Code
+                    || observer.Director || observer.RoomCode != room.Code
                     || observer.AccountId == first.AccountId || observer.AccountId == second.AccountId)
                     continue;
                 var canReferee = false;

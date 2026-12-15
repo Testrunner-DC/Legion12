@@ -26,6 +26,7 @@ const sourcePaths = {
   records: 'src/l12/MatchRecords.vue', replay: 'src/l12/ReplayPage.vue',
   model: 'src/l12/replayModel.ts', index: 'src/l12/replayIndex.ts',
   outcome: 'src/l12/replayOutcome.ts',
+  archive: 'src/l12/playerReplayArchive.ts', loader: 'src/l12/replayArchiveLoader.ts',
 }
 const bytes = Object.fromEntries(Object.entries(sourcePaths).map(([key, value]) => [key, fs.readFileSync(path.join(root, value))]))
 const source = Object.fromEntries(Object.entries(bytes).map(([key, value]) => [key, value.toString('utf8')]))
@@ -59,7 +60,13 @@ function compileSfc(key) {
   return { script: script.content, render: evaluate(template.code, { vue: Vue }, {}, `actual-${key}-template`).render }
 }
 const compiled = { records: compileSfc('records'), replay: compileSfc('replay') }
-function node(tag, text = '') { return { tag, text, children: [], parent: null, props: {}, value: '', tagName: tag.toUpperCase() } }
+function node(tag, text = '') {
+  return {
+    tag, text, children: [], parent: null, props: {}, value: '', tagName: tag.toUpperCase(),
+    addEventListener(event, listener) { this.props['on:' + event] = listener },
+    get options() { return this.children.filter(child => child.tag === 'option') },
+  }
+}
 function detach(child) { if (child.parent) child.parent.children.splice(child.parent.children.indexOf(child), 1); child.parent = null }
 function descendants(rootNode, predicate) { return [...(predicate(rootNode) ? [rootNode] : []), ...rootNode.children.flatMap(child => descendants(child, predicate))] }
 function text(rootNode) { return rootNode.tag === '#comment' ? '' : rootNode.text + rootNode.children.map(text).join('') }
@@ -117,8 +124,17 @@ async function fixture(key, { match = summary(), replayDetail, json = false, sel
     './site/bugFeedbackEntry': { closeSettingsAndRestore() {}, openBugFeedbackFromSettings() {}, rememberSettingsOpener() { return null } },
     './decks': { loadDeckCatalog: async () => [] },
     './replayIndex': replayIndex,
-    './replayArchiveLoader': { ReplayArchiveLoader: class { constructor() { throw new Error('Admin archive branch outside this bounded player diagnosis') } } },
+    './replayArchiveLoader': evaluate(source.loader, {}, {}, sourcePaths.loader),
   }
+  // Adapt the in-memory detail to a single account-scoped page. Exercise the real reader and export.
+  imports['./playerReplayArchive'] = evaluate(source.archive, {
+    ...imports,
+    './platform': { async platformRequest(url) {
+      const data = await imports['./platform'].platformRequest(url)
+      return { match: data.match, viewerPlayerIndex: data.viewerPlayerIndex, items: data.commands,
+        nextCursor: null, totalCommands: data.commands.length, limit: 50, pageBytes: Buffer.byteLength(JSON.stringify(data.commands)) }
+    } },
+  }, { URLSearchParams, Blob }, sourcePaths.archive)
   if (json) model.rememberImportedReplay(store.replay)
   const component = evaluate(compiled[key].script, imports, { window, Blob,
     URL: { createObjectURL: () => 'blob:synthetic-local', revokeObjectURL() {} },
@@ -393,6 +409,47 @@ await test('HR-07-ZERO', 'zero records do not invent a cleanup cause', observati
   assert.match(observation.text, /暂无可播放的回放记录/)
   assert.doesNotMatch(observation.text, /已清理/)
   assert.equal(f.state.canUseSelectedReplay, false)
+}))
+
+await test('LIST-FILTER', 'filter both fields and clear off-page selection', observation => use('records', {}, async f => {
+  const rows = Array.from({ length: 7 }, (_, i) => summary({ matchId: 'm' + i, modeId: i % 2 ? 'casual' : 'ranked', player1: '访客' + i }))
+  f.store.list = rows
+  await f.state.loadMatches()
+  f.state.selectMatch(rows[1])
+  f.state.changePage(2)
+  assert.equal(f.state.selected, null)
+  assert.equal(f.state.visibleMatches.length, 2)
+  f.state.keyword = '访客6'; f.state.mode = 'casual'; f.state.changePage(1)
+  assert.equal(f.state.visibleMatches.length, 0)
+  f.state.mode = 'ranked'; f.state.changePage(1)
+  assert.equal(f.state.visibleMatches[0].matchId, 'm6')
+  f.state.clearFilters()
+  assert.equal(f.state.mode + f.state.keyword, '')
+  assert.equal(f.state.visibleMatches.length, 5)
+  observation.total = f.state.filteredMatches.length
+}))
+await test('LOCAL-FILE', 'reject broken JSON and partial boards before entering playback', observation => use('records', {}, async f => {
+  const file = detail(summary())
+  file.commands[0].state = null
+  const partial = detail(summary())
+  partial.commands[0].state.Events = {}
+  const badHand = detail(summary())
+  badHand.commands[0].state.Players[1].Hand = 'invalid'
+  for (const contents of ['{private', ...[file, partial, badHand].map(data => JSON.stringify(model.exportReplayPayload(data)))]) {
+    const input = { value: 'test.json', files: [{ text: async () => contents }] }
+    await f.state.importReplay({ target: input })
+    assert.ok(f.state.fileError)
+    assert.doesNotMatch(f.state.fileError, /private/)
+    assert.equal(input.value, '')
+  }
+  assert.equal(f.navigation.length, 0)
+  observation.error = f.state.fileError
+}))
+
+await test('LOCAL-HANDOFF', 'opening a file leaves no previous file for a later visit', observation => use('replay', { json: true }, async f => {
+  assert.ok(f.state.currentGame)
+  assert.equal(model.consumeImportedReplay(), null)
+  observation.loaded = true
 }))
 
 let sourceStable = true

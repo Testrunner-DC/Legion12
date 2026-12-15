@@ -1,12 +1,24 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { chatResource, type ChatScope } from '../chatResource'
-const props = defineProps<{ peerAccountId: string; peerName: string; scope?: ChatScope; matchId?: string; readOnly?: boolean }>()
+const props = defineProps<{ peerAccountId: string; peerName: string; scope?: ChatScope; matchId?: string; readOnly?: boolean; followLatest?: boolean }>()
 const composing = ref(false)
 const visible = ref(!document.hidden)
 const conversation = computed(() => ({ peerAccountId: props.peerAccountId, scope: props.scope ?? 'friend', matchId: props.matchId }))
 const thread = computed(() => props.readOnly ? chatResource.peek(conversation.value) : chatResource.thread(conversation.value))
 const available = computed(() => chatResource.state.enabled && !props.readOnly && !thread.value?.retired && chatResource.canUse(conversation.value))
+const messages = ref<HTMLElement>()
+// Only the dedicated friend conversation opts in. Keep the reader's position in older history.
+if (props.followLatest) {
+  watch(() => thread.value?.entries.at(-1)?.id, async (last, previous) => {
+    if (!last) return
+    const log = messages.value
+    if (previous && log && log.scrollHeight - log.scrollTop - log.clientHeight > 24
+      && thread.value?.entries.at(-1)?.senderId !== chatResource.state.accountId) return
+    await nextTick()
+    if (messages.value) messages.value.scrollTop = messages.value.scrollHeight
+  }, { immediate: true })
+}
 function refresh() { if (visible.value && !props.readOnly) chatResource.sync(conversation.value) }
 function send() { if (!composing.value && available.value) chatResource.send(conversation.value) }
 function keydown(event: KeyboardEvent) {
@@ -27,7 +39,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', visibilit
     <p v-if="!chatResource.state.enabled" class="chat-notice" role="status">聊天尚未启用或连接未就绪。</p>
     <p v-else-if="!chatResource.canUse(conversation)" class="chat-notice" role="status">当前会话不可用；请先确认好友或屏蔽状态。</p>
     <p v-if="readOnly" class="chat-notice">本局对话已结束，仅可查看已接收消息。</p>
-    <div v-if="thread" class="chat-messages" role="log" aria-label="消息记录" :aria-busy="thread.loading">
+    <div v-if="thread" ref="messages" class="chat-messages" role="log" aria-label="消息记录" :aria-busy="thread.loading">
       <button v-if="thread.hasMore" type="button" :disabled="readOnly || thread.loading" @click="chatResource.sync(conversation, true)">较早消息</button>
       <p v-if="thread.loaded && !thread.entries.length" class="chat-empty">还没有消息</p>
       <article v-for="entry in thread.entries" :key="entry.id" :class="{ own: entry.senderId === chatResource.state.accountId }">

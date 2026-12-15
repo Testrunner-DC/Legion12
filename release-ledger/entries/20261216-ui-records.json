@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-ui-records",
+  "date": "2026-12-16",
+  "audience": "players",
+  "title": "对局记录与回放优化",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/MatchRecords.vue",
+        "opcgpro-vue/src/l12/ReplayPage.vue",
+        "opcgpro-vue/src/l12/replayModel.ts",
+        "opcgpro-vue/src/l12/game/MobileBattleDock.css",
+        "服务端WebSocket/TwelveLegions/MatchRecorder.PlayerReplayRetention.cs",
+        "服务端WebSocket/TwelveLegions/MatchRecorder.cs"
+      ],
+      "text": "最近对局支持按模式、玩家、主宰或房间号筛选，返回时可找回选中的对局。电脑端打开本地回放时可重新选择文件，回放定位会标明当前步骤。修复部分平板比例窗口的士气和天灾图标遮挡棋盘的问题。"
+    }
+  ]
+}

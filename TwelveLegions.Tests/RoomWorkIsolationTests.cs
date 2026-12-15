@@ -41,6 +41,63 @@ public sealed class RoomWorkIsolationTests : IAsyncLifetime
         await _recorder.AppendAsync(game, sequence, -1, JsonSerializer.Serialize(command), result, $"gm-{sequence}");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OnlyOverlappingSuccessfulAppendsHandOffTheWriter(bool failFirst)
+    {
+        var first = Game("first", "FIRSTA");
+        var next = Game("next", "NEXTAA");
+        await _recorder.StartAsync(first);
+        await _recorder.StartAsync(next);
+        var original = first.ComputeStateHash();
+        var blocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var inherited = 0;
+        var handoff = typeof(MatchRecorder).GetField("_queuedWriter",
+            BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var boundaries = new System.Collections.Concurrent.ConcurrentQueue<int>();
+        using var observe = L12SyntheticRecorderObservation.Begin((operation, stage, _) =>
+        {
+            if (operation != L12SyntheticRecorderObservation.Append) return;
+            boundaries.Enqueue(stage);
+            if (stage == L12SyntheticRecorderObservation.Acquired && handoff.GetValue(_recorder) is not null)
+                Interlocked.Increment(ref inherited);
+        });
+        _recorder.StorageFailureInjector = stage =>
+        {
+            if (stage != "before-match-command-commit" || !blocked.TrySetResult()) return;
+            if (!release.Wait(TimeSpan.FromSeconds(30))) throw new TimeoutException();
+            if (failFirst) throw new IOException("rollback first");
+        };
+        var one = Task.Run(() => AppendAsync(first, 1));
+        Task two;
+        try
+        {
+            await blocked.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            two = AppendAsync(next, 1);
+            Assert.False(two.IsCompleted);
+        }
+        finally { release.Set(); }
+        if (failFirst) await Assert.ThrowsAsync<IOException>(() => one);
+        else await one;
+        await two.WaitAsync(TimeSpan.FromSeconds(10));
+        _recorder.StorageFailureInjector = null;
+        Assert.Equal(failFirst ? 0 : 1, inherited);
+        await AppendAsync(next, 2);
+        Assert.Equal(failFirst ? 0 : 1, inherited);
+        Assert.True(_recorder.InactivityWriteAvailable);
+        Assert.Null(handoff.GetValue(_recorder));
+        Assert.Equal(9, boundaries.Count);
+        foreach (int boundary in new[] { L12SyntheticRecorderObservation.WaitStarted,
+            L12SyntheticRecorderObservation.Acquired, L12SyntheticRecorderObservation.HoldEnded })
+            Assert.Equal(3, boundaries.Count(value => value == boundary));
+        Assert.Equal(failFirst ? original : first.ComputeStateHash(),
+            (await _recorder.LoadJournalEngineAsync("first"))!.Engine.ComputeStateHash());
+        Assert.Equal(next.ComputeStateHash(),
+            (await _recorder.LoadJournalEngineAsync("next"))!.Engine.ComputeStateHash());
+    }
+
     [Fact]
     public async Task OrdinaryAppendRepairsMissingFirstPlayerWithoutRewritingUnchangedMatchMetadata()
     {

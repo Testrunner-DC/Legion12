@@ -41,6 +41,7 @@ const analytics = ref<RankedAnalytics>({
 })
 const loading = ref(false)
 const error = ref('')
+const showStats = ref(false)
 const rangeLimited = ref(false)
 const hasAnalytics = ref(false)
 const masterTitleRulesOpen = ref(false)
@@ -228,9 +229,10 @@ onBeforeUnmount(() => {
     </header>
 
     <p v-if="rangeLimited && tab !== 'history'" class="error" role="alert">本时间范围对局过多，暂无法显示完整排行。请切换本赛季。</p>
-    <section v-if="hasAnalytics && !rangeLimited" v-horizontal-scroll-arrows="'排行概览'" class="summary-strip">
+    <section v-if="hasAnalytics && !rangeLimited" class="summary-strip" :class="{ expanded: showStats }">
       <article><small>有效排位</small><strong>{{ analytics.summary.matches }}</strong></article>
       <article><small>本赛季已定级玩家</small><strong>{{ analytics.summary.placedPlayers }}</strong></article>
+      <button type="button" class="expand-stats" :aria-expanded="showStats" @click="showStats = !showStats">{{ showStats ? '收起' : '更多' }} <span aria-hidden="true">{{ showStats ? '−' : '+' }}</span></button>
       <article><small>活跃主宰</small><strong>{{ analytics.summary.activeMasters }}</strong></article>
       <article><small>最近计入对局</small><strong class="updated">{{ updatedAt }}</strong></article>
     </section>
@@ -246,7 +248,7 @@ onBeforeUnmount(() => {
           <option value="usageRate">使用率</option>
         </select>
       </label>
-      <input v-model="search" class="ranking-search" :placeholder="tab === 'players' ? '搜索玩家、段位或称号' : tab === 'history' ? '搜索赛季、玩家或称号' : '搜索主宰或最强玩家'">
+      <input v-model="search" class="ranking-search" type="search" aria-label="搜索当前榜单" :placeholder="tab === 'players' ? '搜索玩家、段位或称号' : tab === 'history' ? '搜索赛季、玩家或称号' : '搜索主宰或最强玩家'">
     </section>
     <dialog ref="statisticsDialog" class="ranking-statistics-dialog" aria-labelledby="ranking-statistics-heading" @click.self="statisticsDialog?.close()">
       <header><h2 id="ranking-statistics-heading">统计口径</h2><button type="button" autofocus aria-label="关闭统计口径" @click="statisticsDialog?.close()">关闭</button></header>
@@ -258,17 +260,17 @@ onBeforeUnmount(() => {
 
     <section v-if="rangeLimited && tab !== 'history'" class="rank-panel empty">当前范围无法提供完整排行</section>
     <section v-else-if="tab === 'players'" v-horizontal-scroll-arrows="'玩家排行'" class="rank-panel player-table">
-      <div class="thead"><span>排名</span><span>昵称</span><span>阵营</span><span>段位</span><span>称号</span><span>最擅长主宰</span><span>{{ range === 'season' ? '七曜值' : '七曜净变化' }}</span><span>场次</span><span>战绩</span><span>胜率</span></div>
+      <div class="thead"><span>排名</span><span>昵称</span><span>派系</span><span>段位</span><span>称号</span><span>最擅长主宰</span><span>{{ range === 'season' ? '七曜值' : '七曜净变化' }}</span><span>场次</span><span>战绩</span><span>胜率</span></div>
       <div v-for="row in visiblePlayers" :key="`${row.rank}-${row.username}-${row.faction}`" class="tr" :class="[`rank-${Math.min(row.rank, 4)}`, { 'is-me': row.username === platformState.account?.username }]">
         <b data-label="排名">#{{ row.rank }}</b>
         <strong class="player-name" data-label="昵称"><span class="username">{{ row.username }} <i v-if="row.username === platformState.account?.username" class="me-badge">我</i></span></strong>
-        <span data-label="阵营">{{ row.faction }}</span><span data-label="段位"><RankedIdentityBadge variant="tier" :faction="row.faction" :label="row.tier"/></span>
+        <span data-label="派系">{{ row.faction }}</span><span data-label="段位"><RankedIdentityBadge variant="tier" :faction="row.faction" :label="row.tier"/></span>
         <span class="title-list player-title-cell" data-label="称号"><RankedIdentityBadge v-for="title in row.titles" :key="title" :variant="titleVariant(title)" :faction="row.faction" :label="title"/><span v-if="!row.titles?.length">—</span></span>
         <span v-if="row.favoriteMasterId" class="player-master" data-label="最擅长主宰"><img class="player-master-avatar" data-ui-contract="ranking-master-avatar" :src="masterProfileUrl(row.favoriteMasterId)" loading="lazy" decoding="async" :alt="`${row.favoriteMasterName || row.favoriteMasterId}头像`"/><b>{{ row.favoriteMasterName || row.favoriteMasterId }}</b></span><span v-else data-label="最擅长主宰">—</span>
         <strong :data-label="range === 'season' ? '七曜值' : '七曜净变化'">{{ row.displayValue }}</strong><span data-label="场次">{{ row.wins + row.losses }}</span>
         <span data-label="战绩"><i>{{ row.wins }}</i>胜 <em>{{ row.losses }}</em>负</span><strong data-label="胜率">{{ percent((row.wins + row.losses) ? row.wins * 100 / (row.wins + row.losses) : 0) }}</strong>
         <span class="player-mobile-meta">{{ row.faction }} · {{ row.wins }}胜{{ row.losses }}负 · {{ percent((row.wins + row.losses) ? row.wins * 100 / (row.wins + row.losses) : 0) }} · {{ row.wins + row.losses }}场</span>
-        <span class="player-mobile-extras">
+        <span v-if="row.titles.length || row.favoriteMasterId" class="player-mobile-extras">
           <span v-horizontal-scroll-arrows="'玩家称号'" class="mobile-title-strip"><RankedIdentityBadge v-for="title in row.titles.slice(0, 2)" :key="title" :variant="titleVariant(title)" :faction="row.faction" :label="title"/><b v-if="row.titles.length > 2">+{{ row.titles.length - 2 }}</b><i v-if="!row.titles.length">暂无称号</i></span>
           <span v-if="row.favoriteMasterId" class="mobile-favorite-master"><img :src="masterProfileUrl(row.favoriteMasterId)" loading="lazy" decoding="async" :alt="`${row.favoriteMasterName || row.favoriteMasterId}头像`"/><b>{{ row.favoriteMasterName || row.favoriteMasterId }}</b></span>
         </span>
@@ -385,5 +387,55 @@ onBeforeUnmount(() => {
 .history-timeline{position:relative;display:grid;gap:14px;padding-left:28px}.history-timeline::before{position:absolute;top:10px;bottom:10px;left:10px;width:1px;background:linear-gradient(#d2ab4c,#34444d 45%,#1d2a32);content:''}.history-season-card{position:relative;min-width:0;border:1px solid #35424a;background:#0a1118}.history-season-card.latest{border-color:#a98d3f;box-shadow:0 0 0 1px #6c5525,0 10px 30px #0003}.history-season-marker{position:absolute;top:18px;left:-28px;display:grid;width:20px;height:20px;place-items:center;border:1px solid #586872;border-radius:50%;background:#0a1118;color:#aebbc0;font-size:10px}.history-season-card.latest .history-season-marker{border-color:#efd375;background:#5b4313;color:#fff1b1}.history-season-content{min-width:0;padding:16px 18px}.history-season-content>header{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}.history-season-content>header small{color:#778b92;font:900 11px monospace;letter-spacing:.12em}.history-season-card.latest .history-season-content>header small{color:#e5bf5c}.history-season-content h3{margin:4px 0 0;font-size:20px}.history-season-content>header>span{color:#829198;font-size:12px;white-space:nowrap}.history-faction-values{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}.history-faction-values span{display:grid;gap:4px;min-width:0;padding:9px 10px;border:1px solid #2b3841;background:#0d1720}.history-faction-values small{color:#7c8b91}.history-faction-values b{overflow-wrap:anywhere;color:#efd375;font-size:16px}.history-season-honors{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px;margin-top:12px}.honor-card{min-width:0;padding:11px 12px;border:1px solid #303f48;background:#0d1720}.honor-card>header{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}.honor-card>header>span{color:#849399;font-size:11px;white-space:nowrap}.honor-card .honor-winners{margin-top:9px}.history-no-honor{margin:12px 0 0;color:#718087;font-size:13px}.honor-groups{grid-template-columns:repeat(auto-fit,minmax(300px,1fr));align-items:start}.honor-group>header{min-height:56px}.honor-group>header>span{white-space:nowrap}.honor-season summary{display:flex;justify-content:space-between;gap:8px;color:#dfe7e7;font-weight:900;cursor:pointer}.honor-season summary small{color:#7d8d93;font-size:11px;font-weight:600;white-space:nowrap}.honor-season[open] summary{color:#f0d27b}.honor-season .honor-winners{grid-column:1/-1;margin-top:10px}
 @media(max-width:700px){.history-hero{display:grid;gap:12px;padding:14px}.history-hero h2{font-size:19px}.history-hero p{font-size:12px;line-height:1.55}.history-view-switch{width:100%}.history-view-switch button{flex:1;min-height:44px}.history-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.history-metrics article{min-height:60px;padding:9px}.history-metrics small{font-size:11px}.history-metrics strong{font-size:16px}.history-timeline{gap:8px;padding-left:18px}.history-timeline::before{left:6px}.history-season-marker{left:-18px;width:14px;height:14px;font-size:8px}.history-season-content{padding:12px}.history-season-content h3{font-size:16px}.history-season-content>header>span{font-size:11px}.history-faction-values{gap:4px;margin-top:10px}.history-faction-values span{padding:7px 6px}.history-faction-values small{font-size:10px}.history-faction-values b{font-size:13px}.history-season-honors{grid-template-columns:1fr;gap:6px;margin-top:8px}.honor-card{padding:9px}.honor-groups{grid-template-columns:1fr;gap:8px}.honor-group>header{padding:11px 12px}.honor-season{display:block;padding:11px 12px}.honor-season .honor-winners{margin-top:9px}.honor-winners>span{padding:6px 7px}.honor-winners b{font-size:12px}.honor-winners em{font-size:11px}}
 .honor-card-title{display:flex;min-width:0;align-items:center;gap:8px}.honor-card-title .honor-master-profile{width:30px;height:30px;flex-basis:30px}
+
+.ranking-page .summary-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;overflow:visible;margin:16px 0 8px;background:linear-gradient(105deg,#19333eeb,#102029b0);border-block:1px solid #7bcacc24}
+.summary-strip article{min-width:0;min-height:0;gap:3px;border:0;background:none;padding:12px 18px}
+.summary-strip article+article,.summary-strip button+article{border-left:1px solid #8bbec425}
+.summary-strip small,.page-head p,.thead,.ranking-page .player-mobile-meta{color:#a8bdc6}
+.summary-strip strong{font-size:21px;font-variant-numeric:tabular-nums}
+.summary-strip .updated{align-self:center}
+.expand-stats{display:none}
+.ranking-page .toolbar{border:0;background:#101d25a8;padding:0;gap:8px}
+.ranking-page :is(.toolbar,.faction-filter,.page-head) button{border:0;background:transparent;color:#b3c7cd;font-size:14px;min-height:44px;margin:0}
+.ranking-page :is(.toolbar,.faction-filter) button.active{color:#eaf9f9;box-shadow:inset 0 -2px #60d1d5;background:linear-gradient(transparent,#36979f30)}
+.ranking-page :is(.toolbar,.faction-filter,.page-head) button:enabled:hover{background-color:#73c9cb15;color:white}
+.ranking-page .toolbar input{flex:1 1 195px;max-width:320px;border:0;border-bottom:1px solid #69939c91;background:#07121680}
+.ranking-page .toolbar .ranges{border-inline-start:1px solid #8ac0cd33}
+.ranking-page .master-title-rules-button,.ranking-page .page-actions button:first-child{color:#e1c88e}
+.ranking-page .faction-filter{margin-block:5px;gap:0}
+.ranking-page .rank-panel{border:0}
+.ranking-page .player-table .tr{font-variant-numeric:tabular-nums}
+.player-table .tr.rank-1>b:first-child{color:#f5d58d;text-shadow:none}
+@media(min-width:701px){
+ .player-table :is(.tr,.thead)>:nth-child(n+7):nth-child(-n+10){text-align:right;justify-self:end;font-variant-numeric:tabular-nums}
+}
+@media(max-width:700px){
+ .ranking-page .page-head{display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px}
+ .ranking-page .page-head>div:first-child{display:contents}
+ .page-head small{grid-column:1/-1}
+ .page-head p{grid-column:1/-1;grid-row:3;line-height:1.5}
+ .ranking-page .page-actions{grid-column:2;grid-row:2;display:flex;width:auto;gap:2px}
+ .ranking-page .page-actions button{padding-inline:7px;font-size:13px;width:auto}
+ .ranking-page .summary-strip{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) 60px;margin:9px 0 5px}
+ .ranking-page .summary-strip article{padding:8px 10px;min-height:0;gap:1px}
+ .summary-strip small{font-size:12px}
+ .summary-strip strong{font-size:18px}
+ .summary-strip .expand-stats{display:block;border:0;background:transparent;color:#98d9dc;font-size:13px;min-height:44px}
+ .summary-strip:not(.expanded) article:nth-of-type(n+3){display:none}
+ .summary-strip article:nth-of-type(3){border-left:0}
+ .summary-strip article:last-child{grid-column:2/-1}
+ .ranking-page .toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 6px;background:transparent}
+ .ranking-page .toolbar .tabs{grid-column:1/-1;grid-template-columns:repeat(4,minmax(0,1fr));gap:0}
+ .ranking-page .toolbar .ranges{border:0;gap:0}
+ .ranking-page :is(.toolbar,.faction-filter) button{font-size:13px;padding:6px 3px;min-width:0}
+ .ranking-page .toolbar .master-title-rules-button{width:auto;padding-inline:8px}
+ .ranking-page .toolbar :is(.ranking-search,.master-sort){grid-column:1/-1;max-width:none;width:100%;margin:0}
+ .ranking-page .player-table .tr{border:0;border-bottom:1px solid #aac7cd26;margin:0;background:#101e27b8}
+ .ranking-page .player-table .tr.is-me{background:linear-gradient(90deg,#20434aab,#14232ada);box-shadow:inset 3px 0 #67ccce}
+ .ranking-page .player-mobile-meta{font-size:12px;white-space:normal}
+}
+@media(max-width:700px){
+ .ranking-page .player-table .tr:not(:has(.player-mobile-extras)){min-height:78px!important;grid-template-rows:auto auto!important;row-gap:3px}
+}
 </style>
 

@@ -789,9 +789,8 @@ public sealed partial class L12PlatformStore
         _rankedBroadcastReadAnchor = null;
         _rankedBroadcastReadCoreChecksum = null;
         AssertRankedBroadcastObjectSchema(connection, transaction);
-        var stored = ReadSnapshot(connection, transaction)
-            ?? throw new InvalidDataException("排位广播事务缺少平台快照");
-        var latest = DeserializeDataAndValidate(ValidateSnapshot(stored));
+        using var stored = PrepareVerifiedSnapshotInput(connection, transaction);
+        var latest = stored.DeserializeAndValidate();
         HydrateAudioRows(connection, transaction, latest);
         if (latest.Version != ReadStorageRevision(connection, transaction))
             throw new InvalidDataException("排位广播事务平台版本不一致");
@@ -974,7 +973,7 @@ public sealed partial class L12PlatformStore
         }
         // Read the TEXT column incrementally in the held SQLite transaction. This still verifies
         // every core byte, without allocating a full JSON string/array or hydrating all decks.
-        using (var blob = new SqliteBlob(connection, "platform_state", "snapshot_json", 1, readOnly: true))
+        using (var blob = new SqliteBlob(connection, CoreBodyTable, "snapshot_json", 1, readOnly: true))
         {
             var checksum = Convert.ToHexString(SHA256.HashData(blob)).ToLowerInvariant();
             if (!FixedEquals(checksum, coreChecksum))
@@ -1044,6 +1043,8 @@ public sealed partial class L12PlatformStore
             pragmas.CommandText = "PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;";
             pragmas.ExecuteNonQuery();
         }
+        if (SeparateSnapshotBody)
+            throw new L12PlatformStorageIncompatibleException("分表演练副本需先离线还原为原布局");
         var existingVersion = ReadExistingStorageSchemaVersion(connection);
         if (existingVersion == CompactDeckPayloadSchemaVersion)
         {

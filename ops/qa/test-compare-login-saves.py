@@ -45,6 +45,24 @@ class TestLoginSaves(unittest.TestCase):
         self.assertEqual(compare(rows)[1]["outsideSaveAtLeastMs"], 550)
         self.assertTrue(compare(rows)[1]["exact"])
 
+    def test_split_header_timing_and_equivalent_timezone(self):
+        rows = pair()
+        rows[1].update(since="2026-01-01T08:00:00+08:00", loginAppMs=410.5, connectMs=60.25)
+        first, second = compare(rows)
+        self.assertNotIn("appMs", first)
+        self.assertEqual(second["outsideAppMs"], 1029.5)
+        self.assertEqual(second["appOutsideSaveAtLeastMs"], 60.5)
+        self.assertEqual(second["remainingMs"], 969.25)
+        self.assertFalse(second["exact"])
+
+    def test_inconsistent_server_timing_or_changed_buckets(self):
+        for change in [dict(loginAppMs=1500), dict(loginAppMs=240), dict(connectMs=300),
+                       dict(loginAppMs=400, connectMs=1050), dict(upperBoundsMs=[16, 25, 40])]:
+            rows = pair()
+            rows[1].update(change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                compare(rows)
+
     def test_reject_noncomparable_windows(self):
         for patch in [dict(since="2026-01-01T00:00:01Z"), dict(at="2026-01-01T00:00:01Z"),
                       dict(version="next"), dict(active=1), dict(loginRoundTripMs=float("nan"))]:

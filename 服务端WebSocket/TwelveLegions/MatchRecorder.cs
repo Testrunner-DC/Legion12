@@ -97,7 +97,7 @@ public sealed partial class MatchRecorder : IAsyncDisposable
         try
         {
             await connection.OpenAsync(cancellationToken);
-            var command = connection.CreateCommand();
+            using var command = connection.CreateCommand();
             command.CommandText = $"PRAGMA main.journal_size_limit={JournalSizeLimitBytes};";
             var configuredLimit = Convert.ToInt64(
                 await command.ExecuteScalarAsync(cancellationToken));
@@ -880,7 +880,11 @@ public sealed partial class MatchRecorder : IAsyncDisposable
 public sealed record L12MatchSummary(
     string MatchId, string RoomCode, string Player0, string Player1, string Deck0, string Deck1,
     string StartedUtc, string? EndedUtc, int? Winner, string? FinalHash, string? Error, int CommandCount,
-    string? Master0 = null, string? Master1 = null);
+    string? Master0 = null, string? Master1 = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ModeId { get; init; }
+}
 
 public sealed record L12RecordedCommand(
     long Sequence, string ReceivedUtc, int PlayerIndex, JsonElement Command, bool Accepted,

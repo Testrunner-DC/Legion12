@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-tutorial-campaign",
+  "date": "2026-12-16",
+  "audience": "players",
+  "title": "五幕实战教学",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/GamePage.vue",
+        "opcgpro-vue/src/l12/game/CardStateTransitionLayer.vue",
+        "opcgpro-vue/src/l12/net.ts",
+        "opcgpro-vue/src/l12/site/TutorialPage.vue",
+        "opcgpro-vue/src/l12/tutorial/TutorialCommand.vue",
+        "opcgpro-vue/src/l12/tutorial/TutorialGuidanceOverlay.vue",
+        "opcgpro-vue/src/l12/tutorial/TutorialTrial.vue",
+        "opcgpro-vue/src/l12/tutorial/tutorialCourse.ts",
+        "opcgpro-vue/src/l12/tutorial/tutorialFinalChapter.ts",
+        "opcgpro-vue/src/l12/tutorial/tutorialGuidance.ts",
+        "opcgpro-vue/src/l12/tutorial/tutorialProgress.ts",
+        "opcgpro-vue/src/l12/tutorial/tutorialResponseGuidance.ts",
+        "opcgpro-vue/src/l12/types.ts",
+        "服务端WebSocket/TwelveLegions/L12RoomManager.Ambush.cs",
+        "服务端WebSocket/TwelveLegions/L12RoomManager.CommandLesson.cs",
+        "服务端WebSocket/TwelveLegions/L12RoomManager.Tutorial.cs",
+        "服务端WebSocket/TwelveLegions/L12WebSocketServer.Tutorial.cs"
+      ],
+      "text": "新手教学改为五幕七段实战，从只差两击到独立指挥。每个账号按新课程顺序保存进度，旧版通关记录不计入新考核。修复弹窗打断后卡牌动作可能卡住的问题。"
+    }
+  ]
+}

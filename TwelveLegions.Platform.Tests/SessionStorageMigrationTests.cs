@@ -134,6 +134,65 @@ public sealed class SessionStorageMigrationTests
     }
 
     [Fact]
+    public void LoginPreservesOtherAccountsEquivalentTimestampsAndDeletesOnlyStaleIds()
+    {
+        var root = TempRoot();
+        var path = Path.Combine(root, "platform.json");
+        try
+        {
+            var store = new L12PlatformStore(path);
+            var owner = store.Register("splitowner", Password);
+            var other = store.Register("splitother", Password);
+            var id = SessionId(store, other.Token!);
+            using (var db = OpenWritable(store.TransactionalStoragePath))
+            {
+                var utc = Text(db, $"SELECT created_utc FROM account_sessions WHERE id='{id}';");
+                var offset = DateTimeOffset.Parse(utc, System.Globalization.CultureInfo.InvariantCulture)
+                    .ToOffset(TimeSpan.FromHours(8)).ToString("O");
+                Execute(db, $"""
+                    UPDATE account_sessions SET created_utc='{offset}' WHERE id='{id}';
+                    INSERT INTO account_sessions SELECT 'obsolete','obsolete-hash',account_id,
+                        created_utc,expires_utc,NULL,auth_strength,permission_version
+                        FROM account_sessions WHERE id='{id}';
+                    CREATE TRIGGER reject_unrelated_session_write BEFORE UPDATE ON account_sessions
+                        WHEN OLD.id='{id}' BEGIN SELECT RAISE(ABORT,'unrelated session'); END;
+                    """);
+            }
+            var login = store.Login("splitowner", Password);
+            Assert.True(login.Success);
+            using (var db = OpenReadOnly(store.TransactionalStoragePath))
+                Assert.Equal(0, Scalar(db, "SELECT COUNT(*) FROM account_sessions WHERE id='obsolete';"));
+            var reopened = new L12PlatformStore(path);
+            Assert.NotNull(reopened.AuthenticateTokenSession(owner.Token));
+            Assert.NotNull(reopened.AuthenticateTokenSession(login.Token));
+            Assert.Equal(id, SessionId(reopened, other.Token!));
+        }
+        finally { Cleanup(root); }
+    }
+
+    [Fact]
+    public void MalformedStaleSessionStillStopsLoginBeforeAnyWrite()
+    {
+        var root = TempRoot();
+        try
+        {
+            var store = new L12PlatformStore(Path.Combine(root, "platform.json"));
+            var account = store.Register("splitowner", Password);
+            using (var db = OpenWritable(store.TransactionalStoragePath))
+                Execute(db, """
+                    INSERT INTO account_sessions SELECT 'stale','other-hash',account_id,
+                        created_utc,expires_utc,'invalid-date',auth_strength,permission_version
+                        FROM account_sessions LIMIT 1;
+                    """);
+            var error = Assert.Throws<L12PlatformStorageUnavailableException>(() => store.Login("splitowner", Password));
+            Assert.IsType<FormatException>(error.InnerException);
+            Assert.Equal(2, RowCount(store.TransactionalStoragePath));
+            Assert.NotNull(store.AuthenticateTokenSession(account.Token));
+        }
+        finally { Cleanup(root); }
+    }
+
+    [Fact]
     public void CommitFailureKeepsTheCommittedSessionGenerationAndTheRetrySucceeds()
     {
         var root = TempRoot();

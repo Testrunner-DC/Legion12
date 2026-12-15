@@ -85,9 +85,23 @@ assert.ok(legacy.includes('grid-column:1/-1;grid-row:3;align-self:start;justify-
 assert.ok(sandbox.includes('<style src="./SandboxPage.mobile.css"></style>') && sandboxMobile.includes('html[data-l12-mobile=true][data-l12-viewport]') && sandboxMobile.includes('var(--l12-viewport-width') && sandboxMobile.includes('.saved-deck-selector') && sandboxMobile.includes('.l12-settings-modal'), 'sandbox entry, deck selector and settings must share the logical mobile canvas')
 assert.ok(!sandboxMobile.includes('orientation:') && !sandboxMobile.includes('pointer:coarse'), 'sandbox mobile layout cannot infer physical orientation or device identity')
 assert.ok(viewport.includes('> .mobile-safe-overlay:not(.minimized):not(.mobile-card-inspector)'))
+let replaySizingRules = 0
 postcss.parse(css).walkRules(rule => {
-  for (const selector of rule.selectors) assert.ok(selector.includes('.mobile-battle-dock') || selector.includes('[data-l12-mobile=true]'), `ungated desktop selector ${selector}`)
+  for (const selector of rule.selectors) {
+    if (selector === '.replay-page .mobile-landscape-board') {
+      // Only share the existing size variables with the read-only tablet board.
+      assert.ok(rule.selectors.includes('html[data-l12-mobile=true]'))
+      assert.deepEqual(rule.nodes.filter(node => node.type !== 'comment').map(node => node.prop).sort(), [
+        '--l12-mobile-dock-width', '--l12-mobile-hand-h', '--l12-mobile-left-rail-w',
+        '--l12-mobile-master-w', '--l12-mobile-utility-h',
+      ])
+      replaySizingRules++
+      continue
+    }
+    assert.ok(selector.includes('.mobile-battle-dock') || selector.includes('[data-l12-mobile=true]'), `ungated desktop selector ${selector}`)
+  }
 })
+assert.equal(replaySizingRules, 1, 'tablet replay must inherit the live board dimensions')
 for (const rule of ['overscroll-behavior:contain','overflow:auto','pointer-events:auto','min-height:34px','white-space:normal','z-index:2200','z-index:2147483620']) assert.ok(css.includes(rule), `missing dock contract ${rule}`)
 assert.ok(!css.includes('.bug-feedback-trigger') && !utility.includes("l12-open-bug-feedback") && !utility.includes('Bug反馈'), 'battle dock must not own a direct feedback entry')
 assert.ok(settings.includes('class="feedback-entry"') && settings.includes("emit('feedback')") && gamePage.includes('@feedback="openBattleFeedback"'), 'battle feedback must open from the shared Settings modal')

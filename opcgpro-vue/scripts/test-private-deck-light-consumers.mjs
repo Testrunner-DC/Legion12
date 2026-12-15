@@ -416,6 +416,7 @@ const profileDeckModule = { ensureOfficialPrebuiltDecks: decks.ensureOfficialPre
 
 function tournamentDetailComponent() {
   return compileComponent('src/l12/site/TournamentAccountDetail.vue', {
+    '../directorAccess': { useDirectorAccess: () => ({ canDirect: () => false }) },
     '../visibleResourceRead': visibleResourceRead,
     '../mobileViewport': { landscapeTeleportTarget: () => teleportRoot },
     '../horizontalScrollArrows': { vHorizontalScrollArrows: {} },
@@ -445,6 +446,7 @@ function tournamentDetailComponent() {
 }
 function tournamentWorkbenchComponent() {
   return compileComponent('src/l12/site/AdminTournamentWorkbench.vue', {
+    '../directorAccess': { useDirectorAccess: () => ({ canDirect: () => false }) },
     './AdminRiskActionDialog.vue': componentModule,
     './AdminDrawer.vue': componentModule,
     './useAdminRiskAction': { useAdminRiskAction: () => ({

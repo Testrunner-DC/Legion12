@@ -158,6 +158,7 @@ export const l12State=reactive({
 })
 export async function connect(){window.__friendsQa.calls.push({action:'connect'});await new Promise(resolve=>setTimeout(resolve,120));l12State.status='online'}
 export function inviteFriend(accountId){if(accountId!=='friend-invite')throw new Error('Exact invite target required');window.__friendsQa.calls.push({action:'inviteFriend',accountId})}
+export function setSpectateTarget(id){if(id!=='friend-watch')throw new Error('Exact spectator target required')}
 export function spectateRoom(roomCode){if(roomCode!=='WATCH-ROOM')throw new Error('Exact spectator room required');window.__friendsQa.calls.push({action:'spectateRoom',roomCode})}
 `
 
@@ -307,7 +308,7 @@ async function relationshipActionsFlow(page, port) {
   const invite = page.getByRole('button', { name: '邀请对战', exact: true })
   const chatLayout = await page.evaluate(() => {
     const chat=document.querySelector('.chat-panel')?.getBoundingClientRect(),actions=document.querySelector('.friend-actions')?.getBoundingClientRect(),scroller=document.querySelector('.site-content')
-    return {chat:chat&&{top:chat.top,bottom:chat.bottom},actions:actions&&{top:actions.top,bottom:actions.bottom},scrollHeight:scroller?.scrollHeight||0,clientHeight:scroller?.clientHeight||0,overlap:Boolean(chat&&actions&&chat.bottom>actions.top+1)}
+    return {chat:chat&&{top:chat.top,bottom:chat.bottom},actions:actions&&{top:actions.top,bottom:actions.bottom},scrollHeight:scroller?.scrollHeight||0,clientHeight:scroller?.clientHeight||0,overlap:Boolean(chat&&actions&&chat.bottom>actions.top+1&&actions.bottom>chat.top+1)}
   })
   assert.equal(chatLayout.overlap, false, 'ChatPanel overlaps friend actions')
   await page.evaluate(() => window.__friendsQa.setNetOffline())
@@ -316,6 +317,8 @@ async function relationshipActionsFlow(page, port) {
   const inviteCalls = await page.evaluate(() => window.__friendsQa.calls.filter(call => ['connect', 'inviteFriend'].includes(call.action)))
   assert.deepEqual(inviteCalls.map(call => call.action), ['connect', 'inviteFriend'], '重复触摸绕过邀请动作门闩')
   const focusAfterInvite = await page.evaluate(() => ({ tag: document.activeElement?.tagName || '', text: document.activeElement?.textContent?.trim().slice(0, 80) || '' }))
+  const back = page.getByRole('button', { name: '返回好友列表' })
+  if (await back.isVisible()) touches.back = await tapControl(back, '返回好友列表')
   const watchRow = page.locator('.friend-center aside>button').filter({ hasText: '观战玩家' })
   touches.watchRow = await tapControl(watchRow, '观战玩家行')
   const watch = page.getByRole('button', { name: '进入观战', exact: true })
@@ -323,7 +326,8 @@ async function relationshipActionsFlow(page, port) {
   await page.getByText('正在进入 观战玩家 的对局…', { exact: true }).waitFor()
   const dialogs=[]
   page.once('dialog', async dialog => { dialogs.push(dialog.message()); await dialog.accept() })
-  touches.block = await tapControl(page.locator('.friend-actions').getByRole('button', { name: '屏蔽', exact: true }), '屏蔽好友')
+  touches.manage = await tapControl(page.getByRole('button',{name:'管理好友'}),'管理好友')
+  touches.block = await tapControl(page.locator('.manage-row').getByRole('button', { name: '屏蔽', exact: true }), '屏蔽好友')
   await page.locator('.blocked-panel').waitFor({ state: 'visible' })
   assert.equal(dialogs.length, 1, '屏蔽确认未通过真实浏览器对话框')
   assert.match(dialogs[0], /观战玩家/)
@@ -352,12 +356,19 @@ async function stickyOnlineFlow(page, port) {
   assert.match(await rows.first().innerText(), /长列表好友 01\s+在线/)
   assert.match(await rows.nth(22).innerText(), /离线首位\s+离线/)
   await rows.last().click()
+  await page.getByRole('button', { name: '管理好友' }).click()
+  await page.locator('.friend-summary').waitFor()
   await page.getByRole('button', { name: '删除好友', exact: true }).scrollIntoViewIfNeeded()
   const geometry = await page.evaluate(() => {
     const head = document.querySelector('.friends-page-head').getBoundingClientRect(), summary = document.querySelector('.friend-summary').getBoundingClientRect(), scroller = document.querySelector('.site-content')
     return { headTop: head.top, headBottom: head.bottom, summaryTop: summary.top, summaryBottom: summary.bottom, scrollTop: scroller.scrollTop, clientWidth: scroller.clientWidth, scrollWidth: scroller.scrollWidth }
   })
-  assert.ok(geometry.scrollTop > 0, 'Original page scroll ancestor must remain usable')
+  if (page.viewportSize().width > 700) {
+    assert.ok(await page.locator('.friend-center aside').evaluate(e => e.scrollTop > 0), 'Long roster must scroll to last friend')
+  } else {
+    await page.getByRole('button',{name:'返回好友列表'}).click()
+    assert.ok(await page.locator('.site-content').evaluate(e => e.scrollTop > 0), 'Restore list scroll after returning')
+  }
   assert.ok(geometry.headTop >= 0 && geometry.headBottom < page.viewportSize().height, 'Fixed page tabs must remain visible')
   assert.ok(geometry.summaryTop >= geometry.headBottom - 1, 'Selected header must not overlap page tabs')
   assert.ok(geometry.summaryBottom <= page.viewportSize().height, 'Selected header must remain visible')

@@ -238,6 +238,7 @@ export interface PlayerView {
 }
 
 export interface GameState {
+  directorTable?: { name: string; round: number; table: number }
   matchId: string
   roomCode: string
   operationsPolicyVersion?: number
@@ -345,7 +346,8 @@ export interface StackItem {
   publicTargetLabels?: string[]
 }
 
-export type TutorialLessonId = 'deploy' | 'move' | 'combat' | 'response' | 'preparation' | 'finale'
+export type TrialLessonId = 'breach' | 'ambush' | 'last-stand'
+export type TutorialLessonId = TrialLessonId | 'command' | 'deploy' | 'move' | 'combat' | 'response' | 'preparation' | 'finale'
 export type TutorialStatus = 'active' | 'completed'
 
 export interface TutorialProjection {

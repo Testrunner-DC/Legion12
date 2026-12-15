@@ -30,13 +30,14 @@ public sealed class PlayerReplaySummaryProjectionTests
                 INSERT INTO matches(match_id,room_code,seed,player_0,player_1,deck_0,deck_1,
                                     started_utc,ended_utc,mode_id,account_0,account_1,first_player)
                 VALUES('summary-owned','QA',1,'甲','乙','PRIVATE_ALPHA','PRIVATE_BETA',
-                       $start,$end,'friendly','account-a','account-b',0);
+                       $start,$end,$mode,'account-a','account-b',0);
                 INSERT INTO match_events(match_id,sequence,received_utc,player_index,
                                          command_json,accepted,revision,state_hash,state_json)
                 VALUES('summary-owned',1,$end,0,'{"type":"syntheticAccepted"}',1,1,'first','{}'),
                       ('summary-owned',2,$end,0,'{"type":"syntheticRejected"}',0,1,'first','{}'),
                       ('summary-owned',3,$end,-1,'{"type":"authorityProgress"}',1,1,'first','{}');
                 """;
+            seed.Parameters.AddWithValue("$mode", missingParticipants ? "unknown" : "friendly");
             seed.Parameters.AddWithValue("$start", now.AddMinutes(-5).ToString("O"));
             seed.Parameters.AddWithValue("$end", now.AddMinutes(-1).ToString("O"));
             await seed.ExecuteNonQueryAsync();
@@ -57,6 +58,10 @@ public sealed class PlayerReplaySummaryProjectionTests
             var legacy = Assert.Single(await recorder.ListMatchesForPlayerAsync("甲"));
             var internalSummary = Assert.Single(await recorder.ListMatchesAsync());
             var detail = Assert.IsType<L12MatchDetail>(await recorder.GetMatchAsync("summary-owned"));
+            Assert.Equal(missingParticipants ? null : "friendly", first.ModeId);
+            Assert.Equal(first.ModeId, second.ModeId);
+            Assert.Null(detail.Match.ModeId);
+            Assert.Null(internalSummary.ModeId);
             foreach (var summary in new[] { first, second, legacy, internalSummary, detail.Match })
             {
                 Assert.Equal(3, summary.CommandCount); // includes rejected and system records, not actions

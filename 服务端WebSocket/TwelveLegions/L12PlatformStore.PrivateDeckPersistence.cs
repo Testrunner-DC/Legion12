@@ -350,7 +350,7 @@ public sealed partial class L12PlatformStore
         using (var command = connection.CreateCommand())
         {
             command.Transaction = transaction;
-            command.CommandText = $"""
+            command.CommandText = SeparateSnapshotBody ? SplitHeaderUpdate + " AND storage_revision=$expected;" : $"""
                 UPDATE platform_state SET
                     schema_version=$schema,
                     storage_revision=$revision,
@@ -363,7 +363,7 @@ public sealed partial class L12PlatformStore
             command.Parameters.AddWithValue("$schema", PlatformStorageSchemaVersion);
             command.Parameters.AddWithValue("$revision", data.Version);
             command.Parameters.AddWithValue("$business", data.BusinessVersion ?? data.Version);
-            command.Parameters.AddWithValue("$json", CoreSnapshotParameter(snapshot));
+            if (!SeparateSnapshotBody) command.Parameters.AddWithValue("$json", CoreSnapshotParameter(snapshot));
             command.Parameters.AddWithValue("$checksum", snapshotChecksum);
             command.Parameters.AddWithValue("$updated", DateTimeOffset.UtcNow.ToString("O"));
             command.Parameters.AddWithValue("$expected", baseRevision);
@@ -378,7 +378,7 @@ public sealed partial class L12PlatformStore
 
         phases.SqlWrite = phases.ElapsedMs();
         phases.Start();
-        WriteCoreSnapshotPayload(connection, snapshot);
+        WriteCoreSnapshotPayload(connection, transaction, snapshot);
         if (snapshot.JsonValue is StreamedCoreSnapshot) phases.Stream = phases.ElapsedMs();
     }
 

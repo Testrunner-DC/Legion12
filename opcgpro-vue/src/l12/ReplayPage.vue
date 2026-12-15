@@ -6,7 +6,7 @@ import L12SettingsModal from './site/L12SettingsModal.vue'
 import { closeSettingsAndRestore, openBugFeedbackFromSettings, rememberSettingsOpener } from './site/bugFeedbackEntry'
 import { loadDeckCatalog, type DeckCard } from './decks'
 import { adminApi, authState, PlatformRequestError, platformState } from './platform'
-import { adminReplayDetail, consumeImportedReplay, replayFocusCardAt, replayGameAt, type MatchDetail } from './replayModel'
+import { adminReplayDetail, consumeImportedReplay, parseReplayPayload, readReplayFile, rememberImportedReplay, replayFocusCardAt, replayGameAt, type MatchDetail } from './replayModel'
 import { isMobileDeviceExperience, landscapeTeleportTarget } from './mobileViewport'
 import { buildReplayIndex, createReplayIndexAccumulator, type ReplayIndexCategory } from './replayIndex'
 import { ReplayArchiveLoader } from './replayArchiveLoader'
@@ -22,6 +22,8 @@ const playing = ref(false)
 const playbackSpeed = ref<1 | 2 | 3>(1)
 const loading = ref(true)
 const error = ref('')
+const localFile = ref<HTMLInputElement | null>(null)
+const fileReplay = computed(() => route.name === 'json-replay')
 const catalogWarning = ref('')
 const archive = shallowRef<ReplayArchiveLoader | null>(null)
 const archiveVersion = ref(0)
@@ -135,8 +137,30 @@ onBeforeUnmount(() => {
   disposed = true; clearReadSession()
   window.removeEventListener('online', resumeAfterReadFailure)
 })
+async function chooseReplay(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (mobileReplayBlocked || !fileReplay.value || !file) return
+  clearReadSession()
+  const generation = readGeneration
+  loading.value = true
+  try {
+    const replay = parseReplayPayload(await readReplayFile(file), { playable: true })
+    if (!isCurrentRead(generation)) return
+    rememberImportedReplay(replay)
+    await loadReplay()
+  } catch (reason) {
+    if (!isCurrentRead(generation)) return
+    loading.value = false
+    error.value = reason instanceof Error ? reason.message : '回放导入失败'
+  }
+}
 async function loadReplay() {
   clearReadSession()
+  const local = fileReplay.value ? consumeImportedReplay() : null
+  if (fileReplay.value && !local) { error.value = '尚未选择本地回放文件'; return }
+  if (local) rememberImportedReplay(null)
   if (!replayReadAuthorized()) { error.value = '账号或权限已失效，请返回重新打开回放'; return }
   const generation = readGeneration
   const controller = new AbortController()
@@ -152,7 +176,7 @@ async function loadReplay() {
       cards.value = []
       catalogWarning.value = '卡牌资料暂不可用，回放仍可播放；部分主宰与阵营效果信息可能不完整。'
     }
-    if (route.name === 'json-replay') detail.value = consumeImportedReplay()
+    if (route.name === 'json-replay') detail.value = local
     else if (isAdminReplay.value) {
       const matchId = String(route.params.matchId ?? '')
       if (matchId) {
@@ -249,8 +273,14 @@ async function next() {
 function openIndex() {
   stop()
   if (indexOpen.value) return closeIndex()
+  const current = filteredIndexEvents.value.findIndex(item => item.step === selectedStep.value)
+  if (current >= 0) indexPage.value = Math.floor(current / indexPageSize)
   indexOpen.value = true
-  void nextTick(() => document.getElementById('replay-index')?.querySelector('button')?.focus())
+  void nextTick(() => {
+    const panel = document.getElementById('replay-index')
+    panel?.querySelector('button')?.focus()
+    panel?.querySelector('[aria-current="step"]')?.scrollIntoView({ block: 'nearest' })
+  })
 }
 function closeIndex() {
   indexOpen.value = false
@@ -348,7 +378,7 @@ function openReplayFeedback() { void openBugFeedbackFromSettings(() => { setting
 
     <Teleport v-if="!mobileReplayBlocked" :to="landscapeTeleportTarget()">
       <div class="replay-route-controls">
-        <span v-if="detail">{{ detail.match.player0 }} VS {{ detail.match.player1 }}</span>
+        <span v-if="detail">{{ fileReplay ? '本地 JSON' : isAdminReplay ? '后台回放' : '对局回放' }} · {{ detail.match.player0 }} VS {{ detail.match.player1 }}</span>
         <button type="button" @click="openReplaySettings">设置</button>
         <button @click="returnFromReplay">{{ returnLabel }}</button>
       </div>
@@ -363,10 +393,12 @@ function openReplayFeedback() { void openBugFeedbackFromSettings(() => { setting
       <div v-if="currentGame" class="replay-controls" aria-label="回放控制">
         <button :disabled="atFirst || replayPresentationBusy" @click="previous">上一步</button>
         <button class="play" @click="toggle">{{ playing ? '暂停' : '播放' }}</button>
-        <button v-for="speed in ([1, 2, 3] as const)" :key="speed" class="speed" :class="{ active: playbackSpeed === speed }" :aria-pressed="playbackSpeed === speed" @click="setPlaybackSpeed(speed)">{{ speed.toFixed(1) }}</button>
         <button :disabled="atLast || replayPresentationBusy || Boolean(replayIssue?.terminal)" @click="next">{{ replayBuffering ? '缓冲中' : '下一步' }}</button>
-        <button :aria-expanded="indexOpen" aria-controls="replay-index" @click="openIndex">回放定位</button>
+        <div class="replay-speeds" role="group" aria-label="播放倍速">
+          <button v-for="speed in ([1, 2, 3] as const)" :key="speed" class="speed" :aria-label="speed + ' 倍速'" :class="{ active: playbackSpeed === speed }" :aria-pressed="playbackSpeed === speed" @click="setPlaybackSpeed(speed)">{{ speed.toFixed(1) }}</button>
+        </div>
         <small>步骤 {{ selectedStep + 1 }} / {{ totalSteps }}<template v-if="archive"> · 分页</template></small>
+        <button :aria-expanded="indexOpen" aria-controls="replay-index" @click="openIndex">回放定位</button>
       </div>
 
       <section v-if="currentGame && indexOpen" id="replay-index" class="replay-index" aria-label="回放定位" @keydown.esc="closeIndex">
@@ -381,7 +413,7 @@ function openReplayFeedback() { void openBugFeedbackFromSettings(() => { setting
         </div>
         <div class="replay-index-events">
           <p v-if="!visibleIndexEvents.length">没有符合条件的事件</p>
-          <button v-for="item in visibleIndexEvents" :key="item.id" :disabled="loadingReplayPage || replayPresentationBusy" :data-step="item.step" @click="seekIndex(item.step)"><span>{{ item.label }}</span><small>{{ item.round ? `第${item.round}回合 · ` : '' }}步骤 {{ item.step + 1 }}</small></button>
+          <button v-for="item in visibleIndexEvents" :key="item.id" :disabled="loadingReplayPage || replayPresentationBusy" :data-step="item.step" :aria-current="item.step === selectedStep ? 'step' : undefined" @click="seekIndex(item.step)"><span>{{ item.label }}</span><small>{{ item.round ? `第${item.round}回合 · ` : '' }}步骤 {{ item.step + 1 }}</small></button>
         </div>
         <footer>
           <span>{{ filteredIndexEvents.length }}个事件</span>
@@ -399,8 +431,15 @@ function openReplayFeedback() { void openBugFeedbackFromSettings(() => { setting
       </div>
 
       <main v-if="loading || error" class="replay-loading">
-        <p>{{ loading ? '正在加载回放…' : error }}</p>
-        <button v-if="error && !detail" @click="loadReplay">重新读取</button><button v-if="error" @click="returnFromReplay">{{ returnLabel }}</button>
+        <strong v-if="fileReplay">本地 JSON 回放</strong>
+        <p role="status">{{ loading ? '正在加载回放…' : error }}</p>
+        <template v-if="fileReplay && !loading">
+          <small>选择十二军团导出的 .json 文件，仅在本机读取。</small>
+          <input ref="localFile" hidden type="file" accept="application/json,.json" @change="chooseReplay" />
+          <button class="choose-file" @click="localFile?.click()">{{ error === '尚未选择本地回放文件' ? '选择文件' : '重新选择' }}</button>
+        </template>
+        <button v-else-if="error && !loading && !detail" @click="loadReplay">重新读取</button>
+        <button v-if="error && !loading" @click="returnFromReplay">{{ returnLabel }}</button>
       </main>
     </Teleport>
 
@@ -438,4 +477,45 @@ function openReplayFeedback() { void openBugFeedbackFromSettings(() => { setting
 @media(max-width:760px){.replay-result{top:58px;bottom:auto;min-width:0}.replay-result>strong{display:none}.replay-route-controls span{display:none}.replay-controls{right:14px;justify-content:center}.replay-controls small{position:absolute;right:0;bottom:100%;padding:5px 7px;background:#080d11ed}}
 .replay-read-status{position:fixed;z-index:var(--l12-battle-fixed-controls-z,5100);bottom:76px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;max-width:calc(100vw - 32px);padding:10px 14px;background:#101a20ed;border:1px solid #6c6250;color:#f1eee6;font-size:14px;overflow-wrap:anywhere}
 .replay-read-status button{flex-shrink:0;padding:6px 10px;border:1px solid #b59d60;background:#182126;color:#f4dda0}
+.replay-controls,.replay-route-controls,.replay-index{background:linear-gradient(120deg,#1b3039fa,#0b161efc);border-color:#7caab344;box-shadow:0 6px 18px #0006}
+.replay-controls{gap:3px;padding:5px;font-variant-numeric:tabular-nums}
+.replay-controls button,.replay-route-controls button,.replay-index-events button{background:none;border-color:transparent}
+.replay-controls .play,.replay-loading .choose-file{background:linear-gradient(#f6df98,#c59b49);border-color:#dabb72;color:#241909}
+.replay-controls .play:hover:not(:disabled){color:#241909;filter:brightness(1.1)}
+.replay-speeds{display:flex;padding-inline:7px;margin-inline:3px;border-inline:1px solid #aac8cf40}
+.replay-controls .speed{color:#b1bec2}
+.replay-controls .speed::after{content:'×';font-size:.85em}
+.replay-controls .speed.active,.replay-controls button[aria-expanded=true]{color:#92e6e6;border-color:transparent;background:#275460}
+.replay-controls small,.replay-index-events button[aria-current=step] small{color:#aadcdc}
+.replay-index-events{gap:0}
+.replay-index-events button{border-bottom:1px solid #97bec62b}
+.replay-index-events button[aria-current=step]{background:#204550;box-shadow:inset 3px 0 #70d4d9}
+.replay-loading strong{color:#83dddd;font-size:14px;letter-spacing:.08em}
+.replay-loading p{margin:0;font-size:21px}
+.replay-loading small{color:#a5b6bb;font-weight:400}
+.replay-loading .choose-file{min-width:160px;min-height:44px;margin-top:10px}
+.replay-loading .choose-file:hover{color:#231b0d;filter:brightness(1.1)}
+/* Tablet replays have a free action rail. Keep controls off both hands. */
+:global(body:has(.replay-page .mobile-landscape-board) .replay-controls),
+:global(body:has(.replay-page .mobile-landscape-board) .replay-route-controls){
+  display:grid;left:auto;right:6px;width:132px;box-sizing:border-box;gap:4px;padding:5px;grid-template-columns:minmax(0,1fr)
+}
+:global(body:has(.replay-page .mobile-landscape-board) .replay-route-controls span){
+  white-space:normal;overflow-wrap:anywhere;font-size:12px;line-height:1.5
+}
+:global(body:has(.replay-page .mobile-landscape-board) .replay-route-controls button){
+  padding-inline:3px
+}
+:global(body:has(.replay-page .mobile-landscape-board) .replay-speeds){
+  justify-content:center;border:0;padding:0;margin:0
+}
+:global(body:has(.replay-page .mobile-landscape-board) .replay-controls .speed){
+  font-size:12px;padding-inline:4px
+}
+:global(body:has(.replay-page .mobile-landscape-board) .replay-controls small){
+  padding:5px 0;font-size:12px
+}
+:global(body:has(.replay-page .mobile-landscape-board) .replay-index){
+  left:auto;right:146px;bottom:14px;max-height:calc(100dvh - 28px)
+}
 </style>

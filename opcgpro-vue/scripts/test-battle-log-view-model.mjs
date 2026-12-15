@@ -22,6 +22,26 @@ const b = card('乙军团', 'b')
 const source = card('来源卡', 'source')
 const event = (sequence, type, text, cards = [a], playerIndex = 0, extra = {}) => ({ sequence, type, text, cards, playerIndex, ...extra })
 
+// A long history must keep cause details across intervening turns. Projecting
+// the same sequence numbers again may have different visibility or ownership.
+{
+  const head = event(1, 'play', '打出甲军团')
+  const middle = Array.from({ length: 400 }, (_, i) => event(i + 2, 'turn-start', '第2回合', [], 1))
+  const receipt = event(402, 'draw', '抽取2张牌', [], 0, { causeSequence: 1 })
+  const input = [head, ...middle, receipt]
+  const rows = projectLog(input, 0, [])
+  assert.equal(rows.length, 401)
+  assert.equal(rows[0].detail.at(-1).sequence, 402)
+  assert.equal(rows[0].actor, '我方')
+  assert.equal(rows.at(-1).kind, 'turn')
+  const other = projectLog([{ ...head, cards: [b] }, ...middle, { ...receipt, causeSequence: 402 }], 1, [])
+  assert.equal(other[0].actor, '对方')
+  assert.equal(other[0].detail, undefined)
+  assert.equal(other.at(-1).sequence, 402)
+  assert(!JSON.stringify(other).includes('甲军团'))
+  assert.deepEqual(projectLog([...input].reverse(), 0, []), rows)
+}
+
 {
   const rule = '登场时，可以抽取2张牌并获得1枚符文。'
   for (const [you, neutral] of [[0, false], [1, false], [0, true]]) {

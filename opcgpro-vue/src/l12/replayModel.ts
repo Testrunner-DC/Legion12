@@ -11,6 +11,7 @@ export interface ReplayCardDefinition {
 }
 
 export interface MatchSummary {
+  modeId?: string | null
   matchId: string
   roomCode: string
   player0: string
@@ -62,7 +63,7 @@ let importedReplay: MatchDetail | null = null
 export const replayFormatVersion = 1
 export const replayCompatibilityVersion = 1
 
-export function rememberImportedReplay(detail: MatchDetail) { importedReplay = detail }
+export function rememberImportedReplay(detail: MatchDetail | null) { importedReplay = detail }
 export function consumeImportedReplay() { return importedReplay }
 
 function withoutPrivateReplayDeckNames(detail: MatchDetail): MatchDetail {
@@ -99,7 +100,7 @@ function withoutPrivateReplayDeckNames(detail: MatchDetail): MatchDetail {
   }
 }
 
-export function parseReplayPayload(raw: unknown): MatchDetail {
+export function parseReplayPayload(raw: unknown, options?: { playable: boolean }): MatchDetail {
   const envelope = raw as any
   if (envelope?.format !== 'legion12-replay') {
     if (envelope?.match?.matchId && Array.isArray(envelope.commands)) throw new Error('版本已更新')
@@ -113,7 +114,48 @@ export function parseReplayPayload(raw: unknown): MatchDetail {
     throw new Error('文件不是有效的十二军团回放')
   if (candidate.commands.some((command: any) => !command || typeof command.state !== 'object'))
     throw new Error('回放缺少可播放的对局状态')
-  return withoutPrivateReplayDeckNames(candidate as MatchDetail)
+  const detail = withoutPrivateReplayDeckNames(candidate as MatchDetail)
+  if (options?.playable) validatePlayableReplay(detail)
+  return detail
+}
+
+// Keep the search local to this tab and consume it on return from the player.
+let recordsReturn: { owner: string; id: string; previous: string; keyword: string; mode: string } | undefined
+export function saveRecordsReturn(owner: string, id: string, previous: string, keyword: string, mode: string) {
+  recordsReturn = { owner, id, previous, keyword, mode }
+}
+export function takeRecordsReturn(owner?: string) {
+  const saved = recordsReturn
+  recordsReturn = undefined
+  return owner && owner === saved?.owner ? saved : undefined
+}
+
+// File playback needs a playable board. The legacy projection itself accepts partial snapshots.
+export async function readReplayFile(file: File) {
+  let raw: unknown
+  try { raw = JSON.parse(await file.text()) }
+  catch { throw new Error('无法读取 JSON，请检查文件是否完整') }
+  return raw
+}
+
+function validatePlayableReplay(detail: MatchDetail) {
+  if (typeof detail.match.matchId !== 'string' || !detail.match.matchId.trim())
+    throw new Error('回放缺少对局编号')
+  if (!detail.commands.length) throw new Error('这场对局没有可播放的状态快照')
+  for (const command of detail.commands) {
+    const state = command.state as Record<string, unknown> | null
+    const seats = state?.Players ?? state?.players
+    if (!Array.isArray(seats) || seats.length !== 2 || seats.some(seat => !seat || typeof seat !== 'object' || Array.isArray(seat)))
+      throw new Error('回放缺少完整的双方对局状态')
+    if (!Array.isArray(state?.Events ?? state?.events ?? []))
+      throw new Error('回放事件格式不正确')
+    for (const seat of seats) {
+      for (const key of ['Hand', 'Morale', 'MoraleDeck', 'Graveyard', 'Field', 'Resolving', 'ExtraRelics']) {
+        const value = seat[key] ?? seat[key[0].toLowerCase() + key.slice(1)]
+        if (value != null && !Array.isArray(value)) throw new Error('回放区域格式不正确')
+      }
+    }
+  }
 }
 
 export function exportReplayPayload(detail: MatchDetail) {

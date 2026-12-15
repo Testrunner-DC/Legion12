@@ -526,6 +526,9 @@ public sealed partial class L12PlatformStore
     }
 
     private readonly object _gate = new();
+    // Only one async login committer needs a worker while waiting for _gate.
+    // This permit never replaces the shared lock or spans password work.
+    private readonly SemaphoreSlim _loginCommit = new(1, 1);
     private readonly string _path;
     private readonly IReadOnlyList<L12PresetDeckDefinition> _officialDecks;
     private readonly IReadOnlyDictionary<string, L12CardDefinition> _officialCards;
@@ -690,8 +693,23 @@ public sealed partial class L12PlatformStore
                 using (PasswordWorkBudget.Acquire()) verified = VerifySnapshot();
             }
         }
-        // Release CPU admission before waiting for persistence. Re-read every credential field
-        // and the two authoritative throttle buckets; concurrent reset/lockout wins.
+        // Release CPU admission before waiting for persistence. A disconnect
+        // after verification must not drop a failure or bypass either throttle.
+        if (asynchronous) await _loginCommit.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            return CommitLogin(normalizedUsername, context, throttleKeys, snapshot, verified);
+        }
+        finally
+        {
+            if (asynchronous) _loginCommit.Release();
+        }
+    }
+
+    private L12AuthenticationResult CommitLogin(string normalizedUsername, L12LoginAttemptContext context,
+        string[] throttleKeys, PasswordSnapshot? snapshot, bool verified)
+    {
+        // Re-read every credential field and both throttle buckets under _gate.
         lock (_gate)
         {
             var now = DateTimeOffset.UtcNow;

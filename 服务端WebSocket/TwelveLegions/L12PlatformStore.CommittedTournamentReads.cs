@@ -10,13 +10,14 @@ internal sealed record L12TournamentRoomAccess(
     string RoomCode,
     bool CanPlay,
     bool CanSpectate,
-    bool CanRefereeView);
+    bool CanRefereeView,
+    bool CanDirect);
 
 public sealed partial class L12PlatformStore
 {
     internal Action<string>? TournamentDeckPayloadReadObserver { get; set; }
 
-    private sealed record CommittedTournamentAccount(bool Active, bool CanGloballyAccess);
+    private sealed record CommittedTournamentAccount(bool Active, bool CanGloballyAccess, bool Admin);
 
     private sealed record CommittedTournamentLookup(
         int SourceOrder,
@@ -57,7 +58,14 @@ public sealed partial class L12PlatformStore
         DateTimeOffset? Deadline,
         bool Paused,
         string? PauseReason,
-        string? Failure);
+        string? Failure)
+    {
+        public string Organizer { get; init; } = string.Empty;
+        public string Name { get; init; } = string.Empty;
+        public int Round { get; init; }
+        public int Table { get; init; }
+        public bool Completed { get; init; }
+    }
 
     private sealed record CommittedRunningTournamentMatch(
         CommittedTournamentAssignment Assignment,
@@ -120,12 +128,13 @@ public sealed partial class L12PlatformStore
             {
                 if (priorAccounts!.TryGetValue(account.Id, out var old)
                     && old.Active == (!account.Disabled && !account.Deleted)
+                    && old.Admin == (account.Role == "admin")
                     && old.CanGloballyAccess == GlobalAccess(account)) continue;
                 sameAccess = false;
                 break;
             }
         var accounts = sameAccess ? priorAccounts! : accountRows.Values.ToFrozenDictionary(account => account.Id,
-            account => new CommittedTournamentAccount(!account.Disabled && !account.Deleted, GlobalAccess(account)),
+            account => new CommittedTournamentAccount(!account.Disabled && !account.Deleted, GlobalAccess(account), account.Role == "admin"),
             StringComparer.Ordinal);
 
         var byId = new Dictionary<string, CommittedTournamentLookup>(StringComparer.Ordinal);
@@ -169,7 +178,11 @@ public sealed partial class L12PlatformStore
                 // Keep the same winner for duplicate ids/codes instead of overwriting with the last.
                 var firstMatchById = matchIds.Add(match.Id);
                 var assignment = PrepareCommittedTournamentAssignment(data, accountRows, tournament,
-                    match, tournamentPolicy, playerCache, previousPayloads, payloads, payloadReadObserver);
+                    match, tournamentPolicy, playerCache, previousPayloads, payloads, payloadReadObserver) with
+                {
+                    Organizer = tournament.OrganizerAccountId, Name = tournament.Name,
+                    Round = round.Number, Table = match.Table, Completed = match.Status == "completed",
+                };
                 if (!string.IsNullOrWhiteSpace(assignment.RoomCode))
                     byRoom.TryAdd(assignment.RoomCode, assignment);
                 if (!firstMatchById || tournament.Status != "running" || round.Status != "running"
@@ -313,6 +326,35 @@ public sealed partial class L12PlatformStore
         return (payload, hasRequiredZones);
     }
 
+    // A result can be committed before the last animation frame. Never admit a new
+    // observer on this path. Only the already-bound director may finish that game.
+    internal bool CanFinishDirectorGame(string? viewer, string tournament, string match, string room)
+    {
+        var reads = ReadCommittedTournamentReads();
+        return viewer is not null && reads.Accounts.TryGetValue(viewer, out var account) && account.Active
+            && reads.AssignmentsByRoom.TryGetValue(room, out var entry) && entry.Completed
+            && entry.TournamentId == tournament && entry.MatchId == match
+            && entry.PlayerA is not null && entry.PlayerB is not null
+            && viewer != entry.PlayerA.AccountId && viewer != entry.PlayerB.AccountId
+            && (account.Admin || viewer == entry.Organizer);
+    }
+
+    internal object? DirectorTable(string room)
+    {
+        var reads = Volatile.Read(ref _committedSessionActivity);
+        if (reads.Available && reads.CommittedTournaments is { Available: true } tournaments
+            && tournaments.AssignmentsByRoom.TryGetValue(room, out var entry))
+            return new { name = entry.Name, round = entry.Round, table = entry.Table };
+        return null;
+    }
+
+    internal bool CanDirectPublicGame(string? viewer)
+    {
+        var reads = Volatile.Read(ref _committedSessionActivity);
+        return viewer is not null && reads.Available && reads.CommittedTournaments is { Available: true } tournaments
+            && tournaments.Accounts.TryGetValue(viewer, out var account) && account.Active && account.Admin;
+    }
+
     private CommittedTournamentReads ReadCommittedTournamentReads()
     {
         var committed = Volatile.Read(ref _committedSessionActivity);
@@ -356,7 +398,8 @@ public sealed partial class L12PlatformStore
             throw new L12TournamentVersionConflictException(match.Assignment.Failure);
         return (match, new L12TournamentRoomAccess(match.Assignment.TournamentId,
             match.Assignment.TournamentCode, match.Assignment.MatchId, match.Assignment.RoomCode,
-            canPlay, canSpectate, canRefereeView));
+            canPlay, canSpectate, canRefereeView,
+            canSpectate && !canPlay && (account.Admin || match.Assignment.Organizer == accountId)));
     }
 
     private L12TournamentRoomAssignment ReadCommittedTournamentRoomAssignment(string accountId,
