@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -2168,10 +2169,15 @@ public sealed partial class L12PlatformStore
     private static string HashToken(string token)
         => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token))).ToLowerInvariant();
 
+    // Only the result of the static masking policy depends solely on the
+    // immutable name. Weak keys never keep a retired name or account alive.
+    // The exception for the administrator must be reevaluated on every call.
+    private static readonly ConditionalWeakTable<string, string> MaskedAccountNames = new();
+
     private static string PublicUsername(AccountRow row)
         => string.Equals(row.Username, "Admin", StringComparison.Ordinal) && row.Role == "admin"
             ? row.Username
-            : L12UsernamePolicy.PublicName(row.Username);
+            : MaskedAccountNames.GetValue(row.Username, static name => L12UsernamePolicy.PublicName(name));
 
     private static string NormalizeFontSize(string? value)
         => value is "large" or "extra-large" ? value : "standard";

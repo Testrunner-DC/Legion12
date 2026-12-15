@@ -104,10 +104,21 @@ public sealed partial class L12PlatformStore
             }).ToFrozenDictionary(pair => pair.Key, pair => pair.Value,
                 StringComparer.OrdinalIgnoreCase);
 
-        var accounts = data.Accounts.ToFrozenDictionary(row => row.Id,
+        var prior = Volatile.Read(ref _committedSessionActivity);
+        var previous = prior.RankedIdentity;
+        var sameAccounts = previous is { Available: true } && SameUniqueAccountOrder(data, prior);
+        if (sameAccounts)
+            foreach (var row in data.Accounts)
+            {
+                if (previous!.Accounts.TryGetValue(row.Id, out var old)
+                    && old.Active == (!row.Disabled && !row.Deleted)
+                    && old.Username == PublicUsername(row)) continue;
+                sameAccounts = false;
+                break;
+            }
+        var accounts = sameAccounts ? previous!.Accounts : data.Accounts.ToFrozenDictionary(row => row.Id,
             row => new CommittedRankedAccount(PublicUsername(row), !row.Disabled && !row.Deleted),
             StringComparer.Ordinal);
-        var previous = Volatile.Read(ref _committedSessionActivity).RankedIdentity;
         // Never trust a row count or the identity of a mutable profile. SourceOrder
         // also prevents duplicate account IDs from passing as an unchanged list.
         var reuseProfiles = previous is { Available: true }
@@ -128,16 +139,18 @@ public sealed partial class L12PlatformStore
         // fact here; this index bounds query fan-out by master, not authoritative history retention.
         var reuseFacts = previous is { Available: true, MasterTitleIndex: not null }
             && SameCommittedMasterTitleFacts(data, previous.MasterTitleFacts);
-        // Only immutable inputs are reused. Accounts, eligibility, season,
-        // exclusions and the enclosing committed generation are always rebuilt.
+        // Only accounts, eligibility and facts with independently proven values
+        // can be shared. Season, exclusions and the generation are always rebuilt.
         var facts = reuseFacts ? previous!.MasterTitleFacts
             : data.RankedMasterRecords.SelectMany(row => row.TitleFacts ?? [])
                 .Select(fact => fact with { }).ToImmutableArray();
         var factIndex = reuseFacts ? previous!.MasterTitleIndex! : IndexRankedMasterTitleFacts(facts);
         var excluded = ProjectRankedMasterTitleExclusions(data, facts);
-        var inactive = data.Accounts.Where(row => row.Disabled || row.Deleted).Select(row => row.Id)
+        var inactive = sameAccounts ? previous!.KnownInactiveAccountIds
+            : data.Accounts.Where(row => row.Disabled || row.Deleted).Select(row => row.Id)
             .ToFrozenSet(StringComparer.OrdinalIgnoreCase);
-        var eligible = data.Accounts.Where(row => !row.Disabled && !row.Deleted).Select(row => row.Id)
+        var eligible = sameAccounts ? previous!.ChampionEligibleAccountIds
+            : data.Accounts.Where(row => !row.Disabled && !row.Deleted).Select(row => row.Id)
             .ToFrozenSet(StringComparer.Ordinal);
 
         var prepared = new CommittedRankedIdentity(true,

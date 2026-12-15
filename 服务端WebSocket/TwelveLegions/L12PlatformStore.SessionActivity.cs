@@ -29,6 +29,19 @@ public sealed partial class L12PlatformStore
     private CommittedSessionActivity _committedSessionActivity = UnavailableSessionActivity;
     private readonly List<string> _pendingSessionRevocations = [];
 
+    // A set membership check alone misses a replaced row with a duplicate id.
+    // The committed presence projection already has the full order and unique ids.
+    // This only proves the keys. Each consumer must check its own values.
+    private static bool SameUniqueAccountOrder(DataFile data, CommittedSessionActivity prior)
+    {
+        if (!prior.Available || prior.PresenceReads is not { } presence
+            || presence.AccountOrder.Length != data.Accounts.Count
+            || presence.Usernames.Count != data.Accounts.Count) return false;
+        for (int i = 0; i < data.Accounts.Count; i++)
+            if (presence.AccountOrder[i] != data.Accounts[i].Id) return false;
+        return true;
+    }
+
     private CommittedSessionActivity PrepareCommittedSessionActivity(DataFile data, byte[] rollbackSnapshot)
     {
         StorageFailureInjector?.Invoke("before-session-index-build");
@@ -37,10 +50,10 @@ public sealed partial class L12PlatformStore
             .Select(row => row.Id).ToHashSet(StringComparer.Ordinal);
         // Preserve the authority's original FirstOrDefault account/token ordering.
         // Views contain only immutable public account metadata, never credentials.
-        var firstAccounts = new Dictionary<string, AccountRow>(StringComparer.Ordinal);
+        var firstAccounts = new Dictionary<string, AccountRow>(data.Accounts.Count, StringComparer.Ordinal);
         foreach (var account in data.Accounts) firstAccounts.TryAdd(account.Id, account);
         var authentication = new Dictionary<string, CommittedAuthentication>(StringComparer.Ordinal);
-        var accountViews = new Dictionary<string, L12AccountView>(StringComparer.Ordinal);
+        var accountViews = new Dictionary<string, L12AccountView>(accounts.Count, StringComparer.Ordinal);
         foreach (var account in firstAccounts.Values)
             if (!account.Disabled && !account.Deleted) accountViews.Add(account.Id, ToView(account));
         var tokenAuthorities = new HashSet<string>(StringComparer.Ordinal);

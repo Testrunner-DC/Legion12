@@ -104,12 +104,28 @@ public sealed partial class L12PlatformStore
         // Preparation is a projection of the supplied commit candidate only. In particular, it
         // never reaches _data through the legacy deck or operations helpers.
         var basePolicy = FreezeOperationsPolicy(ToPolicySnapshot(data.OperationsConfig));
-        var accountRows = new Dictionary<string, AccountRow>(StringComparer.Ordinal);
+        var accountRows = new Dictionary<string, AccountRow>(data.Accounts.Count, StringComparer.Ordinal);
         foreach (var account in data.Accounts) accountRows.TryAdd(account.Id, account);
-        var accounts = accountRows.Values.ToDictionary(account => account.Id,
-            account => new CommittedTournamentAccount(!account.Disabled && !account.Deleted,
-                L12Authorization.HasPermission(account.Role, L12Permission.TournamentsManage)
-                || L12Authorization.HasPermission(account.Role, L12Permission.TournamentRulingsWrite)),
+        static bool GlobalAccess(AccountRow account)
+            => L12Authorization.HasPermission(account.Role, L12Permission.TournamentsManage)
+                || L12Authorization.HasPermission(account.Role, L12Permission.TournamentRulingsWrite);
+        var previous = Volatile.Read(ref _committedSessionActivity);
+        var priorAccounts = previous.Available && previous.CommittedTournaments?.Available == true
+            ? previous.CommittedTournaments.Accounts : null;
+        // Always evaluate the current role. The dictionary above preserves the
+        // first imported account even when the source contains duplicate ids.
+        var sameAccess = priorAccounts?.Count == accountRows.Count;
+        if (sameAccess)
+            foreach (var account in accountRows.Values)
+            {
+                if (priorAccounts!.TryGetValue(account.Id, out var old)
+                    && old.Active == (!account.Disabled && !account.Deleted)
+                    && old.CanGloballyAccess == GlobalAccess(account)) continue;
+                sameAccess = false;
+                break;
+            }
+        var accounts = sameAccess ? priorAccounts! : accountRows.Values.ToFrozenDictionary(account => account.Id,
+            account => new CommittedTournamentAccount(!account.Disabled && !account.Deleted, GlobalAccess(account)),
             StringComparer.Ordinal);
 
         var byId = new Dictionary<string, CommittedTournamentLookup>(StringComparer.Ordinal);
@@ -119,7 +135,6 @@ public sealed partial class L12PlatformStore
         var playerCache = new Dictionary<(TournamentRow Tournament, string AccountId, string? ExpectedDeckHash),
             CommittedTournamentPlayerPreparation>();
         var payloadReadObserver = TournamentDeckPayloadReadObserver;
-        var previous = Volatile.Read(ref _committedSessionActivity);
         var previousPayloads = previous.Available && previous.CommittedTournaments?.Available == true
             ? previous.CommittedTournaments.ValidatedPayloads
             : FrozenDictionary<string, CommittedTournamentPayload>.Empty;
@@ -172,7 +187,7 @@ public sealed partial class L12PlatformStore
         }
 
         var prepared = new CommittedTournamentReads(true,
-            accounts.ToFrozenDictionary(StringComparer.Ordinal),
+            accounts,
             byId.ToFrozenDictionary(StringComparer.Ordinal),
             byCode.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase),
             running.ToFrozenDictionary(), byRoom.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase))

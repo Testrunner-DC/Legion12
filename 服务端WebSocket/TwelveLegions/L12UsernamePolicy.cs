@@ -31,7 +31,7 @@ internal static class L12UsernamePolicy
         if (length is < MinimumTextElements or > MaximumTextElements)
             return $"用户名长度需为 {MinimumTextElements}–{MaximumTextElements} 个可见字符";
         if (username.Any(char.IsControl)) return "用户名包含不允许使用的字符";
-        if (FindMaskedTextElements(username).Count > 0) return "用户名包含不允许使用的词语";
+        if (FindMaskedTextElements(TextElements(username)).Count > 0) return "用户名包含不允许使用的词语";
         return null;
     }
 
@@ -40,14 +40,13 @@ internal static class L12UsernamePolicy
     public static string PublicName(string username)
     {
         var elements = TextElements(username);
-        var masked = FindMaskedTextElements(username);
+        var masked = FindMaskedTextElements(elements);
         if (masked.Count == 0) return username;
         return string.Concat(elements.Select((value, index) => masked.Contains(index) ? "*" : value));
     }
 
-    private static HashSet<int> FindMaskedTextElements(string username)
+    private static HashSet<int> FindMaskedTextElements(IReadOnlyList<string> elements)
     {
-        var elements = TextElements(username);
         var normalized = new StringBuilder();
         var sourceIndexes = new List<int>();
         for (var elementIndex = 0; elementIndex < elements.Count; elementIndex++)

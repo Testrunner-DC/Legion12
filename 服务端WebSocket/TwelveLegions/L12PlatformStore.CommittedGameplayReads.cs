@@ -73,7 +73,8 @@ public sealed partial class L12PlatformStore
         }
         var factions = data.RankedConfig.Factions.ToDictionary(row => row.Id, row => row.Name,
             StringComparer.Ordinal);
-        var previous = Volatile.Read(ref _committedSessionActivity).GameplayReads;
+        var prior = Volatile.Read(ref _committedSessionActivity);
+        var previous = prior.GameplayReads;
         var oldSettlements = previous?.Available == true ? previous.Settlements
             : FrozenDictionary<(string, string), L12RankedSettlementView>.Empty;
         Dictionary<(string, string), L12RankedSettlementView>? changedSettlements = null;
@@ -103,9 +104,20 @@ public sealed partial class L12PlatformStore
                 changedSettlements.Remove(key);
             settlements = changedSettlements.ToFrozenDictionary();
         }
-        var modes = data.Accounts.Where(row => !row.Disabled && !row.Deleted)
-            .ToFrozenDictionary(row => row.Id, row => L12GameEngine.IsValidResponseMode(row.ResponseMode)
-                ? row.ResponseMode : L12GameEngine.DefaultResponseMode, StringComparer.Ordinal);
+        static string Mode(AccountRow row) => L12GameEngine.IsValidResponseMode(row.ResponseMode)
+            ? row.ResponseMode : L12GameEngine.DefaultResponseMode;
+        var sameModes = previous is { Available: true } && SameUniqueAccountOrder(data, prior);
+        if (sameModes)
+            foreach (var row in data.Accounts)
+            {
+                var found = previous!.ResponseModes.TryGetValue(row.Id, out var oldMode);
+                if (found == (!row.Disabled && !row.Deleted) && (!found || oldMode == Mode(row))) continue;
+                sameModes = false;
+                break;
+            }
+        var modes = sameModes ? previous!.ResponseModes
+            : data.Accounts.Where(row => !row.Disabled && !row.Deleted)
+                .ToFrozenDictionary(row => row.Id, Mode, StringComparer.Ordinal);
         var prepared = new CommittedGameplayReads(true, policy, seasonName, modes,
             draws.ToFrozenDictionary(StringComparer.Ordinal),
             openDrawRequestMatchIds.ToFrozenSet(StringComparer.Ordinal), settlements);
