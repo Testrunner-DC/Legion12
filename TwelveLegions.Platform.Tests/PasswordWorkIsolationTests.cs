@@ -329,12 +329,29 @@ public sealed class PasswordWorkIsolationTests
         Assert.False(new L12PlatformStore(f.Path).Login(Fixture.Username, "replacement-123").Success);
     }
 
+    [Fact]
+    public void SharedSingleWorkerRejectsTheOtherStoreBeforeAnyReset()
+    {
+        using var f = new Fixture();
+        f.Store.PasswordWorkBudget = new(1, 0, TimeSpan.Zero);
+        var writer = new L12PlatformStore(f.Path) { PasswordWorkBudget = f.Store.PasswordWorkBudget };
+        var version = writer.Version;
+        using (f.Store.PasswordWorkBudget.Acquire())
+            Assert.Throws<L12AuthenticationBusyException>(() =>
+                writer.ChangePassword(f.Owner.Id, Fixture.Password, "reset-winner-123"));
+        Assert.Equal(version, writer.Version);
+        Assert.True(new L12PlatformStore(f.Path).Login(Fixture.Username, Fixture.Password).Success);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task ConcurrentStoreResetWinsAndConflictIsNotSilentlyRetried(bool changePassword)
     {
         using var f = new Fixture();
+        // The barrier holds the first lease until the competing reset completes.
+        // Give both stores the same two slots even on a one-worker test host.
+        f.Store.PasswordWorkBudget = new(2, 0, TimeSpan.Zero);
         using var barrier = new Barrier();
         if (changePassword) f.Store.BeforePasswordChangeVerificationForTesting = barrier.Block;
         else f.Store.BeforeLoginPasswordVerificationForTesting = barrier.Block;
@@ -349,7 +366,7 @@ public sealed class PasswordWorkIsolationTests
         try
         {
             barrier.Wait();
-            var writer = new L12PlatformStore(f.Path);
+            var writer = new L12PlatformStore(f.Path) { PasswordWorkBudget = f.Store.PasswordWorkBudget };
             Assert.True(writer.ChangePassword(f.Owner.Id, Fixture.Password, "reset-winner-123").Success);
         }
         finally { barrier.Release(); }
