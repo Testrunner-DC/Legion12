@@ -50,13 +50,13 @@ const materialEntries: Array<{ id: Exclude<MainTab, 'home' | 'faq'>; label: stri
   { id: 'core', label: '核心规则', eyebrow: 'RULEBOOK', description: '按章节查阅当前规则手册。' },
   { id: 'quick-start', label: '快速入门', eyebrow: 'QUICK START', description: '从准备、回合和进攻开始。' },
   { id: 'terms', label: '术语', eyebrow: 'GLOSSARY', description: '查找十二军团的规则用语。' },
-  { id: 'construction', label: '构筑与限制', eyebrow: 'DECK RULES', description: '查看构筑规则与当前卡牌限制。' },
-  { id: 'tournament', label: '赛事规则', eyebrow: 'TOURNAMENT', description: '查阅赛制、裁判与申诉规则。' },
-  { id: 'versions', label: '版本记录', eyebrow: 'VERSIONS', description: '核对规则版本、记录和生效日期。' },
+  { id: 'construction', label: '构筑与限制', eyebrow: 'DECK RULES', description: '查看组牌要求与卡牌限制。' },
+  { id: 'tournament', label: '赛事规则', eyebrow: 'TOURNAMENT', description: '查看赛制和申诉规则。' },
+  { id: 'versions', label: '版本记录', eyebrow: 'VERSIONS', description: '核对版本与生效日期。' },
 ]
 const qaEntries: Array<{ id: 'faq'; mode: FaqMode; label: string; eyebrow: string; description: string }> = [
-  { id: 'faq', mode: 'general', label: '常见问题', eyebrow: 'COMMON QUESTIONS', description: '按规则主题、从属分类和关键词查找通用裁定。' },
-  { id: 'faq', mode: 'card', label: '单卡问答', eyebrow: 'CARD Q&A', description: '按产品系列浏览，或输入官方卡号与卡名查找。' },
+  { id: 'faq', mode: 'general', label: '常见问题', eyebrow: 'COMMON QUESTIONS', description: '按主题检索通用裁定。' },
+  { id: 'faq', mode: 'card', label: '单卡问答', eyebrow: 'CARD Q&A', description: '按卡名、卡号或产品查找。' },
 ]
 const tabLabels: Record<MainTab, string> = {
   home: '规则资料', core: '核心规则', 'quick-start': '快速入门', terms: '术语', faq: '裁定问答',
@@ -349,13 +349,12 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="rules-page ui-state-scope">
-    <header class="rules-head"><div><small>RULES CENTER</small><h1>规则中心</h1><p>先选择资料类型，再按分类、产品或关键词定位当前生效的规则。</p></div></header>
+    <header class="rules-head" :class="{ 'rules-home-lead': tab === 'home' }"><div><small>RULES CENTER</small><h1>规则中心</h1><p v-if="tab !== 'home'">按分类、产品或关键词查找规则。</p></div></header>
     <aside v-if="ruleNotice" class="admin-rule-notice"><b>规则公告</b><span>{{ ruleNotice }}</span></aside>
     <aside v-if="contentError || (tab === 'construction' && policyError)" class="load-error"><span>{{ contentError || policyError }}</span><button :disabled="loading" @click="loadDynamicContent">{{ loading ? '重试中…' : '重试' }}</button></aside>
     <nav v-if="tab !== 'home'" class="rules-breadcrumb" aria-label="规则资料位置"><button @click="switchTab('home')">规则资料首页</button><span aria-hidden="true">/</span><b>{{ tabLabels[tab] }}</b></nav>
 
     <template v-if="tab === 'home'">
-      <section class="rules-home-lead"><small>CHOOSE A GUIDE</small><h2>你想查找什么？</h2><p>规则资料、裁定问答和当前运营限制都在这里。进入资料后仍可随时返回本页。</p></section>
       <section class="rules-home-section" aria-labelledby="rules-material-heading">
         <header><div><small>01</small><h2 id="rules-material-heading">规则资料</h2></div><p>学习玩法、核对术语与查看当前规则版本。</p></header>
         <div class="material-grid"><button v-for="item in materialEntries" :key="item.id" @click="switchTab(item.id)"><small>{{ item.eyebrow }}</small><b>{{ item.label }}</b><span>{{ item.description }}</span><i aria-hidden="true">→</i></button></div>
@@ -423,4 +422,56 @@ onBeforeUnmount(() => {
 @media(max-width:700px){.rule-layout,.rule-tools,.faq-search-row,.policy-grid{grid-template-columns:1fr}.rule-layout>aside{position:static;max-height:none;overflow:visible}.rule-layout aside nav{display:flex;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}.rule-layout aside nav button{min-width:min(250px,78vw)}.faq-category-grid,.product-grid{grid-template-columns:repeat(2,1fr)}.policy-restrictions{grid-column:auto}.version-list article{flex-direction:column}.version-list aside{min-width:0}.policy-restrictions li{grid-template-columns:1fr}.rule-tools,.faq-search-row{grid-template-columns:minmax(0,1fr) auto}.rule-desktop-filter,.desktop-popular-keywords{display:none}.rule-tools input,.faq-search-row input{min-width:0}.faq-search-panel{overflow-x:clip}}
 @media(max-width:700px){.rule-layout{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:520px){.rules-page{padding:0 12px 48px}.rules-head{padding:20px 0 12px}.rules-head small,.section-lead>small,.rules-home-lead>small{font-size:11px}.rules-head h1{margin:4px 0;font-size:26px}.rules-head p,.section-lead p,.rules-home-lead p{font-size:12px}.rules-home-lead,.section-lead{padding:17px}.rules-home-lead h2,.section-lead h2{font-size:20px}.rules-home-section>header{align-items:flex-start;flex-direction:column;gap:5px}.material-grid,.qa-entry-grid{grid-template-columns:1fr}.material-grid button,.qa-entry-grid button{min-height:126px;padding:16px 44px 16px 16px}.faq-mode-tabs{margin-bottom:12px}.faq-mode-tabs button{padding:11px 10px;font-size:12px}.rule-tools{gap:7px;margin:10px 0}.rule-tools input,.rule-tools select,.faq-search-row input,.faq-search-row select,.section-lead input{padding:10px;font-size:12px}.rule-layout>aside,.rule-layout article,.entry-grid article{padding:15px}.rule-layout aside span,.rule-layout aside p,.rule-layout article header span,.rule-layout article header b,.rule-layout article p{font-size:12px}.faq-search-panel{padding:16px}.faq-search-panel h2{font-size:18px}.faq-category-section>header,.faq-product-section>header{align-items:flex-start;flex-direction:column}.faq-category-grid,.product-grid{grid-template-columns:1fr}.faq-category-grid button{min-height:64px;padding:12px}.subcategory-select{grid-template-columns:1fr}.active-filters{grid-template-columns:1fr}.active-filters button{justify-self:start}.faq-result-bar{align-items:flex-start;flex-direction:column}.faq-title b,.faq-title small,.faq-number,.faq-answer p{font-size:12px}.faq-question{grid-template-columns:40px minmax(0,1fr) 28px;padding:14px 10px;gap:8px}.faq-answer{grid-template-columns:40px minmax(0,1fr);padding:15px 10px;gap:8px}}
+
+/* Reuse the page heading on the directory. Reading views keep their own navigation. */
+.rules-page .rules-head.rules-home-lead { padding: 30px 0 0; border: 0; background: none; margin: 0 }
+.rules-page .rules-home-section { margin-top: 26px }
+.rules-home-section > header > div small { width: auto; height: auto; border: 0; font-size: 14px; font-variant-numeric: tabular-nums }
+.rules-page .rules-home-section > header { align-items: baseline; margin-bottom: 12px }
+.rules-home-section :is(.material-grid,.qa-entry-grid) { gap: 0 22px }
+.rules-home-section :is(.material-grid,.qa-entry-grid) button {
+  min-width: 0;
+  min-height: 116px;
+  gap: 6px;
+  padding: 16px 30px 16px 10px;
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid #35515b;
+  background: linear-gradient(172deg,#18303994,transparent 80%);
+  box-shadow: none;
+  text-align: left;
+}
+.rules-home-section .qa-entry-grid button { border-color: #7c6944; background: linear-gradient(172deg,#41331c69,transparent 84%) }
+.rules-home-section .qa-entry-grid button small { color: #e3c281 }
+.rules-home-section button b,.rules-home-section button span { margin: 0 }
+.rules-home-section button span { line-height: 1.55; color: #b6c4ca }
+.rules-home-section button i { right: 8px; top: 14px; bottom: auto; line-height: 1 }
+.rules-home-section button:focus-visible { outline: 2px solid #efce8a; outline-offset: -2px }
+@media (hover:hover) {
+  .rules-home-section :is(.material-grid,.qa-entry-grid) button:hover { background-color: #183139; border-color: #6dd2d0 }
+  .rules-home-section button:hover i { transform: translateX(3px) }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .rules-home-section button i,.rules-home-section button { transition: transform .16s ease-out, background-color .16s ease-out, border-color .16s ease-out }
+}
+@media (max-width: 700px) {
+  .rules-page .rules-head.rules-home-lead { padding-top: 16px }
+  .rules-page .rules-home-section { margin-top: 18px }
+  .rules-page .rules-home-section > header { margin-bottom: 8px }
+  .rules-home-section > header p,.rules-home-section button small { display: none }
+  .rules-home-section :is(.material-grid,.qa-entry-grid) { grid-template-columns: 1fr }
+  .rules-home-section :is(.material-grid,.qa-entry-grid) button {
+    display: grid;
+    grid-template-columns: 5.5em minmax(0,1fr) 18px;
+    align-items: center;
+    padding: 10px 8px;
+    min-height: 58px;
+    gap: 8px;
+    font-size: 16px;
+  }
+  .rules-home-section button b { font-size: 16px }
+  .rules-home-section button span { font-size: 13px; text-wrap: balance; font-weight: 500 }
+  .rules-home-section button i { position: static; font-size: 16px }
+}
+
 </style>

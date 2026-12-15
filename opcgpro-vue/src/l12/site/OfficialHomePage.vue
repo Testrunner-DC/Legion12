@@ -78,13 +78,17 @@ function showSlide(index: number, restart = true) {
 }
 function startCarousel() {
   window.clearTimeout(carouselTimer)
-  if (carouselPaused.value || enabledSlides.value.length < 2 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  if (carouselPaused.value || enabledSlides.value.length < 2) return
   carouselTimer = window.setTimeout(() => {
     showSlide(activeIndex.value + 1, false)
     startCarousel()
   }, carouselDuration)
 }
-function toggleCarousel() { carouselPaused.value = !carouselPaused.value; startCarousel() }
+function toggleCarousel() {
+  carouselPaused.value = !carouselPaused.value
+  if (!carouselPaused.value) carouselCycle.value++
+  startCarousel()
+}
 
 function homeArticleSummary(article: Article | ArticleSummary): ArticleSummary {
   // Keep legacy published-cache recovery, but never retain full bodies in homepage state.
@@ -172,6 +176,7 @@ function refreshWhenVisible() {
   void refreshPublishedHome()
 }
 onMounted(() => {
+  carouselPaused.value = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   try {
     const cached = loadPublishedHomeCache()
     if (cached) { applyPublishedHome(cached); ready.value = true; startCarousel() }
@@ -197,13 +202,30 @@ onBeforeUnmount(() => {
     <section class="hero-section" aria-roledescription="carousel" aria-label="首页主视觉">
       <div class="hero-stage" :class="{ 'has-art': activeMedia }" :data-fallback-index="activeIndex % 3">
         <Transition name="hero-fade">
-          <picture v-if="activeMedia" :key="activeSlide.id"><source media="(max-width: 760px)" :srcset="activeMedia.mobileUrl"><img :src="activeMedia.desktopUrl" :srcset="mediaSrcset(activeMedia.desktopUrl)" sizes="100vw" :alt="activeMedia.altText || activeSlide.title" fetchpriority="high" decoding="async"></picture>
+          <picture v-if="activeMedia" :key="activeSlide.id"><source media="(max-width: 700px) and (max-aspect-ratio: 4/5)" :srcset="activeMedia.mobileUrl"><img :src="activeMedia.desktopUrl" :srcset="mediaSrcset(activeMedia.desktopUrl)" sizes="100vw" :alt="activeMedia.altText || activeSlide.title" fetchpriority="high" decoding="async"></picture>
           <div v-else :key="activeSlide.id" class="hero-fallback" :class="`fallback-${activeIndex % 3}`" aria-hidden="true"><i/><i/><i/></div>
         </Transition>
         <router-link v-if="isInternal(activeSlide.href)" class="hero-click-target" :to="activeSlide.href" :aria-label="activeSlideLabel"/>
         <a v-else-if="activeSlide.href.trim()" class="hero-click-target" :href="activeSlide.href" target="_blank" rel="noopener" :aria-label="activeSlideLabel"/>
         <Transition name="hero-copy-fade" mode="out-in"><div v-if="hasSlideCopy" :key="activeSlide.id" class="hero-copy"><small v-if="activeSlide.eyebrow">{{ activeSlide.eyebrow }}</small><h1 v-if="activeSlide.title">{{ activeSlide.title }}</h1><p v-if="activeSlide.summary">{{ activeSlide.summary }}</p><strong v-if="activeSlide.footer">{{ activeSlide.footer }}</strong></div></Transition>
-        <div v-if="enabledSlides.length > 1" class="carousel-controls" :class="{ 'is-paused': carouselPaused }"><strong>{{ activeIndex + 1 }}/{{ enabledSlides.length }}</strong><span><button v-for="(_, index) in enabledSlides" :key="`${index}-${carouselCycle}`" :class="{ active: index === activeIndex }" :aria-label="`显示第 ${index + 1} 张`" @click="showSlide(index)"/></span><button class="carousel-pause" :aria-label="carouselPaused ? '继续轮播' : '暂停轮播'" @click="toggleCarousel">{{ carouselPaused ? '▶' : 'Ⅱ' }}</button></div>
+        <div v-if="enabledSlides.length > 1" class="carousel-controls" :class="{ 'is-paused': carouselPaused }" role="group" aria-label="轮播控制">
+          <button type="button" aria-label="上一张" @click="showSlide(activeIndex - 1)">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M13 3 6 10l7 7"/></svg>
+          </button>
+          <strong>{{ activeIndex + 1 }} / {{ enabledSlides.length }}</strong>
+          <span>
+            <button v-for="(slide, index) in enabledSlides" :key="slide.id" type="button" :class="{ active: index === activeIndex }"
+              :aria-label="`显示第 ${index + 1} 张`" :aria-current="index === activeIndex ? 'true' : undefined" @click="showSlide(index)">
+              <i :key="carouselCycle" aria-hidden="true"/>
+            </button>
+          </span>
+          <button type="button" aria-label="下一张" @click="showSlide(activeIndex + 1)">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 3 7 7-7 7"/></svg>
+          </button>
+          <button type="button" class="carousel-pause" :aria-label="carouselPaused ? '继续轮播' : '暂停轮播'" @click="toggleCarousel">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path v-if="carouselPaused" d="M5 3v14l11-7Z" fill="currentColor"/><path v-else d="M7 4v12M13 4v12"/></svg>
+          </button>
+        </div>
         <nav v-if="activeNotices.length" class="hero-notices" aria-label="重要通知"><template v-for="item in activeNotices" :key="item.id"><router-link v-if="isInternal(item.href)" :to="item.href" :data-tone="item.tone">{{ item.label }}</router-link><a v-else :href="item.href" target="_blank" rel="noopener" :data-tone="item.tone">{{ item.label }}</a></template></nav>
       </div>
     </section>
@@ -222,11 +244,17 @@ onBeforeUnmount(() => {
     <section id="products" class="products-section">
       <header class="products-heading"><div><small>{{ composition.productEyebrow }}</small><h2>{{ productHeading }}</h2></div><router-link class="more-link" to="/products">更多 <b>→</b></router-link></header>
       <div v-if="featuredProduct" class="products-feature">
-        <div class="product-category-index"><component :is="isInternal(articleHref(item, '/cards')) ? 'router-link' : 'a'" v-for="item in productCategories" :key="item.category" :to="isInternal(articleHref(item, '/cards')) ? articleHref(item, '/cards') : undefined" :href="isInternal(articleHref(item, '/cards')) ? undefined : articleHref(item, '/cards')" :target="isInternal(articleHref(item, '/cards')) ? undefined : '_blank'" rel="noopener"><span><b>{{ item.category }}</b><small>{{ item.summary || '查看该分类的最新商品' }}</small></span><picture v-if="mediaFor(item)"><img :src="mediaFor(item)?.thumbnailUrl" :alt="item.category" loading="lazy" decoding="async"></picture><img v-else-if="item.coverUrl" :src="item.coverUrl" :alt="item.category" loading="lazy" decoding="async"><i v-else>12</i></component></div>
+        <div class="product-category-index">
+          <router-link v-for="item in productCategories" :key="item.category" :to="{ path: '/products', query: item.categoryId ? { category: item.categoryId } : {} }">
+            <span><b>{{ item.category }}</b><small>浏览分类 →</small></span>
+            <picture v-if="mediaFor(item)"><img :src="mediaFor(item)?.thumbnailUrl" :alt="item.category" loading="lazy" decoding="async"></picture>
+            <img v-else-if="item.coverUrl" :src="item.coverUrl" :alt="item.category" loading="lazy" decoding="async">
+          </router-link>
+        </div>
         <component :is="isInternal(articleHref(featuredProduct, '/cards')) ? 'router-link' : 'a'" class="featured-product" :to="isInternal(articleHref(featuredProduct, '/cards')) ? articleHref(featuredProduct, '/cards') : undefined" :href="isInternal(articleHref(featuredProduct, '/cards')) ? undefined : articleHref(featuredProduct, '/cards')" :target="isInternal(articleHref(featuredProduct, '/cards')) ? undefined : '_blank'" rel="noopener"><picture v-if="mediaFor(featuredProduct)"><source media="(max-width: 760px)" :srcset="mediaFor(featuredProduct)?.mobileUrl"><img :src="mediaFor(featuredProduct)?.desktopUrl" :srcset="mediaSrcset(mediaFor(featuredProduct)?.desktopUrl)" sizes="(max-width: 760px) 50vw, 30vw" :alt="featuredProduct.title" loading="lazy" decoding="async"></picture><img v-else-if="featuredProduct.coverUrl" :src="featuredProduct.coverUrl" :alt="featuredProduct.title" loading="lazy" decoding="async"><div v-else class="product-placeholder"><span>12</span></div><span><small>{{ featuredProduct.category }}</small><b>{{ featuredProduct.title }}</b></span></component>
       </div>
-      <div v-if="products.length" class="product-track"><component :is="isInternal(articleHref(item, '/cards')) ? 'router-link' : 'a'" v-for="item in products" :key="item.id" :to="isInternal(articleHref(item, '/cards')) ? articleHref(item, '/cards') : undefined" :href="isInternal(articleHref(item, '/cards')) ? undefined : articleHref(item, '/cards')" :target="isInternal(articleHref(item, '/cards')) ? undefined : '_blank'" rel="noopener"><picture v-if="mediaFor(item)"><img :src="mediaFor(item)?.thumbnailUrl" :alt="item.title" loading="lazy" decoding="async"></picture><img v-else-if="item.coverUrl" :src="item.coverUrl" :alt="item.title" loading="lazy" decoding="async"><div v-else class="product-placeholder"><span>12</span></div><small>{{ item.category }}</small><h3>{{ item.title }}</h3></component></div>
-      <p v-else class="home-content-empty" role="status">暂无产品</p>
+      <div v-if="products.length > 1" class="product-track"><component :is="isInternal(articleHref(item, '/cards')) ? 'router-link' : 'a'" v-for="item in products.slice(1)" :key="item.id" :to="isInternal(articleHref(item, '/cards')) ? articleHref(item, '/cards') : undefined" :href="isInternal(articleHref(item, '/cards')) ? undefined : articleHref(item, '/cards')" :target="isInternal(articleHref(item, '/cards')) ? undefined : '_blank'" rel="noopener"><picture v-if="mediaFor(item)"><img :src="mediaFor(item)?.thumbnailUrl" :alt="item.title" loading="lazy" decoding="async"></picture><img v-else-if="item.coverUrl" :src="item.coverUrl" :alt="item.title" loading="lazy" decoding="async"><div v-else class="product-placeholder"><span>12</span></div><small>{{ item.category }}</small><h3>{{ item.title }}</h3></component></div>
+      <p v-if="!products.length" class="home-content-empty" role="status">暂无产品</p>
     </section>
 
     <section id="community-videos" class="community-video-section">
@@ -414,5 +442,109 @@ onBeforeUnmount(() => {
 .home-editorial-card[data-kind="video"] .video-meta{display:flex;align-items:center;gap:12px}
 .home-editorial-card[data-kind="video"] .video-meta time{color:#879296;font:inherit}
 @media(max-width:520px){.hero-copy{right:14px;bottom:196px;left:14px}.hero-copy>small{font-size:11px}.hero-copy h1{font-size:26px;line-height:1.08}.hero-copy p{margin-top:8px;font-size:12px;line-height:1.55}.hero-copy strong{margin-top:10px;font-size:14px}.hero-notices{right:14px;bottom:14px;width:min(274px,78vw);gap:6px}.hero-notices a{min-height:34px;padding:7px 10px;font-size:12px;line-height:1.25}.carousel-controls{bottom:150px;left:14px;gap:8px}.carousel-controls strong{font-size:15px}.carousel-controls span button{width:22px;height:5px}.carousel-controls>.carousel-pause{width:24px;height:24px;font-size:12px}.news-section,.products-section,.community-video-section{padding:46px 14px}.section-heading{gap:8px;margin-bottom:20px}.section-heading small{font-size:11px}.section-heading h2,.products-heading h2{font-size:30px}.section-heading p{font-size:12px;line-height:1.65}.home-card-copy{gap:5px;padding:10px 0 12px}.home-card-copy small,.home-card-copy p{font-size:12px}.home-card-copy b{font-size:15px}.featured-editorial-main .home-card-copy b{font-size:19px}.official-footer{padding:32px 14px}.official-footer p,.official-footer>a{font-size:12px}}
+
+/* Match the portrait source. Keep the title and controls below the illustration's focal area. */
+.official-home { --site-brass: #ebce89; --site-aqua: #80ddda }
+.official-home .hero-copy { bottom: clamp(88px,7vw,112px); pointer-events: none }
+.official-home .hero-copy > small { color: var(--site-brass); letter-spacing: .105em }
+.official-home .hero-copy strong { margin-top: 12px; font-size: clamp(16px,1.35vw,22px) }
+.official-home .hero-copy :is(h1,p,strong,small) { text-shadow: 0 1px 2px #07111a, 0 2px 5px #07111ada, 0 0 14px #03121bbf }
+.official-home .carousel-controls {
+  display: flex;
+  gap: 0;
+  bottom: 22px;
+  background: linear-gradient(105deg,#09141bf2,#14252ee8);
+  border-block: 1px solid #b4d7da38;
+  box-shadow: 0 5px 14px #05090e36;
+}
+.official-home .carousel-controls strong { font-size: 14px; text-align: center; font-variant-numeric: tabular-nums }
+.official-home .carousel-controls > span { gap: 0; max-width: 220px; overflow-x: auto; scrollbar-width: thin }
+.official-home .carousel-controls button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  color: #e5f0ee;
+  background: transparent;
+  cursor: pointer;
+}
+.carousel-controls svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2 }
+.official-home .carousel-controls span button.active { background: transparent }
+.official-home .carousel-controls span button::after { content: none }
+.carousel-controls button i { width: 35px; height: 3px; background: #66808a }
+.carousel-controls button.active i { background: var(--site-brass) }
+@media (prefers-reduced-motion: no-preference) {
+  .carousel-controls:not(.is-paused) button.active i { animation: hero-carousel-progress 6.5s linear; transform-origin: left }
+}
+.official-home .carousel-controls button:hover { color: var(--site-brass); background: #57768644 }
+.official-home :is(a,button):focus-visible { outline: 2px solid #ffe5a7; outline-offset: -3px }
+.official-home .hero-notices { bottom: 22px; width: min(222px,30vw); gap: 4px }
+.official-home .hero-notices a {
+  min-height: 46px;
+  padding: 8px 14px;
+  color: #e8ecec;
+  background: #0b1a22ed;
+  border: 0;
+  border-block: 1px solid #b2c6cc55;
+  box-shadow: 0 3px 12px #0003;
+  font-size: 14px;
+}
+.official-home .hero-notices a[data-tone="light"] {
+  background: linear-gradient(175deg,#f5e3ad,#e2c07a 72%,#cfaa5e);
+  box-shadow: inset 0 1px #fff4be, inset 0 -2px #ae8344, 0 3px 10px #0004;
+  color: #251e14;
+  text-shadow: none;
+}
+.official-home .hero-notices a[data-tone="accent"] { background: #782732ef }
+.official-home .hero-notices a::after { content: '›'; margin-left: 12px; font-size: 18px; line-height: 1 }
+.official-home :is(.section-heading,.products-heading) { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px }
+.official-home :is(.section-heading,.products-heading) small { color: var(--site-aqua) }
+.official-home :is(.section-heading,.products-heading) a { display: inline-flex; align-items: center; min-height: 44px; gap: 8px; color: var(--site-brass); border-bottom: 0 }
+.official-home :is(.news-section,.community-video-section,.products-section) { padding-block: clamp(32px,4.6vw,72px) }
+.official-home .featured-product { display: flex; flex-direction: column; aspect-ratio: auto }
+.official-home .featured-product::after { content: none }
+.official-home .featured-product :is(picture,img) { position: static; width: 100%; height: auto; aspect-ratio: 4/3; object-fit: contain }
+.official-home .featured-product > span { position: static; gap: 4px; padding-top: 12px }
+.official-home .product-track { margin-top: 28px }
+.official-home .product-track img { object-fit: contain }
+@media (min-width: 701px) and (max-width: 980px) {
+  .official-home .hero-copy { bottom: 68px; width: 46% }
+  .official-home .hero-copy h1 { margin: 2px 0 0; font-size: 26px; line-height: 1.08 }
+  .official-home .hero-copy small { font-size: 12px }
+  .official-home .hero-copy p,.official-home .hero-copy strong { margin-top: 4px; line-height: 1.25; font-size: 14px }
+  .official-home .carousel-controls,.official-home .hero-notices { bottom: 11px }
+}
+@media (max-width: 700px) {
+  .official-home .hero-stage { aspect-ratio: 2460/1440 }
+  .official-home .hero-copy { left: 4%; right: 4%; width: auto; bottom: 16% }
+  .official-home .hero-copy h1 { font-size: clamp(24px,6.67vw,36px); line-height: 1.13 }
+  .official-home .hero-copy p { margin-top: 6px; font-size: clamp(13px,3vw,17px) }
+  .official-home .hero-copy strong { margin-top: 6px; font-size: clamp(13px,3vw,16px) }
+  .official-home .carousel-controls { bottom: 12px; left: 4% }
+  .official-home .hero-notices { right: 4%; bottom: 12px; width: min(200px,92% - 186px); max-height: 46px; scroll-snap-type: y mandatory }
+  .official-home .hero-notices a { scroll-snap-align: start; min-width: 0; padding: 6px; font-size: 13px }
+  .official-home .hero-notices a::after { margin-left: 6px }
+}
+@media (max-width: 550px) {
+  .official-home .carousel-controls > span { display: none }
+  .official-home .hero-copy { bottom: 74px }
+}
+/* Keep actions in the initial viewport even when the portrait artwork extends below it. */
+@media (max-width: 700px) and (max-aspect-ratio: 4/5) {
+  .official-home .hero-stage { aspect-ratio: 1080/1440 }
+  .official-home .hero-copy { bottom: max(74px, 100% - 100svh + 132px) }
+  .official-home .hero-stage :is(.carousel-controls,.hero-notices) { bottom: max(12px, 100% - 100svh + 70px) }
+}
+@media (max-width: 700px) and (aspect-ratio > 4/5) {
+  .official-home .hero-copy { bottom: 62px }
+  .official-home .hero-copy h1 { font-size: 23px; margin: 0 }
+  .official-home .hero-copy small { font-size: 11px }
+  .official-home .hero-copy p,.official-home .hero-copy strong { margin-top: 3px; font-size: 13px; line-height: 1.2 }
+  .official-home :is(.carousel-controls,.hero-notices) { bottom: 7px }
+}
 </style>
 

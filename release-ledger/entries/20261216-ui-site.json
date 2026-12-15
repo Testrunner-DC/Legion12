@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-ui-site",
+  "date": "2026-12-16",
+  "audience": "players",
+  "title": "官网与内容浏览",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/site/OfficialHomePage.vue",
+        "opcgpro-vue/src/l12/site/NewsPage.vue",
+        "opcgpro-vue/src/l12/site/RuleCenterPage.vue"
+      ],
+      "text": "首页轮播支持暂停和手动切换，点击产品分类可直达相应列表。从文章返回时会恢复资讯筛选和阅读位置。产品图完整展示，视频会标明外链，手机上的规则资料和裁定问答改为单列。"
+    }
+  ]
+}
