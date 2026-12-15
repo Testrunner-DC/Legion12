@@ -250,7 +250,7 @@ function storage() {
   return { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) }
 }
 function completion(account, lessonId, extra = {}) {
-  return { accountId: account, sessionId: 'session', connectionGeneration: 1,
+  return { accountId: account, roomCode: 'room', sessionId: 'session', connectionGeneration: 1,
     matchId: `match-${lessonId}`, lessonId, version: lessonId === 'response' ? 2 : 1,
     ...(lessonId === 'response' ? { recipeId: 'public-response-v1' } : {}),
     stepId: 'completed', status: 'completed', ...extra }
@@ -260,64 +260,62 @@ function review(account, lessonId, store, extra = {}) {
     accountId: account, sessionId: 'session', connectionGeneration: 1, matchId: `match-${lessonId}`,
   }, store)
 }
-function firstChapter(account, store) {
-  progress.markGuidedIntroductionRead(account, store)
-  for (const id of ['deploy', 'move', 'combat']) assert.equal(review(account, id, store), true)
+function beforeResponse(account, store) {
+  for (const id of ['breach', 'deploy', 'move', 'ambush', 'last-stand']) assert.equal(review(account, id, store), true)
 }
 check('response review cannot skip first chapter', () => {
   const store = storage()
   assert.equal(review('chapter-required', 'response', store), false)
-  progress.markGuidedIntroductionRead('chapter-required', store)
+  assert.equal(review('chapter-required','breach',store),true)
   assert.equal(review('chapter-required', 'response', store), false)
 })
-check('first chapter remains three scenes and never implies second chapter completion', () => {
-  const store = storage(); firstChapter('first-not-response', store)
+check('first three acts cannot imply fourth act completion', () => {
+  const store = storage(); beforeResponse('first-not-response', store)
   assert.deepEqual(progress.loadGuidedTutorialProgress('first-not-response', store), {
-    version: 2, introductionRead: true, reviewedScenes: ['deploy', 'move', 'combat'],
+    version: 3, done: 5,
   })
 })
-check('explicit response review adds independent completion without changing first chapter prefix', () => {
-  const store = storage(); firstChapter('response-review', store)
+check('response adds one scene after the third act', () => {
+  const store = storage(); beforeResponse('response-review', store)
   assert.equal(review('response-review', 'response', store), true)
   assert.deepEqual(progress.loadGuidedTutorialProgress('response-review', store), {
-    version: 2, introductionRead: true, reviewedScenes: ['deploy', 'move', 'combat'], responseReviewed: true,
-    responseRecipeId: 'public-response-v1',
+    version: 3, done: 6,
   })
 })
 check('old progress and malformed response flag cannot promote an unfinished course', () => {
   const store = storage(); const account = 'malformed-response'
   store.setItem(progress.guidedTutorialStorageKey(account), JSON.stringify({ version: 2, introductionRead: true,
     reviewedScenes: ['deploy', 'response', 'combat'], responseReviewed: true }))
-  assert.deepEqual(progress.loadGuidedTutorialProgress(account, store), { version: 2, introductionRead: true, reviewedScenes: ['deploy'] })
+  assert.deepEqual(progress.loadGuidedTutorialProgress(account, store), { version: 3, done: 0 })
 })
-check('legacy response review cannot promote the public recipe while first chapter survives', () => {
+check('legacy response review cannot promote the public recipe or restore a retired course', () => {
   const store = storage(), account = 'legacy-response-full'
   store.setItem(progress.guidedTutorialStorageKey(account), JSON.stringify({ version: 2, introductionRead: true,
     reviewedScenes: ['deploy', 'move', 'combat'], responseReviewed: true }))
-  assert.deepEqual(progress.loadGuidedTutorialProgress(account, store), { version: 2,
-    introductionRead: true, reviewedScenes: ['deploy', 'move', 'combat'] })
+  assert.equal(progress.loadGuidedTutorialProgress(account,store).done,0)
+  beforeResponse(account,store)
   assert.equal(review(account, 'response', store, { version: 1, recipeId: undefined }), false)
   assert.equal(review(account, 'response', store, { recipeId: 'unknown' }), false)
   assert.equal(review(account, 'response', store), true)
 })
 check('response progress keeps full account connection and result binding', () => {
-  const store = storage(); firstChapter('bound-response', store)
+  const store = storage(); beforeResponse('bound-response', store)
   for (const extra of [{ accountId: 'other' }, { sessionId: 'other' }, { connectionGeneration: 2 },
     { matchId: 'other' }, { status: 'active' }, { stepId: 'response-retry' }])
     assert.equal(review('bound-response', 'response', store, extra), false)
-  assert.equal(progress.loadGuidedTutorialProgress('bound-response', store).responseReviewed, undefined)
+  assert.equal(progress.loadGuidedTutorialProgress('bound-response', store).done,5)
 })
 check('relearning clears response completion together with first chapter', () => {
-  const store = storage(); firstChapter('reset-response', store); review('reset-response', 'response', store)
+  const store = storage(); beforeResponse('reset-response', store); review('reset-response', 'response', store)
   assert.equal(progress.restartGuidedTutorial('reset-response', store), true)
-  assert.deepEqual(progress.loadGuidedTutorialProgress('reset-response', store), { version: 2, introductionRead: false, reviewedScenes: [] })
+  assert.equal(progress.loadGuidedTutorialProgress('reset-response', store).done,0)
 })
 check('unsaved response review stays account-local and survives later readable merge', () => {
-  const store = storage(); firstChapter('unsaved-response', store)
+  const store = storage(); beforeResponse('unsaved-response', store)
   const denied = { getItem: store.getItem, setItem() { throw new Error('synthetic denied write') } }
   assert.equal(review('unsaved-response', 'response', denied), false)
-  assert.equal(progress.loadGuidedTutorialProgress('unsaved-response', store).responseReviewed, true)
-  assert.equal(progress.loadGuidedTutorialProgress('other-response', store).responseReviewed, undefined)
+  assert.equal(progress.loadGuidedTutorialProgress('unsaved-response', store).done,6)
+  assert.equal(progress.loadGuidedTutorialProgress('other-response', store).done,0)
 })
 const hash = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
 fs.writeFileSync(path.join(output, 'report.json'), JSON.stringify({ status: 'passed', checks,

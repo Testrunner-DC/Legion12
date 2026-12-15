@@ -34,7 +34,7 @@ async function toggleGuide(hidden: boolean) {
   const focusTarget = hidden ? restoreButton.value : panelElement.value?.querySelector<HTMLButtonElement>('[aria-label="最小化教学说明"]')
   focusTarget?.focus({ preventScroll: true })
 }
-const guidanceVisible = computed(() => !minimized.value
+const guidanceVisible = computed(() => !minimized.value && (!props.presentationBusy || !instructionBlocked.value)
   && !(props.tutorial.lessonId === 'finale' && props.tutorial.status === 'completed' && !props.progressRetryRequired))
 const dialogueIndex = ref(0)
 const finaleIntroduced = ref(false)
@@ -49,14 +49,15 @@ const stateAligned = computed(() => props.tutorial.matchId === props.game.matchI
     ? props.tutorial.version === 2 && props.tutorial.recipeId === 'public-response-v1'
     : props.tutorial.version === 1))
 const instructionBlocked = computed(() => tutorialInstructionBlocked(props.game, props.busy, props.presentationBusy))
-const pages = computed(() => props.tutorial.lessonId === 'response'
+const pages = computed(() => ['deploy','move','response'].includes(props.tutorial.lessonId) && props.tutorial.status === 'active'
+  ? [] : props.tutorial.lessonId === 'response'
   ? responseTutorialDialogue(props.tutorial.stepId, responseFacts.value)
   : props.tutorial.lessonId === 'preparation' ? preparationDialogue(props.game)
     : props.tutorial.lessonId === 'finale' ? finaleDialogue(finaleIntroduced.value ? props.tutorial.stepId : 'finale-ready', props.game)
       : tutorialDialoguePages(props.tutorial, facts.value, baseline.value))
 const dialoguePage = computed(() => pages.value[Math.min(dialogueIndex.value, pages.value.length - 1)] ?? null)
 const dialogueDone = computed(() => dialogueIndex.value >= pages.value.length)
-const lessonTitle = computed(() => ({ deploy: '打出军团', move: '普通移动', combat: '进攻与防守', response: '卡牌效果与响应', preparation: '对局准备', finale: '完成一场对局', breach: '只差两击', ambush: '宫门夜袭', 'last-stand': '宫门夜袭' })[props.tutorial.lessonId])
+const lessonTitle = computed(() => ({ deploy: '打出军团', move: '普通移动', combat: '进攻与防守', response: '卡牌效果与响应', preparation: '对局准备', finale: '完成一场对局', breach: '只差两击', ambush: '宫门夜袭', 'last-stand': '宫门夜袭', command: '这次由你指挥' })[props.tutorial.lessonId])
 const completedIdentity = computed(() => [props.tutorial.accountId, props.tutorial.sessionId,
   props.tutorial.connectionGeneration, props.tutorial.roomCode, props.tutorial.matchId,
   props.tutorial.lessonId, props.tutorial.version, props.tutorial.recipeId || '', props.tutorial.stepId].join(':'))
@@ -204,9 +205,9 @@ function deployOrMoveGuide(kind: 'deploy' | 'move'): GuideView {
   }
   if (facts.value.resourcePrompt) return paymentGuide()
   if (!domState.value.selectedPractice && !domState.value.availableSlots) return {
-    eyebrow: '实际操作', title: `选择${facts.value.practiceCard?.name || '练习军团'}`,
-    body: kind === 'deploy' ? `选择手牌中高亮的${practiceName}，准备让它登场。`
-      : `选择后排的${practiceName}，准备移到前排，创造进攻主宰的机会。`,
+    eyebrow: '第二幕 · 赶到前排', title: kind === 'deploy' ? `让${practiceName}登场` : `把${practiceName}调到前排`,
+    body: kind === 'deploy' ? `选手牌中的${practiceName}。兵力 ${facts.value.practiceCard?.troops ?? '—'}，登场要 ${facts.value.practiceCost ?? '—'} 点费用。当前可用 ${facts.value.spendableMorale} 点。`
+      : `这是另一处战场。选后排的${practiceName}，普通移动需 1 点费用，当前可用 ${facts.value.spendableMorale} 点。`,
     reason: kind === 'deploy' ? `先选中${practiceName}，再把它打到战场。` : '移动用资源换取新的站位。',
     outcome: '选择只打开原操作入口，不等于已经打出、移动或支付。',
     anchor: { selector: exactCard, label: facts.value.practiceCard?.name || '练习军团',
@@ -218,16 +219,16 @@ function deployOrMoveGuide(kind: 'deploy' | 'move'): GuideView {
     anchor: { selector: tutorialActionSelector('play-card', instanceId), label: '打出', unavailable: '“打出”按钮当前不可见，请重新点选练习军团。' },
   }
   if (kind === 'move' && domState.value.moveButton && !domState.value.availableSlots) return {
-    eyebrow: '实际操作', title: '选择普通移动', body: '点击“移动”，再选择亮起的相邻空格。普通移动要支付费用，但不会增加兵力。',
+    eyebrow: '实际操作', title: '选择普通移动', body: '点「移动」，再选正前方的空格。移动不会增加兵力。',
     reason: '“移动”进入本次位移目标选择，而不是直接改变位置。', outcome: '原界面会高亮合法相邻空格；尚未支付或移动。',
     anchor: { selector: tutorialActionSelector('move', instanceId), label: '移动', unavailable: '“移动”按钮当前不可见，请重新点选练习军团。' },
   }
   if (domState.value.availableSlots) return {
-    eyebrow: '实际操作', title: kind === 'deploy' ? '选择合法空阵地' : '选择亮起的相邻空格',
-    body: kind === 'deploy' ? '选择亮起的空格，随后按提示支付费用。' : '选择亮起的相邻空格，随后按提示支付费用。',
+    eyebrow: '实际操作', title: kind === 'deploy' ? '选择合法空阵地' : '移到前排',
+    body: kind === 'deploy' ? '选择亮起的空格，随后按提示支付费用。' : '选正前方的空格。横移也合法，但到不了前排。',
     reason: kind === 'deploy' ? '选择落点决定新军团登场后的站位与后续攻防作用。' : '选择新格位是在资源代价与保护、进攻机会之间作取舍。',
     outcome: '选定后会进入支付；付清士气后才会完成登场或移动。',
-    anchor: { selector: `${tutorialPlayerSelector(facts.value.self.playerIndex)} [data-tutorial-anchor="field-slot"].available`,
+    anchor: { selector: `${tutorialPlayerSelector(facts.value.self.playerIndex)} [data-tutorial-anchor="field-slot"].available${kind === 'move' ? '[data-tutorial-row="0"]' : ''}`,
       label: '合法空格', unavailable: '当前没有可见的合法空格，请重新选择练习军团。', multiple: true },
   }
   return { eyebrow: '等待结果', title: '等待场面更新', body: '操作已经提交，稍等场面显示结果。',

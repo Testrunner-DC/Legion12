@@ -56,7 +56,7 @@ if (process.env.L12_TUTORIAL_VISUAL_SLICE_ONLY === '1' || firstChapterOnly || pr
 }
 const boundSources = ['opcgpro-vue/src/App.vue','opcgpro-vue/src/l12/GamePage.vue','opcgpro-vue/src/l12/net.ts','opcgpro-vue/src/l12/site/TutorialPage.vue','opcgpro-vue/src/l12/tutorial/TutorialGuidanceOverlay.vue','opcgpro-vue/src/l12/tutorial/tutorialProgress.ts','opcgpro-vue/src/l12/tutorial/tutorialCourse.ts','opcgpro-vue/src/l12/tutorial/tutorialGuidance.ts','opcgpro-vue/src/l12/site/BattleHubPage.vue','opcgpro-vue/src/l12/game/GameBoard.vue','opcgpro-vue/src/l12/game/GameActions.vue','opcgpro-vue/src/l12/game/HandArea.vue','opcgpro-vue/src/l12/game/PlayerMat.vue','opcgpro-vue/src/l12/game/PromptOverlay.vue']
 boundSources.push('opcgpro-vue/src/l12/tutorial/TutorialTrial.vue','opcgpro-vue/src/l12/tutorial/tutorialFinalChapter.ts',
-  'opcgpro-vue/scripts/tutorial-trial-play.mjs','opcgpro-vue/scripts/tutorial-preparation-play.mjs',
+  'opcgpro-vue/src/l12/tutorial/TutorialCommand.vue','服务端WebSocket/TwelveLegions/L12RoomManager.CommandLesson.cs',
   '服务端WebSocket/TwelveLegions/L12RoomManager.Ambush.cs')
 const hashes = () => Object.fromEntries(boundSources.map(name=>[name,crypto.createHash('sha256').update(fs.readFileSync(path.join(repo,name))).digest('hex').toUpperCase()]))
 boundSources.push('opcgpro-vue/src/l12/tutorial/tutorialResponseGuidance.ts','opcgpro-vue/src/l12/game/BattleOverlayPortal.vue',
@@ -288,7 +288,7 @@ async function resolveOwnPrompt() {
       selectionTouches.push(await tap(option, 'select payment option'))
     }
     if(prompt.minChoose>1 && i===0) {
-      await page.waitForFunction(()=>document.querySelector('[data-ui-contract="tutorial-authoritative-guidance"] h2')?.textContent==='选择亮起的士气')
+      if(!await page.locator('[data-command-goal]').count())await page.waitForFunction(()=>document.querySelector('[data-ui-contract="tutorial-authoritative-guidance"] h2')?.textContent==='选择亮起的士气')
       const selected=await page.locator('[data-tutorial-payment-resource][aria-pressed="true"]').evaluateAll(nodes=>({
         nodes:nodes.length,unique:new Set(nodes.map(node=>node.getAttribute('data-tutorial-payment-resource'))).size,
       }))
@@ -431,7 +431,7 @@ try {
     },{flush:'sync'})
   })
   const unfinished=await waitState(s=>s.status==='online'&&!s.room&&!s.matchId&&!s.pending,'unfinished-course normal lobby')
-  assert.notEqual(unfinished.learning?.finaleReviewed,true,'Use the new ordinary account without inventing completed teaching progress')
+  assert.notEqual(unfinished.learning?.done,7,'Use the new ordinary account without inventing completed teaching progress')
   const entrySwitchStart=report.transport.length
   for(const name of ['匹配','好友房']) {
     const entry=page.locator('.mode-tabs').getByRole('button',{name,exact:true})
@@ -448,39 +448,7 @@ try {
     boundary:'Actual enabled mode tabs and rendered entry panels only; no normal room, queue, deck preparation or gameplay is created.'}
   await tap(page.locator('.mode-tabs').getByRole('button',{name:'教学',exact:true}), 'inline teaching tab')
   assert.equal(await page.getByRole('link',{name:'进入教学目录',exact:true}).count(),0)
-  assert(await page.locator('.tutorial-page.embedded [data-tutorial-introduction]').isVisible(),
-    'Teaching tab must show mainline dialogue directly, not a directory link')
-
-  async function readIntroduction(viewport) {
-    const panel=page.locator('[data-tutorial-introduction]')
-    await panel.waitFor()
-    const titles=[]
-    for(let i=0;i<5;i++){
-      const title=await panel.locator('h2').innerText();titles.push(title)
-      const text=await panel.innerText()
-      assert(!/部署|法力|召唤/.test(text),'Teaching must use Twelve Legions terminology')
-      assert.equal(await panel.locator('.conversation-choices').getByRole('button').count(),1,'Each introduction step has one main action')
-      assert(!/我想了解|回到主线|再看卡牌|再认识/.test(text),'Introduction must stay linear')
-      await page.waitForFunction(()=>[...document.querySelectorAll('[data-tutorial-introduction] .intro-card img')]
-        .every(image=>image.complete&&image.naturalWidth>0&&image.closest('.l12-card-image')?.dataset.source!=='placeholder'))
-      const layout=await panel.evaluate(element=>{
-        const rect=e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom}}
-        return {panel:rect(element),cards:[...element.querySelectorAll('.intro-card')].map(rect),
-          notice:document.querySelector('.tutorial-notice[role="alert"]')?.textContent.trim()||''}
-      })
-      assert.equal(layout.notice,'','Successful prior practice must not leave a red failure notice on the introduction')
-      for(const card of layout.cards) assert(card.x>=layout.panel.x-1&&card.right<=layout.panel.right+1,'Introduction cards fit their panel')
-      await page.screenshot({path:path.join(out,viewport.width+'-introduction-'+i+'.png')})
-      report.cases.push({scope:'introduction-visual',viewport,step:i,title,layout})
-      if(['手牌来自牌库','士气用来支付费用'].includes(title)){
-        assert((await panel.locator('.resource-flow').innerText()).includes('→'),'Resources need an origin-to-use explanation')
-        await page.screenshot({path:path.join(out,viewport.width+'-intro-'+i+'.png')})
-      }
-      await tap(panel.locator('.conversation-choices').getByRole('button',{name:i===4?'进入战场':'下一步',exact:true}),'read mainline '+i)
-    }
-    assert.deepEqual(titles,['欢迎，主宰者','认识三种卡牌','手牌来自牌库','士气用来支付费用','看清数值，再开始实操'])
-    return titles
-  }
+  await page.locator('.tutorial-page.embedded [data-scene]').waitFor()
   const guide=()=>page.locator('[data-ui-contract="tutorial-authoritative-guidance"]')
   async function inspectGuide(viewport,label) {
     const shell=guide();await shell.waitFor()
@@ -595,14 +563,14 @@ try {
   const practice=process.env.L12_TUTORIAL_PRACTICE
   const screen=process.env.L12_TUTORIAL_SIZE||'844x390'
   if(practice) {
-    assert(['trial','preparation'].includes(practice))
+    assert(practice==='campaign')
     assert(['1366x768','844x390','390x844','667x375','568x320'].includes(screen))
     assert(!firstChapterOnly&&!effectSliceOnly&&process.env.L12_NOTIFICATION_SETTINGS_ONLY!=='1'&&process.env.L12_TUTORIAL_VISUAL_SLICE_ONLY!=='1')
   }
   const [width,height]=screen.split('x').map(Number)
   const settingsOnly=process.env.L12_NOTIFICATION_SETTINGS_ONLY==='1'
   const visualSliceOnly=process.env.L12_TUTORIAL_VISUAL_SLICE_ONLY==='1'
-  report.mode=settingsOnly?'actual-settings-only':visualSliceOnly?'real-component-visual-slice':effectSliceOnly?'mobile-effect-full-chain-slice':firstChapterOnly?'actual-first-chapter-auto-handoff':'continuous-course-and-actual-settings'
+  report.mode=settingsOnly?'actual-settings-only':visualSliceOnly?'real-component-visual-slice':effectSliceOnly?'mobile-effect-full-chain-slice':firstChapterOnly?'first-act-victory':'five-act-campaign'
   async function inspectNotificationSettings(viewport) {
     assert.equal(await page.evaluate(()=>window.__notificationQA.requests),viewport.width===1366?0:1,
       'Permission must not be requested by import, connection, route changes or teaching')
@@ -632,163 +600,140 @@ try {
     report.notificationSettings.push({viewport,explicitPermissionRequests:1,toggleBounds,style,
       scope:'real settings UI with controlled Notification API; not actual OS delivery or four live server event chains'})
   }
-  if(visualSliceOnly) {
-    const desktop={width:1366,height:768}
-    const visualViewports=[desktop,{width:390,height:844},{width:844,height:390}]
-    const settledShellLayout=async viewport=>{
-      const before=await page.evaluate(()=>{
-        const sidebar=document.querySelector('.site-sidebar'),content=document.querySelector('.site-content'),root=document.querySelector('.site-shell')
-        const rect=e=>{const r=e?.getBoundingClientRect();return r?{x:r.x,y:r.y,width:r.width,height:r.height,right:r.right,bottom:r.bottom}:null}
-        return {root:rect(root),sidebar:rect(sidebar),content:rect(content),sidebarTransform:sidebar?getComputedStyle(sidebar).transform:null,
-          sidebarTransition:sidebar?getComputedStyle(sidebar).transition:null,sidebarClass:sidebar?.className}
-      })
-      if(viewport.width<=700||viewport.height<=640) await page.waitForFunction(()=>document.querySelector('.site-sidebar')?.getBoundingClientRect().right<=1)
-      const after=await page.evaluate(()=>{
-        const sidebar=document.querySelector('.site-sidebar'),content=document.querySelector('.site-content'),root=document.querySelector('.site-shell')
-        const rect=e=>{const r=e?.getBoundingClientRect();return r?{x:r.x,y:r.y,width:r.width,height:r.height,right:r.right,bottom:r.bottom}:null}
-        return {root:rect(root),sidebar:rect(sidebar),content:rect(content),sidebarTransform:sidebar?getComputedStyle(sidebar).transform:null,
-          sidebarTransition:sidebar?getComputedStyle(sidebar).transition:null,sidebarClass:sidebar?.className}
-      })
-      return {before,after}
-    }
-    for(const viewport of visualViewports) {
-      await page.setViewportSize(viewport)
-      await page.locator('[data-tutorial-introduction]').waitFor()
-      const shellLayout=await settledShellLayout(viewport)
-      await page.waitForFunction(()=>[...document.querySelectorAll('.intro-card-native-image')].every(image=>image.complete&&image.naturalWidth>0))
-      const layout=await page.evaluate(()=>{
-        const box=selector=>{const e=document.querySelector(selector);const r=e?.getBoundingClientRect();return r?{x:r.x,y:r.y,width:r.width,height:r.height,right:r.right,bottom:r.bottom}:null}
-        const content=document.querySelector('.site-content')
-        return {documentClientWidth:document.documentElement.clientWidth,documentScrollWidth:document.documentElement.scrollWidth,
-          windowScrollX:scrollX,contentScrollLeft:content?.scrollLeft,contentClientWidth:content?.clientWidth,contentScrollWidth:content?.scrollWidth,
-          hub:box('.battle-hub'),tutorial:box('.tutorial-page'),conversation:box('.tutorial-conversation')}
-      })
-      report.cases.push({scope:'goal-layout-observation',viewport,layout,shellLayout})
-      await page.screenshot({path:path.join(out,viewport.width+'x'+viewport.height+'-goal-introduction.png')})
-    }
-    await page.setViewportSize(desktop)
-    await settledShellLayout(desktop)
-    const panel=page.locator('[data-tutorial-introduction]')
-    await tap(panel.locator('.conversation-choices').getByRole('button',{name:'下一步',exact:true}),'open card-type introduction')
-    await panel.getByRole('button',{name:'查看韩信卡牌详情',exact:true}).waitFor()
-    const visualCases=[]
-    for(const viewport of visualViewports) {
-      const existing=page.getByRole('button',{name:'关闭卡牌详情',exact:true})
-      if(await existing.count()) await tap(existing,'close details before viewport switch')
-      await page.setViewportSize(viewport)
-      await settledShellLayout(viewport)
-      await tap(panel.getByRole('button',{name:'查看韩信卡牌详情',exact:true}),'open real shared card details '+viewport.width)
-      await page.locator('.catalog-detail-dialog').waitFor()
-      await page.waitForFunction(()=>document.querySelectorAll('.catalog-detail-dialog .tutorial-intro-detail-focus').length>=5)
-      await page.waitForFunction(()=>{
-        const image=document.querySelector('.catalog-detail-dialog .l12-card-image__img')
-        return image?.complete&&image.naturalWidth>0&&image.closest('.l12-card-image')?.dataset.source!=='placeholder'
-      })
-      const layout=await page.evaluate(()=>{
-        const rect=e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,right:r.right,bottom:r.bottom}}
-        const dialog=document.querySelector('.catalog-detail-dialog')
-        const focused=[...document.querySelectorAll('.catalog-detail-dialog .tutorial-intro-detail-focus')]
-        return {dialog:rect(dialog),focus:focused.map(e=>({text:e.textContent.trim(),...rect(e)}))}
-      })
-      assert(layout.focus.some(field=>field.text==='费用')&&layout.focus.some(field=>field.text==='兵力')
-        &&layout.focus.some(field=>field.text.includes('效果')),'Cost, troops and effect are highlighted')
-      assert(layout.dialog.x>=0&&layout.dialog.y>=0&&layout.dialog.right<=viewport.width+1&&layout.dialog.bottom<=viewport.height+1,
-        'Shared details fit the viewport')
-      assert(layout.focus.every(field=>field.y>=layout.dialog.y-1&&field.bottom<=layout.dialog.bottom+1),
-        'Every focused field is actually visible inside the shared details viewport')
-      const screenshot=path.join(out,viewport.width+'x'+viewport.height+'-card-details-focus.png')
-      await page.screenshot({path:screenshot})
-      visualCases.push({viewport,screenshot,layout})
-    }
-    await tap(page.getByRole('button',{name:'关闭卡牌详情',exact:true}),'close short-landscape card details')
-    await tap(panel.locator('.conversation-choices').getByRole('button',{name:'下一步',exact:true}),'continue from short-landscape card introduction')
-    assert.equal(await panel.locator('.guide-speaker h2').innerText(),'手牌来自牌库')
-    report.visualInteractionChecks={shortLandscapeClose:'touch-reachable',shortLandscapeNext:'touch-reachable',nextTitle:'手牌来自牌库'}
-    report.cases.push({scope:'Visual slice only: real shared card details for a card in the frozen public Chang\u2019e deck; no gameplay-chain claim.',visualCases})
-  } else for(const [viewportIndex,viewport] of (effectSliceOnly
-    ? effectViewports
-    : practice?[{width,height}]:[{width:1366,height:768},{width:844,height:390},{width:390,height:844}]).entries()) {
+  for(const viewport of (effectSliceOnly ? effectViewports : [{width,height}])) {
     await page.setViewportSize(viewport)
     if(settingsOnly){await inspectNotificationSettings(viewport);report.cases.push({viewport,scope:'settings-only; no gameplay'});continue}
-    if(viewportIndex>0) {
-      if(new URL(page.url()).pathname==='/battle') await tap(page.locator('.mode-tabs').getByRole('button',{name:'教学',exact:true}),'reopen the course after completion CTA')
-      await tap(page.getByRole('button',{name:'重新学习第一章',exact:true}),'repeat coherent chapter')
+    const chapter={viewport,scenes:[]}
+    const interruptions=viewport.width===667
+    const action=async name=>tap(page.getByRole('button',{name,exact:true}).filter({visible:true}).first(),name)
+    const slot=(row,slot)=>page.locator('[data-player-index="0"] .formation-slot.available[data-tutorial-row="'+row+'"]'+(slot==null?'':'[data-tutorial-slot="'+slot+'"]')).first()
+    const selectUnit=async (card,move=false)=>{
+      const id=card.instanceId
+      const sel=(move?'[data-tutorial-anchor="field-slot"]':'.hand-card-wrap')+'[data-tutorial-card-instance="'+id+'"]'
+      await tap(page.locator(sel).filter({visible:true}).first(),'select '+card.name)
+      const button=await visibleAction(move?'move':'play-card',id)
+      const openSlots=page.locator('[data-player-index="0"] .formation-slot.available').first()
+      const panel=page.getByRole('button',{name:move?'移动':'打出',exact:true}).filter({visible:true}).first()
+      await button.or(openSlots).or(panel).first().waitFor()
+      if(!await openSlots.isVisible()) await tap(await button.isVisible()?button:panel,'formation action')
     }
-    if(practice) {
-      const helpers={page,viewport,report,waitState,observe,tap,visibleAction,choosePromptCard,resolveOwnPrompt,pause,guide,inspectGuide,readScene,
-        capture:name=>page.screenshot({path:path.join(out,name+'.png')})}
-      if(practice==='trial') await (await import('./tutorial-trial-play.mjs')).playTrials(helpers)
-      else await (await import('./tutorial-preparation-play.mjs')).playPreparation(helpers)
-      continue
+    const sample=async name=>{
+      await pause(320)
+      const s=await observe()
+      const row={name,matchId:s.matchId,phase:s.phase,lesson:s.tutorial?.lessonId,step:s.tutorial?.stepId,done:s.learning?.done,
+        hp:s.self?.master.hp,ready:s.self?.morale.filter(c=>!c.tapped).length,revision:s.revision}
+      chapter.scenes.push(row)
+      console.log('STEP',name,row.step,row.done)
+      await page.screenshot({path:path.join(out,name+'.png')})
+      return s
     }
-    const titles=await readIntroduction(viewport)
-    const chapter={viewport,introduction:titles,scenes:[]}
-    for(const [index,scene] of ['deploy','move','combat'].entries()) {
-      const initial=await waitState(s=>s.tutorial?.lessonId===scene&&!s.pending,'start '+scene)
-      const transportStart=report.transport.length
-      await page.waitForURL('**/game')
-      assert.equal(initial.gm,false)
-      assert.equal(initial.self.master.masterName,'嫦娥')
-      assert(initial.self.hand.length<=3,'Every first-chapter practice must use only a few real hand cards, not hide a larger hand')
-      const readings=[]
-      await readScene(viewport,scene,readings)
-      const beforeAction=await inspectGuide(viewport,scene+' action')
-      const practice=scene==='deploy'?initial.self.hand.find(c=>c.cardId==='ST01-05')
-        :scene==='move'?initial.self.field[1][1]:initial.self.field[0][0]
-      assert.equal(practice?.cardId,'ST01-05','Use the practice card from the frozen public Chang\u2019e deck')
-      const instance=practice.instanceId
-      await page.screenshot({path:path.join(out,viewport.width+'-'+scene+'-action.png')})
-      if(scene==='deploy'||scene==='move'){
-        await tap(page.locator(scene==='deploy'
-          ?'.hand-card-wrap[data-tutorial-card-instance="'+instance+'"]'
-          :'[data-tutorial-anchor="field-slot"][data-tutorial-card-instance="'+instance+'"]'), 'select practice '+scene)
-        const action=await visibleAction(scene==='deploy'?'play-card':'move',instance)
-        if(await action.count())await tap(action,'choose '+scene+' action')
-        await page.locator('[data-player-index="0"] .formation-slot.available').first().waitFor()
-        await tap(page.locator('[data-player-index="0"] .formation-slot.available').first(),'legal destination')
-      } else {
-        await tap(page.locator('[data-tutorial-anchor="field-slot"][data-tutorial-card-instance="'+instance+'"]'),'select attacker')
-        await tap(await visibleAction('attack',instance),'attack')
-        await tap(page.locator('[data-player-index="1"] .mini-master.targetable'),'attack enemy master')
-        await settleTo(s=>s.tutorial?.stepId==='end-turn','own attack')
-        await readScene(viewport,scene,readings)
-        await tap(await visibleAction('end-turn'),'end turn')
-        await settleTo(s=>s.tutorial?.stepId==='defend','opponent attack')
-        await readScene(viewport,scene,readings)
-        await inspectGuide(viewport,'real defense decision')
-        await tap(page.getByRole('button',{name:'不抵挡',exact:true}).filter({visible:true}).first(),'decline defense')
+    const start=async lesson=>{
+      const s=await waitState(s=>s.tutorial?.lessonId===lesson&&!s.pending,'enter '+lesson,20000)
+      assert(!s.gm)
+      return s
+    }
+    async function finish(lesson,count) {
+      await waitState(s=>s.tutorial?.lessonId===lesson&&s.learning?.version===3&&s.learning.done===count&&!s.pending,'saved '+lesson,22000)
+      await page.locator(lesson==='breach'?'.game-over[role=dialog]':'.trial-conclusion').waitFor()
+      const final=await sample(lesson+'-result')
+      assert.equal(final.tutorial.status,'completed')
+      return final
+    }
+    async function advance(lesson){
+      await tap(page.locator('[data-next-scene]'),'continue to '+lesson)
+      return start(lesson)
+    }
+    const entry=page.locator('.tutorial-page [data-scene=breach]')
+    await entry.waitFor()
+    await entry.scrollIntoViewIfNeeded()
+    assert.equal(await page.locator('.tutorial-page nav button').count(),5)
+    assert.equal(await page.locator('.tutorial-page nav button:disabled').count(),4)
+    if(process.env.L12_TUTORIAL_REAL_CARD_ART==='1') {
+      const cover=page.locator('.tutorial-page .portrait img')
+      await cover.waitFor()
+      // The component can replace its thumbnail with a higher-resolution node.
+      // Inspect the live image instead of decoding a detached source.
+      await page.waitForFunction(()=>{
+        const img=document.querySelector('.tutorial-page .portrait img')
+        return img?.complete&&img.naturalWidth>0&&getComputedStyle(img).visibility==='visible'
+      })
+    }
+    await sample('opening')
+    if(visualSliceOnly){report.cases.push(chapter);continue}
+    await tap(entry,'first act')
+    const breach=await start('breach')
+    await page.locator('[data-trial-cue]').waitFor()
+    const ids=Object.keys(breach.legalAttackTargets).filter(id=>breach.legalAttackTargets[id].includes('master'))
+    assert.equal(ids.length,2)
+    if(viewport.width<500)ids.reverse()
+    for(const [i,id] of ids.entries()){
+      const attacker=page.locator('[data-tutorial-anchor="field-slot"][data-tutorial-card-instance="'+id+'"]').filter({visible:true}).first()
+      await tap(attacker,'select attacker')
+      await tap(await visibleAction('attack',id),'attack')
+      await tap(page.locator('[data-player-index="1"] .mini-master.targetable'),'master')
+      await waitState(s=>!s.pending&&s.enemy.master.hp===1-i,'one damage')
+      if(!i){
+        await page.locator('[data-first-strike=false]').waitFor()
+        await sample('independent')
+        await tap(attacker,'inspect rested attacker')
+        assert.match(await page.locator('[data-trial-cue]').innerText(),/已休整/)
       }
-      const final=await completedFrame(scene,initial.matchId,transportStart)
-      assert(final.revision>initial.revision)
-      if(index<2) {
-        const next=await waitState(s=>s.tutorial?.lessonId===['deploy','move','combat'][index+1]&&!s.pending,'continuous next scene')
-        assert.equal(next.learning.reviewedScenes.length,index+1)
-        const handoff=report.transport.slice(transportStart)
-        const leave=handoff.findIndex(e=>e.direction==='sent'&&e.type==='leaveRoom')
-        const ack=handoff.findIndex(e=>e.direction==='received'&&e.type==='roomLeft')
-        const create=handoff.findIndex(e=>e.direction==='sent'&&e.type==='createTutorial')
-        report.projectedObservations=await page.evaluate(()=>window.__tutorialProjectionObservations||[])
-        const leaving=report.projectedObservations.filter(event=>event.kind==='leavingRoom'&&event.matchId===initial.matchId)
-        assert.equal(leaving.length,1,'One automatic leave for this exact completed match')
-        assert.equal(leaving[0].status,'completed')
-        assert(leaving[0].order>final.order,'Completion is observed before automatic room retirement')
-        assert(leave>=0&&ack>leave&&create>ack,'Auto next scene follows actual roomLeft')
-        assert.equal(handoff.filter(e=>e.direction==='sent'&&e.type==='leaveRoom').length,1,'Only one leave request for one completed exercise')
-        assert.equal(handoff.filter(e=>e.direction==='sent'&&e.type==='createTutorial').length,1,'Only one next exercise without an extra confirmation')
-      }else{
-        await waitState(s=>s.tutorial?.lessonId==='response'&&!s.pending,'first chapter auto continues to response')
-        assert.equal((await observe()).learning.reviewedScenes.length,3)
+    }
+    assert.equal((await finish('breach',1)).winner,0)
+    if(firstChapterOnly){await action('返回教学');await waitState(s=>!s.matchId&&!s.room,'left first act');report.cases.push(chapter);continue}
+    await action('第二幕 · 赶到前排')
+    for(const scene of ['deploy','move']){
+      let initial=scene==='deploy'?await start(scene):await advance(scene)
+      if(scene==='move'&&interruptions){
+        await guide().waitFor()
+        await selectUnit(initial.self.field[1][1],true)
+        await tap(slot(1,0),'legal lateral move')
+        await settleTo(s=>s.tutorial?.status==='completed','lateral result')
+        await page.getByText('还在后排',{exact:true}).waitFor()
+        assert.equal((await sample('lateral')).learning.done,2)
+        assert.equal(await page.locator('[data-next-scene]').count(),0)
+        await action('重试这一幕')
+        initial=await waitState(s=>s.tutorial?.lessonId==='move'&&!s.pending&&s.matchId!==initial.matchId,'retry move')
       }
-      chapter.scenes.push({scene,initialRevision:initial.revision,finalRevision:final.revision,
-        beforeAction,readings,result:final.result,status:'authoritatively-completed-and-auto-continued'})
-      console.log('PASS continuous guided UI '+viewport.width+'x'+viewport.height+' '+scene)
+      await guide().waitFor()
+      await sample(scene)
+      const card=scene==='deploy'?initial.self.hand.find(c=>c.cardId==='ST01-05'):initial.self.field[1][1]
+      assert.equal(card.cardId,'ST01-05')
+      assert.equal(await guide().getAttribute('data-tutorial-reading'),'false')
+      await selectUnit(card,scene==='move')
+      await tap(slot(0,1),'legal front')
+      await settleTo(s=>s.tutorial?.status==='completed',scene)
+      const state=await finish(scene,scene==='deploy'?2:3)
+      assert.equal(state.self.field[0][1].instanceId,card.instanceId)
+      assert.equal(state.self.field[0][1].troops,card.troops)
+      if(scene==='deploy')assert.equal(state.self.morale.filter(c=>!c.tapped).length,0)
+      assert.equal(Boolean(state.legalAttackTargets?.[card.instanceId]?.length),scene==='move')
+      assert.equal(initial.self.morale.filter(c=>!c.tapped).length-state.self.morale.filter(c=>!c.tapped).length,scene==='deploy'?3:1)
     }
-    if(firstChapterOnly) {
-      await tap(guide().locator('summary'),'open tutorial auxiliary actions')
-      await tap(guide().getByRole('button',{name:'退出教学',exact:true}),'exit before second chapter')
-      await waitState(s=>!s.room&&!s.matchId&&!s.pending,'first-chapter-only exit')
-      report.cases.push(chapter); continue
+    const ambush=await advance('ambush')
+    await page.locator('[data-trial-cue]').waitFor()
+    await sample('ambush')
+    async function block(s){
+      await tap(page.locator('.hand-card-wrap[data-tutorial-card-instance="'+s.self.hand[0].instanceId+'"]').filter({visible:true}).first(),'block with Nie')
+      await tap(await visibleAction('confirm-defense'),'confirm defense')
     }
+    await block(ambush)
+    assert.equal((await finish('ambush',4)).self.master.hp,10)
+    await advance('last-stand')
+    await page.locator('[data-trial-cue]').waitFor()
+    await tap(await visibleAction('decline-defense'),'take lethal hit')
+    await page.locator('.game-over[role=dialog]').waitFor()
+    const loss=await sample('defeat')
+    assert.equal(loss.winner,1)
+    assert.equal(loss.learning.done,4)
+    await action('重试这一幕')
+    const retry=await waitState(s=>s.tutorial?.lessonId==='last-stand'&&s.matchId!==loss.matchId&&!s.pending,'retry')
+    await page.locator('[data-trial-cue]').waitFor()
+    await block(retry)
+    assert.equal((await finish('last-stand',5)).self.master.hp,1)
+    await advance('response')
+    await guide().waitFor()
+    await sample('artifact')
     const responseStart=await waitState(s=>s.tutorial?.lessonId==='response'&&!s.pending,'response chapter')
     const responseTransportStart=report.transport.length
     await page.waitForURL('**/game')
@@ -800,7 +745,7 @@ try {
     assert.equal(responseStart.tutorial.focus.legionInstanceId,null,'Future library identity is not disclosed')
     const responseCounter=responseStart.self.hand.find(c=>c.cardId==='ST01-10')
     assert(responseCounter)
-    assert.equal(responseStart.learning.responseReviewed,undefined)
+    assert.equal(responseStart.learning.done,5)
     await readScene(viewport,'response-artifact',responseReadings)
     await tap(page.locator('[data-player-index="0"] [data-l12-zone="relic"]'),'open Shanhe abilities')
     await tap(page.locator('[data-tutorial-ability="artifactSearch"]').filter({visible:true}),'activate actual artifact search')
@@ -823,6 +768,7 @@ try {
         selectedCard:{instanceId:discardCard.instanceId,cardId:discardCard.cardId},zone:'graveyard',
         present:searchState.self.graveyard.some(card=>card.instanceId===discardCard.instanceId),nextPromptKind:searchState.prompts.find(p=>p.playerIndex===0)?.kind}})
     await readScene(viewport,'response-search-pick',responseReadings)
+    assert.match(await guide().innerText(), /聂隐娘[\s\S]*其他可选牌也合法/)
     const legionId=searchState.tutorial.focus.legionInstanceId
     const searchPrompt=searchState.prompts.find(p=>p.playerIndex===0&&p.validChoices.includes(legionId))
     assert(searchPrompt.validChoices.includes(legionId))
@@ -976,97 +922,86 @@ try {
       slotTouch,handPrompt:{promptId:handPrompt.promptId,kind:handPrompt.kind},slotPrompt:{promptId:slotPrompt.promptId,kind:slotPrompt.kind},
       acknowledgements:[handAck,slotAck],readback:{revision:responseFinal.revision,stepId:responseFinal.tutorial.stepId,
         selectedCardInstanceId:legionId,enteredCard:entered,row:selectedRow,slot:selectedSlot,zone:'field',active:entered?.tapped===false,status:responseFinal.tutorial.status}})
-    await waitState(s=>s.tutorial?.lessonId==='preparation'&&!s.pending&&s.learning.responseReviewed===true,'response real roomLeft and preparation')
-    chapter.response={initialRevision:responseStart.revision,finalRevision:responseFinal.revision,
-      readings:responseReadings,result:responseFinal.result,status:'authoritatively-completed-and-auto-continued'}
-    console.log('PASS continuous response UI '+viewport.width+'x'+viewport.height)
-    if(effectSliceOnly) {
-      await tap(guide().locator('summary'),'open tutorial auxiliary actions after effect slice')
-      await tap(guide().getByRole('button',{name:'退出教学',exact:true}),'exit after mobile effect slice')
-      await waitState(s=>!s.room&&!s.matchId&&!s.pending,'mobile-effect-slice exit')
-      report.cases.push(chapter); continue
+    await finish('response',6)
+    let fifth=await advance('command')
+    if(interruptions){
+      await page.locator('[data-command-goal]').waitFor()
+      assert.equal((await sample('early-exit')).learning.done,6)
+      await action('返回教学主线')
+      await waitState(s=>!s.matchId&&!s.room&&!s.pending,'exit before opening')
+      const resume=page.locator('.tutorial-page [data-scene=command]')
+      await resume.waitFor()
+      assert.equal(await page.getByText('房间已关闭',{exact:true}).count(),0)
+      await resume.scrollIntoViewIfNeeded()
+      await tap(resume,'resume fifth act')
+      const prior=fifth
+      fifth=await start('command')
+      assert.notEqual(fifth.matchId,prior.matchId)
+      assert.equal(fifth.learning.done,6)
     }
-    const preparationStart=await observe(), preparationReadings=[], preparationPrompts=[]
-    assert.equal(preparationStart.gm,false)
-    assert.equal(preparationStart.tutorial.version,1)
-    for(let budget=0;budget<16;budget++) {
-      const state=await waitState(s=>!s.pending,'preparation current step')
-      if(state.tutorial?.lessonId!=='preparation')break
-      await readScene(viewport,'preparation-'+(state.prompts.find(p=>p.playerIndex===0)?.kind||state.phase),preparationReadings)
-      const prompt=state.prompts.find(p=>p.playerIndex===0)
-      if(prompt?.kind.startsWith('disaster-')) {
-        await page.waitForFunction(()=>{
-          const images=[...document.querySelectorAll('.l12-prompt-overlay .l12-card-image__img')]
-          return images.length>0&&images.every(image=>image.complete&&image.naturalWidth>0&&!image.closest('.placeholder'))
-        },null,{timeout:12000})
-      }
-      if(state.phase==='Mulligan'&&!state.self.mulliganDone) {
-        assert.equal(state.self.hand.length,6)
-        await tap(await visibleAction('confirm-mulligan'),'keep actual opening hand')
-      } else if(prompt) {
-        preparationPrompts.push(prompt.kind)
-        if(prompt.kind==='disaster-reveal') {
-          await tap(page.locator('[data-tutorial-prompt-id="'+prompt.promptId+'"] [data-tutorial-action="confirm-prompt"]').filter({visible:true}),'confirm public disaster cards')
-        } else {
-          assert(['initiative','disaster-ban','disaster-pick'].includes(prompt.kind),'Only real declared preparation prompts')
-          const choice=prompt.kind==='initiative'&&prompt.validChoices.includes('first')?'first':prompt.validChoices[0]
-          await choosePromptCard(prompt.promptId,choice,'preparation '+prompt.kind)
-        }
-      }
-      await waitState(s=>!s.pending&&(s.tutorial?.lessonId!=='preparation'||s.phase!==state.phase
-        ||s.prompts.find(p=>p.playerIndex===0)?.promptId!==prompt?.promptId||s.self?.mulliganDone!==state.self.mulliganDone),'preparation advanced')
-      if(budget===15)throw new Error('Preparation exceeded its real decision budget')
+    const objective=page.locator('[data-command-goal]')
+    await objective.waitFor()
+    const initialFifth=await sample('command')
+    const countBeforeHelp=report.transport.filter(t=>t.type==='gameAction').length
+    for(const name of ['提示','怎么做','收起'])await tap(objective.getByRole('button',{name,exact:true}),'ask '+name)
+    assert.equal((await observe()).revision,initialFifth.revision)
+    assert.equal(report.transport.filter(t=>t.type==='gameAction').length,countBeforeHelp)
+    const first=![390,667].includes(viewport.width)
+    for(let i=0;i<12;i++){
+      const s=await waitState(s=>!s.pending,'setup')
+      if(s.phase==='Mulligan')break
+      const p=s.prompts.find(p=>p.playerIndex===0)
+      assert(p)
+      if(p.kind==='disaster-reveal')await tap((await visibleAction('confirm-prompt')),'reveal')
+      else await choosePromptCard(p.promptId,p.kind==='initiative'?(first?'first':'second'):p.validChoices[0],p.kind)
+      await waitState(s=>!s.pending&&!s.prompts.some(other=>other.promptId===p.promptId),'advance '+p.kind)
     }
-    const finaleStart=await waitState(s=>s.tutorial?.lessonId==='finale'&&!s.pending&&s.learning.preparationReviewed===true,'preparation auto continues to finale')
-    assert(preparationPrompts.includes('initiative'))
-    for(const kind of ['disaster-ban','disaster-reveal','disaster-pick'])assert(preparationPrompts.includes(kind),'Student actually completed '+kind)
-    assert.equal(finaleStart.enemy.master.hp,2)
-    assert(finaleStart.self.hand.length<=3,'Finale uses a genuinely small hand, not hidden extra cards')
-    const finaleReadings=[], finaleTransportStart=report.transport.length
-    await readScene(viewport,'finale',finaleReadings)
-    let playerAttacks=0
-    for(let budget=0;budget<12;budget++) {
-      const state=await observe()
-      if(state.phase==='GameOver')break
-      if(state.pending){await pause(80);continue}
-      if(state.prompts.some(p=>p.playerIndex===0)){await resolveOwnPrompt();continue}
-      const id=Object.keys(state.legalAttackTargets||{}).find(id=>state.legalAttackTargets[id].includes('master'))
-      assert(id,'The legal finale must expose a real next attack')
-      await inspectGuide(viewport,'finale independent attack '+playerAttacks)
-      await tap(page.locator('[data-tutorial-anchor="field-slot"][data-tutorial-card-instance="'+id+'"]').filter({visible:true}).first(),'select legal finale attacker')
-      await tap(await visibleAction('attack',id),'finale attack')
-      await tap(page.locator('[data-player-index="1"] .mini-master.targetable'),'finale target master')
-      playerAttacks++
-      await settleTo(s=>s.phase==='GameOver'||s.phase==='Main'&&Object.keys(s.legalAttackTargets||{}).length>0,'finale attack committed')
+    await sample('mulligan')
+    await tap(await visibleAction('confirm-mulligan'),'keep hand')
+    const open=await settleTo(s=>s.tutorial?.stepId==='command-open','first main')
+    assert.equal(open.learning.done,6)
+    await sample('own-turn')
+    let leader
+    if(!first){
+      leader=open.self.hand.find(c=>c.cardId==='ST01-09')
+      await selectUnit(leader)
+      await tap(slot(1,1),'rear')
+      const choice=await settleTo(s=>s.prompts.some(p=>p.validChoices?.includes('mode:none')),'optional draw')
+      const p=choice.prompts.find(p=>p.validChoices?.includes('mode:none'))
+      await choosePromptCard(p.promptId,'mode:none','decline optional draw')
+      await settleTo(s=>s.tutorial?.stepId==='command-open','still first turn')
     }
-    const finaleFinal=await completedFrame('finale',finaleStart.matchId,finaleTransportStart)
-    assert.equal(finaleFinal.result.phase,'GameOver');assert.equal(finaleFinal.result.winner,0)
-    assert.equal(playerAttacks,2,'Player, not a script, performs the final two attacks')
-    const savedFinal=await waitState(s=>s.learning.finaleReviewed===true&&s.phase==='GameOver','final result and account-local progress')
-    assert.equal(savedFinal.room,finaleStart.room,'Victory remains visible until the existing final exit')
-    assert.equal(report.transport.slice(finaleTransportStart).filter(e=>e.direction==='sent'&&e.type==='leaveRoom').length,0)
-    await page.getByRole('dialog',{name:'对局结果',exact:true}).waitFor()
-    await page.screenshot({path:path.join(out,viewport.width+'-finale-victory.png')})
-    const finaleExitTransportStart=report.transport.length
-    await tap(page.getByRole('button',{name:'完成教学',exact:true}),'finish actual course')
-    await waitState(s=>!s.room&&!s.matchId&&!s.pending,'final course roomLeft')
-    const finalExit=report.transport.slice(finaleExitTransportStart)
-    const finalLeave=finalExit.findIndex(e=>e.direction==='sent'&&e.type==='leaveRoom')
-    const finalLeft=finalExit.findIndex(e=>e.direction==='received'&&e.type==='roomLeft')
-    assert(finalLeave>=0&&finalLeft>finalLeave,'Completed teaching must receive actual roomLeft after its leave request')
-    await page.waitForURL('**/battle/tutorial')
-    await page.getByRole('heading',{name:'你已完成新手教学',exact:true}).waitFor()
-    const firstGameLink=page.getByRole('link',{name:'前往对战',exact:true})
-    assert.equal(await firstGameLink.getAttribute('href'),'/battle')
-    await tap(firstGameLink,'leave completed teaching for the normal lobby')
-    await page.waitForURL('**/battle')
-    await waitState(s=>!s.room&&!s.matchId&&!s.pending,'normal lobby without tutorial room')
-    assert.equal(report.transport.slice(finaleTransportStart).filter(e=>e.direction==='sent'&&['joinMatchmaking','createRoom','joinRoom'].includes(e.type)).length,0,'Completion CTA does not automatically create or queue a normal game')
-    chapter.handoff={route:'/battle',roomCleared:true,roomLeftReceived:true,automaticNormalGameRequests:0}
-    chapter.preparation={readings:preparationReadings,prompts:preparationPrompts,status:'actual-preparation-completed'}
-    chapter.finale={readings:finaleReadings,playerAttacks,result:finaleFinal.result,status:'actual-victory-and-saved-progress'}
-    await inspectNotificationSettings(viewport)
-    console.log('PASS continuous full course '+viewport.width+'x'+viewport.height)
+    await tap(await visibleAction('end-turn'),'end opening turn')
+    const decide=await settleTo(s=>s.tutorial?.stepId==='command-decide','next decision')
+    assert.equal(decide.matchId,fifth.matchId)
+    assert.equal(decide.learning.done,6)
+    assert(decide.enemy.field.flat().some(c=>c?.cardId==='ST04-09'))
+    await sample('decision')
+    if(interruptions){
+      await page.reload({waitUntil:'domcontentloaded'})
+      const returned=await waitState(s=>s.status==='online'&&s.matchId===decide.matchId&&s.tutorial?.stepId==='command-decide'&&!s.pending,'resume exact decision',25000)
+      assert.equal(returned.learning.done,6)
+      assert.equal(returned.revision,decide.revision)
+      await objective.waitFor()
+      await sample('reconnected')
+    }
+    await selectUnit(first?decide.self.hand.find(c=>c.cardId==='ST01-05'):leader,!first)
+    await tap(slot(0,1),'decide')
+    await settleTo(s=>s.tutorial?.status==='completed','lesson completion')
+    const finished=await finish('command',7)
+    assert.equal(finished.phase,'Main')
+    assert.equal(finished.matchId,fifth.matchId)
+    assert.equal(finished.self.field[0][1].cardId,first?'ST01-05':'ST01-09')
+    await action('返回教学')
+    await waitState(s=>!s.matchId&&!s.pending&&!s.room,'graduate')
+    await page.getByText('五幕已完成',{exact:true}).waitFor()
+    const hub=await sample('graduated')
+    assert(!/房间已关闭|已离开结算并返回大厅/.test(hub.notice||''),'graduation should not report a room failure')
+    assert.equal(await page.getByText('房间已关闭',{exact:true}).count(),0)
+    assert.equal(await page.locator('.tutorial-page nav button:disabled').count(),0)
+    assert.equal(report.transport.filter(t=>t.type==='createTutorial'&&t.direction==='sent').length,interruptions?10:8)
+    assert(!report.transport.some(t=>['joinMatchmaking','createRoom','joinRoom'].includes(t.type)))
+    chapter.handoff={roomCleared:true,automaticNormalGameRequests:0}
     report.cases.push(chapter)
   }
   assert.deepEqual(report.errors,[])

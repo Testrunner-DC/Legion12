@@ -39,7 +39,7 @@ const files = {
   overlay: 'src/l12/tutorial/TutorialGuidanceOverlay.vue', progress: 'src/l12/tutorial/tutorialProgress.ts',
   course: 'src/l12/tutorial/tutorialCourse.ts', guide: 'src/l12/tutorial/tutorialGuidance.ts',
   router: 'src/router/index.ts', admin: 'src/l12/site/adminSections.ts', sandbox: 'src/l12/site/SandboxPage.vue',
-  script: 'scripts/test-tutorial-contract.mjs',
+  script:'scripts/test-tutorial-contract.mjs', command:'src/l12/tutorial/TutorialCommand.vue', trial:'src/l12/tutorial/TutorialTrial.vue',
   finalChapter: 'src/l12/tutorial/tutorialFinalChapter.ts', finalChapterTests: 'scripts/test-tutorial-final-chapter.mjs',
 }
 const source = Object.fromEntries(Object.entries(files).map(([key, relative]) =>
@@ -47,31 +47,18 @@ const source = Object.fromEntries(Object.entries(files).map(([key, relative]) =>
 const cases = []
 function check(name, work) { work(); cases.push(name); console.log(`PASS ${name}`) }
 
-check('one continuous first chapter opens inline without a second directory link', () => {
-  assert.match(source.hub, /<TutorialPage v-else embedded\s*\/>/)
-  assert.doesNotMatch(source.hub + source.page, /进入教学目录|lesson-grid|开始本关|三关可任选/)
-  for (const chapter of ['初识十二军团', '卡牌效果与响应', '完成一场对局']) assert.ok(source.course.includes(chapter))
-  assert.match(source.page, /你已完成新手教学/)
-  for (const id of ['goal', 'cards', 'hand', 'morale', 'practice']) assert.match(source.course, new RegExp(`id: '${id}'`))
-  assert.doesNotMatch(source.page + source.overlay, /questionOpen|我想了解|回到主线/)
-  const introductionTemplate = source.page.slice(source.page.indexOf('<section v-if="introductionOpen"'), source.page.indexOf('<section v-else-if'))
-  const mainActions = introductionTemplate.slice(introductionTemplate.indexOf('<div class="conversation-choices">'))
-  assert.equal((mainActions.match(/<button/g) ?? []).length, 1, 'Each introduction step has one main action')
+check('one five-act entry resumes the exact next scene without an introduction gate', () => {
+  assert.match(source.page, /startPracticeScene\(scene\)/)
+  assert.match(source.page, /tutorialSceneSequence\[progress.value.done\]/)
+  assert.doesNotMatch(source.page, /markGuidedIntroductionRead|introductionOpen|finaleReviewed/)
+  assert.match(source.page, /五幕已完成/)
 })
-check('introductions explain goals, card types, resource origins and tradeoffs in Legion12 terms', () => {
-  for (const text of ['血量降至0', '主宰', '军团', '战术', '圣物', '手牌来自牌库', '牌库顶部抽1张',
-    '先攻首回合不抽', '士气牌库', '追加2张', '追加1张', '重置阶段', '费用', '兵力', '效果']) assert.ok(source.course.includes(text), text)
-  assert.doesNotMatch(source.page + source.course + source.overlay + source.guide, /部署|法力|召唤/)
-  const template = parse(source.overlay, { filename: files.overlay }).descriptor.template.content
-  assert.doesNotMatch(template, /\{\{[^}]*\b(?:instanceId|cardInstanceId|lessonId|stepId)\b/)
-  assert.match(source.page, /CatalogCardDetails/)
-  assert.match(source.page, /loadDeckCatalog/)
-  assert.match(source.page, /const labels = new Set\(\['费用', '兵力', '血量'\]\)/, 'Highlight only fields present in the shared details, including real master HP')
-  assert.match(source.page, /:aria-label="`查看\$\{card\.name\}卡牌详情`"/)
-  assert.doesNotMatch(source.page, /<dt>费用<\/dt>|<dt>兵力<\/dt>|<b>效果<\/b>/, '教学页不得复制卡牌详情')
+check('requests for help only change the current level, never submit game commands', () => {
+  assert.match(source.command, /level = \(level \+ 1\) % 3/)
+  assert.doesNotMatch(source.command, /sendCommand|emit\(|\.\/net|localStorage/)
+  assert.match(source.command, /props\.tutorial\.stepId[\s\S]*command-decide/)
 })
-check('guide stays on the real board with linear dialogue and non-intercepting focus', () => {
-  assert.doesNotMatch(source.page + source.overlay + source.game, /继续主线|继续教学主线/)
+check('guide stays on the real board with non-intercepting focus', () => {
   const template = parse(source.overlay, { filename: files.overlay }).descriptor.template.content
   assert.doesNotMatch(template, /\{\{\s*tutorial\.(?:lessonId|stepId)|服务器权威|不会通关|判定说明/)
   assert.doesNotMatch(template, /tutorial-help|tutorial-cause-and-result|为什么|会发生什么/)
@@ -136,20 +123,19 @@ check('completion is bound to authoritative completed tutorial identity only', (
   assert.match(source.game, /recordGuidedSceneReview/)
   assert.match(source.game, /tutorialHandoffDecision/)
   assert.match(source.game, /acceptedTutorialHandoffIdentity/)
-  assert.match(source.game, /if \(!beginTutorialHandoff\([\s\S]*?\)\) return/)
+  assert.match(source.game, /@play="beginTutorialHandoff"/)
   assert.match(source.game, /acceptedTutorialHandoffIdentity\.value = identity/)
   assert.match(source.overlay, /props\.tutorial\.accountId[\s\S]*props\.tutorial\.sessionId[\s\S]*props\.tutorial\.connectionGeneration/)
   assert.match(source.overlay, /props\.tutorial\.roomCode[\s\S]*props\.tutorial\.matchId[\s\S]*props\.tutorial\.lessonId/)
   assert.match(source.game, /tutorialRoom \? '\/battle\/tutorial'/)
   assert.match(source.game, /sandboxRoom \? '\/sandbox'/)
-  assert.match(source.page, /v-if="l12State\.notice"[^>]*role="alert"/)
+  assert.match(source.page, /v-if="!props\.embedded && l12State\.notice"[^>]*role="status"/)
   assert.match(source.page, /guidedTutorialPersistenceState/)
   assert.match(source.page, /retryGuidedTutorialProgress/)
-  assert.match(source.page, /matchmakingBusy[\s\S]*请先取消当前匹配，再开始教学/)
-  assert.match(source.page, /请先结束并退出当前对局，再开始教学/)
+  assert.match(source.page, /matchmakingBusy \|\| roomBusy[\s\S]*请先退出匹配或当前房间/)
 })
 check('new SFC script blocks compile independently', () => {
-  for (const name of ['page', 'overlay']) {
+  for (const name of ['page','overlay','trial','command']) {
     const descriptor = parse(source[name], { filename: files[name] }).descriptor
     assert.ok(compileScript(descriptor, { id: `tutorial-${name}` }).content)
   }
@@ -181,12 +167,11 @@ function setupNodes(sfc) {
 const course = await import('data:text/javascript;base64,' + Buffer.from(ts.transpileModule(source.course, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText).toString('base64'))
-check('independent practice has no next chapter or graduation', () => {
-  for (const lesson of ['breach', 'ambush', 'last-stand']) {
-    assert.equal(course.isTutorialTrial(lesson), true)
-    assert.equal(course.nextTutorialScene(lesson), null)
+check('trial format is separate from the order and the last act has no successor', () => {
+  for (const [i,id] of progress.tutorialSceneSequence.entries()) {
+    assert.equal(course.isTutorialTrial(id),['breach','ambush','last-stand'].includes(id))
+    assert.equal(progress.nextTutorialScene(id),progress.tutorialSceneSequence[i+1] ?? null)
   }
-  for (const lesson of course.tutorialSceneSequence) assert.equal(course.isTutorialTrial(lesson), false)
 })
 function actualFunctions(sfc, names, dependencies) {
   const tree = setupNodes(sfc)
@@ -289,42 +274,44 @@ check('actual combat notifier reports preparation for live teaching and replay b
   animations.clear(); run(0)
   assert.deepEqual(events, [['busyChange', false], ['presentationChange', false]])
 })
-check('actual parent and overlay retry a rejected completion and accept duplicates only once', () => {
+check('parent retries rejected completion and acknowledges duplicates without forcing exit', () => {
   const current = projection(), tutorial = ref(current), tutorialTransition = ref(null)
   const tutorialPresentationBusy = ref(true), acceptedTutorialHandoffIdentity = ref('')
   const l12State = { pendingAction: false, status: 'online', sessionId: current.sessionId,
     connectionGeneration: current.connectionGeneration, notice: '' }
-  let readable = false, leaves = 0, emitted = 0
+  let readable = false, leaves = 0, writes = 0
+  const lateralMove=ref(false)
   const parent = actualFunctions(source.game, ['beginTutorialHandoff', 'tutorialCompletionIdentity', 'continueTutorialMainline'], {
     tutorial, tutorialTransition, tutorialPresentationBusy, acceptedTutorialHandoffIdentity, l12State,
     platformState: { account: { id: current.accountId }, token: 'synthetic' },
     game: ref({ matchId: current.matchId }), tutorialProgressUnsaved: ref(false), tutorialProgressRetryIdentity: ref(''),
-    recordGuidedSceneReview: () => readable,
-    loadGuidedTutorialProgress: () => ({ reviewedScenes: readable ? ['deploy'] : [] }),
-    guidedTutorialPersistenceState: () => ({ unsaved: false }), isTutorialTrial: course.isTutorialTrial, nextTutorialScene: () => 'move',
+    recordGuidedSceneReview: () => { writes++; return readable },
+    loadGuidedTutorialProgress: () => ({ done: readable ? 2 : 0 }),
+    guidedTutorialPersistenceState: () => ({ unsaved: false }), lateralMove, campaign:ref(true),
+    tutorialSceneSequence:progress.tutorialSceneSequence,
     tutorialTransitionTimer: null, tutorialTransitionSlow: ref(false), setTimeout: () => 1,
     leaveRoom: () => { leaves++; l12State.pendingAction = true },
   })
   const key = parent.tutorialCompletionIdentity(current)
-  const props = { tutorial: current, connected: true,
-    get busy() { return Boolean(tutorialTransition.value || l12State.pendingAction) },
-    get presentationBusy() { return tutorialPresentationBusy.value },
-    get acceptedHandoffIdentity() { return acceptedTutorialHandoffIdentity.value } }
-  const child = actualFunctions(source.overlay, ['attemptCompletedHandoff'], {
-    props, completedIdentity: ref(key), stateAligned: ref(true), completedResultVisible: () => true,
-    emit: () => { emitted++; parent.continueTutorialMainline() },
-  })
-  child.attemptCompletedHandoff()
-  assert.equal(emitted, 0, 'busy preparation without DOM cannot request handoff')
-  tutorialPresentationBusy.value = false
-  child.attemptCompletedHandoff()
-  assert.equal(leaves, 0); assert.equal(acceptedTutorialHandoffIdentity.value, '')
-  readable = true
-  child.attemptCompletedHandoff()
-  assert.equal(leaves, 1); assert.equal(acceptedTutorialHandoffIdentity.value, key)
-  tutorialTransition.value = null; l12State.pendingAction = false
-  child.attemptCompletedHandoff()
-  assert.equal(leaves, 1); assert.equal(emitted, 2, 'parent acknowledgement stops repeated completed snapshots')
+  parent.continueTutorialMainline()
+  assert.equal(writes,0)
+  tutorialPresentationBusy.value=false
+  lateralMove.value=true
+  parent.continueTutorialMainline()
+  assert.equal(writes,0)
+  lateralMove.value=false
+  parent.continueTutorialMainline()
+  assert.equal(acceptedTutorialHandoffIdentity.value,'')
+  readable=true
+  parent.continueTutorialMainline()
+  parent.continueTutorialMainline()
+  assert.equal(writes,2)
+  assert.equal(acceptedTutorialHandoffIdentity.value,key)
+  assert.equal(leaves,0)
+  assert.equal(parent.beginTutorialHandoff('move'),true)
+  assert.equal(parent.beginTutorialHandoff('move'),false)
+  assert.equal(leaves,1)
+  assert.equal(tutorialTransition.value.binding.matchId,current.matchId)
 })
 check('reading and completion use separate real consumers while presentation release is watched', () => {
   const dialogueIndex = ref(0), dialogueDone = ref(false), instructionBlocked = ref(true)
@@ -338,34 +325,14 @@ check('reading and completion use separate real consumers while presentation rel
   assert.match(source.overlay, /watch\(\(\) => \[completedIdentity\.value[\s\S]*?props\.presentationBusy[\s\S]*?\] as const, queueRefresh/)
   assert.match(source.game, /:busy="Boolean\(tutorialTransition \|\| l12State\.pendingAction\)" :presentation-busy="tutorialPresentationBusy"/)
 })
-check('finale automatically records once but keeps victory until the original exit action', () => {
-  const current = projection({ lessonId: 'finale' }), tutorial = ref(current)
-  const acceptedTutorialHandoffIdentity = ref('')
-  const tutorialPresentationBusy = ref(true), tutorialTransition = ref(null)
-  const l12State = reactive({ pendingAction: false, status: 'online', sessionId: current.sessionId,
-    connectionGeneration: current.connectionGeneration })
-  let actualExitGuard = ref(true)
-  const tutorialFinaleExitBlocked = { get value() { return actualExitGuard.value } }
-  let records = 0, exits = 0
-  const actual = actualFunctions(source.game, ['tutorialCompletionIdentity', 'continueTutorialMainline', 'returnToLobby'], {
-    isTutorialTrial: course.isTutorialTrial, tutorial, acceptedTutorialHandoffIdentity, tutorialFinaleExitBlocked, tutorialTransition, tutorialPresentationBusy, l12State,
-    platformState: { account: { id: current.accountId } }, game: ref({ matchId: current.matchId }),
-    tutorialProgressUnsaved: ref(false), tutorialProgressRetryIdentity: ref(''),
-    recordGuidedSceneReview: () => { records++; return true }, loadGuidedTutorialProgress: () => ({ finaleReviewed: true }),
-    guidedTutorialPersistenceState: () => ({ unsaved: false }),
-    beginTutorialHandoff: target => { assert.equal(target, null); exits++; return true },
-  })
-  actualExitGuard = actualInitializer(source.game, 'tutorialFinaleExitBlocked', { computed, tutorial,
-    tutorialPresentationBusy, l12State, tutorialTransition, acceptedTutorialHandoffIdentity,
-    tutorialCompletionIdentity: actual.tutorialCompletionIdentity })
-  actual.returnToLobby(); actual.continueTutorialMainline()
-  assert.equal(records, 0); assert.equal(exits, 0, 'Early click while presentation is busy cannot leave or record')
-  tutorialPresentationBusy.value = false
-  actual.returnToLobby(); assert.equal(exits, 0, 'Presentation release alone is not a learning acknowledgement')
-  actual.continueTutorialMainline(); actual.continueTutorialMainline()
-  assert.equal(records, 1); assert.equal(exits, 0, 'Recording completion cannot dismiss the actual victory result')
-  actual.returnToLobby(); assert.equal(exits, 1, 'The existing final exit uses the real roomLeft handoff')
-  assert.match(source.overlay, /props\.tutorial\.lessonId === 'finale' \? '\.game-over\[role="dialog"\]'/)
+check('front row, not the old move result flag, controls progression', () => {
+  const tutorial=ref(projection({lessonId:'move'})), field=[[null],[{cardId:'ST01-05'}]]
+  const game=ref({you:0,players:[{field}]})
+  const wrong=actualInitializer(source.game,'lateralMove',{computed,tutorial,campaignResult:ref(true),game})
+  assert.equal(wrong.value,true)
+  game.value.players[0].field.reverse()
+  assert.equal(wrong.value,false)
+  assert.match(source.game,/tutorial.value !== current[\s\S]*gameOverPresentationReady.value/)
 })
 check('completed response without a card anchor uses the visible own master instead of deadlocking', () => {
   const selections = [], element = new (class VisibleMaster {})()
@@ -405,56 +372,20 @@ check('successful owned chapter retirement clears only its normal closure copy, 
   }
   assert.match(source.game, /if \(decision !== 'ready'\) return\s+if \(!transition.target\) \{ clearExpectedTutorialExitNotice\(\)/)
 })
-check('cold storage read denial exposes a bound retry and accepts exactly one handoff after recovery', () => {
-  const accountId = 'cold-handoff', current = projection({ accountId }), storage = new MemoryStorage()
-  storage.values.set(progress.guidedTutorialStorageKey(accountId), JSON.stringify({ version: 2, introductionRead: true, reviewedScenes: [] }))
-  let denied = true, leaves = 0, emitted = 0
-  const selected = { getItem(key) { if (denied) throw new Error('synthetic cold read denial'); return storage.getItem(key) },
-    setItem: (key, value) => storage.setItem(key, value) }
-  const tutorial = ref(current), tutorialTransition = ref(null), tutorialProgressRetryIdentity = ref('')
-  const tutorialProgressUnsaved = ref(false), acceptedTutorialHandoffIdentity = ref('')
-  const l12State = { pendingAction: false, status: 'online', sessionId: current.sessionId,
-    connectionGeneration: current.connectionGeneration, notice: '' }
-  const parent = actualFunctions(source.game,
-    ['beginTutorialHandoff', 'tutorialCompletionIdentity', 'continueTutorialMainline', 'retryTutorialProgressSave'], {
-      tutorial, tutorialTransition, tutorialPresentationBusy: ref(false), tutorialProgressRetryIdentity,
-      tutorialProgressUnsaved, acceptedTutorialHandoffIdentity, l12State,
-      platformState: { account: { id: accountId }, token: 'synthetic' }, game: ref({ matchId: current.matchId }),
-      recordGuidedSceneReview: (view, owner) => progress.recordGuidedSceneReview(view, owner, selected),
-      loadGuidedTutorialProgress: owner => progress.loadGuidedTutorialProgress(owner, selected),
-      guidedTutorialPersistenceState: owner => progress.guidedTutorialPersistenceState(owner, selected),
-      retryGuidedTutorialProgress: owner => progress.retryGuidedTutorialProgress(owner, selected),
-      isTutorialTrial: course.isTutorialTrial, nextTutorialScene: () => 'move', tutorialTransitionTimer: null,
-      tutorialTransitionSlow: ref(false), setTimeout: () => 1, leaveRoom: () => { leaves++; l12State.pendingAction = true },
-    })
-  const key = parent.tutorialCompletionIdentity(current)
-  const child = actualFunctions(source.overlay, ['attemptCompletedHandoff'], {
-    props: { tutorial: current, connected: true, busy: false,
-      get acceptedHandoffIdentity() { return acceptedTutorialHandoffIdentity.value },
-      get progressRetryRequired() { return tutorialProgressRetryIdentity.value === key } },
-    completedIdentity: ref(key), stateAligned: ref(true), completedResultVisible: () => true,
-    emit: () => { emitted++; parent.continueTutorialMainline() },
-  })
-  child.attemptCompletedHandoff()
-  assert.equal(leaves, 0); assert.equal(tutorialProgressUnsaved.value, false)
-  assert.equal(tutorialProgressRetryIdentity.value, parent.tutorialCompletionIdentity(current))
-  assert.match(source.overlay, /v-if="progressRetryRequired"[\s\S]*?重试进度/)
-  child.attemptCompletedHandoff()
-  assert.equal(emitted, 1, 'scroll, resize or DOM refresh must not spin after a failed cold read')
-  denied = false
-  child.attemptCompletedHandoff()
-  assert.equal(emitted, 1, 'storage recovery must not bypass the explicit failed-progress retry')
-  parent.retryTutorialProgressSave()
-  assert.equal(leaves, 1); assert.equal(tutorialProgressRetryIdentity.value, '')
-  assert.deepEqual(progress.loadGuidedTutorialProgress(accountId, storage).reviewedScenes, ['deploy'])
-  tutorialTransition.value = null; l12State.pendingAction = false
-  parent.retryTutorialProgressSave(); parent.continueTutorialMainline()
-  assert.equal(leaves, 1)
+check('cold read denial cannot falsely skip a scene, then retry can certify it', () => {
+  const accountId='cold-handoff', storage=new MemoryStorage()
+  const submit=(lessonId,store)=>progress.recordGuidedSceneReview(projection({accountId,lessonId}),binding({accountId}),store)
+  storage.setItem(progress.guidedTutorialStorageKey(accountId),JSON.stringify({version:3,done:1}))
+  assert.equal(submit('deploy',{getItem(){throw Error('denied')},setItem(){storage.writes++}}),false)
+  assert.equal(storage.writes,1)
+  assert.equal(submit('deploy',storage),true)
+  assert.equal(submit('deploy',storage),true)
+  assert.equal(storage.writes,2)
 })
 check('actual teaching-page retry preserves unsaved learning across roomLeft and stays account-local', () => {
   const owner = 'page-unsaved', other = 'page-other', storage = new MemoryStorage()
   const blocked = { getItem: key => storage.getItem(key), setItem() { throw new Error('synthetic quota') } }
-  assert.equal(progress.markGuidedIntroductionRead(owner, blocked), false)
+  assert.equal(progress.recordGuidedSceneReview(projection({accountId:owner,lessonId:'breach'}),binding({accountId:owner}),blocked),false)
   assert.equal(progress.recordGuidedSceneReview(projection({ accountId: owner }), binding({ accountId: owner }), blocked), false)
   // roomLeft may clear transport notices; persistence state belongs to the account, not that notice.
   assert.equal(progress.guidedTutorialPersistenceState(owner, storage).unsaved, true)
@@ -468,7 +399,7 @@ check('actual teaching-page retry preserves unsaved learning across roomLeft and
   assert.equal(storage.getItem(progress.guidedTutorialStorageKey(owner)), null)
   accountId.value = owner; page.retryProgressSave()
   assert.equal(unsaved.value, false)
-  assert.deepEqual(pageProgress.value.reviewedScenes, ['deploy'])
+  assert.equal(pageProgress.value.done,2)
   const writes = storage.writes; page.retryProgressSave(); assert.equal(storage.writes, writes)
 })
 
@@ -511,44 +442,29 @@ check('account ABA cannot apply an old completion and a fresh A binding can pers
 check('legacy action completions cannot promote the new conversation-led chapter', () => {
   const storage = new MemoryStorage()
   progress.recordTutorialCompletion(projection({ accountId: 'legacy-account' }), binding({ accountId: 'legacy-account' }), storage)
-  assert.deepEqual(progress.loadGuidedTutorialProgress('legacy-account', storage), { version: 2, introductionRead: false, reviewedScenes: [] })
+  assert.deepEqual(progress.loadGuidedTutorialProgress('legacy-account',storage),{version:3,done:0})
   assert.equal(progress.recordGuidedSceneReview(projection({ accountId: 'legacy-account' }), binding({ accountId: 'legacy-account' }), storage), false)
 })
-check('guided learning requires introduction, authoritative result, review and ordered scenes', () => {
-  const storage = new MemoryStorage(), accountId = 'guided-account'
-  const view = extra => projection({ accountId, ...extra }), owner = extra => binding({ accountId, ...extra })
-  assert.equal(progress.markGuidedIntroductionRead(accountId, storage), true)
-  assert.equal(progress.recordGuidedSceneReview(view({ status: 'active' }), owner(), storage), false)
-  assert.equal(progress.recordGuidedSceneReview(view({ stepId: 'deploy' }), owner(), storage), false)
-  assert.equal(progress.recordGuidedSceneReview(view({ lessonId: 'move' }), owner(), storage), false)
-  assert.equal(progress.recordGuidedSceneReview(view({}), owner({ connectionGeneration: 99 }), storage), false)
-  assert.equal(progress.recordGuidedSceneReview(view({}), owner({ sessionId: 'new-session' }), storage), false)
-  assert.equal(progress.recordGuidedSceneReview(view({}), owner({ matchId: 'wrong-match' }), storage), false)
-  for (const lessonId of ['deploy', 'move', 'combat']) assert.equal(progress.recordGuidedSceneReview(view({ lessonId }), owner(), storage), true)
-  assert.deepEqual(progress.loadGuidedTutorialProgress(accountId, storage).reviewedScenes, ['deploy', 'move', 'combat'])
-  assert.deepEqual(progress.loadGuidedTutorialProgress('another-guided-account', storage).reviewedScenes, [])
-  assert.equal(progress.restartGuidedTutorial(accountId, storage), true)
-  assert.deepEqual(progress.loadGuidedTutorialProgress(accountId, storage), { version: 2, introductionRead: false, reviewedScenes: [] })
+check('five acts require exact ordered scenes and repeated results cost no writes', () => {
+  const storage=new MemoryStorage(), accountId='ordered'
+  for (const [i,lessonId] of progress.tutorialSceneSequence.entries()) {
+    const state=projection({accountId,lessonId,...(lessonId==='response'?{version:2,recipeId:'public-response-v1'}:{})})
+    for (const invalid of [{status:'active'},{stepId:'retry'},{sessionId:'stale'},{roomCode:''}])
+      assert.equal(progress.recordGuidedSceneReview({...state,...invalid},binding({accountId}),storage),false)
+    for (let n=0;n<2;n++) assert.equal(progress.recordGuidedSceneReview(state,binding({accountId}),storage),true)
+    assert.equal(storage.writes,i+1)
+    assert.equal(progress.loadGuidedTutorialProgress(accountId,storage).done,i+1)
+  }
 })
-check('unsaved learning stays bounded to this account and does not overwrite unreadable storage', () => {
-  let writes = 0
-  const denied = { getItem() { throw Error('denied') }, setItem() { writes++; assert.fail('unreadable key cannot be overwritten') } }
-  assert.equal(progress.markGuidedIntroductionRead('unsaved-account', denied), false)
-  assert.equal(progress.recordGuidedSceneReview(projection({ accountId: 'unsaved-account' }), binding({ accountId: 'unsaved-account' }), denied), false)
-  assert.deepEqual(progress.loadGuidedTutorialProgress('unsaved-account', denied).reviewedScenes, ['deploy'])
-  assert.equal(progress.loadGuidedTutorialProgress('other-unsaved-account', denied).introductionRead, false)
-  assert.equal(writes, 0)
-  const quota = { getItem() { return null }, setItem() { throw Error('quota') } }
-  assert.equal(progress.markGuidedIntroductionRead('quota-account', quota), false)
-  assert.equal(progress.loadGuidedTutorialProgress('quota-account', quota).introductionRead, true)
-})
-check('malformed or out-of-order chapter records cannot claim all learning is done', () => {
-  const storage = new MemoryStorage()
-  storage.setItem(progress.guidedTutorialStorageKey('malformed-account'), JSON.stringify({ version: 2, introductionRead: true, reviewedScenes: ['deploy', 'combat', 'move'] }))
-  assert.deepEqual(progress.loadGuidedTutorialProgress('malformed-account', storage).reviewedScenes, ['deploy'])
-  const mutable = progress.loadGuidedTutorialProgress('malformed-account', storage)
-  mutable.reviewedScenes.push('move', 'combat')
-  assert.deepEqual(progress.loadGuidedTutorialProgress('malformed-account', storage).reviewedScenes, ['deploy'])
+check('malformed, retired and out of bounds records cannot certify graduation', () => {
+  const storage=new MemoryStorage(),accountId='malformed'
+  for(const value of [{version:2,done:7},...[null,'7',true,-1,8,2.5].map(done=>({version:3,done}))]){
+    storage.setItem(progress.guidedTutorialStorageKey(accountId),JSON.stringify(value))
+    const result=progress.loadGuidedTutorialProgress(accountId,storage)
+    assert.equal(result.done,0)
+    result.done=7
+    assert.equal(progress.loadGuidedTutorialProgress(accountId,storage).done,0)
+  }
 })
 check('new practice waits for actual roomLeft and fences account, token, generation and unrelated rooms', () => {
   const expected = { accountId: 'a', token: 'token-a', sessionId: 's', connectionGeneration: 9, roomCode: 'old-room', matchId: 'old-match' }
@@ -561,27 +477,10 @@ check('new practice waits for actual roomLeft and fences account, token, generat
     { connectionGeneration: 10 }, { online: false }, { available: false }, { roomCode: 'unrelated' }, { matchId: 'unrelated' }])
     assert.equal(course.tutorialHandoffDecision(expected, { ...cleared, ...extra }), 'cancelled')
 })
-check('hand and morale sources are separate concepts with real first-player exceptions', () => {
-  const ids = course.tutorialIntroduction.map(step => step.id)
-  assert.deepEqual(ids, ['goal', 'cards', 'hand', 'morale', 'practice'])
-  assert.deepEqual(course.tutorialScenes, ['deploy', 'move', 'combat'])
-  for (const step of course.tutorialIntroduction) {
-    assert.ok(step.title && step.text)
-    assert.equal('question' in step || 'answer' in step, false)
-  }
-  assert.match(course.tutorialIntroduction.find(step => step.id === 'hand').flow, /牌库.*手牌/)
-  assert.match(course.tutorialIntroduction.find(step => step.id === 'morale').text, /追加.*重置阶段.*恢复活跃/)
-  assert.match(course.tutorialIntroduction.find(step => step.id === 'morale').flow, /士气牌库.*活跃士气.*休整/)
-  assert.deepEqual(course.tutorialIntroduction.find(step => step.id === 'goal').cards.map(card => card.name), ['嫦娥', '迦具土'])
-  const shown = course.tutorialIntroduction.flatMap(step => step.cards.map(card => card.id))
-  for (const id of ['ST01-M1', 'ST04-M1', 'S01-0104', 'ST01-05', 'ST01-10', 'S01-0117']) assert.ok(shown.includes(id), id)
-})
-check('every introduction card belongs to the frozen public decks, including the real morale reference', () => {
+check('every act illustration belongs to the frozen public decks', () => {
   const snapshot = JSON.parse(fs.readFileSync(path.join(front, '../服务端WebSocket/TwelveLegions/Data/tutorial-decks.v1.json'), 'utf8'))
   const available = new Set(snapshot.decks.flatMap(deck => [deck.masterId, ...deck.cardIds, ...deck.moraleIds, ...deck.specialIds]))
-  for (const card of course.tutorialIntroduction.flatMap(step => step.cards)) assert(available.has(card.id), card.id)
-  assert.equal(course.tutorialIntroduction.find(step => step.id === 'morale').cards[0].id,
-    snapshot.decks.find(deck => deck.role === 'student').moraleIds[0])
+  for (const ch of course.tutorialChapters) assert(available.has(ch.card),ch.card)
 })
 
 class BrowserStorage extends MemoryStorage {

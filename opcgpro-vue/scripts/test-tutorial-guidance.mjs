@@ -255,11 +255,10 @@ check('practical guidance never mounts a card-details modal or reopens it from p
   assert.match(overlaySource, /document\.querySelectorAll\(anchor\.selector\)/)
   assert.doesNotMatch(overlaySource, /军团血量栏/)
 })
-check('ordinary card inspector and first introduction details still require the existing user controls', () => {
+check('card details stay under user control and the course has no mandatory introduction dialog', () => {
   const introduction = fs.readFileSync(introductionPath, 'utf8')
-  assert.match(introduction, /@click="showCardDetails\(card\.id\)"/)
-  assert.match(introduction, /<CatalogCardDetails v-if="detailCard"[^>]*@close="closeCardDetails"/)
-  assert.equal((introduction.match(/showCardDetails\(/g) ?? []).length, 2, 'Only the existing function and direct user click may open first-introduction details')
+  assert.doesNotMatch(introduction, /CatalogCardDetails|showCardDetails|introductionOpen/)
+  assert.match(introduction,/startPracticeScene\(scene\)/)
   const board = fs.readFileSync(path.join(front, 'src/l12/game/GameBoard.vue'), 'utf8')
   assert.match(board, /@click="mobileInspectorOpen = !mobileInspectorOpen"/)
   assert.match(board, /v-if="mobileLandscapeViewport && mobileInspectorOpen"[^>]*role="dialog"[^>]*aria-label="卡牌详情"/)

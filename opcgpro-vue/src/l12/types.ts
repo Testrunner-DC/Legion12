@@ -346,7 +346,7 @@ export interface StackItem {
 }
 
 export type TrialLessonId = 'breach' | 'ambush' | 'last-stand'
-export type TutorialLessonId = TrialLessonId | 'deploy' | 'move' | 'combat' | 'response' | 'preparation' | 'finale'
+export type TutorialLessonId = TrialLessonId | 'command' | 'deploy' | 'move' | 'combat' | 'response' | 'preparation' | 'finale'
 export type TutorialStatus = 'active' | 'completed'
 
 export interface TutorialProjection {

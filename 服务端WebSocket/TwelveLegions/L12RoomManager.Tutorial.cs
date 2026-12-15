@@ -35,7 +35,7 @@ public sealed partial class L12RoomManager
             {
                 "combat" => "attack",
                 "response" => "response-artifact",
-                "preparation" => "preparation-initiative",
+                "preparation" or "command" => "preparation-initiative",
                 "finale" or "breach" => "finale-attack",
                 "ambush" or "last-stand" => "response-defend",
                 _ => lessonId,
@@ -111,7 +111,7 @@ public sealed partial class L12RoomManager
         requestId = NormalizeActionRequestId(requestId);
         if (!TutorialAvailable) return Error(sessionId, "教学尚未开放", "tutorialUnavailable", requestId);
         if (requestId is null || lessonId is not
-            ("deploy" or "move" or "combat" or "response" or "preparation" or "finale" or "breach" or "ambush" or "last-stand"))
+            ("deploy" or "move" or "combat" or "response" or "preparation" or "command" or "finale" or "breach" or "ambush" or "last-stand"))
             return Error(sessionId, "教学请求无效", "tutorialRejected", requestId);
         if (!TryDeploymentGuard(admission: true, out var deploymentGuard))
             return DeploymentEntryRejected(sessionId, requestId);
@@ -258,10 +258,11 @@ public sealed partial class L12RoomManager
         L12OperationsPolicySnapshot policy)
     {
         var response = room.Tutorial!.LessonId == "response";
-        var disasterMode = room.Tutorial.LessonId == "preparation" ? "all" : "none";
+        var commandLesson = room.Tutorial.LessonId == "command";
+        var disasterMode = commandLesson || room.Tutorial.LessonId == "preparation" ? "all" : "none";
         var ambush = room.Tutorial.LessonId is "ambush" or "last-stand";
-        var firstSeed = ambush ? 1773 : response ? 1713 : 1701;
-        var lastSeed = response || ambush ? firstSeed : 1956;
+        var firstSeed = commandLesson ? 1716 : ambush ? 1773 : response ? 1713 : 1701;
+        var lastSeed = commandLesson || response || ambush ? firstSeed : 1956;
         var lastFailure = "none";
         for (var seed = firstSeed; seed <= lastSeed; seed++)
         {
@@ -295,7 +296,7 @@ public sealed partial class L12RoomManager
     private static void BootstrapTutorial(L12GameEngine game, TutorialContext lesson)
     {
         var initiative = game.State.PendingPrompts.Single();
-        if (lesson.LessonId == "preparation")
+        if (lesson.LessonId is "preparation" or "command")
         {
             if (initiative.PlayerIndex != 0 || initiative.Continuation != "setup-initiative")
                 throw new InvalidOperationException("准备教学必须由学员作出真实先后手选择");
@@ -731,6 +732,8 @@ public sealed partial class L12RoomManager
         if (room.Tutorial is not { } lesson) return null;
         if (lesson.Frozen) return "本关记录未能完成，请退出后重开本关";
         if (command.Type == "surrender") return null;
+        if (lesson.LessonId == "command")
+            return CommandLessonError(lesson, room.Game!.State, command);
         if (lesson.LessonId is "ambush" or "last-stand")
         {
             var state = room.Game!.State;
@@ -862,7 +865,7 @@ public sealed partial class L12RoomManager
                 var prompt = state.PendingPrompts.FirstOrDefault(p => p.PlayerIndex == 1);
                 if (prompt is not null)
                 {
-                    if (lesson.LessonId == "preparation")
+                    if (lesson.LessonId == "preparation" || lesson.LessonId == "command" && TutorialPreparationPromptStep(prompt) != null)
                         scripted = TutorialPreparationOpponentCommand(prompt);
                     else if (prompt.Continuation == "stack-response" && prompt.ValidChoices.Contains("pass"))
                         scripted = new("resolvePrompt", PromptId: prompt.PromptId, CardInstanceIds: ["pass"]);
@@ -872,7 +875,7 @@ public sealed partial class L12RoomManager
                     else
                         throw new InvalidOperationException("教学脚本遇到未声明询问");
                 }
-                else if (lesson.LessonId == "preparation" && state.Phase == L12Phase.Mulligan
+                else if (lesson.LessonId is ("preparation" or "command") && state.Phase == L12Phase.Mulligan
                          && !state.Players[1].MulliganDone)
                     scripted = new("mulligan", CardInstanceIds: []);
                 else if (state.PendingPrompts.FirstOrDefault(p => p.PlayerIndex == 0) is { } studentPrompt
@@ -885,6 +888,8 @@ public sealed partial class L12RoomManager
                 else if (state.PendingDefense is { AttackerPlayer: 0, Stage: L12CombatStage.DefenseChoice }
                          && state.PendingPrompts.Count == 0 && state.EffectStack.Count == 0)
                     scripted = new("resolveDefense", CardInstanceIds: []);
+                else if (lesson.LessonId == "command")
+                    scripted = CommandLessonOpponent(state);
                 else if (lesson.StepId == "end-turn" && state.ActivePlayer == 1
                          && state.Phase == L12Phase.Main && state.PendingDefense is null)
                 {
@@ -940,6 +945,11 @@ public sealed partial class L12RoomManager
     {
         var lesson = room.Tutorial!;
         var state = room.Game!.State;
+        if (lesson.LessonId == "command")
+        {
+            UpdateCommandLesson(lesson, state);
+            return;
+        }
         if (lesson.LessonId is "ambush" or "last-stand")
         {
             UpdateAmbush(lesson, state);

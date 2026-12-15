@@ -58,6 +58,20 @@ public sealed class TutorialPublicResponseRoomTests
 
         message = await ResolveChoice(f, message, costId, "response-search-cost");
         message = await PassOnlyPromptsUntil(f, message, "response-search-pick");
+        var search = SinglePrompt(message);
+        Assert.Equal(1, search.GetProperty("minChoose").GetInt32());
+        var beforeEmpty = f.RuntimeGame().ComputeStateHash();
+        var beforeSequence = (await f.Recorder.LoadJournalEngineAsync(matchId))!.CommandSequence;
+        var emptySearch = new L12Command("resolvePrompt", PromptId: PromptId(search), CardInstanceIds: []);
+        TutorialRoomLifecycleTests.Message(await f.Act(emptySearch, "response-empty-search"), "actionRejected");
+        Assert.Equal(beforeEmpty, f.RuntimeGame().ComputeStateHash());
+        // A rejected engine command has a journal receipt, but cannot advance the game or consume the choice.
+        var rejected = (await f.Recorder.LoadJournalEngineAsync(matchId))!;
+        Assert.Equal(beforeSequence + 1, rejected.CommandSequence);
+        Assert.Equal(beforeEmpty, rejected.Engine.ComputeStateHash());
+        Assert.Equal(PromptId(search), Assert.Single(rejected.Engine.State.PendingPrompts).PromptId);
+        TutorialRoomLifecycleTests.Message(await f.Act(emptySearch, "response-empty-search"), "actionRejected");
+        Assert.Equal(rejected.CommandSequence, (await f.Recorder.LoadJournalEngineAsync(matchId))!.CommandSequence);
         var entrantId = RequiredString(message.GetProperty("tutorial").GetProperty("focus"), "legionInstanceId");
         Assert.Equal("ST01-08", f.RuntimeGame().State.Players[0].Library
             .Single(card => card.InstanceId == entrantId).CardId);

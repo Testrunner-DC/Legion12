@@ -2,7 +2,6 @@ import type { ActiveTutorialState, TutorialLessonId } from '../types'
 
 export const TUTORIAL_PROGRESS_VERSION = 1 as const
 export const tutorialLessonIds = ['deploy', 'move', 'combat', 'response', 'preparation', 'finale'] as const satisfies readonly TutorialLessonId[]
-const firstChapterIds: readonly TutorialLessonId[] = ['deploy', 'move', 'combat']
 
 type StoredCompletion = { matchId: string; completedAt: string }
 type StoredTutorialProgress = {
@@ -83,73 +82,38 @@ export function recordTutorialCompletion(projection: ActiveTutorialState,
   } catch { return false }
 }
 
-export interface GuidedTutorialProgress {
-  version: 2
-  introductionRead: boolean
-  reviewedScenes: TutorialLessonId[]
-  responseReviewed?: true
-  responseRecipeId?: 'public-response-v1'
-  preparationReviewed?: true
-  finaleReviewed?: true
+// A single frontier also records the two mid-chapter checkpoints. Keep the same
+// per-account key so an upgrade never leaves a second course summary behind.
+export const tutorialSceneSequence: readonly TutorialLessonId[] =
+  ['breach', 'deploy', 'move', 'ambush', 'last-stand', 'response', 'command']
+export function nextTutorialScene(scene: TutorialLessonId): TutorialLessonId | null {
+  const index = tutorialSceneSequence.indexOf(scene)
+  return index < 0 ? null : tutorialSceneSequence[index + 1] ?? null
 }
-
+export interface GuidedTutorialProgress { version: 3; done: number }
 export function guidedTutorialStorageKey(accountId: string) {
   return `l12-tutorial-course:v2:account:${encodeURIComponent(accountId)}`
 }
-const emptyGuidedProgress = (): GuidedTutorialProgress => ({ version: 2, introductionRead: false, reviewedScenes: [] })
+const emptyGuidedProgress = (): GuidedTutorialProgress => ({ version: 3, done: 0 })
 const guidedMemory = new Map<string, { progress: GuidedTutorialProgress; unsaved: boolean; pendingReset: boolean }>()
-const copyGuidedProgress = (progress: GuidedTutorialProgress): GuidedTutorialProgress => ({
-  version: 2, introductionRead: progress.introductionRead, reviewedScenes: [...progress.reviewedScenes],
-  ...(progress.responseReviewed && progress.responseRecipeId === 'public-response-v1'
-    ? { responseReviewed: true as const, responseRecipeId: 'public-response-v1' as const } : {}),
-  ...(progress.responseReviewed && progress.responseRecipeId === 'public-response-v1' && progress.preparationReviewed
-    ? { preparationReviewed: true as const, ...(progress.finaleReviewed ? { finaleReviewed: true as const } : {}) } : {}),
-})
+const copyGuidedProgress = (progress: GuidedTutorialProgress) => ({ ...progress })
 function rememberGuidedProgress(accountId: string, progress: GuidedTutorialProgress, unsaved: boolean, pendingReset = false) {
   guidedMemory.delete(accountId)
   guidedMemory.set(accountId, { progress: copyGuidedProgress(progress), unsaved, pendingReset })
   if (guidedMemory.size > 16) guidedMemory.delete(guidedMemory.keys().next().value!)
 }
-function mergeGuidedProgress(left: GuidedTutorialProgress, right: GuidedTutorialProgress) {
-  const introductionRead = left.introductionRead || right.introductionRead
-  const longest = left.reviewedScenes.length >= right.reviewedScenes.length ? left : right
-  const responseReviewed = introductionRead && longest.reviewedScenes.length === firstChapterIds.length
-    && ((left.responseReviewed && left.responseRecipeId === 'public-response-v1')
-      || (right.responseReviewed && right.responseRecipeId === 'public-response-v1'))
-  const preparationReviewed = responseReviewed && (left.preparationReviewed || right.preparationReviewed)
-  return { version: 2, introductionRead,
-    reviewedScenes: introductionRead ? [...longest.reviewedScenes] : [],
-    ...(responseReviewed ? { responseReviewed: true as const, responseRecipeId: 'public-response-v1' as const } : {}),
-    ...(preparationReviewed ? { preparationReviewed: true as const,
-      ...(left.finaleReviewed || right.finaleReviewed ? { finaleReviewed: true as const } : {}) } : {}),
-  } satisfies GuidedTutorialProgress
-}
-function guidedProgressCovers(outer: GuidedTutorialProgress, inner: GuidedTutorialProgress) {
-  return (!inner.introductionRead || outer.introductionRead)
-    && outer.reviewedScenes.length >= inner.reviewedScenes.length
-    && (!inner.responseReviewed || outer.responseReviewed === true)
-    && (!inner.preparationReviewed || outer.preparationReviewed === true)
-    && (!inner.finaleReviewed || outer.finaleReviewed === true)
+function mergeGuidedProgress(left: GuidedTutorialProgress, right: GuidedTutorialProgress): GuidedTutorialProgress {
+  return { version: 3, done: Math.max(left.done, right.done) }
 }
 function readGuidedProgress(accountId: string, storage: TutorialProgressStorage): GuidedTutorialProgress | null {
-  if (!accountId) return emptyGuidedProgress()
+  let raw: string | null
+  try { raw = storage.getItem(guidedTutorialStorageKey(accountId)) } catch { return null }
   try {
-    const value = JSON.parse(storage.getItem(guidedTutorialStorageKey(accountId)) || 'null')
-    if (!value || value.version !== 2 || typeof value.introductionRead !== 'boolean'
-      || !Array.isArray(value.reviewedScenes)) return emptyGuidedProgress()
-    const reviewedScenes: TutorialLessonId[] = []
-    if (value.introductionRead) for (const id of value.reviewedScenes) {
-      if (id !== firstChapterIds[reviewedScenes.length]) break
-      reviewedScenes.push(id)
-    }
-    const responseReviewed = value.responseReviewed === true && value.responseRecipeId === 'public-response-v1'
-      && reviewedScenes.length === firstChapterIds.length
-    const preparationReviewed = responseReviewed && value.preparationReviewed === true
-    return { version: 2, introductionRead: value.introductionRead, reviewedScenes,
-      ...(responseReviewed ? { responseReviewed: true as const, responseRecipeId: 'public-response-v1' as const } : {}),
-      ...(preparationReviewed ? { preparationReviewed: true as const,
-        ...(value.finaleReviewed === true ? { finaleReviewed: true as const } : {}) } : {}) }
-  } catch { return null }
+    const saved = JSON.parse(raw || 'null')
+    if (saved?.version === 3 && Number.isInteger(saved.done) && saved.done >= 0 && saved.done <= tutorialSceneSequence.length)
+      return { version: 3, done: saved.done }
+  } catch { /* Malformed local text cannot certify a completed lesson. */ }
+  return emptyGuidedProgress()
 }
 export function loadGuidedTutorialProgress(accountId: string, storage?: TutorialProgressStorage): GuidedTutorialProgress {
   if (!accountId) return emptyGuidedProgress()
@@ -160,7 +124,7 @@ export function loadGuidedTutorialProgress(accountId: string, storage?: Tutorial
     if (memory?.pendingReset) return copyGuidedProgress(memory.progress)
     if (progress) {
       const merged = memory?.unsaved ? mergeGuidedProgress(progress, memory.progress) : progress
-      const unsaved = Boolean(memory?.unsaved && !guidedProgressCovers(progress, memory.progress))
+      const unsaved = Boolean(memory?.unsaved && progress.done < memory.progress.done)
       rememberGuidedProgress(accountId, merged, unsaved)
       return copyGuidedProgress(merged)
     }
@@ -209,9 +173,6 @@ function writeGuidedProgress(accountId: string, change: (progress: GuidedTutoria
     return true
   } catch { return false }
 }
-export function markGuidedIntroductionRead(accountId: string, storage?: TutorialProgressStorage) {
-  return writeGuidedProgress(accountId, progress => { progress.introductionRead = true; return true }, storage)
-}
 export function restartGuidedTutorial(accountId: string, storage?: TutorialProgressStorage) {
   if (!accountId) return false
   const reset = emptyGuidedProgress()
@@ -229,34 +190,20 @@ export function restartGuidedTutorial(accountId: string, storage?: TutorialProgr
 }
 export function recordGuidedSceneReview(projection: ActiveTutorialState,
   binding: TutorialCompletionBinding, storage?: TutorialProgressStorage) {
+  const index = tutorialSceneSequence.indexOf(projection.lessonId)
   const supported = projection.lessonId === 'response'
     ? projection.version === 2 && projection.recipeId === 'public-response-v1'
     : projection.version === 1
-  if (!binding.accountId || !supported || projection.status !== 'completed'
-    || projection.stepId !== 'completed' || !isLessonId(projection.lessonId)
+  if (index < 0 || !binding.accountId || !binding.sessionId || !binding.matchId || !projection.roomCode
+    || !supported || projection.status !== 'completed' || projection.stepId !== 'completed'
     || projection.accountId !== binding.accountId || projection.sessionId !== binding.sessionId
-    || projection.connectionGeneration !== binding.connectionGeneration
-    || !binding.matchId || projection.matchId !== binding.matchId) return false
+    || projection.connectionGeneration !== binding.connectionGeneration || projection.matchId !== binding.matchId) return false
+  const existing = loadGuidedTutorialProgress(binding.accountId, storage)
+  if (existing.done > index) return !guidedMemory.get(binding.accountId)?.unsaved
+  if (existing.done !== index) return false
   return writeGuidedProgress(binding.accountId, progress => {
-    if (!progress.introductionRead) return false
-    if (projection.lessonId === 'response') {
-      if (progress.reviewedScenes.length !== firstChapterIds.length) return false
-      progress.responseReviewed = true
-      progress.responseRecipeId = 'public-response-v1'
-      return true
-    }
-    if (projection.lessonId === 'preparation' || projection.lessonId === 'finale') {
-      if (!progress.responseReviewed || progress.responseRecipeId !== 'public-response-v1') return false
-      if (projection.lessonId === 'preparation') progress.preparationReviewed = true
-      else {
-        if (!progress.preparationReviewed) return false
-        progress.finaleReviewed = true
-      }
-      return true
-    }
-    if (progress.reviewedScenes.includes(projection.lessonId)) return true
-    if (firstChapterIds[progress.reviewedScenes.length] !== projection.lessonId) return false
-    progress.reviewedScenes.push(projection.lessonId)
+    if (progress.done !== index) return false
+    progress.done++
     return true
   }, storage)
 }

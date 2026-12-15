@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import TutorialCommand from './TutorialCommand.vue'
+import { nextTutorialScene } from './tutorialProgress'
 import BattleOverlayPortal from '../game/BattleOverlayPortal.vue'
 import type { ActiveTutorialState, GameState, TutorialLessonId } from '../types'
 
-const props = defineProps<{ game: GameState; tutorial: ActiveTutorialState; busy: boolean }>()
-const emit = defineEmits<{ play: [lesson: TutorialLessonId]; exit: [] }>()
+const props = defineProps<{ game: GameState; tutorial: ActiveTutorialState; busy: boolean; recorded: boolean; wrongRow: boolean; retry: boolean; unsaved: boolean }>()
+const emit = defineEmits<{ play: [lesson: TutorialLessonId]; exit: []; save: [] }>()
 const help = ref(false)
 const collapsed = ref(false)
 const needsHint = computed(() => opening.value && !firstStrike.value && !help.value)
@@ -31,9 +33,35 @@ const enemy = computed(() => props.game.players.find(player => player.playerInde
 const firstStrike = computed(() => enemy.value.master.hp === 2)
 const opening = computed(() => props.tutorial.lessonId === 'breach')
 const critical = computed(() => props.tutorial.lessonId === 'last-stand')
-const finished = computed(() => props.tutorial.status === 'completed' || props.tutorial.stepId === 'ambush-retry')
+const finished = computed(() => props.tutorial.status === 'completed' || props.tutorial.stepId.endsWith('-retry'))
 watch(finished, () => { collapsed.value = false })
+const next = computed(() => nextTutorialScene(props.tutorial.lessonId))
+const advance = computed(() => ({
+  deploy: '换一处战场 · 练习移动', move: '第三幕 · 宫门夜袭', ambush: '再战 · 只剩 1 点血',
+  'last-stand': '第四幕 · 伏兵从哪来', response: '第五幕 · 这次由你指挥',
+} as Partial<Record<TutorialLessonId, string>>)[props.tutorial.lessonId])
+const title = computed(() => {
+  if (props.wrongRow) return '还在后排'
+  if (props.tutorial.status !== 'completed') return '再试一次'
+  switch (props.tutorial.lessonId) {
+    case 'deploy': return '食铁兽登场'
+    case 'move': return '赶到前排'
+    case 'command': return '五幕完成'
+    case 'response': return '伏兵出击'
+    default: return critical.value ? '宫门守住了。' : '这一击过去了。'
+  }
+})
 const result = computed(() => {
+  if (props.wrongRow) return '横移合法，但这次要到前排。重试时选正前方的空格。'
+  if (props.tutorial.stepId === 'response-retry') return '这次聂隐娘没能活跃登场。再试一次，留好反击要用的手牌。'
+  if (props.tutorial.lessonId === 'command') return '对手行动后，你又指挥了一次军团。五幕目标达成，胜负还未分晓。'
+  if (props.tutorial.lessonId === 'response') return '聂隐娘已活跃登场。伤害仍然生效，嫦娥还剩 ' + own.value.master.hp + ' 点血。'
+  if (['deploy','move'].includes(props.tutorial.lessonId)) {
+    const unit = own.value.field.flat().find(c => c?.cardId === 'ST01-05')
+    const attack = unit && props.game.legalAttackTargets?.[unit.instanceId]?.length
+    return '兵力 ' + (unit?.troops ?? '—') + '，' + (attack ? '现在可以进攻。' : '当前不能进攻。') +
+      '还剩 ' + own.value.morale.filter(c => !c.tapped).length + ' 张活跃士气。'
+  }
   if (props.tutorial.status !== 'completed') return '这次没能完成交锋。我们再试一次。'
   if (own.value.field.flat().some(card => card?.cardId === 'ST01-08'))
     return '失去 1 点血，返还 1 张士气。聂隐娘已活跃登场。'
@@ -45,14 +73,16 @@ const result = computed(() => {
 
 <template>
   <BattleOverlayPortal force>
+    <TutorialCommand v-if="tutorial.lessonId === 'command' && !finished && !busy" :game="game" :tutorial="tutorial" />
     <button v-if="!busy && collapsed && (finished || opening || tutorial.stepId === 'response-defend')" class="trial-restore" @click="collapsed = false">{{ finished ? '查看结果' : '教学提示' }}</button>
     <section v-else-if="finished && !busy" class="trial-conclusion" role="region" aria-label="交锋结果">
       <button class="trial-fold" aria-label="收起结果" @click="collapsed = true">−</button>
-      <small>宫门夜袭 · 嫦娥</small>
-      <h2 v-if="tutorial.status === 'completed'">{{ critical ? '宫门守住了。' : '这一击过去了。' }}</h2>
+      <small>嫦娥　·　{{ tutorial.lessonId === 'command' ? '教学完成' : '战场回顾' }}</small>
+      <h2>{{ title }}</h2>
       <p>{{ result }}</p>
+      <button v-if="unsaved || retry" @click="emit('save')">进度未保存 · 重试</button>
       <div>
-        <button v-if="!critical && tutorial.status === 'completed'" class="primary" @click="emit('play', 'last-stand')">再战 · 只剩 1 点血</button>
+        <button v-if="next && recorded && !wrongRow" class="primary" data-next-scene @click="emit('play', next)">{{ advance }}</button>
         <button @click="emit('play', tutorial.lessonId)">重试这一幕</button>
         <button @click="emit('exit')">返回教学</button>
       </div>
