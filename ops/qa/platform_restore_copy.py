@@ -1,0 +1,136 @@
+"""Offline rehearsal of platform layout changes, on a separate copy only.
+
+Supply a staged database and a new directory underneath the caller's guarded
+work root. Never substitutes for the stopped-runtime archive proof or opens
+the supplied database for writing. This is not an application schema switch.
+"""
+from contextlib import closing
+import hashlib
+import os
+from pathlib import Path
+import sqlite3
+import tempfile
+import time
+
+HEADER = ("singleton_id", "schema_version", "storage_revision", "business_version")
+TAIL = ("snapshot_sha256", "updated_utc")
+BODY = ("singleton_id", "snapshot_json")
+
+
+def require(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+
+def inspect_layout(db, deadline):
+    """Check one transaction. Hash physical UTF-8 bytes without a second JSON string."""
+    def check(value):
+        require(value, "PLATFORM_LAYOUT_MISMATCH")
+
+    def columns(table):
+        return tuple(row[1] for row in db.execute(f"PRAGMA table_xinfo({table})"))
+
+    check(db.execute("PRAGMA encoding").fetchone() == ("UTF-8",))
+    names = dict(db.execute("SELECT lower(name), type FROM sqlite_schema "
+                            "WHERE lower(name) IN ('platform_state','platform_body','storage_meta')"))
+    check(names.get("platform_state") == names.get("storage_meta") == "table")
+    check(columns("storage_meta") == ("key", "value"))
+    # Never silently drop an extension from a newer schema.
+    check(not db.execute("SELECT 1 FROM sqlite_schema WHERE type IN ('trigger','index') "
+                         "AND (lower(tbl_name) IN ('platform_state','platform_body') "
+                         "OR (type='trigger' AND lower(tbl_name)='storage_meta')) LIMIT 1").fetchone())
+    check(set(HEADER + TAIL).issubset(columns("platform_state")))
+    rows = db.execute("SELECT singleton_id,schema_version,storage_revision,business_version,"
+                      "snapshot_sha256,updated_utc FROM platform_state LIMIT 2").fetchall()
+    check(len(rows) == 1)
+    sid, version, revision, business, checksum, updated = rows[0]
+    check(sid == 1 and type(version) is int and version in (15, 16))
+    check(type(revision) is int and type(business) is int and isinstance(updated, str))
+    check(db.execute("SELECT value FROM storage_meta WHERE key='schema_version' LIMIT 2").fetchall()
+          == [(str(version),)])
+    if version == 15:
+        check(columns("platform_state") == HEADER + ("snapshot_json",) + TAIL)
+        check("platform_body" not in names)
+        table = "platform_state"
+    else:
+        check(columns("platform_state") == HEADER + TAIL)
+        check(names.get("platform_body") == "table" and columns("platform_body") == BODY)
+        table = "platform_body"
+    check(db.execute(f"SELECT rowid,singleton_id,typeof(snapshot_json) FROM {table} LIMIT 2").fetchall()
+          == [(1, 1, "text")])
+    require(hasattr(db, "blobopen"), "PYTHON_SQLITE_BLOB_REQUIRED")
+    digest = hashlib.sha256()
+    with db.blobopen(table, "snapshot_json", 1, readonly=True) as blob:
+        size = len(blob)
+        check(size > 0)
+        while block := blob.read(128 * 1024):
+            require(time.monotonic() < deadline, "PLATFORM_COPY_TIMEOUT")
+            digest.update(block)
+    require(digest.hexdigest() == checksum, "PLATFORM_DIGEST_MISMATCH")
+    return version, (revision, business, checksum, updated, size)
+
+
+def convert(db, version):
+    body_column = "snapshot_json TEXT NOT NULL," if version == 15 else ""
+    db.execute(f"""CREATE TABLE next_platform_state(
+        singleton_id INTEGER PRIMARY KEY CHECK(singleton_id=1), schema_version INTEGER NOT NULL,
+        storage_revision INTEGER NOT NULL, business_version INTEGER NOT NULL,
+        {body_column} snapshot_sha256 TEXT NOT NULL, updated_utc TEXT NOT NULL)""")
+    if version == 16:
+        db.execute("""CREATE TABLE platform_body(singleton_id INTEGER PRIMARY KEY CHECK(singleton_id=1),
+                   snapshot_json TEXT NOT NULL)""")
+        db.execute("INSERT INTO platform_body SELECT singleton_id,snapshot_json FROM platform_state")
+        db.execute("""INSERT INTO next_platform_state SELECT singleton_id,16,storage_revision,
+                   business_version,snapshot_sha256,updated_utc FROM platform_state""")
+    else:
+        db.execute("""INSERT INTO next_platform_state SELECT singleton_id,15,storage_revision,
+                   business_version,snapshot_json,snapshot_sha256,updated_utc
+                   FROM platform_state JOIN platform_body USING(singleton_id)""")
+        db.execute("DROP TABLE platform_body")
+    db.execute("DROP TABLE platform_state")
+    db.execute("ALTER TABLE next_platform_state RENAME TO platform_state")
+    db.execute("UPDATE storage_meta SET value=? WHERE key='schema_version'", (str(version),))
+
+
+def prepare_copy(source, directory, *, target, deadline):
+    """Only publish platform.db in a fresh private staging directory after verification."""
+    source, directory = Path(source), Path(directory)
+    require(source.is_absolute() and source.is_file() and not source.is_symlink(), "STAGED_SOURCE_REQUIRED")
+    require(directory.is_absolute() and target in (15, 16) and type(target) is int, "BAD_PLATFORM_TARGET")
+    require(time.monotonic() < deadline, "PLATFORM_COPY_TIMEOUT")
+    directory.mkdir(mode=0o700)
+    with tempfile.TemporaryDirectory(dir=directory) as scratch:
+        return _stage(source, Path(scratch) / "pending.db", directory / "platform.db", target, deadline)
+
+
+def _stage(source, candidate, result, target, deadline):
+    def progress(*_):
+        require(time.monotonic() < deadline, "PLATFORM_COPY_TIMEOUT")
+
+    with closing(sqlite3.connect(candidate, isolation_level=None, timeout=1)) as db:
+        with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True, timeout=1)) as original:
+            original.execute("PRAGMA query_only=ON")
+            original.backup(db, pages=512, progress=progress, sleep=0.02)
+        db.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
+        db.execute("PRAGMA trusted_schema=OFF")
+        # Avoid implicit DELETE cascades when rebuilding a table. Validate
+        # references explicitly before and after the transaction instead.
+        db.execute("PRAGMA foreign_keys=OFF")
+        require(db.execute("PRAGMA journal_mode=DELETE").fetchone() == ("delete",), "COPY_JOURNAL_BUSY")
+        db.execute("BEGIN IMMEDIATE")
+        prior, facts = inspect_layout(db, deadline)
+        if prior != target:
+            require(db.execute("PRAGMA integrity_check(1)").fetchall() == [("ok",)], "SOURCE_INTEGRITY_FAILED")
+            require(db.execute("PRAGMA foreign_key_check").fetchone() is None, "SOURCE_FK_FAILED")
+            convert(db, target)
+        require(db.execute("PRAGMA integrity_check(1)").fetchall() == [("ok",)], "COPY_INTEGRITY_FAILED")
+        require(db.execute("PRAGMA foreign_key_check").fetchone() is None, "COPY_FK_FAILED")
+        db.commit()
+    with closing(sqlite3.connect(candidate.as_uri() + "?mode=ro", uri=True, timeout=1)) as check:
+        check.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
+        check.execute("BEGIN")
+        require(inspect_layout(check, deadline) == (target, facts), "REOPENED_STATE_MISMATCH")
+    progress()
+    # Do not replace another copy even if a second writer races us.
+    os.link(candidate, result)
+    return {"from": prior, "to": target, "bytes": facts[-1], "verified": True}
