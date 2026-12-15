@@ -241,11 +241,6 @@ function moraleDeckCount(player: PlayerView) {
   return player.moraleDeckCount ?? player.moraleDeck?.length ?? null
 }
 
-function publicResourceSummary(player: PlayerView) {
-  const active = player.morale.filter(resource => !resource.tapped).length
-  return `公开手牌数 ${handCount(player)}，士气区 ${player.morale.length} 张，其中活跃 ${active} 张`
-}
-
 export function tutorialDialoguePages(tutorial: ActiveTutorialState, facts: TutorialSceneFacts,
   baseline: TutorialSceneSnapshot): TutorialDialoguePage[] {
   if (tutorial.status === 'completed') {
@@ -321,14 +316,14 @@ export function tutorialDialoguePages(tutorial: ActiveTutorialState, facts: Tuto
 
   if (tutorial.stepId === 'end-turn') return [
     { id: 'attack-result', eyebrow: '进攻结果', title: '军团已经完成进攻',
-      body: `${facts.practiceCard?.name || '练习军团'}现在为${facts.practiceTapped ? '休整' : '活跃'}，对方主宰血量 ${facts.enemyMasterHp}/${facts.enemy.master.maxHp}。对手当前${publicResourceSummary(facts.enemy)}。`,
+      body: `${facts.practiceCard?.name || '练习军团'}现在为${facts.practiceTapped ? '休整' : '活跃'}，对方主宰血量 ${facts.enemyMasterHp}/${facts.enemy.master.maxHp}。`,
       reason: '结束回合会把行动权交给对方，也让你看到进攻之后必须面对的防守取舍。',
       outcome: '结束回合后，对手按规则补充资源并行动。',
       anchor: exactCardAnchor(facts, '完成进攻的军团目前不在可见战场内。') },
   ]
 
   return [{ id: 'defense', eyebrow: '防守选择', title: '决定抵挡或不抵挡',
-    body: `对方以 ${facts.pendingAttackValue ?? '—'} 点兵力进攻${facts.pendingDefenseTarget === 'master' ? '你的主宰' : '你的军团'}；对手当前${publicResourceSummary(facts.enemy)}。选择抵挡或不抵挡。`,
+    body: `对方以 ${facts.pendingAttackValue ?? '—'} 点兵力进攻${facts.pendingDefenseTarget === 'master' ? '你的主宰' : '你的军团'}。选择抵挡或不抵挡。`,
     reason: '抵挡能保护被进攻的主宰或军团，但可能需要投入手牌或场上军团；不抵挡则保留资源并承受结果。',
     outcome: '抵挡可保护目标；不抵挡则承受本次进攻。',
     anchor: { selector: '[data-tutorial-anchor="defense-actions"]', label: '抵挡选择',

@@ -33,44 +33,57 @@ const owner = { accountId: 'new-final', sessionId: 'session', connectionGenerati
 const review = (lessonId, store, extra = {}) => p.recordGuidedSceneReview({ ...owner, roomCode: 'room', lessonId,
   version: lessonId === 'response' ? 2 : 1, ...(lessonId === 'response' ? { recipeId: 'public-response-v1' } : {}),
   stepId: 'completed', status: 'completed', ...extra }, owner, store)
-const earlier = store => { p.restartGuidedTutorial(owner.accountId, store); p.markGuidedIntroductionRead(owner.accountId, store)
-  for (const id of ['deploy', 'move', 'combat', 'response']) assert.equal(review(id, store), true) }
-check('six internal scenes remain three chapters and advance only once in order', () => {
-  assert.equal(c.tutorialChapters.length, 3)
-  assert.deepEqual(c.tutorialSceneSequence, ['deploy', 'move', 'combat', 'response', 'preparation', 'finale'])
-  for (let i = 0; i < c.tutorialSceneSequence.length; i++) assert.equal(c.nextTutorialScene(c.tutorialSceneSequence[i]), c.tutorialSceneSequence[i + 1] ?? null)
-  assert.equal(c.nextTutorialScene('future'), null)
+const earlier = store => {
+  p.restartGuidedTutorial(owner.accountId, store)
+  for (const id of ['breach', 'deploy', 'move', 'ambush', 'last-stand', 'response']) assert.equal(review(id, store), true)
+}
+const count = store => p.loadGuidedTutorialProgress(owner.accountId, store).done
+check('five acts and seven ordered real scenes', () => {
+  assert.deepEqual(c.tutorialChapters.map(ch => ch.first), ['breach', 'deploy', 'ambush', 'response', 'command'])
+  assert.deepEqual([...p.tutorialSceneSequence], ['breach', 'deploy', 'move', 'ambush', 'last-stand', 'response', 'command'])
 })
-check('preparation is not final completion and finale cannot skip it', () => {
-  const store = storage(); earlier(store)
-  assert.equal(review('finale', store), false)
-  assert.equal(review('preparation', store), true)
-  assert.equal(p.loadGuidedTutorialProgress(owner.accountId, store).finaleReviewed, undefined)
-  assert.equal(review('finale', store), true)
-  assert.equal(p.loadGuidedTutorialProgress(owner.accountId, store).finaleReviewed, true)
+check('old independent victories never advance current progress', () => {
+  const store = storage()
+  earlier(store)
+  for (const id of ['combat', 'preparation', 'finale']) assert.equal(review(id, store), false)
+  assert.equal(count(store), 6)
 })
-check('active defeat, wrong step, version or identity cannot count as final completion', () => {
-  const store = storage(); earlier(store); review('preparation', store)
-  for (const extra of [{ status: 'active' }, { stepId: 'finale-retry' }, { version: 2 }, { accountId: 'other' },
-    { sessionId: 'other' }, { connectionGeneration: 4 }, { matchId: 'other' }]) assert.equal(review('finale', store, extra), false)
-  assert.equal(p.loadGuidedTutorialProgress(owner.accountId, store).finaleReviewed, undefined)
+check('only command can conclude the last act and only once', () => {
+  const store = storage()
+  earlier(store)
+  assert.equal(review('command', store), true)
+  assert.equal(review('command', store), true)
+  assert.equal(count(store), 7)
+  assert.equal(Buffer.byteLength(store.getItem(p.guidedTutorialStorageKey(owner.accountId))), 22)
 })
-check('orphan final flags cannot bypass the public response recipe', () => {
-  const store = storage(), account = 'forged-final'
-  store.setItem(p.guidedTutorialStorageKey(account), JSON.stringify({ version: 2, introductionRead: true,
-    reviewedScenes: ['deploy', 'move', 'combat'], responseReviewed: true, preparationReviewed: true, finaleReviewed: true }))
-  assert.deepEqual(p.loadGuidedTutorialProgress(account, store), { version: 2, introductionRead: true, reviewedScenes: ['deploy', 'move', 'combat'] })
+check('defeat, wrong step, version or identity cannot count as completion', () => {
+  const store = storage()
+  earlier(store)
+  for (const extra of [{ status:'active' },{ stepId:'command-lost' },{ version:2 },{ matchId:'other' },
+    { roomCode:'' },{ sessionId:'other' },{ accountId:'someone' },{ connectionGeneration:4 }])
+    assert.equal(review('command',store,extra),false)
+  assert.equal(count(store),6)
+})
+check('command cannot skip the public response or inherit old graduation', () => {
+  const store = storage()
+  store.setItem(p.guidedTutorialStorageKey(owner.accountId), JSON.stringify({version:2,introductionRead:true,
+    reviewedScenes:['deploy','move','combat'],responseReviewed:true,responseRecipeId:'public-response-v1',
+    preparationReviewed:true,finaleReviewed:true}))
+  assert.equal(count(store),0)
+  assert.equal(review('command',store),false)
+  assert.equal(review('breach',store),true)
+  assert.equal(count(store),1)
 })
 check('unsaved final progress remains account-local and survives safe retry', () => {
-  const store = storage(); earlier(store); review('preparation', store)
-  const denied = { getItem: store.getItem, setItem() { throw new Error('synthetic quota') } }
-  assert.equal(review('finale', denied), false)
-  assert.equal(p.loadGuidedTutorialProgress(owner.accountId, store).finaleReviewed, true)
-  assert.equal(p.loadGuidedTutorialProgress('other-account', store).finaleReviewed, undefined)
-  assert.equal(p.retryGuidedTutorialProgress(owner.accountId, store), true)
-  assert.equal(JSON.parse(store.getItem(p.guidedTutorialStorageKey(owner.accountId))).finaleReviewed, true)
-  p.restartGuidedTutorial(owner.accountId, store)
-  assert.equal(p.loadGuidedTutorialProgress(owner.accountId, store).finaleReviewed, undefined)
+  const store = storage()
+  earlier(store)
+  assert.equal(review('command',{getItem:store.getItem,setItem(){throw Error('denied')}}),false)
+  assert.equal(count(store),7)
+  assert.equal(p.loadGuidedTutorialProgress('other',store).done,0)
+  assert.equal(p.retryGuidedTutorialProgress(owner.accountId,store),true)
+  assert.equal(JSON.parse(store.getItem(p.guidedTutorialStorageKey(owner.accountId))).done,7)
+  p.restartGuidedTutorial(owner.accountId,store)
+  assert.equal(count(store),0)
 })
 const attacker = { instanceId: 'attacker', name: '食铁兽', cardId: 'ST01-05', cardType: 'legion', hidden: false }
 const own = { playerIndex: 0, field: [[attacker, null, null], [null, null, null]], master: { hp: 8 } }

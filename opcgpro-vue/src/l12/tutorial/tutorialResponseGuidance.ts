@@ -48,7 +48,7 @@ const fieldSelector = (player: number, row?: number) => `${tutorialPlayerSelecto
 const cardCost = (card: Card | null) => card?.currentCost ?? card?.playCost ?? card?.minimumPlayCost ?? card?.cost ?? '—'
 const page = (id: string, title: string, body: string, reason: string, outcome: string,
   anchor: TutorialDialoguePage['anchor'] = null): TutorialDialoguePage => ({
-  id, eyebrow: '第二章 · 卡牌效果与响应', title, body, reason, outcome, anchor,
+  id, eyebrow: '第四幕 · 伏兵从哪来', title, body, reason, outcome, anchor,
 })
 function currentCardAnchor(facts: ResponseTutorialFacts, card: Card | null, label: string): TutorialDialoguePage['anchor'] {
   if (!card) return null
@@ -108,11 +108,11 @@ export function responseTutorialDialogue(step: string, facts: ResponseTutorialFa
       `暗度陈仓是反击战术，当前费用 ${cardCost(facts.counter)}。将它盖伏到后排，并支付费用；现在还不会使军团登场。`,
       '盖伏是在准备之后的响应。', '对手此时只能看到盖伏卡。', currentCardAnchor(facts, facts.counter, '手牌中的暗度陈仓'))]
     case 'response-end-turn': return [page('response-prepared', '把行动权交给对方',
-      '暗度陈仓已盖伏，聂隐娘留在手牌。结束回合，观察对方进攻及反击出现的时机。',
+      '伏兵已就位。结束回合，等野猪王进攻。',
       '准备好不等于已经发动。', '原费用不会因为交接回合而退回。')]
     case 'response-pass': return []
     case 'response-defend': return [page('response-defense', '这次先不抵挡',
-      '对方正在进攻我方主宰。本次选择“不抵挡”，保留聂隐娘；主宰会先承受这次进攻，再出现暗度陈仓的响应时机。',
+      '这次保留聂隐娘。主宰先受伤，进攻后才能发动暗度陈仓。',
       '响应与抵挡是不同选择。', '后续反击不会抹去已经结算的伤害。')]
     case 'response-choose': return [page('response-after-attack', '进攻结束后，再发动反击',
       `我方主宰当前血量 ${facts.self.master.hp}。选择发动暗度陈仓；它不会抵挡或无效刚才的进攻，而是为军团登场创造机会。`,
@@ -126,12 +126,12 @@ export function responseTutorialDialogue(step: string, facts: ResponseTutorialFa
     case 'response-position': return [page('response-entry-position', '为军团选择位置',
       '选择亮起的合法空格。军团登场后的站位决定接下来可参与的攻防；本次先放前排。',
       '位置仍受当前效果与真实占位限制。', '不会覆盖已有军团。')]
-    case 'completed': return [page('response-result', '看清每一步的代价与结果',
-      `聂隐娘已活跃登场，我方主宰当前血量 ${facts.self.master.hp}。弃牌、盖伏和返还士气的费用都保留；刚才的伤害也仍然存在。`,
+    case 'completed': return [page('response-result', '伏兵出击',
+      `聂隐娘已活跃登场。伤害仍然生效，主宰还剩 ${facts.self.master.hp} 点血。`,
       '一次响应可能包含费用、选牌与选位，不能把它们当作多次发动。', '本段完成，自动进入下一步。',
       currentCardAnchor(facts, facts.legion, '已登场的聂隐娘'))]
     case 'response-retry': return [page('response-other-result', '这次形成了另一种局面',
-      '本次没有完成预定的检索与反击路线。已支付的费用和实际结果保留，可以重新练习。',
+      '这次没完成反击。重试时留意选牌和发动时机。',
       '其他选择可能合法，但不等于完成本段目标。', '不会自动退费或把未完成的步骤记为完成。')]
     default: return [page('response-wait', '等待当前练习场面', '正在准备下一步，请稍候。',
       '先看到场面，再指向操作。', '不会按点击次数跳过步骤。')]
@@ -144,7 +144,7 @@ export function responseTutorialAction(step: string, facts: ResponseTutorialFact
   if (['response-search-order', 'response-summon'].includes(step) && !currentInteractionPrompt(step, facts))
     return page('response-action-wait', '等待当前选择面板', '当前选择尚未确认，请稍候。', '只指向本次合法选择。', '不会猜测来源或改选其他卡牌。')
   if (step === 'response-artifact') return page('response-artifact-action', '发动“弃牌·检索”',
-    dom.artifactAbility ? '点击高亮的“弃牌·检索”，用一张手牌换取选牌机会。' : '点击我方圣物区的山河社稷图，查看它的能力。',
+    dom.artifactAbility ? '弃 1 张手牌，从牌库顶部 3 张里找援军。' : '野猪王快到了。点圣物区的山河社稷图，去找聂隐娘。',
     '选择圣物只是打开能力。', '发动后进入真实费用选择。', { selector: dom.artifactAbility
       ? `[data-tutorial-ability="artifactSearch"]${tutorialCardSelector(facts.artifactId || '')}`
       : `${own} [data-l12-zone="relic"]`, label: '山河社稷图', unavailable: '请展开我方圣物区。' })
@@ -153,7 +153,7 @@ export function responseTutorialAction(step: string, facts: ResponseTutorialFact
       '先选位，再付费。', '盖伏尚未完成。', { selector: `${fieldSelector(facts.self.playerIndex, 1)}.available`,
         label: '后排空位', unavailable: '请重新选择暗度陈仓。', multiple: true })
     return page('response-select-card', dom.playButton ? '打出暗度陈仓' : '选择暗度陈仓',
-      dom.playButton ? '点击“打出”，选择盖伏位置。' : '点击高亮的暗度陈仓，准备盖伏。',
+      dom.playButton ? '点击“打出”，选择盖伏位置。' : `后排盖伏要 ${cardCost(facts.counter)} 点费用。选暗度陈仓，先埋伏兵。`,
       '盖伏须支付打出费用。', '准备之后的响应。', facts.counterId ? {
         selector: dom.playButton ? tutorialActionSelector('play-card', facts.counterId) : handSelector(facts.counterId),
         label: '暗度陈仓', unavailable: '请展开我方手牌。' } : null)
@@ -170,9 +170,15 @@ export function responseTutorialAction(step: string, facts: ResponseTutorialFact
     : step === 'response-search-pick' || step === 'response-summon' ? facts.legionId
       : step === 'response-pass' ? 'pass'
         : step === 'response-choose' ? (prompt?.validChoices.includes('mode:use') ? 'mode:use' : facts.counterId) : null
+  const instruction = ({
+    'response-search-cost': '弃掉' + (facts.discard?.name || '高亮手牌') + '，留下暗度陈仓。',
+    'response-search-pick': '这次要找聂隐娘。其他可选牌也合法，但不能完成本幕目标。',
+    'response-choose': '嫦娥还剩 ' + (facts.self.master?.hp ?? '—') + ' 点血。发动暗度陈仓，伤害不会撤销。',
+    'response-summon': '选聂隐娘。她由反击效果活跃登场，无须再付打出费用。',
+  } as Record<string,string>)[step]
   if (prompt && id && prompt.validChoices.includes(id)) return page('response-prompt-action', dom.selectedPromptChoice ? '确认选择' : step === 'response-pass' ? '先让过当前响应' : '选择高亮选项',
     step === 'response-pass' ? '本次没有要使用的响应牌，选择“不响应”并确认；这不等于不抵挡。'
-      : dom.selectedPromptChoice ? '核对选择并确认，继续费用或效果处理。' : '选择高亮选项，再按当前面板确认。',
+      : dom.selectedPromptChoice ? '核对选择并确认，继续费用或效果处理。' : instruction ?? '选择高亮选项，再按当前面板确认。',
     '按当前响应的合法选项操作。', '确认后等待场面变化。', {
       selector: dom.selectedPromptChoice ? `${promptSelector(prompt)} ${tutorialActionSelector('confirm-prompt')}` : promptChoice(prompt, id),
       label: dom.selectedPromptChoice ? '确认选择' : '当前选项', unavailable: '请恢复当前选择面板。' })

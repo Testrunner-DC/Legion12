@@ -8,6 +8,7 @@ import { useRouter } from 'vue-router'
 import GameBoard from './game/GameBoard.vue'
 import { battlePlayerConnection } from './game/battlePlayerConnection'
 import { gameOverTitle } from './game/logViewModel'
+import TutorialTrial from './tutorial/TutorialTrial.vue'
 import GmPanel from './game/GmPanel.vue'
 import TournamentRefereePanel from './game/TournamentRefereePanel.vue'
 import TutorialGuidanceOverlay from './tutorial/TutorialGuidanceOverlay.vue'
@@ -20,8 +21,8 @@ import { gameAction, l12State, leaveRoom } from './net'
 import { connect, createTutorial, send } from './net'
 import { tournamentRoomLoadingState } from './tournamentRoomLoadingState'
 import { platformState } from './platform'
-import { guidedTutorialPersistenceState, loadGuidedTutorialProgress, recordGuidedSceneReview, retryGuidedTutorialProgress } from './tutorial/tutorialProgress'
-import { tutorialHandoffDecision, nextTutorialScene, type TutorialHandoffBinding } from './tutorial/tutorialCourse'
+import { tutorialSceneSequence, guidedTutorialPersistenceState, loadGuidedTutorialProgress, recordGuidedSceneReview, retryGuidedTutorialProgress } from './tutorial/tutorialProgress'
+import { tutorialHandoffDecision, isTutorialTrial, type TutorialHandoffBinding } from './tutorial/tutorialCourse'
 import type { TutorialLessonId } from './types'
 
 const router = useRouter()
@@ -34,6 +35,12 @@ const tutorial = computed(() => {
     && l12State.sessionId === current.sessionId && l12State.connectionGeneration === current.connectionGeneration
     && !l12State.gmEnabled && !l12State.spectating ? current : null
 })
+const standalone = computed(() => isTutorialTrial(tutorial.value?.lessonId))
+const campaign = computed(() => !!tutorial.value && tutorialSceneSequence.includes(tutorial.value.lessonId))
+const campaignResult = computed(() => campaign.value && tutorial.value?.status === 'completed')
+const lateralMove = computed(() => tutorial.value?.lessonId === 'move' && campaignResult.value
+  && !game.value?.players[game.value.you]?.field[0]?.some(c => c?.cardId === 'ST01-05'))
+const receiptReady = computed(() => !!tutorial.value && acceptedTutorialHandoffIdentity.value === tutorialCompletionIdentity(tutorial.value))
 const tutorialTransition = ref<{ binding: TutorialHandoffBinding; target: TutorialLessonId | null; phase: 'leaving' | 'creating' } | null>(null)
 const tutorialPresentationBusy = ref(false)
 const tutorialProgressUnsaved = ref(false)
@@ -72,6 +79,7 @@ const tutorialFinaleExitBlocked = computed(() => Boolean(tutorial.value?.lessonI
     || tutorialTransition.value || acceptedTutorialHandoffIdentity.value !== tutorialCompletionIdentity(tutorial.value))))
 function continueTutorialMainline() {
   const current = tutorial.value
+  if (!campaign.value || lateralMove.value) return
   if (current?.status !== 'completed' || current.stepId !== 'completed' || tutorialTransition.value
     || l12State.pendingAction || l12State.status !== 'online' || tutorialPresentationBusy.value) return
   const identity = tutorialCompletionIdentity(current)
@@ -84,23 +92,13 @@ function continueTutorialMainline() {
   })
   const progress = loadGuidedTutorialProgress(current.accountId)
   tutorialProgressUnsaved.value = guidedTutorialPersistenceState(current.accountId).unsaved
-  const learned = current.lessonId === 'response' ? progress.responseReviewed
-    : current.lessonId === 'preparation' ? progress.preparationReviewed
-      : current.lessonId === 'finale' ? progress.finaleReviewed : progress.reviewedScenes.includes(current.lessonId)
+  const learned = progress.done > tutorialSceneSequence.indexOf(current.lessonId)
   if (!learned) {
     tutorialProgressRetryIdentity.value = identity
     l12State.notice = '学习进度暂时无法确认，请重试。'
     return
   }
   if (!saved) l12State.notice = '本机暂时无法保存进度，当前学习仍可继续。'
-  if (current.lessonId === 'finale') {
-    // Learning completes automatically, but the ordinary victory result stays
-    // visible until the player uses its existing exit action.
-    acceptedTutorialHandoffIdentity.value = identity
-    tutorialProgressRetryIdentity.value = ''
-    return
-  }
-  if (!beginTutorialHandoff(nextTutorialScene(current.lessonId))) return
   acceptedTutorialHandoffIdentity.value = identity
   tutorialProgressRetryIdentity.value = ''
 }
@@ -173,6 +171,9 @@ watch(() => [platformState.account?.id || '', platformState.token] as const, () 
 }, { immediate: true, flush: 'sync' })
 function restartTutorialScene() { if (tutorial.value) beginTutorialHandoff(tutorial.value.lessonId) }
 function exitTutorialMainline() {
+  // Wait for our own roomLeft so only this normal exit can clear its closure notice.
+  if (!tutorialTransition.value && tutorial.value && l12State.status === 'online'
+    && l12State.tutorialAvailable && beginTutorialHandoff(null)) return
   const transition = tutorialTransition.value
   const ownTransition = transition && platformState.account?.id === transition.binding.accountId
     && platformState.token === transition.binding.token && l12State.sessionId === transition.binding.sessionId
@@ -331,6 +332,16 @@ const actionStatus = computed(() => {
   if (!l12State.pendingAction) return ''
   return l12State.pendingActionWaiting ? '等待服务器确认…' : '操作已发送'
 })
+// A win waits for the normal result barrier. For nonterminal lessons, wait
+// until the board has reserved the presentations for this exact projection.
+watch(() => [tutorial.value, game.value?.matchId, tutorialPresentationBusy.value,
+  gameOverPresentationReady.value, l12State.status, l12State.pendingAction, tutorialTransition.value] as const,
+async ([current]) => {
+  if (!current || current.status !== 'completed' || !campaign.value || lateralMove.value) return
+  await nextTick()
+  if (tutorial.value !== current || (game.value?.phase === 'GameOver' && !gameOverPresentationReady.value)) return
+  continueTutorialMainline()
+}, { immediate: true, flush: 'post' })
 function completeOsirisSequence() {
   completedOsirisSequence.value = osirisSequenceKey.value
   osirisSequenceKey.value = ''
@@ -400,7 +411,12 @@ async function retryGameLoad() {
     <GameBoard :key="game.matchId" :game="game" :read-only="l12State.spectating" :spectator-live-view="l12State.spectating" :referee-live-view="l12State.spectating && l12State.observerView === 'referee'" :gm-placement="gmPlacement" :gm-panel-open="gmPanelOpen"
       @gm-placement-resolved="gmPlacement = null" @settings="openBattleSettings"
       @presentation-change="battlePresentationListener" />
-    <TutorialGuidanceOverlay v-if="tutorial" :tutorial="tutorial" :game="game"
+    <TutorialTrial v-if="tutorial && game.phase !== 'GameOver' && (standalone || tutorial.lessonId === 'command' || campaignResult || tutorial.stepId === 'response-retry')" :key="game.matchId"
+      :tutorial="tutorial" :game="game"
+      :busy="Boolean(tutorialTransition || l12State.pendingAction || tutorialPresentationBusy || l12State.status !== 'online')"
+      :recorded="receiptReady" :wrong-row="lateralMove" :unsaved="tutorialProgressUnsaved" :retry="tutorialProgressRetryRequired"
+      @save="retryTutorialProgressSave" @play="beginTutorialHandoff" @exit="exitTutorialMainline" />
+    <TutorialGuidanceOverlay v-if="tutorial && !standalone && tutorial.lessonId !== 'command' && !campaignResult && tutorial.stepId !== 'response-retry'" :tutorial="tutorial" :game="game"
       :busy="Boolean(tutorialTransition || l12State.pendingAction)" :presentation-busy="tutorialPresentationBusy"
       :unsaved-progress="tutorialProgressUnsaved" @retry-progress-save="retryTutorialProgressSave"
       :progress-retry-required="tutorialProgressRetryRequired"
@@ -440,7 +456,9 @@ async function retryGameLoad() {
         data-ui-contract="manual-game-over-exit" role="dialog" aria-modal="true" aria-label="对局结果">
         <button class="game-over-minimize" type="button" aria-label="最小化对局结果" @click="gameOverMinimized = true">—</button>
         <p>{{ gameOverTitle(game, l12State.spectating, Boolean(agreedDraw)) }}</p>
-        <strong>{{ playerFacingWinnerReason }}</strong>
+        <strong v-if="tutorial?.lessonId === 'breach' && game.winner === game.you">两张食铁兽各进攻了一次。迦具土的血量归零了。</strong>
+        <strong v-else-if="tutorial?.lessonId === 'last-stand' && game.players[game.you]?.master.hp === 0">最后 1 点血耗尽了。反击要等到进攻后，救不了这一击。</strong>
+        <strong v-else>{{ playerFacingWinnerReason }}</strong>
         <section v-if="l12State.rankedSettlement" class="ranked-result">
           <b>{{ l12State.rankedSettlement.faction }} · {{ ['held', 'voided'].includes(l12State.rankedSettlement.rewardStatus || '') ? l12State.rankedSettlement.tierBefore : l12State.rankedSettlement.tierAfter }}</b>
           <strong v-if="l12State.rankedSettlement.rewardStatus === 'held'">本局排位收益待审核，尚未计入七曜值与战绩。请查看处置通知，可提交申诉。</strong>
@@ -449,6 +467,11 @@ async function retryGameLoad() {
           <strong v-else>七曜值 {{ l12State.rankedSettlement.before.toLocaleString() }} → {{ l12State.rankedSettlement.after.toLocaleString() }} <i>{{ l12State.rankedSettlement.delta >= 0 ? '+' : '' }}{{ l12State.rankedSettlement.delta.toLocaleString() }}</i></strong>
           <details v-if="l12State.rankedSettlement.components.length && !['held', 'voided'].includes(l12State.rankedSettlement.rewardStatus || '')"><summary>查看结算明细</summary><span v-for="item in l12State.rankedSettlement.components" :key="item.kind">{{ item.label }} {{ item.value >= 0 ? '+' : '' }}{{ item.value.toLocaleString() }}</span></details>
         </section>
+        <button v-if="tutorial?.lessonId === 'breach' && game.winner === game.you"
+          :disabled="Boolean(!receiptReady || tutorialTransition || l12State.pendingAction)" @click="beginTutorialHandoff('deploy')">第二幕 · 赶到前排</button>
+        <button v-if="campaignResult && (tutorialProgressUnsaved || tutorialProgressRetryRequired)" @click="retryTutorialProgressSave">进度未保存 · 重试</button>
+        <button v-if="campaign" :disabled="Boolean(tutorialTransition || l12State.pendingAction)"
+          @click="restartTutorialScene">重试这一幕</button>
         <button :disabled="tutorialFinaleExitBlocked" @click="returnToLobby">{{ tutorial?.lessonId === 'finale' && tutorial.status === 'completed' ? '完成教学' : tutorial ? '返回教学' : l12State.room?.sandbox ? '返回测试沙盒' : '返回大厅' }}</button>
       </div>
     </Transition>
