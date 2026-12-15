@@ -3,8 +3,10 @@
 Input is a JSON list of samples in acquisition order. Each sample contains
 at, since, version, active, loginRoundTripMs and Login. Login contains
 attempts, failures, bins (11 counts, failures, timeouts) and peak.totalMs.
-Use only for an otherwise idle test server with one known successful login
-per sample. Counts do not identify users or prove a particular request ID.
+Optional loginAppMs is the login response's Server-Timing app duration
+through header start. Optional connectMs is separately measured connection
+setup. Do not infer where the unmeasured remainder was spent.
+Use only for a controlled test with one known successful login per sample. Counts do not identify users or prove a particular request ID.
 """
 import json
 import math
@@ -36,13 +38,15 @@ def compare(samples):
     require(isinstance(samples, list) and samples)
     first = samples[0]
     require(isinstance(first["version"], str) and first["version"].strip())
-    previous_at = timestamp(first["since"])
+    since = previous_at = timestamp(first["since"])
     previous_bins = [0] * (len(BOUNDS) + 3)
     previous_peak = None
     result = []
     for index, sample in enumerate(samples, 1):
         at = timestamp(sample["at"])
-        require(sample["since"] == first["since"] and sample["version"] == first["version"])
+        require(timestamp(sample["since"]) == since and sample["version"] == first["version"])
+        if "upperBoundsMs" in sample:
+            require(sample["upperBoundsMs"] == list(BOUNDS))
         require(at > previous_at and type(sample["active"]) is int and sample["active"] == 0)
         login = sample["Login"]
         bins = login["bins"]
@@ -67,6 +71,19 @@ def compare(samples):
         result.append(dict(login=index, roundTripMs=elapsed, exact=exact,
                            saveLowerMs=peak if exact else floor, saveUpperMs=upper,
                            outsideSaveAtLeastMs=round(max(0, elapsed - upper), 3)))
+        if "loginAppMs" in sample:
+            app = milliseconds(sample["loginAppMs"])
+            # Client and server each round to 0.1 ms. A changed peak is exact,
+            # while an unchanged peak is only an upper bound on this save.
+            require(app <= elapsed + 0.1 and app + 0.05 >= (peak if exact else floor))
+            result[-1].update(appMs=app, outsideAppMs=round(max(0, elapsed - app), 3),
+                              appOutsideSaveAtLeastMs=round(max(0, app - upper), 3))
+            if "connectMs" in sample:
+                setup = milliseconds(sample["connectMs"])
+                require(setup + app <= elapsed + 0.15)
+                result[-1].update(connectMs=setup, remainingMs=round(max(0, elapsed - setup - app), 3))
+        else:
+            require("connectMs" not in sample)
         previous_at, previous_peak, previous_bins = at, peak, bins
     return result
 
