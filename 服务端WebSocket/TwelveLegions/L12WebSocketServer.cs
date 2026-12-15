@@ -4698,11 +4698,11 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                         GetString(root, "invitationId"), GetBool(root, "accept", false)),
                     "listSpectatableRooms" => _rooms.ListSpectatableRooms(sessionId,
                         GetInt(root, "requestId"), GetString(root, "mode"), GetInt(root, "page", 1)),
-                    "spectatePublicRoom" => _rooms.SpectatePublicRoom(sessionId, GetString(root, "ticket")),
+                    "spectatePublicRoom" => _rooms.SpectatePublicRoom(sessionId, GetString(root, "ticket"), GetBool(root, "director", false)),
                     "spectateRoom" => _rooms.SpectateRoom(sessionId, GetString(root, "roomCode"),
                         targetAccountId: GetString(root, "targetAccountId")),
                     "spectateTournamentMatch" => _rooms.SpectateTournamentMatch(sessionId,
-                        GetString(root, "tournamentId"), GetString(root, "matchId")),
+                        GetString(root, "tournamentId"), GetString(root, "matchId"), GetBool(root, "director", false)),
                     "leaveRoom" => _rooms.LeaveRoom(sessionId),
                     "selectDeck" => _rooms.SelectDeck(sessionId, GetInt(root, "deckIndex")),
                     "selectCustomDeck" when root.TryGetProperty("deck", out var deckElement)

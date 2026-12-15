@@ -390,6 +390,9 @@ public sealed class CommittedTournamentReadsTests(ITestOutputHelper output)
         Assert.True(fixture.Store.TournamentRoomAccess(candidate.Id, fixture.Tournament.Id,
             fixture.Match.Id, spectate: true).CanRefereeView);
 
+        Assert.True(fixture.Store.TournamentRoomAccess(candidate.Id, fixture.Tournament.Id,
+            fixture.Match.Id, spectate: true).CanDirect);
+        Assert.True(fixture.Store.CanDirectPublicGame(candidate.Id));
         switch (change)
         {
             case "role":
@@ -405,6 +408,7 @@ public sealed class CommittedTournamentReadsTests(ITestOutputHelper output)
                 break;
         }
 
+        Assert.False(fixture.Store.CanDirectPublicGame(candidate.Id));
         Assert.Throws<L12TournamentScopeException>(() => fixture.Store.TournamentRoomAccess(candidate.Id,
             fixture.Tournament.Id, fixture.Match.Id, spectate: true));
     }

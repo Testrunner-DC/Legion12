@@ -238,6 +238,7 @@ export interface PlayerView {
 }
 
 export interface GameState {
+  directorTable?: { name: string; round: number; table: number }
   matchId: string
   roomCode: string
   operationsPolicyVersion?: number

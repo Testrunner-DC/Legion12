@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## PLATFORM-20261216-DIRECTOR｜宽屏导播隔离裁判能力与阵地重排
+
+- 状态：本地验收，未部署。用户批准的新功能，无玩家原始 matchId。
+- 现象：赛事工作人员进入既有观战通道会根据资格获得裁判投影。首版横排中右侧站位在视觉上倒排，单看数量无法发现。
+- 根因：工作人员集合含裁判和主办者，普通观战首帧和广播都会重算裁判能力。原 PlayerMat 已将对手行倒序，按 DOM 顺序二次翻转产生错位。
+- 同型扫描：按 SpectatePublicRoom、SpectateTournamentMatch、CanRefereeView、SpectatorPayload、CanRecoverTournamentRoom、formation-slot 复核公开桌、赛事桌、恢复、频道和两方阵地。没有按卡号修改规则。
+- 改动：P2 已提交与临时读取分别核验角色、赛事归属及参赛资格，导播走公开投影。P4 通过原始排、列定位，保留普通对战和录像页面。导播入口另查视口，移动布局禁用。
+- 回归：DIR-U2 的权限回归包括 TournamentRefereeControlTests.DirectorIsPublicEvenWhenOrganizerHasRefereeAccess 与 PlayingHostCannotDirectOwnTable、CommittedTournamentReadsTests 的权限变动以及 SpectatorMatchmakingTests 的普通账号票据拒绝。首轮平台测试未传串行参数，3 项认证忙及 1 项数据库占用失败，按项目串行参数复测。架构、16 项卡效相关守卫、377 项 UI 契约、其余 npm 前置检查、类型检查和生产与测试双构建均通过。 scripts/verify-l12-director.ps1 覆盖六种宽屏逐格比对、权限条件、特写和窄屏退出。
+- 验证：规则 9152/9152、平台 3525/3525，跳过均为 0。D:/GPT/Legion12/artifacts/director-1216 下 rules/test-19380697c230420d9b2890561723d64d 及 platform/test-5d50175baf4b492ea8ab798a1d971e97 的 receipt.json 为准。运行器已清理两次成功运行的临时目录。尾部取日志时因 Out-Host 未生成另存文本报错，核对两份 success 回执均为 exitCode 0。未部署。
+- 回滚：撤回本批入口、只读会话字段、展示布局与配套测试，不更改普通观战、裁判、回放或数据格式。
+
 ## PERF-20261216-LOGIN-WAIT｜验密后的并发等待占用工作线程
 
 - 状态：local_verified_not_deployed。无玩家对局记录。

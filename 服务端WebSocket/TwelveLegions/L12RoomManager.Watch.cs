@@ -98,12 +98,12 @@ public sealed partial class L12RoomManager
         return [new OutgoingMessage(sessionId, new { type = "spectatableRooms", requestId, mode, page, total, rows })];
     }
 
-    public IReadOnlyList<OutgoingMessage> SpectatePublicRoom(Guid sessionId, string? ticket)
+    public IReadOnlyList<OutgoingMessage> SpectatePublicRoom(Guid sessionId, string? ticket, bool director = false)
     {
         if (!_sessions.TryGetValue(sessionId, out var session)
             || session.WatchTickets.FirstOrDefault(t => t.Token == ticket) is not { } entry || entry.Until <= _utcNow())
             return Error(sessionId, WatchUnavailable);
-        return SpectateRoomCore(sessionId, entry.RoomCode, entry);
+        return SpectateRoomCore(sessionId, entry.RoomCode, entry, director);
     }
 
     private bool CanRedeemWatchTicket(Session session, Room room, WatchTicket ticket)

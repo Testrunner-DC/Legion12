@@ -131,10 +131,12 @@ watch(() => [platformState.token, authState.verified] as const, ([token, verifie
        the battle host's z-index, so it must come after the route surface: equal z-index paints in
        DOM order, and as the first child every effect was hidden behind the board. -->
   <div id="l12-landscape-teleports" />
+  <template v-if="!l12State.director">
   <GlobalBugFeedback />
   <FriendRequestNotifications />
   <FriendChallengeNotifications v-if="showFriendChallengeNotifications" />
   <RankedIntegrityNotice />
+  </template>
 </template>
 
 <style>

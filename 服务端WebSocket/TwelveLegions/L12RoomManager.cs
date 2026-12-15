@@ -49,6 +49,7 @@ public sealed partial class L12RoomManager
         public L12PresetDeckDefinition? CustomDeck { get; set; }
         public volatile WatchTicket[] WatchTickets = [];
         public bool IsSpectator { get; set; }
+        public bool Director { get; set; }
 
         /// <summary>观战者选择的视角（被观战者的玩家索引）。0/1；默认 0 保持旧行为。</summary>
         public int SpectatorPerspective { get; set; }
@@ -255,7 +256,7 @@ public sealed partial class L12RoomManager
                 }
                 if (existing.FirstOrDefault().Value is not { RoomCode: { } code } source
                     || !_rooms.TryGetValue(code, out var candidate)
-                    || !CanRecoverTournamentRoom(candidate, accountId, source.IsSpectator))
+                    || !CanRecoverTournamentRoom(candidate, accountId, source.IsSpectator, source.Director))
                 {
                     recoveredRoom?.Gate.Release();
                     recoveredRoom = null;
@@ -331,6 +332,8 @@ public sealed partial class L12RoomManager
                     CustomDeck = source.CustomDeck,
                     TutorialRequests = source.TutorialRequests,
                     IsSpectator = source.IsSpectator,
+                    Director = source.Director,
+                    SpectatorPerspective = source.SpectatorPerspective,
                     IsVirtual = false,
                     Connected = true,
                     DisconnectedAt = null,
@@ -452,6 +455,7 @@ public sealed partial class L12RoomManager
                     replacement.RoomCode = null;
                     replacement.PlayerIndex = null;
                     replacement.IsSpectator = false;
+                    replacement.Director = false;
                     decision = source.Connected ? "fenced-active-session" : "reclaimed-disconnected-session";
                     _sessions[sessionId] = replacement;
                 }
@@ -843,6 +847,7 @@ public sealed partial class L12RoomManager
     {
         observation = null;
         if (!session.Connected) return false;
+        if (session.Director) return false;
         if (session.RoomCode is null) return !session.IsSpectator && session.PlayerIndex is null;
         if (!session.IsSpectator || !_rooms.TryGetValue(session.RoomCode, out var room)
             || room.TournamentId is not null || room.Game is null)
@@ -1527,7 +1532,7 @@ public sealed partial class L12RoomManager
         int viewerPerspective = 0, string? targetAccountId = null)
         => SpectateRoomCore(sessionId, roomCode, null);
 
-    private IReadOnlyList<OutgoingMessage> SpectateRoomCore(Guid sessionId, string? roomCode, WatchTicket? ticket)
+    private IReadOnlyList<OutgoingMessage> SpectateRoomCore(Guid sessionId, string? roomCode, WatchTicket? ticket, bool director = false)
     {
         if (!TryDeploymentGuard(admission: false, out var deploymentGuard)) return DeploymentEntryRejected(sessionId);
         using var deployment = deploymentGuard;
@@ -1586,6 +1591,8 @@ public sealed partial class L12RoomManager
             var currentPolicy = CaptureOperationsPolicy();
             if (currentPolicy.IsNewGameEntryBlocked(DateTimeOffset.UtcNow))
                 return MaintenanceBlocked(sessionId, currentPolicy);
+            if (director && (ticket is null || room.IsSandbox || _platform?.CanDirectPublicGame(session.AccountId) != true))
+                return Error(sessionId, "该对局不可导播");
             if (ticket is not null && !CanRedeemWatchTicket(session, room, ticket))
                 return Error(sessionId, WatchUnavailable);
             if (room.Options.Spectating != spectatingRule) return Error(sessionId, "观战规则已变化，请重新申请观战");
@@ -1608,6 +1615,7 @@ public sealed partial class L12RoomManager
                 session.RoomCode = room.Code;
                 session.PlayerIndex = null;
                 session.IsSpectator = true;
+                session.Director = director;
             }
             // 观战者/裁判中途加入要立刻纳入本桌频道受众（P4 切片③），否则要等下一次房间变更。
             RefreshOpponentChatScopeLocked(room);
@@ -1620,6 +1628,7 @@ public sealed partial class L12RoomManager
             {
                 type = "gameState",
                 spectating = true,
+                observerView = director ? "director" : "public",
                 state = snapshot,
             }, IsGameState: true, ForceFullGameState: true) { Mode = ExperienceMode.Spectator }];
             }
@@ -1763,7 +1772,7 @@ public sealed partial class L12RoomManager
     }
 
     public IReadOnlyList<OutgoingMessage> SpectateTournamentMatch(Guid sessionId, string? tournamentId,
-        string? matchId)
+        string? matchId, bool director = false)
     {
         if (!TryDeploymentGuard(admission: false, out var deploymentGuard)) return DeploymentEntryRejected(sessionId);
         using var deployment = deploymentGuard;
@@ -1790,6 +1799,8 @@ public sealed partial class L12RoomManager
             {
                 return Error(sessionId, error.Message, "tournamentRoomRejected");
             }
+            if (director && !access.CanDirect)
+                return Error(sessionId, "仅管理员或本赛事主办者可导播非本人参赛的桌次", "tournamentRoomRejected");
             if (!_rooms.TryGetValue(access.RoomCode, out var room) || room.Game is null)
                 return Error(sessionId, "本桌对局尚未开始", "tournamentRoomRejected");
             if (room.TournamentId != access.TournamentId || room.TournamentMatchId != access.MatchId)
@@ -1800,18 +1811,20 @@ public sealed partial class L12RoomManager
                 session.RoomCode = room.Code;
                 session.PlayerIndex = null;
                 session.IsSpectator = true;
+                session.Director = director;
             }
             // 赛事裁判加入本桌观战即刻纳入本桌频道（P4 切片③）。
             RefreshOpponentChatScopeLocked(room);
             return [RoomStateForViewer(room, session), new OutgoingMessage(sessionId, new
             {
                 type = "gameState", spectating = true, gmEnabled = false,
-                refereeControlsEnabled = access.CanRefereeView && !access.CanPlay,
+                refereeControlsEnabled = !director && access.CanRefereeView && !access.CanPlay,
                 rankedClock = RankedClockView(room),
-                observerView = access.CanRefereeView ? "referee" : "public",
+                directorTable = director ? _platform.DirectorTable(room.Code) : null,
+                observerView = director ? "director" : access.CanRefereeView ? "referee" : "public",
                 tournamentId = room.TournamentId, tournamentCode = room.TournamentCode,
                 tournamentMatchId = room.TournamentMatchId,
-                state = access.CanRefereeView
+                state = !director && access.CanRefereeView
                     ? L12KernelProjection.ForReferee(
                         SpectatorProjection(ProjectionGame(room), session.SpectatorPerspective))
                     : L12KernelProjection.ForSpectator(
@@ -1825,14 +1838,16 @@ public sealed partial class L12RoomManager
     // The access check is the authority; when it refuses, the room is no longer this account's to
     // re-enter, so recovery continues into the lobby instead of failing the whole handshake
     // (2026-11-24: a finished table used to surface as a bare "commandFailed" on hello).
-    private bool CanRecoverTournamentRoom(Room room, string accountId, bool spectator)
+    private bool CanRecoverTournamentRoom(Room room, string accountId, bool spectator, bool director = false)
     {
-        if (room.TournamentId is null || room.TournamentMatchId is null || _platform is null) return true;
+        if (room.TournamentId is null || room.TournamentMatchId is null || _platform is null)
+            return !director || (room.TournamentId is null && IsPublicGame(room)
+                && _platform?.CanDirectPublicGame(accountId) == true);
         try
         {
             var access = _platform.TournamentRoomAccess(accountId, room.TournamentId,
                 room.TournamentMatchId, spectator);
-            if (!spectator || access.CanSpectate) return true;
+            if (!spectator || (director ? access.CanDirect && access.RoomCode == room.Code : access.CanSpectate)) return true;
             RecordConnectionClaimRejection(accountId, "tournament-spectate-no-longer-permitted");
             return false;
         }
@@ -2608,6 +2623,7 @@ public sealed partial class L12RoomManager
         session.PlayerIndex = null;
         session.CustomDeck = null;
         session.IsSpectator = false;
+        session.Director = false;
     }
 
     private OutgoingMessage RoomStateForViewer(Room room, Session viewer)
@@ -2799,7 +2815,7 @@ public sealed partial class L12RoomManager
             // projection as observers with the exact same permissions and perspective.
             var views = new Dictionary<(bool Referee, bool Controls, int Perspective),
                 (L12GameSnapshot State, object? Shared)>();
-            object SpectatorPayload(bool referee, bool controls, int perspective, string? ack)
+            object SpectatorPayload(bool referee, bool controls, int perspective, string? ack, bool director)
             {
                 var key = (referee, controls, perspective);
                 if (!views.TryGetValue(key, out var view))
@@ -2809,7 +2825,7 @@ public sealed partial class L12RoomManager
                         : L12KernelProjection.ForSpectator(game), null);
                     views.Add(key, view);
                 }
-                if (ack is not null) return Envelope(referee, controls, view.State, ack);
+                if (director || ack is not null) return Envelope(referee, controls, view.State, ack, director);
                 if (view.Shared is null)
                 {
                     view.Shared = Envelope(referee, controls, view.State, null);
@@ -2818,12 +2834,13 @@ public sealed partial class L12RoomManager
                 return view.Shared;
             }
             object Envelope(bool referee, bool controls, L12GameSnapshot snapshot,
-                string? acknowledgedRequestId) => new
+                string? acknowledgedRequestId, bool director = false) => new
             {
                 type = "gameState", spectating = true, gmEnabled = false,
                 requestId = acknowledgedRequestId,
                 refereeControlsEnabled = controls,
-                observerView = referee ? "referee" : "public",
+                directorTable = director && room.TournamentId is not null ? _platform?.DirectorTable(room.Code) : null,
+                observerView = director ? "director" : referee ? "referee" : "public",
                 tournamentId = room.TournamentId, tournamentCode = room.TournamentCode,
                 tournamentMatchId = room.TournamentMatchId, playerBadges, rankedClock,
                 spectators = spectatorViews,
@@ -2844,16 +2861,22 @@ public sealed partial class L12RoomManager
                             throw new L12TournamentScopeException("赛事观战账号缺失");
                         var access = _platform?.TournamentRoomAccess(spectator.AccountId,
                             room.TournamentId, room.TournamentMatchId, spectate: true);
-                        referee = access?.CanRefereeView == true;
+                        authorized = !spectator.Director || (access?.CanDirect == true && access.RoomCode == room.Code);
+                        referee = !spectator.Director && access?.CanRefereeView == true;
                         controls = referee && access?.CanPlay == false;
                     }
                     catch (Exception error) when (error is L12TournamentScopeException
                                                   or L12TournamentVersionConflictException
                                                   or KeyNotFoundException or ArgumentException)
                     {
-                        authorized = false;
+                        authorized = spectator.Director && state.Phase == L12Phase.GameOver
+                            && _platform?.CanFinishDirectorGame(spectator.AccountId, room.TournamentId,
+                                room.TournamentMatchId, room.Code) == true;
                     }
                 }
+                else if (spectator.Director)
+                    authorized = room.TournamentId is null && room.Options.Spectating == "public"
+                        && _platform?.CanDirectPublicGame(spectator.AccountId) == true;
                 if (!authorized)
                 {
                     lock (room.Spectators) room.Spectators.Remove(id);
@@ -2867,7 +2890,7 @@ public sealed partial class L12RoomManager
                 }
                 var projectionStart = Stopwatch.GetTimestamp();
                 var payload = SpectatorPayload(referee, controls, spectator.SpectatorPerspective,
-                    id == requestSessionId ? requestId : null);
+                    id == requestSessionId ? requestId : null, spectator.Director);
                 L12ExperienceMetrics.Elapsed(mode, ExperienceStage.Spectator, projectionStart);
                 // A referee receipt is a delivery boundary just like a player's confirmation.
                 yield return new OutgoingMessage(id, payload, replaceable && id != requestSessionId,
@@ -2875,7 +2898,7 @@ public sealed partial class L12RoomManager
                         || room.TournamentId is not null && room.TournamentMatchId is not null)
                 {
                     Mode = L12ExperienceMetrics.Enabled ? ExperienceMode.Spectator : ExperienceMode.None,
-                    ShareSpectatorEncoding = id != requestSessionId,
+                    ShareSpectatorEncoding = !spectator.Director && id != requestSessionId,
                 };
             }
         }
