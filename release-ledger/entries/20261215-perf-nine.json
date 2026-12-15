@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "20261215-perf-nine",
+  "date": "2026-12-15",
+  "audience": "players",
+  "title": "减少排位快讯出现和结束时的卡顿",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.RankedBroadcastStorage.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.TransactionalStorage.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.PartitionedSnapshot.cs"
+      ],
+      "text": "多名玩家同时收到排位快讯时，减少领取和确认播放完成对其他操作的影响。"
+    },
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/site/BattleHubPage.vue",
+        "opcgpro-vue/src/l12/site/RankedBroadcastTicker.vue",
+        "opcgpro-vue/src/l12/site/rankedBroadcastPlayback.ts"
+      ],
+      "text": "对战大厅中的快讯出现和消失时，下面的操作区保持原位。减少反复检查本地播放记录的开销。"
+    }
+  ]
+}
