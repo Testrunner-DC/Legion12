@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory)][string]$WorkRoot,
     [Parameter(Mandatory)][string]$EvidenceRoot,
     [switch]$IncludeLongFrames,
+    [switch]$IncludeRevealTimings,
     [switch]$IncludePlay,
     [switch]$SeekEntryDecision,
     [ValidateSet(1, 4)][int]$CpuRate = 1,
@@ -21,6 +22,7 @@ $out = Assert-L12GeneratedPath $EvidenceRoot
 . "$repo/scripts/lib/l12-test-storage.ps1"
 
 $env:L12_LISTEN_HOST = '127.0.0.1'
+$env:L12_PAIRED_REVEAL = if ($IncludeRevealTimings) { '1' } else { '0' }
 $env:L12_PAIRED_SCENARIOS = if ($IncludeLongFrames) { '1' } else { '0' }
 # Prefer an optional public entry when legally drawn. The ordinary random
 # fallback remains a separate sample, never counted as a decision.

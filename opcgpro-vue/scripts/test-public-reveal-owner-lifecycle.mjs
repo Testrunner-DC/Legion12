@@ -13,6 +13,8 @@ const names = new Set([
   'markPublicRevealMounted',
   'onPublicRevealMounted',
   'finalizePublicReveal',
+  'canScalePublicRevealExit',
+  'preparePublicRevealExit',
   'finishPublicReveal',
   'retirePublicReveal',
   'showNextPublicReveal',
@@ -25,6 +27,13 @@ const faceView = ast.statements.flatMap(node => ts.isVariableStatement(node) ? [
   .find(node => node.name.getText(ast) === 'publicRevealFaces')
 assert.ok(faceView, 'load handlers require a render-captured immutable owner token')
 
+const gateNames = ['hasBlockingPrompt', 'ordinaryEntryPlayer']
+const gates = gateNames.map(name => {
+  const declaration = ast.statements.flatMap(node => ts.isVariableStatement(node) ? [...node.declarationList.declarations] : [])
+    .find(node => node.name.getText(ast) === name)
+  assert.ok(declaration, name)
+  return 'const ' + declaration.getText(ast)
+})
 const harnessSource = `
 let publicRevealOwner = null
 const publicReveal = { value: null }
@@ -41,7 +50,12 @@ const modalPresentationPaused = { value: false }
 const calls = { acquired: [], ownerReleased: 0 }
 const publicRevealAuthorityReleases = new Map()
 const presentationVisualOwnerKeys = {value:new Set()}
-const props = {game:{players:[]}}
+const props = {game:{players:[], phase:'Main', activePlayer:0}}
+const l12State = {}
+const combatPresentationBusy = {value:false}
+const publicRevealElement = {value:null}
+const l12AnimationDuration = ms => Math.round(ms * props.scale)
+${gates.join('\n')}
 let authorityZone = 'field'
 const CSS = {escape:value=>value}
 class HTMLElement {
@@ -54,6 +68,7 @@ const nextTick = callback => Promise.resolve().then(callback)
 ${functions.join('\n')}
 return {
   calls,
+  props, l12State, combatPresentationBusy, modalPresentationPaused, publicRevealElement, preparePublicRevealExit,
   publicReveal,
   publicRevealQueue,
   ready: publicRevealReadyInstanceIds,
@@ -164,4 +179,42 @@ for (const [label, authority, presentation] of independentCases) {
   assert.deepEqual(checked.calls.acquired,[],label+': duplicate ready also takes no physical lease')
   assert.equal(checked.ready.value.size,1,label+': duplicate readiness is idempotent')
 }
-console.log('Public reveal owner lifecycle passed: original20 + 56 independent-display assertions')
+// Run the board's actual live-play and prompt gates. A zero player index is valid.
+function exitStyle(scale, setup = () => {}) {
+  const test = new Function(output)()
+  test.props.scale = scale
+  test.publicRevealElement.value = {dataset:{presentationOwnerKey:'test'}, style:{}}
+  const reveal = test.publicReveal.value = {
+    kind:'full-card', ownerKey:'test', cards:[card], captions:[{event:{type:'reveal'}}],
+  }
+  setup(test, reveal)
+  test.preparePublicRevealExit('test')
+  assert.equal(test.calls.ownerReleased, 0)
+  return test.publicRevealElement.value.style
+}
+assert.deepEqual(exitStyle(1), {})
+assert.deepEqual(exitStyle(.55), {transitionDuration:'132ms'})
+assert.deepEqual(exitStyle(0), {transition:'none'})
+for (const setup of [
+  t => { t.props.readOnly = true },
+  t => { t.props.replayPlaybackSpeed = 2 },
+  t => { t.props.game.phase = 'Defense' },
+  t => { t.props.game.pendingDefense = {} },
+  t => { t.props.game.prompts = [{}] },
+  t => { t.props.game.waitingPrompt = {} },
+  t => { t.props.game.effectStack = [{}] },
+  t => { t.l12State.spectating = true },
+  t => { t.l12State.gmEnabled = true },
+  t => { t.combatPresentationBusy.value = true },
+  t => { t.modalPresentationPaused.value = true },
+  t => { t.publicRevealElement.value.dataset.presentationOwnerKey = 'stale' },
+  (_, r) => { r.ownerKey = 'another' },
+  (_, r) => { r.kind = 'entry-continuation' },
+  (_, r) => { r.cards = [] },
+  ...[{type:'effect-response'}, {type:'support'}, {type:'defense'}, {type:'combat-stage'},
+    {type:'effect-result', playerLogTiming:'attack'}, {type:'reveal', playerCombat:{combatId:'combat'}}]
+    .map(event => (_, r) => r.captions.push({event})),
+]) {
+  for (const scale of [0, .55]) assert.deepEqual(exitStyle(scale, setup), {})
+}
+console.log('Public reveal owner lifecycle, independent display and scoped natural exit passed')

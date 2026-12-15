@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { measurePublicReveal, observePublicReveal } from './measure-public-reveal.mjs'
 import { measureBattleFrames } from './measure-battle-frames.mjs'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
@@ -77,14 +78,15 @@ viewportApp.mount('#app')
 const liveApp = createApp({ render: () => state.game ? h(Board, { game: state.game }) : null })
 liveApp.mount('#paired-board')
 window.logVisits = 0
-window.replayLab = () => {
+let liveMounted = true
+window.replayLab = (liveTiming = false) => {
   const snapshot = JSON.parse(JSON.stringify(state.game))
   const model = shallowRef()
   let busy = false
-  liveApp.unmount()
+  if (liveMounted) { liveApp.unmount(); liveMounted = false }
   const lab = createApp({ render: () => model.value ? h(Board, {
-    game: model.value, key: model.value.matchId, readOnly: true, replayPlaybackSpeed: 2,
-    onReplayPresentationChange: value => { busy = value },
+    game: model.value, key: model.value.matchId, readOnly: !liveTiming, replayPlaybackSpeed: liveTiming ? null : 2,
+    [liveTiming ? 'onPresentationChange' : 'onReplayPresentationChange']: value => { busy = value },
   }) : null })
   lab.mount('#paired-board')
   return { nextTick, show: game => { model.value = game }, snapshot, busy: () => busy, dispose: () => lab.unmount() }
@@ -310,6 +312,8 @@ const server = await createServer({ root, configLoader: 'runner', cacheDir, logL
     resolveId(id) { if (id === '/__pair.js') return id },
     load(id) { if (id === '/__pair.js') return entry },
     transform(code, id) {
+      if (process.env.L12_PAIRED_REVEAL === '1' && id.endsWith('/src/l12/game/GameBoard.vue'))
+        return observePublicReveal(code, inject)
       if (id.endsWith('/src/l12/perf/clientPerf.ts')) return code + '\nexport const probeBusy = () => boardBusy?.()'
       if (id.endsWith('/src/l12/useFlip.ts')) {
         const read = 'element.getBoundingClientRect()'
@@ -514,6 +518,7 @@ try {
     await both(p => p.evaluate(async mode => {
       const prefs = await import('/src/l12/audioPreferences.ts')
       prefs.audioPreferences.animation = mode
+      prefs.syncAudioStore()
     }, motion))
     // This is a real initial hand. Advance only through legal end-turn controls
     // until a deployable legion appears. No state edits or direct command injection.
@@ -595,6 +600,11 @@ try {
       }
     }))
     writeFileSync(path.join(process.env.L12_PAIRED_OUT, 'recovery.json'), JSON.stringify(recovery), { flag: 'wx' })
+  }
+  if (process.env.L12_PAIRED_REVEAL === '1') {
+    const reveal = await measurePublicReveal(pages[0], !!artRoot)
+    assert.deepEqual(errors, [])
+    writeFileSync(path.join(process.env.L12_PAIRED_OUT, 'public-reveal.json'), JSON.stringify(reveal), { flag: 'wx' })
   }
   if (process.env.L12_PAIRED_SCENARIOS === '1') {
     const frames = await measureBattleFrames(pages[0])

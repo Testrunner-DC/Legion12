@@ -267,6 +267,7 @@ type PublicRevealQueueItem = {
   reservation: PresentationReservation
 }
 const publicReveal = ref<PublicRevealPresentation | null>(null)
+const publicRevealElement = ref<HTMLElement | null>(null)
 const publicRevealFaces = computed(() => {
   const reveal = publicReveal.value
   return reveal ? reveal.cards.map(card => ({ card, ownerKey: reveal.ownerKey })) : []
@@ -365,6 +366,23 @@ function finalizePublicReveal(ownerKey: string) {
   publicRevealOwner = null
   owner.release()
   void showNextPublicReveal()
+}
+function canScalePublicRevealExit() {
+  return ordinaryEntryPlayer.value != null && !combatPresentationBusy.value && !modalPresentationPaused.value
+}
+function preparePublicRevealExit(ownerKey: string) {
+  const reveal = publicReveal.value
+  const element = publicRevealElement.value
+  if (!element || element.dataset.presentationOwnerKey !== ownerKey || reveal?.ownerKey !== ownerKey
+    || reveal.kind !== 'full-card' || !reveal.cards.length || !canScalePublicRevealExit()) return
+  // Captions may have merged since the timer started. Keep the whole group at
+  // normal speed if any part belongs to combat or a response.
+  if (reveal.captions.some(({ event }) => event.playerCombat || event.type === 'effect-response'
+    || /^(attack|defense|support|combat)(-|$)/.test(event.type)
+    || /^(attack|defense|support|combat)(-|$)/.test(event.playerLogTiming ?? ''))) return
+  const duration = l12AnimationDuration(240)
+  if (duration === 0) element.style.transition = 'none'
+  else if (duration < 240) element.style.transitionDuration = `${duration}ms`
 }
 function finishPublicReveal(element: Element) {
   const ownerKey = element instanceof HTMLElement ? element.dataset.presentationOwnerKey : undefined
@@ -1140,8 +1158,12 @@ async function showNextPublicReveal() {
   }
   if (publicRevealTimer) clearTimeout(publicRevealTimer)
   const duration = publicRevealDuration(publicReveal.value.kind)
+  const scaleExit = canScalePublicRevealExit()
   publicRevealTimer = setTimeout(() => {
-    if (epoch === presentationEpoch) retirePublicReveal(ownerKey)
+    if (epoch !== presentationEpoch) return
+    // Only natural expiry can shorten the exit. Vue still owns after-leave.
+    if (scaleExit) preparePublicRevealExit(ownerKey)
+    retirePublicReveal(ownerKey)
   }, duration)
 }
 function publicRevealText(event: ActionEvent) {
@@ -2018,7 +2040,8 @@ function statusTexts(card: Card) {
               @presentation-change="combatPresentationBusy = $event" />
             <Teleport :to="landscapeTeleportTarget()">
               <Transition name="public-reveal" @after-leave="finishPublicReveal">
-                <div v-if="publicReveal && !visibleBoardPromptId" :key="publicReveal.ownerKey" class="public-reveal-animation"
+                <div v-if="publicReveal && !visibleBoardPromptId" :key="publicReveal.ownerKey"
+                  ref="publicRevealElement" class="public-reveal-animation"
                   :class="{ 'public-reveal-animation--text-only': !publicReveal.cards.length }"
                   data-ui-contract="public-card-reveal-animation" :data-presentation-kind="publicReveal.kind"
                   :data-entry-transaction-key="publicReveal.transactionKey" :data-presentation-owner-key="publicReveal.ownerKey"
