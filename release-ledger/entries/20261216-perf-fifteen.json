@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-perf-fifteen",
+  "date": "2026-12-16",
+  "audience": "players",
+  "title": "缩短公开卡牌读完后的等待",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.vue"
+      ],
+      "text": "实战主阶段无需回应的非攻防整卡展示，快速档缩短淡出，关闭档直接退场。读牌时间、标准档和回放保持不变。"
+    }
+  ]
+}
