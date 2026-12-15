@@ -83,10 +83,13 @@ window.pair = {
     await net.connect()
   },
   idle: () => state.status === 'online' && !state.spectating && !state.pendingAction && probeBusy() === false,
-  arm({ actor, play }) {
+  arm({ actor, play, decision }) {
     if (!this.idle() || document.hidden) throw Error('Board unavailable')
     const { matchId, revision } = state.game
     const t = trace = { actor, revision, earlierAudioInit: window.pairedAudioInit ?? 0 }
+    if (decision && (actor ? !this.decline() : !state.game.waitingPrompt))
+      throw Error('The optional entry decision changed before the reply')
+    const expected = decision ? 'resolvePrompt' : play ? 'playCard' : 'mulligan'
     window.pairedScene = undefined
     window.pairedHandReads = 0
     window.pairedSourceArt = false
@@ -140,7 +143,7 @@ window.pair = {
         sum + Math.max(0, Math.min(to, end) - Math.max(from, start)), 0)
       t.longTaskInput = overlap(t.click, t.captured)
       t.longTaskHandler = overlap(t.captured, t.sent)
-      t.longTaskAfter = overlap(t.sent, t.free)
+      t.longTaskAfter = overlap(t.sent, t.stop)
     }
     if (actor) window.addEventListener('click', e => {
       if (!e.isTrusted) return fail()
@@ -151,7 +154,7 @@ window.pair = {
       requestAnimationFrame(() => { t.feedbackFrame = now() })
     }, { once: true, capture: true })
     window.sent = command => {
-      if (actor && t.click && !t.sent && (command === 'playCard') === play) t.sent = now()
+      if (actor && t.click && !t.sent && command === expected) t.sent = now()
       else fail()
     }
     window.ack = result => { if (actor && result === 'accepted' && t.sent) t.ack = now(); else fail() }
@@ -165,16 +168,51 @@ window.pair = {
             state.game?.matchId !== matchId || state.game.revision !== revision + 1) return fail()
         t.paint ??= now()
         if (!this.idle() || (actor && !t.ack)) return requestAnimationFrame(tick)
-        t.free = now()
+        // An unblocked presentation alone does not grant permission to play.
+        // Observe the actual decision and wait panels before timing a reply.
+        if (play && (game.prompts?.length || game.waitingPrompt)) {
+          if (game.prompts?.length) {
+            const prompt = game.prompts[0]
+            const decline = this.decline()
+            if (!decline || prompt.playerIndex !== game.you) return requestAnimationFrame(tick)
+            t.choice = true
+          } else {
+            if (!game.waitingPrompt || game.waitingPrompt.playerIndex === game.you
+              || !document.querySelector('.passive-wait-panel')?.getClientRects().length)
+              return requestAnimationFrame(tick)
+            t.waiting = true
+          }
+        } else if (decision && (game.prompts?.length || game.waitingPrompt)) {
+          return fail()
+        }
+        t.stop = now()
       }
       requestAnimationFrame(tick)
     }
   },
+  decline() {
+    const prompts = state.game?.prompts ?? []
+    const p = prompts[0]
+    if (prompts.length !== 1 || p?.minChoose !== 1 || p.maxChoose !== 1
+      || p.validChoices.length !== 2) return null
+    // Only a public two-way optional effect in the isolated fixture. No
+    // targets, named hand cards or gameplay decisions are inferred here.
+    const pair = [['mode:none', 'mode:use'], ['no', 'yes']].find(ids =>
+      ids.every(id => p.validChoices.includes(id)))
+    if (!pair) return null
+    const button = document.querySelector('button[data-tutorial-choice="' + pair[0] + '"]:enabled')
+    if (!button?.getClientRects().length) return null
+    const rect = button.getBoundingClientRect()
+    return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+      ? pair[0] : null
+  },
   phase: () => ({ captured:!!trace.captured, sent:!!trace.sent, received:!!trace.received,
     ack:!!trace.ack, paint:!!trace.paint, busy:probeBusy(), pending:!!state.pendingAction,
     entry:window.pairedEntryDuration, facts:window.pairedFacts, stages:Object.keys(window.pairedStages),
-    prompts:state.game?.prompts?.length ?? 0, waiting:!!state.game?.waitingPrompt, ...window.pairedScene?.() }),
-  done: () => trace.failed || !!trace.free,
+    prompts:state.game?.prompts?.length ?? 0, waiting:!!state.game?.waitingPrompt,
+    decline:!!window.pair.decline(),
+    waitingPanel:!!document.querySelector('.waiting-panel')?.getClientRects().length, ...window.pairedScene?.() }),
+  done: () => trace.failed || !!trace.stop,
   finish() {
     trace.handReads = window.pairedHandReads
     trace.art = window.pairedArt
@@ -228,7 +266,7 @@ async function startInputSampling(page, base) {
     }
     const start = (trace.click - origin) * 1000 + navigation.value * 1e6
     const from = trace.plain ? trace.published : trace.click
-    const until = trace.plain ? trace.free : trace.captured
+    const until = trace.plain ? trace.stop : trace.captured
     const begin = start + (from - trace.click) * 1000
     const end = start + (until - trace.click) * 1000
     const counts = new Map()
@@ -367,17 +405,18 @@ try {
   await pages[1].evaluate(code => window.pair.net.joinRoom(code), room)
   await both(p => p.waitForFunction(() => window.pair.net.l12State.room?.players?.length === 2))
   await both(p => p.evaluate(() => window.pair.net.setReady(true)))
-  const first = await Promise.any(pages.map(async page => {
-    const button = page.getByRole('button', { name: '选择先攻', exact: true })
+  const seekDecision = process.env.L12_PAIRED_SEEK_DECISION === '1'
+  const first = await Promise.any(pages.map(async (page, i) => {
+    const button = page.getByRole('button', { name: seekDecision && i === 0 ? '选择后攻' : '选择先攻', exact: true })
     await button.waitFor({ state: 'visible' })
     return button
   }))
   await first.click()
-  async function measureClick(actor, button, play = false) {
+  async function measureClick(actor, button, play = false, decision = false) {
     await button.click({ trial: true })
     await both(p => p.waitForFunction(() => window.pair.idle()))
     const stopSampling = await startInputSampling(pages[actor], base)
-    await both((p, i) => p.evaluate(mode => window.pair.arm(mode), { actor: i === actor, play }))
+    await both((p, i) => p.evaluate(mode => window.pair.arm(mode), { actor: i === actor, play, decision }))
     console.log('arm')
     assert.equal(await read(), 'ready')
     await button.click()
@@ -388,36 +427,46 @@ try {
         throw new Error('Pair timeout ' + JSON.stringify({ play, actor, timedOut:i, phases }), { cause:error })
       }
     })
-    // Allow timing entries to be delivered after both free stamps are sealed.
+    // Drain observers only after both endpoints have been recorded.
     const traces = await both(p => p.evaluate(() =>
       new Promise(resolve => requestAnimationFrame(() => resolve(window.pair.finish())))))
     const own = traces[actor], peer = traces[1 - actor]
     await stopSampling?.(own, actor)
     assert.equal(own.revision, peer.revision)
+    const choice = traces.find(side => side.choice)
+    const waiting = traces.find(side => side.waiting)
+    assert.equal(!!choice, !!waiting)
+    if (choice) {
+      assert.ok(play && !own.plain && !peer.plain && choice !== waiting)
+      for (const side of traces) {
+        assert.ok(side.entryDuration > 0 && side.stages.Finish <= side.stop, 'Choice must not strand either entry')
+        if (artRoot) assert.equal(side.art, 1)
+      }
+    }
     if (play && own.plain && peer.plain) {
       for (const side of traces) {
         const min = [820, 80, 50][motionIndex], max = [820, 190, 80][motionIndex]
         if (motion === 'off') assert.equal(side.handReads, 0)
         if (side.stages.Animate) {
           assert.ok(side.stages.Animate >= side.stages.Granted)
-          assert.ok(side.stages.Finish >= side.stages.Animate && side.stages.Finish <= side.free)
+          assert.ok(side.stages.Finish >= side.stages.Animate && side.stages.Finish <= side.stop)
         }
         assert.ok(side.entryDuration >= min && side.entryDuration <= max)
         if (artRoot) assert.equal(side.art, 1, 'Published entry must have a decoded face')
       }
     }
     assert.ok(own.click && own.captured >= own.click && own.sent >= own.captured)
-    assert.ok(own.feedbackFrame >= own.captured && own.feedbackFrame <= own.free)
-    assert.ok(own.ack >= own.received && own.free >= own.ack)
+    assert.ok(own.feedbackFrame >= own.captured && own.feedbackFrame <= own.stop)
+    assert.ok(own.ack >= own.received && own.stop >= own.ack)
     for (const t of traces) {
-      assert.ok(!t.failed && t.received >= own.click && t.published >= t.received && t.paint >= t.published && t.free >= t.paint)
+      assert.ok(!t.failed && t.received >= own.click && t.published >= t.received && t.paint >= t.published && t.stop >= t.paint)
     }
     const ms = stamp => Math.round((stamp - own.click) * 100) / 100
     const stages = (prefix, trace) => Object.fromEntries(
       Object.entries(trace.stages).map(([name, stamp]) => [prefix + name, ms(stamp)]))
     console.log('sample ' + JSON.stringify({
       ...stages('actor', own), ...stages('peer', peer),
-      play: Number(play), cpuRate, motionIndex,
+      play: Number(play), decision: Number(decision), cpuRate, motionIndex,
       publishedArt: Number(!!artRoot), ownArt: own.art, peerArt: peer.art,
       actorHandReads: own.handReads, peerHandReads: peer.handReads,
       ownEntryMs: own.entryDuration, peerEntryMs: peer.entryDuration,
@@ -432,12 +481,16 @@ try {
       clickToCapture: ms(own.captured), captureToSend: Math.round((own.sent - own.captured) * 100) / 100,
       // First frame opportunity after the click, distinct from a server-backed frame.
       inputToFeedbackFrame: ms(own.feedbackFrame), send: ms(own.sent), actorRx: ms(own.received),
-      actorPublish: ms(own.published), ack: ms(own.ack), actorFrame: ms(own.paint), actorFree: ms(own.free),
-      peerRx: ms(peer.received), peerPublish: ms(peer.published), peerFrame: ms(peer.paint), peerFree: ms(peer.free),
+      actorPublish: ms(own.published), ack: ms(own.ack), actorFrame: ms(own.paint),
+      peerRx: ms(peer.received), peerPublish: ms(peer.published), peerFrame: ms(peer.paint),
       bothPaint: ms(Math.max(own.paint, peer.paint)),
-      postPaintWait: Math.round((Math.max(own.free, peer.free) - Math.max(own.paint, peer.paint)) * 100) / 100,
-      bothFree: ms(Math.max(own.free, peer.free)) }))
+      ...(choice ? { choiceReadyMs: ms(choice.stop), waitReadyMs: ms(waiting.stop), choiceByActor: Number(choice === own) } : {
+        actorFree: ms(own.stop), peerFree: ms(peer.stop),
+        postPaintWait: Math.round((Math.max(own.stop, peer.stop) - Math.max(own.paint, peer.paint)) * 100) / 100,
+        bothFree: ms(Math.max(own.stop, peer.stop)),
+      }) }))
     assert.equal(await read(), 'recorded')
+    return choice ? traces.indexOf(choice) : -1
   }
   for (const actor of [0, 1])
     await measureClick(actor, pages[actor].locator('[data-tutorial-action="keep-all-mulligan"]:visible'))
@@ -458,17 +511,30 @@ try {
       const actor = sides.findIndex(side => side.seat === side.active)
       assert.ok(actor >= 0 && sides[0].active === sides[1].active)
       const page = pages[actor]
-      const index = await page.evaluate(() => {
+      const index = await page.evaluate(({ seekDecision, turn }) => {
         const { game } = window.pair.net.l12State
         if (game.phase !== 'Main' || game.you !== game.activePlayer) return -1
         const hand = game.players[game.you].hand
-        return [...document.querySelectorAll('.hand-card-wrap.playable')].findIndex(node =>
-          hand.some(card => card.instanceId === node.dataset.tutorialCardInstance && card.cardType === 'legion'))
-      })
+        const buttons = [...document.querySelectorAll('.hand-card-wrap.playable')]
+        const find = id => buttons.findIndex(node => hand.some(card => card.instanceId === node.dataset.tutorialCardInstance
+          && card.cardType === 'legion' && (!id || card.cardId === id)))
+        // The regression's host can play the optional four-cost entry on
+        // turn four. Never force the draw or count a miss as a hit.
+        if (seekDecision && turn < 4) return find('S01-0108')
+        return find()
+      }, { seekDecision, turn })
       if (index >= 0) {
         await page.locator('.hand-card-wrap.playable').nth(index).click()
         const slot = page.locator('.formation-slot.available[data-tutorial-player-index="' + sides[actor].seat + '"]').first()
-        await measureClick(actor, slot, true)
+        const responder = await measureClick(actor, slot, true)
+        if (seekDecision && turn < 4) assert.equal(responder, actor, 'Expected an optional entry decision')
+        if (responder >= 0) {
+          const owner = pages[responder]
+          const decline = await owner.evaluate(() => window.pair.decline())
+          assert.ok(decline)
+          const button = owner.locator('button[data-tutorial-choice="' + decline + '"]:visible')
+          await measureClick(responder, button, false, true)
+        }
         played = true
       } else {
         const rev = await page.evaluate(() => window.pair.net.l12State.game.revision)

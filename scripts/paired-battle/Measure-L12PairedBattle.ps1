@@ -6,6 +6,7 @@ param(
     [Parameter(Mandatory)][string]$EvidenceRoot,
     [switch]$IncludeLongFrames,
     [switch]$IncludePlay,
+    [switch]$SeekEntryDecision,
     [ValidateSet(1, 4)][int]$CpuRate = 1,
     [ValidateSet('standard','fast','off')][string]$Motion = 'standard'
 )
@@ -21,7 +22,10 @@ $out = Assert-L12GeneratedPath $EvidenceRoot
 
 $env:L12_LISTEN_HOST = '127.0.0.1'
 $env:L12_PAIRED_SCENARIOS = if ($IncludeLongFrames) { '1' } else { '0' }
-$env:L12_PAIRED_PLAY = if ($IncludePlay) { '1' } else { '0' }
+# Prefer an optional public entry when legally drawn. The ordinary random
+# fallback remains a separate sample, never counted as a decision.
+$env:L12_PAIRED_SEEK_DECISION = if ($SeekEntryDecision) { '1' } else { '0' }
+$env:L12_PAIRED_PLAY = if ($IncludePlay -or $SeekEntryDecision) { '1' } else { '0' }
 $env:L12_PAIRED_CPU = [string]$CpuRate
 $env:L12_PAIRED_MOTION = $Motion
 $env:L12_PAIRED_FRONT = Join-Path $repo 'opcgpro-vue'

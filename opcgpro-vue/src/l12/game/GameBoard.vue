@@ -879,7 +879,10 @@ const visibleBoardPromptId = computed(() => visibleBoardPromptIds.value[0] ?? nu
 const routedPromptModal = computed(() => {
   const inlinePromptIds = new Set(activeBoardPromptIds.value)
   const prompt = presentationPrompts.value.find(item => !inlinePromptIds.has(item.promptId))
-  return Boolean(prompt || (!(props.game.prompts?.length ?? 0) && props.game.waitingPrompt)
+  // PromptOverlay sends ordinary peer waits to a passive status slot. The
+  // authority still blocks freeCommand through hasBlockingPrompt, but the
+  // peer must see the public entry land before the owner answers.
+  return Boolean(prompt || (!(props.game.prompts?.length ?? 0) && props.game.waitingPrompt?.kind === 'initiative')
     || props.game.phase === 'Mulligan' || props.game.phase === 'DisasterPreparation')
 })
 const visiblePromptModal = computed(() => Boolean(promptOverlayMounted.value

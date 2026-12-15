@@ -200,6 +200,9 @@ function reserveEntryWithActualZoneWatcher({ coordinator, paused, effectEvent = 
   const source = new Element()
   const callback = compileExpression(movementTree,
     watchCallbackContaining(movementTree, 'claimFreshMovementEvents(props.events, movementClaims)'), {
+      movementConsoleEnabled: actualFunction(movementTree, 'movementConsoleEnabled'),
+      ordinaryPlayFlight: actualFunction(movementTree, 'ordinaryPlayFlight'),
+      audioPreferences: { animation:'standard' },
       debugOn: { value: false }, awaitingMatchBaseline: false, props, movementClaims, reset: () => trace.push('zone-reset'),
       claimFreshMovementEvents: projection.claimFreshMovementEvents,
       collectKnownCardZones: projection.collectKnownCardZones,
@@ -290,14 +293,14 @@ await test('actual GameBoard queue: a same-sequence entry effect waits for the Z
   coordinator.reset()
 })
 
-function actualPromptRouting({ prompt = null, readOnly = false, minimized = false, modalInspectorVisible = false,
+function actualPromptRouting({ prompt = null, waitingPrompt = null, phase = 'Main', readOnly = false, minimized = false, modalInspectorVisible = false,
   coordinator = createPresentationSequenceCoordinator() } = {}) {
   const ref = value => ({ value })
   const computed = getter => ({ value: getter() })
   const props = {
     readOnly,
     game: {
-      phase: 'Main', prompts: prompt ? [prompt] : [], waitingPrompt: null,
+      phase, prompts: prompt ? [prompt] : [], waitingPrompt,
       players: [playerWithEntryOnField()],
     },
   }
@@ -363,6 +366,7 @@ function actualPromptRouting({ prompt = null, readOnly = false, minimized = fals
     activeBoardPromptIds: activeBoardPromptIds.value,
     suppressedPromptIds: activeBoardPromptIds.value,
     visibleBoardPromptId: visibleBoardPromptId.value,
+    blocked: compileExpression(boardTree, variableInitializer(boardTree, 'hasBlockingPrompt'), { computed, props }).value,
     routedPromptModal: routedPromptModal.value,
     visiblePromptModal: visiblePromptModal.value,
     modalPresentationPaused: modalPresentationPaused.value,
@@ -592,6 +596,34 @@ await test('an existing inspector pauses a pending entry while its matching resp
     reservation.cancel()
     assert.equal(actualPromptRouting({ prompt, coordinator, modalInspectorVisible: true }).visiblePromptModal, true)
   } finally { coordinator.reset() }
+})
+
+await test('passive peer wait blocks commands without freezing entry, genuine modals still pause', () => {
+  const waitingPrompt = { kind:'option', playerIndex:0 }
+  const overlay = scriptTree('PromptOverlay.vue', fs.readFileSync(path.join(gameRoot, 'PromptOverlay.vue'), 'utf8'))
+  const passive = (phase, kind) => compileExpression(overlay, variableInitializer(overlay, 'passiveWaiting'), {
+    computed: getter => getter(), prompt:{ value:null }, waitingPrompt:{ value:{ kind } },
+    waitingDefense:{ value:false }, isMulliganPhase:{ value:phase === 'Mulligan' },
+    isDisasterPreparation:{ value:phase === 'DisasterPreparation' },
+  })
+  for (const phase of ['Main', 'Defense']) {
+    for (const kind of ['option', 'target-morale', 'response']) {
+      const waiting = actualPromptRouting({ waitingPrompt:{ ...waitingPrompt, kind }, phase })
+      assert.equal(passive(phase, kind), true)
+      assert.equal(waiting.blocked, true)
+      assert.equal(waiting.visiblePromptModal, false)
+      assert.equal(waiting.modalPresentationPaused, false)
+      assert.doesNotMatch(runActualZonePause(waiting.modalPresentationPaused).join(','), /entry-flight-cancelled/)
+    }
+  }
+  for (const phase of ['Mulligan', 'DisasterPreparation', 'Initiative']) {
+    assert.equal(passive(phase, phase.toLowerCase()), false)
+    const route = actualPromptRouting({ phase, waitingPrompt:{ kind:phase.toLowerCase(), playerIndex:0 } })
+    assert.equal(route.modalPresentationPaused, true)
+  }
+  assert.equal(actualPromptRouting({ waitingPrompt, prompt:entryPrompt('option') }).modalPresentationPaused, true)
+  assert.equal(actualPromptRouting({ waitingPrompt, modalInspectorVisible:true }).modalPresentationPaused, true)
+  assert.equal(actualPromptRouting().blocked, false)
 })
 
 await test('landing completion releases the deferred prompt path exactly once', () => {

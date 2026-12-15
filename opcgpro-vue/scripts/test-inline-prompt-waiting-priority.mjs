@@ -31,11 +31,11 @@ function fixture(you){
   players:[0,1].map(playerIndex=>({playerIndex,field:[[{instanceId:'field-'+playerIndex},null,null],[null,null,null]]}))})
  const props=reactive({game,readOnly:false,replayPlaybackSpeed:null})
  const board={props,computed,boardControlMinimized:ref(false),deferredEntryPromptIds:ref(new Set()),promptMinimized:ref(false)}
- for(const name of ['presentationPrompts','boardTargetPrompt','boardSlotPrompt','resourceSelectionPrompt','visibleInlinePromptIds','activeBoardPromptIds',
+ for(const name of ['hasBlockingPrompt','presentationPrompts','boardTargetPrompt','boardSlotPrompt','resourceSelectionPrompt','visibleInlinePromptIds','activeBoardPromptIds',
   'promptOverlayMounted','replayPromptOverlayMounted','visibleBoardPromptIds','routedPromptModal','visiblePromptModal'])board[name]=evaluate('board',name,board)
  const overlay={props:{game,get suppressedPromptIds(){return board.activeBoardPromptIds.value},suppressedPromptId:null},
   computed,waitingDefense:ref(false),isMulliganPhase:ref(false),isDisasterPreparation:ref(false)}
- for(const name of ['prompt','waitingPrompt','visible'])overlay[name]=evaluate('overlay',name,overlay)
+ for(const name of ['prompt','waitingPrompt','passiveWaiting','visible'])overlay[name]=evaluate('overlay',name,overlay)
  return {game,props,board,overlay}
 }
 let checks=0
@@ -71,7 +71,14 @@ for(const you of [0,1]){
  checks++
  // All transitions reuse the same reactive instance, without remounting.
  f.game.prompts=[]
- assert.ok(f.overlay.waitingPrompt.value&&f.overlay.visible.value&&f.board.routedPromptModal.value)
+ assert.ok(f.overlay.waitingPrompt.value&&f.overlay.visible.value&&f.overlay.passiveWaiting.value)
+ assert.equal(f.board.hasBlockingPrompt.value,true,'opponent still owns the decision')
+ assert.equal(f.board.routedPromptModal.value,false,'a visible status must not pause public entry')
+ assert.equal(f.board.visiblePromptModal.value,false)
+ f.game.waitingPrompt.kind='initiative'
+ assert.equal(f.overlay.passiveWaiting.value,false)
+ assert.equal(f.board.routedPromptModal.value,true)
+ f.game.waitingPrompt.kind='target'
  checks++
  f.game.prompts=[{promptId:'owner-card',playerIndex:you,kind:'card',text:'合成手牌选择',
   validChoices:['hand-card'],minChoose:1,maxChoose:1,data:{}}]

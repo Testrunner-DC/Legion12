@@ -51,6 +51,7 @@ public sealed class PairedBattleMeasurement
         using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         var errors = node.StandardError.ReadToEndAsync();
         var results = new List<object>();
+        bool awaitingDecision = false, answered = false;
         try
         {
             await node.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new { endpoint = uri.AbsoluteUri, tokens }));
@@ -77,6 +78,18 @@ public sealed class PairedBattleMeasurement
                     }
                     var client = JsonSerializer.Deserialize<JsonElement>(line[7..]);
                     Assert.All(client.EnumerateObject(), prop => Assert.True(prop.Value.GetDouble() >= 0));
+                    bool decision = client.GetProperty("decision").GetInt32() == 1;
+                    Assert.Equal(awaitingDecision, decision);
+                    if (decision) answered = true;
+                    awaitingDecision = client.TryGetProperty("choiceReadyMs", out _);
+                    Assert.NotEqual(awaitingDecision, client.TryGetProperty("bothFree", out _));
+                    if (awaitingDecision)
+                    {
+                        Assert.Equal(2, results.Count);
+                        Assert.Equal(1, client.GetProperty("play").GetInt32());
+                        Assert.Equal(0, client.GetProperty("plainPlay").GetInt32());
+                        Assert.True(client.TryGetProperty("waitReadyMs", out _));
+                    }
                     results.Add(new { client, engineMs = Duration("action.engine"),
                         persistenceMs = Duration("persistence.total") });
                     before = null;
@@ -86,7 +99,8 @@ public sealed class PairedBattleMeasurement
             await node.WaitForExitAsync(limit.Token);
             Assert.True(node.ExitCode == 0, await errors);
             var play = Environment.GetEnvironmentVariable("L12_PAIRED_PLAY") == "1";
-            Assert.Equal(play ? 3 : 2, results.Count);
+            Assert.False(awaitingDecision);
+            Assert.Equal(play ? (answered ? 4 : 3) : 2, results.Count);
             await File.WriteAllTextAsync(Path.Combine(Environment.GetEnvironmentVariable("L12_PAIRED_OUT")!,
                 "paired-battle.json"), JsonSerializer.Serialize(results));
         }
