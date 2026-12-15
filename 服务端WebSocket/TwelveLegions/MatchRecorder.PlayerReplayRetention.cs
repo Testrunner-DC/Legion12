@@ -157,7 +157,7 @@ public sealed partial class MatchRecorder
             SELECT m.match_id,m.room_code,m.player_0,m.player_1,m.deck_0,m.deck_1,
                    m.started_utc,m.ended_utc,m.winner,m.final_hash,m.error,COUNT(e.id),
                    COALESCE(NULLIF(p0.master_name,''),NULLIF(p0.master_id,'')),
-                   COALESCE(NULLIF(p1.master_name,''),NULLIF(p1.master_id,''))
+                   COALESCE(NULLIF(p1.master_name,''),NULLIF(p1.master_id,'')),m.mode_id
             FROM matches m LEFT JOIN match_events e ON e.match_id=m.match_id
             LEFT JOIN match_participants p0 ON p0.match_id=m.match_id AND p0.player_index=0
             LEFT JOIN match_participants p1 ON p1.match_id=m.match_id AND p1.player_index=1
@@ -175,7 +175,14 @@ public sealed partial class MatchRecorder
         command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, PlayerReplayWindowSize));
         var matches = new List<L12MatchSummary>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        while (await reader.ReadAsync(cancellationToken)) matches.Add(SanitizePlayerReplaySummary(ReadSummary(reader)));
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            var mode = reader.GetString(14);
+            matches.Add(SanitizePlayerReplaySummary(ReadSummary(reader)) with
+            {
+                ModeId = mode is "friendly" or "casual" or "ranked" or "tournament" or "legacy" ? mode : null
+            });
+        }
         return matches;
     }
 

@@ -1,4 +1,6 @@
-html[data-l12-mobile=true] {
+/* Replay can use the tablet board without entering the live battle's landscape host. */
+html[data-l12-mobile=true],
+.replay-page .mobile-landscape-board {
   --l12-mobile-hand-h:clamp(64px,calc(var(--l12-viewport-height,100vh) * .16),102px);
   /* Solve card width from both axes and from the complete horizontal track.
      The third term reserves the minimum left rail, action dock, resource lane,

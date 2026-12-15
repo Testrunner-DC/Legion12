@@ -121,7 +121,9 @@ function renderRecords(render, deckNames, exporting = false) {
   }
   const noop = () => {}
   return render({
-    matches: [summary], selected: summary, loading: false, exporting, error: '', fileInput: null,
+    matches: [summary], visibleMatches: [summary], modes: new Map(), masterLabel: () => '未知',
+    listFailed: false, fileError: '', keyword: '', mode: '', pageCount: 1, changePage: noop, clearFilters: noop, focusList: noop,
+    modeLabel: () => '排位', selected: summary, loading: false, exporting, error: '', fileInput: null,
     canUseSelectedReplay: true, mobileReplayBlocked: false,
     importReplay: noop, openReplayImport: noop, exportReplay: noop, loadMatches: noop,
     selectMatch: noop, playSelected: noop, dateLabel: () => '10月08日 16:00',
