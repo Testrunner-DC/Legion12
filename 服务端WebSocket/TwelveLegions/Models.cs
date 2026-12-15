@@ -409,6 +409,9 @@ public sealed class L12PlayerState
     public List<L12CardInstance> Resolving { get; } = [];
     public List<L12CardInstance> Graveyard { get; } = [];
     public List<L12CardInstance> Removed { get; } = [];
+    // Each resolved death lasts until this controller finishes a later turn.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<int>? TachibanaDeathFieldCostGrantedTurns { get; set; }
     public L12S2SpecialZones SpecialZones { get; } = new();
     public HashSet<string> UsedAbilities { get; } = new(StringComparer.OrdinalIgnoreCase);
     public int? NextLegionChargeMaxCost { get; set; }
@@ -1058,6 +1061,9 @@ public sealed class L12GameState
     /// <summary>新V2局发布结构化回库事实；旧检查点缺省关闭以保留Journal尾字节。</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool LibraryReturnFactsProtocolEnabled { get; init; }
+    /// <summary>新V2局使用持续在场减费；旧检查点保留逐卡修正与原 Journal 结果。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool TachibanaDeathFieldCostProtocolEnabled { get; init; }
     public required string MatchId { get; init; }
     public required string RoomCode { get; init; }
     public required int Seed { get; init; }

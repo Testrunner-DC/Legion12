@@ -26,30 +26,31 @@ public sealed class OwnerTurnEndModifierRegressionTests
     {
         var game = Arrange(owner);
         Grant(ref game, cardId, owner, restore);
-        var modifier = Assert.Single(Target(game, owner).TimedModifiers);
-        Assert.Equal(Catalog.Cards[cardId].NameZh, modifier.Source);
+        AssertGrantActive(game, cardId, owner);
         var grantTurn = game.State.TurnSerial;
         var grantPlayer = game.State.ActivePlayer;
         if (grantPlayer == owner)
         {
             End(ref game, restore);
-            Assert.Single(Target(game, owner).TimedModifiers);
+            AssertGrantActive(game, cardId, owner);
         }
         Assert.Equal(1 - owner, game.State.ActivePlayer);
         End(ref game, restore);
         Assert.Equal(owner, game.State.ActivePlayer);
         Assert.True(game.State.TurnSerial > grantTurn);
-        Assert.Single(Target(game, owner).TimedModifiers);
-        // The reduction affects only the legions present at settlement, never a later-entry aura.
+        AssertGrantActive(game, cardId, owner);
+        // Only Tachibana follows the current battlefield; the other grants remain on their targets.
         var later = Card("S01-0001", "later-legion", 1 - owner);
         game.State.Players[1 - owner].Field[0][1] = later;
         Invoke(game, "RecalculateContinuousTroops");
         Assert.Empty(later.TimedModifiers);
-        Assert.Equal(later.Cost, later.CurrentCost);
+        Assert.Equal(later.Cost - (cardId == "S01-0412" ? 1 : 0), later.CurrentCost);
         End(ref game, restore);
         Assert.Empty(Target(game, owner).TimedModifiers);
         Assert.Equal(Target(game, owner).BaseTroops, Target(game, owner).Troops);
         Assert.Equal(0, Target(game, owner).CostModifier);
+        Assert.Equal(Target(game, owner).Cost, Target(game, owner).CurrentCost);
+        Assert.Equal(later.Cost, game.State.Players[1 - owner].Field[0][1]!.CurrentCost);
     }
 
     [Theory]
@@ -63,12 +64,13 @@ public sealed class OwnerTurnEndModifierRegressionTests
         game.State.ExtraTurnsForPlayer = 1 - owner;
         End(ref game, restore);
         Assert.Equal(1 - owner, game.State.ActivePlayer);
-        Assert.Single(Target(game, owner).TimedModifiers);
+        AssertGrantActive(game, cardId, owner);
         End(ref game, restore);
         Assert.Equal(owner, game.State.ActivePlayer);
-        Assert.Single(Target(game, owner).TimedModifiers);
+        AssertGrantActive(game, cardId, owner);
         End(ref game, restore);
         Assert.Empty(Target(game, owner).TimedModifiers);
+        Assert.Equal(Target(game, owner).Cost, Target(game, owner).CurrentCost);
     }
 
     [Theory]
@@ -271,7 +273,7 @@ public sealed class OwnerTurnEndModifierRegressionTests
             }
         }
         Drain(ref game, restore);
-        Assert.Single(Target(game, owner).TimedModifiers);
+        AssertGrantActive(game, cardId, owner);
     }
 
     private static void Drain(ref L12GameEngine game, bool restore)
@@ -321,6 +323,18 @@ public sealed class OwnerTurnEndModifierRegressionTests
             concealHiddenResponseAvailability: false, utcNow: () => Now);
         Assert.Equal(raw, restored.SerializeFullState()); Assert.Equal(hash, restored.ComputeStateHash());
         return restored;
+    }
+
+    private static void AssertGrantActive(L12GameEngine game, string cardId, int owner)
+    {
+        var target = Target(game, owner);
+        if (cardId == "S01-0412")
+        {
+            Assert.Single(game.State.Players[owner].TachibanaDeathFieldCostGrantedTurns!);
+            Assert.Equal(target.Cost - 1, target.CurrentCost);
+        }
+        else
+            Assert.Equal(Catalog.Cards[cardId].NameZh, Assert.Single(target.TimedModifiers).Source);
     }
 
     private static L12CardInstance Target(L12GameEngine game, int owner)

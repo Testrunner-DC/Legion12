@@ -85,6 +85,7 @@ public sealed class ArchitectureP1ContractFreezeTests
         nameof(L12GameState.SourceVacatedEntrySlotProtocolEnabled),
         nameof(L12GameState.LibraryReturnFactsProtocolEnabled),
         nameof(L12GameState.TimedTroopsReductionAbsorptionProtocolEnabled),
+        nameof(L12GameState.TachibanaDeathFieldCostProtocolEnabled),
     ];
 
     [Fact]
@@ -159,6 +160,7 @@ public sealed class ArchitectureP1ContractFreezeTests
         var current = CreateEngine();
         var checkpoint = JsonNode.Parse(current.SerializeFullState())!.AsObject();
         checkpoint.Remove(nameof(L12GameState.TimedTroopsReductionAbsorptionProtocolEnabled));
+        Assert.True(checkpoint.Remove(nameof(L12GameState.TachibanaDeathFieldCostProtocolEnabled)));
         return L12GameEngine.RestoreCheckpoint(Catalog, checkpoint.ToJsonString(), current.RandomState!.Value,
             current.CardFactSignalSequence, current.AutoPassEmptyResponses, current.ConcealHiddenResponseAvailability);
     }

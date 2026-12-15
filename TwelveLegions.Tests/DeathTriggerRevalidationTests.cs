@@ -251,10 +251,9 @@ public sealed class DeathTriggerRevalidationTests(ITestOutputHelper output)
             && entry.Text.Contains("立花誾千代阵亡：直到下个我方回合结束前，对方所有军团费用-1",
                 StringComparison.Ordinal));
 
-        var debuffed = new[] { attacker, firstFoe, secondFoe };
-        foreach (var legion in debuffed)
-            Assert.Contains(legion.TimedModifiers, modifier => modifier.Source == "立花誾千代"
-                && modifier.CostDelta == -1);
+        Assert.Single(defender.TachibanaDeathFieldCostGrantedTurns!);
+        foreach (var legion in new[] { attacker, firstFoe, secondFoe })
+            Assert.Equal(-1, legion.ContinuousCostModifier);
         Assert.Equal(0, attacker.CurrentCost);
         Assert.Equal(2, firstFoe.CurrentCost);
         Assert.Equal(1, secondFoe.CurrentCost);
