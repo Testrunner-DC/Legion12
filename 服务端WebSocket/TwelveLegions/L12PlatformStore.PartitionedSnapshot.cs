@@ -171,10 +171,10 @@ public sealed partial class L12PlatformStore
 
     private CoreSnapshot PrepareSmallMutation(SqliteConnection connection, SqliteTransaction transaction,
         long expected, bool eligible, ref L12SavePhases phases, out bool patched, out bool skipped,
-        out HistoryMember? verifiedBase, out int capacity)
+        out HistoryCheck historyCheck, out int capacity)
     {
         patched = skipped = false;
-        verifiedBase = null;
+        historyCheck = default;
         capacity = 0;
         phases.Start();
         if (eligible && RollbackHistory.TryGetValue(_lastCommittedSnapshot, out var anchor)
@@ -187,12 +187,25 @@ public sealed partial class L12PlatformStore
                 {
                     phases.Prepare = phases.ElapsedMs();
                     phases.Start();
-                    if (TryPatchCoreSuffix(connection, transaction, _data, expected, anchor,
-                            suffix.AsSpan(0, proof.Capacity), out var next, out phases.SuffixBytesWritten))
+                    var concurrent = StartHistoryVerification(anchor.Compressed);
+                    bool applied;
+                    bool? verified;
+                    string? next;
+                    try
+                    {
+                        applied = TryPatchCoreSuffix(connection, transaction, _data, expected, anchor,
+                            suffix.AsSpan(0, proof.Capacity), out next, out phases.SuffixBytesWritten);
+                    }
+                    finally
+                    {
+                        // Never let a worker outlive this attempt, including on SQL failure.
+                        verified = concurrent?.GetAwaiter().GetResult();
+                    }
+                    if (applied)
                     {
                         phases.SqlWrite = phases.ElapsedMs();
                         patched = skipped = true;
-                        verifiedBase = anchor;
+                        historyCheck = new HistoryCheck(anchor, verified);
                         capacity = proof.Capacity;
                         return new(new StreamedCoreSnapshot(_data, anchor.CoreBytes, true), next!);
                     }
@@ -204,6 +217,38 @@ public sealed partial class L12PlatformStore
         phases.Prepare = phases.ElapsedMs();
         return snapshot;
     }
+
+    // A null result means no worker ran. Validate synchronously at the original
+    // rollback stage in that case. A negative result always forces a rebuild.
+    private readonly record struct HistoryCheck(HistoryMember? Member, bool? Verified)
+    {
+        public bool Matches(HistoryMember anchor) =>
+            ReferenceEquals(Member, anchor) && (Verified ?? ValidMember(anchor.Compressed));
+    }
+
+    // Only the immutable compressed bytes may leave the writer. Limit the entire
+    // process to one additional SHA worker. Busy and single-core hosts stay serial.
+    private static int _historyVerificationBusy;
+
+    private static Task<bool>? StartHistoryVerification(byte[] compressed)
+    {
+        if (compressed.Length < 8 * 1024 * 1024 || Environment.ProcessorCount < 2
+            || Interlocked.CompareExchange(ref _historyVerificationBusy, 1, 0) != 0) return null;
+        try
+        {
+            return Task.Factory.StartNew(static bytes =>
+            {
+                try { return ValidMember((byte[])bytes!); }
+                finally { Volatile.Write(ref _historyVerificationBusy, 0); }
+            }, compressed, CancellationToken.None, TaskCreationOptions.DenyChildAttach, TaskScheduler.Default);
+        }
+        catch
+        {
+            Volatile.Write(ref _historyVerificationBusy, 0);
+            throw;
+        }
+    }
+
     internal bool LastSaveReusedHistory { get; private set; }
     internal bool LastSaveSkippedCoreEncoding { get; private set; }
     internal bool LastSavePatchedCore { get; private set; }
@@ -297,7 +342,7 @@ public sealed partial class L12PlatformStore
         or nameof(DataFile.BugReports) or nameof(DataFile.Articles) or nameof(DataFile.SiteMedia)
         or nameof(DataFile.Content) or nameof(DataFile.ContentEntries) or nameof(DataFile.AlternateArts);
 
-    private byte[] PreparePartitionedRollback(string checksum, HistoryMember? verifiedBase, int coreBytes, int capacity,
+    private byte[] PreparePartitionedRollback(string checksum, HistoryCheck historyCheck, int coreBytes, int capacity,
         out bool reused)
     {
         using var metric = L12PlatformOperationMetrics.Measure(L12PlatformOperationPhase.RollbackGzip);
@@ -323,8 +368,8 @@ public sealed partial class L12PlatformStore
         using var hot = new L12SegmentedWriteBuffer();
         WriteMember(hot, false);
         var prior = _lastCommittedSnapshot;
-        reused = RollbackHistory.TryGetValue(prior, out var anchor) && ReferenceEquals(verifiedBase, anchor)
-            && ValidMember(prior) && ValidMember(anchor.Compressed)
+        reused = RollbackHistory.TryGetValue(prior, out var anchor) && ValidMember(prior)
+            && historyCheck.Matches(anchor)
             && CryptographicOperations.FixedTimeEquals(prior.AsSpan(32, 32), anchor.Compressed.AsSpan(0, 32));
         byte[] cold;
         if (reused) cold = anchor!.Compressed;

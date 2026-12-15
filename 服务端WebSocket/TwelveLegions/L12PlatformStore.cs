@@ -707,7 +707,7 @@ public sealed partial class L12PlatformStore
                     retryAfter > 0 ? "locked" : row?.Deleted == true ? "account-deleted"
                         : row?.Disabled == true ? "account-disabled" : "invalid-credentials",
                     context, "denied");
-                SaveFrom(SaveEntry.LoginDenied, false);
+                SaveAccountChange(AccountWrite.LoginDenied);
                 return retryAfter > 0
                     ? new(false, "登录尝试过多，请稍后重试", null, null,
                         "login_rate_limited", retryAfter)
@@ -717,7 +717,7 @@ public sealed partial class L12PlatformStore
             ClearLoginFailures(throttleKeys);
             var token = IssueToken(row.Id);
             AddAuthenticationAudit(ToView(row), normalizedUsername, "authenticated", context, "succeeded");
-            SaveFrom(SaveEntry.Login);
+            SaveAccountChange(AccountWrite.Login);
             return new(true, "登录成功", ToView(row), token, "ok", 0);
         }
     }
@@ -947,7 +947,7 @@ public sealed partial class L12PlatformStore
             if (TestRunAudioRowWrites && _adminTransactionDepth == 0)
                 PersistTransactionalData(true, null, false, SaveEntry.Settings, row);
             else
-                SaveFrom(SaveEntry.Settings);
+                SaveAccountChange(AccountWrite.Preferences);
             return next;
         }
     }
@@ -1005,7 +1005,7 @@ public sealed partial class L12PlatformStore
             }
             row.ResponseMode = mode;
             row.ResponseModeOperationId = operationId;
-            SaveFrom(SaveEntry.Settings);
+            SaveAccountChange(AccountWrite.Preferences);
             return row.ResponseMode;
         }
     }
@@ -2060,7 +2060,7 @@ public sealed partial class L12PlatformStore
             {
                 AddAdminAudit(actor, "session", "revoke", $"{accountId}/{sessionId}", null, null,
                     "session-not-found", audit with { Outcome = "rejected", Reason = "session-not-found" });
-                SaveFrom(actor.Id == accountId ? SaveEntry.Logout : SaveEntry.Admin);
+                SaveRevocation(actor.Id == accountId);
                 return new L12SessionRevocationResult(false, sessionId, 0, false, []);
             }
 
@@ -2069,7 +2069,7 @@ public sealed partial class L12PlatformStore
             {
                 AddAdminAudit(actor, "session", "revoke", $"{accountId}/{sessionId}", null, null,
                     "already-revoked", audit with { Reason = "already-revoked" });
-                SaveFrom(actor.Id == accountId ? SaveEntry.Logout : SaveEntry.Admin);
+                SaveRevocation(actor.Id == accountId);
                 return new L12SessionRevocationResult(true, sessionId, 0, true, []);
             }
 
@@ -2077,14 +2077,14 @@ public sealed partial class L12PlatformStore
             {
                 AddAdminAudit(actor, "session", "revoke", $"{account.Username}/{sessionId}", "active", "active",
                     "dry-run", audit with { Reason = "dry-run" });
-                SaveFrom(actor.Id == accountId ? SaveEntry.Logout : SaveEntry.Admin);
+                SaveRevocation(actor.Id == accountId);
                 return new L12SessionRevocationResult(true, sessionId, 0, false, []);
             }
 
             row.RevokedAt = DateTimeOffset.UtcNow;
             AddAdminAudit(actor, "session", "revoke", $"{account.Username}/{sessionId}", "active", "revoked",
                 context?.Reason, audit);
-            SaveFrom(actor.Id == accountId ? SaveEntry.Logout : SaveEntry.Admin);
+            SaveRevocation(actor.Id == accountId);
             result = new L12SessionRevocationResult(true, sessionId, 1, false, [sessionId]);
         }
         NotifySessionsRevoked(result.RevokedSessionIds);
@@ -2106,7 +2106,7 @@ public sealed partial class L12PlatformStore
             {
                 AddAdminAudit(actor, "session", "revoke-all", accountId, null, null, "account-not-found",
                     audit with { Outcome = "rejected", Reason = "account-not-found" });
-                SaveFrom(actor.Id == accountId ? SaveEntry.Logout : SaveEntry.Admin);
+                SaveRevocation(actor.Id == accountId);
                 return new L12SessionRevocationResult(false, null, 0, false, []);
             }
 
@@ -2118,7 +2118,7 @@ public sealed partial class L12PlatformStore
             {
                 AddAdminAudit(actor, "session", "revoke-all", account.Username, null, null,
                     $"dry-run:{active.Length}", audit with { Reason = "dry-run" });
-                SaveFrom(actor.Id == accountId ? SaveEntry.Logout : SaveEntry.Admin);
+                SaveRevocation(actor.Id == accountId);
                 return new L12SessionRevocationResult(true, null, 0, active.Length == 0, []);
             }
 
@@ -2128,7 +2128,7 @@ public sealed partial class L12PlatformStore
             AddAdminAudit(actor, "session", action, account.Username, active.Length.ToString(), "0",
                 active.Length == 0 ? "already-revoked" : context?.Reason,
                 active.Length == 0 ? audit with { Reason = "already-revoked" } : audit);
-            SaveFrom(actor.Id == accountId ? SaveEntry.Logout : SaveEntry.Admin);
+            SaveRevocation(actor.Id == accountId);
             result = new L12SessionRevocationResult(true, null, revokedIds.Length, revokedIds.Length == 0, revokedIds);
         }
         NotifySessionsRevoked(result.RevokedSessionIds);

@@ -35,7 +35,7 @@ public sealed class PartitionedSnapshotTests
         typeof(L12PlatformStore).GetMethod("Save", Instance)!.Invoke(store, [true]);
     }
 
-    private static void VerifyCore(string path)
+    private static void VerifyCore(string path, int commands = 145)
     {
         using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
         {
@@ -51,7 +51,7 @@ public sealed class PartitionedSnapshotTests
         using var document = JsonDocument.Parse(bytes);
         Assert.Equal(reader.GetInt64(0), document.RootElement.GetProperty("Version").GetInt64());
         Assert.Equal(reader.GetInt64(1), document.RootElement.GetProperty("BusinessVersion").GetInt64());
-        Assert.Equal(145, document.RootElement.GetProperty("AdminCommands").GetArrayLength());
+        Assert.Equal(commands, document.RootElement.GetProperty("AdminCommands").GetArrayLength());
     }
 
     [Theory]
@@ -288,6 +288,83 @@ public sealed class PartitionedSnapshotTests
         Assert.Throws<TargetInvocationException>(() => restore.Invoke(null, [saved]));
     }
 
+    private static byte[] CurrentHistory(L12PlatformStore store, out byte[] key)
+    {
+        var type = typeof(L12PlatformStore);
+        key = (byte[])type.GetField("_lastCommittedSnapshot", Instance)!.GetValue(store)!;
+        var table = type.GetField("RollbackHistory", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        object?[] args = [key, null];
+        Assert.True((bool)table.GetType().GetMethod("TryGetValue")!.Invoke(table, args)!);
+        return (byte[])args[1]!.GetType().GetProperty("Compressed")!.GetValue(args[1])!;
+    }
+
+    [Fact]
+    public void LargeHistoryChecksRebuildDamageAndLeaveNoWorkerOnFailure()
+    {
+        using var f = new RankedIdentityFixture();
+        var account = f.CreateAccount("overlap");
+        Assert.NotNull(account);
+        var commands = Rows(f.Store, "AdminCommands");
+        var type = commands.GetType().GetGenericArguments()[0];
+        var bytes = new byte[32768];
+        var random = new Random(542);
+        for (int i = 0; i < 300; i++)
+        {
+            random.NextBytes(bytes);
+            var row = Activator.CreateInstance(type, nonPublic: true)!;
+            type.GetProperty("PayloadJson")!.SetValue(row, JsonSerializer.Serialize(Convert.ToBase64String(bytes)));
+            commands.Add(row);
+        }
+        typeof(L12PlatformStore).GetMethod("Save", Instance)!.Invoke(f.Store, [true]);
+        var cold = CurrentHistory(f.Store, out _);
+        Assert.True(cold.Length >= 8 * 1024 * 1024);
+        var gate = typeof(L12PlatformStore).GetField("_historyVerificationBusy",
+            BindingFlags.NonPublic | BindingFlags.Static)!;
+        Assert.True(f.Store.Login(account.Username, "Password123!").Success);
+        Assert.True(f.Store.LastSaveReusedHistory);
+        Assert.Same(cold, CurrentHistory(f.Store, out _));
+
+        cold[^1] ^= 1;
+        Assert.True(f.Store.Login(account.Username, "Password123!").Success);
+        Assert.True(f.Store.LastSavePatchedCore);
+        Assert.False(f.Store.LastSaveReusedHistory);
+        var rebuilt = CurrentHistory(f.Store, out _);
+        Assert.NotSame(cold, rebuilt);
+        Assert.Equal(SHA256.HashData(rebuilt.AsSpan(32)), rebuilt[..32]);
+
+        // Abort the metadata update after streaming the SQL body. Both the
+        // write and any worker must be finished before the next attempt.
+        var version = f.Store.Version;
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.ChangeExtension(f.Path, ".db"), Mode = SqliteOpenMode.ReadWrite, Pooling = false,
+        }.ToString());
+        db.Open();
+        using var sql = db.CreateCommand();
+        sql.CommandText = """
+            CREATE TRIGGER overlap_abort BEFORE UPDATE OF storage_revision ON platform_state
+            BEGIN SELECT RAISE(ABORT,'overlap abort'); END;
+            """;
+        sql.ExecuteNonQuery();
+        try
+        {
+            var failure = Record.Exception(() => f.Store.Login(account.Username, "Password123!"));
+            Assert.NotNull(failure);
+            Assert.Contains("overlap abort", failure.ToString());
+            Assert.Equal(version, f.Store.Version);
+            Assert.Equal(0, (int)gate.GetValue(null)!);
+            VerifyCore(f.Path, 300);
+        }
+        finally
+        {
+            sql.CommandText = "DROP TRIGGER overlap_abort";
+            sql.ExecuteNonQuery();
+        }
+        Assert.True(f.Store.Login(account.Username, "Password123!").Success);
+        Assert.True(f.Store.LastSaveReusedHistory);
+        VerifyCore(f.Path, 300);
+    }
+
     [Fact]
     public void HistoryDamageAndRehashedReplacementBothFailBeforeReadingAnyRollbackBytes()
     {
@@ -295,14 +372,9 @@ public sealed class PartitionedSnapshotTests
         f.CreateAccount("coldproof");
         SeedHistory(f.Store);
         Assert.True(f.Store.Login("coldproof", "Password123!").Success);
-        var type = typeof(L12PlatformStore);
-        var key = (byte[])type.GetField("_lastCommittedSnapshot", Instance)!.GetValue(f.Store)!;
-        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static;
-        var table = type.GetField("RollbackHistory", flags)!.GetValue(null)!;
-        object?[] args = [key, null];
-        Assert.True((bool)table.GetType().GetMethod("TryGetValue")!.Invoke(table, args)!);
-        var cold = (byte[])args[1]!.GetType().GetProperty("Compressed")!.GetValue(args[1])!;
-        var open = type.GetMethod("OpenRollbackMembers", flags)!;
+        var cold = CurrentHistory(f.Store, out var key);
+        var open = typeof(L12PlatformStore).GetMethod("OpenRollbackMembers",
+            BindingFlags.NonPublic | BindingFlags.Static)!;
         var original = cold.ToArray();
         try
         {

@@ -297,7 +297,8 @@ public sealed partial class L12PlatformStore
 
     private void PersistTransactionalData(bool businessChange,
         Action<SqliteConnection, SqliteTransaction>? objectWrite,
-        bool privateDeckObjectWrite, SaveEntry entry, AccountRow? audioOnly = null)
+        bool privateDeckObjectWrite, SaveEntry entry, AccountRow? audioOnly = null,
+        AccountWrite accountWrite = AccountWrite.None)
     {
         var operationMetric = L12PlatformOperationMetrics.Begin();
         var walBefore = L12ExperienceMetrics.WalSize(_databasePath);
@@ -333,7 +334,8 @@ public sealed partial class L12PlatformStore
             using var connection = OpenDatabase(_databasePath, readOnly: false);
             if (audioOnly is null)
             {
-                if (objectWrite is null) InitializeStorageSchema(connection);
+                if (accountWrite != AccountWrite.None) ConfigureAccountWrite(connection);
+                else if (objectWrite is null) InitializeStorageSchema(connection);
                 FilterMigratedAuditSnapshot(connection, _data);
             }
             var expectedRevision = _data.Version;
@@ -361,6 +363,7 @@ public sealed partial class L12PlatformStore
             phases.OpenAndSchema = phases.ElapsedMs();
             phases.Start();
             using var transaction = connection.BeginTransaction(deferred: false);
+            if (accountWrite != AccountWrite.None) RequireAccountWriteSchema(connection, transaction);
             var initialChanges = L12ExperienceMetrics.Changes(connection);
             var validatedAudit = audioOnly is null
                 ? MergeIndependentAudit(connection, _data, transaction, prepareAppend: true) : null;
@@ -377,7 +380,7 @@ public sealed partial class L12PlatformStore
             string? snapshotChecksum = null;
             phases.AdmissionAndAudit = phases.ElapsedMs();
             phases.Start();
-            HistoryMember? verifiedBase = null;
+            HistoryCheck historyCheck = default;
             var suffixCapacity = 0;
             bool patched = false, skipped = false;
             if (audioOnly is not null)
@@ -387,25 +390,30 @@ public sealed partial class L12PlatformStore
             }
             else
             {
-                if (objectWrite is null) PersistDeckDomainSnapshot(connection, transaction, _data);
-                else objectWrite(connection, transaction);
-                if (privateDeckObjectWrite)
+                if (accountWrite != AccountWrite.None)
+                    SynchronizeAccountChange(connection, transaction, _data, accountWrite);
+                else
                 {
-                    var currentStorageRevision = ReadStorageRevision(connection, transaction);
-                    if (currentStorageRevision != expectedRevision)
-                        throw new L12PrivateDeckStorageConflictException(expectedRevision, currentStorageRevision);
+                    if (objectWrite is null) PersistDeckDomainSnapshot(connection, transaction, _data);
+                    else objectWrite(connection, transaction);
+                    if (privateDeckObjectWrite)
+                    {
+                        var currentStorageRevision = ReadStorageRevision(connection, transaction);
+                        if (currentStorageRevision != expectedRevision)
+                            throw new L12PrivateDeckStorageConflictException(expectedRevision, currentStorageRevision);
+                    }
+                    SynchronizeRankedBroadcastObjectsForFullSave(connection, transaction, _data);
+                    if (objectWrite is null && chatAccountDeletions.Length != 0)
+                        SynchronizeChatAccountDeletions(connection, transaction, _data, chatAccountDeletions);
+                    SynchronizeAccountSessionRows(connection, transaction, _data.Sessions);
+                    SynchronizeLoginThrottleRows(connection, transaction, _data.LoginThrottles);
+                    SynchronizeFriendRows(connection, transaction, _data.Friends);
+                    SynchronizeBlockedAccountRows(connection, transaction, _data.BlockedAccounts);
                 }
-                SynchronizeRankedBroadcastObjectsForFullSave(connection, transaction, _data);
-                if (objectWrite is null && chatAccountDeletions.Length != 0)
-                    SynchronizeChatAccountDeletions(connection, transaction, _data, chatAccountDeletions);
-                SynchronizeAccountSessionRows(connection, transaction, _data.Sessions);
-                SynchronizeLoginThrottleRows(connection, transaction, _data.LoginThrottles);
-                SynchronizeFriendRows(connection, transaction, _data.Friends);
-                SynchronizeBlockedAccountRows(connection, transaction, _data.BlockedAccounts);
                 StorageFailureInjector?.Invoke("before-snapshot-write");
                 phases.DomainSync = phases.ElapsedMs();
                 var snapshot = PrepareSmallMutation(connection, transaction, expectedRevision, eligible,
-                    ref phases, out patched, out skipped, out verifiedBase, out suffixCapacity);
+                    ref phases, out patched, out skipped, out historyCheck, out suffixCapacity);
                 if (privateDeckObjectWrite) StorageFailureInjector?.Invoke("before-private-deck-snapshot");
                 // Reuse the size already computed by the serializer. Never walk the snapshot again.
                 snapshotBytes = snapshot.JsonValue switch
@@ -433,17 +441,16 @@ public sealed partial class L12PlatformStore
             phases.Start();
             var reusedHistory = false;
             var rollbackSnapshot = snapshotBytes >= LargeCoreBytes && snapshotChecksum is not null
-                ? PreparePartitionedRollback(snapshotChecksum, verifiedBase, checked((int)snapshotBytes),
+                ? PreparePartitionedRollback(snapshotChecksum, historyCheck, checked((int)snapshotBytes),
                     suffixCapacity, out reusedHistory)
                 : SerializeRollbackState(_data);
             phases.RollbackImage = phases.ElapsedMs();
             phases.Start();
             phases.ReusedHistory = reusedHistory;
             var sessionActivity = PrepareCommittedSessionActivityMeasured(_data, rollbackSnapshot);
-            // The broadcast objects were synchronized and read back in this same
-            // transaction. Prepare all allocations before commit, then publish
-            // the same-generation anchor alongside the committed read indexes.
-            var broadcastReadAnchor = snapshotChecksum is null ? null
+            // Only a transaction that actually synchronized the broadcast
+            // objects can publish an anchor for the new generation.
+            var broadcastReadAnchor = snapshotChecksum is null || accountWrite != AccountWrite.None ? null
                 : PrepareRankedBroadcastReadAnchor(_data, rollbackSnapshot, snapshotChecksum);
             phases.IndexAndAnchor = phases.ElapsedMs();
             StorageFailureInjector?.Invoke("after-rollback-serialize");
