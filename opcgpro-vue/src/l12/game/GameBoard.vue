@@ -44,6 +44,7 @@ import { l12AnimationDuration } from '../audioPreferences'
 import MasterOverlay from './MasterOverlay.vue'
 import { paymentDockInstruction, promptDockPrototypeEnabled } from './promptDockAdmission'
 import PhaseTrack from './PhaseTrack.vue'
+import { battlePlayerConnection } from './battlePlayerConnection'
 import PlayerMat from './PlayerMat.vue'
 import PlayerTurnClock from './PlayerTurnClock.vue'
 import OperationDeadlineNotice from './OperationDeadlineNotice.vue'
@@ -487,11 +488,7 @@ const mobilePrimaryHandPlayerIndex = computed(() => !props.readOnly && l12State.
 const showBothHands = computed(() => props.readOnly && (props.revealBothHands || props.refereeLiveView))
 const myBadge = computed(() => props.game.playerBadges?.find(item => item.playerIndex === viewMe.value.playerIndex))
 const enemyBadge = computed(() => props.game.playerBadges?.find(item => item.playerIndex === viewEnemy.value.playerIndex))
-const playerConnection = (playerIndex: number) => {
-  const timed = l12State.rankedClock?.players.find(player => player.playerIndex === playerIndex)
-  if (timed) return timed.connected
-  return l12State.room?.players.find(player => player.playerIndex === playerIndex)?.connected ?? null
-}
+const playerConnection = (playerIndex: number) => battlePlayerConnection(l12State, playerIndex)
 const connectionLabel = (playerIndex: number) => {
   const connected = playerConnection(playerIndex)
   return connected === null ? (props.readOnly ? '记录快照' : '状态同步中') : connected ? '在线' : '已断开'
@@ -2097,7 +2094,7 @@ function statusTexts(card: Card) {
           <section ref="recordPanel" class="grand-panel log-panel record-log"><h3>对局记录</h3>
             <BattleEventLog :first-player="logFirstPlayer" :pending-combat-id="pendingCombatId" :events="game.recentEvents ?? []" :you="game.you" :names="logPlayerNames" :neutral-view="neutralLogView" @focus="focusCard = $event" />
           </section>
-          <BattleDockPortal lane="primary"><OperationDeadlineNotice v-if="!combat && !readOnly" :ranked-clock="l12State.rankedClock" :player-index="viewMe.playerIndex" :phase="game.phase" /><section v-if="!combat && !readOnly" class="grand-panel action-panel" :class="{ 'mobile-context-actions': mobileLandscapeViewport }"><h3>操作</h3><GameActions :game="game" :me="me" :mode="mode" :selected-id="selectedId"
+          <BattleDockPortal lane="primary"><OperationDeadlineNotice v-if="!combat && !readOnly" :ranked-clock="l12State.rankedClock" :player-index="viewMe.playerIndex" :phase="game.phase" /><section v-if="!combat && !readOnly" class="grand-panel action-panel" aria-label="操作" :class="{ 'mobile-context-actions': mobileLandscapeViewport }"><GameActions :game="game" :me="me" :mode="mode" :selected-id="selectedId"
             :mulligan-count="mulliganIds.length" :defense-ids="defenseIds" :defense-target-type="defenseTargetType"
             :support-ids="supportIds" :can-support="eligibleSupportIds.length > 0" :support-ready="supportReady" :busy="gameActionsBusy" @command="gameActionsCommand" /></section></BattleDockPortal>
         </aside>
@@ -2292,14 +2289,22 @@ function statusTexts(card: Card) {
 .stage-layout>.board-rail{width:auto;min-width:0}
 .board-viewport:not(.mobile-landscape-board) .left-rail{grid-column:1}.board-viewport:not(.mobile-landscape-board) .phase-column{grid-column:3}.board-viewport:not(.mobile-landscape-board) .board-center{grid-column:5}.board-viewport:not(.mobile-landscape-board) .right-rail{grid-column:6}
 .left-rail{display:flex}.left-detail-layout{display:flex;min-height:0;flex:1}.left-card-column{display:flex;width:100%;min-width:0;min-height:0;flex-direction:column;gap:10px}.left-rail>.grand-panel,.left-card-column>.grand-panel,.left-card-column>.card-inspector-anchor{box-sizing:border-box;width:100%}.right-rail{display:grid;grid-template-rows:auto minmax(0,1fr) auto;align-items:stretch}
-.current-disaster-panel{display:grid;flex:none;grid-template-columns:minmax(0,1fr);align-items:center;padding:10px!important}.current-disaster-card{width:100%;padding:0;overflow:hidden;border:1px solid rgba(240,239,229,.72);background:#080a0b}.current-disaster-card:disabled{cursor:default}.current-disaster-card img,.current-disaster-card :deep(.l12-card-image){display:block;width:100%;height:auto;aspect-ratio:8/5;object-fit:contain}.phase-column{display:flex;min-width:0;min-height:0;margin-block:166px;flex-direction:column;gap:8px;padding:8px 5px!important;overflow:hidden}.phase-disaster-value{display:flex;min-height:64px;align-items:center;justify-content:center;gap:6px;padding:5px 3px;border:1px solid rgba(238,238,228,.34);background:rgba(7,10,11,.68);color:#fff}.phase-disaster-value img{width:30px;height:32px;object-fit:contain;filter:invert(1)}.phase-disaster-value b{font-size:max(30px,var(--l12-board-copy,13px));line-height:1}.phase-column :deep(.l12-phase-track.vertical){flex:1;min-height:0}
+.current-disaster-panel{display:grid;flex:none;grid-template-columns:minmax(0,1fr);align-items:center;padding:10px!important}.current-disaster-card{width:100%;padding:0;overflow:hidden;border:1px solid rgba(240,239,229,.72);background:#080a0b}.current-disaster-card:disabled{cursor:default}.current-disaster-card img,.current-disaster-card :deep(.l12-card-image){display:block;width:100%;height:auto;aspect-ratio:8/5;object-fit:contain}.phase-column{display:flex;min-width:0;min-height:0;margin-block:166px;flex-direction:column;gap:8px;padding:8px 5px!important;overflow:hidden}.phase-disaster-value{display:flex;min-height:64px;align-items:center;justify-content:center;gap:6px;padding:5px 3px;border:1px solid transparent;background:none;color:#fff}.phase-disaster-value img{width:30px;height:32px;object-fit:contain;filter:invert(1)}.phase-disaster-value b{font-size:max(30px,var(--l12-board-copy,13px));line-height:1}.phase-column :deep(.l12-phase-track.vertical){flex:1;min-height:0}
+.phase-column.grand-panel,.player-panel.grand-panel,.action-panel.grand-panel {
+  border-color:transparent;box-shadow:none;
+}
+.phase-column.grand-panel { background:linear-gradient(180deg,transparent,#0a10135c 24%,#0a10135c 76%,transparent) }
+.phase-disaster-value b { font-variant-numeric:tabular-nums;white-space:nowrap }
+.phase-disaster-value img { flex-shrink:1;min-width:0 }
 .board-center{--l12-hand-lane-height:160px;--l12-clock-track-width:196px;display:grid;min-height:0;grid-template-columns:minmax(0,1fr);grid-template-rows:var(--l12-hand-lane-height) minmax(0,1fr) var(--l12-hand-lane-height);align-items:stretch;gap:0}
 .board-center>.l12-hand,.board-center>.felt-board{grid-column:1}.board-center>.board-status-lane{grid-column:1;width:var(--l12-clock-track-width);justify-self:end}
 .board-center>.l12-hand{position:relative;z-index:40;box-sizing:border-box;width:calc(100% - 400px);height:var(--l12-hand-lane-height)!important;min-height:var(--l12-hand-lane-height);padding-right:0;align-self:stretch;justify-self:center;transform:translateX(64px)}
 .board-center.timed-board>.l12-hand{width:calc(100% - 424px);transform:none}
 .board-center>.opponent-hand{grid-row:1}.felt-board{grid-row:2}.board-center>.l12-hand:last-child{grid-row:3}
 .board-viewport{top:52px}.player-summary :is(.player-summary-primary,.player-summary-meta,.connection-state){font-size:var(--l12-board-copy,13px)!important}
-.right-rail{width:auto}.right-rail .record-log{display:flex;flex:1;flex-direction:column;min-height:150px}.right-rail .action-panel{max-height:300px;overflow:auto}.right-rail .action-panel :deep(.l12-actions>p){display:none}.board-rail .card-inspector{overflow:auto}.session-disaster-strip span{white-space:normal!important;overflow-wrap:anywhere}
+.right-rail{width:auto}.right-rail .record-log{display:flex;flex:1;flex-direction:column;min-height:150px}.right-rail .action-panel{max-height:300px;overflow:auto}
+.right-rail .action-panel :deep(.action-actor-badge){font-size:var(--l12-board-copy,13px)}
+.right-rail .action-panel :deep(.l12-actions>p){display:none}.board-rail .card-inspector{overflow:auto}.session-disaster-strip span{white-space:normal!important;overflow-wrap:anywhere}
 .card-inspector.archive-detail{display:block;box-sizing:border-box;border-left:1px solid rgba(240,239,229,.2)}.card-inspector :deep(.card-detail-copy){min-width:0}.card-inspector :deep(.archive-tags){flex-wrap:wrap}.card-inspector :deep(.archive-effect p){white-space:pre-wrap;overflow-wrap:anywhere}.battle-card-status{margin-top:2px}.battle-card-status>ul{margin-top:7px}
 .felt-board{
   --l12-board-seam-safe-height:44px;
@@ -2316,7 +2321,7 @@ function statusTexts(card: Card) {
 .presentation-zone-anchor{position:absolute;z-index:-1;left:50%;top:50%;width:72px;height:101px;transform:translate(-50%,-50%);visibility:hidden;pointer-events:none}
 .board-status-lane{position:relative;z-index:38;display:flex;box-sizing:border-box;height:auto;min-height:0;justify-content:flex-end;overflow:hidden;pointer-events:none}.board-player-clock{position:relative;right:auto;top:auto;bottom:auto;width:100%;max-width:var(--l12-clock-track-width);transform:none}.opponent-status-lane{grid-row:1;align-self:stretch;align-items:flex-end}.my-status-lane{grid-row:3;align-self:stretch;align-items:flex-start}.opponent-status-lane,.my-status-lane{order:0}
 .player-panel{display:grid;box-sizing:border-box;height:auto!important;min-height:0;flex:none;gap:8px;overflow:hidden!important}.player-panel :deep(.battle-player-identity){padding:2px}.player-panel :deep(.battle-player-identity__facts>div){grid-template-columns:64px minmax(0,1fr)}.player-panel :deep(.battle-player-identity__name>strong){font-size:max(14px,calc(var(--l12-board-copy,13px) - 1px))}.player-panel :deep(.battle-player-identity dd){font-size:calc(var(--l12-board-copy,13px) - 1px)}.player-panel :deep(.battle-player-identity .ranked-identity-badge){max-width:100%}.player-panel :deep(.battle-player-identity .ranked-identity-badge>span){min-width:0;overflow-wrap:anywhere;white-space:normal}
-.player-panel>hr{margin:9px 0!important}
+.player-panel>hr{margin:9px 0!important;border:0;border-top:1px solid #84999c42}
 .right-rail .record-log{position:relative;min-height:120px;overflow:hidden}
 .record-log .defense-docked,.record-log .defense-dock-restore{
   position:absolute;inset:auto 0 0;z-index:20;width:100%;box-sizing:border-box;transform:none;
@@ -2333,9 +2338,6 @@ function statusTexts(card: Card) {
 }
 .right-rail .record-log>.event-list{min-height:0;overflow-y:auto}
 .felt-board :deep(.battlefield-half){position:relative;box-sizing:border-box;width:100%;min-height:0;align-self:stretch;justify-self:center}
-.felt-board :deep(.battlefield-half)::before{content:'';position:absolute;z-index:1;inset:0;box-sizing:border-box;border:1px solid rgba(238,238,228,.18);pointer-events:none}
-.felt-board :deep(.battlefield-half.opponent-half)::before{border-color:rgba(196,40,50,.34)}
-.felt-board :deep(.battlefield-half.my-half)::before{inset:0;border-color:rgba(57,171,181,.4)}
 .felt-board :deep(.battlefield-half.opponent-half){grid-row:1}
 .board-seam{z-index:12;grid-row:2;box-sizing:border-box;height:var(--l12-board-seam-safe-height);min-height:var(--l12-board-seam-safe-height);isolation:isolate;pointer-events:none}
 .board-midline-anchor{position:absolute;left:0;right:0;top:50%;height:1px;background:linear-gradient(90deg,transparent,rgba(238,238,228,.35),transparent)}

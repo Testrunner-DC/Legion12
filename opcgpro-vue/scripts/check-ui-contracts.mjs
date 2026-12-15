@@ -328,6 +328,12 @@ const deckSnapshotContractPassed = deckSnapshotGroups(deckSnapshotContract)
 const publicDeckConsumerContract = publicDeckConsumerTemplateContract({ publicDeckDetail, deckConstructionBrowser })
 
 const contracts = [
+  [gamePage.includes('battlePlayerConnection(l12State, 1 - game.value.you)') && boardComponent.includes('battlePlayerConnection(l12State, playerIndex)'),
+    '导航与对战资料共用同一连接状态，计时快照优先且断开不可回退为在线'],
+  [handArea.includes('width:max-content;white-space:nowrap') && /mobile-primary-hand :deep\(\.card-power\) \{[^}]*right:auto !important/.test(boardMobileStyle),
+    '手牌兵力底条按数字宽度居中，手机不可同时约束左右边距'],
+  [gameActions.includes('<small v-else class="action-actor-badge opponent">等待对方操作</small>') && !boardComponent.includes('<h3>操作</h3>'),
+    '等待提示应独立于被折叠的说明段落，操作区只显示一次行动方'],
   [deploymentAuthIsolationVerified, '同源正式与测试登录必须按不可变部署路径隔离，测试不继承或删除正式旧键，登录／退出／刷新及不同挂载互不覆盖'],
   [mainEntry.includes("import './l12/site/uiSystem.css'")
     && shell.includes('data-l12-ui-system="site-v1"')
@@ -646,14 +652,14 @@ const contracts = [
     && board.includes('.mobile-landscape-board .board-center>.l12-hand.mobile-primary-hand { grid-row:5 !important; }')
     && board.includes('.mobile-landscape-board.read-only-board.referee-both-hands .board-center>.opponent-hand'),
   '移动沙盒唯一底部手牌槽必须跟随受控玩家；普通/只读固定本方，裁判双手区独立保留，不得按最后一个DOM节点决定可用手牌'],
-  [board.includes('.felt-board :deep(.battlefield-half)::before') && board.includes("inset:0;box-sizing:border-box")
-    && board.includes('.felt-board :deep(.battlefield-half.my-half)::before{inset:0;') && !board.includes('.battlefield-half.my-half::before{bottom:-10px;')
+  [!board.includes('.felt-board :deep(.battlefield-half)::before')
+    && board.includes('.board-midline-anchor{position:absolute;') && board.includes('.felt-board :deep(.battlefield-half){position:relative;box-sizing:border-box;')
     && board.includes('box-sizing:border-box;width:100%') && board.includes('justify-self:center')
     && playerMat.includes('width:min(100%,1320px);margin-inline:auto')
     && playerMat.includes('.l12-player-mat{grid-template-columns:minmax(270px,300px) minmax(500px,1fr) 100px 156px}')
     && playerMat.includes('.battle-zone{transform:none}.mat-piles{transform:none}')
     && board.includes('.felt-board :deep(.battlefield-half.opponent-half){grid-row:1}')
-    && board.includes('.felt-board :deep(.battlefield-half.my-half){grid-row:3}'), '双方战场外框及指挥官圣物、六格、牌堆、状态列整组必须在中央可用区居中，不得只居中六格或挤压常驻UI'],
+    && board.includes('.felt-board :deep(.battlefield-half.my-half){grid-row:3}'), '双方战场保留中线、去半场重复描边，指挥官圣物、六格、牌堆、状态列整组必须在中央可用区居中，不得只居中六格或挤压常驻UI'],
   [playerMat.includes('grid-template-columns:140px 100px') && playerMat.includes('.master-column .mini-master{width:140px;height:196px}')
     && playerMat.includes('.master-column .mini-master>span{left:8px;right:8px;bottom:40px;overflow:visible;white-space:nowrap;text-overflow:clip;line-height:1.35}')
     && playerMat.includes('.master-column .mini-master .master-health{right:6px;bottom:5px;min-width:58px!important;height:32px!important')

@@ -652,7 +652,11 @@
 .mobile-landscape-board .board-center > .l12-hand.mobile-primary-hand :deep(.card-disaster) { min-width: 0 !important; padding: var(--l12-card-stat-pad-y, 0) var(--l12-card-stat-pad-x, 1px) !important; border-width: 1px !important; font-size: var(--l12-card-stat-font, 7px) !important; line-height: var(--l12-card-stat-line, 8px) !important; }
 .mobile-landscape-board .board-center > .l12-hand.mobile-primary-hand :deep(.card-cost) { left: var(--l12-card-edge, 1px) !important; top: var(--l12-card-edge, 1px) !important; }
 .mobile-landscape-board .board-center > .l12-hand.mobile-primary-hand :deep(.card-disaster) { right: var(--l12-card-edge, 1px) !important; top: var(--l12-card-edge, 1px) !important; }
-.mobile-landscape-board .board-center > .l12-hand.mobile-primary-hand :deep(.card-power) { right: var(--l12-card-edge, 1px) !important; bottom: var(--l12-card-edge, 1px) !important; }
+.mobile-landscape-board .board-center > .l12-hand.mobile-primary-hand :deep(.card-power) {
+  /* Centered with left:50% on CardTile. An opposing inset forces a half-width badge. */
+  right:auto !important; bottom:var(--l12-card-edge,1px) !important;
+  font-size:9px !important; line-height:11px !important; padding-inline:2px !important;
+}
 
 /* The morale summary and every visible orb lead to the same phone picker. */
 .mobile-landscape-board :deep(.resource-morale-stack) { position: relative; }

@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "20261215-ui-board",
+  "date": "2026-12-15",
+  "audience": "players",
+  "title": "对战信息与手牌数字显示",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/GamePage.vue",
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/GameBoard.mobile.css",
+        "opcgpro-vue/src/l12/game/GameActions.vue",
+        "opcgpro-vue/src/l12/game/PhaseTrack.vue",
+        "opcgpro-vue/src/l12/game/BattleUtilityDock.vue",
+        "opcgpro-vue/src/l12/game/MobileBattleDock.css",
+        "opcgpro-vue/src/l12/game/HandArea.vue",
+        "opcgpro-vue/src/l12/game/battlePlayerConnection.ts"
+      ],
+      "text": "精简了阶段列、双方资料、棋盘和操作区的边框，让当前阶段和行动提示更醒目。手机手牌的兵力底条会按数字长度调整。计时对局中，顶部和玩家资料会同步显示对方的连接状态。"
+    }
+  ]
+}

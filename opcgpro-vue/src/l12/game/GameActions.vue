@@ -39,7 +39,7 @@ const blockReady = computed(() => selectedBlockers.value.length > 0 && (attackVa
     </template>
     <template v-else-if="(game.prompts?.[0]?.playerIndex ?? game.waitingPrompt?.playerIndex) != null">
       <small class="action-actor-badge" :class="(game.prompts?.[0]?.playerIndex ?? game.waitingPrompt?.playerIndex) === me.playerIndex ? 'self' : 'opponent'">{{ (game.prompts?.[0]?.playerIndex ?? game.waitingPrompt?.playerIndex) === me.playerIndex ? '你的操作' : '对方操作' }}</small>
-      <p class="waiting">{{ (game.prompts?.[0]?.playerIndex ?? game.waitingPrompt?.playerIndex) === me.playerIndex ? '请完成当前选择…' : '等待对方操作…' }}</p>
+      <p v-if="(game.prompts?.[0]?.playerIndex ?? game.waitingPrompt?.playerIndex) === me.playerIndex" class="waiting">请完成当前选择…</p>
     </template>
     <template v-else-if="game.phase === 'Defense' && game.pendingDefense?.stage === 'DefenseChoice' && me.playerIndex === 1 - game.pendingDefense.attackerPlayer && defenseTargetType === 'master'">
       <small class="action-actor-badge self">你在防守</small>
@@ -63,12 +63,19 @@ const blockReady = computed(() => selectedBlockers.value.length > 0 && (attackVa
       <p class="card-action-hint">点击主宰查看并发动主宰效果；点击手牌或战场军团后显示可执行操作。</p>
       <button class="danger" data-tutorial-action="end-turn" :disabled="busy" @click="emit('command','endTurn')">{{ busy ? '处理中…' : '结束回合' }}</button>
     </template>
-    <p v-else class="waiting"><small class="action-actor-badge opponent">对方操作</small><span>等待对方操作…</span></p>
+    <small v-else class="action-actor-badge opponent">等待对方操作</small>
   </div>
 </template>
 
 <style scoped>
 .mulligan-role{color:#f0d274;font-size:var(--l12-board-copy,13px);font-weight:900}
-.action-actor-badge{display:inline-flex;width:max-content;padding:2px 6px;border:1px solid #5d6a66;background:#101718;color:#cbd4cf;font-size:var(--l12-board-micro,9px);font-weight:900;line-height:1.3}.action-actor-badge.self{border-color:#4d9e72;color:#79e4a3}.action-actor-badge.opponent{border-color:#8f454b;color:#ef9297}.waiting{display:flex;align-items:center;gap:7px}
+.action-actor-badge {
+  display:inline-flex;align-items:center;gap:5px;width:max-content;padding:3px 0;
+  color:#b3bec0;font-size:var(--l12-board-micro,9px);font-weight:800;line-height:1.3;
+}
+.action-actor-badge.self { color:#7bd6d8 }
+.action-actor-badge.self::before { content:'';width:2px;height:1em;background:currentColor }
+.action-actor-badge.opponent { color:#a7b2b4;font-weight:600 }
+.waiting{display:flex;align-items:center;gap:7px}
 .l12-actions>button{box-sizing:border-box;min-width:132px;height:48px;min-height:48px;max-height:48px;padding:7px 10px;line-height:1.25;text-align:center;white-space:normal;overflow:hidden;text-wrap:balance}
 </style>

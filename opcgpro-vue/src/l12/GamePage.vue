@@ -6,6 +6,7 @@ provideMobileBattleDock()
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import GameBoard from './game/GameBoard.vue'
+import { battlePlayerConnection } from './game/battlePlayerConnection'
 import { gameOverTitle } from './game/logViewModel'
 import GmPanel from './game/GmPanel.vue'
 import TournamentRefereePanel from './game/TournamentRefereePanel.vue'
@@ -270,7 +271,7 @@ watch(() => [l12State.gmEnabled, l12State.refereeControlsEnabled, l12State.room?
   gmPanelOpen.value = gmPanelInitiallyOpen.value
 }, { immediate: true, flush: 'sync' })
 const gameOverMinimized = ref(false)
-const opponent = computed(() => l12State.room?.players.find(player => player.playerIndex !== l12State.room?.yourPlayerIndex))
+const opponentConnected = computed(() => game.value ? battlePlayerConnection(l12State, 1 - game.value.you) : null)
 function openBattleSettings(event?: Event) {
   settingsOpener.value = rememberSettingsOpener(event)
   settingsOpen.value = true
@@ -383,7 +384,7 @@ async function retryGameLoad() {
       :class="{ waiting: l12State.pendingActionWaiting }">{{ actionStatus }}</div>
     <RankedBroadcastTicker v-if="!tutorial" v-show="!actionStatus" class="battle-ranked-ticker" />
     <BattleDockPortal lane="route"><div v-if="game.phase !== 'GameOver' || !gameOverPresentationReady || gameOverMinimized || osirisSequencePlaying" :inert="spectatorMatchmakingOpen" class="battle-route-controls">
-      <span :class="{ online: opponent?.connected }"><i/>对方{{ opponent?.connected ? '在线' : '已断开' }}</span>
+      <span v-if="opponentConnected !== null" :class="{ online: opponentConnected }"><i/>对方{{ opponentConnected ? '在线' : '已断开' }}</span>
       <button v-if="l12State.spectating" type="button" @click="openBattleSettings">设置</button>
       <button class="balanced-copy-button" :aria-label="tutorial ? '返回教学主线' : l12State.room?.sandbox ? '返回测试沙盒' : '返回大厅'" @click="returnToLobby"><span class="route-label" aria-hidden="true"><span>返回</span><span>{{ tutorial ? '教学' : l12State.room?.sandbox ? '沙盒' : '大厅' }}</span></span></button>
       <button v-if="!l12State.spectating && game.phase !== 'GameOver'" class="surrender" @click="surrender">投降</button>

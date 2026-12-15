@@ -266,10 +266,10 @@ try {
     assert.equal(result.floatingEnemyCount, 0, `${label} retains the removed floating enemy hand counter`)
     if (result.promptHandSummary) {
       assert.equal(result.handCounts.length, 0, `${label} target prompt must not leave a hand counter over a commander or relic: ${JSON.stringify(result.handCounts)}`)
-      assert.match(result.promptHandSummary, /^对手手牌 \d+ 张；我方手牌 \d+ 张$/, `${label} target prompt must retain both hand counts: ${result.promptHandSummary}`)
+      assert.match(result.promptHandSummary, /^对方手牌 \d+ 张；我方手牌 \d+ 张$/, `${label} target prompt must retain both hand counts: ${result.promptHandSummary}`)
     } else {
       assert.equal(result.handCounts.length, 2, `${label} must render exactly two PlayerMat hand counters: ${JSON.stringify(result.handCounts)}`)
-      assert.equal(result.handCounts.filter(item=>/^对手手牌 \d+ 张$/.test(item.label)).length, 1, `${label} must render exactly one opponent hand counter`)
+      assert.equal(result.handCounts.filter(item=>/^对方手牌 \d+ 张$/.test(item.label)).length, 1, `${label} must render exactly one opponent hand counter`)
       assert.equal(result.handCounts.filter(item=>/^我方手牌 \d+ 张$/.test(item.label)).length, 1, `${label} must render exactly one own hand counter`)
       assert.equal(result.handCounts.every(item=>/^手牌\d+$/.test(item.text??'')&&!item.clipped&&item.safe&&item.overlaps.length===0), true, `${label} hand counter is clipped, unsafe, or overlaps protected board content: ${JSON.stringify(result.handCounts)}`)
     }
@@ -404,7 +404,8 @@ try {
     if(state==='morale-payment')requireCount('.resource-payment-controls',1,'the bottom payment strip')
   }
   async function assertHand(label, insets = zeroInsets) {
-    const cards = page.locator('.board-center > .l12-hand:last-child .hand-card-wrap')
+    const cards = page.locator('.board-center > .l12-hand.mobile-primary-hand .hand-card-wrap')
+    assert.ok(await cards.count(), label + ': expected a visible hand to measure')
     for (let index=0; index<await cards.count(); index++) {
       const card = cards.nth(index)
       await card.evaluate(element => element.scrollIntoView({ block:'nearest', inline:'center' }))
@@ -413,14 +414,24 @@ try {
         const outer=tile.getBoundingClientRect()
         const badges=[...tile.querySelectorAll('.card-cost,.card-power,.card-disaster,.card-status-icons')].filter(node=>node.getBoundingClientRect().width>0).map(node=>{const r=node.getBoundingClientRect();return{left:r.left,top:r.top,right:r.right,bottom:r.bottom,text:node.textContent?.trim()}})
         const viewportBottom=(visualViewport?.offsetTop??0)+(visualViewport?.height??innerHeight)-safeInsets.bottom
+        // A centered badge may fit the tile while its text escapes the badge.
+        const power = tile.querySelector('.card-power')
+        let powerFits = true
+        if (power) {
+          const range = document.createRange()
+          range.selectNodeContents(power)
+          const text = range.getBoundingClientRect(), box = power.getBoundingClientRect()
+          powerFits = range.getClientRects().length === 1 && text.left >= box.left - .5 &&
+            text.right <= box.right + .5 && text.top >= box.top - .5 && text.bottom <= box.bottom + .5
+        }
         const powers=badges.filter(item=>item.text&&/\d/.test(item.text))
         return {
-          ok:badges.every(r=>r.left>=outer.left-1&&r.right<=outer.right+1&&r.top>=outer.top-1&&r.bottom<=outer.bottom+1)
+          powerFits, ok:powerFits && badges.every(r=>r.left>=outer.left-1&&r.right<=outer.right+1&&r.top>=outer.top-1&&r.bottom<=outer.bottom+1)
             && outer.bottom<=viewportBottom-2 && powers.every(item=>item.bottom<=viewportBottom-2),
           viewportBottom,outer:{left:outer.left,top:outer.top,right:outer.right,bottom:outer.bottom},badges,
         }
       }, insets)
-      assert.equal(outcome.ok, true, `${label} hand card ${index+1} or its numeric badge crosses the visual viewport safe bottom: ${JSON.stringify(outcome)}`)
+      assert.equal(outcome.ok, true, `${label} hand card ${index+1} has overflowing digits, a misplaced badge or an unsafe bottom: ${JSON.stringify(outcome)}`)
     }
   }
   async function assertOverlay(label, selector, insets = zeroInsets) {

@@ -152,6 +152,9 @@ onBeforeUnmount(() => resizeObserver?.disconnect())
 .l12-hand.overflowing .hand-actions{top:auto;bottom:calc(100% + 4px)}
 .l12-hand.overflowing.opponent-hand .hand-actions{top:calc(100% + 4px);bottom:auto}
 .l12-hand .hand-card-wrap{width:114.4px;height:160.6px;flex-basis:114.4px}.l12-hand .hand-card-wrap .card-tile{width:114.4px;height:160.6px;flex-basis:114.4px;border:1px solid transparent;border-radius:0;box-shadow:none}.l12-hand .hand-card-wrap .card-tile:hover{border-color:transparent;box-shadow:none}.l12-hand .hand-card-wrap.playable::after{content:'';position:absolute;z-index:14;left:50%;bottom:2px;width:22px;height:3px;background:#62c5cc;box-shadow:0 0 6px rgba(70,185,195,.72);transform:translateX(-50%);pointer-events:none}.l12-hand .hand-card-wrap.selected .card-tile,.l12-hand .hand-card-wrap .card-tile:focus-visible{border-color:transparent;box-shadow:none;outline:2px solid #f4f0df;outline-offset:1px}.l12-hand.hidden .card-back{box-sizing:border-box;width:114.4px;height:160.6px}
+.l12-hand :deep(.card-power) {
+  box-sizing:border-box;width:max-content;white-space:nowrap;font-variant-numeric:tabular-nums;
+}
 .l12-hand.mobile-layout{scrollbar-width:none;touch-action:pan-x;overscroll-behavior-inline:contain}
 .l12-hand.mobile-layout::-webkit-scrollbar{display:none}
 .l12-hand.mobile-layout[data-more-start="false"][data-more-end="true"]{box-shadow:inset -14px 0 12px -12px #75d5de}

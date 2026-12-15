@@ -10,9 +10,9 @@ const phases: Array<{ key: Phase; lines: string[] }> = [
 
 <template>
   <div class="l12-phase-track" :class="[`active-${activeSide}`, { vertical }]">
-    <span v-if="phase === 'Initiative'" class="active"><em>先后</em><em>手</em></span>
-    <span v-else-if="phase === 'DisasterPreparation'" class="active"><em>天灾</em><em>准备</em></span>
-    <span v-for="item in phases" :key="item.key" :class="{ active: phase === item.key }">
+    <span v-if="phase === 'Initiative'" class="active" aria-current="step"><em>先后</em><em>手</em></span>
+    <span v-else-if="phase === 'DisasterPreparation'" class="active" aria-current="step"><em>天灾</em><em>准备</em></span>
+    <span v-for="item in phases" :key="item.key" :class="{ active: phase === item.key }" :aria-current="phase === item.key ? 'step' : undefined">
       <em v-for="line in item.lines" :key="line">{{ line }}</em>
     </span>
     <span class="round"><em>TURN</em><b :key="round" class="l12-swap-in">{{ round }}</b></span>
@@ -25,4 +25,7 @@ const phases: Array<{ key: Phase; lines: string[] }> = [
 .l12-phase-track.vertical span em{display:block;font-style:normal;white-space:nowrap}
 .l12-phase-track.vertical span.round{margin-top:3px;gap:2px}
 .l12-phase-track.vertical span.round b{font-size:inherit;line-height:1}
+.l12-phase-track.vertical { border-color:transparent;background:none;box-shadow:none }
+.l12-phase-track.vertical span:not(.active,.round) { color:#899397 }
+.l12-phase-track.vertical span.active { clip-path:polygon(0 0,calc(100% - 6px) 0,100% 6px,100% 100%,0 100%) }
 </style>
