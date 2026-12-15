@@ -143,19 +143,26 @@ function onPointerDown(event: PointerEvent) {
 async function scrollLatestIfFollowing() {
   await nextTick()
   const node = list.value
-  if (disposed || !followLatest.value || !node || node.clientHeight <= 0) return
-  if (!growingWindow && start.value > 0 && node.scrollHeight < node.clientHeight * 1.2) {
-    // Coalesce resize and mount callbacks. One extra viewport is enough even
-    // when a flex container starts exactly as tall as its content.
+  if (disposed || !followLatest.value || !node) return
+  const viewport = node.clientHeight
+  if (viewport <= 0) return
+  let height = node.scrollHeight
+  if (!growingWindow && start.value > 0 && height < viewport * 1.2) {
+    // A nearly full window needs only a few older rows. Leave some slack for
+    // variable row heights, then recheck the actual buffer after Vue patches.
+    // When content fits, scrollHeight is clamped to the viewport and cannot
+    // estimate row height reliably. Grow geometrically until it overflows.
+    const nextRows = height > viewport ? Math.ceil(recentRows.value * viewport * 1.25 / height) : recentRows.value * 2
     growingWindow = true
-    recentRows.value = Math.min(projected.value.length, recentRows.value * 2)
+    recentRows.value = Math.min(projected.value.length, nextRows)
     await nextTick()
     growingWindow = false
     if (disposed || !followLatest.value || node !== list.value) return
-    if (start.value > 0 && node.scrollHeight < node.clientHeight * 1.2)
+    height = node.scrollHeight
+    if (start.value > 0 && height < node.clientHeight * 1.2)
       void scrollLatestIfFollowing()
   }
-  node.scrollTop = node.scrollHeight
+  node.scrollTop = height
 }
 function latest() {
   followLatest.value = true

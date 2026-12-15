@@ -3,7 +3,10 @@
 // never authoritative combat outcomes or measurements of the remote service.
 export async function measureBattleFrames(page) {
   return page.evaluate(async () => {
-    const { show, snapshot, dispose, busy } = window.replayLab()
+    const { nextTick, show, snapshot, dispose, busy } = window.replayLab()
+    if (document.documentElement.dataset.l12Viewport !== 'landscape'
+      || !document.querySelector('.l12-landscape-surface .game-page')
+      || !document.getElementById('l12-landscape-teleports')) throw Error('Missing battle viewport')
     const frame = () => new Promise(resolve => requestAnimationFrame(() => resolve(performance.now())))
     const rounded = value => Math.round(value * 100) / 100
     const card = { instanceId: 'scenario', cardId: 'synthetic', name: '合成军团', cardType: 'legion', troops: 4000 }
@@ -34,6 +37,8 @@ export async function measureBattleFrames(page) {
         await frame()
         const start = performance.now()
         show(base)
+        await nextTick()
+        const patched = performance.now()
         const mounted = await frame()
         await frame()
         const readLog = () => [...document.querySelectorAll('.battle-event-log [data-event-sequence]')]
@@ -41,6 +46,7 @@ export async function measureBattleFrames(page) {
         const text = readLog()
         if (!text || document.hidden) throw Error('Unobservable board')
         const rowCount = document.querySelectorAll('.battle-event-log [data-event-sequence]').length
+        const logElements = document.querySelectorAll('.battle-event-log .event-content *').length
         const measured = []
         const samples = window.logVisits
         let last = await frame()
@@ -57,6 +63,8 @@ export async function measureBattleFrames(page) {
         const extra = batch(kind, events.length + 1)
         const updateAt = await frame()
         show({ ...base, revision: 14, recentEvents: events.concat(extra) })
+        await nextTick()
+        const updatePatched = performance.now()
         const updated = await frame()
         if (text === readLog()) throw Error('New events never reached log')
         const deadline = updated + 8000
@@ -84,7 +92,8 @@ export async function measureBattleFrames(page) {
         const historyRows = countRows()
         if (list.scrollTop > 1 || !readLog().endsWith(tail)) throw Error('History mismatch ' + [kind, historyRows, list.scrollTop, readLog().endsWith(tail)])
         const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(readLog()))
-        results.push({ kind, events: events.length, rows: rowCount, viewport, scrollHeight, historyRows, repeats, initialMs: rounded(mounted - start),
+        results.push({ kind, events: events.length, rows: rowCount, logElements, viewport, scrollHeight, historyRows, repeats, initialMs: rounded(mounted - start),
+          initialFlushMs: rounded(patched - start), updateFlushMs: rounded(updatePatched - updateAt),
           updateMs: rounded(updated - updateAt), settledMs: rounded(end - updateAt),
           gapsMs: measured.map(sample => sample.gap), above50ms: measured.filter(sample => sample.gap > 50).length,
           logHash: Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('') })

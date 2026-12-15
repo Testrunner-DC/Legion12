@@ -49,8 +49,10 @@ const read = async () => (await lines.next()).value
 const { endpoint, tokens } = JSON.parse(await read())
 assert.match(endpoint, /^ws:\/\/127\.0\.0\.1:\d+\/ws$/)
 const { chromium } = createRequire(import.meta.url)(process.env.L12_PLAYWRIGHT || 'playwright')
-const entry = `import { createApp, h, shallowRef } from 'vue'
+const entry = `import { createApp, h, shallowRef, nextTick } from 'vue'
 import '/src/style.css'
+import '/src/l12/mobileViewport.css'
+import { useLandscapeViewport } from '/src/l12/mobileViewport'
 import '/src/l12/motion.css'
 import '/src/l12/site/uiSystem.css'
 import * as net from '/src/l12/net'
@@ -58,8 +60,22 @@ import { deploymentStorageKey } from '/src/l12/deploymentBase'
 import { probeBusy } from '/src/l12/perf/clientPerf'
 import Board from '/src/l12/game/GameBoard.vue'
 const state = net.l12State
+// Keep the same viewport controller, surface and teleport host as /game.
+// Mount once so a read-only board replaces the live board, not its viewport.
+const viewportApp = createApp({
+  setup() {
+    useLandscapeViewport(shallowRef(true), shallowRef(true))
+    return () => [
+      h('div', { class:'l12-landscape-surface', 'data-l12-landscape-canvas':'' }, [
+        h('div', { id:'paired-board', class:'game-page', tabindex:-1 }),
+      ]),
+      h('div', { id:'l12-landscape-teleports' }),
+    ]
+  },
+})
+viewportApp.mount('#app')
 const liveApp = createApp({ render: () => state.game ? h(Board, { game: state.game }) : null })
-liveApp.mount('#app')
+liveApp.mount('#paired-board')
 window.logVisits = 0
 window.replayLab = () => {
   const snapshot = JSON.parse(JSON.stringify(state.game))
@@ -70,8 +86,8 @@ window.replayLab = () => {
     game: model.value, key: model.value.matchId, readOnly: true, replayPlaybackSpeed: 2,
     onReplayPresentationChange: value => { busy = value },
   }) : null })
-  lab.mount('#app')
-  return { show: game => { model.value = game }, snapshot, busy: () => busy, dispose: () => lab.unmount() }
+  lab.mount('#paired-board')
+  return { nextTick, show: game => { model.value = game }, snapshot, busy: () => busy, dispose: () => lab.unmount() }
 }
 const now = () => performance.timeOrigin + performance.now()
 let trace

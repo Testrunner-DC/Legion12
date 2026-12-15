@@ -209,6 +209,27 @@ await check('large viewport adds a scroll buffer and preserves latest anchor aft
   f.app.unmount()
 })
 
+await check('a near-full log grows to cover the buffer without doubling the rendered history', async () => {
+  const f = await fixture({ events: Array.from({ length: 180 }, (_, i) => event(i + 1)) })
+  assert.equal(f.state.visible.length, 24)
+  f.list.viewport = 1500 // 24 × 70px already overflows, just short of the 20% buffer.
+  await f.resize()
+  assert(f.list.scrollHeight >= 1.2 * f.list.clientHeight)
+  assert(f.state.visible.length < 30)
+  assert.equal(f.state.visible.at(-1).sequence, 180)
+  assert(f.atBottom())
+  const count = f.state.visible.length
+  await f.resize()
+  assert.equal(f.state.visible.length, count)
+  f.wheel(-1)
+  f.scroll(180)
+  const first = f.state.visible[0].sequence
+  f.list.viewport = 2800
+  await f.resize()
+  assert.equal(f.state.visible[0].sequence, first)
+  f.app.unmount()
+})
+
 await check('long history grows upward on demand, anchors reading and keeps the newest rows live', async () => {
   const events = Array.from({ length: 180 }, (_, i) => event(i + 1))
   const f = await fixture({ events })
