@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "20261215-perf-eight",
+  "date": "2026-12-15",
+  "audience": "players",
+  "title": "加快账号保存并修正好友状态更新",
+  "changes": [
+    {
+      "category": "accounts",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.AccountWrites.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.PartitionedSnapshot.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.PasswordWork.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.TransactionalStorage.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.cs"
+      ],
+      "text": "登录、退出和修改设置时，减少对牌库等无关数据的重复读取。"
+    },
+    {
+      "category": "accounts",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12WebSocketServer.ResourceSync.cs"
+      ],
+      "text": "修正好友创建房间后，在线状态偶尔没有及时更新的问题。"
+    }
+  ]
+}
