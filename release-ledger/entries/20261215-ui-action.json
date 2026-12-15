@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "20261215-ui-action",
+  "date": "2026-12-15",
+  "audience": "players",
+  "title": "对战选择、支付和结算提示",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/game/PromptOverlay.vue",
+        "opcgpro-vue/src/l12/game/PromptCardCandidate.vue",
+        "opcgpro-vue/src/l12/game/GameActions.vue",
+        "opcgpro-vue/src/l12/game/BattleStackBar.vue",
+        "opcgpro-vue/src/l12/game/promptPlayerCopy.ts",
+        "opcgpro-vue/src/l12/GamePage.vue",
+        "opcgpro-vue/src/l12/game/GameBoard.vue"
+      ],
+      "text": "简化了选牌弹窗，手机上可展开较长的效果说明。选择卡牌或支付士气时会提示还差几项、何时可以确认。修复了弹窗遮挡提交反馈的问题。桌面结算栏会先显示下一项，可展开查看全部层。全军出击的冲锋条件也会在当前操作区显示。"
+    }
+  ]
+}

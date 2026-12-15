@@ -921,11 +921,44 @@ const promptActor = computed(() => {
 const promptSelectionRange = computed(() => {
   const current = prompt.value
   if (!current) return ''
-  if (responsePassOnly(current)) return '等待确认'
   return battleActionSelectionRange(current.minChoose, current.maxChoose)
 })
 const promptPendingSelection = computed(() => prompt.value
   ? battleActionSelectionStatus(activeSelected.value.length, prompt.value.maxChoose) : '')
+const compactPass = computed(() => {
+  const p = prompt.value
+  return props.mobileLayout && p && responsePassOnly(p) && p.data?.choiceMode === 'instant'
+    && p.minChoose === 1 && p.maxChoose === 1 && !hasCardChoices.value && !previewCardId.value
+    && !isCardSelectionPrompt.value && !displayChoiceIds.value.length && !p.data?.allowCancel && !primaryChoices.value.length
+    && !p.autoClose && !disabledChoiceReason('pass') && !responseLayers.value && promptSituation.value.length <= 40
+    && !promptInstruction.value && !p.presentation?.paymentStatus && !promptSubmissionCopy(p) && !choiceConsequence('pass')
+})
+const instantStatus = computed(() => {
+  if (l12State.pendingAction) return '提交中…'
+  const p = prompt.value
+  if (!p || !responsePassOnly(p)) return '选定即提交'
+  return p.autoClose ? '可提前确认' : '确认不响应'
+})
+const showSituation = ref(false)
+watch(() => prompt.value?.promptId, () => { showSituation.value = false })
+const foldSituation = computed(() => props.mobileLayout && hasCardChoices.value && promptInstruction.value
+  && promptSituation.value.length > 45 && !isEffectDecision.value && !responseLayers.value
+  && !isInitiative.value && !isPreparation.value && !placementMode.value && !stackedDefenseDiscard.value)
+// Only the routine confirmation summary may fold with the long narrative.
+const selectionSummary = computed(() => prompt.value && /^确认后锁定所选对象并继续结算[。；]?$/.test(promptSubmissionCopy(prompt.value)))
+const selectionProgress = computed(() => {
+  const p = prompt.value
+  if (!p || !p.maxChoose || placementMode.value || p.data?.choiceMode === 'optional-add' || isTriggerOrder.value)
+    return promptPendingSelection.value
+  const choices = activeSelected.value
+  if (l12State.pendingAction) return '提交中…'
+  if (isPromptSelectionSubmittable(p, choices)) {
+    if (choices.length === 1 && isDeclineChoice(choices[0])) return `已选${label(choices[0])} · 可确认`
+    return promptPendingSelection.value + ' · 可确认'
+  }
+  const missing = p.minChoose - choices.length
+  return promptPendingSelection.value + (missing > 0 ? ` · 还差 ${missing} 项` : ' · 请改选')
+})
 const promptDockPrototype = promptDockPrototypeEnabled(typeof location === 'undefined' ? '' : location.search)
 // 卡图仅取当前提示的来源。悬停、预览目标、上一次选择都不能替代来源。
 const dockSource = computed(() => {
@@ -1306,7 +1339,7 @@ function kindLabel() {
         <button v-if="!diceSettled && !openingIntroSkipped" type="button" class="initiative-skip" @click="skipOpeningIntro">跳过演出</button>
       </section>
 
-      <section v-else-if="prompt" ref="choicePanel" class="prompt-panel prompt-choice-panel" :class="{ 'prompt-information-panel': true, 'has-card-choices': hasCardChoices, 'single-card-row': isSingleCardRow, 'effect-decision': isEffectDecision }" role="dialog" :aria-label="promptTitle">
+      <section v-else-if="prompt" ref="choicePanel" class="prompt-panel prompt-choice-panel" :class="{ 'prompt-information-panel': true, 'compact-pass': compactPass, 'task-first': foldSituation, 'details-open': showSituation, 'has-card-choices': hasCardChoices, 'single-card-row': isSingleCardRow, 'effect-decision': isEffectDecision }" role="dialog" :aria-label="promptTitle">
         <!-- User decision 2026-12-03: the dialog's title row cost a full line of board
              space, so the prompt states itself in the body and the minimize control
              moved next to the confirm buttons. -->
@@ -1335,15 +1368,21 @@ function kindLabel() {
               {{ prompt.presentation.title }}
             </details>
           </template>
-          <span v-else-if="!isPureEffectDecision && prompt.data?.choiceMode !== 'instant'" class="prompt-selection-range" role="status">{{ promptSelectionRange }} · {{ promptPendingSelection }}</span>
-          <span v-else class="prompt-selection-range">{{ promptSelectionRange }}</span>
+          <span v-else-if="!isPureEffectDecision && prompt.data?.choiceMode !== 'instant'" class="prompt-selection-range" role="status">
+            <template v-if="!foldSituation || prompt.minChoose !== prompt.maxChoose">{{ promptSelectionRange }} · </template>{{ selectionProgress }}
+          </span>
+          <span v-else class="prompt-selection-range">{{ instantStatus }}</span>
+          <button v-if="foldSituation" type="button" class="prompt-more" :aria-expanded="showSituation" @click="showSituation = !showSituation">
+            {{ showSituation ? '收起详情' : '效果详情' }}
+          </button>
         </div>
         <p v-if="promptInstruction && !isInitiative && !(responseLayers && promptInstruction === '请选择1张可响应的卡牌，或选择“不响应”。')" class="prompt-instruction">{{ promptInstruction }}</p>
         <p v-if="prompt.presentation?.paymentStatus && prompt.presentation?.paymentSummary" class="prompt-payment-state"
           :data-payment-status="prompt.presentation.paymentStatus">{{ promptPaymentCopy(prompt) }}</p>
-        <p v-if="promptSubmissionCopy(prompt)" class="prompt-submit-consequence">{{ promptSubmissionCopy(prompt) }}</p>
+        <p v-if="promptSubmissionCopy(prompt)" class="prompt-submit-consequence"
+          :class="{ 'selection-summary': foldSituation && selectionSummary }">{{ promptSubmissionCopy(prompt) }}</p>
         <p v-for="choice in supplementalChoices.filter(item => choiceConsequence(item))" :key="`exit-${choice}`" class="prompt-exit-consequence">
-          {{ label(choice) }}：{{ choiceConsequence(choice) }}
+          {{ label(choice) }}{{ choice === 'cancel' && prompt.data?.allowCancel === 'true' ? '（立即）' : '' }}：{{ choiceConsequence(choice) }}
         </p>
         <p v-if="autoCloseMessage" class="prompt-auto-close" role="timer" aria-live="polite">{{ autoCloseMessage }}</p>
         <div v-if="isDisasterPreparation" class="disaster-preparation-history" aria-label="天灾准备进度">
@@ -1787,7 +1826,17 @@ function kindLabel() {
 .defense-cost-sources{min-width:0;overflow-wrap:anywhere}
 .defense-cost-sources summary{cursor:pointer;padding:7px 5px;color:#a4e4ef}
 .defense-cost-sources summary:focus-visible{outline:2px solid currentColor}
-.prompt-task-context{display:flex;flex-wrap:wrap;align-items:center;gap:5px 10px;margin:8px 3px 0;color:#e8e2cc;font-size:var(--l12-board-copy,13px);font-weight:800;line-height:1.4}.prompt-task-context>span{padding:4px 8px;border:1px solid #43504d;background:#0c1213}.prompt-task-context .prompt-selection-range{min-width:0;flex:1 1 180px;color:#e8e2cc}.prompt-task-context[data-actor-state="self"] .prompt-actor{border-color:#4d9e72;background:#0d1c15;color:#79e4a3}.prompt-task-context[data-actor-state="opponent"] .prompt-actor{border-color:#8f454b;background:#1d1012;color:#ef9297}
+.prompt-task-context{display:flex;flex-wrap:wrap;align-items:center;gap:5px 10px;margin:8px 3px 0;color:#e8e2cc;font-size:var(--l12-board-copy,13px);font-weight:800;line-height:1.4}.prompt-task-context>span{padding:2px 0}
+.task-first:not(.details-open) .prompt-choice-body>:is(.prompt-situation,.selection-summary){display:none}
+.task-first .prompt-choice-body>:is(.prompt-task-context,.prompt-instruction,.prompt-payment-state,.prompt-exit-consequence){order:-1}
+.prompt-task-context .prompt-more{background:none;border:0;padding:0 2px;min-height:28px;cursor:pointer;color:#91dce0;font:inherit}
+.prompt-task-context .prompt-more:hover,.prompt-task-context .prompt-more:focus-visible{text-decoration:underline}
+.task-first .prompt-task-context .prompt-selection-range{flex-basis:auto}
+.task-first .prompt-task-context{column-gap:6px}
+.l12-prompt-overlay.mobile-safe-overlay .prompt-panel.compact-pass{--l12-mobile-dialog-height:166px}
+.l12-prompt-overlay.mobile-safe-overlay .task-first .prompt-choice-body{gap:2px}
+.l12-prompt-overlay.mobile-safe-overlay .task-first .prompt-choice-body>:is(.prompt-task-context,.prompt-instruction,.prompt-payment-state,.prompt-exit-consequence){margin:0;padding-block:1px;line-height:1.3;flex:none}
+.prompt-choice-body>.prompt-instruction,.prompt-choice-body>.prompt-submit-consequence{border:0;background:transparent;padding-inline:0}.prompt-task-context .prompt-selection-range{min-width:0;flex:1 1 180px;color:#e8e2cc}.prompt-task-context[data-actor-state="self"] .prompt-actor{color:#79e4a3}.prompt-task-context[data-actor-state="opponent"] .prompt-actor{color:#ef9297}
 .prompt-information-panel{display:flex;flex-direction:column;overflow:hidden}
 .prompt-information-panel>.prompt-choice-body{min-height:0;flex:1 1 auto;overflow-x:hidden;overflow-y:auto}
 .prompt-choice-body>.prompt-situation,.prompt-choice-body>.prompt-choices{flex:0 0 auto}
@@ -1799,7 +1848,7 @@ function kindLabel() {
 }
 .prompt-information-panel>.prompt-action-footer{flex:0 0 auto}
 .prompt-actor,.prompt-selection-range{overflow-wrap:anywhere}
-.prompt-choice-detail{display:flex;flex-direction:column;gap:3px;min-width:0;margin:7px 3px 10px;padding:8px 10px;border:1px solid #598c8c;background:#0a1b1e;color:#e9f2ed;font-size:var(--l12-board-copy,13px);line-height:1.4;overflow-wrap:anywhere}
+.prompt-choice-detail{display:flex;flex-direction:column;gap:3px;min-width:0;margin:7px 3px 10px;padding:8px 10px;background:#0a1b1e;color:#e9f2ed;font-size:var(--l12-board-copy,13px);line-height:1.4;overflow-wrap:anywhere}
 .prompt-choice-detail strong{color:#fff}.prompt-choice-detail .unavailable-reason{color:#ffb7ba}
 .prompt-choice-detail.placement-detail-reserved{box-sizing:border-box;height:88px;overflow:auto}.prompt-choice-detail.placement-detail-reserved.is-empty{visibility:hidden}
 .prompt-minimized-bar{max-width:min(360px,calc(var(--l12-viewport-width,100vw) - var(--l12-viewport-left,0px) - 16px))}

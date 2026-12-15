@@ -11,7 +11,7 @@ import { gameOverTitle } from './game/logViewModel'
 import GmPanel from './game/GmPanel.vue'
 import TournamentRefereePanel from './game/TournamentRefereePanel.vue'
 import TutorialGuidanceOverlay from './tutorial/TutorialGuidanceOverlay.vue'
-import { isMobileViewportExperience } from './mobileViewport'
+import { isMobileViewportExperience, landscapeTeleportTarget } from './mobileViewport'
 import OsirisVictorySequence from './game/OsirisVictorySequence.vue'
 import RankedBroadcastTicker from './site/RankedBroadcastTicker.vue'
 import L12SettingsModal from './site/L12SettingsModal.vue'
@@ -385,8 +385,10 @@ async function retryGameLoad() {
 
 <template>
   <div v-if="game && l12State.connectionIssue !== 'superseded'" ref="gamePageRoot" tabindex="-1" class="game-page">
-    <div class="battle-action-status" role="status" aria-live="polite" aria-atomic="true"
-      :class="{ waiting: l12State.pendingActionWaiting }">{{ actionStatus }}</div>
+    <Teleport :to="landscapeTeleportTarget()">
+      <div class="battle-action-status" role="status" aria-live="polite" aria-atomic="true"
+        :class="{ waiting: l12State.pendingActionWaiting }">{{ actionStatus }}</div>
+    </Teleport>
     <RankedBroadcastTicker v-if="!tutorial && !mobileBattleDock.route" v-show="!actionStatus"
       :defer-polling="deferRankedTicker" class="battle-ranked-ticker" />
     <BattleDockPortal lane="route"><div v-if="game.phase !== 'GameOver' || !gameOverPresentationReady || gameOverMinimized || osirisSequencePlaying" :inert="spectatorMatchmakingOpen" class="battle-route-controls">
@@ -481,6 +483,8 @@ async function retryGameLoad() {
   color: #bcf2db;
   border-radius: 5px;
 }
+/* The landscape host enables pointer events on direct children. Never intercept a press. */
+#l12-landscape-teleports > .battle-action-status { pointer-events: none; }
 .battle-action-status:not(:empty) { background: #0a191bee; padding: 4px 10px; box-shadow: inset 0 0 0 1px #427664; }
 .battle-action-status.waiting:not(:empty) { color: #ffe7ac; box-shadow: inset 0 0 0 1px #ad884b; }
 @media (max-width: 900px) {

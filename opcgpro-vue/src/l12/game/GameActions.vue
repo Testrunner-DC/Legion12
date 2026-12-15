@@ -59,7 +59,8 @@ const blockReady = computed(() => selectedBlockers.value.length > 0 && (attackVa
     </template>
     <template v-else-if="game.activePlayer === me.playerIndex && game.phase === 'Main'">
       <small class="action-actor-badge self">你的操作</small>
-      <p v-if="me.nextLegionChargeMaxCost" class="pending-effect">全军出击：本回合下一张费用不高于 {{ me.nextLegionChargeMaxCost }} 的军团获得冲锋。</p>
+      <small v-if="me.playerIndex === game.you && me.nextLegionChargeMaxCost != null" class="charge-condition"
+        :title="`全军出击：本回合下一张费用不高于 ${me.nextLegionChargeMaxCost} 的军团获得冲锋。`">本回合下张<wbr><span>≤{{ me.nextLegionChargeMaxCost }}费军团</span>获冲锋</small>
       <p class="card-action-hint">点击主宰查看并发动主宰效果；点击手牌或战场军团后显示可执行操作。</p>
       <button class="danger" data-tutorial-action="end-turn" :disabled="busy" @click="emit('command','endTurn')">{{ busy ? '处理中…' : '结束回合' }}</button>
     </template>
@@ -68,6 +69,8 @@ const blockReady = computed(() => selectedBlockers.value.length > 0 && (attackVa
 </template>
 
 <style scoped>
+.charge-condition span{white-space:nowrap}
+.charge-condition{display:block;min-width:0;color:#f1d491;font-size:var(--l12-board-copy,13px);line-height:1.3;text-wrap:balance}
 .mulligan-role{color:#f0d274;font-size:var(--l12-board-copy,13px);font-weight:900}
 .action-actor-badge {
   display:inline-flex;align-items:center;gap:5px;width:max-content;padding:3px 0;

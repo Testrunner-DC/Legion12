@@ -312,6 +312,8 @@ function fixture({ owner = 0, mobile = false, initial = frame(1, [], owner) } = 
     isEffectDecision: false, isEffectOptionList: false, choiceConsequence: () => '', triggerOrderHint: () => '',
     disabledChoiceReason: () => '', label: id => id === 'pass' ? '让过' : id, promptConfirmLabel: '确认',
     // 停靠原型新增的两个模板绑定（默认关闭时恒为 false/undefined），harness 必须同源提供。
+    // The text-only fixture has no card narrative and retains a separate confirm control.
+    compactPass: false, foldSituation: false, showSituation: false,
     dockActive: false, dockStyle: undefined, dockReason: 'not-measured',
     onCardStripScroll() {}, onCardStripWheel() {}, onCardStripPointerDown() {}, onCardStripPointerMove() {}, endCardStripPointer() {} }
   const host = memoryHost()

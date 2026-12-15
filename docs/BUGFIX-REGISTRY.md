@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## CLIENT-20261215-BATTLE-PROMPT-LAYERS｜短屏弹窗遮挡提交反馈和候选项
+
+- 状态：local_verified_not_deployed
+- 现象：568×320 长情境盖满首屏。提交时按钮已锁定但慢确认文案在遮罩后。六层结算先露出最早两层，冲锋条件和普通说明一起被隐藏。
+- 根因：弹窗与反馈分属不同叠放上下文。说明和决策共用同一滚动区，旧结算列表从顶端开始，操作栏通用选择器隐藏了所有段落。
+- 同型扫描：手机与桌面、普通和即时选项、禁用和焦点、单出口与多出口、支付、倒计时、跨层无效、断线及终局交接。
+- 改动：UI-ACTION-1215。将原反馈置于同一浮层并穿透点按。提交、快照、消息及服务器规则不变。长情境按需展开，结算优先显示下一项，临时条件只取本人字段。
+- 回归：check-ui-contracts.mjs、test-response-prompt-visibility-20261028.mjs、check-l12-connection-recovery.mjs 和 D:/GPT/Legion12/artifacts/ui-action-1215/check.mjs。
+- 验证：Focused、Batch 和四种视口本地浏览器通过。双击一次派发。短屏场景候选可见 48 px，卡名与完整说明仍需滚动。真实网络与实机未验。
+- 回滚：仅撤本批展示和对应检查，保留前序对战、网络确认逻辑与他人工作。
+
 ## PLATFORM-20261215-NOTICE-PRIORITY｜普通快讯、人数推送和奖励展示挤占当前操作
 
 - 状态：local_verified_not_deployed

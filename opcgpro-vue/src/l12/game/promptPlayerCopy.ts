@@ -3,7 +3,7 @@ import type { Prompt, StackItem } from '../types'
 // Display-only copy. Never mutate a Prompt, infer a rule, shorten card prose,
 // resolve identities, or use this module for logs / commands / catalog text.
 const redundantClauses = new Set([
-  '确认后将继续进行对局准备', '确认后将以该顺序进行',
+  '确认前可查看详情或收起弹框', '确认后将继续进行对局准备', '确认后将以该顺序进行',
   '实际结果以权威处理为准', '后续结果以权威处理为准',
   '实际结果以权威结算为准', '后续结果以权威结算为准',
   '后续声明按步骤继续', '本次声明到此结束',
@@ -12,6 +12,7 @@ const shortClauses: Record<string, string> = {
   '不发动本次可选效果': '不发动', '不发动当前效果': '不发动',
   '不执行本次可选效果': '不发动', '不执行本次可选段': '跳过此段',
   '请根据当前情况完成选择并确认': '请选择',
+  '从双方战场选择1张仍合法的军团': '从双方战场选1张合法军团',
   '请选择一种处理方式': '请选择一项',
   '请选择是否执行': '是否发动',
   '不打出响应牌': '不响应', '发动当前效果': '发动',
@@ -106,7 +107,7 @@ function hasDeclineButton(prompt: Prompt): boolean {
 }
 
 const noOpDeclineClauses = new Set([
-  '不支付费用', '不支付弃牌费用', '不获得本次无法被进攻的保护',
+  '本次效果不发动', '不支付费用', '不支付弃牌费用', '不获得本次无法被进攻的保护',
   '不会弃牌', '也不会获得保护', '双方主宰都不会受到本次伤害',
   '不会抽牌', '也不会弃牌', '手牌和墓地都不会改变', '墓地和手牌都不会改变',
   '我方主宰不受此伤害', '不受此伤害', '不抽牌', '不抽牌也不弃牌',
@@ -175,7 +176,7 @@ export function promptInstructionCopy(prompt: Prompt, fallback = ''): string {
 
 export function promptConsequenceCopy(prompt: Prompt, id: string, label: string): string {
   let text = compactPromptCopy(prompt.presentation?.choiceConsequences?.[id])
-  if (text.startsWith(`${label}：`)) text = text.slice(label.length + 1)
+  if (label && (text.startsWith(`${label}：`) || (id === 'cancel' && text.startsWith(`${label}，`)))) text = text.slice(label.length + 1)
   if (label === '不发动') {
     if (noOpDecline(text)) return ''
     // The button already names the decision; retain every meaningful remainder.

@@ -716,8 +716,16 @@ function inlinePromptSelectedLabel(prompt: Prompt, id: string) {
     moraleChoices: mobileMoraleChoices.value,
   })
 }
+// Payment controls use the same inclusive count bounds for both payment and return.
+function paymentProgress(prompt: Prompt, selected: number) {
+  const count = battleActionSelectionStatus(selected, prompt.maxChoose)
+  if (selected < prompt.minChoose) return `${count} · 还差 ${prompt.minChoose - selected} 项`
+  return selected <= prompt.maxChoose ? `${count} · 可确认` : `${count} · 请改选`
+}
 function inlinePromptSelectionSummary(prompt: Prompt, selectedIds: string[]) {
-  const count = `已选择 ${selectedIds.length}/${prompt.maxChoose}`
+  const count = prompt.promptId === resourceSelectionPrompt.value?.promptId
+    ? paymentProgress(prompt, selectedIds.length)
+    : battleActionSelectionStatus(selectedIds.length, prompt.maxChoose)
   const labels = selectedIds.map(id => inlinePromptSelectedLabel(prompt, id)).filter(Boolean)
   return labels.length ? `${count}：${labels.join('、')}` : count
 }
@@ -2144,11 +2152,11 @@ function statusTexts(card: Card) {
       <Teleport :to="landscapeTeleportTarget()">
         <section v-if="mobileMoralePickerEnabled && mobileMoralePickerOpen" class="mobile-record-overlay mobile-morale-overlay mobile-safe-overlay"
           data-tutorial-anchor="payment-panel" :data-tutorial-prompt-id="mobilePaymentPrompt?.promptId" role="dialog" aria-modal="true" aria-label="选择士气">
-          <header><div><h2>{{ mobileMoraleInteractive ? '选择士气' : '我方士气' }}</h2><small>{{ mobileMoraleInteractive ? `已选择 ${selectedPaymentIds.length}/${mobilePaymentPrompt?.maxChoose ?? 0}` : `活跃 ${viewMe.morale.filter(item => !item.tapped).length} / 共 ${viewMe.morale.length}` }}</small></div><div class="mobile-morale-header-actions"><button type="button" @click="mobileMoralePickerOpen = false; mobileMoralePickerMinimized = true">最小化</button><button type="button" @click="mobileMoralePickerOpen = false; mobileMoralePickerMinimized = false">返回对局</button></div></header>
+          <header><div><h2>{{ mobileMoraleInteractive ? '选择士气' : '我方士气' }}</h2><small role="status">{{ mobilePaymentPrompt ? paymentProgress(mobilePaymentPrompt, selectedPaymentIds.length) : `活跃 ${viewMe.morale.filter(item => !item.tapped).length} / 共 ${viewMe.morale.length}` }}</small></div><div class="mobile-morale-header-actions"><button type="button" @click="mobileMoralePickerOpen = false; mobileMoralePickerMinimized = true">最小化</button><button type="button" @click="mobileMoralePickerOpen = false; mobileMoralePickerMinimized = false">返回对局</button></div></header>
           <div v-if="mobilePaymentPrompt" class="mobile-morale-prompt inline-prompt-copy">
             <div class="inline-prompt-operation" :data-actor-state="inlinePromptActorState(mobilePaymentPrompt)"><small class="inline-prompt-actor-badge">{{ inlinePromptActor(mobilePaymentPrompt) }}</small><strong>{{ inlinePromptTitle(mobilePaymentPrompt) }}</strong></div>
             <div class="inline-prompt-legal"><span v-if="promptSituationCopy(mobilePaymentPrompt)">{{ promptSituationCopy(mobilePaymentPrompt) }}</span><span v-if="inlinePromptInstruction(mobilePaymentPrompt)">{{ inlinePromptInstruction(mobilePaymentPrompt) }}</span><span>{{ inlinePromptRange(mobilePaymentPrompt) }}</span></div>
-            <div class="inline-prompt-pending"><span role="status">{{ inlinePromptSelectionSummary(mobilePaymentPrompt, selectedPaymentIds) }}</span></div>
+            <div v-if="selectedPaymentIds.length" class="inline-prompt-pending"><span>{{ selectedPaymentIds.map(id => inlinePromptSelectedLabel(mobilePaymentPrompt!, id)).filter(Boolean).join('、') }}</span></div>
             <div v-if="inlinePromptPayment(mobilePaymentPrompt)" class="inline-prompt-payment" :data-payment-status="mobilePaymentPrompt.presentation?.paymentStatus"><span>{{ inlinePromptPayment(mobilePaymentPrompt) }}</span></div>
             <div v-if="promptSubmissionCopy(mobilePaymentPrompt)" class="inline-prompt-result"><span>{{ promptSubmissionCopy(mobilePaymentPrompt) }}</span></div>
           </div>
@@ -2248,7 +2256,7 @@ function statusTexts(card: Card) {
           <div v-if="promptSubmissionCopy(resourceSelectionPrompt)" class="inline-prompt-result">{{ promptSubmissionCopy(resourceSelectionPrompt) }}</div>
         </div>
         <span v-if="paymentDock" class="payment-progress" role="status" :title="inlinePromptSelectionSummary(resourceSelectionPrompt, paymentResourceIds)">
-          {{ battleActionSelectionStatus(paymentResourceIds.length, resourceSelectionPrompt.maxChoose) }}
+          {{ paymentProgress(resourceSelectionPrompt, paymentResourceIds.length) }}
           <template v-if="resourceSelectionPrompt.minChoose !== resourceSelectionPrompt.maxChoose"> · {{ inlinePromptRange(resourceSelectionPrompt) }}</template>
         </span>
         <div v-if="!mobileLandscapeViewport && !paymentDock" class="inline-prompt-copy">

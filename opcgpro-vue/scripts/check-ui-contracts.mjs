@@ -131,6 +131,7 @@ const replayModel = read('../src/l12/replayModel.ts')
 const visualLayoutCheck = read('./verify-batch253-visual.mjs')
 const responsiveTypeCheck = read('./verify-batch282-responsive-type.mjs')
 const gameActions = read('../src/l12/game/GameActions.vue')
+const battleStackSource = read('../src/l12/game/BattleStackBar.vue')
 const lobby = read('../src/l12/site/BattleHubPage.vue')
 const rankings = read('../src/l12/site/RankingsPage.vue')
 const rankedIdentityBadge = read('../src/l12/RankedIdentityBadge.vue')
@@ -807,6 +808,16 @@ const contracts = [
     && prompt.includes('其他牌抽完后依次抽到')
     && prompt.includes(':selection-order="index + 1"')
     && promptCardCandidate.includes('本组相对顺序第 ${props.selectionOrder} 张'), '牌库顶部和底部排序必须显示最终相对方向、分组顺序与确认前预览'],
+  [prompt.includes("responsePassOnly(p) && p.data?.choiceMode === 'instant'")
+    && prompt.includes('!hasCardChoices.value && !previewCardId.value')
+    && prompt.includes('isPromptSelectionSubmittable(p, choices)')
+    && boardComponent.includes('paymentProgress(resourceSelectionPrompt, paymentResourceIds.length)')
+    && boardComponent.includes('paymentProgress(mobilePaymentPrompt, selectedPaymentIds.length)')
+    && prompt.includes('还差 ${missing} 项') && promptCardCandidate.includes(':focus-visible'),
+  '响应收紧仅限单出口，选择进度须遵循提交条件并保留焦点'],
+  [battleStackSource.includes('rows.value.slice(-1)') && battleStackSource.includes(':aria-expanded="expanded"')
+    && gameActions.includes('me.playerIndex === game.you && me.nextLegionChargeMaxCost != null'),
+  '结算先显示栈顶，临时冲锋条件只对自己可见'],
   [prompt.replace(/\s/g, '').includes('.all-placement-row>:first-child{margin-inline-start:auto}')
     && prompt.replace(/\s/g, '').includes('.all-placement-row>:last-child{margin-inline-end:auto}')
     && prompt.includes('reservePlacementDetailSpace') && prompt.includes('placement-detail-reserved')
