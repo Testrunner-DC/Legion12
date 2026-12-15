@@ -178,6 +178,16 @@ function setupNodes(sfc) {
   const setup = parse(sfc).descriptor.scriptSetup.content
   return ts.createSourceFile('setup.ts', setup, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
 }
+const course = await import('data:text/javascript;base64,' + Buffer.from(ts.transpileModule(source.course, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+}).outputText).toString('base64'))
+check('independent practice has no next chapter or graduation', () => {
+  for (const lesson of ['breach', 'ambush', 'last-stand']) {
+    assert.equal(course.isTutorialTrial(lesson), true)
+    assert.equal(course.nextTutorialScene(lesson), null)
+  }
+  for (const lesson of course.tutorialSceneSequence) assert.equal(course.isTutorialTrial(lesson), false)
+})
 function actualFunctions(sfc, names, dependencies) {
   const tree = setupNodes(sfc)
   const selected = names.map(name => {
@@ -291,7 +301,7 @@ check('actual parent and overlay retry a rejected completion and accept duplicat
     game: ref({ matchId: current.matchId }), tutorialProgressUnsaved: ref(false), tutorialProgressRetryIdentity: ref(''),
     recordGuidedSceneReview: () => readable,
     loadGuidedTutorialProgress: () => ({ reviewedScenes: readable ? ['deploy'] : [] }),
-    guidedTutorialPersistenceState: () => ({ unsaved: false }), nextTutorialScene: () => 'move',
+    guidedTutorialPersistenceState: () => ({ unsaved: false }), isTutorialTrial: course.isTutorialTrial, nextTutorialScene: () => 'move',
     tutorialTransitionTimer: null, tutorialTransitionSlow: ref(false), setTimeout: () => 1,
     leaveRoom: () => { leaves++; l12State.pendingAction = true },
   })
@@ -338,7 +348,7 @@ check('finale automatically records once but keeps victory until the original ex
   const tutorialFinaleExitBlocked = { get value() { return actualExitGuard.value } }
   let records = 0, exits = 0
   const actual = actualFunctions(source.game, ['tutorialCompletionIdentity', 'continueTutorialMainline', 'returnToLobby'], {
-    tutorial, acceptedTutorialHandoffIdentity, tutorialFinaleExitBlocked, tutorialTransition, tutorialPresentationBusy, l12State,
+    isTutorialTrial: course.isTutorialTrial, tutorial, acceptedTutorialHandoffIdentity, tutorialFinaleExitBlocked, tutorialTransition, tutorialPresentationBusy, l12State,
     platformState: { account: { id: current.accountId } }, game: ref({ matchId: current.matchId }),
     tutorialProgressUnsaved: ref(false), tutorialProgressRetryIdentity: ref(''),
     recordGuidedSceneReview: () => { records++; return true }, loadGuidedTutorialProgress: () => ({ finaleReviewed: true }),
@@ -414,7 +424,7 @@ check('cold storage read denial exposes a bound retry and accepts exactly one ha
       loadGuidedTutorialProgress: owner => progress.loadGuidedTutorialProgress(owner, selected),
       guidedTutorialPersistenceState: owner => progress.guidedTutorialPersistenceState(owner, selected),
       retryGuidedTutorialProgress: owner => progress.retryGuidedTutorialProgress(owner, selected),
-      nextTutorialScene: () => 'move', tutorialTransitionTimer: null,
+      isTutorialTrial: course.isTutorialTrial, nextTutorialScene: () => 'move', tutorialTransitionTimer: null,
       tutorialTransitionSlow: ref(false), setTimeout: () => 1, leaveRoom: () => { leaves++; l12State.pendingAction = true },
     })
   const key = parent.tutorialCompletionIdentity(current)
@@ -540,9 +550,6 @@ check('malformed or out-of-order chapter records cannot claim all learning is do
   mutable.reviewedScenes.push('move', 'combat')
   assert.deepEqual(progress.loadGuidedTutorialProgress('malformed-account', storage).reviewedScenes, ['deploy'])
 })
-const course = await import('data:text/javascript;base64,' + Buffer.from(ts.transpileModule(source.course, {
-  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-}).outputText).toString('base64'))
 check('new practice waits for actual roomLeft and fences account, token, generation and unrelated rooms', () => {
   const expected = { accountId: 'a', token: 'token-a', sessionId: 's', connectionGeneration: 9, roomCode: 'old-room', matchId: 'old-match' }
   const cleared = { accountId: 'a', token: 'token-a', connectedAccountId: 'a', sessionId: 's', connectionGeneration: 9,

@@ -158,10 +158,12 @@ const endTurnFacts = guidance.tutorialFacts(tutorial('combat', 'end-turn'), game
   { instanceId: 'enemy-morale-active', cardId: 'MORALE', tapped: false },
   { instanceId: 'enemy-morale-rested', cardId: 'MORALE', tapped: true },
 ] })))
-check('end-turn copy explains opponent resource turn without inventing a delta', () => {
+check('end-turn copy shows the attack result without repeating unrelated resources', () => {
   const page = guidance.tutorialDialoguePages(tutorial('combat', 'end-turn'), endTurnFacts,
     guidance.tutorialSnapshot(endTurnFacts))[0]
-  assert.match(page.body, /公开手牌数 4，士气区 2 张，其中活跃 1 张/)
+  assert.doesNotMatch(page.body, /公开手牌数|士气区/)
+  assert.match(page.body, /对方主宰血量/)
+  assert.match(page.body, /休整|活跃/)
   assert.match(page.outcome, /结束回合后.*补充资源并行动/)
 })
 

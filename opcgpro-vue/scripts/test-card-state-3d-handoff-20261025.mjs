@@ -104,7 +104,7 @@ function fixture({ paused = false, mode = 'standard' } = {}) {
     reservation.setPaused(props.paused)
     const ghost = authority.cloneNode(true)
     if (!decoded) { ghost.children[0].complete = false; ghost.children[0].naturalWidth = 0 }
-    const transition = state.createPreparedTransition({ key: `state-fixture:${sequence}`, instanceId: 'unit', fromTapped, toTapped,
+    const transition = state.createPreparedTransition({ key: `state-fixture:${sequence}`, instanceId: 'unit', orderingSequence: sequence, fromTapped, toTapped,
       sourceRect: { ...authority.rect }, sourceGhost: ghost, presentationReservation: reservation,
       ...(attack ? { attackSequence: sequence, attackTargetInstanceId: 'target-unit', attackTroops } : {}) }, ghost, decoded)
     authority.className = `card-tile${toTapped ? ' tapped' : ''}`
@@ -113,6 +113,18 @@ function fixture({ paused = false, mode = 'standard' } = {}) {
   return { state, props, claims, authority, host, animations, advance, prepare,
     leases: () => visibility.authoritativeCardVisibilityLeaseCount(authority),
     visibleHolders: () => host.children.filter(child => child.style.visibility === 'visible'),
+    // Deliver both Vue pre-flush callbacks against the same updated props.
+    // A revision change can run before the pause watcher sees the modal close.
+    snapshot(update = {}) {
+      const previous = props.matchId
+      Object.assign(props, update)
+      if (props.matchId !== previous) {
+        const identity = watches.find(item => item.select() === props.matchId)
+        identity.callback(props.matchId, previous)
+      }
+      const snapshot = watches.find(item => Array.isArray(item.select()))
+      snapshot.callback(snapshot.select())
+    },
     setPaused(value) { const previous = props.paused; props.paused = value
       for (const watch of [...watches]) if (typeof watch.select() === 'boolean') watch.callback(value, previous) },
     async decode(transition) { const image = transition.sourceGhost.children[0]; image.complete = true; image.naturalWidth = 500
@@ -253,6 +265,117 @@ for (const mode of ['fast', 'off']) await test('explicit game preference preserv
     assert.equal(animation.frames.at(-1).transform, 'translate3d(0px,0px,0) rotate(90deg) scale(1)')
   } finally { f.dispose() }
 })
+// TUT-01. The interrupted ready turn (143) precedes the attack (151).
+// Granting is global, but only the local queue head calls waitUntilGranted.
+async function interruptReady(f) {
+  f.snapshot({ matchId: 'battle', revision: 31 })
+  f.state.queue.push(f.prepare(true, false, { sequence: 143 }))
+  f.state.queue.push(f.prepare(false, true, { sequence: 151, attack: true }))
+  f.state.showNext()
+  await f.advance()
+  assert.equal(f.state.active.value.orderingSequence, 143)
+  f.setPaused(true)
+  await f.advance()
+  assert.equal(f.animations[0].playState, 'idle')
+  assert.equal(f.state.active.value, null)
+}
+
+function assertDrained(f) {
+  assert.equal(f.props.sequenceCoordinator.reservationState({}), null)
+  assert.equal(f.state.active.value, null)
+  assert.equal(f.state.starting, null)
+  assert.equal(f.state.queue.length, 0)
+  assert.equal(f.leases(), 0)
+  assert.equal(f.host.children.length, 0)
+}
+
+for (const revisionFirst of [true, false]) {
+  await test('unpause and revision in one frame / revision first = ' + revisionFirst, async () => {
+    const f = fixture()
+    try {
+      await interruptReady(f)
+      const after = f.props.sequenceCoordinator.reserve(166, 40)
+      let damage = 0
+      void after.waitUntilGranted().then(release => { damage++; release() })
+      if (revisionFirst) f.snapshot({ revision: 32, paused: false })
+      f.setPaused(false)
+      if (!revisionFirst) f.snapshot({ revision: 32 })
+      await f.advance()
+      assert.equal(f.state.active.value?.orderingSequence, 143, 'ready must resume before attack')
+      assert.equal(damage, 0)
+      f.animations[1].finish()
+      await f.advance()
+      assert.equal(f.state.active.value?.attackSequence, 151)
+      assert.equal(damage, 0)
+      f.animations[2].finish()
+      await f.advance()
+      assert.equal(damage, 1)
+      f.snapshot()
+      f.setPaused(true)
+      f.setPaused(false)
+      await f.advance(2000)
+      assert.equal(f.animations.length, 3, 'interrupted attempt, resumed turn, single attack')
+      assertDrained(f)
+    } finally { f.dispose() }
+  })
+}
+
+await test('second interruption still restores a single turn before the queued attack', async () => {
+  const f = fixture()
+  try {
+    await interruptReady(f)
+    for (const revision of [32, 33]) {
+      f.snapshot({ revision, paused: false })
+      f.setPaused(false)
+      await f.advance()
+      assert.equal(f.state.active.value?.orderingSequence, 143)
+      if (revision === 32) { f.setPaused(true); await f.advance() }
+    }
+    f.animations.at(-1).finish()
+    await f.advance()
+    assert.equal(f.state.active.value?.attackSequence, 151)
+    f.animations.at(-1).finish()
+    await f.advance()
+    assert.equal(f.animations.length, 4)
+    assertDrained(f)
+  } finally { f.dispose() }
+})
+
+for (const [reason, boundary] of [
+  ['match replacement', { matchId: 'battle-next', revision: 1 }],
+  ['authority recovery', { synchronizing: true, revision: 32 }],
+  ['backward replay seek', { playbackSpeed: 2, revision: 7 }],
+]) {
+  await test('interrupted motion is never rebuilt after ' + reason, async () => {
+    const f = fixture()
+    try {
+      await interruptReady(f)
+      f.snapshot(boundary)
+      f.snapshot({ synchronizing: false, paused: false })
+      f.setPaused(false)
+      f.animations[0].finish()
+      await f.advance(2000)
+      assert.equal(f.animations.length, 1, 'only the original interrupted turn was attempted')
+      assertDrained(f)
+    } finally { f.dispose() }
+  })
+}
+
+await test('pending follow-up runs when the interrupted card has left the field', async () => {
+  const f = fixture()
+  try {
+    await interruptReady(f)
+    f.authority.rect.width = 0
+    f.snapshot({ paused: false, revision: 32 })
+    f.setPaused(false)
+    await f.advance()
+    f.authority.rect.width = 100
+    if (f.state.active.value) f.animations.at(-1).finish()
+    await f.advance(2000)
+    assertDrained(f)
+  } finally { f.dispose() }
+})
+
 await test('unmount invalidates prepared work and late completion cannot restore a ghost', async () => {
   const f = fixture(); f.state.queue.push(f.prepare(false, true)); f.state.showNext(); await f.advance()
   const animation = f.animations[0]; f.dispose(); animation.finish(); await f.advance()

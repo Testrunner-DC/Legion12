@@ -275,7 +275,7 @@ try {
       assert(record.frames.some(frame=>/perspective\(/.test(frame.transform) && /rotateX\(/.test(frame.transform)))
       if (attack) {
         assert.equal(record.kind,'attack-rest')
-        assert(record.frames.some(frame=>frame.offset === .38) && record.frames.some(frame=>frame.offset === .56))
+        assert(record.frames.some(frame=>frame.offset === .42) && record.frames.some(frame=>frame.offset === .56))
       }
       rows.push({name,middle,record,terminal:{angle:end.angle,logicalRect:end.logicalRect}})
     }
@@ -307,10 +307,10 @@ try {
     assert.equal(await page.evaluate(()=>window.__cardState3d.read().records.length),beforeRapid+2)
     rows.push({name:'true-rest-ready-two-facts-single-owner',pair,terminalAngle:rapidEnd.angle})
     await transition('attack-1000',true,true,1000)
-    const weak=rows.at(-1).record.frames.find(frame=>frame.offset===.38)
+    const weak=rows.at(-1).record.frames.find(frame=>frame.offset===.42)
     await transition('ready-before-heavy-attack',false)
     await transition('attack-10000',true,true,10000)
-    const strong=rows.at(-1).record.frames.find(frame=>frame.offset===.38)
+    const strong=rows.at(-1).record.frames.find(frame=>frame.offset===.42)
     const displacement=frame=>frame.transform.match(/translate3d\(([-.\d]+)px,\s*([-.\d]+)px,\s*([-.\d]+)px\)/).slice(1).map(Number)
     const low=displacement(weak),high=displacement(strong)
     assert(Math.hypot(high[0],high[1])>Math.hypot(low[0],low[1])&&high[2]>low[2],

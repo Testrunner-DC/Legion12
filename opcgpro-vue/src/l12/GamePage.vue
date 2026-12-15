@@ -10,6 +10,7 @@ import { battlePlayerConnection } from './game/battlePlayerConnection'
 import { gameOverTitle } from './game/logViewModel'
 import GmPanel from './game/GmPanel.vue'
 import TournamentRefereePanel from './game/TournamentRefereePanel.vue'
+import TutorialTrial from './tutorial/TutorialTrial.vue'
 import TutorialGuidanceOverlay from './tutorial/TutorialGuidanceOverlay.vue'
 import { isMobileViewportExperience } from './mobileViewport'
 import OsirisVictorySequence from './game/OsirisVictorySequence.vue'
@@ -21,7 +22,7 @@ import { connect, createTutorial, send } from './net'
 import { tournamentRoomLoadingState } from './tournamentRoomLoadingState'
 import { platformState } from './platform'
 import { guidedTutorialPersistenceState, loadGuidedTutorialProgress, recordGuidedSceneReview, retryGuidedTutorialProgress } from './tutorial/tutorialProgress'
-import { tutorialHandoffDecision, nextTutorialScene, type TutorialHandoffBinding } from './tutorial/tutorialCourse'
+import { tutorialHandoffDecision, nextTutorialScene, isTutorialTrial, type TutorialHandoffBinding } from './tutorial/tutorialCourse'
 import type { TutorialLessonId } from './types'
 
 const router = useRouter()
@@ -34,6 +35,7 @@ const tutorial = computed(() => {
     && l12State.sessionId === current.sessionId && l12State.connectionGeneration === current.connectionGeneration
     && !l12State.gmEnabled && !l12State.spectating ? current : null
 })
+const standalone = computed(() => isTutorialTrial(tutorial.value?.lessonId))
 const tutorialTransition = ref<{ binding: TutorialHandoffBinding; target: TutorialLessonId | null; phase: 'leaving' | 'creating' } | null>(null)
 const tutorialPresentationBusy = ref(false)
 const tutorialProgressUnsaved = ref(false)
@@ -72,6 +74,7 @@ const tutorialFinaleExitBlocked = computed(() => Boolean(tutorial.value?.lessonI
     || tutorialTransition.value || acceptedTutorialHandoffIdentity.value !== tutorialCompletionIdentity(tutorial.value))))
 function continueTutorialMainline() {
   const current = tutorial.value
+  if (isTutorialTrial(current?.lessonId)) return
   if (current?.status !== 'completed' || current.stepId !== 'completed' || tutorialTransition.value
     || l12State.pendingAction || l12State.status !== 'online' || tutorialPresentationBusy.value) return
   const identity = tutorialCompletionIdentity(current)
@@ -392,7 +395,11 @@ async function retryGameLoad() {
     <GameBoard :key="game.matchId" :game="game" :read-only="l12State.spectating" :spectator-live-view="l12State.spectating" :referee-live-view="l12State.spectating && l12State.observerView === 'referee'" :gm-placement="gmPlacement" :gm-panel-open="gmPanelOpen"
       @gm-placement-resolved="gmPlacement = null" @settings="openBattleSettings"
       @presentation-change="battlePresentationListener" />
-    <TutorialGuidanceOverlay v-if="tutorial" :tutorial="tutorial" :game="game"
+    <TutorialTrial v-if="tutorial && standalone && game.phase !== 'GameOver'" :key="game.matchId"
+      :tutorial="tutorial" :game="game"
+      :busy="Boolean(tutorialTransition || l12State.pendingAction || tutorialPresentationBusy || l12State.status !== 'online')"
+      @play="beginTutorialHandoff" @exit="exitTutorialMainline" />
+    <TutorialGuidanceOverlay v-if="tutorial && !standalone" :tutorial="tutorial" :game="game"
       :busy="Boolean(tutorialTransition || l12State.pendingAction)" :presentation-busy="tutorialPresentationBusy"
       :unsaved-progress="tutorialProgressUnsaved" @retry-progress-save="retryTutorialProgressSave"
       :progress-retry-required="tutorialProgressRetryRequired"
@@ -432,7 +439,9 @@ async function retryGameLoad() {
         data-ui-contract="manual-game-over-exit" role="dialog" aria-modal="true" aria-label="对局结果">
         <button class="game-over-minimize" type="button" aria-label="最小化对局结果" @click="gameOverMinimized = true">—</button>
         <p>{{ gameOverTitle(game, l12State.spectating, Boolean(agreedDraw)) }}</p>
-        <strong>{{ playerFacingWinnerReason }}</strong>
+        <strong v-if="tutorial?.lessonId === 'breach' && game.winner === game.you">两张食铁兽各进攻了一次。迦具土的血量归零了。</strong>
+        <strong v-else-if="tutorial?.lessonId === 'last-stand' && game.players[game.you]?.master.hp === 0">最后 1 点血耗尽了。反击要等到进攻后，救不了这一击。</strong>
+        <strong v-else>{{ playerFacingWinnerReason }}</strong>
         <section v-if="l12State.rankedSettlement" class="ranked-result">
           <b>{{ l12State.rankedSettlement.faction }} · {{ ['held', 'voided'].includes(l12State.rankedSettlement.rewardStatus || '') ? l12State.rankedSettlement.tierBefore : l12State.rankedSettlement.tierAfter }}</b>
           <strong v-if="l12State.rankedSettlement.rewardStatus === 'held'">本局排位收益待审核，尚未计入七曜值与战绩。请查看处置通知，可提交申诉。</strong>
@@ -441,6 +450,10 @@ async function retryGameLoad() {
           <strong v-else>七曜值 {{ l12State.rankedSettlement.before.toLocaleString() }} → {{ l12State.rankedSettlement.after.toLocaleString() }} <i>{{ l12State.rankedSettlement.delta >= 0 ? '+' : '' }}{{ l12State.rankedSettlement.delta.toLocaleString() }}</i></strong>
           <details v-if="l12State.rankedSettlement.components.length && !['held', 'voided'].includes(l12State.rankedSettlement.rewardStatus || '')"><summary>查看结算明细</summary><span v-for="item in l12State.rankedSettlement.components" :key="item.kind">{{ item.label }} {{ item.value >= 0 ? '+' : '' }}{{ item.value.toLocaleString() }}</span></details>
         </section>
+        <button v-if="tutorial?.lessonId === 'breach' && game.winner === game.you"
+          :disabled="Boolean(tutorialTransition || l12State.pendingAction)" @click="beginTutorialHandoff('ambush')">再战 · 宫门夜袭</button>
+        <button v-if="standalone" :disabled="Boolean(tutorialTransition || l12State.pendingAction)"
+          @click="restartTutorialScene">重试这一幕</button>
         <button :disabled="tutorialFinaleExitBlocked" @click="returnToLobby">{{ tutorial?.lessonId === 'finale' && tutorial.status === 'completed' ? '完成教学' : tutorial ? '返回教学' : l12State.room?.sandbox ? '返回测试沙盒' : '返回大厅' }}</button>
       </div>
     </Transition>

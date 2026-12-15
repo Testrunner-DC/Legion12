@@ -41,6 +41,17 @@ check('six internal scenes remain three chapters and advance only once in order'
   for (let i = 0; i < c.tutorialSceneSequence.length; i++) assert.equal(c.nextTutorialScene(c.tutorialSceneSequence[i]), c.tutorialSceneSequence[i + 1] ?? null)
   assert.equal(c.nextTutorialScene('future'), null)
 })
+check('trial results never alter saved mainline progress, including completed courses', () => {
+  const store = storage()
+  earlier(store)
+  for (const id of ['preparation','finale']) assert.equal(review(id,store),true)
+  const saved = p.loadGuidedTutorialProgress(owner.accountId, store)
+  assert.equal(saved.finaleReviewed,true)
+  for (const trial of ['breach','ambush','last-stand']) {
+    assert.equal(review(trial,store),false)
+    assert.deepEqual(p.loadGuidedTutorialProgress(owner.accountId,store),saved)
+  }
+})
 check('preparation is not final completion and finale cannot skip it', () => {
   const store = storage(); earlier(store)
   assert.equal(review('finale', store), false)

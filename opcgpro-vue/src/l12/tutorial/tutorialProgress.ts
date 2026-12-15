@@ -19,7 +19,7 @@ export interface TutorialCompletionBinding {
 }
 
 function isLessonId(value: unknown): value is TutorialLessonId {
-  return tutorialLessonIds.includes(value as TutorialLessonId)
+  return tutorialLessonIds.some(id => id === value)
 }
 
 export function tutorialProgressStorageKey(accountId: string) {

@@ -16,16 +16,16 @@ export function finaleAttacker(game: GameState): Card | null {
 export function preparationDialogue(game: GameState): TutorialDialoguePage[] {
   const prompt = game.prompts?.find(item => item.playerIndex === game.you)
   if (game.phase === 'Mulligan') return [page('preparation-hand', '调整起始手牌',
-    '这套预组有40张主卡和8张士气。现在抽到了6张手牌；可以选牌换掉，本次先保留全部，进入对局。')]
+    '这套预组有40张主卡和8张士气。调度时可以换牌，这次保留全部手牌。')]
   switch (prompt?.kind) {
     case 'initiative': return [page('preparation-initiative', '决定先后手',
-      '骰点决定谁来选择先后手。先攻首回合不抽牌、只追加1张士气；这次选择先攻。')]
+      '你赢了骰点。先攻首回合不抽牌，只追加1张士气。')]
     case 'disaster-ban': return [page('preparation-ban', '禁用一张天灾',
-      '禁用的天灾不会进入本局。点击卡图查看效果，再从本次可选卡中禁用1张。')]
+      '不想遇到哪张天灾？禁用后，本局不会出现它。')]
     case 'disaster-reveal': return [page('preparation-reveal', '看清本局公开的天灾',
-      '这些是随机公开的天灾。查看卡图与效果后确认，再继续选用；确认本身不会发动天灾效果。')]
+      '先看公开的天灾。确认后再选，不会立刻发动。')]
     case 'disaster-pick': return [page('preparation-pick', '选用一张天灾',
-      '从剩下的候选中选用1张，加入本局天灾。先看效果与当前主宰，再作选择。')]
+      '选1张加入本局。哪张更适合嫦娥？')]
     default: return []
   }
 }
@@ -41,10 +41,10 @@ export function preparationAction(game: GameState, selected: boolean): TutorialD
     prompt.kind === 'disaster-reveal' ? '看过公开天灾后，点击确认。' : '核对高亮的选择，再点击确认。', {
       selector: `${prefix} ${tutorialActionSelector('confirm-prompt')}`, label: '确认选择', unavailable: '请恢复当前选择面板。',
     })
-  return page('preparation-choose-action', prompt.kind === 'initiative' ? '选择先攻' : '选择一张天灾',
-    prompt.kind === 'initiative' ? '点击“先攻”，再确认。' : '选择一张候选天灾，再确认本次禁用或选用。', {
-      selector: `${prefix} [data-tutorial-choice${prompt.kind === 'initiative' ? '="first"' : ''}]`,
-      label: prompt.kind === 'initiative' ? '先攻' : '可选天灾', unavailable: '请恢复当前选择面板。', multiple: prompt.kind !== 'initiative',
+  return page('preparation-choose-action', prompt.kind === 'initiative' ? '先攻或后攻 · 点选立即提交' : '选择一张天灾',
+    prompt.kind === 'initiative' ? '先攻可先行动，后攻首回合可以抽牌。' : '选择一张候选天灾，再确认本次禁用或选用。', {
+      selector: `${prefix} [data-tutorial-choice]`,
+      label: prompt.kind === 'initiative' ? '先攻或后攻' : '可选天灾', unavailable: '请恢复当前选择面板。', multiple: true,
     })
 }
 
