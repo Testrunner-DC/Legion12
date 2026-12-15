@@ -91,13 +91,41 @@ public sealed partial class L12PlatformStore
     private static void SynchronizeAccountSessionRows(SqliteConnection connection,
         SqliteTransaction transaction, IReadOnlyList<SessionRow> sessions)
     {
-        var pending = new Dictionary<string, SessionRow>(StringComparer.Ordinal);
+        // Compare the durable generation once, including stale rows. Never infer
+        // a deletion from a login's account id: expiry can span other accounts.
+        var pending = new Dictionary<string, SessionRow>(sessions.Count, StringComparer.Ordinal);
         foreach (var session in sessions) pending[session.Id] = session;
-        var present = ReadAccountSessionRows(connection, transaction)
-            .ToDictionary(row => row.Id, StringComparer.Ordinal);
+        List<string>? obsolete = null;
+        using (var scan = connection.CreateCommand())
+        {
+            scan.Transaction = transaction;
+            scan.CommandText = $"SELECT {AccountSessionColumns} FROM account_sessions;";
+            using var reader = scan.ExecuteReader();
+            var seen = new HashSet<string>(pending.Count, StringComparer.Ordinal);
+            while (reader.Read())
+            {
+                var id = reader.GetString(0);
+                if (!seen.Add(id)) throw new InvalidDataException("会话 ID 重复");
+                pending.TryGetValue(id, out var current);
+                // Validate every stored value before making any change, even
+                // when a different field already proves the row must be updated.
+                var token = reader.GetString(1);
+                var account = reader.GetString(2);
+                var created = MatchesSessionStamp(reader.GetString(3), current?.CreatedAt);
+                var expires = MatchesSessionStamp(reader.GetString(4), current?.ExpiresAt);
+                var revoked = reader.IsDBNull(5) ? current?.RevokedAt is null
+                    : MatchesSessionStamp(reader.GetString(5), current?.RevokedAt);
+                var strength = reader.GetString(6);
+                var version = reader.GetInt32(7);
+                if (current is null) (obsolete ??= []).Add(id);
+                else if (token == current.TokenHash && account == current.AccountId
+                    && created && expires && revoked && strength == current.AuthStrength
+                    && version == current.PermissionVersion)
+                    pending.Remove(id);
+            }
+        }
         foreach (var session in pending.Values)
         {
-            if (present.TryGetValue(session.Id, out var previous) && AccountSessionEquals(previous, session)) continue;
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = $"""
@@ -125,10 +153,11 @@ public sealed partial class L12PlatformStore
                 throw new InvalidDataException("会话行写入丢行");
         }
 
+        if (obsolete is null) return;
         using var prune = connection.CreateCommand();
         prune.Transaction = transaction;
-        prune.CommandText = "DELETE FROM account_sessions WHERE id NOT IN (SELECT value FROM json_each($ids));";
-        prune.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(pending.Keys));
+        prune.CommandText = "DELETE FROM account_sessions WHERE id IN (SELECT value FROM json_each($ids));";
+        prune.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(obsolete));
         prune.ExecuteNonQuery();
     }
 
@@ -157,15 +186,15 @@ public sealed partial class L12PlatformStore
         return rows;
     }
 
-    private static bool AccountSessionEquals(SessionRow left, SessionRow right)
-        => string.Equals(left.Id, right.Id, StringComparison.Ordinal)
-           && string.Equals(left.TokenHash, right.TokenHash, StringComparison.Ordinal)
-           && string.Equals(left.AccountId, right.AccountId, StringComparison.Ordinal)
-           && left.CreatedAt.UtcTicks == right.CreatedAt.UtcTicks
-           && left.ExpiresAt.UtcTicks == right.ExpiresAt.UtcTicks
-           && left.RevokedAt?.UtcTicks == right.RevokedAt?.UtcTicks
-           && string.Equals(left.AuthStrength, right.AuthStrength, StringComparison.Ordinal)
-           && left.PermissionVersion == right.PermissionVersion;
+    private static bool MatchesSessionStamp(string stored, DateTimeOffset? expected)
+    {
+        // Reuse the canonical UTC representation when possible. Older offsets
+        // still compare by instant and invalid persisted timestamps still fail.
+        Span<char> stamp = stackalloc char[33];
+        if (expected is { } value && value.ToUniversalTime().TryFormat(stamp, out int length, "O",
+            CultureInfo.InvariantCulture) && stored.AsSpan().SequenceEqual(stamp[..length])) return true;
+        return ParseAccountSessionStamp(stored).UtcTicks == expected?.UtcTicks;
+    }
 
     private static string FormatAccountSessionStamp(DateTimeOffset value)
         => value.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
