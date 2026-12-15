@@ -14,7 +14,7 @@ import TournamentDisasterSummary from './TournamentDisasterSummary.vue'
 import RulesCardSummary from './RulesCardSummary.vue'
 import TournamentParticipantCounts from './TournamentParticipantCounts.vue'
 import TournamentPlanSummary from './TournamentPlanSummary.vue'
-import { updatePlanHistory, type PlanHistory } from '@/l12/tournamentPlan'
+import { planTime, updatePlanHistory, type PlanHistory } from '@/l12/tournamentPlan'
 import TournamentAnnouncement from './TournamentAnnouncement.vue'
 import { defaultSupplementMinutes, validSupplementMinutes, supplementDelay, tournamentEntry } from '@/l12/tournamentSupplement'
 import { createVisibleResourceRead } from '../visibleResourceRead'
@@ -160,11 +160,13 @@ onBeforeUnmount(() => { visibleTournamentRead.dispose(); window.clearTimeout(reg
     <template v-else>
       <header class="page-head"><div><small>{{ tournament.code }} · {{ tournamentStatusText(tournament.status) }}</small><h1>{{ tournament.name }}</h1><p>{{ tournament.description || '暂无赛事简介' }}</p></div><div class="header-actions"><button @click="copyLink">复制链接</button><button class="primary" @click="login">{{ entry?.available ? '登录查看补录资格' : entry?.canRegister ? '登录并报名' : '登录查看我的赛事' }}</button></div></header>
       <section v-if="tournament.status === 'registration' && entry" class="panel registration-callout" aria-label="赛事报名">
-        <div><small>REGISTRATION</small><h2>{{ entry.title }}</h2>
+        <div><h2>{{ entry.title }}</h2>
           <p v-if="entry.canRegister">登录后可直接报名，赛前签到时选择并锁定本人牌库。</p>
           <p v-else>{{ entry.message }}{{ entry.available ? '登录后可查看资格，补录成功时锁定本人牌库。' : '' }}</p>
         </div>
-        <button v-if="entry.available || entry.canRegister" class="primary" @click="login">{{ entry.available ? '登录后申请补录' : '登录后报名' }}</button>
+        <strong v-if="entry.canRegister && tournament.registrationClosesAt" class="entry-deadline">
+          报名截止 {{ planTime(tournament.registrationClosesAt) }}
+        </strong>
       </section>
       <TournamentSchedulePanel v-if="canEditSchedule && organizerView" class="panel" :tournament="organizerView"
         :data-schedule-blocked="scheduleBlocked || 'ready'" :draft="scheduleDraft" v-model:reason="scheduleReason"
@@ -207,3 +209,4 @@ onBeforeUnmount(() => { visibleTournamentRead.dispose(); window.clearTimeout(reg
 @media(max-width:700px){.public-detail{padding:18px 10px calc(42px + env(safe-area-inset-bottom));gap:12px}.public-detail button{min-height:44px}.page-head{flex-direction:column}.header-actions{display:grid;width:100%;grid-template-columns:1fr 1fr}.registration-callout{align-items:stretch;flex-direction:column}.tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.tabs>button:last-child{grid-column:1/-1}.panel{padding:14px}.facts,.participants{grid-template-columns:1fr 1fr}.round>header{flex-direction:column;gap:0}.match{grid-template-columns:1fr}.standings .thead{display:none}.standings article{grid-template-columns:1fr 1fr;gap:12px}.standings article>*::before{content:attr(data-label);display:block;margin-bottom:4px;font-size:11px;color:var(--l12-ui-text-muted)}.rules p{grid-template-columns:1fr;gap:4px}}
 @media(max-width:390px){.facts,.participants{grid-template-columns:1fr}.header-actions{grid-template-columns:1fr}}
 </style>
+<style scoped src="./tournamentRead.css"></style>

@@ -1,0 +1,126 @@
+/* Shared by public and signed-in tournament details. */
+.detail-page {
+  grid-template-columns: minmax(0,1fr);
+  gap: 12px;
+  padding-top: 16px;
+}
+.detail-page .back {
+  background: transparent;
+  border: 0;
+  color: var(--l12-ui-info);
+  padding: 0;
+  min-height: 44px;
+  font-size: 14px;
+}
+.detail-page :is(.page-head,.detail-page-head) {
+  align-items: center;
+  padding: 0;
+  gap: 12px;
+  border: 0;
+}
+.detail-page :is(.page-head,.detail-page-head) > div:first-child { min-width: 0 }
+.detail-page :is(.page-head,.detail-page-head) h1 {
+  margin: 6px 0;
+  font-size: clamp(24px,2.35vw,32px);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.detail-page :is(.page-head,.detail-page-head) p {
+  font-size: 14px;
+  line-height: 1.6;
+  color: #b4c4c8;
+  overflow-wrap: anywhere;
+}
+.detail-page .eyebrow i {
+  background: none;
+  padding: 0 0 0 9px;
+  border: 0;
+  border-left: 1px solid var(--l12-ui-line-strong);
+  border-radius: 0;
+  color: #c4d5d9;
+  font-size: 12px;
+}
+.detail-page .header-actions { align-items: center }
+.detail-page .header-actions button { min-height: 44px; font-size: 14px }
+.detail-page .header-actions button:not(.primary) { background: transparent; border: none; color: #96dadd }
+.detail-page .next,.detail-page .registration-callout,.detail-page .personal {
+  border: none;
+  border-left: 2px solid #e1bd73;
+  background: linear-gradient(100deg,#352e1ed9,#192226ed 70%);
+  box-shadow: none;
+  border-radius: 0;
+  padding: 14px 18px;
+  align-items: center;
+  gap: 8px 16px;
+}
+.detail-page .next .next-label {
+  grid-row: auto;
+  font: inherit;
+  letter-spacing: normal;
+  font-size: 15px;
+  font-weight: 800;
+  color: #efd28b;
+}
+.detail-page .next .arrival { min-width: 0; gap: 8px 16px }
+.detail-page .arrival > button { margin-left: auto }
+.detail-page :is(.registration-callout,.personal) h2 { margin: 0 0 5px; font-size: 17px; color: #f3d797 }
+.detail-page :is(.registration-callout,.personal) p { margin: 0; line-height: 1.6; font-size: 14px; color: #d2dcdc }
+.detail-page .personal-actions button.danger { background: transparent; color: #f3a8a9; border: 0 }
+.detail-page .personal-actions button:not(.primary,.danger) { color: #a2e4df; border-color: #42716e }
+.detail-page .entry-deadline { color: #ffda87; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums }
+.detail-page .round-progress { background: #0e1c23b3; box-shadow: none; border: 0; padding: 10px 14px }
+.detail-page .tabs {
+  min-width: 0;
+  padding: 0;
+  margin-inline: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--l12-ui-line);
+  gap: 0;
+}
+.detail-page .tabs button {
+  min-height: 44px;
+  padding-inline: 10px;
+  font-size: 14px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: #afc2ca;
+}
+.detail-page .tabs button.active {
+  box-shadow: inset 0 -2px #59d6d5;
+  color: #f4f7f4;
+  background: linear-gradient(transparent,#5febe819);
+}
+.detail-page :is(.facts,.overview) {
+  box-shadow: none;
+  border: none;
+  background: transparent;
+  padding: 0;
+  gap: 12px;
+}
+.detail-page :is(.facts,.overview) > p { margin:0; border:0; padding: 8px; background:#1121299e }
+.detail-page .plan-summary { padding: 14px; box-sizing: border-box; background:#0e1d26c9 }
+@media(max-width:700px) {
+  .detail-page { padding: 6px 12px 42px; gap: 10px }
+  .detail-page :is(.page-head,.detail-page-head) { align-items: stretch; gap: 4px }
+  .detail-page .header-actions { display: flex; flex-wrap: wrap; gap: 12px }
+  .detail-page .header-actions button:not(.primary) { padding: 0 6px 0 0 }
+  .public-detail .header-actions { justify-content: space-between }
+  .detail-page .next,.detail-page .personal,.detail-page .registration-callout { padding: 12px; gap: 8px; grid-template-columns: minmax(0,1fr) }
+  .detail-page .next .arrival { display: grid; grid-template-columns: 1fr auto; gap: 6px 8px }
+  .detail-page .next .arrival > span,.detail-page .next .arrival > b { grid-column: 1 }
+  .detail-page .next .arrival > button { grid-column: 2; grid-row: 1 / span 3; min-width: 72px }
+  .detail-page .personal-actions { display: flex; align-items: center; justify-content: flex-start }
+  .detail-page .personal-actions button { flex: 1 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere }
+  .detail-page .personal-actions .danger { flex: none; margin-left:auto }
+  .detail-page .tabs button { min-width: 0; flex: 1 0 auto; padding-inline: 10px }
+  .public-detail .tabs { grid-template-columns: 1fr 1fr 1fr 1.3fr 1fr }
+  .public-detail .tabs > button { padding: 0 3px }
+  .public-detail .tabs > button:last-child { grid-column: auto }
+}
+@media(max-width: 374px) {
+  .detail-page .next .arrival { display: flex; align-items: start; flex-direction: column }
+  .detail-page .next .arrival > button { margin: 0; width: 100% }
+}

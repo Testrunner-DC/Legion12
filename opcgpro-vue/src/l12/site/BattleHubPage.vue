@@ -840,13 +840,27 @@ async function copyRoomCode() {
         </section>
       </div>
     </Teleport>
-    <p v-if="l12State.notice" class="battle-notice">{{ l12State.notice }}</p>
+    <p v-if="l12State.notice && tab !== 'tutorial'" class="battle-notice">{{ l12State.notice }}</p>
   </div>
 </template>
 
 <style scoped>
 .battle-hub.matchmaking-only{padding:14px}.matchmaking-only .current-deck{margin:0 0 12px}.matchmaking-only .mode-panel{margin:0;padding:16px}
-.battle-hub>.tutorial-page.embedded{box-sizing:border-box;padding:22px;border:1px solid rgba(235,230,216,.17);background:#101821;box-shadow:0 18px 50px rgba(0,0,0,.18)}
+@media(min-width: 650px) and (max-height: 480px) {
+  .battle-hub:has(>.tutorial-page):not(:has(>.ranked-ticker)) { padding-top: 6px }
+  .battle-hub:has(>.tutorial-page) .page-head { margin-bottom: 4px }
+  .battle-hub:has(>.tutorial-page) .page-head small { display: none }
+  .battle-hub:has(>.tutorial-page) .page-head h1 { margin: 0; font-size: 20px }
+  .battle-hub:has(>.tutorial-page) .mode-tabs { margin-block: 4px 7px }
+  .battle-hub:has(>.tutorial-page) .mode-tabs button { min-height: 48px; padding-block: 4px!important }
+}
+@media(max-width: 700px) and (max-height: 620px) {
+  .battle-hub:has(>.tutorial-page) .page-head small { display:none }
+  .battle-hub:has(>.tutorial-page) .page-head { margin-bottom: 6px }
+  .battle-hub:has(>.tutorial-page) .mode-tabs { margin-block: 6px 8px }
+  .battle-hub:has(>.tutorial-page) .mode-tabs button { min-height: 48px }
+}
+.battle-hub>.tutorial-page.embedded{box-sizing:border-box;padding:0;background:linear-gradient(115deg,#14242cee,#0b151ceb 70%)}
 .faction-reset-warning{display:block;padding:14px;border:1px solid #d56d63;background:#30191b;color:#ffb6a9;font-weight:800;line-height:1.7}.ranked-rules-modal>footer{flex-wrap:wrap;gap:12px}
 
 .public-match-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}.public-match-head h2{margin:4px 0}.ranked-rules-button{min-height:44px;padding:6px 2px;border:0;border-bottom:1px solid #e1c759;background:transparent;color:#f0d46d;font-weight:900}
