@@ -789,9 +789,8 @@ public sealed partial class L12PlatformStore
         _rankedBroadcastReadAnchor = null;
         _rankedBroadcastReadCoreChecksum = null;
         AssertRankedBroadcastObjectSchema(connection, transaction);
-        var stored = ReadSnapshot(connection, transaction)
-            ?? throw new InvalidDataException("排位广播事务缺少平台快照");
-        var latest = DeserializeDataAndValidate(ValidateSnapshot(stored));
+        using var stored = PrepareVerifiedSnapshotInput(connection, transaction);
+        var latest = stored.DeserializeAndValidate();
         HydrateAudioRows(connection, transaction, latest);
         if (latest.Version != ReadStorageRevision(connection, transaction))
             throw new InvalidDataException("排位广播事务平台版本不一致");

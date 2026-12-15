@@ -73,7 +73,7 @@ public sealed class SeasonRefreshIncidentRegressionTests(ITestOutputHelper outpu
         IDisposable? input = null;
         var newError = Record.Exception(() =>
         {
-            input = (IDisposable)CallPrivate("PrepareSeasonSnapshotInput", connection, transaction)!;
+            input = (IDisposable)CallPrivate("PrepareVerifiedSnapshotInput", connection, transaction)!;
             inputBytes = (byte[]?)input.GetType().GetField("_utf8", PrivateInstance)!.GetValue(input);
             Assert.Equal(encoding == "UTF-8" && scenario != "blob-body", inputBytes is not null);
             newData = CallInput(input);
@@ -145,6 +145,42 @@ public sealed class SeasonRefreshIncidentRegressionTests(ITestOutputHelper outpu
         Assert.Equal(Facts(fixture.Path, reader), Facts(fixture.Path, new L12PlatformStore(fixture.Path)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BroadcastAndConflictRefreshRejectChangedPhysicalBytesBeforeHydration(bool conflict)
+    {
+        using var fixture = new Fixture();
+        using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = fixture.Store.TransactionalStoragePath, Pooling = false,
+        }.ToString());
+        connection.Open();
+        using (var change = connection.CreateCommand())
+        {
+            // Valid JSON and identical business contents, but not the committed bytes.
+            change.CommandText = "UPDATE platform_state SET snapshot_json = snapshot_json || ' ' WHERE singleton_id=1";
+            Assert.Equal(1, change.ExecuteNonQuery());
+        }
+        if (conflict)
+        {
+            var refresh = typeof(L12PlatformStore).GetMethod("RefreshTransactionalStateAfterConflict", PrivateInstance)!;
+            var failure = Assert.Throws<TargetInvocationException>(() => refresh.Invoke(fixture.Store, null));
+            var cause = Assert.IsType<L12PlatformStorageRefreshException>(failure.InnerException);
+            Assert.IsType<InvalidDataException>(cause.InnerException);
+            Assert.Throws<L12PlatformStorageUnavailableException>(() => fixture.Store.IsSessionActive(fixture.Owner.SessionId));
+        }
+        else
+        {
+            using var transaction = connection.BeginTransaction(deferred: true);
+            var read = typeof(L12PlatformStore).GetMethod("ReadRankedBroadcastCommittedProjection", PrivateInstance)!;
+            var failure = Assert.Throws<TargetInvocationException>(() =>
+                read.Invoke(fixture.Store, new object[] { connection, transaction }));
+            Assert.IsType<InvalidDataException>(failure.InnerException);
+            Assert.Null(typeof(L12PlatformStore).GetField("_rankedBroadcastReadAnchor", PrivateInstance)!.GetValue(fixture.Store));
+        }
+    }
+
     [Fact]
     public void PreparedSeasonSnapshotKeepsCompleteValidationAndReducesUtf8Allocations()
     {
@@ -163,7 +199,7 @@ public sealed class SeasonRefreshIncidentRegressionTests(ITestOutputHelper outpu
         }.ToString());
         connection.Open();
         using var transaction = connection.BeginTransaction(deferred: true);
-        var prepare = typeof(L12PlatformStore).GetMethod("PrepareSeasonSnapshotInput", BindingFlags.Static | BindingFlags.NonPublic);
+        var prepare = typeof(L12PlatformStore).GetMethod("PrepareVerifiedSnapshotInput", BindingFlags.Static | BindingFlags.NonPublic);
         var completeOptions = (JsonSerializerOptions)typeof(L12PlatformStore)
             .GetField("PlatformMigrationJsonOptions", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
         object Legacy()

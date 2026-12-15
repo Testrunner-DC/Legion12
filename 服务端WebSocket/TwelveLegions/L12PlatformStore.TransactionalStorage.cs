@@ -530,14 +530,11 @@ public sealed partial class L12PlatformStore
             StorageFailureInjector?.Invoke("before-conflict-refresh");
             using var connection = OpenDatabase(_databasePath, readOnly: true);
             using var transaction = connection.BeginTransaction(deferred: true);
-            var stored = ReadSnapshot(connection, transaction)
-                ?? throw new InvalidDataException("冲突刷新缺少平台快照");
-            if (!FixedEquals(stored.Checksum, Sha256(stored.Json)))
-                throw new InvalidDataException("冲突刷新快照校验和不匹配");
+            using var stored = PrepareVerifiedSnapshotInput(connection, transaction);
             DataFile latest;
             using (L12PlatformOperationMetrics.Measure(L12PlatformOperationPhase.Hydration))
             {
-                latest = DeserializeDataAndValidate(stored.Json);
+                latest = stored.DeserializeAndValidate();
                 HydrateAudioRows(connection, transaction, latest);
                 if (latest.Version != ReadStorageRevision(connection, transaction))
                     throw new InvalidDataException("冲突刷新平台版本不一致");
@@ -630,7 +627,7 @@ public sealed partial class L12PlatformStore
                     operationSucceeded = true;
                     return noOp.Result;
                 }
-                using var stored = PrepareSeasonSnapshotInput(connection, transaction);
+                using var stored = PrepareVerifiedSnapshotInput(connection, transaction);
                 DataFile latest;
                 using (L12PlatformOperationMetrics.Measure(L12PlatformOperationPhase.Hydration))
                 {
@@ -1326,9 +1323,9 @@ public sealed partial class L12PlatformStore
         return reader.Read() ? (reader.GetString(0), reader.GetString(1)) : null;
     }
 
-    // Scoped encoding input only: never an authority/cache, and only used by
-    // the season transaction's full refresh. Read/SHA stay outside Hydration.
-    private sealed class SeasonSnapshotInput(string checksum, byte[]? utf8 = null, string? json = null) : IDisposable
+    // Full refreshes share a transaction-local, single-use input. Verify every
+    // byte before hydration and release it before loading any independent rows.
+    private sealed class VerifiedSnapshotInput(string checksum, byte[]? utf8 = null, string? json = null) : IDisposable
     {
         private byte[]? _utf8 = utf8;
         private string? _json = json;
@@ -1361,7 +1358,7 @@ public sealed partial class L12PlatformStore
         }
     }
 
-    private static SeasonSnapshotInput PrepareSeasonSnapshotInput(SqliteConnection connection,
+    private static VerifiedSnapshotInput PrepareVerifiedSnapshotInput(SqliteConnection connection,
         SqliteTransaction transaction)
     {
         using var header = connection.CreateCommand();
@@ -1391,7 +1388,7 @@ public sealed partial class L12PlatformStore
                     }
                     if (!FixedEquals(checksum, Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant()))
                         throw new InvalidDataException("SQLite 平台快照校验和不匹配");
-                    return new SeasonSnapshotInput(checksum, utf8: bytes);
+                    return new VerifiedSnapshotInput(checksum, utf8: bytes);
                 }
                 catch
                 {
@@ -1406,7 +1403,7 @@ public sealed partial class L12PlatformStore
             ?? throw new InvalidDataException("事务存储缺少平台快照");
         if (!FixedEquals(stored.Checksum, Sha256(stored.Json)))
             throw new InvalidDataException("SQLite 平台快照校验和不匹配");
-        return new SeasonSnapshotInput(stored.Checksum, json: stored.Json);
+        return new VerifiedSnapshotInput(stored.Checksum, json: stored.Json);
     }
 
     private static long ReadLatestSeasonFinalizationRevision(SqliteConnection connection,
