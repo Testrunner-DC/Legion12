@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-perf-twenty",
+  "date": "2026-12-16",
+  "audience": "internal",
+  "reason": "大快照重开时复用校验过程建立首次增量写入条件。存储格式、完整校验、账号限流、同步回执及玩家界面不变。分表副本和并发夹具仅用于本地演练。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.DeckStorage.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.PartitionedSnapshot.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.StreamedCoreSnapshot.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.TransactionalStorage.cs"
+  ]
+}
