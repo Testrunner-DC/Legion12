@@ -602,6 +602,23 @@
 .mobile-landscape-board :deep(.battlefield-half .special-lane.visible),
 .mobile-landscape-board :deep(.battlefield-half .special-lane.visible .trial-zone) { display: none !important; }
 
+/* On short cards two keyword rows share the space between status and power.
+   Remove vertical trim before reducing the space for printed numbers. */
+@container (max-width:40px) {
+  .mobile-landscape-board .felt-board :deep(.formation-slot .card-tile .card-keyword-stack:has(.card-keyword-row + .card-keyword-row)) {
+    gap:0 !important; bottom:clamp(11px,calc(100cqw - 19px),15px) !important;
+  }
+  .mobile-landscape-board .felt-board :deep(.formation-slot .card-keyword-stack:has(.card-keyword-row + .card-keyword-row) .card-keyword) {
+    line-height:1; border-block:0;
+  }
+}
+@container (max-width:34px) {
+  .mobile-landscape-board .felt-board :deep(.formation-slot .card-tile :is(.card-power,.card-cost,.card-disaster)) {
+    padding-block:0 !important; line-height:1 !important;
+  }
+  .mobile-landscape-board .felt-board :deep(.formation-slot .card-tile .card-status-icons) { top:11px !important; }
+}
+
 /* The hand lane owns its full height.  No fan, tilt or lift may intrude into the field. */
 .mobile-landscape-board .board-center { grid-template-rows: 0 0 minmax(0, 1fr) 0 74px !important; }
 /* z-index lives in the single later declaration below (0 !important); the former
@@ -622,11 +639,16 @@
 .mobile-landscape-board .felt-board :deep(.formation-slot .card-disaster) { padding: var(--l12-card-stat-pad-y, 0) var(--l12-card-stat-pad-x, 1px) !important; border-width: 1px !important; font-size: var(--l12-card-stat-font, 7px) !important; line-height: var(--l12-card-stat-line, 8px) !important; }
 .mobile-landscape-board .felt-board :deep(.formation-slot .card-cost) { left: var(--l12-card-edge, 1px) !important; top: var(--l12-card-edge, 1px) !important; }
 .mobile-landscape-board .felt-board :deep(.formation-slot .card-disaster) { right: var(--l12-card-edge, 1px) !important; top: var(--l12-card-edge, 1px) !important; }
-.mobile-landscape-board .felt-board :deep(.formation-slot .card-power) { bottom: var(--l12-card-edge, 1px) !important; }
+.mobile-landscape-board .felt-board :deep(.formation-slot .card-power) {
+  bottom:var(--l12-card-edge,1px) !important;
+  font-size:clamp(8px,calc(var(--l12-mobile-card-w) - 26px),9px) !important;
+  line-height:max(10px,var(--l12-card-stat-line,10px)) !important;
+  white-space:nowrap;
+}
 .mobile-landscape-board .felt-board :deep(.formation-slot .card-status-icons) { left:var(--l12-card-status-edge,1px) !important; top:var(--l12-card-status-top,12px) !important; gap:var(--l12-card-status-gap,1px) !important; }
 .mobile-landscape-board .felt-board :deep(.formation-slot .card-status-icon) { width:var(--l12-card-status-size,8px) !important; min-width:var(--l12-card-status-size,8px) !important; height:var(--l12-card-status-size,8px) !important; flex-basis:var(--l12-card-status-size,8px) !important; font-size:var(--l12-card-status-font,6px) !important; }
 .mobile-landscape-board .felt-board :deep(.formation-slot .card-keyword-stack),
-.mobile-landscape-board .felt-board :deep(.formation-slot .card-tile.has-status-effects .card-keyword-stack) { right:var(--l12-card-status-edge,1px) !important; bottom:var(--l12-card-keyword-bottom,12px) !important; left:auto !important; width:auto !important; max-width:calc(100% - var(--l12-card-status-edge,1px) - var(--l12-card-status-edge,1px)) !important; gap:var(--l12-card-keyword-gap,1px) !important; transform:none !important; }
+.mobile-landscape-board .felt-board :deep(.formation-slot .card-tile.has-status-effects .card-keyword-stack) { right:var(--l12-card-status-edge,1px) !important; bottom:max(15px,var(--l12-card-keyword-bottom,12px)) !important; left:auto !important; width:auto !important; max-width:calc(100% - var(--l12-card-status-edge,1px) - var(--l12-card-status-edge,1px)) !important; gap:var(--l12-card-keyword-gap,1px) !important; transform:none !important; }
 .mobile-landscape-board .felt-board :deep(.formation-slot .card-keyword-row > .card-keyword) { padding:0 var(--l12-card-keyword-pad,1px) !important; font-size:var(--l12-card-keyword-font,6px) !important; }
 
 .mobile-landscape-board :deep(.battlefield-half .commander-zone) { position: relative !important; overflow: visible !important; }
@@ -1044,7 +1066,7 @@
 .mobile-landscape-board :deep(.battlefield-half .resource-morale-label),
 .mobile-landscape-board :deep(.battlefield-half .resource-morale-count) { width:auto !important; min-width:0 !important; max-width:none !important; height:100% !important; min-height:0 !important; padding:0 var(--l12-card-stat-pad-x,1px) !important; overflow:hidden !important; font-size:var(--l12-mobile-resource-font) !important; white-space:nowrap !important; }
 .mobile-landscape-board :deep(.battlefield-half .resource-morale-label img) { width:calc(var(--l12-mobile-resource-summary-h) - 8px) !important; height:calc(var(--l12-mobile-resource-summary-h) - 8px) !important; }
-.mobile-landscape-board :deep(.battlefield-half .resource-faction-action) { min-height:calc(var(--l12-mobile-resource-summary-h) - 2px) !important; padding:1px var(--l12-card-stat-pad-x,1px) !important; font-size:var(--l12-mobile-resource-font) !important; line-height:1.1 !important; }
+.mobile-landscape-board :deep(.battlefield-half .resource-faction-action) { min-height:max(24px,calc(var(--l12-mobile-resource-summary-h) - 2px)) !important; padding:1px var(--l12-card-stat-pad-x,1px) !important; font-size:var(--l12-mobile-resource-font) !important; line-height:1.1 !important; }
 .mobile-landscape-board :deep(.battlefield-half .resource-morale-stack) { grid-template-columns:repeat(4,minmax(11px,1fr)) !important; grid-auto-rows:var(--l12-mobile-morale-orb) !important; gap:2px !important; padding:2px !important; flex:1 1 auto !important; align-content:start !important; overflow:auto !important; overscroll-behavior:contain; touch-action:pan-y; }
 .mobile-landscape-board :deep(.battlefield-half .resource-morale-stack .morale-orb) { width:var(--l12-mobile-morale-orb) !important; min-width:var(--l12-mobile-morale-orb) !important; height:var(--l12-mobile-morale-orb) !important; min-height:var(--l12-mobile-morale-orb) !important; }
 .mobile-landscape-board :deep(.battlefield-half .resource-morale-stack .morale-orb img) { width:calc(var(--l12-mobile-morale-orb) - 4px) !important; height:calc(var(--l12-mobile-morale-orb) - 4px) !important; }
@@ -1061,6 +1083,14 @@
 .mobile-landscape-board .board-center > .l12-hand.mobile-primary-hand :deep(.hand-card-wrap),
 .mobile-landscape-board .board-center > .l12-hand.mobile-primary-hand :deep(.card-back),
 .mobile-landscape-board .board-center > .l12-hand.mobile-primary-hand :deep(.card-tile) { box-sizing:border-box !important; top:0 !important; bottom:auto !important; width:var(--l12-mobile-hand-card-w) !important; min-width:var(--l12-mobile-hand-card-w) !important; height:var(--l12-mobile-hand-card-h) !important; min-height:var(--l12-mobile-hand-card-h) !important; flex:0 0 var(--l12-mobile-hand-card-w) !important; aspect-ratio:5/7 !important; }
+.mobile-landscape-board .board-center > .l12-hand.mobile-primary-hand {
+  /* Mobile cards sit upright. Only reserve the arrow width when scrolling. */
+  --l12-scroll-edge-clearance:4px;
+}
+.mobile-landscape-board .board-center > .l12-hand.mobile-primary-hand[data-l12-native-scroll-arrows=true] {
+  padding-inline:var(--l12-scroll-gutter-start) var(--l12-scroll-gutter-end) !important;
+  justify-content:flex-start !important;
+}
 .mobile-landscape-board .board-center > .l12-hand.mobile-primary-hand :deep(.hand-card-wrap.selected) { transform:none !important; }
 .mobile-landscape-board .board-center > .l12-hand.mobile-primary-hand :deep(.hand-card-wrap.selected .card-tile) { position:relative; z-index:2; outline-offset:-2px !important; }
 

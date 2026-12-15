@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "20261215-ui-read",
+  "date": "2026-12-15",
+  "audience": "players",
+  "title": "对战文字、按钮与密集手牌",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/GameBoard.mobile.css",
+        "opcgpro-vue/src/l12/game/MobileBattleDock.css",
+        "opcgpro-vue/src/l12/game/HandArea.vue"
+      ],
+      "text": "放大了场上卡牌的数字、卡牌详情和对战记录文字，扩大了结束回合、阵营效果和手机工具键的点击范围。桌面手牌密集时，兵力改在左下角显示。手机手牌可滚动时，首尾牌会为箭头留出空间。"
+    }
+  ]
+}

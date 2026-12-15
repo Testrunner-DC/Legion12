@@ -424,9 +424,14 @@ try {
           powerFits = range.getClientRects().length === 1 && text.left >= box.left - .5 &&
             text.right <= box.right + .5 && text.top >= box.top - .5 && text.bottom <= box.bottom + .5
         }
+        // The arrows live outside the viewport. Even an in-bounds digit can be behind one.
+        const readable = [...tile.querySelectorAll('.card-cost,.card-power')].every(node => {
+          const rect = node.getBoundingClientRect()
+          return tile.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))
+        })
         const powers=badges.filter(item=>item.text&&/\d/.test(item.text))
         return {
-          powerFits, ok:powerFits && badges.every(r=>r.left>=outer.left-1&&r.right<=outer.right+1&&r.top>=outer.top-1&&r.bottom<=outer.bottom+1)
+          powerFits, readable, ok:readable && powerFits && badges.every(r=>r.left>=outer.left-1&&r.right<=outer.right+1&&r.top>=outer.top-1&&r.bottom<=outer.bottom+1)
             && outer.bottom<=viewportBottom-2 && powers.every(item=>item.bottom<=viewportBottom-2),
           viewportBottom,outer:{left:outer.left,top:outer.top,right:outer.right,bottom:outer.bottom},badges,
         }
@@ -627,7 +632,22 @@ try {
       await desktopPage.setViewportSize(viewport); await desktopPage.goto(`${target}?field=full&markers=5&piles=40&hand=15`,{waitUntil:'domcontentloaded'})
       assert.equal(await desktopPage.locator('[data-l12-mobile-landscape="true"]').count(),0,`desktop ${viewport.width}x${viewport.height} entered mobile layout`)
       assert.equal(await desktopPage.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1||document.documentElement.scrollHeight>innerHeight+1),false,`desktop ${viewport.width}x${viewport.height} overflows`)
-      manifest.desktop.push({viewport:`${viewport.width}x${viewport.height}`,assertions:'mobile root absent; overflow absent'})
+      const hand = desktopPage.locator('.l12-hand:not(.opponent-hand) .hand-card-wrap')
+      await hand.nth(14).waitFor()
+      assert.equal(await hand.count(), 15)
+      await desktopPage.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      const covered = await hand.evaluateAll(cards => cards.flatMap((card, index) => {
+        const tile = card.querySelector('.card-tile')
+        return [...tile.querySelectorAll('.card-cost,.card-power')].flatMap(badge => {
+          const text = document.createRange()
+          text.selectNodeContents(badge)
+          const r = text.getBoundingClientRect()
+          const exposed = [.08,.5,.92].every(x => tile.contains(document.elementFromPoint(r.left + x*r.width, r.top + r.height/2)))
+          return exposed ? [] : [[index, badge.className]]
+        })
+      }))
+      assert.deepEqual(covered, [], 'Dense desktop hand must expose the cost and power of every card')
+      manifest.desktop.push({viewport:`${viewport.width}x${viewport.height}`,assertions:'mobile root absent; overflow absent; hand costs and power exposed'})
     }
     await desktop.close()
   }

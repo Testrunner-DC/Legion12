@@ -114,6 +114,7 @@ html[data-l12-mobile=true] {
   min-height:40px !important; height:auto !important; padding:5px 4px !important;
   font-size:11px !important; line-height:1.25 !important; white-space:normal !important;
 }
+#l12-landscape-teleports .mobile-battle-dock .action-panel button[data-tutorial-action="end-turn"] { font-size:12px !important; }
 #l12-landscape-teleports .mobile-battle-dock .card-context-actions.field-actions {
   display:flex !important; flex-direction:column !important; gap:6px !important;
   padding:3px !important; margin-bottom:2px !important;
@@ -192,8 +193,8 @@ html[data-l12-mobile=true] {
   padding:2px !important; font-size:10px !important; line-height:1.05 !important;
   white-space:normal !important; word-break:break-all; text-wrap:balance;
 }
-#l12-landscape-teleports .mobile-battle-dock__utility .battle-utility-dock { width:100%; height:var(--l12-mobile-utility-h,34px); box-shadow:none; }
-#l12-landscape-teleports .mobile-battle-dock__utility .battle-utility-dock button { height:32px; min-height:32px; padding:3px; }
+#l12-landscape-teleports .mobile-battle-dock__utility .battle-utility-dock { width:100%; padding:0; height:var(--l12-mobile-utility-h,34px); box-shadow:none; }
+#l12-landscape-teleports .mobile-battle-dock__utility .battle-utility-dock button { height:100%; min-height:32px; padding:3px; }
 #l12-landscape-teleports .mobile-battle-dock__utility .battle-utility-dock svg { width:16px; height:16px; }
 /* A minimized prompt is a real row, not a transparent viewport-size hitbox. */
 html[data-l12-viewport] #l12-landscape-teleports .mobile-battle-dock .mobile-safe-overlay.minimized {

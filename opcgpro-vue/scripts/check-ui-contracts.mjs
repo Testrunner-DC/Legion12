@@ -328,6 +328,13 @@ const deckSnapshotContractPassed = deckSnapshotGroups(deckSnapshotContract)
 const publicDeckConsumerContract = publicDeckConsumerTemplateContract({ publicDeckDetail, deckConstructionBrowser })
 
 const contracts = [
+  [handArea.includes("'dense-fan': denseFan") && handArea.includes('!props.mobileLayout && cardCount.value > 6')
+    && boardMobileStyle.includes('mobile-primary-hand[data-l12-native-scroll-arrows=true]')
+    && boardMobileStyle.includes('padding-inline:var(--l12-scroll-gutter-start) var(--l12-scroll-gutter-end)'),
+    '密集扇形仅调整桌面明牌，手机手牌需为首尾滚动箭头让位'],
+  [boardComponent.includes('--l12-board-unit') && boardMobileStyle.includes('min-height:max(24px,calc(var(--l12-mobile-resource-summary-h)')
+    && mobileActionDockStyle.includes('button[data-tutorial-action="end-turn"] { font-size:12px'),
+    '场牌字号按舞台缩放，手机阵营效果保留触区且结束回合使用独立字号'],
   [gamePage.includes('battlePlayerConnection(l12State, 1 - game.value.you)') && boardComponent.includes('battlePlayerConnection(l12State, playerIndex)'),
     '导航与对战资料共用同一连接状态，计时快照优先且断开不可回退为在线'],
   [handArea.includes('width:max-content;white-space:nowrap') && /mobile-primary-hand :deep\(\.card-power\) \{[^}]*right:auto !important/.test(boardMobileStyle),

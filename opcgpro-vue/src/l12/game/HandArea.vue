@@ -37,6 +37,8 @@ const fanStep = computed(() => {
   if (cardCount.value <= 1) return 0
   return Math.max(minimumStep.value, Math.min(maximumStep.value, (handWidth.value - cardWidth.value) / (cardCount.value - 1)))
 })
+// Keep the power on the exposed edge only when the next card would cover the centre.
+const denseFan = computed(() => !props.hidden && !props.mobileLayout && cardCount.value > 6 && fanStep.value < cardWidth.value * .75)
 const fanTotalWidth = computed(() => cardCount.value <= 1 ? cardWidth.value : cardWidth.value + fanStep.value * (cardCount.value - 1))
 const isOverflowing = computed(() => fanTotalWidth.value > handWidth.value + 1)
 function updateOverflowEdges() {
@@ -120,7 +122,7 @@ onBeforeUnmount(() => resizeObserver?.disconnect())
 <template>
   <div ref="handElement" v-horizontal-scroll-arrows="'手牌'" class="l12-hand" data-l12-zone="hand" data-ui-contract="field-sized-safe-hand" data-tutorial-anchor="hand"
     :data-player-index="playerIndex" :data-tutorial-player-index="playerIndex"
-    :data-more-start="moreAtStart" :data-more-end="moreAtEnd" :class="{ hidden, 'playability-active': dimUnplayable, overflowing: isOverflowing, 'mobile-layout': mobileLayout }"
+    :data-more-start="moreAtStart" :data-more-end="moreAtEnd" :class="{ hidden, 'dense-fan': denseFan, 'playability-active': dimUnplayable, overflowing: isOverflowing, 'mobile-layout': mobileLayout }"
     @scroll="updateOverflowEdges" @wheel="onHandWheel" @pointerdown="onHandPointerDown" @pointermove="onHandPointerMove"
     @pointerup="endHandPointer" @pointercancel="endHandPointer" @click.capture="onHandClickCapture">
     <template v-if="hidden">
@@ -154,6 +156,18 @@ onBeforeUnmount(() => resizeObserver?.disconnect())
 .l12-hand .hand-card-wrap{width:114.4px;height:160.6px;flex-basis:114.4px}.l12-hand .hand-card-wrap .card-tile{width:114.4px;height:160.6px;flex-basis:114.4px;border:1px solid transparent;border-radius:0;box-shadow:none}.l12-hand .hand-card-wrap .card-tile:hover{border-color:transparent;box-shadow:none}.l12-hand .hand-card-wrap.playable::after{content:'';position:absolute;z-index:14;left:50%;bottom:2px;width:22px;height:3px;background:#62c5cc;box-shadow:0 0 6px rgba(70,185,195,.72);transform:translateX(-50%);pointer-events:none}.l12-hand .hand-card-wrap.selected .card-tile,.l12-hand .hand-card-wrap .card-tile:focus-visible{border-color:transparent;box-shadow:none;outline:2px solid #f4f0df;outline-offset:1px}.l12-hand.hidden .card-back{box-sizing:border-box;width:114.4px;height:160.6px}
 .l12-hand :deep(.card-power) {
   box-sizing:border-box;width:max-content;white-space:nowrap;font-variant-numeric:tabular-nums;
+}
+/* Lift the face inside a stationary hit area. Raising the whole wrapper would
+   intercept the following card's cost and cause alternating hover misses. */
+.l12-hand.dense-fan .hand-card-wrap:hover:not(.selected) {
+  z-index:auto;
+  transform:translateY(calc(-1 * var(--fan-lift,0px))) rotate(var(--fan-angle,0deg));
+}
+.l12-hand.dense-fan .hand-card-wrap:hover:not(.selected) .card-tile {
+  translate:0 -8px;outline:2px solid #8cdbd9;outline-offset:-2px;
+}
+.l12-hand.dense-fan :deep(.card-power) {
+  left:var(--l12-card-edge,3px); transform:none; padding-inline:1px !important;
 }
 .l12-hand.mobile-layout{scrollbar-width:none;touch-action:pan-x;overscroll-behavior-inline:contain}
 .l12-hand.mobile-layout::-webkit-scrollbar{display:none}

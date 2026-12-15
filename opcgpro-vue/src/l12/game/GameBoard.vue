@@ -1801,7 +1801,7 @@ function statusTexts(card: Card) {
     <Teleport :to="landscapeTeleportTarget()">
       <button v-if="mobileLandscapeViewport" type="button" class="mobile-card-inspector-handle mobile-card-inspector-handle-global" :class="{ open: mobileInspectorOpen }" :aria-expanded="mobileInspectorOpen" @click="mobileInspectorOpen = !mobileInspectorOpen">{{ mobileInspectorOpen ? '收起详情' : '展开卡牌详情' }}</button>
     </Teleport>
-    <div class="board-stage" :style="{ width: `${stageSize.width}px`, height: `${stageSize.height}px`, transform: `scale(${scale})`, '--l12-board-copy': `${adaptiveBoardToken(13, scale)}px`, '--l12-board-meta': `${adaptiveBoardToken(11, scale)}px`, '--l12-board-micro': `${adaptiveBoardToken(9, scale)}px`, '--l12-effect-copy': `${adaptiveBoardToken(13, scale)}px` }">
+    <div class="board-stage" :style="{ width: `${stageSize.width}px`, height: `${stageSize.height}px`, transform: `scale(${scale})`, '--l12-board-unit': `${1 / Math.max(.4, Math.min(1, scale))}px`, '--l12-board-copy': `${adaptiveBoardToken(13, scale)}px`, '--l12-board-meta': `${adaptiveBoardToken(11, scale)}px`, '--l12-board-micro': `${adaptiveBoardToken(9, scale)}px`, '--l12-effect-copy': `${adaptiveBoardToken(13, scale)}px` }">
       <div class="stage-layout">
         <aside class="board-rail left-rail" :class="{ 'compact-secondary': useMarkerRail && (hasMasterMarkers(viewMe) || hasMasterMarkers(viewEnemy)) }">
           <span v-if="mobileLandscapeViewport" class="mobile-detail-handle-reservation" aria-hidden="true" />
@@ -2429,6 +2429,46 @@ function statusTexts(card: Card) {
 .board-unavailable-veil p{margin:0;color:#f0e6d2;font-size:var(--l12-board-copy,15px);font-weight:900}
 .board-unavailable-veil small{color:rgba(240,230,210,.72);font-size:var(--l12-board-meta,12px)}
 
+
+/* One screen pixel expressed in stage coordinates. Keep card art and grid sizing independent. */
+.board-viewport:not(.mobile-landscape-board) .board-stage {
+  --read-unit:var(--l12-board-unit,1px);
+  --log-size:calc(12 * var(--read-unit));
+}
+.board-viewport:not(.mobile-landscape-board) .felt-board :deep(.formation-slot .card-tile) {
+  --l12-card-stat-font:calc(9 * var(--read-unit));
+  --l12-card-stat-line:max(16cqw,calc(11 * var(--read-unit)));
+  --l12-card-status-top:48px;
+  --l12-card-attached-bottom:max(27px,calc(16 * var(--read-unit)));
+}
+.board-viewport:not(.mobile-landscape-board) .felt-board :deep(.formation-slot .card-power) {
+  font-size:min(21cqw,calc(10 * var(--read-unit))) !important;
+  white-space:nowrap;
+}
+.board-viewport:not(.mobile-landscape-board) .card-inspector :deep(h2) {
+  font-size:calc(14 * var(--read-unit));line-height:1.25;white-space:normal;overflow-wrap:anywhere;
+}
+.board-viewport:not(.mobile-landscape-board) .card-inspector :deep(.card-detail-copy dt) { font-size:calc(10 * var(--read-unit)) }
+.board-viewport:not(.mobile-landscape-board) .card-inspector :deep(.archive-effect p) {
+  --l12-effect-copy:calc(12 * var(--read-unit));
+  font-size:calc(var(--l12-effect-copy) * var(--l12-font-scale,1)) !important;
+}
+@media (max-height:800px) {
+  .board-viewport:not(.mobile-landscape-board) .board-stage { --log-size:calc(11 * var(--read-unit)) }
+}
+.board-viewport:not(.mobile-landscape-board) .right-rail .record-log {
+  --l12-board-copy:var(--log-size);
+}
+.board-viewport:not(.mobile-landscape-board) .player-panel :deep(.battle-player-identity dt) {
+  font-size:calc(9 * var(--read-unit));line-height:1.25;
+}
+.board-viewport:not(.mobile-landscape-board) .right-rail .action-panel :deep([data-tutorial-action="end-turn"]) {
+  font-size:calc(13 * var(--read-unit));
+  height:max(48px,calc(34.1 * var(--read-unit)));max-height:none;
+}
+.board-viewport:not(.mobile-landscape-board) .felt-board :deep(.resource-faction-action) {
+  min-height:max(38px,calc(24.1 * var(--read-unit)));
+}
 
 /* Keep the inspection surface and its scroll owner, remove static nested outlines. */
 .card-inspector.archive-detail,.right-rail .record-log { border-color:transparent;box-shadow:none }
