@@ -21,7 +21,9 @@ function subscriptionFreshnessContract(wrapper, objects) {
   return wrapper.includes('ClaimRankedBroadcastAt(accountId, subscriptionStartedAt, DateTimeOffset.UtcNow)')
     && /ClaimRankedBroadcastObject\(accountId, subscriptionStartedAt, now,\s*RankedBroadcastRealtimeWindow\)/.test(wrapper)
     && /ClaimRankedBroadcastObject\(accountId, subscriptionStartedAt, DateTimeOffset\.UtcNow,\s*RankedBroadcastRealtimeWindow, allowDeferral: true\)/.test(wrapper)
-    && /FindNextRankedBroadcast\(unchanged, accountId, subscriptionStartedAt,\s*now, realtimeWindow\)/.test(claim)
+    && objects.includes('ReferenceEquals(anchor, CurrentBroadcastAnchor())')
+    && objects.includes('TryMatchBroadcastRows(connection, transaction, _data, out var probe)')
+    && /FindNextRankedBroadcast\(_data, accountId, subscriptionStartedAt,\s*now, realtimeWindow\)/.test(claim)
     && /FindNextRankedBroadcast\(latest, accountId, subscriptionStartedAt,\s*normalizedNow, realtimeWindow\)/.test(claim)
     && shared.includes('var freshFloor = normalizedNow - realtimeWindow')
     && shared.includes('if (requestedStart < freshFloor) requestedStart = freshFloor')
@@ -50,7 +52,9 @@ for (const [label, wrapper, objects] of [
   ['unfinished token refresh', store, broadcastObjects.replace('var freshFloor = normalizedNow - realtimeWindow', 'pending.ClaimToken = Guid.NewGuid(); var freshFloor = normalizedNow - realtimeWindow')],
   ['missing authoritative owner', store, broadcastObjects.replace('private L12RankedBroadcastClaimView? ClaimRankedBroadcastObject(', 'private L12RankedBroadcastClaimView? DetachedClaim(')],
   ['missing shared owner', store, broadcastObjects.replace('private static RankedBroadcastRow? FindNextRankedBroadcast(', 'private static RankedBroadcastRow? DetachedFreshness(')],
-  ['fast path bypasses freshness', store, broadcastObjects.replace('FindNextRankedBroadcast(unchanged,', 'DetachedFreshness(unchanged,')],
+  ['stale platform authority', store, broadcastObjects.replace('ReferenceEquals(anchor, CurrentBroadcastAnchor())', 'true')],
+  ['detached rows without verification', store, broadcastObjects.replace('TryMatchBroadcastRows(connection, transaction, _data, out var probe)', 'true')],
+  ['fast path bypasses freshness', store, broadcastObjects.replace('FindNextRankedBroadcast(_data,', 'DetachedFreshness(_data,')],
   ['refreshed path bypasses freshness', store, broadcastObjects.replace('FindNextRankedBroadcast(latest,', 'DetachedFreshness(latest,')],
   ['fast path wrong window', store, broadcastObjects.replace('now, realtimeWindow) is null', 'now, TimeSpan.Zero) is null')],
 ]) requireContract(!subscriptionFreshnessContract(wrapper, objects), `subscription guard incorrectly accepted ${label}`)

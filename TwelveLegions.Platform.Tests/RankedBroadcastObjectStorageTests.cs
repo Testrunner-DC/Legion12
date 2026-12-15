@@ -297,6 +297,216 @@ public sealed class RankedBroadcastObjectStorageTests(ITestOutputHelper output)
         });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SettingsReadersSeeOnlyCommittedValuesWhileTheOwnerSeesStagedEdits(bool fail)
+    {
+        using var f = new RankedIdentityFixture();
+        var original = f.Store.RankedBroadcastSettings();
+        var next = original with { DisplaySeconds = original.DisplaySeconds == 25 ? 26 : 25 };
+        var config = f.Store.RankedConfig() with { Broadcast = next };
+        using var release = new ManualResetEventSlim();
+        var prepared = new TaskCompletionSource<L12RankedBroadcastConfig>(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Store.StorageFailureInjector = stage =>
+        {
+            if (stage != "after-rollback-serialize") return;
+            prepared.SetResult(f.Store.RankedBroadcastSettings());
+            if (!release.Wait(TimeSpan.FromSeconds(15))) throw new TimeoutException();
+            if (fail) throw new IOException("settings rollback probe");
+        };
+        var writer = Task.Factory.StartNew(() => f.Store.UpdateRankedConfig(f.Admin, config,
+            "settings isolation", new L12AdminAuditContext("broadcast-settings", "admin.operations.write")),
+            CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        try
+        {
+            Assert.Equal(next, await prepared.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Equal(original, await Task.Run(f.Store.RankedBroadcastSettings).WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.False(writer.IsCompleted);
+        }
+        finally
+        {
+            release.Set();
+            if (fail) await Assert.ThrowsAsync<L12PlatformStorageUnavailableException>(async () => await writer);
+            else await writer;
+            f.Store.StorageFailureInjector = null;
+        }
+        Assert.Equal(fail ? original : next, f.Store.RankedBroadcastSettings());
+        Assert.Equal(f.Store.RankedConfig().Broadcast, f.Store.RankedBroadcastSettings());
+    }
+
+    [Fact]
+    public async Task TickerHashesWithoutEitherWriterLockAndDefersWhenForegroundTakesTheGate()
+    {
+        await InLiveBroadcastAsync(async (_, store, viewerId, subscribedAt) =>
+        {
+            var gate = typeof(L12PlatformStore).GetField("_gate", PrivateInstance)!.GetValue(store)!;
+            var before = BroadcastGeneration(store);
+            using var release = new ManualResetEventSlim();
+            var reading = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            store.StorageFailureInjector = stage =>
+            {
+                if (stage != "after-ranked-broadcast-background-read") return;
+                reading.TrySetResult(Monitor.IsEntered(gate));
+                if (!release.Wait(TimeSpan.FromSeconds(15))) throw new TimeoutException();
+            };
+            var first = Task.Factory.StartNew(() => store.TryClaimRankedBroadcast(viewerId, subscribedAt),
+                CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            try
+            {
+                Assert.False(await reading.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+                Assert.NotEmpty(store.RankedBroadcasts());
+                using (var sql = new SqliteConnection($"Data Source={store.TransactionalStoragePath};Pooling=False;Default Timeout=1"))
+                {
+                    sql.Open();
+                    using var writer = sql.BeginTransaction(deferred: false);
+                    writer.Rollback();
+                }
+                using (var scope = L12PlatformStore.BeginSyntheticStorageMeasurement())
+                {
+                    Assert.Null(store.TryClaimRankedBroadcast(viewerId, subscribedAt));
+                    Assert.Equal(0, scope.Complete().Connections);
+                }
+                await WhileBusy(store, async () =>
+                {
+                    release.Set();
+                    Assert.Null(await first.WaitAsync(TimeSpan.FromSeconds(5)));
+                });
+            }
+            finally
+            {
+                release.Set();
+                await first;
+                store.StorageFailureInjector = null;
+            }
+            Assert.Equal(before, BroadcastGeneration(store));
+            Assert.NotNull(store.TryClaimRankedBroadcast(viewerId, subscribedAt));
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TickerCannotPromoteAnObsoleteReadOrReplaceAnotherWritersDelivery(bool receipt)
+    {
+        InLiveBroadcast((path, store, viewerId, subscribedAt) =>
+        {
+            var first = receipt ? Assert.IsType<L12RankedBroadcastClaimView>(
+                store.TryClaimRankedBroadcast(viewerId, subscribedAt)) : null;
+            var other = new L12PlatformStore(path);
+            L12RankedBroadcastClaimView? external = null;
+            var crossed = 0;
+            store.StorageFailureInjector = stage =>
+            {
+                if (stage != "after-ranked-broadcast-background-read") return;
+                crossed++;
+                if (first is null)
+                    external = Assert.IsType<L12RankedBroadcastClaimView>(other.ClaimRankedBroadcast(viewerId, subscribedAt));
+                else
+                    Assert.True(other.CompleteRankedBroadcast(viewerId, first.Broadcast.Id, first.ClaimToken));
+            };
+            try
+            {
+                if (first is null) Assert.Null(store.TryClaimRankedBroadcast(viewerId, subscribedAt));
+                else Assert.Null(store.TryCompleteRankedBroadcast(viewerId, first.Broadcast.Id, first.ClaimToken));
+            }
+            finally { store.StorageFailureInjector = null; }
+            Assert.Equal(1, crossed);
+            var claim = Assert.IsType<L12RankedBroadcastClaimView>(first ?? external);
+            Assert.Null(store.TryClaimRankedBroadcast(viewerId, subscribedAt));
+            Assert.True(store.TryCompleteRankedBroadcast(viewerId, claim.Broadcast.Id, claim.ClaimToken));
+            Assert.True(other.CompleteRankedBroadcast(viewerId, claim.Broadcast.Id, claim.ClaimToken));
+        });
+    }
+
+    [Fact]
+    public void TickerYieldsToAChangedLocalAuthorityAndRetriesAgainstTheNewGeneration()
+    {
+        InLiveBroadcast((_, store, viewerId, subscribedAt) =>
+        {
+            var other = store.Accounts().Single(row => row.Username == "trobjfirst");
+            var before = BroadcastGeneration(store);
+            store.StorageFailureInjector = stage =>
+            {
+                if (stage == "after-ranked-broadcast-background-read")
+                    Assert.NotNull(store.ClaimRankedBroadcast(other.Id, subscribedAt));
+            };
+            try { Assert.Null(store.TryClaimRankedBroadcast(viewerId, subscribedAt)); }
+            finally { store.StorageFailureInjector = null; }
+            Assert.Equal(before + 1, BroadcastGeneration(store));
+            Assert.NotNull(store.TryClaimRankedBroadcast(viewerId, subscribedAt));
+            Assert.Equal(before + 2, BroadcastGeneration(store));
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TickerGivesWayToAnOpenSqlWriterThenReleasesItsSlot(bool cold)
+    {
+        InLiveBroadcast((_, store, viewerId, subscribedAt) =>
+        {
+            if (cold) typeof(L12PlatformStore).GetField("_rankedBroadcastReadAnchor", PrivateInstance)!.SetValue(store, null);
+            using var connection = new SqliteConnection($"Data Source={store.TransactionalStoragePath};Pooling=False");
+            connection.Open();
+            using var writer = connection.BeginTransaction(deferred: false);
+            Assert.Null(store.TryClaimRankedBroadcast(viewerId, subscribedAt));
+            writer.Rollback();
+            var claim = Assert.IsType<L12RankedBroadcastClaimView>(store.TryClaimRankedBroadcast(viewerId, subscribedAt));
+            if (cold) typeof(L12PlatformStore).GetField("_rankedBroadcastReadAnchor", PrivateInstance)!.SetValue(store, null);
+            using var second = connection.BeginTransaction(deferred: false);
+            Assert.Null(store.TryCompleteRankedBroadcast(viewerId, claim.Broadcast.Id, claim.ClaimToken));
+            second.Rollback();
+            Assert.True(store.TryCompleteRankedBroadcast(viewerId, claim.Broadcast.Id, claim.ClaimToken));
+        });
+    }
+
+    [Fact]
+    public void FirstTickerAfterReopenVerifiesOffGateAndLeavesStrictReadersOnTheirOriginalPath()
+    {
+        InLiveBroadcast((path, _, viewerId, subscribedAt) =>
+        {
+            var store = new L12PlatformStore(path);
+            var checkedOutside = 0;
+            var rebuilt = 0;
+            var gate = typeof(L12PlatformStore).GetField("_gate", PrivateInstance)!.GetValue(store)!;
+            store.StorageFailureInjector = stage =>
+            {
+                if (stage == "before-session-index-build") rebuilt++;
+                if (stage != "after-ranked-broadcast-background-read") return;
+                Assert.False(Monitor.IsEntered(gate));
+                checkedOutside++;
+            };
+            var claim = Assert.IsType<L12RankedBroadcastClaimView>(store.TryClaimRankedBroadcast(viewerId, subscribedAt));
+            Assert.True(store.TryCompleteRankedBroadcast(viewerId, claim.Broadcast.Id, claim.ClaimToken));
+            Assert.Equal(2, checkedOutside);
+            Assert.Equal(0, rebuilt);
+            Assert.Null(store.ClaimRankedBroadcast(viewerId, subscribedAt));
+            Assert.Equal(1, rebuilt);
+            Assert.Null(new L12PlatformStore(path).TryClaimRankedBroadcast(viewerId, subscribedAt));
+        });
+    }
+
+    [Fact]
+    public void FirstTickerAfterReopenRejectsTamperingAndDetectsRevokedAccess()
+    {
+        InLiveBroadcast((path, writer, viewerId, subscribedAt) =>
+        {
+            var admin = writer.Login("Admin", "L12master").Account!;
+            var prior = new L12PlatformStore(path);
+            writer.SetAccountDisabled(admin, viewerId, true, "broadcast restart guard",
+                new L12AdminAuditContext("broadcast-restart"), true);
+            Assert.Throws<KeyNotFoundException>(() => prior.TryClaimRankedBroadcast(viewerId, subscribedAt));
+            var fresh = new L12PlatformStore(path);
+            using var sql = new SqliteConnection($"Data Source={fresh.TransactionalStoragePath};Pooling=False");
+            sql.Open();
+            using var command = sql.CreateCommand();
+            command.CommandText = "UPDATE platform_state SET snapshot_json=snapshot_json||' ';";
+            Assert.Equal(1, command.ExecuteNonQuery());
+            Assert.Throws<L12PlatformStorageUnavailableException>(() => fresh.TryClaimRankedBroadcast(viewerId, subscribedAt));
+        });
+    }
+
     [Fact]
     public async Task HttpTickerDefersOnlyOptedInReceiptsAndPreservesAuthentication()
     {
@@ -332,6 +542,8 @@ public sealed class RankedBroadcastObjectStorageTests(ITestOutputHelper output)
             var before = BroadcastGeneration(f.Store);
             await WhileBusy(f.Store, async () =>
             {
+                var settings = await http.GetFromJsonAsync<L12RankedBroadcastConfig>(route + "settings");
+                Assert.Equal(f.Store.RankedBroadcastSettings(), settings);
                 using var busy = await http.PostAsJsonAsync(complete, new { claim.ClaimToken, allowDeferred = true });
                 Assert.Equal(HttpStatusCode.OK, busy.StatusCode);
                 Assert.False((await busy.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("completed").GetBoolean());

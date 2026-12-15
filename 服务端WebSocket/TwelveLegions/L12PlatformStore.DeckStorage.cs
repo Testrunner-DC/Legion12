@@ -222,7 +222,8 @@ public sealed partial class L12PlatformStore
         }
     }
 
-    private DataFile EnsureAndHydrateDeckDomainStorage(SqliteConnection connection, DataFile data)
+    private DataFile EnsureAndHydrateDeckDomainStorage(SqliteConnection connection, DataFile data,
+        out string capturedCoreChecksum)
     {
         var state = ReadMeta(connection, DeckDomainStateKey);
         if (!string.Equals(state, DeckDomainActiveState, StringComparison.Ordinal))
@@ -272,6 +273,7 @@ public sealed partial class L12PlatformStore
             throw new InvalidDataException("牌库启动平台版本不一致");
         HydrateDeckDomain(connection, captured, read);
         read.Commit();
+        capturedCoreChecksum = stored.Checksum;
         return captured;
     }
 

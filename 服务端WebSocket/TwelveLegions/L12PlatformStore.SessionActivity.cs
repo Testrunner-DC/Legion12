@@ -16,6 +16,7 @@ public sealed partial class L12PlatformStore
         public FrozenDictionary<string, L12AccountView> ActiveAccounts { get; init; }
             = FrozenDictionary<string, L12AccountView>.Empty;
         public CommittedTournamentReads? CommittedTournaments { get; init; }
+        public L12RankedBroadcastConfig? BroadcastSettings { get; init; }
         public object SeasonOrderVersion { get; init; } = new();
         public CommittedPresenceReads? PresenceReads { get; init; }
         public L12CommittedStatisticsExclusions? StatisticsExclusions { get; init; }
@@ -81,6 +82,7 @@ public sealed partial class L12PlatformStore
             Authentication = authentication.ToFrozenDictionary(StringComparer.Ordinal),
             ActiveAccounts = accountViews.ToFrozenDictionary(StringComparer.Ordinal),
             CommittedTournaments = PrepareCommittedTournamentReads(data),
+            BroadcastSettings = data.RankedConfig?.Broadcast,
             PresenceReads = PrepareCommittedPresenceReads(data, activeViews: accountViews),
             StatisticsExclusions = PrepareCommittedStatisticsExclusions(data),
         };

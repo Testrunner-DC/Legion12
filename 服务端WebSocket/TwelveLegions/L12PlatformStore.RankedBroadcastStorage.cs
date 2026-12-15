@@ -19,7 +19,7 @@ public sealed partial class L12PlatformStore
         "ranked_broadcast_schema8_previous_mirror_sha256";
     private static readonly TimeSpan RankedBroadcastClaimLease = TimeSpan.FromSeconds(45);
     private sealed record RankedBroadcastReadAnchor(string CoreChecksum, byte[] RollbackSnapshot,
-        WeakReference<DataFile> Authority);
+        WeakReference<DataFile> Authority, bool FromStartup = false);
     private RankedBroadcastReadAnchor? _rankedBroadcastReadAnchor;
     private string? _rankedBroadcastReadCoreChecksum;
 
@@ -593,160 +593,195 @@ public sealed partial class L12PlatformStore
         return (long)command.ExecuteScalar()! != 0;
     }
 
+    // Reserve one background reader per store. During the expensive checksum the
+    // normal gate and the SQLite writer are both free for interactive work.
+    private int _backgroundBroadcastActive;
+
+    private T RunBroadcastDelivery<T>(bool allowDeferral, string operation,
+        Func<SqliteConnection, bool>? hasCandidate,
+        Func<SqliteConnection, SqliteTransaction, DataFile?, T> deliver)
+    {
+        using var deployment = EnterDeploymentMutation();
+        if (allowDeferral && Interlocked.CompareExchange(ref _backgroundBroadcastActive, 1, 0) != 0)
+            return default!;
+        var held = false;
+        try
+        {
+            held = EnterBroadcastGate(allowDeferral);
+            if (!held) return default!;
+            if (!_storageWritable)
+                throw new L12PlatformStorageUnavailableException(
+                    _storageIssue ?? "事务存储处于只读回退模式");
+            using var connection = OpenDatabase(_databasePath, readOnly: false);
+            if (allowDeferral && hasCandidate is not null && !hasCandidate(connection))
+                return default!;
+            EnableBroadcastMapping(connection);
+            var anchor = CurrentBroadcastAnchor();
+            var backgroundWal = allowDeferral && UsesBroadcastWal(connection);
+            if (!backgroundWal && anchor is { FromStartup: true }) anchor = null;
+            using var transaction = connection.BeginTransaction(deferred: backgroundWal);
+            if (backgroundWal && anchor is not null)
+            {
+                var version = _data.Version;
+                Monitor.Exit(_gate);
+                held = false;
+                // Only the captured version and checksum may be used outside the gate.
+                var matches = VerifyBroadcastCore(connection, transaction, version, anchor.CoreChecksum);
+                StorageFailureInjector?.Invoke("after-ranked-broadcast-background-read");
+                held = Monitor.TryEnter(_gate);
+                if (!held || !_storageWritable || !ReferenceEquals(anchor, CurrentBroadcastAnchor())
+                    || _data.Version != version)
+                    return default!;
+                if (!matches) anchor = null;
+            }
+            else if (anchor is not null && !VerifyBroadcastCore(connection, transaction, _data.Version, anchor.CoreChecksum))
+                anchor = null;
+
+            // A cold reader also yields to an active SQL writer. No row may be
+            // published from an old read transaction, even on the full refresh path.
+            if (backgroundWal && !TryPromoteBroadcastSnapshot(connection)) return default!;
+            return deliver(connection, transaction,
+                anchor is not null && TryMatchBroadcastRows(connection, transaction, _data, out var probe) ? probe : null);
+        }
+        catch (L12PlatformStorageUnavailableException) { throw; }
+        catch (KeyNotFoundException) when (hasCandidate is not null) { throw; }
+        catch (Exception error)
+        {
+            // The SQL transaction has been disposed before taking a gate we released.
+            var issue = $"排位广播{operation}事务失败：{error.Message}";
+            lock (_gate) _storageIssue = issue;
+            throw new L12PlatformStorageUnavailableException(issue, error);
+        }
+        finally
+        {
+            if (held) Monitor.Exit(_gate);
+            if (allowDeferral) Volatile.Write(ref _backgroundBroadcastActive, 0);
+        }
+    }
+
+    private static bool UsesBroadcastWal(SqliteConnection connection)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA journal_mode;";
+        return string.Equals(command.ExecuteScalar() as string, "wal", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool TryPromoteBroadcastSnapshot(SqliteConnection connection)
+    {
+        // Promote this exact WAL read transaction before any mutation or publication.
+        // A zero-row UPDATE obtains the writer without changing a delivery. Give way to
+        // a competing writer or stale snapshot immediately, without provider retries.
+        // OpenDatabase uses a private, unpooled connection owned by this attempt.
+        var result = SQLitePCL.raw.sqlite3_exec(connection.Handle!,
+            "PRAGMA busy_timeout=0; UPDATE ranked_broadcast_deliveries SET row_generation=row_generation WHERE 0;");
+        if ((result & 0xff) is SQLitePCL.raw.SQLITE_BUSY or SQLitePCL.raw.SQLITE_LOCKED) return false;
+        SqliteException.ThrowExceptionForRC(result, connection.Handle);
+        return true;
+    }
+
     private L12RankedBroadcastClaimView? ClaimRankedBroadcastObject(string accountId,
         DateTimeOffset? subscriptionStartedAt, DateTimeOffset now, TimeSpan realtimeWindow,
         bool allowDeferral = false)
-    {
-        using var deployment = EnterDeploymentMutation();
-        if (!EnterBroadcastGate(allowDeferral)) return null;
-        try
+        => RunBroadcastDelivery<L12RankedBroadcastClaimView?>(allowDeferral, "领取",
+            connection => MayHaveBroadcastToClaim(connection, accountId, subscriptionStartedAt, now, realtimeWindow),
+            (connection, transaction, probe) =>
         {
-            if (!_storageWritable)
-                throw new L12PlatformStorageUnavailableException(
-                    _storageIssue ?? "事务存储处于只读回退模式");
-            try
+            var isolated = probe is not null;
+            if (isolated
+                && FindNextRankedBroadcast(_data, accountId, subscriptionStartedAt,
+                    now, realtimeWindow) is null)
             {
-                using var connection = OpenDatabase(_databasePath, readOnly: false);
-                if (allowDeferral && !MayHaveBroadcastToClaim(connection, accountId,
-                        subscriptionStartedAt, now, realtimeWindow))
-                    return null;
-                EnableBroadcastMapping(connection);
-                using var transaction = connection.BeginTransaction(deferred: false);
-                var isolated = TryReadUnchangedRankedBroadcastProjection(connection, transaction, out var unchanged, out var probe);
-                if (isolated
-                    && FindNextRankedBroadcast(unchanged, accountId, subscriptionStartedAt,
-                        now, realtimeWindow) is null)
-                {
-                    transaction.Rollback();
-                    _storageIssue = null;
-                    return null;
-                }
-                var latest = isolated ? probe : ReadRankedBroadcastCommittedProjection(connection, transaction);
-                var normalizedNow = now.ToUniversalTime();
-                var next = FindNextRankedBroadcast(latest, accountId, subscriptionStartedAt,
-                    normalizedNow, realtimeWindow);
-                if (next is null)
-                {
-                    PublishRankedBroadcastProjectionWithoutCommit(latest, transaction, isolated);
-                    return null;
-                }
+                transaction.Rollback();
+                _storageIssue = null;
+                return null;
+            }
+            var latest = probe ?? ReadRankedBroadcastCommittedProjection(connection, transaction);
+            var normalizedNow = now.ToUniversalTime();
+            var next = FindNextRankedBroadcast(latest, accountId, subscriptionStartedAt,
+                normalizedNow, realtimeWindow);
+            if (next is null)
+            {
+                PublishRankedBroadcastProjectionWithoutCommit(latest, transaction, isolated);
+                return null;
+            }
 
-                var nextGeneration = checked(latest.RankedBroadcastGeneration + 1);
-                var delivery = new RankedBroadcastDeliveryRow
-                {
-                    AccountId = accountId,
-                    BroadcastId = next.Id,
-                    ClaimToken = Guid.NewGuid().ToString("N"),
-                    LeaseExpiresAt = normalizedNow + RankedBroadcastClaimLease,
-                    Generation = nextGeneration,
-                };
-                InsertRankedBroadcastDelivery(connection, transaction, delivery, nextGeneration);
-                AdvanceRankedBroadcastGeneration(connection, transaction,
-                    latest.RankedBroadcastGeneration, nextGeneration);
-                latest.RankedBroadcastGeneration = nextGeneration;
-                latest.RankedBroadcastDeliveries.Add(delivery);
-                CommitRankedBroadcastProjection(latest, transaction, isolated,
-                    "before-ranked-broadcast-commit");
-                return new(ToView(next), delivery.ClaimToken, delivery.LeaseExpiresAt);
-            }
-            catch (L12PlatformStorageUnavailableException)
+            var nextGeneration = checked(latest.RankedBroadcastGeneration + 1);
+            var delivery = new RankedBroadcastDeliveryRow
             {
-                throw;
-            }
-            catch (KeyNotFoundException)
-            {
-                throw;
-            }
-            catch (Exception error)
-            {
-                _storageIssue = $"排位广播领取事务失败：{error.Message}";
-                throw new L12PlatformStorageUnavailableException(_storageIssue, error);
-            }
-        }
-        finally { Monitor.Exit(_gate); }
-    }
+                AccountId = accountId,
+                BroadcastId = next.Id,
+                ClaimToken = Guid.NewGuid().ToString("N"),
+                LeaseExpiresAt = normalizedNow + RankedBroadcastClaimLease,
+                Generation = nextGeneration,
+            };
+            InsertRankedBroadcastDelivery(connection, transaction, delivery, nextGeneration);
+            AdvanceRankedBroadcastGeneration(connection, transaction,
+                latest.RankedBroadcastGeneration, nextGeneration);
+            latest.RankedBroadcastGeneration = nextGeneration;
+            latest.RankedBroadcastDeliveries.Add(delivery);
+            CommitRankedBroadcastProjection(latest, transaction, isolated,
+                "before-ranked-broadcast-commit");
+            return new(ToView(next), delivery.ClaimToken, delivery.LeaseExpiresAt);
+        });
 
     private bool? CompleteRankedBroadcastObject(string accountId, string broadcastId,
         string claimToken, DateTimeOffset now, bool allowDeferral = false)
-    {
-        using var deployment = EnterDeploymentMutation();
-        if (!EnterBroadcastGate(allowDeferral)) return null;
-        try
+        => RunBroadcastDelivery<bool?>(allowDeferral, "完成", null, (connection, transaction, probe) =>
         {
-            if (!_storageWritable)
-                throw new L12PlatformStorageUnavailableException(
-                    _storageIssue ?? "事务存储处于只读回退模式");
-            try
+            var isolated = probe is not null;
+            var latest = probe ?? ReadRankedBroadcastCommittedProjection(connection, transaction);
+            var account = latest.Accounts.FirstOrDefault(row => row.Id == accountId
+                && !row.Disabled && !row.Deleted);
+            if (account is null)
             {
-                using var connection = OpenDatabase(_databasePath, readOnly: false);
-                EnableBroadcastMapping(connection);
-                using var transaction = connection.BeginTransaction(deferred: false);
-                var isolated = TryReadUnchangedRankedBroadcastProjection(connection, transaction, out _, out var probe);
-                var latest = isolated ? probe : ReadRankedBroadcastCommittedProjection(connection, transaction);
-                var account = latest.Accounts.FirstOrDefault(row => row.Id == accountId
-                    && !row.Disabled && !row.Deleted);
-                if (account is null)
-                {
-                    PublishRankedBroadcastProjectionWithoutCommit(latest, transaction, isolated);
-                    return false;
-                }
-                var delivery = latest.RankedBroadcastDeliveries.FirstOrDefault(row =>
-                    string.Equals(row.AccountId, accountId, StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(row.BroadcastId, broadcastId, StringComparison.OrdinalIgnoreCase));
-                if (delivery is null || string.IsNullOrWhiteSpace(claimToken)
-                    || !CryptographicOperations.FixedTimeEquals(
-                        Encoding.UTF8.GetBytes(delivery.ClaimToken), Encoding.UTF8.GetBytes(claimToken)))
-                {
-                    PublishRankedBroadcastProjectionWithoutCommit(latest, transaction, isolated);
-                    return false;
-                }
-                if (delivery.CompletedAt is not null)
-                {
-                    PublishRankedBroadcastProjectionWithoutCommit(latest, transaction, isolated);
-                    return true;
-                }
-
-                var nextGeneration = checked(latest.RankedBroadcastGeneration + 1);
-                var completed = now.ToUniversalTime();
-                using var update = connection.CreateCommand();
-                update.Transaction = transaction;
-                update.CommandText = """
-                    UPDATE ranked_broadcast_deliveries
-                    SET completed_utc=$completed,row_generation=$generation,row_digest=$digest
-                    WHERE account_id=$account AND broadcast_id=$broadcast
-                      AND completed_utc IS NULL AND claim_token=$token;
-                    """;
-                update.Parameters.AddWithValue("$completed", completed.ToString("O", CultureInfo.InvariantCulture));
-                update.Parameters.AddWithValue("$generation", nextGeneration);
-                update.Parameters.AddWithValue("$digest", RankedBroadcastDeliveryDigest(delivery.AccountId,
-                    delivery.BroadcastId, delivery.ClaimToken, delivery.LeaseExpiresAt, completed, nextGeneration));
-                update.Parameters.AddWithValue("$account", delivery.AccountId);
-                update.Parameters.AddWithValue("$broadcast", delivery.BroadcastId);
-                update.Parameters.AddWithValue("$token", delivery.ClaimToken);
-                if (update.ExecuteNonQuery() != 1)
-                    throw new L12PlatformStorageConflictException(
-                        new InvalidOperationException("排位广播完成 CAS 失败"));
-                AdvanceRankedBroadcastGeneration(connection, transaction,
-                    latest.RankedBroadcastGeneration, nextGeneration);
-                delivery.CompletedAt = completed;
-                delivery.Generation = nextGeneration;
-                latest.RankedBroadcastGeneration = nextGeneration;
-                CommitRankedBroadcastProjection(latest, transaction, isolated,
-                    "before-ranked-broadcast-complete-commit");
+                PublishRankedBroadcastProjectionWithoutCommit(latest, transaction, isolated);
+                return false;
+            }
+            var delivery = latest.RankedBroadcastDeliveries.FirstOrDefault(row =>
+                string.Equals(row.AccountId, accountId, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(row.BroadcastId, broadcastId, StringComparison.OrdinalIgnoreCase));
+            if (delivery is null || string.IsNullOrWhiteSpace(claimToken)
+                || !CryptographicOperations.FixedTimeEquals(
+                    Encoding.UTF8.GetBytes(delivery.ClaimToken), Encoding.UTF8.GetBytes(claimToken)))
+            {
+                PublishRankedBroadcastProjectionWithoutCommit(latest, transaction, isolated);
+                return false;
+            }
+            if (delivery.CompletedAt is not null)
+            {
+                PublishRankedBroadcastProjectionWithoutCommit(latest, transaction, isolated);
                 return true;
             }
-            catch (L12PlatformStorageUnavailableException)
-            {
-                throw;
-            }
-            catch (Exception error)
-            {
-                _storageIssue = $"排位广播完成事务失败：{error.Message}";
-                throw new L12PlatformStorageUnavailableException(_storageIssue, error);
-            }
-        }
-        finally { Monitor.Exit(_gate); }
-    }
+
+            var nextGeneration = checked(latest.RankedBroadcastGeneration + 1);
+            var completed = now.ToUniversalTime();
+            using var update = connection.CreateCommand();
+            update.Transaction = transaction;
+            update.CommandText = """
+                UPDATE ranked_broadcast_deliveries
+                SET completed_utc=$completed,row_generation=$generation,row_digest=$digest
+                WHERE account_id=$account AND broadcast_id=$broadcast
+                  AND completed_utc IS NULL AND claim_token=$token;
+                """;
+            update.Parameters.AddWithValue("$completed", completed.ToString("O", CultureInfo.InvariantCulture));
+            update.Parameters.AddWithValue("$generation", nextGeneration);
+            update.Parameters.AddWithValue("$digest", RankedBroadcastDeliveryDigest(delivery.AccountId,
+                delivery.BroadcastId, delivery.ClaimToken, delivery.LeaseExpiresAt, completed, nextGeneration));
+            update.Parameters.AddWithValue("$account", delivery.AccountId);
+            update.Parameters.AddWithValue("$broadcast", delivery.BroadcastId);
+            update.Parameters.AddWithValue("$token", delivery.ClaimToken);
+            if (update.ExecuteNonQuery() != 1)
+                throw new L12PlatformStorageConflictException(
+                    new InvalidOperationException("排位广播完成 CAS 失败"));
+            AdvanceRankedBroadcastGeneration(connection, transaction,
+                latest.RankedBroadcastGeneration, nextGeneration);
+            delivery.CompletedAt = completed;
+            delivery.Generation = nextGeneration;
+            latest.RankedBroadcastGeneration = nextGeneration;
+            CommitRankedBroadcastProjection(latest, transaction, isolated,
+                "before-ranked-broadcast-complete-commit");
+            return true;
+        });
 
     private DataFile ReadRankedBroadcastCommittedProjection(SqliteConnection connection,
         SqliteTransaction transaction)
@@ -777,7 +812,8 @@ public sealed partial class L12PlatformStore
             ? Volatile.Read(ref _committedSessionActivity) with { RollbackSnapshot = rollbackSnapshot }
             : PrepareCommittedSessionActivity(latest, rollbackSnapshot);
         var readAnchor = isolated
-            ? PrepareRankedBroadcastReadAnchor(_data, rollbackSnapshot, _rankedBroadcastReadAnchor!.CoreChecksum)
+            ? PrepareRankedBroadcastReadAnchor(_data, rollbackSnapshot, _rankedBroadcastReadAnchor!.CoreChecksum,
+                _rankedBroadcastReadAnchor.FromStartup)
             : PrepareRankedBroadcastReadAnchor(latest, rollbackSnapshot);
         StorageFailureInjector?.Invoke(failureStage);
         StorageFailureInjector?.Invoke("after-ranked-broadcast-rollback-serialize");
@@ -840,10 +876,10 @@ public sealed partial class L12PlatformStore
                 ?? throw new InvalidDataException("排位广播已验证核心快照摘要缺失"));
 
     private RankedBroadcastReadAnchor PrepareRankedBroadcastReadAnchor(DataFile data, byte[] snapshot,
-        string coreChecksum)
+        string coreChecksum, bool fromStartup = false)
     {
         StorageFailureInjector?.Invoke("before-ranked-broadcast-read-anchor");
-        return new(coreChecksum, snapshot, new(data));
+        return new(coreChecksum, snapshot, new(data), fromStartup);
     }
 
     private static void EnableBroadcastMapping(SqliteConnection connection)
@@ -897,22 +933,29 @@ public sealed partial class L12PlatformStore
 
     private bool TryReadUnchangedRankedBroadcastProjection(SqliteConnection connection,
         SqliteTransaction transaction, out DataFile unchanged)
-        => TryReadUnchangedRankedBroadcastProjection(connection, transaction, out unchanged, out _);
-
-    // A candidate only authorizes reuse after a full core checksum and a fresh
-    // SQL projection comparison. The detached rows can then stage delivery writes.
-    private bool TryReadUnchangedRankedBroadcastProjection(SqliteConnection connection,
-        SqliteTransaction transaction, out DataFile unchanged, out DataFile probe)
     {
-        probe = null!;
         unchanged = _data;
+        return CurrentBroadcastAnchor() is { FromStartup: false } anchor
+            && VerifyBroadcastCore(connection, transaction, unchanged.Version, anchor.CoreChecksum)
+            && TryMatchBroadcastRows(connection, transaction, unchanged, out _);
+    }
+
+    private RankedBroadcastReadAnchor? CurrentBroadcastAnchor()
+    {
+        var unchanged = _data;
         var anchor = _rankedBroadcastReadAnchor;
         var committed = Volatile.Read(ref _committedSessionActivity);
         if (anchor is null || _adminTransactionDepth != 0 || !committed.Available
             || !anchor.Authority.TryGetTarget(out var authority) || !ReferenceEquals(authority, unchanged)
             || committed.Revision != unchanged.Version
             || !ReferenceEquals(anchor.RollbackSnapshot, _lastCommittedSnapshot)
-            || !ReferenceEquals(anchor.RollbackSnapshot, committed.RollbackSnapshot)) return false;
+            || !ReferenceEquals(anchor.RollbackSnapshot, committed.RollbackSnapshot)) return null;
+        return anchor;
+    }
+
+    private static bool VerifyBroadcastCore(SqliteConnection connection, SqliteTransaction transaction,
+        long version, string coreChecksum)
+    {
         using (var encoding = connection.CreateCommand())
         {
             encoding.Transaction = transaction;
@@ -926,7 +969,7 @@ public sealed partial class L12PlatformStore
             header.CommandText = $"SELECT storage_revision,snapshot_sha256 FROM platform_state WHERE singleton_id=1 AND storage_revision={CurrentRevisionSql};";
             using var reader = header.ExecuteReader();
             if (!reader.Read()) return false; // No base-only shortcut when audio rows are pending.
-            if (reader.GetInt64(0) != unchanged.Version || !FixedEquals(reader.GetString(1), anchor.CoreChecksum))
+            if (reader.GetInt64(0) != version || !FixedEquals(reader.GetString(1), coreChecksum))
                 return false;
         }
         // Read the TEXT column incrementally in the held SQLite transaction. This still verifies
@@ -934,9 +977,15 @@ public sealed partial class L12PlatformStore
         using (var blob = new SqliteBlob(connection, "platform_state", "snapshot_json", 1, readOnly: true))
         {
             var checksum = Convert.ToHexString(SHA256.HashData(blob)).ToLowerInvariant();
-            if (!FixedEquals(checksum, anchor.CoreChecksum))
+            if (!FixedEquals(checksum, coreChecksum))
                 throw new InvalidDataException("排位广播事务的平台快照校验和不匹配");
         }
+        return true;
+    }
+
+    private static bool TryMatchBroadcastRows(SqliteConnection connection, SqliteTransaction transaction,
+        DataFile unchanged, out DataFile probe)
+    {
         probe = new DataFile { Accounts = unchanged.Accounts };
         HydrateRankedBroadcastObjects(connection, probe, transaction);
         if (probe.RankedBroadcastGeneration != unchanged.RankedBroadcastGeneration

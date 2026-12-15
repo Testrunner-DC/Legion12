@@ -489,6 +489,10 @@ public sealed partial class L12PlatformStore
 
     public L12RankedBroadcastConfig RankedBroadcastSettings()
     {
+        // The immutable scalar settings travel with the same publication as the
+        // rest of the platform. A transaction owner must see its own staged edits.
+        if (!Monitor.IsEntered(_gate) && Volatile.Read(ref _committedSessionActivity) is { Available: true } committed)
+            return NormalizeRankedBroadcastConfig(committed.BroadcastSettings);
         lock (_gate) return NormalizeRankedBroadcastConfig(_data.RankedConfig?.Broadcast);
     }
 

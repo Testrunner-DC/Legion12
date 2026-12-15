@@ -197,13 +197,20 @@ public sealed partial class L12PlatformStore
             if (snapshot is null) PersistInitialSnapshot(connection, data);
             else data = ImportChangedLegacyMirrorIfNeeded(connection, data);
 
-            data = EnsureAndHydrateDeckDomainStorage(connection, data);
+            // The first read may predate a migration, mirror import or a concurrent
+            // writer. Only the post-migration capture identifies this in-memory core.
+            var captured = EnsureAndHydrateDeckDomainStorage(connection, data, out var capturedCoreChecksum);
+            data = captured;
             data = EnsureAndHydrateAccountSessionStorage(connection, data);
             data = EnsureAndHydrateLoginThrottleStorage(connection, data);
             data = EnsureAndHydrateAccountRelationshipStorage(connection, data);
             HydrateRankedBroadcastObjects(connection, data);
             MergeIndependentAudit(connection, data);
             _lastCommittedSnapshot = SerializeRollbackState(data);
+            // Only a candidate for low-priority delivery. The transaction must
+            // still verify the revision, every core byte and the SQL delivery rows.
+            if (ReferenceEquals(captured, data))
+                _rankedBroadcastReadAnchor = new(capturedCoreChecksum, _lastCommittedSnapshot, new(data), FromStartup: true);
             _storageMode = "sqlite";
             _storageWritable = true;
             _databaseIntegrityValid = true;
