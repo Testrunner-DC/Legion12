@@ -39,6 +39,7 @@ createApp({render:()=>h('main',{style:{boxSizing:'border-box',width:mode==='narr
 `
 const server=await createServer({root,configLoader:'runner',cacheDir:cache,server:{host:'127.0.0.1',port:0},plugins:[{name:'cover-consistency',enforce:'pre',resolveId(id){if(id==='/__cover__.js')return id},load(id){if(id==='/__cover__.js')return entry;return overrides.get(id.replaceAll('\\','/'))},configureServer(v){v.middlewares.use((req,res,next)=>{if(new URL(req.url||'/','http://fixture').pathname!=='/__cover__')return next();res.setHeader('Content-Type','text/html');res.end('<meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0;background:#080d12;color:#eee"><div id="app"></div><script type="module" src="/__cover__.js"></script>')})}}]})
 const tracked=['src/l12/DeckCover.vue','src/l12/site/BattleHubPage.vue','src/l12/L12DeckEditor.vue','src/l12/deckCover.ts','src/router/index.ts','scripts/test-deck-cover.mjs','scripts/test-tutorial-contract.mjs','scripts/verify-deck-cover-consistency.mjs',...['1_w','1_m','2_w','2_m','3_w','3_m','4_w','4_m'].map(name=>'src/assets/l12/battle/Match_'+name+'.png')]
+tracked.push(...fs.readdirSync(path.join(root,'src/assets/l12/ranked')).filter(f=>f.endsWith('.svg')||f==='index.ts').map(f=>'src/assets/l12/ranked/'+f))
 const hashes=()=>Object.fromEntries(tracked.map(p=>[p,crypto.createHash('sha256').update(overrides.get(path.join(root,p).replaceAll('\\','/'))??fs.readFileSync(path.join(root,p))).digest('hex')]))
 const report={baseline,fanBaseline,sourceBefore:hashes(),cases:[],failures:[],pageErrors:[],productionWrites:0,scope:'actual shared Cover/BattleHub/Editor with App-equivalent path-keyed RouterView transition; synthetic guest state; not physical mobile or live accounts'};let browser
 try{
@@ -104,6 +105,19 @@ try{
    assert.equal((await page.locator('.ranked-profile span').first().textContent()).trim(),'个人七曜值 1,234')
    const totals=page.locator('[data-ui-contract="season-totals-before-deck"] article');assert.equal(await totals.count(),3,'ranked lobby must retain all three faction totals')
    assert.deepEqual((await totals.allTextContents()).map(value=>value.replace(/\s/g,'')),['秩序371,500','混沌280,500','命运298,500'])
+   const emblem=page.locator('.public-match-head .rank-emblem')
+   await emblem.evaluate(img=>img.decode())
+   assert.equal(await page.locator('.ranked-profile').evaluate(el=>getComputedStyle(el).borderTopWidth),'0px','ranked identity must not restore a nested frame')
+   assert.ok((await emblem.getAttribute('src')).includes('order-3.svg'),'placed tierIndex 2 must show the third order badge')
+   assert.equal(await totals.locator('.faction-mark').count(),3)
+   const marks=await totals.locator('.faction-mark').evaluateAll(els=>els.map(el=>getComputedStyle(el).maskImage))
+   for (const [i,id] of ['order','chaos','fate'].entries()) assert.ok(marks[i].includes(id+'.svg'),'wrong faction logo for '+id)
+   await page.getByRole('button',{name:'休闲匹配',exact:true}).click()
+   assert.equal(await emblem.count(),0,'casual must not show a ranked badge')
+   assert.equal(await totals.count(),0,'casual must not show the ranked standings')
+   await page.getByRole('button',{name:'排位匹配',exact:true}).click()
+   await emblem.waitFor()
+   await page.mouse.move(0,0)
    for(const name of ['排位规则','改选派系','排位匹配','休闲匹配','开始排位匹配'])assert.equal(await page.getByRole('button',{name,exact:true}).count(),1,'ranked lobby must retain '+name)
   }
   if(!baseline&&mode==='friendly'){

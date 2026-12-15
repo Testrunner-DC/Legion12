@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "id": "20261215-ui-hub-insignia",
+  "date": "2026-12-15",
+  "audience": "players",
+  "title": "大厅新增排位徽记",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/assets/l12/ranked/chaos-1.svg",
+        "opcgpro-vue/src/assets/l12/ranked/chaos-2.svg",
+        "opcgpro-vue/src/assets/l12/ranked/chaos-3.svg",
+        "opcgpro-vue/src/assets/l12/ranked/chaos-4.svg",
+        "opcgpro-vue/src/assets/l12/ranked/chaos-5.svg",
+        "opcgpro-vue/src/assets/l12/ranked/chaos.svg",
+        "opcgpro-vue/src/assets/l12/ranked/fate-1.svg",
+        "opcgpro-vue/src/assets/l12/ranked/fate-2.svg",
+        "opcgpro-vue/src/assets/l12/ranked/fate-3.svg",
+        "opcgpro-vue/src/assets/l12/ranked/fate-4.svg",
+        "opcgpro-vue/src/assets/l12/ranked/fate-5.svg",
+        "opcgpro-vue/src/assets/l12/ranked/fate.svg",
+        "opcgpro-vue/src/assets/l12/ranked/index.ts",
+        "opcgpro-vue/src/assets/l12/ranked/order-1.svg",
+        "opcgpro-vue/src/assets/l12/ranked/order-2.svg",
+        "opcgpro-vue/src/assets/l12/ranked/order-3.svg",
+        "opcgpro-vue/src/assets/l12/ranked/order-4.svg",
+        "opcgpro-vue/src/assets/l12/ranked/order-5.svg",
+        "opcgpro-vue/src/assets/l12/ranked/order.svg",
+        "opcgpro-vue/src/l12/site/BattleHubPage.vue"
+      ],
+      "text": "定级后，大厅会显示当前派系和段位对应的徽记。匹配按钮和派系标志也已更新。"
+    }
+  ]
+}

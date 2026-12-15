@@ -15,6 +15,7 @@ import PublicWatchPanel from './PublicWatchPanel.vue'
 import TutorialPage from './TutorialPage.vue'
 import { maintenanceCountdown } from './maintenanceCountdown'
 import { isFriendlyDisasterMode, loadFriendlyDisasterMode, saveFriendlyDisasterMode } from '@/l12/friendlyRoomPreferences'
+import rankedArt from '@/assets/l12/ranked'
 import matchModeWide from '@/assets/l12/battle/Match_1_w.png'
 import matchModeMobile from '@/assets/l12/battle/Match_1_m.png'
 import roomModeWide from '@/assets/l12/battle/Match_2_w.png'
@@ -80,6 +81,24 @@ function formatSeasonPeriod() {
   return '未设置固定起止时间'
 }
 const ranked = ref<RankedOverview | null>(null)
+
+const currentFaction = computed(() => {
+  const view = ranked.value
+  if (!view?.profile.faction) return
+  const key = view.profile.faction
+  return view.config.factions.find(f => f.id === key || f.name === key)
+})
+const rankEmblem = computed(() => {
+  const faction = currentFaction.value
+  const profile = ranked.value?.profile
+  if (!faction || !profile?.placed) return
+  // The server sends a zero-based tier even during placement. Only display earned ranks.
+  const index = profile.tierIndex
+  if (Number.isInteger(index) && index >= 0 && index < 5) {
+    return rankedArt[`./${faction.id}-${index + 1}.svg`]
+  }
+})
+
 function normalizeRankedOverview(view: RankedOverview): RankedOverview {
   return { ...view, config: normalizeRankedConfig(view.config) }
 }
@@ -709,19 +728,55 @@ async function copyRoomCode() {
         <button data-lobby-art-slot="tutorial" aria-label="教学" :class="{ active: tab === 'tutorial' }" @click="tab = 'tutorial'"><picture class="mode-tab-art" aria-hidden="true"><source media="(max-width: 700px)" :srcset="tutorialModeMobile"><img loading="lazy" decoding="async" :src="tutorialModeWide" alt=""></picture><small>TUTORIAL</small><b>教学</b></button>
       </div>
 
-      <section v-if="tab === 'match'" class="mode-panel panel public-match"><header class="public-match-head"><div><small>PUBLIC MATCH</small><h2>公开匹配</h2></div><button v-if="selectedMatchMode === 'ranked'" class="ranked-rules-button" type="button" @click="rankedRulesOpen = true">排位规则</button></header>
-        <p v-if="selectedMatchMode === 'ranked' && operationsPolicy" class="season-name"><b>当前赛季</b><span>{{ operationsPolicy.season.name }}</span></p>
+      <section v-if="tab === 'match'" class="mode-panel panel public-match">
+        <header class="public-match-head">
+          <div class="match-identity">
+            <img v-if="selectedMatchMode === 'ranked' && rankEmblem && !changingFaction"
+              class="rank-emblem" :src="rankEmblem" alt="" width="78" height="72" />
+            <div class="match-summary">
+              <h2>公开匹配</h2>
+              <template v-if="selectedMatchMode === 'ranked'">
+                <span v-if="operationsPolicy" class="season-name">{{ operationsPolicy.season.name }}</span>
+                <div v-if="ranked?.profile.faction && !changingFaction" class="ranked-profile">
+                  <b :style="{ '--accent': currentFaction?.color }">{{ currentFaction?.name || ranked.profile.faction }} · {{ ranked.profile.placed ? ranked.profile.tier : `定级 ${ranked.profile.placementPlayed}/${ranked.config.placementMatches}` }}</b>
+                  <span>个人{{ ranked.profile.displayValue }}</span>
+                  <span v-if="ranked.profile.titles?.length">{{ ranked.profile.titles.join(' · ') }}</span>
+                  <span v-else-if="ranked.profile.title">{{ ranked.profile.title }}</span>
+                </div>
+              </template>
+            </div>
+          </div>
+          <div v-if="selectedMatchMode === 'ranked'" class="ranked-actions">
+            <button class="ranked-rules-button" type="button" @click="rankedRulesOpen = true">排位规则</button>
+            <button v-if="!props.matchmakingOnly && ranked?.profile.faction && !changingFaction"
+              type="button" @click="changingFaction = true">改选派系</button>
+          </div>
+        </header>
+
         <p v-if="props.matchmakingOnly && selectedMatchMode === 'ranked' && ranked && !ranked.profile.faction">请返回大厅选择本赛季派系，或使用休闲匹配。</p>
-        <div v-else-if="!props.matchmakingOnly && selectedMatchMode === 'ranked' && ranked && (!ranked.profile.faction || changingFaction)" class="faction-select"><b>{{ changingFaction ? '改选本赛季派系' : '选择本赛季派系' }}</b><strong v-if="changingFaction" class="faction-reset-warning">注意：确认更换后七曜值将清零，定级与本赛季战绩重新开始。</strong><span v-else>请选择本赛季参与排位的派系。</span><button v-if="changingFaction" :disabled="factionSaving" @click="changingFaction = false">返回，不更改</button><div><button v-for="faction in ranked.config.factions" :key="faction.id" :disabled="factionSaving || faction.name === ranked.profile.faction || faction.id === ranked.profile.faction" @click="chooseFaction(faction.id)">{{ faction.name }}</button></div></div>
-        <div v-else-if="selectedMatchMode === 'ranked' && ranked" class="ranked-profile"><b>{{ ranked.profile.faction }} · {{ ranked.profile.placed ? ranked.profile.tier : `定级 ${ranked.profile.placementPlayed}/${ranked.config.placementMatches}` }}</b><span>个人{{ ranked.profile.displayValue }}<template v-if="ranked.profile.titles?.length"> · {{ ranked.profile.titles.join(' · ') }}</template><template v-else-if="ranked.profile.title"> · {{ ranked.profile.title }}</template></span><button v-if="!props.matchmakingOnly" @click="changingFaction = true">改选派系</button></div>
+        <div v-else-if="!props.matchmakingOnly && selectedMatchMode === 'ranked' && ranked && (!ranked.profile.faction || changingFaction)" class="faction-select">
+          <b>{{ changingFaction ? '改选本赛季派系' : '选择本赛季派系' }}</b>
+          <strong v-if="changingFaction" class="faction-reset-warning">注意：确认更换后七曜值将清零，定级与本赛季战绩重新开始。</strong>
+          <span v-else>请选择本赛季参与排位的派系。</span>
+          <button v-if="changingFaction" :disabled="factionSaving" @click="changingFaction = false">返回，不更改</button>
+          <div>
+            <button v-for="faction in ranked.config.factions" :key="faction.id" :style="{ '--accent': faction.color }"
+              :disabled="factionSaving || faction.name === ranked.profile.faction || faction.id === ranked.profile.faction"
+              @click="chooseFaction(faction.id)">
+              <i aria-hidden="true" class="faction-mark" :style="{ maskImage: `url(${rankedArt['./' + faction.id + '.svg']})` }"></i>
+              {{ faction.name }}
+            </button>
+          </div>
+        </div>
         <p v-if="!props.matchmakingOnly" class="watch-disclosure">开局后，观战大厅将展示双方用户名和主宰。</p>
         <div class="match-action-stack"><div class="match-options"><button :aria-pressed="selectedMatchMode === 'ranked'" :class="{ active: selectedMatchMode === 'ranked' }" @click="selectedMatchMode = 'ranked'">排位匹配</button><button :aria-pressed="selectedMatchMode === 'casual'" :class="{ active: selectedMatchMode === 'casual' }" @click="selectedMatchMode = 'casual'">休闲匹配</button></div>
-          <button v-if="l12State.matchmaking?.queued" class="cancel-match" @click="cancelMatchmaking()">取消{{ l12State.matchmaking.mode === 'ranked' ? '排位' : '休闲' }}匹配</button><button v-else class="primary" :disabled="modeActionPending || !currentDeck || !!currentDeckError || maintenanceActive" @click="onMatch">{{ modeActionPending ? '正在校验牌库…' : `开始${selectedMatchMode === 'ranked' ? '排位' : '休闲'}匹配` }}</button>
+          <button v-if="l12State.matchmaking?.queued" class="cancel-match" @click="cancelMatchmaking()">取消{{ l12State.matchmaking.mode === 'ranked' ? '排位' : '休闲' }}匹配</button><button v-else class="primary match-start" :disabled="modeActionPending || !currentDeck || !!currentDeckError || maintenanceActive" @click="onMatch">{{ modeActionPending ? '正在校验牌库…' : `开始${selectedMatchMode === 'ranked' ? '排位' : '休闲'}匹配` }}</button>
         </div>
         <section v-if="!props.matchmakingOnly && selectedMatchMode === 'ranked' && ranked"
           class="faction-totals faction-totals--overview" data-ui-contract="season-totals-before-deck" aria-labelledby="season-factions">
           <h3 id="season-factions">赛季派系七曜值</h3>
           <article v-for="faction in ranked.config.factions" :key="faction.id" :style="{ '--accent': faction.color }">
+            <i aria-hidden="true" class="faction-mark" :style="{ maskImage: `url(${rankedArt['./' + faction.id + '.svg']})` }"></i>
             <b>{{ faction.name }}</b><span>{{ (ranked.factionTotals[faction.name] || 0).toLocaleString() }}</span>
           </article>
         </section>
@@ -790,15 +845,15 @@ async function copyRoomCode() {
 </template>
 
 <style scoped>
-.battle-hub.matchmaking-only{padding:14px}.matchmaking-only .current-deck{margin:0 0 12px}.matchmaking-only .mode-panel{margin:0;padding:16px}.matchmaking-only .ranked-profile{margin:8px 0}
+.battle-hub.matchmaking-only{padding:14px}.matchmaking-only .current-deck{margin:0 0 12px}.matchmaking-only .mode-panel{margin:0;padding:16px}
 .battle-hub>.tutorial-page.embedded{box-sizing:border-box;padding:22px;border:1px solid rgba(235,230,216,.17);background:#101821;box-shadow:0 18px 50px rgba(0,0,0,.18)}
 .faction-reset-warning{display:block;padding:14px;border:1px solid #d56d63;background:#30191b;color:#ffb6a9;font-weight:800;line-height:1.7}.ranked-rules-modal>footer{flex-wrap:wrap;gap:12px}
 
-.public-match-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}.public-match-head h2{margin:4px 0}.ranked-rules-button{min-height:44px;padding:6px 2px;border:0;border-bottom:1px solid #e1c759;background:transparent;color:#f0d46d;font-weight:900}.season-name{display:flex;align-items:baseline;gap:10px;width:max-content;padding:10px 14px;border-left:4px solid #d7bc55;background:#1d1b12;color:#ead982}.season-name b{font-size:14px}.season-name span{font-size:17px;font-weight:900}
+.public-match-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}.public-match-head h2{margin:4px 0}.ranked-rules-button{min-height:44px;padding:6px 2px;border:0;border-bottom:1px solid #e1c759;background:transparent;color:#f0d46d;font-weight:900}
 .mode-tabs{gap:9px;border:0!important;background:transparent!important}.mode-tabs button{min-width:0;white-space:nowrap;position:relative;isolation:isolate;display:flex;min-height:112px;align-items:flex-start;justify-content:flex-end;flex-direction:column;overflow:hidden;padding:16px!important;border:1px solid #34424b!important;background:#0a1117!important;color:#f4f1e8!important;text-align:left;transition:border-color .25s ease,box-shadow .25s ease,transform .25s ease}.mode-tab-art{position:absolute;z-index:-2;inset:0;filter:grayscale(1) brightness(.42) contrast(.9);transition:filter .25s ease,transform .35s ease}.mode-tab-art img{display:block;width:100%;height:100%;object-fit:cover;object-position:center}.mode-tabs button::after{content:'';position:absolute;z-index:-1;inset:0;background:linear-gradient(0deg,rgba(3,7,10,.94),rgba(3,7,10,.08) 78%)}.mode-tabs button small,.mode-tabs button b{position:relative;z-index:1}.mode-tabs button small{color:#d2d7d7;font:800 9px/1.2 'Microsoft YaHei','微软雅黑',sans-serif;letter-spacing:.13em}.mode-tabs button b{display:block;line-height:1.3;margin-top:5px;color:#fff;font-size:17px}.mode-tabs button.active{border-color:#d9bd65!important;box-shadow:inset 0 -3px 0 #d9bd65,0 12px 28px -18px rgba(217,189,101,.72)}.mode-tabs button.active .mode-tab-art{filter:none}.mode-tabs button:hover,.mode-tabs button:focus-visible{border-color:#e4ca77!important;transform:translateY(-1px)}.mode-tabs button:not(.active):hover .mode-tab-art,.mode-tabs button:not(.active):focus-visible .mode-tab-art{filter:grayscale(1) brightness(.58) contrast(.95);transform:scale(1.04)}.mode-tabs button.active:hover .mode-tab-art,.mode-tabs button.active:focus-visible .mode-tab-art{filter:brightness(1.06) saturate(1.04);transform:scale(1.04)}.mode-tabs button:focus-visible{outline:2px solid #55cbd2;outline-offset:2px}
 .ranked-rules-backdrop{position:fixed;z-index:4000;inset:0;display:grid;place-items:center;padding:20px;background:rgba(0,0,0,.68)}.ranked-rules-modal{box-sizing:border-box;display:grid;grid-template-rows:auto minmax(0,1fr) auto;width:min(760px,calc(100vw - 40px));max-height:min(820px,calc(100vh - 40px));overflow:hidden;border:1px solid #9b8438;background:#0d151d;color:#eef1ed;box-shadow:0 24px 80px #000}.ranked-rules-modal>header{display:flex;align-items:flex-start;justify-content:space-between;padding:20px 22px;border-bottom:1px solid #34414a}.ranked-rules-modal header small{color:#58c6cd;font:900 14px monospace;letter-spacing:.16em}.ranked-rules-modal header h2{margin:5px 0 2px}.ranked-rules-modal header p{margin:0;color:#d5ba59}.ranked-rules-modal header button{border:0;background:transparent;color:#b9c1c4;font-size:28px}.ranked-rules-scroll{display:grid;min-height:0;align-content:start;gap:12px;overflow-x:hidden;overflow-y:scroll;padding:18px 22px}.ranked-rules-scroll article{padding:14px;border:1px solid #2c3943;background:#101b25}.ranked-rules-scroll h3{margin:0 0 8px;color:#e7ce72}.ranked-rules-scroll p{margin:0;color:#b5c0c4;line-height:1.75}.rules-faction{display:grid;gap:6px;margin-top:10px;padding:10px;border-left:3px solid #7b63dd;background:#0b1219}.rules-faction span,.rules-faction small{color:#9caaaf;line-height:1.6}.ranked-rules-modal>footer{display:flex;justify-content:flex-end;padding:14px 22px;border-top:1px solid #34414a}.ranked-rules-modal>footer button{padding:10px 24px;border:1px solid #ddc15a;background:#332a12;color:#f0d879;font-weight:900}
 .season-card-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(132px,100%),1fr));gap:10px;margin-top:12px}.season-card-grid button{box-sizing:border-box;display:grid;min-width:0;gap:6px;padding:8px;overflow:hidden;border:1px solid #3b4a55;background:#0a1118;color:#eef1ed;text-align:left;cursor:pointer}.season-card-grid .l12-card-image{display:block;width:100%;aspect-ratio:5/7;min-width:0;background:#05090c}.season-card-grid b,.season-card-grid small,.season-card-grid span{min-width:0;overflow-wrap:anywhere}.season-card-grid b{font-size:13px}.season-card-grid small{color:#91a0a6}.season-card-grid span{color:#d9c56f;font-size:12px;line-height:1.45}.season-card-grid button:focus-visible{outline:2px solid #58c6cd;outline-offset:2px}
-.battle-hub{width:min(980px,calc(100% - 40px));min-height:100%;margin:0 auto;padding:34px 0 60px;font-family:'Microsoft YaHei','微软雅黑',sans-serif}.page-head{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:22px}.page-head small,.panel>small,.panel header small{color:#50c4cc;font:900 14px monospace;letter-spacing:.2em}.page-head h1{margin:5px 0;font-size:30px}.page-head p,.mode-panel>p{margin:0;color:#7c8990;font-size:14px;line-height:1.7}.server-state{display:flex;align-items:center;gap:8px;color:#7b858a;font-size:14px;font-weight:900}.server-state i{width:8px;height:8px;border-radius:50%;background:#687177}.server-state.online i{background:#54c695;box-shadow:0 0 8px #54c695}.panel{border:1px solid rgba(235,230,216,.17);background:#101821;box-shadow:0 18px 50px rgba(0,0,0,.18)}.current-deck{display:grid;grid-template-columns:58px 1fr auto;align-items:center;gap:16px;padding:18px}.deck-thumb{display:grid;width:52px;height:70px;place-items:center;border:1px solid #d2b76f;background:linear-gradient(145deg,#6e1825,#13252a);font-size:20px;font-weight:900}.current-deck small,.current-deck b,.current-deck span{display:block}.current-deck small{color:#728089;font-size:14px}.current-deck b{margin:4px 0;font-size:17px}.current-deck span{color:#7f8b91;font-size:14px}.current-deck-actions{text-align:right}.current-deck-actions span.invalid,.room-current-deck span.invalid{color:#ef9ca4}.current-deck-actions button,.room-current-deck button{margin-top:7px;padding:8px 11px;border:1px solid #d5b862;background:#151b1d;color:#ead083;font-size:14px;font-weight:900}.mode-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:18px 0;border:1px solid rgba(235,230,216,.17);background:#0b1117}.mode-tabs button{padding:14px;border:0;background:transparent;color:#738089;font-weight:900}.mode-tabs button.active{background:linear-gradient(135deg,#8b1c2a,#ad2d38);color:#fff}.mode-panel{padding:28px}.mode-panel h2{margin:6px 0 8px;font-size:23px}.mode-panel>p{max-width:650px}.mode-panel label{display:block;margin:20px 0 12px;color:#aab2b4;font-size:14px;font-weight:900}.mode-panel input,.mode-panel select{width:100%;padding:12px;border:1px solid #45535c;background:#080e14;color:#fff;outline:none}.mode-panel input:focus,.mode-panel select:focus{border-color:#50c4cc}.primary{border-color:#e2c473!important;background:#e2c473!important;color:#0a0d0f!important;font-weight:900}.mode-panel>button.primary{min-width:220px;margin-top:22px;padding:13px;border:1px solid}.match-options{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:20px}.match-options button{padding:15px;border:1px solid #3e4a52;background:#0b1117;color:#7b868b}.join-row{display:grid;grid-template-columns:1fr auto 1fr auto;align-items:center;gap:9px}.join-row button{height:42px;padding:0 18px;border:1px solid #52606a;background:#121c24;color:#fff}.join-row span{color:#68757c;font-size:14px}.room-settings{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:18px}.room-settings>div{padding:14px;border:1px solid #354149;background:#0b1218}.room-settings b{display:block;margin-bottom:8px;font-size:14px}.room-stage{padding:26px}.room-stage>header{display:flex;align-items:center;justify-content:space-between}.room-stage h2{margin:4px 0}.room-stage code{padding:9px 12px;border:1px solid #d9bc6d;color:#f0d889;font-size:17px;letter-spacing:.16em}.versus{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:60px;margin:24px 0}.versus article{display:flex;min-height:150px;flex-direction:column;align-items:center;justify-content:center;border:1px solid #37434a;background:#0a1117}.versus article.empty{opacity:.55}.versus span{color:#66747c;font:900 14px monospace;letter-spacing:.15em}.versus article>b{margin:10px 0 4px;font-size:20px}.versus p{margin:0;color:#78858b;font-size:14px}.versus em{margin-top:12px;color:#d9bb68;font-size:14px;font-style:normal;font-weight:900}.versus>strong{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:#a52b38}.room-current-deck{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:14px;padding:12px;border:1px solid #39464e;background:#0a1117}.room-current-deck :deep(.deck-profile){border:0;background:transparent}.room-current-deck>div{text-align:right}.room-current-deck span{display:block;color:#7f8b91;font-size:14px}.room-current-deck>p{color:#87939a;font-size:14px}.room-stage footer{display:flex;align-items:center;justify-content:space-between;margin-top:20px}.room-stage footer a{color:#55c4ca;font-size:14px;text-decoration:none}.room-stage footer button{min-width:220px;padding:12px;border:1px solid}.battle-notice{padding:11px;border-left:3px solid #a52b38;background:#211016;color:#e6a8ad;font-size:14px}
+.battle-hub{width:min(980px,calc(100% - 40px));min-height:100%;margin:0 auto;padding:34px 0 60px;font-family:'Microsoft YaHei','微软雅黑',sans-serif}.page-head{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:22px}.page-head small,.panel>small,.panel header small{color:#50c4cc;font:900 14px monospace;letter-spacing:.2em}.page-head h1{margin:5px 0;font-size:30px}.page-head p,.mode-panel>p{margin:0;color:#7c8990;font-size:14px;line-height:1.7}.server-state{display:flex;align-items:center;gap:8px;color:#7b858a;font-size:14px;font-weight:900}.server-state i{width:8px;height:8px;border-radius:50%;background:#687177}.server-state.online i{background:#54c695;box-shadow:0 0 8px #54c695}.panel{border:1px solid rgba(235,230,216,.17);background:#101821;box-shadow:0 18px 50px rgba(0,0,0,.18)}.current-deck{display:grid;grid-template-columns:58px 1fr auto;align-items:center;gap:16px;padding:18px}.deck-thumb{display:grid;width:52px;height:70px;place-items:center;border:1px solid #d2b76f;background:linear-gradient(145deg,#6e1825,#13252a);font-size:20px;font-weight:900}.current-deck small,.current-deck b,.current-deck span{display:block}.current-deck small{color:#728089;font-size:14px}.current-deck b{margin:4px 0;font-size:17px}.current-deck span{color:#7f8b91;font-size:14px}.current-deck-actions{text-align:right}.current-deck-actions span.invalid,.room-current-deck span.invalid{color:#ef9ca4}.current-deck-actions button,.room-current-deck button{margin-top:7px;padding:8px 11px;border:1px solid #d5b862;background:#151b1d;color:#ead083;font-size:14px;font-weight:900}.mode-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:18px 0;border:1px solid rgba(235,230,216,.17);background:#0b1117}.mode-tabs button{padding:14px;border:0;background:transparent;color:#738089;font-weight:900}.mode-tabs button.active{background:linear-gradient(135deg,#8b1c2a,#ad2d38);color:#fff}.mode-panel{padding:28px}.mode-panel h2{margin:6px 0 8px;font-size:23px}.mode-panel>p{max-width:650px}.mode-panel label{display:block;margin:20px 0 12px;color:#aab2b4;font-size:14px;font-weight:900}.mode-panel input,.mode-panel select{width:100%;padding:12px;border:1px solid #45535c;background:#080e14;color:#fff;outline:none}.mode-panel input:focus,.mode-panel select:focus{border-color:#50c4cc}.primary{font-weight:900}.primary:not(.match-start){border-color:#e2c473!important;background:#e2c473!important;color:#0a0d0f!important}.mode-panel>button.primary{min-width:220px;margin-top:22px;padding:13px;border:1px solid}.match-options{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:20px}.match-options button{padding:15px;border:1px solid #3e4a52;background:#0b1117;color:#7b868b}.join-row{display:grid;grid-template-columns:1fr auto 1fr auto;align-items:center;gap:9px}.join-row button{height:42px;padding:0 18px;border:1px solid #52606a;background:#121c24;color:#fff}.join-row span{color:#68757c;font-size:14px}.room-settings{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:18px}.room-settings>div{padding:14px;border:1px solid #354149;background:#0b1218}.room-settings b{display:block;margin-bottom:8px;font-size:14px}.room-stage{padding:26px}.room-stage>header{display:flex;align-items:center;justify-content:space-between}.room-stage h2{margin:4px 0}.room-stage code{padding:9px 12px;border:1px solid #d9bc6d;color:#f0d889;font-size:17px;letter-spacing:.16em}.versus{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:60px;margin:24px 0}.versus article{display:flex;min-height:150px;flex-direction:column;align-items:center;justify-content:center;border:1px solid #37434a;background:#0a1117}.versus article.empty{opacity:.55}.versus span{color:#66747c;font:900 14px monospace;letter-spacing:.15em}.versus article>b{margin:10px 0 4px;font-size:20px}.versus p{margin:0;color:#78858b;font-size:14px}.versus em{margin-top:12px;color:#d9bb68;font-size:14px;font-style:normal;font-weight:900}.versus>strong{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:#a52b38}.room-current-deck{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:14px;padding:12px;border:1px solid #39464e;background:#0a1117}.room-current-deck :deep(.deck-profile){border:0;background:transparent}.room-current-deck>div{text-align:right}.room-current-deck span{display:block;color:#7f8b91;font-size:14px}.room-current-deck>p{color:#87939a;font-size:14px}.room-stage footer{display:flex;align-items:center;justify-content:space-between;margin-top:20px}.room-stage footer a{color:#55c4ca;font-size:14px;text-decoration:none}.room-stage footer button{min-width:220px;padding:12px;border:1px solid}.battle-notice{padding:11px;border-left:3px solid #a52b38;background:#211016;color:#e6a8ad;font-size:14px}
 .match-action-stack{display:grid;gap:12px;margin-top:18px;padding:14px;border:1px solid #34424b;background:#0b1218}.match-action-stack .match-options{margin:0}.match-action-stack>.primary,.match-action-stack>.cancel-match{width:100%;min-height:48px;margin:0;padding:12px;border:1px solid}.friendly-entry-grid{display:grid;grid-template-columns:minmax(210px,.78fr) minmax(0,1.22fr);gap:12px;margin-top:18px}.friendly-entry-card{display:grid;align-content:start;gap:9px;padding:16px;border:1px solid #35434d;background:#0a1117}.friendly-entry-card small{color:#50c4cc;font:900 11px/1.2 'Microsoft YaHei','微软雅黑',sans-serif;letter-spacing:.14em}.friendly-entry-card h3,.friendly-entry-card p{margin:0}.friendly-entry-card h3{font-size:17px}.friendly-entry-card p{min-height:42px;color:#89969c;font-size:13px;line-height:1.6}.friendly-entry-card>button{min-height:46px;border:1px solid #52606a;background:#121c24;color:#fff;font-weight:900}.friendly-entry-card input{box-sizing:border-box}.friendly-entry-card .join-actions{margin-top:auto}.friendly-entry-card .join-actions button{min-height:44px;flex:1;border:1px solid #52606a;background:#121c24;color:#fff;font-weight:900}.room-settings-block{margin-top:14px;padding:14px;border:1px solid #34424b;background:#0b1218}.room-settings-block>header{display:flex;align-items:center;justify-content:space-between;gap:12px}.room-settings-block>header span{color:#78868d;font-size:13px}.room-settings-block .room-settings{margin-top:12px}.deck-selection-block{box-sizing:border-box;display:grid;grid-template-columns:minmax(140px,.55fr) minmax(320px,1fr);align-items:center;gap:22px;width:100%;margin:24px 0 0;padding:20px 0 0;border:0;border-top:1px solid #394851;background:transparent}.deck-selection-block>header{display:grid;align-content:center;gap:0;margin:0}.deck-selection-block>header div{display:grid;gap:3px}.deck-selection-block>header small{color:#50c4cc;font:900 10px/1.2 'Microsoft YaHei','微软雅黑',sans-serif;letter-spacing:.15em}.deck-selection-block>header b{font-size:16px}.deck-selection-block>header span{margin-top:8px;color:#aab5b9;font-size:13px;line-height:1.55;text-align:left}.deck-selection-block>header span.invalid{color:#ef9ca4}.deck-selection-trigger{display:block;width:100%;max-width:520px;justify-self:end;padding:0;border:0;background:transparent;color:#f4f1e8;text-align:left;cursor:pointer}.deck-selection-trigger:focus-visible{outline:2px solid #55cbd2;outline-offset:4px}.deck-selection-trigger:disabled{cursor:not-allowed;opacity:.66}.deck-selection-trigger :deep(.deck-cover){width:100%}.deck-selection-hint{display:block;padding:7px 2px 0;border:0;background:transparent;color:#9fadb2;font-size:12px;text-align:right}.deck-selection-trigger:not(:disabled):hover .deck-selection-hint,.deck-selection-trigger:focus-visible .deck-selection-hint{color:#fff}.deck-selection-block--room{margin-top:18px}
 @media(max-width:700px){.battle-hub{width:auto;padding:20px 12px 50px}.page-head{gap:12px}.page-head h1{font-size:25px}.current-deck{grid-template-columns:1fr}.current-deck-actions{text-align:left}.mode-panel{padding:20px}.join-row{grid-template-columns:1fr}.join-row span{text-align:center}.room-settings,.match-options,.versus,.room-current-deck{grid-template-columns:1fr}.room-current-deck>div{text-align:left}.versus{gap:10px}.versus>strong{display:none}.room-stage footer{align-items:stretch;flex-direction:column;gap:12px}.room-stage footer button{width:100%}}
 @media(max-width:700px){.friendly-entry-grid{grid-template-columns:1fr}.friendly-entry-card p{min-height:0}.deck-selection-block{grid-template-columns:1fr;gap:10px;margin-top:18px;padding-top:16px}.deck-selection-trigger{max-width:none;justify-self:stretch}.deck-selection-hint{text-align:left}.room-settings-block>header{align-items:flex-start;flex-direction:column;gap:4px}.mode-tabs{gap:6px}.mode-tabs button{min-height:88px;padding:10px!important}.mode-tabs button small{display:none}.mode-tabs button b{font-size:14px}}
@@ -815,12 +870,12 @@ async function copyRoomCode() {
 .long-term-announcements{display:grid;gap:7px;margin:0 0 12px}.long-term-announcements article{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:10px;padding:11px 13px;border:1px solid #705f34;border-left:4px solid #d6b85e;background:#18160f;color:#d8ddd9}.long-term-announcements b{color:#f0d477;font-size:14px;white-space:nowrap}.long-term-announcements span{white-space:pre-wrap;font-size:14px;line-height:1.65}
 .room-rule-editor{margin:0 0 18px;padding:14px;border:1px solid #695b36;background:#11140f}.room-rule-editor>header{display:flex;align-items:center;justify-content:space-between}.room-rule-editor>header span{color:#877d62;font-size:14px}.room-rule-editor>.room-settings{margin-top:12px}.room-rule-editor>button{display:block;margin:12px 0 0 auto;padding:9px 18px;border:1px solid #d7bb69;background:#d7bb69;color:#111;font-weight:900}
 @media(max-width:700px){.current-deck{grid-template-columns:1fr}}
-.match-options button.active{border-color:#d8ba65;background:#2a2414;color:#f4db90}.faction-totals{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:18px 0}.faction-totals--overview{margin:-1px 12px 18px;padding:12px;border:1px solid rgba(235,230,216,.17);background:#101821}.faction-totals article{padding:12px;border:1px solid var(--accent);background:#0a1117}.faction-totals b,.faction-totals span{display:block}.faction-totals span{margin-top:5px;color:#d8c77f;font-size:14px}.faction-select,.ranked-profile{margin:14px 0;padding:14px;border:1px solid #45535c;background:#0a1117}.faction-select>b,.faction-select>span,.ranked-profile>b,.ranked-profile>span{display:block}.faction-select>span,.ranked-profile>span{margin:5px 0;color:#89969b;font-size:14px}.faction-select>div{display:flex;gap:8px;margin-top:10px}.faction-select button,.ranked-profile button,.cancel-match{padding:9px 14px;border:1px solid #887239;background:#211d10;color:#f0d582}.ranked-profile{display:grid;grid-template-columns:1fr auto;align-items:center}.ranked-profile span{grid-column:1}.ranked-profile button{grid-row:1/3;grid-column:2}.cancel-match{min-width:220px;margin-top:22px}
+.match-options button.active{border-color:#d8ba65;background:#2a2414;color:#f4db90}.faction-totals{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:18px 0}.faction-totals--overview{margin:-1px 12px 18px;padding:12px;border:1px solid rgba(235,230,216,.17);background:#101821}.faction-totals article{padding:12px;border:1px solid var(--accent);background:#0a1117}.faction-totals b,.faction-totals span{display:block}.faction-totals span{margin-top:5px;color:#d8c77f;font-size:14px}.faction-select{margin:14px 0;padding:14px;border:1px solid #45535c;background:#0a1117}.faction-select>b,.faction-select>span{display:block}.faction-select>span{margin:5px 0;color:#89969b;font-size:14px}.faction-select>div{display:flex;gap:8px;margin-top:10px}.faction-select button,.cancel-match{padding:9px 14px;border:1px solid #887239;background:#211d10;color:#f0d582}.cancel-match{min-width:220px;margin-top:22px}
 .match-found-stage{display:grid;min-height:260px;place-items:center;padding:36px;text-align:center}.match-found-stage small{color:#50c4cc;font:900 14px monospace;letter-spacing:.2em}.match-found-stage h2{margin:4px 0 0;font-size:30px}.match-found-stage p{margin:0;color:#9aa5aa;font-size:14px}.match-found-stage code{padding:8px 12px;border:1px solid #d9bc6d;color:#f0d889;letter-spacing:.18em}
 .ranked-rules-modal{grid-template-rows:auto minmax(0,1fr) auto;height:min(820px,92vh);min-height:0}
 .ranked-rules-scroll{min-height:0;align-content:start;overflow-x:hidden;overflow-y:scroll;overscroll-behavior:contain;scrollbar-gutter:stable}
 @media(max-width:520px){.ranked-rules-backdrop{padding:10px}.ranked-rules-modal{width:calc(100vw - 20px);max-height:calc(100vh - 20px)}.ranked-rules-modal>header,.ranked-rules-modal>footer{padding:13px 14px}.ranked-rules-scroll{padding:12px}.ranked-rules-scroll article{padding:11px}}
-@media(max-width:520px){.battle-hub{padding:14px 10px 34px}.page-head{gap:7px;margin-bottom:13px}.page-head small,.panel>small,.panel header small,.match-found-stage small{font-size:10px;letter-spacing:.13em}.page-head h1{margin:3px 0;font-size:24px}.page-head p,.mode-panel>p,.server-state,.current-deck small,.current-deck span,.mode-panel label,.join-row span,.room-current-deck span,.room-current-deck>p,.battle-notice,.account-identity span,.account-identity b,.account-identity a,.player-online,.room-rule-summary b,.room-rule-summary span,.maintenance-banner,.policy-warning,.maintenance-banner strong,.long-term-announcements b,.long-term-announcements span,.room-rule-editor>header span{font-size:12px}.panel{box-shadow:0 10px 28px rgba(0,0,0,.16)}.current-deck{gap:8px;padding:11px}.deck-thumb{width:42px;height:56px;font-size:16px}.current-deck b{margin:2px 0;font-size:14px}.current-deck-actions button,.room-current-deck button,.room-code button{min-height:44px;margin-top:5px;padding:7px 9px;font-size:12px}.mode-tabs{margin:12px 0}.mode-tabs button{min-height:44px;padding:8px;font-size:12px}.mode-panel{padding:14px}.mode-panel h2{margin:3px 0 5px;font-size:18px}.mode-panel label{margin:13px 0 7px}.mode-panel input,.mode-panel select{min-height:44px;padding:8px;font-size:12px}.mode-panel>button.primary,.cancel-match{min-width:0;min-height:44px;margin-top:14px;padding:9px;font-size:13px}.match-options{gap:7px;margin-top:13px}.match-options button{min-height:44px;padding:8px;font-size:12px}.join-row{gap:7px}.join-row button{height:40px;padding:0 11px;font-size:12px}.room-settings{gap:8px;margin-top:12px}.room-settings>div{padding:10px}.room-settings b{margin-bottom:5px;font-size:12px}.room-stage{padding:14px}.room-stage h2{font-size:18px}.room-stage code{padding:7px 8px;font-size:13px}.versus{margin:14px 0}.versus article{min-height:104px}.versus span{font-size:10px}.versus article>b{margin:6px 0 2px;font-size:15px}.versus p,.versus em{font-size:12px}.room-stage footer{margin-top:14px}.room-stage footer a{font-size:12px}.room-stage footer button{min-width:0;min-height:44px;padding:9px;font-size:13px}.account-identity{gap:7px;margin:12px 0;padding:9px}.room-rule-summary{gap:5px;margin:-3px 0 12px;padding:8px}.faction-totals{gap:5px;margin:12px 0}.faction-totals article,.faction-totals--overview{padding:8px}.faction-totals span,.faction-select>span,.ranked-profile>span{font-size:12px}.faction-select,.ranked-profile{margin:10px 0;padding:10px}.faction-select>div{flex-wrap:wrap;margin-top:7px}.faction-select button,.ranked-profile button{min-height:44px;padding:7px 9px;font-size:12px}.match-found-stage{min-height:190px;padding:20px}.match-found-stage h2{font-size:23px}.match-found-stage p{font-size:12px}.ranked-rules-modal>header{padding:11px 12px}.ranked-rules-modal header small{font-size:10px}.ranked-rules-modal header h2{font-size:18px}.ranked-rules-modal header p,.ranked-rules-scroll p{font-size:12px}.ranked-rules-scroll{padding:10px}.ranked-rules-scroll article{padding:9px}.ranked-rules-scroll h3{font-size:14px}.ranked-rules-modal>footer{padding:10px 12px}.ranked-rules-modal>footer button{min-height:44px;padding:8px 16px;font-size:12px}}
+@media(max-width:520px){.battle-hub{padding:14px 10px 34px}.page-head{gap:7px;margin-bottom:13px}.page-head small,.panel>small,.panel header small,.match-found-stage small{font-size:10px;letter-spacing:.13em}.page-head h1{margin:3px 0;font-size:24px}.page-head p,.mode-panel>p,.server-state,.current-deck small,.current-deck span,.mode-panel label,.join-row span,.room-current-deck span,.room-current-deck>p,.battle-notice,.account-identity span,.account-identity b,.account-identity a,.player-online,.room-rule-summary b,.room-rule-summary span,.maintenance-banner,.policy-warning,.maintenance-banner strong,.long-term-announcements b,.long-term-announcements span,.room-rule-editor>header span{font-size:12px}.panel{box-shadow:0 10px 28px rgba(0,0,0,.16)}.current-deck{gap:8px;padding:11px}.deck-thumb{width:42px;height:56px;font-size:16px}.current-deck b{margin:2px 0;font-size:14px}.current-deck-actions button,.room-current-deck button,.room-code button{min-height:44px;margin-top:5px;padding:7px 9px;font-size:12px}.mode-tabs{margin:12px 0}.mode-tabs button{min-height:44px;padding:8px;font-size:12px}.mode-panel{padding:14px}.mode-panel h2{margin:3px 0 5px;font-size:18px}.mode-panel label{margin:13px 0 7px}.mode-panel input,.mode-panel select{min-height:44px;padding:8px;font-size:12px}.mode-panel>button.primary,.cancel-match{min-width:0;min-height:44px;margin-top:14px;padding:9px;font-size:13px}.match-options{gap:7px;margin-top:13px}.match-options button{min-height:44px;padding:8px;font-size:12px}.join-row{gap:7px}.join-row button{height:40px;padding:0 11px;font-size:12px}.room-settings{gap:8px;margin-top:12px}.room-settings>div{padding:10px}.room-settings b{margin-bottom:5px;font-size:12px}.room-stage{padding:14px}.room-stage h2{font-size:18px}.room-stage code{padding:7px 8px;font-size:13px}.versus{margin:14px 0}.versus article{min-height:104px}.versus span{font-size:10px}.versus article>b{margin:6px 0 2px;font-size:15px}.versus p,.versus em{font-size:12px}.room-stage footer{margin-top:14px}.room-stage footer a{font-size:12px}.room-stage footer button{min-width:0;min-height:44px;padding:9px;font-size:13px}.account-identity{gap:7px;margin:12px 0;padding:9px}.room-rule-summary{gap:5px;margin:-3px 0 12px;padding:8px}.faction-totals{gap:5px;margin:12px 0}.faction-totals article,.faction-totals--overview{padding:8px}.faction-totals span,.faction-select>span{font-size:12px}.faction-select{margin:10px 0;padding:10px}.faction-select>div{flex-wrap:wrap;margin-top:7px}.faction-select button{min-height:44px;padding:7px 9px;font-size:12px}.match-found-stage{min-height:190px;padding:20px}.match-found-stage h2{font-size:23px}.match-found-stage p{font-size:12px}.ranked-rules-modal>header{padding:11px 12px}.ranked-rules-modal header small{font-size:10px}.ranked-rules-modal header h2{font-size:18px}.ranked-rules-modal header p,.ranked-rules-scroll p{font-size:12px}.ranked-rules-scroll{padding:10px}.ranked-rules-scroll article{padding:9px}.ranked-rules-scroll h3{font-size:14px}.ranked-rules-modal>footer{padding:10px 12px}.ranked-rules-modal>footer button{min-height:44px;padding:8px 16px;font-size:12px}}
 @media(max-width:700px){.public-match-head{align-items:center}.public-match-head>div{min-width:0}.ranked-rules-button{flex:0 0 auto;font-size:12px}.page-head small,.panel>small,.panel header small{font-size:var(--l12-site-eyebrow,10.5px);letter-spacing:.13em}}
 /* A banner is a 12:5 card, not a full-row 104px strip. Wrap its actions by available host width. */
 .current-deck,.room-current-deck{display:flex;flex-wrap:wrap;align-items:center}
@@ -848,27 +903,56 @@ async function copyRoomCode() {
 .page-head p,.public-match-head small,.deck-selection-block--match>header small{display:none}
 .mode-tabs{margin:10px 0 14px}
 .mode-tabs button.active{box-shadow:inset 0 -3px #63d1d6}
-.public-match{padding:14px 22px 18px;background:linear-gradient(155deg,#203039de,#0a141cee);border:0;border-top:1px solid #485961}
-.public-match-head{align-items:center}
-.public-match-head h2{font-size:21px;margin:0}
-.public-match .season-name{margin:2px 0;gap:6px;padding:0;border:0;background:none;max-width:100%;overflow-wrap:anywhere}
-.public-match .season-name b{flex:none}
-.public-match .season-name span{font-size:14px}
-.public-match .ranked-profile{grid-template-columns:auto 1fr auto;gap:10px;margin:3px 0 8px;padding:0;border:0;background:none;overflow-wrap:anywhere}
-.public-match .ranked-profile span{grid-column:auto;color:#f0d88d;font-variant-numeric:tabular-nums}
-.public-match .ranked-profile button{grid-row:auto;grid-column:auto}
+.public-match{container-type:inline-size;padding:14px 22px 18px;background:linear-gradient(155deg,#203039de,#0a141cee);border:0;border-top:1px solid #485961}
+.public-match-head{align-items:center;min-height:72px}
+.match-identity,.ranked-actions{display:flex;align-items:center;gap:12px}
+.match-identity,.match-summary{min-width:0}
+.match-summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;overflow-wrap:anywhere}
+.rank-emblem{flex:none;object-fit:contain;filter:drop-shadow(0 2px 1px #0006)}
+.public-match-head h2{width:100%;font-size:22px;margin:0}
+.public-match .season-name{color:#bdcdd2;font-size:14px}
+.public-match .ranked-profile{display:contents}
+.public-match .ranked-profile b,.faction-totals--overview b{
+  color:var(--accent,#eee);
+  color:color-mix(in srgb,var(--accent,#eee) 55%,white);
+  color:oklch(from var(--accent,#eee) max(l,.78) c h);
+}
+.public-match .ranked-profile span{font-size:14px;color:#f0d88d;font-variant-numeric:tabular-nums}
+.ranked-actions{flex:none;gap:16px}
+.ranked-actions button{min-height:44px;padding:0 2px;border:0;background:none;color:#c7d7dc;font-weight:700}
+.ranked-actions button:hover{color:#fff}
+.faction-mark{display:inline-block;flex:none;width:30px;height:28px;mask:center / contain no-repeat;background:var(--accent)}
+.faction-select>div>button{display:inline-flex;align-items:center;gap:5px;min-height:44px}
+.faction-select .faction-mark{width:22px;height:22px}
 .public-match .match-action-stack{grid-template-columns:minmax(0,1.6fr) minmax(155px,1fr);align-items:stretch;gap:10px;margin:10px 0 0;padding:0;border:0;background:none}
 .match-action-stack .match-options{grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;border-bottom:1px solid #42535b}
 .match-options button{min-height:44px;padding:8px 4px;border:0;background:transparent;color:#b1c0c6}
 .match-options button.active{background:#55c7ce12;color:#fff;box-shadow:inset 0 -3px #63d1d6}
 .match-options button:hover{color:#fff}
-.match-action-stack>.primary:not(:disabled){color:#221c0d;background:linear-gradient(110deg,#f1da93,#dcb955);border-color:#f3dd97}
+.match-action-stack>.primary{
+  position:relative;border:0;letter-spacing:.06em;
+  color:#30200e;background:linear-gradient(177deg,#fff4bc36,transparent 50%,#a261121d),linear-gradient(109deg,#d5aa58,#f1d181 24%,#eac673 49%,#eac471 81%,#d7ac5d);
+  box-shadow:inset 0 1px #fff8d2cf,inset 0 -1px #886027,inset 1px 0 #ffefbc4d,inset -1px 0 #8454153d,0 2px 3px #0005;
+  text-shadow:0 1px #fff2bf55;
+}
+.match-action-stack>.primary::before,.match-action-stack>.primary::after{
+  content:'';position:absolute;top:50%;left:4%;width:9%;height:20px;transform:translateY(-50%);
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 20' fill='none' stroke='%235c3914'%3E%3Cpath d='M0 10H31L35 6L39 10L35 14L31 10M0 7H10L15 10L10 13H0'/%3E%3C/svg%3E") center/contain no-repeat;
+  filter:drop-shadow(0 1px #fff2bd94);opacity:.64;pointer-events:none
+}
+.match-action-stack>.primary::after{left:auto;right:4%;transform:translateY(-50%) scaleX(-1)}
+.match-action-stack>.primary:disabled{filter:grayscale(.5);opacity:.55}
+@media(hover:hover){.match-action-stack>.primary:enabled:hover{filter:brightness(1.06)}}
+.match-action-stack>.primary:enabled:active{box-shadow:inset 0 1px 3px #75430fb3;filter:brightness(.96)}
+@media(prefers-reduced-motion:no-preference){
+  .match-action-stack>.primary{transition:transform 90ms,box-shadow 140ms,filter 140ms}
+  .match-action-stack>.primary:enabled:active{transform:translateY(1px)}
+}
 .public-match button:focus-visible{outline:2px solid #78e5e8;outline-offset:2px}
 .faction-totals--overview{grid-template-columns:auto repeat(3,minmax(0,1fr));align-items:center;gap:0;margin:12px 0 0;padding:10px 0;border:0;border-top:1px solid #394851;background:none}
 .faction-totals--overview h3{margin:0;font-size:14px;color:#c5d3d9}
 .faction-totals--overview article{display:flex;align-items:center;justify-content:center;gap:8px;min-width:0;padding:0 5px;border:0;background:none;overflow-wrap:anywhere}
 .faction-totals--overview article+article{border-left:1px solid #394851}
-.faction-totals--overview b{color:var(--accent)}
 .faction-totals--overview span{margin:0;color:#eef4f5;font-size:16px;font-weight:750;font-variant-numeric:tabular-nums}
 .deck-selection-block--match{margin-top:8px;padding-top:12px}
 .deck-selection-block--match .deck-selection-trigger{max-width:400px}
@@ -876,20 +960,31 @@ async function copyRoomCode() {
   .battle-hub:not(.matchmaking-only){padding-block:12px 28px}
   .mode-tabs button{min-height:66px}
   .public-match{padding:10px}
-  .public-match .ranked-profile{grid-template-columns:minmax(0,1fr) auto;gap:0 6px;font-size:13px}
-  .public-match .ranked-profile span{grid-column:1;margin:2px 0}
-  .public-match .ranked-profile button{grid-column:2;grid-row:1/3}
-  .public-match .match-action-stack{grid-template-columns:1fr;gap:7px}
-  .faction-totals--overview{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 0}
-  .faction-totals--overview h3{grid-column:1/-1;font-size:13px}
-  .faction-totals--overview article{display:grid;justify-items:center;gap:3px;font-size:13px}
-  .faction-totals--overview span{font-size:14px}
   .deck-selection-block--match{margin:0;gap:6px}
   .deck-selection-block--match>header span{margin-top:3px}
   .deck-selection-block--match .deck-selection-trigger{max-width:none}
 }
 @media(prefers-reduced-motion:reduce){
   .mode-tabs button,.mode-tabs button .mode-tab-art{transition:none!important;transform:none!important}
+}
+@container (max-width:680px){
+  .public-match-head{gap:6px;min-height:68px}
+  .match-identity{gap:6px}
+  .rank-emblem{width:clamp(40px,16cqw,56px);height:56px}
+  .match-summary{gap:2px 6px;font-size:13px}
+  .public-match-head h2{width:auto;font-size:18px}
+  .public-match .season-name{font-size:12px}
+  .public-match .ranked-profile{display:flex;gap:1px 8px;flex-wrap:wrap;width:100%;font-size:13px}
+  .public-match .ranked-profile span{font-size:12px}
+  .ranked-actions{flex-direction:column;gap:0}
+  .ranked-actions button{min-height:36px;font-size:12px}
+  .faction-select>div>button{padding:6px;gap:4px}
+  .faction-mark{width:23px;height:22px}
+  .public-match .match-action-stack{grid-template-columns:1fr;gap:7px}
+  .faction-totals--overview{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 0}
+  .faction-totals--overview h3{grid-column:1/-1;font-size:13px}
+  .faction-totals--overview article{flex-wrap:wrap;gap:2px 4px;padding:0;font-size:13px}
+  .faction-totals--overview span{width:100%;text-align:center;font-size:14px}
 }
 .watch-disclosure{margin:10px 0 0;color:#aebdc4;font-size:12px}
 .battle-hub:has(>.mode-tabs){width:min(1116px,calc(100% - 40px))}
