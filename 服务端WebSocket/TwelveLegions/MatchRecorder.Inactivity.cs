@@ -31,10 +31,60 @@ public sealed partial class MatchRecorder
         catch { Interlocked.Decrement(ref _foregroundAppendOwners); throw; }
     }
 
-    private void ExitForegroundAppend()
+    // Owned exclusively under _appendWriteGate. Only a queued foreground
+    // write can inherit an open handle, never an active transaction or result.
+    private AppendWriter? _queuedWriter;
+
+    private sealed class AppendWriter(Microsoft.Data.Sqlite.SqliteConnection connection) : IDisposable
     {
-        _appendWriteGate.Release();
-        Interlocked.Decrement(ref _foregroundAppendOwners);
+        public Microsoft.Data.Sqlite.SqliteConnection Connection { get; } = connection;
+        public Microsoft.Data.Sqlite.SqliteCommand? Context;
+        public int Uses;
+        public void Dispose()
+        {
+            try { Context?.Dispose(); }
+            finally { Connection.Dispose(); }
+        }
+    }
+
+    private async ValueTask<AppendWriter> TakeAppendWriterAsync()
+    {
+        var writer = _queuedWriter;
+        _queuedWriter = null;
+        return writer ?? new AppendWriter(await OpenWriteConnectionAsync());
+    }
+
+    private void ExitForegroundAppend(AppendWriter? writer = null, bool committed = false, bool append = false)
+    {
+        try
+        {
+            int queued = Interlocked.Decrement(ref _foregroundAppendOwners);
+            // CompleteAsync also uses this gate, but opens its own connection.
+            // It drains any handoff rather than passing it over another operation.
+            if (_queuedWriter is { } unused)
+            {
+                _queuedWriter = null;
+                unused.Dispose();
+            }
+            if (writer is null) return;
+            if (committed && queued > 0 && ++writer.Uses < 32 && writer.Context is { } command)
+            {
+                try
+                {
+                    command.Transaction = null;
+                    command.Parameters["$match"].Value = "";
+                    _queuedWriter = writer;
+                }
+                catch { writer.Dispose(); throw; }
+            }
+            else writer.Dispose();
+        }
+        finally
+        {
+            if (append) L12SyntheticRecorderObservation.Record(L12SyntheticRecorderObservation.Append,
+                L12SyntheticRecorderObservation.HoldEnded);
+            _appendWriteGate.Release();
+        }
     }
 
     internal async Task<bool> VerifyInactivityRecoveryAsync(L12GameEngine engine, CancellationToken token = default)

@@ -321,12 +321,14 @@ public sealed partial class MatchRecorder
         else await EnterForegroundAppendAsync();
         L12SyntheticRecorderObservation.Record(L12SyntheticRecorderObservation.Append,
             L12SyntheticRecorderObservation.Acquired);
+        AppendWriter? writer = null;
+        var reusable = false;
         try
         {
             if (inactivityMaintenance && Volatile.Read(ref _foregroundAppendOwners) != 0) return false;
             budget?.Token.ThrowIfCancellationRequested();
-            await using var foregroundConnection = inactivityMaintenance ? null : await OpenWriteConnectionAsync();
-            var connection = maintenanceConnection ?? foregroundConnection!;
+            if (!inactivityMaintenance) writer = await TakeAppendWriterAsync();
+            var connection = maintenanceConnection ?? writer!.Connection;
             using var interrupt = inactivityMaintenance
                 ? new CardAnalyticsNativeCancellation(connection, budget!.Token) : null;
             await using var transaction = inactivityMaintenance ? connection.BeginTransaction(deferred: true)
@@ -349,8 +351,10 @@ public sealed partial class MatchRecorder
                     throw new InvalidOperationException("无活动平局仅适用于好友和休闲对局");
             }
             var transactionStartedAt = L12PerformanceMetrics.Start();
+            using var maintenanceRead = inactivityMaintenance ? CreateAppendContext(connection) : null;
+            var contextRead = maintenanceRead ?? (writer!.Context ??= CreateAppendContext(connection));
             var (identityReplacements, durableSignal, lastCheckpointSequence, previous, sameFirst, sandboxActive) =
-                await ReadAppendContextAsync(connection, transaction, engine.State, sequence, journalV2 && !lightweightRejection);
+                await ReadAppendContextAsync(contextRead, transaction, engine.State, sequence, journalV2 && !lightweightRejection);
             if (identityReplacements.Count > 0)
             {
                 // Never save a precompressed candidate containing a newly scrubbed identity.
@@ -454,7 +458,7 @@ public sealed partial class MatchRecorder
                 lastSignalSequence = reader.GetInt64(1);
             }
 
-            var append = connection.CreateCommand();
+            using var append = connection.CreateCommand();
             append.Transaction = transaction;
             append.CommandText = """
                 INSERT INTO match_events(match_id, sequence, received_utc, player_index, command_json, accepted,
@@ -475,7 +479,7 @@ public sealed partial class MatchRecorder
             await append.ExecuteNonQueryAsync();
             if (requestId is not null)
             {
-                var request = connection.CreateCommand();
+                using var request = connection.CreateCommand();
                 request.Transaction = transaction;
                 request.CommandText = """
                     INSERT INTO match_action_requests(
@@ -603,18 +607,25 @@ public sealed partial class MatchRecorder
                 engine.MarkEventsPersisted(engine.State.EventSequence);
                 engine.MarkCardFactsPersisted(engine.CardFactSignalSequence);
             }
+            reusable = !inactivityMaintenance;
             return true;
+        }
+        catch
+        {
+            // Includes any failure while disposing transaction-scoped resources.
+            reusable = false;
+            throw;
         }
         finally
         {
-            L12SyntheticRecorderObservation.Record(L12SyntheticRecorderObservation.Append,
-                L12SyntheticRecorderObservation.HoldEnded);
             if (inactivityMaintenance)
             {
+                L12SyntheticRecorderObservation.Record(L12SyntheticRecorderObservation.Append,
+                    L12SyntheticRecorderObservation.HoldEnded);
                 Interlocked.CompareExchange(ref _inactivityWriteCancellation, null, budget);
                 _appendWriteGate.Release();
             }
-            else ExitForegroundAppend();
+            else ExitForegroundAppend(writer, reusable, append: true);
         }
     }
 
@@ -638,15 +649,9 @@ public sealed partial class MatchRecorder
 
     private sealed record ExistingAppend(int PlayerIndex, bool Accepted, long Revision, string Hash, string? RequestId);
 
-    // Read all preconditions from the same transaction. No cached watermark or
-    // room-local identity can override a deletion or a previously committed retry.
-    private static async ValueTask<(IReadOnlyList<(string Value, string Replacement)> Replacements,
-        long Signal, long Checkpoint, ExistingAppend? Previous, bool SameFirst, bool SandboxActive)>
-        ReadAppendContextAsync(
-        SqliteConnection connection, SqliteTransaction transaction, L12GameState state, long sequence, bool checkpoint)
+    private static SqliteCommand CreateAppendContext(SqliteConnection connection)
     {
-        using var command = connection.CreateCommand();
-        command.Transaction = transaction;
+        var command = connection.CreateCommand();
         command.CommandText = """
             SELECT m.player_0, m.player_1, m.identity_scrubbed, m.last_fact_signal_sequence,
                    CASE WHEN $check THEN COALESCE(
@@ -658,9 +663,23 @@ public sealed partial class MatchRecorder
             LEFT JOIN match_events AS e ON e.match_id=m.match_id AND e.sequence=$sequence
             WHERE m.match_id=$match;
             """;
-        command.Parameters.AddWithValue("$match", state.MatchId);
-        command.Parameters.AddWithValue("$sequence", sequence);
-        command.Parameters.AddWithValue("$check", checkpoint);
+        command.Parameters.Add("$match", SqliteType.Text);
+        command.Parameters.Add("$sequence", SqliteType.Integer);
+        command.Parameters.Add("$check", SqliteType.Integer);
+        return command;
+    }
+
+    // Read all preconditions from the same transaction. No cached watermark or
+    // room-local identity can override a deletion or a previously committed retry.
+    private static async ValueTask<(IReadOnlyList<(string Value, string Replacement)> Replacements,
+        long Signal, long Checkpoint, ExistingAppend? Previous, bool SameFirst, bool SandboxActive)>
+        ReadAppendContextAsync(
+        SqliteCommand command, SqliteTransaction transaction, L12GameState state, long sequence, bool checkpoint)
+    {
+        command.Transaction = transaction;
+        command.Parameters["$match"].Value = state.MatchId;
+        command.Parameters["$sequence"].Value = sequence;
+        command.Parameters["$check"].Value = checkpoint;
         await using var reader = await command.ExecuteReaderAsync();
         if (!await reader.ReadAsync()) throw new KeyNotFoundException("找不到待追加的正式对局记录");
         var signal = reader.GetInt64(3);

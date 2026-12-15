@@ -97,7 +97,7 @@ public sealed partial class MatchRecorder : IAsyncDisposable
         try
         {
             await connection.OpenAsync(cancellationToken);
-            var command = connection.CreateCommand();
+            using var command = connection.CreateCommand();
             command.CommandText = $"PRAGMA main.journal_size_limit={JournalSizeLimitBytes};";
             var configuredLimit = Convert.ToInt64(
                 await command.ExecuteScalarAsync(cancellationToken));
