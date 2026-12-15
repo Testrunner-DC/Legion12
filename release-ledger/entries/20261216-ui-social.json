@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-ui-social",
+  "date": "2026-12-16",
+  "audience": "players",
+  "title": "好友与个人页面优化",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/site/AccountRecoveryPage.vue",
+        "opcgpro-vue/src/l12/site/FriendRequestNotifications.vue",
+        "opcgpro-vue/src/l12/site/FriendsPage.vue",
+        "opcgpro-vue/src/l12/site/ProfilePage.vue",
+        "opcgpro-vue/src/l12/site/RankingsPage.vue",
+        "opcgpro-vue/src/l12/site/ChatPanel.vue"
+      ],
+      "text": "好友列表可按名字查找，选中好友即可邀请、观战或查看战绩。手机上可从聊天返回列表，好友申请可稍后处理。精简排行榜和个人页，区分登录与注册提示，说明旧邮箱链接的状态。"
+    }
+  ]
+}
