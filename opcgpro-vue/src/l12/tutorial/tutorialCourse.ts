@@ -1,4 +1,9 @@
-import type { TutorialLessonId } from '../types'
+import type { TutorialLessonId, TrialLessonId } from '../types'
+
+// Standalone practice never reads or advances the main course sequence.
+export function isTutorialTrial(lesson: TutorialLessonId | undefined): lesson is TrialLessonId {
+  return lesson === 'breach' || lesson === 'ambush' || lesson === 'last-stand'
+}
 
 export const tutorialScenes = ['deploy', 'move', 'combat'] as const satisfies readonly TutorialLessonId[]
 export const tutorialSceneSequence: readonly TutorialLessonId[] = [...tutorialScenes, 'response', 'preparation', 'finale']

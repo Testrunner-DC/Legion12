@@ -9,7 +9,7 @@ import { masterProfileUrl } from '@/l12/specialAssets'
 import { loadDeckCatalog, type DeckCard } from '@/l12/decks'
 import type { TutorialLessonId } from '@/l12/types'
 import { guidedTutorialPersistenceState, loadGuidedTutorialProgress, markGuidedIntroductionRead, restartGuidedTutorial, retryGuidedTutorialProgress } from '@/l12/tutorial/tutorialProgress'
-import { tutorialChapters, tutorialIntroduction, tutorialScenes } from '@/l12/tutorial/tutorialCourse'
+import { isTutorialTrial, tutorialChapters, tutorialIntroduction, tutorialScenes } from '@/l12/tutorial/tutorialCourse'
 
 const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 const router = useRouter()
@@ -98,7 +98,7 @@ async function startPracticeScene(scene: TutorialLessonId) {
   const expectedAccountId = accountId.value
   const expectedToken = platformState.token
   if (!expectedAccountId || !expectedToken) { void router.push('/me'); return }
-  if (!progress.value.introductionRead) {
+  if (!isTutorialTrial(scene) && !progress.value.introductionRead) {
     if (!lastIntroduction.value) return
     unsaved.value = !markGuidedIntroductionRead(expectedAccountId)
     progress.value = loadGuidedTutorialProgress(expectedAccountId)
@@ -136,6 +136,13 @@ onBeforeUnmount(closeCardDetails)
     <header v-if="!props.embedded" class="tutorial-heading"><div><small>十二军团 · 新手教学</small><h1>初识十二军团</h1></div>
       <router-link v-if="!props.embedded" to="/battle">返回对战大厅</router-link>
     </header>
+    <nav class="trial-entry" aria-label="实战短篇" v-if="available">
+      <strong>实战短篇</strong>
+      <button type="button" :disabled="actionBusy || connecting" data-trial="breach"
+        @click="startPracticeScene('breach')">只差两击</button>
+      <button type="button" :disabled="actionBusy || connecting" data-trial="ambush"
+        @click="startPracticeScene('ambush')">宫门夜袭</button>
+    </nav>
     <ol class="course-path" :class="{ compact: props.embedded }" aria-label="教学主线"><li v-for="(chapter, index) in tutorialChapters" :key="chapter" :aria-label="chapter" :class="{ current: index === (progress.responseReviewed ? 2 : chapterComplete ? 1 : 0) }">
       <span>{{ props.embedded ? ['基础','响应','对局'][index] : chapter }}</span><small v-if="!props.embedded && index === 1">{{ progress.responseReviewed ? '已完成' : chapterComplete ? '下一步' : '完成第一章后继续' }}</small><small v-if="!props.embedded && index > 1">{{ progress.finaleReviewed ? '已完成' : progress.responseReviewed ? '下一步' : '完成第二章后继续' }}</small>
     </li></ol>
@@ -193,4 +200,10 @@ onBeforeUnmount(closeCardDetails)
 @media(max-width:700px){.course-path.compact{max-width:none}.tutorial-conversation.has-intro-cards{display:grid;grid-template-columns:1fr;grid-template-areas:'speaker' 'copy' 'flow' 'cards' 'action';gap:0}.tutorial-conversation.has-intro-cards>p:not(.resource-flow){margin-top:10px}.tutorial-conversation.has-intro-cards .intro-cards{margin:8px 0}.tutorial-conversation.has-intro-cards .intro-card>:first-child{height:148px}}
 @media(max-width:700px){:global(.catalog-detail-dialog:has(.tutorial-intro-detail-focus) .archive-modal-image){height:min(360px,44dvh)}:global(.catalog-detail-dialog:has(.tutorial-intro-detail-focus) .archive-modal-image .l12-card-image__img){object-fit:contain!important}}
 @media(max-height:480px) and (min-width:650px){.course-path.compact{float:none;max-width:280px;margin:0 0 6px}.tutorial-conversation.has-intro-cards{display:grid;grid-template-columns:minmax(0,1fr) 270px;grid-template-areas:'speaker cards' 'copy cards' 'flow cards' 'action cards';column-gap:18px;padding:12px 16px}.tutorial-conversation.has-intro-cards .intro-cards{float:none;width:auto;margin:0}.tutorial-conversation.has-intro-cards .intro-card{width:46%;padding:5px}.tutorial-conversation.has-intro-cards .intro-card>:first-child{height:105px}.tutorial-conversation.has-intro-cards .conversation-choices{clear:none;margin-top:5px}.tutorial-conversation.has-intro-cards>p:not(.resource-flow){margin-top:6px}.guide-speaker h2{font-size:17px}:global(.catalog-detail-dialog:has(.tutorial-intro-detail-focus) .archive-modal-image){height:250px}:global(.catalog-detail-dialog:has(.tutorial-intro-detail-focus) .archive-modal-image .l12-card-image__img){object-fit:contain!important}:global(.catalog-detail-dialog:has(.tutorial-intro-detail-focus) .archive-modal-detail){padding:0}:global(.catalog-detail-dialog:has(.tutorial-intro-detail-focus) .archive-number){display:none}:global(.catalog-detail-dialog:has(.tutorial-intro-detail-focus) .archive-modal-detail h2){margin:0 0 4px;font-size:20px}:global(.catalog-detail-dialog:has(.tutorial-intro-detail-focus) .archive-tags span){padding:2px 5px;font-size:11px}:global(.catalog-detail-dialog:has(.tutorial-intro-detail-focus) .archive-modal-detail dl){margin:5px 0}:global(.catalog-detail-dialog:has(.tutorial-intro-detail-focus) .archive-modal-detail dl>*){padding:4px 8px}:global(.catalog-detail-dialog:has(.tutorial-intro-detail-focus) .archive-modal-detail .archive-effect){padding:6px 8px}:global(.catalog-detail-dialog:has(.tutorial-intro-detail-focus) .archive-modal-detail .archive-effect p){margin-top:3px;font-size:11px;line-height:1.35}}
+.trial-entry{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}
+.trial-entry strong{font-size:14px;color:#eddaac;margin-right:4px}
+.trial-entry button{background:linear-gradient(#29363d,#14212a);color:#ffebc0;border:1px solid #a38a58;border-radius:5px;cursor:pointer;min-height:42px;padding:6px 14px;font:inherit;font-weight:700}
+.trial-entry button:hover,.trial-entry button:focus-visible{background:#453b25;border-color:#f4d088}
+.trial-entry button:disabled{opacity:.6;cursor:wait}
+@media(max-width:390px){.trial-entry{gap:5px}.trial-entry button{padding:6px 9px;font-size:14px}}
 </style>

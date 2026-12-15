@@ -237,7 +237,7 @@ check('placement points to front legion and back covered counter only', () => {
 })
 check('result keeps paid costs and automatically continues only after the real result', () => {
   const page = helpers.responseTutorialDialogue('completed', initial)[0]
-  assert.match(page.body, /费用都保留/); assert.match(page.body, /伤害也仍然存在/); assert.match(page.outcome, /自动进入下一步/)
+  assert.match(page.body, /聂隐娘已活跃登场/); assert.match(page.body, /伤害仍然生效，主宰还剩 4 点血/); assert.doesNotMatch(page.body, /费用都保留/); assert.match(page.outcome, /自动进入下一步/)
   assert.doesNotMatch(page.outcome, /确认结果.*才记录|继续主线/)
 })
 check('unknown step waits without providing an action or completion', () => {

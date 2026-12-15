@@ -108,11 +108,11 @@ export function responseTutorialDialogue(step: string, facts: ResponseTutorialFa
       `暗度陈仓是反击战术，当前费用 ${cardCost(facts.counter)}。将它盖伏到后排，并支付费用；现在还不会使军团登场。`,
       '盖伏是在准备之后的响应。', '对手此时只能看到盖伏卡。', currentCardAnchor(facts, facts.counter, '手牌中的暗度陈仓'))]
     case 'response-end-turn': return [page('response-prepared', '把行动权交给对方',
-      '暗度陈仓已盖伏，聂隐娘留在手牌。结束回合，观察对方进攻及反击出现的时机。',
+      '伏兵已就位。结束回合，等野猪王进攻。',
       '准备好不等于已经发动。', '原费用不会因为交接回合而退回。')]
     case 'response-pass': return []
     case 'response-defend': return [page('response-defense', '这次先不抵挡',
-      '对方正在进攻我方主宰。本次选择“不抵挡”，保留聂隐娘；主宰会先承受这次进攻，再出现暗度陈仓的响应时机。',
+      '这次保留聂隐娘。主宰先受伤，进攻后才能发动暗度陈仓。',
       '响应与抵挡是不同选择。', '后续反击不会抹去已经结算的伤害。')]
     case 'response-choose': return [page('response-after-attack', '进攻结束后，再发动反击',
       `我方主宰当前血量 ${facts.self.master.hp}。选择发动暗度陈仓；它不会抵挡或无效刚才的进攻，而是为军团登场创造机会。`,
@@ -126,12 +126,12 @@ export function responseTutorialDialogue(step: string, facts: ResponseTutorialFa
     case 'response-position': return [page('response-entry-position', '为军团选择位置',
       '选择亮起的合法空格。军团登场后的站位决定接下来可参与的攻防；本次先放前排。',
       '位置仍受当前效果与真实占位限制。', '不会覆盖已有军团。')]
-    case 'completed': return [page('response-result', '看清每一步的代价与结果',
-      `聂隐娘已活跃登场，我方主宰当前血量 ${facts.self.master.hp}。弃牌、盖伏和返还士气的费用都保留；刚才的伤害也仍然存在。`,
+    case 'completed': return [page('response-result', '伏兵出击',
+      `聂隐娘已活跃登场。伤害仍然生效，主宰还剩 ${facts.self.master.hp} 点血。`,
       '一次响应可能包含费用、选牌与选位，不能把它们当作多次发动。', '本段完成，自动进入下一步。',
       currentCardAnchor(facts, facts.legion, '已登场的聂隐娘'))]
     case 'response-retry': return [page('response-other-result', '这次形成了另一种局面',
-      '本次没有完成预定的检索与反击路线。已支付的费用和实际结果保留，可以重新练习。',
+      '这次没完成反击。重试时留意选牌和发动时机。',
       '其他选择可能合法，但不等于完成本段目标。', '不会自动退费或把未完成的步骤记为完成。')]
     default: return [page('response-wait', '等待当前练习场面', '正在准备下一步，请稍候。',
       '先看到场面，再指向操作。', '不会按点击次数跳过步骤。')]

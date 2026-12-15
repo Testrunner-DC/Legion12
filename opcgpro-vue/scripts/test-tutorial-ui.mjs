@@ -55,6 +55,9 @@ if (process.env.L12_TUTORIAL_VISUAL_SLICE_ONLY === '1' || firstChapterOnly || pr
     source: 'official public card asset manifest; bounded introduction and two frozen public decks', entries: Object.keys(visualCardManifest.cards).length }
 }
 const boundSources = ['opcgpro-vue/src/App.vue','opcgpro-vue/src/l12/GamePage.vue','opcgpro-vue/src/l12/net.ts','opcgpro-vue/src/l12/site/TutorialPage.vue','opcgpro-vue/src/l12/tutorial/TutorialGuidanceOverlay.vue','opcgpro-vue/src/l12/tutorial/tutorialProgress.ts','opcgpro-vue/src/l12/tutorial/tutorialCourse.ts','opcgpro-vue/src/l12/tutorial/tutorialGuidance.ts','opcgpro-vue/src/l12/site/BattleHubPage.vue','opcgpro-vue/src/l12/game/GameBoard.vue','opcgpro-vue/src/l12/game/GameActions.vue','opcgpro-vue/src/l12/game/HandArea.vue','opcgpro-vue/src/l12/game/PlayerMat.vue','opcgpro-vue/src/l12/game/PromptOverlay.vue']
+boundSources.push('opcgpro-vue/src/l12/tutorial/TutorialTrial.vue','opcgpro-vue/src/l12/tutorial/tutorialFinalChapter.ts',
+  'opcgpro-vue/scripts/tutorial-trial-play.mjs','opcgpro-vue/scripts/tutorial-preparation-play.mjs',
+  '服务端WebSocket/TwelveLegions/L12RoomManager.Ambush.cs')
 const hashes = () => Object.fromEntries(boundSources.map(name=>[name,crypto.createHash('sha256').update(fs.readFileSync(path.join(repo,name))).digest('hex').toUpperCase()]))
 boundSources.push('opcgpro-vue/src/l12/tutorial/tutorialResponseGuidance.ts','opcgpro-vue/src/l12/game/BattleOverlayPortal.vue',
   'opcgpro-vue/src/l12/notifications/browserNotifications.ts','opcgpro-vue/src/l12/notifications/realtimeNotificationPolicy.ts',
@@ -492,12 +495,15 @@ try {
       'Guide must fit physical viewport '+label)
     const logicalWidth=await shell.evaluate(e=>e.clientWidth)
     assert(logicalWidth>=280,'Readable guide width '+label)
-    if(await shell.getAttribute('data-tutorial-scene')==='preparation'&&viewport.width<1000) {
-      const promptBounds=await page.locator('.l12-prompt-overlay:not(.minimized) .prompt-panel').boundingBox()
+    if(await shell.getAttribute('data-tutorial-scene')==='preparation') {
+      const stage=page.locator('.l12-prompt-overlay:not(.minimized) .opening-presentation .opening-action:visible')
+      const keep=page.locator('[data-tutorial-action="confirm-mulligan"]:visible')
+      const promptBounds=await (await stage.count()?stage:await keep.count()?keep:page.locator('.l12-prompt-overlay:not(.minimized) .prompt-panel')).boundingBox()
       assert(promptBounds,'The actual preparation choices remain visible')
       const overlapX=Math.min(bounds.x+bounds.width,promptBounds.x+promptBounds.width)-Math.max(bounds.x,promptBounds.x)
       const overlapY=Math.min(bounds.y+bounds.height,promptBounds.y+promptBounds.height)-Math.max(bounds.y,promptBounds.y)
-      assert(overlapX<=2||overlapY<=2,'Preparation explanation must not obscure its cards or controls')
+      ;(report.trialBounds??=[]).push({label,bounds,promptBounds,overlapX,overlapY})
+      assert(overlapX<=0||overlapY<=0,'Preparation explanation must not obscure its cards or controls')
     }
     // Read-only geometry, not test control: arrows and focus never receive pointer input.
     const geometry=await page.locator('.tutorial-guide-layer').evaluate(e=>({
@@ -586,6 +592,14 @@ try {
     }
     throw new Error('Chosen prompt neither submitted nor exposed its confirmation: '+label)
   }
+  const practice=process.env.L12_TUTORIAL_PRACTICE
+  const screen=process.env.L12_TUTORIAL_SIZE||'844x390'
+  if(practice) {
+    assert(['trial','preparation'].includes(practice))
+    assert(['1366x768','844x390','390x844','667x375','568x320'].includes(screen))
+    assert(!firstChapterOnly&&!effectSliceOnly&&process.env.L12_NOTIFICATION_SETTINGS_ONLY!=='1'&&process.env.L12_TUTORIAL_VISUAL_SLICE_ONLY!=='1')
+  }
+  const [width,height]=screen.split('x').map(Number)
   const settingsOnly=process.env.L12_NOTIFICATION_SETTINGS_ONLY==='1'
   const visualSliceOnly=process.env.L12_TUTORIAL_VISUAL_SLICE_ONLY==='1'
   report.mode=settingsOnly?'actual-settings-only':visualSliceOnly?'real-component-visual-slice':effectSliceOnly?'mobile-effect-full-chain-slice':firstChapterOnly?'actual-first-chapter-auto-handoff':'continuous-course-and-actual-settings'
@@ -693,12 +707,19 @@ try {
     report.cases.push({scope:'Visual slice only: real shared card details for a card in the frozen public Chang\u2019e deck; no gameplay-chain claim.',visualCases})
   } else for(const [viewportIndex,viewport] of (effectSliceOnly
     ? effectViewports
-    : [{width:1366,height:768},{width:844,height:390},{width:390,height:844}]).entries()) {
+    : practice?[{width,height}]:[{width:1366,height:768},{width:844,height:390},{width:390,height:844}]).entries()) {
     await page.setViewportSize(viewport)
     if(settingsOnly){await inspectNotificationSettings(viewport);report.cases.push({viewport,scope:'settings-only; no gameplay'});continue}
     if(viewportIndex>0) {
       if(new URL(page.url()).pathname==='/battle') await tap(page.locator('.mode-tabs').getByRole('button',{name:'教学',exact:true}),'reopen the course after completion CTA')
       await tap(page.getByRole('button',{name:'重新学习第一章',exact:true}),'repeat coherent chapter')
+    }
+    if(practice) {
+      const helpers={page,viewport,report,waitState,observe,tap,visibleAction,choosePromptCard,resolveOwnPrompt,pause,guide,inspectGuide,readScene,
+        capture:name=>page.screenshot({path:path.join(out,name+'.png')})}
+      if(practice==='trial') await (await import('./tutorial-trial-play.mjs')).playTrials(helpers)
+      else await (await import('./tutorial-preparation-play.mjs')).playPreparation(helpers)
+      continue
     }
     const titles=await readIntroduction(viewport)
     const chapter={viewport,introduction:titles,scenes:[]}
