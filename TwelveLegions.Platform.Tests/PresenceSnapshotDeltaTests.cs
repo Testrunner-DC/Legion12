@@ -443,9 +443,11 @@ public sealed class PresenceSnapshotDeltaTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task LoopbackNegotiationLegacySyncAndReconnectKeepFullFallbacks(bool reuseOrder)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task LoopbackNegotiationLegacySyncAndReconnectKeepFullFallbacks(bool reuseOrder, bool delayLastHello)
     {
         var root = Path.Combine(Path.GetTempPath(), "l12-presence-delta-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -453,6 +455,8 @@ public sealed class PresenceSnapshotDeltaTests
         L12WebSocketServer? server = null;
         MatchRecorder? recorder = null;
         var sockets = new List<ClientWebSocket>();
+        var capturePending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseCapture = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
             Environment.SetEnvironmentVariable("L12_LISTEN_HOST", "127.0.0.1");
@@ -474,6 +478,18 @@ public sealed class PresenceSnapshotDeltaTests
                     Assert.True(store.ResolveFriendRequest(to, from, true).Success);
                 }
             server = new L12WebSocketServer(new L12RoomManager(catalog, recorder, store), recorder, store, catalog);
+            if (delayLastHello)
+            {
+                // Keep the last hello invalidation outstanding until both full
+                // syncs have arrived and a real room exists. A following refresh
+                // may have no targets, so this first capture must be newer.
+                server.BeforePresenceCaptureForTests = (sequence, cancellation) =>
+                {
+                    if (sequence != accounts.Length) return Task.CompletedTask;
+                    capturePending.TrySetResult();
+                    return releaseCapture.Task.WaitAsync(cancellation);
+                };
+            }
             await server.StartAsync(0);
             var uri = new UriBuilder(Assert.Single(server.Addresses)) { Scheme = "ws", Path = "/ws" }.Uri;
 
@@ -491,6 +507,7 @@ public sealed class PresenceSnapshotDeltaTests
                 sockets.Add(peer.Socket);
             }
 
+            if (delayLastHello) await capturePending.Task.WaitAsync(TimeSpan.FromSeconds(8));
             await SendAsync(negotiated.Socket, new { type = "syncPresence" });
             var negotiatedFull = await ReceivePresenceAsync(negotiated.Socket,
                 message => message["type"]?.GetValue<string>() == "presenceSnapshot"
@@ -502,6 +519,11 @@ public sealed class PresenceSnapshotDeltaTests
                     && message["items"]!.AsArray().Count == accounts.Length);
 
             await SendAsync(sockets[2], new { type = "createRoom" });
+            if (delayLastHello)
+            {
+                await ReceiveTypeAsync(sockets[2], "roomState");
+                releaseCapture.TrySetResult();
+            }
             var expectedBaseRevision = fullRevision;
             var roomAccountId = accounts[2].Account!.Id;
             var receivedItems = negotiatedFull["items"]!.AsArray().ToDictionary(
@@ -583,6 +605,7 @@ public sealed class PresenceSnapshotDeltaTests
         }
         finally
         {
+            releaseCapture.TrySetResult();
             foreach (var socket in sockets) socket.Abort();
             if (server is not null)
             {

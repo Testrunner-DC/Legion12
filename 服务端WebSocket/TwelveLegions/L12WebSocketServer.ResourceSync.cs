@@ -17,6 +17,8 @@ public sealed partial class L12WebSocketServer
     private readonly ConcurrentDictionary<string, long> _accountResourceRevisions =
         new(StringComparer.OrdinalIgnoreCase);
     private long _presenceResourceRevision;
+    private long _presenceInvalidationSequence;
+    internal Func<long, CancellationToken, Task>? BeforePresenceCaptureForTests { get; set; }
     private long _operationsResourceRevision;
     private long _rulesContentResourceRevision;
     private long _tournamentsResourceRevision;
@@ -110,8 +112,8 @@ public sealed partial class L12WebSocketServer
 
     private void NotifyPresenceChanged(IEnumerable<string>? accountIds = null)
     {
-        var revision = Interlocked.Increment(ref _presenceResourceRevision);
-        _presenceRefreshCoalescer.Request(revision, accountIds);
+        var invalidation = Interlocked.Increment(ref _presenceInvalidationSequence);
+        _presenceRefreshCoalescer.Request(invalidation, accountIds);
     }
 
     // The coalescer owns a single serialized emitter. Only compare two full
@@ -142,6 +144,8 @@ public sealed partial class L12WebSocketServer
     private async Task FlushPresenceRefreshAsync(L12PresenceRefreshBatch batch,
         CancellationToken cancellationToken)
     {
+        if (BeforePresenceCaptureForTests is { } beforeCapture)
+            await beforeCapture(batch.Revision, cancellationToken);
         var before = _lastAudience;
         _lastAudience = null;
         var generation = _platform.PresenceGeneration();
@@ -150,10 +154,15 @@ public sealed partial class L12WebSocketServer
         IReadOnlyCollection<string> targets = batch.AllAccounts
             ? before?.ChangedViewers(_platform, generation, policy, online) ?? _activeAccountSockets.Keys.ToArray()
             : batch.AccountIds;
+        // Invalidations may wait in the coalescer while a forced sync has
+        // already published the old state. This capture can include a newer
+        // room change whose own batch then has no remaining targets. Assign
+        // the wire revision here, never from the queued invalidation number.
+        var revision = targets.Count == 0 ? 0 : Interlocked.Increment(ref _presenceResourceRevision);
         var messages = new List<OutgoingMessage>(targets.Count);
         foreach (var accountId in targets)
             if (_activeAccountSockets.TryGetValue(accountId, out var sessionId))
-                messages.Add(PresenceSnapshotMessage(sessionId, accountId, batch.Revision, online, policy));
+                messages.Add(PresenceSnapshotMessage(sessionId, accountId, revision, online, policy));
         await SendManyAsync(messages, cancellationToken);
         if (batch.AllAccounts && generation is not null && ReferenceEquals(generation, _platform.PresenceGeneration()))
             _lastAudience = new(new(generation), policy, online);
