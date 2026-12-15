@@ -457,6 +457,94 @@ const filtered = computed<PoolCardAppearance[]>(() => filteredBaseCards.value.fl
   ...ownedAlternateArts.value.filter(art => art.baseCardId === card.id)
     .map(art => ({ key: `${card.id}:${art.id}`, card, art })),
 ]))
+const detailBody = ref<HTMLElement | null>(null)
+const poolScroller = ref<HTMLElement | null>(null)
+const poolFilters = ref<HTMLElement | null>(null)
+const recallFilters = ref(false)
+let previousPoolTop = 0
+let poolScrollDistance = 0
+let productSelectionChanged = false
+
+// Narrow phones scroll the whole pane. A short, wider phone scrolls the pool itself.
+function poolScrollRoot() {
+  return window.innerWidth <= 820 || deckEditorPortrait.value ? editorScrollContainer.value : poolScroller.value
+}
+function clearFilterRecall() {
+  recallFilters.value = false
+  previousPoolTop = 0
+  poolScrollDistance = 0
+}
+function onPoolScroll(event: Event) {
+  if (!poolFilters.value || mobilePane.value !== 'pool' || workspace.value !== 'gallery'
+    || !shouldOpenDeckEditorCardDetail(window.innerWidth, window.innerHeight)) return
+  const root = poolScrollRoot()
+  if (!root || root !== event.currentTarget) return
+  const top = Math.max(0, Math.min(root.scrollTop, root.scrollHeight - root.clientHeight))
+  const delta = top - previousPoolTop
+  previousPoolTop = top
+  if (top <= 1) { clearFilterRecall(); return }
+  if (!delta || editorModalOpen.value || poolSelectorOpen.value) return
+  // A change of direction starts a new gesture. Ignore small reversals from touch inertia.
+  poolScrollDistance = delta * poolScrollDistance < 0 ? delta : poolScrollDistance + delta
+  if (poolScrollDistance <= -32) recallFilters.value = true
+  if (poolScrollDistance >= 20 && !poolFilters.value.querySelector('input:focus, select:focus-visible')) recallFilters.value = false
+}
+watch([catalogTab, mobilePane, workspace, deckEditorPortrait], () => {
+  poolSelectorOpen.value = false
+  productSelectionChanged = false
+  clearFilterRecall()
+})
+function finishPoolSelection() {
+  poolSelectorOpen.value = false
+  if (productSelectionChanged) resetPoolPosition()
+  productSelectionChanged = false
+  poolFilters.value?.querySelector<HTMLButtonElement>('.pool-selector-trigger')?.focus({ preventScroll: true })
+}
+watch(() => selected.value?.id, () => {
+  if (detailBody.value) detailBody.value.scrollTop = 0
+}, { flush: 'post' })
+
+// Follow the visible catalog without changing the deck or opening a touch dialog.
+const visiblePoolCards = computed(() => {
+  if (catalogTab.value === 'main') return filteredBaseCards.value
+  if (catalogTab.value === 'master') return masters.value
+  return [...availableTrials.value, ...automaticExtraCards.value, ...derivedExtraCards.value]
+})
+watch(visiblePoolCards, cards => {
+  if (mobileDetailOpen.value || workspace.value !== 'gallery') return
+  if (!cards.some(card => card.id === selected.value?.id)) selected.value = cards[0] ?? null
+})
+function previewFocusedCard(event: FocusEvent, card: DeckCard) {
+  if (!shouldOpenDeckEditorCardDetail(window.innerWidth, window.innerHeight)
+    && (event.target as HTMLElement).matches(':focus-visible')) selected.value = card
+}
+const detailContext = computed(() => {
+  const card = selected.value
+  if (!card) return '卡牌信息'
+  if (MAIN_DECK_TYPES.has(card.cardType) && !isDerivedSpecialCard(card))
+    return `主牌库 · ${counts.value[card.id] ?? 0}/${allowedCopies(card)}`
+  if (card.id === masterId.value) return '当前主宰'
+  return cardTypeLabel(card.cardType, card.isCounterTactic)
+})
+
+// A changed filter must not leave the user halfway down an unrelated result set.
+watch([query, typeFilter, factionFilter, costFilter, troopsFilter, disasterFilter, legalityFilter, productFilters, sortMode], () => {
+  // Wait for multi-select to finish before returning to the first match.
+  if (poolSelectorOpen.value) { productSelectionChanged = true; return }
+  resetPoolPosition()
+}, { flush: 'post' })
+function resetPoolPosition() {
+  if (workspace.value !== 'gallery' || catalogTab.value !== 'main' || mobilePane.value !== 'pool') return
+  if (shouldOpenDeckEditorCardDetail(window.innerWidth, window.innerHeight)) {
+    const root = poolScrollRoot()
+    if (root) root.scrollTop = 0
+    clearFilterRecall()
+  } else {
+    const grid = poolScroller.value?.querySelector<HTMLElement>('.deck-card-grid')
+    if (grid) grid.scrollTop = 0
+  }
+}
+
 const construction = computed(() => ({
   name: deckName.value, masterId: masterId.value,
   cardIds: entries.value.flatMap(entry => Array(entry.count).fill(entry.card.id)),
@@ -753,6 +841,7 @@ function removeAppearance(entry: PoolCardAppearance) {
   const copies = normalizedAppearanceList(entry.card.id, count)
   const index = copies.lastIndexOf(artId)
   if (index < 0) return
+  selected.value = entry.card
   copies.splice(index, 1)
   const nextCounts = { ...counts.value }
   if (count <= 1) delete nextCounts[entry.card.id]
@@ -1365,11 +1454,11 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
     </nav>
 
     <main v-if="loading" class="deck-loading">正在载入卡牌数据…</main>
-    <main v-else ref="editorScrollContainer" class="deck-builder-grid" :class="{ 'detail-collapsed': detailCollapsed }" :data-mobile-pane="mobilePane">
+    <main v-else ref="editorScrollContainer" class="deck-builder-grid" @scroll.passive="onPoolScroll" :class="{ 'detail-collapsed': detailCollapsed }" :data-mobile-pane="mobilePane">
       <div class="deck-side-column">
       <aside class="deck-detail-panel grand-panel" :class="{ collapsed: detailCollapsed }">
-        <header class="detail-panel-heading"><div><p class="kicker">卡牌信息</p><h2>卡牌详情</h2></div><div class="detail-panel-actions"><button class="mobile-saved-decks-side-trigger" aria-haspopup="dialog" aria-controls="mobile-saved-decks-dialog" @click="mobileSavedDecksOpen = true">选择牌库</button><button @click="detailCollapsed = !detailCollapsed">{{ detailCollapsed ? '展开' : '收起' }}</button></div></header>
-        <section v-if="selected && !detailCollapsed" class="builder-card-detail archive-detail">
+        <header class="detail-panel-heading"><div><p class="kicker">{{ detailContext }}</p><h2>卡牌详情</h2></div><div class="detail-panel-actions"><button class="mobile-saved-decks-side-trigger" aria-haspopup="dialog" aria-controls="mobile-saved-decks-dialog" @click="mobileSavedDecksOpen = true">选择牌库</button><button @click="detailCollapsed = !detailCollapsed">{{ detailCollapsed ? '展开' : '收起' }}</button></div></header>
+        <section v-if="selected && !detailCollapsed" class="builder-card-detail archive-detail" ref="detailBody">
           <CardDetailContent :card="selected" :show-catalog-only="false"/>
           <div v-if="selectedAlternateArts.length && !MAIN_DECK_TYPES.has(selected.cardType)" class="alternate-art-selector">
             <CardChoiceField :key="selected.id" label="对局卡图" placeholder="使用原始卡图" required :items="artChoices"
@@ -1377,7 +1466,7 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
             <small>已选择的异画只改变本人的对局显示，不改变卡牌规则。</small>
           </div>
         </section>
-        <p v-else-if="!detailCollapsed" class="empty-detail">选择卡牌后在此查看详情。</p>
+        <p v-else-if="!detailCollapsed" class="empty-detail">{{ visiblePoolCards.length ? '选择卡牌后在此查看详情。' : '当前分类没有符合条件的卡牌。' }}</p>
       </aside>
       <button class="saved-deck-entry grand-panel" type="button" aria-haspopup="dialog" aria-controls="mobile-saved-decks-dialog" @click="mobileSavedDecksOpen = true">
         <span class="kicker">已保存牌库</span>
@@ -1393,7 +1482,7 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
         <button :class="{ active: workspace === 'hand' }" @click="setWorkspace('hand')">起手</button>
         <button v-if="publicationCode" :class="{ active: workspace === 'content' }" @click="setWorkspace('content')">公开内容</button>
       </nav>
-      <section v-show="workspace === 'gallery'" class="deck-catalog grand-panel">
+      <section v-show="workspace === 'gallery'" class="deck-catalog grand-panel" ref="poolScroller" @scroll.passive="onPoolScroll">
         <div class="pool-navigation">
           <nav class="catalog-tabs" aria-label="牌库构筑卡池分类">
             <button :class="{ active: catalogTab === 'master' }" @click="catalogTab = 'master'">主宰</button>
@@ -1402,11 +1491,15 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
           </nav>
           <span aria-live="polite">{{ catalogTab === 'master' ? masterAppearances.length : catalogTab === 'main' ? filtered.length : availableTrials.length + automaticExtraCards.length + derivedExtraCards.length }} 张结果</span>
         </div>
-        <section v-if="catalogTab === 'main'" class="catalog-filter-bar" aria-label="主牌库筛选">
+        <section v-if="catalogTab === 'main'" class="catalog-filter-bar" ref="poolFilters" :data-recalled="recallFilters || poolSelectorOpen || undefined" aria-label="主牌库筛选">
           <label class="filter-search"><span>搜索</span><input v-model="query" aria-label="搜索卡名、编号、效果" placeholder="卡名、编号、效果"/></label>
           <label>类型<select v-model="typeFilter"><option value="all">全部主牌</option><option v-for="(label,key) in typeLabels" :key="key" :value="key">{{ label }}</option></select></label>
-          <div class="product-filter-control"><span>卡池</span><button type="button" class="pool-selector-trigger" @click="poolSelectorOpen = !poolSelectorOpen">{{ productFilters.length ? `已选 ${productFilters.length} 个` : '全部卡池' }}</button>
-            <fieldset v-if="poolSelectorOpen" class="product-filter" aria-label="卡池"><legend>选择卡池</legend><button type="button" :class="{ active: !productFilters.length }" @click="productFilters = []">全部</button><button v-for="value in productOptions" :key="value" type="button" :class="{ active: productFilters.includes(value) }" :aria-pressed="productFilters.includes(value)" @click="toggleProductFilter(value)">{{ value }}</button><button type="button" class="pool-selector-close" @click="poolSelectorOpen = false">完成</button></fieldset>
+          <div class="product-filter-control"><span>卡池</span><button type="button" class="pool-selector-trigger" :aria-expanded="poolSelectorOpen" @click="poolSelectorOpen ? finishPoolSelection() : poolSelectorOpen = true">{{ productFilters.length ? `已选 ${productFilters.length} 个` : '全部卡池' }}</button>
+            <fieldset v-if="poolSelectorOpen" class="product-filter" aria-label="卡池" @keydown.esc.stop="finishPoolSelection">
+              <legend>选择卡池</legend>
+              <div class="pool-options"><button type="button" :class="{ active: !productFilters.length }" @click="productFilters = []">全部</button><button v-for="value in productOptions" :key="value" type="button" :class="{ active: productFilters.includes(value) }" :aria-pressed="productFilters.includes(value)" @click="toggleProductFilter(value)">{{ value }}</button></div>
+              <button type="button" class="pool-selector-close" @click="finishPoolSelection">完成</button>
+            </fieldset>
           </div>
           <label>阵营<select v-model="factionFilter"><option value="all">全部阵营</option><option v-for="(label,key) in factionLabels" :key="key" :value="key">{{ label }}</option></select></label>
           <label>费用<select v-model="costFilter"><option value="all">全部费用</option><option v-for="value in ['0','1','2','3','4','5','6','7+']" :key="value" :value="value">{{ value }}</option></select></label>
@@ -1418,14 +1511,14 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
         </section>
         <div v-if="catalogTab === 'master'" class="deck-card-grid">
           <article v-for="entry in masterAppearances" :key="entry.key" class="deck-card" :data-card-id="entry.card.id" :data-appearance-id="entry.art?.id || 'original'" :class="{ chosen: entry.card.id === masterId && (alternateArtSelections[entry.card.id] || '') === (entry.art?.id || ''), 'alternate-art-card': entry.art }" @click="selectCard(entry.card)">
-            <button class="card-image" @dblclick.stop="chooseMasterAppearance(entry)"><CardImage :card-id="entry.art?.cardImageId || entry.card.id" :legacy-url="entry.art ? (entry.art.builtIn ? undefined : entry.art.thumbnailUrl || entry.art.imageUrl) : entry.card.imageUrl" :alt="entry.card.nameZh" intent="thumb" :fit="deckEditorPortrait ? 'contain' : 'cover'"/></button>
+            <button class="card-image" @focus="previewFocusedCard($event, entry.card)" @dblclick.stop="chooseMasterAppearance(entry)"><CardImage :card-id="entry.art?.cardImageId || entry.card.id" :legacy-url="entry.art ? (entry.art.builtIn ? undefined : entry.art.thumbnailUrl || entry.art.imageUrl) : entry.card.imageUrl" :alt="entry.card.nameZh" intent="thumb" :fit="deckEditorPortrait ? 'contain' : 'cover'"/></button>
             <div><b>{{ entry.card.nameZh }}<em v-if="entry.art">异画</em></b><small>{{ entry.art?.artCode || entry.card.number }} · {{ factionLabels[entry.card.faction] }}</small></div>
             <button class="choose-special" @click.stop="chooseMasterAppearance(entry)">{{ entry.card.id === masterId && (alternateArtSelections[entry.card.id] || '') === (entry.art?.id || '') ? '已选择' : entry.art ? '使用异画' : '选择主宰' }}</button>
           </article>
         </div>
-        <div v-else-if="catalogTab === 'main'" class="deck-card-grid">
+        <div v-else-if="catalogTab === 'main'" class="deck-card-grid" @focusin="recallFilters = false">
           <article v-for="entry in filtered" :key="entry.key" class="deck-card" :data-card-id="entry.card.id" :data-appearance-id="entry.art?.id || 'original'" :class="{ chosen: appearanceCount(entry), 'alternate-art-card': entry.art, 'landscape-thumbnail': isHorizontalCardType(entry.card.cardType), invalid: entryIssue(entry.card, counts[entry.card.id] || 0) }" @click="selectCard(entry.card)">
-            <button class="card-image" @dblclick.stop="addAppearance(entry)">
+            <button class="card-image" @focus="previewFocusedCard($event, entry.card)" @dblclick.stop="addAppearance(entry)">
               <CardImage :card-id="entry.art ? (entry.art.cardImageId || entry.art.id) : entry.card.id" :legacy-url="entry.art && !entry.art.builtIn ? (entry.art.thumbnailUrl || entry.art.imageUrl) : entry.card.imageUrl" :alt="entry.art?.displayName || entry.card.nameZh" intent="thumb" :fit="deckEditorPortrait || isHorizontalCardType(entry.card.cardType) ? 'contain' : 'cover'"/>
               <b v-if="appearanceCount(entry)" class="copy-count">×{{ appearanceCount(entry) }}</b>
             </button>
@@ -1440,16 +1533,16 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
         </div>
         <div v-else class="deck-card-grid">
           <article v-for="trial in availableTrials" :key="trial.id" class="deck-card landscape-thumbnail" :class="{ chosen: specialIds.includes(trial.id) }" @click="selectCard(trial)">
-            <button class="card-image" @dblclick.stop="toggleTrial(trial)"><CardImage :card-id="trial.id" :legacy-url="trial.imageUrl" :alt="trial.nameZh" intent="thumb"/></button>
+            <button class="card-image" @focus="previewFocusedCard($event, trial)" @dblclick.stop="toggleTrial(trial)"><CardImage :card-id="trial.id" :legacy-url="trial.imageUrl" :alt="trial.nameZh" intent="thumb"/></button>
             <div><b>{{ trial.nameZh }}</b><small>{{ trial.number }} · 试炼</small></div>
             <button class="choose-special" @click.stop="toggleTrial(trial)">{{ specialIds.includes(trial.id) ? '移出额外区' : '加入额外区' }}</button>
           </article>
           <article v-for="card in automaticExtraCards" :key="card.id" class="deck-card chosen" @click="selectCard(card)">
-            <button class="card-image"><CardImage :card-id="extraCardPresentation(card).cardImageId" :legacy-url="extraCardPresentation(card).legacyUrl" :alt="card.nameZh" intent="thumb" :fit="deckEditorPortrait ? 'contain' : 'cover'"/></button>
+            <button class="card-image" @focus="previewFocusedCard($event, card)"><CardImage :card-id="extraCardPresentation(card).cardImageId" :legacy-url="extraCardPresentation(card).legacyUrl" :alt="card.nameZh" intent="thumb" :fit="deckEditorPortrait ? 'contain' : 'cover'"/></button>
             <div><b>{{ card.nameZh }}<em v-if="extraCardPresentation(card).art">异画</em></b><small>{{ card.number }} · 主宰专属</small></div><button class="choose-special" disabled>自动配置</button>
           </article>
           <article v-for="card in derivedExtraCards" :key="card.id" class="deck-card chosen" @click="selectCard(card)">
-            <button class="card-image"><CardImage :card-id="extraCardPresentation(card).cardImageId" :legacy-url="extraCardPresentation(card).legacyUrl" :alt="card.nameZh" intent="thumb" :fit="deckEditorPortrait ? 'contain' : 'cover'"/></button>
+            <button class="card-image" @focus="previewFocusedCard($event, card)"><CardImage :card-id="extraCardPresentation(card).cardImageId" :legacy-url="extraCardPresentation(card).legacyUrl" :alt="card.nameZh" intent="thumb" :fit="deckEditorPortrait ? 'contain' : 'cover'"/></button>
             <div><b>{{ card.nameZh }}<em v-if="extraCardPresentation(card).art">异画</em></b><small>{{ card.number }} · 效果衍生</small></div><button class="choose-special" disabled>效果生成</button>
           </article>
           <p v-if="!availableTrials.length && !automaticExtraCards.length && !derivedExtraCards.length" class="empty-extra">当前主宰没有可配置的额外卡牌。</p>
@@ -1836,6 +1929,65 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
     }
     .deck-builder-shell .deck-catalog .catalog-filter-bar :is(.filter-search,label:last-of-type) { grid-column: auto }
     .deck-catalog .catalog-filter-bar .product-filter { max-width: 55cqw }
+  }
+}
+.deck-catalog .pool-options { display: contents }
+.deck-builder-shell .builder-card-detail :deep(dl) {
+  display: grid;
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0,1fr);
+  grid-template-rows: auto auto;
+  background: transparent;
+  gap: 2px 4px;
+  margin-block: 10px;
+}
+.deck-builder-shell .builder-card-detail :deep(dl:empty) { display: none }
+.deck-builder-shell .builder-card-detail :deep(dl > :is(dt,dd)) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.deck-builder-shell .builder-card-detail :deep(.archive-effect p) { max-height: none; overflow: visible }
+/* Sticky positioning leaves the original grid tracks and scroll anchors intact. */
+@media (max-width: 820px), (max-width: 900px) and (max-height: 520px) {
+  .deck-catalog .catalog-filter-bar .product-filter-control { position: static }
+  .deck-catalog .catalog-filter-bar .product-filter-control .product-filter {
+    box-sizing: border-box;
+    inset: 0 0 auto;
+    width: 100%;
+    max-width: none;
+    max-height: min(270px,100dvh - 160px);
+    padding: 8px;
+    flex-flow: column nowrap;
+    overflow: hidden;
+    background: #102029;
+  }
+  .deck-catalog .catalog-filter-bar:has(.product-filter) { box-shadow: 0 -9px #11212a, 0 5px #11212a }
+  .deck-catalog .product-filter legend { float: left; padding: 0; font-size: 13px }
+  .deck-catalog .pool-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .deck-catalog .product-filter .pool-selector-close {
+    flex: none;
+    min-width: 76px;
+    min-height: 36px;
+    color: #f0d693;
+    border-color: #756642;
+  }
+  .deck-builder-shell .deck-catalog > .catalog-filter-bar[data-recalled] {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    background: #11212a;
+    box-shadow: 0 -5px #11212a, 0 5px #11212a, 0 9px 12px #0007;
   }
 }
 @media (hover:hover) {

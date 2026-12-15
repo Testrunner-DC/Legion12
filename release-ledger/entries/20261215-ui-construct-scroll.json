@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "20261215-ui-construct-scroll",
+  "date": "2026-12-15",
+  "audience": "players",
+  "title": "构筑查卡与选卡",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/L12DeckEditor.vue",
+        "opcgpro-vue/src/l12/SingleCardPicker.vue"
+      ],
+      "text": "牌库编辑器的详情栏会跟随当前卡牌，切换卡牌时从顶部开始阅读。手机浏览主牌库时，向上回滑就能再次筛选。选卡时短卡名占一行，长卡名自动换行。"
+    }
+  ]
+}

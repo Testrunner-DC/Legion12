@@ -193,7 +193,6 @@ const filtered = computed(() => {
   .single-card-grid { grid-template-columns: repeat(auto-fill,minmax(min(100%,108px),1fr)); gap: 6px; padding: 6px; }
   .single-card-result-card { gap: 4px; padding: 4px; }
   .single-card-result-card .single-card-image { height: 112px; min-height: 44px; aspect-ratio: auto; }
-  .single-card-result-card > b { min-height: 2.6em; max-height: 2.6em; overflow: auto; white-space: normal; line-height: 1.3; }
   .single-card-result-card > :is(small,span) { font-size: .6875rem; }
   .single-card-actions button { min-width: 44px; min-height: 44px; font-size: .8125rem; }
 }
@@ -204,6 +203,7 @@ const filtered = computed(() => {
 .single-card-picker .single-card-result { color: #a9bec4 }
 .single-card-picker .single-card-grid { min-width: 0; min-height: 0; overscroll-behavior: contain; padding-top: 4px }
 .single-card-grid .single-card-result-card {
+  gap: 3px;
   background: transparent;
   border-color: transparent;
   border-radius: 0;
@@ -212,6 +212,11 @@ const filtered = computed(() => {
 .single-card-grid .single-card-result-card:is(:hover,:focus-within) {
   background: linear-gradient(0deg,#18323b,transparent);
   box-shadow: inset 0 -2px #63c8c7;
+}
+.single-card-grid .single-card-result-card > b {
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .single-card-grid .single-card-result-card > small { color: #c8b47d; letter-spacing: 0 }
 .single-card-result-card .single-card-actions button {
@@ -246,7 +251,6 @@ const filtered = computed(() => {
   .single-card-picker-mask .single-card-picker { height: 100%; max-height: 100% }
   .single-card-picker .single-card-result { padding-block: 2px }
   .single-card-picker .single-card-result-card .single-card-image { height: clamp(54px,calc(100dvh - 260px),104px) }
-  .single-card-picker .single-card-result-card > b { min-height: 1.3em }
   .single-card-picker .single-card-result-card { gap: 2px; padding-block: 1px }
 }
 </style>
