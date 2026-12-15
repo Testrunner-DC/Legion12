@@ -329,6 +329,7 @@ public sealed partial class L12PlatformStore
 
         try
         {
+            phases.Start();
             using var connection = OpenDatabase(_databasePath, readOnly: false);
             if (audioOnly is null)
             {
@@ -336,8 +337,12 @@ public sealed partial class L12PlatformStore
                 FilterMigratedAuditSnapshot(connection, _data);
             }
             var expectedRevision = _data.Version;
+            // Deck objects, session rows and hot profile changes share the same
+            // core proof. Their transaction-specific writes and CAS still run first.
             var eligible = entry is SaveEntry.Login or SaveEntry.LoginDenied or SaveEntry.Friend
-                && objectWrite is null && !privateDeckObjectWrite && chatAccountDeletions.Length == 0;
+                    or SaveEntry.Logout or SaveEntry.PrivateDeck or SaveEntry.Settings or SaveEntry.Ranked
+                && (objectWrite is null || privateDeckObjectWrite) && chatAccountDeletions.Length == 0
+                && audioOnly is null;
             if (eligible && Environment.Is64BitProcess
                 && RollbackHistory.TryGetValue(_lastCommittedSnapshot, out var priorCore)
                 && priorCore.CoreBytes >= LargeCoreBytes && priorCore.Proof is not null)
@@ -353,6 +358,8 @@ public sealed partial class L12PlatformStore
             _data.BusinessVersion ??= _data.Version;
             _data.Version++;
             if (businessChange) _data.BusinessVersion++;
+            phases.OpenAndSchema = phases.ElapsedMs();
+            phases.Start();
             using var transaction = connection.BeginTransaction(deferred: false);
             var initialChanges = L12ExperienceMetrics.Changes(connection);
             var validatedAudit = audioOnly is null
@@ -368,11 +375,15 @@ public sealed partial class L12PlatformStore
                     throw new L12PlatformStorageConflictException(expectedRevision, currentRevision);
             }
             string? snapshotChecksum = null;
-            string? verifiedBase = null;
+            phases.AdmissionAndAudit = phases.ElapsedMs();
+            phases.Start();
+            HistoryMember? verifiedBase = null;
+            var suffixCapacity = 0;
             bool patched = false, skipped = false;
             if (audioOnly is not null)
             {
                 WriteAudioRow(connection, transaction, expectedRevision, audioOnly.Id, AudioView(audioOnly));
+                phases.DomainSync = phases.ElapsedMs();
             }
             else
             {
@@ -392,8 +403,9 @@ public sealed partial class L12PlatformStore
                 SynchronizeFriendRows(connection, transaction, _data.Friends);
                 SynchronizeBlockedAccountRows(connection, transaction, _data.BlockedAccounts);
                 StorageFailureInjector?.Invoke("before-snapshot-write");
+                phases.DomainSync = phases.ElapsedMs();
                 var snapshot = PrepareSmallMutation(connection, transaction, expectedRevision, eligible,
-                    ref phases, out patched, out skipped, out verifiedBase);
+                    ref phases, out patched, out skipped, out verifiedBase, out suffixCapacity);
                 if (privateDeckObjectWrite) StorageFailureInjector?.Invoke("before-private-deck-snapshot");
                 // Reuse the size already computed by the serializer. Never walk the snapshot again.
                 snapshotBytes = snapshot.JsonValue switch
@@ -405,20 +417,28 @@ public sealed partial class L12PlatformStore
                 };
                 snapshotChecksum = snapshot.Checksum;
                 if (!patched)
+                {
                     UpsertSnapshotCas(connection, transaction, snapshot, snapshotChecksum,
                         _data, expectedRevision, privateDeckObjectWrite, ref phases);
+                }
+                phases.Start();
+                if (!patched && snapshot.JsonValue is StreamedCoreSnapshot { ReservedSuffix: true } complete)
+                    suffixCapacity = VerifySuffix(connection, complete);
                 StorageFailureInjector?.Invoke("before-audit-append");
                 AppendIndependentAudit(connection, transaction, _data.AdminAudit, validatedAudit);
                 StorageFailureInjector?.Invoke("after-audit-append");
+                phases.VerifyAndAppend = phases.ElapsedMs();
             }
             StorageFailureInjector?.Invoke("before-commit");
             phases.Start();
             var reusedHistory = false;
             var rollbackSnapshot = snapshotBytes >= LargeCoreBytes && snapshotChecksum is not null
-                ? PreparePartitionedRollback(snapshotChecksum, patched ? verifiedBase : null, checked((int)snapshotBytes), out reusedHistory)
+                ? PreparePartitionedRollback(snapshotChecksum, verifiedBase, checked((int)snapshotBytes),
+                    suffixCapacity, out reusedHistory)
                 : SerializeRollbackState(_data);
             phases.RollbackImage = phases.ElapsedMs();
             phases.Start();
+            phases.ReusedHistory = reusedHistory;
             var sessionActivity = PrepareCommittedSessionActivityMeasured(_data, rollbackSnapshot);
             // The broadcast objects were synchronized and read back in this same
             // transaction. Prepare all allocations before commit, then publish
@@ -1175,7 +1195,8 @@ public sealed partial class L12PlatformStore
     }
 
     private static JsonSerializerOptions CreatePlatformJsonOptions(bool writeIndented, bool includeAuditLedger,
-        bool includeSessions, bool includeLoginThrottles, bool includeAccountRelationships, bool coreProof = false, bool versionTail = false)
+        bool includeSessions, bool includeLoginThrottles, bool includeAccountRelationships, bool coreProof = false,
+        bool versionTail = false, bool suffixOnly = false)
     {
         var resolver = new DefaultJsonTypeInfoResolver();
         resolver.Modifiers.Add(typeInfo =>
@@ -1184,7 +1205,14 @@ public sealed partial class L12PlatformStore
             {
                 foreach (var field in typeInfo.Properties)
                 {
-                    if (field.Name == nameof(DataFile.Version))
+                    // Explicit order makes the serialized suffix independent of
+                    // the declaration order, including future DataFile properties.
+                    if (HistoricalProperty(field.Name))
+                    {
+                        field.Order = -1;
+                        if (suffixOnly) field.ShouldSerialize = static (_, _) => false;
+                    }
+                    else if (field.Name == nameof(DataFile.Version))
                     {
                         field.Order = int.MaxValue - 1;
                         field.CustomConverter = new VersionNumber();
@@ -1198,8 +1226,10 @@ public sealed partial class L12PlatformStore
             }
             if (coreProof)
                 foreach (var field in typeInfo.Properties)
-                    if ((typeInfo.Type == typeof(DataFile) && field.Name is nameof(DataFile.Version) or nameof(DataFile.BusinessVersion))
-                        || (typeInfo.Type == typeof(AdminCommandRow) && field.Name is nameof(AdminCommandRow.PayloadJson) or nameof(AdminCommandRow.ResultJson)))
+                    if ((typeInfo.Type == typeof(DataFile) && !HistoricalProperty(field.Name))
+                        || (typeInfo.Type == typeof(AdminCommandRow) && field.Name is nameof(AdminCommandRow.PayloadJson) or nameof(AdminCommandRow.ResultJson))
+                        || (typeInfo.Type == typeof(ContentVersionRow) && field.Name == nameof(ContentVersionRow.Value))
+                        || (typeInfo.Type == typeof(EffectWorkbenchVersionRow) && field.Name == nameof(EffectWorkbenchVersionRow.DraftJson)))
                         field.ShouldSerialize = static (_, _) => false;
             if (typeInfo.Type == typeof(DataFile))
             {
@@ -1733,8 +1763,13 @@ public sealed partial class L12PlatformStore
     // Do not pool these bytes: the parameter must own them through ExecuteNonQuery.
     private sealed record CoreSnapshot(object JsonValue, string Checksum);
 
+    // Independent snapshot writers (migration, recovery, season finalization)
+    // retain their exact three-argument canonical encoding path.
     private static CoreSnapshot PrepareCoreSnapshot(DataFile data, SqliteConnection connection,
-        SqliteTransaction transaction)
+        SqliteTransaction transaction) => MeasureCoreSnapshot(data, connection, transaction, reserveSuffix: false);
+
+    private static CoreSnapshot MeasureCoreSnapshot(DataFile data, SqliteConnection connection,
+        SqliteTransaction transaction, bool reserveSuffix)
     {
         using var encodingQuery = connection.CreateCommand();
         encodingQuery.Transaction = transaction;
@@ -1744,7 +1779,16 @@ public sealed partial class L12PlatformStore
         {
             using var metric = L12PlatformOperationMetrics.Measure(L12PlatformOperationPhase.SnapshotSerialize);
             using var measured = new CoreSnapshotHashStream();
-            JsonSerializer.Serialize(measured, data, CoreWriteOptions(data));
+            var options = CoreWriteOptions(data);
+            JsonSerializer.Serialize(measured, data, options);
+            if (reserveSuffix && measured.Length >= LargeCoreBytes && data.BusinessVersion.HasValue)
+            {
+                using var ordered = ReferenceEquals(options, TailOptions) ? null : new CoreSnapshotHashStream();
+                if (ordered is not null) JsonSerializer.Serialize(ordered, data, TailOptions);
+                var body = ordered ?? measured;
+                body.Write(SuffixReserve);
+                return new(new StreamedCoreSnapshot(data, checked((int)body.Length), true), body.Checksum());
+            }
             return new(new StreamedCoreSnapshot(data, checked((int)measured.Length)), measured.Checksum());
         }
         return SerializeCoreSnapshot(data, encoding ?? string.Empty);

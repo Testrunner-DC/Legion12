@@ -16,15 +16,30 @@ public sealed record L12SaveTotals(long Attempts, long Failures, long Rows, long
 {
     // The slowest successful save per entry in this process. All fields are from one transaction.
     public L12SavePeak? Peak { get; init; }
+    // Committed saves only. Counts application-level snapshot writes, not WAL pages.
+    public long SuffixCommits { get; init; }
+    public long ReusedHistories { get; init; }
+    public long SuffixBytesWritten { get; init; }
 }
 
 public sealed record L12SavePeak(double TotalMs, double PrepareMs, double SqlWriteMs,
     double StreamMs, double RollbackImageMs, double IndexAndAnchorMs, double CommitMs,
-    long SnapshotBytes, long? WalBeforeBytes, long? WalAfterBytes);
+    long SnapshotBytes, long? WalBeforeBytes, long? WalAfterBytes)
+{
+    public double OpenAndSchemaMs { get; init; }
+    public double AdmissionAndAuditMs { get; init; }
+    public double DomainSyncMs { get; init; }
+    public double VerifyAndAppendMs { get; init; }
+    public int SuffixBytesWritten { get; init; }
+    public bool ReusedHistory { get; init; }
+}
 
 internal struct L12SavePhases
 {
     internal double Prepare, SqlWrite, Stream, RollbackImage, IndexAndAnchor;
+    internal double OpenAndSchema, AdmissionAndAudit, DomainSync, VerifyAndAppend;
+    internal int SuffixBytesWritten;
+    internal bool ReusedHistory;
     private long _start;
 
     internal void Start()
@@ -88,6 +103,7 @@ internal sealed class L12ExperienceMetrics
     {
         internal readonly Histogram Total = new(), Commit = new();
         internal L12SavePeak? Peak;
+        internal long SuffixCommits, ReusedHistories, SuffixBytesWritten;
         internal long Rows, Snapshot, Allocated, Wal, MissingAllocation, MissingWal, MissingRows, Attempts;
     }
 
@@ -121,6 +137,12 @@ internal sealed class L12ExperienceMetrics
         else Interlocked.Increment(ref row.MissingWal);
         if (!committed) return;
         Interlocked.Add(ref row.Snapshot, snapshot);
+        if (phases.SuffixBytesWritten > 0)
+        {
+            Interlocked.Increment(ref row.SuffixCommits);
+            Interlocked.Add(ref row.SuffixBytesWritten, phases.SuffixBytesWritten);
+        }
+        if (phases.ReusedHistory) Interlocked.Increment(ref row.ReusedHistories);
         if (rows >= 0) Interlocked.Add(ref row.Rows, rows);
         else Interlocked.Increment(ref row.MissingRows);
 
@@ -130,7 +152,12 @@ internal sealed class L12ExperienceMetrics
         // Only a new maximum allocates. A concurrent reader never sees phases from another save.
         var candidate = new L12SavePeak(metric.DurationMilliseconds, phases.Prepare, phases.SqlWrite,
             phases.Stream, phases.RollbackImage, phases.IndexAndAnchor, commitMs, snapshot,
-            before < 0 ? null : before, after < 0 ? null : after);
+            before < 0 ? null : before, after < 0 ? null : after)
+        {
+            OpenAndSchemaMs = phases.OpenAndSchema, AdmissionAndAuditMs = phases.AdmissionAndAudit,
+            DomainSyncMs = phases.DomainSync, VerifyAndAppendMs = phases.VerifyAndAppend,
+            SuffixBytesWritten = phases.SuffixBytesWritten, ReusedHistory = phases.ReusedHistory,
+        };
         while (peak is null || peak.TotalMs < candidate.TotalMs)
         {
             var previous = Interlocked.CompareExchange(ref row.Peak, candidate, peak);
@@ -258,7 +285,12 @@ internal sealed class L12ExperienceMetrics
             if (row.Attempts == 0) continue;
             saves[entry.ToString()] = new(row.Attempts, row.Total.Failures, row.Rows, row.Snapshot,
                 row.Allocated, row.Wal, row.MissingAllocation, row.MissingWal, row.MissingRows)
-                { Peak = Volatile.Read(ref row.Peak) };
+            {
+                Peak = Volatile.Read(ref row.Peak),
+                SuffixCommits = Volatile.Read(ref row.SuffixCommits),
+                ReusedHistories = Volatile.Read(ref row.ReusedHistories),
+                SuffixBytesWritten = Volatile.Read(ref row.SuffixBytesWritten),
+            };
             row.Total.Copy(timings, $"save.{entry}");
             row.Commit.Copy(timings, $"commit.{entry}");
         }

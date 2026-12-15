@@ -12,37 +12,38 @@ namespace TwelveLegions.Server;
 
 public sealed partial class L12PlatformStore
 {
-    // No alternate durable format. The canonical SQL payload must be byte-identical
-    // to this transaction's normal serializer output, including both counters.
+    // The SQL payload stays a single JSON object. New large UTF-8 saves order
+    // its stable fields first and reserve bounded whitespace after the object.
     private const int LargeCoreBytes = 4 * 1024 * 1024;
     // The byte[] is still the generation token used by the committed read indexes.
     // Each token owns its own hot bytes and a strong reference to an immutable
     // history member. There is no chain of previous snapshots or dependency on SQL.
     private sealed record HistoryMember(string CoreHash, int CoreBytes, byte[] Compressed, CoreProof? Proof);
     private static readonly ConditionalWeakTable<byte[], HistoryMember> RollbackHistory = new();
-    private sealed record CoreProof(string RemainingHash, (string? Payload, string? Result)[] Commands);
+    // The durable representation is still one JSON object. Stable fields first,
+    // then the mutable fields, then JSON whitespace for bounded growth. The
+    // capacity lives only on the verified in-memory generation, never in SQL.
+    private const int MaximumSuffixBytes = 8 * 1024 * 1024;
+    private static readonly byte[] SuffixReserve = Encoding.ASCII.GetBytes(new string(' ', 32 * 1024));
+    private sealed record CoreProof(int Capacity, string HistoryHash,
+        (string? Payload, string? Result)[] Commands, string?[] Content, string?[] Effects);
     private static readonly JsonSerializerOptions ProofOptions = CreatePlatformJsonOptions(
         false, false, false, false, false, coreProof: true);
-    internal bool LastSaveSkippedCoreEncoding { get; private set; }
+    private static readonly JsonSerializerOptions TailOptions = CreatePlatformJsonOptions(
+        false, false, false, false, false, versionTail: true);
+    private static readonly JsonSerializerOptions SuffixOptions = CreatePlatformJsonOptions(
+        false, false, false, false, false, versionTail: true, suffixOnly: true);
 
-    // PayloadJson and ResultJson are immutable strings. Compare their values
-    // in row order, and hash every remaining canonical field except the two
-    // counters whose exact encoding is checked against the SQL header below.
-    private static string RemainingCoreHash(DataFile data)
+    // Large strings are immutable. Check their exact values in row order.
+    // Hash every other serialized field of every history row, including ids.
+    private static string HistoryHash(DataFile data)
     {
         using var measured = new CoreSnapshotHashStream();
         JsonSerializer.Serialize(measured, data, ProofOptions);
         return measured.Checksum();
     }
 
-    // The hot counters finish a large UTF-8 snapshot. Standard JSON whitespace
-    // reserves room for any Int64. Old readers still get the same numeric fields,
-    // and old snapshots are read unchanged until the next complete write.
-    private static readonly JsonSerializerOptions TailOptions = CreatePlatformJsonOptions(
-        false, false, false, false, false, versionTail: true);
     private static string VersionDigits(long value) => value.ToString(CultureInfo.InvariantCulture).PadLeft(20);
-    private static byte[] VersionTail(long revision, long business)
-        => Encoding.UTF8.GetBytes($",\"Version\":{VersionDigits(revision)},\"BusinessVersion\":{VersionDigits(business)}}}");
 
     private sealed class VersionNumber : JsonConverter<long>
     {
@@ -77,161 +78,200 @@ public sealed partial class L12PlatformStore
         return false;
     }
 
-    private static CoreProof? CaptureCoreProof(DataFile data)
+    private static CoreProof? CaptureCoreProof(DataFile data, int capacity)
     {
-        if (!HasLargeCommandHistory(data)) return null;
-        return new(RemainingCoreHash(data), data.AdminCommands
-            .Select(row => ((string?)row.PayloadJson, row.ResultJson)).ToArray());
+        if (capacity <= 0) return null;
+        return new(capacity, HistoryHash(data),
+            data.AdminCommands.Select(row => ((string?)row.PayloadJson, row.ResultJson)).ToArray(),
+            data.ContentVersions.Select(row => (string?)row.Value).ToArray(),
+            data.EffectWorkbenchVersions.Select(row => (string?)row.DraftJson).ToArray());
     }
 
     private static bool MatchesCoreProof(DataFile data, CoreProof proof)
     {
-        if (proof.Commands.Length != data.AdminCommands.Count) return false;
+        if (proof.Commands.Length != data.AdminCommands.Count || proof.Content.Length != data.ContentVersions.Count
+            || proof.Effects.Length != data.EffectWorkbenchVersions.Count) return false;
         for (int i = 0; i < proof.Commands.Length; i++)
         {
             var row = data.AdminCommands[i];
             if (proof.Commands[i].Payload != row.PayloadJson || proof.Commands[i].Result != row.ResultJson)
                 return false;
         }
-        return FixedEquals(proof.RemainingHash, RemainingCoreHash(data));
+        for (int i = 0; i < proof.Content.Length; i++)
+            if (proof.Content[i] != data.ContentVersions[i].Value) return false;
+        for (int i = 0; i < proof.Effects.Length; i++)
+            if (proof.Effects[i] != data.EffectWorkbenchVersions[i].DraftJson) return false;
+        return FixedEquals(proof.HistoryHash, HistoryHash(data));
+    }
+
+    private sealed class SuffixFullException : Exception { }
+
+    private sealed class SuffixBuffer(byte[] bytes, int size) : MemoryStream(bytes, 0, size, writable: true)
+    {
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            if (count > Length - Position) throw new SuffixFullException();
+            base.Write(buffer, offset, count);
+        }
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            if (buffer.Length > Length - Position) throw new SuffixFullException();
+            base.Write(buffer);
+        }
+    }
+
+    // A non-expandable buffer caps peak memory even for a very large new property.
+    // Replacing the opening brace with a comma yields the exact JSON continuation.
+    private static bool WriteSuffix(DataFile data, byte[] destination, int capacity, out int used)
+    {
+        used = 0;
+        using var output = new SuffixBuffer(destination, capacity);
+        try { JsonSerializer.Serialize(output, data, SuffixOptions); }
+        catch (SuffixFullException) { return false; }
+        used = checked((int)output.Position);
+        if (used < 3 || destination[0] != (byte)'{' || destination[used - 1] != (byte)'}') return false;
+        destination[0] = (byte)',';
+        destination.AsSpan(used, capacity - used).Fill((byte)' ');
+        return true;
+    }
+
+    // A full write is the only place that can establish the split. Confirm the
+    // suffix against the real blob before allowing a later partial update.
+    private static int VerifySuffix(SqliteConnection connection, StreamedCoreSnapshot snapshot)
+    {
+        using var measured = new CoreSnapshotHashStream();
+        JsonSerializer.Serialize(measured, snapshot.Data, SuffixOptions);
+        var length = measured.Length + SuffixReserve.Length;
+        if (length >= snapshot.ByteLength || length > MaximumSuffixBytes) return 0;
+        int capacity = (int)length;
+        var expected = ArrayPool<byte>.Shared.Rent(capacity);
+        var buffer = ArrayPool<byte>.Shared.Rent(65536);
+        try
+        {
+            if (!WriteSuffix(snapshot.Data, expected, capacity, out var used)
+                || used + SuffixReserve.Length != capacity) return 0;
+            using var blob = new SqliteBlob(connection, "platform_state", "snapshot_json", 1, readOnly: true);
+            if (blob.Length != snapshot.ByteLength) return 0;
+            blob.Position = blob.Length - capacity;
+            for (int pos = 0; pos < capacity;)
+            {
+                var block = buffer.AsSpan(0, Math.Min(buffer.Length, capacity - pos));
+                blob.ReadExactly(block);
+                if (!block.SequenceEqual(expected.AsSpan(pos, block.Length))) return 0;
+                pos += block.Length;
+            }
+            return capacity;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(expected, clearArray: true);
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+        }
     }
 
     private CoreSnapshot PrepareSmallMutation(SqliteConnection connection, SqliteTransaction transaction,
         long expected, bool eligible, ref L12SavePhases phases, out bool patched, out bool skipped,
-        out string? verifiedBase)
+        out HistoryMember? verifiedBase, out int capacity)
     {
         patched = skipped = false;
         verifiedBase = null;
+        capacity = 0;
         phases.Start();
         if (eligible && RollbackHistory.TryGetValue(_lastCommittedSnapshot, out var anchor)
             && anchor.Proof is { } proof && MatchesCoreProof(_data, proof))
         {
-            phases.Prepare = phases.ElapsedMs();
-            phases.Start();
-            var candidate = new StreamedCoreSnapshot(_data, anchor.CoreBytes);
-            if (TryPatchCoreVersions(connection, transaction, candidate, expected, null, anchor.CoreHash,
-                    out verifiedBase, out var next))
+            var suffix = ArrayPool<byte>.Shared.Rent(proof.Capacity);
+            try
             {
-                phases.SqlWrite = phases.ElapsedMs();
-                patched = skipped = true;
-                return new(candidate, next!);
+                if (WriteSuffix(_data, suffix, proof.Capacity, out _))
+                {
+                    phases.Prepare = phases.ElapsedMs();
+                    phases.Start();
+                    if (TryPatchCoreSuffix(connection, transaction, _data, expected, anchor,
+                            suffix.AsSpan(0, proof.Capacity), out var next, out phases.SuffixBytesWritten))
+                    {
+                        phases.SqlWrite = phases.ElapsedMs();
+                        patched = skipped = true;
+                        verifiedBase = anchor;
+                        capacity = proof.Capacity;
+                        return new(new StreamedCoreSnapshot(_data, anchor.CoreBytes, true), next!);
+                    }
+                }
             }
+            finally { ArrayPool<byte>.Shared.Return(suffix, clearArray: true); }
         }
-        var snapshot = PrepareCoreSnapshot(_data, connection, transaction);
+        var snapshot = MeasureCoreSnapshot(_data, connection, transaction, reserveSuffix: true);
         phases.Prepare = phases.ElapsedMs();
-        if (eligible && snapshot.JsonValue is StreamedCoreSnapshot { ByteLength: >= LargeCoreBytes } large)
-        {
-            phases.Start();
-            patched = TryPatchCoreVersions(connection, transaction, large, expected, snapshot.Checksum, null,
-                out verifiedBase, out _);
-            phases.SqlWrite = phases.ElapsedMs();
-        }
         return snapshot;
     }
     internal bool LastSaveReusedHistory { get; private set; }
+    internal bool LastSaveSkippedCoreEncoding { get; private set; }
     internal bool LastSavePatchedCore { get; private set; }
 
-    private static byte[] VersionPrefix(long revision, long business)
-        => Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture,
-            $"{{\"Version\":{revision},\"BusinessVersion\":{business},"));
-
-    private static bool TryPatchCoreVersions(SqliteConnection connection, SqliteTransaction transaction,
-        StreamedCoreSnapshot streamed, long expected, string? candidateChecksum, string? verifiedAnchor,
-        out string? oldChecksum, out string? checksum)
+    private static bool TryPatchCoreSuffix(SqliteConnection connection, SqliteTransaction transaction,
+        DataFile data, long expected, HistoryMember anchor, ReadOnlySpan<byte> suffix, out string? checksum,
+        out int written)
     {
-        checksum = oldChecksum = null;
-        if (candidateChecksum is null && verifiedAnchor is null) return false;
+        written = 0;
+        checksum = null;
         using var metric = L12PlatformOperationMetrics.Measure(L12PlatformOperationPhase.SnapshotWrite);
         using var header = connection.CreateCommand();
         header.Transaction = transaction;
         header.CommandText = """
-            SELECT schema_version,storage_revision,business_version,snapshot_sha256
+            SELECT schema_version,storage_revision,snapshot_sha256
             FROM platform_state WHERE singleton_id=1;
             """;
-        long business;
         using (var reader = header.ExecuteReader())
         {
-            // Pending preference rows, a migrated database, or a missing base
-            // must take the normal full snapshot/fold path.
+            // A pending preference overlay must still go through FoldAudioRows.
             if (!reader.Read() || reader.GetInt32(0) != PlatformStorageSchemaVersion
-                || reader.GetInt64(1) != expected) return false;
-            business = reader.GetInt64(2);
-            oldChecksum = reader.GetString(3);
-            if (verifiedAnchor is not null && !FixedEquals(oldChecksum, verifiedAnchor)) return false;
+                || reader.GetInt64(1) != expected || !FixedEquals(reader.GetString(2), anchor.CoreHash)) return false;
         }
-        var data = streamed.Data;
-        if (ReferenceEquals(CoreWriteOptions(data), TailOptions))
+        using (var body = new SqliteBlob(connection, "platform_state", "snapshot_json", 1))
         {
-            var priorTail = VersionTail(expected, business);
-            var nextTail = VersionTail(data.Version, data.BusinessVersion ?? data.Version);
-            using var body = new SqliteBlob(connection, "platform_state", "snapshot_json", 1);
-            if (body.Length != streamed.ByteLength || body.Length <= priorTail.Length) return false;
-            var offset = body.Length - priorTail.Length;
+            if (body.Length != anchor.CoreBytes || body.Length <= suffix.Length) return false;
+            long offset = body.Length - suffix.Length;
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             var buffer = ArrayPool<byte>.Shared.Rent(65536);
             try
             {
                 while (body.Position < offset)
                 {
-                    var span = buffer.AsSpan(0, (int)Math.Min(buffer.Length, offset - body.Position));
-                    body.ReadExactly(span);
-                    hash.AppendData(span);
+                    var block = buffer.AsSpan(0, (int)Math.Min(buffer.Length, offset - body.Position));
+                    body.ReadExactly(block);
+                    hash.AppendData(block);
                 }
-                var tail = buffer.AsSpan(0, priorTail.Length);
-                body.ReadExactly(tail);
-                if (!tail.SequenceEqual(priorTail)) return false;
-            }
-            finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
-
-            // Verify both exact byte strings. Only the short suffix differs.
-            // No hash state is shared with any other transaction.
-            try
-            {
+                // Check every byte, including obsolete whitespace. The candidate
+                // shares only this transaction's already-hashed prefix.
                 using var original = hash.Clone();
-                original.AppendData(priorTail);
-                if (!FixedEquals(oldChecksum, Convert.ToHexStringLower(original.GetHashAndReset()))) return false;
-            }
-            catch (PlatformNotSupportedException) { return false; }
-            hash.AppendData(nextTail);
-            checksum = Convert.ToHexStringLower(hash.GetHashAndReset());
-            if (candidateChecksum is not null && !FixedEquals(checksum, candidateChecksum)) return false;
-            body.Position = offset;
-            body.Write(nextTail);
-        }
-        else
-        {
-            var prior = VersionPrefix(expected, business);
-            var next = VersionPrefix(data.Version, data.BusinessVersion ?? data.Version);
-            if (prior.Length != next.Length) return false;
-            using (var blob = new SqliteBlob(connection, "platform_state", "snapshot_json", 1))
-            {
-                if (blob.Length != streamed.ByteLength) return false;
-                Span<byte> prefix = stackalloc byte[prior.Length];
-                blob.ReadExactly(prefix);
-                if (!prefix.SequenceEqual(prior)) return false;
-                // The caller measured the canonical candidate under the write lock. Verify
-                // the ENTIRE resulting body, not just the entry name or its byte length.
-                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-                hash.AppendData(next);
-                using var original = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-                original.AppendData(prior);
-                var buffer = ArrayPool<byte>.Shared.Rent(65536);
-                try
+                int firstChange = suffix.Length, endChange = 0;
+                for (int pos = 0; pos < suffix.Length;)
                 {
-                    int read;
-                    while ((read = blob.Read(buffer)) > 0)
+                    var block = buffer.AsSpan(0, Math.Min(buffer.Length, suffix.Length - pos));
+                    body.ReadExactly(block);
+                    original.AppendData(block);
+                    var next = suffix.Slice(pos, block.Length);
+                    if (!block.SequenceEqual(next))
                     {
-                        hash.AppendData(buffer.AsSpan(0, read));
-                        original.AppendData(buffer.AsSpan(0, read));
+                        firstChange = Math.Min(firstChange, pos + block.CommonPrefixLength(next));
+                        int last = block.Length;
+                        while (block[last - 1] == next[last - 1]) last--;
+                        endChange = pos + last;
                     }
+                    pos += block.Length;
                 }
-                finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+                if (!FixedEquals(anchor.CoreHash, Convert.ToHexStringLower(original.GetHashAndReset()))) return false;
+                hash.AppendData(suffix);
                 checksum = Convert.ToHexStringLower(hash.GetHashAndReset());
-                if ((candidateChecksum is not null && !FixedEquals(checksum, candidateChecksum))
-                    || !FixedEquals(oldChecksum, Convert.ToHexStringLower(original.GetHashAndReset()))) return false;
-                blob.Position = 0;
-                blob.Write(next);
+                if (firstChange < endChange)
+                {
+                    body.Position = offset + firstChange;
+                    body.Write(suffix[firstChange..endChange]);
+                    written = endChange - firstChange;
+                }
             }
+            catch (PlatformNotSupportedException) when (checksum is null) { return false; }
+            finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
         }
         header.CommandText = """
             UPDATE platform_state SET storage_revision=$revision,business_version=$business,
@@ -243,19 +283,21 @@ public sealed partial class L12PlatformStore
         header.Parameters.AddWithValue("$checksum", checksum);
         header.Parameters.AddWithValue("$updated", DateTimeOffset.UtcNow.ToString("O"));
         header.Parameters.AddWithValue("$expected", expected);
-        header.Parameters.AddWithValue("$prior", oldChecksum);
+        header.Parameters.AddWithValue("$prior", anchor.CoreHash);
         if (header.ExecuteNonQuery() != 1)
             throw new L12PlatformStorageConflictException(expected, ReadStorageRevision(connection, transaction));
         return true;
     }
 
-    // These domains occur in full in the SQL core. Never cache sessions, audit rows,
-    // deck bodies, preferences or any member omitted by PlatformSnapshotJsonOptions.
+    // Only domains persisted in full in both the SQL core and the rollback
+    // image are allowed here. Active ranking facts stay in the mutable suffix.
     private static bool HistoricalProperty(string name) => name is nameof(DataFile.AdminCommands)
-        or nameof(DataFile.RankedSettlements) or nameof(DataFile.RankedSettlementProfileFacts)
-        or nameof(DataFile.RankedIntegrityAudits) or nameof(DataFile.RankedMasterRecords);
+        or nameof(DataFile.ContentVersions) or nameof(DataFile.EffectWorkbenchVersions)
+        or nameof(DataFile.OperationsConfigHistory) or nameof(DataFile.SeasonArchives)
+        or nameof(DataFile.BugReports) or nameof(DataFile.Articles) or nameof(DataFile.SiteMedia)
+        or nameof(DataFile.Content) or nameof(DataFile.ContentEntries) or nameof(DataFile.AlternateArts);
 
-    private byte[] PreparePartitionedRollback(string checksum, string? verifiedBase, int coreBytes,
+    private byte[] PreparePartitionedRollback(string checksum, HistoryMember? verifiedBase, int coreBytes, int capacity,
         out bool reused)
     {
         using var metric = L12PlatformOperationMetrics.Measure(L12PlatformOperationPhase.RollbackGzip);
@@ -281,7 +323,7 @@ public sealed partial class L12PlatformStore
         using var hot = new L12SegmentedWriteBuffer();
         WriteMember(hot, false);
         var prior = _lastCommittedSnapshot;
-        reused = RollbackHistory.TryGetValue(prior, out var anchor) && verifiedBase == anchor.CoreHash
+        reused = RollbackHistory.TryGetValue(prior, out var anchor) && ReferenceEquals(verifiedBase, anchor)
             && ValidMember(prior) && ValidMember(anchor.Compressed)
             && CryptographicOperations.FixedTimeEquals(prior.AsSpan(32, 32), anchor.Compressed.AsSpan(0, 32));
         byte[] cold;
@@ -297,7 +339,7 @@ public sealed partial class L12PlatformStore
         cold.AsSpan(0, 32).CopyTo(snapshot.AsSpan(32));
         SHA256.HashData(snapshot.AsSpan(32), snapshot.AsSpan(0, 32));
         RollbackHistory.Add(snapshot, new HistoryMember(checksum, coreBytes, cold,
-            reused ? anchor!.Proof : CaptureCoreProof(_data)));
+            reused ? anchor!.Proof : CaptureCoreProof(_data, capacity)));
         return snapshot;
     }
 

@@ -93,7 +93,8 @@ public sealed class ExperienceMetricsTests(ITestOutputHelper output)
             Assert.True(peak.SnapshotBytes > 0 && peak.PrepareMs > 0 && peak.SqlWriteMs > 0);
             Assert.True(peak.StreamMs > 0 && peak.RollbackImageMs > 0 && peak.IndexAndAnchorMs > 0);
             Assert.InRange(peak.PrepareMs + peak.SqlWriteMs + peak.StreamMs + peak.RollbackImageMs
-                + peak.IndexAndAnchorMs + peak.CommitMs, 0, peak.TotalMs + 0.001);
+                + peak.IndexAndAnchorMs + peak.CommitMs + peak.OpenAndSchemaMs + peak.AdmissionAndAuditMs
+                + peak.DomainSyncMs + peak.VerifyAndAppendMs, 0, peak.TotalMs + 0.001);
             Assert.Equal(before["received"] + 1, read.Client["received"]);
             Assert.Equal(before["rejected"] + 4, read.Client["rejected"]);
         }
@@ -154,7 +155,11 @@ public sealed class ExperienceMetricsTests(ITestOutputHelper output)
         var metrics = new L12ExperienceMetrics();
         void Record(int n, bool success, bool committed, SaveEntry entry = SaveEntry.Login)
             => metrics.Saved(entry, new(true, n, true, 1), success, 1, n * 10, -1, n * 11,
-                n / 3d, committed, new L12SavePhases { SqlWrite = n / 4d, Stream = n / 5d });
+                n / 3d, committed, new L12SavePhases
+                {
+                    SqlWrite = n / 4d, Stream = n / 5d, DomainSync = n / 10d,
+                    ReusedHistory = true, SuffixBytesWritten = n,
+                });
         Parallel.For(1, 501, n => Record(n, true, true));
         Record(800, false, true);
         Record(900, false, false);
@@ -170,6 +175,13 @@ public sealed class ExperienceMetricsTests(ITestOutputHelper output)
         Assert.Equal(500 / 3d, peak.CommitMs);
         Assert.Equal(1000, view.Saves["Settings"].Peak!.TotalMs);
         Assert.Equal(2, view.Saves["Login"].Failures);
+        Assert.Equal(50, peak.DomainSyncMs);
+        Assert.True(peak.ReusedHistory);
+        Assert.Equal(500, peak.SuffixBytesWritten);
+        // 800 committed before its operation failed. 900 did not commit.
+        Assert.Equal(501, view.Saves["Login"].SuffixCommits);
+        Assert.Equal(501, view.Saves["Login"].ReusedHistories);
+        Assert.Equal(126050, view.Saves["Login"].SuffixBytesWritten);
     }
 
     [Fact]

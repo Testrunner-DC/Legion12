@@ -54,6 +54,135 @@ public sealed class PartitionedSnapshotTests
         Assert.Equal(145, document.RootElement.GetProperty("AdminCommands").GetArrayLength());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SuffixCoversPrivateDeckSettingsRankedAndLogoutWithRestart(bool objectDeck)
+    {
+        using var f = new RankedIdentityFixture();
+        var store = f.Store;
+        var user = f.CreateAccount("suffixuser");
+        SeedHistory(store);
+        var result = store.Login(user.Username, "Password123!");
+        var session = store.AuthenticateTokenSession(result.Token!)!;
+        store.PrivateDeckObjectPersistenceEnabled = objectDeck;
+        var created = store.CreateDeck(user.Id, new L12PresetDeckDefinition
+            { Name = "牌组", MasterId = "M1", CardIds = ["C1"], MoraleIds = ["R1"] });
+        Assert.True(created.Success);
+        Assert.True(store.LastSaveSkippedCoreEncoding && store.LastSaveReusedHistory);
+        store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.12345678));
+        Assert.True(store.LastSaveSkippedCoreEncoding && store.LastSaveReusedHistory);
+        store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.2));
+        Assert.True(store.LastSaveSkippedCoreEncoding && store.LastSaveReusedHistory);
+        Assert.Equal("秩序", store.SelectRankedFaction(user.Id, "order").Faction);
+        Assert.True(store.LastSaveSkippedCoreEncoding && store.LastSaveReusedHistory);
+        Assert.Equal(1, store.RevokeOwnSession(session, session.SessionId).RevokedCount);
+        Assert.True(store.LastSaveSkippedCoreEncoding && store.LastSaveReusedHistory);
+        VerifyCore(f.Path);
+        var fresh = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        Assert.Equal(store.Version, fresh.Version);
+        Assert.Equal(0.2, fresh.Account(user.Id)!.AudioPreferences!.SfxVolume);
+        Assert.Null(fresh.AuthenticateTokenSession(result.Token!));
+        Assert.Equal(created.Deck!.Id, Assert.Single(fresh.Decks(user.Id), d => d.Name == "牌组").Id);
+        Assert.Equal("秩序", fresh.RankedProfile(user.Id).Faction);
+    }
+
+    [Fact]
+    public void ChangedHistoryOutsideCommandsCannotReuseEvenWithSameLengthOrWithoutLargeCommands()
+    {
+        using var f = new RankedIdentityFixture();
+        var user = f.CreateAccount("histproof");
+        var content = Rows(f.Store, "ContentVersions");
+        var type = content.GetType().GetGenericArguments()[0];
+        var value = type.GetProperty("Value")!;
+        var row = Activator.CreateInstance(type, nonPublic: true)!;
+        var length = 4 * 1024 * 1024;
+        value.SetValue(row, new string('x', length));
+        content.Add(row);
+        typeof(L12PlatformStore).GetMethod("Save", Instance)!.Invoke(f.Store, [true]);
+        f.Store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.3));
+        Assert.True(f.Store.LastSavePatchedCore && f.Store.LastSaveReusedHistory);
+        var replacement = new string('y', length);
+        value.SetValue(row, replacement);
+        f.Store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.4));
+        Assert.False(f.Store.LastSavePatchedCore || f.Store.LastSaveReusedHistory);
+        var fresh = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        Assert.Equal(replacement, value.GetValue(Rows(fresh, "ContentVersions")[content.Count - 1]));
+    }
+
+    [Fact]
+    public void HotGrowthFallsBackThenShrinksAndRestoresExactLastCommitAfterFailure()
+    {
+        using var f = new RankedIdentityFixture();
+        var user = f.CreateAccount("growthproof");
+        SeedHistory(f.Store);
+        var account = Rows(f.Store, "Accounts")[Rows(f.Store, "Accounts").Count - 1]!;
+        var reason = account.GetType().GetProperty("DisabledReason")!;
+        reason.SetValue(account, new string('x', 80000));
+        f.Store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.54));
+        Assert.False(f.Store.LastSavePatchedCore);
+        reason.SetValue(account, "short");
+        f.Store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.35));
+        Assert.True(f.Store.LastSavePatchedCore);
+        var revision = f.Store.Version;
+        f.Store.StorageFailureInjector = stage =>
+        {
+            if (stage == "after-rollback-serialize") throw new IOException("suffix failure");
+        };
+        Assert.Throws<L12PlatformStorageUnavailableException>(() =>
+            f.Store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.8)));
+        f.Store.StorageFailureInjector = null;
+        Assert.Equal(revision, f.Store.Version);
+        Assert.Equal(0.35, f.Store.Account(user.Id)!.AudioPreferences!.SfxVolume);
+        VerifyCore(f.Path);
+        var fresh = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        Assert.Equal(0.35, fresh.Account(user.Id)!.AudioPreferences!.SfxVolume);
+        Assert.Equal("short", fresh.Account(user.Id)!.DisabledReason);
+        Assert.Equal(revision, fresh.Version);
+    }
+
+    [Fact]
+    public void StalePrivateDeckWriterCannotReplaceTheCommittedSuffix()
+    {
+        using var f = new RankedIdentityFixture();
+        var user = f.CreateAccount("casowner");
+        SeedHistory(f.Store);
+        f.Store.PrivateDeckObjectPersistenceEnabled = true;
+        var second = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        second.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.19));
+        var before = f.Store.Decks(user.Id).Select(deck => deck.Id).Order().ToArray();
+        var stale = f.Store.CreateDeck(user.Id, new L12PresetDeckDefinition
+            { Name = "stale", MasterId = "M1", CardIds = ["C1"], MoraleIds = ["R1"] });
+        Assert.False(stale.Success);
+        Assert.Equal(before, f.Store.Decks(user.Id).Select(deck => deck.Id).Order().ToArray());
+        Assert.Equal(second.Version, f.Store.Version);
+        Assert.Equal(0.19, f.Store.Account(user.Id)!.AudioPreferences!.SfxVolume);
+        VerifyCore(f.Path);
+    }
+
+    [Fact]
+    public void EvenDamagedPaddingForcesAFullWriteBeforeReusingAnotherSuffix()
+    {
+        using var f = new RankedIdentityFixture();
+        var user = f.CreateAccount("padproof");
+        SeedHistory(f.Store);
+        using var connection = new SqliteConnection($"Data Source={Path.ChangeExtension(f.Path, ".db")};Pooling=False");
+        connection.Open();
+        using (var blob = new SqliteBlob(connection, "platform_state", "snapshot_json", 1))
+        {
+            blob.Position = blob.Length - 1;
+            Assert.Equal(32, blob.ReadByte());
+            blob.Position--;
+            blob.WriteByte(9); // Valid JSON whitespace but no longer the committed byte string.
+        }
+        f.Store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.38));
+        Assert.False(f.Store.LastSavePatchedCore || f.Store.LastSaveReusedHistory);
+        VerifyCore(f.Path);
+        f.Store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.18));
+        Assert.True(f.Store.LastSavePatchedCore && f.Store.LastSaveReusedHistory);
+        VerifyCore(f.Path);
+    }
+
     [Fact]
     public void VersionOnlyCoreUpdatesSurviveFailureRestartAndSocialWrites()
     {

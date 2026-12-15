@@ -9,7 +9,7 @@ public sealed partial class L12PlatformStore
     // Prepared and consumed synchronously under the existing write lock/SQLite transaction.
     // The first pass measures exact canonical bytes/hash; the second streams the same bytes
     // into the existing TEXT column. No file, schema change or whole-document managed buffer.
-    private sealed record StreamedCoreSnapshot(DataFile Data, int ByteLength);
+    private sealed record StreamedCoreSnapshot(DataFile Data, int ByteLength, bool ReservedSuffix = false);
 
     private static string CoreSnapshotSqlValue(CoreSnapshot snapshot)
         => snapshot.JsonValue is StreamedCoreSnapshot ? "CAST(zeroblob($json) AS TEXT)" : "CAST($json AS TEXT)";
@@ -25,7 +25,9 @@ public sealed partial class L12PlatformStore
         if (blob.Length != streamed.ByteLength)
             throw new InvalidDataException("平台流式快照预留长度不一致");
         using var writer = new CoreSnapshotHashStream(blob);
-        JsonSerializer.Serialize(writer, streamed.Data, CoreWriteOptions(streamed.Data));
+        JsonSerializer.Serialize(writer, streamed.Data,
+            streamed.ReservedSuffix ? TailOptions : CoreWriteOptions(streamed.Data));
+        if (streamed.ReservedSuffix) writer.Write(SuffixReserve);
         if (writer.Length != streamed.ByteLength || !FixedEquals(writer.Checksum(), snapshot.Checksum))
             throw new InvalidDataException("平台流式快照内容在准备后发生变化");
         // Caller retains ownership of the transaction; any mismatch/partial write rolls back.
