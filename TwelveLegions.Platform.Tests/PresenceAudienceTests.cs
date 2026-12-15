@@ -26,7 +26,7 @@ public sealed class PresenceAudienceTests
     }
 
     [Fact]
-    public void RoomChangesOnlyProjectAffectedFriendsAndSelfButMembershipAndPolicyFallBack()
+    public void ActivityAndKnownMembershipChangesTargetFriendsAndSelfButUnknownIdentitiesAndPolicyFallBack()
     {
         using var fixture = new RankedIdentityFixture();
         var store = fixture.Store;
@@ -59,12 +59,22 @@ public sealed class PresenceAudienceTests
         Assert.Contains(a, inRoom.ChangedViewers(store, generation, default, started)!);
         Assert.Null(baseline.ChangedViewers(store, generation, new(true, "maintenance"), online));
         next.Remove(a);
-        Assert.Null(baseline.ChangedViewers(store, generation, default, next));
+        var departure = baseline.ChangedViewers(store, generation, default, next)!;
+        Assert.Equal(2, departure.Count);
+        Assert.Contains(b, departure);
+        Assert.DoesNotContain(c, departure);
+        var fewer = new L12WebSocketServer.PresenceAudience(new(generation), default, next);
+        var arrival = fewer.ChangedViewers(store, generation, default, online)!;
+        Assert.Contains(b, arrival);
+        Assert.DoesNotContain(c, arrival);
         next.Add("another", online[a]);
         Assert.Null(baseline.ChangedViewers(store, generation, default, next));
         next = new(online);
         next[b] = next[b] with { SessionId = Guid.NewGuid() };
-        Assert.Null(baseline.ChangedViewers(store, generation, default, next));
+        var reconnect = baseline.ChangedViewers(store, generation, default, next)!;
+        Assert.Contains(a, reconnect);
+        Assert.Contains(b, reconnect);
+        Assert.DoesNotContain(c, reconnect);
         Assert.True(store.RemoveFriend(a, b));
         Assert.Null(baseline.ChangedViewers(store, generation, default, online));
         var removed = baseline.ChangedViewers(store, store.PresenceGeneration(), default, online)!;

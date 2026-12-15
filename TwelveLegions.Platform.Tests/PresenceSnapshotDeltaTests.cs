@@ -478,6 +478,10 @@ public sealed class PresenceSnapshotDeltaTests
                     Assert.True(store.ResolveFriendRequest(to, from, true).Success);
                 }
             server = new L12WebSocketServer(new L12RoomManager(catalog, recorder, store), recorder, store, catalog);
+            // Drive the real activity lane within the loopback test deadline.
+            // The scheduler test below the transport layer verifies the full production windows.
+            server.PresenceDelayForTests = (duration, token) =>
+                Task.Delay(duration < TimeSpan.FromSeconds(10) ? TimeSpan.FromMilliseconds(25) : duration, token);
             if (delayLastHello)
             {
                 // Keep the last hello invalidation outstanding until both full

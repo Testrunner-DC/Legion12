@@ -7,6 +7,64 @@ namespace TwelveLegions.Platform.Tests;
 public sealed class PresenceRefreshCoalescerTests
 {
     [Fact]
+    public async Task ActivityAndCountCoalesceIndependentlyWhileVisibilityChangesBypassBothWindows()
+    {
+        var delays = System.Threading.Channels.Channel.CreateUnbounded<(TimeSpan Window, TaskCompletionSource Resume)>();
+        var events = System.Threading.Channels.Channel.CreateUnbounded<L12PresenceRefreshBatch>();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        Task Delay(TimeSpan duration, CancellationToken cancel)
+        {
+            var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            delays.Writer.TryWrite((duration + L12PresenceRefreshCoalescer.DefaultWindow, resume));
+            return resume.Task.WaitAsync(cancel);
+        }
+        await using var schedule = new L12PresenceRefreshSchedule((batch, _) =>
+        {
+            events.Writer.TryWrite(batch);
+            return Task.CompletedTask;
+        }, delay: Delay);
+        Assert.True(schedule.Start());
+        schedule.Request(1, null, false);
+        var activity = await delays.Reader.ReadAsync(timeout.Token);
+        Assert.Equal(TimeSpan.FromSeconds(10), activity.Window);
+        Assert.False(delays.Reader.TryPeek(out _));
+        for (var revision = 2; revision <= 101; revision++) schedule.Request(revision, null, true);
+        var count = await delays.Reader.ReadAsync(timeout.Token);
+        Assert.Equal(TimeSpan.FromSeconds(60), count.Window);
+        schedule.Request(102, ["viewer", "former-friend"], false);
+        var urgent = await events.Reader.ReadAsync(timeout.Token);
+        Assert.False(urgent.AllAccounts);
+        Assert.False(urgent.RefreshCount);
+        Assert.Equal(2, urgent.AccountIds.Count);
+        activity.Resume.SetResult();
+        var first = await events.Reader.ReadAsync(timeout.Token);
+        Assert.True(first.AllAccounts);
+        Assert.False(first.RefreshCount);
+        Assert.Equal(101, first.Revision);
+        count.Resume.SetResult();
+        var last = await events.Reader.ReadAsync(timeout.Token);
+        Assert.True(last.AllAccounts);
+        Assert.True(last.RefreshCount);
+        Assert.Equal(101, last.Revision);
+        Assert.False(delays.Reader.TryPeek(out _));
+        schedule.Request(103, null, true);
+        await delays.Reader.ReadAsync(timeout.Token);
+        await schedule.StopAsync().WaitAsync(timeout.Token);
+        Assert.False(events.Reader.TryPeek(out _));
+    }
+
+    [Fact]
+    public void FriendRefreshCannotLeakANewGlobalCountUntilNextSample()
+    {
+        var first = new L12WebSocketServer.OnlineCountSample();
+        Assert.Equal(31, first.Read(31, true));
+        Assert.Equal(31, first.Read(33, false));
+        Assert.Equal(33, new L12WebSocketServer.OnlineCountSample().Read(33, true));
+        Assert.Equal(34, first.Read(34, true));
+        Assert.Equal(34, first.Read(30, false));
+    }
+
+    [Fact]
     public async Task StoppedWorkerRejectsTargetsBeforeEnumeratingThem()
     {
         var enumerated = false;

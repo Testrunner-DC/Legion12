@@ -3,7 +3,8 @@ namespace TwelveLegions.Server;
 internal readonly record struct L12PresenceRefreshBatch(
     long Revision,
     bool AllAccounts,
-    IReadOnlyList<string> AccountIds);
+    IReadOnlyList<string> AccountIds,
+    bool RefreshCount = false);
 
 /// <summary>
 /// Coalesces presence invalidations before the personalized snapshots are projected. The worker is
@@ -40,6 +41,7 @@ internal sealed class L12PresenceRefreshCoalescer : IAsyncDisposable
     private bool _hasPending;
     private bool _pendingAllAccounts;
     private long _pendingRevision;
+    private bool _pendingCount;
 
     internal L12PresenceRefreshCoalescer(
         Func<L12PresenceRefreshBatch, CancellationToken, Task> emit,
@@ -70,7 +72,7 @@ internal sealed class L12PresenceRefreshCoalescer : IAsyncDisposable
         }
     }
 
-    internal bool Request(long revision, IEnumerable<string>? accountIds = null)
+    internal bool Request(long revision, IEnumerable<string>? accountIds = null, bool refreshCount = false)
     {
         lock (_gate)
             if (_lifecycle != Lifecycle.Running) return false;
@@ -94,6 +96,7 @@ internal sealed class L12PresenceRefreshCoalescer : IAsyncDisposable
         {
             if (_lifecycle != Lifecycle.Running) return false;
             if (!allAccounts && requestedAccounts!.Count == 0) return true;
+            _pendingCount |= refreshCount;
             MergePendingNoLock(revision, allAccounts, requestedAccounts);
             _requestAvailable.TrySetResult();
             return true;
@@ -156,6 +159,7 @@ internal sealed class L12PresenceRefreshCoalescer : IAsyncDisposable
                 {
                     if (_lifecycle == Lifecycle.Running)
                     {
+                        _pendingCount |= batch.RefreshCount;
                         MergePendingNoLock(batch.Revision, batch.AllAccounts, batch.AccountIds);
                         retained = true;
                     }
@@ -193,7 +197,8 @@ internal sealed class L12PresenceRefreshCoalescer : IAsyncDisposable
         var batch = new L12PresenceRefreshBatch(
             _pendingRevision,
             _pendingAllAccounts,
-            _pendingAllAccounts ? [] : _pendingAccountIds.ToArray());
+            _pendingAllAccounts ? [] : _pendingAccountIds.ToArray(), _pendingCount);
+        _pendingCount = false;
         _hasPending = false;
         _pendingAllAccounts = false;
         _pendingRevision = 0;
@@ -242,6 +247,7 @@ internal sealed class L12PresenceRefreshCoalescer : IAsyncDisposable
                 if (ReferenceEquals(_delayCancellation, cancellation)) _delayCancellation = null;
                 _hasPending = false;
                 _pendingAllAccounts = false;
+                _pendingCount = false;
                 _pendingRevision = 0;
                 _pendingAccountIds.Clear();
             }
@@ -268,4 +274,50 @@ internal sealed class L12PresenceRefreshCoalescer : IAsyncDisposable
             return new ValueTask(_disposeTask);
         }
     }
+}
+
+// Timers only forward invalidations. One serialized publisher still owns
+// generation capture, per-viewer visibility, retry and wire ordering.
+internal sealed class L12PresenceRefreshSchedule : IAsyncDisposable
+{
+    internal static readonly TimeSpan ActivityWindow = TimeSpan.FromSeconds(10);
+    internal static readonly TimeSpan CountWindow = TimeSpan.FromSeconds(60);
+    private readonly L12PresenceRefreshCoalescer _publish;
+    private readonly L12PresenceRefreshCoalescer _activity;
+    private readonly L12PresenceRefreshCoalescer _count;
+
+    internal L12PresenceRefreshSchedule(Func<L12PresenceRefreshBatch, CancellationToken, Task> emit,
+        Action<Exception>? onEmitFailure = null,
+        Func<TimeSpan, CancellationToken, Task>? delay = null)
+    {
+        _publish = new(emit, onEmitFailure: onEmitFailure);
+        _activity = Timer(ActivityWindow, false);
+        _count = Timer(CountWindow, true);
+
+        L12PresenceRefreshCoalescer Timer(TimeSpan interval, bool count) => new((batch, _) =>
+        {
+            _publish.Request(batch.Revision, refreshCount: count);
+            return Task.CompletedTask;
+        }, interval - L12PresenceRefreshCoalescer.DefaultWindow, delay, onEmitFailure);
+    }
+
+    internal bool Start() => _publish.Start() && _activity.Start() && _count.Start();
+
+    internal void Request(long revision, IEnumerable<string>? accountIds, bool membershipChanged)
+    {
+        if (accountIds is not null)
+        {
+            // Friend and block changes must invalidate visibility immediately.
+            _publish.Request(revision, accountIds);
+            return;
+        }
+        _activity.Request(revision);
+        if (membershipChanged) _count.Request(revision);
+    }
+
+    internal Task StopAsync() => Task.WhenAll(_activity.StopAsync(), _count.StopAsync(), _publish.StopAsync());
+
+    public async ValueTask DisposeAsync()
+        => await Task.WhenAll(_activity.DisposeAsync().AsTask(), _count.DisposeAsync().AsTask(),
+            _publish.DisposeAsync().AsTask()).ConfigureAwait(false);
 }

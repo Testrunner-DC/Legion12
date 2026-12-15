@@ -1395,8 +1395,18 @@ public sealed partial class L12PlatformStore
         => ClaimRankedBroadcastObject(accountId, subscriptionStartedAt, now,
             RankedBroadcastRealtimeWindow);
 
+    internal L12RankedBroadcastClaimView? TryClaimRankedBroadcast(string accountId,
+        DateTimeOffset? subscriptionStartedAt)
+        => ClaimRankedBroadcastObject(accountId, subscriptionStartedAt, DateTimeOffset.UtcNow,
+            RankedBroadcastRealtimeWindow, allowDeferral: true);
+
     public bool CompleteRankedBroadcast(string accountId, string broadcastId, string claimToken)
-        => CompleteRankedBroadcastObject(accountId, broadcastId, claimToken, DateTimeOffset.UtcNow);
+        => CompleteRankedBroadcastObject(accountId, broadcastId, claimToken, DateTimeOffset.UtcNow) == true;
+
+    // Null is a temporary deferral. False is reserved for a terminal rejection.
+    internal bool? TryCompleteRankedBroadcast(string accountId, string broadcastId, string claimToken)
+        => CompleteRankedBroadcastObject(accountId, broadcastId, claimToken, DateTimeOffset.UtcNow,
+            allowDeferral: true);
 
     public bool DeleteRankedBroadcast(L12AccountView actor, string id, L12AdminAuditContext context)
     {

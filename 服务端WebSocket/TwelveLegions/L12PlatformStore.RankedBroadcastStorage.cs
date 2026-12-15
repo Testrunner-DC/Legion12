@@ -560,11 +560,46 @@ public sealed partial class L12PlatformStore
                 new InvalidOperationException("排位广播代次 CAS 失败"));
     }
 
+    // A ticker may miss a poll. Do not put it in the queue ahead of interactive
+    // work. Strict callers and legacy acknowledgements retain blocking semantics.
+    private bool EnterBroadcastGate(bool allowDeferral)
+    {
+        if (allowDeferral) return Monitor.TryEnter(_gate);
+        Monitor.Enter(_gate);
+        return true;
+    }
+
+    // This read may only postpone a poll. It never grants a display right or
+    // acknowledges a delivery. Use the indexed UTC range and the delivery PK
+    // before requesting the SQLite writer. A hit repeats every check in the
+    // authoritative transaction, including the subscription and account cutoffs.
+    private static bool MayHaveBroadcastToClaim(SqliteConnection connection, string accountId,
+        DateTimeOffset? subscribed, DateTimeOffset now, TimeSpan window)
+    {
+        var floor = now - window;
+        if (subscribed is { } start && start > floor) floor = start > now ? now : start;
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT EXISTS (
+                SELECT 1 FROM ranked_broadcast_definitions AS b
+                WHERE b.created_utc >= $floor AND NOT EXISTS (
+                    SELECT 1 FROM ranked_broadcast_deliveries AS d
+                    WHERE d.account_id = $account AND d.broadcast_id = b.broadcast_id
+                )
+            );
+            """;
+        command.Parameters.AddWithValue("$floor", floor.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$account", accountId);
+        return (long)command.ExecuteScalar()! != 0;
+    }
+
     private L12RankedBroadcastClaimView? ClaimRankedBroadcastObject(string accountId,
-        DateTimeOffset? subscriptionStartedAt, DateTimeOffset now, TimeSpan realtimeWindow)
+        DateTimeOffset? subscriptionStartedAt, DateTimeOffset now, TimeSpan realtimeWindow,
+        bool allowDeferral = false)
     {
         using var deployment = EnterDeploymentMutation();
-        lock (_gate)
+        if (!EnterBroadcastGate(allowDeferral)) return null;
+        try
         {
             if (!_storageWritable)
                 throw new L12PlatformStorageUnavailableException(
@@ -572,6 +607,9 @@ public sealed partial class L12PlatformStore
             try
             {
                 using var connection = OpenDatabase(_databasePath, readOnly: false);
+                if (allowDeferral && !MayHaveBroadcastToClaim(connection, accountId,
+                        subscriptionStartedAt, now, realtimeWindow))
+                    return null;
                 EnableBroadcastMapping(connection);
                 using var transaction = connection.BeginTransaction(deferred: false);
                 var isolated = TryReadUnchangedRankedBroadcastProjection(connection, transaction, out var unchanged, out var probe);
@@ -625,13 +663,15 @@ public sealed partial class L12PlatformStore
                 throw new L12PlatformStorageUnavailableException(_storageIssue, error);
             }
         }
+        finally { Monitor.Exit(_gate); }
     }
 
-    private bool CompleteRankedBroadcastObject(string accountId, string broadcastId,
-        string claimToken, DateTimeOffset now)
+    private bool? CompleteRankedBroadcastObject(string accountId, string broadcastId,
+        string claimToken, DateTimeOffset now, bool allowDeferral = false)
     {
         using var deployment = EnterDeploymentMutation();
-        lock (_gate)
+        if (!EnterBroadcastGate(allowDeferral)) return null;
+        try
         {
             if (!_storageWritable)
                 throw new L12PlatformStorageUnavailableException(
@@ -705,6 +745,7 @@ public sealed partial class L12PlatformStore
                 throw new L12PlatformStorageUnavailableException(_storageIssue, error);
             }
         }
+        finally { Monitor.Exit(_gate); }
     }
 
     private DataFile ReadRankedBroadcastCommittedProjection(SqliteConnection connection,

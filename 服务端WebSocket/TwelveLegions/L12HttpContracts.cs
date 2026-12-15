@@ -31,7 +31,7 @@ public sealed record L12SeasonDraftCreateCommandPayload(long ExpectedCurrentRevi
 public sealed record L12SeasonDraftDeleteCommandPayload(string DefinitionId, long ExpectedRevision);
 public sealed record L12SeasonDefinitionApplyCommandPayload(string DefinitionId,
     L12SeasonDefinitionDraft Draft, long ExpectedRevision, string PreviewToken);
-public sealed record RankedBroadcastCompleteRequest(string? ClaimToken);
+public sealed record RankedBroadcastCompleteRequest(string? ClaimToken, bool AllowDeferred = false);
 public sealed record RoleRequest(string? Role, string? IdempotencyKey = null, long? ExpectedVersion = null,
     bool DryRun = false, string? Reason = null);
 public sealed record RoleCommandPayload(string AccountId, string Role);

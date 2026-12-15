@@ -75,7 +75,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
     private readonly TimeSpan _sandboxReplayMaintenanceInterval;
     private readonly Func<DateTimeOffset> _seasonActivationUtcNow;
     private readonly L12SyntheticTransportDiagnostics? _transportDiagnostics;
-    private readonly L12PresenceRefreshCoalescer _presenceRefreshCoalescer;
+    private readonly L12PresenceRefreshSchedule _presenceRefreshCoalescer;
     internal Action<long>? PresenceHelloRevisionCapturedForTests { get; set; }
     private CancellationTokenSource? _sandboxReplayMaintenanceCancellation;
     private Task? _sandboxReplayMaintenanceTask;
@@ -127,8 +127,9 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         _storageSnapshot = storageSnapshot ?? (() => L12ServerStorageMonitor.Read());
         _seasonActivationUtcNow = seasonActivationUtcNow ?? (() => DateTimeOffset.UtcNow);
         _transportDiagnostics = transportDiagnostics;
-        _presenceRefreshCoalescer = new L12PresenceRefreshCoalescer(
+        _presenceRefreshCoalescer = new L12PresenceRefreshSchedule(
             FlushPresenceRefreshAsync,
+            delay: (duration, token) => PresenceDelayForTests?.Invoke(duration, token) ?? Task.Delay(duration, token),
             onEmitFailure: error => L12Log.Error("websocket", $"在线状态合并刷新失败：{error.GetType().Name}"));
         _catalog = catalog;
         _cardCount = catalog.Cards.Count;
@@ -732,16 +733,20 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         {
             var account = _platform.Authenticate(request.Headers.Authorization);
             return account is null ? Results.Unauthorized() : Results.Ok(
-                _platform.ClaimRankedBroadcast(account.Id, subscriptionStartedAt));
+                _platform.TryClaimRankedBroadcast(account.Id, subscriptionStartedAt));
         });
         _app.MapPost("/api/ranked/broadcasts/{id}/complete", (HttpRequest request, string id,
             RankedBroadcastCompleteRequest body) =>
         {
             var account = _platform.Authenticate(request.Headers.Authorization);
             if (account is null) return Results.Unauthorized();
-            return _platform.CompleteRankedBroadcast(account.Id, id, body.ClaimToken ?? string.Empty)
-                ? Results.Ok(new { completed = true })
-                : Results.Conflict(new { message = "广播领取不存在或确认凭据无效" });
+            var token = body.ClaimToken ?? string.Empty;
+            var completed = body.AllowDeferred
+                ? _platform.TryCompleteRankedBroadcast(account.Id, id, token)
+                : _platform.CompleteRankedBroadcast(account.Id, id, token);
+            return completed == false
+                ? Results.Conflict(new { message = "广播领取不存在或确认凭据无效" })
+                : Results.Ok(new { completed = completed == true });
         });
         _app.MapGet("/api/admin/storage/private-deck-persistence", (HttpRequest request) =>
         {
@@ -4740,7 +4745,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 if (messageType is "hello" or "createRoom" or "createSandbox" or "createTutorial" or "joinMatchmaking"
                     or "cancelMatchmaking" or "joinRoom" or "enterTournamentMatch" or "spectateRoom" or "spectatePublicRoom"
                     or "spectateTournamentMatch" or "leaveRoom" or "ready" or "resolveFriendInvitation")
-                    NotifyPresenceChanged();
+                    NotifyPresenceChanged(membershipChanged: messageType == "hello");
             }
             catch (L12DeploymentBarrierClosedException)
             {

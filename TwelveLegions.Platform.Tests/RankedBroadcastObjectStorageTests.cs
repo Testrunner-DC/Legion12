@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Reflection;
 using System.Text.Json;
@@ -266,6 +268,153 @@ public sealed class RankedBroadcastObjectStorageTests(ITestOutputHelper output)
             Assert.Equal(generation, BroadcastGeneration(store));
             Assert.True(store.CompleteRankedBroadcast(viewerId, claim.Broadcast.Id, claim.ClaimToken));
             Assert.Equal(generation + 1, BroadcastGeneration(store));
+        });
+    }
+
+    [Fact]
+    public async Task BusyTickerSkipsTheQueueAndRetainsThePendingReceipt()
+    {
+        await InLiveBroadcastAsync(async (_, store, viewerId, subscribedAt) =>
+        {
+            var other = store.Accounts().Single(row => row.Username == "trobjfirst");
+            var claim = Assert.IsType<L12RankedBroadcastClaimView>(
+                store.TryClaimRankedBroadcast(viewerId, subscribedAt));
+            var before = BroadcastGeneration(store);
+            await WhileBusy(store, () =>
+            {
+                using var scope = L12PlatformStore.BeginSyntheticStorageMeasurement();
+                Assert.Null(store.TryClaimRankedBroadcast(other.Id, subscribedAt));
+                Assert.Null(store.TryCompleteRankedBroadcast(viewerId, claim.Broadcast.Id, claim.ClaimToken));
+                Assert.Equal(0, scope.Complete().Connections);
+                return Task.CompletedTask;
+            });
+            Assert.Equal(before, BroadcastGeneration(store));
+            Assert.False(store.TryCompleteRankedBroadcast(viewerId, claim.Broadcast.Id, "invalid"));
+            Assert.True(store.TryCompleteRankedBroadcast(viewerId, claim.Broadcast.Id, claim.ClaimToken));
+            Assert.True(store.TryCompleteRankedBroadcast(viewerId, claim.Broadcast.Id, claim.ClaimToken));
+            Assert.NotNull(store.TryClaimRankedBroadcast(other.Id, subscribedAt));
+            Assert.Equal(before + 2, BroadcastGeneration(store));
+        });
+    }
+
+    [Fact]
+    public async Task HttpTickerDefersOnlyOptedInReceiptsAndPreservesAuthentication()
+    {
+        using var f = new RankedIdentityFixture();
+        var first = f.CreateAccount("castfirst");
+        var second = f.CreateAccount("castsecond");
+        var viewer = f.CreateAccount("castviewer");
+        var login = f.Store.Login(viewer.Username, "Password123!");
+        f.Store.SelectRankedFaction(first.Id, "order");
+        f.Store.SelectRankedFaction(second.Id, "chaos");
+        for (var i = 0; i < 5; i++)
+            f.Store.SettleRankedMatch($"ticker-http-{i}", first.Id, second.Id, 0);
+
+        await using var recorder = new MatchRecorder(Path.Combine(Path.GetDirectoryName(f.Path)!, "ticker.db"));
+        await recorder.InitializeAsync();
+        var rooms = new L12RoomManager(f.Catalog, recorder, f.Store);
+        await using var server = new L12WebSocketServer(rooms, recorder, f.Store, f.Catalog);
+        await server.StartAsync(0);
+        try
+        {
+            var endpoint = new Uri(Assert.Single(server.Addresses));
+            Assert.Equal("127.0.0.1", endpoint.Host);
+            using var http = new HttpClient { BaseAddress = endpoint, Timeout = TimeSpan.FromSeconds(10) };
+            const string route = "api/ranked/broadcasts/";
+            using var denied = await http.PostAsync(route + "claim", null);
+            Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+            http.DefaultRequestHeaders.Authorization = new("Bearer", login.Token);
+            using var response = await http.PostAsync(route + "claim", null);
+            response.EnsureSuccessStatusCode();
+            var claim = Assert.IsType<L12RankedBroadcastClaimView>(
+                await response.Content.ReadFromJsonAsync<L12RankedBroadcastClaimView>());
+            var complete = route + claim.Broadcast.Id + "/complete";
+            var before = BroadcastGeneration(f.Store);
+            await WhileBusy(f.Store, async () =>
+            {
+                using var busy = await http.PostAsJsonAsync(complete, new { claim.ClaimToken, allowDeferred = true });
+                Assert.Equal(HttpStatusCode.OK, busy.StatusCode);
+                Assert.False((await busy.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("completed").GetBoolean());
+            });
+            Assert.Equal(before, BroadcastGeneration(f.Store));
+            using var invalid = await http.PostAsJsonAsync(complete, new { claimToken = "wrong", allowDeferred = true });
+            Assert.Equal(HttpStatusCode.Conflict, invalid.StatusCode);
+            using var legacy = await http.PostAsJsonAsync(complete, new { claim.ClaimToken });
+            Assert.True((await legacy.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("completed").GetBoolean());
+            using var repeated = await http.PostAsJsonAsync(complete, new { claim.ClaimToken, allowDeferred = true });
+            Assert.True((await repeated.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("completed").GetBoolean());
+            Assert.Equal(before + 1, BroadcastGeneration(f.Store));
+        }
+        finally { await server.StopAsync(); }
+    }
+
+    private static async Task WhileBusy(L12PlatformStore store, Func<Task> check)
+    {
+        var gate = typeof(L12PlatformStore).GetField("_gate", PrivateInstance)!.GetValue(store)!;
+        using var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var owner = Task.Factory.StartNew(() =>
+        {
+            lock (gate)
+            {
+                entered.SetResult();
+                Assert.True(release.Wait(TimeSpan.FromSeconds(15)));
+            }
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await check();
+            Assert.False(owner.IsCompleted);
+        }
+        finally
+        {
+            release.Set();
+            await owner;
+        }
+    }
+
+    [Fact]
+    public void EmptyTickerUsesOnlyAnIndexedHintAndAnExternalClaimIsNotReissued()
+    {
+        InLiveBroadcast((path, store, viewerId, subscribedAt) =>
+        {
+            var other = new L12PlatformStore(path);
+            void Empty(DateTimeOffset start)
+            {
+                using var scope = L12PlatformStore.BeginSyntheticStorageMeasurement();
+                Assert.Null(store.TryClaimRankedBroadcast(viewerId, start));
+                var result = scope.Complete();
+                Assert.Equal(1, result.Connections);
+                Assert.Equal(0, result.InstrumentationErrors);
+                Assert.Equal(0, result.TransactionNanoseconds);
+                Assert.Equal(0, result.InsertStatements + result.UpdateStatements + result.DeleteStatements);
+                Assert.Equal(0, result.DeckDomainStatements + result.AuditDomainStatements);
+                Assert.Equal(1, result.SelectStatements);
+            }
+            Empty(DateTimeOffset.UtcNow.AddMinutes(1));
+            var claim = Assert.IsType<L12RankedBroadcastClaimView>(
+                other.TryClaimRankedBroadcast(viewerId, subscribedAt));
+            Empty(subscribedAt);
+            Assert.True(store.TryCompleteRankedBroadcast(viewerId, claim.Broadcast.Id, claim.ClaimToken));
+            Empty(subscribedAt);
+        });
+    }
+
+    [Fact]
+    public void PositiveTickerHintStillRequiresAnIntactAuthoritativeSnapshot()
+    {
+        InLiveBroadcast((_, store, viewerId, subscribedAt) =>
+        {
+            var before = BroadcastGeneration(store);
+            using var connection = new SqliteConnection($"Data Source={store.TransactionalStoragePath};Pooling=False");
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "UPDATE platform_state SET snapshot_json=snapshot_json||' ';";
+            Assert.Equal(1, command.ExecuteNonQuery());
+            Assert.Throws<L12PlatformStorageUnavailableException>(
+                () => store.TryClaimRankedBroadcast(viewerId, subscribedAt));
+            Assert.Equal(before, BroadcastGeneration(store));
         });
     }
 

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 
 namespace TwelveLegions.Server;
 
@@ -19,6 +20,7 @@ public sealed partial class L12WebSocketServer
     private long _presenceResourceRevision;
     private long _presenceInvalidationSequence;
     internal Func<long, CancellationToken, Task>? BeforePresenceCaptureForTests { get; set; }
+    internal Func<TimeSpan, CancellationToken, Task>? PresenceDelayForTests { get; set; }
     private long _operationsResourceRevision;
     private long _rulesContentResourceRevision;
     private long _tournamentsResourceRevision;
@@ -57,7 +59,7 @@ public sealed partial class L12WebSocketServer
 
     private IReadOnlyList<object> PresenceFor(string accountId,
         IReadOnlyDictionary<string, L12RoomManager.OnlineParticipant>? online = null,
-        L12RoomManager.PresencePolicy? presencePolicy = null)
+        L12RoomManager.PresencePolicy? presencePolicy = null, int? announcedCount = null)
     {
         var platform = _platform.ReadCommittedPresencePlatformView(accountId);
         online ??= _rooms.CaptureOnlineParticipants();
@@ -76,7 +78,7 @@ public sealed partial class L12WebSocketServer
                     Username = platform.Usernames[state.AccountId],
                     online = true,
                     // Keep the aggregate on self so a count change updates just one delta row.
-                    onlineCount = state.AccountId == accountId ? (int?)online.Count : null,
+                    onlineCount = state.AccountId == accountId ? announcedCount ?? (int?)online.Count : null,
                     state.Activity,
                     state.RoomCode,
                     state.CanInvite,
@@ -88,17 +90,41 @@ public sealed partial class L12WebSocketServer
             }).ToArray();
     }
 
+    // A room change must not incidentally publish a new global count. Keep
+    // one sample per binding, so a reconnect cannot inherit another login's
+    // value and a forced full sync can still return the current count.
+    private readonly ConditionalWeakTable<SocketPlatformBinding, OnlineCountSample> _onlineCountSamples = new();
+
+    internal sealed class OnlineCountSample
+    {
+        private int _value = -1;
+
+        internal int Read(int count, bool refresh)
+        {
+            if (refresh) Interlocked.Exchange(ref _value, count);
+            else Interlocked.CompareExchange(ref _value, count, -1);
+            return Volatile.Read(ref _value);
+        }
+    }
+
     private OutgoingMessage PresenceSnapshotMessage(Guid sessionId, string accountId, long revision,
         IReadOnlyDictionary<string, L12RoomManager.OnlineParticipant>? online = null,
-        L12RoomManager.PresencePolicy? presencePolicy = null)
-        => new(sessionId, new
+        L12RoomManager.PresencePolicy? presencePolicy = null, bool refreshCount = true)
+    {
+        online ??= _rooms.CaptureOnlineParticipants();
+        var count = _socketPlatformSessions.TryGetValue(sessionId, out var binding)
+            && binding.AccountId == accountId
+            ? _onlineCountSamples.GetValue(binding, static _ => new()).Read(online.Count, refreshCount)
+            : online.Count;
+        return new(sessionId, new
         {
             type = "presenceSnapshot",
             resource = PresenceResource,
             epoch = _resourceEpoch,
             revision,
-            items = PresenceFor(accountId, online, presencePolicy),
+            items = PresenceFor(accountId, online, presencePolicy, count),
         }, IsPresenceSnapshot: true);
+    }
 
     private IReadOnlyList<OutgoingMessage> SyncPresence(Guid sessionId)
     {
@@ -110,10 +136,10 @@ public sealed partial class L12WebSocketServer
         return [message with { ForceFullPresence = true }];
     }
 
-    private void NotifyPresenceChanged(IEnumerable<string>? accountIds = null)
+    private void NotifyPresenceChanged(IEnumerable<string>? accountIds = null, bool membershipChanged = true)
     {
         var invalidation = Interlocked.Increment(ref _presenceInvalidationSequence);
-        _presenceRefreshCoalescer.Request(invalidation, accountIds);
+        _presenceRefreshCoalescer.Request(invalidation, accountIds, membershipChanged);
     }
 
     // The coalescer owns a single serialized emitter. Only compare two full
@@ -127,16 +153,14 @@ public sealed partial class L12WebSocketServer
             IReadOnlyDictionary<string, L12RoomManager.OnlineParticipant> online)
         {
             if (generation is null || !Generation.TryGetTarget(out var before)
-                || Policy != policy || online.Count != Online.Count)
-                return null;
+                || Policy != policy) return null;
+            // Joins, departures (including equal-count swaps) and reconnects
+            // affect the player and the relationship graph, not every viewer.
             var changed = new List<string>();
             foreach (var (id, current) in online)
-            {
-                // Equal counts can hide a join and departure in the same window.
-                if (!Online.TryGetValue(id, out var previous) || previous.SessionId != current.SessionId)
-                    return null;
-                if (current != previous) changed.Add(id);
-            }
+                if (!Online.TryGetValue(id, out var previous) || current != previous) changed.Add(id);
+            foreach (var id in Online.Keys)
+                if (!online.ContainsKey(id)) changed.Add(id);
             return platform.PresenceViewersForChanges(before, generation, changed);
         }
     }
@@ -151,9 +175,11 @@ public sealed partial class L12WebSocketServer
         var generation = _platform.PresenceGeneration();
         var online = _rooms.CaptureOnlineParticipants();
         var policy = _rooms.ReadPresencePolicy();
-        IReadOnlyCollection<string> targets = batch.AllAccounts
-            ? before?.ChangedViewers(_platform, generation, policy, online) ?? _activeAccountSockets.Keys.ToArray()
-            : batch.AccountIds;
+        IReadOnlyCollection<string> targets = batch.RefreshCount
+            ? _activeAccountSockets.Keys.ToArray()
+            : batch.AllAccounts
+                ? before?.ChangedViewers(_platform, generation, policy, online) ?? _activeAccountSockets.Keys.ToArray()
+                : batch.AccountIds;
         // Invalidations may wait in the coalescer while a forced sync has
         // already published the old state. This capture can include a newer
         // room change whose own batch then has no remaining targets. Assign
@@ -162,7 +188,7 @@ public sealed partial class L12WebSocketServer
         var messages = new List<OutgoingMessage>(targets.Count);
         foreach (var accountId in targets)
             if (_activeAccountSockets.TryGetValue(accountId, out var sessionId))
-                messages.Add(PresenceSnapshotMessage(sessionId, accountId, revision, online, policy));
+                messages.Add(PresenceSnapshotMessage(sessionId, accountId, revision, online, policy, batch.RefreshCount));
         await SendManyAsync(messages, cancellationToken);
         if (batch.AllAccounts && generation is not null && ReferenceEquals(generation, _platform.PresenceGeneration()))
             _lastAudience = new(new(generation), policy, online);
