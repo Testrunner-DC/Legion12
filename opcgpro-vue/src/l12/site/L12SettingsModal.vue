@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { battleOrientation } from '@/l12/mobileViewport'
 import { audioPreferences } from '@/l12/audioPreferences'
 import {
   browserNotificationState,
@@ -48,6 +49,14 @@ onMounted(() => {
       <label class="setting-row"><span><b>卡牌显示</b><small>图鉴、牌库与对战同步调整</small></span><select v-model="audioPreferences.cardSize"><option value="auto">自动</option><option value="small">小</option><option value="medium">中</option><option value="large">大</option></select></label>
       <label class="setting-row"><span><b>正文文字</b><small>卡牌、询问及对局记录正文，不改变卡图</small></span><select v-model="audioPreferences.fontSize"><option value="standard">标准</option><option value="large">较大</option><option value="extra-large">更大</option></select></label>
       <label class="setting-row"><span><b>移动布局</b><small>按实际可用画面判断，不依赖手机物理横竖屏</small></span><select v-model="audioPreferences.mobileLayout"><option value="auto">自动适配</option><option value="on">始终启用</option><option value="off">使用宽屏布局</option></select></label>
+      <label class="setting-row">
+        <span><b>对战方向</b><small>{{ audioPreferences.mobileLayout === 'off' ? '启用移动布局后生效' : '仅影响移动布局，在本机记住选择' }}</small></span>
+        <select v-model="battleOrientation" aria-label="对战方向" :disabled="audioPreferences.mobileLayout === 'off'">
+          <option value="landscape">横屏</option>
+          <option value="portrait">竖屏</option>
+          <option value="auto">跟随屏幕</option>
+        </select>
+      </label>
       <label class="setting-row"><span><b>对局动画</b><small>必要的公开与结算信息始终保留</small></span><select v-model="audioPreferences.animation"><option value="off">关闭</option><option value="fast">快速</option><option value="standard">标准</option></select></label>
       <div class="setting-row"><span><b>游戏音乐</b><small>官网与对局曲目平滑切换；低音量区可精细调整</small></span><div class="audio-setting"><label class="volume-control"><span class="sr-only">音乐音量</span><input v-model.number="audioPreferences.musicVolume" :disabled="!audioPreferences.musicEnabled" type="range" min="0" max="1" step="0.01"/><output>{{ Math.round(audioPreferences.musicVolume * 100) }}%</output></label><button type="button" class="toggle" :class="{ on: audioPreferences.musicEnabled }" @click="audioPreferences.musicEnabled = !audioPreferences.musicEnabled">{{ audioPreferences.musicEnabled ? '已开启' : '已关闭' }}</button></div></div>
       <div class="setting-row"><span><b>游戏音效</b><small>卡牌、战斗、回合与系统提示</small></span><div class="audio-setting"><label class="volume-control"><span class="sr-only">音效音量</span><input v-model.number="audioPreferences.sfxVolume" :disabled="!audioPreferences.sfxEnabled" type="range" min="0" max="1" step="0.05"/><output>{{ Math.round(audioPreferences.sfxVolume * 100) }}%</output></label><button type="button" class="toggle" :class="{ on: audioPreferences.sfxEnabled }" @click="audioPreferences.sfxEnabled = !audioPreferences.sfxEnabled">{{ audioPreferences.sfxEnabled ? '已开启' : '已关闭' }}</button></div></div>

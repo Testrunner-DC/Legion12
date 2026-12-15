@@ -82,7 +82,7 @@ export function useBattleViewportLayout(options: UseBattleViewportLayoutOptions)
     compactViewport.value = resolved.compact
     mobileLandscapeViewport.value = resolved.mobile
     // Use the logical canvas dimensions, including rotated portrait hosts.
-    useMarkerRail.value = resolved.mobile && (viewport.width < 760 || viewport.height < 360)
+    useMarkerRail.value = resolved.mobile && (viewport.width < 760 || viewport.height < 360 || viewport.width < viewport.height)
     scale.value = resolved.scale
     options.afterUpdate?.()
   }

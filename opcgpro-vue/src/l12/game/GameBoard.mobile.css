@@ -1116,7 +1116,8 @@
   --l12-mobile-disaster-value-h:24px;
   --l12-mobile-disaster-orb:clamp(24px,calc((var(--l12-viewport-height,100vh) - 272px) / 2),32px);
 }
-.mobile-landscape-board .compact-secondary .mobile-extra-card { height:24px }
+.mobile-landscape-board .compact-secondary .mobile-extra-card,
+.mobile-landscape-board .mobile-extra-zone > div:has(> :nth-child(3)) .mobile-extra-card { height:24px }
 
 
 /* R6 phone-only proportional allocation. The complete card-bearing group grows

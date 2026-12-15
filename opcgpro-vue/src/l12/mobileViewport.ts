@@ -1,4 +1,4 @@
-import { onBeforeUnmount, onMounted, watch, type Ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { audioPreferences, type L12AudioPreferences } from './audioPreferences'
 import { resolveMobileDialogFrame } from './mobileDialogLayout'
 
@@ -150,7 +150,22 @@ export function landscapeTeleportElement() {
   return document.getElementById('l12-landscape-teleports') ?? document.body
 }
 
-export function useLandscapeViewport(enabled: Ref<boolean>) {
+type BattleOrientation = 'landscape' | 'portrait' | 'auto'
+const orientationKey = 'l12-battle-orientation-v1'
+
+function readOrientation(): BattleOrientation {
+  try {
+    const saved = localStorage.getItem(orientationKey)
+    if (saved === 'portrait' || saved === 'auto') return saved
+  } catch { /* Storage can be disabled in private browsing. */ }
+  return 'landscape'
+}
+
+// Device-specific, independent of the account's synced layout preference.
+export const battleOrientation = ref<BattleOrientation>(readOrientation())
+
+export function useLandscapeViewport(enabled: Ref<boolean>, battle?: Ref<boolean>) {
+  let portrait = false
   let probe: HTMLDivElement | null = null
   let previous: Pick<ViewportMode, 'rotated' | 'mobile'> = { rotated: false, mobile: false }
   const editable = () => document.activeElement instanceof HTMLElement
@@ -159,6 +174,8 @@ export function useLandscapeViewport(enabled: Ref<boolean>) {
   function clear() {
     layout.active = false
     const root = document.documentElement
+    portrait = false
+    delete root.dataset.l12BattlePortrait
     delete root.dataset.l12Viewport
     delete root.dataset.l12Compact
     delete root.dataset.l12Mobile
@@ -192,14 +209,23 @@ export function useLandscapeViewport(enabled: Ref<boolean>) {
     const physicalWidth = Math.max(1, (visual?.width ?? innerWidth) - safeLeft - safeRight)
     const physicalHeight = Math.max(1, (visual?.height ?? innerHeight) - safeTop - safeBottom)
     const resolved = resolveViewportMode(physicalWidth, physicalHeight, previous, audioPreferences.mobileLayout)
-    const mode = editable()
+    const editing = editable()
+    const nextPortrait = editing ? portrait : Boolean(battle?.value && resolved.mobile &&
+      (battleOrientation.value === 'portrait' || (battleOrientation.value === 'auto' && physicalHeight > physicalWidth)))
+    // Both canvas and Teleports use this transform, including its inverse for pointer coordinates.
+    const mode = editing
       ? {
           rotated: previous.rotated,
           mobile: previous.mobile,
           width: previous.rotated ? physicalHeight : physicalWidth,
           height: previous.rotated ? physicalWidth : physicalHeight,
         }
-      : resolved
+      : nextPortrait ? {
+          rotated: physicalWidth > physicalHeight,
+          mobile: true,
+          width: Math.min(physicalWidth, physicalHeight),
+          height: Math.max(physicalWidth, physicalHeight),
+        } : resolved
     previous = { rotated: mode.rotated, mobile: mode.mobile }
     const nextLayout = {
       active: true,
@@ -212,10 +238,14 @@ export function useLandscapeViewport(enabled: Ref<boolean>) {
       physicalWidth,
       physicalHeight,
     }
-    const changed = JSON.stringify(layout) !== JSON.stringify(nextLayout)
+    const changed = portrait !== nextPortrait || JSON.stringify(layout) !== JSON.stringify(nextLayout)
     layout = nextLayout
     const root = document.documentElement
-    const dialogFrame = resolveMobileDialogFrame(mode.width, mode.height)
+    portrait = nextPortrait
+    root.toggleAttribute('data-l12-battle-portrait', portrait)
+    const dialogFrame = portrait
+      ? { width: Math.max(1, mode.width - 16), height: Math.round(mode.height * .8) }
+      : resolveMobileDialogFrame(mode.width, mode.height)
     root.dataset.l12Viewport = 'landscape'
     root.dataset.l12Compact = String(mode.mobile || mode.width < 820 || mode.height < 600)
     root.dataset.l12Mobile = String(mode.mobile)
@@ -232,6 +262,11 @@ export function useLandscapeViewport(enabled: Ref<boolean>) {
   }
 
   watch([enabled, () => audioPreferences.mobileLayout], update)
+  if (battle) watch(battle, update)
+  watch(battleOrientation, value => {
+    try { localStorage.setItem(orientationKey, value) } catch { /* Keep the in-memory selection. */ }
+    if (battle?.value) update()
+  })
   onMounted(() => {
     probe = document.createElement('div')
     probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)'

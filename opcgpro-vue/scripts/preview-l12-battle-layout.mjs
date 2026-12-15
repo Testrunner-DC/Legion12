@@ -422,7 +422,7 @@ window.setInterval(()=>{
   l12State.rankedClock=previewState.rankedClock
  }
 },200)
-const app=createApp({setup(){ if(params.has('canvas'))useLandscapeViewport(viewportRef(true)); return ()=>params.has('canvas')?h('div',{class:'l12-landscape-surface'},[h(GamePage),h(GlobalBugFeedback)]):h(GamePage) }})
+const app=createApp({setup(){ if(params.has('canvas'))useLandscapeViewport(viewportRef(true),viewportRef(true)); return ()=>params.has('canvas')?h('div',{class:'l12-landscape-surface'},[h(GamePage),h(GlobalBugFeedback)]):h(GamePage) }})
 app.use(createRouter({history:createMemoryHistory(),routes:[]}))
 app.mount('#app')
 // Single-card dialog fixture: mounts the production card-detail dialog over the board

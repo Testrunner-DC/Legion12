@@ -2531,3 +2531,4 @@ function statusTexts(card: Card) {
 .card-inspector :deep(.card-detail-copy dt) { color:#9ab3bb }
 </style>
 <style scoped src="./GameBoard.mobile.css"></style>
+<style src="./GameBoard.portrait.css"></style>

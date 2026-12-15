@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "20261215-ui-orientation",
+  "date": "2026-12-15",
+  "audience": "players",
+  "title": "移动对战方向",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/App.vue",
+        "opcgpro-vue/src/l12/mobileViewport.ts",
+        "opcgpro-vue/src/l12/game/battleViewportLayout.ts",
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/GameBoard.portrait.css",
+        "opcgpro-vue/src/l12/site/L12SettingsModal.vue",
+        "opcgpro-vue/src/l12/game/GameBoard.mobile.css"
+      ],
+      "text": "在设置的「对战方向」中可选横屏、竖屏或跟随屏幕。默认横屏，本机会记住选择。竖屏时双方战场仍各有六格，天灾放在上方，选目标、支付和防守操作放在手牌下方。牌库编辑器保持原有方向。"
+    }
+  ]
+}

@@ -1,0 +1,412 @@
+/* Keep the game and its teleported controls in the same logical viewport. */
+html[data-l12-battle-portrait] {
+  --portrait-w: var(--l12-viewport-width);
+  --portrait-h: var(--l12-viewport-height);
+  --portrait-head: 84px;
+  --portrait-foot: 48px;
+  --portrait-band: clamp(36px, var(--portrait-h) * .062, 54px);
+  --portrait-hand: clamp(62px, var(--portrait-h) * .124, 122px);
+  --portrait-field: calc((var(--portrait-h) - var(--portrait-head) - var(--portrait-foot) - var(--portrait-hand) - 12px) / 2 - var(--portrait-band));
+  --portrait-card: min(calc((var(--portrait-field) - 6px) / 2), calc(var(--portrait-w) * .219));
+  --portrait-wing: calc(var(--portrait-w) * .166);
+  --portrait-main: clamp(92px, var(--portrait-w) * .3, 130px);
+  --portrait-tools: clamp(90px, var(--portrait-w) * .29, 128px);
+  --portrait-link: calc((var(--portrait-w) - var(--portrait-main) - var(--portrait-tools) - 14px) / 2);
+}
+html[data-l12-battle-portrait] #app .mobile-landscape-board {
+  --l12-mobile-slot: var(--portrait-card) !important;
+  --l12-mobile-card-h: var(--portrait-card) !important;
+  --l12-mobile-card-w: calc(var(--portrait-card) / 1.4) !important;
+  --l12-mobile-hand-h: var(--portrait-hand) !important;
+  --l12-mobile-hand-card-h: calc(var(--portrait-hand) - 8px) !important;
+  --l12-mobile-hand-card-w: calc((var(--portrait-hand) - 8px) / 1.4) !important;
+  --l12-mobile-master-w: min(calc(var(--portrait-wing) - 6px), var(--l12-mobile-card-w)) !important;
+  --l12-mobile-master-h: calc(var(--l12-mobile-master-w) * 1.4) !important;
+  --l12-mobile-relic-w: calc(var(--l12-mobile-master-w) * .85) !important;
+  --l12-mobile-relic-h: calc(var(--l12-mobile-relic-w) * 1.4) !important;
+  --l12-mobile-pile-w: var(--l12-mobile-relic-w) !important;
+  --l12-mobile-pile-h: var(--l12-mobile-relic-h) !important;
+  --l12-mobile-marker: clamp(24px, var(--portrait-w) * .071, 34px) !important;
+  padding: 0 !important;
+}
+
+/* Six slots per side. The outside columns hold the commander, relic and piles. */
+html[data-l12-battle-portrait] #app .board-stage,
+html[data-l12-battle-portrait] #app .stage-layout { width:100% !important; height:100% !important; display:block !important; inset:0 !important }
+html[data-l12-battle-portrait] #app .board-center {
+  position:absolute !important;
+  inset:var(--portrait-head) 0 var(--portrait-foot) !important;
+  width:100% !important;
+  height:auto !important;
+  grid-template-rows:minmax(0,1fr) var(--portrait-hand) !important;
+  gap:0 !important;
+}
+html[data-l12-battle-portrait] #app .felt-board { grid-row:1 !important; grid-template-rows:1fr 12px 1fr !important; height:100% !important; padding:0 !important; border:0 !important }
+html[data-l12-battle-portrait] #app .mobile-primary-hand { grid-row:2 !important; height:var(--portrait-hand) !important; width:100% !important }
+html[data-l12-battle-portrait] #app .battlefield-half {
+  display:grid !important;
+  position:relative !important;
+  grid-template-columns:var(--portrait-wing) minmax(0,1fr) var(--portrait-wing) !important;
+  grid-template-rows:var(--portrait-band) minmax(0,1fr) !important;
+  gap:0 !important;
+  padding:0 !important;
+  height:100% !important;
+}
+html[data-l12-battle-portrait] #app .battlefield-half.side-my { grid-template-rows:minmax(0,1fr) var(--portrait-band) !important }
+html[data-l12-battle-portrait] #app .commander-zone,
+html[data-l12-battle-portrait] #app .battle-zone,
+html[data-l12-battle-portrait] #app .mat-piles {
+  grid-row:2 !important;
+  min-width:0 !important;
+  position:static !important;
+  width:100% !important;
+  height:100% !important;
+  max-width:none !important;
+  display:grid !important;
+  grid-template-columns:100% !important;
+  grid-template-rows:1fr 1fr !important;
+  gap:0 !important;
+  place-items:center !important;
+}
+html[data-l12-battle-portrait] #app .side-my :is(.commander-zone,.battle-zone,.mat-piles) { grid-row:1 !important }
+html[data-l12-battle-portrait] #app .commander-zone { grid-column:1 !important }
+html[data-l12-battle-portrait] #app .master-column,
+html[data-l12-battle-portrait] #app .relic-zone,
+html[data-l12-battle-portrait] #app .pile { grid-area:auto !important }
+html[data-l12-battle-portrait] #app .battle-zone { grid-column:2 !important; display:flex !important; align-items:center !important; justify-content:center !important; padding:0 !important }
+html[data-l12-battle-portrait] #app .formation {
+  width:100% !important;
+  height:100% !important;
+  grid-template-columns:repeat(3,1fr) !important;
+  grid-template-rows:repeat(2,1fr) !important;
+  gap:2px !important;
+}
+html[data-l12-battle-portrait] #app .formation-slot { width:100% !important; height:100% !important; min-height:0 !important }
+html[data-l12-battle-portrait] #app .mat-piles { grid-column:3 !important }
+html[data-l12-battle-portrait] #app .resource-zone {
+  grid-column:2 / 4 !important;
+  grid-row:1 !important;
+  justify-self:end !important;
+  flex-direction:row !important;
+  align-items:center !important;
+  width:46% !important;
+  min-width:0 !important;
+  max-width:none !important;
+  height:100% !important;
+  padding-right:4px !important;
+  gap:3px !important;
+}
+html[data-l12-battle-portrait] #app .side-my .resource-zone { grid-row:2 !important }
+html[data-l12-battle-portrait] #app .resource-zone > * {
+  width:auto !important;
+  min-width:0 !important;
+  flex:1 !important;
+  height:calc(var(--portrait-band) - 6px) !important;
+  max-height:44px !important;
+}
+html[data-l12-battle-portrait] #app .morale-stack { flex:1.12 !important }
+html[data-l12-battle-portrait] #app .mobile-hand-count {
+  position:absolute !important;
+  right:39% !important;
+  top:calc((var(--portrait-band) - 24px) / 2) !important;
+  width:clamp(36px, var(--portrait-w) * .115, 56px) !important;
+  font-size:10px !important;
+}
+html[data-l12-battle-portrait] #app .side-my .mobile-hand-count { top:auto !important; bottom:calc((var(--portrait-band) - 24px) / 2) !important }
+
+/* Reuse both marker hosts. Only their contents should intercept touches. */
+html[data-l12-battle-portrait] #app .left-rail {
+  position:absolute !important;
+  inset:0 !important;
+  width:100% !important;
+  height:100% !important;
+  pointer-events:none !important;
+  display:block !important;
+  z-index:2 !important;
+}
+html[data-l12-battle-portrait] #app .left-rail > :is(.mobile-marker-rail,.mobile-extra-zone,.left-disaster-row) {
+  position:absolute !important;
+  left:6px !important;
+  width:auto !important;
+  pointer-events:auto !important;
+  height:var(--portrait-band) !important;
+  display:flex !important;
+  align-items:center !important;
+}
+html[data-l12-battle-portrait] #app .mobile-marker-rail.opponent,
+html[data-l12-battle-portrait] #app .mobile-extra-zone-opponent { top:var(--portrait-head) !important }
+html[data-l12-battle-portrait] #app .mobile-marker-rail.my,
+html[data-l12-battle-portrait] #app .mobile-extra-zone-my { bottom:calc(var(--portrait-foot) + var(--portrait-hand)) !important }
+html[data-l12-battle-portrait] #app .master-marker-track {
+  width:auto !important;
+  grid-template-columns:none !important;
+  grid-auto-flow:column !important;
+  grid-auto-columns:var(--l12-mobile-marker) !important;
+  grid-template-rows:auto !important;
+}
+html[data-l12-battle-portrait] #app .left-rail:has(.mobile-marker-rail.my) > .mobile-extra-zone-my,
+html[data-l12-battle-portrait] #app .left-rail:has(.mobile-marker-rail.opponent) > .mobile-extra-zone-opponent { left:calc(10px + 3 * var(--l12-mobile-marker)) !important }
+html[data-l12-battle-portrait] #app .mobile-extra-zone > div { display:flex !important; gap:2px !important }
+html[data-l12-battle-portrait] #app .mobile-extra-card { width:var(--l12-mobile-marker) !important; height:var(--l12-mobile-marker) !important }
+html[data-l12-battle-portrait] #app .left-rail > .left-disaster-row { top:42px !important; height:42px !important; right:6px !important; gap:6px !important }
+html[data-l12-battle-portrait] #app .session-disaster-panel,
+html[data-l12-battle-portrait] #app .session-disaster-strip { width:auto !important; height:auto !important; display:flex !important; padding:0 !important; gap:3px !important }
+html[data-l12-battle-portrait] #app .session-disaster-strip button { width:32px !important; height:32px !important }
+html[data-l12-battle-portrait] #app .current-disaster-panel { min-height:0 !important; display:block !important; padding:0 !important; width:auto !important; height:34px !important; flex:1 !important }
+html[data-l12-battle-portrait] #app .current-disaster-card { display:flex !important; align-items:center !important; height:34px !important; width:100% !important }
+html[data-l12-battle-portrait] #app .current-disaster-card > :is(.l12-card-image,img) { width:20px !important; height:28px !important; flex:none !important }
+html[data-l12-battle-portrait] #app .mobile-current-disaster-copy { display:grid !important; text-align:left !important }
+html[data-l12-battle-portrait] #app .board-seam { height:12px !important }
+html[data-l12-battle-portrait] #app .resource-zone .morale-stack { grid-template-columns:repeat(3,1fr) !important; gap:0 !important; padding:0 !important }
+html[data-l12-battle-portrait] #app .resource-zone .morale-orb { width:clamp(10px, var(--portrait-w) * .032, 16px) !important; height:clamp(10px, var(--portrait-w) * .032, 16px) !important }
+html[data-l12-battle-portrait] #app .resource-zone .faction-effect-trigger { font-size:10px !important; line-height:1.1 !important; padding:0 !important; white-space:normal !important; text-wrap:balance !important }
+html[data-l12-battle-portrait] #app .resource-zone .resource-morale-summary {
+  display:flex !important;
+  flex-direction:column !important;
+  font-size:10px !important;
+  gap:0 !important;
+  align-items:center !important;
+  justify-content:center !important;
+}
+html[data-l12-battle-portrait] #app .resource-morale-summary > :is(.resource-morale-count,.resource-morale-label) {
+  line-height:13px !important;
+  width:100% !important;
+  min-width:0 !important;
+  height:13px !important;
+  min-height:0 !important;
+  justify-content:center !important;
+  text-align:center !important;
+  letter-spacing:0 !important;
+}
+html[data-l12-battle-portrait] #app .resource-zone .morale-stack { align-content:center !important }
+html[data-l12-battle-portrait] #app .mobile-hand-count { min-width:0 !important; gap:2px !important; justify-content:center !important; padding:0 !important }
+html[data-l12-battle-portrait] #app .left-rail > .mobile-detail-handle-reservation { display:none !important }
+html[data-l12-battle-portrait] #app .hand-card-wrap { margin-inline:0 !important }
+html[data-l12-battle-portrait] #app .mobile-marker-rail { max-width:none !important }
+html[data-l12-battle-portrait] #app .master-marker-track { min-width:0 !important; height:auto !important }
+html[data-l12-battle-portrait] #app .master-marker-track .rune-slot { padding:0 !important; width:var(--l12-mobile-marker) !important; height:var(--l12-mobile-marker) !important }
+html[data-l12-battle-portrait] #app .master-marker-track :is(.canopic-orb,.rune-orb) { width:var(--l12-mobile-marker) !important; height:var(--l12-mobile-marker) !important; padding:2px !important }
+html[data-l12-battle-portrait] #app .mobile-current-disaster-value { width:74px !important }
+
+/* Route and clock above, utilities and actions below the hand. */
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock {
+  inset:0 !important;
+  width:100% !important;
+  height:100% !important;
+  display:block !important;
+  padding:0 !important;
+  pointer-events:none !important;
+  background:none !important;
+  border:none !important;
+  box-shadow:none !important;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock > * { position:absolute !important; pointer-events:auto !important; padding:0 !important; margin:0 !important }
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__route { top:0 !important; right:0 !important; height:42px !important; width:112px !important; padding:0 !important }
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__tools {
+  left:4px !important;
+  top:0 !important;
+  width:calc(100% - 118px) !important;
+  height:42px !important;
+  overflow:hidden !important;
+  flex-direction:row !important;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__tools > .grand-panel { padding:0 !important; flex:1 !important; min-width:0 !important }
+html[data-l12-battle-portrait] #l12-landscape-teleports .battle-player-identity { display:flex !important; align-items:center !important; height:40px !important; padding:2px !important }
+html[data-l12-battle-portrait] #l12-landscape-teleports .battle-player-identity__name { min-width:0 !important; flex:1 !important }
+html[data-l12-battle-portrait] #l12-landscape-teleports .battle-player-identity__facts { width:72px !important }
+html[data-l12-battle-portrait] #l12-landscape-teleports .identity-tier-row { display:flex !important }
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__utility,
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-card-inspector-handle-global,
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__context,
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__primary {
+  top:auto !important;
+  bottom:4px !important;
+  height:40px !important;
+  max-height:none !important;
+  padding:0 !important;
+  font-size:11px !important;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__utility { left:4px !important; width:var(--portrait-tools) !important }
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-card-inspector-handle-global { left:calc(6px + var(--portrait-tools)) !important; width:var(--portrait-link) !important }
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__context { right:calc(6px + var(--portrait-main)) !important; width:var(--portrait-link) !important; inset-inline-start:auto !important }
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-record-trigger { height:40px !important; padding:0 !important }
+html[data-l12-battle-portrait] #l12-landscape-teleports .battle-route-controls button { padding:0 !important; font-size:11px !important; white-space:nowrap !important }
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-card-inspector-handle-global { font-size:10px !important; padding:0 !important; letter-spacing:0 !important }
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__tools > .mobile-rail-clock { height:18px !important; width:100% !important }
+html[data-l12-battle-portrait] #l12-landscape-teleports .l12-actions > button { width:100% !important; height:100% !important }
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__primary { right:4px !important; width:var(--portrait-main) !important }
+html[data-l12-battle-portrait] #l12-landscape-teleports .action-panel,
+html[data-l12-battle-portrait] #l12-landscape-teleports .l12-actions { padding:0 !important; height:100% !important; width:100% !important; display:flex !important; align-items:center !important }
+html[data-l12-battle-portrait] #l12-landscape-teleports .action-actor-badge { display:none !important }
+/* Extra decisions take their own line without covering hand or formation. */
+html[data-l12-battle-portrait]:has(.mobile-battle-dock__context > :is(.board-target-controls,.board-mode-hint,.card-context-actions)) {
+  --portrait-foot: 112px;
+}
+html[data-l12-battle-portrait][data-l12-mobile=true] #l12-landscape-teleports {
+  --l12-mobile-left-rail-w: 0px;
+  --l12-mobile-dock-width: 0px;
+}
+html[data-l12-battle-portrait][data-l12-mobile=true] #l12-landscape-teleports .mobile-battle-dock__context:has(> :is(.board-target-controls,.board-mode-hint,.card-context-actions)) {
+  inset: auto 4px 46px 4px !important;
+  width: auto !important;
+  height: 64px !important;
+  flex-direction: row;
+  align-items: end;
+  overflow: auto;
+}
+html[data-l12-battle-portrait][data-l12-mobile=true] #l12-landscape-teleports .mobile-battle-dock__context > :is(.card-context-actions,.board-target-controls,.board-mode-hint) {
+  display: flex !important;
+  flex-flow: row wrap !important;
+  align-items: center;
+  gap: 2px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  background: #0b1418;
+}
+html[data-l12-battle-portrait][data-l12-mobile=true] #l12-landscape-teleports .mobile-battle-dock__context > :is(.card-context-actions,.board-target-controls,.board-mode-hint) > button {
+  flex: 1 1 0 !important;
+  width: auto !important;
+  min-width: 0 !important;
+  min-height: 40px !important;
+  height: 40px !important;
+  padding: 2px !important;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .board-target-controls > :is(span,strong) {
+  flex: 1 0 100%;
+  min-width: 0;
+  line-height: 16px;
+  font-size: 11px;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-target-hand-counts {
+  display: none;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .battle-settings-mask {
+  padding: 0;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .l12-settings-modal {
+  box-sizing: border-box;
+  min-width: 0;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .l12-settings-modal .settings-grid {
+  grid-template-columns: minmax(0,1fr);
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .battle-route-controls .route-label {
+  display: flex;
+  justify-content: center;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-card-inspector-handle-global {
+  white-space: normal;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock .mobile-record-trigger {
+  height: 40px !important;
+  padding: 0 !important;
+}
+
+/* Give the two defense decisions equal, unobstructed targets. */
+html[data-l12-battle-portrait]:has(.mobile-battle-dock__primary .combat-resolution-panel) {
+  --portrait-foot: 118px;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__primary:has(.combat-resolution-panel) {
+  inset: auto 4px 45px !important;
+  width: auto !important;
+  height: 72px !important;
+  overflow: auto;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__primary .combat-resolution-panel {
+  display: flex !important;
+  align-items: center;
+  gap: 3px;
+  height: 100% !important;
+  padding: 0 !important;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__context .combat-decision-minimize {
+  order: 1;
+  width: 36px !important;
+  height: 38px;
+  margin: 0;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .combat-resolution-panel .l12-actions {
+  flex: 1;
+  gap: 2px !important;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__context:has(> .combat-presentation) {
+  width: calc(100% - var(--portrait-tools) - var(--portrait-link) - 16px) !important;
+  right: 4px !important;
+  flex-direction: row !important;
+  justify-content: flex-end !important;
+  align-items: center;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__context:has(> :is(.board-control-restore,.mobile-record-restore,.mobile-morale-restore,.combat-decision-restore,.minimized)) > .mobile-record-trigger {
+  display: none;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__tools:has(.mobile-timed-clocks) .player-panel {
+  flex: 1 1 auto !important;
+  width: 50% !important;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__tools .mobile-timed-clocks {
+  width: 48% !important;
+  gap: 1px;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__tools:has(.mobile-timed-clocks) .battle-player-identity__facts {
+  display: none;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .l12-settings-modal .setting-row:has(select) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 106px;
+  gap: 6px;
+  padding-block: 8px;
+  align-items: center;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .l12-settings-modal .setting-row select {
+  width: 100%;
+  min-width: 0;
+  padding-inline: 4px;
+  font-size: 14px;
+}
+
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__context:has(.combat-presentation) > .mobile-record-trigger {
+  display: none;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__context:has(.combat-decision-restore) .combat-presentation {
+  display: none;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__context .combat-decision-restore {
+  height: 40px !important;
+  margin: 0 !important;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__context .combat-presentation {
+  width: 100% !important;
+  grid-template-columns: minmax(0,1fr) 36px;
+  align-items: center;
+  max-height: 40px !important;
+  padding: 0 !important;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-card-inspector.mobile-safe-overlay {
+  inset: 44px 8px 48px auto !important;
+  width: min(380px, var(--portrait-w) - 16px) !important;
+  max-width: none !important;
+  height: auto !important;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports:has(.battle-settings-mask) .mobile-card-inspector-handle-global {
+  visibility: hidden;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock .l12-actions:not(:has(button)) > .action-actor-badge {
+  display: block !important;
+}
+
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__context .combat-versus {
+  padding: 0 !important;
+  line-height: 14px;
+  gap: 1px;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .combat-versus > :not(.mine,.opponent) {
+  display: none !important;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .combat-versus :is(.opponent,.mine) {
+  flex: 1 0 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

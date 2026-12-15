@@ -21,7 +21,7 @@ const adaptiveEditor = computed(() => route.meta.editorAdaptiveCanvas === true)
 const showFriendChallengeNotifications = computed(() => !immersive.value || adaptiveEditor.value)
 useDeckEditorViewport(adaptiveEditor)
 const landscapeExperience = computed(() => route.meta.landscapeCanvas === true && !(adaptiveEditor.value && deckEditorPortrait.value))
-useLandscapeViewport(landscapeExperience)
+useLandscapeViewport(landscapeExperience, computed(() => route.path === '/game'))
 useRealtimeNotifications()
 const lockedViewport = 'width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover'
 const readableViewport = 'width=device-width, initial-scale=1, maximum-scale=5, user-scalable=yes, viewport-fit=cover'
