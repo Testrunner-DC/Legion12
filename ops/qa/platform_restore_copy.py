@@ -70,26 +70,39 @@ def inspect_layout(db, deadline):
     return version, (revision, business, checksum, updated, size)
 
 
-def convert(db, version):
-    body_column = "snapshot_json TEXT NOT NULL," if version == 15 else ""
-    db.execute(f"""CREATE TABLE next_platform_state(
-        singleton_id INTEGER PRIMARY KEY CHECK(singleton_id=1), schema_version INTEGER NOT NULL,
-        storage_revision INTEGER NOT NULL, business_version INTEGER NOT NULL,
-        {body_column} snapshot_sha256 TEXT NOT NULL, updated_utc TEXT NOT NULL)""")
-    if version == 16:
-        db.execute("""CREATE TABLE platform_body(singleton_id INTEGER PRIMARY KEY CHECK(singleton_id=1),
-                   snapshot_json TEXT NOT NULL)""")
-        db.execute("INSERT INTO platform_body SELECT singleton_id,snapshot_json FROM platform_state")
-        db.execute("""INSERT INTO next_platform_state SELECT singleton_id,16,storage_revision,
-                   business_version,snapshot_sha256,updated_utc FROM platform_state""")
-    else:
-        db.execute("""INSERT INTO next_platform_state SELECT singleton_id,15,storage_revision,
-                   business_version,snapshot_json,snapshot_sha256,updated_utc
-                   FROM platform_state JOIN platform_body USING(singleton_id)""")
-        db.execute("DROP TABLE platform_body")
-    db.execute("DROP TABLE platform_state")
-    db.execute("ALTER TABLE next_platform_state RENAME TO platform_state")
-    db.execute("UPDATE storage_meta SET value=? WHERE key='schema_version'", (str(version),))
+def _rewrite_staged_layout(db, original, target, facts, progress):
+    """Only called for the private backup, with its checked source pinned for reading."""
+    revision, business, checksum, updated, size = facts
+    source_table = "platform_state" if target == 16 else "platform_body"
+    output_table = "platform_body" if target == 16 else "platform_state"
+    # Free the old pages *inside the candidate transaction* before reserving
+    # space. Keep the original read transaction separate. No VACUUM or changes
+    # to rowids in unrelated tables, including tables without explicit keys.
+    with original.blobopen(source_table, "snapshot_json", 1, readonly=True) as source:
+        require(len(source) == size, "PLATFORM_COPY_LENGTH")
+        db.execute("DROP TABLE platform_state")
+        if target == 15:
+            db.execute("DROP TABLE platform_body")
+        body_column = "snapshot_json TEXT NOT NULL," if target == 15 else ""
+        db.execute(f"""CREATE TABLE platform_state(
+            singleton_id INTEGER PRIMARY KEY CHECK(singleton_id=1), schema_version INTEGER NOT NULL,
+            storage_revision INTEGER NOT NULL, business_version INTEGER NOT NULL,
+            {body_column} snapshot_sha256 TEXT NOT NULL, updated_utc TEXT NOT NULL)""")
+        if target == 16:
+            db.execute("""CREATE TABLE platform_body(singleton_id INTEGER PRIMARY KEY CHECK(singleton_id=1),
+                       snapshot_json TEXT NOT NULL)""")
+            db.execute("INSERT INTO platform_body VALUES(1,CAST(zeroblob(?) AS TEXT))", (size,))
+            db.execute("INSERT INTO platform_state VALUES(1,16,?,?,?,?)", (revision, business, checksum, updated))
+        else:
+            db.execute("INSERT INTO platform_state VALUES(1,15,?,?,CAST(zeroblob(?) AS TEXT),?,?)",
+                       (revision, business, size, checksum, updated))
+        with db.blobopen(output_table, "snapshot_json", 1) as body:
+            require(len(body) == size, "PLATFORM_COPY_LENGTH")
+            while block := source.read(128 * 1024):
+                progress()
+                body.write(block)
+            require(body.tell() == size, "PLATFORM_COPY_LENGTH")
+    db.execute("UPDATE storage_meta SET value=? WHERE key='schema_version'", (str(target),))
 
 
 def prepare_copy(source, directory, *, target, deadline):
@@ -110,21 +123,33 @@ def _stage(source, candidate, result, target, deadline):
     with closing(sqlite3.connect(candidate, isolation_level=None, timeout=1)) as db:
         with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True, timeout=1)) as original:
             original.execute("PRAGMA query_only=ON")
+            # Pin the same source snapshot for backup and streamed body copy.
+            original.execute("BEGIN")
             original.backup(db, pages=512, progress=progress, sleep=0.02)
-        db.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
-        db.execute("PRAGMA trusted_schema=OFF")
-        # Avoid implicit DELETE cascades when rebuilding a table. Validate
-        # references explicitly before and after the transaction instead.
-        db.execute("PRAGMA foreign_keys=OFF")
-        require(db.execute("PRAGMA journal_mode=DELETE").fetchone() == ("delete",), "COPY_JOURNAL_BUSY")
-        db.execute("BEGIN IMMEDIATE")
-        prior, facts = inspect_layout(db, deadline)
-        if prior != target:
-            require(db.execute("PRAGMA integrity_check(1)").fetchall() == [("ok",)], "SOURCE_INTEGRITY_FAILED")
-            require(db.execute("PRAGMA foreign_key_check").fetchone() is None, "SOURCE_FK_FAILED")
-            convert(db, target)
+            before = candidate.stat().st_size
+            initial_free = (db.execute("PRAGMA freelist_count").fetchone()[0]
+                            * db.execute("PRAGMA page_size").fetchone()[0])
+            db.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
+            db.execute("PRAGMA trusted_schema=OFF")
+            # Avoid implicit DELETE cascades when rebuilding a table. Validate
+            # references explicitly before and after the transaction instead.
+            db.execute("PRAGMA foreign_keys=OFF")
+            require(db.execute("PRAGMA journal_mode=DELETE").fetchone() == ("delete",), "COPY_JOURNAL_BUSY")
+            db.execute("BEGIN IMMEDIATE")
+            prior, facts = inspect_layout(db, deadline)
+            if prior != target:
+                require(db.execute("PRAGMA integrity_check(1)").fetchall() == [("ok",)], "SOURCE_INTEGRITY_FAILED")
+                require(db.execute("PRAGMA foreign_key_check").fetchone() is None, "SOURCE_FK_FAILED")
+                _rewrite_staged_layout(db, original, target, facts, progress)
         require(db.execute("PRAGMA integrity_check(1)").fetchall() == [("ok",)], "COPY_INTEGRITY_FAILED")
         require(db.execute("PRAGMA foreign_key_check").fetchone() is None, "COPY_FK_FAILED")
+        # Logical DB pages plus the journal seen just before commit. This is
+        # a sample, not a bound on filesystem usage during conversion.
+        pages = db.execute("PRAGMA page_count").fetchone()[0]
+        page_size = db.execute("PRAGMA page_size").fetchone()[0]
+        free_pages = db.execute("PRAGMA freelist_count").fetchone()[0]
+        journal = candidate.with_name(candidate.name + "-journal")
+        journal_bytes = journal.stat().st_size if journal.exists() else 0
         db.commit()
     with closing(sqlite3.connect(candidate.as_uri() + "?mode=ro", uri=True, timeout=1)) as check:
         check.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
@@ -133,4 +158,7 @@ def _stage(source, candidate, result, target, deadline):
     progress()
     # Do not replace another copy even if a second writer races us.
     os.link(candidate, result)
-    return {"from": prior, "to": target, "bytes": facts[-1], "verified": True}
+    return {"from": prior, "to": target, "bytes": facts[-1], "verified": True,
+            "initialDatabaseBytes": before, "initialFreePageBytes": initial_free,
+            "databaseBytes": pages * page_size,
+            "freePageBytes": free_pages * page_size, "precommitJournalBytes": journal_bytes}

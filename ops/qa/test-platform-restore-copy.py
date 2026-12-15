@@ -69,6 +69,36 @@ class CopyTest(unittest.TestCase):
                                         "FROM platform_state").fetchall(), [(15, 43, 39, changed)])
         self.assertEqual(self.db.execute("SELECT storage_revision FROM platform_state").fetchone(), (42,))
 
+    def test_reuses_pages_both_ways_and_preserves_unrelated_rowids(self):
+        self.db.execute("CREATE TABLE notes(value TEXT)")
+        self.db.execute("INSERT INTO notes(rowid,value) VALUES (27,'kept')")
+        data = '{"history":"' + ("合成" * 500000) + '"}' + " " * 32768
+        self.db.execute("UPDATE platform_state SET snapshot_json=?,snapshot_sha256=?",
+                        (data, hashlib.sha256(data.encode()).hexdigest()))
+        split = self.copy("split", 16)
+        back = self.copy("back", 15, self.root / "split/platform.db")
+        for evidence in (split, back):
+            self.assertEqual(evidence["bytes"], len(data.encode()))
+            self.assertLess(evidence["databaseBytes"], evidence["initialDatabaseBytes"] + 128 * 1024)
+            # Replacing the original fixture with the larger document already
+            # released some pages. Only charge the conversion for new slack.
+            self.assertLess(evidence["freePageBytes"] - evidence["initialFreePageBytes"], 128 * 1024)
+            self.assertGreater(evidence["precommitJournalBytes"], 0)
+        with closing(sqlite3.connect(self.root / "back/platform.db")) as restored:
+            self.assertEqual(restored.execute("SELECT rowid,value FROM notes").fetchall(), [(27, "kept")])
+            self.assertEqual(restored.execute("SELECT snapshot_json FROM platform_state").fetchone(), (data,))
+
+    def test_audio_overlay_trigger_must_not_be_dropped(self):
+        self.db.execute("""CREATE TRIGGER prevent_stale_audio_fold BEFORE UPDATE ON platform_state
+            WHEN EXISTS(SELECT 1 FROM storage_meta WHERE key='audio_v1_revision')
+            BEGIN SELECT RAISE(ABORT,'unfolded account audio rows'); END""")
+        with self.assertRaisesRegex(ValueError, "LAYOUT"):
+            self.copy("audio", 16)
+        self.assertFalse((self.root / "audio/platform.db").exists())
+        self.db.execute("INSERT INTO storage_meta VALUES('audio_v1_revision','43')")
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "unfolded account audio rows"):
+            self.db.execute("UPDATE platform_state SET storage_revision=43")
+
     def test_wrong_checksum_and_unchanged_json_semantics(self):
         self.db.execute("UPDATE platform_state SET snapshot_json=snapshot_json || ' '")
         with self.assertRaisesRegex(ValueError, "DIGEST"):
