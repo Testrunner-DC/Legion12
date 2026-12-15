@@ -63,6 +63,12 @@ public sealed partial class L12PlatformStore
         {
             if (_checksum is not null) throw new InvalidOperationException("流式快照哈希已结束");
             target?.Write(buffer);
+            AppendDigestOnly(buffer);
+        }
+        // At startup SQL and the gzip member share fields, but not their delimiters.
+        internal void AppendDigestOnly(ReadOnlySpan<byte> buffer)
+        {
+            if (_checksum is not null) throw new InvalidOperationException("流式快照哈希已结束");
             _hash.AppendData(buffer);
             _length = checked(_length + buffer.Length);
         }

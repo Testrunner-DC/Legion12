@@ -132,8 +132,9 @@ public sealed class SnapshotRehearsal
         Assert.Equal(sessions, reopened.Sessions(owner).Select(s => s.Id).Order());
         Assert.NotNull(reopened.AuthenticateTokenSession(login.Token!));
         Assert.True((await reopened.LoginAsync("layoutowner", Password)).Success);
-        // Cold open rebuilds its own trusted history anchor on the first save.
-        // Verify the next write takes the incremental path with this anchor.
+        // Both the first write after restart and the next update must be
+        // incremental when the original canonical bytes were verified.
+        Assert.True(reopened.LastSavePatchedCore && reopened.LastSaveReusedHistory);
         var first = Check(db);
         var stale = new L12PlatformStore(path);
         Assert.True(first.Revision > prior.Revision);

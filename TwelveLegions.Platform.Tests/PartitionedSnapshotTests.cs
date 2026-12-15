@@ -161,6 +161,80 @@ public sealed class PartitionedSnapshotTests
     }
 
     [Fact]
+    public void FirstLoginAfterReopenReusesHistoryEvenWhenTheTailLengthChanged()
+    {
+        using var f = new RankedIdentityFixture();
+        var owner = f.CreateAccount("coldlogin");
+        SeedHistory(f.Store);
+        f.Store.ApplyAudioPreferences(owner.Id, new(SfxVolume: 0.12345678));
+        Assert.True(f.Store.LastSavePatchedCore);
+        var fresh = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        var login = fresh.Login("coldlogin", "Password123!");
+        Assert.True(login.Success);
+        Assert.True(fresh.LastSavePatchedCore && fresh.LastSaveSkippedCoreEncoding && fresh.LastSaveReusedHistory);
+        VerifyCore(f.Path);
+        var again = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        Assert.Equal(owner.Id, again.AuthenticateTokenSession(login.Token!)!.Account.Id);
+        Assert.Equal(0.12345678, again.Account(owner.Id)!.AudioPreferences!.SfxVolume);
+        Assert.Equal(145, Rows(again, "AdminCommands").Count);
+    }
+
+    [Fact]
+    public void ReopenRollbackRemainsCompleteWhenFirstCommitFails()
+    {
+        using var f = new RankedIdentityFixture();
+        var owner = f.CreateAccount("coldfault");
+        SeedHistory(f.Store);
+        var fresh = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        var prior = fresh.Version;
+        var sessions = fresh.Sessions(owner.Id).Select(x => x.Id).Order().ToArray();
+        fresh.StorageFailureInjector = stage =>
+        {
+            if (stage == "after-rollback-serialize") throw new IOException("injected first commit failure");
+        };
+        Assert.Throws<L12PlatformStorageUnavailableException>(() => fresh.Login("coldfault", "Password123!"));
+        Assert.Equal(prior, fresh.Version);
+        Assert.Equal(145, Rows(fresh, "AdminCommands").Count);
+        Assert.Equal(sessions, fresh.Sessions(owner.Id).Select(x => x.Id).Order());
+        VerifyCore(f.Path);
+        var again = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        Assert.Equal(prior, again.Version);
+        Assert.Equal(sessions, again.Sessions(owner.Id).Select(x => x.Id).Order());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReopenedProofRejectsRehashedNonCanonicalJsonOrDamageAfterOpen(bool beforeOpen)
+    {
+        using var f = new RankedIdentityFixture();
+        f.CreateAccount("coldguard");
+        SeedHistory(f.Store);
+        void ChangePadding()
+        {
+            using var connection = new SqliteConnection($"Data Source={Path.ChangeExtension(f.Path, ".db")};Pooling=False");
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT snapshot_json FROM platform_state";
+            var original = Assert.IsType<string>(command.ExecuteScalar());
+            Assert.EndsWith(" ", original);
+            var changed = original[..^1] + "\t";
+            command.CommandText = "UPDATE platform_state SET snapshot_json=$json,snapshot_sha256=$sha";
+            command.Parameters.AddWithValue("$json", changed);
+            command.Parameters.AddWithValue("$sha", Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(changed))));
+            Assert.Equal(1, command.ExecuteNonQuery());
+        }
+        if (beforeOpen) ChangePadding();
+        var fresh = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        if (!beforeOpen) ChangePadding();
+        Assert.True(fresh.Login("coldguard", "Password123!").Success);
+        Assert.False(fresh.LastSavePatchedCore || fresh.LastSaveReusedHistory);
+        VerifyCore(f.Path);
+        Assert.True(fresh.Login("coldguard", "Password123!").Success);
+        Assert.True(fresh.LastSavePatchedCore && fresh.LastSaveReusedHistory);
+    }
+
+    [Fact]
     public void EvenDamagedPaddingForcesAFullWriteBeforeReusingAnotherSuffix()
     {
         using var f = new RankedIdentityFixture();

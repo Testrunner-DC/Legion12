@@ -223,7 +223,7 @@ public sealed partial class L12PlatformStore
     }
 
     private DataFile EnsureAndHydrateDeckDomainStorage(SqliteConnection connection, DataFile data,
-        out string capturedCoreChecksum)
+        out string capturedCoreChecksum, out int capturedCoreBytes)
     {
         var state = ReadMeta(connection, DeckDomainStateKey);
         if (!string.Equals(state, DeckDomainActiveState, StringComparison.Ordinal))
@@ -265,8 +265,17 @@ public sealed partial class L12PlatformStore
         using var read = connection.BeginTransaction(deferred: true);
         var stored = ReadSnapshot(connection, read)
             ?? throw new InvalidDataException("牌库启动缺少平台快照");
-        if (!FixedEquals(stored.Checksum, Sha256(stored.Json)))
+        if (!FixedEquals(stored.Checksum, HashSnapshotText(stored.Json, out var utf8Bytes)))
             throw new InvalidDataException("牌库启动平台快照校验失败");
+        capturedCoreBytes = 0;
+        if (utf8Bytes is >= LargeCoreBytes and <= int.MaxValue)
+        {
+            using var encoding = connection.CreateCommand();
+            encoding.Transaction = read;
+            encoding.CommandText = "PRAGMA encoding;";
+            if (string.Equals(encoding.ExecuteScalar() as string, "UTF-8", StringComparison.Ordinal))
+                capturedCoreBytes = (int)utf8Bytes;
+        }
         var captured = DeserializeDataAndValidate(stored.Json);
         HydrateAudioRows(connection, read, captured);
         if (captured.Version != ReadStorageRevision(connection, read))

@@ -135,8 +135,8 @@ public sealed partial class L12PlatformStore
         return true;
     }
 
-    // A full write is the only place that can establish the split. Confirm the
-    // suffix against the real blob before allowing a later partial update.
+    // On full writes, confirm the suffix against the real blob. Reopening
+    // requires a separate canonical proof of the entire original document.
     private static int VerifySuffix(SqliteConnection connection, StreamedCoreSnapshot snapshot)
     {
         using var measured = new CoreSnapshotHashStream();
@@ -342,28 +342,54 @@ public sealed partial class L12PlatformStore
         or nameof(DataFile.BugReports) or nameof(DataFile.Articles) or nameof(DataFile.SiteMedia)
         or nameof(DataFile.Content) or nameof(DataFile.ContentEntries) or nameof(DataFile.AlternateArts);
 
-    private byte[] PreparePartitionedRollback(string checksum, HistoryCheck historyCheck, int coreBytes, int capacity,
-        out bool reused)
+    // The suffix can grow or shrink between saves. Derive its actual capacity
+    // from the trusted byte count, never from a fixed padding length or a JSON
+    // text search. Only the exact canonical prefix + suffix + padding may match.
+    private static int RecoverSuffixCapacity(DataFile data, CoreSnapshotHashStream prefix, int coreBytes,
+        string checksum)
+    {
+        var available = coreBytes - prefix.Length;
+        if (available is < 3 or > MaximumSuffixBytes || !data.BusinessVersion.HasValue) return 0;
+        var capacity = (int)available;
+        var buffer = ArrayPool<byte>.Shared.Rent(capacity);
+        try
+        {
+            if (!WriteSuffix(data, buffer, capacity, out _)) return 0;
+            prefix.AppendDigestOnly(buffer.AsSpan(0, capacity));
+            return FixedEquals(checksum, prefix.Checksum()) ? capacity : 0;
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+    }
+
+    // A null capacity is only used on open, when the instance has no _data
+    // yet. Build the rollback and the proof from the same hydrated generation.
+    private byte[] PreparePartitionedRollback(DataFile data, string checksum, HistoryCheck historyCheck,
+        int coreBytes, int? capacity, out bool reused)
     {
         using var metric = L12PlatformOperationMetrics.Measure(L12PlatformOperationPhase.RollbackGzip);
-        CompactRuntimeDeckDomain(_data);
-        var first = true;
+        CompactRuntimeDeckDomain(data);
         void WriteMember(L12SegmentedWriteBuffer bytes, bool history)
         {
-            // RFC 1952 concatenated members decompress to a single complete JSON
-            // object. An older cache is never needed to restore the new generation.
+            // The rollback JSON is {hot,history}; the SQL core is {history,tail}.
+            // Hash the shared history as it is compressed, without serializing
+            // it twice. A mismatch leaves a valid rollback but no patch proof.
             using var output = new GZipStream(bytes, CompressionLevel.Fastest, leaveOpen: true);
-            if (!history) output.WriteByte((byte)'{');
+            output.WriteByte(history ? (byte)',' : (byte)'{');
+            using var prefix = history && capacity is null ? new CoreSnapshotHashStream(output) : null;
+            prefix?.AppendDigestOnly("{"u8);
+            Stream fields = prefix is null ? output : prefix;
+            var first = true;
             foreach (var property in PlatformMigrationJsonOptions.GetTypeInfo(typeof(DataFile)).Properties)
             {
                 if (property.Get is null || HistoricalProperty(property.Name) != history) continue;
-                if (!first) output.WriteByte((byte)',');
+                if (!first) fields.WriteByte((byte)',');
                 first = false;
-                JsonSerializer.Serialize(output, property.Name, PlatformMigrationJsonOptions);
-                output.WriteByte((byte)':');
-                JsonSerializer.Serialize(output, property.Get(_data), property.PropertyType, PlatformMigrationJsonOptions);
+                JsonSerializer.Serialize(fields, property.Name, PlatformMigrationJsonOptions);
+                fields.WriteByte((byte)':');
+                JsonSerializer.Serialize(fields, property.Get(data), property.PropertyType, PlatformMigrationJsonOptions);
             }
             if (history) output.WriteByte((byte)'}');
+            if (prefix is not null) capacity = RecoverSuffixCapacity(data, prefix, coreBytes, checksum);
         }
         using var hot = new L12SegmentedWriteBuffer();
         WriteMember(hot, false);
@@ -384,7 +410,7 @@ public sealed partial class L12PlatformStore
         cold.AsSpan(0, 32).CopyTo(snapshot.AsSpan(32));
         SHA256.HashData(snapshot.AsSpan(32), snapshot.AsSpan(0, 32));
         RollbackHistory.Add(snapshot, new HistoryMember(checksum, coreBytes, cold,
-            reused ? anchor!.Proof : CaptureCoreProof(_data, capacity)));
+            reused ? anchor!.Proof : CaptureCoreProof(data, capacity.GetValueOrDefault())));
         return snapshot;
     }
 

@@ -102,6 +102,8 @@ public sealed partial class L12PlatformStore
             includeLoginThrottles: true, includeAccountRelationships: true);
     private static readonly JsonSerializerOptions PlatformMigrationJsonOptions = new()
     {
+        // A cold process may enumerate the rollback members before any Serialize call.
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
         PropertyNameCaseInsensitive = true,
     };
 
@@ -229,14 +231,17 @@ public sealed partial class L12PlatformStore
 
             // The first read may predate a migration, mirror import or a concurrent
             // writer. Only the post-migration capture identifies this in-memory core.
-            var captured = EnsureAndHydrateDeckDomainStorage(connection, data, out var capturedCoreChecksum);
+            var captured = EnsureAndHydrateDeckDomainStorage(connection, data, out var capturedCoreChecksum,
+                out var capturedCoreBytes);
             data = captured;
             data = EnsureAndHydrateAccountSessionStorage(connection, data);
             data = EnsureAndHydrateLoginThrottleStorage(connection, data);
             data = EnsureAndHydrateAccountRelationshipStorage(connection, data);
             HydrateRankedBroadcastObjects(connection, data);
             MergeIndependentAudit(connection, data);
-            _lastCommittedSnapshot = SerializeRollbackState(data);
+            _lastCommittedSnapshot = capturedCoreBytes >= LargeCoreBytes && ReferenceEquals(captured, data)
+                ? PreparePartitionedRollback(data, capturedCoreChecksum, default, capturedCoreBytes, null, out _)
+                : SerializeRollbackState(data);
             // Only a candidate for low-priority delivery. The transaction must
             // still verify the revision, every core byte and the SQL delivery rows.
             if (ReferenceEquals(captured, data))
@@ -478,7 +483,7 @@ public sealed partial class L12PlatformStore
             phases.Start();
             var reusedHistory = false;
             var rollbackSnapshot = snapshotBytes >= LargeCoreBytes && snapshotChecksum is not null
-                ? PreparePartitionedRollback(snapshotChecksum, historyCheck, checked((int)snapshotBytes),
+                ? PreparePartitionedRollback(_data, snapshotChecksum, historyCheck, checked((int)snapshotBytes),
                     suffixCapacity, out reusedHistory)
                 : SerializeRollbackState(_data);
             phases.RollbackImage = phases.ElapsedMs();
@@ -1953,8 +1958,11 @@ public sealed partial class L12PlatformStore
     private static string PlatformDatabasePath(string legacyPath)
         => Path.Combine(Path.GetDirectoryName(legacyPath)!, Path.GetFileNameWithoutExtension(legacyPath) + ".db");
 
-    private static string Sha256(string value)
+    private static string Sha256(string value) => HashSnapshotText(value, out _);
+
+    private static string HashSnapshotText(string value, out long utf8Bytes)
     {
+        utf8Bytes = 0;
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var encoder = Encoding.UTF8.GetEncoder();
         ReadOnlySpan<char> remaining = value.AsSpan();
@@ -1966,6 +1974,7 @@ public sealed partial class L12PlatformStore
             // exactly matching Encoding.UTF8.GetBytes without a whole-value buffer.
             encoder.Convert(remaining, buffer, flush: true, out var consumed, out var written, out completed);
             hash.AppendData(buffer[..written]);
+            utf8Bytes += written;
             remaining = remaining[consumed..];
         } while (!completed);
         return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
