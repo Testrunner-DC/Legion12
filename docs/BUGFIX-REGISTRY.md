@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## CLIENT-20261215-DECK-BROWSE｜牌库关键词与筛选统一清除（本地回归）
+
+- 状态：local_verified_not_deployed
+- 现象：仅搜索时无清除筛选入口，叠加筛选后清除仍保留关键词。大厅转入后切换页签丢失来源。本批 UI-DECKS-1215 无对局编号，不涉及卡效或关单。
+- 根因：DeckLibraryPage.vue 的计数只反映筛选面板，重置和 URL 重建未处理关键词与合法的 /battle 来源。详情仅保留滚动坐标。
+- 同型扫描：查找 resetPlazaFilters、resetMineFilters、resetFilters 和 MobileFilterSheet。公开页需调整，个人页与图鉴原有清空行为保留。无卡牌特例。
+- 改动：DeckLibraryPage.vue 1092–1106、1170 分开判断清除入口和面板计数，重置搜索及排序，保留大厅来源。371、730 行用公开条目标识恢复键盘焦点。每页仅一个清除入口。
+- 回归：test-deck-cover.mjs、verify-public-deck-library-flow.mjs、verify-deck-library-pagination-import.mjs。取消用例中代替用户手动清空输入框的补救步骤。
+- 验证：本地 320、390、768、1024、1366、1920 宽度检查，公开和个人关键词、条件组合、删除取消、导入回焦、详情往返与缺图见 D:/GPT/Legion12/artifacts/ui-decks-1215/final.json。真实登录及真机另验。
+- 回滚：按本批提交逆向恢复界面、共用样式、测试及日志，不改已有牌库数据、权限、匹配指令或预组顺序。
+
 ## 2026-12-15 UI-HUB-INSIGNIA-1215　大厅展示回归
 
 美术接入，无对局编号、无关单。服务端在定级时仍可提供段位序号，BattleHubPage.vue 仅在已定级、派系可识别、序号合法时显示徽记。移除窄屏身份区遗留边框。verify-deck-cover-consistency.mjs 检查秩序第三档、三派系标志、排位与休闲切换和无嵌套边框。16 组通过，另测未知档位、定级、维护禁用、改选取消与观战面板。回退范围为大厅组件、ranked 素材及对应回归，不涉及服务端或持久化。

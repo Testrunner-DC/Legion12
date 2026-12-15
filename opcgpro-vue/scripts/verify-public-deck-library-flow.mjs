@@ -136,7 +136,8 @@ try {
     await page.waitForURL(filteredUrl)
 
     await page.getByRole('button', { name:'清除筛选', exact:true }).last().click()
-    await page.locator('.plaza-toolbar>input').fill('')
+    assert.equal(await page.locator('.plaza-toolbar>input').inputValue(), '', '清除筛选应同时清空关键词')
+    await page.waitForURL(url => !url.searchParams.has('q'))
     await page.waitForFunction(() => document.querySelectorAll('.plaza-grid>article').length === 30)
     await page.locator('.site-content').evaluate(element => element.scrollTo({ top: Math.min(1200, element.scrollHeight - element.clientHeight) }))
     await page.waitForTimeout(100)

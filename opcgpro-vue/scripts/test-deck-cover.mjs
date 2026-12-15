@@ -138,7 +138,7 @@ for (const contract of [
   '@media(hover:hover) and (pointer:fine)',
   ':global(button:focus-visible > .deck-cover)',
   ':global(button:focus-visible > .deck-cover__footer)',
-  'transform:translateY(-4px)',
+  'transform:translateY(-2px)',
   'transform:scale(1.08)',
   'border-radius:0',
   'aspect-ratio:12/5',
@@ -274,6 +274,11 @@ assert.doesNotMatch(battleHub, /mode-hero-art/,
   'lobby artwork must stay attached to functional navigation instead of a standalone decoration block')
 assert.match(source('../src/l12/L12DeckEditor.vue'), /\.mobile-saved-decks-list\{grid-auto-rows:max-content\}/,
   'cover buttons must keep their content-sized grid rows and form a scrollable mobile list')
+assert.match(library, /if \(routeValue\('from'\) === '\/battle'\) next.from = '\/battle'/)
+assert.match(library, /v-if="plazaFilterActive" @click="resetPlazaFilters">清除筛选/)
+assert.equal(library.match(/>清除筛选<\/button>/g)?.length, 2, 'one clear action per library tab')
+assert.match(library, /function resetPlazaFilters\(\) \{\s+query.value = ''/)
+assert.match(library, /class="mine-result-line"/)
 assert.match(library, /variant="featured"/)
 assert.doesNotMatch(library, /badge="热门牌库"/)
 assert.match(library, /replace\(\/\^环境\\s\*\//,

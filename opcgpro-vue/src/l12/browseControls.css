@@ -1,0 +1,41 @@
+/* Shared only by the three browsing surfaces. The cover keeps its own faction accent. */
+.match-action-stack>.primary,.page-head>a {
+  color:#30200e;background:linear-gradient(177deg,#fff4bc36,transparent 50%,#a261121d),linear-gradient(109deg,#d5aa58,#f1d181 24%,#eac673 49%,#eac471 81%,#d7ac5d);
+  box-shadow:inset 0 1px #fff8d2cf,inset 0 -1px #886027,inset 1px 0 #ffefbc4d,inset -1px 0 #8454153d,0 2px 3px #0005;
+  text-shadow:0 1px #fff2bf55;
+}
+.match-options button.active,.deck-tabs button.active,.archive-tabs button.active {
+  color:#fff;
+  background:linear-gradient(0deg,#55c7ce20,#55c7ce05);
+  box-shadow:inset 0 -3px #63d1d6;
+}
+:is(.archive-toolbar,.plaza-toolbar,.mine-toolbar) {
+  border:0;
+  border-bottom:1px solid #394851;
+  background:linear-gradient(155deg,#203039b8,#0a141c80);
+}
+:is(.archive-toolbar,.plaza-toolbar,.mine-toolbar) :is(input,select) {
+  color-scheme:dark;
+  color:#eef3f3;
+  border:0;
+  border-bottom:1px solid #50636d;
+  border-radius:0;
+  background:#091319;
+}
+:is(.archive-toolbar,.plaza-toolbar,.mine-toolbar) :is(input,select):focus {
+  border-color:#78e5e8;
+  box-shadow:inset 0 -1px #78e5e8;
+}
+:is(.archive-toolbar,.archive-tabs,.deck-tabs,.plaza-toolbar,.mine-toolbar,.deck-card-actions,.plaza-grid,.page-head,.empty-state,.plaza-result-line,.deck-pagination) :is(a,button,summary,select,input):focus-visible {
+  outline:2px solid #78e5e8;
+  outline-offset:-2px;
+}
+@media (hover:hover) {
+  :is(.deck-tabs,.archive-tabs,.match-options) button:not(.active):hover { color:#fff;background:#55c7ce0c }
+  .page-head>a:hover { filter:brightness(1.06) }
+}
+.page-head>a:active { box-shadow:inset 0 1px 3px #75430fb3;filter:brightness(.96) }
+@media (prefers-reduced-motion:no-preference) {
+  .page-head>a { transition:filter 140ms,box-shadow 140ms }
+  :is(.deck-tabs,.archive-tabs,.match-options) button { transition:background-color 140ms,color 140ms,box-shadow 140ms }
+}

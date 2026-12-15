@@ -927,13 +927,9 @@ async function copyRoomCode() {
 .public-match .match-action-stack{grid-template-columns:minmax(0,1.6fr) minmax(155px,1fr);align-items:stretch;gap:10px;margin:10px 0 0;padding:0;border:0;background:none}
 .match-action-stack .match-options{grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;border-bottom:1px solid #42535b}
 .match-options button{min-height:44px;padding:8px 4px;border:0;background:transparent;color:#b1c0c6}
-.match-options button.active{background:#55c7ce12;color:#fff;box-shadow:inset 0 -3px #63d1d6}
 .match-options button:hover{color:#fff}
 .match-action-stack>.primary{
   position:relative;border:0;letter-spacing:.06em;
-  color:#30200e;background:linear-gradient(177deg,#fff4bc36,transparent 50%,#a261121d),linear-gradient(109deg,#d5aa58,#f1d181 24%,#eac673 49%,#eac471 81%,#d7ac5d);
-  box-shadow:inset 0 1px #fff8d2cf,inset 0 -1px #886027,inset 1px 0 #ffefbc4d,inset -1px 0 #8454153d,0 2px 3px #0005;
-  text-shadow:0 1px #fff2bf55;
 }
 .match-action-stack>.primary::before,.match-action-stack>.primary::after{
   content:'';position:absolute;top:50%;left:4%;width:9%;height:20px;transform:translateY(-50%);
@@ -999,4 +995,4 @@ async function copyRoomCode() {
 @media(max-width:374px){.mode-tabs button{padding-inline:4px!important}.mode-tabs button b{font-size:13px}}
 </style>
 
-
+<style scoped src="../browseControls.css"></style>

@@ -122,7 +122,7 @@ try {
     await seedMine(boundaryPage, count)
     await boundaryPage.reload()
     await boundaryPage.getByPlaceholder('按牌库名称搜索').fill('QA Mine')
-    await boundaryPage.waitForFunction(expected => document.querySelector('.mine-toolbar span')?.textContent?.includes(expected + ' 个结果'), count)
+    await boundaryPage.waitForFunction(expected => document.querySelector('.mine-result-line span')?.textContent?.includes(expected + ' 个结果'), count)
     assert.equal(await mineCards(boundaryPage).count(), Math.min(count, 30), `我的牌库 ${count} 条第一页数量错误`)
     assert.equal(await pagination(boundaryPage, '我的牌库分页').count(), count > 30 ? 1 : 0)
     if (count > 30) {

@@ -90,7 +90,7 @@ function rejectMasterBanner() { failedBannerId.value = normalizedMasterId.value 
     </div>
     <div class="deck-cover__copy">
       <small v-if="context">{{ context }}</small>
-      <b>{{ name }}</b>
+      <b :title="name">{{ name }}</b>
       <span>{{ resolvedMasterName }}<template v-if="presentation.label"> · {{ presentation.label }}</template></span>
       <em v-if="meta && !metaPrefix">{{ meta }}</em>
     </div>
@@ -107,7 +107,7 @@ function rejectMasterBanner() { failedBannerId.value = normalizedMasterId.value 
 
 .deck-cover::before{content:'';position:absolute;z-index:1;inset:0;background:radial-gradient(circle at 14% 12%,color-mix(in srgb,var(--deck-cover-accent) 44%,transparent),transparent 42%),linear-gradient(105deg,rgba(255,255,255,.055),transparent 30%);opacity:.72;pointer-events:none;transition:opacity .3s cubic-bezier(.4,0,.2,1)}
 
-.deck-cover::after{content:'';position:absolute;z-index:2;inset:auto 0 0;height:62%;background:linear-gradient(0deg,rgba(3,6,8,.88),rgba(3,6,8,.02));pointer-events:none}
+.deck-cover::after{content:'';position:absolute;z-index:2;inset:auto 0 0;height:100%;background:linear-gradient(0deg,#03090dee,transparent 48%),radial-gradient(ellipse 66% 58% at 0 88%,#03090dd6,transparent);pointer-events:none}
 
 .deck-cover__master-banner{position:absolute;z-index:0;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
 
@@ -135,18 +135,17 @@ function rejectMasterBanner() { failedBannerId.value = normalizedMasterId.value 
 
 .deck-cover__footer{--deck-cover-accent:#b4b2af;display:flex;box-sizing:border-box;width:100%;height:30px;min-width:0;align-items:center;flex-wrap:nowrap;gap:6px;overflow:hidden;padding:5px 10px;border:1px solid color-mix(in srgb,var(--deck-cover-accent) 42%,#526069);border-top:0;border-radius:0;background:linear-gradient(90deg,color-mix(in srgb,var(--deck-cover-accent) 16%,#0b1218),#080d12);color:#7f8d92;text-align:left;white-space:nowrap;transition:border-color .3s cubic-bezier(.4,0,.2,1),box-shadow .3s cubic-bezier(.4,0,.2,1)}
 .deck-cover__footer em{min-width:0;overflow:hidden;flex:1;color:#f4f1e8;font:normal 11px/1.35 'Microsoft YaHei','微软雅黑',sans-serif;font-style:normal;text-overflow:ellipsis;white-space:nowrap}
-.deck-cover__footer .deck-environment-badge{display:inline-flex;min-height:18px;box-sizing:border-box;align-items:center;flex:none;padding:2px 5px;border:1px solid color-mix(in srgb,var(--deck-cover-accent) 48%,#59666e);background:rgba(8,14,18,.84);color:#f4f1e8;font:900 9px/1 'Microsoft YaHei','微软雅黑',sans-serif;font-style:normal;white-space:nowrap}
+.deck-cover__footer .deck-environment-badge{flex:none;padding-right:8px;border-right:1px solid #50616b;background:rgba(8,14,18,.84);color:#f4f1e8;font-size:12px;line-height:1.2;font-weight:900;font-style:normal;white-space:nowrap}
 
 .deck-cover__badge{position:absolute;z-index:4;top:11px;left:12px;max-width:46%;overflow:hidden;padding:5px 8px;border:1px solid color-mix(in srgb,var(--deck-cover-accent) 66%,#efe4bd);border-radius:999px;background:rgba(7,11,15,.82);color:#f4f1e8;font:900 11px/1 'Microsoft YaHei','微软雅黑',sans-serif;letter-spacing:.06em;text-overflow:ellipsis;white-space:nowrap}
 
-.deck-cover--featured{border-color:color-mix(in srgb,var(--deck-cover-accent) 58%,#d6b75d);background:linear-gradient(125deg,color-mix(in srgb,var(--deck-cover-accent) 40%,#101820),#0b1117 55%,#05080b)}
+.deck-cover--featured{border-bottom-color:transparent;background:linear-gradient(125deg,color-mix(in srgb,var(--deck-cover-accent) 40%,#101820),#0b1117 55%,#05080b)}
 
 .deck-cover--featured .deck-cover__copy{right:45%;bottom:12px}
 .deck-cover--featured .deck-cover__copy b{font-size:16px}
 .deck-cover--featured .deck-cover__copy em{font-size:11px}
 
 .deck-cover--compact{height:auto;aspect-ratio:12/5;border-radius:0}
-.deck-cover--compact::after{height:80%;background:linear-gradient(90deg,rgba(3,6,8,.9),rgba(3,6,8,.38) 62%,rgba(3,6,8,.05))}
 .deck-cover--compact .deck-cover__wash{inset:0 57% 0 0;font-size:76px}
 .deck-cover--compact .deck-cover__copy{left:11px;right:44%;bottom:9px;gap:2px}
 .deck-cover--compact .deck-cover__copy small{font-size:9px}
@@ -159,7 +158,7 @@ function rejectMasterBanner() { failedBannerId.value = normalizedMasterId.value 
 @media(min-width:701px){.deck-cover .deck-cover__cards{bottom:0;right:-2%}
 }
 
-@media(hover:hover) and (pointer:fine){.deck-cover:hover,:global(button:hover > .deck-cover),:global(a:hover > .deck-cover),:global(article:hover > .deck-cover),:global(button:focus-visible > .deck-cover),:global(a:focus-visible > .deck-cover),:global(article:focus-within > .deck-cover){border-color:color-mix(in srgb,var(--deck-cover-accent) 88%,#f4efe1);box-shadow:0 0 0 1px color-mix(in srgb,var(--deck-cover-accent) 54%,transparent),0 20px 46px -14px color-mix(in srgb,var(--deck-cover-accent) 76%,transparent),inset 0 0 28px color-mix(in srgb,var(--deck-cover-accent) 14%,transparent);transform:translateY(-4px)}
+@media(hover:hover) and (pointer:fine){.deck-cover:hover,:global(button:hover > .deck-cover),:global(a:hover > .deck-cover),:global(article:hover > .deck-cover),:global(button:focus-visible > .deck-cover),:global(a:focus-visible > .deck-cover),:global(article:focus-within > .deck-cover){border-color:color-mix(in srgb,var(--deck-cover-accent) 76%,#f4efe1);box-shadow:0 10px 22px -18px color-mix(in srgb,var(--deck-cover-accent) 76%,transparent);transform:translateY(-2px)}
 :global(button:hover > .deck-cover__footer),:global(a:hover > .deck-cover__footer),:global(button:focus-visible > .deck-cover__footer),:global(a:focus-visible > .deck-cover__footer){border-color:color-mix(in srgb,var(--deck-cover-accent) 72%,#f4efe1);box-shadow:0 12px 28px -18px color-mix(in srgb,var(--deck-cover-accent) 72%,transparent)}
 .deck-cover:hover::before,:global(button:hover > .deck-cover::before),:global(a:hover > .deck-cover::before),:global(article:hover > .deck-cover::before),:global(button:focus-visible > .deck-cover::before),:global(a:focus-visible > .deck-cover::before),:global(article:focus-within > .deck-cover::before){opacity:1}
 .deck-cover:hover .deck-cover__cards,:global(button:hover > .deck-cover .deck-cover__cards),:global(a:hover > .deck-cover .deck-cover__cards),:global(article:hover > .deck-cover .deck-cover__cards),:global(button:focus-visible > .deck-cover .deck-cover__cards),:global(a:focus-visible > .deck-cover .deck-cover__cards),:global(article:focus-within > .deck-cover .deck-cover__cards){--deck-cover-right-card-shift:6%;--deck-cover-left-card-shift:-6%;transform:scale(1.08)}

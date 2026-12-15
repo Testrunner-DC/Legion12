@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "20261215-ui-decks",
+  "date": "2026-12-15",
+  "audience": "players",
+  "title": "牌库筛选和封面显示",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/CardArchive.vue",
+        "opcgpro-vue/src/l12/DeckCover.vue",
+        "opcgpro-vue/src/l12/browseControls.css",
+        "opcgpro-vue/src/l12/site/BattleHubPage.vue",
+        "opcgpro-vue/src/l12/site/DeckLibraryPage.vue"
+      ],
+      "text": "牌库里的“清除筛选”现在会一起清空搜索词、筛选条件和排序设置。手机上能更早看到牌库封面，从详情返回时也会保留列表位置。"
+    }
+  ]
+}
