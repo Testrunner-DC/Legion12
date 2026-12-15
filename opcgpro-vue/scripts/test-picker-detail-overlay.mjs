@@ -31,6 +31,21 @@ const pickerLayer = layer(picker, '.single-card-picker-mask')
 assert.equal(layer(details, '.catalog-detail-mask'), 4500, 'ordinary details retain their existing layer')
 assert.equal(pickerLayer, 5200, 'picker layer is not globally lowered')
 assert.ok(layer(details, '.catalog-detail-mask.within-picker') > pickerLayer, 'nested detail owns clicks above picker')
+// The dialog has no visible title row. Reserve the flexible row for results
+// even while the grid is missing during loading and error states.
+const pickerRows = []
+for (const style of picker.styles) {
+  postcss.parse(style.content).walkRules(rule => {
+    if (rule.selector === '.single-card-picker') {
+      rule.walkDecls('grid-template-rows', decl => {
+        pickerRows.push(decl.value)
+        assert.match(decl.value, /^auto auto minmax\(0,\s*1fr\) auto$/, 'only results should flex')
+      })
+    }
+  })
+}
+assert.ok(pickerRows.length, 'picker defines grid tracks')
+assert.match(read('SingleCardPicker.vue'), /\.single-card-footer\s*\{[^}]*grid-row:\s*4\b/, 'footer stays below results')
 const pickerNodes = elements(picker.template.content)
 const nested = pickerNodes.filter(n => n.tag === 'CatalogCardDetails')
 assert.equal(nested.length, 1)

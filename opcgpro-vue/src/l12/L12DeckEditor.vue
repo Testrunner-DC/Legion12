@@ -582,6 +582,11 @@ async function chooseMobileSavedDeck(deck: EditorSavedDeck) {
 }
 
 function closeEditorDialogOnEscape(event: KeyboardEvent) {
+  if (event.key === 'Escape' && !editorModalOpen.value && secondaryActionsOpen.value) {
+    secondaryActionsOpen.value = false
+    document.querySelector<HTMLButtonElement>('.deck-builder-topbar .more-actions-trigger')?.focus()
+    return
+  }
   if (event.key === 'Tab' && editorModalOpen.value) {
     const mask = document.querySelector<HTMLElement>('.deck-builder-shell .builder-modal-mask')
     if (!mask) return // The public-content picker owns its Teleport focus ring.
@@ -602,6 +607,11 @@ function closeEditorDialogOnEscape(event: KeyboardEvent) {
   secondaryActionsOpen.value = false
   if (!deletingDeck.value) closePendingDelete()
   if (deckImageUrl.value) closeDeckImage()
+}
+
+function closeFileMenuOnExit(event: FocusEvent) {
+  if (event.relatedTarget instanceof Node && !(event.currentTarget as HTMLElement).contains(event.relatedTarget))
+    secondaryActionsOpen.value = false
 }
 
 function openEditorSettings(event?: Event) {
@@ -1318,9 +1328,9 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
     <header class="deck-builder-topbar">
       <button class="back-button" @click="router.push(returnTo)">← 返回上一级</button>
       <div><small>DECK EDITOR</small><h1>牌库编辑器</h1></div>
-      <label>牌库名称<span v-if="restoredLocalDraft" class="draft-state">本地草稿</span><input v-model="deckName" maxlength="24"/></label>
+      <label><span class="name-label">牌库名称</span><span v-if="restoredLocalDraft" class="draft-state">本地草稿</span><input v-model="deckName" aria-label="牌库名称" maxlength="24"/></label>
       <div class="deck-total" :class="{ valid: !validation }"><b>{{ countSummary.label }}</b><span>/ 40–50<span v-if="uncountedCards">（括号内不计构筑）</span></span></div>
-      <div v-horizontal-scroll-arrows="'牌库操作'" class="deck-file-actions">
+      <div v-horizontal-scroll-arrows="'牌库操作'" class="deck-file-actions" @focusout="closeFileMenuOnExit">
         <button class="primary" :disabled="!!validation || deckMutationBusy || deletingDeck" @click="onSave">{{ deckMutationBusy ? '保存中…' : '保存牌库' }}</button>
         <button class="more-actions-trigger" :aria-expanded="secondaryActionsOpen" @click="secondaryActionsOpen = !secondaryActionsOpen">更多操作</button>
         <div class="secondary-actions" :class="{ open: secondaryActionsOpen }">
@@ -1384,14 +1394,16 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
         <button v-if="publicationCode" :class="{ active: workspace === 'content' }" @click="setWorkspace('content')">公开内容</button>
       </nav>
       <section v-show="workspace === 'gallery'" class="deck-catalog grand-panel">
-        <header><div><p class="kicker">构筑卡池</p><h2>{{ catalogTab === 'master' ? '主宰' : catalogTab === 'main' ? '主牌库' : '额外卡牌' }}</h2></div><span>{{ catalogTab === 'master' ? masterAppearances.length : catalogTab === 'main' ? filtered.length : availableTrials.length + automaticExtraCards.length + derivedExtraCards.length }} 张结果</span></header>
-        <nav class="catalog-tabs" aria-label="牌库构筑卡池分类">
-          <button :class="{ active: catalogTab === 'master' }" @click="catalogTab = 'master'">主宰</button>
-          <button :class="{ active: catalogTab === 'main' }" @click="catalogTab = 'main'">主牌库</button>
-          <button :class="{ active: catalogTab === 'extra' }" @click="catalogTab = 'extra'">额外卡牌</button>
-        </nav>
+        <div class="pool-navigation">
+          <nav class="catalog-tabs" aria-label="牌库构筑卡池分类">
+            <button :class="{ active: catalogTab === 'master' }" @click="catalogTab = 'master'">主宰</button>
+            <button :class="{ active: catalogTab === 'main' }" @click="catalogTab = 'main'">主牌库</button>
+            <button :class="{ active: catalogTab === 'extra' }" @click="catalogTab = 'extra'">额外卡牌</button>
+          </nav>
+          <span aria-live="polite">{{ catalogTab === 'master' ? masterAppearances.length : catalogTab === 'main' ? filtered.length : availableTrials.length + automaticExtraCards.length + derivedExtraCards.length }} 张结果</span>
+        </div>
         <section v-if="catalogTab === 'main'" class="catalog-filter-bar" aria-label="主牌库筛选">
-          <label class="filter-search">搜索<input v-model="query" placeholder="卡名、编号、效果"/></label>
+          <label class="filter-search"><span>搜索</span><input v-model="query" aria-label="搜索卡名、编号、效果" placeholder="卡名、编号、效果"/></label>
           <label>类型<select v-model="typeFilter"><option value="all">全部主牌</option><option v-for="(label,key) in typeLabels" :key="key" :value="key">{{ label }}</option></select></label>
           <div class="product-filter-control"><span>卡池</span><button type="button" class="pool-selector-trigger" @click="poolSelectorOpen = !poolSelectorOpen">{{ productFilters.length ? `已选 ${productFilters.length} 个` : '全部卡池' }}</button>
             <fieldset v-if="poolSelectorOpen" class="product-filter" aria-label="卡池"><legend>选择卡池</legend><button type="button" :class="{ active: !productFilters.length }" @click="productFilters = []">全部</button><button v-for="value in productOptions" :key="value" type="button" :class="{ active: productFilters.includes(value) }" :aria-pressed="productFilters.includes(value)" @click="toggleProductFilter(value)">{{ value }}</button><button type="button" class="pool-selector-close" @click="poolSelectorOpen = false">完成</button></fieldset>
@@ -1639,4 +1651,195 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
 @media(hover:hover) and (pointer:fine){.mobile-saved-decks-list>button:hover,.mobile-saved-decks-list>button:focus-visible{transform:translateY(-4px)}.mobile-saved-decks-list>button:hover :deep(.deck-cover),.mobile-saved-decks-list>button:focus-visible :deep(.deck-cover){transform:none}}
 
 .representative-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:7px}.representative-card{min-width:0;padding:5px;border:1px solid #354041;background:#0d1315;color:#eee;text-align:left}.representative-card.chosen{border-color:#d8bd6a}.representative-card:disabled{opacity:.55}.representative-card strong,.representative-card small{display:block;overflow:hidden;text-overflow:ellipsis}.representative-card strong{min-height:2.5em}.representative-card small{color:#99a7a6}.representative-image{display:block;position:relative;aspect-ratio:5/7}.representative-image :deep(img){width:100%;height:100%;object-fit:contain}.representative-image i,.representative-number{position:absolute;top:2px;padding:2px 5px;background:#101719;color:#ead27f;font-style:normal}.representative-image i{right:2px}.representative-number{left:2px}.representatives h3 small{font-size:12px;color:#aab6b4}
+
+/* Keep the pool and its selection controls on the same visual plane. */
+.deck-builder-shell .deck-builder-topbar {
+  gap: 10px;
+  padding: 8px 14px;
+  min-height: 0;
+  border-color: #33444b;
+  background: linear-gradient(180deg,#15232a,#0c151a);
+}
+.deck-builder-topbar > button.back-button {
+  background: transparent;
+  border-color: transparent;
+  color: #9cd5d4;
+}
+.deck-builder-shell .deck-builder-topbar button {
+  white-space: nowrap;
+  font-size: 14px;
+  padding-inline: 10px;
+}
+.deck-builder-topbar .deck-total { white-space: nowrap; flex: none; color: #edb77a }
+.deck-builder-topbar .deck-total.valid { color: #6edbd0 }
+.deck-builder-topbar > label { min-width: 0; flex: 1 1 185px; max-width: 330px }
+.deck-builder-topbar > label input,.deck-catalog .catalog-filter-bar input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  color: #eef5f4;
+  border-color: #42545d;
+  background: #090f15;
+}
+.deck-builder-topbar > div:nth-child(2) { flex: none; white-space: nowrap }
+.deck-builder-topbar .deck-file-actions .secondary-actions button { font-size: 13px }
+.deck-builder-shell .deck-builder-topbar > label .draft-state { white-space: nowrap }
+.deck-builder-shell .deck-builder-topbar > label:has(.draft-state) { grid-template-columns: auto 1fr; align-items: center }
+.deck-builder-shell .deck-builder-topbar > label .draft-state + input { grid-column: 1 / -1 }
+.deck-builder-topbar .deck-file-actions { flex: 0 1 auto; min-width: 0 }
+.deck-builder-topbar .deck-file-actions > .primary:enabled {
+  background: linear-gradient(172deg,#f3d98b,#d7b156 75%,#bd9347);
+  border-color: #e6c274;
+  box-shadow: inset 0 1px #ffedac, inset 0 -2px #967239;
+  color: #191507;
+}
+.deck-builder-topbar .deck-file-actions > .primary:disabled { opacity: .55 }
+.deck-builder-grid .grand-panel:is(.deck-catalog,.deck-detail-panel,.deck-list) {
+  border-color: transparent;
+  background: linear-gradient(175deg,#152129,#0b1319 58%,#0a1015);
+  box-shadow: none;
+  padding: 8px;
+}
+.deck-builder-grid .deck-catalog { container: pool / inline-size; min-width: 0 }
+.deck-builder-grid .deck-catalog .deck-card:not(.invalid) {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.deck-builder-grid .deck-catalog .deck-card.chosen:not(.invalid) {
+  background: linear-gradient(0deg,#173538,transparent 65%);
+  box-shadow: inset 0 -2px #67d0ca;
+}
+.deck-catalog .deck-card > div:not(.pool-count-controls) small { color: #a2b3bb }
+.deck-catalog .deck-card :is(.choose-special,.add-to-bench) { border-inline: 0; border-color: #354a50; color: #b3dbdc }
+.deck-catalog .deck-card .pool-count-controls { background: #0b161b; border-color: #2e454b }
+.deck-catalog .deck-card .pool-count-controls button:enabled { color: #93dfd8 }
+.deck-builder-shell :is(.catalog-tabs,.workspace-tabs,.deck-mobile-nav) button {
+  margin: 0;
+  border: 0;
+  border-bottom: 2px solid #293942;
+  background: transparent;
+  color: #b2bebe;
+  box-shadow: none;
+}
+.deck-builder-shell :is(.catalog-tabs,.workspace-tabs,.deck-mobile-nav) button.active {
+  border-bottom-color: #6ad2cf;
+  background: linear-gradient(0deg,#1c4147,transparent);
+  color: #efffff;
+}
+.deck-builder-shell :is(button,input,select):focus-visible { outline: 2px solid #ffe0a0; outline-offset: -2px }
+.deck-builder-shell .pool-navigation { display: flex; align-items: center; gap: 12px; margin-bottom: 8px }
+.deck-builder-shell .pool-navigation .catalog-tabs { flex: 1; margin: 0 }
+.pool-navigation > span { font-size: 13px; color: #afc1c6; white-space: nowrap }
+.deck-builder-shell .deck-catalog > .catalog-filter-bar {
+  display: grid;
+  grid-template-columns: minmax(148px,1.55fr) repeat(4,minmax(0,1fr));
+  border: 0;
+  padding: 0;
+  gap: 6px;
+  background: transparent;
+  margin: 0 0 8px;
+  overflow: visible;
+  max-height: none;
+}
+.deck-catalog .catalog-filter-bar :is(.filter-search,.product-filter-control) { grid-column: auto }
+.deck-catalog .catalog-filter-bar :is(label,.product-filter-control) { gap: 2px; color: #a6b9bf; font-size: 12px }
+.deck-catalog .catalog-filter-bar :is(input,select,button) { font-size: 13px; padding-inline: 6px }
+.deck-catalog .catalog-filter-bar .product-filter { left: auto; right: 0; max-height: 200px; overflow-y: auto; min-width: 0; max-width: 54cqw }
+.deck-catalog .catalog-filter-bar .filter-reset { color: #a4cecf; background: transparent; border-color: #455960 }
+@container pool (max-width: 635px) {
+  .deck-builder-shell .deck-catalog > .catalog-filter-bar {
+    grid-template-columns: repeat(3,minmax(0,1fr));
+    gap: 5px;
+  }
+  .deck-catalog .catalog-filter-bar .filter-search,
+  .deck-catalog .catalog-filter-bar label:last-of-type { grid-column: span 2 }
+  .deck-catalog .catalog-filter-bar .filter-search input { font-size: 16px }
+  .deck-catalog .catalog-filter-bar .product-filter { left: 0; right: auto; max-width: 96cqw }
+  .deck-catalog .catalog-filter-bar :is(input,select,.pool-selector-trigger,.filter-reset) {
+    height: 38px;
+    min-height: 38px;
+    padding-inline: 4px;
+  }
+  .deck-builder-shell .pool-navigation { gap: 5px }
+  .deck-builder-shell .pool-navigation .catalog-tabs button { padding-inline: 3px; font-size: 14px }
+  .pool-navigation > span { font-size: 12px }
+}
+@container pool (min-width: 380px) and (max-width: 635px) {
+  .deck-builder-shell .deck-catalog > .catalog-filter-bar { grid-template-columns: repeat(4,minmax(0,1fr)) }
+  .deck-catalog .catalog-filter-bar .product-filter { left: auto; right: 0 }
+}
+@media (min-width: 821px) and (max-width: 1180px) {
+  .deck-builder-shell:not(.portrait-editor) .deck-catalog > .deck-card-grid {
+    grid-template-columns: repeat(auto-fill,minmax(min(100%,108px),1fr));
+  }
+  .deck-detail-panel .detail-panel-heading .kicker { display: none }
+  .deck-detail-panel .detail-panel-heading h2 { font-size: 15px }
+  .deck-detail-panel .detail-panel-actions button { font-size: 13px; padding-inline: 5px }
+}
+@media (max-width: 820px) {
+  /* The mobile pane switcher already exposes the list and opens card details on demand. */
+  .deck-builder-shell:not(.portrait-editor) .deck-builder-grid[data-mobile-pane] {
+    display: block;
+    overflow-y: auto;
+    min-width: 0;
+  }
+  .deck-builder-shell:not(.portrait-editor) .deck-builder-grid .deck-side-column { display: none }
+  .deck-builder-shell:not(.portrait-editor) .deck-center-column > .deck-catalog.grand-panel {
+    height: auto;
+    overflow: visible;
+  }
+  .deck-builder-shell:not(.portrait-editor) .deck-builder-grid[data-mobile-pane="deck"] .deck-center-column,
+  .deck-builder-shell:not(.portrait-editor) .deck-builder-grid:not([data-mobile-pane="deck"]) .deck-list { display: none }
+  .deck-builder-shell:not(.portrait-editor) .deck-builder-topbar button { padding-inline: 5px; font-size: 13px }
+  .deck-builder-shell:not(.portrait-editor) .deck-builder-topbar > label input { width: 100%; min-width: 0 }
+  .deck-builder-shell:not(.portrait-editor) .deck-builder-topbar > label { min-width: 58px }
+  .deck-builder-shell:not(.portrait-editor) .deck-catalog > .deck-card-grid {
+    grid-template-columns: repeat(auto-fill,minmax(106px,1fr));
+  }
+}
+@media (max-width: 1300px), (max-height: 540px) {
+  .deck-builder-shell .deck-builder-topbar > div:nth-child(2) { display: none }
+  .deck-builder-shell:not(.portrait-editor) .deck-builder-topbar { display: flex; gap: 6px; flex-wrap: nowrap; padding: 6px 8px; overflow: visible; height: auto }
+  .deck-builder-shell:not(.portrait-editor) .deck-builder-topbar > label { display: block !important; width: auto; order: initial }
+  .deck-builder-shell:not(.portrait-editor) .deck-builder-topbar > label > .name-label { display: none }
+  .deck-builder-shell:not(.portrait-editor) .deck-builder-topbar .deck-total { display: flex }
+  .deck-builder-shell:not(.portrait-editor) .deck-file-actions { display: flex !important; overflow: visible; width: auto; margin-left: auto; flex: none }
+  .deck-builder-shell .deck-file-actions .more-actions-trigger { display: block }
+  .deck-builder-shell .deck-file-actions .secondary-actions:not(.open) { display: none }
+  .deck-builder-shell .deck-file-actions .secondary-actions.open {
+    position: absolute; z-index: 80; inset: calc(100% + 4px) 0 auto auto;
+    box-sizing: border-box; display: grid; width: min(260px,84vw); gap: 5px; padding: 8px;
+    border: 1px solid #455960; background: #0d181e;
+    max-height: calc(var(--l12-editor-visible-height,100dvh) - 134px); overflow: auto;
+  }
+  .deck-builder-shell .deck-file-actions .secondary-actions.open button { min-height: 44px }
+}
+.deck-builder-shell.portrait-editor .deck-builder-topbar { padding: 6px 8px; gap: 4px 8px }
+.deck-builder-shell.portrait-editor .deck-builder-topbar > label { max-width: none }
+.deck-builder-shell.portrait-editor .deck-file-actions { overflow: visible }
+.deck-builder-shell.portrait-editor .deck-mobile-nav { display: flex; flex-wrap: wrap; gap: 2px }
+.deck-builder-shell.portrait-editor .deck-mobile-nav button { flex: 1 1 auto; font-size: 13px; padding-inline: 4px; min-height: 42px }
+.deck-builder-shell.portrait-editor .deck-catalog { padding: 6px }
+.deck-builder-shell.portrait-editor .deck-card-grid { gap: 6px }
+@media (max-height: 520px) {
+  .deck-builder-shell:not(.portrait-editor) .deck-mobile-nav { padding-block: 2px }
+  .deck-builder-shell:not(.portrait-editor) .deck-mobile-nav button { min-height: 36px; font-size: 13px }
+  .deck-builder-shell:not(.portrait-editor) .deck-catalog .pool-navigation { margin-bottom: 4px }
+  .deck-builder-shell:not(.portrait-editor) .deck-catalog .catalog-filter-bar { gap: 4px; margin-bottom: 4px }
+  .deck-builder-shell:not(.portrait-editor) .catalog-filter-bar :is(input,select,.pool-selector-trigger,.filter-reset) {
+    min-height: 34px; height: 34px;
+  }
+  @container pool (min-width: 480px) and (max-width: 635px) {
+    .deck-builder-shell:not(.portrait-editor) .deck-catalog > .catalog-filter-bar {
+      grid-template-columns: minmax(112px,1.35fr) repeat(4,minmax(0,1fr));
+    }
+    .deck-builder-shell .deck-catalog .catalog-filter-bar :is(.filter-search,label:last-of-type) { grid-column: auto }
+    .deck-catalog .catalog-filter-bar .product-filter { max-width: 55cqw }
+  }
+}
+@media (hover:hover) {
+  .deck-builder-shell :is(.catalog-tabs,.workspace-tabs,.deck-mobile-nav) button:hover { color: white; background-color: #1a3036 }
+  .deck-builder-grid .deck-catalog .deck-card:not(.invalid):hover { background-color: #192a30 }
+}
 </style>

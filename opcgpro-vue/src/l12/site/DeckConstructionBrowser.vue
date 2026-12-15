@@ -51,12 +51,12 @@ const visible = computed(() => {
 })
 const selected = computed(() => byId.value.get(selectedId.value))
 const totalCards = computed(() => normalized.value.reduce((sum, entry) => sum + entry.quantity, 0))
-const activeFilterCount = computed(() => Number(type.value !== 'all') + Number(section.value !== 'all'))
+const activeFilterCount = computed(() => Number(!!query.value.trim()) + Number(type.value !== 'all') + Number(section.value !== 'all'))
 const sectionLabels: Record<string, string> = {
   main: '主牌库', morale: '士气区', special: '试炼区', extra: '额外区', automatic: '自动额外区',
 }
 const sectionLabel = (value?: string) => sectionLabels[value || 'main'] || value || '主牌库'
-function resetFilters() { type.value = 'all'; section.value = 'all' }
+function resetFilters() { query.value = ''; type.value = 'all'; section.value = 'all' }
 function selectCard(cardId: string) {
   selectedId.value = cardId
   const card = byId.value.get(cardId)

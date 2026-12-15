@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## CLIENT-20261215-CONSTRUCT｜单卡底栏裁切与构筑筛选重置
+
+- 状态：local_verified_not_deployed。UI-CONSTRUCT-1215。
+- 现象：关闭按钮被遮挡，构筑筛选抽屉重置后仍有搜索词。小屏构筑首屏和公开详情被重复标题及纵排工具占用。
+- 根因：单卡标题移除后仍分配额外网格行，结果区占住底栏高度。构筑筛选计数和重置只处理区域、类型。手机继续沿用桌面窄侧栏的筛选排列。
+- 同型扫描：SingleCardPicker 的各调用点、DeckConstructionBrowser 两种筛选入口、编辑器常驻筛选、公开详情封面和对阵头像。原有筛选重置按钮复用，未增加按钮。
+- 改动：结果区可收缩并滚动，底栏放第 4 行。构筑抽屉纳入关键词。保留已有牌库封面组件、复制和预览事件，不改存储、权限、规则或服务端。
+- 回归：test-picker-detail-overlay、check-public-deck-browser、test-deck-cover。公开详情原来禁止出现横幅，依统一牌库封面要求改为校验唯一页头横幅、卡图来源及对阵小头像。未放宽数据校验。
+- 验证：Focused、Batch 全流程通过，正式与测试构建成功。Edge 模拟 320 至 1366 宽，final.json、save.json、states.json。旧 verify-deck-editor-reference-flow.mjs 第 77 行查找基线已移除的 .saved-decks-panel，在作者与二维码分支前中止。用现有入口实测已保存目录和本地草稿，旧脚本迁移及作者、扫码验证另列。
+- 回滚：仅撤本批四个 Vue 文件、三项测试及对应玩家条目，保留历史记录。没有数据迁移。
+
 ## CLIENT-20261215-ENTRY-LATENCY｜普通登场反馈后仍长时间不能继续操作
 
 - 状态：local_verified_not_deployed

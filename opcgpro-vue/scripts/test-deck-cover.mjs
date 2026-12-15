@@ -297,8 +297,11 @@ assert.match(library, /\.mine-grid>article,\.plaza-grid>article,\.hot-deck-loop>
 assert.doesNotMatch(library, /rgba\(215,184,91,\.5\)/,
   'deck hover glow must come from the faction-aware shared cover')
 assert.match(library, /class="plaza-summary"[\s\S]{0,700}<DeckCover/)
-assert.doesNotMatch(source('../src/l12/site/PublicDeckDetailPage.vue'), /DeckCover/,
-  'public detail and matchup layouts remain unchanged')
+const publicDetail = source('../src/l12/site/PublicDeckDetailPage.vue')
+const detailHeader = publicDetail.match(/<header class="detail-head">([\s\S]*?)<\/header>/)?.[1] ?? ''
+assert.equal(publicDetail.match(/<DeckCover\b/g)?.length, 1, 'use the shared cover only in the public deck header')
+assert.match(detailHeader, /<DeckCover\b[^>]+:cover-card-ids="entry\.deck\.representativeCardIds"[^>]+:source-card-ids="entry\.deck\.cardIds"/)
+assert.match(publicDetail, /class="matchup-city"><DeckProfile compact/, 'matchup portraits stay compact')
 assert.match(source('../src/l12/decks.ts'), /platformRequest<unknown>\(privateDeckSummaryRequestPath\(query\),\s*\{\s*cache: 'no-store', headers: getRepresentativeDeckRequestHeaders\(\)/)
 const platform = source('../src/l12/platform.ts')
 assert.match(platform, /platformRequest<PublicDeckSummaryPage>\([^;]*headers: getRepresentativeDeckRequestHeaders\(\)/)

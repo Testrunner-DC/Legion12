@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "20261215-ui-construct",
+  "date": "2026-12-15",
+  "audience": "players",
+  "title": "牌库构筑与选卡",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/L12DeckEditor.vue",
+        "opcgpro-vue/src/l12/site/PublicDeckDetailPage.vue",
+        "opcgpro-vue/src/l12/SingleCardPicker.vue",
+        "opcgpro-vue/src/l12/site/DeckConstructionBrowser.vue"
+      ],
+      "text": "牌库编辑器保留常用筛选，手机上能更早看到卡牌。公开牌库详情使用统一封面，构筑筛选重置时会一并清空搜索词。单卡选择窗口的关闭按钮完整显示，预览和选择更容易区分。"
+    }
+  ]
+}

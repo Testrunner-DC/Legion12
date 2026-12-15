@@ -6,6 +6,8 @@ import { createDeckImageBlob, deckImageGroups, downloadDeckImage, encodeDeckCode
 import { automaticExtraCardIdsForMaster, deckCountSummary, loadDeckCatalog, loadOfficialPresetDecks, uniqueDeckCopyName, loadPrivatePublicationSource, captureDeckAccountGuard, deckErrorBelongsToCurrentAccount, normalOpeningHandCopies, saveDeck, type DeckCard, type SavedL12Deck } from '@/l12/decks'
 import { platformState, publicDeckApi, publicDeckReadApi, type PublicDeckGuide, type PublicDeckStatisticsPage, type PublicDeckVersionChange, type PublicDeckVersionPage, type PublicDeckVersionRead } from '@/l12/platform'
 import DeckProfile from '@/l12/DeckProfile.vue'
+import DeckCover from '@/l12/DeckCover.vue'
+import { deckEnvironmentForDeck, deckEnvironmentLabel } from './deckEnvironment'
 import CatalogCardDetails from '@/l12/CatalogCardDetails.vue'
 import CardDetailContent from '@/l12/CardDetailContent.vue'
 import CardImage from '@/l12/CardImage.vue'
@@ -499,7 +501,7 @@ function emptyGuide(): PublicDeckGuide {
   return { buildIdea: '', opening: '', keyCards: '', commonSequence: '', substitutions: '' }
 }
 function scrollToSection(section: string) {
-  document.getElementById(`public-deck-${section}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  document.getElementById(`public-deck-${section}`)?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' })
 }
 function publicDeckUrl() {
   if (!entry.value || entry.value.official || typeof window === 'undefined') return ''
@@ -532,8 +534,16 @@ function formatRate(value: number) { return `${(value * 100).toFixed(1)}%` }
     <div v-else-if="!entry" class="state error"><p>{{ notice || '未找到这个公开牌库' }}</p><button v-if="refreshRequired" @click="refreshCurrentDeck">刷新并重新读取</button></div>
     <template v-else>
       <header class="detail-head">
-        <DeckProfile :master-id="entry.deck.masterId" :master-name="master?.nameZh" :fallback-url="master?.imageUrl" :name="entry.deck.name" :context="entry.author" :meta="`${deckCountSummary(entry.deck.cardIds, byId).label} 张主牌 · ${entry.deck.moraleIds.length} 张士气`"/>
-        <div class="metrics"><span>浏览 {{ entry.views ?? 0 }}</span><span>点赞 {{ entry.likes }}</span><span>复制 {{ entry.copies }}</span><span>{{ entry.seasonCompliant === false ? '不符合本赛季' : '符合本赛季' }}</span></div>
+        <DeckCover variant="compact" :name="entry.deck.name" :catalog="catalog"
+          :master-id="entry.deck.masterId" :master-name="master?.nameZh"
+          :cover-card-ids="entry.deck.representativeCardIds" :source-card-ids="entry.deck.cardIds" />
+        <div class="deck-facts">
+          <b>{{ entry.author }}</b>
+          <span>{{ deckCountSummary(entry.deck.cardIds, byId).label }} 张主牌 · {{ entry.deck.moraleIds.length }} 张士气</span>
+          <span>{{ deckEnvironmentLabel(deckEnvironmentForDeck(entry.deck)) }}</span>
+          <span class="season" :class="{ invalid: !entry.seasonCompliant }">{{ entry.seasonCompliant === false ? '不符合本赛季' : '符合本赛季' }}</span>
+        </div>
+        <div class="metrics"><span>浏览 {{ entry.views ?? 0 }}</span><span>点赞 {{ entry.likes }}</span><span>复制 {{ entry.copies }}</span></div>
       </header>
       <div class="detail-toolbar">
         <nav class="detail-tabs" aria-label="公开牌库详情内容">
@@ -543,7 +553,7 @@ function formatRate(value: number) { return `${(value * 100).toFixed(1)}%` }
       </div>
       <section id="public-deck-construction" class="deck-layout detail-anchor-section">
         <aside>
-          <section><b>费用曲线</b><div class="curve"><i v-for="(value,index) in curve" :key="index"><span :style="{ height: `${Math.max(4, value / curveMax * 72)}px` }"></span><small>{{ index === 8 ? '8+' : index }}</small><em>{{ value }}</em></i></div></section>
+          <section><b>费用曲线</b><div class="curve"><i v-for="(value,index) in curve" :key="index"><span :style="{ height: `max(4px, calc(var(--curve-height, 72px) * ${value / curveMax}))` }"></span><small>{{ index === 8 ? '8+' : index }}</small><em>{{ value }}</em></i></div></section>
           <section><b>构筑摘要</b><p v-if="entry.deck.cardIds.length">主牌<strong>{{ entry.deck.cardIds.length }}</strong></p><p v-if="entry.deck.moraleIds.length">士气<strong>{{ entry.deck.moraleIds.length }}</strong></p><p v-if="entry.deck.specialIds?.length">额外<strong>{{ entry.deck.specialIds.length }}</strong></p><p v-if="automaticExtraCardIdsForMaster(entry.deck.masterId).length">自动额外<strong>{{ automaticExtraCardIdsForMaster(entry.deck.masterId).length }}</strong></p></section>
           <section id="public-deck-construction-filters" aria-label="构筑筛选"></section>
         </aside>
@@ -601,4 +611,86 @@ function formatRate(value: number) { return `${(value * 100).toFixed(1)}%` }
 .match-stat-list{display:grid;gap:10px}.match-stat-list article{padding:12px;border:1px solid #35434c;background:#101820}.match-stat-list article>header{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px}.match-stat-list article>header span{color:#bac4c5}.match-stat-list dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0 0}.match-stat-list dl div{padding:8px;border:1px solid #34434a;background:#0a1117}.match-stat-list dt{color:#8c999d;font-size:12px}.match-stat-list dd{margin:4px 0 0;color:#f0d47c;font-size:18px;font-weight:900}
 @media(max-width:700px){.match-stat-list dl{grid-template-columns:1fr}}
 @media(max-width:900px){.detail-toolbar{flex-direction:column}.detail-toolbar .detail-tabs,.detail-toolbar .actions{width:100%;justify-content:flex-start}.detail-toolbar .actions button{flex:1 1 auto}}
+
+/* The cover is shared with the library. The metrics stay outside the artwork. */
+.public-deck-detail .detail-head {
+  grid-template-columns: clamp(215px,22vw,284px) minmax(0,1fr) auto;
+  padding: 0;
+  gap: clamp(12px,2vw,30px);
+  border: 0;
+  align-items: center;
+  background: linear-gradient(100deg,#172731,transparent);
+}
+.detail-head .deck-facts { display: grid; min-width: 0; gap: 6px; overflow-wrap: anywhere; color: #b7c9cd; font-size: 14px }
+.deck-facts b { font-size: 17px; color: #f4f4ea }
+.deck-facts .season { color: #84d4ca }
+.deck-facts .season.invalid { color: #f7aa9e }
+.detail-head .metrics { gap: 0; font-variant-numeric: tabular-nums }
+.detail-head .metrics span { background: none; border: 0; color: #adc1c7; padding: 2px 12px }
+.detail-head .metrics span + span { border-left: 1px solid #334850 }
+.public-deck-detail .detail-toolbar { align-items: center; margin-top: 8px; gap: 6px }
+.detail-toolbar .detail-tabs button {
+  color: #c2d1d4;
+  border: 0;
+  border-bottom: 2px solid #334650;
+  background: none;
+}
+.detail-toolbar .detail-tabs button:is(:hover,:focus-visible) { color:#edffff; border-color:#6bd2ce }
+.detail-toolbar .actions button.primary {
+  background: linear-gradient(172deg,#f3d98b,#d7b156 75%,#bd9347);
+  box-shadow: inset 0 1px #ffedac, inset 0 -2px #967239;
+  color: #191507;
+}
+.deck-layout > aside:first-child > section {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 10px;
+  border: 0;
+  background: #101c23;
+}
+.deck-layout > aside:first-child p { margin: 7px 0; color: #aec2c8 }
+.public-deck-main :deep(.construction-grid > button) {
+  border-color: transparent;
+  background: transparent;
+  padding: 3px;
+  grid-template-rows: auto minmax(1.4em,auto) auto;
+}
+.public-deck-main :deep(.construction-grid > button:is(:hover,.selected)) {
+  background: linear-gradient(0deg,#173538,transparent 65%);
+  box-shadow: inset 0 -2px #67d0ca;
+}
+.public-deck-main :deep(.construction-grid > button small) { font-size: 12px; color: #a8b9be }
+.public-deck-main :deep(.construction-grid > button .l12-card-image) { border: 0 }
+.public-deck-detail :deep(button:focus-visible) { outline: 2px solid #ffe0a0; outline-offset: -2px }
+@media (max-width: 1000px) {
+  .public-deck-detail .detail-head { grid-template-columns: clamp(172px,40vw,245px) minmax(0,1fr); column-gap: 10px; row-gap: 6px }
+  .detail-head .metrics { grid-column: 1 / -1; justify-content: flex-start }
+  .detail-head .metrics span:first-child { padding-left: 0 }
+  .public-deck-detail .deck-layout > aside:first-child { grid-template-columns: minmax(0,1.35fr) minmax(0,1fr); gap: 6px }
+  #public-deck-construction-filters { grid-column: 1 / -1; padding: 0; background: none }
+  #public-deck-construction-filters :deep(.construction-filter-rail) {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) repeat(2,minmax(96px,.55fr));
+    gap: 6px;
+  }
+  #public-deck-construction-filters :deep(:is(input,select)) { padding-inline: 5px; min-height: 40px; font-size: 13px }
+  .deck-layout .curve { margin-top: 2px; height: 84px }
+  .curve { --curve-height: 50px }
+  .deck-layout > aside:first-child > section { padding: 8px }
+}
+@media (max-width: 700px) {
+  .public-deck-detail .detail-head { margin-top: 8px }
+  .detail-head .deck-facts { gap: 4px; font-size: 12px }
+  .deck-facts b { font-size: 13px }
+  .detail-toolbar .detail-tabs { margin-inline: 0; padding: 0 }
+  .detail-toolbar .actions button { min-height: 40px }
+  .public-deck-detail .deck-layout { margin-top: 10px }
+  .public-deck-main :deep(.construction-grid > button) { padding: 1px }
+}
+@media (max-width: 355px) {
+  .public-deck-detail .detail-head { grid-template-columns: 52% minmax(0,1fr) }
+  #public-deck-construction-filters :deep(.construction-filter-rail) { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  #public-deck-construction-filters :deep(input) { grid-column: 1 / -1 }
+  .deck-layout .curve { gap: 1px }
+}
 </style>
