@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "20261215-perf-fourteen",
+  "date": "2026-12-15",
+  "audience": "players",
+  "title": "减少对局记录中多余的绘制",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/game/BattleEventLog.vue"
+      ],
+      "text": "对局记录会按面板高度补充较早的内容，减少屏幕外的绘制。向上滚动仍可查看完整历史。"
+    }
+  ]
+}
