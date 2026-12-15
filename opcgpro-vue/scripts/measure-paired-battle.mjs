@@ -9,6 +9,12 @@ import { createServer } from 'vite'
 
 // Only run through the paired test host. Instrument the real modules in the
 // loopback dev server. No observers, tokens or tracking fields in deployed JS.
+const measurePlay = process.env.L12_PAIRED_PLAY === '1'
+const motion = process.env.L12_PAIRED_MOTION ?? 'standard'
+const motionIndex = ['standard', 'fast', 'off'].indexOf(motion)
+assert.ok(motionIndex >= 0)
+const cpuRate = Number(process.env.L12_PAIRED_CPU ?? 1)
+assert.ok(cpuRate === 1 || cpuRate === 4)
 const root = path.resolve(import.meta.dirname, '..')
 const cacheDir = process.env.L12_VITE_CACHE_DIR
 const profile = process.env.L12_BROWSER_PROFILE
@@ -56,10 +62,11 @@ window.pair = {
     await net.connect()
   },
   idle: () => state.status === 'online' && !state.spectating && !state.pendingAction && probeBusy() === false,
-  arm(actor) {
+  arm({ actor, play }) {
     if (!this.idle() || document.hidden) throw Error('Board unavailable')
     const { matchId, revision } = state.game
     const t = trace = { actor, revision, earlierAudioInit: window.pairedAudioInit ?? 0 }
+    window.pairedEntryDuration = window.pairedFacts = window.pairedPlain = 0
     const audioStarts = window.pairedAudioStarts = []
     // Only keep numeric intervals inside this test. Do not collect URLs,
     // attribution, content, user identifiers or raw input.
@@ -115,8 +122,12 @@ window.pair = {
       // Keep the original clock for all end-to-end stamps.
       t.click = performance.timeOrigin + e.timeStamp
       t.captured = now()
+      requestAnimationFrame(() => { t.feedbackFrame = now() })
     }, { once: true, capture: true })
-    window.sent = () => { if (actor && t.click && !t.sent) t.sent = now(); else fail() }
+    window.sent = command => {
+      if (actor && t.click && !t.sent && (command === 'playCard') === play) t.sent = now()
+      else fail()
+    }
     window.ack = result => { if (actor && result === 'accepted' && t.sent) t.ack = now(); else fail() }
     window.published = (game, received) => {
       if (game.matchId !== matchId || game.revision !== revision + 1 || t.received) return fail()
@@ -135,6 +146,9 @@ window.pair = {
   },
   done: () => trace.failed || !!trace.free,
   finish() {
+    trace.entryDuration = window.pairedEntryDuration
+    trace.facts = window.pairedFacts
+    trace.plain = window.pairedPlain
     trace.audioRunning = Number(window.pairedAudioContext?.state === 'running')
     trace.cleanup()
     window.sent = window.ack = window.published = undefined
@@ -201,10 +215,31 @@ const server = await createServer({ root, configLoader: 'runner', cacheDir, logL
       if (id.endsWith('/src/l12/perf/clientPerf.ts')) return code + '\nexport const probeBusy = () => boardBusy?.()'
       if (id.endsWith('/src/l12/game/useL12ActionAudio.ts'))
         return inject(code, 'context = new Constructor()', 'const start = performance.timeOrigin + performance.now(); context = new Constructor(); window.pairedAudioContext = context; window.pairedAudioInit = performance.timeOrigin + performance.now() - start; window.pairedAudioStarts?.push([start, performance.timeOrigin + performance.now()])')
+      if (id.endsWith('/src/l12/game/ZoneMovementPresentationLayer.vue')) {
+        const original = 'function movementDuration(movement: Movement) {'
+        const gate = 'if (transactionBatch) finalizeMovementTransactionBatch'
+        // Count the facts independently of which timing branch the UI takes.
+        const marked = inject(code, gate, `
+          if (drafts.some(item => item.draft.legionEntry)) {
+            window.pairedFacts = fresh.length
+            window.pairedPlain = Number(fresh.length === 1 && fresh[0].type === 'play'
+              && fresh[0].playerLogTiming === 'enter' && !fresh[0].effectSceneId
+              && drafts.length === 1 && drafts[0].draft.entryTransactionKey != null
+              && !drafts[0].draft.covered && !drafts[0].draft.concealed
+              && !props.paused && !props.prompts.length && props.ordinaryEntryPlayer === fresh[0].playerIndex)
+          }
+        ` + gate)
+        return inject(marked, original, original + `
+          const ms = measuredDuration(movement)
+          if (movement.legionEntry) window.pairedEntryDuration = ms
+          return ms
+        }
+        function measuredDuration(movement: Movement) {`)
+      }
       if (id.endsWith('/src/l12/game/logViewModel.ts'))
         return inject(code, 'pendingCombatId?: string): LogRow[] {', 'pendingCombatId?: string): LogRow[] { window.logVisits++;')
       if (!id.endsWith('/src/l12/net.ts')) return
-      code = inject(code, 'l12State.socket.send(JSON.stringify(payload))', 'if (payload?.type === "gameAction") window.sent?.(); l12State.socket.send(JSON.stringify(payload))')
+      code = inject(code, 'l12State.socket.send(JSON.stringify(payload))', 'if (payload?.type === "gameAction") window.sent?.(payload.command.type); l12State.socket.send(JSON.stringify(payload))')
       code = inject(code, 'notePendingLockEnd(result, received)', 'window.ack?.(result); notePendingLockEnd(result, received)')
       return inject(code, 'l12State.game = incoming', 'l12State.game = incoming; window.published?.(incoming, perfStartedAt)')
     },
@@ -230,6 +265,10 @@ try {
     const page = await seat.newPage()
     page.on('pageerror', error => { errors.push(error.name) })
     page.setDefaultTimeout(15000)
+    if (cpuRate > 1) {
+      const cdp = await seat.newCDPSession(page)
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpuRate })
+    }
     await page.goto(base + '/__pair')
     await page.waitForFunction(() => !!window.pair)
     await page.evaluate(args => window.pair.open(args), { endpoint, token })
@@ -248,12 +287,11 @@ try {
     return button
   }))
   await first.click()
-  for (const actor of [0, 1]) {
-    const button = pages[actor].locator('[data-tutorial-action="keep-all-mulligan"]:visible')
+  async function measureClick(actor, button, play = false) {
     await button.click({ trial: true })
     await both(p => p.waitForFunction(() => window.pair.idle()))
     const stopSampling = await startInputSampling(pages[actor], base)
-    await both((p, i) => p.evaluate(active => window.pair.arm(active), i === actor))
+    await both((p, i) => p.evaluate(mode => window.pair.arm(mode), { actor: i === actor, play }))
     console.log('arm')
     assert.equal(await read(), 'ready')
     await button.click()
@@ -264,13 +302,22 @@ try {
     const own = traces[actor], peer = traces[1 - actor]
     await stopSampling?.(own, actor)
     assert.equal(own.revision, peer.revision)
+    if (play && own.plain && peer.plain) {
+      const expected = [820, 190, 80][motionIndex]
+      assert.equal(own.entryDuration, expected)
+      assert.equal(peer.entryDuration, expected)
+    }
     assert.ok(own.click && own.captured >= own.click && own.sent >= own.captured)
+    assert.ok(own.feedbackFrame >= own.captured && own.feedbackFrame <= own.free)
     assert.ok(own.ack >= own.received && own.free >= own.ack)
     for (const t of traces) {
       assert.ok(!t.failed && t.received >= own.click && t.published >= t.received && t.paint >= t.published && t.free >= t.paint)
     }
     const ms = stamp => Math.round((stamp - own.click) * 100) / 100
     console.log('sample ' + JSON.stringify({
+      play: Number(play), cpuRate, motionIndex,
+      ownEntryMs: own.entryDuration, peerEntryMs: peer.entryDuration,
+      ownFacts: own.facts, peerFacts: peer.facts, plainPlay: Number(own.plain && peer.plain),
       longTaskSupported: Number(own.longTaskInput !== undefined),
       longFrameSupported: Number(own.inputScript !== undefined),
       earlierAudioInit: own.earlierAudioInit, audioRunning: own.audioRunning,
@@ -279,11 +326,89 @@ try {
       inputBlocked: own.longTaskInput ?? 0, handlerBlocked: own.longTaskHandler ?? 0,
       afterSendBlocked: own.longTaskAfter ?? 0,
       clickToCapture: ms(own.captured), captureToSend: Math.round((own.sent - own.captured) * 100) / 100,
-      send: ms(own.sent), actorRx: ms(own.received),
+      // First frame opportunity after the click, distinct from a server-backed frame.
+      inputToFeedbackFrame: ms(own.feedbackFrame), send: ms(own.sent), actorRx: ms(own.received),
       actorPublish: ms(own.published), ack: ms(own.ack), actorFrame: ms(own.paint), actorFree: ms(own.free),
       peerRx: ms(peer.received), peerPublish: ms(peer.published), peerFrame: ms(peer.paint), peerFree: ms(peer.free),
+      bothPaint: ms(Math.max(own.paint, peer.paint)),
+      postPaintWait: Math.round((Math.max(own.free, peer.free) - Math.max(own.paint, peer.paint)) * 100) / 100,
       bothFree: ms(Math.max(own.free, peer.free)) }))
     assert.equal(await read(), 'recorded')
+  }
+  for (const actor of [0, 1])
+    await measureClick(actor, pages[actor].locator('[data-tutorial-action="keep-all-mulligan"]:visible'))
+  if (measurePlay) {
+    await both(p => p.evaluate(async mode => {
+      const prefs = await import('/src/l12/audioPreferences.ts')
+      prefs.audioPreferences.animation = mode
+    }, motion))
+    // This is a real initial hand. Advance only through legal end-turn controls
+    // until a deployable legion appears. No state edits or direct command injection.
+    let played = false
+    for (let turn = 0; turn < 6 && !played; turn++) {
+      await both(p => p.waitForFunction(() => window.pair.idle()))
+      const sides = await both(p => p.evaluate(() => {
+        const game = window.pair.net.l12State.game
+        return { active: game.activePlayer, seat: game.you }
+      }))
+      const actor = sides.findIndex(side => side.seat === side.active)
+      assert.ok(actor >= 0 && sides[0].active === sides[1].active)
+      const page = pages[actor]
+      const index = await page.evaluate(() => {
+        const { game } = window.pair.net.l12State
+        if (game.phase !== 'Main' || game.you !== game.activePlayer) return -1
+        const hand = game.players[game.you].hand
+        return [...document.querySelectorAll('.hand-card-wrap.playable')].findIndex(node =>
+          hand.some(card => card.instanceId === node.dataset.tutorialCardInstance && card.cardType === 'legion'))
+      })
+      if (index >= 0) {
+        await page.locator('.hand-card-wrap.playable').nth(index).click()
+        const slot = page.locator('.formation-slot.available[data-tutorial-player-index="' + sides[actor].seat + '"]').first()
+        await measureClick(actor, slot, true)
+        played = true
+      } else {
+        const rev = await page.evaluate(() => window.pair.net.l12State.game.revision)
+        await page.locator('[data-tutorial-action="end-turn"]:visible').click()
+        await both(p => p.waitForFunction(before => window.pair.net.l12State.game.revision > before, rev))
+      }
+    }
+    assert.ok(played, 'No legal legion play available within six turns')
+
+    // Break the two test transports together. Compare private projections inside
+    // each browser only. Never export hands, match ids, session ids or tokens.
+    const recovery = await both(p => p.evaluate(async () => {
+      const { net, idle } = window.pair
+      const state = net.l12State
+      const fingerprint = () => {
+        const game = state.game
+        const me = game.players[game.you]
+        return JSON.stringify([state.accountId, game.matchId, game.you, game.revision,
+          game.activePlayer, game.phase, me.hand.map(card => card.instanceId),
+          me.field.map(row => row.map(card => card?.instanceId ?? null))])
+      }
+      if (!state.accountId || !state.game.matchId) throw Error('Missing live seat')
+      const before = fingerprint()
+      const generation = state.connectionGeneration
+      const old = state.socket
+      net.startAutomaticConnection()
+      const start = performance.now()
+      old.close(4000, 'local paired recovery')
+      let disconnected, reopened
+      for (;;) {
+        await new Promise(resolve => requestAnimationFrame(resolve))
+        const elapsed = performance.now() - start
+        if (elapsed > 12000) throw Error('Paired recovery did not complete')
+        if (state.status === 'offline') disconnected ??= elapsed
+        if (state.socket && state.socket !== old) reopened ??= elapsed
+        if (state.connectionGeneration <= generation || state.recoveryPhase !== 'snapshot-acknowledged'
+          || !state.game || !idle()) continue
+        if (before !== fingerprint() || state.connectionGeneration !== generation + 1
+          || disconnected === undefined || reopened === undefined)
+          throw Error('Reconnected player view or transport did not match')
+        return { disconnected, reopened, restored: elapsed, generationDelta: state.connectionGeneration - generation }
+      }
+    }))
+    writeFileSync(path.join(process.env.L12_PAIRED_OUT, 'recovery.json'), JSON.stringify(recovery), { flag: 'wx' })
   }
   if (process.env.L12_PAIRED_SCENARIOS === '1') {
     const frames = await measureBattleFrames(pages[0])

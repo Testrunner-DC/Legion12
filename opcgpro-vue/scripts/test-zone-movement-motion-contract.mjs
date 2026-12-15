@@ -80,7 +80,27 @@ export function hasScopedZoneMovementMotion(source, troopSource = impactSource) 
     }
     assert.equal(checkFlight([{ ...entries[0], event:{ playerIndex:0, effectSceneId:'public' } }]), undefined)
     assert.equal(checkFlight(entries, 'fast', 0, [...entries.map(x => x.event), { type:'reveal' }]), undefined)
-    assert(setup.includes('props.allowCompactEntry && !props.playbackSpeed && !props.paused && !props.prompts.length'))
+    assert(setup.includes('if (!props.playbackSpeed && !props.paused && !props.prompts.length)'))
+    assert(setup.includes('props.allowCompactEntry ? compactEntryFlight('))
+    const ordinary = actualFunction('ordinaryPlayFlight')
+    const card = { instanceId:'public' }
+    const enter = { type:'play', playerIndex:1, playerLogTiming:'enter', cards:[card] }
+    const flight = { legionEntry:true, entryTransactionKey:'group', from:'hand', to:'field', card }
+    const single = (event, draft, speed, player, fresh = [event]) =>
+      ordinary([{ event, draft }], fresh, player, speed)
+    for (const [speed, expected] of [['fast',190], ['off',80], ['standard',undefined]]) {
+      assert.equal(single(enter, flight, speed, 1), expected)
+      assert.equal(single(enter, { ...flight, sourceEvidence:'fallback' }, speed, 1), expected)
+    }
+    for (const player of [0, undefined]) assert.equal(single(enter, flight, 'fast', player), undefined)
+    for (const patch of [{type:'reveal'}, {type:'put'}, {effectSceneId:'effect'},
+      {playerLogTiming:'promotion-enter'}, {cards:[]}, {cards:[card,card]}, {cards:[{instanceId:'different'}]}])
+      assert.equal(single({ ...enter, ...patch }, flight, 'fast', 1), undefined)
+    for (const patch of [{concealed:true}, {covered:true}, {from:'library'}, {to:'graveyard'},
+      {legionEntry:false}, {card:undefined}, {entryTransactionKey:undefined}])
+      assert.equal(single(enter, { ...flight, ...patch }, 'fast', 1), undefined)
+    assert.equal(single(enter, flight, 'off', 1, [enter, { type:'reveal' }]), undefined)
+    assert.equal(single(enter, flight, 'fast', 1, [{ ...enter }]), undefined)
     assert(setup.includes('if (movement.compactFlightMs !== undefined) return movement.compactFlightMs'))
     const formatAnimationClock = actualFunction('formatMovementAnimationClockValue')
     assert.equal(formatAnimationClock(null), 'null')

@@ -85,7 +85,8 @@ public sealed class PairedBattleMeasurement
             }
             await node.WaitForExitAsync(limit.Token);
             Assert.True(node.ExitCode == 0, await errors);
-            Assert.Equal(2, results.Count);
+            var play = Environment.GetEnvironmentVariable("L12_PAIRED_PLAY") == "1";
+            Assert.Equal(play ? 3 : 2, results.Count);
             await File.WriteAllTextAsync(Path.Combine(Environment.GetEnvironmentVariable("L12_PAIRED_OUT")!,
                 "paired-battle.json"), JsonSerializer.Serialize(results));
         }

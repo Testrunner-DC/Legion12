@@ -495,6 +495,10 @@ function isControlledPlayer(playerIndex: number) { return playerIndex === contro
 const defenseTargetType = computed(() => props.game.pendingDefense?.stage === 'DefenseChoice'
   ? props.game.pendingDefense.target.type : null)
 const isMyMain = computed(() => props.game.phase === 'Main' && props.game.activePlayer === controlledPlayerIndex.value)
+const ordinaryEntryPlayer = computed(() => !props.readOnly && !props.replayPlaybackSpeed
+  && props.game.phase === 'Main' && !hasBlockingPrompt.value && !props.game.pendingDefense
+  && !props.game.effectStack?.length && !l12State.gmEnabled && !l12State.spectating
+  ? props.game.activePlayer : undefined)
 const mobileTrialAbilityCard = computed(() => {
   const source = mobileTrialAbilitySource.value
   if (!source) return null
@@ -1899,8 +1903,8 @@ function statusTexts(card: Card) {
               :players="game.players" :prompts="game.prompts ?? []" :revision="game.revision"
               :synchronizing="synchronizingAuthoritySnapshot"
               :paused="modalPresentationPaused"
-              :allow-compact-entry="!readOnly && !replayPlaybackSpeed && isMyMain && !hasBlockingPrompt
-                && !game.pendingDefense && !game.effectStack?.length && !l12State.gmEnabled"
+              :allow-compact-entry="ordinaryEntryPlayer !== undefined && isMyMain"
+              :ordinary-entry-player="ordinaryEntryPlayer"
               :viewer-player-index="game.you" :playback-speed="replayPlaybackSpeed"
               :sequence-coordinator="cardPresentationCoordinator"
               @busy-change="replayZonePresentationBusy = $event" />

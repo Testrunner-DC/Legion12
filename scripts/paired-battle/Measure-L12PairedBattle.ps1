@@ -4,7 +4,10 @@ param(
     [Parameter(Mandatory)][string]$CacheRoot,
     [Parameter(Mandatory)][string]$WorkRoot,
     [Parameter(Mandatory)][string]$EvidenceRoot,
-    [switch]$IncludeLongFrames
+    [switch]$IncludeLongFrames,
+    [switch]$IncludePlay,
+    [ValidateSet(1, 4)][int]$CpuRate = 1,
+    [ValidateSet('standard','fast','off')][string]$Motion = 'standard'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -18,6 +21,9 @@ $out = Assert-L12GeneratedPath $EvidenceRoot
 
 $env:L12_LISTEN_HOST = '127.0.0.1'
 $env:L12_PAIRED_SCENARIOS = if ($IncludeLongFrames) { '1' } else { '0' }
+$env:L12_PAIRED_PLAY = if ($IncludePlay) { '1' } else { '0' }
+$env:L12_PAIRED_CPU = [string]$CpuRate
+$env:L12_PAIRED_MOTION = $Motion
 $env:L12_PAIRED_FRONT = Join-Path $repo 'opcgpro-vue'
 $env:L12_WORK_CACHE = $work
 $env:L12_ARTIFACT_ROOT = $out

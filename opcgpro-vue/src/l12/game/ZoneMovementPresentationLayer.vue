@@ -70,6 +70,7 @@ const props = withDefaults(defineProps<{
   synchronizing?: boolean
   paused?: boolean
   allowCompactEntry?: boolean
+  ordinaryEntryPlayer?: number
   playbackSpeed?: number | null
   sequenceCoordinator: PresentationSequenceCoordinator
 }>(), { synchronizing: false, paused: false, playbackSpeed: null })
@@ -689,6 +690,22 @@ function compactEntryFlight(drafts: { event: ActionEvent; draft: Movement }[], f
   const count = drafts.length
   if (speed === 'off') return count === 1 ? 140 : count === 2 ? 100 : 80
   return count === 1 ? 330 : count === 2 ? 155 : 100
+}
+
+// Both seats receive the same public hand-to-field play. A hidden hand
+// origin on the other seat is safe only after entryMovementTransactionKey
+// has verified the public play contract. Never shorten a separate reveal.
+function ordinaryPlayFlight(drafts: { event: ActionEvent; draft: Movement }[], fresh: ActionEvent[],
+  activePlayer: number | undefined, speed: typeof audioPreferences.animation) {
+  if (activePlayer === undefined || (speed !== 'fast' && speed !== 'off')
+    || drafts.length !== 1 || fresh.length !== 1) return
+  const { event, draft } = drafts[0]!
+  if (event !== fresh[0] || event.type !== 'play' || event.playerIndex !== activePlayer
+    || event.playerLogTiming !== 'enter' || event.effectSceneId || !draft.entryTransactionKey
+    || !draft.legionEntry || draft.concealed || draft.covered || !draft.card?.instanceId
+    || draft.from !== 'hand' || draft.to !== 'field' || event.cards?.length !== 1
+    || event.cards[0]?.instanceId !== draft.card.instanceId) return
+  return speed === 'fast' ? 190 : 80
 }
 
 function movementDuration(movement: Movement) {
@@ -1437,8 +1454,10 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
     }
   }
   if (transactionBatch) finalizeMovementTransactionBatch(movementClaims, transactionBatch, authoritativeZones)
-  if (props.allowCompactEntry && !props.playbackSpeed && !props.paused && !props.prompts.length) {
-    const duration = compactEntryFlight(drafts, fresh, props.viewerPlayerIndex, audioPreferences.animation)
+  if (!props.playbackSpeed && !props.paused && !props.prompts.length) {
+    const speed = audioPreferences.animation
+    const duration = ordinaryPlayFlight(drafts, fresh, props.ordinaryEntryPlayer, speed)
+      ?? (props.allowCompactEntry ? compactEntryFlight(drafts, fresh, props.viewerPlayerIndex, speed) : undefined)
     if (duration !== undefined) for (const { draft } of drafts) draft.compactFlightMs = duration
   }
   const reservations = drafts.map(({ event, draft }) => {
