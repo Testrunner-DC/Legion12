@@ -19,7 +19,7 @@ function importTs(relative) {
   new Function('module', 'exports', output)(module, module.exports)
   return module.exports
 }
-const element = (tag, text = '') => ({ tag, text, props: {}, children: [], parent: null })
+const element = (tag, text = '') => Object.assign(new EventTarget(), { tag, text, props: {}, children: [], parent: null })
 const body = element('body')
 const renderer = vue.createRenderer({
   createElement: tag => element(tag), createText: text => element('#text', text),
@@ -54,6 +54,7 @@ const portal = vue.defineComponent({ props: { lane: String }, inheritAttrs: fals
 const deps = {
   vue,
   './mobileBattleDock': { useMobileBattleDock: () => null },
+  './targetPress': importTs('game/targetPress.ts'),
   './battlefieldTargetPresentation': importTs('game/battlefieldTargetPresentation.ts'),
   './canopicRelicPresentation': importTs('game/canopicRelicPresentation.ts'),
   '../cardPresentation': importTs('cardPresentation.ts'),
@@ -106,10 +107,28 @@ for (const actor of [0, 1]) for (const side of ['my', 'opponent']) for (const mo
   equal(events.length, 1, 'actual click binding emits one slot action')
   equal(events[0].slice(0, 2), [1, 1], 'actual click emits the exact selected row/slot')
   equal(events[0][2].instanceId, target.instanceId, 'actual click emits the real target card')
-  slot().props.onKeyup({ key: 'Enter' })
+  const press = (key, repeat = false, target = slot()) => {
+    for (const handler of [slot().props.onKeydown].flat())
+      handler({ key, repeat, target, currentTarget: slot(), preventDefault() {} })
+  }
+  press('Enter')
   equal(events.length, 2, 'keyboard Enter emits one additional action')
-  slot().props.onKeyup({ key: 'Escape' })
-  equal(events.length, 2, 'unrelated key does not emit placement')
+  press('Escape')
+  press('Enter', true)
+  press('Enter', false, element('button'))
+  equal(events.length, 2, 'unrelated, repeated and nested button keys do not emit placement')
+  press(' ')
+  press(' ', true)
+  equal(events.length, 3, 'Space including repeat emits exactly one placement')
+  const gesture = (type, x) => slot().dispatchEvent(Object.assign(new Event(type, { cancelable: true }),
+    { pointerId: 1, isPrimary: true, button: 0, clientX: x, clientY: 0, detail: 1 }))
+  gesture('pointerdown', 0)
+  gesture('pointermove', 24)
+  gesture('pointerup', 0)
+  equal(gesture('click', 0), false, 'returning drag consumes the compatibility click')
+  gesture('pointerdown', 0)
+  gesture('pointerup', 2)
+  equal(gesture('click', 2), true, 'subsequent tap is available')
 
   props.player.field[1][1].hidden = false; await vue.nextTick()
   equal(classes(slot()).includes('available'), false, 'same mounted component removes availability after reveal')

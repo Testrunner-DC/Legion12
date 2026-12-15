@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "20261215-ui-feedback",
+  "date": "2026-12-15",
+  "audience": "players",
+  "title": "对局记录与目标选择",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/game/BattleEventLog.vue",
+        "opcgpro-vue/src/l12/game/logViewModel.ts",
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/PlayerMat.vue",
+        "opcgpro-vue/src/l12/game/PromptCardCandidate.vue",
+        "opcgpro-vue/src/l12/game/PromptOverlay.vue",
+        "opcgpro-vue/src/l12/game/targetPress.ts"
+      ],
+      "text": "对局记录将效果原文收进明细，便于区分卡牌说明和实际结算。手机最小化记录后可以继续从原处阅读。场上目标可用空格或回车选择，收起卡牌详情后会尽量回到原目标。缩小了选中标记，并修复拖动结束时可能误选的问题。"
+    }
+  ]
+}

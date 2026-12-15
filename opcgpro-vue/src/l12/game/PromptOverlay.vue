@@ -122,7 +122,7 @@ const minimized = ref(false)
 // the way, exactly like the minimise control.  The listener lives on the document
 // because the template is also mounted by the visibility contract harness, which
 // builds its own binding context and would not define a new template handler.
-const PROMPT_FOCUSABLE = 'button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])'
+const PROMPT_FOCUSABLE = 'button:not(:disabled),summary,a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])'
 function onPromptKeydown(event: KeyboardEvent) {
   if (!visible.value) return
   const panel = document.querySelector<HTMLElement>('.l12-prompt-overlay .prompt-panel')
@@ -134,7 +134,7 @@ function onPromptKeydown(event: KeyboardEvent) {
     if (targets.length) {
       const first = targets[0], last = targets[targets.length - 1]
       const active = document.activeElement as HTMLElement | null
-      if (!event.shiftKey && active === last) { event.preventDefault(); first.focus() }
+      if (!event.shiftKey && (active === last || !panel.contains(active))) { event.preventDefault(); first.focus() }
       else if (event.shiftKey && (active === first || !panel.contains(active))) { event.preventDefault(); last.focus() }
     }
     return
@@ -153,6 +153,14 @@ async function expandPrompt() {
   await nextTick()
   document.querySelector<HTMLElement>('.l12-prompt-overlay .prompt-minimize')?.focus()
 }
+// Give the dialog a neutral starting point. Focusing an option here would preview it.
+watch([() => prompt.value?.promptId, visible, minimized], async () => {
+  if (!visible.value || minimized.value || !prompt.value || typeof document === 'undefined') return
+  await nextTick()
+  const panel = document.querySelector<HTMLElement>('.l12-prompt-overlay .prompt-choice-panel')
+  if (panel && !panel.contains(document.activeElement) && !document.querySelector('.mobile-card-inspector :focus'))
+    panel.focus({ preventScroll: true })
+}, { immediate: true })
 watch(visible, async (open, wasOpen) => {
   if (open && !wasOpen)
     focusBeforePrompt = (typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null)
@@ -1339,7 +1347,7 @@ function kindLabel() {
         <button v-if="!diceSettled && !openingIntroSkipped" type="button" class="initiative-skip" @click="skipOpeningIntro">跳过演出</button>
       </section>
 
-      <section v-else-if="prompt" ref="choicePanel" class="prompt-panel prompt-choice-panel" :class="{ 'prompt-information-panel': true, 'compact-pass': compactPass, 'task-first': foldSituation, 'details-open': showSituation, 'has-card-choices': hasCardChoices, 'single-card-row': isSingleCardRow, 'effect-decision': isEffectDecision }" role="dialog" :aria-label="promptTitle">
+      <section v-else-if="prompt" ref="choicePanel" tabindex="-1" class="prompt-panel prompt-choice-panel" :class="{ 'prompt-information-panel': true, 'compact-pass': compactPass, 'task-first': foldSituation, 'details-open': showSituation, 'has-card-choices': hasCardChoices, 'single-card-row': isSingleCardRow, 'effect-decision': isEffectDecision }" role="dialog" :aria-label="promptTitle">
         <!-- User decision 2026-12-03: the dialog's title row cost a full line of board
              space, so the prompt states itself in the body and the minimize control
              moved next to the confirm buttons. -->

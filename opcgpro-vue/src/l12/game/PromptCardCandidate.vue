@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { vTargetPress } from './targetPress'
 import CardImage from '../CardImage.vue'
 import type { CardImageIntent } from '../cardAssets'
 
@@ -67,6 +68,7 @@ const accessibleLabel = computed(() => [
     class="prompt-card-candidate"
     data-ui-contract="equal-card-option"
     :class="[`size-${size}`, { horizontal, selected, unavailable, 'has-battlefield-position': Boolean(positionLabel) }]"
+    v-target-press
     role="button"
     tabindex="0"
     :aria-disabled="unavailable"
@@ -76,8 +78,8 @@ const accessibleLabel = computed(() => [
     @mouseenter="emit('focus')"
     @focus="emit('focus')"
     @click="select"
-    @keydown.enter.prevent="select"
-    @keydown.space.prevent="select"
+    @keydown.enter.self.prevent="!$event.repeat && select()"
+    @keydown.space.self.prevent="!$event.repeat && select()"
   >
     <CardImage
       v-if="cardId || legacyUrl"

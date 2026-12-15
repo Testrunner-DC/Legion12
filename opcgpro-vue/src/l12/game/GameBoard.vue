@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { focusDialog, handleDialogKeydown } from '../site/bugFeedbackEntry'
 import { observeBoardBusy } from '../perf/clientPerf'
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
 import MobileBattleDock from './MobileBattleDock.vue'
@@ -22,7 +23,7 @@ import { promptSelectedLabel } from './board/promptSelectedLabel'
 import { isDisasterRevealEvent as isDisasterReveal } from './board/disasterEvents'
 import { gameAction, gmAction, l12State, sandboxAction } from '../net'
 import GameActions from './GameActions.vue'
-import BattleEventLog from './BattleEventLog.vue'
+import BattleEventLog, { type LogReadingPosition } from './BattleEventLog.vue'
 import BattleStackBar from './BattleStackBar.vue'
 import BattleUtilityDock from './BattleUtilityDock.vue'
 import BattleSpectatorSummary from './BattleSpectatorSummary.vue'
@@ -132,6 +133,16 @@ function hasMasterMarkers(player: typeof props.game.players[number]) {
 }
 const mobileRecordOpen = ref(false)
 const mobileRecordMinimized = ref(false)
+const mobileLog = ref<InstanceType<typeof BattleEventLog> | null>(null)
+const savedReading = ref<LogReadingPosition>()
+watch(mobileRecordOpen, async open => {
+  if (!open) savedReading.value = mobileRecordMinimized.value ? mobileLog.value?.readingPosition() : undefined
+  await nextTick()
+  if (typeof document === 'undefined' || open !== mobileRecordOpen.value || !mobileLandscapeViewport.value) return
+  if (open) focusDialog(document.querySelector('.mobile-record-overlay:not(.mobile-morale-overlay)'))
+  else if (!document.querySelector('.l12-prompt-overlay .prompt-choice-panel'))
+    document.querySelector<HTMLElement>(mobileRecordMinimized.value ? '.mobile-record-restore' : '.mobile-record-trigger')?.focus()
+})
 const passiveWaitTarget = ref<HTMLElement | null>(null)
 const mobileMoralePickerOpen = ref(false)
 const mobileMoralePickerMinimized = ref(false)
@@ -1399,6 +1410,39 @@ const supportReady = computed(() => {
   return combat.value.targetValue >= combat.value.attackValue
 })
 
+const logPerspective = computed(() => JSON.stringify([props.game.matchId, props.game.you, controlledPlayerIndex.value,
+  neutralLogView.value, props.readOnly, props.spectatorLiveView, props.refereeLiveView, props.revealBothHands]))
+watch(logPerspective, () => {
+  savedReading.value = undefined
+  inspectedTarget = null
+  mobileRecordMinimized.value = false
+  mobileRecordOpen.value = false
+})
+
+// An inspector can sit above a decision. Restore the same live option, never a
+// replacement with a similar name, or a control obscured by a newer prompt.
+let inspectedTarget: HTMLElement | null = null
+function rememberTarget(event: FocusEvent) {
+  if (!mobileLandscapeViewport.value || !(event.target instanceof HTMLElement)) return
+  if (event.target.closest('.mobile-card-inspector,.mobile-card-inspector-handle')) return
+  inspectedTarget = event.target.closest<HTMLElement>('.formation-slot,.prompt-card-candidate')
+}
+onMounted(() => { if (typeof document !== 'undefined') document.addEventListener('focusin', rememberTarget) })
+onBeforeUnmount(() => { if (typeof document !== 'undefined') document.removeEventListener('focusin', rememberTarget) })
+watch(mobileInspectorOpen, async open => {
+  await nextTick()
+  if (open !== mobileInspectorOpen.value) return
+  if (open) {
+    document.querySelector<HTMLElement>('.mobile-card-inspector header button')?.focus({ preventScroll: true })
+    return
+  }
+  const panel = document.querySelector<HTMLElement>('.l12-prompt-overlay .prompt-choice-panel')
+  const target = inspectedTarget
+  if (target?.isConnected && target.getClientRects().length && (!panel || panel.contains(target)))
+    target.focus({ preventScroll: true })
+  else panel?.focus({ preventScroll: true })
+})
+
 // The compact drawers float over the board instead of being modals, so Escape and
 // a click outside must close them: a phone player has no other way back.
 let compactDrawerOpener: HTMLElement | null = null
@@ -1414,6 +1458,7 @@ function closeCompactDrawers() {
   if (mobileRecordOpen.value) { mobileRecordOpen.value = false; mobileRecordMinimized.value = true }
   if (mobileMoralePickerOpen.value) { mobileMoralePickerOpen.value = false; mobileMoralePickerMinimized.value = true }
   if (typeof document === 'undefined' || !opener) return
+  if (mobileRecordMinimized.value) return
   requestAnimationFrame(() => { if (opener.isConnected && opener.getClientRects().length) opener.focus() })
 }
 function onCompactDrawerKeydown(event: KeyboardEvent) {
@@ -2100,7 +2145,7 @@ function statusTexts(card: Card) {
           </section></BattleDockPortal>
           <BattleStackBar v-if="!mobileLandscapeViewport" :stack="game.effectStack ?? []" :names="logPlayerNames" :you="game.you" />
           <section ref="recordPanel" class="grand-panel log-panel record-log"><h3>对局记录</h3>
-            <BattleEventLog :first-player="logFirstPlayer" :pending-combat-id="pendingCombatId" :events="game.recentEvents ?? []" :you="game.you" :names="logPlayerNames" :neutral-view="neutralLogView" @focus="focusCard = $event" />
+            <BattleEventLog :first-player="logFirstPlayer" :pending-combat-id="pendingCombatId" :key="logPerspective" :events="game.recentEvents ?? []" :you="game.you" :names="logPlayerNames" :neutral-view="neutralLogView" @focus="focusCard = $event" />
           </section>
           <BattleDockPortal lane="primary"><OperationDeadlineNotice v-if="!combat && !readOnly" :ranked-clock="l12State.rankedClock" :player-index="viewMe.playerIndex" :phase="game.phase" /><section v-if="!combat && !readOnly" class="grand-panel action-panel" aria-label="操作" :class="{ 'mobile-context-actions': mobileLandscapeViewport }"><GameActions :game="game" :me="me" :mode="mode" :selected-id="selectedId"
             :mulligan-count="mulliganIds.length" :defense-ids="defenseIds" :defense-target-type="defenseTargetType"
@@ -2108,15 +2153,15 @@ function statusTexts(card: Card) {
         </aside>
       </div>
       <Teleport :to="landscapeTeleportTarget()">
-        <section v-if="mobileLandscapeViewport && mobileRecordOpen" class="mobile-record-overlay mobile-safe-overlay" role="dialog" aria-modal="true" aria-label="对局记录">
+        <section v-if="mobileLandscapeViewport && mobileRecordOpen" class="mobile-record-overlay mobile-safe-overlay" @keydown.tab.stop="handleDialogKeydown($event, $event.currentTarget as HTMLElement, closeCompactDrawers)" role="dialog" aria-modal="true" aria-label="对局记录">
           <header><h2>对局记录</h2><div class="mobile-record-actions"><button type="button" @click="mobileRecordOpen = false; mobileRecordMinimized = true">最小化</button><button type="button" @click="mobileRecordOpen = false; mobileRecordMinimized = false">关闭</button></div></header>
-          <BattleEventLog :first-player="logFirstPlayer" :pending-combat-id="pendingCombatId" :events="game.recentEvents ?? []" :you="game.you" :names="logPlayerNames" :neutral-view="neutralLogView" @focus="focusCard = $event" />
+          <BattleEventLog :first-player="logFirstPlayer" :pending-combat-id="pendingCombatId" ref="mobileLog" :key="logPerspective" :resume="savedReading" :events="game.recentEvents ?? []" :you="game.you" :names="logPlayerNames" :neutral-view="neutralLogView" @focus="focusCard = $event" />
         </section>
       </Teleport>
       <BattleDockPortal lane="context"><button v-if="mobileLandscapeViewport && mobileRecordMinimized" class="mobile-record-restore" type="button" @click="mobileRecordOpen = true; mobileRecordMinimized = false">恢复对局记录</button></BattleDockPortal>
       <Teleport :to="landscapeTeleportTarget()">
         <Transition name="mobile-card-inspector">
-          <aside v-if="mobileLandscapeViewport && mobileInspectorOpen" class="mobile-card-inspector mobile-safe-overlay" role="dialog" aria-modal="false" aria-label="卡牌详情">
+          <aside v-if="mobileLandscapeViewport && mobileInspectorOpen" class="mobile-card-inspector mobile-safe-overlay" @keydown.esc.stop.prevent="mobileInspectorOpen = false" role="dialog" aria-modal="false" aria-label="卡牌详情">
             <header><div><small>卡牌详情</small><h2>{{ focusCard?.name || '选择一张卡牌' }}</h2></div><button type="button" @click="mobileInspectorOpen = false">收起</button></header>
             <div v-if="focusCard && focusDetailCard" class="archive-detail mobile-card-detail-body">
               <CardDetailContent :card="focusDetailCard" :show-catalog-only="false" />

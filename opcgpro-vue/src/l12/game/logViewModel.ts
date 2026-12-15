@@ -116,6 +116,8 @@ function containsOnlyZeroChange(event: ActionEvent) {
   return changes.length > 0 && changes.every(item => Number(item[1]) === 0)
 }
 function safeEffectText(event: ActionEvent) {
+  // The recipient may see a redacted source. Never reintroduce it through prose.
+  if (event.cards?.[0]?.hidden || event.cards?.some(card => card.hidden && card.name && event.effectText?.includes(card.name))) return
   const value = playerEffectText(event)
   return value && !forbiddenPattern.test(value) ? value : undefined
 }
@@ -986,6 +988,12 @@ function projectLine(event: ActionEvent, you: number, costs: LogBadge[] = [], co
       if (cards.length > 1) parts.push({ text: '：' }, ...cardParts(cards.slice(1)))
       parts.push(...costDetails)
       const badges = [...costs]
+      // Rule clauses and unsuccessful attempts are not numeric receipts.
+      const status = event.effectResultStatus
+      if (status && status !== 'resolved' && resultLabels[status]) parts.push({ text: ' · ' + resultLabels[status] })
+      if ((status && status !== 'resolved') || event.text.trim() === event.effectText?.trim()
+        || /(?:可以|未能|未命中|未生效|尝试|若成功|取消了)[^。；]*(?:抽取|位移|获得|增加|追加|转为|横置)/.test(event.text))
+        return line(event.sequence, 'effect', actor, parts, badges, effectText)
       const movement = event.text.match(/位移\s*(\d+)\s*格/)?.[1]
       const draw = event.text.match(/抽取\s*(\d+)\s*张/)?.[1]
       if (movement) badges.unshift({ value: `${movement}格`, tone: 'info' })

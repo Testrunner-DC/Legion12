@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## CLIENT-20261215-BATTLE-READ-INPUT｜移动记录恢复与目标输入
+
+- 状态：local_verified_not_deployed
+- 现象：移动记录最小化再展开跳到最新，规则原文混在实际结果旁。空格不能选场上目标，候选长按可能重复切换，短屏的选中标签遮挡数字。
+- 根因：关闭和最小化共用卸载逻辑，跟随状态存在子组件。部分规则文本与实际效果回执使用同一展示区域。场上格位与弹窗分别监听松开和按下，缺少重复与拖动保护。
+- 同型扫描：牌局记录的打出、登场、费用、取消、分段和失效事件。场上双方格位、明暗卡、可选与不可用候选、响应及详情。无卡池效果或结算协议变更。
+- 改动：UI-FEEDBACK-1215。原文单独展开。局内阅读位置与视角绑定，无持久化。共用按压移动判断，避免嵌套按钮和重复按键再提交。
+- 回归：test-battle-log-view-model.mjs、test-counter-tactic-replacement-sfc.mjs、check-ui-contracts.mjs 和 D:/GPT/Legion12/artifacts/ui-feedback-1215/check.mjs。
+- 验证：日志投影、19 项跟随测试、8 组场上组件共 136 项断言，三视口浏览器验证和双构建通过。真实设备、快速三张逐张识读仍待验。
+- 回滚：仅撤本批展示层和对应检查，不改动原有速度、费用与网络逻辑。
+
 ## CLIENT-20261215-BATTLE-PROMPT-LAYERS｜短屏弹窗遮挡提交反馈和候选项
 
 - 状态：local_verified_not_deployed

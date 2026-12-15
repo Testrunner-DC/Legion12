@@ -7,6 +7,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { captureDialogOpener, focusDialog, handleDialogKeydown, restoreDialogOpener } from '../site/bugFeedbackEntry'
 import CardTile from '../CardTile.vue'
 import type { Card, PlayerView } from '../types'
+import { vTargetPress } from './targetPress'
 import { battlefieldSlotLabel } from './battlefieldTargetPresentation'
 import { canopicRelicPresentation } from './canopicRelicPresentation'
 import { canReplaceOwnCoveredCounter, isCounterTacticCard } from '../cardPresentation'
@@ -324,6 +325,9 @@ function selectZoneCard(card: Card) {
     abilityCardMinimized.value = false
   }
 }
+function previewSlot(card: Card | null) {
+  if (card && !card.hidden) emit('focus', card)
+}
 function handleSlot(row: number, slot: number, card: Card | null) {
   if (props.promptSlotIds?.includes(`${row}:${slot}`)) {
     emit('slot', row, slot, card)
@@ -513,7 +517,10 @@ onBeforeUnmount(() => {
     <div class="battle-zone">
       <div class="formation" data-l12-zone="field">
         <template v-for="row in (side === 'opponent' ? [1, 0] : [0, 1])" :key="row">
-          <div v-for="slot in [0,1,2]" :key="slot" class="formation-slot" role="button" tabindex="0"
+          <div v-for="slot in [0,1,2]" :key="slot" class="formation-slot" role="button" tabindex="0" v-target-press
+            :aria-pressed="selectionMode && targetableIds?.includes(player.field[row][slot]?.instanceId ?? '')
+              ? selectedTargetIds?.includes(player.field[row][slot]?.instanceId ?? '') ?? false : undefined"
+            @focus="previewSlot(player.field[row][slot])"
             data-ui-contract="actual-combat-target-only"
             data-tutorial-anchor="field-slot" :data-tutorial-player-index="player.playerIndex"
             :data-tutorial-row="row" :data-tutorial-slot="slot"
@@ -534,7 +541,8 @@ onBeforeUnmount(() => {
               'resource-ready': controllable && Boolean(player.field[row][slot]?.spendableResourceType),
               [counterState(player.field[row][slot])]: Boolean(counterState(player.field[row][slot]))
             }"
-            @click="handleSlot(row, slot, player.field[row][slot])" @keyup.enter="handleSlot(row, slot, player.field[row][slot])">
+            @click="handleSlot(row, slot, player.field[row][slot])" @keydown.enter.self.prevent="!$event.repeat && handleSlot(row, slot, player.field[row][slot])"
+            @keydown.space.self.prevent="!$event.repeat && handleSlot(row, slot, player.field[row][slot])">
             <template v-if="player.field[row][slot]">
               <BattleDockPortal lane="context">
               <div v-if="selectedId === player.field[row][slot]!.instanceId && actionsEnabled && !attackMode && !moveMode && !freeMoveMode && !cavalryMoveMode && (canUseAbilities(player.field[row][slot]!) || canTrial(player.field[row][slot]!))"
@@ -557,7 +565,7 @@ onBeforeUnmount(() => {
                   @click.stop="emit('ability', player.field[row][slot]!, 'trialAdvance')">试炼</button>
               </div>
               </BattleDockPortal>
-              <CardTile :card="hiddenRevealCard?.instanceId === player.field[row][slot]!.instanceId ? hiddenRevealCard : player.field[row][slot]!"
+              <CardTile tabindex="-1" @keydown.enter="$event.repeat && $event.preventDefault()" :card="hiddenRevealCard?.instanceId === player.field[row][slot]!.instanceId ? hiddenRevealCard : player.field[row][slot]!"
                 :class="{ 'battlefield-legion-card': isBattlefieldLegionCard(player.field[row][slot]!) }"
                 :selected="isSelected(player.field[row][slot]!.instanceId)"
                 @focus-card="emit('focus', $event)"
@@ -709,7 +717,7 @@ onBeforeUnmount(() => {
 :global(html[data-l12-animation="off"] .formation-slot.combat-target .card-tile),:global(html[data-l12-animation="off"] .mini-master.combat-target){animation:none}
 .formation-slot.payment-resource{z-index:9;border-color:#52d58a!important;box-shadow:0 0 0 2px #52d58a,0 0 18px rgba(82,213,138,.55)!important;cursor:pointer}.formation-slot.payment-selected{border-color:#f1c75b!important;box-shadow:0 0 0 3px #f1c75b,0 0 22px rgba(241,199,91,.7)!important}
 .formation-slot.resource-ready:not(.payment-resource):not(.combat-attacker):not(.combat-target){border-color:#8cdbad;box-shadow:0 0 0 1px rgba(140,219,173,.72),0 0 10px rgba(82,213,138,.28)}
-.formation-slot.prompt-selected{z-index:10;border-color:#f1c75b!important;box-shadow:0 0 0 3px #f1c75b,0 0 22px rgba(241,199,91,.68)!important}.formation-slot.prompt-selected::after{content:'已选择';position:absolute;z-index:12;right:4px;top:4px;padding:3px 6px;background:#f1c75b;color:#15120a;font-size:var(--l12-board-copy,13px);font-weight:900}
+.formation-slot.prompt-selected{z-index:10;border-color:#f1c75b!important;box-shadow:0 0 0 3px #f1c75b,0 0 22px rgba(241,199,91,.68)!important}.formation-slot.prompt-selected::after{content:'✓';position:absolute;z-index:12;right:0;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:1.24em;height:1.24em;pointer-events:none;background:#f1c75b;color:#15120a;font-size:var(--l12-board-copy,13px);font-weight:900;line-height:1}
 .l12-player-mat.action-guidance .formation-slot:not(.targetable):not(.available):not(.payment-resource):not(.payment-selected):not(.prompt-selected):not(.response-target):not(.declared-target){border-color:rgba(116,128,124,.34);background-color:rgba(7,10,11,.54);box-shadow:none}.l12-player-mat.action-guidance .formation-slot:is(.targetable,.available,.payment-resource,.payment-selected,.prompt-selected,.response-target,.declared-target){background-color:rgba(18,31,28,.76)}
 .morale-orb{position:relative;box-sizing:border-box;width:22px;height:22px;min-width:22px;padding:0;border:1px solid #7d8581;border-radius:50%;display:grid;place-items:center;overflow:visible;background:#151a1a;transition:filter .16s,box-shadow .16s,border-color .16s}.morale-orb img{width:14px;height:14px;object-fit:contain}.morale-orb img.god-power-logo{filter:sepia(1) saturate(3.2) hue-rotate(352deg) brightness(1.18)}.morale-orb.active-morale{background:var(--faction-morale-active,#b4b2af);border-color:var(--faction-morale-border,#eee);box-shadow:inset 0 0 0 1px rgba(255,255,255,.36),0 0 6px color-mix(in srgb,var(--faction-morale-active,#b4b2af) 76%,transparent);filter:saturate(1.15) brightness(1.1)}.active-turn .morale-orb.active-morale{box-shadow:inset 0 0 0 1px rgba(255,255,255,.52),0 0 11px color-mix(in srgb,var(--faction-morale-active,#b4b2af) 92%,transparent);filter:saturate(1.25) brightness(1.2)}.morale-orb.rested-morale{background:var(--faction-morale-rested,#555);border-color:#4d5350;box-shadow:inset 0 0 0 3px rgba(0,0,0,.38);filter:saturate(.35) brightness(.52)}.morale-orb.active-god-power{background:#0091be;border-color:#f4dda1;box-shadow:inset 0 0 0 1px rgba(255,255,255,.35),0 0 9px rgba(0,145,190,.72);filter:saturate(1.18) brightness(1.12)}.active-turn .morale-orb.active-god-power{box-shadow:inset 0 0 0 1px rgba(255,255,255,.55),0 0 13px rgba(0,174,222,.9);filter:saturate(1.25) brightness(1.2)}.morale-orb.rested-god-power{background:#264c57;border-color:#7e7459;box-shadow:inset 0 0 0 3px rgba(0,0,0,.35);filter:saturate(.48) brightness(.56)}.morale-orb.unused{opacity:.25}.morale-orb.payable{cursor:pointer;border-color:#72e29f;box-shadow:0 0 9px rgba(82,213,138,.75)}.morale-orb.selected{border:3px solid #fff0a0;box-shadow:0 0 12px #f1c75b}.morale-orb:disabled:not(.payable){cursor:default}
 .morale-lock-icon{position:absolute;z-index:3;right:-10px;top:-3px;box-sizing:border-box;width:12px;height:10px;border:1px solid rgba(218,221,214,.76);border-radius:2px;background:rgba(7,9,10,.82);box-shadow:0 1px 3px rgba(0,0,0,.72);opacity:.78;pointer-events:none;transition:opacity .16s,transform .16s}.morale-lock-icon::before{content:'';position:absolute;left:2px;top:-6px;box-sizing:border-box;width:6px;height:7px;border:2px solid rgba(7,9,10,.92);border-bottom:0;border-radius:5px 5px 0 0}.morale-lock-icon::after{content:'';position:absolute;left:4px;top:3px;width:2px;height:4px;border-radius:1px;background:rgba(225,227,219,.82)}.morale-orb.selected .morale-lock-icon,.morale-orb.payable .morale-lock-icon{opacity:.32;transform:translate(2px,-2px) scale(.84)}

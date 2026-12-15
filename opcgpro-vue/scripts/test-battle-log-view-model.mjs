@@ -17,9 +17,26 @@ const card = (name, instanceId = name, hidden = false) => ({
   baseTroops: 4000, troops: 4000, disasterLevel: 0, hidden,
 })
 const a = card('甲军团', 'a')
+
 const b = card('乙军团', 'b')
 const source = card('来源卡', 'source')
 const event = (sequence, type, text, cards = [a], playerIndex = 0, extra = {}) => ({ sequence, type, text, cards, playerIndex, ...extra })
+
+{
+  const rule = '登场时，可以抽取2张牌并获得1枚符文。'
+  for (const [you, neutral] of [[0, false], [1, false], [0, true]]) {
+    for (const status of [undefined, 'declared', 'failed', 'declined', 'negated', 'skipped']) {
+      const [row] = projectLog([event(1, 'effect', status ? '尝试抽取2张牌' : rule, [a], 0,
+        { effectText: rule, effectResultStatus: status })], you, ['甲', '乙'], neutral)
+      assert.equal(row.effectText, rule)
+      assert.equal(row.badges.length, 0, '规则文字或未结算动作不可作为抽牌或符文实收')
+      assert.ok(!row.parts.some(p => p.text.includes(rule)))
+    }
+    const hidden = card('隐藏牌名', 'hidden', true)
+    const rows = projectLog([event(2, 'play', '打出', [hidden], 1, { effectText: '隐藏牌名的能力' })], you, ['甲','乙'], neutral)
+    assert(!JSON.stringify(rows).includes(hidden.name))
+  }
+}
 
 {
   const promoted = card('阿喀琉斯·晋升')

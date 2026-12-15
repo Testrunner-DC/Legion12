@@ -695,6 +695,8 @@ const contracts = [
     && playerMat.includes('.formation-slot:not(.counter-ready) :deep(.battlefield-legion-card)')
     && playerMat.includes('.formation-slot.source:not(.combat-target):not(.payment-resource):not(.payment-selected):not(.prompt-selected)')
     && playerMat.includes('.formation-slot:focus-visible')
+    && [playerMat, promptCardCandidate].every(source => source.includes('v-target-press')
+      && source.includes('@keydown.space.self.prevent="!$event.repeat') && source.includes('@keydown.enter.self.prevent="!$event.repeat'))
     && playerMat.includes('data-ui-contract="actual-combat-target-only"'), '手牌与场上军团只移除卡片常驻装饰框，透明边线保持命中尺寸；六格边界及可用、选择、目标、支付、反击状态和键盘焦点标记必须保留'],
   [l12Types.includes("'lock' | 'power-up' | 'power-down' | 'disabled' | 'shield' | 'discard-end' | 'extra-attack'") && l12Types.includes('statusIcons?: string[]') && l12Types.includes('statusEffects?: CardStatusEffect[]'), '卡牌投影视图必须提供结构化 statusEffects/statusIcons 状态契约并兼容旧快照缺省'],
   [l12Types.includes("| 'conditional-attack'") && cardTile.includes("'conditional-attack': '☾'")
@@ -1239,6 +1241,9 @@ const contracts = [
     && boardComponent.includes('props.replayPlaybackSpeed == null ? props.game.firstPlayer : props.replayFirstPlayer')
     && battleLog.includes('class="combat-summary"') && battleLog.includes('class="combat-toggle"')
     && battleLog.includes('event-badge') && battleLog.includes('data-event-sequence')
+    && battleLog.includes('readingPosition') && battleLog.includes('效果原文')
+    && boardComponent.includes('mobileLog.value?.readingPosition()') && boardComponent.includes('watch(logPerspective')
+    && !battleLog.includes('class="event-effect">{{ row.effectText }}')
     && battleLogViewModel.includes('PLAYER_LOG_VISIBLE_TYPES') && battleLogViewModel.includes('PLAYER_LOG_HIDDEN_TYPES')
     && battleLogViewModel.includes('PLAYER_LOG_REDLINE_TERMS') && battleLogViewModel.includes('playerLogContainsForbiddenTerms')
     && battleLogViewModel.includes("case 'reveal':") && battleLogViewModel.includes("'hand-add'")
