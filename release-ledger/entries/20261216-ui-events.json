@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-ui-events",
+  "date": "2026-12-16",
+  "audience": "players",
+  "title": "教学与赛事浏览",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/site/OfficialHomePage.vue",
+        "opcgpro-vue/src/l12/site/TutorialPage.vue",
+        "opcgpro-vue/src/l12/site/BattleHubPage.vue",
+        "opcgpro-vue/src/l12/site/TournamentHubPage.vue",
+        "opcgpro-vue/src/l12/site/TournamentSummaryList.vue",
+        "opcgpro-vue/src/l12/site/TournamentPublicDetail.vue",
+        "opcgpro-vue/src/l12/site/TournamentAccountDetail.vue",
+        "opcgpro-vue/src/l12/site/tournamentRead.css"
+      ],
+      "text": "教学页突出当前章节和下一步。赛事中心可一次清空搜索与筛选，历史赛事不再沿用未来时间条件。赛事详情将选牌签到移至概览前部，显示报名和补签时限。宽屏首页公告恢复半透明样式。"
+    }
+  ]
+}

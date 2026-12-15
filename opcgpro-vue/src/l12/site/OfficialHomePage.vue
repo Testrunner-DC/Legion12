@@ -497,25 +497,27 @@ onBeforeUnmount(() => {
   .official-home .carousel-controls button:hover { color: var(--site-brass); background: #57768644 }
 }
 .official-home :is(a,button):focus-visible { outline: 2px solid #ffe5a7; outline-offset: -3px }
-.official-home .hero-notices { bottom: 22px; width: min(222px,30vw); gap: 4px }
-.official-home .hero-notices a {
-  min-height: 46px;
-  padding: 8px 14px;
-  color: #e8ecec;
-  background: #0b1a22ed;
-  border: 0;
-  border-block: 1px solid #b2c6cc55;
-  box-shadow: 0 3px 12px #0003;
-  font-size: 14px;
+@media (max-width: 700px) {
+  .official-home .hero-notices { bottom: 22px; width: min(222px,30vw); gap: 4px }
+  .official-home .hero-notices a {
+    min-height: 46px;
+    padding: 8px 14px;
+    color: #e8ecec;
+    background: #0b1a22ed;
+    border: 0;
+    border-block: 1px solid #b2c6cc55;
+    box-shadow: 0 3px 12px #0003;
+    font-size: 14px;
+  }
+  .official-home .hero-notices a[data-tone="light"] {
+    background: linear-gradient(175deg,#f5e3ad,#e2c07a 72%,#cfaa5e);
+    box-shadow: inset 0 1px #fff4be, inset 0 -2px #ae8344, 0 3px 10px #0004;
+    color: #251e14;
+    text-shadow: none;
+  }
+  .official-home .hero-notices a[data-tone="accent"] { background: #782732ef }
+  .official-home .hero-notices a::after { content: '›'; margin-left: 12px; font-size: 18px; line-height: 1 }
 }
-.official-home .hero-notices a[data-tone="light"] {
-  background: linear-gradient(175deg,#f5e3ad,#e2c07a 72%,#cfaa5e);
-  box-shadow: inset 0 1px #fff4be, inset 0 -2px #ae8344, 0 3px 10px #0004;
-  color: #251e14;
-  text-shadow: none;
-}
-.official-home .hero-notices a[data-tone="accent"] { background: #782732ef }
-.official-home .hero-notices a::after { content: '›'; margin-left: 12px; font-size: 18px; line-height: 1 }
 .official-home :is(.section-heading,.products-heading) { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px }
 .official-home :is(.section-heading,.products-heading) small { color: var(--site-aqua) }
 .official-home :is(.section-heading,.products-heading) a { display: inline-flex; align-items: center; min-height: 44px; gap: 8px; color: var(--site-brass); border-bottom: 0 }
@@ -531,7 +533,6 @@ onBeforeUnmount(() => {
   .official-home .hero-copy h1 { margin: 2px 0 0; font-size: 26px; line-height: 1.08 }
   .official-home .hero-copy small { font-size: 12px }
   .official-home .hero-copy p,.official-home .hero-copy strong { margin-top: 4px; line-height: 1.25; font-size: 14px }
-  .official-home .hero-notices { bottom: 11px }
 }
 @media (max-width: 700px) {
   .official-home .hero-stage { aspect-ratio: 2460/1440 }

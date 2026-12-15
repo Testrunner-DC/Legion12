@@ -78,7 +78,7 @@ function pageHarness(name) {
   const env = {
     createVisibleResourceRead: helper.createVisibleResourceRead,
     document: doc, platformState: account, route: Vue.reactive({ fullPath: '/t/synthetic', params: { code: 'synthetic' }, query: {} }),
-    loading: ref(false), busy: ref(false), notice: ref(''), readModelCurrent: ref(true), readModelOwner: ref(0),
+    loading: ref(false), loadFailed: ref(false), busy: ref(false), notice: ref(''), readModelCurrent: ref(true), readModelOwner: ref(0),
     planHistory: ref(undefined), tournament: model, tournaments: rows, result, career: ref({ private: true }), identity: ref('synthetic-token'),
     section: ref('mine'), format: ref(''), timeRange: ref(''), page: ref(1), careerPage: ref(1), search: ref(''),
     emptyResult: () => ({ items: [] }), accountId: ref('actor'), activeRegistration: Vue.computed(() => !!model.value?.participants?.some(person => person.accountId === 'actor')),
@@ -187,6 +187,12 @@ for (const name of pages) {
   h.identity.value = 'another verified identity'; await settle()
   assert.equal(careerReads(), 4)
   assert(h.career.value, 'identity-triggered career work is not left permanently empty')
+  h.page.value = 3; await settle()
+  h.format.value = 'single'; await settle()
+  assert.equal(h.page.value, 1, 'format changes cannot strand users on a later page')
+  h.timeRange.value = '7'; await settle()
+  h.section.value = 'history'; await settle()
+  assert.equal(h.timeRange.value, '', 'history does not request future dates')
   h.close()
 }
 
