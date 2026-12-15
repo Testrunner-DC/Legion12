@@ -157,12 +157,12 @@ function removeCompletion(accountId: string, completion: PendingCompletion) {
   } catch { /* A future storage event/login retry can clean up inaccessible storage. */ }
 }
 
-function scheduleCompletionRetry(accountId: string) {
+function scheduleCompletionRetry(accountId: string, delay = COMPLETION_RETRY_MS) {
   if (completionRetryTimers.has(accountId)) return
   const timer = window.setTimeout(() => {
     completionRetryTimers.delete(accountId)
     void flushRankedBroadcastCompletions(accountId)
-  }, COMPLETION_RETRY_MS)
+  }, delay + Math.floor(Math.random() * 5_000))
   completionRetryTimers.set(accountId, timer)
 }
 
@@ -171,27 +171,31 @@ export function flushRankedBroadcastCompletions(accountId = rankedBroadcastPlayb
     return Promise.resolve()
   const running = completionFlushes.get(accountId)
   if (running) return running
+  if (completionRetryTimers.has(accountId)) return Promise.resolve()
   const task = (async () => {
-    for (const completion of readPendingCompletions(accountId)) {
-      if (!authState.verified || platformState.account?.id !== accountId) break
-      try {
-        await rankedApi.completeBroadcast(completion.broadcastId, completion.claimToken)
-        removeCompletion(accountId, completion)
-      } catch (error) {
-        // Deleted broadcasts and invalid legacy tokens are already consumed for display;
-        // discard those terminal acknowledgements rather than retrying forever.
-        if (error instanceof PlatformRequestError && error.status === 409) {
-          removeCompletion(accountId, completion)
-          continue
-        }
+    // A recovered tab can have many receipts. Drain one at a time so a reconnect
+    // cannot replace a missed broadcast burst with an acknowledgement burst.
+    const pending = readPendingCompletions(accountId)
+    const completion = pending[0]
+    if (!completion || !authState.verified || platformState.account?.id !== accountId) return
+    try {
+      const reply = await rankedApi.completeBroadcast(completion.broadcastId, completion.claimToken)
+      if (reply?.completed !== true) {
         scheduleCompletionRetry(accountId)
-        break
+        return
+      }
+    } catch (error) {
+      // A busy response is retryable. Only a terminal rejection consumes an invalid receipt.
+      if (!(error instanceof PlatformRequestError && error.status === 409)) {
+        scheduleCompletionRetry(accountId)
+        return
       }
     }
+    removeCompletion(accountId, completion)
+    if (pending.length > 1) scheduleCompletionRetry(accountId, 3_000)
   })().finally(() => {
     completionFlushes.delete(accountId)
-    if (changedDuringFlush.delete(accountId) && !completionRetryTimers.has(accountId))
-      void flushRankedBroadcastCompletions(accountId)
+    if (changedDuringFlush.delete(accountId)) scheduleCompletionRetry(accountId, 3_000)
   })
   completionFlushes.set(accountId, task)
   return task

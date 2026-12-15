@@ -12,6 +12,12 @@ import {
   rankedBroadcastPlayback,
 } from './rankedBroadcastPlayback'
 
+const props = defineProps<{ deferPolling?: boolean }>()
+// Only upcoming polls are staggered. A claimed item retains its configured duration.
+const spread = (minimum: number, range: number) => minimum + Math.floor(Math.random() * range)
+const nextItemDelay = () => spread(rankedBroadcastIntervalMs(), 4_000)
+const idlePollDelay = () => spread(Math.max(30_000, rankedBroadcastIntervalMs()), 10_000)
+
 let timer: number | undefined
 let mounted = false
 let lifecycleGeneration = 0
@@ -31,17 +37,21 @@ function clearScheduledLoad() {
   timer = undefined
 }
 
-function schedule(delay = rankedBroadcastIntervalMs(), generation = lifecycleGeneration, refreshSettings = true) {
+function schedule(delay: number, generation = lifecycleGeneration, refreshSettings = true) {
   clearScheduledLoad()
   if (!foregroundOwned(generation)) return
   timer = window.setTimeout(() => {
     timer = undefined
-    if (foregroundOwned(generation)) void load(generation, refreshSettings)
+    if (foregroundOwned(generation)) void load(generation, refreshSettings, !lobbyDelayInitialized)
   }, delay)
 }
 
 async function load(generation = lifecycleGeneration, refreshSettings = true, initializeLobbyDelay = false) {
-  if (!foregroundOwned(generation)) return
+  if (!foregroundOwned(generation) || !authState.verified || !platformState.account?.id) return
+  if (props.deferPolling) {
+    schedule(spread(4_000, 4_000), generation, refreshSettings)
+    return
+  }
   if (refreshSettings) {
     try {
       const settings = await rankedApi.broadcastSettings()
@@ -61,9 +71,14 @@ async function load(generation = lifecycleGeneration, refreshSettings = true, in
       return
     }
   }
+  // The board may have entered an action while the settings request was in flight.
+  if (props.deferPolling) {
+    schedule(spread(4_000, 4_000), generation, false)
+    return
+  }
   const claim = await claimNextRankedBroadcast()
   if (!foregroundOwned(generation)) return
-  if (!claim) schedule(rankedBroadcastIntervalMs(), generation)
+  if (!claim) schedule(idlePollDelay(), generation)
 }
 
 function restartLoading() {
@@ -71,26 +86,21 @@ function restartLoading() {
   clearScheduledLoad()
   const generation = lifecycleGeneration
   if (!foregroundOwned(generation)) return
-  if (!lobbyDelayInitialized) {
-    void load(generation, true, true)
-    return
-  }
-  const remaining = lobbyReadyAt - Date.now()
-  if (remaining > 0) schedule(remaining, generation)
-  else void load(generation)
+  if (!authState.verified || !platformState.account?.id || visibleBroadcast.value) return
+  schedule(Math.max(lobbyReadyAt - Date.now(), spread(1_000, 4_000)), generation)
 }
 
 function complete(event: AnimationEvent) {
   if (event.target !== event.currentTarget) return
   const completed = completeCurrentRankedBroadcast()
-  schedule(completed ? rankedBroadcastIntervalMs() : 5_000)
+  schedule(completed ? nextItemDelay() : idlePollDelay())
 }
 
 watch(() => `${authState.verified}:${platformState.account?.id ?? ''}`, () => {
   if (mounted) restartLoading()
 })
 watch(() => visibleBroadcast.value?.id ?? '', (id, previous) => {
-  if (!id && previous) schedule(rankedBroadcastIntervalMs())
+  if (!id && previous) schedule(nextItemDelay())
 })
 function handleVisibilityChange() { restartLoading() }
 onMounted(() => {

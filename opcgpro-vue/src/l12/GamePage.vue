@@ -2,7 +2,7 @@
 import BattleDockPortal from './game/BattleDockPortal.vue'
 import BattleOverlayPortal from './game/BattleOverlayPortal.vue'
 import { provideMobileBattleDock } from './game/mobileBattleDock'
-provideMobileBattleDock()
+const mobileBattleDock = provideMobileBattleDock()
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import GameBoard from './game/GameBoard.vue'
@@ -152,7 +152,9 @@ function createGameOverPresentationHandoff() {
       readyMatchId.value = matchId
   }, { immediate: true, flush: 'post' })
 
-  return { presentationListener, resultReady }
+  const presentationBusy = computed(() => presentationState.value.busy
+    && presentationState.value.matchId === game.value?.matchId)
+  return { presentationListener, resultReady, presentationBusy }
 }
 function retryTutorialProgressSave() {
   const current = tutorial.value
@@ -317,7 +319,10 @@ watch(() => [game.value?.matchId ?? '', game.value?.recentEvents?.map(event => e
 const osirisSequencePlaying = computed(() => Boolean(osirisSequenceKey.value
   && completedOsirisSequence.value !== osirisSequenceKey.value))
 const { presentationListener: battlePresentationListener,
-  resultReady: gameOverPresentationReady } = createGameOverPresentationHandoff()
+  resultReady: gameOverPresentationReady, presentationBusy: battlePresentationBusy } = createGameOverPresentationHandoff()
+const deferRankedTicker = computed(() => Boolean(l12State.pendingAction || battlePresentationBusy.value
+  || osirisSequencePlaying.value || l12State.leavingRoom || l12State.status !== 'online'
+  || l12State.recoveryPhase !== 'snapshot-acknowledged'))
 const actionStatus = computed(() => {
   if (!game.value || l12State.status !== 'online' || l12State.leavingRoom
     || l12State.recoveryPhase !== 'snapshot-acknowledged'
@@ -382,7 +387,8 @@ async function retryGameLoad() {
   <div v-if="game && l12State.connectionIssue !== 'superseded'" ref="gamePageRoot" tabindex="-1" class="game-page">
     <div class="battle-action-status" role="status" aria-live="polite" aria-atomic="true"
       :class="{ waiting: l12State.pendingActionWaiting }">{{ actionStatus }}</div>
-    <RankedBroadcastTicker v-if="!tutorial" v-show="!actionStatus" class="battle-ranked-ticker" />
+    <RankedBroadcastTicker v-if="!tutorial && !mobileBattleDock.route" v-show="!actionStatus"
+      :defer-polling="deferRankedTicker" class="battle-ranked-ticker" />
     <BattleDockPortal lane="route"><div v-if="game.phase !== 'GameOver' || !gameOverPresentationReady || gameOverMinimized || osirisSequencePlaying" :inert="spectatorMatchmakingOpen" class="battle-route-controls">
       <span v-if="opponentConnected !== null" :class="{ online: opponentConnected }"><i/>对方{{ opponentConnected ? '在线' : '已断开' }}</span>
       <button v-if="l12State.spectating" type="button" @click="openBattleSettings">设置</button>

@@ -27,8 +27,8 @@ class TestWindow extends EventTarget {
     return id
   }
   clearTimeout = id => { this.#timers.delete(id) }
-  runTimer(delay) {
-    const timer = [...this.#timers].find(([, value]) => value.delay === delay)
+  runTimer(delay, range = 1) {
+    const timer = [...this.#timers].find(([, value]) => value.delay >= delay && value.delay < delay + range)
     assert.ok(timer, `expected a pending ${delay}ms timer`)
     this.#timers.delete(timer[0])
     timer[1].callback()
@@ -128,6 +128,8 @@ try {
   rankedApi.completeBroadcast = async (id, token) => {
     completionCalls.push([id, token])
     if (completionMode === 'fail') throw new Error('offline')
+    if (completionMode === 'busy') return { completed: false }
+    if (completionMode === 'invalid') throw new mockPlatform.PlatformRequestError('invalid', 409)
     return { completed: true }
   }
 
@@ -157,7 +159,7 @@ try {
   assert.equal(storage.completionKeys().length, 1, 'a failed acknowledgement must remain durable')
 
   completionMode = 'success'
-  testWindow.runTimer(15_000)
+  testWindow.runTimer(15_000, 5_000)
   await settle(16)
   assert.equal(storage.completionKeys().length, 0, 'a background retry must delete a completed acknowledgement')
 
@@ -182,7 +184,10 @@ try {
     'per-broadcast storage keys must preserve concurrent-tab acknowledgement writes')
   await settle()
   completionMode = 'success'
-  testWindow.runTimer(15_000)
+  testWindow.runTimer(15_000, 5_000)
+  await settle(24)
+  assert.equal(storage.completionKeys().length, 1, 'recovery drains only one receipt per wave')
+  testWindow.runTimer(3_000, 5_000)
   await settle(24)
   assert.equal(storage.completionKeys().length, 0)
 
@@ -200,6 +205,27 @@ try {
   assert.equal(storage.scans, scans)
   assert.equal(storage.completionKeys().length, 0)
 
+  completionMode = 'busy'
+  rankedApi.claimBroadcast = async () => makeClaim('defer')
+  await playback.claimNextRankedBroadcast()
+  playback.completeCurrentRankedBroadcast()
+  await settle()
+  assert.equal(storage.completionKeys().length, 1, 'a deferral must keep its durable receipt')
+  const attempted = completionCalls.length
+  await playback.flushRankedBroadcastCompletions()
+  assert.equal(completionCalls.length, attempted, 'new polling must not bypass the retry timer')
+  completionMode = 'success'
+  testWindow.runTimer(15_000, 5_000)
+  await settle()
+  assert.deepEqual(completionCalls.at(-1), ['defer', 'token-defer'])
+  assert.equal(storage.completionKeys().length, 0)
+  completionMode = 'invalid'
+  rankedApi.claimBroadcast = async () => makeClaim('expired')
+  await playback.claimNextRankedBroadcast()
+  playback.completeCurrentRankedBroadcast()
+  await settle()
+  assert.equal(storage.completionKeys().length, 0, 'terminal rejection must not block later receipts')
+
   const prefix = 'l12-ranked-broadcast-completion:viewer-account:'
   function receive(id) {
     const key = prefix + id
@@ -211,12 +237,14 @@ try {
   rankedApi.completeBroadcast = (id, token) => {
     completionCalls.push([id, token])
     if (id === 'tab-one') return new Promise(resolve => { releaseReceipt = resolve })
-    return Promise.resolve({})
+    return Promise.resolve({ completed: true })
   }
   receive('tab-one')
   await settle()
   receive('tab-two')
-  releaseReceipt({})
+  releaseReceipt({ completed: true })
+  await settle(24)
+  testWindow.runTimer(3_000, 5_000)
   await settle(24)
   assert.deepEqual(completionCalls.slice(-2), [['tab-one', 'token-tab-one'], ['tab-two', 'token-tab-two']])
   assert.deepEqual(storage.completionKeys(), [prefix + 'damaged'])

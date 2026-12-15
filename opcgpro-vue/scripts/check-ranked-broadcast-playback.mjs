@@ -11,7 +11,7 @@ const store = read('../服务端WebSocket/TwelveLegions/L12PlatformStore.Ranked.
 const broadcastObjects = read('../服务端WebSocket/TwelveLegions/L12PlatformStore.RankedBroadcastStorage.cs')
 function subscriptionFreshnessContract(wrapper, objects) {
   const claimStart = objects.indexOf('private L12RankedBroadcastClaimView? ClaimRankedBroadcastObject(')
-  const claimEnd = objects.indexOf('private bool CompleteRankedBroadcastObject(', claimStart)
+  const claimEnd = objects.indexOf('private bool? CompleteRankedBroadcastObject(', claimStart)
   if (claimStart < 0 || claimEnd <= claimStart) return false
   const claim = objects.slice(claimStart, claimEnd)
   const sharedStart = objects.indexOf('private static RankedBroadcastRow? FindNextRankedBroadcast(')
@@ -20,6 +20,7 @@ function subscriptionFreshnessContract(wrapper, objects) {
   const shared = objects.slice(sharedStart, sharedEnd < 0 ? objects.length : sharedEnd)
   return wrapper.includes('ClaimRankedBroadcastAt(accountId, subscriptionStartedAt, DateTimeOffset.UtcNow)')
     && /ClaimRankedBroadcastObject\(accountId, subscriptionStartedAt, now,\s*RankedBroadcastRealtimeWindow\)/.test(wrapper)
+    && /ClaimRankedBroadcastObject\(accountId, subscriptionStartedAt, DateTimeOffset\.UtcNow,\s*RankedBroadcastRealtimeWindow, allowDeferral: true\)/.test(wrapper)
     && /FindNextRankedBroadcast\(unchanged, accountId, subscriptionStartedAt,\s*now, realtimeWindow\)/.test(claim)
     && /FindNextRankedBroadcast\(latest, accountId, subscriptionStartedAt,\s*normalizedNow, realtimeWindow\)/.test(claim)
     && shared.includes('var freshFloor = normalizedNow - realtimeWindow')
@@ -42,6 +43,7 @@ requireContract(subscriptionFreshnessContract(store, broadcastObjects),
   'server must bound client clock rollback with its realtime window')
 for (const [label, wrapper, objects] of [
   ['non-authoritative public clock', store.replace('subscriptionStartedAt, DateTimeOffset.UtcNow)', 'subscriptionStartedAt, DateTimeOffset.MinValue)'), broadcastObjects],
+  ['wrong ticker window', store.replace('RankedBroadcastRealtimeWindow, allowDeferral: true', 'TimeSpan.Zero, allowDeferral: true'), broadcastObjects],
   ['wrong window delegation', store.replace('RankedBroadcastRealtimeWindow);', 'TimeSpan.Zero);'), broadcastObjects],
   ['missing rollback clamp', store, broadcastObjects.replace('if (requestedStart < freshFloor) requestedStart = freshFloor', '')],
   ['missing future clamp', store, broadcastObjects.replace('if (requestedStart > normalizedNow) requestedStart = normalizedNow', '')],
@@ -52,10 +54,19 @@ for (const [label, wrapper, objects] of [
   ['refreshed path bypasses freshness', store, broadcastObjects.replace('FindNextRankedBroadcast(latest,', 'DetachedFreshness(latest,')],
   ['fast path wrong window', store, broadcastObjects.replace('now, realtimeWindow) is null', 'now, TimeSpan.Zero) is null')],
 ]) requireContract(!subscriptionFreshnessContract(wrapper, objects), `subscription guard incorrectly accepted ${label}`)
-requireContract(server.includes('ClaimRankedBroadcast(account.Id, subscriptionStartedAt)'),
+requireContract(server.includes('_platform.TryClaimRankedBroadcast(account.Id, subscriptionStartedAt)'),
   'HTTP claim endpoint must forward the optional subscription time')
 requireContract(platform.includes('?subscriptionStartedAt=${encodeURIComponent(subscriptionStartedAt)}'),
   'current clients must send their foreground subscription start')
+
+requireContract(server.includes('body.AllowDeferred') && server.includes('_platform.TryCompleteRankedBroadcast(')
+  && server.includes('_platform.CompleteRankedBroadcast(') && platform.includes('claimToken, allowDeferred: true')
+  && playback.includes('reply?.completed !== true'),
+  'only clients that handle deferral may opt into non-waiting acknowledgements')
+requireContract(gamePage.includes('!tutorial && !mobileBattleDock.route')
+  && gamePage.includes(':defer-polling="deferRankedTicker"')
+  && gamePage.includes('l12State.pendingAction || battlePresentationBusy.value'),
+  'hidden mobile tickers and busy battle presentations must yield before asking for a claim')
 
 const hide = playback.indexOf('rankedBroadcastPlayback.claim = null')
 const queue = playback.indexOf('enqueueCompletion(accountId, claim)', hide)

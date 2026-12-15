@@ -2126,7 +2126,7 @@ export const rankedApi = {
     return platformRequest<RankedBroadcastClaim | null>(`/api/ranked/broadcasts/claim${params}`, { method: 'POST' })
   },
   completeBroadcast: (id: string, claimToken: string) => platformRequest<{ completed: boolean }>(`/api/ranked/broadcasts/${encodeURIComponent(id)}/complete`, {
-    method: 'POST', body: JSON.stringify({ claimToken }),
+    method: 'POST', body: JSON.stringify({ claimToken, allowDeferred: true }),
   }),
 }
 

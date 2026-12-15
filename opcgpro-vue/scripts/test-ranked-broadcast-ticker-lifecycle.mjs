@@ -59,7 +59,7 @@ function compileTickerScript() {
     .join('')
   const result = ts.transpileModule(`
     const {
-      computed, onBeforeUnmount, onMounted, watch, useRoute,
+      computed, onBeforeUnmount, onMounted, watch, useRoute, defineProps,
       authState, platformState, rankedApi,
       claimNextRankedBroadcast, completeCurrentRankedBroadcast,
       configureRankedBroadcastPlayback, rankedBroadcastAnimationStyle,
@@ -84,7 +84,9 @@ async function mountTicker({ hidden = false, settings, claim, routePath = '/game
   document.hidden = hidden
   const hooks = { mounted: null, unmounted: null, watchers: [] }
   const calls = { settings: 0, claims: 0, configured: 0 }
+  const props = { deferPolling: false }
   const harness = {
+    defineProps: () => props,
     computed: getter => ({ get value() { return getter() } }),
     onMounted: callback => { hooks.mounted = callback },
     onBeforeUnmount: callback => { hooks.unmounted = callback },
@@ -117,13 +119,65 @@ async function mountTicker({ hidden = false, settings, claim, routePath = '/game
   await import(`data:text/javascript;base64,${encoded}#${moduleSerial}`)
   assert.equal(typeof hooks.mounted, 'function')
   assert.equal(typeof hooks.unmounted, 'function')
-  return { calls, document, hooks, timers }
+  return { calls, document, hooks, timers, props }
+}
+
+function startPoll(fixture) {
+  assert.equal(fixture.timers.tasks.size, 1)
+  const delay = fixture.timers.runNext()
+  assert.ok(delay >= 1000 && delay < 5000, 'foreground should stagger initial network work')
 }
 
 const tests = [
+  ['idle polling backs off and cannot outrun the configured interval', async () => {
+    const fixture = await mountTicker()
+    fixture.hooks.mounted()
+    startPoll(fixture)
+    await settle()
+    assert.equal(fixture.calls.claims, 1)
+    const delay = fixture.timers.runNext()
+    assert.ok(delay >= 30_000 && delay < 40_000)
+    await settle()
+    assert.equal(fixture.calls.claims, 2)
+    fixture.hooks.unmounted()
+  }],
+  ['busy battle postpones network work even across a settings response', async () => {
+    const pending = deferred()
+    const fixture = await mountTicker({ settings: () => pending.promise })
+    fixture.props.deferPolling = true
+    fixture.hooks.mounted()
+    startPoll(fixture)
+    await settle()
+    assert.equal(fixture.calls.settings, 0)
+    fixture.props.deferPolling = false
+    const delay = fixture.timers.runNext()
+    assert.ok(delay >= 4000 && delay < 8000)
+    assert.equal(fixture.calls.settings, 1)
+    fixture.props.deferPolling = true
+    pending.resolve({ intervalSeconds: 15 })
+    await settle()
+    assert.equal(fixture.calls.claims, 0)
+    fixture.props.deferPolling = false
+    fixture.timers.runNext()
+    await settle()
+    assert.equal(fixture.calls.settings, 1)
+    assert.equal(fixture.calls.claims, 1)
+    fixture.hooks.unmounted()
+  }],
+  ['hiding during the staggered start cancels both requests', async () => {
+    const fixture = await mountTicker()
+    fixture.hooks.mounted()
+    fixture.document.setHidden(true)
+    assert.equal(fixture.timers.tasks.size, 0)
+    fixture.hooks.unmounted()
+    await settle()
+    assert.equal(fixture.calls.settings + fixture.calls.claims, 0)
+  }],
   ['authoritative settings establish lobby delay without a second settings read', async () => {
     const fixture = await mountTicker({ routePath: '/lobby', lobbyDelayMs: 3_000 })
     await fixture.hooks.mounted()
+    assert.equal(fixture.calls.settings, 0)
+    startPoll(fixture)
     await settle()
     assert.equal(fixture.calls.settings, 1)
     assert.equal(fixture.calls.claims, 0)
@@ -137,6 +191,8 @@ const tests = [
   ['mount performs one authoritative settings read before the claim', async () => {
     const fixture = await mountTicker()
     await fixture.hooks.mounted()
+    assert.equal(fixture.calls.settings, 0)
+    startPoll(fixture)
     await settle()
     assert.equal(fixture.calls.settings, 1)
     assert.equal(fixture.calls.claims, 1)
@@ -149,6 +205,7 @@ const tests = [
       settings: call => call === 1 ? pendingSettings.promise : Promise.resolve({ intervalSeconds: 15 }),
     })
     const mounting = fixture.hooks.mounted()
+    startPoll(fixture)
     fixture.hooks.unmounted()
     pendingSettings.resolve({ intervalSeconds: 15 })
     await mounting
@@ -166,6 +223,7 @@ const tests = [
     const pendingClaim = deferred()
     const fixture = await mountTicker({ claim: () => pendingClaim.promise })
     await fixture.hooks.mounted()
+    startPoll(fixture)
     await settle()
     assert.equal(fixture.calls.claims, 1)
     fixture.hooks.unmounted()
@@ -181,6 +239,7 @@ const tests = [
     assert.equal(fixture.calls.claims, 0)
     assert.equal(fixture.timers.tasks.size, 0)
     fixture.document.setHidden(false)
+    startPoll(fixture)
     await settle()
     assert.equal(fixture.calls.settings, 1)
     assert.equal(fixture.calls.claims, 1)
@@ -193,6 +252,7 @@ const tests = [
       settings: call => call === 1 ? pendingSettings.promise : Promise.resolve({ intervalSeconds: 15 }),
     })
     const mounting = fixture.hooks.mounted()
+    startPoll(fixture)
     await settle()
     assert.equal(fixture.calls.settings, 1)
     fixture.document.setHidden(true)
@@ -202,6 +262,7 @@ const tests = [
     assert.equal(fixture.calls.claims, 0)
     assert.equal(fixture.timers.tasks.size, 0)
     fixture.document.setHidden(false)
+    startPoll(fixture)
     await settle()
     assert.equal(fixture.calls.settings, 2)
     assert.equal(fixture.calls.claims, 1)
