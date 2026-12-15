@@ -1191,26 +1191,25 @@ export function projectLog(events: ActionEvent[], you: number, names: string[], 
     else map.set(key, [index])
   }
   const returnKey = libraryReturnOperationKey
+  const combats = new Map<string, ActionEvent[]>()
+  const combatAttacks = new Set<string>()
   ordered.forEach((event, index) => {
     const key = returnKey(event)
     if (key) append(returnGroups, key, index)
     if (event.playerLogGroupId && !(event.playerLibraryReturn != null && LIBRARY_RETURN_EVENT_TYPES.has(event.type)))
       append(actionGroups, event.playerLogGroupId, index)
-  })
-  const combats = new Map<string, ActionEvent[]>()
-  for (const event of ordered) {
     const id = event.playerCombat?.combatId
-    if (!id) continue
-    const members = combats.get(id) ?? []
-    members.push(event)
-    combats.set(id, members)
-  }
-  const conflictedCombats = new Set([...combats.entries()]
-    .filter(([, members]) => hasConflictingCombatAuthority(members))
-    .map(([id]) => id))
+    if (id) {
+      if (event.playerCombat?.eventKind === 'attack') combatAttacks.add(id)
+      const members = combats.get(id)
+      if (members) members.push(event)
+      else combats.set(id, [event])
+    }
+  })
+  const conflictedCombats = new Set<string>()
+  for (const [id, members] of combats)
+    if (hasConflictingCombatAuthority(members)) conflictedCombats.add(id)
   const consumed = new Set<number>()
-  const combatAttacks = new Set(ordered.filter(event => event.playerCombat?.eventKind === 'attack')
-    .map(event => event.playerCombat?.combatId).filter((id): id is string => Boolean(id)))
   const shownOrphans = new Set<string>()
   const rows: LogRow[] = []
   for (let index = 0; index < ordered.length; index++) {
@@ -1388,8 +1387,8 @@ export function projectLog(events: ActionEvent[], you: number, names: string[], 
   }
   // 「效果未能完成；原因：没有匹配的结算流程」是引擎内部诊断：没有可触发内容时不构成玩家事件，
   // 显示出来只会让玩家以为自己漏掉了什么。整行丢弃。
-  const typeBySeq = new Map(ordered.map(event => [event.sequence, event.type]))
-  const visibleRows = splitStandaloneDetails(foldCauseDetails(rows, ordered), typeBySeq, ordered)
+  const { folded, bySequence } = foldCauseDetails(rows, ordered)
+  const visibleRows = splitStandaloneDetails(folded, bySequence)
     // 归一化后没有实质文字的行（例如只剩「抽取」）不再显示。
     .filter(row => row.kind !== 'line' || row.parts.map(part => part.text).join('').trim().length > 0)
     .filter(row => row.kind !== 'line'
@@ -1452,33 +1451,37 @@ const STANDALONE_LOG_TEXT = /回合开始时|回合结束时/
 // 同一行里重复出现“发动效果：发动效果：”这类拼接残留时收敛为一处。
 function dedupeSummaryPrefix(parts: LogPart[]): LogPart[] {
   const text = parts.map(part => part.text).join('')
+  if (!text.includes('发动')) return parts
   let fixed = text
   for (let i = 0; i < 3; i++) fixed = fixed.replace(/(发动效果|发动阵营效果|发动登场时效果)[：:]\s*\1[：:]/g, '$1：')
   if (fixed === text) return parts
   return [{ text: fixed }]
 }
 
-function foldCauseDetails(rows: LogRow[], ordered: ActionEvent[]): LogRow[] {
-  const causeBySequence = new Map(ordered.map(event => [event.sequence, event.causeSequence ?? event.sequence]))
-  const typeBySequence = new Map(ordered.map(event => [event.sequence, event.type]))
+function foldCauseDetails(rows: LogRow[], ordered: ActionEvent[]) {
+  // One index for the current projection only. Reconnects can replace an
+  // authority at the same sequence, or switch the receiving player.
+  const bySequence = new Map<number, ActionEvent>()
+  for (const event of ordered) bySequence.set(event.sequence, event)
   const heads = new Map<number, LogLineRow>()
-  // 先收集所有独立成行的文本，供摘要跨行去重。
   const standaloneTexts = new Set<string>()
+  const causes = new Map<LogLineRow, number>()
   for (const row of rows) {
     if (row.kind !== 'line') continue
+    const event = bySequence.get(row.sequence)
     const rowText = row.parts.map(part => part.text).join('')
-    if (STANDALONE_LOG_TYPES.has(typeBySequence.get(row.sequence) ?? '') || STANDALONE_LOG_TEXT.test(rowText))
+    // 局面宣告即使继承了前一操作的 CauseSequence，也必须独立显示。
+    if (STANDALONE_LOG_TYPES.has(event?.type ?? '') || STANDALONE_LOG_TEXT.test(rowText))
       standaloneTexts.add(rowText.replace(SUMMARY_ACTOR_PREFIX, '').trim())
+    else if (event) {
+      const cause = event.causeSequence ?? event.sequence
+      if (cause !== row.sequence) causes.set(row, cause)
+    }
   }
   const folded: LogRow[] = []
   for (const row of rows) {
     if (row.kind !== 'line') { folded.push(row); continue }
-    // 局面宣告（回合开始、天灾、试炼、胜负）永远独立成行：它们虽然继承了上一个意图的
-    // CauseSequence，但被折叠掉就会出现"回合开始时有时无"。
-    const rowText = row.parts.map(part => part.text).join('')
-    const standalone = STANDALONE_LOG_TYPES.has(typeBySequence.get(row.sequence) ?? '')
-      || STANDALONE_LOG_TEXT.test(rowText)
-    const cause = standalone ? row.sequence : causeBySequence.get(row.sequence) ?? row.sequence
+    const cause = causes.get(row) ?? row.sequence
     const head = heads.get(cause)
     if (head && cause !== row.sequence) {
       // 懒赋值：只有真的收到结算细节时才写出 detail，保持无明细行与既有断言（detail 未定义）一致。
@@ -1491,7 +1494,10 @@ function foldCauseDetails(rows: LogRow[], ordered: ActionEvent[]): LogRow[] {
     heads.set(cause, row)
     folded.push(row)
   }
-  return folded.map(row => row.kind === 'line' && row.parts ? { ...row, parts: dedupeSummaryPrefix(row.parts) } : row)
+  for (const row of folded) {
+    if (row.kind === 'line') row.parts = dedupeSummaryPrefix(row.parts)
+  }
+  return { folded, bySequence }
 }
 
 // A 方案：效果/登场的结果单独成行，只拆这四类，且不改动行首文本（其余明细必须留在效果行内）。
@@ -1512,22 +1518,22 @@ function compactResult(text: string): string {
     .trim()
 }
 
-function splitStandaloneDetails(rows: LogRow[], typeBySequence: Map<number, string>,
-  ordered: ActionEvent[] = []): LogRow[] {
-  const textOf = new Map(ordered.filter(event => TEXT_READABLE_TYPES.has(event.type))
-    .map(event => [event.sequence, event.text]))
+function splitStandaloneDetails(rows: LogRow[], bySequence: ReadonlyMap<number, ActionEvent>): LogRow[] {
   const out: LogRow[] = []
   for (const row of rows) {
     if (row.kind !== 'line' || !row.detail?.length) { out.push(row); continue }
-    const take = (item: LogLineRow) => SPLIT_RESULT_TYPES.has(typeBySequence.get(item.sequence) ?? '')
-    const keep = row.detail.filter(item => !take(item))
-    const split = row.detail.filter(take)
+    const keep: LogLineRow[] = [], split: LogLineRow[] = []
+    for (const item of row.detail) {
+      if (SPLIT_RESULT_TYPES.has(bySequence.get(item.sequence)?.type ?? '')) split.push(item)
+      else keep.push(item)
+    }
     if (!split.length) { out.push(row); continue }
     out.push(keep.length ? { ...row, detail: keep } : { ...row, detail: undefined })
     for (const item of split) {
       // 事件原文常常自带“发动效果：”前缀，而该行已经写了“发动效果”，
       // 直接拼“：”+原文会得到“发动效果：发动效果：…”。这里先剥掉前缀，只保留结果。
-      const raw = (textOf.get(item.sequence) ?? '')
+      const source = bySequence.get(item.sequence)
+      const raw = (source && TEXT_READABLE_TYPES.has(source.type) ? source.text ?? '' : '')
         .replace(SPLIT_ACTOR_PREFIX, '')
         .replace(/^(?:发动阵营效果|发动登场时效果|发动效果|发动)[：:]\s*/, '')
         .trim()
