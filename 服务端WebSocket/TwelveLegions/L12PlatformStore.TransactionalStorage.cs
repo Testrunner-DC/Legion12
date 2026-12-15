@@ -346,7 +346,7 @@ public sealed partial class L12PlatformStore
                 && (objectWrite is null || privateDeckObjectWrite) && chatAccountDeletions.Length == 0
                 && audioOnly is null;
             if (eligible && Environment.Is64BitProcess
-                && RollbackHistory.TryGetValue(_lastCommittedSnapshot, out var priorCore)
+                && RollbackHistory.TryGetValue(PlatformRollbackBase(_lastCommittedSnapshot), out var priorCore)
                 && priorCore.CoreBytes >= LargeCoreBytes && priorCore.Proof is not null)
             {
                 // Read the immutable part of a large snapshot through SQLite's bounded
@@ -448,9 +448,9 @@ public sealed partial class L12PlatformStore
             phases.Start();
             phases.ReusedHistory = reusedHistory;
             var sessionActivity = PrepareCommittedSessionActivityMeasured(_data, rollbackSnapshot);
-            // Only a transaction that actually synchronized the broadcast
-            // objects can publish an anchor for the new generation.
-            var broadcastReadAnchor = snapshotChecksum is null || accountWrite != AccountWrite.None ? null
+            // Account-only saves do not synchronize deliveries. This is a candidate:
+            // every reader compares the actual SQL rows before using the generation.
+            var broadcastReadAnchor = snapshotChecksum is null ? null
                 : PrepareRankedBroadcastReadAnchor(_data, rollbackSnapshot, snapshotChecksum);
             phases.IndexAndAnchor = phases.ElapsedMs();
             StorageFailureInjector?.Invoke("after-rollback-serialize");
@@ -1862,6 +1862,8 @@ public sealed partial class L12PlatformStore
         if (snapshot.Length <= 32 || !CryptographicOperations.FixedTimeEquals(
                 snapshot.AsSpan(0, 32), SHA256.HashData(snapshot.AsSpan(32))))
             throw new InvalidDataException("完整回滚缓存校验失败");
+        if (DeliveryBases.TryGetValue(snapshot, out var original))
+            return RestoreDeliveryRollback(snapshot, original);
         using var bytes = OpenRollbackMembers(snapshot);
         using var compressed = new GZipStream(bytes, CompressionMode.Decompress);
         return JsonSerializer.Deserialize<DataFile>(compressed, PlatformMigrationJsonOptions)

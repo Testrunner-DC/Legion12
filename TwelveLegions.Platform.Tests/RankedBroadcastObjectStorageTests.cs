@@ -171,6 +171,104 @@ public sealed class RankedBroadcastObjectStorageTests(ITestOutputHelper output)
         });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void VerifiedDeliveryKeepsOnePlatformBaseAndRestoresEachCommittedToken(bool large)
+    {
+        InLiveBroadcast((path, store, viewerId, subscribedAt) =>
+        {
+            var type = typeof(L12PlatformStore);
+            if (large)
+                store.ExecuteAdminTransaction(() =>
+                {
+                    var data = type.GetProperty("_data", PrivateInstance)!.GetValue(store)!;
+                    var content = (System.Collections.IDictionary)data.GetType().GetProperty("Content")!.GetValue(data)!;
+                    content["synthetic-delivery"] = new string('a', 5 * 1024 * 1024);
+                    RankedIdentityTestState.RequestSave(store);
+                    return true;
+                });
+            Assert.True(store.Login("trobjviewer", "password-123").Success);
+            byte[] Token() => (byte[])type.GetField("_lastCommittedSnapshot", PrivateInstance)!.GetValue(store)!;
+            var original = Token();
+            var generation = BroadcastGeneration(store);
+            var now = DateTimeOffset.UtcNow;
+            var before = PlatformFacts(path, store, viewerId);
+            store.StorageFailureInjector = stage =>
+            {
+                if (stage == "before-session-index-build") throw new InvalidOperationException("unrelated index rebuild");
+            };
+            var claim = Assert.IsType<L12RankedBroadcastClaimView>(
+                store.ClaimRankedBroadcastAt(viewerId, subscribedAt, now));
+            var pending = Token();
+            Assert.True(store.CompleteRankedBroadcast(viewerId, claim.Broadcast.Id, claim.ClaimToken));
+            var completed = Token();
+            store.StorageFailureInjector = null;
+            Assert.NotSame(original, pending);
+            Assert.NotSame(pending, completed);
+            Assert.Equal(before, PlatformFacts(path, store, viewerId));
+
+            void Check(byte[] token, long expected, bool? done)
+            {
+                Assert.Same(original, type.GetMethod("PlatformRollbackBase", PrivateStatic)!.Invoke(null, [token]));
+                var data = type.GetMethod("DeserializeCompleteInMemoryState", PrivateStatic)!.Invoke(null, [token])!;
+                Assert.Equal(expected, (long)data.GetType().GetProperty("RankedBroadcastGeneration")!.GetValue(data)!);
+                var rows = (System.Collections.IList)data.GetType().GetProperty("RankedBroadcastDeliveries")!.GetValue(data)!;
+                if (done is null) { Assert.Empty(rows); return; }
+                var row = Assert.Single(rows.Cast<object>());
+                Assert.Equal(claim.ClaimToken, row.GetType().GetProperty("ClaimToken")!.GetValue(row));
+                Assert.Equal(done.Value, row.GetType().GetProperty("CompletedAt")!.GetValue(row) is not null);
+            }
+
+            Check(original, generation, null);
+            Check(pending, generation + 1, false);
+            Check(completed, generation + 2, true);
+            if (large)
+            {
+                Assert.True(store.Login("trobjviewer", "password-123").Success);
+                Assert.True(store.LastSavePatchedCore);
+                Assert.True(store.LastSaveReusedHistory);
+            }
+            Assert.Null(new L12PlatformStore(path).ClaimRankedBroadcastAt(viewerId, subscribedAt, now));
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DeliveryRestoreRejectsDamagedTokenOrPlatformBase(bool damageBase)
+    {
+        InLiveBroadcast((_, store, viewerId, subscribedAt) =>
+        {
+            var type = typeof(L12PlatformStore);
+            var field = type.GetField("_lastCommittedSnapshot", PrivateInstance)!;
+            var original = (byte[])field.GetValue(store)!;
+            Assert.NotNull(store.ClaimRankedBroadcast(viewerId, subscribedAt));
+            var token = (byte[])field.GetValue(store)!;
+            var damaged = damageBase ? original : token;
+            damaged[^1] ^= 1;
+            var error = Assert.Throws<TargetInvocationException>(() =>
+                type.GetMethod("DeserializeCompleteInMemoryState", PrivateStatic)!.Invoke(null, [token]));
+            Assert.IsType<InvalidDataException>(error.InnerException);
+        });
+    }
+
+    [Fact]
+    public void AccountOnlyCommitCannotMakeAnotherWritersClaimEligibleAgain()
+    {
+        InLiveBroadcast((path, store, viewerId, subscribedAt) =>
+        {
+            var other = new L12PlatformStore(path);
+            var claim = Assert.IsType<L12RankedBroadcastClaimView>(other.ClaimRankedBroadcast(viewerId, subscribedAt));
+            var generation = BroadcastGeneration(store);
+            Assert.True(store.Login("trobjviewer", "password-123").Success);
+            Assert.Null(store.ClaimRankedBroadcast(viewerId, subscribedAt));
+            Assert.Equal(generation, BroadcastGeneration(store));
+            Assert.True(store.CompleteRankedBroadcast(viewerId, claim.Broadcast.Id, claim.ClaimToken));
+            Assert.Equal(generation + 1, BroadcastGeneration(store));
+        });
+    }
+
     [Fact]
     public void ClaimDoesNotRewritePlatformSnapshotRevisionDecksOrMirror()
     {

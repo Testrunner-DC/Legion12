@@ -177,7 +177,7 @@ public sealed partial class L12PlatformStore
         historyCheck = default;
         capacity = 0;
         phases.Start();
-        if (eligible && RollbackHistory.TryGetValue(_lastCommittedSnapshot, out var anchor)
+        if (eligible && RollbackHistory.TryGetValue(PlatformRollbackBase(_lastCommittedSnapshot), out var anchor)
             && anchor.Proof is { } proof && MatchesCoreProof(_data, proof))
         {
             var suffix = ArrayPool<byte>.Shared.Rent(proof.Capacity);
@@ -367,7 +367,7 @@ public sealed partial class L12PlatformStore
         }
         using var hot = new L12SegmentedWriteBuffer();
         WriteMember(hot, false);
-        var prior = _lastCommittedSnapshot;
+        var prior = PlatformRollbackBase(_lastCommittedSnapshot);
         reused = RollbackHistory.TryGetValue(prior, out var anchor) && ValidMember(prior)
             && historyCheck.Matches(anchor)
             && CryptographicOperations.FixedTimeEquals(prior.AsSpan(32, 32), anchor.Compressed.AsSpan(0, 32));
