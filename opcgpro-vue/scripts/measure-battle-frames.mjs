@@ -26,6 +26,35 @@ export async function measureBattleFrames(page) {
         ...[1, 2, 3].map(i => action(start + i, 'effect-result',
           { ...group, causeSequence: start, effectText: '摸' + i + '张' }))]
     }
+    // Distinguish a Vue flush from the wait for the next frame. Long-frame
+    // attribution is partial. Never store browser entries, URLs or card text.
+    const intervals = [], forced = []
+    const observe = entries => {
+      for (const entry of entries) {
+        const end = entry.startTime + entry.duration
+        if (entry.styleAndLayoutStart > 0) intervals.push(['render', entry.styleAndLayoutStart, end])
+        for (const script of entry.scripts ?? []) {
+          const until = script.startTime + script.duration
+          intervals.push(['script', script.startTime, until])
+          // Forced layout has no separate timestamp. Only attribute fully
+          // contained scripts so an unrelated task cannot inflate the total.
+          forced.push([script.startTime, until, script.forcedStyleAndLayoutDuration || 0])
+        }
+      }
+    }
+    const observer = PerformanceObserver.supportedEntryTypes.includes('long-animation-frame')
+      ? new PerformanceObserver(list => observe(list.getEntries())) : null
+    observer?.observe({ type: 'long-animation-frame' })
+    function phases(from, flushed, until) {
+      const afterFlushMs = rounded(until - flushed)
+      if (!observer) return { afterFlushMs, longFrame: null }
+      observe(observer.takeRecords())
+      const overlap = kind => rounded(intervals.reduce((total, [type, start, end]) =>
+        type === kind ? total + Math.max(0, Math.min(until, end) - Math.max(from, start)) : total, 0))
+      const forcedMs = rounded(forced.reduce((sum, [start, end, duration]) =>
+        start >= from && end <= until ? sum + duration : sum, 0))
+      return { afterFlushMs, longFrame: { scriptMs: overlap('script'), renderTailMs: overlap('render'), forcedMs } }
+    }
     const results = []
     try {
       for (const [kind, count] of [['combat', 80], ['chain', 80], ['long', 400]]) {
@@ -35,6 +64,7 @@ export async function measureBattleFrames(page) {
         const base = { ...snapshot, matchId: 'lab-' + kind, phase: 'Main', pendingPrompt: null, pendingDefense: null,
           effectStack: [], revision: 1, recentEvents: events }
         await frame()
+        const beforeMount = window.logProjectionMs
         const start = performance.now()
         show(base)
         await nextTick()
@@ -48,6 +78,7 @@ export async function measureBattleFrames(page) {
         const rowCount = document.querySelectorAll('.battle-event-log [data-event-sequence]').length
         const logElements = document.querySelectorAll('.battle-event-log .event-content *').length
         const measured = []
+        const afterMount = window.logProjectionMs
         const samples = window.logVisits
         let last = await frame()
         for (let i = 0; i < 12; i++) {
@@ -61,11 +92,13 @@ export async function measureBattleFrames(page) {
         if (text !== readLog() || document.hidden) throw Error('Unchanged events altered the log')
         const repeats = window.logVisits - samples
         const extra = batch(kind, events.length + 1)
+        const beforeAppend = window.logProjectionMs
         const updateAt = await frame()
         show({ ...base, revision: 14, recentEvents: events.concat(extra) })
         await nextTick()
         const updatePatched = performance.now()
         const updated = await frame()
+        const afterAppend = window.logProjectionMs
         if (text === readLog()) throw Error('New events never reached log')
         const deadline = updated + 8000
         let end = await frame()
@@ -94,11 +127,16 @@ export async function measureBattleFrames(page) {
         const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(readLog()))
         results.push({ kind, events: events.length, rows: rowCount, logElements, viewport, scrollHeight, historyRows, repeats, initialMs: rounded(mounted - start),
           initialFlushMs: rounded(patched - start), updateFlushMs: rounded(updatePatched - updateAt),
+          initialProjectionMs: rounded(afterMount - beforeMount), updateProjectionMs: rounded(afterAppend - beforeAppend),
+          initialPhases: phases(start, patched, mounted), updatePhases: phases(updateAt, updatePatched, updated),
           updateMs: rounded(updated - updateAt), settledMs: rounded(end - updateAt),
           gapsMs: measured.map(sample => sample.gap), above50ms: measured.filter(sample => sample.gap > 50).length,
           logHash: Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('') })
       }
-    } finally { dispose() }
+    } finally {
+      observer?.disconnect()
+      dispose()
+    }
     return results
   })
 }
