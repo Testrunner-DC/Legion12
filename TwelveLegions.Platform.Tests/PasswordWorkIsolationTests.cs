@@ -12,6 +12,31 @@ namespace TwelveLegions.Platform.Tests;
 public sealed class PasswordWorkIsolationTests
 {
     [Fact]
+    public async Task QueuedDenialYieldsAndCommitsEvenIfCallerDisconnects()
+    {
+        using var f = new Fixture();
+        var turn = Assert.IsType<SemaphoreSlim>(typeof(L12PlatformStore)
+            .GetField("_loginCommit", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(f.Store));
+        using var disconnected = new CancellationTokenSource();
+        var prior = AuthenticationState(f.Store);
+        Assert.True(await turn.WaitAsync(TimeSpan.FromSeconds(5)));
+        Task<L12AuthenticationResult> pending;
+        try
+        {
+            // No credential exists, so this can only yield at commit admission.
+            pending = f.Store.LoginAsync("absent-player", Fixture.Password, cancellationToken: disconnected.Token);
+            disconnected.Cancel();
+            Assert.False(pending.IsCompleted);
+            Assert.Equal(prior, AuthenticationState(f.Store));
+        }
+        finally { turn.Release(); }
+        var denial = await pending.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.False(denial.Success);
+        Assert.NotEqual(prior, AuthenticationState(f.Store));
+        Assert.Equal(1, turn.CurrentCount);
+    }
+
+    [Fact]
     public async Task LoginPasswordWorkDoesNotHoldTheSharedPlatformGate()
     {
         var root = Path.Combine(Path.GetTempPath(), $"l12-pw-isolation-{Guid.NewGuid():N}");
@@ -300,7 +325,7 @@ public sealed class PasswordWorkIsolationTests
         f.Store.StorageFailureInjector = null;
         Assert.Equal(0, notifications);
         Assert.Equal(beforeSessions, f.Store.Sessions(f.Owner.Id).Select(row => row.Id));
-        Assert.True(f.Store.Login(Fixture.Username, Fixture.Password).Success);
+        Assert.True((await f.Store.LoginAsync(Fixture.Username, Fixture.Password).WaitAsync(TimeSpan.FromSeconds(10))).Success);
         Assert.False(new L12PlatformStore(f.Path).Login(Fixture.Username, "replacement-123").Success);
     }
 
