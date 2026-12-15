@@ -10,7 +10,7 @@ import type { Card, PlayerView } from '../types'
 import { battlefieldSlotLabel } from './battlefieldTargetPresentation'
 import { canopicRelicPresentation } from './canopicRelicPresentation'
 import { canReplaceOwnCoveredCounter, isCounterTacticCard } from '../cardPresentation'
-import { blackLotusLogoUrl, factionLogoUrls, godPowerLogoUrl, roundCardUrl, siteBrandIconUrl } from '../specialAssets'
+import { blackLotusLogoUrl, factionLogoUrls, godPowerLogoUrl, siteBrandIconUrl } from '../specialAssets'
 import CardImage from '../CardImage.vue'
 import RoundCardImage from '../RoundCardImage.vue'
 import { landscapeTeleportTarget } from '../mobileViewport'
@@ -49,6 +49,7 @@ const props = defineProps<{
   paymentChoiceIds?: string[]
   paymentSelectedIds?: string[]
   mobileMoralePicker?: boolean
+  markerHost?: HTMLElement | null
   hiddenRevealCard?: Card | null
   interactionPromptActive?: boolean
   canActivateOsiris?: boolean
@@ -356,10 +357,20 @@ function temporaryMoraleChoiceId(index: number) {
 function temporaryMoralePayable(index: number) {
   return Boolean(props.controllable && props.paymentChoiceIds?.includes(temporaryMoraleChoiceId(index)))
 }
+function runePayable(index: number) {
+  return Boolean(props.controllable && props.paymentChoiceIds?.includes('rune:' + index))
+}
+function runeLabel(index: number) {
+  const status = index <= (props.player.specialZones?.runes ?? 0) ? '已获得' : '未获得'
+  const selected = props.paymentSelectedIds?.includes('rune:' + index)
+  const action = !runePayable(index) ? '' : props.mobileMoralePicker ? '，打开支付面板' : selected ? '，撤选' : '，选择支付'
+  return '符文 ' + index + ' · ' + status + action
+}
 function selectRunePayment(index: number) {
+  if (!runePayable(index)) return
   if (props.mobileMoralePicker) { emit('openMoralePayment'); return }
   const choiceId = `rune:${index}`
-  if (props.paymentChoiceIds?.includes(choiceId)) emit('paymentResource', choiceId)
+  emit('paymentResource', choiceId)
 }
 function beginCardAbility(card: Card) {
   const entries = modalAbilities(card)
@@ -424,23 +435,27 @@ onBeforeUnmount(() => {
     :data-player-index="player.playerIndex" :data-tutorial-player-index="player.playerIndex">
     <div class="commander-zone">
       <span v-if="mobileMoralePicker" class="mobile-hand-count" :aria-label="`${side === 'opponent' ? '对方' : '我方'}手牌 ${player.handCount ?? player.hand?.length ?? 0} 张`"><i>手牌</i><b>{{ player.handCount ?? player.hand?.length ?? 0 }}</b></span>
+      <Teleport :to="markerHost || 'body'" :disabled="!markerHost">
       <div v-if="player.faction === 'otherworld' || player.specialZones?.canopicTrack?.length"
-        class="master-marker-track" :class="{ runes: player.faction === 'otherworld', canopic: Boolean(player.specialZones?.canopicTrack?.length) }">
+        class="master-marker-track" :data-marker-side="side" :class="{ compact: mobileMoralePicker, relocated: markerHost, runes: player.faction === 'otherworld', canopic: Boolean(player.specialZones?.canopicTrack?.length) }">
         <em v-if="runesCountDelta !== null" :key="`rune-delta-${player.specialZones?.runes ?? 0}`" class="value-delta rune-delta"
           :class="{ gain: runesCountDelta > 0 }" aria-hidden="true">{{ runesCountDelta > 0 ? `+${runesCountDelta}` : runesCountDelta }}</em>
         <template v-if="player.faction === 'otherworld'">
-          <button v-for="index in 3" :key="index" type="button" class="rune-orb"
-            :class="{ active: index <= (player.specialZones?.runes ?? 0), payable: paymentChoiceIds?.includes(`rune:${index}`), selected: paymentSelectedIds?.includes(`rune:${index}`) }"
-            :disabled="!paymentChoiceIds?.includes(`rune:${index}`)"
-            :title="paymentChoiceIds?.includes(`rune:${index}`) ? '点击选择此符文' : (index <= (player.specialZones?.runes ?? 0) ? '可用符文' : '未获得符文')"
-            @click="selectRunePayment(index)">
-            <img :src="roundCardUrl('S02-06S1')" alt="符文" />
-          </button>
+          <span v-for="index in 3" :key="index" class="rune-slot" :title="runeLabel(index)" @click.stop
+            :tabindex="runePayable(index) ? undefined : 0" :data-hint="runeLabel(index)">
+            <button type="button" class="rune-orb"
+              :class="{ active: index <= (player.specialZones?.runes ?? 0), payable: runePayable(index) }"
+              :disabled="!runePayable(index)" :aria-label="runeLabel(index)"
+              :aria-pressed="runePayable(index) ? Boolean(paymentSelectedIds?.includes('rune:' + index)) : undefined"
+              @click.stop="selectRunePayment(index)">
+              <RoundCardImage card-id="S02-06S1" />
+            </button>
+          </span>
         </template>
         <template v-else>
           <button v-for="card in player.specialZones?.canopicTrack ?? []" :key="card.cardId" type="button"
             class="canopic-orb" :class="{ completed: card.completed, activatable: controllable && canActivateOsiris }"
-            :aria-disabled="!controllable || !canActivateOsiris"
+            :aria-label="card.name + (card.completed ? '，已置入' : '，未完成') + (controllable && canActivateOsiris ? '，发动特殊胜利' : '，查看')"
             :title="`${card.name}${card.completed ? '（已置入）' : '（未完成）'}${controllable && !canActivateOsiris ? `：${osirisVictoryDisabledReason || '当前不可发动特殊胜利'}` : ''}`"
             @mouseenter="emit('focus', card)" @focus="emit('focus', card)"
             @click.stop="emit('focus', card); controllable && canActivateOsiris && emit('ability', masterCard, 'isisVictory')">
@@ -448,6 +463,7 @@ onBeforeUnmount(() => {
           </button>
         </template>
       </div>
+      </Teleport>
       <div class="master-column" data-l12-zone="master" :class="{ 'face-in-motion': movingFaces?.master }">
         <button class="mini-master" data-l12-persistent-card-zone data-tutorial-anchor="master" :data-tutorial-player-index="player.playerIndex"
           :data-card-instance-id="`master-${player.playerIndex}`" :aria-label="`${player.master.masterName}，生命 ${player.master.hp}/${player.master.maxHp}`"
@@ -484,11 +500,12 @@ onBeforeUnmount(() => {
         <div v-if="player.specialZones?.trials?.length" class="trial-zone" :class="{ opponent: side === 'opponent' }">
           <button v-for="trial in player.specialZones.trials" :key="trial.instanceId" type="button" class="trial-card"
             :class="{ concealed: trial.hidden, 'own-concealed': trial.hidden && side === 'my', inactive: !trial.hidden && !trial.trialCompleted }"
+            :disabled="trial.hidden && side === 'opponent'"
             :title="trial.hidden && side === 'opponent' ? '对方未揭示的试炼' : trial.name"
             @mouseenter="(!trial.hidden || side === 'my') && emit('focus', trial)" @focus="(!trial.hidden || side === 'my') && emit('focus', trial)" @click.stop="(!trial.hidden || side === 'my') && selectZoneCard(trial)">
             <img v-if="trial.hidden" class="trial-card-back" src="/assets/l12/trial-back-v3.webp" :alt="side === 'my' ? '我方未揭示的试炼' : '试炼牌背'" />
             <CardImage v-else :card-id="trial.cardId" :legacy-url="trial.imageUrl" :alt="trial.name" intent="board" eager />
-            <b v-if="trial.instanceId === currentTrialInstanceId" class="trial-progress" aria-label="当前试炼进度">{{ trial.trialProgress ?? player.specialZones?.trialLevel ?? 0 }}</b>
+            <b v-if="(!trial.hidden || side === 'my') && trial.instanceId === currentTrialInstanceId" class="trial-progress" aria-label="当前试炼进度">{{ trial.trialProgress ?? player.specialZones?.trialLevel ?? 0 }}</b>
           </button>
         </div>
     </div>
@@ -698,9 +715,45 @@ onBeforeUnmount(() => {
 .morale-lock-icon{position:absolute;z-index:3;right:-10px;top:-3px;box-sizing:border-box;width:12px;height:10px;border:1px solid rgba(218,221,214,.76);border-radius:2px;background:rgba(7,9,10,.82);box-shadow:0 1px 3px rgba(0,0,0,.72);opacity:.78;pointer-events:none;transition:opacity .16s,transform .16s}.morale-lock-icon::before{content:'';position:absolute;left:2px;top:-6px;box-sizing:border-box;width:6px;height:7px;border:2px solid rgba(7,9,10,.92);border-bottom:0;border-radius:5px 5px 0 0}.morale-lock-icon::after{content:'';position:absolute;left:4px;top:3px;width:2px;height:4px;border-radius:1px;background:rgba(225,227,219,.82)}.morale-orb.selected .morale-lock-icon,.morale-orb.payable .morale-lock-icon{opacity:.32;transform:translate(2px,-2px) scale(.84)}
 .morale-orb.temporary-morale{position:relative;border-color:#f2f2ed;background:#050607;box-shadow:0 0 0 2px #121416,0 0 10px rgba(255,255,255,.35);cursor:default;opacity:1!important}.morale-orb.temporary-morale img{width:16px;height:16px;object-fit:contain}.morale-orb.temporary-morale.payable{cursor:pointer;border-color:#72e29f;box-shadow:0 0 0 2px #121416,0 0 12px rgba(82,213,138,.78)}
 .faction-tianting{--faction-morale-active:#dbbc00;--faction-morale-rested:#665a08;--faction-morale-border:#fff0a0}.faction-otherworld{--faction-morale-active:#31873f;--faction-morale-rested:#173e20;--faction-morale-border:#9be5a7}.faction-gaotianyuan{--faction-morale-active:#db0d17;--faction-morale-rested:#681118;--faction-morale-border:#ffacb0}.faction-asgard{--faction-morale-active:#342f2f;--faction-morale-rested:#1c1919;--faction-morale-border:#b9aeae}.faction-taiyangcheng{--faction-morale-active:#74227e;--faction-morale-rested:#38123d;--faction-morale-border:#dfa3e6}.faction-universal{--faction-morale-active:#b4b2af;--faction-morale-rested:#555451;--faction-morale-border:#f0efeb}.faction-olympus{--faction-morale-active:#075b76;--faction-morale-rested:#173844;--faction-morale-border:#86d7ee}
-.master-column{position:relative;display:grid;align-content:start;justify-items:center;gap:5px;min-width:88px}.master-column .mini-master{position:relative;inset:auto;display:grid;place-items:center;container-type:size}.master-column .mini-master.tapped{transform:none!important}.master-visual-body{position:absolute;inset:0;display:grid;place-items:center;overflow:hidden;border-radius:inherit;font-style:normal;pointer-events:none}.master-column .mini-master :deep(.master-art){grid-area:1/1;transform-origin:center}.master-column .mini-master.tapped :deep(.master-art){width:calc(100cqw * 5 / 7);height:100cqw;max-width:100cqh;max-height:100cqw;transform:rotate(90deg)}.master-marker-track{position:absolute;z-index:9;left:8px;top:-43px;display:flex;width:198px;height:36px;align-items:center;justify-content:flex-start;gap:5px;pointer-events:auto}.side-opponent .master-marker-track{top:auto;bottom:-43px}.master-marker-track.canopic{justify-content:space-between;gap:3px}.special-lane{display:none;position:absolute;z-index:18;left:8px;right:auto;width:296px;height:168px;pointer-events:none}.special-lane.visible{display:grid;align-content:center;justify-items:center}.side-opponent .special-lane{top:auto;bottom:calc(100% + 8px)}.side-my .special-lane{left:12px;top:calc(100% + 8px);bottom:auto;width:140px}.trial-zone{position:relative;z-index:6;display:flex;width:max-content;max-width:100%;align-items:center;justify-content:center;gap:8px;pointer-events:auto}.trial-card{position:relative;width:112px;height:auto;aspect-ratio:1752/1255;padding:0;border:1px solid #8dc6b2;background:#080b0b;overflow:hidden;box-shadow:0 6px 16px #000}.side-my .trial-card{width:123.2px}.trial-card .l12-card-image,.trial-card-back{width:100%;height:100%;object-fit:contain;background:#080b0b}.trial-card.inactive .l12-card-image{filter:grayscale(.85) brightness(.52)}.trial-card.concealed .l12-card-image{filter:none}.trial-card b{position:absolute;left:50%;top:50%;display:grid;min-width:30px;height:30px;place-items:center;padding:0 6px;border:2px solid #79c889;border-radius:50%;background:#102e17ed;color:#fff;font-size:max(16px,var(--l12-board-copy,13px));box-shadow:0 0 11px rgba(49,135,63,.82);transform:translate(-50%,-50%)}.rune-orb{width:36px;height:36px;min-width:36px;padding:0;border:1px solid #596661;border-radius:50%;overflow:hidden;background:#111;filter:grayscale(1) brightness(.38)}.rune-orb.active{border-color:#80d69c;filter:none;box-shadow:0 0 8px rgba(49,135,63,.7)}.rune-orb.payable{cursor:pointer;box-shadow:0 0 0 2px #75e0a1,0 0 13px rgba(49,135,63,.9)}.rune-orb.selected{border-color:#fff0a0;box-shadow:0 0 0 3px #d8b34d,0 0 15px rgba(216,179,77,.95)}.rune-orb:disabled{cursor:default;opacity:1}.rune-orb img{width:100%;height:100%;object-fit:cover;object-position:center 14%;transform:scale(1.1)}
-.canopic-orb{width:36px;height:36px;min-width:36px;padding:0;overflow:hidden;border:1px solid #63555a;border-radius:50%;background:#090a0b;filter:grayscale(1) brightness(.3);cursor:pointer}.canopic-orb :deep(.l12-round-card-image){width:100%;height:100%;transform:scale(1.12)}.canopic-orb.completed{border-color:#d0aa52;filter:none;box-shadow:0 0 7px rgba(208,170,82,.65)}.canopic-orb.activatable{border-color:#6ee2a0;box-shadow:0 0 9px rgba(82,213,138,.8);animation:canopic-ready 1.25s ease-in-out infinite alternate}@keyframes canopic-ready{to{transform:translateY(-2px);filter:brightness(1.18)}}
+.master-column{position:relative;display:grid;align-content:start;justify-items:center;gap:5px;min-width:88px}.master-column .mini-master{position:relative;inset:auto;display:grid;place-items:center;container-type:size}.master-column .mini-master.tapped{transform:none!important}.master-visual-body{position:absolute;inset:0;display:grid;place-items:center;overflow:hidden;border-radius:inherit;font-style:normal;pointer-events:none}.master-column .mini-master :deep(.master-art){grid-area:1/1;transform-origin:center}.master-column .mini-master.tapped :deep(.master-art){width:calc(100cqw * 5 / 7);height:100cqw;max-width:100cqh;max-height:100cqw;transform:rotate(90deg)}.master-marker-track{position:absolute;z-index:9;left:8px;top:-43px;display:flex;width:198px;height:36px;align-items:center;justify-content:flex-start;gap:5px;pointer-events:auto}.side-opponent .master-marker-track{top:auto;bottom:-43px}.special-lane{display:none;position:absolute;z-index:18;left:8px;right:auto;width:296px;height:168px;pointer-events:none}.special-lane.visible{display:grid;align-content:center;justify-items:center}.side-opponent .special-lane{top:auto;bottom:calc(100% + 8px)}.side-my .special-lane{left:12px;top:calc(100% + 8px);bottom:auto;width:140px}.trial-zone{position:relative;z-index:6;display:flex;width:max-content;max-width:100%;align-items:center;justify-content:center;gap:8px;pointer-events:auto}.trial-card{position:relative;width:112px;height:auto;aspect-ratio:1752/1255;padding:0;border:1px solid #8dc6b2;background:#080b0b;overflow:hidden;box-shadow:0 6px 16px #000}.side-my .trial-card{width:123.2px}.trial-card .l12-card-image,.trial-card-back{width:100%;height:100%;object-fit:contain;background:#080b0b}.trial-card.inactive .l12-card-image{filter:grayscale(.85) brightness(.52)}.trial-card.concealed .l12-card-image{filter:none}.trial-card b{position:absolute;left:50%;top:50%;display:grid;min-width:30px;height:30px;place-items:center;padding:0 6px;border:2px solid #79c889;border-radius:50%;background:#102e17ed;color:#fff;font-size:max(16px,var(--l12-board-copy,13px));box-shadow:0 0 11px rgba(49,135,63,.82);transform:translate(-50%,-50%)}
+/* Both marker types use the same hit cell and circular image, including its fallback. */
+.master-marker-track {
+  --marker-step:36px;--marker-size:32px;--marker-hit:39px;
+  width:max-content;height:var(--marker-hit);gap:0;
+}
+.master-marker-track.compact { --marker-step:24px;--marker-size:20px;--marker-hit:clamp(24px,calc(var(--l12-viewport-height,100vh) - 360px),30px) }
+.master-marker-track.relocated {
+  position:relative;inset:auto;display:grid;grid-template-columns:repeat(3,24px);
+  --marker-hit:24px;height:auto;justify-content:start;
+}
+.rune-slot,.rune-orb,.canopic-orb {
+  position:relative;display:grid;box-sizing:border-box;place-items:center;flex:none;
+  width:var(--marker-step);min-width:0;height:var(--marker-hit);min-height:0;
+  padding:0;border:0;background:none;box-shadow:none;opacity:1;
+}
+.master-marker-track :deep(.l12-round-card-image) {
+  box-sizing:border-box;width:var(--marker-size);height:var(--marker-size);
+  border:1px solid #738082;filter:grayscale(1) brightness(.54);pointer-events:none;
+}
+.master-marker-track :is(.active,.completed) :deep(.l12-round-card-image) { filter:none;border-color:#d9b972 }
+.master-marker-track :is(.payable,.activatable) :deep(.l12-round-card-image) { outline:2px solid #79e5c0;outline-offset:-2px }
+.master-marker-track :is(button,.rune-slot):focus-visible { outline:2px solid #8cebea;outline-offset:-2px }
+.rune-orb:disabled { opacity:1;pointer-events:none }
+.rune-slot[tabindex]:focus::after {
+  content:attr(data-hint);position:absolute;z-index:3;bottom:100%;left:0;padding:4px;
+  color:#f2f3ed;background:#071419;font-size:13px;white-space:nowrap;pointer-events:none;
+}
+.relocated .rune-slot[tabindex]:focus::after {
+  left:0;width:72px;box-sizing:border-box;white-space:normal;text-align:center;font-size:11px;
+}
+.relocated .rune-slot:nth-of-type(2):focus::after { left:-24px }
+.relocated .rune-slot:nth-of-type(3):focus::after { left:-48px }
+.rune-orb[aria-pressed=true]::after {
+  content:'✓';position:absolute;bottom:1px;right:0;border-radius:50%;background:#f8d784;
+  color:#101817;font-size:12px;font-weight:900;line-height:1.1;
+}
 .master-marker-track{top:-70px}.side-opponent .master-marker-track{top:auto;bottom:-70px}
+.master-marker-track.relocated{inset:auto}
 .value-badge{display:grid!important;min-width:25px!important;height:22px!important;place-items:center!important;padding:0 6px!important;border:1px solid #f2f0e6!important;border-radius:2px!important;background:#090b0d!important;color:#fff!important;box-shadow:0 2px 0 #000,0 0 0 1px rgba(0,0,0,.65)!important;font-weight:900!important;line-height:1!important}.value-badge small{margin-left:1px;color:#bfc3c0;font-size:.62em}.pile .pile-count{position:absolute;z-index:8;right:3px;top:3px}.mini-master .master-health{position:absolute;z-index:8;right:3px;bottom:3px;display:inline-flex!important;width:max-content;min-width:44px!important;align-items:center;justify-content:center;white-space:nowrap}.master-protection-icon{position:absolute;z-index:9;left:4px;top:4px;display:grid;width:18px;height:18px;place-items:center;border:1px solid #75c79c;border-radius:2px;background:rgba(8,11,12,.94);color:#a4e7bd;font-size:var(--l12-board-copy,13px);font-style:normal;line-height:1}.morale-count{display:grid;min-width:42px;height:24px;place-items:center;padding:0 7px;border:1px solid #cbc6b8;background:#080a0b;color:#fff;box-shadow:0 2px 0 #000;font-size:var(--l12-board-copy,13px);line-height:1;white-space:nowrap}.morale-orb[aria-disabled="true"]{cursor:default}.morale-orb.active-morale[aria-disabled="true"],.morale-orb.active-god-power[aria-disabled="true"]{opacity:1}
 .master-column .mini-master .master-health{right:6px;bottom:5px;min-width:58px!important;height:32px!important;padding:0 8px!important;font-size:max(21px,var(--l12-board-copy,13px))!important}.master-column .mini-master .master-health small{margin-left:2px;font-size:var(--l12-board-copy,13px)!important}
 .resource-morale-stack .morale-orb{width:32px;height:32px;min-width:32px}.resource-morale-stack .morale-orb img{width:21px;height:21px}.resource-morale-stack .morale-orb.temporary-morale img{width:23px;height:23px}
@@ -713,7 +766,14 @@ onBeforeUnmount(() => {
 .commander-zone{grid-template-columns:140px 132.25px}.battle-zone{transform:none}.mat-piles{transform:none}
 .relic-zone{box-sizing:border-box;width:132.25px;height:185.15px;aspect-ratio:5/7;display:grid;place-items:center;overflow:hidden;container-type:size}.relic-zone :deep(.card-tile){width:127.65px;height:178.71px;flex-basis:127.65px;aspect-ratio:5/7}.relic-zone :deep(.card-tile.tapped){width:calc(100cqw * 5 / 7);height:100cqw;max-width:100cqh;max-height:100cqw;flex-basis:calc(100cqw * 5 / 7)}
 .special-lane{left:6px;width:152px;height:286px}.special-lane.visible{align-content:start}.side-opponent .special-lane{top:auto;bottom:calc(100% + 11px);align-content:end}.side-my .special-lane{left:6px;top:calc(100% + 11px);bottom:auto;width:152px;align-content:start}
-.trial-zone{flex-direction:column}.side-opponent .trial-zone{flex-direction:column-reverse}.trial-card,.side-my .trial-card{width:135.52px}
+/* Leave the hand hit layer intact, including the narrower timed lane. */
+.special-lane.visible:has(.trial-card + .trial-card){width:176px}
+.trial-zone:has(.trial-card + .trial-card) .trial-card { width:84px }
+.trial-zone:has(.trial-card + .trial-card) .trial-progress {
+  inset:auto 2px 2px auto;transform:none;width:28px;min-width:28px;height:28px;min-height:28px;
+  padding:0;font-size:18px;box-shadow:none;
+}
+.trial-zone{flex-direction:row}.trial-card,.side-my .trial-card{width:135.52px}
 .morale-orb{transition:filter var(--l12-dur-2),box-shadow var(--l12-dur-2),border-color var(--l12-dur-2),background var(--l12-dur-2)}
 .morale-orb.rested-morale,.morale-orb.rested-god-power{animation:l12-orb-rest var(--l12-dur-2) var(--l12-ease-standard)}
 .rune-delta{right:auto;left:50%;transform:translateX(-50%);top:-14px}
@@ -736,6 +796,14 @@ onBeforeUnmount(() => {
 :global(html[data-l12-animation="off"] .master-health-hit),:global(html[data-l12-animation="off"] .master-health-heal),:global(html[data-l12-animation="off"] .master-health-delta){animation:none}
 @keyframes l12-orb-rest{0%{scale:1}45%{scale:.85}100%{scale:1}}
 .faction-effect-actions{grid-auto-rows:96px}.faction-effect-actions button{box-sizing:border-box;height:96px;min-height:96px;max-height:96px;overflow:hidden}.faction-effect-actions button :is(strong,span){overflow:hidden}.faction-effect-actions button strong{display:block;text-overflow:ellipsis;white-space:nowrap}.faction-effect-actions button span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3}
+
+.resource-zone :is(.resource-morale-stack,.resource-morale-label,.resource-morale-count,.resource-morale-summary) {
+  border-color:transparent;background:transparent;box-shadow:none;
+}
+.resource-zone .resource-morale-summary { background:linear-gradient(90deg,#0711168c,#07111640) }
+.resource-zone button.resource-morale-summary:focus-visible,.trial-card:focus-visible { outline:2px solid #80e4e1;outline-offset:-2px }
+.mat-piles .pile:has(.pile-card .l12-card-image):not(:hover,:focus-visible,.face-in-motion),
+.relic-zone:has(> .card-tile):not(:hover,:focus-within,.has-retained-relics) { border-color:transparent;box-shadow:none }
 </style>
 
 <style scoped>

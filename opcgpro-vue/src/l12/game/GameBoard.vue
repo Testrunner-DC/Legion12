@@ -113,6 +113,7 @@ const {
   scale,
   compactViewport,
   mobileLandscapeViewport,
+  useMarkerRail,
 } = useBattleViewportLayout({
   stageSize,
   gmPanelOpen: () => props.gmPanelOpen,
@@ -123,6 +124,11 @@ const {
     measureRecordDock()
   }),
 })
+const upperMarkerHost = ref<HTMLElement | null>(null)
+const lowerMarkerHost = ref<HTMLElement | null>(null)
+function hasMasterMarkers(player: typeof props.game.players[number]) {
+  return player.faction === 'otherworld' || Boolean(player.specialZones?.canopicTrack?.length)
+}
 const mobileRecordOpen = ref(false)
 const mobileRecordMinimized = ref(false)
 const passiveWaitTarget = ref<HTMLElement | null>(null)
@@ -1800,10 +1806,10 @@ function statusTexts(card: Card) {
     </Teleport>
     <div class="board-stage" :style="{ width: `${stageSize.width}px`, height: `${stageSize.height}px`, transform: `scale(${scale})`, '--l12-board-copy': `${adaptiveBoardToken(13, scale)}px`, '--l12-board-meta': `${adaptiveBoardToken(11, scale)}px`, '--l12-board-micro': `${adaptiveBoardToken(9, scale)}px`, '--l12-effect-copy': `${adaptiveBoardToken(13, scale)}px` }">
       <div class="stage-layout">
-        <aside class="board-rail left-rail">
+        <aside class="board-rail left-rail" :class="{ 'compact-secondary': useMarkerRail && (hasMasterMarkers(viewMe) || hasMasterMarkers(viewEnemy)) }">
           <span v-if="mobileLandscapeViewport" class="mobile-detail-handle-reservation" aria-hidden="true" />
+          <div v-if="useMarkerRail && hasMasterMarkers(viewEnemy)" ref="upperMarkerHost" class="mobile-marker-rail opponent" />
           <section v-if="mobileLandscapeViewport && viewEnemy.specialZones?.trials?.length" class="mobile-extra-zone mobile-extra-zone-opponent" aria-label="对方额外区">
-            <small>对方额外区</small>
             <div>
               <button v-for="trial in viewEnemy.specialZones.trials" :key="trial.instanceId" type="button" class="mobile-extra-card"
                 :class="{ concealed: trial.hidden, inactive: !trial.hidden && !trial.trialCompleted }"
@@ -1811,7 +1817,7 @@ function statusTexts(card: Card) {
                 @mouseenter="!trial.hidden && (focusCard = trial)" @click.stop="!trial.hidden && selectMobileTrialFor(viewEnemy.playerIndex, trial)">
                 <img v-if="trial.hidden" class="trial-card-back" src="/assets/l12/trial-back-v3.webp" alt="对方未揭示的试炼" />
                 <CardImage v-else :card-id="trial.cardId" :legacy-url="trial.imageUrl" :alt="trial.name" intent="board" eager />
-                <b v-if="isCurrentTrial(viewEnemy.specialZones?.trials, trial)" aria-label="当前试炼进度">{{ trial.trialProgress ?? viewEnemy.specialZones?.trialLevel ?? 0 }}</b>
+                <b v-if="!trial.hidden && isCurrentTrial(viewEnemy.specialZones?.trials, trial)" aria-label="当前试炼进度">{{ trial.trialProgress ?? viewEnemy.specialZones?.trialLevel ?? 0 }}</b>
               </button>
             </div>
           </section>
@@ -1841,7 +1847,6 @@ function statusTexts(card: Card) {
             </section>
           </div>
           <section v-if="mobileLandscapeViewport && viewMe.specialZones?.trials?.length" class="mobile-extra-zone mobile-extra-zone-my" aria-label="我方额外区">
-            <small>我方额外区</small>
             <div>
               <button v-for="trial in viewMe.specialZones.trials" :key="trial.instanceId" type="button" class="mobile-extra-card"
                 :class="{ concealed: trial.hidden, inactive: !trial.hidden && !trial.trialCompleted }"
@@ -1853,6 +1858,7 @@ function statusTexts(card: Card) {
               </button>
             </div>
           </section>
+          <div v-if="useMarkerRail && hasMasterMarkers(viewMe)" ref="lowerMarkerHost" class="mobile-marker-rail my" />
           <div class="left-detail-layout">
             <div class="left-card-column">
               <div ref="inspectorAnchor" class="card-inspector-anchor" data-ui-contract="selected-card-inspector-anchor">
@@ -1860,7 +1866,6 @@ function statusTexts(card: Card) {
                 <div class="board-rail inspector-style-scope">
                   <div class="inspector-stack" data-ui-contract="selected-card-inspector-stack" :style="modalInspectorVisible ? inspectorFloatStyle : undefined" :class="{ 'card-inspector-floating': modalInspectorVisible }">
                     <section class="grand-panel card-inspector archive-detail" data-ui-contract="selected-card-inspector" :data-inspector-provenance="inspectorProvenance" :class="{ 'horizontal-inspector': inspectorFocusCard && isHorizontalCardType(inspectorFocusCard.cardType), 'card-inspector-auto-face-suppressed': autoInspectorFaceSuppressed }">
-                      <i class="corner tl"/><i class="corner tr"/><i class="corner bl"/><i class="corner br"/>
                       <template v-if="inspectorFocusCard && focusDetailCard">
                         <CardDetailContent :card="focusDetailCard" :show-catalog-only="false" />
                         <section v-if="statusTexts(inspectorFocusCard).length" class="archive-effect battle-card-status"><b>当前状态</b><ul class="inspector-statuses"><li v-for="text in statusTexts(inspectorFocusCard)" :key="text">{{ text }}</li></ul></section>
@@ -1912,7 +1917,7 @@ function statusTexts(card: Card) {
               :synchronizing="synchronizingAuthoritySnapshot"
               :paused="modalPresentationPaused"
               :playback-speed="replayPlaybackSpeed" :sequence-coordinator="cardPresentationCoordinator" />
-            <PlayerMat class="battlefield-half opponent-half" :player="viewEnemy" :moving-faces="enemyMovingFaces" side="opponent" :controllable="isControlledPlayer(viewEnemy.playerIndex)"
+            <PlayerMat class="battlefield-half opponent-half" :player="viewEnemy" :marker-host="upperMarkerHost" :moving-faces="enemyMovingFaces" side="opponent" :controllable="isControlledPlayer(viewEnemy.playerIndex)"
               :mobile-layout="mobileLandscapeViewport"
               :active="game.activePlayer === viewEnemy.playerIndex && !combat && !(mode === 'attack' && selectedId)" :viewer-player-index="game.you"
               :selected-id="selectedId" :selected-ids="supportIds" :actions-enabled="!hasBlockingPrompt && !readOnly && isControlledPlayer(viewEnemy.playerIndex) && isMyMain && !freeActionBusy"
@@ -1930,7 +1935,7 @@ function statusTexts(card: Card) {
               :combat-attacker-id="combat?.attackerOwner.playerIndex === viewEnemy.playerIndex ? combat.attacker.instanceId : null"
               :combat-target-id="combat?.targetOwner.playerIndex === viewEnemy.playerIndex ? combat.target?.instanceId : null"
               :combat-target-master="combat?.targetOwner.playerIndex === viewEnemy.playerIndex && !combat.target"
-              :payment-choice-ids="paymentChoiceIds" :payment-selected-ids="mobileLandscapeViewport ? selectedPaymentIds : paymentResourceIds"
+              :payment-choice-ids="readOnly ? undefined : paymentChoiceIds" :payment-selected-ids="mobileLandscapeViewport ? selectedPaymentIds : paymentResourceIds"
               :mobile-morale-picker="mobileMoralePickerEnabled"
               :master-targetable="!isControlledPlayer(viewEnemy.playerIndex) && !combat && selectedAttackTargets.includes('master')"
               @slot="(row, slot, card) => slotFor(viewEnemy.playerIndex, row, slot, card)" @master="masterFor(viewEnemy.playerIndex)"
@@ -2020,7 +2025,7 @@ function statusTexts(card: Card) {
             </div></BattleDockPortal>
             <BattleDockPortal lane="context"><button v-if="mobileLandscapeViewport && combat && game.phase === 'Defense' && game.pendingDefense?.stage === 'DefenseChoice' && combatDecisionMinimized"
               class="combat-decision-restore" type="button" @click="combatDecisionMinimized = false">恢复支援/抵挡</button></BattleDockPortal>
-            <PlayerMat class="battlefield-half my-half" :player="viewMe" :moving-faces="myMovingFaces" side="my" :controllable="isControlledPlayer(viewMe.playerIndex)"
+            <PlayerMat class="battlefield-half my-half" :player="viewMe" :marker-host="lowerMarkerHost" :moving-faces="myMovingFaces" side="my" :controllable="isControlledPlayer(viewMe.playerIndex)"
               :mobile-layout="mobileLandscapeViewport"
               :active="game.activePlayer === viewMe.playerIndex && !combat && !(mode === 'attack' && selectedId)" :viewer-player-index="game.you"
               :turn-serial="game.turnSerial" :round="game.round" :hidden-reveal-card="hiddenRevealCard" :interaction-prompt-active="Boolean(hasBlockingPrompt)"
@@ -2032,7 +2037,7 @@ function statusTexts(card: Card) {
               :selection-mode="selectionModeFor(viewMe.playerIndex)" :targetable-ids="targetableIdsFor(viewMe.playerIndex)"
               :prompt-slot-ids="boardSlotTargetPlayerIndex === viewMe.playerIndex ? (boardSlotPrompt?.validChoices ?? []) : []"
               :attackable-ids="isControlledPlayer(viewMe.playerIndex) ? attackableIds : []" :response-playable-ids="isControlledPlayer(viewMe.playerIndex) ? responsePlayableIds : []"
-              :selected-target-ids="boardTargetIds" :public-target-ids="declaredPublicTargetIds" :response-target-ids="responseTargetIds" :payment-choice-ids="paymentChoiceIds" :payment-selected-ids="mobileLandscapeViewport ? selectedPaymentIds : paymentResourceIds" :mobile-morale-picker="mobileMoralePickerEnabled"
+              :selected-target-ids="boardTargetIds" :public-target-ids="declaredPublicTargetIds" :response-target-ids="responseTargetIds" :payment-choice-ids="readOnly ? undefined : paymentChoiceIds" :payment-selected-ids="mobileLandscapeViewport ? selectedPaymentIds : paymentResourceIds" :mobile-morale-picker="mobileMoralePickerEnabled"
               :can-activate-osiris="isControlledPlayer(viewMe.playerIndex) && canActivateOsiris"
               :osiris-victory-disabled-reason="osirisVictoryDisabledReason"
               :combat-attacker-id="combat?.attackerOwner.playerIndex === viewMe.playerIndex ? combat.attacker.instanceId : null"
@@ -2422,5 +2427,12 @@ function statusTexts(card: Card) {
 .board-unavailable-veil p{margin:0;color:#f0e6d2;font-size:var(--l12-board-copy,15px);font-weight:900}
 .board-unavailable-veil small{color:rgba(240,230,210,.72);font-size:var(--l12-board-meta,12px)}
 
+
+/* Keep the inspection surface and its scroll owner, remove static nested outlines. */
+.card-inspector.archive-detail,.right-rail .record-log { border-color:transparent;box-shadow:none }
+.card-inspector :deep(.archive-tags span) { border:0;background:none;padding-inline:0;margin-right:6px;color:#9dc6c7 }
+.card-inspector :deep(.card-detail-copy dl) { border-inline:0 }
+.card-inspector :deep(.card-detail-copy :is(dt,dd)) { border-inline:0;text-align:left;background:none }
+.card-inspector :deep(.card-detail-copy dt) { color:#9ab3bb }
 </style>
 <style scoped src="./GameBoard.mobile.css"></style>

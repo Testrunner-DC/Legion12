@@ -293,7 +293,13 @@ try {
       }
       const cards = Object.entries(categories).flatMap(([category, elements]) => elements.map(element => ({ category, ...rect(element) })))
       const formations = shown('.battlefield-half .formation').map(formation => ({ formation:rect(formation), slots:[...formation.querySelectorAll('.formation-slot')].map(rect) }))
-      const markers = shown('.battlefield-half .master-marker-track :is(.rune-orb,.canopic-orb)').map(element => { const atPoint=document.elementFromPoint(element.getBoundingClientRect().left+element.getBoundingClientRect().width/2,element.getBoundingClientRect().top+element.getBoundingClientRect().height/2); return ({ ...rect(element), round:Math.abs(element.getBoundingClientRect().width-element.getBoundingClientRect().height)<=1, topElement:atPoint?.closest('.rune-orb,.canopic-orb')===element, topClass:typeof atPoint?.className==='string'?atPoint.className:atPoint?.tagName }) })
+      const markers = shown('.master-marker-track :is(.rune-slot,.canopic-orb)').map(element => {
+        const box=element.getBoundingClientRect()
+        const image=element.querySelector('.l12-round-card-image').getBoundingClientRect()
+        const hit=document.elementFromPoint(box.left+box.width/2,box.top+box.height/2)
+        return {...rect(element),round:Math.abs(image.width-20)<=.5 && Math.abs(image.height-20)<=.5,
+          topElement:element.contains(hit),topClass:hit?.className}
+      })
       const blockers = shown('.battlefield-half :is(.formation,.relic-zone)').map(rect)
       return { cards, formations, markers, blockers, width:innerWidth, height:innerHeight }
     })

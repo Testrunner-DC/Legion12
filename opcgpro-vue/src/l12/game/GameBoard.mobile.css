@@ -2,7 +2,7 @@
    landscape view, so no desktop grid is affected by these rules. */
 .mobile-landscape-board{top:0!important;right:0!important;bottom:0!important;left:0!important;padding:4px!important;overflow:hidden}.mobile-landscape-board .board-stage{width:100%!important;height:100%!important;min-width:0!important;min-height:0!important;aspect-ratio:auto!important;transform:none!important;--l12-board-copy:12px!important;--l12-board-meta:10px!important;--l12-board-micro:9px!important}.mobile-landscape-board .stage-layout{height:100%;grid-template-columns:112px 42px minmax(0,1fr) 112px;gap:4px}.mobile-landscape-board .left-rail{min-height:0;overflow:hidden}.mobile-landscape-board .left-detail-layout{display:none}.mobile-landscape-board .left-disaster-row{grid-template-columns:1fr;gap:4px}.mobile-landscape-board .left-disaster-row>.grand-panel{min-height:0}.mobile-landscape-board .session-disaster-panel{padding:4px!important}.mobile-landscape-board .session-disaster-panel h3{font-size:10px}.mobile-landscape-board .session-disaster-strip{grid-template-columns:repeat(4,minmax(0,1fr));gap:3px}.mobile-landscape-board .session-disaster-strip button{width:auto;min-width:0;height:auto;aspect-ratio:1}.mobile-landscape-board .current-disaster-panel{padding:3px!important}.mobile-landscape-board .phase-column{margin-block:0;padding:3px!important;gap:3px}.mobile-landscape-board .phase-disaster-value{min-height:38px;gap:2px;padding:2px}.mobile-landscape-board .phase-disaster-value img{width:18px;height:20px}.mobile-landscape-board .phase-disaster-value b{font-size:20px}.mobile-landscape-board .board-center{--l12-hand-lane-height:50px;grid-template-rows:var(--l12-hand-lane-height) 34px minmax(0,1fr) 34px var(--l12-hand-lane-height);gap:2px}.mobile-landscape-board .board-center>.l12-hand{width:calc(100% - 112px);height:var(--l12-hand-lane-height)!important;min-height:var(--l12-hand-lane-height);transform:none}.mobile-landscape-board .board-status-lane{height:34px!important;min-height:34px!important}.mobile-landscape-board .felt-board{--l12-board-seam-safe-height:18px;--l12-battlefield-half-height:0px;min-height:0}.mobile-landscape-board .battlefield-half{min-width:0;min-height:0;overflow:clip}.mobile-landscape-board .battlefield-half :deep(.l12-player-mat){width:100%;height:100%;min-width:0;min-height:0;grid-template-rows:minmax(0,1fr)}.mobile-landscape-board .battlefield-half :deep(.battle-zone){width:100%;height:100%;min-width:0;min-height:0;align-self:stretch}.mobile-landscape-board .felt-board :deep(.formation){height:100%;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));justify-content:stretch;gap:2px}.mobile-landscape-board .felt-board :deep(.formation-slot .card-tile),.mobile-landscape-board .felt-board :deep(.formation-slot .card-tile.tapped){width:min(100%,54px);height:auto;max-height:76px;aspect-ratio:5/7;flex-basis:auto}.mobile-landscape-board .right-rail{grid-template-rows:auto minmax(0,1fr) auto;min-height:0;overflow:hidden}.mobile-landscape-board .player-panel{min-height:0;padding:4px!important}.mobile-landscape-board .player-panel>hr,.mobile-landscape-board .right-rail .record-log{display:none}.mobile-landscape-board .player-summary{gap:2px}.mobile-landscape-board .player-summary-primary>strong{font-size:12px!important}.mobile-landscape-board .player-summary-meta{gap:2px;font-size:9px}.mobile-landscape-board .connection-state{font-size:9px!important}.mobile-landscape-board .right-rail .action-panel{max-height:78px;padding:4px!important}.mobile-landscape-board .right-rail .action-panel h3{display:none}.mobile-landscape-board .board-target-controls{top:4px;max-width:calc(100vw - 16px);padding:6px 8px}.mobile-landscape-board .board-target-controls strong{max-width:46vw}.mobile-landscape-board .resource-payment-controls{bottom:4px;top:auto}.mobile-landscape-board .battlefield-half :deep(.resource-zone){transform:scale(.78);transform-origin:center}.mobile-landscape-board .public-reveal-cards .l12-card-image{width:72px;height:101px}.mobile-landscape-board .dice-reveal-values b{width:46px;height:46px;font-size:28px}.mobile-landscape-board .battlefield-half :deep(.resource-zone){width:96px;max-width:96px;gap:3px;transform:none}.mobile-landscape-board .battlefield-half :deep(.resource-faction-action),.mobile-landscape-board .battlefield-half :deep(.resource-morale-summary),.mobile-landscape-board .battlefield-half :deep(.resource-morale-stack){width:96px;max-width:96px}.mobile-landscape-board .battlefield-half :deep(.resource-morale-summary){grid-template-columns:42px 54px;height:28px}.mobile-landscape-board .battlefield-half :deep(.resource-morale-label),.mobile-landscape-board .battlefield-half :deep(.resource-morale-count){width:auto;min-width:0;height:28px;min-height:28px;padding:0 3px;font-size:11px}.mobile-landscape-board .battlefield-half :deep(.resource-morale-stack){display:grid;grid-template-columns:repeat(auto-fit,minmax(18px,1fr));grid-auto-rows:18px;min-height:0;gap:2px;padding:3px}.mobile-landscape-board .battlefield-half :deep(.resource-morale-stack .morale-orb){width:18px;height:18px;min-width:18px;justify-self:center}.mobile-landscape-board .battlefield-half :deep(.resource-morale-stack .morale-orb img){width:12px;height:12px}.mobile-record-overlay{position:fixed;z-index:2147483600;inset:0;display:flex;min-height:0;flex-direction:column;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));background:rgba(5,8,9,.985);color:#edf1ec}.mobile-record-overlay header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:4px 0 10px;border-bottom:1px solid #46504e}.mobile-record-overlay h2{margin:0;font-size:18px}.mobile-record-overlay button{min-width:72px;min-height:36px;border:1px solid #7f8a86;background:#172021;color:#fff;font-weight:900}.mobile-record-overlay :deep(.event-list){min-height:0;flex:1;overflow:auto;padding:12px 2px}.mobile-morale-overlay header small{display:block;margin-top:3px;color:#b8c5c0;font-weight:800}.mobile-morale-prompt{margin:10px 0 6px;color:#e7ece6;font-size:13px;font-weight:800}.mobile-morale-picker{display:grid;min-height:0;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;overflow:auto;padding:4px 0}.mobile-morale-picker>p{grid-column:1/-1;color:#b7c0bb;text-align:center}.mobile-morale-choice{display:flex;min-width:0;min-height:66px;align-items:center;gap:9px;padding:7px 9px;text-align:left}.mobile-morale-choice img{width:35px;height:35px;flex:none;object-fit:contain}.mobile-morale-choice span{display:grid;min-width:0;gap:3px}.mobile-morale-choice small{overflow:hidden;color:#c1cbc5;font-size:11px;text-overflow:ellipsis;white-space:nowrap}.mobile-morale-choice:disabled{opacity:1}.mobile-morale-choice:disabled small{color:#a8b2ad}.mobile-morale-choice.selected{border-color:#f1c75b;background:#554414;box-shadow:0 0 0 2px rgba(241,199,91,.45)}.mobile-morale-choice.god-power{border-color:#60cde8}.mobile-morale-choice.temporary{border-color:#e9e9dc}.mobile-morale-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;padding-top:9px;border-top:1px solid #46504e}.mobile-morale-actions .primary{border-color:#e0bd62;background:#544319}
 
-.mobile-landscape-board :deep(.battlefield-half .master-marker-track){left:1px!important;top:84px!important;bottom:auto!important;width:198px!important;height:36px!important;transform:scale(.31)!important;transform-origin:left top}.mobile-landscape-board :deep(.battlefield-half .special-lane.visible){left:2px!important;top:106px!important;bottom:auto!important;width:62px!important;height:22px!important;align-content:center!important;justify-items:start!important}.mobile-landscape-board :deep(.battlefield-half .trial-zone),.mobile-landscape-board :deep(.battlefield-half.side-opponent .trial-zone){flex-direction:row!important;gap:2px}.mobile-landscape-board :deep(.battlefield-half .trial-card),.mobile-landscape-board :deep(.battlefield-half .side-my .trial-card){width:30px!important}.mobile-landscape-board :deep(.battlefield-half .trial-card b){min-width:12px!important;height:12px!important;padding:0 2px!important;border-width:1px!important;font-size:8px!important}
+.mobile-landscape-board :deep(.battlefield-half .special-lane.visible){left:2px!important;top:106px!important;bottom:auto!important;width:62px!important;height:22px!important;align-content:center!important;justify-items:start!important}.mobile-landscape-board :deep(.battlefield-half .trial-zone),.mobile-landscape-board :deep(.battlefield-half.side-opponent .trial-zone){flex-direction:row!important;gap:2px}.mobile-landscape-board :deep(.battlefield-half .trial-card),.mobile-landscape-board :deep(.battlefield-half .side-my .trial-card){width:30px!important}.mobile-landscape-board :deep(.battlefield-half .trial-card b){min-width:12px!important;height:12px!important;padding:0 2px!important;border-width:1px!important;font-size:8px!important}
 /*
  * Mobile battle board — reviewed layout.
  * The board keeps a dedicated, unclipped field area.  Edge rails are reserved for
@@ -391,31 +391,6 @@
   flex-basis: 54px !important;
 }
 .mobile-landscape-board :deep(.battlefield-half .extra-relic) { max-width: 54px !important; max-height: 76px !important; }
-.mobile-landscape-board :deep(.battlefield-half .master-marker-track) {
-  position: static !important;
-  z-index: auto !important;
-  grid-column: 1 / -1 !important;
-  grid-row: 2 !important;
-  display: flex !important;
-  width: 100% !important;
-  height: 22px !important;
-  min-height: 22px !important;
-  justify-content: center !important;
-  gap: 4px !important;
-  transform: none !important;
-}
-.mobile-landscape-board :deep(.battlefield-half .master-marker-track .rune-orb),
-.mobile-landscape-board :deep(.battlefield-half .master-marker-track .canopic-orb) {
-  box-sizing: border-box !important;
-  width: 19px !important;
-  height: 19px !important;
-  min-width: 19px !important;
-  min-height: 19px !important;
-  aspect-ratio: 1 !important;
-  border-radius: 50% !important;
-  transform: none !important;
-}
-.mobile-landscape-board :deep(.battlefield-half .master-marker-track img) { width: 15px !important; height: 15px !important; }
 .mobile-landscape-board :deep(.battlefield-half .special-lane.visible) {
   position: static !important;
   grid-column: 1 !important;
@@ -608,13 +583,19 @@
    opponent's trial cards enter from above and ours from below. */
 .mobile-landscape-board .left-rail { display: flex !important; flex-direction: column !important; gap: 4px !important; }
 .mobile-landscape-board .left-disaster-row { height: auto !important; min-height: 0 !important; flex: 1 1 auto !important; }
-.mobile-extra-zone { display: grid; width: 100%; max-height: 112px; flex: 0 1 auto; gap: 2px; box-sizing: border-box; padding: 2px; border: 1px solid rgba(115, 141, 136, .54); background: rgba(7, 11, 12, .82); }
-.mobile-extra-zone > small { color: #a9bbb6; font-size: 11px; font-weight: 900; line-height: 1.1; letter-spacing: .04em; text-align: center; }
-.mobile-extra-zone > div { display: flex; max-height: 96px; flex-direction: column; align-items: center; gap: 2px; overflow-y: auto; scrollbar-width: thin; }
-.mobile-extra-card { position: relative; width: 76px; min-width: 76px; height: 54px; min-height: 54px; padding: 0; overflow: hidden; border: 1px solid #719288; background: #080b0b; }
-.mobile-extra-card > .l12-card-image,.mobile-extra-card > img { display: block; width: 100%; height: 100%; object-fit: contain; }
-.mobile-extra-card.inactive { filter: grayscale(.85) brightness(.58); }
-.mobile-extra-card b { position: absolute; left: 50%; top: 50%; display: grid; width: 15px; height: 15px; place-items: center; border: 1px solid #79c889; border-radius: 50%; background: #102e17; color: #fff; font-size: 8px; transform: translate(-50%, -50%); }
+.mobile-extra-zone { display:grid;box-sizing:border-box;width:100%;min-height:24px;align-content:center }
+.mobile-extra-zone > div { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center }
+.mobile-extra-card {
+  display:grid;place-items:center;position:relative;min-width:0;width:100%;
+  height:clamp(24px,calc(var(--l12-viewport-height,100vh) - 347px),40px);
+  padding:0;border:0;background:none;
+}
+.mobile-extra-card > .l12-card-image,.mobile-extra-card > img {
+  display:block;width:32px;height:23px;object-fit:contain;
+}
+.mobile-extra-card:focus-visible { outline:2px solid #81ddd9;outline-offset:-2px }
+.mobile-extra-card.inactive > .l12-card-image { filter: grayscale(.85) brightness(.58); }
+.mobile-extra-card b { position: absolute; left: 50%; top: 50%; display: grid; width: 15px; height: 15px; place-items: center; border: 1px solid #79c889; border-radius: 50%; background: #102e17; color: #fff; font-size: 11px; line-height: 1; transform: translate(-50%, -50%); }
 /* Trial cards have been relocated to the disaster rail.  Override the earlier
    `.special-lane.visible` desktop rule with equal specificity so the old
    commander-adjacent copy can never reappear on a phone. */
@@ -885,7 +866,6 @@
   --l12-mobile-commander-w:calc(var(--l12-mobile-master-w) + var(--l12-mobile-relic-w) + 4px);
   --l12-mobile-resource-w:clamp(74px,calc(var(--l12-mobile-master-w) * 1.1),92px);
   --l12-mobile-marker:clamp(14px,calc(var(--l12-mobile-master-w) * .34),29px);
-  --l12-mobile-marker-gap:clamp(1px,calc(var(--l12-viewport-height,100vh) * .004),4px);
   --l12-mobile-hand-count-w:clamp(38px,calc(var(--l12-mobile-master-w) * .9),66px);
   --l12-mobile-hand-count-h:clamp(18px,calc(var(--l12-mobile-master-w) * .42),32px);
   --l12-mobile-hand-card-h:calc(var(--l12-mobile-hand-h) - 8px);
@@ -902,7 +882,6 @@
      the actual left rail. This prevents tall-but-narrow ratios from growing
      42px circles beyond a 78px rail. */
   --l12-mobile-disaster-orb:clamp(28px,min(calc(var(--l12-viewport-height,100vh) * .09),calc((var(--l12-mobile-left-rail-w) - var(--l12-mobile-rail-gap) - 8px) / 2)),42px);
-  --l12-mobile-extra-zone-h:clamp(48px,calc(var(--l12-viewport-height,100vh) * .18),90px);
   --l12-mobile-master-name-font:clamp(11px,calc(var(--l12-mobile-card-w) * .24),12px);
   --l12-mobile-master-health-h:clamp(13px,calc(var(--l12-mobile-card-w) * .34),22px);
   --l12-mobile-master-health-font:clamp(8px,calc(var(--l12-mobile-card-w) * .20),13px);
@@ -1049,11 +1028,10 @@
 }
 .mobile-landscape-board :deep(.battlefield-half .mat-piles .pile .pile-count) { right:var(--l12-card-edge,1px) !important; top:var(--l12-card-edge,1px) !important; min-width:var(--l12-mobile-pile-badge-h) !important; height:var(--l12-mobile-pile-badge-h) !important; padding:0 var(--l12-card-stat-pad-x,1px) !important; font-size:var(--l12-mobile-pile-count-font) !important; line-height:var(--l12-mobile-pile-badge-h) !important; }
 .mobile-landscape-board :deep(.battlefield-half .mat-piles .pile>span) { left:var(--l12-card-edge,1px) !important; bottom:var(--l12-card-edge,1px) !important; padding:var(--l12-card-stat-pad-y,0) var(--l12-card-stat-pad-x,1px) !important; font-size:var(--l12-mobile-pile-label-font) !important; }
-.mobile-landscape-board :deep(.battlefield-half .master-marker-track) { position:relative !important; inset:auto !important; grid-column:1/-1 !important; grid-row:3 !important; align-self:center !important; justify-self:center !important; box-sizing:border-box !important; width:100% !important; max-width:100% !important; height:calc(var(--l12-mobile-marker) + 2px) !important; min-height:calc(var(--l12-mobile-marker) + 2px) !important; align-items:center !important; justify-content:center !important; gap:var(--l12-mobile-marker-gap) !important; padding-inline:2px !important; overflow:visible !important; }
-.mobile-landscape-board :deep(.battlefield-half .master-marker-track.canopic) { justify-content:center !important; }
-.mobile-landscape-board :deep(.battlefield-half .master-marker-track .rune-orb),
-.mobile-landscape-board :deep(.battlefield-half .master-marker-track .canopic-orb) { display:grid !important; box-sizing:border-box !important; width:var(--l12-mobile-marker) !important; min-width:var(--l12-mobile-marker) !important; height:var(--l12-mobile-marker) !important; min-height:var(--l12-mobile-marker) !important; flex:0 0 var(--l12-mobile-marker) !important; place-items:center !important; padding:2px !important; overflow:hidden !important; border-radius:50% !important; }
-.mobile-landscape-board :deep(.battlefield-half .master-marker-track img) { display:block !important; box-sizing:border-box !important; width:calc(var(--l12-mobile-marker) - 6px) !important; min-width:calc(var(--l12-mobile-marker) - 6px) !important; max-width:calc(var(--l12-mobile-marker) - 6px) !important; height:calc(var(--l12-mobile-marker) - 6px) !important; min-height:calc(var(--l12-mobile-marker) - 6px) !important; max-height:calc(var(--l12-mobile-marker) - 6px) !important; object-fit:contain !important; object-position:center !important; transform:none !important; border-radius:50% !important; }
+.mobile-landscape-board :deep(.battlefield-half .master-marker-track) {
+  position:relative;inset:auto;grid-column:1/-1;grid-row:3;align-self:start;justify-self:start;
+  overflow:visible;transform:none;
+}
 .mobile-landscape-board :deep(.battlefield-half .resource-zone),
 .mobile-landscape-board :deep(.battlefield-half .resource-faction-action),
 .mobile-landscape-board :deep(.battlefield-half .resource-morale-summary),
@@ -1095,8 +1073,17 @@
 .mobile-landscape-board .session-disaster-panel { box-sizing:border-box !important; height:calc(var(--l12-mobile-disaster-orb) * 2 + var(--l12-mobile-rail-gap) + 8px) !important; min-height:0 !important; align-content:center !important; padding:4px !important; overflow:hidden !important; }
 .mobile-landscape-board .session-disaster-strip { grid-template-columns:repeat(2,var(--l12-mobile-disaster-orb)) !important; grid-template-rows:repeat(2,var(--l12-mobile-disaster-orb)) !important; gap:var(--l12-mobile-rail-gap) !important; }
 .mobile-landscape-board .session-disaster-strip button { width:var(--l12-mobile-disaster-orb) !important; min-width:var(--l12-mobile-disaster-orb) !important; max-width:var(--l12-mobile-disaster-orb) !important; height:var(--l12-mobile-disaster-orb) !important; max-height:var(--l12-mobile-disaster-orb) !important; }
-.mobile-landscape-board .mobile-extra-zone { box-sizing:border-box; min-height:0 !important; max-height:var(--l12-mobile-extra-zone-h) !important; flex:1 1 var(--l12-mobile-extra-zone-h) !important; overflow:hidden; }
-.mobile-landscape-board .mobile-extra-zone>div { min-height:0; max-height:none; overflow-x:hidden; overflow-y:auto; }
+.mobile-landscape-board .mobile-extra-zone { flex:0 0 auto }
+.mobile-landscape-board .mobile-marker-rail { position:relative;flex:none;align-self:start;min-width:72px }
+.mobile-landscape-board .mobile-marker-rail:has(.canopic) { min-height:48px }
+.mobile-landscape-board .compact-secondary {
+  --l12-mobile-rail-gap:2px;
+  --l12-mobile-current-disaster-h:clamp(40px,calc(var(--l12-viewport-height,100vh) - 280px),54px);
+  --l12-mobile-disaster-value-h:24px;
+  --l12-mobile-disaster-orb:clamp(24px,calc((var(--l12-viewport-height,100vh) - 272px) / 2),32px);
+}
+.mobile-landscape-board .compact-secondary .mobile-extra-card { height:24px }
+
 
 /* R6 phone-only proportional allocation. The complete card-bearing group grows
    from one shared card height; no zone receives an independent stretch. */

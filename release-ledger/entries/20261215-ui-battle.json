@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "20261215-ui-battle",
+  "date": "2026-12-15",
+  "audience": "players",
+  "title": "对战中的圣物、符文和双试炼",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/game/PlayerMat.vue",
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/GameBoard.mobile.css",
+        "opcgpro-vue/src/l12/game/battleViewportLayout.ts",
+        "opcgpro-vue/src/l12/game/BattleEventLog.vue"
+      ],
+      "text": "伊西斯的五罐和符文现在用同样大小的圆图紧凑排列。窄屏会将圆图移到左栏。安格斯的两张试炼并排显示，可分别点选。卡牌详情、对局记录和士气区也减少了多余边框。"
+    }
+  ]
+}

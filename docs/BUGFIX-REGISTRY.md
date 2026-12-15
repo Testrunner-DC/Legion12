@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## CLIENT-20261215-BATTLE-MARKERS｜第二张试炼与紧邻主宰的圆图误触
+
+- 状态：local_verified_not_deployed
+- 现象：移动双试炼纵排超出侧栏。首轮横排中桌面第二张右缘命中手牌，844 横屏圆图点击区上缘碰到主宰。
+- 根因：两张试炼共用的宽度没有扣除手牌层，主宰和圆图的占位只按图片估算。符文和圣物另有各自的裁切与间距。
+- 同型扫描：检查双方换位、双五罐、三符文、双试炼、旋转、窄屏、计时、观战、未揭示和支付中各分支。
+- 改动：UI-BATTLE-1215。PlayerMat 双试炼使用 176 逻辑像素，手机两列，窄屏借用左栏。共用圆图裁切与独立命中格。对方暗牌保持禁用并隐藏进度。
+- 回归：check-ui-contracts、check-mobile-action-dock、verify-mobile-action-dock、verify-mobile-card-scale-dialogs、test-mobile-trial-ability-entry、test-angus-two-trials。分别检查布局约束、实际命中、实例编号与阻塞权限。
+- 验证：Focused、Batch 通过。隔离浏览器逐点和交互结果见 D:/GPT/Legion12/artifacts/ui-battle-1215/final.json 和 final.log。真实网络和设备未验。
+- 回滚：仅撤本批组件、移动样式、断点及对应回归改动，保留已有规则、数据与其他并行工作。
+
 ## PLATFORM-20261215-ACCOUNTWRITE｜单一账号操作重复同步无关数据（本地通过）
 
 - 状态：按 PERF-13、X02/03 既有授权处理。保持现行格式与服务器版本。

@@ -665,8 +665,8 @@ const contracts = [
     && playerMat.includes('.side-opponent .special-lane{top:auto;bottom:calc(100% + 11px);align-content:end}')
     && playerMat.includes('.side-my .special-lane{left:6px;top:calc(100% + 11px);bottom:auto;width:152px;align-content:start}')
     && playerMat.includes('.trial-card,.side-my .trial-card{width:135.52px}')
-    && playerMat.includes('.side-opponent .trial-zone{flex-direction:column-reverse}')
-    && playerMat.includes('.trial-zone{position:relative;z-index:6;display:flex;'), '试炼及后续额外区必须移出六格战场，第一张对齐主宰，对方新卡向上、我方新卡向下镜像延伸，且不侵入手牌'],
+    && playerMat.includes('.trial-zone{flex-direction:row}') && playerMat.includes('.special-lane.visible:has(.trial-card + .trial-card){width:176px}')
+    && playerMat.includes('.trial-zone{position:relative;z-index:6;display:flex;'), '试炼及后续额外区必须移出六格战场，第一张对齐主宰，同侧两张横向并排，且不侵入手牌'],
   [playerMat.includes('.mat-piles .pile,.mat-piles .pile.deck{box-sizing:border-box;width:100px;height:140px;min-height:140px}')
     && playerMat.includes('.relic-zone{box-sizing:border-box;width:132.25px;height:185.15px;aspect-ratio:5/7;display:grid;place-items:center;overflow:hidden;container-type:size}')
     && playerMat.includes('.relic-zone :deep(.card-tile){width:127.65px;height:178.71px;flex-basis:127.65px;aspect-ratio:5/7}')
@@ -1174,7 +1174,11 @@ const contracts = [
     && replayPage.includes("card?.hidden && card.cardId && card.cardId !== 'hidden-card'")
     && !replayModel.includes('revealBothHands'), '普通观战和玩家回放继续使用牌背；只有权威裁判观战及后台专属回放显示双手与盖伏正面，且始终只读'],
   [playerMat.includes('class="master-marker-track"') && playerMat.includes('.master-marker-track{position:absolute') /* 结构存在性；真实级联与几何由 scripts/test-l12-commander-layout.mjs 用计算样式验证 */ && playerMat.includes('.master-marker-track{top:-70px}.side-opponent .master-marker-track{top:auto;bottom:-70px}')
-    && playerMat.includes('.rune-orb{width:36px;height:36px;min-width:36px') && playerMat.includes('.canopic-orb{width:36px;height:36px;min-width:36px'), '主宰附近符文与卡诺匹斯罐必须复用同一轨道、适量放大并与主宰保持间距'],
+    && playerMat.includes('--marker-step:36px;--marker-size:32px') && playerMat.includes('--marker-step:24px;--marker-size:20px')
+    && playerMat.includes('<RoundCardImage card-id="S02-06S1"') && playerMat.includes('<RoundCardImage :card-id="card.cardId"')
+    && playerMat.includes("props.controllable && props.paymentChoiceIds?.includes('rune:' + index)")
+    && playerMat.includes('if (!runePayable(index)) return') && playerMat.includes('grid-template-columns:repeat(3,24px)')
+    && playerMat.includes(':disabled="trial.hidden && side === \'opponent\'"'), '五罐与符文共用圆图及固定步距，支付限定可控侧，对方隐藏试炼不可操作'],
   [!playerMat.includes('class="rune-zone"') && !playerMat.includes('class="canopic-track"'), '符文与卡诺匹斯不得恢复各自独立的定位父级'],
   [board.includes('destructionRoundBackUrl'), '本局天灾圆形未知卡必须使用圆形天灾卡背'],
   [specialAssets.includes('disasterRoundUrl') && board.includes('disasterRoundUrl(card.cardId, card.imageUrl)') && board.includes('destructionRoundBackUrl'), '本局已知天灾必须使用官方圆形卡图，未知天灾继续使用专用卡背'],

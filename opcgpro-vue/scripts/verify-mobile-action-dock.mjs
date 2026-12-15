@@ -52,7 +52,7 @@ async function geometry(name) {
     const relic = r(document.querySelector('.my-half .relic-zone'))
     const pile = r(document.querySelector('.my-half .mat-piles .pile'))
     const handCount = r(document.querySelector('.my-half .mobile-hand-count'))
-    const marker = document.querySelector('.my-half .master-marker-track :is(.rune-orb,.canopic-orb)')
+    const marker = document.querySelector('.master-marker-track[data-marker-side=my] .l12-round-card-image')
     const outside = b => b.left < safe.left - 1 || b.top < safe.top - 1 || b.right > safe.right + 1 || b.bottom > safe.bottom + 1
     const overlap = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1
     const lanes = [...dock.children].map(r)
@@ -68,7 +68,7 @@ async function geometry(name) {
       pileRatio: (pile.right - pile.left) / (master.right - master.left),
       handCountRatio: (handCount.right - handCount.left) / (master.right - master.left),
       compactHandSummary: Boolean(dock.querySelector('.mobile-target-hand-counts')),
-      markerRatio: marker ? (r(marker).right - r(marker).left) / (master.right - master.left) : null,
+      markerSize: marker ? r(marker).right - r(marker).left : null,
       playerIdentities: [...dock.querySelectorAll('.mobile-player-summary-strip .battle-player-identity')].map(e => ({ text:e.textContent.trim(), box:r(e), fits:e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 1 })),
       playerIdentitiesAboveRecord: (() => {
         const tools=dock.querySelector('.mobile-battle-dock__tools')?.getBoundingClientRect()
@@ -92,7 +92,7 @@ async function geometry(name) {
   assert.ok(Math.abs(report.pileRatio - .7) <= .035, `${label}/${name}: pile/master ratio drift ${JSON.stringify(report)}`)
   if (report.compactHandSummary) assert.equal(report.handCountRatio,0,`${label}/${name}: expanded board control must replace duplicate PlayerMat hand counters ${JSON.stringify(report)}`)
   else assert.ok(report.handCountRatio >= .75, `${label}/${name}: hand count did not scale with master ${JSON.stringify(report)}`)
-  if (report.markerRatio !== null) assert.ok(report.markerRatio >= .3, `${label}/${name}: master marker did not scale ${JSON.stringify(report)}`)
+  if (report.markerSize !== null) assert.ok(Math.abs(report.markerSize - 20) <= .5, `${label}/${name}: master marker did not scale ${JSON.stringify(report)}`)
   assert.equal(report.playerIdentities.length, 2, `${label}/${name}: persistent player identities missing`)
   assert.equal(report.playerIdentities.every(item => item.fits), true, `${label}/${name}: player identity clipped ${JSON.stringify(report.playerIdentities)}`)
   assert.equal(report.playerIdentitiesAboveRecord, true, `${label}/${name}: player identities are not above record`)
@@ -142,33 +142,29 @@ async function markerGeometry(expectedCount) {
     const commander=half.querySelector('.commander-zone')?.getBoundingClientRect()
     const master=half.querySelector('.mini-master')?.getBoundingClientRect()
     const relic=half.querySelector('.relic-zone')?.getBoundingClientRect()
-    const track=half.querySelector('.master-marker-track')?.getBoundingClientRect()
-    const markers=[...half.querySelectorAll('.master-marker-track :is(.rune-orb,.canopic-orb)')].map(marker=>{
-      const box=marker.getBoundingClientRect(), image=marker.querySelector('img'), imageBox=image?.getBoundingClientRect(), style=image?getComputedStyle(image):null
-      return {box:box.toJSON(),image:imageBox?.toJSON(),fit:style?.objectFit,transform:style?.transform,
-        centerDelta:imageBox?Math.max(Math.abs((imageBox.left+imageBox.width/2)-(box.left+box.width/2)),Math.abs((imageBox.top+imageBox.height/2)-(box.top+box.height/2))):99}
+    const side=half.classList.contains('my-half')?'my':'opponent'
+    const track=document.querySelector('.master-marker-track[data-marker-side='+side+']')
+    const rail=track?.closest('.mobile-marker-rail')
+    const markers=[...(track?.querySelectorAll('.rune-slot,.canopic-orb')??[])].map(marker=>{
+      const box=marker.getBoundingClientRect(),image=marker.querySelector('.l12-round-card-image').getBoundingClientRect()
+      const hit=[.15,.5,.85].every(x=>[.15,.5,.85].every(y=>marker.contains(document.elementFromPoint(box.left+x*box.width,box.top+y*box.height))))
+      return {box:box.toJSON(),image:image.toJSON(),hit}
     })
-    return {commander:commander?.toJSON(),master:master?.toJSON(),relic:relic?.toJSON(),track:track?.toJSON(),markers}
+    return {commander:commander?.toJSON(),master:master?.toJSON(),relic:relic?.toJSON(),
+      track:track?.getBoundingClientRect().toJSON(),rail:rail?.getBoundingClientRect().toJSON(),markers}
   }),expectedCount)
   for(const report of reports){
-    assert.equal(report.markers.length,expectedCount,`${label}: marker count mismatch ${JSON.stringify(report)}`)
-    if(!expectedCount){assert.equal(report.track,undefined,`${label}: empty marker track remained`);continue}
-    // 2026-12-02 修正契约：圆形图标轨是**绝对定位**，压在主宰/圣物之上（我方在上、对方在下），
-    // 不占网格单元。旧断言要求它完整落在 commander 盒子内，等于逼它回到网格流里，
-    // 会让主宰被挤到圣物列、圣物掉到第二行（玩家报告的“主宰圣物跑位”）。新契约改为：
-    // 横向不得超出 commander，纵向必须完全在主宰/圣物盒子之外（不遮挡卡面）。
-    assert.ok(report.track.left>=report.commander.left-1&&report.track.right<=report.commander.right+1,`${label}: marker track escaped commander horizontally ${JSON.stringify(report)}`)
-    assert.ok(report.track.bottom<=report.master.top+1||report.track.top>=report.master.bottom-1,`${label}: marker track overlaps the master card ${JSON.stringify(report)}`)
-    // 主宰与圣物必须始终并排：出现图标轨时不得被挤到第二列或第二行。
-    assert.ok(Math.abs(report.master.top-report.relic.top)<=6,`${label}: master and relic are not side by side ${JSON.stringify(report)}`)
-    assert.ok(report.master.right<=report.relic.left+1,`${label}: master overlaps the relic zone ${JSON.stringify(report)}`)
-    const centers=report.markers.map(item=>item.box.top+item.box.height/2)
-    assert.ok(Math.max(...centers)-Math.min(...centers)<=1,`${label}: marker centres are not aligned ${JSON.stringify(report)}`)
-    for(const marker of report.markers){
-      assert.ok(Math.abs(marker.box.width-marker.box.height)<=1,`${label}: marker is not circular ${JSON.stringify(marker)}`)
-      assert.equal(marker.fit,'contain',`${label}: marker image must use contain`)
-      assert.equal(marker.transform,'none',`${label}: marker image transform remained`)
-      assert.ok(marker.centerDelta<=1,`${label}: marker image is not centred ${JSON.stringify(marker)}`)
+    assert.equal(report.markers.length,expectedCount,label+': marker count')
+    if(!expectedCount){assert.equal(report.track,undefined);continue}
+    assert.ok(Math.abs(report.master.top-report.relic.top)<=6 && report.master.right<=report.relic.left+1,label+': master and relic must remain side by side')
+    const anchor=report.rail??report.commander
+    assert.ok(Math.abs(report.track.left-anchor.left)<=1,label+': start alignment')
+    if(!report.rail)assert.ok(report.track.top>=report.master.bottom-.5,label+': marker track overlaps master')
+    for(const [index,{box,image,hit}] of report.markers.entries()){
+      const row=report.rail?Math.floor(index/3):0
+      assert.ok(hit && box.width===24 && box.height>=24,label+': unobstructed hit cell '+index)
+      assert.ok(Math.abs(image.width-20)<.5 && Math.abs(image.height-20)<.5,label+': circle size')
+      assert.ok(Math.abs(image.left-anchor.left-2-(index-row*3)*24)<=.5 && Math.abs(box.top-report.track.top-row*24)<=.5,label+': pitch')
     }
   }
 }

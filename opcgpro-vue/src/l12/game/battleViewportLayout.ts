@@ -66,6 +66,7 @@ export function useBattleViewportLayout(options: UseBattleViewportLayoutOptions)
   const scale = ref(1)
   const compactViewport = ref(false)
   const mobileLandscapeViewport = ref(false)
+  const useMarkerRail = ref(false)
 
   function update() {
     const viewport = visibleViewport()
@@ -80,6 +81,8 @@ export function useBattleViewportLayout(options: UseBattleViewportLayoutOptions)
     })
     compactViewport.value = resolved.compact
     mobileLandscapeViewport.value = resolved.mobile
+    // Use the logical canvas dimensions, including rotated portrait hosts.
+    useMarkerRail.value = resolved.mobile && (viewport.width < 760 || viewport.height < 360)
     scale.value = resolved.scale
     options.afterUpdate?.()
   }
@@ -102,6 +105,7 @@ export function useBattleViewportLayout(options: UseBattleViewportLayoutOptions)
     scale,
     compactViewport,
     mobileLandscapeViewport,
+    useMarkerRail,
     update,
   }
 }

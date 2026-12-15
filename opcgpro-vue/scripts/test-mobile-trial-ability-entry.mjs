@@ -101,6 +101,15 @@ try {
     const cards = page.locator('.mobile-extra-zone-my .mobile-extra-card')
     await cards.nth(1).waitFor()
     assert.equal(await cards.count(), 2, `${mode}: both trial instances must remain visible`)
+    const [first,second] = await cards.evaluateAll(items => items.map(el => {
+      const b = el.getBoundingClientRect()
+      return { left:b.left, right:b.right, top:b.top, height:b.height,
+        hit:[0.15,0.5,0.85].every(f => el.contains(document.elementFromPoint(b.left+f*b.width,b.top+b.height/2))) }
+    }))
+    if (mode !== 'prompt') assert.ok(first.hit && second.hit, mode + ': unobstructed trial targets')
+    assert.ok(first.right <= second.left + .5
+      && Math.abs(first.top-second.top) < .5 && Math.min(first.height,second.height) >= 24,
+      mode + ': both trials must be independently reachable without scrolling')
     return cards
   }
 
@@ -180,7 +189,7 @@ try {
   const opponentHidden = page.locator('.mobile-extra-zone-opponent .mobile-extra-card')
   assert.equal(await opponentHidden.count(), 1, 'the fixture must actually contain one hidden opponent trial')
   assert.equal(await opponentHidden.first().isDisabled(), true, 'hidden opponent trial remains non-interactive')
-  assert.equal(await opponentHidden.first().getAttribute('title'), '对手未揭示的试炼')
+  assert.equal(await opponentHidden.first().getAttribute('title'), '对方未揭示的试炼')
   assert.deepEqual(JSON.parse(await page.locator('#command-observation').textContent()).commands, [])
   cases.push({ name: 'hidden-opponent-trial-present-and-disabled', passed: true })
   assert.deepEqual(errors, [])
