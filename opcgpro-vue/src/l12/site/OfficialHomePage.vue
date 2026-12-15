@@ -209,20 +209,21 @@ onBeforeUnmount(() => {
         <a v-else-if="activeSlide.href.trim()" class="hero-click-target" :href="activeSlide.href" target="_blank" rel="noopener" :aria-label="activeSlideLabel"/>
         <Transition name="hero-copy-fade" mode="out-in"><div v-if="hasSlideCopy" :key="activeSlide.id" class="hero-copy"><small v-if="activeSlide.eyebrow">{{ activeSlide.eyebrow }}</small><h1 v-if="activeSlide.title">{{ activeSlide.title }}</h1><p v-if="activeSlide.summary">{{ activeSlide.summary }}</p><strong v-if="activeSlide.footer">{{ activeSlide.footer }}</strong></div></Transition>
         <div v-if="enabledSlides.length > 1" class="carousel-controls" :class="{ 'is-paused': carouselPaused }" role="group" aria-label="轮播控制">
-          <button type="button" aria-label="上一张" @click="showSlide(activeIndex - 1)">
+          <button type="button" class="carousel-step" aria-label="上一张" @click="showSlide(activeIndex - 1)">
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M13 3 6 10l7 7"/></svg>
           </button>
-          <strong>{{ activeIndex + 1 }} / {{ enabledSlides.length }}</strong>
+          <strong>{{ activeIndex + 1 }}<span class="carousel-separator">/</span>{{ enabledSlides.length }}</strong>
           <span>
             <button v-for="(slide, index) in enabledSlides" :key="slide.id" type="button" :class="{ active: index === activeIndex }"
               :aria-label="`显示第 ${index + 1} 张`" :aria-current="index === activeIndex ? 'true' : undefined" @click="showSlide(index)">
               <i :key="carouselCycle" aria-hidden="true"/>
             </button>
           </span>
-          <button type="button" aria-label="下一张" @click="showSlide(activeIndex + 1)">
+          <button type="button" class="carousel-step" aria-label="下一张" @click="showSlide(activeIndex + 1)">
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 3 7 7-7 7"/></svg>
           </button>
           <button type="button" class="carousel-pause" :aria-label="carouselPaused ? '继续轮播' : '暂停轮播'" @click="toggleCarousel">
+            <span class="carousel-symbol" aria-hidden="true">{{ carouselPaused ? '▶' : 'Ⅱ' }}</span>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path v-if="carouselPaused" d="M5 3v14l11-7Z" fill="currentColor"/><path v-else d="M7 4v12M13 4v12"/></svg>
           </button>
         </div>
@@ -393,10 +394,8 @@ onBeforeUnmount(() => {
 .hero-copy-fade-enter-from,.hero-copy-fade-leave-to{opacity:0;transform:translateY(8px)}
 .carousel-controls span button{position:relative;overflow:hidden;background:rgba(255,255,255,.34)}
 .carousel-controls span button.active{background:rgba(255,255,255,.34)}
-.carousel-controls span button.active::after{content:'';position:absolute;inset:0 auto 0 0;width:100%;background:#fff;transform-origin:left center;animation:hero-carousel-progress 6.5s linear forwards}
-.carousel-controls.is-paused span button.active::after{animation-play-state:paused}
 @keyframes hero-carousel-progress{from{transform:scaleX(0)}to{transform:scaleX(1)}}
-@media(prefers-reduced-motion:reduce){.hero-fade-enter-active,.hero-fade-leave-active,.hero-copy-fade-enter-active,.hero-copy-fade-leave-active{transition:none}.carousel-controls span button.active::after{animation:none;transform:scaleX(1)}}
+@media(prefers-reduced-motion:reduce){.hero-fade-enter-active,.hero-fade-leave-active,.hero-copy-fade-enter-active,.hero-copy-fade-leave-active{transition:none}}
 .hero-copy{top:auto;bottom:96px;left:clamp(26px,5vw,78px);width:min(390px,32vw)}
 @media(max-width:700px){.hero-copy{top:auto;right:18px;bottom:230px;left:18px;width:auto}}
 .official-footer .footer-brand{display:flex;align-items:center;gap:13px;color:#fff;font:900 14px monospace;letter-spacing:.16em;white-space:nowrap}
@@ -449,38 +448,54 @@ onBeforeUnmount(() => {
 .official-home .hero-copy > small { color: var(--site-brass); letter-spacing: .105em }
 .official-home .hero-copy strong { margin-top: 12px; font-size: clamp(16px,1.35vw,22px) }
 .official-home .hero-copy :is(h1,p,strong,small) { text-shadow: 0 1px 2px #07111a, 0 2px 5px #07111ada, 0 0 14px #03121bbf }
-.official-home .carousel-controls {
-  display: flex;
-  gap: 0;
-  bottom: 22px;
-  background: linear-gradient(105deg,#09141bf2,#14252ee8);
-  border-block: 1px solid #b4d7da38;
-  box-shadow: 0 5px 14px #05090e36;
+@media (width > 700px) {
+  .carousel-controls .carousel-step, .carousel-pause svg { display: none }
+  .carousel-controls span button.active i {
+    position: absolute;
+    inset: 0;
+    background: #fff;
+    transform-origin: left center;
+  }
 }
-.official-home .carousel-controls strong { font-size: 14px; text-align: center; font-variant-numeric: tabular-nums }
-.official-home .carousel-controls > span { gap: 0; max-width: 220px; overflow-x: auto; scrollbar-width: thin }
-.official-home .carousel-controls button {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  color: #e5f0ee;
-  background: transparent;
-  cursor: pointer;
+@media (width > 700px) and (prefers-reduced-motion: no-preference) {
+  .carousel-controls span button.active i { animation: hero-carousel-progress 6.5s linear forwards }
+  .carousel-controls.is-paused span button.active i { animation-play-state: paused }
 }
-.carousel-controls svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2 }
-.official-home .carousel-controls span button.active { background: transparent }
-.official-home .carousel-controls span button::after { content: none }
-.carousel-controls button i { width: 35px; height: 3px; background: #66808a }
-.carousel-controls button.active i { background: var(--site-brass) }
-@media (prefers-reduced-motion: no-preference) {
-  .carousel-controls:not(.is-paused) button.active i { animation: hero-carousel-progress 6.5s linear; transform-origin: left }
+@media (max-width: 700px) {
+  .carousel-symbol { display: none }
+  .carousel-separator { margin-inline: .25em }
+  .official-home .carousel-controls {
+    display: flex;
+    gap: 0;
+    bottom: 22px;
+    background: linear-gradient(105deg,#09141bf2,#14252ee8);
+    border-block: 1px solid #b4d7da38;
+    box-shadow: 0 5px 14px #05090e36;
+  }
+  .official-home .carousel-controls strong { font-size: 14px; text-align: center; font-variant-numeric: tabular-nums }
+  .official-home .carousel-controls > span { gap: 0; max-width: 220px; overflow-x: auto; scrollbar-width: thin }
+  .official-home .carousel-controls button {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    color: #e5f0ee;
+    background: transparent;
+    cursor: pointer;
+  }
+  .carousel-controls svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2 }
+  .official-home .carousel-controls span button.active { background: transparent }
+  .carousel-controls button i { width: 35px; height: 3px; background: #66808a }
+  .carousel-controls button.active i { background: var(--site-brass) }
+  @media (prefers-reduced-motion: no-preference) {
+    .carousel-controls:not(.is-paused) button.active i { animation: hero-carousel-progress 6.5s linear; transform-origin: left }
+  }
+  .official-home .carousel-controls button:hover { color: var(--site-brass); background: #57768644 }
 }
-.official-home .carousel-controls button:hover { color: var(--site-brass); background: #57768644 }
 .official-home :is(a,button):focus-visible { outline: 2px solid #ffe5a7; outline-offset: -3px }
 .official-home .hero-notices { bottom: 22px; width: min(222px,30vw); gap: 4px }
 .official-home .hero-notices a {
@@ -516,7 +531,7 @@ onBeforeUnmount(() => {
   .official-home .hero-copy h1 { margin: 2px 0 0; font-size: 26px; line-height: 1.08 }
   .official-home .hero-copy small { font-size: 12px }
   .official-home .hero-copy p,.official-home .hero-copy strong { margin-top: 4px; line-height: 1.25; font-size: 14px }
-  .official-home .carousel-controls,.official-home .hero-notices { bottom: 11px }
+  .official-home .hero-notices { bottom: 11px }
 }
 @media (max-width: 700px) {
   .official-home .hero-stage { aspect-ratio: 2460/1440 }

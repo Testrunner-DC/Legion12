@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-ui-site-wide",
+  "date": "2026-12-16",
+  "audience": "players",
+  "title": "首页宽屏轮播",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/site/OfficialHomePage.vue"
+      ],
+      "text": "宽屏首页恢复简洁的页码、白色进度条和圆形暂停键。窄屏保留上一张、下一张和暂停按钮。"
+    }
+  ]
+}
