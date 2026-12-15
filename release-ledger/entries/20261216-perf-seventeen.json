@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-perf-seventeen",
+  "date": "2026-12-16",
+  "audience": "internal",
+  "reason": "在排位广播完整刷新与保存冲突恢复中复用事务内的快照字节，减少分配。保留全文摘要校验、历史编码兼容、失败禁写和现有存储格式。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.TransactionalStorage.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.RankedBroadcastStorage.cs"
+  ]
+}
