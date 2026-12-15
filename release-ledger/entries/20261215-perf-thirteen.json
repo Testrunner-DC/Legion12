@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "20261215-perf-thirteen",
+  "date": "2026-12-15",
+  "audience": "players",
+  "title": "修正等待对方选择时的登场动画延迟",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.vue"
+      ],
+      "text": "对方选择是否发动效果时，可正常看到已公开的军团登场。选择权和操作时机保持不变。"
+    }
+  ]
+}
