@@ -17,11 +17,22 @@ public sealed partial class L12PlatformStore
     private static object CoreSnapshotParameter(CoreSnapshot snapshot)
         => snapshot.JsonValue is StreamedCoreSnapshot streamed ? streamed.ByteLength : snapshot.JsonValue;
 
-    private static void WriteCoreSnapshotPayload(SqliteConnection connection, CoreSnapshot snapshot)
+    private static void WriteCoreSnapshotPayload(SqliteConnection connection, SqliteTransaction transaction,
+        CoreSnapshot snapshot)
     {
+        // Full replacement follows the header CAS in the same transaction. For
+        // the standard layout the header already contains the value/reservation.
+        if (SeparateSnapshotBody)
+        {
+            using var body = connection.CreateCommand();
+            body.Transaction = transaction;
+            body.CommandText = $"UPDATE platform_body SET snapshot_json={CoreSnapshotSqlValue(snapshot)} WHERE singleton_id=1;";
+            body.Parameters.AddWithValue("$json", CoreSnapshotParameter(snapshot));
+            if (body.ExecuteNonQuery() != 1) throw new InvalidDataException("分表演练缺少平台正文");
+        }
         if (snapshot.JsonValue is not StreamedCoreSnapshot streamed) return;
         using var metric = L12PlatformOperationMetrics.Measure(L12PlatformOperationPhase.SnapshotSerialize);
-        using var blob = new SqliteBlob(connection, "platform_state", "snapshot_json", 1);
+        using var blob = new SqliteBlob(connection, CoreBodyTable, "snapshot_json", 1);
         if (blob.Length != streamed.ByteLength)
             throw new InvalidDataException("平台流式快照预留长度不一致");
         using var writer = new CoreSnapshotHashStream(blob);

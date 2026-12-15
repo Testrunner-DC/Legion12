@@ -77,7 +77,23 @@ internal sealed class L12SeasonFinalizationStaleWriteException : L12PlatformStor
 
 public sealed partial class L12PlatformStore
 {
+#if L12_SPLIT_BODY_REHEARSAL
+    // Dedicated test build only. No automatic migration in either direction.
+    private const int PlatformStorageSchemaVersion = 16;
+    private const string CoreBodyTable = "platform_body";
+    private const string SnapshotSource = "platform_state JOIN platform_body USING(singleton_id)";
+#else
     private const int PlatformStorageSchemaVersion = 15;
+    private const string CoreBodyTable = "platform_state";
+    private const string SnapshotSource = "platform_state";
+#endif
+    private static bool SeparateSnapshotBody => PlatformStorageSchemaVersion == 16;
+    private const string SplitHeaderUpdate = """
+        UPDATE platform_state SET schema_version=$schema, storage_revision=$revision,
+            business_version=$business, snapshot_sha256=$checksum, updated_utc=$updated
+        WHERE singleton_id=1
+        """;
+
     private static readonly JsonSerializerOptions PlatformSnapshotJsonOptions =
         CreatePlatformJsonOptions(false, includeAuditLedger: false, includeSessions: false,
             includeLoginThrottles: false, includeAccountRelationships: false);
@@ -175,6 +191,8 @@ public sealed partial class L12PlatformStore
         var databaseExisted = File.Exists(_databasePath);
         try
         {
+            if (SeparateSnapshotBody && !databaseExisted)
+                throw new L12PlatformStorageIncompatibleException("分表演练只接受已转换的数据库副本");
             using var connection = OpenDatabase(_databasePath, readOnly: false);
             InitializeStorageSchema(connection);
             AssertDatabaseIntegrity(connection);
@@ -189,6 +207,18 @@ public sealed partial class L12PlatformStore
                     if (!_snapshotChecksumValid)
                         throw new InvalidDataException("SQLite 平台快照校验和不匹配");
                     data = DeserializeDataAndValidate(stored.Json);
+                    if (SeparateSnapshotBody)
+                    {
+                        using var header = connection.CreateCommand();
+                        header.Transaction = read;
+                        header.CommandText = """
+                            SELECT 1 FROM platform_state WHERE singleton_id=1
+                                AND storage_revision=$revision AND business_version=$business;
+                            """;
+                        header.Parameters.AddWithValue("$revision", data.Version);
+                        header.Parameters.AddWithValue("$business", data.BusinessVersion ?? data.Version);
+                        if (header.ExecuteScalar() is not 1L) throw new InvalidDataException("分表副本版本与正文不一致");
+                    }
                     HydrateAudioRows(connection, read, data);
                 }
                 else data = LoadLegacyForMigration();
@@ -224,7 +254,7 @@ public sealed partial class L12PlatformStore
                 ? "unavailable"
                 : databaseExisted ? "json-fallback-readonly" : "unavailable";
             _storageIssue = $"事务存储不可用：{databaseError.Message}";
-            if (databaseError is L12PlatformStorageIncompatibleException)
+            if (SeparateSnapshotBody || databaseError is L12PlatformStorageIncompatibleException)
                 throw new L12PlatformStorageUnavailableException(_storageIssue, databaseError);
             if (!File.Exists(_path))
                 throw new L12PlatformStorageUnavailableException(_storageIssue, databaseError);
@@ -775,7 +805,7 @@ public sealed partial class L12PlatformStore
         FoldAudioRows(connection, transaction, data.Version - 1);
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = $"""
+        var stateSql = SeparateSnapshotBody ? SplitHeaderUpdate + ";" : $"""
             INSERT INTO platform_state(singleton_id, schema_version, storage_revision, business_version,
                                        snapshot_json, snapshot_sha256, updated_utc)
             VALUES(1,$schema,$revision,$business,{CoreSnapshotSqlValue(snapshot)},$checksum,$updated)
@@ -786,6 +816,8 @@ public sealed partial class L12PlatformStore
                 snapshot_json=excluded.snapshot_json,
                 snapshot_sha256=excluded.snapshot_sha256,
                 updated_utc=excluded.updated_utc;
+            """;
+        command.CommandText = stateSql + """
             INSERT INTO storage_meta(key,value) VALUES('fallback_json_sha256',$mirror)
             ON CONFLICT(key) DO UPDATE SET value=excluded.value;
             -- The generation the mirror on disk belongs to. Ordinary saves do not rewrite the
@@ -797,12 +829,12 @@ public sealed partial class L12PlatformStore
         command.Parameters.AddWithValue("$schema", PlatformStorageSchemaVersion);
         command.Parameters.AddWithValue("$revision", data.Version);
         command.Parameters.AddWithValue("$business", data.BusinessVersion ?? data.Version);
-        command.Parameters.AddWithValue("$json", CoreSnapshotParameter(snapshot));
+        if (!SeparateSnapshotBody) command.Parameters.AddWithValue("$json", CoreSnapshotParameter(snapshot));
         command.Parameters.AddWithValue("$checksum", snapshotChecksum);
         command.Parameters.AddWithValue("$updated", DateTimeOffset.UtcNow.ToString("O"));
         command.Parameters.AddWithValue("$mirror", mirrorChecksum);
         command.ExecuteNonQuery();
-        WriteCoreSnapshotPayload(connection, snapshot);
+        WriteCoreSnapshotPayload(connection, transaction, snapshot);
     }
 
     private void AppendIndependentAudit(SqliteConnection connection, SqliteTransaction transaction,
@@ -987,6 +1019,22 @@ public sealed partial class L12PlatformStore
     private static void InitializeStorageSchema(SqliteConnection connection)
     {
         var existingSchemaVersion = ReadExistingStorageSchemaVersion(connection);
+        if (SeparateSnapshotBody)
+        {
+            // Never let a partial copy enter initialization or legacy import.
+            using var layout = connection.CreateCommand();
+            layout.CommandText = """
+                SELECT (SELECT count(*) FROM platform_state)=1
+                    AND (SELECT count(*) FROM platform_body)=1
+                    AND NOT EXISTS (SELECT 1 FROM pragma_table_xinfo('platform_state') WHERE name='snapshot_json')
+                    AND EXISTS (SELECT 1 FROM platform_state JOIN platform_body USING(singleton_id)
+                                WHERE singleton_id=1 AND platform_body.rowid=1
+                                  AND schema_version=16 AND typeof(snapshot_json)='text');
+                """;
+            if (existingSchemaVersion != PlatformStorageSchemaVersion || ReadMeta(connection, "schema_version") != "16"
+                || layout.ExecuteScalar() is not 1L)
+                throw new L12PlatformStorageIncompatibleException("分表演练需要完整的版本 16 副本");
+        }
         if (existingSchemaVersion is > PlatformStorageSchemaVersion)
             throw new L12PlatformStorageIncompatibleException(
                 $"不支持的平台存储版本：{existingSchemaVersion} > {PlatformStorageSchemaVersion}");
@@ -1305,22 +1353,16 @@ public sealed partial class L12PlatformStore
             throw new InvalidDataException($"SQLite quick_check 失败：{result}");
     }
 
-    private static (string Json, string Checksum)? ReadSnapshot(SqliteConnection connection)
-    {
-        using var command = connection.CreateCommand();
-        command.CommandText = "SELECT snapshot_json,snapshot_sha256 FROM platform_state WHERE singleton_id=1;";
-        using var reader = command.ExecuteReader();
-        return reader.Read() ? (reader.GetString(0), reader.GetString(1)) : null;
-    }
-
     private static (string Json, string Checksum)? ReadSnapshot(SqliteConnection connection,
-        SqliteTransaction transaction)
+        SqliteTransaction? transaction = null)
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "SELECT snapshot_json,snapshot_sha256 FROM platform_state WHERE singleton_id=1;";
+        command.CommandText = $"SELECT snapshot_json,snapshot_sha256 FROM {SnapshotSource} WHERE singleton_id=1;";
         using var reader = command.ExecuteReader();
-        return reader.Read() ? (reader.GetString(0), reader.GetString(1)) : null;
+        if (reader.Read()) return (reader.GetString(0), reader.GetString(1));
+        if (SeparateSnapshotBody) throw new InvalidDataException("分表演练缺少平台快照");
+        return null;
     }
 
     // Full refreshes share a transaction-local, single-use input. Verify every
@@ -1367,7 +1409,7 @@ public sealed partial class L12PlatformStore
         var encoding = header.ExecuteScalar() as string;
         if (string.Equals(encoding, "UTF-8", StringComparison.Ordinal))
         {
-            header.CommandText = "SELECT snapshot_sha256,typeof(snapshot_json) FROM platform_state WHERE singleton_id=1;";
+            header.CommandText = $"SELECT snapshot_sha256,typeof(snapshot_json) FROM {SnapshotSource} WHERE singleton_id=1;";
             string checksum;
             bool text;
             using (var row = header.ExecuteReader())
@@ -1381,7 +1423,7 @@ public sealed partial class L12PlatformStore
                 byte[]? bytes = null;
                 try
                 {
-                    using (var blob = new SqliteBlob(connection, "platform_state", "snapshot_json", 1, readOnly: true))
+                    using (var blob = new SqliteBlob(connection, CoreBodyTable, "snapshot_json", 1, readOnly: true))
                     {
                         bytes = new byte[checked((int)blob.Length)];
                         blob.ReadExactly(bytes);

@@ -1,0 +1,9 @@
+<Project>
+  <!-- Only import with CustomAfterMicrosoftCommonTargets and a private artifacts path. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'GrandUMIServer' and '$(SplitProbe)' == 'true'">
+    <DefineConstants>$(DefineConstants);L12_SPLIT_BODY_REHEARSAL</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'TwelveLegions.Platform.Tests'">
+    <Compile Include="$(MSBuildThisFileDirectory)SnapshotRehearsal.cs" />
+  </ItemGroup>
+</Project>
