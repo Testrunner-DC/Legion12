@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "id": "20261215-perf-ten",
+  "date": "2026-12-15",
+  "audience": "players",
+  "title": "减少快讯和后台通知对对战的干扰",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12HttpContracts.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.Ranked.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.RankedBroadcastStorage.cs",
+        "服务端WebSocket/TwelveLegions/L12WebSocketServer.cs",
+        "opcgpro-vue/src/l12/GamePage.vue",
+        "opcgpro-vue/src/l12/platform.ts",
+        "opcgpro-vue/src/l12/site/RankedBroadcastTicker.vue",
+        "opcgpro-vue/src/l12/site/rankedBroadcastPlayback.ts"
+      ],
+      "text": "排位快讯会错开请求时间。操作、演出或恢复连接时暂缓领取，繁忙时可能延后或跳过已过期的快讯。"
+    },
+    {
+      "category": "ui",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12PresenceRefreshCoalescer.cs",
+        "服务端WebSocket/TwelveLegions/L12WebSocketServer.ResourceSync.cs"
+      ],
+      "text": "大厅在线人数每分钟合并更新。好友在线、空闲、对局和观战状态按 10 秒合并更新。邀请、撤回和实际加入时的检查保持即时。"
+    },
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/site/SeasonSummaryNotice.vue",
+        "opcgpro-vue/src/l12/site/SiteShell.vue",
+        "opcgpro-vue/src/l12/site/useIdleNotice.ts"
+      ],
+      "text": "异画奖励和赛季总结等到对局外空闲时再弹出。奖励发放和赛季结算时间不变。"
+    }
+  ]
+}
