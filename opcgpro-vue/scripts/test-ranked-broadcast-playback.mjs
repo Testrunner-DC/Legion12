@@ -9,7 +9,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 class MemoryStorage {
   #rows = new Map()
   get length() { return this.#rows.size }
-  key(index) { return [...this.#rows.keys()][index] ?? null }
+  scans = 0
+  key(index) { this.scans += 1; return [...this.#rows.keys()][index] ?? null }
   getItem(key) { return this.#rows.get(key) ?? null }
   setItem(key, value) { this.#rows.set(String(key), String(value)) }
   removeItem(key) { this.#rows.delete(key) }
@@ -130,6 +131,7 @@ try {
     return { completed: true }
   }
 
+  for (let i = 0; i < 80; i++) storage.setItem('unrelated:' + i, 'x')
   const firstInstance = playback.claimNextRankedBroadcast()
   const secondInstance = playback.claimNextRankedBroadcast()
   await settle()
@@ -183,6 +185,42 @@ try {
   testWindow.runTimer(15_000)
   await settle(24)
   assert.equal(storage.completionKeys().length, 0)
+
+  rankedApi.claimBroadcast = async () => null
+  // A pagehide invalidates discovery. Once reloaded, idle cycles and our own
+  // new receipts must not synchronously enumerate the entire origin.
+  await playback.claimNextRankedBroadcast()
+  const scans = storage.scans
+  assert.ok(scans >= 80)
+  for (let i = 0; i < 12; i++) await playback.claimNextRankedBroadcast()
+  rankedApi.claimBroadcast = async () => makeClaim('cached')
+  await playback.claimNextRankedBroadcast()
+  playback.completeCurrentRankedBroadcast()
+  await settle()
+  assert.equal(storage.scans, scans)
+  assert.equal(storage.completionKeys().length, 0)
+
+  const prefix = 'l12-ranked-broadcast-completion:viewer-account:'
+  function receive(id) {
+    const key = prefix + id
+    storage.setItem(key, JSON.stringify({ broadcastId: id, claimToken: 'token-' + id, queuedAt: 'now' }))
+    testWindow.dispatchEvent(Object.assign(new Event('storage'), { key }))
+  }
+  storage.setItem(prefix + 'damaged', '{')
+  let releaseReceipt
+  rankedApi.completeBroadcast = (id, token) => {
+    completionCalls.push([id, token])
+    if (id === 'tab-one') return new Promise(resolve => { releaseReceipt = resolve })
+    return Promise.resolve({})
+  }
+  receive('tab-one')
+  await settle()
+  receive('tab-two')
+  releaseReceipt({})
+  await settle(24)
+  assert.deepEqual(completionCalls.slice(-2), [['tab-one', 'token-tab-one'], ['tab-two', 'token-tab-two']])
+  assert.deepEqual(storage.completionKeys(), [prefix + 'damaged'])
+  storage.removeItem(prefix + 'damaged')
 
   playback.rankedBroadcastPlayback.subscriptionStartedAt = 'stale-login-subscription'
   mockPlatform.authState.verified = false

@@ -993,6 +993,9 @@ async function copyRoomCode() {
   .mode-tabs button b{margin:0;text-shadow:0 1px 5px #000}
 }
 @media(max-width:374px){.mode-tabs button{padding-inline:4px!important}.mode-tabs button b{font-size:13px}}
+/* Keep lobby controls stationary when a one-shot announcement mounts or retires. */
+.battle-hub:not(.matchmaking-only){position:relative;padding-top:36px}
+.battle-hub>.ranked-ticker{position:absolute;inset:1px 0 auto}
 </style>
 
 <style scoped src="../browseControls.css"></style>

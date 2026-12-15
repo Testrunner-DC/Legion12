@@ -87,20 +87,37 @@ function validRankedBroadcastClaim(value: unknown): value is RankedBroadcastClai
     && typeof broadcast.message === 'string'
 }
 
+// Discover persisted acknowledgements once per foreground subscription. Own
+// writes update this map directly; another tab or a restored page invalidates it.
+let storedCompletions: { accountId: string, rows: Map<string, PendingCompletion> } | undefined
+const changedDuringFlush = new Set<string>()
+
 function readPendingCompletions(accountId: string) {
-  let stored: PendingCompletion[] = []
-  try {
-    const prefix = completionStoragePrefix(accountId)
-    for (let index = 0; index < localStorage.length; index += 1) {
-      const key = localStorage.key(index)
-      if (!key?.startsWith(prefix)) continue
-      const parsed = JSON.parse(localStorage.getItem(key) || 'null') as unknown
-      if (validCompletion(parsed)) stored.push(parsed)
-    }
-  } catch { /* A damaged local queue must not restore a visible broadcast. */ }
-  const merged = [...stored, ...(volatileCompletions.get(accountId)?.values() ?? [])]
-  return merged.filter((row, index) => merged.findIndex(candidate =>
-    candidate.broadcastId === row.broadcastId && candidate.claimToken === row.claimToken) === index)
+  if (storedCompletions?.accountId !== accountId) {
+    const rows = new Map<string, PendingCompletion>()
+    try {
+      const prefix = completionStoragePrefix(accountId)
+      const count = localStorage.length
+      for (let index = 0; index < count; index += 1) {
+        const key = localStorage.key(index)
+        if (!key?.startsWith(prefix)) continue
+        const raw = localStorage.getItem(key)
+        if (!raw) continue
+        try {
+          const parsed: unknown = JSON.parse(raw)
+          if (validCompletion(parsed) && key === completionStorageKey(accountId, parsed.broadcastId))
+            rows.set(parsed.broadcastId, parsed)
+        } catch { /* A damaged entry must not hide subsequent valid receipts. */ }
+      }
+      storedCompletions = { accountId, rows }
+    } catch { /* If access is blocked, retry discovery on the next flush. */ }
+  }
+  const stored = storedCompletions?.accountId === accountId ? storedCompletions.rows : undefined
+  const pending = [...(stored?.values() ?? [])]
+  for (const row of volatileCompletions.get(accountId)?.values() ?? []) {
+    if (stored?.get(row.broadcastId)?.claimToken !== row.claimToken) pending.push(row)
+  }
+  return pending
 }
 
 function enqueueCompletion(accountId: string, claim: RankedBroadcastClaim) {
@@ -111,17 +128,22 @@ function enqueueCompletion(accountId: string, claim: RankedBroadcastClaim) {
     queuedAt: new Date().toISOString(),
   }
   const memory = volatileCompletions.get(accountId) ?? new Map<string, PendingCompletion>()
+  if (completionFlushes.has(accountId)) changedDuringFlush.add(accountId)
   memory.set(completion.broadcastId, completion)
   volatileCompletions.set(accountId, memory)
   try {
     // One key per broadcast avoids cross-tab read/modify/write queue loss.
     localStorage.setItem(completionStorageKey(accountId, completion.broadcastId), JSON.stringify(completion))
+    if (storedCompletions?.accountId === accountId) storedCompletions.rows.set(completion.broadcastId, completion)
     memory.delete(completion.broadcastId)
     if (!memory.size) volatileCompletions.delete(accountId)
   } catch { /* Keep the in-memory retry queue when storage is unavailable. */ }
 }
 
 function removeCompletion(accountId: string, completion: PendingCompletion) {
+  if (storedCompletions?.accountId === accountId
+      && storedCompletions.rows.get(completion.broadcastId)?.claimToken === completion.claimToken)
+    storedCompletions.rows.delete(completion.broadcastId)
   const memory = volatileCompletions.get(accountId)
   if (memory?.get(completion.broadcastId)?.claimToken === completion.claimToken)
     memory.delete(completion.broadcastId)
@@ -166,7 +188,11 @@ export function flushRankedBroadcastCompletions(accountId = rankedBroadcastPlayb
         break
       }
     }
-  })().finally(() => completionFlushes.delete(accountId))
+  })().finally(() => {
+    completionFlushes.delete(accountId)
+    if (changedDuringFlush.delete(accountId) && !completionRetryTimers.has(accountId))
+      void flushRankedBroadcastCompletions(accountId)
+  })
   completionFlushes.set(accountId, task)
   return task
 }
@@ -187,6 +213,7 @@ function finishVisibleClaim(queueCompletion: boolean) {
 
 function resetSubscription() {
   finishVisibleClaim(true)
+  storedCompletions = undefined
   subscriptionGeneration += 1
   rankedBroadcastPlayback.accountId = ''
   rankedBroadcastPlayback.subscriptionStartedAt = ''
@@ -269,10 +296,16 @@ if (typeof window !== 'undefined') {
     if (!accountId || (rankedBroadcastPlayback.accountId
         && rankedBroadcastPlayback.accountId !== accountId)) resetSubscription()
   }, { flush: 'sync' })
-  window.addEventListener('pagehide', () => { finishVisibleClaim(true) })
+  window.addEventListener('pagehide', () => {
+    finishVisibleClaim(true)
+    storedCompletions = undefined
+  })
   window.addEventListener('storage', event => {
     const accountId = rankedBroadcastPlayback.accountId
-    if (accountId && event.key?.startsWith(completionStoragePrefix(accountId)))
+    if (accountId && (event.key === null || event.key?.startsWith(completionStoragePrefix(accountId)))) {
+      storedCompletions = undefined
+      if (completionFlushes.has(accountId)) changedDuringFlush.add(accountId)
       void flushRankedBroadcastCompletions(accountId)
+    }
   })
 }
