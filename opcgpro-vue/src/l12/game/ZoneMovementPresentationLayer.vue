@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { audioPreferences, l12AnimationDuration, l12BattleMotionDisabled } from '../audioPreferences'
 import { landscapeTeleportElement, landscapeTeleportTarget, settleElementGeometry, viewportLayoutRect, visibleViewport } from '../mobileViewport'
-import { CARD_IMAGE_PLACEHOLDER, resolveCardAssetUrls } from '../cardAssets'
+import { CARD_IMAGE_PLACEHOLDER, peekCardAsset, resolveCardAssetUrls } from '../cardAssets'
 import type { ActionEvent, Card, PlayerView, Prompt } from '../types'
 import { acquireAuthoritativeCardVisibility, resolveAuthoritativeCardVisibilitySurface } from './authoritativeCardVisibility'
 import { snapshotDecodedAuthoritativeCardVisual } from './authoritativeCardVisualSnapshot'
@@ -53,6 +53,8 @@ type Movement = {
   legionEntry: boolean
   entrySimplified: boolean
   compactFlightMs?: number
+  ordinaryPlayStartedAt?: number
+  effectiveFlightMs?: number
   entryImpactTier?: LegionEntryImpactTier
   entryImpactStrength: number
   entryImpactNode?: HTMLElement
@@ -84,6 +86,10 @@ const reservationCount = ref(0)
 // 导致正式服长期显示这块绿色调试窗（玩家可见，且像故障）。控制台/window.__l12dbg 记录不变。
 const debugOn = ref(false)
 const debugRows = ref<string[]>([])
+function movementConsoleEnabled() {
+  try { return typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1' }
+  catch { return false }
+}
 function dbgStep(label: string) {
   if (!debugOn.value) return
   debugRows.value = [...debugRows.value.slice(-40), label]
@@ -175,10 +181,10 @@ function waitForBoundedResult<T>(promise: Promise<T>, signal: AbortSignal, timeo
   })
 }
 
-function waitForImage(url: string, signal: AbortSignal, timeoutMs = 1800) {
+function waitForImage(url: string, signal: AbortSignal, face?: HTMLImageElement, timeoutMs = 1800) {
   return new Promise<boolean>(resolve => {
     let settled = false
-    const image = new Image()
+    const image = face ?? new Image()
     image.decoding = 'async'
     const finish = (ready: boolean) => {
       if (settled) return
@@ -193,20 +199,25 @@ function waitForImage(url: string, signal: AbortSignal, timeoutMs = 1800) {
     const aborted = () => finish(false)
     const timeout = setTimeout(aborted, timeoutMs)
     signal.addEventListener('abort', aborted, { once:true })
-    image.onload = () => finish(true)
+    const decodeNow = face && typeof image.decode === 'function'
+    if (!decodeNow) image.onload = () => finish(image.complete && image.naturalWidth > 0)
     image.onerror = () => finish(false)
     if (signal.aborted) {
       aborted()
       return
     }
     image.src = url
+    // Ask for pixels as soon as the request starts, rather than waiting
+    // for load, another task and a second decode before presentation.
+    if (decodeNow) void image.decode().then(
+      () => finish(image.complete && image.naturalWidth > 0), () => finish(false))
   })
 }
 
-async function prepareMovementImage(card: Card, parentSignal: AbortSignal) {
+async function prepareMovementImage(card: Card, parentSignal: AbortSignal, face?: HTMLImageElement) {
   const key = `${card.cardId}\n${card.imageUrl ?? ''}`
   const cached = preparedImageUrls.get(key)
-  if (cached) return cached
+  if (cached && !face) return cached
   if (parentSignal.aborted) return CARD_IMAGE_PLACEHOLDER
   const controller = new AbortController()
   const cancel = () => controller.abort()
@@ -216,14 +227,20 @@ async function prepareMovementImage(card: Card, parentSignal: AbortSignal) {
     // Manifest fetches are shared and cannot be aborted here. Bound the await,
     // then fall back to the authority-provided URL while the late promise is
     // ignored. The generation signal prevents late work from caching a face.
-    const resolved = await waitForBoundedResult(
-      resolveCardAssetUrls(card.cardId, card.imageUrl, 'board'), controller.signal, 1800)
+    // A known public entry can start the real image request during the DOM
+    // patch. Use exactly the same asset order as the asynchronous resolver.
+    const ready = face && peekCardAsset(card.cardId, card.imageUrl, 'board')
+    const resolved = ready
+      ? ready.sources.flatMap(source => [source.avif, source.webp, source.lowWebp])
+        .filter((url): url is string => !!url)
+      : await waitForBoundedResult(
+        resolveCardAssetUrls(card.cardId, card.imageUrl, 'board'), controller.signal, 1800)
     if (controller.signal.aborted) return CARD_IMAGE_PLACEHOLDER
     const direct = card.imageUrl && card.imageUrl !== CARD_IMAGE_PLACEHOLDER ? [card.imageUrl] : []
-    const candidates = [...new Set([...(resolved ?? []), ...direct])]
+    const candidates = [...new Set([...(cached ? [cached] : []), ...(resolved ?? []), ...direct])]
       .filter(url => url !== CARD_IMAGE_PLACEHOLDER)
     for (const url of candidates) {
-      if (!await waitForImage(url, controller.signal)) continue
+      if (!await waitForImage(url, controller.signal, face)) continue
       if (controller.signal.aborted || parentSignal.aborted) return CARD_IMAGE_PLACEHOLDER
       preparedImageUrls.set(key, url)
       return url
@@ -708,11 +725,24 @@ function ordinaryPlayFlight(drafts: { event: ActionEvent; draft: Movement }[], f
   return speed === 'fast' ? 190 : 80
 }
 
+// Count DOM preparation and image wait against the live entry budget.
+// Never catch up by skipping the visible handoff. Standard, replay, mixed
+// batches and responses have no ordinaryPlayStartedAt and keep their timing.
+function remainingEntryFlight(nominal: number, elapsed: number) {
+  if (!Number.isFinite(elapsed) || elapsed <= 0) return nominal
+  // Reserve time for the authority round trip and the first and last
+  // frames. Off mode keeps the shorter direct transfer, without impact.
+  const minimum = nominal === 80 ? 50 : 80
+  const budget = nominal === 80 ? 150 : nominal
+  return Math.max(minimum, Math.min(nominal, budget - Math.floor(elapsed)))
+}
+
 function movementDuration(movement: Movement) {
   if (movement.disasterReveal)
     return movement.disasterSimplified ? replayDuration(130, 80, 60) : replayDuration(1040, 520, 260)
   if (movement.legionEntry) {
     // 有登场弹窗的军团原先只有 130ms，玩家看起来等于"没有动画"；提到肉眼可辨的时长。
+    if (movement.effectiveFlightMs !== undefined) return movement.effectiveFlightMs
     if (movement.compactFlightMs !== undefined) return movement.compactFlightMs
     if (movement.entrySimplified) return replayDuration(320, 200, 140)
     return replayDuration(820, 320, 160)
@@ -1034,6 +1064,9 @@ function showNext() {
   active.value = queue.shift() ?? null
   if (!active.value) return
   const movement = active.value
+  if (movement.ordinaryPlayStartedAt !== undefined && movement.compactFlightMs !== undefined)
+    movement.effectiveFlightMs ??= remainingEntryFlight(movement.compactFlightMs,
+      performance.now() - movement.ordinaryPlayStartedAt)
   dbgStep(`START ${movement.from}>${movement.to} ghost=${movement.sourceGhost ? 1 : 0}`)
   activeEventFaceReady.value = false
   const presentationKey = movement.key
@@ -1114,10 +1147,15 @@ function showNext() {
         movement.sourceGhost = movement.preparedFaceGhost
       }
       activeGhostWrapper = wrapper
-      void waitForDecodedMovementFace(wrapper).then(decoded => {
+      // The prepared public face has already passed decode on this same
+      // node. Moving it to its sole holder doesn't change its image source.
+      const decodedFace = movement.ordinaryPlayStartedAt !== undefined && movement.preparedFaceGhost
+        ? Promise.resolve(movementFaceIsDecoded(movement.preparedFaceGhost))
+        : waitForDecodedMovementFace(wrapper)
+      void decodedFace.then(decoded => {
         if (!ownsActivePresentation()) return
         if (!decoded || !coverDestination()) {
-          if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1')
+          if (movementConsoleEnabled())
             console.debug('[l12-move] bail', { reason: !decoded ? 'face-not-decoded' : 'cover-failed',
               type: movement.from + '>' + movement.to })
           finish()
@@ -1207,7 +1245,7 @@ function showNext() {
         }))
         try { startEntryImpact(movement, duration) }
         catch (error) { dbgStep('IMPACTERR ' + (error instanceof Error ? error.message : String(error))) }
-        {
+        if (debugOn.value) {
           const t0 = performance.now()
           const snap = (label: string) => {
             const rr = wrapper.getBoundingClientRect()
@@ -1224,10 +1262,10 @@ function showNext() {
         } catch (error) {
           dbgStep('STARTEDERR ' + (error instanceof Error ? error.message : String(error)))
         }
-        try {
+        if (debugOn.value) try {
           const anim = activeGhostAnimation
           // Preserve null as a distinct clock value: null means unresolved, not a measured zero.
-          if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1') {
+          if (movementConsoleEnabled()) {
             const chain: string[] = []
             for (let node: HTMLElement | null = wrapper; node && chain.length < 8; node = node.parentElement) {
               const st = getComputedStyle(node)
@@ -1260,7 +1298,7 @@ function showNext() {
       if (active.value?.key !== presentationKey) return
       const escapedKey = CSS.escape(presentationKey)
       const root = document.querySelector(`[data-movement-key="${escapedKey}"]`)
-      if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1') {
+      if (movementConsoleEnabled()) {
         const byKey = document.querySelectorAll(`[data-movement-key="${escapedKey}"]`)
         const templates = document.querySelectorAll('[data-ui-contract="authoritative-zone-card-movement"]')
         const holders = document.querySelectorAll('.l12-zone-flight-ghost')
@@ -1289,7 +1327,7 @@ function showNext() {
         return
       }
       activeEventFaceReady.value = true
-      {
+      if (debugOn.value) {
         const t0 = performance.now()
         const snap = (lbl: string) => {
           const node = document.querySelector(`[data-movement-key="${CSS.escape(presentationKey)}"]`)
@@ -1407,7 +1445,7 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
     dbgStep(`batch=${transactionBatch ? 'ok' : 'REJECTED'} fresh=${fresh.length} rev=${revision} paused=${props.paused ? 1 : 0} q=${queue.length}`)
     dbgStep("fresh " + fresh.map(e => e.type + ":" + (e.cards ? e.cards.length : 0)).join(","))
   }
-  const debugMovement = typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1'
+  const debugMovement = movementConsoleEnabled()
   if (debugMovement)
     console.debug('[l12-move] batch', { hasBatch: Boolean(transactionBatch), fresh: fresh.length })
   if (transactionBatch) for (const event of fresh) {
@@ -1456,8 +1494,9 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
   if (transactionBatch) finalizeMovementTransactionBatch(movementClaims, transactionBatch, authoritativeZones)
   if (!props.playbackSpeed && !props.paused && !props.prompts.length) {
     const speed = audioPreferences.animation
-    const duration = ordinaryPlayFlight(drafts, fresh, props.ordinaryEntryPlayer, speed)
-      ?? (props.allowCompactEntry ? compactEntryFlight(drafts, fresh, props.viewerPlayerIndex, speed) : undefined)
+    const ordinary = ordinaryPlayFlight(drafts, fresh, props.ordinaryEntryPlayer, speed)
+    if (ordinary !== undefined) drafts[0]!.draft.ordinaryPlayStartedAt = performance.now()
+    const duration = ordinary ?? (props.allowCompactEntry ? compactEntryFlight(drafts, fresh, props.viewerPlayerIndex, speed) : undefined)
     if (duration !== undefined) for (const { draft } of drafts) draft.compactFlightMs = duration
   }
   const reservations = drafts.map(({ event, draft }) => {
@@ -1542,6 +1581,13 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
     const start = starts[index]!
     if (start.ghost && !draft.disasterReveal) createMovementHolder(draft, start.ghost)
   })
+  // Only the single public play needs this early path. Never warm a hidden
+  // hand card or carry an image node from one reservation to the next.
+  const single = drafts[0]?.draft
+  const face = single?.ordinaryPlayStartedAt !== undefined && single.sourceWasGenericBack && single.card && preparation
+    ? new Image() : undefined
+  const warmingFace = face && single?.card && preparation
+    ? prepareMovementImage(single.card, preparation.controller.signal, face) : undefined
   try {
     await nextTick()
     if (generation !== viewportGeneration || preparation?.controller.signal.aborted) {
@@ -1566,7 +1612,7 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
       const warming = new Map<string, Promise<unknown>>()
       for (const [index, { draft }] of drafts.entries()) {
         const movement = draft
-        if (!movement?.card || movement.concealed) continue
+        if (!movement?.card || movement.concealed || (movement === single && warmingFace)) continue
         if (!(movement.disasterReveal || !movement.sourceGhost || movement.sourceWasGenericBack)) continue
         const key = `${movement.card.cardId}\n${movement.card.imageUrl ?? ''}`
         if (!preparedImageUrls.has(key) && !warming.has(key))
@@ -1631,7 +1677,8 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
         movement.presentationReservation?.prepareVisualOwner(movement.visualOwner)
       if (movement && (movement.disasterReveal || !movement.sourceGhost || movement.sourceWasGenericBack)
         && !movement.concealed && movement.card && preparation) {
-        movement.preparedImageUrl = await prepareMovementImage(movement.card, preparation.controller.signal)
+        if (movement === single && warmingFace) movement.preparedImageUrl = await warmingFace
+        else movement.preparedImageUrl = await prepareMovementImage(movement.card, preparation.controller.signal)
         if (generation !== viewportGeneration || preparation.controller.signal.aborted) {
           for (const reservation of reservations.slice(index)) {
             reservation.cancel()
@@ -1659,13 +1706,13 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
             visibility: 'visible', pointerEvents: 'none',
             border: '0', outline: 'none', boxShadow: 'none', background: 'transparent',
           })
-          const image = document.createElement('img')
+          const image = movement === single && face ? face : document.createElement('img')
           image.className = 'l12-card-image'
-          image.src = movement.preparedImageUrl
+          if (image !== face) image.src = movement.preparedImageUrl
           image.alt = movement.card.name ?? ''
           Object.assign(image.style, { width: '100%', height: '100%', objectFit: 'contain' })
           preparedFace.appendChild(image)
-          if (!await waitForDecodedMovementFace(preparedFace)) {
+          if (image !== face && !await waitForDecodedMovementFace(preparedFace)) {
             revealTarget(movement)
             disposeMovementHolder(movement)
             reservations[index]?.cancel()

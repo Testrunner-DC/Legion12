@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { writeFileSync } from 'node:fs'
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { measureBattleFrames } from './measure-battle-frames.mjs'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
@@ -16,6 +16,27 @@ assert.ok(motionIndex >= 0)
 const cpuRate = Number(process.env.L12_PAIRED_CPU ?? 1)
 assert.ok(cpuRate === 1 || cpuRate === 4)
 const root = path.resolve(import.meta.dirname, '..')
+// Optional local published art, without exposing arbitrary files from the
+// checkout. Only the catalog and its listed WebP variants are routable.
+const artRoot = process.env.L12_PAIRED_ART_ROOT && realpathSync(process.env.L12_PAIRED_ART_ROOT)
+const artFiles = new Set()
+if (artRoot) {
+  const manifest = 'card-assets.manifest.json'
+  artFiles.add(manifest)
+  const catalog = JSON.parse(readArt(manifest))
+  assert.ok(catalog.complete && Object.keys(catalog.cards).length)
+  for (const card of Object.values(catalog.cards)) {
+    for (const file of Object.values(card.variants)) {
+      if (typeof file === 'string' && /^cards\/[a-zA-Z0-9_/-]+\.webp$/.test(file)) artFiles.add(file)
+    }
+  }
+}
+function readArt(file) {
+  assert.ok(artFiles.has(file))
+  const full = realpathSync(path.join(artRoot, file))
+  assert.ok(full.startsWith(artRoot + path.sep))
+  return readFileSync(full)
+}
 const cacheDir = process.env.L12_VITE_CACHE_DIR
 const profile = process.env.L12_BROWSER_PROFILE
 assert.ok(cacheDir && profile && process.env.TEMP && process.env.L12_PAIRED_OUT)
@@ -66,6 +87,11 @@ window.pair = {
     if (!this.idle() || document.hidden) throw Error('Board unavailable')
     const { matchId, revision } = state.game
     const t = trace = { actor, revision, earlierAudioInit: window.pairedAudioInit ?? 0 }
+    window.pairedScene = undefined
+    window.pairedHandReads = 0
+    window.pairedSourceArt = false
+    window.pairedArt = 0
+    window.pairedStages = {}
     window.pairedEntryDuration = window.pairedFacts = window.pairedPlain = 0
     const audioStarts = window.pairedAudioStarts = []
     // Only keep numeric intervals inside this test. Do not collect URLs,
@@ -144,8 +170,15 @@ window.pair = {
       requestAnimationFrame(tick)
     }
   },
+  phase: () => ({ captured:!!trace.captured, sent:!!trace.sent, received:!!trace.received,
+    ack:!!trace.ack, paint:!!trace.paint, busy:probeBusy(), pending:!!state.pendingAction,
+    entry:window.pairedEntryDuration, facts:window.pairedFacts, stages:Object.keys(window.pairedStages),
+    prompts:state.game?.prompts?.length ?? 0, waiting:!!state.game?.waitingPrompt, ...window.pairedScene?.() }),
   done: () => trace.failed || !!trace.free,
   finish() {
+    trace.handReads = window.pairedHandReads
+    trace.art = window.pairedArt
+    trace.stages = window.pairedStages
     trace.entryDuration = window.pairedEntryDuration
     trace.facts = window.pairedFacts
     trace.plain = window.pairedPlain
@@ -162,11 +195,15 @@ function inject(code, marker, replacement) {
 }
 // Optional CPU samples only on this synthetic loopback page. Discard the
 // raw trace, script URLs, arguments and sources. Retain local module/line
-// counts and generic runtime buckets only for the pre-dispatch interval.
+// counts and generic runtime buckets for input or ordinary entry work.
+// Detaching a second debugging session can reset CPU emulation. Reuse
+// the throttling session so sampling never changes the next click's rate.
+const throttlingSessions = new WeakMap()
 async function startInputSampling(page, base) {
   if (process.env.L12_PAIRED_INPUT_SAMPLES !== '1') return
   assert.equal(new URL(page.url()).origin, base)
-  const session = await page.context().newCDPSession(page)
+  const existing = throttlingSessions.get(page)
+  const session = existing ?? await page.context().newCDPSession(page)
   await session.send('Performance.enable')
   await session.send('Profiler.enable')
   const origin = await page.evaluate(() => performance.timeOrigin)
@@ -175,7 +212,11 @@ async function startInputSampling(page, base) {
   await session.send('Profiler.start')
   return async (trace, actor) => {
     const { profile } = await session.send('Profiler.stop')
-    await session.detach()
+    if (!existing) await session.detach()
+    else {
+      await session.send('Profiler.disable')
+      await session.send('Performance.disable')
+    }
     const parent = new Map(), labels = new Map()
     for (const node of profile.nodes) {
       for (const child of node.children ?? []) parent.set(child, node.id)
@@ -186,12 +227,15 @@ async function startInputSampling(page, base) {
       labels.set(node.id, pathLabel ? pathLabel + ':' + (lineNumber + 1) : known ? functionName : 'other')
     }
     const start = (trace.click - origin) * 1000 + navigation.value * 1e6
-    const end = start + (trace.captured - trace.click) * 1000
+    const from = trace.plain ? trace.published : trace.click
+    const until = trace.plain ? trace.free : trace.captured
+    const begin = start + (from - trace.click) * 1000
+    const end = start + (until - trace.click) * 1000
     const counts = new Map()
     let at = profile.startTime
     for (const [i, id] of profile.samples.entries()) {
       at += profile.timeDeltas[i]
-      if (at < start || at > end) continue
+      if (at < begin || at > end) continue
       const stack = []
       for (let key = id; key != null && stack.length < 6; key = parent.get(key)) {
         const label = labels.get(key)
@@ -201,8 +245,8 @@ async function startInputSampling(page, base) {
       counts.set(key, (counts.get(key) ?? 0) + 1)
     }
     const samples = [...counts.entries()].sort((a,b) => b[1] - a[1]).slice(0, 12)
-    writeFileSync(path.join(process.env.L12_PAIRED_OUT, 'input-' + actor + '.json'),
-      JSON.stringify({ delay: trace.captured - trace.click, samples }))
+    writeFileSync(path.join(process.env.L12_PAIRED_OUT, (trace.plain ? 'entry-' : 'input-') + actor + '.json'),
+      JSON.stringify({ delay: until - from, samples }))
   }
 }
 
@@ -213,14 +257,48 @@ const server = await createServer({ root, configLoader: 'runner', cacheDir, logL
     load(id) { if (id === '/__pair.js') return entry },
     transform(code, id) {
       if (id.endsWith('/src/l12/perf/clientPerf.ts')) return code + '\nexport const probeBusy = () => boardBusy?.()'
+      if (id.endsWith('/src/l12/useFlip.ts')) {
+        const read = 'element.getBoundingClientRect()'
+        assert.equal(code.split(read).length, 3)
+        return code.replaceAll(read, '(window.pairedHandReads++, element.getBoundingClientRect())')
+      }
       if (id.endsWith('/src/l12/game/useL12ActionAudio.ts'))
         return inject(code, 'context = new Constructor()', 'const start = performance.timeOrigin + performance.now(); context = new Constructor(); window.pairedAudioContext = context; window.pairedAudioInit = performance.timeOrigin + performance.now() - start; window.pairedAudioStarts?.push([start, performance.timeOrigin + performance.now()])')
       if (id.endsWith('/src/l12/game/ZoneMovementPresentationLayer.vue')) {
         const original = 'function movementDuration(movement: Movement) {'
         const gate = 'if (transactionBatch) finalizeMovementTransactionBatch'
         // Count the facts independently of which timing branch the UI takes.
-        const marked = inject(code, gate, `
+        // Test-only boundaries. Record the first visit, including time spent
+        // waiting for image preparation and a grant before creating the flight.
+        let timed = code
+        for (const [name, marker] of [
+          ['Draft', gate], ['Reserved', 'await nextTick()'],
+          ['Rendered', 'if (movement?.holderWrapper && movement.visualOwner)'],
+          ['Prepared', 'const release = await waitForReservationGrant('],
+          ['Granted', 'movement.presentationRelease = release'],
+          ['Decoded', 'if (!decoded || !coverDestination())'],
+          ['Animate', 'const animationCreatedAt = performance.now()'],
+          ['Template', 'activeEventFaceReady.value = true'],
+          ['Finish', "dbgStep('FINISH t="],
+        ]) {
+          timed = inject(timed, marker, `if (window.pairedStages) window.pairedStages.${name} ??= performance.timeOrigin + performance.now()
+            ${marker}`)
+        }
+        const snapshot = 'snapshotDecodedAuthoritativeCardVisual(pixelSource, sourceGhost)'
+        timed = inject(timed, snapshot, snapshot + `
+          if (draft.legionEntry && window.pairedStages) window.pairedSourceArt = [...pixelSource.querySelectorAll('img')].some(img =>
+            img.complete && img.naturalWidth > 0 && (img.currentSrc || img.src).includes('/card-assets/cards/'))`)
+        const start = 'const animationCreatedAt = performance.now()'
+        timed = inject(timed, start, `if (movement.legionEntry) {
+            window.pairedArt = Number((window.pairedSourceArt && !!wrapper.querySelector('canvas[data-l12-pixel-snapshot]')) ||
+              [...wrapper.querySelectorAll('img')].some(img =>
+              img.complete && img.naturalWidth > 0 && img.src.includes('/card-assets/cards/')))
+          }
+          ${start}`)
+        const marked = inject(timed, gate, `
           if (drafts.some(item => item.draft.legionEntry)) {
+            window.pairedScene = () => ({ paused:props.paused, active:!!active.value, queued:queue.length,
+              reservations:pendingReservations.size })
             window.pairedFacts = fresh.length
             window.pairedPlain = Number(fresh.length === 1 && fresh[0].type === 'play'
               && fresh[0].playerLogTiming === 'enter' && !fresh[0].effectSceneId
@@ -245,6 +323,13 @@ const server = await createServer({ root, configLoader: 'runner', cacheDir, logL
     },
     configureServer(v) {
       v.middlewares.use((req, res, next) => {
+        if (artRoot && req.url.startsWith('/card-assets/')) {
+          const file = req.url.split('?')[0].slice('/card-assets/'.length)
+          if (!artFiles.has(file)) { res.writeHead(404).end(); return }
+          res.setHeader('Content-Type', file.endsWith('.webp') ? 'image/webp' : 'application/json')
+          res.end(readArt(file))
+          return
+        }
         if (req.url !== '/__pair') return next()
         res.setHeader('Content-Type','text/html; charset=utf-8')
         res.end('<div id="app"></div><script type="module" src="/__pair.js"></script>')
@@ -267,6 +352,7 @@ try {
     page.setDefaultTimeout(15000)
     if (cpuRate > 1) {
       const cdp = await seat.newCDPSession(page)
+      throttlingSessions.set(page, cdp)
       await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpuRate })
     }
     await page.goto(base + '/__pair')
@@ -295,7 +381,13 @@ try {
     console.log('arm')
     assert.equal(await read(), 'ready')
     await button.click()
-    await both(p => p.waitForFunction(() => window.pair.done()))
+    await both(async (page, i) => {
+      try { await page.waitForFunction(() => window.pair.done()) }
+      catch (error) {
+        const phases = await both(p => p.evaluate(() => window.pair.phase()))
+        throw new Error('Pair timeout ' + JSON.stringify({ play, actor, timedOut:i, phases }), { cause:error })
+      }
+    })
     // Allow timing entries to be delivered after both free stamps are sealed.
     const traces = await both(p => p.evaluate(() =>
       new Promise(resolve => requestAnimationFrame(() => resolve(window.pair.finish())))))
@@ -303,9 +395,16 @@ try {
     await stopSampling?.(own, actor)
     assert.equal(own.revision, peer.revision)
     if (play && own.plain && peer.plain) {
-      const expected = [820, 190, 80][motionIndex]
-      assert.equal(own.entryDuration, expected)
-      assert.equal(peer.entryDuration, expected)
+      for (const side of traces) {
+        const min = [820, 80, 50][motionIndex], max = [820, 190, 80][motionIndex]
+        if (motion === 'off') assert.equal(side.handReads, 0)
+        if (side.stages.Animate) {
+          assert.ok(side.stages.Animate >= side.stages.Granted)
+          assert.ok(side.stages.Finish >= side.stages.Animate && side.stages.Finish <= side.free)
+        }
+        assert.ok(side.entryDuration >= min && side.entryDuration <= max)
+        if (artRoot) assert.equal(side.art, 1, 'Published entry must have a decoded face')
+      }
     }
     assert.ok(own.click && own.captured >= own.click && own.sent >= own.captured)
     assert.ok(own.feedbackFrame >= own.captured && own.feedbackFrame <= own.free)
@@ -314,8 +413,13 @@ try {
       assert.ok(!t.failed && t.received >= own.click && t.published >= t.received && t.paint >= t.published && t.free >= t.paint)
     }
     const ms = stamp => Math.round((stamp - own.click) * 100) / 100
+    const stages = (prefix, trace) => Object.fromEntries(
+      Object.entries(trace.stages).map(([name, stamp]) => [prefix + name, ms(stamp)]))
     console.log('sample ' + JSON.stringify({
+      ...stages('actor', own), ...stages('peer', peer),
       play: Number(play), cpuRate, motionIndex,
+      publishedArt: Number(!!artRoot), ownArt: own.art, peerArt: peer.art,
+      actorHandReads: own.handReads, peerHandReads: peer.handReads,
       ownEntryMs: own.entryDuration, peerEntryMs: peer.entryDuration,
       ownFacts: own.facts, peerFacts: peer.facts, plainPlay: Number(own.plain && peer.plain),
       longTaskSupported: Number(own.longTaskInput !== undefined),

@@ -6,6 +6,50 @@ const impactSource = readFileSync(new URL('../src/l12/game/battlefieldImpactPres
 const cardStateSource = readFileSync(new URL('../src/l12/game/CardStateTransitionLayer.vue', import.meta.url), 'utf8')
 const hasOnlyLiteralWaapiEasings = source => !/\beasing\s*:[^,\n]*\bvar\s*\(/.test(source)
 
+// Exercise the real hand reorder logic with geometry reads and writes traced.
+const flipTs = readFileSync(new URL('../src/l12/useFlip.ts', import.meta.url), 'utf8')
+const flipJs = ts.transpileModule(flipTs, { compilerOptions: {
+  target:ts.ScriptTarget.ES2022, module:ts.ModuleKind.CommonJS,
+} }).outputText
+let teardown, enabled = true
+const useFlip = Function('exports', 'require', flipJs + '\nreturn exports.useFlip')({}, () => ({
+  nextTick: () => Promise.resolve(), onBeforeUnmount: fn => { teardown = fn },
+  l12AnimationDuration: value => enabled ? value : 0,
+}))
+const moves = useFlip()
+const visits = []
+let shifted = false
+const elements = ['a','b','c'].map(flipId => ({
+  dataset:{ flipId },
+  getBoundingClientRect() { visits.push('read-' + flipId); return { left:shifted ? 30 : 0, top:0 } },
+  animate(frames) {
+    visits.push('write-' + flipId)
+    assert.equal(frames[0].transform, 'translate(-30px,0px)')
+    return { cancel() { visits.push('cancel-' + flipId) } }
+  },
+}))
+const hand = { querySelectorAll: () => elements }
+enabled = false
+moves.capture(hand)
+await moves.play(hand)
+assert.deepEqual(visits, [], 'disabled motion never reads a fan')
+enabled = true
+moves.capture(hand)
+shifted = true
+await Promise.all([moves.play(hand), moves.play(hand)])
+const reads = ['read-a','read-b','read-c']
+assert.deepEqual(visits, [...reads, ...reads, 'write-a','write-b','write-c'])
+visits.length = 0
+moves.capture(hand)
+const stale = moves.play(hand)
+moves.capture(hand)
+await stale
+assert.deepEqual(visits, [...reads, ...reads], 'a later capture supersedes earlier playback')
+const pending = moves.play(hand)
+teardown()
+await pending
+assert.deepEqual(visits, [...reads, ...reads, 'cancel-a','cancel-b','cancel-c'])
+
 // Keep the single-entity/source-pixel contract. Staged routes are restricted to
 // public play, public legion entry and public disaster reveal; ordinary zone
 // moves and concealed or identity-less events never receive a center focus.
@@ -102,6 +146,21 @@ export function hasScopedZoneMovementMotion(source, troopSource = impactSource) 
     assert.equal(single(enter, flight, 'off', 1, [enter, { type:'reveal' }]), undefined)
     assert.equal(single(enter, flight, 'fast', 1, [{ ...enter }]), undefined)
     assert(setup.includes('if (movement.compactFlightMs !== undefined) return movement.compactFlightMs'))
+    const remaining = actualFunction('remainingEntryFlight')
+    for (const [nominal, minimum] of [[190,80], [80,50]]) {
+      for (const elapsed of [-1, 0, Number.NaN, Infinity]) assert.equal(remaining(nominal, elapsed), nominal)
+      let last = nominal
+      for (const elapsed of [1, 15, 32, 70, 110.2, 140, 320, 5000]) {
+        const current = remaining(nominal, elapsed)
+        assert(Number.isInteger(current) && current >= minimum && current <= last)
+        last = current
+      }
+      assert.equal(last, minimum)
+    }
+    assert(setup.includes('if (ordinary !== undefined) drafts[0]!.draft.ordinaryPlayStartedAt = performance.now()'))
+    assert(setup.includes('movement.effectiveFlightMs ??= remainingEntryFlight'))
+    assert(setup.includes('if (movement.effectiveFlightMs !== undefined) return movement.effectiveFlightMs'))
+    assert(setup.includes('if (image !== face && !await waitForDecodedMovementFace(preparedFace))'))
     const formatAnimationClock = actualFunction('formatMovementAnimationClockValue')
     assert.equal(formatAnimationClock(null), 'null')
     assert.equal(formatAnimationClock(undefined), 'undefined')

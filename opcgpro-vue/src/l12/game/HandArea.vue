@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
 import BattleDockPortal from './BattleDockPortal.vue'
-import { computed, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, watch } from 'vue'
 import CardTile from '../CardTile.vue'
 import type { Card } from '../types'
 import { landscapeTeleportTarget } from '../mobileViewport'
@@ -113,7 +113,13 @@ onMounted(() => {
   resizeObserver.observe(handElement.value)
   nextTick(updateOverflowEdges)
 })
-onBeforeUpdate(() => flip.capture(handElement.value))
+// Only geometry changes need the old rectangles. Playability and focus
+// repaint the same fan while a command is pending or being released.
+watch([
+  handWidth, () => props.mobileLayout, () => props.playerIndex,
+  () => props.hidden ? props.count : JSON.stringify(props.cards?.map(card => card.instanceId)),
+  () => props.hidden ? undefined : JSON.stringify(props.selectedIds),
+], () => flip.capture(handElement.value))
 onUpdated(() => { void flip.play(handElement.value) })
 watch(() => `${props.mobileLayout}:${cardCount.value}`, () => nextTick(updateOverflowEdges))
 onBeforeUnmount(() => resizeObserver?.disconnect())

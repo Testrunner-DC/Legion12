@@ -312,7 +312,7 @@ const checks = [
     && movement.includes('function cancelPreparationBatches()')
     && movement.includes('pendingPreparationBatches.clear()\n  preparationCount = 0')
     && movement.includes("resolveCardAssetUrls(card.cardId, card.imageUrl, 'board'), controller.signal, 1800")
-    && movement.includes('function waitForImage(url: string, signal: AbortSignal, timeoutMs = 1800)')
+    && movement.includes('function waitForImage(url: string, signal: AbortSignal, face?: HTMLImageElement, timeoutMs = 1800)')
     && movement.includes('const overallTimeout = setTimeout(cancel, 4200)')
     && movement.includes('if (controller.signal.aborted || parentSignal.aborted) return CARD_IMAGE_PLACEHOLDER')
     && movement.indexOf('if (controller.signal.aborted || parentSignal.aborted) return CARD_IMAGE_PLACEHOLDER')
