@@ -5,5 +5,5 @@
   "keepLatestGroups": 2,
   "unpinnedMaxAgeDays": 90,
   "protectedPrefixes": ["current", "latest", "proof", "failure", "failed", "pinned", "private", "unresolved"],
-  "notes": "每次最多删除一组更旧且已逐文件SHA核验的组；NAS不可达、证明缺失或分类不明确就停止。"
+  "notes": "按类别保留最近两组和至少两个不同恢复点，固定项另行保留。满 90 天的合格组先整批预检，再由旧到新逐组复核并退出。异常时停止，未分类资料保留。"
 }
