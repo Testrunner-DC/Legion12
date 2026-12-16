@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-perf-twentytwo",
+  "date": "2026-12-16",
+  "audience": "internal",
+  "reason": "对局日志追加时复用尺寸未变的棋盘和手牌样式，保留原有视觉、规则、操作和演出时序。存储及排队测试仅使用隔离样本。",
+  "paths": [
+    "opcgpro-vue/src/l12/game/HandArea.vue",
+    "opcgpro-vue/src/l12/game/GameBoard.vue"
+  ]
+}
