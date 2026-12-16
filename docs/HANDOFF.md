@@ -1,5 +1,9 @@
 # 十二军团简短交接
 
+## 2026-12-17　第三十四批 X04　对局统计写入与慢提交定位
+
+- D:/GPT/Legion12/artifacts/x17thirtythree 下 checked34.json、randomA.json 和 randomB.json 对应三轮混合负载，early 为 true 是新路径。95 轮持有写入队列超过 100 ms，其中最慢写操作均有九成以上耗时在提交。独立写回检查见 wal35.json 和 walQuiet35.json。旧版 462 ms 单次事件没有相同分段，不能直接追认原因。
+
 ## 2026-12-17　第三十三批 X02　站点正文与历史快照校验
 
 - 合成对照见 D:/GPT/Legion12/artifacts/x17thirtythree/proofCross2.json，按 count 分组，mode 为 true 表示新逻辑。首轮分开测量的 P95 波动较大，结论使用同库交替结果。尚未部署。

@@ -137,17 +137,30 @@ public sealed partial class MatchRecorder
         string? account0,
         string? account1,
         string occurredUtc,
-        IReadOnlyList<L12CardFactSignal> initialSignals)
+        IReadOnlyList<L12CardFactSignal> initialSignals, bool ranked)
     {
         if (decks is not null && decks.Count != 2)
             throw new ArgumentException("正式对局构筑快照必须恰好包含两名玩家", nameof(decks));
 
+        // Only parameter values change between groups. Keep the prepared insert
+        // local to this start transaction, including both players and all sections.
+        using var deckCard = connection.CreateCommand();
+        deckCard.Transaction = transaction;
+        deckCard.CommandText = """
+            INSERT INTO match_deck_cards(match_id,player_index,section,card_id,quantity)
+            VALUES($match,$player,$section,$card,$quantity);
+            """;
+        deckCard.Parameters.AddWithValue("$match", state.MatchId);
+        var seat = deckCard.Parameters.Add("$player", SqliteType.Integer);
+        var zone = deckCard.Parameters.Add("$section", SqliteType.Text);
+        var card = deckCard.Parameters.Add("$card", SqliteType.Text);
+        var quantity = deckCard.Parameters.Add("$quantity", SqliteType.Integer);
         for (var playerIndex = 0; playerIndex < 2; playerIndex++)
         {
             var player = state.Players[playerIndex];
             var accountId = playerIndex == 0 ? account0 : account1;
             var coverage = decks is null ? "inferred" : "exact";
-            var participant = connection.CreateCommand();
+            using var participant = connection.CreateCommand();
             participant.Transaction = transaction;
             participant.CommandText = """
                 INSERT INTO match_participants(
@@ -164,33 +177,32 @@ public sealed partial class MatchRecorder
             participant.Parameters.AddWithValue("$coverage", coverage);
             await participant.ExecuteNonQueryAsync();
 
+            seat.Value = playerIndex;
             var sections = decks is null
                 ? InferDeckSections(player)
                 : DeckSections(decks[playerIndex]);
             foreach (var section in sections)
             {
+                zone.Value = section.Key;
                 foreach (var group in section.Value
                              .Where(cardId => !string.IsNullOrWhiteSpace(cardId))
                              .GroupBy(cardId => cardId, StringComparer.OrdinalIgnoreCase)
                              .OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase))
                 {
-                    var deckCard = connection.CreateCommand();
-                    deckCard.Transaction = transaction;
-                    deckCard.CommandText = """
-                        INSERT INTO match_deck_cards(match_id,player_index,section,card_id,quantity)
-                        VALUES($match,$player,$section,$card,$quantity);
-                        """;
-                    deckCard.Parameters.AddWithValue("$match", state.MatchId);
-                    deckCard.Parameters.AddWithValue("$player", playerIndex);
-                    deckCard.Parameters.AddWithValue("$section", section.Key);
-                    deckCard.Parameters.AddWithValue("$card", group.Key);
-                    deckCard.Parameters.AddWithValue("$quantity", group.Count());
+                    card.Value = group.Key;
+                    quantity.Value = group.Count();
                     await deckCard.ExecuteNonQueryAsync();
-
                 }
             }
         }
 
+        // The SQL guard only accepts ranked facts. Preserve signal validation
+        // and the durable watermark without encoding rows that cannot be inserted.
+        if (!ranked)
+        {
+            foreach (var signal in initialSignals) ValidateFactKind(signal.Kind);
+            return;
+        }
         foreach (var signal in initialSignals)
         {
             await InsertFactAsync(connection, transaction, new PendingCardFact(
@@ -417,7 +429,7 @@ public sealed partial class MatchRecorder
             var transactionStartedAt = L12PerformanceMetrics.Start();
             using var maintenanceRead = inactivityMaintenance ? CreateAppendContext(connection) : null;
             var contextRead = maintenanceRead ?? (writer!.Context ??= CreateAppendContext(connection));
-            var (identityReplacements, durableSignal, lastCheckpointSequence, previous, sameFirst, sandboxActive) =
+            var (identityReplacements, durableSignal, lastCheckpointSequence, previous, sameFirst, sandboxActive, ranked) =
                 await ReadAppendContextAsync(contextRead, transaction, engine.State, sequence, journalV2 && !lightweightRejection);
             if (identityReplacements.Count > 0)
             {
@@ -572,29 +584,38 @@ public sealed partial class MatchRecorder
                 ? "after-match-command-write" : "after-ranked-command-write");
 
             var newSignals = engine.CardFactSignals.Where(signal => signal.Sequence > lastSignalSequence).ToArray();
-            var explicitFacts = newSignals
-                .Where(signal => signal.CardInstanceId is not null)
-                .Select(signal => (signal.Kind, signal.CardInstanceId!))
-                .ToHashSet();
-            if (!lightweightRejection)
+            // Legacy journals still validate the prior state through delta extraction.
+            // V2 checks the authoritative mode in this same write transaction.
+            if (!ranked && journalV2)
             {
-                foreach (var fact in ExtractDeltaFacts(
-                             previousLocations ?? CaptureLocations(previousStateJson!), currentLocations,
-                             engine.State, sequence, occurredUtc,
-                             explicitFacts))
-                    await InsertFactAsync(connection, transaction, fact);
+                foreach (var signal in newSignals) ValidateFactKind(signal.Kind);
             }
-
-            foreach (var signal in newSignals)
+            else
             {
-                await InsertFactAsync(connection, transaction, new PendingCardFact(
-                    engine.State.MatchId, $"signal:{signal.Sequence}", signal.Kind, sequence, signal.Revision,
-                    signal.Round, signal.Turn, signal.Phase, occurredUtc,
-                    signal.PlayerIndex, null, signal.CardId, signal.CardInstanceId, null, null,
-                    signal.SourceZone, signal.DestinationZone, signal.Amount, signal.Coverage,
-                    ApplyIdentityReplacements(
-                        JsonSerializer.Serialize(signal.Data ?? new Dictionary<string, string>()),
-                        identityReplacements)));
+                var explicitFacts = newSignals
+                    .Where(signal => signal.CardInstanceId is not null)
+                    .Select(signal => (signal.Kind, signal.CardInstanceId!))
+                    .ToHashSet();
+                if (!lightweightRejection)
+                {
+                    foreach (var fact in ExtractDeltaFacts(
+                                 previousLocations ?? CaptureLocations(previousStateJson!), currentLocations,
+                                 engine.State, sequence, occurredUtc,
+                                 explicitFacts))
+                        await InsertFactAsync(connection, transaction, fact);
+                }
+
+                foreach (var signal in newSignals)
+                {
+                    await InsertFactAsync(connection, transaction, new PendingCardFact(
+                        engine.State.MatchId, $"signal:{signal.Sequence}", signal.Kind, sequence, signal.Revision,
+                        signal.Round, signal.Turn, signal.Phase, occurredUtc,
+                        signal.PlayerIndex, null, signal.CardId, signal.CardInstanceId, null, null,
+                        signal.SourceZone, signal.DestinationZone, signal.Amount, signal.Coverage,
+                        ApplyIdentityReplacements(
+                            JsonSerializer.Serialize(signal.Data ?? new Dictionary<string, string>()),
+                            identityReplacements)));
+                }
             }
 
             // The same transaction read both preconditions. No in-memory room
@@ -729,7 +750,7 @@ public sealed partial class MatchRecorder
                        (SELECT MAX(sequence) FROM match_state_checkpoints WHERE match_id=$match),0) ELSE 0 END,
                    e.sequence, e.player_index, e.accepted, e.revision, e.state_hash, e.request_id,
                    m.first_player, EXISTS(SELECT 1 FROM sandbox_recordings
-                       WHERE match_id=m.match_id AND status='active')
+                       WHERE match_id=m.match_id AND status='active'), m.mode_id='ranked'
             FROM matches AS m
             LEFT JOIN match_events AS e ON e.match_id=m.match_id AND e.sequence=$sequence
             WHERE m.match_id=$match;
@@ -743,7 +764,7 @@ public sealed partial class MatchRecorder
     // Read all preconditions from the same transaction. No cached watermark or
     // room-local identity can override a deletion or a previously committed retry.
     private static async ValueTask<(IReadOnlyList<(string Value, string Replacement)> Replacements,
-        long Signal, long Checkpoint, ExistingAppend? Previous, bool SameFirst, bool SandboxActive)>
+        long Signal, long Checkpoint, ExistingAppend? Previous, bool SameFirst, bool SandboxActive, bool Ranked)>
         ReadAppendContextAsync(
         SqliteCommand command, SqliteTransaction transaction, L12GameState state, long sequence, bool checkpoint)
     {
@@ -759,7 +780,8 @@ public sealed partial class MatchRecorder
             reader.GetInt64(8), reader.GetString(9), reader.IsDBNull(10) ? null : reader.GetString(10));
         var sameFirst = !reader.IsDBNull(11) && reader.GetInt64(11) == state.FirstPlayer;
         var sandboxActive = reader.GetBoolean(12);
-        if (reader.GetInt32(2) != 1) return ([], signal, boundary, previous, sameFirst, sandboxActive);
+        var ranked = reader.GetBoolean(13);
+        if (reader.GetInt32(2) != 1) return ([], signal, boundary, previous, sameFirst, sandboxActive, ranked);
 
         var replacements = new List<(string Value, string Replacement)>();
         for (var playerIndex = 0; playerIndex < state.Players.Length; playerIndex++)
@@ -770,7 +792,7 @@ public sealed partial class MatchRecorder
                 && !string.Equals(inMemoryName, persistedName, StringComparison.Ordinal))
                 replacements.Add((inMemoryName, persistedName));
         }
-        return (replacements, signal, boundary, previous, sameFirst, sandboxActive);
+        return (replacements, signal, boundary, previous, sameFirst, sandboxActive, ranked);
     }
 
     private static string ApplyIdentityReplacements(string json,
@@ -781,11 +803,16 @@ public sealed partial class MatchRecorder
         return json;
     }
 
+    private static void ValidateFactKind(string kind)
+    {
+        if (!L12CardFactKinds.Supported.Contains(kind, StringComparer.Ordinal))
+            throw new InvalidDataException($"未登记的对局卡牌事实类型：{kind}");
+    }
+
     private static async Task InsertFactAsync(SqliteConnection connection, SqliteTransaction transaction,
         PendingCardFact fact)
     {
-        if (!L12CardFactKinds.Supported.Contains(fact.Kind, StringComparer.Ordinal))
-            throw new InvalidDataException($"未登记的对局卡牌事实类型：{fact.Kind}");
+        ValidateFactKind(fact.Kind);
         var insert = connection.CreateCommand();
         insert.Transaction = transaction;
         insert.CommandText = """

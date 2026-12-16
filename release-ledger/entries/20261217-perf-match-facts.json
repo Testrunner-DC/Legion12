@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "20261217-perf-match-facts",
+  "date": "2026-12-17",
+  "audience": "internal",
+  "reason": "减少对局统计中无效的写入和语句准备，线上体验待联合验收。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/MatchRecorder.CardFacts.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.cs"
+  ]
+}

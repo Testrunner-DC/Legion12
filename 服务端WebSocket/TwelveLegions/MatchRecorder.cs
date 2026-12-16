@@ -279,7 +279,7 @@ public sealed partial class MatchRecorder : IAsyncDisposable
             command.Parameters.AddWithValue("$analyticsVersion", analyticsVersion);
             await command.ExecuteNonQueryAsync();
             await PersistMatchStartAnalyticsAsync(connection, transaction, state, decks, account0, account1,
-                startedUtc, initialSignals);
+                startedUtc, initialSignals, normalizedMode == "ranked");
             await PersistDisasterStartAsync(connection, transaction, engine, normalizedMode);
             await PersistPublicDeckBindingsAsync(connection, transaction, state.MatchId, bindings);
             if (normalizedMode == "sandbox")

@@ -10,6 +10,60 @@ namespace TwelveLegions.Platform.Tests;
 public sealed class MatchRecorderAppendConcurrencyTests
 {
     [Theory]
+    [InlineData("friendly", false)]
+    [InlineData("sandbox", false)]
+    [InlineData(" Ranked ", true)]
+    public async Task DeckGroupsAndSignalWatermarkSurviveModeFiltering(string mode, bool ranked)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var game = fixture.NewEngine(912);
+        var first = game.CardFactSignals.First();
+        var last = game.CardFactSignals.Max(signal => signal.Sequence);
+        var count = game.CardFactSignals.Count;
+        await fixture.Recorder.StartAsync(game, mode, decks: [
+            new() { Name = "a", MasterId = "m", CardIds = ["A", "a", "B", " "],
+                MoraleIds = ["A"], SpecialIds = ["C", "C"] },
+            new() { Name = "b", MasterId = "m", CardIds = ["B", "B"],
+                MoraleIds = ["A", "A"], SpecialIds = [] }
+        ]);
+        var signals = Assert.IsAssignableFrom<IList<L12CardFactSignal>>(game.CardFactSignals);
+        signals.Add(first with { Sequence = last + 1 });
+        game.ConcludeByAuthority(0, Fixture.Reason(912));
+        var match = new PreparedMatch(game, 912);
+        await fixture.AppendAsync(match);
+        await fixture.AssertRecoveredOnceAsync(match);
+
+        await using var connection = await fixture.Recorder.OpenWriteConnectionAsync();
+        using var query = connection.CreateCommand();
+        query.Parameters.AddWithValue("$id", game.State.MatchId);
+        query.CommandText = """
+            SELECT player_index,section,card_id,quantity FROM match_deck_cards
+            WHERE match_id=$id ORDER BY player_index,section,card_id;
+            """;
+        var actual = new List<string>();
+        await using (var rows = await query.ExecuteReaderAsync())
+            while (await rows.ReadAsync())
+                actual.Add($"{rows[0]}-{rows[1]}-{rows[2]}-{rows[3]}");
+        Assert.Equal(new[] { "0-main-A-2", "0-main-B-1", "0-morale-A-1", "0-special-C-2",
+            "1-main-B-2", "1-morale-A-2" }, actual);
+        query.CommandText = "SELECT last_fact_signal_sequence FROM matches WHERE match_id=$id";
+        Assert.Equal(last + 1, (long)(await query.ExecuteScalarAsync())!);
+        query.CommandText = "SELECT count(*) FROM match_card_facts WHERE match_id=$id AND fact_key LIKE 'signal:%'";
+        Assert.Equal(ranked ? count + 1L : 0L, (long)(await query.ExecuteScalarAsync())!);
+    }
+
+    [Fact]
+    public async Task UnregisteredSignalStillRollsBackFriendlyStart()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var game = fixture.NewEngine(913);
+        var signals = Assert.IsAssignableFrom<IList<L12CardFactSignal>>(game.CardFactSignals);
+        signals[0] = signals[0] with { Kind = "unregistered" };
+        await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Recorder.StartAsync(game));
+        Assert.Null(await fixture.Recorder.LoadLatestCheckpointAsync(game.State.MatchId));
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
@@ -457,7 +511,7 @@ public sealed class MatchRecorderAppendConcurrencyTests
             }
         }
 
-        private static string Reason(int index) => $"synthetic append gate conclusion {index}";
+        internal static string Reason(int index) => $"synthetic append gate conclusion {index}";
         private static string RequestId(int index) => $"append-gate-request-{index}";
     }
 }
