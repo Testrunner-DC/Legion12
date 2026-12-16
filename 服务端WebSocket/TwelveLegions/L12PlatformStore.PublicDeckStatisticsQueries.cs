@@ -35,10 +35,12 @@ public sealed partial class L12PlatformStore
             var catalogVersion = LibraryCatalogVersion(catalog);
             var head = CapturePublicDeckReadHead(connection, transaction, row, catalog, policy, viewer, catalogVersion);
             if (expectedReadToken is not null && expectedReadToken != head.Token) return new("read_conflict");
+            // The head is fully materialized. Exclusions are in-memory under
+            // _gate, so their scans and digest need not pin a WAL snapshot.
+            transaction.Commit();
             var excludedMatches = RankedIntegrityExcludedMatchIds().Order(StringComparer.Ordinal).ToArray();
             var excludedAccounts = StatisticsExcludedAccountIds().Order(StringComparer.Ordinal).ToArray();
             var fingerprint = PublicDeckStatisticsExclusionFingerprint(excludedMatches, excludedAccounts);
-            transaction.Commit();
             return new("available", new(head.Id, row.PublicCode, head.Version, head.Token, head.CatalogVersion,
                 policy.Version, viewer?.Account.Id, viewer?.SessionId, viewer?.Account.PermissionVersion,
                 excludedMatches, excludedAccounts, fingerprint));
@@ -62,10 +64,12 @@ public sealed partial class L12PlatformStore
             ValidatePublicDeckReadGeneration(connection, transaction);
             var catalogVersion = LibraryCatalogVersion(catalog);
             var head = CapturePublicDeckReadHead(connection, transaction, row, catalog, policy, viewer, catalogVersion);
+            // The head is fully materialized. Exclusions are in-memory under
+            // _gate, so their scans and digest need not pin a WAL snapshot.
+            transaction.Commit();
             var excludedMatches = RankedIntegrityExcludedMatchIds().Order(StringComparer.Ordinal).ToArray();
             var excludedAccounts = StatisticsExcludedAccountIds().Order(StringComparer.Ordinal).ToArray();
             var fingerprint = PublicDeckStatisticsExclusionFingerprint(excludedMatches, excludedAccounts);
-            transaction.Commit();
             return row.PublicCode != lease.PublicCode || head.Version != lease.PublicationVersion
                 || head.Token != lease.ReadToken || head.CatalogVersion != lease.CatalogVersion
                 || policy.Version != lease.PolicyVersion || fingerprint != lease.ExclusionFingerprint

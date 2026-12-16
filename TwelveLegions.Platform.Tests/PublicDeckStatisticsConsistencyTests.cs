@@ -89,6 +89,28 @@ public sealed class PublicDeckStatisticsConsistencyTests
     }
 
     [Fact]
+    public async Task TiedGroupsKeepStableOrderAndTotalsEvenOnAnEmptyPage()
+    {
+        await using var fixture = await PublicDeckStatisticsFixture.Start();
+        fixture.SeedGroup(2, "M-B", "O-A", 3, "tie-b");
+        fixture.SeedGroup(2, "M-A", "O-B", 3, "tie-ab");
+        fixture.SeedGroup(2, "M-A", "O-A", 3, "tie-aa");
+        fixture.SeedGroup(2, "M-C", "O-C", 4, "larger");
+        fixture.SeedGroup(3, "M-D", "O-D", 2, "filtered");
+        var expected = await fixture.Recorder.PublicDeckVersionStatisticsAsync(fixture.Published.Id);
+        foreach (var page in new[] { 1, 2, 3, int.MaxValue })
+        {
+            var result = await fixture.Recorder.PublicDeckVersionStatisticsPageAsync(fixture.Published.Id, page, 2);
+            Assert.Equal((4, 13, "available", page, 2),
+                (result.Total, result.Games, result.SampleStatus, result.Page, result.PageSize));
+            var slice = page > 2 ? Array.Empty<L12PublicDeckVersionStatisticView>()
+                : expected.Groups.Skip((page - 1) * 2).Take(2).ToArray();
+            Assert.Equal(slice, result.Groups.ToArray());
+        }
+        fixture.Complete();
+    }
+
+    [Fact]
     public async Task CountTotalAndPageShareOneWalSnapshotWhileConcurrentCommitAppearsNextReadAndRestart()
     {
         await using var fixture = await PublicDeckStatisticsFixture.Start();
@@ -128,7 +150,17 @@ public sealed class PublicDeckStatisticsConsistencyTests
             "MatchRecorder.PublicDecks.cs")).ReplaceLineEndings("\n");
         Assert.Equal(2, Occurrences(source, "AND COALESCE(m.mode_id,'legacy')<>'sandbox'\n"));
         Assert.Equal(1, Occurrences(source, "AND NOT EXISTS(SELECT 1 FROM json_each($accounts)"));
-        Assert.True(Occurrences(source, "PublicDeckStatisticsGroupedSql") >= 4);
+        // Declaration, unpaged query and a single materialized grouping for the paged query.
+        Assert.Equal(3, Occurrences(source, "PublicDeckStatisticsGroupedSql"));
+        Assert.Equal(1, Occurrences(source, "WITH candidates AS MATERIALIZED"));
+    }
+
+    [Fact]
+    public void BothPlatformReadsReleaseTheirSnapshotBeforeComputingExclusions()
+    {
+        var source = File.ReadAllText(RepositoryFile("服务端WebSocket", "TwelveLegions",
+            "L12PlatformStore.PublicDeckStatisticsQueries.cs")).ReplaceLineEndings("\n");
+        Assert.Equal(2, Occurrences(source, "transaction.Commit();\n            var excludedMatches = "));
     }
 
     private static int Occurrences(string source, string value)

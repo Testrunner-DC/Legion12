@@ -170,26 +170,6 @@ public sealed partial class MatchRecorder
         long candidateCount;
         long total;
         long games;
-        using (var metadata = connection.CreateCommand())
-        {
-            metadata.Transaction = transaction;
-            metadata.CommandTimeout = 2;
-            metadata.CommandText = "WITH candidates AS (\n" + PublicDeckStatisticsGroupedSql + """
-                )
-                SELECT COUNT(*),
-                       COALESCE(SUM(CASE WHEN games >= $minimum THEN 1 ELSE 0 END),0),
-                       COALESCE(SUM(CASE WHEN games >= $minimum THEN games ELSE 0 END),0)
-                FROM candidates;
-                """;
-            BindPublicDeckStatisticsParameters(metadata, publicationId, from, to, excludedMatchIds, excludedAccountIds);
-            metadata.Parameters.AddWithValue("$minimum", PublicDeckStatisticsMinimumGroupGames);
-            await using var reader = await metadata.ExecuteReaderAsync(cancellationToken);
-            if (!await reader.ReadAsync(cancellationToken)) throw new InvalidDataException("公开牌库统计摘要缺失");
-            candidateCount = reader.GetInt64(0);
-            total = reader.GetInt64(1);
-            games = reader.GetInt64(2);
-            if (await reader.ReadAsync(cancellationToken)) throw new InvalidDataException("公开牌库统计摘要重复");
-        }
         if (PublicDeckStatisticsReadPauseHook is { } pause)
             await pause(cancellationToken);
         var groups = new List<L12PublicDeckVersionStatisticView>(pageSize);
@@ -197,30 +177,45 @@ public sealed partial class MatchRecorder
         {
             command.Transaction = transaction;
             command.CommandTimeout = 2;
-            command.CommandText = "WITH candidates AS (\n" + PublicDeckStatisticsGroupedSql + """
-                ), eligible AS (
+            // Share the expensive joins and grouping. The summary must survive
+            // even when every group is below threshold or the page is past the end.
+            command.CommandText = "WITH candidates AS MATERIALIZED (\n" + PublicDeckStatisticsGroupedSql + """
+                ), summary AS (
+                    SELECT COUNT(*) AS candidates_count,
+                           COUNT(*) FILTER (WHERE games >= $minimum) AS total,
+                           COALESCE(SUM(games) FILTER (WHERE games >= $minimum),0) AS total_games
+                    FROM candidates
+                ), page_rows AS (
                     SELECT * FROM candidates WHERE games >= $minimum
+                    ORDER BY version DESC,games DESC,master_id,opponent_master_id
+                    LIMIT $limit OFFSET $offset
                 )
-                SELECT version,master_id,opponent_master_id,games,wins,losses,draws
-                FROM eligible
-                ORDER BY version DESC,games DESC,master_id,opponent_master_id
-                LIMIT $limit OFFSET $offset;
+                SELECT p.version,p.master_id,p.opponent_master_id,p.games,p.wins,p.losses,p.draws,
+                       s.candidates_count,s.total,s.total_games
+                FROM summary s LEFT JOIN page_rows p ON 1
+                ORDER BY p.version DESC,p.games DESC,p.master_id,p.opponent_master_id;
                 """;
             BindPublicDeckStatisticsParameters(command, publicationId, from, to, excludedMatchIds, excludedAccountIds);
             command.Parameters.AddWithValue("$minimum", PublicDeckStatisticsMinimumGroupGames);
             command.Parameters.AddWithValue("$limit", pageSize);
             command.Parameters.AddWithValue("$offset", ((long)page - 1) * pageSize);
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-            while (await reader.ReadAsync(cancellationToken))
+            if (!await reader.ReadAsync(cancellationToken)) throw new InvalidDataException("公开牌库统计摘要缺失");
+            candidateCount = reader.GetInt64(7);
+            total = reader.GetInt64(8);
+            games = reader.GetInt64(9);
+            do
             {
+                if (reader.IsDBNull(0)) break;
                 var groupGames = checked((int)reader.GetInt64(3));
                 var wins = checked((int)reader.GetInt64(4));
                 var losses = checked((int)reader.GetInt64(5));
                 var draws = checked((int)reader.GetInt64(6));
                 groups.Add(new(reader.GetInt32(0), reader.GetString(1), reader.GetString(2), groupGames, wins,
                     losses, draws, Math.Round((double)wins / groupGames, 4, MidpointRounding.AwayFromZero)));
-            }
+            } while (await reader.ReadAsync(cancellationToken));
         }
+        cancellationToken.ThrowIfCancellationRequested();
         transaction.Commit();
         var sampleStatus = total > 0 ? "available" : candidateCount > 0 ? "insufficient" : "empty";
         return new(from, to, PublicDeckStatisticsRecentDays, checked((int)games), sampleStatus, groups,
