@@ -96,7 +96,20 @@ const hasAttackLungeAndRest = source => {
     && !/,\s*1\.\d+\),/.test(frames)
 }
 
+const guidance = read('src/l12/tutorial/TutorialGuidanceOverlay.vue')
+const victory = read('src/l12/game/OsirisVictorySequence.vue')
+const selector = read('src/l12/SavedDeckSelector.vue')
 const checks = [
+  ['tutorial and deck choices share brass without changing cover motion',
+    [guidance, selector].every(s => s.includes('var(--l12-brass-face,') && s.includes('var(--l12-brass-depth)'))
+    && motion.includes('--l12-brass-face:') && guidance.includes('tutorial-step-copy')],
+  ['victory fits the canvas and keeps skip and completion',
+    victory.includes('container-type:size') && victory.includes('min(88cqw,80cqh,660px)')
+    && victory.includes('setTimeout(finish, 7000)') && victory.includes("event.key === 'Escape'")
+    && victory.includes('data-ui-contract="osiris-victory-skip"')],
+  ['impact material matches across the transferred and rendered card',
+    movement.includes("border:'1px solid #f6d891'") && movement.includes('border:1px solid #f6d891')
+    && movement.split('0 0 10px #e5b55d88,inset 0 0 6px #f1cb7144').length === 3],
   ['motion tokens imported once', main.includes("import './l12/motion.css'")],
   ['five duration tokens', [1, 2, 3, 4, 5].every(n => motion.includes(`--l12-dur-${n}:`))],
   ['preference scale consumed', motion.includes('var(--l12-animation-scale, 1)')],

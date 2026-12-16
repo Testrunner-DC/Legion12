@@ -1,5 +1,9 @@
 # 十二军团简短交接
 
+## 2026-12-16 UI-FINISH-1216　牌库、教学、战斗与视觉复核
+
+见 CLIENT-20261216-UI-FINISH。基线 63fd1d2d6，前后对照与验收在 D:/GPT/Legion12/artifacts/ui-finish-1216。共享检出中 LAB 起手页文案与 check-deck-editor-reference-flow 的原句约束有差异，本批独立核对基线加视觉改动，保留协作者内容。主线统一合并推送，未部署。
+
 ## 2026-12-16 UI-CONTINUITY-1216　切页等待与后台导航
 
 见 CLIENT-20261216-UI-CONTINUITY。基线 cc4e69ff5，静态样式复核与交互对照位于 D:/GPT/Legion12/artifacts/ui-continuity-1216。后台操作范围不变，避开反馈、战报、编辑器和回放协作内容。由主线合并推送，未部署。

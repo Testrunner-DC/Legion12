@@ -629,11 +629,11 @@ function legionEntryFrames(movement: Movement): Keyframe[] {
       easing:'cubic-bezier(.2,.8,.3,1)', offset:.55 },
     { transform:entryDropTransform(targetDx, targetDy - lift, elevation, -18, targetScaleX,
       targetScaleY, movement.toRotation ?? 0), opacity:1,
-      filter:'drop-shadow(0 34px 22px rgba(0,0,0,.5))',
+      filter:'drop-shadow(0 34px 22px rgba(0,0,0,.42))',
       easing:'cubic-bezier(.55,0,.9,.45)', offset:.65 },
     { transform:entryDropTransform(targetDx, targetDy, 0, 0, targetScaleX * impactScale,
       targetScaleY * impactSquash, movement.toRotation ?? 0), opacity:1,
-      filter:'drop-shadow(0 2px 3px rgba(0,0,0,.85))', offset:.82 },
+      filter:'drop-shadow(0 2px 3px rgba(0,0,0,.78))', offset:.82 },
     { transform:entryTransform(targetDx, targetDy, targetScaleX, targetScaleY, movement.toRotation ?? 0),
       filter:'drop-shadow(0 8px 10px rgba(0,0,0,.72))', opacity:1, offset:.92 },
     { transform:entryTransform(targetDx, targetDy, targetScaleX, targetScaleY, movement.toRotation ?? 0),
@@ -656,11 +656,11 @@ function playedCardFrames(movement: Movement): Keyframe[] {
   return [
     { transform:entryTransform(0, 0, 1, 1, movement.fromRotation ?? 0), opacity:1, offset:0 },
     { transform:entryDropTransform(centerDx, centerDy, 26, -6, focusScaleX, focusScaleY, 0), opacity:1,
-      filter:'drop-shadow(0 20px 16px rgba(0,0,0,.62))', easing:'cubic-bezier(.2,.72,.2,1)', offset:.36 },
+      filter:'drop-shadow(0 18px 14px rgba(0,0,0,.54))', easing:'cubic-bezier(.2,.72,.2,1)', offset:.36 },
     { transform:entryDropTransform(centerDx, centerDy, 26, -6, focusScaleX, focusScaleY, 0), opacity:1,
-      filter:'drop-shadow(0 20px 16px rgba(0,0,0,.62))', offset:.58 },
+      filter:'drop-shadow(0 18px 14px rgba(0,0,0,.54))', offset:.58 },
     { transform:entryDropTransform(targetDx, targetDy, 0, 0, targetScaleX * .985, targetScaleY * .97,
-      movement.toRotation ?? 0), opacity:1, filter:'drop-shadow(0 2px 3px rgba(0,0,0,.85))', offset:.88 },
+      movement.toRotation ?? 0), opacity:1, filter:'drop-shadow(0 2px 3px rgba(0,0,0,.78))', offset:.88 },
     { transform:entryTransform(targetDx, targetDy, targetScaleX, targetScaleY, movement.toRotation ?? 0),
       opacity:1, filter:'drop-shadow(0 8px 10px rgba(0,0,0,.72))', offset:1 },
   ]
@@ -901,7 +901,7 @@ function createEntryImpactNode(movement: Movement) {
   node.setAttribute('aria-hidden', 'true')
   Object.assign(node.style, {
     position:'absolute', inset:'-18%', zIndex:'0', borderRadius:'50%', pointerEvents:'none', opacity:'0',
-    border:'2px solid rgba(222,191,104,.9)', boxShadow:'0 0 16px rgba(222,191,104,.72)',
+    border:'1px solid #f6d891', boxShadow:'0 0 10px #e5b55d88,inset 0 0 6px #f1cb7144',
     transform:'scale(.45)', transformOrigin:'center', willChange:'transform, opacity',
   })
   movement.entryImpactNode = node
@@ -1831,7 +1831,7 @@ onBeforeUnmount(() => { reset(); emit('busyChange', false) })
 .moving-card.legion-entry:not(.entry-simplified){animation-name:l12-legion-entry-flight;animation-timing-function:linear}
 .moving-card.legion-entry.entry-simplified{animation-name:l12-legion-entry-handoff;animation-timing-function:linear}
 .moving-card.played-card:not(.legion-entry){animation-name:l12-played-card-flight;animation-timing-function:linear}
-.legion-entry-impact{position:absolute;inset:-18%;z-index:-1;border:2px solid rgba(222,191,104,.9);border-radius:50%;box-shadow:0 0 16px rgba(222,191,104,.72);opacity:0;pointer-events:none;transform:scale(.45);transform-origin:center;animation:l12-legion-entry-impact var(--move-duration,.82s) linear both}
+.legion-entry-impact{position:absolute;inset:-18%;z-index:-1;border:1px solid #f6d891;border-radius:50%;box-shadow:0 0 10px #e5b55d88,inset 0 0 6px #f1cb7144;opacity:0;pointer-events:none;transform:scale(.45);transform-origin:center;animation:l12-legion-entry-impact var(--move-duration,.82s) linear both}
 .zone-card-movement:not(.movement-ready) .legion-entry-impact{animation-play-state:paused}.zone-card-movement.movement-ready .legion-entry-impact{animation-play-state:running}
 .movement-caption{position:absolute;z-index:2;left:50%;bottom:calc(100% + 7px);width:max-content;max-width:240px;transform:translateX(-50%);padding:3px 7px;border:1px solid #8cc6d2;background:rgba(7,16,20,.94);color:#eef6f5;font-size:12px;line-height:1.35;text-align:center;white-space:normal;overflow-wrap:anywhere}
 .disaster-reveal-card{position:relative;display:block;width:100%;height:100%;perspective:800px;transform-style:preserve-3d}.disaster-reveal-card>img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;backface-visibility:hidden}.disaster-reveal-back{animation:l12-disaster-card-back var(--move-duration,.44s) ease-in both}.disaster-reveal-front{animation:l12-disaster-card-front var(--move-duration,.44s) ease-out both}
@@ -1842,8 +1842,8 @@ onBeforeUnmount(() => { reset(); emit('busyChange', false) })
 :global(.l12-disaster-reveal-holder.movement-ready .disaster-reveal-back){animation:l12-disaster-card-back var(--move-duration,1.04s) linear both!important}
 :global(.l12-disaster-reveal-holder.movement-ready .disaster-reveal-front){animation:l12-disaster-card-front var(--move-duration,1.04s) linear both!important}
 @keyframes l12-zone-card-flight{0%{opacity:1;transform:translate3d(calc(var(--move-from-x) - 36px),calc(var(--move-from-y) - 50px),0) scale(var(--move-from-scale)) rotate(var(--move-from-rotation,0deg))}88%{opacity:1;transform:translate3d(calc(var(--move-to-x) - 36px),calc(var(--move-to-y) - 50px),0) scale(var(--move-flight-contact-scale)) rotate(var(--move-to-rotation,0deg))}100%{opacity:1;transform:translate3d(calc(var(--move-to-x) - 36px),calc(var(--move-to-y) - 50px),0) scale(var(--move-to-scale)) rotate(var(--move-to-rotation,0deg))}}
-@keyframes l12-played-card-flight{0%{opacity:1;transform:translate3d(calc(var(--move-from-x) - 36px),calc(var(--move-from-y) - 50px),0) scale(var(--move-from-scale)) rotate(var(--move-from-rotation,0deg))}36%,58%{opacity:1;transform:perspective(900px) translate3d(calc(var(--move-center-x) - 36px),calc(var(--move-center-y) - 50px),26px) rotateX(-6deg) scale(var(--move-center-scale)) rotate(0);filter:drop-shadow(0 20px 16px rgba(0,0,0,.62))}88%{opacity:1;transform:translate3d(calc(var(--move-to-x) - 36px),calc(var(--move-to-y) - 50px),0) scale(var(--move-contact-scale)) rotate(var(--move-to-rotation,0deg));filter:drop-shadow(0 2px 3px rgba(0,0,0,.85))}100%{opacity:1;transform:translate3d(calc(var(--move-to-x) - 36px),calc(var(--move-to-y) - 50px),0) scale(var(--move-to-scale)) rotate(var(--move-to-rotation,0deg))}}
-@keyframes l12-legion-entry-flight{0%{opacity:1;transform:translate3d(calc(var(--move-from-x) - 36px),calc(var(--move-from-y) - 50px),0) scale(var(--move-from-scale)) rotate(var(--move-from-rotation,0deg))}30%{opacity:1;transform:translate3d(calc(var(--move-center-x) - 36px),calc(var(--move-center-y) - 50px),0) scale(calc(var(--move-center-scale) * .96)) rotate(0)}40%,55%{opacity:1;transform:translate3d(calc(var(--move-center-x) - 36px),calc(var(--move-center-y) - 50px),0) scale(var(--move-center-scale)) rotate(0)}65%{opacity:1;transform:perspective(900px) translate3d(calc(var(--move-to-x) - 36px),calc(var(--move-to-y) - 50px - var(--move-drop-lift)),var(--move-drop-elevation)) rotateX(-18deg) scale(var(--move-to-scale)) rotate(var(--move-to-rotation,0deg));filter:drop-shadow(0 34px 22px rgba(0,0,0,.5));animation-timing-function:cubic-bezier(.55,0,.9,.45)}82%{opacity:1;transform:translate3d(calc(var(--move-to-x) - 36px),calc(var(--move-to-y) - 50px),0) scale(var(--move-impact-scale),var(--move-impact-squash)) rotate(var(--move-to-rotation,0deg))}92%,100%{opacity:1;transform:translate3d(calc(var(--move-to-x) - 36px),calc(var(--move-to-y) - 50px),0) scale(var(--move-to-scale)) rotate(var(--move-to-rotation,0deg))}}
+@keyframes l12-played-card-flight{0%{opacity:1;transform:translate3d(calc(var(--move-from-x) - 36px),calc(var(--move-from-y) - 50px),0) scale(var(--move-from-scale)) rotate(var(--move-from-rotation,0deg))}36%,58%{opacity:1;transform:perspective(900px) translate3d(calc(var(--move-center-x) - 36px),calc(var(--move-center-y) - 50px),26px) rotateX(-6deg) scale(var(--move-center-scale)) rotate(0);filter:drop-shadow(0 18px 14px rgba(0,0,0,.54))}88%{opacity:1;transform:translate3d(calc(var(--move-to-x) - 36px),calc(var(--move-to-y) - 50px),0) scale(var(--move-contact-scale)) rotate(var(--move-to-rotation,0deg));filter:drop-shadow(0 2px 3px rgba(0,0,0,.78))}100%{opacity:1;transform:translate3d(calc(var(--move-to-x) - 36px),calc(var(--move-to-y) - 50px),0) scale(var(--move-to-scale)) rotate(var(--move-to-rotation,0deg))}}
+@keyframes l12-legion-entry-flight{0%{opacity:1;transform:translate3d(calc(var(--move-from-x) - 36px),calc(var(--move-from-y) - 50px),0) scale(var(--move-from-scale)) rotate(var(--move-from-rotation,0deg))}30%{opacity:1;transform:translate3d(calc(var(--move-center-x) - 36px),calc(var(--move-center-y) - 50px),0) scale(calc(var(--move-center-scale) * .96)) rotate(0)}40%,55%{opacity:1;transform:translate3d(calc(var(--move-center-x) - 36px),calc(var(--move-center-y) - 50px),0) scale(var(--move-center-scale)) rotate(0)}65%{opacity:1;transform:perspective(900px) translate3d(calc(var(--move-to-x) - 36px),calc(var(--move-to-y) - 50px - var(--move-drop-lift)),var(--move-drop-elevation)) rotateX(-18deg) scale(var(--move-to-scale)) rotate(var(--move-to-rotation,0deg));filter:drop-shadow(0 34px 22px rgba(0,0,0,.42));animation-timing-function:cubic-bezier(.55,0,.9,.45)}82%{opacity:1;transform:translate3d(calc(var(--move-to-x) - 36px),calc(var(--move-to-y) - 50px),0) scale(var(--move-impact-scale),var(--move-impact-squash)) rotate(var(--move-to-rotation,0deg))}92%,100%{opacity:1;transform:translate3d(calc(var(--move-to-x) - 36px),calc(var(--move-to-y) - 50px),0) scale(var(--move-to-scale)) rotate(var(--move-to-rotation,0deg))}}
 @keyframes l12-legion-entry-handoff{0%{opacity:1;transform:translate3d(calc(var(--move-from-x) - 36px),calc(var(--move-from-y) - 50px),0) scale(var(--move-from-scale)) rotate(var(--move-from-rotation,0deg))}100%{opacity:1;transform:translate3d(calc(var(--move-to-x) - 36px),calc(var(--move-to-y) - 50px),0) scale(var(--move-to-scale)) rotate(var(--move-to-rotation,0deg))}}
 @keyframes l12-legion-entry-impact{0%,66%{opacity:0;transform:scale(.45)}78%{opacity:var(--entry-impact-opacity,0);transform:scale(var(--entry-impact-mid-scale,.68))}100%{opacity:0;transform:scale(var(--entry-impact-end-scale,1.08))}}
 @keyframes l12-disaster-card-back{0%,42%{opacity:1;transform:rotateY(0)}58%,100%{opacity:0;transform:rotateY(90deg)}}

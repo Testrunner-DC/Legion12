@@ -42,9 +42,11 @@ onBeforeUnmount(() => {
   <Teleport :to="landscapeTeleportTarget()">
     <div class="osiris-victory-sequence" data-ui-contract="osiris-special-victory-sequence" role="status"
       aria-label="复苏的奥西里斯特殊胜利动画">
-      <div class="osiris-void" />
+      <div class="osiris-void" aria-hidden="true" />
       <div class="canopic-pentagram">
         <svg class="pentagram-lines" viewBox="0 0 100 100" aria-hidden="true">
+          <circle cx="50" cy="50" r="42.4" />
+          <circle cx="50" cy="50" r="46" stroke-dasharray=".24 1.366" />
           <polyline points="50,92 20,18 92,56 8,56 80,18 50,92" pathLength="100" />
         </svg>
         <span v-for="(cardId, index) in jarIds" :key="cardId" class="canopic-vessel"
@@ -63,12 +65,73 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.osiris-victory-sequence{position:fixed;z-index:var(--l12-battle-victory-layer,5050);inset:0;display:grid;place-items:center;overflow:hidden;background:radial-gradient(circle at 50% 48%,rgba(158,118,19,.5),rgba(34,23,2,.97) 58%,#080500);pointer-events:all}.osiris-void{position:absolute;inset:0;background:repeating-radial-gradient(circle at center,transparent 0 32px,rgba(255,220,93,.055) 34px 35px);animation:osiris-void-turn 14s linear infinite}.canopic-pentagram{position:absolute;left:50%;top:50%;width:min(70vw,620px);aspect-ratio:1;transform:translate(-50%,-50%)}.pentagram-lines{position:absolute;inset:0;width:100%;height:100%;overflow:visible;filter:drop-shadow(0 0 10px #e8bb39)}.pentagram-lines polyline{fill:none;stroke:#e6bd4d;stroke-width:.7;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:100;stroke-dashoffset:100;animation:osiris-lines 4.4s .35s ease-in-out forwards}.canopic-vessel{position:absolute;width:min(104px,14vw);aspect-ratio:5/7;opacity:0;transform:translate(-50%,-50%) scale(.35);filter:drop-shadow(0 0 12px rgba(255,211,78,.8));transition:opacity .3s ease,transform .58s cubic-bezier(.2,1.3,.35,1)}.canopic-vessel.visible{opacity:1;transform:translate(-50%,-50%) scale(1)}.canopic-vessel :deep(.l12-card-image){width:100%;height:100%}.vessel-1{left:50%;top:92%}.vessel-2{left:20%;top:18%}.vessel-3{left:92%;top:56%}.vessel-4{left:8%;top:56%}.vessel-5{left:80%;top:18%}.osiris-card{position:absolute;left:50%;top:50%;width:min(190px,29vw);aspect-ratio:5/7;opacity:0;transform:translate(-50%,-46%) scale(.42);transition:opacity .55s ease,transform .85s cubic-bezier(.18,1.32,.28,1);filter:drop-shadow(0 0 22px rgba(255,219,94,.92)) drop-shadow(0 18px 28px #000)}.osiris-card.visible{opacity:1;transform:translate(-50%,-50%) scale(1)}.osiris-card :deep(.l12-card-image){width:100%;height:100%}.osiris-card strong{position:absolute;left:50%;bottom:-34px;transform:translateX(-50%);color:#fff0a8;font:900 max(17px,var(--l12-board-copy,13px)) Georgia,'Songti SC',serif;letter-spacing:.18em;text-shadow:0 0 12px #e8b82f;white-space:nowrap}.osiris-flash{position:absolute;inset:-20%;opacity:0;background:radial-gradient(circle,#fff 0 2%,#fff1a6 4%,rgba(255,205,54,.4) 18%,transparent 46%);pointer-events:none}.osiris-flash.active{animation:osiris-flash 1.25s ease-out}.osiris-card.visible::after{content:'';position:absolute;inset:-14px;border:2px solid rgba(255,224,110,.72);animation:osiris-aura 1.6s ease-in-out infinite}
-@keyframes osiris-lines{to{stroke-dashoffset:0}}@keyframes osiris-void-turn{to{transform:rotate(360deg) scale(1.05)}}@keyframes osiris-flash{0%{opacity:0}18%{opacity:1}48%{opacity:.58}100%{opacity:0}}@keyframes osiris-aura{50%{opacity:.25;transform:scale(1.08)}}
-.osiris-skip{position:absolute;right:18px;bottom:18px;box-sizing:border-box;min-width:96px;min-height:44px;padding:8px 18px;border:1px solid rgba(224,184,90,.72);background:rgba(7,9,10,.82);color:#e8dfc8;font-size:var(--l12-board-copy,13px);font-weight:900;letter-spacing:.06em;cursor:pointer;z-index:2}
-.osiris-skip:hover{border-color:#e0b85a;color:#fff}
-.osiris-skip:focus-visible{outline:2px solid #e0b85a;outline-offset:2px}
-@media(max-width:700px){.canopic-vessel{width:min(76px,16vw)}.osiris-card strong{font-size:var(--l12-board-copy,13px)}.osiris-skip{right:10px;bottom:10px;min-width:80px;min-height:44px;padding:6px 14px}}
-:global(html[data-l12-animation="off"] .osiris-void),:global(html[data-l12-animation="off"] .pentagram-lines),:global(html[data-l12-animation="off"] .osiris-flash.active),:global(html[data-l12-animation="off"] .osiris-card.visible::after){animation:none}
-:global(html[data-l12-animation="off"] .canopic-vessel),:global(html[data-l12-animation="off"] .osiris-card){transition-duration:.01s}
+.osiris-victory-sequence {
+  position:fixed;z-index:var(--l12-battle-victory-layer,5050);inset:0;overflow:hidden;
+  display:grid;place-items:center;pointer-events:all;container-type:size;
+  background:radial-gradient(ellipse at center,#624820f0 0,#182221fa 49%,#060e13 85%);
+}
+/* Size from the actual portal, including when the mobile canvas is rotated. */
+.osiris-void,.canopic-pentagram,.osiris-card {
+  --seal:min(88vw,80vh,660px);
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+}
+@supports (width:1cqw) {
+  .osiris-void,.canopic-pentagram,.osiris-card { --seal:min(88cqw,80cqh,660px) }
+}
+.osiris-void {
+  width:calc(var(--seal) * 1.32);aspect-ratio:1;border-radius:50%;
+  background:repeating-conic-gradient(#fbd88318 0deg .18deg,transparent .22deg 6deg);
+  mask-image:radial-gradient(circle,#0000 50%,#000 51%,#0000 68%);
+  animation:osiris-void-turn 38s linear infinite;
+}
+.canopic-pentagram { width:var(--seal);aspect-ratio:1 }
+.pentagram-lines { position:absolute;inset:0;width:100%;height:100%;overflow:visible;fill:none }
+.pentagram-lines circle { stroke:#e7c47f88;stroke-width:.23 }
+.pentagram-lines polyline {
+  stroke:#efcc83;stroke-width:.45;stroke-linecap:round;stroke-linejoin:round;
+  filter:drop-shadow(0 0 1px #d7983e);stroke-dasharray:100;stroke-dashoffset:100;
+  animation:osiris-lines 4.4s .35s ease-in-out forwards;
+}
+.canopic-vessel {
+  position:absolute;width:16%;aspect-ratio:5/7;opacity:0;
+  transform:translate(-50%,-50%) scale(.78);
+  filter:drop-shadow(0 5px 6px #0009) drop-shadow(0 0 4px #f4d27866);
+  transition:opacity .3s ease,transform .58s cubic-bezier(.22,.88,.32,1);
+}
+.vessel-1{left:50%;top:92%}.vessel-2{left:20%;top:18%}
+.vessel-3{left:92%;top:56%}.vessel-4{left:8%;top:56%}.vessel-5{left:80%;top:18%}
+.osiris-card {
+  width:calc(var(--seal) * .26);aspect-ratio:5/7;opacity:0;
+  transform:translate(-50%,-46%) scale(.75);
+  transition:opacity .55s ease,transform .85s cubic-bezier(.18,.9,.28,1);
+  filter:drop-shadow(0 8px 12px #0009) drop-shadow(0 0 9px #ffd47888);
+}
+.canopic-vessel.visible,.osiris-card.visible { opacity:1;transform:translate(-50%,-50%) scale(1) }
+.canopic-vessel :deep(.l12-card-image),.osiris-card :deep(.l12-card-image) { width:100%;height:100% }
+.osiris-card strong {
+  position:absolute;left:50%;top:103%;transform:translateX(-50%);
+  color:#fff1bf;font:800 clamp(13px,calc(var(--seal) * .032),20px)/1.3 var(--l12-font-sans,system-ui);
+  letter-spacing:.1em;text-shadow:0 1px 4px #000;white-space:nowrap;
+}
+.osiris-flash {
+  position:absolute;inset:0;opacity:0;pointer-events:none;
+  background:radial-gradient(circle,transparent 12%,#fadc883d 22%,transparent 49%);
+}
+.osiris-flash.active { animation:osiris-flash 1.25s ease-out }
+@keyframes osiris-lines { to { stroke-dashoffset:0 } }
+@keyframes osiris-void-turn { to { transform:translate(-50%,-50%) rotate(360deg) } }
+@keyframes osiris-flash { 0%,100% { opacity:0 } 25% { opacity:1 } }
+.osiris-skip {
+  position:absolute;right:max(12px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));
+  box-sizing:border-box;min-width:80px;min-height:44px;padding:6px 14px;cursor:pointer;z-index:2;
+  background:#0b171ce8;border:0;border-bottom:1px solid #dcb56c;color:#f4d894;
+  font-size:var(--l12-board-copy,13px);font-weight:800;letter-spacing:.06em;
+}
+.osiris-skip:hover { background:#223036;color:#fff }
+.osiris-skip:focus-visible { outline:2px solid #e0b85a;outline-offset:2px }
+:global(html[data-l12-animation="off"] .osiris-void),
+:global(html[data-l12-animation="off"] .pentagram-lines polyline),
+:global(html[data-l12-animation="off"] .osiris-flash.active) { animation:none }
+:global(html[data-l12-animation="off"] .canopic-vessel),
+:global(html[data-l12-animation="off"] .osiris-card) { transition:none }
 </style>

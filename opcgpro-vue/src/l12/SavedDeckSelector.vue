@@ -269,7 +269,7 @@ function confirm() {
         <p v-if="directoryError" role="alert" class="directory-error">{{ directoryError }} <button type="button" :disabled="directoryLoading" @click="loadDirectoryPage(directoryPage?.page || 1)">重新读取</button></p>
         <p v-if="actionError" role="alert" class="directory-error">{{ actionError }} <button v-if="authenticated" type="button" :disabled="directoryLoading" @click="loadDirectoryPage(directoryPage?.page || 1)">刷新当前页</button></p>
         <p v-if="selectedOutsidePage && !directoryLoading && !directoryError" class="selection-outside-page">已选牌库不在本页。取消不会更换当前牌库。</p>
-        <div v-if="directoryLoading && !rows.length" class="selector-empty"><b>正在读取牌库…</b></div>
+        <div v-if="directoryLoading && !rows.length" class="selector-empty"><b class="l12-waiting" role="status">正在读取牌库…</b></div>
         <div v-else-if="!rows.length && !directoryError" class="selector-empty">
           <b>没有已保存牌库</b><span>请先在牌库页建立并保存牌库，再返回此大厅选择。</span>
         </div>
@@ -371,12 +371,16 @@ function confirm() {
   gap:18px;
   padding:22px 18px 18px;
 }
-.selector-list > button { min-width:0;padding:0;border-radius:0;text-align:left;transition:transform .16s ease }
+.selector-list > button { min-width:0;padding:0;border-radius:0;text-align:left;transition:transform .2s var(--l12-deck-ease,ease-out) }
 .selector-list > button.invalid { opacity:1 }
 .selector-list > button.invalid :deep(.deck-cover) { opacity:.6 }
-.selector-list > button :deep(.deck-cover) { border-color:color-mix(in srgb,var(--deck-cover-accent) 37%,#46535e);box-shadow:none;transform:none }
+.selector-list > button :deep(.deck-cover) { border-color:transparent;box-shadow:none;transform:none }
 .selector-list > button :deep(.deck-cover--compact::after) { height:65%;background:linear-gradient(0deg,#030608ed,#03060870 60%,transparent) }
-.selector-list > button.selected :deep(.deck-cover) { border-color:var(--selector-active);box-shadow:0 2px var(--selector-active) }
+.selector-list > button.selected :deep(.deck-cover) { border-color:transparent;box-shadow:0 2px var(--selector-active) }
+.selector-list > button.selected {
+  background:linear-gradient(0deg,#52c6cb1c,transparent 32%);
+}
+.selector-list > button.selected .row-status { padding-inline:6px }
 .row-status { display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 10px;padding-top:8px;font-size:13px;line-height:19px }
 .selection-label,.current-label { white-space:nowrap }
 .selection-label,.selected .legality.valid { color:var(--selector-active) }
@@ -392,11 +396,11 @@ function confirm() {
 .saved-deck-selector footer .confirm {
   width:128px;
   min-height:46px;
-  background:linear-gradient(100deg,#b99348,#f1d581 22%,#dfbf69 48%,#e7c774 77%,#be9445);
+  background:var(--l12-brass-face,#dfbf69);
   color:#211704;
   font-size:15px;
   font-weight:900;
-  box-shadow:inset 0 1px #fff3c6,inset 0 -2px #765222,0 3px 4px #0009;
+  box-shadow:var(--l12-brass-depth);
 }
 .saved-deck-selector footer .confirm:disabled { background:#33424a;color:#bac5c9;box-shadow:none;opacity:1 }
 .saved-deck-selector footer .confirm:active:not(:disabled) { box-shadow:inset 0 2px 5px #4c300d88 }

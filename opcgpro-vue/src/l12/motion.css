@@ -1,5 +1,9 @@
 /* L12 motion tokens: one vocabulary for game and site feedback. */
 :root {
+  --l12-brass-face: linear-gradient(103deg,#bb934d,#f2d68d 23%,#ddba6b 52%,#eacb82 76%,#b78943);
+  --l12-brass-depth: inset 0 1px #fff2c3,inset 0 -2px #795620,0 3px 5px #0007;
+  --l12-brass-ink: #211704;
+  --l12-deck-ease: cubic-bezier(.22,.72,.25,1);
   --l12-dur-1: calc(120ms * var(--l12-animation-scale, 1));
   --l12-dur-2: calc(180ms * var(--l12-animation-scale, 1));
   --l12-dur-3: calc(260ms * var(--l12-animation-scale, 1));
