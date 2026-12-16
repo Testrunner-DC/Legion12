@@ -60,6 +60,39 @@ function animate(element: Element, frames: Keyframe[], delay: number, duration: 
     delay: l12AnimationDuration(delay), duration: l12AnimationDuration(duration), easing, fill: 'backwards'
   }))
 }
+// Track the fixed hit surface, never the drifting picture. Offsets are already
+// local to that surface, including when the game canvas is rotated.
+let pointerFrame = 0
+let pointerX = 0, pointerY = 0
+function trackMouse(event: PointerEvent) {
+  if (event.pointerType !== 'mouse' || audioPreferences.animation !== 'standard') return
+  pointerX = event.offsetX
+  pointerY = event.offsetY
+  if (pointerFrame) return
+  pointerFrame = requestAnimationFrame(() => {
+    pointerFrame = 0
+    const host = card.value
+    if (!host || !host.clientWidth || !host.clientHeight) return
+    const x = pointerX / host.clientWidth * 2 - 1
+    const y = pointerY / host.clientHeight * 2 - 1
+    host.style.setProperty('--aim-x', x.toFixed(3))
+    host.style.setProperty('--aim-y', y.toFixed(3))
+    host.dataset.tracking = ''
+  })
+}
+function resetTilt() {
+  cancelAnimationFrame(pointerFrame)
+  pointerFrame = 0
+  const host = card.value
+  if (!host) return
+  delete host.dataset.tracking
+  host.style.removeProperty('--aim-x')
+  host.style.removeProperty('--aim-y')
+}
+function resetMotion() {
+  resetTilt()
+  stop()
+}
 function flyCard(host: HTMLElement) {
   const source = document.querySelector<HTMLElement>(`.mini-master[data-card-instance-id="master-${props.game.you}"] .master-art`)
   if (!source || !source.getClientRects().length) return
@@ -77,9 +110,11 @@ function flyCard(host: HTMLElement) {
     { offset: .18, transform: pose(x * .88, y * .66, scale + (1 - scale) * .2, -3) },
     { offset: .72, transform: pose(x * .24, y * .02, .9, 1.4) },
     { transform: 'none' }
-  ], 0, 1650, 'cubic-bezier(.36,.07,.5,1)')
+  ].map(frame => ({ ...frame, pointerEvents: 'none' })), 0, 1650, 'cubic-bezier(.36,.07,.5,1)')
 }
 onMounted(() => {
+  window.addEventListener('blur', resetTilt)
+  window.addEventListener('resize', resetMotion)
   const root = report.value
   if (!root || props.skipIntro || audioPreferences.animation === 'off') return
   if (card.value) flyCard(card.value)
@@ -104,20 +139,25 @@ onMounted(() => {
     ], delay, 450))
   })
   show('footer', row.value ? 1830 : 1460, 380)
-  window.addEventListener('resize', stop)
 })
-watch(() => audioPreferences.animation, stop)
-onBeforeUnmount(() => { window.removeEventListener('resize', stop); stop() })
+watch(() => audioPreferences.animation, resetMotion)
+onBeforeUnmount(() => {
+  window.removeEventListener('blur', resetTilt)
+  window.removeEventListener('resize', resetMotion)
+  resetMotion()
+})
 </script>
 
 <template>
   <section ref="report" class="battle-report" :data-motion="audioPreferences.animation"
     @pointerdown.capture="stop" @focusin="stop">
     <div class="report-backdrop" aria-hidden="true" />
-    <div ref="card" class="report-flight" aria-hidden="true">
+    <div ref="card" class="report-flight" aria-hidden="true"
+      @pointerenter="trackMouse" @pointermove="trackMouse" @pointerleave="resetTilt" @pointercancel="resetTilt">
       <div class="report-float">
         <CardImage class="report-card" :card-id="mine.master.masterId" :legacy-url="mine.master.masterImageUrl"
           :alt="mine.master.masterName" intent="detail" eager />
+        <span class="report-sheen" />
       </div>
     </div>
     <div class="report-copy">

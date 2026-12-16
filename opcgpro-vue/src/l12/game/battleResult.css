@@ -13,12 +13,35 @@
     linear-gradient(117deg,#0e2028,#071319 60%,#0b1b23);
 }
 .report-flight {
-  position:absolute; left:var(--x); top:var(--y); translate:-50% -50%;
+  position:absolute; z-index:1; left:var(--x); top:var(--y); translate:-50% -50%;
   height:var(--card-h); aspect-ratio:1240/1732; pointer-events:none;
 }
-.report-float { width:100%; height:100%; transform:perspective(1050px) rotateY(-8deg) rotateX(3deg) rotateZ(1.6deg) }
+.report-float {
+  position:relative; width:100%; height:100%; pointer-events:none;
+  transform:perspective(1050px) rotateY(-8deg) rotateX(3deg) rotateZ(1.6deg) scale(1);
+}
 .report-card { display:block; width:100%; height:100%; border-radius:4% / 3%; box-shadow:0 20px 38px #000b,0 0 42px var(--result-glow) }
-.battle-report[data-motion=standard] .report-float { animation:report-drift 5.8s ease-in-out infinite }
+.battle-report[data-motion=standard] .report-flight { pointer-events:auto; --follow:var(--l12-dur-4) }
+.battle-report[data-motion=standard] .report-flight[data-tracking] { --follow:var(--l12-dur-2) }
+.battle-report[data-motion=standard] .report-float {
+  animation:report-drift 5.8s ease-in-out infinite;
+  transition:transform var(--follow) var(--l12-deck-ease);
+}
+.report-flight[data-tracking] .report-float {
+  transform:perspective(1050px) rotateY(calc(-3deg - 9deg * var(--aim-x)))
+    rotateX(calc(1deg + 7deg * var(--aim-y))) rotateZ(.65deg) scale(1.025);
+}
+.report-sheen {
+  position:absolute; inset:0; overflow:hidden; border-radius:4% / 3%; opacity:0;
+  transition:opacity var(--follow) ease-out;
+}
+.report-sheen::before {
+  content:""; position:absolute; inset:-50%;
+  background:linear-gradient(116deg,transparent 32%,#fff4d71c 49%,transparent 65%);
+  transform:translate(calc(var(--aim-x,0) * 19%),calc(var(--aim-y,0) * 14%));
+  transition:transform var(--follow) var(--l12-deck-ease);
+}
+.report-flight[data-tracking] .report-sheen { opacity:1 }
 @keyframes report-drift {
   0%,100% { translate:0 .6%; rotate:0deg }
   50% { translate:0 -.6%; rotate:-.65deg }

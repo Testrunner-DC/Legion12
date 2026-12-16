@@ -1,5 +1,9 @@
 # 十二军团简短交接
 
+## 2026-12-16 UI-RESULT-HOVER-1216　结算卡面跟随
+
+见 CLIENT-20261216-UI-RESULT-HOVER，基线 db45e9a23。鼠标跟随仅标准档生效，飞入结束后启用。离线预览与录屏在 D:/GPT/Legion12/artifacts/ui-result-hover-1216。预览使用模拟数据，右侧操作键切换动效，仅用于体验。未推送或部署。
+
 ## 2026-12-16 UI-RESULT-MOTION-1216　结算动效及底纹
 
 见 CLIENT-20261216-UI-RESULT-MOTION，基线 8a4fa3404。主宰飞入 1.65 秒，完整数据约 2.21 秒可见。点击可跳过。沿用快速与关闭偏好。D:/GPT/Legion12/artifacts/ui-result-motion-1216/battle.webm 为真实组件模拟录屏。未推送、未部署，交主线集成。
