@@ -121,6 +121,71 @@ public sealed class PartitionedSnapshotTests(Xunit.Abstractions.ITestOutputHelpe
     }
 
     [Fact]
+    public void SiteTextProofRejectsSameLengthChangesIncludingPublishedAndOlderRevisions()
+    {
+        using var f = new RankedIdentityFixture();
+        var user = f.CreateAccount("siteproof");
+        var data = State(f.Store);
+        var content = (Dictionary<string, string>)data.GetType().GetProperty("Content")!.GetValue(data)!;
+        static object Add(System.Collections.IList rows)
+        {
+            var row = Activator.CreateInstance(rows.GetType().GetGenericArguments()[0], nonPublic: true)!;
+            rows.Add(row);
+            return row;
+        }
+        static void Set(object row, string field, string value)
+            => row.GetType().GetProperty(field)!.SetValue(row, value);
+
+        content["SiteProof"] = "甲";
+        content["SiteOther"] = "甲";
+        var entry = Add(Rows(f.Store, "ContentEntries"));
+        Set(entry, "Key", "SiteProof");
+        var article = Add(Rows(f.Store, "Articles"));
+        var property = article.GetType().GetProperty("Published")!;
+        var published = Activator.CreateInstance(property.PropertyType, nonPublic: true)!;
+        property.SetValue(article, published);
+        var revisions = (System.Collections.IList)article.GetType().GetProperty("Revisions")!.GetValue(article)!;
+        var older = Add(revisions);
+        var latest = Add(revisions);
+        (object Row, string Field)[] fields = [
+            (entry, "DraftValue"), (entry, "PublishedValue"), (article, "Body"),
+            (published, "Body"), (older, "Body"), (latest, "Body"), (article, "Title")
+        ];
+        foreach (var (row, field) in fields) Set(row, field, "甲");
+        SeedHistory(f.Store);
+        f.Store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.2));
+        Assert.True(f.Store.LastSavePatchedCore && f.Store.LastSaveReusedHistory);
+
+        int step = 20;
+        void CheckFullSave()
+        {
+            f.Store.ApplyAudioPreferences(user.Id, new(SfxVolume: ++step / 100d));
+            Assert.False(f.Store.LastSavePatchedCore || f.Store.LastSaveReusedHistory);
+        }
+        foreach (var (row, field) in fields)
+        {
+            Set(row, field, "乙");
+            CheckFullSave();
+        }
+        content["SiteProof"] = "乙";
+        CheckFullSave();
+        Assert.True(content.Remove("SiteProof"));
+        content["siteproof"] = "乙";
+        CheckFullSave();
+        var reversed = content.Reverse().ToArray();
+        content.Clear();
+        foreach (var pair in reversed) content.Add(pair.Key, pair.Value);
+        CheckFullSave();
+        VerifyCore(f.Path);
+        var fresh = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        var articles = Rows(fresh, "Articles");
+        var restored = articles[articles.Count - 1]!;
+        var saved = (System.Collections.IList)restored.GetType().GetProperty("Revisions")!.GetValue(restored)!;
+        Assert.Equal("乙", older.GetType().GetProperty("Body")!.GetValue(saved[0]));
+        Assert.Equal("乙", published.GetType().GetProperty("Body")!.GetValue(property.GetValue(restored)));
+    }
+
+    [Fact]
     public void ChangedHistoryOutsideCommandsCannotReuseEvenWithSameLengthOrWithoutLargeCommands()
     {
         using var f = new RankedIdentityFixture();

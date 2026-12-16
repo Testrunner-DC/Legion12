@@ -1301,7 +1301,11 @@ public sealed partial class L12PlatformStore
             }
             if (coreProof)
                 foreach (var field in typeInfo.Properties)
-                    if ((typeInfo.Type == typeof(DataFile) && !HistoricalProperty(field.Name))
+                    if ((typeInfo.Type == typeof(DataFile) && (!HistoricalProperty(field.Name) || field.Name == nameof(DataFile.Content)))
+                        || (typeInfo.Type == typeof(ContentRow) && field.Name is nameof(ContentRow.DraftValue) or nameof(ContentRow.PublishedValue))
+                        || (typeInfo.Type == typeof(ArticleRow) && field.Name == nameof(ArticleRow.Body))
+                        || (typeInfo.Type == typeof(ArticlePublishedRow) && field.Name == nameof(ArticlePublishedRow.Body))
+                        || (typeInfo.Type == typeof(ArticleRevisionRow) && field.Name == nameof(ArticleRevisionRow.Body))
                         || (typeInfo.Type == typeof(AdminCommandRow) && field.Name is nameof(AdminCommandRow.PayloadJson) or nameof(AdminCommandRow.ResultJson))
                         || (typeInfo.Type == typeof(ContentVersionRow) && field.Name == nameof(ContentVersionRow.Value))
                         || (typeInfo.Type == typeof(EffectWorkbenchVersionRow) && field.Name == nameof(EffectWorkbenchVersionRow.DraftJson)))

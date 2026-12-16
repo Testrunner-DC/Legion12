@@ -26,7 +26,8 @@ public sealed partial class L12PlatformStore
     private const int MaximumSuffixBytes = 8 * 1024 * 1024;
     private static readonly byte[] SuffixReserve = Encoding.ASCII.GetBytes(new string(' ', 32 * 1024));
     private sealed record CoreProof(int Capacity, string HistoryHash,
-        (string? Payload, string? Result)[] Commands, string?[] Content, string?[] Effects);
+        (string? Payload, string? Result)[] Commands, string?[] Content, string?[] Effects,
+        KeyValuePair<string, string>[] SiteContent, string?[] SiteBodies);
     private static readonly JsonSerializerOptions ProofOptions = CreatePlatformJsonOptions(
         false, false, false, false, false, coreProof: true);
     private static readonly JsonSerializerOptions TailOptions = CreatePlatformJsonOptions(
@@ -78,13 +79,33 @@ public sealed partial class L12PlatformStore
         return false;
     }
 
+    // HistoryHash still covers the row structure, revision counts and all metadata.
+    // Store immutable text references in the same order, without copying long bodies.
+    private static IEnumerable<string?> SiteBodies(DataFile data)
+    {
+        foreach (var entry in data.ContentEntries)
+        {
+            yield return entry.DraftValue;
+            yield return entry.PublishedValue;
+        }
+        foreach (var article in data.Articles)
+        {
+            yield return article.Body;
+            yield return article.Published?.Body;
+            if (article.Revisions is null) continue;
+            foreach (var revision in article.Revisions)
+                yield return revision.Body;
+        }
+    }
+
     private static CoreProof? CaptureCoreProof(DataFile data, int capacity)
     {
         if (capacity <= 0) return null;
         return new(capacity, HistoryHash(data),
             data.AdminCommands.Select(row => ((string?)row.PayloadJson, row.ResultJson)).ToArray(),
             data.ContentVersions.Select(row => (string?)row.Value).ToArray(),
-            data.EffectWorkbenchVersions.Select(row => (string?)row.DraftJson).ToArray());
+            data.EffectWorkbenchVersions.Select(row => (string?)row.DraftJson).ToArray(),
+            data.Content.ToArray(), SiteBodies(data).ToArray());
     }
 
     private static bool MatchesCoreProof(DataFile data, CoreProof proof)
@@ -101,7 +122,16 @@ public sealed partial class L12PlatformStore
             if (proof.Content[i] != data.ContentVersions[i].Value) return false;
         for (int i = 0; i < proof.Effects.Length; i++)
             if (proof.Effects[i] != data.EffectWorkbenchVersions[i].DraftJson) return false;
-        return FixedEquals(proof.HistoryHash, HistoryHash(data));
+        // Dictionary lookups ignore case and cannot prove the serialized key order.
+        if (proof.SiteContent.Length != data.Content.Count) return false;
+        int index = 0;
+        foreach (var pair in data.Content)
+        {
+            var expected = proof.SiteContent[index++];
+            if (expected.Key != pair.Key || expected.Value != pair.Value) return false;
+        }
+        return SiteBodies(data).SequenceEqual(proof.SiteBodies, StringComparer.Ordinal)
+            && FixedEquals(proof.HistoryHash, HistoryHash(data));
     }
 
     private sealed class SuffixFullException : Exception { }

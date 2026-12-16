@@ -1,5 +1,9 @@
 # 十二军团简短交接
 
+## 2026-12-17　第三十三批 X02　站点正文与历史快照校验
+
+- 合成对照见 D:/GPT/Legion12/artifacts/x17thirtythree/proofCross2.json，按 count 分组，mode 为 true 表示新逻辑。首轮分开测量的 P95 波动较大，结论使用同库交替结果。尚未部署。
+
 ## 2026-12-17　第三十二批　牌库缓存重复解码与写入核验
 
 - 证据见 D:/GPT/Legion12/artifacts/x17thirty 的 before32.json、verified32.json、idb32.json、friend-dom31.json、front32final.log。分别验证计算、存储和界面，未据此添加玩家公告。第三十至三十二批合并候选未部署，测试服和正式服需分别遵循用户指令。
