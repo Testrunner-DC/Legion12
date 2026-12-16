@@ -68,7 +68,7 @@ export function useBattleViewportLayout(options: UseBattleViewportLayoutOptions)
   const mobileLandscapeViewport = ref(false)
   const useMarkerRail = ref(false)
 
-  function update() {
+  function readLayout() {
     const viewport = visibleViewport()
     const mobile = isMobileViewportExperience()
     const resolved = resolveBattleViewportLayout({
@@ -84,6 +84,14 @@ export function useBattleViewportLayout(options: UseBattleViewportLayoutOptions)
     // Use the logical canvas dimensions, including rotated portrait hosts.
     useMarkerRail.value = resolved.mobile && (viewport.width < 760 || viewport.height < 360 || viewport.width < viewport.height)
     scale.value = resolved.scale
+  }
+
+  // Use the actual canvas for the first render. In particular, avoid mounting
+  // the desktop tree first on a phone. DOM measurements must wait for mount.
+  if (typeof window !== 'undefined') readLayout()
+
+  function update() {
+    readLayout()
     options.afterUpdate?.()
   }
 

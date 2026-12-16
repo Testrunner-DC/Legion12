@@ -1,5 +1,9 @@
 # 十二军团简短交接
 
+## 2026-12-17　第三十五批 X10-F　棋盘初始视口与首帧分段
+
+- D:/GPT/Legion12/artifacts/x17thirtythree 下 live35、view35、view35r 分别为调整前、后和标准档回放。append-phases.json 中 mounts 为首次挂载，rounds 为追加。mob35.log 为触控复核。本地测量未加入玩家公告，等待联合验收。
+
 ## 2026-12-17　第三十四批 X04　对局统计写入与慢提交定位
 
 - D:/GPT/Legion12/artifacts/x17thirtythree 下 checked34.json、randomA.json 和 randomB.json 对应三轮混合负载，early 为 true 是新路径。95 轮持有写入队列超过 100 ms，其中最慢写操作均有九成以上耗时在提交。独立写回检查见 wal35.json 和 walQuiet35.json。旧版 462 ms 单次事件没有相同分段，不能直接追认原因。

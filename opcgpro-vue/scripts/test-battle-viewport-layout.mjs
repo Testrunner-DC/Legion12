@@ -79,6 +79,53 @@ for (const [width, height] of [[667, 375], [740, 360], [844, 390], [915, 412], [
   assert(result.availableWidth > 0 && result.availableHeight > 0)
 }
 
+// Run the composable before and after mount. The board's measurement callback
+// relies on refs that do not yet exist during setup.
+const composable = ts.transpileModule(source.replace(/^import .*$/gm, ''), {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+}).outputText
+function viewportHarness(initial, isMobile) {
+  let viewport = initial, mobile = isMobile, measured = 0
+  const exports = {}, hooks = {}, listeners = new Map()
+  const env = {
+    exports,
+    ref: value => ({ value }), toValue: fn => fn(), watch: () => {},
+    onMounted: fn => { hooks.mount = fn }, onBeforeUnmount: fn => { hooks.unmount = fn },
+    visibleViewport: () => viewport, isMobileViewportExperience: () => mobile,
+    window: {
+      addEventListener: (type, fn) => listeners.set(type, fn),
+      removeEventListener: type => listeners.delete(type),
+    },
+  }
+  Function(...Object.keys(env), composable)(...Object.values(env))
+  const layout = exports.useBattleViewportLayout({
+    stageSize: env.ref({ width: 2048, height: 1264 }), gmPanelOpen: () => false,
+    afterUpdate: () => measured++,
+  })
+  assert.equal(measured, 0)
+  assert.equal(listeners.size, 0)
+  return { layout, hooks, listeners, measured: () => measured,
+    resize: (size, value) => { viewport = size; mobile = value } }
+}
+const phone = viewportHarness({ width: 667, height: 375 }, true)
+assert.equal(phone.layout.mobileLandscapeViewport.value, true)
+assert.equal(phone.layout.compactViewport.value, true)
+assert.equal(phone.layout.useMarkerRail.value, true)
+assert.equal(phone.layout.scale.value, 1)
+phone.resize({ width: 844, height: 390 }, true)
+phone.hooks.mount()
+assert.equal(phone.measured(), 1)
+assert.equal(phone.layout.useMarkerRail.value, false)
+phone.resize({ width: 1920, height: 1080 }, false)
+phone.listeners.get('l12-viewport-change')()
+assert.equal(phone.layout.mobileLandscapeViewport.value, false)
+assert.equal(phone.layout.scale.value, desktop.scale)
+assert.equal(phone.measured(), 2)
+phone.hooks.unmount()
+assert.equal(phone.listeners.size, 0)
+const monitor = viewportHarness({ width: 1920, height: 1080 }, false)
+assert.equal(monitor.layout.scale.value, desktop.scale)
+
 const productionViewportTags = [...productionIndexHtml.matchAll(/<meta\b[^>]*name=["']viewport["'][^>]*>/gi)]
 assert.equal(productionViewportTags.length, 1, 'production index must remain the single viewport-meta authority')
 const previewDocument = buildBattlePreviewDocument(productionIndexHtml)

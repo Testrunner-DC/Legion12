@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "20261217-perf-viewport",
+  "date": "2026-12-17",
+  "audience": "internal",
+  "reason": "优化初始视口计算并补充本地渲染计时，实际设备收益待联合验收。",
+  "paths": [
+    "opcgpro-vue/scripts/measure-battle-frames.mjs",
+    "opcgpro-vue/scripts/trace-battle-appends.mjs",
+    "opcgpro-vue/scripts/test-trace-battle-appends.mjs",
+    "opcgpro-vue/src/l12/game/battleViewportLayout.ts",
+    "opcgpro-vue/scripts/test-battle-viewport-layout.mjs"
+  ]
+}

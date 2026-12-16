@@ -81,10 +81,13 @@ export async function measureBattleFrames(page, traceWindows, frameMode, motion)
         await frame()
         const beforeMount = window.logProjectionMs
         const start = performance.now()
+        mark(kind + '-mount-start')
         show(base)
         await nextTick()
         const patched = performance.now()
+        mark(kind + '-mount-flush')
         const mounted = await frame()
+        mark(kind + '-mount-end')
         await frame()
         const readLog = () => [...document.querySelectorAll('.battle-event-log [data-event-sequence]')]
           .map(row => row.getAttribute('data-event-sequence') + ':' + row.textContent).join('|')

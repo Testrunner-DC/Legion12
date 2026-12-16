@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 
 const names = new Set(['FunctionCall', 'RunMicrotasks', 'FireAnimationFrame', 'TimerFire',
   'EvaluateScript', 'UpdateLayoutTree', 'Layout', 'PrePaint', 'Paint'])
-const marker = /^l12-lab-(combat|chain|long)-(start|flush|end)$/
+const marker = /^l12-lab-(combat|chain|long)-(?:mount-)?(start|flush|end)$/
 const ms = us => Math.round(us / 10) / 100
 
 // Entries can nest, especially when a script forces synchronous layout.
@@ -20,9 +20,12 @@ function covered(events, start, end, filter) {
   return ms(total)
 }
 
-export function summarizeAppend(entries, kind) {
+// Mount runs from publishing a synthetic board through Vue's flush to the
+// next frame callback. It is not a measurement of screen presentation.
+export function summarizeAppend(entries, kind, mount = false) {
+  const prefix = 'l12-lab-' + kind + (mount ? '-mount-' : '-')
   const [start, flush, end] = ['start', 'flush', 'end'].map(key => {
-    const events = entries.filter(e => e.name === 'l12-lab-' + kind + '-' + key)
+    const events = entries.filter(e => e.name === prefix + key)
     assert.equal(events.length, 1, 'Missing or duplicate synthetic mark')
     return events[0]
   })
@@ -45,7 +48,7 @@ export function summarizeAppend(entries, kind) {
 
 export async function traceAppends(page, measure, existing) {
   const session = existing ?? await page.context().newCDPSession(page)
-  const rounds = []
+  const rounds = [], mounts = []
   let hashes
   try {
     for (let i = 0; i < 6; i++) {
@@ -73,9 +76,12 @@ export async function traceAppends(page, measure, existing) {
       const current = rows.map(row => row.logHash)
       hashes ??= current
       assert.deepEqual(current, hashes)
-      if (i) rounds.push(rows.map(row => summarizeAppend(entries, row.kind)))
+      if (i) {
+        rounds.push(rows.map(row => summarizeAppend(entries, row.kind)))
+        mounts.push(rows.map(row => summarizeAppend(entries, row.kind, true)))
+      }
     }
-    return { rounds, hashes }
+    return { rounds, mounts, hashes }
   } finally {
     if (!existing) await session.detach()
   }

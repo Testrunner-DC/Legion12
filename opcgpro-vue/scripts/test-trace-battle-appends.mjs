@@ -22,6 +22,13 @@ assert.deepEqual(result, {
   flush: { windowMs: 10, callbacksMs: 10, styleMs: 0.5, layoutMs: 1.5, paintMs: 0, observedMs: 10 },
   after: { windowMs: 10, callbacksMs: 2.5, styleMs: 0, layoutMs: 2.5, paintMs: 1.5, observedMs: 4 },
 })
+const mount = marks.map(m => ({ ...m, name: m.name.replace('long-', 'long-mount-'), ts: m.ts + 30000 }))
+const both = [...marks, ...mount, entry('Layout', 39000, 3000)]
+assert.equal(summarizeAppend(both, 'long').after.layoutMs, 0)
+assert.equal(summarizeAppend(both, 'long', true).flush.layoutMs, 1)
+assert.equal(summarizeAppend(both, 'long', true).after.layoutMs, 2)
+assert.throws(() => summarizeAppend(marks, 'long', true))
+assert.throws(() => summarizeAppend(mount, 'long'))
 assert.throws(() => summarizeAppend(marks.slice(1), 'long'))
 assert.throws(() => summarizeAppend([...marks, marks[1]], 'long'))
 assert.throws(() => summarizeAppend([marks[0], { ...marks[1], tid: 2 }, marks[2]], 'long'))
