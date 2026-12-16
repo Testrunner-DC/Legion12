@@ -18,7 +18,15 @@ const settings = read('src/l12/site/L12SettingsModal.vue')
 const victory = read('src/l12/game/OsirisVictorySequence.vue')
 const source = board.split('<style scoped>')[1].split('</style>')[0]
 assert.ok(!source.includes('.mobile-battle-dock'), 'dock geometry entered desktop stylesheet')
-assert.ok(board.includes('<MobileBattleDock v-if="mobileLandscapeViewport" />'))
+assert.ok(board.includes('<MobileBattleDock v-if="mobileLandscapeViewport" :suspended="boardInteractionSuspended" />'))
+assert.ok(board.includes('class="stage-layout" :inert="boardInteractionSuspended"')
+  && ['primary', 'context'].every(lane => dock.includes('class="mobile-battle-dock__' + lane + '" :inert="suspended"')),
+  'Suspended boards must also suspend the teleported action lanes')
+assert.ok(gamePage.includes('settlement.components.length && !inPlacement && !rewardWithheld')
+  && gamePage.includes('negative: settlement.delta < 0')
+  && gamePage.includes('positive: settlement.delta > 0')
+  && gamePage.includes('negative: item.value < 0') && gamePage.includes('positive: item.value > 0'),
+  'Settlement totals and breakdowns must distinguish positive, negative and zero rewards')
 assert.equal((board.match(/<BattleUtilityDock /g) || []).length, 1, 'utility must have one state owner')
 assert.ok(portal.includes(':disabled="!target"'), 'desktop must retain original DOM locations')
 assert.ok(portal.includes("target || 'body'"), 'unmounted target must not create invalid teleport')

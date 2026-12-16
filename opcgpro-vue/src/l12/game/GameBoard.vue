@@ -781,12 +781,16 @@ function inlinePromptCurrentSummary(prompt: Prompt) {
   if (prompt.promptId === boardSlotPrompt.value?.promptId) return `可选格位：${boardSlotChoices.value}`
   return inlinePromptSelectionSummary(prompt, paymentResourceIds.value)
 }
-function inlinePromptBrief(prompt: Prompt) {
+function inlinePromptBrief(prompt: Prompt, compact = false) {
   const selected = prompt.promptId === boardTargetPrompt.value?.promptId ? boardTargetIds.value.length
     : prompt.promptId === resourceSelectionPrompt.value?.promptId ? paymentResourceIds.value.length : null
   const status = selected === null
     ? battleActionDirectSubmitStatus()
     : battleActionSelectionStatus(selected, prompt.maxChoose)
+  if (compact) {
+    if (selected === null) return '点绿色格位即提交'
+    return prompt.maxChoose === 0 ? status : `${inlinePromptActor(prompt)} · ${selected}/${prompt.maxChoose}`
+  }
   return `${inlinePromptActor(prompt)} · ${inlinePromptTitle(prompt)} · ${status}`
 }
 function inlinePromptExitSummary(prompt: Prompt, choice: string) {
@@ -1559,9 +1563,10 @@ function continuePrompt(prompt: Prompt, extra: Record<string, unknown> = {}) {
 const defenseDecisionContinuation = computed(() => Boolean(props.game.phase === 'Defense'
   && props.game.pendingDefense?.stage === 'DefenseChoice'
   && isControlledPlayer(1 - props.game.pendingDefense.attackerPlayer)))
-const gameActionsBusy = computed(() => Boolean(l12State.pendingAction
+const gameActionsBusy = computed(() => Boolean(boardInteractionSuspended.value || l12State.pendingAction
   || (cardPresentationBusy.value && !defenseDecisionContinuation.value)))
 function gameActionsCommand(type: string, extra: Record<string, unknown> = {}) {
+  if (boardInteractionSuspended.value) return
   if (defenseDecisionContinuation.value) {
     if (hasBlockingPrompt.value) return
     dispatchCommand(type, extra)
@@ -1871,16 +1876,18 @@ function statusTexts(card: Card) {
 
 <template>
   <div class="board-viewport" :class="{ 'compact-viewport': compactViewport, 'mobile-landscape-board': mobileLandscapeViewport, 'read-only-board': readOnly, 'referee-both-hands': readOnly && refereeLiveView && showBothHands, 'gm-panel-docked': gmPanelOpen && !compactViewport, 'board-target-active': Boolean(gmPlacement || boardTargetPrompt), 'board-slot-active': Boolean(boardSlotPrompt), 'board-control-expanded': !boardControlMinimized && Boolean(gmPlacement || boardTargetPrompt || boardSlotPrompt), 'board-unavailable': boardInteractionSuspended }" :data-l12-battle-layout="mobileLandscapeViewport ? 'mobile' : 'desktop'" :data-l12-mobile-landscape="mobileLandscapeViewport ? 'true' : undefined" :data-l12-board-unavailable="boardInteractionSuspended ? 'true' : undefined">
-    <MobileBattleDock v-if="mobileLandscapeViewport" />
+    <MobileBattleDock v-if="mobileLandscapeViewport" :suspended="boardInteractionSuspended" />
     <div v-if="boardInteractionSuspended" class="board-unavailable-veil" data-l12-board-unavailable="true" role="alert" aria-live="assertive">
-      <p>连接已断开，操作已暂停</p>
-      <small>{{ l12State.retryCount ? '第 ' + l12State.retryCount + ' 次重连尝试' : '正在等待连接恢复' }}</small>
+      <div class="recovery-message">
+        <p>{{ l12State.recoveryPhase === 'snapshot-mismatch' ? '正在同步对局' : '正在恢复连接' }}</p>
+        <small>操作已暂停<span v-if="l12State.retryCount && l12State.recoveryPhase !== 'snapshot-mismatch'"> · 第 {{ l12State.retryCount }} 次重连</span></small>
+      </div>
     </div>
     <Teleport :to="landscapeTeleportTarget()">
       <button v-if="mobileLandscapeViewport" type="button" class="mobile-card-inspector-handle mobile-card-inspector-handle-global" :class="{ open: mobileInspectorOpen }" :aria-expanded="mobileInspectorOpen" @click="mobileInspectorOpen = !mobileInspectorOpen">{{ mobileInspectorOpen ? '收起详情' : '展开卡牌详情' }}</button>
     </Teleport>
     <div class="board-stage" :style="{ width: `${stageSize.width}px`, height: `${stageSize.height}px`, transform: `scale(${scale})`, '--l12-board-unit': `${1 / Math.max(.4, Math.min(1, scale))}px`, '--l12-board-copy': `${adaptiveBoardToken(13, scale)}px`, '--l12-board-meta': `${adaptiveBoardToken(11, scale)}px`, '--l12-board-micro': `${adaptiveBoardToken(9, scale)}px`, '--l12-effect-copy': `${adaptiveBoardToken(13, scale)}px` }">
-      <div class="stage-layout">
+      <div class="stage-layout" :inert="boardInteractionSuspended">
         <aside class="board-rail left-rail" :class="{ 'compact-secondary': useMarkerRail && (hasMasterMarkers(viewMe) || hasMasterMarkers(viewEnemy)) }">
           <span v-if="mobileLandscapeViewport" class="mobile-detail-handle-reservation" aria-hidden="true" />
           <div v-if="useMarkerRail && hasMasterMarkers(viewEnemy)" ref="upperMarkerHost" class="mobile-marker-rail opponent" />
@@ -1945,7 +1952,7 @@ function statusTexts(card: Card) {
                         <CardDetailContent :card="focusDetailCard" :show-catalog-only="false" />
                         <section v-if="statusTexts(inspectorFocusCard).length" class="archive-effect battle-card-status"><b>当前状态</b><ul class="inspector-statuses"><li v-for="text in statusTexts(inspectorFocusCard)" :key="text">{{ text }}</li></ul></section>
                       </template>
-                      <div v-else class="empty-inspector">悬停或选择卡牌<br/>查看数值</div>
+                      <div v-else class="empty-inspector">悬停或选择卡牌<br/>查看卡牌详情</div>
                     </section>
                     <BattleSpectatorSummary :spectators="game.spectators" />
                   </div>
@@ -2283,7 +2290,7 @@ function statusTexts(card: Card) {
         <button @click="emit('gmPlacementResolved')">取消</button>
       </div></BattleDockPortal>
       <BattleDockPortal lane="context"><div v-if="boardTargetPrompt && !readOnly && !boardControlMinimized" class="board-target-controls inline-prompt-controls">
-        <span v-if="mobileLandscapeViewport" class="inline-prompt-brief" role="status">{{ inlinePromptBrief(boardTargetPrompt) }}</span>
+        <span v-if="mobileLandscapeViewport" class="inline-prompt-brief" role="status" :title="inlinePromptBrief(boardTargetPrompt)">{{ inlinePromptBrief(boardTargetPrompt, true) }}</span>
         <div v-if="!mobileLandscapeViewport" class="inline-prompt-copy">
           <div class="inline-prompt-operation" :data-actor-state="inlinePromptActorState(boardTargetPrompt)"><small class="inline-prompt-actor-badge">{{ inlinePromptActor(boardTargetPrompt) }}</small><strong>{{ inlinePromptTitle(boardTargetPrompt) }}</strong></div>
           <div class="inline-prompt-legal"><span v-if="promptSituationCopy(boardTargetPrompt)">{{ promptSituationCopy(boardTargetPrompt) }}</span><span v-if="inlinePromptInstruction(boardTargetPrompt)">{{ inlinePromptInstruction(boardTargetPrompt) }}</span><span>{{ inlinePromptRange(boardTargetPrompt) }}</span></div>
@@ -2298,7 +2305,7 @@ function statusTexts(card: Card) {
         <button class="primary" :disabled="boardTargetIds.length < boardTargetPrompt.minChoose || boardTargetIds.length > boardTargetPrompt.maxChoose" @click="resolveBoardTarget(false)">{{ boardTargetPrompt.data?.choiceMode === 'mixed-board-payment' ? '确认费用' : '确认目标' }}</button>
       </div></BattleDockPortal>
       <BattleDockPortal lane="context"><div v-if="boardSlotPrompt && !readOnly && !boardControlMinimized" class="board-target-controls board-slot-controls inline-prompt-controls">
-        <span v-if="mobileLandscapeViewport" class="inline-prompt-brief" role="status">{{ inlinePromptBrief(boardSlotPrompt) }}</span>
+        <span v-if="mobileLandscapeViewport" class="inline-prompt-brief" role="status" :title="inlinePromptBrief(boardSlotPrompt)">{{ inlinePromptBrief(boardSlotPrompt, true) }}</span>
         <CardImage v-if="boardSlotPreview" :card-id="boardSlotPreview.cardId" :legacy-url="boardSlotPreview.imageUrl" :alt="boardSlotPreview.name" intent="board" eager
           @mouseenter="focusCard = boardSlotPreview" @click="focusCard = boardSlotPreview" />
         <div v-if="!mobileLandscapeViewport" class="inline-prompt-copy">
@@ -2317,7 +2324,7 @@ function statusTexts(card: Card) {
       <BattleDockPortal lane="context"><div v-if="resourceSelectionPrompt && !readOnly && !boardControlMinimized" class="board-target-controls resource-payment-controls inline-prompt-controls"
         :class="{ 'payment-docked': paymentDock }" :style="paymentDock"
         data-tutorial-anchor="payment-panel" :data-tutorial-prompt-id="resourceSelectionPrompt.promptId">
-        <span v-if="mobileLandscapeViewport" class="inline-prompt-brief" role="status">{{ inlinePromptBrief(resourceSelectionPrompt) }}</span>
+        <span v-if="mobileLandscapeViewport" class="inline-prompt-brief" role="status" :title="inlinePromptBrief(resourceSelectionPrompt)">{{ inlinePromptBrief(resourceSelectionPrompt, true) }}</span>
         <div v-if="paymentDock" class="inline-prompt-copy">
           <div class="inline-prompt-operation"><strong>{{ inlinePromptTitle(resourceSelectionPrompt) }}</strong></div>
           <span v-if="paymentDockSituation(resourceSelectionPrompt)">{{ paymentDockSituation(resourceSelectionPrompt) }}</span>
@@ -2551,6 +2558,18 @@ function statusTexts(card: Card) {
 
 /* Keep the inspection surface and its scroll owner, remove static nested outlines. */
 .card-inspector.archive-detail,.right-rail .record-log { border-color:transparent;box-shadow:none }
+.card-inspector.archive-detail:has(.empty-inspector) {
+  background:linear-gradient(180deg,#101d2385,transparent 45%);
+}
+.card-inspector.archive-detail .empty-inspector { color:#a4b7bc;line-height:1.65 }
+.right-rail .record-log { background:linear-gradient(180deg,#0d171cdc,#080e12bd) }
+.right-rail .record-log > h3 { border:0; color:#c7d8db; letter-spacing:.08em }
+.board-unavailable-veil .recovery-message {
+  width:min(340px,86%);padding:14px 0;text-align:center;
+  background:linear-gradient(90deg,transparent,#07141af5 20% 80%,transparent);
+}
+.board-unavailable-veil .recovery-message p { font-size:18px; color:#f5d693 }
+.board-unavailable-veil .recovery-message small { display:block;margin-top:5px;font-size:13px;color:#d0dcdd }
 .card-inspector :deep(.archive-tags span) { border:0;background:none;padding-inline:0;margin-right:6px;color:#9dc6c7 }
 .card-inspector :deep(.card-detail-copy dl) { border-inline:0 }
 .card-inspector :deep(.card-detail-copy :is(dt,dd)) { border-inline:0;text-align:left;background:none }

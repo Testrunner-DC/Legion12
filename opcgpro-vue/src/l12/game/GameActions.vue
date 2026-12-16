@@ -62,7 +62,7 @@ const blockReady = computed(() => selectedBlockers.value.length > 0 && (attackVa
       <small v-if="me.playerIndex === game.you && me.nextLegionChargeMaxCost != null" class="charge-condition"
         :title="`全军出击：本回合下一张费用不高于 ${me.nextLegionChargeMaxCost} 的军团获得冲锋。`">本回合下张<wbr><span>≤{{ me.nextLegionChargeMaxCost }}费军团</span>获冲锋</small>
       <p class="card-action-hint">点击主宰查看并发动主宰效果；点击手牌或战场军团后显示可执行操作。</p>
-      <button class="danger" data-tutorial-action="end-turn" :disabled="busy" @click="emit('command','endTurn')">{{ busy ? '处理中…' : '结束回合' }}</button>
+      <button data-tutorial-action="end-turn" :disabled="busy" @click="emit('command','endTurn')">{{ busy ? '处理中…' : '结束回合' }}</button>
     </template>
     <small v-else class="action-actor-badge opponent">等待对方操作</small>
   </div>
@@ -76,7 +76,13 @@ const blockReady = computed(() => selectedBlockers.value.length > 0 && (attackVa
   display:inline-flex;align-items:center;gap:5px;width:max-content;padding:3px 0;
   color:#b3bec0;font-size:var(--l12-board-micro,9px);font-weight:800;line-height:1.3;
 }
-.action-actor-badge.self { color:#7bd6d8 }
+.action-actor-badge.self { color:#7bd6d8; font-size:var(--l12-board-meta,11px) }
+.l12-actions > button[data-tutorial-action="end-turn"]:enabled {
+  --turn-surface:linear-gradient(180deg,#2c5159,#15303a);background:var(--turn-surface);border-color:#54848a;color:#e0f5f1;
+  box-shadow:inset 0 1px #a1e4dc25,inset 0 -2px #06121970;
+}
+.l12-actions > button[data-tutorial-action="end-turn"]:enabled:hover { --turn-surface:linear-gradient(#38666a,#1a4247) }
+.l12-actions > button:focus-visible { outline:2px solid #ffe09f;outline-offset:-3px }
 .action-actor-badge.self::before { content:'';width:2px;height:1em;background:currentColor }
 .action-actor-badge.opponent { color:#a7b2b4;font-weight:600 }
 .waiting{display:flex;align-items:center;gap:7px}

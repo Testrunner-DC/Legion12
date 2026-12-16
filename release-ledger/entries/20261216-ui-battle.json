@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-ui-battle",
+  "date": "2026-12-16",
+  "audience": "players",
+  "title": "对战操作和结算显示优化",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/GamePage.vue",
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/PlayerMat.vue",
+        "opcgpro-vue/src/l12/game/GameActions.vue",
+        "opcgpro-vue/src/l12/game/BattleEventLog.vue",
+        "opcgpro-vue/src/l12/game/MobileBattleDock.vue",
+        "opcgpro-vue/src/l12/game/MobileBattleDock.css"
+      ],
+      "text": "对战时更容易辨认可选目标，手机优先显示选择进度。连接恢复时暂停战场操作，排位结算按增减区分七曜值变化并放大明细。"
+    }
+  ]
+}
