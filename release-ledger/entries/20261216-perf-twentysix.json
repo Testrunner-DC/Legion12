@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-perf-twentysix",
+  "date": "2026-12-16",
+  "audience": "internal",
+  "reason": "公开牌库统计复用同一分组，保留统计口径及权限复核。对局记录按同一操作追加明细，保留摘要、读牌与回放内容。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/MatchRecorder.PublicDecks.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.PublicDeckStatisticsQueries.cs",
+    "opcgpro-vue/src/l12/game/logViewModel.ts"
+  ]
+}
