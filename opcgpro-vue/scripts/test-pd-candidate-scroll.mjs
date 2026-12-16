@@ -12,7 +12,7 @@ const contract = () => {
   assert.ok(gutters.includes('[data-l12-native-scroll-arrows=true]'))
   assert.ok(gutters.includes('scroll-padding-inline:') && gutters.includes('clip-path: inset('))
   assert.ok(rules.some(x => x.includes('--l12-scroll-edge-clearance:')))
-  assert.ok(rules.some(x => x.includes('button:disabled') && x.includes('pointer-events: none')))
+  assert.ok(rules.some(x => x.includes(':is(.l12-scroll-previous,.l12-scroll-next):disabled') && x.includes('pointer-events: none')))
 }
 
 // Optional interactive check with scripts/preview-l12-battle-layout.mjs.
@@ -56,7 +56,9 @@ async function checkBrowser(url) {
               await page.waitForTimeout(70)
             }
           }
-          assert.ok(await arrows.locator('.l12-scroll-' + dir).isDisabled())
+          const edge = arrows.locator('.l12-scroll-' + dir)
+          assert.ok(await edge.isDisabled())
+          assert.equal(await edge.evaluate(el => getComputedStyle(el).pointerEvents), 'none')
           const blocked = await card.evaluate(el => {
             const box = el.getBoundingClientRect()
             const arrow = el.parentElement.previousElementSibling.querySelector(':disabled').getBoundingClientRect()

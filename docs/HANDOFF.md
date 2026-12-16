@@ -1,5 +1,9 @@
 # 十二军团简短交接
 
+## 2026-12-17　第三十批 X10-F　对局记录刷新
+
+- 本地对战追加记录已复测。D:/GPT/Legion12/artifacts/x17thirty 下 before 和 after 为相同测量脚本，css-trace 和 css-classes 仅用于定位，mob30.log、build.log 为交互和构建结果。无新增部署，仍需服务器及实际玩家长局验收。
+
 ## 2026-12-17　TEST-29 与 LOG-10　测试服发布和更新日志展示分批处理
 
 - 隔离测试服 87c475fe1 已验收开放，正式服仍为 46a25f934。部署证据 D:/GPT/Legion12/artifacts/x16test29/release-session-summary.json。最新十份展示、账本文案和回归在切换后独立同步，不在这次测试服包中。后续部署须另获指令。

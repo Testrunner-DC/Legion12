@@ -24,7 +24,7 @@ const visibleRows = computed(() => expanded.value ? rows.value : rows.value.slic
 </script>
 
 <template>
-  <section v-if="rows.length" class="grand-panel battle-stack-bar" data-ui-contract="readonly-settlement-stack" aria-label="结算顺序">
+  <section v-if="rows.length" class="grand-panel battle-stack-bar" :class="{ expanded: expanded && rows.length > 1 }" data-ui-contract="readonly-settlement-stack" aria-label="结算顺序">
     <h3>
       <span>下一项 · 第{{ rows.length }}层</span>
       <button v-if="rows.length > 1" type="button" :aria-expanded="expanded" @click="expanded = !expanded">
@@ -58,5 +58,5 @@ const visibleRows = computed(() => expanded.value ? rows.value : rows.value.slic
 .stack-copy small{color:#93a09a;font-size:var(--l12-board-meta,11px)}
 .stack-copy em{overflow:hidden;color:#b9c4bd;font-size:var(--l12-board-meta,11px);font-style:normal;text-overflow:ellipsis;white-space:nowrap}
 .stack-rows li:last-child:not(.negated){border-left-color:#efce89}
-.battle-stack-bar:has([aria-expanded=true]) .stack-copy :is(strong,em){white-space:normal;overflow-wrap:anywhere}
+.battle-stack-bar.expanded .stack-copy :is(strong,em){white-space:normal;overflow-wrap:anywhere}
 </style>

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "20261217-battle-thirty",
+  "date": "2026-12-17",
+  "audience": "players",
+  "title": "对战流畅度优化",
+  "changes": [
+    {
+      "category": "ui",
+      "text": "减少攻防和连锁结算时，对局记录刷新引起的画面停顿。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/BattleStackBar.vue",
+        "opcgpro-vue/src/l12/mobileViewport.css"
+      ]
+    }
+  ]
+}

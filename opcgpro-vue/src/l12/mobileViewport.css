@@ -249,7 +249,7 @@ html[data-l12-mobile=true][data-l12-viewport] .prompt-choice-panel .prompt-choic
 .prompt-choice-panel .prompt-choices.prompt-card-strip[data-l12-native-scroll-arrows=true] .prompt-card-candidate img {
   -webkit-user-drag: none;
 }
-.prompt-choice-panel .l12-horizontal-scroll-arrows:has(+ .prompt-choices.prompt-card-strip) > button:disabled {
+.prompt-choice-panel .l12-horizontal-scroll-arrows:has(+ .prompt-choices.prompt-card-strip) > :is(.l12-scroll-previous,.l12-scroll-next):disabled {
   pointer-events: none;
 }
 html[data-l12-mobile=true][data-l12-viewport] .prompt-choice-panel .prompt-action-footer {
