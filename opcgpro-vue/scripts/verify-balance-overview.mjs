@@ -18,10 +18,33 @@ authState.verified=true
 const env={samples:240,matches:120,firstWins:82,firstSamples:120,distinctPlayers:59,knownPlayerSamples:240,identifiedMasters:240,timedMatches:120,averageSeconds:733}
 const versionScope={appliedEffectVersion:'sample-v1',environment:{matches:120,samples:240,versions:1},groups:[]}
 const outcomes={selected:120,excluded:'',reasons:{}}
-const data={generated:new Date().toISOString(),scheduled:true,snapshot:'sample',alertCount:1,handCount:1,carriedCount:0,environment:env,versionScope,outcomes,minimum:30,masters:[['S01-01M1',70,44],['S01-04M2',50,16],['S01-03M2',60,24],['S01-02M3',28,14],['S02-05M2',30,20],['S02-06M1',2,2]].map(([masterId,samples,wins])=>({masterId,samples,wins,known:samples,players:Math.min(samples,35),peak:3})),
+const data={generated:new Date().toISOString(),scheduled:true,snapshot:'sample',alertCount:1,handCount:1,carriedCount:0,environment:env,versionScope,outcomes,minimum:30,masters:[['S01-01M1',70,44],['S01-04M2',50,16],['S01-03M2',60,24],['S01-02M3',28,14],['S02-05M2',30,20],['S02-06M1',2,2]].map(([masterId,samples,wins])=>({masterId,samples,wins,known:samples,players:Math.min(samples,35),peak:Math.ceil(samples/35)})),
  matchups:[['S01-01M1','S01-04M2',50,34],['S01-04M2','S01-01M1',50,16],['S01-01M1','S01-01M1',20,10],['S02-05M2','S01-03M2',30,20],['S01-03M2','S02-05M2',30,10]].map(([masterId,opponentMasterId,samples,wins])=>({masterId,opponentMasterId,samples,wins})),
  cards:[{cardId:'S01-0109',sampleSize:70,wins:44,gihSamples:35,gnsSamples:35,inHandWinRateDelta:.342857,interval:{low:.02,high:.59},known:70,players:45,peak:2,compared:0,carried:0,unknownHandSamples:0,notStartedSamples:0}],total:1}
 adminApi.balanceCards=async (q,group,page,snapshot)=>({items:data.cards,group,page,total:1,snapshot,generated:data.generated})
+const score=(n=40,wins=22)=>({n,wins})
+window.slices=[]
+adminApi.balanceResearch=async (q,group,page,snapshot)=>{
+ window.slices.push({q,group,page,snapshot})
+ if(window.badStudy)throw Error('观察整理中')
+ if(group==='research') return {
+  tempo:{matches:120,timed:118,median:472,short:8,long:2,mirrors:10,roundSamples:118,averageRound:6,rounds:[{round:6,n:118}],concessions:12,known:9,early:3},
+  masters:data.masters.map((m,i)=>{
+    const base=score(m.samples,m.wins)
+    const split=i===0?score(35,24):score(m.samples/2,Math.ceil(m.wins/2))
+    const head=i===0?score():split
+    return {...m,score:base,nonMirror:i===0?score(50,34):base,first:split,second:score(m.samples-split.n,m.wins-split.wins),
+      playerRate:m.wins/m.samples,variants:i===0?3:2,head,rest:score(m.samples-head.n,m.wins-head.wins),
+      opponents:1,top:i===0?'S01-04M2':'S01-01M1',contribution:i===0?34:m.wins,favored:0,unfavored:0,qualified:0}
+  }).sort((a,b)=>b.samples-a.samples),
+  variants:13,cards:60,combinations:1
+ }
+ if(group.startsWith('source:'))return {masterId:group.slice(7),opponents:[{masterId:'S01-04M2',score:score(50,34),first:score(25,19),second:score(25,15)}],tiers:[{label:'未知',score:score(70,44)}],core:[{id:'S01-0109',...score(),copies:80}],headCards:['S01-0109']}
+ const items=group==='builds'?[{masterId:'S01-01M1',score:score(),players:8,seconds:481,cards:[{cardId:'S01-0109',section:'main',quantity:2}],opponents:[]}]:
+   group==='combinations'?[{masterId:'S01-01M1',pair:{a:'S01-0109',b:'S01-0108',both:score(40,31),onlyA:score(),onlyB:score(),neither:score(),gap:.225}}]:
+   [{id:'S01-0109',...score(),masters:1}]
+ return {items,total:group==='card-trends'?11:1,page}
+}
 window.calls=[]
 adminApi.balanceOverview=async q=>{
   window.calls.push(q)
@@ -62,6 +85,44 @@ try{
   if(width===1440||width===390)await page.screenshot({path:path.join(out,'balance-'+width+'.png')})
  }
  const button=text=>page.getByRole('button',{name:text,exact:true})
+ assert.equal(await page.evaluate(()=>window.slices.length),0)
+ await button('主宰分析').click()
+ await page.locator('.research button.line').first().click()
+ await page.getByText(/开局前段位/).waitFor()
+ await page.getByText(/按玩家等权/).waitFor()
+ assert.equal(await page.evaluate(()=>window.slices.at(-1).group),'source:S01-01M1')
+ await button('单卡热度').click()
+ await button('下一页').click()
+ await page.getByText(/第 2\/2 页/).waitFor()
+ await button('构筑与组合').click()
+ await page.getByText('查看完整构筑').click()
+ await button('双卡候选 · 1').click()
+ await page.getByText(/同时带/).waitFor()
+ await button('环境与节奏').click()
+ await page.getByText(/投降回合未知 3 局/).waitFor()
+ assert.ok(await page.evaluate(()=>window.slices.every(x=>x.snapshot==='sample')))
+ await page.evaluate(()=>window.badStudy=true)
+ await button('单卡热度').click()
+ await page.getByText(/观察整理中/).waitFor()
+ await page.evaluate(()=>window.badStudy=false)
+ await button('重试观察').click()
+ await page.locator('.research button.line').first().waitFor()
+ for(const width of [320,390,768,1024,1440]){
+  await page.setViewportSize({width,height:900})
+  for(const tab of ['主宰分析','单卡热度','构筑与组合','环境与节奏']){
+   await button(tab).click()
+   if(tab==='主宰分析')await page.locator('.research button.line').first().click()
+   await page.waitForTimeout(90)
+   assert.ok(await page.locator('.research').evaluate(el=>el.scrollWidth<=el.clientWidth+1),tab+' '+width)
+   if(tab==='主宰分析' && [390,1440].includes(width)){
+    assert.doesNotMatch(await page.locator('.research').innerText(),/(?:头部构筑|单人最高) (?:1[1-9]\d|10[1-9])\./)
+    await page.setViewportSize({width,height:3100})
+    await page.locator('.research').screenshot({path:path.join(out,'research-'+width+'.png')})
+    await page.setViewportSize({width,height:900})
+   }
+  }
+ }
+ await page.setViewportSize({width:320,height:900})
  await button('单卡分析').click()
  await page.locator('.cards').first().click()
  await page.waitForFunction(()=>window.detail)

@@ -109,6 +109,12 @@ public sealed partial class MatchRecorder
         private readonly int _carried = cards.Count(c => c.Delta.HasValue);
         private readonly object[] _masters = masters.ToArray();
 
+        public void CheckSnapshot(string? snapshot)
+        {
+            if (snapshot != _id)
+                throw new CardAnalyticsUnavailableException("balance_changed","总览已更新，请刷新后再查看",409);
+        }
+
         public object Slice(string? group, int page, string? snapshot, bool scheduled)
         {
             if (group is null)
@@ -117,8 +123,7 @@ public sealed partial class MatchRecorder
                     HandCount = _hand, CarriedCount = _carried, Snapshot = _id, Generated = generated,
                     Scheduled = scheduled, summary.Outcomes, summary.VersionScope, Minimum = minimum };
             if (page is < 1 or > 200) throw new ArgumentException("单卡页码超出范围");
-            if (scheduled && snapshot != _id)
-                throw new CardAnalyticsUnavailableException("balance_changed","总览已更新，请刷新后再查看",409);
+            if (scheduled) CheckSnapshot(snapshot);
             var filtered = group switch
             {
                 "alerts" => _alerts,

@@ -108,6 +108,25 @@ public sealed class AdminSampleTests(ITestOutputHelper log)
             Assert.Equal(28, weekView.GetProperty("Environment").GetProperty("Matches").GetInt32());
             var next = await recorder.ReadBalanceAsync(prepared, default, hit, true, "all", 2, stamp);
             Assert.InRange(JsonSerializer.SerializeToElement(next).GetProperty("Items").GetArrayLength(),1,12);
+            async Task<JsonElement> Study(string group) => JsonSerializer.SerializeToElement(
+                await recorder.ReadBalanceAsync(prepared,default,hit,true,group,1,stamp));
+            var study = await Study("research");
+            Assert.Equal(120,study.GetProperty("Tempo").GetProperty("Matches").GetInt32());
+            Assert.Equal(240,study.GetProperty("Masters").EnumerateArray().Sum(m=>m.GetProperty("Score").GetProperty("N").GetInt32()));
+            var topMaster = study.GetProperty("Masters")[0];
+            var source = await Study("source:"+topMaster.GetProperty("MasterId").GetString());
+            Assert.NotEmpty(source.GetProperty("Core").EnumerateArray());
+            Assert.Equal(topMaster.GetProperty("Score").GetProperty("N").GetInt32(),
+                topMaster.GetProperty("Head").GetProperty("N").GetInt32()+topMaster.GetProperty("Rest").GetProperty("N").GetInt32());
+            Assert.DoesNotContain("AccountId",source.GetRawText());
+            Assert.DoesNotContain("MatchId",study.GetRawText());
+            foreach(var section in new[]{"builds","card-trends","combinations"})
+                Assert.InRange((await Study(section)).GetProperty("Items").GetArrayLength(),0,10);
+            Assert.Null(MatchRecorder.CombinationGap(30,(30,30),(29,5),(30,10),(30,10)));
+            Assert.Equal(.2,MatchRecorder.CombinationGap(30,(30,24),(30,18),(30,10),(30,10))!.Value,5);
+            await Assert.ThrowsAsync<CardAnalyticsUnavailableException>(() =>
+                recorder.ReadBalanceAsync(prepared,default,hit,true,"research",1,"old"));
+            log.WriteLine($"BAL-1216 studyBytes={JsonSerializer.SerializeToUtf8Bytes(study).Length} sourceBytes={JsonSerializer.SerializeToUtf8Bytes(source).Length}");
             var size = JsonSerializer.SerializeToUtf8Bytes(view).Length;
             log.WriteLine($"BAL-1216 prepareBothMs={elapsed} summaryBytes={size} cardPageBytes={JsonSerializer.SerializeToUtf8Bytes(next).Length}");
             Assert.InRange(size,1,32768);

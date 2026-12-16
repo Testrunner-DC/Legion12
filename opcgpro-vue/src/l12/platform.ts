@@ -1731,6 +1731,8 @@ export const adminApi = {
   },
   balanceOverview: (query: import('./site/balanceOverview').BalanceScope) =>
     platformRequest<import('./site/balanceOverview').BalanceReport>(balanceURL(query)),
+  balanceResearch: <T>(query: import('./site/balanceOverview').BalanceScope, group: string, page: number, snapshot: string) =>
+    platformRequest<T>(balanceURL(query, { group, slice: String(page), snapshot })),
   balanceCards: (query: import('./site/balanceOverview').BalanceScope, group: string, page: number, snapshot: string) =>
     platformRequest<import('./site/balanceOverview').BalanceSlice>(balanceURL(query, { group, slice: String(page), snapshot })),
   cardAnalytics: (query: { excludeOutcomes?: string; cursor?: string; page?: number; limit?: number; sort?: string; direction?: 'asc'|'desc'; from?: string; to?: string; mode?: string; masterId?: string; opponentMasterId?: string; initiative?: string; rulesVersion?: string; effectVersion?: string; seasonId?: string; search?: string; minimumSample?: number } = {}) => {

@@ -22,7 +22,7 @@ internal sealed class BalancePreparation(MatchRecorder recorder, L12PlatformStor
 
 public sealed partial class MatchRecorder
 {
-    private sealed record PreparedBalance(string Key, DateTimeOffset Slot, BalanceBundle Bundle);
+    private sealed record PreparedBalance(string Key, DateTimeOffset Slot, BalanceBundle Bundle, Research? Study = null);
     private readonly Dictionary<int, PreparedBalance> _preparedBalance = [];
     private readonly object _balanceGate = new();
     private long _balanceRevision;
@@ -88,6 +88,21 @@ public sealed partial class MatchRecorder
                     if (revision != _balanceRevision) return;
                     _preparedBalance[days] = new(key,slot,bundle);
                 }
+                // A missed or oversized study must not block the primary report or the other window.
+                try
+                {
+                    var study = await PrepareResearchAsync(scope,platform,token);
+                    lock (_balanceGate)
+                    {
+                        if (revision != _balanceRevision) return;
+                        if (_preparedBalance.TryGetValue(days,out var published) && published.Bundle == bundle)
+                            _preparedBalance[days] = published with { Study=study };
+                    }
+                }
+                catch (Exception error) when (!token.IsCancellationRequested)
+                {
+                    L12Log.Error("analytics", $"深度观察暂不可用 {days}d {error.GetType().Name}");
+                }
             }
             catch (CardAnalyticsUnavailableException) { /* a large window must not starve the shorter one */ }
         }
@@ -101,6 +116,10 @@ public sealed partial class MatchRecorder
         var scope = BalanceScope(query);
         var days = usePrepared ? ScheduledDays(scope) : 0;
         BalanceBundle bundle;
+        Research? study = null;
+        var isStudy = group is "research" or "builds" or "combinations" or "card-trends"
+            || group?.StartsWith("source:",StringComparison.Ordinal)==true;
+        if (isStudy && days==0) throw new ArgumentException("深度观察仅提供定时整理的排位范围");
         if (days > 0)
         {
             var key = AnalyticsResultCacheKey("prepared-balance",scope);
@@ -110,10 +129,18 @@ public sealed partial class MatchRecorder
                     throw new CardAnalyticsUnavailableException("balance_preparing",
                         "服务器正在整理本期总览，请稍后刷新。仍可查看卡牌清单。",503);
                 bundle = result.Bundle;
+                study = result.Study;
             }
             timing.MarkCacheHit();
         }
         else bundle = await ComputeBalanceAsync(scope, token, timing, false);
+        if (isStudy)
+        {
+            bundle.CheckSnapshot(snapshot);
+            if (study == null) throw new CardAnalyticsUnavailableException("study_unavailable",
+                "本期深度观察尚未就绪或超出整理预算，请稍后重试或切换统计周期。",503);
+            return study.Read(group!,page);
+        }
         return bundle.Slice(group, page, snapshot, days > 0);
     }
 }

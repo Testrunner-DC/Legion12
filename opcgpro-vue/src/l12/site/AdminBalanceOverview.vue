@@ -8,6 +8,7 @@ import { asDuration } from './environmentScope'
 import { queryMinimum } from './cardHandMetrics'
 import AnalyticsOutcomes, { outcomeLabel } from './AnalyticsOutcomes.vue'
 import AnalyticsVersionScope from './AnalyticsVersionScope.vue'
+import AdminBalanceResearch from './AdminBalanceResearch.vue'
 
 const emit = defineEmits<{ inspect: [target: BalanceTarget] }>()
 const report = shallowRef<BalanceReport>()
@@ -92,6 +93,7 @@ async function load() {
     if (request!==generation || disposed) return
     verifyBalance(data,query)
     applied.value = {...query,effectVersion:data.versionScope.appliedEffectVersion!}
+    if (!data.scheduled && ['构筑与组合','单卡热度','环境与节奏'].includes(tab.value)) tab.value='重点关注'
     report.value = data
   } catch (cause) {
     if (request===generation) error.value = cause instanceof Error ? cause.message : '总览读取失败，请重试'
@@ -160,6 +162,9 @@ onBeforeUnmount(()=>{disposed=true;clear()})
       </div>
       <nav class="tools views" aria-label="平衡分析视图">
         <button v-for="t in ['重点关注','主宰分析','单卡分析','对阵分析']" :key="t" :aria-pressed="tab===t" @click="tab=t">{{ t }}</button>
+        <template v-if="report.scheduled">
+          <button v-for="t in ['单卡热度','构筑与组合','环境与节奏']" :key="t" :aria-pressed="tab===t" @click="tab=t">{{ t }}</button>
+        </template>
         <button @click="inspect('disaster')">天灾分析 ↗</button><button @click="inspect('list')">卡牌清单 ↗</button>
       </nav>
       <p v-if="!env.matches" role="status">此范围没有有效排位样本，请更换周期或版本。仍可进入卡牌清单查询。</p>
@@ -178,6 +183,9 @@ onBeforeUnmount(()=>{disposed=true;clear()})
         <button v-if="shown.length>5" class="more" @click="expanded=!expanded">{{ expanded?'收起':'展开本页 '+shown.length+' 项' }}</button>
         <button v-if="report.alertCount>5 && (mode==='全部'||mode==='单卡')" @click="filter='重点单卡';tab='单卡分析'">查看全部 {{ report.alertCount }} 张重点单卡</button>
       </section>
+      <AdminBalanceResearch v-if="env.matches && applied && report.scheduled && ['主宰分析','单卡热度','构筑与组合','环境与节奏'].includes(tab)"
+        :report="report" :scope="applied" :name="name" :tab="tab" @card="inspect('single',$event)" @master="inspect('master',$event)"/>
+      <p v-if="!report.scheduled && tab==='主宰分析'">主宰趋势、单卡热度、构筑与组合和节奏仅在正式数据的默认近 7 日、30 日定时总览提供。</p>
       <section v-if="env.matches && tab==='单卡分析'" class="box">
         <header><h3>单卡胜率对照 · {{ slice?.total ?? '—' }}</h3><button @click="inspect('single')">选择单卡 ↗</button></header>
         <div class="tools"><button v-for="k in ['重点单卡','双项同向','上手偏高','上手偏低','携带偏高','携带偏低','无携带对照','全部达标卡']" :key="k" :aria-pressed="filter===k" @click="filter=k">{{ k }}</button></div>
