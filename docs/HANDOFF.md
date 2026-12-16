@@ -1,5 +1,9 @@
 # 十二军团简短交接
 
+## 2026-12-17　第三十二批　牌库缓存重复解码与写入核验
+
+- 证据见 D:/GPT/Legion12/artifacts/x17thirty 的 before32.json、verified32.json、idb32.json、friend-dom31.json、front32final.log。分别验证计算、存储和界面，未据此添加玩家公告。第三十至三十二批合并候选未部署，测试服和正式服需分别遵循用户指令。
+
 ## 2026-12-17　第三十一批　好友、牌库和回放的重复遍历
 
 - 本地证据在 D:/GPT/Legion12/artifacts/x17thirty，before31.json 与 final31.json 为组件计算对照，front31.log 为批次验证。用户要求合并更多项目后再统一部署验收，b077d76fa 暂未部署。仅实测内部计算，本批不新增玩家日志。

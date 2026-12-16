@@ -230,7 +230,7 @@ await check('latest directory failure is unavailable, not an authoritative empty
 
 const scopes = ['ranked', 'casual', 'friendly', 'sandbox-player', 'sandbox-opponent']
 function bodyRuntime(options = {}) {
-  let current = true, activityMarks = 0, commits = 0, snapshot = options.snapshot ?? {
+  let current = true, reads = 0, activityMarks = 0, commits = 0, snapshot = options.snapshot ?? {
     status: 'ready', raw: 'raw-1', owner: 'account:owner', generation: 'old', aliases: {},
     decks: { Old: body('deck-A', 1, 'Old'), Unrelated: body('deck-U', 4, 'Unrelated') },
   }
@@ -247,6 +247,7 @@ function bodyRuntime(options = {}) {
     stateForContext: context => transactionStates.get(context) ?? { selections: Object.fromEntries(storage), cacheRaw: snapshot.raw },
     deckCacheDatabase: { update: async (_scope, _revision, mutate, guard) => {
       guard(); locks.push('idb:account:owner')
+      if (options.beforeMutation) snapshot = options.beforeMutation(snapshot)
       const state = { selections: Object.fromEntries(storage), cacheRaw: snapshot.raw }
       const result = mutate(state); guard(); return { state, result }
     } },
@@ -267,7 +268,7 @@ function bodyRuntime(options = {}) {
         throw new Error('牌库正文格式无效')
       return clone(value)
     },
-    currentDeckSnapshot: () => snapshot,
+    currentDeckSnapshot: () => { reads++; return snapshot },
     markDeckCacheActivity: () => { activityMarks++; return `activity-${activityMarks}` },
     requireCurrentOperation: () => { if (!current) throw new Error('stale operation') },
     commitDeckCache: (_storage, _key, previous, decks, generation, aliases, guard) => {
@@ -297,9 +298,21 @@ function bodyRuntime(options = {}) {
   }
   return { ...functions, call, calls, locks, committed, storage, snapshot: () => snapshot,
     setCurrent: value => { current = value }, setSnapshot: value => { snapshot = value },
-    activityMarks: () => activityMarks, commits: () => commits }
+    reads: () => reads, activityMarks: () => activityMarks, commits: () => commits }
 }
 
+await check('reuse requires identical owner and raw data inside the transaction', async () => {
+  const stable = bodyRuntime()
+  await stable.call()
+  assert.equal(stable.reads(), 1)
+  const newer = bodyRuntime({ beforeMutation: previous => ({
+    ...previous, raw: 'raw-2', decks: { Old: body('deck-A', 3, 'Old') },
+  }) })
+  await assert.rejects(newer.call(), /已有更新修订/)
+  assert.equal(newer.reads(), 2)
+  assert.equal(newer.commits(), 0)
+  assert.equal(newer.snapshot().decks.Old.revision, 3)
+})
 await check('private body negotiates representative v2 only when requested', async () => {
   const legacy = bodyRuntime(); await legacy.call(); assert.deepEqual(legacy.calls[0].init.headers, {})
   const modern = bodyRuntime({ headers: { 'X-L12-Deck-Cover': '2' } }); await modern.call()

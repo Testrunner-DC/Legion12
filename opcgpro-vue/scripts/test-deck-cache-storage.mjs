@@ -5,7 +5,14 @@ const read = name => fs.readFileSync(new URL('../src/l12/' + name, import.meta.u
 const compile = text => ts.transpileModule(text, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText
 const url = text => 'data:text/javascript;base64,' + Buffer.from(text).toString('base64')
 const binaryUrl = url(compile(read('deckCodeCodec.ts')))
-const codecUrl = url(compile(read('deckCacheCodec.ts')).replace(/from ['"]\.\/deckCodeCodec['"]/, `from '${binaryUrl}'`))
+const productionCodec = url(compile(read('deckCacheCodec.ts')).replace(/from ['"]\.\/deckCodeCodec['"]/, `from '${binaryUrl}'`))
+const codecUrl = url(`
+  import * as codec from '${productionCodec}'
+  export const calls = { encode: 0, decode: 0 }
+  export function encodeDeckCache(deck) { calls.encode++; return codec.encodeDeckCache(deck) }
+  export function decodeDeckCache(item) { calls.decode++; return codec.decodeDeckCache(item) }
+`)
+const { calls } = await import(codecUrl)
 const storageUrl = url(compile(read('deckCacheStorage.ts'))
   .replace(/from ['"]\.\/deckCodeCodec['"]/, `from '${binaryUrl}'`)
   .replace(/from ['"]\.\/deckCacheCodec['"]/, `from '${codecUrl}'`))
@@ -127,6 +134,43 @@ check('Mutation/input codec failure leaves the old map byte-for-byte', () => {
   const { storage, snapshot, raw } = fixture()
   assert.throws(() => commitDeckCache(storage, key, snapshot, { ...snapshot.decks, bad: { ...deck, future: true } }, 'g1'))
   assert.equal(storage.getItem(key), raw); assert.equal(storage.writes, 0)
+})
+check('One candidate encoding and one full readback, even with a changed deck', () => {
+  const { storage, snapshot } = fixture()
+  const decks = { [deck.name]: { ...deck, revision: 3 } }
+  calls.encode = calls.decode = 0
+  const saved = commitDeckCache(storage, key, snapshot, decks, 'updated')
+  assert.deepEqual(saved.decks, decks)
+  assert.deepEqual(calls, { encode: 1, decode: 1 })
+  assert.equal(storage.writes, 1)
+  storage.rows.set(key, '{broken')
+  assert.throws(() => commitDeckCache(storage, key, snapshot, decks, 'retry'), e => e.kind === 'unavailable')
+  assert.equal(storage.writes, 1)
+})
+check('Only validated immutable input may skip repeated decoding', () => {
+  const { storage, snapshot } = fixture()
+  storage.rows.set(key, '{invalid')
+  snapshot.raw = '{invalid'
+  for (const source of [snapshot, { ...snapshot }]) {
+    assert.throws(() => commitDeckCache(storage, key, source, source.decks, 'g1'))
+    assert.equal(storage.writes, 0)
+  }
+})
+check('Rechecked owner, storage failure and concurrent write all block persistence', () => {
+  const { storage, snapshot } = fixture()
+  const saved = commitDeckCache(storage, key, snapshot, snapshot.decks, 'g1')
+  const prior = requireDeckCache(readDeckCache(storage, key, owner))
+  prior.owner = 'other'
+  assert.throws(() => commitDeckCache(storage, key, prior, prior.decks, 'g2'))
+  prior.owner = owner
+  storage.denyRead = true
+  assert.throws(() => commitDeckCache(storage, key, prior, prior.decks, 'g2'), /无法读取/)
+  storage.denyRead = false
+  let calls = 0
+  assert.throws(() => commitDeckCache(storage, key, prior, prior.decks, 'g2', prior.aliases, () => {
+    if (++calls === 2) storage.rows.set(key, saved.raw + ' ')
+  }), /其他操作/)
+  assert.equal(storage.writes, 1)
 })
 check('Stale raw compare rejects a newer tab', () => {
   const { storage, snapshot } = fixture()

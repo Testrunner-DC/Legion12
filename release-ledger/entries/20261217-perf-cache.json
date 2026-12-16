@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "20261217-perf-cache",
+  "date": "2026-12-17",
+  "audience": "internal",
+  "reason": "牌库事务复用与原文一致的读取校验，保留提交前完整解码、账号归属、冲突和修订校验。仅测本机计算。",
+  "paths": [
+    "opcgpro-vue/src/l12/decks.ts",
+    "opcgpro-vue/src/l12/deckCacheStorage.ts"
+  ]
+}

@@ -838,7 +838,10 @@ export async function loadPrivateDeckBody(target: Pick<PrivateDeckSummary, 'id' 
       () => isCurrentDeckStorageContext(context) && current()) : undefined
     return await withGuestDeckMutation(context, () => {
       if (!isCurrentDeckStorageContext(context) || !current()) throw new Error('账号或页面已切换，已忽略旧牌库正文')
-      const previous = currentDeckSnapshot(context)
+      // Only reuse this request's private decoded snapshot. A concurrent edit
+      // must be read from the active transaction before checking revisions.
+      const previous = initial.owner === context.scope.owner
+        && stateForContext(context).cacheRaw === initial.raw ? initial : currentDeckSnapshot(context)
       if (collision && previous.raw !== initial.raw) throw new Error('核对期间牌库缓存已更新，未覆盖任何缓存；本地编辑已保留，可继续编辑后提交')
       if (Object.values(previous.decks).some(deck => deck.id === saved.id && deck.revision && deck.revision > saved.revision!))
         throw new Error('本机已有更新修订，请刷新目录后重试')

@@ -93,10 +93,19 @@ function parse(raw: string | null, owner: string): ReadableDeckCache {
     ...(owns(body, 'legacyRaw') ? { legacyRaw: body.legacyRaw } : {}) }
 }
 
+// Bind validation to the exact immutable input, never the mutable deck objects.
+// Weak keys keep this local to the lifetime of each returned snapshot.
+const verifiedReads = new WeakMap<ReadableDeckCache, { key: string; owner: string; raw: string | null }>()
+
 /** Read errors are explicit states. No read performs a migration, repair or write. */
 export function readDeckCache(storage: Pick<Storage, 'getItem'>, key: string, owner: string): DeckCacheSnapshot {
   let raw: string | null = null
-  try { raw = storage.getItem(key); return parse(raw, owner) }
+  try {
+    raw = storage.getItem(key)
+    const snapshot = parse(raw, owner)
+    verifiedReads.set(snapshot, { key, owner, raw })
+    return snapshot
+  }
   catch (error) {
     return { status: 'unavailable', raw, owner, decks: null,
       error: error instanceof DeckCacheStorageError ? error
@@ -113,12 +122,23 @@ export function commitDeckCache(storage: Pick<Storage, 'getItem' | 'setItem'>, k
   previous: ReadableDeckCache, decks: Record<string, SavedL12Deck>, generation: string,
   aliases: DeckSelectionAliases = previous.aliases, guard: () => void = () => {}) : ReadableDeckCache {
   guard()
-  const current = requireDeckCache(readDeckCache(storage, key, previous.owner))
-  if (current.raw !== previous.raw) fail('牌库缓存已由其他操作更新，未覆盖当前内容；本地编辑已保留，可继续编辑后提交', 'conflict')
-  const restored = checkedDecks(decks)
+  const proof = verifiedReads.get(previous)
+  let currentRaw: string | null
+  if (proof && proof.key === key && proof.owner === previous.owner && proof.raw === previous.raw) {
+    try { currentRaw = storage.getItem(key) }
+    catch { fail('牌库缓存无法读取；原数据已保留') }
+    // Keep damaged or foreign data distinct from a valid newer revision.
+    if (currentRaw !== proof.raw) requireDeckCache(readDeckCache({ getItem: () => currentRaw }, key, previous.owner))
+  } else {
+    currentRaw = requireDeckCache(readDeckCache(storage, key, previous.owner)).raw
+  }
+  if (currentRaw !== previous.raw) fail('牌库缓存已由其他操作更新，未覆盖当前内容；本地编辑已保留，可继续编辑后提交', 'conflict')
+  // The final parse below already decodes every entry and verifies all
+  // fields against the input. Avoid a second encode/decode before that.
+  if (!object(decks)) fail('牌库缓存列表格式损坏；原数据已保留')
   const plan = checkedAliases(aliases)
   const body: CacheBody = { format: 'l12-deck-cache', schema: 1, owner: previous.owner, generation,
-    entries: Object.fromEntries(Object.entries(restored).map(([name, deck]) => [name, encodeDeckCache(deck)])), aliases: plan,
+    entries: Object.fromEntries(Object.entries(decks).map(([name, deck]) => [name, encodeDeckCache(deck)])), aliases: plan,
     ...(owns(previous, 'legacyRaw') ? { legacyRaw: previous.legacyRaw } : {}) }
   const raw = JSON.stringify({ ...body, checksum: checksum(body) })
   const result = parse(raw, previous.owner)
