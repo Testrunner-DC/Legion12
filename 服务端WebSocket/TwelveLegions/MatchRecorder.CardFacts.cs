@@ -277,7 +277,7 @@ public sealed partial class MatchRecorder
         {
             if (!journalV2) throw new InvalidOperationException("无活动终局需要可恢复的v2日志");
             checkpointStateJson = engine.SerializeFullState();
-            preparedCheckpoint = await PrepareCheckpointAsync(checkpointStateJson);
+            preparedCheckpoint = await PrepareCheckpointAsync(checkpointStateJson, engine);
             maintenanceCancellation.ThrowIfCancellationRequested();
             StorageFailureInjector?.Invoke("before-inactivity-write-admission");
         }
@@ -305,7 +305,7 @@ public sealed partial class MatchRecorder
             var started = L12PerformanceMetrics.Start();
             checkpointStateJson = engine.SerializeFullState();
             L12PerformanceMetrics.Duration("persistence.checkpoint-serialize", started);
-            preparedCheckpoint = await PrepareCheckpointAsync(checkpointStateJson);
+            preparedCheckpoint = await PrepareCheckpointAsync(checkpointStateJson, engine);
             StorageFailureInjector?.Invoke("after-foreground-checkpoint-preparation");
         }
         // This room owns the engine until commit. Capture only the value fields used by

@@ -571,9 +571,13 @@ public sealed class LatencyAndPersistenceRegressionTests
         var checkpoint = Assert.IsType<L12PersistedCheckpoint>(
             await recorder.LoadLatestCheckpointAsync(matchId));
         Assert.Equal(32, checkpoint.Sequence);
+        Assert.NotNull(checkpoint.Report);
+        Assert.DoesNotContain("ReportRounds", checkpoint.StateJson);
         var restored = L12GameEngine.RestoreCheckpoint(Catalog, checkpoint.StateJson,
             checkpoint.RandomState, checkpoint.CardFactSignalSequence,
             checkpoint.AutoPassEmptyResponses, checkpoint.ConcealHiddenResponseAvailability);
+        restored.RestoreReport(checkpoint.Report);
+        Assert.NotNull(restored.State.ReportRounds);
         Assert.Equal(checkpoint.StateHash, restored.ComputeStateHash());
         var tail = restored.HandleGm(new L12GmCommand("setLife", 0, Value: 11));
         Assert.True(tail.Accepted);

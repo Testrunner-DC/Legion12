@@ -122,6 +122,13 @@ if(params.has('combat-stage')){
  ]
 }
 if(params.has('game-over')){
+ l12State.game.battleDurationSeconds=661
+ l12State.game.battleReport=Array.from({length:l12State.game.round},(_,i)=>({
+   round:i+1,sides:l12State.game.players.map((player,index)=>({
+     masterDamage:index?0:1,legionDamage:index?3000:4000,played:1,
+     hp:i+1===l12State.game.round?player.master.hp:player.master.maxHp,legions:2
+   }))
+ }))
  l12State.game.phase='GameOver';l12State.game.winner=params.get('game-over')==='loss'?1:0
  l12State.game.winnerReason='达成胜利条件。结果将保留在此处，点击返回后才离开本局。双方都离开后关闭房间，最长保留30分钟。服务器保留对局状态。'
  l12State.rankedSettlement={matchId:l12State.game.matchId,accountId:'fixture-account',faction:'太阳城',won:true,placement:false,placementPlayed:5,placementRequired:5,before:1680,after:1718,delta:38,tierBefore:'辉曜 III',tierAfter:'辉曜 II',components:[{kind:'result',label:'胜负结果',value:24},{kind:'initiative',label:'先后手修正',value:6},{kind:'opponent',label:'对方强度',value:8}],settledAt:new Date().toISOString(),rewardStatus:'applied'}

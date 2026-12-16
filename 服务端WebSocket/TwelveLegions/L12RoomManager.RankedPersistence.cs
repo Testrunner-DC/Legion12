@@ -359,6 +359,7 @@ public sealed partial class L12RoomManager
                 _utcNow, source.Decks.Select((deck, index) => _platform?.ResolveOwnedAlternateArtUrls(
                     source.AccountIds[index], deck.AlternateArtSelections, deck.AlternateArtCopies)
                     ?? new Dictionary<string, string>()).ToArray());
+            engine.RestoreReport(checkpoint.Report);
             if (engine.State.Revision != checkpoint.Revision
                 || !string.Equals(engine.ComputeStateHash(), checkpoint.StateHash,
                     StringComparison.Ordinal))

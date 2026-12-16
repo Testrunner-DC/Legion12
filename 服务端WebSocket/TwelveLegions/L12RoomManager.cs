@@ -107,6 +107,8 @@ public sealed partial class L12RoomManager
         public bool CompletionRecorded { get; set; }
         public bool DrawGovernanceFinalized { get; set; }
         public DateTimeOffset? SettlementStartedAt { get; set; }
+        public DateTimeOffset? BoardOpenedAt { get; set; }
+        public int? BattleDurationSeconds { get; set; }
         public bool[] SettlementLeft { get; } = [false, false];
         public bool[] ResponsePreferenceSyncPending { get; } = [false, false];
         public long RankedCheckpointGeneration { get; set; }
@@ -2756,6 +2758,11 @@ public sealed partial class L12RoomManager
         var replaceable = !forceCritical && state.Phase != L12Phase.GameOver;
         // The room gate protects this broadcast. Bind display names once for this revision.
         var projectionGame = ProjectionGame(room);
+        // Keep elapsed wall time out of the deterministic kernel and freeze it for repeated deliveries.
+        if (state.Phase != L12Phase.GameOver)
+            room.BoardOpenedAt ??= state.Revision > 0 && room.RankedClock is not null ? room.StartedAt : _utcNow();
+        else if (room.BoardOpenedAt is { } opened)
+            room.BattleDurationSeconds ??= Math.Max(0, (int)((room.SettlementStartedAt ?? _utcNow()) - opened).TotalSeconds);
         var messages = room.Sessions.Select(id =>
         {
             var viewer = _sessions[id];
@@ -2765,6 +2772,8 @@ public sealed partial class L12RoomManager
             var projectionStart = Stopwatch.GetTimestamp();
             var snapshot = L12KernelProjection.ForPlayer(projectionGame, viewer.PlayerIndex!.Value,
                 revealAllForGm: reveal);
+            if (snapshot.BattleReport is not null)
+                snapshot = snapshot with { BattleDurationSeconds = room.BattleDurationSeconds };
             L12ExperienceMetrics.Elapsed(mode, ExperienceStage.Player, projectionStart);
             var matchGovernance = MatchGovernanceForClient(room, viewer, platformView);
             var immediateInteraction = SnapshotRequiresCriticalDelivery(snapshot)

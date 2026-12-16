@@ -59,6 +59,7 @@ public sealed partial class L12RoomManager
                         original.CardFactSignalSequence, original.AutoPassEmptyResponses,
                         original.ConcealHiddenResponseAvailability, _utcNow,
                         ResolveAlternateArtUrls(room.Sessions.Select(id => _sessions[id])));
+                    candidate.RestoreReport(original.EncodeReport());
                     var originalHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
                         System.Text.Encoding.UTF8.GetBytes(state))).ToLowerInvariant();
                     if (!string.Equals(candidate.ComputeStateHash(), originalHash, StringComparison.Ordinal))

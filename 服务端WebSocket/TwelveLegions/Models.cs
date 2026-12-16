@@ -1031,6 +1031,9 @@ public sealed record L12ActionEvent(
 
 public sealed class L12GameState
 {
+    // Display-only history. Never serialize in state hashes, analytics or live snapshots.
+    internal List<L12ReportRound>? ReportRounds { get; set; }
+
     /// <summary>0 表示历史全事件哈希；2 表示有界表现窗口 + 独立完整事件日志。</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int StateFormatVersion { get; init; }
@@ -1175,6 +1178,10 @@ public sealed record L12GameSnapshot(
     // Public rule projection only; not a field of the authoritative game state.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int[]? LegionPlacementRows { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public L12ReportRound[]? BattleReport { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? BattleDurationSeconds { get; init; }
 }
 
 public sealed record L12Command(

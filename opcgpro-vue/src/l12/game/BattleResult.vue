@@ -1,0 +1,148 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import CardImage from '../CardImage.vue'
+import { audioPreferences, l12AnimationDuration } from '../audioPreferences'
+import { deploymentPath } from '../deploymentBase'
+import type { GameState } from '../types'
+
+const props = defineProps<{ game: GameState; title: string; reason: string; mode: string }>()
+const mine = computed(() => props.game.players[props.game.you])
+const rival = computed(() => props.game.players[1 - props.game.you])
+const rounds = computed(() => props.game.battleReport ?? [])
+const isDraw = computed(() => props.game.winner == null)
+const cue = computed(() => isDraw.value ? '' : props.game.winner === props.game.you ? 'VICTORY' : 'DEFEAT')
+const duration = computed(() => {
+  const seconds = props.game.battleDurationSeconds
+  if (seconds == null) return null
+  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
+})
+const view = ref<'total' | 'hp' | 'review'>('total')
+const selected = ref(Math.max(0, rounds.value.length - 1))
+const row = computed(() => rounds.value[selected.value])
+const sides = computed(() => [props.game.you, 1 - props.game.you])
+const keys = ['masterDamage','legionDamage','played'] as const
+const labels = ['对主宰伤害','对军团伤害','出牌数']
+const comparisons = computed(() => keys.map((key, index) => {
+  const values = sides.value.map(player => view.value === 'review'
+    ? row.value.sides[player][key]
+    : rounds.value.reduce((sum, round) => sum + round.sides[player][key], 0))
+  const greatest = Math.max(1, ...values)
+  return { label: labels[index], values, widths: values.map(value => value / greatest * 100 + '%') }
+}))
+const hp = computed(() => rounds.value.map(round => round.sides.map(side => side.hp)))
+const points = computed(() => {
+  const peak = hp.value.reduce((max, pair) => Math.max(max, ...pair), 1)
+  return sides.value.map(side => hp.value.map((pair, index) =>
+    [index * 500 / Math.max(1, rounds.value.length - 1), 100 - pair[side] / peak * 100]))
+})
+const format = (value: number) => value.toLocaleString('zh-CN')
+const card = ref<HTMLElement>()
+const cursor = ref<HTMLInputElement>()
+function changeView(next: typeof view.value) {
+  view.value = next
+  if (next === 'review') nextTick(() => cursor.value?.focus())
+}
+function pickRound(event: MouseEvent) {
+  const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  const fraction = document.documentElement.dataset.l12Rotated === 'true'
+    ? (event.clientY - bounds.top) / bounds.height : (event.clientX - bounds.left) / bounds.width
+  selected.value = Math.round(Math.min(1, Math.max(0, fraction)) * (rounds.value.length - 1))
+}
+const step = (offset: number) => { selected.value = Math.max(0, Math.min(rounds.value.length - 1, selected.value + offset)) }
+let flight: Animation | undefined
+const stop = () => { flight?.cancel(); flight = undefined }
+onMounted(() => {
+  const host = card.value
+  const durationMs = l12AnimationDuration(790)
+  const source = document.querySelector<HTMLElement>(`.mini-master[data-card-instance-id="master-${props.game.you}"] .master-art`)
+  if (!host || !durationMs || !source || !source.getClientRects().length) return
+  const origin = source.getBoundingClientRect(), target = host.getBoundingClientRect()
+  if (!target.width || !origin.width || !origin.height) return
+  const rotated = document.documentElement.dataset.l12Rotated === 'true'
+  const dx = origin.left + origin.width / 2 - target.left - target.width / 2
+  const dy = origin.top + origin.height / 2 - target.top - target.height / 2
+  const x = rotated ? dy : dx, y = rotated ? -dx : dy
+  const scale = Math.min(origin.width / target.width, origin.height / target.height)
+  const pose = (a: number, b: number, size: number, tilt: number) =>
+    `translate3d(${a}px,${b}px,0) scale(${size}) rotate(${tilt}deg)`
+  flight = host.animate([
+    { transform: pose(x,y,scale,0) },
+    { offset:.25, transform: pose(x*.88,y*.68,Math.max(scale,.36),-4) },
+    { offset:.78, transform: pose(x*.035,y*-.08,1.015,2) },
+    { transform:'none' }
+  ], { duration:durationMs, easing:'cubic-bezier(.26,.08,.18,1)' })
+  window.addEventListener('resize', stop)
+})
+watch(() => audioPreferences.animation, stop)
+onBeforeUnmount(() => { window.removeEventListener('resize', stop); stop() })
+</script>
+
+<template>
+  <section class="battle-report" :data-motion="audioPreferences.animation">
+    <div ref="card" class="report-flight" aria-hidden="true">
+      <div class="report-float">
+        <CardImage class="report-card" :card-id="mine.master.masterId" :legacy-url="mine.master.masterImageUrl"
+          :alt="mine.master.masterName" intent="detail" eager />
+      </div>
+    </div>
+    <div class="report-copy">
+      <header><img :src="deploymentPath('/brand/l12-wordmark-white.png')" alt="十二军团" />
+        {{ mode }} <span v-if="game.firstPlayer === 0 || game.firstPlayer === 1">·　我方{{ game.firstPlayer === game.you ? '先手' : '后手' }}</span>
+      </header>
+      <div class="report-head">
+        <h1 :class="{ long: title.length > 2 }">{{ title }}</h1>
+        <div><b v-if="cue">{{ cue }}</b><strong tabindex="0">{{ reason }}</strong></div>
+      </div>
+      <dl class="report-metrics">
+        <div><dt>对局回合</dt><dd>{{ game.round }}</dd></div>
+        <div v-if="duration"><dt>对局时长</dt><dd>{{ duration }}</dd></div>
+        <div v-else><dt>剩余手牌</dt><dd>{{ mine.handCount ?? mine.hand?.length ?? '—' }} / {{ rival.handCount ?? '—' }}</dd></div>
+        <div><dt>终局血量</dt><dd><span class="own">{{ mine.master.hp }}</span> / <span class="opp">{{ rival.master.hp }}</span></dd></div>
+      </dl>
+      <section v-if="row" class="report-content">
+        <div class="report-key">
+          <nav aria-label="战报视图">
+            <button type="button" :aria-pressed="view==='total'" @click="changeView('total')">数据对比</button>
+            <button type="button" :aria-pressed="view==='hp'" @click="changeView('hp')">血量走势</button>
+          </nav>
+          <span class="own" :title="mine.master.masterName">{{ mine.master.masterName }}（我）</span>
+          <span class="opp" :title="rival.master.masterName">{{ rival.master.masterName }}</span>
+        </div>
+        <div v-if="view!=='hp'" class="report-bars">
+          <div v-for="metric in comparisons" :key="metric.label">
+            <b class="own">{{ format(metric.values[0]) }}</b><i class="own"><em :style="{ width:metric.widths[0] }" /></i>
+            <span>{{ metric.label }}</span>
+            <i class="opp"><em :style="{ width:metric.widths[1] }" /></i><b class="opp">{{ format(metric.values[1]) }}</b>
+          </div>
+        </div>
+        <div v-else class="report-graph">
+          <svg viewBox="0 0 500 100" preserveAspectRatio="none" aria-label="双方主宰血量走势">
+            <path d="M0 0H500M0 50H500M0 100H500" stroke="#64858f" stroke-dasharray="2 5" vector-effect="non-scaling-stroke" />
+            <path :d="'M'+points[0][selected][0]+' 0v100'" stroke="var(--result-color)" vector-effect="non-scaling-stroke"/>
+            <path v-for="(line,i) in points" :key="'point'+i" :class="i?'opp':'own'"
+              :d="'M'+line[selected].join(' ')+'h.01'" stroke="currentColor" stroke-linecap="round" stroke-width="7" vector-effect="non-scaling-stroke" />
+            <polyline v-for="(line,i) in points" :key="i" :points="line.join(' ')" fill="none" stroke="currentColor"
+              :class="i?'opp':'own'" :stroke-dasharray="i?'5 3':undefined" stroke-width="2" vector-effect="non-scaling-stroke" />
+          </svg>
+          <button type="button" aria-label="在曲线上选取回合" @click="pickRound" />
+        </div>
+        <div v-if="view!=='total'" class="report-round" :class="{ reviewing: view==='review' }">
+          <button type="button" aria-label="上一回合" :disabled="!selected" @click="step(-1)">‹</button>
+          <strong>第 {{ row.round }} 回合</strong>
+          <input v-if="rounds.length > 1" ref="cursor" v-model.number="selected" aria-label="复盘回合" type="range" min="0" :max="rounds.length-1" :aria-valuetext="'第 '+row.round+' 回合'" />
+          <span v-for="(side,i) in sides" :key="side" :class="i?'opp':'own'">{{ row.sides[side].hp }} 血<span v-if="view==='review'"> · {{ row.sides[side].legions }} 军团</span></span>
+          <button type="button" aria-label="下一回合" :disabled="selected===rounds.length-1" @click="step(1)">›</button>
+        </div>
+      </section>
+      <div v-else class="report-missing">本局未记录逐回合数据</div>
+      <footer>
+        <slot name="rank" />
+        <div class="report-actions">
+          <button v-if="row" type="button" class="review" @click="changeView(view==='review'?'total':'review')">{{ view==='review'?'返回总览':'回合复盘' }}</button>
+          <slot />
+        </div>
+      </footer>
+    </div>
+  </section>
+</template>
+<style scoped src="./battleResult.css"></style>

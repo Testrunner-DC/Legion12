@@ -1,5 +1,9 @@
 # 十二军团简短交接
 
+## 2026-12-16 UI-SETTLEMENT-1216　终局双边战报
+
+见 CLIENT-20261216-UI-SETTLEMENT，基线 3e71858d0。战报仅在终局面向玩家投影，主宰卡轻透视漂浮，移除法阵。已有检查点增加可空 battle_report 列，不改变权威状态及哈希。验证在 D:/GPT/Legion12/artifacts/ui-settlement-1216。主线接入时协调 MatchRecorder.Journal.cs、MatchRecorder.CardFacts.cs 和三份共享文档，使用统一部署流程。未推送或操作正式库。
+
 ## 2026-12-16 UI-FINISH-1216　牌库、教学、战斗与视觉复核
 
 见 CLIENT-20261216-UI-FINISH。基线 63fd1d2d6，前后对照与验收在 D:/GPT/Legion12/artifacts/ui-finish-1216。共享检出中 LAB 起手页文案与 check-deck-editor-reference-flow 的原句约束有差异，本批独立核对基线加视觉改动，保留协作者内容。主线统一合并推送，未部署。

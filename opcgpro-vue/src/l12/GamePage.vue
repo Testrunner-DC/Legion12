@@ -6,6 +6,7 @@ const mobileBattleDock = provideMobileBattleDock()
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import GameBoard from './game/GameBoard.vue'
+import BattleResult from './game/BattleResult.vue'
 import { battlePlayerConnection } from './game/battlePlayerConnection'
 import { gameOverTitle } from './game/logViewModel'
 import TutorialTrial from './tutorial/TutorialTrial.vue'
@@ -280,6 +281,7 @@ watch(() => [l12State.gmEnabled, l12State.refereeControlsEnabled, l12State.room?
   gmPanelInitiallyOpen.value = (enabled || sandbox) && !isMobileViewportExperience()
   gmPanelOpen.value = gmPanelInitiallyOpen.value
 }, { immediate: true, flush: 'sync' })
+const reportEnabled = computed(() => !tutorial.value && !l12State.spectating)
 const gameOverMinimized = ref(false)
 const opponentConnected = computed(() => game.value ? battlePlayerConnection(l12State, 1 - game.value.you) : null)
 function openBattleSettings(event?: Event) {
@@ -463,35 +465,46 @@ async function retryGameLoad() {
     </Transition>
     <Transition name="fade">
       <div v-if="game.phase === 'GameOver' && gameOverPresentationReady && !osirisSequencePlaying && !gameOverMinimized" class="game-over"
-        :class="{ neutral: game.winner == null || l12State.spectating, loss: !l12State.spectating && game.winner != null && game.winner !== game.you }"
+        :class="{ 'with-report': reportEnabled, neutral: game.winner == null || l12State.spectating, loss: !l12State.spectating && game.winner != null && game.winner !== game.you }"
         data-ui-contract="manual-game-over-exit" role="dialog" aria-modal="true" aria-label="对局结果">
         <button class="game-over-minimize" type="button" aria-label="最小化对局结果" @click="gameOverMinimized = true">—</button>
-        <p>{{ gameOverTitle(game, l12State.spectating, Boolean(agreedDraw)) }}</p>
-        <strong v-if="tutorial?.lessonId === 'breach' && game.winner === game.you">两张食铁兽各进攻了一次。迦具土的血量归零了。</strong>
-        <strong v-else-if="tutorial?.lessonId === 'last-stand' && game.players[game.you]?.master.hp === 0">最后 1 点血耗尽了。反击要等到进攻后，救不了这一击。</strong>
-        <strong v-else>{{ playerFacingWinnerReason }}</strong>
-        <section v-if="settlement" class="ranked-result">
-          <b v-if="inPlacement">{{ settlement.faction }}</b>
-          <b v-else>{{ settlement.faction }} · {{ rewardWithheld ? settlement.tierBefore : settlement.tierAfter }}</b>
-          <strong v-if="settlement.rewardStatus === 'held'">本局排位收益待审核，尚未计入七曜值与战绩。请查看处置通知，可提交申诉。</strong>
-          <strong v-else-if="settlement.rewardStatus === 'voided'">本局排位收益已作废，请查看处置通知及判罚历史。</strong>
-          <strong v-else-if="inPlacement">定级 {{ settlement.placementPlayed }}/{{ settlement.placementRequired }}</strong>
-          <strong v-else class="result-score">
-            <span class="previous">七曜值 {{ settlement.before.toLocaleString() }} →</span>
-            {{ settlement.after.toLocaleString() }}
-            <i :class="{ positive: settlement.delta > 0, negative: settlement.delta < 0 }">{{ settlement.delta > 0 ? '+' : '' }}{{ settlement.delta.toLocaleString() }}</i>
-          </strong>
-          <details v-if="settlement.components.length && !inPlacement && !rewardWithheld">
-            <summary>查看结算明细</summary>
-            <span v-for="item in settlement.components" :key="item.kind">{{ item.label }} <i :class="{ positive: item.value > 0, negative: item.value < 0 }">{{ item.value > 0 ? '+' : '' }}{{ item.value.toLocaleString() }}</i></span>
-          </details>
-        </section>
-        <button v-if="tutorial?.lessonId === 'breach' && game.winner === game.you"
-          :disabled="Boolean(!receiptReady || tutorialTransition || l12State.pendingAction)" @click="beginTutorialHandoff('deploy')">第二幕 · 赶到前排</button>
-        <button v-if="campaignResult && (tutorialProgressUnsaved || tutorialProgressRetryRequired)" @click="retryTutorialProgressSave">进度未保存 · 重试</button>
-        <button v-if="campaign" :disabled="Boolean(tutorialTransition || l12State.pendingAction)"
-          @click="restartTutorialScene">重试这一幕</button>
-        <button class="result-return" :disabled="tutorialFinaleExitBlocked" @click="returnToLobby">{{ tutorial?.lessonId === 'finale' && tutorial.status === 'completed' ? '完成教学' : tutorial ? '返回教学' : l12State.room?.sandbox ? '返回测试沙盒' : '返回大厅' }}</button>
+        <BattleResult v-if="reportEnabled" :key="game.matchId" :game="game" :reason="playerFacingWinnerReason"
+          :title="gameOverTitle(game, false, Boolean(agreedDraw))"
+          :mode="settlement || l12State.room?.options?.matchModeId === 'ranked' ? '排位匹配' : game.tournamentId ? '赛事对局' : l12State.room?.sandbox ? '测试沙盒' : '对局结算'">
+          <template #rank>
+            <section v-if="settlement" class="ranked-result" :class="{ withheld: rewardWithheld }">
+              <b>{{ settlement.faction }}{{ inPlacement ? '' : ' · ' + (rewardWithheld ? settlement.tierBefore : settlement.tierAfter) }}</b>
+              <strong v-if="settlement.rewardStatus === 'held'">排位收益待审核，暂未计分或计入战绩。可在处置通知中申诉。</strong>
+              <strong v-else-if="settlement.rewardStatus === 'voided'">本局排位收益已作废，请查看处置通知及判罚历史。</strong>
+              <strong v-else-if="inPlacement">定级 {{ settlement.placementPlayed }}/{{ settlement.placementRequired }}</strong>
+              <template v-else>
+                <strong class="result-score">七曜值<i :class="{ positive: settlement.delta > 0, negative: settlement.delta < 0 }">{{ settlement.delta > 0 ? '+' : '' }}{{ settlement.delta.toLocaleString() }}</i></strong>
+                <details v-if="settlement.components.length && !inPlacement && !rewardWithheld" @keydown.esc="($event.currentTarget as HTMLDetailsElement).open = false">
+                  <summary>结算明细</summary>
+                  <div tabindex="0">
+                    <span>{{ settlement.before.toLocaleString() }} → {{ settlement.after.toLocaleString() }}</span>
+                    <span v-for="item in settlement.components" :key="item.kind">{{ item.label }} <i :class="{ positive: item.value > 0, negative: item.value < 0 }">{{ item.value > 0 ? '+' : '' }}{{ item.value.toLocaleString() }}</i></span>
+                  </div>
+                </details>
+                <span v-else>{{ settlement.after.toLocaleString() }}</span>
+              </template>
+            </section>
+          </template>
+          <button class="result-return" type="button" @click="returnToLobby">{{ l12State.room?.sandbox ? '返回测试沙盒' : game.tournamentCode ? '返回赛事' : '返回大厅' }}</button>
+        </BattleResult>
+        <template v-else>
+          <p>{{ gameOverTitle(game, l12State.spectating, Boolean(agreedDraw)) }}</p>
+          <strong v-if="tutorial?.lessonId === 'breach' && game.winner === game.you">两张食铁兽各进攻了一次。迦具土的血量归零了。</strong>
+          <strong v-else-if="tutorial?.lessonId === 'last-stand' && game.players[game.you]?.master.hp === 0">最后 1 点血耗尽了。反击要等到进攻后，救不了这一击。</strong>
+          <strong v-else>{{ playerFacingWinnerReason }}</strong>
+
+          <button v-if="tutorial?.lessonId === 'breach' && game.winner === game.you"
+            :disabled="Boolean(!receiptReady || tutorialTransition || l12State.pendingAction)" @click="beginTutorialHandoff('deploy')">第二幕 · 赶到前排</button>
+          <button v-if="campaignResult && (tutorialProgressUnsaved || tutorialProgressRetryRequired)" @click="retryTutorialProgressSave">进度未保存 · 重试</button>
+          <button v-if="campaign" :disabled="Boolean(tutorialTransition || l12State.pendingAction)"
+            @click="restartTutorialScene">重试这一幕</button>
+          <button class="result-return" :disabled="tutorialFinaleExitBlocked" @click="returnToLobby">{{ tutorial?.lessonId === 'finale' && tutorial.status === 'completed' ? '完成教学' : tutorial ? '返回教学' : l12State.room?.sandbox ? '返回测试沙盒' : '返回大厅' }}</button>
+        </template>
       </div>
     </Transition>
 </BattleOverlayPortal>
@@ -575,26 +588,40 @@ async function retryGameLoad() {
 .game-over :is(button,summary):focus-visible { outline:2px solid #86e1dc;outline-offset:2px }
 .game-over button:enabled:hover { filter:brightness(1.09) }
 .game-over button:disabled { opacity:.55 }
-.ranked-result {
-  display:flex;box-sizing:border-box;align-items:center;flex-direction:column;gap:8px;
-  width:min(480px,100%);margin:6px 0;padding:15px 12px 10px;
-  border-block:1px solid #aec9d02e;
-  background:linear-gradient(90deg,transparent,#16323c80 28% 72%,transparent);
-  text-align:center;overflow-wrap:anywhere;
+
+.game-over.with-report {
+  display:block; container-type:size; padding:0!important; background:#09171e;
+  overflow:auto; backdrop-filter:none; animation:none;
 }
-.ranked-result > b { font-size:15px;color:#c5d6da }
-.ranked-result > strong { max-width:100%;font-size:16px;line-height:1.45 }
-.ranked-result .result-score { font-size:21px;word-spacing:3px }
-.result-score .previous { color:#b9cacc;font-weight:600 }
-.ranked-result i { color:#d5d9db;font-style:normal;white-space:nowrap }
+.game-over.with-report .result-return {
+  flex:0 1 40%; margin:0; min-height:clamp(42px,6.5cqh,72px); padding:0 .45em;
+  color:#d7e3e4; background:linear-gradient(#263c4699,#14293355); border:1px solid #728c8f90; font-size:1.05em;
+}
+@container (max-aspect-ratio:6/5) { .game-over.with-report .result-return { flex:1 } }
+@container (max-height:500px) and (orientation:landscape) { .game-over.with-report .result-return { min-height:34px; flex-basis:46% } }
+.game-over.with-report .game-over-minimize {
+  display:block; position:absolute; top:6px; right:8px; z-index:4; margin:0;
+  min-width:36px; min-height:32px; padding:0 6px; color:#d9e5e4; background:#142329aa;
+}
+.ranked-result {
+  display:flex; flex-wrap:wrap; align-items:center; gap:.3em 1em; text-align:left;
+  font-size:.91em; color:#b8cacc; overflow-wrap:anywhere;
+}
+.ranked-result.withheld{font-size:max(12px,.86em);line-height:1.32;max-height:14cqh;overflow:auto;gap:.15em .6em}
+@container (max-height:500px) and (orientation:landscape) {
+  .ranked-result.withheld b { display:none }
+}
 .ranked-result .result-score i { margin-left:6px }
+.ranked-result i { color:#d5d9db;font-style:normal;white-space:nowrap }
 .ranked-result i.positive { color:#7adaba }
 .ranked-result i.negative { color:#ffa899 }
-.ranked-result details { width:100%;text-align:center }
-.ranked-result details span{display:block;color:#bfced0;font-size:14px;text-align:center;line-height:1.55}
+.ranked-result details span{display:block;color:#bfced0;font-size:14px;text-align:center;line-height:1.6}
 .ranked-result details i { display:inline-block;min-width:4.5em;text-align:right;font-weight:700 }
-.ranked-result summary { padding:7px 0;cursor:pointer;color:#e1c285;font-size:14px;text-align:center }
-.ranked-result summary:hover { color:#ffedbf }
+.ranked-result summary { cursor:pointer;color:#e1c285; padding:3px 0 }
+.ranked-result details>div {
+  position:absolute; z-index:3; bottom:100%; left:0; width:100%; max-height:48cqh; overflow:auto;
+  padding:12px; border-top:1px solid #dac083; background:#10232c; box-shadow:0 -6px 18px #0005
+}
 @media(max-width:900px){.battle-ranked-ticker{top:52px;width:calc(100vw - 20px)}}
 .game-over-minimize{display:none}
 .game-over-restore{position:fixed;z-index:var(--l12-z-result,200001);right:20px;bottom:20px;min-height:40px;padding:6px 14px;background:#12242c;color:#f0d188;border:1px solid #ad915c}

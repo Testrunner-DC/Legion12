@@ -145,6 +145,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         State = new L12GameState
         {
             StateFormatVersion = stateFormatVersion,
+            ReportRounds = stateFormatVersion >= L12PersistenceContract.MinimumCheckpointRecoveryVersion ? [] : null,
             PresentationFactProtocolEnabled = stateFormatVersion >= L12PersistenceContract.MinimumCheckpointRecoveryVersion,
             MovementOriginProtocolEnabled = stateFormatVersion >= L12PersistenceContract.MinimumCheckpointRecoveryVersion,
             OwnerTurnEndModifierProtocolEnabled = stateFormatVersion >= L12PersistenceContract.MinimumCheckpointRecoveryVersion,
@@ -559,6 +560,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             waitingPrompt, prompts, stack, State.PendingDefense?.WithoutTroopsLedger(), State.Winner, State.WinnerReason, players, lastAction,
             recentEvents, spectator || !visibility.LegalActions ? [] : BuildLegalAttackTargets(visibility.DeckOrder ? State.ActivePlayer : viewer), ComputeStateHash())
         {
+            BattleReport = spectator ? null : FinalReport(),
             LegionPlacementRows = L12ActiveDisasterRules.ForbidsBackRowLegionPlacement(State.ActiveDisaster?.CardId)
                 ? [0] : [0, 1],
         };
@@ -1575,6 +1577,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             State.ExtraTurnsForPlayer = -1;
         else
             State.ActivePlayer = 1 - playerIndex;
+        CompleteReportRound();
         State.Round++;
         State.TurnSerial++;
         RecalculateContinuousTroops();
@@ -2759,6 +2762,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             declaredDisasterMasterDamageBonus: declaredDisasterBonus);
         var actual = Math.Min(Math.Max(0, amount), Math.Max(0, player.Hp));
         player.Hp = Math.Max(0, player.Hp - amount);
+        RecordMasterHit(playerIndex, ResolveDamageSourcePlayer(sourcePlayer, neutralSource), actual);
         player.MasterDamageTakenThisTurn += Math.Max(0, amount);
         // If no disaster bonus was declared, the complete resolved amount is
         // ordinary damage.  A replacement (for example Anderstorp changing
@@ -2821,6 +2825,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         var actual = amount < player.Hp ? amount : 0;
         if (actual == 0) return;
         player.Hp -= actual;
+        RecordMasterHit(playerIndex, ResolveDamageSourcePlayer(sourcePlayer, neutralSource), actual);
         player.MasterDamageTakenThisTurn += actual;
         if (!fromDisaster)
             player.MasterDamageTakenOutsideDisasterThisTurn += actual;
@@ -3175,6 +3180,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             PlayerSelectedTargets = playerSelectedTargets,
         };
         State.Events.Add(State.LastAction);
+        if (type == "play" && playerIndex is int controller) RecordReportValue(controller, played: 1);
         if (State.StateFormatVersion >= L12PersistenceContract.MinimumCheckpointRecoveryVersion)
         {
             _unpersistedEvents.Add(State.LastAction);
