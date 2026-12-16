@@ -7,7 +7,7 @@ import type { ActionEvent, Card, PlayerView, Prompt } from '../types'
 import { acquireAuthoritativeCardVisibility, resolveAuthoritativeCardVisibilitySurface } from './authoritativeCardVisibility'
 import { snapshotDecodedAuthoritativeCardVisual } from './authoritativeCardVisualSnapshot'
 import { battlefieldImpactStrengthFromTroops, startBattlefieldImpact, type BattlefieldImpactRun } from './battlefieldImpactPresentation'
-import { beginMovementTransactionBatch, claimFreshMovementEvents, claimMovementTransaction, collectKnownCardZones, collectPromptSourceZoneHints, createMovementClaimState, entryMovementTransactionKey, finalizeMovementTransactionBatch, isAuthoritativePublicFaceMovement, isCombatDefeatLeaveEvent, isMovementCardConcealed, isSupersededLeaveEvent, leaveMovementDestination, movementCardsForEvent, movementFactKey, movementTerminalTapped, persistentMasterMovementAnchorId, resetMovementClaimState, resolveMovementSourceZone, type MovementSourceEvidence, type VisualZone } from './visualTransitionProjection'
+import { beginMovementTransactionBatch, claimFreshMovementEvents, claimMovementTransaction, collectKnownCardZones, collectPromptSourceZoneHints, createMovementClaimState, entryMovementTransactionKey, finalizeMovementTransactionBatch, isAuthoritativePublicFaceMovement, isCombatDefeatLeaveEvent, isMovementCardConcealed, createLeaveMatcher, leaveMovementDestination, movementCardsForEvent, movementFactKey, movementTerminalTapped, persistentMasterMovementAnchorId, resetMovementClaimState, resolveMovementSourceZone, type MovementSourceEvidence, type VisualZone } from './visualTransitionProjection'
 import type { PreparedVisualOwner, PresentationReservation, PresentationSequenceCoordinator } from './presentationSequenceCoordinator'
 
 type Zone = VisualZone
@@ -1448,8 +1448,9 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
   const debugMovement = movementConsoleEnabled()
   if (debugMovement)
     console.debug('[l12-move] batch', { hasBatch: Boolean(transactionBatch), fresh: fresh.length })
+  const isSupersededLeaveEvent = createLeaveMatcher(fresh)
   if (transactionBatch) for (const event of fresh) {
-    if (isSupersededLeaveEvent(event, fresh) || isCombatDefeatLeaveEvent(event)) continue
+    if (isSupersededLeaveEvent(event) || isCombatDefeatLeaveEvent(event)) continue
     const cards = movementCardsForEvent(event)
       .filter(card => event.type !== 'reveal' || !isMovementCardConcealed(event, card))
     for (const [cardIndex, card] of cards.entries()) {

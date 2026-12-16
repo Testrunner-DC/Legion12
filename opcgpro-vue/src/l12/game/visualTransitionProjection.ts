@@ -206,15 +206,27 @@ export function resetMovementClaimState(state: MovementClaimState, baselineSeque
 const moveDebug = () => typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1'
 
 export function claimFreshMovementEvents(events: ActionEvent[], state: MovementClaimState) {
-  const highest = Math.max(0, ...events.map(event => event.sequence))
+  // Reconnect windows may be unordered. Collect bounds and new events in
+  // one pass, without spreading the whole history into function arguments.
+  let highest = 0
+  let oldestRetained = events.length ? Infinity : 0
+  let ordered = true
+  const fresh: ActionEvent[] = []
+  for (const event of events) {
+    const sequence = event.sequence
+    highest = Math.max(highest, sequence)
+    oldestRetained = Math.min(oldestRetained, sequence)
+    if (state.initialized && sequence > state.lastSequence) {
+      if (fresh.length && sequence < fresh[fresh.length - 1]!.sequence) ordered = false
+      fresh.push(event)
+    }
+  }
   if (!state.initialized) {
     state.initialized = true
     state.lastSequence = highest
     return []
   }
-  const fresh = events
-    .filter(event => event.sequence > state.lastSequence)
-    .sort((left, right) => left.sequence - right.sequence)
+  if (!ordered) fresh.sort((left, right) => left.sequence - right.sequence)
   if (moveDebug()) console.debug('[l12-move] claim', { cursor: state.lastSequence, highest, fresh: fresh.length,
     types: fresh.map(event => event.type).slice(0, 8) })
   // Commit the authoritative cursor before image decoding, nextTick, or the
@@ -222,7 +234,6 @@ export function claimFreshMovementEvents(events: ActionEvent[], state: MovementC
   // those asynchronous steps are pending; the same snapshot must not be
   // claimed a second time.
   state.lastSequence = Math.max(state.lastSequence, highest)
-  const oldestRetained = Math.min(highest, ...events.map(event => event.sequence))
   for (const key of state.claimedKeys) {
     const separator = key.indexOf(':')
     if (separator > 0 && Number(key.slice(0, separator)) < oldestRetained) state.claimedKeys.delete(key)
@@ -347,12 +358,24 @@ export function isCombatDefeatLeaveEvent(event: ActionEvent) {
   return event.type === 'leave' && event.playerDeparture?.code === 'defeat'
 }
 
-export function isSupersededLeaveEvent(event: ActionEvent, batchEvents: ActionEvent[]) {
-  if (event.type !== 'leave') return false
-  const instanceIds = new Set((event.cards ?? []).map(card => card.instanceId))
-  return batchEvents.some(candidate => candidate !== event
-    && ['grave', 'discard', 'return', 'move', 'derived-vanished'].includes(candidate.type)
-    && (candidate.cards ?? []).some(card => instanceIds.has(card.instanceId)))
+const destinationTypes = new Set(['grave', 'discard', 'return', 'move', 'derived-vanished'])
+
+// A dedicated destination wins even when it precedes the leave. Build the
+// lookup only for batches with a leave, never across revisions or seats.
+export function createLeaveMatcher(batchEvents: ActionEvent[]) {
+  let destinations: Set<string> | undefined
+  return (event: ActionEvent) => {
+    if (event.type !== 'leave' || !event.cards?.length) return false
+    if (!destinations) {
+      destinations = new Set<string>()
+      for (const candidate of batchEvents) {
+        if (!destinationTypes.has(candidate.type)) continue
+        for (const card of candidate.cards ?? []) destinations.add(card.instanceId)
+      }
+    }
+    for (const card of event.cards) if (destinations.has(card.instanceId)) return true
+    return false
+  }
 }
 
 export function leaveMovementDestination(event: ActionEvent): VisualZone {

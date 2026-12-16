@@ -145,6 +145,36 @@ assert.equal(model.isMovementCardConcealed({ ...event, type: 'put' }, sourceCard
 assert.equal(model.isAuthoritativePublicFaceMovement({ ...event, type: 'return' }, 'graveyard', 'library'), true, 'graveyard return owns a face-up authority fact until it reaches the library')
 assert.equal(model.isMovementCardConcealed({ ...event, type: 'return' }, sourceCard, 'graveyard', 'library'), false, 'public graveyard return keeps its known face during movement')
 assert.equal(model.isMovementCardConcealed({ ...event, type: 'return' }, { ...sourceCard, hidden: true, identityKnown: false }, 'graveyard'), true, 'genuinely unknown identity remains concealed')
+{
+  const cursor = model.createMovementClaimState()
+  const window = Array.from({length:1600}, (_, i) => ({sequence:i + 1}))
+  assert.deepEqual(model.claimFreshMovementEvents(window, cursor), [])
+  model.claimMovementFact(cursor, '1:expired')
+  model.claimMovementFact(cursor, '2:retained')
+  const a = {sequence:1602}, b = {sequence:1601}, tie = {sequence:1602}
+  const unordered = [a, ...window.slice(1), b, tie]
+  assert.deepEqual(model.claimFreshMovementEvents(unordered, cursor), [b,a,tie])
+  assert.equal(unordered[0],a)
+  assert.deepEqual([...cursor.claimedKeys], ['2:retained'])
+  assert.deepEqual(model.claimFreshMovementEvents([], cursor), [])
+  assert.deepEqual(model.claimFreshMovementEvents(window, cursor), [])
+  assert.equal(cursor.lastSequence,1602)
+}
+{
+  let reads = 0
+  const destinations = ['grave','discard','return','move','derived-vanished'].map((type,i) => ({
+    type, get cards() { reads++; return [card('instance-'+i)] },
+  }))
+  const leaves = Array.from({length:60}, (_,i) => ({type:'leave',cards:[card('instance-'+i)]}))
+  const paired = model.createLeaveMatcher([...leaves,...destinations])
+  assert.equal(paired(destinations[0]), false)
+  assert.equal(reads,0)
+  assert.deepEqual(leaves.filter(paired), leaves.slice(0,5))
+  assert.equal(reads,5)
+  assert.equal(paired({type:'leave',cards:[card('other'),card('instance-2')]}),true)
+  assert.equal(paired({type:'leave',cards:[]}),false)
+  assert.equal(model.createLeaveMatcher(leaves)(leaves[0]),false)
+}
 const costLeave = { ...event, type:'leave', text:'加拉哈德作为主动效果的费用被弃置', cards:[sourceCard] }
 assert.equal(model.isCombatDefeatLeaveEvent(costLeave), false, 'ordinary field costs must not be swallowed by combat defeat motion')
 assert.equal(model.leaveMovementDestination(costLeave), 'graveyard', 'ordinary field costs must animate toward graveyard')
@@ -154,10 +184,10 @@ assert.equal(model.leaveMovementDestination({ ...costLeave, cards:[{ ...sourceCa
 assert.equal(model.leaveMovementDestination({ ...costLeave, text:'被效果移出游戏' }), 'center', 'explicit removals must not falsely fly to the graveyard')
 assert.equal(model.isCombatDefeatLeaveEvent({ ...costLeave, playerDeparture:{ code:'defeat', zone:'graveyard', cause:'combat' } }), true, '权威离场事实为 defeat 时才算阵亡')
   assert.equal(model.isCombatDefeatLeaveEvent({ ...costLeave, text:'因兵力不高于0阵亡' }), false, '阵亡不得再由文本推断')
-assert.equal(model.isSupersededLeaveEvent(costLeave, [{ ...event, type:'return', sequence:11, cards:[sourceCard] }]), true, 'paired authoritative destination event must own the movement once')
-assert.equal(model.isSupersededLeaveEvent(costLeave, [{ ...event, type:'grave', sequence:9, cards:[sourceCard] }]), true, 'a dedicated destination event emitted before leave must still own the movement')
-assert.equal(model.isSupersededLeaveEvent(costLeave, [{ ...event, type:'derived-vanished', sequence:9, cards:[sourceCard] }]), true, 'derived cards vanish instead of flying to graveyard')
-assert.equal(model.isSupersededLeaveEvent(costLeave, [{ ...event, type:'return', sequence:11, cards:[targetCard] }]), false, 'different card movement must not suppress the leave visual')
+assert.equal(model.createLeaveMatcher([{ ...event, type:'return', sequence:11, cards:[sourceCard] }])(costLeave), true, 'paired authoritative destination event must own the movement once')
+assert.equal(model.createLeaveMatcher([{ ...event, type:'grave', sequence:9, cards:[sourceCard] }])(costLeave), true, 'a dedicated destination event emitted before leave must still own the movement')
+assert.equal(model.createLeaveMatcher([{ ...event, type:'derived-vanished', sequence:9, cards:[sourceCard] }])(costLeave), true, 'derived cards vanish instead of flying to graveyard')
+assert.equal(model.createLeaveMatcher([{ ...event, type:'return', sequence:11, cards:[targetCard] }])(costLeave), false, 'different card movement must not suppress the leave visual')
 
 const hints = model.collectPromptSourceZoneHints([{
   promptId: 'p1', playerIndex: 0, kind: 'optional-card', text: '', validChoices: [], minChoose: 1, maxChoose: 1,

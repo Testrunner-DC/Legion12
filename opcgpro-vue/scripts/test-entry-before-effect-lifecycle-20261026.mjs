@@ -207,7 +207,7 @@ function reserveEntryWithActualZoneWatcher({ coordinator, paused, effectEvent = 
       claimFreshMovementEvents: projection.claimFreshMovementEvents,
       collectKnownCardZones: projection.collectKnownCardZones,
       beginMovementTransactionBatch: projection.beginMovementTransactionBatch,
-      isSupersededLeaveEvent: projection.isSupersededLeaveEvent,
+      createLeaveMatcher: projection.createLeaveMatcher,
       isCombatDefeatLeaveEvent: projection.isCombatDefeatLeaveEvent,
       movementCardsForEvent: projection.movementCardsForEvent,
       isMovementCardConcealed: projection.isMovementCardConcealed,
