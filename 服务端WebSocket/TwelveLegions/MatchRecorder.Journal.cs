@@ -296,24 +296,26 @@ public sealed partial class MatchRecorder
         }
     }
 
-    private sealed record PreparedCheckpoint(byte[] Compressed, int RawBytes);
+    private sealed record PreparedCheckpoint(byte[] Compressed, int RawBytes, int JsonChars);
 
-    private static async Task<PreparedCheckpoint> PrepareCheckpointAsync(string stateJson)
+    private static Task<PreparedCheckpoint> PrepareCheckpointAsync(string stateJson) =>
+        CompressCheckpointAsync(Encoding.UTF8.GetBytes(stateJson), stateJson.Length);
+
+    private static async Task<PreparedCheckpoint> CompressCheckpointAsync(ReadOnlyMemory<byte> raw, int jsonChars)
     {
-        var raw = Encoding.UTF8.GetBytes(stateJson);
         using var output = new MemoryStream();
         using (var brotli = new BrotliStream(output, CompressionLevel.Fastest, leaveOpen: true))
             await brotli.WriteAsync(raw);
-        return new(output.ToArray(), raw.Length);
+        return new(output.ToArray(), raw.Length, jsonChars);
     }
 
     private static async Task PersistCheckpointAsync(SqliteConnection connection,
         SqliteTransaction transaction, L12GameEngine engine, long commandSequence,
-        string stateHash, string stateJson, string occurredUtc, PreparedCheckpoint? prepared = null)
+        string stateHash, string? stateJson, string occurredUtc, PreparedCheckpoint? prepared = null)
     {
         var randomState = engine.RandomState
             ?? throw new InvalidOperationException("v2 检查点缺少可持久化随机状态");
-        prepared ??= await PrepareCheckpointAsync(stateJson);
+        prepared ??= await PrepareCheckpointAsync(stateJson ?? throw new ArgumentNullException(nameof(stateJson)));
         var insert = connection.CreateCommand();
         insert.Transaction = transaction;
         insert.CommandText = """

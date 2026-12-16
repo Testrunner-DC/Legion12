@@ -88,6 +88,39 @@ public sealed class PartitionedSnapshotTests
     }
 
     [Fact]
+    public void MixedContentAndEffectHistoryPreservesCoreDigestAtLargeSaveBoundary()
+    {
+        using var f = new RankedIdentityFixture();
+        var user = Assert.IsType<L12AccountView>(f.CreateAccount("mixhist28"));
+        const int half = 2 * 1024 * 1024;
+        var content = Rows(f.Store, "ContentVersions");
+        var effects = Rows(f.Store, "EffectWorkbenchVersions");
+        var contentType = content.GetType().GetGenericArguments()[0];
+        var effectType = effects.GetType().GetGenericArguments()[0];
+        var value = contentType.GetProperty("Value")!;
+        var draft = effectType.GetProperty("DraftJson")!;
+        var article = Activator.CreateInstance(contentType, nonPublic: true)!;
+        var effect = Activator.CreateInstance(effectType, nonPublic: true)!;
+        var text = new string('x', half);
+        var json = JsonSerializer.Serialize(new string('d', half - 2));
+        value.SetValue(article, text);
+        draft.SetValue(effect, json);
+        content.Add(article);
+        effects.Add(effect);
+        typeof(L12PlatformStore).GetMethod("Save", Instance)!.Invoke(f.Store, [true]);
+        Assert.False(f.Store.LastSavePatchedCore);
+        VerifyCore(f.Path, Rows(f.Store, "AdminCommands").Count);
+        f.Store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.47));
+        Assert.True(f.Store.LastSavePatchedCore && f.Store.LastSaveReusedHistory);
+        VerifyCore(f.Path, Rows(f.Store, "AdminCommands").Count);
+        var fresh = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        Assert.Equal(f.Store.Version, fresh.Version);
+        Assert.Equal(text, value.GetValue(Rows(fresh, "ContentVersions")[content.Count - 1]));
+        Assert.Equal(json, draft.GetValue(Rows(fresh, "EffectWorkbenchVersions")[effects.Count - 1]));
+        Assert.Equal(0.47, fresh.Account(user.Id)!.AudioPreferences!.SfxVolume);
+    }
+
+    [Fact]
     public void ChangedHistoryOutsideCommandsCannotReuseEvenWithSameLengthOrWithoutLargeCommands()
     {
         using var f = new RankedIdentityFixture();

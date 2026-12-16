@@ -1855,6 +1855,25 @@ public sealed partial class L12PlatformStore
     private static CoreSnapshot PrepareCoreSnapshot(DataFile data, SqliteConnection connection,
         SqliteTransaction transaction) => MeasureCoreSnapshot(data, connection, transaction, reserveSuffix: false);
 
+    // In the full UTF-8 core each of these strings costs at least one byte
+    // per UTF-16 code unit. When their lower bound alone proves a large save,
+    // measure the final ordering once. The actual byte length still decides.
+    private static bool LargeVersionHistory(DataFile data)
+    {
+        long chars = 0;
+        foreach (var row in data.ContentVersions)
+        {
+            chars += row.Value?.Length ?? 0;
+            if (chars >= LargeCoreBytes) return true;
+        }
+        foreach (var row in data.EffectWorkbenchVersions)
+        {
+            chars += row.DraftJson?.Length ?? 0;
+            if (chars >= LargeCoreBytes) return true;
+        }
+        return false;
+    }
+
     private static CoreSnapshot MeasureCoreSnapshot(DataFile data, SqliteConnection connection,
         SqliteTransaction transaction, bool reserveSuffix)
     {
@@ -1867,6 +1886,9 @@ public sealed partial class L12PlatformStore
             using var metric = L12PlatformOperationMetrics.Measure(L12PlatformOperationPhase.SnapshotSerialize);
             using var measured = new CoreSnapshotHashStream();
             var options = CoreWriteOptions(data);
+            if (reserveSuffix && data.BusinessVersion.HasValue && !ReferenceEquals(options, TailOptions)
+                && LargeVersionHistory(data))
+                options = TailOptions;
             JsonSerializer.Serialize(measured, data, options);
             if (reserveSuffix && measured.Length >= LargeCoreBytes && data.BusinessVersion.HasValue)
             {

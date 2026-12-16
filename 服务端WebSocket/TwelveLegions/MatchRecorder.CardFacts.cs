@@ -235,6 +235,65 @@ public sealed partial class MatchRecorder
         };
     }
 
+    // Copy only the canonical bytes already flowing through the hash. Never
+    // queue for scratch space or retain partial JSON. At most 8 MiB in use
+    // across recorders, independent of the four preparation/commit slots.
+    internal sealed class CheckpointCapture : Stream
+    {
+        internal const int CapacityBytes = 256 * 1024;
+        private static readonly SemaphoreSlim Available = new(32, 32);
+        private byte[]? _buffer;
+        private int _length;
+
+        internal ReadOnlyMemory<byte> Bytes => _length > 0
+            ? _buffer.AsMemory(0, _length) : ReadOnlyMemory<byte>.Empty;
+
+        public override void Write(byte[] buffer, int offset, int count) =>
+            Write(buffer.AsSpan(offset, count));
+
+        public override void Write(ReadOnlySpan<byte> bytes)
+        {
+            if (_length < 0 || bytes.IsEmpty) return;
+            if (bytes.Length > CapacityBytes - _length || (_buffer is null && !Available.Wait(0)))
+            {
+                Dispose();
+                return;
+            }
+            if (_buffer is null)
+            {
+                try { _buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(CapacityBytes); }
+                catch { Available.Release(); throw; }
+            }
+            bytes.CopyTo(_buffer.AsSpan(_length));
+            _length += bytes.Length;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _length = -1;
+                if (_buffer is { } buffer)
+                {
+                    _buffer = null;
+                    System.Buffers.ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+                    Available.Release();
+                }
+            }
+            base.Dispose(disposing);
+        }
+
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override void Flush() { }
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+    }
+
     // Bound in-flight preparation through commit. Checkpoint rooms wait outside
     // the writer; ordinary events never consume a preparation slot.
     private readonly SemaphoreSlim _checkpointPreparationSlots = new(4, 4);
@@ -271,7 +330,15 @@ public sealed partial class MatchRecorder
         string? checkpointStateJson = null;
         var serializationStartedAt = L12PerformanceMetrics.Start();
         var stateJson = journalV2 ? "{}" : engine.SerializeFullState();
-        var stateHash = engine.ComputeStateHash();
+        bool CheckpointExpected() =>
+            _factLocationBaselines.TryGetValue(engine.State.MatchId, out var baseline)
+                && baseline.LastCheckpoint is long last
+                ? sequence - last >= CheckpointInterval
+                : sequence % CheckpointInterval == 0;
+        var anticipateCheckpoint = !inactivityMaintenance && journalV2 && !lightweightRejection
+            && (engine.State.Phase == L12Phase.GameOver || CheckpointExpected());
+        using var capture = anticipateCheckpoint ? new CheckpointCapture() : null;
+        var stateHash = capture is null ? engine.ComputeStateHash() : engine.ComputeStateHashTo(capture);
         PreparedCheckpoint? preparedCheckpoint = null;
         if (inactivityMaintenance)
         {
@@ -290,22 +357,19 @@ public sealed partial class MatchRecorder
         L12PerformanceMetrics.Duration("persistence.serialize-and-hash", serializationStartedAt);
         L12PerformanceMetrics.Bytes("persistence.command-state-json", stateJson.Length);
 
-        bool CheckpointExpected() =>
-            _factLocationBaselines.TryGetValue(engine.State.MatchId, out var baseline)
-                && baseline.LastCheckpoint is long last
-                ? sequence - last >= CheckpointInterval
-                : sequence % CheckpointInterval == 0;
-        using var preparation = !inactivityMaintenance && journalV2 && !lightweightRejection
-            && (engine.State.Phase == L12Phase.GameOver || CheckpointExpected())
-                ? await ReserveCheckpointPreparationAsync() : null;
+        using var preparation = anticipateCheckpoint ? await ReserveCheckpointPreparationAsync() : null;
         if (preparation is not null)
         {
             // Follow postponed checkpoints outside the writer. Recovery and retries
             // can still miss this prediction, so retain the transactional fallback.
             var started = L12PerformanceMetrics.Start();
-            checkpointStateJson = engine.SerializeFullState();
+            var captured = capture?.Bytes ?? default;
+            if (captured.IsEmpty) checkpointStateJson = engine.SerializeFullState();
             L12PerformanceMetrics.Duration("persistence.checkpoint-serialize", started);
-            preparedCheckpoint = await PrepareCheckpointAsync(checkpointStateJson);
+            preparedCheckpoint = captured.IsEmpty
+                ? await PrepareCheckpointAsync(checkpointStateJson!)
+                : await CompressCheckpointAsync(captured, System.Text.Encoding.UTF8.GetCharCount(captured.Span));
+            capture?.Dispose();
             StorageFailureInjector?.Invoke("after-foreground-checkpoint-preparation");
         }
         // This room owns the engine until commit. Capture only the value fields used by
@@ -415,15 +479,18 @@ public sealed partial class MatchRecorder
                                   || sequence - lastCheckpointSequence >= CheckpointInterval;
                 if (writeCheckpoint)
                 {
-                    if (checkpointStateJson is null)
+                    if (preparedCheckpoint is null)
                     {
+                        // A missed prediction or a newly scrubbed identity needs a
+                        // fresh candidate inside the transaction. Never reuse raw bytes.
                         var started = L12PerformanceMetrics.Start();
-                        checkpointStateJson = engine.SerializeFullState();
+                        checkpointStateJson ??= engine.SerializeFullState();
                         L12PerformanceMetrics.Duration("persistence.checkpoint-serialize", started);
+                        checkpointStateJson = ApplyIdentityReplacements(
+                            checkpointStateJson, identityReplacements);
                     }
-                    checkpointStateJson = ApplyIdentityReplacements(
-                        checkpointStateJson, identityReplacements);
-                    L12PerformanceMetrics.Bytes("persistence.checkpoint-json", checkpointStateJson.Length);
+                    L12PerformanceMetrics.Bytes("persistence.checkpoint-json",
+                        preparedCheckpoint?.JsonChars ?? checkpointStateJson!.Length);
                 }
             }
 
@@ -574,7 +641,7 @@ public sealed partial class MatchRecorder
                 {
                     budget?.Token.ThrowIfCancellationRequested();
                     await PersistCheckpointAsync(connection, transaction, engine, sequence, stateHash,
-                        checkpointStateJson!, occurredUtc, preparedCheckpoint);
+                        checkpointStateJson, occurredUtc, preparedCheckpoint);
                     StorageFailureInjector?.Invoke(rankedRuntime is null
                         ? "after-match-checkpoint-write" : "after-ranked-checkpoint-write");
                 }

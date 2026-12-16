@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-perf-twentyeight",
+  "date": "2026-12-16",
+  "audience": "internal",
+  "reason": "减少对局检查点和大型平台历史保存中的重复编码，保留原有状态摘要、存储格式、身份替换及恢复检查。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12GameEngine.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.CardFacts.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.Journal.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.TransactionalStorage.cs"
+  ]
+}

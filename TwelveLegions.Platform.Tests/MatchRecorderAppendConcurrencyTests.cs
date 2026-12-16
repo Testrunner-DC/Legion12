@@ -10,6 +10,65 @@ namespace TwelveLegions.Platform.Tests;
 public sealed class MatchRecorderAppendConcurrencyTests
 {
     [Fact]
+    public async Task CheckpointHashEmitsCanonicalBytesOnceThenCachedAppendRecovers()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var match = await fixture.CreateConcludedMatchAsync(901);
+        using var captured = new MatchRecorder.CheckpointCapture();
+        var hash = match.Engine.ComputeStateHashTo(captured);
+        var canonical = System.Text.Encoding.UTF8.GetBytes(match.Engine.SerializeFullState());
+        Assert.Equal(canonical, captured.Bytes.ToArray());
+        Assert.Equal(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(canonical)), hash);
+        using var cached = new MatchRecorder.CheckpointCapture();
+        Assert.Equal(hash, match.Engine.ComputeStateHashTo(cached));
+        Assert.True(cached.Bytes.IsEmpty);
+        await fixture.AppendAsync(match);
+        await fixture.AssertRecoveredOnceAsync(match);
+    }
+
+    [Fact]
+    public void OversizedCaptureDropsTheEntirePrefixAndCannotRestartMidDocument()
+    {
+        using var capture = new MatchRecorder.CheckpointCapture();
+        var bytes = new byte[MatchRecorder.CheckpointCapture.CapacityBytes];
+        capture.Write(bytes, 0, bytes.Length);
+        Assert.Equal(bytes.Length, capture.Bytes.Length);
+        capture.Write("x"u8);
+        Assert.True(capture.Bytes.IsEmpty);
+        capture.Write(bytes, 0, 1);
+        Assert.True(capture.Bytes.IsEmpty);
+    }
+
+    [Fact]
+    public async Task SaturatedCaptureDoesNotBlockPersistenceOrTruncateCheckpoints()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var match = await fixture.CreateConcludedMatchAsync(902);
+        var held = new List<MatchRecorder.CheckpointCapture>();
+        try
+        {
+            for (var i = 0; i < 32; i++)
+            {
+                var slot = new MatchRecorder.CheckpointCapture();
+                held.Add(slot);
+                slot.Write("x"u8);
+            }
+            using var extra = new MatchRecorder.CheckpointCapture();
+            extra.Write("y"u8);
+            Assert.True(extra.Bytes.IsEmpty);
+            await fixture.AppendAsync(match).WaitAsync(TimeSpan.FromSeconds(5));
+            await fixture.AssertRecoveredOnceAsync(match);
+        }
+        finally
+        {
+            foreach (var capture in held) capture.Dispose();
+        }
+        using var next = new MatchRecorder.CheckpointCapture();
+        next.Write("z"u8);
+        Assert.True(next.Bytes.Span.SequenceEqual("z"u8));
+    }
+
+    [Fact]
     public async Task ExistingDisposeContractDoesNotTurnDurableHolderOrWaiterIntoFailure()
     {
         await using var fixture = await Fixture.CreateAsync();

@@ -1167,7 +1167,11 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         return JsonSerializer.Serialize(State);
     }
 
-    public string ComputeStateHash()
+    public string ComputeStateHash() => ComputeStateHashTo(Stream.Null);
+
+    // Only a freshly computed hash emits bytes. A cache hit must leave the
+    // optional checkpoint sink empty so the recorder can use its normal path.
+    internal string ComputeStateHashTo(Stream destination)
     {
         PrepareV2ProjectionState();
         if (_cachedStateHash is not null
@@ -1177,7 +1181,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         // Hash the exact canonical JSON bytes without keeping both a full UTF-16
         // string and UTF-8 array for every player/spectator/checkpoint snapshot.
         using var hash = SHA256.Create();
-        using (var stream = new CryptoStream(Stream.Null, hash, CryptoStreamMode.Write))
+        using (var stream = new CryptoStream(destination, hash, CryptoStreamMode.Write, leaveOpen: true))
             JsonSerializer.Serialize(stream, State);
         _cachedHashRevision = State.Revision;
         _cachedHashEventCount = State.Events.Count;
