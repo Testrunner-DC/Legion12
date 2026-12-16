@@ -1,8 +1,9 @@
 // Run only in the paired loopback host. Start from a projected synthetic seat,
 // then drive a read-only board. These event histories are rendering workloads,
 // never authoritative combat outcomes or measurements of the remote service.
-export async function measureBattleFrames(page) {
-  return page.evaluate(async () => {
+export async function measureBattleFrames(page, traceWindows = false) {
+  return page.evaluate(async traceWindows => {
+    const mark = name => { if (traceWindows) performance.mark('l12-lab-' + name) }
     const { nextTick, show, snapshot, dispose, busy } = window.replayLab()
     if (document.documentElement.dataset.l12Viewport !== 'landscape'
       || !document.querySelector('.l12-landscape-surface .game-page')
@@ -94,10 +95,13 @@ export async function measureBattleFrames(page) {
         const extra = batch(kind, events.length + 1)
         const beforeAppend = window.logProjectionMs
         const updateAt = await frame()
+        mark(kind + '-start')
         show({ ...base, revision: 14, recentEvents: events.concat(extra) })
         await nextTick()
         const updatePatched = performance.now()
+        mark(kind + '-flush')
         const updated = await frame()
+        mark(kind + '-end')
         const afterAppend = window.logProjectionMs
         if (text === readLog()) throw Error('New events never reached log')
         const deadline = updated + 8000
@@ -138,5 +142,5 @@ export async function measureBattleFrames(page) {
       dispose()
     }
     return results
-  })
+  }, traceWindows)
 }

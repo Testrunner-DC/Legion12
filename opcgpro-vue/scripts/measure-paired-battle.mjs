@@ -609,9 +609,17 @@ try {
     writeFileSync(path.join(process.env.L12_PAIRED_OUT, 'public-reveal.json'), JSON.stringify(reveal), { flag: 'wx' })
   }
   if (process.env.L12_PAIRED_SCENARIOS === '1') {
+    // Keep the original measurement ahead of any tracing overhead or warmup.
     const frames = await measureBattleFrames(pages[0])
     assert.deepEqual(errors, [])
     writeFileSync(path.join(process.env.L12_PAIRED_OUT, 'battle-frames.json'), JSON.stringify(frames), { flag: 'wx' })
+    if (process.env.L12_PAIRED_PHASES === '1') {
+      const { traceAppends } = await import('./trace-battle-appends.mjs')
+      const phases = await traceAppends(pages[0], measureBattleFrames, throttlingSessions.get(pages[0]))
+      assert.deepEqual(phases.hashes, frames.map(row => row.logHash))
+      assert.deepEqual(errors, [])
+      writeFileSync(path.join(process.env.L12_PAIRED_OUT, 'append-phases.json'), JSON.stringify(phases), { flag: 'wx' })
+    }
   }
   assert.deepEqual(errors, [])
 } finally {

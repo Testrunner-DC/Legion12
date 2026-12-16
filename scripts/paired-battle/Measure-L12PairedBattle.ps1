@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory)][string]$WorkRoot,
     [Parameter(Mandatory)][string]$EvidenceRoot,
     [switch]$IncludeLongFrames,
+    [switch]$IncludeAppendPhases,
     [switch]$IncludeRevealTimings,
     [switch]$IncludePlay,
     [switch]$SeekEntryDecision,
@@ -23,7 +24,8 @@ $out = Assert-L12GeneratedPath $EvidenceRoot
 
 $env:L12_LISTEN_HOST = '127.0.0.1'
 $env:L12_PAIRED_REVEAL = if ($IncludeRevealTimings) { '1' } else { '0' }
-$env:L12_PAIRED_SCENARIOS = if ($IncludeLongFrames) { '1' } else { '0' }
+$env:L12_PAIRED_PHASES = if ($IncludeAppendPhases) { '1' } else { '0' }
+$env:L12_PAIRED_SCENARIOS = if ($IncludeLongFrames -or $IncludeAppendPhases) { '1' } else { '0' }
 # Prefer an optional public entry when legally drawn. The ordinary random
 # fallback remains a separate sample, never counted as a decision.
 $env:L12_PAIRED_SEEK_DECISION = if ($SeekEntryDecision) { '1' } else { '0' }
