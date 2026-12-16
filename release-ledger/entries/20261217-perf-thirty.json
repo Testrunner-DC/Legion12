@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "20261217-perf-thirty",
+  "date": "2026-12-17",
+  "audience": "internal",
+  "reason": "保存大型平台快照时跳过相距较远且未变化的区段，保留完整摘要、事务和回滚。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.PartitionedSnapshot.cs"
+  ]
+}

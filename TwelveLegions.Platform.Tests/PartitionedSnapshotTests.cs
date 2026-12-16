@@ -9,7 +9,7 @@ using Xunit;
 namespace TwelveLegions.Platform.Tests;
 
 [Collection("Platform environment")]
-public sealed class PartitionedSnapshotTests
+public sealed class PartitionedSnapshotTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     private static readonly BindingFlags Instance = BindingFlags.NonPublic | BindingFlags.Instance;
 
@@ -313,6 +313,52 @@ public sealed class PartitionedSnapshotTests
         f.Store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.18));
         Assert.True(f.Store.LastSavePatchedCore && f.Store.LastSaveReusedHistory);
         VerifyCore(f.Path);
+    }
+
+    [Theory]
+    [InlineData(0.3, false)]
+    [InlineData(0.345, true)]
+    public void SettingsPatchPreservesLargeDraftAndRollsBackBothEnds(double volume, bool shiftsDraft)
+    {
+        using var f = new RankedIdentityFixture();
+        var store = f.Store;
+        var user = f.CreateAccount("sparseuser");
+        store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.2));
+        var drafts = Rows(store, "EffectWorkbenchDrafts");
+        var type = drafts.GetType().GetGenericArguments()[0];
+        var row = Activator.CreateInstance(type, nonPublic: true)!;
+        var payload = JsonSerializer.Serialize(string.Concat(Enumerable.Repeat("abcdefgh", 131072)));
+        type.GetProperty("CardId")!.SetValue(row, "sparse-draft");
+        type.GetProperty("DraftJson")!.SetValue(row, payload);
+        drafts.Add(row);
+        SeedHistory(store);
+
+        static long Written() => L12ExperienceMetrics.Current.Snapshot().Saves["Settings"].SuffixBytesWritten;
+        var before = Written();
+        store.ApplyAudioPreferences(user.Id, new(SfxVolume: volume));
+        Assert.True(store.LastSavePatchedCore);
+        var bytes = Written() - before;
+        output.WriteLine($"Settings suffix bytes written: {bytes}");
+        // A longer number shifts the non-repeating-at-this-offset draft bytes.
+        // The dense path must write them all, even across adjacent blocks.
+        if (shiftsDraft) Assert.True(bytes >= 1024 * 1024);
+        else Assert.InRange(bytes, 1, 4096);
+        VerifyCore(f.Path);
+        var committed = store.Version;
+        store.StorageFailureInjector = stage =>
+        {
+            if (stage == "before-commit") throw new IOException("sparse rollback");
+        };
+        Assert.Throws<L12PlatformStorageUnavailableException>(() =>
+            store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.4)));
+        store.StorageFailureInjector = null;
+        Assert.Equal(committed, store.Version);
+        Assert.Equal(volume, store.Account(user.Id)!.AudioPreferences!.SfxVolume);
+        VerifyCore(f.Path);
+        var fresh = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        Assert.Equal(committed, fresh.Version);
+        Assert.Equal(volume, fresh.Account(user.Id)!.AudioPreferences!.SfxVolume);
+        Assert.Equal(payload, type.GetProperty("DraftJson")!.GetValue(Rows(fresh, "EffectWorkbenchDrafts")[0]));
     }
 
     [Fact]

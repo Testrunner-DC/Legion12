@@ -1,5 +1,9 @@
 # 十二军团简短交接
 
+## 2026-12-17　第三十批 X02　大型快照分段写入
+
+- 本地证据 D:/GPT/Legion12/artifacts/x17thirty。偏好等长变化可跳过未变草稿。数字变长、全量校验、数据库竞争仍需分别计时。未更新两服。
+
 ## 2026-12-17　第三十批 X10-F　对局记录刷新
 
 - 本地对战追加记录已复测。D:/GPT/Legion12/artifacts/x17thirty 下 before 和 after 为相同测量脚本，css-trace 和 css-classes 仅用于定位，mob30.log、build.log 为交互和构建结果。无新增部署，仍需服务器及实际玩家长局验收。

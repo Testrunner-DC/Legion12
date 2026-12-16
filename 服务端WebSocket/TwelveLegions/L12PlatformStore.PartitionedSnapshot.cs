@@ -277,7 +277,8 @@ public sealed partial class L12PlatformStore
             if (body.Length != anchor.CoreBytes || body.Length <= suffix.Length) return false;
             long offset = body.Length - suffix.Length;
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            var buffer = ArrayPool<byte>.Shared.Rent(65536);
+            const int blockSize = 64 * 1024;
+            var buffer = ArrayPool<byte>.Shared.Rent(blockSize);
             try
             {
                 while (body.Position < offset)
@@ -289,7 +290,10 @@ public sealed partial class L12PlatformStore
                 // Check every byte, including obsolete whitespace. The candidate
                 // shares only this transaction's already-hashed prefix.
                 using var original = hash.Clone();
-                int firstChange = suffix.Length, endChange = 0;
+                // One span at most per read block. A settings field and the trailing
+                // revisions can be separated by megabytes of unchanged data.
+                Span<(int Start, int End)> changes = stackalloc (int, int)[(MaximumSuffixBytes + blockSize - 1) / blockSize];
+                int count = 0;
                 for (int pos = 0; pos < suffix.Length;)
                 {
                     var block = buffer.AsSpan(0, Math.Min(buffer.Length, suffix.Length - pos));
@@ -298,21 +302,26 @@ public sealed partial class L12PlatformStore
                     var next = suffix.Slice(pos, block.Length);
                     if (!block.SequenceEqual(next))
                     {
-                        firstChange = Math.Min(firstChange, pos + block.CommonPrefixLength(next));
+                        int start = pos + block.CommonPrefixLength(next);
                         int last = block.Length;
                         while (block[last - 1] == next[last - 1]) last--;
-                        endChange = pos + last;
+                        // Keep nearby writes together, skip large unchanged gaps.
+                        if (count > 0 && start - changes[count - 1].End < 4096)
+                            changes[count - 1].End = pos + last;
+                        else
+                            changes[count++] = (start, pos + last);
                     }
                     pos += block.Length;
                 }
                 if (!FixedEquals(anchor.CoreHash, Convert.ToHexStringLower(original.GetHashAndReset()))) return false;
                 hash.AppendData(suffix);
                 checksum = Convert.ToHexStringLower(hash.GetHashAndReset());
-                if (firstChange < endChange)
+                // Write only after verifying the entire old blob, within the same transaction.
+                foreach (var (start, end) in changes[..count])
                 {
-                    body.Position = offset + firstChange;
-                    body.Write(suffix[firstChange..endChange]);
-                    written = endChange - firstChange;
+                    body.Position = offset + start;
+                    body.Write(suffix[start..end]);
+                    written += end - start;
                 }
             }
             catch (PlatformNotSupportedException) when (checksum is null) { return false; }
