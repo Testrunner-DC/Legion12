@@ -31,7 +31,9 @@ const emit = defineEmits<{ notice: [message: string]; openMatch: [matchId: strin
 const page = ref<AdminCardAnalyticsPage>({ items: [], total: 0 })
 const detail = ref<AdminCardAnalyticsDetail | null>(null)
 const cards = ref<DeckCard[]>([])
+const props = defineProps<{ initial?: import('./balanceOverview').BalanceTarget }>()
 const activeTab = ref<AnalyticsTab>('list')
+if (props.initial) activeTab.value = props.initial.view === 'single' ? 'single' : props.initial.view === 'list' ? 'list' : 'master'
 const detailSections = ['表现', '使用', '构筑', '对阵', '历史', '证据'] as const
 const detailSection = ref<typeof detailSections[number]>('表现')
 let disposed = false
@@ -70,6 +72,11 @@ const filters = ref({
   mode: 'ranked', from: utcDateInput(thirtyDayStart), to: utcDateInput(today), masterId: '', opponentMasterId: '',
   excludeOutcomes: '', initiative: '', rulesVersion: '', effectVersion: 'current', seasonId: '', minimumSample: 10,
 })
+if (props.initial) {
+  Object.assign(filters.value, props.initial.scope)
+  range.value = props.initial.scope.seasonId ? 'season' : 'custom'
+  if (activeTab.value === 'single') selectedCardId.value = props.initial.id || ''
+}
 type CardAppliedScope = {
   range: AnalyticsRange
   seasonName: string
@@ -482,6 +489,7 @@ onMounted(async () => {
     currentSeason.value = { id: policyResult.value.season.id, name: policyResult.value.season.name }
   } else emit('notice', '当前赛季读取失败；其余时间范围仍可使用')
   if (activeTab.value === 'list' && initial === listRequest) void loadAnalytics()
+  if (activeTab.value === 'single' && initial === listRequest && !detailLoaded.value && !detailLoading.value) void selectCard()
 })
 </script>
 
@@ -504,7 +512,7 @@ onMounted(async () => {
       <button :class="{ active: activeTab === 'master' }" @click="switchTab('master')">主宰</button>
     </nav>
 
-    <AdminMasterAnalyticsPanel v-if="activeTab === 'master'" @notice="emit('notice', $event)"/>
+    <AdminMasterAnalyticsPanel v-if="activeTab === 'master'" :initial="props.initial" @notice="emit('notice', $event)"/>
     <section v-else class="filter-panel" aria-label="卡牌数据筛选">
       <label v-if="activeTab === 'list'" class="search">清单搜索<input v-model="listSearch" type="search" placeholder="卡名、编号或 ID" @keyup.enter="reloadList()"/></label>
       <div class="master-filter master-picker-filter"><span>使用方主宰</span><div><button type="button" aria-label="选择使用方主宰" @click="masterPickerTarget = 'masterId'"><CardImage v-if="filters.masterId" :card-id="filters.masterId" :legacy-url="cardById.get(filters.masterId)?.imageUrl" :alt="masterLabel(filters.masterId)" intent="thumb"/><span>{{ filters.masterId ? `${masterLabel(filters.masterId)} · ${filters.masterId}` : '全部主宰' }}</span></button><button v-if="filters.masterId" type="button" aria-label="清除使用方主宰筛选" @click="clearMasterFilter('masterId')">清除</button></div></div>

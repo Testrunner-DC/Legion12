@@ -391,7 +391,7 @@ public sealed partial class MatchRecorder
                 {
                     inactivityCommit.Committed = true;
                     _factLocationBaselines.TryRemove(engine.State.MatchId, out _);
-                    InvalidateAnalyticsCache();
+                    InvalidateLiveAnalyticsCache();
                     engine.MarkEventsPersisted(engine.State.EventSequence);
                     engine.MarkCardFactsPersisted(engine.CardFactSignalSequence);
                 }
@@ -592,7 +592,7 @@ public sealed partial class MatchRecorder
             if (inactivityCommit is not null) inactivityCommit.Committed = true;
             engine.ClearDisasterSetupObservations();
             L12PerformanceMetrics.Duration("persistence.transaction", transactionStartedAt);
-            if (rankedSettlement is not null || inactivityMaintenance) InvalidateAnalyticsCache();
+            if (rankedSettlement is not null || inactivityMaintenance) InvalidateLiveAnalyticsCache();
             L12PerformanceMetrics.Duration("persistence.total", appendStartedAt);
             if (journalV2)
             {

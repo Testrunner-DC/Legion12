@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## ADMIN-20261216-BAL-P0｜平衡性总览、分页与延迟整理
+
+- 状态：新增能力，本地回归通过，待人工验收，无真实玩家对局或线上操作。
+- 现象：原清单按携带份数每页 20 张，查询者需自行发现候选。
+- 根因：B 级，ComputeCardAnalyticsPage 按页读取比较，主宰与对阵在其他视图，逐卡查询不能支持低负担的总览。
+- 同型扫描：清单、明细、主宰、矩阵、对照、排位结算和处置失效、隔离样本。保留原实时统计，不复用私有对局资料。
+- 改动：MatchRecorder.Balance 与 BalancePreparation 生成定时快照，保留两个窗口。AdminBalanceOverview 按需读取，版本与权限失效时丢弃旧结果。
+- 回归：AdminSampleTests、test-balance-overview、verify-balance-overview 及原 admin 查询隔离检查。固定样本与初轮临时文件冲突复跑记录见 [台账](l12/BAL-1216.md)。
+- 验证：平台 3527、规则 9156、UI 契约 377 通过。固定样本首页序列化 4055 B。未测线上压力与人工阅读。
+- 回滚：仅撤本批注册、读模型、失效拆分与前端接入，恢复原默认清单，无数据迁移。
+
 ## CLIENT-20261216-UI-SANDBOX｜沙盒冷启动误报与双方选择串位
 
 - 状态：UI-SANDBOX-1216 本地验证。P2 房间与 P4 画布边界不变。

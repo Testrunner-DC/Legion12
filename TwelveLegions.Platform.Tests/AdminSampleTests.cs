@@ -86,6 +86,39 @@ public sealed class AdminSampleTests(ITestOutputHelper log)
             var q = new L12CardAnalyticsQuery(FromUtc: DateTimeOffset.Parse("2026-11-13T00:00:00Z"),
                 ToUtc: DateTimeOffset.Parse("2026-12-12T23:59:59Z"),
                 MinimumSampleSize: 10, EffectVersion: recorder.CurrentAnalyticsEffectVersion);
+            var today = new DateTimeOffset(AdminSampleData.Start(until,7,4).UtcDateTime.Date, TimeSpan.Zero);
+            var excluded = data.Platform.ReadCommittedStatisticsExclusions();
+            var prepared = q with { FromUtc=today.AddDays(-30), ToUtc=today, MinimumSampleSize=10,
+                ExcludedMatchIds=excluded.MatchIds.ToArray(), ExcludedAccountIds=excluded.AccountIds.ToArray() };
+            Task<object> GetReport(L12CardAnalyticsQuery query) =>
+                recorder.ReadBalanceAsync(query, default, new CardAnalyticsRequestTiming(), true);
+            var pending = await Assert.ThrowsAsync<CardAnalyticsUnavailableException>(() => GetReport(prepared));
+            Assert.Equal("balance_preparing", pending.Code);
+            var clock = Stopwatch.StartNew();
+            await recorder.PrepareBalanceWindowsAsync(data.Platform, today, default);
+            var elapsed = clock.ElapsedMilliseconds;
+            var hit = new CardAnalyticsRequestTiming();
+            var view = await recorder.ReadBalanceAsync(prepared, default, hit, true);
+            Assert.True(hit.CacheHit);
+            var json = JsonSerializer.SerializeToElement(view);
+            Assert.True(json.GetProperty("Scheduled").GetBoolean());
+            Assert.Equal(120, json.GetProperty("Environment").GetProperty("Matches").GetInt32());
+            var stamp = json.GetProperty("Snapshot").GetString();
+            var weekView = JsonSerializer.SerializeToElement(await GetReport(prepared with {FromUtc=today.AddDays(-7)}));
+            Assert.Equal(28, weekView.GetProperty("Environment").GetProperty("Matches").GetInt32());
+            var next = await recorder.ReadBalanceAsync(prepared, default, hit, true, "all", 2, stamp);
+            Assert.InRange(JsonSerializer.SerializeToElement(next).GetProperty("Items").GetArrayLength(),1,12);
+            var size = JsonSerializer.SerializeToUtf8Bytes(view).Length;
+            log.WriteLine($"BAL-1216 prepareBothMs={elapsed} summaryBytes={size} cardPageBytes={JsonSerializer.SerializeToUtf8Bytes(next).Length}");
+            Assert.InRange(size,1,32768);
+            await recorder.PrepareBalanceWindowsAsync(data.Platform,today.AddMinutes(5),default);
+            Assert.Equal(stamp,JsonSerializer.SerializeToElement(await GetReport(prepared)).GetProperty("Snapshot").GetString());
+            await Assert.ThrowsAsync<CardAnalyticsUnavailableException>(() =>
+                recorder.ReadBalanceAsync(prepared,default,hit,true,"all",2,"old"));
+            await Assert.ThrowsAsync<CardAnalyticsUnavailableException>(() =>
+                GetReport(prepared with { ExcludedMatchIds=["additional"] }));
+            recorder.InvalidateAnalyticsCache();
+            await Assert.ThrowsAsync<CardAnalyticsUnavailableException>(() => GetReport(prepared));
             var global = await recorder.ReadGlobalAnalyticsAsync(until.AddDays(-59), until, data.Platform.Accounts());
             Assert.Equal(240, global.Days.Sum(d => d.Participation!.Ranked.Matches));
             Assert.Equal(60, global.Days.Sum(d => d.Participation!.Tournament.Matches));
@@ -166,6 +199,30 @@ public sealed class AdminSampleTests(ITestOutputHelper log)
             var cards = await client.GetFromJsonAsync<JsonElement>(
                 Sample("analytics/cards/" + metadata.GetProperty("card").GetString()) + window);
             Assert.Equal(35, cards.GetProperty("summary").GetProperty("gihSamples").GetInt32());
+            var balancePath = Sample("analytics/cards") + window + "&view=balance&minimumSample=10";
+            var snapshot = await client.GetFromJsonAsync<JsonElement>(balancePath + "&limit=1&page=3");
+            var pool = snapshot.GetProperty("cards").EnumerateArray().ToArray();
+            Assert.True(snapshot.GetProperty("total").GetInt32() > 20);
+            Assert.True(pool.Length <= 5);
+            var full = await client.GetFromJsonAsync<JsonElement>(balancePath + "&group=all&slice=2");
+            Assert.Equal(2, full.GetProperty("page").GetInt32());
+            Assert.InRange(full.GetProperty("items").GetArrayLength(), 1, 12);
+            Assert.Equal(snapshot.GetProperty("total").GetInt32(), full.GetProperty("total").GetInt32());
+            Assert.Equal(82, snapshot.GetProperty("environment").GetProperty("firstWins").GetInt32());
+            Assert.Equal(240, snapshot.GetProperty("environment").GetProperty("samples").GetInt32());
+            var focus = pool.Single(row => row.GetProperty("cardId").GetString() == metadata.GetProperty("card").GetString());
+            Assert.Equal(70, focus.GetProperty("sampleSize").GetInt32());
+            Assert.Equal(0.342857, focus.GetProperty("inHandWinRateDelta").GetDouble(), 6);
+            Assert.Equal(0, focus.GetProperty("compared").GetInt32());
+            Assert.False(focus.TryGetProperty("delta", out var delta) && delta.ValueKind == JsonValueKind.Number);
+            var matchup = snapshot.GetProperty("matchups").EnumerateArray().Single(row =>
+                row.GetProperty("masterId").GetString() == catalog.DeckAt(0).MasterId &&
+                row.GetProperty("opponentMasterId").GetString() == catalog.DeckAt(1).MasterId);
+            Assert.Equal(50, matchup.GetProperty("samples").GetInt32());
+            Assert.Equal(34, matchup.GetProperty("wins").GetInt32());
+            var filtered = await client.GetFromJsonAsync<JsonElement>(balancePath + "&excludeOutcomes=surrender");
+            Assert.Equal(117, filtered.GetProperty("environment").GetProperty("matches").GetInt32());
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync(balancePath + "&search=A")).StatusCode);
             Assert.Equal(0, (await client.GetFromJsonAsync<JsonElement>("/api/admin/matches")).GetProperty("total").GetInt32());
             Assert.Equal(320, (await client.GetFromJsonAsync<JsonElement>(Sample("matches"))).GetProperty("total").GetInt32());
             async Task CheckDecksAsync() =>

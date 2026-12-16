@@ -1,0 +1,261 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { adminApi, adminSample, adminStudyDate, authState, getEffectiveOperationsPolicy, hasPermission, platformState } from '../platform'
+import { loadDeckCatalog, type DeckCard } from '../decks'
+import CardImage from '../CardImage.vue'
+import { percent, points, rate, summarize, verifyBalance, type BalanceReport, type BalanceSlice, type BalanceScope, type BalanceTarget } from './balanceOverview'
+import { asDuration } from './environmentScope'
+import { queryMinimum } from './cardHandMetrics'
+import AnalyticsOutcomes, { outcomeLabel } from './AnalyticsOutcomes.vue'
+import AnalyticsVersionScope from './AnalyticsVersionScope.vue'
+
+const emit = defineEmits<{ inspect: [target: BalanceTarget] }>()
+const report = shallowRef<BalanceReport>()
+const catalog = shallowRef(new Map<string,DeckCard>())
+const season = ref('')
+const name = (id:string) => catalog.value.get(id)?.nameZh || id
+const result = computed(() => report.value ? summarize(report.value,name) : null)
+const env = computed(() => report.value?.environment)
+const scope = ref<BalanceScope>({from:'',to:'',minimumSample:10,effectVersion:'current',seasonId:'',excludeOutcomes:''})
+const applied = shallowRef<BalanceScope>()
+const period = ref<'7'|'30'|'season'|'custom'>('30')
+const busy = ref(false)
+const error = ref('')
+const mode = ref('全部')
+const expanded = ref(false)
+const tab = ref('重点关注')
+const filter = ref('重点单卡')
+const shown = computed(() => (result.value?.alerts || []).filter(a=>mode.value==='全部' || a.kind===mode.value))
+const alertCount = computed(()=> (result.value?.alerts.filter(a=>a.kind!=='单卡').length ?? 0)+(report.value?.alertCount ?? 0))
+const groupKeys: Record<string,string> = { '重点单卡':'alerts','双项同向':'agree','上手偏高':'hand-high','上手偏低':'hand-low',
+  '携带偏高':'carry-high','携带偏低':'carry-low','无携带对照':'unmatched','全部达标卡':'all' }
+const slice = shallowRef<BalanceSlice>()
+const cardRows = computed(()=>report.value && slice.value ? summarize({...report.value,cards:slice.value.items},name).cards : [])
+const sliceBusy = ref(false)
+const sliceError = ref('')
+let segment = 0
+async function loadCards(page=1) {
+  const current = ++segment
+  slice.value = undefined
+  sliceError.value = ''
+  sliceBusy.value = false
+  if (!report.value || !applied.value || tab.value!=='单卡分析') return
+  const group = groupKeys[filter.value]!
+  const base = report.value
+  sliceBusy.value = true
+  try {
+    const rows = await adminApi.balanceCards(applied.value,group,page,base.snapshot)
+    if (current!==segment || disposed) return
+    if (rows.group!==group || rows.page!==page || !Array.isArray(rows.items) || rows.items.length>12 ||
+      (base.scheduled && rows.snapshot!==base.snapshot)) throw new Error('总览已更新，请刷新总览后重试')
+    slice.value = rows
+  } catch(cause) {
+    if(current===segment) sliceError.value = cause instanceof Error ? cause.message : '单卡读取失败'
+  } finally { if(current===segment) sliceBusy.value=false }
+}
+watch([tab,filter,report],()=>void loadCards(),{flush:'post'})
+let generation = 0
+let disposed = false
+function clear() {
+  generation++
+  report.value = undefined
+  applied.value = undefined
+  error.value = ''
+  busy.value = expanded.value = false
+  segment++
+  slice.value = undefined
+}
+watch(scope,clear,{deep:true,flush:'sync'})
+watch([()=>adminSample.revision,()=>platformState.account?.id,()=>platformState.account?.permissionVersion,
+  ()=>platformState.token,()=>authState.verified],clear,{flush:'sync'})
+function setPeriod(next: typeof period.value) {
+  period.value = next
+  scope.value.seasonId = next==='season' ? season.value : ''
+  if (next==='custom') { clear(); return }
+  const end = adminStudyDate().getTime() - (adminSample.until ? 0 : 86400000)
+  scope.value.from = next==='season' ? '' : new Date(end-(Number(next)-1)*86400000).toISOString().slice(0,10)
+  scope.value.to = next==='season' ? '' : new Date(end).toISOString().slice(0,10)
+  void load()
+}
+async function load() {
+  scope.value.minimumSample = queryMinimum(scope.value.minimumSample)
+  clear()
+  if (!hasPermission('admin.analytics.read')) { error.value='当前账号无法读取分析'; return }
+  if (!scope.value.seasonId && (!scope.value.from || !scope.value.to || scope.value.from>scope.value.to)) {
+    error.value='请选择完整的开局日期范围'; return
+  }
+  const query = {...scope.value}
+  const request = generation
+  busy.value = true
+  try {
+    const data = await adminApi.balanceOverview(query)
+    if (request!==generation || disposed) return
+    verifyBalance(data,query)
+    applied.value = {...query,effectVersion:data.versionScope.appliedEffectVersion!}
+    report.value = data
+  } catch (cause) {
+    if (request===generation) error.value = cause instanceof Error ? cause.message : '总览读取失败，请重试'
+  } finally { if (request===generation) busy.value = false }
+}
+function openList() { emit('inspect',{view:'list',scope:{...scope.value}}) }
+function inspect(view:BalanceTarget['view'],id?:string,opponent?:string) {
+  if (applied.value && hasPermission('admin.analytics.read')) emit('inspect',{view,id,opponent,scope:{...applied.value}})
+}
+function openAlert(row:{kind:string;id:string;opponent?:string}) {
+  inspect(row.kind==='主宰'?'master':row.kind==='单卡'?'single':'matrix',row.id,row.opponent)
+}
+function changeVersion(id:string) { scope.value.effectVersion=id; void load() }
+function changeOutcomes(value:string) { scope.value.excludeOutcomes=value; void load() }
+const bubbles = computed(()=>{
+  const all = result.value?.masters || []
+  const max = Math.max(.35,...all.map(m=>m.share))
+  return all.filter(m=>m.wr!=null).map(m=>({...m,
+    x:7+86*m.share/max,y:92-84*m.wr!,size:Math.min(42,19+Math.sqrt(m.n)/2)}))
+})
+const selected = ref('')
+const hover = computed(()=>bubbles.value.find(m=>m.id===selected.value) ?? bubbles.value[0])
+onMounted(()=>{
+  setPeriod('30')
+  void loadDeckCatalog().then(items=>{ if (!disposed) catalog.value=new Map(items.map(c=>[c.id,c])) }).catch(()=>{})
+  if (adminSample.info) season.value=adminSample.info.season
+  else void getEffectiveOperationsPolicy().then(p=>{if(!disposed) season.value=p.season?.id || ''}).catch(()=>{})
+})
+onBeforeUnmount(()=>{disposed=true;clear()})
+</script>
+
+<template>
+  <section class="balance" aria-label="卡牌数据平衡性总览">
+    <header class="head">
+      <div><small>卡牌数据　/　有效排位</small><h2>平衡性总览</h2></div>
+      <div class="tools">
+        <button v-for="p in (['7','30','season','custom'] as const)" :key="p" :aria-pressed="period===p"
+          :disabled="p==='season'&&!season" @click="setPeriod(p)">{{ p==='season'?'本赛季':p==='custom'?'自定义':'近 '+p+' 日' }}</button>
+        <button :disabled="busy" @click="load">{{ busy?'读取中…':'刷新' }}</button>
+      </div>
+    </header>
+    <div v-if="period==='custom'" class="tools">
+      <input type="date" v-model="scope.from" aria-label="开始日期"/><span>至</span>
+      <input type="date" v-model="scope.to" aria-label="结束日期"/><button @click="load">应用日期</button>
+    </div>
+    <div class="scope"><span>{{ scope.seasonId?'本赛季':scope.from+' 至 '+scope.to }} · UTC 开局日 · {{ scope.effectVersion==='current'?'当前卡效版本':'指定卡效版本' }} · {{ outcomeLabel(scope.excludeOutcomes) }}</span>
+      <details><summary>范围与口径</summary>
+        <div class="tools"><label>最低携带份数 <input v-model.number="scope.minimumSample" type="number" min="1" max="1000" @change="load"/></label>
+          <button @click="changeVersion('current')">当前版本</button><button @click="changeOutcomes('')">恢复全部结束原因</button></div>
+        <p>胜率每组至少 {{ Math.max(30,queryMinimum(scope.minimumSample)) }} 份。上手差比较已上手与确认未上手两组。携带差按双方主宰、先后手和卡效版本比较携带与未携带。差值只描述关联。单人占已知样本超过 25% 或已识别不足 80% 时提示来源限制。</p>
+        <p>观察线 / 重点线　非镜像胜率 55% / 58% 或 45% / 42%，使用率 20% / 30%，对阵 65% / 70%，上手差 8 / 12、携带差 5 / 8 个百分点。单卡双项同向、有上手方向依据且覆盖充足才升为重点。</p>
+        <AnalyticsVersionScope v-if="report" :scope="report.versionScope" :mode="scope.effectVersion" subject="排位环境" @select="changeVersion"/>
+        <AnalyticsOutcomes v-if="report" :data="report.outcomes" :excluded="scope.excludeOutcomes" comparison="当前参赛方" :minimum="report.minimum" @apply="changeOutcomes"/>
+      </details>
+    </div>
+    <p v-if="busy" role="status">正在核对主宰、对阵和全池单卡…</p>
+    <p v-else-if="error" role="alert">{{ error }} <button @click="load">重试</button> <button @click="openList">查看卡牌清单</button></p>
+    <template v-else-if="report && result && env">
+      <small>{{ report.scheduled?'定时整理 · 每日北京时间 08:00、20:00 后更新':'按所选条件整理' }}　{{ new Date(report.generated).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}) }} 北京时间 · 详情按当前记录复核</small>
+      <div class="stats">
+        <div><small>有效排位</small><strong>{{ env.matches }} 场</strong>{{ env.samples }} 份参赛方</div>
+        <div><small>已知玩家</small><strong>{{ env.distinctPlayers }} 人</strong>未知 {{ env.samples-env.knownPlayerSamples }} 份</div>
+        <div :class="{warm:(result.first??0)>=.53}"><small>先手胜率</small><strong>{{ percent(result.first) }}</strong>{{ env.firstSamples }} 份</div>
+        <div><small>平均时长</small><strong>{{ asDuration(env.averageSeconds) }}</strong>{{ env.timedMatches }} 场可计时</div>
+        <div :class="{warm:(result.topShare??0)>=.5}"><small>前三主宰占比</small><strong>{{ percent(result.topShare) }}</strong>共 {{ result.masters.length }} 名主宰</div>
+      </div>
+      <nav class="tools views" aria-label="平衡分析视图">
+        <button v-for="t in ['重点关注','主宰分析','单卡分析','对阵分析']" :key="t" :aria-pressed="tab===t" @click="tab=t">{{ t }}</button>
+        <button @click="inspect('disaster')">天灾分析 ↗</button><button @click="inspect('list')">卡牌清单 ↗</button>
+      </nav>
+      <p v-if="!env.matches" role="status">此范围没有有效排位样本，请更换周期或版本。仍可进入卡牌清单查询。</p>
+      <section v-else-if="tab==='重点关注'" class="box">
+        <header><h3>设计组重点关注 · {{ alertCount }}</h3>
+          <div class="tools"><button v-for="k in ['全部','主宰','单卡','对阵']" :key="k" :aria-pressed="mode===k" @click="mode=k;expanded=false">{{ k }} {{ k==='全部'?alertCount:k==='单卡'?report.alertCount:result.alerts.filter(a=>a.kind===k).length }}</button></div>
+        </header>
+        <p>已检查 {{ report.total }} 张达标卡 · {{ report.handCount }} 张可比较上手 · {{ report.carriedCount }} 张有携带对照。筛查结果仅供复核。</p>
+        <button v-for="a in shown.slice(0,expanded?shown.length:5)" :key="a.kind+a.title+a.id" class="row" @click="openAlert(a)">
+          <span class="who"><CardImage v-if="catalog.has(a.id)" :card-id="a.id" :legacy-url="catalog.get(a.id)?.imageUrl" :alt="a.title" intent="thumb"/>
+            <span><small :class="a.priority===2?'high':'warm'">{{ a.priority===2?'重点':'观察' }} · {{ a.kind }}</small><b>{{ a.title }}</b></span></span>
+          <span><b>{{ a.reason }}</b><small>{{ a.note }}</small></span>
+          <span class="measure">{{ a.metric }} ›</span>
+        </button>
+        <p v-if="!shown.length">当前分组没有达到观察线的对象。样本不足的项目暂不判断。</p>
+        <button v-if="shown.length>5" class="more" @click="expanded=!expanded">{{ expanded?'收起':'展开本页 '+shown.length+' 项' }}</button>
+        <button v-if="report.alertCount>5 && (mode==='全部'||mode==='单卡')" @click="filter='重点单卡';tab='单卡分析'">查看全部 {{ report.alertCount }} 张重点单卡</button>
+      </section>
+      <section v-if="env.matches && tab==='单卡分析'" class="box">
+        <header><h3>单卡胜率对照 · {{ slice?.total ?? '—' }}</h3><button @click="inspect('single')">选择单卡 ↗</button></header>
+        <div class="tools"><button v-for="k in ['重点单卡','双项同向','上手偏高','上手偏低','携带偏高','携带偏低','无携带对照','全部达标卡']" :key="k" :aria-pressed="filter===k" @click="filter=k">{{ k }}</button></div>
+        <p>每组至少 {{ report.minimum }} 份。上手 / 确认未上手，携带 / 同条件未携带。点击卡名核对构筑、对阵和证据。</p>
+        <p v-if="sliceBusy" role="status">读取单卡摘要…</p>
+        <p v-if="sliceError" role="alert">{{ sliceError }} <button @click="load()">刷新总览</button></p>
+        <small v-if="slice && slice.snapshot!==report.snapshot">按需查询已重新计算，此页数据时间为 {{ new Date(slice.generated).toLocaleString('zh-CN') }}</small>
+        <button v-for="c in cardRows" :key="c.id" class="row cards" @click="inspect('single',c.id)">
+          <span><b>{{ c.title }}</b><small>收录 {{ percent(c.n/env.samples) }} · 携带胜率 {{ percent(rate(c.wins,c.n,report.minimum)) }}</small></span>
+          <span>上手差 {{ points(c.hand) }}<small>{{ c.gihSamples }} / {{ c.gnsSamples }} 份 · 覆盖 {{ percent(c.coverage) }}</small></span>
+          <span>携带差 {{ points(c.delta) }}<small>{{ c.carried ?? '—' }} / {{ c.compared ?? '—' }} 份 · 排除 {{ c.excluded ?? '—' }} 份</small></span>
+          <small>{{ c.note }}</small>
+        </button>
+        <p v-if="slice && !cardRows.length">此分组暂无符合条件的卡牌。</p>
+        <div v-if="slice && slice.total>12" class="tools">
+          <button :disabled="slice.page===1" @click="loadCards(slice.page-1)">上一页</button>
+          第 {{ slice.page }} / {{ Math.ceil(slice.total/12) }} 页
+          <button :disabled="slice.page*12>=slice.total" @click="loadCards(slice.page+1)">下一页</button>
+        </div>
+      </section>
+      <div v-if="env.matches && (tab==='重点关注'||tab==='主宰分析')" class="columns">
+        <section class="box">
+          <header><h3>使用率与非镜像胜率</h3><button @click="inspect('master')">构筑与主宰 ↗</button></header>
+          <p>横轴为使用率，气泡大小表示非镜像份数。仅展示达标主宰。</p>
+          <div v-if="bubbles.length" class="plot">
+            <span class="axis">50%</span><span class="xaxis">使用率 →</span>
+            <button v-for="b in bubbles" :key="b.id" :class="{picked:hover?.id===b.id,high:(b.wr??0)>=.55,cool:(b.wr??1)<=.45}"
+              :style="{left:b.x+'%',top:b.y+'%',width:b.size+'px',height:b.size+'px'}"
+              :aria-label="b.title+' '+b.metric" :title="b.title+' '+b.metric"
+              @focus="selected=b.id" @mouseenter="selected=b.id" @click="inspect('master',b.id)">{{ b.title.slice(0,1) }}</button>
+          </div>
+          <p v-if="hover">{{ hover.title }}　{{ hover.metric }}　{{ hover.n }} 份</p>
+          <p v-else>非镜像样本不足 {{ report.minimum }} 份，暂不绘制。</p>
+        </section>
+        <section class="box">
+          <header><h3>主宰强度</h3><button v-if="tab!=='主宰分析'" @click="tab='主宰分析'">全部主宰</button></header>
+          <button v-for="m in result.masters.slice(0,tab==='主宰分析'?undefined:5)" :key="m.id" class="mini" @click="inspect('master',m.id)">
+            <b>{{ m.title }}</b><span>{{ m.metric }}</span><small>{{ m.note }}</small>
+          </button>
+        </section>
+      </div>
+      <section v-if="env.matches && (tab==='对阵分析'||tab==='重点关注')" class="box">
+        <header><h3>极端对阵 · {{ result.duels.length }}</h3><button @click="inspect('matrix')">全宽对阵矩阵 ↗</button></header>
+        <button v-for="d in result.duels.slice(0,tab==='对阵分析'?undefined:4)" :key="d.id+d.opponent" class="row" @click="openAlert(d)">
+          <b>{{ d.title }}</b><span>{{ d.metric }}</span><small>{{ d.note }}</small>
+        </button>
+        <p v-if="!result.duels.length">尚无满 {{ report.minimum }} 份且优势方胜率达到 65% 的对阵。</p>
+      </section>
+    </template>
+    <p v-else>已更改条件，请应用或刷新。</p>
+  </section>
+</template>
+<style scoped>
+.balance{color:#e2ecef;display:grid;gap:12px;min-width:0;grid-template-columns:minmax(0,1fr);font-size:14px;line-height:1.5;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.balance *{box-sizing:border-box;min-width:0}
+.head,.scope,.box header,.tools,.who{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.head,.scope,.box header{justify-content:space-between}
+h2,h3,p{margin:0}h2{font-size:24px}h3{font-size:16px;color:#f1d399}
+p,.scope,small,.stats>div{font-size:13px;color:#a9bbc4}small,b{display:block}
+details[open]{width:100%}summary{cursor:pointer;color:#89dcd5}details[open]>*{margin-bottom:9px}
+button,input{color:#d2e2e7;border:1px solid #364953;border-radius:6px;background:#10202a;cursor:pointer;padding:7px 11px;font:inherit;max-width:100%}
+input{color-scheme:dark}input[type=number]{width:88px}button:disabled{opacity:.55;cursor:default}
+button:hover:not(:disabled),button[aria-pressed=true]{border-color:#4b9d9a;color:#a1f0e3;background:#123438}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid #ffda8c;outline-offset:2px}
+.tools{gap:5px}.views button[aria-pressed=true]{background:#362d20;border-color:#937747;color:#f5d795}
+.stats,.columns{display:grid;gap:10px;grid-template-columns:repeat(5,minmax(0,1fr))}.columns{grid-template-columns:repeat(2,minmax(0,1fr))}
+.stats>div,.box{border:1px solid #30444e;background:linear-gradient(125deg,#142732,#0b161f);border-radius:10px;padding:12px 15px}
+.stats strong{display:block;color:#edf6f9;font-size:clamp(20px,2vw,26px);line-height:1.6}
+.stats .warm strong,.warm,.measure{color:#f1c985}.high{color:#ff9789}.cool{color:#8fd3fb}
+.box{display:flex;flex-direction:column;gap:8px}
+.row,.mini{display:grid;align-items:center;grid-template-columns:1fr 1.8fr 1.35fr;gap:6px 14px;color:#dcebef;text-align:left;width:100%;border:none;border-top:1px solid #2a3e48;border-radius:0;background:transparent;padding:10px 4px}
+.who{flex-wrap:nowrap}.who>:first-child:not(span){width:35px;height:47px;object-fit:contain;flex:none}
+.mini{grid-template-columns:1fr auto;padding:6px 0}.mini small,.cards>small{grid-column:1/-1}
+.more{align-self:center}.measure{text-align:right}.cards{grid-template-columns:1.1fr 1fr 1fr}
+.plot{position:relative;min-height:210px;flex:1;background:linear-gradient(#2a414733 50%,#13232f44 50%),repeating-linear-gradient(to right,#435c643d 0 1px,transparent 1px 20%);border-left:1px solid #59717a;border-bottom:1px solid #59717a;margin:8px}
+.axis,.xaxis{position:absolute;color:#91abb6;font-size:12px}.axis{top:50%;border-top:1px dashed #516873;width:100%}.xaxis{bottom:0;right:0}
+.plot button{position:absolute;transform:translate(-50%,-50%);border:1px solid currentColor;border-radius:50%;padding:0;background:#19313a;font-size:12px}
+.plot button.picked{z-index:2;box-shadow:0 0 0 3px #f3d99766}
+@media(max-width:1050px){.stats{grid-template-columns:repeat(3,minmax(0,1fr))}.columns{grid-template-columns:1fr}.row{grid-template-columns:1fr 1.6fr}.row>:nth-child(3){grid-column:1/-1;text-align:left}}
+@media(max-width:620px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stats>div:last-child{grid-column:1/-1}.row,.mini{grid-template-columns:1fr}.box,.stats>div{padding:10px}.tools button{padding:7px 8px}.balance{gap:8px}.stats{gap:5px}.stats>div{padding:6px 9px}.stats strong{font-size:18px}.stats>div:last-child{display:flex;align-items:center;justify-content:space-between}.head h2{font-size:21px}.row small{line-height:1.55}}
+</style>
