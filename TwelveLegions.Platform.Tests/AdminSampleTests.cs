@@ -86,7 +86,17 @@ public sealed class AdminSampleTests(ITestOutputHelper log)
             var q = new L12CardAnalyticsQuery(FromUtc: DateTimeOffset.Parse("2026-11-13T00:00:00Z"),
                 ToUtc: DateTimeOffset.Parse("2026-12-12T23:59:59Z"),
                 MinimumSampleSize: 10, EffectVersion: recorder.CurrentAnalyticsEffectVersion);
-            var today = new DateTimeOffset(AdminSampleData.Start(until,7,4).UtcDateTime.Date, TimeSpan.Zero);
+            // Fixture clock is 16:xx UTC. The latest Beijing 05:00 was 21:00 UTC yesterday.
+            var today = new DateTimeOffset(AdminSampleData.Start(until,7,4).UtcDateTime.Date, TimeSpan.Zero).AddDays(-1);
+            var slot = today.AddHours(21);
+            var beijing = slot.ToOffset(TimeSpan.FromHours(8));
+            Assert.Equal(5,beijing.Hour);
+            Assert.Equal(slot.AddDays(-1),MatchRecorder.BalanceSlot(beijing.AddSeconds(-1)));
+            Assert.Equal(slot,MatchRecorder.BalanceSlot(beijing));
+            Assert.Equal(slot,MatchRecorder.BalanceSlot(beijing.AddHours(3)));
+            Assert.Equal(slot,MatchRecorder.BalanceSlot(beijing.AddHours(15)));
+            Assert.Equal(slot.AddDays(1),MatchRecorder.BalanceSlot(beijing.AddDays(1)));
+            Assert.Equal(TimeSpan.FromSeconds(1),MatchRecorder.BalanceWakeDelay(beijing.AddSeconds(-1),TimeSpan.FromMinutes(5)));
             var excluded = data.Platform.ReadCommittedStatisticsExclusions();
             var prepared = q with { FromUtc=today.AddDays(-30), ToUtc=today, MinimumSampleSize=10,
                 ExcludedMatchIds=excluded.MatchIds.ToArray(), ExcludedAccountIds=excluded.AccountIds.ToArray() };
@@ -94,8 +104,14 @@ public sealed class AdminSampleTests(ITestOutputHelper log)
                 recorder.ReadBalanceAsync(query, default, new CardAnalyticsRequestTiming(), true);
             var pending = await Assert.ThrowsAsync<CardAnalyticsUnavailableException>(() => GetReport(prepared));
             Assert.Equal("balance_preparing", pending.Code);
+            await recorder.PrepareBalanceWindowsAsync(data.Platform,slot.AddSeconds(-1),default);
+            var previous = JsonSerializer.SerializeToElement(await recorder.ReadBalanceAsync(prepared,default,new(),true,latest:true));
+            Assert.True(previous.GetProperty("Previous").GetBoolean());
+            Assert.Equal(today.AddDays(-2).ToString("yyyy-MM-dd"),previous.GetProperty("Through").GetString());
+            var oldStamp = previous.GetProperty("Snapshot").GetString();
+            await Assert.ThrowsAsync<CardAnalyticsUnavailableException>(() => GetReport(prepared));
             var clock = Stopwatch.StartNew();
-            await recorder.PrepareBalanceWindowsAsync(data.Platform, today, default);
+            await recorder.PrepareBalanceWindowsAsync(data.Platform, slot, default);
             var elapsed = clock.ElapsedMilliseconds;
             var hit = new CardAnalyticsRequestTiming();
             var view = await recorder.ReadBalanceAsync(prepared, default, hit, true);
@@ -130,13 +146,42 @@ public sealed class AdminSampleTests(ITestOutputHelper log)
             var size = JsonSerializer.SerializeToUtf8Bytes(view).Length;
             log.WriteLine($"BAL-1216 prepareBothMs={elapsed} summaryBytes={size} cardPageBytes={JsonSerializer.SerializeToUtf8Bytes(next).Length}");
             Assert.InRange(size,1,32768);
-            await recorder.PrepareBalanceWindowsAsync(data.Platform,today.AddMinutes(5),default);
+            await recorder.PrepareBalanceWindowsAsync(data.Platform,slot.AddMinutes(5),default);
             Assert.Equal(stamp,JsonSerializer.SerializeToElement(await GetReport(prepared)).GetProperty("Snapshot").GetString());
             await Assert.ThrowsAsync<CardAnalyticsUnavailableException>(() =>
                 recorder.ReadBalanceAsync(prepared,default,hit,true,"all",2,"old"));
             await Assert.ThrowsAsync<CardAnalyticsUnavailableException>(() =>
                 GetReport(prepared with { ExcludedMatchIds=["additional"] }));
+            await recorder.PrepareBalanceWindowsAsync(data.Platform,slot.AddHours(15),default);
+            var latest = JsonSerializer.SerializeToElement(await recorder.ReadBalanceAsync(prepared,default,new(),true,latest:true));
+            Assert.Equal(stamp,latest.GetProperty("Snapshot").GetString());
+            Assert.False(latest.GetProperty("Previous").GetBoolean());
+            Assert.Equal(today.AddDays(-1).ToString("yyyy-MM-dd"),latest.GetProperty("Through").GetString());
+            Assert.NotEqual(oldStamp,stamp);
+            await Assert.ThrowsAsync<CardAnalyticsUnavailableException>(() =>
+                recorder.ReadBalanceAsync(prepared,default,hit,true,"research",1,oldStamp));
+            var liveEpoch = recorder.AnalyticsCacheEpoch;
+            var frozenEpoch = recorder.CardJobEpoch(true);
+            var frozen = await recorder.ExecuteCardAnalyticsAsync<string>("frozen-window",frozenEpoch,default,new(),
+                execution =>
+                {
+                    recorder.InvalidateLiveAnalyticsCache();
+                    execution.Check();
+                    return "completed";
+                },cacheResult:false,scheduled:true);
+            Assert.Equal("completed",frozen);
+            Assert.NotEqual(liveEpoch,recorder.AnalyticsCacheEpoch);
+            Assert.Equal(frozenEpoch,recorder.CardJobEpoch(true));
+            await Assert.ThrowsAsync<CardAnalyticsUnavailableException>(() =>
+                recorder.ExecuteCardAnalyticsAsync<string>("frozen-window",liveEpoch,default,new(),_=>"stale"));
+            Assert.Equal(stamp,JsonSerializer.SerializeToElement(await GetReport(prepared)).GetProperty("Snapshot").GetString());
+            Assert.Equal(new[]{5,15,45,120,120},Enumerable.Range(1,5)
+                .Select(i=>(int)MatchRecorder.BalanceRetryDelay(i).TotalMinutes).ToArray());
             recorder.InvalidateAnalyticsCache();
+            Assert.NotEqual(frozenEpoch,recorder.CardJobEpoch(true));
+            await Assert.ThrowsAsync<CardAnalyticsUnavailableException>(() =>
+                recorder.ExecuteCardAnalyticsAsync<string>("frozen-window",frozenEpoch,default,new(),_=>"stale",
+                    cacheResult:false,scheduled:true));
             await Assert.ThrowsAsync<CardAnalyticsUnavailableException>(() => GetReport(prepared));
             var global = await recorder.ReadGlobalAnalyticsAsync(until.AddDays(-59), until, data.Platform.Accounts());
             Assert.Equal(240, global.Days.Sum(d => d.Participation!.Ranked.Matches));

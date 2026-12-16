@@ -1,6 +1,7 @@
 import type { AdminAnalyticsOutcomes, AdminMasterAnalyticsReport, AdminVersionScope, EnvironmentSummary } from '../platform'
 
 export interface BalanceScope {
+  latest?: boolean
   from: string; to: string; minimumSample: number; effectVersion: string; seasonId: string; excludeOutcomes: string
 }
 export interface BalanceTarget {
@@ -18,6 +19,7 @@ export interface BalanceCard extends People {
 }
 export interface BalanceSlice { items: BalanceCard[]; total: number; page: number; snapshot: string; group: string; generated: string }
 export interface BalanceReport {
+  through?: string; previous?: boolean
   scheduled: boolean; snapshot: string; generated: string; alertCount: number; handCount: number; carriedCount: number
   environment: EnvironmentSummary
   masters: (People & { masterId: string; samples: number; wins: number })[]
@@ -37,6 +39,14 @@ function people(p: People, n: number) {
   const limited = peak == null || peak > .25 || (p.known ?? 0) < n * .8
   return { limited, label: (p.players ?? '—') + ' 名已知玩家 · 单人最高 ' + percent(peak) +
     (p.known !== n ? ' · 已识别 ' + (p.known ?? '—') + '/' + n : '') + (limited ? ' · 留意样本来源' : '') }
+}
+export function publishedWindow(r: BalanceReport, scope: BalanceScope): BalanceScope {
+  if (!scope.latest) return scope
+  const span=Date.parse(scope.to)-Date.parse(scope.from)
+  if (!r.scheduled || !r.through || !/^\d{4}-\d{2}-\d{2}$/.test(r.through) ||
+      !Number.isFinite(Date.parse(r.through)) || ![6,29].includes(span/86400000))
+    throw new Error('服务器未返回完整的定时范围，请刷新')
+  return {...scope,from:new Date(Date.parse(r.through)-span).toISOString().slice(0,10),to:r.through}
 }
 export function verifyBalance(r: BalanceReport, scope: BalanceScope) {
   const v = r.versionScope

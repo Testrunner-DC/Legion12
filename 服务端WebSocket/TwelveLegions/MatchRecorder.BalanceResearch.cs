@@ -61,16 +61,18 @@ public sealed partial class MatchRecorder
     }
 
     private async Task<Research> PrepareResearchAsync(L12CardAnalyticsQuery scope, L12PlatformStore platform,
+        L12EnvironmentSummary expected,
         CancellationToken token)
     {
         var duration = scope.ToUtc - scope.FromUtc;
         DesignBaseline? before = null;
         if (duration?.TotalDays is 7 or 30 && scope.SeasonId is null)
             before = await ReadStudyProjectionAsync("balance-before",scope with
-                { ToUtc=scope.FromUtc, FromUtc=scope.FromUtc-duration },token,new(),Baseline);
+                { ToUtc=scope.FromUtc, FromUtc=scope.FromUtc-duration },token,new(),Baseline,scheduled:true);
         return await ReadStudyProjectionAsync("balance-evidence",scope,token,new(),(db,tx,q,outcomes) =>
         {
             var env = ReadEnvironmentSummary(db,tx);
+            if (env != expected) throw CardAnalyticsUnavailableException.Changed();
             if (env.Samples > 40000) throw new ArgumentException("深度观察超过四万份，请缩短范围");
             using var cmd = db.CreateCommand();
             cmd.Transaction = tx;
@@ -99,7 +101,7 @@ public sealed partial class MatchRecorder
             var tiers = platform.StudyTiers(seats.Where(s=>s.Player.Length>0).Select(s=>(s.Match,s.Player)).ToHashSet(),token);
             var zone = ReadTempo(db,tx,seats);
             return ResearchFromSeats(seats,tiers,before,zone,env,Math.Max(30,q.MinimumSampleSize),token);
-        });
+        },scheduled:true);
     }
 
     private static object ReadTempo(SqliteConnection db, SqliteTransaction tx, List<DesignSeat> seats)

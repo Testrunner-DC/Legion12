@@ -75,12 +75,12 @@ public sealed partial class MatchRecorder
     private async Task<T> ReadStudyProjectionAsync<T>(string kind, L12CardAnalyticsQuery query,
         CancellationToken token, CardAnalyticsRequestTiming timing,
         Func<SqliteConnection, SqliteTransaction, L12CardAnalyticsQuery, L12AnalyticsOutcomes?, T> project,
-        string? focus = null) where T : class
+        string? focus = null, bool scheduled = false) where T : class
     {
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
         budget.CancelAfter(CardAnalyticsHardBudget);
-        var epoch = AnalyticsCacheEpoch;
+        var epoch = CardJobEpoch(scheduled);
         try
         {
             var scope = NormalizeAnalyticsQuery(query);
@@ -97,13 +97,13 @@ public sealed partial class MatchRecorder
                     execution.Check();
                     tx.Commit();
                     return projection;
-                }, cacheResult: false);
-            if (AnalyticsCacheEpoch != epoch) throw CardAnalyticsUnavailableException.Changed();
+                }, cacheResult: false, scheduled: scheduled);
+            if (CardJobEpoch(scheduled) != epoch) throw CardAnalyticsUnavailableException.Changed();
             return result!;
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
-            if (AnalyticsCacheEpoch != epoch) throw CardAnalyticsUnavailableException.Changed();
+            if (CardJobEpoch(scheduled) != epoch) throw CardAnalyticsUnavailableException.Changed();
             throw CardAnalyticsUnavailableException.TimedOut();
         }
         finally { timing.SetTotal(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds); }

@@ -9,9 +9,10 @@ const entry = `
 import {createApp,h} from 'vue'
 import {createMemoryHistory,createRouter} from 'vue-router'
 import Page from '/src/l12/site/AdminCardAnalyticsPage.vue'
-import {adminApi,authState,platformState,adminSample} from '/src/l12/platform.ts'
+import {adminApi,authState,platformState,adminSample,PlatformRequestError} from '/src/l12/platform.ts'
 import '/src/style.css'
-adminSample.until='2026-12-12'
+const preparing=location.search.includes('preparing')
+if(!preparing)adminSample.until='2026-12-12'
 adminSample.info={season:'demo'}
 platformState.account={id:'fixture',permissions:['admin.analytics.read'],permissionVersion:1}
 authState.verified=true
@@ -48,9 +49,12 @@ adminApi.balanceResearch=async (q,group,page,snapshot)=>{
 window.calls=[]
 adminApi.balanceOverview=async q=>{
   window.calls.push(q)
+  if(preparing && Date.parse(q.to)-Date.parse(q.from)===29*86400000)
+    throw new PlatformRequestError('等待下一次整理',503,'balance_preparing','fixture')
   if(window.fail)throw Error('合成读取错误')
   if(window.late)await new Promise(resolve=>window.resume=resolve)
   if(window.empty)return {...data,environment:{...env,matches:0,samples:0},versionScope:{...versionScope,environment:{matches:0,samples:0}},outcomes:{...outcomes,selected:0},masters:[],cards:[],total:0,alertCount:0,handCount:0,carriedCount:0,matchups:[]}
+  if(preparing)return {...data,previous:true,through:'2026-12-10'}
   return data
 }
 adminApi.cardAnalyticsDetail=async(id,q)=>{window.detail={id,q};return {summary:{...data.cards[0],gihWins:28,gnsWins:16,gihWinRate:.8,gnsWinRate:16/35,handCoverageSamples:70,averageQuantity:2,inclusionRate:70/240,winRate:44/70,eligibleSampleSize:240,includedMatches:60},breakdowns:[],quantityDistribution:[],turnDistribution:[],matchups:[],recentMatches:[],versionScope,outcomes}}
@@ -62,7 +66,7 @@ createApp({render:()=>h(Page)}).use(router).mount('#app')
 const server=await createServer({configLoader:'runner',server:{host:'127.0.0.1',port:0},plugins:[{
  name:'balance-fixture',resolveId:id=>id==='/balance-fixture.js'?id:null,load:id=>id==='/balance-fixture.js'?entry:null,
  configureServer(s){s.middlewares.use((req,res,next)=>{
-  if(req.url==='/balance-test'){res.setHeader('Content-Type','text/html;charset=utf-8');res.end('<meta name="viewport" content="width=device-width"><style>body{background:#091119;margin:0}#app{padding:12px;max-width:1280px;margin:auto;height:100vh;overflow:auto}</style><div id="app"></div><script type="module" src="/balance-fixture.js"></script>');return}
+  if(req.url?.split('?')[0]==='/balance-test'){res.setHeader('Content-Type','text/html;charset=utf-8');res.end('<meta name="viewport" content="width=device-width"><style>body{background:#091119;margin:0}#app{padding:12px;max-width:1280px;margin:auto;height:100vh;overflow:auto}</style><div id="app"></div><script type="module" src="/balance-fixture.js"></script>');return}
   next()
  })}
 }]})
@@ -142,6 +146,18 @@ try{
  await page.evaluate(()=>{window.revoke();window.resume()})
  await page.waitForTimeout(150)
  assert.equal(await page.locator('.stats').count(),0)
+ await page.goto(server.resolvedUrls.local[0]+'balance-test?preparing')
+ await page.getByText(/当前显示已整理的近 7 日/).waitFor()
+ assert.equal(await button('近 7 日').getAttribute('aria-pressed'),'true')
+ assert.equal(await page.evaluate(()=>window.calls.length),2)
+ assert.equal(await page.evaluate(()=>window.calls.every(q=>q.latest)),true)
+ await page.getByText(/当前显示上一期，统计截至 2026-12-10/).waitFor()
+ await page.getByText(/每日北京时间 05:00/).waitFor()
+ await page.getByText(/2026-12-04 至 2026-12-10/).first().waitFor()
+ await button('重新查看近 30 日').click()
+ await page.getByText(/等待下一次整理/).waitFor()
+ assert.equal(await page.evaluate(()=>window.calls.length),3)
+ assert.equal(await button('近 30 日').getAttribute('aria-pressed'),'true')
  assert.deepEqual(errors,[])
  console.log('BAL-1216 browser: five widths, card and matrix drill-through, retry, empty, revoked stale response passed')
 }finally{await browser?.close();await server.close()}

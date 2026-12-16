@@ -1209,6 +1209,8 @@ function retryableReadFailure(error: unknown) {
   return error instanceof PlatformRequestError
     // 429 is a deliberate admission decision. Retrying it here would amplify traffic precisely
     // while the server is asking this client to stop; surface it to the caller immediately.
+    // A report becomes ready on the server clock, not on an HTTP retry.
+    && error.code !== 'balance_preparing' && error.code !== 'study_unavailable'
     && [408, 425, 500, 502, 503, 504].includes(error.status)
 }
 
@@ -1695,6 +1697,7 @@ export function localDateBoundary(value: string | undefined, inclusiveEnd = fals
 function balanceURL(query: import('./site/balanceOverview').BalanceScope, extra: Record<string,string> = {}) {
   const params = new URLSearchParams({view:'balance', effectVersion:query.effectVersion,
     minimumSampleSize:String(query.minimumSample), ...extra})
+  if(query.latest) params.set('prepared','latest')
   if (query.from) params.set('fromUtc',analyticsDateBoundary(query.from)!)
   if (query.to) params.set('toUtc',analyticsDateBoundary(query.to,true)!)
   if (query.seasonId) params.set('seasonId',query.seasonId)

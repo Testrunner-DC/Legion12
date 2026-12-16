@@ -536,7 +536,8 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                     var source = AdminRecorder(request);
                     var balance = await source.ReadBalanceAsync(CardAnalyticsQuery(request),
                         cancellation.Token, timing, ReferenceEquals(source, _recorder),
-                        QueryValue(request, "group"), QueryInt(request, 1, "slice"), QueryValue(request, "snapshot"));
+                        QueryValue(request, "group"), QueryInt(request, 1, "slice"), QueryValue(request, "snapshot"),
+                        QueryValue(request, "prepared") == "latest");
                     _platform.RecordAdminRead(authenticated.Account, permission, "analytics", "read-card-balance",
                         "cards", AuditContext(request, permission), cancellation.Token);
                     return Results.Ok(balance);

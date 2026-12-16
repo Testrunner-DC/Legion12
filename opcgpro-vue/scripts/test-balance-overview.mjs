@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { summarize, verifyBalance } from '../src/l12/site/balanceOverview.ts'
+import { summarize, verifyBalance, publishedWindow } from '../src/l12/site/balanceOverview.ts'
 const scope={minimumSample:10,effectVersion:'current',excludeOutcomes:''}
 const card={cardId:'focus',sampleSize:70,wins:44,gihSamples:35,gnsSamples:35,unknownHandSamples:0,notStartedSamples:0,
   inHandWinRateDelta:12/35,interval:{low:.023,high:.595},players:40,known:70,peak:3,compared:0,carried:0}
@@ -12,6 +12,11 @@ const data={environment:{matches:120,samples:240,firstWins:82,firstSamples:120,i
   total:21,cards:[...Array.from({length:20},(_,i)=>({...card,cardId:String(i),inHandWinRateDelta:0})),card]}
 const summary={...data,alertCount:1,handCount:21,carriedCount:0,cards:[card],snapshot:'example',generated:new Date().toISOString()}
 verifyBalance(summary,scope)
+const latest={...scope,latest:true,from:'2026-11-13',to:'2026-12-12'}
+const published={...summary,scheduled:true,through:'2026-12-10'}
+assert.deepEqual(publishedWindow(published,latest),{...latest,from:'2026-11-11',to:'2026-12-10'})
+assert.equal(publishedWindow(published,scope),scope)
+assert.throws(()=>publishedWindow(summary,latest))
 for (const edit of [{total:0},{minimum:31},{versionScope:null},{outcomes:{excluded:'surrender',selected:120}}])
   assert.throws(()=>verifyBalance({...summary,...edit},scope))
 const run=(extra={})=>summarize({...data,...extra},id=>id)

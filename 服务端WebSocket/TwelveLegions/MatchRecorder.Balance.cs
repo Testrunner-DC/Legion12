@@ -12,16 +12,16 @@ public sealed partial class MatchRecorder
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
         budget.CancelAfter(CardAnalyticsHardBudget);
-        var epoch = AnalyticsCacheEpoch;
+        var epoch = CardJobEpoch(preparing);
         try
         {
             return (await ExecuteCardAnalyticsAsync<BalanceBundle>(AnalyticsResultCacheKey(
                 preparing ? "scheduled-balance" : "custom-balance", scope), epoch, budget.Token,
-                timing, execution => ComputeBalance(execution, scope), cacheResult: !preparing))!;
+                timing, execution => ComputeBalance(execution, scope), cacheResult: !preparing, scheduled: preparing))!;
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
-            if (AnalyticsCacheEpoch != epoch) throw CardAnalyticsUnavailableException.Changed();
+            if (CardJobEpoch(preparing) != epoch) throw CardAnalyticsUnavailableException.Changed();
             throw CardAnalyticsUnavailableException.TimedOut();
         }
         finally { timing.SetTotal(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds); }
@@ -109,19 +109,21 @@ public sealed partial class MatchRecorder
         private readonly int _carried = cards.Count(c => c.Delta.HasValue);
         private readonly object[] _masters = masters.ToArray();
 
+        public L12EnvironmentSummary Population => environment;
+
         public void CheckSnapshot(string? snapshot)
         {
             if (snapshot != _id)
                 throw new CardAnalyticsUnavailableException("balance_changed","总览已更新，请刷新后再查看",409);
         }
 
-        public object Slice(string? group, int page, string? snapshot, bool scheduled)
+        public object Slice(string? group, int page, string? snapshot, bool scheduled, string? through, bool previous)
         {
             if (group is null)
                 return new { Environment = environment, Masters = _masters, Matchups = pairs,
                     Cards = _alerts.Take(5).ToArray(), Total = cards.Length, AlertCount = _alerts.Length,
                     HandCount = _hand, CarriedCount = _carried, Snapshot = _id, Generated = generated,
-                    Scheduled = scheduled, summary.Outcomes, summary.VersionScope, Minimum = minimum };
+                    Scheduled = scheduled, Through = through, Previous = previous, summary.Outcomes, summary.VersionScope, Minimum = minimum };
             if (page is < 1 or > 200) throw new ArgumentException("单卡页码超出范围");
             if (scheduled) CheckSnapshot(snapshot);
             var filtered = group switch

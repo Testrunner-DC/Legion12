@@ -9,7 +9,7 @@ public sealed partial class MatchRecorder
         InvalidateLiveAnalyticsCache();
         ForgetPreparedBalance();
     }
-    private void InvalidateLiveAnalyticsCache() => Interlocked.Increment(ref _analyticsCacheEpoch);
+    internal void InvalidateLiveAnalyticsCache() => Interlocked.Increment(ref _analyticsCacheEpoch);
 
     internal string CurrentAnalyticsEffectVersion => L12AnalyticsEffectVersion.ForCatalog(ResolveJournalCatalog());
 

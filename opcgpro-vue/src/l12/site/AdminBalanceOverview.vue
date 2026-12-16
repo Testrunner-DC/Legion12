@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { adminApi, adminSample, adminStudyDate, authState, getEffectiveOperationsPolicy, hasPermission, platformState } from '../platform'
+import { PlatformRequestError, adminApi, adminSample, adminStudyDate, authState, getEffectiveOperationsPolicy, hasPermission, platformState } from '../platform'
 import { loadDeckCatalog, type DeckCard } from '../decks'
 import CardImage from '../CardImage.vue'
-import { percent, points, rate, summarize, verifyBalance, type BalanceReport, type BalanceSlice, type BalanceScope, type BalanceTarget } from './balanceOverview'
+import { percent, points, rate, summarize, verifyBalance, publishedWindow, type BalanceReport, type BalanceSlice, type BalanceScope, type BalanceTarget } from './balanceOverview'
 import { asDuration } from './environmentScope'
 import { queryMinimum } from './cardHandMetrics'
 import AnalyticsOutcomes, { outcomeLabel } from './AnalyticsOutcomes.vue'
@@ -56,9 +56,11 @@ async function loadCards(page=1) {
 }
 watch([tab,filter,report],()=>void loadCards(),{flush:'post'})
 let generation = 0
+const showingWeek = ref(false)
 let disposed = false
 function clear() {
   generation++
+  showingWeek.value = false
   report.value = undefined
   applied.value = undefined
   error.value = ''
@@ -69,33 +71,62 @@ function clear() {
 watch(scope,clear,{deep:true,flush:'sync'})
 watch([()=>adminSample.revision,()=>platformState.account?.id,()=>platformState.account?.permissionVersion,
   ()=>platformState.token,()=>authState.verified],clear,{flush:'sync'})
-function setPeriod(next: typeof period.value) {
+function setPeriod(next: typeof period.value, initial=false) {
   period.value = next
   scope.value.seasonId = next==='season' ? season.value : ''
   if (next==='custom') { clear(); return }
   const end = adminStudyDate().getTime() - (adminSample.until ? 0 : 86400000)
   scope.value.from = next==='season' ? '' : new Date(end-(Number(next)-1)*86400000).toISOString().slice(0,10)
   scope.value.to = next==='season' ? '' : new Date(end).toISOString().slice(0,10)
-  void load()
+  void readOverview(initial)
 }
-async function load() {
+function load() { return readOverview(false) }
+async function readOverview(initial:boolean) {
   scope.value.minimumSample = queryMinimum(scope.value.minimumSample)
   clear()
   if (!hasPermission('admin.analytics.read')) { error.value='当前账号无法读取分析'; return }
   if (!scope.value.seasonId && (!scope.value.from || !scope.value.to || scope.value.from>scope.value.to)) {
     error.value='请选择完整的开局日期范围'; return
   }
-  const query = {...scope.value}
+  const query = {...scope.value,latest:!adminSample.until && (period.value==='30' || period.value==='7') &&
+    scope.value.minimumSample===10 && scope.value.effectVersion==='current' &&
+    !scope.value.excludeOutcomes && !scope.value.seasonId}
   const request = generation
   busy.value = true
   try {
     const data = await adminApi.balanceOverview(query)
     if (request!==generation || disposed) return
     verifyBalance(data,query)
-    applied.value = {...query,effectVersion:data.versionScope.appliedEffectVersion!}
+    const actual=publishedWindow(data,query)
+    scope.value.from=actual.from
+    scope.value.to=actual.to
+    applied.value = {...actual,effectVersion:data.versionScope.appliedEffectVersion!}
     if (!data.scheduled && ['构筑与组合','单卡热度','环境与节奏'].includes(tab.value)) tab.value='重点关注'
     report.value = data
   } catch (cause) {
+    if (request!==generation || disposed) return
+    if (initial && !adminSample.until && cause instanceof PlatformRequestError &&
+        cause.status===503 && cause.code==='balance_preparing' && hasPermission('admin.analytics.read')) {
+      const week={...query,from:new Date(Date.parse(query.to)-6*86400000).toISOString().slice(0,10)}
+      try {
+        const fallback=await adminApi.balanceOverview(week)
+        if (request!==generation || disposed || !hasPermission('admin.analytics.read')) return
+        verifyBalance(fallback,week)
+        if (fallback.scheduled) {
+          const actual=publishedWindow(fallback,week)
+          period.value='7'
+          scope.value.from=actual.from
+          scope.value.to=actual.to
+          applied.value={...actual,effectVersion:fallback.versionScope.appliedEffectVersion!}
+          report.value=fallback
+          showingWeek.value=true
+          return
+        }
+      } catch (cause7) {
+        if (request!==generation || disposed) return
+        if (cause7 instanceof PlatformRequestError && cause7.code!=='balance_preparing') cause=cause7
+      }
+    }
     if (request===generation) error.value = cause instanceof Error ? cause.message : '总览读取失败，请重试'
   } finally { if (request===generation) busy.value = false }
 }
@@ -117,7 +148,7 @@ const bubbles = computed(()=>{
 const selected = ref('')
 const hover = computed(()=>bubbles.value.find(m=>m.id===selected.value) ?? bubbles.value[0])
 onMounted(()=>{
-  setPeriod('30')
+  setPeriod('30',true)
   void loadDeckCatalog().then(items=>{ if (!disposed) catalog.value=new Map(items.map(c=>[c.id,c])) }).catch(()=>{})
   if (adminSample.info) season.value=adminSample.info.season
   else void getEffectiveOperationsPolicy().then(p=>{if(!disposed) season.value=p.season?.id || ''}).catch(()=>{})
@@ -152,7 +183,9 @@ onBeforeUnmount(()=>{disposed=true;clear()})
     <p v-if="busy" role="status">正在核对主宰、对阵和全池单卡…</p>
     <p v-else-if="error" role="alert">{{ error }} <button @click="load">重试</button> <button @click="openList">查看卡牌清单</button></p>
     <template v-else-if="report && result && env">
-      <small>{{ report.scheduled?'定时整理 · 每日北京时间 08:00、20:00 后更新':'按所选条件整理' }}　{{ new Date(report.generated).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}) }} 北京时间 · 详情按当前记录复核</small>
+      <p v-if="report.previous" role="status">本期仍在整理，当前显示上一期，统计截至 {{ report.through }}（UTC 开局日）。</p>
+      <p v-if="showingWeek" role="status" class="tools">近 30 日尚未整理好，当前显示已整理的近 7 日。<button @click="setPeriod('30')">重新查看近 30 日</button></p>
+      <small>{{ report.scheduled?'每日北京时间 05:00 整理 · 生成于':'按所选条件整理' }}　{{ new Date(report.generated).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}) }} 北京时间 · 详情按当前记录复核</small>
       <div class="stats">
         <div><small>有效排位</small><strong>{{ env.matches }} 场</strong>{{ env.samples }} 份参赛方</div>
         <div><small>已知玩家</small><strong>{{ env.distinctPlayers }} 人</strong>未知 {{ env.samples-env.knownPlayerSamples }} 份</div>
