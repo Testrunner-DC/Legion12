@@ -1496,15 +1496,33 @@ function foldCauseDetails(rows: LogRow[], ordered: ActionEvent[]) {
     }
   }
   const folded: LogRow[] = []
+  // Only within this projection. A head with existing details can have
+  // unshown summaries beyond SUMMARY_LIMIT, so keep its full replay path.
+  const appendOnly = new Map<LogLineRow, string>()
+  const progressPart = (part: LogPart) => /效果段[:：]\s*\d+\s*段完成/.test(part.text)
   for (const row of rows) {
     if (row.kind !== 'line') { folded.push(row); continue }
     const cause = causes.get(row) ?? row.sequence
     const head = heads.get(cause)
     if (head && cause !== row.sequence) {
       // 懒赋值：只有真的收到结算细节时才写出 detail，保持无明细行与既有断言（detail 未定义）一致。
+      let text = appendOnly.get(head)
+      if (text === undefined && !head.detail && !head.parts.some(progressPart))
+        text = head.parts.map(part => part.text).join('')
+      if (text !== undefined) {
+        // With a growing header, every earlier outcome remains either
+        // displayed or suppressed. Only the new detail can add a summary.
+        head.detail ??= []
+        head.detail.push(row)
+        const addition = summaryParts([row], text, standaloneTexts)
+        head.parts.push(...addition)
+        if (addition.some(progressPart)) appendOnly.delete(head)
+        else appendOnly.set(head, text + (addition[0]?.text ?? ''))
+        continue
+      }
       head.detail = [...(head.detail ?? []), row]
       // 行首去掉噪声后缀，再拼上结果摘要，保证不展开也能读完有用信息。
-      head.parts = [...head.parts.filter(part => !/效果段[:：]\s*\d+\s*段完成/.test(part.text)),
+      head.parts = [...head.parts.filter(part => !progressPart(part)),
         ...summaryParts(head.detail, head.parts.map(part => part.text).join(''), standaloneTexts)]
       continue
     }

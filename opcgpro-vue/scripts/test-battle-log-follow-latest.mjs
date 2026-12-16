@@ -109,6 +109,24 @@ await check('long action chains are indexed once and unordered duplicate histori
   assert.deepEqual(project([...rows].reverse()), ordered)
   assert.deepEqual(project([...rows, rows[17]]), ordered)
 })
+await check('one cause keeps every draw receipt and summarizes each outcome once', async () => {
+  const rows = Array.from({ length: 400 }, (_, i) => ({
+    ...event(i + 2, '抽取' + (1 + i % 3) + '张'), causeSequence: 1,
+  }))
+  const source = [event(1), ...rows]
+  const before = structuredClone(source)
+  const project = events => logViewModel.projectLog(events, 0, ['甲', '乙'])
+  const result = project(source)
+  assert.equal(result.length, 1)
+  assert.deepEqual(result[0].parts, [{ text: '抽取' }])
+  assert.deepEqual(result[0].detail.map(item => item.sequence), rows.map(row => row.sequence))
+  assert.deepEqual(project([...source].reverse()), result)
+  assert.deepEqual(source, before)
+  const changed = project([event(1), { ...rows[0], type: 'move', text: '进入墓地' }, rows[1]])
+  assert.equal(changed[0].parts.map(part => part.text).join(''), '抽取：隐藏卡牌进入墓地')
+  assert.equal(changed[0].detail.length, 2)
+  assert.equal(result[0].detail.length, 400)
+})
 await check('mount and ordinary append follow actual compiled projection', async () => {
   const f = await fixture(); assert(f.atBottom()); assert.equal(f.state.followLatest, true)
   f.events.value.push(event(13)); await flush(); assert(f.atBottom()); f.app.unmount()
