@@ -49,13 +49,16 @@ public sealed class SnapshotRehearsal
         File.Copy(snapshot, output, overwrite: false);
     }
 
-    private static (long Revision, long Business, string Hash) Check(string db)
+    private static (long Revision, long Business, string Hash) Check(string db, bool split = true)
     {
         using var source = Open(db, SqliteOpenMode.ReadOnly);
         using var query = source.CreateCommand();
-        query.CommandText = """
+        query.CommandText = split ? """
             SELECT storage_revision,business_version,snapshot_sha256,snapshot_json
             FROM platform_state JOIN platform_body USING(singleton_id);
+            """ : """
+            SELECT storage_revision,business_version,snapshot_sha256,snapshot_json
+            FROM platform_state WHERE schema_version=15;
             """;
         using var row = query.ExecuteReader();
         Assert.True(row.Read());
@@ -66,6 +69,24 @@ public sealed class SnapshotRehearsal
         Assert.Equal(row.GetInt64(1), doc.RootElement.GetProperty("BusinessVersion").GetInt64());
         Assert.Equal(145, doc.RootElement.GetProperty("AdminCommands").GetArrayLength());
         return (row.GetInt64(0), row.GetInt64(1), row.GetString(2));
+    }
+
+    // A successful fresh login alone cannot establish that existing sessions survived.
+    private static byte[] SessionDigest(string db)
+    {
+        using var source = Open(db, SqliteOpenMode.ReadOnly);
+        using var query = source.CreateCommand();
+        query.CommandText = """
+            SELECT json_array(id,token_hash,account_id,created_utc,expires_utc,revoked_utc,
+                              auth_strength,permission_version)
+            FROM account_sessions ORDER BY id;
+            """;
+        using var rows = query.ExecuteReader();
+        Assert.True(rows.HasRows);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        while (rows.Read())
+            hash.AppendData(Encoding.UTF8.GetBytes(rows.GetString(0)));
+        return hash.GetHashAndReset();
     }
 
     private static void RejectDamagedCopies(string input, string folder)
@@ -106,6 +127,15 @@ public sealed class SnapshotRehearsal
         Assert.True(phase is "split" or "back");
         var input = Path.Combine(root, phase!, "platform.db");
         File.Copy(input, db);
+        if (phase == "back")
+        {
+            // Compare against the last committed split backup, not the initial seed.
+            // Check before legacy startup or a new login can alter either domain.
+            var reference = Path.Combine(temp, "reference.db");
+            File.Copy(Path.Combine(root, "after.db"), reference);
+            Assert.Equal(Check(reference), Check(db, split: false));
+            Assert.Equal(SessionDigest(reference), SessionDigest(db));
+        }
         var store = new L12PlatformStore(path);
         if (phase == "back")
         {

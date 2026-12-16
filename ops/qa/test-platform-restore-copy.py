@@ -5,16 +5,54 @@ import importlib.util
 import os
 from pathlib import Path
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
 
-from platform_restore_copy import prepare_copy
+from platform_restore_copy import inspect_layout, prepare_copy
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("proof", ROOT / "ops/server/verify-l12-runtime-backup.py")
 proof = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(proof)
+
+
+def interrupt_copy(source, directory, target, stage):
+    """Exit this test child without unwinding SQLite or TemporaryDirectory."""
+    import platform_restore_copy as migration
+    rewrite, link = migration._rewrite_staged_layout, os.link
+    connect = sqlite3.connect
+
+    def interrupted_rewrite(db, original, version, facts, progress):
+        blocks = 0
+
+        def on_block():
+            nonlocal blocks
+            progress()
+            blocks += 1
+            if stage == "stream" and blocks == 2:
+                os._exit(73)  # At least one chunk written, transaction still open.
+
+        rewrite(db, original, version, facts, on_block)
+
+    class InterruptedConnection(sqlite3.Connection):
+        def commit(self):
+            super().commit()
+            if stage == "committed":
+                os._exit(73)
+
+    def publish(candidate, result):
+        link(candidate, result)
+        if stage == "published":
+            os._exit(73)
+
+    migration._rewrite_staged_layout = interrupted_rewrite
+    sqlite3.connect = lambda *args, **kwargs: connect(*args, factory=InterruptedConnection, **kwargs)
+    os.link = publish
+    prepare_copy(Path(source), Path(directory), target=int(target), deadline=time.monotonic() + 15)
+    raise AssertionError("Missing interruption at " + stage)
 
 
 class CopyTest(unittest.TestCase):
@@ -68,6 +106,64 @@ class CopyTest(unittest.TestCase):
             self.assertEqual(db.execute("SELECT schema_version,storage_revision,business_version,snapshot_json "
                                         "FROM platform_state").fetchall(), [(15, 43, 39, changed)])
         self.assertEqual(self.db.execute("SELECT storage_revision FROM platform_state").fetchone(), (42,))
+
+    def test_process_exit_preserves_source_and_only_publishes_complete_copies(self):
+        # Keep an uncheckpointed source in both directions. The v16 source
+        # includes a newer write that must survive rollback to v15.
+        self.copy("initial", 16)
+        split = self.root / "initial/platform.db"
+        writer = sqlite3.connect(split, isolation_level=None)
+        self.addCleanup(writer.close)
+        writer.executescript("""
+            PRAGMA journal_mode=WAL;
+            PRAGMA wal_autocheckpoint=0;
+            BEGIN IMMEDIATE;
+            INSERT INTO audit_entries VALUES(2,18);
+        """)
+        body = '{"demo":"迁移后写入"}' + ' ' * 262144
+        writer.execute("UPDATE platform_body SET snapshot_json=?", (body,))
+        writer.execute("UPDATE platform_state SET storage_revision=43,snapshot_sha256=?",
+                       (hashlib.sha256(body.encode()).hexdigest(),))
+        writer.commit()
+        for source, target, revision in [(self.source, 16, 42), (split, 15, 43)]:
+            wal = Path(str(source) + "-wal")
+            with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as prior:
+                prior.execute("BEGIN")
+                _, expected = inspect_layout(prior, time.monotonic() + 20)
+            original = [p.read_bytes() for p in (source, wal)]
+            self.assertTrue(original[1])
+            for stage in ("stream", "committed", "published"):
+                with self.subTest(target=target, stage=stage):
+                    name = f"interrupted-{target}-{stage}"
+                    folder = self.root / name
+                    child = subprocess.run(
+                        [sys.executable, "-B", "-c",
+                         "import runpy,sys; runpy.run_path(sys.argv[1])['interrupt_copy'](*sys.argv[2:])",
+                         str(Path(__file__).resolve()), str(source), str(folder), str(target), stage],
+                        cwd=Path(__file__).resolve().parent, timeout=20, capture_output=True)
+                    self.assertEqual(child.returncode, 73, child.stderr)
+                    self.assertEqual(original, [p.read_bytes() for p in (source, wal)])
+                    published = folder / "platform.db"
+                    self.assertEqual(published.exists(), stage == "published")
+                    self.deadline = time.monotonic() + 20
+                    with self.assertRaises(FileExistsError):
+                        self.copy(name, target, source)
+                    # An interrupted candidate is never used as the retry source.
+                    retry = name + "-retry"
+                    self.copy(retry, target, source)
+                    paths = [self.root / retry / "platform.db"]
+                    if stage == "published":
+                        paths.append(published)
+                    for path in paths:
+                        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as check:
+                            check.execute("BEGIN")
+                            version, facts = inspect_layout(check, self.deadline)
+                            self.assertEqual(facts, expected)
+                            self.assertEqual((version, facts[:2]), (target, (revision, 39)))
+                            self.assertEqual(check.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+                            self.assertEqual(check.execute("SELECT seq FROM audit_entries ORDER BY id").fetchall(),
+                                             [(17,)] if target == 16 else [(17,), (18,)])
+                    self.assertEqual(original, [p.read_bytes() for p in (source, wal)])
 
     def test_reuses_pages_both_ways_and_preserves_unrelated_rowids(self):
         self.db.execute("CREATE TABLE notes(value TEXT)")
