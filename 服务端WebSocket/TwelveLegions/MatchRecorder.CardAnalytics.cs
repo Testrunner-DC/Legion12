@@ -405,6 +405,10 @@ public sealed partial class MatchRecorder
         using var owned = transaction is null ? connection.BeginTransaction(deferred: true) : null;
         transaction ??= owned;
         var eligibleSelect = AnalyticsEligibleSelect(query, includeFacts, out var parameters, out var visibleWhere);
+        // The scope query can visit seats in time/index order. Cluster the
+        // temporary rows by the exact key used by the subsequent fact joins.
+        // This only controls physical insertion order, never result ranking.
+        var seatOrder = includeFacts && !eligibleOnly ? "ORDER BY m.match_id,p.player_index" : string.Empty;
         var inclusionFilter = targetCardId is null ? string.Empty : "WHERE d.card_id=$targetCard";
         var factFilter = targetCardId is null ? string.Empty : " AND f.card_id=$targetCard";
         var summaryFilter = targetCardId is null ? string.Empty : " AND summary.card_id=$targetCard";
@@ -489,7 +493,7 @@ public sealed partial class MatchRecorder
             DROP TABLE IF EXISTS temp.l12_analytics_eligible;
 
             CREATE TEMP TABLE l12_analytics_eligible AS
-            {eligibleSelect};
+            {eligibleSelect} {seatOrder};
             CREATE UNIQUE INDEX temp.ix_l12_analytics_eligible_owner
                 ON l12_analytics_eligible(match_id,player_index);
             -- Mode, time and master filters are already applied above. Subsequent

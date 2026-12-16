@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-perf-analytics-window",
+  "date": "2026-12-16",
+  "audience": "internal",
+  "reason": "卡牌统计临时表按对局和座位组织，降低列表和详情联查耗时，保留查询时限、样本口径及原有结果排序。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/MatchRecorder.CardAnalytics.cs"
+  ]
+}

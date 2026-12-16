@@ -982,6 +982,13 @@ public sealed class MatchAnalyticsTests
         Assert.True(detail.TurnDistribution.Count <= 200);
         Assert.True(detail.Matchups.Count <= 200);
         Assert.True(detail.RecentMatches.Count <= 20);
+        var overview = Assert.Single(page.Items, item => item.CardId == targetCard);
+        Assert.Equal(100_000, overview.SampleSize);
+        Assert.Equal(50_000, overview.IncludedMatches);
+        Assert.Equal(50_000, overview.Wins);
+        Assert.Equal(overview.SampleSize, detail.Summary.SampleSize);
+        Assert.Equal(overview.IncludedMatches, detail.Summary.IncludedMatches);
+        Assert.Equal(overview.Wins, detail.Summary.Wins);
         // Both seats carry the card. A match counts once per bucket and there is no
         // non-including control. Resolve same-day ties by the stored text ID.
         var master = Assert.Single(detail.Breakdowns, x => x.Dimension == "master" && x.Value == "MASTER-000");
