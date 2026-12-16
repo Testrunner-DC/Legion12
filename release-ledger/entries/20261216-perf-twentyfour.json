@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-perf-twentyfour",
+  "date": "2026-12-16",
+  "audience": "internal",
+  "reason": "对局日志在单次投影中复用回牌库分组结果，保持各视角可见信息、显示内容和演出时序。偏好迁移只用于隔离副本演练。",
+  "paths": [
+    "opcgpro-vue/src/l12/game/logViewModel.ts"
+  ]
+}
