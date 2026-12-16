@@ -21,6 +21,7 @@ import StatisticsScope from './StatisticsScope.vue'
 
 const emit = defineEmits<{ notice: [message: string] }>()
 const cards = ref<DeckCard[]>([])
+const props = defineProps<{ initial?: import('./balanceOverview').BalanceTarget }>()
 const report = ref<AdminMasterAnalyticsReport | null>(null)
 const selectedMasterId = ref('')
 const popularDeck = ref<AdminMasterAnalyticsReport['popularDecks'][number] | null>(null)
@@ -29,7 +30,7 @@ const errorText = ref('')
 const minimumSample = ref(1)
 const minimum = computed(() => directionMinimum(minimumSample.value))
 const sort = ref<'usage-rate'|'win-rate'>('usage-rate')
-const range = ref<'7d'|'30d'|'season'>('30d')
+const range = ref<'7d'|'30d'|'season'|'custom'>('30d')
 const effectVersion = ref('current')
 const opponentMasterId = ref('')
 const initiative = ref('')
@@ -83,6 +84,21 @@ function enterStudy() {
   void nextTick(() => studyHeading.value?.focus())
 }
 const throughYesterday = ref(!!adminSample.revision)
+const initial = props.initial
+if (initial) {
+  from.value = initial.scope.from
+  to.value = initial.scope.to
+  range.value = initial.scope.seasonId ? 'season' : 'custom'
+  effectVersion.value = initial.scope.effectVersion
+  minimumSample.value = initial.scope.minimumSample
+  excludeOutcomes.value = initial.scope.excludeOutcomes
+  if (initial.view === 'master') selectedMasterId.value = inspected.value = initial.id || ''
+  if (initial.view === 'matrix') {
+    pane.value = 'matrix'
+    opponentMasterId.value = initial.opponent || ''
+  }
+  if (initial.view === 'disaster') pane.value = 'disaster'
+}
 const overview = computed(() => {
   const opponents = new Map<string, { samples: number; wins: number }>()
   for (const cell of report.value?.matchups || []) {
@@ -152,7 +168,7 @@ function masterName(id: string) { return cardById.value.get(id)?.nameZh || id }
 function setRange(next: typeof range.value) {
   range.value = next
   const days = next === '7d' ? 7 : 30
-  const now = new Date(Date.now() - (throughYesterday.value && next !== 'season' ? 86400000 : 0))
+  const now = new Date(adminStudyDate().getTime() - (throughYesterday.value && !adminSample.revision && next !== 'season' ? 86400000 : 0))
   from.value = next === 'season' ? '' : dateText(new Date(now.getTime() - (days - 1) * 86400000))
   to.value = next === 'season' ? '' : dateText(now)
   void load()
@@ -231,13 +247,17 @@ onMounted(async () => {
   if (disposed) return
   if (catalog.status === 'fulfilled') cards.value = catalog.value
   if (policy.status === 'fulfilled') currentSeason.value = { id: policy.value.season.id, name: policy.value.season.name }
+  if (initial?.scope.seasonId && initial.scope.seasonId !== currentSeason.value?.id) {
+    errorText.value = '赛季已变更，请返回总览重新查询'
+    return
+  }
   await load()
 })
 </script>
 
 <template>
   <section class="master-analytics">
-    <div class="master-tools"><fieldset><legend>UTC 开局日</legend><button :class="{ active: range === '7d' }" @click="setRange('7d')">近 7 天</button><button :class="{ active: range === '30d' }" @click="setRange('30d')">近 30 天</button><button :class="{ active: range === 'season' }" :disabled="!currentSeason" @click="setRange('season')">本赛季</button></fieldset><label class="until"><input type="checkbox" v-model="throughYesterday" :disabled="range === 'season'" @change="setRange(range)">截至昨日</label><label>卡效版本<select v-model="effectVersion" aria-label="卡效版本" @change="load()"><option value="current">当前版本</option><option value="all">全部已记录版本</option><option v-if="effectVersion !== 'all' && effectVersion !== 'current'" :value="effectVersion">指定卡效版本</option></select></label><label>最低样本<input v-model.number="minimumSample" type="number" min="1" max="1000" @change="load()" /></label><label>列表排序<select v-model="sort" @change="load()"><option value="usage-rate">使用率</option><option value="win-rate">胜率</option></select></label><button class="refresh" :disabled="loading" @click="load()">{{ loading ? '读取中…' : '刷新' }}</button></div>
+    <div class="master-tools"><fieldset><legend>UTC 开局日</legend><button :class="{ active: range === '7d' }" @click="setRange('7d')">近 7 天</button><button :class="{ active: range === '30d' }" @click="setRange('30d')">近 30 天</button><button :class="{ active: range === 'season' }" :disabled="!currentSeason" @click="setRange('season')">本赛季</button></fieldset><label class="until"><input type="checkbox" v-model="throughYesterday" :disabled="range === 'season' || range === 'custom'" @change="setRange(range)">截至昨日</label><label>卡效版本<select v-model="effectVersion" aria-label="卡效版本" @change="load()"><option value="current">当前版本</option><option value="all">全部已记录版本</option><option v-if="effectVersion !== 'all' && effectVersion !== 'current'" :value="effectVersion">指定卡效版本</option></select></label><label>最低样本<input v-model.number="minimumSample" type="number" min="1" max="1000" @change="load()" /></label><label>列表排序<select v-model="sort" @change="load()"><option value="usage-rate">使用率</option><option value="win-rate">胜率</option></select></label><button class="refresh" :disabled="loading" @click="load()">{{ loading ? '读取中…' : '刷新' }}</button></div>
     <AnalyticsVersionScope v-if="report && appliedScope"
       :scope="appliedScope.masterId ? report.cards?.summary?.versionScope : report.versionScope"
       :mode="appliedScope.effectVersion" :subject="appliedScope.masterId ? masterName(appliedScope.masterId) : '全部主宰'"

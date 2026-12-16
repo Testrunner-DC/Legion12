@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-ui-editor",
+  "date": "2026-12-16",
+  "audience": "players",
+  "title": "牌库编辑器优化",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/L12DeckEditor.vue"
+      ],
+      "text": "牌库编辑器集中显示保存状态和构筑提示，卡图只用于查看详情，使用加减按钮调整数量。手机横屏可切换牌库、牌表和统计。"
+    }
+  ]
+}

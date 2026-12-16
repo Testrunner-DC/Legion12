@@ -544,6 +544,7 @@ function retireObservationForMatch(message: any) {
   l12State.rankedSettlement = null
   l12State.matchGovernanceResult = null
   l12State.spectating = false
+  l12State.director = false
   l12State.observerView = 'public'
   l12State.gmEnabled = false
   l12State.refereeControlsEnabled = false
@@ -616,6 +617,7 @@ export const l12State = reactive({
   room: null as RoomState | null,
   game: null as GameState | null,
   spectating: false,
+  director: false,
   observerView: 'public' as 'public' | 'referee',
   leavingRoom: false,
   gmEnabled: false,
@@ -995,6 +997,7 @@ export function connect(): Promise<void> {
           l12State.game = null
           l12State.rankedClock = null
           l12State.spectating = false
+          l12State.director = false
           l12State.observerView = 'public'
           l12State.gmEnabled = false
           l12State.refereeControlsEnabled = false
@@ -1158,6 +1161,7 @@ export function connect(): Promise<void> {
         l12State.rankedClock = null
         l12State.matchGovernanceResult = null
         l12State.spectating = false
+        l12State.director = false
         l12State.observerView = 'public'
         l12State.leavingRoom = false
         l12State.gmEnabled = false
@@ -1193,6 +1197,9 @@ export function connect(): Promise<void> {
             ? { ...(message.rankedClock as RankedClockView), receivedAtMs: Date.now() }
             : null
           l12State.spectating = Boolean(message.spectating)
+          l12State.director = Boolean(message.spectating && message.observerView === 'director'
+            && !message.gmEnabled && !message.refereeControlsEnabled)
+          if (l12State.director && message.directorTable) incoming.directorTable = message.directorTable
           l12State.observerView = message.spectating && message.observerView === 'referee' ? 'referee' : 'public'
           l12State.gmEnabled = Boolean(message.gmEnabled)
           l12State.refereeControlsEnabled = message.refereeControlsEnabled === true
@@ -1276,6 +1283,7 @@ export function connect(): Promise<void> {
           lastGameStateEnvelope = null
           l12State.rankedClock = null
           l12State.spectating = false
+          l12State.director = false
           l12State.observerView = 'public'
           l12State.gmEnabled = false
           l12State.refereeControlsEnabled = false
@@ -1288,6 +1296,7 @@ export function connect(): Promise<void> {
           lastGameStateEnvelope = null
           l12State.rankedClock = null
           l12State.spectating = false
+          l12State.director = false
           l12State.observerView = 'public'
           l12State.gmEnabled = false
           l12State.refereeControlsEnabled = false
@@ -1371,6 +1380,7 @@ export function connect(): Promise<void> {
         if (l12State.observerView === 'referee') {
           l12State.game = null
           lastGameStateEnvelope = null
+          l12State.director = false
           l12State.observerView = 'public'
         }
         syncGameReentry()
@@ -1433,6 +1443,7 @@ export function disconnect() {
   l12State.room = null
   l12State.game = null
   l12State.spectating = false
+  l12State.director = false
   l12State.observerView = 'public'
   l12State.leavingRoom = false
   l12State.gmEnabled = false
@@ -1556,9 +1567,9 @@ export function listSpectatableRooms(mode: WatchMode | 'all', page: number, sign
   })
 }
 
-export function spectatePublicRoom(ticket: string) {
+export function spectatePublicRoom(ticket: string, director = false) {
   l12State.leavingRoom = false
-  send({ type: 'spectatePublicRoom', ticket })
+  send({ type: 'spectatePublicRoom', ticket, ...(director ? { director } : {}) })
 }
 
 export const spectateRoom = (roomCode: string) => {
@@ -1566,10 +1577,10 @@ export const spectateRoom = (roomCode: string) => {
   send({ type: 'spectateRoom', roomCode, targetAccountId: pendingSpectateTargetAccountId ?? null })
   pendingSpectateTargetAccountId = undefined
 }
-export const spectateTournamentMatch = (tournamentId: string, matchId: string) => {
+export const spectateTournamentMatch = (tournamentId: string, matchId: string, director = false) => {
   l12State.spectating = true
   l12State.leavingRoom = false
-  send({ type: 'spectateTournamentMatch', tournamentId, matchId })
+  send({ type: 'spectateTournamentMatch', tournamentId, matchId, ...(director ? { director } : {}) })
 }
 export const selectDeck = (deckIndex: number) => send({ type: 'selectDeck', deckIndex })
 export const selectCustomDeck = (deck: SavedL12Deck) => send({ type: 'selectCustomDeck', deck })

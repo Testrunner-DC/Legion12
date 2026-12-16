@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useDirectorAccess } from "../directorAccess"
+const { canDirect } = useDirectorAccess()
 import AdminDrawer from './AdminDrawer.vue'
 import AdminRiskActionDialog from './AdminRiskActionDialog.vue'
 import { useAdminRiskAction } from './useAdminRiskAction'
@@ -654,11 +656,12 @@ async function copyShareLink(item: Tournament) {
   await navigator.clipboard.writeText(link.toString())
   notice.value = '赛事分享链接已复制；登录后会自动打开该赛事'
 }
-function enterMatch(item: Tournament, match: TournamentMatch, spectate = false) { void runAction(tournamentActionKey(item), async current => {
+function enterMatch(item: Tournament, match: TournamentMatch, spectate = false, director = false) { void runAction(tournamentActionKey(item), async current => {
   const readEpoch = tournamentLoadEpoch
   await connect()
   if (!current() || !readModelCurrent.value || readEpoch !== tournamentLoadEpoch) return
-  if (spectate) spectateTournamentMatch(item.id, match.id)
+  if (director && !canDirect(item, match)) return
+  if (spectate) spectateTournamentMatch(item.id, match.id, director)
   else enterTournamentMatch(item.id, match.id)
   await new Promise<void>((resolve, reject) => {
     const started = Date.now()
@@ -859,7 +862,7 @@ onBeforeUnmount(() => {
       </div>
       <template v-if="currentRound && (!props.adminMode || executionView==='round')"><h3>第 {{ currentRound.number }} 轮 · {{ currentRound.stage==='elimination'?'淘汰赛':'瑞士轮' }} · {{ currentRound.status==='checkin'?'签到/准备':currentRound.status==='running'?'对局中':'已完成' }}</h3><div class="round-controls" v-if="canManageTournament(detail)&&detail.status!=='completed'"><input v-model="roundReason" placeholder="开轮、暂停或下一轮的操作理由（写入审计）"/><button v-if="currentRound.status==='checkin'" class="gold" :disabled="busy" @click="startRound(detail,currentRound)">开始本轮（已准备桌启动）</button><button v-if="currentRound.status==='running'" :disabled="busy" @click="pauseRound(detail,currentRound)">{{ currentRound.paused?'恢复赛事推进':'暂停赛事推进' }}</button><button v-if="currentRound.status==='completed'&&canCreateNextRound(detail,currentRound)" :disabled="busy" @click="nextRound(detail)">生成下一轮配对</button></div>
         <div class="matches"><article v-for="match in executionTables" :key="match.id"><header>
-          <strong v-if="props.adminMode && tableAlert(match)">{{ tableAlert(match) }}</strong><b>桌 {{ match.table }}</b><span>规则 {{ match.rulesHash.slice(0,10) }} · 重赛 {{ match.replayNumber }}</span><button v-if="match.canEnter" class="gold" :disabled="busy" @click="enterMatch(detail,match)">进入我的对局</button><button v-if="match.canSpectate" :disabled="busy" @click="enterMatch(detail,match,true)">工作人员观战</button></header><div><button :class="{ready:match.readyA}" :disabled="busy||currentRound.status!=='checkin'&&(match.status!=='waiting')||(match.playerAAccountId!==accountId&&!canManageTournament(detail))" @click="toggleReady(detail,currentRound,match,'A')">{{ match.playerAName }} · {{ match.readyA?'已准备':'准备' }}</button><i>VS</i><button :class="{ready:match.readyB}" :disabled="busy||!match.playerBAccountId||currentRound.status!=='checkin'&&(match.status!=='waiting')||(match.playerBAccountId!==accountId&&!canManageTournament(detail))" @click="toggleReady(detail,currentRound,match,'B')">{{ match.playerBName }} · {{ match.readyB?'已准备':'准备' }}</button></div><p v-if="match.deadline">本桌截止 {{ new Date(match.deadline).toLocaleTimeString() }} · 补时 {{ match.timeExtensionMinutes }} 分钟</p><p v-else-if="match.graceDeadline">未到齐；宽限至 {{ new Date(match.graceDeadline).toLocaleTimeString() }}，不阻塞其他桌</p><p v-if="match.result">{{ resultText(match.result) }}<span v-if="match.recordedMatchId"> · 权威记录 {{ match.recordedMatchId.slice(0,12) }}</span></p>
+          <strong v-if="props.adminMode && tableAlert(match)">{{ tableAlert(match) }}</strong><b>桌 {{ match.table }}</b><span>规则 {{ match.rulesHash.slice(0,10) }} · 重赛 {{ match.replayNumber }}</span><button v-if="match.canEnter" class="gold" :disabled="busy" @click="enterMatch(detail,match)">进入我的对局</button><button v-if="match.canSpectate" :disabled="busy" @click="enterMatch(detail,match,true)">工作人员观战</button><button v-if="canDirect(detail, match)" :disabled="busy" @click="enterMatch(detail,match,true,true)">导播</button></header><div><button :class="{ready:match.readyA}" :disabled="busy||currentRound.status!=='checkin'&&(match.status!=='waiting')||(match.playerAAccountId!==accountId&&!canManageTournament(detail))" @click="toggleReady(detail,currentRound,match,'A')">{{ match.playerAName }} · {{ match.readyA?'已准备':'准备' }}</button><i>VS</i><button :class="{ready:match.readyB}" :disabled="busy||!match.playerBAccountId||currentRound.status!=='checkin'&&(match.status!=='waiting')||(match.playerBAccountId!==accountId&&!canManageTournament(detail))" @click="toggleReady(detail,currentRound,match,'B')">{{ match.playerBName }} · {{ match.readyB?'已准备':'准备' }}</button></div><p v-if="match.deadline">本桌截止 {{ new Date(match.deadline).toLocaleTimeString() }} · 补时 {{ match.timeExtensionMinutes }} 分钟</p><p v-else-if="match.graceDeadline">未到齐；宽限至 {{ new Date(match.graceDeadline).toLocaleTimeString() }}，不阻塞其他桌</p><p v-if="match.result">{{ resultText(match.result) }}<span v-if="match.recordedMatchId"> · 权威记录 {{ match.recordedMatchId.slice(0,12) }}</span></p>
           <button v-if="props.adminMode" type="button" @click="tableId=match.id; notice=''">裁判与记录 · {{ match.rulings.length }} 次裁定</button>
           <component :is="props.adminMode ? AdminDrawer : 'section'" v-if="!props.adminMode || (tableId === match.id && readModelCurrent)"
             :title="'桌 ' + match.table + ' · 裁判与记录'" :busy="busy || riskBusy" @close="tableId=''">

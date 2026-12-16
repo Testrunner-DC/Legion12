@@ -147,6 +147,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls($"http://{host}:{port}");
         builder.Services.AddRouting();
+        builder.Services.AddHostedService(_ => new BalancePreparation(_recorder, _platform));
         _app = builder.Build();
         var trafficGuard = new L12HttpTrafficGuard();
         MapRankedIntegrityEndpoints();
@@ -530,6 +531,17 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 request.HttpContext.RequestAborted, _app.Lifetime.ApplicationStopping);
             try
             {
+                if (QueryValue(request, "view") == "balance")
+                {
+                    var source = AdminRecorder(request);
+                    var balance = await source.ReadBalanceAsync(CardAnalyticsQuery(request),
+                        cancellation.Token, timing, ReferenceEquals(source, _recorder),
+                        QueryValue(request, "group"), QueryInt(request, 1, "slice"), QueryValue(request, "snapshot"),
+                        QueryValue(request, "prepared") == "latest");
+                    _platform.RecordAdminRead(authenticated.Account, permission, "analytics", "read-card-balance",
+                        "cards", AuditContext(request, permission), cancellation.Token);
+                    return Results.Ok(balance);
+                }
                 var page = await AdminRecorder(request).ListCardAnalyticsAsync(CardAnalyticsQuery(request),
                     cancellation.Token, timing);
                 _platform.RecordAdminRead(authenticated.Account, permission, "analytics", "read-card-list",
@@ -4698,11 +4710,11 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                         GetString(root, "invitationId"), GetBool(root, "accept", false)),
                     "listSpectatableRooms" => _rooms.ListSpectatableRooms(sessionId,
                         GetInt(root, "requestId"), GetString(root, "mode"), GetInt(root, "page", 1)),
-                    "spectatePublicRoom" => _rooms.SpectatePublicRoom(sessionId, GetString(root, "ticket")),
+                    "spectatePublicRoom" => _rooms.SpectatePublicRoom(sessionId, GetString(root, "ticket"), GetBool(root, "director", false)),
                     "spectateRoom" => _rooms.SpectateRoom(sessionId, GetString(root, "roomCode"),
                         targetAccountId: GetString(root, "targetAccountId")),
                     "spectateTournamentMatch" => _rooms.SpectateTournamentMatch(sessionId,
-                        GetString(root, "tournamentId"), GetString(root, "matchId")),
+                        GetString(root, "tournamentId"), GetString(root, "matchId"), GetBool(root, "director", false)),
                     "leaveRoom" => _rooms.LeaveRoom(sessionId),
                     "selectDeck" => _rooms.SelectDeck(sessionId, GetInt(root, "deckIndex")),
                     "selectCustomDeck" when root.TryGetProperty("deck", out var deckElement)

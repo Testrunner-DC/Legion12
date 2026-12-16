@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useDirectorAccess } from "../directorAccess"
+const { publicDirector } = useDirectorAccess()
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { l12State, listSpectatableRooms, spectatePublicRoom, spectateRoom, type WatchGame, type WatchMode } from '@/l12/net'
 import { platformState } from '@/l12/platform'
@@ -69,7 +71,7 @@ async function openCode() {
   dialog.value?.showModal()
 }
 
-async function enter(game?: WatchGame) {
+async function enter(game?: WatchGame, director = false) {
   const roomCode = code.value.trim().toUpperCase()
   const signal = request?.signal
   if (entering.value || blocked.value || (!game && !/^[A-Z0-9]{6}$/.test(roomCode))) return
@@ -79,7 +81,8 @@ async function enter(game?: WatchGame) {
     if (!await props.ensureConnected() || signal?.aborted || blocked.value || l12State.room) return
     // Room state unmounts this panel. On rejection or a lost reply, allow retry.
     entryTimer = window.setTimeout(clearEntry, 8000)
-    if (game) spectatePublicRoom(game.ticket)
+    if (director && !publicDirector.value) { clearEntry(); return }
+    if (game) spectatePublicRoom(game.ticket, director)
     else spectateRoom(roomCode)
   } catch {
     if (!signal?.aborted) error.value = '连接已中断，请刷新重试。'
@@ -128,9 +131,12 @@ onBeforeUnmount(reset)
             {{ game.spectators }}
           </small>
         </div>
+        <div class="watch-actions">
         <button class="watchbtn" :aria-label="'观战 ' + game.players[0].name + ' 对阵 ' + game.players[1].name" :disabled="entering" @click="enter(game)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12Q12 -4 23 12Q12 28 1 12Z"/><circle cx="12" cy="12" r="3"/></svg>观战
         </button>
+        <button v-if="publicDirector" class="watchbtn" :disabled="entering" @click="enter(game,true)">导播</button>
+        </div>
       </article>
       <div class="pag">
         <span aria-live="polite">共 {{ total }} 场公开对局</span>
@@ -169,7 +175,7 @@ onBeforeUnmount(reset)
 .watchbar .filters button{position:relative;border:0}
 .watchbar .filters button[aria-pressed=true]{color:var(--gold);font-weight:700;box-shadow:inset 0 -2px currentColor}
 .filters .hr{height:18px;border-left:1px solid #344553;margin:0 6px}
-.watchmain .watchbtn{border-color:#96773f;background:#28241d;color:var(--gold);font-weight:700}
+.watch-actions{display:grid;gap:4px}.watchmain .watchbtn{border-color:#96773f;background:#28241d;color:var(--gold);font-weight:700}
 .ranked{color:var(--gold)}
 .casual{color:#61d1d6}
 .friendly{color:#ceb0ea}

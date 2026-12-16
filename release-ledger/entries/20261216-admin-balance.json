@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-admin-balance",
+  "date": "2026-12-16",
+  "audience": "internal",
+  "reason": "后台数据分析中的卡牌数据平衡性总览。定时整理排位摘要，仅读取已结束对局，沿用管理员权限。",
+  "paths": [
+    "opcgpro-vue/src/l12/platform.ts",
+    "opcgpro-vue/src/l12/site/AdminBalanceOverview.vue",
+    "opcgpro-vue/src/l12/site/AdminCardAnalyticsPage.vue",
+    "opcgpro-vue/src/l12/site/AdminCardAnalyticsPanel.vue",
+    "opcgpro-vue/src/l12/site/AdminMasterAnalyticsPanel.vue",
+    "opcgpro-vue/src/l12/site/balanceOverview.ts",
+    "服务端WebSocket/TwelveLegions/L12WebSocketServer.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.AnalyticsIdentity.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.Balance.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.BalancePreparation.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.CardFacts.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.RankedPersistence.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.cs"
+  ]
+}

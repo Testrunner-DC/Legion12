@@ -1209,6 +1209,8 @@ function retryableReadFailure(error: unknown) {
   return error instanceof PlatformRequestError
     // 429 is a deliberate admission decision. Retrying it here would amplify traffic precisely
     // while the server is asking this client to stop; surface it to the caller immediately.
+    // A report becomes ready on the server clock, not on an HTTP retry.
+    && error.code !== 'balance_preparing' && error.code !== 'study_unavailable'
     && [408, 425, 500, 502, 503, 504].includes(error.status)
 }
 
@@ -1692,6 +1694,17 @@ export function localDateBoundary(value: string | undefined, inclusiveEnd = fals
   return boundary.toISOString()
 }
 
+function balanceURL(query: import('./site/balanceOverview').BalanceScope, extra: Record<string,string> = {}) {
+  const params = new URLSearchParams({view:'balance', effectVersion:query.effectVersion,
+    minimumSampleSize:String(query.minimumSample), ...extra})
+  if(query.latest) params.set('prepared','latest')
+  if (query.from) params.set('fromUtc',analyticsDateBoundary(query.from)!)
+  if (query.to) params.set('toUtc',analyticsDateBoundary(query.to,true)!)
+  if (query.seasonId) params.set('seasonId',query.seasonId)
+  if (query.excludeOutcomes) params.set('excludeOutcomes',query.excludeOutcomes)
+  return '/api/admin/analytics/cards?' + params
+}
+
 export const adminApi = {
   rankedIntegrityAudits: (query: { accountId?: string; matchId?: string; reviewOnly?: boolean; limit?: number } = {}) => {
     const params = new URLSearchParams()
@@ -1719,6 +1732,12 @@ export const adminApi = {
     Object.entries(mapped).forEach(([key, value]) => { if (value !== undefined && value !== '') params.set(key, String(value)) })
     return platformRequest<AdminMatchPage>(`/api/admin/players/${encodeURIComponent(accountId)}/matches${params.size ? `?${params}` : ''}`)
   },
+  balanceOverview: (query: import('./site/balanceOverview').BalanceScope) =>
+    platformRequest<import('./site/balanceOverview').BalanceReport>(balanceURL(query)),
+  balanceResearch: <T>(query: import('./site/balanceOverview').BalanceScope, group: string, page: number, snapshot: string) =>
+    platformRequest<T>(balanceURL(query, { group, slice: String(page), snapshot })),
+  balanceCards: (query: import('./site/balanceOverview').BalanceScope, group: string, page: number, snapshot: string) =>
+    platformRequest<import('./site/balanceOverview').BalanceSlice>(balanceURL(query, { group, slice: String(page), snapshot })),
   cardAnalytics: (query: { excludeOutcomes?: string; cursor?: string; page?: number; limit?: number; sort?: string; direction?: 'asc'|'desc'; from?: string; to?: string; mode?: string; masterId?: string; opponentMasterId?: string; initiative?: string; rulesVersion?: string; effectVersion?: string; seasonId?: string; search?: string; minimumSample?: number } = {}) => {
     const params = new URLSearchParams()
     const mapped = { ...query, modeId: query.mode, fromUtc: analyticsDateBoundary(query.from), toUtc: analyticsDateBoundary(query.to, true), minimumSampleSize: query.minimumSample }

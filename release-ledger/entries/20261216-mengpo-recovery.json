@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-mengpo-recovery",
+  "date": "2026-12-16",
+  "audience": "players",
+  "title": "孟婆与天廷士气追费",
+  "changes": [
+    {
+      "category": "card-effects",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12GameEngine.cs"
+      ],
+      "text": "孟婆在首回合返还最后一张士气时，即使没有选择军团，仍可选择是否发动天廷阵营效果，追加两张休整的士气。修复了选择尚未出现就能结束回合、导致对局停住的问题。"
+    }
+  ]
+}

@@ -1568,8 +1568,10 @@ public sealed class StarterBatch3BRegressionTests
         Assert.Single(player.Hand);
         var view = game.SnapshotForSpectator();
         Assert.Equal(before < 2 ? "探寻天空之城使我方获得2符文" : "探寻天空之城：" + expected, Assert.Single(view.RecentEvents, e => e.Type == "runes").Text);
-        Assert.Equal(expected + "；后续已选：回复2点血量、抽1张牌",
-            Assert.Single(view.RecentEvents, e => e.Type == "effect-result").EffectText);
+        var results = view.RecentEvents.Where(e => e.Type == "effect-result").ToArray();
+        Assert.Equal(3, results.Length);
+        Assert.All(results, e => Assert.Equal("resolved", e.EffectResultStatus));
+        Assert.Equal(expected + "；后续已选：回复2点血量、抽1张牌", results[0].EffectText);
     }
 
     [Fact]

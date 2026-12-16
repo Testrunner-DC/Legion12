@@ -13,6 +13,37 @@ public sealed class TournamentRefereeControlTests
     private static readonly JsonSerializerOptions Wire = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
     [Fact]
+    public async Task DirectorIsPublicEvenWhenOrganizerHasRefereeAccess()
+    {
+        await using var f = await Fixture.Create(independentHost: true);
+        var denied = f.Rooms.SpectateTournamentMatch(f.JudgeSession, f.Tournament.Id, f.Match.Id, director: true);
+        Assert.DoesNotContain(denied, message => message.IsGameState);
+        f.Observe();
+        var first = State(f.Rooms.SpectateTournamentMatch(f.HostSession, f.Tournament.Id, f.Match.Id,
+            director: true), f.HostSession);
+        foreach (var frame in new[] { first, State(await f.Rooms.RecoveryStateAsync(f.HostSession), f.HostSession) })
+        {
+            Assert.Equal("director", frame.GetProperty("observerView").GetString());
+            Assert.False(frame.GetProperty("refereeControlsEnabled").GetBoolean());
+            Assert.False(frame.GetProperty("gmEnabled").GetBoolean());
+            foreach (var player in frame.GetProperty("state").GetProperty("players").EnumerateArray())
+                if (player.TryGetProperty("hand", out var hand) && hand.ValueKind == JsonValueKind.Array)
+                    Assert.Empty(hand.EnumerateArray());
+        }
+        Assert.Equal("referee", State(await f.Rooms.RecoveryStateAsync(f.JudgeSession), f.JudgeSession)
+            .GetProperty("observerView").GetString());
+    }
+
+    [Fact]
+    public async Task PlayingHostCannotDirectOwnTable()
+    {
+        await using var f = await Fixture.Create();
+        Assert.False(f.Store.TournamentRoomAccess(f.Host.Id, f.Tournament.Id, f.Match.Id, true).CanDirect);
+        Assert.False(f.Store.CanDirectPublicGame(f.Host.Id));
+        Assert.False(f.Store.CanDirectPublicGame(null));
+    }
+
+    [Fact]
     public async Task OnlyIndependentRefereeGetsCapabilityWithoutSandboxOrPlayerActions()
     {
         await using var f = await Fixture.Create();
@@ -273,7 +304,7 @@ public sealed class TournamentRefereeControlTests
             .Single(room => (string)room.GetType().GetProperty("Code")!.GetValue(room)! == Match.RoomCode);
         internal L12GameEngine Engine => (L12GameEngine)Room.GetType().GetProperty("Game")!.GetValue(Room)!;
 
-        internal static async Task<Fixture> Create()
+        internal static async Task<Fixture> Create(bool independentHost = false)
         {
             var f = new Fixture(); Directory.CreateDirectory(f._root);
             var catalog = L12Catalog.Load(Path.Combine(AppContext.BaseDirectory, "TwelveLegions", "Data"));
@@ -290,11 +321,16 @@ public sealed class TournamentRefereeControlTests
             f.Viewer = Register("rfviewer");
             f.Store.SendFriendRequest(f.Host.Id, f.Judge.Id);
             f.Store.ResolveFriendRequest(f.Judge.Id, f.Host.Id, true);
-            f.Tournament = global::TwelveLegions.Platform.Tests.TournamentTestSetup.CreateWithRegisteredOrganizer(f.Store, f.Host, new L12TournamentCreatePayload(
+            var create = new L12TournamentCreatePayload(
                 "GM synthetic", "single", "public", 8, DateTimeOffset.UtcNow.AddHours(1), "S01/S02", "synthetic",
                 "private", "season", string.Empty, 50, 5, [f.Judge.Id],
-                TimeControl: new L12RankedTimeControlConfig(900, 90, 120, 30, 45)), Context("create"), true);
-            foreach (var account in new[] { f.Host, f.Player })
+                TimeControl: new L12RankedTimeControlConfig(900, 90, 120, 30, 45));
+            f.Tournament = independentHost
+                ? f.Store.CreateTournament(f.Host, create, Context("create"), true)
+                : global::TwelveLegions.Platform.Tests.TournamentTestSetup.CreateWithRegisteredOrganizer(
+                    f.Store, f.Host, create, Context("create"), true);
+            var firstPlayer = independentHost ? f.Viewer : f.Host;
+            foreach (var account in new[] { firstPlayer, f.Player })
             {
                 var payload = new L12TournamentRegistrationPayload();
                 f.Tournament = account == f.Host
@@ -305,7 +341,7 @@ public sealed class TournamentRefereeControlTests
                     f.Tournament.Version, Context("precheck" + account.Id), true);
             }
             f.Tournament = f.Store.StartTournament(f.Host, f.Tournament.Id, f.Tournament.Version, Context("start"), true);
-            foreach (var account in new[] { f.Host, f.Player })
+            foreach (var account in new[] { firstPlayer, f.Player })
                 f.Tournament = f.Store.CheckInTournament(account, f.Tournament.Id, 1,
                     new L12TournamentCheckInPayload(account.Id, true), f.Tournament.Version, Context("ready" + account.Id), true);
             f.Tournament = f.Store.StartTournamentRound(f.Host, f.Tournament.Id, 1, f.Tournament.Version, Context("round"), true);
@@ -315,7 +351,8 @@ public sealed class TournamentRefereeControlTests
             f.Rooms.Connect(f.HostSession, f.Host.Id, f.Host.Username);
             f.Rooms.Connect(f.PlayerSession, f.Player.Id, f.Player.Username);
             f.Rooms.Connect(f.JudgeSession, f.Judge.Id, f.Judge.Username);
-            await f.Rooms.EnterTournamentMatchAsync(f.HostSession, f.Tournament.Id, f.Match.Id);
+            if (independentHost) f.Rooms.Connect(f.ViewerSession, f.Viewer.Id, f.Viewer.Username);
+            await f.Rooms.EnterTournamentMatchAsync(independentHost ? f.ViewerSession : f.HostSession, f.Tournament.Id, f.Match.Id);
             await f.Rooms.EnterTournamentMatchAsync(f.PlayerSession, f.Tournament.Id, f.Match.Id);
             return f;
         }

@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-trial-defense",
+  "date": "2026-12-16",
+  "audience": "players",
+  "title": "试炼分段记录与绝对防御",
+  "changes": [
+    {
+      "category": "card-effects",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12TrialCompletionTriggerPlans.cs"
+      ],
+      "text": "「探寻天空之城」和「湖中仙女的馈赠」的各段效果分别记录结算结果。某一段被无效时，后面已生效的段落不再显示为无效。各段仍可分别响应。"
+    },
+    {
+      "category": "card-effects",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12PromptsAndSetup.cs"
+      ],
+      "text": "「绝对防御」在弃牌前会显示本次要抵挡的进攻或要无效的效果。确认弃牌前可以返回重选，不消耗手牌；确认后不能撤销。"
+    }
+  ]
+}

@@ -676,6 +676,7 @@ public sealed class SpectatorMatchmakingTests
         var ticket = row.GetProperty("ticket").GetString();
         PayloadFor(f.Manager.SpectatePublicRoom(other, ticket), other, "error");
         PayloadFor(f.Manager.SpectatePublicRoom(viewer, game.RoomCode), viewer, "error");
+        PayloadFor(f.Manager.SpectatePublicRoom(viewer, ticket, director: true), viewer, "error");
         var watched = PayloadFor(f.Manager.SpectatePublicRoom(viewer, ticket), viewer, "gameState");
         Assert.True(watched.GetProperty("spectating").GetBoolean());
         Assert.Equal(game.MatchId, watched.GetProperty("state").GetProperty("matchId").GetString());

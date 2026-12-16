@@ -440,7 +440,7 @@ public sealed partial class MatchRecorder
         }
         StorageFailureInjector?.Invoke("before-ranked-outbox-ack");
         await transaction.CommitAsync();
-        InvalidateAnalyticsCache(); // An applied envelope can now replace an unknown ending.
+        InvalidateLiveAnalyticsCache(); // An applied envelope can now replace an unknown ending.
     }
 
     internal async Task RecordRankedSettlementFailureAsync(string matchId, string error)

@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-admin-balance-research",
+  "date": "2026-12-16",
+  "audience": "internal",
+  "reason": "后台卡牌数据定时整理主宰变化、构筑分布、双卡候选和节奏，管理员从汇总按需读取。",
+  "paths": [
+    "opcgpro-vue/src/l12/platform.ts",
+    "opcgpro-vue/src/l12/site/AdminBalanceOverview.vue",
+    "opcgpro-vue/src/l12/site/AdminBalanceResearch.vue",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.Balance.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.BalancePreparation.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.BalanceResearch.cs"
+  ]
+}

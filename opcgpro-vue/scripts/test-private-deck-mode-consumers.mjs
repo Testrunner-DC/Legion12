@@ -177,7 +177,10 @@ function mountedCallback(relative) {
     && ts.isCallExpression(row.expression)
     && row.expression.expression.getText(file) === 'onMounted')
   assert.ok(statement, `${relative} must register onMounted`)
-  return statement.expression.arguments[0].getText(file)
+  const callback = statement.expression.arguments[0].getText(file)
+  return relative === sources.sandbox
+    ? `(() => { const loadingDecks = {value:true}, loadError = {value:''}; ${functionText(relative, 'initializeSandbox')}; return ${callback} })()`
+    : callback
 }
 
 function initializer(relative, name) {
@@ -542,6 +545,8 @@ function createSandboxHarness(deckModule, player, opponent, access = { role: 'pl
   const creating = ref(false)
   const l12State = { status: 'online', notice: '' }
   const creations = []
+  const awaitingRoom = ref(false)
+  const requestError = ref('')
   const validationCalls = []
   const runtime = createRuntime(`
     let componentAlive = true
@@ -552,9 +557,13 @@ function createSandboxHarness(deckModule, player, opponent, access = { role: 'pl
     ${functionText(sources.sandbox, 'requestStatus')}
     ${functionText(sources.sandbox, 'bodyFailureMessage')}
     ${functionText(sources.sandbox, 'loadSelectionBody')}
+    let roomTimer
+    ${functionText(sources.sandbox, 'stopWaiting')}
+    ${functionText(sources.sandbox, 'submitSandbox')}
     ${functionText(sources.sandbox, 'startSandbox')}
     return { startSandbox, bumpIdentity() { identityEpoch++; createActionEpoch++ }, unmount() { componentAlive = false; identityEpoch++; createActionEpoch++ } }
   `, {
+    window: { setTimeout: () => 1, clearTimeout() {} }, awaitingRoom, requestError, loadingDecks: ref(false), loadError: ref(''),
     platformState: sandboxPlatform, canUseSandbox, selectedDecks, selectionMessages, playerDeckName, opponentDeckName,
     playerDeckError, opponentDeckError, cachedDecks, catalog, disasterMode, creating, l12State,
     loadPrivateDeckBody: deckModule.loadPrivateDeckBody,
@@ -562,7 +571,7 @@ function createSandboxHarness(deckModule, player, opponent, access = { role: 'pl
     validateDeck: (...args) => { validationCalls.push(args); return '' },
     connect: async () => {}, createSandbox: (playerBody, opponentBody, mode) => creations.push({ playerBody, opponentBody, mode }),
   })
-  return { runtime, refs: { selectedDecks, selectionMessages, disasterMode, creating }, identity: sandboxPlatform, l12State, creations, validationCalls }
+  return { runtime, refs: { selectedDecks, selectionMessages, disasterMode, creating, awaitingRoom, requestError }, identity: sandboxPlatform, l12State, creations, validationCalls }
 }
 
 function createSandboxConfirmHarness(deckModule, scope) {
@@ -1126,6 +1135,29 @@ async function main() {
     assert.equal(harness.refs.selectedDecks.value.friendly, null)
   })
 
+  await check('sandbox cache refresh never fills an unselected side or clears a still-stale revision', 'negative', async () => {
+    const deck = makeBody('only-player', 2, '我方牌库')
+    const selectedDecks = ref({ 'sandbox-player': null, 'sandbox-opponent': null })
+    const selectionMessages = ref({ 'sandbox-player': '', 'sandbox-opponent': '' })
+    const runtime = createRuntime(`
+      ${functionText(sources.sandbox, 'hasStoredSelection')}
+      ${functionText(sources.sandbox, 'hydrateScope')}
+      return { hydrateScope }
+    `, {
+      selectedDecks, selectionMessages, playerDeckName: ref(''), opponentDeckName: ref(''),
+      cachedDecks: ref({ [deck.name]: deck }), hasSavedDeckSelection: scope => scope === 'sandbox-player',
+      loadSelectedDeckName: () => deck.name,
+    })
+    runtime.hydrateScope('sandbox-player')
+    selectionMessages.value['sandbox-player'] = '牌库已更新'
+    runtime.hydrateScope('sandbox-opponent')
+    runtime.hydrateScope('sandbox-player')
+    assert.equal(selectedDecks.value['sandbox-player'].id, deck.id)
+    assert.equal(selectedDecks.value['sandbox-opponent'], null)
+    assert.equal(selectionMessages.value['sandbox-player'], '牌库已更新')
+    assert.equal(selectionMessages.value['sandbox-opponent'], '')
+  })
+
   await check('sandbox start expands both exact revisions and submits those same unrestricted bodies', 'positive', async () => {
     localStorage.clear()
     const playerBody = makeBody('sandbox-player-body', 2, '我方正文')
@@ -1141,6 +1173,8 @@ async function main() {
     const first = harness.runtime.startSandbox()
     const duplicate = harness.runtime.startSandbox()
     await Promise.all([first, duplicate])
+    assert.equal(harness.refs.awaitingRoom.value, true)
+    await harness.runtime.startSandbox()
     assert.deepEqual(paths, [
       `/api/decks/by-id/${encodeURIComponent(playerBody.id)}?expectedRevision=${playerBody.revision}`,
       `/api/decks/by-id/${encodeURIComponent(opponentBody.id)}?expectedRevision=${opponentBody.revision}`,
@@ -1225,7 +1259,21 @@ async function main() {
     await harness.runtime.startSandbox()
     assert.equal(requests, 2)
     assert.equal(harness.refs.selectionMessages.value['sandbox-player'], '')
-    assert.match(harness.refs.selectionMessages.value['sandbox-opponent'], /刷新目录.*未自动重试/)
+    assert.match(harness.refs.selectionMessages.value['sandbox-opponent'], /刷新目录.*重新选择/)
+    assert.equal(harness.creations.length, 0)
+  })
+
+  await check('sandbox player missing deck leaves the opponent and global notice intact', 'negative', async () => {
+    localStorage.clear()
+    const body = makeBody('missing-player', 1, '失效牌库')
+    const selection = { id: body.id, revision: 1, name: body.name, body }
+    const harness = createSandboxHarness(deckModule, selection, { ...selection })
+    requestHandler = async () => { throw Object.assign(new Error('missing'), { status: 404 }) }
+    await harness.runtime.startSandbox()
+    assert.match(harness.refs.selectionMessages.value['sandbox-player'], /重新选择/)
+    assert.equal(harness.refs.selectionMessages.value['sandbox-opponent'], '')
+    assert.equal(harness.l12State.notice, '')
+    assert.equal(harness.refs.creating.value, false)
     assert.equal(harness.creations.length, 0)
   })
 

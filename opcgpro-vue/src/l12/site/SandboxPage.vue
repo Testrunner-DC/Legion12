@@ -23,9 +23,42 @@ const selectorConfirming = ref(false)
 const selectorError = ref('')
 const disasterMode = ref<'all' | 'random' | 'none' | 'custom'>('none')
 const creating = ref(false)
+const loadingDecks = ref(true)
+const loadError = ref('')
+const awaitingRoom = ref(false)
+const requestError = ref('')
+const busy = computed(() => creating.value || awaitingRoom.value)
+let roomTimer: number | undefined
+function stopWaiting() {
+  window.clearTimeout(roomTimer)
+  awaitingRoom.value = false
+}
+function submitSandbox(player: SavedL12Deck, opponent: SavedL12Deck, mode: typeof disasterMode.value) {
+  awaitingRoom.value = true
+  roomTimer = window.setTimeout(() => {
+    stopWaiting()
+    requestError.value = '暂未收到沙盒确认，请检查连接后重试。'
+  }, 15000)
+  try {
+    createSandbox(player, opponent, mode)
+  } catch (error) {
+    stopWaiting()
+    throw error
+  }
+}
+watch(() => [l12State.notice, l12State.room, l12State.status] as const, ([notice, room, status]) => {
+  if (awaitingRoom.value && (notice || room || status === 'offline')) stopWaiting()
+}, { flush: 'sync' })
 const canUseSandbox = computed(() => authState.verified && !!platformState.token && !!platformState.account?.id
   && !platformState.account.disabled && !platformState.account.deleted
   && !platformState.account.mustChangePassword && !platformState.account.mustChangeUsername)
+const accessMessage = computed(() => {
+  const account = platformState.account
+  if (!account || !platformState.token) return '请先登录后使用测试沙盒。'
+  if (account.disabled || account.deleted) return '当前账号无法使用测试沙盒。'
+  if (account.mustChangePassword || account.mustChangeUsername) return '请先在“我的”完成账号信息修改。'
+  return '请先登录并完成账号验证后使用测试沙盒。'
+})
 const guestDecks = computed(() => platformState.account?.id && platformState.token ? [] : Object.values(cachedDecks.value))
 const playerDeck = computed(() => selectedDecks.value['sandbox-player']?.body)
 const opponentDeck = computed(() => selectedDecks.value['sandbox-opponent']?.body)
@@ -59,12 +92,12 @@ function requestStatus(error: unknown) {
 function bodyFailureMessage(error: unknown, scope: SandboxScope, markSelection = true) {
   const status = requestStatus(error)
   if (status === 404) {
-    const message = '这副牌库当前不可用，请重新选择；另一方牌库没有改变'
+    const message = '牌库已不可用，请重新选择。'
     if (markSelection) selectionMessages.value[scope] = message
     return message
   }
   if (status === 409) {
-    const message = '牌库已有新修订，请刷新目录并明确选择；未自动重试旧正文'
+    const message = '牌库已更新，请刷新目录并重新选择。'
     if (markSelection) selectionMessages.value[scope] = message
     return message
   }
@@ -72,71 +105,43 @@ function bodyFailureMessage(error: unknown, scope: SandboxScope, markSelection =
 }
 
 function hydrateScope(scope: SandboxScope) {
-  const name = loadSelectedDeckName(scope, cachedDecks.value)
+  // Fetching one side caches its body. Never infer the other side from the first cache entry.
+  const stored = hasStoredSelection(scope)
+  const name = stored ? loadSelectedDeckName(scope, cachedDecks.value) : ''
+  const previous = selectedDecks.value[scope]
   const deck = name ? cachedDecks.value[name] : undefined
   if (scope === 'sandbox-player') playerDeckName.value = name
   else opponentDeckName.value = name
   selectedDecks.value[scope] = deck?.id && deck.revision
     ? { id: deck.id, revision: deck.revision, name: deck.name, body: deck }
     : null
-  selectionMessages.value[scope] = !deck && hasStoredSelection(scope)
-    ? '原选择缺少可验证的服务器修订，请重新选择牌库'
+  if (deck && previous?.id === deck.id && previous?.revision === deck.revision) return
+  selectionMessages.value[scope] = !deck && stored
+    ? '原牌库无法确认，请重新选择。'
     : ''
 }
 
 function refreshCacheView() {
+  if (loadingDecks.value || !catalog.value.length) return
   const snapshot = loadSavedDecksState()
   cachedDecks.value = snapshot.status === 'unavailable' ? {} : snapshot.decks
   playerDeckName.value = ''; opponentDeckName.value = ''
   if (snapshot.status === 'unavailable') {
     selectedDecks.value['sandbox-player'] = null
     selectedDecks.value['sandbox-opponent'] = null
-    selectionMessages.value['sandbox-player'] = snapshot.error.message
-    selectionMessages.value['sandbox-opponent'] = snapshot.error.message
-    l12State.notice = snapshot.error.message
+    loadError.value = snapshot.error.message
     return
   }
+  loadError.value = ''
   try {
     hydrateScope('sandbox-player')
     hydrateScope('sandbox-opponent')
-  } catch (error) { l12State.notice = error instanceof Error ? error.message : '牌库选择暂不可读取' }
+  } catch (error) { loadError.value = error instanceof Error ? error.message : '牌库选择暂不可读取' }
 }
 
-async function refreshGuestDecks(epoch: number, accountId: string | undefined, token: string) {
-  if (accountId || token) return
-  try {
-    const decks = await ensureOfficialPrebuiltDecks()
-    if (!identityCurrent(epoch, accountId, token)) return
-    cachedDecks.value = decks
-    hydrateScope('sandbox-player')
-    hydrateScope('sandbox-opponent')
-  } catch (error) {
-    if (identityCurrent(epoch, accountId, token) && deckErrorBelongsToCurrentAccount(error))
-      l12State.notice = error instanceof Error ? error.message : '牌库暂不可读取'
-  }
-}
-
-refreshCacheView()
-watch(() => [platformState.account?.id, platformState.token] as const, ([accountId, token]) => {
-  identityEpoch++
-  selectorActionEpoch++
-  createActionEpoch++
-  selectorTarget.value = null
-  selectorConfirming.value = false
-  selectorError.value = ''
-  creating.value = false
-  refreshCacheView()
-  if (!accountId && !token) void refreshGuestDecks(identityEpoch, accountId, token)
-  else {
-    const epoch = identityEpoch
-    void initializeDeckCache().then(() => { if (identityCurrent(epoch, accountId, token)) refreshCacheView() })
-      .catch(error => { if (identityCurrent(epoch, accountId, token)) l12State.notice = error.message })
-  }
-}, { flush: 'sync' })
-onBeforeUnmount(() => window.removeEventListener('l12-deck-cache-changed', refreshCacheView))
-
-onMounted(async () => {
-  window.addEventListener('l12-deck-cache-changed', refreshCacheView)
+async function initializeSandbox() {
+  loadingDecks.value = true
+  loadError.value = ''
   const epoch = identityEpoch
   const account = platformState.account?.id, token = platformState.token
   try {
@@ -154,11 +159,44 @@ onMounted(async () => {
     }
   } catch (error) {
     if (identityCurrent(epoch, account, token) && deckErrorBelongsToCurrentAccount(error))
-      l12State.notice = error instanceof Error ? error.message : '牌库暂不可读取'
+      loadError.value = error instanceof Error ? error.message : '牌库暂不可读取'
+  } finally {
+    if (identityCurrent(epoch, account, token)) loadingDecks.value = false
   }
+}
+
+watch(() => [platformState.account?.id, platformState.token] as const, () => {
+  identityEpoch++
+  selectorActionEpoch++
+  createActionEpoch++
+  cancelDeckSelection()
+  stopWaiting()
+  creating.value = false
+  requestError.value = ''
+  cachedDecks.value = {}
+  selectedDecks.value = { 'sandbox-player': null, 'sandbox-opponent': null }
+  selectionMessages.value = { 'sandbox-player': '', 'sandbox-opponent': '' }
+  playerDeckName.value = ''; opponentDeckName.value = ''
+  void initializeSandbox()
+}, { flush: 'sync' })
+
+watch(canUseSandbox, allowed => {
+  if (!allowed) {
+    cancelDeckSelection()
+    stopWaiting()
+    createActionEpoch++
+    creating.value = false
+  }
+}, { flush: 'sync' })
+
+onMounted(async () => {
+  window.addEventListener('l12-deck-cache-changed', refreshCacheView)
+  await initializeSandbox()
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('l12-deck-cache-changed', refreshCacheView)
+  stopWaiting()
   componentAlive = false
   identityEpoch++
   selectorActionEpoch++
@@ -232,7 +270,8 @@ async function loadSelectionBody(scope: SandboxScope, id: string, revision: numb
 
 async function startSandbox() {
   if (!canUseSandbox.value) { l12State.notice = '请先登录并完成账号验证后建立测试沙盒'; return }
-  if (creating.value) return
+  if (creating.value || awaitingRoom.value || loadingDecks.value || loadError.value) return
+  requestError.value = ''
   if (!platformState.account || !platformState.token) { l12State.notice = '请先登录账号'; return }
   const player = selectedDecks.value['sandbox-player']
   const opponent = selectedDecks.value['sandbox-opponent']
@@ -248,7 +287,7 @@ async function startSandbox() {
   const current = () => canUseSandbox.value && identityCurrent(epoch, accountId, token) && createActionEpoch === action
     && disasterMode.value === mode && selectionCurrent('sandbox-player', player.id, player.revision)
     && selectionCurrent('sandbox-opponent', opponent.id, opponent.revision)
-  let failureScope: SandboxScope = 'sandbox-player'
+  let failureScope: SandboxScope | null = 'sandbox-player'
   creating.value = true
   try {
     const playerBody = await loadSelectionBody('sandbox-player', player.id, player.revision, current)
@@ -264,12 +303,26 @@ async function startSandbox() {
     }
     const playerError = validateDeck(playerBody, catalog.value)
     const opponentError = validateDeck(opponentBody, catalog.value)
-    if (playerError || opponentError) { l12State.notice = playerError || opponentError; return }
+    if (playerError || opponentError) {
+      selectionMessages.value['sandbox-player'] = playerError || ''
+      selectionMessages.value['sandbox-opponent'] = opponentError || ''
+      return
+    }
+    failureScope = null
     if (l12State.status !== 'online') await connect()
     if (!current()) return
-    createSandbox(playerBody, opponentBody, mode)
+    submitSandbox(playerBody, opponentBody, mode)
   } catch (error) {
-    if (current() && deckErrorBelongsToCurrentAccount(error)) l12State.notice = bodyFailureMessage(error, failureScope)
+    if (!current() || !deckErrorBelongsToCurrentAccount(error)) return
+    if (failureScope) {
+      const message = bodyFailureMessage(error, failureScope)
+      if (!selectionMessages.value[failureScope]) {
+        const side = failureScope === 'sandbox-player' ? '我方' : '对手'
+        requestError.value = side + '牌库读取失败，请重试。' + message
+      }
+    } else {
+      requestError.value = error instanceof Error ? error.message : '建立沙盒失败，请检查连接。'
+    }
   } finally {
     if (identityCurrent(epoch, accountId, token) && createActionEpoch === action) creating.value = false
   }
@@ -279,31 +332,137 @@ async function startSandbox() {
 <template>
   <div class="sandbox-page">
     <section>
-      <header><div><small>TEST SANDBOX</small><h1>测试沙盒</h1><p>复用正式规则内核，GM 指令仅对本沙盒生效；沙盒不会进入个人对局记录或排位统计。</p></div><span :class="l12State.status"><i/>{{ l12State.status === 'online' ? '服务器在线' : '服务器离线' }}</span></header>
-      <p v-if="!canUseSandbox" class="notice">请先登录并完成账号验证后使用测试沙盒。</p>
-      <div class="sandbox-grid">
-        <section class="sandbox-deck"><b>我方牌库</b><DeckCover v-if="playerDeck" variant="compact" :master-id="playerDeck.masterId" :master-name="byId.get(playerDeck.masterId)?.nameZh" :name="playerDeck.name" :catalog="catalog" :cover-card-ids="playerDeck.representativeCardIds" :source-card-ids="playerDeck.cardIds" context="我方"/><p v-else>没有已保存牌库</p><span :class="{ invalid: !!playerDeckError }">{{ playerDeckError || '符合沙盒构筑规则' }}</span><button type="button" :disabled="creating || !canUseSandbox" @click="selectorError = ''; selectorTarget = 'sandbox-player'">更换牌库</button></section>
-        <section class="sandbox-deck"><b>对手牌库</b><DeckCover v-if="opponentDeck" variant="compact" :master-id="opponentDeck.masterId" :master-name="byId.get(opponentDeck.masterId)?.nameZh" :name="opponentDeck.name" :catalog="catalog" :cover-card-ids="opponentDeck.representativeCardIds" :source-card-ids="opponentDeck.cardIds" context="对手"/><p v-else>没有已保存牌库</p><span :class="{ invalid: !!opponentDeckError }">{{ opponentDeckError || '符合沙盒构筑规则' }}</span><button type="button" :disabled="creating || !canUseSandbox" @click="selectorError = ''; selectorTarget = 'sandbox-opponent'">更换牌库</button></section>
-        <div class="sandbox-account"><b>测试账号</b><span>{{ platformState.account?.username || '尚未登录' }}</span><router-link v-if="!platformState.account" to="/me">前往登录</router-link></div>
-        <label><b>天灾模式</b><select v-model="disasterMode"><option value="none">不使用天灾</option><option value="random">随机天灾</option><option value="all">全部天灾</option><option value="custom">自定天灾（四张始终公开）</option></select></label>
+      <header>
+        <div><small>TEST SANDBOX</small><h1>测试沙盒</h1></div>
+        <span :class="l12State.status"><i/>{{ l12State.status === 'online' ? '服务器在线' : l12State.status === 'connecting' ? '正在连接' : '服务器离线' }}</span>
+        <p>沙盒不会进入个人对局记录或排位统计。GM 指令仅在本局生效。</p>
+      </header>
+      <p v-if="!canUseSandbox" class="notice" role="status">{{ accessMessage }} <router-link v-if="!platformState.account" to="/me">前往登录</router-link></p>
+      <p v-else-if="loadError" class="notice" role="alert">{{ loadError }} <button @click="initializeSandbox">重新读取</button></p>
+      <div v-if="canUseSandbox" class="sandbox-grid">
+        <section class="sandbox-deck player" aria-labelledby="player-label">
+          <b id="player-label">我方牌库</b>
+          <DeckCover v-if="playerDeck" variant="compact" :master-id="playerDeck.masterId" :master-name="byId.get(playerDeck.masterId)?.nameZh" :name="playerDeck.name" :catalog="catalog" :cover-card-ids="playerDeck.representativeCardIds" :source-card-ids="playerDeck.cardIds"/>
+          <p v-else class="empty-cover">{{ loadingDecks ? '正在读取牌库…' : '我方尚未选定牌库' }}</p>
+          <span id="player-status" aria-live="polite" :class="{ invalid: !!playerDeckError && (!!playerDeck || !!selectionMessages['sandbox-player']) }">
+            {{ loadingDecks || loadError || !canUseSandbox || (!playerDeck && !selectionMessages['sandbox-player']) ? '' : playerDeckError || '符合沙盒构筑规则' }}
+          </span>
+          <button type="button" aria-describedby="player-status" aria-haspopup="dialog"
+            :aria-label="(playerDeck ? '更换我方牌库，当前为' + playerDeck.name : '选择我方牌库')"
+            :disabled="busy || !canUseSandbox || loadingDecks || !!loadError"
+            @click="requestError = ''; selectorError = ''; selectorTarget = 'sandbox-player'">
+            {{ playerDeck ? '更换牌库' : '选择牌库' }}<i aria-hidden="true">⇄</i>
+          </button>
+        </section>
+        <section class="sandbox-deck opponent" aria-labelledby="opponent-label">
+          <b id="opponent-label">对手牌库</b>
+          <DeckCover v-if="opponentDeck" variant="compact" :master-id="opponentDeck.masterId" :master-name="byId.get(opponentDeck.masterId)?.nameZh" :name="opponentDeck.name" :catalog="catalog" :cover-card-ids="opponentDeck.representativeCardIds" :source-card-ids="opponentDeck.cardIds"/>
+          <p v-else class="empty-cover">{{ loadingDecks ? '正在读取牌库…' : '对手尚未选定牌库' }}</p>
+          <span id="opponent-status" aria-live="polite" :class="{ invalid: !!opponentDeckError && (!!opponentDeck || !!selectionMessages['sandbox-opponent']) }">
+            {{ loadingDecks || loadError || !canUseSandbox || (!opponentDeck && !selectionMessages['sandbox-opponent']) ? '' : opponentDeckError || '符合沙盒构筑规则' }}
+          </span>
+          <button type="button" aria-describedby="opponent-status" aria-haspopup="dialog"
+            :aria-label="(opponentDeck ? '更换对手牌库，当前为' + opponentDeck.name : '选择对手牌库')"
+            :disabled="busy || !canUseSandbox || loadingDecks || !!loadError"
+            @click="requestError = ''; selectorError = ''; selectorTarget = 'sandbox-opponent'">
+            {{ opponentDeck ? '更换牌库' : '选择牌库' }}<i aria-hidden="true">⇄</i>
+          </button>
+        </section>
+        <div class="sandbox-account">
+          <b>测试账号</b><span>{{ platformState.account?.username || '尚未登录' }}</span>
+        </div>
+        <label><b>天灾模式</b>
+          <select v-model="disasterMode" :disabled="busy || !canUseSandbox">
+            <option value="none">不使用天灾</option>
+            <option value="random">随机天灾</option>
+            <option value="all">全部天灾</option>
+            <option value="custom">自定天灾（四张始终公开）</option>
+          </select>
+        </label>
       </div>
-      <div class="capabilities"><article><b>卡牌与区域</b><span>加牌、置顶/置底、墓地、无视费用打出、击杀与状态切换。</span></article><article><b>阶段与数值</b><span>切换回合玩家和阶段，调整血量、天灾值、士气并触发天灾。</span></article><article><b>可复现记录</b><span>每条 GM 指令由服务端校验，并写入与实战相同的状态快照。</span></article></div>
-      <p v-if="l12State.notice" class="notice">{{ l12State.notice }}</p>
-      <footer><router-link to="/me">← 返回我的</router-link><button :disabled="creating || !canUseSandbox || !playerDeck || !opponentDeck || !!playerDeckError || !!opponentDeckError" @click="startSandbox">{{ creating ? '正在校验并建立…' : '建立测试沙盒' }}</button></footer>
+      <details class="sandbox-help">
+        <summary>沙盒能做什么</summary>
+        <div class="capabilities">
+          <article><b>卡牌与区域</b><span>添加卡牌、置顶或置底、移入墓地、无视费用打出，或切换卡牌状态。</span></article>
+          <article><b>阶段与数值</b><span>切换回合玩家和阶段，调整血量、天灾值和士气，或触发天灾。</span></article>
+          <article><b>可复现记录</b><span>沙盒沿用正式规则。服务器校验每条 GM 指令，并保存对局状态快照。</span></article>
+        </div>
+      </details>
+      <p v-if="canUseSandbox && !loadError && (requestError || (!creating && !playerDeckError && !opponentDeckError && l12State.notice))" class="notice" role="alert">{{ requestError || l12State.notice }}</p>
+      <footer>
+        <router-link to="/me">← 返回我的</router-link>
+        <button class="primary" :aria-busy="busy"
+          :disabled="busy || loadingDecks || !!loadError || !canUseSandbox || !playerDeck || !opponentDeck || !!playerDeckError || !!opponentDeckError"
+          @click="startSandbox">{{ awaitingRoom ? '等待服务器确认…' : creating ? '正在校验双方牌库…' : '建立测试沙盒' }}</button>
+      </footer>
     </section>
     <SavedDeckSelector :open="!!selectorTarget" :mode="selectorTarget || 'sandbox-player'" :guest-decks="guestDecks"
       :catalog="catalog" :current-deck-id="selectorCurrent?.id" :current-deck-revision="selectorCurrent?.revision"
-      :current-deck-name="selectorCurrentName" :loading="!catalog.length" :disabled="creating"
+      :current-deck-name="selectorCurrentName" :loading="!catalog.length" :disabled="busy || !canUseSandbox"
       :confirming="selectorConfirming" :action-error="selectorError"
       @cancel="cancelDeckSelection" @confirm="confirmDeckSelection"/>
   </div>
 </template>
 
 <style scoped>
-.sandbox-page{display:grid;min-height:100%;place-items:center;padding:30px;font-family:'Microsoft YaHei','微软雅黑',sans-serif}.sandbox-page>section{width:min(960px,100%);padding:34px;border:1px solid #35424a;background:#101821;box-shadow:0 26px 70px #0007}.sandbox-page header{display:flex;align-items:flex-start;justify-content:space-between;gap:20px}.sandbox-page small{color:#53c4cb;font:900 14px monospace;letter-spacing:.18em}.sandbox-page h1{margin:7px 0;font-size:31px}.sandbox-page p{color:#839097;font-size:14px;line-height:1.7}.sandbox-page header>span{display:flex;align-items:center;gap:7px;color:#8a555d;font-size:14px;font-weight:900}.sandbox-page header>span.online{color:#55c795}.sandbox-page header i{width:7px;height:7px;border-radius:50%;background:currentColor;box-shadow:0 0 8px currentColor}.sandbox-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin:24px 0}.sandbox-grid label{padding:14px;border:1px solid #344149;background:#0a1117}.sandbox-grid b{display:block;margin-bottom:8px;font-size:14px}.sandbox-grid input,.sandbox-grid select{width:100%;padding:11px;border:1px solid #46545c;background:#070c10;color:#fff;font-weight:700;outline:none}.sandbox-grid input:focus,.sandbox-grid select:focus{border-color:#53c4cb}.capabilities{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.capabilities article{padding:17px;border-left:2px solid #c5aa5f;background:#0a1117}.capabilities b,.capabilities span{display:block}.capabilities span{margin-top:7px;color:#718087;font-size:14px;line-height:1.6}.notice{padding:10px;border-left:3px solid #a52b38;background:#211016;color:#e6a8ad!important}.sandbox-page footer{display:flex;align-items:center;justify-content:space-between;margin-top:24px}.sandbox-page a{color:#68d1d7;font-size:14px;text-decoration:none}.sandbox-page footer button{min-width:220px;padding:13px;border:1px solid #dfc26d;background:#dfc26d;color:#090d10;font-weight:900}.sandbox-page footer button:disabled{opacity:.45}@media(max-width:700px){.sandbox-page{padding:12px}.sandbox-page>section{padding:22px}.sandbox-page header,.sandbox-page footer{align-items:stretch;flex-direction:column}.sandbox-grid,.capabilities{grid-template-columns:1fr}}
-.sandbox-account{padding:14px;border:1px solid #344149;background:#0a1117}.sandbox-account b,.sandbox-account span{display:block}.sandbox-account span{padding:11px;border:1px solid #46545c;background:#070c10;color:#fff;font-weight:700}.sandbox-account a{display:inline-block;margin-top:8px}
-.sandbox-deck{padding:14px;border:1px solid #344149;background:#0a1117}.sandbox-deck>b,.sandbox-deck>span{display:block}.sandbox-deck :deep(.deck-cover){margin-bottom:10px}.sandbox-deck>span{min-height:28px;color:#70cda3;font-size:14px}.sandbox-deck>span.invalid{color:#e89aa2}.sandbox-deck>button{width:100%;padding:10px;border:1px solid #d8bb68;background:#151b1d;color:#ecd282;font-weight:900}.sandbox-deck>button:disabled{opacity:.45;cursor:not-allowed}.sandbox-deck>p{min-height:64px;margin:0 0 10px;color:#7d8b92}
-.sandbox-grid{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}.sandbox-grid label{box-sizing:border-box;min-height:0}.sandbox-grid input,.sandbox-grid select{box-sizing:border-box}
-@media(max-width:700px){.sandbox-grid{grid-template-columns:1fr}}
+.sandbox-page {
+  --line:#91c4cd30;--muted:#afc1c7;--accent:#74d7db;
+  display:grid;place-items:center;box-sizing:border-box;min-height:100%;padding:24px;color:#f1eee6;
+}
+.sandbox-page>section {
+  box-sizing:border-box;width:min(960px,100%);min-width:0;padding:26px 34px;
+  background:linear-gradient(135deg,#1a2e38,#0e1a22 65%,#0d171e);border-block:1px solid var(--line);
+}
+header{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px 16px;align-items:center;padding-bottom:18px;border-bottom:1px solid var(--line)}
+header small{color:var(--accent);font-size:11px;font-weight:800;letter-spacing:.18em}
+h1{margin:4px 0 0;font-size:28px;line-height:1.25}
+header p{margin:0;grid-column:1/-1;color:var(--muted);font-size:14px;line-height:1.5}
+header>span{display:flex;align-items:center;gap:7px;color:#efa5a2;font-size:13px}
+header>span.online{color:#86d8bb}
+header>span.connecting{color:#e9ce90}
+header i{width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 8px currentColor}
+.sandbox-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 30px;margin:12px 0}
+.sandbox-deck{--switch-height:44px;position:relative;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;align-items:center;min-width:0;gap:6px 8px}
+.sandbox-deck>b{min-height:var(--switch-height);display:flex;align-items:center;gap:9px;font-size:17px}
+.sandbox-deck>b::before{content:'';height:15px;width:3px;background:var(--accent)}
+.opponent>b::before{background:#deb779}
+.sandbox-deck :deep(.deck-cover),.empty-cover,.sandbox-deck>span{grid-column:1/-1}
+.sandbox-deck :deep(.deck-cover__copy b){font-size:clamp(14px,1.3vw,18px)}
+.sandbox-deck :deep(.deck-cover__copy span){font-size:13px}
+.empty-cover{display:grid;place-items:center;aspect-ratio:12/5;width:100%;margin:0;color:var(--muted);background:#07151c66;font-size:14px}
+.sandbox-deck>span{font-size:13px;line-height:1.5;color:#9fc9bd;overflow-wrap:anywhere}
+.sandbox-deck>span.invalid,.notice{color:#ffb4ad}
+.sandbox-deck>button,.notice button{border:0;background:transparent;color:var(--accent);font-size:14px;font-weight:700;min-height:44px;padding:0 2px}
+.sandbox-deck>button{position:absolute;inset:0;width:100%;height:100%;z-index:1;display:flex;justify-content:flex-end;align-items:flex-start;line-height:var(--switch-height)}
+.sandbox-deck>button:enabled{cursor:pointer}
+.sandbox-deck>button:active{transform:none}
+.sandbox-deck>button i{margin-left:8px;font-style:normal}
+.sandbox-deck>button:hover:not(:disabled),.sandbox-page a:hover{color:#e3ffff}
+.sandbox-page :is(button,select):disabled{opacity:.5;cursor:not-allowed}
+.sandbox-page :is(button,select,summary,a):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.sandbox-account,.sandbox-grid label{display:flex;align-items:center;gap:16px;min-width:0;min-height:46px;padding-top:12px;border-top:1px solid var(--line);font-size:15px}
+.sandbox-account b,.sandbox-grid label b{flex:none;color:var(--muted);font-size:14px}
+.sandbox-account span{overflow-wrap:anywhere;font-weight:700}
+.sandbox-grid select{min-width:0;flex:1;min-height:44px;padding:7px 10px;background:#09151c;border:1px solid #466270;color:#e9eeef;font-size:14px;color-scheme:dark}
+.sandbox-grid option{background:#102029;color:#e9eeef}
+.sandbox-help{border-block:1px solid var(--line)}
+.sandbox-help summary{color:var(--muted);font-weight:700;cursor:pointer;font-size:14px;padding:13px 0}
+.sandbox-help summary::marker{color:var(--accent)}
+.capabilities{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;padding:4px 0 18px;font-size:14px}
+.capabilities span{display:block;margin-top:6px;color:var(--muted);line-height:1.6}
+.notice{margin:10px 0;padding:6px 10px;border-left:2px solid #d0827c;background:#421d2659;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+footer{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:18px}
+.sandbox-page a{display:inline-flex;align-items:center;min-height:44px;white-space:nowrap;color:var(--accent);font-size:14px;text-decoration:none}
+footer button{min-width:220px;min-height:46px;padding:9px 18px;background:linear-gradient(#f9e5a5,#c79c47);border:1px solid #dfc26d;color:#231d11;font-size:16px;font-weight:900}
+@media(max-width:740px){
+  .sandbox-page{padding:12px}
+  .sandbox-page>section{padding:18px}
+  .sandbox-grid{gap:12px}
+  .sandbox-account,.sandbox-grid label{gap:6px}
+}
+@media(max-width:530px){
+  .sandbox-grid,.capabilities{grid-template-columns:minmax(0,1fr)}
+  footer button{min-width:0;padding-inline:9px;font-size:14px}
+}
 </style>
 <style src="./SandboxPage.mobile.css"></style>

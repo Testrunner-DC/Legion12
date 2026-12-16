@@ -1281,7 +1281,9 @@ public sealed partial class L12GameEngine
                 ResolveResponseTargetChoice(prompt, chosen[0]);
                 break;
             case "stack-response-discard":
-                ResolveAbsoluteDefenseDiscard(playerIndex, prompt, chosen[0]);
+                // 选牌还未支付，沿用原窗口的优先权和已让过次数，不视为不响应。
+                if (isExplicitCancellation) OfferResponse();
+                else ResolveAbsoluteDefenseDiscard(playerIndex, prompt, chosen[0]);
                 break;
             case "stack-response-puppet-slot":
                 ResolvePuppetResponseSlot(playerIndex, prompt, chosen[0]);
@@ -2216,11 +2218,18 @@ public sealed partial class L12GameEngine
         return text.Contains("目标：", StringComparison.Ordinal) ? text : text + "（目标：" + summary + "）";
     }
 
+    private static bool HasIndependentTrialSegments(L12StackItem item)
+        => item.Trigger == "trial-complete"
+            && item.Data.GetValueOrDefault("trialCompletionPlan") is "sky-city" or "lake-lady";
+
     private string BuildResponsePromptText(L12StackItem top)
     {
         var source = FindSource(top) ?? top.SourceSnapshot;
-        var declaredEffect = top.Data.GetValueOrDefault("responseUsesTriggerEffectText") == "true"
-            ? top.Data.GetValueOrDefault("triggerEffectText") : null;
+        // 多段试炼的总卡文包含其他响应窗口，只展示当前这一段。
+        var declaredEffect = HasIndependentTrialSegments(top)
+            ? top.Data.GetValueOrDefault("stackText")
+            : top.Data.GetValueOrDefault("responseUsesTriggerEffectText") == "true"
+                ? top.Data.GetValueOrDefault("triggerEffectText") : null;
         var effect = string.IsNullOrWhiteSpace(declaredEffect) ? top.Text : declaredEffect;
         if (source is not null && top.Trigger is "reaction" or "s2-reaction" or "response-negate"
                 or "response-block" or "response-retarget-master")
@@ -2531,17 +2540,28 @@ public sealed partial class L12GameEngine
         }
         if (L12StructuredCardSemantics.IsAbsoluteDefenseResponse(response.CardId))
         {
-            var discards = player.Hand.Select(card => card.InstanceId).ToArray();
+            // 只绑定玩家已经选定的对象。进攻时发动的效果不是进攻宣言本身。
+            var goal = selected.Trigger == "opponent-attack"
+                ? $"抵挡本次进攻（〈{selected.SourceName}〉）"
+                : HasIndependentTrialSegments(selected)
+                    ? $"仅无效本段效果：{selected.Text}"
+                    : $"仅无效〈{selected.SourceName}〉的效果"
+                        + (State.PendingDefense is not null ? "，不抵挡进攻" : "");
+            var discards = player.Hand.Select(card => card.InstanceId).Append("cancel").ToArray();
             var discardConsequences = player.Hand.ToDictionary(
                 card => card.InstanceId,
                 card => $"弃置〈{card.Name}〉支付〈绝对防御〉的费用，然后继续响应。",
                 StringComparer.OrdinalIgnoreCase);
-            CreatePrompt(playerIndex, "discard-cost", "弃置 1 张手牌作为〈绝对防御〉的费用", discards,
+            discardConsequences["cancel"] = "不弃牌，返回响应选择。";
+            CreatePrompt(playerIndex, "discard-cost", $"〈绝对防御〉：{goal}。请弃置1张手牌。", discards,
                 1, 1, "stack-response-discard", targetStackItemId, isPrivate: true,
                 data: WithPromptNarrative(
-                    new Dictionary<string, string> { ["responseId"] = response.InstanceId },
-                    new("绝对防御", "你已选择发动〈绝对防御〉；继续响应前必须弃置1张手牌。",
-                        "请选择并弃置1张手牌作为费用。",
+                    new Dictionary<string, string>
+                    {
+                        ["responseId"] = response.InstanceId, ["allowCancel"] = "true", ["cancel"] = "返回重选",
+                    },
+                    new("绝对防御", "确认弃牌前可以返回重选。",
+                        $"{goal}。请选择1张手牌作为费用。",
                         L12PromptWaitingAction.CostPayment, discardConsequences,
                         PaymentStatus: "pending",
                         PaymentSummary: "尚未支付弃牌费用；选择手牌并确认后才会弃置。",

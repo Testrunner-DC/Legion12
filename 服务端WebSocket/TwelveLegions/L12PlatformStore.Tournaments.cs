@@ -1555,7 +1555,9 @@ public sealed partial class L12PlatformStore
             var assignment = ResolveStagedTournamentRoomAssignment(accountId, tournamentId, matchId, spectate);
             return new L12TournamentRoomAccess(assignment.TournamentId, assignment.TournamentCode,
                 assignment.MatchId, assignment.RoomCode, assignment.CanPlay, assignment.CanSpectate,
-                assignment.CanRefereeView);
+                assignment.CanRefereeView, assignment.CanSpectate && !assignment.CanPlay
+                    && (AccountById(accountId)?.Role == "admin" || _data.Tournaments.Any(tournament =>
+                        tournament.Id == assignment.TournamentId && tournament.OrganizerAccountId == accountId)));
         }
         return ReadCommittedTournamentRoomAccess(accountId, tournamentId, matchId, spectate);
     }

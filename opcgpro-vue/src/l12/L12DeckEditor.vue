@@ -108,6 +108,19 @@ const pendingDraftCount = ref(0)
 let recoveringAccountDrafts = false
 const restoredLocalDraft = ref(false)
 const hasUnsavedChanges = computed(() => editorContentRevision.value !== persistedContentRevision.value)
+const editorSaveState = computed(() => {
+  if (loading.value || deckReadBusy.value) return '读取中'
+  if (deletingDeck.value) return '删除中'
+  if (deckMutationBusy.value) return '保存中'
+  if (draftBusy.value) return '暂存中'
+  if (hasUnsavedChanges.value) return '未保存'
+  if (restoredLocalDraft.value) return '本地草稿'
+  return activeDeckName.value ? '已保存' : '新牌库'
+})
+// A success message describes the last revision. Keep errors and recovery instructions intact.
+watch(editorContentRevision, () => {
+  if (/^(已保存〈|已另存为〈|已暂存到本机|已恢复本地草稿|已新建空白牌库)/.test(notice.value)) notice.value = ''
+}, { flush: 'sync' })
 const ownedAlternateArts = ref<AlternateArt[]>([])
 const ownedArtLoading = ref(false)
 const ownedArtError = ref('')
@@ -224,15 +237,15 @@ const publicPickerOpen = ref(false)
 const settingsOpen = ref(false)
 const settingsOpener = ref<HTMLElement | null>(null)
 const editorScrollContainer = ref<HTMLElement | null>(null)
-const portraitScrollPositions = new Map<string, number>()
+const paneScrollPositions = new Map<string, number>()
 let scrollRestoreGeneration = 0
 watch(() => `${mobilePane.value}:${workspace.value}`, async (key, previousKey) => {
-  if (!deckEditorPortrait.value || !editorScrollContainer.value) return
-  portraitScrollPositions.set(previousKey, editorScrollContainer.value.scrollTop)
+  if (!editorScrollContainer.value || poolScrollRoot() !== editorScrollContainer.value) return
+  paneScrollPositions.set(previousKey, editorScrollContainer.value.scrollTop)
   const generation = ++scrollRestoreGeneration
   await nextTick()
-  if (generation === scrollRestoreGeneration && deckEditorPortrait.value)
-    editorScrollContainer.value?.scrollTo({ top: portraitScrollPositions.get(key) ?? 0, behavior: 'instant' })
+  if (generation === scrollRestoreGeneration && poolScrollRoot() === editorScrollContainer.value)
+    editorScrollContainer.value?.scrollTo({ top: paneScrollPositions.get(key) ?? 0, behavior: 'instant' })
 }, { flush: 'pre' })
 const editorModalOpen = computed(() => mobileDetailOpen.value || mobileSavedDecksOpen.value || !!pendingDeleteName.value || !!deckImageUrl.value || publicPickerOpen.value || settingsOpen.value)
 let editorModalReturnFocus: HTMLElement | null = null
@@ -465,9 +478,9 @@ let previousPoolTop = 0
 let poolScrollDistance = 0
 let productSelectionChanged = false
 
-// Narrow phones scroll the whole pane. A short, wider phone scrolls the pool itself.
+// The narrow and short layouts use the same pane switcher and scroll container.
 function poolScrollRoot() {
-  return window.innerWidth <= 820 || deckEditorPortrait.value ? editorScrollContainer.value : poolScroller.value
+  return shouldOpenDeckEditorCardDetail(window.innerWidth, window.innerHeight) ? editorScrollContainer.value : poolScroller.value
 }
 function clearFilterRecall() {
   recallFilters.value = false
@@ -658,7 +671,7 @@ function toggleSection(section: DeckSection) {
   collapsedSections.value = { ...collapsedSections.value, [section]: !collapsedSections.value[section] }
 }
 function shouldOpenDeckEditorCardDetail(width: number, height: number) {
-  return width <= 820 || (width >= 821 && width <= 900 && height <= 520)
+  return width <= 820 || (width <= 900 && height <= 520) || (width <= 960 && height <= 480)
 }
 function selectCard(card: DeckCard) {
   selected.value = card
@@ -1417,10 +1430,10 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
     <header class="deck-builder-topbar">
       <button class="back-button" @click="router.push(returnTo)">← 返回上一级</button>
       <div><small>DECK EDITOR</small><h1>牌库编辑器</h1></div>
-      <label><span class="name-label">牌库名称</span><span v-if="restoredLocalDraft" class="draft-state">本地草稿</span><input v-model="deckName" aria-label="牌库名称" maxlength="24"/></label>
-      <div class="deck-total" :class="{ valid: !validation }"><b>{{ countSummary.label }}</b><span>/ 40–50<span v-if="uncountedCards">（括号内不计构筑）</span></span></div>
+      <label><input v-model="deckName" placeholder="牌库名称" aria-label="牌库名称" maxlength="24"/></label>
+      <div class="deck-total" :class="{ valid: !validation }"><b>{{ countSummary.label }}</b><span>/ 40–50</span></div>
       <div v-horizontal-scroll-arrows="'牌库操作'" class="deck-file-actions" @focusout="closeFileMenuOnExit">
-        <button class="primary" :disabled="!!validation || deckMutationBusy || deletingDeck" @click="onSave">{{ deckMutationBusy ? '保存中…' : '保存牌库' }}</button>
+        <button class="primary" aria-describedby="deck-feedback" :aria-busy="deckMutationBusy" :disabled="!!validation || deckMutationBusy || deletingDeck" @click="onSave">{{ deckMutationBusy ? '保存中…' : '保存牌库' }}</button>
         <button class="more-actions-trigger" :aria-expanded="secondaryActionsOpen" @click="secondaryActionsOpen = !secondaryActionsOpen">更多操作</button>
         <div class="secondary-actions" :class="{ open: secondaryActionsOpen }">
           <button type="button" @click="openEditorSettings">设置</button>
@@ -1436,11 +1449,17 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
       </div>
     </header>
 
-    <p v-if="notice" class="deck-operation-notice" role="status">{{ notice }}</p>
+    <div class="editor-feedback" id="deck-feedback" role="status">
+      <b :class="{ pending: hasUnsavedChanges || restoredLocalDraft }">{{ editorSaveState }}</b>
+      <span v-if="uncountedCards">括号内 {{ uncountedCards }} 张不计构筑</span>
+      <span v-if="!loading && validation" class="issue">{{ validation }}</span>
+      <span v-else-if="!loading && seasonAdvisory" data-season-advisory
+        :class="{ advisory: !operationsPolicyLoaded || seasonValidation }">{{ seasonAdvisory }}</span>
+      <span v-if="notice && !deckMutationBusy" class="operation">{{ notice }}</span>
+    </div>
     <button v-if="draftConflict" :disabled="draftBusy" type="button" @click="saveLocalDraft(true)">另存为恢复草稿（保留原草稿）</button>
     <button v-if="pendingDraftCount" type="button" @click="recoverPendingAccountDrafts().then(refreshLocalDraft)">重试暂存原账号修改（{{ pendingDraftCount }}）</button>
     <p v-if="legacyDeckImportWarning()" class="deck-operation-notice">{{ legacyDeckImportWarning() }}</p>
-    <p v-if="seasonAdvisory" class="deck-operation-notice" data-season-advisory>{{ seasonAdvisory }}</p>
     <div v-if="authenticatedEditor && (ownedArtLoading || ownedArtError)" class="alternate-art-status" role="status" :aria-busy="ownedArtLoading">
       <span>{{ ownedArtError || '正在更新已拥有的异画…' }}</span>
       <button v-if="ownedArtError" type="button" :disabled="ownedArtLoading" @click="refreshOwnedAlternateArts()">重试读取异画</button>
@@ -1511,21 +1530,24 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
         </section>
         <div v-if="catalogTab === 'master'" class="deck-card-grid">
           <article v-for="entry in masterAppearances" :key="entry.key" class="deck-card" :data-card-id="entry.card.id" :data-appearance-id="entry.art?.id || 'original'" :class="{ chosen: entry.card.id === masterId && (alternateArtSelections[entry.card.id] || '') === (entry.art?.id || ''), 'alternate-art-card': entry.art }" @click="selectCard(entry.card)">
-            <button class="card-image" @focus="previewFocusedCard($event, entry.card)" @dblclick.stop="chooseMasterAppearance(entry)"><CardImage :card-id="entry.art?.cardImageId || entry.card.id" :legacy-url="entry.art ? (entry.art.builtIn ? undefined : entry.art.thumbnailUrl || entry.art.imageUrl) : entry.card.imageUrl" :alt="entry.card.nameZh" intent="thumb" :fit="deckEditorPortrait ? 'contain' : 'cover'"/></button>
+            <button class="card-image" @focus="previewFocusedCard($event, entry.card)"><CardImage :card-id="entry.art?.cardImageId || entry.card.id" :legacy-url="entry.art ? (entry.art.builtIn ? undefined : entry.art.thumbnailUrl || entry.art.imageUrl) : entry.card.imageUrl" :alt="entry.card.nameZh" intent="thumb" :fit="deckEditorPortrait ? 'contain' : 'cover'"/></button>
             <div><b>{{ entry.card.nameZh }}<em v-if="entry.art">异画</em></b><small>{{ entry.art?.artCode || entry.card.number }} · {{ factionLabels[entry.card.faction] }}</small></div>
             <button class="choose-special" @click.stop="chooseMasterAppearance(entry)">{{ entry.card.id === masterId && (alternateArtSelections[entry.card.id] || '') === (entry.art?.id || '') ? '已选择' : entry.art ? '使用异画' : '选择主宰' }}</button>
           </article>
         </div>
-        <div v-else-if="catalogTab === 'main'" class="deck-card-grid" @focusin="recallFilters = false">
-          <article v-for="entry in filtered" :key="entry.key" class="deck-card" :data-card-id="entry.card.id" :data-appearance-id="entry.art?.id || 'original'" :class="{ chosen: appearanceCount(entry), 'alternate-art-card': entry.art, 'landscape-thumbnail': isHorizontalCardType(entry.card.cardType), invalid: entryIssue(entry.card, counts[entry.card.id] || 0) }" @click="selectCard(entry.card)">
-            <button class="card-image" @focus="previewFocusedCard($event, entry.card)" @dblclick.stop="addAppearance(entry)">
+        <div v-else-if="catalogTab === 'main'" class="deck-card-grid" data-main-pool @focusin="recallFilters = false">
+          <article v-for="entry in filtered" :key="entry.key" class="deck-card" :data-card-id="entry.card.id" :data-appearance-id="entry.art?.id || 'original'" :class="{ chosen: appearanceCount(entry), 'alternate-art-card': entry.art, 'landscape-thumbnail': isHorizontalCardType(entry.card.cardType), inspecting: selected?.id === entry.card.id, invalid: entryIssue(entry.card, counts[entry.card.id] || 0) }" @click="selectCard(entry.card)">
+            <button class="card-image" @focus="previewFocusedCard($event, entry.card)">
               <CardImage :card-id="entry.art ? (entry.art.cardImageId || entry.art.id) : entry.card.id" :legacy-url="entry.art && !entry.art.builtIn ? (entry.art.thumbnailUrl || entry.art.imageUrl) : entry.card.imageUrl" :alt="entry.art?.displayName || entry.card.nameZh" intent="thumb" :fit="deckEditorPortrait || isHorizontalCardType(entry.card.cardType) ? 'contain' : 'cover'"/>
               <b v-if="appearanceCount(entry)" class="copy-count">×{{ appearanceCount(entry) }}</b>
             </button>
             <div><b>{{ entry.card.nameZh }}<em v-if="entry.art">异画</em></b><small>{{ entry.art?.artCode || entry.card.number }} · {{ cardTypeLabel(entry.card.cardType, entry.card.isCounterTactic) }}</small><span v-if="entryIssue(entry.card, counts[entry.card.id] || 0) || seasonEntryIssue(entry.card)" class="entry-issue">{{ entryIssue(entry.card, counts[entry.card.id] || 0) || seasonEntryIssue(entry.card) }}</span></div>
-            <div class="pool-count-controls">
+            <div class="pool-count-controls" role="group" :aria-label="entry.card.nameZh + ' 数量'">
               <button :disabled="!appearanceCount(entry)" aria-label="减少一张" @click.stop="removeAppearance(entry)">−</button>
-              <strong>{{ appearanceCount(entry) }}</strong>
+              <strong :class="{ full: (counts[entry.card.id] || 0) >= allowedCopies(entry.card) }"
+                :title="'此卡图 ' + appearanceCount(entry) + ' 张，原画与异画合计 ' + (counts[entry.card.id] || 0) + ' / ' + allowedCopies(entry.card)">
+                {{ counts[entry.card.id] || 0 }}<small> / {{ allowedCopies(entry.card) }}</small>
+              </strong>
               <button :disabled="!masterId || (counts[entry.card.id] || 0) >= allowedCopies(entry.card) || (!doesNotCountTowardMainDeck(entry.card) && totalCards >= 50)" aria-label="增加一张" @click.stop="addAppearance(entry)">＋</button>
             </div>
             <button class="add-to-bench" :disabled="!masterId || (benchCounts[entry.card.id] || 0) >= effectiveDeckLimit(entry.card, masterId)" @click.stop="addToBench(entry.card)">加入备选区</button>
@@ -1533,7 +1555,7 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
         </div>
         <div v-else class="deck-card-grid">
           <article v-for="trial in availableTrials" :key="trial.id" class="deck-card landscape-thumbnail" :class="{ chosen: specialIds.includes(trial.id) }" @click="selectCard(trial)">
-            <button class="card-image" @focus="previewFocusedCard($event, trial)" @dblclick.stop="toggleTrial(trial)"><CardImage :card-id="trial.id" :legacy-url="trial.imageUrl" :alt="trial.nameZh" intent="thumb"/></button>
+            <button class="card-image" @focus="previewFocusedCard($event, trial)"><CardImage :card-id="trial.id" :legacy-url="trial.imageUrl" :alt="trial.nameZh" intent="thumb"/></button>
             <div><b>{{ trial.nameZh }}</b><small>{{ trial.number }} · 试炼</small></div>
             <button class="choose-special" @click.stop="toggleTrial(trial)">{{ specialIds.includes(trial.id) ? '移出额外区' : '加入额外区' }}</button>
           </article>
@@ -1581,7 +1603,6 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
 
       <aside class="deck-list grand-panel">
         <header class="deck-list-header"><DeckCover variant="compact" :master-id="selectedMaster?.id" :master-name="selectedMaster?.nameZh" :name="deckName || selectedMaster?.nameZh || '未选择主宰'" :catalog="catalog" :cover-card-ids="representativeCardIds.length ? representativeCardIds : undefined" :source-card-ids="mainCardIds" context="当前牌表" :meta="selectedMaster ? `${factionLabels[selectedMaster.faction]} · 士气 ${moraleIds.length} 张` : '先从牌库选择主宰'"/><b>{{ countSummary.label }}</b></header>
-        <p v-if="validation && deckEditorPortrait" class="portrait-deck-issue">{{ validation }}</p>
         <div class="deck-sections">
           <section class="deck-zone" data-deck-section="master"><header><button @click="toggleSection('master')"><span>主宰</span><b>{{ selectedMaster ? '1/1' : '0/1' }}</b><i>{{ collapsedSections.master ? '展开' : '折叠' }}</i></button></header><div v-if="!collapsedSections.master" class="deck-zone-body"><article v-if="selectedMaster" class="deck-entry-row" @click="selectCard(selectedMaster)"><CardImage class="deck-entry-banner" :card-id="selectedMasterArt?.cardImageId || selectedMaster.id" :legacy-url="selectedMasterArt ? (selectedMasterArt.builtIn ? undefined : selectedMasterArt.thumbnailUrl || selectedMasterArt.imageUrl) : selectedMaster.imageUrl" :alt="selectedMaster.nameZh" intent="thumb" fit="cover" native-orientation/><span>主</span><div><b>{{ selectedMaster.nameZh }}</b><small>{{ factionLabels[selectedMaster.faction] }}{{ selectedMasterArt ? ' · 异画' : '' }}</small></div><strong>×1</strong></article><p v-else>请从卡池选择主宰。</p></div></section>
           <section class="deck-zone" data-deck-section="main"><header><button @click="toggleSection('main')"><span>主牌库</span><b>{{ totalCards }}/40–50</b><i>{{ collapsedSections.main ? '展开' : '折叠' }}</i></button></header><div v-if="!collapsedSections.main" class="deck-zone-body"><template v-for="entry in entries" :key="entry.card.id"><article class="deck-entry-row" @click="selectCard(entry.card)"><CardImage class="deck-entry-banner" :card-id="entry.card.id" :legacy-url="entry.card.imageUrl" :alt="entry.card.nameZh" intent="thumb" fit="cover" native-orientation object-position="center 28%"/><span>{{ entry.card.cost ?? '—' }}</span><div><b>{{ entry.card.nameZh }}</b><small>{{ entry.card.number }}</small></div><strong>×{{ originalAppearanceCount(entry.card,entry.count) }}</strong><button aria-label="增加一张" :disabled="entry.count >= allowedCopies(entry.card) || (!doesNotCountTowardMainDeck(entry.card) && totalCards >= 50)" @click.stop="add(entry.card)">＋</button><button aria-label="减少一张" @click.stop="remove(entry.card.id)">−</button></article><article v-for="group in alternateAppearanceGroups(entry.card,entry.count)" :key="group.presentation.key" class="deck-entry-row alternate-art-banner" @click="selectCard(entry.card)"><CardImage class="deck-entry-banner" :card-id="group.presentation.cardImageId" :legacy-url="group.presentation.legacyUrl" :alt="group.presentation.art?.displayName || entry.card.nameZh" intent="thumb" fit="cover" native-orientation object-position="center 28%"/><span>异</span><div><b>{{ group.presentation.art?.displayName || entry.card.nameZh }}</b><small>{{ group.presentation.art?.artCode || entry.card.number }}</small></div><strong>×{{ group.count }}</strong></article></template><p v-if="!entries.length">从卡池加入卡牌，或从备选区移回主牌。</p></div></section>
@@ -1589,12 +1610,16 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
           <section class="deck-zone" data-deck-section="extra"><header><button @click="toggleSection('extra')"><span>额外区</span><b>{{ selectedTrials.length }}/{{ trialCapacity }}<span v-if="automaticExtraCards.length"> + {{ automaticExtraCards.length }} 自动</span><span v-if="derivedExtraCards.length"> + {{ derivedExtraCards.length }} 衍生</span></b><i>{{ collapsedSections.extra ? '展开' : '折叠' }}</i></button></header><div v-if="!collapsedSections.extra" class="deck-zone-body"><article v-for="trial in selectedTrials" :key="trial.id" class="deck-entry-row" @click="selectCard(trial)"><CardImage class="deck-entry-banner" :card-id="trial.id" :legacy-url="trial.imageUrl" :alt="trial.nameZh" intent="thumb" fit="cover" native-orientation/><span>{{ trial.trialValue ?? '试' }}</span><div><b>{{ trial.nameZh }}</b><small>{{ trial.number }} · 试炼</small></div><strong>×1</strong><button aria-label="移出额外区" @click.stop="toggleTrial(trial)">−</button></article><article v-for="card in automaticExtraCards" :key="card.id" class="deck-entry-row" @click="selectCard(card)"><CardImage class="deck-entry-banner" :card-id="extraCardPresentation(card).cardImageId" :legacy-url="extraCardPresentation(card).legacyUrl" :alt="card.nameZh" intent="thumb" fit="cover" native-orientation/><span>专</span><div><b>{{ card.nameZh }}<em v-if="extraCardPresentation(card).art">异画</em></b><small>{{ card.number }} · 自动配置</small></div><strong>×1</strong><button aria-label="主宰自动配置" disabled>锁</button></article><article v-for="card in derivedExtraCards" :key="card.id" class="deck-entry-row" @click="selectCard(card)"><CardImage class="deck-entry-banner" :card-id="extraCardPresentation(card).cardImageId" :legacy-url="extraCardPresentation(card).legacyUrl" :alt="card.nameZh" intent="thumb" fit="cover" native-orientation/><span>衍</span><div><b>{{ card.nameZh }}<em v-if="extraCardPresentation(card).art">异画</em></b><small>{{ card.number }} · 效果生成</small></div><strong>×1</strong><button aria-label="效果生成卡牌" disabled>锁</button></article><p v-if="!selectedTrials.length && !automaticExtraCards.length && !derivedExtraCards.length">当前没有额外区卡牌。</p></div></section>
           <section class="deck-zone" data-deck-section="bench"><header><button @click="toggleSection('bench')"><span>备选区</span><b>{{ benchTotal }} 张</b><i>{{ collapsedSections.bench ? '展开' : '折叠' }}</i></button><small>不计入主牌数量与合法性</small></header><div v-if="!collapsedSections.bench" class="deck-zone-body"><article v-for="entry in benchEntries" :key="entry.card.id" class="deck-entry-row" @click="selectCard(entry.card)"><CardImage class="deck-entry-banner" :card-id="entry.card.id" :legacy-url="entry.card.imageUrl" :alt="entry.card.nameZh" intent="thumb" fit="cover" native-orientation/><span>{{ entry.card.cost ?? '—' }}</span><div><b>{{ entry.card.nameZh }}</b><small>{{ entry.card.number }}</small></div><strong>×{{ entry.count }}</strong><button title="加入主牌库" aria-label="加入主牌库" :disabled="(counts[entry.card.id] || 0) >= allowedCopies(entry.card) || (!doesNotCountTowardMainDeck(entry.card) && totalCards >= 50)" @click.stop="moveBenchToMain(entry.card)">＋主</button><button aria-label="移出备选区" @click.stop="removeFromBench(entry.card.id)">−</button></article><p v-if="!benchEntries.length">从卡池加入暂不采用的卡牌。</p></div></section>
         </div>
-        <footer :class="{ error: validation }">{{ validation || '基础构筑合法，可以保存和公开；对战按所选模式校验' }}</footer>
+        <footer class="deck-summary">
+          <span>士气 <b>{{ moraleIds.length }}</b></span>
+          <span>额外 <b>{{ selectedTrials.length + automaticExtraCards.length + derivedExtraCards.length }}</b></span>
+          <span>备选 <b>{{ benchTotal }}</b></span>
+        </footer>
       </aside>
     </main>
     <div v-if="mobileDetailOpen && selected" class="builder-modal-mask mobile-card-detail-mask" @click.self="mobileDetailOpen = false">
       <section class="mobile-card-detail" role="dialog" aria-modal="true" aria-label="卡牌详情">
-        <header><b>{{ selected.nameZh }}</b><button aria-label="关闭卡牌详情" @click="mobileDetailOpen = false">×</button></header>
+        <header><b>卡牌详情</b><span class="detail-count">{{ detailContext }}</span><button aria-label="关闭卡牌详情" @click="mobileDetailOpen = false">×</button></header>
         <CardDetailContent :card="selected" :show-catalog-only="false"/>
         <div v-if="selectedAlternateArts.length && !MAIN_DECK_TYPES.has(selected.cardType)" class="alternate-art-selector">
           <CardChoiceField :key="selected.id" label="对局卡图" placeholder="使用原始卡图" required :items="artChoices"
@@ -1776,9 +1801,6 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
 }
 .deck-builder-topbar > div:nth-child(2) { flex: none; white-space: nowrap }
 .deck-builder-topbar .deck-file-actions .secondary-actions button { font-size: 13px }
-.deck-builder-shell .deck-builder-topbar > label .draft-state { white-space: nowrap }
-.deck-builder-shell .deck-builder-topbar > label:has(.draft-state) { grid-template-columns: auto 1fr; align-items: center }
-.deck-builder-shell .deck-builder-topbar > label .draft-state + input { grid-column: 1 / -1 }
 .deck-builder-topbar .deck-file-actions { flex: 0 1 auto; min-width: 0 }
 .deck-builder-topbar .deck-file-actions > .primary:enabled {
   background: linear-gradient(172deg,#f3d98b,#d7b156 75%,#bd9347);
@@ -1870,7 +1892,7 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
   .deck-detail-panel .detail-panel-heading h2 { font-size: 15px }
   .deck-detail-panel .detail-panel-actions button { font-size: 13px; padding-inline: 5px }
 }
-@media (max-width: 820px) {
+@media (max-width: 820px), (max-width: 900px) and (max-height: 520px), (max-width: 960px) and (max-height: 480px) {
   /* The mobile pane switcher already exposes the list and opens card details on demand. */
   .deck-builder-shell:not(.portrait-editor) .deck-builder-grid[data-mobile-pane] {
     display: block;
@@ -1895,7 +1917,6 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
   .deck-builder-shell .deck-builder-topbar > div:nth-child(2) { display: none }
   .deck-builder-shell:not(.portrait-editor) .deck-builder-topbar { display: flex; gap: 6px; flex-wrap: nowrap; padding: 6px 8px; overflow: visible; height: auto }
   .deck-builder-shell:not(.portrait-editor) .deck-builder-topbar > label { display: block !important; width: auto; order: initial }
-  .deck-builder-shell:not(.portrait-editor) .deck-builder-topbar > label > .name-label { display: none }
   .deck-builder-shell:not(.portrait-editor) .deck-builder-topbar .deck-total { display: flex }
   .deck-builder-shell:not(.portrait-editor) .deck-file-actions { display: flex !important; overflow: visible; width: auto; margin-left: auto; flex: none }
   .deck-builder-shell .deck-file-actions .more-actions-trigger { display: block }
@@ -1932,7 +1953,7 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
   }
 }
 .deck-catalog .pool-options { display: contents }
-.deck-builder-shell .builder-card-detail :deep(dl) {
+.deck-builder-shell :is(.builder-card-detail,.mobile-card-detail) :deep(dl) {
   display: grid;
   grid-template-columns: none;
   grid-auto-flow: column;
@@ -1942,8 +1963,8 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
   gap: 2px 4px;
   margin-block: 10px;
 }
-.deck-builder-shell .builder-card-detail :deep(dl:empty) { display: none }
-.deck-builder-shell .builder-card-detail :deep(dl > :is(dt,dd)) {
+.deck-builder-shell :is(.builder-card-detail,.mobile-card-detail) :deep(dl:empty) { display: none }
+.deck-builder-shell :is(.builder-card-detail,.mobile-card-detail) :deep(dl > :is(dt,dd)) {
   margin: 0;
   padding: 0;
   border: 0;
@@ -1952,7 +1973,7 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
 }
 .deck-builder-shell .builder-card-detail :deep(.archive-effect p) { max-height: none; overflow: visible }
 /* Sticky positioning leaves the original grid tracks and scroll anchors intact. */
-@media (max-width: 820px), (max-width: 900px) and (max-height: 520px) {
+@media (max-width: 820px), (max-width: 900px) and (max-height: 520px), (max-width: 960px) and (max-height: 480px) {
   .deck-catalog .catalog-filter-bar .product-filter-control { position: static }
   .deck-catalog .catalog-filter-bar .product-filter-control .product-filter {
     box-sizing: border-box;
@@ -1993,5 +2014,123 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
 @media (hover:hover) {
   .deck-builder-shell :is(.catalog-tabs,.workspace-tabs,.deck-mobile-nav) button:hover { color: white; background-color: #1a3036 }
   .deck-builder-grid .deck-catalog .deck-card:not(.invalid):hover { background-color: #192a30 }
+}
+
+/* Keep the save state beside construction feedback without displacing the card pool. */
+.deck-builder-shell .deck-builder-topbar {
+  box-sizing: border-box;
+  height: 58px;
+  padding-block: 6px;
+}
+.deck-builder-shell .deck-builder-topbar > label { display: block; margin-left: auto }
+.deck-builder-topbar .deck-total b { font-size: 24px; font-variant-numeric: tabular-nums }
+.deck-builder-topbar .deck-total > span { font-size: 13px; color: #b4c8cc }
+.deck-builder-shell .deck-file-actions .secondary-actions:not(.open) button {
+  background: transparent;
+  border-color: transparent;
+  color: #c0d4d8;
+}
+.deck-builder-shell .deck-file-actions .secondary-actions:not(.open) .delete-deck { color: #e3a69f }
+.deck-builder-shell .deck-file-actions .secondary-actions button:hover:enabled { color:#fff; background:#234049 }
+.deck-builder-shell :is(button,input,select):focus-visible { outline: 2px solid #81ddd8; outline-offset: -2px }
+.editor-feedback {
+  display: flex;
+  align-items: baseline;
+  flex: none;
+  gap: 0 14px;
+  padding: 4px 16px;
+  flex-wrap: wrap;
+  max-height: 18%;
+  overflow: auto;
+  font-size: 13px;
+  line-height: 18px;
+  color: #a9c2c6;
+  background: #0b161c;
+  overflow-wrap: anywhere;
+}
+.editor-feedback b { color: #87d9cd; white-space: nowrap }
+.editor-feedback .pending,.editor-feedback .advisory,.editor-feedback .operation { color: #ebc981 }
+.editor-feedback .issue { color: #ffb4a6 }
+.deck-list > footer.deck-summary {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 12px;
+  padding: 8px 0;
+  color: #a9c0c6;
+}
+.deck-summary b { color: #e7edeb; font-size: 14px; font-variant-numeric: tabular-nums }
+.deck-builder-grid .deck-list .deck-entry-row { border: none; border-left: 2px solid #4e888e }
+.deck-builder-grid .deck-list .deck-entry-row button { border-color: transparent; background: #071017b3 }
+.deck-builder-grid .deck-list .deck-entry-row button:enabled:hover { background: #22515a }
+.deck-catalog .deck-card.inspecting .card-image { outline: 2px solid #ebce8b; outline-offset: -2px }
+.deck-catalog .deck-card .pool-count-controls {
+  display: grid;
+  grid-template-columns: 1fr minmax(42px,auto) 1fr;
+  border: 0;
+  background: #0a161b;
+}
+.deck-catalog .deck-card .pool-count-controls button { width:100%; min-width:0; min-height:36px; border:0; background:transparent }
+.deck-catalog .pool-count-controls strong { display:flex;align-items:center;justify-content:center;gap:3px;white-space:nowrap;border:0;background:transparent;font-size:15px; font-variant-numeric:tabular-nums; color:#f1f3ed }
+.deck-catalog .pool-count-controls strong.full { color:#85d6cc }
+.deck-catalog .pool-count-controls strong small { font-size:12px; display:inline; color:#a9bdc1 }
+.deck-catalog .deck-card .add-to-bench { font-size:13px; border:none; background:transparent; color:#a2bfc6 }
+.deck-catalog .deck-card :is(.add-to-bench,.pool-count-controls button):enabled:hover { background:#1c3c43; color:white }
+.mobile-card-detail :deep(.card-detail-copy h2) { margin:4px 0 8px; font-size:20px }
+.mobile-card-detail :deep(.card-detail-copy dt) { color:#adc0c5; font-size:13px }
+.mobile-card-detail :deep(.card-detail-copy dd) { color:#f4e9ce; font-weight:700 }
+.mobile-card-detail :deep(.archive-effect p) { margin-block:5px; line-height:1.55; max-height:none; overflow:visible }
+.mobile-card-detail .detail-count { margin:0 10px 0 auto; flex:none; font-size:13px; color:#92dad4 }
+@media (min-width:1181px) {
+  @container pool (min-width:600px) and (max-width:940px) {
+    .deck-builder-shell .deck-catalog > .deck-card-grid { grid-template-columns: repeat(5,minmax(0,1fr)) }
+  }
+}
+@media (max-width: 820px), (max-width: 900px) and (max-height: 520px), (max-width: 960px) and (max-height: 480px) {
+  .editor-feedback { padding: 3px 8px; gap: 0 9px; font-size: 12px; line-height: 17px }
+  .deck-builder-shell .deck-mobile-nav { display:flex; gap:4px; flex:none; padding:2px 6px; background:#0a1217 }
+  .deck-builder-shell .deck-mobile-nav button { display:block; flex:1; min-height:38px; padding-inline:4px; font-size:13px }
+  .deck-builder-shell .deck-builder-grid[data-mobile-pane="pool"] .workspace-tabs { display:none }
+  .deck-builder-shell .deck-builder-grid[data-mobile-pane="insights"] .workspace-tabs button:first-child { display:none }
+  .deck-builder-shell .deck-builder-grid[data-mobile-pane="insights"] .workspace-tabs { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .deck-builder-shell:not(.portrait-editor) .deck-builder-topbar { height:52px; min-height:52px; max-height:none; overflow:visible; z-index:20 }
+  .deck-builder-shell:not(.portrait-editor) .deck-builder-grid[data-mobile-pane] { flex:1; padding:4px }
+  .deck-builder-shell:not(.portrait-editor) .deck-center-column { min-height:0; height:auto }
+  .deck-builder-shell:not(.portrait-editor) .deck-catalog > .deck-card-grid { max-height:none; overflow:visible; grid-template-columns:repeat(auto-fill,minmax(min(100%,140px),1fr)) }
+  .deck-builder-shell .deck-catalog .deck-card .pool-count-controls button { min-height:40px }
+}
+.deck-builder-shell.portrait-editor .deck-builder-topbar { height:auto; grid-template-columns:minmax(0,1fr) auto; gap:3px 8px; padding:4px 8px }
+.deck-builder-shell.portrait-editor .deck-builder-topbar > label { width:100%; margin:0 }
+.deck-builder-shell.portrait-editor .deck-file-actions { display:flex!important; gap:4px }
+.deck-builder-shell.portrait-editor .deck-file-actions > button { padding-inline:6px; min-height:40px; font-size:13px }
+.deck-builder-shell.portrait-editor .deck-total { justify-self:end }
+.deck-builder-shell.portrait-editor .deck-total b { font-size:21px }
+
+@media (min-width: 530px) and (max-width: 900px) and (max-height: 520px), (min-width: 901px) and (max-width: 960px) and (max-height: 480px) {
+  .deck-builder-shell .mobile-card-detail {
+    display:grid;
+    grid-template-columns:minmax(0,34%) minmax(0,1fr);
+    column-gap:16px;
+    align-content:start;
+    width:min(740px,95vw);
+    padding:10px 14px;
+  }
+  .deck-builder-shell .mobile-card-detail > header { grid-column:1/-1; top:-10px; padding:0 0 6px }
+  .deck-builder-shell .mobile-card-detail :deep(.archive-detail-image) {
+    width:100%; max-width:none; height:min(62vh,260px); margin:0;
+  }
+  .deck-builder-shell .mobile-card-detail :deep(.archive-detail-image img) { object-fit:contain }
+  .deck-builder-shell .mobile-card-detail :deep(.card-detail-copy) { min-width:0 }
+  .deck-builder-shell .deck-list-header { justify-content:flex-start; gap:clamp(16px,4vw,36px) }
+  .deck-builder-shell .deck-list-header > b::before { content:"主牌"; display:block; color:#a9c0c6; font-size:12px; text-align:center }
+  .deck-builder-shell .deck-list { display:grid; grid-template-columns:minmax(0,1fr) auto; align-content:start; align-items:center }
+  .deck-builder-shell .deck-list .deck-summary { grid-row:1; grid-column:2; gap:clamp(14px,4vw,36px); padding-right:12px; border:0 }
+  .deck-builder-shell .deck-list .deck-summary span { display:grid; gap:2px; text-align:center }
+  .deck-builder-shell .deck-list .deck-summary b { font-size:18px }
+  .deck-builder-shell .deck-list .deck-sections { grid-column:1/-1 }
+  .deck-builder-shell .deck-list-header :deep(.deck-cover) { max-width:220px }
+  .deck-builder-shell .deck-list,.deck-builder-shell .deck-sections { overflow:visible; height:auto; min-height:0 }
+  .deck-builder-shell .deck-list .deck-entry-row button { min-height:40px; min-width:38px }
 }
 </style>

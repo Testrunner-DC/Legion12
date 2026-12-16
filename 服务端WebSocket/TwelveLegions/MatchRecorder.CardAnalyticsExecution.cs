@@ -120,7 +120,14 @@ public sealed partial class MatchRecorder
         }
     }
 
-    private readonly record struct CardAnalyticsJobKey(string CacheKey, long Epoch);
+    private readonly record struct CardAnalyticsJobKey(string CacheKey, long Epoch, bool Scheduled);
+
+    // Scheduled jobs use closed windows. A new settlement invalidates live queries only.
+    // Corrections invalidate both, even while SQLite is still preparing a report.
+    internal long CardJobEpoch(bool scheduled)
+        => scheduled ? Interlocked.Read(ref _balanceRevision) : AnalyticsCacheEpoch;
+
+    private bool IsCurrent(CardAnalyticsJobKey key) => key.Epoch == CardJobEpoch(key.Scheduled);
 
     private sealed class CardAnalyticsJob
     {
@@ -162,20 +169,21 @@ public sealed partial class MatchRecorder
     // Each caller owns only its wait. One disconnect cannot interrupt another caller's query.
     internal async Task<T?> ExecuteCardAnalyticsAsync<T>(string cacheKey, long epoch,
         CancellationToken cancellationToken, CardAnalyticsRequestTiming timing,
-        Func<CardAnalyticsExecution, T?> compute, bool cacheResult = true) where T : class
+        Func<CardAnalyticsExecution, T?> compute, bool cacheResult = true, bool scheduled = false) where T : class
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var key = new CardAnalyticsJobKey(cacheKey, epoch);
+        if (scheduled && cacheResult) throw new ArgumentException("定时结果不可写入实时缓存");
+        var key = new CardAnalyticsJobKey(cacheKey, epoch, scheduled);
         CardAnalyticsJob job;
         var owner = false;
         lock (_analyticsResultCacheGate)
         {
-            if (AnalyticsCacheEpoch != epoch) throw CardAnalyticsUnavailableException.Changed();
+            if (!IsCurrent(key)) throw CardAnalyticsUnavailableException.Changed();
             if (cacheResult && TryReadAnalyticsResultCache<T>(cacheKey, out var cached))
             {
                 timing.MarkCacheHit();
                 cancellationToken.ThrowIfCancellationRequested();
-                if (AnalyticsCacheEpoch != epoch) throw CardAnalyticsUnavailableException.Changed();
+                if (!IsCurrent(key)) throw CardAnalyticsUnavailableException.Changed();
                 return cached;
             }
             if (!_cardAnalyticsJobs.TryGetValue(key, out job!) || !job.Accepting
@@ -199,7 +207,7 @@ public sealed partial class MatchRecorder
         {
             var result = await job.Completion.Task.WaitAsync(cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
-            if (AnalyticsCacheEpoch != epoch) throw CardAnalyticsUnavailableException.Changed();
+            if (!IsCurrent(key)) throw CardAnalyticsUnavailableException.Changed();
             return (T?)result;
         }
         finally
@@ -227,7 +235,7 @@ public sealed partial class MatchRecorder
         var acquired = false;
         using var epochWatch = new Timer(_ =>
         {
-            if (AnalyticsCacheEpoch != key.Epoch) job.Cancel();
+            if (!IsCurrent(key)) job.Cancel();
         }, null, TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(50));
         try
         {
@@ -250,7 +258,7 @@ public sealed partial class MatchRecorder
                 connection.Open();
                 using var native = new CardAnalyticsNativeCancellation(connection, job.Cancellation.Token);
                 var execution = new CardAnalyticsExecution(connection, job.Cancellation.Token,
-                    job.Timing, () => AnalyticsCacheEpoch == key.Epoch);
+                    job.Timing, () => IsCurrent(key));
                 try
                 {
                     execution.Check();
@@ -270,7 +278,7 @@ public sealed partial class MatchRecorder
             lock (_analyticsResultCacheGate)
             {
                 job.Cancellation.Token.ThrowIfCancellationRequested();
-                if (AnalyticsCacheEpoch != key.Epoch) throw CardAnalyticsUnavailableException.Changed();
+                if (!IsCurrent(key)) throw CardAnalyticsUnavailableException.Changed();
                 if (cacheResult && result is not null)
                     StoreAnalyticsResultCache(key.CacheKey, result, key.Epoch);
                 job.Completed = true;

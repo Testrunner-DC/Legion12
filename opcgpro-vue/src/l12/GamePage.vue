@@ -25,6 +25,7 @@ import { tutorialSceneSequence, guidedTutorialPersistenceState, loadGuidedTutori
 import { tutorialHandoffDecision, isTutorialTrial, type TutorialHandoffBinding } from './tutorial/tutorialCourse'
 import type { TutorialLessonId } from './types'
 
+const DirectorBoard = defineAsyncComponent(() => import('./game/DirectorBoard.vue'))
 const router = useRouter()
 const MatchmakingPanel = defineAsyncComponent(() => import('./site/BattleHubPage.vue'))
 const game = computed(() => l12State.game)
@@ -395,7 +396,10 @@ async function retryGameLoad() {
 </script>
 
 <template>
-  <div v-if="game && l12State.connectionIssue !== 'superseded'" ref="gamePageRoot" tabindex="-1" class="game-page">
+  <DirectorBoard v-if="game && l12State.director && l12State.spectating" :key="game.matchId"
+    :game="game" :online="l12State.status === 'online' && l12State.connectionIssue === 'none' && !l12State.leavingRoom"
+    @exit="returnToLobby" />
+  <div v-else-if="game && l12State.connectionIssue !== 'superseded'" ref="gamePageRoot" tabindex="-1" class="game-page">
     <Teleport :to="landscapeTeleportTarget()">
       <div class="battle-action-status" role="status" aria-live="polite" aria-atomic="true"
         :class="{ waiting: l12State.pendingActionWaiting }">{{ actionStatus }}</div>

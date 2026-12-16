@@ -28,6 +28,7 @@ for (const [width,height,expected] of [
   [821,520,true], [821,521,false],
   [844,390,true], [844,520,true], [844,521,false],
   [900,520,true], [900,521,false], [901,520,false],
+  [901,480,true], [932,430,true], [960,480,true], [960,481,false], [961,480,false],
   [1024,500,false], [1366,768,false],
 ]) {
   assert.equal(shouldOpenDeckEditorCardDetail(width,height), expected, `${width}x${height} card-detail modal policy`); assertions++

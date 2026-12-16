@@ -348,7 +348,7 @@ public sealed partial class MatchRecorder : IAsyncDisposable
             StorageFailureInjector?.Invoke("before-match-complete-commit");
             await transaction.CommitAsync();
             _factLocationBaselines.TryRemove(engine.State.MatchId, out _);
-            InvalidateAnalyticsCache();
+            InvalidateLiveAnalyticsCache();
             return changed;
         }
         finally
