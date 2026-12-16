@@ -118,6 +118,7 @@ function actualRuntime(initialFetch = async () => json(200, {}), { sharedGallery
     scheduleAuthRefreshRetry,
     platformState: exports.platformState,
     authState: exports.authState,
+    requestCounts: () => platformRequestCoordinator.snapshot(),
     sessionVersion: () => platformSessionVersion,
     authRefreshPromise: () => authRefreshPromise,
   }`)(deps)
@@ -175,8 +176,10 @@ await check('a queued request rechecks the session generation before using a rel
   })
   runtime.remember(account('A'), 'same-token')
   const active = blockers.map((_, index) => settle(runtime.platformRequest(`/api/private/queue-${index}`, { reliability: { maxAttempts: 1 } })))
-  const queued = settle(runtime.platformRequest('/api/private/queue-last', { reliability: { maxAttempts: 1 } }))
+  // Fingerprints complete asynchronously, so invocation order is not queue order.
   await until(() => runtime.fetchCalls.length === 4, 'coordinator did not fill its four bounded slots')
+  const queued = settle(runtime.platformRequest('/api/private/queue-last', { reliability: { maxAttempts: 1 } }))
+  await until(() => runtime.requestCounts().queued === 1, 'last request never entered the queue')
   runtime.remember(account('B'), 'token-B')
   runtime.remember(account('A'), 'same-token')
   blockers[0].resolve(json(200, { slot: 0 }))
@@ -228,7 +231,7 @@ await check('coordinator still limits distinct in-flight requests to four', asyn
     reliability: { maxAttempts: 1 },
   })))
   await until(() => runtime.fetchCalls.length === 4, 'four requests did not acquire the bounded slots')
-  await new Promise(resolve => setTimeout(resolve, 5))
+  await until(() => runtime.requestCounts().queued === 1, 'fifth request did not queue')
   assert.equal(runtime.fetchCalls.length, 4)
   blockers[0].resolve(json(200, { slot: 0 }))
   await until(() => runtime.fetchCalls.length === 5, 'queued request did not start after a slot was released')

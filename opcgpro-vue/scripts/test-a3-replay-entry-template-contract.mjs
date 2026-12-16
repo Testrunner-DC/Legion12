@@ -54,6 +54,19 @@ assert.equal(replayEntryPredicateNames.length, 9)
 assert.deepEqual(replayEntryGroups(baseline).map(([, predicates]) => predicates.length), [3, 3, 3])
 accept('real replay entry retention and mobile boundary', baselineSources)
 
+for (const [name, before, after] of [
+  ['unverified stage binding', 'v-bind="boardStageBindings"', 'v-bind="otherBindings"'],
+  ['hidden stage', 'v-bind="boardStageBindings"', 'v-bind="boardStageBindings" hidden'],
+  ['stage override', 'v-bind="boardStageBindings"', 'v-bind="boardStageBindings" :style="other"'],
+  ['missing stage class', "class: 'board-stage',", "class: 'wrong-stage',"],
+  ['wrong stage scale', 'style: stageStyle(stageSize.value, scale.value)', 'style: stageStyle(stageSize.value, 0)'],
+  ['extra bound properties', "class: 'board-stage',", "class: 'board-stage', ...overrides,"],
+]) {
+  const altered = changed('gameBoard', before, after)
+  reject(name, 'boardMobileInspectorDetails', altered)
+  reject(name, 'boardMobileLayoutConsumers', altered)
+}
+
 let reordered = changed('matchRecords', 'class="match-records grand-panel"',
   'class="state grand-panel match-records"')
 reordered = changed('replayPage', 'class="game-page replay-page"',

@@ -231,7 +231,7 @@ export function profileUsesAggregatedStatisticsWithoutReplayHistory(source) {
   return aggregatedStatisticsCalls === 1 && replayHistoryRequests === 0
 }
 
-function hasExactComputedBoolean(script, name, expected) {
+function hasExactComputed(script, name, expected) {
   if (!hasExactNamedImports(script, 'vue', ['computed'])) return false
   const declarations = script.statements.filter(ts.isVariableStatement)
     .flatMap(statement => [...statement.declarationList.declarations])
@@ -342,11 +342,13 @@ export function replayEntryTemplateContract(sources) {
 
   const boardRoot = unique(board.nodes, node => node.tag === 'div' && hasClass(node, 'board-viewport')
     && noVisibility(node) && !hasRenderingOverride(node) && templateRootReachable(board, node))
+  // The board passes one stable object to avoid rewriting inherited styles.
+  // A spread is only safe here if both the binding and its entire computed
+  // value are known. No other attribute may hide or replace this stage.
   const boardStage = boardRoot && unique(renderedChildren(boardRoot), node => node.tag === 'div'
-    && hasClass(node, 'board-stage') && noVisibility(node)
-    && !(node.props || []).some(prop => prop.type === 6 && ['hidden', 'style'].includes(prop.name))
-    && !(node.props || []).some(prop => prop.type === 7 && ['html', 'text', 'show'].includes(prop.name))
-    && directives(node, 'bind', 'style').length === 1)
+    && node.props.length === 1 && exactDirective(node, 'bind', undefined, 'boardStageBindings')
+    && hasExactComputed(board.script, 'boardStageBindings',
+      "({ class: 'board-stage', style: stageStyle(stageSize.value, scale.value), })"))
   const handleTeleport = boardRoot && unique(renderedChildren(boardRoot), node => componentTag(node, 'Teleport', 'teleport')
     && exactNode(node, { bindings: { to: 'landscapeTeleportTarget()' } })
     && Boolean(unique(renderedChildren(node), child => child.tag === 'button'
@@ -382,9 +384,9 @@ export function replayEntryTemplateContract(sources) {
   const playerMats = bound('PlayerMat', 'player-mat')
   const graveyard = bound('GraveyardOverlay', 'graveyard-overlay', { name: 'if', expected: 'graveyardPlayer !== null' })
   const master = bound('MasterOverlay', 'master-overlay', { name: 'if', expected: 'masterPlayerIndex !== null' })
-  const promptMountSemantics = hasExactComputedBoolean(board.script, 'promptOverlayMounted',
+  const promptMountSemantics = hasExactComputed(board.script, 'promptOverlayMounted',
     "!props.readOnly || props.game.phase === 'DisasterPreparation' || props.game.phase === 'Initiative'")
-    && hasExactComputedBoolean(board.script, 'replayPromptOverlayMounted',
+    && hasExactComputed(board.script, 'replayPromptOverlayMounted',
       'Boolean(promptOverlayMounted.value && !(props.readOnly && props.replayPlaybackSpeed))')
   const prompt = promptMountSemantics ? bound('PromptOverlay', 'prompt-overlay', {
     name: 'if', expected: 'replayPromptOverlayMounted',
