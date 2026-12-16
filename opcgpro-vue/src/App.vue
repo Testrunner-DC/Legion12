@@ -130,15 +130,16 @@ watch(() => [platformState.token, authState.verified] as const, ([token, verifie
   <!-- Effect overlays teleport here (draw flight, card movement, public reveals). The host shares
        the battle host's z-index, so it must come after the route surface: equal z-index paints in
        DOM order, and as the first child every effect was hidden behind the board. -->
-  <div id="l12-landscape-teleports" />
+  <div id="l12-landscape-teleports"><div id="l12-notification-rail" /></div>
   <template v-if="!l12State.director">
   <GlobalBugFeedback />
-  <FriendRequestNotifications />
   <FriendChallengeNotifications v-if="showFriendChallengeNotifications" />
   <RankedIntegrityNotice />
+  <FriendRequestNotifications />
   </template>
 </template>
 
+<style src="./l12/site/siteNotifications.css"></style>
 <style>
 :root[data-l12-card-size]:not([data-l12-card-size="auto"]) .archive-grid,
 :root[data-l12-card-size]:not([data-l12-card-size="auto"]) .detail-grid{font-size:calc(1em * var(--l12-card-scale))}

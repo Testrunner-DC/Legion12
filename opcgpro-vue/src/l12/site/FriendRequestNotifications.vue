@@ -4,7 +4,7 @@ import { useRoute } from 'vue-router'
 import { l12State } from '../net'
 import { friendApi, platformState } from '../platform'
 import { friendResource, refreshFriendResource, resetFriendResource } from '../friendResource'
-import { landscapeTeleportTarget } from '../mobileViewport'
+import { notificationTarget } from './siteNotifications'
 import { usesSiteUiStates } from './siteUiStateScope'
 
 const route = useRoute()
@@ -58,7 +58,7 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <Teleport :to="landscapeTeleportTarget()"><div v-if="current && minimized && !deferred && showRequest" class="request-peek">
+  <Teleport :to="notificationTarget()"><div v-if="current && minimized && !deferred && showRequest" class="request-peek">
       <button type="button" @click="minimized = false">好友申请 · {{ requests.length }}　展开</button>
       <button type="button" aria-label="稍后在好友页处理" title="稍后在好友页处理" @click="deferred = true">×</button>
     </div>
