@@ -15,7 +15,7 @@
         "服务端WebSocket/TwelveLegions/L12PlatformStore.cs",
         "服务端WebSocket/TwelveLegions/L12UsernamePolicy.cs"
       ],
-      "text": "登录、退出、保存牌库和修改设置时，减少对未变化的账号信息的重复处理。"
+      "text": "历史记录较多时，登录、退出、保存牌库和修改设置的等待时间缩短。"
     }
   ]
 }

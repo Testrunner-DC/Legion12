@@ -7,7 +7,7 @@
   "changes": [
     {
       "category": "battle",
-      "text": "修复选择军团发动试炼后对局卡住、必须刷新页面的问题；同时登场／区域移动的飞行动画不再因为等待演出排序而整段不显示，网络或解码变慢时会退化为不严格按序播放，但仍会播放。",
+      "text": "修复选择军团发动试炼后必须刷新才能继续对局的问题。加载较慢时，登场和移动动画仍会播放，先后顺序可能不同。",
       "paths": [
         "opcgpro-vue/src/l12/game/CardStateTransitionLayer.vue",
         "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue"

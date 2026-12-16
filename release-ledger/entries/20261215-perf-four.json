@@ -12,7 +12,7 @@
         "服务端WebSocket/TwelveLegions/L12PlatformStore.CommittedPresenceReads.cs",
         "服务端WebSocket/TwelveLegions/L12WebSocketServer.ResourceSync.cs"
       ],
-      "text": "减少保存账号数据时的等待。好友关系变更时，优先更新直接受影响的玩家。"
+      "text": "保存账号资料时的等待时间缩短。"
     },
     {
       "category": "ranking",
@@ -21,7 +21,7 @@
         "服务端WebSocket/TwelveLegions/L12PlatformStore.Ranked.cs",
         "服务端WebSocket/TwelveLegions/L12PlatformStore.SessionActivity.cs"
       ],
-      "text": "登录等操作没有改变排名时，重复查看赛季榜和阵营榜可以更快显示。"
+      "text": "重复查看赛季榜、切换阵营或查找自己的名次时，等待时间缩短。"
     },
     {
       "category": "battle",
@@ -31,7 +31,7 @@
         "服务端WebSocket/TwelveLegions/MatchRecorder.Journal.cs",
         "服务端WebSocket/TwelveLegions/MatchRecorder.CardFacts.cs"
       ],
-      "text": "长局先显示最近的对局记录，上翻可查看更早内容。减少多场对局同时保存进度时的排队。"
+      "text": "对局记录会根据面板高度显示最近的内容，向上滚动可查看更早的记录。"
     },
     {
       "category": "replays",
@@ -42,7 +42,7 @@
         "opcgpro-vue/src/l12/playerReplayArchive.ts",
         "opcgpro-vue/src/l12/replayArchiveLoader.ts"
       ],
-      "text": "读取长局回放时，根据实际保存进度选择翻页位置，减少重复推演。"
+      "text": "查看长局回放时，翻页和跳转的等待时间缩短。"
     }
   ]
 }

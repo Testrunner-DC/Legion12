@@ -13,7 +13,7 @@
         "服务端WebSocket/TwelveLegions/L12PlatformStore.TransactionalStorage.cs",
         "服务端WebSocket/TwelveLegions/L12PlatformStore.CommittedPresenceReads.cs"
       ],
-      "text": "减少大批历史记录对登录、保存和好友在线状态更新的影响。"
+      "text": "历史记录较多时，登录、退出、保存牌库和修改设置的等待时间缩短。"
     },
     {
       "category": "battle",
@@ -22,7 +22,7 @@
         "opcgpro-vue/src/l12/game/GameBoard.vue",
         "opcgpro-vue/src/l12/game/logViewModel.ts"
       ],
-      "text": "减少多场对局同时记录操作时的重复查询，长局刷新时复用未变化的对局记录。"
+      "text": "多场对局同时进行时，减少其他房间保存进度或重连带来的等待。"
     },
     {
       "category": "ranking",
@@ -30,7 +30,7 @@
         "服务端WebSocket/TwelveLegions/L12PlatformStore.Ranked.cs",
         "服务端WebSocket/TwelveLegions/L12PlatformStore.RankedMasterTitles.cs"
       ],
-      "text": "重复查看同一赛季的排名和切换阵营时，复用已核对的排名与个人名次。"
+      "text": "重复查看赛季榜、切换阵营或查找自己的名次时，等待时间缩短。"
     },
     {
       "category": "replays",
@@ -39,7 +39,7 @@
         "opcgpro-vue/src/l12/playerReplayArchive.ts",
         "opcgpro-vue/src/l12/replayArchiveLoader.ts"
       ],
-      "text": "读取长局回放时，减少翻页后重复推演已看过的操作。"
+      "text": "查看长局回放时，翻页和跳转的等待时间缩短。"
     }
   ]
 }

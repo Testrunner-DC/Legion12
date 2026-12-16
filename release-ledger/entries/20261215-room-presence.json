@@ -17,14 +17,14 @@
         "服务端WebSocket/TwelveLegions/MatchRecorder.CardFacts.cs",
         "服务端WebSocket/TwelveLegions/MatchRecorder.RankedPersistence.cs"
       ],
-      "text": "减少其他房间保存对局或重连时带来的等待。支持增量更新的客户端只在可见在线状态发生变化时接收常规更新。"
+      "text": "多场对局同时进行时，减少其他房间保存进度或重连带来的等待。"
     },
     {
       "category": "replays",
       "paths": [
         "服务端WebSocket/TwelveLegions/MatchRecorder.Journal.cs"
       ],
-      "text": "翻阅回放时，减少对上一页画面的重复处理。"
+      "text": "查看长局回放时，翻页和跳转的等待时间缩短。"
     }
   ]
 }

@@ -10,14 +10,14 @@
       "paths": [
         "opcgpro-vue/src/l12/site/BattleHubPage.vue"
       ],
-      "text": "进入对战大厅时，连接对战服务和读取排位资料可以同时进行。切换账号后，旧账号的加载结果不会覆盖新资料。"
+      "text": "进入大厅时，排位资料更早显示。切换账号后，旧账号的资料不会覆盖当前账号。"
     },
     {
       "category": "ranking",
       "paths": [
         "服务端WebSocket/TwelveLegions/L12PlatformStore.Ranked.cs"
       ],
-      "text": "减少查看赛季榜单和本人排名时重复整理战绩的等待。"
+      "text": "重复查看赛季榜、切换阵营或查找自己的名次时，等待时间缩短。"
     },
     {
       "category": "decks",
@@ -27,7 +27,7 @@
         "opcgpro-vue/src/l12/DeckCover.vue",
         "opcgpro-vue/src/l12/site/DeckLibraryPage.vue"
       ],
-      "text": "浏览公开牌库时，热门推荐和默认列表可以共用一次查询，减少重复加载。"
+      "text": "打开公开牌库时，热门推荐和默认列表更快显示。"
     }
   ]
 }

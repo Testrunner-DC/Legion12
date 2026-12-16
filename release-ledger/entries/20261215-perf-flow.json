@@ -12,7 +12,7 @@
         "服务端WebSocket/TwelveLegions/L12PlatformStore.TransactionalStorage.cs",
         "服务端WebSocket/TwelveLegions/L12SegmentedWriteBuffer.cs"
       ],
-      "text": "减少登录和好友操作中重复处理历史记录的时间。"
+      "text": "历史记录较多时，登录、退出、保存牌库和修改设置的等待时间缩短。"
     },
     {
       "category": "battle",
@@ -24,21 +24,21 @@
         "服务端WebSocket/TwelveLegions/L12SnapshotWireCodec.cs",
         "服务端WebSocket/TwelveLegions/MatchRecorder.CardFacts.cs"
       ],
-      "text": "减少多场对局同时保存时的长时间等待，减少多人观战和好友房间状态更新时的重复处理。"
+      "text": "多场对局同时进行时，减少其他房间保存进度或重连带来的等待。"
     },
     {
       "category": "ranking",
       "paths": [
         "服务端WebSocket/TwelveLegions/L12PlatformStore.Ranked.cs"
       ],
-      "text": "查看赛季排行榜和切换阵营筛选时，复用未变化的排名顺序。"
+      "text": "重复查看赛季榜、切换阵营或查找自己的名次时，等待时间缩短。"
     },
     {
       "category": "replays",
       "paths": [
         "服务端WebSocket/TwelveLegions/MatchRecorder.Journal.cs"
       ],
-      "text": "降低读取对局回放时的临时内存占用。"
+      "text": "查看长局回放时，翻页和跳转的等待时间缩短。"
     }
   ]
 }

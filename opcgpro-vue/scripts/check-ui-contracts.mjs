@@ -1847,48 +1847,50 @@ contracts.push([
   '文章正文每次序列化必须统一修复所有块类型的空白、超长和重复标识，生成过程不得再次碰撞，并将规范化标识回写连续编辑画布',
 ])
 
+// Verify the original archive separately from the player bundle.
+const archivedUpdates = read('./fixtures/legacy-update-entries.txt')
 contracts.push([
-  shell.includes("title: '卡牌效果'")
-    && shell.includes("title: '对局与房间'")
-    && shell.includes("title: '排位与维护'")
-    && shell.includes("title: '界面与设置'")
+  archivedUpdates.includes("title: '卡牌效果'")
+    && archivedUpdates.includes("title: '对局与房间'")
+    && archivedUpdates.includes("title: '排位与维护'")
+    && archivedUpdates.includes("title: '界面与设置'")
     && ['陵墓构造体', '栖木猎鹰', '荷鲁斯', '信仰狂热者', '兰斯洛特', '月读', '托勒密十三世', '海伦', '黄金圣甲虫', '梅林']
-      .every(cardName => shell.includes(cardName))
+      .every(cardName => archivedUpdates.includes(cardName))
     && shell.includes('entry.sections')
     && shell.includes('class="update-section"'),
   '更新日志必须按卡牌效果、对局房间、排位维护及界面设置分组，并点名本批完成的卡效结果',
 ])
 
 contracts.push([
-  shell.includes("title: '卡牌结算、账号治理、对战界面与长局稳定性更新'")
-    && shell.includes("version: 'eac1ec9'")
-    && shell.includes("title: '操作响应与连接稳定性'")
-    && shell.includes("title: '快照、观战与回放'")
-    && shell.includes('稳定请求标识')
-    && shell.includes('增量对局快照')
-    && shell.includes('最近128条'),
+  archivedUpdates.includes("title: '卡牌结算、账号治理、对战界面与长局稳定性更新'")
+    && archivedUpdates.includes("version: 'eac1ec9'")
+    && archivedUpdates.includes("title: '操作响应与连接稳定性'")
+    && archivedUpdates.includes("title: '快照、观战与回放'")
+    && archivedUpdates.includes('稳定请求标识')
+    && archivedUpdates.includes('增量对局快照')
+    && archivedUpdates.includes('最近128条'),
   '正式发布的玩家更新日志必须明确说明操作隔离、重连幂等、增量快照及近期日志上限',
 ])
 
-const latestReleaseEntry = shell.slice(
-  shell.indexOf("date: '2026-09-25'"),
-  shell.indexOf("date: '2026-09-22'"),
+const latestReleaseEntry = archivedUpdates.slice(
+  archivedUpdates.indexOf("date: '2026-09-25'"),
+  archivedUpdates.indexOf("date: '2026-09-22'"),
 )
-const productionBaselineEntry = shell.slice(
-  shell.indexOf("date: '2026-09-22'"),
-  shell.indexOf("date: '2026-09-14'"),
+const productionBaselineEntry = archivedUpdates.slice(
+  archivedUpdates.indexOf("date: '2026-09-22'"),
+  archivedUpdates.indexOf("date: '2026-09-14'"),
 )
-const currentReleaseEntry = shell.slice(
-  shell.indexOf("date: '2026-09-14'"),
-  shell.indexOf("date: '2026-09-13'"),
+const currentReleaseEntry = archivedUpdates.slice(
+  archivedUpdates.indexOf("date: '2026-09-14'"),
+  archivedUpdates.indexOf("date: '2026-09-13'"),
 )
-const previousReleaseEntry = shell.slice(
-  shell.indexOf("date: '2026-09-13'"),
-  shell.indexOf("date: '2026-09-10'"),
+const previousReleaseEntry = archivedUpdates.slice(
+  archivedUpdates.indexOf("date: '2026-09-13'"),
+  archivedUpdates.indexOf("date: '2026-09-10'"),
 )
-const migratedReleaseEntry = shell.slice(
-  shell.indexOf("date: '2026-09-10'"),
-  shell.indexOf("date: '2026-09-09'"),
+const migratedReleaseEntry = archivedUpdates.slice(
+  archivedUpdates.indexOf("date: '2026-09-10'"),
+  archivedUpdates.indexOf("date: '2026-09-09'"),
 )
 const internalReleaseTerms = ['后台', '管理员', '审计', '存储维护', '处置', '处罚']
 contracts.push([
@@ -1917,11 +1919,12 @@ contracts.push([
   '最新玩家更新日志必须覆盖本期自适应布局、对战操作、牌库社区、异画、排位、回放、卡效和连接变化，并排除后台和内部治理内容',
 ])
 contracts.push([
-  shell.includes("import { generatedPlayerRelease, generatedPlayerReleaseHistory } from './generatedPlayerRelease'")
-    && shell.includes('[...generatedPlayerReleaseHistory, ...legacyUpdateEntries]')
-    && shell.includes('v-for="(entry, index) in updateEntries"')
-    && !shell.includes('updateEntries.slice(')
-    // Development keeps a null placeholder, while production verification
+  shell.includes("import { generatedPlayerReleaseHistory } from './generatedPlayerRelease'")
+    && shell.includes('const updateEntries = generatedPlayerReleaseHistory.slice(0, 10)')
+    && shell.includes('v-for="entry in updateEntries" :key="entry.date"')
+    && !shell.includes('legacyUpdateEntries')
+    && !shell.includes('entry.version')
+    // Development uses the local ledger, while production verification
     // injects the generated release object before this contract runs.  Check
     // the stable typed assignment instead of requiring the placeholder value.
     && generatedPlayerRelease.includes('GeneratedPlayerReleaseEntry | null =')

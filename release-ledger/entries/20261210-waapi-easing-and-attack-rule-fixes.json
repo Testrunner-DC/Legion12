@@ -7,7 +7,7 @@
   "changes": [
     {
       "category": "battle",
-      "text": "修复登场与区域移动动画不显示的问题：此前动画参数里用了浏览器不接受的值，导致动画根本没开始播放。现在军团登场、场上换位、摸牌、活跃与休整切换都会正常过渡。",
+      "text": "修复军团登场、场上换位、抽牌和活跃与休整切换时动画不显示的问题。",
       "paths": [
         "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue",
         "opcgpro-vue/src/l12/game/CardStateTransitionLayer.vue"
@@ -23,7 +23,7 @@
     },
     {
       "category": "battle",
-      "text": "回合开始、以及效果造成休整或活跃时，卡牌会按事实播放状态过渡（此前这些变化被当成旧事件丢弃）。",
+      "text": "回合开始或卡牌效果让卡牌休整或转为活跃时，会显示相应的翻转动画。",
       "paths": [
         "opcgpro-vue/src/l12/game/visualTransitionProjection.ts",
         "服务端WebSocket/TwelveLegions/L12GameEngine.cs"
@@ -70,7 +70,7 @@
     },
     {
       "category": "battle",
-      "text": "对局记录与效果表现整理：一次操作仍固定占一行，效果结果单独成行并去重；新增脚本展示场景对齐。",
+      "text": "对局记录中一次操作占一行，效果结果单独列出，相同结果不再重复显示。",
       "paths": [
         "opcgpro-vue/src/l12/game/ActionPresentationLayer.vue",
         "opcgpro-vue/src/l12/game/BattleEventLog.vue",

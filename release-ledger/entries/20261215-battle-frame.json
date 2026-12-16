@@ -12,14 +12,14 @@
         "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue",
         "opcgpro-vue/src/l12/net.ts"
       ],
-      "text": "减少战斗记录较多时每次出牌需要重复处理的画面数据。"
+      "text": "长局中出牌时，画面更少卡顿。"
     },
     {
       "category": "replays",
       "paths": [
         "opcgpro-vue/src/l12/ReplayPage.vue"
       ],
-      "text": "跳转回放时，减少重复定位。"
+      "text": "查看长局回放时，翻页和跳转的等待时间缩短。"
     }
   ]
 }

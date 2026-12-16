@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite'
+import { localPlayerHistory } from './scripts/local-player-history.mjs'
 import { fileURLToPath, URL } from 'node:url'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
@@ -23,6 +24,7 @@ export default defineConfig(({ command, mode }) => {
     // 本机可为并行任务指定独立缓存目录，避免预览、校验彼此锁住 node_modules/.vite。
     cacheDir: process.env.L12_VITE_CACHE_DIR || '.tmp/vite-cache',
     define: {
+      __L12_LOCAL_PLAYER_HISTORY__: JSON.stringify(localPlayerHistory()),
       'import.meta.env.VITE_APP_VERSION': JSON.stringify(clientRelease),
       // 生产产物不保留 Vue 开发工具入口，避免首屏再拉一份 devtools 运行时代码。
       __VUE_PROD_DEVTOOLS__: 'false',

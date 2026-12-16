@@ -7,7 +7,7 @@
   "changes": [
     {
       "category": "battle",
-      "text": "抽牌飞到手上的牌背现在与手牌同尺寸，不再是明显偏小的卡片；另外修复了演出队列可能被一个卡住的动作长期堵住的问题——此前只要有一次演出没能就绪，之后所有登场位移与活跃／休整翻转都会在后台被创建却完全不显示。",
+      "text": "抽牌时的牌背与手牌大小一致。一次动画卡住后，后续登场、位移和翻转仍能正常显示。",
       "paths": [
         "opcgpro-vue/src/l12/game/DrawFlightLayer.vue",
         "opcgpro-vue/src/l12/game/presentationSequenceCoordinator.ts"

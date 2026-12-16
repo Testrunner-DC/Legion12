@@ -10,7 +10,7 @@ export interface GeneratedPlayerReleaseEntry {
   sections: GeneratedPlayerReleaseSection[]
 }
 
-// 普通开发与测试服构建保持为空。正式发布验证会在隔离构建目录中覆盖本文件，
-// 内容只来自 release-ledger，并绑定“线上提交 -> 待发布提交”的精确区间。
+// Release verification replaces this module with the history for the candidate.
+declare const __L12_LOCAL_PLAYER_HISTORY__: GeneratedPlayerReleaseEntry[]
 export const generatedPlayerRelease: GeneratedPlayerReleaseEntry | null = null
-export const generatedPlayerReleaseHistory: GeneratedPlayerReleaseEntry[] = []
+export const generatedPlayerReleaseHistory: GeneratedPlayerReleaseEntry[] = __L12_LOCAL_PLAYER_HISTORY__

@@ -109,13 +109,41 @@ try {
   assert.equal(JSON.parse(fs.readFileSync(summary, 'utf8')).playerEntryCount, 1)
   assert.equal(JSON.parse(fs.readFileSync(summary, 'utf8')).historyDayCount, 1)
 
+  // Nine more dates plus the existing two releases on 09-25 fill ten slots.
+  // An internal-only date and a subsequent gap must not push out 09-25.
+  const dates = ['2026-12-31','2026-12-02','2026-11-28','2026-11-21','2026-11-20',
+    '2026-11-19','2026-11-05','2026-10-25','2026-10-01']
+  const addDay = date => write('release-ledger/entries/day-' + date + '.json', {
+    schemaVersion: 1, id: 'notes-' + date, date, audience: 'players', title: '浏览牌库',
+    changes: [{ category: 'ui', text: '打开牌库可查看卡牌。', paths: ['opcgpro-vue/src/App.vue'] }],
+  })
+  dates.forEach(addDay)
+  write('release-ledger/entries/ops-only.json', {
+    schemaVersion: 1, id: 'ops-only', date: '2027-01-02', audience: 'internal',
+    reason: '维护', paths: ['服务端WebSocket/TwelveLegions/Internal.cs'],
+  })
+  const ten = commit('ten player updates')
+  const full = evaluateRelease(temp, actualBaseline, ten)
+  assert.deepEqual(full.history.map(day => day.date), [...dates, '2026-09-25'])
+  assert.deepEqual(full.history[9].sections, second.history[0].sections)
+  addDay('2027-01-03')
+  const eleven = commit('new year')
+  const newest = evaluateRelease(temp, actualBaseline, eleven)
+  assert.deepEqual(newest.history.map(day => day.date), ['2027-01-03', ...dates])
+  assert.equal(newest.playerEntries.length, 12, '发布区间检查不能随展示窗口截断')
+  assert.ok(newest.release.sections[0].items.includes('第二次发布也保留页面改进。'))
+  main(['release', '--repo', temp, '--from', ten, '--to', eleven, '--output', output, '--summary', summary])
+  assert.equal(JSON.parse(fs.readFileSync(summary, 'utf8')).historyDayCount, 10)
+  assert.doesNotMatch(fs.readFileSync(output, 'utf8'), /2026-09-25|2027-01-02/)
+  assert.deepEqual(evaluateRelease(temp, actualBaseline, ten).history, full.history)
+
   const playerPath = path.join(temp, 'release-ledger/entries/player-ui.json')
   const invalid = JSON.parse(fs.readFileSync(playerPath, 'utf8'))
   invalid.changes[0].text = '数据库表已经修改。'
   write('release-ledger/entries/player-ui.json', invalid)
   assert.throws(() => loadLedger(temp), /包含内部术语/)
 
-  console.log('[玩家更新日志账本] 回归测试通过：缺失登记、分类聚合、同日多次发布累计、内部发布保留历史、中文路径覆盖、生成结果与禁用术语。')
+  console.log('[玩家更新日志账本] 回归测试通过：缺失登记、分类聚合、同日多次发布累计、跨月跨年最近十份、内部发布保留历史、中文路径覆盖、生成结果与禁用术语。')
 } finally {
   fs.rmSync(temp, { recursive: true, force: true })
 }

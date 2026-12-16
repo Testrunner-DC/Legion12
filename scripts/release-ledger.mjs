@@ -114,6 +114,33 @@ function isPotentialPlayerFile(file, config) {
   return !(config.ignoredPlayerFacingSuffixes || []).some(suffix => file.endsWith(suffix))
 }
 
+function buildSections(config, entries) {
+  const sections = []
+  for (const [category, title] of Object.entries(config.categories)) {
+    const items = []
+    for (const entry of entries) for (const change of entry.changes) {
+      if (change.category === category && !items.includes(change.text.trim())) items.push(change.text.trim())
+    }
+    if (items.length) sections.push({ title, items })
+  }
+  return sections
+}
+
+// Multiple releases on one date share a slot. Gaps and internal changes use none.
+export function buildPlayerHistory(config, entries) {
+  const historyEntries = entries.filter(entry => entry.audience === 'players')
+  return [...new Set(historyEntries.map(entry => entry.date))].sort().reverse().slice(0, 10).map(date => {
+    const dayEntries = historyEntries.filter(entry => entry.date === date)
+    const dayTitles = [...new Set(dayEntries.map(entry => entry.title.trim()))]
+    return {
+      date,
+      title: dayTitles.length === 1 ? dayTitles[0] : config.defaultReleaseTitle,
+      version: '',
+      sections: buildSections(config, dayEntries),
+    }
+  })
+}
+
 export function evaluateRelease(repoInput, fromInput, toInput) {
   const ledger = loadLedger(repoInput)
   const to = commitExists(ledger.repo, toInput, '待发布提交')
@@ -133,18 +160,7 @@ export function evaluateRelease(repoInput, fromInput, toInput) {
   }
 
   const playerEntries = rangedEntries.filter(entry => entry.audience === 'players')
-  const buildSections = entries => {
-    const sections = []
-    for (const [category, title] of Object.entries(ledger.config.categories)) {
-      const items = []
-      for (const entry of entries) for (const change of entry.changes) {
-        if (change.category === category && !items.includes(change.text.trim())) items.push(change.text.trim())
-      }
-      if (items.length) sections.push({ title, items })
-    }
-    return sections
-  }
-  const sections = buildSections(playerEntries)
+  const sections = buildSections(ledger.config, playerEntries)
   const dates = playerEntries.map(entry => entry.date).sort()
   const titles = [...new Set(playerEntries.map(entry => entry.title.trim()))]
   const release = sections.length ? {
@@ -153,21 +169,10 @@ export function evaluateRelease(repoInput, fromInput, toInput) {
     version: to,
     sections,
   } : null
-  // The current release range is still the deployment gate. Player-visible history
-  // must instead be cumulative: replacing the single range on each deployment
-  // discarded earlier releases, especially when several went live on one day.
+  // Keep full deployment coverage independent of the visible history.
   const historyPaths = new Set(changedFiles(ledger.repo, baseline, to, ['release-ledger/entries']))
-  const historyEntries = ledger.entries.filter(entry => entry.audience === 'players' && historyPaths.has(entry._file))
-  const history = [...new Set(historyEntries.map(entry => entry.date))].sort().reverse().map(date => {
-    const dayEntries = historyEntries.filter(entry => entry.date === date)
-    const dayTitles = [...new Set(dayEntries.map(entry => entry.title.trim()))]
-    return {
-      date,
-      title: dayTitles.length === 1 ? dayTitles[0] : ledger.config.defaultReleaseTitle,
-      version: '',
-      sections: buildSections(dayEntries),
-    }
-  })
+  const historyEntries = ledger.entries.filter(entry => historyPaths.has(entry._file))
+  const history = buildPlayerHistory(ledger.config, historyEntries)
   return { ...ledger, from, to, baseline, productFiles, rangedEntries, playerEntries, release, history }
 }
 

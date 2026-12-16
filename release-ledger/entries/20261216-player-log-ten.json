@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-player-log-ten",
+  "date": "2026-12-16",
+  "audience": "players",
+  "title": "更新日志",
+  "changes": [
+    {
+      "category": "ui",
+      "text": "更新日志显示最近 10 份更新，同一天的内容合并为一份。",
+      "paths": [
+        "opcgpro-vue/src/l12/site/SiteShell.vue",
+        "opcgpro-vue/src/l12/site/generatedPlayerRelease.ts"
+      ]
+    }
+  ]
+}

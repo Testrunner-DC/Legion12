@@ -14,7 +14,7 @@
         "服务端WebSocket/TwelveLegions/L12PlatformStore.SessionActivity.cs",
         "服务端WebSocket/TwelveLegions/L12PlatformStore.TransactionalStorage.cs"
       ],
-      "text": "减少排位快讯读取设置、领取和确认时对其他操作的影响。服务器重启后的首条快讯也会在繁忙时让行。"
+      "text": "排位快讯在出牌、播放动画或重连时会延后显示，已过期的快讯可能跳过。"
     }
   ]
 }

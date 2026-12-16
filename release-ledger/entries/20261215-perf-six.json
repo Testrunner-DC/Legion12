@@ -12,7 +12,7 @@
         "服务端WebSocket/TwelveLegions/L12PlatformStore.StreamedCoreSnapshot.cs",
         "服务端WebSocket/TwelveLegions/L12PlatformStore.TransactionalStorage.cs"
       ],
-      "text": "当历史数据较多时，减少登录、保存牌组、调整设置、退出和排位资料更新时重复写入的数据。"
+      "text": "历史记录较多时，登录、退出、保存牌库和修改设置的等待时间缩短。"
     },
     {
       "category": "battle",

@@ -12,7 +12,7 @@
         "服务端WebSocket/TwelveLegions/L12PlatformStore.CommittedPresenceReads.cs",
         "服务端WebSocket/TwelveLegions/L12PlatformStore.SessionActivity.cs"
       ],
-      "text": "减少账号数据恢复时的内存占用，并减少好友关系变动时无关玩家的在线状态刷新。"
+      "text": "添加或移除好友时，减少其他好友状态的重复刷新。"
     },
     {
       "category": "ranking",
@@ -29,14 +29,14 @@
         "opcgpro-vue/src/l12/game/useL12ActionAudio.ts",
         "服务端WebSocket/TwelveLegions/MatchRecorder.CardFacts.cs"
       ],
-      "text": "支持的浏览器会在棋盘空闲时预备音效，减少首次点击卡顿。对局记录根据窗口高度加载，仍可上翻查看完整内容。"
+      "text": "减少对局中首次点击时的卡顿。"
     },
     {
       "category": "replays",
       "paths": [
         "服务端WebSocket/TwelveLegions/MatchRecorder.AdminQueries.cs"
       ],
-      "text": "减少长局回放翻页时用于计算数据大小的临时内存。"
+      "text": "查看长局回放时，翻页和跳转的等待时间缩短。"
     }
   ]
 }

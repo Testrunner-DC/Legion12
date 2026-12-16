@@ -12,7 +12,7 @@
         "服务端WebSocket/TwelveLegions/L12PlatformStore.TransactionalStorage.cs",
         "服务端WebSocket/TwelveLegions/L12PlatformStore.PartitionedSnapshot.cs"
       ],
-      "text": "多名玩家同时收到排位快讯时，减少领取和确认播放完成对其他操作的影响。"
+      "text": "排位快讯在出牌、播放动画或重连时会延后显示，已过期的快讯可能跳过。"
     },
     {
       "category": "ui",
@@ -21,7 +21,7 @@
         "opcgpro-vue/src/l12/site/RankedBroadcastTicker.vue",
         "opcgpro-vue/src/l12/site/rankedBroadcastPlayback.ts"
       ],
-      "text": "对战大厅中的快讯出现和消失时，下面的操作区保持原位。减少反复检查本地播放记录的开销。"
+      "text": "对战大厅中的快讯出现和消失时，下面的操作区保持原位。"
     }
   ]
 }

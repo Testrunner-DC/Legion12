@@ -17,7 +17,7 @@
         "opcgpro-vue/src/l12/site/RankedBroadcastTicker.vue",
         "opcgpro-vue/src/l12/site/rankedBroadcastPlayback.ts"
       ],
-      "text": "排位快讯会错开请求时间。操作、演出或恢复连接时暂缓领取，繁忙时可能延后或跳过已过期的快讯。"
+      "text": "排位快讯在出牌、播放动画或重连时会延后显示，已过期的快讯可能跳过。"
     },
     {
       "category": "ui",
