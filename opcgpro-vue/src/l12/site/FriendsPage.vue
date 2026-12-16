@@ -273,7 +273,7 @@ onBeforeUnmount(() => {
     </div>
     <p v-if="notice || l12State.notice" class="notice" role="status">{{ notice || l12State.notice }}</p>
     <section v-if="tab === 'friends'" class="panel friend-center" :class="{ single: !friends.length }">
-      <div v-if="!friendResource.loaded && !friends.length" class="empty">{{ notice ? '暂时无法读取好友' : '正在读取好友…' }}
+      <div v-if="!friendResource.loaded && !friends.length" class="empty" role="status"><span :class="{ 'l12-waiting': !notice }">{{ notice ? '暂时无法读取好友' : '正在读取好友…' }}</span>
         <button v-if="notice" @click="notice = ''; refresh()">重试</button>
       </div>
       <div v-else-if="!friends.length" class="empty"><b>暂无好友</b>

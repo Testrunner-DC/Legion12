@@ -1,3 +1,4 @@
+import './chunkRecovery.css'
 import {
   chunkRecoveryStorageKey,
   decideChunkRecovery,
@@ -62,39 +63,35 @@ function createOverlay(title: string, message: string, stable: boolean, id = ove
   const existing = document.getElementById(id)
   if (existing) existing.remove()
 
-  const overlay = document.createElement('section')
+  // This path must work even if the destination's lazy Vue component is unavailable.
+  const overlay = stable ? document.createElement('dialog') : document.createElement('section')
   overlay.id = id
+  overlay.className = 'l12-navigation-feedback'
   overlay.setAttribute('role', stable ? 'alertdialog' : 'status')
-  overlay.setAttribute('aria-live', 'assertive')
-  Object.assign(overlay.style, {
-    position: 'fixed', inset: '0', zIndex: '2147483647', display: 'grid', placeItems: 'center',
-    boxSizing: 'border-box', padding: '24px', background: 'rgba(4, 8, 10, .94)', color: '#f2f0e9',
-    fontFamily: "'Microsoft YaHei','微软雅黑',system-ui,sans-serif",
-  })
-
+  overlay.setAttribute('aria-live', stable ? 'assertive' : 'polite')
   const panel = document.createElement('div')
-  Object.assign(panel.style, {
-    width: 'min(460px, 100%)', boxSizing: 'border-box', padding: '28px', border: '1px solid #58666d',
-    background: '#101820', boxShadow: '0 24px 80px #000', textAlign: 'center',
-  })
-  const heading = document.createElement('h1')
+  const heading = document.createElement(stable ? 'h1' : 'strong')
+  heading.id = id + '-title'
+  if (!stable) heading.className = 'l12-waiting'
   heading.textContent = title
-  Object.assign(heading.style, { margin: '0 0 12px', fontSize: '22px', lineHeight: '1.4' })
-  const copy = document.createElement('p')
-  copy.textContent = message
-  Object.assign(copy.style, { margin: '0', color: '#aeb8bc', fontSize: '15px', lineHeight: '1.8' })
-  panel.append(heading, copy)
+  panel.append(heading)
 
+  if (stable || id === overlayId) {
+    const copy = document.createElement('p')
+    copy.id = id + '-detail'
+    copy.textContent = message
+    panel.append(copy)
+    if (stable) {
+      overlay.setAttribute('aria-labelledby', heading.id)
+      overlay.setAttribute('aria-describedby', copy.id)
+    }
+  }
   if (stable) {
     const actions = document.createElement('div')
-    Object.assign(actions.style, { display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '10px', marginTop: '22px' })
     const reload = document.createElement('button')
     reload.type = 'button'
+    reload.autofocus = true
     reload.textContent = '重新加载'
-    Object.assign(reload.style, {
-      minHeight: '44px', padding: '9px 18px', border: '1px solid #d1ad54',
-      background: '#29220f', color: '#f0d478', font: 'inherit', fontWeight: '900', cursor: 'pointer',
-    })
     reload.addEventListener('click', () => {
       if (retryDestination) window.location.replace(retryDestination)
       else window.location.reload()
@@ -102,17 +99,16 @@ function createOverlay(title: string, message: string, stable: boolean, id = ove
     const home = document.createElement('a')
     home.href = baseHomePath()
     home.textContent = '返回主页'
-    Object.assign(home.style, {
-      display: 'grid', minHeight: '44px', padding: '0 18px', placeItems: 'center', boxSizing: 'border-box',
-      border: '1px solid #58666d', color: '#d5dde0', textDecoration: 'none', fontWeight: '900',
-    })
     actions.append(reload, home)
     panel.append(actions)
-    window.setTimeout(() => reload.focus(), 0)
   }
 
   overlay.append(panel)
   document.body.append(overlay)
+  if ('showModal' in overlay && typeof overlay.showModal === 'function') {
+    overlay.showModal()
+    overlay.addEventListener('cancel', event => event.preventDefault())
+  }
 }
 
 function clearRouteTimers() {
@@ -135,7 +131,7 @@ export function beginRouteNavigation(targetPath: string) {
   routeErrorDestination = ''
   routeLoadingTimer = window.setTimeout(() => {
     if (activeRouteDestination !== destination) return
-    createOverlay('正在打开页面', '正在读取页面内容，请稍候。', false, routeOverlayId)
+    createOverlay('正在打开页面', '', false, routeOverlayId)
   }, 350)
   routeTimeoutTimer = window.setTimeout(() => {
     if (activeRouteDestination !== destination) return
@@ -162,6 +158,8 @@ export function showRouteNavigationError(targetPath: string) {
 
 function applyDecision(decision: ChunkRecoveryDecision, key: string, destination: string) {
   if (decision === 'ignore') return false
+  clearRouteTimers()
+  document.getElementById(routeOverlayId)?.remove()
   if (decision === 'show-error') {
     createOverlay('页面更新未能完成', '请检查网络后重新加载；系统已停止自动重试，避免反复刷新。', true)
     return true

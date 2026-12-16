@@ -496,11 +496,11 @@ async function retryGameLoad() {
     </Transition>
 </BattleOverlayPortal>
   </div>
-  <main v-else-if="tutorialTransition" class="missing-game" data-tutorial-handoff="true" role="status" aria-live="polite"><h1>正在进入下一步</h1><p>{{ tutorialTransitionSlow ? '场面衔接尚未完成，正在等待服务器确认。' : '向导正在为下一段练习准备新的场面…' }}</p><button type="button" @click="exitTutorialMainline">退出到教学页</button></main>
-  <main v-else-if="l12State.matchFound" ref="gamePageRoot" tabindex="-1" class="missing-game" data-state="matching" role="status" aria-live="polite"><h1>匹配成功</h1><p>正在同步对局，请稍候……</p></main>
+  <main v-else-if="tutorialTransition" class="missing-game" data-tutorial-handoff="true" role="status" aria-live="polite"><h1 class="l12-waiting">正在进入下一步</h1><p>{{ tutorialTransitionSlow ? '场面衔接尚未完成，正在等待服务器确认。' : '向导正在为下一段练习准备新的场面…' }}</p><button type="button" @click="exitTutorialMainline">退出到教学页</button></main>
+  <main v-else-if="l12State.matchFound" ref="gamePageRoot" tabindex="-1" class="missing-game" data-state="matching" role="status" aria-live="polite"><h1 class="l12-waiting">匹配成功</h1><p>正在同步对局，请稍候……</p></main>
   <main v-else ref="gamePageRoot" tabindex="-1" class="missing-game" :data-state="missingGameState.kind" role="status" aria-live="polite">
     <small>{{ missingGameState.kind === 'waiting' ? 'TOURNAMENT ROOM' : missingGameState.kind === 'loading' ? 'LOADING' : 'LOAD FAILED' }}</small>
-    <h1>{{ missingGameState.title }}</h1>
+    <h1 :class="{ 'l12-waiting': missingGameState.kind === 'loading' }">{{ missingGameState.title }}</h1>
     <p>{{ missingGameState.detail }}</p>
     <div>
       <button v-if="missingGameState.kind !== 'waiting'" :disabled="loadRetrying" @click="retryGameLoad">{{ loadRetrying ? '正在同步…' : '重新同步' }}</button>
@@ -598,7 +598,12 @@ async function retryGameLoad() {
 @media(max-width:900px){.battle-ranked-ticker{top:52px;width:calc(100vw - 20px)}}
 .game-over-minimize{display:none}
 .game-over-restore{position:fixed;z-index:var(--l12-z-result,200001);right:20px;bottom:20px;min-height:40px;padding:6px 14px;background:#12242c;color:#f0d188;border:1px solid #ad915c}
-.missing-game{min-height:60vh;display:grid;place-content:center;justify-items:center;gap:12px;padding:32px;text-align:center}.missing-game small{color:var(--muted);font-weight:900;letter-spacing:.14em}.missing-game h1,.missing-game p{margin:0}.missing-game p{max-width:560px;color:var(--muted)}.missing-game>div{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}.missing-game[data-state="waiting"]{border-top:3px solid var(--accent)}.missing-game[data-state="failed"]{border-top:3px solid var(--danger)}
+.missing-game{box-sizing:border-box;min-height:60vh;display:grid;place-content:center;justify-items:center;gap:12px;padding:32px;text-align:center}.missing-game small{color:var(--muted);font-weight:900;letter-spacing:.14em}.missing-game h1,.missing-game p{margin:0}
+.missing-game h1{font-size:clamp(18px,2.2vw,24px);line-height:1.45;text-wrap:balance}
+.missing-game p{font-size:14px;line-height:1.65;text-wrap:balance}
+.missing-game button{min-height:44px}
+@media(max-height:420px){.missing-game{padding:12px;gap:8px}}
+.missing-game p{max-width:560px;color:var(--muted)}.missing-game>div{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}.missing-game[data-state="waiting"]{border-top:3px solid var(--accent)}.missing-game[data-state="failed"]{border-top:3px solid var(--danger)}
 /* Mobile route geometry lives with the dedicated dock; desktop stays above. */
 .battle-settings-mask>.spectator-matchmaking-dialog{width:min(760px,calc(var(--l12-viewport-width,100vw) - 32px));max-height:calc(var(--l12-viewport-height,100vh) - 32px)}
 .spectator-matchmaking-dialog :deep(.saved-deck-selector){width:min(760px,calc(var(--l12-viewport-width,100vw) - 32px));max-height:calc(var(--l12-viewport-height,100vh) - 32px)}

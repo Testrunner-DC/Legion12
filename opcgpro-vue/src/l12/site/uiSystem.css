@@ -204,3 +204,16 @@
     border-radius:var(--l12-ui-radius-lg) var(--l12-ui-radius-lg) 0 0;
   }
 }
+
+/* Compact read states keep their existing text and line height, even inside cards. */
+span.l12-waiting { color:#b6cbcf;font-size:max(14px,1em);line-height:1.5 }
+.l12-waiting::before {
+  content:'';display:inline-block;vertical-align:-.14em;
+  width:.94em;height:1.25em;margin-inline-end:.56em;flex:none;
+  background:linear-gradient(#fff2be,#b78840);
+  clip-path:polygon(50% 0,63% 35%,100% 50%,63% 65%,50% 100%,37% 65%,0 50%,37% 35%);
+}
+@media(prefers-reduced-motion:no-preference) {
+  .l12-waiting::before { animation:l12-waiting-light calc(1.4s * var(--l12-animation-scale,1)) ease-in-out infinite alternate }
+}
+@keyframes l12-waiting-light { from { opacity:.55 } to { opacity:1 } }

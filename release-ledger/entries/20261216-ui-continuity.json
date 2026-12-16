@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-ui-continuity",
+  "date": "2026-12-16",
+  "audience": "players",
+  "title": "页面切换与对局重连提示",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/chunkRecovery.ts",
+        "opcgpro-vue/src/chunkRecovery.css",
+        "opcgpro-vue/src/l12/GamePage.vue",
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/site/uiSystem.css",
+        "opcgpro-vue/src/l12/site/ProfilePage.vue",
+        "opcgpro-vue/src/l12/site/FriendsPage.vue",
+        "opcgpro-vue/src/l12/site/FriendHistoryPanel.vue",
+        "opcgpro-vue/src/l12/site/DeckLibraryPage.vue",
+        "opcgpro-vue/src/l12/site/PublicDeckDetailPage.vue",
+        "opcgpro-vue/src/l12/site/RankingsPage.vue",
+        "opcgpro-vue/src/l12/site/RuleCenterPage.vue",
+        "opcgpro-vue/src/l12/site/RulesCardSummary.vue"
+      ],
+      "text": "切换页面时，短暂等待会在顶部提示，超时后可重新加载或返回主页。对局中可以区分网络重连和对局同步。统一好友、牌库、排位、规则和个人中心的读取提示。"
+    }
+  ]
+}

@@ -329,7 +329,7 @@ const rankedWinRate = computed(() => {
   <div class="profile-page ui-state-scope" :data-guest="!platformState.account">
     <header><small>PROFILE</small><h1>{{ platformState.account ? '我的' : '账号与安全' }}</h1></header>
     <nav v-if="platformState.account" class="profile-section-nav" aria-label="个人中心分区"><UiButton v-for="item in profileNavigation" :key="item.id" :selected="section === item.id" :aria-current="section === item.id ? 'page' : undefined" @click="switchProfileSection(item.id)">{{ item.label }}</UiButton></nav>
-    <p v-if="sectionLoading" role="status">正在加载当前分区…</p>
+    <p v-if="sectionLoading" role="status" class="l12-waiting">正在加载当前分区…</p>
     <UiNotice v-if="sectionError" kind="error">{{ sectionError }}<template #action><UiButton @click="loadAccountData">重试</UiButton></template></UiNotice>
     <section v-if="platformState.account" class="identity">
       <div class="avatar">{{ (platformState.account?.username || '游').slice(0,1) }}</div>

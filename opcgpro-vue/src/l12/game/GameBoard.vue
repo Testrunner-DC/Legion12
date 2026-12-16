@@ -1878,8 +1878,8 @@ function statusTexts(card: Card) {
   <div class="board-viewport" :class="{ 'compact-viewport': compactViewport, 'mobile-landscape-board': mobileLandscapeViewport, 'read-only-board': readOnly, 'referee-both-hands': readOnly && refereeLiveView && showBothHands, 'gm-panel-docked': gmPanelOpen && !compactViewport, 'board-target-active': Boolean(gmPlacement || boardTargetPrompt), 'board-slot-active': Boolean(boardSlotPrompt), 'board-control-expanded': !boardControlMinimized && Boolean(gmPlacement || boardTargetPrompt || boardSlotPrompt), 'board-unavailable': boardInteractionSuspended }" :data-l12-battle-layout="mobileLandscapeViewport ? 'mobile' : 'desktop'" :data-l12-mobile-landscape="mobileLandscapeViewport ? 'true' : undefined" :data-l12-board-unavailable="boardInteractionSuspended ? 'true' : undefined">
     <MobileBattleDock v-if="mobileLandscapeViewport" :suspended="boardInteractionSuspended" />
     <div v-if="boardInteractionSuspended" class="board-unavailable-veil" data-l12-board-unavailable="true" role="alert" aria-live="assertive">
-      <div class="recovery-message">
-        <p>{{ l12State.recoveryPhase === 'snapshot-mismatch' ? '正在同步对局' : '正在恢复连接' }}</p>
+      <div class="recovery-message" :class="{ syncing: l12State.recoveryPhase === 'snapshot-mismatch' }">
+        <p class="l12-waiting">{{ l12State.recoveryPhase === 'snapshot-mismatch' ? '正在同步对局' : '正在恢复连接' }}</p>
         <small>操作已暂停<span v-if="l12State.retryCount && l12State.recoveryPhase !== 'snapshot-mismatch'"> · 第 {{ l12State.retryCount }} 次重连</span></small>
       </div>
     </div>
@@ -2565,8 +2565,14 @@ function statusTexts(card: Card) {
 .right-rail .record-log { background:linear-gradient(180deg,#0d171cdc,#080e12bd) }
 .right-rail .record-log > h3 { border:0; color:#c7d8db; letter-spacing:.08em }
 .board-unavailable-veil .recovery-message {
-  width:min(340px,86%);padding:14px 0;text-align:center;
-  background:linear-gradient(90deg,transparent,#07141af5 20% 80%,transparent);
+  width:min(316px,86%);padding:16px 0;text-align:center;
+  background:linear-gradient(150deg,#142833f7,#08151cf7);
+  box-shadow:inset 0 2px #d7b574,0 10px 30px #0005;
+}
+.board-unavailable-veil .recovery-message.syncing { box-shadow:inset 0 2px #68cbc6,0 10px 30px #0005 }
+.board-unavailable-veil .recovery-message.syncing p { color:#a7efea }
+.board-unavailable-veil .recovery-message.syncing p::before {
+  background:linear-gradient(#eaffff,#5cbdb9);
 }
 .board-unavailable-veil .recovery-message p { font-size:18px; color:#f5d693 }
 .board-unavailable-veil .recovery-message small { display:block;margin-top:5px;font-size:13px;color:#d0dcdd }

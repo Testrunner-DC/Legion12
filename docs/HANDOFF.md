@@ -1,5 +1,9 @@
 # 十二军团简短交接
 
+## 2026-12-16 UI-CONTINUITY-1216　切页等待与后台导航
+
+见 CLIENT-20261216-UI-CONTINUITY。基线 cc4e69ff5，静态样式复核与交互对照位于 D:/GPT/Legion12/artifacts/ui-continuity-1216。后台操作范围不变，避开反馈、战报、编辑器和回放协作内容。由主线合并推送，未部署。
+
 ## 2026-12-16 UI-SIGNALS-1216　公共通知、加载与功能图标
 
 见 CLIENT-20261216-UI-SIGNALS。三个站内通知共用可滚动区域，优先保留弹窗操作。两套导航沿用原有尺寸，载入提示兼容减少动态效果。基线 9f16eb39d，协作者反馈和战报另行推进。证据 D:/GPT/Legion12/artifacts/ui-signals-1216。由主线统一合并推送，未部署。

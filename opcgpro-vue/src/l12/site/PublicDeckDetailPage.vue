@@ -530,7 +530,7 @@ function formatRate(value: number) { return `${(value * 100).toFixed(1)}%` }
 <template>
   <main class="public-deck-detail" data-ui-contract="public-deck-detail-page" :aria-busy="actionBusy">
     <router-link class="back-link" :to="backTo">← 返回公开牌库</router-link>
-    <p v-if="loading" class="state">正在载入构筑……</p>
+    <p v-if="loading" class="state" role="status"><span class="l12-waiting">正在载入构筑……</span></p>
     <div v-else-if="!entry" class="state error"><p>{{ notice || '未找到这个公开牌库' }}</p><button v-if="refreshRequired" @click="refreshCurrentDeck">刷新并重新读取</button></div>
     <template v-else>
       <header class="detail-head">
@@ -571,19 +571,19 @@ function formatRate(value: number) { return `${(value * 100).toFixed(1)}%` }
       </section>
       <section v-if="entry.source === 'public'" id="public-deck-versions" class="content-panel detail-anchor-section" data-detail-section="versions">
         <header><div><h2>全部公开版本</h2><p v-if="versionsPage">共 {{ versionsPage.total }} 个版本 · 第 {{ versionsPage.page }} / {{ versionPageCount }} 页</p></div></header>
-        <p v-if="versionsState === 'loading'" class="empty-copy">正在读取版本目录……</p>
+        <p v-if="versionsState === 'loading'" class="empty-copy l12-waiting" role="status">正在读取版本目录……</p>
         <p v-else-if="versionsState === 'unavailable'" class="empty-copy">{{ versionsNotice }}</p>
         <div v-else-if="versionsState === 'available' && versionsPage?.items.length" class="version-list"><details v-for="version in versionsPage.items" :key="version.version" :open="version.version === versionsPage.items[0]?.version"><summary><b>版本 {{ version.version }}</b><span>{{ version.name }}</span><time>{{ formatTime(version.createdAt) }}</time></summary><p v-if="version.version === 1">首次发布</p><ul v-else-if="version.changes.length"><li v-for="change in version.changes" :key="`${change.section}-${change.cardId}`">{{ changeLabel(change) }}</li></ul><p v-else>这个版本没有可展示的数量变化。</p><button :disabled="selectedVersionState === 'loading'" @click="loadSelectedVersion(version.version)">查看版本 {{ version.version }} 构筑</button></details></div>
         <p v-else-if="versionsState === 'available'" class="empty-copy">这个牌库没有公开版本记录。</p>
         <div v-if="versionsState === 'available' && versionPageCount > 1" class="editor-actions"><button :disabled="(versionsPage?.page ?? 1) <= 1" @click="loadVersionPage((versionsPage?.page ?? 1) - 1)">上一页</button><button :disabled="(versionsPage?.page ?? 1) >= versionPageCount" @click="loadVersionPage((versionsPage?.page ?? 1) + 1)">下一页</button></div>
-        <p v-if="selectedVersionState === 'loading'" class="empty-copy">正在读取所选版本构筑……</p>
+        <p v-if="selectedVersionState === 'loading'" class="empty-copy l12-waiting" role="status">正在读取所选版本构筑……</p>
         <p v-else-if="selectedVersionState === 'unavailable'" class="empty-copy">{{ selectedVersionNotice }}</p>
         <article v-else-if="selectedVersionState === 'available' && selectedVersion" class="matchup-editor"><h3>版本 {{ selectedVersion.metadata.version }} · {{ selectedVersion.metadata.name }}</h3><p>{{ masterName(selectedVersion.deck.masterId) }} · {{ selectedVersion.deck.cardIds.length }} 张主牌 · {{ selectedVersion.deck.moraleIds.length }} 张士气 · {{ selectedVersion.deck.specialIds.length }} 张额外牌</p><div class="editor-actions"><button @click="copySelectedVersionCode">复制该版本牌库码</button></div></article>
       </section>
       <section v-if="entry.source === 'public'" id="public-deck-matches" class="content-panel detail-anchor-section" data-detail-section="matches">
         <header><div><h2>版本对局</h2><p>按开局时绑定的不可变公开版本统计。</p></div></header>
         <PublicDeckDisasterStatistics :key="entry.readToken" :reference="entry.publicCode" :read-token="entry.readToken" :cards="catalog" />
-        <p v-if="statisticsState === 'loading'" class="empty-copy">正在读取匿名统计……</p>
+        <p v-if="statisticsState === 'loading'" class="empty-copy l12-waiting" role="status">正在读取匿名统计……</p>
         <p v-else-if="statisticsState === 'unavailable'" class="empty-copy">{{ statisticsNotice }}</p>
         <template v-else-if="statisticsState === 'available' && statisticsPage"><StatisticsScope :summary="matchStatisticsRange" :sample="matchStatisticsSample" :items="matchStatisticsItems"/><div v-if="statisticsPage.groups.length" class="match-stat-list"><article v-for="stat in statisticsPage.groups" :key="`${stat.version}-${stat.masterId}-${stat.opponentMasterId}`"><header><b>版本 {{ stat.version }}</b><span>{{ masterName(stat.masterId) }} 对阵 {{ masterName(stat.opponentMasterId) }}</span></header><dl><div><dt>场次</dt><dd>{{ stat.games }}</dd></div><div><dt>胜率</dt><dd>{{ formatRate(stat.winRate) }}</dd></div><div><dt>胜 / 负 / 平</dt><dd>{{ stat.wins }} / {{ stat.losses }} / {{ stat.draws }}</dd></div></dl></article></div><p v-else class="empty-copy">{{ matchStatisticsSample }}</p><div v-if="statisticsPageCount > 1" class="editor-actions"><button :disabled="statisticsPage.page <= 1" @click="loadStatisticsPage(statisticsPage.page - 1)">上一页</button><button :disabled="statisticsPage.page >= statisticsPageCount" @click="loadStatisticsPage(statisticsPage.page + 1)">下一页</button></div></template>
       </section>

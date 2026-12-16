@@ -9,10 +9,11 @@ import {
 } from '../src/chunkRecoveryCore.mjs'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
-const [mainSource, routerSource, recoverySource] = await Promise.all([
+const [mainSource, routerSource, recoverySource, recoveryStyle] = await Promise.all([
   readFile(join(root, 'src/main.ts'), 'utf8'),
   readFile(join(root, 'src/router/index.ts'), 'utf8'),
   readFile(join(root, 'src/chunkRecovery.ts'), 'utf8'),
+  readFile(join(root, 'src/chunkRecovery.css'), 'utf8'),
 ])
 
 const chunkFailures = [
@@ -55,6 +56,10 @@ assert.match(recoverySource, /window\.setTimeout\(\(\) => window\.location\.repl
 assert.match(recoverySource, /window\.name === `\$\{windowMarkerPrefix\}\$\{key\}`/)
 assert.match(recoverySource, /routeLoadingTimer = window\.setTimeout/)
 assert.match(recoverySource, /routeTimeoutTimer = window\.setTimeout/)
+assert.ok(recoveryStyle.includes('section.l12-navigation-feedback { pointer-events:none }'), 'pending navigation must not block the previous page')
+assert.ok(recoverySource.includes('overlay.showModal()') && recoverySource.includes('reload.autofocus = true')
+  && recoverySource.includes("'aria-labelledby', heading.id") && recoverySource.includes("'aria-describedby', copy.id"),
+  'retry dialog owns keyboard focus and exposes the reason')
 assert.match(recoverySource, /正在打开页面/)
 assert.match(recoverySource, /页面加载时间过长/)
 assert.match(recoverySource, /页面未能打开/)
