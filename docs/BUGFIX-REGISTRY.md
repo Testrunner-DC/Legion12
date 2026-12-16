@@ -2,7 +2,14 @@
 
 ## ADMIN-20261216-BAL　平衡分析新增需求与回归边界
 
-功能立项，非缺陷关单。无原始玩家对局。B 级，AdminCardAnalyticsPanel.vue:320–327、MatchRecorder.CardAnalytics.cs:77–110 只返回当页对象的分层比较，不能用首 20 张卡代表全池。AdminMasterAnalyticsPanel.vue:86–103 非镜像排除同主宰。固定样本计算与六组验收条件见 [BAL-1216](l12/BAL-1216.md)。已核对 25 个编号与依赖顺序。页面、跨页、权限和性能均待实现验证。保留原清单、详情与证据入口，回退只移除本批新增接入。
+- 状态：功能立项，非缺陷关单。无原始玩家对局。
+- 现象：不能用首 20 张卡代表全池。
+- 根因：B 级，AdminCardAnalyticsPanel.vue:320–327、MatchRecorder.CardAnalytics.cs:77–110 只返回当页对象的分层比较。
+- 同型扫描：AdminMasterAnalyticsPanel.vue:86–103 非镜像排除同主宰。
+- 改动：登记平衡分析需求，保留原清单、详情与证据入口。
+- 回归：固定样本计算与六组验收条件见 [BAL-1216](l12/BAL-1216.md)。
+- 验证：已核对 25 个编号与依赖顺序。页面、跨页、权限和性能均待实现验证。
+- 回滚：只移除本批新增接入。
 
 ## ENGINE-20261216-MENGPO｜主阶段触发尚未声明时误入结束阶段
 
