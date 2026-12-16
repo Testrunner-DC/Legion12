@@ -10,6 +10,9 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
+
+import platform_restore_copy as migration
 
 from platform_restore_copy import AUDIO_GUARD, AUDIO_TABLE, inspect_layout, prepare_copy
 
@@ -240,6 +243,47 @@ class CopyTest(unittest.TestCase):
         self.db.execute(AUDIO_GUARD.replace("audio_v1_revision", "audio_v1_other"))
         with self.assertRaisesRegex(ValueError, "PLATFORM_LAYOUT_MISMATCH"):
             self.copy("altered", 16)
+
+    def test_concurrent_wal_commit_prevents_publishing_a_stale_copy_in_both_directions(self):
+        self.copy("guard-seed", 16)
+        split = self.root / "guard-seed/platform.db"
+        writer = sqlite3.connect(split, isolation_level=None)
+        self.addCleanup(writer.close)
+        writer.execute("PRAGMA journal_mode=WAL")
+        writer.execute("PRAGMA wal_autocheckpoint=0")
+        rewrite = migration._rewrite_staged_layout
+        for source, db, target in [(self.source, self.db, 16), (split, writer, 15)]:
+            with self.subTest(target=target):
+                def concurrent_write(*args):
+                    rewrite(*args)
+                    # A write outside the core row leaves its revision and digest unchanged.
+                    db.execute("INSERT INTO audit_entries VALUES(2,18)")
+
+                name = f"changed-{target}"
+                with patch.object(migration, "_rewrite_staged_layout", concurrent_write):
+                    with self.assertRaisesRegex(ValueError, "PLATFORM_SOURCE_CHANGED"):
+                        self.copy(name, target, source)
+                self.assertEqual(list((self.root / name).iterdir()), [])
+                self.assertEqual(db.execute("SELECT seq FROM audit_entries WHERE id=2").fetchone(), (18,))
+                retry = name + "-retry"
+                self.copy(retry, target, source)
+                with closing(sqlite3.connect(self.root / retry / "platform.db")) as restored:
+                    self.assertEqual(restored.execute("SELECT seq FROM audit_entries ORDER BY id").fetchall(),
+                                     [(17,), (18,)])
+
+    def test_rolled_back_wal_change_does_not_invalidate_an_unchanged_source(self):
+        rewrite = migration._rewrite_staged_layout
+
+        def rolled_back(*args):
+            rewrite(*args)
+            self.db.execute("BEGIN")
+            self.db.execute("INSERT INTO audit_entries VALUES(2,18)")
+            self.db.execute("ROLLBACK")
+
+        with patch.object(migration, "_rewrite_staged_layout", rolled_back):
+            self.assertTrue(self.copy("unchanged", 16)["verified"])
+        with closing(sqlite3.connect(self.root / "unchanged/platform.db")) as restored:
+            self.assertEqual(restored.execute("SELECT seq FROM audit_entries").fetchall(), [(17,)])
 
     def test_wrong_checksum_and_unchanged_json_semantics(self):
         self.db.execute("UPDATE platform_state SET snapshot_json=snapshot_json || ' '")

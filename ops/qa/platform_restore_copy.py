@@ -143,38 +143,52 @@ def prepare_copy(source, directory, *, target, deadline):
     require(time.monotonic() < deadline, "PLATFORM_COPY_TIMEOUT")
     directory.mkdir(mode=0o700)
     with tempfile.TemporaryDirectory(dir=directory) as scratch:
-        return _stage(source, Path(scratch) / "pending.db", directory / "platform.db", target, deadline)
+        candidate = Path(scratch) / "pending.db"
+        identity = source.stat()
+        with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True, timeout=1)) as original:
+            original.execute("PRAGMA query_only=ON")
+            # Read both versions on the same connection, outside the pinned
+            # snapshot. Changes to other domains need not advance the core row.
+            version = original.execute("PRAGMA data_version").fetchone()
+            require(version is not None, "PLATFORM_DATA_VERSION_REQUIRED")
+            original.execute("BEGIN")
+            evidence = _stage(original, candidate, target, deadline)
+            original.rollback()
+            require(original.execute("PRAGMA data_version").fetchone() == version
+                    and not source.is_symlink() and os.path.samestat(identity, source.stat()),
+                    "PLATFORM_SOURCE_CHANGED")
+            require(time.monotonic() < deadline, "PLATFORM_COPY_TIMEOUT")
+            # The source must still be an isolated, quiescent copy. This
+            # check cannot fence a live writer after the final observation.
+            os.link(candidate, directory / "platform.db")
+            return evidence
 
 
-def _stage(source, candidate, result, target, deadline):
+def _stage(original, candidate, target, deadline):
     def progress(*_):
         require(time.monotonic() < deadline, "PLATFORM_COPY_TIMEOUT")
 
     with closing(sqlite3.connect(candidate, isolation_level=None, timeout=1)) as db:
-        with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True, timeout=1)) as original:
-            original.execute("PRAGMA query_only=ON")
-            # Pin the same source snapshot for backup and streamed body copy.
-            original.execute("BEGIN")
-            original.backup(db, pages=512, progress=progress, sleep=0.02)
-            before = candidate.stat().st_size
-            initial_free = (db.execute("PRAGMA freelist_count").fetchone()[0]
-                            * db.execute("PRAGMA page_size").fetchone()[0])
-            db.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
-            db.execute("PRAGMA trusted_schema=OFF")
-            # Avoid implicit DELETE cascades when rebuilding a table. Validate
-            # references explicitly before and after the transaction instead.
-            db.execute("PRAGMA foreign_keys=OFF")
-            require(db.execute("PRAGMA journal_mode=DELETE").fetchone() == ("delete",), "COPY_JOURNAL_BUSY")
-            db.execute("BEGIN IMMEDIATE")
-            prior, facts = inspect_layout(db, deadline)
-            guarded = _has_guard(db)
-            if prior != target:
-                require(db.execute("PRAGMA integrity_check(1)").fetchall() == [("ok",)], "SOURCE_INTEGRITY_FAILED")
-                require(db.execute("PRAGMA foreign_key_check").fetchone() is None, "SOURCE_FK_FAILED")
-                _rewrite_staged_layout(db, original, target, facts, progress)
-                # DROP TABLE removes its trigger. Restore it in the same transaction.
-                if guarded:
-                    db.execute(AUDIO_GUARD)
+        original.backup(db, pages=512, progress=progress, sleep=0.02)
+        before = candidate.stat().st_size
+        initial_free = (db.execute("PRAGMA freelist_count").fetchone()[0]
+                        * db.execute("PRAGMA page_size").fetchone()[0])
+        db.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
+        db.execute("PRAGMA trusted_schema=OFF")
+        # Avoid implicit DELETE cascades when rebuilding a table. Validate
+        # references explicitly before and after the transaction instead.
+        db.execute("PRAGMA foreign_keys=OFF")
+        require(db.execute("PRAGMA journal_mode=DELETE").fetchone() == ("delete",), "COPY_JOURNAL_BUSY")
+        db.execute("BEGIN IMMEDIATE")
+        prior, facts = inspect_layout(db, deadline)
+        guarded = _has_guard(db)
+        if prior != target:
+            require(db.execute("PRAGMA integrity_check(1)").fetchall() == [("ok",)], "SOURCE_INTEGRITY_FAILED")
+            require(db.execute("PRAGMA foreign_key_check").fetchone() is None, "SOURCE_FK_FAILED")
+            _rewrite_staged_layout(db, original, target, facts, progress)
+            # DROP TABLE removes its trigger. Restore it in the same transaction.
+            if guarded:
+                db.execute(AUDIO_GUARD)
         require(db.execute("PRAGMA integrity_check(1)").fetchall() == [("ok",)], "COPY_INTEGRITY_FAILED")
         require(db.execute("PRAGMA foreign_key_check").fetchone() is None, "COPY_FK_FAILED")
         # Logical DB pages plus the journal seen just before commit. This is
@@ -190,9 +204,6 @@ def _stage(source, candidate, result, target, deadline):
         check.execute("BEGIN")
         require(inspect_layout(check, deadline) == (target, facts), "REOPENED_STATE_MISMATCH")
         require(_has_guard(check) == guarded, "PLATFORM_AUDIO_GUARD_MISMATCH")
-    progress()
-    # Do not replace another copy even if a second writer races us.
-    os.link(candidate, result)
     return {"from": prior, "to": target, "bytes": facts[-1], "verified": True,
             "initialDatabaseBytes": before, "initialFreePageBytes": initial_free,
             "databaseBytes": pages * page_size,
