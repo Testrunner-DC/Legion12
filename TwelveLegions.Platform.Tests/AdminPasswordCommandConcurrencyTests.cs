@@ -289,6 +289,9 @@ public sealed class AdminPasswordCommandConcurrencyTests
     public async Task ConcurrentStoreWriteConflictsWithoutReplayingCredentialMutation(bool delete)
     {
         using var f = new Fixture();
+        // The first operation holds a slot until the competing write finishes.
+        // Exercise the storage conflict even on a one-worker test host.
+        f.Store.PasswordWorkBudget = new(2, 0, TimeSpan.Zero);
         using var barrier = new WorkBarrier();
         f.Store.BeforeAdminPasswordWorkForTesting = _ => barrier.Block();
         var notifications = 0;
@@ -297,7 +300,7 @@ public sealed class AdminPasswordCommandConcurrencyTests
         try
         {
             barrier.Wait();
-            var writer = new L12PlatformStore(f.Path);
+            var writer = new L12PlatformStore(f.Path) { PasswordWorkBudget = f.Store.PasswordWorkBudget };
             Assert.True(writer.ChangePassword(f.Target.Id, "password-123", "winner-password").Success);
         }
         finally { barrier.Release(); await Drain(task); }
