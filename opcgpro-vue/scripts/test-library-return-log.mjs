@@ -176,4 +176,32 @@ test('contradictory shuffled and placed operation does not choose a destination'
  const out=rows([event(),event(101,{playerLibraryReturn:fact({topCount:0,shuffledCount:1})})])
  assert.equal(out.length,1);assert.doesNotMatch(text(out),/返回牌库顶部|返回牌库并重洗/)
 })
+test('many paired leaves validate one operation once and recheck corrected history',()=>{
+ const group='library-return:0:100'
+ const leaves=Array.from({length:80},(_,i)=>({sequence:100+i,type:'leave',playerIndex:1,text:'离场',
+   cards:[],playerLogGroupId:group}))
+ let reads=0
+ const receipt=fact()
+ Object.defineProperty(receipt,'topCount',{get(){reads++;return 1},enumerable:true})
+ const received=event(180,{playerLibraryReturn:receipt,playerLogGroupId:group})
+ const input=[...leaves,received]
+ assert.equal(rows(input).length,1)
+ assert.ok(reads>0 && reads<leaves.length,'receipt validation must not repeat for every leave')
+ received.playerLibraryReturn=fact({topCount:0})
+ assert.equal(rows(input).length,leaves.length+1,'invalid receipt cannot hide a leave on reconnect')
+ received.playerLibraryReturn=fact()
+ assert.equal(rows([...input,event(181,{playerIndex:1})]).length,leaves.length+2,
+   'a second actor makes the operation ambiguous even when it arrives after all leaves')
+ assert.equal(rows(input).length,1)
+})
+test('operation ids with common prefixes stay independent in either input order',()=>{
+ const input=[100,1000].flatMap(sequence=>{
+   const operationId='library-return:0:'+sequence
+   return [{sequence,type:'leave',playerIndex:1,text:'离场',cards:[],playerLogGroupId:operationId},
+     event(sequence+1,{playerLibraryReturn:fact({operationId}),playerLogGroupId:operationId})]
+ })
+ const output=rows(input)
+ assert.deepEqual(output.map(row=>row.sequence),[101,1001])
+ assert.deepEqual(rows([...input].reverse()),output)
+})
 console.log(`Library return log/replay: ${checks}/${checks} passed`)

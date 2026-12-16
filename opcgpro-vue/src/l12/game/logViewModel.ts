@@ -1183,7 +1183,17 @@ export function projectLog(events: ActionEvent[], you: number, names: string[], 
       && next.sequence === event.sequence + 1
       && (next.causeSequence == null || next.causeSequence === event.sequence))
   })
-  const returnGroups = new Map<string, number[]>()
+  // The same operation may have several actors. A leave without a receipt
+  // can be folded only if exactly one actor group exists and its facts agree.
+  // Keep projected cards scoped to this call and this viewer.
+  type ReturnGroup = { indexes: number[]; row?: LogLineRow | null }
+  const returnGroups = new Map<string, ReturnGroup>()
+  const uniqueReturn = new Map<string, ReturnGroup | null>()
+  function returnRow(group: ReturnGroup) {
+    if (group.row === undefined)
+      group.row = projectLibraryReturns(group.indexes.map(item => ordered[item]), you, neutralView)
+    return group.row
+  }
   const actionGroups = new Map<string, number[]>()
   function append(map: Map<string, number[]>, key: string, index: number) {
     const group = map.get(key)
@@ -1195,7 +1205,16 @@ export function projectLog(events: ActionEvent[], you: number, names: string[], 
   const combatAttacks = new Set<string>()
   ordered.forEach((event, index) => {
     const key = returnKey(event)
-    if (key) append(returnGroups, key, index)
+    if (key) {
+      let group = returnGroups.get(key)
+      if (!group) {
+        group = { indexes: [] }
+        returnGroups.set(key, group)
+        const id = event.playerLibraryReturn!.operationId!
+        uniqueReturn.set(id, uniqueReturn.has(id) ? null : group)
+      }
+      group.indexes.push(index)
+    }
     if (event.playerLogGroupId && !(event.playerLibraryReturn != null && LIBRARY_RETURN_EVENT_TYPES.has(event.type)))
       append(actionGroups, event.playerLogGroupId, index)
     const id = event.playerCombat?.combatId
@@ -1217,11 +1236,11 @@ export function projectLog(events: ActionEvent[], you: number, names: string[], 
     const event = ordered[index]
     if (event.playerCombat?.combatId && conflictedCombats.has(event.playerCombat.combatId)) continue
     const key = returnKey(event)
-    const receiptIndexes = key ? returnGroups.get(key)! : []
     if (key) {
-      const row = projectLibraryReturns(receiptIndexes.map(item => ordered[item]), you, neutralView)
+      const group = returnGroups.get(key)!
+      const row = returnRow(group)
       // Contradictory operation totals are not an excuse to choose a subset.
-      receiptIndexes.forEach(item => consumed.add(item))
+      group.indexes.forEach(item => consumed.add(item))
       rows.push(row ?? line(event.sequence, 'info', side(event.playerIndex, you, neutralView), [{ text: '返回牌库（位置未记录）' }]))
       continue
     }
@@ -1229,10 +1248,8 @@ export function projectLog(events: ActionEvent[], you: number, names: string[], 
       // A controlled card can leave one player's field for its original owner's
       // library. Their actors differ, but the producer's exact operation includes
       // that destination owner. Never infer the link from card ID or adjacency.
-      const pairedGroups = [...returnGroups.entries()]
-        .filter(([groupKey]) => groupKey.startsWith(`${event.playerLogGroupId}|`))
-      if (pairedGroups.length === 1
-        && projectLibraryReturns(pairedGroups[0][1].map(item => ordered[item]), you, neutralView)) continue
+      const paired = uniqueReturn.get(event.playerLogGroupId)
+      if (paired && returnRow(paired)) continue
     }
     if (event.playerLibraryReturn != null || event.playerLogGroupId?.startsWith('library-return:')) {
       const row = projectLine(event, you, [], [], neutralView, names)
