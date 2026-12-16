@@ -11,7 +11,7 @@ import tempfile
 import time
 import unittest
 
-from platform_restore_copy import inspect_layout, prepare_copy
+from platform_restore_copy import AUDIO_GUARD, AUDIO_TABLE, inspect_layout, prepare_copy
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("proof", ROOT / "ops/server/verify-l12-runtime-backup.py")
@@ -110,6 +110,8 @@ class CopyTest(unittest.TestCase):
     def test_process_exit_preserves_source_and_only_publishes_complete_copies(self):
         # Keep an uncheckpointed source in both directions. The v16 source
         # includes a newer write that must survive rollback to v15.
+        self.db.execute(AUDIO_TABLE)
+        self.db.execute(AUDIO_GUARD)
         self.copy("initial", 16)
         split = self.root / "initial/platform.db"
         writer = sqlite3.connect(split, isolation_level=None)
@@ -159,6 +161,9 @@ class CopyTest(unittest.TestCase):
                             check.execute("BEGIN")
                             version, facts = inspect_layout(check, self.deadline)
                             self.assertEqual(facts, expected)
+                            self.assertEqual(check.execute(
+                                "SELECT sql FROM sqlite_schema WHERE name='prevent_stale_audio_fold'"
+                            ).fetchone(), (AUDIO_GUARD,))
                             self.assertEqual((version, facts[:2]), (target, (revision, 39)))
                             self.assertEqual(check.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
                             self.assertEqual(check.execute("SELECT seq FROM audit_entries ORDER BY id").fetchall(),
@@ -194,6 +199,47 @@ class CopyTest(unittest.TestCase):
         self.db.execute("INSERT INTO storage_meta VALUES('audio_v1_revision','43')")
         with self.assertRaisesRegex(sqlite3.IntegrityError, "unfolded account audio rows"):
             self.db.execute("UPDATE platform_state SET storage_revision=43")
+
+    def test_folded_audio_guard_survives_both_conversions_and_still_blocks_stale_writes(self):
+        self.db.execute(AUDIO_TABLE)
+        self.db.execute(AUDIO_GUARD)
+        self.copy("split", 16)
+        self.copy("back", 15, self.root / "split/platform.db")
+        for name in ("split", "back"):
+            with closing(sqlite3.connect(self.root / name / "platform.db")) as db:
+                db.execute("INSERT INTO storage_meta VALUES('audio_v1_revision','43')")
+                with self.assertRaisesRegex(sqlite3.IntegrityError, "unfolded account audio rows"):
+                    db.execute("UPDATE platform_state SET storage_revision=43")
+                db.rollback()
+                db.execute("UPDATE platform_state SET storage_revision=43")
+                db.rollback()
+
+    def test_pending_incomplete_or_altered_audio_guard_is_never_accepted(self):
+        self.db.execute(AUDIO_TABLE)
+        self.db.execute(AUDIO_GUARD)
+        for i, (change, undo) in enumerate([
+            ("INSERT INTO storage_meta VALUES('audio_v1_revision','43')",
+             "DELETE FROM storage_meta WHERE key='audio_v1_revision'"),
+            ("INSERT INTO storage_meta VALUES('audio_v1_count','1')",
+             "DELETE FROM storage_meta WHERE key='audio_v1_count'"),
+            ("INSERT INTO account_audio_changes VALUES('synthetic',43,'{}','hash')",
+             "DELETE FROM account_audio_changes"),
+            ("DROP TRIGGER prevent_stale_audio_fold", AUDIO_GUARD),
+            ("DROP TABLE account_audio_changes", AUDIO_TABLE),
+            ("CREATE INDEX alternate ON platform_state(storage_revision)", "DROP INDEX alternate"),
+        ]):
+            with self.subTest(change=change):
+                self.db.execute(change)
+                try:
+                    with self.assertRaisesRegex(ValueError, "PLATFORM_(AUDIO_PENDING|LAYOUT_MISMATCH)"):
+                        self.copy("invalid" + str(i), 16)
+                    self.assertFalse((self.root / ("invalid" + str(i)) / "platform.db").exists())
+                finally:
+                    self.db.execute(undo)
+        self.db.execute("DROP TRIGGER prevent_stale_audio_fold")
+        self.db.execute(AUDIO_GUARD.replace("audio_v1_revision", "audio_v1_other"))
+        with self.assertRaisesRegex(ValueError, "PLATFORM_LAYOUT_MISMATCH"):
+            self.copy("altered", 16)
 
     def test_wrong_checksum_and_unchanged_json_semantics(self):
         self.db.execute("UPDATE platform_state SET snapshot_json=snapshot_json || ' '")

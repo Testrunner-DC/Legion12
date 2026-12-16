@@ -118,6 +118,20 @@ public sealed class SnapshotRehearsal
         var temp = Directory.CreateTempSubdirectory("layout-rehearsal-").FullName;
         var path = Path.Combine(temp, "platform.json");
         var db = Path.ChangeExtension(path, ".db");
+        if (phase == "seed-audio")
+        {
+            var initial = new L12PlatformStore(path);
+            Seed(initial);
+            var user = initial.Login("layoutowner", Password);
+            Assert.True(user.Success);
+            initial.TestRunAudioRowWrites = true;
+            var saved = initial.ApplyAudioPreferences(user.Account!.Id, new(MusicVolume: 0.327));
+            Export(db, Path.Combine(root, "pending.db"));
+            Assert.True(initial.Login("layoutowner", Password).Success);
+            Assert.Equal(saved, new L12PlatformStore(path).Account(user.Account.Id)!.AudioPreferences);
+            Export(db, Path.Combine(root, "seed.db"));
+            return;
+        }
         if (phase == "seed")
         {
             Seed(new L12PlatformStore(path));
@@ -140,7 +154,10 @@ public sealed class SnapshotRehearsal
         if (phase == "back")
         {
             Assert.Equal(15, store.StorageStatus().SchemaVersion);
-            Assert.True(store.Login("layoutowner", Password).Success);
+            var restored = store.Login("layoutowner", Password);
+            Assert.True(restored.Success);
+            if (File.Exists(Path.Combine(root, "pending.db")))
+                Assert.Equal(0.327, store.Account(restored.Account!.Id)!.AudioPreferences!.MusicVolume, 3);
             Assert.True(store.Login("layoutnew", Password).Success);
             Assert.True(new L12PlatformStore(path).RehearseStorageRecovery().Success);
             return;
@@ -149,6 +166,8 @@ public sealed class SnapshotRehearsal
         var login = await store.LoginAsync("layoutowner", Password);
         Assert.True(login.Success);
         var owner = login.Account!.Id;
+        if (File.Exists(Path.Combine(root, "pending.db")))
+            Assert.Equal(0.327, store.Account(owner)!.AudioPreferences!.MusicVolume, 3);
         var sessions = store.Sessions(owner).Select(s => s.Id).Order().ToArray();
         var prior = Check(db);
         store.StorageFailureInjector = stage =>

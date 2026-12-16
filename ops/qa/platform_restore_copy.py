@@ -17,9 +17,42 @@ TAIL = ("snapshot_sha256", "updated_utc")
 BODY = ("singleton_id", "snapshot_json")
 
 
+# Exact definitions persisted by WriteAudioRow. Never replay SQL read from a copy.
+AUDIO_TABLE = '''CREATE TABLE account_audio_changes(
+    account_id TEXT PRIMARY KEY, revision INTEGER NOT NULL,
+    payload TEXT NOT NULL, checksum TEXT NOT NULL
+) WITHOUT ROWID'''
+AUDIO_GUARD = '''CREATE TRIGGER prevent_stale_audio_fold BEFORE UPDATE ON platform_state
+WHEN EXISTS(SELECT 1 FROM storage_meta WHERE key='audio_v1_revision')
+BEGIN SELECT RAISE(ABORT,'unfolded account audio rows'); END'''
+
+
 def require(condition, reason):
     if not condition:
         raise ValueError(reason)
+
+
+def _has_guard(db):
+    return db.execute("SELECT 1 FROM sqlite_schema WHERE type='trigger' "
+                      "AND name='prevent_stale_audio_fold'").fetchone() is not None
+
+
+def _check_folded_audio(db):
+    """The normal save folds pending changes but deliberately retains its guard."""
+    require(not db.execute("SELECT 1 FROM storage_meta WHERE key IN "
+                           "('audio_v1_revision','audio_v1_count') LIMIT 1").fetchone(),
+            "PLATFORM_AUDIO_PENDING")
+    objects = db.execute("SELECT type, sql FROM sqlite_schema WHERE "
+                         "lower(name) IN ('account_audio_changes','prevent_stale_audio_fold') OR "
+                         "(type IN ('trigger','index') AND lower(tbl_name) IN "
+                         "('platform_state','platform_body','account_audio_changes')) OR "
+                         "(type='trigger' AND lower(tbl_name)='storage_meta') ORDER BY type").fetchall()
+    if not objects:
+        return
+    objects = [(kind, (sql or "").replace("\r\n", "\n")) for kind, sql in objects]
+    require(objects == [("table", AUDIO_TABLE), ("trigger", AUDIO_GUARD)], "PLATFORM_LAYOUT_MISMATCH")
+    require(not db.execute("SELECT 1 FROM account_audio_changes LIMIT 1").fetchone(),
+            "PLATFORM_AUDIO_PENDING")
 
 
 def inspect_layout(db, deadline):
@@ -35,10 +68,7 @@ def inspect_layout(db, deadline):
                             "WHERE lower(name) IN ('platform_state','platform_body','storage_meta')"))
     check(names.get("platform_state") == names.get("storage_meta") == "table")
     check(columns("storage_meta") == ("key", "value"))
-    # Never silently drop an extension from a newer schema.
-    check(not db.execute("SELECT 1 FROM sqlite_schema WHERE type IN ('trigger','index') "
-                         "AND (lower(tbl_name) IN ('platform_state','platform_body') "
-                         "OR (type='trigger' AND lower(tbl_name)='storage_meta')) LIMIT 1").fetchone())
+    _check_folded_audio(db)
     check(set(HEADER + TAIL).issubset(columns("platform_state")))
     rows = db.execute("SELECT singleton_id,schema_version,storage_revision,business_version,"
                       "snapshot_sha256,updated_utc FROM platform_state LIMIT 2").fetchall()
@@ -137,10 +167,14 @@ def _stage(source, candidate, result, target, deadline):
             require(db.execute("PRAGMA journal_mode=DELETE").fetchone() == ("delete",), "COPY_JOURNAL_BUSY")
             db.execute("BEGIN IMMEDIATE")
             prior, facts = inspect_layout(db, deadline)
+            guarded = _has_guard(db)
             if prior != target:
                 require(db.execute("PRAGMA integrity_check(1)").fetchall() == [("ok",)], "SOURCE_INTEGRITY_FAILED")
                 require(db.execute("PRAGMA foreign_key_check").fetchone() is None, "SOURCE_FK_FAILED")
                 _rewrite_staged_layout(db, original, target, facts, progress)
+                # DROP TABLE removes its trigger. Restore it in the same transaction.
+                if guarded:
+                    db.execute(AUDIO_GUARD)
         require(db.execute("PRAGMA integrity_check(1)").fetchall() == [("ok",)], "COPY_INTEGRITY_FAILED")
         require(db.execute("PRAGMA foreign_key_check").fetchone() is None, "COPY_FK_FAILED")
         # Logical DB pages plus the journal seen just before commit. This is
@@ -155,6 +189,7 @@ def _stage(source, candidate, result, target, deadline):
         check.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
         check.execute("BEGIN")
         require(inspect_layout(check, deadline) == (target, facts), "REOPENED_STATE_MISMATCH")
+        require(_has_guard(check) == guarded, "PLATFORM_AUDIO_GUARD_MISMATCH")
     progress()
     # Do not replace another copy even if a second writer races us.
     os.link(candidate, result)
