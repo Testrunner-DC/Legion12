@@ -198,17 +198,20 @@ public sealed partial class L12PlatformStore
             using var connection = OpenDatabase(_databasePath, readOnly: false);
             InitializeStorageSchema(connection);
             AssertDatabaseIntegrity(connection);
-            (string Json, string Checksum)? snapshot;
+            // Keep the two independent reads. A migration, a changed mirror or
+            // a concurrent commit can move the authoritative generation in between.
+            string? untouchedChecksum = null;
+            bool hasSnapshot;
             DataFile data;
             using (var read = connection.BeginTransaction(deferred: true))
             {
-                snapshot = ReadSnapshot(connection, read);
-                if (snapshot is { } stored)
+                using var input = ReadVerifiedSnapshotInput(connection, read, allowMissing: !SeparateSnapshotBody,
+                    checksumFailed: () => _snapshotChecksumValid = false);
+                hasSnapshot = input is not null;
+                if (input is not null)
                 {
-                    _snapshotChecksumValid = FixedEquals(stored.Checksum, Sha256(stored.Json));
-                    if (!_snapshotChecksumValid)
-                        throw new InvalidDataException("SQLite 平台快照校验和不匹配");
-                    data = DeserializeDataAndValidate(stored.Json);
+                    _snapshotChecksumValid = true;
+                    data = input.DeserializeAndValidate();
                     if (SeparateSnapshotBody)
                     {
                         using var header = connection.CreateCommand();
@@ -221,18 +224,26 @@ public sealed partial class L12PlatformStore
                         header.Parameters.AddWithValue("$business", data.BusinessVersion ?? data.Version);
                         if (header.ExecuteScalar() is not 1L) throw new InvalidDataException("分表副本版本与正文不一致");
                     }
+                    var rawVersion = data.Version;
                     HydrateAudioRows(connection, read, data);
+                    if (input.PhysicalUtf8Length >= LargeCoreBytes && rawVersion == data.Version)
+                        untouchedChecksum = input.Checksum;
                 }
                 else data = LoadLegacyForMigration();
             }
 
-            if (snapshot is null) PersistInitialSnapshot(connection, data);
-            else data = ImportChangedLegacyMirrorIfNeeded(connection, data);
+            if (!hasSnapshot) PersistInitialSnapshot(connection, data);
+            else
+            {
+                var imported = ImportChangedLegacyMirrorIfNeeded(connection, data);
+                if (!ReferenceEquals(imported, data)) untouchedChecksum = null;
+                data = imported;
+            }
 
             // The first read may predate a migration, mirror import or a concurrent
             // writer. Only the post-migration capture identifies this in-memory core.
-            var captured = EnsureAndHydrateDeckDomainStorage(connection, data, out var capturedCoreChecksum,
-                out var capturedCoreBytes);
+            var captured = EnsureAndHydrateDeckDomainStorage(connection, data, untouchedChecksum,
+                out var capturedCoreChecksum, out var capturedCoreBytes);
             data = captured;
             data = EnsureAndHydrateAccountSessionStorage(connection, data);
             data = EnsureAndHydrateLoginThrottleStorage(connection, data);
@@ -1378,6 +1389,7 @@ public sealed partial class L12PlatformStore
         private string? _json = json;
         private bool _disposed;
         public string Checksum { get; } = checksum;
+        public int PhysicalUtf8Length { get; } = utf8?.Length ?? 0;
 
         public DataFile DeserializeAndValidate()
         {
@@ -1407,6 +1419,10 @@ public sealed partial class L12PlatformStore
 
     private static VerifiedSnapshotInput PrepareVerifiedSnapshotInput(SqliteConnection connection,
         SqliteTransaction transaction)
+        => ReadVerifiedSnapshotInput(connection, transaction, allowMissing: false)!;
+
+    private static VerifiedSnapshotInput? ReadVerifiedSnapshotInput(SqliteConnection connection,
+        SqliteTransaction transaction, bool allowMissing, Action? checksumFailed = null)
     {
         using var header = connection.CreateCommand();
         header.Transaction = transaction;
@@ -1419,7 +1435,11 @@ public sealed partial class L12PlatformStore
             bool text;
             using (var row = header.ExecuteReader())
             {
-                if (!row.Read()) throw new InvalidDataException("事务存储缺少平台快照");
+                if (!row.Read())
+                {
+                    if (allowMissing) return null;
+                    throw new InvalidDataException("事务存储缺少平台快照");
+                }
                 checksum = row.GetString(0);
                 text = row.GetString(1) == "text";
             }
@@ -1434,7 +1454,10 @@ public sealed partial class L12PlatformStore
                         blob.ReadExactly(bytes);
                     }
                     if (!FixedEquals(checksum, Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant()))
+                    {
+                        checksumFailed?.Invoke();
                         throw new InvalidDataException("SQLite 平台快照校验和不匹配");
+                    }
                     return new VerifiedSnapshotInput(checksum, utf8: bytes);
                 }
                 catch
@@ -1446,10 +1469,16 @@ public sealed partial class L12PlatformStore
         }
         // Preserve SQLite's original TEXT decoding and UTF-8 checksum semantics
         // for UTF-16 databases and unsupported storage representations.
-        var stored = ReadSnapshot(connection, transaction)
-            ?? throw new InvalidDataException("事务存储缺少平台快照");
+        if (ReadSnapshot(connection, transaction) is not { } stored)
+        {
+            if (allowMissing) return null;
+            throw new InvalidDataException("事务存储缺少平台快照");
+        }
         if (!FixedEquals(stored.Checksum, Sha256(stored.Json)))
+        {
+            checksumFailed?.Invoke();
             throw new InvalidDataException("SQLite 平台快照校验和不匹配");
+        }
         return new VerifiedSnapshotInput(stored.Checksum, json: stored.Json);
     }
 
@@ -1958,11 +1987,8 @@ public sealed partial class L12PlatformStore
     private static string PlatformDatabasePath(string legacyPath)
         => Path.Combine(Path.GetDirectoryName(legacyPath)!, Path.GetFileNameWithoutExtension(legacyPath) + ".db");
 
-    private static string Sha256(string value) => HashSnapshotText(value, out _);
-
-    private static string HashSnapshotText(string value, out long utf8Bytes)
+    private static string Sha256(string value)
     {
-        utf8Bytes = 0;
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var encoder = Encoding.UTF8.GetEncoder();
         ReadOnlySpan<char> remaining = value.AsSpan();
@@ -1974,7 +2000,6 @@ public sealed partial class L12PlatformStore
             // exactly matching Encoding.UTF8.GetBytes without a whole-value buffer.
             encoder.Convert(remaining, buffer, flush: true, out var consumed, out var written, out completed);
             hash.AppendData(buffer[..written]);
-            utf8Bytes += written;
             remaining = remaining[consumed..];
         } while (!completed);
         return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();

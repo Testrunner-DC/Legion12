@@ -223,11 +223,12 @@ public sealed partial class L12PlatformStore
     }
 
     private DataFile EnsureAndHydrateDeckDomainStorage(SqliteConnection connection, DataFile data,
-        out string capturedCoreChecksum, out int capturedCoreBytes)
+        string? untouchedChecksum, out string capturedCoreChecksum, out int capturedCoreBytes)
     {
         var state = ReadMeta(connection, DeckDomainStateKey);
         if (!string.Equals(state, DeckDomainActiveState, StringComparison.Ordinal))
         {
+            untouchedChecksum = null;
             WriteDeckMigrationBackup(data);
             L12PreparedPlatformMirror preparedMirror;
             CoreSnapshot snapshot;
@@ -253,52 +254,48 @@ public sealed partial class L12PlatformStore
         }
         else if (HasLegacyDeckPayloads(data))
         {
+            untouchedChecksum = null;
             using var transaction = connection.BeginTransaction();
             PersistDeckDomainSnapshot(connection, transaction, data);
             transaction.Commit();
         }
 
-        EnsureDeckIdentityMigration(connection, data);
+        if (EnsureDeckIdentityMigration(connection, data)) untouchedChecksum = null;
         // Migrations are complete. Capture the platform header and every compact
         // reference/body in one read generation, including another writer's
         // committed header if it advanced during startup.
         using var read = connection.BeginTransaction(deferred: true);
-        var stored = ReadSnapshot(connection, read)
-            ?? throw new InvalidDataException("牌库启动缺少平台快照");
-        if (!FixedEquals(stored.Checksum, HashSnapshotText(stored.Json, out var utf8Bytes)))
-            throw new InvalidDataException("牌库启动平台快照校验失败");
-        capturedCoreBytes = 0;
-        if (utf8Bytes is >= LargeCoreBytes and <= int.MaxValue)
+        DataFile captured;
+        using (var stored = PrepareVerifiedSnapshotInput(connection, read))
         {
-            using var encoding = connection.CreateCommand();
-            encoding.Transaction = read;
-            encoding.CommandText = "PRAGMA encoding;";
-            if (string.Equals(encoding.ExecuteScalar() as string, "UTF-8", StringComparison.Ordinal))
-                capturedCoreBytes = (int)utf8Bytes;
+            capturedCoreBytes = stored.PhysicalUtf8Length;
+            capturedCoreChecksum = stored.Checksum;
+            // Both transactions hash the entire body independently. Never
+            // reuse a header alone or an object changed by prior hydration.
+            captured = untouchedChecksum is not null && capturedCoreBytes >= LargeCoreBytes
+                && FixedEquals(stored.Checksum, untouchedChecksum) ? data : stored.DeserializeAndValidate();
         }
-        var captured = DeserializeDataAndValidate(stored.Json);
         HydrateAudioRows(connection, read, captured);
         if (captured.Version != ReadStorageRevision(connection, read))
             throw new InvalidDataException("牌库启动平台版本不一致");
         HydrateDeckDomain(connection, captured, read);
         read.Commit();
-        capturedCoreChecksum = stored.Checksum;
         return captured;
     }
 
-    private void EnsureDeckIdentityMigration(SqliteConnection connection, DataFile data)
+    private bool EnsureDeckIdentityMigration(SqliteConnection connection, DataFile data)
     {
         var stateActive = string.Equals(ReadMeta(connection, DeckIdentityStateKey), DeckIdentityActiveState,
             StringComparison.Ordinal);
         var hasInvalidActiveIdentity = HasInvalidActiveDeckIdentity(connection);
         var needsFullBackup = !File.Exists(_databasePath + ".pre-deck-identity-v1.full.json.gz")
                               && HasActiveAccountDecks(connection);
-        if (stateActive && !hasInvalidActiveIdentity && !needsFullBackup) return;
+        if (stateActive && !hasInvalidActiveIdentity && !needsFullBackup) return false;
 
         HydrateDeckDomain(connection, data);
         WriteDeckIdentityFullBackup(data);
         WriteDeckIdentityMigrationMap(data);
-        if (stateActive && !hasInvalidActiveIdentity) return;
+        if (stateActive && !hasInvalidActiveIdentity) return true;
         L12PreparedPlatformMirror preparedMirror;
         CoreSnapshot snapshot;
         using (var transaction = connection.BeginTransaction())
@@ -322,6 +319,7 @@ public sealed partial class L12PlatformStore
             _fallbackMirrorHealthy = false;
             _storageIssue = $"牌库稳定 ID 迁移已提交，但 JSON 兼容镜像更新失败：{error.Message}";
         }
+        return true;
     }
 
     private static bool HasInvalidActiveDeckIdentity(SqliteConnection connection)

@@ -180,6 +180,31 @@ public sealed class PartitionedSnapshotTests
     }
 
     [Fact]
+    public void LargeReopenDoesNotApplyTheSameAudioOverlayTwice()
+    {
+        using var f = new RankedIdentityFixture();
+        var owner = f.CreateAccount("coldaudio");
+        SeedHistory(f.Store);
+        f.Store.TestRunAudioRowWrites = true;
+        var saved = f.Store.ApplyAudioPreferences(owner.Id, new(MusicVolume: 0.327));
+        using (var db = new SqliteConnection($"Data Source={Path.ChangeExtension(f.Path, ".db")};Pooling=False"))
+        {
+            db.Open();
+            using var count = db.CreateCommand();
+            count.CommandText = "SELECT count(*) FROM account_audio_changes";
+            Assert.Equal(1L, count.ExecuteScalar());
+        }
+        var fresh = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        Assert.Equal(f.Store.Version, fresh.Version);
+        Assert.Equal(saved, fresh.Account(owner.Id)!.AudioPreferences);
+        var login = fresh.Login(owner.Username, "Password123!");
+        Assert.True(login.Success);
+        var reopened = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        Assert.Equal(saved, reopened.AuthenticateTokenSession(login.Token!)!.Account.AudioPreferences);
+        VerifyCore(f.Path);
+    }
+
+    [Fact]
     public void ReopenRollbackRemainsCompleteWhenFirstCommitFails()
     {
         using var f = new RankedIdentityFixture();
