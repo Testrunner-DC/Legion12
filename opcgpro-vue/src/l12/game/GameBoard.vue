@@ -126,6 +126,24 @@ const {
     measureRecordDock()
   }),
 })
+// A single stable binding lets Vue skip the style patch on unrelated
+// revisions. Rewriting these inherited variables restyles the whole board.
+const boardStageBindings = computed(() => ({
+  class: 'board-stage',
+  style: stageStyle(stageSize.value, scale.value),
+}))
+function stageStyle(stageSize: { width: number; height: number }, scale: number) {
+  return {
+    width: `${stageSize.width}px`,
+    height: `${stageSize.height}px`,
+    transform: `scale(${scale})`,
+    '--l12-board-unit': `${1 / Math.max(.4, Math.min(1, scale))}px`,
+    '--l12-board-copy': `${adaptiveBoardToken(13, scale)}px`,
+    '--l12-board-meta': `${adaptiveBoardToken(11, scale)}px`,
+    '--l12-board-micro': `${adaptiveBoardToken(9, scale)}px`,
+    '--l12-effect-copy': `${adaptiveBoardToken(13, scale)}px`,
+  }
+}
 const upperMarkerHost = ref<HTMLElement | null>(null)
 const lowerMarkerHost = ref<HTMLElement | null>(null)
 function hasMasterMarkers(player: typeof props.game.players[number]) {
@@ -1879,7 +1897,7 @@ function statusTexts(card: Card) {
     <Teleport :to="landscapeTeleportTarget()">
       <button v-if="mobileLandscapeViewport" type="button" class="mobile-card-inspector-handle mobile-card-inspector-handle-global" :class="{ open: mobileInspectorOpen }" :aria-expanded="mobileInspectorOpen" @click="mobileInspectorOpen = !mobileInspectorOpen">{{ mobileInspectorOpen ? '收起详情' : '展开卡牌详情' }}</button>
     </Teleport>
-    <div class="board-stage" :style="{ width: `${stageSize.width}px`, height: `${stageSize.height}px`, transform: `scale(${scale})`, '--l12-board-unit': `${1 / Math.max(.4, Math.min(1, scale))}px`, '--l12-board-copy': `${adaptiveBoardToken(13, scale)}px`, '--l12-board-meta': `${adaptiveBoardToken(11, scale)}px`, '--l12-board-micro': `${adaptiveBoardToken(9, scale)}px`, '--l12-effect-copy': `${adaptiveBoardToken(13, scale)}px` }">
+    <div v-bind="boardStageBindings">
       <div class="stage-layout">
         <aside class="board-rail left-rail" :class="{ 'compact-secondary': useMarkerRail && (hasMasterMarkers(viewMe) || hasMasterMarkers(viewEnemy)) }">
           <span v-if="mobileLandscapeViewport" class="mobile-detail-handle-reservation" aria-hidden="true" />

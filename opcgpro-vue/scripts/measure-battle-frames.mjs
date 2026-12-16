@@ -93,6 +93,15 @@ export async function measureBattleFrames(page, traceWindows = false) {
         if (text !== readLog() || document.hidden) throw Error('Unchanged events altered the log')
         const repeats = window.logVisits - samples
         const extra = batch(kind, events.length + 1)
+        // This synthetic update changes only the log, not the hand or viewport.
+        // Rewriting inherited variables can invalidate styles across the whole board.
+        const stage = document.querySelector('.board-stage')
+        const slots = stage?.querySelectorAll('.hand-card-wrap, .l12-hand > .card-back')
+        if (!stage?.style.getPropertyValue('--l12-board-unit') || !slots?.length
+          || !slots[0].style.getPropertyValue('--fan-angle')) throw Error('Missing board or fan layout')
+        let layoutWrites = 0
+        const changes = new MutationObserver(records => { layoutWrites += records.length })
+        for (const node of [stage, ...slots]) changes.observe(node, { attributeFilter: ['style'] })
         const beforeAppend = window.logProjectionMs
         const updateAt = await frame()
         mark(kind + '-start')
@@ -102,6 +111,9 @@ export async function measureBattleFrames(page, traceWindows = false) {
         mark(kind + '-flush')
         const updated = await frame()
         mark(kind + '-end')
+        layoutWrites += changes.takeRecords().length
+        changes.disconnect()
+        if (layoutWrites) throw Error('Log append rewrote unchanged stage or hand styles: ' + layoutWrites)
         const afterAppend = window.logProjectionMs
         if (text === readLog()) throw Error('New events never reached log')
         const deadline = updated + 8000
@@ -129,7 +141,7 @@ export async function measureBattleFrames(page, traceWindows = false) {
         const historyRows = countRows()
         if (list.scrollTop > 1 || !readLog().endsWith(tail)) throw Error('History mismatch ' + [kind, historyRows, list.scrollTop, readLog().endsWith(tail)])
         const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(readLog()))
-        results.push({ kind, events: events.length, rows: rowCount, logElements, viewport, scrollHeight, historyRows, repeats, initialMs: rounded(mounted - start),
+        results.push({ kind, layoutWrites, events: events.length, rows: rowCount, logElements, viewport, scrollHeight, historyRows, repeats, initialMs: rounded(mounted - start),
           initialFlushMs: rounded(patched - start), updateFlushMs: rounded(updatePatched - updateAt),
           initialProjectionMs: rounded(afterMount - beforeMount), updateProjectionMs: rounded(afterAppend - beforeAppend),
           initialPhases: phases(start, patched, mounted), updatePhases: phases(updateAt, updatePatched, updated),

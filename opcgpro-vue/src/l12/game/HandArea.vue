@@ -93,6 +93,11 @@ function onHandClickCapture(event: MouseEvent) {
   event.stopImmediatePropagation()
   suppressNextClick = false
 }
+// Dynamic key selects Vue's changed-prop comparison instead of the
+// unconditional :style patch. Keep transforms applied by FLIP independent.
+const fanStyleKey = 'style'
+const fanStyles = computed(() => Array.from({ length: cardCount.value }, (_, index) =>
+  fanStyle(index, cardCount.value)))
 function fanStyle(index: number, count: number) {
   const offset = index - (count - 1) / 2
   const radius = Math.max(0.5, (count - 1) / 2)
@@ -132,10 +137,10 @@ onBeforeUnmount(() => resizeObserver?.disconnect())
     @scroll="updateOverflowEdges" @wheel="onHandWheel" @pointerdown="onHandPointerDown" @pointermove="onHandPointerMove"
     @pointerup="endHandPointer" @pointercancel="endHandPointer" @click.capture="onHandClickCapture">
     <template v-if="hidden">
-      <div v-for="index in count || 0" :key="index" class="card-back" :data-flip-id="`back-${index}`" :style="fanStyle(index - 1, count || 0)"><i>XII</i></div>
+      <div v-for="index in count || 0" :key="index" class="card-back" :data-flip-id="`back-${index}`" :[fanStyleKey]="fanStyles[index - 1]"><i>XII</i></div>
     </template>
     <div v-for="(card, index) in cards" v-else :key="card.instanceId" class="hand-card-wrap" :data-flip-id="card.instanceId"
-      :data-tutorial-card-instance="card.instanceId" :style="fanStyle(index, cards?.length || 0)"
+      :data-tutorial-card-instance="card.instanceId" :[fanStyleKey]="fanStyles[index]"
       :class="{ playable: playableIds?.includes(card.instanceId), selected: selectedIds?.includes(card.instanceId) }">
       <BattleDockPortal lane="context">
         <div v-if="showPlayAction && (confirmAllPlayable || card.cardType !== 'legion') && selectedIds?.includes(card.instanceId) && playableIds?.includes(card.instanceId)"
