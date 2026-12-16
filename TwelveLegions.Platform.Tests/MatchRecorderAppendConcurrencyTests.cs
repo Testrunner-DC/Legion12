@@ -176,6 +176,80 @@ public sealed class MatchRecorderAppendConcurrencyTests
         await fixture.AssertCompletedAsync(failed);
     }
 
+    [Fact]
+    public async Task QueuedRoomsKeepTheirOwnRequestErrorAndCommitWhenMiddleWriteFails()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recorder = fixture.Recorder;
+        var rooms = new List<L12GameEngine>();
+        for (int i = 0; i < 5; i++)
+            rooms.Add(await fixture.CreateRunningMatchAsync(500 + i));
+
+        // All five appends must be queued before the first one can commit.
+        var gate = (SemaphoreSlim)typeof(MatchRecorder).GetField("_appendWriteGate",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(recorder)!;
+        var attempts = 0;
+        recorder.StorageFailureInjector = stage =>
+        {
+            if (stage == "before-match-command-commit" && Interlocked.Increment(ref attempts) == 3)
+                throw new IOException("synthetic third transaction failure");
+        };
+        var writes = new List<Task>();
+        await gate.WaitAsync();
+        try
+        {
+            for (int i = 0; i < rooms.Count; i++)
+            {
+                var game = rooms[i];
+                if (i == 0 || i == 3)
+                {
+                    var command = new L12Command("invalid");
+                    var rejected = game.Handle(0, command);
+                    Assert.False(rejected.Accepted);
+                    writes.Add(recorder.AppendAsync(game, 1, 0, JsonSerializer.Serialize(command),
+                        rejected, $"rejected-{i}"));
+                }
+                else
+                {
+                    var command = new L12GmCommand("setLife", 0, Value: 10 + i);
+                    var result = game.HandleGm(command);
+                    Assert.True(result.Accepted);
+                    writes.Add(recorder.AppendAsync(game, 1, -1, JsonSerializer.Serialize(command),
+                        result, i == 1 ? null : $"accepted-{i}"));
+                }
+            }
+            Assert.All(writes, task => Assert.False(task.IsCompleted));
+        }
+        finally { gate.Release(); }
+        await Assert.ThrowsAsync<IOException>(() => Task.WhenAll(writes).WaitAsync(TimeSpan.FromSeconds(10)));
+        recorder.StorageFailureInjector = null;
+        Assert.Equal(5, attempts);
+        for (int i = 0; i < rooms.Count; i++)
+        {
+            var game = rooms[i];
+            var detail = Assert.IsType<L12MatchDetail>(await recorder.GetMatchAsync(game.State.MatchId));
+            var recovery = Assert.IsType<L12JournalRecoveryState>(
+                await recorder.LoadJournalEngineAsync(game.State.MatchId));
+            if (i == 2)
+            {
+                Assert.True(writes[i].IsFaulted);
+                Assert.Empty(detail.Commands);
+                Assert.Empty(recovery.ProcessedRequests);
+                Assert.Equal(0, recovery.CommandSequence);
+                continue;
+            }
+            Assert.True(writes[i].IsCompletedSuccessfully);
+            var row = Assert.Single(detail.Commands);
+            var rejected = i == 0 || i == 3;
+            Assert.Equal(!rejected, row.Accepted);
+            Assert.Equal(rejected, row.Error is not null);
+            Assert.Equal(game.ComputeStateHash(), recovery.Engine.ComputeStateHash());
+            if (i == 1) Assert.Empty(recovery.ProcessedRequests);
+            else Assert.Equal(rejected ? $"rejected-{i}" : $"accepted-{i}",
+                Assert.Single(recovery.ProcessedRequests).RequestId);
+        }
+    }
+
     private static Task RunTogetherAsync(IEnumerable<Func<Task>> operations)
     {
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -217,13 +291,19 @@ public sealed class MatchRecorderAppendConcurrencyTests
             return new Fixture(root, catalog, recorder);
         }
 
-        internal async Task<PreparedMatch> CreateConcludedMatchAsync(int index)
+        internal async Task<L12GameEngine> CreateRunningMatchAsync(int index)
         {
             var engine = new L12GameEngine(_catalog,
                 $"append-room-{index}-{Guid.NewGuid():N}", $"A{index:000}", 720900 + index,
                 [$"player-{index}-a", $"player-{index}-b"], [0, 1], skipPreparation: true,
                 stateFormatVersion: L12PersistenceContract.CurrentStateFormatVersion);
             await Recorder.StartAsync(engine, "friendly", $"account-{index}-a", $"account-{index}-b");
+            return engine;
+        }
+
+        internal async Task<PreparedMatch> CreateConcludedMatchAsync(int index)
+        {
+            var engine = await CreateRunningMatchAsync(index);
             engine.ConcludeByAuthority(0, Reason(index));
             return new PreparedMatch(engine, index);
         }

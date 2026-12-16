@@ -240,8 +240,10 @@ public sealed partial class MatchRecorder
 
     private static async Task PersistActionEventsAsync(SqliteConnection connection,
         SqliteTransaction transaction, L12GameEngine engine, long commandSequence,
-        string occurredUtc, IReadOnlyList<(string Value, string Replacement)> identityReplacements)
+        string occurredUtc, IReadOnlyList<(string Value, string Replacement)> identityReplacements,
+        AppendWriter? writer = null)
     {
+        using var standalone = writer is null ? connection.CreateCommand() : null;
         foreach (var actionEvent in engine.UnpersistedEvents)
         {
             var journalEvent = new Dictionary<string, object?>
@@ -274,13 +276,15 @@ public sealed partial class MatchRecorder
             AddOptional(journalEvent, "PlayerLogTiming", actionEvent.PlayerLogTiming);
             AddOptional(journalEvent, "PlayerLogDecisionLabel", actionEvent.PlayerLogDecisionLabel);
             AddOptional(journalEvent, "PlayerLogSemantic", actionEvent.PlayerLogSemantic);
-            var insert = connection.CreateCommand();
+            var insert = standalone ?? (writer!.ActionInsert ??= connection.CreateCommand());
             insert.Transaction = transaction;
-            insert.CommandText = """
-                INSERT INTO match_action_events(
-                    match_id,event_sequence,command_sequence,revision,event_json,created_utc)
-                VALUES($match,$event,$command,$revision,$json,$utc);
-                """;
+            insert.Parameters.Clear();
+            if (insert.CommandText.Length == 0)
+                insert.CommandText = """
+                    INSERT INTO match_action_events(
+                        match_id,event_sequence,command_sequence,revision,event_json,created_utc)
+                    VALUES($match,$event,$command,$revision,$json,$utc);
+                    """;
             insert.Parameters.AddWithValue("$match", engine.State.MatchId);
             insert.Parameters.AddWithValue("$event", actionEvent.Sequence);
             insert.Parameters.AddWithValue("$command", commandSequence);

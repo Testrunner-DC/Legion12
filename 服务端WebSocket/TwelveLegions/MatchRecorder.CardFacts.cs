@@ -458,13 +458,15 @@ public sealed partial class MatchRecorder
                 lastSignalSequence = reader.GetInt64(1);
             }
 
-            using var append = connection.CreateCommand();
+            using var standaloneEvent = writer is null ? connection.CreateCommand() : null;
+            var append = standaloneEvent ?? (writer!.EventInsert ??= connection.CreateCommand());
             append.Transaction = transaction;
-            append.CommandText = """
-                INSERT INTO match_events(match_id, sequence, received_utc, player_index, command_json, accepted,
-                                         error, revision, state_hash, state_json,request_id)
-                VALUES($id,$seq,$utc,$player,$json,$accepted,$error,$revision,$hash,$state,$requestId);
-                """;
+            if (append.CommandText.Length == 0)
+                append.CommandText = """
+                    INSERT INTO match_events(match_id, sequence, received_utc, player_index, command_json, accepted,
+                                             error, revision, state_hash, state_json,request_id)
+                    VALUES($id,$seq,$utc,$player,$json,$accepted,$error,$revision,$hash,$state,$requestId);
+                    """;
             append.Parameters.AddWithValue("$id", engine.State.MatchId);
             append.Parameters.AddWithValue("$seq", sequence);
             append.Parameters.AddWithValue("$utc", occurredUtc);
@@ -479,13 +481,15 @@ public sealed partial class MatchRecorder
             await append.ExecuteNonQueryAsync();
             if (requestId is not null)
             {
-                using var request = connection.CreateCommand();
+                using var standaloneRequest = writer is null ? connection.CreateCommand() : null;
+                var request = standaloneRequest ?? (writer!.RequestInsert ??= connection.CreateCommand());
                 request.Transaction = transaction;
-                request.CommandText = """
-                    INSERT INTO match_action_requests(
-                        match_id,player_index,request_id,command_sequence,accepted,error,revision,state_hash,created_utc)
-                    VALUES($match,$player,$request,$sequence,$accepted,$error,$revision,$hash,$utc);
-                    """;
+                if (request.CommandText.Length == 0)
+                    request.CommandText = """
+                        INSERT INTO match_action_requests(
+                            match_id,player_index,request_id,command_sequence,accepted,error,revision,state_hash,created_utc)
+                        VALUES($match,$player,$request,$sequence,$accepted,$error,$revision,$hash,$utc);
+                        """;
                 request.Parameters.AddWithValue("$match", engine.State.MatchId);
                 request.Parameters.AddWithValue("$player", playerIndex);
                 request.Parameters.AddWithValue("$request", requestId);
@@ -563,7 +567,7 @@ public sealed partial class MatchRecorder
             if (journalV2)
             {
                 await PersistActionEventsAsync(connection, transaction, engine, sequence, occurredUtc,
-                    identityReplacements);
+                    identityReplacements, writer);
                 StorageFailureInjector?.Invoke(rankedRuntime is null
                     ? "after-match-action-event-write" : "after-ranked-action-event-write");
                 if (writeCheckpoint)

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
 
 namespace TwelveLegions.Server;
 
@@ -38,11 +39,36 @@ public sealed partial class MatchRecorder
     private sealed class AppendWriter(Microsoft.Data.Sqlite.SqliteConnection connection) : IDisposable
     {
         public Microsoft.Data.Sqlite.SqliteConnection Connection { get; } = connection;
-        public Microsoft.Data.Sqlite.SqliteCommand? Context;
+        public SqliteCommand? Context;
+        public SqliteCommand? EventInsert;
+        public SqliteCommand? RequestInsert;
+        public SqliteCommand? ActionInsert;
+
+        // Hold only compiled statements across a handoff. Each append binds
+        // every value again, including null errors and optional request ids.
+        public void ClearBindings()
+        {
+            Clear(EventInsert);
+            Clear(RequestInsert);
+            Clear(ActionInsert);
+
+            static void Clear(SqliteCommand? insert)
+            {
+                if (insert is null) return;
+                insert.Transaction = null;
+                insert.Parameters.Clear();
+            }
+        }
         public int Uses;
         public void Dispose()
         {
-            try { Context?.Dispose(); }
+            try
+            {
+                Context?.Dispose();
+                EventInsert?.Dispose();
+                RequestInsert?.Dispose();
+                ActionInsert?.Dispose();
+            }
             finally { Connection.Dispose(); }
         }
     }
@@ -73,6 +99,7 @@ public sealed partial class MatchRecorder
                 {
                     command.Transaction = null;
                     command.Parameters["$match"].Value = "";
+                    writer.ClearBindings();
                     _queuedWriter = writer;
                 }
                 catch { writer.Dispose(); throw; }
