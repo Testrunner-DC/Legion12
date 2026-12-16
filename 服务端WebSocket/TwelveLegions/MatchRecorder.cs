@@ -210,73 +210,93 @@ public sealed partial class MatchRecorder : IAsyncDisposable
     {
         if (decks is not null && decks.Count != 2)
             throw new ArgumentException("正式对局构筑快照必须恰好包含两名玩家", nameof(decks));
-        await using var connection = await OpenWriteConnectionAsync();
-        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync();
-        var startedUtc = _utcNow().ToUniversalTime().ToString("O");
-        var normalizedMode = string.IsNullOrWhiteSpace(modeId)
-            ? "friendly" : modeId.Trim().ToLowerInvariant();
+        // Prepare sequence zero before taking the SQLite writer. Share the same
+        // bounded preparation budget as later checkpoints through commit.
         var journalV2 = UsesJournalV2(engine);
-        var initialStateJson = journalV2 ? engine!.SerializeFullState() : JsonSerializer.Serialize(state);
-        var initialStateHash = journalV2 ? engine!.ComputeStateHash() : string.Empty;
-        var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = """
-            INSERT INTO matches(
-                match_id,room_code,seed,player_0,player_1,deck_0,deck_1,started_utc,mode_id,
-                account_0,account_1,rules_version,rules_policy_version,season_id,initial_state_json,
-                first_player,fact_schema_version,last_fact_signal_sequence,storage_version,hash_version,
-                effect_version,analytics_version)
-            VALUES($id,$room,$seed,$p0,$p1,$d0,$d1,$utc,$mode,$a0,$a1,$rules,$policy,$season,
-                   $initial,$first,$factSchema,$lastSignal,$storage,$hashVersion,$effectVersion,$analyticsVersion);
-            """;
-        command.Parameters.AddWithValue("$id", state.MatchId);
-        command.Parameters.AddWithValue("$room", state.RoomCode);
-        command.Parameters.AddWithValue("$seed", state.Seed);
-        command.Parameters.AddWithValue("$p0", state.Players[0].Name);
-        command.Parameters.AddWithValue("$p1", state.Players[1].Name);
-        command.Parameters.AddWithValue("$d0", state.Players[0].DeckName);
-        command.Parameters.AddWithValue("$d1", state.Players[1].DeckName);
-        command.Parameters.AddWithValue("$utc", startedUtc);
-        command.Parameters.AddWithValue("$mode", normalizedMode);
-        command.Parameters.AddWithValue("$a0", (object?)account0 ?? DBNull.Value);
-        command.Parameters.AddWithValue("$a1", (object?)account1 ?? DBNull.Value);
-        command.Parameters.AddWithValue("$rules", string.IsNullOrWhiteSpace(state.OperationsPolicy.VersionId)
-            ? $"policy:{state.OperationsPolicy.Version}" : state.OperationsPolicy.VersionId);
-        command.Parameters.AddWithValue("$policy", state.OperationsPolicy.Version);
-        command.Parameters.AddWithValue("$season", (object?)state.OperationsPolicy.Season.Id ?? DBNull.Value);
-        // v2 already persists this exact authoritative state as the compressed sequence-zero
-        // checkpoint in the same transaction. Keep the legacy column only for v1 readers.
-        command.Parameters.AddWithValue("$initial", journalV2 ? DBNull.Value : initialStateJson);
-        command.Parameters.AddWithValue("$first", state.Phase == L12Phase.Initiative
-            ? DBNull.Value : state.FirstPlayer);
-        command.Parameters.AddWithValue("$factSchema", L12CardFactKinds.SchemaVersion);
-        command.Parameters.AddWithValue("$lastSignal", initialSignals.Count == 0
-            ? 0 : initialSignals.Max(signal => signal.Sequence));
-        command.Parameters.AddWithValue("$storage", journalV2 ? JournalStorageVersion : 1);
-        command.Parameters.AddWithValue("$hashVersion", journalV2 ? 2 : 1);
-        command.Parameters.AddWithValue("$effectVersion", normalizedMode == "ranked"
-            ? (object?)engine?.AnalyticsEffectVersion ?? DBNull.Value : DBNull.Value);
-        var analyticsVersion = normalizedMode != "ranked" || engine is null ? 0
-            : journalV2 && decks is not null && CanTrackHandOrigins(state, decks) ? 3 : 2;
-        command.Parameters.AddWithValue("$analyticsVersion", analyticsVersion);
-        await command.ExecuteNonQueryAsync();
-        await PersistMatchStartAnalyticsAsync(connection, transaction, state, decks, account0, account1,
-            startedUtc, initialSignals);
-        await PersistDisasterStartAsync(connection, transaction, engine, normalizedMode);
-        await PersistPublicDeckBindingsAsync(connection, transaction, state.MatchId, bindings);
-        if (normalizedMode == "sandbox")
-            await InsertSandboxRecordingAsync(connection, transaction, state.MatchId, startedUtc);
-        if (rankedRuntime is not null)
-            await InsertRankedRuntimeAsync(connection, transaction, rankedRuntime);
+        using var preparation = journalV2 ? await ReserveCheckpointPreparationAsync() : null;
+        var initialStateHash = string.Empty;
+        PreparedCheckpoint? prepared = null;
         if (journalV2)
         {
-            await PersistActionEventsAsync(connection, transaction, engine!, 0, startedUtc, []);
-            await PersistCheckpointAsync(connection, transaction, engine!, 0, initialStateHash,
-                initialStateJson, startedUtc);
+            using var capture = new CheckpointCapture();
+            initialStateHash = engine!.ComputeStateHashTo(capture);
+            var bytes = capture.Bytes;
+            // A cached hash, oversized state or busy capture pool emits no bytes.
+            prepared = bytes.IsEmpty
+                ? await PrepareCheckpointAsync(engine.SerializeFullState())
+                : await CompressCheckpointAsync(bytes, System.Text.Encoding.UTF8.GetCharCount(bytes.Span));
         }
-        StorageFailureInjector?.Invoke(rankedRuntime is null
-            ? "before-match-start-commit" : "before-ranked-start-commit");
-        await transaction.CommitAsync();
+        // Join the same queue as command writes instead of racing them for
+        // SQLite's single writer and waiting through native busy retries.
+        await EnterForegroundAppendAsync();
+        try
+        {
+            await using var connection = await OpenWriteConnectionAsync();
+            await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync();
+            var startedUtc = _utcNow().ToUniversalTime().ToString("O");
+            var normalizedMode = string.IsNullOrWhiteSpace(modeId)
+                ? "friendly" : modeId.Trim().ToLowerInvariant();
+            var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                INSERT INTO matches(
+                    match_id,room_code,seed,player_0,player_1,deck_0,deck_1,started_utc,mode_id,
+                    account_0,account_1,rules_version,rules_policy_version,season_id,initial_state_json,
+                    first_player,fact_schema_version,last_fact_signal_sequence,storage_version,hash_version,
+                    effect_version,analytics_version)
+                VALUES($id,$room,$seed,$p0,$p1,$d0,$d1,$utc,$mode,$a0,$a1,$rules,$policy,$season,
+                       $initial,$first,$factSchema,$lastSignal,$storage,$hashVersion,$effectVersion,$analyticsVersion);
+                """;
+            command.Parameters.AddWithValue("$id", state.MatchId);
+            command.Parameters.AddWithValue("$room", state.RoomCode);
+            command.Parameters.AddWithValue("$seed", state.Seed);
+            command.Parameters.AddWithValue("$p0", state.Players[0].Name);
+            command.Parameters.AddWithValue("$p1", state.Players[1].Name);
+            command.Parameters.AddWithValue("$d0", state.Players[0].DeckName);
+            command.Parameters.AddWithValue("$d1", state.Players[1].DeckName);
+            command.Parameters.AddWithValue("$utc", startedUtc);
+            command.Parameters.AddWithValue("$mode", normalizedMode);
+            command.Parameters.AddWithValue("$a0", (object?)account0 ?? DBNull.Value);
+            command.Parameters.AddWithValue("$a1", (object?)account1 ?? DBNull.Value);
+            command.Parameters.AddWithValue("$rules", string.IsNullOrWhiteSpace(state.OperationsPolicy.VersionId)
+                ? $"policy:{state.OperationsPolicy.Version}" : state.OperationsPolicy.VersionId);
+            command.Parameters.AddWithValue("$policy", state.OperationsPolicy.Version);
+            command.Parameters.AddWithValue("$season", (object?)state.OperationsPolicy.Season.Id ?? DBNull.Value);
+            // v2 already persists this exact authoritative state as the compressed sequence-zero
+            // checkpoint in the same transaction. Keep the legacy column only for v1 readers.
+            command.Parameters.AddWithValue("$initial", journalV2 ? DBNull.Value : JsonSerializer.Serialize(state));
+            command.Parameters.AddWithValue("$first", state.Phase == L12Phase.Initiative
+                ? DBNull.Value : state.FirstPlayer);
+            command.Parameters.AddWithValue("$factSchema", L12CardFactKinds.SchemaVersion);
+            command.Parameters.AddWithValue("$lastSignal", initialSignals.Count == 0
+                ? 0 : initialSignals.Max(signal => signal.Sequence));
+            command.Parameters.AddWithValue("$storage", journalV2 ? JournalStorageVersion : 1);
+            command.Parameters.AddWithValue("$hashVersion", journalV2 ? 2 : 1);
+            command.Parameters.AddWithValue("$effectVersion", normalizedMode == "ranked"
+                ? (object?)engine?.AnalyticsEffectVersion ?? DBNull.Value : DBNull.Value);
+            var analyticsVersion = normalizedMode != "ranked" || engine is null ? 0
+                : journalV2 && decks is not null && CanTrackHandOrigins(state, decks) ? 3 : 2;
+            command.Parameters.AddWithValue("$analyticsVersion", analyticsVersion);
+            await command.ExecuteNonQueryAsync();
+            await PersistMatchStartAnalyticsAsync(connection, transaction, state, decks, account0, account1,
+                startedUtc, initialSignals);
+            await PersistDisasterStartAsync(connection, transaction, engine, normalizedMode);
+            await PersistPublicDeckBindingsAsync(connection, transaction, state.MatchId, bindings);
+            if (normalizedMode == "sandbox")
+                await InsertSandboxRecordingAsync(connection, transaction, state.MatchId, startedUtc);
+            if (rankedRuntime is not null)
+                await InsertRankedRuntimeAsync(connection, transaction, rankedRuntime);
+            if (journalV2)
+            {
+                await PersistActionEventsAsync(connection, transaction, engine!, 0, startedUtc, []);
+                await PersistCheckpointAsync(connection, transaction, engine!, 0, initialStateHash,
+                    null, startedUtc, prepared);
+            }
+            StorageFailureInjector?.Invoke(rankedRuntime is null
+                ? "before-match-start-commit" : "before-ranked-start-commit");
+            await transaction.CommitAsync();
+        }
+        finally { ExitForegroundAppend(); }
         engine?.ClearDisasterSetupObservations();
         if (journalV2)
         {

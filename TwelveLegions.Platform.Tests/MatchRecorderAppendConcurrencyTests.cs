@@ -9,6 +9,40 @@ namespace TwelveLegions.Platform.Tests;
 [Collection("Platform environment")]
 public sealed class MatchRecorderAppendConcurrencyTests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task InitialCheckpointMatchesCanonicalStateAndFailedStartCanRetry(bool cached, bool retry)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var game = fixture.NewEngine(911);
+        var recorder = fixture.Recorder;
+        var id = game.State.MatchId;
+        if (cached) game.ComputeStateHash();
+        if (retry)
+        {
+            recorder.StorageFailureInjector = stage =>
+            {
+                if (stage != "before-match-start-commit") return;
+                Assert.False(recorder.InactivityWriteAvailable);
+                throw new IOException("rollback start");
+            };
+            await Assert.ThrowsAsync<IOException>(() => recorder.StartAsync(game));
+            recorder.StorageFailureInjector = null;
+            Assert.True(recorder.InactivityWriteAvailable);
+            Assert.Null(await recorder.LoadLatestCheckpointAsync(id));
+        }
+
+        await recorder.StartAsync(game);
+        Assert.True(recorder.InactivityWriteAvailable);
+        var checkpoint = Assert.IsType<L12PersistedCheckpoint>(await recorder.LoadLatestCheckpointAsync(id));
+        Assert.Equal(0, checkpoint.Sequence);
+        Assert.Equal(game.SerializeFullState(), checkpoint.StateJson);
+        Assert.Equal(game.ComputeStateHash(), checkpoint.StateHash);
+        Assert.Equal(checkpoint.StateHash, (await recorder.LoadJournalEngineAsync(id))!.Engine.ComputeStateHash());
+    }
+
     [Fact]
     public async Task CheckpointHashEmitsCanonicalBytesOnceThenCachedAppendRecovers()
     {
@@ -350,12 +384,15 @@ public sealed class MatchRecorderAppendConcurrencyTests
             return new Fixture(root, catalog, recorder);
         }
 
-        internal async Task<L12GameEngine> CreateRunningMatchAsync(int index)
-        {
-            var engine = new L12GameEngine(_catalog,
+        internal L12GameEngine NewEngine(int index)
+            => new L12GameEngine(_catalog,
                 $"append-room-{index}-{Guid.NewGuid():N}", $"A{index:000}", 720900 + index,
                 [$"player-{index}-a", $"player-{index}-b"], [0, 1], skipPreparation: true,
                 stateFormatVersion: L12PersistenceContract.CurrentStateFormatVersion);
+
+        internal async Task<L12GameEngine> CreateRunningMatchAsync(int index)
+        {
+            var engine = NewEngine(index);
             await Recorder.StartAsync(engine, "friendly", $"account-{index}-a", $"account-{index}-b");
             return engine;
         }

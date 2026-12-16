@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "20261217-perf-start",
+  "date": "2026-12-17",
+  "audience": "internal",
+  "reason": "开局与操作共用写入队列，在写事务前准备检查点，复用状态摘要计算时生成的规范字节，保留事务提交和恢复校验。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/MatchRecorder.cs"
+  ]
+}
