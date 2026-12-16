@@ -75,8 +75,9 @@ function setIdentity({ role = 'admin', permissions = ['admin.operations.write'],
 }
 function makeRouter() {
   return evaluate(sources.router.replaceAll('import.meta.env.BASE_URL', "'/'"), {
+    vue: { watch: require('vue').watch },
     'vue-router': { ...vueRouter, createWebHistory: () => vueRouter.createMemoryHistory() },
-    '@/l12/platform': { authState: authentication, canAccessAdmin, platformState: accountState, refreshCurrentAccount: async () => accountState.account },
+    '@/l12/platform': { authState: authentication, canAccessAdmin, clearAdminSample() {}, platformState: accountState, refreshCurrentAccount: async () => accountState.account },
     '@/chunkRecovery': { beginRouteNavigation() {}, finishRouteNavigation() {}, handleChunkLoadError: () => false, showRouteNavigationError() {} },
     '@/l12/site/adminSections': { adminSections: navigation },
     ...Object.fromEntries([...sources.router.matchAll(/import\('([^']+)'\)/g)].map(([, id]) => [id, { default: { render: () => null } }])),

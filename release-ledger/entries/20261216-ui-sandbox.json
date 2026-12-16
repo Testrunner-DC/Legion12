@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-ui-sandbox",
+  "date": "2026-12-16",
+  "audience": "players",
+  "title": "测试沙盒准备页优化",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/site/SandboxPage.vue",
+        "opcgpro-vue/src/l12/site/SandboxPage.mobile.css"
+      ],
+      "text": "沙盒并排展示双方牌库，牌库失效时会标出需要重新选择的一侧。建立沙盒时可查看校验和等待确认的进度。"
+    }
+  ]
+}
