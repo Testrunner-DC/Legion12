@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { runInNewContext } from 'node:vm'
+import { measureBattleFrames } from './measure-battle-frames.mjs'
 import { summarizeAppend } from './trace-battle-appends.mjs'
 
 const entry = (name, ts, dur, tid = 1) => ({ pid: 5, tid, name, ts, dur })
@@ -24,4 +26,31 @@ assert.throws(() => summarizeAppend(marks.slice(1), 'long'))
 assert.throws(() => summarizeAppend([...marks, marks[1]], 'long'))
 assert.throws(() => summarizeAppend([marks[0], { ...marks[1], tid: 2 }, marks[2]], 'long'))
 assert.throws(() => summarizeAppend([marks[0], { ...marks[1], ts: 30000 }, marks[2]], 'long'))
+// Exercise the browser callback without a browser. Reject mislabeled samples
+// before the first DOM read, including a real-time board left in read-only mode.
+function fakePage(applied, props) {
+  return { evaluate: (callback, settings) => runInNewContext('(' + callback + ')(settings)', {
+    settings, performance, requestAnimationFrame: fn => fn(),
+    PerformanceObserver: { supportedEntryTypes: [] },
+    document: {
+      documentElement: { dataset: { l12Viewport: 'landscape' } },
+      querySelector: () => true, getElementById: () => true,
+    },
+    window: {
+      pair: { motion: () => applied },
+      replayLab: () => ({
+        show() {}, nextTick() {}, dispose() {}, boardProps: () => props,
+      }),
+    },
+  }) }
+}
+for (const [mode, motion] of [['fast', 'fast'], ['live', 'unknown']])
+  await assert.rejects(measureBattleFrames(null, false, mode, motion), /Invalid battle measurement/)
+await assert.rejects(measureBattleFrames(fakePage('standard'), false, 'live', 'fast'), /Unexpected motion/)
+for (const [mode, readOnly, replayPlaybackSpeed] of [
+  ['live', true, null], ['live', false, 2], ['replay', false, 2], ['replay', true, null],
+]) {
+  const page = fakePage('fast', { readOnly, replayPlaybackSpeed })
+  await assert.rejects(measureBattleFrames(page, false, mode, 'fast'), /Unexpected board timing/)
+}
 console.log('Battle append timing checks passed')

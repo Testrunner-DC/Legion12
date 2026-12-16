@@ -10,7 +10,8 @@ param(
     [switch]$IncludePlay,
     [switch]$SeekEntryDecision,
     [ValidateSet(1, 4)][int]$CpuRate = 1,
-    [ValidateSet('standard','fast','off')][string]$Motion = 'standard'
+    [ValidateSet('standard','fast','off')][string]$Motion = 'standard',
+    [ValidateSet('live','replay')][string]$FrameMode = 'replay'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,6 +33,7 @@ $env:L12_PAIRED_SEEK_DECISION = if ($SeekEntryDecision) { '1' } else { '0' }
 $env:L12_PAIRED_PLAY = if ($IncludePlay -or $SeekEntryDecision) { '1' } else { '0' }
 $env:L12_PAIRED_CPU = [string]$CpuRate
 $env:L12_PAIRED_MOTION = $Motion
+$env:L12_PAIRED_FRAME_MODE = $FrameMode
 $env:L12_PAIRED_FRONT = Join-Path $repo 'opcgpro-vue'
 $env:L12_WORK_CACHE = $work
 $env:L12_ARTIFACT_ROOT = $out

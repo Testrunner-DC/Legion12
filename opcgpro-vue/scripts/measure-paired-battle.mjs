@@ -14,6 +14,8 @@ const measurePlay = process.env.L12_PAIRED_PLAY === '1'
 const motion = process.env.L12_PAIRED_MOTION ?? 'standard'
 const motionIndex = ['standard', 'fast', 'off'].indexOf(motion)
 assert.ok(motionIndex >= 0)
+const frameMode = process.env.L12_PAIRED_FRAME_MODE ?? 'replay'
+assert.ok(['live', 'replay'].includes(frameMode))
 const cpuRate = Number(process.env.L12_PAIRED_CPU ?? 1)
 assert.ok(cpuRate === 1 || cpuRate === 4)
 const root = path.resolve(import.meta.dirname, '..')
@@ -57,12 +59,13 @@ import { useLandscapeViewport } from '/src/l12/mobileViewport'
 import '/src/l12/motion.css'
 import '/src/l12/site/uiSystem.css'
 import * as net from '/src/l12/net'
+import { audioPreferences, syncAudioStore } from '/src/l12/audioPreferences.ts'
 import { deploymentStorageKey } from '/src/l12/deploymentBase'
 import { probeBusy } from '/src/l12/perf/clientPerf'
 import Board from '/src/l12/game/GameBoard.vue'
 const state = net.l12State
 // Keep the same viewport controller, surface and teleport host as /game.
-// Mount once so a read-only board replaces the live board, not its viewport.
+// Keep the viewport mounted when switching to the synthetic board.
 const viewportApp = createApp({
   setup() {
     useLandscapeViewport(shallowRef(true), shallowRef(true))
@@ -81,20 +84,35 @@ window.logVisits = window.logProjectionMs = 0
 let liveMounted = true
 window.replayLab = (liveTiming = false) => {
   const snapshot = JSON.parse(JSON.stringify(state.game))
+  const board = shallowRef()
   const model = shallowRef()
   let busy = false
   if (liveMounted) { liveApp.unmount(); liveMounted = false }
   const lab = createApp({ render: () => model.value ? h(Board, {
-    game: model.value, key: model.value.matchId, readOnly: !liveTiming, replayPlaybackSpeed: liveTiming ? null : 2,
+    ref: board, game: model.value, key: model.value.matchId,
+    readOnly: !liveTiming, replayPlaybackSpeed: liveTiming ? null : 2,
     [liveTiming ? 'onPresentationChange' : 'onReplayPresentationChange']: value => { busy = value },
   }) : null })
   lab.mount('#paired-board')
-  return { nextTick, show: game => { model.value = game }, snapshot, busy: () => busy, dispose: () => lab.unmount() }
+  return {
+    nextTick, snapshot, show: game => { model.value = game },
+    boardProps: () => board.value.$props,
+    busy: () => busy, dispose: () => lab.unmount(),
+  }
 }
 const now = () => performance.timeOrigin + performance.now()
 let trace
 window.pair = {
   net,
+  setMotion(mode) {
+    audioPreferences.animation = mode
+    syncAudioStore()
+  },
+  motion() {
+    if (document.documentElement.dataset.l12Animation !== audioPreferences.animation)
+      throw Error('Motion setting and document disagree')
+    return audioPreferences.animation
+  },
   async open({ endpoint, token }) {
     localStorage.setItem(deploymentStorageKey('l12-auth-token'), token)
     state.endpoint = endpoint
@@ -452,6 +470,7 @@ try {
     // Drain observers only after both endpoints have been recorded.
     const traces = await both(p => p.evaluate(() =>
       new Promise(resolve => requestAnimationFrame(() => resolve(window.pair.finish())))))
+    await checkMotion()
     const own = traces[actor], peer = traces[1 - actor]
     await stopSampling?.(own, actor)
     assert.equal(own.revision, peer.revision)
@@ -514,14 +533,17 @@ try {
     assert.equal(await read(), 'recorded')
     return choice ? traces.indexOf(choice) : -1
   }
+  // Apply the requested speed even for frame-only runs, before either
+  // player's first timed interaction. Reject drift instead of relabeling it.
+  await both(p => p.evaluate(mode => window.pair.setMotion(mode), motion))
+  const checkMotion = async () => {
+    for (const applied of await both(p => p.evaluate(() => window.pair.motion())))
+      assert.equal(applied, motion, 'Paired motion changed during measurement')
+  }
+  await checkMotion()
   for (const actor of [0, 1])
     await measureClick(actor, pages[actor].locator('[data-tutorial-action="keep-all-mulligan"]:visible'))
   if (measurePlay) {
-    await both(p => p.evaluate(async mode => {
-      const prefs = await import('/src/l12/audioPreferences.ts')
-      prefs.audioPreferences.animation = mode
-      prefs.syncAudioStore()
-    }, motion))
     // This is a real initial hand. Advance only through legal end-turn controls
     // until a deployable legion appears. No state edits or direct command injection.
     let played = false
@@ -610,15 +632,16 @@ try {
   }
   if (process.env.L12_PAIRED_SCENARIOS === '1') {
     // Keep the original measurement ahead of any tracing overhead or warmup.
-    const frames = await measureBattleFrames(pages[0])
+    const measure = (page, trace = false) => measureBattleFrames(page, trace, frameMode, motion)
+    const frames = await measure(pages[0])
     assert.deepEqual(errors, [])
     writeFileSync(path.join(process.env.L12_PAIRED_OUT, 'battle-frames.json'), JSON.stringify(frames), { flag: 'wx' })
     if (process.env.L12_PAIRED_PHASES === '1') {
       const { traceAppends } = await import('./trace-battle-appends.mjs')
-      const phases = await traceAppends(pages[0], measureBattleFrames, throttlingSessions.get(pages[0]))
+      const phases = await traceAppends(pages[0], measure, throttlingSessions.get(pages[0]))
       assert.deepEqual(phases.hashes, frames.map(row => row.logHash))
       assert.deepEqual(errors, [])
-      writeFileSync(path.join(process.env.L12_PAIRED_OUT, 'append-phases.json'), JSON.stringify(phases), { flag: 'wx' })
+      writeFileSync(path.join(process.env.L12_PAIRED_OUT, 'append-phases.json'), JSON.stringify({ ...phases, frameMode, motion }), { flag: 'wx' })
     }
   }
   assert.deepEqual(errors, [])

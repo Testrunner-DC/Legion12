@@ -1,10 +1,16 @@
 // Run only in the paired loopback host. Start from a projected synthetic seat,
-// then drive a read-only board. These event histories are rendering workloads,
-// never authoritative combat outcomes or measurements of the remote service.
-export async function measureBattleFrames(page, traceWindows = false) {
-  return page.evaluate(async traceWindows => {
+// then drive a synthetic board with live or replay timing. Event histories
+// here measure rendering only, never combat outcomes or the remote service.
+export async function measureBattleFrames(page, traceWindows, frameMode, motion) {
+  if (!['live', 'replay'].includes(frameMode) || !['standard', 'fast', 'off'].includes(motion))
+    throw Error('Invalid battle measurement settings')
+  return page.evaluate(async ({ traceWindows, frameMode, motion }) => {
+    const assertMotion = () => {
+      if (window.pair.motion() !== motion) throw Error('Unexpected motion during frame sample')
+    }
+    assertMotion()
     const mark = name => { if (traceWindows) performance.mark('l12-lab-' + name) }
-    const { nextTick, show, snapshot, dispose, busy } = window.replayLab()
+    const live = frameMode === 'live'
     if (document.documentElement.dataset.l12Viewport !== 'landscape'
       || !document.querySelector('.l12-landscape-surface .game-page')
       || !document.getElementById('l12-landscape-teleports')) throw Error('Missing battle viewport')
@@ -56,6 +62,14 @@ export async function measureBattleFrames(page, traceWindows = false) {
         start >= from && end <= until ? sum + duration : sum, 0))
       return { afterFlushMs, longFrame: { scriptMs: overlap('script'), renderTailMs: overlap('render'), forcedMs } }
     }
+    const { nextTick, show, snapshot, dispose, busy, boardProps } = window.replayLab(live)
+    const checkBoard = () => {
+      assertMotion()
+      const { readOnly, replayPlaybackSpeed } = boardProps()
+      if (readOnly !== !live || replayPlaybackSpeed !== (live ? null : 2))
+        throw Error('Unexpected board timing during frame sample')
+      return replayPlaybackSpeed
+    }
     const results = []
     try {
       for (const [kind, count] of [['combat', 80], ['chain', 80], ['long', 400]]) {
@@ -74,6 +88,7 @@ export async function measureBattleFrames(page, traceWindows = false) {
         await frame()
         const readLog = () => [...document.querySelectorAll('.battle-event-log [data-event-sequence]')]
           .map(row => row.getAttribute('data-event-sequence') + ':' + row.textContent).join('|')
+        const playbackSpeed = checkBoard()
         const text = readLog()
         if (!text || document.hidden) throw Error('Unobservable board')
         const rowCount = document.querySelectorAll('.battle-event-log [data-event-sequence]').length
@@ -141,7 +156,8 @@ export async function measureBattleFrames(page, traceWindows = false) {
         const historyRows = countRows()
         if (list.scrollTop > 1 || !readLog().endsWith(tail)) throw Error('History mismatch ' + [kind, historyRows, list.scrollTop, readLog().endsWith(tail)])
         const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(readLog()))
-        results.push({ kind, layoutWrites, events: events.length, rows: rowCount, logElements, viewport, scrollHeight, historyRows, repeats, initialMs: rounded(mounted - start),
+        checkBoard()
+        results.push({ kind, frameMode, motion, playbackSpeed, layoutWrites, events: events.length, rows: rowCount, logElements, viewport, scrollHeight, historyRows, repeats, initialMs: rounded(mounted - start),
           initialFlushMs: rounded(patched - start), updateFlushMs: rounded(updatePatched - updateAt),
           initialProjectionMs: rounded(afterMount - beforeMount), updateProjectionMs: rounded(afterAppend - beforeAppend),
           initialPhases: phases(start, patched, mounted), updatePhases: phases(updateAt, updatePatched, updated),
@@ -154,5 +170,5 @@ export async function measureBattleFrames(page, traceWindows = false) {
       dispose()
     }
     return results
-  }, traceWindows)
+  }, { traceWindows, frameMode, motion })
 }
