@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-ui-shared",
+  "date": "2026-12-16",
+  "audience": "players",
+  "title": "设置与页面提示优化",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/site/NotFoundPage.vue",
+        "opcgpro-vue/src/l12/site/L12SettingsModal.vue",
+        "opcgpro-vue/src/l12/site/uiSystem.css"
+      ],
+      "text": "设置中更容易查看对战方向和调整音量，明确标注仅保存在当前浏览器的偏好。精简提示边框，失效链接可直接返回主页。"
+    }
+  ]
+}

@@ -44,32 +44,112 @@ onMounted(() => {
 
 <template>
   <section ref="modal" class="l12-settings-modal" data-ui-contract="l12-settings-all-features" role="dialog" aria-modal="true" aria-labelledby="l12-settings-title" @keydown="onKeydown">
-    <header><div><small>SETTINGS</small><h2 id="l12-settings-title">设置</h2></div><button aria-label="关闭设置" @click="emit('close')">×</button></header>
+    <header><div><h2 id="l12-settings-title">设置</h2><small aria-hidden="true">SETTINGS</small></div><button aria-label="关闭设置" @click="emit('close')">×</button></header>
     <div class="settings-grid">
-      <label class="setting-row"><span><b>卡牌显示</b><small>图鉴、牌库与对战同步调整</small></span><select v-model="audioPreferences.cardSize"><option value="auto">自动</option><option value="small">小</option><option value="medium">中</option><option value="large">大</option></select></label>
-      <label class="setting-row"><span><b>正文文字</b><small>卡牌、询问及对局记录正文，不改变卡图</small></span><select v-model="audioPreferences.fontSize"><option value="standard">标准</option><option value="large">较大</option><option value="extra-large">更大</option></select></label>
-      <label class="setting-row"><span><b>移动布局</b><small>按实际可用画面判断，不依赖手机物理横竖屏</small></span><select v-model="audioPreferences.mobileLayout"><option value="auto">自动适配</option><option value="on">始终启用</option><option value="off">使用宽屏布局</option></select></label>
+      <label class="setting-row"><span><b>卡牌显示</b><small>图鉴、牌库和对战共用</small></span><select v-model="audioPreferences.cardSize" aria-label="卡牌显示"><option value="auto">自动</option><option value="small">小</option><option value="medium">中</option><option value="large">大</option></select></label>
+      <label class="setting-row"><span><b>正文文字</b><small>卡牌、询问及对局记录正文，不改变卡图</small></span><select v-model="audioPreferences.fontSize" aria-label="正文文字"><option value="standard">标准</option><option value="large">较大</option><option value="extra-large">更大</option></select></label>
+      <label class="setting-row"><span><b>移动布局</b><small>自动适配可用空间</small></span><select v-model="audioPreferences.mobileLayout" aria-label="移动布局"><option value="auto">自动适配</option><option value="on">始终启用</option><option value="off">使用宽屏布局</option></select></label>
       <label class="setting-row">
-        <span><b>对战方向</b><small>{{ audioPreferences.mobileLayout === 'off' ? '启用移动布局后生效' : '仅影响移动布局，在本机记住选择' }}</small></span>
+        <span><b>对战方向</b><small>{{ audioPreferences.mobileLayout === 'off' ? '启用移动布局后生效' : '移动布局专用，仅本机' }}</small></span>
         <select v-model="battleOrientation" aria-label="对战方向" :disabled="audioPreferences.mobileLayout === 'off'">
           <option value="landscape">横屏</option>
           <option value="portrait">竖屏</option>
           <option value="auto">跟随屏幕</option>
         </select>
       </label>
-      <label class="setting-row"><span><b>对局动画</b><small>必要的公开与结算信息始终保留</small></span><select v-model="audioPreferences.animation"><option value="off">关闭</option><option value="fast">快速</option><option value="standard">标准</option></select></label>
-      <div class="setting-row"><span><b>游戏音乐</b><small>官网与对局曲目平滑切换；低音量区可精细调整</small></span><div class="audio-setting"><label class="volume-control"><span class="sr-only">音乐音量</span><input v-model.number="audioPreferences.musicVolume" :disabled="!audioPreferences.musicEnabled" type="range" min="0" max="1" step="0.01"/><output>{{ Math.round(audioPreferences.musicVolume * 100) }}%</output></label><button type="button" class="toggle" :class="{ on: audioPreferences.musicEnabled }" @click="audioPreferences.musicEnabled = !audioPreferences.musicEnabled">{{ audioPreferences.musicEnabled ? '已开启' : '已关闭' }}</button></div></div>
-      <div class="setting-row"><span><b>游戏音效</b><small>卡牌、战斗、回合与系统提示</small></span><div class="audio-setting"><label class="volume-control"><span class="sr-only">音效音量</span><input v-model.number="audioPreferences.sfxVolume" :disabled="!audioPreferences.sfxEnabled" type="range" min="0" max="1" step="0.05"/><output>{{ Math.round(audioPreferences.sfxVolume * 100) }}%</output></label><button type="button" class="toggle" :class="{ on: audioPreferences.sfxEnabled }" @click="audioPreferences.sfxEnabled = !audioPreferences.sfxEnabled">{{ audioPreferences.sfxEnabled ? '已开启' : '已关闭' }}</button></div></div>
+      <label class="setting-row"><span><b>对局动画</b><small>保留公开与结算信息</small></span><select v-model="audioPreferences.animation" aria-label="对局动画"><option value="off">关闭</option><option value="fast">快速</option><option value="standard">标准</option></select></label>
+      <div class="setting-row"><span><b>游戏音乐</b><small>官网与对局音乐平滑切换</small></span><div class="audio-setting"><label class="volume-control"><span class="sr-only">音乐音量</span><input v-model.number="audioPreferences.musicVolume" aria-label="音乐音量" :aria-valuetext="Math.round(audioPreferences.musicVolume * 100) + '%'" :disabled="!audioPreferences.musicEnabled" type="range" min="0" max="1" step="0.01"/><output>{{ Math.round(audioPreferences.musicVolume * 100) }}%</output></label><button type="button" class="toggle" aria-label="游戏音乐" :aria-pressed="audioPreferences.musicEnabled" :class="{ on: audioPreferences.musicEnabled }" @click="audioPreferences.musicEnabled = !audioPreferences.musicEnabled">{{ audioPreferences.musicEnabled ? '已开启' : '已关闭' }}</button></div></div>
+      <div class="setting-row"><span><b>游戏音效</b><small>卡牌、战斗、回合与系统提示</small></span><div class="audio-setting"><label class="volume-control"><span class="sr-only">音效音量</span><input v-model.number="audioPreferences.sfxVolume" aria-label="音效音量" :aria-valuetext="Math.round(audioPreferences.sfxVolume * 100) + '%'" :disabled="!audioPreferences.sfxEnabled" type="range" min="0" max="1" step="0.05"/><output>{{ Math.round(audioPreferences.sfxVolume * 100) }}%</output></label><button type="button" class="toggle" aria-label="游戏音效" :aria-pressed="audioPreferences.sfxEnabled" :class="{ on: audioPreferences.sfxEnabled }" @click="audioPreferences.sfxEnabled = !audioPreferences.sfxEnabled">{{ audioPreferences.sfxEnabled ? '已开启' : '已关闭' }}</button></div></div>
       <div class="setting-row"><span><b>网页通知</b><small>仅限此浏览器。只在页面仍打开且隐藏或失焦时显示；页面关闭后普通网页不能继续提醒，也不会显示聊天正文等私人内容。</small></span><div class="notification-setting"><small>权限：{{ notificationPermissionLabel }}</small><button type="button" class="toggle" :class="{ on: notificationActive }" :disabled="notificationActionDisabled" @click="toggleBrowserNotificationsFromUserGesture()">{{ notificationActionLabel }}</button></div></div>
-      <div class="setting-row feedback-setting"><span><b>问题反馈</b><small>提交 Bug 或优化建议，并自动附带当前页面与对局诊断</small></span><button type="button" class="feedback-entry" @click="emit('feedback')">反馈 Bug</button></div>
+      <div class="setting-row feedback-setting"><span><b>问题反馈</b><small>附带当前页面和对局诊断信息</small></span><button type="button" class="feedback-entry" @click="emit('feedback')">反馈 Bug</button></div>
       <slot name="actions" />
     </div>
-    <p class="setting-note">显示、布局与声音修改会立即生效，登录后保存到账号并同步至其他设备；网页通知开关与权限只属于此浏览器，不会跨设备同步。</p>
+    <p class="setting-note">设置即时生效。对战方向和网页通知不会跨设备同步。登录后，其他偏好随账号保存。</p>
   </section>
 </template>
 
 <style scoped>
-.l12-settings-modal{box-sizing:border-box;width:min(610px,94vw);max-height:min(720px,90vh);overflow:auto;padding:24px;border:1px solid rgba(235,230,216,.28);background:#111923;box-shadow:0 28px 90px #000;color:#f2f0e9;font-family:'Microsoft YaHei','微软雅黑',system-ui,sans-serif}.l12-settings-modal>header{display:flex;align-items:center;justify-content:space-between;padding-bottom:15px;border-bottom:1px solid rgba(235,230,216,.14)}header small{color:#51c5cc;font:900 14px monospace;letter-spacing:.18em}h2{margin:4px 0 0;font-size:24px}header button{width:34px;height:34px;border:1px solid #48545c;background:#0a1016;color:#fff}.settings-grid{display:grid}.setting-row{display:grid;grid-template-columns:minmax(190px,1fr) minmax(230px,1fr);align-items:center;gap:18px;padding:18px 0;border:0;border-bottom:1px solid rgba(235,230,216,.1);color:inherit}.setting-row>span,.setting-row>span b,.setting-row>span small{display:block}.setting-row>span small{margin-top:5px;color:#7f8b93;font-size:14px}.setting-row select,.toggle,.feedback-entry{box-sizing:border-box;min-width:118px;padding:10px;border:1px solid #52606a;background:#081018;color:#fff;font-weight:900}.toggle.on{border-color:#54b48f;color:#7ee2b9}.toggle:disabled{cursor:not-allowed;opacity:.55}.feedback-entry{border-color:#d2b861;background:#221c0d;color:#f6df91}.feedback-entry:focus-visible{outline:2px solid #54c5cc;outline-offset:2px}.audio-setting{display:grid;min-width:0;grid-template-columns:minmax(0,1fr) 92px;align-items:center;gap:12px}.volume-control{display:grid;min-width:0;grid-template-rows:auto auto;gap:3px}.volume-control input{display:block;min-width:0;width:100%;margin:0}.volume-control output{display:block;color:#9eabad;font:900 14px monospace;text-align:center}.audio-setting .toggle{min-width:0;width:92px}.audio-setting input:disabled{opacity:.4}.notification-setting{display:grid;gap:7px}.notification-setting>small{color:#9eabad;font-size:13px}.notification-setting .toggle{width:100%}.setting-note{margin:16px 0 0;color:#7e898f;font-size:14px;line-height:1.7}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-@media(max-width:620px){.l12-settings-modal{padding:18px}.setting-row{grid-template-columns:1fr;gap:10px}.setting-row select{width:100%}.audio-setting{grid-template-columns:minmax(0,1fr) 92px}}
-@media(max-width:620px),(max-height:640px) and (pointer:coarse){.l12-settings-modal>header button{width:38px;height:38px}}
+.l12-settings-modal {
+  --settings-pad:clamp(14px,3vw,24px);
+  box-sizing:border-box;
+  width:min(610px,94vw);
+  max-height:min(720px,90vh);
+  max-height:min(720px,90dvh);
+  overflow:auto;
+  overscroll-behavior:contain;
+  scroll-padding-block:70px 12px;
+  padding:0 var(--settings-pad) max(16px,env(safe-area-inset-bottom));
+  border:1px solid #74989e45;
+  border-top-color:#95c8c878;
+  background:linear-gradient(110deg,#142129,#0c141b 72%);
+  box-shadow:0 24px 70px #000a;
+  color:#f2f0e9;
+  font-family:'Microsoft YaHei','微软雅黑',system-ui,sans-serif;
+}
+.l12-settings-modal>header {
+  position:sticky;top:0;z-index:2;
+  display:flex;align-items:center;justify-content:space-between;
+  padding-block:9px;
+  background:linear-gradient(110deg,#142129,#0d171e);
+  border-bottom:1px solid #87c9c85c;
+}
+header>div { display:flex;gap:12px;align-items:baseline }
+header small { color:#76caca;font:700 11px monospace;letter-spacing:.16em }
+h2 { margin:0;font-size:22px;line-height:1.3 }
+header button {
+  width:34px;height:34px;padding:0;
+  color:#d0dedd;background:transparent;border:0;
+  font-size:24px;line-height:1;
+}
+header button:hover { color:#fff;background:#c4e4e412 }
+.settings-grid { display:grid;grid-template-columns:minmax(0,1fr);container-type:inline-size }
+.setting-row {
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(196px,44%);
+  align-items:center;gap:16px;min-width:0;
+  padding:7px 0;border:0;border-bottom:1px solid #b2d8d817;
+  color:inherit;font-size:15px;line-height:1.45;
+}
+.setting-row>span,.setting-row>span b,.setting-row>span small { display:block }
+.setting-row>span small,.setting-note,.notification-setting>small { font-size:13px;line-height:1.5;color:#a2b3bb }
+.setting-row>span small { margin-top:3px;text-wrap:pretty }
+.setting-row:has(+ .setting-row .audio-setting):not(:has(.audio-setting)),
+.setting-row:has(+ .setting-row .notification-setting) { border-bottom-color:#76caca50 }
+.setting-row select,.toggle,.feedback-entry {
+  box-sizing:border-box;
+  min-width:0;max-width:100%;min-height:42px;
+  padding:7px 10px;
+  font:inherit;font-size:14px;font-weight:700;
+  border:1px solid #4c646f;
+  background:#0a1219;color:#f0f4f2;
+}
+.setting-row select { width:100%;color-scheme:dark }
+.setting-row :is(button,select):enabled:hover { border-color:#85babc }
+.l12-settings-modal :is(button,input,select):focus-visible { outline:2px solid #72dcde;outline-offset:2px }
+.toggle.on { border-color:#538b85;color:#96e5d4;background:#142e30 }
+.setting-row :disabled { opacity:.6;cursor:not-allowed }
+.feedback-entry { color:#f0d292;border-color:#8c7953;background:#241f14 }
+.audio-setting{display:grid;min-width:0;grid-template-columns:minmax(0,1fr) 92px;align-items:center;gap:12px}
+.volume-control{display:grid;min-width:0;grid-template-rows:auto auto;gap:1px}
+.volume-control input { display:block;min-width:0;width:100%;height:28px;accent-color:#6dd2cc;margin:0;cursor:pointer }
+.volume-control output { color:#cedede;font:700 13px/1.2 monospace;text-align:center }
+.audio-setting .toggle { width:100% }
+.notification-setting { display:grid;min-width:0;gap:6px }
+.notification-setting .toggle { width:100% }
+.setting-note { margin:12px 0 0;text-wrap:pretty }
+.sr-only { position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%) }
+@container (max-width:465px) {
+  .settings-grid .setting-row { grid-template-columns:minmax(0,1fr);gap:7px;padding:10px 0 }
+  .settings-grid label.setting-row,.settings-grid .feedback-setting {
+    grid-template-columns:minmax(0,1fr) minmax(118px,38%);gap:10px;
+  }
+  .setting-row select { padding-inline:6px }
+  .setting-row>span small { font-size:12px }
+  .notification-setting { grid-template-columns:minmax(0,1fr) minmax(146px,54%);align-items:center }
+}
+@media(max-width:620px),(max-height:640px) and (pointer:coarse) {
+  .l12-settings-modal>header { padding-block:5px }
+  .l12-settings-modal>header button { width:44px;height:44px }
+  h2 { font-size:19px }
+  .setting-row :is(button,select) { min-height:44px }
+}
 </style>

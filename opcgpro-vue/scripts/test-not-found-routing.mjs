@@ -77,6 +77,9 @@ assert.equal(route.fullPath, adminUnknownTarget, 'the router must retain navigat
 assert.equal(guest.refreshCalls(), 0, 'unknown admin-looking URLs must not invoke the admin/account guard'); checks++
 
 const notFoundSource = read('src/l12/site/NotFoundPage.vue')
+assert.equal((notFoundSource.match(/<router-link\b/g) || []).length, 1)
+assert.match(notFoundSource, /<router-link to="\/" replace[^>]*>返回主页<\/router-link>/)
+checks += 2
 const parsedNotFound = parse(notFoundSource, { filename: 'NotFoundPage.vue' })
 assert.deepEqual(parsedNotFound.errors, [], 'the actual not-found SFC must parse without errors'); checks++
 assert.match(routerSource, /name: 'not-found', component: \(\) => import\('@\/l12\/site\/NotFoundPage\.vue'\)/); checks++
