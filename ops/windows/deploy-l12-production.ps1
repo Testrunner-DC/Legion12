@@ -39,6 +39,8 @@ param(
     [switch]$Rollback,
     [switch]$DryRun,
     [switch]$PruneRuntimeBackups,
+    [switch]$PreparedRelease,
+    [ValidateSet('default','fast','parallel')][string]$SnapshotCodec = 'default',
     [string]$DeployScriptPath = ""
 )
 
@@ -126,6 +128,8 @@ $forward = @{
     ServerArtifactRoot = $ServerArtifactRoot
 }
 if ($null -ne $DeploymentDeadline) { $forward.DeploymentDeadline = $DeploymentDeadline }
+if ($PreparedRelease) { $forward.PreparedRelease = $true }
+if ($SnapshotCodec -ne 'default') { $forward.SnapshotCodec = $SnapshotCodec }
 if ($Rollback) { $forward.Rollback = $true }
 if ($DryRun) { $forward.DryRun = $true }
 if ($PruneRuntimeBackups) { $forward.PruneRuntimeBackups = $true }

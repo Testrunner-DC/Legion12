@@ -253,6 +253,23 @@ validate_external_prepare_capacity() {
 prepare_storage_paths() {
   local incoming_bytes="${1:-0}" reserve_bytes="${2:-0}" source_sha256="${3:--}" available_bytes
   validate_system_capacity "$incoming_bytes" "$reserve_bytes" || return 1
+  if [[ "$external_artifact_mode" == 0 && -d "$runtime_dir" ]]; then
+    # Reserve a new snapshot separately from the upload and the system floor.
+    # A prior compressed size is an estimate. Bound the actual write below.
+    local peak=0 bytes available file
+    for file in "$runtime_backup_dir"/runtime-before-*.tar.gz; do
+      [[ -f "$file" && ! -L "$file" ]] || continue
+      bytes="$(stat -c '%s' "$file")" || return 1
+      if (( bytes > peak )); then peak=$bytes; fi
+    done
+    if (( peak > 0 )); then
+      available="$(system_available_bytes)" || return 1
+      local allowance=$((peak + peak / 5))
+      log "系统盘备份预算 bytes=$allowance largest=$peak"
+      (( available >= system_min_available_bytes + incoming_bytes + reserve_bytes + allowance )) ||
+        { fail "容量不足以同时容纳发布、运行快照与系统保留空间"; return 1; }
+    fi
+  fi
   if [[ "$external_artifact_mode" == "1" ]]; then
     if ! validate_external_mount; then return 1; fi
     # 14 GiB and the later 8 GiB residual plan remain stronger than the named 4 GiB policy floor.
@@ -959,6 +976,12 @@ if [[ "$card_assets_hash" != "-" ]]; then
   grep -Fq 'location = /card-assets/card-assets.manifest.json' <<<"$nginx_dump" || fail "Nginx 未接入优化卡图 manifest 缓存片段"
   grep -Fq 'max-age=31536000, immutable' <<<"$nginx_dump" || fail "Nginx 未接入内容寻址长缓存策略"
 fi
+case "${L12_SNAPSHOT_CODEC:-default}" in
+  default) : ;;
+  fast) command -v gzip >/dev/null || fail "gzip unavailable" ;;
+  parallel) command -v pigz >/dev/null || fail "pigz unavailable" ;;
+  *) fail "未知的快照压缩模式" ;;
+esac
 release_archive_bytes="$(stat -c '%s' "$release_archive")" || fail "无法读取运行包大小"
 [[ "$release_archive_bytes" =~ ^[0-9]+$ && "$release_archive_bytes" -gt 0 ]] || fail "运行包大小无效"
 prepare_storage_paths "$release_archive_bytes" "$system_upload_reserve_bytes" "$release_sha256"
@@ -1018,6 +1041,7 @@ runtime_restore_dir=""
 failed_runtime_dir=""
 failure_stage="preflight"
 
+keep_checked_archive=0
 cleanup() {
   deployment_control_token=""
   consumer_output=""
@@ -1026,7 +1050,7 @@ cleanup() {
   if [[ -n "$runtime_restore_dir" && -d "$runtime_restore_dir" ]]; then rm -rf -- "$runtime_restore_dir"; fi
   if [[ -n "$runtime_backup_partial" && -f "$runtime_backup_partial" && ! -L "$runtime_backup_partial" ]]; then rm -f -- "$runtime_backup_partial"; fi
   if [[ -n "$runtime_backup_checksum_partial" && -f "$runtime_backup_checksum_partial" && ! -L "$runtime_backup_checksum_partial" ]]; then rm -f -- "$runtime_backup_checksum_partial"; fi
-  rm -f -- "$release_archive"
+  if [[ "$keep_checked_archive" != 1 ]]; then rm -f -- "$release_archive"; fi
   if [[ "$card_assets_archive" != "-" ]]; then rm -f -- "$card_assets_archive"; fi
 }
 
@@ -1047,28 +1071,43 @@ backup_runtime() {
   create_owned_file "$checksum_partial_candidate" || return 1
   runtime_backup_checksum_partial="$checksum_partial_candidate"
 
-  if [[ "$external_artifact_mode" == "1" ]]; then
-    local backup_limit="$external_backup_max_bytes"
-    if [[ -n "$test_root" && -n "${L12_DEPLOY_TEST_BACKUP_MAX_BYTES:-}" ]]; then
-      [[ "$L12_DEPLOY_TEST_BACKUP_MAX_BYTES" =~ ^[1-9][0-9]*$ ]] || fail "测试备份上限无效"
-      backup_limit="$L12_DEPLOY_TEST_BACKUP_MAX_BYTES"
-    fi
-    if ! ( tar -czf - -C "$runtime_dir" . | head -c "$((backup_limit + 1))" > "$runtime_backup_partial" ); then
-      fail "外置 runtime 快照创建失败或超过 6 GiB 硬上限"
-      return 1
-    fi
-    if (( $(stat -c '%s' "$runtime_backup_partial") > backup_limit )); then
-      fail "外置 runtime 快照超过 6 GiB 硬上限"
-      return 1
-    fi
-  else
-    ( tar -czf - -C "$runtime_dir" . > "$runtime_backup_partial" ) \
-      || { fail "runtime 快照创建失败"; return 1; }
+  local bytes backup_limit="$external_backup_max_bytes" available checksum_pid check_rc=0
+  local -a pack=(-czf -)
+  if [[ "$external_artifact_mode" == 0 ]]; then
+    available="$(system_available_bytes)" || return 1
+    backup_limit=$((available - system_min_available_bytes - system_upload_reserve_bytes))
+    (( backup_limit > 0 )) || { fail "保留系统盘空间后无法备份"; return 1; }
+  elif [[ -n "$test_root" && -n "${L12_DEPLOY_TEST_BACKUP_MAX_BYTES:-}" ]]; then
+    [[ "$L12_DEPLOY_TEST_BACKUP_MAX_BYTES" =~ ^[1-9][0-9]*$ ]] || fail "测试备份上限无效"
+    backup_limit="$L12_DEPLOY_TEST_BACKUP_MAX_BYTES"
   fi
-
+  # Preserve gzip compatibility. A faster compressor is explicit and preflighted.
+  case "${L12_SNAPSHOT_CODEC:-default}" in
+    fast) pack=(-I 'gzip -1' -cf -) ;;
+    parallel) pack=(-I 'pigz -p 2 -1' -cf -) ;;
+  esac
+  local snapshot_start=$SECONDS
+  if ! ( timeout 600 tar "${pack[@]}" -C "$runtime_dir" . | head -c "$((backup_limit + 1))" > "$runtime_backup_partial" ); then
+    if [[ "$external_artifact_mode" == 1 ]]; then fail "外置 runtime 快照创建失败或超过 6 GiB 硬上限"; return 1; fi
+    fail "runtime 快照创建失败、超时或超过容量预算"; return 1
+  fi
+  bytes="$(stat -c '%s' "$runtime_backup_partial")" || return 1
+  if (( bytes <= 0 || bytes > backup_limit )); then
+    if [[ "$external_artifact_mode" == 1 ]]; then fail "外置 runtime 快照为空或超过 6 GiB 硬上限"; return 1; fi
+    fail "runtime 快照为空或超过容量预算"; return 1
+  fi
+  log "快照压缩完成 seconds=$((SECONDS - snapshot_start)) bytes=$bytes"
   chmod 0600 "$runtime_backup_partial"
-  tar -tzf "$runtime_backup_partial" >/dev/null || { fail "runtime 快照压缩流完整性校验失败"; return 1; }
-  runtime_backup_sha256="$(sha256sum "$runtime_backup_partial" | awk '{print $1}')" || return 1
+  # Both readers must succeed. The independent verifier still checks both hashes
+  # and the actual database/WAL bytes before the release link can move.
+  snapshot_start=$SECONDS
+  timeout 180 sha256sum "$runtime_backup_partial" > "$runtime_backup_checksum_partial" &
+  checksum_pid=$!
+  timeout 300 tar -tzf "$runtime_backup_partial" >/dev/null || check_rc=$?
+  wait "$checksum_pid" || check_rc=$?
+  (( check_rc == 0 )) || { fail "runtime 快照压缩流完整性校验失败或摘要检查超时"; return 1; }
+  read -r runtime_backup_sha256 _ < "$runtime_backup_checksum_partial" || return 1
+  log "快照归档与摘要核验完成 seconds=$((SECONDS - snapshot_start))"
   [[ "$runtime_backup_sha256" =~ ^[0-9a-f]{64}$ ]] || { fail "runtime 快照 SHA256 计算失败"; return 1; }
   printf '%s  %s\n' "$runtime_backup_sha256" "$(basename "$runtime_backup")" > "$runtime_backup_checksum_partial" \
     || { fail "runtime 快照 SHA256 sidecar 写入失败"; return 1; }
@@ -1694,6 +1733,11 @@ runuser -u "$service_user" -- test -r "${stage_dir}/publish/GrandUMIServer.dll" 
 runuser -u "$web_user" -- test -r "${stage_dir}/opcgpro-vue/dist/index.html" || fail "Nginx 账号无法读取前端首页"
 
 if [[ "$mode" == "dry-run" ]]; then
+  if [[ "${L12_STAGE_RELEASE:-0}" == 1 ]]; then
+    chmod 0600 "$release_archive"
+    keep_checked_archive=1
+    log "保留已核验运行包，切换时重新检查文件、提交与摘要"
+  fi
   log "快速干运行通过：产物、哈希、目录结构及真实账号权限均正常"
   cleanup
   trap - ERR INT TERM
@@ -1816,6 +1860,7 @@ assert_owned_sandbox_fence || fail "停止服务后本事务沙盒围栏归属�
 chown -R "${service_user}:${service_user}" "$runtime_dir"
 chmod 0750 "$runtime_dir"
 backup_runtime
+proof_start=$SECONDS
 failure_stage="verify-stopped-runtime-backup"
 if capture_stopped_runtime_proof; then
   : # Conditional capture prevents inherited ERR from recovering twice in a subshell.
@@ -1854,6 +1899,7 @@ else
   fail "停服校验成功合同无效，拒绝切换版本"
 fi
 log "停服最新数据库、WAL与备份只读校验通过；未执行修复或数据回退"
+log "停服数据库证明完成 seconds=$((SECONDS - proof_start))"
 ln -s "$runtime_dir" "${stage_dir}/publish/runtime"
 
 failure_stage="configure-runtime-boundary"

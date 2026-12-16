@@ -299,6 +299,16 @@ try {
             (Join-Path $repoRoot "scripts\test-l12-doc-ledger-schema.ps1")
     }
 
+    if (Test-AnyPath @('^ops/windows/(Invoke-L12ReleaseSession|End-L12ImmediateMaintenance|L12ReleaseSuites|verify-l12)\.ps1$', '^scripts/test-l12-release-session\.ps1$')) {
+        $fixtureRoot = if ($DryRun) { 'release-session-fixture' } else { Join-Path $env:L12_WORK_CACHE 'temp/release-session' }
+        Invoke-CheckedPowerShellScript 'Release session isolation and resume' (Join-Path $repoRoot 'scripts/test-l12-release-session.ps1') @{ OutputRoot=$fixtureRoot }
+        Invoke-CheckedPowerShellScript 'Maintenance states' (Join-Path $repoRoot 'scripts/test-l12-maintenance-open.ps1')
+    }
+    if (Test-AnyPath @('^ops/windows/Invoke-L12ReleaseStorage\.ps1$', '^ops/qa/l12_snapshot_store\.py$', '^scripts/test-l12-snapshot-store\.py$')) {
+        $trialRoot = if ($DryRun) { 'snapshot-trial' } else { Join-Path $env:L12_WORK_CACHE 'temp/snapshot-trial' }
+        Invoke-CheckedPowerShellScript 'Offline snapshot roundtrip' (Join-Path $repoRoot 'ops/windows/Invoke-L12ReleaseStorage.ps1') @{ Mode='Test';OutputDirectory=$trialRoot }
+    }
+
     if ($deploymentBehaviorChanged) {
         $deploymentCacheRoot = $env:L12_WORK_CACHE
         if ([string]::IsNullOrWhiteSpace($deploymentCacheRoot)) {

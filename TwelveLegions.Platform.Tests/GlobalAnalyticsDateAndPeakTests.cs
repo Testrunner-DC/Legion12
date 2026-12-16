@@ -197,7 +197,8 @@ public sealed class GlobalAnalyticsDateAndPeakTests
             if (_server is not null) { await _server.StopAsync(); await _server.DisposeAsync(); Environment.SetEnvironmentVariable("L12_LISTEN_HOST", _previousHost); }
             await Recorder.DisposeAsync();
             SqliteConnection.ClearAllPools();
-            if (Passed) Directory.Delete(_root, true);
+            if (Passed)
+                await TestInfrastructure.TestStorageIsolationTests.DeleteFixtureAsync(() => Directory.Delete(_root, true));
             else Console.WriteLine("Failed synthetic global analytics fixture retained: " + _root);
         }
     }

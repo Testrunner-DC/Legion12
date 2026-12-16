@@ -706,6 +706,7 @@ if [[ "$2" != default ]]; then export L12_RUNTIME_PROOF_LIMIT_SECONDS="$2"; fi
             [string]$HealthStatus = "ok",
             [string]$HealthMaintenance = "",
             [ValidateSet("deploy", "rollback", "dry-run")][string]$Mode = "deploy",
+            [switch]$StageRelease,
             [string]$ArtifactRoot = "/opt",
             [string]$ExternalMountTarget = "",
             [string]$ExternalMountSource = "",
@@ -1115,6 +1116,7 @@ exit 0
 '@ | Out-Null
         New-FakeCommand $fakeBin "timeout" @'
 printf 'timeout %s\n' "$*" >> "$L12_TEST_COMMAND_LOG"
+case "${2:-}" in tar|sha256sum) shift; exec "$@" ;; esac
 if [ "${2:-}" = "python3" ]; then
   [ "${L12_TEST_RUNTIME_PROOF_FAULT:-}" = "timeout" ] && exit 124
   shift
@@ -1315,6 +1317,7 @@ exec "$L12_TEST_REAL_TAR" "${translated[@]}"
 
         $environment = @{
             L12_DEPLOY_TEST_MODE = "1"
+            L12_STAGE_RELEASE = $(if ($StageRelease) { "1" } else { "0" })
             L12_DEPLOY_TEST_ROOT = $rootPosix
             L12_DEPLOY_HEALTH_VERIFIER = $healthVerifierPosix
             L12_DEPLOY_HEALTH_ATTEMPTS = "1"
@@ -1392,6 +1395,8 @@ exec "$L12_TEST_REAL_TAR" "${translated[@]}"
             Output = $result.Output
             Commands = $(if (Test-Path -LiteralPath $commandLog) { Get-Content -LiteralPath $commandLog -Raw } else { "" })
             ExpectedBackup = $expectedBackup
+            IncomingPackage = $archive
+            IncomingHash = $archiveSha
             ExistingTargetPath = $existingTargetPath
             ExistingTargetMarker = $existingTargetMarker
             ExistingStagePath = $existingStagePath
@@ -1951,6 +1956,11 @@ exit 255
     Assert-True (-not (Test-Path -LiteralPath $externalDryRun.ExpectedBackup)) "外置 dry-run 错误创建了 runtime 备份。"
     Assert-True (-not (Test-Path -LiteralPath $externalDryRun.ExistingStagePath)) "外置 dry-run 遗留 staging。"
     Assert-RootBackupsPreserved $externalDryRun
+    Assert-True (!(Test-Path $externalDryRun.IncomingPackage)) "默认演练不应保留运行包"
+    $prepared = Invoke-ServerScenario -Name "prepared-release" -Mode "dry-run" -StageRelease
+    Assert-True ($prepared.ExitCode -eq 0 -and (Test-Path $prepared.IncomingPackage) -and
+        (Get-FileHash $prepared.IncomingPackage).Hash -eq $prepared.IncomingHash -and
+        !(Test-Path $prepared.ExpectedBackup) -and !(Test-Path $prepared.ExpectedRelease)) "候选归档保留或演练隔离失败"
 
     $externalOptCardReuse = Invoke-ServerScenario -Name "external-opt-card-reuse" -ArtifactRoot "/www/legion12" `
         -Mode "dry-run" -CardAssetsScenario "opt-cache"

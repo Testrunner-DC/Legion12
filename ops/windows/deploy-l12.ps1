@@ -13,6 +13,8 @@ param(
     # 部署后按「保留最新两组」轮转 runtime 快照（会删除更旧的完整组）。
     # 明确授权后才可启用；默认只统计不删除。
     [switch]$PruneRuntimeBackups,
+    [switch]$PreparedRelease,
+    [ValidateSet('default','fast','parallel')][string]$SnapshotCodec = 'default',
     [ValidateSet("/opt", "/www/legion12")]
     [string]$ServerArtifactRoot = "/opt",
     [switch]$DryRun,
@@ -26,6 +28,7 @@ param(
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
+if ($Rollback -and $PreparedRelease) { throw "回退不允许使用预热候选包" }
 if ($DryRun -and $Rollback) { throw "DryRun 与 Rollback 不能同时启用。" }
 if (-not $DryRun -and $null -eq $DeploymentControlSessionToken) {
     throw "正式 deploy/rollback 必须提供仅经标准输入传输的 DeploymentControlSessionToken。"
@@ -553,8 +556,15 @@ try {
     Invoke-External scp @sshOptions $toolBundle "${Server}:$remoteToolBundle"
     Invoke-External ssh @sshOptions $Server "install -d -m 0700 '$remoteToolDir' && tar -xf '$remoteToolBundle' -C '$remoteToolDir' && rm -f '$remoteToolBundle' && sed -i 's/\r$//' '$remoteBootstrap' '$remoteDrainConsumer' '$remoteWebAssetsActivator' '$remoteUpstreamKeepaliveActivator' '$remoteGzipActivator' && install -m 0755 '$remoteBootstrap' /usr/local/sbin/deploy-legion12-release && install -d -m 0755 /usr/local/libexec && install -m 0755 '$remoteHealthVerifier' /usr/local/libexec/verify-legion12-health.mjs && install -m 0644 '$remoteRuntimeVerifier' /usr/local/libexec/verify-legion12-runtime-backup.py && install -m 0755 '$remoteDrainConsumer' /usr/local/libexec/l12-deployment-drain-consumer.py && chmod 0755 '$remoteWebAssetsActivator' && '$remoteWebAssetsActivator' '$remoteWebAssetsSnippet' && chmod 0755 '$remoteUpstreamKeepaliveActivator' && '$remoteUpstreamKeepaliveActivator' '$remoteUpstreamKeepaliveSnippet' && chmod 0755 '$remoteGzipActivator' && '$remoteGzipActivator' '$remoteGzipSnippet' && rm -f '$remoteBootstrap' '$remoteHealthVerifier' '$remoteRuntimeVerifier' '$remoteDrainConsumer' '$remoteWebAssetsActivator' '$remoteUpstreamKeepaliveActivator' '$remoteUpstreamKeepaliveSnippet' '$remoteGzipActivator' '$remoteGzipSnippet' && /usr/local/sbin/deploy-legion12-release prepare-storage '$ServerArtifactRoot' '$releaseArchiveBytes' '$systemUploadReserveBytes' '$($manifest.releaseSha256)'"
 
-    Write-Host "[L12 部署] 上传预构建运行包..."
-    Invoke-External scp @sshOptions $releaseArchive "${Server}:$remoteRelease"
+    if ($PreparedRelease -and !$DryRun) {
+        # Reuse bytes only. The locked server consumer still verifies the manifest,
+        # archive, engine compatibility, player activity, storage and stop permit.
+        Invoke-External ssh @sshOptions $Server "test -f '$remoteRelease' && test ! -L '$remoteRelease' && echo '$($manifest.releaseSha256)  $remoteRelease' | sha256sum --check --status -"
+        Write-Host "[L12 部署] 复用本次演练的同提交同摘要运行包"
+    } else {
+        Write-Host "[L12 部署] 上传预构建运行包..."
+        Invoke-External scp @sshOptions $releaseArchive "${Server}:$remoteRelease"
+    }
 
     $cardAssetsSha = "-"
     $cardAssetsPath = "-"
@@ -607,12 +617,15 @@ try {
     }
     Write-Host "[L12 部署] 服务器执行快速 $mode（不重复构建和全量测试）..."
     if ($DryRun) {
-        Invoke-External ssh @sshOptions $Server "/usr/local/sbin/deploy-legion12-release $mode $commit $($manifest.releaseSha256) $remoteRelease - - - $cardAssetsHash $cardAssetsSha $cardAssetsPath '$ServerArtifactRoot' $deploymentDeadlineEpoch && rm -f '$remoteSharePageActivator' '$remoteSharePageSnippet' '$remoteWebAssetsActivator' '$remoteWebAssetsSnippet' && rmdir '$remoteToolDir/ops/server' '$remoteToolDir/ops' '$remoteToolDir'"
+        $stagePrefix = if ($PreparedRelease) { 'L12_STAGE_RELEASE=1 ' } else { '' }
+        if ($SnapshotCodec -ne 'default') { $stagePrefix += "L12_SNAPSHOT_CODEC=$SnapshotCodec " }
+        Invoke-External ssh @sshOptions $Server "${stagePrefix}/usr/local/sbin/deploy-legion12-release $mode $commit $($manifest.releaseSha256) $remoteRelease - - - $cardAssetsHash $cardAssetsSha $cardAssetsPath '$ServerArtifactRoot' $deploymentDeadlineEpoch && rm -f '$remoteSharePageActivator' '$remoteSharePageSnippet' '$remoteWebAssetsActivator' '$remoteWebAssetsSnippet' && rmdir '$remoteToolDir/ops/server' '$remoteToolDir/ops' '$remoteToolDir'"
         Write-Host "[L12 部署] 干运行成功，线上版本未改变。"
     }
     else {
         Write-Host "[L12 部署] 启用主页与资讯分享信息路由..."
         $forcePrefix = if (-not $Rollback -or $AllowActivityDuringDrain) { 'L12_DEPLOY_ALLOW_ACTIVITY=1 ' } else { '' }
+        if ($SnapshotCodec -ne 'default') { $forcePrefix += "L12_SNAPSHOT_CODEC=$SnapshotCodec " }
         if ($PruneRuntimeBackups -and -not $Rollback) { $forcePrefix = 'L12_PRUNE_RUNTIME_BACKUPS=1 ' + $forcePrefix }
         if (-not $Rollback -and -not $AllowActivityDuringDrain) {
             Write-Host "[L12 部署] 使用长期授权：WebSocket 活动连接不阻塞；真实对局、准入、持久化和未知围栏仍阻塞。"

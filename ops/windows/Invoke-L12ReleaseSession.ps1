@@ -1,0 +1,198 @@
+#requires -Version 7.4
+<#
+  Plan is local only. Prepare runs the full verifier and remote dry-run.
+  Publish requires the retained, bound candidate and explicit production authorization.
+  Resume verifies the result of the previous attempt without ever cutting over again.
+#>
+[CmdletBinding()]
+param(
+    [ValidateSet('Plan','Prepare','Publish','Resume')][string]$Phase='Plan',
+    [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Base,
+    [string]$ArtifactRoot='D:/GPT/Legion12/artifacts/deploy',
+    [string]$OutputRoot='D:/GPT/Legion12/artifacts/release-sessions',
+    [ValidateSet('default','fast','parallel')][string]$SnapshotCodec='default',
+    [switch]$ParallelQualification,
+    [switch]$RequireFull,
+    [switch]$RefreshCandidate,
+    [switch]$ProductionAuthorized
+)
+$ErrorActionPreference='Stop'
+Set-StrictMode -Version Latest
+$lease=$null
+$repo=(Resolve-Path "$PSScriptRoot/../..").Path
+function Get-ReleaseScope([string[]]$Files){
+    $app=@($Files|Where-Object { $_ -cnotmatch '^(docs/|release-ledger/entries/|TwelveLegions(\.Platform)?\.Tests/|[^/]+\.md$)' })
+    if (!$app.Count) {
+        if ($Files -cmatch '^release-ledger/entries/') { return 'notes-review' }
+        return 'no-deploy'
+    }
+    if (!@($app|Where-Object {$_ -cnotmatch '^opcgpro-vue/src/.*\.(css|scss|png|svg|webp|jpg|woff2)$'}).Count) { return 'static-review' }
+    if (!@($app|Where-Object {$_ -cnotmatch '^opcgpro-vue/'}).Count) { return 'frontend-review' }
+    if (!@($app|Where-Object {$_ -cnotmatch '^(scripts/|ops/|\.github/)'}).Count) { return 'tool-review' }
+    if ($app -cmatch '(Storage|Migration|Journal|Recorder|Database|Sqlite|\.sql$)') { return 'persistence' }
+    if (!@($app|Where-Object {$_ -cnotmatch '^服务端WebSocket/'}).Count) { return 'backend' }
+    return 'mixed'
+}
+function Save-ReleaseEvent([string]$Name,$Facts) {
+    $event=[ordered]@{at=[DateTimeOffset]::UtcNow.ToString('o');commit=$head;base=$Base;phase=$Phase;event=$Name;facts=$Facts}
+    $event|ConvertTo-Json -Depth 6 -Compress|Add-Content -LiteralPath "$dir/events.jsonl" -Encoding utf8
+    Write-Host "[L12] $Name"
+}
+function Get-CurrentReleaseState([string]$Commit) {
+    $s=& "$PSScriptRoot/End-L12ImmediateMaintenance.ps1" -ReleaseAction Read -ExpectedCommit $Commit
+    if ($LASTEXITCODE -ne 0 -or $null -eq $s -or $s.commit -cne $Commit) {throw '发布状态回读失败'}
+    Save-ReleaseEvent 'state' $s
+    return $s
+}
+function Assert-Candidate {
+    $remote=git ls-remote --exit-code origin refs/heads/main
+    if ($LASTEXITCODE -or ($remote -split '\s+')[0] -cne $head){throw '远端主线已改变'}
+    $status=git status --porcelain
+    if ($LASTEXITCODE -or $status -or (git rev-parse HEAD) -cne $head){throw '本地候选已改变'}
+}
+function Assert-PublicCandidate {
+    $page=Invoke-WebRequest -Uri 'https://legion-12.com/index.html' -Headers @{'Cache-Control'='no-cache'} -MaximumRedirection 0 -TimeoutSec 20
+    try {
+        $index=$page.RawContentStream.ToArray()
+        $digest=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($index)).ToLowerInvariant()
+        if ($digest -cne $ticket.indexSha256){throw '公网入口摘要与候选不符'}
+        $prior=$env:L12_SMOKE_AUTH_TOKEN
+        try {
+            $env:L12_SMOKE_AUTH_TOKEN=''
+            node ./scripts/ws-smoke.mjs 'wss://legion-12.com/ws' | Out-Host
+            if ($LASTEXITCODE){throw '匿名 WebSocket 探针失败'}
+        }finally{$env:L12_SMOKE_AUTH_TOKEN=$prior}
+        Save-ReleaseEvent 'public-ok' $digest
+    }finally{$page.RawContentStream.Dispose()}
+}
+Push-Location $repo
+try {
+    $head=git rev-parse HEAD
+    if ($LASTEXITCODE -or $head -cnotmatch '^[a-f0-9]{40}$' -or $Base -cnotmatch '^[a-f0-9]{40}$'){throw '版本格式异常'}
+    git merge-base --is-ancestor $Base $head
+    if ($LASTEXITCODE){throw '发布基线不在候选历史中'}
+    $files=@(git -c core.quotepath=false diff --no-renames --name-only "$Base..$head")
+    if ($LASTEXITCODE) {throw '无法计算差异'}
+    $scope=Get-ReleaseScope $files
+    if ($Phase -eq 'Plan') { [pscustomobject]@{base=$Base;head=$head;files=$files.Count;scope=$scope};return }
+    if (!$ProductionAuthorized) { throw '生产操作要求整批授权' }
+    if ($scope -in @('no-deploy','tool-review','notes-review')) {throw '本批无需要切换的应用变更'}
+    if (!$RequireFull -and $scope -in @('static-review','frontend-review')) {throw '纯前端请先核对兼容性及静态热修条件'}
+    . "$PSScriptRoot/L12GeneratedStorage.ps1"
+    $dir=Assert-L12GeneratedPath -Path (Join-Path $OutputRoot "$Base-$head") -Purpose '发布会话'
+    $null=[IO.Directory]::CreateDirectory($dir)
+    $lease=[IO.File]::Open("$dir/session.lock",'OpenOrCreate','ReadWrite','None')
+    $ArtifactRoot=Assert-L12GeneratedPath -Path $ArtifactRoot -Purpose '候选发布包'
+    $manifestPath="$ArtifactRoot/$head/l12-release-$head.json"
+    $ticketPath="$dir/prepared.json"
+    $heldPath="$dir/owned.json"
+    $deploy="$PSScriptRoot/deploy-l12-production.ps1"
+    $maintenance="$PSScriptRoot/End-L12ImmediateMaintenance.ps1"
+    if ($Phase -ne 'Resume') {
+        Assert-Candidate
+        $current=Get-CurrentReleaseState $Base
+        if ($current.immediate){throw '其他维护正在进行'}
+        if (Test-Path $heldPath) {
+            # Only a recovered, checked old release may start a fresh rehearsal.
+            if ($Phase -ne 'Prepare' -or !$RefreshCandidate) {throw '本批已有执行记录，禁止重复切换'}
+            $recovery=Get-Content "$dir/recovered.json" -Raw | ConvertFrom-Json
+            if ($recovery.base -cne $Base -or $recovery.held -ne (Get-Content $heldPath -Raw|ConvertFrom-Json).version -or
+                $recovery.open -ne $current.version) { throw '无法证实旧版本已恢复，须核对现场' }
+            $prior="$dir/prior-$([guid]::NewGuid().ToString('N'))"
+            $null=New-Item -ItemType Directory -Path $prior
+            foreach ($name in @('events.jsonl','recovered.json','live.log','owned.json','prepared.json','index.html')){
+                $item=Join-Path $dir $name
+                if (Test-Path -LiteralPath $item -PathType Leaf) {
+                    $null=Assert-L12GeneratedPath -Path $item -Purpose '保留旧发布回执'
+                    Move-Item -LiteralPath $item -Destination (Join-Path $prior $name)
+                }
+            }
+        }
+    }
+    if ($Phase -eq 'Prepare') {
+        if ((Test-Path $ticketPath) -and !$RefreshCandidate) {throw '已有候选，服务器缓存缺失时可指定 RefreshCandidate 重新演练'}
+        $root=Split-Path -Parent (Split-Path -Parent $manifestPath)
+        & "$PSScriptRoot/verify-l12.ps1" -ProductionBaseCommit $Base -OutputDirectory $root -ParallelQualification:$ParallelQualification | Out-Host
+        if ($LASTEXITCODE -or !(Test-Path $manifestPath)){throw '完整发布验证失败'}
+        $manifest=Get-Content $manifestPath -Raw | ConvertFrom-Json
+        if ($manifest.commit -cne $head -or $manifest.releaseBaseCommit -cne $Base) {throw '版本不匹配'}
+        $index="$dir/index.html"
+        # Only read the known entry. Do not unpack untrusted archive members to disk.
+        & tar -xOf $manifest.releaseArchive './opcgpro-vue/dist/index.html' > $index
+        if ($LASTEXITCODE -or !(Get-Item $index).Length) {throw '无法读取入口'}
+        Assert-Candidate
+        & $deploy -ArtifactManifest $manifestPath -PreparedRelease -SnapshotCodec $SnapshotCodec -DryRun
+        if ($LASTEXITCODE){throw '演练失败'}
+        $ticket=[ordered]@{base=$Base;commit=$head;codec=$SnapshotCodec;scope=$scope;preparedAt=[DateTimeOffset]::UtcNow.ToString('o');
+            manifest=(Get-FileHash $manifestPath).Hash;archive=$manifest.releaseSha256;indexSha256=(Get-FileHash $index).Hash.ToLowerInvariant()}
+        $ticket|ConvertTo-Json|Set-Content $ticketPath -Encoding utf8
+        Save-ReleaseEvent 'prepared' $ticket
+        return
+    }
+    $ticket=Get-Content $ticketPath -Raw|ConvertFrom-Json
+    if ($ticket.base -cne $Base -or $ticket.commit -cne $head -or $ticket.manifest -cne (Get-FileHash $manifestPath).Hash -or
+        $ticket.archive -cnotmatch '^[a-f0-9]{64}$'){throw '候选交付内容已改变'}
+    if ($Phase -eq 'Publish') {
+        if ($current.games -ne 0){throw '仍有真实对局，保留候选并等待空闲'}
+        $manifest=Get-Content $manifestPath -Raw|ConvertFrom-Json
+        if ((Get-FileHash $manifest.releaseArchive).Hash -ne $ticket.archive -or (Get-FileHash $manifest.cardAssetsArchive).Hash -ne $manifest.cardAssetsSha256){throw '归档漂移'}
+        . "$PSScriptRoot/L12DeployTarget.ps1"
+        $sshOptions=@(Resolve-L12SshOptions -RepositoryRoot $repo -RemoteServer 'root@legion-12.com')
+        $package="/opt/legion12-deployment/incoming/l12-release-$head.tar.gz"
+        ssh @sshOptions 'root@legion-12.com' "test -f '$package' && test ! -L '$package' && echo '$($ticket.archive)  $package' | sha256sum --check --status -"
+        if ($LASTEXITCODE){throw '服务器候选已变更，保持开放'}
+        Save-ReleaseEvent 'begin-request' $current
+        & $maintenance -ReleaseAction Begin -ExpectedCommit $Base -ExpectedConfigVersion $current.version -Reason '十二军团正式服更新'
+        if ($LASTEXITCODE){throw '核对维护回执后再继续，未调用切换'}
+        $held=[long]$current.version+1
+        @{version=$held;manifest=$ticket.manifest}|ConvertTo-Json|Set-Content $heldPath -Encoding utf8
+    }
+    $ownership=Get-Content $heldPath -Raw|ConvertFrom-Json
+    if ($ownership.manifest -cne $ticket.manifest) {throw '维护与本次候选不匹配'}
+    $held=$ownership.version
+    try {
+        if ($Phase -eq 'Publish') {
+            $state=Get-CurrentReleaseState $Base
+            if (!$state.immediate -or $state.version -ne $held -or $state.games -ne 0) {throw '活动或维护版本变化'}
+            Save-ReleaseEvent 'cutover' $held
+            & $deploy -ArtifactManifest $manifestPath -PreparedRelease -SnapshotCodec $ticket.codec *>&1 |
+                Tee-Object -FilePath "$dir/live.log" | Out-Host
+            if ($LASTEXITCODE) {throw '切换返回异常'}
+            Save-ReleaseEvent 'switched' $held
+        }
+        $actual=Get-CurrentReleaseState $head
+        if ($actual.immediate -and $actual.version -ne $held) {throw '维护归属已变更'}
+        Assert-PublicCandidate
+        if ($actual.immediate) {
+            & $maintenance -ReleaseAction Finish -ExpectedCommit $head -ExpectedConfigVersion $held -Reason '正式服版本更新完成'
+            if ($LASTEXITCODE) {throw '尚未确认开服'}
+        }
+        $final=Get-CurrentReleaseState $head
+        if ($final.immediate -or $final.scheduled -or $final.blocked -or $final.health -ne 'ok') {throw '未开放'}
+        Save-ReleaseEvent 'open' $final
+    } catch {
+        # Never repeat deploy. Only restore admission on a confirmed healthy previous
+        # release after native recovery has finished with no drain owner or fence.
+        Save-ReleaseEvent 'interrupted' $held
+        . "$PSScriptRoot/L12DeployTarget.ps1"
+        $sshOptions=@(Resolve-L12SshOptions -RepositoryRoot $repo -RemoteServer 'root@legion-12.com')
+        ssh @sshOptions 'root@legion-12.com' "flock -n /run/lock/legion12-deploy.lock test ! -e /opt/legion12-deployment/deployment-blocked.txt"
+        if ($LASTEXITCODE) {throw '发布仍在执行或存在阻塞，禁止重入'}
+        $health=Invoke-RestMethod -Uri 'https://legion-12.com/health' -TimeoutSec 20
+        if ($health.serverVersion -ceq $Base) {
+            $old=Get-CurrentReleaseState $Base
+            if ($old.immediate -and $old.version -eq $held) {
+                & $maintenance -ReleaseAction Finish -ExpectedCommit $Base -ExpectedConfigVersion $held -Reason '更新中止，恢复原版本'
+                if ($LASTEXITCODE){throw '需要核实原版本开放状态'}
+                $reopened=Get-CurrentReleaseState $Base
+                if ($reopened.immediate -or $reopened.blocked -or $reopened.health -ne 'ok'){throw '原版本未开放'}
+                Save-ReleaseEvent 'recovered' $reopened
+                @{base=$Base;held=$held;open=$reopened.version}|ConvertTo-Json|Set-Content "$dir/recovered.json"
+            }
+        }
+        throw
+    }
+} finally {
+    if ($lease){$lease.Dispose()}
+    Pop-Location
+}

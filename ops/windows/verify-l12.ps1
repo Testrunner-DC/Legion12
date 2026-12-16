@@ -7,6 +7,7 @@ param(
     [ValidateRange(1L, 1099511627776L)][long]$EvidenceBudgetBytes = 480MB,
     [switch]$Force,
     [switch]$NoReuseSuccessfulStages,
+    [switch]$ParallelQualification,
     [switch]$IndependentCardArchive
 )
 
@@ -165,7 +166,12 @@ function Save-L12StageCache {
     $current = Read-L12StageCache -Path $Path
     $stages = [ordered]@{}
     if ($null -ne $current -and $null -ne $current.stages) {
-        foreach ($property in $current.stages.PSObject.Properties) { $stages[$property.Name] = $property.Value }
+        foreach ($property in $current.stages.PSObject.Properties) {
+            if ($property.Name -in @('rules','platform') -and
+                (Test-L12StageCacheEntry -Cache $current -Stage $property.Name -Binding $Binding -ReceiptLabel $property.Name)) {
+                $stages[$property.Name] = $property.Value
+            }
+        }
     }
     $stages[$Stage] = [ordered]@{
         passed = $true
@@ -301,6 +307,8 @@ $frontendBuildDirectory = $null
 $evidenceDirectory = $null
 $trxOmittedForBudget = $false
 $verificationSucceeded = $false
+$suiteJobs = @{}
+if ($ParallelQualification) { . (Join-Path $PSScriptRoot 'L12ReleaseSuites.ps1') }
 $script:verificationTimings = [Collections.Generic.List[object]]::new()
 
 try {
@@ -406,11 +414,12 @@ try {
     if (Test-L12StageCacheEntry -Cache $stageCache -Stage 'rules' -Binding $stageBinding -ReceiptLabel 'rules') {
         Add-L12ReusedTiming -Stage 'rules'
     }
+    elseif ($ParallelQualification) {
+        $suiteJobs['rules'] = Start-L12SuiteJob $repoRoot $resolvedCacheRoot $evidenceDirectory 'rules' (Join-Path $repoRoot 'TwelveLegions.Tests/TwelveLegions.Tests.csproj') $trxOmittedForBudget
+    }
     else {
         Write-Host "[L12 验证] 运行 L12 规则测试..."
-        # Several collections intentionally exercise independent SQLite lifecycles and
-        # Windows junctions. Keep the release gate serial so their process-wide pools
-        # and temporary paths cannot race during teardown.
+        # Keep collections serial inside each process even for isolated suite jobs.
         $ruleTrxArguments = if ($trxOmittedForBudget) { @() } else { @("--logger", "trx;LogFileName=rules.trx", "--results-directory", $evidenceDirectory) }
         Invoke-TimedExternal "rules" dotnet test (Join-Path $repoRoot 'TwelveLegions.Tests/TwelveLegions.Tests.csproj') --configuration Release `
             @ruleTrxArguments '--' 'xUnit.ParallelizeTestCollections=false'
@@ -419,6 +428,9 @@ try {
     }
     if (Test-L12StageCacheEntry -Cache $stageCache -Stage 'platform' -Binding $stageBinding -ReceiptLabel 'platform') {
         Add-L12ReusedTiming -Stage 'platform'
+    }
+    elseif ($ParallelQualification) {
+        $suiteJobs['platform'] = Start-L12SuiteJob $repoRoot $resolvedCacheRoot $evidenceDirectory 'platform' (Join-Path $repoRoot 'TwelveLegions.Platform.Tests/TwelveLegions.Platform.Tests.csproj') $trxOmittedForBudget
     }
     else {
         Write-Host "[L12 验证] 运行平台持久化测试..."
@@ -559,6 +571,11 @@ try {
     finally {
         $env:npm_config_script_shell = $previousNpmScriptShell
         Pop-Location
+    }
+
+    # Hold package assembly until every isolated job has a supervised pass receipt.
+    if ($suiteJobs.Count) {
+        Wait-L12SuiteJobs -Jobs $suiteJobs -Evidence $evidenceDirectory -Binding $stageBinding -CachePath $stageCachePath -Timings $script:verificationTimings
     }
 
     $stagingDirectory = Join-Path $artifactDirectory "staging-$([Guid]::NewGuid().ToString('N'))"
@@ -705,6 +722,11 @@ try {
     Write-Output $manifestPath
 }
 finally {
+    foreach ($job in $suiteJobs.Values) {
+        # If a front-end check failed, let supervised suites finish before cleaning up.
+        $null = Wait-Job -Job $job
+        Remove-Job -Job $job
+    }
     Set-Location $originalLocation
     if ($null -ne $evidenceDirectory -and (Test-Path -LiteralPath $evidenceDirectory -PathType Container)) {
         try {

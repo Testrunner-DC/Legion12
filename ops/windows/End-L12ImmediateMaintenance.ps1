@@ -23,6 +23,9 @@ param(
     [string]$LoginBaseUrl = "https://legion-12.com",
     [string]$CredentialFile = "D:\GPT\Legion12\artifacts\deploy-credentials.json",
     [string]$Reason = "解除维护",
+    [ValidateSet('Manual','Read','Begin','Finish')][string]$ReleaseAction = 'Manual',
+    [string]$ExpectedCommit = '',
+    [long]$ExpectedConfigVersion = -1,
     [switch]$DryRun
 )
 
@@ -52,6 +55,9 @@ function Get-CredentialRecord {
     return [pscustomobject]@{ Username = $user; Password = $pass; Token = "" }
 }
 
+if ($ReleaseAction -ne 'Manual' -and ($DryRun -or $LoginBaseUrl -cne 'https://legion-12.com' -or $ExpectedCommit -cnotmatch '^[a-f0-9]{40}$')) {
+    Fail 'L12_RELEASE_TARGET' '发布维护要求正式服目标与完整提交' 2
+}
 $credentials = Get-CredentialRecord
 if ($null -eq $credentials) {
     Fail "L12_NO_DEPLOY_CREDENTIALS" "缺少管理员凭据：设置 L12_DEPLOY_ADMIN_USERNAME/L12_DEPLOY_ADMIN_PASSWORD，或提供 -CredentialFile（含 username+password 或 64 位 token）" 2
@@ -71,6 +77,7 @@ if ([string]::IsNullOrWhiteSpace($token)) {
 }
 
 $headers = @{ Authorization = "Bearer $token" }
+try {
 try {
     $config = Invoke-RestMethod -Method Get -Uri "$LoginBaseUrl/api/admin/operations/config" -Headers $headers -TimeoutSec 30
 }
@@ -121,7 +128,9 @@ if ($DryRun -and ($enabled -or $scheduledEnabled)) {
 
 function Invoke-L12MaintenanceChange([string]$Route, [long]$ExpectedVersion) {
     $key = [guid]::NewGuid().ToString("N")
-    $payload = @{ reason = $Reason; idempotencyKey = $key; expectedVersion = $ExpectedVersion } | ConvertTo-Json -Compress
+    $request = @{ reason = $Reason; idempotencyKey = $key; expectedVersion = $ExpectedVersion }
+    if ($Route -eq 'maintenance') { $request.expectedDurationHours = 1 }
+    $payload = $request | ConvertTo-Json -Compress
     $writeHeaders = @{ Authorization = "Bearer $token"; "Idempotency-Key" = $key }
     try {
         $response = Invoke-RestMethod -Method Post -Uri "$LoginBaseUrl/api/admin/operations/server/$Route" -Headers $writeHeaders -ContentType "application/json" -Body $payload -TimeoutSec 30
@@ -137,6 +146,39 @@ function Invoke-L12MaintenanceChange([string]$Route, [long]$ExpectedVersion) {
     return $response.current
 }
 
+# The release path does not own scheduled maintenance. Never change it.
+if ($ReleaseAction -ne 'Manual') {
+    $health = Invoke-RestMethod -Method Get -Uri "$LoginBaseUrl/health" -TimeoutSec 20
+    $drain = Invoke-RestMethod -Method Get -Uri "$LoginBaseUrl/api/admin/deployment-drain/status" -Headers $headers -TimeoutSec 20
+    $activity = Invoke-RestMethod -Method Get -Uri "$LoginBaseUrl/api/admin/runtime/status" -Headers $headers -TimeoutSec 20
+    $policy = (Invoke-RestMethod -Method Get -Uri "$LoginBaseUrl/api/operations/effective-policy" -TimeoutSec 20).maintenance
+    $status = if ($enabled) { 'maintenance' } else { 'ok' }
+    if ($scheduledEnabled -or $health.status -cne $status -or $health.serverVersion -cne $ExpectedCommit -or
+        $drain.activeCommit -cne $ExpectedCommit -or $drain.phase -cne 'open' -or $null -ne $drain.owner -or
+        $drain.fenceUnknown -isnot [bool] -or $drain.fenceUnknown -or $drain.stopConsumed -isnot [bool] -or $drain.stopConsumed -or
+        $null -eq $activity.activeGameCount -or $null -eq $activity.roomCount) {
+        Fail 'L12_RELEASE_STATE' '当前版本、维护、活动或排空状态不符，拒绝变更' 6
+    }
+    foreach ($flag in @($health.maintenance,$policy.active,$policy.entryBlocked,$policy.immediateActive,$policy.enabled)) {
+        if ($flag -isnot [bool] -or $flag -ne $enabled) { Fail 'L12_RELEASE_POLICY' '维护与准入状态不一致' 6 }
+    }
+    if ($ReleaseAction -eq 'Read') {
+        [pscustomobject]@{version=$version;immediate=$enabled;scheduled=$scheduledEnabled;health=$health.status;
+            blocked=$policy.entryBlocked;commit=$ExpectedCommit;rooms=$activity.roomCount;games=$activity.activeGameCount}
+        exit 0
+    }
+    if ($version -ne $ExpectedConfigVersion -or $enabled -ne ($ReleaseAction -eq 'Finish')) {
+        Fail 'L12_RELEASE_CHANGED' '配置已变更或本次操作不拥有该维护' 6
+    }
+    if ($ReleaseAction -eq 'Begin') {
+        if ($activity.activeGameCount -ne 0) { Fail 'L12_RELEASE_BUSY' '仍有已开局对战，请等待空闲窗口' 6 }
+        $state = Invoke-L12MaintenanceChange 'maintenance' $version
+        $newFlags = Get-L12MaintenanceFlags $state
+        if (!$newFlags.Immediate -or $newFlags.Scheduled) { Fail 'L12_RELEASE_HOLD' '维护变更回执异常' 6 }
+        exit 0
+    }
+}
+
 if ($enabled) {
     $current = Invoke-L12MaintenanceChange 'maintenance/end' $version
     $after = Get-L12MaintenanceFlags $current
@@ -150,3 +192,10 @@ if ($scheduledEnabled) {
 }
 Assert-L12ServerOpen
 exit 0
+
+} finally {
+    if ($ReleaseAction -ne 'Manual' -and [string]::IsNullOrWhiteSpace($credentials.Token)) {
+        try { $null=Invoke-RestMethod -Method Delete -Uri "$LoginBaseUrl/api/auth/sessions/current" -Headers $headers -TimeoutSec 15 }
+        catch { Write-Warning '本次运维登录退出未确认，请核对会话' }
+    }
+}

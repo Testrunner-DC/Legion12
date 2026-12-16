@@ -26,7 +26,8 @@ public sealed class RoomWorkIsolationTests : IAsyncLifetime
         await _recorder.DisposeAsync();
         using var connection = new SqliteConnection($"Data Source={_path}");
         SqliteConnection.ClearPool(connection);
-        foreach (var suffix in new[] { "", "-wal", "-shm" }) File.Delete(_path + suffix);
+        foreach (var suffix in new[] { "", "-wal", "-shm" })
+            await TestInfrastructure.TestStorageIsolationTests.DeleteFixtureAsync(() => File.Delete(_path + suffix));
     }
 
     private static L12GameEngine Game(string id, string roomCode) => new(Catalog, id, roomCode, 83125,

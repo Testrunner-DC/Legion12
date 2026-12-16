@@ -23,4 +23,40 @@ public sealed class TestStorageIsolationTests
         }
         finally { File.Delete(probe); }
     }
+
+    [Fact]
+    public async Task Cleanup_RetriesOnlyTransientLocksAndSurfacesPersistentFailures()
+    {
+        int attempts = 0;
+        await DeleteFixtureAsync(() => {
+            if (++attempts < 3) throw new IOException("in use", unchecked((int)0x80070020));
+        });
+        Assert.Equal(3, attempts);
+        attempts = 0;
+        await Assert.ThrowsAsync<IOException>(() => DeleteFixtureAsync(() => {
+            attempts++;
+            throw new IOException("other error");
+        }));
+        Assert.Equal(1, attempts);
+        attempts = 0;
+        await Assert.ThrowsAsync<IOException>(() => DeleteFixtureAsync(() => {
+            attempts++;
+            throw new IOException("locked", unchecked((int)0x80070021));
+        }));
+        Assert.Equal(6, attempts);
+    }
+
+    // Retry the fixture's own idempotent deletion only, after disposal. Never retry a test.
+    internal static async Task DeleteFixtureAsync(Action delete)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try { delete(); return; }
+            catch (IOException e) when (attempt < 5 &&
+                e.HResult is unchecked((int)0x80070020) or unchecked((int)0x80070021))
+            {
+                await Task.Delay(25 << attempt);
+            }
+        }
+    }
 }
