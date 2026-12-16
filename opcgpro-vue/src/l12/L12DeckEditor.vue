@@ -272,7 +272,10 @@ try {
   collapsedSections.value = { ...collapsedSections.value, ...JSON.parse(localStorage.getItem(SECTION_STORAGE_KEY) || '{}') }
 } catch { /* 使用默认分区状态 */ }
 
-watch([deckName, masterId, counts, benchCounts, specialIds, alternateArtSelections, alternateArtCopies, representativeCardIds], () => editorContentRevision.value++, { deep: true, flush: 'sync' })
+// Keep synchronous dirty tracking, but only traverse the edited field.
+for (const field of [deckName, masterId, counts, benchCounts, specialIds, alternateArtSelections, alternateArtCopies, representativeCardIds]) {
+  watch(field, () => editorContentRevision.value++, { deep: true, flush: 'sync' })
+}
 watch(collapsedSections, value => localStorage.setItem(SECTION_STORAGE_KEY, JSON.stringify(value)), { deep: true })
 
 const factionLabels: Record<string, string> = {
@@ -386,6 +389,7 @@ const entries = computed(() => Object.entries(counts.value)
   .filter(entry => entry.card)
   .sort((a, b) => compareDeckCards(a.card, b.card, selectedMaster.value?.faction)))
 watch(counts, value => {
+  if (!representativeCardIds.value.length) return
   const available = new Set(Object.entries(value).filter(([, count]) => count > 0).map(([id]) => id.toLowerCase()))
   const remaining = representativeCardIds.value.filter(id => available.has(id.toLowerCase()))
   if (remaining.length !== representativeCardIds.value.length) representativeCardIds.value = remaining

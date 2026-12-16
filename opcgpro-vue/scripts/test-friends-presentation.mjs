@@ -50,7 +50,26 @@ for (const file of ['FriendsPage.vue', 'SocialPopover.vue']) {
   let script = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
   script = script.replace('defineProps<', '__defineProps<').replace('defineEmits<', '__defineEmits<')
   // Compile the real setup script, retaining actual computed and selection behavior.
-  const model = evaluate(`function __defineProps<T>():T{return {} as T};function __defineEmits<T>():any{return ()=>{}};\n${script}\nexport { selectedId, selected }; export const rows = typeof orderedFriends === 'undefined' ? ${file === 'FriendsPage.vue' ? 'friends' : 'computed(() => friendResource.friends)'} : orderedFriends`, dependencies)
+  const model = evaluate(`function __defineProps<T>():T{return {} as T};function __defineEmits<T>():any{return ()=>{}};\n${script}\nexport { selectedId, selected ${file === 'FriendsPage.vue' ? ', rosterQuery, visibleFriends, onlineCount' : ''} }; export const rows = typeof orderedFriends === 'undefined' ? ${file === 'FriendsPage.vue' ? 'friends' : 'computed(() => friendResource.friends)'} : orderedFriends`, dependencies)
+  if (file === 'FriendsPage.vue') test('live search follows renames, presence, removal and fallback counts', () => {
+    const names = () => Array.from(model.visibleFriends.value, friend => friend.username)
+    assert.equal(model.onlineCount.value, 2)
+    model.rosterQuery.value = ' AbC '
+    friends[0].username = 'abc one'
+    friends[1].username = 'ABC two'
+    assert.deepEqual(names(), ['ABC two', 'abc one'])
+    presence[0].online = true
+    assert.deepEqual(names(), ['abc one', 'ABC two'])
+    assert.equal(model.onlineCount.value, 3)
+    const removed = friends.shift()
+    assert.deepEqual(names(), ['ABC two'])
+    friends.unshift(removed)
+    presence[0].online = false
+    friends[0].username = '离线'
+    friends[1].username = '兜底在线'
+    assert.deepEqual(names(), [])
+    model.rosterQuery.value = ''
+  })
   const ids = () => Array.from(model.rows.value, friend => friend.accountId)
   test(`${file} stable online-first, presence false overrides fallback true`, () => assert.deepEqual(ids(), ['fallback', 'online', 'offline', 'missing']))
   test(`${file} presence changes preserve selected conversation and same-group order`, () => {

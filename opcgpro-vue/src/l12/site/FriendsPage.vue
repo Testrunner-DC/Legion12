@@ -5,7 +5,7 @@ import { connect, inviteFriend, l12State, setSpectateTarget, spectateRoom } from
 import { friendApi, platformState, type PlatformFriend } from '@/l12/platform'
 import { friendResource, refreshFriendResource, resetFriendResource } from '@/l12/friendResource'
 import { useActionGate } from '@/l12/useActionGate'
-import { isFriendOnline, onlineFirstFriends } from '@/l12/friendListPresentation'
+import { isFriendOnline, partitionFriends } from '@/l12/friendListPresentation'
 import { chatResource } from '../chatResource'
 import ChatPanel from './ChatPanel.vue'
 const FriendHistoryPanel = defineAsyncComponent(() => import('./FriendHistoryPanel.vue'))
@@ -39,15 +39,20 @@ const notice = ref('')
 const incoming = computed(() => requests.value.filter(item => item.direction === 'incoming'))
 const outgoing = computed(() => requests.value.filter(item => item.direction === 'outgoing'))
 const presenceById = computed(() => new Map(presence.value.map(item => [item.accountId, item])))
-const orderedFriends = computed(() => onlineFirstFriends(friends.value, presenceById.value))
-const onlineFriends = computed(() => friends.value.filter(item => isFriendOnline(item, presenceById.value)))
+const friendPartition = computed(() => partitionFriends(friends.value, presenceById.value))
+const orderedFriends = computed(() => friendPartition.value.ordered)
+const onlineCount = computed(() => friendPartition.value.onlineCount)
 const selected = computed(() => friends.value.find(item => item.accountId === selectedId.value) ?? orderedFriends.value[0])
 const selectedPresence = computed(() => selected.value ? presenceById.value.get(selected.value.accountId) : undefined)
 const selectedOnline = computed(() => Boolean(selected.value && isFriendOnline(selected.value, presenceById.value)))
 const rosterQuery = ref('')
+// Name changes invalidate the search labels. Presence changes only reorder matches.
+const rosterNames = computed(() => new Map(friends.value.map(friend => [friend, friend.username.toLocaleLowerCase()] as const)))
 const visibleFriends = computed(() => {
   const term = rosterQuery.value.trim().toLocaleLowerCase()
-  return term ? orderedFriends.value.filter(friend => friend.username.toLocaleLowerCase().includes(term)) : orderedFriends.value
+  if (!term) return orderedFriends.value
+  const names = rosterNames.value
+  return orderedFriends.value.filter(friend => names.get(friend)?.includes(term))
 })
 const unread = (id: string) => chatResource.state.threads[JSON.stringify(['friend', id, ''])]?.unread ?? 0
 function activity(friend: PlatformFriend) {
@@ -263,7 +268,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="friends-page" :aria-busy="actionBusy" :style="{ '--friends-head-height': headHeight + 'px' }">
     <div ref="pageHead" class="friends-page-head">
-      <header><h1>好友</h1><span><i class="online"/>{{ onlineFriends.length }} 位在线</span></header>
+      <header><h1>好友</h1><span><i class="online"/>{{ onlineCount }} 位在线</span></header>
       <nav class="tabs" aria-label="好友管理">
         <button :aria-pressed="tab === 'friends'" @click="narrow && detail ? backToList() : (tab = 'friends')">好友 ({{ friends.length }})</button>
         <button :aria-pressed="tab === 'requests'" @click="tab = 'requests'">申请 <b :class="{ pending: incoming.length }">{{ incoming.length }}</b></button>

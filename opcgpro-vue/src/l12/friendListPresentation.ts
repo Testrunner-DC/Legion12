@@ -6,8 +6,12 @@ export function isFriendOnline(friend: FriendStatus, presence: ReadonlyMap<strin
 }
 
 /** Stable linear partition: never mutate resource order or conversation selection. */
-export function onlineFirstFriends<T extends FriendStatus>(friends: readonly T[], presence: ReadonlyMap<string, { online?: boolean }>): T[] {
+export function partitionFriends<T extends FriendStatus>(friends: readonly T[], presence: ReadonlyMap<string, { online?: boolean }>) {
   const online: T[] = [], offline: T[] = []
   for (const friend of friends) (isFriendOnline(friend, presence) ? online : offline).push(friend)
-  return online.concat(offline)
+  return { ordered: online.concat(offline), onlineCount: online.length }
+}
+
+export function onlineFirstFriends<T extends FriendStatus>(friends: readonly T[], presence: ReadonlyMap<string, { online?: boolean }>): T[] {
+  return partitionFriends(friends, presence).ordered
 }

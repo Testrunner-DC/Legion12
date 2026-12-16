@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "20261217-perf-lists",
+  "date": "2026-12-17",
+  "audience": "internal",
+  "reason": "缩小好友状态、牌库修订和回放筛选重复读取范围。界面和功能不变，仅验证了本地计算耗时。",
+  "paths": [
+    "opcgpro-vue/src/l12/friendListPresentation.ts",
+    "opcgpro-vue/src/l12/site/FriendsPage.vue",
+    "opcgpro-vue/src/l12/L12DeckEditor.vue",
+    "opcgpro-vue/src/l12/ReplayPage.vue"
+  ]
+}

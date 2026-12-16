@@ -86,13 +86,21 @@ const replayIndex = computed(() => {
   return detail.value ? buildReplayIndex(detail.value, isAdminReplay.value) : { rounds: [], events: [] }
 })
 const indexedRounds = computed(() => [...new Set(replayIndex.value.rounds.map(item => item.round))])
-const filteredIndexEvents = computed(() => replayIndex.value.events.filter(item =>
-  (indexRound.value === '' || item.round === indexRound.value)
-  && (!indexCategory.value || item.category === indexCategory.value)
-  && (!indexSearch.value.trim() || item.label.includes(indexSearch.value.trim()))))
+const filteredIndexEvents = computed(() => {
+  const { events } = replayIndex.value
+  const round = indexRound.value
+  const category = indexCategory.value
+  const term = indexSearch.value.trim()
+  if (round === '' && !category && !term) return events
+  return events.filter(item => (round === '' || item.round === round)
+    && (!category || item.category === category)
+    && (!term || item.label.includes(term)))
+})
 const visibleIndexEvents = computed(() => filteredIndexEvents.value.slice(indexPage.value * indexPageSize, (indexPage.value + 1) * indexPageSize))
-const visibleRoundStarts = computed(() => replayIndex.value.rounds.filter(item =>
-  item.round === (indexRound.value || currentGame.value?.round)).slice(0, 4))
+const visibleRoundStarts = computed(() => {
+  const round = indexRound.value || currentGame.value?.round
+  return replayIndex.value.rounds.filter(item => item.round === round).slice(0, 4)
+})
 const totalSteps = computed(() => { archiveVersion.value; return archive.value?.total ?? detail.value?.commands.length ?? 0 })
 const atFirst = computed(() => selectedStep.value <= 0)
 const atLast = computed(() => selectedStep.value >= totalSteps.value - 1)
@@ -273,7 +281,8 @@ async function next() {
 function openIndex() {
   stop()
   if (indexOpen.value) return closeIndex()
-  const current = filteredIndexEvents.value.findIndex(item => item.step === selectedStep.value)
+  const step = selectedStep.value
+  const current = filteredIndexEvents.value.findIndex(item => item.step === step)
   if (current >= 0) indexPage.value = Math.floor(current / indexPageSize)
   indexOpen.value = true
   void nextTick(() => {
