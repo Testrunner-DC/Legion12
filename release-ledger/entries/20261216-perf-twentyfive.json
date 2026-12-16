@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-perf-twentyfive",
+  "date": "2026-12-16",
+  "audience": "internal",
+  "reason": "移区事件按当前批次复用目的地集合，保留原有卡面、动画、顺序与玩家可见性。迁移仅离线演练。",
+  "paths": [
+    "opcgpro-vue/src/l12/game/visualTransitionProjection.ts",
+    "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue"
+  ]
+}
