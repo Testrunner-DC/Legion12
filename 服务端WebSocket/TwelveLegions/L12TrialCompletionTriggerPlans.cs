@@ -404,12 +404,23 @@ public sealed partial class L12GameEngine
         {
             ["trialSegment"] = next.ToString(),
         };
+        // 选择与顺序属于整次试炼，结算回执仅属于刚结束的响应窗口。
+        // 若继承上一段的结果，成功的后段会被记为 fizzle，且不再发布自己的终态。
+        data.Remove("effectResultPublished");
+        data.Remove("effectResultStatus");
+        data.Remove("effectFailureReason");
+        data.Remove("effectPlayerReason");
+        data.Remove(EffectProcessedPublicTargetIdDataKey);
+        data.Remove(EffectProcessedPublicTargetNameDataKey);
+        data.Remove("presentationSceneId");
+        // presentationFlow 与 declared:* 一起标识整次选择，保留它以重新解析场景。
         var text = plan == "sky-city"
             ? StarterSkySegmentText(item.Data.GetValueOrDefault("skySegments", string.Empty)
                 .Split('|', StringSplitOptions.RemoveEmptyEntries)[next])
             : next == 1
                 ? "湖中仙女的馈赠：墓地所有亚瑟王返回牌库并重洗"
                 : "湖中仙女的馈赠：本回合亚瑟王登场费用-3";
+        data["stackText"] = text;
         PushEffect(item.Controller, source, "trial-complete", text, data: data);
     }
 

@@ -170,6 +170,9 @@ public sealed class AtomicReviewBatch6BRegressionTests
         Assert.Contains(arthur, player.Graveyard);
         Assert.DoesNotContain(arthur, player.Library);
         Assert.Equal(game.State.TurnSerial, player.S2ArthurDiscountUntilTurn);
+        var outcomes = game.CardFactSignals.Where(f => f.CardInstanceId == "batch6b-lake-lady"
+            && f.Data?.GetValueOrDefault("trigger") == "trial-complete").Select(f => f.Kind);
+        Assert.Equal(new[] { "negate", "resolve" }, outcomes);
     }
 
     [Fact]

@@ -176,6 +176,20 @@ public sealed class CounterBlockAuthorityRegressionTests
             Choice: absolute.InstanceId)).Accepted);
         var costPrompt = FindPrompt(game,
             prompt => prompt.ValidChoices.Contains(absoluteCost.InstanceId), "绝对防御未要求弃置手牌费用");
+        Assert.Contains("抵挡本次进攻", costPrompt.Presentation!.Instruction);
+        Assert.DoesNotContain("仅无效", costPrompt.Presentation.Instruction);
+        Assert.True(game.Handle(1, new L12Command("resolvePrompt", PromptId: costPrompt.PromptId,
+            Choice: "cancel")).Accepted);
+        Assert.Contains(absoluteCost, game.State.Players[1].Hand);
+        Assert.Same(absolute, game.State.Players[1].Field[1][0]);
+        var renewed = Assert.Single(game.State.PendingPrompts);
+        Assert.Equal(1, renewed.PlayerIndex);
+        Assert.Contains(absolute.InstanceId, renewed.ValidChoices);
+        Assert.True(game.Handle(1, new L12Command("resolvePrompt", PromptId: renewed.PromptId,
+            Choice: absolute.InstanceId)).Accepted);
+        var originalTarget = costPrompt.StackItemId;
+        costPrompt = Assert.Single(game.State.PendingPrompts);
+        Assert.Equal(originalTarget, costPrompt.StackItemId);
         Assert.True(game.Handle(1, new L12Command("resolvePrompt", PromptId: costPrompt.PromptId,
             Choice: absoluteCost.InstanceId)).Accepted);
         var landlordPrompt = FindPrompt(game,
