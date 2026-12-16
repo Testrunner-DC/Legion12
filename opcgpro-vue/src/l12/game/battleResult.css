@@ -3,7 +3,12 @@
   --x:72%; --y:50%; --card-h:min(61cqh,41cqw);
   position:relative; isolation:isolate; width:100%; height:100%; min-height:300px;
   text-align:left; color:#edf1eb; font-size:clamp(14px,1.15cqw,22px);
-  background:radial-gradient(ellipse at 26% 0,#1844568f,transparent 55%),
+}
+.report-backdrop {
+  position:absolute; inset:0; z-index:-1; pointer-events:none;
+  background:url('./reportSurface.svg') repeat,
+    linear-gradient(126deg,transparent 12%,#81c7da09 29%,transparent 31% 66%,#78b5cc07 68%,transparent 84%),
+    radial-gradient(ellipse at 26% 0,#1844568f,transparent 55%),
     radial-gradient(ellipse at var(--x) var(--y),var(--result-glow),transparent 41%),
     linear-gradient(117deg,#0e2028,#071319 60%,#0b1b23);
 }
@@ -57,8 +62,8 @@ dd { margin:.18em 0 0; font-weight:600; line-height:1.15; font-size:min(2.64cqw,
 .report-bars b:last-child { text-align:right }
 .report-bars i { display:flex; height:4px; background:#b9d1d51a }
 .report-bars i.own { justify-content:flex-end }
-.report-bars em { height:100%; background:linear-gradient(90deg,currentColor,color-mix(in srgb,currentColor 65%,transparent)) }
-.report-bars .own em { rotate:180deg }
+.report-bars em { transform-origin:left; height:100%; background:linear-gradient(90deg,currentColor,color-mix(in srgb,currentColor 65%,transparent)) }
+.report-bars .own em { transform-origin:right; background:linear-gradient(-90deg,currentColor,color-mix(in srgb,currentColor 65%,transparent)) }
 .report-graph { position:relative; flex:1; min-height:0; margin:.45em }
 .report-graph svg,.report-graph button { position:absolute; inset:0; width:100%; height:100%; overflow:visible }
 .report-round { flex:none; justify-content:space-between; gap:.56em; font-size:.9em; white-space:nowrap }

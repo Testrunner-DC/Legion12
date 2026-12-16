@@ -115,6 +115,14 @@ try {
     await load(viewport, 'game-over=1')
     const gameOver = page.locator('.game-over')
     await gameOver.waitFor()
+    const delays = await gameOver.evaluate(root => [
+      '.report-head', '.report-metrics', '.report-key', '.report-bars > div:first-child',
+      '.report-bars > div:nth-child(2)', '.report-bars > div:last-child', '.report-copy footer',
+    ].map(selector => root.querySelector(selector).getAnimations()[0]?.effect.getTiming().delay))
+    assert.ok(delays.every((delay, index) => delay > (delays[index - 1] ?? 0)),
+      `game over ${suffix} must reveal the outcome, metrics, rows and actions in order`)
+    await gameOver.locator('.report-copy footer').evaluate(footer =>
+      Promise.all(footer.getAnimations().map(animation => animation.finished)))
     await inside('.game-over', `game over ${suffix}`)
     const gameOverText = (await gameOver.innerText()).replace(/\s+/g, '')
     for (const forbidden of ['双方都离开后关闭房间', '最长保留30分钟', '点击返回后才离开本局', '服务器保留', '结果将保留在此处', 'REV'])

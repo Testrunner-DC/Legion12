@@ -5,7 +5,7 @@ import { audioPreferences, l12AnimationDuration } from '../audioPreferences'
 import { deploymentPath } from '../deploymentBase'
 import type { GameState } from '../types'
 
-const props = defineProps<{ game: GameState; title: string; reason: string; mode: string }>()
+const props = defineProps<{ game: GameState; title: string; reason: string; mode: string; skipIntro?: boolean }>()
 const mine = computed(() => props.game.players[props.game.you])
 const rival = computed(() => props.game.players[1 - props.game.you])
 const rounds = computed(() => props.game.battleReport ?? [])
@@ -49,13 +49,20 @@ function pickRound(event: MouseEvent) {
   selected.value = Math.round(Math.min(1, Math.max(0, fraction)) * (rounds.value.length - 1))
 }
 const step = (offset: number) => { selected.value = Math.max(0, Math.min(rounds.value.length - 1, selected.value + offset)) }
-let flight: Animation | undefined
-const stop = () => { flight?.cancel(); flight = undefined }
-onMounted(() => {
-  const host = card.value
-  const durationMs = l12AnimationDuration(790)
+const report = ref<HTMLElement>()
+const entrance: Animation[] = []
+function stop() {
+  // Layout and final values are already present. Cancelling reveals them immediately.
+  for (const animation of entrance.splice(0)) animation.cancel()
+}
+function animate(element: Element, frames: Keyframe[], delay: number, duration: number, easing = 'ease-out') {
+  entrance.push(element.animate(frames, {
+    delay: l12AnimationDuration(delay), duration: l12AnimationDuration(duration), easing, fill: 'backwards'
+  }))
+}
+function flyCard(host: HTMLElement) {
   const source = document.querySelector<HTMLElement>(`.mini-master[data-card-instance-id="master-${props.game.you}"] .master-art`)
-  if (!host || !durationMs || !source || !source.getClientRects().length) return
+  if (!source || !source.getClientRects().length) return
   const origin = source.getBoundingClientRect(), target = host.getBoundingClientRect()
   if (!target.width || !origin.width || !origin.height) return
   const rotated = document.documentElement.dataset.l12Rotated === 'true'
@@ -65,12 +72,38 @@ onMounted(() => {
   const scale = Math.min(origin.width / target.width, origin.height / target.height)
   const pose = (a: number, b: number, size: number, tilt: number) =>
     `translate3d(${a}px,${b}px,0) scale(${size}) rotate(${tilt}deg)`
-  flight = host.animate([
-    { transform: pose(x,y,scale,0) },
-    { offset:.25, transform: pose(x*.88,y*.68,Math.max(scale,.36),-4) },
-    { offset:.78, transform: pose(x*.035,y*-.08,1.015,2) },
-    { transform:'none' }
-  ], { duration:durationMs, easing:'cubic-bezier(.26,.08,.18,1)' })
+  animate(host, [
+    { transform: pose(x, y, scale, 0) },
+    { offset: .18, transform: pose(x * .88, y * .66, scale + (1 - scale) * .2, -3) },
+    { offset: .72, transform: pose(x * .24, y * .02, .9, 1.4) },
+    { transform: 'none' }
+  ], 0, 1650, 'cubic-bezier(.36,.07,.5,1)')
+}
+onMounted(() => {
+  const root = report.value
+  if (!root || props.skipIntro || audioPreferences.animation === 'off') return
+  if (card.value) flyCard(card.value)
+  const reveal = (element: Element, delay: number, duration: number, rise = 6) => animate(element, [
+    { opacity: 0, visibility: 'hidden', transform: 'translateY(' + rise + 'px)' },
+    { opacity: 1, visibility: 'visible', transform: 'none' }
+  ], delay, duration)
+  const show = (selector: string, delay: number, duration: number) =>
+    root.querySelectorAll(selector).forEach(element => reveal(element, delay, duration))
+
+  // Keep the board in view during lift-off, then lead the eye down the report.
+  const backdrop = root.querySelector('.report-backdrop')
+  if (backdrop) animate(backdrop, [{ opacity: 0 }, { opacity: 1 }], 0, 760)
+  show('header, .report-head', 460, 540)
+  show('.report-metrics', 920, 450)
+  show('.report-key, .report-missing', 1230, 380)
+  root.querySelectorAll('.report-bars > div').forEach((row, index) => {
+    const delay = 1380 + 140 * index
+    reveal(row, delay, 360, 3)
+    row.querySelectorAll('em').forEach(bar => animate(bar, [
+      { transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }
+    ], delay, 450))
+  })
+  show('footer', row.value ? 1830 : 1460, 380)
   window.addEventListener('resize', stop)
 })
 watch(() => audioPreferences.animation, stop)
@@ -78,7 +111,9 @@ onBeforeUnmount(() => { window.removeEventListener('resize', stop); stop() })
 </script>
 
 <template>
-  <section class="battle-report" :data-motion="audioPreferences.animation">
+  <section ref="report" class="battle-report" :data-motion="audioPreferences.animation"
+    @pointerdown.capture="stop" @focusin="stop">
+    <div class="report-backdrop" aria-hidden="true" />
     <div ref="card" class="report-flight" aria-hidden="true">
       <div class="report-float">
         <CardImage class="report-card" :card-id="mine.master.masterId" :legacy-url="mine.master.masterImageUrl"

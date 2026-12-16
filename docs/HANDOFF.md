@@ -1,5 +1,9 @@
 # 十二军团简短交接
 
+## 2026-12-16 UI-RESULT-MOTION-1216　结算动效及底纹
+
+见 CLIENT-20261216-UI-RESULT-MOTION，基线 8a4fa3404。主宰飞入 1.65 秒，完整数据约 2.21 秒可见。点击可跳过。沿用快速与关闭偏好。D:/GPT/Legion12/artifacts/ui-result-motion-1216/battle.webm 为真实组件模拟录屏。未推送、未部署，交主线集成。
+
 ## 2026-12-16 UI-SETTLEMENT-1216　终局双边战报
 
 见 CLIENT-20261216-UI-SETTLEMENT，基线 3e71858d0。战报仅在终局面向玩家投影，主宰卡轻透视漂浮，移除法阵。已有检查点增加可空 battle_report 列，不改变权威状态及哈希。验证在 D:/GPT/Legion12/artifacts/ui-settlement-1216。主线接入时协调 MatchRecorder.Journal.cs、MatchRecorder.CardFacts.cs 和三份共享文档，使用统一部署流程。未推送或操作正式库。

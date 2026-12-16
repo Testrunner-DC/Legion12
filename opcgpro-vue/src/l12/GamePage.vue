@@ -283,6 +283,10 @@ watch(() => [l12State.gmEnabled, l12State.refereeControlsEnabled, l12State.room?
 }, { immediate: true, flush: 'sync' })
 const reportEnabled = computed(() => !tutorial.value && !l12State.spectating)
 const gameOverMinimized = ref(false)
+const minimizedReportId = ref<string>()
+watch(gameOverMinimized, minimized => {
+  if (minimized) minimizedReportId.value = game.value?.matchId
+})
 const opponentConnected = computed(() => game.value ? battlePlayerConnection(l12State, 1 - game.value.you) : null)
 function openBattleSettings(event?: Event) {
   settingsOpener.value = rememberSettingsOpener(event)
@@ -469,6 +473,7 @@ async function retryGameLoad() {
         data-ui-contract="manual-game-over-exit" role="dialog" aria-modal="true" aria-label="对局结果">
         <button class="game-over-minimize" type="button" aria-label="最小化对局结果" @click="gameOverMinimized = true">—</button>
         <BattleResult v-if="reportEnabled" :key="game.matchId" :game="game" :reason="playerFacingWinnerReason"
+          :skip-intro="minimizedReportId === game.matchId"
           :title="gameOverTitle(game, false, Boolean(agreedDraw))"
           :mode="settlement || l12State.room?.options?.matchModeId === 'ranked' ? '排位匹配' : game.tournamentId ? '赛事对局' : l12State.room?.sandbox ? '测试沙盒' : '对局结算'">
           <template #rank>
@@ -590,7 +595,7 @@ async function retryGameLoad() {
 .game-over button:disabled { opacity:.55 }
 
 .game-over.with-report {
-  display:block; container-type:size; padding:0!important; background:#09171e;
+  display:block; container-type:size; padding:0!important; background:#040e1599;
   overflow:auto; backdrop-filter:none; animation:none;
 }
 .game-over.with-report .result-return {
