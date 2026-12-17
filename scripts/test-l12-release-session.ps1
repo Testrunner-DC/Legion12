@@ -131,6 +131,41 @@ try {
     if ($fixture.maintenance -or $fixture.ends -ne 2 -or $fixture.deploys -ne 2){throw 'previous release not reopened'}
     & $scriptFile @options -Phase Prepare -RefreshCandidate
     if ($fixture.maintenance -or $fixture.deploys -ne 2){throw 'rehearsal must not repeat publish'}
+    $options.OutputRoot="$root/manual"
+    $fixture.fail=$false
+    $manual=$fixture.version
+    Expect-Rejection {& $scriptFile @options -Phase Prepare -AdoptImmediateVersion $manual}
+    $fixture.maintenance=$true
+    $fixture.scheduled=$true
+    Expect-Rejection {& $scriptFile @options -Phase Prepare -AdoptImmediateVersion $manual}
+    $fixture.scheduled=$false
+    Expect-Rejection {& $scriptFile @options -Phase Prepare}
+    Expect-Rejection {& $scriptFile @options -Phase Prepare -AdoptImmediateVersion ($manual+1)}
+    $fixture.games=1
+    Expect-Rejection {& $scriptFile @options -Phase Prepare -AdoptImmediateVersion $manual}
+    $fixture.games=0
+    & $scriptFile @options -Phase Prepare -AdoptImmediateVersion $manual
+    if (!$fixture.maintenance -or $fixture.version -ne $manual -or $fixture.deploys -ne 2){throw 'manual preflight changed state'}
+    Expect-Rejection {& $scriptFile @options -Phase Publish}
+    $fixture.version++
+    Expect-Rejection {& $scriptFile @options -Phase Publish -AdoptImmediateVersion $manual}
+    Expect-Rejection {& $scriptFile @options -Phase Publish -AdoptImmediateVersion $fixture.version}
+    $fixture.version--
+    & $scriptFile @options -Phase Publish -AdoptImmediateVersion $manual
+    & $scriptFile @options -Phase Resume
+    if ($fixture.maintenance -or $fixture.version -ne $manual+1 -or $fixture.deploys -ne 3 -or $fixture.ends -ne 3){throw 'manual release repeated'}
+    $options.OutputRoot="$root/manual-failed"
+    $fixture.commit=$start
+    $fixture.maintenance=$true
+    $fixture.fail=$true
+    $manual=$fixture.version
+    & $scriptFile @options -Phase Prepare -AdoptImmediateVersion $manual
+    Expect-Rejection {& $scriptFile @options -Phase Publish -AdoptImmediateVersion $manual}
+    Expect-Rejection {& $scriptFile @options -Phase Resume}
+    if (!$fixture.maintenance -or $fixture.version -ne $manual -or $fixture.deploys -ne 4 -or $fixture.ends -ne 3){
+        throw 'failure or resume released an operator hold'
+    }
+    'PASS explicit manual hold, mismatch, live game, ticket drift, single finish, failure retains manual hold'
     'PASS release session, six scopes, scheduled maintenance, active games, mismatch, owner change, resume, no duplicate, recovery'
 } finally {
     $env:L12_DEPLOY_ADMIN_USERNAME=$oldName

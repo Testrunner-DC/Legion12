@@ -14,6 +14,9 @@ param(
     [switch]$ParallelQualification,
     [switch]$RequireFull,
     [switch]$RefreshCandidate,
+    # The operator must explicitly assign this exact, already active config version
+    # to the release. Never infer ownership from an enabled maintenance switch.
+    [ValidateRange(0,9223372036854775807)][long]$AdoptImmediateVersion=0,
     [switch]$ProductionAuthorized
 )
 $ErrorActionPreference='Stop'
@@ -43,6 +46,12 @@ function Get-CurrentReleaseState([string]$Commit) {
     if ($LASTEXITCODE -ne 0 -or $null -eq $s -or $s.commit -cne $Commit) {throw '发布状态回读失败'}
     Save-ReleaseEvent 'state' $s
     return $s
+}
+function Assert-ManualHold($State,[long]$Version) {
+    if (!$State.immediate -or $State.scheduled -or !$State.blocked -or $State.health -cne 'maintenance' -or
+        $State.version -ne $Version -or $State.games -ne 0) {
+        throw '手动维护版本、准入或活动状态不匹配'
+    }
 }
 function Assert-Candidate {
     $remote=git ls-remote --exit-code origin refs/heads/main
@@ -91,7 +100,10 @@ try {
     if ($Phase -ne 'Resume') {
         Assert-Candidate
         $current=Get-CurrentReleaseState $Base
-        if ($current.immediate){throw '其他维护正在进行'}
+        if ($AdoptImmediateVersion -gt 0) {
+            Assert-ManualHold $current $AdoptImmediateVersion
+            Save-ReleaseEvent 'assigned-existing-maintenance' $current
+        } elseif ($current.immediate){throw '其他维护正在进行'}
         if (Test-Path $heldPath) {
             # Only a recovered, checked old release may start a fresh rehearsal.
             if ($Phase -ne 'Prepare' -or !$RefreshCandidate) {throw '本批已有执行记录，禁止重复切换'}
@@ -123,7 +135,11 @@ try {
         Assert-Candidate
         & $deploy -ArtifactManifest $manifestPath -PreparedRelease -SnapshotCodec $SnapshotCodec -DryRun
         if ($LASTEXITCODE){throw '演练失败'}
-        $ticket=[ordered]@{base=$Base;commit=$head;codec=$SnapshotCodec;scope=$scope;preparedAt=[DateTimeOffset]::UtcNow.ToString('o');
+        if ($AdoptImmediateVersion -gt 0) {
+            $check=Get-CurrentReleaseState $Base
+            Assert-ManualHold $check $AdoptImmediateVersion
+        }
+        $ticket=[ordered]@{adoptedVersion=$AdoptImmediateVersion;base=$Base;commit=$head;codec=$SnapshotCodec;scope=$scope;preparedAt=[DateTimeOffset]::UtcNow.ToString('o');
             manifest=(Get-FileHash $manifestPath).Hash;archive=$manifest.releaseSha256;indexSha256=(Get-FileHash $index).Hash.ToLowerInvariant()}
         $ticket|ConvertTo-Json|Set-Content $ticketPath -Encoding utf8
         Save-ReleaseEvent 'prepared' $ticket
@@ -132,7 +148,9 @@ try {
     $ticket=Get-Content $ticketPath -Raw|ConvertFrom-Json
     if ($ticket.base -cne $Base -or $ticket.commit -cne $head -or $ticket.manifest -cne (Get-FileHash $manifestPath).Hash -or
         $ticket.archive -cnotmatch '^[a-f0-9]{64}$'){throw '候选交付内容已改变'}
+    $preparedVersion=if($ticket.PSObject.Properties['adoptedVersion']){[long]$ticket.adoptedVersion}else{0L}
     if ($Phase -eq 'Publish') {
+        if ($preparedVersion -ne $AdoptImmediateVersion){throw '原预演和本次授权的维护版本不符'}
         if ($current.games -ne 0){throw '仍有真实对局，保留候选并等待空闲'}
         $manifest=Get-Content $manifestPath -Raw|ConvertFrom-Json
         if ((Get-FileHash $manifest.releaseArchive).Hash -ne $ticket.archive -or (Get-FileHash $manifest.cardAssetsArchive).Hash -ne $manifest.cardAssetsSha256){throw '归档漂移'}
@@ -140,20 +158,27 @@ try {
         $sshOptions=@(Resolve-L12SshOptions -RepositoryRoot $repo -RemoteServer 'root@legion-12.com')
         $package="/opt/legion12-deployment/incoming/l12-release-$head.tar.gz"
         ssh @sshOptions 'root@legion-12.com' "test -f '$package' && test ! -L '$package' && echo '$($ticket.archive)  $package' | sha256sum --check --status -"
-        if ($LASTEXITCODE){throw '服务器候选已变更，保持开放'}
-        Save-ReleaseEvent 'begin-request' $current
-        & $maintenance -ReleaseAction Begin -ExpectedCommit $Base -ExpectedConfigVersion $current.version -Reason '十二军团正式服更新'
-        if ($LASTEXITCODE){throw '核对维护回执后再继续，未调用切换'}
-        $held=[long]$current.version+1
+        if ($LASTEXITCODE){throw '服务器候选已变更，未进行切换'}
+        if ($AdoptImmediateVersion -gt 0) {
+            $held=[long]$current.version
+            Save-ReleaseEvent 'adopted-existing-maintenance' $held
+        } else {
+            Save-ReleaseEvent 'begin-request' $current
+            & $maintenance -ReleaseAction Begin -ExpectedCommit $Base -ExpectedConfigVersion $current.version -Reason '十二军团正式服更新'
+            if ($LASTEXITCODE){throw '核对维护回执后再继续，未调用切换'}
+            $held=[long]$current.version+1
+        }
         @{version=$held;manifest=$ticket.manifest}|ConvertTo-Json|Set-Content $heldPath -Encoding utf8
     }
     $ownership=Get-Content $heldPath -Raw|ConvertFrom-Json
     if ($ownership.manifest -cne $ticket.manifest) {throw '维护与本次候选不匹配'}
     $held=$ownership.version
+    if ($preparedVersion -gt 0 -and $held -ne $preparedVersion) {throw '手动维护归属与预演不一致'}
     try {
         if ($Phase -eq 'Publish') {
             $state=Get-CurrentReleaseState $Base
             if (!$state.immediate -or $state.version -ne $held -or $state.games -ne 0) {throw '活动或维护版本变化'}
+            if ($preparedVersion -gt 0) {Assert-ManualHold $state $preparedVersion}
             Save-ReleaseEvent 'cutover' $held
             & $deploy -ArtifactManifest $manifestPath -PreparedRelease -SnapshotCodec $ticket.codec *>&1 |
                 Tee-Object -FilePath "$dir/live.log" | Out-Host
@@ -174,6 +199,9 @@ try {
         # Never repeat deploy. Only restore admission on a confirmed healthy previous
         # release after native recovery has finished with no drain owner or fence.
         Save-ReleaseEvent 'interrupted' $held
+        # A manual hold is only released after successful public verification.
+        # Resume must honor the ticket even when no adoption option is passed.
+        if ($preparedVersion -gt 0) {throw}
         . "$PSScriptRoot/L12DeployTarget.ps1"
         $sshOptions=@(Resolve-L12SshOptions -RepositoryRoot $repo -RemoteServer 'root@legion-12.com')
         ssh @sshOptions 'root@legion-12.com' "flock -n /run/lock/legion12-deploy.lock test ! -e /opt/legion12-deployment/deployment-blocked.txt"
