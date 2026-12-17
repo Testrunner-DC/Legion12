@@ -1593,7 +1593,7 @@ public sealed partial class L12RoomManager
             var currentPolicy = CaptureOperationsPolicy();
             if (currentPolicy.IsNewGameEntryBlocked(DateTimeOffset.UtcNow))
                 return MaintenanceBlocked(sessionId, currentPolicy);
-            if (director && (ticket is null || room.IsSandbox || _platform?.CanDirectPublicGame(session.AccountId) != true))
+            if (director && (ticket is null || room.IsSandbox || _platform?.CanDirectPublicGame(session.AccountId, room.Options.MatchModeId) != true))
                 return Error(sessionId, "该对局不可导播");
             if (ticket is not null && !CanRedeemWatchTicket(session, room, ticket))
                 return Error(sessionId, WatchUnavailable);
@@ -1803,7 +1803,7 @@ public sealed partial class L12RoomManager
                 return Error(sessionId, error.Message, "tournamentRoomRejected");
             }
             if (director && !access.CanDirect)
-                return Error(sessionId, "仅管理员或本赛事主办者可导播非本人参赛的桌次", "tournamentRoomRejected");
+                return Error(sessionId, "本桌不可导播，请核对赛事资质、公开范围和参赛身份", "tournamentRoomRejected");
             if (!_rooms.TryGetValue(access.RoomCode, out var room) || room.Game is null)
                 return Error(sessionId, "本桌对局尚未开始", "tournamentRoomRejected");
             if (room.TournamentId != access.TournamentId || room.TournamentMatchId != access.MatchId)
@@ -1846,8 +1846,8 @@ public sealed partial class L12RoomManager
     private bool CanRecoverTournamentRoom(Room room, string accountId, bool spectator, bool director = false)
     {
         if (room.TournamentId is null || room.TournamentMatchId is null || _platform is null)
-            return !director || (room.TournamentId is null && IsPublicGame(room)
-                && _platform?.CanDirectPublicGame(accountId) == true);
+            return !director || (room.TournamentId is null && !room.IsSandbox && IsPublicGame(room)
+                && _platform?.CanDirectPublicGame(accountId, room.Options.MatchModeId) == true);
         try
         {
             var access = _platform.TournamentRoomAccess(accountId, room.TournamentId,
@@ -2888,8 +2888,8 @@ public sealed partial class L12RoomManager
                     }
                 }
                 else if (spectator.Director)
-                    authorized = room.TournamentId is null && room.Options.Spectating == "public"
-                        && _platform?.CanDirectPublicGame(spectator.AccountId) == true;
+                    authorized = room.TournamentId is null && !room.IsSandbox && room.Options.Spectating == "public"
+                        && _platform?.CanDirectPublicGame(spectator.AccountId, room.Options.MatchModeId) == true;
                 if (!authorized)
                 {
                     lock (room.Spectators) room.Spectators.Remove(id);

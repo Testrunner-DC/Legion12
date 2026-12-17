@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useDirectorAccess } from "../directorAccess"
-const { publicDirector } = useDirectorAccess()
+const { canDirectPublic } = useDirectorAccess()
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { l12State, listSpectatableRooms, spectatePublicRoom, spectateRoom, type WatchGame, type WatchMode } from '@/l12/net'
 import { platformState } from '@/l12/platform'
@@ -81,7 +81,7 @@ async function enter(game?: WatchGame, director = false) {
     if (!await props.ensureConnected() || signal?.aborted || blocked.value || l12State.room) return
     // Room state unmounts this panel. On rejection or a lost reply, allow retry.
     entryTimer = window.setTimeout(clearEntry, 8000)
-    if (director && !publicDirector.value) { clearEntry(); return }
+    if (director && (!game || !canDirectPublic(game.mode))) { clearEntry(); return }
     if (game) spectatePublicRoom(game.ticket, director)
     else spectateRoom(roomCode)
   } catch {
@@ -135,7 +135,7 @@ onBeforeUnmount(reset)
         <button class="watchbtn" :aria-label="'观战 ' + game.players[0].name + ' 对阵 ' + game.players[1].name" :disabled="entering" @click="enter(game)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12Q12 -4 23 12Q12 28 1 12Z"/><circle cx="12" cy="12" r="3"/></svg>观战
         </button>
-        <button v-if="publicDirector" class="watchbtn" :disabled="entering" @click="enter(game,true)">导播</button>
+        <button v-if="canDirectPublic(game.mode)" class="watchbtn" :disabled="entering" @click="enter(game,true)">导播</button>
         </div>
       </article>
       <div class="pag">

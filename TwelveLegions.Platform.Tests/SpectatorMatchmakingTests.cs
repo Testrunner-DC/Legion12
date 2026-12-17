@@ -739,6 +739,60 @@ public sealed class SpectatorMatchmakingTests
     }
 
     [Fact]
+    public async Task RankedDirectorNeedsActiveEligibilityOnTicketRedemptionAndRecovery()
+    {
+        await using var f = await Fixture.CreateAsync();
+        var admin = f.Store.Accounts().Single(a => a.Role == "admin");
+        var first = f.Connect("first");
+        var second = f.Connect("second");
+        var viewer = f.Connect("director");
+        var id = viewer.SessionId;
+        var audit = new L12AdminAuditContext("ranked-director-test");
+        f.Store.SelectRankedFaction(first.AccountId, "order");
+        f.Store.SelectRankedFaction(second.AccountId, "chaos");
+        await f.Manager.JoinMatchmakingAsync(first.SessionId, "ranked", null);
+        await f.Manager.JoinMatchmakingAsync(second.SessionId, "ranked", null);
+        string Ticket() => PayloadFor(f.Manager.ListSpectatableRooms(id, 1, "ranked", 1), id,
+            "spectatableRooms").GetProperty("rows")[0].GetProperty("ticket").GetString()!;
+        var ticket = Ticket();
+        PayloadFor(f.Manager.SpectatePublicRoom(id, ticket, director: true), id, "error");
+        f.Store.GrantTournamentEligibility(admin, viewer.AccountId, new("公开排位导播"), null, audit);
+        var frame = PayloadFor(f.Manager.SpectatePublicRoom(id, Ticket(), director: true), id, "gameState");
+        Assert.Equal("director", frame.GetProperty("observerView").GetString());
+        Assert.All(frame.GetProperty("state").GetProperty("players").EnumerateArray(),
+            p => Assert.Equal(JsonValueKind.Array, p.GetProperty("hand").ValueKind));
+        var resumed = PayloadFor(await f.Manager.RecoveryStateAsync(id), id, "gameState");
+        Assert.Equal("director", resumed.GetProperty("observerView").GetString());
+        f.Store.RevokeTournamentEligibility(admin, viewer.AccountId, new("撤销排位导播"), null, audit);
+        var denied = await f.Manager.RecoveryStateAsync(id);
+        Assert.DoesNotContain(denied, m => m.SessionId == id && m.IsGameState);
+        PayloadFor(denied, id, "roomLeft");
+        Assert.Empty(await f.Manager.RecoveryStateAsync(id));
+        PayloadFor(f.Manager.SpectatePublicRoom(id, Ticket(), director: true), id, "error");
+    }
+
+    [Fact]
+    public async Task ApprovedOrganizersCannotDirectFriendlyOrCasualGames()
+    {
+        await using var f = await Fixture.CreateAsync();
+        var admin = f.Store.Accounts().Single(a => a.Role == "admin");
+        await f.CreateObservationRoomAsync("friendly");
+        await f.Manager.JoinMatchmakingAsync(f.Connect("one").SessionId, "casual", null);
+        await f.Manager.JoinMatchmakingAsync(f.Connect("two").SessionId, "casual", null);
+        var viewer = f.Connect("visitor");
+        f.Store.GrantTournamentEligibility(admin, viewer.AccountId, new("公开赛事导播"), null,
+            new L12AdminAuditContext("not-all-modes"));
+        foreach (var mode in new[] { "casual", "friendly" })
+        {
+            Assert.True(f.Store.CanDirectPublicGame(admin.Id, mode));
+            var listing = PayloadFor(f.Manager.ListSpectatableRooms(viewer.SessionId, 3, mode, 1),
+                viewer.SessionId, "spectatableRooms");
+            var ticket = Assert.Single(listing.GetProperty("rows").EnumerateArray()).GetProperty("ticket").GetString();
+            PayloadFor(f.Manager.SpectatePublicRoom(viewer.SessionId, ticket, director: true), viewer.SessionId, "error");
+        }
+    }
+
+    [Fact]
     public async Task RankedDirectoryShowsTheActualPairOnlyToOtherViewers()
     {
         await using var f = await Fixture.CreateAsync();

@@ -115,15 +115,28 @@ try {
   assert.deepEqual(await page.evaluate(()=>{
     const {access,authState,platformState}=window.fixture
     const match={status:'running',canSpectate:true,playerAAccountId:'a',playerBAccountId:'b'}
-    const table={organizerAccountId:'host'}
+    const table={organizerAccountId:'host',visibility:'public'}
     const results=[]
-    for(const [id,role,verified] of [['ref','player',true],['host','player',true],['other','admin',true],['a','admin',true],['host','player',false]]){
-      platformState.account={id,role}
+    for(const [id,role,verified,status,disabled] of [
+      ['ref','player',true,'pending'],['host','player',true],['other','admin',true],
+      ['a','admin',true],['host','player',false],['visitor','player',true,'approved'],
+      ['visitor','player',true,'none'],['visitor','player',true,'approved',true],
+      ['b','player',true,'approved'],['visitor','player',false,'approved'],
+    ]){
+      platformState.account={id,role,tournamentEligibilityStatus:status,disabled}
       authState.verified=verified
-      results.push([access.canDirect(table,match),access.publicDirector.value])
+      results.push([access.canDirect(table,match),access.canDirect({...table,visibility:'code'},match),
+        access.canDirectPublic('ranked'),access.canDirectPublic('friendly'),access.canDirectPublic('casual'),
+        access.canDirect(table,{...match,canSpectate:false}),access.canDirect(table,{...match,status:'completed'})])
     }
     return results
-  }),[[false,false],[true,false],[true,true],[false,true],[false,false]])
+  }),[
+    [false,false,false,false,false,false,false],[true,true,false,false,false,false,false],
+    [true,true,true,true,true,false,false],[false,false,true,true,true,false,false],
+    [false,false,false,false,false,false,false],[true,false,true,false,false,false,false],
+    [false,false,false,false,false,false,false],[false,false,false,false,false,false,false],
+    [false,false,true,false,false,false,false],[false,false,false,false,false,false,false],
+  ])
   // Inspect the actual start frame, including which side of the 16:9 crop the card crosses.
   async function entersFrom(selector,edge) {
     const ok=await page.locator(selector).first().evaluate((el,edge)=>{

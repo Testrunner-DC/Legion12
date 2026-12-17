@@ -1581,11 +1581,13 @@ public sealed partial class L12PlatformStore
         if (Monitor.IsEntered(_gate))
         {
             var assignment = ResolveStagedTournamentRoomAssignment(accountId, tournamentId, matchId, spectate);
+            var viewer = AccountById(accountId) ?? throw new L12TournamentScopeException("账号不存在");
+            var tournament = _data.Tournaments.First(item => item.Id == assignment.TournamentId);
             return new L12TournamentRoomAccess(assignment.TournamentId, assignment.TournamentCode,
                 assignment.MatchId, assignment.RoomCode, assignment.CanPlay, assignment.CanSpectate,
                 assignment.CanRefereeView, assignment.CanSpectate && !assignment.CanPlay
-                    && (AccountById(accountId)?.Role == "admin" || _data.Tournaments.Any(tournament =>
-                        tournament.Id == assignment.TournamentId && tournament.OrganizerAccountId == accountId)));
+                    && CanDirectTournament(viewer.Role == "admin", tournament.OrganizerAccountId == accountId,
+                        DirectorEligible(viewer), tournament.Visibility == "public"));
         }
         return ReadCommittedTournamentRoomAccess(accountId, tournamentId, matchId, spectate);
     }

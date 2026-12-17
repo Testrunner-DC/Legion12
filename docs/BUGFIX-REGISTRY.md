@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## PLATFORM-20261217-DIRECTORELIG｜办赛资质与导播权限
+
+- 状态：按用户授权扩展导播权限。已完成本地命令回归，未部署，无对应线上对局。
+- 现象：有办赛资质的普通账号无法在观战大厅导播公开排位，也无法从其他主办者的公开赛程进入导播。
+- 根因：公开房只判断管理员，赛事只判断管理员和本场主办者。账号的赛事读取快照未跟踪资质变化。普通账号也可进入创建赛事页面，该入口不能证明资质。单淘汰赛结算后，失去参赛资格的玩家可能无法再生成牌组快照，导致原终局判定漏发最后一帧。
+- 同型扫描：两个页面的展示及点击、观战票据、事务内外桌次授权、重连、后续推送和赛事终局。检查账号失效、本人参赛、私有赛事及独立裁判权限。
+- 改动：P2 房间层复用已批准资质和现有导播投影。限公开排位和允许观战的公开赛事，排除本人所在桌。保留管理员与本赛事主办者独立权限。导播可看双方手牌，不授予裁判和游戏操作。终局只对已绑定导播校验原桌双方账号、赛事、房间和当前权限，不依赖落败者的牌组可用性。P3 存储格式不变。
+- 回归：RankedDirectorNeedsActiveEligibilityOnTicketRedemptionAndRecovery、ApprovedOrganizersCannotDirectFriendlyOrCasualGames、ApprovedVisitorCanDirectPublicTournamentUntilRevokedWithoutReceivingRefereeControls、PublicDirectorLastFrameRequiresCurrentEligibilityAndCannotReopenTheTable、DirectorEligibilityDoesNotBypassPrivateTablesOrUpgradeTheirReferee。另测本人参赛及前端十种账号组合。
+- 验证：A级，本地真实建赛、排位匹配、授权、撤权及裁判命令。B级，复核界面入口至服务端判定、推送与失效退出的完整路径。权限不涉及数值规则。规则 9166 项、平台 3564 项全部通过。平台全量以 3a6fc9e9 加本批代码为准。后续合入 0d4f9fc1 排位结算读取更新，导播文件哈希不变，四组相关回归 88 项全过。一次赛季切换用例在开局前超过两秒窗口，未改时限或断言，原程序集的赛季组 23 项及合并后完整平台套件复测通过。通过前端类型、界面契约及七种桌面尺寸导播检查。本地模拟数据实点大厅和赛程，核对普通观战、公开排位及赛事导播指令。详见 D:/GPT/Legion12/artifacts/director-eligibility-1217。
+- 回滚：成组回退本批前后端、测试及对应日志条目，恢复原授权范围。无需迁移或回填账号和战绩。
+
 ## PERF-20261217-RANK-FACTS｜排位查询重复解码同一结算载荷
 
 - 状态：本地合成验证。无真实玩家对局编号。

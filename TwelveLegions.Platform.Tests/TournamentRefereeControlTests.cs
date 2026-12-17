@@ -65,12 +65,85 @@ public sealed class TournamentRefereeControlTests
     }
 
     [Fact]
+    public async Task ApprovedVisitorCanDirectPublicTournamentUntilRevokedWithoutReceivingRefereeControls()
+    {
+        await using var f = await Fixture.Create();
+        var admin = f.Store.Accounts().Single(a => a.Role == "admin");
+        var audit = Context("visitor-eligibility");
+        f.Rooms.Connect(f.ViewerSession, f.Viewer.Id, f.Viewer.Username);
+        L12TournamentRoomAccess Access() => f.Store.TournamentRoomAccess(f.Viewer.Id, f.Tournament.Id, f.Match.Id, true);
+        f.Store.ApplyTournamentEligibility(f.Viewer, new("申请举办公开赛事并导播比赛"), audit);
+        Assert.False(Access().CanDirect);
+        Assert.DoesNotContain(f.Rooms.SpectateTournamentMatch(f.ViewerSession, f.Tournament.Id, f.Match.Id,
+            director: true), m => m.IsGameState);
+        f.Store.ReviewTournamentEligibility(admin, f.Viewer.Id, new(true, "审核通过"), null, audit);
+        Assert.True(Access().CanDirect);
+        Assert.True(f.Store.ExecuteAdminTransaction(() => Access().CanDirect));
+        Assert.False(Access().CanRefereeView);
+        Assert.False(Access().CanPlay);
+        f.Observe();
+        await f.Pause();
+        var frame = State(f.Rooms.SpectateTournamentMatch(f.ViewerSession, f.Tournament.Id, f.Match.Id,
+            director: true), f.ViewerSession);
+        Assert.Equal("director", frame.GetProperty("observerView").GetString());
+        Assert.False(frame.GetProperty("refereeControlsEnabled").GetBoolean());
+        Assert.False(frame.GetProperty("gmEnabled").GetBoolean());
+        Assert.All(frame.GetProperty("state").GetProperty("players").EnumerateArray(),
+            p => Assert.Equal(JsonValueKind.Array, p.GetProperty("hand").ValueKind));
+        AssertRejected(await f.Gm(f.ViewerSession, "no-gm"));
+        Assert.Equal("director", State(await f.Rooms.RecoveryStateAsync(f.ViewerSession), f.ViewerSession)
+            .GetProperty("observerView").GetString());
+        f.Store.RevokeTournamentEligibility(admin, f.Viewer.Id, new("撤销赛事资质"), null, audit);
+        Assert.False(Access().CanDirect);
+        Assert.False(f.Store.ExecuteAdminTransaction(() => Access().CanDirect));
+        var next = await f.Gm(f.JudgeSession, "after-revoke");
+        Assert.DoesNotContain(next, m => m.SessionId == f.ViewerSession && m.IsGameState);
+        Assert.Contains(next, m => m.SessionId == f.ViewerSession &&
+            JsonSerializer.SerializeToElement(m.Payload, Wire).GetProperty("type").GetString() == "roomLeft");
+        Assert.Empty(await f.Rooms.RecoveryStateAsync(f.ViewerSession));
+        Assert.DoesNotContain(f.Rooms.SpectateTournamentMatch(f.ViewerSession, f.Tournament.Id, f.Match.Id,
+            director: true), m => m.IsGameState);
+        var ordinary = State(f.Rooms.SpectateTournamentMatch(f.ViewerSession, f.Tournament.Id, f.Match.Id), f.ViewerSession);
+        Assert.Equal("public", ordinary.GetProperty("observerView").GetString());
+        Assert.All(ordinary.GetProperty("state").GetProperty("players").EnumerateArray(),
+            p => Assert.False(p.TryGetProperty("hand", out _)));
+    }
+
+    [Fact]
+    public async Task PublicDirectorLastFrameRequiresCurrentEligibilityAndCannotReopenTheTable()
+    {
+        await using var f = await Fixture.Create();
+        var admin = f.Store.Accounts().Single(a => a.Role == "admin");
+        f.Store.GrantTournamentEligibility(admin, f.Viewer.Id, new("赛事导播"), null, Context("grant"));
+        f.Rooms.Connect(f.ViewerSession, f.Viewer.Id, f.Viewer.Username);
+        Assert.Equal("director", State(f.Rooms.SpectateTournamentMatch(f.ViewerSession, f.Tournament.Id,
+            f.Match.Id, director: true), f.ViewerSession).GetProperty("observerView").GetString());
+        bool Finish() => f.Store.CanFinishDirectorGame(f.Viewer.Id, f.Tournament.Id, f.Match.Id, f.Match.RoomCode!);
+        Assert.False(Finish());
+        f.Store.ApplyTournamentRuling(f.Judge, f.Tournament.Id, f.Match.Id,
+            new L12TournamentRulingPayload("result", null, "player-a", "synthetic result"),
+            f.Tournament.Version, Context("result"), true);
+        Assert.True(Finish());
+        Assert.False(f.Store.CanFinishDirectorGame(f.Viewer.Id, f.Tournament.Id, f.Match.Id, "different-room"));
+        Assert.False(f.Store.CanFinishDirectorGame(f.Host.Id, f.Tournament.Id, f.Match.Id, f.Match.RoomCode!));
+        f.Store.GrantTournamentEligibility(admin, f.Player.Id, new("参赛者办赛资质"), null, Context("player-grant"));
+        Assert.False(f.Store.CanFinishDirectorGame(f.Player.Id, f.Tournament.Id, f.Match.Id, f.Match.RoomCode!));
+        Assert.Throws<L12TournamentVersionConflictException>(() =>
+            f.Store.TournamentRoomAccess(f.Viewer.Id, f.Tournament.Id, f.Match.Id, true));
+        f.Store.RevokeTournamentEligibility(admin, f.Viewer.Id, new("撤销赛事资质"), null, Context("revoke"));
+        Assert.False(Finish());
+    }
+
+    [Fact]
     public async Task PlayingHostCannotDirectOwnTable()
     {
         await using var f = await Fixture.Create();
         Assert.False(f.Store.TournamentRoomAccess(f.Host.Id, f.Tournament.Id, f.Match.Id, true).CanDirect);
-        Assert.False(f.Store.CanDirectPublicGame(f.Host.Id));
-        Assert.False(f.Store.CanDirectPublicGame(null));
+        Assert.False(f.Store.CanDirectPublicGame(f.Host.Id, "ranked"));
+        Assert.False(f.Store.CanDirectPublicGame(null, "ranked"));
+        var admin = f.Store.Accounts().Single(a => a.Role == "admin");
+        f.Store.GrantTournamentEligibility(admin, f.Player.Id, new("赛事资质"), null, Context("playing"));
+        Assert.False(f.Store.TournamentRoomAccess(f.Player.Id, f.Tournament.Id, f.Match.Id, true).CanDirect);
     }
 
     [Fact]

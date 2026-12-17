@@ -392,7 +392,7 @@ public sealed class CommittedTournamentReadsTests(ITestOutputHelper output)
 
         Assert.True(fixture.Store.TournamentRoomAccess(candidate.Id, fixture.Tournament.Id,
             fixture.Match.Id, spectate: true).CanDirect);
-        Assert.True(fixture.Store.CanDirectPublicGame(candidate.Id));
+        Assert.True(fixture.Store.CanDirectPublicGame(candidate.Id, "ranked"));
         switch (change)
         {
             case "role":
@@ -408,9 +408,28 @@ public sealed class CommittedTournamentReadsTests(ITestOutputHelper output)
                 break;
         }
 
-        Assert.False(fixture.Store.CanDirectPublicGame(candidate.Id));
+        Assert.False(fixture.Store.CanDirectPublicGame(candidate.Id, "ranked"));
         Assert.Throws<L12TournamentScopeException>(() => fixture.Store.TournamentRoomAccess(candidate.Id,
             fixture.Tournament.Id, fixture.Match.Id, spectate: true));
+    }
+
+    [Fact]
+    public void DirectorEligibilityDoesNotBypassPrivateTablesOrUpgradeTheirReferee()
+    {
+        using var f = new Fixture();
+        var visitor = f.Store.Register("ctrvisit", "password-123").Account!;
+        foreach (var target in new[] { visitor, f.Referee })
+            f.Store.GrantTournamentEligibility(f.Admin, target.Id, new("导播边界"), null, Context("grant"));
+        Assert.Throws<L12TournamentScopeException>(() =>
+            f.Store.TournamentRoomAccess(visitor.Id, f.Tournament.Id, f.Match.Id, true));
+        var judge = f.Store.TournamentRoomAccess(f.Referee.Id, f.Tournament.Id, f.Match.Id, true);
+        Assert.True(judge.CanRefereeView);
+        Assert.False(judge.CanDirect);
+        Assert.False(f.Store.ExecuteAdminTransaction(() =>
+            f.Store.TournamentRoomAccess(f.Referee.Id, f.Tournament.Id, f.Match.Id, true).CanDirect));
+        Assert.True(f.Store.CanDirectPublicGame(visitor.Id, "ranked"));
+        f.Store.SetAccountDisabled(f.Admin, visitor.Id, true, "synthetic disable", Context("disable"), true);
+        Assert.False(f.Store.CanDirectPublicGame(visitor.Id, "ranked"));
     }
 
     [Fact]

@@ -22,11 +22,21 @@ export function useDirectorAccess() {
     window.removeEventListener('resize', update)
     window.visualViewport?.removeEventListener('resize', update)
   })
+  const viewer = computed(() => {
+    const account = platformState.account
+    return wide.value && authState.verified && account?.id && !account.disabled && !account.deleted
+      ? account : null
+  })
+  const eligible = computed(() => viewer.value?.tournamentEligibilityStatus === 'approved')
+  function canDirectPublic(mode: string) {
+    return !!viewer.value && (isAdmin.value || (mode === 'ranked' && eligible.value))
+  }
   function canDirect(tournament: Tournament, match: TournamentMatch) {
-    const id = platformState.account?.id
-    return wide.value && authState.verified && !!id && (isAdmin.value || id === tournament.organizerAccountId)
+    const id = viewer.value?.id
+    return !!id && (isAdmin.value || id === tournament.organizerAccountId
+      || (eligible.value && tournament.visibility === 'public'))
       && match.status === 'running' && match.canSpectate
       && id !== match.playerAAccountId && id !== match.playerBAccountId
   }
-  return { wide, canDirect, publicDirector: computed(() => wide.value && isAdmin.value) }
+  return { wide, canDirect, canDirectPublic }
 }
