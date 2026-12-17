@@ -18,15 +18,11 @@ public sealed partial class L12PlatformStore
     internal Action<string>? TournamentDeckPayloadReadObserver { get; set; }
 
     private sealed record CommittedTournamentAccount(bool Active, bool CanGloballyAccess, bool Admin,
-        bool DirectorEligible);
+        bool DirectorGranted);
 
-    // Global tournament management and referee permissions never follow from eligibility.
-    // Preserve the host's existing local access. New cross-event access is public only.
-    private static bool CanDirectTournament(bool admin, bool organizer, bool eligible, bool isPublic)
-        => admin || organizer || (eligible && isPublic);
-
-    private static bool DirectorEligible(AccountRow row)
-        => TournamentEligibilityAllows(row.Role, row.TournamentEligibility?.Status);
+    // A grant never implies referee controls. Only the actual host has local access.
+    private static bool CanDirectTournament(bool admin, bool organizer, bool granted, bool isPublic)
+        => admin || organizer || (granted && isPublic);
 
     private sealed record CommittedTournamentLookup(
         int SourceOrder,
@@ -138,14 +134,14 @@ public sealed partial class L12PlatformStore
                 if (priorAccounts!.TryGetValue(account.Id, out var old)
                     && old.Active == (!account.Disabled && !account.Deleted)
                     && old.Admin == (account.Role == "admin")
-                    && old.DirectorEligible == DirectorEligible(account)
+                    && old.DirectorGranted == account.DirectorGranted
                     && old.CanGloballyAccess == GlobalAccess(account)) continue;
                 sameAccess = false;
                 break;
             }
         var accounts = sameAccess ? priorAccounts! : accountRows.Values.ToFrozenDictionary(account => account.Id,
             account => new CommittedTournamentAccount(!account.Disabled && !account.Deleted, GlobalAccess(account),
-                account.Role == "admin", DirectorEligible(account)),
+                account.Role == "admin", account.DirectorGranted),
             StringComparer.Ordinal);
 
         var byId = new Dictionary<string, CommittedTournamentLookup>(StringComparer.Ordinal);
@@ -350,7 +346,7 @@ public sealed partial class L12PlatformStore
             && !string.IsNullOrWhiteSpace(entry.PlayerAAccountId) && !string.IsNullOrWhiteSpace(entry.PlayerBAccountId)
             && entry.PlayerAAccountId != entry.PlayerBAccountId
             && viewer != entry.PlayerAAccountId && viewer != entry.PlayerBAccountId
-            && CanDirectTournament(account.Admin, viewer == entry.Organizer, account.DirectorEligible, entry.PublicSpectating);
+            && CanDirectTournament(account.Admin, viewer == entry.Organizer, account.DirectorGranted, entry.PublicSpectating);
     }
 
     internal object? DirectorTable(string room)
@@ -367,7 +363,12 @@ public sealed partial class L12PlatformStore
         var reads = Volatile.Read(ref _committedSessionActivity);
         return viewer is not null && reads.Available && reads.CommittedTournaments is { Available: true } tournaments
             && tournaments.Accounts.TryGetValue(viewer, out var account) && account.Active
-            && (account.Admin || (mode == "ranked" && account.DirectorEligible));
+            && (mode switch
+            {
+                "ranked" or "casual" => account.Admin || account.DirectorGranted,
+                "friendly" => account.Admin,
+                _ => false
+            });
     }
 
     private CommittedTournamentReads ReadCommittedTournamentReads()
@@ -415,7 +416,7 @@ public sealed partial class L12PlatformStore
             match.Assignment.TournamentCode, match.Assignment.MatchId, match.Assignment.RoomCode,
             canPlay, canSpectate, canRefereeView,
             canSpectate && !canPlay && CanDirectTournament(account.Admin, match.Assignment.Organizer == accountId,
-                account.DirectorEligible, match.Assignment.PublicSpectating)));
+                account.DirectorGranted, match.Assignment.PublicSpectating)));
     }
 
     private L12TournamentRoomAssignment ReadCommittedTournamentRoomAssignment(string accountId,

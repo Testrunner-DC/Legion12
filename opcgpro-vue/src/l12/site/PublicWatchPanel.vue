@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useDirectorAccess } from "../directorAccess"
-const { canDirectPublic } = useDirectorAccess()
+const { canDirectPublic, mayDirectPublic, screenHint } = useDirectorAccess()
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { l12State, listSpectatableRooms, spectatePublicRoom, spectateRoom, type WatchGame, type WatchMode } from '@/l12/net'
 import { platformState } from '@/l12/platform'
@@ -121,6 +121,7 @@ onBeforeUnmount(reset)
       <template v-else>暂无{{ mode === 'all' ? '' : labels[mode] }}公开对局</template>
     </div>
     <template v-else>
+      <p v-if="screenHint && rows.some(game => mayDirectPublic(game.mode))" class="director-hint">{{ screenHint }}</p>
       <article v-for="game in rows" :key="game.ticket" class="w-row">
         <WatchMatchup :game="game" />
         <div class="w-meta">
@@ -165,6 +166,7 @@ onBeforeUnmount(reset)
 </template>
 
 <style scoped>
+.director-hint{margin:10px 0 0;color:#bfced8;line-height:1.5;font-size:14px}
 .watchmain{--gold:#eaca7d;--line:#2a3943;color:#f2f0e8;padding:0 22px;border-radius:4px;background:linear-gradient(#111c25,#0d151c)}
 .watchmain button,.actions button{display:inline-flex;align-items:center;justify-content:center;cursor:pointer;min-height:40px;padding:0 12px;border:1px solid #334551;border-radius:2px;background:none;color:#aabcc7;font:inherit;font-size:14px}
 .watchmain button:hover:not(:disabled),.actions button:hover:not(:disabled){color:#fff;background:#ffffff0e}

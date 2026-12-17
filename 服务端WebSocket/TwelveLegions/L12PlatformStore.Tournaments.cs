@@ -1587,7 +1587,7 @@ public sealed partial class L12PlatformStore
                 assignment.MatchId, assignment.RoomCode, assignment.CanPlay, assignment.CanSpectate,
                 assignment.CanRefereeView, assignment.CanSpectate && !assignment.CanPlay
                     && CanDirectTournament(viewer.Role == "admin", tournament.OrganizerAccountId == accountId,
-                        DirectorEligible(viewer), tournament.Visibility == "public"));
+                        viewer.DirectorGranted, tournament.Visibility == "public"));
         }
         return ReadCommittedTournamentRoomAccess(accountId, tournamentId, matchId, spectate);
     }

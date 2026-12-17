@@ -23,6 +23,9 @@ public sealed record L12AccountView(string Id, string Username, string Role, Dat
     string TournamentEligibilityStatus = "")
 {
     public IReadOnlyList<string> Permissions => L12Authorization.PermissionsForRole(Role);
+    public bool DirectorGranted { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? OrganizerOfTournament { get; init; }
 }
 public sealed record L12FriendView(string AccountId, string Username, string Status, string Direction,
     DateTimeOffset CreatedAt);
@@ -139,6 +142,9 @@ public sealed partial class L12PlatformStore
         public AccountRankedRestrictionRow? RankedRestriction { get; set; }
         public TournamentReputationStateRow? TournamentReputation { get; set; }
         public TournamentEligibilityRow? TournamentEligibility { get; set; }
+        // Only explicit grants take space. Admin and organizer access is derived.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool DirectorGranted { get; set; }
         public string? Email { get; set; }
         public string? NormalizedEmail { get; set; }
         public DateTimeOffset? EmailVerifiedAt { get; set; }
@@ -2220,7 +2226,7 @@ public sealed partial class L12PlatformStore
         AudioView(row),
         // 账号列表/详情都要能看出赛事资质状态（用户 2026-11-27：批准之后在
         // 「账号、权限与会话」看不出这个用户到底有没有资质）。
-        row.TournamentEligibility?.Status ?? "none");
+        row.TournamentEligibility?.Status ?? "none") { DirectorGranted = row.DirectorGranted };
     private L12FriendView ToFriendView(string viewerId, AccountRow row)
     {
         var blocked = _data.BlockedAccounts.Any(item => item.AccountId == viewerId && item.BlockedAccountId == row.Id);

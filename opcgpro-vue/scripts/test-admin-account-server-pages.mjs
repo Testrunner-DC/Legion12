@@ -8,6 +8,7 @@ const require = createRequire(import.meta.url)
 const Vue = require('vue'), ts = require('typescript')
 const { parse, compileScript, compileTemplate } = require('@vue/compiler-sfc')
 const accountSource = fs.readFileSync(new URL('../src/l12/site/AdminAccountsPage.vue', import.meta.url), 'utf8')
+const permissionsSource = fs.readFileSync(new URL('../src/l12/site/adminAccountPermissions.ts', import.meta.url), 'utf8')
 const pagedSource = fs.readFileSync(new URL('../src/l12/site/PagedCollection.vue', import.meta.url), 'utf8')
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }
 const flush = async () => { for (let i = 0; i < 5; i++) { await Promise.resolve(); await Vue.nextTick() } }
@@ -46,6 +47,7 @@ function compile(source, imports = {}, globals = {}, render = false) {
 async function fixture() {
   const calls = [], legacyCalls = [], riskCalls = [], mutationCalls = []
   const timers = new Map(); let timerId = 0
+  const adminSample = Vue.reactive({ revision: '' })
   const platformState = Vue.reactive({ account: { id: 'actor-A', permissionVersion: 1 }, token: 'synthetic-token-A' })
   const riskAction = Vue.shallowRef(null), riskBusy = Vue.ref(false), riskError = Vue.ref('')
   const resetGate = deferred()
@@ -53,19 +55,23 @@ async function fixture() {
   const adminApi = {
     accounts: async () => { legacyCalls.push(1); return Array.from({ length: 25 }, (_, i) => row(i + 1)) },
     accountsPage: query => { const call = { query: { ...query }, ...deferred() }; calls.push(call); return call.promise },
+    setAccountDirector: async (...args) => {
+      mutationCalls.push({ kind: 'director', args })
+      return { id: args[0], directorGranted: args[1], permissionVersion: args[3] + 1 }
+    },
     setRole: async (...args) => { mutationCalls.push({ kind: 'role', args }) },
     setAccountStatus: async (...args) => { mutationCalls.push({ kind: 'status', args }); return { revokedSessions: 1 } },
     revokeSessions: async (...args) => { mutationCalls.push({ kind: 'revoke', args }); return { revokedCount: 1 } },
     resetAccountPassword: async (...args) => { mutationCalls.push({ kind: 'reset', args }); return resetGate.promise },
     deleteAccount: async (...args) => { mutationCalls.push({ kind: 'delete', args }); return { removedPrivateRecords: 0, revokedSessions: 1 } },
   }
-  const component = compile(accountSource, { '@/l12/platform': { adminApi, hasPermission: () => true, platformState }, './AdminAccountAccess.vue': { default: {} }, './AdminDrawer.vue': { default: {} }, './AdminListBar.vue': { default: {}, localTime: value => value }, './PagedCollection.vue': { default: {} }, './AdminRiskActionDialog.vue': { default: {} }, './useAdminRiskAction': { useAdminRiskAction: () => ({ riskAction, riskBusy, riskError, requestRiskAction: action => { riskCalls.push(action); riskAction.value = action }, cancelRiskAction: () => { riskAction.value = null }, confirmRiskAction() {} }) } }, {
+  const component = compile(accountSource, { './adminAccountPermissions': evaluate(permissionsSource, {}), './AdminAccountFilterBar.vue': { default: {} }, '@/l12/platform': { adminApi, adminSample, hasPermission: () => true, platformState }, './AdminAccountAccess.vue': { default: {} }, './AdminDrawer.vue': { default: {} }, './AdminListBar.vue': { default: {}, localTime: value => value }, './PagedCollection.vue': { default: {} }, './AdminRiskActionDialog.vue': { default: {} }, './useAdminRiskAction': { useAdminRiskAction: () => ({ riskAction, riskBusy, riskError, requestRiskAction: action => { riskCalls.push(action); riskAction.value = action }, cancelRiskAction: () => { riskAction.value = null }, confirmRiskAction() {} }) } }, {
     setTimeout: callback => { const id = ++timerId; timers.set(id, callback); return id }, clearTimeout: id => timers.delete(id),
     navigator: { clipboard: { writeText: () => clipboardGate.promise } },
   })
   const root = node('root'), vnode = Vue.h(component)
   renderer.render(vnode, root); await flush()
-  return { state: vnode.component.setupState, calls, legacyCalls, riskCalls, mutationCalls, resetGate, clipboardGate, platformState, timers,
+  return { state: vnode.component.setupState, calls, legacyCalls, riskCalls, mutationCalls, resetGate, clipboardGate, platformState, timers, adminSample,
     runTimers: async () => { const pending = [...timers.values()]; timers.clear(); pending.forEach(callback => callback()); await flush() },
     unmount: () => renderer.render(null, root) }
 }
@@ -198,6 +204,63 @@ await test('nonempty total cannot accept an empty/truncated page or unsafe integ
   assert.equal(f.state.activeResult, null); assert.match(f.state.activeError, /分页响应无效/)
   const unsafe = f.state.loadActive(1); f.calls.at(-1).resolve({ ...pageFor(), activeCount: Number.MAX_SAFE_INTEGER + 1 }); await unsafe; await flush()
   assert.equal(f.state.activeResult, null); assert.match(f.state.activeError, /分页响应无效/)
+}))
+await test('server account filters retain keywords, retire superseded results and page within the selected filters', () => use(async f => {
+  f.state.search = '  合成  '; f.state.activePage = 3
+  const filters = { role: 'player', status: 'active', qualification: 'director', source: 'granted', permission: 'sessions.read.own' }
+  f.state.applyFilters(filters)
+  assert.equal(f.timers.size, 0)
+  assert.deepEqual(f.calls[1].query, { page: 1, pageSize: 10, deleted: false, search: '合成', ...filters })
+  f.state.applyFilters({ qualification: 'organizer' })
+  f.calls[1].resolve(pageFor()); await flush()
+  assert.equal(f.state.activeResult, null)
+  f.calls[2].resolve({ ...pageFor(), permissionKeys: ['sessions.read.own'] }); await flush()
+  assert.equal(f.state.permissionKeys[0], 'sessions.read.own')
+  const pending = f.state.loadActive(2)
+  assert.deepEqual(f.calls[3].query, { page: 2, pageSize: 10, deleted: false, search: '合成', qualification: 'organizer' })
+  f.calls[3].resolve(pageFor(2)); await pending
+  f.state.showDeleted = true
+  assert.deepEqual(f.calls[4].query, { page: 1, pageSize: 10, deleted: true, search: '合成' })
+}))
+await test('director authority is independent of draft role, tournament status and sample state', () => use(async f => {
+  const target = f.state.activeAccounts[0]
+  target.tournamentEligibilityStatus = 'approved'
+  f.state.manage(target)
+  assert.equal(f.state.scope.name, '仅本人赛事')
+  f.state.account.role = 'admin'
+  assert.equal(f.state.scope.name, '仅本人赛事')
+  f.state.changeQualification('director'); assert.equal(f.riskCalls.length, 0)
+  f.state.account.role = 'player'
+  for (const reason of ['', ' ', 'x'.repeat(501)]) {
+    f.state.reasons[target.id] = reason
+    f.state.changeQualification('director'); assert.equal(f.riskCalls.length, 0)
+  }
+  f.state.reasons[target.id] = '审核理由'
+  target.permissionVersion = undefined
+  f.state.changeQualification('director'); assert.equal(f.riskCalls.length, 0)
+  target.permissionVersion = 7
+  f.state.changeQualification('director'); assert.equal(f.riskCalls.length, 1)
+  f.adminSample.revision = 'sample'
+  await f.riskCalls[0].run()
+  assert.equal(f.mutationCalls.length, 0)
+  assert.equal(f.state.account, undefined)
+}))
+await test('director mutation uses committed version and rereads filtered page before showing outcome', () => use(async f => {
+  const target = f.state.activeAccounts[0]
+  f.state.manage(target)
+  f.state.reasons[target.id] = ' 审核理由 '
+  f.state.changeQualification('director')
+  const risk = f.riskCalls[0]
+  assert.equal(risk.review.reason, '审核理由'); assert.equal(risk.severity, 'danger')
+  const pending = risk.run(); await flush()
+  assert.deepEqual(f.mutationCalls, [{ kind: 'director', args: [target.id, true, '审核理由', 7] }])
+  const next = pageFor()
+  Object.assign(next.items[0], { directorGranted: true, permissionVersion: 8 })
+  f.calls.at(-1).resolve(next); await pending; await flush()
+  assert.equal(f.state.scope.source, '独立授权')
+  assert.equal(f.state.account.permissionVersion, 8)
+  assert.equal(f.state.dirty, false)
+  assert.match(f.state.notice, /已授予.*完全导播/)
 }))
 for (const result of results) console.log(`${result.passed ? 'PASS' : 'FAIL'} ${result.name}${result.error ? `: ${result.error}` : ''}`)
 console.log('RESULT ' + JSON.stringify({ cases: results, passed: results.filter(r => r.passed).length, failed: results.filter(r => !r.passed).length,

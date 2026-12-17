@@ -414,12 +414,31 @@ public sealed class CommittedTournamentReadsTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void DirectorOrganizerFilterFindsHostsWithoutConferringPublicGameAccess()
+    {
+        using var f = new Fixture();
+        var hosts = f.Store.QueryAccounts(filter: new(Source:"organizer"));
+        var host = Assert.Single(hosts.Items, row => row.Id == f.Organizer.Id);
+        Assert.True(host.OrganizerOfTournament);
+        Assert.False(host.DirectorGranted);
+        Assert.False(f.Store.CanDirectPublicGame(host.Id,"casual"));
+        var grant = f.Store.SetDirectorGrant(f.Admin,host.Id,
+            new(true,"额外授权",host.PermissionVersion),Context("grant"));
+        Assert.DoesNotContain(f.Store.QueryAccounts(filter: new(Qualification:"organizer")).Items, row => row.Id==host.Id);
+        Assert.True(f.Store.CanDirectPublicGame(host.Id,"ranked"));
+        f.Store.SetDirectorGrant(f.Admin,host.Id,new(false,"保留主办资格",grant.PermissionVersion),Context("revoke"));
+        Assert.Contains(f.Store.QueryAccounts(filter: new(Qualification:"organizer")).Items, row => row.Id==host.Id);
+        Assert.False(f.Store.CanDirectPublicGame(host.Id,"ranked"));
+    }
+
+    [Fact]
     public void DirectorEligibilityDoesNotBypassPrivateTablesOrUpgradeTheirReferee()
     {
         using var f = new Fixture();
         var visitor = f.Store.Register("ctrvisit", "password-123").Account!;
         foreach (var target in new[] { visitor, f.Referee })
-            f.Store.GrantTournamentEligibility(f.Admin, target.Id, new("导播边界"), null, Context("grant"));
+            f.Store.SetDirectorGrant(f.Admin, target.Id,
+                new(true, "导播边界",f.Store.Account(target.Id)!.PermissionVersion), Context("grant"));
         Assert.Throws<L12TournamentScopeException>(() =>
             f.Store.TournamentRoomAccess(visitor.Id, f.Tournament.Id, f.Match.Id, true));
         var judge = f.Store.TournamentRoomAccess(f.Referee.Id, f.Tournament.Id, f.Match.Id, true);

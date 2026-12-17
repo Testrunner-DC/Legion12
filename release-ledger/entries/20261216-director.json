@@ -2,33 +2,27 @@
   "schemaVersion": 1,
   "id": "20261216-director",
   "date": "2026-12-16",
-  "audience": "players",
-  "title": "新增桌面宽屏导播模式",
-  "changes": [
-    {
-      "category": "tournaments",
-      "paths": [
-        "opcgpro-vue/src/App.vue",
-        "opcgpro-vue/src/l12/GamePage.vue",
-        "opcgpro-vue/src/l12/directorAccess.ts",
-        "opcgpro-vue/src/l12/game/DirectorBoard.vue",
-        "opcgpro-vue/src/l12/game/DirectorBoard.css",
-        "opcgpro-vue/src/l12/game/PlayerMat.vue",
-        "opcgpro-vue/src/l12/net.ts",
-        "opcgpro-vue/src/l12/notifications/useRealtimeNotifications.ts",
-        "opcgpro-vue/src/l12/site/AdminTournamentWorkbench.vue",
-        "opcgpro-vue/src/l12/site/PublicWatchPanel.vue",
-        "opcgpro-vue/src/l12/site/TournamentAccountDetail.vue",
-        "opcgpro-vue/src/l12/types.ts",
-        "服务端WebSocket/TwelveLegions/L12PlatformStore.CommittedTournamentReads.cs",
-        "服务端WebSocket/TwelveLegions/L12PlatformStore.Tournaments.cs",
-        "服务端WebSocket/TwelveLegions/L12RoomManager.Chat.cs",
-        "服务端WebSocket/TwelveLegions/L12RoomManager.RefereeControl.cs",
-        "服务端WebSocket/TwelveLegions/L12RoomManager.Watch.cs",
-        "服务端WebSocket/TwelveLegions/L12RoomManager.cs",
-        "服务端WebSocket/TwelveLegions/L12WebSocketServer.cs"
-      ],
-      "text": "赛事主办者可以在桌面宽屏的赛程页面导播自己主办的其他桌次。导播画面横向展示战场，两侧各保留六个位置，主宰头像旁按需显示圣物。当前天灾常驻，可点开公开牌查看详情，按 F 切换净画面。导播只展示公开对局信息，移动端不开放。"
-    }
+  "audience": "internal",
+  "reason": "原发布事项「新增桌面宽屏导播模式」只涉及授权导播。按用户要求从玩家历史列表收起，保留内部记录。",
+  "paths": [
+    "opcgpro-vue/src/App.vue",
+    "opcgpro-vue/src/l12/GamePage.vue",
+    "opcgpro-vue/src/l12/directorAccess.ts",
+    "opcgpro-vue/src/l12/game/DirectorBoard.vue",
+    "opcgpro-vue/src/l12/game/DirectorBoard.css",
+    "opcgpro-vue/src/l12/game/PlayerMat.vue",
+    "opcgpro-vue/src/l12/net.ts",
+    "opcgpro-vue/src/l12/notifications/useRealtimeNotifications.ts",
+    "opcgpro-vue/src/l12/site/AdminTournamentWorkbench.vue",
+    "opcgpro-vue/src/l12/site/PublicWatchPanel.vue",
+    "opcgpro-vue/src/l12/site/TournamentAccountDetail.vue",
+    "opcgpro-vue/src/l12/types.ts",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.CommittedTournamentReads.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.Tournaments.cs",
+    "服务端WebSocket/TwelveLegions/L12RoomManager.Chat.cs",
+    "服务端WebSocket/TwelveLegions/L12RoomManager.RefereeControl.cs",
+    "服务端WebSocket/TwelveLegions/L12RoomManager.Watch.cs",
+    "服务端WebSocket/TwelveLegions/L12RoomManager.cs",
+    "服务端WebSocket/TwelveLegions/L12WebSocketServer.cs"
   ]
 }

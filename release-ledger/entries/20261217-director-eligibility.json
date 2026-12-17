@@ -2,19 +2,13 @@
   "schemaVersion": 1,
   "id": "20261217-director-eligibility",
   "date": "2026-12-17",
-  "audience": "players",
-  "title": "赛事资质账号可导播公开赛事与公开排位",
-  "changes": [
-    {
-      "category": "tournaments",
-      "paths": [
-        "opcgpro-vue/src/l12/directorAccess.ts",
-        "opcgpro-vue/src/l12/site/PublicWatchPanel.vue",
-        "服务端WebSocket/TwelveLegions/L12PlatformStore.CommittedTournamentReads.cs",
-        "服务端WebSocket/TwelveLegions/L12PlatformStore.Tournaments.cs",
-        "服务端WebSocket/TwelveLegions/L12RoomManager.cs"
-      ],
-      "text": "获得赛事资质后，可在桌面宽屏的赛程页导播其他主办者的公开赛事，也可在观战大厅导播公开排位。导播能查看双方手牌，不能操作对局或执行裁判指令。本人参赛的桌次不可导播。"
-    }
+  "audience": "internal",
+  "reason": "此方案尚未在正式服发布，办赛自动扩权已撤回。导播相关变更按用户要求仅供内部查看。",
+  "paths": [
+    "opcgpro-vue/src/l12/directorAccess.ts",
+    "opcgpro-vue/src/l12/site/PublicWatchPanel.vue",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.CommittedTournamentReads.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.Tournaments.cs",
+    "服务端WebSocket/TwelveLegions/L12RoomManager.cs"
   ]
 }

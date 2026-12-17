@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, provide, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import AdminSampleSwitch from './AdminSampleSwitch.vue'
 import { usesSharedGallery } from '@/l12/deploymentBase'
-import { adminSample, authState, canAccessAdmin, hasPermission, platformState, refreshCurrentAccount } from '@/l12/platform'
+import { adminSample, authState, canAccessAdmin, hasPermission, platformState, refreshCurrentAccount, type AdminAccountListPosition } from '@/l12/platform'
 import { adminDomains, visibleAdminSections } from './adminSections'
 import { useSectionScroll } from './useSectionScroll'
 
@@ -46,7 +46,7 @@ function escapeNavigation() {
 watch([() => route.fullPath, () => current.value?.domain, () => platformState.account?.id,
   () => platformState.account?.permissionVersion], resetNavigation, { immediate: true })
 // Keep only return coordinates, never an account record or a search term in the URL.
-const position: { saved?: { id: string; page: number; search: string; extra: boolean } } = {}
+const position: { saved?: AdminAccountListPosition } = {}
 provide('account-list-position', position)
 watch([() => current.value?.id === 'accounts', () => platformState.account?.id,
   () => platformState.token, () => platformState.account?.permissionVersion, () => platformState.account?.permissions?.join()],

@@ -19,9 +19,19 @@ export interface PlatformAccount {
   audioPreferences?: { musicEnabled: boolean; musicVolume: number; sfxEnabled: boolean; sfxVolume: number; cardSize: 'auto'|'small'|'medium'|'large'; animation: 'off'|'fast'|'standard'; mobileLayout: 'auto'|'on'|'off'; fontSize?: 'standard'|'large'|'extra-large' }
   // 赛事资质状态：none / pending / approved / rejected；管理员角色自带，不看该字段。
   tournamentEligibilityStatus?: string
+  directorGranted?: boolean // 独立授予，管理员身份和本人主办赛事另行判断
+  organizerOfTournament?: boolean // 仅后台账号查询返回
 }
 export interface RoleCommandResult { accountId: string; role: 'player' | 'admin'; changed: boolean }
-export interface AdminAccountPage { items: PlatformAccount[]; page: number; pageSize: number; total: number; activeCount: number; deletedCount: number }
+export interface AdminAccountFilters {
+  role?: 'admin' | 'player'
+  qualification?: 'tournament' | 'director' | 'organizer'
+  source?: 'admin' | 'granted' | 'organizer'
+  status?: 'active' | 'disabled'
+  permission?: string
+}
+export interface AdminAccountListPosition { id: string; page: number; search: string; extra: boolean; filters: AdminAccountFilters }
+export interface AdminAccountPage { items: PlatformAccount[]; permissionKeys: string[]; page: number; pageSize: number; total: number; activeCount: number; deletedCount: number }
 export interface AccountStatusOperation { applied: boolean; account: PlatformAccount; revokedSessions: number; alreadyApplied: boolean }
 export interface AccountRankedRestriction {
   accountId: string; restrictionUntil?: string | null; reason?: string | null; setAt?: string | null
@@ -1796,10 +1806,16 @@ export const adminApi = {
     return platformRequest<AdminGlobalAnalyticsReport>(`/api/admin/analytics/global${params.size ? `?${params}` : ''}`)
   },
   accounts: () => platformRequest<PlatformAccount[]>('/api/admin/accounts'),
-  accountsPage: (query: { page?: number; pageSize?: number; search?: string; deleted?: boolean } = {}) => {
+  accountsPage: (query: AdminAccountFilters & { page?: number; pageSize?: number; search?: string; deleted?: boolean } = {}) => {
     const params = new URLSearchParams()
     Object.entries(query).forEach(([key, value]) => { if (value !== undefined && value !== '') params.set(key, String(value)) })
     return platformRequest<AdminAccountPage>(`/api/admin/accounts/query${params.size ? `?${params}` : ''}`)
+  },
+  setAccountDirector: (id: string, granted: boolean, reason: string, expectedPermissionVersion: number) => {
+    if (adminSample.revision) throw new Error('验收样本不能变更导播资格')
+    return platformRequest<PlatformAccount>(`/api/admin/accounts/${encodeURIComponent(id)}/director`, {
+      method: 'POST', body: JSON.stringify({ granted, reason, expectedPermissionVersion }),
+    })
   },
   account: (id: string) => platformRequest<PlatformAccount>(`/api/admin/accounts/${encodeURIComponent(id)}`),
   accountTournamentReputation: (id: string, query: TournamentReputationQuery = {}) => {

@@ -50,6 +50,7 @@ const actions: Record<string, string> = {
   'account.logical-delete': '逻辑删除', 'account.session.revoke': '撤销会话', 'account.sessions.revoke-all': '撤销全部会话',
   'reputation.account-revoke': '撤销赛事信誉记录', 'ranked-ban-set': '设置排位禁赛', 'ranked-ban-clear': '解除排位禁赛',
   'username-changed': '变更用户名', 'username-self-change': '本人改名', 'username-request-approved': '批准改名',
+  'director-grant': '授予完全导播', 'director-revoke': '撤销完全导播',
   'logical-delete': '逻辑删除', 'tournament-reputation-fact': '赛事信誉变更',
 }
 function actionLabel(row: AdminAudit) {

@@ -65,7 +65,7 @@ public sealed class TournamentRefereeControlTests
     }
 
     [Fact]
-    public async Task ApprovedVisitorCanDirectPublicTournamentUntilRevokedWithoutReceivingRefereeControls()
+    public async Task TournamentApprovalAloneCannotDirectAnotherEventAndGrantDoesNotConferRefereeControls()
     {
         await using var f = await Fixture.Create();
         var admin = f.Store.Accounts().Single(a => a.Role == "admin");
@@ -77,6 +77,12 @@ public sealed class TournamentRefereeControlTests
         Assert.DoesNotContain(f.Rooms.SpectateTournamentMatch(f.ViewerSession, f.Tournament.Id, f.Match.Id,
             director: true), m => m.IsGameState);
         f.Store.ReviewTournamentEligibility(admin, f.Viewer.Id, new(true, "审核通过"), null, audit);
+        Assert.False(Access().CanDirect);
+        Assert.False(f.Store.ExecuteAdminTransaction(() => Access().CanDirect));
+        Assert.DoesNotContain(f.Rooms.SpectateTournamentMatch(f.ViewerSession, f.Tournament.Id, f.Match.Id,
+            director: true), m => m.IsGameState);
+        f.Store.SetDirectorGrant(admin, f.Viewer.Id,
+            new(true, "导播本次直播", f.Store.Account(f.Viewer.Id)!.PermissionVersion), audit);
         Assert.True(Access().CanDirect);
         Assert.True(f.Store.ExecuteAdminTransaction(() => Access().CanDirect));
         Assert.False(Access().CanRefereeView);
@@ -94,6 +100,9 @@ public sealed class TournamentRefereeControlTests
         Assert.Equal("director", State(await f.Rooms.RecoveryStateAsync(f.ViewerSession), f.ViewerSession)
             .GetProperty("observerView").GetString());
         f.Store.RevokeTournamentEligibility(admin, f.Viewer.Id, new("撤销赛事资质"), null, audit);
+        Assert.True(Access().CanDirect);
+        f.Store.SetDirectorGrant(admin, f.Viewer.Id,
+            new(false, "直播结束", f.Store.Account(f.Viewer.Id)!.PermissionVersion), audit);
         Assert.False(Access().CanDirect);
         Assert.False(f.Store.ExecuteAdminTransaction(() => Access().CanDirect));
         var next = await f.Gm(f.JudgeSession, "after-revoke");
@@ -114,7 +123,8 @@ public sealed class TournamentRefereeControlTests
     {
         await using var f = await Fixture.Create();
         var admin = f.Store.Accounts().Single(a => a.Role == "admin");
-        f.Store.GrantTournamentEligibility(admin, f.Viewer.Id, new("赛事导播"), null, Context("grant"));
+        var grant = f.Store.SetDirectorGrant(admin, f.Viewer.Id,
+            new(true, "赛事导播", f.Viewer.PermissionVersion), Context("grant"));
         f.Rooms.Connect(f.ViewerSession, f.Viewer.Id, f.Viewer.Username);
         Assert.Equal("director", State(f.Rooms.SpectateTournamentMatch(f.ViewerSession, f.Tournament.Id,
             f.Match.Id, director: true), f.ViewerSession).GetProperty("observerView").GetString());
@@ -126,11 +136,13 @@ public sealed class TournamentRefereeControlTests
         Assert.True(Finish());
         Assert.False(f.Store.CanFinishDirectorGame(f.Viewer.Id, f.Tournament.Id, f.Match.Id, "different-room"));
         Assert.False(f.Store.CanFinishDirectorGame(f.Host.Id, f.Tournament.Id, f.Match.Id, f.Match.RoomCode!));
-        f.Store.GrantTournamentEligibility(admin, f.Player.Id, new("参赛者办赛资质"), null, Context("player-grant"));
+        f.Store.SetDirectorGrant(admin, f.Player.Id,
+            new(true, "参赛者具备导播资格",f.Store.Account(f.Player.Id)!.PermissionVersion), Context("player-grant"));
         Assert.False(f.Store.CanFinishDirectorGame(f.Player.Id, f.Tournament.Id, f.Match.Id, f.Match.RoomCode!));
         Assert.Throws<L12TournamentVersionConflictException>(() =>
             f.Store.TournamentRoomAccess(f.Viewer.Id, f.Tournament.Id, f.Match.Id, true));
-        f.Store.RevokeTournamentEligibility(admin, f.Viewer.Id, new("撤销赛事资质"), null, Context("revoke"));
+        f.Store.SetDirectorGrant(admin, f.Viewer.Id,
+            new(false, "撤销导播资格", grant.PermissionVersion), Context("revoke"));
         Assert.False(Finish());
     }
 
@@ -142,7 +154,8 @@ public sealed class TournamentRefereeControlTests
         Assert.False(f.Store.CanDirectPublicGame(f.Host.Id, "ranked"));
         Assert.False(f.Store.CanDirectPublicGame(null, "ranked"));
         var admin = f.Store.Accounts().Single(a => a.Role == "admin");
-        f.Store.GrantTournamentEligibility(admin, f.Player.Id, new("赛事资质"), null, Context("playing"));
+        f.Store.SetDirectorGrant(admin, f.Player.Id,
+            new(true, "完全导播",f.Store.Account(f.Player.Id)!.PermissionVersion), Context("playing"));
         Assert.False(f.Store.TournamentRoomAccess(f.Player.Id, f.Tournament.Id, f.Match.Id, true).CanDirect);
     }
 

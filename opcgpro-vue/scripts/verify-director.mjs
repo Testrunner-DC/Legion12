@@ -117,13 +117,15 @@ try {
     const match={status:'running',canSpectate:true,playerAAccountId:'a',playerBAccountId:'b'}
     const table={organizerAccountId:'host',visibility:'public'}
     const results=[]
-    for(const [id,role,verified,status,disabled] of [
+    for(const [id,role,verified,status,disabled,directorGranted,deleted] of [
       ['ref','player',true,'pending'],['host','player',true],['other','admin',true],
       ['a','admin',true],['host','player',false],['visitor','player',true,'approved'],
       ['visitor','player',true,'none'],['visitor','player',true,'approved',true],
-      ['b','player',true,'approved'],['visitor','player',false,'approved'],
+      ['b','player',true,'approved',false,true],['visitor','player',false,'approved',false,true],
+      ['visitor','player',true,'none',false,true],['host','player',true,'approved',false,true],
+      ['visitor','player',true,'none',true,true],['visitor','admin',true,'none',false,true,true],
     ]){
-      platformState.account={id,role,tournamentEligibilityStatus:status,disabled}
+      platformState.account={id,role,tournamentEligibilityStatus:status,disabled,directorGranted,deleted}
       authState.verified=verified
       results.push([access.canDirect(table,match),access.canDirect({...table,visibility:'code'},match),
         access.canDirectPublic('ranked'),access.canDirectPublic('friendly'),access.canDirectPublic('casual'),
@@ -133,9 +135,11 @@ try {
   }),[
     [false,false,false,false,false,false,false],[true,true,false,false,false,false,false],
     [true,true,true,true,true,false,false],[false,false,true,true,true,false,false],
-    [false,false,false,false,false,false,false],[true,false,true,false,false,false,false],
     [false,false,false,false,false,false,false],[false,false,false,false,false,false,false],
-    [false,false,true,false,false,false,false],[false,false,false,false,false,false,false],
+    [false,false,false,false,false,false,false],[false,false,false,false,false,false,false],
+    [false,false,true,false,true,false,false],[false,false,false,false,false,false,false],
+    [true,false,true,false,true,false,false],[true,true,true,false,true,false,false],
+    [false,false,false,false,false,false,false],[false,false,false,false,false,false,false],
   ])
   // Inspect the actual start frame, including which side of the 16:9 crop the card crosses.
   async function entersFrom(selector,edge) {

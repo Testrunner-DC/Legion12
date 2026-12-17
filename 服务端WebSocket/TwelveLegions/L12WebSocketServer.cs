@@ -2903,14 +2903,28 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             return Results.Ok(AdminData(request).Accounts());
         }).WithMetadata(AllowSample);
         _app.MapGet("/api/admin/accounts/query", (HttpRequest request, int? page, int? pageSize,
-            string? search, bool? deleted) =>
+            string? search, bool? deleted, string? role, string? qualification, string? source,
+            string? status, string? permission) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminAccountsRead, out _, out var failure)) return failure;
             try { return Results.Ok(AdminData(request).QueryAccounts(page ?? 1, pageSize ?? 10, search,
-                deleted ?? false, request.HttpContext.RequestAborted)); }
+                deleted ?? false, request.HttpContext.RequestAborted,
+                new(role, qualification, source, status, permission))); }
             catch (ArgumentException)
-            { return ApiError(request, "account_query_invalid", "账号搜索最多200个字符", StatusCodes.Status400BadRequest); }
+            { return ApiError(request, "account_query_invalid", search?.Trim().Length > 200
+                ? "账号搜索最多200个字符" : "账号权限筛选条件无效", StatusCodes.Status400BadRequest); }
         }).WithMetadata(AllowSample);
+        _app.MapPost("/api/admin/accounts/{accountId}/director", (HttpRequest request, string accountId,
+            L12DirectorGrantRequest body) =>
+        {
+            const L12Permission permission = L12Permission.AdminAccountRolesWrite;
+            if (!TryAuthorize(request, permission, out var staff, out var failure)) return failure;
+            try { return Results.Ok(_platform.SetDirectorGrant(staff.Account, accountId, body, AuditContext(request, permission))); }
+            catch (KeyNotFoundException error) { return ApiError(request, "account_not_found", error.Message, StatusCodes.Status404NotFound); }
+            catch (L12TournamentScopeException error) { return ApiError(request, "scope_denied", error.Message, StatusCodes.Status403Forbidden); }
+            catch (L12TournamentVersionConflictException error) { return ApiError(request, "conflict", error.Message, StatusCodes.Status409Conflict); }
+            catch (ArgumentException error) { return ApiError(request, "invalid_request", error.Message, StatusCodes.Status400BadRequest); }
+        });
         _app.MapGet("/api/admin/accounts/{accountId}/tournament-reputation", (HttpRequest request,
             string accountId, int? page, int? pageSize, long? expectedRevision) =>
         {

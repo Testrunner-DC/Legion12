@@ -58,7 +58,7 @@ function submit(identity: boolean) {
 </script>
 
 <template>
-  <div class="access">
+  <div class="access" :class="{ drawer: inDrawer }">
     <div class="identity">
       <label v-if="canRole">长期身份<select v-model="role" :disabled="protectedAccount || !!reason">
         <option value="player">玩家</option><option value="admin">管理员</option>
@@ -70,10 +70,11 @@ function submit(identity: boolean) {
     <small v-else-if="changed">请先保存身份或恢复原身份，再执行其他操作。</small>
     <small v-else-if="reason">清空理由后可编辑身份。</small>
     <div class="actions">
-      <label v-if="canStatus || (inDrawer && hasPermission('tournaments.manage'))">操作理由
-        <input v-model="reason" :disabled="changed" maxlength="500" :placeholder="inDrawer ? '状态 / 重置 / 删除 / 资质理由' : '状态变更会写入审计'" @input="validation = ''"/>
+      <label v-if="canStatus || (inDrawer && (canRole || hasPermission('tournaments.manage')))">操作理由
+        <input v-model="reason" :disabled="changed" maxlength="500" :placeholder="inDrawer ? canRole && account.role === 'player' ? '导播变更必填，最多 500 字' : '操作理由，最多 500 字' : '状态变更会写入审计'" @input="validation = ''"/>
       </label>
       <span v-if="validation" role="alert">{{ validation }}</span>
+      <slot name="qualifications"/>
       <button v-if="canStatus" :disabled="protectedAccount || changed" @click="submit(false)">{{ account.disabled ? '启用' : '禁用' }}{{ inDrawer ? '' : '账号' }}</button>
       <slot/>
     </div>
@@ -88,5 +89,5 @@ label,small{color:#b6cad8}small{font-size:14px}
 button,select,input{min-height:40px;box-sizing:border-box;min-width:0;width:100%;padding:8px 10px;border:1px solid #526675;background:#101b26;color:#f3f5f7;font:inherit}
 button:disabled,select:disabled,input:disabled{opacity:.55}
 [role=alert]{color:#ffbdae}
-@media(max-width:420px){.identity,.actions{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:420px){.access:not(.drawer) .identity,.access:not(.drawer) .actions{grid-template-columns:minmax(0,1fr)}}
 </style>

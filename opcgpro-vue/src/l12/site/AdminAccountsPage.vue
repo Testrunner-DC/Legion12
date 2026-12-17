@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { adminApi, hasPermission, platformState, tournamentEligibilityApi, type PlatformAccount } from '@/l12/platform'
+import { adminApi, adminSample, hasPermission, platformState, tournamentEligibilityApi,
+  type AdminAccountFilters, type AdminAccountListPosition, type PlatformAccount } from '@/l12/platform'
+import { directorScope, permissionLabel } from './adminAccountPermissions'
+import AdminAccountFilterBar from './AdminAccountFilterBar.vue'
 
-// 赛事资质（用户 2026-11-26）：管理员可在本页直接授予/撤销，无需走申请。
-const eligibilityBusy = ref('')
 // 赛事资质状态文案（用户 2026-11-27：批准后要能在账号列表直接看出是否已具备）。
 function tournamentEligibilityLabel(account: PlatformAccount) {
   if (account.role === 'admin') return '管理员自带'
@@ -15,46 +16,11 @@ function tournamentEligibilityLabel(account: PlatformAccount) {
     default: return '未记录'
   }
 }
-async function grantTournamentEligibility(account: PlatformAccount) {
-  if (eligibilityBusy.value) return
-  const note = reasons[account.id]?.trim() || '管理员在账号页直接授予'
-  requestScopedRiskAction({ title: '授予赛事资质', target: account.username, impact: '该账号将获得赛事资质。', confirmLabel: '确认授予',
-    review: { id: account.id, reason: note }, allowed: () => hasPermission('tournaments.manage'),
-    inputs: () => [activeResult.value, activePage.value, search.value, account.id, account.role, account.tournamentEligibilityStatus, reasons[account.id]],
-    run: async isCurrent => {
-      if (!isCurrent()) return
-      eligibilityBusy.value = account.id
-      try {
-        const result = await tournamentEligibilityApi.grant(account.id, note)
-        if (!isCurrent()) return
-        applyEligibility(account, result)
-        notice.value = `已授予 ${account.username} 赛事资质`
-      } finally { eligibilityBusy.value = '' }
-    } })
-}
-async function revokeTournamentEligibility(account: PlatformAccount) {
-  if (eligibilityBusy.value) return
-  const reason = reasons[account.id]?.trim()
-  if (!reason) { notice.value = '撤销赛事资质需要先填写理由'; return }
-  requestScopedRiskAction({ title: '撤销赛事资质', target: account.username, impact: '该账号将失去赛事资质。', confirmLabel: '确认撤销',
-    review: { id: account.id, reason }, allowed: () => hasPermission('tournaments.manage'),
-    inputs: () => [activeResult.value, activePage.value, search.value, account.id, account.role, account.tournamentEligibilityStatus, reasons[account.id]],
-    run: async isCurrent => {
-      if (!isCurrent()) return
-      eligibilityBusy.value = account.id
-      try {
-        const result = await tournamentEligibilityApi.revoke(account.id, reason)
-        if (!isCurrent()) return
-        applyEligibility(account, result)
-        notice.value = `已撤销 ${account.username} 的赛事资质`
-      } finally { eligibilityBusy.value = '' }
-    } })
-}
 import AdminAccountAccess from './AdminAccountAccess.vue'
 import PagedCollection from './PagedCollection.vue'
 import AdminDrawer from './AdminDrawer.vue'
 import AdminListBar, { localTime } from './AdminListBar.vue'
-const position = inject<{ saved?: { id: string; page: number; search: string; extra: boolean } }>('account-list-position', {})
+const position = inject<{ saved?: AdminAccountListPosition }>('account-list-position', {})
 const saved = position.saved
 delete position.saved
 const showExtra = ref(saved?.extra ?? false)
@@ -72,6 +38,8 @@ const activePage = ref(saved?.page ?? 1)
 const deletedPage = ref(1)
 const partitionCounts = ref<{ activeCount: number; deletedCount: number } | null>(null)
 const search = ref(saved?.search ?? '')
+const filters = ref<AdminAccountFilters>(saved?.filters ?? {})
+const permissionKeys = ref<string[]>([])
 const notice = ref('')
 const loading = ref(false)
 const deletedLoading = ref(false)
@@ -91,7 +59,14 @@ const detailLinks = computed(() => [
 const activeAccounts = computed(() => activeResult.value?.items ?? [])
 const account = ref<PlatformAccount>()
 const index = computed(() => activeAccounts.value.findIndex(row => row.id === account.value?.id))
-const roleChanged = computed(() => !!account.value && account.value.role !== activeAccounts.value[index.value]?.role)
+// All scope, authorization and concurrency checks use the server row, never the editable role.
+const selected = computed(() => activeAccounts.value[index.value])
+const scope = computed(() => selected.value && directorScope(selected.value))
+const roleChanged = computed(() => !!account.value && account.value.role !== selected.value?.role)
+const validVersion = computed(() => Number.isSafeInteger(selected.value?.permissionVersion) && (selected.value?.permissionVersion ?? 0) > 0)
+const mayChangeDirector = computed(() => !adminSample.revision && hasPermission('admin.accounts.roles.write')
+  && selected.value?.role === 'player' && selected.value.username !== 'Admin' && selected.value.id !== platformState.account?.id)
+const mayChangeTournament = computed(() => !adminSample.revision && hasPermission('tournaments.manage') && selected.value?.role === 'player')
 const dirty = computed(() => roleChanged.value || !!(account.value && reasons[account.value.id]))
 function manage(next?: PlatformAccount) {
   if (account.value) delete reasons[account.value.id]
@@ -126,7 +101,7 @@ async function loadPage(deleted: boolean, nextPage: number) {
   if (deleted) { invalidateDeleted(); deletedPage.value = requestedPage; deletedLoading.value = true }
   else { invalidateActive(); activePage.value = requestedPage; loading.value = true }
   const request = deleted ? deletedRequest : activeRequest, ownsActor = actorOwner()
-  const query = { page: requestedPage, pageSize, search: search.value.trim(), deleted }
+  const query = { page: requestedPage, pageSize, search: search.value.trim(), deleted, ...(!deleted && filters.value) }
   const isCurrent = () => ownsActor() && request === (deleted ? deletedRequest : activeRequest)
     && query.search === search.value.trim() && (!deleted || showDeleted.value)
   partitionOwner = isCurrent
@@ -135,7 +110,11 @@ async function loadPage(deleted: boolean, nextPage: number) {
     if (!isCurrent()) return
     validatePage(next, deleted)
     if (deleted) { deletedResult.value = next; deletedPage.value = next.page }
-    else { activeResult.value = next; activePage.value = next.page }
+    else {
+      activeResult.value = next
+      activePage.value = next.page
+      permissionKeys.value = next.permissionKeys ?? []
+    }
     if (partitionOwner === isCurrent || !partitionOwner()) {
       partitionCounts.value = { activeCount: next.activeCount, deletedCount: next.deletedCount }
       partitionOwner = isCurrent
@@ -148,6 +127,11 @@ async function loadPage(deleted: boolean, nextPage: number) {
   } finally { if (isCurrent()) { if (deleted) deletedLoading.value = false; else loading.value = false } }
 }
 function loadActive(page = activePage.value) { cancelSearchTimer(); return loadPage(false, page) }
+function applyFilters(next: AdminAccountFilters) {
+  filters.value = next
+  notice.value = ''
+  void loadActive(1)
+}
 function loadDeleted(page = deletedPage.value) { return loadPage(true, page) }
 async function load() {
   const ownsActor = actorOwner()
@@ -171,14 +155,61 @@ function savedAccess(message: string) {
   void load()
 }
 function remember(id: string) {
-  position.saved = { id, page: activePage.value, search: search.value, extra: showExtra.value }
+  position.saved = { id, page: activePage.value, search: search.value, extra: showExtra.value, filters: { ...filters.value } }
 }
-function applyEligibility(target: PlatformAccount, result: Awaited<ReturnType<typeof tournamentEligibilityApi.grant>>) {
-  if (target !== account.value || result.accountId !== target.id) throw new Error('资质返回与当前对象不一致，请刷新核对')
-  const row = activeAccounts.value[index.value]
-  if (row?.id !== target.id) return
-  row.tournamentEligibilityStatus = target.tournamentEligibilityStatus = result.status
-  reasons[target.id] = ''
+function changeQualification(kind: 'director' | 'tournament') {
+  const row = selected.value
+  if (!row || !validVersion.value || riskBusy.value) return
+  const { id, username, permissionVersion: version } = row
+  if (version == null) return
+  const director = kind === 'director'
+  const grant = director ? !row.directorGranted : row.tournamentEligibilityStatus !== 'approved'
+  const allowed = () => selected.value === row && !roleChanged.value && !row.deleted && row.permissionVersion === version
+    && (director ? mayChangeDirector.value && (!grant || !row.disabled) : mayChangeTournament.value)
+  if (!allowed()) return
+  const reason = reasons[id]?.trim() || (!director && grant ? '管理员在账号页直接授予' : '')
+  if (!reason || reason.length > 500) { notice.value = '请填写操作理由（1 至 500 字）'; return }
+  const action = grant ? '授予' : '撤销'
+  const name = director ? '完全导播' : '赛事资质'
+  const impact = director
+    ? grant ? '允许查看双方手牌。限可观战的公开赛事、本人主办赛事、公开排位和公开休闲。不能导播本人对局或好友房，不授予裁判权限。'
+      : '撤销独立授权，仍保留本人主办赛事的导播资格。赛事资质不变。'
+    : grant ? '该账号可主办赛事，并导播本人主办的赛事。不会获得完全导播。'
+      : '该账号将失去赛事资质。已主办赛事的导播资格和独立授权不变。'
+  requestScopedRiskAction({
+    title: action + name, target: username, targetLabel: '账号', impact, confirmLabel: '确认' + action,
+    severity: 'danger', review: { id, reason }, allowed,
+    inputs: () => [activeResult.value, row.id, row.username, row.role, row.permissionVersion, row.disabled,
+      row.directorGranted, row.tournamentEligibilityStatus, account.value?.role, reasons[id], adminSample.revision],
+    run: async isCurrent => {
+      if (!isCurrent() || !allowed()) return
+      try {
+        if (director) {
+          const result = await adminApi.setAccountDirector(id, grant, reason, version)
+          if (result.id !== id || !!result.directorGranted !== grant || result.permissionVersion !== version + 1)
+            throw new Error('导播变更结果与提交不一致，请核对账号和审计记录')
+        } else {
+          const result = grant ? await tournamentEligibilityApi.grant(id, reason, version)
+            : await tournamentEligibilityApi.revoke(id, reason, version)
+          if (result.accountId !== id || (result.status === 'approved') !== grant)
+            throw new Error('资质变更结果与提交不一致，请核对账号和审计记录')
+        }
+      } catch (error) {
+        // A conflict or a lost response must never leave a stale write button available.
+        if (isCurrent() && selected.value === row) await loadActive()
+        throw error
+      }
+      if (!isCurrent() || selected.value !== row) return
+      // Both operations advance permissionVersion and may remove this row from the current filter.
+      const request = activeRequest + 1
+      await loadActive()
+      if (!isCurrent() || activeRequest !== request) return
+      const updated = activeAccounts.value.find(item => item.id === id)
+      if (updated) manage(updated)
+      notice.value = `已${action} ${username} 的${name}，操作已写入审计` +
+        (!activeResult.value ? '。列表读取失败，请刷新核对' : !updated ? '。该账号已不在当前页' : '')
+    },
+  })
 }
 function revokeSessions(account: PlatformAccount) {
   requestScopedRiskAction({
@@ -224,10 +255,11 @@ watch(showDeleted, open => {
 function retireActor() {
   ++actorGeneration; cancelSearchTimer(); invalidateActive(); invalidateDeleted()
   activePage.value = 1; deletedPage.value = 1; partitionCounts.value = null; showDeleted.value = false
+  filters.value = {}; permissionKeys.value = []
   notice.value = ''; temporaryPassword.value = ''; temporaryPasswordAccount.value = ''
   Object.keys(reasons).forEach(key => delete reasons[key]); riskAction.value = null; riskError.value = ''
 }
-watch([() => platformState.account?.id, () => platformState.token, () => platformState.account?.permissionVersion, () => platformState.account?.permissions?.join()], () => {
+watch([() => adminSample.revision, () => platformState.account?.id, () => platformState.token, () => platformState.account?.role, () => platformState.account?.permissionVersion, () => platformState.account?.permissions?.join()], () => {
   retireActor()
   const isCurrent = actorOwner()
   void nextTick(() => { if (mounted && isCurrent()) void load() })
@@ -251,31 +283,45 @@ onBeforeUnmount(() => { disposed = true; retireActor() })
     <AdminRiskActionDialog v-if="riskAction" :review="riskAction.review" :title="riskAction.title" :target="riskAction.target" :target-label="riskAction.targetLabel" :impact="riskAction.impact" :confirm-label="riskAction.confirmLabel" :severity="riskAction.severity" :busy="riskBusy" :error="riskError" @cancel="cancelRiskAction" @confirm="confirmRiskAction"/>
     <AdminRiskActionDialog v-if="temporaryPassword" title="一次性临时密码已生成" :target="temporaryPasswordAccount" target-label="账号" impact="该密码只显示这一次，请通过受控渠道交付。" confirm-label="我已安全保存" severity="warning" :allow-cancel="false" :busy="false" @confirm="temporaryPassword = ''"><div class="secret"><code>{{ temporaryPassword }}</code><button @click="copyPassword">复制</button></div></AdminRiskActionDialog>
     <header><div><h2>账号、权限与会话</h2><p>账号变更立即执行并完整审计。根 Admin 与操作者自身受保护。</p></div><div class="toolbar"><input v-model="search" type="search" maxlength="200" placeholder="搜索用户名 / ID / 邮箱"><button @click="showDeleted = true">已删除 {{ deletedCount ?? '—' }}</button><button :disabled="loading" @click="load">刷新</button></div></header>
+    <AdminAccountFilterBar :filters="filters" :permission-keys="permissionKeys" @apply="applyFilters"/>
     <AdminListBar v-model="showExtra" optional="资质和权限数" :total="activeResult?.total" :page="activePage" :count="activeAccounts.length">
       <button v-if="search.trim()" type="button" @click="search = ''">搜索 · {{ search.trim() }} ×</button>
     </AdminListBar>
-    <p v-if="notice" class="notice" role="status">{{ notice }}</p>
+    <p v-if="notice && !account" class="notice" role="status">{{ notice }}</p>
     <p v-if="activeError" class="notice" role="alert">{{ activeError }} <button type="button" @click="loadActive()">重试</button></p>
     <p v-else-if="loading" role="status" data-read-state="loading">正在读取账号列表…</p>
-    <div v-if="activeAccounts.length" class="admin-grid headings"><span>账号 / 编号</span><span>状态</span><span>长期身份</span><span v-if="showExtra">赛事资质</span><span v-if="showExtra" class="numeric">权限（项）</span><span>操作</span></div>
+    <div v-if="activeAccounts.length" class="admin-grid headings"><span>账号 / 编号</span><span>状态</span><span>长期身份</span><span>导播资格</span><span v-if="showExtra">赛事资质</span><span v-if="showExtra" class="numeric">权限（项）</span><span>操作</span></div>
     <PagedCollection :items="activeAccounts" :page-size="pageSize" :server-page="activePage" :server-total="activeResult?.total ?? 0" :busy="loading" @page="loadActive" v-slot="{ items }">
       <article v-for="account in items" :key="account.id" class="account-row admin-grid">
         <span><bdi>{{ account.username }}</bdi><code>{{ account.id }}</code></span>
         <span>{{ account.disabled ? '已禁用' : '正常' }}<template v-if="account.mustChangeUsername"> · 待修改用户名</template></span>
         <span>{{ account.role === 'admin' ? '管理员' : '玩家' }}</span>
+        <span class="director-status"><span><span class="qualification">导播 · </span>{{ directorScope(account).name }}</span><small v-if="directorScope(account).source">{{ directorScope(account).source }}</small></span>
         <span v-if="showExtra"><span class="qualification">赛事资质 · </span>{{ tournamentEligibilityLabel(account) }}</span>
         <span v-if="showExtra" class="numeric">{{ account.permissions?.length ?? '未记录' }} 项</span>
         <button type="button" :aria-label="'查看 ' + account.username + ' ' + account.id" @click="manage(account)">查看</button>
       </article>
     </PagedCollection>
-    <AdminDrawer v-if="account" title="账号管理" :index="index" :count="activeAccounts.length" :dirty="dirty" :busy="riskBusy"
+    <AdminDrawer v-if="account && selected && scope" title="账号管理" :index="index" :count="activeAccounts.length" :dirty="dirty" :busy="riskBusy"
       @step="manage(activeAccounts[$event])" @close="manage()">
       <div class="management">
         <div>
           <h3><bdi>{{ account.username }}</bdi> · {{ account.disabled ? '已禁用' : '正常' }}</h3>
           <code>{{ account.id }}</code>
-          <p>赛事资质 · {{ tournamentEligibilityLabel(activeAccounts[index]!) }}</p>
-          <p>权限 {{ account.permissions?.length ?? '未记录' }} 项 · 版本 {{ account.permissionVersion ?? '未记录' }}</p>
+          <p v-if="selected.disabled" class="notice">账号已禁用，以下权限暂停生效。</p>
+          <div class="qualifications">
+            <div><span>赛事资质</span><strong>{{ tournamentEligibilityLabel(selected) }}</strong></div>
+            <div><span>导播资格</span><strong>{{ scope.name }}</strong><small v-if="scope.source">{{ scope.source }}</small></div>
+          </div>
+          <p>{{ scope.detail }}</p>
+          <p v-if="scope.source">导播可看双方手牌，不能导播本人对局，不额外授予裁判权限。</p>
+          <details class="permissions">
+            <summary>身份权限 {{ selected.permissions?.length ?? '未记录' }} 项 · 版本 {{ selected.permissionVersion ?? '未记录' }}</summary>
+            <ul v-if="selected.permissions?.length">
+              <li v-for="key in selected.permissions" :key="key">{{ permissionLabel(key) }}<small>{{ key }}</small></li>
+            </ul>
+            <p v-else>暂无身份权限记录。</p>
+          </details>
         </div>
         <nav aria-label="账号资料分区">
           <router-link v-for="part in detailLinks" :key="part.key"
@@ -284,12 +330,21 @@ onBeforeUnmount(() => { disposed = true; retireActor() })
         </nav>
         <p v-if="notice" class="notice" role="status">{{ notice }}</p>
         <AdminAccountAccess :key="account.id" v-model:role="account.role" v-model:reason="reasons[account.id]"
-          :account="activeAccounts[index]!" :request="requestRiskAction" in-drawer @saved="savedAccess">
-          <button v-if="hasPermission('admin.sessions.revoke')" :disabled="roleChanged" @click="revokeSessions(account)">撤销全部会话</button>
-          <button v-if="hasPermission('admin.accounts.status.write')" :disabled="roleChanged || account.username === 'Admin' || account.id === platformState.account?.id" @click="resetPassword(account)">重置密码</button>
-          <button v-if="hasPermission('admin.accounts.status.write')" class="danger" :disabled="roleChanged || account.username === 'Admin' || account.id === platformState.account?.id" @click="deleteAccount(account)">删除与清理</button>
-          <button v-if="hasPermission('tournaments.manage')" :disabled="roleChanged || eligibilityBusy === account.id || account.role === 'admin' || account.tournamentEligibilityStatus === 'approved'" @click="grantTournamentEligibility(account)">授予赛事资质</button>
-          <button v-if="hasPermission('tournaments.manage')" :disabled="roleChanged || eligibilityBusy === account.id || account.role === 'admin' || account.tournamentEligibilityStatus !== 'approved'" @click="revokeTournamentEligibility(account)">撤销赛事资质</button>
+          :account="selected" :request="requestRiskAction" in-drawer @saved="savedAccess">
+          <template #qualifications>
+            <span v-if="!validVersion && (mayChangeTournament || mayChangeDirector)" role="alert">缺少权限版本，请刷新后再操作。</span>
+            <button v-if="mayChangeTournament" type="button" :disabled="roleChanged || riskBusy || !validVersion"
+              @click="changeQualification('tournament')">{{ selected.tournamentEligibilityStatus === 'approved' ? '撤销' : '授予' }}赛事资质</button>
+            <button v-if="mayChangeDirector" type="button" class="director-action"
+              :disabled="roleChanged || riskBusy || !validVersion || (selected.disabled && !selected.directorGranted)"
+              @click="changeQualification('director')">{{ selected.directorGranted ? '撤销' : '授予' }}完全导播</button>
+            <span v-if="mayChangeDirector && selected.disabled && !selected.directorGranted">已禁用账号不能授予完全导播。</span>
+          </template>
+          <template #default>
+            <button v-if="hasPermission('admin.sessions.revoke')" :disabled="roleChanged" @click="revokeSessions(account)">撤销全部会话</button>
+            <button v-if="hasPermission('admin.accounts.status.write')" :disabled="roleChanged || account.username === 'Admin' || account.id === platformState.account?.id" @click="resetPassword(account)">重置密码</button>
+            <button v-if="hasPermission('admin.accounts.status.write')" class="danger" :disabled="roleChanged || account.username === 'Admin' || account.id === platformState.account?.id" @click="deleteAccount(account)">删除与清理</button>
+          </template>
         </AdminAccountAccess>
       </div>
     </AdminDrawer>
@@ -310,18 +365,29 @@ onBeforeUnmount(() => { disposed = true; retireActor() })
 </template>
 
 <style scoped>
-.panel{padding:20px;border:1px solid #35424a;background:#0e161d}.panel>header,.toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px}.panel h2{margin:0 0 6px}.panel p,.panel small{color:#b3c1c9;margin:4px 0}.panel button,.panel input,.panel select{min-height:38px;padding:7px 10px;border:1px solid #4b5961;background:#080e13;color:#fff}.accounts-page{--cols:2fr 1fr .75fr 1.2fr .8fr 85px}.accounts-page.compact{--cols:2fr 1fr 1fr 85px}.account-row>span{display:grid;gap:1px}.account-row code{color:#b3c1c9;overflow-wrap:anywhere}.account-row label{display:grid;gap:5px;color:#87949a}.danger{border-color:#84424b!important;color:#ef8994!important}.notice{padding:10px;border-left:3px solid #d1b25c;background:#241c0a;color:#edd584!important}.secret{display:grid;gap:10px}.secret code{user-select:all;color:#ffe09a;font-size:18px;overflow-wrap:anywhere}.deleted-dialog::backdrop{background:#02060bbe}.deleted-dialog{box-sizing:border-box;position:fixed;inset:0 0 0 auto;margin:0;width:min(520px,100%);max-width:100%;height:100dvh;max-height:100dvh;overflow:auto;padding:0;border:0;border-left:1px solid #65737a;background:#101a23;color:#f0f4f7;overflow-wrap:anywhere}
+.panel{padding:20px;border:1px solid #35424a;background:#0e161d}.panel>header,.toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px}.panel h2{margin:0 0 6px}.panel p,.panel small{color:#b3c1c9;margin:4px 0}.panel button,.panel input,.panel select{min-height:38px;padding:7px 10px;border:1px solid #4b5961;background:#080e13;color:#fff}.accounts-page{--cols:2fr 1fr .85fr 1.25fr 1.1fr .85fr 66px}.accounts-page.compact{--cols:2fr 1fr 1fr 1.3fr 80px}.account-row>span{display:grid;gap:1px}.account-row code{color:#b3c1c9;overflow-wrap:anywhere}.account-row label{display:grid;gap:5px;color:#87949a}.danger{border-color:#84424b!important;color:#ef8994!important}.notice{padding:10px;border-left:3px solid #d1b25c;background:#241c0a;color:#edd584!important}.secret{display:grid;gap:10px}.secret code{user-select:all;color:#ffe09a;font-size:18px;overflow-wrap:anywhere}.deleted-dialog::backdrop{background:#02060bbe}.deleted-dialog{box-sizing:border-box;position:fixed;inset:0 0 0 auto;margin:0;width:min(520px,100%);max-width:100%;height:100dvh;max-height:100dvh;overflow:auto;padding:0;border:0;border-left:1px solid #65737a;background:#101a23;color:#f0f4f7;overflow-wrap:anywhere}
 .deleted-dialog>section{padding:16px;min-height:100%;box-sizing:border-box}
 .deleted-dialog header{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .deleted-dialog header h2{font-size:18px}
 .deleted-dialog button{color:#f2d188;border:1px solid #546579;background:#101821;padding:9px}
 .management{display:grid;gap:16px;min-width:0;padding:14px 0}
+.qualifications{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0 8px}
+.qualifications>div{display:grid;gap:4px;align-content:start;padding:10px;border:1px solid #395062;background:#152431}
+.qualifications span,.qualifications small,.permissions small{color:#b6cad8;font-size:14px}
+.qualifications strong,.management .director-action,.permissions summary{color:#f0d18a}
+.management .director-action{background:#302818;border-color:#a88b54}
+.management button{cursor:pointer;font:inherit;min-width:0}
+.permissions summary{cursor:pointer;line-height:1.5;padding:8px 0}
+.permissions ul{padding:0;list-style:none;margin:0;display:grid;gap:8px}
+.permissions li{border-bottom:1px solid #374d60;padding:4px 0}
+.permissions small{display:block;overflow-wrap:anywhere}
 .management h3{margin:0 0 6px}.management nav{display:flex;flex-wrap:wrap;gap:8px}
 .management nav a{color:#f1d28c;text-decoration:none;background:#182737;border:1px solid #374d60;padding:8px 10px}
 .management nav a:hover{text-decoration:underline}.management button:disabled{opacity:.55}
 .deleted-dialog article{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:12px 0;border-top:1px solid #35424a}.empty{padding:18px;text-align:center}
-@media(max-width:900px){.panel>header{align-items:stretch;flex-direction:column}.toolbar{align-items:stretch;flex-wrap:wrap}.account-row{grid-template-columns:1fr}.deleted-dialog article{grid-template-columns:1fr}}@media(max-width:560px){.toolbar{display:grid;grid-template-columns:1fr}.toolbar>*{width:100%;box-sizing:border-box}}
+@media(max-width:900px){.panel>header{align-items:stretch;flex-direction:column}.toolbar{align-items:stretch;flex-wrap:wrap}.account-row{grid-template-columns:1fr}.deleted-dialog article{grid-template-columns:1fr}}@media(max-width:560px){.toolbar{display:grid}.toolbar>*{width:100%;box-sizing:border-box}}
 .accounts-page,.account-row,.account-row>*,.toolbar{min-width:0;max-width:100%}.accounts-page{box-sizing:border-box}.account-row{overflow-wrap:anywhere}.account-row button,.account-row input,.account-row select,.toolbar>*{min-width:0;max-width:100%;white-space:normal}
+@media(max-width:560px){.toolbar{grid-template-columns:minmax(0,1fr) auto}.toolbar input{grid-column:1/-1}.management{gap:10px}}
 @media(min-width:901px){.toolbar{flex-shrink:0}.toolbar button{white-space:nowrap}}
 @container (min-width:761px){.qualification{display:none}}
 </style>

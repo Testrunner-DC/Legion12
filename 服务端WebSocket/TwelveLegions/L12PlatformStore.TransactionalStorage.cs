@@ -958,7 +958,8 @@ public sealed partial class L12PlatformStore
               AND ($target IS NULL OR
                   (category='account' AND (
                      (json_extract(payload_json,'$.Action') IN ('username-changed','username-self-change',
-                         'username-request-approved','logical-delete') AND json_extract(payload_json,'$.Target')=$target)
+                         'username-request-approved','logical-delete','director-grant','director-revoke')
+                      AND json_extract(payload_json,'$.Target')=$target)
                      OR (json_extract(payload_json,'$.Action') IN ('ranked-ban-set','ranked-ban-clear',
                          'tournament-reputation-fact') AND json_extract(payload_json,'$.Target')='account:'||$target)))
                   OR (category='command' AND (

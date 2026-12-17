@@ -24,19 +24,27 @@ export function useDirectorAccess() {
   })
   const viewer = computed(() => {
     const account = platformState.account
-    return wide.value && authState.verified && account?.id && !account.disabled && !account.deleted
+    return authState.verified && account?.id && !account.disabled && !account.deleted
       ? account : null
   })
-  const eligible = computed(() => viewer.value?.tournamentEligibilityStatus === 'approved')
-  function canDirectPublic(mode: string) {
-    return !!viewer.value && (isAdmin.value || (mode === 'ranked' && eligible.value))
+  const granted = computed(() => viewer.value?.role === 'player' && viewer.value.directorGranted === true)
+  const screenHint = computed(() => wide.value ? '' : '导播需要桌面布局，窗口至少为 1280 × 720，宽高比至少为 16∶10。')
+  // Only the public directory returns watch tickets. It excludes the viewer's own seats.
+  function mayDirectPublic(mode: string) {
+    if (!viewer.value) return false
+    if (mode === 'friendly') return isAdmin.value
+    return (mode === 'ranked' || mode === 'casual') && (isAdmin.value || granted.value)
   }
-  function canDirect(tournament: Tournament, match: TournamentMatch) {
+  function mayDirect(tournament: Tournament, match: TournamentMatch) {
     const id = viewer.value?.id
     return !!id && (isAdmin.value || id === tournament.organizerAccountId
-      || (eligible.value && tournament.visibility === 'public'))
-      && match.status === 'running' && match.canSpectate
+      || (granted.value && tournament.visibility === 'public'))
+      && match.status === 'running' && match.canSpectate === true && !match.canEnter
       && id !== match.playerAAccountId && id !== match.playerBAccountId
   }
-  return { wide, canDirect, canDirectPublic }
+  function canDirectPublic(mode: string) { return wide.value && mayDirectPublic(mode) }
+  function canDirect(tournament: Tournament, match: TournamentMatch) {
+    return wide.value && mayDirect(tournament, match)
+  }
+  return { wide, canDirect, canDirectPublic, screenHint, mayDirect, mayDirectPublic }
 }
