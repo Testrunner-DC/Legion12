@@ -1,5 +1,9 @@
 # 十二军团简短交接
 
+## 2026-12-17 DEP-1217　正式发布后的离线改进
+
+运行基线 ac9a05bc，工具基线 04a857aa。见 OPS-20261217-DEP1217B。最后两路摘要并行，维护解除后同会话独立读回，分段计时保留真实开始时间。旧手动维护回执复算用 `python -B ops/qa/release_trends.py D:/GPT/Legion12/artifacts/prod-20261217-0530/summary.json`。证据在 D:/GPT/Legion12/artifacts/dep1217/after-live。未触碰正式服、测试服或其他工作区。当时的可用量比下次同规模部署估算门槛少 1.55 GiB，先复核容量及备份保护清单。未转存或删除。DEP-LIVE 需另行获准，不因本次工具变化启动发布。
+
 ## 2026-12-17 PERF-13　隔离偏好回滚与联合验收
 
 3ed8f52ee 已在测试服完成切换，09:46 读回正常，记录 D:/GPT/Legion12/artifacts/x17test35/STATUS.md。公开页耗时未证实改善，双房未复现高峰长尾。正式服的后续协作发布见 PROD-1217-0530。

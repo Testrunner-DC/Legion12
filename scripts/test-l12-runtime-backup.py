@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -278,6 +279,62 @@ class RuntimeProofTests(unittest.TestCase):
         with patch.object(proof, "persistent_facts", side_effect=facts_with_change):
             self.assert_rejected("PERSISTENT_FACTS_CHANGED", "database_hash_after")
         self.assertEqual(2, calls)
+
+    def test_final_hashes_overlap_after_sqlite_and_remain_ordered(self):
+        barrier = threading.Barrier(2, timeout=5)
+        original = proof.timed_call
+        finished = set()
+
+        def paired(name, callback):
+            if name.endswith("_after"):
+                self.assertTrue({"sqlite_platform", "sqlite_matches", "snapshot_stream"} <= finished)
+                barrier.wait()
+            result = original(name, callback)
+            finished.add(name)
+            return result
+
+        with patch.object(proof, "timed_call", side_effect=paired):
+            result = self.verify()
+        self.assertEqual(EXPECTED_STAGES, [t["stage"] for t in result["stageTimings"]])
+
+    def test_write_after_early_final_digest_is_rejected_in_either_order(self):
+        for first, second, path, code in [
+            ("database_hash_after", "backup_hash_after", self.runtime / "matches.db", "PERSISTENT_FACTS_CHANGED"),
+            ("backup_hash_after", "database_hash_after", self.backup, "BACKUP_CHECKSUM_CHANGED"),
+        ]:
+            with self.subTest(first=first):
+                complete = threading.Event()
+                original = proof.timed_call
+                saved = path.read_bytes()
+
+                def ordered(name, callback):
+                    result = original(name, callback)
+                    if name == first:
+                        complete.set()
+                    if name == second:
+                        self.assertTrue(complete.wait(5))
+                        path.write_bytes(saved + b"late-change")
+                    return result
+
+                try:
+                    with patch.object(proof, "timed_call", side_effect=ordered):
+                        self.assert_rejected(code, first)
+                finally:
+                    path.write_bytes(saved)
+
+    def test_final_hash_reader_failure_cannot_publish(self):
+        original = proof.backup_digest
+        calls = 0
+
+        def digest(path, start):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise proof.ProofError("TIME_BUDGET_EXCEEDED")
+            return original(path, start)
+
+        with patch.object(proof, "backup_digest", side_effect=digest):
+            self.assert_rejected("TIME_BUDGET_EXCEEDED", "backup_hash_after")
 
     def test_stale_snapshot_rejected(self):
         with closing(sqlite3.connect(self.runtime / "matches.db")) as connection:

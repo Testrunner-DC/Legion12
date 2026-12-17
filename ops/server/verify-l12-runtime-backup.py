@@ -152,6 +152,23 @@ def persistent_facts(runtime, start):
     return facts
 
 
+def file_stamp(path, *, optional=False):
+    # The earlier-finishing reader must not miss a change while the other runs.
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        if optional:
+            return None
+        raise
+    if not stat.S_ISREG(info.st_mode):
+        raise ProofError("UNSAFE_PATH_OR_FILE_SET")
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def persistent_stamps(runtime):
+    return tuple(file_stamp(runtime / name, optional=name.endswith("-wal")) for name in PERSISTENT_NAMES)
+
+
 def verify(runtime, backup, expected_sha, *, test_only=False):
     if LIMIT_SECONDS is None:
         raise ProofError("PROOF_REJECTED")
@@ -230,14 +247,28 @@ def verify(runtime, backup, expected_sha, *, test_only=False):
         if canonical_facts(before) != canonical_facts(archived):
             current_stage = "snapshot_stream"
             raise ProofError("SNAPSHOT_NOT_LATEST")
-        with phase("database_hash_after"):
-            after = persistent_facts(runtime, start)
-            if canonical_facts(before) != canonical_facts(after):
-                raise ProofError("PERSISTENT_FACTS_CHANGED")
-        with phase("backup_hash_after"):
-            with backup.open('rb') as source:
-                if digest(source, start)[1] != expected_sha:
-                    raise ProofError("BACKUP_CHECKSUM_CHANGED")
+        # Only start the final reads after SQLite has closed both WAL views.
+        # Keep both full rehashes, the shared deadline and stable receipt order.
+        current_stage = "database_hash_after"
+        db_stamps = persistent_stamps(runtime)
+        current_stage = "backup_hash_after"
+        archive_stamp = file_stamp(backup)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            db_job = pool.submit(timed_call, "database_hash_after", lambda: persistent_facts(runtime, start))
+            archive_job = pool.submit(timed_call, "backup_hash_after", lambda: backup_digest(backup, start))
+            after, db_error, db_timing = db_job.result()
+            archive_after, archive_error, archive_timing = archive_job.result()
+        timings.extend([db_timing, archive_timing])
+        current_stage = "database_hash_after"
+        if db_error is not None:
+            raise db_error
+        if canonical_facts(before) != canonical_facts(after) or persistent_stamps(runtime) != db_stamps:
+            raise ProofError("PERSISTENT_FACTS_CHANGED")
+        current_stage = "backup_hash_after"
+        if archive_error is not None:
+            raise archive_error
+        if archive_after[1] != expected_sha or file_stamp(backup) != archive_stamp:
+            raise ProofError("BACKUP_CHECKSUM_CHANGED")
         if time.monotonic() - start > LIMIT_SECONDS:
             raise ProofError("TIME_BUDGET_EXCEEDED")
         canonical = canonical_facts(before)

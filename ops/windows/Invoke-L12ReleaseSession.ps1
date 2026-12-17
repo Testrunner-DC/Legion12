@@ -47,6 +47,15 @@ function Get-CurrentReleaseState([string]$Commit) {
     Save-ReleaseEvent 'state' $s
     return $s
 }
+function Complete-ReleaseHold([string]$Commit,[long]$Version,[string]$Reason) {
+    $opened=& "$PSScriptRoot/End-L12ImmediateMaintenance.ps1" -ReleaseAction Finish -ExpectedCommit $Commit -ExpectedConfigVersion $Version -Reason $Reason
+    if ($LASTEXITCODE -or $null -eq $opened -or $opened.commit -cne $Commit -or $opened.version -ne ($Version+1) -or
+        $opened.immediate -or $opened.scheduled -or $opened.blocked -or $opened.health -cne 'ok') {
+        throw '未取得匹配的开服回执，核实当前状态后再继续'
+    }
+    Save-ReleaseEvent 'state' $opened
+    return $opened
+}
 function Assert-ManualHold($State,[long]$Version) {
     if (!$State.immediate -or $State.scheduled -or !$State.blocked -or $State.health -cne 'maintenance' -or
         $State.version -ne $Version -or $State.games -ne 0) {
@@ -189,10 +198,10 @@ try {
         if ($actual.immediate -and $actual.version -ne $held) {throw '维护归属已变更'}
         Assert-PublicCandidate
         if ($actual.immediate) {
-            & $maintenance -ReleaseAction Finish -ExpectedCommit $head -ExpectedConfigVersion $held -Reason '正式服版本更新完成'
-            if ($LASTEXITCODE) {throw '尚未确认开服'}
+            $final=Complete-ReleaseHold $head $held '正式服版本更新完成'
+        } else {
+            $final=Get-CurrentReleaseState $head
         }
-        $final=Get-CurrentReleaseState $head
         if ($final.immediate -or $final.scheduled -or $final.blocked -or $final.health -ne 'ok') {throw '未开放'}
         Save-ReleaseEvent 'open' $final
     } catch {
@@ -210,10 +219,7 @@ try {
         if ($health.serverVersion -ceq $Base) {
             $old=Get-CurrentReleaseState $Base
             if ($old.immediate -and $old.version -eq $held) {
-                & $maintenance -ReleaseAction Finish -ExpectedCommit $Base -ExpectedConfigVersion $held -Reason '更新中止，恢复原版本'
-                if ($LASTEXITCODE){throw '需要核实原版本开放状态'}
-                $reopened=Get-CurrentReleaseState $Base
-                if ($reopened.immediate -or $reopened.blocked -or $reopened.health -ne 'ok'){throw '原版本未开放'}
+                $reopened=Complete-ReleaseHold $Base $held '更新中止，恢复原版本'
                 Save-ReleaseEvent 'recovered' $reopened
                 @{base=$Base;held=$held;open=$reopened.version}|ConvertTo-Json|Set-Content "$dir/recovered.json"
             }

@@ -13,7 +13,7 @@ foreach ($file in 'End-L12ImmediateMaintenance','Invoke-L12ReleaseSession','L12G
 }
 $start='1'*40
 $target='2'*40
-$fixture=@{version=9;maintenance=$false;scheduled=$false;games=0;commit=$start;deploys=0;ends=0;reply='index';files='服务端WebSocket/game.cs';post='';fail=$false}
+$fixture=@{version=9;maintenance=$false;scheduled=$false;games=0;commit=$start;deploys=0;ends=0;reply='index';files='服务端WebSocket/game.cs';post='';fail=$false;logins=0;logout=0;afterFinish='';postReads=0}
 function git {
     $global:LASTEXITCODE=0
     switch -Wildcard ($args -join ' ') {
@@ -32,7 +32,7 @@ function Invoke-WebRequest {
     [pscustomobject]@{RawContentStream=[IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($fixture.reply))}
 }
 function Get-TestReleaseConfig {
-    [pscustomobject]@{version=$fixture.version;immediateMaintenance=[pscustomobject]@{enabled=$fixture.maintenance}
+    [pscustomobject]@{version=$fixture.version;immediateMaintenance=[pscustomobject]@{enabled=$fixture.maintenance;startedAt='2026-12-17T08:57:51.2562792+08:00'}
         config=[pscustomobject]@{maintenance=[pscustomobject]@{enabled=$fixture.scheduled}}}
 }
 function Invoke-RestMethod {
@@ -40,18 +40,28 @@ function Invoke-RestMethod {
     $flag=$fixture.maintenance
     if ($Uri -notlike 'https://legion-12.com/*'){throw 'mock URL'}
     switch -Wildcard ($Uri) {
-        '*/api/auth/login' {return @{token=('a'*64)}}
-        '*/api/auth/sessions/current' {return}
-        '*/operations/config' {return Get-TestReleaseConfig}
+        '*/api/auth/login' {$fixture.logins++;return @{token=('a'*64)}}
+        '*/api/auth/sessions/current' {$fixture.logout++;return}
+        '*/operations/config' {
+            if ($fixture.post) {
+                $fixture.postReads++
+                $fixture.post=''
+                if ($fixture.afterFinish -eq 'drift') {$fixture.version++}
+            }
+            return Get-TestReleaseConfig
+        }
         '*/runtime/status' {return @{roomCount=0;activeGameCount=$fixture.games}}
-        '*/deployment-drain/status' {return @{phase='open';activeCommit=$fixture.commit;owner=$null;stopConsumed=$false;fenceUnknown=$false}}
+        '*/deployment-drain/status' {
+            return @{phase='open';activeCommit=$fixture.commit;owner=$null;stopConsumed=$false;
+                fenceUnknown=(!$flag -and $fixture.afterFinish -eq 'fence')}
+        }
         '*/health' {return @{serverVersion=$fixture.commit;maintenance=$flag;status=$(if($flag){'maintenance'}else{'ok'})}}
         '*/effective-policy' {return @{maintenance=@{active=$flag;immediateActive=$flag;entryBlocked=$flag;enabled=$flag}}}
     }
     $payload=$Body|ConvertFrom-Json
     if ($Method -ne 'Post' -or $payload.expectedVersion -ne $fixture.version -or $Headers['Idempotency-Key'] -ne $payload.idempotencyKey){throw 'bad maintenance request'}
     if ($Uri.EndsWith('/maintenance') -and !$flag -and $payload.expectedDurationHours -eq 1){$fixture.maintenance=$true}
-    elseif ($Uri.EndsWith('/maintenance/end') -and $flag){$fixture.maintenance=$false;$fixture.ends++}
+    elseif ($Uri.EndsWith('/maintenance/end') -and $flag){$fixture.maintenance=$false;$fixture.ends++;$fixture.post='finished'}
     else {throw 'unexpected mutation'}
     $fixture.version++
     return @{applied=$true;current=(Get-TestReleaseConfig)}
@@ -151,7 +161,15 @@ try {
     Expect-Rejection {& $scriptFile @options -Phase Publish -AdoptImmediateVersion $manual}
     Expect-Rejection {& $scriptFile @options -Phase Publish -AdoptImmediateVersion $fixture.version}
     $fixture.version--
+    $priorLogins=$fixture.logins
+    $priorReads=$fixture.postReads
     & $scriptFile @options -Phase Publish -AdoptImmediateVersion $manual
+    if ($fixture.logins-$priorLogins -ne 4 -or $fixture.logout -ne $fixture.logins -or $fixture.postReads-$priorReads -ne 1) {
+        throw 'unexpected login count, missing session cleanup or missing final GET'
+    }
+    $events=Get-Content "$root/manual/$start-$target/events.jsonl" | ConvertFrom-Json -DateKind String
+    $adoption=$events | Where-Object event -eq 'assigned-existing-maintenance' | Select-Object -Last 1
+    if ($adoption.facts.maintenanceStartedAt -cne '2026-12-17T00:57:51.2562792+00:00'){throw 'start timestamp lost'}
     & $scriptFile @options -Phase Resume
     if ($fixture.maintenance -or $fixture.version -ne $manual+1 -or $fixture.deploys -ne 3 -or $fixture.ends -ne 3){throw 'manual release repeated'}
     $options.OutputRoot="$root/manual-failed"
@@ -165,6 +183,25 @@ try {
     if (!$fixture.maintenance -or $fixture.version -ne $manual -or $fixture.deploys -ne 4 -or $fixture.ends -ne 3){
         throw 'failure or resume released an operator hold'
     }
+    foreach ($problem in 'drift','fence'){
+        $fixture.afterFinish=$problem
+        $fixture.fail=$false
+        $fixture.maintenance=$true
+        $fixture.commit=$start
+        $manual=$fixture.version
+        $options.OutputRoot="$root/post-$problem"
+        & $scriptFile @options -Phase Prepare -AdoptImmediateVersion $manual
+        $priorEnds=$fixture.ends
+        Expect-Rejection {& $scriptFile @options -Phase Publish -AdoptImmediateVersion $manual}
+        $events=Get-Content "$root/post-$problem/$start-$target/events.jsonl" | ConvertFrom-Json -DateKind String
+        if ($fixture.ends -ne $priorEnds+1 -or $events[-1].event -ne 'interrupted' -or ($events|Where-Object event -eq 'open')){
+            throw 'bad final readback accepted or finish repeated'
+        }
+        $fixture.afterFinish=''
+        & $scriptFile @options -Phase Resume
+        if ($fixture.ends -ne $priorEnds+1){throw 'finish repeated during read-only recovery'}
+    }
+    'PASS single finish session, post-write config, fence, version, precise start and recovery'
     'PASS explicit manual hold, mismatch, live game, ticket drift, single finish, failure retains manual hold'
     'PASS release session, six scopes, scheduled maintenance, active games, mismatch, owner change, resume, no duplicate, recovery'
 } finally {

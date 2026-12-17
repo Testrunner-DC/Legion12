@@ -147,7 +147,10 @@ function Invoke-L12MaintenanceChange([string]$Route, [long]$ExpectedVersion) {
 }
 
 # The release path does not own scheduled maintenance. Never change it.
-if ($ReleaseAction -ne 'Manual') {
+function Get-L12ReleaseState($View) {
+    $switches = Get-L12MaintenanceFlags $View
+    $enabled = $switches.Immediate
+    $scheduledEnabled = $switches.Scheduled
     $health = Invoke-RestMethod -Method Get -Uri "$LoginBaseUrl/health" -TimeoutSec 20
     $drain = Invoke-RestMethod -Method Get -Uri "$LoginBaseUrl/api/admin/deployment-drain/status" -Headers $headers -TimeoutSec 20
     $activity = Invoke-RestMethod -Method Get -Uri "$LoginBaseUrl/api/admin/runtime/status" -Headers $headers -TimeoutSec 20
@@ -162,16 +165,28 @@ if ($ReleaseAction -ne 'Manual') {
     foreach ($flag in @($health.maintenance,$policy.active,$policy.entryBlocked,$policy.immediateActive,$policy.enabled)) {
         if ($flag -isnot [bool] -or $flag -ne $enabled) { Fail 'L12_RELEASE_POLICY' '维护与准入状态不一致' 6 }
     }
+    $started = $null
+    if ($enabled -and $View.immediateMaintenance.PSObject.Properties['startedAt'] -and $View.immediateMaintenance.startedAt) {
+        # Telemetry only. An estimated duration is never proof of ownership.
+        try { $started = ([DateTimeOffset]$View.immediateMaintenance.startedAt).ToUniversalTime().ToString('o') }
+        catch { Write-Warning '无法解析维护开始时间，统计仅记录观察时间' }
+    }
+    [pscustomobject]@{version=[long]$View.version;immediate=$enabled;scheduled=$scheduledEnabled;health=$health.status;
+        blocked=$policy.entryBlocked;commit=$ExpectedCommit;rooms=$activity.roomCount;games=$activity.activeGameCount;
+        maintenanceStartedAt=$started}
+}
+
+if ($ReleaseAction -ne 'Manual') {
+    $observed = Get-L12ReleaseState $config
     if ($ReleaseAction -eq 'Read') {
-        [pscustomobject]@{version=$version;immediate=$enabled;scheduled=$scheduledEnabled;health=$health.status;
-            blocked=$policy.entryBlocked;commit=$ExpectedCommit;rooms=$activity.roomCount;games=$activity.activeGameCount}
+        $observed
         exit 0
     }
     if ($version -ne $ExpectedConfigVersion -or $enabled -ne ($ReleaseAction -eq 'Finish')) {
         Fail 'L12_RELEASE_CHANGED' '配置已变更或本次操作不拥有该维护' 6
     }
     if ($ReleaseAction -eq 'Begin') {
-        if ($activity.activeGameCount -ne 0) { Fail 'L12_RELEASE_BUSY' '仍有已开局对战，请等待空闲窗口' 6 }
+        if ($observed.games -ne 0) { Fail 'L12_RELEASE_BUSY' '仍有已开局对战，请等待空闲窗口' 6 }
         $state = Invoke-L12MaintenanceChange 'maintenance' $version
         $newFlags = Get-L12MaintenanceFlags $state
         if (!$newFlags.Immediate -or $newFlags.Scheduled) { Fail 'L12_RELEASE_HOLD' '维护变更回执异常' 6 }
@@ -186,6 +201,16 @@ if ($enabled) {
         Fail "L12_MAINTENANCE_CHANGED" "即时维护解除后的状态与原计划不一致" 6
     }
     $version = [long]$current.version
+}
+if ($ReleaseAction -eq 'Finish') {
+    # Independent GETs after the write. Never use the POST response as evidence of admission.
+    $latest = Invoke-RestMethod -Method Get -Uri "$LoginBaseUrl/api/admin/operations/config" -Headers $headers -TimeoutSec 30
+    $opened = Get-L12ReleaseState $latest
+    if ($opened.version -ne $version -or $opened.immediate -or $opened.scheduled -or $opened.blocked -or $opened.health -cne 'ok') {
+        Fail 'L12_RELEASE_NOT_OPEN' '解除后的配置版本或准入核验异常' 6
+    }
+    $opened
+    exit 0
 }
 if ($scheduledEnabled) {
     $null = Invoke-L12MaintenanceChange 'start' $version
