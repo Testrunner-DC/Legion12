@@ -321,11 +321,14 @@ function coalesceDuplicateEvents(events: ActionEvent[]): ActionEvent | null {
   return merged
 }
 
-function orderedUniqueEvents(events: ActionEvent[]) {
+function strictlyOrdered(events: ActionEvent[]) {
   // A live ordered window already has one authority per sequence. Reconnect
   // copies, ties and unordered archives still take the conservative merge.
-  if (events.every((event, i) => Number.isSafeInteger(event.sequence)
-    && (i === 0 || event.sequence > events[i - 1]!.sequence))) return events
+  return events.every((event, i) => Number.isSafeInteger(event.sequence)
+    && (i === 0 || event.sequence > events[i - 1]!.sequence))
+}
+
+function mergeEventCopies(events: ActionEvent[]) {
   const bySequence = new Map<number, ActionEvent[]>()
   for (const event of [...events].sort((left, right) => left.sequence - right.sequence)) {
     const copies = bySequence.get(event.sequence) ?? []
@@ -1038,8 +1041,17 @@ const combatReasonLabels: Record<string, string> = {
 
 // Only combat damage lacks playerCombat metadata. A choice resolved during the
 // attack can become the cause of the remaining combat stages and damage.
-function hasCombatDamage(attack: ActionEvent, defense: ActionEvent, history: ActionEvent[]) {
-  const span = history.filter(e => e.sequence > attack.sequence && e.sequence < defense.sequence)
+function hasCombatDamage(attack: ActionEvent, defense: ActionEvent, history: ActionEvent[], attackIndex: number | undefined) {
+  // On the ordered path all intermediate events, including unrelated effects,
+  // are contiguous. Preserve the original predicate if the merged order is still unsafe.
+  let span: ActionEvent[]
+  if (attackIndex === undefined) {
+    span = history.filter(e => e.sequence > attack.sequence && e.sequence < defense.sequence)
+  } else {
+    let end = attackIndex + 1
+    while (end < history.length && history[end].sequence < defense.sequence) end++
+    span = history.slice(attackIndex + 1, end)
+  }
   const hits = span.filter(e => e.type === 'damage' && !e.playerCombat && e.playerIndex === defense.playerIndex)
   if (hits.length !== 1) return false
   const hit = hits[0]
@@ -1079,7 +1091,7 @@ function hasConflictingCombatAuthority(members: ActionEvent[]) {
 }
 
 function projectCombat(attack: ActionEvent, members: ActionEvent[], you: number, neutralView: boolean,
-  history: ActionEvent[], pendingCombatId?: string): LogCombatRow | null {
+  history: ActionEvent[], attackIndex: number | undefined, pendingCombatId?: string): LogCombatRow | null {
   const cards = publicCards(attack)
   const attacker = cards[0]
   if (!attacker) return null
@@ -1118,7 +1130,7 @@ function projectCombat(attack: ActionEvent, members: ActionEvent[], you: number,
     switch (combat.eventKind) {
       case 'defense': {
         const damageReported = combat.outcomeCode === 'unblocked' && combat.masterDamage != null
-          && hasCombatDamage(attack, event, history)
+          && hasCombatDamage(attack, event, history, attackIndex)
         const blockers = publicParticipants.filter(card => card.instanceId !== combat.attackerInstanceId
           && card.instanceId !== combat.targetInstanceId)
         detail.push(line(event.sequence, 'defense', null,
@@ -1175,7 +1187,10 @@ export function projectLog(events: ActionEvent[], you: number, names: string[], 
   const declaration = (event: ActionEvent) => event.type === 'initiative-choice'
     ? projectInitiative(event, you, neutralView, names, firstPlayer)
     : projectLine(event, you, [], [], neutralView, names)
-  const ordered = orderedUniqueEvents(events).filter((event, index, all) => {
+  const alreadyOrdered = strictlyOrdered(events)
+  const normalized = alreadyOrdered ? events : mergeEventCopies(events)
+  const chronological = alreadyOrdered || strictlyOrdered(normalized)
+  const ordered = normalized.filter((event, index, all) => {
     // SetWinner publishes the outcome immediately before the replacement receipt.
     const next = all[index + 1]
     return !(event.type === 'game-over' && next?.type === 'special-victory'
@@ -1370,7 +1385,7 @@ export function projectLog(events: ActionEvent[], you: number, names: string[], 
     }
     if (event.type === 'attack' || event.playerCombat?.eventKind === 'attack') {
       const members = event.playerCombat?.combatId ? combats.get(event.playerCombat.combatId) ?? [] : []
-      const combat = projectCombat(event, members, you, neutralView, ordered, pendingCombatId)
+      const combat = projectCombat(event, members, you, neutralView, ordered, chronological ? index : undefined, pendingCombatId)
       if (combat) rows.push(combat)
       continue
     }

@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "20261217-perf-combat-history",
+  "date": "2026-12-17",
+  "audience": "internal",
+  "reason": "缩小对局记录查找伤害事件的范围，保留原文、明细、规则和可见性。实际设备收益待联合验收。",
+  "paths": [
+    "opcgpro-vue/src/l12/game/logViewModel.ts",
+    "opcgpro-vue/scripts/test-battle-log-view-model.mjs"
+  ]
+}

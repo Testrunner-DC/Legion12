@@ -138,6 +138,30 @@ const event = (sequence, type, text, cards = [a], playerIndex = 0, extra = {}) =
   assert.equal(projectLog([open, separate, unblocked], 0, [])[0].detail[0].badges.length, 1)
 }
 
+// Each unblocked defense should consult only the events inside its attack.
+// Also exercise the reconnect path and gaps in the public sequence numbers.
+{
+  const input = []
+  for (let i = 0; i < 160; i++) {
+    const start = i * 10 + 1, combatId = 'span-' + start
+    input.push(event(start, 'attack', '进攻主宰', [a], 0, { playerCombat: { combatId, eventKind: 'attack' } }))
+    input.push(event(start + 3, 'damage', '主宰受到1点伤害', [], 1, { causeSequence: start }))
+    input.push(event(start + 5, 'defense', '未抵挡', [], 1, {
+      playerCombat: { combatId, eventKind: 'defense', outcomeCode: 'unblocked', masterDamage: 1 },
+    }))
+  }
+  const expected = projectLog(input, 0, [])
+  const combats = expected.filter(row => row.kind === 'combat')
+  assert.equal(combats.length, 160)
+  assert.ok(combats.every(row => row.detail[0].badges.length === 0))
+  for (const history of [input, [...input].reverse(), [...input, input[1]]]) {
+    let reads = 0
+    const observed = history.map(item => ({ ...item, get sequence() { reads++; return item.sequence } }))
+    assert.deepEqual(projectLog(observed, 0, []), expected)
+    assert.ok(reads < history.length * 40, 'damage attribution revisited the entire history per defense')
+  }
+}
+
 const representative = [
   event(1, 'turn-start', '第 2 回合'),
   event(2, 'play', '打出甲军团'),
