@@ -157,13 +157,22 @@ public sealed partial class L12PlatformStore
                 }
                 try
                 {
-                    // Capture the exact in-memory state at the transaction boundary.
-                    // The live store may contain staged compatibility edits that do not
-                    // advance the durable version, so a committed-byte cache cannot be
-                    // used as a rollback substitute here.
-                    byte[] snapshot;
-                    using (L12PlatformOperationMetrics.Measure(L12PlatformOperationPhase.SnapshotSerialize))
+                    // Only the fixed queue callback mutates just sessions, audit and
+                    // revisions. Preserve any uncommitted compatibility edits at entry.
+                    var revocation = outer && entry == SaveEntry.Logout
+                        && _pendingChatAccountDeletions.Count == 0 && HasCompactRevocationInput(_data)
+                        ? _data.CopyForRevocation() : null;
+                    byte[]? snapshot = null;
+                    if (revocation is null)
+                    {
+                        using var metric = L12PlatformOperationMetrics.Measure(L12PlatformOperationPhase.SnapshotSerialize);
                         snapshot = SerializeCompleteInMemoryState(_data);
+                    }
+                    void RestoreEntry()
+                    {
+                        if (revocation is not null) _data = revocation;
+                        else RestoreAdminTransactionSnapshot(snapshot!);
+                    }
                     var committedAtEntry = Volatile.Read(ref _committedSessionActivity);
                     var revocationCountAtEntry = _pendingSessionRevocations.Count;
                     var saveRequestedAtEntry = _adminTransactionSaveRequested;
@@ -192,7 +201,7 @@ public sealed partial class L12PlatformStore
                             {
                                 using var hydration = L12PlatformOperationMetrics.Measure(
                                     L12PlatformOperationPhase.Hydration);
-                                RestoreAdminTransactionSnapshot(snapshot);
+                                RestoreEntry();
                             }
                         }
                         finally
@@ -214,7 +223,8 @@ public sealed partial class L12PlatformStore
                         var preparedRevocations = PreparePendingSessionRevocations();
                         if (_adminTransactionSaveRequested)
                         {
-                            PersistData(_adminTransactionBusinessChanged, entry);
+                            if (revocation is not null) SaveAccountChange(AccountWrite.Logout);
+                            else PersistData(_adminTransactionBusinessChanged, entry);
                             committedRevocations = preparedRevocations;
                         }
                     }
@@ -232,7 +242,7 @@ public sealed partial class L12PlatformStore
                         {
                             using var hydration = L12PlatformOperationMetrics.Measure(
                                 L12PlatformOperationPhase.Hydration);
-                            RestoreAdminTransactionSnapshot(snapshot);
+                            RestoreEntry();
                         }
                         throw;
                     }

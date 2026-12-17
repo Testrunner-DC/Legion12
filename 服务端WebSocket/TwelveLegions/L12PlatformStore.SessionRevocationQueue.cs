@@ -2,7 +2,7 @@ namespace TwelveLegions.Server;
 
 public sealed partial class L12PlatformStore
 {
-    // Coalesce only owned session revocations. There is still one existing full
+    // Coalesce only owned session revocations. The batch still shares one
     // transaction, committed projection and post-commit notification authority.
     private const int SessionRevocationQueueLimit = 128;
     private readonly object _sessionRevocationQueueGate = new();
@@ -43,6 +43,42 @@ public sealed partial class L12PlatformStore
         // Cancellation before execution discards this command. Once staged, the
         // durable transaction must finish, even if its HTTP caller disconnects.
         return completion.Task.WaitAsync(cancellationToken);
+    }
+
+    // The durable rollback writer calls CompactRuntimeDeckDomain even on
+    // account writes. Only share rows if compaction cannot change their values
+    // or prune a payload. Legacy/staged layouts need the full transaction.
+    private static bool HasCompactRevocationInput(DataFile data)
+    {
+        var referenced = new HashSet<string>(StringComparer.Ordinal);
+        bool Compact(string hash, string master)
+        {
+            if (string.IsNullOrWhiteSpace(hash) || !data.DeckPayloads.TryGetValue(hash, out var fact)
+                || fact is null || fact.MasterId != master || fact.Format != L12DeckPayloadCodec.CurrentFormat)
+                return false;
+            referenced.Add(hash);
+            return true;
+        }
+        foreach (var row in data.Decks)
+            if (row.CardIds.Count != 0 || row.MoraleIds.Count != 0 || row.SpecialIds.Count != 0
+                || row.BenchIds.Count != 0 || string.IsNullOrWhiteSpace(row.Id) || row.Revision < 1
+                || !Compact(row.PayloadHash, row.MasterId)) return false;
+        foreach (var row in data.PublishedDecks)
+            if (row.CardIds.Count != 0 || row.MoraleIds.Count != 0 || row.SpecialIds.Count != 0
+                || !Compact(row.PayloadHash, row.MasterId)) return false;
+        foreach (var tournament in data.Tournaments)
+        foreach (var participant in tournament.Participants)
+        {
+            var row = participant.Deck;
+            if (string.IsNullOrWhiteSpace(row.MasterId))
+            {
+                if (!string.IsNullOrWhiteSpace(row.PayloadHash)) return false;
+                continue;
+            }
+            if (row.CardIds.Count != 0 || row.MoraleIds.Count != 0 || row.SpecialIds.Count != 0
+                || !Compact(row.PayloadHash, row.MasterId)) return false;
+        }
+        return referenced.Count == data.DeckPayloads.Count;
     }
 
     private async Task DrainOwnedSessionRevocationsAsync()

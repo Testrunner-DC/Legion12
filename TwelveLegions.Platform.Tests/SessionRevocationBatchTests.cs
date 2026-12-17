@@ -213,6 +213,130 @@ public sealed class SessionRevocationBatchTests
         Assert.Equal(2, fixture.Store.AdminAudit("session").Count);
     }
 
+    [Fact]
+    public async Task QueuedLogoutCommitsOnlyAccountRowsAndKeepsTheOtherPlayersDeck()
+    {
+        using var fixture = new Fixture();
+        var actor = fixture.Create("queuelogout");
+        var other = fixture.Create("queueowner");
+        var deck = fixture.Store.CreateDeck(other.Account.Id, new L12PresetDeckDefinition
+        {
+            Name = "keep", MasterId = "M1", CardIds = ["C1"], MoraleIds = ["R1"],
+        });
+        Assert.True(deck.Success);
+        var version = fixture.Store.Version;
+        // Start the drain inside this scope so its execution context carries the measurement.
+        using (var scope = L12PlatformStore.BeginSyntheticStorageMeasurement())
+        {
+            Assert.Equal(1, (await fixture.Store.RevokeOwnSessionsAsync(actor)).RevokedCount);
+            var measured = scope.Complete();
+            Assert.Equal(0, measured.InstrumentationErrors);
+            Assert.Equal(1, measured.Connections);
+            Assert.Equal(0, measured.DeckDomainStatements);
+            Assert.True(measured.PlatformDomainStatements > 0);
+        }
+        var reopened = new L12PlatformStore(fixture.Path);
+        Assert.Equal(version + 1, reopened.Version);
+        Assert.False(reopened.IsSessionActive(actor.SessionId));
+        Assert.True(reopened.IsSessionActive(other.SessionId));
+        Assert.Equal(deck.Deck!.Id, Assert.Single(reopened.Decks(other.Account.Id), d => d.Name == "keep").Id);
+        Assert.Equal("revoke-all", Assert.Single(reopened.AdminAudit("session")).Action);
+    }
+
+    [Theory]
+    [InlineData("after-audit-append")]
+    [InlineData("after-rollback-serialize")]
+    public async Task FailedQueuedLogoutPreservesStagedEditsAuditAndBothSessions(string failAt)
+    {
+        using var fixture = new Fixture();
+        var store = fixture.Store;
+        var first = fixture.Create("stagedout");
+        var second = store.AuthenticateTokenSession(store.Login("stagedout", "Password123!").Token)!;
+        store.RevokeOwnSession(first, first.SessionId, dryRun: true);
+        var priorAudit = Assert.Single(store.AdminAudit("session"));
+        var generation = RankedIdentityTestState.CommittedProjection(store);
+        var notifications = 0;
+        store.SessionsRevoked += _ => notifications++;
+
+        static object Data(L12PlatformStore s) => typeof(L12PlatformStore).GetProperty("_data", Private)!.GetValue(s)!;
+        static System.Collections.IDictionary Content(object data)
+            => (System.Collections.IDictionary)data.GetType().GetProperty("Content")!.GetValue(data)!;
+        // An unsaved compatibility edit must survive in memory without leaking to SQLite.
+        Content(Data(store))["pending-logout"] = "未提交\r\n";
+        var entry = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(Data(store));
+        var injected = false;
+        store.StorageFailureInjector = stage =>
+        {
+            if (stage != failAt) return;
+            injected = true;
+            throw new IOException("synthetic queued logout failure");
+        };
+        await Assert.ThrowsAsync<L12PlatformStorageUnavailableException>(() => store.RevokeOwnSessionsAsync(first));
+        store.StorageFailureInjector = null;
+        Assert.True(injected);
+        Assert.Equal(entry, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(Data(store)));
+        Assert.Same(generation, RankedIdentityTestState.CommittedProjection(store));
+        Assert.Equal(0, notifications);
+        var reopened = new L12PlatformStore(fixture.Path);
+        Assert.False(Content(Data(reopened)).Contains("pending-logout"));
+        Assert.True(reopened.IsSessionActive(first.SessionId));
+        Assert.True(reopened.IsSessionActive(second.SessionId));
+        Assert.Equal(priorAudit, Assert.Single(reopened.AdminAudit("session")));
+    }
+
+    [Fact]
+    public async Task QueuedLogoutWithStagedBenchRestoresUncompactedEntryAfterFailure()
+    {
+        using var fixture = new Fixture();
+        var actor = fixture.Create("stageddeck");
+        var store = fixture.Store;
+        var created = store.CreateDeck(actor.Account.Id, new L12PresetDeckDefinition
+        {
+            Name = "draft", MasterId = "M1", CardIds = ["C1"], MoraleIds = ["R1"],
+        });
+        Assert.True(created.Success);
+        object Data() => typeof(L12PlatformStore).GetProperty("_data", Private)!.GetValue(store)!;
+        var decks = (System.Collections.IList)Data().GetType().GetProperty("Decks")!.GetValue(Data())!;
+        var row = decks.Cast<object>().Single(d => (string)d.GetType().GetProperty("Id")!.GetValue(d)! == created.Deck!.Id);
+        var bench = (List<string>)row.GetType().GetProperty("BenchIds")!.GetValue(row)!;
+        bench.Add("C2");
+        var entry = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(Data());
+        var compacted = false;
+        store.StorageFailureInjector = stage =>
+        {
+            if (stage != "after-rollback-serialize") return;
+            compacted = ((List<string>)row.GetType().GetProperty("BenchIds")!.GetValue(row)!).Count == 0;
+            throw new IOException("synthetic failure after deck compaction");
+        };
+        await Assert.ThrowsAsync<L12PlatformStorageUnavailableException>(() => store.RevokeOwnSessionsAsync(actor));
+        Assert.True(compacted);
+        Assert.Equal(entry, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(Data()));
+        Assert.True(store.IsSessionActive(actor.SessionId));
+    }
+
+    [Fact]
+    public async Task QueuedLogoutConflictKeepsTheWinningSessionGenerationWithoutReplaying()
+    {
+        using var fixture = new Fixture();
+        var actor = fixture.Create("stalequeue");
+        var other = fixture.Create("winnerqueue");
+        var winner = new L12PlatformStore(fixture.Path);
+        Assert.Equal(1, winner.RevokeOwnSession(other, other.SessionId).RevokedCount);
+        var notifications = 0;
+        fixture.Store.SessionsRevoked += _ => notifications++;
+
+        await Assert.ThrowsAsync<L12PlatformStorageConflictException>(() => fixture.Store.RevokeOwnSessionsAsync(actor));
+        Assert.Equal(winner.Version, fixture.Store.Version);
+        Assert.True(fixture.Store.IsSessionActive(actor.SessionId));
+        Assert.False(fixture.Store.IsSessionActive(other.SessionId));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => fixture.Store.RevokeOwnSessionsAsync(other));
+        Assert.Equal(0, notifications);
+        var reopened = new L12PlatformStore(fixture.Path);
+        Assert.True(reopened.IsSessionActive(actor.SessionId));
+        Assert.False(reopened.IsSessionActive(other.SessionId));
+        Assert.Equal(other.Account.Id, Assert.Single(reopened.AdminAudit("session")).ActorId);
+    }
+
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
     private sealed class Fixture : IDisposable
     {

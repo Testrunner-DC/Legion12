@@ -208,6 +208,8 @@ public sealed partial class L12PlatformStore
 
     private sealed class AdminAuditRow
     {
+        internal AdminAuditRow CopyForRevocation() => (AdminAuditRow)MemberwiseClone();
+
         public string Id { get; set; } = Guid.NewGuid().ToString("N");
         public string ActorId { get; set; } = string.Empty;
         public string ActorName { get; set; } = "系统";
@@ -269,6 +271,8 @@ public sealed partial class L12PlatformStore
 
     private sealed class SessionRow
     {
+        internal SessionRow CopyForRevocation() => (SessionRow)MemberwiseClone();
+
         public string Id { get; set; } = Guid.NewGuid().ToString("N");
         public string TokenHash { get; set; } = string.Empty;
         public string AccountId { get; set; } = string.Empty;
@@ -340,6 +344,16 @@ public sealed partial class L12PlatformStore
 
     private sealed class DataFile
     {
+        // Only the owned revocation queue uses this image. Sessions and audit
+        // rows contain scalars/strings. Neither collection may alias staged edits.
+        internal DataFile CopyForRevocation()
+        {
+            var copy = (DataFile)MemberwiseClone();
+            copy.Sessions = Sessions.ConvertAll(static row => row.CopyForRevocation());
+            copy.AdminAudit = AdminAudit.ConvertAll(static row => row.CopyForRevocation());
+            return copy;
+        }
+
         public long Version { get; set; }
         public long? BusinessVersion { get; set; }
         public List<AccountRow> Accounts { get; set; } = [];

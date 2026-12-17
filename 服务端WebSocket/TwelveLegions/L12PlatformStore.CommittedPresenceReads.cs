@@ -25,10 +25,13 @@ public sealed partial class L12PlatformStore
 {
     private sealed record CommittedPresenceFriend(string RequesterId, string AddresseeId,
         string Status, DateTimeOffset CreatedAt);
+    private readonly record struct CommittedBlock(string AccountId, string BlockedAccountId, DateTimeOffset CreatedAt);
     private sealed record CommittedPresenceReads(FrozenDictionary<string, string> Usernames,
         ImmutableArray<string> AccountOrder,
         ImmutableArray<CommittedPresenceFriend> Friends,
         FrozenSet<(string AccountId, string BlockedAccountId)> Blocked,
+        ImmutableArray<CommittedBlock> BlockRows,
+        FrozenDictionary<string, ImmutableArray<string>> BlockedByAccount,
         FrozenDictionary<(string FirstId, string SecondId), bool> ChatRelationships,
         FrozenDictionary<string, ImmutableArray<int>>? Positions);
 
@@ -64,8 +67,16 @@ public sealed partial class L12PlatformStore
             samePairs = samePairs && sameEndpoints && current.Status == old.Status;
             sameFriends = sameFriends && samePairs && current.CreatedAt.EqualsExact(old.CreatedAt);
         }
-        var sameBlocks = reuse && data.BlockedAccounts.Count == previous!.Blocked.Count
-            && previous.Blocked.SetEquals(data.BlockedAccounts.Select(row => (row.AccountId, row.BlockedAccountId)));
+        // Overview preserves descending block time and source order on ties.
+        // Membership alone cannot prove that the prior ordered view still matches.
+        var sameBlocks = reuse && data.BlockedAccounts.Count == previous!.BlockRows.Length;
+        for (int i = 0; sameBlocks && i < data.BlockedAccounts.Count; i++)
+        {
+            var current = data.BlockedAccounts[i];
+            var old = previous!.BlockRows[i];
+            sameBlocks = current.AccountId == old.AccountId && current.BlockedAccountId == old.BlockedAccountId
+                && current.CreatedAt.EqualsExact(old.CreatedAt);
+        }
         if (sameAccounts && sameFriends && sameBlocks) return previous!;
 
         FrozenDictionary<string, string> Names()
@@ -88,9 +99,16 @@ public sealed partial class L12PlatformStore
         // so a timestamp or block change can never return the previous row's values.
         var positions = !prepareChatIndex ? null
             : sameEndpoints ? previous!.Positions : IndexPresencePositions(friends);
+        var blocks = sameBlocks ? previous!.BlockRows : data.BlockedAccounts.Select(row =>
+            new CommittedBlock(row.AccountId, row.BlockedAccountId, row.CreatedAt)).ToImmutableArray();
+        var byOwner = sameBlocks ? previous!.BlockedByAccount
+            : !prepareChatIndex || blocks.IsEmpty ? FrozenDictionary<string, ImmutableArray<string>>.Empty
+            : blocks.Where(row => row.AccountId is not null).GroupBy(row => row.AccountId, StringComparer.Ordinal)
+                .ToFrozenDictionary(group => group.Key, group => group.OrderByDescending(row => row.CreatedAt)
+                    .Select(row => row.BlockedAccountId).ToImmutableArray(), StringComparer.Ordinal);
         return new(names, order, friends,
-            sameBlocks ? previous!.Blocked : data.BlockedAccounts.Select(row => (row.AccountId, row.BlockedAccountId)).ToFrozenSet(), pairs,
-            positions);
+            sameBlocks ? previous!.Blocked : blocks.Select(row => (row.AccountId, row.BlockedAccountId)).ToFrozenSet(),
+            blocks, byOwner, pairs, positions);
     }
 
     private static FrozenDictionary<string, ImmutableArray<int>> IndexPresencePositions(
@@ -247,6 +265,49 @@ public sealed partial class L12PlatformStore
             }
         }
         return targets;
+    }
+
+    // An overview is one read, even while another account is saving. Unlike
+    // presence, the HTTP lists retain pending direction and block ordering.
+    internal (IReadOnlyList<L12FriendView> Friends, IReadOnlyList<L12FriendView> Requests,
+        IReadOnlyList<L12FriendView> Blocked) FriendOverview(string accountId)
+    {
+        (IReadOnlyList<L12FriendView>, IReadOnlyList<L12FriendView>, IReadOnlyList<L12FriendView>) FromStore()
+        {
+            lock (_gate) return (Friends(accountId), FriendRequests(accountId), BlockedAccounts(accountId));
+        }
+
+        if (Monitor.IsEntered(_gate)) return FromStore();
+        var committed = Volatile.Read(ref _committedSessionActivity);
+        if (!committed.Available || committed.PresenceReads is not { } reads)
+            throw new L12PlatformStorageUnavailableException("平台已提交在线读取状态不可恢复");
+        if (reads.AccountOrder.Length != reads.Usernames.Count) return FromStore();
+
+        var friends = new List<L12FriendView>();
+        var requests = new List<L12FriendView>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in PresenceRows(reads, accountId))
+        {
+            var other = row.RequesterId == accountId ? row.AddresseeId : row.RequesterId;
+            // Legacy duplicate pairs use the first relation for the accepted
+            // list, but preserve each request. Keep those rules in one place.
+            if (!seen.Add(other) || !reads.Usernames.TryGetValue(other, out var name)) return FromStore();
+            var direction = row.AddresseeId == accountId ? "incoming" : "outgoing";
+            if (row.Status == "accepted")
+            {
+                if (reads.Blocked.Contains((accountId, other))) return FromStore();
+                friends.Add(new(other, name, "accepted", direction, row.CreatedAt));
+            }
+            else if (row.Status == "pending" || row.Status == "suppressed" && row.RequesterId == accountId)
+                requests.Add(new(other, name, "pending", direction, row.CreatedAt));
+        }
+        var blocked = new List<L12FriendView>();
+        if (reads.BlockedByAccount.TryGetValue(accountId, out var ids))
+            foreach (var id in ids)
+                if (reads.Usernames.TryGetValue(id, out var name))
+                    blocked.Add(new(id, name, "blocked", "none", DateTimeOffset.UtcNow));
+        return (friends.OrderBy(row => row.Username).ToArray(),
+            requests.OrderByDescending(row => row.CreatedAt).ToArray(), blocked);
     }
 
     internal L12CommittedPresencePlatformView ReadCommittedPresencePlatformView(string viewerId)

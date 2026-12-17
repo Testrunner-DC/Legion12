@@ -1454,13 +1454,15 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         _app.MapGet("/api/friends/overview", (HttpRequest request) =>
         {
             var account = _platform.Authenticate(request.Headers.Authorization);
-            return account is null ? Results.Unauthorized() : Results.Ok(new
+            if (account is null) return Results.Unauthorized();
+            var overview = _platform.FriendOverview(account.Id);
+            return Results.Ok(new
             {
-                friends = _platform.Friends(account.Id)
+                friends = overview.Friends
                     .Select(player => new { player.AccountId, player.Username, player.Status, player.Direction,
                         player.CreatedAt, online = _rooms.IsAccountOnline(player.AccountId) }),
-                requests = _platform.FriendRequests(account.Id),
-                blocked = _platform.BlockedAccounts(account.Id),
+                requests = overview.Requests,
+                blocked = overview.Blocked,
             });
         });
         _app.MapPost("/api/friends/requests", (HttpRequest request, FriendRequest body) =>
