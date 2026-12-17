@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "20261217-perf-ranking-review",
+  "date": "2026-12-17",
+  "audience": "internal",
+  "reason": "减少排位统计的重复扫描，保留逐局资格校验，尚无线上收益结论。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.Ranked.cs"
+  ]
+}

@@ -7,6 +7,53 @@ namespace TwelveLegions.Platform.Tests;
 public sealed class RankedAnalyticsLookupTests
 {
     [Fact]
+    public void LargeProjectionMatchesIndividualDecisionsAndRefreshesOnNextRead()
+    {
+        using var f = new RankedIdentityFixture();
+        var store = f.Store;
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var data = typeof(L12PlatformStore).GetProperty("_data", flags)!.GetValue(store)!;
+        var check = typeof(L12PlatformStore).GetMethod("IsRankedMatchExcludedLocked", flags)!;
+        var master = f.Catalog.Cards.Values.First(card => card.CardType == "master" && card.Id != "S01-02M2");
+        var now = DateTimeOffset.UtcNow;
+        var source = Enumerable.Range(0, 256).Select(i => new L12RankingMatch($"round{i}", "A", "B",
+            now.AddHours(-2).ToString("O"), now.AddHours(-1).ToString("O"), 0, master.NameZh,
+            master.NameZh, 0, master.Id, master.Id)).ToArray();
+
+        void Add(string field, params (string Key, object Value)[] props)
+        {
+            var rows = (System.Collections.IList)data.GetType().GetProperty(field)!.GetValue(data)!;
+            var type = rows.GetType().GetGenericArguments()[0];
+            var row = Activator.CreateInstance(type, nonPublic: true)!;
+            foreach (var (key, value) in props) type.GetProperty(key)!.SetValue(row, value);
+            rows.Add(row);
+        }
+        void AssertEligible(int expected)
+        {
+            var direct = source.Count(row => !(bool)check.Invoke(store, [row.MatchId])!);
+            Assert.Equal(expected, direct);
+            Assert.Equal(direct, store.RankedAnalytics(source, "7d", now).Summary.Matches);
+        }
+
+        AssertEligible(256);
+        Add("RankedSeasonResetRepairs", ("TransitionMatchIds", new List<string> { "ROUND1" }));
+        Add("RankedHeldRewards", ("MatchId", "ROUND2"));
+        Add("RankedIntegrityDecisions", ("Id", "case3"), ("Revision", 1L), ("Disposition", "confirmed"),
+            ("MatchIds", new List<string> { "Round3", "round4" }));
+        Add("RankedIntegrityDecisions", ("Scope", "account"), ("Disposition", "confirmed"),
+            ("MatchIds", new List<string> { "round5" }));
+        AssertEligible(252);
+        Add("RankedIntegrityDecisions", ("RevokesDecisionId", "CASE3"), ("Disposition", "revoked"),
+            ("Revision", 2L), ("MatchIds", new List<string> { "round3", "round4" }));
+        Add("RankedIntegrityDecisions", ("Disposition", "normal"), ("Revision", 3L),
+            ("MatchIds", new List<string> { "round2" }));
+        AssertEligible(255);
+        Add("RankedIntegrityDecisions", ("Disposition", "review"), ("Revision", 4L),
+            ("MatchIds", new List<string> { "round2", "round6" }));
+        AssertEligible(254);
+    }
+
+    [Fact]
     public void SeasonPagePreservesFactionTitlesOrderingAndViewerRankBeyondCutoff()
     {
         using var f = new RankedIdentityFixture();

@@ -1165,6 +1165,23 @@ public sealed partial class L12PlatformStore
         }
     }
 
+    // Per-projection only. Most matches have never been reviewed. Keep the existing
+    // decision ordering, revocations and holds authoritative for all candidates.
+    private HashSet<string>? RankedAnalyticsReviewCandidatesLocked(int matchCount)
+    {
+        // For small samples the one-off index can cost more than a direct scan.
+        if (matchCount <= 128) return null;
+        var candidates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var repair in _data.RankedSeasonResetRepairs)
+            candidates.UnionWith(repair.TransitionMatchIds);
+        foreach (var hold in _data.RankedHeldRewards)
+            candidates.Add(hold.MatchId);
+        foreach (var decision in _data.RankedIntegrityDecisions)
+            if (decision.Scope == "match")
+                candidates.UnionWith(decision.MatchIds);
+        return candidates;
+    }
+
     private EligibleRankedAnalyticsMatch[] EligibleRankedAnalyticsMatchesLocked(
         IReadOnlyList<L12RankingMatch> source, DateTimeOffset rangeStart, DateTimeOffset rangeEnd,
         DateTimeOffset now)
@@ -1174,6 +1191,7 @@ public sealed partial class L12PlatformStore
         var mastersById = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         var mastersByName = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         var accounts = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        var candidates = RankedAnalyticsReviewCandidatesLocked(source.Count);
         return source.DistinctBy(match => match.MatchId, StringComparer.OrdinalIgnoreCase).Select(match => new
             {
                 Match = match,
@@ -1182,7 +1200,7 @@ public sealed partial class L12PlatformStore
                 Master0 = Master(match.MasterId0, match.Master0),
                 Master1 = Master(match.MasterId1, match.Master1),
             })
-            .Where(item => !IsRankedMatchExcludedLocked(item.Match.MatchId)
+            .Where(item => (candidates?.Contains(item.Match.MatchId) == false || !IsRankedMatchExcludedLocked(item.Match.MatchId))
                 && Active(item.Match.AccountId0) && Active(item.Match.AccountId1)
                 && item.Started is not null && item.Started >= rangeStart && item.Started <= rangeEnd
                 && item.Ended is not null && item.Ended >= item.Started && item.Ended <= now
