@@ -275,7 +275,7 @@ onBeforeUnmount(() => {
           <span v-if="row.favoriteMasterId" class="mobile-favorite-master"><img :src="masterProfileUrl(row.favoriteMasterId)" loading="lazy" decoding="async" :alt="`${row.favoriteMasterName || row.favoriteMasterId}头像`"/><b>{{ row.favoriteMasterName || row.favoriteMasterId }}</b></span>
         </span>
       </div>
-      <div v-if="!visiblePlayers.length" class="empty">{{ loading ? '正在读取排位数据…' : '当前筛选下暂无完成定级的玩家' }}</div>
+      <div v-if="!visiblePlayers.length" class="empty" role="status"><span :class="{ 'l12-waiting': loading }">{{ loading ? '正在读取排位数据…' : '当前筛选下暂无完成定级的玩家' }}</span></div>
     </section>
 
     <section v-else-if="tab === 'masters'" v-horizontal-scroll-arrows="'主宰排行'" class="rank-panel master-table">
@@ -287,7 +287,7 @@ onBeforeUnmount(() => {
         <strong data-label="场次">{{ row.games }}</strong><span data-label="战绩"><i>{{ row.wins }}</i>胜 <em>{{ row.losses }}</em>负</span><b class="rate" data-label="胜率">{{ sampledPercent(row.winRate, row.games) }}</b><span data-label="使用率">{{ percent(row.usageRate) }}</span>
         <span data-label="先手">{{ sampledPercent(row.firstWinRate, row.firstGames) }}<small>{{ row.firstWins }}/{{ row.firstGames }}</small></span><span data-label="后手">{{ sampledPercent(row.secondWinRate, row.secondGames) }}<small>{{ row.secondWins }}/{{ row.secondGames }}</small></span>
       </div>
-      <div v-if="!visibleMasters.length" class="empty">{{ loading ? '正在聚合主宰数据…' : '当前范围暂无主宰数据' }}</div>
+      <div v-if="!visibleMasters.length" class="empty" role="status"><span :class="{ 'l12-waiting': loading }">{{ loading ? '正在聚合主宰数据…' : '当前范围暂无主宰数据' }}</span></div>
     </section>
 
     <section v-else-if="tab === 'history'" class="history-panel">

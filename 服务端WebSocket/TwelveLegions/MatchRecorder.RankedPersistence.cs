@@ -811,7 +811,7 @@ public sealed partial class MatchRecorder
         command.CommandText = """
             SELECT sequence,revision,state_hash,state_encoding,state_blob,uncompressed_bytes,
                    random_draw_count,card_fact_signal_sequence,auto_pass_empty_responses,
-                   conceal_hidden_response_availability,random_state_version,random_state_blob
+                   conceal_hidden_response_availability,random_state_version,random_state_blob,battle_report
             FROM match_state_checkpoints
             WHERE match_id=$match AND sequence=0
             LIMIT 1;

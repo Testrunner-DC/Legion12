@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-ui-result-hover",
+  "date": "2026-12-16",
+  "audience": "players",
+  "title": "结算主宰卡鼠标交互",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/game/BattleResult.vue",
+        "opcgpro-vue/src/l12/game/battleResult.css"
+      ],
+      "text": "使用标准动效时，主宰卡飞入后会随鼠标位置轻轻倾斜，卡面浮现柔光。鼠标移出后恢复原来的悬浮姿态。"
+    }
+  ]
+}

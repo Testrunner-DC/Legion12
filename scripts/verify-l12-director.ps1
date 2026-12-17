@@ -1,13 +1,14 @@
 [CmdletBinding()]
-param()
+param([switch]$Demo)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $root 'ops/windows/L12GeneratedStorage.ps1')
 . (Join-Path $root 'ops/windows/Initialize-L12BuildEnvironment.ps1') | Out-Null
-$env:L12_QA_OUT = Assert-L12GeneratedPath -Path (Join-Path $env:L12_ARTIFACT_ROOT 'director-1216')
-$env:L12_VITE_CACHE_DIR = Assert-L12GeneratedPath -Path (Join-Path $env:L12_WORK_CACHE 'director1216-ui/vite')
+$env:L12_QA_OUT = Assert-L12GeneratedPath -Path (Join-Path $env:L12_ARTIFACT_ROOT 'director-169-1217')
+$env:L12_VITE_CACHE_DIR = Assert-L12GeneratedPath -Path (Join-Path $env:L12_WORK_CACHE 'director-169-1217/vite')
 $env:TEMP = Assert-L12GeneratedPath -Path $env:TEMP
 $env:L12_DIRECTOR_GUARDED = '1'
+$env:L12_DIRECTOR_DEMO = if ($Demo) { '1' } else { '0' }
 if (Test-Path -LiteralPath 'D:/L12-assets/published/current') {
     $env:L12_DIRECTOR_ART = 'D:\L12-assets\published\current'
 }

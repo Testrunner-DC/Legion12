@@ -45,19 +45,26 @@
 .ui-action-row{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(110px,100%),1fr));grid-auto-rows:1fr;align-items:stretch;gap:var(--l12-ui-space-2)}
 .ui-action-row>.ui-button{width:100%;height:100%}
 .ui-button:not(:disabled):hover{border-color:var(--l12-ui-info);background:#143038}
-.ui-button[data-ui-tone='primary']{border-color:var(--l12-ui-accent-line);background:linear-gradient(135deg,#b99648,var(--l12-ui-accent));color:#0b0d0e}
+.ui-button[data-ui-tone='primary']{
+  border-color:#dfbd79 #9b7337 #785525;
+  background:linear-gradient(106deg,#fff6c22e,transparent 42%),linear-gradient(#f5db92,#d6b362 80%,#bc9246);
+  box-shadow:inset 0 1px #fff2bb9c,inset 0 -1px #62451e50,0 2px 4px #0004;
+  color:#231b0e;
+}
+.ui-button[data-ui-tone='primary']:is(:enabled,a):hover { filter:brightness(1.06) }
+.ui-button[data-ui-tone='primary']:is(:enabled,a):active { filter:brightness(.92);box-shadow:inset 0 2px 4px #49361455 }
 .ui-button[data-ui-tone='danger']{border-color:#8f4049;background:#2b1218;color:#efb1b7}
 .ui-button[data-ui-tone='warning']{border-color:var(--l12-ui-accent-line);background:#32250e;color:#ffe09a}
 .ui-button[aria-pressed='true']{border-color:var(--l12-ui-info);background:#163e45;color:#e9ffff;box-shadow:inset 0 -3px var(--l12-ui-info)}
 .ui-button:not(:disabled):active{filter:brightness(.9)}
 .ui-card{min-width:0;box-sizing:border-box;border:1px solid var(--l12-ui-line);border-radius:var(--l12-ui-radius-md);background:var(--l12-ui-panel)}
 .ui-card[aria-selected='true']{border-color:var(--l12-ui-info);box-shadow:inset 3px 0 var(--l12-ui-info)}
-.ui-notice{display:flex;align-items:center;flex-wrap:wrap;gap:var(--l12-ui-space-2);padding:12px 14px;border:1px solid var(--l12-ui-line);border-left:3px solid var(--l12-ui-info);border-radius:var(--l12-ui-radius-sm);background:var(--l12-ui-panel);color:var(--l12-ui-text-soft);line-height:1.6;overflow-wrap:anywhere}
+.ui-notice{display:flex;align-items:center;flex-wrap:wrap;gap:var(--l12-ui-space-2);padding:12px 14px;border-left:2px solid var(--l12-ui-info);background:linear-gradient(95deg,#172a31,var(--l12-ui-panel));color:var(--l12-ui-text-soft);line-height:1.6;overflow-wrap:anywhere}
 .ui-notice-copy{flex:1 1 180px;min-width:0}.ui-notice-copy p{margin:0}.ui-notice-action{max-width:100%}
 .ui-notice[data-ui-kind='success']{border-left-color:var(--l12-ui-success);color:#ace5c9}
 .ui-notice[data-ui-kind='warning']{border-left-color:var(--l12-ui-accent);color:#ead28e}
 .ui-notice[data-ui-kind='error']{border-left-color:var(--l12-ui-danger);color:#f0b9bf}
-.ui-notice[data-ui-kind='empty']{justify-content:center;border:1px dashed var(--l12-ui-line-strong);padding:24px 16px;color:var(--l12-ui-text-muted);text-align:center}
+.ui-notice[data-ui-kind='empty']{justify-content:center;border:0;background:transparent;padding:24px 16px;color:var(--l12-ui-text-muted);text-align:center}
 .ui-dialog{box-sizing:border-box;border-radius:var(--l12-ui-radius-md);box-shadow:var(--l12-ui-shadow-dialog);overscroll-behavior:contain;scroll-padding:16px}
 
 /* A named important layer makes unavailable/focus states win over old scoped
@@ -197,3 +204,16 @@
     border-radius:var(--l12-ui-radius-lg) var(--l12-ui-radius-lg) 0 0;
   }
 }
+
+/* Compact read states keep their existing text and line height, even inside cards. */
+span.l12-waiting { color:#b6cbcf;font-size:max(14px,1em);line-height:1.5 }
+.l12-waiting::before {
+  content:'';display:inline-block;vertical-align:-.14em;
+  width:.94em;height:1.25em;margin-inline-end:.56em;flex:none;
+  background:linear-gradient(#fff2be,#b78840);
+  clip-path:polygon(50% 0,63% 35%,100% 50%,63% 65%,50% 100%,37% 65%,0 50%,37% 35%);
+}
+@media(prefers-reduced-motion:no-preference) {
+  .l12-waiting::before { animation:l12-waiting-light calc(1.4s * var(--l12-animation-scale,1)) ease-in-out infinite alternate }
+}
+@keyframes l12-waiting-light { from { opacity:.55 } to { opacity:1 } }

@@ -43,7 +43,7 @@ const resultText = (result: string) => (({ win: '胜利', loss: '落败', draw: 
 <template>
   <section class="friend-history" :aria-busy="loading" aria-label="好友战绩">
     <div class="history-ranges" aria-label="战绩时间范围"><button v-for="item in ranges" :key="item.id" type="button" :aria-pressed="range === item.id" @click="range = item.id">{{ item.label }}</button></div>
-    <p v-if="loading" role="status">正在读取战绩…</p>
+    <p v-if="loading" role="status" class="l12-waiting">正在读取战绩…</p>
     <div v-else-if="error" role="status" class="history-error"><p>{{ error }}</p><button type="button" :disabled="!validFriend" @click="load">重新读取</button></div>
     <template v-else-if="data">
       <h3>{{ friendName }}的战绩</h3>

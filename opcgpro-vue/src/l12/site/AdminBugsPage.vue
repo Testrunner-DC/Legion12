@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { locationQuery } from './feedbackScene'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { adminApi, hasPermission, platformState, type BugReport } from '@/l12/platform'
@@ -307,6 +308,8 @@ onBeforeUnmount(() => { disposed = true; retireActor() })
           <code>{{ item.id }}</code> · {{ stageLabel[item.status] || item.status }}
           <p v-if="item.matchId">对局 {{ item.matchId }}
             <router-link v-if="hasPermission('admin.matches.read')" target="_blank" rel="noopener" :to="`/admin/matches/archive/${encodeURIComponent(item.matchId)}`">新窗口查看档案</router-link>
+            <router-link v-if="hasPermission('admin.matches.read') && locationQuery(item.description)" target="_blank" rel="noopener"
+              :to="{ name: 'admin-match-replay', params: { matchId: item.matchId }, query: locationQuery(item.description) ?? {} }">定位问题回放 ↗</router-link>
           </p>
           <h3>{{ item.title }}</h3>
           <span class="closure-state" :data-closed="item.status === 'closed' || item.status === 'resolved'">{{ closureLabel(item) }}</span>

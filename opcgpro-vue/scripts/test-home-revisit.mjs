@@ -50,6 +50,7 @@ const { authState, platformState, siteContentApi } = globalThis.__homeHarness.pl
 const navigator = globalThis.__homeHarness.navigator
 const { articleBodyText, defaultHomeComposition, defaultSiteLegal, parseHomeComposition, parseSiteLegal,
   loadPublishedHomeCache, savePublishedHomeCache, homeAccountVerified, deploymentPath } = globalThis.__homeHarness.dependencies
+const SiteLoading = { name: 'SiteLoading' }
 const _defineComponent = value => value
 ${compiledHome}
 export default __sfc__

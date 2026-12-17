@@ -426,6 +426,7 @@ function tournamentDetailComponent() {
     '@/l12/tournamentSupplement': tournamentSupplement,
     '@/l12/tournamentRulingPolicy': tournamentRulingPolicy,
     '@/l12/tournamentTime': timeModule, './TournamentJudgeDesk.vue': componentModule,
+    './TournamentReport.vue': componentModule,
     './TournamentPairingRules.vue': componentModule, './TournamentResults.vue': componentModule,
     './TournamentProgressPanel.vue': componentModule,
     './TournamentRankingRules.vue': componentModule, './TournamentRankingDetails.vue': componentModule,
@@ -674,6 +675,43 @@ await check('both tournament surfaces keep only the newest same-token A-B-A dire
       assert.equal(mounted.state.savedDecks[0]?.id, 'newest'); assert.equal(mounted.state.deckError, '')
     }
     mounted.unmount()
+  }
+})
+
+await check('completed event uses only the signed-in finalist consent, explicit confirmation, versioned publish and withdraw', async () => {
+  resetIdentity()
+  const original = window.confirm
+  const writes = []
+  const event = (awardConsent, version) => tournamentFixture({ status: 'completed', registrationVisibility: 'public',
+    visibility: 'public', version, participants: [participantFixture({ awardConsent,
+      finish: { stage: 'final', finalRank: 1 } }), participantFixture({ accountId: 'other', username: 'Other' })] })
+  tournamentList = [event(false, 5)]
+  const gate = deferred()
+  tournamentApi.award = async (id, version, publish) => {
+    writes.push([id, version, publish])
+    if (publish) await gate.promise
+    tournamentList = [event(publish, version + 1)]
+    return tournamentList[0]
+  }
+  const mounted = mount(tournamentDetailComponent())
+  try {
+    await flush()
+    clickButton(mounted, '排名与战报'); await flush()
+    window.confirm = () => false
+    clickButton(mounted, '授权公开我的获奖牌库')
+    assert.equal(writes.length, 0)
+    window.confirm = () => true
+    clickButton(mounted, '授权公开我的获奖牌库')
+    clickButton(mounted, '授权公开我的获奖牌库')
+    assert.deepEqual(writes, [['tournament-A', 5, true]])
+    gate.resolve(); await flush()
+    clickButton(mounted, '撤回我的获奖牌库'); await flush()
+    assert.deepEqual(writes, [['tournament-A', 5, true], ['tournament-A', 6, false]])
+    assert.equal(mounted.state.me.awardConsent, false)
+  } finally {
+    mounted.unmount()
+    window.confirm = original
+    delete tournamentApi.award
   }
 })
 

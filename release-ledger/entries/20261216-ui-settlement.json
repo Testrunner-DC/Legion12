@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-ui-settlement",
+  "date": "2026-12-16",
+  "audience": "players",
+  "title": "对局结算与回合复盘",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/GamePage.vue",
+        "opcgpro-vue/src/l12/game/BattleResult.vue",
+        "opcgpro-vue/src/l12/game/battleResult.css",
+        "opcgpro-vue/src/l12/types.ts",
+        "服务端WebSocket/TwelveLegions/L12Actions.cs",
+        "服务端WebSocket/TwelveLegions/L12GameEngine.cs",
+        "服务端WebSocket/TwelveLegions/L12GameEngine.BattleReport.cs",
+        "服务端WebSocket/TwelveLegions/L12RoomManager.cs",
+        "服务端WebSocket/TwelveLegions/L12RoomManager.Inactivity.cs",
+        "服务端WebSocket/TwelveLegions/L12RoomManager.RankedPersistence.cs",
+        "服务端WebSocket/TwelveLegions/MatchRecorder.cs",
+        "服务端WebSocket/TwelveLegions/MatchRecorder.CardFacts.cs",
+        "服务端WebSocket/TwelveLegions/MatchRecorder.Journal.cs",
+        "服务端WebSocket/TwelveLegions/MatchRecorder.RankedPersistence.cs",
+        "服务端WebSocket/TwelveLegions/Models.cs"
+      ],
+      "text": "对局结束后展示本局主宰卡和双方对比，可查看各回合主宰血量、场上军团、对主宰伤害、对军团伤害与出牌数。保留排位明细和返回入口。"
+    }
+  ]
+}

@@ -1478,9 +1478,14 @@ public sealed partial class L12GameEngine
                 pending.LethalReplacementDecisions[attacker.InstanceId] = false;
             }
         }
-        if (!targetReplaced) L12DerivedStats.ApplyTroopsDamage(target, defenderDamage);
+        if (!targetReplaced)
+        {
+            RecordReportValue(pending.AttackerPlayer, legion: Math.Min(Math.Max(0, targetTroops), defenderDamage));
+            L12DerivedStats.ApplyTroopsDamage(target, defenderDamage);
+        }
         if (attackerTakesDamage && !attackerReplaced)
         {
+            RecordReportValue(defender.PlayerIndex, legion: Math.Min(Math.Max(0, attacker.Troops), Math.Max(0, targetTroops)));
             if (pending.ActualAttackerTroopsBonus is { } actualBonus)
             {
                 var remaining = L12DerivedStats.ApplyTroopsDamage(attacker, targetTroops, actualBonus);

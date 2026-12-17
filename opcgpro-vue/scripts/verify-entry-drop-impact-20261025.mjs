@@ -23,7 +23,7 @@ fs.mkdirSync(output, { recursive:true })
 fs.mkdirSync(temp, { recursive:true })
 Object.assign(process.env, { TEMP:temp, TMP:temp, TMPDIR:temp })
 const files = ['src/l12/game/ZoneMovementPresentationLayer.vue', 'src/l12/game/PromptOverlay.vue',
-  'src/l12/game/GameBoard.vue', 'scripts/fixtures/BattleVisualTransitionHarness.vue',
+  'src/l12/game/GameBoard.vue', 'src/l12/game/battlefieldImpactPresentation.ts', 'scripts/fixtures/BattleVisualTransitionHarness.vue',
   'scripts/verify-entry-drop-impact-20261025.mjs']
 const pins = () => Object.fromEntries(files.map(file => [file, createHash('sha256')
   .update(fs.readFileSync(path.join(front, file))).digest('hex')]))
@@ -141,9 +141,10 @@ try {
           if (sourceDecoded && firstDecoded === null) { firstDecoded = at; notifyDecoded() }
           const translate = getComputedStyle(board).translate
           const halves = [...board.querySelectorAll('.battlefield-half')].map(node => {
-            const rect = node.getBoundingClientRect(); return { x:rect.x, y:rect.y }
+            const rect = node.getBoundingClientRect(); return { player:node.dataset.playerIndex, x:rect.x, y:rect.y }
           })
-          frames.push({ at, translate, halves, decoded:sourceDecoded,
+          const scopes = [...board.querySelectorAll('[data-l12-battlefield-impact]')].map(el => el.dataset.l12BattlefieldImpact)
+          frames.push({ at, translate, halves, scopes, decoded:sourceDecoded,
             transform:animated ? getComputedStyle(animated).transform : null,
             boardAnimations:board.getAnimations().length,
             stageTransform:getComputedStyle(stage).transform })
@@ -174,6 +175,7 @@ try {
         window.__visualTransitionHarness.rematerializeCurrentSnapshot()
         await new Promise(resolve => setTimeout(resolve, 100))
         after.retransmitAnimations = board.getAnimations().length
+        after.remainingImpacts = board.querySelectorAll('[data-l12-battlefield-impact]').length
         sentinel.remove()
         return { name, warmedSyntheticFace:true, frames, firstDecoded, stageTransform, sentinelBefore, after }
       }, profile)
@@ -187,13 +189,41 @@ try {
       assert.equal(result.after.remainingGhosts, 0, `${profile.name}: ghost remained`)
       if (profile.motion !== 'off') assert.ok(result.frames.some(frame => frame.transform?.startsWith('matrix3d(')), `${profile.name}: no depth/drop transform`)
       const displaced = result.frames.filter(frame => frame.translate !== 'none' && frame.translate !== '0px' && frame.translate !== '0px 0px')
+      assert.equal(result.after.remainingImpacts, 0, profile.name + ': impact layer leaked')
+      const observed = [...new Set(result.frames.flatMap(frame => frame.scopes))].sort()
+      const expected = profile.motion === 'off' ? [] : profile.tier === 'heavy' ? ['board','half','slot'] : ['slot']
+      assert.deepEqual(observed, expected, profile.name + ': incorrect impact surfaces')
       if (profile.tier === 'heavy' && profile.motion !== 'off') {
         assert.ok(displaced.length >= 2, `${profile.name}: whole field never visibly shook`)
-        const first = result.frames.find(frame => frame.halves.length === 2)
-        assert.ok(displaced.some(frame => frame.halves.length === 2
-          && Math.hypot(frame.halves[0].x - first.halves[0].x, frame.halves[0].y - first.halves[0].y) > 2
-          && Math.abs((frame.halves[0].x - first.halves[0].x) - (frame.halves[1].x - first.halves[1].x)) < .5
-          && Math.abs((frame.halves[0].y - first.halves[0].y) - (frame.halves[1].y - first.halves[1].y)) < .5), `${profile.name}: both battlefield halves did not move together`)
+        // Three additive surfaces since battlefieldImpactPresentation. Both halves
+        // inherit the board (1.9); only player 1 also gets the local half (3.2).
+        // Compare vectors in viewport space to preserve zoom and 90° canvas rotation.
+        const first = result.frames.find(frame => frame.halves.length === 2 && frame.translate === 'none')
+          ?? result.frames.find(frame => frame.halves.length === 2 && frame.translate === '0px')
+        assert.ok(first, profile.name + ': no stationary baseline')
+        const delta = (frame, player) => {
+          const start = first.halves.find(h => h.player === player)
+          const end = frame.halves.find(h => h.player === player)
+          return { x:end.x - start.x, y:end.y - start.y }
+        }
+        // A short fast-mode impulse can peak between two rAF samples. Check
+        // the requested peak amplitudes in the actual native animations, and
+        // independently measure the resulting co-motion on rendered frames.
+        for (const [target, peak] of [['formation-slot', 5], ['battlefield-half', 3.2], ['felt-board', 1.9]]) {
+          const tracks = result.after.nativeAnimationCalls.filter(call => call.timing?.composite === 'add'
+            && String(call.target).split(' ').includes(target) && call.frames[0]?.translate)
+          assert.equal(tracks.length, 1, profile.name + ': missing or duplicate ' + target)
+          const amplitude = Math.max(...tracks[0].frames.map(key => Math.abs(parseFloat(key.translate.split(' ')[1]))))
+          assert.equal(amplitude, peak, profile.name + ': incorrect ' + target + ' amplitude')
+        }
+        const ratio = (1.9 + 3.2) / 1.9
+        assert.ok(displaced.some(frame => {
+          if (frame.halves.length !== 2) return false
+          const common = delta(frame, '0')
+          const landing = delta(frame, '1')
+          return Math.hypot(common.x, common.y) > .1
+            && Math.hypot(landing.x - common.x * ratio, landing.y - common.y * ratio) < .08
+        }), profile.name + ': expected shared board displacement plus a local landing impulse')
       } else assert.equal(displaced.length, 0, `${profile.name}: off/light unexpectedly shook the field`)
       console.log(`${profile.name}: natural drop/whole-field/lifecycle passed (${result.frames.length} frames)`)
     } finally { await context.close() }

@@ -14,7 +14,7 @@ internal sealed record L12PersistedCheckpoint(
     L12RandomState RandomState,
     long CardFactSignalSequence,
     bool AutoPassEmptyResponses,
-    bool ConcealHiddenResponseAvailability);
+    bool ConcealHiddenResponseAvailability, byte[]? Report = null);
 
 internal sealed record L12PersistedActionRequest(
     int PlayerIndex, string RequestId, bool Accepted, string? Error, long Revision);
@@ -34,7 +34,7 @@ internal sealed record L12StoredCheckpointRow(
     bool AutoPassEmptyResponses,
     bool ConcealHiddenResponseAvailability,
     int RandomStateVersion,
-    byte[]? RandomStateBlob);
+    byte[]? RandomStateBlob, byte[]? Report = null);
 
 internal readonly record struct L12JournalDurableBounds(
     long? EventSequence,
@@ -225,6 +225,7 @@ public sealed partial class MatchRecorder
         await EnsureColumnAsync(connection, "match_state_checkpoints", "random_state_version",
             "INTEGER NOT NULL DEFAULT 0");
         await EnsureColumnAsync(connection, "match_state_checkpoints", "random_state_blob", "BLOB");
+        await EnsureColumnAsync(connection, "match_state_checkpoints", "battle_report", "BLOB");
     }
 
     private static bool UsesJournalV2(L12GameEngine? engine)
@@ -296,17 +297,17 @@ public sealed partial class MatchRecorder
         }
     }
 
-    private sealed record PreparedCheckpoint(byte[] Compressed, int RawBytes, int JsonChars);
+    private sealed record PreparedCheckpoint(byte[] Compressed, int RawBytes, int JsonChars, byte[]? BattleReport);
 
-    private static Task<PreparedCheckpoint> PrepareCheckpointAsync(string stateJson) =>
-        CompressCheckpointAsync(Encoding.UTF8.GetBytes(stateJson), stateJson.Length);
+    private static Task<PreparedCheckpoint> PrepareCheckpointAsync(string stateJson, L12GameEngine engine) =>
+        CompressCheckpointAsync(Encoding.UTF8.GetBytes(stateJson), stateJson.Length, engine);
 
-    private static async Task<PreparedCheckpoint> CompressCheckpointAsync(ReadOnlyMemory<byte> raw, int jsonChars)
+    private static async Task<PreparedCheckpoint> CompressCheckpointAsync(ReadOnlyMemory<byte> raw, int jsonChars, L12GameEngine engine)
     {
         using var output = new MemoryStream();
         using (var brotli = new BrotliStream(output, CompressionLevel.Fastest, leaveOpen: true))
             await brotli.WriteAsync(raw);
-        return new(output.ToArray(), raw.Length, jsonChars);
+        return new(output.ToArray(), raw.Length, jsonChars, engine.EncodeReport());
     }
 
     private static async Task PersistCheckpointAsync(SqliteConnection connection,
@@ -315,16 +316,16 @@ public sealed partial class MatchRecorder
     {
         var randomState = engine.RandomState
             ?? throw new InvalidOperationException("v2 检查点缺少可持久化随机状态");
-        prepared ??= await PrepareCheckpointAsync(stateJson ?? throw new ArgumentNullException(nameof(stateJson)));
+        prepared ??= await PrepareCheckpointAsync(stateJson ?? throw new ArgumentNullException(nameof(stateJson)), engine);
         var insert = connection.CreateCommand();
         insert.Transaction = transaction;
         insert.CommandText = """
             INSERT INTO match_state_checkpoints(
                 match_id,sequence,revision,state_hash,state_encoding,state_blob,uncompressed_bytes,
                 random_draw_count,card_fact_signal_sequence,auto_pass_empty_responses,
-                conceal_hidden_response_availability,created_utc,random_state_version,random_state_blob)
+                conceal_hidden_response_availability,created_utc,random_state_version,random_state_blob,battle_report)
             VALUES($match,$sequence,$revision,$hash,'json-br-v1',$state,$bytes,$random,$facts,$autoPass,$conceal,$utc,
-                   $randomStateVersion,$randomState)
+                   $randomStateVersion,$randomState,$report)
             ON CONFLICT(match_id,sequence) DO UPDATE SET
                 revision=excluded.revision,state_hash=excluded.state_hash,
                 state_encoding=excluded.state_encoding,state_blob=excluded.state_blob,
@@ -335,7 +336,7 @@ public sealed partial class MatchRecorder
                 conceal_hidden_response_availability=excluded.conceal_hidden_response_availability,
                 created_utc=excluded.created_utc,
                 random_state_version=excluded.random_state_version,
-                random_state_blob=excluded.random_state_blob;
+                random_state_blob=excluded.random_state_blob,battle_report=excluded.battle_report;
             """;
         insert.Parameters.AddWithValue("$match", engine.State.MatchId);
         insert.Parameters.AddWithValue("$sequence", commandSequence);
@@ -345,6 +346,7 @@ public sealed partial class MatchRecorder
         insert.Parameters.AddWithValue("$bytes", prepared.RawBytes);
         insert.Parameters.AddWithValue("$random", engine.RandomDrawCount);
         insert.Parameters.AddWithValue("$randomStateVersion", randomState.Version);
+        insert.Parameters.AddWithValue("$report", (object?)prepared.BattleReport ?? DBNull.Value);
         insert.Parameters.AddWithValue("$randomState", L12DeterministicRandom.EncodeState(randomState));
         insert.Parameters.AddWithValue("$facts", engine.CardFactSignalSequence);
         insert.Parameters.AddWithValue("$autoPass", engine.AutoPassEmptyResponses ? 1 : 0);
@@ -362,7 +364,7 @@ public sealed partial class MatchRecorder
         command.CommandText = """
             SELECT sequence,revision,state_hash,state_encoding,state_blob,uncompressed_bytes,
                    random_draw_count,card_fact_signal_sequence,auto_pass_empty_responses,
-                   conceal_hidden_response_availability,random_state_version,random_state_blob
+                   conceal_hidden_response_availability,random_state_version,random_state_blob,battle_report
             FROM match_state_checkpoints WHERE match_id=$match
             ORDER BY sequence DESC LIMIT 1;
             """;
@@ -380,7 +382,8 @@ public sealed partial class MatchRecorder
         return new L12PersistedCheckpoint(reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2),
             Encoding.UTF8.GetString(output.GetBuffer(), 0, checked((int)output.Length)), reader.GetInt64(6), ReadRandomState(reader),
             reader.GetInt64(7),
-            reader.GetInt32(8) == 1, reader.GetInt32(9) == 1);
+            reader.GetInt32(8) == 1, reader.GetInt32(9) == 1,
+            reader.FieldCount > 12 && !reader.IsDBNull(12) ? (byte[])reader[12] : null);
     }
 
     internal async Task<IReadOnlyList<L12PersistedActionRequest>> LoadProcessedActionRequestsAsync(
@@ -583,6 +586,7 @@ public sealed partial class MatchRecorder
                     checkpoint.RandomState, checkpoint.CardFactSignalSequence,
                     checkpoint.AutoPassEmptyResponses, checkpoint.ConcealHiddenResponseAvailability,
                     _utcNow);
+                engine.RestoreReport(checkpoint.Report);
                 if (engine.State.Revision != checkpoint.Revision
                     || (verifyStateHashes
                         && !string.Equals(engine.ComputeStateHash(), checkpoint.StateHash,
@@ -646,7 +650,7 @@ public sealed partial class MatchRecorder
         command.CommandText = """
             SELECT sequence,revision,state_hash,state_encoding,state_blob,uncompressed_bytes,
                    random_draw_count,card_fact_signal_sequence,auto_pass_empty_responses,
-                   conceal_hidden_response_availability,random_state_version,random_state_blob
+                   conceal_hidden_response_availability,random_state_version,random_state_blob,battle_report
             FROM match_state_checkpoints
             WHERE match_id=$match AND sequence<$before
             ORDER BY sequence DESC LIMIT 1;
@@ -659,7 +663,8 @@ public sealed partial class MatchRecorder
             reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2), reader.GetString(3),
             (byte[])reader[4], reader.GetInt32(5), reader.GetInt64(6), reader.GetInt64(7),
             reader.GetInt32(8) == 1, reader.GetInt32(9) == 1, reader.GetInt32(10),
-            reader.IsDBNull(11) ? null : (byte[])reader[11]);
+            reader.IsDBNull(11) ? null : (byte[])reader[11],
+            reader.IsDBNull(12) ? null : (byte[])reader[12]);
     }
 
     private static void ValidateCheckpointCompatibility(L12StoredCheckpointRow checkpoint)
@@ -684,7 +689,7 @@ public sealed partial class MatchRecorder
         return new L12PersistedCheckpoint(checkpoint.Sequence, checkpoint.Revision,
             checkpoint.StateHash, stateJson, checkpoint.RandomDrawCount, randomState,
             checkpoint.CardFactSignalSequence, checkpoint.AutoPassEmptyResponses,
-            checkpoint.ConcealHiddenResponseAvailability);
+            checkpoint.ConcealHiddenResponseAvailability, checkpoint.Report);
     }
 
     private static bool IsRecoverableCheckpointDamage(Exception error)
@@ -955,7 +960,8 @@ public sealed partial class MatchRecorder
         return new L12PersistedCheckpoint(reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2),
             Encoding.UTF8.GetString(output.GetBuffer(), 0, checked((int)output.Length)), reader.GetInt64(6), ReadRandomState(reader),
             reader.GetInt64(7),
-            reader.GetInt32(8) == 1, reader.GetInt32(9) == 1);
+            reader.GetInt32(8) == 1, reader.GetInt32(9) == 1,
+            reader.FieldCount > 12 && !reader.IsDBNull(12) ? (byte[])reader[12] : null);
     }
 
     private static JsonElement SerializeBoundedReplayState(object state, ReplayInputBuffer output)

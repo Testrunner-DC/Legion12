@@ -24,7 +24,7 @@ function fixture(options = {}) {
     siteContentApi: { categories: kind => { calls.push(['categories', kind]); return Promise.resolve([{ id: 'cat', name: kind }]) } },
   }
   const module = { exports: {} }
-  const imports = { vue: Vue, 'vue-router': { useRoute: () => route, useRouter: () => ({ replace: value => { route.query = value.query } }) }, '@/l12/platform': platform, '../horizontalScrollArrows': { vHorizontalScrollArrows: {} }, './ArticleContentRenderer.vue': { default: {} } }
+  const imports = { vue: Vue, 'vue-router': { useRoute: () => route, useRouter: () => ({ replace: value => { route.query = value.query } }) }, '@/l12/platform': platform, '../horizontalScrollArrows': { vHorizontalScrollArrows: {} }, './ArticleContentRenderer.vue': { default: {} }, './SiteLoading.vue': { default: {} } }
   vm.runInNewContext(code, { module, exports: module.exports, Error, window: { history: options.history ?? {} }, require: id => { if (!(id in imports)) throw Error(id); return imports[id] }, setTimeout: run => { timers.set(++timerId, run); return timerId }, clearTimeout: id => timers.delete(id), console })
   module.exports.default.render = () => null
   const vnode = Vue.h(module.exports.default), root = { children: [] }

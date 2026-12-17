@@ -54,7 +54,7 @@ onBeforeUnmount(() => { disposed = true })
 
 <template>
   <div class="rules-card-summary" data-ui-contract="rules-card-summary">
-    <p v-if="loading" class="catalog-status" role="status">正在读取卡牌资料…</p>
+    <p v-if="loading" class="catalog-status l12-waiting" role="status">正在读取卡牌资料…</p>
     <p v-else-if="catalogError" class="catalog-status" role="alert">{{ catalogError }} <button type="button" @click="loadCatalog">重试</button></p>
     <section v-if="showDisasters" class="rules-card-section" aria-label="天灾卡池规则">
       <h3>{{ disasterTitle }}<small v-if="disasterMode !== 'none'">{{ disasterCardIds.length }} 张</small></h3>

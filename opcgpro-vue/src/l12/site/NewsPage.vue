@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SiteLoading from './SiteLoading.vue'
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -161,7 +162,8 @@ watch([kind, selectedId, search, retry], async ([value, id, query], _previous, o
         <img v-if="hasCover(selectedArticle)" @error="hideCover" class="detail-cover" :src="selectedArticle.coverUrl" decoding="async" fetchpriority="high" :alt="selectedArticle.title">
         <article><p v-if="selectedArticle.summary && selectedArticle.summary.trim() !== selectedArticle.title.trim() && !selectedArticle.body?.trimStart().startsWith(selectedArticle.summary.trim())" class="detail-summary">{{ selectedArticle.summary }}</p><ArticleContentRenderer class="detail-body" :body="selectedArticle.body" :media="selectedArticle.bodyMedia || []"/><footer v-if="selectedArticle.link"><a :href="selectedArticle.link" :target="selectedArticle.link.startsWith('http') ? '_blank' : undefined" rel="noopener">相关链接 →</a></footer></article>
       </main>
-      <main v-else-if="!loading" class="missing-detail"><b>{{ loadError || '没有找到这篇已发布资讯' }}</b><button type="button" @click="retry++">重试</button></main>
+      <SiteLoading v-else-if="loading">正在读取正文…</SiteLoading>
+      <main v-else class="missing-detail"><b>{{ loadError || '没有找到这篇已发布资讯' }}</b><button type="button" @click="retry++">重试</button></main>
     </template>
     <template v-else>
     <header><div><small>{{ pageCopy.eyebrow }}</small><h1>{{ pageCopy.title }}</h1></div><div class="content-page-actions"><router-link v-if="kind !== 'news'" to="/">← 返回主页</router-link><input v-model="search" type="search" :placeholder="pageCopy.search" :aria-label="pageCopy.search"></div></header>
@@ -182,8 +184,9 @@ watch([kind, selectedId, search, retry], async ([value, id, query], _previous, o
           </footer>
         </div>
       </component>
-      <div v-if="!visible.length" class="empty" role="status">
-        <b>{{ loading ? '正在读取已发布内容…' : loadError || pageCopy.empty }}</b>
+      <SiteLoading v-if="loading && !visible.length">正在读取已发布内容…</SiteLoading>
+      <div v-else-if="!visible.length" class="empty" role="status">
+        <b>{{ loadError || pageCopy.empty }}</b>
         <button v-if="!loading && loadError" type="button" @click="retry++">重试</button>
         <button v-else-if="!loading && (search || category)" type="button" @click="clearFilters">清除筛选</button>
       </div>

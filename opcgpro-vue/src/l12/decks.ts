@@ -812,6 +812,19 @@ async function readPrivateDeckCollision(collision: SavedL12Deck, name: string, c
   throw new Error('同名牌库已再次变化，未覆盖任何缓存；本地编辑已保留，可继续编辑后提交')
 }
 
+export interface PrivateVersionSummary { revision: number; name: string; updatedAt: string }
+export async function readDeckHistory(id: string, before?: number) {
+  const path = '/api/decks/by-id/' + encodeURIComponent(id) + '/history'
+  return platformRequest<PrivateVersionSummary[]>(path + (before ? '?before=' + before : ''), { cache: 'no-store' })
+}
+export async function readDeckVersion(id: string, revision: number) {
+  const path = '/api/decks/by-id/' + encodeURIComponent(id) + '/history/' + revision
+  const deck = normalizeSavedDeck(await platformRequest<SavedL12Deck>(path,
+    { cache: 'no-store', headers: getRepresentativeDeckRequestHeaders() }))
+  if (deck.id !== id || deck.revision !== revision) throw new Error('历史版本与选择的牌库不符')
+  return deck
+}
+
 export async function loadPrivateDeckBody(target: Pick<PrivateDeckSummary, 'id' | 'revision'>,
     current: () => boolean = () => true): Promise<SavedL12Deck> {
   const context = captureDeckStorageContext()

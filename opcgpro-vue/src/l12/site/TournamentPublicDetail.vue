@@ -5,6 +5,7 @@ import TournamentProgressPanel from './TournamentProgressPanel.vue'
 import TournamentRankingRules from './TournamentRankingRules.vue'
 import TournamentRankingDetails from './TournamentRankingDetails.vue'
 import TournamentResults from './TournamentResults.vue'
+import TournamentReport from './TournamentReport.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { platformState, publicTournamentApi, refreshCurrentAccount, tournamentApi, type PublicTournamentDetail, type Tournament } from '@/l12/platform'
@@ -27,7 +28,7 @@ watch(tournament, value => {
 }, { flush: 'sync' })
 watch([() => route.fullPath, () => platformState.token, () => platformState.account?.id, () => platformState.account?.permissionVersion],
   () => { planHistory.value = undefined }, { flush: 'sync' })
-const tab = ref('overview'); const loading = ref(true); const notice = ref('')
+const tab = ref(route.query?.report === '1' ? 'standings' : 'overview'); const loading = ref(true); const notice = ref('')
 const tabs = [['overview','概览'],['schedule','赛程'],['standings','排名'],['participants','参赛者'],['rules','规则']] as const
 const standings = computed(() => tournament.value?.finalStandings.length ? tournament.value.finalStandings : [...(tournament.value?.rounds || [])].reverse().find(round => round.standings.length)?.standings || [])
 const participantStatus = (value: string) => ({ active: '参赛中', registered: '已报名', checkedIn: '已签到', 'checked-in': '已签到', waitlisted: '历史候补', dropped: '已退赛', eliminated: '已淘汰', removed: '已退出' } as Record<string,string>)[value] || '已报名'
@@ -176,7 +177,7 @@ onBeforeUnmount(() => { visibleTournamentRead.dispose(); window.clearTimeout(reg
         :swiss="tournament.format === 'swiss' || tournament.format === 'swiss-cut'" />
       <TournamentPairingRules :policy="tournament.pairingPolicy" />
       <TournamentAnnouncement :tournament-id="tournament.code" :version="0" :announcement="tournament.announcement" :can-edit="false" :busy="false" />
-      <nav class="tabs" aria-label="赛事详情"><button v-for="item in tabs" :key="item[0]" :class="{ active: tab === item[0] }" :aria-current="tab === item[0] ? 'page' : undefined" @click="tab = item[0]">{{ item[1] }}</button></nav>
+      <nav class="tabs" aria-label="赛事详情"><button v-for="item in tabs" :key="item[0]" :class="{ active: tab === item[0] }" :aria-current="tab === item[0] ? 'page' : undefined" @click="tab = item[0]">{{ item[0] === 'standings' && tournament.status === 'completed' && tournament.registrationVisibility === 'public' ? '排名与战报' : item[1] }}</button></nav>
       <p v-if="notice" class="notice" role="status">{{ notice }}</p>
       <section v-if="tab === 'overview'" class="panel facts">
         <TournamentPlanSummary :source="tournament" :changes="planHistory?.changes" />
@@ -187,6 +188,7 @@ onBeforeUnmount(() => { visibleTournamentRead.dispose(); window.clearTimeout(reg
       </section>
       <section v-else-if="tab === 'standings'" class="panel"><h2>赛事排名</h2><p v-if="tournament.registrationVisibility === 'staff'" class="empty">参赛名单和排名仅工作人员可见</p>
         <template v-else>
+          <TournamentReport v-if="tournament.status === 'completed'" :code="tournament.code" :source="tournament" />
           <TournamentResults :participants="tournament.participants" />
           <TournamentRankingDetails v-if="tournament.format === 'swiss' || tournament.format === 'swiss-cut'" :standings="standings" :code="tournament.code" anonymous />
           <p v-if="!standings.length && !tournament.participants.some(p => p.finish)" class="empty">排名尚未公布</p>

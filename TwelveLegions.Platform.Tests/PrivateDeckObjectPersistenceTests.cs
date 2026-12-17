@@ -53,6 +53,38 @@ public sealed class PrivateDeckObjectPersistenceTests
         finally { DeleteRoot(root); }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PrivateVersionsRemainOwnedAcrossRestartRenameAndConflict(bool point)
+    {
+        var root = TempRoot();
+        var path = Path.Combine(root, "platform.json");
+        try
+        {
+            var store = new L12PlatformStore(path) { PrivateDeckObjectPersistenceEnabled = point };
+            var owner = store.Register("verowner", "password-123").Account!;
+            var other = store.Register("verother", "password-123").Account!;
+            var first = store.CreateDeck(owner.Id, Deck("原名", "C1")).Deck!;
+            var id = first.Id;
+            Assert.True(store.UpdateDeck(owner.Id, id, 1, Deck("新名", "C2")).Success);
+            Assert.False(store.UpdateDeck(owner.Id, id, 1, Deck("错版", "C3")).Success);
+            Assert.True(store.UpdateDeck(owner.Id, id, 2, Deck("新名", "C4")).Success);
+            store = new L12PlatformStore(path) { PrivateDeckObjectPersistenceEnabled = point };
+            Assert.Equal(new long[] { 2, 1 }, store.PrivateVersions(owner, id, null)!.Select(v => v.Revision));
+            Assert.Equal("原名", Assert.Single(store.PrivateVersions(owner, id, 2)!).Name);
+            Assert.Equal("C1", store.PrivateVersion(owner, id, 1)!.CardIds[0]);
+            Assert.Equal("C2", store.PrivateVersion(owner, id, 2)!.CardIds[0]);
+            Assert.Null(store.PrivateVersion(other, id, 1));
+            Assert.Null(store.PrivateVersions(other, id, null));
+            Assert.Null(store.PrivateVersion(owner, id, 3));
+            Assert.True(store.DeleteDeck(owner.Id, id, 3).Success);
+            Assert.Null(store.PrivateVersion(owner, id, 1));
+            Assert.Empty(store.PrivateVersions(owner, store.CreateDeck(owner.Id, Deck("新名", "C5")).Deck!.Id, null)!);
+        }
+        finally { DeleteRoot(root); }
+    }
+
     [Fact]
     public void CreateUpdateRenameAndBothDeleteContractsSurviveRestart()
     {

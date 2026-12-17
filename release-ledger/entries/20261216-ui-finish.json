@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-ui-finish",
+  "date": "2026-12-16",
+  "audience": "players",
+  "title": "牌库封面、教学指引与战斗演出",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/DeckCover.vue",
+        "opcgpro-vue/src/l12/SavedDeckSelector.vue",
+        "opcgpro-vue/src/l12/tutorial/TutorialGuidanceOverlay.vue",
+        "opcgpro-vue/src/l12/game/PromptOverlay.vue",
+        "opcgpro-vue/src/l12/game/AttackConnectionPresentationLayer.vue",
+        "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue",
+        "opcgpro-vue/src/l12/game/OsirisVictorySequence.vue",
+        "opcgpro-vue/src/l12/motion.css"
+      ],
+      "text": "简化牌库封面的边框，突出已选牌库。教学提示改用角标和更清晰的说明。调整进攻连线与军团落位光影，复苏的奥西里斯胜利演出适配横竖屏，五件圣物完整呈现。"
+    }
+  ]
+}

@@ -7,6 +7,7 @@ import TournamentProgressPanel from './TournamentProgressPanel.vue'
 import TournamentRankingRules from './TournamentRankingRules.vue'
 import TournamentRankingDetails from './TournamentRankingDetails.vue'
 import TournamentResults from './TournamentResults.vue'
+import TournamentReport from './TournamentReport.vue'
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -38,7 +39,7 @@ watch(tournament, value => {
 }, { flush: 'sync' })
 watch([() => route.fullPath, () => platformState.token, () => platformState.account?.id, () => platformState.account?.permissionVersion],
   () => { planHistory.value = undefined }, { flush: 'sync' })
-const tab = ref<Tab>('overview'); const loading = ref(true); const busy = ref(false); const notice = ref('')
+const tab = ref<Tab>(route.query?.report === '1' ? 'standings' : 'overview'); const loading = ref(true); const busy = ref(false); const notice = ref('')
 const readModelCurrent = ref(false)
 const readModelOwner = ref(0)
 const deckSelectorHost = ref<HTMLElement | null>(null)
@@ -112,6 +113,10 @@ const canOrganize = computed(() => !!tournament.value && (tournament.value.organ
 const canJudge = computed(() => !!tournament.value && (canOrganize.value || tournament.value.referees.some(item => item.accountId === accountId.value) || hasPermission('tournaments.rulings.write')))
 const canViewManage = computed(() => canOrganize.value || tournament.value?.pendingOrganizerTransfer?.toAccountId === accountId.value)
 const rounds = computed(() => tournament.value?.rounds || [])
+const ownRecordings = computed(() => rounds.value.flatMap(round => round.matches.flatMap(match =>
+  accountId.value && match.status === 'completed' && match.recordedMatchId &&
+    [match.playerAAccountId, match.playerBAccountId].includes(accountId.value)
+    ? [{ id: match.recordedMatchId, round: round.number, table: match.table }] : [])))
 const standings = computed(() => tournament.value?.finalSwissStandings.length
   ? tournament.value.finalSwissStandings
   : [...rounds.value].reverse().find(round => round.stage === 'swiss' && round.status === 'completed' && round.standings.length)?.standings || [])
@@ -152,6 +157,10 @@ async function load() {
   } catch (error) { if (current()) { planHistory.value = undefined; notice.value = error instanceof Error ? error.message : '赛事不存在' } }
   finally { if (current()) loading.value = false }
 }
+function setAward(publish: boolean) {
+  if (publish && !window.confirm('公开本场锁定的主宰、主牌、士气及试炼？任何人都能复制，撤回后无法收回已复制的内容。')) return
+  void mutate(item => tournamentApi.award(item.id, item.version, publish), publish ? '已授权公开本场获奖牌库' : '已撤回获奖牌库')
+}
 async function mutate(work: (item: Tournament) => Promise<Tournament>, success: string, extraCurrent: () => boolean = () => true) {
   if (!readModelCurrent.value || !tournament.value || busy.value) return
   const readEpoch = tournamentLoadEpoch
@@ -170,7 +179,7 @@ async function mutate(work: (item: Tournament) => Promise<Tournament>, success: 
     notice.value = success
   } catch (error) { if (current()) {
       notice.value = error instanceof Error ? error.message : '操作失败'
-      if (item.status === 'running' || item.supplement?.state === 'open') visibleTournamentRead.request()
+      if (item.status === 'running' || item.status === 'completed' || item.supplement?.state === 'open') visibleTournamentRead.request()
     } }
   finally { if (actor === actorEpoch) busy.value = false }
 }
@@ -358,7 +367,7 @@ onBeforeUnmount(() => { visibleTournamentRead.dispose(); window.clearTimeout(reg
         @expired="visibleTournamentRead.request()" @withdraw="withdrawAfterRound" />
       <TournamentPairingRules :policy="tournament.pairingPolicy" />
       <TournamentAnnouncement :tournament-id="tournament.id" :version="tournament.version" :announcement="tournament.announcement" :can-edit="false" :busy="false" />
-      <nav v-horizontal-scroll-arrows="'赛事详情分区'" class="tabs" aria-label="赛事详情"><button v-for="item in ([['overview','概览'],['schedule','赛程'],['standings','排名'],['participants','参赛者'],['rules','规则'],['judge','裁判台'],...(canViewManage ? [['manage','主办管理']] : [])] as [Tab,string][] )" :key="item[0]" :class="{active: tab === item[0]}" :aria-current="tab === item[0] ? 'page' : undefined" @click="tab=item[0]">{{ item[1] }}</button></nav>
+      <nav v-horizontal-scroll-arrows="'赛事详情分区'" class="tabs" aria-label="赛事详情"><button v-for="item in ([['overview','概览'],['schedule','赛程'],['standings','排名'],['participants','参赛者'],['rules','规则'],['judge','裁判台'],...(canViewManage ? [['manage','主办管理']] : [])] as [Tab,string][] )" :key="item[0]" :class="{active: tab === item[0]}" :aria-current="tab === item[0] ? 'page' : undefined" @click="tab=item[0]">{{ item[0] === 'standings' && tournament.status === 'completed' && tournament.registrationVisibility === 'public' && tournament.visibility === 'public' ? '排名与战报' : item[1] }}</button></nav>
       <p v-if="notice" class="notice" role="status" aria-live="polite">{{ notice }}</p>
       <p v-if="tab === 'manage' && planHistory?.changes.length" class="notice plan-updates" role="status">
         赛前安排已调整 · {{ planHistory.changes.join(' · ') }}
@@ -388,6 +397,17 @@ onBeforeUnmount(() => { visibleTournamentRead.dispose(); window.clearTimeout(reg
       </section>
       <section v-else-if="tab === 'schedule'" class="panel schedule"><div v-if="!rounds.length" class="empty-state"><b>赛程尚未生成</b><span>主办者完成开赛检查后，这里会显示轮次与桌次。</span></div><article v-for="round in rounds" :key="round.id" class="round"><header><div><small>ROUND {{ round.number }}</small><h2>第 {{ round.number }} 轮</h2><span>{{ tournamentRoundStatusText(round.status) }}<i v-if="round.paused">整轮已暂停</i></span></div><div v-if="canJudge" class="round-actions"><button v-if="round.status !== 'running' && round.status !== 'completed'" @click="startRound(round.number)">开始本轮</button><button v-if="round.status === 'running'" @click="pauseRound(round.number, round.paused)">{{ round.paused ? '恢复整轮' : '暂停整轮' }}</button><button v-if="round.status === 'completed' && tournament.status === 'running'" class="primary" @click="nextRound">生成下一轮</button></div></header><div class="match-list"><article v-for="match in round.matches" :key="match.id" class="match"><div class="match-table"><small>TABLE</small><b>第 {{ match.table }} 桌</b></div><div class="match-players"><b>{{ match.playerAName }} <span>对</span> {{ match.playerBName }}</b><span>{{ match.result ? tournamentResultText(match.result) : tournamentMatchStatusText(match.status) }}<em v-if="match.paused">已暂停：{{ match.pauseReason }}</em></span></div><div class="match-actions"><button v-if="canSign && myDesk?.match.id === match.id" class="primary" :disabled="busy" @click="roundCheckIn(round.number,true)">{{ round.status === 'running' ? '补签' : '本轮签到' }}</button><button v-if="match.canEnter && !round.paused && !match.paused" class="primary" @click="room(match,false)">进入对局</button><button v-if="match.canSpectate" @click="room(match,true)">观战</button><button v-if="canDirect(tournament, match)" @click="room(match,true,true)">导播</button><template v-if="canJudge && match.status === 'running'"><input v-model.trim="matchReasons[match.id]" aria-label="暂停或恢复理由" placeholder="暂停或恢复理由"><button @click="pauseMatch(match)">{{ match.paused ? '恢复本桌' : '暂停本桌' }}</button></template></div></article></div></article></section>
       <section v-else-if="tab === 'standings'" class="panel standings"><div class="section-title"><small>STANDINGS</small><h2>赛事排名</h2></div>
+        <button v-if="me?.awardConsent != null" type="button" :disabled="busy || !readModelCurrent" @click="setAward(!me.awardConsent)">
+          {{ me.awardConsent ? '撤回我的获奖牌库' : '授权公开我的获奖牌库' }}
+        </button>
+        <TournamentReport v-if="tournament.status === 'completed' && tournament.visibility === 'public' && tournament.registrationVisibility === 'public'"
+          :code="tournament.code" :version="tournament.version" />
+        <details v-if="tournament.status === 'completed' && ownRecordings.length">
+          <summary>我的赛事回放 · 仅本人</summary>
+          <p v-for="record in ownRecordings" :key="record.id">
+            <router-link :to="{ name: 'match-replay', params: { matchId: record.id } }">第 {{ record.round }} 轮 · 第 {{ record.table }} 桌回放 →</router-link>
+          </p>
+        </details>
         <TournamentResults :participants="tournament.participants" />
         <TournamentRankingDetails v-if="hasSwissStandings" :key="accountId" :standings="standings" :code="tournament.code" />
         <div v-if="!hasResults && !standings.length" class="empty-state">

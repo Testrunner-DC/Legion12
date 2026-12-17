@@ -3,24 +3,73 @@ defineProps<{ name: string }>()
 </script>
 
 <template>
-  <svg class="site-icon" viewBox="0 0 24 24" aria-hidden="true">
-    <g v-if="name === 'home'"><path d="m3 11 9-8 9 8M5 10v11h14V10M9 21v-7h6v7"/></g>
-    <g v-else-if="name === 'news'"><path d="M5 3h14v18H5zM8 7h8M8 11h8M8 15h5"/></g>
-    <g v-else-if="name === 'battle'"><path d="m14.5 5.5 4-4 1 3 3 1-4 4M13 7l4 4M3 21l7.5-7.5M4.5 1.5l15 15M1.5 4.5l3-3 4 4-3 3M15.5 15.5l3-3 4 4-3 3"/></g>
-    <g v-else-if="name === 'tournament'"><path d="M7 3h10v4c0 4-2 7-5 7s-5-3-5-7zM7 5H3v2c0 3 2 5 5 5M17 5h4v2c0 3-2 5-5 5M12 14v4M8 21h8M9 18h6"/></g>
-    <g v-else-if="name === 'decks'"><rect x="5" y="3" width="13" height="17" rx="1"/><path d="M9 7h5M9 11h5M2 6v15h13"/></g>
-    <g v-else-if="name === 'friends'"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-4 2.5-6 6-6s6 2 6 6M16 7h5M18.5 4.5v5"/></g>
-    <g v-else-if="name === 'archive'"><path d="M4 4.5A3.5 3.5 0 0 1 7.5 1H20v18H7.5A3.5 3.5 0 0 0 4 22.5zM4 4.5v18M8 6h8M8 10h7"/></g>
-    <g v-else-if="name === 'rules'"><path d="M4 3h16v18H4zM8 7h8M8 11h8M8 15h5"/><path d="m15 16 1.5 1.5L20 14"/></g>
-    <g v-else-if="name === 'ranking'"><path d="M4 21V11h4v10M10 21V6h4v15M16 21V2h4v19M2 21h20"/></g>
-    <g v-else-if="name === 'profile'"><circle cx="12" cy="8" r="4"/><path d="M4 22c.5-5 3-8 8-8s7.5 3 8 8"/></g>
-    <g v-else-if="name === 'records'"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2"/></g>
-    <g v-else-if="name === 'settings'"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1z"/></g>
-    <g v-else-if="name === 'updates'"><path d="M6 2h9l4 4v16H6zM14 2v5h5M9 12h7M9 16h7"/></g>
-    <g v-else-if="name === 'online'"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-4 2.5-6 6-6 2.3 0 4.2.9 5.2 2.6M17 10a3 3 0 1 0 0-6M16 14c3.2 0 5 2 5 5"/></g>
-    <g v-else-if="name === 'connection'"><path d="M2 8.8a15 15 0 0 1 20 0M5.5 12.3a10 10 0 0 1 13 0M9 15.8a5 5 0 0 1 6 0"/><circle cx="12" cy="20" r="1"/></g>
-    <g v-else-if="name === 'bug'"><path d="M8 8.5h8a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3v-5a3 3 0 0 1 3-3ZM12 5v3.5M8 5.5l1.5 3M16 5.5 14.5 8.5M2 11h3M2 16h3M19 11h3M19 16h3"/><circle cx="9.5" cy="13.5" r=".7"/><circle cx="14.5" cy="13.5" r=".7"/></g>
+  <svg class="site-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <g v-if="name === 'home'">
+      <path class="facet" d="M1 11 12 1l11 10-4-1-7-6-7 6z"/>
+      <path d="M5 11v8l2 2h10l2-2v-8"/>
+      <path class="facet" d="m12 8 1.4 3.8L17 13l-3.6 1.2L12 18l-1.4-3.8L7 13l3.6-1.2z"/>
+    </g>
+    <g v-else-if="name === 'news'">
+      <path d="M4 3h16l-2 4v12l-2 2H4l2-4V7zM9 12h6m-6 4h4"/>
+      <path class="facet" d="M8 6h9l-2 3H8z"/>
+    </g>
+    <g v-else-if="name === 'battle'">
+      <path class="facet" d="m2 2 5 1 10 12-2 2L3 7zm20 0-5 1-5 6 2 2 7-4zM8 13l-3 3 2 2 3-4z"/>
+      <path d="m13 19 6-6m-2 4 4 4M5 13l6 6m-4-2-4 4"/>
+    </g>
+    <g v-else-if="name === 'tournament'">
+      <path d="M7 3h10v5c0 4-2 6-5 7-3-1-5-3-5-7zM7 5H2l1 4 5 3m9-7h5l-1 4-5 3m-4 3v4"/>
+      <path class="facet" d="m12 5 2 3-2 4-2-4zm-4 14h8l2 3H6z"/>
+    </g>
+    <g v-else-if="name === 'decks'">
+      <path d="M8 2h11l2 2v14H10l-2-2zM4 6v13l2 3h11"/>
+      <path class="facet" d="m14.5 4 1.4 4.5L19 10l-3.1 1.5-1.4 4.5-1.4-4.5L10 10l3.1-1.5z"/>
+    </g>
+    <g v-else-if="name === 'friends'">
+      <path class="facet" d="m8 3 4 2v3l-4 4-4-4V5zm9 2 3 1.5V9l-3 3-3-3V6.5z"/>
+      <path d="M2 20v-3l4-3 2 2 2-2 4 3v3H2zm13-6 2 1 1-1 4 3v3h-5"/>
+    </g>
+    <g v-else-if="name === 'archive'">
+      <path d="M3 5l3-2h14v15H6l-3 2V5zm0 15 3 2h13M7 4v13"/>
+      <path class="facet" fill-rule="evenodd" d="m13.5 5 4.5 5.5-4.5 5.5L9 10.5zm0 3L12 10.5l1.5 2.5 1.5-2.5z"/>
+    </g>
+    <g v-else-if="name === 'rules'">
+      <path d="M2 4h4l6 3 6-3h4v14h-4l-6 3-6-3H2zM12 7v14M5 9l4 2m-4 2 4 2m6-4 4-2m-4 6 4-2"/>
+    </g>
+    <g v-else-if="name === 'ranking'">
+      <path d="m2 7 5 4 5-8 5 8 5-4-3 10H5zM6 21h12"/>
+      <path class="facet" d="m12 8 2.5 4-2.5 3-2.5-3z"/>
+    </g>
+    <g v-else-if="name === 'profile'">
+      <path d="m12 2 4 2v5l-4 3-4-3V4zM3 20l1-4 4-2 4 5 4-5 4 2 1 4-9 2z"/>
+      <path class="facet" d="m12 12 1.5 2.5L12 17l-1.5-2.5z"/>
+    </g>
+    <g v-else-if="name === 'records'">
+      <path d="M3 10a9 9 0 1 1 1 7M2 5l1 6 5-2m4-2v5l4 3"/>
+      <path class="facet" d="m12 9 2.5 3-2.5 3-2.5-3z"/>
+    </g>
+    <g v-else-if="name === 'settings'">
+      <path d="m9 2 1 2h4l1-2 4 3-1 2 2 3 2 1v3l-3 1-1 3 1 2-4 2-2-2h-2l-2 2-4-2 1-2-1-3-3-1v-3l2-1 2-3-1-2z"/>
+      <path class="facet" fill-rule="evenodd" d="m12 6 5 6-5 6-5-6zm0 3-2.4 3 2.4 3 2.4-3z"/>
+    </g>
+    <g v-else-if="name === 'updates'">
+      <path d="M5 2h10l5 5v13l-2 2H5zM14 2v6h6M8 18h8"/>
+      <path class="facet" d="m11 6 1.2 3.8L16 11l-3.8 1.2L11 16l-1.2-3.8L6 11l3.8-1.2z"/>
+    </g>
+    <g v-else-if="name === 'online'">
+      <path d="M3 19v-2l5-4 5 4v2H3zM6 5l2-1 3 1v4l-3 2-3-2V6zm9 5 2-2 3 2v3l-3 2-2-2m1 6h6l-3-3"/>
+    </g>
+    <g v-else-if="name === 'connection'">
+      <path d="M2 9a15 15 0 0 1 20 0M5 12a11 11 0 0 1 14 0M8 15a7 7 0 0 1 8 0"/>
+      <path class="facet" d="m12 15 2.6 3-2.6 4-2.6-4z"/>
+    </g>
+    <g v-else-if="name === 'bug'">
+      <path d="M8 7l-2-4m10 4 2-4M5 10l3-3h8l3 3v7l-4 4H9l-4-4zm7-3v14M2 10l3 2m14 0 3-2M2 18l3-2m14 0 3 2"/>
+    </g>
   </svg>
 </template>
 
-<style scoped>.site-icon{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}</style>
+<style scoped>
+.site-icon { width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linejoin:bevel;stroke-linecap:square }
+.facet { fill:currentColor;stroke:none }
+</style>

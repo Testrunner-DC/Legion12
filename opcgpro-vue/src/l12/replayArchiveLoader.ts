@@ -96,7 +96,7 @@ export class ReplayArchiveLoader {
     const commands = first === page ? page.items : [...first.items!, ...page.items]
     return { commands, step: step - first.start, disasterBefore: first.disasterBefore }
   }
-  async ensure(step: number, retry = false): Promise<boolean> {
+  async ensure(step: number, retry = false, current = () => true): Promise<boolean> {
     if (this.disposed || this.lifetime.signal.aborted || this.issue?.terminal || step < 0 || step >= this.total) return false
     if (retry && this.now() < this.retryAt) return false
     if (retry) this.issue = null
@@ -104,13 +104,13 @@ export class ReplayArchiveLoader {
     try {
     while (!this.entry(step) && !this.disposed) {
       const last = this.pages.at(-1)
-      if (!last?.nextCursor || !await this.fetch(last.nextCursor)) return false
+      if (!last?.nextCursor || !await this.fetch(last.nextCursor) || !current()) return false
     }
     const page = this.entry(step)
-    if (!page || (!page.items && !await this.fetch(page.cursor))) return false
+    if (!page || (!page.items && !await this.fetch(page.cursor)) || !current()) return false
     const previous = step > 0 ? this.entry(step - 1) : undefined
     if (previous && !previous.items && !await this.fetch(previous.cursor)) return false
-    return !this.disposed && Boolean(this.commandAt(step))
+    return !this.disposed && current() && Boolean(this.window(step))
     } finally { if (this.requestedStep === step) this.requestedStep = null }
   }
   prefetch(step: number) {

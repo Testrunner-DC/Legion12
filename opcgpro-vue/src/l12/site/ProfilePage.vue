@@ -60,6 +60,16 @@ const section = computed(() => platformState.account?.mustChangePassword ? 'secu
   : profileNavigation.find(item => item.id === route.query.section)?.id ?? 'overview')
 const statisticsRange = computed<PlayerStatisticsRange>(() =>
   statisticsRanges.some(item => item.id === route.query.range) ? route.query.range as PlayerStatisticsRange : 'season')
+const deckSearch = ref('')
+const deckRankedOnly = ref(false)
+const deckResults = computed(() => {
+  const keyword = deckSearch.value.trim().toLowerCase()
+  return (playerStatistics.value?.decks ?? [])
+    .filter(row => !keyword || [row.name,row.masterName].some(text => text.toLowerCase().includes(keyword)))
+    .map(row => ({ ...row, line: deckRankedOnly.value ? row.ranked : row.overall }))
+    .filter(row => row.line.games > 0)
+    .sort((a,b) => b.line.games - a.line.games)
+})
 const statisticsRangeLabel = computed(() => statisticsRanges.find(item => item.id === statisticsRange.value)?.label ?? '本赛季')
 const visitedPerformance = ref(false)
 const sectionLoading = ref(false)
@@ -152,6 +162,8 @@ async function loadAccountData() {
   await pendingSection
 }
 function resetProfileAccountData() {
+  deckSearch.value = ''
+  deckRankedOnly.value = false
   accountGeneration++; sectionGeneration++; loadedResources.clear(); statisticsCache.clear(); visitedPerformance.value = false
   sessions.value = []; renameStatus.value = null; playerStatistics.value = null; ranked.value = null
   ownedAlternateArts.value = []; mfa.value = null; sectionError.value = ''; sectionLoading.value = false
@@ -329,7 +341,7 @@ const rankedWinRate = computed(() => {
   <div class="profile-page ui-state-scope" :data-guest="!platformState.account">
     <header><small>PROFILE</small><h1>{{ platformState.account ? '我的' : '账号与安全' }}</h1></header>
     <nav v-if="platformState.account" class="profile-section-nav" aria-label="个人中心分区"><UiButton v-for="item in profileNavigation" :key="item.id" :selected="section === item.id" :aria-current="section === item.id ? 'page' : undefined" @click="switchProfileSection(item.id)">{{ item.label }}</UiButton></nav>
-    <p v-if="sectionLoading" role="status">正在加载当前分区…</p>
+    <p v-if="sectionLoading" role="status" class="l12-waiting">正在加载当前分区…</p>
     <UiNotice v-if="sectionError" kind="error">{{ sectionError }}<template #action><UiButton @click="loadAccountData">重试</UiButton></template></UiNotice>
     <section v-if="platformState.account" class="identity">
       <div class="avatar">{{ (platformState.account?.username || '游').slice(0,1) }}</div>
@@ -367,7 +379,25 @@ const rankedWinRate = computed(() => {
       <UiNotice v-else kind="empty">赛季正式结束后，最终段位、名次、七曜值、胜率和称号会保存在这里。</UiNotice>
     </section>
     </div>
-    <section v-if="platformState.account && section === 'overview' && playerStatistics" class="performance-panel"><header><div><small>PLAYER PERFORMANCE</small><h2>战绩详情 · {{ statisticsRangeLabel }}</h2></div><span>你的对局表现</span></header><div class="side-stats"><article><span>先手</span><b>{{ playerStatistics.overall.firstGames }} 场 · {{ sideWinRate(playerStatistics.overall.firstWins, playerStatistics.overall.firstGames) }}</b></article><article><span>后手</span><b>{{ playerStatistics.overall.secondGames }} 场 · {{ sideWinRate(playerStatistics.overall.secondWins, playerStatistics.overall.secondGames) }}</b></article><article><span>排位胜率</span><b>{{ winRate(playerStatistics.ranked) }}</b></article><article><span>最近统计</span><b>{{ playerStatistics.updatedAt ? new Date(playerStatistics.updatedAt).toLocaleDateString() : '暂无' }}</b></article></div><details class="master-records" :open="!compactProfile || profileSections.masterRecords" @toggle="rememberProfileSection('masterRecords', $event)"><summary><b>主宰战绩</b><span>按主宰查看胜负与先后手表现 · 展开 / 收起</span></summary><div class="master-records-head"><span>主宰</span><span>总体战绩</span><span>排位表现</span><span>先后手胜率</span></div><article v-for="master in playerStatistics.masters" :key="master.masterId"><div class="master-record"><img loading="lazy" decoding="async" :src="masterProfileUrl(master.masterId)" :alt="`${master.masterName}头像`"><span><b>{{ master.masterName }}</b><small>{{ master.masterId }}</small></span></div><span>整体 {{ master.overall.wins }}胜 {{ master.overall.losses }}负 {{ master.overall.draws }}平 · <b>{{ winRate(master.overall) }}</b></span><span>排位 {{ master.ranked.games }} 场 · <b>{{ winRate(master.ranked) }}</b></span><span>先手 {{ sideWinRate(master.overall.firstWins, master.overall.firstGames) }} / 后手 {{ sideWinRate(master.overall.secondWins, master.overall.secondGames) }}</span></article><p v-if="!playerStatistics.masters.length">完成对局后，这里会按主宰展示战绩。</p></details></section>
+    <section v-if="platformState.account && section === 'overview' && playerStatistics" class="performance-panel"><header><div><small>PLAYER PERFORMANCE</small><h2>战绩详情 · {{ statisticsRangeLabel }}</h2></div><span>你的对局表现</span></header><div class="side-stats"><article><span>先手</span><b>{{ playerStatistics.overall.firstGames }} 场 · {{ sideWinRate(playerStatistics.overall.firstWins, playerStatistics.overall.firstGames) }}</b></article><article><span>后手</span><b>{{ playerStatistics.overall.secondGames }} 场 · {{ sideWinRate(playerStatistics.overall.secondWins, playerStatistics.overall.secondGames) }}</b></article><article><span>排位胜率</span><b>{{ winRate(playerStatistics.ranked) }}</b></article><article><span>最近统计</span><b>{{ playerStatistics.updatedAt ? new Date(playerStatistics.updatedAt).toLocaleDateString() : '暂无' }}</b></article></div><details class="master-records" :open="!compactProfile || profileSections.masterRecords" @toggle="rememberProfileSection('masterRecords', $event)"><summary><b>主宰战绩</b><span>按主宰查看胜负与先后手表现 · 展开 / 收起</span></summary><div class="master-records-head"><span>主宰</span><span>总体战绩</span><span>排位表现</span><span>先后手胜率</span></div><article v-for="master in playerStatistics.masters" :key="master.masterId"><div class="master-record"><img loading="lazy" decoding="async" :src="masterProfileUrl(master.masterId)" :alt="`${master.masterName}头像`"><span><b>{{ master.masterName }}</b><small>{{ master.masterId }}</small></span></div><span>整体 {{ master.overall.wins }}胜 {{ master.overall.losses }}负 {{ master.overall.draws }}平 · <b>{{ winRate(master.overall) }}</b></span><span>排位 {{ master.ranked.games }} 场 · <b>{{ winRate(master.ranked) }}</b></span><span>先手 {{ sideWinRate(master.overall.firstWins, master.overall.firstGames) }} / 后手 {{ sideWinRate(master.overall.secondWins, master.overall.secondGames) }}</span></article><p v-if="!playerStatistics.masters.length">完成对局后，这里会按主宰展示战绩。</p></details>
+      <details class="deck-performance" open>
+        <summary>我的牌库胜率 · {{ statisticsRangeLabel }}</summary>
+        <p>按对局时的牌库名和主宰归组，同名同主宰的不同版本合并统计，改名后分开。仅统计可确认账号归属的对局，胜率按胜场除以总场次计算。</p>
+        <div class="deck-results-tools">
+          <input v-model="deckSearch" type="search" placeholder="搜索牌库或主宰" aria-label="搜索牌库或主宰"/>
+          <label><input v-model="deckRankedOnly" type="checkbox"/> 仅排位</label>
+        </div>
+        <div class="deck-results-list">
+          <div v-for="row in deckResults" :key="JSON.stringify([row.name,row.masterId])" class="deck-result">
+            <div><b>{{ row.name }}</b><small>{{ row.masterName }} · {{ row.line.games }} 场</small></div>
+            <strong>{{ winRate(row.line) }}</strong>
+            <div><span>{{ row.line.wins }} 胜 {{ row.line.losses }} 负 {{ row.line.draws }} 平</span>
+              <small>先手 {{ sideWinRate(row.line.firstWins,row.line.firstGames) }} · 后手 {{ sideWinRate(row.line.secondWins,row.line.secondGames) }}</small></div>
+          </div>
+          <p v-if="!deckResults.length">当前范围内暂无匹配的牌库战绩。</p>
+        </div>
+      </details>
+    </section>
     <details v-if="!platformState.account || section === 'security'" class="panel account-panel" open>
       <summary v-show="platformState.account"><span><b>账号与安全</b><small>{{ platformState.account?.username }}</small></span><i>展开 / 收起</i></summary>
       <template v-if="!platformState.account">
@@ -418,6 +448,15 @@ const rankedWinRate = computed(() => {
 </template>
 
 <style scoped>
+.deck-performance{margin-top:16px;min-width:0}
+.deck-performance summary{font-weight:700;cursor:pointer;padding:10px 0}
+.deck-performance p,.deck-result small{display:block;color:#a7babc;font-size:13px;line-height:1.6}
+.deck-results-tools,.deck-result{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.deck-results-tools input[type=search]{max-width:100%;padding:8px;background:#101e23;color:#eff7fa;border:1px solid #39565f}
+.deck-results-list{max-height:380px;overflow:auto}
+.deck-result{padding:14px 2px;border-bottom:1px solid #36515a;overflow-wrap:anywhere}
+.deck-result>div:first-child{flex:1;min-width:110px}.deck-result strong{color:#80d8ca;font-size:20px;min-width:90px}
+.deck-result>div:last-child{min-width:min(100%,200px)}
 .profile-section-nav{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:8px 0;background:#0b1219}.profile-section-nav button{min-width:0;min-height:44px;padding:8px;border:1px solid #43525a;background:#0d161c;color:#dce2df;font:inherit}.profile-section-nav button[aria-current=page]{border-color:#d6b563;background:#2b2414;color:#f0d478}.profile-section-nav button:focus-visible{outline:2px solid #54c5cc;outline-offset:2px}@media(max-width:520px){.profile-section-nav button{font-size:12px;padding:6px 2px}}
 .identity-copy{min-width:0;overflow-wrap:anywhere}
 .identity-actions{grid-column:4;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px;min-width:0}

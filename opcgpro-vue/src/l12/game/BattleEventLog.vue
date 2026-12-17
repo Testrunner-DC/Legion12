@@ -258,6 +258,16 @@ onBeforeUnmount(() => {
 .rule-summary .action-toggle:hover,.rule-summary .action-toggle:focus-visible{color:#fff;text-decoration:underline}
 .action-toggle[aria-expanded=true]{color:#f1d491}
 .log-detail-label,.event-effect b{display:block;margin:3px 0;color:#d9c795;font-size:inherit;font-weight:700}
+/* Preserve row heights and the reading anchor when toggling details. */
+.event-content :is(.combat-summary,.action-summary) {
+  border-color:transparent; background:linear-gradient(90deg,#18303982,transparent);
+  box-shadow:inset 2px 0 #548e96;
+}
+.event-content :is(.combat-summary,.action-summary):has([aria-expanded=true]) { box-shadow:inset 2px 0 #dabe79 }
+.event-content :is(.combat-toggle,.action-toggle) { border-color:transparent }
+.event-content .log-card-link { border-bottom-color:#87d9ed55 }
+.event-content .log-card-link:is(:hover,:focus-visible) { text-decoration:underline;text-underline-offset:2px }
+.event-content button:focus-visible { outline:2px solid #f4d28b;outline-offset:-2px }
 </style>
 
 

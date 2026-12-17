@@ -1,0 +1,162 @@
+.battle-report {
+  --cyan:#82e3e6; --coral:#ff9d90; --sub:#b5c8cc;
+  --x:72%; --y:50%; --card-h:min(61cqh,41cqw);
+  position:relative; isolation:isolate; width:100%; height:100%; min-height:300px;
+  text-align:left; color:#edf1eb; font-size:clamp(14px,1.15cqw,22px);
+}
+.report-backdrop {
+  position:absolute; inset:0; z-index:-1; pointer-events:none;
+  background:url('./reportSurface.svg') repeat,
+    linear-gradient(126deg,transparent 12%,#81c7da09 29%,transparent 31% 66%,#78b5cc07 68%,transparent 84%),
+    radial-gradient(ellipse at 26% 0,#1844568f,transparent 55%),
+    radial-gradient(ellipse at var(--x) var(--y),var(--result-glow),transparent 41%),
+    linear-gradient(117deg,#0e2028,#071319 60%,#0b1b23);
+}
+.report-flight {
+  position:absolute; z-index:1; left:var(--x); top:var(--y); translate:-50% -50%;
+  height:var(--card-h); aspect-ratio:1240/1732; pointer-events:none;
+}
+.report-float {
+  position:relative; width:100%; height:100%; pointer-events:none;
+  transform:perspective(1050px) rotateY(-8deg) rotateX(3deg) rotateZ(1.6deg) scale(1);
+}
+.report-card { display:block; width:100%; height:100%; border-radius:4% / 3%; box-shadow:0 20px 38px #000b,0 0 42px var(--result-glow) }
+.battle-report[data-motion=standard] .report-flight { pointer-events:auto; --follow:var(--l12-dur-4) }
+.battle-report[data-motion=standard] .report-flight[data-tracking] { --follow:var(--l12-dur-2) }
+.battle-report[data-motion=standard] .report-float {
+  animation:report-drift 5.8s ease-in-out infinite;
+  transition:transform var(--follow) var(--l12-deck-ease);
+}
+.report-flight[data-tracking] .report-float {
+  transform:perspective(1050px) rotateY(calc(-3deg - 9deg * var(--aim-x)))
+    rotateX(calc(1deg + 7deg * var(--aim-y))) rotateZ(.65deg) scale(1.025);
+}
+.report-sheen {
+  position:absolute; inset:0; overflow:hidden; border-radius:4% / 3%; opacity:0;
+  transition:opacity var(--follow) ease-out;
+}
+.report-sheen::before {
+  content:""; position:absolute; inset:-50%;
+  background:linear-gradient(116deg,transparent 32%,#fff4d71c 49%,transparent 65%);
+  transform:translate(calc(var(--aim-x,0) * 19%),calc(var(--aim-y,0) * 14%));
+  transition:transform var(--follow) var(--l12-deck-ease);
+}
+.report-flight[data-tracking] .report-sheen { opacity:1 }
+@keyframes report-drift {
+  0%,100% { translate:0 .6%; rotate:0deg }
+  50% { translate:0 -.6%; rotate:-.65deg }
+}
+.report-copy {
+  position:absolute; top:6%; bottom:7%; left:6%; width:38%; display:flex;
+  flex-direction:column; justify-content:space-between; min-width:0;
+}
+.battle-report button { margin:0; padding:0; border:0; background:transparent; color:inherit; font:inherit; cursor:pointer }
+.battle-report button:disabled { cursor:default; opacity:.4 }
+.own { color:var(--cyan) }
+.opp { color:var(--coral) }
+header { display:flex; align-items:center; gap:1em; height:5%; font-size:.92em; letter-spacing:.09em; color:var(--sub) }
+header img { width:auto; height:220%; opacity:.9 }
+.report-head { display:flex; align-items:center; gap:1.6em; min-height:17%; max-height:22% }
+h1 {
+  margin:0; flex:none; font-size:min(7.1cqw,11.7cqh); font-weight:950; line-height:1.14; letter-spacing:.055em;
+  background:linear-gradient(#fff9ea 8%,var(--result-color) 60%,color-mix(in srgb,var(--result-color) 62%,#743a0a));
+  background-clip:text; color:transparent; filter:drop-shadow(0 2px 2px #0006) drop-shadow(0 0 22px var(--result-glow));
+}
+h1.long { font-size:min(4cqw,8cqh) }
+.report-head>div { min-width:0; max-height:100%; overflow:auto }
+.report-head b { display:block; color:var(--result-color); letter-spacing:.32em; font-size:1.12em; margin-bottom:.4em }
+.report-head strong { display:block; font-weight:500; line-height:1.45; overflow-wrap:anywhere }
+.report-metrics { display:grid; grid-template-columns:.95fr 1.22fr 1fr; align-items:center;
+  margin:0; min-height:16%; border-block:1px solid #94b5bb35 }
+.report-metrics div+div { border-left:1px solid #94b5bb35; padding-left:2cqw }
+dt { font-size:.92em; color:var(--sub) }
+dd { margin:.18em 0 0; font-weight:600; line-height:1.15; font-size:min(2.64cqw,4.7cqh); white-space:nowrap; color:#fff1db }
+.report-content { display:flex; flex-direction:column; justify-content:space-between; height:32%; gap:.4em }
+.report-key,nav,.report-round,.report-actions { display:flex; align-items:center; gap:1em }
+.report-key nav { margin-right:auto; flex:none }
+.report-key button { padding:.35em 0; white-space:nowrap; color:var(--sub); border-bottom:2px solid transparent }
+.report-key button[aria-pressed=true] { color:var(--result-color); font-weight:700; border-color:currentColor }
+.report-key span { font-size:.9em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0 }
+.report-key span:before { content:''; display:inline-block; width:.46em; height:.46em; margin-right:.5em; vertical-align:.15em; background:currentColor; rotate:45deg }
+.report-bars { flex:1; display:grid; grid-template-rows:repeat(3,1fr) }
+.report-bars>div { display:grid; align-items:center; gap:.6em; grid-template-columns:4.6em 1fr 5.6em 1fr 4.6em }
+.report-bars span { text-align:center }
+.report-bars b { font-size:1.14em; font-weight:750; white-space:nowrap }
+.report-bars b:last-child { text-align:right }
+.report-bars i { display:flex; height:4px; background:#b9d1d51a }
+.report-bars i.own { justify-content:flex-end }
+.report-bars em { transform-origin:left; height:100%; background:linear-gradient(90deg,currentColor,color-mix(in srgb,currentColor 65%,transparent)) }
+.report-bars .own em { transform-origin:right; background:linear-gradient(-90deg,currentColor,color-mix(in srgb,currentColor 65%,transparent)) }
+.report-graph { position:relative; flex:1; min-height:0; margin:.45em }
+.report-graph svg,.report-graph button { position:absolute; inset:0; width:100%; height:100%; overflow:visible }
+.report-round { flex:none; justify-content:space-between; gap:.56em; font-size:.9em; white-space:nowrap }
+.report-round button { font-size:1.5em; min-width:2em; min-height:1.9em; line-height:1; background:#9dbaca16 }
+.report-round input { min-width:0; flex:1; width:30%; accent-color:var(--result-color) }
+.report-missing { color:var(--sub) }
+footer { display:grid; gap:1em; min-height:15%; border-top:1px solid #9dbaca35; align-content:end; padding-top:.7em; position:relative }
+.report-actions button {
+  margin:0; width:42%; min-height:clamp(42px,6.5cqh,72px); padding:0 .65em; letter-spacing:.12em;
+  color:#d7e3e4; background:linear-gradient(#263c4699,#14293355); border:1px solid #728c8f90; font-size:1.05em;
+}
+.report-actions button.review {
+  color:#2b2115; font-weight:800; border:1px solid #ebcb83;
+  background:repeating-linear-gradient(2deg,#ffffff0c 0 1px,#6b462006 1px 3px),linear-gradient(109deg,#be9044,#f9e4a4 29%,#e9ca83 65%,#bb8a3f);
+  box-shadow:0 3px 0 #60421d,inset 0 1px #fff2c3,0 5px 14px #0006;
+}
+@container (max-width:1100px) {
+  .report-copy { left:4%; width:41%; top:5%; bottom:6% }
+  .report-bars>div { gap:.35em }
+  .report-key,nav { gap:.65em }
+}
+@container (max-height:500px) and (orientation:landscape) {
+  .battle-report { font-size:clamp(12px,1.5cqw,14px) }
+  .report-copy { left:3%; width:43%; top:4%; bottom:4% }
+  .report-head { gap:1em }
+  .report-head b { margin-bottom:.12em; font-size:.95em }
+  .report-head strong { line-height:1.3 }
+  .report-content { gap:2px; height:34% }
+  .report-key button { padding:.12em 0 }
+  .report-bars { min-height:0 }
+  .report-bars>div { gap:.25em; grid-template-columns:4em 1fr 5em 1fr 4em }
+  .report-bars b { font-size:1em }
+  .report-bars i { height:3px }
+  .report-round { gap:.35em; font-size:.9em }
+  .report-round button { min-width:1.55em; min-height:1.5em }
+  .report-round input { width:0; margin:0 }
+  footer { gap:.4em; padding-top:.35em }
+  .report-actions button { min-height:34px; width:46% }
+}
+@container (max-aspect-ratio:6/5) {
+  .battle-report { --x:74%; --y:18%; --card-h:min(26cqh,49cqw); min-height:540px; font-size:clamp(13px,3.6cqw,18px) }
+  .report-copy { inset:5% 6%; width:auto; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:5% 25% 15% 34% 21% }
+  header { height:auto; gap:.7em; letter-spacing:0 }
+  header img { display:none }
+  .report-head { flex-direction:column; align-items:start; justify-content:center; gap:.8em; min-height:100%; width:48% }
+  h1 { font-size:min(13cqw,8.6cqh) }
+  h1.long { font-size:min(9cqw,6cqh) }
+  .report-head b { font-size:.96em }
+  .report-head strong { font-size:.94em }
+  .report-content { padding:1.4cqh 0; height:100% }
+  .report-metrics { height:90%; align-self:center }
+  dd { font-size:min(7.1cqw,4cqh) }
+  .report-metrics div+div { padding-left:3cqw }
+  .report-actions button { flex:1 }
+  .report-round { gap:.32em; font-size:.88em }
+  .report-round button { min-width:1.65em }
+  .report-round input { margin:0 }
+  .report-missing { align-self:center }
+  footer { gap:1.4cqh; align-content:center }
+}
+
+@container (max-width:740px) {
+  .report-round.reviewing input { display:none }
+  .report-round.reviewing button { min-width:32px; min-height:32px }
+}
+@container (max-height:660px) and (orientation:portrait) {
+  .battle-report { --y:19%; --card-h:min(23cqh,46cqw) }
+}
+@container (max-height:500px) and (orientation:landscape) {
+  .report-head { min-height:17%; max-height:18% }
+  .report-bars>div { gap:.38em }
+  .report-head:has(h1.long) { gap:.6em }
+}

@@ -223,8 +223,8 @@ public sealed partial class MatchRecorder : IAsyncDisposable
             var bytes = capture.Bytes;
             // A cached hash, oversized state or busy capture pool emits no bytes.
             prepared = bytes.IsEmpty
-                ? await PrepareCheckpointAsync(engine.SerializeFullState())
-                : await CompressCheckpointAsync(bytes, System.Text.Encoding.UTF8.GetCharCount(bytes.Span));
+                ? await PrepareCheckpointAsync(engine.SerializeFullState(), engine)
+                : await CompressCheckpointAsync(bytes, System.Text.Encoding.UTF8.GetCharCount(bytes.Span), engine);
         }
         // Join the same queue as command writes instead of racing them for
         // SQLite's single writer and waiting through native busy retries.

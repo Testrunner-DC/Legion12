@@ -144,6 +144,12 @@ const savedDeckSelector = read('../src/l12/SavedDeckSelector.vue')
 const deckEditor = read('../src/l12/L12DeckEditor.vue')
 const gamePage = read('../src/l12/GamePage.vue')
 const app = read('../src/App.vue')
+const noticeRail = read('../src/l12/site/siteNotifications.css')
+const notificationSurfaces = ['FriendChallengeNotifications','RankedIntegrityNotice','FriendRequestNotifications']
+  .map(name => read('../src/l12/site/' + name + '.vue'))
+const taskNavigation = read('../src/l12/site/AdminPage.vue')
+const sharedWaitingStyle = read('../src/l12/site/uiSystem.css')
+const siteLoading = read('../src/l12/site/SiteLoading.vue')
 const friendChallengeNotifications = read('../src/l12/site/FriendChallengeNotifications.vue')
 const gameReentry = read('../src/l12/gameReentry.ts')
 const backgroundMusic = read('../src/l12/backgroundMusic.ts')
@@ -979,6 +985,22 @@ const contracts = [
     && platform.includes("crossSectionReplaceIntent: 'replace-all-operations-sections'")
     && l12ServerSources.includes('operations_cross_section_intent_required')
     && platform.includes('/api/admin/operations/server/start'), '运营配置必须按分区预览、字段修订合并和分区回滚；长期公告独立显示，维护结束可空且显式启服使用独立幂等端点'],
+  [app.includes('id="l12-notification-rail"') && notificationSurfaces.every(source => source.includes(':to="notificationTarget()"'))
+    && noticeRail.includes('.site-modal-mask') && noticeRail.includes('.bug-feedback-mask')
+    && noticeRail.includes('overflow:auto') && noticeRail.includes('pointer-events:none'),
+    '好友邀请、排位通知和申请共用可滚动区域，设置和反馈优先'],
+  [taskNavigation.includes('visibleAdminSections(hasPermission)') && taskNavigation.includes('visibleDomains.reduce(')
+    && taskNavigation.includes('@keydown.esc.prevent="escapeNavigation"') && taskNavigation.includes('scroll-padding-top'),
+    '后台仅统计可用任务，搜索保留键盘退出与滚动定位'],
+  [board.includes('recovery-message') && board.includes("syncing: l12State.recoveryPhase === 'snapshot-mismatch'")
+    && board.includes('第 {{ l12State.retryCount }} 次重连') && gamePage.includes("missingGameState.kind === 'loading'"),
+    '区分同步和断线，保留重连次数与操作暂停提示'],
+  [sharedWaitingStyle.includes('.l12-waiting::before') && sharedWaitingStyle.includes('prefers-reduced-motion:no-preference')
+    && sharedWaitingStyle.includes('--l12-animation-scale') && rankings.includes("'l12-waiting': loading"),
+    '读取标记跟随状态并尊重动效偏好'],
+  [siteLoading.includes('role="status"') && siteLoading.includes('prefers-reduced-motion:no-preference')
+    && officialHome.includes('<SiteLoading v-else') && newsPage.includes('<SiteLoading v-if="loading && !visible.length"'),
+    '官网与内容列表提供读取状态，保留已显示的内容和减少动态效果设置'],
   [officialHome.includes('loadPublishedHomeCache()') && officialHome.includes('savePublishedHomeCache(payload)')
     && officialHome.includes('generation !== refreshGeneration') && officialHome.includes('scheduleHomeRefresh()')
     && officialHome.includes('ready.value = hasPublishedSnapshot')
@@ -1312,7 +1334,7 @@ const contracts = [
     && deckEditor.includes('context="当前牌表"') && deckEditor.includes('士气 ${moraleIds.length} 张')
     && deckEditor.includes('<b>{{ countSummary.label }}</b>') && !deckEditor.includes('class="current-deck-summary"')
     && !deckEditor.includes('class="master-preview"'), '当前牌组封面、主宰名称、阵营和士气数必须与牌表数量合并置于右侧牌表头部，中间卡池不得再重复展示'],
-  [deckEditor.includes("import DeckCostCurve from './DeckCostCurve.vue'") && deckEditor.includes('<DeckCostCurve :values="curve" expanded/>')
+  [deckEditor.includes("import DeckCostCurve from './DeckCostCurve.vue'") && deckEditor.includes('<DeckCostCurve :values="curve" expanded :active="costFilter" @filter="filterPool(\'cost\',$event)"/>')
     && !deckEditor.includes('class="cost-curve"'), '费用曲线必须复用共享组件，保持等列、上对齐且不得超出统计容器'],
   [(() => {
     const shortLandscape = deckEditor.match(/@media\(max-width:1180px\),\(max-height:640px\)\{([\s\S]*?)\n\}/)?.[1] ?? ''

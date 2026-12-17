@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-ui-result-motion",
+  "date": "2026-12-16",
+  "audience": "players",
+  "title": "结算演出与战报阅读节奏",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/GamePage.vue",
+        "opcgpro-vue/src/l12/game/BattleResult.vue",
+        "opcgpro-vue/src/l12/game/battleResult.css",
+        "opcgpro-vue/src/l12/game/reportSurface.svg"
+      ],
+      "text": "主宰卡从战场缓缓升起，胜负、回合概览和双方数据依次显示。轻触画面即可查看完整战报，最小化后恢复时直接显示结果。"
+    }
+  ]
+}

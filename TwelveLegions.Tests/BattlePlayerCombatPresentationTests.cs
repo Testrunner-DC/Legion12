@@ -176,6 +176,100 @@ public sealed class BattlePlayerCombatPresentationTests
     }
 
     [Fact]
+    public void HistoryIsExcludedFromHotStateHashAndLiveSnapshots()
+    {
+        var game = Game();
+        game.State.Round = 120;
+        var raw = game.SerializeFullState();
+        var initial = game.ComputeStateHash();
+        var history = game.State.ReportRounds!;
+        for (var round = 1; round <= 120; round++)
+            history.Add(new(round, [new(1, 3000, 1), new(0, 2000, 1)]));
+        Assert.DoesNotContain("ReportRounds", JsonSerializer.Serialize(game.State));
+        Assert.DoesNotContain("BattleReport", JsonSerializer.Serialize(game.SnapshotFor(0)));
+        var stored = game.SerializeFullState();
+        var restored = L12GameEngine.RestoreCheckpoint(Catalog, stored, game.RandomState!.Value,
+            game.CardFactSignalSequence, autoPassEmptyResponses: false, concealHiddenResponseAvailability: false);
+        Assert.Equal(raw, stored);
+        restored.RestoreReport(game.EncodeReport());
+        Assert.Equal(120, restored.State.ReportRounds!.Count);
+        restored.RestoreReport([0xff]);
+        Assert.Null(restored.State.ReportRounds);
+        Assert.Equal(initial, restored.ComputeStateHash());
+        var legacy = L12GameEngine.RestoreCheckpoint(Catalog, raw,
+            game.RandomState!.Value, game.CardFactSignalSequence);
+        Assert.Null(legacy.State.ReportRounds);
+        Assert.Equal(initial, legacy.ComputeStateHash());
+    }
+
+    [Fact]
+    public void FinalReportUsesActualOpposingMasterHitsAndSurvivesCheckpoint()
+    {
+        var game = Game();
+        Ready(game);
+        game.State.Players[0].Field[0][0] = Legion("strike");
+        Assert.True(game.Handle(0, new L12Command("attack", "strike",
+            Target: new L12AttackTarget("master"))).Accepted);
+        PassToDefenseChoice(game);
+        Assert.True(game.Handle(1, new L12Command("resolveDefense", CardInstanceIds: [])).Accepted);
+        PassPendingResponses(game);
+        Assert.Null(game.SnapshotFor(0).BattleReport);
+        var restored = L12GameEngine.RestoreCheckpoint(Catalog, game.SerializeFullState(),
+            game.RandomState!.Value, game.CardFactSignalSequence, autoPassEmptyResponses: false,
+            concealHiddenResponseAvailability: false);
+        restored.RestoreReport(game.EncodeReport());
+        Assert.Equal(game.ComputeStateHash(), restored.ComputeStateHash());
+        Assert.True(restored.Handle(1, new L12Command("surrender")).Accepted);
+        var before = restored.ComputeStateHash();
+        var row = Assert.Single(restored.SnapshotFor(0).BattleReport!);
+        Assert.Equal(1, row.Sides[0].MasterDamage);
+        Assert.Equal(0, row.Sides[1].MasterDamage);
+        Assert.Equal(restored.State.Players[1].Hp, row.Sides[1].Hp);
+        Assert.Equal(row.Sides, Assert.Single(restored.SnapshotFor(1).BattleReport!).Sides);
+        Assert.Null(restored.SnapshotForSpectator().BattleReport);
+        Assert.Equal(before, restored.ComputeStateHash());
+    }
+
+    [Fact]
+    public void FinalReportCountsOnlyAcceptedPlays()
+    {
+        var game = Game();
+        Ready(game);
+        var player = game.State.Players[0];
+        player.Hand.Add(new L12CardInstance
+        {
+            InstanceId = "free", CardId = "test-free", Name = "测试", CardType = "legion",
+            Faction = "universal", Cost = 0, BaseTroops = 3000, Troops = 3000
+        });
+        var cmd = new L12Command("playCard", "free", Row: 0, Slot: 1);
+        Assert.True(game.Handle(0, cmd).Accepted);
+        Assert.False(game.Handle(0, cmd).Accepted);
+        Assert.True(game.Handle(1, new L12Command("surrender")).Accepted);
+        var row = Assert.Single(game.SnapshotFor(1).BattleReport!);
+        Assert.Equal(1, row.Sides[0].Played);
+        Assert.Equal(0, row.Sides[1].Played);
+    }
+
+    [Fact]
+    public void FinalReportPreservesBothSidesOfCombatAfterTurnReset()
+    {
+        var game = Game();
+        Ready(game);
+        game.State.Players[0].Field[0][0] = Legion("left");
+        game.State.Players[1].Field[0][0] = Legion("right");
+        Assert.True(game.Handle(0, new L12Command("attack", "left",
+            Target: new L12AttackTarget("legion", "right"))).Accepted);
+        PassPendingResponses(game);
+        Assert.True(game.Handle(0, new L12Command("endTurn")).Accepted);
+        Assert.True(game.Handle(1, new L12Command("surrender")).Accepted);
+        var rows = game.SnapshotFor(0).BattleReport!;
+        Assert.Equal(2, rows.Length);
+        Assert.All(rows[0].Sides, side => Assert.Equal(3000L, side.LegionDamage));
+        Assert.All(rows[1].Sides, side => Assert.Equal(0L, side.LegionDamage));
+        Assert.Equal(rows[0].Round + 1, rows[1].Round);
+    }
+
+    [Fact]
     public void CombatIdSurvivesCheckpointAndBothPlayerViews()
     {
         var game = Game();

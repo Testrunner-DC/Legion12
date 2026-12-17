@@ -553,7 +553,7 @@ onBeforeUnmount(() => {
           <button type="button" aria-label="最小化教学说明" @click="toggleGuide(true)">−</button>
         </header>
 
-        <p>{{ visibleGuide?.body }}</p>
+        <p :key="dialogueDone ? 'action' : dialoguePage?.id" class="tutorial-step-copy">{{ visibleGuide?.body }}</p>
         <p v-if="progressRetryRequired" class="tutorial-anchor-unavailable" role="status">进度暂时无法确认。<button type="button" :disabled="busy || !connected" @click="emit('retryProgressSave')">重试进度</button></p>
         <p v-else-if="unsavedProgress" class="tutorial-anchor-unavailable" role="status">进度暂未保存，当前学习可继续。<button type="button" @click="emit('retryProgressSave')">重试保存</button></p>
         <p v-if="anchorUnavailable" class="tutorial-anchor-unavailable" role="status">{{ anchorUnavailable }}</p>
@@ -574,8 +574,25 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.tutorial-guide-layer{position:fixed;z-index:2147483633;inset:0;pointer-events:none}.tutorial-focus-ring{position:fixed;box-sizing:border-box;border:3px solid #f5d45f;border-radius:10px;box-shadow:0 0 0 3px #071014cc,0 0 22px #f5d45fcc;animation:tutorial-guide-pulse 1.4s ease-in-out infinite;pointer-events:none}.tutorial-guide-arrow{position:fixed;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}.tutorial-guide-arrow path{fill:none;stroke:#f5d45f;stroke-width:4;stroke-linecap:round;filter:drop-shadow(0 2px 2px #000)}.tutorial-guide-arrow marker path{fill:#f5d45f;stroke:none}@keyframes tutorial-guide-pulse{50%{border-color:#fff2a7;box-shadow:0 0 0 4px #071014cc,0 0 30px #fff2a799}}
-.tutorial-guidance-shell{position:fixed;z-index:2147483634;top:16px;box-sizing:border-box;width:min(354px,calc(var(--l12-viewport-width,100vw) - 28px));max-height:calc(var(--l12-viewport-height,100dvh) - 28px);overflow:auto;pointer-events:none;font-family:'Microsoft YaHei','微软雅黑',sans-serif}.tutorial-guidance-shell.panel-left{left:14px;right:auto}.tutorial-guidance-shell.panel-right{right:14px;left:auto}.tutorial-guidance{box-sizing:border-box;width:100%;min-width:0;padding:15px 16px 12px;border:1px solid #50636b;background:linear-gradient(150deg,#101b22f7,#081116f7);color:#f0f2ee;box-shadow:0 12px 30px #000b,0 0 0 1px #9acfd111 inset;pointer-events:auto}.tutorial-guidance-shell.completed .tutorial-guidance{border-color:#a58c48;background:#171408f7}.tutorial-guidance header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.tutorial-guidance small{color:#70cdd1;font-size:11px;font-weight:800;letter-spacing:.12em}.tutorial-guidance h2{margin:4px 0 0;font-size:17px;line-height:1.35}.tutorial-guidance header button{min-width:40px;min-height:40px;border:1px solid #465a63;background:#132129;color:#dce8e7;font:800 18px inherit}.tutorial-guidance p{margin:9px 0 0;color:#d4dedc;font-size:13px;font-weight:500;line-height:1.6}.tutorial-anchor-unavailable{padding:7px 9px;border-left:3px solid #d4b657;background:#241d0d;color:#f4d994!important}.tutorial-main-action{display:flex;justify-content:flex-end;margin:11px 0 0}.tutorial-guidance button{min-height:42px;padding:7px 12px;border:1px solid #4b616b;background:#132129;color:#edf4f2;font:800 13px inherit}.tutorial-guidance button:disabled{cursor:not-allowed;opacity:.55}.tutorial-guidance .tutorial-primary{min-width:108px;border-color:#d9bc62;background:#d9bc62;color:#101719;box-shadow:0 4px 12px #0004}.tutorial-secondary-actions{margin-top:9px;padding-top:8px;border-top:1px solid #2f4149;color:#91a4a8;font-size:12px}.tutorial-secondary-actions summary{width:max-content;cursor:pointer;user-select:none}.tutorial-secondary-actions>div{display:flex;gap:7px;margin-top:8px}.tutorial-secondary-actions button{min-width:0;flex:1;min-height:38px;color:#c9d6d4;background:#101b21}.tutorial-guidance-restore{z-index:var(--l12-battle-fixed-controls-z,5100);min-height:44px;padding:9px 13px;border:1px solid #5c6b73;background:#091118f2;color:#ecd47f;box-shadow:0 14px 38px #000b;font:900 14px 'Microsoft YaHei','微软雅黑',sans-serif}
+.tutorial-guide-layer{position:fixed;z-index:2147483633;inset:0;pointer-events:none}.tutorial-focus-ring{position:fixed;box-sizing:border-box;border:1px solid #efc871aa;border-radius:2px;box-shadow:0 0 0 1px #08131bbf,inset 0 0 10px #efb54845;pointer-events:none}.tutorial-guide-arrow{position:fixed;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}.tutorial-guide-arrow path{fill:none;stroke:#f4d183;stroke-width:2.5;stroke-linecap:round;filter:drop-shadow(0 2px 2px #000)}.tutorial-guide-arrow marker path{fill:#f4d183;stroke:none}
+.tutorial-focus-ring::after {
+  --edge:linear-gradient(#ffe298,#ffe298);
+  content:'';position:absolute;inset:-1px;pointer-events:none;
+  background:
+    var(--edge) left top,var(--edge) right top,var(--edge) left bottom,var(--edge) right bottom,
+    var(--edge) left top,var(--edge) right top,var(--edge) left bottom,var(--edge) right bottom;
+  background-size:12px 2px,12px 2px,12px 2px,12px 2px,2px 12px,2px 12px,2px 12px,2px 12px;
+  background-repeat:no-repeat;filter:drop-shadow(0 0 3px #d69533aa);
+}
+@media (prefers-reduced-motion:no-preference) {
+  .tutorial-step-copy { animation:l12-fade-in var(--l12-dur-2,180ms) ease-out }
+  @media (min-height:461px) and (min-width:701px) {
+    .tutorial-focus-ring::after { animation:tutorial-guide-pulse 1.6s ease-in-out infinite }
+  }
+}
+@keyframes tutorial-guide-pulse { 50% { opacity:.58 } }
+
+.tutorial-guidance-shell{position:fixed;z-index:2147483634;top:16px;box-sizing:border-box;width:min(354px,calc(var(--l12-viewport-width,100vw) - 28px));max-height:calc(var(--l12-viewport-height,100dvh) - 28px);overflow:auto;pointer-events:none;font-family:'Microsoft YaHei','微软雅黑',sans-serif}.tutorial-guidance-shell.panel-left{left:14px;right:auto}.tutorial-guidance-shell.panel-right{right:14px;left:auto}.tutorial-guidance{box-sizing:border-box;width:100%;min-width:0;padding:15px 16px 12px;border:0;background:linear-gradient(140deg,#192e37fa,#09141bfa 76%);color:#f0f2ee;box-shadow:inset 0 2px #69c8c5,0 9px 22px #0009;pointer-events:auto}.tutorial-guidance-shell.completed .tutorial-guidance{border-color:#a58c48;background:#171408f7}.tutorial-guidance header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.tutorial-guidance small{color:#70cdd1;font-size:11px;font-weight:800;letter-spacing:.12em}.tutorial-guidance h2{margin:4px 0 0;font-size:17px;line-height:1.35}.tutorial-guidance header button{min-width:40px;min-height:40px;border:0;background:transparent;color:#dce8e7;font-size:18px;font-weight:700}.tutorial-guidance p{margin:9px 0 0;color:#d4dedc;font-size:13px;font-weight:500;line-height:1.6}.tutorial-anchor-unavailable{padding:7px 9px;border-left:3px solid #d4b657;background:#241d0d;color:#f4d994!important}.tutorial-main-action{display:flex;justify-content:flex-end;margin:11px 0 0}.tutorial-guidance button{min-height:42px;padding:7px 12px;border:1px solid #4b616b;background:#132129;color:#edf4f2;font-size:14px;font-weight:700;font-family:inherit}.tutorial-guidance button:disabled{cursor:not-allowed;opacity:.55}.tutorial-guidance .tutorial-primary{min-width:108px;border:0;background:var(--l12-brass-face,#d9bc62);color:var(--l12-brass-ink,#211704);box-shadow:var(--l12-brass-depth)}.tutorial-secondary-actions{margin-top:9px;padding-top:8px;border-top:1px solid #2f4149;color:#91a4a8;font-size:12px}.tutorial-secondary-actions summary{width:max-content;cursor:pointer;user-select:none}.tutorial-secondary-actions>div{display:flex;gap:7px;margin-top:8px}.tutorial-secondary-actions button{min-width:0;flex:1;min-height:38px;color:#c9d6d4;background:#101b21}.tutorial-guidance-restore{z-index:var(--l12-battle-fixed-controls-z,5100);min-height:44px;padding:9px 13px;border:1px solid #5c6b73;background:#091118f2;color:#ecd47f;box-shadow:0 14px 38px #000b;font:900 14px 'Microsoft YaHei','微软雅黑',sans-serif}
 @media(max-height:480px) and (min-width:650px){.tutorial-guidance-shell{width:min(286px,calc(var(--l12-viewport-width,100vw) - 176px));top:8px;max-height:calc(100dvh - 16px)}.tutorial-guidance-shell .tutorial-guidance{padding:11px 12px}.tutorial-guidance-shell h2{font-size:15px}.tutorial-guidance-shell p{font-size:12px;line-height:1.5}.tutorial-secondary-actions{margin-top:6px;padding-top:6px}}
 @media(max-width:480px){.tutorial-secondary-actions{margin-top:6px;padding-top:6px}}
 :global(html[data-l12-mobile=true] #l12-landscape-teleports > .tutorial-guidance-shell){width:min(350px,calc(var(--l12-viewport-width,100vw) - 188px));max-width:calc(var(--l12-viewport-width,100vw) - 188px)}:global(html[data-l12-mobile=true] #l12-landscape-teleports > .tutorial-guidance-shell.panel-left){left:86px}:global(html[data-l12-mobile=true] #l12-landscape-teleports > .tutorial-guidance-shell.panel-right){right:86px}:global(html[data-l12-mobile=true] #l12-landscape-teleports .mobile-battle-dock__context > .tutorial-guidance-restore){position:static!important;box-sizing:border-box;width:100%;max-width:100%;min-height:44px!important;padding:8px 4px!important;white-space:normal;overflow-wrap:normal}
@@ -583,7 +600,7 @@ onBeforeUnmount(() => {
    teaching focus is decorative, while only the dialogue itself is interactive. */
 :global(#l12-landscape-teleports > .tutorial-guide-layer),:global(#l12-landscape-teleports > .tutorial-guide-layer *){pointer-events:none}
 :global(#l12-landscape-teleports > .tutorial-guidance-shell){pointer-events:none}
-.tutorial-focus-ring{border-width:2px;border-radius:6px;box-shadow:0 0 0 2px #071014dd,0 0 12px #f5d45f66;animation:none}.tutorial-guide-arrow path{stroke-width:2.5;filter:drop-shadow(0 1px 1px #0008)}
+.tutorial-focus-ring{border-width:1px;box-shadow:0 0 0 1px #071014dd,inset 0 0 7px #f5d45f55}.tutorial-guide-arrow path{stroke-width:2.5;filter:drop-shadow(0 1px 1px #0008)}
 :global(html:not([data-l12-mobile=true]) .tutorial-guidance-shell[data-tutorial-scene=preparation]){left:auto;right:14px;top:68px;width:304px;max-height:calc(100dvh - 82px)}
 :global(html:not([data-l12-mobile=true]):has(.tutorial-guidance-shell[data-tutorial-scene=preparation]) .l12-prompt-overlay:not(.minimized)){box-sizing:border-box;padding-right:334px!important}
 :global(html:not([data-l12-mobile=true]):has(.tutorial-guidance-shell[data-tutorial-scene=preparation]) .l12-prompt-overlay:not(.minimized) .prompt-panel){box-sizing:border-box;max-width:100%!important;left:0!important}
@@ -608,5 +625,23 @@ onBeforeUnmount(() => {
   .tutorial-guidance-shell[data-tutorial-scene=preparation] p{display:none}
   .tutorial-guidance-shell[data-tutorial-scene=preparation].show-detail header div{display:none}
   .tutorial-guidance-shell[data-tutorial-scene=preparation].show-detail p:first-of-type{display:block;flex:1;margin:0;order:-1;font-size:12px;line-height:1.3}
+}
+
+
+/* The deck and turn controls stay in their lanes while the reader is open. */
+:global(html[data-l12-battle-portrait] #l12-landscape-teleports > .tutorial-guidance-shell:not([data-tutorial-scene=preparation])) {
+  top:46px;max-height:calc(var(--l12-viewport-height,100dvh) - 106px);
+  width:clamp(180px,calc(100vw - 148px),296px);max-width:calc(100vw - 100px);
+}
+:global(html[data-l12-battle-portrait] #l12-landscape-teleports > .tutorial-guidance-shell.panel-left:not([data-tutorial-scene=preparation])) { left:min(72px,18vw) }
+:global(html[data-l12-battle-portrait] #l12-landscape-teleports > .tutorial-guidance-shell.panel-right:not([data-tutorial-scene=preparation])) { right:min(72px,18vw) }
+:global(html[data-l12-battle-portrait] #l12-landscape-teleports > .tutorial-guidance-shell[data-tutorial-reading=true]:not([data-tutorial-scene=preparation])) {
+  inset-inline:0;margin-inline:auto;width:min(296px,100vw - 36px);max-width:none;
+}
+.tutorial-guidance :is(button,summary):focus-visible { outline:2px solid #92e6e6;outline-offset:2px }
+.tutorial-guidance .tutorial-primary:active:enabled { box-shadow:inset 0 2px 4px #4b300d88 }
+@media(hover:hover) {
+  .tutorial-guidance .tutorial-primary:hover:enabled { filter:brightness(1.07) }
+  .tutorial-guidance header button:hover:enabled { background:#89dada1a }
 }
 </style>

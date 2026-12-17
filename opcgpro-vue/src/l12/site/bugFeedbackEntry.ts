@@ -1,4 +1,5 @@
 import { nextTick } from 'vue'
+import type { FeedbackScene } from './feedbackScene'
 
 type FocusTarget = HTMLElement | null | undefined
 
@@ -90,10 +91,10 @@ export async function closeSettingsAndRestore(close: () => void, returnFocus: Fo
   ;(visibleFocusTarget(returnFocus) ?? visibleFocusTarget(fallbackFocus))?.focus()
 }
 
-export async function openBugFeedbackFromSettings(close: () => void, returnFocus: FocusTarget, fallbackFocus?: FocusTarget) {
+export async function openBugFeedbackFromSettings(close: () => void, returnFocus: FocusTarget, fallbackFocus?: FocusTarget, scene?: FeedbackScene) {
   close()
   await nextTick()
   window.dispatchEvent(new CustomEvent('l12-open-bug-feedback', {
-    detail: { returnFocus, fallbackFocus },
+    detail: { returnFocus, fallbackFocus, scene },
   }))
 }

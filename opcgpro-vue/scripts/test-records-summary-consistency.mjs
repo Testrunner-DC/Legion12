@@ -25,7 +25,7 @@ fs.mkdirSync(output, { recursive: true })
 const sourcePaths = {
   records: 'src/l12/MatchRecords.vue', replay: 'src/l12/ReplayPage.vue',
   model: 'src/l12/replayModel.ts', index: 'src/l12/replayIndex.ts',
-  outcome: 'src/l12/replayOutcome.ts',
+  outcome: 'src/l12/replayOutcome.ts', feedback: 'src/l12/site/feedbackScene.ts',
   archive: 'src/l12/playerReplayArchive.ts', loader: 'src/l12/replayArchiveLoader.ts',
 }
 const bytes = Object.fromEntries(Object.entries(sourcePaths).map(([key, value]) => [key, fs.readFileSync(path.join(root, value))]))
@@ -105,6 +105,7 @@ async function fixture(key, { match = summary(), replayDetail, json = false, sel
   const window = { setTimeout(fn, ms) { const id = ++timerId; timers.set(id, { fn, ms }); return id }, clearTimeout: id => timers.delete(id), addEventListener: (name, callback) => listeners.set(name, callback), removeEventListener: name => listeners.delete(name) }
   const imports = {
     vue: Vue,
+    './site/feedbackScene': evaluate(source.feedback, {}, {}, sourcePaths.feedback),
     'vue-router': { useRoute: () => route, useRouter: () => ({ push: value => navigation.push(value) }) },
     './platform': { platformState: identity, authState: auth, PlatformRequestError: RequestError, adminApi: {}, async platformRequest(requestPath) {
       requests.push(requestPath)
@@ -120,6 +121,7 @@ async function fixture(key, { match = summary(), replayDetail, json = false, sel
     './mobileViewport': { isMobileDeviceExperience: () => mobile, landscapeTeleportTarget: () => 'body' },
     './site/VisibleDisasterSummary.vue': { __esModule: true, default: nullComponent },
     './game/GameBoard.vue': { __esModule: true, default: { props: ['game'], render() { return Vue.h('div', { class: 'actual-board-binding', 'data-phase': this.game.phase }, '只读棋盘替身') } } },
+    './ReplayBookmarks.vue': { __esModule: true, default: nullComponent },
     './site/L12SettingsModal.vue': { __esModule: true, default: nullComponent },
     './site/bugFeedbackEntry': { closeSettingsAndRestore() {}, openBugFeedbackFromSettings() {}, rememberSettingsOpener() { return null } },
     './decks': { loadDeckCatalog: async () => [] },
@@ -435,7 +437,21 @@ await test('LOCAL-FILE', 'reject broken JSON and partial boards before entering 
   partial.commands[0].state.Events = {}
   const badHand = detail(summary())
   badHand.commands[0].state.Players[1].Hand = 'invalid'
-  for (const contents of ['{private', ...[file, partial, badHand].map(data => JSON.stringify(model.exportReplayPayload(data)))]) {
+  const missing = detail(summary({ commandCount: 2 }))
+  const mixed = detail(summary())
+  mixed.commands[0].state.MatchId = 'different'
+  const repeated = detail(summary({ commandCount: 2 }))
+  repeated.commands.push(structuredClone(repeated.commands[0]))
+  const traits = detail(summary())
+  traits.commands[0].state.Players[0].Hand = [{Traits:'异常'}]
+  const nested = detail(summary())
+  nested.commands[0].state.Players[0].Field[1][0] = {attachedCards:[{attachedCards:'异常'}]}
+  const legacy = detail(summary())
+  delete legacy.match.commandCount
+  delete legacy.commands[0].sequence
+  delete legacy.commands[0].state.MatchId
+  assert.ok(model.parseReplayPayload(model.exportReplayPayload(legacy), {playable:true}))
+  for (const contents of ['{private', ...[file, partial, badHand, missing, mixed, repeated, traits, nested].map(data => JSON.stringify(model.exportReplayPayload(data)))]) {
     const input = { value: 'test.json', files: [{ text: async () => contents }] }
     await f.state.importReplay({ target: input })
     assert.ok(f.state.fileError)

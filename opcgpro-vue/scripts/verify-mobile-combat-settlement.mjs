@@ -28,6 +28,7 @@ try {
   const page = await context.newPage()
   page.setDefaultTimeout(8_000)
   await page.addInitScript(() => {
+    localStorage.setItem('l12-audio-preferences-v1', JSON.stringify({ animation: 'standard' }))
     const native = window.matchMedia.bind(window)
     window.matchMedia = media => media.includes('pointer: coarse')
       ? ({ matches: true, media, addEventListener() {}, removeEventListener() {} }) : native(media)
@@ -115,6 +116,14 @@ try {
     await load(viewport, 'game-over=1')
     const gameOver = page.locator('.game-over')
     await gameOver.waitFor()
+    const delays = await gameOver.evaluate(root => [
+      '.report-head', '.report-metrics', '.report-key', '.report-bars > div:first-child',
+      '.report-bars > div:nth-child(2)', '.report-bars > div:last-child', '.report-copy footer',
+    ].map(selector => root.querySelector(selector).getAnimations()[0]?.effect.getTiming().delay))
+    assert.ok(delays.every((delay, index) => delay > (delays[index - 1] ?? 0)),
+      `game over ${suffix} must reveal the outcome, metrics, rows and actions in order`)
+    await gameOver.locator('.report-copy footer').evaluate(footer =>
+      Promise.all(footer.getAnimations().map(animation => animation.finished)))
     await inside('.game-over', `game over ${suffix}`)
     const gameOverText = (await gameOver.innerText()).replace(/\s+/g, '')
     for (const forbidden of ['双方都离开后关闭房间', '最长保留30分钟', '点击返回后才离开本局', '服务器保留', '结果将保留在此处', 'REV'])
@@ -123,12 +132,21 @@ try {
     assert.match(gameOverText, /达成胜利条件/, `game over ${suffix} must retain the player-facing reason`)
     assert.equal(await page.locator('.battle-route-controls:visible').count(), 0, `game over ${suffix} must not retain duplicate route controls above the result`)
     assert.equal(await gameOver.evaluate(element => element.scrollWidth <= element.clientWidth + 1), true, `game over ${suffix} must not scroll horizontally`)
-    for (const selector of ['.game-over>p', '.game-over>strong', '.game-over>.ranked-result', '.game-over>button:not(.game-over-minimize)'])
-      await inside(selector, `${selector} ${suffix}`, 4)
-    for (const selector of ['.game-over>p', '.game-over>strong', '.game-over>.ranked-result', '.game-over>.ranked-result>b', '.game-over>.ranked-result>strong', '.game-over>.ranked-result summary', '.game-over>button:not(.game-over-minimize)']) {
-      const alignment = await gameOver.locator(selector.replace('.game-over>', ':scope>')).evaluate(element => getComputedStyle(element).textAlign)
-      assert.equal(alignment, 'center', `${selector} ${suffix} must remain centered`)
-    }
+    for (const selector of ['.report-head h1', '.report-head strong', '.report-metrics', '.report-card',
+      '.report-key', '.report-bars', '.ranked-result', '.report-actions .review', '.report-actions .result-return'])
+      await inside(selector, selector + ' ' + suffix, 4)
+    assert.match(gameOverText, /对主宰伤害.*对军团伤害.*出牌数/)
+    assert.equal(await gameOver.locator('.report-bars>div').count(), 3)
+    const master = gameOver.locator('.report-flight')
+    await master.hover()
+    await page.waitForFunction(() => document.querySelector('.report-flight')?.hasAttribute('data-tracking'))
+    await page.mouse.move(1, 1)
+    await page.waitForFunction(() => !document.querySelector('.report-flight')?.hasAttribute('data-tracking'))
+    await gameOver.getByRole('button', { name:'血量走势' }).click()
+    await inside('.report-graph', 'trend ' + suffix)
+    await gameOver.getByRole('button', { name:'回合复盘' }).click()
+    await inside('.report-round', 'rounds ' + suffix)
+    await gameOver.getByRole('button', { name:'返回总览' }).click()
     const details = gameOver.locator('details')
     await details.locator('summary').click()
     assert.equal(await details.evaluate(element => element.scrollWidth <= element.clientWidth + 1 && element.scrollHeight <= element.clientHeight + 1), true, `settlement details ${suffix} must remain readable`)

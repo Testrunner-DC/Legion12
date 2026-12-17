@@ -179,7 +179,7 @@ function mountedCallback(relative) {
   assert.ok(statement, `${relative} must register onMounted`)
   const callback = statement.expression.arguments[0].getText(file)
   return relative === sources.sandbox
-    ? `(() => { const loadingDecks = {value:true}, loadError = {value:''}; ${functionText(relative, 'initializeSandbox')}; return ${callback} })()`
+    ? `(() => { const loadingDecks = {value:true}, loadError = {value:''}, trial = {value:null}, route = {query:{}}; ${functionText(relative, 'initializeSandbox')}; return ${callback} })()`
     : callback
 }
 
@@ -528,7 +528,7 @@ function createRoomHarness(deckModule, { useRestrictions = true, matchmakingOnly
     submissions, readyCalls, validationCalls, rule }
 }
 
-function createSandboxHarness(deckModule, player, opponent, access = { role: 'player', verified: true }) {
+function createSandboxHarness(deckModule, player, opponent, access = { role: 'player', verified: true }, award = null) {
   const sandboxPlatform = { ...platformState, account: access.guest ? null : { ...platformState.account, ...access } }
   const canUseSandbox = evaluateExpression(initializer(sources.sandbox, 'canUseSandbox'), {
     computed, platformState: sandboxPlatform, authState: { verified: access.verified !== false },
@@ -564,7 +564,7 @@ function createSandboxHarness(deckModule, player, opponent, access = { role: 'pl
     return { startSandbox, bumpIdentity() { identityEpoch++; createActionEpoch++ }, unmount() { componentAlive = false; identityEpoch++; createActionEpoch++ } }
   `, {
     window: { setTimeout: () => 1, clearTimeout() {} }, awaitingRoom, requestError, loadingDecks: ref(false), loadError: ref(''),
-    platformState: sandboxPlatform, canUseSandbox, selectedDecks, selectionMessages, playerDeckName, opponentDeckName,
+    trial: ref(award?.body ?? null), labMode: ref(!!award?.lab), readAward: award?.read, platformState: sandboxPlatform, canUseSandbox, selectedDecks, selectionMessages, playerDeckName, opponentDeckName,
     playerDeckError, opponentDeckError, cachedDecks, catalog, disasterMode, creating, l12State,
     loadPrivateDeckBody: deckModule.loadPrivateDeckBody,
     deckErrorBelongsToCurrentAccount: deckModule.deckErrorBelongsToCurrentAccount,
@@ -598,7 +598,7 @@ function createSandboxConfirmHarness(deckModule, scope) {
     ${functionText(sources.sandbox, 'cancelDeckSelection')}
     return { confirmDeckSelection, cancelDeckSelection, bumpIdentity() { identityEpoch++; selectorActionEpoch++ }, unmount() { componentAlive = false; identityEpoch++; selectorActionEpoch++ } }
   `, {
-    platformState, selectorTarget, selectorConfirming, creating, selectorError, catalog, cachedDecks,
+    trial: ref(null), platformState, selectorTarget, selectorConfirming, creating, selectorError, catalog, cachedDecks,
     selectedDecks, selectionMessages, playerDeckName, opponentDeckName, l12State,
     loadPrivateDeckBody: deckModule.loadPrivateDeckBody,
     saveSelectedDeckName: deckModule.saveSelectedDeckName,
@@ -1157,6 +1157,41 @@ async function main() {
     assert.equal(selectionMessages.value['sandbox-player'], '牌库已更新')
     assert.equal(selectionMessages.value['sandbox-opponent'], '')
   })
+
+  await check('sandbox uses lab copy without reading awards or replacing saved selections', 'positive', async () => {
+    localStorage.clear()
+    const opponent = makeBody('lab-opponent', 3, '对手')
+    const copy = { ...makeBody('temp', 1, '概率实验室试配'), id: undefined, revision: undefined }
+    requestHandler = async path => { assert(path.includes(opponent.id)); return opponent }
+    const harness = createSandboxHarness(deckModule, null, { ...opponent, body: opponent }, undefined,
+      { body: copy, lab:true, read: async () => { throw Error('unexpected award') } })
+    await harness.runtime.startSandbox()
+    assert.equal(harness.creations.length,1)
+    assert.deepEqual(harness.creations[0].playerBody, copy)
+    assert.equal(harness.refs.selectedDecks.value['sandbox-player'],null)
+  })
+  for (const outcome of ['current', 'withdrawn', 'changed']) {
+    await check('sandbox rechecks award before submit: ' + outcome, outcome === 'current' ? 'positive' : 'negative', async () => {
+      localStorage.clear()
+      const opponent = makeBody('award-opponent-' + outcome, 3, '对手')
+      const copy = { ...makeBody('public-copy', 1, '练习副本'), id: undefined, revision: undefined }
+      let reads = 0
+      requestHandler = async requestPath => { assert(requestPath.includes(opponent.id)); return opponent }
+      const harness = createSandboxHarness(deckModule, null, { ...opponent, body: opponent }, undefined, {
+        body: copy, read: async () => {
+          reads++
+          if (outcome === 'withdrawn') throw new Error('获奖牌库已撤回')
+          return outcome === 'current' ? { ...copy } : { ...copy, masterId: 'changed-master' }
+        },
+      })
+      await harness.runtime.startSandbox()
+      assert.equal(reads, 1)
+      assert.equal(harness.creations.length, outcome === 'current' ? 1 : 0)
+      assert.equal(harness.refs.selectedDecks.value['sandbox-player'], null)
+      if (outcome === 'current') assert.deepEqual(harness.creations[0].playerBody, copy)
+      else assert.match(harness.refs.requestError.value, /撤回|变化/)
+    })
+  }
 
   await check('sandbox start expands both exact revisions and submits those same unrestricted bodies', 'positive', async () => {
     localStorage.clear()

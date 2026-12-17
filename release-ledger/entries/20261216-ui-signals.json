@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-ui-signals",
+  "date": "2026-12-16",
+  "audience": "players",
+  "title": "通知、导航和内容加载优化",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/App.vue",
+        "opcgpro-vue/src/l12/site/siteNotifications.ts",
+        "opcgpro-vue/src/l12/site/siteNotifications.css",
+        "opcgpro-vue/src/l12/site/FriendRequestNotifications.vue",
+        "opcgpro-vue/src/l12/site/FriendChallengeNotifications.vue",
+        "opcgpro-vue/src/l12/site/RankedIntegrityNotice.vue",
+        "opcgpro-vue/src/l12/site/SiteIcon.vue",
+        "opcgpro-vue/src/l12/site/SiteLoading.vue",
+        "opcgpro-vue/src/l12/site/OfficialHomePage.vue",
+        "opcgpro-vue/src/l12/site/NewsPage.vue"
+      ],
+      "text": "好友对战邀请、排位结果与好友申请依次展示，打开设置或问题反馈时暂时收起。更新导航图标，统一首页、资讯、产品与视频的加载提示。"
+    }
+  ]
+}

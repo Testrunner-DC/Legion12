@@ -62,6 +62,7 @@ if(process.argv.includes('--baseline')){
 }else{
  const {ReplayArchiveLoader,classifyReplayReadFailure}=await module('replayArchiveLoader.ts')
  const index=await module('replayIndex.ts')
+ const {locateFrame}=await module('site/feedbackScene.ts')
  class RequestError extends Error{constructor(status,code,retryAfterMs=0){super('synthetic-'+code);Object.assign(this,{status,code,retryAfterMs})}}
  const total=16,all=Array.from({length:total},(_,i)=>command(i))
  const makePage=(n,commands=all)=>({items:commands.slice(n*2,n*2+2),totalCommands:commands.length,nextCursor:(n+1)*2<commands.length?'p'+(n+1):null,pageBytes:500})
@@ -145,7 +146,7 @@ if(process.argv.includes('--baseline')){
   const authState=vue.reactive({initialized:true,verified:options.verified??true,refreshing:false})
   const scope=vue.effectScope(),calls=[]
   const summary={summary:{matchId:'synthetic-only',status:'completed',players:[{displayName:'A'},{displayName:'B'}],startedUtc:'2026-10-16T00:00:00Z',commandCount:total}}
-  const environment={...model,...index,ReplayArchiveLoader,computed:vue.computed,ref:vue.ref,shallowRef:vue.shallowRef,watch:vue.watch,nextTick:vue.nextTick,
+  const environment={...model,...index,locateFrame,ReplayArchiveLoader,computed:vue.computed,ref:vue.ref,shallowRef:vue.shallowRef,watch:vue.watch,nextTick:vue.nextTick,
    onMounted:fn=>mounted.push(fn),onBeforeUnmount:fn=>unmounted.push(fn),useRoute:()=>route,useRouter:()=>({push(){}}),
    platformState,authState,PlatformRequestError:RequestError,loadDeckCatalog:options.catalog||(async()=>[]),isMobileDeviceExperience:()=>false,landscapeTeleportTarget:()=>'body',
    adminApi:{match:async()=>summary,replayPage:async(match,cursor,limit,signal)=>{calls.push({match,cursor,signal});return read(cursor,signal)}},
@@ -163,6 +164,86 @@ if(process.argv.includes('--baseline')){
   const replayRoutePage=(routeName,n)=>routeName==='match-replay'
    ? {...makePage(n),match:detail(all).match,viewerPlayerIndex:1,limit:50}
    : makePage(n)
+  await test('player link and same-route updates, cancelled long jumps, invalid steps',async()=>{
+   const wait=deferred(),routeName='match-replay'
+   const f=fixture(async cursor=>cursor==='p2'?wait.promise:replayRoutePage(routeName,pageNumber(cursor)),{routeName})
+   try{
+    f.route.query={locate:'step',at:'2'}
+    await f.state.loadReplay();await flush()
+    assert.equal(f.state.selectedStep.value,1)
+    f.route.query={locate:'step',at:'15'}
+    await flush()
+    assert(f.calls.some(call=>call.cursor==='p2'))
+    f.route.query={locate:'step',at:'3'}
+    await flush()
+    wait.resolve(replayRoutePage(routeName,2));await flush()
+    assert.equal(f.state.selectedStep.value,2)
+    assert(!f.calls.some(call=>call.cursor==='p3'))
+    for(const at of ['0','17','1e1','3.5',['2','4']]){
+     f.route.query={locate:'step',at};await flush()
+     assert.equal(f.state.selectedStep.value,2)
+    }
+    await f.state.seekIndex(13)
+    assert.equal(f.state.selectedStep.value,13)
+    assert(f.calls.every(call=>call.player))
+   }finally{f.dispose()}
+  })
+  await test('event search interrupted at a page boundary resumes the original search',async()=>{
+   const frames=structuredClone(all)
+   frames[11].state.Events=[{Sequence:53,Type:'play'}]
+   let fail=true
+   const f=fixture(async cursor=>{
+    if(cursor==='p2' && fail) throw new RequestError(429,'rate_limited',1)
+    return makePage(pageNumber(cursor),frames)
+   })
+   try{
+    Object.assign(f.route.query,{locate:'event',at:'53'})
+    await f.state.loadReplay()
+    assert(f.state.replayIssue.value)
+    assert.equal(f.state.catalogWarning.value,'')
+    fail=false
+    f.state.archive.value.options.now=()=>Date.now()+2000
+    await f.state.resumeAfterReadFailure({type:'online'})
+    assert.equal(f.state.selectedStep.value,11)
+   }finally{f.dispose()}
+  })
+  await test('cached first frame still needs the previous page when seeking back',async()=>{
+   let fail=false
+   const f=fixture(async cursor=>{
+    if(cursor==='p4' && fail) throw new RequestError(429,'rate_limited',1)
+    return makePage(pageNumber(cursor))
+   })
+   try{
+    await f.state.loadReplay();await f.state.seekIndex(15);await flush()
+    const loader=f.state.archive.value
+    loader.pages[4].items=undefined
+    loader.pages[5].items=makePage(5).items
+    fail=true
+    await f.state.seekIndex(10)
+    assert(f.state.replayIssue.value)
+    assert.equal(f.state.selectedStep.value,15)
+    fail=false
+    loader.options.now=()=>Date.now()+2000
+    await f.state.resumeAfterReadFailure()
+    assert.equal(f.state.selectedStep.value,10)
+    assert(f.state.currentGame.value)
+   }finally{f.dispose()}
+  })
+  for (const [locate,at,target] of [['step',13,12],['revision',10,9],['event',53,11],['step',17,0],['event',9999,0]]) {
+   await test('admin feedback locates paged '+locate+' '+at,async()=>{
+    const frames=structuredClone(all)
+    frames[11].state.Events=[{Sequence:53,Type:'play'}]
+    const f=fixture(async cursor=>makePage(pageNumber(cursor),frames))
+    try {
+     Object.assign(f.route.query,{locate,at:String(at)})
+     await f.state.loadReplay();await flush()
+     assert.equal(f.state.error.value,'')
+     assert.equal(f.state.selectedStep.value,target)
+     assert(f.state.currentGame.value)
+     assert.equal(f.state.catalogWarning.value.includes('未找到反馈'),target===0)
+    }finally{f.dispose()}
+   })
+  }
   for(const routeName of ['match-replay','admin-match-replay'])await test(`actual SFC verified normal control/${routeName}`,async()=>{
    const f=fixture(async cursor=>replayRoutePage(routeName,pageNumber(cursor)),{routeName})
    try{await f.state.loadReplay();await flush();assert.equal(f.authState.verified,true)
@@ -310,7 +391,7 @@ if(process.argv.includes('--baseline')){
    paths:{'@/*':[path.resolve(root,'../*')]},types:[]}
   const host=ts.createCompilerHost(options),shim=path.join(root,'__replay_type_environment__.d.ts')
   const originalGetSourceFile=host.getSourceFile.bind(host)
-  host.getSourceFile=(name,languageVersion,...rest)=>path.resolve(name).toLowerCase()===path.resolve(shim).toLowerCase()?ts.createSourceFile(name,"declare module '*.vue' { const component: import('vue').DefineComponent; export default component }\ninterface ImportMeta { readonly env: Record<string, any> }",languageVersion,true):originalGetSourceFile(name,languageVersion,...rest)
+  host.getSourceFile=(name,languageVersion,...rest)=>path.resolve(name).toLowerCase()===path.resolve(shim).toLowerCase()?ts.createSourceFile(name,"declare module '*.css' {}\ndeclare module '*.vue' { const component: import('vue').DefineComponent; export default component }\ninterface ImportMeta { readonly env: Record<string, any> }",languageVersion,true):originalGetSourceFile(name,languageVersion,...rest)
   host.resolveModuleNames=(names,containing)=>names.map(name=>ts.resolveModuleName(name,containing,options,host).resolvedModule
    ?? ts.resolveModuleName(name,process.env.L12_REPLAY_TOOLING_PACKAGE || path.resolve(here,'../package.json'),options,host).resolvedModule)
   host.writeFile=()=>{throw new Error('Focused type validation must not emit files')}

@@ -6,6 +6,7 @@ const mobileBattleDock = provideMobileBattleDock()
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import GameBoard from './game/GameBoard.vue'
+import BattleResult from './game/BattleResult.vue'
 import { battlePlayerConnection } from './game/battlePlayerConnection'
 import { gameOverTitle } from './game/logViewModel'
 import TutorialTrial from './tutorial/TutorialTrial.vue'
@@ -29,6 +30,12 @@ const DirectorBoard = defineAsyncComponent(() => import('./game/DirectorBoard.vu
 const router = useRouter()
 const MatchmakingPanel = defineAsyncComponent(() => import('./site/BattleHubPage.vue'))
 const game = computed(() => l12State.game)
+const settlement = computed(() => l12State.rankedSettlement)
+const inPlacement = computed(() => {
+  const result = settlement.value
+  return result?.placement && result.placementPlayed < result.placementRequired
+})
+const rewardWithheld = computed(() => ['held', 'voided'].includes(settlement.value?.rewardStatus || ''))
 const tutorial = computed(() => {
   const current = l12State.tutorial
   return current && game.value?.matchId === current.matchId && l12State.room?.roomCode === current.roomCode
@@ -274,7 +281,12 @@ watch(() => [l12State.gmEnabled, l12State.refereeControlsEnabled, l12State.room?
   gmPanelInitiallyOpen.value = (enabled || sandbox) && !isMobileViewportExperience()
   gmPanelOpen.value = gmPanelInitiallyOpen.value
 }, { immediate: true, flush: 'sync' })
+const reportEnabled = computed(() => !tutorial.value && !l12State.spectating)
 const gameOverMinimized = ref(false)
+const minimizedReportId = ref<string>()
+watch(gameOverMinimized, minimized => {
+  if (minimized) minimizedReportId.value = game.value?.matchId
+})
 const opponentConnected = computed(() => game.value ? battlePlayerConnection(l12State, 1 - game.value.you) : null)
 function openBattleSettings(event?: Event) {
   settingsOpener.value = rememberSettingsOpener(event)
@@ -457,35 +469,56 @@ async function retryGameLoad() {
     </Transition>
     <Transition name="fade">
       <div v-if="game.phase === 'GameOver' && gameOverPresentationReady && !osirisSequencePlaying && !gameOverMinimized" class="game-over"
+        :class="{ 'with-report': reportEnabled, neutral: game.winner == null || l12State.spectating, loss: !l12State.spectating && game.winner != null && game.winner !== game.you }"
         data-ui-contract="manual-game-over-exit" role="dialog" aria-modal="true" aria-label="对局结果">
         <button class="game-over-minimize" type="button" aria-label="最小化对局结果" @click="gameOverMinimized = true">—</button>
-        <p>{{ gameOverTitle(game, l12State.spectating, Boolean(agreedDraw)) }}</p>
-        <strong v-if="tutorial?.lessonId === 'breach' && game.winner === game.you">两张食铁兽各进攻了一次。迦具土的血量归零了。</strong>
-        <strong v-else-if="tutorial?.lessonId === 'last-stand' && game.players[game.you]?.master.hp === 0">最后 1 点血耗尽了。反击要等到进攻后，救不了这一击。</strong>
-        <strong v-else>{{ playerFacingWinnerReason }}</strong>
-        <section v-if="l12State.rankedSettlement" class="ranked-result">
-          <b>{{ l12State.rankedSettlement.faction }} · {{ ['held', 'voided'].includes(l12State.rankedSettlement.rewardStatus || '') ? l12State.rankedSettlement.tierBefore : l12State.rankedSettlement.tierAfter }}</b>
-          <strong v-if="l12State.rankedSettlement.rewardStatus === 'held'">本局排位收益待审核，尚未计入七曜值与战绩。请查看处置通知，可提交申诉。</strong>
-          <strong v-else-if="l12State.rankedSettlement.rewardStatus === 'voided'">本局排位收益已作废，请查看处置通知及判罚历史。</strong>
-          <strong v-else-if="l12State.rankedSettlement.placement && l12State.rankedSettlement.placementPlayed < l12State.rankedSettlement.placementRequired">定级 {{ l12State.rankedSettlement.placementPlayed }}/{{ l12State.rankedSettlement.placementRequired }}</strong>
-          <strong v-else>七曜值 {{ l12State.rankedSettlement.before.toLocaleString() }} → {{ l12State.rankedSettlement.after.toLocaleString() }} <i>{{ l12State.rankedSettlement.delta >= 0 ? '+' : '' }}{{ l12State.rankedSettlement.delta.toLocaleString() }}</i></strong>
-          <details v-if="l12State.rankedSettlement.components.length && !['held', 'voided'].includes(l12State.rankedSettlement.rewardStatus || '')"><summary>查看结算明细</summary><span v-for="item in l12State.rankedSettlement.components" :key="item.kind">{{ item.label }} {{ item.value >= 0 ? '+' : '' }}{{ item.value.toLocaleString() }}</span></details>
-        </section>
-        <button v-if="tutorial?.lessonId === 'breach' && game.winner === game.you"
-          :disabled="Boolean(!receiptReady || tutorialTransition || l12State.pendingAction)" @click="beginTutorialHandoff('deploy')">第二幕 · 赶到前排</button>
-        <button v-if="campaignResult && (tutorialProgressUnsaved || tutorialProgressRetryRequired)" @click="retryTutorialProgressSave">进度未保存 · 重试</button>
-        <button v-if="campaign" :disabled="Boolean(tutorialTransition || l12State.pendingAction)"
-          @click="restartTutorialScene">重试这一幕</button>
-        <button :disabled="tutorialFinaleExitBlocked" @click="returnToLobby">{{ tutorial?.lessonId === 'finale' && tutorial.status === 'completed' ? '完成教学' : tutorial ? '返回教学' : l12State.room?.sandbox ? '返回测试沙盒' : '返回大厅' }}</button>
+        <BattleResult v-if="reportEnabled" :key="game.matchId" :game="game" :reason="playerFacingWinnerReason"
+          :skip-intro="minimizedReportId === game.matchId"
+          :title="gameOverTitle(game, false, Boolean(agreedDraw))"
+          :mode="settlement || l12State.room?.options?.matchModeId === 'ranked' ? '排位匹配' : game.tournamentId ? '赛事对局' : l12State.room?.sandbox ? '测试沙盒' : '对局结算'">
+          <template #rank>
+            <section v-if="settlement" class="ranked-result" :class="{ withheld: rewardWithheld }">
+              <b>{{ settlement.faction }}{{ inPlacement ? '' : ' · ' + (rewardWithheld ? settlement.tierBefore : settlement.tierAfter) }}</b>
+              <strong v-if="settlement.rewardStatus === 'held'">排位收益待审核，暂未计分或计入战绩。可在处置通知中申诉。</strong>
+              <strong v-else-if="settlement.rewardStatus === 'voided'">本局排位收益已作废，请查看处置通知及判罚历史。</strong>
+              <strong v-else-if="inPlacement">定级 {{ settlement.placementPlayed }}/{{ settlement.placementRequired }}</strong>
+              <template v-else>
+                <strong class="result-score">七曜值<i :class="{ positive: settlement.delta > 0, negative: settlement.delta < 0 }">{{ settlement.delta > 0 ? '+' : '' }}{{ settlement.delta.toLocaleString() }}</i></strong>
+                <details v-if="settlement.components.length && !inPlacement && !rewardWithheld" @keydown.esc="($event.currentTarget as HTMLDetailsElement).open = false">
+                  <summary>结算明细</summary>
+                  <div tabindex="0">
+                    <span>{{ settlement.before.toLocaleString() }} → {{ settlement.after.toLocaleString() }}</span>
+                    <span v-for="item in settlement.components" :key="item.kind">{{ item.label }} <i :class="{ positive: item.value > 0, negative: item.value < 0 }">{{ item.value > 0 ? '+' : '' }}{{ item.value.toLocaleString() }}</i></span>
+                  </div>
+                </details>
+                <span v-else>{{ settlement.after.toLocaleString() }}</span>
+              </template>
+            </section>
+          </template>
+          <button class="result-return" type="button" @click="returnToLobby">{{ l12State.room?.sandbox ? '返回测试沙盒' : game.tournamentCode ? '返回赛事' : '返回大厅' }}</button>
+        </BattleResult>
+        <template v-else>
+          <p>{{ gameOverTitle(game, l12State.spectating, Boolean(agreedDraw)) }}</p>
+          <strong v-if="tutorial?.lessonId === 'breach' && game.winner === game.you">两张食铁兽各进攻了一次。迦具土的血量归零了。</strong>
+          <strong v-else-if="tutorial?.lessonId === 'last-stand' && game.players[game.you]?.master.hp === 0">最后 1 点血耗尽了。反击要等到进攻后，救不了这一击。</strong>
+          <strong v-else>{{ playerFacingWinnerReason }}</strong>
+
+          <button v-if="tutorial?.lessonId === 'breach' && game.winner === game.you"
+            :disabled="Boolean(!receiptReady || tutorialTransition || l12State.pendingAction)" @click="beginTutorialHandoff('deploy')">第二幕 · 赶到前排</button>
+          <button v-if="campaignResult && (tutorialProgressUnsaved || tutorialProgressRetryRequired)" @click="retryTutorialProgressSave">进度未保存 · 重试</button>
+          <button v-if="campaign" :disabled="Boolean(tutorialTransition || l12State.pendingAction)"
+            @click="restartTutorialScene">重试这一幕</button>
+          <button class="result-return" :disabled="tutorialFinaleExitBlocked" @click="returnToLobby">{{ tutorial?.lessonId === 'finale' && tutorial.status === 'completed' ? '完成教学' : tutorial ? '返回教学' : l12State.room?.sandbox ? '返回测试沙盒' : '返回大厅' }}</button>
+        </template>
       </div>
     </Transition>
 </BattleOverlayPortal>
   </div>
-  <main v-else-if="tutorialTransition" class="missing-game" data-tutorial-handoff="true" role="status" aria-live="polite"><h1>正在进入下一步</h1><p>{{ tutorialTransitionSlow ? '场面衔接尚未完成，正在等待服务器确认。' : '向导正在为下一段练习准备新的场面…' }}</p><button type="button" @click="exitTutorialMainline">退出到教学页</button></main>
-  <main v-else-if="l12State.matchFound" ref="gamePageRoot" tabindex="-1" class="missing-game" data-state="matching" role="status" aria-live="polite"><h1>匹配成功</h1><p>正在同步对局，请稍候……</p></main>
+  <main v-else-if="tutorialTransition" class="missing-game" data-tutorial-handoff="true" role="status" aria-live="polite"><h1 class="l12-waiting">正在进入下一步</h1><p>{{ tutorialTransitionSlow ? '场面衔接尚未完成，正在等待服务器确认。' : '向导正在为下一段练习准备新的场面…' }}</p><button type="button" @click="exitTutorialMainline">退出到教学页</button></main>
+  <main v-else-if="l12State.matchFound" ref="gamePageRoot" tabindex="-1" class="missing-game" data-state="matching" role="status" aria-live="polite"><h1 class="l12-waiting">匹配成功</h1><p>正在同步对局，请稍候……</p></main>
   <main v-else ref="gamePageRoot" tabindex="-1" class="missing-game" :data-state="missingGameState.kind" role="status" aria-live="polite">
     <small>{{ missingGameState.kind === 'waiting' ? 'TOURNAMENT ROOM' : missingGameState.kind === 'loading' ? 'LOADING' : 'LOAD FAILED' }}</small>
-    <h1>{{ missingGameState.title }}</h1>
+    <h1 :class="{ 'l12-waiting': missingGameState.kind === 'loading' }">{{ missingGameState.title }}</h1>
     <p>{{ missingGameState.detail }}</p>
     <div>
       <button v-if="missingGameState.kind !== 'waiting'" :disabled="loadRetrying" @click="retryGameLoad">{{ loadRetrying ? '正在同步…' : '重新同步' }}</button>
@@ -519,9 +552,90 @@ async function retryGameLoad() {
 }
 .battle-route-controls{position:fixed;z-index:var(--l12-battle-fixed-controls-z,5100);top:12px;right:14px;display:flex;align-items:center;gap:7px;padding:6px;border:1px solid #445057;background:#080d11e8;box-shadow:0 8px 24px #000}.battle-route-controls>span{display:flex;align-items:center;gap:6px;padding:0 7px;color:#b76570;font-size:14px;font-weight:900}.battle-route-controls>span.online{color:#58c99a}.battle-route-controls i{width:7px;height:7px;border-radius:50%;background:currentColor;box-shadow:0 0 7px currentColor}.battle-route-controls button{padding:7px 10px;border:1px solid #57636a;background:#121a20;color:#fff;font-size:14px;font-weight:900;text-align:center;text-wrap:balance;word-break:break-all}.battle-route-controls .surrender{border-color:#7f343e;background:#321219;color:#f2b6bc}.battle-route-controls .route-label,.battle-route-controls .route-label>span{display:inline;padding:0;color:inherit;font:inherit;line-height:inherit}
 .battle-settings-button{position:fixed;z-index:1600;left:12px;bottom:12px;display:grid;width:48px;height:48px;place-items:center;border:1px solid #59666b;background:#080d11ed;box-shadow:0 8px 24px #000;color:#e8d183;font-size:19px}.battle-settings-button span{position:absolute;left:100%;bottom:0;padding:4px 7px;border:1px solid #38454b;background:#080d11ed;color:#9da8a8;font-size:14px;letter-spacing:.12em}.battle-settings-mask{position:fixed;z-index:4000;inset:0;display:grid;place-items:center;padding:18px;background:var(--l12-scrim-modal,rgba(1,4,7,.86));backdrop-filter:blur(8px)}
-.battle-ranked-ticker{position:fixed;z-index:1500;top:8px;left:50%;width:min(760px,calc(100vw - 430px));transform:translateX(-50%)}.ranked-result{display:flex;min-width:320px;align-items:center;flex-direction:column;gap:6px;margin:12px 0;padding:12px;border:1px solid #a88c42;background:#17150d;text-align:center}.ranked-result>b{color:#e8cf7e}.ranked-result strong{font-size:14px}.ranked-result i{color:#65d2a1;font-style:normal}.ranked-result details{width:100%;text-align:center}.ranked-result details span{display:block;color:#b5bdbe;font-size:14px;text-align:center}.ranked-result summary{cursor:pointer;color:#e1c978;font-size:14px;text-align:center}@media(max-width:900px){.battle-ranked-ticker{top:52px;width:calc(100vw - 20px)}}
-.game-over-minimize,.game-over-restore{display:none}
-.missing-game{min-height:60vh;display:grid;place-content:center;justify-items:center;gap:12px;padding:32px;text-align:center}.missing-game small{color:var(--muted);font-weight:900;letter-spacing:.14em}.missing-game h1,.missing-game p{margin:0}.missing-game p{max-width:560px;color:var(--muted)}.missing-game>div{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}.missing-game[data-state="waiting"]{border-top:3px solid var(--accent)}.missing-game[data-state="failed"]{border-top:3px solid var(--danger)}
+.battle-ranked-ticker{position:fixed;z-index:1500;top:8px;left:50%;width:min(760px,calc(100vw - 430px));transform:translateX(-50%)}
+.game-over {
+  /* The result covers the entire viewport. Keep its edges fixed during entry. */
+  animation-name:l12-fade-in;
+  --result-color:#f1d08a;
+  --result-glow:rgb(158 114 49 / .17);
+  box-sizing:border-box;
+  padding:20px;
+  grid-template-columns:minmax(0,min(94%,580px));
+  place-content:safe center;
+  justify-items:center;
+  overflow:auto;
+  background:radial-gradient(ellipse at 50% 43%,var(--result-glow),transparent 56%),linear-gradient(#03090dd9,#040b10f2);
+  font-variant-numeric:tabular-nums;
+}
+.game-over.loss { --result-color:#eeb3a3; --result-glow:rgb(150 61 56 / .2) }
+.game-over.neutral { --result-color:#b9dddf; --result-glow:rgb(55 126 141 / .19) }
+.game-over > p {
+  display:flex;align-items:center;justify-content:center;gap:.3em;
+  width:100%;font-family:inherit;font-size:clamp(36px,5vw,68px);font-weight:800;
+  line-height:1.15;letter-spacing:.12em;color:var(--result-color);
+  overflow-wrap:anywhere;text-shadow:0 2px 12px #040809;
+}
+.game-over > p::before,.game-over > p::after {
+  content:'';flex:1;min-width:12px;max-width:115px;height:1px;
+  background:linear-gradient(90deg,transparent,currentColor);opacity:.7;
+}
+.game-over > p::after { transform:rotate(180deg) }
+.game-over > strong { max-width:100%;font-size:17px;line-height:1.5;color:#d3dad9;overflow-wrap:anywhere }
+.game-over > button:not(.game-over-minimize) {
+  min-width:168px;min-height:44px;margin:0;
+  border:1px solid #81939469;background:#182b33;color:#e5eded;
+  font-size:16px;font-weight:800;
+}
+.game-over > .result-return:nth-of-type(2) {
+  border-color:#f6d9948c;background:linear-gradient(160deg,#ffe5a0,#c29a50);
+  color:#211b10;box-shadow:inset 0 1px #fff4c688,0 2px 5px #0007;
+}
+.game-over :is(button,summary):focus-visible { outline:2px solid #86e1dc;outline-offset:2px }
+.game-over button:enabled:hover { filter:brightness(1.09) }
+.game-over button:disabled { opacity:.55 }
+
+.game-over.with-report {
+  display:block; container-type:size; padding:0!important; background:#040e1599;
+  overflow:auto; backdrop-filter:none; animation:none;
+}
+.game-over.with-report .result-return {
+  flex:0 1 40%; margin:0; min-height:clamp(42px,6.5cqh,72px); padding:0 .45em;
+  color:#d7e3e4; background:linear-gradient(#263c4699,#14293355); border:1px solid #728c8f90; font-size:1.05em;
+}
+@container (max-aspect-ratio:6/5) { .game-over.with-report .result-return { flex:1 } }
+@container (max-height:500px) and (orientation:landscape) { .game-over.with-report .result-return { min-height:34px; flex-basis:46% } }
+.game-over.with-report .game-over-minimize {
+  display:block; position:absolute; top:6px; right:8px; z-index:4; margin:0;
+  min-width:36px; min-height:32px; padding:0 6px; color:#d9e5e4; background:#142329aa;
+}
+.ranked-result {
+  display:flex; flex-wrap:wrap; align-items:center; gap:.3em 1em; text-align:left;
+  font-size:.91em; color:#b8cacc; overflow-wrap:anywhere;
+}
+.ranked-result.withheld{font-size:max(12px,.86em);line-height:1.32;max-height:14cqh;overflow:auto;gap:.15em .6em}
+@container (max-height:500px) and (orientation:landscape) {
+  .ranked-result.withheld b { display:none }
+}
+.ranked-result .result-score i { margin-left:6px }
+.ranked-result i { color:#d5d9db;font-style:normal;white-space:nowrap }
+.ranked-result i.positive { color:#7adaba }
+.ranked-result i.negative { color:#ffa899 }
+.ranked-result details span{display:block;color:#bfced0;font-size:14px;text-align:center;line-height:1.6}
+.ranked-result details i { display:inline-block;min-width:4.5em;text-align:right;font-weight:700 }
+.ranked-result summary { cursor:pointer;color:#e1c285; padding:3px 0 }
+.ranked-result details>div {
+  position:absolute; z-index:3; bottom:100%; left:0; width:100%; max-height:48cqh; overflow:auto;
+  padding:12px; border-top:1px solid #dac083; background:#10232c; box-shadow:0 -6px 18px #0005
+}
+@media(max-width:900px){.battle-ranked-ticker{top:52px;width:calc(100vw - 20px)}}
+.game-over-minimize{display:none}
+.game-over-restore{position:fixed;z-index:var(--l12-z-result,200001);right:20px;bottom:20px;min-height:40px;padding:6px 14px;background:#12242c;color:#f0d188;border:1px solid #ad915c}
+.missing-game{box-sizing:border-box;min-height:60vh;display:grid;place-content:center;justify-items:center;gap:12px;padding:32px;text-align:center}.missing-game small{color:var(--muted);font-weight:900;letter-spacing:.14em}.missing-game h1,.missing-game p{margin:0}
+.missing-game h1{font-size:clamp(18px,2.2vw,24px);line-height:1.45;text-wrap:balance}
+.missing-game p{font-size:14px;line-height:1.65;text-wrap:balance}
+.missing-game button{min-height:44px}
+@media(max-height:420px){.missing-game{padding:12px;gap:8px}}
+.missing-game p{max-width:560px;color:var(--muted)}.missing-game>div{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}.missing-game[data-state="waiting"]{border-top:3px solid var(--accent)}.missing-game[data-state="failed"]{border-top:3px solid var(--danger)}
 /* Mobile route geometry lives with the dedicated dock; desktop stays above. */
 .battle-settings-mask>.spectator-matchmaking-dialog{width:min(760px,calc(var(--l12-viewport-width,100vw) - 32px));max-height:calc(var(--l12-viewport-height,100vh) - 32px)}
 .spectator-matchmaking-dialog :deep(.saved-deck-selector){width:min(760px,calc(var(--l12-viewport-width,100vw) - 32px));max-height:calc(var(--l12-viewport-height,100vh) - 32px)}

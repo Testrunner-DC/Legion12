@@ -62,7 +62,8 @@ async function fixture(render = false) {
     updateBug: (id, body) => { const call = { id, body: { ...body }, ...deferred() }; writes.push(call); return call.promise },
   }
   const paged = compile(pagedSource, {}, true)
-  const component = compile(source, { 'vue-router': { useRoute: () => route, useRouter: () => ({ replace: ({ query }) => { route.query = query } }) }, '@/l12/platform': { adminApi, platformState, hasPermission: () => allowed.value }, './AdminDrawer.vue': { __esModule: true, default: { emits: ['close','step'], setup(_, { emit, slots }) {
+  const feedbackScene = evaluate(fs.readFileSync(new URL('../src/l12/site/feedbackScene.ts', import.meta.url), 'utf8'), {})
+  const component = compile(source, { './feedbackScene': feedbackScene, 'vue-router': { useRoute: () => route, useRouter: () => ({ replace: ({ query }) => { route.query = query } }) }, '@/l12/platform': { adminApi, platformState, hasPermission: () => allowed.value }, './AdminDrawer.vue': { __esModule: true, default: { emits: ['close','step'], setup(_, { emit, slots }) {
     return () => Vue.h('section', [Vue.h('button', { onClick: () => emit('close') }, '关闭'), slots.default()])
   } } }, './AdminListBar.vue': { __esModule: true, default: { render: () => null }, localTime: value => value }, './PagedCollection.vue': { __esModule: true, default: paged } }, render)
   const root = node('root'), app = renderer.createApp(component)

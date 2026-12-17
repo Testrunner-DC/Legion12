@@ -164,10 +164,11 @@ onBeforeUnmount(() => {
         <linearGradient :id="gradientId" gradientUnits="userSpaceOnUse"
           :x1="presentation.startX" :y1="presentation.startY" :x2="presentation.endX" :y2="presentation.endY">
           <stop offset="0" :stop-color="presentation.sourceColor" />
+          <stop offset=".58" stop-color="#f9e9bb" />
           <stop offset="1" stop-color="#f2bd68" />
         </linearGradient>
         <marker :id="markerId" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto">
-          <path d="M 0 0 L 8 4 L 0 8 z" fill="#f2bd68" />
+          <path d="M 0 0 L 8 4 L 0 8 L 2.6 4 z" fill="#f2bd68" />
         </marker>
         <mask :id="occlusionMaskId" maskUnits="userSpaceOnUse" x="0" y="0"
           :width="presentation.canvasWidth" :height="presentation.canvasHeight">
@@ -194,10 +195,10 @@ onBeforeUnmount(() => {
 <style scoped>
 .attack-connection-layer{position:fixed;z-index:700;inset:0;width:var(--l12-viewport-width,100vw);height:var(--l12-viewport-height,100vh);overflow:visible;pointer-events:none!important;opacity:1;transition:opacity .18s ease}
 .attack-connection-core,.attack-connection-glow{fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:0;vector-effect:non-scaling-stroke}
-.attack-connection-core{stroke-width:4;opacity:.24}
-.attack-connection-glow{stroke-width:12;opacity:.07;filter:blur(3px)}
-.attack-connection-source{fill:rgba(8,12,13,.82);stroke:currentColor;stroke-width:2;filter:drop-shadow(0 0 5px currentColor);transform-box:fill-box;transform-origin:center}
-.attack-connection-target{fill:rgba(8,12,13,.72);stroke:#f2bd68;stroke-width:2;filter:drop-shadow(0 0 5px rgba(242,189,104,.9));transform-box:fill-box;transform-origin:center}
+.attack-connection-core{stroke-width:4;opacity:.4}
+.attack-connection-glow{stroke-width:12;opacity:.07;filter:blur(2px)}
+.attack-connection-source{fill:#0b171bea;stroke:currentColor;stroke-width:2;filter:drop-shadow(0 0 3px currentColor);transform-box:fill-box;transform-origin:center}
+.attack-connection-target{fill:#11191deb;stroke:#f3c772;stroke-width:2;stroke-dasharray:10.55 2;filter:drop-shadow(0 0 3px #f3bc6180);transform-box:fill-box;transform-origin:center}
 .attack-connection-orb{fill:#fff4d0;filter:drop-shadow(0 0 5px #f2bd68);opacity:0;animation:l12-attack-orb .34s linear forwards}
 .attack-connection-layer.is-intro .attack-connection-core{animation:l12-attack-connection-draw .46s var(--l12-ease-standard) both}
 .attack-connection-layer.is-intro .attack-connection-glow{animation:l12-attack-connection-glow .46s ease-out both}
@@ -206,10 +207,10 @@ onBeforeUnmount(() => {
 .attack-connection-layer.is-resolving{opacity:0}
 .attack-connection-layer.is-paused *{animation-play-state:paused!important}
 .attack-connection-layer.is-paused .attack-connection-orb{visibility:hidden}
-@keyframes l12-attack-connection-draw{0%{stroke-dashoffset:1;opacity:0}38%{stroke-dashoffset:0;opacity:.95}100%{stroke-dashoffset:0;opacity:.24}}
+@keyframes l12-attack-connection-draw{0%{stroke-dashoffset:1;opacity:0}38%{stroke-dashoffset:0;opacity:.95}100%{stroke-dashoffset:0;opacity:.4}}
 @keyframes l12-attack-connection-glow{0%{stroke-dashoffset:1;opacity:0}42%{stroke-dashoffset:0;opacity:.34}100%{stroke-dashoffset:0;opacity:.07}}
-@keyframes l12-attack-source-pulse{0%{opacity:0;transform:scale(.45)}42%{opacity:1;transform:scale(1.5)}100%{opacity:1;transform:scale(1)}}
-@keyframes l12-attack-target-pulse{0%,30%{opacity:0;transform:scale(.55)}62%{opacity:1;transform:scale(1.45)}100%{opacity:1;transform:scale(1)}}
+@keyframes l12-attack-source-pulse{0%{opacity:0;transform:scale(.45)}42%{opacity:1;transform:scale(1.23)}100%{opacity:1;transform:scale(1)}}
+@keyframes l12-attack-target-pulse{0%,30%{opacity:0;transform:scale(.55)}62%{opacity:1;transform:scale(1.28)}100%{opacity:1;transform:scale(1)}}
 @keyframes l12-attack-orb{0%,8%{opacity:0}20%,72%{opacity:1}100%{opacity:0}}
 :global(html[data-l12-animation="off"] .attack-connection-layer.is-intro :is(.attack-connection-core,.attack-connection-source,.attack-connection-target)){animation:none}
 :global(html[data-l12-animation="off"] .attack-connection-glow),:global(html[data-l12-animation="off"] .attack-connection-orb){display:none}

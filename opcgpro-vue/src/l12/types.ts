@@ -237,7 +237,17 @@ export interface PlayerView {
   mulliganDone: boolean
 }
 
+export interface RoundReportSide {
+  masterDamage: number
+  legionDamage: number
+  played: number
+  hp: number
+  legions: number
+}
+
 export interface GameState {
+  battleReport?: { round: number; sides: [RoundReportSide, RoundReportSide] }[]
+  battleDurationSeconds?: number
   directorTable?: { name: string; round: number; table: number }
   matchId: string
   roomCode: string

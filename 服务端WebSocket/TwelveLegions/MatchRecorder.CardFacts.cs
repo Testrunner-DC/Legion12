@@ -356,7 +356,7 @@ public sealed partial class MatchRecorder
         {
             if (!journalV2) throw new InvalidOperationException("无活动终局需要可恢复的v2日志");
             checkpointStateJson = engine.SerializeFullState();
-            preparedCheckpoint = await PrepareCheckpointAsync(checkpointStateJson);
+            preparedCheckpoint = await PrepareCheckpointAsync(checkpointStateJson, engine);
             maintenanceCancellation.ThrowIfCancellationRequested();
             StorageFailureInjector?.Invoke("before-inactivity-write-admission");
         }
@@ -379,8 +379,8 @@ public sealed partial class MatchRecorder
             if (captured.IsEmpty) checkpointStateJson = engine.SerializeFullState();
             L12PerformanceMetrics.Duration("persistence.checkpoint-serialize", started);
             preparedCheckpoint = captured.IsEmpty
-                ? await PrepareCheckpointAsync(checkpointStateJson!)
-                : await CompressCheckpointAsync(captured, System.Text.Encoding.UTF8.GetCharCount(captured.Span));
+                ? await PrepareCheckpointAsync(checkpointStateJson!, engine)
+                : await CompressCheckpointAsync(captured, System.Text.Encoding.UTF8.GetCharCount(captured.Span), engine);
             capture?.Dispose();
             StorageFailureInjector?.Invoke("after-foreground-checkpoint-preparation");
         }

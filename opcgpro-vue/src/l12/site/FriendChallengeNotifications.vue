@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { cancelFriendInvitation, l12State, resolveFriendInvitation } from '@/l12/net'
 import { platformState } from '@/l12/platform'
-import { landscapeTeleportTarget } from '@/l12/mobileViewport'
+import { notificationTarget } from './siteNotifications'
 import { usesSiteUiStates } from './siteUiStateScope'
 
 type InvitationOwner = { invitationId: string; accountId: string }
@@ -94,7 +94,7 @@ onBeforeUnmount(() => window.removeEventListener('l12-friend-room-created', ente
 </script>
 
 <template>
-  <Teleport :to="landscapeTeleportTarget()">
+  <Teleport :to="notificationTarget()">
     <div v-if="incomingInvitation || outgoingInvitation" class="invitation-stack" :class="{ 'ui-state-scope': usesSiteUiStates(route.meta) }">
       <div v-if="outgoingInvitation" class="outgoing-invitation-gate" :class="{ minimized: outgoingInvitationMinimized }">
         <button v-if="outgoingInvitationMinimized" class="invitation-minimized" @click="outgoingInvitationMinimized = false">已发送对战邀请 · 展开</button>

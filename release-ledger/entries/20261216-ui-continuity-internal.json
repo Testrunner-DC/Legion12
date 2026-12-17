@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-ui-continuity-internal",
+  "date": "2026-12-16",
+  "audience": "internal",
+  "reason": "后台任务导航和搜索结果提示仅供管理员使用，沿用现有权限范围。",
+  "paths": [
+    "opcgpro-vue/src/l12/site/AdminPage.vue"
+  ]
+}

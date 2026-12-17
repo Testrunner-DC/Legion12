@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-feedback-results",
+  "date": "2026-12-16",
+  "audience": "players",
+  "title": "对局反馈定位与赛事战报",
+  "changes": [
+    {
+      "category": "replays",
+      "paths": [
+        "opcgpro-vue/src/l12/ReplayPage.vue",
+        "opcgpro-vue/src/l12/site/AdminBugsPage.vue",
+        "opcgpro-vue/src/l12/site/GlobalBugFeedback.vue",
+        "opcgpro-vue/src/l12/site/bugFeedbackEntry.ts",
+        "opcgpro-vue/src/l12/site/feedbackScene.ts"
+      ],
+      "text": "对局或在线回放中打开反馈，可以选择事件、引用可见卡牌及效果，分开填写实际与预期结果。回放中还可以选择已加载的回合起点。"
+    },
+    {
+      "category": "tournaments",
+      "paths": [
+        "opcgpro-vue/src/l12/platform.ts",
+        "opcgpro-vue/src/l12/site/TournamentAccountDetail.vue",
+        "opcgpro-vue/src/l12/site/TournamentPublicDetail.vue",
+        "opcgpro-vue/src/l12/site/TournamentReport.vue",
+        "opcgpro-vue/src/l12/site/tournamentReport.ts",
+        "opcgpro-vue/src/l12/site/SandboxPage.vue",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.PublicBrowsing.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.Tournaments.cs",
+        "服务端WebSocket/TwelveLegions/L12WebSocketServer.cs"
+      ],
+      "text": "公开完赛后，可在「排名与战报」查看已确认的名次、淘汰赛对阵和允许展示的主宰使用率，复制战报及链接。获奖选手可授权公开本场牌库或撤回。已公开的构筑可以复制牌库码，登录后还能带入测试沙盒练习。"
+    }
+  ]
+}

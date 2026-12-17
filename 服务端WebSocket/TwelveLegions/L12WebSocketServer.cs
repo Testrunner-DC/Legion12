@@ -1555,6 +1555,23 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 includeCover: L12DeckCoverCapability.IsEnabled(request.Headers));
             return page is null ? Results.Unauthorized() : Results.Ok(page);
         });
+        _app.MapGet("/api/decks/by-id/{id}/history", (HttpRequest request, string id, long? before) =>
+        {
+            request.HttpContext.Response.Headers.CacheControl = "no-store";
+            var account = _platform.Authenticate(request.Headers.Authorization);
+            if (account is null) return Results.Unauthorized();
+            if (before is < 1) return Results.BadRequest();
+            var versions = _platform.PrivateVersions(account, id, before);
+            return versions is null ? Results.NotFound() : Results.Ok(versions);
+        });
+        _app.MapGet("/api/decks/by-id/{id}/history/{revision:long}", (HttpRequest request, string id, long revision) =>
+        {
+            request.HttpContext.Response.Headers.CacheControl = "no-store";
+            var account = _platform.Authenticate(request.Headers.Authorization);
+            if (account is null) return Results.Unauthorized();
+            var version = _platform.PrivateVersion(account, id, revision);
+            return version is null ? Results.NotFound() : Results.Ok(ProjectDeck(request, version));
+        });
         _app.MapGet("/api/decks/by-id/{id}", (HttpRequest request, string id) =>
         {
             var account = _platform.Authenticate(request.Headers.Authorization);
@@ -2161,6 +2178,22 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 body.DryRun, body.Reason);
             var outcome = ExecuteTournamentCommand(command, permission,
                 (current, apply) => _platform.UpdateTournamentRegistration(current.Actor, id, current.Payload,
+                    expected, current.AuditContext, apply));
+            return TournamentCommandResponse(request, command, outcome, id);
+        });
+        _app.MapPost("/api/tournaments/{id}/award/{decision}", (HttpRequest request, string id,
+            string decision, TournamentActionRequest body) =>
+        {
+            const L12Permission permission = L12Permission.TournamentsRegister;
+            if (!TryAuthenticate(request, permission, out var authenticated, out var failure)) return failure;
+            if (decision is not ("publish" or "withdraw")) return Results.BadRequest();
+            if (!TryTournamentCommandOptions(request, authenticated.Account, permission, body.IdempotencyKey,
+                    body.ExpectedVersion, out var key, out var expected, out failure)) return failure;
+            var command = CommandEnvelope(request, authenticated.Account, permission, "tournament.award-" + decision,
+                $"tournament:{id}/award:{authenticated.Account.Id}", new TournamentEmptyPayload(), key, expected,
+                body.DryRun, body.Reason);
+            var outcome = ExecuteTournamentCommand(command, permission,
+                (current, apply) => _platform.SetAwardConsent(current.Actor, id, decision == "publish",
                     expected, current.AuditContext, apply));
             return TournamentCommandResponse(request, command, outcome, id);
         });

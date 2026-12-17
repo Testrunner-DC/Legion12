@@ -138,23 +138,53 @@ export async function readReplayFile(file: File) {
   return raw
 }
 
+function replayArray(source: unknown, key: string): unknown[] {
+  const items = value<unknown>(source, key, key[0]!.toLowerCase() + key.slice(1), [])
+  if (!Array.isArray(items)) throw new Error('回放区域格式不正确')
+  return items
+}
+function validateReplayCard(card: unknown) {
+  if (card == null) return
+  if (typeof card !== 'object' || Array.isArray(card) || replayArray(card, 'Traits').some(t => typeof t !== 'string'))
+    throw new Error('回放卡牌格式不正确')
+  replayArray(card, 'AttachedCards').forEach(validateReplayCard)
+}
 function validatePlayableReplay(detail: MatchDetail) {
   if (typeof detail.match.matchId !== 'string' || !detail.match.matchId.trim())
     throw new Error('回放缺少对局编号')
   if (!detail.commands.length) throw new Error('这场对局没有可播放的状态快照')
+  if (detail.match.commandCount != null && detail.match.commandCount !== detail.commands.length)
+    throw new Error('回放步骤数量与记录不符，请检查文件是否完整')
+  let previous: number | undefined
   for (const command of detail.commands) {
+    if (command.sequence != null) {
+      if (!Number.isSafeInteger(command.sequence) || (previous != null && command.sequence <= previous))
+        throw new Error('回放步骤顺序异常')
+      previous = command.sequence
+    }
     const state = command.state as Record<string, unknown> | null
+    const id = state?.MatchId ?? state?.matchId
+    if (id != null && id !== detail.match.matchId) throw new Error('回放步骤与对局编号不符')
     const seats = state?.Players ?? state?.players
     if (!Array.isArray(seats) || seats.length !== 2 || seats.some(seat => !seat || typeof seat !== 'object' || Array.isArray(seat)))
       throw new Error('回放缺少完整的双方对局状态')
     if (!Array.isArray(state?.Events ?? state?.events ?? []))
       throw new Error('回放事件格式不正确')
+    for (const event of replayArray(state, 'Events')) replayArray(event, 'Cards').forEach(validateReplayCard)
     for (const seat of seats) {
-      for (const key of ['Hand', 'Morale', 'MoraleDeck', 'Graveyard', 'Field', 'Resolving', 'ExtraRelics']) {
-        const value = seat[key] ?? seat[key[0].toLowerCase() + key.slice(1)]
-        if (value != null && !Array.isArray(value)) throw new Error('回放区域格式不正确')
+      for (const key of ['Hand', 'Graveyard', 'Resolving', 'ExtraRelics'])
+        replayArray(seat, key).forEach(validateReplayCard)
+      for (const key of ['Morale', 'MoraleDeck']) replayArray(seat, key)
+      for (const row of replayArray(seat, 'Field')) {
+        if (!Array.isArray(row)) throw new Error('回放战场格式不正确')
+        row.forEach(validateReplayCard)
       }
+      const zones = seat.SpecialZones ?? seat.specialZones
+      for (const key of ['GodPower', 'Trials']) replayArray(zones, key).forEach(validateReplayCard)
     }
+    validateReplayCard(state?.ActiveDisaster ?? state?.activeDisaster)
+    for (const key of ['BannedDisasters', 'RemovedDisasters', 'RevealedDisasters', 'ChosenDisasters'])
+      replayArray(state, key).forEach(validateReplayCard)
   }
 }
 
