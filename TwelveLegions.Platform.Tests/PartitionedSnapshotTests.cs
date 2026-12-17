@@ -468,6 +468,80 @@ public sealed class PartitionedSnapshotTests(Xunit.Abstractions.ITestOutputHelpe
         Assert.Equal(.25, f.Store.Account(accounts[^1].Id)!.AudioPreferences!.MusicVolume);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void VerifiedPreferenceRowsFoldIntoDeckAndAccountSaves(bool objectDeck)
+    {
+        using var f = new RankedIdentityFixture();
+        var store = f.Store;
+        var a = f.CreateAccount("prefdeck");
+        var b = f.CreateAccount("prefother");
+        SeedHistory(store);
+        store.PrivateDeckObjectPersistenceEnabled = objectDeck;
+        store.TestRunAudioRowWrites = true;
+        store.ApplyAudioPreferences(a.Id, new(MusicVolume: .21));
+        var second = store.ApplyAudioPreferences(b.Id, new(MusicVolume: .27));
+        var last = store.ApplyAudioPreferences(a.Id, new(MusicVolume: .31));
+        var prior = CurrentRollback(store);
+        var deck = new L12PresetDeckDefinition
+            { Name = "偏好回填", MasterId = "M1", CardIds = ["C1"], MoraleIds = ["R1"] };
+        store.StorageFailureInjector = point =>
+        {
+            if (point == "after-rollback-serialize") throw new IOException("synthetic");
+        };
+        Assert.Throws<L12PlatformStorageUnavailableException>(() => store.CreateDeck(a.Id, deck));
+        store.StorageFailureInjector = null;
+        Assert.Same(prior, CurrentRollback(store));
+        var failed = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        Assert.DoesNotContain(failed.Decks(a.Id), row => row.Name == deck.Name);
+        Assert.Equal(last, failed.Account(a.Id)!.AudioPreferences);
+        Assert.Equal(second, failed.Account(b.Id)!.AudioPreferences);
+        var created = store.CreateDeck(a.Id, deck);
+        Assert.True(created.Success);
+        Assert.True(store.LastSavePatchedCore && store.LastSaveReusedHistory);
+        Assert.Null(AudioBase(CurrentRollback(store)));
+        var login = store.Login(a.Username, "Password123!");
+        Assert.True(login.Success);
+        var registered = store.Register("foldregone", "Password123!");
+        Assert.True(registered.Success, registered.Message);
+        Assert.True(store.LastSavePatchedCore && store.LastSaveReusedHistory);
+        var third = store.ApplyAudioPreferences(b.Id, new(SfxVolume: .66));
+        var more = store.Register("foldregtwo", "Password123!");
+        Assert.True(more.Success, more.Message);
+        Assert.True(store.LastSavePatchedCore && store.LastSaveReusedHistory);
+        var fresh = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        Assert.Equal(store.Version, fresh.Version);
+        Assert.Equal(last, fresh.AuthenticateTokenSession(login.Token!)!.Account.AudioPreferences);
+        Assert.Equal(third, fresh.Account(b.Id)!.AudioPreferences);
+        Assert.Equal(registered.Account!.Id, fresh.AuthenticateTokenSession(registered.Token!)!.Account.Id);
+        Assert.Equal(more.Account!.Id, fresh.AuthenticateTokenSession(more.Token!)!.Account.Id);
+        Assert.Equal(created.Deck!.Id, Assert.Single(fresh.Decks(a.Id), row => row.Name == deck.Name).Id);
+        VerifyCore(f.Path);
+    }
+
+    [Fact]
+    public void DamagedPreferenceCannotBeErasedByASuffixSave()
+    {
+        using var f = new RankedIdentityFixture();
+        var owner = f.CreateAccount("damagedpref");
+        SeedHistory(f.Store);
+        f.Store.TestRunAudioRowWrites = true;
+        var saved = f.Store.ApplyAudioPreferences(owner.Id, new(MusicVolume: .48));
+        var before = f.Store.Version;
+        using var db = new SqliteConnection($"Data Source={Path.ChangeExtension(f.Path, ".db")};Pooling=False");
+        db.Open();
+        using var sql = db.CreateCommand();
+        sql.CommandText = "UPDATE account_audio_changes SET checksum='invalid'";
+        Assert.Equal(1, sql.ExecuteNonQuery());
+        Assert.Throws<L12PlatformStorageUnavailableException>(() => f.Store.Register("neveradded", "Password123!"));
+        Assert.Equal(before, f.Store.Version);
+        Assert.Equal(saved, f.Store.Account(owner.Id)!.AudioPreferences);
+        sql.CommandText = "SELECT COUNT(*) FROM account_audio_changes WHERE checksum='invalid'";
+        Assert.Equal(1L, sql.ExecuteScalar());
+        VerifyCore(f.Path);
+    }
+
     [Fact]
     public void LargeReopenDoesNotApplyTheSameAudioOverlayTwice()
     {

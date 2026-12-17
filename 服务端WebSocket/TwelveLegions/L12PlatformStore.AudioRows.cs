@@ -159,39 +159,69 @@ public sealed partial class L12PlatformStore
     // base. Each sparse row checks its key, version and complete value.
     private static void HydrateAudioRows(SqliteConnection connection, SqliteTransaction transaction, DataFile data)
     {
+        Dictionary<string, AccountRow>? accounts = null;
+        var head = ReadAudioRows(connection, transaction, data.Version, (id, value) =>
+        {
+            accounts ??= data.Accounts.ToDictionary(a => a.Id, StringComparer.Ordinal);
+            if (!accounts.TryGetValue(id, out var account)) throw new InvalidDataException("偏好行与账号或版本不符");
+            SetAudio(account, value);
+        });
+        if (head == data.Version) return;
+        data.BusinessVersion = checked((data.BusinessVersion ?? data.Version) + (head - data.Version));
+        data.Version = head;
+    }
+
+    private long VerifyPendingAudio(SqliteConnection connection, SqliteTransaction transaction, long expected)
+    {
+        if (!AudioRollbackBases.TryGetValue(_lastCommittedSnapshot, out var original)) return expected;
+        var overlay = ReadAudioRollback(_lastCommittedSnapshot, original);
+        if (overlay.Revision != expected) throw new InvalidDataException("偏好回滚代次不同步");
+        // Compare the durable rows to the committed token, not the mutable
+        // account objects which may already contain this transaction's edits.
+        var head = ReadAudioRows(connection, transaction, overlay.BaseRevision, (id, value) =>
+        {
+            if (!overlay.Values.Remove(id, out var prior) || prior != value)
+                throw new InvalidDataException("偏好行与已提交回滚记录不符");
+        });
+        if (head != expected || overlay.Values.Count != 0)
+            throw new InvalidDataException("偏好行与已提交回滚版本不符");
+        return overlay.BaseRevision;
+    }
+
+    private static long ReadAudioRows(SqliteConnection connection, SqliteTransaction transaction,
+        long baseRevision, Action<string, L12AudioPreferencesView> accept)
+    {
         if (ReadMeta(connection, "audio_v1_revision", transaction) is not { } text)
         {
             if (ReadMeta(connection, "audio_v1_count", transaction) is not null)
                 throw new InvalidDataException("偏好版本丢失");
-            return;
+            return baseRevision;
         }
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "SELECT storage_revision FROM platform_state WHERE singleton_id=1;";
         if (!long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var head)
-            || head <= data.Version || Convert.ToInt64(command.ExecuteScalar()) != data.Version
+            || head <= baseRevision || Convert.ToInt64(command.ExecuteScalar()) != baseRevision
             || !int.TryParse(ReadMeta(connection, "audio_v1_count", transaction), out var count) || count < 1)
             throw new InvalidDataException("偏好代次与平台快照不一致");
-        var accounts = data.Accounts.ToDictionary(a => a.Id, StringComparer.Ordinal);
         command.CommandText = "SELECT account_id,revision,payload,checksum FROM account_audio_changes;";
         using var rows = command.ExecuteReader();
-        var latest = data.Version;
+        var latest = baseRevision;
         while (rows.Read())
         {
             var id = rows.GetString(0);
             var revision = rows.GetInt64(1);
             var payload = rows.GetString(2);
-            if (revision <= data.Version || revision > head || !accounts.TryGetValue(id, out var account)
+            if (revision <= baseRevision || revision > head
                 || !FixedEquals(rows.GetString(3), AudioChecksum(id, revision, payload)))
                 throw new InvalidDataException("偏好行与账号或版本不符");
-            SetAudio(account, JsonSerializer.Deserialize<L12AudioPreferencesView>(payload)
+            accept(id, JsonSerializer.Deserialize<L12AudioPreferencesView>(payload)
                 ?? throw new InvalidDataException("空偏好行"));
             latest = Math.Max(latest, revision);
             count--;
         }
         if (count != 0 || latest != head) throw new InvalidDataException("偏好行缺失");
-        data.BusinessVersion = checked((data.BusinessVersion ?? data.Version) + (head - data.Version));
-        data.Version = head;
+        return head;
     }
 
     // The enclosing transaction writes the complete hydrated state or rolls back both steps.

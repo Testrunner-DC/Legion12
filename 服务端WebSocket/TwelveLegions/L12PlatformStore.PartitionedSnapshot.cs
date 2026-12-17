@@ -199,6 +199,11 @@ public sealed partial class L12PlatformStore
         }
     }
 
+    // History belongs to the underlying full generation. Resolving it here
+    // must never remove the overlay when actually restoring a failed write.
+    private static byte[] HistoryBase(byte[] snapshot)
+        => AudioRollbackBases.TryGetValue(snapshot, out var original) ? original : PlatformRollbackBase(snapshot);
+
     private CoreSnapshot PrepareSmallMutation(SqliteConnection connection, SqliteTransaction transaction,
         long expected, bool eligible, ref L12SavePhases phases, out bool patched, out bool skipped,
         out HistoryCheck historyCheck, out int capacity)
@@ -207,7 +212,7 @@ public sealed partial class L12PlatformStore
         historyCheck = default;
         capacity = 0;
         phases.Start();
-        if (eligible && RollbackHistory.TryGetValue(PlatformRollbackBase(_lastCommittedSnapshot), out var anchor)
+        if (eligible && RollbackHistory.TryGetValue(HistoryBase(_lastCommittedSnapshot), out var anchor)
             && anchor.Proof is { } proof && MatchesCoreProof(_data, proof))
         {
             var suffix = ArrayPool<byte>.Shared.Rent(proof.Capacity);
@@ -217,13 +222,14 @@ public sealed partial class L12PlatformStore
                 {
                     phases.Prepare = phases.ElapsedMs();
                     phases.Start();
+                    var physicalRevision = VerifyPendingAudio(connection, transaction, expected);
                     var concurrent = StartHistoryVerification(anchor.Compressed);
                     bool applied;
                     bool? verified;
                     string? next;
                     try
                     {
-                        applied = TryPatchCoreSuffix(connection, transaction, _data, expected, anchor,
+                        applied = TryPatchCoreSuffix(connection, transaction, _data, expected, physicalRevision, anchor,
                             suffix.AsSpan(0, proof.Capacity), out next, out phases.SuffixBytesWritten);
                     }
                     finally
@@ -284,7 +290,8 @@ public sealed partial class L12PlatformStore
     internal bool LastSavePatchedCore { get; private set; }
 
     private static bool TryPatchCoreSuffix(SqliteConnection connection, SqliteTransaction transaction,
-        DataFile data, long expected, HistoryMember anchor, ReadOnlySpan<byte> suffix, out string? checksum,
+        DataFile data, long expected, long physicalRevision, HistoryMember anchor,
+        ReadOnlySpan<byte> suffix, out string? checksum,
         out int written)
     {
         written = 0;
@@ -298,9 +305,9 @@ public sealed partial class L12PlatformStore
             """;
         using (var reader = header.ExecuteReader())
         {
-            // A pending preference overlay must still go through FoldAudioRows.
+            // A verified overlay can advance the logical head beyond the stored body.
             if (!reader.Read() || reader.GetInt32(0) != PlatformStorageSchemaVersion
-                || reader.GetInt64(1) != expected || !FixedEquals(reader.GetString(2), anchor.CoreHash)) return false;
+                || reader.GetInt64(1) != physicalRevision || !FixedEquals(reader.GetString(2), anchor.CoreHash)) return false;
         }
         using (var body = new SqliteBlob(connection, CoreBodyTable, "snapshot_json", 1))
         {
@@ -357,6 +364,10 @@ public sealed partial class L12PlatformStore
             catch (PlatformNotSupportedException) when (checksum is null) { return false; }
             finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
         }
+        // Only fold after proving the old body. The blob, overlay and header
+        // commit together. The full-write fallback still owns its own fold.
+        if (physicalRevision != expected && FoldAudioRows(connection, transaction, expected) != physicalRevision)
+            throw new L12PlatformStorageConflictException(expected, ReadStorageRevision(connection, transaction));
         header.CommandText = """
             UPDATE platform_state SET storage_revision=$revision,business_version=$business,
                 snapshot_sha256=$checksum,updated_utc=$updated
@@ -366,7 +377,7 @@ public sealed partial class L12PlatformStore
         header.Parameters.AddWithValue("$business", data.BusinessVersion ?? data.Version);
         header.Parameters.AddWithValue("$checksum", checksum);
         header.Parameters.AddWithValue("$updated", DateTimeOffset.UtcNow.ToString("O"));
-        header.Parameters.AddWithValue("$expected", expected);
+        header.Parameters.AddWithValue("$expected", physicalRevision);
         header.Parameters.AddWithValue("$prior", anchor.CoreHash);
         if (header.ExecuteNonQuery() != 1)
             throw new L12PlatformStorageConflictException(expected, ReadStorageRevision(connection, transaction));
@@ -432,7 +443,7 @@ public sealed partial class L12PlatformStore
         }
         using var hot = new L12SegmentedWriteBuffer();
         WriteMember(hot, false);
-        var prior = PlatformRollbackBase(_lastCommittedSnapshot);
+        var prior = HistoryBase(_lastCommittedSnapshot);
         reused = RollbackHistory.TryGetValue(prior, out var anchor) && ValidMember(prior)
             && historyCheck.Matches(anchor)
             && CryptographicOperations.FixedTimeEquals(prior.AsSpan(32, 32), anchor.Compressed.AsSpan(0, 32));

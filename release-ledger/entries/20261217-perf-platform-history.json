@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "20261217-perf-platform-history",
+  "date": "2026-12-17",
+  "audience": "internal",
+  "reason": "复用已核验的历史内容以减少重复写入。账户、牌库和偏好功能与使用方式保持原样，尚无线上性能结论。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.AudioRows.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.PartitionedSnapshot.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.TransactionalStorage.cs"
+  ]
+}

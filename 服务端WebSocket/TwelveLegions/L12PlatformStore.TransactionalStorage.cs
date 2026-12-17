@@ -396,13 +396,15 @@ public sealed partial class L12PlatformStore
             // core proof. Their transaction-specific writes and CAS still run first.
             // A standalone audit outcome still performs the normal domain sync and
             // independent audit append. Changed command history fails the core proof.
-            var eligible = (entry is SaveEntry.Login or SaveEntry.LoginDenied or SaveEntry.Friend
+            var eligible = (entry is SaveEntry.Registration or SaveEntry.Login or SaveEntry.LoginDenied or SaveEntry.Friend
                     or SaveEntry.Logout or SaveEntry.PrivateDeck or SaveEntry.Settings or SaveEntry.Ranked
-                    || (auditOutcome && entry == SaveEntry.Admin && !businessChange))
+                    // Standalone audit outcomes retain their full fold for pending preferences.
+                    || (auditOutcome && entry == SaveEntry.Admin && !businessChange
+                        && !AudioRollbackBases.TryGetValue(_lastCommittedSnapshot, out _)))
                 && (objectWrite is null || privateDeckObjectWrite) && chatAccountDeletions.Length == 0
                 && audioOnly is null;
             if (eligible && Environment.Is64BitProcess
-                && RollbackHistory.TryGetValue(PlatformRollbackBase(_lastCommittedSnapshot), out var priorCore)
+                && RollbackHistory.TryGetValue(HistoryBase(_lastCommittedSnapshot), out var priorCore)
                 && priorCore.CoreBytes >= LargeCoreBytes && priorCore.Proof is not null)
             {
                 // Read the immutable part of a large snapshot through SQLite's bounded
