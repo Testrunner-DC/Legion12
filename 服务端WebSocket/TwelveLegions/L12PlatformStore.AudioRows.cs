@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 
@@ -25,6 +27,81 @@ public sealed partial class L12PlatformStore
         row.Animation = value.Animation;
         row.MobileLayout = value.MobileLayout;
         row.FontSize = value.FontSize!;
+    }
+
+    // One bounded overlay for the current in-memory generation. The SQLite rows and
+    // durable core format are unchanged. Tokens never reference an earlier audio token.
+    private const int AudioRollbackAccountLimit = 64;
+    private sealed record AudioRollback(long BaseRevision, long Revision,
+        Dictionary<string, L12AudioPreferencesView> Values);
+    private static readonly ConditionalWeakTable<byte[], byte[]> AudioRollbackBases = new();
+
+    private static AudioRollback ReadAudioRollback(byte[] token, byte[] original)
+    {
+        if (token.Length <= 64 || original.Length <= 32
+            || !CryptographicOperations.FixedTimeEquals(token.AsSpan(0, 32), SHA256.HashData(token.AsSpan(32)))
+            || !CryptographicOperations.FixedTimeEquals(token.AsSpan(32, 32), original.AsSpan(0, 32)))
+            throw new InvalidDataException("偏好回滚摘要不一致");
+        var overlay = JsonSerializer.Deserialize<AudioRollback>(token.AsSpan(64));
+        if (overlay?.Values is not { Count: > 0 and <= AudioRollbackAccountLimit }
+            || overlay.BaseRevision < 0 || overlay.Revision - overlay.BaseRevision < overlay.Values.Count
+            || overlay.Revision <= overlay.BaseRevision)
+            throw new InvalidDataException("偏好回滚版本或数量无效");
+        return overlay;
+    }
+
+    private byte[] PrepareAudioRollback(AccountRow row, long expected)
+    {
+        var current = _lastCommittedSnapshot;
+        var committed = Volatile.Read(ref _committedSessionActivity);
+        // Flatten a mixed delivery/audio sequence via the original full path. Never
+        // stack alternating deltas or reuse an unverified session generation.
+        if (!committed.Available || committed.Revision != expected
+            || !ReferenceEquals(committed.RollbackSnapshot, current)
+            || DeliveryBases.TryGetValue(current, out _) || current.Length <= 32)
+            return SerializeRollbackState(_data);
+
+        var original = current;
+        var baseRevision = expected;
+        Dictionary<string, L12AudioPreferencesView> values;
+        if (AudioRollbackBases.TryGetValue(current, out var priorBase))
+        {
+            var prior = ReadAudioRollback(current, priorBase);
+            if (prior.Revision != expected)
+                throw new InvalidDataException("偏好回滚代次不同步");
+            original = priorBase;
+            baseRevision = prior.BaseRevision;
+            values = prior.Values;
+            if (values.Count == AudioRollbackAccountLimit && !values.ContainsKey(row.Id))
+                return SerializeRollbackState(_data);
+        }
+        else values = new(StringComparer.Ordinal);
+
+        // Only mutate a fresh dictionary. A failed commit must leave the old token intact.
+        values[row.Id] = AudioView(row);
+        var payload = JsonSerializer.SerializeToUtf8Bytes(new AudioRollback(baseRevision, _data.Version, values));
+        var token = new byte[64 + payload.Length];
+        original.AsSpan(0, 32).CopyTo(token.AsSpan(32));
+        payload.CopyTo(token, 64);
+        SHA256.HashData(token.AsSpan(32), token.AsSpan(0, 32));
+        AudioRollbackBases.Add(token, original);
+        return token;
+    }
+
+    private static DataFile RestoreAudioRollback(byte[] token, byte[] original)
+    {
+        var overlay = ReadAudioRollback(token, original);
+        var data = DeserializeCompleteInMemoryState(original);
+        if (data.Version != overlay.BaseRevision)
+            throw new InvalidDataException("偏好回滚基线版本不一致");
+        foreach (var account in data.Accounts)
+            if (overlay.Values.Remove(account.Id, out var value))
+                SetAudio(account, value ?? throw new InvalidDataException("偏好回滚记录为空"));
+        if (overlay.Values.Count != 0)
+            throw new InvalidDataException("偏好回滚账号缺失");
+        data.BusinessVersion = checked((data.BusinessVersion ?? data.Version) + (overlay.Revision - data.Version));
+        data.Version = overlay.Revision;
+        return data;
     }
 
     private static string AudioChecksum(string id, long revision, string payload)

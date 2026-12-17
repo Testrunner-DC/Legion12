@@ -277,6 +277,115 @@ public sealed class PartitionedSnapshotTests(Xunit.Abstractions.ITestOutputHelpe
         Assert.Equal(145, Rows(again, "AdminCommands").Count);
     }
 
+    private static byte[] CurrentRollback(L12PlatformStore store)
+        => (byte[])typeof(L12PlatformStore).GetField("_lastCommittedSnapshot", Instance)!.GetValue(store)!;
+
+    private static byte[]? AudioBase(byte[] token)
+    {
+        var table = (System.Runtime.CompilerServices.ConditionalWeakTable<byte[], byte[]>)
+            typeof(L12PlatformStore).GetField("AudioRollbackBases", BindingFlags.NonPublic | BindingFlags.Static)!
+                .GetValue(null)!;
+        return table.TryGetValue(token, out var original) ? original : null;
+    }
+
+    [Fact]
+    public void AudioRollbacksShareOneHistoryAndSurviveFailedRowAndFullWrite()
+    {
+        using var f = new RankedIdentityFixture();
+        var a = f.CreateAccount("prefbasea");
+        var b = f.CreateAccount("prefbaseb");
+        SeedHistory(f.Store);
+        f.Store.TestRunAudioRowWrites = true;
+        var original = CurrentRollback(f.Store);
+        for (var i = 0; i < 12; ++i)
+        {
+            f.Store.ApplyAudioPreferences(i % 2 == 0 ? a.Id : b.Id, new(MusicVolume: (i + 1) / 100d));
+            var token = CurrentRollback(f.Store);
+            Assert.Same(original, AudioBase(token));
+            Assert.True(token.Length < 2048);
+        }
+        var version = f.Store.Version;
+        var expected = CurrentRollback(f.Store);
+        foreach (var rowOnly in new[] { true, false })
+        {
+            f.Store.TestRunAudioRowWrites = rowOnly;
+            f.Store.StorageFailureInjector = point =>
+            {
+                if (point == "after-rollback-serialize") throw new IOException("synthetic rollback");
+            };
+            Assert.Throws<L12PlatformStorageUnavailableException>(() =>
+                f.Store.ApplyAudioPreferences(a.Id, new(MusicVolume: .88)));
+            f.Store.StorageFailureInjector = null;
+            Assert.Equal(version, f.Store.Version);
+            Assert.Same(expected, CurrentRollback(f.Store));
+            Assert.Equal(.11, f.Store.Account(a.Id)!.AudioPreferences!.MusicVolume);
+            Assert.Equal(.12, f.Store.Account(b.Id)!.AudioPreferences!.MusicVolume);
+            Assert.Equal(145, Rows(f.Store, "AdminCommands").Count);
+        }
+        f.Store.ApplyAudioPreferences(b.Id, new(MusicVolume: .77));
+        Assert.Null(AudioBase(CurrentRollback(f.Store)));
+        var reopened = new L12PlatformStore(f.Path, f.Catalog.PresetDecks);
+        Assert.Equal(.11, reopened.Account(a.Id)!.AudioPreferences!.MusicVolume);
+        Assert.Equal(.77, reopened.Account(b.Id)!.AudioPreferences!.MusicVolume);
+        Assert.Equal(f.Store.Version, reopened.Version);
+        VerifyCore(f.Path);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InvalidAudioRollbackRequiresIndependentRecovery(bool damageBase)
+    {
+        using var f = new RankedIdentityFixture();
+        var owner = f.CreateAccount("prefdamage");
+        f.Store.TestRunAudioRowWrites = true;
+        var saved = f.Store.ApplyAudioPreferences(owner.Id, new(MusicVolume: .33));
+        var token = CurrentRollback(f.Store);
+        var original = AudioBase(token);
+        Assert.NotNull(original);
+        var damaged = damageBase ? original : token;
+        damaged[^1] ^= 1;
+        var read = typeof(L12PlatformStore).GetMethod("DeserializeCompleteInMemoryState",
+            BindingFlags.NonPublic | BindingFlags.Static)!;
+        Assert.IsType<InvalidDataException>(Assert.Throws<TargetInvocationException>(
+            () => read.Invoke(null, [token])).InnerException);
+        f.Store.StorageFailureInjector = point =>
+        {
+            if (point == "before-commit") throw new IOException("synthetic");
+        };
+        Assert.Throws<L12PlatformStorageUnavailableException>(() =>
+            f.Store.ApplyAudioPreferences(owner.Id, new(MusicVolume: .99)));
+        Assert.Equal(saved, f.Store.Account(owner.Id)!.AudioPreferences);
+        Assert.NotSame(token, CurrentRollback(f.Store));
+    }
+
+    [Fact]
+    public void AudioRollbackCompactsOnDistinctAccountLimitAndResumes()
+    {
+        using var f = new RankedIdentityFixture();
+        var accounts = Enumerable.Range(0, 65).Select(i => f.CreateAccount($"audcap{i}")).ToArray();
+        f.Store.TestRunAudioRowWrites = true;
+        var original = CurrentRollback(f.Store);
+        foreach (var owner in accounts.Take(64))
+            f.Store.ApplyAudioPreferences(owner.Id, new(MusicVolume: .23));
+        f.Store.ApplyAudioPreferences(accounts[0].Id, new(MusicVolume: .24));
+        Assert.Same(original, AudioBase(CurrentRollback(f.Store)));
+        f.Store.ApplyAudioPreferences(accounts[^1].Id, new(MusicVolume: .25));
+        var compact = CurrentRollback(f.Store);
+        Assert.Null(AudioBase(compact));
+        f.Store.ApplyAudioPreferences(accounts[1].Id, new(MusicVolume: .26));
+        Assert.Same(compact, AudioBase(CurrentRollback(f.Store)));
+        f.Store.StorageFailureInjector = point =>
+        {
+            if (point == "before-commit") throw new IOException("synthetic");
+        };
+        Assert.Throws<L12PlatformStorageUnavailableException>(() =>
+            f.Store.ApplyAudioPreferences(accounts[0].Id, new(MusicVolume: .99)));
+        Assert.Equal(.24, f.Store.Account(accounts[0].Id)!.AudioPreferences!.MusicVolume);
+        Assert.Equal(.26, f.Store.Account(accounts[1].Id)!.AudioPreferences!.MusicVolume);
+        Assert.Equal(.25, f.Store.Account(accounts[^1].Id)!.AudioPreferences!.MusicVolume);
+    }
+
     [Fact]
     public void LargeReopenDoesNotApplyTheSameAudioOverlayTwice()
     {

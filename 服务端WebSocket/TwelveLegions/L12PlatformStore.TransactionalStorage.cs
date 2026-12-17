@@ -493,7 +493,9 @@ public sealed partial class L12PlatformStore
             StorageFailureInjector?.Invoke("before-commit");
             phases.Start();
             var reusedHistory = false;
-            var rollbackSnapshot = snapshotBytes >= LargeCoreBytes && snapshotChecksum is not null
+            var rollbackSnapshot = audioOnly is not null && businessChange && chatAccountDeletions.Length == 0
+                ? PrepareAudioRollback(audioOnly, expectedRevision)
+                : snapshotBytes >= LargeCoreBytes && snapshotChecksum is not null
                 ? PreparePartitionedRollback(_data, snapshotChecksum, historyCheck, checked((int)snapshotBytes),
                     suffixCapacity, out reusedHistory)
                 : SerializeRollbackState(_data);
@@ -1968,6 +1970,8 @@ public sealed partial class L12PlatformStore
         if (snapshot.Length <= 32 || !CryptographicOperations.FixedTimeEquals(
                 snapshot.AsSpan(0, 32), SHA256.HashData(snapshot.AsSpan(32))))
             throw new InvalidDataException("完整回滚缓存校验失败");
+        if (AudioRollbackBases.TryGetValue(snapshot, out var audioBase))
+            return RestoreAudioRollback(snapshot, audioBase);
         if (DeliveryBases.TryGetValue(snapshot, out var original))
             return RestoreDeliveryRollback(snapshot, original);
         using var bytes = OpenRollbackMembers(snapshot);

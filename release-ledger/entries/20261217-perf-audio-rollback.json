@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "20261217-perf-audio-rollback",
+  "date": "2026-12-17",
+  "audience": "internal",
+  "reason": "缩小隔离测试环境偏好保存的内存回滚范围，保留完整恢复与校验路径。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.AudioRows.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.TransactionalStorage.cs"
+  ]
+}
