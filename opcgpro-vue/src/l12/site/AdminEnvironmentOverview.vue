@@ -72,7 +72,7 @@ async function compare() {
       <small v-else>选完整 7 日或 30 日并截至昨日可对比</small>
     </div>
     <p v-if="error" role="alert">{{ error }}</p>
-    <p v-if="previous && earlier" role="status">上期 {{ earlier.from }} 至 {{ earlier.to }} UTC <strong v-if="reason"> · {{ reason }}，仅列原值</strong></p>
+    <p v-if="previous && earlier" role="status">上期 {{ earlier.from }} 至 {{ earlier.to }} {{ scope.beijing ? "北京时间" : "UTC" }} <strong v-if="reason"> · {{ reason }}，仅列原值</strong></p>
     <dl class="env-grid">
       <div><dt>有效对局</dt><dd>{{ env.matches.toLocaleString() }}</dd><small v-if="old">上期 {{ old.matches }} 局 {{ comparable ? change(env.matches, old.matches, ' 局') : '' }}</small></div>
       <div><dt>已知玩家</dt><dd>{{ env.distinctPlayers.toLocaleString() }}</dd><small>{{ env.samples - env.knownPlayerSamples }} 份身份未知</small><small v-if="old">上期 {{ old.distinctPlayers }} 人 {{ comparable ? change(env.distinctPlayers, old.distinctPlayers, ' 人') : '' }}</small></div>
@@ -91,7 +91,7 @@ async function compare() {
     </div>
     <AdminDrawer v-if="open" title="主宰环境份额" @close="open = false">
       <div class="env-shares">
-        <p>按 UTC 开局日，仅限有效排位。镜像算 1 局、2 份，每局只计一次时长。份额分母为全部有效参赛方。赛事参与在全局数据中单列。</p>
+        <p>按{{ scope.beijing ? "北京" : " UTC " }}开局日，仅限有效排位。镜像算 1 局、2 份，每局只计一次时长。份额分母为全部有效参赛方。赛事参与在全局数据中单列。</p>
         <p>当前 {{ env.samples }} 份<span v-if="old"> · 上期 {{ old.samples }} 份</span>。单项任一期不足 {{ minimum }} 份时隐藏变化。</p>
         <strong v-if="reason">{{ reason }}</strong>
         <button v-for="row in shares" :key="row.id" :disabled="!row.samples" @click="emit('select', row.id)">

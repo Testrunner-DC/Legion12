@@ -11,7 +11,7 @@ internal sealed record L12PreviousEnvironment(L12EnvironmentSummary Environment,
 
 public sealed partial class MatchRecorder
 {
-    private static L12EnvironmentSummary ReadEnvironmentSummary(SqliteConnection db, SqliteTransaction tx)
+    private static L12EnvironmentSummary ReadEnvironmentSummary(SqliteConnection db, SqliteTransaction tx, L12CardAnalyticsQuery scope)
     {
         using var cmd = db.CreateCommand();
         cmd.Transaction = tx;
@@ -20,7 +20,7 @@ public sealed partial class MatchRecorder
             WITH ordered_games AS (
               SELECT match_id FROM temp.l12_analytics_eligible GROUP BY match_id),
             games AS (
-              SELECT substr(m.started_utc,1,10) AS day,
+              SELECT date(substr(m.started_utc,1,19),$zone) AS day,
                      (julianday(m.ended_utc)-julianday(m.started_utc))*86400 AS seconds
               FROM ordered_games g JOIN matches m ON m.match_id=g.match_id),
             times AS (
@@ -38,6 +38,7 @@ public sealed partial class MatchRecorder
             SELECT n,total,known,people,first_n,first_w,second_n,second_w,timed,average,days,identified
             FROM times CROSS JOIN seats;
             """;
+        cmd.Parameters.AddWithValue("$zone", BeijingWindow(scope) ? "+8 hours" : "+0 hours");
         using var rows = cmd.ExecuteReader();
         if (!rows.Read()) throw new InvalidDataException();
         return new(rows.GetInt64(0), rows.GetInt64(1), rows.GetInt64(2), rows.GetInt64(3),
@@ -50,9 +51,9 @@ public sealed partial class MatchRecorder
         CancellationToken token, CardAnalyticsRequestTiming timing)
     {
         if (query.FromUtc is not { } start || query.ToUtc is not { } end
-            || start.UtcDateTime.TimeOfDay != TimeSpan.Zero || end.UtcDateTime.TimeOfDay != TimeSpan.Zero
+            || (!BeijingWindow(query) && (start.UtcDateTime.TimeOfDay != TimeSpan.Zero || end.UtcDateTime.TimeOfDay != TimeSpan.Zero))
             || (end - start).TotalDays is not (7 or 30) || end > DateTimeOffset.UtcNow)
-            throw new ArgumentException("请选择完整的 7 日或 30 日 UTC 区间");
+            throw new ArgumentException("请选择完整的 7 日或 30 日 UTC 或北京时间区间");
         return ReadStudyProjectionAsync("previous-environment", query with { MasterId=null }, token, timing,
             (db, tx, scope, outcomes) =>
             {
@@ -66,7 +67,7 @@ public sealed partial class MatchRecorder
                 using (var rows = cmd.ExecuteReader())
                     while (rows.Read()) shares.Add(new(rows.GetString(0), rows.GetInt64(1)));
                 if (shares.Count > 100) throw new ArgumentException("主宰数量超过对照上限，请缩小范围");
-                return new L12PreviousEnvironment(ReadEnvironmentSummary(db, tx), ReadVersionScope(db, scope, null, tx), shares, outcomes);
+                return new L12PreviousEnvironment(ReadEnvironmentSummary(db, tx, scope), ReadVersionScope(db, scope, null, tx), shares, outcomes);
             });
     }
 

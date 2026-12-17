@@ -24,7 +24,7 @@ type Source = {masterId:string; opponents:Opponent[]; tiers:{label:string;score:
 type Build = { masterId:string; score:Score; cards:{section:string;cardId:string;quantity:number}[]
   players:number; seconds?:number; opponents:{masterId:string;score:Score}[] }
 type Pair = { masterId:string; pair:{a:string;b:string;both:Score;onlyA:Score;onlyB:Score;neither:Score;gap:number} }
-type Card = Score & { id:string; masters:number; previous?:number }
+type Card = Score & { id:string; masters:number; previous?:number; previousWins?:number }
 type Page<T> = { items:T[]; page:number; total:number }
 
 const props = defineProps<{ report:BalanceReport; scope:BalanceScope; name:(id:string)=>string; tab:string }>()
@@ -53,6 +53,10 @@ function diff(a:Score,b:Score) {
 function shift(n:number,prev?:number) {
   if(block.value || !oldN.value || !prev || Math.min(n,prev)<min.value) return '—'
   return points(n/samples.value-prev/oldN.value)
+}
+function previousCarried(c:Card) {
+  if (block.value || c.previous==null || c.previousWins==null || c.n<min.value) return null
+  return rate(c.previousWins,c.previous,min.value)
 }
 function reversal(o:Opponent) {
   if(Math.min(o.first.n,o.second.n)<min.value) return false
@@ -214,8 +218,10 @@ onBeforeUnmount(()=>{ ticket++ })
           <b>{{ name(c.id) }}</b>
           <span>收录 {{ percent(c.n/samples) }} <small>上期 {{ oldN && c.previous!=null?percent(c.previous/oldN):'—' }} · {{ shift(c.n,c.previous) }}</small></span>
           <span>携带 {{ score(c) }}
-            <small class="warn" v-if="c.n/samples>=.2 && c.wins/c.n<=.45">高收录 · 低胜率</small>
-            <small class="warn" v-if="!block && oldN && c.previous && c.previous>=min && c.n/samples-c.previous/oldN>=.05">收录上升至少 5 个百分点</small>
+            <small v-if="previousCarried(c)!=null">上期 {{ percent(previousCarried(c)) }} · 变化 {{ points(c.wins/c.n-previousCarried(c)!) }}</small>
+            <small v-else>暂无可比的上期携带胜率</small>
+            <small class="warn" v-if="c.n>=min && c.n/samples>=.2 && c.wins/c.n<=.45">高收录 · 低胜率</small>
+            <small class="warn" v-if="!block && oldN && c.n>=min && c.previous && c.previous>=min && c.n/samples-c.previous/oldN>=.05">收录上升至少 5 个百分点</small>
           </span>
           <span>覆盖 {{ c.masters }} 名达标主宰</span>
         </button>

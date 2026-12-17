@@ -65,11 +65,15 @@ function factsLabel(item: AdminCardAnalyticsItem) {
   return canCompareHand(item, minimum.value) ? '两组达标' : '上手对照不足'
 }
 const exporting = ref(false)
-function utcDateInput(value: Date) { return value.toISOString().slice(0, 10) }
+const beijing = props.initial?.scope.beijing === true
+function utcDateInput(value: Date) {
+  if (beijing) value = new Date(value.getTime() + 8 * 3600000)
+  return value.toISOString().slice(0, 10)
+}
 const today = adminStudyDate()
 const thirtyDayStart = new Date(today.getTime() - 29 * 86400000)
 const filters = ref({
-  mode: 'ranked', from: utcDateInput(thirtyDayStart), to: utcDateInput(today), masterId: '', opponentMasterId: '',
+  beijing, mode: 'ranked', from: utcDateInput(thirtyDayStart), to: utcDateInput(today), masterId: '', opponentMasterId: '',
   excludeOutcomes: '', initiative: '', rulesVersion: '', effectVersion: 'current', seasonId: '', minimumSample: 10,
 })
 if (props.initial) {
@@ -82,6 +86,7 @@ type CardAppliedScope = {
   seasonName: string
   search: string
   query: {
+    beijing: boolean
     mode: string
     from: string
     to: string
@@ -130,7 +135,11 @@ const cardScopeItems = computed(() => {
   if (!query) return []
   return [
     '统计单位为参赛方 × 对局；只计入已结束、胜负明确、卡效版本有效且有精确赛后构筑快照的排位。',
-    `卡效版本：${query.effectVersion === 'current' ? '查询时当前版本，只纳入该版本记录' : query.effectVersion === 'all' ? '全部已记录版本，跨版本描述性观察' : '指定卡效标识，精确匹配'}；版本按引擎构建＋卡池标识，不合并旧版本事实。运营规则版本：${query.rulesVersion || '全部已记录版本'}；先后手：${query.initiative === 'first' ? '先手' : query.initiative === 'second' ? '后手' : '全部，切片分别展示'}。`,
+    query.effectVersion.startsWith('env:') ? '按已核准的平衡环境汇总，携带对照仍按具体卡效版本分层。'
+      : query.effectVersion === 'environment' ? '使用查询时的当前平衡环境，未归组的构建只看自身。'
+      : query.effectVersion === 'current' ? '仅纳入当前构建的卡效版本。'
+      : query.effectVersion === 'all' ? '全部已记录版本仅供跨版本描述性观察。' : '仅纳入指定卡效版本。',
+    `运营规则版本为 ${query.rulesVersion || '全部已记录版本'}，先后手：${query.initiative === 'first' ? '先手' : query.initiative === 'second' ? '后手' : '全部，切片分别展示'}。`,
     '无样本或低样本不代表记录丢失；切换版本会改变纳入范围。版本分布按实际开局计算。跨版本汇总不作平衡变化结论。',
     `作废、暂扣及禁用或删除账号的对局不计。清单至少携带 ${query.minimumSample} 份。各项胜率至少 ${minimum.value} 份，对照组也须达标。方向判断还需区间支持，不把低样本相关性写成因果。`,
   ]
@@ -182,7 +191,8 @@ function masterLabel(masterId?: string | null) {
 function dateLabel(value?: string | null) {
   if (!value) return '—'
   const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false, timeZone: 'UTC' }) + ' UTC'
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN',
+    { hour12: false, timeZone: beijing ? 'Asia/Shanghai' : 'UTC' }) + (beijing ? ' 北京时间' : ' UTC')
 }
 function resultText(item: AdminCardAnalyticsItem) {
   if (isLowSample(item)) return `携带不足 ${minimum.value} 份，暂不展示胜率`
@@ -242,7 +252,9 @@ let listRequest = 0
 let detailRequest = 0
 function analyticsQuery() { return { ...filters.value, minimumSample: queryMinimum(filters.value.minimumSample) } }
 function verifyCardVersion(requested: string, applied?: string | null) {
-  if (requested === 'all' ? applied != null : requested !== 'current' && applied !== requested)
+  if (requested === 'all' ? applied != null
+    : requested === 'environment' ? !applied || ['all', 'environment', 'current'].includes(applied)
+    : requested === 'current' ? applied?.startsWith('env:') : applied !== requested)
     throw new Error('卡效版本与返回范围不一致，请重新查询')
 }
 function verifyOutcomeScope(requested: string, applied?: string) {
@@ -438,7 +450,10 @@ async function exportListCsv() {
   try {
     const rows: AdminCardAnalyticsItem[] = []
     const versions = summaryMetrics.value.versionScope
-    const versionName = scope.query.effectVersion === 'all' ? '全部版本' : scope.query.effectVersion === 'current' ? '当前版本' : '指定版本'
+    const versionName = scope.query.effectVersion === 'all' ? '全部版本'
+      : scope.query.effectVersion === 'current' ? '当前构建'
+      : scope.query.effectVersion === 'environment' ? '当前平衡环境'
+      : scope.query.effectVersion.startsWith('env:') ? '已核准平衡环境' : '指定版本'
     let reportedTotal = 0
     for (let pageNumber = 1; pageNumber <= csvMaxPages; pageNumber++) {
       const next = await adminApi.cardAnalytics({ ...scope.query, search: scope.search, page: pageNumber,
@@ -455,7 +470,7 @@ async function exportListCsv() {
     }
     const start = scope.query.from || (scope.query.seasonId ? '赛季' : '不限')
     const end = scope.query.to || (scope.query.seasonId ? '赛季' : '不限')
-    downloadCsv(`卡牌数据清单-UTC开局日-${start}-${end}.csv`, [
+    downloadCsv(`卡牌数据清单-${beijing ? '北京' : 'UTC'}开局日-${start}-${end}.csv`, [
       ['卡牌ID', '卡牌名称', '收录率', '携带胜率', '上手胜率', '确认未上手胜率', '上手胜率差（百分点）',
         '携带样本', '已上手', '确认未上手', '状态未知', '未正式开打', '有效覆盖率', '样本提示', '结论',
         '归日口径', '查询起日', '查询止日', '版本范围', '实际卡效版本数', '环境最早开局 UTC', '环境最晚开局 UTC', '对局资格', '纳入排位局数'],
@@ -466,7 +481,7 @@ async function exportListCsv() {
         ...[item.gihSamples, item.gnsSamples, item.unknownHandSamples, item.notStartedSamples]
           .map(n => hasHandGroups(item) ? String(n) : '—'),
         handCoverage(item), factsLabel(item), resultText(item),
-        'UTC 开局日', start, end,
+        beijing ? '北京开局日' : 'UTC 开局日', start, end,
         versions?.appliedEffectVersion ? versionName + ' ' + versions.appliedEffectVersion : versionName,
         String(versions?.environment.versions ?? '—'), versions?.environment.firstUtc ?? '—', versions?.environment.lastUtc ?? '—',
         outcomeLabel(scope.query.excludeOutcomes), String(summaryMetrics.value.eligibleMatches ?? '—'),
@@ -519,8 +534,8 @@ onMounted(async () => {
       <button v-if="activeTab === 'single'" class="card-choice" type="button" @click="pickerOpen = true">
         分析卡牌
       </button>
-      <fieldset class="range-filter"><legend>UTC 开局日</legend><button type="button" :class="{ active: range === 'all' }" @click="applyRange('all')">全部</button><button type="button" :class="{ active: range === '7d' }" @click="applyRange('7d')">近 7 天</button><button type="button" :class="{ active: range === '30d' }" @click="applyRange('30d')">近 30 天</button><button type="button" :class="{ active: range === 'season' }" :disabled="!currentSeason" @click="applyRange('season')">{{ currentSeason ? `本赛季 · ${currentSeason.name}` : '本赛季读取中' }}</button></fieldset>
-      <label>卡效版本<select v-model="filters.effectVersion" aria-label="卡效版本"><option value="current">当前版本</option><option value="all">全部已记录版本</option><option v-if="filters.effectVersion !== 'all' && filters.effectVersion !== 'current'" :value="filters.effectVersion">指定卡效版本</option></select></label>
+      <fieldset class="range-filter"><legend>{{ beijing ? '北京开局日' : 'UTC 开局日' }}</legend><button type="button" :class="{ active: range === 'all' }" @click="applyRange('all')">全部</button><button type="button" :class="{ active: range === '7d' }" @click="applyRange('7d')">近 7 天</button><button type="button" :class="{ active: range === '30d' }" @click="applyRange('30d')">近 30 天</button><button type="button" :class="{ active: range === 'season' }" :disabled="!currentSeason" @click="applyRange('season')">{{ currentSeason ? `本赛季 · ${currentSeason.name}` : '本赛季读取中' }}</button></fieldset>
+      <label>卡效版本<select v-model="filters.effectVersion" aria-label="卡效版本"><option value="current">当前构建</option><option value="environment">当前平衡环境</option><option value="all">全部已记录版本</option><option v-if="filters.effectVersion !== 'all' && filters.effectVersion !== 'current' && filters.effectVersion !== 'environment'" :value="filters.effectVersion">{{ filters.effectVersion.startsWith('env:') ? '平衡环境 ' + filters.effectVersion.slice(4) : '指定卡效版本' }}</option></select></label>
       <div class="master-picker-filter"><span>对方主宰</span><div><button type="button" aria-label="选择对方主宰" @click="masterPickerTarget = 'opponentMasterId'"><CardImage v-if="filters.opponentMasterId" :card-id="filters.opponentMasterId" :legacy-url="cardById.get(filters.opponentMasterId)?.imageUrl" :alt="masterLabel(filters.opponentMasterId)" intent="thumb"/><span>{{ filters.opponentMasterId ? `${masterLabel(filters.opponentMasterId)} · ${filters.opponentMasterId}` : '全部主宰' }}</span></button><button v-if="filters.opponentMasterId" type="button" aria-label="清除对方主宰筛选" @click="clearMasterFilter('opponentMasterId')">清除</button></div></div>
       <label>先后手<select v-model="filters.initiative"><option value="">全部</option><option value="first">先手</option><option value="second">后手</option></select></label>
       <label>运营规则版本<input v-model.trim="filters.rulesVersion" placeholder="全部运营规则"/></label>
@@ -530,7 +545,7 @@ onMounted(async () => {
     </section>
     <AnalyticsVersionScope v-if="activeTab !== 'master' && activeCardScope"
       :scope="activeTab === 'single' ? detail?.versionScope : summaryMetrics.versionScope"
-      :mode="activeCardScope.query.effectVersion" :subject="activeTab === 'single' ? '携带该卡' : '排位环境'"
+      :beijing="beijing" :mode="activeCardScope.query.effectVersion" :subject="activeTab === 'single' ? '携带该卡' : '排位环境'"
       @select="filters.effectVersion = $event" />
     <StatisticsScope v-if="activeTab !== 'master' && activeCardScope" :summary="cardScopeSummary" :sample="cardScopeSample" :items="cardScopeItems"/>
     <AnalyticsOutcomes v-if="activeTab !== 'master' && (activeCardScope || filters.excludeOutcomes)"
@@ -659,8 +674,9 @@ onMounted(async () => {
 
           <details v-if="detailSection === '证据'" open class="dashboard-panel quality-panel diagnostic-fold">
             <summary><b>数据质量与覆盖</b><span>{{ coverageLabel(detail.coverage) }} · 展开查看覆盖范围</span></summary>
+            <p>观察量按携带参赛方统计，精确、部分与推断按记录条数统计。缺少记录时不能判定未使用。</p>
             <div class="coverage-grid">
-              <article v-for="metric in detail.coverage.metrics" :key="metric.metric"><b>{{ metricLabel(metric.metric) }}</b><span>观察 {{ metric.observedSamples }} / 可用 {{ metric.eligibleSamples }} 份</span><small>精确 {{ metric.exactFacts }} · 部分 {{ metric.partialFacts }} · 推断 {{ metric.inferredFacts }}</small></article>
+              <article v-for="metric in detail.coverage.metrics" :key="metric.metric"><b>{{ metricLabel(metric.metric) }}</b><span>观察 {{ metric.observedSamples }} / 可用 {{ metric.eligibleSamples }} 份</span><small v-if="metric.eligibleSamples > 0 && metric.observedSamples < metric.eligibleSamples">未观察到 {{ metric.eligibleSamples - metric.observedSamples }} 份</small><small>精确 {{ metric.exactFacts }} · 部分 {{ metric.partialFacts }} · 推断 {{ metric.inferredFacts }}</small></article>
             </div>
             <p v-if="detail.summary.usage?.metrics.some(metric => metric.eligibleSamples == null)">部分指标的完整可观测样本数未知；这里只展示已记录事实，不计算缺乏可靠分母的成功率。</p>
             <details><summary>已知限制（{{ detail.coverage.limitations.length }}）</summary><ul><li v-for="limitation in detail.coverage.limitations" :key="limitation">{{ limitation }}</li></ul></details>

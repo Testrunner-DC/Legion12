@@ -1708,13 +1708,14 @@ const contracts = [
       panel.includes('value.toISOString().slice(0, 10)') && panel.includes('today.getTime() - 29 * 86400000'))
     && adminCardAnalytics.includes('from: utcDateInput(thirtyDayStart), to: utcDateInput(today)')
     && adminMasterAnalytics.includes('const to = ref(dateText(today))')
-    && platform.split('fromUtc: analyticsDateBoundary(query.from), toUtc: analyticsDateBoundary(query.to, true)').length === 4
+    && platform.includes('analyticsDateBoundary(value: string | undefined, inclusiveEnd = false, beijing = false)')
+    && platform.split('fromUtc: analyticsDateBoundary(query.from, false, query.beijing), toUtc: analyticsDateBoundary(query.to, true, query.beijing)').length === 4
     && adminCardAnalytics.includes('平均携带数量') && adminCardAnalytics.includes('averageQuantity.toFixed(2)')
     && !adminCardAnalytics.includes('v-model="filters.mode"')
     && adminCardAnalytics.includes('filters.effectVersion') && adminCardAnalytics.includes('sampleStructure?.distinctPlayers')
     && adminCardAnalytics.includes('comparison?.delta') && adminCardAnalytics.includes("interval?.status !== 'available'")
     && !adminCardAnalytics.includes('winRateDelta >= .05')
-    && platform.includes('AdminAnalyticsConfidenceInterval') && platform.includes('averageQuantity: number'), '单卡仅分析排位并默认当前卡效版本，卡牌与主宰按 UTC 开局日查询近 30 日，保留玩家样本结构和分层差值，仅用可用区间判断方向'],
+    && platform.includes('AdminAnalyticsConfidenceInterval') && platform.includes('averageQuantity: number'), '单卡仅分析排位并默认当前卡效版本，卡牌与主宰默认 UTC 开局日，平衡总览下钻沿用北京自然日，保留玩家样本结构和分层差值，仅用可用区间判断方向'],
   [l12ServerSources.includes('PrepareAnalyticsScopeAsync')
     && l12ServerSources.includes('CREATE TEMP TABLE l12_analytics_eligible')
     && l12ServerSources.includes('CREATE TEMP TABLE l12_analytics_fact_stats')

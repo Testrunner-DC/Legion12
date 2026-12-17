@@ -50,6 +50,14 @@ if (!process.argv.includes('--child')) {
     }).outputText
     const request = new Function('platformRequest','exports', code + '\nreturn request')(url => new URL(url, 'http://localhost').searchParams, {})
     const run = q => api === 'cardAnalyticsDetail' ? request('A', q) : request(q)
+    await check(api + ' Beijing quarter boundaries and environment pin', () => {
+      const query = run({ from:'2026-01-01', to:'2026-01-01', beijing:true, effectVersion:'env:reviewed', frozen:true })
+      assert.equal(query.get('fromUtc'), '2025-12-31T16:00:00.000Z')
+      assert.equal(query.get('toUtc'), '2026-01-01T16:00:00.000Z')
+      assert.equal(query.get('effectVersion'), 'env:reviewed')
+      assert.equal(query.has('beijing') || query.has('frozen'),false)
+      assert.equal(run({to:'2026-03-08T03:00:00-07:00',beijing:true}).get('toUtc'), '2026-03-08T03:00:00-07:00')
+    })
     await check(api + ' UTC start, exclusive end and exact instants', () => {
       for (const [date, next] of [['2026-03-08','2026-03-09'],['2026-11-01','2026-11-02'],['2024-02-29','2024-03-01'],['2026-12-31','2027-01-01']]) {
         const query = run({ from: date, to: date })
@@ -61,6 +69,30 @@ if (!process.argv.includes('--child')) {
       for (const from of ['2026-02-29', '2026-13-01', '0000-03-02']) assert.throws(() => run({from}), /日期/)
     })
   }
+  await check('balance snapshots, version paging and master projections retain calendar', () => {
+    const url = tree.statements.find(s=>ts.isFunctionDeclaration(s) && s.name?.text==='balanceURL')
+    const members = adminApi.initializer.properties.filter(p=>['balanceVersions','balanceOverview','balanceCards','masterProjection'].includes(p.name?.getText(tree)))
+    const src = helpers.concat(url).map(n=>n.getText(tree)).join('\n') + '\nconst api = {' + members.map(n=>n.getText(tree)).join(',') + '}'
+    const code = ts.transpileModule(src,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText
+    const api = new Function('platformRequest','exports',code+'\nreturn api')(path=>new URL(path,'http://localhost').searchParams,{})
+    const query = {from:'2024-02-29',to:'2024-02-29',minimumSample:10,beijing:true,effectVersion:'all',frozen:true}
+    const latest = api.balanceOverview({...query,latest:true})
+    const versions = api.balanceVersions({...query,latest:true},2)
+    const slice = api.balanceCards(query,'all',3,'sample')
+    const previous = api.masterProjection('previous',query)
+    assert.equal(latest.get('prepared'),'latest')
+    assert.equal(slice.get('prepared'),'snapshot')
+    assert.equal(slice.get('snapshot'),'sample')
+    assert.equal(versions.has('prepared') || versions.has('snapshot'),false)
+    assert.equal(versions.get('slice'),'2')
+    assert.equal(versions.get('group'),'versions')
+    for(const data of [latest,slice,versions,previous]){
+      assert.equal(data.get('fromUtc'),'2024-02-28T16:00:00.000Z')
+      assert.equal(data.get('toUtc'),'2024-02-29T16:00:00.000Z')
+      assert.equal(data.get('effectVersion'),'all')
+      assert.equal(data.has('beijing'),false)
+    }
+  })
   await check('literal inclusive dates', async () => {
     await invoke({ from: '2026-09-16', to: '2026-10-14' })
     const params = new URL(calls.at(-1), 'http://synthetic.local').searchParams

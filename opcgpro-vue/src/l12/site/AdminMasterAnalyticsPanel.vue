@@ -37,6 +37,7 @@ const initiative = ref('')
 const excludeOutcomes = ref('')
 const currentSeason = ref<{ id: string; name: string } | null>(null)
 type MasterAppliedScope = {
+  beijing: boolean
   from: string
   to: string
   masterId: string
@@ -53,7 +54,11 @@ type MasterAppliedScope = {
 }
 const appliedScope = ref<MasterAppliedScope | null>(null)
 const today = adminStudyDate()
-const dateText = (value: Date) => value.toISOString().slice(0, 10)
+const beijing = props.initial?.scope.beijing === true
+function dateText(value: Date) {
+  if (beijing) value = new Date(value.getTime() + 8 * 3600000)
+  return value.toISOString().slice(0, 10)
+}
 const from = ref(dateText(new Date(today.getTime() - 29 * 86400000)))
 const to = ref(dateText(today))
 const cardById = computed(() => new Map(cards.value.map(card => [card.id, card])))
@@ -65,12 +70,14 @@ const masterScopeSummary = computed(() => appliedScope.value?.seasonId
   ? `本赛季 · ${appliedScope.value.seasonName || appliedScope.value.seasonId}`
   : appliedScope.value ? `${appliedScope.value.from || '未设置开始日'} 至 ${appliedScope.value.to || '未设置结束日'}${appliedScope.value.to === dateText(new Date()) ? ' · 今日未结束' : ''}` : '')
 const masterScopeSample = computed(() => report.value
-  ? `${report.value.items.reduce((total, item) => total + item.participantSamples, 0)} 份参赛方样本 · ${appliedScope.value?.effectVersion === 'all' ? '全部已记录卡效版本' : appliedScope.value?.effectVersion === 'current' ? '查询时当前卡效版本' : '指定卡效版本'}` : '')
+  ? `${report.value.items.reduce((total, item) => total + item.participantSamples, 0)} 份参赛方样本 · ${appliedScope.value?.effectVersion === 'all' ? '全部已记录卡效版本' : appliedScope.value?.effectVersion === 'current' ? '查询时当前卡效版本' : appliedScope.value?.effectVersion === 'environment' ? '当前平衡环境' : appliedScope.value?.effectVersion.startsWith('env:') ? '平衡环境 ' + appliedScope.value.effectVersion.slice(4) : '指定卡效版本'}` : '')
 const masterScopeItems = computed(() => [
   '统计单位为参赛方 × 对局；只计入已结束、胜负明确、卡效版本有效且有精确赛后构筑快照的排位。',
   appliedScope.value?.effectVersion === 'all'
     ? '卡效版本按引擎构建＋卡池标识；全部版本为跨版本描述性观察，主宰总览未按版本分层，不能据此判断平衡变化。'
-    : '卡效版本按引擎构建＋卡池标识。仅匹配查询的卡效版本，不合并旧版本事实。',
+    : appliedScope.value?.effectVersion.startsWith('env:') || appliedScope.value?.effectVersion === 'environment'
+      ? '仅合并已核准属于同一平衡环境的构建，未归组的构建只看自身。'
+      : '卡效版本按引擎构建＋卡池标识。仅匹配查询的卡效版本，不合并旧版本事实。',
   '作废／暂扣对局及禁用／删除账号参与的对局不计；日期范围按对局开始时间筛选。',
   `先手与后手各用本组份数。各项胜率需满 ${minimum.value} 份，低样本保留数量且不参与胜率排名。附表只列携带不少于 ${queryMinimum(minimumSample.value)} 份的卡牌。`,
   '无样本或低样本不代表记录丢失；切换版本会改变纳入范围。版本分布按实际开局时间计算。',
@@ -177,7 +184,7 @@ let loadRequest = 0
 let disposed = false
 function currentScope(): MasterAppliedScope {
   const seasonId = range.value === 'season' ? currentSeason.value?.id || '' : ''
-  return { from: from.value, to: to.value, masterId: selectedMasterId.value, range: range.value,
+  return { beijing, from: from.value, to: to.value, masterId: selectedMasterId.value, range: range.value,
     sort: sort.value, minimumSample: queryMinimum(minimumSample.value), seasonId, seasonName: seasonId === currentSeason.value?.id ? currentSeason.value?.name || '' : '',
     effectVersion: effectVersion.value, opponentMasterId: opponentMasterId.value, initiative: initiative.value,
     excludeOutcomes: excludeOutcomes.value,
@@ -206,7 +213,7 @@ async function load() {
   const nextScope = currentScope()
   const scopeKey = JSON.stringify(nextScope)
   const isCurrent = () => !disposed && request === loadRequest && scopeKey === JSON.stringify(currentScope())
-  const query = { from: nextScope.from, to: nextScope.to, masterId: nextScope.masterId,
+  const query = { beijing: nextScope.beijing, from: nextScope.from, to: nextScope.to, masterId: nextScope.masterId,
     seasonId: nextScope.seasonId, effectVersion: nextScope.effectVersion, minimumSample: nextScope.minimumSample, sort: nextScope.sort,
     excludeOutcomes: nextScope.excludeOutcomes, opponentMasterId: nextScope.opponentMasterId, initiative: nextScope.initiative }
   loading.value = true
@@ -219,7 +226,9 @@ async function load() {
       throw new Error('结束原因筛选与返回范围不一致，请重新查询')
     const applied = (nextScope.masterId ? next.cards?.summary?.versionScope : next.versionScope)?.appliedEffectVersion
     const requested = nextScope.effectVersion
-    if (requested === 'all' ? applied != null : requested !== 'current' && applied !== requested)
+    if (requested === 'all' ? applied != null
+      : requested === 'environment' ? !applied || ['all', 'environment', 'current'].includes(applied)
+      : requested === 'current' ? applied?.startsWith('env:') : applied !== requested)
       throw new Error('主宰卡效版本与请求不一致，请重新查询')
     if (!nextScope.masterId) baseReport = { scope: nextScope, data: next }
     report.value = next
@@ -257,10 +266,10 @@ onMounted(async () => {
 
 <template>
   <section class="master-analytics">
-    <div class="master-tools"><fieldset><legend>UTC 开局日</legend><button :class="{ active: range === '7d' }" @click="setRange('7d')">近 7 天</button><button :class="{ active: range === '30d' }" @click="setRange('30d')">近 30 天</button><button :class="{ active: range === 'season' }" :disabled="!currentSeason" @click="setRange('season')">本赛季</button></fieldset><label class="until"><input type="checkbox" v-model="throughYesterday" :disabled="range === 'season' || range === 'custom'" @change="setRange(range)">截至昨日</label><label>卡效版本<select v-model="effectVersion" aria-label="卡效版本" @change="load()"><option value="current">当前版本</option><option value="all">全部已记录版本</option><option v-if="effectVersion !== 'all' && effectVersion !== 'current'" :value="effectVersion">指定卡效版本</option></select></label><label>最低样本<input v-model.number="minimumSample" type="number" min="1" max="1000" @change="load()" /></label><label>列表排序<select v-model="sort" @change="load()"><option value="usage-rate">使用率</option><option value="win-rate">胜率</option></select></label><button class="refresh" :disabled="loading" @click="load()">{{ loading ? '读取中…' : '刷新' }}</button></div>
+    <div class="master-tools"><fieldset><legend>{{ beijing ? '北京开局日' : 'UTC 开局日' }}</legend><button :class="{ active: range === '7d' }" @click="setRange('7d')">近 7 天</button><button :class="{ active: range === '30d' }" @click="setRange('30d')">近 30 天</button><button :class="{ active: range === 'season' }" :disabled="!currentSeason" @click="setRange('season')">本赛季</button></fieldset><label class="until"><input type="checkbox" v-model="throughYesterday" :disabled="range === 'season' || range === 'custom'" @change="setRange(range)">截至昨日</label><label>卡效版本<select v-model="effectVersion" aria-label="卡效版本" @change="load()"><option value="current">当前构建</option><option value="environment">当前平衡环境</option><option value="all">全部已记录版本</option><option v-if="effectVersion !== 'all' && effectVersion !== 'current' && effectVersion !== 'environment'" :value="effectVersion">{{ effectVersion.startsWith('env:') ? '平衡环境 ' + effectVersion.slice(4) : '指定卡效版本' }}</option></select></label><label>最低样本<input v-model.number="minimumSample" type="number" min="1" max="1000" @change="load()" /></label><label>列表排序<select v-model="sort" @change="load()"><option value="usage-rate">使用率</option><option value="win-rate">胜率</option></select></label><button class="refresh" :disabled="loading" @click="load()">{{ loading ? '读取中…' : '刷新' }}</button></div>
     <AnalyticsVersionScope v-if="report && appliedScope"
       :scope="appliedScope.masterId ? report.cards?.summary?.versionScope : report.versionScope"
-      :mode="appliedScope.effectVersion" :subject="appliedScope.masterId ? masterName(appliedScope.masterId) : '全部主宰'"
+      :beijing="beijing" :mode="appliedScope.effectVersion" :subject="appliedScope.masterId ? masterName(appliedScope.masterId) : '全部主宰'"
       @select="effectVersion = $event; load()" />
     <div class="master-tools scope-tools"><CardChoiceField v-model="opponentMasterId" label="对方主宰" hint="对方主宰" placeholder="全部主宰" :cards="cards" master-only @change="load()"/><label>先后手<select v-model="initiative" aria-label="先后手" @change="load()"><option value="">全部</option><option value="first">先手</option><option value="second">后手</option></select></label></div>
     <p v-if="errorText" role="alert">{{ errorText }}</p>
@@ -310,7 +319,7 @@ onMounted(async () => {
           :model-value="selectedMasterId" @update:model-value="chooseMaster($event, false)"/>
       </div>
       <AdminDisasterObservation v-if="report && appliedScope" :data="report.disasters" :cards="cards" :master-id="appliedScope.masterId" :minimum="minimum" />
-      <MasterDisasterStrategyPanel v-if="selected && appliedScope" :scope="{ from: appliedScope.from, to: appliedScope.to, masterId: appliedScope.masterId, seasonId: appliedScope.seasonId, effectVersion: appliedScope.effectVersion, excludeOutcomes: appliedScope.excludeOutcomes }" :cards="cards" :initial-opponent="appliedScope.opponentMasterId" :initial-initiative="appliedScope.initiative" />
+      <MasterDisasterStrategyPanel v-if="selected && appliedScope" :scope="{ beijing, from: appliedScope.from, to: appliedScope.to, masterId: appliedScope.masterId, seasonId: appliedScope.seasonId, effectVersion: appliedScope.effectVersion, excludeOutcomes: appliedScope.excludeOutcomes }" :cards="cards" :initial-opponent="appliedScope.opponentMasterId" :initial-initiative="appliedScope.initiative" />
     </template>
     <AdminDrawer v-if="inspected && !popularDeck" class="master-drawer" :title="masterName(inspected)" :index="selectedIndex" :count="overview.length" @step="inspectItem" @close="enterStudy">
       <p v-if="loading" role="status">正在读取主宰详情…</p>
@@ -320,7 +329,7 @@ onMounted(async () => {
         <p>构筑占比 {{ percent(selected.deckShare) }} · 每份平均时长 {{ Math.round(selected.averageDurationSeconds / 60) }} 分钟</p>
         <div class="observation-nav"><button @click="enterStudy">进入深度观察</button><button @click="viewPane('matrix')">全宽查看对阵矩阵</button><button @click="viewPane('disaster')">该主宰的天灾观察</button></div>
       <section class="selected-summary"><article><small>当前主宰</small><b>{{ masterName(selected.masterId) }}</b><span>以 {{ sampledRate(selected.winRate, selected.participantSamples, minimum) }} 整体胜率作为主宰内单卡比较基准</span></article><article><small>参赛方 / 去重构筑</small><b>{{ selected.participantSamples }} / {{ selected.distinctDecks }}</b><span>统计单位与卡牌数据一致</span></article><article><small>先手 / 后手胜率</small><b>{{ sampledRate(selected.firstWinRate, selected.firstSamples, minimum) }} / {{ sampledRate(selected.secondWinRate, selected.secondSamples, minimum) }}</b><span>{{ selected.firstSamples }} / {{ selected.secondSamples }} 份样本</span></article></section>
-      <section class="panel trend"><header><h3>胜率与使用趋势</h3><p>按 UTC 开局日统计，柱高为样本量，标签为胜率。</p></header><div v-horizontal-scroll-arrows="'主宰逐日趋势'" class="trend-bars"><article v-for="day in report?.trend || []" :key="day.date"><i :style="{ height: `${Math.max(3, day.samples / maximumTrend * 100)}%` }"></i><b>{{ sampledRate(day.winRate, day.samples, minimum) }}</b><small>{{ day.date.slice(5) }} · {{ day.samples }}</small></article></div></section>
+      <section class="panel trend"><header><h3>胜率与使用趋势</h3><p>按{{ beijing && appliedScope?.from && appliedScope?.to ? "北京" : " UTC " }}开局日统计，柱高为样本量，标签为胜率。</p></header><div v-horizontal-scroll-arrows="'主宰逐日趋势'" class="trend-bars"><article v-for="day in report?.trend || []" :key="day.date"><i :style="{ height: `${Math.max(3, day.samples / maximumTrend * 100)}%` }"></i><b>{{ sampledRate(day.winRate, day.samples, minimum) }}</b><small>{{ day.date.slice(5) }} · {{ day.samples }}</small></article></div></section>
       <section class="panel master-cards">
         <header><div><h3>主宰内单卡表现</h3><p>两组各满 {{ minimum }} 份时按上手胜率差降序排列，其余按携带份数排列。</p></div><CardHandScope :minimum="minimum" /></header>
         <article v-for="item in report?.cards?.items || []" :key="item.cardId">
@@ -336,7 +345,7 @@ onMounted(async () => {
       </template>
     </AdminDrawer>
     <DeckSnapshotViewer v-if="popularDeck && selected" :entries="popularDeck.cards" :catalog="cards" :master-id="selected.masterId" :title="`${masterName(selected.masterId)} · 热门构筑`" :deck-name="`${masterName(selected.masterId)} 热门构筑`" eyebrow="统计构筑快照" @close="popularDeck = null" @notice="emit('notice', $event)">
-      <ScopedDisasterAnalytics v-if="appliedScope" :key="popularDeck.signature" :scope="{ from: appliedScope.from, to: appliedScope.to, masterId: appliedScope.masterId, opponentMasterId: appliedScope.opponentMasterId, initiative: appliedScope.initiative, seasonId: appliedScope.seasonId, effectVersion: appliedScope.effectVersion, excludeOutcomes: appliedScope.excludeOutcomes }" :deck-signature="popularDeck.signature" :cards="cards" title="所选热门构筑的天灾禁选分析" />
+      <ScopedDisasterAnalytics v-if="appliedScope" :key="popularDeck.signature" :scope="{ beijing, from: appliedScope.from, to: appliedScope.to, masterId: appliedScope.masterId, opponentMasterId: appliedScope.opponentMasterId, initiative: appliedScope.initiative, seasonId: appliedScope.seasonId, effectVersion: appliedScope.effectVersion, excludeOutcomes: appliedScope.excludeOutcomes }" :deck-signature="popularDeck.signature" :cards="cards" title="所选热门构筑的天灾禁选分析" />
     </DeckSnapshotViewer>
   </section>
 </template>

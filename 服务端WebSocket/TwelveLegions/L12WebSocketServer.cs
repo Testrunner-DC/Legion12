@@ -534,10 +534,11 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 if (QueryValue(request, "view") == "balance")
                 {
                     var source = AdminRecorder(request);
+                    var prepared = QueryValue(request, "prepared");
                     var balance = await source.ReadBalanceAsync(CardAnalyticsQuery(request),
-                        cancellation.Token, timing, ReferenceEquals(source, _recorder),
+                        cancellation.Token, timing, ReferenceEquals(source, _recorder) && prepared is "latest" or "snapshot",
                         QueryValue(request, "group"), QueryInt(request, 1, "slice"), QueryValue(request, "snapshot"),
-                        QueryValue(request, "prepared") == "latest");
+                        prepared == "latest");
                     _platform.RecordAdminRead(authenticated.Account, permission, "analytics", "read-card-balance",
                         "cards", AuditContext(request, permission), cancellation.Token);
                     return Results.Ok(balance);

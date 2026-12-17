@@ -1674,7 +1674,7 @@ function analyticsUtcDate(value: string | undefined) {
   return day
 }
 
-export function analyticsDateBoundary(value: string | undefined, inclusiveEnd = false) {
+export function analyticsDateBoundary(value: string | undefined, inclusiveEnd = false, beijing = false) {
   if (!value) return undefined
   // Explicit instants already describe the requested boundary, including any offset.
   if (/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/i.test(value) && Number.isFinite(Date.parse(value))) {
@@ -1687,6 +1687,11 @@ export function analyticsDateBoundary(value: string | undefined, inclusiveEnd = 
   if (inclusiveEnd) {
     if (day === '9999-12-31') throw new Error('统计结束日期超出范围')
     midnight.setUTCDate(midnight.getUTCDate() + 1)
+  }
+  // Calendar inputs on the balance surface use Beijing midnight regardless of the browser zone.
+  if (beijing) {
+    midnight.setUTCHours(-8)
+    if (!midnight.getUTCFullYear()) throw new Error('统计开始日期超出范围')
   }
   return midnight.toISOString()
 }
@@ -1701,9 +1706,12 @@ export function localDateBoundary(value: string | undefined, inclusiveEnd = fals
 function balanceURL(query: import('./site/balanceOverview').BalanceScope, extra: Record<string,string> = {}) {
   const params = new URLSearchParams({view:'balance', effectVersion:query.effectVersion,
     minimumSampleSize:String(query.minimumSample), ...extra})
-  if(query.latest) params.set('prepared','latest')
-  if (query.from) params.set('fromUtc',analyticsDateBoundary(query.from)!)
-  if (query.to) params.set('toUtc',analyticsDateBoundary(query.to,true)!)
+  if (extra.group !== 'versions') {
+    if (query.latest) params.set('prepared', 'latest')
+    else if (query.frozen) params.set('prepared', 'snapshot')
+  }
+  if (query.from) params.set('fromUtc', analyticsDateBoundary(query.from, false, query.beijing)!)
+  if (query.to) params.set('toUtc', analyticsDateBoundary(query.to, true, query.beijing)!)
   if (query.seasonId) params.set('seasonId',query.seasonId)
   if (query.excludeOutcomes) params.set('excludeOutcomes',query.excludeOutcomes)
   return '/api/admin/analytics/cards?' + params
@@ -1738,41 +1746,46 @@ export const adminApi = {
   },
   balanceOverview: (query: import('./site/balanceOverview').BalanceScope) =>
     platformRequest<import('./site/balanceOverview').BalanceReport>(balanceURL(query)),
+  balanceVersions: (query: import('./site/balanceOverview').BalanceScope, page: number) =>
+    platformRequest<{ page: number; total: number; items: {
+      effectVersion: string; environment: string; matches: number; samples: number
+      firstUtc: string; lastUtc: string; rulesVersion?: string | null; seasonId?: string | null
+    }[] }>(balanceURL(query, { group: 'versions', slice: String(page) })),
   balanceResearch: <T>(query: import('./site/balanceOverview').BalanceScope, group: string, page: number, snapshot: string) =>
     platformRequest<T>(balanceURL(query, { group, slice: String(page), snapshot })),
   balanceCards: (query: import('./site/balanceOverview').BalanceScope, group: string, page: number, snapshot: string) =>
     platformRequest<import('./site/balanceOverview').BalanceSlice>(balanceURL(query, { group, slice: String(page), snapshot })),
-  cardAnalytics: (query: { excludeOutcomes?: string; cursor?: string; page?: number; limit?: number; sort?: string; direction?: 'asc'|'desc'; from?: string; to?: string; mode?: string; masterId?: string; opponentMasterId?: string; initiative?: string; rulesVersion?: string; effectVersion?: string; seasonId?: string; search?: string; minimumSample?: number } = {}) => {
+  cardAnalytics: (query: { beijing?: boolean; excludeOutcomes?: string; cursor?: string; page?: number; limit?: number; sort?: string; direction?: 'asc'|'desc'; from?: string; to?: string; mode?: string; masterId?: string; opponentMasterId?: string; initiative?: string; rulesVersion?: string; effectVersion?: string; seasonId?: string; search?: string; minimumSample?: number } = {}) => {
     const params = new URLSearchParams()
-    const mapped = { ...query, modeId: query.mode, fromUtc: analyticsDateBoundary(query.from), toUtc: analyticsDateBoundary(query.to, true), minimumSampleSize: query.minimumSample }
-    ;['mode', 'from', 'to', 'minimumSample'].forEach(key => delete (mapped as Record<string, unknown>)[key])
+    const mapped = { ...query, modeId: query.mode, fromUtc: analyticsDateBoundary(query.from, false, query.beijing), toUtc: analyticsDateBoundary(query.to, true, query.beijing), minimumSampleSize: query.minimumSample }
+    ;['mode', 'from', 'to', 'minimumSample', 'beijing', 'latest', 'frozen'].forEach(key => delete (mapped as Record<string, unknown>)[key])
     Object.entries(mapped).forEach(([key, value]) => { if (value !== undefined && value !== '') params.set(key, String(value)) })
     return platformRequest<AdminCardAnalyticsPage>(`/api/admin/analytics/cards${params.size ? `?${params}` : ''}`)
   },
-  cardAnalyticsDetail: (cardId: string, query: { excludeOutcomes?: string; from?: string; to?: string; mode?: string; masterId?: string; opponentMasterId?: string; initiative?: string; rulesVersion?: string; effectVersion?: string; seasonId?: string; minimumSample?: number } = {}) => {
+  cardAnalyticsDetail: (cardId: string, query: { beijing?: boolean; excludeOutcomes?: string; from?: string; to?: string; mode?: string; masterId?: string; opponentMasterId?: string; initiative?: string; rulesVersion?: string; effectVersion?: string; seasonId?: string; minimumSample?: number } = {}) => {
     const params = new URLSearchParams()
-    const mapped = { ...query, modeId: query.mode, fromUtc: analyticsDateBoundary(query.from), toUtc: analyticsDateBoundary(query.to, true), minimumSampleSize: query.minimumSample }
-    ;['mode', 'from', 'to', 'minimumSample'].forEach(key => delete (mapped as Record<string, unknown>)[key])
+    const mapped = { ...query, modeId: query.mode, fromUtc: analyticsDateBoundary(query.from, false, query.beijing), toUtc: analyticsDateBoundary(query.to, true, query.beijing), minimumSampleSize: query.minimumSample }
+    ;['mode', 'from', 'to', 'minimumSample', 'beijing', 'latest', 'frozen'].forEach(key => delete (mapped as Record<string, unknown>)[key])
     Object.entries(mapped).forEach(([key, value]) => { if (value !== undefined && value !== '') params.set(key, String(value)) })
     return platformRequest<AdminCardAnalyticsDetail>(`/api/admin/analytics/cards/${encodeURIComponent(cardId)}${params.size ? `?${params}` : ''}`)
   },
   masterProjection: <T>(view: 'previous' | 'study', query: {
     from: string; to: string; masterId?: string; opponentMasterId?: string; initiative?: string
     effectVersion: string; seasonId?: string; minimumSample: number; excludeOutcomes?: string
-    focusCard?: string; companion?: string; page?: number
+    beijing?: boolean; focusCard?: string; companion?: string; page?: number
   }) => {
-    const { from, to, minimumSample, ...filters } = query
+    const { from, to, beijing, minimumSample, ...filters } = query
     const params = new URLSearchParams({ view, minimumSampleSize: String(minimumSample) })
-    Object.entries({ ...filters, fromUtc: analyticsDateBoundary(from), toUtc: analyticsDateBoundary(to, true) })
+    Object.entries({ ...filters, fromUtc: analyticsDateBoundary(from, false, beijing), toUtc: analyticsDateBoundary(to, true, beijing) })
       .forEach(([key, value]) => { if (value !== undefined && value !== '') params.set(key, String(value)) })
     return platformRequest<T>(`/api/admin/analytics/masters?${params}`)
   },
-  masterAnalytics: (query: { excludeOutcomes?: string; from?: string; to?: string; masterId?: string; opponentMasterId?: string; initiative?: string
+  masterAnalytics: (query: { beijing?: boolean; excludeOutcomes?: string; from?: string; to?: string; masterId?: string; opponentMasterId?: string; initiative?: string
     rulesVersion?: string; effectVersion?: string; seasonId?: string; minimumSample?: number; sort?: string
     disasterMode?: string; disasterPoolId?: string; disasterOrigin?: string } = {}) => {
     const params = new URLSearchParams()
-    const mapped = { ...query, fromUtc: analyticsDateBoundary(query.from), toUtc: analyticsDateBoundary(query.to, true), minimumSampleSize: query.minimumSample }
-    ;['from', 'to', 'minimumSample'].forEach(key => delete (mapped as Record<string, unknown>)[key])
+    const mapped = { ...query, fromUtc: analyticsDateBoundary(query.from, false, query.beijing), toUtc: analyticsDateBoundary(query.to, true, query.beijing), minimumSampleSize: query.minimumSample }
+    ;['from', 'to', 'minimumSample', 'beijing', 'latest', 'frozen'].forEach(key => delete (mapped as Record<string, unknown>)[key])
     Object.entries(mapped).forEach(([key, value]) => { if (value !== undefined && value !== '') params.set(key, String(value)) })
     return platformRequest<AdminMasterAnalyticsReport>(`/api/admin/analytics/masters${params.size ? `?${params}` : ''}`)
   },

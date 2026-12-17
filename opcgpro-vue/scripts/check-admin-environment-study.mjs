@@ -20,6 +20,26 @@ const report = {environment,outcomes:{selected:100,visible:117,insufficient:0,un
 const old = {...report, environment:{...environment,firstWins:51,secondWins:49},
   shares:[{masterId:'M',participantSamples:90},{masterId:'N',participantSamples:110}]}
 assert.equal(comparisonBlock(report,old,7,30),'')
+const beijing = { ...scope, beijing:true, effectVersion:'env:reviewed' }
+assert.equal(previousWindow(beijing,Date.parse('2026-09-07T15:59:59Z')),null)
+assert.deepEqual(previousWindow(beijing,Date.parse('2026-09-07T16:00:00Z')),window)
+assert.equal(studyQuery(beijing).beijing,true)
+assert.equal(studyQuery(beijing).effectVersion,'env:reviewed')
+const group = (data, versions) => ({...data,versionScope:{
+  appliedEffectVersion:'env:reviewed', environment:{...data.versionScope.environment,versions:versions.length},
+  groups:versions.map(effectVersion=>({...data.versionScope.groups[0],effectVersion}))
+}})
+const nowEnv=group(report,['v2','v3']), beforeEnv=group(old,['v1'])
+assert.equal(comparisonBlock(nowEnv,beforeEnv,7,30),'')
+for(const patch of [
+  s=>s.groups[1].rulesVersion=null, s=>s.groups[1].seasonId='S2', s=>s.groups[1].effectVersion='unknown',
+  s=>s.groups.pop(), s=>s.appliedEffectVersion='env:other', s=>s.appliedEffectVersion=null,
+  s=>s.groups[1].effectVersion=s.groups[0].effectVersion,
+]){
+  const changed=structuredClone(nowEnv)
+  patch(changed.versionScope)
+  assert.ok(comparisonBlock(changed,beforeEnv,7,30))
+}
 for (const dim of ['effectVersion','rulesVersion','seasonId']) {
   const other = structuredClone(old)
   other.versionScope.groups[0][dim] = 'changed'
@@ -115,12 +135,17 @@ try {
     await page.getByText('未知',{exact:true}).waitFor()
     await fit('tiers-'+width)
     await click('组合与节奏')
-    await page.locator('.study select').first().selectOption('A')
-    await page.locator('.study select').last().selectOption('B')
+    const choose = async (slot, name) => {
+      const title = '选择卡牌 ' + slot
+      await page.getByRole('button', {name:title, exact:true}).click()
+      await page.getByRole('dialog', {name:title}).getByTitle('选择测试' + name, {exact:true}).click()
+    }
+    await choose('A', '丙')
+    await choose('B', '丁')
     await click('比较携带组合')
     await page.getByText('同时携带').waitFor()
     await fit('combo-'+width)
-    await page.locator('.study select').last().selectOption('M')
+    await choose('B', '甲')
     assert.equal(await page.getByText('同时携带').count(),0)
     assert.deepEqual(await page.evaluate(()=>window.calls),['previous','study','study'])
   }

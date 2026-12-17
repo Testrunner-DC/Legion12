@@ -11,12 +11,12 @@ export interface PublicDisasterStatistics {
   status: string; usableMatches: number; recentDays: number; minimumMatches: number
   items: Array<{ cardId: string; opportunities: number; bans: number; banRate?: number | null }>
 }
-export type DisasterAnalyticsScope = Record<string, string | number | undefined>
+export type DisasterAnalyticsScope = Record<string, string | number | boolean | undefined> & { masterId?: string | number; beijing?: boolean }
 export function scopedDisasterPath(scope: DisasterAnalyticsScope, cardId?: string, signature?: string) {
   const query = new URLSearchParams()
   for (const [key, value] of Object.entries(scope)) {
-    if (value === undefined || value === '') continue
-    if (key === 'from' || key === 'to') query.set(key === 'from' ? 'fromUtc' : 'toUtc', analyticsDateBoundary(String(value), key === 'to')!)
+    if (value === undefined || value === '' || key === 'beijing' || key === 'latest' || key === 'frozen') continue
+    if (key === 'from' || key === 'to') query.set(key === 'from' ? 'fromUtc' : 'toUtc', analyticsDateBoundary(String(value), key === 'to', scope.beijing === true)!)
     else query.set(key === 'minimumSample' ? 'minimumSampleSize' : key, String(value))
   }
   if (cardId) query.set('includedCardId', cardId)

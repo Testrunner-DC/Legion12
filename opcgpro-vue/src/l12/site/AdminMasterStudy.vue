@@ -146,7 +146,7 @@ function switchView(key: keyof typeof views) {
             <button v-for="(title, key) in ranges" :key="key" :aria-pressed="range === key" @click="range = key">{{ title }}</button>
           </div>
           <p v-if="view === 'pairs'">A 为 {{ name(candidates[0]) }}，B 为 {{ name(candidates[1]) }}。按完整构筑分组，仅列有样本的组。首次打出 A 仅计有精确记录的参赛方，压实后的历史记录只有回合，轮次仅取保留的原始明细。未打出或缺记录均不补零。</p>
-          <p v-else-if="range === 'versions'">每行单列卡效、赛季和规则。版本之间未确认平衡等价性，仅供描述性对照。</p>
+          <p v-else-if="range === 'versions'">每行单列卡效、赛季和规则。{{ scope.effectVersion.startsWith('env:') ? '当前仅展示同一已核准平衡环境内的构建。' : '跨版本仅供描述性对照。' }}</p>
           <p v-else-if="range === 'days'">仅列存在样本的日期。缺日不补零，跨版本日期不推断平衡变化。</p>
           <p v-else-if="range === 'tiers'">取该局结算前的段位。定级中与无匹配记录的样本单列。</p>
           <small class="narrow-note">左右滑动查看其余指标，首列固定。</small>

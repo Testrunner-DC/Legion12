@@ -98,7 +98,9 @@ public sealed class AdminSampleTests(ITestOutputHelper log)
             Assert.Equal(slot.AddDays(1),MatchRecorder.BalanceSlot(beijing.AddDays(1)));
             Assert.Equal(TimeSpan.FromSeconds(1),MatchRecorder.BalanceWakeDelay(beijing.AddSeconds(-1),TimeSpan.FromMinutes(5)));
             var excluded = data.Platform.ReadCommittedStatisticsExclusions();
-            var prepared = q with { FromUtc=today.AddDays(-30), ToUtc=today, MinimumSampleSize=10,
+            var midnight = slot.AddHours(-5);
+            Assert.Equal(0, midnight.ToOffset(TimeSpan.FromHours(8)).Hour);
+            var prepared = q with { FromUtc=midnight.AddDays(-30), ToUtc=midnight, MinimumSampleSize=10,
                 ExcludedMatchIds=excluded.MatchIds.ToArray(), ExcludedAccountIds=excluded.AccountIds.ToArray() };
             Task<object> GetReport(L12CardAnalyticsQuery query) =>
                 recorder.ReadBalanceAsync(query, default, new CardAnalyticsRequestTiming(), true);
@@ -107,7 +109,7 @@ public sealed class AdminSampleTests(ITestOutputHelper log)
             await recorder.PrepareBalanceWindowsAsync(data.Platform,slot.AddSeconds(-1),default);
             var previous = JsonSerializer.SerializeToElement(await recorder.ReadBalanceAsync(prepared,default,new(),true,latest:true));
             Assert.True(previous.GetProperty("Previous").GetBoolean());
-            Assert.Equal(today.AddDays(-2).ToString("yyyy-MM-dd"),previous.GetProperty("Through").GetString());
+            Assert.Equal(today.AddDays(-1).ToString("yyyy-MM-dd"),previous.GetProperty("Through").GetString());
             var oldStamp = previous.GetProperty("Snapshot").GetString();
             await Assert.ThrowsAsync<CardAnalyticsUnavailableException>(() => GetReport(prepared));
             var clock = Stopwatch.StartNew();
@@ -120,7 +122,7 @@ public sealed class AdminSampleTests(ITestOutputHelper log)
             Assert.True(json.GetProperty("Scheduled").GetBoolean());
             Assert.Equal(120, json.GetProperty("Environment").GetProperty("Matches").GetInt32());
             var stamp = json.GetProperty("Snapshot").GetString();
-            var weekView = JsonSerializer.SerializeToElement(await GetReport(prepared with {FromUtc=today.AddDays(-7)}));
+            var weekView = JsonSerializer.SerializeToElement(await GetReport(prepared with {FromUtc=midnight.AddDays(-7)}));
             Assert.Equal(28, weekView.GetProperty("Environment").GetProperty("Matches").GetInt32());
             var next = await recorder.ReadBalanceAsync(prepared, default, hit, true, "all", 2, stamp);
             Assert.InRange(JsonSerializer.SerializeToElement(next).GetProperty("Items").GetArrayLength(),1,12);
@@ -156,7 +158,7 @@ public sealed class AdminSampleTests(ITestOutputHelper log)
             var latest = JsonSerializer.SerializeToElement(await recorder.ReadBalanceAsync(prepared,default,new(),true,latest:true));
             Assert.Equal(stamp,latest.GetProperty("Snapshot").GetString());
             Assert.False(latest.GetProperty("Previous").GetBoolean());
-            Assert.Equal(today.AddDays(-1).ToString("yyyy-MM-dd"),latest.GetProperty("Through").GetString());
+            Assert.Equal(today.ToString("yyyy-MM-dd"),latest.GetProperty("Through").GetString());
             Assert.NotEqual(oldStamp,stamp);
             await Assert.ThrowsAsync<CardAnalyticsUnavailableException>(() =>
                 recorder.ReadBalanceAsync(prepared,default,hit,true,"research",1,oldStamp));

@@ -79,6 +79,25 @@ public sealed class DisasterSetupAnalyticsHttpTests
                 Assert.DoesNotContain("synthetic-account", text);
                 Assert.DoesNotContain("fingerprint", text, StringComparison.OrdinalIgnoreCase);
             }
+            const string allBalance = "/api/admin/analytics/cards?view=balance&effectVersion=all&minimumSampleSize=1";
+            using (var anonymousReport = await http.Get(allBalance,null))
+                Assert.Equal(HttpStatusCode.Unauthorized,anonymousReport.StatusCode);
+            using (var aggregate = await http.Get(allBalance,analytics.Token))
+            {
+                aggregate.EnsureSuccessStatusCode();
+                using var doc = JsonDocument.Parse(await aggregate.Content.ReadAsStringAsync());
+                var ver = doc.RootElement.GetProperty("versionScope");
+                Assert.True(!ver.TryGetProperty("appliedEffectVersion",out var selected) || selected.ValueKind==JsonValueKind.Null);
+                Assert.Equal(1,ver.GetProperty("environment").GetProperty("matches").GetInt32());
+                Assert.DoesNotContain(f.Game.State.MatchId,doc.RootElement.GetRawText());
+            }
+            using (var versions = await http.Get(allBalance+"&group=versions&slice=1",analytics.Token))
+            {
+                versions.EnsureSuccessStatusCode();
+                using var doc = JsonDocument.Parse(await versions.Content.ReadAsStringAsync());
+                var entry = Assert.Single(doc.RootElement.GetProperty("items").EnumerateArray());
+                Assert.Equal(f.Game.AnalyticsEffectVersion,entry.GetProperty("effectVersion").GetString());
+            }
             var exact = Uri.EscapeDataString(f.Game.AnalyticsEffectVersion);
             var exactUri = cardUri.Replace("effectVersion=all", "effectVersion=" + exact, StringComparison.Ordinal);
             using (var detail = await http.Get(exactUri, analytics.Token))

@@ -18,6 +18,7 @@ public sealed partial class MatchRecorder
         var value = requested?.Trim();
         if (string.IsNullOrEmpty(value) || value == "current") return CurrentAnalyticsEffectVersion;
         if (value == "all") return null;
+        if (value == "environment") return CurrentBalanceEnvironment;
         if (value.Length > 160) throw new ArgumentException("卡效版本标识过长");
         return value;
     }

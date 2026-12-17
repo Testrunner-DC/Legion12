@@ -22,7 +22,8 @@ internal sealed class BalancePreparation(MatchRecorder recorder, L12PlatformStor
 
 public sealed partial class MatchRecorder
 {
-    private sealed record PreparedBalance(string Key, DateTimeOffset Slot, BalanceBundle Bundle, Research? Study = null);
+    private sealed record PreparedBalance(string Key, DateTimeOffset Slot, BalanceBundle Bundle,
+        string ServedVersion, Research? Study = null);
     private readonly Dictionary<int, PreparedBalance> _preparedBalance = [];
     private readonly object _balanceGate = new();
     private long _balanceRevision;
@@ -66,11 +67,14 @@ public sealed partial class MatchRecorder
         return until < maximum ? until : maximum;
     }
 
-    private int ScheduledDays(L12CardAnalyticsQuery scope, bool latest)
+    // A Beijing 05:00 slot ends its reporting period at Beijing midnight.
+    private static DateTimeOffset BalanceEnd(DateTimeOffset slot) => slot.AddHours(-5);
+
+    private int ScheduledDays(L12CardAnalyticsQuery scope, bool latest, string? snapshot)
     {
         var end = scope.ToUtc;
-        if (end == null || (!latest && end != BalanceSlot(_utcNow()).AddHours(-21)) ||
-            scope.EffectVersion != CurrentAnalyticsEffectVersion ||
+        if (end == null || (!latest && snapshot == null && end != BalanceEnd(BalanceSlot(_utcNow()))) ||
+            ((latest || snapshot == null) && scope.EffectVersion != CurrentBalanceEnvironment) ||
             scope.MinimumSampleSize != 10 || scope.RulesVersion != null ||
             scope.SeasonId != null || scope.ExcludeOutcomes != null) return 0;
         return scope.FromUtc == end.Value.AddDays(-30) ? 30 : scope.FromUtc == end.Value.AddDays(-7) ? 7 : 0;
@@ -80,7 +84,7 @@ public sealed partial class MatchRecorder
         CancellationToken token)
     {
         var slot = BalanceSlot(now);
-        var end = slot.AddHours(-21);
+        var end = BalanceEnd(slot);
         foreach (var days in new[] { 30, 7 })
         {
             token.ThrowIfCancellationRequested();
@@ -89,11 +93,12 @@ public sealed partial class MatchRecorder
             lock (_balanceGate) revision = _balanceRevision;
             var exclusions = platform.ReadCommittedStatisticsExclusions();
             var scope = BalanceScope(new L12CardAnalyticsQuery(ModeId:"ranked", MinimumSampleSize:10,
-                EffectVersion:CurrentAnalyticsEffectVersion, FromUtc:end.AddDays(-days), ToUtc:end,
+                EffectVersion:CurrentBalanceEnvironment, FromUtc:end.AddDays(-days), ToUtc:end,
                 ExcludedMatchIds:exclusions.MatchIds.ToArray(), ExcludedAccountIds:exclusions.AccountIds.ToArray()));
             var key = AnalyticsResultCacheKey("prepared-balance",scope);
             BalanceBundle? bundle = null;
             var failures = 0;
+            var served = scope;
             lock (_balanceGate)
             {
                 if (_balanceRetry.TryGetValue(days,out var retry) && retry.Key == key && retry.Slot == slot)
@@ -106,7 +111,11 @@ public sealed partial class MatchRecorder
                     if (prior.Study != null || prior.Slot > slot) continue;
                     // A late result from yesterday can change the population between passes.
                     // In that case rebuild both; otherwise only retry the missing study.
-                    if (failures == 0 || retry?.RefreshBoth != true) bundle = prior.Bundle;
+                    if (failures == 0 || retry?.RefreshBoth != true)
+                    {
+                        bundle = prior.Bundle;
+                        served = scope with { EffectVersion = prior.ServedVersion };
+                    }
                 }
             }
             try
@@ -114,14 +123,24 @@ public sealed partial class MatchRecorder
                 if (bundle == null)
                 {
                     bundle = await ComputeBalanceAsync(scope, token, new CardAnalyticsRequestTiming(), true);
+                    if (bundle.FallbackVersion is { } recent && recent != scope.EffectVersion)
+                    {
+                        var alternate = scope with { EffectVersion = recent };
+                        var next = await ComputeBalanceAsync(alternate, token, new CardAnalyticsRequestTiming(), true);
+                        if (next.Population.Matches > 0)
+                        {
+                            served = alternate;
+                            bundle = next;
+                        }
+                    }
                     token.ThrowIfCancellationRequested();
                     lock (_balanceGate)
                     {
                         if (revision != _balanceRevision) return;
-                        _preparedBalance[days] = new(key,slot,bundle);
+                        _preparedBalance[days] = new(key,slot,bundle,served.EffectVersion!);
                     }
                 }
-                var study = await PrepareResearchAsync(scope,platform,bundle.Population,token);
+                var study = await PrepareResearchAsync(served,platform,bundle.Population,token);
                 token.ThrowIfCancellationRequested();
                 lock (_balanceGate)
                 {
@@ -155,7 +174,12 @@ public sealed partial class MatchRecorder
     {
         token.ThrowIfCancellationRequested();
         var scope = BalanceScope(query);
-        var days = usePrepared ? ScheduledDays(scope,latest) : 0;
+        if (group == "versions")
+            return await ReadBalanceVersionsAsync(scope, page, token, timing);
+        var days = usePrepared ? ScheduledDays(scope,latest,snapshot) : 0;
+        string? fallbackFrom = null;
+        if (usePrepared && snapshot != null && days == 0)
+            throw new CardAnalyticsUnavailableException("balance_changed","总览范围已变化，请刷新后再查看",409);
         if (latest && days==0) throw new ArgumentException("当前范围不支持定时摘要，请刷新总览");
         DateTimeOffset? preparedSlot = null;
         var currentSlot = BalanceSlot(_utcNow());
@@ -171,13 +195,18 @@ public sealed partial class MatchRecorder
                 static CardAnalyticsUnavailableException Pending() => new("balance_preparing",
                     "服务器正在整理本期总览，请稍后刷新。仍可查看卡牌清单。",503);
                 if (!_preparedBalance.TryGetValue(days,out var result)) throw Pending();
+                if (result.Slot < currentSlot.AddDays(-1) || result.Slot > currentSlot) throw Pending();
                 if (latest)
                 {
-                    if (result.Slot < currentSlot.AddDays(-1) || result.Slot > currentSlot) throw Pending();
-                    var end = result.Slot.AddHours(-21);
+                    var end = BalanceEnd(result.Slot);
                     scope = scope with { FromUtc=end.AddDays(-days),ToUtc=end };
                 }
-                if (result.Key != AnalyticsResultCacheKey("prepared-balance",scope)) throw Pending();
+                else if (scope.EffectVersion != result.ServedVersion) throw Pending();
+                // Bind exclusions and the original request as well as the effective
+                // version. A previous environment never impersonates the live one.
+                var requested = scope with { EffectVersion = CurrentBalanceEnvironment };
+                if (result.Key != AnalyticsResultCacheKey("prepared-balance",requested)) throw Pending();
+                if (result.ServedVersion != requested.EffectVersion) fallbackFrom = requested.EffectVersion;
                 preparedSlot = result.Slot;
                 bundle = result.Bundle;
                 study = result.Study;
@@ -193,7 +222,8 @@ public sealed partial class MatchRecorder
             return study.Read(group!,page);
         }
         return bundle.Slice(group, page, snapshot, days > 0,
-            preparedSlot?.AddHours(-21).AddDays(-1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
-            preparedSlot < currentSlot);
+            preparedSlot is { } slot ? BalanceEnd(slot).AddHours(8).AddDays(-1)
+                .ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : null,
+            preparedSlot < currentSlot, fallbackFrom);
     }
 }

@@ -13,7 +13,7 @@ public sealed partial class MatchRecorder
         DesignCount OnlyB, DesignCount Neither, double Gap);
     private sealed record DesignTrend(string MasterId, long Samples, long NonMirror, long Wins);
     private sealed record DesignBaseline(L12EnvironmentSummary Environment, L12VersionScope VersionScope,
-        L12AnalyticsOutcomes? Outcomes, List<DesignTrend> Masters, Dictionary<string,int> Popularity);
+        L12AnalyticsOutcomes? Outcomes, List<DesignTrend> Masters, Dictionary<string,DesignCount> Popularity);
 
     private static DesignBaseline Baseline(SqliteConnection db, SqliteTransaction tx,
         L12CardAnalyticsQuery q, L12AnalyticsOutcomes? outcomes)
@@ -30,16 +30,17 @@ public sealed partial class MatchRecorder
         using (var reader = cmd.ExecuteReader())
             while (reader.Read()) rows.Add(new(reader.GetString(0),reader.GetInt64(1),reader.GetInt64(2),reader.GetInt64(3)));
         cmd.CommandText = """
-            SELECT card_id,COUNT(*) FROM (SELECT e.match_id,e.player_index,d.card_id
+            SELECT card_id,COUNT(*),SUM(won) FROM (SELECT e.match_id,e.player_index,d.card_id,
+              MAX(e.winner=e.player_index) won
               FROM temp.l12_analytics_eligible e JOIN match_deck_cards d
               ON d.match_id=e.match_id AND d.player_index=e.player_index
               WHERE d.section='main' GROUP BY e.match_id,e.player_index,d.card_id)
             GROUP BY card_id;
             """;
-        Dictionary<string,int> usage = [];
+        Dictionary<string,DesignCount> usage = [];
         using (var reader = cmd.ExecuteReader())
-            while(reader.Read()) usage[reader.GetString(0)] = reader.GetInt32(1);
-        return new(ReadEnvironmentSummary(db,tx), ReadVersionScope(db,q,null,tx),outcomes,rows,usage);
+            while(reader.Read()) usage[reader.GetString(0)] = new(reader.GetInt32(1),reader.GetInt32(2));
+        return new(ReadEnvironmentSummary(db,tx,q), ReadVersionScope(db,q,null,tx),outcomes,rows,usage);
     }
 
     private sealed record Research(object Overview, Dictionary<string,object> Masters,
@@ -71,7 +72,7 @@ public sealed partial class MatchRecorder
                 { ToUtc=scope.FromUtc, FromUtc=scope.FromUtc-duration },token,new(),Baseline,scheduled:true);
         return await ReadStudyProjectionAsync("balance-evidence",scope,token,new(),(db,tx,q,outcomes) =>
         {
-            var env = ReadEnvironmentSummary(db,tx);
+            var env = ReadEnvironmentSummary(db,tx,q);
             if (env != expected) throw CardAnalyticsUnavailableException.Changed();
             if (env.Samples > 40000) throw new ArgumentException("深度观察超过四万份，请缩短范围");
             using var cmd = db.CreateCommand();
@@ -256,9 +257,14 @@ public sealed partial class MatchRecorder
             details[id]=new { MasterId=id, Opponents=opponents, Tiers=splits, Core=cards.Take(8).ToArray(),
                 HeadCards=variants[0].Ids };
         }
-        var trends = usage.Select(kv=>new { Id=kv.Key, N=kv.Value.Sum(x=>x.N), Wins=kv.Value.Sum(x=>x.Wins),
-            Masters=kv.Value.Count(x=>x.N>=minimum), Previous=before?.Popularity.GetValueOrDefault(kv.Key) })
-            .Where(x=>x.N>=minimum).OrderByDescending(x=>x.N).ThenBy(x=>x.Id,StringComparer.Ordinal).Cast<object>().ToArray();
+        var trends = usage.Select(kv =>
+        {
+            var prior = before?.Popularity.GetValueOrDefault(kv.Key);
+            return new { Id=kv.Key, N=kv.Value.Sum(x=>x.N), Wins=kv.Value.Sum(x=>x.Wins),
+                Masters=kv.Value.Count(x=>x.N>=minimum),
+                Previous=before?.Environment.Samples > 0 ? prior?.N ?? 0 : (int?)null,
+                PreviousWins=prior?.Wins };
+        }).Where(x=>x.N>=minimum).OrderByDescending(x=>x.N).ThenBy(x=>x.Id,StringComparer.Ordinal).Cast<object>().ToArray();
         var builds=decks.OrderByDescending(x=>x.N).ToArray();
         return new Research(new { Tempo=zone, Before=before==null?null:new{before.Environment,before.VersionScope,
             before.Outcomes,before.Masters}, Masters=overview, Variants=allBuilds, Cards=usage.Count,

@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## ADMIN-20261217-BAL13｜平衡性总览错误拒绝全部版本并在新构建缺少样本时误导观察
+
+- 状态：本地验证，未部署。无玩家对局编号。
+- 现象：旧资料可查，总览却为空或拒绝全部版本。日期、门槛和证据来源难以核对。
+- 根因：精确构建同时承担环境筛选，前端把全部版本返回的空标识当成缺失，定时整理按 UTC 整日截取。
+- 同型扫描：排位总览、清单、主宰、对阵、单卡、天灾、上期比较、版本分页及样本视图。筛选、范围变更和权限撤销后不可继续展示旧结果。
+- 改动：区分审核环境与精确身份，定时按北京开局日，回看标明真实环境，联查沿用实际范围。增加质量、版本抽屉和矩阵，区分上手未知与未上手。
+- 回归：BalanceEnvironmentTests、BalanceMetricsTests、AdminSampleTests、DisasterSetupAnalyticsHttpTests、test-balance-overview、verify-balance-overview、check-admin-environment-study。
+- 验证：A级历史分窗及 B 级本地回归详见 [BAL-1217](l12/BAL-1217.md)。整月生产性能及真实定时待部署后复核。
+- 回滚：单独移除误归组或撤回本批后台查询及界面。原版本、对局、牌组和回放不变。
+
 ## PERF-20261217-COMBAT-HISTORY｜多次未抵挡伤害重复检查整局历史
 
 - 状态：本地合成验证，无玩家对局编号。

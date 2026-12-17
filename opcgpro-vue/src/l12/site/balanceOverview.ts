@@ -2,6 +2,8 @@ import type { AdminAnalyticsOutcomes, AdminMasterAnalyticsReport, AdminVersionSc
 
 export interface BalanceScope {
   latest?: boolean
+  frozen?: boolean
+  beijing?: boolean
   from: string; to: string; minimumSample: number; effectVersion: string; seasonId: string; excludeOutcomes: string
 }
 export interface BalanceTarget {
@@ -18,7 +20,17 @@ export interface BalanceCard extends People {
   carried?: number; compared?: number; excluded?: number; priority?: number
 }
 export interface BalanceSlice { items: BalanceCard[]; total: number; page: number; snapshot: string; group: string; generated: string }
+type Evidence = { exact:number; inferred:number; partial:number }
+export interface BalanceQuality {
+  inclusions:number; handKnown:number; handUnknown:number; notStarted:number
+  bothCount:number; strongCount:number; peak:number
+  draw:Evidence; play:Evidence; activation:Evidence; settlement:Evidence
+}
+export type BalanceDay = { day:string; matches:number; firstSamples:number; firstWins:number }
 export interface BalanceReport {
+  fallbackFrom?: string | null
+  quality?: BalanceQuality | null
+  daily?: BalanceDay[] | null
   through?: string; previous?: boolean
   scheduled: boolean; snapshot: string; generated: string; alertCount: number; handCount: number; carriedCount: number
   environment: EnvironmentSummary
@@ -48,6 +60,33 @@ export function publishedWindow(r: BalanceReport, scope: BalanceScope): BalanceS
     throw new Error('服务器未返回完整的定时范围，请刷新')
   return {...scope,from:new Date(Date.parse(r.through)-span).toISOString().slice(0,10),to:r.through}
 }
+/** Keep filter dates as date-only values. The transport converts both endpoints. */
+export function balanceDates(end:Date, days:1|7|30, beijing:boolean) {
+  const shift = beijing ? 8 * 3600000 : 0
+  const last = end.getTime() + shift - (days > 1 && beijing ? 86400000 : 0)
+  const date = (ms:number) => new Date(ms).toISOString().slice(0,10)
+  return {from:date(last - (days - 1)*86400000), to:date(last)}
+}
+function validVersion(request:string, version?:string|null) {
+  if (request==='all') return version==null
+  if (!version || version.trim()!==version || version.length>160 || ['all','current','environment'].includes(version)) return false
+  if (request==='environment') return true
+  if (request==='current') return !version.startsWith('env:')
+  return version===request
+}
+export function versionName(id:string) {
+  if (id==='all') return '全部已记录版本'
+  if (id==='environment') return '当前平衡环境'
+  if (id==='current') return '当前构建'
+  if (id.startsWith('env:')) return '环境 ' + id.slice(4)
+  const build = /^l12-engine\/([^/]+)\//.exec(id)?.[1]
+  return '构建 ' + (build ? build.slice(0,8) : id.slice(0,16))
+}
+export function appliedBalance(r:BalanceReport, request:BalanceScope):BalanceScope {
+  verifyBalance(r,request)
+  const {latest, frozen, ...scope}=publishedWindow(r,request)
+  return {...scope, ...(r.scheduled ? {frozen:true} : {}), effectVersion:r.versionScope.appliedEffectVersion ?? 'all'}
+}
 export function verifyBalance(r: BalanceReport, scope: BalanceScope) {
   const v = r.versionScope
   if (!r.environment || !v || !r.outcomes || !Array.isArray(r.cards) || !r.snapshot || !Number.isFinite(Date.parse(r.generated)) || !Number.isSafeInteger(r.total) ||
@@ -57,8 +96,15 @@ export function verifyBalance(r: BalanceReport, scope: BalanceScope) {
     r.minimum !== Math.max(30,scope.minimumSample) || r.outcomes.excluded !== scope.excludeOutcomes ||
     r.environment.matches !== v.environment.matches || r.environment.samples !== v.environment.samples ||
     r.environment.matches !== r.outcomes.selected ||
-    !v.appliedEffectVersion || (scope.effectVersion !== 'current' && scope.effectVersion !== v.appliedEffectVersion))
+    !validVersion(scope.effectVersion,v.appliedEffectVersion) ||
+    (r.fallbackFrom != null && (!scope.latest || scope.effectVersion!=='environment' || !r.scheduled ||
+      !r.environment.matches || !validVersion('environment',r.fallbackFrom) || r.fallbackFrom===v.appliedEffectVersion)))
     throw new Error('返回范围不完整或版本不一致，请刷新总览')
+}
+export function emptyReason(r:BalanceReport) {
+  if (r.outcomes.eligible > 0 && r.outcomes.selected===0) return '结束原因筛选排除了全部可分析胜负。'
+  if (r.outcomes.visible > 0) return '此范围已有对局，但暂无满足资料与结算要求的参赛方。'
+  return '此范围没有有效排位。可查看其他环境或调整日期。'
 }
 export function summarize(r: BalanceReport, name: (id: string) => string) {
   const min = r.minimum, env = r.environment
@@ -71,14 +117,16 @@ export function summarize(r: BalanceReport, name: (id: string) => string) {
     const strength = wr == null ? 0 : wr >= .58 || wr <= .42 ? 2 : wr >= .55 || wr <= .45 ? 1 : 0
     const hot = m.samples >= min ? level(share,.2,.3) : 0
     const reason = [strength ? wr! > .5 ? '非镜像偏高' : '非镜像偏低' : '', hot ? '使用集中' : ''].filter(Boolean).join(' · ')
-    return { ...m, id:m.masterId, kind:'主宰', title:name(m.masterId), n, w, wr, share, reason,
+    const evidence = sample.limited ? '玩家来源受限' : wr==null ? '非镜像样本不足' : cells.length<2 ? '对手单一'
+      : strength && hot ? '使用与胜率均异常' : strength || hot ? '初步异常' : '可观察'
+    return { ...m, evidence, id:m.masterId, kind:'主宰', title:name(m.masterId), n, w, wr, share, reason,
       priority: Math.min(Math.max(strength,hot),sample.limited || cells.length < 2 ? 1 : 2),
       metric:'非镜像 ' + percent(wr) + ' · 使用 ' + percent(share),
       note:n + ' 份非镜像 · ' + (cells.length === 1 ? '仅对阵' + name(cells[0]!.opponentMasterId) : cells.length+' 种对手') + ' · ' + sample.label }
   }).sort((a,b) => (b.wr ?? -1)-(a.wr ?? -1) || b.samples-a.samples || a.id.localeCompare(b.id))
   const duels = pairs.filter(x=>x.samples>=min && x.wins/x.samples >= .65).map(x=>{
     const wr = x.wins/x.samples
-    return { kind:'对阵', id:x.masterId, opponent:x.opponentMasterId, title:name(x.masterId)+' 对 '+name(x.opponentMasterId),
+    return { kind:'对阵', evidence:'未校正重复玩家', id:x.masterId, opponent:x.opponentMasterId, title:name(x.masterId)+' 对 '+name(x.opponentMasterId),
       n:x.samples, priority:level(wr,.65,.70), reason:'优势悬殊', metric:percent(wr)+' · '+x.wins+' 胜 '+(x.samples-x.wins)+' 负',
       note:'占有效局 '+percent(x.samples/env.matches)+' · 先手 '+percent(rate(x.firstWins ?? 0,x.firstSamples ?? 0,min))+
         ' / 后手 '+percent(rate(x.secondWins ?? 0,x.secondSamples ?? 0,min))+' · 未校正重复玩家' }
@@ -94,11 +142,14 @@ export function summarize(r: BalanceReport, name: (id: string) => string) {
     const sample = people(c,c.sampleSize)
     const reason = [handLevel ? hand! > 0 ? '上手偏高' : '上手偏低' : '',
       deckLevel ? delta! > 0 ? '携带偏高' : '携带偏低' : ''].filter(Boolean).join(' · ')
+    const priority=Math.min(Math.max(handLevel,deckLevel),sample.limited || limited || uncertain || !handLevel || !deckLevel || hand!*delta!<0 ? 1 : 2)
+    const evidence=sample.limited ? '玩家来源受限' : limited ? '覆盖偏低' : priority===2 ? '多指标同向异常'
+      : priority===1 ? '初步异常' : hand!=null && delta!=null ? '双项可比' : hand!=null || delta!=null ? '单项可比' : '仅收录'
     const flags = [hand == null ? '上手对照不足' : uncertain ? '上手方向未定' : '',
       delta == null ? c.compared ? '携带对照不足' : '无同条件对照' : '携带差仅描述关联',
       limited ? '覆盖偏低' : '', handLevel && deckLevel && hand!*delta! < 0 ? '方向相反' : ''].filter(Boolean)
     return { ...c, id:c.cardId, kind:'单卡', title:name(c.cardId), n:c.sampleSize, hand, delta, reason,
-      priority:Math.min(Math.max(handLevel,deckLevel),sample.limited || limited || uncertain || !handLevel || !deckLevel || hand!*delta!<0 ? 1 : 2),
+      priority,evidence,
       metric:'上手差 '+points(hand)+' · 携带差 '+points(delta),
       note:c.sampleSize+' 份 · '+sample.label+' · '+flags.join(' · '), coverage:observed/c.sampleSize }
   })

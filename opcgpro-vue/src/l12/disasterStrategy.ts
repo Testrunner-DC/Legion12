@@ -28,8 +28,8 @@ export function disasterStrategyPath(scope: DisasterAnalyticsScope) {
   if (!scope.masterId || !scope.opponentMasterId || !scope.initiative) return ''
   const query = new URLSearchParams()
   for (const [key, value] of Object.entries(scope)) {
-    if (value === undefined || value === '') continue
-    if (key === 'from' || key === 'to') query.set(key === 'from' ? 'fromUtc' : 'toUtc', analyticsDateBoundary(String(value), key === 'to')!)
+    if (value === undefined || value === '' || key === 'beijing' || key === 'latest' || key === 'frozen') continue
+    if (key === 'from' || key === 'to') query.set(key === 'from' ? 'fromUtc' : 'toUtc', analyticsDateBoundary(String(value), key === 'to', scope.beijing === true)!)
     else query.set(key, String(value))
   }
   return `/api/admin/analytics/disasters/strategy?${query}`

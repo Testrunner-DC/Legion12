@@ -12,17 +12,30 @@ import Page from '/src/l12/site/AdminCardAnalyticsPage.vue'
 import {adminApi,authState,platformState,adminSample,PlatformRequestError} from '/src/l12/platform.ts'
 import '/src/style.css'
 const preparing=location.search.includes('preparing')
-if(!preparing)adminSample.until='2026-12-12'
+const fallback=location.search.includes('fallback')
+if(!preparing && !fallback)adminSample.until='2026-12-12'
 adminSample.info={season:'demo'}
 platformState.account={id:'fixture',permissions:['admin.analytics.read'],permissionVersion:1}
 authState.verified=true
 const env={samples:240,matches:120,firstWins:82,firstSamples:120,distinctPlayers:59,knownPlayerSamples:240,identifiedMasters:240,timedMatches:120,averageSeconds:733}
 const versionScope={appliedEffectVersion:'sample-v1',environment:{matches:120,samples:240,versions:1},groups:[]}
-const outcomes={selected:120,excluded:'',reasons:{}}
-const data={generated:new Date().toISOString(),scheduled:true,snapshot:'sample',alertCount:1,handCount:1,carriedCount:0,environment:env,versionScope,outcomes,minimum:30,masters:[['S01-01M1',70,44],['S01-04M2',50,16],['S01-03M2',60,24],['S01-02M3',28,14],['S02-05M2',30,20],['S02-06M1',2,2]].map(([masterId,samples,wins])=>({masterId,samples,wins,known:samples,players:Math.min(samples,35),peak:Math.ceil(samples/35)})),
+const outcomes={visible:124,eligible:120,draws:1,unfinished:1,insufficient:1,invalid:1,selected:120,excluded:'',reasons:{normal:120,surrender:0,'operation-timeout':0,'total-timeout':0,'disconnect-timeout':0,other:0,unknown:0},afterSamples:240,beforeSamples:240,beforeWins:120,afterWins:120,interrupted:0,selectedInterrupted:0}
+const fact={exact:42,inferred:3,partial:2}
+const quality={inclusions:400,handKnown:360,handUnknown:28,notStarted:12,bothCount:0,strongCount:0,peak:5,draw:fact,play:fact,activation:fact,settlement:fact}
+const data={quality,generated:new Date().toISOString(),scheduled:true,snapshot:'sample',alertCount:1,handCount:1,carriedCount:0,environment:env,versionScope,outcomes,minimum:30,masters:[['S01-01M1',70,44],['S01-04M2',50,16],['S01-03M2',60,24],['S01-02M3',28,14],['S02-05M2',30,20],['S02-06M1',2,2]].map(([masterId,samples,wins])=>({masterId,samples,wins,known:samples,players:Math.min(samples,35),peak:Math.ceil(samples/35)})),
  matchups:[['S01-01M1','S01-04M2',50,34],['S01-04M2','S01-01M1',50,16],['S01-01M1','S01-01M1',20,10],['S02-05M2','S01-03M2',30,20],['S01-03M2','S02-05M2',30,10]].map(([masterId,opponentMasterId,samples,wins])=>({masterId,opponentMasterId,samples,wins})),
  cards:[{cardId:'S01-0109',sampleSize:70,wins:44,gihSamples:35,gnsSamples:35,inHandWinRateDelta:.342857,interval:{low:.02,high:.59},known:70,players:45,peak:2,compared:0,carried:0,unknownHandSamples:0,notStartedSamples:0}],total:1}
-adminApi.balanceCards=async (q,group,page,snapshot)=>({items:data.cards,group,page,total:1,snapshot,generated:data.generated})
+adminApi.balanceCards=async(q,group,page,snapshot)=>{
+ window.pageScope=q
+ return {items:data.cards,group,page,total:1,snapshot,generated:data.generated}
+}
+adminApi.balanceVersions=async(q,page)=>{
+ window.versionScope=q
+ return {page,total:11,items:Array.from({length:page===1?10:1},(_,i)=>({
+  effectVersion:'sample-v'+((page-1)*10+i+1),environment:'env:dec',samples:44,matches:22,
+  firstUtc:'2026-12-02T13:00:00Z',lastUtc:'2026-12-03T17:00:00Z',rulesVersion:'r',seasonId:'s'
+ }))}
+}
 const score=(n=40,wins=22)=>({n,wins})
 window.slices=[]
 adminApi.balanceResearch=async (q,group,page,snapshot)=>{
@@ -53,11 +66,16 @@ adminApi.balanceOverview=async q=>{
     throw new PlatformRequestError('等待下一次整理',503,'balance_preparing','fixture')
   if(window.fail)throw Error('合成读取错误')
   if(window.late)await new Promise(resolve=>window.resume=resolve)
-  if(window.empty)return {...data,environment:{...env,matches:0,samples:0},versionScope:{...versionScope,environment:{matches:0,samples:0}},outcomes:{...outcomes,selected:0},masters:[],cards:[],total:0,alertCount:0,handCount:0,carriedCount:0,matchups:[]}
+  if(window.empty)return {...data,environment:{...env,matches:0,samples:0},versionScope:{...versionScope,environment:{matches:0,samples:0}},outcomes:{...outcomes,visible:0,eligible:0,invalid:0,draws:0,unfinished:0,insufficient:0,selected:0},masters:[],cards:[],total:0,alertCount:0,handCount:0,carriedCount:0,matchups:[]}
   if(preparing)return {...data,previous:true,through:'2026-12-10'}
+  if(fallback && q.latest)return {...data,through:'2026-12-12',fallbackFrom:'sample-v12',
+   versionScope:{...versionScope,appliedEffectVersion:'env:dec'},
+   daily:[{day:'2026-12-12',matches:120,firstSamples:120,firstWins:82}]}
+  if(q.effectVersion==='all')return {...data,scheduled:false,versionScope:{...versionScope,appliedEffectVersion:null}}
+  if(q.effectVersion!=='environment')return {...data,scheduled:false,versionScope:{...versionScope,appliedEffectVersion:q.effectVersion==='current'?'sample-v12':q.effectVersion}}
   return data
 }
-adminApi.cardAnalyticsDetail=async(id,q)=>{window.detail={id,q};return {summary:{...data.cards[0],gihWins:28,gnsWins:16,gihWinRate:.8,gnsWinRate:16/35,handCoverageSamples:70,averageQuantity:2,inclusionRate:70/240,winRate:44/70,eligibleSampleSize:240,includedMatches:60},breakdowns:[],quantityDistribution:[],turnDistribution:[],matchups:[],recentMatches:[],versionScope,outcomes}}
+adminApi.cardAnalyticsDetail=async(id,q)=>{window.detail={id,q};return {summary:{...data.cards[0],gihWins:28,gnsWins:16,gihWinRate:.8,gnsWinRate:16/35,handCoverageSamples:70,averageQuantity:2,inclusionRate:70/240,winRate:44/70,eligibleSampleSize:240,includedMatches:60},breakdowns:[],quantityDistribution:[],turnDistribution:[],matchups:[],recentMatches:[],versionScope:{...versionScope,appliedEffectVersion:q.effectVersion==='all'?null:q.effectVersion},outcomes}}
 adminApi.masterAnalytics=async q=>{window.master=q;return {selectedMasterId:q.masterId||null,versionScope,outcomes,items:[],matchups:[],trend:[],popularDecks:[]}}
 window.revoke=()=>{authState.verified=false;platformState.account=null}
 const router=createRouter({history:createMemoryHistory(),routes:[{path:'/',component:Page}]})
@@ -133,6 +151,10 @@ try{
  assert.equal(await page.evaluate(()=>window.detail.q.effectVersion),'sample-v1')
  await button('← 返回平衡性总览').click()
  await button('对阵分析').click()
+ const cell=page.locator('.table-box td button').first()
+ await cell.click()
+ await button('复核此对阵 ↗').waitFor()
+ assert.ok(await page.locator('.balance').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
  await page.locator('.row').first().click()
  await page.waitForFunction(()=>window.master)
  assert.equal(await page.evaluate(()=>window.master.opponentMasterId),'S01-04M2')
@@ -158,6 +180,50 @@ try{
  await page.getByText(/等待下一次整理/).waitFor()
  assert.equal(await page.evaluate(()=>window.calls.length),3)
  assert.equal(await button('近 30 日').getAttribute('aria-pressed'),'true')
+ await page.goto(server.resolvedUrls.local[0]+'balance-test?fallback')
+ await page.getByText(/已显示最近有样本的环境/).waitFor()
+ assert.equal(await page.evaluate(()=>window.calls[0].beijing),true)
+ assert.equal(await page.locator('.daily button').count(),30)
+ await button('样本质量与口径 ›').click()
+ const quality=page.getByRole('dialog',{name:'样本质量与口径',exact:true})
+ await quality.getByText(/历史事实覆盖/).waitFor()
+ assert.ok(await quality.locator('.body').first().evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+ await page.screenshot({path:path.join(out,'quality-320.png')})
+ await quality.getByRole('button',{name:'关闭',exact:true}).click()
+ await button('单卡分析').click()
+ await page.waitForFunction(()=>window.pageScope?.effectVersion==='env:dec')
+ assert.equal(await page.evaluate(()=>window.pageScope.frozen),true)
+ assert.equal(await page.evaluate(()=>Boolean(window.pageScope.latest)),false)
+ await button('重点关注').click()
+ await button('样本质量与口径 ›').click()
+ await quality.getByLabel('最低携带份数').fill('15')
+ await quality.getByRole('button',{name:'应用门槛'}).click()
+ await page.waitForFunction(()=>window.calls.at(-1)?.minimumSample===15)
+ assert.equal(await page.evaluate(()=>window.calls.at(-1).effectVersion),'env:dec')
+ const versions=page.getByRole('dialog',{name:'选择平衡环境',exact:true})
+ await page.getByRole('button',{name:/^版本 · /}).click()
+ await versions.getByRole('button',{name:'下一页'}).click()
+ await versions.getByText('构建 sample-v11',{exact:true}).waitFor()
+ assert.ok(await versions.locator('.body').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+ await page.screenshot({path:path.join(out,'versions-320.png')})
+ await versions.getByRole('button',{name:'仅此构建'}).click()
+ await page.waitForFunction(()=>window.calls.at(-1).effectVersion==='sample-v11')
+ await page.getByRole('button',{name:/^版本 · /}).click()
+ await versions.getByRole('button',{name:'全部已记录版本'}).click()
+ await page.getByText(/跨版本结果仅供描述/).waitFor()
+ await button('单卡分析').click()
+ await page.waitForFunction(()=>window.pageScope?.effectVersion==='all')
+ await page.locator('.cards').first().click()
+ await page.waitForFunction(()=>window.detail?.q.effectVersion==='all')
+ assert.equal(await page.evaluate(()=>window.detail.q.beijing),true)
+ await button('← 返回平衡性总览').click()
+ await button('今日实时').click()
+ await page.getByText(/当日尚未结束/).waitFor()
+ assert.equal(await page.evaluate(()=>{const q=window.calls.at(-1);return q.from===q.to && q.beijing && !q.latest}),true)
+ await page.getByRole('button',{name:/^版本 · /}).click()
+ await page.evaluate(()=>window.revoke())
+ await page.waitForTimeout(90)
+ assert.equal(await page.locator('dialog[open]').count(),0)
  assert.deepEqual(errors,[])
- console.log('BAL-1216 browser: five widths, card and matrix drill-through, retry, empty, revoked stale response passed')
+ console.log('BAL-1217 browser passed with five widths, fallback, version pages, quality, all versions, today, matrix, retry and revocation')
 }finally{await browser?.close();await server.close()}

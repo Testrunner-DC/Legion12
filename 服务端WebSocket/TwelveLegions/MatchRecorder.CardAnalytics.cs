@@ -327,8 +327,7 @@ public sealed partial class MatchRecorder
         }
         if (query.EffectVersion is not null)
         {
-            clauses.Add("m.effect_version=$effectVersion");
-            parameters["$effectVersion"] = query.EffectVersion;
+            clauses.Add(BalanceEnvironments.Condition(query.EffectVersion, parameters));
         }
         if (query.SeasonId is not null)
         {

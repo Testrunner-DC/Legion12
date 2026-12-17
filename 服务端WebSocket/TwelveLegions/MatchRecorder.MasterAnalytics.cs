@@ -52,7 +52,7 @@ public sealed partial class MatchRecorder
         {
             outcomes = execution.Measure(CardAnalyticsStage.ScopeTotal, () =>
                 PrepareAnalyticsScopeAsync(connection, scope, includeFacts: false, transaction: transaction, reportOutcomes: true).GetAwaiter().GetResult());
-            environment = ReadEnvironmentSummary(connection, transaction);
+            environment = ReadEnvironmentSummary(connection, transaction, scope);
             var totalSamples = environment.Samples;
             var totalDecks = Convert.ToInt64(ScalarAsync(connection, """
                 WITH ordered AS (
@@ -69,7 +69,7 @@ public sealed partial class MatchRecorder
                 """, transaction).GetAwaiter().GetResult());
             items = ReadMasterItemsAsync(connection, totalSamples, totalDecks, transaction).GetAwaiter().GetResult();
             matchups = ReadMasterMatchupsAsync(connection, Math.Max(30, query.MinimumSampleSize), transaction).GetAwaiter().GetResult();
-            trend = selectedMasterId is null ? [] : ReadMasterTrendAsync(connection, selectedMasterId, transaction).GetAwaiter().GetResult();
+            trend = selectedMasterId is null ? [] : ReadMasterTrendAsync(connection, selectedMasterId, transaction, BeijingWindow(scope)).GetAwaiter().GetResult();
             popularDecks = selectedMasterId is null ? [] : ReadPopularMasterDecksAsync(connection, selectedMasterId, transaction).GetAwaiter().GetResult();
         }
         // A selected master already has its own scoped card appendix. Only send its
@@ -177,15 +177,16 @@ public sealed partial class MatchRecorder
     }
 
     private static async Task<IReadOnlyList<L12MasterAnalyticsTrend>> ReadMasterTrendAsync(
-        SqliteConnection connection, string masterId, SqliteTransaction transaction)
+        SqliteConnection connection, string masterId, SqliteTransaction transaction, bool beijing)
     {
         var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-            SELECT substr(started_utc,1,10),COUNT(*),SUM(CASE WHEN winner=player_index THEN 1 ELSE 0 END)
+            SELECT date(substr(started_utc,1,19),$zone) AS day,COUNT(*),SUM(CASE WHEN winner=player_index THEN 1 ELSE 0 END)
             FROM temp.l12_analytics_eligible WHERE master_id=$master
-            GROUP BY substr(started_utc,1,10) ORDER BY substr(started_utc,1,10);
+            GROUP BY day ORDER BY day;
             """;
+        command.Parameters.AddWithValue("$zone", beijing ? "+8 hours" : "+0 hours");
         command.Parameters.AddWithValue("$master", masterId);
         var result = new List<L12MasterAnalyticsTrend>();
         await using var reader = await command.ExecuteReaderAsync();

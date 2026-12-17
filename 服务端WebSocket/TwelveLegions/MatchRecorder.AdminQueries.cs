@@ -621,8 +621,7 @@ public sealed partial class MatchRecorder
         }
         if (!string.IsNullOrWhiteSpace(query.EffectVersion))
         {
-            clauses.Add("m.effect_version=$effectVersion");
-            parameters["$effectVersion"] = query.EffectVersion.Trim();
+            clauses.Add(BalanceEnvironments.Condition(query.EffectVersion.Trim(), parameters));
         }
         if (!string.IsNullOrWhiteSpace(query.OpponentMasterId))
         {

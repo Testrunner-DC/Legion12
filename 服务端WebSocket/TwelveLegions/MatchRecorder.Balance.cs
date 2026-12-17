@@ -17,7 +17,7 @@ public sealed partial class MatchRecorder
         {
             return (await ExecuteCardAnalyticsAsync<BalanceBundle>(AnalyticsResultCacheKey(
                 preparing ? "scheduled-balance" : "custom-balance", scope), epoch, budget.Token,
-                timing, execution => ComputeBalance(execution, scope), cacheResult: !preparing, scheduled: preparing))!;
+                timing, execution => ComputeBalance(execution, scope, preparing), cacheResult: !preparing, scheduled: preparing))!;
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
@@ -27,7 +27,7 @@ public sealed partial class MatchRecorder
         finally { timing.SetTotal(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds); }
     }
 
-    private static BalanceBundle ComputeBalance(CardAnalyticsExecution execution, L12CardAnalyticsQuery scope)
+    private static BalanceBundle ComputeBalance(CardAnalyticsExecution execution, L12CardAnalyticsQuery scope, bool preparing)
     {
         // Bounded full pool. Never label a partial page as an environment scan.
         var page = ComputeCardAnalyticsPage(execution, scope with { Limit = 2048 });
@@ -36,7 +36,7 @@ public sealed partial class MatchRecorder
         execution.Check();
         var db = execution.Connection;
         using var tx = db.BeginTransaction(deferred: true);
-        var env = ReadEnvironmentSummary(db, tx);
+        var env = ReadEnvironmentSummary(db, tx, scope);
         var pairs = ReadMasterMatchupsAsync(db, Math.Max(30, scope.MinimumSampleSize), tx)
             .GetAwaiter().GetResult();
         using var cmd = db.CreateCommand();
@@ -60,7 +60,6 @@ public sealed partial class MatchRecorder
                 masters.Add(new { MasterId = rows.GetString(0), Samples = rows.GetInt64(1),
                     Wins = rows.GetInt64(2), Players = rows.GetInt64(3),
                     Known = rows.GetInt64(4), Peak = rows.GetInt64(5) });
-        tx.Commit();
         execution.Check();
         var minimum = Math.Max(30, scope.MinimumSampleSize);
         var cards = page.Items.Select(item =>
@@ -76,7 +75,15 @@ public sealed partial class MatchRecorder
                 structure?.MaximumPlayerContribution);
         }).OrderByDescending(x => x.Priority).ThenByDescending(x => x.SampleSize)
           .ThenBy(x => x.CardId, StringComparer.Ordinal).ToArray();
-        return new BalanceBundle(env, masters, pairs, cards, page.Summary, minimum, DateTimeOffset.UtcNow);
+        var quality = execution.Measure(CardAnalyticsStage.Coverage, () => ReadBalanceQuality(db, tx, cards));
+        var daily = ReadBalanceDays(db, tx);
+        execution.Check();
+        var fallback = preparing && env.Matches == 0 && scope.EffectVersion is not null
+            ? FindBalanceFallback(db, tx, scope) : null;
+        tx.Commit();
+        execution.Check();
+        return new BalanceBundle(env, masters, pairs, cards, page.Summary, minimum, DateTimeOffset.UtcNow,
+            quality, daily, fallback);
     }
 
     private sealed record BalanceCard(string CardId, long SampleSize, long Wins, long GihSamples, long GnsSamples,
@@ -101,7 +108,7 @@ public sealed partial class MatchRecorder
 
     private sealed class BalanceBundle(L12EnvironmentSummary environment, List<object> masters,
         IReadOnlyList<L12MasterMatchup> pairs, BalanceCard[] cards, L12CardAnalyticsPageSummary summary,
-        int minimum, DateTimeOffset generated)
+        int minimum, DateTimeOffset generated, BalanceQuality quality, List<BalanceDay>? daily, string? fallbackVersion)
     {
         private readonly string _id = Guid.NewGuid().ToString("N");
         private readonly BalanceCard[] _alerts = cards.Where(c => c.Priority > 0).ToArray();
@@ -110,6 +117,7 @@ public sealed partial class MatchRecorder
         private readonly object[] _masters = masters.ToArray();
 
         public L12EnvironmentSummary Population => environment;
+        public string? FallbackVersion => fallbackVersion;
 
         public void CheckSnapshot(string? snapshot)
         {
@@ -117,13 +125,15 @@ public sealed partial class MatchRecorder
                 throw new CardAnalyticsUnavailableException("balance_changed","总览已更新，请刷新后再查看",409);
         }
 
-        public object Slice(string? group, int page, string? snapshot, bool scheduled, string? through, bool previous)
+        public object Slice(string? group, int page, string? snapshot, bool scheduled, string? through, bool previous,
+            string? fallbackFrom = null)
         {
             if (group is null)
                 return new { Environment = environment, Masters = _masters, Matchups = pairs,
                     Cards = _alerts.Take(5).ToArray(), Total = cards.Length, AlertCount = _alerts.Length,
                     HandCount = _hand, CarriedCount = _carried, Snapshot = _id, Generated = generated,
-                    Scheduled = scheduled, Through = through, Previous = previous, summary.Outcomes, summary.VersionScope, Minimum = minimum };
+                    Scheduled = scheduled, Through = through, Previous = previous, summary.Outcomes, summary.VersionScope,
+                    Minimum = minimum, Quality = quality, Daily = daily, FallbackFrom = fallbackFrom };
             if (page is < 1 or > 200) throw new ArgumentException("单卡页码超出范围");
             if (scheduled) CheckSnapshot(snapshot);
             var filtered = group switch

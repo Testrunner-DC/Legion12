@@ -3,11 +3,13 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import { PlatformRequestError, adminApi, adminSample, adminStudyDate, authState, getEffectiveOperationsPolicy, hasPermission, platformState } from '../platform'
 import { loadDeckCatalog, type DeckCard } from '../decks'
 import CardImage from '../CardImage.vue'
-import { percent, points, rate, summarize, verifyBalance, publishedWindow, type BalanceReport, type BalanceSlice, type BalanceScope, type BalanceTarget } from './balanceOverview'
+import { percent, points, rate, summarize, appliedBalance, balanceDates, emptyReason, versionName, type BalanceReport, type BalanceSlice, type BalanceScope, type BalanceTarget } from './balanceOverview'
 import { asDuration } from './environmentScope'
 import { queryMinimum } from './cardHandMetrics'
-import AnalyticsOutcomes, { outcomeLabel } from './AnalyticsOutcomes.vue'
-import AnalyticsVersionScope from './AnalyticsVersionScope.vue'
+import { outcomeLabel } from './AnalyticsOutcomes.vue'
+import AdminBalanceDrawer from './AdminBalanceDrawer.vue'
+import AdminBalanceMatrix from './AdminBalanceMatrix.vue'
+import AdminBalanceDaily from './AdminBalanceDaily.vue'
 import AdminBalanceResearch from './AdminBalanceResearch.vue'
 
 const emit = defineEmits<{ inspect: [target: BalanceTarget] }>()
@@ -17,9 +19,10 @@ const season = ref('')
 const name = (id:string) => catalog.value.get(id)?.nameZh || id
 const result = computed(() => report.value ? summarize(report.value,name) : null)
 const env = computed(() => report.value?.environment)
-const scope = ref<BalanceScope>({from:'',to:'',minimumSample:10,effectVersion:'current',seasonId:'',excludeOutcomes:''})
+const settings=ref<InstanceType<typeof AdminBalanceDrawer>>()
+const scope = ref<BalanceScope>({from:'',to:'',minimumSample:10,effectVersion:'environment',beijing:!adminSample.until,seasonId:'',excludeOutcomes:''})
 const applied = shallowRef<BalanceScope>()
-const period = ref<'7'|'30'|'season'|'custom'>('30')
+const period = ref<'7'|'30'|'season'|'custom'|'today'>('30')
 const busy = ref(false)
 const error = ref('')
 const mode = ref('全部')
@@ -59,6 +62,7 @@ let generation = 0
 const showingWeek = ref(false)
 let disposed = false
 function clear() {
+  settings.value?.close()
   generation++
   showingWeek.value = false
   report.value = undefined
@@ -75,13 +79,26 @@ function setPeriod(next: typeof period.value, initial=false) {
   period.value = next
   scope.value.seasonId = next==='season' ? season.value : ''
   if (next==='custom') { clear(); return }
-  const end = adminStudyDate().getTime() - (adminSample.until ? 0 : 86400000)
-  scope.value.from = next==='season' ? '' : new Date(end-(Number(next)-1)*86400000).toISOString().slice(0,10)
-  scope.value.to = next==='season' ? '' : new Date(end).toISOString().slice(0,10)
+  scope.value.beijing=!adminSample.until
+  const dates=balanceDates(adminStudyDate(),next==='today'?1:next==='7'?7:30,scope.value.beijing)
+  scope.value.from=next==='season'?'':dates.from
+  scope.value.to=next==='season'?'':dates.to
   void readOverview(initial)
 }
-function load() { return readOverview(false) }
+function load() {
+  if(period.value==='today') return setPeriod('today')
+  return readOverview(false)
+}
+function apply(data:BalanceReport,query:BalanceScope) {
+  const actual=appliedBalance(data,query)
+  scope.value.from=actual.from
+  scope.value.to=actual.to
+  applied.value=actual
+  if (!data.scheduled && ['构筑与组合','单卡热度','环境与节奏'].includes(tab.value)) tab.value='重点关注'
+  report.value=data
+}
 async function readOverview(initial:boolean) {
+  scope.value.beijing=!adminSample.until
   scope.value.minimumSample = queryMinimum(scope.value.minimumSample)
   clear()
   if (!hasPermission('admin.analytics.read')) { error.value='当前账号无法读取分析'; return }
@@ -89,36 +106,25 @@ async function readOverview(initial:boolean) {
     error.value='请选择完整的开局日期范围'; return
   }
   const query = {...scope.value,latest:!adminSample.until && (period.value==='30' || period.value==='7') &&
-    scope.value.minimumSample===10 && scope.value.effectVersion==='current' &&
+    scope.value.minimumSample===10 && scope.value.effectVersion==='environment' &&
     !scope.value.excludeOutcomes && !scope.value.seasonId}
   const request = generation
   busy.value = true
   try {
     const data = await adminApi.balanceOverview(query)
     if (request!==generation || disposed) return
-    verifyBalance(data,query)
-    const actual=publishedWindow(data,query)
-    scope.value.from=actual.from
-    scope.value.to=actual.to
-    applied.value = {...actual,effectVersion:data.versionScope.appliedEffectVersion!}
-    if (!data.scheduled && ['构筑与组合','单卡热度','环境与节奏'].includes(tab.value)) tab.value='重点关注'
-    report.value = data
+    apply(data,query)
   } catch (cause) {
     if (request!==generation || disposed) return
-    if (initial && !adminSample.until && cause instanceof PlatformRequestError &&
+    if (initial && query.latest && cause instanceof PlatformRequestError &&
         cause.status===503 && cause.code==='balance_preparing' && hasPermission('admin.analytics.read')) {
       const week={...query,from:new Date(Date.parse(query.to)-6*86400000).toISOString().slice(0,10)}
       try {
         const fallback=await adminApi.balanceOverview(week)
         if (request!==generation || disposed || !hasPermission('admin.analytics.read')) return
-        verifyBalance(fallback,week)
         if (fallback.scheduled) {
-          const actual=publishedWindow(fallback,week)
+          apply(fallback,week)
           period.value='7'
-          scope.value.from=actual.from
-          scope.value.to=actual.to
-          applied.value={...actual,effectVersion:fallback.versionScope.appliedEffectVersion!}
-          report.value=fallback
           showingWeek.value=true
           return
         }
@@ -130,15 +136,41 @@ async function readOverview(initial:boolean) {
     if (request===generation) error.value = cause instanceof Error ? cause.message : '总览读取失败，请重试'
   } finally { if (request===generation) busy.value = false }
 }
-function openList() { emit('inspect',{view:'list',scope:{...scope.value}}) }
+function openList() {
+  if(hasPermission('admin.analytics.read')) emit('inspect',{view:'list',scope:{...scope.value}})
+}
 function inspect(view:BalanceTarget['view'],id?:string,opponent?:string) {
-  if (applied.value && hasPermission('admin.analytics.read')) emit('inspect',{view,id,opponent,scope:{...applied.value}})
+  if (applied.value && hasPermission('admin.analytics.read')) {
+    const {frozen,...range}=applied.value
+    emit('inspect',{view,id,opponent,scope:range})
+  }
 }
 function openAlert(row:{kind:string;id:string;opponent?:string}) {
   inspect(row.kind==='主宰'?'master':row.kind==='单卡'?'single':'matrix',row.id,row.opponent)
 }
-function changeVersion(id:string) { scope.value.effectVersion=id; void load() }
-function changeOutcomes(value:string) { scope.value.excludeOutcomes=value; void load() }
+function changeVersion(id:string) {
+  scope.value.effectVersion=id
+  if (id==='environment' && (period.value==='30'||period.value==='7')) {
+    setPeriod(period.value)
+  } else void load()
+}
+const periodLabel = computed(()=>scope.value.seasonId?'本赛季':scope.value.from+' 至 '+scope.value.to)
+const rangeLabel = computed(()=>versionName(applied.value?.effectVersion ?? scope.value.effectVersion))
+const timeBasis = computed(()=>scope.value.beijing?'北京开局日':'UTC 开局日')
+const qualityNote = computed(()=>{
+  const r=report.value,q=r?.quality
+  if (!r || !q) return ''
+  const e=r.environment
+  return [e.samples && e.knownPlayerSamples<.8*e.samples?'玩家识别不足 80%':'',
+    e.knownPlayerSamples && q.peak>.25*e.knownPlayerSamples?'单人贡献超过 25%':'',
+    q.inclusions && q.handKnown<.8*q.inclusions?'上手覆盖不足 80%':''].filter(Boolean).join(' · ')
+})
+function changeFilter(change:Pick<BalanceScope,'excludeOutcomes'> | Pick<BalanceScope,'minimumSample'>) {
+  // Editing the displayed result must not silently switch a fallback to the live build.
+  const version = report.value?.fallbackFrom && applied.value ? applied.value.effectVersion : scope.value.effectVersion
+  scope.value = { ...scope.value, ...change, effectVersion:version }
+  void load()
+}
 const bubbles = computed(()=>{
   const all = result.value?.masters || []
   const max = Math.max(.35,...all.map(m=>m.share))
@@ -161,8 +193,8 @@ onBeforeUnmount(()=>{disposed=true;clear()})
     <header class="head">
       <div><small>卡牌数据　/　有效排位</small><h2>平衡性总览</h2></div>
       <div class="tools">
-        <button v-for="p in (['7','30','season','custom'] as const)" :key="p" :aria-pressed="period===p"
-          :disabled="p==='season'&&!season" @click="setPeriod(p)">{{ p==='season'?'本赛季':p==='custom'?'自定义':'近 '+p+' 日' }}</button>
+        <button v-for="p in (['7','30','today','season','custom'] as const)" :key="p" :aria-pressed="period===p"
+          :disabled="p==='season'&&!season" @click="setPeriod(p)">{{ p==='today'?'今日实时':p==='season'?'本赛季':p==='custom'?'自定义':'近 '+p+' 日' }}</button>
         <button :disabled="busy" @click="load">{{ busy?'读取中…':'刷新' }}</button>
       </div>
     </header>
@@ -170,21 +202,25 @@ onBeforeUnmount(()=>{disposed=true;clear()})
       <input type="date" v-model="scope.from" aria-label="开始日期"/><span>至</span>
       <input type="date" v-model="scope.to" aria-label="结束日期"/><button @click="load">应用日期</button>
     </div>
-    <div class="scope"><span>{{ scope.seasonId?'本赛季':scope.from+' 至 '+scope.to }} · UTC 开局日 · {{ scope.effectVersion==='current'?'当前卡效版本':'指定卡效版本' }} · {{ outcomeLabel(scope.excludeOutcomes) }}</span>
-      <details><summary>范围与口径</summary>
-        <div class="tools"><label>最低携带份数 <input v-model.number="scope.minimumSample" type="number" min="1" max="1000" @change="load"/></label>
-          <button @click="changeVersion('current')">当前版本</button><button @click="changeOutcomes('')">恢复全部结束原因</button></div>
-        <p>胜率每组至少 {{ Math.max(30,queryMinimum(scope.minimumSample)) }} 份。上手差比较已上手与确认未上手两组。携带差按双方主宰、先后手和卡效版本比较携带与未携带。差值只描述关联。单人占已知样本超过 25% 或已识别不足 80% 时提示来源限制。</p>
-        <p>观察线 / 重点线　非镜像胜率 55% / 58% 或 45% / 42%，使用率 20% / 30%，对阵 65% / 70%，上手差 8 / 12、携带差 5 / 8 个百分点。单卡双项同向、有上手方向依据且覆盖充足才升为重点。</p>
-        <AnalyticsVersionScope v-if="report" :scope="report.versionScope" :mode="scope.effectVersion" subject="排位环境" @select="changeVersion"/>
-        <AnalyticsOutcomes v-if="report" :data="report.outcomes" :excluded="scope.excludeOutcomes" comparison="当前参赛方" :minimum="report.minimum" @apply="changeOutcomes"/>
-      </details>
+    <div class="scope">
+      <span>{{ periodLabel }} · {{ timeBasis }} · {{ outcomeLabel(scope.excludeOutcomes) }}</span>
+      <div class="tools">
+        <button aria-haspopup="dialog" @click="settings?.open('versions')">版本 · {{ rangeLabel }} ›</button>
+        <button aria-haspopup="dialog" @click="settings?.open('quality')">样本质量与口径 ›</button>
+      </div>
     </div>
+    <AdminBalanceDrawer ref="settings" :scope="scope" :active="applied" :report="report"
+      @version="changeVersion" @outcomes="changeFilter({excludeOutcomes:$event})" @minimum="changeFilter({minimumSample:$event})"/>
     <p v-if="busy" role="status">正在核对主宰、对阵和全池单卡…</p>
     <p v-else-if="error" role="alert">{{ error }} <button @click="load">重试</button> <button @click="openList">查看卡牌清单</button></p>
     <template v-else-if="report && result && env">
-      <p v-if="report.previous" role="status">本期仍在整理，当前显示上一期，统计截至 {{ report.through }}（UTC 开局日）。</p>
+      <p v-if="report.previous" role="status">本期仍在整理，当前显示上一期，统计截至 {{ report.through }}（{{ timeBasis }}）。</p>
       <p v-if="showingWeek" role="status" class="tools">近 30 日尚未整理好，当前显示已整理的近 7 日。<button @click="setPeriod('30')">重新查看近 30 日</button></p>
+      <p v-if="report.fallbackFrom" role="status" class="notice">当前平衡环境尚无纳入样本，已显示最近有样本的{{ rangeLabel }}。
+        <button @click="changeVersion('current')">仅看当前构建</button>
+      </p>
+      <p v-if="period==='today'" role="status" class="notice">今日实时观察 · 当日尚未结束，样本可能继续增加。仅供跟踪，不计作完整日。</p>
+      <p v-if="applied?.effectVersion==='all'" role="status" class="notice">全部已记录版本 · 共 {{ report.versionScope.environment.versions }} 个构建。跨版本结果仅供描述，勿据此判断当前强度。</p>
       <small>{{ report.scheduled?'每日北京时间 05:00 整理 · 生成于':'按所选条件整理' }}　{{ new Date(report.generated).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}) }} 北京时间 · 详情按当前记录复核</small>
       <div class="stats">
         <div><small>有效排位</small><strong>{{ env.matches }} 场</strong>{{ env.samples }} 份参赛方</div>
@@ -193,6 +229,7 @@ onBeforeUnmount(()=>{disposed=true;clear()})
         <div><small>平均时长</small><strong>{{ asDuration(env.averageSeconds) }}</strong>{{ env.timedMatches }} 场可计时</div>
         <div :class="{warm:(result.topShare??0)>=.5}"><small>前三主宰占比</small><strong>{{ percent(result.topShare) }}</strong>共 {{ result.masters.length }} 名主宰</div>
       </div>
+      <p v-if="qualityNote" class="notice">样本提示　{{ qualityNote }} <button @click="settings?.open('quality')">查看依据</button></p>
       <nav class="tools views" aria-label="平衡分析视图">
         <button v-for="t in ['重点关注','主宰分析','单卡分析','对阵分析']" :key="t" :aria-pressed="tab===t" @click="tab=t">{{ t }}</button>
         <template v-if="report.scheduled">
@@ -200,22 +237,34 @@ onBeforeUnmount(()=>{disposed=true;clear()})
         </template>
         <button @click="inspect('disaster')">天灾分析 ↗</button><button @click="inspect('list')">卡牌清单 ↗</button>
       </nav>
-      <p v-if="!env.matches" role="status">此范围没有有效排位样本，请更换周期或版本。仍可进入卡牌清单查询。</p>
+      <section v-if="!env.matches" role="status" class="box">
+        <h3>暂无可分析的排位对局</h3>
+        <p>{{ emptyReason(report) }}</p>
+        <p v-if="Number.isSafeInteger(report.outcomes.visible)">可见 {{ report.outcomes.visible }} 场 · 可分析胜负 {{ report.outcomes.eligible }} 场 · 本次纳入 {{ env.matches }} 场</p>
+        <div class="tools">
+          <button v-if="period!=='today'" @click="setPeriod('today')">查看今日实时</button>
+          <button @click="settings?.open('versions')">选择历史环境</button>
+          <button @click="settings?.open('quality')">查看样本去向</button>
+        </div>
+      </section>
       <section v-else-if="tab==='重点关注'" class="box">
         <header><h3>设计组重点关注 · {{ alertCount }}</h3>
           <div class="tools"><button v-for="k in ['全部','主宰','单卡','对阵']" :key="k" :aria-pressed="mode===k" @click="mode=k;expanded=false">{{ k }} {{ k==='全部'?alertCount:k==='单卡'?report.alertCount:result.alerts.filter(a=>a.kind===k).length }}</button></div>
         </header>
-        <p>已检查 {{ report.total }} 张达标卡 · {{ report.handCount }} 张可比较上手 · {{ report.carriedCount }} 张有携带对照。筛查结果仅供复核。</p>
+        <p>已收录 {{ report.total }} 张 · 上手可比 {{ report.handCount }} 张 · 携带可比 {{ report.carriedCount }} 张<template v-if="report.quality"> · 两项均可比 {{ report.quality.bothCount }} 张</template>。仅供筛查。</p>
         <button v-for="a in shown.slice(0,expanded?shown.length:5)" :key="a.kind+a.title+a.id" class="row" @click="openAlert(a)">
           <span class="who"><CardImage v-if="catalog.has(a.id)" :card-id="a.id" :legacy-url="catalog.get(a.id)?.imageUrl" :alt="a.title" intent="thumb"/>
             <span><small :class="a.priority===2?'high':'warm'">{{ a.priority===2?'重点':'观察' }} · {{ a.kind }}</small><b>{{ a.title }}</b></span></span>
-          <span><b>{{ a.reason }}</b><small>{{ a.note }}</small></span>
+          <span><b>{{ a.reason }}</b><small>{{ a.evidence }} · {{ a.n }} 份</small></span>
           <span class="measure">{{ a.metric }} ›</span>
         </button>
         <p v-if="!shown.length">当前分组没有达到观察线的对象。样本不足的项目暂不判断。</p>
         <button v-if="shown.length>5" class="more" @click="expanded=!expanded">{{ expanded?'收起':'展开本页 '+shown.length+' 项' }}</button>
         <button v-if="report.alertCount>5 && (mode==='全部'||mode==='单卡')" @click="filter='重点单卡';tab='单卡分析'">查看全部 {{ report.alertCount }} 张重点单卡</button>
       </section>
+      <AdminBalanceDaily v-if="env.matches && applied?.beijing && tab==='重点关注'" :report="report" :scope="applied" :key="report.snapshot"/>
+      <AdminBalanceMatrix v-if="env.matches && tab==='对阵分析'" :report="report" :name="name" :key="report.snapshot"
+        @inspect="(id,opponent)=>inspect('matrix',id,opponent)"/>
       <AdminBalanceResearch v-if="env.matches && applied && report.scheduled && ['主宰分析','单卡热度','构筑与组合','环境与节奏'].includes(tab)"
         :report="report" :scope="applied" :name="name" :tab="tab" @card="inspect('single',$event)" @master="inspect('master',$event)"/>
       <p v-if="!report.scheduled && tab==='主宰分析'">主宰趋势、单卡热度、构筑与组合和节奏仅在正式数据的默认近 7 日、30 日定时总览提供。</p>
@@ -227,8 +276,9 @@ onBeforeUnmount(()=>{disposed=true;clear()})
         <p v-if="sliceError" role="alert">{{ sliceError }} <button @click="load()">刷新总览</button></p>
         <small v-if="slice && slice.snapshot!==report.snapshot">按需查询已重新计算，此页数据时间为 {{ new Date(slice.generated).toLocaleString('zh-CN') }}</small>
         <button v-for="c in cardRows" :key="c.id" class="row cards" @click="inspect('single',c.id)">
-          <span><b>{{ c.title }}</b><small>收录 {{ percent(c.n/env.samples) }} · 携带胜率 {{ percent(rate(c.wins,c.n,report.minimum)) }}</small></span>
-          <span>上手差 {{ points(c.hand) }}<small>{{ c.gihSamples }} / {{ c.gnsSamples }} 份 · 覆盖 {{ percent(c.coverage) }}</small></span>
+          <span><b>{{ c.title }}</b><small class="warm">{{ c.evidence }}</small><small>收录 {{ percent(c.n/env.samples) }} · 携带胜率 {{ percent(rate(c.wins,c.n,report.minimum)) }}</small></span>
+          <span>上手差 {{ points(c.hand) }}<small>{{ c.gihSamples }} / {{ c.gnsSamples }} 份 · 覆盖 {{ percent(c.coverage) }}</small>
+            <small v-if="c.hand!=null && c.interval">区间 {{ points(c.interval.low) }} 至 {{ points(c.interval.high) }}</small></span>
           <span>携带差 {{ points(c.delta) }}<small>{{ c.carried ?? '—' }} / {{ c.compared ?? '—' }} 份 · 排除 {{ c.excluded ?? '—' }} 份</small></span>
           <small>{{ c.note }}</small>
         </button>
@@ -256,7 +306,7 @@ onBeforeUnmount(()=>{disposed=true;clear()})
         <section class="box">
           <header><h3>主宰强度</h3><button v-if="tab!=='主宰分析'" @click="tab='主宰分析'">全部主宰</button></header>
           <button v-for="m in result.masters.slice(0,tab==='主宰分析'?undefined:5)" :key="m.id" class="mini" @click="inspect('master',m.id)">
-            <b>{{ m.title }}</b><span>{{ m.metric }}</span><small>{{ m.note }}</small>
+            <b>{{ m.title }}</b><span>{{ m.metric }}</span><small>{{ m.evidence }} · {{ m.note }}</small>
           </button>
         </section>
       </div>
@@ -278,7 +328,8 @@ onBeforeUnmount(()=>{disposed=true;clear()})
 .head,.scope,.box header{justify-content:space-between}
 h2,h3,p{margin:0}h2{font-size:24px}h3{font-size:16px;color:#f1d399}
 p,.scope,small,.stats>div{font-size:13px;color:#a9bbc4}small,b{display:block}
-details[open]{width:100%}summary{cursor:pointer;color:#89dcd5}details[open]>*{margin-bottom:9px}
+.notice{padding:8px 12px;border-left:3px solid #cfab61;color:#f1d399;background:#312b20;line-height:1.6}
+.notice button{margin:2px 6px}.balance .scope{color:#b8cdd6}
 button,input{color:#d2e2e7;border:1px solid #364953;border-radius:6px;background:#10202a;cursor:pointer;padding:7px 11px;font:inherit;max-width:100%}
 input{color-scheme:dark}input[type=number]{width:88px}button:disabled{opacity:.55;cursor:default}
 button:hover:not(:disabled),button[aria-pressed=true]{border-color:#4b9d9a;color:#a1f0e3;background:#123438}
@@ -299,4 +350,11 @@ button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid
 .plot button.picked{z-index:2;box-shadow:0 0 0 3px #f3d99766}
 @media(max-width:1050px){.stats{grid-template-columns:repeat(3,minmax(0,1fr))}.columns{grid-template-columns:1fr}.row{grid-template-columns:1fr 1.6fr}.row>:nth-child(3){grid-column:1/-1;text-align:left}}
 @media(max-width:620px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stats>div:last-child{grid-column:1/-1}.row,.mini{grid-template-columns:1fr}.box,.stats>div{padding:10px}.tools button{padding:7px 8px}.balance{gap:8px}.stats{gap:5px}.stats>div{padding:6px 9px}.stats strong{font-size:18px}.stats>div:last-child{display:flex;align-items:center;justify-content:space-between}.head h2{font-size:21px}.row small{line-height:1.55}}
+@media(max-width:620px){
+  .head .tools,.views{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%}
+  .head .tools button,.views button{padding-inline:3px}
+  .head>div:first-child{display:flex;flex-wrap:wrap;gap:5px 12px;align-items:baseline}
+  .head>div:first-child small{order:2}
+  .stats>div:last-child{flex-wrap:wrap}
+}
 </style>
