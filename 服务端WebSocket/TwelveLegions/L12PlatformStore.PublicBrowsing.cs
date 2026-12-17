@@ -48,7 +48,11 @@ public sealed record L12PublicTournamentRulesView(
     L12RankedTimeControlConfig TimeControl);
 
 public sealed record L12PublicTournamentParticipantView(string Name, string Status,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] L12TournamentFinishView? Finish = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] L12TournamentFinishView? Finish = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] L12AwardList? AwardList = null);
+
+public sealed record L12AwardList(string MasterId, IReadOnlyList<string> CardIds,
+    IReadOnlyList<string> MoraleIds, IReadOnlyList<string> SpecialIds);
 
 public sealed record L12PublicTournamentMatchView(
     int Table,
@@ -78,6 +82,8 @@ public sealed record L12PublicTournamentRoundView(
     IReadOnlyList<L12PublicTournamentMatchView> Matches,
     IReadOnlyList<L12PublicTournamentStandingView> Standings);
 
+public sealed record L12PublicMasterUsage(string MasterId, int Players, int Advanced);
+
 public sealed record L12PublicTournamentDetailView(
     string Code,
     string Name,
@@ -104,7 +110,8 @@ public sealed record L12PublicTournamentDetailView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] L12SwissPairingPolicyView? PairingPolicy = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] L12TournamentSupplementView? Supplement = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? SupplementMinutes = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] L12TournamentProgress? Progress = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] L12TournamentProgress? Progress = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<L12PublicMasterUsage>? MasterUsage = null);
 
 public sealed partial class L12PlatformStore
 {
@@ -188,11 +195,21 @@ public sealed partial class L12PlatformStore
     {
         var namesVisible = row.RegistrationVisibility == "public";
         var finishes = namesVisible ? TournamentFinishes(row) : null;
+        // Never project a private deck snapshot, even for a privileged reader.
+        L12AwardList? Award(TournamentParticipantRow item)
+        {
+            if (!item.AwardPublished || !CanShareAward(row, item, finishes?.GetValueOrDefault(item.AccountId))
+                || AccountById(item.AccountId) is not { Deleted: false }) return null;
+            var source = ReadTournamentDeckPayload(item.Deck);
+            PreflightOnlineDeckProjection([source]);
+            var payload = ExpandRuntimeDeckPayload(source);
+            return new(item.Deck.MasterId, payload.MainCards.ToArray(), payload.MoraleCards.ToArray(), payload.SpecialCards.ToArray());
+        }
         var participants = namesVisible
             ? row.Participants.Where(item => !item.Removed)
                 .Select(item => new L12PublicTournamentParticipantView(
                     PublicTournamentAccountName(item.AccountId), PublicTournamentParticipantStatus(item),
-                    finishes!.GetValueOrDefault(item.AccountId)))
+                    finishes!.GetValueOrDefault(item.AccountId), Award(item)))
                 .ToArray()
             : [];
         var rounds = row.Rounds.OrderBy(item => item.Number).Select(round =>
@@ -223,7 +240,29 @@ public sealed partial class L12PlatformStore
                 : [], row.RegistrationOpensAt, row.RegistrationClosesAt, row.Announcement ?? string.Empty, SwissPairingPolicy(row),
             SupplementView(row, null),
             // Announce only the configured duration until the public window has its own status.
-            row.Status == "registration" && row.Supplement is null ? SupplementMinutes(row) : null, Progress(row, null));
+            row.Status == "registration" && row.Supplement is null ? SupplementMinutes(row) : null, Progress(row, null),
+            PublicMasterUsage(row));
+    }
+
+    private static IReadOnlyList<L12PublicMasterUsage>? PublicMasterUsage(TournamentRow row)
+    {
+        if (row.Status != "completed" || row.Visibility != "public" || row.RegistrationVisibility != "public"
+            || row.Rules.DeckVisibility is not ("after" or "always")) return null;
+        var seated = new HashSet<string>(StringComparer.Ordinal);
+        var advanced = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var round in row.Rounds.Where(r => r.Status == "completed"))
+        foreach (var match in round.Matches)
+        foreach (var id in new[] { match.PlayerAAccountId, match.PlayerBAccountId })
+        {
+            if (string.IsNullOrEmpty(id)) continue;
+            seated.Add(id);
+            if (row.Format == "swiss-cut" && round.Stage == "elimination") advanced.Add(id);
+        }
+        return row.Participants.Where(p => !p.Removed && !p.Waitlisted && seated.Contains(p.AccountId)
+                && p.Deck.LockedAt is not null && !string.IsNullOrWhiteSpace(p.Deck.MasterId))
+            .GroupBy(p => p.Deck.MasterId, StringComparer.Ordinal)
+            .Select(g => new L12PublicMasterUsage(g.Key, g.Count(), g.Count(p => advanced.Contains(p.AccountId))))
+            .OrderByDescending(item => item.Players).ThenBy(item => item.MasterId, StringComparer.Ordinal).ToArray();
     }
 
     private L12PublicTournamentStandingView ToPublicTournamentStanding(TournamentStandingRow row)

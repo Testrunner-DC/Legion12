@@ -282,7 +282,7 @@ public sealed partial class L12PlatformStore
             return new L12PlayerStatisticsView(overall, ranked,
                 masters.Values.OrderByDescending(item => item.Ranked.Games)
                     .ThenByDescending(item => item.Overall.Games).ToArray(), updatedAt,
-                recorded.Range, recorded.FromUtc, recorded.UntilUtc, recorded.SeasonId);
+                recorded.Range, recorded.FromUtc, recorded.UntilUtc, recorded.SeasonId, recorded.Decks);
         }
     }
 

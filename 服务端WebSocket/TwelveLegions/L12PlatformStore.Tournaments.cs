@@ -45,7 +45,8 @@ public sealed record L12TournamentParticipantView(
     bool Waitlisted,
     int? WaitlistPosition,
     DateTimeOffset? PromotedAt,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] L12TournamentFinishView? Finish = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] L12TournamentFinishView? Finish = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? AwardConsent = null);
 
 public sealed record L12TournamentCountsView(
     int Registered,
@@ -443,6 +444,8 @@ public sealed partial class L12PlatformStore
         public TournamentDeckSnapshotRow Deck { get; set; } = new();
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public bool MissedCheckIn { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool AwardPublished { get; set; }
         public bool Waitlisted { get; set; }
         public int? WaitlistPosition { get; set; }
         public DateTimeOffset? PromotedAt { get; set; }
@@ -948,6 +951,31 @@ public sealed partial class L12PlatformStore
                 target.Dropped = false;
                 target.AutomaticDropMatchId = null;
             });
+        }
+    }
+
+    private static bool CanShareAward(TournamentRow row, TournamentParticipantRow person, L12TournamentFinishView? finish)
+        => row is { Status: "completed", Visibility: "public", RegistrationVisibility: "public" }
+            && row.Rules.DeckVisibility is "after" or "always"
+            && finish is { Stage: "final" or "swiss", FinalRank: >= 1 and <= 3, Exit: null }
+            && !person.Removed && !person.Dropped && !person.Waitlisted
+            && person.Deck.LockedAt is not null && !string.IsNullOrWhiteSpace(person.Deck.Hash)
+            && !string.IsNullOrWhiteSpace(person.Deck.MasterId);
+
+    public L12TournamentView SetAwardConsent(L12AccountView actor, string id, bool publish,
+        long expectedVersion, L12AdminAuditContext context, bool apply)
+    {
+        lock (_gate)
+        {
+            EnsurePermission(actor, L12Permission.TournamentsRegister);
+            var row = RequireTournament(id, expectedVersion);
+            var person = row.Participants.SingleOrDefault(p => p.AccountId == actor.Id);
+            if (person is null || (publish
+                ? !CanShareAward(row, person, TournamentFinishes(row, actor.Id).GetValueOrDefault(actor.Id))
+                : !person.AwardPublished))
+                throw new L12TournamentScopeException("仅限本人管理符合公开条件的获奖牌库");
+            return Mutate(actor, row, publish ? "award-publish" : "award-withdraw", actor.Id, context, apply,
+                copy => copy.Participants.Single(p => p.AccountId == actor.Id).AwardPublished = publish);
         }
     }
 
@@ -2278,7 +2306,9 @@ public sealed partial class L12PlatformStore
                 canViewParticipantModeration && banned,
                 canViewParticipantModeration ? item.RemovalReason : null,
                 item.TournamentCheckedInAt, item.Seed, deck, item.Waitlisted,
-                item.WaitlistPosition, item.PromotedAt, finishes?.GetValueOrDefault(item.AccountId));
+                item.WaitlistPosition, item.PromotedAt, finishes?.GetValueOrDefault(item.AccountId),
+                item.AccountId == viewer.Id && (item.AwardPublished || CanShareAward(row, item, finishes?.GetValueOrDefault(item.AccountId)))
+                    ? item.AwardPublished : null);
         }).ToArray();
         var bracket = row.Rounds.Where(round => round.Stage == "elimination")
             .Select((round, index) => new L12TournamentBracketRoundView(index + 1,

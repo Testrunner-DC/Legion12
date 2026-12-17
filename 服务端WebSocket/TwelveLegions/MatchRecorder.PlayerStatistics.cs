@@ -6,10 +6,14 @@ public sealed record L12PlayerStatLine(int Games, int Wins, int Losses, int Draw
     int FirstGames, int FirstWins, int SecondGames, int SecondWins);
 public sealed record L12PlayerMasterStatistics(string MasterId, string MasterName,
     L12PlayerStatLine Overall, L12PlayerStatLine Ranked);
+public sealed record L12PlayerDeckStatistics(string Name, string MasterId, string MasterName,
+    L12PlayerStatLine Overall, L12PlayerStatLine Ranked);
 public sealed record L12PlayerStatisticsView(L12PlayerStatLine Overall, L12PlayerStatLine Ranked,
     IReadOnlyList<L12PlayerMasterStatistics> Masters, DateTimeOffset? UpdatedAt,
     string Range = "all", DateTimeOffset? FromUtc = null, DateTimeOffset? UntilUtc = null,
-    string? SeasonId = null);
+    string? SeasonId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<L12PlayerDeckStatistics>? Decks = null);
 
 public sealed partial class MatchRecorder
 {
@@ -99,7 +103,10 @@ public sealed partial class MatchRecorder
         command.CommandText = """
             SELECT m.mode_id,m.winner,m.first_player,m.ended_utc,
                    CASE WHEN m.account_0=$account OR (m.account_0 IS NULL AND m.player_0=$player) THEN 0 ELSE 1 END AS player_index,
-                   COALESCE(p.master_id,''),COALESCE(p.master_name,'')
+                   COALESCE(p.master_id,''),COALESCE(p.master_name,''),
+                   CASE WHEN p.account_id=$account AND
+                     ((p.player_index=0 AND m.account_0=$account) OR (p.player_index=1 AND m.account_1=$account))
+                     THEN p.deck_name END
             FROM matches m
             LEFT JOIN match_participants p ON p.match_id=m.match_id
               AND p.player_index=CASE WHEN m.account_0=$account OR (m.account_0 IS NULL AND m.player_0=$player) THEN 0 ELSE 1 END
@@ -113,6 +120,7 @@ public sealed partial class MatchRecorder
         var overall = new MutableStatLine();
         var ranked = new MutableStatLine();
         var masters = new Dictionary<string, (string Name, MutableStatLine Overall, MutableStatLine Ranked)>(StringComparer.OrdinalIgnoreCase);
+        var decks = new Dictionary<(string Name, string MasterId), (string MasterName, MutableStatLine Overall, MutableStatLine Ranked)>();
         DateTimeOffset? updatedAt = null;
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
@@ -133,10 +141,21 @@ public sealed partial class MatchRecorder
             master.Overall.Add(playerIndex, winner, first);
             if (isRanked) master.Ranked.Add(playerIndex, winner, first);
             masters[masterId] = master;
+            // Personal names must never come from a legacy username match or a friend's record.
+            if (reader.IsDBNull(7) || string.IsNullOrWhiteSpace(reader.GetString(7))) continue;
+            var key = (reader.GetString(7).Trim(), masterId);
+            if (!decks.TryGetValue(key, out var deck))
+                deck = (master.Name, new MutableStatLine(), new MutableStatLine());
+            deck.Overall.Add(playerIndex, winner, first);
+            if (isRanked) deck.Ranked.Add(playerIndex, winner, first);
+            decks[key] = deck;
         }
         return new(overall.View(), ranked.View(), masters.Select(pair => new L12PlayerMasterStatistics(pair.Key,
                 pair.Value.Name, pair.Value.Overall.View(), pair.Value.Ranked.View()))
             .OrderByDescending(item => item.Ranked.Games).ThenByDescending(item => item.Overall.Games).ToArray(),
-            updatedAt, normalizedRange, fromUtc, untilUtc, seasonId);
+            updatedAt, normalizedRange, fromUtc, untilUtc, seasonId,
+            decks.Select(pair => new L12PlayerDeckStatistics(pair.Key.Name, pair.Key.MasterId, pair.Value.MasterName,
+                pair.Value.Overall.View(), pair.Value.Ranked.View()))
+                .OrderByDescending(item => item.Overall.Games).ThenBy(item => item.Name, StringComparer.Ordinal).ToArray());
     }
 }

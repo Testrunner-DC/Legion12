@@ -23,10 +23,13 @@ const match = { matchId: 'index-fixture', roomCode: 'INDEX', player0: '甲', pla
 const browser = await chromium.launch({ headless: true, channel: 'msedge', downloadsPath: path.join(output, 'downloads') })
 const audits = []
 try {
-  for (const viewport of [{ width: 2560, height: 1440 }, { width: 1440, height: 900 }, { width: 1280, height: 720 }, { width: 1190, height: 650 }]) {
+  for (const viewport of [{ width: 2560, height: 1440 }, { width: 1440, height: 900 }, { width: 1280, height: 720 }, { width: 1000, height: 700 }, { width: 1190, height: 650 }]) {
     const context = await browser.newContext({ viewport })
     await context.addInitScript(account => { localStorage.setItem('l12-account', JSON.stringify(account)); localStorage.setItem('l12-auth-token', 'synthetic-only'); localStorage.setItem('l12-nickname', account.username) }, account)
     const page = await context.newPage()
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', {value:{writeText: async text => {window.copiedReplayLink=text}}})
+    })
     const errors = []
     const requests = []
     let failNextPage = true
@@ -41,15 +44,15 @@ try {
       if (url.pathname === '/api/matches') body = [match]
       if (url.pathname === '/api/matches/index-fixture') body = { match, commands }
       if (url.pathname === '/api/matches/index-fixture/replay') {
-        const next = url.searchParams.has('cursor'), items = next ? commands.slice(50) : commands.slice(0, 50)
-        body = { match, items, nextCursor: next ? null : 'synthetic-player-next', limit: 50,
+        const next = url.searchParams.has('cursor'), items = next ? commands.slice(40) : commands.slice(0, 40)
+        body = { match, items, nextCursor: next ? null : 'synthetic-player-next', limit: Number(url.searchParams.get('limit')),
           pageBytes: Buffer.byteLength(JSON.stringify(items)), totalCommands: commands.length, viewerPlayerIndex: playerViewer }
       }
       if (url.pathname === '/api/admin/matches/index-fixture') body = { summary: { ...match, players: [{ displayName: '甲', result: 'win' }, { displayName: '乙', result: 'loss' }] }, replay: [] }
       if (url.pathname === '/api/admin/matches/index-fixture/replay') {
         const next = url.searchParams.has('cursor')
         if (next && failNextPage) { status = 503; body = { message: '合成分页失败' } }
-        else body = { items: next ? commands.slice(50) : commands.slice(0, 50), totalCommands: 75, nextCursor: next ? null : 'synthetic-next' }
+        else body = { items: next ? commands.slice(40) : commands.slice(0, 40), totalCommands: 75, nextCursor: next ? null : 'synthetic-next' }
       }
       if (url.pathname === '/api/friends/overview') body = { friends: [], requests: [], blocked: [] }
       if (url.pathname.includes('notifications')) body = []
@@ -57,6 +60,14 @@ try {
       return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
     })
     await page.goto(`${origin}/battle/records/replay/index-fixture`, { waitUntil: 'networkidle' })
+    if(viewport.height < 700) {
+      await page.locator('.replay-mobile-blocked').waitFor()
+      assert(!requests.some(url=>url.includes('index-fixture/replay')))
+      assert.deepEqual(errors,[])
+      audits.push({viewport,status:'passed',cases:['undersized-window-message']})
+      await context.close()
+      continue
+    }
     const assertResources = async () => {
       for (const state of ['active-god-power', 'rested-god-power', 'active-morale', 'rested-morale'])
         assert.equal(await page.locator(`.morale-orb.${state}`).count(), 2, `${state} survives the real replay-to-board chain`)
@@ -91,13 +102,54 @@ try {
       const playback = document.querySelector('.replay-controls').getBoundingClientRect()
       const back = document.querySelector('.replay-route-controls').getBoundingClientRect()
       const intersects = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
-      return { clipped: rect.left < 0 || rect.top < 0 || rect.right > innerWidth || rect.bottom > innerHeight, playbackOverlap: intersects(rect, playback), returnOverlap: intersects(rect, back), overflow: document.documentElement.scrollWidth > innerWidth + 1, hit: [...panel.querySelectorAll('button')].filter(button => !button.disabled && button.getBoundingClientRect().height).every(button => { const r = button.getBoundingClientRect(); const scroll = button.closest('.replay-index-events')?.getBoundingClientRect(); if (r.top < rect.top || r.bottom > rect.bottom || (scroll && (r.top < scroll.top || r.bottom > scroll.bottom))) return true; const target = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return button === target || button.contains(target) }) }
+      return { clipped: rect.left < 0 || rect.top < 0 || rect.right > innerWidth || rect.bottom > innerHeight, playbackOverlap: intersects(rect, playback), returnOverlap: intersects(rect, back), overflow: document.documentElement.scrollWidth > innerWidth + 1, hit: [...panel.querySelectorAll('button')].filter(button => !button.disabled && button.getBoundingClientRect().height).every(button => { const r = button.getBoundingClientRect(); const scroll = button.closest('.replay-index-events')?.getBoundingClientRect(); if (r.top < rect.top || r.bottom > rect.bottom || (scroll && (r.top < scroll.top || r.bottom > scroll.bottom))) return true; const target = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if(button === target || button.contains(target))return true; throw Error('Covered button '+button.innerText+' at '+r.top+' by '+target?.className) }) }
     })
     await page.screenshot({ path: path.join(output, `index-${viewport.width}x${viewport.height}.png`) })
     assert.deepEqual(geometry, { clipped: false, playbackOverlap: false, returnOverlap: false, overflow: false, hit: true })
     await page.locator('.replay-index').press('Escape')
     assert.equal(await page.locator('.replay-index').count(), 0)
     assert(!requests.some(url => url.startsWith('/api/admin/matches/')), 'admin account on owned route never selects the privileged archive')
+    await page.getByRole('button',{name:'回放定位',exact:true}).click()
+    await page.locator('.step-jump input').fill('68')
+    await page.getByRole('button',{name:'跳转',exact:true}).click()
+    await page.locator('.replay-controls small').filter({hasText:'步骤 68 / 75'}).waitFor()
+    await page.getByRole('button',{name:'回放定位',exact:true}).click()
+    await page.locator('.bookmarks summary').click()
+    await page.getByLabel('步骤笔记').fill('复盘第一个目标')
+    await page.getByRole('button',{name:'添加书签'}).click()
+    await page.locator('.marks button').filter({hasText:'复盘第一个目标'}).waitFor()
+    await page.getByRole('button',{name:'复制第 68 步链接'}).click()
+    const link=await page.evaluate(()=>window.copiedReplayLink)
+    assert.equal(link,origin+'/battle/records/replay/index-fixture?locate=step&at=68')
+    await page.goto(link,{waitUntil:'networkidle'})
+    await page.locator('.replay-controls small').filter({hasText:'步骤 68 / 75'}).waitFor()
+    await page.getByRole('button',{name:'回放定位',exact:true}).click()
+    await page.locator('.bookmarks summary').click()
+    assert.equal(await page.getByLabel('步骤笔记').inputValue(),'复盘第一个目标')
+    await page.getByLabel('步骤笔记').fill('更新目标')
+    await page.getByRole('button',{name:'更新书签'}).click()
+    await page.locator('.step-jump input').fill('2')
+    await page.getByRole('button',{name:'跳转',exact:true}).click()
+    await page.getByRole('button',{name:'回放定位',exact:true}).click()
+    await page.locator('.bookmarks summary').click()
+    await page.locator('.marks button').filter({hasText:'更新目标'}).click()
+    await page.locator('.replay-controls small').filter({hasText:'步骤 68 / 75'}).waitFor()
+    await page.getByRole('button',{name:'回放定位',exact:true}).click()
+    await page.locator('.bookmarks summary').click()
+    await page.getByRole('button',{name:'删除',exact:true}).click()
+    assert.equal(await page.locator('.marks button').count(),0)
+    if(viewport.width===1000){
+      await page.evaluate(()=>{
+        const set=Storage.prototype.setItem
+        Storage.prototype.setItem=function(key,v){
+          if(key.startsWith('l12:replay-marks:'))throw Error('storage full')
+          set.call(this,key,v)
+        }
+      })
+      await page.getByRole('button',{name:'添加书签'}).click()
+      await page.locator('.bookmarks [role=alert]').filter({hasText:'本机保存失败'}).waitFor()
+      assert.equal(await page.locator('.marks button').count(),0)
+    }
     playerViewer = 1
     await page.goto(`${origin}/battle/records/replay/index-fixture`, { waitUntil: 'networkidle' })
     await page.getByRole('button', { name: '回放定位', exact: true }).click()
@@ -126,14 +178,18 @@ try {
     await page.getByRole('button', { name: '回放定位', exact: true }).click()
     await page.locator('.replay-index-filters select').first().selectOption('2')
     assert.match(await page.locator('.replay-index-rounds button').first().textContent(), /我方回合开始/, 'import preserves viewer 1')
+    assert.equal(await page.locator('.step-jump button[type=button]').count(),0)
+    await page.locator('.step-jump input').fill('74')
+    await page.getByRole('button',{name:'跳转',exact:true}).click()
+    await page.locator('.replay-controls small').filter({hasText:'步骤 74 / 75'}).waitFor()
     await page.goto(`${origin}/admin/matches/index-fixture/replay`, { waitUntil: 'networkidle' })
     await page.locator('.replay-controls').waitFor()
     await assertResources()
     const initialPageReads = requests.filter(url => url.startsWith('/api/admin/matches/index-fixture/replay'))
     assert(initialPageReads.length >= 2 && initialPageReads.length <= 7, 'initial page plus bounded next-page prefetch/retry only')
-    assert(initialPageReads.every(url => new URL(url, origin).searchParams.get('limit') === '50'), 'all archive reads stay paginated')
+    assert(initialPageReads.every(url => { const params=new URL(url,origin).searchParams; return params.get('limit') === (params.has('cursor')?'56':'40') }), 'all archive reads stay paginated')
     await page.getByRole('button', { name: '回放定位', exact: true }).click()
-    assert.match(await page.locator('.replay-index-note').textContent(), /50 \/ 75/)
+    assert.match(await page.locator('.replay-index-note').textContent(), /40 \/ 75/)
     failNextPage = true
     await page.getByRole('button', { name: '继续加载索引', exact: true }).click()
     await page.locator('.replay-index [role=alert]').waitFor()
@@ -144,7 +200,7 @@ try {
     await page.locator('.replay-index-rounds button').first().click()
     assert.match(await page.locator('.replay-controls small').textContent(), /步骤 61 \/ 75/)
     assert.deepEqual(errors, [])
-    audits.push({ viewport, geometry, status: 'passed', cases: ['pause-and-seek', 'round', 'cost-search', 'exact-frame', 'keyboard-close', 'owned-viewers-0-and-1', 'admin-account-owned-boundary', 'paged-json-download-import', 'local-import-viewpoint', 'admin-incremental-index', '503-retry', 'loaded-playback-retained', 'player-and-admin-god-power-and-locks'] })
+    audits.push({ viewport, geometry, status: 'passed', cases: ['bookmark-edit-reopen-jump-delete','step-link-round-trip','local-step-jump','pause-and-seek', 'round', 'cost-search', 'exact-frame', 'keyboard-close', 'owned-viewers-0-and-1', 'admin-account-owned-boundary', 'paged-json-download-import', 'local-import-viewpoint', 'admin-incremental-index', '503-retry', 'loaded-playback-retained', 'player-and-admin-god-power-and-locks'] })
     await context.close()
   }
   fs.writeFileSync(path.join(output, 'manifest.json'), JSON.stringify({ status: 'passed', generatedAt: new Date().toISOString(), audits }, null, 2))

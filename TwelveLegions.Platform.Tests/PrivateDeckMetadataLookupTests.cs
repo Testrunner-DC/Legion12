@@ -124,6 +124,26 @@ public sealed class PrivateDeckMetadataLookupTests
             using var malformed = await client.GetAsync("/api/decks/summaries?publicationId=");
             Assert.Equal(HttpStatusCode.BadRequest, malformed.StatusCode);
             Assert.Empty(fixture.Expansions);
+            Assert.True(fixture.Store.UpdateDeck(fixture.Owner.Id, target.Id, target.Revision, Deck(source, "After save")).Success);
+            var history = $"/api/decks/by-id/{target.Id}/history";
+            using var list = await client.GetAsync(history);
+            Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+            Assert.True(list.Headers.CacheControl?.NoStore);
+            using var versions = JsonDocument.Parse(await list.Content.ReadAsStringAsync());
+            var version = Assert.Single(versions.RootElement.EnumerateArray());
+            Assert.Equal(1, version.GetProperty("revision").GetInt64());
+            Assert.False(version.TryGetProperty("cardIds", out _));
+            using var old = await client.GetAsync(history + "/1");
+            Assert.Equal(HttpStatusCode.OK, old.StatusCode);
+            Assert.True(old.Headers.CacheControl?.NoStore);
+            using var detail = JsonDocument.Parse(await old.Content.ReadAsStringAsync());
+            Assert.Equal(target.Name, detail.RootElement.GetProperty("name").GetString());
+            Assert.Equal(target.CardIds.Count, detail.RootElement.GetProperty("cardIds").GetArrayLength());
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", fixture.OtherToken);
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(history)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(history + "/1")).StatusCode);
+            client.DefaultRequestHeaders.Authorization = null;
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(history + "/1")).StatusCode);
             fixture.Complete();
         }
         finally
@@ -148,6 +168,7 @@ public sealed class PrivateDeckMetadataLookupTests
         public L12AccountView Owner { get; }
         public L12AccountView Other { get; }
         public string Token { get; }
+        public string OtherToken { get; }
         public List<string> Expansions { get; } = [];
         private bool completed;
         public Fixture()
@@ -157,7 +178,7 @@ public sealed class PrivateDeckMetadataLookupTests
             var owner = Store.Register("metalookown", "password-123");
             var other = Store.Register("metalookoth", "password-123");
             Assert.True(owner.Success, owner.Message); Assert.True(other.Success, other.Message);
-            Owner = owner.Account!; Other = other.Account!; Token = owner.Token!;
+            Owner = owner.Account!; Other = other.Account!; Token = owner.Token!; OtherToken = other.Token!;
         }
         public L12AccountDeckView Create(string name, L12PresetDeckDefinition source,
             string? publicationId = null, int? publicationVersion = null)

@@ -1623,8 +1623,9 @@ public sealed partial class L12RoomManager
             RefreshOpponentChatScopeLocked(room);
             var roomState = RoomStateForViewer(room, session);
             var started = Stopwatch.GetTimestamp();
-            var snapshot = L12KernelProjection.ForSpectator(
-                SpectatorProjection(ProjectionGame(room), session.SpectatorPerspective));
+            var observerGame = SpectatorProjection(ProjectionGame(room), session.SpectatorPerspective);
+            var snapshot = director ? L12KernelProjection.ForDirector(observerGame)
+                : L12KernelProjection.ForSpectator(observerGame);
             L12ExperienceMetrics.Elapsed(ExperienceMode.Spectator, ExperienceStage.Spectator, started);
             return [roomState, new OutgoingMessage(sessionId, new
             {
@@ -1826,7 +1827,9 @@ public sealed partial class L12RoomManager
                 observerView = director ? "director" : access.CanRefereeView ? "referee" : "public",
                 tournamentId = room.TournamentId, tournamentCode = room.TournamentCode,
                 tournamentMatchId = room.TournamentMatchId,
-                state = !director && access.CanRefereeView
+                state = director ? L12KernelProjection.ForDirector(
+                        SpectatorProjection(ProjectionGame(room), session.SpectatorPerspective))
+                    : access.CanRefereeView
                     ? L12KernelProjection.ForReferee(
                         SpectatorProjection(ProjectionGame(room), session.SpectatorPerspective))
                     : L12KernelProjection.ForSpectator(
@@ -2822,15 +2825,16 @@ public sealed partial class L12RoomManager
             if (spectators.Length == 0) yield break;
             // One broadcast only. A private receipt uses a new envelope but the same
             // projection as observers with the exact same permissions and perspective.
-            var views = new Dictionary<(bool Referee, bool Controls, int Perspective),
+            var views = new Dictionary<(bool Director, bool Referee, bool Controls, int Perspective),
                 (L12GameSnapshot State, object? Shared)>();
             object SpectatorPayload(bool referee, bool controls, int perspective, string? ack, bool director)
             {
-                var key = (referee, controls, perspective);
+                var key = (director, referee, controls, perspective);
                 if (!views.TryGetValue(key, out var view))
                 {
                     var game = SpectatorProjection(projectionGame, perspective);
-                    view = (referee ? L12KernelProjection.ForReferee(game)
+                    view = (director ? L12KernelProjection.ForDirector(game)
+                        : referee ? L12KernelProjection.ForReferee(game)
                         : L12KernelProjection.ForSpectator(game), null);
                     views.Add(key, view);
                 }

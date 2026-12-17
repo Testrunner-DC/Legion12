@@ -1,5 +1,13 @@
 # 十二军团简短交接
 
+## 2026-12-17 DIR-RHYTHM-1217　自动导播
+
+勾选自动焦点后按公开事件切入。手动查看和攻防优先。非战斗时，天灾、反击、战术、能力和圣物、军团登场按此顺序展示。侧栏文字最多十行，顶部天灾说明最多三行。见 CLIENT-20261217-DIR-RHYTHM。基线 077c9f6a8 与远端 bb62620ce 分叉，未提交、推送或部署。
+
+## 2026-12-17 DIR-169-1217　赛事导播
+
+基线 077c9f6a8。见 CLIENT-20261217-DIRECTOR，录像及回归在 D:/GPT/Legion12/artifacts/director-169-1217。仅授权只读导播接收双手牌，即使收起也会接收。1、2 分别切换两侧，打开即进入直播画面，Esc 收起，F 切换净画面。兵力强化段按净增加量占当前兵力的比例绘制。侧栏从同侧画外切入，天灾详情从上方切入。录像已补关羽进攻和结算后保持休整。主线分叉，合并时复核 L12RoomManager 广播分组及既有基线失败。未推送或部署。
+
 ## 2026-12-16 UI-RESULT-HOVER-1216　结算卡面跟随
 
 见 CLIENT-20261216-UI-RESULT-HOVER，基线 db45e9a23。鼠标跟随仅标准档生效，飞入结束后启用。离线预览与录屏在 D:/GPT/Legion12/artifacts/ui-result-hover-1216。预览使用模拟数据，右侧操作键切换动效，仅用于体验。未推送或部署。
@@ -12,9 +20,19 @@
 
 见 CLIENT-20261216-UI-SETTLEMENT，基线 3e71858d0。战报仅在终局面向玩家投影，主宰卡轻透视漂浮，移除法阵。已有检查点增加可空 battle_report 列，不改变权威状态及哈希。验证在 D:/GPT/Legion12/artifacts/ui-settlement-1216。主线接入时协调 MatchRecorder.Journal.cs、MatchRecorder.CardFacts.cs 和三份共享文档，使用统一部署流程。未推送或操作正式库。
 
+## 2026-12-16 STUDY-1216　四项进阶功能
+
+本地完成，见 CLIENT-20261216-STUDY。集成时保留 LAB、STEP、反馈、获奖牌库和沙盒页面的协作改动。服务端先支持历史读取和个人统计，再启用对应前端。玩家更新记录在 release-ledger/entries/20261216-player-study.json。当前共享主线 3e71858d0 与远端跟踪 0cc40fa0d 分叉，共享文档及战斗页面有重叠，交主线统一整合，本批未单独提交、推送或部署。
+
+验收位于 D:/GPT/Legion12/artifacts/player-study-1216，含 report.json、replay/manifest.json、平台 test-c0be13e660494419ad0b566075784d02/receipt.json 和增补接口 test-c5247ef5ea124844b5009e90f03238e6/receipt.json。实际构建根 D:/GPT/Legion12/cache/primary/study16，保留 web、bin、obj。两个临时 Vite 目录已清理共 3650482 字节，见 vite-cleanup.json。测试运行器保留首次失败回执与现场。STUDY-LIVE-1216 待测试环境跨设备保存与恢复、同局多标签编辑和实际创建沙盒对局。
+
 ## 2026-12-16 UI-FINISH-1216　牌库、教学、战斗与视觉复核
 
 见 CLIENT-20261216-UI-FINISH。基线 63fd1d2d6，前后对照与验收在 D:/GPT/Legion12/artifacts/ui-finish-1216。共享检出中 LAB 起手页文案与 check-deck-editor-reference-flow 的原句约束有差异，本批独立核对基线加视觉改动，保留协作者内容。主线统一合并推送，未部署。
+
+## 2026-12-16 LAB-1216 与 STEP-1216　牌库编辑和回放连续性
+
+本地完成，见 CLIENT-20261216-DECK-LAB 与 CLIENT-20261216-STEP。D:/GPT/Legion12/artifacts/deck-lab-1216 下 report.json 为牌库桌面和竖屏，replay/manifest.json 为回放四档可用尺寸及小窗口提示。另有回放恢复 165/165、战绩一致性 38/38、概率穷举 40320 种。未采集线上档案。保留已有反馈和战报修改，合并时注意 ReplayPage.vue 与 test-replay-recovery.mjs 依赖 FEEDBACK-1216。当前本地主线 63fd1d2d6 与远端跟踪 2507eba00 分叉，三份共享文档有待主线整合。本批未自行提交、推送、部署或关闭玩家反馈。
 
 ## 2026-12-16 UI-CONTINUITY-1216　切页等待与后台导航
 
@@ -23,6 +41,10 @@
 ## 2026-12-16 UI-SIGNALS-1216　公共通知、加载与功能图标
 
 见 CLIENT-20261216-UI-SIGNALS。三个站内通知共用可滚动区域，优先保留弹窗操作。两套导航沿用原有尺寸，载入提示兼容减少动态效果。基线 9f16eb39d，协作者反馈和战报另行推进。证据 D:/GPT/Legion12/artifacts/ui-signals-1216。由主线统一合并推送，未部署。
+
+## 2026-12-16 FEEDBACK-1216 与 RESULTS-1216
+
+本地交付对局反馈定位、已完赛「排名与战报」、获奖牌库授权及沙盒练习。见 TASK-LEDGER 同号及 BUGFIX-REGISTRY 的 CLIENT-20261216-FEEDBACK。平台串行 3527/3527，前端 Focused 通过。未部署。当前主线 9f16eb39d 与 origin/main 2507eba00 有独立提交及共享文档冲突，保持工作区，待协调后合并与同步。
 
 ## 2026-12-16 UI-SHARED-1216　P24 与公共设置
 

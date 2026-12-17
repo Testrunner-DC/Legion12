@@ -30,6 +30,13 @@ public sealed partial class L12PlatformStore
                 payload_json TEXT NOT NULL,
                 created_utc TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS private_deck_history (
+                account_id TEXT NOT NULL, deck_id TEXT NOT NULL, revision INTEGER NOT NULL,
+                name TEXT NOT NULL, updated_utc TEXT NOT NULL, master_id TEXT NOT NULL,
+                payload_hash TEXT NOT NULL, payload_format INTEGER NOT NULL, payload_json TEXT NOT NULL,
+                bench TEXT NOT NULL, representatives TEXT, selections TEXT NOT NULL, copies TEXT NOT NULL,
+                PRIMARY KEY(account_id,deck_id,revision)
+            ) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS account_decks (
                 account_id TEXT NOT NULL,
                 name_key TEXT NOT NULL,
@@ -547,6 +554,7 @@ public sealed partial class L12PlatformStore
             object?[] values = [deck.Name, deck.Id, deck.Revision, payloadHash, selections, copies, bench,
                 updated, 0, deck.PublicationId, deck.PublicationVersion, representatives];
             if (accounts.Matches(deck.AccountId, key, values)) continue;
+            ArchivePreviousVersion(connection, transaction, deck);
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
@@ -694,9 +702,16 @@ public sealed partial class L12PlatformStore
             var parts = key.Split('\n', 2);
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = "UPDATE account_decks SET is_deleted=1 WHERE account_id=$account AND name_key=$key;";
+            command.CommandText = "SELECT deck_id FROM account_decks WHERE account_id=$account AND name_key=$key AND is_deleted=0;";
             command.Parameters.AddWithValue("$account", parts[0]);
             command.Parameters.AddWithValue("$key", parts[1]);
+            if (command.ExecuteScalar() is string id)
+            {
+                var renamed = data.Decks.FirstOrDefault(d => d.AccountId == parts[0] && d.Id == id);
+                if (renamed is null) DeletePrivateVersions(connection, transaction, parts[0], id);
+                else ArchivePreviousVersion(connection, transaction, renamed);
+            }
+            command.CommandText = "UPDATE account_decks SET is_deleted=1 WHERE account_id=$account AND name_key=$key;";
             command.ExecuteNonQuery();
         }
 

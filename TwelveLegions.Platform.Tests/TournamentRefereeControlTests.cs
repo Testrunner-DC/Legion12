@@ -13,23 +13,53 @@ public sealed class TournamentRefereeControlTests
     private static readonly JsonSerializerOptions Wire = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
     [Fact]
-    public async Task DirectorIsPublicEvenWhenOrganizerHasRefereeAccess()
+    public async Task DirectorHasOnlyReadOnlyHandsEvenWhenOrganizerHasRefereeAccess()
     {
         await using var f = await Fixture.Create(independentHost: true);
         var denied = f.Rooms.SpectateTournamentMatch(f.JudgeSession, f.Tournament.Id, f.Match.Id, director: true);
         Assert.DoesNotContain(denied, message => message.IsGameState);
         f.Observe();
+        await f.Pause();
+        foreach (var seat in new[] { 0, 1 })
+            Assert.Contains(await f.Rooms.HandleGmActionAsync(f.JudgeSession,
+                JsonSerializer.SerializeToElement(new L12GmCommand("addCard", seat, "S01-0103",
+                    Value: 2, Destination: "hand", RefereeReason: "synthetic hand projection")),
+                "hand-" + seat), message => message.IsGameState);
+        var spectator = Guid.NewGuid();
+        var guest = f.Store.Register("rfpublic", "password-123").Account!;
+        f.Rooms.Connect(spectator, guest.Id, guest.Username);
+        var publicFrame = State(f.Rooms.SpectateTournamentMatch(spectator, f.Tournament.Id, f.Match.Id), spectator);
+        void CheckPublic(JsonElement frame)
+        {
+            Assert.Equal("public", frame.GetProperty("observerView").GetString());
+            foreach (var player in frame.GetProperty("state").GetProperty("players").EnumerateArray())
+                Assert.False(player.TryGetProperty("hand", out _));
+        }
+        CheckPublic(publicFrame);
         var first = State(f.Rooms.SpectateTournamentMatch(f.HostSession, f.Tournament.Id, f.Match.Id,
             director: true), f.HostSession);
-        foreach (var frame in new[] { first, State(await f.Rooms.RecoveryStateAsync(f.HostSession), f.HostSession) })
+        void CheckDirector(JsonElement frame)
         {
             Assert.Equal("director", frame.GetProperty("observerView").GetString());
             Assert.False(frame.GetProperty("refereeControlsEnabled").GetBoolean());
             Assert.False(frame.GetProperty("gmEnabled").GetBoolean());
             foreach (var player in frame.GetProperty("state").GetProperty("players").EnumerateArray())
-                if (player.TryGetProperty("hand", out var hand) && hand.ValueKind == JsonValueKind.Array)
-                    Assert.Empty(hand.EnumerateArray());
+            {
+                var seat = player.GetProperty("playerIndex").GetInt32();
+                var hand = player.GetProperty("hand").EnumerateArray().ToArray();
+                Assert.Equal(f.Engine.State.Players[seat].Hand.Select(c => c.InstanceId),
+                    hand.Select(c => c.GetProperty("instanceId").GetString()));
+                Assert.False(player.TryGetProperty("moraleDeck", out _));
+                Assert.False(player.TryGetProperty("promotionOptions", out _));
+            }
         }
+        CheckDirector(first);
+        CheckDirector(State(await f.Rooms.RecoveryStateAsync(f.HostSession), f.HostSession));
+        var changed = await f.Gm(f.JudgeSession, "director-update");
+        CheckPublic(State(changed, spectator));
+        CheckDirector(State(changed, f.HostSession));
+        Assert.All(f.Engine.State.Players, player => Assert.NotEmpty(player.Hand));
+        AssertRejected(await f.Gm(f.HostSession, "director-rejected"));
         Assert.Equal("referee", State(await f.Rooms.RecoveryStateAsync(f.JudgeSession), f.JudgeSession)
             .GetProperty("observerView").GetString());
     }

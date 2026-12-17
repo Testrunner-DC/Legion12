@@ -4,7 +4,10 @@ import { connect, createSandbox, l12State } from '@/l12/net'
 import { ensureOfficialPrebuiltDecks, deckErrorBelongsToCurrentAccount, loadSavedDecksState, loadDeckCatalog, loadPrivateDeckBody,
   loadSelectedDeckName, saveSelectedDeckName, initializeDeckCache, loadSavedDecks, hasSavedDeckSelection, validateDeck, type DeckCard, type L12DeckSelectionScope,
   type PrivateDeckSummary, type SavedL12Deck } from '@/l12/decks'
-import { authState, platformState } from '@/l12/platform'
+import { authState, platformState, publicTournamentApi } from '@/l12/platform'
+import { useRoute } from 'vue-router'
+import { takeLabTrial } from '../labTrial'
+import { awardCopy, tournamentReport } from './tournamentReport'
 import DeckCover from '@/l12/DeckCover.vue'
 import SavedDeckSelector from '@/l12/SavedDeckSelector.vue'
 
@@ -12,6 +15,18 @@ type SandboxScope = Extract<L12DeckSelectionScope, 'sandbox-player' | 'sandbox-o
 type SandboxDeckSelection = { id: string; revision: number; name: string; body: SavedL12Deck; summary?: PrivateDeckSummary }
 type DeckSelectionCandidate = PrivateDeckSummary | SavedL12Deck
 
+const route = useRoute()
+const trial = ref<SavedL12Deck | null>(null)
+const labMode = computed(() => typeof route.query?.lab === 'string' && !!route.query.lab)
+async function readAward() {
+  const code = String(route.query?.award ?? '')
+  const rank = Number(route.query?.rank)
+  if (!code || code.length > 64 || ![1,2,3].includes(rank)) throw new Error('获奖牌库链接无效')
+  const result = tournamentReport(await publicTournamentApi.getByCode(code))
+  const list = result?.places.find(p => p.rank === rank)?.list
+  if (!list) throw new Error('获奖牌库已撤回或不可用，请重新选择')
+  return awardCopy(list, rank)
+}
 const cachedDecks = ref<Record<string, SavedL12Deck>>({})
 const catalog = ref<DeckCard[]>([])
 const playerDeckName = ref('')
@@ -60,7 +75,7 @@ const accessMessage = computed(() => {
   return '请先登录并完成账号验证后使用测试沙盒。'
 })
 const guestDecks = computed(() => platformState.account?.id && platformState.token ? [] : Object.values(cachedDecks.value))
-const playerDeck = computed(() => selectedDecks.value['sandbox-player']?.body)
+const playerDeck = computed(() => trial.value ?? selectedDecks.value['sandbox-player']?.body)
 const opponentDeck = computed(() => selectedDecks.value['sandbox-opponent']?.body)
 const byId = computed(() => new Map(catalog.value.map(card => [card.id, card])))
 const playerDeckError = computed(() => selectionMessages.value['sandbox-player']
@@ -83,6 +98,7 @@ function hasStoredSelection(scope: SandboxScope) {
   return hasSavedDeckSelection(scope)
 }
 function selectionCurrent(scope: SandboxScope, id: string, revision: number) {
+  if (scope === 'sandbox-player' && trial.value) return id === (labMode.value ? 'lab' : 'award')
   const selection = selectedDecks.value[scope]
   return selection?.id === id && selection.revision === revision
 }
@@ -134,13 +150,15 @@ function refreshCacheView() {
   }
   loadError.value = ''
   try {
-    hydrateScope('sandbox-player')
+    // A cache notification must not replace the preview or silently fall back after an expired handoff.
+    if (!trial.value && !(labMode.value && selectionMessages.value['sandbox-player'])) hydrateScope('sandbox-player')
     hydrateScope('sandbox-opponent')
   } catch (error) { loadError.value = error instanceof Error ? error.message : '牌库选择暂不可读取' }
 }
 
 async function initializeSandbox() {
   loadingDecks.value = true
+  trial.value = null
   loadError.value = ''
   const epoch = identityEpoch
   const account = platformState.account?.id, token = platformState.token
@@ -154,6 +172,27 @@ async function initializeSandbox() {
     cachedDecks.value = savedDecks
     hydrateScope('sandbox-player')
     hydrateScope('sandbox-opponent')
+    if (labMode.value && canUseSandbox.value) {
+      try {
+        trial.value = takeLabTrial(String(route.query.lab), account || '', token)
+        selectionMessages.value['sandbox-player'] = ''
+      } catch (error) {
+        selectionMessages.value['sandbox-player'] = error instanceof Error ? error.message : '请重新带入试配副本'
+        selectedDecks.value['sandbox-player'] = null
+        playerDeckName.value = ''
+      }
+    } else if (route.query?.award && canUseSandbox.value) {
+      try {
+        const copy = await readAward()
+        if (!identityCurrent(epoch, account, token)) return
+        trial.value = copy
+        selectionMessages.value['sandbox-player'] = ''
+      } catch (error) {
+        if (!identityCurrent(epoch, account, token)) return
+        selectionMessages.value['sandbox-player'] = error instanceof Error ? error.message : '读取获奖牌库失败'
+        selectedDecks.value['sandbox-player'] = null
+      }
+    }
     if (platformState.account && platformState.token && l12State.status === 'offline') {
       try { await connect() } catch { /* 页面保留服务端提示。 */ }
     }
@@ -165,7 +204,7 @@ async function initializeSandbox() {
   }
 }
 
-watch(() => [platformState.account?.id, platformState.token] as const, () => {
+watch(() => [platformState.account?.id, platformState.token, route.query?.award, route.query?.rank, route.query?.lab] as const, () => {
   identityEpoch++
   selectorActionEpoch++
   createActionEpoch++
@@ -231,6 +270,7 @@ async function confirmDeckSelection(candidate: DeckSelectionCandidate) {
     Object.keys(nextCache).filter(name => nextCache[name]?.id === deck.id).forEach(name => delete nextCache[name])
     nextCache[deck.name] = deck
     cachedDecks.value = nextCache
+    if (scope === 'sandbox-player') trial.value = null
     selectedDecks.value[scope] = { id, revision, name: deck.name, body: deck,
       summary: 'counts' in candidate ? candidate : undefined }
     selectionMessages.value[scope] = ''
@@ -273,7 +313,7 @@ async function startSandbox() {
   if (creating.value || awaitingRoom.value || loadingDecks.value || loadError.value) return
   requestError.value = ''
   if (!platformState.account || !platformState.token) { l12State.notice = '请先登录账号'; return }
-  const player = selectedDecks.value['sandbox-player']
+  const player = trial.value ? { id: labMode.value ? 'lab' : 'award', revision: 0 } : selectedDecks.value['sandbox-player']
   const opponent = selectedDecks.value['sandbox-opponent']
   if (!player || !opponent) {
     l12State.notice = playerDeckError.value || opponentDeckError.value || '请选择双方牌库'
@@ -290,7 +330,9 @@ async function startSandbox() {
   let failureScope: SandboxScope | null = 'sandbox-player'
   creating.value = true
   try {
-    const playerBody = await loadSelectionBody('sandbox-player', player.id, player.revision, current)
+    const playerBody = trial.value ? (labMode.value ? trial.value : await readAward()) : await loadSelectionBody('sandbox-player', player.id, player.revision, current)
+    if (current() && trial.value && JSON.stringify(playerBody) !== JSON.stringify(trial.value))
+      throw new Error('获奖牌库已变化，请重新打开战报')
     if (!playerBody || !current()) return
     failureScope = 'sandbox-opponent'
     const opponentBody = player.id === opponent.id && player.revision === opponent.revision
@@ -341,7 +383,7 @@ async function startSandbox() {
       <p v-else-if="loadError" class="notice" role="alert">{{ loadError }} <button @click="initializeSandbox">重新读取</button></p>
       <div v-if="canUseSandbox" class="sandbox-grid">
         <section class="sandbox-deck player" aria-labelledby="player-label">
-          <b id="player-label">我方牌库</b>
+          <b id="player-label">我方牌库{{ trial ? (labMode ? ' · 试配副本' : ' · 获奖牌库副本') : '' }}</b>
           <DeckCover v-if="playerDeck" variant="compact" :master-id="playerDeck.masterId" :master-name="byId.get(playerDeck.masterId)?.nameZh" :name="playerDeck.name" :catalog="catalog" :cover-card-ids="playerDeck.representativeCardIds" :source-card-ids="playerDeck.cardIds"/>
           <p v-else class="empty-cover">{{ loadingDecks ? '正在读取牌库…' : '我方尚未选定牌库' }}</p>
           <span id="player-status" aria-live="polite" :class="{ invalid: !!playerDeckError && (!!playerDeck || !!selectionMessages['sandbox-player']) }">

@@ -118,6 +118,7 @@ public sealed partial class L12PlatformStore
                 break;
             case PrivateDeckMutationKind.Update:
                 RequireExpectedRevision(stored, mutation.ExpectedRevision);
+                ArchivePreviousVersion(connection, transaction, mutation.Deck!);
                 PersistPrivateDeckRow(connection, transaction, mutation.Deck!, stored!.NameKey);
                 break;
             case PrivateDeckMutationKind.Delete:
@@ -137,6 +138,7 @@ public sealed partial class L12PlatformStore
                         throw ReadPrivateDeckConflict(connection, transaction, mutation);
                 }
                 StorageFailureInjector?.Invoke("after-private-deck-row");
+                DeletePrivateVersions(connection, transaction, mutation.AccountId, mutation.DeckId);
                 VerifyDeletedPrivateDeck(connection, transaction, mutation);
                 break;
             default:

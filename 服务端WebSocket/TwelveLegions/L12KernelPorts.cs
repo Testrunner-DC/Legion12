@@ -20,6 +20,19 @@ internal interface IL12KernelProjectionPort
     L12GameSnapshot SnapshotForReferee();
 }
 
+// Optional read-only projection. Public spectators and referees keep their existing contracts.
+internal interface IL12DirectorProjectionPort
+{
+    L12GameSnapshot SnapshotForDirector();
+}
+
+public sealed partial class L12GameEngine : IL12DirectorProjectionPort
+{
+    L12GameSnapshot IL12DirectorProjectionPort.SnapshotForDirector()
+        => SnapshotForInternal(-1, spectator: true,
+            L12RecipientVisibility.Policy.PublicSpectator with { BothHands = true }, SpectatorPerspective);
+}
+
 /// <summary>
 /// 当前版本的检查点读取入口。序列化与哈希会先物化 V2 投影状态，
 /// 因此必须与命令、Prompt 和持久化保持同一个串行事务边界。
@@ -51,6 +64,9 @@ internal static class L12KernelProjection
 
     internal static L12GameSnapshot ForSpectator(IL12KernelProjectionPort kernel)
         => kernel.SnapshotForSpectator();
+
+    internal static L12GameSnapshot ForDirector(IL12DirectorProjectionPort kernel)
+        => kernel.SnapshotForDirector();
 
     internal static L12GameSnapshot ForReferee(IL12KernelProjectionPort kernel)
         => kernel.SnapshotForReferee();

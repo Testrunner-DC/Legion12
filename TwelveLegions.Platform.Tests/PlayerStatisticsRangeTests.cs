@@ -95,6 +95,15 @@ public sealed class PlayerStatisticsRangeTests
                 "/api/me/statistics?range=7d");
             Assert.NotNull(apiSevenDays);
             Assert.Equal(3, apiSevenDays.Overall.Games);
+            Assert.Equal(3, apiSevenDays.Decks!.Sum(row => row.Overall.Games));
+            var mine = Assert.Single(apiSevenDays.Decks!, row => row.MasterId == decks[1].MasterId);
+            Assert.Equal(decks[1].Name, mine.Name);
+            Assert.Equal(2, mine.Ranked.Games);
+            Assert.Equal(1, mine.Ranked.Wins);
+            Assert.DoesNotContain(apiSevenDays.Decks!, row => row.MasterId == decks[2].MasterId);
+            var filtered = await recorder.PlayerStatisticsAsync(owner.Account.Id, owner.Account.Username,
+                ["stat-current-7d"], range: "7d", currentSeason: currentSeason);
+            Assert.Equal(2, filtered.Decks!.Sum(row => row.Overall.Games));
             Assert.Equal(apiSevenDays.Overall.Games,
                 apiSevenDays.Masters.Sum(item => item.Overall.Games));
 

@@ -9,7 +9,7 @@ const front=path.resolve(import.meta.dirname,'..'),repo=path.dirname(front),asse
 const out=process.env.L12_E4_OUTPUT || path.join('D:/GPT/Legion12/artifacts/e4-portrait-implementation-20261004',new Date().toISOString().replace(/[:.]/g,'-'))
 fs.mkdirSync(out,{recursive:true})
 const hash=value=>crypto.createHash('sha256').update(value).digest('hex')
-const watched=['src/App.vue','src/router/index.ts','src/l12/L12DeckEditor.vue','src/l12/deckEditorViewport.ts','src/l12/mobileViewport.ts','src/l12/mobileViewport.css','src/l12/decks.ts','src/l12/site/deckEditorDraft.ts','src/l12/site/PublicDeckContentEditor.vue','src/l12/SingleCardPicker.vue','src/l12/CardChoiceField.vue','src/l12/CardImage.vue','src/l12/site/deckShare.ts','src/l12/GamePage.vue','src/l12/game/GameBoard.vue','src/l12/site/SandboxPage.vue','src/l12/site/SiteShell.vue','src/l12/CardArchive.vue','src/l12/ReplayPage.vue']
+const watched=['src/l12/labTrial.ts','src/l12/site/ProfilePage.vue','src/l12/DeckCostCurve.vue','src/l12/DeckVersionCompare.vue','src/l12/DeckLab.vue','src/l12/deckStatistics.ts','src/App.vue','src/router/index.ts','src/l12/L12DeckEditor.vue','src/l12/deckEditorViewport.ts','src/l12/mobileViewport.ts','src/l12/mobileViewport.css','src/l12/decks.ts','src/l12/site/deckEditorDraft.ts','src/l12/site/PublicDeckContentEditor.vue','src/l12/SingleCardPicker.vue','src/l12/CardChoiceField.vue','src/l12/CardImage.vue','src/l12/site/deckShare.ts','src/l12/GamePage.vue','src/l12/game/GameBoard.vue','src/l12/site/SandboxPage.vue','src/l12/site/SiteShell.vue','src/l12/CardArchive.vue','src/l12/ReplayPage.vue']
 const fingerprints=()=>Object.fromEntries(watched.map(f=>[f,hash(fs.readFileSync(path.join(front,f)))]))
 watched.push('src/l12/site/siteUiStateScope.ts')
 watched.push('src/l12/site/uiSystem.css', 'src/l12/site/GlobalBugFeedback.vue', 'src/l12/site/FriendRequestNotifications.vue', 'src/l12/site/RankedIntegrityNotice.vue')
@@ -22,10 +22,12 @@ import App from '/src/App.vue'
 import Editor from '/src/l12/L12DeckEditor.vue'
 import Game from '/src/l12/GamePage.vue'
 import Sandbox from '/src/l12/site/SandboxPage.vue'
+import Profile from '/src/l12/site/ProfilePage.vue'
+import {playerApi,rankedApi} from '/src/l12/platform.ts'
 import Archive from '/src/l12/CardArchive.vue'
 import Replay from '/src/l12/ReplayPage.vue'
 import {l12State} from '/src/l12/net.ts'
-import {loadOfficialPresetDecks} from '/src/l12/decks.ts'
+import {loadOfficialPresetDecks,saveDeck} from '/src/l12/decks.ts'
 import {platformState,authState,alternateArtApi,publicDeckApi} from '/src/l12/platform.ts'
 import {audioPreferences,syncAudioStore} from '/src/l12/audioPreferences.ts'
 import '/src/style.css'
@@ -38,11 +40,27 @@ const first=Object.values(decks)[0];if(featureFixture){first.publicationId='e4-p
 publicDeckApi.get=async()=>({id:'e4-public',publicCode:'e4code',ownerId:'e4-acceptance',deck:first,details:{guide:{buildIdea:'合成指南',opening:'',keyCards:'',commonSequence:'',substitutions:''},matchups:[],contentRevision:1}})
 publicDeckApi.list=async()=>[await publicDeckApi.get()]
 if(!localStorage.getItem('l12-custom-decks-v1:e4-acceptance'))localStorage.setItem('l12-custom-decks-v1:e4-acceptance',JSON.stringify(decks))
+const labMode=new URLSearchParams(location.search).has('lab')
+if(labMode){
+ platformState.account=null
+ const saved=await saveDeck({...first,id:undefined,revision:undefined})
+ first.id=saved.id
+}
+if(new URLSearchParams(location.search).has('study')){
+ platformState.token='synthetic-study'
+ authState.verified=true
+ first.revision=2
+ window.studyDeck={id:first.id,revision:2,masterId:first.masterId,name:first.name,updatedAt:first.updatedAt,cardIds:first.cardIds,moraleIds:first.moraleIds,specialIds:first.specialIds||[]}
+ const line={wins:3,losses:1,games:4,draws:0,firstGames:2,firstWins:2,secondGames:2,secondWins:1}
+ const ranked={...line,wins:1,games:2,firstGames:1,firstWins:1,secondGames:1,secondWins:0}
+ playerApi.statistics=async range=>({range,overall:line,ranked,masters:[],decks:[{name:'命运之轮',masterName:'测试主宰',masterId:first.masterId,overall:line,ranked}]})
+ rankedApi.overview=async()=>{throw Error('未提供合成赛季')}
+}
 const marker={render:()=>h('main',{id:'e4-returned'},'已返回我的牌库')}
 const player=index=>({playerIndex:index,name:'E4合成棋盘 '+index,deckName:'',faction:'otherworld',master:{masterId:preset.masterId,masterName:'E4主宰',hp:8,maxHp:8},libraryCount:20,hand:[],handCount:0,morale:[],field:[[null,null,null],[null,null,null]],graveyard:[],graveyardCount:0,resolving:[],specialZones:{runes:0,trialLevel:0,godPower:[],trials:[]},mulliganDone:true})
 const mountBattle=()=>{l12State.game={matchId:'e4-isolated-host',roomCode:'E4',you:0,revision:1,activePlayer:0,firstPlayer:0,diceWinner:0,initiativeRolls:[4,2],phase:'Main',round:2,turnSerial:2,disasterMode:'none',disasterValue:0,prompts:[],effectStack:[],players:[player(0),player(1)],recentEvents:[],legalAttackTargets:{},stateHash:'e4-synthetic'}}
-const router=createRouter({history:createMemoryHistory(),routes:[{path:'/deck-editor',component:Editor,meta:{immersive:true,landscapeCanvas:true,editorAdaptiveCanvas:true}},{path:'/decks',component:marker,meta:{immersive:true}},{path:'/decks/:deckId',name:'public-deck-detail',component:marker,meta:{immersive:true}},{path:'/game',component:Game,meta:{immersive:true,landscapeCanvas:true}},{path:'/sandbox',component:Sandbox,meta:{landscapeCanvas:true}},{path:'/cards',component:Archive},{path:'/battle/records/replay/json',name:'json-replay',component:Replay,meta:{immersive:true,replay:true}}]})
-await router.push('/deck-editor?deckId=e4-deck-1&returnTo='+encodeURIComponent('/decks?tab=mine'))
+const router=createRouter({history:createMemoryHistory(),routes:[{path:'/deck-editor',component:Editor,meta:{immersive:true,landscapeCanvas:true,editorAdaptiveCanvas:true}},{path:'/decks',component:marker,meta:{immersive:true}},{path:'/decks/:deckId',name:'public-deck-detail',component:marker,meta:{immersive:true}},{path:'/game',component:Game,meta:{immersive:true,landscapeCanvas:true}},{path:'/me',component:Profile},{path:'/sandbox',name:'sandbox',component:Sandbox,meta:{landscapeCanvas:true}},{path:'/cards',component:Archive},{path:'/battle/records/replay/json',name:'json-replay',component:Replay,meta:{immersive:true,replay:true}}]})
+await router.push('/deck-editor?deckId='+encodeURIComponent(first.id)+'&returnTo='+encodeURIComponent('/decks?tab=mine'))
 createApp(App).use(router).mount('#app');window.__e4={router,audioPreferences,syncAudioStore,platformState,alternateArtApi,publicDeckApi,preset,first,mountBattle,l12State}
 `
 report.fixtureHash=hash(entry);report.scriptHash=hash(fs.readFileSync(import.meta.filename))
@@ -91,11 +109,22 @@ async function open(width,height,cardSize='medium',features=false){
  await page.route('**/*',async route=>{
   const u=new URL(route.request().url()),method=route.request().method()
   if(u.hostname!=='127.0.0.1'){report.external.push(u.origin);return route.abort()}
+  if(process.argv.includes('--study') && method==='GET' && u.pathname.startsWith('/api/decks/')){
+   const deck=await page.evaluate(()=>window.studyDeck)
+   if(u.pathname.endsWith('/summaries')){
+    const {id,name,masterId,revision,updatedAt}=deck
+    const item={id,name,masterId,revision,updatedAt,publicationId:null,publicationVersion:null,legal:true,legalityReason:null,counts:{main:deck.cardIds.length,uncountedMain:0,morale:deck.moraleIds.length,special:0,bench:0}}
+    return route.fulfill({json:{items:[item],total:1,page:1,pageSize:30,generation:1,permissionVersion:1,policyVersion:1,catalogVersion:'A'.repeat(64),facets:{masters:[{masterId,count:1}],legal:1,illegal:0}}})
+   }
+   const prior={...deck,name:'此前保存版本',revision:1}
+   if(u.pathname.endsWith('/history'))return route.fulfill({json:[{name:prior.name,revision:1,updatedAt:prior.updatedAt}]})
+   return route.fulfill({json:u.pathname.endsWith('/history/1')?prior:deck})
+  }
   if(u.pathname.startsWith('/api/')){if(u.pathname==='/api/telemetry/page-view'&&method==='POST'){report.localTelemetryRequests.push({path:u.pathname,method});return route.fulfill({status:204})}if(!['GET','HEAD'].includes(method)){report.apiWrites.push({path:u.pathname,method});return route.abort()}if(u.pathname.includes('effective-policy'))return route.fulfill({json:{cardRestrictions:[],ranked:{},season:{}}});if(u.pathname==='/api/friends/overview')return route.fulfill({json:{friends:[],requests:[],blocked:[]}});if(u.pathname.includes('notifications'))return route.fulfill({json:{items:[],nextCursor:null}});return route.fulfill({json:[]})}
   if(u.pathname.startsWith('/card-assets/')){const target=path.resolve(assets,decodeURIComponent(u.pathname.slice(13)));if(!target.startsWith(path.resolve(assets)+path.sep)||!fs.existsSync(target))return route.abort();return route.fulfill({path:target})}
   return route.continue()
  })
- await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/__e4__'+(features?'?features=1':''));await page.locator('.deck-builder-grid').waitFor();await pause(150)
+ await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/__e4__'+(process.argv.includes('--study')?'?study=1':process.argv.includes('--deck-lab')?'?lab=1':features?'?features=1':''));await page.locator('.deck-builder-grid').waitFor();await pause(150)
  return {page,context}
 }
 async function more(page){const button=page.locator('.more-actions-trigger');if(await button.isVisible()&&!await page.locator('.secondary-actions.open').isVisible())await button.tap()}
@@ -179,7 +208,175 @@ async function accountRaces(artOnly=false){
 }
 try{
  await server.listen();browser=await chromium.launch({headless:true,channel:'msedge'})
- if (process.argv.includes('--art-picker')) {
+ if (process.argv.includes('--study')) {
+  for (const [width,height] of [[1440,900],[390,844]]) {
+   const {page,context}=await open(width,height)
+   const r={name:'study-'+width,tasks:[]}
+   report.extras.push(r)
+   const mobile=await page.locator('.deck-mobile-nav').isVisible()
+   const name=page.locator('.deck-builder-topbar input').first()
+   await task(r,'archived-version-restore-undo',async()=>{
+    if(mobile)await page.locator('.deck-mobile-nav button').filter({hasText:/^牌表/}).click()
+    check((await name.inputValue()).includes('E4'),'not loaded: '+await page.locator('#deck-feedback').innerText())
+    await page.getByText('版本对比',{exact:true}).click()
+    await page.locator('.versions select').selectOption('1')
+    await page.locator('.versions td').filter({hasText:'此前保存版本'}).waitFor()
+    await shot(page,'history-'+width)
+    await page.getByText('恢复到基准').click()
+    check(await name.inputValue()==='此前保存版本','old version missing')
+    await page.locator('.history-tools button').first().click()
+    check((await name.inputValue()).includes('E4'),'undo archived version failed')
+   })
+   await task(r,'lab-to-sandbox',async()=>{
+    if(mobile)await page.locator('.deck-mobile-nav button').filter({hasText:'统计 / 起手'}).click()
+    await page.locator('.workspace-tabs button').filter({hasText:'起手'}).click()
+    await page.locator('.deck-lab .choice-open').last().click()
+    const items=page.locator('.single-card-result-card')
+    await items.first().waitFor()
+    const index=await items.evaluateAll(cards=>cards.findIndex(c=>!window.studyDeck.cardIds.includes(c.dataset.choiceId)))
+    await items.nth(index).getByText('选择',{exact:true}).click()
+    await page.getByText('A 换 B',{exact:true}).click()
+    await name.fill('离开前的原稿')
+    await page.getByText('带入测试沙盒',{exact:true}).click()
+    await page.locator('#player-label').filter({hasText:'试配副本'}).waitFor()
+    check((await page.locator('#player-status').innerText()).includes('符合沙盒构筑规则'),'invalid trial')
+    check(await page.evaluate(()=>Object.keys(window.__e4.router.currentRoute.value.query).join()==='lab'),'trial leaked into URL')
+    await page.evaluate(()=>window.dispatchEvent(new Event('l12-deck-cache-changed')))
+    check((await page.locator('#player-label').innerText()).includes('试配副本'),'trial replaced on cache refresh')
+    check((await page.locator('#player-status').innerText()).includes('符合沙盒构筑规则'),'trial unavailable on cache refresh')
+    await shot(page,'trial-'+width)
+   })
+   await task(r,'profile-rates-and-search',async()=>{
+    await page.evaluate(()=>window.__e4.router.push('/me'))
+    const box=page.locator('.deck-performance')
+    await box.waitFor()
+    check(await box.locator('strong').innerText()==='75.0%','overall rate')
+    await box.getByLabel('仅排位').check()
+    check(await box.locator('strong').innerText()==='50.0%','ranked rate')
+    await box.locator('input[type=search]').fill('不存在')
+    check(await box.locator('.deck-result').count()===0,'irrelevant deck')
+    await box.locator('input[type=search]').fill('测试主宰')
+    await box.locator('.deck-result').waitFor()
+    check(await box.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'deck stats overflow')
+    await box.scrollIntoViewIfNeeded()
+    await shot(page,'rates-'+width)
+   })
+   await context.close()
+  }
+ } else if (process.argv.includes('--deck-lab')) {
+  for (const [width,height] of [[1440,900],[390,844]]) {
+   const {page,context}=await open(width,height)
+   const result={name:'lab-'+width,tasks:[]}
+   report.extras.push(result)
+   const tools=page.locator('.history-tools')
+   const mobile=await page.locator('.deck-mobile-nav').isVisible()
+   const deck=async()=>{if(mobile)await page.locator('.deck-mobile-nav button').filter({hasText:/^牌表/}).click()}
+   const insights=async()=>{if(mobile)await page.locator('.deck-mobile-nav button').filter({hasText:'统计 / 起手'}).click()}
+   const tab=name=>page.locator('.workspace-tabs button').filter({hasText:name}).click()
+   const action=name=>tools.getByRole('button',{name,exact:true})
+   const version=page.locator('.versions')
+   const name=page.locator('.deck-builder-topbar input').first()
+   await task(result,'undo-redo-branch-mark-restore',async()=>{
+    await deck()
+    await page.waitForFunction(()=>document.querySelector('.deck-builder-topbar input')?.value.includes('E4'))
+    const original=await name.inputValue()
+    check(original.includes('E4'),'fixture did not load: '+original)
+    check(await action('撤销').isDisabled(),'load generated history')
+    await name.fill('第一版')
+    await action('版本对比').click()
+    check((await version.innerText()).includes(original),'missing opening name')
+    await version.getByText('标记当前版本').click()
+    await page.keyboard.press('Escape')
+    check(!await version.isVisible(),'Escape did not close comparison')
+    await name.fill('第二版')
+    await action('撤销').click()
+    check(await name.inputValue()==='第一版','undo did not restore name')
+    await page.keyboard.press('Control+Shift+z')
+    check(await name.inputValue()==='第二版','redo did not restore name')
+    await action('版本对比').click()
+    await version.getByText('恢复到基准').click()
+    check(await name.inputValue()==='第一版','mark restore failed')
+    await page.keyboard.press('Control+z')
+    check(await name.inputValue()==='第二版','restore not undoable')
+    await name.fill('分支')
+    check(await action('重做').isDisabled(),'redo survived branch')
+   })
+   await task(result,'statistics-to-pool',async()=>{
+    await insights();await tab('统计/代表')
+    await page.locator('.deck-cost-curve button').nth(7).click()
+    check(await page.locator('.catalog-filter-bar label').filter({hasText:/^费用/}).locator('select').inputValue()==='7','wrong cost')
+    await insights();await tab('统计/代表')
+    await page.locator('.deck-cost-curve button').last().click()
+    check(await page.locator('.catalog-filter-bar label').filter({hasText:/^费用/}).locator('select').inputValue()==='8+','wrong high cost')
+    await insights();await tab('统计/代表')
+    await page.locator('.stats-columns .stat-filter').first().click()
+    check(await page.locator('.catalog-filter-bar label').filter({hasText:'类型'}).locator('select').inputValue()!=='all','wrong type')
+   })
+   await task(result,'odds-and-swaps',async()=>{
+    await insights();await tab('起手')
+    const lab=page.locator('.deck-lab')
+    await lab.locator('table').waitFor()
+    await lab.locator('.choice-open').last().click()
+    const items=page.locator('.single-card-result-card')
+    await items.first().waitFor()
+    const index=await items.evaluateAll(cards=>cards.findIndex(c=>!window.__e4.preset.cardIds.includes(c.dataset.choiceId)))
+    check(index>=0,'no outside card')
+    await items.nth(index).getByText('选择',{exact:true}).click()
+    await lab.getByText('A 换 B',{exact:true}).click()
+    const values=await lab.locator('tbody tr').first().locator('td').allTextContents()
+    check(values.length===3&&values[1]!==values[2],'swap odds not updated')
+    check(await lab.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'lab overflow')
+    await lab.scrollIntoViewIfNeeded()
+    await shot(page,'lab-'+width)
+    await lab.getByText('应用配比').click()
+    await deck()
+    await action('版本对比').click()
+    check((await version.innerText()).includes('主牌 · '),'swap missing in comparison')
+    await version.getByText('关闭').click()
+    await action('撤销').click()
+    await action('版本对比').click()
+    check(!(await version.innerText()).includes('主牌 · '),'swap split over history')
+    await version.getByText('关闭').click()
+    return values
+   })
+   await task(result,'save-baseline-and-master-change',async()=>{
+    await page.getByRole('button',{name:'保存牌库',exact:true}).click()
+    await page.waitForFunction(()=>document.querySelector('#deck-feedback')?.innerText.includes('已保存'))
+    await action('版本对比').click()
+    await version.locator('select').selectOption('saved')
+    check((await version.innerText()).includes('与基准一致'),'wrong saved version')
+    await version.getByText('关闭').click()
+    if(mobile)await page.locator('.deck-mobile-nav button').filter({hasText:'牌库'}).click()
+    else await tab('牌库')
+    await page.locator('.catalog-tabs button').first().click()
+    const masters=page.locator('.deck-card-grid .deck-card')
+    const otherIndex=await masters.evaluateAll(items=>{
+      const current=items.find(item=>item.classList.contains('chosen'))?.querySelector('small')?.textContent.split(' · ').pop()
+      return items.findIndex(item=>item.querySelector('small').textContent.split(' · ').pop()!==current)
+    })
+    check(otherIndex>=0,'no different master')
+    await masters.nth(otherIndex).locator('.choose-special').click()
+    await deck()
+    await action('版本对比').click()
+    await version.locator('select').selectOption('saved')
+    check((await version.innerText()).includes('主宰')&&(await version.innerText()).includes('主牌 · '),'no composite change')
+    await version.getByText('关闭').click()
+    await action('撤销').click()
+    check((await page.locator('#deck-feedback').innerText()).includes('已保存'),'undo did not restore clean status')
+    await action('版本对比').click()
+    await version.locator('select').selectOption('saved')
+    check((await version.innerText()).includes('与基准一致'),'master undo lost edits')
+    await version.getByText('关闭').click()
+   })
+   await task(result,'account-isolation',async()=>{
+    await switchAccount(page,'new-owner')
+    await page.waitForFunction(()=>document.querySelector('.deck-builder-topbar input')?.value==='新牌库')
+    await deck()
+    check(await action('撤销').isDisabled()&&await action('重做').isDisabled(),'history crossed accounts')
+   })
+   await context.close()
+  }
+ } else if (process.argv.includes('--art-picker')) {
   await accountRaces(true)
   for (const [width,height] of [[320,568],[390,844],[768,1024],[1440,900]]) {
    const {page,context}=await open(width,height,'medium',true)

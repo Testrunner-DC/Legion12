@@ -2,11 +2,15 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Card, GameState, Phase, PlayerView } from '../types'
 import { useDirectorAccess } from '../directorAccess'
-import { masterProfileUrl, disasterRoundUrl, destructionRoundBackUrl, factionLogoUrls } from '../specialAssets'
+import { masterProfileUrl, disasterRoundUrl, destructionRoundBackUrl, factionLogoUrls, siteBrandIconUrl } from '../specialAssets'
 import { getFactionPresentation } from '../factionPresentation'
 import { canopicRelicPresentation } from './canopicRelicPresentation'
 import { createPresentationSequenceCoordinator } from './presentationSequenceCoordinator'
 import PlayerMat from './PlayerMat.vue'
+import DirectorMeter from './DirectorMeter.vue'
+import DirectorRail from './DirectorRail.vue'
+import { useDirectorCues } from './useDirectorCues'
+import { audioPreferences } from '../audioPreferences'
 import CardImage from '../CardImage.vue'
 import AttackConnectionPresentationLayer from './AttackConnectionPresentationLayer.vue'
 import CombatMotionPresentationLayer from './CombatMotionPresentationLayer.vue'
@@ -47,86 +51,130 @@ const panels = computed(() => props.game.players.map(player => {
   return { player, slots, relic, extra: retained.length - Number(!primary && !!relic),
     active: player.morale.filter(x => !x.tapped).length + (player.temporaryMorale ?? 0) }
 }))
-function inspect(card?: Detail | null) {
+// Hand cards are rendered only by the explicitly opened side panel.
+const fieldPlayers = computed(() => props.game.players.map(player => ({ ...player, hand: undefined })))
+const hands = ref([false, false])
+const live = computed(() => wide.value && props.online && props.game.phase !== 'GameOver')
+const motion = computed(() => audioPreferences.animation)
+const hold = computed(() => motion.value === 'fast' ? 2400 : 3800)
+const showMotion = computed(() => motion.value !== 'off')
+const visible = ref(!document.hidden)
+const ready = () => live.value && auto.value && showMotion.value && !focus.value &&
+  !hands.value.some(Boolean) && visible.value
+const { current:cut, combat:exchange, dismiss:nextCut, reset:cancelCuts } =
+  useDirectorCues(() => props.game, ready, () => hold.value)
+const storm = computed(() => cut.value?.kind === 'disaster' ? cut.value : null)
+const dim = computed(() => auto.value && !!exchange.value && !focus.value && !hands.value.some(Boolean))
+const hit = ref([0,0])
+watch(() => props.game.players.map(p => p.master.hp), (hp,old) => {
+  if (!live.value || !showMotion.value) return
+  hp.forEach((value,i) => { if (value < old[i]) hit.value[i]++ })
+})
+function closePanels() {
+  hands.value = [false, false]
+  focus.value = null
+  cancelCuts()
+}
+function toggleHand(side: number) {
+  if (!live.value) return
+  hands.value[side] = !hands.value[side]
+  focus.value = null
+  if (hands.value[side]) cancelCuts()
+}
+function hideOnBlur() {
+  visible.value = !document.hidden
+  if (!visible.value) closePanels()
+}
+watch([() => props.game.matchId, live], closePanels)
+onMounted(() => document.addEventListener('visibilitychange', hideOnBlur))
+onBeforeUnmount(() => { document.removeEventListener('visibilitychange', hideOnBlur); cancelCuts() })
+const origin = ref<number | undefined>()
+function inspect(card?: Detail | null, side?: number) {
   if (!card?.cardId || ('hidden' in card && card.hidden)) return
+  origin.value = side
   focus.value = focus.value?.cardId === card.cardId ? null : card
 }
 function master(player: PlayerView) {
   const m = player.master
-  inspect({ cardId: m.masterId, name: m.masterName, imageUrl: m.masterImageUrl, effectText: m.effectText })
+  inspect({ cardId: m.masterId, name: m.masterName, imageUrl: m.masterImageUrl, effectText: m.effectText }, player.playerIndex)
 }
 function highlighted(card?: Card | null) {
-  return !!(auto.value && card && !card.hidden && (combat.value?.attackerInstanceId === card.instanceId
-    || combat.value?.target.instanceId === card.instanceId))
+  return !!(auto.value && card && !card.hidden && (exchange.value?.attackerInstanceId === card.instanceId
+    || exchange.value?.target.instanceId === card.instanceId || cut.value?.card.instanceId === card.instanceId))
 }
 function key(event: KeyboardEvent) {
-  if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return
-  if (event.key === 'Escape') { if (focus.value) focus.value = null; else clean.value = false }
-  else if (event.key.toLowerCase() === 'f') clean.value = !clean.value
+  if (event.defaultPrevented || event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return
+  if (event.shiftKey) return
+  if (event.code === 'Digit1' || event.code === 'Digit2' || event.code === 'Numpad1' || event.code === 'Numpad2') {
+    toggleHand(event.code.endsWith('1') ? 0 : 1)
+  } else if (event.key === 'Escape') {
+    if (focus.value || hands.value.some(Boolean) || cut.value) closePanels()
+    else clean.value = false
+  } else if (event.key.toLowerCase() === 'f') { closePanels(); clean.value = !clean.value }
   else if (event.code === 'Space' && !(event.target instanceof HTMLButtonElement)) auto.value = !auto.value
   else return
   event.preventDefault()
 }
 watch([wide, () => props.online], ([allowed, online]) => {
-  if (!allowed || !online) { focus.value = null; sequence.reset() }
+  if (!allowed || !online) { closePanels(); sequence.reset() }
   if (!allowed && online) emit('exit')
 }, { immediate: true })
-watch(() => props.game.phase, value => { if (value === 'GameOver') focus.value = null })
 onMounted(() => window.addEventListener('keydown', key))
 onBeforeUnmount(() => { window.removeEventListener('keydown', key); sequence.reset() })
 </script>
 <template>
-  <div class="director" :class="{ clean }">
+  <div class="director" :class="{ clean }" :data-motion="motion" :style="{'--hold':hold+'ms'}">
     <div v-if="!wide || !online" role="status">{{ wide ? '等待恢复连接' : '导播仅支持桌面宽屏' }}</div>
     <template v-else>
-      <div v-if="!clean" class="tools">
-        <b>赛事导播</b>
-        <button @click="auto = !auto">自动焦点 {{ auto ? '开' : '关' }}</button>
-        <button @click="clean = true">净画面 F</button>
-        <button @click="emit('exit')">退出导播</button>
-      </div>
       <div class="canvas" data-l12-game-stage>
-        <div id="desk">
+        <div id="desk" :class="{ dueling:dim }">
           <aside v-for="({ player:p, slots, relic, extra, active }, k) in panels" :key="p.playerIndex"
             :class="{r:k===1}" :data-player-index="p.playerIndex">
-            <header><b>{{ p.name }}</b><small>{{ game.firstPlayer===p.playerIndex?'先手':'后手' }}{{ game.activePlayer===p.playerIndex?' · 当前回合':'' }}</small></header>
+            <header :class="{turn:game.activePlayer===p.playerIndex}"><b>{{ p.name }}</b><small>{{ game.firstPlayer===p.playerIndex?'先手':'后手' }}{{ game.activePlayer===p.playerIndex?' · 当前回合':'' }}</small></header>
             <div class="hero" :class="{ solo: !relic }">
               <button class="portrait" data-l12-zone="master" :data-card-instance-id="'master-'+p.playerIndex"
-                :class="{ targeted: auto && combat?.target.type==='master' && combat.attackerPlayer!==p.playerIndex }" @click="master(p)">
-                <img :src="masterProfileUrl(p.master.masterId,p.master.masterImageUrl)" :alt="p.master.masterName" @error.once="($event.target as HTMLImageElement).src=p.master.masterImageUrl || '/favicon.png'">
+                :class="{ targeted: auto && exchange?.target.type==='master' && exchange.attackerPlayer!==p.playerIndex }" @click="master(p)">
+                <span v-if="hit[k]" :key="hit[k]" class="hit" @animationend="hit[k]=0"></span>
+                <img :src="masterProfileUrl(p.master.masterId,p.master.masterImageUrl)" :alt="p.master.masterName" @error.once="($event.target as HTMLImageElement).src=p.master.masterImageUrl || siteBrandIconUrl">
               </button>
-              <button v-if="relic && !relic.hidden" class="relic" data-l12-zone="relic"
-                :data-card-instance-id="relic.instanceId" @click="inspect(relic)">
+              <button v-if="relic && !relic.hidden" class="relic" :class="{lit:cut?.kind==='relic' && cut.card.instanceId===relic.instanceId}" data-l12-zone="relic"
+                :data-card-instance-id="relic.instanceId" @click="inspect(relic,k)">
                 <CardImage :card-id="relic.cardId" :legacy-url="relic.imageUrl" :alt="relic.name" intent="board" eager />
                 <strong>{{ relic.name }}{{ extra?' +'+extra:'' }}</strong>
               </button>
               <div class="identity"><img :src="factionLogoUrls[p.faction]" alt=""><b :class="{long:p.master.masterName.length>2}">{{ p.master.masterName }}</b><span>{{ getFactionPresentation(p.faction).label }}</span></div>
             </div>
             <div class="info">
-              <div class="stat">血量<b>{{ p.master.hp }}<i> / {{ p.master.maxHp }}</i></b></div>
+              <DirectorMeter class="master-life" life :value="p.master.hp" :base="p.master.maxHp" />
               <div class="stat" data-l12-zone="morale">士气<b>{{ active }}<i> / {{ p.morale.length }}</i></b></div>
               <div class="counts">
-                <div class="stat" data-l12-zone="hand">手牌<b>{{ p.handCount ?? '—' }}</b></div>
+                <button class="stat" data-l12-zone="hand" :aria-pressed="hands[k]" :disabled="!live || clean" @click="toggleHand(k)">手牌<b :key="p.handCount">{{ p.handCount ?? '—' }}</b></button>
                 <div class="stat" data-l12-zone="library">牌库<b>{{ p.libraryCount }}</b></div>
                 <div class="stat" data-l12-zone="graveyard">墓地<b>{{ p.graveyardCount ?? p.graveyard?.length ?? 0 }}</b></div>
               </div>
             </div>
-            <div>
-              <div v-for="(c,i) in slots" :key="i" class="row" :class="{empty:!c,hot:highlighted(c)}" @click="inspect(c)">
-                <span class="pos">{{ i<3?'前':'后' }}<br>{{ i%3+1 }}</span>
-                <template v-if="!c"><i>◇</i><small>空位</small></template>
-                <template v-else-if="c.hidden"><img src="/assets/l12/card-back-official-v3.webp" alt="覆盖"><div>覆盖<small>未公开</small></div></template>
-                <template v-else>
-                  <CardImage :card-id="c.cardId" :legacy-url="c.imageUrl" :alt="c.name" intent="thumb" />
-                  <div>{{ c.name }}<small>{{ c.tapped?'休整':'活跃' }}</small></div>
-                  <b v-if="c.cardType==='legion'||c.isMasterLegion" :class="{plus:c.troops>(c.displayBaseTroops??c.baseTroops)}">{{ c.troops }}</b>
-                </template>
-              </div>
+            <div class="rail">
+              <TransitionGroup name="roster" tag="div" class="roster">
+                <div v-for="(c,i) in slots" :style="{'--slot':i}" :key="i+':'+(c?.instanceId??'')" class="row" :class="{empty:!c,hot:highlighted(c),changed:!!c}" @click="inspect(c,k)">
+                  <span class="pos">{{ i<3?'前':'后' }}<br>{{ i%3+1 }}</span>
+                  <template v-if="!c"><i>◇</i><small>空位</small></template>
+                  <template v-else-if="c.hidden"><img src="/assets/l12/card-back-official-v3.webp" alt="覆盖"><div>覆盖<small>未公开</small></div></template>
+                  <template v-else>
+                    <CardImage :card-id="c.cardId" :legacy-url="c.imageUrl" :alt="c.name" intent="thumb" />
+                    <div class="unit">
+                      <div class="unit-name"><strong>{{ c.name }}</strong><small>{{ c.tapped?'休整':'活跃' }}</small></div>
+                      <DirectorMeter v-if="c.cardType==='legion'||c.isMasterLegion" :value="c.troops" :base="c.displayBaseTroops??c.baseTroops" />
+                    </div>
+                  </template>
+                </div>
+              </TransitionGroup>
+              <DirectorRail :reverse="k===1" :player="p"
+                :open="hands[k]" :cut="cut?.target===k ? cut : null" @close="toggleHand(k)" @dismiss="nextCut" />
             </div>
           </aside>
           <article>
             <div class="head">
-              <div class="score"><img src="/brand/l12-mark-color.png" alt="十二军团"><div>{{ game.directorTable?.name || (game.tournamentCode?'赛事对局':'公开对局') }}<small v-if="game.directorTable">第 {{ game.directorTable.round }} 轮 · 第 {{ game.directorTable.table }} 桌</small><small v-else>{{ game.tournamentCode }}</small></div></div>
+              <div class="score"><img :src="siteBrandIconUrl" alt="十二军团"><div>{{ game.directorTable?.name || (game.tournamentCode?'赛事对局':'公开对局') }}<small v-if="game.directorTable">第 {{ game.directorTable.round }} 轮 · 第 {{ game.directorTable.table }} 桌</small><small v-else>{{ game.tournamentCode }}</small></div></div>
               <button class="weather" data-l12-zone="disaster" :disabled="!disaster" @click="inspect(disaster)">
                 <img :src="disaster ? disasterRoundUrl(disaster.cardId,disaster.imageUrl) : destructionRoundBackUrl" alt="">
                 <div><small>当前天灾</small><b>{{ disaster?.name || '尚未揭示' }}</b></div>
@@ -134,25 +182,38 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', key); sequence.res
               </button>
               <div class="phase"><small>第 {{ game.round }} 回合</small><b>{{ phase[game.phase] }}</b></div>
             </div>
+            <Transition name="forecast">
+              <button v-if="storm" :key="storm.sequence" class="storm" @click="nextCut">
+                <b>天灾触发</b><span>{{ storm.detail || storm.card.name }}</span>
+              </button>
+            </Transition>
             <div class="felt-board" data-l12-game-board>
-              <PlayerMat v-for="(p,k) in game.players" :key="p.playerIndex" :player="p" formation-only :side="k===0?'my':'opponent'"
+              <PlayerMat v-for="(p,k) in fieldPlayers" :key="p.playerIndex" :player="p" formation-only :side="k===0?'my':'opponent'"
                 :round="game.round" :turn-serial="game.turnSerial" :viewer-player-index="game.you"
-                :combat-attacker-id="auto ? combat?.attackerInstanceId : null" :combat-target-id="auto ? combat?.target.instanceId : null"
-                @slot="(_row,_slot,card)=>inspect(card)" />
+                :combat-attacker-id="auto ? exchange?.attackerInstanceId : null" :combat-target-id="auto ? exchange?.target.instanceId : null"
+                @slot="(_row,_slot,card)=>inspect(card,k)" />
               <div class="seam"><div></div><span v-for="i in 3" :key="i">0{{ i }}</span></div>
               <div class="col">后排</div><div class="col">前排</div><div class="col">前排</div><div class="col">后排</div>
-              <div v-if="focus" class="spot" @click="focus=null">
+              <div v-if="focus" :key="focus.cardId" class="spot" :data-origin="origin" @click="focus=null">
                 <CardImage :card-id="focus.cardId" :legacy-url="focus.imageUrl" :alt="focus.name" intent="board" eager />
                 <div><h2>{{ focus.name }}</h2><p>{{ focus.effectText }}</p></div>
               </div>
-              <ZoneMovementPresentationLayer v-bind="effects" :players="game.players" :prompts="[]" :viewer-player-index="game.you" />
-              <CardStateTransitionLayer v-bind="effects" :players="game.players" />
+              <ZoneMovementPresentationLayer v-bind="effects" :players="fieldPlayers" :prompts="[]" :viewer-player-index="game.you" />
+              <CardStateTransitionLayer v-bind="effects" :players="fieldPlayers" />
               <CombatMotionPresentationLayer v-bind="effects" />
               <AttackConnectionPresentationLayer :pending-defense="combat" :events="events" :match-id="game.matchId"
                 :revision="game.revision" :viewer-player-index="game.you" :paused="!!focus" />
               <TroopsDeltaFloats :events="events" :match-id="game.matchId" :paused="!!focus" />
             </div>
-            <div class="log" data-l12-zone="resolving"><span>{{ game.phase==='GameOver'?'赛果':combat?'进攻':'对局记录' }}</span><div>{{ message }}</div></div>
+            <div class="log" data-l12-zone="resolving"><span>{{ game.phase==='GameOver'?'赛果':combat?'进攻':'对局记录' }}</span><div :key="message">{{ message }}</div></div>
+            <div v-if="!clean" class="tools">
+              <b>赛事导播</b>
+              <button v-for="(side,i) in ['左','右']" :key="side" :aria-pressed="hands[i]" :disabled="!live"
+                :title="'按 '+(i+1)+' 切换手牌'" @click="toggleHand(i)">{{ side }}手牌 {{ i+1 }}</button>
+              <button @click="auto = !auto">自动焦点 {{ auto ? '开' : '关' }}</button>
+              <button @click="closePanels(); clean = true">净画面 F</button>
+              <button @click="emit('exit')">退出导播</button>
+            </div>
           </article>
         </div>
       </div>

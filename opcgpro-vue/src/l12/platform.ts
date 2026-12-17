@@ -41,6 +41,7 @@ export interface PlayerStatLine { games: number; wins: number; losses: number; d
 export interface PlayerMasterStatistics { masterId: string; masterName: string; overall: PlayerStatLine; ranked: PlayerStatLine }
 export type PlayerStatisticsRange = '7d' | '30d' | 'season'
 export interface PlayerStatistics {
+  decks?: Array<PlayerMasterStatistics & { name: string }>
   overall: PlayerStatLine; ranked: PlayerStatLine; masters: PlayerMasterStatistics[]; updatedAt?: string
   range: PlayerStatisticsRange; fromUtc?: string; untilUtc: string; seasonId?: string
 }
@@ -866,6 +867,7 @@ export interface TournamentFinish {
   exit?: 'dropped' | 'removed'
 }
 export interface TournamentParticipant {
+  awardConsent?: boolean
   finish?: TournamentFinish
   accountId: string; username: string; checkedIn: boolean; dropped: boolean; eliminated: boolean
   removed: boolean; registrationBanned: boolean; removalReason?: string; tournamentCheckedInAt?: string; seed: number
@@ -997,7 +999,9 @@ export interface PublicTournamentRules {
   cardRestrictions: Array<Pick<OperationsCardRestriction, 'cardId' | 'maxCopies' | 'masterId'>>; deckVisibility: TournamentDeckVisibility; swissRounds: number
   cutSize?: number; lateGraceMinutes: number; timeControl: RankedTimeControlConfig
 }
+export type AwardList = Pick<TournamentDeckSnapshot, 'masterId' | 'cardIds' | 'moraleIds' | 'specialIds'>
 export interface PublicTournamentDetail extends PublicTournamentSummary {
+  masterUsage?: Array<{ masterId: string; players: number; advanced: number }>
   progress?: TournamentProgress
   supplementMinutes?: number
   supplement?: TournamentSupplement
@@ -1006,7 +1010,7 @@ export interface PublicTournamentDetail extends PublicTournamentSummary {
   registrationOpensAt?: string | null; registrationClosesAt?: string | null
   description: string; registrationVisibility: 'public' | 'staff'; registrationOpen: boolean; rules: PublicTournamentRules
   intermissionMinutes: number; automationStatus: TournamentAutomationStatus; nextAutomaticActionAt?: string
-  participants: Array<{ name: string; status: string; finish?: TournamentFinish }>
+  participants: Array<{ name: string; status: string; finish?: TournamentFinish; awardList?: AwardList }>
   rounds: Array<{ number: number; stage: 'swiss' | 'elimination'; status: TournamentRoundStatus; startedAt?: string; matches: PublicTournamentMatch[]; standings: PublicTournamentStanding[] }>
   finalStandings: PublicTournamentStanding[]
 }
@@ -2277,6 +2281,11 @@ export const tournamentApi = {
   }),
   updateRegistration: (id: string, expectedVersion: number, deckName: string, deckCode: string) => platformRequest<Tournament>(`/api/tournaments/${encodeURIComponent(id)}/registration`, {
     method: 'PUT', body: JSON.stringify(commandBody('tournament-registration', { expectedVersion, deckName, deckCode })),
+  }),
+  award: (id: string, expectedVersion: number, publish: boolean) => platformRequest<Tournament>(`/api/tournaments/${encodeURIComponent(id)}/award/${publish ? 'publish' : 'withdraw'}`, {
+    method: 'POST', body: JSON.stringify(commandBody(publish ? 'award-publish' : 'award-withdraw', {
+      expectedVersion, reason: publish ? '本人授权公开获奖牌库' : '本人撤回获奖牌库',
+    })),
   }),
   preCheckIn: (id: string, expectedVersion: number, deckName: string, deckCode = '', deckId = '') => platformRequest<Tournament>(`/api/tournaments/${encodeURIComponent(id)}/pre-check-in`, {
     method: 'POST', body: JSON.stringify(commandBody('tournament-pre-check-in', { expectedVersion, deckName, deckCode, deckId })),

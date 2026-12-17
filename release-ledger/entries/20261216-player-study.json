@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-player-study",
+  "date": "2026-12-16",
+  "audience": "players",
+  "title": "私人牌库历史、试配练习、回放书签与牌库胜率",
+  "changes": [
+    {
+      "category": "decks",
+      "paths": [
+        "opcgpro-vue/src/l12/L12DeckEditor.vue",
+        "opcgpro-vue/src/l12/DeckLab.vue",
+        "opcgpro-vue/src/l12/DeckVersionCompare.vue",
+        "opcgpro-vue/src/l12/decks.ts",
+        "opcgpro-vue/src/l12/site/DeckLibraryPage.vue",
+        "opcgpro-vue/src/l12/labTrial.ts",
+        "opcgpro-vue/src/l12/site/SandboxPage.vue",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.DeckStorage.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.PrivateDeckPersistence.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.PrivateVersions.cs",
+        "服务端WebSocket/TwelveLegions/L12WebSocketServer.cs"
+      ],
+      "text": "账号牌库再次保存时会保留此前版本。可在版本对比中查看并恢复，删除私人牌库时会一并删除历史。起手试配可直接带入测试沙盒，使用原画副本练习。"
+    },
+    {
+      "category": "replays",
+      "paths": [
+        "opcgpro-vue/src/l12/ReplayPage.vue",
+        "opcgpro-vue/src/l12/ReplayBookmarks.vue"
+      ],
+      "text": "在回放定位中给当前步骤加书签和笔记，下次在同一设备打开这场回放时可直接跳转。笔记仅保存在本机。"
+    },
+    {
+      "category": "accounts",
+      "paths": [
+        "opcgpro-vue/src/l12/platform.ts",
+        "opcgpro-vue/src/l12/site/ProfilePage.vue",
+        "服务端WebSocket/TwelveLegions/MatchRecorder.PlayerStatistics.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.TestRunFixtures.cs"
+      ],
+      "text": "个人战绩可按对局时的牌库名和主宰查看胜负、总胜率和先后手表现，支持时间范围、仅排位和搜索。"
+    }
+  ]
+}

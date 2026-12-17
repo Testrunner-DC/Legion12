@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "20261216-deck-lab",
+  "date": "2026-12-16",
+  "audience": "players",
+  "title": "牌库版本对比、起手概率与回放步骤链接",
+  "changes": [
+    {
+      "category": "decks",
+      "paths": [
+        "opcgpro-vue/src/l12/L12DeckEditor.vue",
+        "opcgpro-vue/src/l12/DeckCostCurve.vue",
+        "opcgpro-vue/src/l12/DeckLab.vue",
+        "opcgpro-vue/src/l12/DeckVersionCompare.vue",
+        "opcgpro-vue/src/l12/deckStatistics.ts"
+      ],
+      "text": "编辑牌库时可撤销、重做，标记当前构筑，与打开时或最近保存的版本逐项对比并恢复。点击费用、类型或阵营统计可以筛选卡池。在「起手」中可比较两张牌换配前后的起手、组合与调度概率，确认后再应用配比。"
+    },
+    {
+      "category": "replays",
+      "paths": [
+        "opcgpro-vue/src/l12/ReplayPage.vue",
+        "opcgpro-vue/src/l12/replayArchiveLoader.ts",
+        "opcgpro-vue/src/l12/replayModel.ts"
+      ],
+      "text": "在「回放定位」中输入步骤号可直达对应画面。个人在线回放可复制当前步骤链接，查看仍受原有权限和保留期限限制。跨页中断后可继续定位，导入本地回放时会提示缺步、乱序和部分卡牌格式错误。"
+    }
+  ]
+}

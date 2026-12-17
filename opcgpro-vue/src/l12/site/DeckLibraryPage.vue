@@ -667,8 +667,8 @@ async function deleteMine(entry: MineDeckEntry) {
   if (deletingMine.value) return
   const stillPublic = publishedCopyFor(entry)
   const message = stillPublic
-    ? `确定删除我的牌库《${entry.name}》？公开版本仍会长期保留，并继续显示在公开牌库。`
-    : `确定删除我的牌库《${entry.name}》？此操作不会删除任何公开版本。`
+    ? `确定删除我的牌库《${entry.name}》？私人历史版本将一并删除。公开版本仍会长期保留，并继续显示在公开牌库。`
+    : `确定删除我的牌库《${entry.name}》？私人历史版本将一并删除。此操作不会删除任何公开版本。`
   if (!window.confirm(message)) return
   const key = mineActionKey('delete', entry)
   if (actionPending(key)) return

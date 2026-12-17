@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "20261217-director",
+  "date": "2026-12-17",
+  "audience": "players",
+  "title": "赛事导播支持手牌展示和自动切换特写",
+  "changes": [
+    {
+      "category": "tournaments",
+      "paths": [
+        "opcgpro-vue/src/l12/game/DirectorBoard.vue",
+        "opcgpro-vue/src/l12/game/DirectorBoard.css",
+        "opcgpro-vue/src/l12/game/DirectorMeter.vue",
+        "opcgpro-vue/src/l12/game/DirectorRail.vue",
+        "opcgpro-vue/src/l12/game/useDirectorCues.ts",
+        "服务端WebSocket/TwelveLegions/L12KernelPorts.cs",
+        "服务端WebSocket/TwelveLegions/L12RoomManager.cs"
+      ],
+      "text": "导播切换净画面时保持宽屏构图。军团条和手牌从各自一侧滑入，军团登场、战术、反击和圣物发动时自动展示卡面。进攻时突出攻守双方，天灾触发时从顶部展开说明。手动查看时暂停自动特写。兵力高于基准时单独标出增量。管理员和本场赛事组织者进入授权导播后，可按 1、2 将双方手牌分别展示在直播画面中，按 Esc 收起。普通观战仍只显示手牌数量。"
+    }
+  ]
+}

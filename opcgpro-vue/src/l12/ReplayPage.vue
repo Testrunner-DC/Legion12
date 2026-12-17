@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import GameBoard from './game/GameBoard.vue'
+import ReplayBookmarks from './ReplayBookmarks.vue'
 import L12SettingsModal from './site/L12SettingsModal.vue'
 import { closeSettingsAndRestore, openBugFeedbackFromSettings, rememberSettingsOpener } from './site/bugFeedbackEntry'
 import { loadDeckCatalog, type DeckCard } from './decks'
@@ -13,6 +14,7 @@ import { ReplayArchiveLoader } from './replayArchiveLoader'
 import { createPlayerReplayReader } from './playerReplayArchive'
 import { recordedMatchOutcome } from './replayOutcome'
 
+import { feedbackScene, locateFrame } from './site/feedbackScene'
 const route = useRoute()
 const router = useRouter()
 const detail = ref<MatchDetail | null>(null)
@@ -29,6 +31,10 @@ const archive = shallowRef<ReplayArchiveLoader | null>(null)
 const archiveVersion = ref(0)
 const replayBuffering = ref(false)
 const indexOpen = ref(false)
+const stepInput = ref<number | ''>('')
+const linkStatus = ref('')
+const fallbackLink = ref('')
+let pendingLocation: { mode: string; at: number; from: number } | null = null
 const indexRound = ref<number | ''>('')
 const indexCategory = ref<ReplayIndexCategory | ''>('')
 const indexSearch = ref('')
@@ -113,6 +119,11 @@ function replayReadAuthorized() { return !requiresVerifiedAccount() || authState
 function isCurrentRead(generation: number) { return !disposed && generation === readGeneration && replayReadAuthorized() }
 function clearReadSession() {
   readGeneration++
+  indexOpen.value = false
+  stepInput.value = ''
+  fallbackLink.value = linkStatus.value = indexSearch.value = indexRound.value = indexCategory.value = ''
+  indexPage.value = selectedStep.value = 0
+  replayPresentationBusy.value = false
   initialReadController?.abort(); initialReadController = null
   archive.value?.dispose(); archive.value = null
   indexBuilder = createReplayIndexAccumulator(null, true)
@@ -127,8 +138,15 @@ watch(() => authState.verified, () => {
   if (!requiresVerifiedAccount()) return
   clearReadSession(); error.value = '账号或权限已变化，请返回重新打开回放'
 }, { flush: 'sync' })
-watch(() => [route.name, route.params.matchId] as const,
+watch([() => route.name, () => route.params.matchId],
 () => { clearReadSession(); error.value = '回放入口已变化，请重新打开' }, { flush: 'sync' })
+watch(() => route.query, (query, previous) => {
+  if (!archive.value || (query.locate === previous.locate && query.at === previous.at)) return
+  stop()
+  indexOpen.value = false
+  if (query.locate) void locateFeedback(readGeneration)
+  else void seekIndex(0)
+})
 onMounted(() => {
   window.addEventListener('online', resumeAfterReadFailure)
   if (!mobileReplayBlocked) void loadReplay()
@@ -232,8 +250,13 @@ async function loadReplay() {
     if (!detail.value) throw new Error('未找到可播放的回放，请返回对局记录重新选择')
     if (!totalSteps.value) throw new Error('这场对局没有可播放的状态快照')
     selectStep(0)
+    if (route.query.locate) await locateFeedback(generation)
   } catch (reason) {
     if (!isCurrentRead(generation)) return
+    if (route.name === 'match-replay' && reason instanceof PlatformRequestError && reason.status === 404) {
+      error.value = '当前账号找不到这场回放。个人回放仅保留 7 天内最近 10 场。'
+      return
+    }
     error.value = reason instanceof PlatformRequestError && reason.status === 410 && reason.code === 'sandbox_replay_expired'
       ? '回放已过期' : reason instanceof Error ? reason.message : '读取回放失败'
   } finally {
@@ -244,15 +267,15 @@ function clearPlaybackTimer() {
   if (timer) window.clearTimeout(timer)
   timer = null
 }
-function stop() { playing.value = false; playbackGeneration++; clearPlaybackTimer(); replayBuffering.value = false; blockedStep = null }
+function stop() { pendingLocation = null; playing.value = false; playbackGeneration++; clearPlaybackTimer(); replayBuffering.value = false; blockedStep = null }
 function selectStep(step: number) { selectedStep.value = step; archive.value?.focus(step); archive.value?.prefetch(step) }
 async function ensureReplayStepLoaded(index: number, retry = false) {
   const loader = archive.value
   if (!loader) return Boolean(detail.value?.commands[index])
   const generation = readGeneration
   const intent = playbackGeneration
-  if (!loader.commandAt(index)) { blockedStep = index; replayBuffering.value = true }
-  const loaded = await loader.ensure(index, retry)
+  if (!loader.window(index)) { blockedStep = index; replayBuffering.value = true }
+  const loaded = await loader.ensure(index, retry, () => intent === playbackGeneration && isCurrentRead(generation))
   if (!isCurrentRead(generation) || archive.value !== loader || intent !== playbackGeneration) return false
   if (loaded) { blockedStep = null; replayBuffering.value = false }
   else if (loader.issue?.terminal) { replayBuffering.value = false; stop() }
@@ -273,6 +296,8 @@ async function next() {
 function openIndex() {
   stop()
   if (indexOpen.value) return closeIndex()
+  stepInput.value = selectedStep.value + 1
+  linkStatus.value = fallbackLink.value = ''
   const current = filteredIndexEvents.value.findIndex(item => item.step === selectedStep.value)
   if (current >= 0) indexPage.value = Math.floor(current / indexPageSize)
   indexOpen.value = true
@@ -287,7 +312,7 @@ function closeIndex() {
   void nextTick(() => document.querySelector<HTMLButtonElement>('.replay-controls [aria-controls="replay-index"]')?.focus())
 }
 async function seekIndex(step: number) {
-  if (replayPresentationBusy.value || step < 0 || step >= indexedSteps.value) return
+  if (replayPresentationBusy.value || !Number.isSafeInteger(step) || step < 0 || step >= totalSteps.value) return
   stop()
   const intent = playbackGeneration
   if (await ensureReplayStepLoaded(step) && intent === playbackGeneration) { selectStep(step); closeIndex() }
@@ -302,6 +327,7 @@ async function loadMoreIndex() {
 function toggle() {
   if (!currentGame.value || replayIssue.value?.terminal) return
   if (playing.value) return stop()
+  stop()
   playing.value = true
   if (atLast.value) {
     void ensureReplayStepLoaded(0).then(loaded => {
@@ -334,14 +360,17 @@ async function advancePlayback(generation: number) {
 }
 async function resumeAfterReadFailure(event?: Event) {
   if (disposed) return
-  if (!archive.value) { if (error.value) await loadReplay(); return }
+  if (!archive.value) { if (error.value && !fileReplay.value && replayReadAuthorized()) await loadReplay(); return }
   if (replayIssue.value?.terminal || (!replayIssue.value && !replayBuffering.value)) return
   const automatic = event?.type === 'online'
   const generation = playbackGeneration
+  if (pendingLocation) return continueLocation(readGeneration, pendingLocation, true)
+  const requested = blockedStep !== null
   const target = blockedStep ?? selectedStep.value
   if (await ensureReplayStepLoaded(target, true)) {
     if (generation !== playbackGeneration) return
-    if (!automatic || playing.value) selectStep(target)
+    if (!automatic || playing.value || requested) selectStep(target)
+    if (requested && indexOpen.value) closeIndex()
     if (playing.value) startPlaybackTimer()
   }
 }
@@ -362,13 +391,68 @@ function returnFromReplay() {
 }
 function openReplaySettings(event?: Event) { settingsOpener.value = rememberSettingsOpener(event); settingsOpen.value = true }
 function closeReplaySettings() { void closeSettingsAndRestore(() => { settingsOpen.value = false }, settingsOpener.value) }
-function openReplayFeedback() { void openBugFeedbackFromSettings(() => { settingsOpen.value = false }, settingsOpener.value) }
+async function locateFeedback(generation: number) {
+  const { locate: mode, at: raw } = route.query
+  if (typeof mode !== 'string' || (mode !== 'step' && !(isAdminReplay.value && ['event','revision'].includes(mode)))) return
+  const at = typeof raw === 'string' && /^[1-9]\d*$/.test(raw) ? Number(raw) : NaN
+  if (!Number.isSafeInteger(at) || (mode === 'step' && at > totalSteps.value)) {
+    catalogWarning.value = '未找到反馈或链接对应的步骤，请核对回放步数'
+    return
+  }
+  if (catalogWarning.value.startsWith('未找到反馈')) catalogWarning.value = ''
+  pendingLocation = { mode, at, from: mode === 'step' ? at - 1 : 0 }
+  await continueLocation(generation, pendingLocation)
+}
+async function continueLocation(generation: number, location: NonNullable<typeof pendingLocation>, retry = false) {
+  const loader = archive.value
+  const current = () => isCurrentRead(generation) && location === pendingLocation
+  if (!loader || !current()) return
+  for (let i = location.from; i < totalSteps.value; i++) {
+    location.from = i
+    if (retry || !loader.commandAt(i) || (location.mode === 'step' && !loader.window(i))) {
+      if (!await ensureReplayStepLoaded(i, retry) || !current()) return
+      retry = false
+    }
+    const command = loader.commandAt(i)
+    if (location.mode === 'step' || (command && locateFrame(command, location.mode, location.at))) {
+      if (!loader.window(i) && (!await ensureReplayStepLoaded(i) || !current())) return
+      pendingLocation = null
+      selectStep(i)
+      return
+    }
+  }
+  pendingLocation = null
+  catalogWarning.value = '未找到反馈对应的步骤，请手动核对回放'
+}
+async function copyStepLink() {
+  if (!requiresVerifiedAccount() || !currentGame.value || !replayReadAuthorized()) return
+  const generation = readGeneration
+  const step = selectedStep.value + 1
+  const path = router.resolve({ name: route.name!, params: { matchId: route.params.matchId }, query: { locate: 'step', at: String(step) } }).href
+  const link = new URL(path, window.location.href).href
+  fallbackLink.value = linkStatus.value = ''
+  try {
+    await navigator.clipboard.writeText(link)
+    if (isCurrentRead(generation)) linkStatus.value = '已复制第 ' + step + ' 步链接，需有本场回放权限才能查看'
+  } catch {
+    if (isCurrentRead(generation)) {
+      fallbackLink.value = link
+      linkStatus.value = '请手动复制，链接不会授予查看权限'
+    }
+  }
+}
+function openReplayFeedback() {
+  stop()
+  const scene = !fileReplay.value && currentGame.value ? feedbackScene(currentGame.value, selectedStep.value, isAdminReplay.value ? [] : replayIndex.value.rounds) : undefined
+  void openBugFeedbackFromSettings(() => { settingsOpen.value = false }, settingsOpener.value, undefined, scene)
+}
 </script>
 
 <template>
   <div class="game-page replay-page">
     <main v-if="mobileReplayBlocked" class="replay-mobile-blocked" role="status">
       <p>请到电脑端查看回放</p>
+      <small>播放区域至少需要 1000 × 700，请放大窗口后重新打开。</small>
       <button type="button" @click="openReplaySettings">设置</button>
       <button @click="returnFromReplay">{{ returnLabel }}</button>
     </main>
@@ -403,6 +487,16 @@ function openReplayFeedback() { void openBugFeedbackFromSettings(() => { setting
 
       <section v-if="currentGame && indexOpen" id="replay-index" class="replay-index" aria-label="回放定位" @keydown.esc="closeIndex">
         <header><strong>回放定位</strong><button aria-label="关闭回放定位" @click="closeIndex">关闭</button></header>
+        <form class="step-jump" @submit.prevent="seekIndex(Number(stepInput) - 1)">
+          <label>步骤 <input v-model.number="stepInput" type="number" min="1" :max="totalSteps" required /> / {{ totalSteps }}</label>
+          <button type="submit" :disabled="replayPresentationBusy || replayBuffering">跳转</button>
+          <button v-if="requiresVerifiedAccount()" type="button" @click="copyStepLink">复制第 {{ selectedStep + 1 }} 步链接</button>
+        </form>
+        <small v-if="linkStatus" role="status">{{ linkStatus }}<template v-if="!isAdminReplay">。个人回放仅保留 7 天内最近 10 场。</template></small>
+        <input v-if="fallbackLink" readonly aria-label="步骤链接" :value="fallbackLink" @focus="($event.target as HTMLInputElement).select()"/>
+        <ReplayBookmarks v-if="detail" :account="platformState.account?.id" :match="detail.match.matchId"
+          :source="fileReplay ? 'file:' + (detail.commands.at(-1)?.stateHash || '') : isAdminReplay ? 'admin' : 'player'"
+          :step="selectedStep" :total="totalSteps" :disabled="replayPresentationBusy || replayBuffering" @seek="seekIndex"/>
         <div class="replay-index-filters">
           <label>回合<select v-model="indexRound" @change="indexPage = 0"><option value="">全部回合</option><option v-for="round in indexedRounds" :key="round" :value="round">第{{ round }}回合</option></select></label>
           <label>事件<select v-model="indexCategory" @change="indexPage = 0"><option value="">全部事件</option><option value="action">卡牌与进攻</option><option value="cost">费用支付</option><option value="effect">效果处理</option><option value="disaster">天灾</option><option value="result">胜负</option></select></label>
@@ -423,9 +517,13 @@ function openReplayFeedback() { void openBugFeedbackFromSettings(() => { setting
         </footer>
         <p v-if="archive && replayNextCursor" class="replay-index-note">已索引 {{ indexedSteps }} / {{ totalSteps }} 步</p>
         <p v-if="indexError" role="alert" class="replay-index-note">{{ indexError }}，可重试加载</p>
+        <div v-else-if="replayBuffering || replayIssue" class="index-read-status" role="status">
+          <span>{{ replayIssue?.message || '正在载入目标步骤…' }}</span>
+          <button v-if="replayIssue && !replayIssue.terminal" :disabled="loadingReplayPage" @click="resumeAfterReadFailure">重试继续</button>
+        </div>
       </section>
 
-      <div v-if="currentGame && (replayBuffering || replayIssue)" class="replay-read-status" role="status" aria-live="polite">
+      <div v-if="currentGame && !indexOpen && (replayBuffering || replayIssue)" class="replay-read-status" role="status" aria-live="polite">
         <span>{{ replayIssue?.message || '正在缓冲后续回放，画面和进度已保留…' }}</span>
         <button v-if="replayIssue && !replayIssue.terminal" :disabled="loadingReplayPage" @click="resumeAfterReadFailure">{{ loadingReplayPage ? '重试中' : '重试继续' }}</button>
       </div>
@@ -470,6 +568,14 @@ function openReplayFeedback() { void openBugFeedbackFromSettings(() => { setting
 .replay-index header,.replay-index footer{display:flex;align-items:center;gap:8px;flex:none}.replay-index header{justify-content:space-between}.replay-index footer{flex-wrap:wrap}.replay-index button{min-height:36px;padding:6px 9px;border:1px solid #667276;background:#11191c;color:#f1eee6;font-weight:800}.replay-index button:hover:not(:disabled),.replay-index button:focus-visible{border-color:#d7c06f}.replay-index button:disabled{opacity:.4;cursor:not-allowed}
 .replay-index-filters{display:grid;grid-template-columns:1fr 1fr;gap:8px;flex:none}.replay-index label{display:grid;gap:4px;min-width:0;color:#adb8b7}.replay-index select,.replay-index input{width:100%;min-width:0;box-sizing:border-box;min-height:36px;padding:5px;border:1px solid #667276;background:#11191c;color:#f1eee6;font:inherit}.replay-index select option{background:#11191c;color:#f1eee6}.replay-index-search{grid-column:1/-1}
 .replay-index-rounds{display:flex;flex-wrap:wrap;gap:6px;flex:none}.replay-index-events{min-height:0;overflow:auto;display:grid;gap:6px;overscroll-behavior:contain}.replay-index-events button{display:grid;gap:5px;text-align:left;overflow-wrap:anywhere}.replay-index-events small,.replay-index-note{color:#adb8b7;font-size:12px}.replay-index-note,.replay-index-events p{margin:0}.replay-result{bottom:80px}
+.replay-index{overflow:auto}
+.replay-index .replay-index-events{min-height:74px}
+.replay-index .replay-index-rounds{max-height:86px;overflow:auto}
+.step-jump{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.index-read-status{display:flex;gap:8px;align-items:center;color:#dfc99d;font-size:13px;overflow-wrap:anywhere}
+.index-read-status button{flex:none}
+.step-jump label{display:flex;align-items:center;gap:6px}
+.step-jump input{width:70px;padding:5px;background:#091417;color:#fff;border:1px solid #527276;color-scheme:dark}
 .replay-index-events button{height:auto;min-height:58px;align-content:center}
 .replay-controls small{min-width:92px;padding:0 6px;color:#919b98;font-size:14px;text-align:center}
 .replay-settings-mask{position:fixed;z-index:4000;inset:0;display:grid;place-items:center;padding:18px;background:var(--l12-scrim-modal,rgba(1,4,7,.86));backdrop-filter:blur(8px)}

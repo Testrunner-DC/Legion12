@@ -176,6 +176,9 @@ public sealed class PublicTournamentBrowsingTests(Xunit.Abstractions.ITestOutput
             tournament.Version, Context("staff-result"), true);
         tournament = fixture.Store.CompleteTournament(fixture.Organizer, tournament.Id, tournament.Version,
             Context("staff-complete"), true);
+        Assert.Throws<L12TournamentScopeException>(() => fixture.Store.SetAwardConsent(
+            player, tournament.Id, true, tournament.Version, Context("private-roster"), true));
+        Assert.Null(fixture.Store.PublicTournamentByCode(tournament.Code)!.MasterUsage);
 
         using var response = await fixture.Client.GetAsync($"/api/public/tournaments/code/{tournament.Code}");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -226,6 +229,8 @@ public sealed class PublicTournamentBrowsingTests(Xunit.Abstractions.ITestOutput
             Context("results-start"), true);
         var match = Assert.Single(tournament.Rounds[0].Matches);
 
+        Assert.Throws<L12TournamentScopeException>(() => fixture.Store.SetAwardConsent(
+            player, tournament.Id, true, tournament.Version, Context("early"), true));
         using var pending = await fixture.Client.GetAsync($"/api/public/tournaments/code/{tournament.Code}");
         Assert.Equal(HttpStatusCode.OK, pending.StatusCode);
         using var pendingJson = JsonDocument.Parse(await pending.Content.ReadAsStringAsync());
@@ -252,6 +257,40 @@ public sealed class PublicTournamentBrowsingTests(Xunit.Abstractions.ITestOutput
             .GetProperty("result").GetString());
         Assert.Equal(2, completedJson.RootElement.GetProperty("finalStandings").GetArrayLength());
         AssertNoForbiddenProperties(completedJson.RootElement);
+        Assert.DoesNotContain("awardList", completedText);
+        Assert.Equal(2, completedJson.RootElement.GetProperty("masterUsage").EnumerateArray()
+            .Sum(item => item.GetProperty("players").GetInt32()));
+        Assert.Throws<L12TournamentVersionConflictException>(() => fixture.Store.SetAwardConsent(
+            player, tournament.Id, true, tournament.Version - 1, Context("stale"), true));
+        Assert.Throws<L12TournamentScopeException>(() => fixture.Store.SetAwardConsent(
+            fixture.Admin, tournament.Id, true, tournament.Version, Context("staff"), true));
+        fixture.Store.SetAwardConsent(player, tournament.Id, true, tournament.Version, Context("preview"), false);
+        Assert.All(fixture.Store.PublicTournamentByCode(tournament.Code)!.Participants, p => Assert.Null(p.AwardList));
+        var consent = new HttpRequestMessage(HttpMethod.Post, $"/api/tournaments/{tournament.Id}/award/publish")
+        {
+            Content = JsonContent.Create(new { expectedVersion = tournament.Version, idempotencyKey = "award-share-1216", reason = "本人公开获奖牌库" }),
+        };
+        consent.Headers.Authorization = new AuthenticationHeaderValue("Bearer", fixture.Token);
+        using var published = await fixture.Client.SendAsync(consent);
+        Assert.Equal(HttpStatusCode.OK, published.StatusCode);
+        var shared = await fixture.Client.GetStringAsync($"/api/public/tournaments/code/{tournament.Code}");
+        using var report = JsonDocument.Parse(shared);
+        AssertNoForbiddenProperties(report.RootElement);
+        var award = Assert.Single(report.RootElement.GetProperty("participants").EnumerateArray()
+            .Where(p => p.TryGetProperty("awardList", out _)));
+        Assert.Equal(fixture.Organizer.Username, award.GetProperty("name").GetString());
+        var list = award.GetProperty("awardList");
+        Assert.Equal(4, list.EnumerateObject().Count());
+        Assert.NotEmpty(list.GetProperty("cardIds").EnumerateArray());
+        var catalog = L12Catalog.Load(Path.Combine(AppContext.BaseDirectory, "TwelveLegions", "Data"));
+        var reopened = new L12PlatformStore(fixture.PlatformPath, catalog.PresetDecks, officialCards: catalog.Cards);
+        Assert.Single(reopened.PublicTournamentByCode(tournament.Code)!.Participants.Where(p => p.AwardList is not null));
+        var updated = fixture.Store.TournamentByCode(fixture.Organizer, tournament.Code)!;
+        Assert.True(updated.Participants.Single(p => p.AccountId == fixture.Organizer.Id).AwardConsent);
+        Assert.Throws<L12TournamentScopeException>(() => fixture.Store.SetAwardConsent(
+            player, tournament.Id, false, updated.Version, Context("wrong-owner"), true));
+        fixture.Store.SetAwardConsent(fixture.Organizer, tournament.Id, false, updated.Version, Context("unpublish"), true);
+        Assert.All(fixture.Store.PublicTournamentByCode(tournament.Code)!.Participants, p => Assert.Null(p.AwardList));
     }
 
     [Fact]

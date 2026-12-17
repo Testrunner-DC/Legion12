@@ -17,6 +17,10 @@ import { alternateArtApi, getEffectiveOperationsPolicy, platformState, publicDec
 import CardImage from './CardImage.vue'
 import CardDetailContent from './CardDetailContent.vue'
 import DeckCostCurve from './DeckCostCurve.vue'
+import DeckLab from './DeckLab.vue'
+import { makeLabTrial, stageLabTrial } from './labTrial'
+import { isNormalOpeningHandCard } from './openingHandEligibility'
+import DeckVersionCompare, { type DeckSnapshot } from './DeckVersionCompare.vue'
 import { buildDeckCostStatistics } from './deckStatistics'
 import PublicDeckContentEditor from './site/PublicDeckContentEditor.vue'
 import L12SettingsModal from './site/L12SettingsModal.vue'
@@ -247,7 +251,8 @@ watch(() => `${mobilePane.value}:${workspace.value}`, async (key, previousKey) =
   if (generation === scrollRestoreGeneration && poolScrollRoot() === editorScrollContainer.value)
     editorScrollContainer.value?.scrollTo({ top: paneScrollPositions.get(key) ?? 0, behavior: 'instant' })
 }, { flush: 'pre' })
-const editorModalOpen = computed(() => mobileDetailOpen.value || mobileSavedDecksOpen.value || !!pendingDeleteName.value || !!deckImageUrl.value || publicPickerOpen.value || settingsOpen.value)
+const compareOpen = ref(false)
+const editorModalOpen = computed(() => compareOpen.value || mobileDetailOpen.value || mobileSavedDecksOpen.value || !!pendingDeleteName.value || !!deckImageUrl.value || publicPickerOpen.value || settingsOpen.value)
 let editorModalReturnFocus: HTMLElement | null = null
 watch(editorModalOpen, async (open, previousOpen) => {
   if (open && !previousOpen) editorModalReturnFocus = (typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null)
@@ -280,7 +285,7 @@ const factionLabels: Record<string, string> = {
   taiyangcheng: '太阳城', olympus: '奥林匹斯', otherworld: '彼界',
 }
 const typeLabels: Record<string, string> = {
-  legion: '军团', tactic: '战术（主动／反击）', artifact: '圣物',
+  legion: '军团', tactic: '战术（主动／反击）', 'active-tactic': '主动战术', 'counter-tactic': '反击战术', artifact: '圣物',
 }
 
 onMounted(async () => {
@@ -432,18 +437,32 @@ function seasonEntryIssue(card: DeckCard) {
   const label = restriction.maxCopies === 0 ? '本赛季排位禁用' : `本赛季排位最多 ${restriction.maxCopies} 张`
   return restriction.reason ? `${label}（${restriction.reason}）` : label
 }
+function specificType(card: DeckCard) {
+  return card.cardType === 'tactic' ? (card.isCounterTactic ? 'counter-tactic' : 'active-tactic') : cardTypeFilterKey(card.cardType)
+}
+function matchesCost(card: DeckCard, key: string) {
+  if (key === 'all') return true
+  if (key === 'printed-zero') return card.cost === 0
+  if (key === 'unknown') return card.cost == null || !Number.isInteger(card.cost) || card.cost < 0
+  const cost = filterableCardCost(card)
+  return cost !== null && (key.endsWith('+') ? cost >= Number(key.slice(0, -1)) : cost === Number(key))
+}
+function filterPool(kind: 'type' | 'cost' | 'faction', value: string) {
+  const filter = { type: typeFilter, cost: costFilter, faction: factionFilter }[kind]
+  filter.value = filter.value === value ? 'all' : value
+  catalogTab.value = 'main'
+  setWorkspace('gallery')
+  void nextTick(resetPoolPosition)
+}
 const filteredBaseCards = computed(() => {
   const keyword = query.value.trim().toLocaleLowerCase('zh-CN')
   const master = selectedMaster.value
   return mainCards.value.filter(card => {
     if (master && card.faction !== 'universal' && card.faction !== master.faction) return false
     if (factionFilter.value !== 'all' && card.faction !== factionFilter.value) return false
-    if (typeFilter.value !== 'all' && cardTypeFilterKey(card.cardType) !== typeFilter.value) return false
+    if (typeFilter.value !== 'all' && cardTypeFilterKey(card.cardType) !== typeFilter.value && specificType(card) !== typeFilter.value) return false
     if (productFilters.value.length && !productFilters.value.some(product => cardProductLabels(card).includes(product))) return false
-    const filterCost = filterableCardCost(card)
-    if (costFilter.value !== 'all' && (filterCost === null || (costFilter.value === '7+'
-      ? filterCost < 7
-      : filterCost !== Number(costFilter.value)))) return false
+    if (!matchesCost(card, costFilter.value)) return false
     if (troopsFilter.value !== 'all') {
       const troops = card.troops ?? 0
       if (troopsFilter.value === '0-999' && troops >= 1000) return false
@@ -575,12 +594,12 @@ const costStatistics = computed(() => buildDeckCostStatistics(entries.value))
 const curve = computed(() => costStatistics.value.curve)
 
 const typeStats = computed(() => Object.entries(entries.value.reduce<Record<string, number>>((result, entry) => {
-  const label = cardTypeLabel(entry.card.cardType, entry.card.isCounterTactic)
+  const label = specificType(entry.card)
   result[label] = (result[label] ?? 0) + entry.count
   return result
 }, {})).sort((a, b) => b[1] - a[1]))
 const factionStats = computed(() => Object.entries(entries.value.reduce<Record<string, number>>((result, entry) => {
-  const label = factionLabels[entry.card.faction] ?? entry.card.faction
+  const label = entry.card.faction
   result[label] = (result[label] ?? 0) + entry.count
   return result
 }, {})).sort((a, b) => b[1] - a[1]))
@@ -703,6 +722,7 @@ function closeEditorDialogOnEscape(event: KeyboardEvent) {
   }
   if (event.key !== 'Escape') return
   event.stopPropagation()
+  compareOpen.value = false
   mobileSavedDecksOpen.value = false
   mobileDetailOpen.value = false
   secondaryActionsOpen.value = false
@@ -806,6 +826,34 @@ function addCardAppearance(card: DeckCard, artId = '') {
 }
 
 function add(card: DeckCard) { addCardAppearance(card) }
+const labCopies = computed(() => eligibleMainDeckCopies.value.map(copy => copy.card))
+const labPool = computed(() => mainCards.value.filter(card => isNormalOpeningHandCard(card)
+  && (card.faction === 'universal' || card.faction === selectedMaster.value?.faction)))
+async function sandboxLab(out: string, into: string, amount: number) {
+  const context = editorContext(), revision = editorContentRevision.value
+  if (!context.accountId || !context.token || historyBusy.value) return
+  try {
+    const copy = makeLabTrial(currentDeck(), out, into, amount)
+    const issue = validateDeck(copy, catalog.value)
+    if (issue) { notice.value = issue; return }
+    if (hasUnsavedChanges.value) await saveLocalDraft()
+    if (!isCurrentEditorContext(context) || hasUnsavedChanges.value || revision !== editorContentRevision.value) return
+    const lab = stageLabTrial(context.accountId, context.token, copy)
+    await router.push({ name: 'sandbox', query: { lab } })
+  } catch (error) {
+    if (isCurrentEditorContext(context)) notice.value = mutationError(error, '无法带入测试沙盒')
+  }
+}
+function swapLabCopies(out: string, into: string, amount: number) {
+  const card = labPool.value.find(c => c.id === into)
+  if (!card || !selectedMaster.value || historyBusy.value || out === into || !Number.isSafeInteger(amount)
+    || amount < 1 || totalCards.value > 50 || !labPool.value.some(c => c.id === out)
+    || amount > (counts.value[out] ?? 0) || amount + (counts.value[into] ?? 0) > allowedCopies(card)) return
+  for (let i = 0; i < amount; i++) remove(out)
+  for (let i = 0; i < amount; i++) add(card)
+  redrawOpeningHand()
+  notice.value = '已应用试配，可撤销'
+}
 function addAppearance(entry: PoolCardAppearance) { addCardAppearance(entry.card, entry.art?.id ?? '') }
 
 function remove(id: string) {
@@ -1423,6 +1471,96 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
   loading.value = false
   void refreshEditorAccountReads(editorContext())
 }, { flush: 'sync' })
+// One Vue update groups a master change, its removals and appearance edits together.
+// Only editable fields travel through history. Server identities and CAS revisions stay live.
+function editorSnapshot() {
+  return JSON.stringify({
+    name: deckName.value, master: masterId.value, main: counts.value, bench: benchCounts.value,
+    trials: specialIds.value, cover: representativeCardIds.value,
+    arts: alternateArtSelections.value, copies: alternateArtCopies.value,
+  } satisfies DeckSnapshot)
+}
+const openedVersion = ref(editorSnapshot())
+const savedVersion = ref('')
+const markedVersion = ref('')
+const history = ref([openedVersion.value])
+const cursor = ref(0)
+const currentVersion = computed(() => history.value[cursor.value]!)
+const historyBusy = computed(() => loading.value || deckMutationBusy.value || deckReadBusy.value || deletingDeck.value || draftBusy.value)
+let cleanVersion = openedVersion.value
+let historyEpoch = editorDocumentEpoch
+
+watch(editorContentRevision, () => {
+  const snapshot = editorSnapshot()
+  if (historyEpoch !== editorDocumentEpoch) {
+    historyEpoch = editorDocumentEpoch
+    history.value = [snapshot]
+    cursor.value = 0
+    openedVersion.value = snapshot
+    markedVersion.value = ''
+    compareOpen.value = false
+    cleanVersion = hasUnsavedChanges.value ? '' : snapshot
+    savedVersion.value = activeDeckName.value && !restoredLocalDraft.value ? cleanVersion : ''
+    return
+  }
+  if (snapshot !== currentVersion.value) {
+    history.value.splice(cursor.value + 1, Infinity, snapshot)
+    if (history.value.length > 81) history.value.shift()
+    cursor.value = history.value.length - 1
+  }
+  if (snapshot === cleanVersion) persistedContentRevision.value = editorContentRevision.value
+})
+watch(persistedContentRevision, () => {
+  if (!hasUnsavedChanges.value) cleanVersion = editorSnapshot()
+})
+
+// A save can complete after further editing. Remember precisely what was submitted.
+let pendingSaveVersion = ''
+watch(deckMutationBusy, busy => {
+  pendingSaveVersion = busy ? editorSnapshot() : ''
+}, { flush: 'sync' })
+watch([activeDeckId, activeDeckRevision], () => {
+  if (pendingSaveVersion && historyEpoch === editorDocumentEpoch && activeDeckName.value) {
+    const submitted: DeckSnapshot = JSON.parse(pendingSaveVersion)
+    savedVersion.value = JSON.stringify({ ...submitted, name: activeDeckName.value })
+    cleanVersion = savedVersion.value
+  }
+}, { flush: 'sync' })
+
+function applyVersion(snapshot: string) {
+  const version: DeckSnapshot = JSON.parse(snapshot)
+  deckName.value = version.name
+  masterId.value = version.master
+  counts.value = version.main
+  benchCounts.value = version.bench
+  specialIds.value = version.trials
+  representativeCardIds.value = version.cover
+  alternateArtSelections.value = version.arts
+  alternateArtCopies.value = version.copies
+  openingHandIds.value = []
+  selected.value = selectedMaster.value ?? mainCards.value[0] ?? null
+  compareOpen.value = false
+  notice.value = ''
+}
+function moveHistory(delta: number) {
+  const next = cursor.value + delta
+  const version = history.value[next]
+  if (historyBusy.value || !version || historyEpoch !== editorDocumentEpoch) return
+  cursor.value = next
+  applyVersion(version)
+}
+function historyShortcut(event: KeyboardEvent) {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey || event.isComposing || event.defaultPrevented
+    || editorModalOpen.value || historyBusy.value || workspace.value === 'content'
+    || document.querySelector('[role="dialog"][aria-modal="true"]')
+    || (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest('input,textarea,select')))) return
+  const key = event.key.toLowerCase()
+  if (key !== 'z' && key !== 'y') return
+  event.preventDefault()
+  moveHistory(key === 'y' || event.shiftKey ? 1 : -1)
+}
+onMounted(() => window.addEventListener('keydown', historyShortcut))
+onBeforeUnmount(() => window.removeEventListener('keydown', historyShortcut))
 </script>
 
 <template>
@@ -1521,7 +1659,7 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
             </fieldset>
           </div>
           <label>阵营<select v-model="factionFilter"><option value="all">全部阵营</option><option v-for="(label,key) in factionLabels" :key="key" :value="key">{{ label }}</option></select></label>
-          <label>费用<select v-model="costFilter"><option value="all">全部费用</option><option v-for="value in ['0','1','2','3','4','5','6','7+']" :key="value" :value="value">{{ value }}</option></select></label>
+          <label>费用<select v-model="costFilter"><option value="all">全部费用</option><option v-for="value in ['0','1','2','3','4','5','6','7','7+','8+']" :key="value" :value="value">{{ value }}</option><option value="printed-zero">仅印刷 0 费</option><option value="unknown">未标明</option></select></label>
           <label>兵力<select v-model="troopsFilter"><option value="all">全部兵力</option><option value="0-999">0–999</option><option value="1000-1999">1000–1999</option><option value="2000-2999">2000–2999</option><option value="3000+">3000+</option></select></label>
           <label>天灾等级<select v-model="disasterFilter"><option value="all">全部</option><option value="none">无</option><option v-for="value in [1,2,3,4,5,6,7,8]" :key="value" :value="String(value)">{{ value }}</option></select></label>
           <label>本赛季排位<select v-model="legalityFilter"><option value="all">全部</option><option value="allowed">可用</option><option value="restricted">受限</option><option value="banned">禁用</option></select></label>
@@ -1579,8 +1717,10 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
           <article><small>备选区</small><b>{{ benchTotal }}</b><span>不计入合法性</span></article>
         </div>
         </section>
-        <section class="stats-block"><h3>费用曲线</h3><p class="stats-note">按主牌实际张数统计，包含不计构筑数量的卡牌；不含士气、额外区和备选区。</p><DeckCostCurve :values="curve" expanded/><p v-if="costStatistics.unknown" class="stats-note">费用未标明：{{ costStatistics.unknown }} 张，不计入曲线。</p></section>
-        <div class="stats-columns"><section class="stats-block"><h3>主牌类型</h3><p class="stats-note">按主牌实际张数统计</p><p v-if="!typeStats.length" class="stats-note">暂无主牌</p><article v-for="[label,value] in typeStats" :key="label"><span>{{ label }}</span><b>{{ value }}</b></article></section><section class="stats-block"><h3>主牌阵营</h3><p class="stats-note">按主牌实际张数统计</p><p v-if="!factionStats.length" class="stats-note">暂无主牌</p><article v-for="[label,value] in factionStats" :key="label"><span>{{ label }}</span><b>{{ value }}</b></article></section></div>
+        <section class="stats-block"><h3>费用曲线</h3><p class="stats-note">按主牌实际张数统计，包含不计构筑数量的卡牌；不含士气、额外区和备选区。</p><p class="stats-note">点击费用、类型或阵营筛选卡池，保留其他筛选条件。再次点击可取消。</p>
+          <DeckCostCurve :values="curve" expanded :active="costFilter" @filter="filterPool('cost',$event)"/>
+          <button v-if="costStatistics.unknown" class="stat-filter" :aria-pressed="costFilter === 'unknown'" @click="filterPool('cost','unknown')">费用未标明 · {{ costStatistics.unknown }} 张，不计入曲线</button></section>
+        <div class="stats-columns"><section class="stats-block"><h3>主牌类型</h3><p class="stats-note">按主牌实际张数统计</p><p v-if="!typeStats.length" class="stats-note">暂无主牌</p><button class="stat-filter" v-for="[key,value] in typeStats" :key="key" :aria-pressed="typeFilter === key" @click="filterPool('type',key)"><span>{{ typeLabels[key] || key }}</span><b>{{ value }}</b></button></section><section class="stats-block"><h3>主牌阵营</h3><p class="stats-note">按主牌实际张数统计</p><p v-if="!factionStats.length" class="stats-note">暂无主牌</p><button class="stat-filter" v-for="[key,value] in factionStats" :key="key" :aria-pressed="factionFilter === key" @click="filterPool('faction',key)"><span>{{ factionLabels[key] || key }}</span><b>{{ value }}</b></button></section></div>
         <section class="stats-block representatives" aria-label="选择代表卡">
           <h3>代表卡 <small>选填，最多 3 张</small></h3>
           <p class="stats-note">从主牌中依次选择。1 是牌库封面最右侧的卡牌，2、3 依次向左；再次点击可取消，未选择时自动展示。</p>
@@ -1595,8 +1735,11 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
         </section>
       </section>
       <section v-show="workspace === 'hand'" class="deck-insight-panel hand-workspace grand-panel" data-editor-workspace="hand">
-        <header><div><p class="kicker">起手试抽</p><h2>当前构筑试抽</h2><p>从当前 {{ totalCards }} 张主牌中等概率、不放回抽取 6 张；按抽取顺序完整展示，不修改牌库或生成对局记录。</p></div><button @click="redrawOpeningHand">重新试抽</button></header>
-        <div class="editor-opening-hand"><article v-for="(copy,index) in openingHand" :key="copy.key" @click="selectCard(copy.card)"><CardImage :card-id="copy.cardImageId" :legacy-url="copy.legacyUrl" :alt="`${copy.card.nameZh} · ${copy.label}`" intent="thumb" fit="contain"/><b>{{ copy.card.nameZh }}</b><small>{{ copy.card.number }} · {{ copy.label }}</small><em>{{ openingHandMeta(copy,index) }}</em></article><p v-if="!openingHand.length">当前主牌为空，先返回卡池加入卡牌。</p></div>
+        <header><div><p class="kicker">起手试抽</p><h2>当前构筑试抽</h2><p>从当前 {{ eligibleMainDeckCopies.length }} 张可抽主牌中等概率、不放回抽取最多 6 张。试抽不修改牌库或生成对局记录。</p></div><button @click="redrawOpeningHand">重新试抽</button></header>
+        <div class="editor-opening-hand"><article v-for="(copy,index) in openingHand" :key="copy.key" @click="selectCard(copy.card)"><CardImage :card-id="copy.cardImageId" :legacy-url="copy.legacyUrl" :alt="`${copy.card.nameZh} · ${copy.label}`" intent="thumb" fit="contain"/><b>{{ copy.card.nameZh }}</b><small>{{ copy.card.number }} · {{ copy.label }}</small><em>{{ openingHandMeta(copy,index) }}</em></article><p v-if="!openingHand.length">尚未试抽或没有可抽主牌。</p></div>
+        <DeckLab v-if="workspace === 'hand'" :key="openedVersion" :pool="labPool" :copies="labCopies"
+          :master="masterId" :busy="historyBusy" :signed-in="authenticatedEditor" :dirty="hasUnsavedChanges"
+          @swap="swapLabCopies" @sandbox="sandboxLab"/>
       </section>
       <PublicDeckContentEditor v-if="publicationCode" v-show="workspace === 'content'" :publication-id="publicationCode" :catalog="catalog" @saved="notice = $event" @dialog-change="publicPickerOpen = $event"/>
       </div>
@@ -1604,6 +1747,11 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
       <aside class="deck-list grand-panel">
         <header class="deck-list-header"><DeckCover variant="compact" :master-id="selectedMaster?.id" :master-name="selectedMaster?.nameZh" :name="deckName || selectedMaster?.nameZh || '未选择主宰'" :catalog="catalog" :cover-card-ids="representativeCardIds.length ? representativeCardIds : undefined" :source-card-ids="mainCardIds" context="当前牌表" :meta="selectedMaster ? `${factionLabels[selectedMaster.faction]} · 士气 ${moraleIds.length} 张` : '先从牌库选择主宰'"/><b>{{ countSummary.label }}</b></header>
         <div class="deck-sections">
+          <div class="history-tools" aria-label="编辑历史">
+            <button title="撤销 (Ctrl+Z)" :disabled="historyBusy || !cursor" @click="moveHistory(-1)">撤销</button>
+            <button title="重做 (Ctrl+Y / Ctrl+Shift+Z)" :disabled="historyBusy || cursor >= history.length - 1" @click="moveHistory(1)">重做</button>
+            <button :disabled="historyBusy" @click="compareOpen = true">版本对比</button>
+          </div>
           <section class="deck-zone" data-deck-section="master"><header><button @click="toggleSection('master')"><span>主宰</span><b>{{ selectedMaster ? '1/1' : '0/1' }}</b><i>{{ collapsedSections.master ? '展开' : '折叠' }}</i></button></header><div v-if="!collapsedSections.master" class="deck-zone-body"><article v-if="selectedMaster" class="deck-entry-row" @click="selectCard(selectedMaster)"><CardImage class="deck-entry-banner" :card-id="selectedMasterArt?.cardImageId || selectedMaster.id" :legacy-url="selectedMasterArt ? (selectedMasterArt.builtIn ? undefined : selectedMasterArt.thumbnailUrl || selectedMasterArt.imageUrl) : selectedMaster.imageUrl" :alt="selectedMaster.nameZh" intent="thumb" fit="cover" native-orientation/><span>主</span><div><b>{{ selectedMaster.nameZh }}</b><small>{{ factionLabels[selectedMaster.faction] }}{{ selectedMasterArt ? ' · 异画' : '' }}</small></div><strong>×1</strong></article><p v-else>请从卡池选择主宰。</p></div></section>
           <section class="deck-zone" data-deck-section="main"><header><button @click="toggleSection('main')"><span>主牌库</span><b>{{ totalCards }}/40–50</b><i>{{ collapsedSections.main ? '展开' : '折叠' }}</i></button></header><div v-if="!collapsedSections.main" class="deck-zone-body"><template v-for="entry in entries" :key="entry.card.id"><article class="deck-entry-row" @click="selectCard(entry.card)"><CardImage class="deck-entry-banner" :card-id="entry.card.id" :legacy-url="entry.card.imageUrl" :alt="entry.card.nameZh" intent="thumb" fit="cover" native-orientation object-position="center 28%"/><span>{{ entry.card.cost ?? '—' }}</span><div><b>{{ entry.card.nameZh }}</b><small>{{ entry.card.number }}</small></div><strong>×{{ originalAppearanceCount(entry.card,entry.count) }}</strong><button aria-label="增加一张" :disabled="entry.count >= allowedCopies(entry.card) || (!doesNotCountTowardMainDeck(entry.card) && totalCards >= 50)" @click.stop="add(entry.card)">＋</button><button aria-label="减少一张" @click.stop="remove(entry.card.id)">−</button></article><article v-for="group in alternateAppearanceGroups(entry.card,entry.count)" :key="group.presentation.key" class="deck-entry-row alternate-art-banner" @click="selectCard(entry.card)"><CardImage class="deck-entry-banner" :card-id="group.presentation.cardImageId" :legacy-url="group.presentation.legacyUrl" :alt="group.presentation.art?.displayName || entry.card.nameZh" intent="thumb" fit="cover" native-orientation object-position="center 28%"/><span>异</span><div><b>{{ group.presentation.art?.displayName || entry.card.nameZh }}</b><small>{{ group.presentation.art?.artCode || entry.card.number }}</small></div><strong>×{{ group.count }}</strong></article></template><p v-if="!entries.length">从卡池加入卡牌，或从备选区移回主牌。</p></div></section>
           <section class="deck-zone" data-deck-section="morale"><header><button @click="toggleSection('morale')"><span>士气</span><b>{{ moraleIds.length }}/{{ selectedMaster?.faction === 'taiyangcheng' ? 6 : 8 }}</b><i>{{ collapsedSections.morale ? '展开' : '折叠' }}</i></button></header><div v-if="!collapsedSections.morale" class="deck-zone-body"><article v-for="(card,index) in moraleCards" :key="`${card.id}-${index}`" class="deck-entry-row" @click="selectCard(card)"><CardImage class="deck-entry-banner" :card-id="card.id" :legacy-url="card.imageUrl" :alt="card.nameZh" intent="thumb" fit="cover" native-orientation/><span>士</span><div><b>{{ card.nameZh }}</b><small>{{ card.number }}</small></div><strong>×1</strong></article><p v-if="!moraleCards.length">选择主宰后自动配置士气。</p></div></section>
@@ -1626,6 +1774,10 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
             :model-value="alternateArtSelections[selected.id] ?? ''" @update:model-value="selectAlternateArt(selected!.id, $event)"/>
         </div>
       </section>
+    </div>
+    <div v-if="compareOpen" class="builder-modal-mask" @click.self="compareOpen = false">
+      <DeckVersionCompare :deck-id="authenticatedEditor ? activeDeckId || undefined : undefined" :revision="activeDeckRevision || undefined" :opened="openedVersion" :saved="savedVersion" :marked="markedVersion" :current="currentVersion" :cards="byId" :arts="ownedAlternateArts"
+        @close="compareOpen = false" @mark="markedVersion = currentVersion" @restore="applyVersion"/>
     </div>
     <div v-if="settingsOpen" class="builder-modal-mask" @click.self="closeEditorSettings">
       <L12SettingsModal @close="closeEditorSettings" @feedback="openEditorFeedback"/>
@@ -1650,6 +1802,7 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
     <div v-if="pendingDeleteName" class="builder-modal-mask" @click.self="deletingDeck ? undefined : closePendingDelete()">
       <section class="delete-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-deck-title">
         <h2 id="delete-deck-title">删除〈{{ pendingDeleteName }}〉？</h2>
+        <p v-if="authenticatedEditor">私人历史版本将一并删除。</p>
         <p>牌库删除后不可找回</p>
         <footer><button class="danger" :disabled="deletingDeck" @click="confirmDelete">{{ deletingDeck ? '删除中…' : '继续删除' }}</button><button data-initial-focus :disabled="deletingDeck" @click="closePendingDelete">取消</button></footer>
       </section>
@@ -1665,6 +1818,10 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
 </template>
 
 <style scoped>
+.history-tools{display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:5px;padding:4px 0;background:#0b1215}
+.history-tools button{min-height:36px;background:#16272b;color:#cde5e6;border:1px solid #3f565b}
+.history-tools button:disabled{opacity:.45}
+.history-tools button:enabled:hover{border-color:#74d2cc}
 .secondary-actions select{max-width:100%;min-width:0;background:#17211f;color:#e1e7df;border:1px solid #52645d;border-radius:5px;padding:8px}.secondary-actions option{background:#17211f;color:#e1e7df}
 .alternate-art-status{display:flex;flex:none;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin:0;padding:6px 12px;border-bottom:1px solid #675f59;background:#151c20;color:#e0c875;font-size:13px;line-height:1.5}.alternate-art-status span{min-width:0;flex:1 1 220px;overflow-wrap:anywhere}.alternate-art-status button{flex:none;min-height:44px;padding:6px 10px;border:1px solid #617572;background:#142326;color:#eee;font:inherit;font-weight:700}.alternate-art-status button:focus-visible{outline:2px solid #70d7df;outline-offset:2px}
 .deck-builder-shell .mobile-saved-decks-dialog{display:flex;flex-direction:column}
@@ -1700,7 +1857,7 @@ watch(() => [platformState.account?.id, platformState.token] as const, ([current
 .catalog-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin:0 0 10px}.catalog-tabs button,.choose-special{min-height:32px;border:1px solid #48504e;background:#101617;color:#c8cfcb;font-weight:900}.catalog-tabs button.active,.choose-special:hover:not(:disabled){border-color:#73d4d8;background:#194b50;color:#fff}.choose-special{width:100%;border-width:1px 0 0}.empty-extra{grid-column:1/-1;padding:32px;color:#8b9490;text-align:center}
 .builder-modal-mask{position:fixed;z-index:1000;inset:0;display:grid;place-items:center;padding:20px;background:rgba(0,4,7,.82);backdrop-filter:blur(6px)}.delete-confirm-dialog,.deck-image-dialog{width:min(92vw,520px);border:1px solid #8b7650;background:#111719;color:#f4f0e6;box-shadow:0 22px 80px #000;padding:22px}.delete-confirm-dialog h2,.deck-image-dialog h2{margin:0;font-size:20px}.delete-confirm-dialog p{margin:18px 0;color:#d9c9af;font-weight:900}.delete-confirm-dialog footer,.deck-image-dialog footer{display:flex;justify-content:center;gap:10px}.delete-confirm-dialog button,.deck-image-dialog button{min-width:120px;padding:10px 16px;border:1px solid #66716e;background:#171d1f;color:#f4f0e6;font-weight:900}.delete-confirm-dialog .danger{border-color:#a23943;background:#681f28;color:#fff}.deck-image-dialog{width:min(94vw,1100px)}.deck-image-dialog>header{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}.deck-image-dialog>header button{min-width:42px}.deck-image-dialog>img{display:block;width:100%;max-height:70vh;object-fit:contain;background:#070a0c}.deck-image-dialog footer{margin-top:14px}.deck-image-dialog .primary{border-color:#d9bc72;background:#d9bc72;color:#111}.mobile-saved-decks-dialog{display:grid;box-sizing:border-box;width:min(720px,92vw);height:min(680px,78dvh);max-height:calc(100dvh - 24px);grid-template-rows:auto auto minmax(0,1fr);overflow:hidden;border:1px solid #66736f;background:#0b1112;color:#f2eee5;box-shadow:0 24px 80px #000}.mobile-saved-decks-dialog>header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:14px 16px;border-bottom:1px solid #374240}.mobile-saved-decks-dialog>header h2{margin:3px 0 0}.mobile-saved-decks-dialog>header button{width:44px;height:44px;flex:none;border:1px solid #63706d;background:#151d1f;color:#fff;font-size:24px}.mobile-saved-decks-current{display:flex;min-width:0;align-items:center;gap:6px;margin:0;padding:10px 16px;border-bottom:1px solid #303a39;color:#8e9995}.mobile-saved-decks-current b{min-width:0;overflow:hidden;color:#f2eee5;text-overflow:ellipsis;white-space:nowrap}.mobile-saved-decks-current span{margin-left:auto;white-space:nowrap}.mobile-saved-decks-list{display:grid;min-height:0;align-content:start;gap:8px;padding:12px 16px max(12px,env(safe-area-inset-bottom));overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain}.mobile-saved-decks-list>button{display:grid;min-width:0;grid-template-columns:minmax(0,1fr) auto;align-items:stretch;padding:0;border:1px solid #3e4a48;background:#101719;color:#eee;text-align:left}.mobile-saved-decks-list>button.active{border-color:#73d4d8;background:#123e42;box-shadow:inset 3px 0 #86e8ee}.mobile-saved-decks-list>button :deep(.deck-profile){min-width:0;border:0;background:transparent}.mobile-saved-decks-list>button>span{display:grid;min-width:84px;place-items:center;padding:8px;border-left:1px solid #3e4a48;color:#d5c382;font-weight:900}.mobile-saved-decks-empty{display:grid;min-height:180px;place-items:center;margin:0;color:#8d9793;text-align:center}.mobile-saved-decks-nav-trigger,.mobile-saved-decks-side-trigger{display:none}
 .mobile-saved-decks-list{grid-auto-rows:max-content}.mobile-saved-decks-list>button{overflow:visible;border-radius:0}.mobile-saved-decks-list>button :deep(.deck-cover){min-width:0}
-.deck-center-column{display:flex;min-width:0;min-height:0;flex-direction:column;gap:7px}.workspace-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;flex:none}.workspace-tabs button,.deck-mobile-nav button{min-height:36px;border:1px solid #48504e;background:#101617;color:#c8cfcb;font-weight:900}.workspace-tabs button.active,.deck-mobile-nav button.active{border-color:#73d4d8;background:#194b50;color:#fff}.deck-center-column>.grand-panel{flex:1}.deck-mobile-nav,.mobile-filter-trigger,.mobile-filter-header,.mobile-filter-apply{display:none}.catalog-filter-bar{grid-template-columns:repeat(auto-fit,minmax(92px,1fr))}.catalog-filter-bar .filter-search{grid-column:span 2}.deck-card.invalid,.deck-entry-row.invalid{border-color:#a74a52}.entry-issue,.deck-entry-row em{color:#f09199;font-size:12px;font-style:normal}.add-to-bench{width:100%;min-height:30px;border:0;border-top:1px solid #303638;background:#111719;color:#cdbb89;font-weight:900}.deck-sections{min-height:0;flex:1;overflow:auto;padding:7px 0}.deck-zone{border-bottom:1px solid #343b3c}.deck-zone>header{display:grid;gap:3px;padding:5px 0}.deck-zone>header>button{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;width:100%;min-height:32px;border:0;background:#0b1112;color:#eee;text-align:left}.deck-zone>header>button b{color:#74ccc8}.deck-zone>header>button i{color:#8d9692;font-size:12px;font-style:normal}.deck-zone>header>small{color:#8d9692;font-size:12px}.deck-zone-body>p{color:#77817d;font-size:13px}.deck-zone .deck-entry-row button[aria-label="加入主牌库"]{width:42px;font-size:12px}.deck-insight-panel{overflow:auto}.deck-insight-panel>header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}.deck-insight-panel>header>strong{max-width:55%;color:#e07e86;text-align:right}.deck-insight-panel>header>strong.valid{color:#72c8bd}.stats-overview{margin-top:12px}.stats-overview h3{margin:0 0 8px}.stats-note{margin:0 0 8px;color:#a5afab;font-size:12px;line-height:1.5}.deck-cost-curve+.stats-note{margin:8px 0 0}.stats-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.stats-summary article,.stats-block{padding:12px;border:1px solid #354041;background:#0b1112}.stats-summary article{display:grid;gap:5px}.stats-summary small,.stats-summary span{color:#8f9995}.stats-summary b{font-size:24px}.stats-block{margin-top:10px}.stats-block h3{margin:0 0 10px}.stats-columns{display:grid;grid-template-columns:1fr 1fr;gap:10px}.stats-columns .stats-block article{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid #2c3434}.hand-workspace>header p{margin:4px 0;color:#8f9995}.hand-workspace>header button{min-height:38px}.editor-opening-hand{display:grid;grid-template-columns:repeat(6,minmax(90px,1fr));gap:10px;margin-top:18px}.editor-opening-hand article{display:grid;gap:5px;min-width:0}.editor-opening-hand :deep(.l12-card-image){width:100%;aspect-ratio:5/7;object-fit:cover}.editor-opening-hand b,.editor-opening-hand small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.editor-opening-hand small{color:#8f9995}.mobile-card-detail{width:min(94vw,620px);max-height:90vh;overflow:auto;padding:14px;border:1px solid #6c7774;background:#0b1112}.mobile-card-detail>header{display:flex;position:sticky;z-index:1;top:-14px;align-items:center;justify-content:space-between;padding:8px;background:#0b1112}.mobile-card-detail>header button{width:40px;height:40px}.mobile-card-detail :deep(.archive-detail){grid-template-columns:1fr}
+.deck-center-column{display:flex;min-width:0;min-height:0;flex-direction:column;gap:7px}.workspace-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;flex:none}.workspace-tabs button,.deck-mobile-nav button{min-height:36px;border:1px solid #48504e;background:#101617;color:#c8cfcb;font-weight:900}.workspace-tabs button.active,.deck-mobile-nav button.active{border-color:#73d4d8;background:#194b50;color:#fff}.deck-center-column>.grand-panel{flex:1}.deck-mobile-nav,.mobile-filter-trigger,.mobile-filter-header,.mobile-filter-apply{display:none}.catalog-filter-bar{grid-template-columns:repeat(auto-fit,minmax(92px,1fr))}.catalog-filter-bar .filter-search{grid-column:span 2}.deck-card.invalid,.deck-entry-row.invalid{border-color:#a74a52}.entry-issue,.deck-entry-row em{color:#f09199;font-size:12px;font-style:normal}.add-to-bench{width:100%;min-height:30px;border:0;border-top:1px solid #303638;background:#111719;color:#cdbb89;font-weight:900}.deck-sections{min-height:0;flex:1;overflow:auto;padding:7px 0}.deck-zone{border-bottom:1px solid #343b3c}.deck-zone>header{display:grid;gap:3px;padding:5px 0}.deck-zone>header>button{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;width:100%;min-height:32px;border:0;background:#0b1112;color:#eee;text-align:left}.deck-zone>header>button b{color:#74ccc8}.deck-zone>header>button i{color:#8d9692;font-size:12px;font-style:normal}.deck-zone>header>small{color:#8d9692;font-size:12px}.deck-zone-body>p{color:#77817d;font-size:13px}.deck-zone .deck-entry-row button[aria-label="加入主牌库"]{width:42px;font-size:12px}.deck-insight-panel{overflow:auto}.deck-insight-panel>header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}.deck-insight-panel>header>strong{max-width:55%;color:#e07e86;text-align:right}.deck-insight-panel>header>strong.valid{color:#72c8bd}.stats-overview{margin-top:12px}.stats-overview h3{margin:0 0 8px}.stats-note{margin:0 0 8px;color:#a5afab;font-size:12px;line-height:1.5}.deck-cost-curve+.stats-note{margin:8px 0 0}.stats-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.stats-summary article,.stats-block{padding:12px;border:1px solid #354041;background:#0b1112}.stats-summary article{display:grid;gap:5px}.stats-summary small,.stats-summary span{color:#8f9995}.stats-summary b{font-size:24px}.stats-block{margin-top:10px}.stats-block h3{margin:0 0 10px}.stats-columns{display:grid;grid-template-columns:1fr 1fr;gap:10px}.stat-filter{display:flex;width:100%;justify-content:space-between;padding:10px 6px;background:transparent;color:inherit;border:0;border-bottom:1px solid #2c3434}.stat-filter:hover,.stat-filter[aria-pressed=true]{background:#194b50;color:white}.hand-workspace>header p{margin:4px 0;color:#8f9995}.hand-workspace>header button{min-height:38px}.editor-opening-hand{display:grid;grid-template-columns:repeat(6,minmax(90px,1fr));gap:10px;margin-top:18px}.editor-opening-hand article{display:grid;gap:5px;min-width:0}.editor-opening-hand :deep(.l12-card-image){width:100%;aspect-ratio:5/7;object-fit:cover}.editor-opening-hand b,.editor-opening-hand small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.editor-opening-hand small{color:#8f9995}.mobile-card-detail{width:min(94vw,620px);max-height:90vh;overflow:auto;padding:14px;border:1px solid #6c7774;background:#0b1112}.mobile-card-detail>header{display:flex;position:sticky;z-index:1;top:-14px;align-items:center;justify-content:space-between;padding:8px;background:#0b1112}.mobile-card-detail>header button{width:40px;height:40px}.mobile-card-detail :deep(.archive-detail){grid-template-columns:1fr}
 @media(max-width:820px){
   .deck-builder-shell{overflow:hidden}.deck-builder-topbar{position:relative;z-index:20;max-height:42vh;overflow:auto}.deck-builder-topbar>div:nth-child(2),.deck-total{display:none}.deck-file-actions{flex:none}
   .deck-mobile-nav{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:6px 8px;border-bottom:1px solid #394141;background:#080d0e}.deck-mobile-nav button{min-height:42px}
