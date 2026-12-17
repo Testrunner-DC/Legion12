@@ -97,6 +97,10 @@ public sealed partial class MatchRecorder
                 // Isolate one damaged row; do not reinterpret it as an eligible legacy result.
             }
         }
-        return result.Values.OrderByDescending(item => DateTimeOffset.Parse(item.StartedUtc)).Take(limit).ToArray();
+        // The two individually sorted streams can interleave. Take on an ordered
+        // sequence can then trigger quadratic partial sorting. Each stream is
+        // already bounded by limit, so sort at most 40,000 rows stably first.
+        var ordered = result.Values.OrderByDescending(item => DateTimeOffset.Parse(item.StartedUtc)).ToArray();
+        return ordered.Length <= limit ? ordered : ordered[..limit];
     }
 }

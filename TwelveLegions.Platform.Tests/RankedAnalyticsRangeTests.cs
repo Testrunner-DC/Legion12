@@ -8,6 +8,65 @@ namespace TwelveLegions.Platform.Tests;
 public sealed class RankedAnalyticsRangeTests
 {
     [Fact]
+    public async Task MixedSettlementsKeepInstantOrderAndStableTiesAtCutoff()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "l12-window-mixed-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var database = Path.Combine(root, "matches.db");
+            await using var recorder = new MatchRecorder(database);
+            await recorder.InitializeAsync();
+            var end = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+            await using (var db = new SqliteConnection($"Data Source={database}"))
+            {
+                await db.OpenAsync();
+                foreach (var (id, minutes, applied) in new[] { ("legacy-new", 1, false), ("legacy-tie", 2, false),
+                    ("modern-tie", 2, true), ("modern-old", 3, true) })
+                {
+                    var start = end.AddMinutes(-minutes);
+                    if (applied) start = start.ToOffset(TimeSpan.FromHours(8));
+                    using var command = db.CreateCommand();
+                    command.CommandText = """
+                        INSERT INTO matches(match_id,room_code,seed,player_0,player_1,deck_0,deck_1,
+                            started_utc,ended_utc,winner,mode_id,account_0,account_1,storage_version,first_player)
+                        VALUES($id,'QA',1,'A','B','[]','[]',$start,$end,0,'ranked','A','B',2,0);
+                        INSERT INTO match_participants(match_id,player_index,account_id,display_name,master_id,deck_name)
+                        VALUES($id,0,'A','A','M1','one'),($id,1,'B','B','M2','two');
+                        """;
+                    command.Parameters.AddWithValue("$id", id);
+                    command.Parameters.AddWithValue("$start", start.ToString("O"));
+                    command.Parameters.AddWithValue("$end", end.ToString("O"));
+                    await command.ExecuteNonQueryAsync();
+                    if (!applied) continue;
+                    var payload = new L12RankedSettlementEnvelope(2, id, "A", "B", "M1", "M2", 0,
+                        start, end, 15, "normal", "", "", SeasonId: "S01");
+                    var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(payload);
+                    command.CommandText = """
+                        INSERT INTO ranked_settlement_outbox(match_id,payload_json,payload_hash,status,created_utc)
+                        VALUES($id,$json,$hash,'applied',$end);
+                        """;
+                    command.Parameters.AddWithValue("$json", System.Text.Encoding.UTF8.GetString(bytes));
+                    command.Parameters.AddWithValue("$hash",
+                        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant());
+                    await command.ExecuteNonQueryAsync();
+                }
+            }
+
+            string[] expected = ["legacy-new", "legacy-tie", "modern-tie", "modern-old"];
+            foreach (var limit in new[] { 1, 2, 3, 4, 20_000 })
+            {
+                var actual = await recorder.ListRankedAnalyticsMatchesAsync(limit);
+                Assert.Equal(expected.Take(limit), actual.Select(row => row.MatchId));
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
     public async Task RawWindowDefaultAndUpperClampStopAtTwentyThousandRawCandidates()
     {
         var root = Path.Combine(Path.GetTempPath(), "l12-window-large-" + Guid.NewGuid().ToString("N"));

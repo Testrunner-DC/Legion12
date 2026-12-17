@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "20261217-perf-ranking-sort",
+  "date": "2026-12-17",
+  "audience": "internal",
+  "reason": "修正排位统计混合战绩的排序退化，仅有合成测量。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/MatchRecorder.Rankings.cs"
+  ]
+}
