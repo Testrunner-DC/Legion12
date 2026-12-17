@@ -342,7 +342,7 @@ async function startSandbox() {
       ? loadSelectionBody('sandbox-opponent', opponent.id, opponent.revision, current, playerRead)
         .then(body => ({ body }), (error: unknown) => ({ error }))
       : null
-    warmGameAssets()
+    warmGameAssets({ awaitingDecks: true })
     const playerBody = await playerRead
     if (current() && trial.value && JSON.stringify(playerBody) !== JSON.stringify(trial.value))
       throw new Error('获奖牌库已变化，请重新打开战报')

@@ -24,6 +24,19 @@ public sealed partial class L12PlatformStore
             return null;
         }
 
+        internal bool HasSameOwnerRows(CommittedPrivateDecks next, string owner)
+        {
+            if (ReferenceEquals(this, next)) return true;
+            var before = ByOwner.GetValueOrDefault(owner) ?? [];
+            var after = next.ByOwner.GetValueOrDefault(owner) ?? [];
+            if (before.Length != after.Length) return false;
+            // PreparePrivateDecks retains a reference only for a full value match.
+            // Compare in storage order, which also breaks UpdatedAt ties.
+            for (var i = 0; i < before.Length; i++)
+                if (!ReferenceEquals(Ordered[before[i]], next.Ordered[after[i]])) return false;
+            return true;
+        }
+
         internal PrivateDeckSummaryInput[] Summaries(string owner)
             => ByOwner.TryGetValue(owner, out var offsets)
                 ? Array.ConvertAll(offsets, offset => Ordered[offset].Input) : [];
@@ -126,21 +139,86 @@ public sealed partial class L12PlatformStore
         => published.Available && published.ActiveAccounts.TryGetValue(actor.Id, out var account)
             && actor.PermissionVersion == account.PermissionVersion;
 
+    // The compatibility endpoint expands the entire account, so it must check
+    // the aggregate budget (including benches) before expanding even one row.
+    internal IReadOnlyList<L12AccountDeckView>? PrivateDeckList(L12AccountView actor,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var read = new PrivateDeckReadScope(this);
+        if (read.Published is { } published)
+        {
+            if (!CanReadPrivateDeck(published, actor)) return null;
+            var index = published.PrivateDecks!;
+            var result = ExpandPrivateDeckList(index, actor.Id, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            var current = Volatile.Read(ref _committedSessionActivity);
+            if (current.Available && current.PrivateDecks is { } next
+                && current.GameplayReads is { Available: true, Policy: not null })
+            {
+                if (!CanReadPrivateDeck(current, actor)) return null;
+                if (index.HasSameOwnerRows(next, actor.Id)) return result;
+            }
+        }
+
+        // At most one speculative expansion. A changed directory, a legacy
+        // store or the lock owner uses the existing, protected live reader.
+        lock (_gate)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return IsCurrentDeckReader(actor) ? Decks(actor.Id) : null;
+        }
+    }
+
+    private L12AccountDeckView[] ExpandPrivateDeckList(CommittedPrivateDecks index, string accountId,
+        CancellationToken cancellationToken)
+    {
+        if (!index.ByOwner.TryGetValue(accountId, out var offsets)) return [];
+        var ordered = offsets.Select(i => index.Ordered[i]).OrderByDescending(d => d.Input.UpdatedAt).ToArray();
+        var bodies = new NormalizedDeckPayload[ordered.Length];
+        var total = 0L;
+        for (var i = 0; i < ordered.Length; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var input = ordered[i].Input;
+            bodies[i] = DecodeCommittedPrivateDeck(input);
+            CheckOnlineDeckExpansionBudget(bodies[i], input.BenchJson, ref total);
+        }
+
+        var result = new L12AccountDeckView[ordered.Length];
+        for (var i = 0; i < ordered.Length; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            result[i] = ExpandCommittedPrivateDeck(ordered[i], bodies[i]);
+        }
+        return result;
+    }
+
     private L12PrivateDeckReadResult ReadCommittedPrivateDeck(CommittedPrivateDeck? deck, long? expectedRevision)
     {
         if (deck is null) return new("not_found");
         var input = deck.Input;
         if (expectedRevision is not null && input.Revision != expectedRevision)
             return new("revision_conflict", CurrentRevision: input.Revision);
+        return new("ok", ExpandCommittedPrivateDeck(deck, DecodeCommittedPrivateDeck(input)));
+    }
+
+    private static NormalizedDeckPayload DecodeCommittedPrivateDeck(PrivateDeckSummaryInput input)
+    {
         var decoded = L12DeckPayloadCodec.Decode(input.PayloadFormat, input.PayloadJson);
         L12DeckPayloadCodec.ValidateHash(input.PayloadHash, input.MasterId, decoded);
-        var payload = ExpandRuntimeDeckPayload(new NormalizedDeckPayload(input.PayloadHash, input.MasterId,
-            decoded.MainJson, decoded.MoraleJson, decoded.SpecialJson, [], [], []), input.BenchJson);
-        return new("ok", new(input.Name, input.MasterId, payload.MainCards, payload.MoraleCards,
+        return new(input.PayloadHash, input.MasterId, decoded.MainJson, decoded.MoraleJson, decoded.SpecialJson, [], [], []);
+    }
+
+    private L12AccountDeckView ExpandCommittedPrivateDeck(CommittedPrivateDeck deck, NormalizedDeckPayload body)
+    {
+        var input = deck.Input;
+        var payload = ExpandRuntimeDeckPayload(body, input.BenchJson);
+        return new(input.Name, input.MasterId, payload.MainCards, payload.MoraleCards,
             payload.SpecialCards, input.UpdatedAt, new Dictionary<string, string>(deck.Selections, StringComparer.OrdinalIgnoreCase),
             input.AlternateArtCopies.ToDictionary(entry => entry.Key,
                 entry => (IReadOnlyList<string>)entry.Value!.ToArray(), StringComparer.OrdinalIgnoreCase),
             ExpandCards(input.BenchJson), input.PublicationId, input.PublicationVersion, input.Id, input.Revision,
-            input.RepresentativeCardIds?.ToArray()));
+            input.RepresentativeCardIds?.ToArray());
     }
 }

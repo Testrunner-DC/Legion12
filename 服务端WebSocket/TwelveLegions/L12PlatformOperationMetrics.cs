@@ -62,7 +62,13 @@ internal static class L12PlatformOperationMetrics
     internal static L12PlatformMetricMeasurement Begin() => L12PlatformMetricMeasurement.Start();
 
     internal static L12PlatformPhaseScope Measure(L12PlatformOperationPhase phase)
-        => new(Begin(), phase);
+        => new(L12PlatformMetricMeasurement.Start(TracksAllocation(phase)), phase);
+
+    // V3 adds duration-only phases. Keep the fixed on-disk catalog unchanged.
+    internal static bool TracksAllocation(L12PlatformOperationPhase phase) => phase is
+        L12PlatformOperationPhase.SnapshotSerialize or L12PlatformOperationPhase.MirrorSerialize or
+        L12PlatformOperationPhase.RollbackGzip or L12PlatformOperationPhase.Hydration or
+        L12PlatformOperationPhase.CommittedIndexPrepare;
 
     internal static void RecordOperation(L12PlatformMetricSample sample, L12PlatformOperationKind operation,
         bool failed)
@@ -85,7 +91,8 @@ internal static class L12PlatformOperationMetrics
             if (!sample.Available) return;
             var stage = PhaseStage(phase);
             L12PerformanceMetrics.Duration(stage, sample.DurationMilliseconds);
-            if (sample.AllocationAvailable) L12PerformanceMetrics.Bytes(stage, sample.AllocatedBytes);
+            if (sample.AllocationAvailable && TracksAllocation(phase))
+                L12PerformanceMetrics.Bytes(stage, sample.AllocatedBytes);
         }
         catch { }
     }
@@ -149,12 +156,13 @@ internal readonly struct L12PlatformMetricMeasurement
         => (_available, _startedAt, _allocatedAtStart, _threadId) =
             (available, startedAt, allocatedAtStart, threadId);
 
-    internal static L12PlatformMetricMeasurement Start()
+    internal static L12PlatformMetricMeasurement Start(bool trackAllocation = true)
     {
         try
         {
             // Force all registry/timer construction before a business commit can occur.
             L12PerformanceMetrics.EnsureInitialized();
+            if (!trackAllocation) return new(true, Stopwatch.GetTimestamp(), 0, 0);
             return new(true, Stopwatch.GetTimestamp(), GC.GetAllocatedBytesForCurrentThread(),
                 Environment.CurrentManagedThreadId);
         }
@@ -168,7 +176,7 @@ internal readonly struct L12PlatformMetricMeasurement
             if (!_available) return default;
             var stoppedAt = Stopwatch.GetTimestamp();
             var duration = Stopwatch.GetElapsedTime(_startedAt, stoppedAt).TotalMilliseconds;
-            if (Environment.CurrentManagedThreadId != _threadId)
+            if (_threadId == 0 || Environment.CurrentManagedThreadId != _threadId)
                 return new(true, duration, false, 0);
             var allocatedAtEnd = GC.GetAllocatedBytesForCurrentThread();
             return allocatedAtEnd >= _allocatedAtStart

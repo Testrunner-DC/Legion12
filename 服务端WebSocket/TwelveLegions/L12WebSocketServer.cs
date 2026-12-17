@@ -1546,7 +1546,8 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         _app.MapGet("/api/decks", (HttpRequest request) =>
         {
             var account = _platform.Authenticate(request.Headers.Authorization);
-            return account is null ? Results.Unauthorized() : Results.Ok(_platform.Decks(account.Id).Select(deck => ProjectDeck(request, deck)).ToArray());
+            var decks = account is null ? null : _platform.PrivateDeckList(account, request.HttpContext.RequestAborted);
+            return decks is null ? Results.Unauthorized() : Results.Ok(decks.Select(deck => ProjectDeck(request, deck)).ToArray());
         });
         _app.MapGet("/api/decks/summaries", (HttpRequest request) =>
         {

@@ -11,6 +11,59 @@ namespace TwelveLegions.Platform.Tests;
 [Collection("Platform environment")]
 public sealed class DeckRepresentativeHttpTests
 {
+    [Fact]
+    public async Task LegacyListReturnsAllOwnedDecksWhileAnotherAccountWaitsForCommit()
+    {
+        await using var f = await AdminWorkbenchTimingTests.Fixture.Create(false);
+        var writer = f.Store.Register("deck-writer", "password-123").Account!;
+        var sample = f.Store.Decks(writer.Id).First();
+        var actor = f.Store.Accounts().Single(item => item.Username == "wbplayer");
+        var ownerDeck = f.Store.Decks(actor.Id).First();
+        var chosen = ownerDeck.CardIds[0];
+        var created = f.Store.CreateDeck(actor.Id, new L12PresetDeckDefinition
+        {
+            Name = "legacy-list", MasterId = ownerDeck.MasterId, CardIds = [.. ownerDeck.CardIds],
+            MoraleIds = [.. ownerDeck.MoraleIds], SpecialIds = [.. ownerDeck.SpecialIds],
+            RepresentativeCardIds = [chosen], BenchIds = [chosen],
+        });
+        Assert.True(created.Success);
+        f.Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", f.PlayerToken);
+        var legacy = await f.Client.GetStringAsync("/api/decks");
+        f.Client.DefaultRequestHeaders.Add("X-L12-Deck-Cover", "2");
+        var current = await f.Client.GetStringAsync("/api/decks");
+        Assert.NotEqual(legacy, current);
+        using var json = JsonDocument.Parse(current);
+        Assert.Equal(f.Store.Decks(actor.Id).Select(d => d.Id),
+            json.RootElement.EnumerateArray().Select(d => d.GetProperty("id").GetString()));
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        f.Store.StorageFailureInjector = stage =>
+        {
+            if (stage != "before-commit") return;
+            entered.Set();
+            if (!release.Wait(TimeSpan.FromSeconds(12))) throw new TimeoutException("legacy deck list barrier");
+        };
+        var update = Task.Factory.StartNew(() => f.Store.UpdateDeck(writer.Id, sample.Id, sample.Revision,
+            new L12PresetDeckDefinition
+            {
+                Name = "other-account", MasterId = sample.MasterId, CardIds = [.. sample.CardIds],
+                MoraleIds = [.. sample.MoraleIds], SpecialIds = [.. sample.SpecialIds],
+            }), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        try
+        {
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(4)));
+            Assert.Equal(current, await f.Client.GetStringAsync("/api/decks").WaitAsync(TimeSpan.FromSeconds(3)));
+            f.Client.DefaultRequestHeaders.Remove("X-L12-Deck-Cover");
+            Assert.Equal(legacy, await f.Client.GetStringAsync("/api/decks").WaitAsync(TimeSpan.FromSeconds(3)));
+            Assert.False(update.IsCompleted);
+        }
+        finally
+        {
+            release.Set();
+            Assert.True((await update).Success);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

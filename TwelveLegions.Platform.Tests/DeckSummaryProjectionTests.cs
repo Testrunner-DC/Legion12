@@ -125,6 +125,7 @@ public sealed class DeckSummaryProjectionTests
         var stale = fixture.Owner with { PermissionVersion = fixture.Owner.PermissionVersion + 1 };
         Assert.Null(fixture.Store.PrivateDeckSummaries(stale, fixture.Catalog));
         Assert.Equal("unauthorized", fixture.Store.ReadPrivateDeck(stale, created.Id).Status);
+        Assert.Null(fixture.Store.PrivateDeckList(stale));
         Assert.Equal("not_found", fixture.Store.ReadPrivateDeck(fixture.Other, created.Id).Status);
         Assert.Empty(fixture.Expansions);
         fixture.Complete();
@@ -215,12 +216,13 @@ public sealed class DeckSummaryProjectionTests
         var expected = JsonSerializer.Serialize(original);
         using var entered = new ManualResetEventSlim();
         using var release = new ManualResetEventSlim();
-        string? stagedBody = null, stagedSummary = null;
+        string? stagedBody = null, stagedSummary = null, stagedList = null;
         store.StorageFailureInjector = stage =>
         {
             if (stage != "before-commit") return;
             stagedBody = store.ReadPrivateDeck(actor, original.Id, original.Revision + 1).Deck?.Name;
             stagedSummary = store.PrivateDeckSummaries(actor, fixture.Catalog)!.Items.Single().Name;
+            stagedList = store.PrivateDeckList(actor)!.Single().Name;
             entered.Set();
             if (!release.Wait(TimeSpan.FromSeconds(8))) throw new TimeoutException("private deck commit barrier");
             if (fail) throw new IOException("synthetic deck rollback");
@@ -232,11 +234,14 @@ public sealed class DeckSummaryProjectionTests
             Assert.True(entered.Wait(TimeSpan.FromSeconds(3)));
             Assert.Equal("after", stagedBody);
             Assert.Equal("after", stagedSummary);
+            Assert.Equal("after", stagedList);
             fixture.Observe();
             await Task.Run(() =>
             {
                 var stale = actor with { PermissionVersion = actor.PermissionVersion + 1 };
                 Assert.Null(store.PrivateDeckSummaries(stale, fixture.Catalog));
+                Assert.Null(store.PrivateDeckList(stale));
+                Assert.Empty(store.PrivateDeckList(fixture.Other)!);
                 Assert.Equal("unauthorized", store.ReadPrivateDeck(stale, original.Id).Status);
                 Assert.Equal("not_found", store.ReadPrivateDeck(fixture.Other, original.Id).Status);
                 var conflict = store.ReadPrivateDeck(actor, original.Id, original.Revision + 1);
@@ -257,6 +262,7 @@ public sealed class DeckSummaryProjectionTests
                 if (body.RepresentativeCardIds is string[] ids) ids[0] = "tampered";
                 if (body.AlternateArtSelections is Dictionary<string, string> arts) arts["tampered"] = "tampered";
                 Assert.Equal(expected, JsonSerializer.Serialize(Body()));
+                Assert.Equal(expected, JsonSerializer.Serialize(Assert.Single(store.PrivateDeckList(actor)!)));
             }).WaitAsync(TimeSpan.FromSeconds(2));
         }
         finally
@@ -268,12 +274,15 @@ public sealed class DeckSummaryProjectionTests
         }
         var name = fail ? "before" : "after";
         Assert.Equal(name, store.ReadPrivateDeck(actor, original.Id).Deck!.Name);
+        Assert.Equal(name, Assert.Single(store.PrivateDeckList(actor)!).Name);
         Assert.Equal(name, Assert.Single(store.PrivateDeckSummaries(actor, fixture.Catalog)!.Items).Name);
         fixture.Complete();
     }
 
-    [Fact]
-    public async Task SummaryRetriesIfTheWriterCommitsDuringProjection()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PrivateDirectoryRetriesIfTheWriterCommitsDuringProjection(bool legacyList)
     {
         using var fixture = new Fixture();
         var source = fixture.Catalog.PresetDecks[0];
@@ -288,19 +297,34 @@ public sealed class DeckSummaryProjectionTests
             entered.Set();
             if (!release.Wait(TimeSpan.FromSeconds(8))) throw new TimeoutException("private deck commit barrier");
         };
-        fixture.Store.PrivateDeckSummaryProjectionObserver = () =>
+        void PauseProjection()
         {
             projecting.Set();
             if (!resume.Wait(TimeSpan.FromSeconds(8))) throw new TimeoutException("private deck projection barrier");
-        };
+        }
+        if (legacyList)
+            fixture.Store.DeckPayloadExpansionObserver = _ =>
+            {
+                if (!Monitor.IsEntered(RankedIdentityTestState.Gate(fixture.Store))) PauseProjection();
+            };
+        else fixture.Store.PrivateDeckSummaryProjectionObserver = PauseProjection;
         var writer = Task.Factory.StartNew(() => fixture.Store.UpdateDeck(fixture.Owner.Id, original.Id,
             original.Revision, Named(source, "committed")), CancellationToken.None,
             TaskCreationOptions.LongRunning, TaskScheduler.Default);
-        Task<L12PrivateDeckSummaryPage?> reader;
+        Task<(string Name, long Revision)> reader;
         try
         {
             Assert.True(entered.Wait(TimeSpan.FromSeconds(3)));
-            reader = Task.Run(() => fixture.Store.PrivateDeckSummaries(fixture.Owner, fixture.Catalog));
+            reader = Task.Run(() =>
+            {
+                if (legacyList)
+                {
+                    var row = Assert.Single(fixture.Store.PrivateDeckList(fixture.Owner)!);
+                    return (row.Name, row.Revision);
+                }
+                var summary = Assert.Single(fixture.Store.PrivateDeckSummaries(fixture.Owner, fixture.Catalog)!.Items);
+                return (summary.Name, summary.Revision);
+            });
             Assert.True(projecting.Wait(TimeSpan.FromSeconds(2)));
         }
         finally
@@ -309,9 +333,72 @@ public sealed class DeckSummaryProjectionTests
             try { Assert.True((await writer).Success); }
             finally { resume.Set(); }
         }
-        var item = Assert.Single((await reader.WaitAsync(TimeSpan.FromSeconds(3)))!.Items);
+        var item = await reader.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Equal("committed", item.Name);
         Assert.Equal(original.Revision + 1, item.Revision);
+        fixture.Complete();
+    }
+
+    [Theory]
+    [InlineData("foreign-deck")]
+    [InlineData("foreign-role")]
+    [InlineData("owner-role")]
+    [InlineData("cancel")]
+    public void LegacyListRechecksOnlyRelevantChangesAndHonorsCancellation(string change)
+    {
+        using var fixture = new Fixture();
+        var store = fixture.Store;
+        var source = fixture.Catalog.PresetDecks[0];
+        fixture.Create("one", source);
+        fixture.Create("two", source);
+        var admin = store.Accounts().Single(item => item.Username == "Admin");
+        using var projecting = new ManualResetEventSlim();
+        using var resume = new ManualResetEventSlim();
+        using var cancellation = new CancellationTokenSource();
+        var gate = RankedIdentityTestState.Gate(store);
+        var expansions = 0;
+        var writerId = Environment.CurrentManagedThreadId;
+        store.DeckPayloadExpansionObserver = _ =>
+        {
+            if (Environment.CurrentManagedThreadId == writerId || ++expansions != 1) return;
+            projecting.Set();
+            if (!resume.Wait(TimeSpan.FromSeconds(8))) throw new TimeoutException("legacy list projection");
+        };
+        IReadOnlyList<L12AccountDeckView>? result = null;
+        Exception? error = null;
+        var reader = new Thread(() => error = Record.Exception(() =>
+        {
+            result = store.PrivateDeckList(fixture.Owner, cancellation.Token);
+        }));
+        lock (gate)
+        {
+            reader.Start();
+            try
+            {
+                Assert.True(projecting.Wait(TimeSpan.FromSeconds(3)));
+                if (change == "cancel") cancellation.Cancel();
+                else if (change == "foreign-deck")
+                    Assert.True(store.CreateDeck(fixture.Other.Id, Named(source, "foreign")).Success);
+                else Assert.True(store.SetRole(admin,
+                    change == "owner-role" ? fixture.Owner.Id : fixture.Other.Id, "admin"));
+            }
+            finally { resume.Set(); }
+            // A retry behind this unrelated writer would hang until the gate is released.
+            Assert.True(reader.Join(TimeSpan.FromSeconds(3)));
+        }
+        if (change == "cancel")
+        {
+            Assert.IsType<OperationCanceledException>(error);
+            Assert.Equal(1, expansions);
+            Assert.Null(result);
+        }
+        else
+        {
+            Assert.Null(error);
+            Assert.Equal(2, expansions);
+            if (change == "owner-role") Assert.Null(result);
+            else Assert.Equal(store.Decks(fixture.Owner.Id).Select(d => d.Id), result!.Select(d => d.Id));
+        }
         fixture.Complete();
     }
 

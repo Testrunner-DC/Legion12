@@ -3,6 +3,46 @@ using Xunit;
 
 namespace TwelveLegions.Platform.Tests;
 
+[Collection("Platform environment")]
+public sealed class PlatformPhaseCatalogTests
+{
+    [Fact]
+    public void AllocationSamplingMatchesTheRegisteredPhaseKinds()
+    {
+        foreach (var phase in Enum.GetValues<L12PlatformOperationPhase>())
+        {
+            var name = L12PlatformOperationMetrics.PhaseStage(phase);
+            var hasBytes = PerformanceMetricWindow.FixedStageNames.Contains("bytes." + name);
+            Assert.Equal(hasBytes, L12PlatformOperationMetrics.TracksAllocation(phase));
+            var sample = L12PlatformMetricMeasurement.Start(hasBytes).Stop();
+            Assert.True(sample.Available);
+            Assert.Equal(hasBytes, sample.AllocationAvailable);
+            if (!hasBytes) Assert.Equal(0, sample.AllocatedBytes);
+        }
+    }
+
+    [Fact]
+    public void EveryPhaseEmitsOnlyRegisteredSeriesEvenWithAnAllocationSample()
+    {
+        static long UnknownCount()
+        {
+            PerformanceMetricBatch? batch = null;
+            Assert.True(SpinWait.SpinUntil(() => L12PerformanceMetrics.TrySnapshot(out batch),
+                TimeSpan.FromSeconds(3)));
+            return Assert.IsType<PerformanceMetricBatch>(batch).Diagnostics.UnknownStages;
+        }
+
+        var before = UnknownCount();
+        foreach (var phase in Enum.GetValues<L12PlatformOperationPhase>())
+        {
+            var name = L12PlatformOperationMetrics.PhaseStage(phase);
+            Assert.Contains("duration." + name, PerformanceMetricWindow.FixedStageNames);
+            L12PlatformOperationMetrics.RecordPhase(new(true, 1, true, 64), phase);
+        }
+        Assert.Equal(before, UnknownCount());
+    }
+}
+
 public sealed class PlatformOperationMetricsTests
 {
     [Fact]

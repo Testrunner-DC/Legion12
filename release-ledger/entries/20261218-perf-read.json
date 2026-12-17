@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "20261218-perf-read",
+  "date": "2026-12-18",
+  "audience": "internal",
+  "reason": "按既有目录采集分配量，调整沙盒预热请求顺序，保存期间复用已提交的本人牌库。无新增操作或权限，真实网络效果待验收。",
+  "paths": [
+    "opcgpro-vue/src/l12/gameEntryAssets.ts",
+    "opcgpro-vue/src/l12/site/SandboxPage.vue",
+    "服务端WebSocket/TwelveLegions/L12PlatformOperationMetrics.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.CommittedPrivateDecks.cs",
+    "服务端WebSocket/TwelveLegions/L12WebSocketServer.cs"
+  ]
+}

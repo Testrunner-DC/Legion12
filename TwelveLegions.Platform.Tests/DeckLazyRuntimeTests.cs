@@ -349,6 +349,15 @@ public sealed class DeckLazyRuntimeTests
             ObserveExpansions(loaded, calls);
             AssertExportBudgetFails(loaded); // 12 consumers, not one deduplicated body: 1,080,000 copies.
             Assert.Throws<L12PlatformStorageUnavailableException>(() => loaded.Decks(owner));
+            var actor = loaded.Accounts().Single(account => account.Id == owner);
+            Exception? error = null;
+            var reader = new Thread(() => error = Record.Exception(() => { _ = loaded.PrivateDeckList(actor); }));
+            lock (RankedIdentityTestState.Gate(loaded))
+            {
+                reader.Start();
+                Assert.True(reader.Join(TimeSpan.FromSeconds(3)));
+            }
+            Assert.IsType<L12PlatformStorageUnavailableException>(error);
             Assert.Empty(calls);
             Assert.Equal(before, SqlFacts(loaded.TransactionalStoragePath));
             Assert.Same(rollback, RuntimeCache(loaded));

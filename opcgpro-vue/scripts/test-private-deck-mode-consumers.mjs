@@ -547,6 +547,7 @@ function createSandboxHarness(deckModule, player, opponent, access = { role: 'pl
   const creating = ref(false)
   const l12State = { status: 'online', notice: '' }
   const creations = []
+  const hints = []
   const awaitingRoom = ref(false)
   const requestError = ref('')
   const validationCalls = []
@@ -565,7 +566,7 @@ function createSandboxHarness(deckModule, player, opponent, access = { role: 'pl
     ${functionText(sources.sandbox, 'startSandbox')}
     return { startSandbox, bumpIdentity() { identityEpoch++; createActionEpoch++ }, unmount() { componentAlive = false; identityEpoch++; createActionEpoch++ } }
   `, {
-    warmGameAssets: () => {},
+    warmGameAssets: options => { hints.push(options) },
     window: { setTimeout: () => 1, clearTimeout() {} }, awaitingRoom, requestError, loadingDecks: ref(false), loadError: ref(''),
     trial: ref(award?.body ?? null), labMode: ref(!!award?.lab), readAward: award?.read, platformState: sandboxPlatform, canUseSandbox, selectedDecks, selectionMessages, playerDeckName, opponentDeckName,
     playerDeckError, opponentDeckError, cachedDecks, catalog, disasterMode, creating, l12State,
@@ -574,7 +575,7 @@ function createSandboxHarness(deckModule, player, opponent, access = { role: 'pl
     validateDeck: (...args) => { validationCalls.push(args); return '' },
     connect: async () => {}, createSandbox: (playerBody, opponentBody, mode) => creations.push({ playerBody, opponentBody, mode }),
   })
-  return { runtime, refs: { selectedDecks, selectionMessages, disasterMode, creating, awaitingRoom, requestError }, identity: sandboxPlatform, l12State, creations, validationCalls }
+  return { runtime, refs: { selectedDecks, selectionMessages, disasterMode, creating, awaitingRoom, requestError }, identity: sandboxPlatform, l12State, creations, hints, validationCalls }
 }
 
 function createSandboxConfirmHarness(deckModule, scope) {
@@ -1229,6 +1230,41 @@ async function main() {
     assert.doesNotThrow(() => mod.warmGameAssets())
   })
 
+  await check('sandbox HTTP/1.1 reserves two requests until one hint completes, without delaying multiplexed loads', 'positive', () => {
+    const source = ts.transpileModule(read('src/l12/gameEntryAssets.ts'), {
+      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+    }).outputText
+    for (const [protocol, awaitingDecks, outcome] of [
+      ['http/1.1', true, 'load'], ['http/1.1', true, 'error'], ['http/1.1', false], ['h2', true], ['h3', true], ['', true],
+    ]) {
+      const mod = {}, links = []
+      const document = {
+        querySelector: () => ({ content: 'assets/old.js assets/a.js assets/a.js assets/b.css assets/c.js assets/d.css assets/e.js assets/f.css assets/g.js' }),
+        createElement: () => ({ remove() { links.splice(links.indexOf(this), 1) } }),
+        head: {
+          querySelector: selector => links.find(link => selector.includes('"' + link.href + '"')),
+          append: link => links.push(link),
+        },
+      }
+      const performance = {
+        getEntriesByName: url => url.endsWith('/old.js') ? [{}] : [],
+        getEntriesByType: () => [{ nextHopProtocol: protocol }],
+      }
+      new Function('exports', 'require', 'navigator', 'document', 'performance', source)(
+        mod, () => ({ deploymentPath: name => '/testrun/' + name }), {}, document, performance)
+      mod.warmGameAssets({ awaitingDecks })
+      assert.equal(links.length, outcome ? 4 : 7, protocol)
+      if (outcome) {
+        const first = links[0]
+        first['on' + outcome]()
+        assert.equal(links.length, outcome === 'error' ? 6 : 7)
+        links[1].onload?.()
+        assert.equal(new Set(links.map(link => link.href)).size, links.length)
+        assert.equal(links.includes(first), outcome === 'load')
+      }
+    }
+  })
+
   for (const outcome of ['reverse', 'player-error', 'both-errors', 'stale']) {
     await check('sandbox overlaps independent reads but commits player first: ' + outcome, outcome === 'reverse' ? 'positive' : 'negative', async () => {
       localStorage.clear()
@@ -1244,6 +1280,7 @@ async function main() {
       const start = h.runtime.startSandbox()
       await tick()
       const inFlight = calls.length
+      assert.deepEqual(h.hints, [{ awaitingDecks: true }])
       if (outcome === 'both-errors' && inFlight === 2)
         second.reject(Object.assign(new Error('opponent'), { status: 409 }))
       else second.resolve(o)
