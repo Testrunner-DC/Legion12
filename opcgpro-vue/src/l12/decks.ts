@@ -826,7 +826,7 @@ export async function readDeckVersion(id: string, revision: number) {
 }
 
 export async function loadPrivateDeckBody(target: Pick<PrivateDeckSummary, 'id' | 'revision'>,
-    current: () => boolean = () => true): Promise<SavedL12Deck> {
+    current: () => boolean = () => true, cacheAfter?: Promise<unknown>): Promise<SavedL12Deck> {
   const context = captureDeckStorageContext()
   try {
     assertCompleteDeckAccount(context)
@@ -837,6 +837,9 @@ export async function loadPrivateDeckBody(target: Pick<PrivateDeckSummary, 'id' 
     // 保持 no-store：带 expectedRevision 的正文读必须与服务端当前修订严格一致，命中旧缓存会导致覆盖错误。
     const response = await platformRequest<unknown>(
       `/api/decks/by-id/${encodeURIComponent(target.id)}?expectedRevision=${target.revision}`, { cache: 'no-store', headers: getRepresentativeDeckRequestHeaders() })
+    // Overlap only the GET. Take the cache snapshot and check name collisions
+    // after the preceding selection commits, outside any storage transaction.
+    if (cacheAfter) await cacheAfter
     if (!isCurrentDeckStorageContext(context) || !current()) throw new Error('账号或页面已切换，已忽略旧牌库正文')
     const saved = normalizeSavedDeck(response as SavedL12Deck)
     if (saved.id !== target.id || saved.revision !== target.revision)

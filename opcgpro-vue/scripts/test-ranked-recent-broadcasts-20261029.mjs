@@ -66,6 +66,7 @@ function mount(options={}){
       async saveSelectedDeckName(scope,name){requireDeckScope(scope);assert.ok(Object.hasOwn(emptyDecks,name),'No saved deck in this broadcast fixture')},
       SELECTED_DECK_KEY:'qa',validateDeck:()=>''},
     './rankedBroadcastPlayback':{rankedBroadcastPlayback:playback},
+    '@/l12/gameEntryAssets':{warmGameAssets(){assert.fail('Reading broadcasts must not preload a game')}},
     './maintenanceCountdown':{maintenanceCountdown:()=>null},
     '@/l12/friendlyRoomPreferences':{isFriendlyDisasterMode:()=>true,loadFriendlyDisasterMode:()=>undefined,saveFriendlyDisasterMode(){}},
   }

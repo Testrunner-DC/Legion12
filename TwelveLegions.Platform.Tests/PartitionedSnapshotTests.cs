@@ -647,8 +647,10 @@ public sealed class PartitionedSnapshotTests(Xunit.Abstractions.ITestOutputHelpe
 
     [Theory]
     [InlineData(0.3, false)]
+    [InlineData(0.345, false)]
+    [InlineData(0.3, true)]
     [InlineData(0.345, true)]
-    public void SettingsPatchPreservesLargeDraftAndRollsBackBothEnds(double volume, bool shiftsDraft)
+    public void SettingsPatchPreservesLargeDraftAndRollsBackBothEnds(double volume, bool largeMutableReview)
     {
         using var f = new RankedIdentityFixture();
         var store = f.Store;
@@ -661,6 +663,16 @@ public sealed class PartitionedSnapshotTests(Xunit.Abstractions.ITestOutputHelpe
         type.GetProperty("CardId")!.SetValue(row, "sparse-draft");
         type.GetProperty("DraftJson")!.SetValue(row, payload);
         drafts.Add(row);
+        // A draft now lives before the settings. Keep the dense shift case
+        // with a second large field that really is in the mutable suffix.
+        if (largeMutableReview)
+        {
+            var reviews = Rows(store, "EffectReviews");
+            var review = Activator.CreateInstance(reviews.GetType().GetGenericArguments()[0], nonPublic: true)!;
+            review.GetType().GetProperty("CardId")!.SetValue(review, "sparse-review");
+            review.GetType().GetProperty("Note")!.SetValue(review, payload);
+            reviews.Add(review);
+        }
         SeedHistory(store);
 
         static long Written() => L12ExperienceMetrics.Current.Snapshot().Saves["Settings"].SuffixBytesWritten;
@@ -669,9 +681,8 @@ public sealed class PartitionedSnapshotTests(Xunit.Abstractions.ITestOutputHelpe
         Assert.True(store.LastSavePatchedCore);
         var bytes = Written() - before;
         output.WriteLine($"Settings suffix bytes written: {bytes}");
-        // A longer number shifts the non-repeating-at-this-offset draft bytes.
-        // The dense path must write them all, even across adjacent blocks.
-        if (shiftsDraft) Assert.True(bytes >= 1024 * 1024);
+        if (largeMutableReview && volume == 0.345) Assert.True(bytes >= 1024 * 1024);
+        else if (volume == 0.345) Assert.InRange(bytes, 1, 64 * 1024);
         else Assert.InRange(bytes, 1, 4096);
         VerifyCore(f.Path);
         var committed = store.Version;
@@ -689,6 +700,11 @@ public sealed class PartitionedSnapshotTests(Xunit.Abstractions.ITestOutputHelpe
         Assert.Equal(committed, fresh.Version);
         Assert.Equal(volume, fresh.Account(user.Id)!.AudioPreferences!.SfxVolume);
         Assert.Equal(payload, type.GetProperty("DraftJson")!.GetValue(Rows(fresh, "EffectWorkbenchDrafts")[0]));
+        if (largeMutableReview)
+        {
+            var restored = Rows(fresh, "EffectReviews")[0]!;
+            Assert.Equal(payload, restored.GetType().GetProperty("Note")!.GetValue(restored));
+        }
     }
 
     [Fact]
@@ -904,6 +920,51 @@ public sealed class PartitionedSnapshotTests(Xunit.Abstractions.ITestOutputHelpe
         int read;
         while ((read = stream.Read(block)) > 0) actual.Write(block, 0, read);
         Assert.Equal(key[64..].Concat(cold[32..]), actual.ToArray());
+    }
+
+    [Theory]
+    [InlineData("EffectWorkbenchDrafts", "DraftJson")]
+    [InlineData("BugReports", "Description")]
+    public void BackgroundBodiesAreSharedOnlyUntilContentOrMetadataChanges(string collection, string field)
+    {
+        using var f = new RankedIdentityFixture();
+        var owner = f.CreateAccount("bodyguard");
+        var rows = Rows(f.Store, collection);
+        var type = rows.GetType().GetGenericArguments()[0];
+        var row = Activator.CreateInstance(type, nonPublic: true)!;
+        type.GetProperty("CardId")?.SetValue(row, "M1");
+        var body = type.GetProperty(field)!;
+        var status = type.GetProperty("Status")!;
+        body.SetValue(row, "{\"text\":\"one\"}");
+        var index = rows.Add(row);
+        SeedHistory(f.Store);
+        var history = CurrentHistory(f.Store, out _);
+        using (var gzip = new System.IO.Compression.GZipStream(new MemoryStream(history, 32, history.Length - 32),
+                   System.IO.Compression.CompressionMode.Decompress))
+        using (var reader = new StreamReader(gzip))
+        using (var member = JsonDocument.Parse("{\"prefix\":0" + reader.ReadToEnd()))
+            Assert.Equal(body.GetValue(row), member.RootElement.GetProperty(collection)[index].GetProperty(field).GetString());
+
+        f.Store.ApplyAudioPreferences(owner.Id, new(SfxVolume: 0.21));
+        Assert.True(f.Store.LastSavePatchedCore && f.Store.LastSaveReusedHistory);
+        Assert.Same(history, CurrentHistory(f.Store, out _));
+
+        body.SetValue(row, "{\"text\":\"two\"}");
+        f.Store.ApplyAudioPreferences(owner.Id, new(SfxVolume: 0.22));
+        Assert.False(f.Store.LastSavePatchedCore || f.Store.LastSaveReusedHistory);
+        Assert.NotSame(history, CurrentHistory(f.Store, out _));
+        status.SetValue(row, collection == "BugReports" ? "triaged" : "validated");
+        f.Store.ApplyAudioPreferences(owner.Id, new(SfxVolume: 0.23));
+        Assert.False(f.Store.LastSavePatchedCore || f.Store.LastSaveReusedHistory);
+        VerifyCore(f.Path);
+
+        var fresh = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        var restored = Rows(fresh, collection)[index];
+        Assert.Equal("{\"text\":\"two\"}", body.GetValue(restored));
+        Assert.Equal(status.GetValue(row), status.GetValue(restored));
+        fresh.ApplyAudioPreferences(owner.Id, new(SfxVolume: 0.24));
+        Assert.True(fresh.LastSavePatchedCore && fresh.LastSaveReusedHistory);
+        VerifyCore(f.Path);
     }
 
     [Fact]

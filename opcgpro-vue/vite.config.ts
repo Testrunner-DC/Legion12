@@ -29,7 +29,31 @@ export default defineConfig(({ command, mode }) => {
       // 生产产物不保留 Vue 开发工具入口，避免首屏再拉一份 devtools 运行时代码。
       __VUE_PROD_DEVTOOLS__: 'false',
     },
-    plugins: [vue(), tailwindcss()],
+    plugins: [vue(), tailwindcss(), {
+      name: 'l12-game-entry-assets',
+      apply: 'build',
+      // Describe the lazy route without making it part of the initial page load.
+      transformIndexHtml(_html, { bundle }) {
+        if (!bundle) return
+        const files = Object.values(bundle)
+        const game = files.find(file => file.type === 'chunk'
+          && file.facadeModuleId?.replaceAll('\\', '/').endsWith('/src/l12/GamePage.vue'))
+        if (!game) return
+        const seen = new Set<string>()
+        function collect(name: string) {
+          const chunk = bundle?.[name]
+          if (chunk?.type !== 'chunk' || seen.has(name)) return
+          seen.add(name)
+          for (const css of chunk.viteMetadata?.importedCss ?? []) seen.add(css)
+          chunk.imports.forEach(collect)
+        }
+        for (const file of files) if (file.type === 'chunk' && file.isEntry) collect(file.fileName)
+        const initial = new Set(seen)
+        collect(game.fileName)
+        const content = [...seen].filter(name => !initial.has(name)).join(' ')
+        if (content) return [{ tag: 'meta', attrs: { name: 'l12-game-assets', content } }]
+      },
+    }],
     resolve: {
       alias: {
         // 与旧项目一致：@/* → src/*

@@ -464,6 +464,7 @@ function createBattleMatchHarness(deckModule, scope = 'ranked', { matchmakingOnl
     const onIdentityChanged = ${accountWatcherCallback(sources.battle)}
     return { onMatch, bumpIdentity() { onIdentityChanged([platformState.account?.id, platformState.token]) }, unmount() { componentAlive = false; identityEpoch++; modeActionEpoch++ } }
   `, {
+    warmGameAssets: () => {},
     props, platformState, selectedDecks, selectedDeckNames, selectionMessages, cachedDecks, catalog,
     operationsPolicy, roomOptions, selectedMatchMode, tab, modeActionPending, ranked, l12State, activeDeckScope,
     loadPrivateDeckBody: deckModule.loadPrivateDeckBody,
@@ -517,6 +518,7 @@ function createRoomHarness(deckModule, { useRestrictions = true, matchmakingOnly
     ${functionText(sources.battle, 'toggleReady')}
     return { syncCurrentRoomDeck, toggleReady, bumpIdentity() { identityEpoch++ }, unmount() { componentAlive = false; identityEpoch++ } }
   `, {
+    warmGameAssets: () => {},
     props: { matchmakingOnly }, platformState, selectedDecks, selectedDeckNames, selectionMessages, cachedDecks, catalog,
     operationsPolicy, roomOptions, l12State, me, activeDeckScope, modeActionPending,
     loadPrivateDeckBody: deckModule.loadPrivateDeckBody,
@@ -563,6 +565,7 @@ function createSandboxHarness(deckModule, player, opponent, access = { role: 'pl
     ${functionText(sources.sandbox, 'startSandbox')}
     return { startSandbox, bumpIdentity() { identityEpoch++; createActionEpoch++ }, unmount() { componentAlive = false; identityEpoch++; createActionEpoch++ } }
   `, {
+    warmGameAssets: () => {},
     window: { setTimeout: () => 1, clearTimeout() {} }, awaitingRoom, requestError, loadingDecks: ref(false), loadError: ref(''),
     trial: ref(award?.body ?? null), labMode: ref(!!award?.lab), readAward: award?.read, platformState: sandboxPlatform, canUseSandbox, selectedDecks, selectionMessages, playerDeckName, opponentDeckName,
     playerDeckError, opponentDeckError, cachedDecks, catalog, disasterMode, creating, l12State,
@@ -1190,6 +1193,78 @@ async function main() {
       assert.equal(harness.refs.selectedDecks.value['sandbox-player'], null)
       if (outcome === 'current') assert.deepEqual(harness.creations[0].playerBody, copy)
       else assert.match(harness.refs.requestError.value, /撤回|变化/)
+    })
+  }
+
+  await check('game entry hints stay on this deployment, never activate CSS and tolerate failures', 'positive', () => {
+    const source = ts.transpileModule(read('src/l12/gameEntryAssets.ts'), {
+      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+    }).outputText
+    const mod = {}
+    const links = []
+    const navigator = { connection: { saveData: true } }
+    const document = {
+      querySelector: () => ({ content: 'assets/game.js assets/game.css assets/game.js ../private.js https://other.invalid/file.js assets/old.js' }),
+      createElement: () => ({ remove() { links.splice(links.indexOf(this), 1) } }),
+      head: {
+        querySelector: selector => links.find(row => selector.includes('"' + row.href + '"')),
+        append: link => links.push(link),
+      },
+    }
+    const performance = { getEntriesByName: url => url.endsWith('old.js') ? [{}] : [] }
+    new Function('exports', 'require', 'navigator', 'document', 'performance', source)(
+      mod, () => ({ deploymentPath: name => '/testrun/' + name }), navigator, document, performance)
+    mod.warmGameAssets()
+    assert.equal(links.length, 0)
+    navigator.connection.saveData = false
+    mod.warmGameAssets()
+    mod.warmGameAssets()
+    assert.deepEqual(links.map(link => [link.href, link.rel, link.as]), [
+      ['/testrun/assets/game.js', 'modulepreload', undefined],
+      ['/testrun/assets/game.css', 'preload', 'style'],
+    ])
+    links[0].onerror()
+    assert.equal(links.length, 1)
+    document.createElement = () => { throw new Error('blocked') }
+    assert.doesNotThrow(() => mod.warmGameAssets())
+  })
+
+  for (const outcome of ['reverse', 'player-error', 'both-errors', 'stale']) {
+    await check('sandbox overlaps independent reads but commits player first: ' + outcome, outcome === 'reverse' ? 'positive' : 'negative', async () => {
+      localStorage.clear()
+      const p = makeBody('parallel-p-' + outcome, 2, '我方' + outcome)
+      const o = makeBody('parallel-o-' + outcome, 3, '对手' + outcome)
+      const select = body => ({ id: body.id, revision: body.revision, name: body.name, body })
+      const h = createSandboxHarness(deckModule, select(p), select(o))
+      const first = deferred(), second = deferred(), calls = []
+      requestHandler = path => {
+        calls.push(path)
+        return path.includes(p.id) ? first.promise : second.promise
+      }
+      const start = h.runtime.startSandbox()
+      await tick()
+      const inFlight = calls.length
+      if (outcome === 'both-errors' && inFlight === 2)
+        second.reject(Object.assign(new Error('opponent'), { status: 409 }))
+      else second.resolve(o)
+      await tick()
+      assert.equal(h.creations.length, 0)
+      const cachedEarly = Object.values(deckModule.loadSavedDecks()).some(deck => deck.id === o.id)
+      if (outcome === 'stale') h.runtime.bumpIdentity()
+      if (outcome.includes('error'))
+        first.reject(Object.assign(new Error('player'), { status: 404 }))
+      else first.resolve(p)
+      await start
+      await tick()
+      assert.equal(inFlight, 2, 'both GETs must start before either response')
+      assert.equal(calls.length, 2)
+      assert.equal(cachedEarly, false)
+      assert.equal(h.creations.length, outcome === 'reverse' ? 1 : 0)
+      assert.equal(Object.values(deckModule.loadSavedDecks()).some(deck => deck.id === o.id), outcome === 'reverse')
+      if (outcome.includes('error')) {
+        assert.match(h.refs.selectionMessages.value['sandbox-player'], /不可用/)
+        assert.equal(h.refs.selectionMessages.value['sandbox-opponent'], '')
+      }
     })
   }
 

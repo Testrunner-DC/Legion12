@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { warmGameAssets } from '@/l12/gameEntryAssets'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { connect, createSandbox, l12State } from '@/l12/net'
 import { ensureOfficialPrebuiltDecks, deckErrorBelongsToCurrentAccount, loadSavedDecksState, loadDeckCatalog, loadPrivateDeckBody,
@@ -291,11 +292,12 @@ function cancelDeckSelection() {
   selectorTarget.value = null
 }
 
-async function loadSelectionBody(scope: SandboxScope, id: string, revision: number, current: () => boolean) {
+async function loadSelectionBody(scope: SandboxScope, id: string, revision: number, current: () => boolean,
+    cacheAfter?: Promise<unknown>) {
   const selection = selectedDecks.value[scope]
   if (!selection || selection.id !== id || selection.revision !== revision)
     throw new Error('沙盒牌库选择已改变，请重新确认')
-  const body = await loadPrivateDeckBody({ id, revision }, current)
+  const body = await loadPrivateDeckBody({ id, revision }, current, cacheAfter)
   if (!current()) return null
   if (body.id !== id || body.revision !== revision) throw new Error('服务器返回了不同的牌库身份或修订，请重新选择')
   const nextCache = { ...cachedDecks.value }
@@ -330,16 +332,29 @@ async function startSandbox() {
   let failureScope: SandboxScope | null = 'sandbox-player'
   creating.value = true
   try {
-    const playerBody = trial.value ? (labMode.value ? trial.value : await readAward()) : await loadSelectionBody('sandbox-player', player.id, player.revision, current)
+    const shared = player.id === opponent.id && player.revision === opponent.revision
+    const playerRead = trial.value
+      ? (labMode.value ? Promise.resolve(trial.value) : readAward())
+      : loadSelectionBody('sandbox-player', player.id, player.revision, current)
+    // Only ordinary, distinct selections can overlap. Observe an early opponent
+    // rejection immediately, while preserving the player's error priority.
+    const parallel = !trial.value && !shared
+      ? loadSelectionBody('sandbox-opponent', opponent.id, opponent.revision, current, playerRead)
+        .then(body => ({ body }), (error: unknown) => ({ error }))
+      : null
+    warmGameAssets()
+    const playerBody = await playerRead
     if (current() && trial.value && JSON.stringify(playerBody) !== JSON.stringify(trial.value))
       throw new Error('获奖牌库已变化，请重新打开战报')
     if (!playerBody || !current()) return
     failureScope = 'sandbox-opponent'
-    const opponentBody = player.id === opponent.id && player.revision === opponent.revision
-      ? playerBody
-      : await loadSelectionBody('sandbox-opponent', opponent.id, opponent.revision, current)
+    const result = await parallel
+    if (result && 'error' in result) throw result.error
+    const opponentBody = result ? result.body
+      : shared ? playerBody
+        : await loadSelectionBody('sandbox-opponent', opponent.id, opponent.revision, current)
     if (!opponentBody || !current()) return
-    if (player.id === opponent.id && player.revision === opponent.revision) {
+    if (shared) {
       selectedDecks.value['sandbox-opponent'] = { ...opponent, name: opponentBody.name, body: opponentBody }
       opponentDeckName.value = opponentBody.name
     }

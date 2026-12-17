@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "20261217-perf-game-entry",
+  "date": "2026-12-17",
+  "audience": "internal",
+  "reason": "调整开局资源加载顺序、牌库读取和后台正文复用。玩家操作、界面、规则及权限不变，实际网络收益尚待核验。",
+  "paths": [
+    "opcgpro-vue/src/l12/decks.ts",
+    "opcgpro-vue/src/l12/gameEntryAssets.ts",
+    "opcgpro-vue/src/l12/site/BattleHubPage.vue",
+    "opcgpro-vue/src/l12/site/SandboxPage.vue",
+    "opcgpro-vue/vite.config.ts",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.PartitionedSnapshot.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.TransactionalStorage.cs"
+  ]
+}

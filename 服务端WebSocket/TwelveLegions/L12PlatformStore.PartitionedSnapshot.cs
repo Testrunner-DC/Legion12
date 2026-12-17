@@ -83,6 +83,10 @@ public sealed partial class L12PlatformStore
     // Store immutable text references in the same order, without copying long bodies.
     private static IEnumerable<string?> SiteBodies(DataFile data)
     {
+        // Keep immutable bodies by value and order. The structural hash still
+        // covers every row, including draft status and report ownership.
+        foreach (var draft in data.EffectWorkbenchDrafts) yield return draft.DraftJson;
+        foreach (var report in data.BugReports) yield return report.Description;
         foreach (var entry in data.ContentEntries)
         {
             yield return entry.DraftValue;
@@ -315,6 +319,10 @@ public sealed partial class L12PlatformStore
             long offset = body.Length - suffix.Length;
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             const int blockSize = 64 * 1024;
+            // Keep large sequential reads, but do not join a settings edit to
+            // the version fields just because both fall in the same read.
+            const int comparisonSize = 4096;
+            var changes = ArrayPool<(int Start, int End)>.Shared.Rent((suffix.Length + comparisonSize - 1) / comparisonSize);
             var buffer = ArrayPool<byte>.Shared.Rent(blockSize);
             try
             {
@@ -327,26 +335,26 @@ public sealed partial class L12PlatformStore
                 // Check every byte, including obsolete whitespace. The candidate
                 // shares only this transaction's already-hashed prefix.
                 using var original = hash.Clone();
-                // One span at most per read block. A settings field and the trailing
-                // revisions can be separated by megabytes of unchanged data.
-                Span<(int Start, int End)> changes = stackalloc (int, int)[(MaximumSuffixBytes + blockSize - 1) / blockSize];
                 int count = 0;
                 for (int pos = 0; pos < suffix.Length;)
                 {
-                    var block = buffer.AsSpan(0, Math.Min(buffer.Length, suffix.Length - pos));
+                    var block = buffer.AsSpan(0, Math.Min(blockSize, suffix.Length - pos));
                     body.ReadExactly(block);
                     original.AppendData(block);
-                    var next = suffix.Slice(pos, block.Length);
-                    if (!block.SequenceEqual(next))
+                    for (int i = 0; i < block.Length; i += comparisonSize)
                     {
-                        int start = pos + block.CommonPrefixLength(next);
-                        int last = block.Length;
-                        while (block[last - 1] == next[last - 1]) last--;
-                        // Keep nearby writes together, skip large unchanged gaps.
-                        if (count > 0 && start - changes[count - 1].End < 4096)
-                            changes[count - 1].End = pos + last;
+                        var prior = block.Slice(i, Math.Min(comparisonSize, block.Length - i));
+                        var next = suffix.Slice(pos + i, prior.Length);
+                        int first = prior.CommonPrefixLength(next);
+                        if (first == prior.Length) continue;
+                        int start = pos + i + first;
+                        int last = prior.Length;
+                        while (prior[last - 1] == next[last - 1]) last--;
+                        int end = pos + i + last;
+                        if (count > 0 && start - changes[count - 1].End < comparisonSize)
+                            changes[count - 1].End = end;
                         else
-                            changes[count++] = (start, pos + last);
+                            changes[count++] = (start, end);
                     }
                     pos += block.Length;
                 }
@@ -354,7 +362,7 @@ public sealed partial class L12PlatformStore
                 hash.AppendData(suffix);
                 checksum = Convert.ToHexStringLower(hash.GetHashAndReset());
                 // Write only after verifying the entire old blob, within the same transaction.
-                foreach (var (start, end) in changes[..count])
+                foreach (var (start, end) in changes.AsSpan(0, count))
                 {
                     body.Position = offset + start;
                     body.Write(suffix[start..end]);
@@ -362,7 +370,11 @@ public sealed partial class L12PlatformStore
                 }
             }
             catch (PlatformNotSupportedException) when (checksum is null) { return false; }
-            finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+                ArrayPool<(int, int)>.Shared.Return(changes);
+            }
         }
         // Only fold after proving the old body. The blob, overlay and header
         // commit together. The full-write fallback still owns its own fold.
@@ -388,6 +400,7 @@ public sealed partial class L12PlatformStore
     // image are allowed here. Active ranking facts stay in the mutable suffix.
     private static bool HistoricalProperty(string name) => name is nameof(DataFile.AdminCommands)
         or nameof(DataFile.ContentVersions) or nameof(DataFile.EffectWorkbenchVersions)
+        or nameof(DataFile.EffectWorkbenchDrafts)
         or nameof(DataFile.OperationsConfigHistory) or nameof(DataFile.SeasonArchives)
         or nameof(DataFile.BugReports) or nameof(DataFile.Articles) or nameof(DataFile.SiteMedia)
         or nameof(DataFile.Content) or nameof(DataFile.ContentEntries) or nameof(DataFile.AlternateArts);

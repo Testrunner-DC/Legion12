@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { warmGameAssets } from '@/l12/gameEntryAssets'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { cancelMatchmaking, connect, createRoom, joinMatchmaking, joinRoom, l12State, leaveRoom, selectCustomDeck, setReady, spectateRoom, updateRoomOptions, type RoomOptions } from '@/l12/net'
@@ -634,6 +635,7 @@ async function onMatch() {
     if (invalid) { l12State.notice = invalid; return }
     if (mode === 'ranked' && !ranked.value?.profile.faction) { l12State.notice = '请先选择本赛季派系'; return }
     joinMatchmaking(mode, deck)
+    warmGameAssets()
   } catch (error) {
     if (current() && deckErrorBelongsToCurrentAccount(error)) l12State.notice = bodyFailureMessage(error, scope)
   } finally {
@@ -646,7 +648,10 @@ async function toggleReady() {
   if (modeActionPending.value) return
   modeActionPending.value = true
   try {
-    if (await syncCurrentRoomDeck()) setReady(true)
+    if (await syncCurrentRoomDeck()) {
+      setReady(true)
+      warmGameAssets()
+    }
   } finally { modeActionPending.value = false }
 }
 
