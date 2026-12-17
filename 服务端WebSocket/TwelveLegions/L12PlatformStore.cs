@@ -1906,7 +1906,7 @@ public sealed partial class L12PlatformStore
         {
             AddAdminAudit(actor, "security", "denied", context.RequestPath ?? "admin-api", null, null,
                 reason, context with { Permission = permission, Reason = reason, Outcome = "denied" });
-            SaveFrom(SaveEntry.Admin, false);
+            SaveFrom(SaveEntry.Admin, businessChange: false, auditOutcome: true);
         }
     }
 
@@ -1939,7 +1939,7 @@ public sealed partial class L12PlatformStore
         {
             AddAdminAudit(actor, "command", commandType, scope, null, null, reason,
                 context with { Reason = reason });
-            SaveFrom(SaveEntry.Admin, false);
+            SaveFrom(SaveEntry.Admin, businessChange: false, auditOutcome: true);
         }
     }
 
@@ -2389,7 +2389,7 @@ public sealed partial class L12PlatformStore
 
     private void Save(bool businessChange = true) => SaveFrom(SaveEntry.Other, businessChange);
 
-    private void SaveFrom(SaveEntry entry, bool businessChange = true)
+    private void SaveFrom(SaveEntry entry, bool businessChange = true, bool auditOutcome = false)
     {
         if (_adminTransactionDepth > 0)
         {
@@ -2397,9 +2397,9 @@ public sealed partial class L12PlatformStore
             _adminTransactionBusinessChanged |= businessChange;
             return;
         }
-        PersistData(businessChange, entry);
+        PersistData(businessChange, entry, auditOutcome);
     }
 
-    private void PersistData(bool businessChange, SaveEntry entry)
-        => PersistTransactionalData(businessChange, null, privateDeckObjectWrite: false, entry);
+    private void PersistData(bool businessChange, SaveEntry entry, bool auditOutcome = false)
+        => PersistTransactionalData(businessChange, null, privateDeckObjectWrite: false, entry, auditOutcome: auditOutcome);
 }

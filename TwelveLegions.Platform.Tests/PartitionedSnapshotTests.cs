@@ -240,6 +240,88 @@ public sealed class PartitionedSnapshotTests(Xunit.Abstractions.ITestOutputHelpe
     }
 
     [Fact]
+    public void NonBusinessAdminWritesKeepIndependentAuditAndRollbackAtomic()
+    {
+        using var f = new RankedIdentityFixture();
+        var actor = f.Admin;
+        var store = f.Store;
+        SeedHistory(store);
+        var version = store.Version;
+        void Outcome(string id) => store.RecordCommandOutcome(actor, new L12AdminAuditContext(id),
+            "synthetic-outcome", "sample", "recorded");
+        Outcome("first");
+        Assert.True(store.LastSavePatchedCore && store.LastSaveReusedHistory);
+        Assert.Single(store.AdminAudit(correlationId: "first"));
+        Assert.Equal(version, store.Version);
+        VerifyCore(f.Path);
+        using var connection = new SqliteConnection($"Data Source={Path.ChangeExtension(f.Path, ".db")};Pooling=False");
+        connection.Open();
+        long Revision()
+        {
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = "SELECT storage_revision FROM platform_state";
+            return (long)cmd.ExecuteScalar()!;
+        }
+
+        var revision = Revision();
+        foreach (var failure in new[] { "after-audit-append", "after-rollback-serialize" })
+        {
+            store.StorageFailureInjector = stage =>
+            {
+                if (stage == failure) throw new IOException("synthetic rollback");
+            };
+            Assert.Throws<L12PlatformStorageUnavailableException>(() => Outcome("retry"));
+            store.StorageFailureInjector = null;
+            Assert.Equal(revision, Revision());
+            Assert.Empty(store.AdminAudit(correlationId: "retry"));
+            Assert.Single(store.AdminAudit(correlationId: "first"));
+            VerifyCore(f.Path);
+        }
+
+        Outcome("retry");
+        store.RecordAuthorizationDenied(null, new L12AdminAuditContext("denied"), "admin.analytics.read", "synthetic");
+        Assert.True(store.LastSavePatchedCore);
+        Assert.Equal(revision + 2, Revision());
+        var fresh = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        Assert.Equal(version, fresh.Version);
+        Assert.Single(fresh.AdminAudit(correlationId: "retry"));
+        Assert.Single(fresh.AdminAudit(correlationId: "denied"));
+        VerifyCore(f.Path);
+    }
+
+    [Fact]
+    public void AdminSuffixRejectsChangedHistoryStaleWritersAndPendingAudio()
+    {
+        using var f = new RankedIdentityFixture();
+        var actor = f.Admin;
+        var store = f.Store;
+        var user = f.CreateAccount("suffixuser");
+        SeedHistory(store);
+        void Outcome(string id) => store.RecordCommandOutcome(actor, new L12AdminAuditContext(id),
+            "synthetic-outcome", "sample", "recorded");
+        var first = Rows(store, "AdminCommands")[0]!;
+        var property = first.GetType().GetProperty("PayloadJson")!;
+        var changed = ((string)property.GetValue(first)!).Replace('a', 'b');
+        property.SetValue(first, changed);
+        Outcome("changed");
+        Assert.False(store.LastSavePatchedCore);
+        VerifyCore(f.Path);
+        store.TestRunAudioRowWrites = true;
+        store.ApplyAudioPreferences(user.Id, new(MusicVolume: 0.23));
+        Outcome("fold");
+        Assert.False(store.LastSavePatchedCore);
+        VerifyCore(f.Path);
+        var fresh = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        Assert.Equal(0.23, fresh.Account(user.Id)!.AudioPreferences!.MusicVolume);
+        Assert.Equal(changed, property.GetValue(Rows(fresh, "AdminCommands")[0]!));
+        fresh.RecordCommandOutcome(actor, new L12AdminAuditContext("winner"), "synthetic-outcome", "sample", "recorded");
+        Assert.Throws<L12PlatformStorageConflictException>(() => Outcome("stale"));
+        Assert.Empty(store.AdminAudit(correlationId: "stale"));
+        Assert.Single(store.AdminAudit(correlationId: "winner"));
+        VerifyCore(f.Path);
+    }
+
+    [Fact]
     public void StalePrivateDeckWriterCannotReplaceTheCommittedSuffix()
     {
         using var f = new RankedIdentityFixture();

@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "20261217-perf-audit-outcomes",
+  "date": "2026-12-17",
+  "audience": "internal",
+  "reason": "仅在独立管理审计结果保存时复用已验证的大快照历史。权限、审计记录和业务版本规则保持原样。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.TransactionalStorage.cs"
+  ]
+}

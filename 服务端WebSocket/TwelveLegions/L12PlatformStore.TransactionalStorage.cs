@@ -351,7 +351,7 @@ public sealed partial class L12PlatformStore
     private void PersistTransactionalData(bool businessChange,
         Action<SqliteConnection, SqliteTransaction>? objectWrite,
         bool privateDeckObjectWrite, SaveEntry entry, AccountRow? audioOnly = null,
-        AccountWrite accountWrite = AccountWrite.None)
+        AccountWrite accountWrite = AccountWrite.None, bool auditOutcome = false)
     {
         var operationMetric = L12PlatformOperationMetrics.Begin();
         var walBefore = L12ExperienceMetrics.WalSize(_databasePath);
@@ -394,8 +394,11 @@ public sealed partial class L12PlatformStore
             var expectedRevision = _data.Version;
             // Deck objects, session rows and hot profile changes share the same
             // core proof. Their transaction-specific writes and CAS still run first.
-            var eligible = entry is SaveEntry.Login or SaveEntry.LoginDenied or SaveEntry.Friend
+            // A standalone audit outcome still performs the normal domain sync and
+            // independent audit append. Changed command history fails the core proof.
+            var eligible = (entry is SaveEntry.Login or SaveEntry.LoginDenied or SaveEntry.Friend
                     or SaveEntry.Logout or SaveEntry.PrivateDeck or SaveEntry.Settings or SaveEntry.Ranked
+                    || (auditOutcome && entry == SaveEntry.Admin && !businessChange))
                 && (objectWrite is null || privateDeckObjectWrite) && chatAccountDeletions.Length == 0
                 && audioOnly is null;
             if (eligible && Environment.Is64BitProcess

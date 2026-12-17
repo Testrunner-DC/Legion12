@@ -1,5 +1,9 @@
 # 十二军团简短交接
 
+## 2026-12-17 X41-A　独立管理审计保存
+
+第四十批 d2fded8f1 已推送并回读。本批仅允许 RecordCommandOutcome 和 RecordAuthorizationDenied 的独立保存尝试局部写入。普通读取、已有管理事务、审批和配置路径保持原样。对照、回归及同步见 D:/GPT/Legion12/artifacts/x17forty/STATUS.md。未部署。
+
 ## 2026-12-17 DEP-LIVE　部署流程验收
 
 主线基线 d2fded8f，运行记录 ac9a05bc。DEP-01 至 12 的开发及隔离验收见同日台账与 OPS-20261217-DEPLIVE。主线回读与证据在 D:/GPT/Legion12/artifacts/dep1217/qualification/summary.json。实测上次服务停到启 607.26 秒。本轮未部署，未动维护或业务库，全部 6 组备份原处保留。
