@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "20261217-perf-ranking-facts",
+  "date": "2026-12-17",
+  "audience": "internal",
+  "reason": "减少重复解码已结算战绩，仅有本地合成对照。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/MatchRecorder.Rankings.cs"
+  ]
+}

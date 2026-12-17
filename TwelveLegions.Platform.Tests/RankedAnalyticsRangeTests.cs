@@ -67,6 +67,86 @@ public sealed class RankedAnalyticsRangeTests
     }
 
     [Fact]
+    public async Task RepeatedReadsRecheckHashCurrentFieldsAndQuarantine()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"l12-verified-{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var recorder = new MatchRecorder(path);
+            await recorder.InitializeAsync();
+            await using var db = new SqliteConnection($"Data Source={path};Pooling=False");
+            await db.OpenAsync();
+            async Task Execute(string sql)
+            {
+                using var command = db.CreateCommand();
+                command.CommandText = sql;
+                await command.ExecuteNonQueryAsync();
+            }
+
+            await Execute("""
+                INSERT INTO matches(match_id,room_code,seed,player_0,player_1,deck_0,deck_1,
+                    started_utc,ended_utc,winner,mode_id,account_0,account_1,storage_version,first_player)
+                VALUES('m','QA',1,'A','B','[]','[]','2026-06-01T11:00:00Z','2026-06-01T12:00:00Z',0,'ranked','A','B',2,0);
+                INSERT INTO match_participants(match_id,player_index,account_id,display_name,master_id,deck_name)
+                VALUES('m',0,'A','A','M1','one'),('m',1,'B','B','M2','two');
+                """);
+            var end = DateTimeOffset.Parse("2026-06-01T12:00:00Z");
+            var payload = new L12RankedSettlementEnvelope(2, "m", "A", "B", "M1", "M2", 0,
+                end.AddHours(-1), end, 15, "normal", "", "", SeasonId: "S01");
+            async Task Replace(L12RankedSettlementEnvelope row)
+            {
+                var json = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(row);
+                using var command = db.CreateCommand();
+                command.CommandText = """
+                    INSERT OR REPLACE INTO ranked_settlement_outbox(match_id,payload_json,payload_hash,status,created_utc)
+                    VALUES('m',$json,$hash,'applied','2026-06-01T12:00:00Z')
+                    """;
+                command.Parameters.AddWithValue("$json", System.Text.Encoding.UTF8.GetString(json));
+                command.Parameters.AddWithValue("$hash", Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(json)));
+                await command.ExecuteNonQueryAsync();
+            }
+
+            await Replace(payload);
+            Assert.Single(await recorder.ListRankedAnalyticsMatchesAsync());
+            await Execute("UPDATE matches SET player_0='改名',first_player=1");
+            var renamed = Assert.Single(await recorder.ListRankedAnalyticsMatchesAsync());
+            Assert.Equal("改名", renamed.Player0);
+            Assert.Equal(1, renamed.FirstPlayer);
+            foreach (var (change, undo) in new[]
+            {
+                ("UPDATE matches SET account_0='C'", "UPDATE matches SET account_0='A'"),
+                ("UPDATE match_participants SET master_id='M3' WHERE player_index=1",
+                 "UPDATE match_participants SET master_id='M2' WHERE player_index=1"),
+                ("UPDATE matches SET winner=1", "UPDATE matches SET winner=0"),
+                ("UPDATE ranked_settlement_outbox SET status='pending'", "UPDATE ranked_settlement_outbox SET status='applied'"),
+                ("INSERT INTO ranked_recovery_quarantine VALUES('m','review','2026-06-01T12:00:00Z')",
+                 "DELETE FROM ranked_recovery_quarantine"),
+                ("UPDATE ranked_settlement_outbox SET payload_json=payload_json||' '",
+                 "UPDATE ranked_settlement_outbox SET payload_json=rtrim(payload_json)")
+            })
+            {
+                await Execute(change);
+                Assert.Empty(await recorder.ListRankedAnalyticsMatchesAsync());
+                await Execute(undo);
+                Assert.Equal(renamed, Assert.Single(await recorder.ListRankedAnalyticsMatchesAsync()));
+            }
+
+            await Replace(payload with { ConclusionKind = "invalid" });
+            Assert.Empty(await recorder.ListRankedAnalyticsMatchesAsync());
+            await Replace(payload with { SeasonId = "" });
+            Assert.Empty(await recorder.ListRankedAnalyticsMatchesAsync());
+            await Replace(payload with { SeasonId = new string('S', 1200), StartedAt = end.AddMinutes(-10) });
+            var rows = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ =>
+                Task.Run(() => recorder.ListRankedAnalyticsMatchesAsync())));
+            Assert.All(rows, result => Assert.Equal(end.AddMinutes(-10).ToString("O"), Assert.Single(result).StartedUtc));
+        }
+        finally
+        {
+            try { File.Delete(path); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
     public async Task RawWindowDefaultAndUpperClampStopAtTwentyThousandRawCandidates()
     {
         var root = Path.Combine(Path.GetTempPath(), "l12-window-large-" + Guid.NewGuid().ToString("N"));
