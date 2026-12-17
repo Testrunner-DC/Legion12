@@ -11,6 +11,8 @@ $null=New-Item -ItemType Directory -Path $tools
 foreach ($file in 'End-L12ImmediateMaintenance','Invoke-L12ReleaseSession','L12GeneratedStorage'){
     Copy-Item "$PSScriptRoot/../ops/windows/$file.ps1" "$tools/$file.ps1"
 }
+$null=New-Item -ItemType Directory -Path "$root/ops/server"
+Copy-Item "$PSScriptRoot/../ops/server/l12-release-capacity.py" "$root/ops/server/"
 $start='1'*40
 $target='2'*40
 $fixture=@{version=9;maintenance=$false;scheduled=$false;games=0;commit=$start;deploys=0;ends=0;reply='index';files='服务端WebSocket/game.cs';post='';fail=$false;logins=0;logout=0;afterFinish='';postReads=0}
@@ -25,7 +27,52 @@ function git {
         default {throw "Unexpected Git call $args"}
     }
 }
-function ssh { $global:LASTEXITCODE=0 }
+$fixture.probes=0
+$fixture.builds=0
+$fixture.free=24GB
+$fixture.peak=4732946142L
+$fixture.cacheHit=$true
+$fixture.staged=0L
+$fixture.problem=''
+function ssh {
+    $global:LASTEXITCODE=0
+    $command=$args[-1]
+    if ($command.StartsWith('flock -n ')) {return}
+    if ($args -notcontains '-offline' -or $args -notcontains '-T' -or
+        $command -cnotmatch 'timeout 60 python3 -I -B - (before-build|before-hold) ([a-f0-9]{40}) (-|[a-f0-9]{64})$'){
+        throw 'unexpected remote invocation'
+    }
+    $stage=$Matches[1];$commit=$Matches[2];$asset=$Matches[3]
+    $source=($input -join '').Trim()
+    if ($source -cne (Get-Content "$tools/../server/l12-release-capacity.py" -Raw).Trim() -or $commit -cne $target){
+        throw 'probe input or candidate missing'
+    }
+    $hold=$stage -eq 'before-hold'
+    if ($hold) {
+        $sha=(Get-FileHash "$root/cache/$target/test.tar.gz").Hash.ToLowerInvariant()
+        if (!$command.Contains("echo '$sha  /opt/legion12-deployment/incoming/l12-release-$target.tar.gz' | sha256sum --check --status - && ") -or $asset -cne ('a'*64)){
+            throw 'unverified candidate'
+        }
+    } elseif ($asset -ne '-' -or !$command.StartsWith('timeout ')) {throw 'build should not require an archive'}
+    $fixture.probes++
+    $report=@{schema=1;stage=$stage;commit=$target;cardHash=$asset;runtimePresent=$true
+        freeBytes=$fixture.free;archiveBytes=$fixture.peak;largestBytes=$fixture.peak;archiveCount=1
+        sidecarSets=1;pinnedMarkers=0;partialFiles=0;cardCached=($hold -and $fixture.cacheHit)
+        stagedCardBytes=if($hold){$fixture.staged}else{0}}
+    switch($fixture.problem){
+        'exit' {$global:LASTEXITCODE=1;return}
+        'drift' {$report.commit=$start}
+        'stage' {$report.stage='unknown'}
+        'missing' {$report.Remove('freeBytes')}
+        'bad-schema' {$report.schema=$true}
+        'bad-id' {$report.commit=@($target)}
+        'invalid' {$report.freeBytes='24000000000'}
+        'negative' {$report.stagedCardBytes=-1}
+        'extra' {'banner'}
+        'counts' {$report.sidecarSets=2}
+    }
+    $report|ConvertTo-Json -Compress
+}
 function node { $global:LASTEXITCODE=0 }
 function Invoke-WebRequest {
     param($Uri,$Headers,$MaximumRedirection,$TimeoutSec)
@@ -67,7 +114,11 @@ function Invoke-RestMethod {
     return @{applied=$true;current=(Get-TestReleaseConfig)}
 }
 @'
-function Resolve-L12SshOptions {param($RepositoryRoot,$RemoteServer);return '-offline'}
+function Resolve-L12SshOptions {
+    param($RepositoryRoot,$RemoteServer)
+    if ($fixture.problem -eq 'options'){throw 'synthetic host resolution error'}
+    return '-offline'
+}
 '@|Set-Content "$tools/L12DeployTarget.ps1"
 @'
 param($ArtifactManifest,[switch]$PreparedRelease,$SnapshotCodec,[switch]$DryRun)
@@ -82,6 +133,7 @@ exit 0
 '@|Set-Content "$tools/deploy-l12-production.ps1"
 @'
 param($ProductionBaseCommit,$OutputDirectory,[switch]$ParallelQualification)
+$fixture.builds++
 $folder=Join-Path $OutputDirectory $target
 $null=[IO.Directory]::CreateDirectory("$folder/opcgpro-vue/dist")
 [IO.File]::WriteAllText("$folder/opcgpro-vue/dist/index.html",'index')
@@ -90,7 +142,7 @@ tar -czf $archive -C $folder ./opcgpro-vue
 if ($LASTEXITCODE){throw 'test archive'}
 $sha=(Get-FileHash $archive).Hash.ToLowerInvariant()
 @{releaseBaseCommit=$ProductionBaseCommit;commit=$target;releaseArchive=$archive;releaseSha256=$sha;
-cardAssetsArchive=$archive;cardAssetsSha256=$sha}|ConvertTo-Json|Set-Content "$folder/l12-release-$target.json"
+cardAssetsArchive=$archive;cardAssetsSha256=$sha;cardAssetsHash=('a'*64)}|ConvertTo-Json|Set-Content "$folder/l12-release-$target.json"
 exit 0
 '@|Set-Content "$tools/verify-l12.ps1"
 $scriptFile="$tools/Invoke-L12ReleaseSession.ps1"
@@ -116,7 +168,53 @@ try {
     $fixture.scheduled=$true
     Expect-Rejection {& $scriptFile @options -Phase Prepare}
     $fixture.scheduled=$false
+    # Historical 12-17 values. The build gate must not assume an old release size.
+    $floor=10GB+256MB+5679535370L
+    if ($fixture.probes -ne 0 -or $fixture.builds -ne 0){throw 'local plan or scheduled hold accessed capacity'}
+    $fixture.free=15123152896L
+    Expect-Rejection {& $scriptFile @options -Phase Prepare}
+    $sessionDir="$root/receipts/$start-$target"
+    $result=(Get-Content "$sessionDir/events.jsonl" -Tail 1|ConvertFrom-Json)
+    if ($result.event -ne 'system-capacity' -or $result.facts.requiredBytes -ne $floor -or
+        $result.facts.deficitBytes -ne 1562236170L -or $fixture.builds -or (Test-Path "$sessionDir/prepared.json")){
+        throw 'late or inaccurate capacity shortfall'
+    }
+    $fixture.free=$floor-1
+    Expect-Rejection {& $scriptFile @options -Phase Prepare}
+    if ($fixture.builds -or $fixture.maintenance -or $fixture.deploys){throw 'capacity gate was too late'}
+    $fixture.free=$floor
     & $scriptFile @options -Phase Prepare
+    if ($fixture.builds -ne 1) {throw 'exact minimum rejected'}
+    $release=(Get-Item "$root/cache/$target/test.tar.gz").Length
+    $fixture.free=$floor+$release-1
+    Expect-Rejection {& $scriptFile @options -Phase Publish}
+    $result=Get-Content "$sessionDir/events.jsonl" -Tail 1|ConvertFrom-Json
+    if ($result.facts.deficitBytes -ne 1 -or $result.facts.cardUploadBytes -or $result.facts.releaseHeadroomBytes -ne $release){
+        throw 'retained archive counted twice or missing release headroom'
+    }
+    $fixture.free=$floor+$release
+    $fixture.cacheHit=$false
+    Expect-Rejection {& $scriptFile @options -Phase Publish}
+    $result=Get-Content "$sessionDir/events.jsonl" -Tail 1|ConvertFrom-Json
+    if ($result.facts.deficitBytes -ne $release -or $result.facts.cardUploadBytes -ne $release){throw 'missing card cache not reserved'}
+    $fixture.staged=$release-1
+    Expect-Rejection {& $scriptFile @options -Phase Publish}
+    if ((Get-Content "$sessionDir/events.jsonl" -Tail 1|ConvertFrom-Json).facts.deficitBytes -ne 1){throw 'incoming growth counted twice'}
+    $fixture.cacheHit=$true
+    $fixture.staged=0
+    $fixture.peak++
+    Expect-Rejection {& $scriptFile @options -Phase Publish}
+    $fixture.peak--
+    foreach($problem in 'options','exit','bad-schema','bad-id','missing','invalid','negative','drift','counts','extra','stage'){
+        $fixture.problem=$problem
+        Expect-Rejection {& $scriptFile @options -Phase Publish}
+        if ((Get-Content "$sessionDir/events.jsonl" -Tail 1|ConvertFrom-Json).event -ne 'capacity-unavailable'){
+            throw "missing failed probe receipt for $problem"
+        }
+    }
+    $fixture.problem=''
+    if ($fixture.maintenance -or $fixture.deploys -or (Test-Path "$sessionDir/owned.json")){throw 'capacity failure changed maintenance'}
+    'PASS exact byte thresholds, cache loss, drift, malformed capacity, no early ownership'
     $fixture.games=1
     Expect-Rejection {& $scriptFile @options -Phase Publish}
     if ($fixture.maintenance -or $fixture.deploys){throw 'interrupted active game'}
@@ -125,6 +223,8 @@ try {
     Expect-Rejection {& $scriptFile @options -Phase Publish}
     if (!$fixture.maintenance -or $fixture.deploys -ne 1 -or $fixture.ends){throw 'opened before verification'}
     $fixture.reply='index'
+    $fixture.free=24GB
+    $beforeResume=$fixture.probes
     $fixture.version++
     Expect-Rejection {& $scriptFile @options -Phase Resume}
     if ($fixture.ends){throw 'foreign maintenance ended'}
@@ -132,6 +232,7 @@ try {
     & $scriptFile @options -Phase Resume
     & $scriptFile @options -Phase Resume
     Expect-Rejection {& $scriptFile @options -Phase Publish}
+    if ($fixture.probes -ne $beforeResume){throw "resume took new capacity ownership"}
     if ($fixture.maintenance -or $fixture.ends -ne 1 -or $fixture.deploys -ne 1){throw 'duplicate action'}
     $options.OutputRoot="$root/failed"
     $fixture.commit=$start
@@ -161,6 +262,11 @@ try {
     Expect-Rejection {& $scriptFile @options -Phase Publish -AdoptImmediateVersion $manual}
     Expect-Rejection {& $scriptFile @options -Phase Publish -AdoptImmediateVersion $fixture.version}
     $fixture.version--
+    $fixture.free=0
+    Expect-Rejection {& $scriptFile @options -Phase Publish -AdoptImmediateVersion $manual}
+    if (!$fixture.maintenance -or $fixture.ends -ne 2 -or $fixture.version -ne $manual -or
+        (Test-Path "$root/manual/$start-$target/owned.json")){throw 'capacity failure took manual hold'}
+    $fixture.free=24GB
     $priorLogins=$fixture.logins
     $priorReads=$fixture.postReads
     & $scriptFile @options -Phase Publish -AdoptImmediateVersion $manual

@@ -14,6 +14,27 @@ def seconds(left, right):
         return round(delta.total_seconds(), 2)
 
 
+def capacity_observation(event):
+    facts = event['facts']
+    stage = facts['stage']
+    if stage not in ('before-build', 'before-hold'):
+        raise ValueError('unknown capacity stage')
+    if event['event'] == 'capacity-unavailable':
+        return dict(at=event['at'], stage=stage, status='unavailable')
+    fields = ('freeBytes', 'requiredBytes', 'deficitBytes', 'snapshotAllowanceBytes',
+              'releaseHeadroomBytes', 'cardUploadBytes', 'cardGrowthBytes',
+              'largestBytes', 'archiveCount', 'archiveBytes', 'sidecarSets',
+              'pinnedMarkers', 'partialFiles')
+    if any(type(facts.get(k)) is not int or facts[k] < 0 for k in fields):
+        raise ValueError('invalid capacity counters')
+    gap = max(0, facts['requiredBytes'] - facts['freeBytes'])
+    if gap != facts['deficitBytes'] or not facts['requiredBytes']:
+        raise ValueError('capacity shortfall mismatch')
+    # A local observation is never a substitute for the locked native gate.
+    return dict(at=event['at'], stage=stage, status='shortfall' if gap else 'observed',
+                **{key: facts[key] for key in fields})
+
+
 def timeline(events, receipt=None):
     if not events:
         raise ValueError('empty release timeline')
@@ -22,8 +43,12 @@ def timeline(events, receipt=None):
     if any(r['commit'] != commit or r['base'] != base for r in events):
         raise ValueError('mixed candidate identities')
     by_name = {}
+    capacity = None
     for row in events:
         by_name.setdefault(row['event'], row)
+        if row['event'] in ('system-capacity', 'capacity-unavailable'):
+            # A failed refresh must not leave an earlier passing sample visible.
+            capacity = capacity_observation(row)
         if row['event'] in ('open', 'recovered'):
             break  # Repeated Resume checks cannot extend a completed window.
     manual = by_name.get('adopted-existing-maintenance')
@@ -74,6 +99,7 @@ def timeline(events, receipt=None):
     cut, done = cutover.get('at'), switched.get('at')
     public = by_name.get('public-ok', {}).get('at')
     return dict(outcome=state, maintenanceSource=source, firstHeldObservationAt=observed,
+                lastCapacityCheck=capacity,
                 heldAt=started, openAt=end, maintenanceSeconds=seconds(started, end),
                 observedSeconds=seconds(observed, end), beforeCutoverSeconds=seconds(started, cut),
                 cutoverSeconds=seconds(cut, done), cutoverToOpenSeconds=seconds(cut, end),

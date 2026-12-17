@@ -73,6 +73,24 @@ class Trends(unittest.TestCase):
         self.assertIsNone(row['cutoverSeconds'])
         self.assertIsNone(row['maintenanceSeconds'])
 
+    def test_capacity_uses_last_probe_before_terminal_including_failed_refresh(self):
+        facts = dict(stage='before-build', freeBytes=101, requiredBytes=102, deficitBytes=1,
+                     snapshotAllowanceBytes=12, releaseHeadroomBytes=0, cardUploadBytes=0,
+                     cardGrowthBytes=0, largestBytes=10, archiveCount=1, archiveBytes=10,
+                     sidecarSets=1, pinnedMarkers=0, partialFiles=0)
+        checks = [event('system-capacity', 1, facts)]
+        self.assertEqual('shortfall', timeline(checks)['lastCapacityCheck']['status'])
+        checks.append(event('system-capacity', 2, dict(facts, freeBytes=102, deficitBytes=0)))
+        missing = event('capacity-unavailable', 21, dict(stage='before-hold'))
+        self.assertEqual('observed', timeline(checks + self.events + [missing])['lastCapacityCheck']['status'])
+        last = timeline(checks + [missing])['lastCapacityCheck']
+        self.assertEqual('unavailable', last['status'])
+        self.assertNotIn('freeBytes', last)
+        self.assertIsNone(timeline(self.events)['lastCapacityCheck'])
+        for patch in (dict(deficitBytes=0), dict(archiveBytes=True), dict(stage='other')):
+            with self.assertRaises(ValueError):
+                timeline([event('system-capacity', 1, dict(facts, **patch))])
+
     def test_recovery_separate_from_success(self):
         flags = dict(self.events[-1]['facts'], commit=BASE)
         row = timeline(self.events[:4] + [event('recovered', 12, flags)])

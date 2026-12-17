@@ -1,5 +1,9 @@
 # 十二军团简短交接
 
+## 2026-12-17 DEP-1217C　发布容量提前检查
+
+工具基线 902a0d09。正式会话 Prepare 在完整验证前检查最低预留，Publish 在变更维护前再读。历史同包缺口约 1.55 GiB，未取得新的线上容量。没有调整维护、转存、删除或部署。见 DEPLOY-HK 的联合发布入口、OPS-20261217-DEP1217C 及 D:/GPT/Legion12/artifacts/dep1217/capacity/summary.json。主线同步不代表生产版本更新。
+
 ## 2026-12-17 DIR-ELIG-1217　办赛资质导播
 
 办赛资质已接入宽屏导播入口及服务端授权。范围为公开排位和其他主办者允许观战的公开赛事，保留原有独立权限。撤销时下一次推送或恢复拒绝继续发送导播画面。新增业务持久化 0 B。未改线上账号，未部署。详见 PLATFORM-20261217-DIRECTORELIG，提交和主线回读见 D:/GPT/Legion12/artifacts/director-eligibility-1217/summary.json。

@@ -62,6 +62,72 @@ function Assert-ManualHold($State,[long]$Version) {
         throw '手动维护版本、准入或活动状态不匹配'
     }
 }
+function Read-ReleaseCapacity([string]$Stage,$Manifest) {
+    # Before building only a lower bound is known. Before maintenance use the
+    # existing SHA check and its same connection for a fresh /opt measurement.
+    . "$PSScriptRoot/L12DeployTarget.ps1"
+    $sshOptions=@(Resolve-L12SshOptions -RepositoryRoot $repo -RemoteServer 'root@legion-12.com')
+    $prefix=''
+    $cardHash='-'
+    $releaseBytes=$cardBytes=0L
+    if ($Stage -eq 'before-hold') {
+        $cardHash=[string]$Manifest.cardAssetsHash
+        if ($cardHash -cnotmatch '\A[0-9a-f]{64}\z' -or $ticket.archive -cnotmatch '\A[0-9a-f]{64}\z') {
+            throw '发布摘要格式错误'
+        }
+        $releaseBytes=(Get-Item -LiteralPath $Manifest.releaseArchive).Length
+        $cardBytes=(Get-Item -LiteralPath $Manifest.cardAssetsArchive).Length
+        if ($releaseBytes -le 0 -or $cardBytes -le 0) {throw '候选文件为空'}
+        $package="/opt/legion12-deployment/incoming/l12-release-$head.tar.gz"
+        $prefix="test -f '$package' && test ! -L '$package' && echo '$($ticket.archive)  $package' | sha256sum --check --status - && "
+    } elseif ($Stage -ne 'before-build') {throw '未知容量检查阶段'}
+    $probe=Get-Content -LiteralPath "$PSScriptRoot/../server/l12-release-capacity.py" -Raw -Encoding utf8
+    $command="${prefix}timeout 60 python3 -I -B - $Stage $head $cardHash"
+    $raw=@($probe | ssh @sshOptions -T 'root@legion-12.com' $command)
+    if ($LASTEXITCODE -ne 0 -or $raw.Count -ne 1) {throw '服务器候选摘要或只读探测异常'}
+    $m=$raw[0] | ConvertFrom-Json -AsHashtable
+    if ($m -isnot [System.Collections.IDictionary] -or $m.schema -isnot [long] -or $m.schema -ne 1 -or
+        $m.stage -isnot [string] -or $m.stage -cne $Stage -or $m.commit -isnot [string] -or $m.commit -cne $head -or
+        $m.cardHash -isnot [string] -or $m.cardHash -cne $cardHash -or
+        $m.runtimePresent -isnot [bool] -or $m.cardCached -isnot [bool]) {throw '容量回执与请求不匹配'}
+    foreach($field in 'largestBytes','archiveCount','archiveBytes','sidecarSets','pinnedMarkers','partialFiles','freeBytes','stagedCardBytes'){
+        if ($m[$field] -isnot [long] -or $m[$field] -lt 0) {throw '容量回执数值错误'}
+    }
+    if ($m.largestBytes -gt $m.archiveBytes -or $m.sidecarSets -gt $m.archiveCount -or
+        $m.pinnedMarkers -gt $m.archiveCount -or (!$m.archiveCount -and $m.archiveBytes) -or
+        ($m.cardCached -and $m.stagedCardBytes) -or ($Stage -eq 'before-build' -and ($m.cardCached -or $m.stagedCardBytes))) {
+        throw '容量回执不一致'
+    }
+    # Match prepare_storage_paths. The release is already in df. Native checks
+    # still require its size as headroom, even when no release upload is needed.
+    $snapshot=if ($m.runtimePresent) { [long]($m.largestBytes + [Math]::Floor([decimal]$m.largestBytes/5)) } else {0L}
+    $upload=if ($m.cardCached) {0L} else {$cardBytes}
+    $growth=[Math]::Max(0L,($upload - $m.stagedCardBytes))
+    $required=[long](10GB + 256MB + $snapshot + [Math]::Max($upload,($releaseBytes+$growth)))
+    $deficit=[Math]::Max(0L,($required-$m.freeBytes))
+    return [ordered]@{
+        stage=$Stage;freeBytes=$m.freeBytes;requiredBytes=$required;deficitBytes=$deficit
+        snapshotAllowanceBytes=$snapshot;largestBytes=$m.largestBytes;runtimePresent=$m.runtimePresent
+        archiveCount=$m.archiveCount;archiveBytes=$m.archiveBytes;sidecarSets=$m.sidecarSets
+        pinnedMarkers=$m.pinnedMarkers;partialFiles=$m.partialFiles
+        releaseHeadroomBytes=$releaseBytes;cardUploadBytes=$upload;cardGrowthBytes=$growth
+    }
+}
+function Assert-ReleaseCapacity([string]$Stage,$Manifest=$null) {
+    try {
+        $measurement=Read-ReleaseCapacity $Stage $Manifest
+    } catch {
+        Save-ReleaseEvent 'capacity-unavailable' @{stage=$Stage}
+        throw
+    }
+    Save-ReleaseEvent 'system-capacity' $measurement
+    $label=if ($Stage -eq 'before-build') {'构建前'} else {'维护归属确认前'}
+    Write-Host ("[L12] {0}系统盘可用 {1:N2} GiB，最低预留 {2:N2} GiB，含快照预算 {3:N2} GiB。" -f
+        $label,($measurement.freeBytes/1GB),($measurement.requiredBytes/1GB),($measurement.snapshotAllowanceBytes/1GB))
+    if ($measurement.deficitBytes -gt 0) {
+        throw "系统盘容量不足，缺少 $($measurement.deficitBytes) 字节。未改变维护或清理备份。"
+    }
+}
 function Assert-Candidate {
     $remote=git ls-remote --exit-code origin refs/heads/main
     if ($LASTEXITCODE -or ($remote -split '\s+')[0] -cne $head){throw '远端主线已改变'}
@@ -132,6 +198,7 @@ try {
     }
     if ($Phase -eq 'Prepare') {
         if ((Test-Path $ticketPath) -and !$RefreshCandidate) {throw '已有候选，服务器缓存缺失时可指定 RefreshCandidate 重新演练'}
+        Assert-ReleaseCapacity 'before-build'
         $root=Split-Path -Parent (Split-Path -Parent $manifestPath)
         & "$PSScriptRoot/verify-l12.ps1" -ProductionBaseCommit $Base -OutputDirectory $root -ParallelQualification:$ParallelQualification | Out-Host
         if ($LASTEXITCODE -or !(Test-Path $manifestPath)){throw '完整发布验证失败'}
@@ -163,11 +230,7 @@ try {
         if ($current.games -ne 0){throw '仍有真实对局，保留候选并等待空闲'}
         $manifest=Get-Content $manifestPath -Raw|ConvertFrom-Json
         if ((Get-FileHash $manifest.releaseArchive).Hash -ne $ticket.archive -or (Get-FileHash $manifest.cardAssetsArchive).Hash -ne $manifest.cardAssetsSha256){throw '归档漂移'}
-        . "$PSScriptRoot/L12DeployTarget.ps1"
-        $sshOptions=@(Resolve-L12SshOptions -RepositoryRoot $repo -RemoteServer 'root@legion-12.com')
-        $package="/opt/legion12-deployment/incoming/l12-release-$head.tar.gz"
-        ssh @sshOptions 'root@legion-12.com' "test -f '$package' && test ! -L '$package' && echo '$($ticket.archive)  $package' | sha256sum --check --status -"
-        if ($LASTEXITCODE){throw '服务器候选已变更，未进行切换'}
+        Assert-ReleaseCapacity 'before-hold' $manifest
         if ($AdoptImmediateVersion -gt 0) {
             $held=[long]$current.version
             Save-ReleaseEvent 'adopted-existing-maintenance' $held
