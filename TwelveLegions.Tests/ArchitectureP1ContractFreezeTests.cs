@@ -332,7 +332,7 @@ public sealed class ArchitectureP1ContractFreezeTests
         => SnapshotHash(snapshot with { LegionPlacementRows = null });
 
     [Fact]
-    public void LegionPlacementRowsIsTheOnlyReviewedAdditiveSnapshotProjection()
+    public void LegionPlacementRowsPreserveTheOriginalSnapshotProjection()
     {
         var property = typeof(L12GameSnapshot).GetProperty(nameof(L12GameSnapshot.LegionPlacementRows))!;
         Assert.Equal(typeof(int[]), property.PropertyType);
@@ -341,7 +341,7 @@ public sealed class ArchitectureP1ContractFreezeTests
         Assert.Equal("0ee35f1a818c800cfe09f0499e32180ed17ff979e984bb18ba008f94362b96e6",
             SurfaceHash(typeof(L12GameSnapshot)));
         Assert.Equal("a439e59f5f16ad4dca1daa04c557a6253e6a38a304e883254952bb2477722209",
-            SurfaceHashCore(true, typeof(L12GameSnapshot)));
+            SurfaceHashCore(true, false, typeof(L12GameSnapshot)));
 
         var game = CreateEngine();
         var checkpoint = game.SerializeFullState();
@@ -450,6 +450,60 @@ public sealed class ArchitectureP1ContractFreezeTests
         };
     }
 
+    [Fact]
+    public void FinalBattleReportExtendsOnlyThePlayerResultAndPreservesEarlierWireBytes()
+    {
+        // Keep the original and placement-only manifests intact. Freeze the two new
+        // fields against the original surface, and both nested record shapes.
+        Assert.Equal("7966fe8b808319ea462c4b6f5ab60abaef517ddd58288e9b4e75ce6eeeb92792",
+            SurfaceHashCore(false, true, typeof(L12GameSnapshot)));
+        Assert.Equal("88e1d40814498c2b1815c83754ff60352a0c5a5613100c9cad0afec64e345177",
+            SurfaceHash(typeof(L12ReportRound), typeof(L12RoundSide)));
+        foreach (var (name, type) in new[] {
+            (nameof(L12GameSnapshot.BattleReport), typeof(L12ReportRound[])),
+            (nameof(L12GameSnapshot.BattleDurationSeconds), typeof(int?)) })
+        {
+            var property = typeof(L12GameSnapshot).GetProperty(name)!;
+            Assert.Equal(type, property.PropertyType);
+            Assert.Equal(System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+                property.GetCustomAttribute<System.Text.Json.Serialization.JsonIgnoreAttribute>()!.Condition);
+        }
+
+        static void AssertNoReport(L12GameSnapshot view)
+        {
+            var json = JsonNode.Parse(JsonSerializer.Serialize(view, WireJson))!.AsObject();
+            Assert.False(json.ContainsKey("battleReport"));
+            Assert.False(json.ContainsKey("battleDurationSeconds"));
+        }
+
+        var game = CreateEngine();
+        CompleteMulligan(game);
+        AssertNoReport(game.SnapshotFor(0));
+        AssertNoReport(game.SnapshotFor(1));
+        Assert.True(game.Handle(1, new L12Command("surrender")).Accepted);
+        var checkpoint = game.SerializeFullState();
+        var hash = game.ComputeStateHash();
+        AssertNoReport(game.SnapshotForSpectator());
+        AssertNoReport(game.SnapshotForReferee());
+        AssertNoReport(L12KernelProjection.ForDirector(game));
+        foreach (var player in new[] { 0, 1 })
+        {
+            var view = game.SnapshotFor(player);
+            Assert.NotEmpty(view.BattleReport!);
+            // Duration is added by the room, never by the authoritative engine.
+            Assert.Null(view.BattleDurationSeconds);
+            var json = JsonNode.Parse(JsonSerializer.Serialize(view with { BattleDurationSeconds = 45 }, WireJson))!.AsObject();
+            Assert.Equal(45, json["battleDurationSeconds"]!.GetValue<int>());
+            Assert.Equal(2, json["battleReport"]![0]!["sides"]!.AsArray().Count);
+            Assert.True(json.Remove("battleReport"));
+            Assert.True(json.Remove("battleDurationSeconds"));
+            Assert.Equal(JsonSerializer.Serialize(view with { BattleReport = null }, WireJson), json.ToJsonString(WireJson));
+            Assert.Equal(hash, view.StateHash);
+        }
+        Assert.Equal(checkpoint, game.SerializeFullState());
+        Assert.Equal(hash, game.ComputeStateHash());
+    }
+
     private static string AbilityCatalogHash()
         => AbilityCatalogHash(Catalog.AtomicEffects.All.SelectMany(card => card.Abilities));
 
@@ -471,9 +525,9 @@ public sealed class ArchitectureP1ContractFreezeTests
     }
 
     private static string SurfaceHash(params Type[] types)
-        => SurfaceHashCore(false, types);
+        => SurfaceHashCore(false, false, types);
 
-    private static string SurfaceHashCore(bool includeLegionPlacementRows, params Type[] types)
+    private static string SurfaceHashCore(bool includeLegionPlacementRows, bool includeBattleReport, params Type[] types)
     {
         var canonical = types.OrderBy(type => type.FullName, StringComparer.Ordinal)
             .SelectMany(type => type.GetProperties(BindingFlags.Instance | BindingFlags.Public)
@@ -481,6 +535,8 @@ public sealed class ArchitectureP1ContractFreezeTests
                 .Where(property => type != typeof(L12ActionEvent) || property.Name != nameof(L12ActionEvent.PlayerLibraryReturn))
                 .Where(property => includeLegionPlacementRows || type != typeof(L12GameSnapshot)
                     || property.Name != nameof(L12GameSnapshot.LegionPlacementRows))
+                .Where(property => includeBattleReport || type != typeof(L12GameSnapshot)
+                    || property.Name is not (nameof(L12GameSnapshot.BattleReport) or nameof(L12GameSnapshot.BattleDurationSeconds)))
                 .OrderBy(property => property.Name, StringComparer.Ordinal)
                 .Select(property => $"{type.FullName}|{property.Name}|{CanonicalType(property.PropertyType)}|"
                     + $"read:{property.GetMethod is not null}|write:{property.SetMethod is not null}"));

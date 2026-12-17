@@ -90,7 +90,7 @@ dd { margin:.18em 0 0; font-weight:600; line-height:1.15; font-size:min(2.64cqw,
 .report-graph { position:relative; flex:1; min-height:0; margin:.45em }
 .report-graph svg,.report-graph button { position:absolute; inset:0; width:100%; height:100%; overflow:visible }
 .report-round { flex:none; justify-content:space-between; gap:.56em; font-size:.9em; white-space:nowrap }
-.report-round button { font-size:1.5em; min-width:2em; min-height:1.9em; line-height:1; background:#9dbaca16 }
+.report-round button { font-size:1.5em; min-width:max(32px,2em); min-height:max(32px,1.9em); line-height:1; background:#9dbaca16 }
 .report-round input { min-width:0; flex:1; width:30%; accent-color:var(--result-color) }
 .report-missing { color:var(--sub) }
 footer { display:grid; gap:1em; min-height:15%; border-top:1px solid #9dbaca35; align-content:end; padding-top:.7em; position:relative }
@@ -121,7 +121,7 @@ footer { display:grid; gap:1em; min-height:15%; border-top:1px solid #9dbaca35; 
   .report-bars b { font-size:1em }
   .report-bars i { height:3px }
   .report-round { gap:.35em; font-size:.9em }
-  .report-round button { min-width:1.55em; min-height:1.5em }
+  .report-round button { min-width:32px; min-height:32px }
   .report-round input { width:0; margin:0 }
   footer { gap:.4em; padding-top:.35em }
   .report-actions button { min-height:34px; width:46% }
@@ -142,7 +142,7 @@ footer { display:grid; gap:1em; min-height:15%; border-top:1px solid #9dbaca35; 
   .report-metrics div+div { padding-left:3cqw }
   .report-actions button { flex:1 }
   .report-round { gap:.32em; font-size:.88em }
-  .report-round button { min-width:1.65em }
+  .report-round button { min-width:max(32px,1.65em) }
   .report-round input { margin:0 }
   .report-missing { align-self:center }
   footer { gap:1.4cqh; align-content:center }
@@ -150,7 +150,7 @@ footer { display:grid; gap:1em; min-height:15%; border-top:1px solid #9dbaca35; 
 
 @container (max-width:740px) {
   .report-round.reviewing input { display:none }
-  .report-round.reviewing button { min-width:32px; min-height:32px }
+  .report-round.reviewing { gap:2px }
 }
 @container (max-height:660px) and (orientation:portrait) {
   .battle-report { --y:19%; --card-h:min(23cqh,46cqw) }
