@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "20261217-perf-ranked-read-queue",
+  "date": "2026-12-17",
+  "audience": "internal",
+  "reason": "仅合并尚未开始的排行榜战绩读取。榜单规则、筛选、权限、更新时机和个人展示保持原样。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/MatchRecorder.Rankings.cs"
+  ]
+}

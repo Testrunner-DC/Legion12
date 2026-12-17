@@ -8,6 +8,113 @@ namespace TwelveLegions.Platform.Tests;
 public sealed class RankedAnalyticsRangeTests
 {
     [Fact]
+    public async Task OnlyWaitingScansShareRowsAndReadTheNewDatabaseState()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"l12-queued-{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var recorder = new MatchRecorder(path);
+            await recorder.InitializeAsync();
+            await using var db = new SqliteConnection($"Data Source={path};Pooling=False");
+            await db.OpenAsync();
+            using var command = db.CreateCommand();
+            command.CommandText = """
+                INSERT INTO matches(match_id,room_code,seed,player_0,player_1,deck_0,deck_1,
+                    started_utc,ended_utc,winner,mode_id,storage_version,first_player)
+                VALUES('m','QA',1,'A','B','[]','[]','2026-06-01T11:00:00Z','2026-06-01T12:00:00Z',0,'ranked',2,0);
+                """;
+            await command.ExecuteNonQueryAsync();
+
+            var timeout = TimeSpan.FromSeconds(10);
+            var secondReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var firstReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            int scans = 0;
+            recorder.RankedScanCompletedObserver = () =>
+            {
+                var index = Interlocked.Increment(ref scans);
+                if (index > 2) return Task.CompletedTask;
+                (index == 1 ? firstReady : secondReady).SetResult();
+                return release.Task.WaitAsync(timeout);
+            };
+            var first = recorder.ListRankedAnalyticsMatchesAsync();
+            await firstReady.Task.WaitAsync(timeout);
+            var second = recorder.ListRankedAnalyticsMatchesAsync();
+            await secondReady.Task.WaitAsync(timeout);
+            try
+            {
+                command.CommandText = "UPDATE matches SET player_0='新名' WHERE match_id='m';";
+                await command.ExecuteNonQueryAsync();
+                Assert.Equal("新名", Assert.Single(await recorder.ListRankedAnalyticsMatchesAsync(1)).Player0);
+                var waiting = Enumerable.Range(0, 16)
+                    .Select(i => recorder.ListRankedAnalyticsMatchesAsync(20_000 + i)).ToArray();
+                Assert.All(waiting, task => Assert.False(task.IsCompleted));
+                release.SetResult();
+                Assert.Equal("A", Assert.Single(await first.WaitAsync(timeout)).Player0);
+                Assert.Equal("A", Assert.Single(await second.WaitAsync(timeout)).Player0);
+                var batches = await Task.WhenAll(waiting).WaitAsync(timeout);
+                Assert.All(batches, rows => Assert.Equal("新名", Assert.Single(rows).Player0));
+                Assert.Equal(3, scans);
+                var list = Assert.IsAssignableFrom<IList<L12RankingMatch>>(batches[0]);
+                Assert.Throws<NotSupportedException>(() => list[0] = list[0] with { Player0 = "篡改" });
+                command.CommandText = "UPDATE matches SET error='excluded';";
+                await command.ExecuteNonQueryAsync();
+                Assert.Empty(await recorder.ListRankedAnalyticsMatchesAsync().WaitAsync(timeout));
+                Assert.Equal(4, scans);
+            }
+            finally { release.TrySetResult(); }
+        }
+        finally { try { File.Delete(path); } catch (IOException) { } }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedRankedScanReleasesTheNextBatch(bool cancel)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"l12-scan-failure-{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var recorder = new MatchRecorder(path);
+            await recorder.InitializeAsync();
+            var timeout = TimeSpan.FromSeconds(10);
+            var fail = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            int scans = 0;
+            var secondReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var firstReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            recorder.RankedScanCompletedObserver = () =>
+            {
+                var index = Interlocked.Increment(ref scans);
+                if (index > 2) return Task.CompletedTask;
+                (index == 1 ? firstReady : secondReady).SetResult();
+                return fail.Task.WaitAsync(timeout);
+            };
+            var first = recorder.ListRankedAnalyticsMatchesAsync();
+            await firstReady.Task.WaitAsync(timeout);
+            var second = recorder.ListRankedAnalyticsMatchesAsync();
+            await secondReady.Task.WaitAsync(timeout);
+            var next = recorder.ListRankedAnalyticsMatchesAsync();
+            var more = recorder.ListRankedAnalyticsMatchesAsync();
+            if (cancel)
+            {
+                fail.SetCanceled();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.WaitAsync(timeout));
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second.WaitAsync(timeout));
+            }
+            else
+            {
+                fail.SetException(new InvalidDataException("scan failed"));
+                await Assert.ThrowsAsync<InvalidDataException>(() => first.WaitAsync(timeout));
+                await Assert.ThrowsAsync<InvalidDataException>(() => second.WaitAsync(timeout));
+            }
+            Assert.Empty(await next.WaitAsync(timeout));
+            Assert.Empty(await more.WaitAsync(timeout));
+            Assert.Equal(3, scans);
+        }
+        finally { try { File.Delete(path); } catch (IOException) { } }
+    }
+
+    [Fact]
     public async Task MixedSettlementsKeepInstantOrderAndStableTiesAtCutoff()
     {
         var root = Path.Combine(Path.GetTempPath(), "l12-window-mixed-" + Guid.NewGuid().ToString("N"));

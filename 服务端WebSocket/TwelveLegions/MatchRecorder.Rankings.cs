@@ -64,10 +64,52 @@ public sealed partial class MatchRecorder
         return Convert.TryToHexStringLower(digest, hex, out _) && hex.SequenceEqual(expected);
     }
 
-    // The legacy-import query deliberately excludes outboxes. Analytics must not share that filter.
-    public async Task<IReadOnlyList<L12RankingMatch>> ListRankedAnalyticsMatchesAsync(int limit = 20_000)
+    // A ranking request may join the next scan only until it starts. In particular,
+    // it must never reuse a scan that predates a rename, quarantine or settlement.
+    private readonly SemaphoreSlim _rankedScan = new(2, 2);
+    private volatile bool _rankedScanExpensive;
+    private readonly object _rankedScanLock = new();
+    private TaskCompletionSource<IReadOnlyList<L12RankingMatch>>? _nextRankedScan;
+    internal Func<Task>? RankedScanCompletedObserver { get; set; }
+
+    public Task<IReadOnlyList<L12RankingMatch>> ListRankedAnalyticsMatchesAsync(int limit = 20_000)
     {
         limit = Math.Clamp(limit, 1, 20_000);
+        if (limit != 20_000) return ReadRankedAnalyticsMatchesAsync(limit);
+
+        TaskCompletionSource<IReadOnlyList<L12RankingMatch>> batch;
+        lock (_rankedScanLock)
+        {
+            if (_nextRankedScan is not null) return _nextRankedScan.Task;
+            _nextRankedScan = batch = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+        _ = RunRankedScanAsync(batch);
+        return batch.Task;
+    }
+
+    private async Task RunRankedScanAsync(TaskCompletionSource<IReadOnlyList<L12RankingMatch>> batch)
+    {
+        // Keep a second lane for independent arrivals. Only collect bursts after
+        // a costly scan, and never extend the window for a later arrival.
+        if (_rankedScanExpensive) await Task.Delay(2).ConfigureAwait(false);
+        await _rankedScan.WaitAsync().ConfigureAwait(false);
+        lock (_rankedScanLock) _nextRankedScan = null;
+        try
+        {
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            var rows = await ReadRankedAnalyticsMatchesAsync(20_000).ConfigureAwait(false);
+            _rankedScanExpensive = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds >= 50;
+            if (RankedScanCompletedObserver is { } observe) await observe().ConfigureAwait(false);
+            batch.SetResult(rows);
+        }
+        catch (OperationCanceledException error) { batch.SetCanceled(error.CancellationToken); }
+        catch (Exception error) { batch.SetException(error); }
+        finally { _rankedScan.Release(); }
+    }
+
+    // The legacy-import query deliberately excludes outboxes. Analytics must not share that filter.
+    private async Task<IReadOnlyList<L12RankingMatch>> ReadRankedAnalyticsMatchesAsync(int limit)
+    {
         var result = (await ListRankingMatchesAsync(limit))
             .Where(item => DateTimeOffset.TryParse(item.StartedUtc, out _)
                 && DateTimeOffset.TryParse(item.EndedUtc, out _))
@@ -138,6 +180,6 @@ public sealed partial class MatchRecorder
         // sequence can then trigger quadratic partial sorting. Each stream is
         // already bounded by limit, so sort at most 40,000 rows stably first.
         var ordered = result.Values.OrderByDescending(item => DateTimeOffset.Parse(item.StartedUtc)).ToArray();
-        return ordered.Length <= limit ? ordered : ordered[..limit];
+        return Array.AsReadOnly(ordered.Length <= limit ? ordered : ordered[..limit]);
     }
 }

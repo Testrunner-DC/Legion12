@@ -1,5 +1,9 @@
 # 十二军团简短交接
 
+## 2026-12-17 X42-R　合并等候中的排行读取
+
+第 40、41 批远端验证已通过。基线 3942d63d8。本批只共享同一记录器中尚未开始的两万条战绩查询，账号、窗口、派系及排名仍各自计算。并行上限两路，保留数据库默认写回策略。连续满载仍出现慢提交。详细对照、回归与同步状态见 D:/GPT/Legion12/artifacts/x17fortytwo/STATUS.md。未部署。
+
 ## 2026-12-17 X41-A　独立管理审计保存
 
 第四十批 d2fded8f1 已推送并回读。本批仅允许 RecordCommandOutcome 和 RecordAuthorizationDenied 的独立保存尝试局部写入。普通读取、已有管理事务、审批和配置路径保持原样。对照、回归及同步见 D:/GPT/Legion12/artifacts/x17forty/STATUS.md。未部署。
