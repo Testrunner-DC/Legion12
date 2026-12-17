@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "20261218-director-friendly",
+  "date": "2026-12-18",
+  "audience": "internal",
+  "reason": "独立完全导播同步覆盖公开好友房，保留管理员能力与其余观战限制。仅供授权人员使用，不进入玩家更新日志。",
+  "paths": [
+    "opcgpro-vue/src/l12/directorAccess.ts",
+    "opcgpro-vue/src/l12/site/AdminAccountsPage.vue",
+    "opcgpro-vue/src/l12/site/adminAccountPermissions.ts",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.CommittedTournamentReads.cs"
+  ]
+}

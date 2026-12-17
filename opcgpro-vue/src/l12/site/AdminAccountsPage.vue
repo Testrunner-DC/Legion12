@@ -2,7 +2,7 @@
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { adminApi, adminSample, hasPermission, platformState, tournamentEligibilityApi,
   type AdminAccountFilters, type AdminAccountListPosition, type PlatformAccount } from '@/l12/platform'
-import { directorScope, permissionLabel } from './adminAccountPermissions'
+import { directorScope, independentDirectorScope, permissionLabel } from './adminAccountPermissions'
 import AdminAccountFilterBar from './AdminAccountFilterBar.vue'
 
 // 赛事资质状态文案（用户 2026-11-27：批准后要能在账号列表直接看出是否已具备）。
@@ -172,7 +172,7 @@ function changeQualification(kind: 'director' | 'tournament') {
   const action = grant ? '授予' : '撤销'
   const name = director ? '完全导播' : '赛事资质'
   const impact = director
-    ? grant ? '允许查看双方手牌。限可观战的公开赛事、本人主办赛事、公开排位和公开休闲。不能导播本人对局或好友房，不授予裁判权限。'
+    ? grant ? '允许查看双方手牌。仅限' + independentDirectorScope + '不能导播本人对局，不授予裁判权限。'
       : '撤销独立授权，仍保留本人主办赛事的导播资格。赛事资质不变。'
     : grant ? '该账号可主办赛事，并导播本人主办的赛事。不会获得完全导播。'
       : '该账号将失去赛事资质。已主办赛事的导播资格和独立授权不变。'

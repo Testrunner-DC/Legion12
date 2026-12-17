@@ -32,8 +32,7 @@ export function useDirectorAccess() {
   // Only the public directory returns watch tickets. It excludes the viewer's own seats.
   function mayDirectPublic(mode: string) {
     if (!viewer.value) return false
-    if (mode === 'friendly') return isAdmin.value
-    return (mode === 'ranked' || mode === 'casual') && (isAdmin.value || granted.value)
+    return (mode === 'ranked' || mode === 'casual' || mode === 'friendly') && (isAdmin.value || granted.value)
   }
   function mayDirect(tournament: Tournament, match: TournamentMatch) {
     const id = viewer.value?.id

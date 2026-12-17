@@ -363,12 +363,8 @@ public sealed partial class L12PlatformStore
         var reads = Volatile.Read(ref _committedSessionActivity);
         return viewer is not null && reads.Available && reads.CommittedTournaments is { Available: true } tournaments
             && tournaments.Accounts.TryGetValue(viewer, out var account) && account.Active
-            && (mode switch
-            {
-                "ranked" or "casual" => account.Admin || account.DirectorGranted,
-                "friendly" => account.Admin,
-                _ => false
-            });
+            && (mode is "ranked" or "casual" or "friendly")
+            && (account.Admin || account.DirectorGranted);
     }
 
     private CommittedTournamentReads ReadCommittedTournamentReads()

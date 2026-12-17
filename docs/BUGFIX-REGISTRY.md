@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## PLATFORM-20261218-DIRFRIEND｜独立完全导播未覆盖公开好友房
+
+- 状态：按用户补充范围调整。本机验证，未部署，无玩家 matchId。
+- 现象：独立授权者能导播公开排位与休闲，公开好友房只为管理员显示导播入口。
+- 根因：DIR-1218 在服务端与前端均保留了好友房仅限管理员的分支，授权说明与测试也沿用先前范围。
+- 同型扫描：公开大厅模式和票据、本人参赛桌、房间可见性、恢复与推送、办赛权限、后台授权确认与权限来源。
+- 改动：L12PlatformStore.CommittedTournamentReads.cs 与 directorAccess.ts 统一公开房型判断。AdminAccountsPage.vue 与 adminAccountPermissions.ts 同步范围，复用现有授权，不改房间公开规则。
+- 回归：DirectGrantAdmitsPublicFriendlyAndCasualUntilRevoked、ApprovedOrganizersCannotDirectFriendlyOrCasualGames、RankedDirectorNeedsIndependentGrantOnTicketRedemptionAndRecovery、verify-director、verify-director-accounts。
+- 验证：A级本机真实房间验证入场、双方手牌、断线重连、撤权和再次入场拒绝。B 级核对鉴权调用点及模拟浏览器入口。证据见 D:/GPT/Legion12/artifacts/dir1218f。
+- 回滚：同步回退本批前后端和相应用例，保留管理员公开好友房能力、原有授权数据及办赛权限限制。
+
 ## PLATFORM-20261218-DIRECTOR｜账号页未显示导播来源且办赛与导播范围耦合
 
 - 状态：开发与本地验证，未部署。账号管理反馈，无原始玩家 matchId。

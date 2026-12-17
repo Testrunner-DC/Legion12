@@ -795,33 +795,56 @@ public sealed class SpectatorMatchmakingTests
         }
     }
 
-    [Fact]
-    public async Task DirectGrantAdmitsCasualButOnlyAdminCanDirectPublicFriendly()
+    [Theory]
+    [InlineData("friendly")]
+    [InlineData("casual")]
+    public async Task DirectGrantAdmitsPublicFriendlyAndCasualUntilRevoked(string mode)
     {
         await using var f = await Fixture.CreateAsync();
         var admin = f.Store.Accounts().Single(a => a.Role == "admin");
-        await f.CreateObservationRoomAsync("friendly");
-        await f.Manager.JoinMatchmakingAsync(f.Connect("one").SessionId, "casual", null);
-        await f.Manager.JoinMatchmakingAsync(f.Connect("two").SessionId, "casual", null);
+        if (mode == "friendly")
+        {
+            await f.CreateObservationRoomAsync("friendly");
+            await f.CreateObservationRoomAsync("friends", "friends");
+            await f.CreateObservationRoomAsync("disabled", "disabled");
+        }
+        else
+        {
+            await f.Manager.JoinMatchmakingAsync(f.Connect("one").SessionId, "casual", null);
+            await f.Manager.JoinMatchmakingAsync(f.Connect("two").SessionId, "casual", null);
+        }
         var viewer = f.Connect("visitor");
         var staff = f.Connect("staffdirector");
         Assert.True(f.Store.SetRole(admin, staff.AccountId, "admin"));
-        var grant = f.Store.SetDirectorGrant(admin,viewer.AccountId,
-            new(true, "独立授权",f.Store.Account(viewer.AccountId)!.PermissionVersion), new("casual"));
-        Assert.False(f.Store.CanDirectPublicGame(viewer.AccountId,"friendly"));
-        Assert.False(f.Store.CanDirectPublicGame(staff.AccountId,"sandbox"));
-        Assert.False(f.Store.CanDirectPublicGame(admin.Id,"training"));
-        JsonElement Direct(Guid session, string mode, string type)
+        JsonElement Direct(Guid session, string type)
         {
             var list = PayloadFor(f.Manager.ListSpectatableRooms(session, 4, mode, 1), session, "spectatableRooms");
             var ticket = Assert.Single(list.GetProperty("rows").EnumerateArray()).GetProperty("ticket").GetString();
-            return PayloadFor(f.Manager.SpectatePublicRoom(session,ticket,director:true),session,type);
+            return PayloadFor(f.Manager.SpectatePublicRoom(session, ticket, director: true), session, type);
         }
-        Direct(viewer.SessionId, "friendly","error");
-        Assert.Equal("director",Direct(staff.SessionId,"friendly","gameState").GetProperty("observerView").GetString());
-        Assert.Equal("director",Direct(viewer.SessionId,"casual","gameState").GetProperty("observerView").GetString());
-        f.Store.SetDirectorGrant(admin,viewer.AccountId,new(false,"撤销",grant.PermissionVersion),new("revoke"));
-        PayloadFor(await f.Manager.RecoveryStateAsync(viewer.SessionId),viewer.SessionId,"roomLeft");
+        Direct(viewer.SessionId, "error");
+        Assert.Equal("director", Direct(staff.SessionId, "gameState").GetProperty("observerView").GetString());
+        var grant = f.Store.SetDirectorGrant(admin, viewer.AccountId,
+            new(true, "独立授权", f.Store.Account(viewer.AccountId)!.PermissionVersion), new(mode));
+        Assert.False(f.Store.CanDirectPublicGame(viewer.AccountId, "sandbox"));
+        Assert.False(f.Store.CanDirectPublicGame(staff.AccountId, "sandbox"));
+        Assert.False(f.Store.CanDirectPublicGame(admin.Id, "training"));
+        var frame = Direct(viewer.SessionId, "gameState");
+        Assert.Equal("director", frame.GetProperty("observerView").GetString());
+        Assert.All(frame.GetProperty("state").GetProperty("players").EnumerateArray(),
+            p => Assert.Equal(JsonValueKind.Array, p.GetProperty("hand").ValueKind));
+
+        f.Manager.Disconnect(viewer.SessionId);
+        var replacement = Guid.NewGuid();
+        Assert.True((await f.Manager.ConnectAsync(replacement, viewer.AccountId, viewer.Name)).Recovered);
+        var resumed = PayloadFor(await f.Manager.RecoveryStateAsync(replacement), replacement, "gameState");
+        Assert.Equal("director", resumed.GetProperty("observerView").GetString());
+        f.Store.SetDirectorGrant(admin, viewer.AccountId, new(false, "撤销", grant.PermissionVersion), new("revoke"));
+        var denied = await f.Manager.RecoveryStateAsync(replacement);
+        Assert.DoesNotContain(denied, m => m.SessionId == replacement && m.IsGameState);
+        PayloadFor(denied, replacement, "roomLeft");
+        Assert.Empty(await f.Manager.RecoveryStateAsync(replacement));
+        Direct(replacement, "error");
     }
 
     [Fact]

@@ -46,6 +46,8 @@ export function permissionLabel(key: string) {
   return Object.hasOwn(labels, key) ? labels[key] : key
 }
 
+export const independentDirectorScope = '可观战的公开或自办赛事、公开排位、公开休闲和公开好友房。'
+
 export function directorScope(account: PlatformAccount) {
   if (account.role === 'admin') return {
     name: '完全导播', source: '管理员自带',
@@ -54,7 +56,7 @@ export function directorScope(account: PlatformAccount) {
   }
   if (account.directorGranted) return {
     name: '完全导播', source: '独立授权',
-    detail: '可观战的公开赛事、本人主办赛事、公开排位和公开休闲。不含好友房。',
+    detail: independentDirectorScope,
   }
   if (account.organizerOfTournament) return {
     name: '仅本人赛事', source: '赛事主办者', detail: '仅能导播本人主办赛事中可观战的桌次。',

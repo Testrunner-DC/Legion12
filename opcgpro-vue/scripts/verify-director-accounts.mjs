@@ -1,6 +1,7 @@
 // Run after L12GeneratedStorage guards and initialization, like verify-director.mjs.
 // Synthetic accounts and loopback-only HTTP / WebSocket routes. No live credentials.
 import assert from 'node:assert/strict'
+import { EventEmitter, once } from 'node:events'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
@@ -65,7 +66,7 @@ const rows = Array.from({length:18},(_,index)=>({
   directorGranted:index===0||index===5||index>=7, organizerOfTournament:index===2,
   tournamentEligibilityStatus:index===3?'approved':'none',
 }))
-const queries=[], writes=[], spectate=[], errors=[]
+const queries=[], writes=[], spectate=new EventEmitter(), errors=[]
 let conflict=false
 async function api(route, url) {
   const q=Object.fromEntries(url.searchParams)
@@ -126,7 +127,7 @@ try{
     if(msg.type==='listSpectatableRooms') send({type:'spectatableRooms',requestId:msg.requestId,page:1,total:3,
       rows:['ranked','casual','friendly'].map(mode=>({mode,ticket:mode,round:2,spectators:1,
         players:['玩家甲','玩家乙'].map(name=>({name,masterName:'主宰',masterId:'S01-01M1'}))}))})
-    if(msg.type==='spectatePublicRoom')spectate.push(msg)
+    if(msg.type==='spectatePublicRoom')spectate.emit('request',msg)
   }))
   const load=async params=>{await page.goto(origin+'/account-fixture?'+params);await page.locator('.account-row').first().waitFor()}
   const btn=name=>page.getByRole('button',{name,exact:true})
@@ -175,7 +176,7 @@ try{
   assert.equal(await reason.getAttribute('maxlength'),'500')
   await reason.fill('  转播安排  ')
   await btn('授予完全导播').click()
-  assert.match(await risk.innerText(),/合成1[\s\S]*转播安排[\s\S]*双方手牌/)
+  assert.match(await risk.innerText(),/合成1[\s\S]*转播安排[\s\S]*双方手牌[\s\S]*公开好友房[\s\S]*不能导播本人对局/)
   await btn('取消').click()
   assert.equal(writes.length,0)
   await btn('授予完全导播').click()
@@ -183,6 +184,7 @@ try{
   await btn('撤销完全导播').waitFor()
   assert.deepEqual(writes,[{granted:true,reason:'转播安排',expectedPermissionVersion:7}])
   assert.match(await drawer.innerText(),/独立授权[\s\S]*版本 8/)
+  assert.match(await drawer.innerText(),/公开排位、公开休闲和公开好友房/)
   assert.equal(await reason.inputValue(),'')
   await shot('director-granted')
   await close()
@@ -256,14 +258,21 @@ try{
   await page.evaluate(()=>Object.assign(window.fixture.platformState.account,{directorGranted:false,tournamentEligibilityStatus:'approved'}))
   await hint.waitFor({state:'detached'})
   await resize(1440)
-  await page.evaluate(()=>window.fixture.platformState.account.directorGranted=true)
-  await btn('导播').first().waitFor()
-  assert.equal(await btn('导播').count(),2)
-  await page.evaluate(()=>window.fixture.platformState.account.role='admin')
-  await btn('导播').nth(2).waitFor()
-  await btn('导播').nth(2).click()
-  await page.waitForTimeout(150)
-  assert.deepEqual(spectate,[{type:'spectatePublicRoom',ticket:'friendly',director:true}])
+  assert.equal(await btn('导播').count(),0)
+  const friendly={type:'spectatePublicRoom',ticket:'friendly',director:true}
+  for (const role of ['player','admin']) {
+    if (role==='admin') await page.goto(origin+'/account-fixture?watch')
+    await page.evaluate(role=>Object.assign(window.fixture.platformState.account,{
+      role,directorGranted:role==='player',tournamentEligibilityStatus:'none',
+    }),role)
+    await btn('导播').nth(2).waitFor()
+    assert.equal(await btn('导播').count(),3)
+    const [[request]]=await Promise.all([
+      once(spectate,'request',{signal:AbortSignal.timeout(5000)}),
+      btn('导播').nth(2).click(),
+    ])
+    assert.deepEqual(request,friendly)
+  }
   assert.deepEqual(errors,[])
   console.log('PASS synthetic account queries, '+keys.length+' named permissions, draft isolation, versioned grant/revoke, conflict, sample, 320/390/1440, public watch gates')
 }finally{await browser?.close();await server.close()}
