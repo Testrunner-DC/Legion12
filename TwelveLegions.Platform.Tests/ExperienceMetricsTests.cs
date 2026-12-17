@@ -14,6 +14,76 @@ namespace TwelveLegions.Platform.Tests;
 [Collection("Platform environment")]
 public sealed class ExperienceMetricsTests(ITestOutputHelper output)
 {
+    [Fact]
+    public void WriterPeaksKeepOneOperationAndCountOnlyReturnedCommits()
+    {
+        var metrics = new L12ExperienceMetrics();
+        Parallel.For(1, 65, n => metrics.RecordWrite(MatchWriteKind.Append, 2 * n, 3 * n, n));
+        metrics.RecordWrite(MatchWriteKind.Append, 999, 1, null);
+        metrics.RecordWrite(MatchWriteKind.Start, 2, 99, null);
+        var view = metrics.Snapshot();
+        Assert.Equal(new L12MatchWritePeak(128, 192, 64), view.MatchWritePeaks["Append"]);
+        Assert.Equal(new L12MatchWritePeak(2, 99, null), view.MatchWritePeaks["Start"]);
+        Assert.Equal(65, view.Timings["write.Append.wait"].Take(11).Sum());
+        Assert.Equal(1, view.Timings["write.Append.hold"][11]);
+        Assert.Equal(64, view.Timings["write.Append.commit"].Take(11).Sum());
+        Assert.False(view.Timings.ContainsKey("write.Start.commit"));
+        Assert.False(view.MatchWritePeaks.ContainsKey("Complete"));
+        Assert.Equal(2, view.MatchWritePeaks.Count);
+    }
+
+    [Fact]
+    public async Task WriterTimingsCoverRollbackRetryDuplicateAndCompletionWithoutIdentity()
+    {
+        using var f = new RankedIdentityFixture();
+        var matchId = Guid.NewGuid().ToString("N");
+        var game = new L12GameEngine(f.Catalog, matchId, "QA4000", 83125, ["甲", "乙"], [0, 1],
+            skipPreparation: true, stateFormatVersion: L12PersistenceContract.CurrentStateFormatVersion);
+        var path = Path.Combine(Path.GetTempPath(), $"l12-write-{matchId}.db");
+        try
+        {
+            await using var recorder = new MatchRecorder(path);
+            recorder.AttachCatalog(f.Catalog);
+            await recorder.InitializeAsync();
+            static long Count(L12ExperienceView view, string key) =>
+                view.Timings.GetValueOrDefault("write." + key)?.Take(11).Sum() ?? 0;
+            var before = L12ExperienceMetrics.Current.Snapshot();
+            recorder.StorageFailureInjector = stage =>
+            {
+                if (stage == "before-match-start-commit") throw new IOException("test rollback");
+            };
+            await Assert.ThrowsAsync<IOException>(() => recorder.StartAsync(game));
+            recorder.StorageFailureInjector = null;
+            await recorder.StartAsync(game);
+            var command = new L12GmCommand("setLife", 0, Value: 10);
+            var result = game.HandleGm(command);
+            Assert.True(result.Accepted);
+            var json = JsonSerializer.Serialize(command);
+            await recorder.AppendAsync(game, 1, -1, json, result, "same-request");
+            await recorder.AppendAsync(game, 1, -1, json, result, "same-request");
+            Assert.Equal(game.ComputeStateHash(), (await recorder.LoadJournalEngineAsync(matchId))!.Engine.ComputeStateHash());
+            game.ConcludeByAuthority(0, "test");
+            await recorder.AppendAuthorityAsync(game, 2, "test");
+            await recorder.CompleteAsync(game);
+            var after = L12ExperienceMetrics.Current.Snapshot();
+            long Delta(string key) => Count(after, key) - Count(before, key);
+            Assert.Equal(2, Delta("Start.wait"));
+            Assert.Equal(2, Delta("Start.hold"));
+            Assert.Equal(1, Delta("Start.commit"));
+            Assert.Equal(3, Delta("Append.commit"));
+            Assert.Equal(1, Delta("Complete.commit"));
+            Assert.DoesNotContain(matchId, JsonSerializer.Serialize(after));
+            foreach (var peak in after.MatchWritePeaks.Values)
+                if (peak.CommitMs.HasValue) Assert.InRange(peak.CommitMs.Value, 0, peak.HoldMs);
+        }
+        finally
+        {
+            using var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path}");
+            Microsoft.Data.Sqlite.SqliteConnection.ClearPool(db);
+            File.Delete(path);
+        }
+    }
+
     private static readonly byte[] V1 = Encoding.UTF8.GetBytes("""
         {"v":1,"msg":2,"parse":[1,1],"handler":[2,1],"bytes":500,"long":1,"frameMax":30000,"pending":[1,1,1],"ready":1,"elapsed":1}
         """);

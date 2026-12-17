@@ -8,9 +8,44 @@ internal enum ExperienceMode { None, Ordinary, Ranked, Tournament, Sandbox, Spec
 internal enum ExperienceStage { Gate, Permission, Player, Spectator, Encode, Queue, Prepare, Send }
 internal enum SaveEntry { Other, Registration, Login, LoginDenied, Logout, Settings, PrivateDeck, Friend, Ranked, Tournament, Admin, Maintenance }
 
+internal enum MatchWriteKind { Start, Append, Complete, Maintenance }
+
+// One sample per admitted operation. Timestamps only while the writer is held.
+// An exception before or during CommitAsync must not look like a fast commit.
+internal struct MatchWriteTiming
+{
+    private long _queued, _acquired, _commitStart, _commitEnd;
+
+    internal static MatchWriteTiming Begin() => L12ExperienceMetrics.Enabled
+        ? new MatchWriteTiming { _queued = Stopwatch.GetTimestamp() } : default;
+    internal void Acquired() { if (L12ExperienceMetrics.Enabled) _acquired = Stopwatch.GetTimestamp(); }
+    internal void Committing() { if (L12ExperienceMetrics.Enabled) _commitStart = Stopwatch.GetTimestamp(); }
+    internal void Committed() { if (L12ExperienceMetrics.Enabled) _commitEnd = Stopwatch.GetTimestamp(); }
+
+    internal readonly void Released(MatchWriteKind kind)
+    {
+        if (!L12ExperienceMetrics.Enabled) return;
+        try
+        {
+            var end = Stopwatch.GetTimestamp();
+            L12ExperienceMetrics.Current.RecordWrite(kind,
+                Stopwatch.GetElapsedTime(_queued, _acquired).TotalMilliseconds,
+                Stopwatch.GetElapsedTime(_acquired, end).TotalMilliseconds,
+                _commitEnd == 0 ? null : Stopwatch.GetElapsedTime(_commitStart, _commitEnd).TotalMilliseconds);
+        }
+        catch { } // Telemetry must never replace a business result or a storage exception.
+    }
+}
+
+public sealed record L12MatchWritePeak(double WaitMs, double HoldMs, double? CommitMs);
+
 public sealed record L12ExperienceView(DateTimeOffset Since, int[] UpperBoundsMs,
     Dictionary<string, long> Client, Dictionary<string, long[]> Timings,
-    Dictionary<string, L12SaveTotals> Saves);
+    Dictionary<string, L12SaveTotals> Saves)
+{
+    // Slowest writer hold per operation, with its own wait and commit. Process lifetime only.
+    public Dictionary<string, L12MatchWritePeak> MatchWritePeaks { get; init; } = new();
+}
 public sealed record L12SaveTotals(long Attempts, long Failures, long Rows, long SnapshotBytes,
     long AllocatedBytes, long WalDeltaBytes, long MissingAllocation, long MissingWal, long MissingRows)
 {
@@ -97,6 +132,32 @@ internal sealed class L12ExperienceMetrics
         if (!Enabled || mode == ExperienceMode.None || start == 0) return;
         Current._rooms[(int)mode * StageCount + (int)stage].Add(
             Stopwatch.GetElapsedTime(start).TotalMilliseconds, failed, timeout);
+    }
+
+    private sealed class WriteRow
+    {
+        internal readonly Histogram Wait = new(), Hold = new(), Commit = new();
+        internal L12MatchWritePeak? Peak;
+    }
+
+    private readonly WriteRow[] _writes = Rows<WriteRow>(Enum.GetValues<MatchWriteKind>().Length);
+
+    internal void RecordWrite(MatchWriteKind kind, double waitMs, double holdMs, double? commitMs)
+    {
+        if (!Enabled) return;
+        var row = _writes[(int)kind];
+        row.Wait.Add(waitMs, !commitMs.HasValue);
+        row.Hold.Add(holdMs, !commitMs.HasValue);
+        if (commitMs is { } ms) row.Commit.Add(ms);
+        var peak = Volatile.Read(ref row.Peak);
+        if (peak is not null && peak.HoldMs >= holdMs) return;
+        var candidate = new L12MatchWritePeak(waitMs, holdMs, commitMs);
+        while (peak is null || peak.HoldMs < holdMs)
+        {
+            var previous = Interlocked.CompareExchange(ref row.Peak, candidate, peak);
+            if (ReferenceEquals(previous, peak)) break;
+            peak = previous;
+        }
     }
 
     private sealed class SaveRow
@@ -294,6 +355,15 @@ internal sealed class L12ExperienceMetrics
             row.Total.Copy(timings, $"save.{entry}");
             row.Commit.Copy(timings, $"commit.{entry}");
         }
-        return new(_since, [.. Bounds], client, timings, saves);
+        var view = new L12ExperienceView(_since, [.. Bounds], client, timings, saves);
+        foreach (var kind in Enum.GetValues<MatchWriteKind>())
+        {
+            var row = _writes[(int)kind];
+            row.Wait.Copy(timings, $"write.{kind}.wait");
+            row.Hold.Copy(timings, $"write.{kind}.hold");
+            row.Commit.Copy(timings, $"write.{kind}.commit");
+            if (Volatile.Read(ref row.Peak) is { } peak) view.MatchWritePeaks.Add(kind.ToString(), peak);
+        }
+        return view;
     }
 }

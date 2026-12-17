@@ -389,12 +389,14 @@ public sealed partial class MatchRecorder
         var currentLocations = CaptureLocations(engine.State);
         L12SyntheticRecorderObservation.Record(L12SyntheticRecorderObservation.Append,
             L12SyntheticRecorderObservation.WaitStarted);
+        var timing = MatchWriteTiming.Begin();
         if (inactivityMaintenance)
         {
             if (!InactivityWriteAvailable || !_appendWriteGate.Wait(0)) return false;
             Volatile.Write(ref _inactivityWriteCancellation, budget);
         }
         else await EnterForegroundAppendAsync();
+        timing.Acquired();
         L12SyntheticRecorderObservation.Record(L12SyntheticRecorderObservation.Append,
             L12SyntheticRecorderObservation.Acquired);
         AppendWriter? writer = null;
@@ -462,7 +464,9 @@ public sealed partial class MatchRecorder
                     budget!.Token.ThrowIfCancellationRequested();
                     inactivityCommit.Attempted = true;
                 }
+                timing.Committing();
                 await transaction.CommitAsync();
+                timing.Committed();
                 if (inactivityCommit is not null)
                 {
                     inactivityCommit.Committed = true;
@@ -679,7 +683,9 @@ public sealed partial class MatchRecorder
             budget?.Token.ThrowIfCancellationRequested();
             if (inactivityCommit is not null) inactivityCommit.Attempted = true;
             if (inactivityMaintenance) StorageFailureInjector?.Invoke("before-inactivity-native-commit");
+            timing.Committing();
             await transaction.CommitAsync();
+            timing.Committed();
             if (inactivityMaintenance) StorageFailureInjector?.Invoke("after-inactivity-native-commit");
             if (inactivityCommit is not null) inactivityCommit.Committed = true;
             engine.ClearDisasterSetupObservations();
@@ -718,6 +724,7 @@ public sealed partial class MatchRecorder
                 _appendWriteGate.Release();
             }
             else ExitForegroundAppend(writer, reusable, append: true);
+            timing.Released(inactivityMaintenance ? MatchWriteKind.Maintenance : MatchWriteKind.Append);
         }
     }
 

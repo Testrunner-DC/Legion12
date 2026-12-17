@@ -228,7 +228,9 @@ public sealed partial class MatchRecorder : IAsyncDisposable
         }
         // Join the same queue as command writes instead of racing them for
         // SQLite's single writer and waiting through native busy retries.
+        var timing = MatchWriteTiming.Begin();
         await EnterForegroundAppendAsync();
+        timing.Acquired();
         try
         {
             await using var connection = await OpenWriteConnectionAsync();
@@ -294,9 +296,15 @@ public sealed partial class MatchRecorder : IAsyncDisposable
             }
             StorageFailureInjector?.Invoke(rankedRuntime is null
                 ? "before-match-start-commit" : "before-ranked-start-commit");
+            timing.Committing();
             await transaction.CommitAsync();
+            timing.Committed();
         }
-        finally { ExitForegroundAppend(); }
+        finally
+        {
+            ExitForegroundAppend();
+            timing.Released(MatchWriteKind.Start);
+        }
         engine?.ClearDisasterSetupObservations();
         if (journalV2)
         {
@@ -355,7 +363,9 @@ public sealed partial class MatchRecorder : IAsyncDisposable
         var finalHash = engine.ComputeStateHash();
         L12SyntheticRecorderObservation.Record(L12SyntheticRecorderObservation.Complete,
             L12SyntheticRecorderObservation.WaitStarted);
+        var timing = MatchWriteTiming.Begin();
         await EnterForegroundAppendAsync();
+        timing.Acquired();
         L12SyntheticRecorderObservation.Record(L12SyntheticRecorderObservation.Complete,
             L12SyntheticRecorderObservation.Acquired);
         try
@@ -366,7 +376,9 @@ public sealed partial class MatchRecorder : IAsyncDisposable
             var changed = await CompleteMatchInTransactionAsync(connection, transaction, engine,
                 finalHash, tournamentId, tournamentMatchId);
             StorageFailureInjector?.Invoke("before-match-complete-commit");
+            timing.Committing();
             await transaction.CommitAsync();
+            timing.Committed();
             _factLocationBaselines.TryRemove(engine.State.MatchId, out _);
             InvalidateLiveAnalyticsCache();
             return changed;
@@ -381,6 +393,7 @@ public sealed partial class MatchRecorder : IAsyncDisposable
             L12SyntheticRecorderObservation.Record(L12SyntheticRecorderObservation.Complete,
                 L12SyntheticRecorderObservation.HoldEnded);
             ExitForegroundAppend();
+            timing.Released(MatchWriteKind.Complete);
         }
     }
 
