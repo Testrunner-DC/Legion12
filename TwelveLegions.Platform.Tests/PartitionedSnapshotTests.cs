@@ -204,6 +204,8 @@ public sealed class PartitionedSnapshotTests(Xunit.Abstractions.ITestOutputHelpe
         value.SetValue(row, replacement);
         f.Store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.4));
         Assert.False(f.Store.LastSavePatchedCore || f.Store.LastSaveReusedHistory);
+        Assert.Equal("history-changed", f.Store.LastSuffixOutcome);
+        Assert.Equal(0d, f.Store.LastSuffixAttemptMs);
         var fresh = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
         Assert.Equal(replacement, value.GetValue(Rows(fresh, "ContentVersions")[content.Count - 1]));
     }
@@ -213,12 +215,17 @@ public sealed class PartitionedSnapshotTests(Xunit.Abstractions.ITestOutputHelpe
     {
         using var f = new RankedIdentityFixture();
         var user = f.CreateAccount("growthproof");
+        f.Store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.22));
+        Assert.Equal("no-anchor", f.Store.LastSuffixOutcome);
         SeedHistory(f.Store);
+        Assert.Equal("ineligible", f.Store.LastSuffixOutcome);
         var account = Rows(f.Store, "Accounts")[Rows(f.Store, "Accounts").Count - 1]!;
         var reason = account.GetType().GetProperty("DisabledReason")!;
         reason.SetValue(account, new string('x', 80000));
         f.Store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.54));
         Assert.False(f.Store.LastSavePatchedCore);
+        Assert.Equal("no-space", f.Store.LastSuffixOutcome);
+        Assert.Equal(0d, f.Store.LastSuffixAttemptMs);
         reason.SetValue(account, "short");
         f.Store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.35));
         Assert.True(f.Store.LastSavePatchedCore);
@@ -617,6 +624,8 @@ public sealed class PartitionedSnapshotTests(Xunit.Abstractions.ITestOutputHelpe
         if (!beforeOpen) ChangePadding();
         Assert.True(fresh.Login("coldguard", "Password123!").Success);
         Assert.False(fresh.LastSavePatchedCore || fresh.LastSaveReusedHistory);
+        Assert.Equal(beforeOpen ? "no-proof" : "header", fresh.LastSuffixOutcome);
+        Assert.Equal(!beforeOpen && L12ExperienceMetrics.Enabled, fresh.LastSuffixAttemptMs > 0);
         VerifyCore(f.Path);
         Assert.True(fresh.Login("coldguard", "Password123!").Success);
         Assert.True(fresh.LastSavePatchedCore && fresh.LastSaveReusedHistory);
@@ -639,9 +648,23 @@ public sealed class PartitionedSnapshotTests(Xunit.Abstractions.ITestOutputHelpe
         }
         f.Store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.38));
         Assert.False(f.Store.LastSavePatchedCore || f.Store.LastSaveReusedHistory);
+        Assert.Equal("checksum", f.Store.LastSuffixOutcome);
+        var failedAttemptMs = f.Store.LastSuffixAttemptMs;
+        Assert.Equal(L12ExperienceMetrics.Enabled, failedAttemptMs > 0);
         VerifyCore(f.Path);
+        f.Store.StorageFailureInjector = stage =>
+        {
+            if (stage == "before-commit") throw new IOException("uncommitted suffix");
+        };
+        Assert.Throws<L12PlatformStorageUnavailableException>(() =>
+            f.Store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.28)));
+        f.Store.StorageFailureInjector = null;
+        Assert.Equal("checksum", f.Store.LastSuffixOutcome);
+        Assert.Equal(failedAttemptMs, f.Store.LastSuffixAttemptMs);
         f.Store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.18));
         Assert.True(f.Store.LastSavePatchedCore && f.Store.LastSaveReusedHistory);
+        Assert.Equal("patched", f.Store.LastSuffixOutcome);
+        Assert.Equal(0d, f.Store.LastSuffixAttemptMs);
         VerifyCore(f.Path);
     }
 

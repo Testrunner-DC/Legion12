@@ -265,4 +265,58 @@ for (const exit of ['grant', 'cancel', 'reset']) {
   flight.prepareVisualOwner(makeOwner('late'))
   assert.deepEqual(disposed, ['back','face','late'], 'a late decode cannot reacquire a settled reservation')
 }
-console.log('Presentation sequence coordinator passed: 56/56 assertions')
+// Exercise both possible winners without a real browser clock. The ordinary
+// entry is the only opt-in, and the normal timer must remain sufficient.
+function frameFixture(preferEntryFrame = true) {
+  const frames = new Map(), timers = [], api = {}
+  let serial = 0
+  const js = ts.transpileModule(source, { compilerOptions: {
+    module:ts.ModuleKind.CommonJS, target:ts.ScriptTarget.ES2022,
+  } }).outputText
+  new Function('exports', 'requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', js)(
+    api, callback => { frames.set(++serial, callback); return serial },
+    id => frames.delete(id), callback => timers.push(callback))
+  const ownership = []
+  const c = api.createPresentationSequenceCoordinator(undefined, (_, held) => ownership.push(held))
+  const item = c.reserve(2, 20, { role:'entry-movement', visualKey:'card',
+    transactionKey:'entry', sourceInstanceId:'card', preferEntryFrame })
+  item.prepareVisualOwner({ show() {}, hide() {}, dispose() {} })
+  const grant = item.waitUntilGranted()
+  const state = () => c.reservationState({ role:'entry-movement' })
+  assert.equal(state(), 'pending', 'no grant before all watchers can reserve')
+  assert.equal(frames.size, Number(preferEntryFrame))
+  return { c, item, grant, frames, state, ownership, tick: () => timers.shift()() }
+}
+for (const winner of ['frame', 'timer', 'no-opt-in']) {
+  const f = frameFixture(winner !== 'no-opt-in')
+  if (winner === 'frame') {
+    const [id, callback] = f.frames.entries().next().value
+    f.frames.delete(id)
+    callback()
+    assert.equal(f.state(), 'active')
+  }
+  f.tick()
+  assert.equal(f.state(), 'active')
+  assert.equal(f.frames.size, 0)
+  ;(await f.grant)()
+  assert.deepEqual(f.ownership, [true, false], 'single visual lease with ' + winner)
+}
+for (const interruption of ['pause', 'cancel', 'reset', 'earlier']) {
+  const f = frameFixture()
+  if (interruption === 'pause') f.item.setPaused(true)
+  if (interruption === 'cancel') f.item.cancel()
+  if (interruption === 'reset') f.c.reset()
+  if (interruption === 'earlier') f.c.reserve(1, 10)
+  assert.equal(f.frames.size, 0, 'withdraw frame on ' + interruption)
+  f.tick()
+  assert.notEqual(f.state(), 'active')
+  if (interruption === 'pause') {
+    f.item.setPaused(false)
+    f.tick()
+    assert.equal(f.state(), 'active')
+    ;(await f.grant)()
+  }
+  f.c.reset()
+  assert.deepEqual(f.ownership, [true, false])
+}
+console.log('Presentation sequence coordinator passed, including both wakeups and 4 interruption scenarios')

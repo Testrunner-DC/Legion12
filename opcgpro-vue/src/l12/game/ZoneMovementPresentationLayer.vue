@@ -1503,6 +1503,7 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
   const reservations = drafts.map(({ event, draft }) => {
     const visualKey = draft.card?.instanceId
     const reservation = props.sequenceCoordinator.reserve(event.sequence, 20, {
+      preferEntryFrame: draft.ordinaryPlayStartedAt !== undefined,
       visualKey,
       role: draft.entryTransactionKey ? 'entry-movement' : undefined,
       sourceInstanceId: draft.entryTransactionKey ? draft.card?.instanceId : undefined,

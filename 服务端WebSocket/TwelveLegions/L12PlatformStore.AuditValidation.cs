@@ -13,6 +13,8 @@ public sealed partial class L12PlatformStore
     // A future direct-ledger writer must use the ordinary validating Append path.
     private sealed class ValidatedAuditAppend
     {
+        internal int ReusedRows { get; init; }
+        internal int CheckedRows { get; init; }
         private readonly SqliteConnection _connection;
         private readonly SqliteTransaction _transaction;
         private readonly Dictionary<string, AuditContentIdentity> _verified;

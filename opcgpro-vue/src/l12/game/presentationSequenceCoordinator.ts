@@ -15,6 +15,7 @@ export type PresentationReservationQuery = {
 }
 
 export type PresentationReservationOptions = {
+  preferEntryFrame?: boolean
   visualKey?: string
   role?: PresentationReservationRole
   sourceInstanceId?: string
@@ -61,6 +62,12 @@ export function createPresentationSequenceCoordinator(
   let active: PendingPresentation | null = null
   let nextOrder = 0
   let scheduled = false
+  let entryFrame: number | undefined
+  const cancelEntryFrame = () => {
+    if (entryFrame === undefined) return
+    cancelAnimationFrame(entryFrame)
+    entryFrame = undefined
+  }
   let lastBusy = false
 
   const comparePresentations = (left: PendingPresentation, right: PendingPresentation) => {
@@ -182,7 +189,6 @@ export function createPresentationSequenceCoordinator(
   const PRESENTATION_STALL_MS = 600
 
   const pump = () => {
-    scheduled = false
     if (active) return
     const next = [...pending]
       .filter(item => !item.cancelled && !blockedByEntry(item))
@@ -214,7 +220,11 @@ export function createPresentationSequenceCoordinator(
     // Let every watcher reserve the current authoritative batch before the
     // first animation starts.  This removes component mount/watch ordering
     // from the visible event order.
-    setTimeout(pump, 0)
+    setTimeout(() => {
+      scheduled = false
+      cancelEntryFrame()
+      pump()
+    }, 0)
   }
 
   const reserve = (sequence: number, priority = 50,
@@ -237,6 +247,7 @@ export function createPresentationSequenceCoordinator(
       resolve: resolveGrant,
     }
     if (!item.sourceInstanceId || !item.transactionKey) item.role = undefined
+    cancelEntryFrame()
     pending.add(item)
     onReservationChange?.()
     notifyBusy()
@@ -245,9 +256,22 @@ export function createPresentationSequenceCoordinator(
       waitUntilGranted: () => {
         item.ready = true
         schedulePump()
+        // A lone public entry is ready only after the Vue batch and its visual
+        // handoff. Race the normal task at the next frame, never synchronously.
+        // A second reservation withdraws this shortcut, even if it later cancels.
+        if (options.preferEntryFrame && item.role === 'entry-movement' && item.visualOwner
+          && !active && !item.paused && pending.size === 1 && pending.has(item)
+          && entryFrame === undefined && typeof requestAnimationFrame === 'function'
+          && typeof cancelAnimationFrame === 'function') {
+          entryFrame = requestAnimationFrame(() => {
+            entryFrame = undefined
+            if (pending.size === 1 && pending.has(item) && item.role === 'entry-movement') pump()
+          })
+        }
         return granted
       },
       setPaused: paused => {
+        if (paused && pending.has(item)) cancelEntryFrame()
         item.paused = paused
         if (item.visualKey && item.visualOwner) {
           const current = activeVisualOwners.get(item.visualKey)
@@ -273,6 +297,7 @@ export function createPresentationSequenceCoordinator(
       },
       cancel: () => {
         if (item.cancelled) return
+        if (pending.has(item)) cancelEntryFrame()
         item.cancelled = true
         pending.delete(item)
         releaseVisualOwner(item)
@@ -305,6 +330,7 @@ export function createPresentationSequenceCoordinator(
   const clearPresentationFacts = () => presentationFacts.clear()
 
   const reset = () => {
+    cancelEntryFrame()
     const owners = new Set<PreparedVisualOwner>()
     for (const item of pending) if (item.visualOwner) owners.add(item.visualOwner)
     if (active?.visualOwner) owners.add(active.visualOwner)

@@ -63,6 +63,13 @@ public sealed record L12SavePeak(double TotalMs, double PrepareMs, double SqlWri
 {
     public double OpenAndSchemaMs { get; init; }
     public double AdmissionAndAuditMs { get; init; }
+    // MergeAuditMs is included in AdmissionAndAuditMs. SuffixAttemptMs counts
+    // only an unsuccessful patch probe, separately from prepare and SQL write.
+    public double MergeAuditMs { get; init; }
+    public int AuditRows { get; init; }
+    public int ReusedAuditRows { get; init; }
+    public string? SuffixOutcome { get; init; }
+    public double SuffixAttemptMs { get; init; }
     public double DomainSyncMs { get; init; }
     public double VerifyAndAppendMs { get; init; }
     public int SuffixBytesWritten { get; init; }
@@ -74,6 +81,9 @@ internal struct L12SavePhases
     internal double Prepare, SqlWrite, Stream, RollbackImage, IndexAndAnchor;
     internal double OpenAndSchema, AdmissionAndAudit, DomainSync, VerifyAndAppend;
     internal int SuffixBytesWritten;
+    internal double MergeAudit, SuffixAttempt;
+    internal int AuditRows, ReusedAuditRows;
+    internal string? SuffixOutcome;
     internal bool ReusedHistory;
     private long _start;
 
@@ -217,6 +227,8 @@ internal sealed class L12ExperienceMetrics
         {
             OpenAndSchemaMs = phases.OpenAndSchema, AdmissionAndAuditMs = phases.AdmissionAndAudit,
             DomainSyncMs = phases.DomainSync, VerifyAndAppendMs = phases.VerifyAndAppend,
+            MergeAuditMs = phases.MergeAudit, AuditRows = phases.AuditRows, ReusedAuditRows = phases.ReusedAuditRows,
+            SuffixOutcome = phases.SuffixOutcome, SuffixAttemptMs = phases.SuffixAttempt,
             SuffixBytesWritten = phases.SuffixBytesWritten, ReusedHistory = phases.ReusedHistory,
         };
         while (peak is null || peak.TotalMs < candidate.TotalMs)

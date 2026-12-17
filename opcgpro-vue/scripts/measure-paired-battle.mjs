@@ -324,6 +324,8 @@ async function startInputSampling(page, base) {
   }
 }
 
+// Only the loopback QA transform can force the old timer-only scheduler.
+const entryTimerOnly = process.env.L12_PAIRED_ENTRY_TIMER_ONLY === '1'
 const server = await createServer({ root, configLoader: 'runner', cacheDir, logLevel: 'error',
   server: { host: '127.0.0.1', port: 0, hmr: false }, plugins: [{
     name: 'paired-battle-timing', enforce: 'pre',
@@ -340,13 +342,29 @@ const server = await createServer({ root, configLoader: 'runner', cacheDir, logL
       }
       if (id.endsWith('/src/l12/game/useL12ActionAudio.ts'))
         return inject(code, 'context = new Constructor()', 'const start = performance.timeOrigin + performance.now(); context = new Constructor(); window.pairedAudioContext = context; window.pairedAudioInit = performance.timeOrigin + performance.now() - start; window.pairedAudioStarts?.push([start, performance.timeOrigin + performance.now()])')
+      if (id.endsWith('/src/l12/game/presentationSequenceCoordinator.ts')) {
+        const marker = 'entryFrame = requestAnimationFrame(() => {'
+        return inject(code, marker, marker + `
+          if (window.pairedStages) window.pairedStages.EntryFrame ??= performance.timeOrigin + performance.now()`)
+      }
       if (id.endsWith('/src/l12/game/ZoneMovementPresentationLayer.vue')) {
         const original = 'function movementDuration(movement: Movement) {'
         const gate = 'if (transactionBatch) finalizeMovementTransactionBatch'
         // Count the facts independently of which timing branch the UI takes.
         // Test-only boundaries. Record the first visit, including time spent
         // waiting for image preparation and a grant before creating the flight.
-        let timed = code
+        const preference = 'preferEntryFrame: draft.ordinaryPlayStartedAt !== undefined'
+        let timed = inject(code, preference, entryTimerOnly ? 'preferEntryFrame: false' : preference)
+        const mark = name => `if (window.pairedStages) window.pairedStages.${name} ??= performance.timeOrigin + performance.now()`
+        timed = inject(timed, 'activeGhostAnimation.onfinish = finish', `
+          const stages = window.pairedStages
+          animation.ready.then(() => {
+            if (stages && stages === window.pairedStages) stages.AnimationReady ??= performance.timeOrigin + performance.now()
+          }, () => {})
+          activeGhostAnimation.onfinish = () => { ${mark('NaturalFinish')}; finish() }`)
+        const timer = 'setTimeout(finish, duration + replayDuration(80, 20))'
+        assert.equal(timed.split(timer).length, 3)
+        timed = timed.replaceAll(timer, `setTimeout(() => { ${mark('TimeoutFinish')}; finish() }, duration + replayDuration(80, 20))`)
         for (const [name, marker] of [
           ['Draft', gate], ['Reserved', 'await nextTick()'],
           ['Rendered', 'if (movement?.holderWrapper && movement.visualOwner)'],
@@ -507,7 +525,7 @@ try {
       Object.entries(trace.stages).map(([name, stamp]) => [prefix + name, ms(stamp)]))
     console.log('sample ' + JSON.stringify({
       ...stages('actor', own), ...stages('peer', peer),
-      play: Number(play), decision: Number(decision), cpuRate, motionIndex,
+      play: Number(play), decision: Number(decision), cpuRate, motionIndex, entryTimerOnly: Number(entryTimerOnly),
       publishedArt: Number(!!artRoot), ownArt: own.art, peerArt: peer.art,
       actorHandReads: own.handReads, peerHandReads: peer.handReads,
       ownEntryMs: own.entryDuration, peerEntryMs: peer.entryDuration,

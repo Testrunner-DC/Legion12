@@ -162,7 +162,9 @@ public sealed class ExperienceMetricsTests(ITestOutputHelper output)
             var peak = Assert.IsType<L12SavePeak>(read.Saves["Login"].Peak);
             Assert.True(peak.SnapshotBytes > 0 && peak.PrepareMs > 0 && peak.SqlWriteMs > 0);
             Assert.True(peak.StreamMs > 0 && peak.RollbackImageMs > 0 && peak.IndexAndAnchorMs > 0);
-            Assert.InRange(peak.PrepareMs + peak.SqlWriteMs + peak.StreamMs + peak.RollbackImageMs
+            Assert.InRange(peak.MergeAuditMs, double.Epsilon, peak.AdmissionAndAuditMs);
+            Assert.InRange(peak.ReusedAuditRows, 0, peak.AuditRows);
+            Assert.InRange(peak.PrepareMs + peak.SqlWriteMs + peak.StreamMs + peak.RollbackImageMs + peak.SuffixAttemptMs
                 + peak.IndexAndAnchorMs + peak.CommitMs + peak.OpenAndSchemaMs + peak.AdmissionAndAuditMs
                 + peak.DomainSyncMs + peak.VerifyAndAppendMs, 0, peak.TotalMs + 0.001);
             Assert.Equal(before["received"] + 1, read.Client["received"]);

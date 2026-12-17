@@ -122,6 +122,7 @@ public sealed partial class L12PlatformStore
     // unchanged check (every row the merge read back plus every newly staged one), inserted =
     // rows actually written. Kept as guard assertions: a save that replays its own retained
     // ledger has to show it here.
+    internal int LastAuditReusedRows { get; private set; }
     private long _auditComparedRows;
     private long _auditInsertedRows;
     internal (long Compared, long Inserted) LastAuditAppend => (_auditComparedRows, _auditInsertedRows);
@@ -360,6 +361,7 @@ public sealed partial class L12PlatformStore
         var phases = new L12SavePhases();
         var committed = false;
         var operationSucceeded = false;
+        LastAuditReusedRows = 0;
         _auditComparedRows = 0;
         _auditInsertedRows = 0;
         var chatAccountDeletions = _pendingChatAccountDeletions.ToArray();
@@ -389,7 +391,6 @@ public sealed partial class L12PlatformStore
             {
                 if (accountWrite != AccountWrite.None) ConfigureAccountWrite(connection);
                 else if (objectWrite is null) InitializeStorageSchema(connection);
-                FilterMigratedAuditSnapshot(connection, _data);
             }
             var expectedRevision = _data.Version;
             // Deck objects, session rows and hot profile changes share the same
@@ -423,8 +424,17 @@ public sealed partial class L12PlatformStore
             using var transaction = connection.BeginTransaction(deferred: false);
             if (accountWrite != AccountWrite.None) RequireAccountWriteSchema(connection, transaction);
             var initialChanges = L12ExperienceMetrics.Changes(connection);
+            // Filter migrated identities once, inside this transaction.
+            var beforeMerge = phases.ElapsedMs();
             var validatedAudit = audioOnly is null
                 ? MergeIndependentAudit(connection, _data, transaction, prepareAppend: true) : null;
+            if (validatedAudit is not null)
+            {
+                phases.MergeAudit = phases.ElapsedMs() - beforeMerge;
+                phases.AuditRows = validatedAudit.CheckedRows;
+                phases.ReusedAuditRows = validatedAudit.ReusedRows;
+            }
+            LastAuditReusedRows = phases.ReusedAuditRows;
             var completedFinalizationRevision = ReadLatestSeasonFinalizationRevision(connection, transaction);
             if (expectedRevision < completedFinalizationRevision)
                 throw new L12SeasonFinalizationStaleWriteException(
@@ -525,6 +535,8 @@ public sealed partial class L12PlatformStore
             _lastCommittedSnapshot = rollbackSnapshot;
             LastSaveSkippedCoreEncoding = skipped;
             LastSavePatchedCore = patched;
+            LastSuffixOutcome = phases.SuffixOutcome;
+            LastSuffixAttemptMs = phases.SuffixAttempt;
             LastSaveReusedHistory = reusedHistory;
             PublishCommittedSessionActivity(sessionActivity);
             _rankedBroadcastReadAnchor = broadcastReadAnchor;
@@ -1003,39 +1015,71 @@ public sealed partial class L12PlatformStore
         if (!prepareAppend) HydrateAccountRelationshipStorage(connection, data, transaction);
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = """
-            WITH latest AS (
-                SELECT id FROM admin_audit_events ORDER BY created_utc DESC, id DESC LIMIT 5000
-            ), wanted AS (
-                SELECT value AS id FROM json_each($ids)
-                UNION SELECT id FROM latest
-            )
-            SELECT id,created_utc,category,outcome,actor_id,command_id,correlation_id,payload_json,payload_sha256
-            FROM admin_audit_events WHERE id IN (SELECT id FROM wanted)
-            ORDER BY created_utc DESC, id DESC;
-            """;
         var existing = data.AdminAudit.ToDictionary(row => row.Id, StringComparer.Ordinal);
-        // Both validation domains remain complete: every staged identity, including
-        // outside retention, UNION the latest database window. Read overlapping
-        // bodies once, never let retention hide an old conflicting staged identity.
-        command.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(existing.Keys));
-        var present = new HashSet<string>(StringComparer.Ordinal);
-        using var reader = command.ExecuteReader();
-        while (reader.Read())
+        var present = new HashSet<string>(existing.Count, StringComparer.Ordinal);
+        var reused = 0;
+        void MergeRows()
         {
-            existing.TryGetValue(reader.GetString(0), out var previous);
-            var row = ReadValidatedAudit(reader, previous);
-            if (previous is not null && !ReferenceEquals(previous, row)
-                && JsonSerializer.Serialize(previous, PlatformSnapshotJsonOptions)
-                    != JsonSerializer.Serialize(row, PlatformSnapshotJsonOptions))
-                throw new InvalidDataException("独立审计事件同一标识存在冲突正文");
-            existing[row.Id] = row;
-            present.Add(row.Id);
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                // Distinct SQLite storage classes can decode to the same string.
+                // Refuse ambiguous identities before relying on the window count.
+                if (SQLitePCL.raw.sqlite3_column_type(reader.Handle!, 0) != SQLitePCL.raw.SQLITE_TEXT)
+                    throw new InvalidDataException("独立审计事件标识必须为文本");
+                var id = reader.GetString(0);
+                if (!present.Add(id)) throw new InvalidDataException("独立审计事件标识重复");
+                existing.TryGetValue(id, out var previous);
+                if (previous is not null && AuditImages.TryGetValue(previous, out var proof)
+                    && proof.Matches(reader, previous))
+                {
+                    reused++;
+                    continue;
+                }
+                var row = ReadValidatedAudit(reader, previous);
+                if (previous is not null && !ReferenceEquals(previous, row)
+                    && JsonSerializer.Serialize(previous, PlatformSnapshotJsonOptions)
+                        != JsonSerializer.Serialize(row, PlatformSnapshotJsonOptions))
+                    throw new InvalidDataException("独立审计事件同一标识存在冲突正文");
+                if (prepareAppend) VerifiedAuditImage.Remember(reader, row);
+                existing[row.Id] = row;
+            }
+        }
+
+        const string auditColumns = """
+            SELECT id,created_utc,category,outcome,actor_id,command_id,correlation_id,payload_json,payload_sha256
+            FROM admin_audit_events
+            """;
+        if (transaction is null)
+        {
+            // Hydration without a pinned snapshot needs one statement for both domains.
+            command.CommandText = auditColumns + " " + """
+                WHERE id IN (SELECT value FROM json_each($ids)
+                    UNION SELECT id FROM (SELECT id FROM admin_audit_events ORDER BY created_utc DESC,id DESC LIMIT 5000))
+                ORDER BY created_utc DESC,id DESC;
+                """;
+            command.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(existing.Keys));
+            MergeRows();
+        }
+        else
+        {
+            // The latest window usually covers every staged identity. Only an overflowing
+            // ledger can hide an old conflicting id. Query the difference in this same
+            // transaction before applying retention, including staged rows older than it.
+            command.CommandText = auditColumns + " ORDER BY created_utc DESC,id DESC LIMIT 5000;";
+            MergeRows();
+            if (present.Count == 5000 && existing.Count > present.Count)
+            {
+                command.CommandText = auditColumns + " WHERE id IN (SELECT value FROM json_each($ids));";
+                command.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(existing.Keys.Where(id => !present.Contains(id))));
+                MergeRows();
+            }
         }
         data.AdminAudit = existing.Values.OrderByDescending(row => row.CreatedAt).Take(5000).ToList();
         return prepareAppend
             ? new ValidatedAuditAppend(connection, transaction
                 ?? throw new InvalidOperationException("审计验证复用必须在同一事务内"), data.AdminAudit, present)
+                { ReusedRows = reused, CheckedRows = present.Count }
             : null;
     }
 

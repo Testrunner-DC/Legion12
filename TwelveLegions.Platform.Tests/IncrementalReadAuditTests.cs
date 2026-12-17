@@ -115,8 +115,8 @@ public sealed class IncrementalReadAuditTests
         f.Store.ApplyResponsePreference(f.Admin.Id, L12GameEngine.ValidOnlyResponseMode, "synthetic-audit-reuse");
         var measured = scope.Complete();
         Assert.Equal(0, measured.InstrumentationErrors);
-        // Two migration filters and one union of both validation domains.
-        Assert.Equal(3, measured.AuditDomainStatements);
+        // One transaction-local migration filter and one complete window read.
+        Assert.Equal(2, measured.AuditDomainStatements);
         Assert.Equal(before, AuditLedgerDigest(f.Store));
         var restarted = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
         Assert.Equal(L12GameEngine.ValidOnlyResponseMode, restarted.ResponsePreference(f.Admin.Id));
@@ -140,7 +140,8 @@ public sealed class IncrementalReadAuditTests
                 if (stage != "before-audit-append") return;
                 var data = typeof(L12PlatformStore).GetProperty("_data", Private)!.GetValue(f.Store)!;
                 var audits = (System.Collections.IEnumerable)data.GetType().GetProperty("AdminAudit")!.GetValue(data)!;
-                var audit = audits.Cast<object>().Single();
+                var audit = audits.Cast<object>().Single(row =>
+                    (string?)row.GetType().GetProperty("Category")!.GetValue(row) == "analytics");
                 audit.GetType().GetProperty("Comment")!.SetValue(audit, "synthetic conflicting staged body");
             };
         try
@@ -150,6 +151,151 @@ public sealed class IncrementalReadAuditTests
         }
         finally { f.Store.StorageFailureInjector = null; }
         Assert.Equal(core, Scalar(f.Store, "SELECT snapshot_sha256 FROM platform_state;"));
+    }
+
+    private static void WarmAuditMerge(RankedIdentityFixture fixture)
+    {
+        var store = fixture.Store;
+        store.ApplyResponsePreference(fixture.Admin.Id, L12GameEngine.ValidOnlyResponseMode, "audit-cold");
+        store.ApplyResponsePreference(fixture.Admin.Id, L12GameEngine.DefaultResponseMode, "audit-warm");
+        store.ApplyResponsePreference(fixture.Admin.Id, L12GameEngine.ValidOnlyResponseMode, "audit-hit");
+        Assert.True(store.LastAuditReusedRows > 0);
+        Assert.Equal(store.LastAuditAppend.Compared, (long)store.LastAuditReusedRows);
+    }
+
+    [Theory]
+    [InlineData("body")]
+    [InlineData("digest")]
+    [InlineData("body-and-digest")]
+    [InlineData("metadata")]
+    [InlineData("staged")]
+    public void WarmMergeRejectsChangedInputsEvenWithTheSameIdAndRevision(string change)
+    {
+        using var f = new RankedIdentityFixture();
+        var store = f.Store;
+        Append(store, f.Admin, "warm-one");
+        WarmAuditMerge(f);
+        var version = store.Version;
+        var generation = RankedIdentityTestState.CommittedProjection(store);
+        var original = (string)Scalar(store, "SELECT payload_json FROM admin_audit_events WHERE category='analytics';")!;
+        var changed = original.Replace("warm-one", "warm-two", StringComparison.Ordinal);
+        Assert.NotEqual(original, changed);
+        Assert.Equal(original.Length, changed.Length);
+        if (change == "staged")
+        {
+            var data = typeof(L12PlatformStore).GetProperty("_data", Private)!.GetValue(store)!;
+            var rows = (System.Collections.IEnumerable)data.GetType().GetProperty("AdminAudit")!.GetValue(data)!;
+            var item = rows.Cast<object>().Single(row => (string?)row.GetType().GetProperty("Target")!.GetValue(row) == "warm-one");
+            item.GetType().GetProperty("Target")!.SetValue(item, "warm-two");
+        }
+        else if (change == "metadata")
+        {
+            // NULL and empty must not be conflated by a cached metadata comparison.
+            Execute(store, "UPDATE admin_audit_events SET command_id='' WHERE category='analytics';");
+        }
+        else
+        {
+            using var db = Open(store);
+            using var command = db.CreateCommand();
+            command.CommandText = """
+                UPDATE admin_audit_events SET payload_json=$body,payload_sha256=$sha WHERE category='analytics';
+                """;
+            command.Parameters.AddWithValue("$body", change == "digest" ? original : changed);
+            var digestInput = change == "body" ? original : changed;
+            var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(digestInput));
+            command.Parameters.AddWithValue("$sha", Convert.ToHexString(hash).ToLowerInvariant());
+            Assert.Equal(1, command.ExecuteNonQuery());
+        }
+        var ledger = AuditLedgerDigest(store);
+        var core = Scalar(store, "SELECT storage_revision || ':' || snapshot_sha256 FROM platform_state;");
+        Assert.Throws<L12PlatformStorageUnavailableException>(() =>
+            store.ApplyResponsePreference(f.Admin.Id, L12GameEngine.DefaultResponseMode, "audit-reject"));
+        Assert.Equal(core, Scalar(store, "SELECT storage_revision || ':' || snapshot_sha256 FROM platform_state;"));
+        Assert.Equal(version, store.Version);
+        Assert.Equal(L12GameEngine.ValidOnlyResponseMode, store.ResponsePreference(f.Admin.Id));
+        Assert.Same(generation, RankedIdentityTestState.CommittedProjection(store));
+        Assert.Equal(ledger, AuditLedgerDigest(store));
+    }
+
+    [Fact]
+    public void WarmMergeRejectsTextAndBlobKeysDecodingToTheSameAuditId()
+    {
+        using var f = new RankedIdentityFixture();
+        var store = f.Store;
+        Append(store, f.Admin, "duplicate-id");
+        WarmAuditMerge(f);
+        var version = store.Version;
+        var core = Scalar(store, "SELECT storage_revision || ':' || snapshot_sha256 FROM platform_state;");
+        // Both copies have valid and identical bodies. Only the SQLite key storage class differs.
+        Execute(store, """
+            INSERT INTO admin_audit_events
+                (id,created_utc,category,outcome,actor_id,command_id,correlation_id,payload_json,payload_sha256)
+            SELECT CAST(id AS BLOB),created_utc,category,outcome,actor_id,command_id,correlation_id,payload_json,payload_sha256
+            FROM admin_audit_events WHERE category='analytics' AND typeof(id)='text';
+            """);
+        const string duplicate = """
+            SELECT COUNT(*) FROM admin_audit_events t JOIN admin_audit_events b ON t.id=CAST(b.id AS TEXT)
+            WHERE t.category='analytics' AND typeof(t.id)='text' AND typeof(b.id)='blob';
+            """;
+        Assert.Equal(1L, Scalar(store, duplicate));
+        Assert.Throws<L12PlatformStorageUnavailableException>(() =>
+            store.ApplyResponsePreference(f.Admin.Id, L12GameEngine.DefaultResponseMode, "audit-duplicate-id"));
+        Assert.Equal(version, store.Version);
+        Assert.Equal(core, Scalar(store, "SELECT storage_revision || ':' || snapshot_sha256 FROM platform_state;"));
+        Assert.Equal(1L, Scalar(store, duplicate));
+    }
+
+    [Fact]
+    public void WarmMergeAbsorbsIndependentAppendsAfterFailedCommitWithoutReplayingThem()
+    {
+        using var f = new RankedIdentityFixture();
+        var store = f.Store;
+        Append(store, f.Admin, "warm");
+        WarmAuditMerge(f);
+        var compared = store.LastAuditAppend.Compared;
+        var version = store.Version;
+        Append(store, f.Admin, "before-failure");
+        var failed = false;
+        store.StorageFailureInjector = stage =>
+        {
+            if (stage != "after-rollback-serialize") return;
+            failed = true;
+            throw new IOException("synthetic warm audit failure");
+        };
+        void SavePreference() => store.ApplyResponsePreference(f.Admin.Id,
+            L12GameEngine.DefaultResponseMode, "audit-retry");
+        try { Assert.Throws<L12PlatformStorageUnavailableException>(SavePreference); }
+        finally { store.StorageFailureInjector = null; }
+        Assert.True(failed);
+        Append(store, f.Admin, "after-failure");
+        Assert.Equal(version, store.Version);
+        var ledger = AuditLedgerDigest(store);
+        SavePreference();
+        Assert.Equal(version + 1, store.Version);
+        Assert.Equal(compared + 2, store.LastAuditAppend.Compared);
+        Assert.Equal(0, store.LastAuditAppend.Inserted);
+        Assert.Equal(ledger, AuditLedgerDigest(store));
+        var restarted = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        Assert.Equal(L12GameEngine.DefaultResponseMode, restarted.ResponsePreference(f.Admin.Id));
+        Assert.Equal(ledger, AuditLedgerDigest(restarted));
+    }
+
+    [Fact]
+    public void OversizeAuditStillUsesFullValidationAlongsideHotRows()
+    {
+        using var f = new RankedIdentityFixture();
+        var store = f.Store;
+        Append(store, f.Admin, "small");
+        WarmAuditMerge(f);
+        var hits = store.LastAuditReusedRows;
+        Append(store, f.Admin, new string('x', 4096));
+        store.ApplyResponsePreference(f.Admin.Id, L12GameEngine.DefaultResponseMode, "audit-mixed");
+        store.ApplyResponsePreference(f.Admin.Id, L12GameEngine.ValidOnlyResponseMode, "audit-mixed-repeat");
+        Assert.Equal(hits, store.LastAuditReusedRows);
+        Assert.Equal(hits + 1L, store.LastAuditAppend.Compared);
+        Execute(store, "UPDATE admin_audit_events SET payload_sha256='bad' WHERE length(payload_json)>4096;");
+        Assert.Throws<L12PlatformStorageUnavailableException>(() =>
+            store.ApplyResponsePreference(f.Admin.Id, L12GameEngine.DefaultResponseMode, "audit-large-reject"));
     }
 
     [Fact]
@@ -382,6 +528,7 @@ public sealed class IncrementalReadAuditTests
         Append(f.Store, f.Admin);
         var original = Assert.Single(f.Store.AdminAudit(category: "analytics"));
         Assert.True(f.Store.Register("audittail", "Password123!").Success);
+        WarmAuditMerge(f);
         var payload = System.Text.Json.Nodes.JsonNode.Parse((string)Scalar(f.Store,
             "SELECT payload_json FROM admin_audit_events WHERE category='analytics';")!)!;
         using (var db = Open(f.Store))

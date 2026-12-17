@@ -216,8 +216,12 @@ public sealed partial class L12PlatformStore
         historyCheck = default;
         capacity = 0;
         phases.Start();
-        if (eligible && RollbackHistory.TryGetValue(HistoryBase(_lastCommittedSnapshot), out var anchor)
-            && anchor.Proof is { } proof && MatchesCoreProof(_data, proof))
+        if (!eligible) phases.SuffixOutcome = "ineligible";
+        else if (!RollbackHistory.TryGetValue(HistoryBase(_lastCommittedSnapshot), out var anchor))
+            phases.SuffixOutcome = "no-anchor";
+        else if (anchor.Proof is not { } proof) phases.SuffixOutcome = "no-proof";
+        else if (!MatchesCoreProof(_data, proof)) phases.SuffixOutcome = "history-changed";
+        else
         {
             var suffix = ArrayPool<byte>.Shared.Rent(proof.Capacity);
             try
@@ -234,7 +238,8 @@ public sealed partial class L12PlatformStore
                     try
                     {
                         applied = TryPatchCoreSuffix(connection, transaction, _data, expected, physicalRevision, anchor,
-                            suffix.AsSpan(0, proof.Capacity), out next, out phases.SuffixBytesWritten);
+                            suffix.AsSpan(0, proof.Capacity), out next, out phases.SuffixBytesWritten,
+                            out phases.SuffixOutcome);
                     }
                     finally
                     {
@@ -249,12 +254,16 @@ public sealed partial class L12PlatformStore
                         capacity = proof.Capacity;
                         return new(new StreamedCoreSnapshot(_data, anchor.CoreBytes, true), next!);
                     }
+                    // Keep the failed SQL probe separate from both preparation passes.
+                    phases.SuffixAttempt = phases.ElapsedMs();
+                    phases.Start();
                 }
+                else phases.SuffixOutcome = "no-space";
             }
             finally { ArrayPool<byte>.Shared.Return(suffix, clearArray: true); }
         }
         var snapshot = MeasureCoreSnapshot(_data, connection, transaction, reserveSuffix: true);
-        phases.Prepare = phases.ElapsedMs();
+        phases.Prepare += phases.ElapsedMs();
         return snapshot;
     }
 
@@ -292,12 +301,15 @@ public sealed partial class L12PlatformStore
     internal bool LastSaveReusedHistory { get; private set; }
     internal bool LastSaveSkippedCoreEncoding { get; private set; }
     internal bool LastSavePatchedCore { get; private set; }
+    internal string? LastSuffixOutcome { get; private set; }
+    internal double LastSuffixAttemptMs { get; private set; }
 
     private static bool TryPatchCoreSuffix(SqliteConnection connection, SqliteTransaction transaction,
         DataFile data, long expected, long physicalRevision, HistoryMember anchor,
         ReadOnlySpan<byte> suffix, out string? checksum,
-        out int written)
+        out int written, out string outcome)
     {
+        outcome = "header";
         written = 0;
         checksum = null;
         using var metric = L12PlatformOperationMetrics.Measure(L12PlatformOperationPhase.SnapshotWrite);
@@ -315,7 +327,11 @@ public sealed partial class L12PlatformStore
         }
         using (var body = new SqliteBlob(connection, CoreBodyTable, "snapshot_json", 1))
         {
-            if (body.Length != anchor.CoreBytes || body.Length <= suffix.Length) return false;
+            if (body.Length != anchor.CoreBytes || body.Length <= suffix.Length)
+            {
+                outcome = "length";
+                return false;
+            }
             long offset = body.Length - suffix.Length;
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             const int blockSize = 64 * 1024;
@@ -358,7 +374,11 @@ public sealed partial class L12PlatformStore
                     }
                     pos += block.Length;
                 }
-                if (!FixedEquals(anchor.CoreHash, Convert.ToHexStringLower(original.GetHashAndReset()))) return false;
+                if (!FixedEquals(anchor.CoreHash, Convert.ToHexStringLower(original.GetHashAndReset())))
+                {
+                    outcome = "checksum";
+                    return false;
+                }
                 hash.AppendData(suffix);
                 checksum = Convert.ToHexStringLower(hash.GetHashAndReset());
                 // Write only after verifying the entire old blob, within the same transaction.
@@ -369,7 +389,11 @@ public sealed partial class L12PlatformStore
                     written += end - start;
                 }
             }
-            catch (PlatformNotSupportedException) when (checksum is null) { return false; }
+            catch (PlatformNotSupportedException) when (checksum is null)
+            {
+                outcome = "unsupported";
+                return false;
+            }
             finally
             {
                 ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
@@ -393,6 +417,7 @@ public sealed partial class L12PlatformStore
         header.Parameters.AddWithValue("$prior", anchor.CoreHash);
         if (header.ExecuteNonQuery() != 1)
             throw new L12PlatformStorageConflictException(expected, ReadStorageRevision(connection, transaction));
+        outcome = "patched";
         return true;
     }
 

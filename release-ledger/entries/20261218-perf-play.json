@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "20261218-perf-play",
+  "date": "2026-12-18",
+  "audience": "players",
+  "title": "普通军团登场更流畅",
+  "changes": [
+    {
+      "category": "battle",
+      "paths": [
+        "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue",
+        "opcgpro-vue/src/l12/game/presentationSequenceCoordinator.ts"
+      ],
+      "text": "快速或关闭动画时，普通军团单独登场后可更快继续操作。标准动画时长保持不变。"
+    }
+  ]
+}
