@@ -30,8 +30,20 @@ const deckSummary = read('服务端WebSocket/TwelveLegions/L12PlatformStore.Publ
 const deckQueries = read('服务端WebSocket/TwelveLegions/L12PlatformStore.DeckQueries.cs')
 check('B1 public deck reads use a summary projection', deckSummary.includes('PublicDeckSummary')
   && deckSummary.includes('includeCover'))
-check('B1 deck search is bounded behind the store gate', deckQueries.includes('lock (_gate)')
-  && deckQueries.includes('Take('))
+const privateDecks = read('服务端WebSocket/TwelveLegions/L12PlatformStore.CommittedPrivateDecks.cs')
+const search = deckQueries.slice(deckQueries.indexOf('PrivateDeckSummaries('))
+check('B1 deck search validates and bounds its page', search.includes('if (!query.IsValid)')
+  && search.includes('Take(query.PageSize)'))
+check('B1 live deck reads acquire the store gate and validate the actor',
+  search.includes('using (var read = new PrivateDeckReadScope(this))')
+  && privateDecks.includes('Monitor.TryEnter(store._gate)') && privateDecks.includes('Monitor.Enter(store._gate)')
+  && privateDecks.includes('Monitor.Exit(_held)') && search.includes('if (!IsCurrentDeckReader(actor)) return null'))
+check('B1 competing deck reads are owner-scoped and retry on a new commit',
+  privateDecks.includes('Volatile.Read(ref store._committedSessionActivity)')
+  && privateDecks.includes('actor.PermissionVersion == account.PermissionVersion')
+  && search.includes('if (!CanReadPrivateDeck(committed, actor)) return null')
+  && search.includes('committed.PrivateDecks.Summaries(actor.Id)')
+  && search.includes('if (!ReferenceEquals(generation, Volatile.Read(ref _committedSessionActivity))) continue'))
 
 // B2: battle commands remain serialized by room ownership while persistence and transport are observable.
 const room = read('服务端WebSocket/TwelveLegions/L12RoomManager.cs')

@@ -195,6 +195,126 @@ public sealed class DeckSummaryProjectionTests
         fixture.Complete();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PendingDeckEditShowsOnlyCommittedPrivateReadsToOtherThreads(bool fail)
+    {
+        using var fixture = new Fixture();
+        var store = fixture.Store;
+        var actor = fixture.Owner;
+        var source = fixture.Catalog.PresetDecks[0];
+        var created = store.CreateDeck(actor.Id, new L12PresetDeckDefinition
+        {
+            Name = "before", MasterId = source.MasterId, CardIds = [.. source.CardIds],
+            MoraleIds = [.. source.MoraleIds], SpecialIds = [.. source.SpecialIds],
+            RepresentativeCardIds = [source.CardIds[0]], BenchIds = [source.CardIds[0]],
+        });
+        Assert.True(created.Success);
+        var original = created.Deck!;
+        var expected = JsonSerializer.Serialize(original);
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        string? stagedBody = null, stagedSummary = null;
+        store.StorageFailureInjector = stage =>
+        {
+            if (stage != "before-commit") return;
+            stagedBody = store.ReadPrivateDeck(actor, original.Id, original.Revision + 1).Deck?.Name;
+            stagedSummary = store.PrivateDeckSummaries(actor, fixture.Catalog)!.Items.Single().Name;
+            entered.Set();
+            if (!release.Wait(TimeSpan.FromSeconds(8))) throw new TimeoutException("private deck commit barrier");
+            if (fail) throw new IOException("synthetic deck rollback");
+        };
+        var writer = Task.Factory.StartNew(() => store.UpdateDeck(actor.Id, original.Id, original.Revision,
+            Named(source, "after")), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        try
+        {
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(3)));
+            Assert.Equal("after", stagedBody);
+            Assert.Equal("after", stagedSummary);
+            fixture.Observe();
+            await Task.Run(() =>
+            {
+                var stale = actor with { PermissionVersion = actor.PermissionVersion + 1 };
+                Assert.Null(store.PrivateDeckSummaries(stale, fixture.Catalog));
+                Assert.Equal("unauthorized", store.ReadPrivateDeck(stale, original.Id).Status);
+                Assert.Equal("not_found", store.ReadPrivateDeck(fixture.Other, original.Id).Status);
+                var conflict = store.ReadPrivateDeck(actor, original.Id, original.Revision + 1);
+                Assert.Equal("revision_conflict", conflict.Status);
+                Assert.Equal(original.Revision, conflict.CurrentRevision);
+                L12PrivateDeckSummaryView Summary() =>
+                    Assert.Single(store.PrivateDeckSummaries(actor, fixture.Catalog, includeCover: true)!.Items);
+                var summary = Summary();
+                Assert.Equal(original.Name, summary.Name);
+                Assert.Equal(original.Revision, summary.Revision);
+                Assert.Equal(source.CardIds[0], Assert.Single(summary.CoverCardIds!));
+                if (summary.CoverCardIds is string[] cover) cover[0] = "tampered";
+                Assert.Equal(source.CardIds[0], Assert.Single(Summary().CoverCardIds!));
+                Assert.Empty(fixture.Expansions);
+                L12AccountDeckView Body() => store.ReadPrivateDeck(actor, original.Id, original.Revision).Deck!;
+                var body = Body();
+                Assert.Equal(expected, JsonSerializer.Serialize(body));
+                if (body.RepresentativeCardIds is string[] ids) ids[0] = "tampered";
+                if (body.AlternateArtSelections is Dictionary<string, string> arts) arts["tampered"] = "tampered";
+                Assert.Equal(expected, JsonSerializer.Serialize(Body()));
+            }).WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        finally
+        {
+            release.Set();
+            if (fail) await Assert.ThrowsAsync<L12PlatformStorageUnavailableException>(() => writer);
+            else Assert.True((await writer).Success);
+            store.StorageFailureInjector = null;
+        }
+        var name = fail ? "before" : "after";
+        Assert.Equal(name, store.ReadPrivateDeck(actor, original.Id).Deck!.Name);
+        Assert.Equal(name, Assert.Single(store.PrivateDeckSummaries(actor, fixture.Catalog)!.Items).Name);
+        fixture.Complete();
+    }
+
+    [Fact]
+    public async Task SummaryRetriesIfTheWriterCommitsDuringProjection()
+    {
+        using var fixture = new Fixture();
+        var source = fixture.Catalog.PresetDecks[0];
+        var original = fixture.Create("prior", source);
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var projecting = new ManualResetEventSlim();
+        using var resume = new ManualResetEventSlim();
+        fixture.Store.StorageFailureInjector = stage =>
+        {
+            if (stage != "before-commit") return;
+            entered.Set();
+            if (!release.Wait(TimeSpan.FromSeconds(8))) throw new TimeoutException("private deck commit barrier");
+        };
+        fixture.Store.PrivateDeckSummaryProjectionObserver = () =>
+        {
+            projecting.Set();
+            if (!resume.Wait(TimeSpan.FromSeconds(8))) throw new TimeoutException("private deck projection barrier");
+        };
+        var writer = Task.Factory.StartNew(() => fixture.Store.UpdateDeck(fixture.Owner.Id, original.Id,
+            original.Revision, Named(source, "committed")), CancellationToken.None,
+            TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        Task<L12PrivateDeckSummaryPage?> reader;
+        try
+        {
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(3)));
+            reader = Task.Run(() => fixture.Store.PrivateDeckSummaries(fixture.Owner, fixture.Catalog));
+            Assert.True(projecting.Wait(TimeSpan.FromSeconds(2)));
+        }
+        finally
+        {
+            release.Set();
+            try { Assert.True((await writer).Success); }
+            finally { resume.Set(); }
+        }
+        var item = Assert.Single((await reader.WaitAsync(TimeSpan.FromSeconds(3)))!.Items);
+        Assert.Equal("committed", item.Name);
+        Assert.Equal(original.Revision + 1, item.Revision);
+        fixture.Complete();
+    }
+
     private static L12PresetDeckDefinition Named(L12PresetDeckDefinition source, string name) => new()
     {
         Name = name, MasterId = source.MasterId, CardIds = [.. source.CardIds], MoraleIds = [.. source.MoraleIds],

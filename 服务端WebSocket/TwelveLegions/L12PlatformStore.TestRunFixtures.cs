@@ -9,7 +9,7 @@ public sealed partial class L12PlatformStore
     private const string AcceptanceDeckPrefix = "[验收] ";
     private const string AcceptancePlayerPrefix = "验收玩家";
     private const string AcceptanceHistorySeason = "testrun-previous-season";
-    private readonly List<L12RankingMatch> _testRunAcceptanceRankedMatches = [];
+    private List<L12RankingMatch> _testRunAcceptanceRankedMatches = [];
 
     internal void SeedSeasonIdentityAlternateArtFixture(string accountId, string sourceKind,
         string sourceReference, string? ruleSeasonId = null)
@@ -177,10 +177,13 @@ public sealed partial class L12PlatformStore
             lock (_gate)
             {
                 var row = _data.PublishedDecks.First(item => item.Id == publication.Id);
-                row.Views = Math.Max(row.Views, deck.SpecialIds.Count > 0 ? 96 : 48);
-                row.Copies = Math.Max(row.Copies, deck.SpecialIds.Count > 0 ? 12 : 7);
-                if (!row.LikedByAccountIds.Contains(ownerId, StringComparer.OrdinalIgnoreCase))
-                    row.LikedByAccountIds.Add(ownerId);
+                var views = Math.Max(row.Views, deck.SpecialIds.Count > 0 ? 96 : 48);
+                var copies = Math.Max(row.Copies, deck.SpecialIds.Count > 0 ? 12 : 7);
+                var liked = row.LikedByAccountIds.Contains(ownerId, StringComparer.OrdinalIgnoreCase);
+                if (row.Views == views && row.Copies == copies && liked) continue;
+                row.Views = views;
+                row.Copies = copies;
+                if (!liked) row.LikedByAccountIds.Add(ownerId);
                 Save();
             }
         }
@@ -293,12 +296,20 @@ public sealed partial class L12PlatformStore
             .Distinct(StringComparer.OrdinalIgnoreCase).Take(8).ToArray();
         if (masterIds.Length < 2) return (0, 0, 0, 0);
 
-        List<AccountRow> players;
-        List<L12RankedMasterTitleMatchFact> titleFacts;
+        // Statistics are memory-only. Publish them under the same lock only
+        // after profiles, title facts and selected titles have committed together.
+        var matches = new List<L12RankingMatch>();
         lock (_gate)
         {
+            var summary = ExecuteAdminTransaction(PrepareRanking);
+            _testRunAcceptanceRankedMatches = matches;
+            return summary;
+        }
+
+        (int, int, int, int) PrepareRanking()
+        {
             var owner = _data.Accounts.Single(account => account.Id == ownerId);
-            players = [owner];
+            List<AccountRow> players = [owner];
             for (var index = 1; index < 18; index++)
             {
                 var username = $"{AcceptancePlayerPrefix}{index:00}";
@@ -375,8 +386,7 @@ public sealed partial class L12PlatformStore
             // refreshing the rolling 7/30-day acceptance windows on later dates.
             var now = new DateTimeOffset(DateTime.UtcNow.Date.AddDays(-1).AddHours(12), TimeSpan.Zero);
             var fixtureDate = now.ToString("yyyyMMdd");
-            _testRunAcceptanceRankedMatches.Clear();
-            titleFacts = [];
+            var titleFacts = new List<L12RankedMasterTitleMatchFact>();
             foreach (var record in _data.RankedMasterRecords)
                 record.TitleFacts.RemoveAll(item => item.MatchId.StartsWith(
                     "testrun-acceptance-", StringComparison.OrdinalIgnoreCase));
@@ -399,7 +409,7 @@ public sealed partial class L12PlatformStore
                         PublicUsername(opponent), started.ToString("O"), ended.ToString("O"), winner,
                         MasterNameForFixture(championMaster), MasterNameForFixture(opponentMaster), first,
                         championMaster, opponentMaster, champion.Id, opponent.Id);
-                    _testRunAcceptanceRankedMatches.Add(match);
+                    matches.Add(match);
                     titleFacts.Add(new L12RankedMasterTitleMatchFact(matchId, champion.Id, opponent.Id,
                         championMaster, opponentMaster, winner, 7 + game % 4, ended, "completed", true));
                 }
@@ -414,7 +424,7 @@ public sealed partial class L12PlatformStore
                 var secondMaster = masterIds[(game * 5 + 2) % masterIds.Length];
                 var ended = now.AddDays(-(game % 26)).AddMinutes(-(game * 9));
                 var started = ended.AddMinutes(-(6 + game % 8));
-                _testRunAcceptanceRankedMatches.Add(new L12RankingMatch(
+                matches.Add(new L12RankingMatch(
                     $"testrun-acceptance-{fixtureDate}-varied-{game + 1:00}", PublicUsername(firstAccount),
                     PublicUsername(secondAccount), started.ToString("O"), ended.ToString("O"), game % 2,
                     MasterNameForFixture(firstMaster), MasterNameForFixture(secondMaster), (game + 1) % 2,
@@ -425,7 +435,7 @@ public sealed partial class L12PlatformStore
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
             _data.RankedMasterRecords.RemoveAll(item => item.SeasonId == season.Id
                 && fixturePlayerIds.Contains(item.AccountId));
-            foreach (var group in _testRunAcceptanceRankedMatches.SelectMany(match => new[]
+            foreach (var group in matches.SelectMany(match => new[]
                          {
                              (AccountId: match.AccountId0!, MasterId: match.MasterId0!, Won: match.Winner == 0),
                              (AccountId: match.AccountId1!, MasterId: match.MasterId1!, Won: match.Winner == 1),
@@ -447,12 +457,7 @@ public sealed partial class L12PlatformStore
                 record.Games = group.Count();
                 record.Wins = group.Count(item => item.Won);
             }
-            Save();
-        }
-
-        ImportRankedMasterTitleFacts(titleFacts);
-        lock (_gate)
-        {
+            ImportRankedMasterTitleFacts(titleFacts);
             for (var index = 0; index < Math.Min(3, players.Count); index++)
             {
                 var profile = _data.RankedProfiles.Single(item => item.AccountId == players[index].Id
@@ -460,8 +465,8 @@ public sealed partial class L12PlatformStore
                 profile.SelectedMasterTitle = MasterTitle(masterIds[index]);
             }
             Save();
-            return (players.Count, _testRunAcceptanceRankedMatches.Count,
-                _testRunAcceptanceRankedMatches.SelectMany(item => new[] { item.MasterId0, item.MasterId1 })
+            return (players.Count, matches.Count,
+                matches.SelectMany(item => new[] { item.MasterId0, item.MasterId1 })
                     .Where(item => !string.IsNullOrWhiteSpace(item)).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
                 _data.RankedProfileHistory.Count(item => item.SeasonId == AcceptanceHistorySeason
                     && item.FinalizedSeasonAwards));

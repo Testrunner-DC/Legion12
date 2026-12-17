@@ -19,6 +19,7 @@ public sealed partial class L12PlatformStore
         public L12RankedBroadcastConfig? BroadcastSettings { get; init; }
         public object SeasonOrderVersion { get; init; } = new();
         public CommittedPresenceReads? PresenceReads { get; init; }
+        public CommittedPrivateDecks? PrivateDecks { get; init; }
         public L12CommittedStatisticsExclusions? StatisticsExclusions { get; init; }
     }
 
@@ -84,6 +85,7 @@ public sealed partial class L12PlatformStore
             CommittedTournaments = PrepareCommittedTournamentReads(data),
             BroadcastSettings = data.RankedConfig?.Broadcast,
             PresenceReads = PrepareCommittedPresenceReads(data, activeViews: accountViews),
+            PrivateDecks = PreparePrivateDecks(data, Volatile.Read(ref _committedSessionActivity).PrivateDecks),
             StatisticsExclusions = PrepareCommittedStatisticsExclusions(data),
         };
         var prior = Volatile.Read(ref _committedSessionActivity);

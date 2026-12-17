@@ -74,6 +74,52 @@ public sealed class TestRunAcceptanceFixtureTests
     }
 
     [Fact]
+    public void RestartRebuildsStatisticsInOneCommitAndRepairsOnlyChangedPublicFixtures()
+    {
+        var root = Directory.CreateTempSubdirectory("l12-acceptance-");
+        try
+        {
+            var catalog = L12Catalog.Load(Path.Combine(AppContext.BaseDirectory, "TwelveLegions", "Data"));
+            L12PlatformStore Open() => new(Path.Combine(root.FullName, "platform.json"), catalog.PresetDecks,
+                officialCards: catalog.Cards, officialAlternateArts: catalog.OfficialAlternateArts);
+            var seeded = Open().EnsureTestRunAcceptanceFixtures();
+            var store = Open();
+            var version = store.Version;
+            Assert.Empty(store.TestRunAcceptanceRankedMatches());
+            store.StorageFailureInjector = stage =>
+            {
+                if (stage == "before-commit") throw new IOException("synthetic fixture commit failure");
+            };
+            Assert.Throws<L12PlatformStorageUnavailableException>(() => store.EnsureTestRunAcceptanceFixtures());
+            Assert.Equal(version, store.Version);
+            Assert.Empty(store.TestRunAcceptanceRankedMatches());
+            Assert.True(store.RankedMasterChampions().Count >= 3);
+
+            var commits = 0;
+            store.StorageFailureInjector = stage => { if (stage == "before-commit") commits++; };
+            Assert.Equal(seeded, store.EnsureTestRunAcceptanceFixtures());
+            Assert.Equal(1, commits);
+            Assert.Equal(version + 1, store.Version);
+            Assert.Equal(seeded.RankedMatches, store.TestRunAcceptanceRankedMatches().Count);
+
+            var admin = store.Accounts().Single(account => account.Username == "Admin");
+            var published = store.PublishedDecks(admin.Id).First(deck => deck.Deck.Name.StartsWith("[验收] "));
+            Assert.True(published.Liked);
+            Assert.False(store.TogglePublishedDeckLike(admin.Id, published.Id)!.Liked);
+            var views = store.RecordPublishedDeckView(published.Id, admin.Id)!.Views;
+            commits = 0;
+            Assert.Equal(seeded, store.EnsureTestRunAcceptanceFixtures());
+            Assert.Equal(2, commits);
+            var reopened = Open();
+            var repaired = reopened.PublishedDecks(admin.Id).Single(deck => deck.Id == published.Id);
+            Assert.True(repaired.Liked);
+            Assert.Equal(views, repaired.Views);
+            Assert.True(reopened.RankedMasterChampions().Count >= 3);
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Fact]
     public void RehearsalAccounts_StayOffUnlessSwitchedOnAndAcceptTheConfiguredPassword()
     {
         var root = Path.Combine(Path.GetTempPath(), $"l12-rehearsal-{Guid.NewGuid():N}");

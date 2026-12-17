@@ -11,7 +11,7 @@ public sealed partial class L12PlatformStore
     // then just in-memory work.
     private const int PrivateDeckSummaryCacheLimit = 64;
     private sealed record PrivateDeckSummaryCacheKey(string AccountId, long DataVersion,
-        string CatalogVersion, long PolicyVersion, int PermissionVersion, string InputFingerprint,
+        string CatalogVersion, long PolicyVersion, int PermissionVersion, object InputFingerprint,
         bool IncludeCover);
     private sealed record PrivateDeckSummaryInput(string Id, long Revision, string Name, string MasterId,
         DateTimeOffset UpdatedAt, string? PublicationId, int? PublicationVersion, string PayloadHash,
@@ -29,8 +29,16 @@ public sealed partial class L12PlatformStore
     public L12PrivateDeckReadResult ReadPrivateDeck(L12AccountView actor, string id, long? expectedRevision = null)
     {
         if (expectedRevision is < 1) throw new ArgumentOutOfRangeException(nameof(expectedRevision));
-        lock (_gate)
+        while (true)
         {
+            using var read = new PrivateDeckReadScope(this);
+            if (read.Published is { } published)
+            {
+                if (!CanReadPrivateDeck(published, actor)) return new("unauthorized");
+                var result = ReadCommittedPrivateDeck(published.PrivateDecks!.Find(actor.Id, id), expectedRevision);
+                if (!ReferenceEquals(published, Volatile.Read(ref _committedSessionActivity))) continue;
+                return result;
+            }
             if (!IsCurrentDeckReader(actor)) return new("unauthorized");
             var row = _data.Decks.FirstOrDefault(deck => deck.AccountId == actor.Id && deck.Id == id);
             if (row is null) return new("not_found");
@@ -51,41 +59,56 @@ public sealed partial class L12PlatformStore
             PrivateDeckSummaryCacheKey cacheKey;
             IReadOnlyList<PrivateDeckSummaryInput> inputs;
             L12OperationsPolicySnapshot policy;
-            lock (_gate)
+            CommittedSessionActivity generation;
+            using (var read = new PrivateDeckReadScope(this))
             {
-                if (!IsCurrentDeckReader(actor)) return null;
-                var data = _data;
-                policy = CaptureOperationsPolicy();
-                var fingerprint = new System.Text.StringBuilder();
-                // Copy only the fields needed by the projection while the state is
-                // protected.  Payload decoding/validation is deliberately deferred
-                // until after the lock is released.
-                inputs = data.Decks.Where(deck => deck.AccountId == actor.Id)
-                    .Select(deck =>
-                    {
-                        var payload = RequireDeckPayload(data, deck.PayloadHash, deck.MasterId);
-                        fingerprint.Append(deck.Id).Append('\u001f').Append(deck.Revision).Append('\u001f')
-                            .Append(deck.Name).Append('\u001f').Append(deck.MasterId).Append('\u001f')
-                            .Append(deck.UpdatedAt.ToString("O", CultureInfo.InvariantCulture)).Append('\u001f')
-                            .Append(deck.PublicationId).Append('\u001f').Append(deck.PublicationVersion).Append('\u001f')
-                            .Append(deck.PayloadHash).Append('\u001f').Append(DeckBenchJson(deck)).Append('\u001f');
-                        foreach (var representative in deck.RepresentativeCardIds ?? [])
-                            fingerprint.Append(representative).Append(',');
-                        fingerprint.Append('\u001f');
-                        foreach (var copy in (deck.AlternateArtCopies ?? []).OrderBy(item => item.Key,
-                            StringComparer.OrdinalIgnoreCase))
-                            fingerprint.Append(copy.Key).Append('=').Append(string.Join(',', copy.Value)).Append(';');
-                        fingerprint.Append('\u001e');
-                        return new PrivateDeckSummaryInput(deck.Id, deck.Revision, deck.Name, deck.MasterId,
-                            deck.UpdatedAt, deck.PublicationId, deck.PublicationVersion, deck.PayloadHash,
-                            payload.Format, payload.PayloadJson, DeckBenchJson(deck),
-                            deck.RepresentativeCardIds?.ToArray(),
-                            (deck.AlternateArtCopies ?? []).ToDictionary(item => item.Key,
-                            item => (IReadOnlyList<string>?)item.Value.ToArray(),
-                                StringComparer.OrdinalIgnoreCase));
-                    }).ToArray();
-                cacheKey = new(actor.Id, data.Version, catalogVersion, policy.Version,
-                    actor.PermissionVersion, fingerprint.ToString(), includeCover);
+                if (read.Published is { } committed)
+                {
+                    if (!CanReadPrivateDeck(committed, actor)) return null;
+                    generation = committed;
+                    policy = committed.GameplayReads!.Policy!;
+                    // Keep committed summaries separate from live compatibility edits.
+                    cacheKey = new(actor.Id, committed.Revision, catalogVersion, policy.Version,
+                        actor.PermissionVersion, committed.PrivateDecks!.CacheIdentity, includeCover);
+                    inputs = committed.PrivateDecks.Summaries(actor.Id);
+                }
+                else
+                {
+                    generation = Volatile.Read(ref _committedSessionActivity);
+                    if (!IsCurrentDeckReader(actor)) return null;
+                    var data = _data;
+                    policy = CaptureOperationsPolicy();
+                    var fingerprint = new System.Text.StringBuilder();
+                    // Copy only the fields needed by the projection while the state is
+                    // protected.  Payload decoding/validation is deliberately deferred
+                    // until after the lock is released.
+                    inputs = data.Decks.Where(deck => deck.AccountId == actor.Id)
+                        .Select(deck =>
+                        {
+                            var payload = RequireDeckPayload(data, deck.PayloadHash, deck.MasterId);
+                            fingerprint.Append(deck.Id).Append('\u001f').Append(deck.Revision).Append('\u001f')
+                                .Append(deck.Name).Append('\u001f').Append(deck.MasterId).Append('\u001f')
+                                .Append(deck.UpdatedAt.ToString("O", CultureInfo.InvariantCulture)).Append('\u001f')
+                                .Append(deck.PublicationId).Append('\u001f').Append(deck.PublicationVersion).Append('\u001f')
+                                .Append(deck.PayloadHash).Append('\u001f').Append(DeckBenchJson(deck)).Append('\u001f');
+                            foreach (var representative in deck.RepresentativeCardIds ?? [])
+                                fingerprint.Append(representative).Append(',');
+                            fingerprint.Append('\u001f');
+                            foreach (var copy in (deck.AlternateArtCopies ?? []).OrderBy(item => item.Key,
+                                StringComparer.OrdinalIgnoreCase))
+                                fingerprint.Append(copy.Key).Append('=').Append(string.Join(',', copy.Value)).Append(';');
+                            fingerprint.Append('\u001e');
+                            return new PrivateDeckSummaryInput(deck.Id, deck.Revision, deck.Name, deck.MasterId,
+                                deck.UpdatedAt, deck.PublicationId, deck.PublicationVersion, deck.PayloadHash,
+                                payload.Format, payload.PayloadJson, DeckBenchJson(deck),
+                                deck.RepresentativeCardIds?.ToArray(),
+                                (deck.AlternateArtCopies ?? []).ToDictionary(item => item.Key,
+                                item => (IReadOnlyList<string>?)item.Value.ToArray(),
+                                    StringComparer.OrdinalIgnoreCase));
+                        }).ToArray();
+                    cacheKey = new(actor.Id, data.Version, catalogVersion, policy.Version,
+                        actor.PermissionVersion, fingerprint.ToString(), includeCover);
+                }
             }
 
             Lazy<IReadOnlyList<L12PrivateDeckSummaryView>> lazy;
@@ -124,12 +147,9 @@ public sealed partial class L12PlatformStore
             // A write may have committed while the lock-free projection was being
             // built.  Never return a page from the old generation; retry against the
             // latest snapshot instead.
-            lock (_gate)
-            {
-                if (!IsCurrentDeckReader(actor) || _data.Version != cacheKey.DataVersion
-                    || EffectiveOperationsPolicy().Version != cacheKey.PolicyVersion)
-                    continue;
-            }
+            if (!ReferenceEquals(generation, Volatile.Read(ref _committedSessionActivity))) continue;
+            if (Monitor.IsEntered(_gate) && (!IsCurrentDeckReader(actor) || _data.Version != cacheKey.DataVersion
+                || EffectiveOperationsPolicy().Version != cacheKey.PolicyVersion)) continue;
 
             var summaries = allSummaries
                 .Where(deck => query.ExactName is null || DeckNameKey(deck.Name) == DeckNameKey(query.ExactName))
@@ -147,7 +167,9 @@ public sealed partial class L12PlatformStore
                 ? summaries.OrderBy(deck => deck.Name, StringComparer.Create(CultureInfo.GetCultureInfo("zh-CN"), true)).ThenBy(deck => deck.Id, StringComparer.Ordinal)
                 : summaries.OrderByDescending(deck => deck.UpdatedAt).ThenBy(deck => deck.Id, StringComparer.Ordinal);
             var offset = ((long)query.Page - 1) * query.PageSize;
-            var items = offset >= summaries.Length ? [] : sorted.Skip((int)offset).Take(query.PageSize).ToArray();
+            var items = offset >= summaries.Length ? [] : sorted.Skip((int)offset).Take(query.PageSize)
+                .Select(item => item.CoverCardIds is null ? item : item with { CoverCardIds = item.CoverCardIds.ToArray() })
+                .ToArray();
             return new(items, summaries.Length, query.Page, query.PageSize, cacheKey.DataVersion,
                 actor.PermissionVersion, cacheKey.CatalogVersion, cacheKey.PolicyVersion, facets);
         }
