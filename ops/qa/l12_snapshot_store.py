@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
@@ -172,24 +173,38 @@ def inventory(root, keep, protected):
     names = {m[1] for path in root.iterdir() if (m:=rx.fullmatch(path.name))}
     rows = []
     valid = 0
-    for name in sorted(names,key=lambda x:x[-23:],reverse=True):
-        archive = root/name
-        reason = 'incomplete'
+    cutoff = None
+    for name in sorted(names, key=lambda n: (n[-23:], n), reverse=True):
+        row = dict(name=name, reason='incomplete')
         try:
-            key = plain(root/(name+'.sha256')).read_text('ascii').split()
-            proof = json.loads(plain(root/(name+'.proof.json')).read_text('utf8'))
+            stamp = name[-23:-7]
+            datetime.strptime(stamp, '%Y%m%dT%H%M%SZ')
+            archive = plain(root / name)
+            checksum = plain(root / (name+'.sha256')).read_bytes()
+            document = plain(root / (name+'.proof.json')).read_bytes()
+            key = checksum.decode('ascii').split()
+            proof = json.loads(document.decode('utf8'))
             require(len(key)==2 and key[1]==name and isinstance(proof,dict) and proof.get('verified') is True
-                    and proof.get('schemaAnchorsVerified') is True and proof.get('databases')==2
-                    and proof.get('latestDatabaseAndWalEqualBackup') is True and proof.get('sqliteQuickCheck')=='ok'
-                    and proof.get('persistentFactMutations')==0 and proof.get('checkpointOrRepairPerformed') is False
+                    and proof.get('schemaAnchorsVerified') is True and type(proof.get('databases')) is int
+                    and proof['databases']==2 and proof.get('latestDatabaseAndWalEqualBackup') is True
+                    and proof.get('sqliteQuickCheck')=='ok' and type(proof.get('persistentFactMutations')) is int
+                    and proof['persistentFactMutations']==0 and proof.get('checkpointOrRepairPerformed') is False
                     and key[0]==proof.get('backupSha256')==digest(archive),'unverified')
+            # Bind all three files to the reviewed selection without rereading the archive.
+            identity = [key[0], hashlib.sha256(checksum).hexdigest(), hashlib.sha256(document).hexdigest()]
+            group_bytes = archive.stat().st_size + len(checksum) + len(document)
             valid += 1
-            reason = 'recent' if valid <= max(2,keep) else 'copy-review'
-            if name in protected or (root/(name+'.pinned')).exists():
+            if valid == max(2, keep):
+                cutoff = stamp
+            # A second commit in the cutoff second cannot be ordered by its hash.
+            reason = 'recent' if cutoff is None or stamp == cutoff else 'copy-review'
+            if name in protected or os.path.lexists(root / (name+'.pinned')):
                 reason = 'protected'
+            row.update(reason=reason, groupBytes=group_bytes,
+                       groupSha256=hashlib.sha256(''.join(identity).encode('ascii')).hexdigest())
         except (ValueError, OSError):
             pass
-        rows.append(dict(name=name,reason=reason))
+        rows.append(row)
     return rows
 
 

@@ -60,7 +60,7 @@ class Snapshots(unittest.TestCase):
             store.restore(m,obj,self.root/'bad')
         self.assertFalse((self.root/'outside').exists())
 
-    def test_retention(self):
+    def make_groups(self):
         for i in range(1,7):
             path=self.first/('runtime-before-abcdef123456-2026120%dT120000Z.tar.gz'%i)
             path.write_bytes(b'sample')
@@ -76,8 +76,53 @@ class Snapshots(unittest.TestCase):
                 Path(str(path)+'.pinned').touch()
             if i==2:
                 protected=path.name
+        return protected
+
+    def test_retention(self):
+        protected = self.make_groups()
         self.assertEqual([row['reason'] for row in store.inventory(self.first,2,[protected])],
                          ['incomplete','recent','recent','copy-review','protected','protected'])
+
+    def test_equal_second_at_retention_boundary(self):
+        self.make_groups()
+        fourth = next(self.first.glob('*20261204*.tar.gz'))
+        other = fourth.name.replace('abcdef','bbbbbb')
+        for suffix in ('', '.sha256', '.proof.json'):
+            raw = Path(str(fourth)+suffix).read_bytes()
+            (self.first/(other+suffix)).write_bytes(raw.replace(fourth.name.encode(), other.encode()))
+        rows = store.inventory(self.first, 2, [])
+        self.assertEqual(['incomplete', 'recent', 'recent', 'recent', 'copy-review'],
+                         [r['reason'] for r in rows[:5]])
+
+    def test_staged_group_is_bound_to_both_sidecars(self):
+        name = self.make_groups()
+        def inspect():
+            return next(r for r in store.inventory(self.first, 2, []) if r['name']==name)
+        first = inspect()
+        self.assertEqual(first['groupBytes'], sum(f.stat().st_size for f in self.first.glob(name+'*')))
+        proof = self.first/(name+'.proof.json')
+        proof.write_bytes(proof.read_bytes()+b' ')
+        second = inspect()
+        self.assertEqual(second['reason'], 'copy-review')
+        self.assertNotEqual(first['groupSha256'], second['groupSha256'])
+        checksum = self.first/(name+'.sha256')
+        checksum.write_bytes(checksum.read_bytes().replace(b'  ', b' \t'))
+        third = inspect()
+        self.assertEqual(third['groupBytes'], second['groupBytes'])
+        self.assertNotEqual(second['groupSha256'], third['groupSha256'])
+        self.assertEqual(third['reason'], 'copy-review')
+
+    def test_wrong_proof_type_and_invalid_calendar_date_stay_incomplete(self):
+        name = self.make_groups()
+        proof = self.first/(name+'.proof.json')
+        earlier = proof.read_bytes()
+        proof.write_text(json.dumps(dict(json.loads(earlier), persistentFactMutations=False)))
+        invalid = name.replace('20261202','20261232')
+        (self.first/invalid).write_bytes((self.first/name).read_bytes())
+        (self.first/(invalid+'.proof.json')).write_bytes(earlier)
+        (self.first/(invalid+'.sha256')).write_text(store.digest(self.first/name)+'  '+invalid)
+        checks = [r for r in store.inventory(self.first, 2, []) if r['name'] in (name,invalid)]
+        self.assertEqual([{'name':n,'reason':'incomplete'} for n in (invalid,name)], checks)
 
     def test_reuse_and_compression(self):
         common=os.urandom(512*1024)+b'event '*87381+b'xx'

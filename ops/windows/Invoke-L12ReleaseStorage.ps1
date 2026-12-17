@@ -37,7 +37,13 @@ if ($Mode -eq 'Test') {
             Copy-Item -LiteralPath "$source/$leaf" -Destination "$stage/$leaf"
         }
         $check=& $python -X utf8 -B $program inventory $stage
-        if ($LASTEXITCODE -or ($check|ConvertFrom-Json).reason -ne 'recent'){throw '归档副本校验失败'}
+        if ($LASTEXITCODE){throw '归档副本校验失败'}
+        $staged=@($check | ConvertFrom-Json)
+        if ($staged.Count -ne 1 -or $staged[0].reason -cne 'recent' -or
+            $staged[0].name -cne $SelectedArchive -or $staged[0].groupSha256 -cne $eligible[0].groupSha256 -or
+            $staged[0].groupBytes -ne $eligible[0].groupBytes) {
+            throw '暂存三件套与最初核验的选定组不一致，不生成转存计划'
+        }
         $plan=[ordered]@{schema=1;status='active';destinationRoot=$policy.destinationRoot;layout='grouped';groupName=$id
             entries=@(@{id=$id;enabled=$true;sourceRoot=$stage;destinationSubdirectory='runtime';retireSourceAfterVerification=$false})}
         $plan|ConvertTo-Json -Depth 4|Set-Content -LiteralPath "$dir/$id.json" -Encoding utf8

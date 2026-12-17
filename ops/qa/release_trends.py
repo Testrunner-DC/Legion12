@@ -108,7 +108,7 @@ def timeline(events, receipt=None):
 
 
 def next_snapshot_budget(log, storage=None):
-    """Replay the system-disk guard at the same upload size. Never grant permission."""
+    """Forecast a fresh release upload, with cached cards. Never grant permission."""
     reports = re.findall(
         r'systemAvailableBytes=(\d+); systemMinimumBytes=(\d+); systemIncomingBytes=(\d+); '
         r'systemReserveBytes=(\d+); systemRequiredBytes=(\d+)', log)
@@ -125,7 +125,9 @@ def next_snapshot_budget(log, storage=None):
     peak = max(largest, snapshot)
     budget = peak + peak // 5
     if storage is not None:
-        if (storage.get('releaseBytes') != incoming or storage.get('snapshotBytes') != snapshot
+        if (not isinstance(storage, dict) or type(storage.get('releaseBytes')) is not int
+                or type(storage.get('snapshotBytes')) is not int
+                or storage['releaseBytes'] != incoming or storage['snapshotBytes'] != snapshot
                 or type(storage.get('serverFreeBytes')) is not int or storage['serverFreeBytes'] < 0):
             return None
         reference, basis = storage['serverFreeBytes'], 'post-release-observation'
@@ -134,9 +136,16 @@ def next_snapshot_budget(log, storage=None):
         reference, basis = free - snapshot, 'before-minus-snapshot'
         if reference < 0:
             return None
-    deficit = max(0, required + budget - reference)
+    # The locked server check still reserves one release archive *after* scp.
+    # Start from the pre-upload reference. Do not credit cleanup or charge the
+    # same retained archive again at Publish. Additional card growth is unknown.
+    before_upload = required + budget
+    peak_required = before_upload + incoming
+    deficit = max(0, peak_required - reference)
     return dict(estimateOnly=True, basis=basis, assumedUploadBytes=incoming,
-                snapshotAllowanceBytes=budget, requiredBytes=required + budget,
+                assumesCachedCards=True, beforeUploadRequiredBytes=before_upload,
+                releaseHeadroomBytes=incoming, snapshotAllowanceBytes=budget,
+                requiredBytes=peak_required,
                 referenceFreeBytes=reference, deficitBytes=deficit,
                 warning='capacity-shortfall' if deficit else None)
 

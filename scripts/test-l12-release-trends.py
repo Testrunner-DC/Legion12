@@ -25,17 +25,33 @@ class SnapshotBudget(unittest.TestCase):
     def test_same_upload_budget_and_observed_free_space(self):
         observed = dict(releaseBytes=80, snapshotBytes=401, serverFreeBytes=1550)
         result = next_snapshot_budget(self.log, observed)
-        self.assertEqual((481, 1581, 31), (result['snapshotAllowanceBytes'], result['requiredBytes'], result['deficitBytes']))
+        self.assertEqual((481, 1661, 111), (result['snapshotAllowanceBytes'], result['requiredBytes'], result['deficitBytes']))
         self.assertEqual('post-release-observation', result['basis'])
         self.assertEqual('capacity-shortfall', result['warning'])
-        self.assertIsNone(next_snapshot_budget(self.log, dict(observed, serverFreeBytes=1581))['warning'])
+        self.assertTrue(result['assumesCachedCards'])
+        self.assertEqual(1581, result['beforeUploadRequiredBytes'])
+        self.assertEqual(80, result['releaseHeadroomBytes'])
+        self.assertIsNone(next_snapshot_budget(self.log, dict(observed, serverFreeBytes=1661))['warning'])
         self.assertEqual(360, next_snapshot_budget(self.log.replace('bytes=401','bytes=200'))['snapshotAllowanceBytes'])
+
+    def test_upload_fits_but_post_upload_reserve_is_short(self):
+        for free, gap in [(1581, 80), (1660, 1), (1661, 0), (1690, 0)]:
+            with self.subTest(free=free):
+                result = next_snapshot_budget(self.log, dict(releaseBytes=80, snapshotBytes=401, serverFreeBytes=free))
+                self.assertEqual(gap, result['deficitBytes'])
+                self.assertEqual(bool(gap), bool(result['warning']))
+                self.assertEqual(1581, result['requiredBytes'] - result['assumedUploadBytes'])
+
+    def test_budget_rejects_unbound_size_types(self):
+        for invalid in ([], dict(releaseBytes=80.0, snapshotBytes=401, serverFreeBytes=1550),
+                        dict(releaseBytes=80, snapshotBytes=401.0, serverFreeBytes=1550)):
+            self.assertIsNone(next_snapshot_budget(self.log, invalid))
 
     def test_without_readback_is_only_a_scenario(self):
         result = next_snapshot_budget(self.log)
         self.assertTrue(result['estimateOnly'])
         self.assertEqual('before-minus-snapshot',result['basis'])
-        self.assertEqual(382,result['deficitBytes'])
+        self.assertEqual(462,result['deficitBytes'])
 
     def test_external_disk_changed_policy_or_missing_evidence_not_projected(self):
         for bad in ('系统盘备份预算', '自动删除开关=0', 'systemRequiredBytes=1100', 'bytes=360', '快照压缩完成'):
