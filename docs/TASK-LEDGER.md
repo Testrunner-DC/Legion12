@@ -6,7 +6,10 @@
 - [x] 发现 main 在 verify-l12 的 frontend-build 失败：check:performance-architecture 报 directorSound.ts interval 1、useDirectorRankingsFeed.ts raw-fetch 1（导播 1218 批次引入）。修复：budgets approvedIntervalModules 登记 directorSound.ts（本地音量渐变时钟）；buffer 参数 fetch 改名 load。check-performance-architecture 通过。
 - [x] 83ad11fd 登记 release-ledger：击杀时（players）、手机端操作框/详情（players）、牌库重连（players）、导播内部（internal）。
 - 环境注记：本机 PATH 无 pwsh7，用 C:\Users\neptu\.cache\codex-runtimes\codex-primary-runtime\dependencies\native\powershell\pwsh.exe；verify-l12 需 git/python 在 PATH，并设 ArtifactsPath 指向 cache 才能避开 repo bin 下 testhost OpenProcess 拒绝访问（Win32Exception 5）。
-- [ ] 测试服部署与复测。
+- [x] 完整 Release 验证（ae5f69389c9eeec8b85a30ff4aa258b9a9b02250）：rules 616957ms、platform 930704ms、deployment-drain-consumer、frontend npm ci + build 151220ms、server restore/publish、release-archive、card-assets-archive 全部通过；manifest 在 D:\GPT\Legion12\cache\primary\release\testrun-1219\ae5f6938…\l12-release-….json。
+- [x] 测试服部署：deploy-l12-testrun.ps1 通过（本地/公网 health 均为 ae5f6938、HTTP+WS 通过、deployment passed）。读回：testrun /health = ae5f6938 status=ok maintenance=false；prod /health = 6c774a58 status=ok 未动；/testrun/ 200 且资产走 /testrun/assets/。
+- [x] 复测：部署的 GameBoard CSS 含 mobile-battle-dock__context min-height:0 与 field-actions 2 列网格；index chunk 含 2026-12-19 三条玩家更新日志；Playwright 探针 5 视口 3 按钮可达、详情可滚到底；check-motion-contracts / check-effect-presentation-contracts / test-deck-cache-database 通过；verify-l12-director.ps1（导演浏览器检查：live/tables/media/flight/audio）通过；无头 Chromium 打开 https://legion-12.com/testrun/ 200 且无 console error。
+- 环境注记 2：导演浏览器检查需 L12_PLAYWRIGHT 指向带 executablePath 的 shim，并设 PLAYWRIGHT_BROWSERS_PATH=C:\Users\neptu\AppData\Local\ms-playwright（否则找 cache 下缺 ffmpeg-1011）。
 
 ## 2026-12-19 BUG-1219　击杀时须击杀攻击目标；天照二效果复核与建议处置
 

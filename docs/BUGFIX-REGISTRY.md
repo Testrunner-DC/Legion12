@@ -2,7 +2,7 @@
 
 ## TOOL-20261219-PERFARCH｜导播新文件越过性能架构预算
 
-- 状态：已修复并在本地验证通过；随测试服发布批次验证。未部署。
+- 状态：已修复；完整 Release 通过并已随测试服 ae5f69389c9eeec8b85a30ff4aa258b9a9b02250 通过。正式服未部署。
 - 现象：verify-l12.ps1 的 frontend-build 阶段失败：PERF ARCH FAIL: src/l12/game/directorSound.ts interval is 1, above allowed value 0；src/l12/game/useDirectorRankingsFeed.ts raw-fetch is 1, above allowed value 0。
 - 根因：directorSound.ts 用 window.setInterval 做本地音量渐变（与已登记的 backgroundMusic.ts 同类本地音频时钟，未登记到 approvedIntervalModules）；useDirectorRankingsFeed.ts 的 buffer(intervalMs, fetch) 函数参数名为 fetch，被静态扫描按原始 fetch 调用计数（真实调用方是 rankedApi.leaderboard/history）。
 - 同型扫描：check-performance-architecture 全量 385 个源文件的扫描；预算表现有 approvedIntervalModules/approvedRawFetchModules 逐项比对新增文件。
