@@ -416,7 +416,9 @@ const profileDeckModule = { ensureOfficialPrebuiltDecks: decks.ensureOfficialPre
 
 function tournamentDetailComponent() {
   return compileComponent('src/l12/site/TournamentAccountDetail.vue', {
-    '../directorAccess': { useDirectorAccess: () => ({ canDirect: () => false }) },
+    '../directorAccess': { useDirectorAccess: () => ({ canDirect: () => false, mayDirect: () => false, wide: vue.ref(false), screenHint: vue.ref('') }) },
+    '../game/directorTournament': { canStageMatch: () => false, canStartRelay: () => false,
+      startDirectorTournament: () => assert.fail('deck selection must not start a director relay') },
     '../visibleResourceRead': visibleResourceRead,
     '../mobileViewport': { landscapeTeleportTarget: () => teleportRoot },
     '../horizontalScrollArrows': { vHorizontalScrollArrows: {} },
@@ -447,7 +449,9 @@ function tournamentDetailComponent() {
 }
 function tournamentWorkbenchComponent() {
   return compileComponent('src/l12/site/AdminTournamentWorkbench.vue', {
-    '../directorAccess': { useDirectorAccess: () => ({ canDirect: () => false }) },
+    '../directorAccess': { useDirectorAccess: () => ({ canDirect: () => false, mayDirect: () => false, wide: vue.ref(false), screenHint: vue.ref('') }) },
+    '../game/directorTournament': { canStageMatch: () => false, canStartRelay: () => false,
+      startDirectorTournament: () => assert.fail('deck selection must not start a director relay') },
     './AdminRiskActionDialog.vue': componentModule,
     './AdminDrawer.vue': componentModule,
     './useAdminRiskAction': { useAdminRiskAction: () => ({
