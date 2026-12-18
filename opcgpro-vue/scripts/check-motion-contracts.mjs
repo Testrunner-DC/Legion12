@@ -219,7 +219,9 @@ const checks = [
   ['imperative motion shares the logical mobile canvas', mobileViewport.includes('export function landscapeTeleportElement()')
     && statePreparation.includes('const host = landscapeTeleportElement()')
     && statePreparation.includes('host.appendChild(holderWrapper)')
-    && zonePreparation.includes('const host = landscapeTeleportElement()')
+    && zonePreparation.includes('const host = directorClip.value ?? landscapeTeleportElement()')
+    && movement.includes('<Teleport :to="landscapeTeleportTarget()">')
+    && movement.includes('<div v-if="director" ref="directorClip"')
     && zonePreparation.includes('host.appendChild(wrapper)')
     && combat.includes('landscapeTeleportElement()?.appendChild(wrapper)')],
   ['visual viewport jitter preserves claimed motion', !movement.includes("addEventListener('l12-viewport-change'")

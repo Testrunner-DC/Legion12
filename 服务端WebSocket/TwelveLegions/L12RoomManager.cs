@@ -1624,7 +1624,7 @@ public sealed partial class L12RoomManager
             var roomState = RoomStateForViewer(room, session);
             var started = Stopwatch.GetTimestamp();
             var observerGame = SpectatorProjection(ProjectionGame(room), session.SpectatorPerspective);
-            var snapshot = director ? WithBattleDuration(room, L12KernelProjection.ForDirector(observerGame))
+            var snapshot = director ? WithBattleDuration(room, L12KernelProjection.ForDirectorBroadcast(observerGame))
                 : L12KernelProjection.ForSpectator(observerGame);
             L12ExperienceMetrics.Elapsed(ExperienceMode.Spectator, ExperienceStage.Spectator, started);
             return [roomState, new OutgoingMessage(sessionId, new
@@ -1827,7 +1827,7 @@ public sealed partial class L12RoomManager
                 observerView = director ? "director" : access.CanRefereeView ? "referee" : "public",
                 tournamentId = room.TournamentId, tournamentCode = room.TournamentCode,
                 tournamentMatchId = room.TournamentMatchId,
-                state = director ? WithBattleDuration(room, L12KernelProjection.ForDirector(
+                state = director ? WithBattleDuration(room, L12KernelProjection.ForDirectorBroadcast(
                         SpectatorProjection(ProjectionGame(room), session.SpectatorPerspective)))
                     : access.CanRefereeView
                     ? L12KernelProjection.ForReferee(
@@ -2834,7 +2834,7 @@ public sealed partial class L12RoomManager
                 if (!views.TryGetValue(key, out var view))
                 {
                     var game = SpectatorProjection(projectionGame, perspective);
-                    view = (director ? WithBattleDuration(room, L12KernelProjection.ForDirector(game))
+                    view = (director ? WithBattleDuration(room, L12KernelProjection.ForDirectorBroadcast(game))
                         : referee ? L12KernelProjection.ForReferee(game)
                         : L12KernelProjection.ForSpectator(game), null);
                     views.Add(key, view);

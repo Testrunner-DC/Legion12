@@ -24,16 +24,16 @@ internal interface IL12KernelProjectionPort
 internal interface IL12DirectorProjectionPort
 {
     L12GameSnapshot SnapshotForDirector();
+    L12ReportRound[]? FinalDirectorReport();
 }
 
 public sealed partial class L12GameEngine : IL12DirectorProjectionPort
 {
     L12GameSnapshot IL12DirectorProjectionPort.SnapshotForDirector()
-    {
-        var snapshot = SnapshotForInternal(-1, spectator: true,
+        => SnapshotForInternal(-1, spectator: true,
             L12RecipientVisibility.Policy.PublicSpectator with { BothHands = true }, SpectatorPerspective);
-        return FinalReport() is { } report ? snapshot with { BattleReport = report } : snapshot;
-    }
+
+    L12ReportRound[]? IL12DirectorProjectionPort.FinalDirectorReport() => FinalReport();
 }
 
 /// <summary>
@@ -70,6 +70,14 @@ internal static class L12KernelProjection
 
     internal static L12GameSnapshot ForDirector(IL12DirectorProjectionPort kernel)
         => kernel.SnapshotForDirector();
+
+    // Only the room's authorized director delivery adds the end-of-game report.
+    // The standalone projection keeps its original wire contract.
+    internal static L12GameSnapshot ForDirectorBroadcast(IL12DirectorProjectionPort kernel)
+    {
+        var snapshot = ForDirector(kernel);
+        return kernel.FinalDirectorReport() is { } report ? snapshot with { BattleReport = report } : snapshot;
+    }
 
     internal static L12GameSnapshot ForReferee(IL12KernelProjectionPort kernel)
         => kernel.SnapshotForReferee();

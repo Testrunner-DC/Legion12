@@ -202,6 +202,7 @@ function reserveEntryWithActualZoneWatcher({ coordinator, paused, effectEvent = 
     watchCallbackContaining(movementTree, 'claimFreshMovementEvents(props.events, movementClaims)'), {
       movementConsoleEnabled: actualFunction(movementTree, 'movementConsoleEnabled'),
       ordinaryPlayFlight: actualFunction(movementTree, 'ordinaryPlayFlight'),
+      directorAnchor: actualFunction(movementTree, 'directorAnchor', { props }),
       audioPreferences: { animation:'standard' },
       debugOn: { value: false }, awaitingMatchBaseline: false, props, movementClaims, reset: () => trace.push('zone-reset'),
       claimFreshMovementEvents: projection.claimFreshMovementEvents,
