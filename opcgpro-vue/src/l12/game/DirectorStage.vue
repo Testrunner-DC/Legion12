@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { directorPulse } from './directorPulse'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { GameState } from '../types'
 import { audioPreferences } from '../audioPreferences'
@@ -21,15 +22,15 @@ const display=computed(()=>program.value ? replay.value??program.value : null)
 const slate=ref<'intro'|'result'>()
 const quiet=ref(0)
 let lastChange=performance.now()
-let pulse=0
+let pulse: (() => void) | undefined
 watch([()=>program.value?.matchId,()=>program.value?.revision],()=>{
   lastChange=performance.now()
   quiet.value=0
 })
 onMounted(()=>{
-  pulse=window.setInterval(()=>{ quiet.value=Math.floor((performance.now()-lastChange)/1000) },1000)
+  pulse=directorPulse(()=>{ quiet.value=Math.floor((performance.now()-lastChange)/1000) },1000)
 })
-onBeforeUnmount(()=>clearInterval(pulse))
+onBeforeUnmount(()=>pulse?.())
 const status=computed(()=>!props.online?'等待恢复连接':waiting.value?'延时准备中 · '+delay.value+' 秒':
   replay.value?'精彩回放':slate.value==='intro'?'即将开赛':slate.value==='result'?'本局赛果':
   !program.value?props.breakLabel||'等待对局':board.value?.draft?'天灾禁选':

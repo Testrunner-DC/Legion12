@@ -1,3 +1,4 @@
+import { directorPulse } from './directorPulse'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { directorViewport, useDirectorAccess } from '../directorAccess'
 import { authState, isAdmin, platformState, tournamentApi, type Tournament, type TournamentMatch } from '../platform'
@@ -84,7 +85,7 @@ export function useDirectorTournament() {
   const ready = computed(() => allowed.value && !directorTournamentError.value
     && canBroadcastMatch(directorTournament.value, selected.value, wide.value))
   let disposed = false
-  let poll: number | undefined
+  let poll: (() => void) | undefined
   let epoch = 0
   // This reader exists only for the persistent broadcast host. Changing focus
   // to the operator console must not suspend the authorised programme.
@@ -126,13 +127,13 @@ export function useDirectorTournament() {
     window.addEventListener('l12-resource-tournaments', request)
     window.addEventListener('online', request)
     document.addEventListener('visibilitychange', request)
-    poll = window.setInterval(() => { if (mayRead() && !loading.value) request() }, 5000)
+    poll = directorPulse(() => { if (mayRead() && !loading.value) request() }, 5000)
     request()
   })
   onBeforeUnmount(() => {
     disposed = true
     read.dispose()
-    window.clearInterval(poll)
+    poll?.()
     window.removeEventListener('l12-resource-tournaments', request)
     window.removeEventListener('online', request)
     document.removeEventListener('visibilitychange', request)

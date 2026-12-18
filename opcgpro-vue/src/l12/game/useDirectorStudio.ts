@@ -1,3 +1,4 @@
+import { directorPulse } from './directorPulse'
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import type { GameState } from '../types'
 import styles from './DirectorConsole.css?inline'
@@ -21,9 +22,9 @@ export function useDirectorStudio(source: () => GameState | null, connected: () 
   const game = computed(() => !connected() || !source()?.matchId ? null :
     delay.value ? frame.value ?? null : source())
   let popup: Window | null = null
-  let poll = 0
+  let poll: (() => void) | undefined
   function release() {
-    window.clearInterval(poll)
+    poll?.()
     popup = null
     target.value = null
   }
@@ -38,10 +39,11 @@ export function useDirectorStudio(source: () => GameState | null, connected: () 
     const child = window.open(url.href, '_blank', 'popup,width=1200,height=780,resizable=yes,scrollbars=yes')
     blocked.value = !child
     if (!child) return
+    release()
     popup = child
     locked.value = true
     const started = performance.now()
-    poll = window.setInterval(() => {
+    poll = directorPulse(() => {
       if (child.closed) { release(); return }
       if (target.value) return
       if (performance.now()-started > 10000) { close(); blocked.value = true; return }

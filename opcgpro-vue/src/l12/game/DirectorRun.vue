@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { directorPulse } from './directorPulse'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { authState, isAdmin, platformState } from '../platform'
 import { connect, l12State, leaveRoom, spectatePublicRoom, spectateTournamentMatch } from '../net'
@@ -60,15 +61,15 @@ watch(()=>automatic.value?.id, (id,_,cleanup)=>{
   remaining.value=id?8:0
   if (!id) return
   const deadline=performance.now()+8000
-  const timer=window.setInterval(()=>{
+  const timer=directorPulse(()=>{
     if (automatic.value?.id!==id) return
     remaining.value=Math.max(0,Math.ceil((deadline-performance.now())/1000))
     if (!remaining.value) {
-      window.clearInterval(timer)
+      timer?.()
       void tick()
     }
   },1000)
-  cleanup(()=>window.clearInterval(timer))
+  cleanup(()=>timer?.())
 },{immediate:true})
 const context = computed(() => ranked ? '天梯排位' :
   directorTournament.value?.name + (round.value ? ' · 第 ' + round.value.number + ' 轮' : ''))
@@ -105,7 +106,8 @@ const label = computed(() => problem.value || error.value || (pending.value ? '�
     automatic.value ? remaining.value+' 秒后转播第 '+automatic.value.table+' 桌' :
     report.value ? '轮间战报' : video.value ? '赛事场间' : '赛事选桌'))
 const signal = new AbortController()
-let timer = 0, sent = 0, busy = false
+let timer: (() => void) | undefined
+let sent = 0, busy = false
 function release(detached=false) {
   const requested=!!pending.value
   pending.value = ''
@@ -242,13 +244,13 @@ watch([online, () => l12State.room, () => l12State.game, () => l12State.leavingR
   if (!ranked) void refresh()
 })
 onMounted(() => {
-  timer = window.setInterval(tick, 4500)
+  timer = directorPulse(tick, 4500)
   document.addEventListener('visibilitychange', tick)
   void tick()
 })
 onBeforeUnmount(() => {
   signal.abort()
-  window.clearInterval(timer)
+  timer?.()
   document.removeEventListener('visibilitychange', tick)
   release()
 })

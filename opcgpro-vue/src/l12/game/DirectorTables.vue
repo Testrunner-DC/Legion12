@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { directorPulse } from './directorPulse'
 import { computed, ref, watch } from 'vue'
 import { useTableInfo } from './directorTableInfo'
 import { masterProfileUrl, siteBrandIconUrl } from '../specialAssets'
@@ -37,10 +38,10 @@ watch(() => round.value?.id, () => { page.value = 0 })
 watch(pages, count => { page.value = Math.min(page.value, count - 1) })
 watch([() => props.clean, pages], ([clean, count], _, cleanup) => {
   if (!clean || count < 2) return
-  const timer = window.setInterval(() => {
+  const timer = directorPulse(() => {
     if (!document.hidden) page.value = (page.value+1) % pages.value
   }, 8000)
-  cleanup(() => window.clearInterval(timer))
+  cleanup(() => timer?.())
 }, { immediate:true })
 </script>
 

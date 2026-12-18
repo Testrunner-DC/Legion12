@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { directorPulse } from './directorPulse'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { siteBrandIconUrl } from '../specialAssets'
 import { type DirectorClip, type DirectorMediaHealth } from './directorMedia'
@@ -20,7 +21,8 @@ const labels = {
 }
 const label = computed(() => status.value==='playing' && (muted.value || volume.value===0)
   ? '播放中 · 静音' : status.value==='embedded' && !clip.value.seconds ? 'B 站嵌入 · 手动切换' : labels[status.value])
-let timer = 0, fade = 0, lastTime = 0
+let timer = 0, lastTime = 0
+let fade: (() => void) | undefined
 function advance() {
   emit('advance')
 }
@@ -93,7 +95,7 @@ function progress() {
   schedule(unavailable, 15000)
 }
 function release(player?: HTMLVideoElement) {
-  window.clearInterval(fade)
+  fade?.()
   if (!player) return
   player.pause()
   player.removeAttribute('src')
@@ -107,7 +109,7 @@ watch(video, (player, old) => {
   release(old)
   if (!player) return
   lastTime = 0
-  fade = window.setInterval(() => mix(player), 50)
+  fade = directorPulse(() => mix(player), 50)
   void resume()
 }, { flush:'post' })
 watch(muted, value => {

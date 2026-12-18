@@ -42,6 +42,7 @@
     "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue",
     "服务端WebSocket/TwelveLegions/L12KernelPorts.cs",
     "服务端WebSocket/TwelveLegions/L12RoomManager.cs",
-    "opcgpro-vue/src/l12/game/DirectorSignal.vue"
+    "opcgpro-vue/src/l12/game/DirectorSignal.vue",
+    "opcgpro-vue/src/l12/game/directorPulse.ts"
   ]
 }

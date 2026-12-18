@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { directorPulse } from './directorPulse'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { directorTournament as event } from './directorMode'
 import { siteBrandIconUrl } from '../specialAssets'
@@ -26,8 +27,8 @@ const range=<T,>(list:T[],size:number)=>{
   return list.slice(start,start+size)
 }
 watch(()=>round.value?.id,()=>{page.value=0})
-const timer=window.setInterval(()=>{page.value=(page.value+1)%pages.value},7000)
-onBeforeUnmount(()=>clearInterval(timer))
+const timer=directorPulse(()=>{page.value=(page.value+1)%pages.value},7000)
+onBeforeUnmount(()=>timer?.())
 </script>
 <template>
   <section v-if="round && event" class="report">
