@@ -318,6 +318,41 @@ public sealed class TournamentRefereeControlTests
     }
 
     [Fact]
+    public async Task OnlyDirectorSharesThePlayersFinalReportAndFrozenDurationAmongObservers()
+    {
+        await using var f = await Fixture.Create(independentHost: true);
+        f.Observe();
+        await f.Pause();
+        var guest = f.Store.Register("reportguest", "password-123").Account!;
+        var spectator = Guid.NewGuid();
+        f.Rooms.Connect(spectator, guest.Id, guest.Username);
+        f.Rooms.SpectateTournamentMatch(spectator, f.Tournament.Id, f.Match.Id);
+        var live = State(f.Rooms.SpectateTournamentMatch(f.HostSession, f.Tournament.Id, f.Match.Id,
+            director: true), f.HostSession);
+        static void AssertNoReport(JsonElement frame)
+        {
+            var state = frame.GetProperty("state");
+            Assert.False(state.TryGetProperty("battleReport", out _));
+            Assert.False(state.TryGetProperty("battleDurationSeconds", out _));
+        }
+        AssertNoReport(live);
+        f.Now = f.Now.AddSeconds(37);
+        var terminal = await f.Gm(f.JudgeSession, "director-report", value: 0);
+        var player = State(terminal, f.PlayerSession).GetProperty("state");
+        var director = State(terminal, f.HostSession);
+        Assert.Equal("director", director.GetProperty("observerView").GetString());
+        Assert.False(director.GetProperty("refereeControlsEnabled").GetBoolean());
+        Assert.False(director.GetProperty("gmEnabled").GetBoolean());
+        var final = director.GetProperty("state");
+        Assert.NotEmpty(player.GetProperty("battleReport").EnumerateArray());
+        Assert.Equal(player.GetProperty("battleReport").GetRawText(), final.GetProperty("battleReport").GetRawText());
+        Assert.Equal(37, player.GetProperty("battleDurationSeconds").GetInt32());
+        Assert.Equal(37, final.GetProperty("battleDurationSeconds").GetInt32());
+        AssertNoReport(State(terminal, f.JudgeSession));
+        AssertNoReport(State(terminal, spectator));
+    }
+
+    [Fact]
     public async Task CompletedCorrectionCanRecoverOnlyItsOwnReceiptWithoutAnyRoomOrSnapshot()
     {
         await using var f = await Fixture.Create(); f.Observe(); await f.Pause();

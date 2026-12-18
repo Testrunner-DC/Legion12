@@ -29,8 +29,11 @@ internal interface IL12DirectorProjectionPort
 public sealed partial class L12GameEngine : IL12DirectorProjectionPort
 {
     L12GameSnapshot IL12DirectorProjectionPort.SnapshotForDirector()
-        => SnapshotForInternal(-1, spectator: true,
+    {
+        var snapshot = SnapshotForInternal(-1, spectator: true,
             L12RecipientVisibility.Policy.PublicSpectator with { BothHands = true }, SpectatorPerspective);
+        return FinalReport() is { } report ? snapshot with { BattleReport = report } : snapshot;
+    }
 }
 
 /// <summary>

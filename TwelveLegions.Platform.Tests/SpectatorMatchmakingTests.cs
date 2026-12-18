@@ -760,6 +760,8 @@ public sealed class SpectatorMatchmakingTests
         PayloadFor(f.Manager.SpectatePublicRoom(id, Ticket(), director: true), id, "error");
         var grant = f.Store.SetDirectorGrant(admin, viewer.AccountId,
             new(true, "公开排位导播", f.Store.Account(viewer.AccountId)!.PermissionVersion), audit);
+        // An independent grant allows a single ranked room, never automatic selection.
+        PayloadFor(f.Manager.ListSpectatableRooms(id, 2, "rankedDirector", 1), id, "error");
         var frame = PayloadFor(f.Manager.SpectatePublicRoom(id, Ticket(), director: true), id, "gameState");
         Assert.Equal("director", frame.GetProperty("observerView").GetString());
         Assert.All(frame.GetProperty("state").GetProperty("players").EnumerateArray(),
@@ -845,6 +847,59 @@ public sealed class SpectatorMatchmakingTests
         PayloadFor(denied, replacement, "roomLeft");
         Assert.Empty(await f.Manager.RecoveryStateAsync(replacement));
         Direct(replacement, "error");
+    }
+
+    [Fact]
+    public async Task RankedDirectorPicksTheBestEligibleTableBeforePagingAndRedeemsOnlyForAdmin()
+    {
+        var now = DateTimeOffset.UtcNow;
+        await using var f = await Fixture.CreateAsync(() => now);
+        var viewer = f.Connect("viewer");
+        var admin = f.Store.Login("Admin", "L12master").Account!;
+        var director = Guid.NewGuid();
+        f.Manager.Connect(director, admin.Id, admin.Username);
+        JsonElement DirectoryRows(string mode) => PayloadFor(
+            f.Manager.ListSpectatableRooms(director, 5, mode, 1), director, "spectatableRooms").GetProperty("rows");
+        PayloadFor(f.Manager.ListSpectatableRooms(viewer.SessionId, 3, "rankedDirector", 1), viewer.SessionId, "error");
+        Assert.Empty(DirectoryRows("rankedDirector").EnumerateArray());
+
+        async Task<(Peer Left, Peer Right)> Start()
+        {
+            now = now.AddSeconds(2);
+            var left = f.Connect("left");
+            var right = f.Connect("right");
+            f.Store.SelectRankedFaction(left.AccountId, "order");
+            f.Store.SelectRankedFaction(right.AccountId, "chaos");
+            await f.Manager.JoinMatchmakingAsync(left.SessionId, "ranked", null);
+            var started = await f.Manager.JoinMatchmakingAsync(right.SessionId, "ranked", null);
+            PayloadFor(started, right.SessionId, "matchmakingFound");
+            return (left, right);
+        }
+
+        var oldest = await Start();
+        var next = await Start();
+        await Start();
+        await Start();
+        var newest = await Start();
+        var page = DirectoryRows("ranked");
+        Assert.Equal(4, page.GetArrayLength());
+        Assert.DoesNotContain(oldest.Right.Name, page.GetRawText());
+        Assert.Contains(newest.Left.Name, Assert.Single(DirectoryRows("rankedDirector").EnumerateArray()).GetRawText());
+        for (var i = 0; i < 5; i++)
+        {
+            f.Store.SettleRankedMatch("first-" + i, oldest.Left.AccountId, oldest.Right.AccountId, 1);
+            f.Store.SettleRankedMatch("next-" + i, next.Left.AccountId, next.Right.AccountId, i % 2);
+        }
+        Assert.Equal(oldest.Right.Name, f.Store.RankedLeaderboard().First().Username);
+        var best = Assert.Single(DirectoryRows("rankedDirector").EnumerateArray());
+        Assert.Contains(oldest.Right.Name, best.GetRawText());
+        Assert.False(best.TryGetProperty("hiddenRating", out _));
+        Assert.True(f.Store.BlockAccount(admin.Id, oldest.Left.AccountId).Success);
+        var fallback = Assert.Single(DirectoryRows("rankedDirector").EnumerateArray());
+        Assert.Contains(next.Left.Name, fallback.GetRawText());
+        var ticket = fallback.GetProperty("ticket").GetString();
+        var state = PayloadFor(f.Manager.SpectatePublicRoom(director, ticket, director: true), director, "gameState");
+        Assert.Equal("director", state.GetProperty("observerView").GetString());
     }
 
     [Fact]

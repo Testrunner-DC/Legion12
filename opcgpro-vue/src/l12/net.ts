@@ -1548,7 +1548,7 @@ let watchRequestId = 0
 let watchRequest: { id: number; resolve: (page?: WatchPage) => void } | undefined
 
 // Only the mounted lobby owns a request. A late reply cannot replace a newer filter or account.
-export function listSpectatableRooms(mode: WatchMode | 'all', page: number, signal: AbortSignal) {
+export function listSpectatableRooms(mode: WatchMode | 'all' | 'rankedDirector', page: number, signal: AbortSignal) {
   watchRequest?.resolve()
   return new Promise<WatchPage | undefined>((resolve) => {
     if (signal.aborted || l12State.socket?.readyState !== WebSocket.OPEN) return resolve(undefined)

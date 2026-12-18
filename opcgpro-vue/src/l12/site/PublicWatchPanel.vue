@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { useDirectorAccess } from "../directorAccess"
-const { canDirectPublic, mayDirectPublic, screenHint } = useDirectorAccess()
+import { directorRanked } from '../game/directorMode'
+import { useDirectorAccess } from '../directorAccess'
+const { wide, canDirectPublic, mayDirectPublic, screenHint } = useDirectorAccess()
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { l12State, listSpectatableRooms, spectatePublicRoom, spectateRoom, type WatchGame, type WatchMode } from '@/l12/net'
-import { platformState } from '@/l12/platform'
+import { authState, isAdmin, platformState } from '@/l12/platform'
 import WatchMatchup from './WatchMatchup.vue'
 
 const props = defineProps<{ maintenance: boolean; ensureConnected: () => Promise<boolean> }>()
@@ -65,6 +66,13 @@ async function load(target = 1, filter = mode.value) {
   }
 }
 
+const relayAllowed = computed(() => wide.value && authState.verified && isAdmin.value && !platformState.account?.disabled && !platformState.account?.deleted)
+function startRankedRelay() {
+  if (!relayAllowed.value || blocked.value || entering.value || l12State.room) return
+  request?.abort()
+  directorRanked.value = true
+}
+
 async function openCode() {
   code.value = ''
   await nextTick()
@@ -109,6 +117,10 @@ onBeforeUnmount(reset)
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3v6h-6M21 9a9 9 0 1 0-1 8"/></svg>
         </button>
       </div>
+      <button v-if="relayAllowed" class="codekey relay" :disabled="blocked || entering" @click="startRankedRelay"
+        title="优先转播本赛季排名最高的选手，结束后自动接入下一桌">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 8 6-8 6Zm10 0 8 6-8 6Z"/></svg>排位连播
+      </button>
       <button class="codekey" :disabled="blocked || entering" @click="openCode">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10 10 11 11m-7-7 3-3m0 6 3-3"/></svg>凭码观战
       </button>
@@ -202,6 +214,7 @@ form h3{font-size:19px;margin:0 0 16px}
 .watchbar h2{margin-right:auto;white-space:nowrap}
 .watchbar .codekey{border:1px solid #776240;color:var(--gold);height:40px;min-height:40px;padding-inline:14px;gap:7px;font-size:14px;white-space:nowrap;background:#2b271e}
 .watchbar .codekey svg{width:16px}
+.watchbar .relay{font-weight:700;border-color:var(--gold)}
 .watchbar .filters{display:flex;align-items:center;gap:4px}
 .watchbar .filters .refresh{border:0;min-width:40px;min-height:40px;padding-inline:8px}
 .w-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(228px,25%) 94px;align-items:center;gap:22px;padding:14px 0;border-bottom:1px solid #293740}

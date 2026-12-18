@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
+import { directorRanked, directorTournament } from '@/l12/game/directorMode'
+import { defineAsyncComponent, computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { l12State, startAutomaticConnection, stopAutomaticConnection } from '@/l12/net'
 import { authState, platformState, updateAudioPreferences } from '@/l12/platform'
@@ -16,6 +17,8 @@ import { deckEditorPortrait, useDeckEditorViewport } from '@/l12/deckEditorViewp
 import '@/l12/mobileViewport.css'
 
 const route = useRoute()
+const broadcasting = computed(() => directorRanked.value || !!directorTournament.value)
+const DirectorRun = defineAsyncComponent(() => import('@/l12/game/DirectorRun.vue'))
 const immersive = computed(() => route.meta.immersive === true)
 const adaptiveEditor = computed(() => route.meta.editorAdaptiveCanvas === true)
 const showFriendChallengeNotifications = computed(() => !immersive.value || adaptiveEditor.value)
@@ -40,7 +43,7 @@ let audioSaveGeneration = 0
 const battleTracks = ['/audio/legion12-battle-1.mp3', '/audio/legion12-battle-2.mp3']
 const desiredTrack = () => route.path === '/game' ? battleTracks[battleTrack] : '/audio/legion12-site.mp3'
 function refreshBackgroundMusic() {
-  if (!primed || !audioPreferences.musicEnabled || audioPreferences.musicVolume <= 0) {
+  if (broadcasting.value || !primed || !audioPreferences.musicEnabled || audioPreferences.musicVolume <= 0) {
     backgroundMusic.setTarget(null)
     return
   }
@@ -57,6 +60,7 @@ function refreshBackgroundMusic() {
   })
 }
 function primeMusic() { primed = true; refreshBackgroundMusic() }
+watch(broadcasting, refreshBackgroundMusic)
 watch(() => route.path, () => refreshBackgroundMusic())
 function cancelAudioSave() {
   audioSaveGeneration++
@@ -124,14 +128,15 @@ watch(() => [platformState.token, authState.verified] as const, ([token, verifie
 <template>
   <!-- One route host: an editor resize never destroys its state or draft. -->
   <div :class="landscapeExperience ? 'l12-landscape-surface' : 'l12-route-surface'" :data-l12-landscape-canvas="landscapeExperience ? '' : undefined">
-    <router-view v-if="immersive" v-slot="{ Component, route: viewRoute }"><Transition name="page-fade" mode="out-in"><component :is="Component" :key="viewRoute.path" /></Transition></router-view>
+    <DirectorRun v-if="broadcasting" />
+    <router-view v-else-if="immersive" v-slot="{ Component, route: viewRoute }"><Transition name="page-fade" mode="out-in"><component :is="Component" :key="viewRoute.path" /></Transition></router-view>
     <SiteShell v-else><router-view v-slot="{ Component, route: viewRoute }"><Transition name="page-slide"><component :is="Component" :key="viewRoute.path" /></Transition></router-view></SiteShell>
   </div>
   <!-- Effect overlays teleport here (draw flight, card movement, public reveals). The host shares
        the battle host's z-index, so it must come after the route surface: equal z-index paints in
        DOM order, and as the first child every effect was hidden behind the board. -->
   <div id="l12-landscape-teleports"><div id="l12-notification-rail" /></div>
-  <template v-if="!l12State.director">
+  <template v-if="!l12State.director && !broadcasting">
   <GlobalBugFeedback />
   <FriendChallengeNotifications v-if="showFriendChallengeNotifications" />
   <RankedIntegrityNotice />

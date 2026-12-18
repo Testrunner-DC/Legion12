@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { PlayerView } from '../types'
+import { retainDirectorFace } from './directorExit'
 import CardImage from '../CardImage.vue'
 import type { Cue } from './useDirectorCues'
 
@@ -37,7 +38,8 @@ const layout = computed(() => {
 </script>
 
 <template>
-  <section v-if="open" class="overlay hand-panel" :class="{reverse}">
+  <Transition name="reveal">
+  <section v-if="open" key="hand" class="overlay hand-panel" :class="{reverse}">
     <div class="caption">
       <b>手牌 · {{ player.handCount ?? cards.length }}</b>
       <button v-if="selected" @click="pinned=''">返回</button>
@@ -55,13 +57,11 @@ const layout = computed(() => {
     </div>
     <div v-else class="no-cards">{{ player.handCount ? '手牌未公开' : '暂无手牌' }}</div>
   </section>
-  <Transition v-else name="reveal">
-    <section v-if="cut" :key="cut.sequence+cut.card.instanceId" class="overlay cut" :class="{reverse}" @click="emit('dismiss')">
+    <section v-else-if="cut" :key="cut.sequence+cut.card.instanceId" class="overlay cut" @vue:before-unmount="retainDirectorFace" :class="{reverse}" @click="emit('dismiss')">
       <div class="caption"><b>{{ cut.title }}</b><span>{{ cut.source }}</span><strong v-if="cut.position">{{ cut.position }}</strong></div>
       <div class="large">
         <CardImage :card-id="cut.card.cardId" :legacy-url="cut.card.imageUrl" :alt="cut.card.name" intent="board" eager />
         <div class="strip"><strong>{{ cut.card.name }}</strong><b v-if="cut.position">兵力 {{ cut.card.troops }}</b></div>
-        <p>{{ cut.detail }}</p>
       </div>
       <i class="countdown"></i>
     </section>
@@ -82,15 +82,13 @@ const layout = computed(() => {
 .overlay .caption button:last-child{font-size:1.68cqw;line-height:1}
 .overlay .large{flex:1;display:flex;flex-direction:column;align-items:center;min-height:0;padding:.9cqw 1.1cqw;gap:.65cqw}
 .large .l12-card-image{flex:none;width:15.6cqw;height:21.84cqw;box-shadow:0 .55cqw 1.3cqw #0009}
-.cut .large{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(12.5cqw,1fr) auto auto;justify-items:center;align-items:start}
-.cut .large .l12-card-image{align-self:center;width:auto;min-width:0;height:100%;max-height:21.84cqw;aspect-ratio:5/7}
-.cut .strip{line-height:1.2}
-.cut .large p{align-self:start;max-height:14.4cqw;line-height:1.34;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:10;overflow:hidden}
+.cut .large{justify-content:center;gap:1cqw}
+.cut .large .l12-card-image{width:18.7cqw;height:26.18cqw}
+.cut .strip{line-height:1.2;border-top:1px solid #ffffff27;padding-top:.65cqw}
 .large strong{font-size:1.52cqw}
 .strip strong{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .reverse .strip b{margin-left:0;margin-right:auto}
 .strip b{white-space:nowrap;margin-left:auto;color:var(--c)}
-.large p{margin:0;width:100%;font-size:1.06cqw;line-height:1.48;white-space:pre-line;overflow:auto;overflow-wrap:anywhere;scrollbar-width:thin;color:#e2e3df}
 .overlay.hand-panel .large{justify-content:center}
 .hand-panel .large .l12-card-image{width:18.5cqw;height:25.9cqw}
 .spread{position:relative;flex:1;min-height:0;isolation:isolate}
@@ -100,11 +98,14 @@ const layout = computed(() => {
 .reverse .caption,.reverse .strip{flex-direction:row-reverse}
 .reverse .caption b{margin-right:0;margin-left:auto}
 .no-cards{margin:auto;color:var(--muted)}
-.cut{cursor:pointer;--c:var(--source);--bg:var(--source-bg)}
+.cut{cursor:pointer}
 .countdown{position:absolute;bottom:0;left:0;right:0;height:.17cqw;background:var(--c);transform-origin:left;animation:elapsed var(--hold) linear forwards}
 .hand-panel,.hand-panel .large,.reveal-enter-active{animation:panel-in var(--slide) cubic-bezier(.22,.68,.3,1) both}
-.reveal-leave-active{pointer-events:none;animation:panel-in var(--slide) ease-in reverse both}
+.reveal-leave-active{pointer-events:none;animation:panel-out var(--slide) cubic-bezier(.42,0,.42,1) both}
 .spread button{animation:deal var(--slide) calc(var(--i)*var(--slide)*.06) both}
+.hand-panel.reveal-leave-active .spread,.hand-panel.reveal-leave-active .large{visibility:hidden}
+.reveal-leave-active{z-index:5}
+@keyframes panel-out{0%{transform:none}to{opacity:.2;transform:translateX(var(--edge))}}
 @keyframes panel-in{from{transform:translateX(var(--edge))}to{transform:none}}
 @keyframes deal{from{transform:translateX(var(--edge))}to{transform:none}}
 @keyframes elapsed{to{transform:scaleX(0)}}

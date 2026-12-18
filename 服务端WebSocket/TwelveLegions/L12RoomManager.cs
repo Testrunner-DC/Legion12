@@ -1624,7 +1624,7 @@ public sealed partial class L12RoomManager
             var roomState = RoomStateForViewer(room, session);
             var started = Stopwatch.GetTimestamp();
             var observerGame = SpectatorProjection(ProjectionGame(room), session.SpectatorPerspective);
-            var snapshot = director ? L12KernelProjection.ForDirector(observerGame)
+            var snapshot = director ? WithBattleDuration(room, L12KernelProjection.ForDirector(observerGame))
                 : L12KernelProjection.ForSpectator(observerGame);
             L12ExperienceMetrics.Elapsed(ExperienceMode.Spectator, ExperienceStage.Spectator, started);
             return [roomState, new OutgoingMessage(sessionId, new
@@ -1827,8 +1827,8 @@ public sealed partial class L12RoomManager
                 observerView = director ? "director" : access.CanRefereeView ? "referee" : "public",
                 tournamentId = room.TournamentId, tournamentCode = room.TournamentCode,
                 tournamentMatchId = room.TournamentMatchId,
-                state = director ? L12KernelProjection.ForDirector(
-                        SpectatorProjection(ProjectionGame(room), session.SpectatorPerspective))
+                state = director ? WithBattleDuration(room, L12KernelProjection.ForDirector(
+                        SpectatorProjection(ProjectionGame(room), session.SpectatorPerspective)))
                     : access.CanRefereeView
                     ? L12KernelProjection.ForReferee(
                         SpectatorProjection(ProjectionGame(room), session.SpectatorPerspective))
@@ -2741,6 +2741,9 @@ public sealed partial class L12RoomManager
         return room.SpectatorViews = (changed ?? previous.Take(count).ToList()).AsReadOnly();
     }
 
+    private static L12GameSnapshot WithBattleDuration(Room room, L12GameSnapshot snapshot)
+        => snapshot.BattleReport is null ? snapshot : snapshot with { BattleDurationSeconds = room.BattleDurationSeconds };
+
     private IReadOnlyList<OutgoingMessage> BroadcastGame(Room room, bool forceCritical = false,
         Guid? requestSessionId = null, string? requestId = null, Guid? forceFullSessionId = null,
         bool allowCriticalDelta = false)
@@ -2773,10 +2776,8 @@ public sealed partial class L12RoomManager
             var reveal = CanControlSandbox(room, viewer);
             L12ExperienceMetrics.Elapsed(mode, ExperienceStage.Permission, accessStart);
             var projectionStart = Stopwatch.GetTimestamp();
-            var snapshot = L12KernelProjection.ForPlayer(projectionGame, viewer.PlayerIndex!.Value,
-                revealAllForGm: reveal);
-            if (snapshot.BattleReport is not null)
-                snapshot = snapshot with { BattleDurationSeconds = room.BattleDurationSeconds };
+            var snapshot = WithBattleDuration(room, L12KernelProjection.ForPlayer(projectionGame,
+                viewer.PlayerIndex!.Value, revealAllForGm: reveal));
             L12ExperienceMetrics.Elapsed(mode, ExperienceStage.Player, projectionStart);
             var matchGovernance = MatchGovernanceForClient(room, viewer, platformView);
             var immediateInteraction = SnapshotRequiresCriticalDelivery(snapshot)
@@ -2833,7 +2834,7 @@ public sealed partial class L12RoomManager
                 if (!views.TryGetValue(key, out var view))
                 {
                     var game = SpectatorProjection(projectionGame, perspective);
-                    view = (director ? L12KernelProjection.ForDirector(game)
+                    view = (director ? WithBattleDuration(room, L12KernelProjection.ForDirector(game))
                         : referee ? L12KernelProjection.ForReferee(game)
                         : L12KernelProjection.ForSpectator(game), null);
                     views.Add(key, view);

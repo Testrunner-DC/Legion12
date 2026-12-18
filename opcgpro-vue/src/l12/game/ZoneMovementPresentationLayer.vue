@@ -71,6 +71,7 @@ const props = withDefaults(defineProps<{
   viewerPlayerIndex: number
   synchronizing?: boolean
   paused?: boolean
+  director?: boolean
   allowCompactEntry?: boolean
   ordinaryEntryPlayer?: number
   playbackSpeed?: number | null
@@ -577,6 +578,45 @@ function resolveRect(zone: Zone, playerIndex: number, instanceId?: string) {
     ?? elementRect(zoneElement(zone, playerIndex)) ?? fallbackRect(zone, playerIndex)
 }
 
+// Director zones are virtual piles on a 16:9 stage, not the short text counters.
+// Always use the stage belonging to this instance, including during a desk switch.
+const directorClip = ref<HTMLElement | null>(null)
+function directorAnchor(zone: Zone, owner: number): AnchorRect | null {
+  if (!props.director || (zone !== 'hand' && zone !== 'library' && zone !== 'graveyard')) return null
+  const rect = presentationRoot.value?.closest('[data-l12-game-stage]')
+    ?.querySelector(`[data-director-anchor="${zone}"][data-director-owner="${owner}"]`)?.getBoundingClientRect()
+  if (!rect?.width || !rect.height) return null
+  return { x:rect.x + rect.width / 2, y:rect.y + rect.height / 2, width:rect.width, height:rect.height }
+}
+
+function directorCardRect(rect: AnchorRect) {
+  const width = Math.max(48, Math.min(rect.width, rect.height * 5 / 7))
+  return { ...rect, width, height:width * 7 / 5 }
+}
+
+// Keep the public timing, easing and shadows, but project every pose into 2D.
+// Different x/y scales or a perspective transform distort a rotating card.
+function directorFlight(m: Movement, poses: Keyframe[]) {
+  const start = m.fromRect, end = m.toRect
+  const angle = m.toRotation ?? 0, from = m.fromRotation ?? 0
+  const dx = end.x - start.x, dy = end.y - start.y
+  const size = directorCardRect(end).width / start.width
+  const pose = (x:number, y:number, scale:number, rotation:number) => entryTransform(x, y, scale, scale, rotation)
+  const landing = (factor = 1, lift = 0) => pose(dx, dy - lift, size * factor, angle)
+  const focus = legionEntryFocusRect()
+  const zoom = Math.max(focus.width / start.width, size * 1.12)
+  for (const [index, frame] of poses.entries()) {
+    const at = frame.offset ?? (index ? 1 : 0)
+    if (!index) frame.transform = pose(0, 0, 1, from)
+    else if (at === .5) frame.transform = pose(dx / 2, dy / 2 - Math.min(40, Math.hypot(dx,dy) * .08),
+      (1 + size) / 2, (from + angle) / 2 + Math.max(-3, Math.min(3, dx * .01)))
+    else if (at < .6) frame.transform = pose(focus.x - start.x, focus.y - start.y, zoom * (at === .3 ? .96 : 1), 0)
+    else if (at === .65) frame.transform = landing(1.08, (72 + m.entryImpactStrength * 48) * end.width / 108)
+    else if (at === .82) frame.transform = landing(1 - m.entryImpactStrength * .035)
+    else frame.transform = landing(at === .88 ? .985 : 1)
+  }
+}
+
 function legionEntryFocusRect(): AnchorRect {
   // Every anchor used by this layer is expressed in the logical landscape
   // canvas. On a rotated portrait device the Teleport host performs the one
@@ -931,7 +971,7 @@ function disposeMovementHolder(movement: Movement) {
 // 导致位移永久丢失；paused 只应延迟播放（协调器 pump + showNext 已负责）。
 
 function createMovementHolder(movement: Movement, sourceGhost: HTMLElement) {
-  const host = landscapeTeleportElement()
+  const host = directorClip.value ?? landscapeTeleportElement()
   if (!host) return false
   const needsBack = movement.sourceWasGenericBack || !movementFaceIsDecoded(sourceGhost)
   sourceGhost.classList.remove('tapped', 'selected')
@@ -1185,6 +1225,7 @@ function showNext() {
             ]
         if (movement.playedCard && !movement.legionEntry && !movement.disasterReveal)
           frames.splice(0, frames.length, ...playedCardFrames(movement))
+        if (props.director && !movement.disasterReveal) directorFlight(movement, frames)
         if (movement.disasterReveal) wrapper.classList.add('zone-card-movement', 'movement-ready')
         if (debugOn.value) {
           dbgStep(`ANIM ${movement.from}>${movement.to} t=${Math.round(performance.now())} frames=${frames.length} dur=${duration}`)
@@ -1521,6 +1562,8 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
   // Read phase: resolve every event's source pixels and geometry before this
   // batch writes any DOM node. Interleaving the two made the browser re-lay out
   // the board once per event of the same snapshot.
+  const crop = props.director && hasMovement
+    ? presentationRoot.value?.closest('[data-l12-game-stage]')?.getBoundingClientRect() : null
   const starts = drafts.map(({ draft }) => {
     // A disaster is revealed from its dedicated deck/active-disaster anchor,
     // not cloned from the newly visible session thumbnail.  Using that
@@ -1532,7 +1575,8 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
     const source = draft.disasterReveal || draft.authoritativeFace ? null
       : draft.from === 'attached' ? attachmentElement(draft.card?.instanceId)
       : cardElementInZone(draft.card?.instanceId, draft.from, draft.masterAnchorInstanceId)
-    const publicHolder = draft.disasterReveal ? disasterDestinationElement()
+    const anchor = directorAnchor(draft.from, draft.playerIndex)
+    const publicHolder = anchor ? null : draft.disasterReveal ? disasterDestinationElement()
       : source instanceof HTMLElement ? source : publicSourceHolder(draft.from, draft.playerIndex)
     const usesGraveyardAnchor = !(source instanceof HTMLElement) && draft.from === 'graveyard'
       && publicHolder instanceof HTMLElement
@@ -1561,7 +1605,7 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
     const fallback = !sourceGhost && Boolean(draft.card)
     if (fallback) sourceGhost = genericPublicSourceGhost(draft.from)
     const start = {
-      rect: elementRect(publicHolder) ?? resolveRect(draft.from, draft.playerIndex,
+      rect: anchor ?? elementRect(publicHolder) ?? resolveRect(draft.from, draft.playerIndex,
         draft.disasterReveal || draft.authoritativeFace ? undefined : draft.card?.instanceId),
       ghost: sourceGhost,
       rotation: elementRotation(publicHolder),
@@ -1570,6 +1614,7 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
       // Replace it with the authority event card before motion starts.
       genericBack: fallback || (!draft.disasterReveal && !(source instanceof HTMLElement) && publicHolder instanceof HTMLElement),
     }
+    if (props.director && !draft.disasterReveal) start.rect = directorCardRect(start.rect)
     draft.fromRect = start.rect
     draft.fromRotation = start.rotation
     draft.sourceGhost = start.ghost
@@ -1579,6 +1624,8 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
   // Write phase. The holder is the only DOM mutation of this block, and it is a
   // fixed-position overlay appended to the landscape teleport host, so appending
   // it cannot move any element whose geometry the read phase above captured.
+  if (crop && directorClip.value)
+    directorClip.value.style.clipPath = `inset(${crop.top}px ${window.innerWidth - crop.right}px ${window.innerHeight - crop.bottom}px ${crop.left}px)`
   drafts.forEach(({ draft }, index) => {
     const start = starts[index]!
     if (start.ghost && !draft.disasterReveal) createMovementHolder(draft, start.ghost)
@@ -1605,7 +1652,7 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
     // later read in this batch would have observed a different geometry.
     const destinationReads = drafts.map(({ draft }) => {
       const element = destinationElement(draft)
-      return { element, rect: elementRect(element), rotation: elementRotation(element) }
+      return { element, rect: directorAnchor(draft.to, draft.playerIndex) ?? elementRect(element), rotation: elementRotation(element) }
     })
     // Faces are warmed in parallel before the sequential pass below: each movement
     // otherwise pays its own 340-500 ms image round trip one after another. The
@@ -1647,7 +1694,7 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
       // 起点锚点取不到时不要整条丢弃：回退到来源区域矩形，登场动画（居中聚焦 + 砸地）仍要播。
       const movement = draft
       if (movement) {
-        movement.fromRect = clampMovementRect(starts[index]?.rect
+        movement.fromRect = props.director && !movement.disasterReveal ? starts[index]!.rect : clampMovementRect(starts[index]?.rect
           ?? resolveRect(draft.from, draft.playerIndex, draft.disasterReveal ? undefined : draft.card?.instanceId))
         movement.toRect = destinationRead?.rect
           ?? resolveRect(draft.to, draft.playerIndex, draft.disasterReveal ? undefined : draft.card?.instanceId)
@@ -1795,6 +1842,7 @@ onBeforeUnmount(() => { reset(); emit('busyChange', false) })
     <div v-for="(row, i) in debugRows" :key="i">{{ row }}</div>
   </div>
   <Teleport :to="landscapeTeleportTarget()">
+    <div v-if="director" ref="directorClip" aria-hidden="true" style="position:fixed;inset:0;pointer-events:none;z-index:902" />
     <div v-if="active && !active.sourceGhost" :key="active.key" class="zone-card-movement"
       :class="{ 'movement-ready': activeEventFaceReady }" :style="motionStyle"
       data-ui-contract="authoritative-zone-card-movement" :data-movement-key="active.key"

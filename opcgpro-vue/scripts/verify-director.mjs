@@ -1,4 +1,7 @@
 // Run through scripts/verify-l12-director.ps1 so generated artifacts stay in governed storage.
+import { verifyBroadcast } from './verify-director-live.mjs'
+import { verifyDirectorDraft } from './verify-director-draft.mjs'
+import { verifyStudio, verifyRelay, verifyRelaySoak, relayEntry, relayMock } from './verify-director-studio.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -12,6 +15,7 @@ const source = fs.readFileSync(path.join(root, 'scripts/verify-batch253-visual.m
 const fixture = source.split('const entry = `')[1].split('const isPicker=')[0]
 assert.ok(fixture.includes('l12State.game'))
 const entry = fixture + `
+import { directorTournament } from '/src/l12/game/directorMode.ts'
 import { authState } from '/src/l12/platform.ts'
 import { audioPreferences } from '/src/l12/audioPreferences.ts'
 import { directorViewport, useDirectorAccess } from '/src/l12/directorAccess.ts'
@@ -69,14 +73,16 @@ function cue(name) {
    case 'damage':right.master.hp--;put('damage',0,left.field[0][0],{text:'主宰受到 1 点伤害'});break
  }
 }
-window.fixture={cue,g, directorViewport, platformState, authState, audioPreferences, l12State}
-const app=createApp({setup(){window.fixture.access=useDirectorAccess();return ()=>h(GamePage)}})
+window.fixture={directorTournament,cue,g,sample, directorViewport, platformState, authState, audioPreferences, l12State}
+${relayEntry}
+const app=createApp({setup(){window.fixture.access=useDirectorAccess();return ()=>h(relay?Relay:GamePage)}})
 app.use(createRouter({history:createMemoryHistory(), routes:[]}))
 app.mount('#app')
 `
 const server = await createServer({ root, configLoader:'runner', cacheDir:cache,
   server:{host:'127.0.0.1',port:0,hmr:false},
-  plugins:[{name:'director-local',
+  optimizeDeps:{noDiscovery:true,include:['vue','vue-router','zustand/vanilla']},
+  plugins:[relayMock,{name:'director-local',
     resolveId(id){if(id==='/director-test.js')return id},
     load(id){if(id==='/director-test.js')return entry},
     configureServer(s){s.middlewares.use((req,res,next)=>{
@@ -92,8 +98,9 @@ try {
   const origin='http://127.0.0.1:'+server.httpServer.address().port
   browser=await chromium.launch({channel:process.env.L12_BROWSER_CHANNEL || 'chrome',headless:true})
   const page=await browser.newPage({viewport:{width:1280,height:720},serviceWorkers:'block'})
+  page.context().setDefaultTimeout(10000)
   const errors=[]
-  page.on('pageerror', e=>errors.push(e.message))
+  page.on('pageerror', e=>{errors.push(e.message); console.error(e.message)})
   await page.routeWebSocket(/.*/, s=>s.close())
   const route=r=>{
     const u=new URL(r.request().url())
@@ -108,7 +115,11 @@ try {
     }
     return r.continue()
   }
-  await page.route('**/*',route)
+  await page.context().route('**/*',route)
+  await verifyBroadcast(page,origin,out,route)
+  if(!process.argv.includes('--combat-only') && !process.argv.includes('--live-only')) await verifyDirector()
+  assert.deepEqual(errors,[])
+  async function verifyDirector(){
   await page.goto(origin+'/director-test?spectator=1&morale=6&active=3')
   page.setDefaultTimeout(9000)
   await page.waitForSelector('.director .tools')
@@ -195,6 +206,8 @@ try {
   await page.waitForTimeout(370)
   assert.equal(await brand.evaluate(img=>new URL(img.currentSrc).pathname),'/favicon.png')
   await checkFrame(1280,720,false)
+  await verifyDirectorDraft(page,out)
+  await verifyStudio(page,out)
   await page.keyboard.press('f')
   assert.equal(await page.locator('.tools,.commander-zone,.resource-zone,.l12-hand,.mat-piles').count(),0)
   assert.deepEqual(await page.evaluate(()=>[[1280,720,'auto'],[1280,720,'on'],[844,390,'off'],[1024,768,'off'],[1920,1080,'off'],[720,1280,'off']].map(v=>window.fixture.directorViewport(...v))),[true,false,false,false,true,false])
@@ -250,6 +263,18 @@ try {
     })
     assert.deepEqual(result,[],String(width)+' '+JSON.stringify(result))
     const layout=await checkFrame(width,height,true)
+    assert.ok(await page.evaluate(()=>{
+      const frame=document.querySelector('#desk').getBoundingClientRect()
+      const piles=[...document.querySelectorAll('.flight-anchor')]
+      return piles.length===6 && piles.every(n=>{
+        const r=n.getBoundingClientRect()
+        const x=(r.x+r.width/2-frame.x)/frame.width, y=(r.y+r.height/2-frame.y)/frame.height
+        const left=n.dataset.directorOwner==='0'?x:1-x
+        const zone=n.dataset.directorAnchor
+        return Math.abs(r.width/r.height-5/7)<.002 && Math.abs(left-(zone==='graveyard'?.29:.2))<.002 &&
+          Math.abs(y-({hand:.74,library:.46,graveyard:1.01})[zone])<.002
+      })
+    }),'mirrored virtual zone positions')
     if(width===2560) await page.screenshot({path:path.join(out,'ultrawide.jpg'),quality:93})
     await page.keyboard.press('f')
     assert.deepEqual(await checkFrame(width,height,false),layout)
@@ -281,9 +306,10 @@ try {
     if(selector==='.weather') await page.screenshot({path:path.join(out,'disaster.jpg'),quality:93})
     await checkFrame(1280,720,true)
     await page.keyboard.press('Escape')
+    await page.waitForSelector('.spot',{state:'detached'})
   }
   // Simulate authorized, live updates. The two hands must never appear on their own.
-  const overlay=page.locator('.hand-panel')
+  const overlay=page.locator('.hand-panel:not(.reveal-leave-active)')
   assert.equal(await overlay.count(),0)
   assert.equal(await page.locator('.row .meter').count(),12)
   const play=async (target,side)=>target.evaluate(side=>{
@@ -299,13 +325,26 @@ try {
     return played.name
   },side)
   await page.evaluate(()=>document.activeElement?.blur())
+  async function checkSource(side) {
+    const cut=page.locator('.cut:not(.reveal-leave-active)')
+    assert.equal(await cut.count(),1)
+    const actual=await cut.evaluate(panel=>{
+      const rail=panel.closest('aside')
+      const style=getComputedStyle(panel)
+      return [Number(rail.dataset.playerIndex),panel.querySelector('.caption span').textContent,
+        style.getPropertyValue('--c')===getComputedStyle(rail).getPropertyValue('--c'),
+        style.getPropertyValue('--bg')===getComputedStyle(rail).getPropertyValue('--bg')]
+    })
+    assert.deepEqual(actual,[side,side?'长河':'北辰',true,true])
+  }
   const a=await play(page,0)
-  await page.waitForSelector('aside.r .cut')
+  await page.waitForSelector('aside:not(.r) .cut')
   await entersFrom('aside:not(.r) :nth-child(2 of .row:not(.roster-leave-active))','left')
-  await entersFrom('aside.r .cut','right')
+  await entersFrom('aside:not(.r) .cut','left')
   await page.waitForTimeout(1150)
-  assert.equal(await page.locator('aside.r .cut .strip strong').innerText(),a)
-  assert.equal(await page.locator('aside:not(.r) .cut').count(),0)
+  assert.equal(await page.locator('aside:not(.r) .cut .strip strong').innerText(),a)
+  assert.equal(await page.locator('aside.r .cut').count(),0)
+  await checkSource(0)
   assert.equal(await overlay.count(),0)
   await page.screenshot({path:path.join(out,'cut.jpg'),quality:94})
   await page.evaluate(()=>{
@@ -350,11 +389,13 @@ try {
   await checkStrength(12000,6000,false)
   await checkStrength(2000,6000,false)
   const b=await play(page,1)
-  await page.waitForSelector('aside:not(.r) .cut')
+  await page.waitForSelector('aside.r .cut')
   await entersFrom('aside.r :nth-child(2 of .row:not(.roster-leave-active))','right')
-  await entersFrom('aside:not(.r) .cut','left')
+  await entersFrom('aside.r .cut','right')
   await page.waitForTimeout(650)
-  assert.equal(await page.locator('aside:not(.r) .cut .strip strong').innerText(),b)
+  assert.equal(await page.locator('aside.r .cut .strip strong').innerText(),b)
+  await checkSource(1)
+  await page.screenshot({path:path.join(out,'cut-right.jpg'),quality:94})
   await page.keyboard.press('1')
   await page.keyboard.press('2')
   await entersFrom('aside:not(.r) .hand-panel','left')
@@ -375,6 +416,11 @@ try {
         player.handCount=count
       }
     },count)
+    // A change in either visible hand revokes that side's previous take.
+    await page.waitForSelector('.hand-panel',{state:'detached'})
+    assert.equal(await page.locator('.spread button').count(),0)
+    await page.keyboard.press('1')
+    await page.keyboard.press('2')
     await page.waitForTimeout(600)
     assert.equal(await page.locator('.spread button').count(),2*count)
     assert.deepEqual(await page.locator('.spread').evaluateAll(nodes=>nodes.flatMap(e=>{
@@ -393,6 +439,9 @@ try {
   assert.equal(await page.locator('.hand-panel .large').count(),1)
   await page.locator('.hand-panel .large').click()
   assert.equal(await page.locator('.spread button').count(),30)
+  await page.evaluate(()=>{window.fixture.g.players[1].hand[0].hidden=true})
+  await page.waitForSelector('aside.r .hand-panel',{state:'detached'})
+  assert.equal(await page.locator('aside:not(.r) .hand-panel .spread button').count(),15)
   await page.keyboard.press('Escape')
   assert.equal(await overlay.count(),0)
   await page.keyboard.press('1')
@@ -421,16 +470,19 @@ try {
   await page.waitForTimeout(360)
   assert.equal(await page.locator('.cut,.storm').count(),0)
   await sendCue(page,'ability')
-  await page.waitForSelector('aside.r .cut')
+  await page.waitForSelector('aside:not(.r) .cut')
   assert.equal(await page.locator('.row.hot').count(),1)
   assert.equal(await page.locator('.cut .caption b').innerText(),'军团能力')
+  await checkSource(0)
   await sendCue(page,'tactic')
   await page.waitForTimeout(460)
   assert.equal(await page.locator('.cut .caption b').innerText(),'战术打出')
+  await checkSource(0)
   assert.equal(await page.locator('.cut .strip b').count(),0)
   await sendCue(page,'counter')
   await page.waitForTimeout(460)
-  assert.equal(await page.locator('aside:not(.r) .cut .caption b').innerText(),'反击战术')
+  assert.equal(await page.locator('aside.r .cut .caption b').innerText(),'反击战术')
+  await checkSource(1)
   await page.screenshot({path:path.join(out,'counter.jpg'),quality:94})
   await sendCue(page,'weather')
   await page.waitForTimeout(420)
@@ -441,6 +493,8 @@ try {
   await sendCue(page,'relic')
   await page.waitForSelector('aside.r .relic.lit')
   assert.equal(await page.locator('.cut .caption b').innerText(),'圣物发动')
+  await checkSource(1)
+  console.log('Director: own rail, edge and palette for both deployments, ability, tactic, counter and relic passed')
   await sendCue(page,'instant')
   await page.waitForTimeout(380)
   assert.equal(await page.locator('.dueling .row.hot').count(),2)
@@ -492,6 +546,7 @@ try {
   assert.equal(await page.locator('.side-opponent .formation-slot[data-tutorial-row="1"][data-tutorial-slot="0"] .covered-card-back').count(),1)
   assert.equal(await page.locator('.hero .relic').count(),1)
   await page.waitForSelector('.roster-leave-active')
+  assert.ok(await page.locator('.roster-leave-active picture').evaluateAll(list=>list.length>0 && list.every(n=>n.style.backgroundImage.includes('url('))))
   assert.equal(await page.locator('.roster .row:not(.roster-leave-active)').count(),12)
   await page.waitForSelector('.roster-leave-active',{state:'detached'})
   assert.equal(await page.locator('.row.empty').count(),1)
@@ -528,6 +583,9 @@ try {
   assert.match(await page.locator('.weather').innerText(),/尚未揭示/)
   await page.setViewportSize({width:844,height:390})
   await page.waitForSelector('#desk',{state:'detached'})
+  await page.setViewportSize({width:1280,height:720})
+  await verifyRelay(page,origin,out)
+  await verifyRelaySoak(page,origin,out)
   assert.deepEqual(errors,[])
   if(process.env.L12_DIRECTOR_DEMO==='1') await recordDemo(browser,origin,route)
   async function recordDemo(browser,origin,route) {
@@ -541,10 +599,16 @@ try {
     await demo.goto(origin+'/director-test?spectator=1&morale=6&active=3&demo')
     await demo.waitForSelector('#desk .tools')
     await demo.keyboard.press('f')
+    await demo.evaluate(()=>{window.fixture.g.phase='DisasterPreparation'})
+    await demo.waitForTimeout(60)
+    await demo.evaluate(()=>{window.fixture.g.phase='Mulligan'})
+    await demo.waitForSelector('.slate h1')
+    await demo.waitForTimeout(3300)
+    await demo.evaluate(()=>{window.fixture.g.phase='Main'})
     await demo.waitForTimeout(1300)
     for(const side of [0,1]){
       await play(demo,side)
-      await demo.waitForSelector(side===0?'aside.r .cut':'aside:not(.r) .cut')
+      await demo.waitForSelector(side===0?'aside:not(.r) .cut':'aside.r .cut')
       await demo.waitForTimeout(1350)
       if(side===0) await demo.screenshot({path:path.join(out,'entry.jpg'),quality:95})
       await demo.waitForSelector('.cut',{state:'detached'})
@@ -556,8 +620,8 @@ try {
       await demo.screenshot({path:path.join(out,file+'.jpg'),quality:95})
       if(name!=='weather') {
         const result=await demo.locator('.cut .large').evaluate(box=>{
-          const text=box.querySelector('p'), rect=box.querySelector('picture').getBoundingClientRect()
-          return {clipped:text.scrollHeight>text.clientHeight+1||box.scrollHeight>box.clientHeight+1,
+          const rect=box.querySelector('picture').getBoundingClientRect()
+          return {clipped:!!box.querySelector('p')||box.scrollHeight>box.clientHeight+1,
             distorted:Math.abs(rect.width/rect.height-5/7)>.02}
         })
         assert.deepEqual(result,{clipped:false,distorted:false},name)
@@ -616,10 +680,15 @@ try {
     assert.equal(await demo.locator('.hand-panel .spread button').count(),24)
     await demo.keyboard.press('Escape')
     await demo.waitForTimeout(1350)
+    await demo.evaluate(()=>Object.assign(window.fixture.g,{phase:'GameOver',winner:0,winnerReason:'主宰血量归零',battleDurationSeconds:755,
+      battleReport:[{round:8,sides:[{played:9,masterDamage:8,legionDamage:17000},{played:6,masterDamage:3,legionDamage:12000}]}]}))
+    await demo.waitForSelector('.slate .metrics')
+    await demo.waitForTimeout(3000)
     await demo.close()
     await video.saveAs(path.join(out,'director-demo.webm'))
     await video.delete()
     assert.deepEqual(failures,[])
   }
   console.log('Director: 7 fixed 16:9 layouts with and without controls, 4 relic arrangements, detail, concealed slot, relic, master attack and mobile exit passed')
+  }
 }finally{await browser?.close();await server.close()}

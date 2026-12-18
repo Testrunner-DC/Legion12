@@ -6,7 +6,7 @@ public sealed partial class L12RoomManager
 {
     private const int WatchPageSize = 4;
     private const string WatchUnavailable = "该对局已不可观战或列表已过期，请刷新列表。";
-    private sealed record WatchTicket(string Token, string RoomCode, string MatchId, DateTimeOffset Until);
+    private sealed record WatchTicket(string Token, string RoomCode, string MatchId, DateTimeOffset Until, bool RankedRelay);
     private sealed record WatchSeat(string AccountId, string MasterId, string MasterName);
     private sealed record WatchCandidate(string Code, string MatchId, DateTimeOffset StartedAt, string Mode,
         WatchSeat Left, WatchSeat Right, int Round, int Spectators);
@@ -63,17 +63,28 @@ public sealed partial class L12RoomManager
     public IReadOnlyList<OutgoingMessage> ListSpectatableRooms(Guid sessionId, int requestId, string? mode, int page)
     {
         if (!_sessions.TryGetValue(sessionId, out var session) || !session.Connected || session.AccountId is not { } viewer
-            || session.RoomCode is not null || mode is not ("all" or "ranked" or "casual" or "friendly"))
+            || session.RoomCode is not null || mode is not ("all" or "ranked" or "casual" or "friendly" or "rankedDirector"))
             return Error(sessionId, "当前无法查看公开对局");
+        var relay = mode == "rankedDirector";
+        if (relay && _platform?.CanDirectRankedRelay(viewer) != true)
+            return Error(sessionId, "当前无法使用排位连播");
+        var filter = relay ? "ranked" : mode;
         var now = _utcNow();
         var visible = new List<(WatchCandidate Game, string LeftName, string RightName)>();
         foreach (var item in WatchCandidates(now))
         {
-            if ((mode != "all" && item.Mode != mode) || !_rooms.TryGetValue(item.Code, out var room)
+            if ((filter != "all" && item.Mode != filter) || !_rooms.TryGetValue(item.Code, out var room)
                 || !IsPublicGame(room) || room.Game?.State.MatchId != item.MatchId
                 || WatchPlayerName(viewer, item.Left.AccountId) is not { } leftName
                 || WatchPlayerName(viewer, item.Right.AccountId) is not { } rightName) continue;
             visible.Add((item, leftName, rightName));
+        }
+
+        if (relay && visible.Count > 1)
+        {
+            var index = _platform!.BestRankedDirectorTable(visible.Select(row =>
+                (row.Game.Left.AccountId, row.Game.Right.AccountId)));
+            visible = [visible[index]];
         }
 
         var total = visible.Count;
@@ -83,7 +94,7 @@ public sealed partial class L12RoomManager
         foreach (var (game, leftName, rightName) in visible.Skip((page - 1) * WatchPageSize).Take(WatchPageSize))
         {
             var ticket = Guid.NewGuid().ToString("N");
-            tickets.Add(new(ticket, game.Code, game.MatchId, now.AddMinutes(2)));
+            tickets.Add(new(ticket, game.Code, game.MatchId, now.AddMinutes(2), relay));
             rows.Add(new
             {
                 ticket, mode = game.Mode, round = game.Round, spectators = game.Spectators,
@@ -110,7 +121,8 @@ public sealed partial class L12RoomManager
     {
         if (!session.WatchTickets.Contains(ticket) || ticket.Until <= _utcNow() || !IsPublicGame(room)
             || room.Game?.State.MatchId != ticket.MatchId || room.Sessions.Count != 2
-            || session.AccountId is not { } viewer) return false;
+            || session.AccountId is not { } viewer
+            || (ticket.RankedRelay && _platform?.CanDirectRankedRelay(viewer) != true)) return false;
         foreach (var id in room.Sessions)
             if (!_sessions.TryGetValue(id, out var seat) || seat.AccountId is null
                 || WatchPlayerName(viewer, seat.AccountId) is null) return false;

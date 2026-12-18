@@ -1,11 +1,12 @@
 import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
+import { isAttack } from './useDirectorStory'
 import type { ActionEvent, Card, GameState } from '../types'
 
 export type Cue = {
   kind: 'entry' | 'ability' | 'relic' | 'tactic' | 'disaster'
   title: string
   source: string
-  target: number
+  side: number
   position: string
   card: Card
   detail: string
@@ -33,11 +34,11 @@ function cueFor(game: GameState, event: ActionEvent, expires: number): Cue | und
   if (type === 'disaster' || (activated && source.cardType === 'disaster')) {
     const active = game.activeDisaster
     if (!publicFace(active) || active.instanceId !== id) return
-    return { ...shared, kind:'disaster', title:'天灾触发', card:active, source:'', position:'', target:-1, priority:5 }
+    return { ...shared, kind:'disaster', title:'天灾触发', card:active, source:'', position:'', side:-1, priority:5 }
   }
   if (side !== 0 && side !== 1) return
   const player = game.players[side]
-  const base = { ...shared, source:player.name, target:1-side, position:'' }
+  const base = { ...shared, source:player.name, side, position:'' }
   if (source.cardType === 'tactic' && (type === 'play' || activated)) {
     const counter = source.isCounterTactic || type === 'effect-response'
     return { ...base, kind:'tactic', title:counter ? '反击战术' : '战术打出', priority:counter ? 4 : 3 }
@@ -52,7 +53,7 @@ function cueFor(game: GameState, event: ActionEvent, expires: number): Cue | und
     if (index < 0) continue
     const card = p.field[Math.floor(index/3)][index%3]!
     const ability = activated && event.playerLogTiming !== 'enter'
-    return { ...base, card, target:1-owner, source:p.name, position:(index<3?'前排 ':'后排 ')+(index%3+1),
+    return { ...base, card, side:owner, source:p.name, position:(index<3?'前排 ':'后排 ')+(index%3+1),
       kind:ability?'ability':'entry', title:ability?'军团能力':'军团登场', priority:ability?2:1 }
   }
 }
@@ -60,13 +61,13 @@ function cueFor(game: GameState, event: ActionEvent, expires: number): Cue | und
 function valid(game: GameState, cue: Cue) {
   const id = cue.card.instanceId
   if (cue.kind === 'disaster') return publicFace(game.activeDisaster) && game.activeDisaster.instanceId === id
-  const p = game.players[1-cue.target]
+  const p = game.players[cue.side]
   if (cue.kind === 'tactic') return !game.players.some(side => side.hand?.some(c => c.instanceId === id))
   const cards = cue.kind === 'relic' ? [p.relic,...(p.extraRelics ?? [])] : p.field.flat()
   return cards.some(c => publicFace(c) && c.instanceId === id)
 }
 
-export function useDirectorCues(game: () => GameState, enabled: () => boolean, hold: () => number) {
+export function useDirectorCues(game: () => GameState, enabled: () => boolean, hold: () => number, wideShot: () => boolean) {
   const current = shallowRef<Cue | null>(null)
   const instant = shallowRef<Exchange | null>(null)
   const queue: Cue[] = []
@@ -83,7 +84,9 @@ export function useDirectorCues(game: () => GameState, enabled: () => boolean, h
       const cue = queue.shift()!
       if (cue.expires <= Date.now() || !valid(game(), cue)) continue
       current.value = cue
-      timer = window.setTimeout(dismiss, hold())
+      const normal=hold()
+      const ms=queue.length?normal*.64:cue.kind==='ability'?normal*.76:cue.kind==='disaster'?normal*.85:normal
+      timer = window.setTimeout(dismiss, Math.round(ms))
       break
     }
   }
@@ -108,24 +111,34 @@ export function useDirectorCues(game: () => GameState, enabled: () => boolean, h
     if (queue.length > 2) queue.pop()
   }
 
-  watch([latest,enabled,() => game().matchId,() => game().pendingDefense?.attackerInstanceId,
+  watch([latest,enabled,() => game().matchId,() => game().pendingDefense?.combatId ?? game().pendingDefense?.attackerInstanceId,
     () => game().turnSerial,hold], ([seq,on,match,pending,turn,ms],[prev,wasOn,oldMatch,oldPending,oldTurn,oldMs]) => {
     if (!on || !wasOn || match !== oldMatch || seq < prev || ms !== oldMs) { reset(); return }
     const fresh = (game().recentEvents ?? []).filter(e => e.sequence > prev)
-    const attack = fresh.filter(e => e.type === 'attack').at(-1)
+    const attack = fresh.filter(isAttack).at(-1)
+    // An attack resolved within one snapshot may already have switched to another target.
     if (turn !== oldTurn || (pending && pending !== oldPending) || attack) reset()
     if (!pending && attack && publicFace(attack.cards?.[0]) && (attack.playerIndex === 0 || attack.playerIndex === 1)) {
-      const target = attack.cards?.[1]
+      const id=attack.playerCombat?.combatId
+      const targetId=id && fresh.filter(e=>e.playerCombat?.combatId===id && e.playerCombat?.eventKind==='combat').at(-1)?.playerCombat?.targetInstanceId
+      const target=targetId || attack.playerCombat?.targetInstanceId || attack.cards?.[1]?.instanceId
       instant.value = { attackerPlayer:attack.playerIndex, attackerInstanceId:attack.cards[0].instanceId,
-        target:target ? { type:'legion', instanceId:target.instanceId } : { type:'master' } }
+        target:target ? { type:'legion', instanceId:target } : { type:'master' } }
       attackTimer = window.setTimeout(() => { instant.value = null; dismiss() }, ms < 3000 ? 650 : 1200)
     }
+    if (pending || attack) return
+    if (wideShot()) { reset(); return }
     for (const e of fresh) {
-      if (attack && e.sequence <= attack.sequence) continue
       const cue = cueFor(game(),e,Date.now()+ms*1.5)
-      if (cue && valid(game(),cue)) enqueue(cue)
+      if (cue && valid(game(),cue)) {
+        if (cue.priority>=4) queue.splice(0)
+        enqueue(cue)
+      }
     }
     if (!current.value || (queue[0]?.priority ?? 0) > current.value.priority) dismiss()
+  })
+  watch(wideShot, wide => {
+    if (wide && !combat.value) reset()
   })
   watch(() => current.value && valid(game(),current.value), stillPublic => {
     if (stillPublic === false) dismiss()
