@@ -100,6 +100,9 @@ jobs:
       - name: 测试快照轮转边界（仅合成目录）
         run: bash scripts/test-l12-runtime-backup-retention.sh ops/server/deploy-l12-testrun-release.sh "$RUNNER_TEMP"
 
+      - name: 正式服快照退役规则（仅合成目录）
+        run: bash scripts/test-l12-production-runtime-backup-retirement.sh ops/server/deploy-l12-release.sh "$RUNNER_TEMP"
+
       - name: 发布状态来源回归
         run: node scripts/test-release-status.mjs
 

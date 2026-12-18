@@ -40,6 +40,8 @@ export function check(source) {
     'cheap frontend rejection must precede long backend suites')
   assert.match(source, /^        run: bash scripts\/test-l12-runtime-backup-retention\.sh ops\/server\/deploy-l12-testrun-release\.sh "\$RUNNER_TEMP"$/m,
     'CI must execute the real synthetic backup-retention boundary suite')
+  assert.match(source, /^        run: bash scripts\/test-l12-production-runtime-backup-retirement\.sh ops\/server\/deploy-l12-release\.sh "\$RUNNER_TEMP"$/m,
+    'CI must execute the production snapshot retirement rule suite')
   for (const command of ['python3 -I -B ops/ci/test-l12-card-assets-input.py --work-root "$RUNNER_TEMP/l12-card-input"',
     'python3 -I -B ops/ci/l12-card-assets-input.py check --lock ops/ci/l12-card-assets-input.lock.json'])
     assert.equal(source.includes(command), true, `CI must preserve trusted asset boundary: ${command}`)
