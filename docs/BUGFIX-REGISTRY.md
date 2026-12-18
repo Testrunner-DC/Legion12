@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## CLIENT-20261218-IDBCONN｜浏览器关闭牌库连接后「事务牌库无法读取或写入」
+
+- 状态：本地修复并验证，未部署。无原始玩家 matchId。
+- 现象：排位匹配「更换牌库」点「确认使用」时红条提示「事务牌库无法读取或写入」，点「刷新当前页」仍失败，直到整页刷新。
+- 根因：deckCacheDatabase 的 IndexedDB 连接被浏览器在没有 versionchange 事件时关闭（站点数据清理、存储回收、移动端后台挂起、内嵌 WebView 回收）后，模块继续复用已关闭的 db 句柄；transact 里 db.transaction('scopes', mode) 抛错被统一归一为该文案，并且从不丢弃旧连接，本页之后的牌库事务全部失败。
+- 同型扫描：全仓只有 deckCacheDatabase.ts 打开 l12-deck-transactions，该文案只此一处；读、写、选择、草稿共用 transact。未发现其他 IndexedDB 使用点。
+- 改动：open() 记录当前 IDBDatabase，新增 db.onclose 与 versionchange 统一丢弃连接（仅当是当前连接才清 opening）；transact 在建立事务抛错时丢弃失效句柄并重连一次，仍失败才抛「事务牌库无法读取或写入；连接已失效，重新连接后仍失败，请刷新页面后重试」。不改存储结构、协议与快照语义。
+- 回归：test-deck-cache-database.mjs 的 IDB 模型增加 closeConnection/refuseTransactions/opens 计数，新增「连接被浏览器关闭后下一次事务自动重连成功」与「持续失效只重连一次并报可操作错误」断言。
+- 验证：B 级；旧代码同一断言失败于「事务牌库无法读取或写入」，修复后通过；test-deck-transactional-consumers.mjs、check:deck-sync、vue-tsc -b 通过。未做真实浏览器复现。
+- 回滚：恢复 deckCacheDatabase.ts 原连接缓存逻辑并撤回新增断言。
+
 ## CLIENT-20261218-DIR-PROGRAM｜场间停播、开场穿层和手动特写中断
 
 无原始 matchId。B 级沿 DirectorRun、DirectorStage、DirectorIntermission、DirectorConsole、DirectorBoard 及共享动画卸载路径核对。缺少片长的嵌入播放器没有切片时钟，场景并存会容许战场动画挂在遮罩外，按 revision 清预览会抢走操作，双卡中栏会折行。改为到期切片与无效条目跳过、主场景互斥、保留手动特写、独立 VS 列。扫描所有导播切场、预览、手牌与移区入口，不变更单卡规则。天梯发票前先筛选最早实时回合，复用原排名，普通目录继续缓存。

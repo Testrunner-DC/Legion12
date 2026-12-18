@@ -1,5 +1,11 @@
 # 十二军团任务台账
 
+## 2026-12-18 CLIENT-20261218-IDBCONN　牌库事务连接失效后无法读取或写入
+
+- [x] 排位匹配「更换牌库」确认时提示「事务牌库无法读取或写入」的根因：浏览器在无 versionchange 事件下关闭 IndexedDB 连接后，deckCacheDatabase 继续复用已关闭的 db 句柄，transact 建立事务抛错并按原文案拒绝，且从不丢弃旧连接。
+- [x] deckCacheDatabase.ts：记录当前连接，db.onclose 与 versionchange 统一丢弃；transact 发现建事务失败时丢弃句柄并重连一次，仍失败才抛「事务牌库无法读取或写入；连接已失效，重新连接后仍失败，请刷新页面后重试」。
+- [x] 回归：test-deck-cache-database.mjs 的 IDB 模型新增 closeConnection / refuseTransactions / opens；断言失效后自动重连成功、持续失效只重试一次。旧代码同一断言失败于原文案，修复后通过；test-deck-transactional-consumers.mjs、check:deck-sync、vue-tsc -b 通过。未做真实浏览器复现，未部署。
+
 ## 2026-12-18 UNATTENDED-1218　无人值守定时部署修理（UA-01 至 UA-08）
 
 协作者复盘 12-18 定时部署：3 次公开推送授权 + 1 次正式服快照退役授权，05:30 任务 10:23 才收到调度，正式服快照自动删除开关为 0。本批只改发布工具、看门狗与文档，不动产品代码与线上状态。UA 编号对应协作者 DEP-01 至 DEP-08，避免与 12-17 的 DEP-01 至 DEP-12 混淆；逐项台账见 docs/DEPLOY-UNATTENDED-20261218.md。

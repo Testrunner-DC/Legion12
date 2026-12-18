@@ -11,10 +11,12 @@ const { createDeckCacheDatabase, deckDatabaseScope } = await import('data:text/j
 export function idbModel() {
   const persisted = new Map(), queue = []
   let active = false, failCommit = false, blocked = false, pauseCommit = null, pauseWriteCommit = null, writeGuard = null
+  let connectionClosed = false, transactionsRefused = false, opens = 0
   function pump() { if (!active && queue.length) { active = true; queue.shift()() } }
   const db = {
     objectStoreNames: { contains: () => true }, close() {},
     transaction(_store, mode) {
+      if (connectionClosed || transactionsRefused) throw new Error('InvalidStateError: connection is closing')
       const tx = { aborted: false, abort() {
         if (tx.aborted) return
         tx.aborted = true
@@ -40,10 +42,11 @@ export function idbModel() {
       return tx
     },
   }
-  return { persisted, get transactionActive() { return active }, factory: { open() { const request = {}; queueMicrotask(() => {
+  return { persisted, get transactionActive() { return active }, get opens() { return opens }, factory: { open() { opens++; const request = {}; queueMicrotask(() => {
     if (blocked) request.onblocked?.()
-    else { request.result = db; request.onsuccess?.() }
+    else { connectionClosed = false; request.result = db; request.onsuccess?.() }
   }); return request } }, failNextCommit() { failCommit = true }, blockOpen() { blocked = true },
+  closeConnection() { connectionClosed = true }, refuseTransactions() { transactionsRefused = true },
   pauseNextCommit(callback) { pauseCommit = callback }, pauseNextWriteCommit(callback) { pauseWriteCommit = callback }, setWriteGuard(callback) { writeGuard = callback } }
 }
 const model = idbModel(), first = createDeckCacheDatabase(() => model.factory), second = createDeckCacheDatabase(() => model.factory)
@@ -80,6 +83,15 @@ await assert.rejects(denied.read(formalA), /浏览器无法打开/)
 assert.equal(denied.ready(formalA), false)
 const blockedModel = idbModel(); blockedModel.blockOpen()
 await assert.rejects(createDeckCacheDatabase(() => blockedModel.factory).read(formalA), /阻塞/)
+// 浏览器在没有 versionchange 事件时关闭连接（站点数据清理、存储回收、后台挂起）：
+// 下一次事务丢弃失效句柄、重连一次并成功，而不是让本页之后一直报「事务牌库无法读取或写入」。
+model.closeConnection()
+assert.equal((await first.read(formalA)).revision, 3)
+// 重连后仍然建不了事务：只重试一次并给出可操作的错误（刷新页面）。
+const deadModel = idbModel(); deadModel.refuseTransactions()
+const dead = createDeckCacheDatabase(() => deadModel.factory)
+await assert.rejects(dead.read(formalA), /事务牌库无法读取或写入；连接已失效/)
+assert.equal(deadModel.opens, 2, '失效连接只应重连一次')
 const imported = { id: 'old:sha', source: 'cache', sourceKey: 'l12-custom-decks-v1:a', raw: '{"old":true}', fingerprint: 'a'.repeat(64), provenance: 'unknown' }
 await first.update(formalA, 3, state => { state.imports.push(imported); state.drafts.a = 'old draft'; state.drafts.b = 'other tab' })
 assert.deepEqual((await second.read(formalA)).imports, [imported])

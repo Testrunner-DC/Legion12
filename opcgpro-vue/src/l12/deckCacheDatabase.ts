@@ -63,10 +63,19 @@ function checked(value: unknown, scope: DeckDatabaseScope): DeckDatabaseState {
 /** Injectable IDBFactory is a test seam, not an alternate storage implementation. */
 export function createDeckCacheDatabase(resolve: () => IDBFactory = () => globalThis.indexedDB) {
   let opening: Promise<IDBDatabase> | null = null
+  let current: IDBDatabase | null = null
   const snapshots = new Map<string, DeckDatabaseState>()
+  // 浏览器可能在没有任何 versionchange 事件时关闭 IndexedDB 连接（站点数据被清理、存储回收、
+  // 移动端后台挂起或内嵌 WebView 回收）。丢弃失效连接并让下一次 open 重新连接，避免本页之后
+  // 所有事务都卡在同一个已关闭句柄上。
+  function discard(db: IDBDatabase, clearSnapshots: boolean) {
+    if (current === db) { current = null; opening = null }
+    if (clearSnapshots) snapshots.clear()
+    try { db.close() } catch { /* Already closed. */ }
+  }
   function open() {
     if (opening) return opening
-    opening = new Promise<IDBDatabase>((resolveOpen, reject) => {
+    const promise = new Promise<IDBDatabase>((resolveOpen, reject) => {
       let request: IDBOpenDBRequest
       let settled = false
       const failed = (message: string) => { settled = true; reject(new DeckDatabaseError(message)) }
@@ -84,52 +93,65 @@ export function createDeckCacheDatabase(resolve: () => IDBFactory = () => global
         const db = request.result
         if (settled) { db.close(); return }
         settled = true
-        db.onversionchange = () => { db.close(); opening = null; snapshots.clear() }
+        current = db
+        db.onversionchange = () => discard(db, true)
+        db.onclose = () => discard(db, true)
         resolveOpen(db)
       }
     })
-    void opening.catch(() => { opening = null })
-    return opening
+    opening = promise
+    void promise.catch(() => { if (opening === promise) opening = null })
+    return promise
   }
+  const staleConnection = Symbol('stale-connection')
   async function transact<T>(scope: DeckDatabaseScope, mode: IDBTransactionMode,
     expectedRevision: number | null, mutate: (state: DeckDatabaseState) => T, guard: () => void) {
-    const db = await open()
-    return new Promise<{ state: DeckDatabaseState; result: T }>((resolveTransaction, reject) => {
-      let transaction: IDBTransaction
-      let final: DeckDatabaseState | undefined, result: T, failure: unknown
-      try { guard() } catch (error) { reject(error); return }
-      try { transaction = db.transaction('scopes', mode) }
-      catch { reject(new DeckDatabaseError('事务牌库无法读取或写入')); return }
-      const abort = (error: unknown) => { failure = error; try { transaction.abort() } catch { /* Already aborted. */ } }
-      transaction.onabort = () => reject(failure ?? new DeckDatabaseError('本机牌库事务未完成；未报告保存成功', 'persistence'))
-      transaction.onerror = () => { /* onabort owns the single failure result. */ }
-      transaction.oncomplete = () => {
-        if (!final) { reject(new DeckDatabaseError('本机牌库事务缺少结果')); return }
-        snapshots.set(scopeKey(scope), clone(final))
-        resolveTransaction({ state: clone(final), result })
-      }
-      let request: IDBRequest
-      try { request = transaction.objectStore('scopes').get(scopeKey(scope)) }
-      catch (error) { abort(error); return }
-      request.onsuccess = () => {
-        try {
-          guard()
-          const state = clone(checked(request.result, scope))
-          if (expectedRevision !== null && state.revision !== expectedRevision)
-            throw new DeckDatabaseError('牌库已被其他页面更新；当前修改保留，请重新载入或另存', 'conflict')
-          result = mutate(state)
-          if (result && typeof Reflect.get(Object(result), 'then') === 'function')
-            throw new DeckDatabaseError('牌库事务内禁止异步或网络操作')
-          guard()
-          if (mode === 'readwrite') {
-            state.revision++
-            checked(state, scope)
-            transaction.objectStore('scopes').put(state, scopeKey(scope))
+    for (let attempt = 0; ; attempt++) {
+      const db = await open()
+      try {
+        return await new Promise<{ state: DeckDatabaseState; result: T }>((resolveTransaction, reject) => {
+          let transaction: IDBTransaction
+          let final: DeckDatabaseState | undefined, result: T, failure: unknown
+          try { guard() } catch (error) { reject(error); return }
+          try { transaction = db.transaction('scopes', mode) }
+          catch { reject(staleConnection); return }
+          const abort = (error: unknown) => { failure = error; try { transaction.abort() } catch { /* Already aborted. */ } }
+          transaction.onabort = () => reject(failure ?? new DeckDatabaseError('本机牌库事务未完成；未报告保存成功', 'persistence'))
+          transaction.onerror = () => { /* onabort owns the single failure result. */ }
+          transaction.oncomplete = () => {
+            if (!final) { reject(new DeckDatabaseError('本机牌库事务缺少结果')); return }
+            snapshots.set(scopeKey(scope), clone(final))
+            resolveTransaction({ state: clone(final), result })
           }
-          final = state
-        } catch (error) { abort(error) }
+          let request: IDBRequest
+          try { request = transaction.objectStore('scopes').get(scopeKey(scope)) }
+          catch (error) { abort(error); return }
+          request.onsuccess = () => {
+            try {
+              guard()
+              const state = clone(checked(request.result, scope))
+              if (expectedRevision !== null && state.revision !== expectedRevision)
+                throw new DeckDatabaseError('牌库已被其他页面更新；当前修改保留，请重新载入或另存', 'conflict')
+              result = mutate(state)
+              if (result && typeof Reflect.get(Object(result), 'then') === 'function')
+                throw new DeckDatabaseError('牌库事务内禁止异步或网络操作')
+              guard()
+              if (mode === 'readwrite') {
+                state.revision++
+                checked(state, scope)
+                transaction.objectStore('scopes').put(state, scopeKey(scope))
+              }
+              final = state
+            } catch (error) { abort(error) }
+          }
+        })
+      } catch (error) {
+        if (error !== staleConnection) throw error
+        // 连接失效：丢弃句柄并重连一次；仍失败才报可操作的错误。
+        discard(db, false)
+        if (attempt >= 1) throw new DeckDatabaseError('事务牌库无法读取或写入；连接已失效，重新连接后仍失败，请刷新页面后重试')
       }
-    })
+    }
   }
   return {
     read: (scope: DeckDatabaseScope) => transact(scope, 'readonly', null, () => undefined, () => {}).then(value => value.state),
