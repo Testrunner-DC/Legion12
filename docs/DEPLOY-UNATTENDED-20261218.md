@@ -59,3 +59,10 @@
 - 平台自动审批不继承长期授权属平台限制；已通过执行顺序把申请压缩到 0 或 1 次，无法从仓库保证自动审批一定放行。
 - 未验证真实 SSH、NAS 和任务计划。UA-05 注册和恢复授权边界待修复，禁止启用。
 - 78 个隔离部署场景不覆盖新增快照退役专项。UA-04 按完整文件名排序会受提交号影响，且普通发布默认启用删除，与既有授权范围不符。修复和专项验收前不启用。
+
+## 五、复核后修复（2026-12-18 晚，待复核）
+
+- **UA-04 排序**：`prune_runtime_backups` 与 `Invoke-L12RuntimeBackupColdCopy.ps1` 的候选都只按归档名里的 UTC 时间戳排序，提交号不参与先后判断。合成夹具把提交号与时间戳反向，旧的名排序会失败；`scripts/test-l12-production-runtime-backup-retirement.sh` 在 Git Bash 下 8 组通过（需要 python3；Git Bash 的 sha256sum 会写「*name」，夹具固定为生产格式「  name」）。
+- **UA-04 授权**：快照删除默认关闭。`Invoke-L12ReleaseSession.ps1 -Phase Publish ... -PruneRuntimeBackups` 必须由操作者按本批授权显式传入才透传到部署；未传时 Publish 不删除任何快照。`cutover` 事件记录该开关。会话测试新增「默认 Publish 未传 prune」「显式开关透传」两处断言。
+- **UA-05 边界**：看门狗只处置当前配置版本等于计划 `maintenanceVersion` 的本批维护（不一致只告警）；计划必须带 `expiresUtc`，过期不再处置；`-Recover` 还需 `recoverAuthorized=true` 且 `authorizationRef` 非空；状态回读以 `/health` 当前版本作 ExpectedCommit（切换后仍可读）；服务不可达时仅在 systemd 单元为 `inactive`/`failed` 才 `systemctl start`；注册脚本校验计划、必须带 `expiresUtc`、触发时长到到期为止、未授权拒绝 `-Recover`。
+- 仍待协作者复核：真实 SSH/NAS、任务计划注册与演练；复核前看门狗与快照退役不启用。

@@ -88,13 +88,13 @@
 3. **冻结并只推送一次**：整批授权只推送一次冻结候选（`origin/main` 等于候选提交）。验证完成前不得推送；推送后不得继续改代码再推送。平台自动审批拒绝时，只提交**一次**汇总申请，写明整批目标、提交区间与文件范围，不按单个提交反复申请；先引用既有整批授权与 `AGENTS.md` 的长期推送授权，不把自动审批失败转嫁为用户补批。
 4. **维护窗口只做 Publish**：`-Phase Publish -Base <基线> -ProductionAuthorized` 消费已冻结候选；窗口内不做新的开发或修复。窗口内仍出现必须修复的问题时，保持原版本与现场，回到本地修复并重新完整验证与冻结后再决定。
 5. **验收与开放**：按原四步程序核验公网入口、WebSocket、双维护关闭与准入开放；随后按规则退役旧快照。
-6. **看门狗**：`Invoke-L12DeploymentWatchdog.ps1 -PlanPath <计划>` 由 `Register-L12DeploymentWatchdogTask.ps1` 每 5 分钟调度；计划 `recoverAuthorized=true` 且带 `-Recover` 时才执行已授权恢复。部署锁被占用或存在 `deployment-blocked.txt` 时只告警、不处置；恢复动作只结束本次维护（恢复原版本开放）或拉起服务并核 `/health`，绝不切换版本、不删除数据。
+6. **看门狗**：`Invoke-L12DeploymentWatchdog.ps1 -PlanPath <计划>` 由 `Register-L12DeploymentWatchdogTask.ps1` 每 5 分钟调度（触发时长到计划 `expiresUtc` 为止）。计划必须带 `maintenanceVersion`、`plannedDeployUtc`、`expiresUtc`；`-Recover` 只有在 `recoverAuthorized=true` 且 `authorizationRef` 非空时才生效。只处置当前配置版本等于 `maintenanceVersion` 的本批维护（版本不一致只告警）；超过 `expiresUtc` 不再处置。部署锁被占用或存在 `deployment-blocked.txt` 时只告警、不处置；服务不可达时只有 systemd 单元确认为 `inactive`/`failed` 才 `systemctl start` 并核 `/health`；其余恢复动作只结束本次维护（恢复原版本开放），绝不切换版本、不删除数据。
 
 正式服快照自动退役规则（服务端 `ops/server/deploy-l12-release.sh` 的 `prune_runtime_backups`）：
 
 - 保留：最近 `L12_RUNTIME_BACKUP_KEEP_GROUPS`（2—20，默认 2）组完整可校验快照、当前快照、`PINNED`（含 `<archive>.pinned`/`.PINNED`）及被失败/恢复回执（`runtimeBackup=`）引用的快照；未知、不完整、链接文件一律保留。
-- 其余仅在服务器存在 `<archive>.cold-verified.json`（`schema=1, verified=true`，绑定同名归档与 SHA256）时才退役；每次部署最多一份；只删除压缩包本体，`.sha256`、`.proof.json` 与 `<archive>.retired.json` 回执保留；15 秒硬时限。
-- 冷存转存与回执：`ops/windows/Invoke-L12RuntimeBackupColdCopy.ps1 -Mode Reclaim -Apply`（下载到 D 盘暂存→核 SHA256 与归档可读→复制 NAS 冷存目录→复核 SHA→写服务器回执→退役归档）。`Invoke-L12ReleaseSession.ps1` 的 Publish 默认传 `-PruneRuntimeBackups`（仅授权批次、非回退）。
+- 其余仅在服务器存在 `<archive>.cold-verified.json`（`schema=1, verified=true`，绑定同名归档与 SHA256）时才退役；每次部署最多一份；只删除压缩包本体，`.sha256`、`.proof.json` 与 `<archive>.retired.json` 回执保留；15 秒硬时限。排序只依据归档名里的 UTC 时间戳，提交号不参与先后判断。
+- 冷存转存与回执：`ops/windows/Invoke-L12RuntimeBackupColdCopy.ps1 -Mode Reclaim -Apply`（下载到 D 盘暂存→核 SHA256 与归档可读→复制 NAS 冷存目录→复核 SHA→写服务器回执→退役归档）。删除默认关闭：`Invoke-L12ReleaseSession.ps1 -Phase Publish ... -PruneRuntimeBackups` 必须由操作者按本批授权显式传入才透传到部署；未传时不删除任何快照。
 
 ### 整批授权，不逐项再问
 

@@ -1224,13 +1224,19 @@ prune_runtime_backups() {
   assert_cleanup_root "$runtime_backup_dir" || return 1
   listing="$(find "$runtime_backup_dir" -maxdepth 1 -type f -name 'runtime-before-*.tar.gz' -printf '%f\n')" \
     || { log "runtime 快照清理跳过：枚举失败"; return 1; }
+  # 只按归档名里的 UTC 时间戳排序（提交号不参与先后判断）。
   while IFS= read -r name; do
-    [[ "$name" =~ ^runtime-before-[0-9a-f]{12}-[0-9]{8}T[0-9]{6}Z[.]tar[.]gz$ ]] || continue
-    rows+=("$runtime_backup_dir/$name")
-  done <<< "$(printf '%s\n' "$listing" | LC_ALL=C sort -r)"
+    if [[ "$name" =~ ^runtime-before-[0-9a-f]{12}-([0-9]{8}T[0-9]{6}Z)[.]tar[.]gz$ ]]; then
+      rows+=("${BASH_REMATCH[1]}:$runtime_backup_dir/$name")
+    fi
+  done <<< "$listing"
+  if (( ${#rows[@]} )); then
+    mapfile -t rows < <(printf '%s\n' "${rows[@]}" | LC_ALL=C sort -r)
+  fi
   if [[ "$prune_runtime_backups_enabled" != "1" && "$action" != "plan" ]]; then
     for row in "${rows[@]}"; do
-      [[ -f "${row}.sha256" && ! -L "${row}.sha256" ]] && paired=$((paired + 1))
+      backup="${row#*:}"
+      [[ -f "${backup}.sha256" && ! -L "${backup}.sha256" ]] && paired=$((paired + 1))
     done
     log "部署后收口统计到 ${paired} 组带校验文件的 runtime 快照；自动删除开关=0，配置保留=${runtime_backup_keep_groups} 组"
     log "runtime 快照默认仅统计不删除；需 Main 获得明确授权后启用"
@@ -1255,12 +1261,12 @@ prune_runtime_backups() {
   deadline=$((SECONDS + 15))
   for ((index=0; index<keep; index++)); do
     (( index < ${#rows[@]} )) || { log "runtime 快照清理跳过：完整组少于保留组数"; return 1; }
-    runtime_backup_pair_verified "${rows[index]}" "$deadline" \
+    runtime_backup_pair_verified "${rows[index]#*:}" "$deadline" \
       || { log "runtime 快照清理跳过：保留组未通过校验：${rows[index]##*/}"; return 1; }
   done
   log "部署后收口统计到 ${#rows[@]} 组完整 runtime 快照；自动删除开关=${prune_runtime_backups_enabled}，配置保留=${keep} 组"
   for ((index=${#rows[@]}-1; index>=keep; index--)); do
-    backup="${rows[index]}"; name="${backup##*/}"
+    backup="${rows[index]#*:}"; name="${backup##*/}"
     [[ "$backup" != "${runtime_backup:-}" ]] || continue
     [[ ! -e "${backup}.PINNED" && ! -L "${backup}.PINNED" && ! -e "${backup}.pinned" && ! -L "${backup}.pinned" ]] || continue
     case " ${protected[*]} " in *" $name "*) continue ;; esac

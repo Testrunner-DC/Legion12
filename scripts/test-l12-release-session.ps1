@@ -15,7 +15,7 @@ $null=New-Item -ItemType Directory -Path "$root/ops/server"
 Copy-Item "$PSScriptRoot/../ops/server/l12-release-capacity.py" "$root/ops/server/"
 $start='1'*40
 $target='2'*40
-$fixture=@{version=9;maintenance=$false;scheduled=$false;games=0;commit=$start;deploys=0;ends=0;reply='index';files='服务端WebSocket/game.cs';post='';fail=$false;logins=0;logout=0;afterFinish='';postReads=0;remote=''}
+$fixture=@{version=9;maintenance=$false;scheduled=$false;games=0;commit=$start;deploys=0;ends=0;reply='index';files='服务端WebSocket/game.cs';post='';fail=$false;logins=0;logout=0;afterFinish='';postReads=0;remote='';prune=$false}
 function git {
     $global:LASTEXITCODE=0
     switch -Wildcard ($args -join ' ') {
@@ -126,6 +126,7 @@ if (!$PreparedRelease){throw 'missing stage flag'}
 if ($LocalCandidate -and !$DryRun){throw 'local candidate is dry-run only'}
 if (!$DryRun){
     if (!$fixture.maintenance){throw 'no maintenance'}
+    $fixture.prune=[bool]$PruneRuntimeBackups
     $fixture.deploys++
     if ($fixture.fail){exit 1}
     $fixture.commit=$target
@@ -223,6 +224,7 @@ try {
     $fixture.reply='wrong version'
     Expect-Rejection {& $scriptFile @options -Phase Publish}
     if (!$fixture.maintenance -or $fixture.deploys -ne 1 -or $fixture.ends){throw 'opened before verification'}
+    if ($fixture.prune){throw 'default Publish must not enable snapshot pruning without explicit authorization'}
     $fixture.reply='index'
     $fixture.free=24GB
     $beforeResume=$fixture.probes
@@ -270,7 +272,8 @@ try {
     $fixture.free=24GB
     $priorLogins=$fixture.logins
     $priorReads=$fixture.postReads
-    & $scriptFile @options -Phase Publish -AdoptImmediateVersion $manual
+    & $scriptFile @options -Phase Publish -AdoptImmediateVersion $manual -PruneRuntimeBackups
+    if (!$fixture.prune){throw 'explicit -PruneRuntimeBackups was not forwarded to Publish'}
     if ($fixture.logins-$priorLogins -ne 4 -or $fixture.logout -ne $fixture.logins -or $fixture.postReads-$priorReads -ne 1) {
         throw 'unexpected login count, missing session cleanup or missing final GET'
     }

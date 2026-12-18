@@ -2,7 +2,7 @@
 
 ## 2026-12-18 UNATTENDED-1218　无人值守定时部署修理
 
-针对协作者复盘（3 次公开推送授权、05:30 任务 10:23 才调度、正式服快照自动退役开关为 0）。只改发布工具、看门狗与文档，未部署、未动线上。UA-01 至 UA-08 对应协作者 DEP-01 至 DEP-08（与 12-17 的 DEP-01 至 DEP-12 编号不同）：Prepare 可对未推送的已提交候选完整验证（Publish 仍要求 origin/main==HEAD）；正式服快照按「最近两组+受保护项保留、冷存校验回执后才退役」规则自动处理；新增 Preflight 只读容量预检、看门狗与冷存转存助手。详情见 docs/DEPLOY-UNATTENDED-20261218.md 与 DEPLOY-HK 新章节；验证与未验证项见 TASK-LEDGER（本机无 pwsh 7/bash，仅做语法解析）。 2026-12-18 合入主线 5bc0cc0a（含 DIR-PROGRAM-1218 合并），已推送 origin/main 并回读一致；UA-04/UA-05 缺陷未修前不启用。
+针对协作者复盘（3 次公开推送授权、05:30 任务 10:23 才调度、正式服快照自动退役开关为 0）。只改发布工具、看门狗与文档，未部署、未动线上。UA-01 至 UA-08 对应协作者 DEP-01 至 DEP-08（与 12-17 的 DEP-01 至 DEP-12 编号不同）：Prepare 可对未推送的已提交候选完整验证（Publish 仍要求 origin/main==HEAD）；正式服快照按「最近两组+受保护项保留、冷存校验回执后才退役」规则自动处理；新增 Preflight 只读容量预检、看门狗与冷存转存助手。详情见 docs/DEPLOY-UNATTENDED-20261218.md 与 DEPLOY-HK 新章节；验证与未验证项见 TASK-LEDGER（本机无 pwsh 7/bash，仅做语法解析）。 2026-12-18 合入主线 5bc0cc0a（含 DIR-PROGRAM-1218 合并），已推送 origin/main 并回读一致；UA-04/UA-05 缺陷未修前不启用。 2026-12-18 晚按复验收敛 UA-04（按时间戳排序、Publish 删除改按批显式 -PruneRuntimeBackups）与 UA-05（只处置本批 maintenanceVersion、expiresUtc 窗口、authorizationRef 必需、单元停止确认），待复核。
 
 ## 2026-12-18 DIR-PROGRAM-1218 导播连续播出与手动特写
 

@@ -40,12 +40,15 @@ seed_case() {
   prune_runtime_backups_enabled=1; runtime_backup_keep_groups=2; runtime_backup=""
   printf 'synthetic runtime payload, no player data\n' > "$case_root/payload/synthetic.txt"
   snapshots=()
+  # 提交号与时间戳反向：只有按时间戳排序才能得到正确的最近两组与最旧候选。
   for index in 1 2 3 4 5; do
-    printf -v commit '%012x' "$index"
+    printf -v commit '%012x' "$((6 - index))"
     printf -v stamp '20261201T00000%sZ' "$index"
     archive="$runtime_backup_dir/runtime-before-$commit-$stamp.tar.gz"
     tar -czf "$archive" -C "$case_root/payload" .
-    (cd "$runtime_backup_dir" && sha256sum "$(basename "$archive")" > "$(basename "$archive").sha256")
+    # 生产（Linux GNU coreutils）在重定向时写入「<hash>  <name>」；Git Bash 的 sha256sum 会写成「<hash> *<name>」，此处固定为生产格式。
+    hash="$(sha256sum "$archive" | awk '{ print $1 }')"
+    printf '%s  %s\n' "$hash" "$(basename "$archive")" > "$archive.sha256"
     printf '{"schema":1,"verified":true}\n' > "$archive.proof.json"
     snapshots+=("$archive")
   done

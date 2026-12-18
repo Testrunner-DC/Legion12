@@ -17,6 +17,9 @@ param(
     [switch]$ParallelQualification,
     [switch]$RequireFull,
     [switch]$RefreshCandidate,
+    # 快照退役默认关闭：只有本批明确获得「允许删除旧快照」授权时，操作者才传本开关。
+    # 它把 -PruneRuntimeBackups 透传给 Publish 的部署；回退/未授权批次绝不启用。
+    [switch]$PruneRuntimeBackups,
     # The operator must explicitly assign this exact, already active config version
     # to the release. Never infer ownership from an enabled maintenance switch.
     [ValidateRange(0,9223372036854775807)][long]$AdoptImmediateVersion=0,
@@ -294,9 +297,9 @@ try {
             $state=Get-CurrentReleaseState $Base
             if (!$state.immediate -or $state.version -ne $held -or $state.games -ne 0) {throw '活动或维护版本变化'}
             if ($preparedVersion -gt 0) {Assert-ManualHold $state $preparedVersion}
-            Save-ReleaseEvent 'cutover' $held
-            # 本批已获整批授权：Publish 属于授权批次，按「保留最新两组及受保护项」规则启用快照退役。
-            & $deploy -ArtifactManifest $manifestPath -PreparedRelease -SnapshotCodec $ticket.codec -PruneRuntimeBackups *>&1 |
+            Save-ReleaseEvent 'cutover' @{version=$held;pruneRuntimeBackups=[bool]$PruneRuntimeBackups}
+            # 快照退役必须按批显式授权（-PruneRuntimeBackups）；默认 Publish 不删除任何快照。
+            & $deploy -ArtifactManifest $manifestPath -PreparedRelease -SnapshotCodec $ticket.codec -PruneRuntimeBackups:$PruneRuntimeBackups *>&1 |
                 Tee-Object -FilePath "$dir/live.log" | Out-Host
             if ($LASTEXITCODE) {throw '切换返回异常'}
             Save-ReleaseEvent 'switched' $held

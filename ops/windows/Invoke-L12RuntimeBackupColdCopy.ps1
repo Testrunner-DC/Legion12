@@ -111,9 +111,14 @@ function Get-Inventory {
     return $inv
 }
 
+function Get-SnapshotStamp([string]$Name) {
+    if ($Name -match '^runtime-before-[0-9a-f]{12}-([0-9]{8}T[0-9]{6}Z)[.]tar[.]gz$') { return $Matches[1] }
+    return ''
+}
 function Get-RetirementCandidates($Inventory) {
+    # 只按归档名里的 UTC 时间戳排序；提交号不参与先后判断（与服务器端退役规则一致）。
     $all = @($Inventory.archives | Where-Object { -not $_.unsafe -and $_.sha256 -and $_.hasProof } |
-        Sort-Object name -Descending)
+        Sort-Object @{Expression={ Get-SnapshotStamp ([string]$_.name) }; Descending=$true}, @{Expression={ [string]$_.name }; Descending=$true})
     $keepNames = @($all | Select-Object -First $KeepGroups | ForEach-Object { $_.name })
     $result = @()
     foreach ($item in $all) {

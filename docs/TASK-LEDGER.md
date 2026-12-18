@@ -13,6 +13,8 @@
 - [x] UA-08　新增 scripts/test-l12-production-runtime-backup-retirement.sh（8 组合成夹具：默认关闭、无冷存回执、合法回执只退役一份并保留 sidecar 与退役回执、SHA 不匹配、逐份 PINNED、全局 PINNED、失败引用、最近两组保留；本机无 bash，未运行）。
 - [ ] 待协作者验收：pwsh 7.4 运行 test-l12-release-session.ps1 / test-l12-deploy-behavior.ps1；bash 运行 test-l12-production-runtime-backup-retirement.sh；真实 SSH/NAS 复核冷存转存助手；现场演练看门狗；宿主机调度延迟原因。
 - [x] 主线同步（2026-12-18）：UA 批次 3f2497d1 与 DIR-PROGRAM-1218（529e4779a）合并为 5bc0cc0a，非强制推送 origin/main 并回读一致；合并仅解决 HANDOFF/TASK-LEDGER 两处同日期条目冲突，双方内容均保留。UA-04 排序/默认启用与 UA-05 授权边界缺陷仍未修，修复与专项验收前不启用。
+- [x] UA-04 复核修复（2026-12-18 晚）：prune_runtime_backups 与冷存候选都只按归档名里的 UTC 时间戳排序，提交号不再参与先后；快照退役改为按批显式授权——Invoke-L12ReleaseSession.ps1 新增 -PruneRuntimeBackups 开关并只在该开关为真时透传 Publish 的部署（默认不删除任何快照），cutover 事件记录该开关。合成夹具把提交号与时间戳反向（旧名排序会失败），Git Bash 实跑 8 组通过（需 python3 可用；Git Bash 的 sha256sum 写「*name」，夹具固定为生产格式「  name」）。
+- [x] UA-05 复核修复（2026-12-18 晚）：看门狗只处置当前配置版本等于计划 maintenanceVersion 的本批维护（不一致只告警）；新增 expiresUtc 窗口（过期不处置）；-Recover 还需 recoverAuthorized=true 且 authorizationRef 非空；状态回读以 /health 当前版本作 ExpectedCommit（切换后可读）；服务不可达时仅在 systemd 单元为 inactive/failed 才 systemctl start；注册脚本校验计划、必须带 expiresUtc、触发时长到到期为止、未授权拒绝 -Recover。待协作者复核，复核前仍不启用。
 
 ## 2026-12-18 DIR-PROGRAM-1218 连续导播、特殊资源和查卡
 
