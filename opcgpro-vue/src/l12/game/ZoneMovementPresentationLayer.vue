@@ -589,9 +589,18 @@ function directorAnchor(zone: Zone, owner: number): AnchorRect | null {
   return { x:rect.x + rect.width / 2, y:rect.y + rect.height / 2, width:rect.width, height:rect.height }
 }
 
-function directorCardRect(rect: AnchorRect) {
-  const width = Math.max(48, Math.min(rect.width, rect.height * 5 / 7))
+// The initial owner is visible before its flight starts. Size it once, in
+// portrait coordinates, even when the anchor is a whole hand or a pile.
+// A tapped card rotates around this same box, never around its bounding box.
+function flightCardRect(rect: AnchorRect, director = false): AnchorRect {
+  const fit = Math.min(rect.width, rect.height * 5 / 7)
+  const width = director ? Math.max(48, fit) : fit > 0 ? Math.min(110, fit) : 48
   return { ...rect, width, height:width * 7 / 5 }
+}
+
+function fitScale(box: AnchorRect, card: Pick<AnchorRect, 'width' | 'height'>, min: number, max: number) {
+  const scale = Math.min(box.width / card.width, box.height / card.height)
+  return Math.max(min, Math.min(max, scale))
 }
 
 // Keep the public timing, easing and shadows, but project every pose into 2D.
@@ -600,8 +609,8 @@ function directorFlight(m: Movement, poses: Keyframe[]) {
   const start = m.fromRect, end = m.toRect
   const angle = m.toRotation ?? 0, from = m.fromRotation ?? 0
   const dx = end.x - start.x, dy = end.y - start.y
-  const size = directorCardRect(end).width / start.width
-  const pose = (x:number, y:number, scale:number, rotation:number) => entryTransform(x, y, scale, scale, rotation)
+  const size = flightCardRect(end, true).width / start.width
+  const pose = (x:number, y:number, scale:number, rotation:number) => entryTransform(x, y, scale, rotation)
   const landing = (factor = 1, lift = 0) => pose(dx, dy - lift, size * factor, angle)
   const focus = legionEntryFocusRect()
   const zoom = Math.max(focus.width / start.width, size * 1.12)
@@ -634,13 +643,10 @@ function disasterRevealFocusRect(): AnchorRect {
   return { x:viewport.width / 2, y:viewport.height / 2, width, height:width * 5 / 8 }
 }
 
-function entryTransform(dx: number, dy: number, scaleX: number, scaleY: number, rotation: number) {
-  return `translate3d(${dx}px,${dy}px,0) scale(${scaleX},${scaleY}) rotate(${rotation}deg)`
-}
-
-function entryDropTransform(dx: number, dy: number, elevation: number, pitch: number,
-  scaleX: number, scaleY: number, rotation: number) {
-  return `perspective(900px) translate3d(${dx}px,${dy}px,${elevation}px) rotateX(${pitch}deg) scale(${scaleX},${scaleY}) rotate(${rotation}deg)`
+// Keep the transform list identical between keyframes. A perspective matrix
+// also projects the translation, which shears the face on long diagonal moves.
+function entryTransform(dx: number, dy: number, scale: number, rotation: number) {
+  return `translate3d(${dx}px,${dy}px,0) scale(${scale}) rotate(${rotation}deg)`
 }
 
 function legionEntryFrames(movement: Movement): Keyframe[] {
@@ -651,32 +657,27 @@ function legionEntryFrames(movement: Movement): Keyframe[] {
   const centerDy = focus.y - source.y
   const targetDx = target.x - source.x
   const targetDy = target.y - source.y
-  const focusScaleX = Math.max(.45, Math.min(2.4, focus.width / Math.max(1, source.width)))
-  const focusScaleY = Math.max(.45, Math.min(2.4, focus.height / Math.max(1, source.height)))
-  const targetScaleX = Math.max(.45, Math.min(1.8, target.width / Math.max(1, source.width)))
-  const targetScaleY = Math.max(.45, Math.min(1.8, target.height / Math.max(1, source.height)))
+  const focusScale = fitScale(focus, source, .45, 2.4)
+  const targetScale = fitScale(target, source, .45, 1.8)
   const impact = movement.entryImpactStrength
   const impactScale = 1 - impact * .035
-  const impactSquash = 1 - impact * .10
   const lift = 72 + impact * 48
-  const elevation = 80 + impact * 60
+  const raisedScale = targetScale * (1 + impact * .08)
   return [
-    { transform:entryTransform(0, 0, 1, 1, movement.fromRotation ?? 0), opacity:1, offset:0 },
-    { transform:entryTransform(centerDx, centerDy, focusScaleX * .96, focusScaleY * .96, 0), opacity:1,
+    { transform:entryTransform(0, 0, 1, movement.fromRotation ?? 0), opacity:1, offset:0 },
+    { transform:entryTransform(centerDx, centerDy, focusScale * .96, 0), opacity:1,
       easing:'cubic-bezier(.22, 1, .36, 1)', offset:.30 },
-    { transform:entryTransform(centerDx, centerDy, focusScaleX, focusScaleY, 0), opacity:1, offset:.40 },
-    { transform:entryTransform(centerDx, centerDy, focusScaleX, focusScaleY, 0), opacity:1,
+    { transform:entryTransform(centerDx, centerDy, focusScale, 0), opacity:1, offset:.40 },
+    { transform:entryTransform(centerDx, centerDy, focusScale, 0), opacity:1,
       easing:'cubic-bezier(.2,.8,.3,1)', offset:.55 },
-    { transform:entryDropTransform(targetDx, targetDy - lift, elevation, -18, targetScaleX,
-      targetScaleY, movement.toRotation ?? 0), opacity:1,
+    { transform:entryTransform(targetDx, targetDy - lift, raisedScale, movement.toRotation ?? 0), opacity:1,
       filter:'drop-shadow(0 34px 22px rgba(0,0,0,.42))',
       easing:'cubic-bezier(.55,0,.9,.45)', offset:.65 },
-    { transform:entryDropTransform(targetDx, targetDy, 0, 0, targetScaleX * impactScale,
-      targetScaleY * impactSquash, movement.toRotation ?? 0), opacity:1,
+    { transform:entryTransform(targetDx, targetDy, targetScale * impactScale, movement.toRotation ?? 0), opacity:1,
       filter:'drop-shadow(0 2px 3px rgba(0,0,0,.78))', offset:.82 },
-    { transform:entryTransform(targetDx, targetDy, targetScaleX, targetScaleY, movement.toRotation ?? 0),
+    { transform:entryTransform(targetDx, targetDy, targetScale, movement.toRotation ?? 0),
       filter:'drop-shadow(0 8px 10px rgba(0,0,0,.72))', opacity:1, offset:.92 },
-    { transform:entryTransform(targetDx, targetDy, targetScaleX, targetScaleY, movement.toRotation ?? 0),
+    { transform:entryTransform(targetDx, targetDy, targetScale, movement.toRotation ?? 0),
       filter:'drop-shadow(0 8px 10px rgba(0,0,0,.72))', opacity:1, offset:1 },
   ]
 }
@@ -689,19 +690,16 @@ function playedCardFrames(movement: Movement): Keyframe[] {
   const centerDy = focus.y - source.y
   const targetDx = target.x - source.x
   const targetDy = target.y - source.y
-  const focusScaleX = Math.max(.45, Math.min(2.4, focus.width / Math.max(1, source.width)))
-  const focusScaleY = Math.max(.45, Math.min(2.4, focus.height / Math.max(1, source.height)))
-  const targetScaleX = Math.max(.45, Math.min(1.8, target.width / Math.max(1, source.width)))
-  const targetScaleY = Math.max(.45, Math.min(1.8, target.height / Math.max(1, source.height)))
+  const focusScale = fitScale(focus, source, .45, 2.4)
+  const targetScale = fitScale(target, source, .45, 1.8)
   return [
-    { transform:entryTransform(0, 0, 1, 1, movement.fromRotation ?? 0), opacity:1, offset:0 },
-    { transform:entryDropTransform(centerDx, centerDy, 26, -6, focusScaleX, focusScaleY, 0), opacity:1,
+    { transform:entryTransform(0, 0, 1, movement.fromRotation ?? 0), opacity:1, offset:0 },
+    { transform:entryTransform(centerDx, centerDy, focusScale, 0), opacity:1,
       filter:'drop-shadow(0 18px 14px rgba(0,0,0,.54))', easing:'cubic-bezier(.2,.72,.2,1)', offset:.36 },
-    { transform:entryDropTransform(centerDx, centerDy, 26, -6, focusScaleX, focusScaleY, 0), opacity:1,
+    { transform:entryTransform(centerDx, centerDy, focusScale, 0), opacity:1,
       filter:'drop-shadow(0 18px 14px rgba(0,0,0,.54))', offset:.58 },
-    { transform:entryDropTransform(targetDx, targetDy, 0, 0, targetScaleX * .985, targetScaleY * .97,
-      movement.toRotation ?? 0), opacity:1, filter:'drop-shadow(0 2px 3px rgba(0,0,0,.78))', offset:.88 },
-    { transform:entryTransform(targetDx, targetDy, targetScaleX, targetScaleY, movement.toRotation ?? 0),
+    { transform:entryTransform(targetDx, targetDy, targetScale * .985, movement.toRotation ?? 0), opacity:1, filter:'drop-shadow(0 2px 3px rgba(0,0,0,.78))', offset:.88 },
+    { transform:entryTransform(targetDx, targetDy, targetScale, movement.toRotation ?? 0),
       opacity:1, filter:'drop-shadow(0 8px 10px rgba(0,0,0,.72))', offset:1 },
   ]
 }
@@ -714,24 +712,22 @@ function disasterRevealFrames(movement: Movement): Keyframe[] {
   const centerDy = focus.y - source.y
   const targetDx = target.x - source.x
   const targetDy = target.y - source.y
-  const sourceScaleX = Math.max(.12, Math.min(1.2, source.width / Math.max(1, focus.width)))
-  const sourceScaleY = Math.max(.12, Math.min(1.2, source.height / Math.max(1, focus.height)))
-  const targetScaleX = Math.max(.12, Math.min(1.2, target.width / Math.max(1, focus.width)))
-  const targetScaleY = Math.max(.12, Math.min(1.2, target.height / Math.max(1, focus.height)))
+  const sourceScale = fitScale(source, focus, .12, 1.2)
+  const targetScale = fitScale(target, focus, .12, 1.2)
   if (movement.disasterSimplified) return [
-    { transform:entryTransform(0, 0, sourceScaleX, sourceScaleY, 0), opacity:1 },
-    { transform:entryTransform(targetDx, targetDy, targetScaleX, targetScaleY, 0), opacity:1 },
+    { transform:entryTransform(0, 0, sourceScale, 0), opacity:1 },
+    { transform:entryTransform(targetDx, targetDy, targetScale, 0), opacity:1 },
   ]
   return [
-    { transform:entryTransform(0, 0, sourceScaleX, sourceScaleY, 0), opacity:1, offset:0 },
-    { transform:entryTransform(centerDx, centerDy, .96, .96, 0), opacity:1,
+    { transform:entryTransform(0, 0, sourceScale, 0), opacity:1, offset:0 },
+    { transform:entryTransform(centerDx, centerDy, .96, 0), opacity:1,
       easing:'cubic-bezier(.22, 1, .36, 1)', offset:.26 },
-    { transform:entryTransform(centerDx, centerDy, 1, 1, 0), opacity:1, offset:.38 },
-    { transform:entryTransform(centerDx, centerDy, 1, 1, 0), opacity:1,
+    { transform:entryTransform(centerDx, centerDy, 1, 0), opacity:1, offset:.38 },
+    { transform:entryTransform(centerDx, centerDy, 1, 0), opacity:1,
       easing:'cubic-bezier(.4,0,1,1)', offset:.72 },
-    { transform:entryTransform(targetDx, targetDy, targetScaleX * 1.04, targetScaleY * 1.04, 0),
+    { transform:entryTransform(targetDx, targetDy, targetScale * 1.04, 0),
       opacity:1, offset:.90 },
-    { transform:entryTransform(targetDx, targetDy, targetScaleX, targetScaleY, 0), opacity:1, offset:1 },
+    { transform:entryTransform(targetDx, targetDy, targetScale, 0), opacity:1, offset:1 },
   ]
 }
 
@@ -800,30 +796,30 @@ const motionStyle = computed(() => {
   if (!active.value) return {}
   const start = active.value.fromRect
   const finish = active.value.toRect
+  const templateCard = { width:72, height:100.8 }
+  const toScale = fitScale(finish, templateCard, .55, 1.45)
   const style: Record<string, string> = {
     '--move-from-x': `${start.x}px`,
     '--move-from-y': `${start.y}px`,
     '--move-to-x': `${finish.x}px`,
     '--move-to-y': `${finish.y}px`,
-    '--move-from-scale': `${Math.max(.55, Math.min(1.45, start.width / 72))}`,
-    '--move-to-scale': `${Math.max(.55, Math.min(1.45, finish.width / 72))}`,
-    '--move-contact-scale': `${Math.max(.55, Math.min(1.45, finish.width / 72)) * .97}`,
-    '--move-flight-contact-scale': `${Math.max(.55, Math.min(1.45, finish.width / 72)) * .98}`,
+    '--move-from-scale': `${fitScale(start, templateCard, .55, 1.45)}`,
+    '--move-to-scale': `${toScale}`,
+    '--move-contact-scale': `${toScale * .97}`,
+    '--move-flight-contact-scale': `${toScale * .98}`,
     '--move-duration': `${movementDuration(active.value)}ms`,
     '--move-from-rotation': `${active.value.fromRotation ?? 0}deg`,
     '--move-to-rotation': `${active.value.toRotation ?? 0}deg`,
   }
   if (active.value.legionEntry) {
     const focus = legionEntryFocusRect()
-    const toScale = Math.max(.55, Math.min(1.45, finish.width / 72))
     const impact = active.value.entryImpactStrength
     style['--move-center-x'] = `${focus.x}px`
     style['--move-center-y'] = `${focus.y}px`
     style['--move-center-scale'] = `${Math.max(.55, Math.min(1.85, focus.width / 72))}`
     style['--move-impact-scale'] = `${toScale * (1 - impact * .035)}`
     style['--move-drop-lift'] = `${72 + impact * 48}px`
-    style['--move-drop-elevation'] = `${80 + impact * 60}px`
-    style['--move-impact-squash'] = `${toScale * (1 - impact * .10)}`
+    style['--move-raised-scale'] = `${toScale * (1 + impact * .08)}`
     style['--entry-impact-strength'] = `${impact}`
     style['--entry-impact-opacity'] = `${.28 + impact * .42}`
     style['--entry-impact-mid-scale'] = `${.68 + impact * .12}`
@@ -988,11 +984,9 @@ function createMovementHolder(movement: Movement, sourceGhost: HTMLElement) {
   sourceGhost.querySelectorAll('[data-card-instance-id]').forEach(node => node.removeAttribute('data-card-instance-id'))
   const source = movement.fromRect
   const disasterFocus = movement.disasterReveal ? disasterRevealFocusRect() : null
-  // 来源矩形可能是 0 尺寸（手牌元素在快照重绘后已不存在）：0 尺寸的 holder 会被 showNext
-  // 当成"没有 wrapper"静默收掉，表现为 0 帧。给一个最小可见尺寸，宁可略大也不能是 0。
-  dbgStep(`holder ${movement.from}>${movement.to} ${Math.round(source?.width ?? 0)}x${Math.round(source?.height ?? 0)}`)
-  const holderWidth = Math.max(48, disasterFocus?.width ?? source?.width ?? 0)
-  const holderHeight = Math.max(64, disasterFocus?.height ?? source?.height ?? 0)
+  const holderWidth = disasterFocus?.width ?? source.width
+  const holderHeight = disasterFocus?.height ?? source.height
+  dbgStep(`holder ${movement.from}>${movement.to} ${Math.round(holderWidth)}x${Math.round(holderHeight)}`)
 
   const wrapper = document.createElement('div')
   wrapper.className = movement.disasterReveal
@@ -1020,8 +1014,8 @@ function createMovementHolder(movement: Movement, sourceGhost: HTMLElement) {
     // A descendant may override inherited visibility, and the flight animates
     // opacity itself. Clip all prepared pixels until this owner is shown.
     visibility: 'hidden', clipPath: 'inset(50%)', transformOrigin: 'center', willChange: 'transform, opacity',
-    transform: movement.disasterReveal
-      ? `scale(${Math.max(.12, Math.min(1.2, source.width / Math.max(1, holderWidth)))},${Math.max(.12, Math.min(1.2, source.height / Math.max(1, holderHeight)))})`
+    transform: disasterFocus
+      ? `scale(${fitScale(source, disasterFocus, .12, 1.2)})`
       : `rotate(${movement.fromRotation ?? 0}deg)`,
     filter: 'drop-shadow(0 8px 10px rgba(0,0,0,.72))',
   })
@@ -1071,19 +1065,6 @@ function createMovementHolder(movement: Movement, sourceGhost: HTMLElement) {
   pendingMovementHolders.add(movement)
   movement.presentationReservation?.prepareVisualOwner(owner)
   return true
-}
-
-// 来源矩形有时是"区域框"而不是"卡面框"（手牌区整排 444 宽），
-// 直接拿它当起点会让模板渲染路径的缩放比例失真（--move-from-scale = 宽/72），
-// 卡被拉扁后视觉上等于没有动画。这里把明显不是卡面比例的矩形收成卡面尺寸。
-function clampMovementRect(rect: AnchorRect): AnchorRect {
-  if (!rect) return rect
-  const CARD_ASPECT = 1.42
-  const maxCardWidth = 110
-  if (rect.width > 0 && rect.width <= maxCardWidth && rect.width <= rect.height * 1.05) return rect
-  const width = Math.max(40, Math.min(maxCardWidth, rect.width || maxCardWidth))
-  const height = Math.max(56, Math.round(width * CARD_ASPECT))
-  return { ...rect, x: rect.x, y: rect.y, width, height }
 }
 
 function stampMovementLandingGeometry(movement: Movement) {
@@ -1203,15 +1184,14 @@ function showNext() {
         }
         const dx = target.x - source.x
         const dy = target.y - source.y
-        const scaleX = Math.max(.45, Math.min(1.8, target.width / Math.max(1, source.width)))
-        const scaleY = Math.max(.45, Math.min(1.8, target.height / Math.max(1, source.height)))
+        const scale = fitScale(target, source, .45, 1.8)
         const lift = -Math.min(40, Math.hypot(dx, dy) * .08)
         const tilt = Math.max(-3, Math.min(3, dx * .01))
         const duration = movementDuration(movement)
         wrapper.style.setProperty('--move-duration', `${duration}ms`)
         const directFrames = [
           { transform: `translate3d(0,0,0) scale(1) rotate(${movement.fromRotation ?? 0}deg)`, opacity:1 },
-          { transform: `translate3d(${dx}px,${dy}px,0) scale(${scaleX},${scaleY}) rotate(${movement.toRotation ?? 0}deg)`, opacity:1 },
+          { transform: `translate3d(${dx}px,${dy}px,0) scale(${scale}) rotate(${movement.toRotation ?? 0}deg)`, opacity:1 },
         ]
         const frames = movement.disasterReveal
           ? disasterRevealFrames(movement)
@@ -1219,9 +1199,9 @@ function showNext() {
           ? movement.entrySimplified ? directFrames : legionEntryFrames(movement)
           : [
               { transform: `translate3d(0,0,0) scale(1) rotate(${movement.fromRotation ?? 0}deg)`, opacity: 1 },
-              { transform: `translate3d(${dx / 2}px,${dy / 2 + lift}px,0) scale(${(1 + scaleX) / 2},${(1 + scaleY) / 2}) rotate(${((movement.fromRotation ?? 0) + (movement.toRotation ?? 0)) / 2 + tilt}deg)`, opacity: 1, offset: .5 },
-              { transform: `translate3d(${dx}px,${dy}px,0) scale(${scaleX * .99},${scaleY * .98}) rotate(${movement.toRotation ?? 0}deg)`, opacity: 1, offset: .88 },
-              { transform: `translate3d(${dx}px,${dy}px,0) scale(${scaleX},${scaleY}) rotate(${movement.toRotation ?? 0}deg)`, opacity: 1 },
+              { transform: `translate3d(${dx / 2}px,${dy / 2 + lift}px,0) scale(${(1 + scale) / 2}) rotate(${((movement.fromRotation ?? 0) + (movement.toRotation ?? 0)) / 2 + tilt}deg)`, opacity: 1, offset: .5 },
+              { transform: `translate3d(${dx}px,${dy}px,0) scale(${scale * .985}) rotate(${movement.toRotation ?? 0}deg)`, opacity: 1, offset: .88 },
+              { transform: `translate3d(${dx}px,${dy}px,0) scale(${scale}) rotate(${movement.toRotation ?? 0}deg)`, opacity: 1 },
             ]
         if (movement.playedCard && !movement.legionEntry && !movement.disasterReveal)
           frames.splice(0, frames.length, ...playedCardFrames(movement))
@@ -1235,7 +1215,7 @@ function showNext() {
             + ' to=' + Math.round(movement.toRect.x) + ',' + Math.round(movement.toRect.y)
             + ' ' + Math.round(movement.toRect.width) + 'x' + Math.round(movement.toRect.height)
             + ' dx=' + Math.round(dx) + ' dy=' + Math.round(dy)
-            + ' sx=' + scaleX.toFixed(3) + ' sy=' + scaleY.toFixed(3))
+            + ' scale=' + scale.toFixed(3))
           const hostRect = landscapeTeleportElement()?.getBoundingClientRect()
           const visual = window.visualViewport
           dbgStep(`ANIMCOORD expected=${Math.round(source.x)},${Math.round(source.y)} host=${hostRect
@@ -1614,7 +1594,7 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
       // Replace it with the authority event card before motion starts.
       genericBack: fallback || (!draft.disasterReveal && !(source instanceof HTMLElement) && publicHolder instanceof HTMLElement),
     }
-    if (props.director && !draft.disasterReveal) start.rect = directorCardRect(start.rect)
+    if (!draft.disasterReveal) start.rect = flightCardRect(start.rect, props.director)
     draft.fromRect = start.rect
     draft.fromRotation = start.rotation
     draft.sourceGhost = start.ghost
@@ -1694,8 +1674,7 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
       // 起点锚点取不到时不要整条丢弃：回退到来源区域矩形，登场动画（居中聚焦 + 砸地）仍要播。
       const movement = draft
       if (movement) {
-        movement.fromRect = props.director && !movement.disasterReveal ? starts[index]!.rect : clampMovementRect(starts[index]?.rect
-          ?? resolveRect(draft.from, draft.playerIndex, draft.disasterReveal ? undefined : draft.card?.instanceId))
+        movement.fromRect = starts[index]!.rect
         movement.toRect = destinationRead?.rect
           ?? resolveRect(draft.to, draft.playerIndex, draft.disasterReveal ? undefined : draft.card?.instanceId)
         movement.sourceGhost = starts[index]?.ghost
@@ -1875,7 +1854,7 @@ onBeforeUnmount(() => { reset(); emit('busyChange', false) })
 <style scoped>
 .zone-movement-presentation-layer{display:none!important}
 :global([data-l12-zone-animation-face="true"]::after){display:none!important}
-.zone-card-movement{position:fixed;z-index:2147482988;left:0;top:0;width:0;height:0;pointer-events:none}.moving-card{position:absolute;width:72px;height:101px;transform:translate3d(calc(var(--move-from-x) - 36px),calc(var(--move-from-y) - 50px),0);animation:l12-zone-card-flight var(--move-duration,.44s) var(--l12-ease-standard) both;filter:drop-shadow(0 8px 10px rgba(0,0,0,.72));will-change:transform,opacity}.moving-card>img,.moving-card :deep(.l12-card-image){width:100%;height:100%;object-fit:contain}.moving-card.concealed>img{object-fit:cover;border:1px solid #d6c488}
+.zone-card-movement{position:fixed;z-index:2147482988;left:0;top:0;width:0;height:0;pointer-events:none}.moving-card{position:absolute;width:72px;height:100.8px;transform:translate3d(calc(var(--move-from-x) - 36px),calc(var(--move-from-y) - 50.4px),0);animation:l12-zone-card-flight var(--move-duration,.44s) var(--l12-ease-standard) both;filter:drop-shadow(0 8px 10px rgba(0,0,0,.72));will-change:transform,opacity}.moving-card>img,.moving-card :deep(.l12-card-image){width:100%;height:100%;object-fit:contain}.moving-card.concealed>img{object-fit:cover;border:1px solid #d6c488}
 .zone-card-movement:not(.movement-ready) .moving-card{visibility:hidden;animation-play-state:paused}.zone-card-movement.movement-ready .moving-card{visibility:visible;animation-play-state:running}
 .moving-card.covered:not(.concealed){filter:grayscale(.45) brightness(.72) drop-shadow(0 12px 14px #000)}
 .moving-card.legion-entry:not(.entry-simplified){animation-name:l12-legion-entry-flight;animation-timing-function:linear}
@@ -1891,13 +1870,13 @@ onBeforeUnmount(() => { reset(); emit('busyChange', false) })
 :global(.l12-disaster-reveal-holder:not(.movement-ready) .disaster-reveal-front){opacity:0;transform:rotateY(-90deg)}
 :global(.l12-disaster-reveal-holder.movement-ready .disaster-reveal-back){animation:l12-disaster-card-back var(--move-duration,1.04s) linear both!important}
 :global(.l12-disaster-reveal-holder.movement-ready .disaster-reveal-front){animation:l12-disaster-card-front var(--move-duration,1.04s) linear both!important}
-@keyframes l12-zone-card-flight{0%{opacity:1;transform:translate3d(calc(var(--move-from-x) - 36px),calc(var(--move-from-y) - 50px),0) scale(var(--move-from-scale)) rotate(var(--move-from-rotation,0deg))}88%{opacity:1;transform:translate3d(calc(var(--move-to-x) - 36px),calc(var(--move-to-y) - 50px),0) scale(var(--move-flight-contact-scale)) rotate(var(--move-to-rotation,0deg))}100%{opacity:1;transform:translate3d(calc(var(--move-to-x) - 36px),calc(var(--move-to-y) - 50px),0) scale(var(--move-to-scale)) rotate(var(--move-to-rotation,0deg))}}
-@keyframes l12-played-card-flight{0%{opacity:1;transform:translate3d(calc(var(--move-from-x) - 36px),calc(var(--move-from-y) - 50px),0) scale(var(--move-from-scale)) rotate(var(--move-from-rotation,0deg))}36%,58%{opacity:1;transform:perspective(900px) translate3d(calc(var(--move-center-x) - 36px),calc(var(--move-center-y) - 50px),26px) rotateX(-6deg) scale(var(--move-center-scale)) rotate(0);filter:drop-shadow(0 18px 14px rgba(0,0,0,.54))}88%{opacity:1;transform:translate3d(calc(var(--move-to-x) - 36px),calc(var(--move-to-y) - 50px),0) scale(var(--move-contact-scale)) rotate(var(--move-to-rotation,0deg));filter:drop-shadow(0 2px 3px rgba(0,0,0,.78))}100%{opacity:1;transform:translate3d(calc(var(--move-to-x) - 36px),calc(var(--move-to-y) - 50px),0) scale(var(--move-to-scale)) rotate(var(--move-to-rotation,0deg))}}
-@keyframes l12-legion-entry-flight{0%{opacity:1;transform:translate3d(calc(var(--move-from-x) - 36px),calc(var(--move-from-y) - 50px),0) scale(var(--move-from-scale)) rotate(var(--move-from-rotation,0deg))}30%{opacity:1;transform:translate3d(calc(var(--move-center-x) - 36px),calc(var(--move-center-y) - 50px),0) scale(calc(var(--move-center-scale) * .96)) rotate(0)}40%,55%{opacity:1;transform:translate3d(calc(var(--move-center-x) - 36px),calc(var(--move-center-y) - 50px),0) scale(var(--move-center-scale)) rotate(0)}65%{opacity:1;transform:perspective(900px) translate3d(calc(var(--move-to-x) - 36px),calc(var(--move-to-y) - 50px - var(--move-drop-lift)),var(--move-drop-elevation)) rotateX(-18deg) scale(var(--move-to-scale)) rotate(var(--move-to-rotation,0deg));filter:drop-shadow(0 34px 22px rgba(0,0,0,.42));animation-timing-function:cubic-bezier(.55,0,.9,.45)}82%{opacity:1;transform:translate3d(calc(var(--move-to-x) - 36px),calc(var(--move-to-y) - 50px),0) scale(var(--move-impact-scale),var(--move-impact-squash)) rotate(var(--move-to-rotation,0deg))}92%,100%{opacity:1;transform:translate3d(calc(var(--move-to-x) - 36px),calc(var(--move-to-y) - 50px),0) scale(var(--move-to-scale)) rotate(var(--move-to-rotation,0deg))}}
-@keyframes l12-legion-entry-handoff{0%{opacity:1;transform:translate3d(calc(var(--move-from-x) - 36px),calc(var(--move-from-y) - 50px),0) scale(var(--move-from-scale)) rotate(var(--move-from-rotation,0deg))}100%{opacity:1;transform:translate3d(calc(var(--move-to-x) - 36px),calc(var(--move-to-y) - 50px),0) scale(var(--move-to-scale)) rotate(var(--move-to-rotation,0deg))}}
+@keyframes l12-zone-card-flight{0%{opacity:1;transform:translate3d(calc(var(--move-from-x) - 36px),calc(var(--move-from-y) - 50.4px),0) scale(var(--move-from-scale)) rotate(var(--move-from-rotation,0deg))}88%{opacity:1;transform:translate3d(calc(var(--move-to-x) - 36px),calc(var(--move-to-y) - 50.4px),0) scale(var(--move-flight-contact-scale)) rotate(var(--move-to-rotation,0deg))}100%{opacity:1;transform:translate3d(calc(var(--move-to-x) - 36px),calc(var(--move-to-y) - 50.4px),0) scale(var(--move-to-scale)) rotate(var(--move-to-rotation,0deg))}}
+@keyframes l12-played-card-flight{0%{opacity:1;transform:translate3d(calc(var(--move-from-x) - 36px),calc(var(--move-from-y) - 50.4px),0) scale(var(--move-from-scale)) rotate(var(--move-from-rotation,0deg))}36%,58%{opacity:1;transform:translate3d(calc(var(--move-center-x) - 36px),calc(var(--move-center-y) - 50.4px),0) scale(var(--move-center-scale)) rotate(0);filter:drop-shadow(0 18px 14px rgba(0,0,0,.54))}88%{opacity:1;transform:translate3d(calc(var(--move-to-x) - 36px),calc(var(--move-to-y) - 50.4px),0) scale(var(--move-contact-scale)) rotate(var(--move-to-rotation,0deg));filter:drop-shadow(0 2px 3px rgba(0,0,0,.78))}100%{opacity:1;transform:translate3d(calc(var(--move-to-x) - 36px),calc(var(--move-to-y) - 50.4px),0) scale(var(--move-to-scale)) rotate(var(--move-to-rotation,0deg))}}
+@keyframes l12-legion-entry-flight{0%{opacity:1;transform:translate3d(calc(var(--move-from-x) - 36px),calc(var(--move-from-y) - 50.4px),0) scale(var(--move-from-scale)) rotate(var(--move-from-rotation,0deg))}30%{opacity:1;transform:translate3d(calc(var(--move-center-x) - 36px),calc(var(--move-center-y) - 50.4px),0) scale(calc(var(--move-center-scale) * .96)) rotate(0)}40%,55%{opacity:1;transform:translate3d(calc(var(--move-center-x) - 36px),calc(var(--move-center-y) - 50.4px),0) scale(var(--move-center-scale)) rotate(0)}65%{opacity:1;transform:translate3d(calc(var(--move-to-x) - 36px),calc(var(--move-to-y) - 50.4px - var(--move-drop-lift)),0) scale(var(--move-raised-scale)) rotate(var(--move-to-rotation,0deg));filter:drop-shadow(0 34px 22px rgba(0,0,0,.42));animation-timing-function:cubic-bezier(.55,0,.9,.45)}82%{opacity:1;transform:translate3d(calc(var(--move-to-x) - 36px),calc(var(--move-to-y) - 50.4px),0) scale(var(--move-impact-scale)) rotate(var(--move-to-rotation,0deg))}92%,100%{opacity:1;transform:translate3d(calc(var(--move-to-x) - 36px),calc(var(--move-to-y) - 50.4px),0) scale(var(--move-to-scale)) rotate(var(--move-to-rotation,0deg))}}
+@keyframes l12-legion-entry-handoff{0%{opacity:1;transform:translate3d(calc(var(--move-from-x) - 36px),calc(var(--move-from-y) - 50.4px),0) scale(var(--move-from-scale)) rotate(var(--move-from-rotation,0deg))}100%{opacity:1;transform:translate3d(calc(var(--move-to-x) - 36px),calc(var(--move-to-y) - 50.4px),0) scale(var(--move-to-scale)) rotate(var(--move-to-rotation,0deg))}}
 @keyframes l12-legion-entry-impact{0%,66%{opacity:0;transform:scale(.45)}78%{opacity:var(--entry-impact-opacity,0);transform:scale(var(--entry-impact-mid-scale,.68))}100%{opacity:0;transform:scale(var(--entry-impact-end-scale,1.08))}}
 @keyframes l12-disaster-card-back{0%,42%{opacity:1;transform:rotateY(0)}58%,100%{opacity:0;transform:rotateY(90deg)}}
 @keyframes l12-disaster-card-front{0%,42%{opacity:0;transform:rotateY(-90deg)}58%,100%{opacity:1;transform:rotateY(0)}}
-@media(max-width:700px){.moving-card{width:56px;height:79px}.moving-card small{bottom:-18px;font-size:var(--l12-board-copy,13px)}}
+@media(max-width:700px){.moving-card small{bottom:-18px;font-size:var(--l12-board-copy,13px)}}
 .zone-card-movement{z-index:902}
 </style>

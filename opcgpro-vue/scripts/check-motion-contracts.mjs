@@ -76,8 +76,9 @@ const hasZoneFlightArcAndSettle = source => {
   const frames = between(source, 'const lift = -Math.min(40', '\n        if (movement.playedCard')
   const arc = frames.indexOf('offset: .5')
   const contact = frames.indexOf('opacity: 1, offset: .88')
-  const settled = frames.indexOf('scale(${scaleX},${scaleY})', contact)
+  const settled = frames.indexOf('scale(${scale})', contact)
   return frames.includes('Math.hypot(dx, dy) * .08') && frames.includes('dy / 2 + lift')
+    && frames.includes('scale(${scale * .985})') && !frames.includes('scaleX')
     && arc >= 0 && contact > arc && settled > contact
 }
 const attackRestFrames = source => between(source,

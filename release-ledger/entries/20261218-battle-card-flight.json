@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "20261218-battle-card-flight",
+  "date": "2026-12-18",
+  "audience": "players",
+  "title": "卡牌移动时保持原有比例",
+  "changes": [
+    {
+      "category": "battle",
+      "paths": [
+        "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue",
+        "opcgpro-vue/src/l12/game/DrawFlightLayer.vue"
+      ],
+      "text": "修正军团位移、登场和返回手牌时卡面被拉宽或压扁的问题。抽牌时的牌背也会保持原有比例。"
+    }
+  ]
+}

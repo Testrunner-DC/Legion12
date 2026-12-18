@@ -203,6 +203,7 @@ function reserveEntryWithActualZoneWatcher({ coordinator, paused, effectEvent = 
       movementConsoleEnabled: actualFunction(movementTree, 'movementConsoleEnabled'),
       ordinaryPlayFlight: actualFunction(movementTree, 'ordinaryPlayFlight'),
       directorAnchor: actualFunction(movementTree, 'directorAnchor', { props }),
+      flightCardRect: actualFunction(movementTree, 'flightCardRect'),
       audioPreferences: { animation:'standard' },
       debugOn: { value: false }, awaitingMatchBaseline: false, props, movementClaims, reset: () => trace.push('zone-reset'),
       claimFreshMovementEvents: projection.claimFreshMovementEvents,

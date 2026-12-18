@@ -13,10 +13,15 @@ function actual(name, bindings = {}) {
   const js = ts.transpileModule(node.getText(tree), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
   return new Function(...Object.keys(bindings), `${js};return ${name}`)(...Object.values(bindings))
 }
-const framesFor = actual('legionEntryFrames', {
-  entryTransform: actual('entryTransform'), entryDropTransform: actual('entryDropTransform'),
+const flightCardRect = actual('flightCardRect')
+const geometry = {
+  entryTransform: actual('entryTransform'), fitScale: actual('fitScale'),
   legionEntryFocusRect: () => ({ x: 400, y: 300, width: 140, height: 196 }),
-})
+  disasterRevealFocusRect: () => ({ x: 400, y: 300, width: 320, height: 200 }),
+}
+const framesFor = actual('legionEntryFrames', geometry)
+const played = actual('playedCardFrames', geometry)
+const disaster = actual('disasterRevealFrames', geometry)
 const movement = {
   legionEntry: true, entrySimplified: false, entryImpactTier: 'heavy', entryImpactStrength: 1,
   fromRect: { x: 100, y: 600, width: 72, height: 101 },
@@ -26,16 +31,35 @@ const movement = {
 const frames = framesFor(movement)
 const raised = frames.find(frame => frame.offset === .65)
 const contact = frames.find(frame => frame.offset === .82)
-assert.match(raised.transform, /perspective\(900px\).*translate3d\(550px,-470px,140px\).*rotateX\(-18deg\)/)
+assert.match(raised.transform, /translate3d\(550px,-470px,0\) scale\(1.08\) rotate\(0deg\)/)
 assert.equal(raised.easing, 'cubic-bezier(.55,0,.9,.45)', 'descent must accelerate instead of linearly sliding')
-assert.match(contact.transform, /translate3d\(550px,-350px,0px\).*scale\(0.965,0.9\)/)
+assert.match(contact.transform, /translate3d\(550px,-350px,0\) scale\(0.965\)/)
 assert.match(raised.filter, /34px 22px/, 'elevated card needs a separated soft shadow')
 assert.match(contact.filter, /2px 3px/, 'contact shadow must tighten')
-assert.match(frames.at(-1).transform, /scale\(1,1\) rotate\(0deg\)/)
+assert.match(frames.at(-1).transform, /scale\(1\) rotate\(0deg\)/)
 assert.equal(frames.at(-1).offset, 1)
 assert.ok(frames.every((frame, index) => index === 0 || frame.offset > frames[index - 1].offset))
-assert.ok(frames.slice(1).every(frame => !/scale\(1\.0[1-9]/.test(frame.transform)),
-  'landing must compress once and settle without a scale overshoot')
+assert.ok(frames.filter(frame => frame.offset >= .82).every(frame =>
+  Number(frame.transform.match(/scale\(([\d.]+)\)/)[1]) <= 1), 'no rebound above the settled scale')
+
+for (const [width,height] of [[54,76],[40,56],[444,76],[0,0],[45,130]]) {
+  const rect = flightCardRect({ x:100, y:600, width, height })
+  assert.ok(rect.width > 0 && Math.abs(rect.width/rect.height - 5/7) < 1e-6)
+  assert.deepEqual([rect.x,rect.y],[100,600])
+  const sample = { ...movement, fromRect:rect, toRect:{x:200,y:90,width:444,height:76}, toRotation:90 }
+  for (const build of [framesFor, played, disaster]) {
+    for (const frame of build(sample)) {
+      assert.match(frame.transform, /^translate3d\([^)]+,0\) scale\([\d.]+\) rotate\(\d+deg\)$/,
+        'all poses must be uniform, without perspective or skew')
+    }
+  }
+  const landing = framesFor(sample).at(-1).transform
+  assert.match(landing, /rotate\(90deg\)$/)
+  const scale = Number(landing.match(/scale\(([\d.]+)\)/)[1])
+  assert.ok(rect.height * scale <= 76.01, 'a hand row must never stretch the card')
+}
+assert.equal(geometry.fitScale({ width:100, height:35 }, { width:320, height:200 }, .12, 1.2), .175)
+assert.equal(disaster({ ...movement, disasterSimplified:true }).length,2)
 
 const calls = []
 let cancelled = 0
@@ -99,9 +123,11 @@ assert.equal(calls.length, beforeExcluded + 2, 'unmounted component cannot shake
 assert.match(sfc.descriptor.template.content, /ref="presentationRoot"/)
 assert.match(source, /activeEventFaceReady\.value = true[\s\S]*startEntryImpact\(active\.value, duration\)/,
   'decoded template fallback must share the same field impact')
-assert.match(source, /65%\{[^}]*perspective\(900px\)[^}]*rotateX\(-18deg\)/,
-  'template fallback must keep the depth/drop route')
-assert.match(source, /82%\{[^}]*scale\(var\(--move-impact-scale\),var\(--move-impact-squash\)\)/)
+assert.match(source, /65%\{[^}]*--move-drop-lift[^}]*scale\(var\(--move-raised-scale\)\)/,
+  'the fallback must retain the lift and shadow without tilting the face')
+assert.match(source, /82%\{[^}]*scale\(var\(--move-impact-scale\)\) rotate/)
+assert.doesNotMatch(source, /rotateX\(|scale\([^()]+,[^()]+\)|--move-impact-squash/,
+  'movement poses must not squash or shear the face')
 assert.match(source, /function observeDestination\(movement: Movement\)[\s\S]*new MutationObserver\(coverCurrent\)[\s\S]*childList:true, subtree:true/,
   'entry owner must cover a same-instance destination mounted after the holder is shown')
 assert.match(source, /function revealTarget\(movement: Movement \| null = active\.value\)[\s\S]*destinationObserver\?\.disconnect\(\)/,

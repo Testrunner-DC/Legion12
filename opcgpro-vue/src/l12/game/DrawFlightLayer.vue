@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { ActionEvent } from '../types'
+import { landscapeTeleportTarget, viewportLayoutRect, viewportRect } from '../mobileViewport'
 import { acquireAuthoritativeCardVisibility } from './authoritativeCardVisibility'
 
 // Draws fly in parallel. Only the newly rendered hand positions participate,
@@ -49,7 +50,7 @@ function drawCountOf(event: ActionEvent): number {
 
 function rectOf(selector: string) {
   const element = document.querySelector(selector)
-  return element instanceof HTMLElement ? element.getBoundingClientRect() : null
+  return element instanceof HTMLElement ? viewportRect(element) : null
 }
 
 function clearFlights() {
@@ -105,14 +106,14 @@ function processDrawEvents() {
     const to = rectOf(`[data-l12-zone="hand"][data-player-index="${playerIndex}"]`)
     // 锚点缺失时宁可不播，也不要猜一个位置。
     if (!from || !to || !from.height || !to.height) continue
-    // Match the real hand card so the flying back reads as "this card", not a token. The hand
-    // zone rect is only a fallback because it is the row's box, not a card's.
-    const handCard = rectOf(`[data-l12-zone="hand"][data-player-index="${playerIndex}"] .card-tile`)
-      ?? rectOf('.l12-hand .card-tile')
-    const height = handCard && handCard.height > 0
-      ? Math.round(handCard.height)
-      : Math.max(30, Math.min(56, Math.round(to.height * 0.52)))
-    const width = handCard && handCard.width > 0 ? Math.round(handCard.width) : Math.round(height / 1.42)
+    // Measure the untransformed slot, not the fan's rotated bounding box.
+    // The teleport host applies the same viewport rotation as the board.
+    const slot = targets[0]!
+    const handCard = viewportLayoutRect(slot.querySelector<HTMLElement>('.card-tile') ?? slot)
+    const height = handCard.height > 0 && handCard.width > 0
+      ? Math.min(handCard.height, handCard.width * 7 / 5)
+      : Math.max(30, Math.min(56, to.height * .52))
+    const width = height * 5 / 7
     const duration = Math.max(160, Math.round(420 * scale()))
     // turn-begin 可能一次报“摸N张”：按张数播放，每张错开 70ms。
     for (const [copy, target] of targets.entries()) {
@@ -150,7 +151,7 @@ onBeforeUnmount(clearFlights)
 </script>
 
 <template>
-  <Teleport to="body">
+  <Teleport :to="landscapeTeleportTarget()">
     <span v-for="flight in flights" :key="flight.key" class="draw-flight-back" aria-hidden="true"
       data-ui-contract="draw-flight-back"
       @animationend.self="landings.get(flight.key)?.finish()"
@@ -169,7 +170,7 @@ onBeforeUnmount(clearFlights)
 </template>
 
 <style scoped>
-.draw-flight-back{position:fixed;z-index:var(--l12-battle-vfx-layer,5060);border:1px solid rgba(202,170,96,.85);border-radius:4px;background:linear-gradient(160deg,#1b2330,#0b1017 62%,#161d27);background-image:url('/assets/l12/card-back-official-v3.webp');background-size:cover;background-position:center;box-shadow:0 6px 16px rgba(0,0,0,.55);pointer-events:none;opacity:0;animation-name:draw-flight-move;animation-timing-function:cubic-bezier(.3,.6,.35,1);animation-fill-mode:both}
+.draw-flight-back{position:fixed;z-index:var(--l12-battle-vfx-layer,5060);border:1px solid rgba(202,170,96,.85);border-radius:4px;background:linear-gradient(160deg,#1b2330,#0b1017 62%,#161d27);background-image:url('/assets/l12/card-back-official-v3.webp');background-size:cover;background-position:center;box-shadow:0 6px 16px rgba(0,0,0,.55);pointer-events:none!important;opacity:0;animation-name:draw-flight-move;animation-timing-function:cubic-bezier(.3,.6,.35,1);animation-fill-mode:both}
 @keyframes draw-flight-move{0%{opacity:1;transform:translate(0,0) scale(.86)}100%{opacity:1;transform:translate(var(--draw-dx),var(--draw-dy)) scale(1)}}
 :global(html[data-l12-animation="off"] .draw-flight-back){display:none}
 </style>
