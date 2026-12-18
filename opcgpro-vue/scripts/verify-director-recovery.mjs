@@ -63,7 +63,7 @@ export async function verifyRecovery(page,origin,out) {
   await page.waitForSelector('#desk',{state:'detached'})
   assert.equal(await page.evaluate(()=>window.fixture.mode.directorTournament.value),null)
   await go('ranked')
-  await page.waitForSelector('.break-head')
+  await page.waitForSelector('.director-rankings')
   await page.keyboard.press('f')
   await page.evaluate(()=>window.fixture.ticket='best')
   await jump(5000)
@@ -72,7 +72,8 @@ export async function verifyRecovery(page,origin,out) {
   await page.evaluate(()=>Object.assign(window.fixture.l12State,
     {room:null,game:null,director:false,spectating:false}))
   await hidden()
-  await jump(5000)
+  // The first follow-up happens immediately after detachment, before the next poll.
+  await page.waitForFunction(()=>window.fixture.joins===2 && window.fixture.left===1)
   await hidden()
   assert.deepEqual(await totals(),[2,1])
   await page.evaluate(()=>window.fixture.g.matchId='ranked-2')

@@ -1,5 +1,11 @@
 # Legion12 Bug 修复记录
 
+## CLIENT-20261218-DIR-PROGRAM｜场间停播、开场穿层和手动特写中断
+
+无原始 matchId。B 级沿 DirectorRun、DirectorStage、DirectorIntermission、DirectorConsole、DirectorBoard 及共享动画卸载路径核对。缺少片长的嵌入播放器没有切片时钟，场景并存会容许战场动画挂在遮罩外，按 revision 清预览会抢走操作，双卡中栏会折行。改为到期切片与无效条目跳过、主场景互斥、保留手动特写、独立 VS 列。扫描所有导播切场、预览、手牌与移区入口，不变更单卡规则。天梯发票前先筛选最早实时回合，复用原排名，普通目录继续缓存。
+
+A 级 RankedDirectorPrefersTheEarliestLiveRoundEvenWithACachedPublicDirectory 先失败后通过，同组 27 项通过。浏览器验证详见 DIR-PROGRAM-1218。嵌入播放器为模拟，真实跨域播完时刻及音量未验证，未部署，未关闭线上反馈。回滚须同时撤销本批导播组件、混音接线、发票排序与配套脚本。
+
 ## CLIENT-20261218-FLIGHT｜普通对局卡牌位移时被拉宽或压扁
 
 - 状态：用户批准修正。已本地复现与验证，未部署。没有原始玩家 matchId。

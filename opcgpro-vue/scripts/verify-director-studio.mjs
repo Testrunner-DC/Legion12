@@ -21,6 +21,23 @@ export async function verifyStudio(page,out) {
   await page.waitForSelector('.hand-panel')
   await desk.keyboard.press('Escape')
   await page.waitForSelector('.hand-panel',{state:'detached'})
+  await desk.locator('.lookup-open').click()
+  await desk.waitForSelector('.card-lookup section button')
+  await desk.waitForTimeout(300)
+  await desk.screenshot({path:path.join(out,'search.jpg'),quality:92})
+  await desk.getByLabel('卡名或编号').fill('S01-0109')
+  await desk.locator('.card-lookup section button').first().click()
+  await desk.waitForSelector('.faces')
+  await page.evaluate(()=>window.fixture.g.revision++)
+  assert.equal(await page.locator('.spot').count(),0)
+  await desk.locator('.take').click()
+  await page.waitForSelector('.spot')
+  await page.evaluate(()=>window.fixture.cue('counter'))
+  await page.waitForTimeout(450)
+  assert.equal(await page.locator('.spot').count(),1)
+  await desk.screenshot({path:path.join(out,'lookup.jpg'),quality:92})
+  await desk.keyboard.press('Escape')
+  await page.waitForSelector('.spot',{state:'detached'})
   await desk.keyboard.press('q')
   await desk.locator('.take').click()
   await page.waitForSelector('.spot')
@@ -40,6 +57,8 @@ export async function verifyStudio(page,out) {
   })
   await click('即将开赛')
   await page.waitForSelector('.slate h1')
+  await page.evaluate(()=>window.fixture.cue('counter'))
+  assert.equal(await page.locator('#desk,.zone-card-movement,.attack-connection-layer').count(),0)
   assert.equal(await page.locator('.slate h1').innerText(),'即将开赛')
   assert.equal(await page.locator('.slate header').count(),0)
   assert.equal(await page.locator('.slate .competition').innerText(),'十二军团邀请赛')
@@ -84,6 +103,15 @@ export async function verifyStudio(page,out) {
       playerCombat:{combatId:'one',eventKind:'combat',outcomeCode:'not-defeated',attackerInstanceId:a.instanceId,targetInstanceId:b.instanceId}})
   })
   await page.locator('.log').getByText(/未击破/).waitFor()
+  await desk.keyboard.press('r')
+  await desk.locator('.take').click()
+  await page.waitForSelector('.spot.pair')
+  await page.evaluate(()=>window.fixture.cue('counter'))
+  await page.waitForTimeout(500)
+  assert.ok(await page.locator('.spot.pair>div').evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.scrollHeight<=el.clientHeight+1 && el.innerText==='VS'))
+  await page.screenshot({path:path.join(out,'manual-vs.jpg'),quality:92})
+  await desk.keyboard.press('Escape')
+  await page.waitForSelector('.spot',{state:'detached'})
   await click('标记前 10 秒')
   await click('战斗回放')
   await page.waitForSelector('.replay')
@@ -173,6 +201,7 @@ if(relay){
 }
 `
 export async function verifyRelay(page,origin,out) {
+  await verifyTurnEffects(page,origin,out)
   await page.route('https://player.bilibili.com/**',r=>r.fulfill({contentType:'text/html',body:'<html></html>'}))
   const muted = async()=>new URL(await page.locator('.break-video iframe').getAttribute('src')).searchParams.get('muted')
   for (const type of ['ranked','event']) {
@@ -214,7 +243,7 @@ export async function verifyRelay(page,origin,out) {
     assert.match(await page.locator('.slate').innerText(),/12:35/)
     assert.match(await page.locator('.metrics').innerText(),/17000/)
     if(type==='event')await page.screenshot({path:path.join(out,'result.jpg'),quality:92})
-    await page.waitForSelector(type==='ranked'?'.break-head':'.table-card',{timeout:14500})
+    await page.waitForSelector(type==='ranked'?'.director-rankings':'.table-card',{timeout:14500})
     assert.deepEqual(await page.evaluate(()=>[window.fixture.joins,window.fixture.left]),[1,1])
     if(type==='event'){
       await page.locator('[data-match-id="m2"]').click()
@@ -275,6 +304,8 @@ export async function verifyRelaySoak(page,origin,out) {
   await verifyPlaylist(page,origin,out)
   await page.clock.install()
   await page.goto(origin+'/director-test?spectator=1&morale=6&active=3&relay=ranked')
+  await page.waitForSelector('.director-rankings')
+  await page.clock.fastForward(5500)
   await page.waitForSelector('.break-head')
   const jump=ms=>page.clock.fastForward(ms)
   const totals=()=>page.evaluate(()=>[window.fixture.joins,window.fixture.left])
@@ -305,15 +336,45 @@ export async function verifyRelaySoak(page,origin,out) {
     await jump(2000)
     await page.waitForSelector('.slate .metrics')
     await jump(9000)
+    await page.waitForSelector('.director-rankings')
+    assert.equal(await page.locator('.break-video').count(),0)
+    await jump(5400)
     await page.waitForSelector('.break-head')
     await jump(1000)
     assert.deepEqual(await totals(),[i+1,i+1])
     await page.waitForSelector('#desk,.slate,.replay',{state:'detached'})
   }
+  // Single-item playlists must create a new iframe on every cycle.
+  await page.evaluate(()=>localStorage.setItem('l12.director.videos.v1.host',JSON.stringify([
+    {link:'BV1g8kpzgEY3',title:'单片循环',tag:'教学片',duration:'00:03'}
+  ])))
+  await page.reload()
+  await page.waitForSelector('.director-rankings')
+  await jump(5500)
+  await page.waitForSelector('.intermission[data-status=embedded]')
+  const first=await page.locator('.break-video iframe').elementHandle()
+  await jump(3500)
+  await page.waitForSelector('.intermission[data-status=embedded]')
+  assert.ok(await first.evaluate(el=>!el.isConnected))
+  await page.evaluate(()=>{window.fixture.ticket='best';window.fixture.g.matchId='early'})
+  await jump(4600)
+  await page.waitForSelector('#desk')
+  await page.evaluate(()=>{
+    const f=window.fixture
+    f.g.matchId='next-early'
+    window.gaps=[]
+    new MutationObserver(()=>{ if(document.querySelector('.director-rankings,.break-video'))window.gaps.push('interstitial') })
+      .observe(document.body,{childList:true,subtree:true})
+    Object.assign(f.l12State.game,{phase:'GameOver',winner:1})
+  })
+  await jump(9700)
+  await page.waitForFunction(()=>window.fixture.l12State.game?.matchId==='next-early' && document.querySelector('#desk'))
+  assert.deepEqual(await page.evaluate(()=>window.gaps),[])
+  assert.deepEqual(await totals(),[2,1])
   await page.evaluate(()=>window.fixture.authState.verified=false)
   await jump(60000)
   assert.equal(await page.locator('.holding,.break-video,#desk').count(),0)
-  assert.deepEqual(await totals(),[12,12])
+  assert.deepEqual(await totals(),[2,2])
   console.log('Director: accelerated 6h relay boundaries, 12 joins and exits, 4 disconnects and no stale results passed')
 }
 
@@ -357,12 +418,15 @@ async function verifyPlaylist(page,origin,out){
   await open()
   await removeAll()
   await button('＋ 添加链接')
+  await row.getByLabel('视频链接').fill('https://www.bilibili.com/video/BV1g8kpzgEY3/?p=3')
+  await button('保存片单')
+  await desk.getByRole('alert').filter({hasText:/片长/}).waitFor()
   await row.getByLabel('视频链接').fill('BV1g8kpzgEY3')
   await row.getByLabel('播出标题').fill('自定义教学')
   await button('保存片单')
   await button('切至下一条')
   await page.getByText('自定义教学',{exact:true}).waitFor()
-  await desk.getByRole('status').filter({hasText:/手动切换/}).waitFor()
+  await desk.getByRole('status').filter({hasText:/按片长切换/}).waitFor()
   await desk.close()
   await page.goto(url)
   await page.getByText('自定义教学',{exact:true}).waitFor()
@@ -373,11 +437,56 @@ async function verifyPlaylist(page,origin,out){
   await reopened.getByRole('button',{name:'移除',exact:true}).click()
   await reopened.getByRole('button',{name:'保存片单',exact:true}).click()
   await reopened.getByRole('button',{name:'结束播放',exact:true}).click()
-  await page.waitForSelector('.video-wait')
+  await page.waitForSelector('.director-rankings')
   await reopened.locator('.playlist-open').click()
   await reopened.getByRole('button',{name:'恢复默认'}).click()
   await reopened.getByRole('button',{name:'保存片单'}).click()
   await page.waitForSelector('.break-video iframe')
   await reopened.close()
   console.log('Director: private playlist add, invalid link, reorder, cue, no on-air reload, Bilibili part, persistence, empty and reset passed')
+}
+async function verifyTurnEffects(page,origin,out){
+  await page.goto(origin+'/director-test?spectator=1&morale=6&active=3')
+  await page.waitForSelector('#desk')
+  await page.evaluate(()=>{
+    const {g,sample}=window.fixture
+    const [left,right]=g.players
+    left.faction='otherworld'
+    left.master.masterName='亚瑟王'
+    left.master.statusIcons=['shield']
+    left.temporaryMorale=2
+    left.specialZones={runes:2,trials:[{trialProgress:4,trialCompleted:false,hidden:true}],trialLevel:4,godPower:[]}
+    right.specialZones={runes:0,canopicTrack:['0216','0217','0218','0219','0220'].map((id,i)=>({...sample(id),completed:i<3})),trials:[],godPower:[]}
+    g.revision++
+  })
+  await page.waitForSelector('.director-runes')
+  await page.waitForTimeout(1100)
+  assert.equal(await page.locator('.director-runes .lit').count(),2)
+  assert.equal(await page.locator('.director-canopic .lit').count(),3)
+  assert.equal(await page.locator('.director-temp').innerText(),'+2')
+  const check=async side=>{
+    const dims=await page.evaluate(side=>{
+      const glow=document.querySelector('.turn-field.active')
+      const mat=document.querySelector('.l12-player-mat.side-'+side)
+      return [getComputedStyle(glow).opacity,glow.getBoundingClientRect().x,mat.getBoundingClientRect().x]
+    },side)
+    assert.equal(dims[0],'0.4')
+    assert.ok(Math.abs(dims[1]-dims[2])<2)
+  }
+  await check('my')
+  await page.screenshot({path:path.join(out,'turn-40-left.jpg'),quality:94})
+  await page.evaluate(()=>{
+    const {g}=window.fixture
+    g.activePlayer=1
+    const p=g.players[0]
+    p.specialZones=undefined
+    p.faction='olympus'
+    p.morale.forEach((m,i)=>{m.isGodPower=i<3;m.tapped=i>=2})
+    g.revision++
+  })
+  await page.waitForTimeout(1100)
+  await check('opponent')
+  assert.match(await page.locator('.director-divine').innerText(),/2\s*\/3/)
+  await page.screenshot({path:path.join(out,'turn-40-right.jpg'),quality:94})
+  console.log('Director: 40% turn effect on both sides, three runes, five relic markers and god power passed')
 }

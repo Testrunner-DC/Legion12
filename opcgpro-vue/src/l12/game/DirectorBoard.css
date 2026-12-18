@@ -70,15 +70,19 @@ article{position:relative;background:#0d0f10;min-width:0}
 .seam span{background:#121516;border:1px solid #ffffff1a;padding:.32cqw 0}
 .spot{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:linear-gradient(130deg,#231c2d,#0a1013);width:46cqw;padding:1.75cqw;border:1px solid #b28ac2;gap:1.55cqw;box-shadow:0 0 0 100vmax #0507089c,0 1cqw 4cqw #000;z-index:5}
 .spot .l12-card-image{width:15cqw;height:21cqw}
-.spot:has(.l12-card-image--landscape){flex-direction:column}
-.spot .l12-card-image--landscape{max-width:26cqw;max-height:16.25cqw;aspect-ratio:1.6}
-.spot>div{min-width:0;max-height:36cqw;overflow:auto;overflow-wrap:anywhere}
+.spot>div{min-width:0;line-height:1.2;text-align:center;overflow-wrap:anywhere}
 .spot h2{font-size:2.45cqw;margin:.4cqw 0}
 .spot{justify-content:center;width:fit-content;max-width:50cqw;padding:1cqw 1.3cqw}
 .spot:not(.pair){flex-direction:column;gap:.5cqw}
 .spot h2{font-size:1.7cqw;margin:0;color:var(--gold)}
 .spot:not(.pair) .l12-card-image{width:24cqw;height:33.6cqw}
+/* The centre label has a dedicated track. A landscape card cannot force
+   the pair into a vertical stack or inherit the global 100%-height override. */
+.spot.pair{display:grid;grid-template-columns:19.5cqw 3.5cqw 19.5cqw;gap:1cqw}
+.spot.pair>div{white-space:nowrap;color:var(--gold)}
 .spot.pair .l12-card-image{width:19.5cqw;height:27.3cqw}
+.spot.pair .l12-card-image--landscape{width:19.5cqw!important;height:12.1875cqw!important}
+.spot :deep(.l12-card-image__img){object-fit:contain!important}
 .spot:not(.pair) .l12-card-image--landscape{width:39cqw!important;height:24.375cqw!important;max-width:none;max-height:none}
 .felt-board{overflow:hidden}
 aside{grid-row:1;grid-column:1}
@@ -92,7 +96,7 @@ header small,.relic,.row .l12-card-image,.spot .l12-card-image,.portrait{flex-sh
 .identity b{max-width:100%}
 .row:not(.empty){cursor:pointer}
 .row .l12-card-image :deep(img){object-fit:cover;object-position:50% 26%}
-.spot{max-height:95%;overflow:auto;cursor:pointer;z-index:20}
+.spot{max-height:95%;overflow:clip;cursor:pointer;z-index:20}
 .seam{grid-column:2;grid-row:1}
 .col{position:absolute;top:.5cqw;width:12.75cqw}
 .seam+.col{left:1cqw}
@@ -224,3 +228,58 @@ header.turn{border-top-color:var(--c);background-color:var(--bg)}
 .fallen b{flex:none;border:1px solid #b4806a;color:#ffaf94;padding:.18cqw .36cqw;font-size:1cqw}
 .fallen strong{font-size:1.13cqw;color:#e6d7c6;overflow:hidden;text-overflow:ellipsis}
 @media(prefers-reduced-motion:reduce){.fallen{animation:none}}
+/* The portrait, relic, life bar and six roster slots keep their broadcast anchors. */
+.hero.solo .identity.markers {
+  grid-template-columns:minmax(0,1fr);
+  justify-items:center;
+  direction:ltr;
+  text-align:center;
+  gap:.32cqw;
+}
+.hero .identity.markers img {height:1.8cqw;grid-row:auto}
+.hero.solo .identity.markers img {height:2.25cqw}
+.hero .identity.markers b.long {line-height:1.16;text-wrap:balance}
+.hero:not(.solo) .identity.markers b.long {font-size:1.18cqw}
+.director-status {
+  position:absolute;
+  inset:auto .2cqw .2cqw auto;
+  width:1.65cqw;
+  color:#a9e7ff;
+  filter:drop-shadow(0 .1cqw .2cqw #000);
+}
+.r .director-status {left:.2cqw;right:auto}
+#desk .stat[data-l12-zone="morale"] {
+  display:grid;
+  gap:.04cqw;
+  line-height:1.1;
+  grid-template-columns:minmax(0,1fr);
+}
+.resource-line {
+  display:flex;
+  gap:.22cqw;
+  align-items:center;
+  justify-content:space-between;
+  white-space:nowrap;
+}
+.r .resource-line {flex-direction:row-reverse}
+.stat:not(.split) .resource-line {min-height:2.2cqw}
+.stat .resource-line b {animation:none}
+.resource-line b {margin-left:auto}
+@media (prefers-reduced-motion:no-preference) {
+  .director:not([data-motion="off"]) .resource-line b,
+  .director:not([data-motion="off"]) .director-temp {animation:resource-pulse calc(var(--slide)*2) ease-out}
+}
+@keyframes resource-pulse {35%{color:#fff;text-shadow:0 0 .55cqw var(--gold)}}
+.r .resource-line b {margin:0 auto 0 0}
+.resource-line i {padding-inline-start:.07cqw}
+.resource-line:has(.director-temp) b {font-size:1.22cqw}
+.director-temp {color:#f6cc76;font-size:1.05cqw}
+.split .resource-line {font-size:.96cqw}
+.split .resource-line b {font-size:1.18cqw}
+.split .resource-line i {font-size:.95cqw}
+.split .director-divine,.split .director-divine b {color:#f6d37f}
+.director-divine span {display:flex;align-items:center;gap:.18cqw}
+.r .director-divine span {flex-direction:row-reverse}
+.director-divine img {height:.98cqw;width:.98cqw;object-fit:contain}
+#desk :deep(.cut .large .l12-card-image--landscape) {width:18.7cqw!important;height:auto!important;aspect-ratio:1752/1255}
+#desk :deep(.cut .large .l12-card-image--landscape img) {object-fit:contain!important}

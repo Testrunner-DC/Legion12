@@ -19,7 +19,7 @@ node (Join-Path $root 'opcgpro-vue/scripts/verify-director-tables.mjs')
 if ($LASTEXITCODE) { throw 'Director table checks failed' }
 $parent = $env:L12_QA_OUT
 try {
-    foreach ($suite in @('media','flight')) {
+    foreach ($suite in @('media','flight','audio')) {
         $env:L12_QA_OUT = Assert-L12GeneratedPath -Path (Join-Path $parent $suite)
         New-Item -ItemType Directory -Force -Path $env:L12_QA_OUT | Out-Null
         node (Join-Path $root "opcgpro-vue/scripts/verify-director-$suite.mjs")

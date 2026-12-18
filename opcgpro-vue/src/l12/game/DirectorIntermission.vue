@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { directorPulse } from './directorPulse'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { directorMix } from './directorMix'
 import { siteBrandIconUrl } from '../specialAssets'
 import { type DirectorClip, type DirectorMediaHealth } from './directorMedia'
 
 const props=defineProps<{ context:string; clean:boolean; clip:DirectorClip; next?:DirectorClip }>()
 const muted = defineModel<boolean>('muted', { default:false })
 const volume = defineModel<number>('volume', { default:0.85 })
-const emit = defineEmits<{ health: [value: DirectorMediaHealth]; advance:[] }>()
+const emit = defineEmits<{ health: [value: DirectorMediaHealth]; advance:[failed:boolean] }>()
 const clip = computed(() => props.clip)
 const url = computed(() => clip.value.url || 'https://player.bilibili.com/player.html?bvid=' + clip.value.id +
   '&p='+(clip.value.page??1)+'&autoplay=1&danmaku=0&muted=' + Number(muted.value))
@@ -20,11 +21,15 @@ const labels = {
   embedded:'B 站嵌入 · 按片长切换', unavailable:'载入失败 · 稍后切片',
 }
 const label = computed(() => status.value==='playing' && (muted.value || volume.value===0)
-  ? '播放中 · 静音' : status.value==='embedded' && !clip.value.seconds ? 'B 站嵌入 · 手动切换' : labels[status.value])
+  ? '播放中 · 静音' : labels[status.value])
 let timer = 0, lastTime = 0
 let fade: (() => void) | undefined
+let sent=false
 function advance() {
-  emit('advance')
+  if(sent) return
+  sent=true
+  window.clearTimeout(timer)
+  emit('advance',status.value==='unavailable' || status.value==='blocked')
 }
 function reload() {
   retry.value++
@@ -42,13 +47,14 @@ function loaded(event: Event) {
   status.value = 'embedded'
   window.clearTimeout(timer)
   if (clip.value.seconds) schedule(advance, clip.value.seconds * 1000)
+  else unavailable()
 }
 
 // Fade against the playback clock so buffering does not consume the fade.
 function mix(player:HTMLVideoElement) {
   const remaining = Number.isFinite(player.duration) ? player.duration - player.currentTime : Infinity
   const gain = Math.max(0, Math.min(1, player.currentTime / .45, remaining / .7))
-  player.volume = Math.max(0, Math.min(1, volume.value)) * gain
+  player.volume = Math.max(0, Math.min(1, volume.value)) * gain * directorMix.master / 100
 }
 async function resume() {
   const player = video.value
@@ -102,6 +108,7 @@ function release(player?: HTMLVideoElement) {
   player.load()
 }
 watch([clip, url, retry], () => {
+  sent=false
   status.value = 'pending'
   schedule(unavailable, 15000)
 }, { immediate:true })
@@ -122,6 +129,7 @@ watch([clip, status, label], () => {
     label:label.value, title:clip.value.title })
 }, { immediate:true })
 onBeforeUnmount(() => {
+  sent=true
   window.clearTimeout(timer)
   release(video.value)
 })

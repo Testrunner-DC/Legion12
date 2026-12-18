@@ -65,11 +65,13 @@ export function useDirectorStudio(source: () => GameState | null, connected: () 
   // No live fallback while a delayed signal is priming, disconnected or changing rooms.
   const queue: { time: number; game: GameState }[] = []
   const epoch = ref(0)
+  const firstDue = ref(0)
   let tick = 0
   function clearBuffer() {
     window.clearTimeout(tick)
     tick = 0
     queue.length = 0
+    firstDue.value = 0
     frame.value = undefined
     epoch.value++
   }
@@ -97,6 +99,7 @@ export function useDirectorStudio(source: () => GameState | null, connected: () 
       if (last && Math.floor(time / bucket) === Math.floor(last.time / bucket)) queue.pop()
       queue.push({time,game:JSON.parse(JSON.stringify(current)) as GameState})
       if (queue.length > 240) queue.shift()
+      firstDue.value = queue[0].time
       if (!tick) deliver()
     }, { immediate:true })
   window.addEventListener('pagehide', close)
@@ -105,5 +108,5 @@ export function useDirectorStudio(source: () => GameState | null, connected: () 
     close()
     clearBuffer()
   })
-  return { target, open, close, blocked, locked, delay, waiting, game, epoch }
+  return { target, open, close, blocked, locked, delay, waiting, game, epoch, firstDue }
 }

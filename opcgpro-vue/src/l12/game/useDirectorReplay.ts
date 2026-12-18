@@ -37,6 +37,11 @@ function snapshot(g:GameState):GameState {
     players:g.players.map(p=>({
       playerIndex:p.playerIndex,name:p.name,faction:p.faction,master:p.master,
       field:p.field.map(row=>row.map(c=>c?.hidden?back(c):c)),morale:p.morale,relic:p.relic,extraRelics:p.extraRelics,temporaryMorale:p.temporaryMorale,
+      specialZones:p.specialZones && {
+        runes:p.specialZones.runes, trialLevel:p.specialZones.trialLevel, trialCapacity:p.specialZones.trialCapacity,
+        trials:p.specialZones.trials?.filter(c=>!c.hidden), canopicTrack:p.specialZones.canopicTrack?.filter(c=>!c.hidden),
+        canopicProgress:p.specialZones.canopicProgress?.filter(c=>!c.hidden), godPower:[]
+      },
       libraryCount:p.libraryCount,handCount:p.handCount,graveyardCount:p.graveyardCount??p.graveyard?.length
     }))
   }))
