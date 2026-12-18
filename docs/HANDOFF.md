@@ -1,5 +1,9 @@
 # 十二军团简短交接
 
+## 2026-12-19 DIR-DISCARD-1218　整合协作者分支（正式候选 e5045fdc）
+
+协作者分支 codex/director-discard-1218 的 1eb0460cf 已 cherry-pick 到 main（e5045fdc）：导播分组展示弃置/回收/佣兵抵挡，仅按公开抵挡结果触发音画。冲突 useDirectorRankingsFeed.ts 取 loadPage；协作者已把 directorSound setInterval 改为 setTimeout，我方此前登记的 directorSound 预算条目随之移除。下一步：verify-l12 全量后部署正式服。
+
 ## 2026-12-19 TESTRUN-1219　测试服已部署 ae5f6938 并复测通过
 
 main 修复性能架构门禁后（ae5f69389c9eeec8b85a30ff4aa258b9a9b02250）：完整 verify-l12 通过（rules/platform/frontend build/packaging）；deploy-l12-testrun.ps1 部署通过，testrun /health = ae5f6938 status=ok maintenance=false，prod /health = 6c774a58 未动。复测：部署 CSS 含 mobile dock / detail 修复，chunk 含 2026-12-19 玩家更新日志，Playwright 移动探针 5 视口 3 按钮可达，director 浏览器检查（live/tables/media/flight/audio）通过，motion/effect/deck-cache 合约通过，testrun 首页无 console error。两个 Bug（afc34bf2、bb0e5ef9）仍为 confirmed，待正式服部署关单。

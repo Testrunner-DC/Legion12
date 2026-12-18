@@ -1,5 +1,10 @@
 # 十二军团任务台账
 
+## 2026-12-19 DIR-DISCARD-1218　整合协作者分支并作为正式候选
+
+- 批次卡：目标=把协作者分支 codex/director-discard-1218（1eb0460cf，基于 529e4779）整合进 main 作为正式发布候选；假设=导播弃置/抵挡演出与主线 5bc0cc0a 后的变更兼容；波及=导播组件、独立音频、验收脚本与账本；验证=冲突解决后性能架构检查 + verify-l12 全量 + 正式部署读回；回滚点=c56589ee。
+- [x] cherry-pick 1eb0460cf → e5045fdc；唯一冲突 useDirectorRankingsFeed.ts 取协作者 loadPage 命名；协作者已将 directorSound 的 setInterval 改为 setTimeout 单次调度，故移除我方 ae5f6938 的 approvedIntervalModules directorSound 条目（未放宽门禁）。check-performance-architecture 通过（388 sources / 9 fetch / 9 intervals / fan-out 3）；release-ledger 区间 6c774a5→e5045fd 覆盖 38 个源码通过。
+
 ## 2026-12-19 TESTRUN-1219　测试服部署与复测（含此前未上线功能）
 
 - 批次卡：目标=把 main 83ad11fd（含 59321a59 手机端、1ee8c127 击杀时、4c5a6929 牌库重连、0da2ef69 卡牌移区、529e4779/5bc0cc0a 导播 1218 等）部署到测试服并复测；假设=canonical verify-l12 在干净提交通过即可发布；波及=测试服 /testrun（不动正式服）；验证=verify-l12 全量 + deploy-l12-testrun.ps1 读回；回滚点=测试服上一版本 80c91a1c。
