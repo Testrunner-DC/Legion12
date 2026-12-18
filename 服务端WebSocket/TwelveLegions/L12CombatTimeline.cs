@@ -281,6 +281,12 @@ public sealed partial class L12GameEngine
                 : killerInstanceId != pending.Target.InstanceId
                   || defeatedInstanceId != pending.DefeatedAttackerInstanceId)
             return;
+        // 基本规则：【击杀时】要求本次战斗击杀的是进攻目标本身（被进攻的军团；防守方则是进攻军团）。
+        // 替死牌（如〈陵墓守卫〉代替目标承受致命结果）阵亡仍是来源卡造成的击杀，可消费
+        // “下一次击杀后”效果，但它不是进攻目标：不触发印刷【击杀时】/贯穿候选。
+        var defeatedAttackTarget = isAttackerKill
+            ? defeatedInstanceId == pending.Target.InstanceId
+            : defeatedInstanceId == pending.AttackerInstanceId;
         var killerPlayer = State.Players[killerController];
         var killer = FindOnField(killerPlayer, killerInstanceId, out _, out _)
             ?? killerPlayer.Resolving.FirstOrDefault(candidate => candidate.InstanceId == killerInstanceId);
@@ -291,7 +297,7 @@ public sealed partial class L12GameEngine
             killerController,
             killer.InstanceId,
             killer.CardId,
-            TriggersPrintedKillTiming: true,
+            TriggersPrintedKillTiming: defeatedAttackTarget,
             CausedBySourceCard: true,
             [defeatedInstanceId],
             SourceWasAttackingLegion: isAttackerKill));

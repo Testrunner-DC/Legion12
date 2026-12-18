@@ -1,5 +1,12 @@
 # 十二军团任务台账
 
+## 2026-12-19 BUG-1219　击杀时须击杀攻击目标；天照二效果复核与建议处置
+
+- [x] BUG-20261217-afc34bf2（用户 2026-12-19 确认确实不应触发）：基本规则【击杀时】要求击杀的是攻击目标本身。L12CombatTimeline.QueueCombatKillTriggers 在替死牌（陵墓守卫等）代替目标/进攻军团承受致命结果时写入 TriggersPrintedKillTiming=false（仍保留来源击杀，CausedBySourceCard=true），不再产生印刷【击杀时】与贯穿候选；防守方 FAQ19 对称处理。L12KillSourceEvents 对 CombatDamage 且不触发印刷时点的文案写明「代替承受的军团，不是进攻目标」。新增 TwelveLegions.Tests/CombatKillTargetTimingTests.cs 两组（旧代码失败、修复后 2/2）；FullyQualifiedName~Kill|~Lethal|~Piercing|~CombatTimeline 过滤 294/294 通过。未部署。
+- [x] BUG-20261217-b6c7106a（天照二效果丢牌无法回复费用）：规则正确，不成立。原局 matchId 080665b7ab4e4d30a0b3ab3c2cfd6453 第 15 回合（命令 132）该玩家场上已有〈武田信玄〉(S02-0401)：「我方士气无法因主宰效果转为活跃」；天照大神是主宰，将士气转为活跃被阻止（弃牌费用已正常支付）。用户 2026-12-19 确认「确定没问题」。队列按 rejected 关单。
+- [x] BUG-20261217-e64e83d1（天灾条、匹配与平衡建议）：用户 2026-12-19 均不接受，队列按 rejected 关单，不改代码。
+- [x] BUG-20261218-bb0e5ef9（手机端操作小框/卡牌详情无法看清）：用户要求先拟定修改方案（见交付文字），未改代码；队列标注 confirmed。
+
 ## 2026-12-18 CLIENT-20261218-IDBCONN　牌库事务连接失效后无法读取或写入
 
 - [x] 排位匹配「更换牌库」确认时提示「事务牌库无法读取或写入」的根因：浏览器在无 versionchange 事件下关闭 IndexedDB 连接后，deckCacheDatabase 继续复用已关闭的 db 句柄，transact 建立事务抛错并按原文案拒绝，且从不丢弃旧连接。

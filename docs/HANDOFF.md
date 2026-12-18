@@ -1,5 +1,9 @@
 # 十二军团简短交接
 
+## 2026-12-19 BUG-1219　击杀时须击杀攻击目标
+
+【击杀时】基本规则：须击杀本次战斗的攻击目标本身；替死牌（陵墓守卫）代替目标阵亡不再触发【击杀时】/贯穿（防守方对称）。改动 L12CombatTimeline.cs、L12KillSourceEvents.cs，回归 TwelveLegions.Tests/CombatKillTargetTimingTests.cs（修复前失败、修复后 2/2），相关筛选 294/294 通过。未部署。另：BUG-20261217-b6c7106a 为武田信玄阻止主宰效果（规则正确），BUG-20261217-e64e83d1 建议用户均不接受，均按 rejected 关单；BUG-20261218-bb0e5ef9 待方案确认。
+
 ## 2026-12-18 CLIENT-20261218-IDBCONN　浏览器关闭牌库连接后的事务失败
 
 排位匹配「更换牌库」确认时提示「事务牌库无法读取或写入」：浏览器在没有 versionchange 事件的情况下关闭了本地 IndexedDB 连接，deckCacheDatabase 仍复用旧句柄，之后的牌库事务全部失败，直到整页刷新。现改为收到 onclose/versionchange 或建事务抛错时丢弃失效连接并重连一次；仍失败才报可操作错误并提示刷新页面。回归见 test-deck-cache-database.mjs（旧代码失败、新代码通过），check:deck-sync 与 vue-tsc 通过。未部署。

@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## CLIENT-20261219-KILLTARGET｜替死牌代替目标阵亡时不触发【击杀时】与贯穿
+
+- 状态：用户 2026-12-19 确认「确实不应触发」，已本地修复并通过回归；未部署。原反馈 BUG-20261217-afc34bf2，matchId 79bbbdbde0634a57a20c4dfd88380625，第 8 回合事件 536。
+- 现象：赵云（ST01-01）进攻霍列姆赫布（S01-0205）；防守方用陵墓守卫（S01-0212）代替目标承受致命结果，陵墓守卫阵亡，赵云仍进入【击杀时】并获得贯穿选项。
+- 根因：QueueCombatKillTriggers 以 pending.DefeatedDefenderInstanceId / DefeatedAttackerInstanceId 作为被击杀者。替死时该字段写入代替牌实例（L12Actions：DefeatedDefenderInstanceId = substituteDefenderDeath），被当成击杀了攻击目标，建立 TriggersPrintedKillTiming=true 的 CombatDamage 击杀事件并生成印刷【击杀时】/贯穿候选。
+- 同型扫描：进攻方击杀防守方目标替死（本报告）；防守方 FAQ19 击杀进攻方进攻军团替死（同一条件对侧）；海伦手牌替死、近藤勇弃置替死、阿喀琉斯神力替代、湖中仙女之剑不写 Defeated* 字段，不产生击杀事件；支援军团阵亡、响应抵挡、震击等效果连带阵亡（TriggersPrintedKillTiming=false）保持原判；效果击杀遇替死走 L12EffectContinuations 的 false 印刷时点路径，不变。
+- 改动：L12CombatTimeline.QueueCombatKillTriggers 增加 defeatedAttackTarget：进攻方击杀要求 defeatedInstanceId == pending.Target.InstanceId，防守方要求 == pending.AttackerInstanceId；不满足仍记录来源击杀（CausedBySourceCard=true）但 TriggersPrintedKillTiming=false，不产生印刷【击杀时】/贯穿候选（仍可消费“下一次击杀后转为活跃”）。L12KillSourceEvents 对 CombatDamage 且不触发印刷时点的记录文案区分为「代替承受的军团，不是进攻目标」。
+- 回归：TwelveLegions.Tests/CombatKillTargetTimingTests.cs 两组：赵云进攻目标替死、源义经防守击杀进攻方替死，均断言无【击杀时】候选/事件、PendingTriggerBatches 为空、kill-source 记录「不是进攻目标」。
+- 验证：修复前同一两组失败（旧代码生成【击杀时】），修复后 2/2 通过；相关筛选 FullyQualifiedName~Kill|~Lethal|~Piercing|~CombatTimeline 共 294/294 通过。未部署，未做真实浏览器复现。
+- 回滚：恢复 L12CombatTimeline.QueueCombatKillTriggers 原条件与 L12KillSourceEvents 原文案，撤回新测试文件。
+
 ## CLIENT-20261218-IDBCONN｜浏览器关闭牌库连接后「事务牌库无法读取或写入」
 
 - 状态：本地修复并验证，未部署。无原始玩家 matchId。

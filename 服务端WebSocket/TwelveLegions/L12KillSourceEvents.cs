@@ -119,7 +119,9 @@ public sealed partial class L12GameEngine
         AddEvent("kill-source", killEvent.SourceController,
             killEvent.TriggersPrintedKillTiming
                 ? $"〈{source.Name}〉以最原始战斗伤害完成击杀"
-                : $"〈{source.Name}〉的效果造成{killEvent.TargetInstanceIds.Count}张军团阵亡（FAQ53：不触发印刷【击杀时】）",
+                : killEvent.Kind == L12KillSourceKind.CombatDamage
+                    ? $"〈{source.Name}〉以本次战斗伤害击杀的是代替承受的军团，不是进攻目标（不触发印刷【击杀时】）"
+                    : $"〈{source.Name}〉的效果造成{killEvent.TargetInstanceIds.Count}张军团阵亡（FAQ53：不触发印刷【击杀时】）",
             source);
         TrackCardFact("kill", killEvent.SourceController, source, amount: killEvent.TargetInstanceIds.Count,
             data: new Dictionary<string, string>(StringComparer.Ordinal)
