@@ -108,7 +108,7 @@ export function useDirectorStory(game:()=>GameState, enabled:()=>boolean, fast:(
       const outcome=combat?.outcomeCode
       if (id && outcome && ['aborted','blocked','unblocked','not-defeated','defeated','supported','invalid-block','invalid-support'].includes(outcome)){
         // A later attack-ended may carry "blocked" without the public cards from defense.
-        if(combat?.eventKind!=='attack-ended' || !ended.has(id)) ended.set(id,e)
+        if(combat?.eventKind!=='attack-ended' || (!ended.has(id) && !history.some(a=>a.playerCombat?.combatId===id && a.type==='defense' && a.playerCombat.outcomeCode==='blocked'))) ended.set(id,e)
       }
     }
     const changes:string[]=[]
@@ -148,8 +148,9 @@ export function useDirectorStory(game:()=>GameState, enabled:()=>boolean, fast:(
             tone:low?'critical':'result'})
           hpCovered.add(side)
         } else if (code==='blocked'){
-          const blocker=end.cards?.find(face)
-          list.push({...common,tag:'抵挡',tone:'counter',text:blocker?blocker.name+'　保护了主宰':'主宰未受本次进攻伤害'})
+          const blocker=end.cards?.find(c=>face(c) && c.instanceId!==fact.attackerInstanceId && c.instanceId!==fact.targetInstanceId)
+          const protectedName=duel.to ? unit?.name || old.units.get(duel.to)?.name || '防守军团' : '主宰'
+          list.push({...common,tag:'抵挡',tone:'counter',text:blocker?blocker.name+'　保护了'+protectedName:protectedName+'未受本次进攻伤害'})
         } else if (result && !result.includes('战斗结果未记录')) {
           const defeated=code==='defeated'
           const lost=defeated && duel.to?old.units.get(duel.to):undefined

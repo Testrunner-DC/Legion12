@@ -40,7 +40,7 @@ const app = createApp({setup(){
   return ()=>[h(Field), h(Mixer)]
 }})
 window.test = {scene, frame, directorMix, directorVideoVolume, close:()=>app.unmount(),
-  emit(sequence,type) { frame.value={...frame.value, revision:sequence, recentEvents:[{ sequence, type }] } }}
+  emit(sequence,type,playerCombat) { frame.value={...frame.value, revision:sequence, recentEvents:[{ sequence, type, playerCombat }] } }}
 app.mount('#app')
 `
 const server = await createServer({
@@ -103,9 +103,15 @@ try {
   assert.equal(await count(),replay,'rewind seeds a baseline')
   await send(2,'draw')
   assert.equal(await count(),replay+1)
+  await page.evaluate(()=>test.emit(3,'effect-result',{outcomeCode:'resolved'}))
+  assert.equal(await count(),replay+1,'response alone is not a block')
+  await page.evaluate(()=>test.emit(4,'defense',{outcomeCode:'blocked'}))
+  assert.equal(await count(),replay+4,'one three-note shield sound')
+  await page.evaluate(()=>test.emit(5,'attack-ended',{outcomeCode:'blocked'}))
+  assert.equal(await count(),replay+4,'no duplicate shield sound')
   await page.evaluate(()=>{test.directorMix.battleEnabled=false})
-  await send(3,'play')
-  assert.equal(await count(),replay+1)
+  await send(6,'play')
+  assert.equal(await count(),replay+4)
   await scene('play')
   await page.evaluate(()=>{tracks[0].currentTime=tracks[0].duration-.5})
   await page.waitForFunction(()=>tracks[1]?.currentTime>0 && tracks[0].paused)

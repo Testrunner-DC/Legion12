@@ -283,3 +283,13 @@ header.turn{border-top-color:var(--c);background-color:var(--bg)}
 .director-divine img {height:.98cqw;width:.98cqw;object-fit:contain}
 #desk :deep(.cut .large .l12-card-image--landscape) {width:18.7cqw!important;height:auto!important;aspect-ratio:1752/1255}
 #desk :deep(.cut .large .l12-card-image--landscape img) {object-fit:contain!important}
+
+.counts .stat{position:relative}
+.zone-change{position:absolute;z-index:2;inset-inline-end:0;bottom:75%;font-size:1.18cqw;font-weight:850;
+  color:#ffe1a1;background:#091017f5;border:1px solid #ad884f;padding:.02cqw .48cqw;pointer-events:none;animation:zone-in 1.35s ease-out both}
+.r .zone-change{inset-inline:0 auto}
+@keyframes zone-in{0%{opacity:0}20%,72%{opacity:1}100%{opacity:0}}
+@media(prefers-reduced-motion:no-preference){
+  .counts .stat:has(.zone-change) b{animation:zone-lit .9s ease-out}
+}
+@keyframes zone-lit{25%{color:#ffdf95;text-shadow:0 0 .6cqw #c09548}}

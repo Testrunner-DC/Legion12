@@ -1,5 +1,6 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch, type ComputedRef, type Ref } from 'vue'
 import type { Card, GameState } from '../types'
+import { graveReturn } from './useDirectorTransfers'
 import { isAttack } from './useDirectorStory'
 
 type Frame = { at:number; state:GameState; attack:boolean }
@@ -15,6 +16,11 @@ export function safeDirectorView(g:GameState):GameState {
   // Prompt events often carry only free text, with no cards or hidden flag.
   const recentEvents=g.recentEvents?.filter(e=>e.type!=='prompt' && e.type!=='prompt-resolved'
     && !e.type.startsWith('private-') && e.type!=='disaster-selected').map(e=>{
+    // The public graveyard reveal is the only source for a recovered face.
+    // Keep a non-identifying route even if the destination hand is private.
+    if(graveReturn(e)) return {sequence:e.sequence,type:e.type,playerIndex:e.playerIndex,
+      originZone:'graveyard',text:'从墓地加入手牌',cards:e.cards?.slice(0,1).map(c=>
+        c.hidden || c.cardId==='hidden-card' || (e.type!=='reveal' || !/公开|展示/.test(e.text))?back(c):c)}
     const concealed=e.type==='draw' || e.type==='counter-set'
     const secret=(c:Card)=>concealed || c.hidden || c.cardId==='hidden-card' || privateIds.has(c.instanceId)
     if(!concealed && !e.cards?.some(secret)) return e

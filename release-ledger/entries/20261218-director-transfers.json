@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "20261218-director-transfers",
+  "date": "2026-12-18",
+  "audience": "internal",
+  "reason": "授权导播专用的弃置、回收、佣兵部队抵挡视听及相关验收。未变更普通对战或卡牌结算。",
+  "paths": [
+    "opcgpro-vue/src/l12/game/useDirectorRankingsFeed.ts",
+    "opcgpro-vue/src/l12/game/DirectorBoard.vue",
+    "opcgpro-vue/src/l12/game/DirectorBoard.css",
+    "opcgpro-vue/src/l12/game/useDirectorStory.ts",
+    "opcgpro-vue/src/l12/game/useDirectorReplay.ts",
+    "opcgpro-vue/src/l12/game/DirectorGuard.vue",
+    "opcgpro-vue/src/l12/game/DirectorTransfer.vue",
+    "opcgpro-vue/src/l12/game/useDirectorTransfers.ts",
+    "opcgpro-vue/src/l12/game/useDirectorAudio.ts",
+    "opcgpro-vue/src/l12/game/directorSound.ts"
+  ]
+}

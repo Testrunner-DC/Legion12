@@ -16,6 +16,9 @@ import { effectResultPresentationText } from './effectResultPresentation'
 import PlayerMat from './PlayerMat.vue'
 import DirectorSignal from './DirectorSignal.vue'
 import DirectorMeter from './DirectorMeter.vue'
+import DirectorGuard from './DirectorGuard.vue'
+import DirectorTransfer from './DirectorTransfer.vue'
+import { useDirectorTransfers } from './useDirectorTransfers'
 import DirectorRail from './DirectorRail.vue'
 import { useDirectorStory } from './useDirectorStory'
 import { useDirectorCues } from './useDirectorCues'
@@ -133,6 +136,8 @@ const ready = () => live.value && auto.value && showMotion.value && !manual.valu
 const {beat,broad,duel,reset:resetStory}=useDirectorStory(()=>props.game,ready,()=>motion.value==='fast')
 const { current:cut, combat:exchange, dismiss:nextCut, reset:cancelCuts } =
   useDirectorCues(() => props.game, ready, () => hold.value, () => broad.value)
+const {shots,flightEvents,shield,changes,reset:resetTransfers}=useDirectorTransfers(
+  ()=>props.game,ready,()=>motion.value==='fast',()=>cut.value,cancelCuts)
 const storm = computed(() => cut.value?.kind === 'disaster' ? cut.value : null)
 const dim = computed(() => auto.value && !!exchange.value && !manual.value)
 const hit = ref([0,0])
@@ -141,6 +146,7 @@ watch(() => props.game.players.map(p => p.master.hp), (hp,old) => {
   hp.forEach((value,i) => { if (value < old[i]) hit.value[i]++ })
 })
 function closePanels() {
+  resetTransfers()
   resetStory()
   hands.value = [false, false]
   focus.value = null
@@ -179,7 +185,7 @@ function highlighted(card?: Card | null) {
     || exchange.value?.target.instanceId === card.instanceId || cut.value?.card.instanceId === card.instanceId))
 }
 const output=computed(()=>focus.value?.name || (hands.value.some(Boolean)?
-  ['左','右'].filter((_,i)=>hands.value[i]).join('、')+'侧手牌':cut.value?.card.name || beat.value?.tag))
+  ['左','右'].filter((_,i)=>hands.value[i]).join('、')+'侧手牌':shots.value.find(Boolean)?.cards[0]?.name || cut.value?.card.name || beat.value?.tag))
 // Consent covers only the faces shown when the operator opened this side.
 watch(()=>props.game.players.map(p=>JSON.stringify(p.hand?.map(c=>[c.instanceId,c.cardId,c.hidden]))), (ids,old)=>{
   ids.forEach((id,i)=>{if(id!==old[i]) hands.value[i]=false})
@@ -192,7 +198,7 @@ function key(event: KeyboardEvent) {
   if (event.code === 'Digit1' || event.code === 'Digit2' || event.code === 'Numpad1' || event.code === 'Numpad2') {
     toggleHand(event.code.endsWith('1') ? 0 : 1)
   } else if (event.key === 'Escape') {
-    if (focus.value || hands.value.some(Boolean) || cut.value) closePanels()
+    if (focus.value || hands.value.some(Boolean) || cut.value || shots.value.some(Boolean)) closePanels()
     else clean.value = false
   } else if (event.key.toLowerCase() === 'f') { closePanels(); clean.value = !clean.value }
   else if (event.code === 'Space' && !(event.target instanceof HTMLButtonElement)) auto.value = !auto.value
@@ -230,6 +236,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', key); sequence.res
             <div class="hero" :class="{ solo: !relic }">
               <button class="portrait" data-l12-zone="master" :data-card-instance-id="'master-'+p.playerIndex"
                 :class="{ targeted: auto && exchange?.target.type==='master' && exchange.attackerPlayer!==p.playerIndex }" @click="master(p)">
+                <DirectorGuard v-if="shield?.target==='master-'+p.playerIndex && ready()" :key="shield.key" :target="shield.target" portrait />
                 <span v-if="hit[k]" :key="hit[k]" class="hit" @animationend="hit[k]=0"></span>
                 <img :src="masterProfileUrl(p.master.masterId,p.master.masterImageUrl)" :alt="p.master.masterName" @error.once="($event.target as HTMLImageElement).src=p.master.masterImageUrl || siteBrandIconUrl">
                 <svg v-if="p.master.statusIcons?.includes('shield')" class="director-status" role="img" viewBox="0 0 24 24"
@@ -263,7 +270,9 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', key); sequence.res
               <div class="counts">
                 <button class="stat" data-l12-zone="hand" :aria-pressed="hands[k]" :disabled="!live || clean" @click="toggleHand(k)">手牌<b :key="p.handCount">{{ p.handCount ?? '—' }}</b></button>
                 <div class="stat" data-l12-zone="library">牌库<b>{{ p.libraryCount }}</b></div>
-                <div class="stat" data-l12-zone="graveyard">墓地<b>{{ p.graveyardCount ?? p.graveyard?.length ?? 0 }}</b></div>
+                <div class="stat" data-l12-zone="graveyard">墓地<b>{{ p.graveyardCount ?? p.graveyard?.length ?? 0 }}</b>
+                  <span v-if="changes[k]?.delta" :key="changes[k].key" class="zone-change">{{ changes[k].delta>0?'+':'' }}{{ changes[k].delta }}</span>
+                </div>
               </div>
             </div>
             <div class="rail">
@@ -285,7 +294,10 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', key); sequence.res
                 </div>
               </TransitionGroup>
               <DirectorRail :reverse="k===1" :player="p"
-                :open="hands[k]" :cut="cut?.side===k ? cut : null" @close="toggleHand(k)" @dismiss="nextCut" />
+                :open="hands[k]" :cut="!shots[k] && cut?.side===k ? cut : null" @close="toggleHand(k)" @dismiss="nextCut" />
+              <Transition v-if="ready()" name="transfer">
+                <DirectorTransfer v-if="shots[k]" :key="shots[k]!.key" :shot="shots[k]!" />
+              </Transition>
             </div>
           </aside>
           <article>
@@ -306,7 +318,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', key); sequence.res
             <div class="felt-board" data-l12-game-board>
               <div v-for="(p,k) in fieldPlayers" :key="'turn-'+p.playerIndex" class="turn-field" aria-hidden="true"
                 :class="{reverse:k===1, active:turnOwner===p.playerIndex}"></div>
-              <ZoneMovementPresentationLayer v-if="fieldMotion" director v-bind="effects" :players="fieldPlayers" :prompts="[]" :viewer-player-index="game.you" />
+              <ZoneMovementPresentationLayer v-if="fieldMotion" director v-bind="{...effects,events:flightEvents}" :players="fieldPlayers" :prompts="[]" :viewer-player-index="game.you" />
               <CardStateTransitionLayer v-if="fieldMotion" v-bind="effects" :players="fieldPlayers" />
               <PlayerMat v-for="(p,k) in fieldPlayers" :key="p.playerIndex" :player="p" formation-only :side="k===0?'my':'opponent'"
                 :round="game.round" :turn-serial="game.turnSerial" :viewer-player-index="game.you"
@@ -322,7 +334,9 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', key); sequence.res
               </div>
               </Transition>
               <CombatMotionPresentationLayer v-if="fieldMotion" v-bind="effects" />
-              <AttackConnectionPresentationLayer v-if="fieldMotion" :pending-defense="combat" :events="events" :match-id="game.matchId"
+              <DirectorGuard v-if="shield && ready() && fieldPlayers[shield.side]?.field.flat().some(c=>c && !c.hidden && c.instanceId===shield?.target)"
+                :key="shield.key" :target="shield.target"/>
+              <AttackConnectionPresentationLayer v-if="fieldMotion && !shield" :pending-defense="combat" :events="events" :match-id="game.matchId"
                 :revision="game.revision" :viewer-player-index="game.you" :paused="!!focus" />
               <TroopsDeltaFloats v-if="fieldMotion" :events="events" :match-id="game.matchId" :paused="!!focus" />
             </div>

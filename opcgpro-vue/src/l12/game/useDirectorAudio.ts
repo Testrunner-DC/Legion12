@@ -37,6 +37,7 @@ export function useDirectorSequence(busy:(value:boolean)=>void):PresentationSequ
 
 function eventCue(event: ActionEvent): Cue | undefined {
   const combat = event.playerCombat
+  if (event.type==='defense' && combat?.outcomeCode==='blocked') return 'block'
   if (event.type === 'leave' && event.playerDeparture?.code?.toLowerCase() === 'defeat') return 'destroy'
   if ((event.type === 'damage' || event.type === 'defense') && (combat?.masterDamage ?? 0) > 0) return 'master'
   if (event.type === 'combat' || (event.playerTroopsModifier?.troopsDelta ?? 0) < 0) return 'hit'

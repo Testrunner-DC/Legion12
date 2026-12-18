@@ -4,7 +4,7 @@ import { directorMix as mix, musicFailed, soundBlocked } from './directorMix'
 // continues where that track was faded out instead of repeating its first bars.
 type Track = 'site' | 'battle-1' | 'battle-2'
 type Voice = { player: HTMLAudioElement; gain: number; from: number }
-export type Cue = 'draw'|'play'|'attack'|'hit'|'destroy'|'master'|'turn'|'rune'|'storm'|'ban'|'pick'|
+export type Cue = 'block'|'draw'|'play'|'attack'|'hit'|'destroy'|'master'|'turn'|'rune'|'storm'|'ban'|'pick'|
   'intro'|'result'|'victory'|'wipe'
 
 export function createDirectorSound() {
@@ -43,7 +43,7 @@ export function createDirectorSound() {
   function select(track?: Track) {
     if (selected === track) return
     selected = track
-    window.clearInterval(ramp)
+    window.clearTimeout(ramp)
     ++attempt
     blocked = musicFailed.value = false
     status()
@@ -74,15 +74,16 @@ export function createDirectorSound() {
     start(next)
     const at = performance.now()
     for (const voice of pool.values()) voice.from = voice.gain
-    ramp = window.setInterval(() => {
+    const fade = () => {
       const t = Math.min(1, (performance.now() - at) / 1600)
       for (const v of pool.values()) {
         v.gain = v.from + ((v.player === next ? 1 : 0) - v.from) * t
         if (t === 1 && v.player !== next) v.player.pause()
       }
       levels()
-      if (t === 1) window.clearInterval(ramp)
-    }, 40)
+      if (t < 1) ramp = window.setTimeout(fade, 40)
+    }
+    fade()
   }
   function unlock() {
     if (!context && window.AudioContext) {
@@ -142,6 +143,7 @@ export function createDirectorSound() {
       osc.stop(at + duration + .01)
     }
     switch (key) {
+      case 'block': note(250,128,.16,.075,0,'triangle'); note(1540,1280,.24,.055); note(2340,2110,.19,.032,.014); break
       case 'draw': note(660,880,.10,.045); break
       case 'play': note(330,392,.13,.065,0,'triangle'); break
       case 'attack': note(105,420,.24,.07,0,'triangle'); break

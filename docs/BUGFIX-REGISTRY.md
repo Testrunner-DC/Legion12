@@ -13644,3 +13644,10 @@ D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有�
 - 玩家更新日志：不登记（内部存储与性能，`release-ledger/entries/20261120-platform-mirror-retirement-internal.json`，`audience=internal`）。
 - 回滚：恢复三处镜像调用与 `UpsertSnapshotCas` 的摘要写入即可；数据库格式、快照校验与 schema 版本均未变化，无需数据迁移。
 - 第 2 条 `rollback-gzip` 懒化：**2026-11-20 已探测并决定不做**（人类选 A）：造回滚缓冲占一次保存 32%～46%（4 MiB：38.6/120 ms；16 MiB：146.8/322 ms，高熵载荷），缓冲几乎不压缩（4 MiB→4.24 MB，等价于常驻一份与牌库正文等大的副本）；注入失败后库仍可读（重开 222/819 ms，`sqlite`），故懒化改的是罕见路径延迟而非可用性。代价是放弃“数据库不可用仍可纯内存回滚”，人类决定保留该保护面，32%～46% 记为已知成本。磁盘满场景未实测（推断，非证据），重启此条前须先补测。
+
+## DIR-DISCARD-1218 导播弃置、回收与抵挡提示
+
+- 未附原局 matchId。原导播按区间移动展示弃置，响应费用与抵挡结果时间不同，后续 attack-ended 还可能覆盖真实目标。仅在导播接管命中的事件，保留普通对战和场上离场动画。手动特写、切桌或倒退清空待播，公开回收按实例去重，隐藏牌仅显示卡背。每组最多取前五张，数量显示本组总数。未变更游戏数值与规则。
+- A 级依据为 TwelveLegions.Tests/BattlePlayerCombatPresentationTests.cs:384 的实际进攻和响应命令。先弃置，再结算响应，最后收到 defense blocked 才亮盾。佣兵部队相关引擎用例 49/49。由测试命令生成的公开事件见 D:/GPT/Legion12/artifacts/director-discard-1218/mercenary.json，未写入业务代码。
+- B 级核对从导播延时视图、useDirectorReplay、useDirectorTransfers 到 DirectorBoard、useDirectorStory 和音效分发。verify-director-transfers.mjs 用命令事件及构造反例检查未抵挡不亮盾、军团目标、无效分支、牌库顶、八张含暗牌、被迫和替代弃置、公开与隐藏回收、手动优先、战术结算不二次飞牌。浏览器记录见同目录 probe.log、final.log、audio.log、flight.log。样片为演示场景，没有录入音轨。
+- 回滚仅还原本批，基线 529e4779a。未改服务端、普通对战、数据格式和访问控制。未按线上已修复关闭，直播实况另验。

@@ -6107,3 +6107,6 @@ CI-01 的公开推送已获明确授权，独立提交 a0d58bd3 已在 main 回�
 - 测试服沙盒可直接复现：`/testrun/sandbox` → 建立测试沙盒 → GM 面板；
 - GM 采样脚本要点：`pendingAction` 会吞掉 150ms 内的连续点击，命令间隔需 ≥600ms；`全部士气活跃` 比反复「追加活跃士气」可靠；
 - 格位占用会以 `阵地已被占用` 拒绝，换 `放置列` 即可。
+
+### DIR-DISCARD-1218（本地）
+导播侧栏分组展示弃置、回收和佣兵部队响应，仅以公开的抵挡结果触发音画。保留原战斗画面。详情见 TASK-LEDGER 与 BUGFIX-REGISTRY 的 DIR-DISCARD-1218。基线 529e4779a，本地分支 codex/director-discard-1218，未推送、未部署。验收在 D:/GPT/Legion12/artifacts/director-discard-1218。DIR-DISCARD-LIVE 仍待真实延时场次核对。
