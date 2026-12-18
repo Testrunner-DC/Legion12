@@ -249,7 +249,9 @@ html[data-l12-battle-portrait][data-l12-mobile=true] #l12-landscape-teleports {
 html[data-l12-battle-portrait][data-l12-mobile=true] #l12-landscape-teleports .mobile-battle-dock__context:has(> :is(.board-target-controls,.board-mode-hint,.card-context-actions)) {
   inset: auto 4px 46px 4px !important;
   width: auto !important;
-  height: 64px !important;
+  height: auto !important;
+  min-height: 40px !important;
+  max-height: 104px !important;
   flex-direction: row;
   align-items: end;
   overflow: auto;
@@ -257,6 +259,9 @@ html[data-l12-battle-portrait][data-l12-mobile=true] #l12-landscape-teleports .m
 html[data-l12-battle-portrait][data-l12-mobile=true] #l12-landscape-teleports .mobile-battle-dock__context > :is(.card-context-actions,.board-target-controls,.board-mode-hint) {
   display: flex !important;
   flex-flow: row wrap !important;
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  min-width: 0 !important;
   align-items: center;
   gap: 2px !important;
   padding: 0 !important;

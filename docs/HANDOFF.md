@@ -1,5 +1,9 @@
 # 十二军团简短交接
 
+## 2026-12-19 MOBILEDOCK　手机对战操作小框与卡牌详情
+
+手机端选中军团的移动/进攻/发动 3 个操作按钮在矮屏被裁且不可滚动；卡牌详情长文本看不全。已按用户同意的 1-3 方案改 MobileBattleDock.css（通道 min-height:0、field-actions 2 列网格）、GameBoard.portrait.css（竖屏通道自动高度）、GameBoard.mobile.css（.card-detail-copy 唯一滚动区）。check-mobile-action-dock / check-mobile-responsive-layouts 通过；Playwright 探针 5 视口 3 按钮可达、详情可滚到底。未部署，未在真机复现。
+
 ## 2026-12-19 BUG-1219　击杀时须击杀攻击目标
 
 【击杀时】基本规则：须击杀本次战斗的攻击目标本身；替死牌（陵墓守卫）代替目标阵亡不再触发【击杀时】/贯穿（防守方对称）。改动 L12CombatTimeline.cs、L12KillSourceEvents.cs，回归 TwelveLegions.Tests/CombatKillTargetTimingTests.cs（修复前失败、修复后 2/2），相关筛选 294/294 通过。未部署。另：BUG-20261217-b6c7106a 为武田信玄阻止主宰效果（规则正确），BUG-20261217-e64e83d1 建议用户均不接受，均按 rejected 关单；BUG-20261218-bb0e5ef9 待方案确认。

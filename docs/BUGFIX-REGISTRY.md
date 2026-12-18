@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## CLIENT-20261219-MOBILEDOCK｜手机对战操作小框溢出与卡牌详情长文本看不全
+
+- 状态：用户 2026-12-19 同意按 1-3 方案实施，已本地修复并通过布局探针；未部署。原反馈 BUG-20261218-bb0e5ef9。
+- 现象：手机对战中选中军团后（如宫廷魔术师：可移动/进攻/发动），3 个操作按钮在矮屏上溢出且无法上下滑动；手机卡牌详情的长效果文本看不全。
+- 根因：移动端停靠区上下文通道 `flex:1 1 0` 但未设 `min-height:0`（flex 项默认 min-height:auto），内容高于通道时通道不收缩，被 dock 的 overflow:hidden 裁剪，滚动区不可用；`.field-actions` 单列 44px（3 个 = 150px）。竖屏上下文通道固定 `height:64px`，子项 `flex-shrink:0` 无法收缩。卡牌详情把效果文本塞进 `.archive-effect>.l12-effect-body` 的内嵌滚动区，`.card-detail-copy` 的 overflow:hidden 会裁掉超出部分。
+- 同型扫描：MobileBattleDock.css 上下停靠区、portrait 的上下文通道与 board-target-controls/card-context-actions 子项、GameBoard.mobile.css 的 .mobile-card-inspector / .mobile-card-detail-body / .card-detail-copy / .archive-effect，以及 check-mobile-action-dock 的 44px 契约。
+- 改动：MobileBattleDock.css 给 __tools/__context 加 min-height:0；.card-context-actions.field-actions 改 2 列网格（末键跨列，保留 44px 命中盒与 touch-action）。GameBoard.portrait.css 上下文通道 height:auto、min-height:40px、max-height:104px，子项 flex:1 1 auto、width:100%、min-width:0。GameBoard.mobile.css 让 .card-detail-copy 成为唯一纵向滚动区（overflow-y:auto、overscroll-behavior:contain），.archive-effect 取消内嵌滚动裁剪、文本可完整阅读；grid 行 minmax(0,1fr) auto 容纳状态区。
+- 回归：node check-mobile-action-dock.mjs、check-mobile-responsive-layouts.mjs 通过；Playwright 探针（preview 5391）在 844×390/780×360/667×320 与竖屏 390×844/360×640 五个视口下，3 个操作按钮（进攻/移动/发动）全部可达；长文本卡牌详情 .card-detail-copy clientHeight 252 / scrollHeight 1789 可滚动，滚到底后效果文本在容器内。报告 artifacts/mobile-fix-1219/probe-report.json。
+- 验证：B 级，无真实手机复现；既有 verify-mobile-card-scale-dialogs 的 dialog-only 在 667×375 card-effect 用例失败，回退旧 CSS 同样失败（环境既有，非本次引入）。
+- 回滚：撤回三个 CSS 文件的本次改动。
+
 ## CLIENT-20261219-KILLTARGET｜替死牌代替目标阵亡时不触发【击杀时】与贯穿
 
 - 状态：用户 2026-12-19 确认「确实不应触发」，已本地修复并通过回归；未部署。原反馈 BUG-20261217-afc34bf2，matchId 79bbbdbde0634a57a20c4dfd88380625，第 8 回合事件 536。

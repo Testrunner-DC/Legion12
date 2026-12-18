@@ -1139,15 +1139,15 @@
 
 /* The detail drawer is a reading surface. The small reference image never
    pushes the name, basic values or rules text below the first screen. */
-.mobile-card-detail-body { display:grid !important; box-sizing:border-box; width:100%; min-width:0; grid-template-columns:72px minmax(0,1fr); grid-template-rows:minmax(0,1fr); align-items:start; gap:8px; overflow:hidden !important; }
+.mobile-card-detail-body { display:grid !important; box-sizing:border-box; width:100%; min-width:0; grid-template-columns:72px minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto; align-items:start; gap:8px; overflow:hidden !important; }
 .mobile-card-detail-body :deep(.archive-detail-image),
 .mobile-card-detail-body :deep(.archive-detail-image.horizontal) { box-sizing:border-box; width:72px !important; max-width:72px !important; max-height:102px; margin:0 !important; align-self:start; overflow:hidden; }
 .mobile-card-detail-body :deep(.archive-detail-image.horizontal) { height:auto; aspect-ratio:8/5; }
-.mobile-card-detail-body :deep(.card-detail-copy) { display:flex; box-sizing:border-box; width:100%; min-width:0; min-height:0; max-height:100%; flex-direction:column; overflow:hidden; padding-right:3px; }
+.mobile-card-detail-body :deep(.card-detail-copy) { display:flex; box-sizing:border-box; width:100%; min-width:0; min-height:0; max-height:100%; flex-direction:column; overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain; padding-right:3px; }
 .mobile-card-detail-body :deep(.card-detail-copy *) { max-width:100%; }
 .mobile-card-detail-body :deep(.card-detail-copy>h2) { margin-top:0; }
-.mobile-card-detail-body :deep(.card-detail-copy>.archive-effect) { display:flex; min-height:52px; flex:1; flex-direction:column; overflow:hidden; }
-.mobile-card-detail-body :deep(.card-detail-copy>.archive-effect>.l12-effect-body) { min-height:0; flex:1; overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain; }
+.mobile-card-detail-body :deep(.card-detail-copy>.archive-effect) { display:block; min-height:0; flex:0 0 auto; overflow:visible; }
+.mobile-card-detail-body :deep(.card-detail-copy>.archive-effect>.l12-effect-body) { min-height:0; flex:none; overflow:visible; white-space:pre-wrap; overflow-wrap:anywhere; }
 .mobile-card-detail-body>.battle-card-status { grid-column:2; max-height:70px; overflow:auto; }
 
 /* Morale/rune picker: Otherworld runes are the first, dedicated row. Field

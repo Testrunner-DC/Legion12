@@ -6,6 +6,7 @@
 - [x] BUG-20261217-b6c7106a（天照二效果丢牌无法回复费用）：规则正确，不成立。原局 matchId 080665b7ab4e4d30a0b3ab3c2cfd6453 第 15 回合（命令 132）该玩家场上已有〈武田信玄〉(S02-0401)：「我方士气无法因主宰效果转为活跃」；天照大神是主宰，将士气转为活跃被阻止（弃牌费用已正常支付）。用户 2026-12-19 确认「确定没问题」。队列按 rejected 关单。
 - [x] BUG-20261217-e64e83d1（天灾条、匹配与平衡建议）：用户 2026-12-19 均不接受，队列按 rejected 关单，不改代码。
 - [x] BUG-20261218-bb0e5ef9（手机端操作小框/卡牌详情无法看清）：用户要求先拟定修改方案（见交付文字），未改代码；队列标注 confirmed。
+- [x] BUG-20261218-bb0e5ef9（用户 2026-12-19 同意方案 1-3）：MobileBattleDock.css 通道 min-height:0 + .field-actions 2 列网格（末键跨列、保留 44px）；GameBoard.portrait.css 竖屏通道 height:auto/min-height:40/max-height:104 + 子项可收缩；GameBoard.mobile.css 让 .card-detail-copy 成为唯一纵向滚动区、.archive-effect 不内嵌裁剪。check-mobile-action-dock/check-mobile-responsive-layouts 通过；Playwright 探针 5 个视口 3 个操作按钮全部可达、长文本详情可滚到底（artifacts/mobile-fix-1219）。未部署。
 
 ## 2026-12-18 CLIENT-20261218-IDBCONN　牌库事务连接失效后无法读取或写入
 

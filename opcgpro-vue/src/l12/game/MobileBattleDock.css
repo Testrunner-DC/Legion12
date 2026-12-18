@@ -49,8 +49,8 @@ html[data-l12-mobile=true],
   min-width:0; min-height:0; overflow:hidden; pointer-events:auto;
 }
 #l12-landscape-teleports .mobile-battle-dock > div { min-width:0; min-height:0; }
-.mobile-battle-dock__tools { flex:0 1 auto; max-height:50%; overflow:auto; }
-.mobile-battle-dock__context { position:relative; box-sizing:border-box; flex:1 1 0; padding-top:36px; overflow:auto; }
+.mobile-battle-dock__tools { flex:0 1 auto; max-height:50%; min-height:0; overflow:auto; }
+.mobile-battle-dock__context { position:relative; box-sizing:border-box; flex:1 1 0; min-height:0; padding-top:36px; overflow:auto; }
 .mobile-battle-dock__primary { flex:0 0 auto; }
 .mobile-battle-dock__tools,.mobile-battle-dock__context {
   display:flex; flex-direction:column; gap:4px; overscroll-behavior:contain;
@@ -117,13 +117,15 @@ html[data-l12-mobile=true],
   font-size:11px !important; line-height:1.25 !important; white-space:normal !important;
 }
 #l12-landscape-teleports .mobile-battle-dock .action-panel button[data-tutorial-action="end-turn"] { font-size:12px !important; background:var(--turn-surface,#142124); }
+/* 2-column grid: 3 actions (move/attack/activate) no longer need a 150px column.
+   The context lane itself scrolls (min-height:0 keeps it shrinkable inside the dock). */
 #l12-landscape-teleports .mobile-battle-dock .card-context-actions.field-actions {
-  display:flex !important; flex-direction:column !important; gap:6px !important;
+  display:grid !important; grid-template-columns:repeat(2,minmax(0,1fr)) !important; gap:4px !important;
   padding:3px !important; margin-bottom:2px !important;
 }
 #l12-landscape-teleports .mobile-battle-dock .card-context-actions.field-actions > button {
-  width:100% !important; min-width:0 !important; min-height:44px !important; height:44px !important;
-  flex:0 0 44px !important; touch-action:manipulation;
+  width:auto !important; min-width:0 !important; min-height:44px !important; height:44px !important;
+  flex:none !important; touch-action:manipulation;
 }
 #l12-landscape-teleports .mobile-battle-dock .card-context-actions.field-actions > .card-ability-action,
 #l12-landscape-teleports .mobile-battle-dock .card-context-actions.field-actions > .card-trial-action {
