@@ -13,6 +13,9 @@ param(
     # 部署后按「保留最新两组」轮转 runtime 快照（会删除更旧的完整组）。
     # 明确授权后才可启用；默认只统计不删除。
     [switch]$PruneRuntimeBackups,
+    # 仅配合 -DryRun：允许对已提交但尚未推送到 origin/main 的本地候选做干运行校验。
+    # 正式切换仍强制 HEAD == origin/main。
+    [switch]$LocalCandidate,
     [switch]$PreparedRelease,
     [ValidateSet('default','fast','parallel')][string]$SnapshotCodec = 'default',
     [ValidateSet("/opt", "/www/legion12")]
@@ -29,6 +32,7 @@ $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
 if ($Rollback -and $PreparedRelease) { throw "回退不允许使用预热候选包" }
+if ($LocalCandidate -and -not $DryRun) { throw "-LocalCandidate 仅用于本地预演（-DryRun）；正式切换仍要求候选已推送到 origin/main。" }
 if ($DryRun -and $Rollback) { throw "DryRun 与 Rollback 不能同时启用。" }
 if (-not $DryRun -and $null -eq $DeploymentControlSessionToken) {
     throw "正式 deploy/rollback 必须提供仅经标准输入传输的 DeploymentControlSessionToken。"
@@ -406,11 +410,17 @@ try {
     }
     if (& git status --porcelain) { throw "工作区存在未提交修改，请先提交或妥善处理后再部署。" }
 
-    Write-Host "[L12 部署] 同步并核对 GitHub main..."
-    Invoke-GitFetchWithRetry
-    $toolCommit = (& git rev-parse HEAD).Trim()
-    $remoteCommit = (& git rev-parse origin/main).Trim()
-    if ($toolCommit -ne $remoteCommit) { throw "本地提交与 origin/main 不一致，拒绝部署。" }
+    if ($LocalCandidate) {
+        $toolCommit = (& git rev-parse HEAD).Trim()
+        Write-Host "[L12 部署] 本地候选预演：$toolCommit 尚未核对远端主线；只执行只读干运行，不改变远端或正式服。"
+    }
+    else {
+        Write-Host "[L12 部署] 同步并核对 GitHub main..."
+        Invoke-GitFetchWithRetry
+        $toolCommit = (& git rev-parse HEAD).Trim()
+        $remoteCommit = (& git rev-parse origin/main).Trim()
+        if ($toolCommit -ne $remoteCommit) { throw "本地提交与 origin/main 不一致，拒绝部署。" }
+    }
     $productionBaseCommit = Resolve-L12ProductionBaseCommit
     & git merge-base --is-ancestor $productionBaseCommit $toolCommit
     if ($LASTEXITCODE -ne 0) {

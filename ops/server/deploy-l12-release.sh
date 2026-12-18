@@ -1165,46 +1165,122 @@ restore_runtime_backup() {
   runtime_restore_dir=""
 }
 
+runtime_backup_sha256() {
+  local backup="$1" checksum="$1.sha256" name expected
+  name="$(basename "$backup")" || return 1
+  [[ -f "$checksum" && ! -L "$checksum" && -r "$checksum" ]] || return 1
+  expected="$(awk -v name="$name" '
+    { if (NR != 1 || length($0) != 66 + length(name) || substr($0,65,2) != "  " || substr($0,67) != name) bad=1
+      hash=substr($0,1,64); if (hash !~ /^[a-f0-9]+$/) bad=1 }
+    END { if (NR != 1 || bad) exit 42; print hash }
+  ' "$checksum")" || return 1
+  printf '%s\n' "$expected"
+}
+
+runtime_backup_pair_verified() {
+  local backup="$1" deadline="$2" name expected actual remaining
+  name="$(basename "$backup")" || return 1
+  [[ "$name" =~ ^runtime-before-[0-9a-f]{12}-[0-9]{8}T[0-9]{6}Z[.]tar[.]gz$ ]] || return 1
+  assert_cleanup_child "$backup" "$runtime_backup_dir" && assert_cleanup_child "${backup}.sha256" "$runtime_backup_dir" || return 1
+  [[ -f "$backup" && ! -L "$backup" && -r "$backup" ]] || return 1
+  [[ -f "${backup}.proof.json" && ! -L "${backup}.proof.json" && -r "${backup}.proof.json" ]] || return 1
+  expected="$(runtime_backup_sha256 "$backup")" || return 1
+  remaining=$((deadline - SECONDS)); (( remaining > 0 )) || return 1
+  actual="$(timeout "${remaining}s" sha256sum -- "$backup")" || return 1
+  [[ "${actual%% *}" == "$expected" ]] || return 1
+  remaining=$((deadline - SECONDS)); (( remaining > 0 )) || return 1
+  timeout "${remaining}s" tar -tzf "$backup" >/dev/null 2>&1 || return 1
+}
+
+runtime_backup_cold_verified() {
+  # 服务器上只承认已核对过的冷存回执：<archive>.cold-verified.json 必须绑定同名归档及其 SHA256。
+  local backup="$1" marker="$1.cold-verified.json" name expected
+  name="$(basename "$backup")"
+  assert_cleanup_child "$marker" "$runtime_backup_dir" || return 1
+  [[ -f "$marker" && ! -L "$marker" && -r "$marker" ]] || return 1
+  expected="$(runtime_backup_sha256 "$backup")" || return 1
+  python3 -I -B - "$marker" "$name" "$expected" <<'PY' >/dev/null 2>&1
+import json
+import sys
+from pathlib import Path
+try:
+    proof = json.loads(Path(sys.argv[1]).read_text('utf8'))
+except (OSError, ValueError):
+    sys.exit(1)
+ok = (isinstance(proof, dict) and type(proof.get('schema')) is int and proof.get('schema') == 1
+      and proof.get('verified') is True and proof.get('archive') == sys.argv[2]
+      and isinstance(proof.get('sha256'), str) and proof.get('sha256') == sys.argv[3])
+sys.exit(0 if ok else 1)
+PY
+}
+
 prune_runtime_backups() {
-  local row backup checksum index=0
-  local rows=() complete_rows=()
+  # 规则（2026-12-18 复盘固化）：最近两组完整可校验快照、当前快照、PINNED 及被失败/恢复证据
+  # 引用的快照留在服务器；其余仅当已取得冷存校验回执时才退役，每次部署最多退役一份，只移除
+  # 压缩包本体，.sha256、.proof.json 与退役回执保留。未知/不完整/链接文件一律保留。
+  local action="${1:-apply}" row backup name listing index keep deadline reference dir paired=0
+  local -a rows=() protected=()
+  [[ "$action" == "apply" || "$action" == "plan" ]] || { log "runtime 快照清理跳过：未知动作"; return 1; }
   assert_cleanup_root "$runtime_backup_dir" || return 1
-  mapfile -t rows < <(find "$runtime_backup_dir" -maxdepth 1 -type f -name 'runtime-before-*.tar.gz' -printf '%T@:%p\n' | sort -rn)
-  if [[ "$prune_runtime_backups_enabled" != "1" ]]; then
-    local paired=0
+  listing="$(find "$runtime_backup_dir" -maxdepth 1 -type f -name 'runtime-before-*.tar.gz' -printf '%f\n')" \
+    || { log "runtime 快照清理跳过：枚举失败"; return 1; }
+  while IFS= read -r name; do
+    [[ "$name" =~ ^runtime-before-[0-9a-f]{12}-[0-9]{8}T[0-9]{6}Z[.]tar[.]gz$ ]] || continue
+    rows+=("$runtime_backup_dir/$name")
+  done <<< "$(printf '%s\n' "$listing" | LC_ALL=C sort -r)"
+  if [[ "$prune_runtime_backups_enabled" != "1" && "$action" != "plan" ]]; then
     for row in "${rows[@]}"; do
-      backup="${row#*:}"; checksum="${backup}.sha256"
-      [[ -f "$checksum" && ! -L "$checksum" ]] && paired=$((paired + 1))
+      [[ -f "${row}.sha256" && ! -L "${row}.sha256" ]] && paired=$((paired + 1))
     done
     log "部署后收口统计到 ${paired} 组带校验文件的 runtime 快照；自动删除开关=0，配置保留=${runtime_backup_keep_groups} 组"
     log "runtime 快照默认仅统计不删除；需 Main 获得明确授权后启用"
     return 0
   fi
-  for row in "${rows[@]}"; do
-    backup="${row#*:}"; checksum="${backup}.sha256"
-    if [[ ! -f "$checksum" || -L "$checksum" ]] || ! (cd "$runtime_backup_dir" && sha256sum -c "$(basename "$checksum")" >/dev/null 2>&1); then
-      log "部署后收口保留不完整或无法校验的 runtime 快照：${backup}"
+  [[ "$runtime_backup_keep_groups" =~ ^[0-9]{1,2}$ ]] && (( runtime_backup_keep_groups >= 2 && runtime_backup_keep_groups <= 20 )) \
+    || { log "runtime 快照清理拒绝：保留组数只允许 2—20"; return 1; }
+  keep="$runtime_backup_keep_groups"
+  if [[ -e "$runtime_backup_dir/PINNED" || -L "$runtime_backup_dir/PINNED" ]]; then
+    log "runtime 快照已整体 PINNED，全部保留"
+    return 0
+  fi
+  for dir in "$failure_dir" "$reconciled_failure_dir"; do
+    [[ -d "$dir" && ! -L "$dir" ]] || continue
+    while IFS= read -r reference; do
+      [[ "$reference" == "$runtime_backup_dir/"* ]] || continue
+      name="${reference##*/}"
+      [[ "$name" =~ ^runtime-before-[0-9a-f]{12}-[0-9]{8}T[0-9]{6}Z[.]tar[.]gz$ ]] || continue
+      protected+=("$name")
+    done < <(find "$dir" -maxdepth 1 -type f -print0 2>/dev/null | xargs -0 -r grep -h '^runtimeBackup=' 2>/dev/null | cut -d= -f2- || true)
+  done
+  deadline=$((SECONDS + 15))
+  for ((index=0; index<keep; index++)); do
+    (( index < ${#rows[@]} )) || { log "runtime 快照清理跳过：完整组少于保留组数"; return 1; }
+    runtime_backup_pair_verified "${rows[index]}" "$deadline" \
+      || { log "runtime 快照清理跳过：保留组未通过校验：${rows[index]##*/}"; return 1; }
+  done
+  log "部署后收口统计到 ${#rows[@]} 组完整 runtime 快照；自动删除开关=${prune_runtime_backups_enabled}，配置保留=${keep} 组"
+  for ((index=${#rows[@]}-1; index>=keep; index--)); do
+    backup="${rows[index]}"; name="${backup##*/}"
+    [[ "$backup" != "${runtime_backup:-}" ]] || continue
+    [[ ! -e "${backup}.PINNED" && ! -L "${backup}.PINNED" && ! -e "${backup}.pinned" && ! -L "${backup}.pinned" ]] || continue
+    case " ${protected[*]} " in *" $name "*) continue ;; esac
+    runtime_backup_pair_verified "$backup" "$deadline" || { log "runtime 快照保持原处：三件套或归档校验未通过：$name"; continue; }
+    if ! runtime_backup_cold_verified "$backup"; then
+      log "runtime 快照保持原处：缺少冷存校验回执 ${name}.cold-verified.json"
       continue
     fi
-    complete_rows+=("$row")
-  done
-  log "部署后收口统计到 ${#complete_rows[@]} 组完整 runtime 快照；自动删除开关=${prune_runtime_backups_enabled}，配置保留=${runtime_backup_keep_groups} 组"
-  for row in "${complete_rows[@]}"; do
-    backup="${row#*:}"; checksum="${backup}.sha256"
-    if (( index < runtime_backup_keep_groups )); then
-      log "部署后收口保留 runtime 快照：${backup}"
-    else
-      assert_cleanup_child "$backup" "$runtime_backup_dir" && assert_cleanup_child "$checksum" "$runtime_backup_dir" || continue
-      if ! rm -f -- "$backup" "$checksum"; then log "部署后收口无法删除 runtime 快照，保守保留：${backup}"; continue; fi
-      log "部署后收口删除旧 runtime 快照：${backup}"
+    if [[ "$action" == "plan" ]]; then
+      log "runtime 快照计划：可退役一份已核对冷存的旧快照：$name（未删除）"
+      return 0
     fi
-    index=$((index + 1))
+    if ! rm -f -- "$backup"; then log "runtime 快照清理无法删除，保守保留：$name"; return 1; fi
+    printf '{"schema":1,"removed":"%s","sha256":"%s","removedAtUtc":"%s","keptSidecars":true}\n' \
+      "$name" "$(runtime_backup_sha256 "$backup")" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+      > "${runtime_backup_dir}/${name}.retired.json" 2>/dev/null || true
+    log "部署后收口删除已核对冷存的旧 runtime 快照：$name（保留 .sha256/.proof.json 与退役回执）"
+    return 0
   done
-  while IFS= read -r -d '' backup; do
-    assert_cleanup_child "$backup" "$runtime_backup_dir" || continue
-    if ! rm -f -- "$backup"; then log "部署后收口无法删除快照临时文件，保守保留：${backup}"; continue; fi
-    log "部署后收口删除废弃快照临时文件：${backup}"
-  done < <(find "$runtime_backup_dir" -maxdepth 1 -type f -name 'runtime-before-*.partial' -print0)
+  log "runtime 快照计划：没有可退役的旧完整组；deletion=0"
 }
 
 tree_bytes() {

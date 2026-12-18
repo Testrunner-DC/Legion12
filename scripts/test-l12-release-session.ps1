@@ -15,12 +15,12 @@ $null=New-Item -ItemType Directory -Path "$root/ops/server"
 Copy-Item "$PSScriptRoot/../ops/server/l12-release-capacity.py" "$root/ops/server/"
 $start='1'*40
 $target='2'*40
-$fixture=@{version=9;maintenance=$false;scheduled=$false;games=0;commit=$start;deploys=0;ends=0;reply='index';files='服务端WebSocket/game.cs';post='';fail=$false;logins=0;logout=0;afterFinish='';postReads=0}
+$fixture=@{version=9;maintenance=$false;scheduled=$false;games=0;commit=$start;deploys=0;ends=0;reply='index';files='服务端WebSocket/game.cs';post='';fail=$false;logins=0;logout=0;afterFinish='';postReads=0;remote=''}
 function git {
     $global:LASTEXITCODE=0
     switch -Wildcard ($args -join ' ') {
         'rev-parse HEAD' { $target }
-        'ls-remote *' { $target + ' refs/heads/main' }
+        'ls-remote *' { $pushed=$target; if ($fixture.remote) { $pushed=$fixture.remote }; $pushed + ' refs/heads/main' }
         'merge-base *' {}
         '* diff *' { $fixture.files }
         'status *' {}
@@ -121,8 +121,9 @@ function Resolve-L12SshOptions {
 }
 '@|Set-Content "$tools/L12DeployTarget.ps1"
 @'
-param($ArtifactManifest,[switch]$PreparedRelease,$SnapshotCodec,[switch]$DryRun)
+param($ArtifactManifest,[switch]$PreparedRelease,$SnapshotCodec,[switch]$DryRun,[switch]$LocalCandidate,[switch]$PruneRuntimeBackups)
 if (!$PreparedRelease){throw 'missing stage flag'}
+if ($LocalCandidate -and !$DryRun){throw 'local candidate is dry-run only'}
 if (!$DryRun){
     if (!$fixture.maintenance){throw 'no maintenance'}
     $fixture.deploys++
@@ -307,6 +308,27 @@ try {
         & $scriptFile @options -Phase Resume
         if ($fixture.ends -ne $priorEnds+1){throw 'finish repeated during read-only recovery'}
     }
+    # Pre-push Prepare: full local verification and dry-run must not require origin/main to match yet.
+    $fixture.afterFinish=''
+    $fixture.fail=$false
+    $fixture.games=0
+    $fixture.scheduled=$false
+    $fixture.maintenance=$false
+    $fixture.commit=$start
+    $fixture.version=9
+    $fixture.remote=$start
+    $options.OutputRoot="$root/prepush"
+    $priorBuilds=$fixture.builds
+    $priorDeploys=$fixture.deploys
+    $priorEnds=$fixture.ends
+    & $scriptFile @options -Phase Prepare
+    if ($fixture.builds -ne $priorBuilds+1){throw 'pre-push Prepare did not run local verification'}
+    $ticket=Get-Content "$root/prepush/$start-$target/prepared.json" -Raw|ConvertFrom-Json
+    if ($ticket.published -isnot [bool] -or $ticket.published){throw 'pre-push ticket marked published'}
+    Expect-Rejection {& $scriptFile @options -Phase Publish}
+    if ($fixture.maintenance -or $fixture.deploys -ne $priorDeploys -or $fixture.ends -ne $priorEnds){throw 'unpushed candidate reached maintenance or deploy'}
+    $fixture.remote=''
+    'PASS pre-push Prepare: local verification and dry-run succeed, Publish waits for origin/main'
     'PASS single finish session, post-write config, fence, version, precise start and recovery'
     'PASS explicit manual hold, mismatch, live game, ticket drift, single finish, failure retains manual hold'
     'PASS release session, six scopes, scheduled maintenance, active games, mismatch, owner change, resume, no duplicate, recovery'

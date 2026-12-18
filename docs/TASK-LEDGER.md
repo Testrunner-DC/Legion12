@@ -1,5 +1,18 @@
 # 十二军团任务台账
 
+## 2026-12-18 UNATTENDED-1218　无人值守定时部署修理（UA-01 至 UA-08）
+
+协作者复盘 12-18 定时部署：3 次公开推送授权 + 1 次正式服快照退役授权，05:30 任务 10:23 才收到调度，正式服快照自动删除开关为 0。本批只改发布工具、看门狗与文档，不动产品代码与线上状态。UA 编号对应协作者 DEP-01 至 DEP-08，避免与 12-17 的 DEP-01 至 DEP-12 混淆；逐项台账见 docs/DEPLOY-UNATTENDED-20261218.md。
+
+- [x] UA-02、UA-07　Invoke-L12ReleaseSession.ps1 的 Prepare 改成本地已提交候选校验（Assert-LocalCandidate），不再要求 origin/main==HEAD；未推送时以 -LocalCandidate 调 dry-run，票据记录 published；Publish 仍强制远端主线等于候选。deploy-l12.ps1 新增 -LocalCandidate（仅 -DryRun 允许），deploy-l12-production.ps1 透传。完整验证与预演可在维护窗口之前完成。
+- [x] UA-04　ops/server/deploy-l12-release.sh 的 prune_runtime_backups 规则化：保留最近 runtime_backup_keep_groups（2—20，默认 2）组完整可校验快照、当前快照、PINNED 与失败/恢复回执引用的快照；其余仅在存在 <archive>.cold-verified.json（schema=1、verified=true、绑定同名归档与 SHA256）时退役，每次部署最多一份，只删压缩包本体，.sha256/.proof.json 与 .retired.json 回执保留，15 秒时限。会话 Publish 默认传 -PruneRuntimeBackups。新增 ops/windows/Invoke-L12RuntimeBackupColdCopy.ps1（Inventory/Reclaim：下载→核 SHA256 与归档可读→复制 NAS→复核 SHA→写服务器回执→退役）。
+- [x] UA-05、UA-01　新增 ops/windows/Invoke-L12DeploymentWatchdog.ps1 与 Register-L12DeploymentWatchdogTask.ps1：宽限期后检查维护开关、/health、部署锁与 deployment-blocked.txt；锁被占用或存在 blocked 标记时只告警不处置；计划 recoverAuthorized=true 且 -Recover 时只做已授权恢复（结束本次维护恢复原版本开放，或 systemctl start 后核 /health），不切换版本、不删数据。UA-01 已确认 Windows 尝试更新 Codex 时客户端退出，05:30 未运行，10:22:36 重新启动。独立告警和恢复安全性待验。
+- [x] UA-06、UA-07　Invoke-L12ReleaseSession.ps1 新增只读 -Phase Preflight（before-build 容量预算与推送状态，不改维护、不建会话）；Prepare 在 before-build 缺口时自动调用冷存转存+退役（最多两份）并重读，仍不足则在维护前失败。
+- [x] UA-03　docs/DEPLOY-HK.md 新增「无人值守定时部署（2026-12-18 复盘固化）」：Preflight → Prepare（可未推送）→ 冻结后一次推送（平台自动审批仍拒时最多 1 次汇总申请）→ 窗口内只 Publish → 验收与开放 → 规则化退役；看门狗并行。
+- [x] UA-08　scripts/test-l12-release-session.ps1 新增未推送 Prepare 成功、票据 published=false、Publish 仍被拒的用例与 mock 参数。PowerShell 7.7 发布会话与 78 个隔离部署场景通过。自动退役及看门狗专项未通过整体验收，详见 UA 台账。
+- [x] UA-08　新增 scripts/test-l12-production-runtime-backup-retirement.sh（8 组合成夹具：默认关闭、无冷存回执、合法回执只退役一份并保留 sidecar 与退役回执、SHA 不匹配、逐份 PINNED、全局 PINNED、失败引用、最近两组保留；本机无 bash，未运行）。
+- [ ] 待协作者验收：pwsh 7.4 运行 test-l12-release-session.ps1 / test-l12-deploy-behavior.ps1；bash 运行 test-l12-production-runtime-backup-retirement.sh；真实 SSH/NAS 复核冷存转存助手；现场演练看门狗；宿主机调度延迟原因。
+
 ## 2026-12-18 UI-FLIGHT-1218　对局位移保持卡面比例
 
 - [x] 普通对局的卡面以区域中心定位，按卡牌比例等比移动。阵地位移、横置、出牌、离场、回手、返回牌库和抽牌均已核对。落地保留升起、阴影、顿挫和棋盘冲击。没有调整结算、队列或卡牌可见性，新增业务存储 0 B。

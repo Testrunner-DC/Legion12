@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# 正式服 deploy-l12-release.sh 快照退役规则的行为回归（只读源代码抽取函数，在临时目录运行）。
+set -Eeuo pipefail
+umask 077
+
+source_file="${1:?actual production deployment source required}"
+fixture_base="${2:?explicit synthetic output root required}"
+[[ "$fixture_base" == /* && "$fixture_base" != / && -d "$fixture_base" && ! -L "$fixture_base" ]] || exit 2
+fixture_base="$(readlink -f "$fixture_base")"
+owner_root="$(mktemp -d "${fixture_base}/l12-prod-retention-XXXXXX")"
+printf 'l12-prod-retention-owned-v1\n' > "$owner_root/OWNED"
+passed=0
+cleanup() {
+  if (( passed == 0 )); then printf 'FAILED synthetic root retained: %s\n' "$owner_root" >&2; return; fi
+  [[ "$owner_root" == "$fixture_base/"l12-prod-retention-* && "$(readlink -f "$owner_root")" == "$owner_root" \
+    && "$(cat "$owner_root/OWNED")" == l12-prod-retention-owned-v1 ]] || return 1
+  rm -rf -- "$owner_root"
+}
+trap cleanup EXIT
+
+helpers="$owner_root/actual-functions.sh"
+for name in assert_cleanup_root assert_cleanup_child runtime_backup_sha256 runtime_backup_pair_verified runtime_backup_cold_verified prune_runtime_backups; do
+  awk -v start="$name() {" '
+    { sub(/\r$/, "") }
+    $0 == start { copying=1; found=1 }
+    copying { print }
+    copying && $0 == "}" { done=1; exit }
+    END { if (!found || !done) exit 42 }
+  ' "$source_file" >> "$helpers"
+done
+source "$helpers"
+log() { printf '%s\n' "$*" >> "$owner_root/operations.log"; }
+fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+
+seed_case() {
+  local name="$1" index commit stamp archive payload
+  case_root="$owner_root/$name"
+  mkdir -p "$case_root/backups" "$case_root/failures" "$case_root/reconciled-failures" "$case_root/payload"
+  runtime_backup_dir="$case_root/backups"; failure_dir="$case_root/failures"; reconciled_failure_dir="$case_root/reconciled-failures"
+  prune_runtime_backups_enabled=1; runtime_backup_keep_groups=2; runtime_backup=""
+  printf 'synthetic runtime payload, no player data\n' > "$case_root/payload/synthetic.txt"
+  snapshots=()
+  for index in 1 2 3 4 5; do
+    printf -v commit '%012x' "$index"
+    printf -v stamp '20261201T00000%sZ' "$index"
+    archive="$runtime_backup_dir/runtime-before-$commit-$stamp.tar.gz"
+    tar -czf "$archive" -C "$case_root/payload" .
+    (cd "$runtime_backup_dir" && sha256sum "$(basename "$archive")" > "$(basename "$archive").sha256")
+    printf '{"schema":1,"verified":true}\n' > "$archive.proof.json"
+    snapshots+=("$archive")
+  done
+}
+count_archives() { find "$runtime_backup_dir" -maxdepth 1 -type f -name 'runtime-before-*.tar.gz' | wc -l; }
+cold_marker() {
+  local archive="$1" name expected
+  name="$(basename "$archive")"
+  expected="$(awk 'NR==1 { print $1 }' "$archive.sha256")"
+  printf '{"schema":1,"verified":true,"archive":"%s","sha256":"%s"}\n' "$name" "$expected" > "$archive.cold-verified.json"
+}
+case_passed() { passed=$((passed + 1)); printf 'ok %s\n' "$1"; }
+
+# 1. 默认开关关闭时只统计，不删除。
+seed_case default-off
+prune_runtime_backups_enabled=0
+cold_marker "${snapshots[0]}"
+prune_runtime_backups
+[[ "$(count_archives)" == 5 && -f "${snapshots[0]}" ]] || fail 'default-off deleted an archive'
+case_passed default-off
+
+# 2. 打开开关但没有任何冷存回执：一份都不删除。
+seed_case no-cold-proof
+prune_runtime_backups
+[[ "$(count_archives)" == 5 && -f "${snapshots[0]}" ]] || fail 'missing cold proof still deleted'
+case_passed no-cold-proof
+
+# 3. 最旧一组有合法冷存回执：只退役最旧一份压缩包，校验文件与退役回执保留。
+seed_case cold-verified
+cold_marker "${snapshots[0]}"
+prune_runtime_backups
+[[ "$(count_archives)" == 4 ]] || fail 'expected exactly one archive removed'
+[[ ! -e "${snapshots[0]}" && -f "${snapshots[0]}.sha256" && -f "${snapshots[0]}.proof.json" ]] || fail 'sidecars must be kept'
+[[ -f "${snapshots[0]}.retired.json" ]] || fail 'retirement receipt missing'
+[[ -f "${snapshots[1]}" && -f "${snapshots[4]}" ]] || fail 'younger snapshots removed'
+case_passed cold-verified
+
+# 4. 回执 SHA 不匹配：不删除。
+seed_case bad-cold-proof
+name="$(basename "${snapshots[0]}")"
+printf '{"schema":1,"verified":true,"archive":"%s","sha256":"%064d"}\n' "$name" 0 > "${snapshots[0]}.cold-verified.json"
+prune_runtime_backups
+[[ "$(count_archives)" == 5 ]] || fail 'mismatched cold proof accepted'
+case_passed bad-cold-proof
+
+# 5. 逐份 PINNED：被钉住的旧快照保留，下一份有回执的可退役。
+seed_case archive-pinned
+: > "${snapshots[0]}.PINNED"
+cold_marker "${snapshots[0]}"
+cold_marker "${snapshots[1]}"
+prune_runtime_backups
+[[ -f "${snapshots[0]}" && ! -e "${snapshots[1]}" ]] || fail 'archive pin ignored'
+case_passed archive-pinned
+
+# 6. 全局 PINNED：全部保留。
+seed_case global-pinned
+: > "$runtime_backup_dir/PINNED"
+cold_marker "${snapshots[0]}"
+prune_runtime_backups
+[[ "$(count_archives)" == 5 ]] || fail 'global PINNED ignored'
+case_passed global-pinned
+
+# 7. 被失败回执引用：保留；下一份有回执的可退役。
+seed_case failure-referenced
+printf 'runtimeBackup=%s\n' "${snapshots[0]}" > "$failure_dir/deploy-000000000001-20261201T000001Z.txt"
+cold_marker "${snapshots[0]}"
+cold_marker "${snapshots[1]}"
+prune_runtime_backups
+[[ -f "${snapshots[0]}" && ! -e "${snapshots[1]}" ]] || fail 'failure reference ignored'
+case_passed failure-referenced
+
+# 8. 最新两组即使带冷存回执也不退役。
+seed_case keep-window
+cold_marker "${snapshots[3]}"
+cold_marker "${snapshots[4]}"
+prune_runtime_backups
+[[ "$(count_archives)" == 5 ]] || fail 'newest keep window removed'
+case_passed keep-window
+
+printf 'PASS %s production runtime backup retirement cases\n' "$((passed))"

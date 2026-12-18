@@ -1,12 +1,15 @@
 #requires -Version 7.4
 <#
-  Plan is local only. Prepare runs the full verifier and remote dry-run.
-  Publish requires the retained, bound candidate and explicit production authorization.
-  Resume verifies the result of the previous attempt without ever cutting over again.
+  Plan is local only. Preflight is read-only (capacity + push state) and is run before
+  maintenance opens. Prepare runs the full verifier and remote dry-run on a committed
+  local candidate; it does not require the candidate to be pushed first.
+  Publish requires the candidate to be on origin/main, a retained bound candidate and
+  explicit production authorization. Resume verifies the result of the previous attempt
+  without ever cutting over again.
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('Plan','Prepare','Publish','Resume')][string]$Phase='Plan',
+    [ValidateSet('Plan','Preflight','Prepare','Publish','Resume')][string]$Phase='Plan',
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Base,
     [string]$ArtifactRoot='D:/GPT/Legion12/artifacts/deploy',
     [string]$OutputRoot='D:/GPT/Legion12/artifacts/release-sessions',
@@ -124,15 +127,37 @@ function Assert-ReleaseCapacity([string]$Stage,$Manifest=$null) {
     $label=if ($Stage -eq 'before-build') {'构建前'} else {'维护归属确认前'}
     Write-Host ("[L12] {0}系统盘可用 {1:N2} GiB，最低预留 {2:N2} GiB，含快照预算 {3:N2} GiB。" -f
         $label,($measurement.freeBytes/1GB),($measurement.requiredBytes/1GB),($measurement.snapshotAllowanceBytes/1GB))
+    if ($measurement.deficitBytes -gt 0 -and $Stage -eq 'before-build') {
+        # 维护窗口前按规则补齐容量：每次只把已完整校验的旧快照转存冷存并退役，最多两份，随后重读现场。
+        $reclaim=Join-Path $PSScriptRoot 'Invoke-L12RuntimeBackupColdCopy.ps1'
+        if (Test-Path -LiteralPath $reclaim -PathType Leaf) {
+            for ($attempt=0; $attempt -lt 2 -and $measurement.deficitBytes -gt 0; $attempt++) {
+                Save-ReleaseEvent 'capacity-reclaim-start' @{deficitBytes=$measurement.deficitBytes;attempt=$attempt}
+                & $reclaim -Mode Reclaim -MaxGroups 1 -Apply | Out-Host
+                $measurement=Read-ReleaseCapacity $Stage $Manifest
+                Save-ReleaseEvent 'system-capacity' $measurement
+            }
+        }
+    }
     if ($measurement.deficitBytes -gt 0) {
-        throw "系统盘容量不足，缺少 $($measurement.deficitBytes) 字节。未改变维护或清理备份。"
+        $label=if ($Stage -eq 'before-build') {'构建前'} else {'维护归属确认前'}
+        Write-Host ("[L12] {0}系统盘可用 {1:N2} GiB，最低预留 {2:N2} GiB，含快照预算 {3:N2} GiB。" -f
+            $label,($measurement.freeBytes/1GB),($measurement.requiredBytes/1GB),($measurement.snapshotAllowanceBytes/1GB))
+        throw "系统盘容量不足，缺少 $($measurement.deficitBytes) 字节。未改变维护；已按规则完成的冷存转存与退役保留回执。"
     }
 }
-function Assert-Candidate {
-    $remote=git ls-remote --exit-code origin refs/heads/main
-    if ($LASTEXITCODE -or ($remote -split '\s+')[0] -cne $head){throw '远端主线已改变'}
+function Assert-LocalCandidate {
     $status=git status --porcelain
     if ($LASTEXITCODE -or $status -or (git rev-parse HEAD) -cne $head){throw '本地候选已改变'}
+}
+function Test-RemoteCandidate {
+    $remote=git ls-remote --exit-code origin refs/heads/main
+    if ($LASTEXITCODE -or @($remote).Count -lt 1){return $false}
+    return ((($remote -split '\s+')[0]) -ceq $head)
+}
+function Assert-Candidate {
+    if (!(Test-RemoteCandidate)){throw '远端主线已改变'}
+    Assert-LocalCandidate
 }
 function Assert-PublicCandidate {
     $page=Invoke-WebRequest -Uri 'https://legion-12.com/index.html' -Headers @{'Cache-Control'='no-cache'} -MaximumRedirection 0 -TimeoutSec 20
@@ -159,6 +184,18 @@ try {
     if ($LASTEXITCODE) {throw '无法计算差异'}
     $scope=Get-ReleaseScope $files
     if ($Phase -eq 'Plan') { [pscustomobject]@{base=$Base;head=$head;files=$files.Count;scope=$scope};return }
+    if ($Phase -eq 'Preflight') {
+        # 只读：不建会话目录、不占锁、不开启或接管维护。定时部署应在开维护前运行本阶段。
+        Assert-LocalCandidate
+        $published=Test-RemoteCandidate
+        $capacity=Read-ReleaseCapacity 'before-build' $null
+        [pscustomobject]@{base=$Base;head=$head;files=$files.Count;scope=$scope;published=$published;
+            capacity=$capacity;sufficient=($capacity.deficitBytes -eq 0)} | ConvertTo-Json -Depth 6
+        if ($capacity.deficitBytes -gt 0) {
+            throw "系统盘容量不足，缺少 $($capacity.deficitBytes) 字节；不得开启维护，先完成冷存转存与退役。"
+        }
+        return
+    }
     if (!$ProductionAuthorized) { throw '生产操作要求整批授权' }
     if ($scope -in @('no-deploy','tool-review','notes-review')) {throw '本批无需要切换的应用变更'}
     if (!$RequireFull -and $scope -in @('static-review','frontend-review')) {throw '纯前端请先核对兼容性及静态热修条件'}
@@ -173,7 +210,8 @@ try {
     $deploy="$PSScriptRoot/deploy-l12-production.ps1"
     $maintenance="$PSScriptRoot/End-L12ImmediateMaintenance.ps1"
     if ($Phase -ne 'Resume') {
-        Assert-Candidate
+        # Prepare 只要求本地已提交候选干净；Publish 仍要求 origin/main 就是该候选。
+        if ($Phase -eq 'Prepare') { Assert-LocalCandidate } else { Assert-Candidate }
         $current=Get-CurrentReleaseState $Base
         if ($AdoptImmediateVersion -gt 0) {
             Assert-ManualHold $current $AdoptImmediateVersion
@@ -208,15 +246,20 @@ try {
         # Only read the known entry. Do not unpack untrusted archive members to disk.
         & tar -xOf $manifest.releaseArchive './opcgpro-vue/dist/index.html' > $index
         if ($LASTEXITCODE -or !(Get-Item $index).Length) {throw '无法读取入口'}
-        Assert-Candidate
-        & $deploy -ArtifactManifest $manifestPath -PreparedRelease -SnapshotCodec $SnapshotCodec -DryRun
+        Assert-LocalCandidate
+        $published=Test-RemoteCandidate
+        if ($published) {
+            & $deploy -ArtifactManifest $manifestPath -PreparedRelease -SnapshotCodec $SnapshotCodec -DryRun
+        } else {
+            & $deploy -ArtifactManifest $manifestPath -PreparedRelease -SnapshotCodec $SnapshotCodec -DryRun -LocalCandidate
+        }
         if ($LASTEXITCODE){throw '演练失败'}
         if ($AdoptImmediateVersion -gt 0) {
             $check=Get-CurrentReleaseState $Base
             Assert-ManualHold $check $AdoptImmediateVersion
         }
         $ticket=[ordered]@{adoptedVersion=$AdoptImmediateVersion;base=$Base;commit=$head;codec=$SnapshotCodec;scope=$scope;preparedAt=[DateTimeOffset]::UtcNow.ToString('o');
-            manifest=(Get-FileHash $manifestPath).Hash;archive=$manifest.releaseSha256;indexSha256=(Get-FileHash $index).Hash.ToLowerInvariant()}
+            published=$published;manifest=(Get-FileHash $manifestPath).Hash;archive=$manifest.releaseSha256;indexSha256=(Get-FileHash $index).Hash.ToLowerInvariant()}
         $ticket|ConvertTo-Json|Set-Content $ticketPath -Encoding utf8
         Save-ReleaseEvent 'prepared' $ticket
         return
@@ -252,7 +295,8 @@ try {
             if (!$state.immediate -or $state.version -ne $held -or $state.games -ne 0) {throw '活动或维护版本变化'}
             if ($preparedVersion -gt 0) {Assert-ManualHold $state $preparedVersion}
             Save-ReleaseEvent 'cutover' $held
-            & $deploy -ArtifactManifest $manifestPath -PreparedRelease -SnapshotCodec $ticket.codec *>&1 |
+            # 本批已获整批授权：Publish 属于授权批次，按「保留最新两组及受保护项」规则启用快照退役。
+            & $deploy -ArtifactManifest $manifestPath -PreparedRelease -SnapshotCodec $ticket.codec -PruneRuntimeBackups *>&1 |
                 Tee-Object -FilePath "$dir/live.log" | Out-Host
             if ($LASTEXITCODE) {throw '切换返回异常'}
             Save-ReleaseEvent 'switched' $held

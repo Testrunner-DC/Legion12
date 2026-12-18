@@ -77,6 +77,25 @@
 
 同一复盘还固化启动竞态处理：停服许可消费、原子切换和 `systemctl start` 后，先对新提交执行本机健康接口的有界重试，再让排空消费者读取重启后的 owner／epoch／围栏；服务刚启动时的连接拒绝不得直接生成人工对账阻断。健康等待仍绑定提交、PID／服务状态和截止时间，超时或身份不匹配才按真实失败处理。在线 WebSocket／后台活动不改变这条顺序，只有真实对局、准入、待恢复、结算或命令继续阻塞。
 
+### 无人值守定时部署（2026-12-18 复盘固化）
+
+定时部署的目标是无人值守：常规批次不产生额外人工确认；平台自动审批仍拒绝时，最多汇总为 1 次申请。复盘证据在 `D:/GPT/Legion12/artifacts/prod-1218-0530/STATUS.md`，逐项修理台账见 `docs/DEPLOY-UNATTENDED-20261218.md`（UA-01 至 UA-08）。
+
+固定顺序（不得在本地完整验证与冻结之前推送）：
+
+1. **Preflight（只读，开维护前）**：`ops/windows/Invoke-L12ReleaseSession.ps1 -Phase Preflight -Base <正式服当前提交>` 检查 before-build 容量预算与推送状态；不改维护、不建会话。容量不足先按下方规则冷存转存与退役，仍不足则不得开启维护。
+2. **Prepare（可提前，无需先推送）**：`-Phase Prepare -Base <基线> -ProductionAuthorized` 对已提交的本地候选完成完整 Release 验证与服务器 dry-run（未推送时传 `-LocalCandidate` 给 dry-run，票据记录 `published=false`）。定时部署应在维护窗口之前完成 Prepare。
+3. **冻结并只推送一次**：整批授权只推送一次冻结候选（`origin/main` 等于候选提交）。验证完成前不得推送；推送后不得继续改代码再推送。平台自动审批拒绝时，只提交**一次**汇总申请，写明整批目标、提交区间与文件范围，不按单个提交反复申请；先引用既有整批授权与 `AGENTS.md` 的长期推送授权，不把自动审批失败转嫁为用户补批。
+4. **维护窗口只做 Publish**：`-Phase Publish -Base <基线> -ProductionAuthorized` 消费已冻结候选；窗口内不做新的开发或修复。窗口内仍出现必须修复的问题时，保持原版本与现场，回到本地修复并重新完整验证与冻结后再决定。
+5. **验收与开放**：按原四步程序核验公网入口、WebSocket、双维护关闭与准入开放；随后按规则退役旧快照。
+6. **看门狗**：`Invoke-L12DeploymentWatchdog.ps1 -PlanPath <计划>` 由 `Register-L12DeploymentWatchdogTask.ps1` 每 5 分钟调度；计划 `recoverAuthorized=true` 且带 `-Recover` 时才执行已授权恢复。部署锁被占用或存在 `deployment-blocked.txt` 时只告警、不处置；恢复动作只结束本次维护（恢复原版本开放）或拉起服务并核 `/health`，绝不切换版本、不删除数据。
+
+正式服快照自动退役规则（服务端 `ops/server/deploy-l12-release.sh` 的 `prune_runtime_backups`）：
+
+- 保留：最近 `L12_RUNTIME_BACKUP_KEEP_GROUPS`（2—20，默认 2）组完整可校验快照、当前快照、`PINNED`（含 `<archive>.pinned`/`.PINNED`）及被失败/恢复回执（`runtimeBackup=`）引用的快照；未知、不完整、链接文件一律保留。
+- 其余仅在服务器存在 `<archive>.cold-verified.json`（`schema=1, verified=true`，绑定同名归档与 SHA256）时才退役；每次部署最多一份；只删除压缩包本体，`.sha256`、`.proof.json` 与 `<archive>.retired.json` 回执保留；15 秒硬时限。
+- 冷存转存与回执：`ops/windows/Invoke-L12RuntimeBackupColdCopy.ps1 -Mode Reclaim -Apply`（下载到 D 盘暂存→核 SHA256 与归档可读→复制 NAS 冷存目录→复核 SHA→写服务器回执→退役归档）。`Invoke-L12ReleaseSession.ps1` 的 Publish 默认传 `-PruneRuntimeBackups`（仅授权批次、非回退）。
+
 ### 整批授权，不逐项再问
 
 用户已明确授权本批完整部署时，正常的准备、受管工具修正、校验、上传、切换、经现场证实安全的有限重试和同候选／最新数据恢复，均在原授权内推进；用户同时要求成功后解除维护的，解除当前维护也一并执行。不得因参数、工具超时、回执文件名、内部阶段或同类历史记录数量变化重新索要授权。工具每次执行仍有界并留恢复余量，但工具预算不是人工授权到期时间；用户真正指定的发布／开服截止必须遵守。
