@@ -27,7 +27,8 @@ export function readClip(row:VideoRow):DirectorClip {
     if(!Number.isSafeInteger(page) || page<1) throw Error('视频分 P 编号不正确')
     const time=row.duration.trim()
     if(time && !/^\d{1,4}(:[0-5]\d){0,2}$/.test(time)) throw Error('片长请填秒数或分:秒，如 03:21')
-    const seconds=time?time.split(':').reduce((n,x)=>n*60+Number(x),0):0
+    const known=directorClips.find(c=>c.id===id && c.page===page)
+    const seconds=time?time.split(':').reduce((n,x)=>n*60+Number(x),0):known?.seconds??0
     if(time && (!seconds || seconds>86400)) throw Error('片长应在 1 秒到 24 小时之间')
     return {id,page,seconds,title:title||id,tag,url:''}
   }

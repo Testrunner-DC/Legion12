@@ -9,11 +9,8 @@ import { directorRanked, directorTarget, directorTournament, stopDirectorTournam
 import { bestTable, useTableInfo } from './directorTableInfo'
 import DirectorStage from './DirectorStage.vue'
 import DirectorRoundReport from './DirectorRoundReport.vue'
-import type { DirectorMediaHealth } from './directorMedia'
-import DirectorPlaylist from './DirectorPlaylist.vue'
-import { useDirectorPlaylist } from './directorPlaylist'
 import DirectorTables from './DirectorTables.vue'
-import DirectorIntermission from './DirectorIntermission.vue'
+import type { BreakMode } from './useDirectorBreak'
 
 const ranked = directorRanked.value
 const owner = platformState.account?.id
@@ -25,17 +22,9 @@ const authorized = computed(() => !!owner && platformState.account?.id === owner
   && (ranked ? directorRanked.value && wide.value && isAdmin.value : allowed.value && directorTournament.value?.id === eventId)
   && !['authentication','superseded'].includes(l12State.connectionIssue))
 const online = computed(() => authorized.value && l12State.status === 'online' && l12State.connectionIssue === 'none')
-const muted = ref(false)
-const video = ref(ranked)
-const player=ref<InstanceType<typeof DirectorIntermission>>()
-const {list,current,next,queued,advance,save}=useDirectorPlaylist(owner??'',()=>!!player.value)
-const cycle=ref(0)
-function advanceClip(){
-  advance()
-  cycle.value++
-}
-const media=ref<DirectorMediaHealth>()
-const volume=ref(.85)
+const video=ref(false)
+const searching=ref(ranked)
+let handoff=false
 const report=ref(false)
 const canShowReport=computed(()=>directorTournament.value?.visibility==='public' &&
   directorTournament.value.registrationVisibility==='public' && round.value?.status==='completed' &&
@@ -105,6 +94,8 @@ const label = computed(() => problem.value || error.value || (pending.value ? '�
   ranked ? '天梯排位 · 等待对局' : selected.value ? '第 ' + selected.value.table + ' 桌备播中' :
     automatic.value ? remaining.value+' 秒后转播第 '+automatic.value.table+' 桌' :
     report.value ? '轮间战报' : video.value ? '赛事场间' : '赛事选桌'))
+const mode=computed<BreakMode>(()=>ranked ? searching.value?'search':'ranked':
+  report.value && canShowReport.value?'report':video.value?'video':'tables')
 const signal = new AbortController()
 let timer: (() => void) | undefined
 let sent = 0, busy = false
@@ -128,6 +119,10 @@ function exit() {
 function finish(detached=false) {
   if (!pending.value) return
   if (ranked && binding.value) retired.add(binding.value.match)
+  if(ranked) {
+    searching.value=true
+    handoff=true
+  }
   previous.value = pending.value
   release(detached)
   if (!ranked) {
@@ -145,6 +140,7 @@ async function tick() {
   if (busy || signal.signal.aborted) return
   if (pending.value && !binding.value && online.value && Date.now()-sent > 10000) {
     release()
+    searching.value=false
     problem.value = '接入超时，正在重试'
     return
   }
@@ -157,7 +153,8 @@ async function tick() {
     if (ranked) {
       const request=generation
       const room = await bestRankedDirectorRoom(signal.signal)
-      if (!room || request!==generation || !idle() || !online.value) return
+      if(request!==generation || !idle() || !online.value) return
+      if(!room) {searching.value=false;return}
       expectedSeats = rankedSeats(room.players)
       sent = Date.now()
       pending.value = 'ranked'
@@ -171,6 +168,7 @@ async function tick() {
       spectateTournamentMatch(directorTournament.value.id, pending.value, true)
     }
   } catch {
+    searching.value=false
     problem.value = '正在重试连接'
   } finally { busy = false }
 }
@@ -179,19 +177,13 @@ function stage(id:string) {
   directorTarget.value = id
   if (id) void tick()
 }
-watch([canShowReport,()=>round.value?.id,()=>!!game.value],([ok,,playing])=>{
+watch([canShowReport,()=>round.value?.id,()=>!!game.value,()=>directorTournament.value?.status],([ok,,playing])=>{
   report.value=!!ok && !playing
 },{immediate:true})
 watch(report,(show,_,cleanup)=>{
   if(!show || directorTournament.value?.status==='completed') return
   const timer=window.setTimeout(()=>{report.value=false},14000)
   cleanup(()=>clearTimeout(timer))
-})
-watch(player,element=>{
-  if(!element) {
-    media.value=undefined
-    if(queued.value || (current.value && !list.value.includes(current.value))) advance()
-  }
 })
 watch(authorized, ok => { if (!ok) exit() })
 watch(ready, ok => { if (ok) void tick() })
@@ -239,10 +231,18 @@ watch([online, () => l12State.room, () => l12State.game, () => l12State.leavingR
     problem.value = ''
     return
   }
+  searching.value=false
   problem.value = '对局已变化，正在重新选桌'
   release()
   if (!ranked) void refresh()
 })
+// A second directory request would revoke the first ticket. Wait for roomLeft,
+// then dispatch exactly one fresh query, independent of the background poll.
+watch(()=>idle() && online.value,ok=>{
+  if(!ok || !handoff) return
+  handoff=false
+  void tick()
+},{flush:'post'})
 onMounted(() => {
   timer = directorPulse(tick, 4500)
   document.addEventListener('visibilitychange', tick)
@@ -257,13 +257,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <DirectorStage v-if="authorized" :game="game" :online="online" series :break-label="label" @ended="finish" @exit="exit">
+  <DirectorStage v-if="authorized" :game="game" :online="online" series :mode="mode" :context="context" :break-label="label" @ended="finish" @exit="exit">
     <template #break="{ clean }">
       <div class="interval">
         <Transition name="switch" mode="out-in">
           <DirectorRoundReport v-if="report && canShowReport"/>
-          <DirectorIntermission v-else-if="video && current" :key="cycle" ref="player" :clip="current" :next="next" @advance="advanceClip" v-model:volume="volume" @health="media=$event" v-model:muted="muted" :context="context" :clean="clean" />
-          <div v-else-if="video" class="video-wait"><strong>十二军团</strong>{{ context }}<small>场间休息</small></div>
           <DirectorTables v-else :clean="clean || !!pending" @select="stage($event.id)" @refresh="refresh" @exit="video=true"/>
         </Transition>
       </div>
@@ -276,7 +274,6 @@ onBeforeUnmount(() => {
     </template>
     <template #controls="{ onAir }">
       <strong>{{ context }}</strong>
-      <DirectorPlaylist :list="list" :current="current" :next="next" :queued="queued" :playing="!!player" :save="save"/>
       <template v-if="!onAir && !game">
         <template v-if="!ranked">
           <select aria-label="备播桌号" :value="directorTarget" :disabled="!!pending || !!error"
@@ -290,22 +287,12 @@ onBeforeUnmount(() => {
           <button v-if="canShowReport && !report" @click="report=true">轮间战报</button>
           <button @click="switchBreak">{{ !report && video?'展示对阵':'场间视频' }}</button>
         </template>
-        <template v-if="video && !report && current">
-          <span v-if="media" role="status">{{ media.title }} · {{ media.label }}</span>
-          <button v-if="media?.status==='blocked'" @click="player?.resume()">恢复播放</button>
-          <button @click="player?.reload()">重载</button>
-          <button @click="advanceClip">{{ next?'切至下一条':'结束播放' }}</button>
-          <button @click="muted=!muted">{{ media?.source==='direct'?(muted?'开启声音':'静音'):(muted?'有声重播':'静音重播') }}</button>
-          <input v-if="media?.source==='direct'" v-model.number="volume" type="range" min="0" max="1" step=".05" aria-label="场间音量">
-        </template>
       </template>
       <button @click="exit">退出连播</button>
     </template>
   </DirectorStage>
 </template>
 <style scoped>
-.video-wait{display:grid;place-content:center;text-align:center;gap:1em;background:radial-gradient(ellipse,#18323b,#080c10);height:100%;color:#f6edda;font-size:min(2.1vw,3.7vh)}
-.video-wait strong{font-size:1.8em;color:#e8c981}
 .interval{min-height:0;position:relative;width:100%;height:100%;overflow:hidden}
 .switch-enter-active,.switch-leave-active{transition:opacity .26s ease-in-out}
 .switch-enter-from,.switch-leave-to{opacity:0}

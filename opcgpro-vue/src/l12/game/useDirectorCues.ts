@@ -3,7 +3,7 @@ import { isAttack } from './useDirectorStory'
 import type { ActionEvent, Card, GameState } from '../types'
 
 export type Cue = {
-  kind: 'entry' | 'ability' | 'relic' | 'tactic' | 'disaster'
+  kind: 'entry' | 'ability' | 'relic' | 'tactic' | 'disaster' | 'trial'
   title: string
   source: string
   side: number
@@ -25,7 +25,7 @@ function publicFace(card?: Card | null): card is Card {
 function cueFor(game: GameState, event: ActionEvent, expires: number): Cue | undefined {
   const { type, sequence, playerIndex: side } = event
   const activated = ['effect-activation', 'effect-trigger', 'effect-response'].includes(type)
-  if (!activated && !['play', 'put', 'enter', 'disaster'].includes(type)) return
+  if (!activated && !['play', 'put', 'enter', 'disaster', 'trial'].includes(type)) return
   if (event.effectResultStatus && !['declared','resolved'].includes(event.effectResultStatus)) return
   const source = event.cards?.[0]
   if (!publicFace(source)) return
@@ -39,6 +39,12 @@ function cueFor(game: GameState, event: ActionEvent, expires: number): Cue | und
   if (side !== 0 && side !== 1) return
   const player = game.players[side]
   const base = { ...shared, source:player.name, side, position:'' }
+  if (type === 'trial') {
+    // Advancing progress can name an unrevealed trial or a different source.
+    const trial = player.specialZones?.trials?.find(c => c.instanceId === id && c.trialCompleted)
+    if (!publicFace(trial)) return
+    return { ...base, card:trial, kind:'trial', title:'完成试炼', priority:3 }
+  }
   if (source.cardType === 'tactic' && (type === 'play' || activated)) {
     const counter = source.isCounterTactic || type === 'effect-response'
     return { ...base, kind:'tactic', title:counter ? '反击战术' : '战术打出', priority:counter ? 4 : 3 }
@@ -62,6 +68,7 @@ function valid(game: GameState, cue: Cue) {
   const id = cue.card.instanceId
   if (cue.kind === 'disaster') return publicFace(game.activeDisaster) && game.activeDisaster.instanceId === id
   const p = game.players[cue.side]
+  if (cue.kind === 'trial') return !!p.specialZones?.trials?.some(c => c.trialCompleted && publicFace(c) && c.instanceId === id)
   if (cue.kind === 'tactic') return !game.players.some(side => side.hand?.some(c => c.instanceId === id))
   const cards = cue.kind === 'relic' ? [p.relic,...(p.extraRelics ?? [])] : p.field.flat()
   return cards.some(c => publicFace(c) && c.instanceId === id)

@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Card, GameState } from '../types'
 import type { DirectorDetail } from './useDirectorStudio'
+import DirectorLookup from './DirectorLookup.vue'
+import DirectorMixer from './DirectorMixer.vue'
 import CardImage from '../CardImage.vue'
 import { masterProfileUrl, siteBrandIconUrl } from '../specialAssets'
 
@@ -54,6 +56,7 @@ function take() {
 }
 function clear() { selection.value=null; emit('clear') }
 function key(e:KeyboardEvent) {
+  if((e.target as HTMLElement)?.closest?.('input,textarea,select,dialog,[contenteditable=true]')) return
   if(e.repeat || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || e.isComposing) return
   if(e.key==='Escape') { clear(); e.preventDefault(); return }
   if(props.disabled || !props.game || (e.target as HTMLElement)?.tagName==='SELECT') return
@@ -73,7 +76,13 @@ function key(e:KeyboardEvent) {
 const hostWindow=props.host.ownerDocument.defaultView!
 onMounted(()=>hostWindow.addEventListener('keydown',key))
 onBeforeUnmount(()=>hostWindow.removeEventListener('keydown',key))
-watch([()=>props.disabled,()=>props.game,()=>props.game?.matchId,()=>props.game?.revision],()=>{selection.value=null})
+// Permanent public preview until the director replaces it. Private faces must still
+// disappear when the hand changes, or if access to the scene is lost.
+watch([()=>props.disabled,()=>props.game?.matchId],()=>{selection.value=null})
+watch(()=>players.value.map(p=>p.hand?.map(c=>[c.instanceId,c.cardId,c.hidden]).join('|')), (now,old)=>{
+  const i=selection.value?.side
+  if(selection.value?.private && i!=null && now[i]!==old[i]) selection.value=null
+})
 </script>
 <template>
   <main class="studio" :class="{series:!!$slots.default}">
@@ -86,6 +95,7 @@ watch([()=>props.disabled,()=>props.game,()=>props.game?.matchId,()=>props.game?
           <option v-for="n in [0,5,15,30,60]" :key="n" :value="n">{{ n?n+' 秒':'实时' }}</option>
         </select>
       </label>
+      <DirectorMixer />
       <button @click="emit('close')">关闭控制台</button>
     </header>
     <section v-if="!game || disabled" class="wait">{{ status }}</section>
@@ -119,6 +129,7 @@ watch([()=>props.disabled,()=>props.game,()=>props.game?.matchId,()=>props.game?
         <div class="match"><b>{{ game.directorTable?.name || '赛事对局' }}</b><span>第 {{ game.round }} 回合</span></div>
         <nav>
           <button :disabled="!face(game.activeDisaster)" @click="pick(game.activeDisaster ?? undefined)">天灾 <kbd>W</kbd></button>
+          <DirectorLookup @select="selection={card:$event}"/>
           <button :disabled="!latestAttack" @click="review">最近交战 <kbd>R</kbd></button>
         </nav>
         <div class="view">

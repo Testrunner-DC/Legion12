@@ -45,6 +45,7 @@ function apply(){
   for(const row of rows.value){
     try {
       const clip=readClip(row)
+      if(!clip.url && !clip.seconds) throw Error('请填写该分集片长，以便自动轮播')
       if(clips.some(c=>c.id===clip.id && c.page===clip.page)) throw Error('列表中已有该视频')
       clips.push(clip)
     } catch(e) {
@@ -58,6 +59,7 @@ function apply(){
 </script>
 <template>
   <button type="button" class="playlist-open" @click="open">场间片单 · {{ list.length }}</button>
+  <span v-if="list.some(c=>!c.url && !c.seconds)" role="status">未填片长的视频已跳过，请编辑片单</span>
   <span v-if="volatile" role="status">浏览器无法保存，仅本次连播有效</span>
   <dialog ref="dialog" class="playlist" aria-label="场间片单" @keydown.stop>
     <form @submit.prevent="apply">
@@ -66,7 +68,7 @@ function apply(){
         <b>{{ playing?'正在播放':'备播' }}</b><span>{{ current?.title || '等待画面' }}</span>
         <b>{{ cue>=0?'待播选择':'下一条' }}</b><span>{{ cue>=0 ? rows[cue]?.title || '第 '+(cue+1)+' 条' : next?.title || '等待画面' }}</span>
       </div>
-      <p>粘贴 B 站链接、BV 号或视频直链。B 站片长可填分:秒，留空需手动切换。直链播完自动切换。</p>
+      <p>粘贴 B 站链接、BV 号或视频直链。B 站按分集片长自动轮播，默认两条可自动识别，其他请填分:秒。直链播完自动切换。</p>
       <div class="plist-items">
         <div v-for="(row,i) in rows" :key="i" class="plist-row">
           <b>{{ String(i+1).padStart(2,'0') }}</b>

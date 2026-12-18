@@ -4,10 +4,11 @@ import type { Card, GameState, Phase, PlayerView } from '../types'
 import { directorRanked } from './directorMode'
 import { retainDirectorFace } from './directorExit'
 import { useDirectorAccess } from '../directorAccess'
-import { masterProfileUrl, disasterRoundUrl, destructionRoundBackUrl, factionLogoUrls, siteBrandIconUrl } from '../specialAssets'
+import { masterProfileUrl, disasterRoundUrl, destructionRoundBackUrl, factionLogoUrls, godPowerLogoUrl, siteBrandIconUrl } from '../specialAssets'
 import { getFactionPresentation } from '../factionPresentation'
 import { canopicRelicPresentation } from './canopicRelicPresentation'
-import { createPresentationSequenceCoordinator } from './presentationSequenceCoordinator'
+import { useDirectorSequence } from './useDirectorAudio'
+import DirectorResources from './DirectorResources.vue'
 import DirectorDraft from './DirectorDraft.vue'
 import type { DirectorDetail } from './useDirectorStudio'
 import { compactRevealReceipt } from './publicRevealReceipt'
@@ -39,7 +40,10 @@ const phase: Record<Phase, string> = {
   End: '结束阶段', Defense: '进攻结算', GameOver: '对局结束',
 }
 const busy = ref(false)
-const sequence = createPresentationSequenceCoordinator(value => { busy.value = value })
+const sequence = useDirectorSequence(value => { busy.value = value })
+// A response transfers priority but never changes the turn indicator.
+const turnOwner = computed(() => ['Initiative','DisasterPreparation','Mulligan','GameOver'].includes(props.game.phase)
+  ? undefined : props.game.activePlayer)
 const combat = computed(() => props.game.pendingDefense)
 const disaster = computed(() => props.game.activeDisaster?.hidden ? null : props.game.activeDisaster)
 const events = computed(() => props.game.recentEvents ?? [])
@@ -87,6 +91,10 @@ const message = computed(() => {
     const {source,title,card,position}=cut.value
     return [source,title,card.name,position && '→ '+position].filter(Boolean).join('　')
   }
+  if (e?.type === 'trial') {
+    const completed = side != null && g.players[side]?.specialZones?.trials?.find(c => c.instanceId===face?.instanceId && c.trialCompleted && !c.hidden)
+    return actor + '　' + (completed ? '完成试炼　' + completed.name : '推进试炼')
+  }
   const text = e?.text?.trim()
   if (text && text.length<=max) return text
   if (semantic && face) {
@@ -101,8 +109,12 @@ const panels = computed(() => props.game.players.map(player => {
   const { primary, retained } = canopicRelicPresentation(player)
   const relic = primary ?? retained.at(-1)
   const slots = Array.from({ length: 6 }, (_, i) => player.field[Math.floor(i / 3)]?.[i % 3])
-  return { player, slots, relic, extra: retained.length - Number(!primary && !!relic),
-    active: player.morale.filter(x => !x.tapped).length + (player.temporaryMorale ?? 0) }
+  // God power is a subset of morale. Show temporary morale separately from the pool.
+  const divine = player.morale.filter(x => x.isGodPower)
+  const markers = !!(player.faction === 'otherworld' || player.specialZones?.trials?.length || player.specialZones?.canopicTrack?.length)
+  return { player, slots, relic, extra: retained.length - Number(!primary && !!relic), markers,
+    active: player.morale.filter(x => !x.tapped).length,
+    power: player.faction === 'olympus' || divine.length ? { active: divine.filter(x => !x.tapped).length, total: divine.length } : null }
 }))
 // Hand cards are rendered only by the explicitly opened side panel.
 const fieldPlayers = computed(() => props.game.players.map(player => ({ ...player, hand: undefined })))
@@ -112,16 +124,20 @@ const motion = computed(() => audioPreferences.animation)
 const hold = computed(() => motion.value === 'fast' ? 2400 : 3800)
 const showMotion = computed(() => motion.value !== 'off')
 const visible = ref(!document.hidden)
-const ready = () => live.value && auto.value && showMotion.value && !focus.value &&
-  !hands.value.some(Boolean) && visible.value
+// Manual shots own the programme. Unmount teleported effects while covered,
+// then rebase on the latest revision instead of catching up old game actions.
+const manual = computed(() => !!focus.value || hands.value.some(Boolean))
+const fieldMotion = computed(() => !draft.value && !manual.value)
+watch(fieldMotion, active => { if (!active) sequence.reset() })
+const ready = () => live.value && auto.value && showMotion.value && !manual.value && visible.value
 const {beat,broad,duel,reset:resetStory}=useDirectorStory(()=>props.game,ready,()=>motion.value==='fast')
 const { current:cut, combat:exchange, dismiss:nextCut, reset:cancelCuts } =
   useDirectorCues(() => props.game, ready, () => hold.value, () => broad.value)
 const storm = computed(() => cut.value?.kind === 'disaster' ? cut.value : null)
-const dim = computed(() => auto.value && !!exchange.value && !focus.value && !hands.value.some(Boolean))
+const dim = computed(() => auto.value && !!exchange.value && !manual.value)
 const hit = ref([0,0])
 watch(() => props.game.players.map(p => p.master.hp), (hp,old) => {
-  if (!live.value || !showMotion.value) return
+  if (!live.value || !showMotion.value || manual.value) return
   hp.forEach((value,i) => { if (value < old[i]) hit.value[i]++ })
 })
 function closePanels() {
@@ -138,7 +154,7 @@ function toggleHand(side: number) {
 }
 function hideOnBlur() {
   visible.value = !document.hidden
-  if (!visible.value) closePanels()
+  if (!visible.value) { hands.value=[false,false]; cancelCuts(); resetStory() }
 }
 watch([() => props.game.matchId, live], closePanels)
 onMounted(() => document.addEventListener('visibilitychange', hideOnBlur))
@@ -147,7 +163,12 @@ const origin = ref<number | undefined>()
 function inspect(card?: DirectorDetail | null, side?: number) {
   if (!card?.cardId || ('hidden' in card && card.hidden)) return
   origin.value = side
-  focus.value = focus.value?.cardId === card.cardId ? null : card
+  // Retain only the chosen public faces, not references to mutable game cards.
+  const opponent = card.opponent
+  focus.value = focus.value?.cardId === card.cardId && focus.value.opponent?.cardId === opponent?.cardId
+    ? null
+    : { cardId:card.cardId, name:card.name, imageUrl:card.imageUrl,
+        opponent:opponent && { cardId:opponent.cardId, name:opponent.name, imageUrl:opponent.imageUrl } }
 }
 function master(player: PlayerView) {
   const m = player.master
@@ -163,7 +184,7 @@ const output=computed(()=>focus.value?.name || (hands.value.some(Boolean)?
 watch(()=>props.game.players.map(p=>JSON.stringify(p.hand?.map(c=>[c.instanceId,c.cardId,c.hidden]))), (ids,old)=>{
   ids.forEach((id,i)=>{if(id!==old[i]) hands.value[i]=false})
 })
-defineExpose({ draft, live, hands, closePanels, inspect, toggleHand, output })
+defineExpose({ draft, live, manual, hands, closePanels, inspect, toggleHand, output })
 function key(event: KeyboardEvent) {
   if (props.locked) return
   if (event.defaultPrevented || event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return
@@ -190,7 +211,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', key); sequence.res
     <div v-if="!wide || !online" role="status">{{ wide ? '等待恢复连接' : '导播仅支持桌面宽屏' }}</div>
     <template v-else>
       <div class="canvas" data-l12-game-stage>
-        <div id="desk" :inert="locked" :data-disaster="disaster?.cardId" :data-impact="beat?.tone" :data-struck="beat?.side" :class="{ dueling:dim, drafting:draft }">
+        <div id="desk" :data-turn="turnOwner" :inert="locked" :data-disaster="disaster?.cardId" :data-impact="beat?.tone" :data-struck="beat?.side" :class="{ dueling:dim, drafting:draft }">
           <div class="flight-anchors" aria-hidden="true">
             <template v-for="(p,side) in game.players" :key="'flight-'+p.playerIndex">
               <i v-for="zone in ['library','hand','graveyard']" :key="zone" class="flight-anchor"
@@ -198,25 +219,47 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', key); sequence.res
             </template>
           </div>
           <Transition name="draft-switch"><DirectorDraft v-if="draft" :game="game" :clean="clean" /></Transition>
-          <aside v-for="({ player:p, slots, relic, extra, active }, k) in panels" :key="p.playerIndex"
+          <aside v-for="({ player:p, slots, relic, extra, active, markers, power }, k) in panels" :key="p.playerIndex"
             :class="{r:k===1,critical:p.master.hp>0 && p.master.hp*4<=p.master.maxHp}" :data-player-index="p.playerIndex">
-            <header :class="{turn:game.activePlayer===p.playerIndex}"><b>{{ p.name }}</b><small>{{ game.firstPlayer===p.playerIndex?'先手':'后手' }}{{ game.activePlayer===p.playerIndex?' · 当前回合':'' }}</small></header>
+            <header :class="{turn:turnOwner===p.playerIndex}">
+              <b>{{ p.name }}</b>
+              <small>{{ game.firstPlayer===p.playerIndex?'先手':'后手' }}
+                <span v-if="turnOwner===p.playerIndex" class="turn-label">当前回合</span>
+              </small>
+            </header>
             <div class="hero" :class="{ solo: !relic }">
               <button class="portrait" data-l12-zone="master" :data-card-instance-id="'master-'+p.playerIndex"
                 :class="{ targeted: auto && exchange?.target.type==='master' && exchange.attackerPlayer!==p.playerIndex }" @click="master(p)">
                 <span v-if="hit[k]" :key="hit[k]" class="hit" @animationend="hit[k]=0"></span>
                 <img :src="masterProfileUrl(p.master.masterId,p.master.masterImageUrl)" :alt="p.master.masterName" @error.once="($event.target as HTMLImageElement).src=p.master.masterImageUrl || siteBrandIconUrl">
+                <svg v-if="p.master.statusIcons?.includes('shield')" class="director-status" role="img" viewBox="0 0 24 24"
+                  :aria-label="p.master.statusEffects?.find(effect=>effect.kind==='shield')?.label || '主宰暂时不可被进攻'">
+                  <path d="M12 2 3 5v6c0 5 5 9 9 11 4-2 9-6 9-11V5Z" stroke="currentColor" stroke-width="2" fill="#101a22"/>
+                  <path d="M12 5v14c4-3 6-6 6-9V7Z" fill="currentColor"/>
+                </svg>
               </button>
               <button v-if="relic && !relic.hidden" class="relic" :class="{ready:relic.abilities?.some(a=>a.enabled===true && !a.triggerOnly),lit:cut?.kind==='relic' && cut.card.instanceId===relic.instanceId}" data-l12-zone="relic"
                 :data-card-instance-id="relic.instanceId" @click="inspect(relic,k)">
                 <CardImage :card-id="relic.cardId" :legacy-url="relic.imageUrl" :alt="relic.name" intent="board" eager />
                 <strong>{{ relic.name }}{{ extra?' +'+extra:'' }}</strong>
               </button>
-              <div class="identity"><img :src="factionLogoUrls[p.faction]" alt=""><b :class="{long:p.master.masterName.length>2}">{{ p.master.masterName }}</b><span>{{ getFactionPresentation(p.faction).label }}</span></div>
+              <div class="identity" :class="{markers}">
+                <img :src="factionLogoUrls[p.faction]" :alt="getFactionPresentation(p.faction).label">
+                <b :class="{long:p.master.masterName.length>2}">{{ p.master.masterName }}</b>
+                <DirectorResources v-if="markers" :player="p" :compact="!!relic" :motion="motion" />
+                <span v-else>{{ getFactionPresentation(p.faction).label }}</span>
+              </div>
             </div>
             <div class="info">
               <DirectorMeter class="master-life" life :value="p.master.hp" :base="p.master.maxHp" />
-              <div class="stat" data-l12-zone="morale">士气<b>{{ active }}<i> / {{ p.morale.length }}</i></b></div>
+              <div class="stat" data-l12-zone="morale" :class="{split: power}">
+                <div class="resource-line">士气<b :key="active">{{ active }}<i>/{{ p.morale.length }}</i></b>
+                  <strong v-if="p.temporaryMorale" :key="'temp-'+p.temporaryMorale" class="director-temp" aria-label="临时士气">+{{ p.temporaryMorale }}</strong>
+                </div>
+                <div v-if="power" class="resource-line director-divine">
+                  <span><img :src="godPowerLogoUrl" alt="">神力</span><b :key="power.active">{{ power.active }}<i>/{{ power.total }}</i></b>
+                </div>
+              </div>
               <div class="counts">
                 <button class="stat" data-l12-zone="hand" :aria-pressed="hands[k]" :disabled="!live || clean" @click="toggleHand(k)">手牌<b :key="p.handCount">{{ p.handCount ?? '—' }}</b></button>
                 <div class="stat" data-l12-zone="library">牌库<b>{{ p.libraryCount }}</b></div>
@@ -261,8 +304,10 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', key); sequence.res
               </button>
             </Transition>
             <div class="felt-board" data-l12-game-board>
-              <ZoneMovementPresentationLayer director v-bind="effects" :players="fieldPlayers" :prompts="[]" :viewer-player-index="game.you" />
-              <CardStateTransitionLayer v-bind="effects" :players="fieldPlayers" />
+              <div v-for="(p,k) in fieldPlayers" :key="'turn-'+p.playerIndex" class="turn-field" aria-hidden="true"
+                :class="{reverse:k===1, active:turnOwner===p.playerIndex}"></div>
+              <ZoneMovementPresentationLayer v-if="fieldMotion" director v-bind="effects" :players="fieldPlayers" :prompts="[]" :viewer-player-index="game.you" />
+              <CardStateTransitionLayer v-if="fieldMotion" v-bind="effects" :players="fieldPlayers" />
               <PlayerMat v-for="(p,k) in fieldPlayers" :key="p.playerIndex" :player="p" formation-only :side="k===0?'my':'opponent'"
                 :round="game.round" :turn-serial="game.turnSerial" :viewer-player-index="game.you"
                 :combat-attacker-id="auto ? exchange?.attackerInstanceId : null" :combat-target-id="auto ? exchange?.target.instanceId : null"
@@ -270,16 +315,16 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', key); sequence.res
               <div class="seam"><div></div><span v-for="i in 3" :key="i">0{{ i }}</span></div>
               <div class="col">后排</div><div class="col">前排</div><div class="col">前排</div><div class="col">后排</div>
               <Transition name="inspect">
-              <div v-if="focus" :key="focus.cardId" class="spot" :class="{pair:focus.opponent}" @vue:before-unmount="retainDirectorFace" :data-origin="origin" @click="focus=null">
+              <div v-if="focus" :key="focus.cardId+'-'+(focus.opponent?.cardId ?? '')" class="spot" :class="{pair:focus.opponent}" @vue:before-unmount="retainDirectorFace" :data-origin="origin" @click="focus=null">
                 <CardImage :card-id="focus.cardId" :legacy-url="focus.imageUrl" :alt="focus.name" intent="board" eager />
                 <div><h2>{{ focus.opponent?'VS':focus.name }}</h2></div>
                 <CardImage v-if="focus.opponent" :card-id="focus.opponent.cardId" :legacy-url="focus.opponent.imageUrl" :alt="focus.opponent.name" intent="board" eager/>
               </div>
               </Transition>
-              <CombatMotionPresentationLayer v-bind="effects" />
-              <AttackConnectionPresentationLayer :pending-defense="combat" :events="events" :match-id="game.matchId"
+              <CombatMotionPresentationLayer v-if="fieldMotion" v-bind="effects" />
+              <AttackConnectionPresentationLayer v-if="fieldMotion" :pending-defense="combat" :events="events" :match-id="game.matchId"
                 :revision="game.revision" :viewer-player-index="game.you" :paused="!!focus" />
-              <TroopsDeltaFloats :events="events" :match-id="game.matchId" :paused="!!focus" />
+              <TroopsDeltaFloats v-if="fieldMotion" :events="events" :match-id="game.matchId" :paused="!!focus" />
             </div>
             <DirectorSignal :clean="clean" :duel="duel" :message="message" :category="category"
               :side="beat?.side" :tone="beat?.tone ?? (storm?'storm':duel?'attack':undefined)" />

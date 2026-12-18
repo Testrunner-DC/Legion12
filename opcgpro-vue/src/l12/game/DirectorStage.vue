@@ -9,10 +9,17 @@ import DirectorSlate from './DirectorSlate.vue'
 import { safeDirectorView, useDirectorReplay } from './useDirectorReplay'
 import DirectorConsole from './DirectorConsole.vue'
 import { useDirectorStudio, type DirectorDetail } from './useDirectorStudio'
-const props=defineProps<{ game: GameState|null; online:boolean; series?:boolean; breakLabel?:string }>()
+import DirectorStandby from './DirectorStandby.vue'
+import DirectorRankings from './DirectorRankings.vue'
+import DirectorIntermission from './DirectorIntermission.vue'
+import DirectorPlaylist from './DirectorPlaylist.vue'
+import { useDirectorBreak, type BreakMode } from './useDirectorBreak'
+import { useDirectorAudio, type DirectorAudioScene } from './useDirectorAudio'
+import { directorMix } from './directorMix'
+const props=defineProps<{ game: GameState|null; online:boolean; series?:boolean; breakLabel?:string; mode?:BreakMode; context?:string }>()
 const emit=defineEmits<{exit:[]; ended:[]}>()
 const {wide}=useDirectorAccess()
-const {target,locked,blocked,open,close,delay,waiting,game,epoch}=useDirectorStudio(()=>props.game,()=>wide.value && props.online)
+const {target,locked,blocked,open,close,delay,waiting,game,epoch,firstDue}=useDirectorStudio(()=>props.game,()=>wide.value && props.online)
 const board=ref<InstanceType<typeof DirectorBoard>>()
 const auto=ref(true)
 const clean=ref(false)
@@ -21,6 +28,23 @@ const {replay,canPlay,canPlay20,hasAttack,markedReady,play,stop,mark}=useDirecto
 const display=computed(()=>program.value ? replay.value??program.value : null)
 const slate=ref<'intro'|'result'>()
 const quiet=ref(0)
+const clock=ref(performance.now())
+watch(firstDue,()=>{clock.value=performance.now()})
+const seconds=computed(()=>waiting.value?Math.max(0,Math.ceil((firstDue.value-clock.value)/1000)):0)
+const {player,media,cycle,muted,current,next,list,queued,save,available,filler,advanceClip,showVideo,complete,showRankings}=
+  useDirectorBreak(()=>props.mode,()=>wide.value && props.online && !display.value,waiting,delay,seconds)
+const volume=computed({get:()=>directorMix.video/100,set:v=>{directorMix.video=Math.round(v*100)}})
+const context=computed(()=>props.context || '赛事直播')
+const scene=computed<DirectorAudioScene>(()=>{
+  if(!wide.value || !props.online) return 'off'
+  if(!display.value) return filler.value==='schedule'?'standby':filler.value
+  if(replay.value) return 'replay'
+  if(slate.value) return slate.value
+  return display.value.phase==='DisasterPreparation'?'draft':'play'
+})
+useDirectorAudio(()=>scene.value,()=>display.value,()=>!!replay.value)
+const sceneKey=computed(()=>[epoch.value,scene.value,display.value?.matchId,
+  filler.value==='schedule'?props.mode:'',scene.value==='video'?cycle.value:''].join('/'))
 let lastChange=performance.now()
 let pulse: (() => void) | undefined
 watch([()=>program.value?.matchId,()=>program.value?.revision],()=>{
@@ -28,14 +52,14 @@ watch([()=>program.value?.matchId,()=>program.value?.revision],()=>{
   quiet.value=0
 })
 onMounted(()=>{
-  pulse=directorPulse(()=>{ quiet.value=Math.floor((performance.now()-lastChange)/1000) },1000)
+  pulse=directorPulse(()=>{ clock.value=performance.now();quiet.value=Math.floor((performance.now()-lastChange)/1000) },1000)
 })
 onBeforeUnmount(()=>pulse?.())
-const status=computed(()=>!props.online?'等待恢复连接':waiting.value?'延时准备中 · '+delay.value+' 秒':
+const status=computed(()=>!props.online?'等待恢复连接':waiting.value?'延时准备中 · 剩余 '+seconds.value+' 秒':
   replay.value?'精彩回放':slate.value==='intro'?'即将开赛':slate.value==='result'?'本局赛果':
   !program.value?props.breakLabel||'等待对局':board.value?.draft?'天灾禁选':
   program.value.phase==='GameOver'?'本局结束':'战场')
-const output=computed(()=>replay.value||slate.value?status.value:board.value?.output || status.value)
+const output=computed(()=>scene.value==='video'?current.value?.title||'场间视频':scene.value==='rankings'?'天梯排位 · 排行榜':replay.value||slate.value?status.value:board.value?.output || status.value)
 const hands=computed(()=>board.value?.hands ?? [false,false])
 function clear(){
   slate.value=undefined
@@ -66,7 +90,7 @@ function key(e:KeyboardEvent) {
   if(e.code==='Escape' && (slate.value||replay.value)){ clear();e.preventDefault();return }
   if(e.code==='KeyC') { launch(); e.preventDefault() }
   if(e.code==='Escape' && locked.value) clear()
-  if(e.code==='KeyF' && !target.value && (locked.value || !program.value)) {
+  if(e.code==='KeyF' && !target.value && (locked.value || !program.value || !!slate.value)) {
     e.preventDefault()
     e.stopImmediatePropagation()
     if(locked.value) { locked.value=false; clean.value=false }
@@ -100,14 +124,21 @@ onMounted(()=>window.addEventListener('keydown',key,true))
 onBeforeUnmount(()=>window.removeEventListener('keydown',key,true))
 </script>
 <template>
-  <DirectorBoard v-if="display" ref="board" :key="epoch+display.matchId+(replay?'replay':'live')" :game="display" online :locked="locked || !!replay || !!slate"
+  <!-- Unmount the whole board (including teleported effects) before the next programme. -->
+  <DirectorSlate v-if="program && slate && !replay" :key="sceneKey" :delayed="delay>0" :game="program" :result="slate==='result'" @click="clear"/>
+  <DirectorBoard v-else-if="display" ref="board" :key="sceneKey" :game="display" online :locked="locked || !!replay"
     v-model:clean="clean" v-model:auto="auto" @studio="launch" @exit="emit('exit')" />
   <div v-else-if="wide" class="holding">
     <div class="screen" :class="{clean}">
-      <div v-if="!online||!series||waiting" class="standby" role="status">{{ status }}</div>
-      <slot v-else name="break" :clean="clean" />
+      <div class="programme" :class="{standby:waiting || !online}" :data-scene="scene">
+        <DirectorRankings v-if="scene==='rankings'" :label="context" :delay="delay" :seconds="seconds" @complete="complete"/>
+        <DirectorIntermission v-else-if="scene==='video' && current" :key="cycle" ref="player" :clip="current" :next="next"
+          @advance="advanceClip" v-model:volume="volume" @health="media=$event" v-model:muted="muted" :context="context" :clean="clean" />
+        <slot v-else-if="filler==='schedule'" name="break" :clean="clean" />
+        <DirectorStandby v-else class="video-wait" :label="context" />
+      </div>
       <div v-if="!clean" class="break-tools">
-        <b>{{ status }}</b>
+        <b>{{ waiting ? context : status }}</b>
         <slot name="tools" />
         <button @click="launch">控制台 C</button>
         <button @click="clean=true">净画面 F</button>
@@ -115,11 +146,8 @@ onBeforeUnmount(()=>window.removeEventListener('keydown',key,true))
       </div>
     </div>
   </div>
-  <Transition :key="epoch" name="slate">
-    <DirectorSlate v-if="program && slate && !replay" :delayed="delay>0" :game="program" :result="slate==='result'" @click="clear"/>
-  </Transition>
   <button v-if="replay" class="replay" @click="clear">精彩回放　REPLAY</button>
-  <div v-if="series && online && audioPreferences.animation!=='off'" :key="program?.matchId ?? 'break'" class="handover" />
+  <div v-if="online && audioPreferences.animation!=='off'" :key="sceneKey" class="handover" />
   <button v-if="blocked" class="blocked" @click="blocked=false">控制台打开失败，请检查弹窗权限和网络后按 C 重试　×</button>
   <Teleport v-if="target" :to="target">
     <DirectorConsole :key="epoch" :game="program" :host="target" :status="status" :hands="hands" :auto="auto" :delay="delay"
@@ -139,24 +167,34 @@ onBeforeUnmount(()=>window.removeEventListener('keydown',key,true))
             <button :disabled="!markedReady" @click="roll('mark')">播放标记</button>
           </template>
         </template>
+        <DirectorPlaylist :list="list" :current="current" :next="next" :queued="queued" :playing="!!player" :save="save"/>
+        <template v-if="!program && online">
+          <button v-if="mode==='ranked' && filler==='video'" @click="showRankings">切至排行榜</button>
+          <button v-if="filler!=='video' && filler!=='schedule' && available && (mode==='ranked' || mode==='video' || waiting)" @click="showVideo">播放场间视频</button>
+          <template v-if="player">
+            <span v-if="media" role="status">{{ media.title }} · {{ media.label }}</span>
+            <button v-if="media?.status==='blocked'" @click="player?.resume()">恢复播放</button>
+            <button @click="player?.reload()">重载</button>
+            <button @click="advanceClip()">{{ next?'切至下一条':'结束播放' }}</button>
+            <button @click="muted=!muted">{{ media?.source==='direct'?(muted?'开启声音':'静音'):(muted?'有声重播':'静音重播') }}</button>
+          </template>
+        </template>
         <slot v-if="series" name="controls" :on-air="!!program" />
       </template>
     </DirectorConsole>
   </Teleport>
 </template>
 <style scoped>
-.handover{position:fixed;inset:0;background:#091014;z-index:625;pointer-events:none;animation:handover .42s ease-out both}
+.handover{position:fixed;inset:0;background:#091014;z-index:1100;pointer-events:none;animation:handover .42s ease-out both}
 @keyframes handover{from{opacity:.97}to{opacity:0}}
 @media(prefers-reduced-motion:reduce){.handover{display:none}}
-.slate-enter-active,.slate-leave-active{transition:opacity .3s ease}
-.slate-enter-from,.slate-leave-to{opacity:0}
-.replay{position:fixed;top:calc(50% - min(28.125vw,50dvh) + .9vw);left:calc(50% - min(28vw,49.78dvh) + 1vw);z-index:624;background:#931d2a;color:white;letter-spacing:.12em;border:1px solid #ffaf98;font-size:min(1.32vw,2.35dvh);padding:1vw;cursor:pointer}
+.replay{position:fixed;top:calc(50% - min(28.125vw,50dvh) + .9vw);left:calc(50% - min(28vw,49.78dvh) + 1vw);z-index:1101;background:#931d2a;color:white;letter-spacing:.12em;border:1px solid #ffaf98;font-size:min(1.32vw,2.35dvh);padding:1vw;cursor:pointer}
 .holding{position:fixed;inset:0;z-index:620;display:grid;place-items:center;background:black;color:#f7eddc}
 .screen{width:min(100vw,calc(100dvh * 16/9));aspect-ratio:16/9;display:grid;grid-template-rows:minmax(0,1fr) 48px;position:relative;overflow:hidden;background:#0e1419}
 .screen.clean{grid-template-rows:minmax(0,1fr);cursor:none}
 .break-tools{display:flex;align-items:center;gap:10px;padding:0 18px;background:#121c23}
 .break-tools b{color:#e5c878;margin-right:auto}
 .break-tools button,.blocked{padding:6px 14px;color:#f4efdb;border:1px solid #52616a;background:#1b272e;cursor:pointer}
-.standby{display:grid;place-items:center;background:radial-gradient(ellipse,#1b3139,#090e12);font-size:2vw;letter-spacing:.16em}
+.programme{position:relative;min-height:0;overflow:hidden;isolation:isolate;height:100%}
 .blocked{position:fixed;left:50%;top:10%;transform:translateX(-50%);z-index:700}
 </style>

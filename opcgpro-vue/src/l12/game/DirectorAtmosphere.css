@@ -121,3 +121,56 @@
   0%,50% { transform: translateX(-100%) }
   88%,100% { transform: translateX(100%) }
 }
+/* Keep each half in the grid cell used by its formation. Light spills out
+   from the seam behind the cards, never over the readable face or power. */
+#desk .felt-board {
+  grid-template-rows:1fr;
+  background:repeating-linear-gradient(166deg,#ffffff06 0 1px,transparent 1px 9px),
+             linear-gradient(138deg,#111416,#141718 48%,#0a0b0c);
+}
+.turn-field {
+  --light:39 200 217;
+  grid-area:1/1/2/2;
+  position:absolute;
+  inset:0;
+  overflow:hidden;
+  pointer-events:none;
+  opacity:.064;
+  background:linear-gradient(270deg,rgb(var(--light)/.2),transparent 74%),
+             radial-gradient(ellipse at 32% 62%,rgb(var(--light)/.28),transparent 72%);
+}
+.turn-field.reverse {grid-column:3/4;--light:239 62 79;transform:scaleX(-1)}
+.turn-field.active {opacity:.4}
+.turn-field::after,.turn-field::before {
+  content:"";
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+}
+.turn-field::before {
+  inset:-28% -55%;
+  background:radial-gradient(ellipse 26% 37% at 46% 28%,rgb(var(--light)/.33),transparent),
+             linear-gradient(120deg,transparent 34%,rgb(var(--light)/.14),transparent 57%),
+             repeating-linear-gradient(120deg,rgb(var(--light)/.16) 0 1px,transparent 1px 2cqw);
+}
+.turn-field::after {
+  border:1px solid rgb(var(--light)/.87);
+  border-right-width:.2cqw;
+  box-shadow:inset 0 0 2.5cqw rgb(var(--light)/.38);
+}
+#desk[data-turn="1"] .phase b {color:#ffe8e6;background:#8c3542}
+header.turn {background:linear-gradient(102deg,var(--line),var(--bg) 45%,#0a1114)}
+.r header.turn {background:linear-gradient(-102deg,var(--line),var(--bg) 45%,#0a1114)}
+header.turn b {color:white;text-shadow:0 .08cqw .3cqw #0008}
+header small {display:flex;align-items:center;gap:.44cqw;margin:0 0 0 .55cqw}
+.r header small {flex-direction:row-reverse;margin:0 .55cqw 0 0}
+.turn-label {padding:.34cqw .48cqw;font-size:1.08cqw;letter-spacing:.05cqw;background:var(--c);color:#0c161a;font-weight:900}
+@media (prefers-reduced-motion:no-preference) {
+  .director:not([data-motion="off"]) .turn-field {transition:opacity var(--slide) ease-out}
+  .director:not([data-motion="off"]) .turn-field.active {animation:claim-field calc(var(--slide)*2.65) cubic-bezier(.19,.7,.32,1) both}
+  .director[data-motion="standard"] .turn-field.active::before {animation:field-current 11s ease-in-out alternate infinite}
+  .director[data-motion="standard"] .turn-field.active::after {animation:field-rim 4.6s ease-in-out alternate infinite}
+}
+@keyframes claim-field {from{clip-path:inset(0 0 0 100%)}to{clip-path:inset(0)}}
+@keyframes field-current {from{transform:translate3d(14%,12%,0)}to{transform:translate3d(-22%,-8%,0)}}
+@keyframes field-rim {from{opacity:.56}to{opacity:1}}

@@ -12,6 +12,7 @@ export async function verifyDelay(page,origin,out) {
   const button=name=>desk.getByRole('button',{name,exact:true})
   const prime=async()=>{
     await page.waitForSelector('.standby')
+    assert.doesNotMatch(await page.locator('.screen').innerText(),/延时准备|剩余.*秒/)
     assert.equal(await page.locator('#desk,.hand-panel,.spot,.slate,.replay').count(),0)
     assert.equal(await desk.locator('.seat,.faces').count(),0)
   }

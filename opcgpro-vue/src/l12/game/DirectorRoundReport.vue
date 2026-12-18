@@ -8,6 +8,9 @@ import type { TournamentMatch } from '../platform'
 
 const round=computed(()=>event.value?.rounds.at(-1))
 const reviewing=computed(()=>event.value?.progress?.rankingReview || event.value?.progress?.underReview)
+const champion=computed(()=>event.value?.status==='completed' && !reviewing.value
+  ? event.value.participants?.find(p=>p.finish?.stage==='final' && p.finish.finalRank===1)?.username
+  : undefined)
 const ranking=computed(()=>[...(round.value?.standings??[])].sort((a,b)=>a.rank-b.rank))
 const matches=computed(()=>[...(round.value?.matches??[])].sort((a,b)=>a.table-b.table))
 const bracket=computed(()=>round.value?.stage==='elimination')
@@ -32,10 +35,10 @@ onBeforeUnmount(()=>timer?.())
 </script>
 <template>
   <section v-if="round && event" class="report">
-    <header><img :src="siteBrandIconUrl" alt="">{{ event.name }}<span>第 {{ round.number }} 轮　·　{{ bracket?'淘汰赛':'轮次战报' }}</span></header>
+    <header><img :src="siteBrandIconUrl" alt="">{{ event.name }}<span v-if="champion" class="champion">冠军　{{ champion }}</span><span v-else>第 {{ round.number }} 轮　·　{{ bracket?'淘汰赛':'轮次战报' }}</span></header>
     <main :class="{bracket}">
       <article v-if="!bracket">
-        <h2>本轮排名 <small>{{ reviewing?'待确认':'胜　负　平' }}</small></h2>
+        <h2>{{ event.status==='completed' && !reviewing ? '最终排名' : '本轮排名' }} <small>{{ reviewing?'待确认':'胜　负　平' }}</small></h2>
         <div v-for="s in range(ranking,7)" :key="s.accountId" class="standing">
           <b>{{ s.rank }}</b><span>{{ s.username }}</span><i>{{ s.wins }}</i><i>{{ s.losses }}</i><i>{{ s.draws }}</i>
         </div>
@@ -59,6 +62,7 @@ onBeforeUnmount(()=>timer?.())
 .report{height:100%;container-type:size;display:grid;grid-template-rows:14% 76% 10%;background:radial-gradient(ellipse at 20% 0,#20333b,transparent 54%),#0c1115;color:#eeeae0}
 header,footer,h2,.standing,.game{display:flex;align-items:center;gap:1cqw}
 header,footer{padding:0 4cqw;font-size:2cqw;font-weight:700}
+header .champion{font-size:2.25cqw;color:#ffdc8f;max-width:56%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 header img{width:3.4cqw}
 header span,footer span,small{margin-left:auto;color:#dcbf88;font-size:1.45cqw}
 main{display:grid;grid-template-columns:4fr 6fr;gap:2cqw;padding:0 4cqw}

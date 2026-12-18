@@ -850,6 +850,74 @@ public sealed class SpectatorMatchmakingTests
     }
 
     [Fact]
+    public async Task RankedDirectorPrefersTheEarliestLiveRoundEvenWithACachedPublicDirectory()
+    {
+        var now = DateTimeOffset.UtcNow;
+        await using var f = await Fixture.CreateAsync(() => now);
+        var admin = f.Store.Accounts().Single(a => a.Role == "admin");
+        var viewer = Guid.NewGuid();
+        f.Manager.Connect(viewer, admin.Id, admin.Username);
+        JsonElement Rows(string mode) => PayloadFor(
+            f.Manager.ListSpectatableRooms(viewer, 1, mode, 1), viewer, "spectatableRooms").GetProperty("rows");
+
+        async Task<(Peer[] Seats, object Room)> Start()
+        {
+            now = now.AddSeconds(2);
+            var left = f.Connect("left");
+            var right = f.Connect("right");
+            f.Store.SelectRankedFaction(left.AccountId, "order");
+            f.Store.SelectRankedFaction(right.AccountId, "chaos");
+            await f.Manager.JoinMatchmakingAsync(left.SessionId, "ranked", null);
+            var found = await f.Manager.JoinMatchmakingAsync(right.SessionId, "ranked", null);
+            var code = PayloadFor(found, right.SessionId, "matchmakingFound").GetProperty("roomCode").GetString()!;
+            var seats = new[] { left, right }.OrderBy(p =>
+                PayloadFor(found, p.SessionId, "roomState").GetProperty("yourPlayerIndex").GetInt32()).ToArray();
+            return (seats, f.RuntimeRoom(code));
+        }
+
+        async Task Advance((Peer[] Seats, object Room) table)
+        {
+            var indexes = table.Seats.Select((p, i) => (p.SessionId, i)).ToDictionary(x => x.SessionId, x => x.i);
+            await AdvanceSetupToMulliganAsync(f, table.Room, table.Seats, indexes);
+            var engine = (L12GameEngine)table.Room.GetType().GetProperty("Game")!.GetValue(table.Room)!;
+            async Task Act(int index, L12Command action, string id)
+            {
+                var messages = await f.Manager.HandleActionAsync(table.Seats[index].SessionId,
+                    JsonSerializer.SerializeToElement(action, WireJson), id);
+                Assert.DoesNotContain(messages, message => MessageType(message) is "error" or "actionRejected");
+            }
+            await Act(0, new("mulligan", CardInstanceIds: []), "mulligan-a");
+            await Act(1, new("mulligan", CardInstanceIds: []), "mulligan-b");
+            for (var i = 0; engine.State.Round == 1 && i < 16; i++)
+            {
+                var prompt = engine.State.PendingPrompts.FirstOrDefault();
+                if (prompt is null) await Act(engine.State.ActivePlayer, new("endTurn"), $"end-{i}");
+                else await Act(prompt.PlayerIndex, new("resolvePrompt", PromptId: prompt.PromptId,
+                    CardInstanceIds: prompt.ValidChoices.Take(prompt.MinChoose).ToList()), $"resolve-{i}");
+            }
+            Assert.Equal(2, engine.State.Round);
+        }
+
+        var fresh = await Start();
+        var strong = await Start();
+        for (var i = 0; i < 5; i++)
+            f.Store.SettleRankedMatch("seed-" + i, strong.Seats[0].AccountId, strong.Seats[1].AccountId, 0);
+        Assert.Equal(strong.Seats[0].Name, f.Store.RankedLeaderboard().First().Username);
+        Assert.Contains(strong.Seats[0].Name, Rows("ranked")[0].GetRawText());
+        Assert.Contains(strong.Seats[0].Name, Assert.Single(Rows("rankedDirector").EnumerateArray()).GetRawText());
+        // The injected directory clock does not advance between these checks.
+        await Advance(strong);
+        var selected = Assert.Single(Rows("rankedDirector").EnumerateArray());
+        Assert.Contains(fresh.Seats[0].Name, selected.GetRawText());
+        Assert.Equal(1, selected.GetProperty("round").GetInt32());
+        Assert.Contains(strong.Seats[0].Name, Rows("ranked")[0].GetRawText());
+        await Advance(fresh);
+        var tied = Assert.Single(Rows("rankedDirector").EnumerateArray());
+        Assert.Equal(2, tied.GetProperty("round").GetInt32());
+        Assert.Contains(strong.Seats[0].Name, tied.GetRawText());
+    }
+
+    [Fact]
     public async Task RankedDirectorPicksTheBestEligibleTableBeforePagingAndRedeemsOnlyForAdmin()
     {
         var now = DateTimeOffset.UtcNow;

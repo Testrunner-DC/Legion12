@@ -43,7 +43,8 @@ let audioSaveGeneration = 0
 const battleTracks = ['/audio/legion12-battle-1.mp3', '/audio/legion12-battle-2.mp3']
 const desiredTrack = () => route.path === '/game' ? battleTracks[battleTrack] : '/audio/legion12-site.mp3'
 function refreshBackgroundMusic() {
-  if (broadcasting.value || !primed || !audioPreferences.musicEnabled || audioPreferences.musicVolume <= 0) {
+  if (broadcasting.value || l12State.director) { backgroundMusic.destroy(); return }
+  if (!primed || !audioPreferences.musicEnabled || audioPreferences.musicVolume <= 0) {
     backgroundMusic.setTarget(null)
     return
   }
@@ -60,7 +61,7 @@ function refreshBackgroundMusic() {
   })
 }
 function primeMusic() { primed = true; refreshBackgroundMusic() }
-watch(broadcasting, refreshBackgroundMusic)
+watch([broadcasting, () => l12State.director], refreshBackgroundMusic)
 watch(() => route.path, () => refreshBackgroundMusic())
 function cancelAudioSave() {
   audioSaveGeneration++
