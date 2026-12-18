@@ -78,29 +78,18 @@ function Save-WatchdogReceipt([string]$decision, $extra) {
 $health = $null
 try { $health = Invoke-RestMethod -Uri "$BaseUrl/health" -TimeoutSec 15 } catch { $health = $null }
 $serviceVersion = if ($health) { [string]$health.serverVersion } else { '' }
+$healthHasFlag = ($null -ne $health -and $null -ne $health.PSObject.Properties['maintenance'])
+$healthMaintenance = ($healthHasFlag -and $health.maintenance -eq $true)
 $receipt | Add-Member -NotePropertyName health -NotePropertyValue ([ordered]@{
     reachable = ($null -ne $health); serverVersion = $serviceVersion;
     status = $(if ($health) { [string]$health.status } else { '' }); maintenance = $(if ($health) { $health.maintenance } else { $null }) }) -Force
 
-# 状态回读以 /health 当前版本为 ExpectedCommit：切换后必须能读取（不能固定用 base）。
-$expectedCommit = [string]$plan.base
-if ($serviceVersion -in @([string]$plan.base, [string]$plan.target)) { $expectedCommit = $serviceVersion }
-$state = $null
-try {
-    $state = & (Join-Path $PSScriptRoot 'End-L12ImmediateMaintenance.ps1') -ReleaseAction Read -ExpectedCommit $expectedCommit -LoginBaseUrl $BaseUrl -CredentialFile $CredentialFile
-    if ($LASTEXITCODE -ne 0 -or $null -eq $state) { $state = $null }
-} catch { $state = $null }
-if ($null -eq $state) {
-    $null = Save-WatchdogReceipt 'state-unavailable' @{ note = '无法读取维护配置（凭据或网络）；只告警，不处置' }
-    exit 2
+if ($null -ne $health -and $healthHasFlag -and -not $healthMaintenance) {
+    Write-Host '[L12 看门狗] /health 显示未在维护，无需处置。'
+    return
 }
-$receipt | Add-Member -NotePropertyName state -NotePropertyValue $state -Force
-if (-not $state.immediate) { Write-Host '[L12 看门狗] 即时维护未开启，无需处置。'; return }
-
-# 只处置本批维护：配置版本必须与计划绑定的版本完全一致。
-if ([long]$state.version -ne $maintenanceVersion) {
-    $null = Save-WatchdogReceipt 'maintenance-owner-mismatch' @{ note = '当前配置版本与计划维护版本不一致，非本批维护；只告警，不处置';
-        expectedVersion = $maintenanceVersion; actualVersion = [long]$state.version }
+if ($null -ne $health -and $serviceVersion -notin @([string]$plan.base, [string]$plan.target)) {
+    $null = Save-WatchdogReceipt 'unexpected-version' @{ note = '正式服版本不在本批 base/target 范围；只告警，不处置'; serverVersion = $serviceVersion }
     exit 2
 }
 
@@ -120,32 +109,9 @@ if ($blocked) {
     exit 2
 }
 
-$decision = ''
-if ($null -eq $health -or $serviceVersion -notin @([string]$plan.base, [string]$plan.target)) { $decision = 'service-unreachable' }
-elseif ($serviceVersion -ceq [string]$plan.target) { $decision = 'switched-not-opened' }
-else { $decision = 'deploy-not-started' }
-
-if ($decision -eq 'deploy-not-started' -or $decision -eq 'switched-not-opened') {
-    Write-Host "[L12 看门狗] 告警：$decision（服务版本 $serviceVersion，维护版本 $maintenanceVersion，部署锁空闲）。"
-    if ($authorized) {
-        $commit = if ($decision -eq 'switched-not-opened') { [string]$plan.target } else { [string]$plan.base }
-        $reason = if ($decision -eq 'switched-not-opened') { '定时部署已切换但未开放，按整批授权恢复开放' } else { '定时部署未在宽限期启动，按整批授权恢复原版本开放' }
-        $opened = & (Join-Path $PSScriptRoot 'End-L12ImmediateMaintenance.ps1') -ReleaseAction Finish -ExpectedCommit $commit -ExpectedConfigVersion $maintenanceVersion -Reason $reason -LoginBaseUrl $BaseUrl -CredentialFile $CredentialFile
-        if ($LASTEXITCODE -ne 0 -or $null -eq $opened -or $opened.immediate -or $opened.scheduled -or $opened.blocked -or $opened.health -cne 'ok') {
-            $null = Save-WatchdogReceipt "$decision-recovery-failed" @{ note = 'Finish 未取得开放回执，须按 Resume 流程核对现场' }
-            exit 2
-        }
-        $receipt.recovered = $true
-        $receipt | Add-Member -NotePropertyName reopened -NotePropertyValue $opened -Force
-        $null = Save-WatchdogReceipt "$decision-recovered" @{ note = '已按整批授权结束本次维护并读回开放' }
-        return
-    }
-    $null = Save-WatchdogReceipt $decision @{ note = '未获 recoverAuthorized+authorizationRef 授权或未传 -Recover；只告警' }
-    exit 2
-}
-
-if ($decision -eq 'service-unreachable') {
-    Write-Host '[L12 看门狗] 告警：正式服 /health 不可达或版本不在本批范围内。'
+if ($null -eq $health) {
+    # 服务不可达时不依赖管理员 API（/health 已不可用），只做「确认已停止后拉起」这一种恢复。
+    Write-Host '[L12 看门狗] 告警：正式服 /health 不可达。'
     if ($authorized) {
         $unitState = @(& ssh @sshOptions $Server 'systemctl show --property ActiveState --value legion12-test.service')
         if ($LASTEXITCODE -ne 0 -or $unitState.Count -lt 1) {
@@ -178,3 +144,41 @@ if ($decision -eq 'service-unreachable') {
     $null = Save-WatchdogReceipt 'service-unreachable' @{ note = '只告警（未授权恢复）' }
     exit 2
 }
+
+# /health 可达：以当前服务版本作 ExpectedCommit 读维护状态（切换后也能读）。
+$state = $null
+try {
+    $state = & (Join-Path $PSScriptRoot 'End-L12ImmediateMaintenance.ps1') -ReleaseAction Read -ExpectedCommit $serviceVersion -LoginBaseUrl $BaseUrl -CredentialFile $CredentialFile
+    if ($LASTEXITCODE -ne 0 -or $null -eq $state) { $state = $null }
+} catch { $state = $null }
+if ($null -eq $state) {
+    $null = Save-WatchdogReceipt 'state-unavailable' @{ note = '无法读取维护配置（凭据或网络）；只告警，不处置' }
+    exit 2
+}
+$receipt | Add-Member -NotePropertyName state -NotePropertyValue $state -Force
+if (-not $state.immediate) { Write-Host '[L12 看门狗] 即时维护未开启，无需处置。'; return }
+
+# 只处置本批维护：配置版本必须与计划绑定的版本完全一致。
+if ([long]$state.version -ne $maintenanceVersion) {
+    $null = Save-WatchdogReceipt 'maintenance-owner-mismatch' @{ note = '当前配置版本与计划维护版本不一致，非本批维护；只告警，不处置';
+        expectedVersion = $maintenanceVersion; actualVersion = [long]$state.version }
+    exit 2
+}
+
+$decision = if ($serviceVersion -ceq [string]$plan.target) { 'switched-not-opened' } else { 'deploy-not-started' }
+Write-Host "[L12 看门狗] 告警：$decision（服务版本 $serviceVersion，维护版本 $maintenanceVersion，部署锁空闲）。"
+if ($authorized) {
+    $commit = if ($decision -eq 'switched-not-opened') { [string]$plan.target } else { [string]$plan.base }
+    $reason = if ($decision -eq 'switched-not-opened') { '定时部署已切换但未开放，按整批授权恢复开放' } else { '定时部署未在宽限期启动，按整批授权恢复原版本开放' }
+    $opened = & (Join-Path $PSScriptRoot 'End-L12ImmediateMaintenance.ps1') -ReleaseAction Finish -ExpectedCommit $commit -ExpectedConfigVersion $maintenanceVersion -Reason $reason -LoginBaseUrl $BaseUrl -CredentialFile $CredentialFile
+    if ($LASTEXITCODE -ne 0 -or $null -eq $opened -or $opened.immediate -or $opened.scheduled -or $opened.blocked -or $opened.health -cne 'ok') {
+        $null = Save-WatchdogReceipt "$decision-recovery-failed" @{ note = 'Finish 未取得开放回执，须按 Resume 流程核对现场' }
+        exit 2
+    }
+    $receipt.recovered = $true
+    $receipt | Add-Member -NotePropertyName reopened -NotePropertyValue $opened -Force
+    $null = Save-WatchdogReceipt "$decision-recovered" @{ note = '已按整批授权结束本次维护并读回开放' }
+    return
+}
+$null = Save-WatchdogReceipt $decision @{ note = '未获 recoverAuthorized+authorizationRef 授权或未传 -Recover；只告警' }
+exit 2
