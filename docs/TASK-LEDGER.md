@@ -12,6 +12,7 @@
 - [x] UA-08　scripts/test-l12-release-session.ps1 新增未推送 Prepare 成功、票据 published=false、Publish 仍被拒的用例与 mock 参数。PowerShell 7.7 发布会话与 78 个隔离部署场景通过。自动退役及看门狗专项未通过整体验收，详见 UA 台账。
 - [x] UA-08　新增 scripts/test-l12-production-runtime-backup-retirement.sh（8 组合成夹具：默认关闭、无冷存回执、合法回执只退役一份并保留 sidecar 与退役回执、SHA 不匹配、逐份 PINNED、全局 PINNED、失败引用、最近两组保留；本机无 bash，未运行）。
 - [ ] 待协作者验收：pwsh 7.4 运行 test-l12-release-session.ps1 / test-l12-deploy-behavior.ps1；bash 运行 test-l12-production-runtime-backup-retirement.sh；真实 SSH/NAS 复核冷存转存助手；现场演练看门狗；宿主机调度延迟原因。
+- [x] 主线同步（2026-12-18）：UA 批次 3f2497d1 与 DIR-PROGRAM-1218（529e4779a）合并为 5bc0cc0a，非强制推送 origin/main 并回读一致；合并仅解决 HANDOFF/TASK-LEDGER 两处同日期条目冲突，双方内容均保留。UA-04 排序/默认启用与 UA-05 授权边界缺陷仍未修，修复与专项验收前不启用。
 
 ## 2026-12-18 DIR-PROGRAM-1218 连续导播、特殊资源和查卡
 
