@@ -1,5 +1,11 @@
 # 十二军团任务台账
 
+## 2026-12-19 PROD-1219　正式服部署准备（容量与工具修复）
+
+- 批次卡：目标=把含协作者 DIR-DISCARD-1218 的候选部署到正式服；假设=verify-l12 全量 + 同候选包可通过标准入口；波及=正式服；验证=verify-l12 + deploy-l12-production 读回；回滚点=6c774a58。
+- [x] 首次 deploy 在 evaluate_storage_capacity 被拒：系统盘 available 14147657728 < min 10737418240 + incoming 98182642 + reserve 268435456 + 备份预算 5783600653（peak 4.82GB×1.2）。需冷存转存并退役旧 runtime 快照。
+- [x] 修复 Invoke-L12RuntimeBackupColdCopy.ps1 的 StrictMode 缺陷（正常归档无 unsafe 字段导致 Reclaim 抛错），dry-run 选出 runtime-before-8b8810d6dfb1-20261211T070654Z（4.45GB）。未 Apply。
+
 ## 2026-12-19 DIR-DISCARD-1218　整合协作者分支并作为正式候选
 
 - 批次卡：目标=把协作者分支 codex/director-discard-1218（1eb0460cf，基于 529e4779）整合进 main 作为正式发布候选；假设=导播弃置/抵挡演出与主线 5bc0cc0a 后的变更兼容；波及=导播组件、独立音频、验收脚本与账本；验证=冲突解决后性能架构检查 + verify-l12 全量 + 正式部署读回；回滚点=c56589ee。

@@ -1,5 +1,14 @@
 # Legion12 Bug 修复记录
 
+## TOOL-20261219-COLDCOPY｜冷存回收候选筛选在 StrictMode 下读取不存在的 unsafe 属性
+
+- 状态：已修复并在 pwsh7 下用真实 Inventory 验证候选筛选；随正式发布批次验证。未部署。
+- 现象：`Invoke-L12RuntimeBackupColdCopy.ps1 -Mode Reclaim -Apply` 在第 120 行报 `The property 'unsafe' cannot be found on this object`，无法转存/退役旧 runtime 快照；正式部署因此被系统盘备份预算拒绝（peak 4819667211 → allowance 5783600653；available 14147657728 < 10737418240+98182642+268435456+5783600653）。
+- 根因：服务器清单只在归档不安全时输出 unsafe 字段（正常归档没有该字段）；脚本在 Set-StrictMode -Version Latest 下直接访问 $_.unsafe 抛异常。
+- 改动：ops/windows/Invoke-L12RuntimeBackupColdCopy.ps1 的 Get-RetirementCandidates 过滤改为 `-not ($_.PSObject.Properties['unsafe'] -and $_.unsafe)`。
+- 验证：`-Mode Inventory` 列出 6 份快照；`-Mode Reclaim`（未 Apply）正确选出最旧一份 runtime-before-8b8810d6dfb1-20261211T070654Z（4.45 GB）并输出计划。
+- 回滚：撤回该表达式。
+
 ## TOOL-20261219-PERFARCH｜导播新文件越过性能架构预算
 
 - 状态：已修复；完整 Release 通过并已随测试服 ae5f69389c9eeec8b85a30ff4aa258b9a9b02250 通过。正式服未部署。

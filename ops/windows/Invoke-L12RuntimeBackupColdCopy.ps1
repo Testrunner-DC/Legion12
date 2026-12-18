@@ -117,7 +117,7 @@ function Get-SnapshotStamp([string]$Name) {
 }
 function Get-RetirementCandidates($Inventory) {
     # 只按归档名里的 UTC 时间戳排序；提交号不参与先后判断（与服务器端退役规则一致）。
-    $all = @($Inventory.archives | Where-Object { -not $_.unsafe -and $_.sha256 -and $_.hasProof } |
+    $all = @($Inventory.archives | Where-Object { -not ($_.PSObject.Properties['unsafe'] -and $_.unsafe) -and $_.sha256 -and $_.hasProof } |
         Sort-Object @{Expression={ Get-SnapshotStamp ([string]$_.name) }; Descending=$true}, @{Expression={ [string]$_.name }; Descending=$true})
     $keepNames = @($all | Select-Object -First $KeepGroups | ForEach-Object { $_.name })
     $result = @()

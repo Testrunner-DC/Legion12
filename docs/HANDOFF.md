@@ -1,5 +1,9 @@
 # 十二军团简短交接
 
+## 2026-12-19 PROD-1219　正式部署中（容量预检阻挡已定位）
+
+首次 deploy-l12-production 在 prepare-storage 被拒（系统盘可用 14.15 GB < 10 GB 底线 + 0.09 GB 包 + 0.25 GB 暂存 + 5.78 GB 备份预算）。原因链：旧 runtime 快照 6 份共 27.9 GB 未冷存。cold copy 助手的 Reclaim 曾在 StrictMode 下读缺失的 unsafe 属性报错，已修为 PSObject.Properties 检查，dry-run 正确选出最旧的 8b8810d6 快照（4.45 GB）。下一步：重跑 verify-l12（新提交）→ 用新 manifest 部署正式服，若仍容量不足再 Reclaim -Apply。
+
 ## 2026-12-19 DIR-DISCARD-1218　整合协作者分支（正式候选 e5045fdc）
 
 协作者分支 codex/director-discard-1218 的 1eb0460cf 已 cherry-pick 到 main（e5045fdc）：导播分组展示弃置/回收/佣兵抵挡，仅按公开抵挡结果触发音画。冲突 useDirectorRankingsFeed.ts 取 loadPage；协作者已把 directorSound setInterval 改为 setTimeout，我方此前登记的 directorSound 预算条目随之移除。下一步：verify-l12 全量后部署正式服。
