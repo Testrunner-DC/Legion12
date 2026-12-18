@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "20261219-kill-target",
+  "date": "2026-12-19",
+  "audience": "players",
+  "title": "修正【击杀时】的触发条件",
+  "changes": [
+    {
+      "category": "card-effects",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12CombatTimeline.cs",
+        "服务端WebSocket/TwelveLegions/L12KillSourceEvents.cs"
+      ],
+      "text": "【击杀时】现在只在本次战斗的击杀对象是进攻目标本身时触发；由〈陵墓守卫〉等替死牌代替承受致命结果时，不再触发【击杀时】与贯穿。"
+    }
+  ]
+}

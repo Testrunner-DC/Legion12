@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "20261219-deck-cache-reconnect",
+  "date": "2026-12-19",
+  "audience": "players",
+  "title": "修复牌库读取偶发失败",
+  "changes": [
+    {
+      "category": "decks",
+      "paths": [
+        "opcgpro-vue/src/l12/deckCacheDatabase.ts"
+      ],
+      "text": "修复浏览器关闭牌库连接后选择牌库时提示「事务牌库无法读取或写入」的问题，连接失效时会自动重连一次。"
+    }
+  ]
+}

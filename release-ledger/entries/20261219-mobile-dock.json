@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "20261219-mobile-dock",
+  "date": "2026-12-19",
+  "audience": "players",
+  "title": "手机端操作小框与卡牌详情可完整查看",
+  "changes": [
+    {
+      "category": "battle",
+      "paths": [
+        "opcgpro-vue/src/l12/game/MobileBattleDock.css",
+        "opcgpro-vue/src/l12/game/GameBoard.portrait.css",
+        "opcgpro-vue/src/l12/game/GameBoard.mobile.css"
+      ],
+      "text": "手机对战中选中军团后的「移动」「进攻」「发动」操作按钮在矮屏上不再被裁掉，可完整显示并滑动；卡牌详情中的长效果文本可以滚动看全。"
+    }
+  ]
+}
