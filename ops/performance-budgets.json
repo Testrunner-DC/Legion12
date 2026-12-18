@@ -31,6 +31,7 @@
   "approvedIntervalModules": [
     { "path": "src/net/NetManager.ts", "maximumCalls": 1, "purpose": "遗留协议心跳" },
     { "path": "src/l12/backgroundMusic.ts", "maximumCalls": 1, "purpose": "本地音频渐变时钟" },
+    { "path": "src/l12/game/directorSound.ts", "maximumCalls": 1, "purpose": "导播独立混音的本地音量渐变时钟" },
     { "path": "src/l12/net.ts", "maximumCalls": 2, "purpose": "WebSocket 心跳与匹配恢复" },
     { "path": "src/l12/game/GameBoard.vue", "maximumCalls": 1, "purpose": "本地骰子动画" },
     { "path": "src/components/game/OpponentDisconnectBanner.vue", "maximumCalls": 1, "purpose": "本地倒计时显示" },

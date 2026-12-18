@@ -7,14 +7,14 @@ type Sample<T> = { at: number; value: T }
 
 // Snapshot the public tables on the same monotonic clock as the delayed game.
 // Never infer a safe timestamp from summary.updatedAt (last match, not read time).
-function buffer<T>(intervalMs: number, fetch: () => Promise<T>) {
+function buffer<T>(intervalMs: number, load: () => Promise<T>) {
   const samples = shallowRef<Sample<T>[]>([])
   function run() {
     let disposed = false
     let timer = 0
     async function update() {
       try {
-        const value = await fetch()
+        const value = await load()
         if (!disposed) samples.value = [...samples.value.slice(-2), { at: performance.now(), value }]
       } catch {
         // A failed table must not prevent the other programs from airing.

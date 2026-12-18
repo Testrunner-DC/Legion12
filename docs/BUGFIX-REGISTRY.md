@@ -1,5 +1,15 @@
 # Legion12 Bug 修复记录
 
+## TOOL-20261219-PERFARCH｜导播新文件越过性能架构预算
+
+- 状态：已修复并在本地验证通过；随测试服发布批次验证。未部署。
+- 现象：verify-l12.ps1 的 frontend-build 阶段失败：PERF ARCH FAIL: src/l12/game/directorSound.ts interval is 1, above allowed value 0；src/l12/game/useDirectorRankingsFeed.ts raw-fetch is 1, above allowed value 0。
+- 根因：directorSound.ts 用 window.setInterval 做本地音量渐变（与已登记的 backgroundMusic.ts 同类本地音频时钟，未登记到 approvedIntervalModules）；useDirectorRankingsFeed.ts 的 buffer(intervalMs, fetch) 函数参数名为 fetch，被静态扫描按原始 fetch 调用计数（真实调用方是 rankedApi.leaderboard/history）。
+- 同型扫描：check-performance-architecture 全量 385 个源文件的扫描；预算表现有 approvedIntervalModules/approvedRawFetchModules 逐项比对新增文件。
+- 改动：ops/performance-budgets.json approvedIntervalModules 增加 src/l12/game/directorSound.ts（maximumCalls 1，purpose「导播独立混音的本地音量渐变时钟」）；useDirectorRankingsFeed.ts 参数 fetch 改名 load。
+- 验证：node scripts/check-performance-architecture.mjs 通过（385 sources / 9 fetch / 10 intervals / fan-out 3）。
+- 回滚：撤回 two edits 与 budget 新增条目。
+
 ## CLIENT-20261219-MOBILEDOCK｜手机对战操作小框溢出与卡牌详情长文本看不全
 
 - 状态：用户 2026-12-19 同意按 1-3 方案实施，已本地修复并通过布局探针；未部署。原反馈 BUG-20261218-bb0e5ef9。

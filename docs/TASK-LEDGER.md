@@ -1,5 +1,13 @@
 # 十二军团任务台账
 
+## 2026-12-19 TESTRUN-1219　测试服部署与复测（含此前未上线功能）
+
+- 批次卡：目标=把 main 83ad11fd（含 59321a59 手机端、1ee8c127 击杀时、4c5a6929 牌库重连、0da2ef69 卡牌移区、529e4779/5bc0cc0a 导播 1218 等）部署到测试服并复测；假设=canonical verify-l12 在干净提交通过即可发布；波及=测试服 /testrun（不动正式服）；验证=verify-l12 全量 + deploy-l12-testrun.ps1 读回；回滚点=测试服上一版本 80c91a1c。
+- [x] 发现 main 在 verify-l12 的 frontend-build 失败：check:performance-architecture 报 directorSound.ts interval 1、useDirectorRankingsFeed.ts raw-fetch 1（导播 1218 批次引入）。修复：budgets approvedIntervalModules 登记 directorSound.ts（本地音量渐变时钟）；buffer 参数 fetch 改名 load。check-performance-architecture 通过。
+- [x] 83ad11fd 登记 release-ledger：击杀时（players）、手机端操作框/详情（players）、牌库重连（players）、导播内部（internal）。
+- 环境注记：本机 PATH 无 pwsh7，用 C:\Users\neptu\.cache\codex-runtimes\codex-primary-runtime\dependencies\native\powershell\pwsh.exe；verify-l12 需 git/python 在 PATH，并设 ArtifactsPath 指向 cache 才能避开 repo bin 下 testhost OpenProcess 拒绝访问（Win32Exception 5）。
+- [ ] 测试服部署与复测。
+
 ## 2026-12-19 BUG-1219　击杀时须击杀攻击目标；天照二效果复核与建议处置
 
 - [x] BUG-20261217-afc34bf2（用户 2026-12-19 确认确实不应触发）：基本规则【击杀时】要求击杀的是攻击目标本身。L12CombatTimeline.QueueCombatKillTriggers 在替死牌（陵墓守卫等）代替目标/进攻军团承受致命结果时写入 TriggersPrintedKillTiming=false（仍保留来源击杀，CausedBySourceCard=true），不再产生印刷【击杀时】与贯穿候选；防守方 FAQ19 对称处理。L12KillSourceEvents 对 CombatDamage 且不触发印刷时点的文案写明「代替承受的军团，不是进攻目标」。新增 TwelveLegions.Tests/CombatKillTargetTimingTests.cs 两组（旧代码失败、修复后 2/2）；FullyQualifiedName~Kill|~Lethal|~Piercing|~CombatTimeline 过滤 294/294 通过。未部署。
