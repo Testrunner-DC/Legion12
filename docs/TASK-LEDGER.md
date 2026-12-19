@@ -1,5 +1,13 @@
 # 十二军团任务台账
 
+## 2026-12-19 PROD-1219　正式服部署完成 3a849ae0
+
+- [x] 正式候选 3a849ae0f6f506a30614e05bb58d68a4a99425c9（含协作者 DIR-DISCARD-1218 整合、击杀时、手机端、牌库重连、导播 1218 等）完整 verify-l12 通过（rules/platform/frontend/打包）。
+- [x] 首次部署被容量预检拒绝；冷存转存并退役最旧快照 runtime-before-8b8810d6dfb1-20261211T070654Z（4.45GB）到 NAS（回执 D:\GPT\Legion12\artifacts\runtime-backup-retirement\receipts\runtime-backup-cold-retire-20261218T235452Z.json）。
+- [x] deploy-l12-production.ps1 部署成功 3a849ae0…；停服前快照 runtime-before-3a849ae0f6f5-20261219T002756Z；End-L12ImmediateMaintenance.ps1 解除即时维护（version 205：immediate=False scheduled=False status=ok maintenance=False entryBlocked=False）。
+- [x] 独立读回：/health ok、maintenance false、serverVersion 3a849ae0…；首页 200；线上 index-CKQT9WU8.js 含 2026-12-19 玩家更新日志（击杀时/手机端/牌库重连）；wss://legion-12.com/ws 匿名探针 ok；testrun 仍 ae5f6938 未动。
+- [x] Bug 关单：BUG-20261217-afc34bf2、BUG-20261218-bb0e5ef9 → resolved/fixed_verified，deployedVersion 3a849ae0…。
+
 ## 2026-12-19 PROD-1219　正式服部署准备（容量与工具修复）
 
 - 批次卡：目标=把含协作者 DIR-DISCARD-1218 的候选部署到正式服；假设=verify-l12 全量 + 同候选包可通过标准入口；波及=正式服；验证=verify-l12 + deploy-l12-production 读回；回滚点=6c774a58。

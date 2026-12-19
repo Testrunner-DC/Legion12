@@ -2,7 +2,7 @@
 
 ## TOOL-20261219-COLDCOPY｜冷存回收候选筛选在 StrictMode 下读取不存在的 unsafe 属性
 
-- 状态：已修复并在 pwsh7 下用真实 Inventory 验证候选筛选；随正式发布批次验证。未部署。
+- 状态：已修复并在 pwsh7 下用真实 Inventory 验证候选筛选；已随正式服 3a849ae0f6f506a30614e05bb58d68a4a99425c9 上线。
 - 现象：`Invoke-L12RuntimeBackupColdCopy.ps1 -Mode Reclaim -Apply` 在第 120 行报 `The property 'unsafe' cannot be found on this object`，无法转存/退役旧 runtime 快照；正式部署因此被系统盘备份预算拒绝（peak 4819667211 → allowance 5783600653；available 14147657728 < 10737418240+98182642+268435456+5783600653）。
 - 根因：服务器清单只在归档不安全时输出 unsafe 字段（正常归档没有该字段）；脚本在 Set-StrictMode -Version Latest 下直接访问 $_.unsafe 抛异常。
 - 改动：ops/windows/Invoke-L12RuntimeBackupColdCopy.ps1 的 Get-RetirementCandidates 过滤改为 `-not ($_.PSObject.Properties['unsafe'] -and $_.unsafe)`。
@@ -11,7 +11,7 @@
 
 ## TOOL-20261219-PERFARCH｜导播新文件越过性能架构预算
 
-- 状态：已修复；完整 Release 通过并已随测试服 ae5f69389c9eeec8b85a30ff4aa258b9a9b02250 通过。正式服未部署。
+- 状态：已修复；完整 Release 通过，已随测试服 ae5f6938 与正式服 3a849ae0f6f506a30614e05bb58d68a4a99425c9 上线。
 - 现象：verify-l12.ps1 的 frontend-build 阶段失败：PERF ARCH FAIL: src/l12/game/directorSound.ts interval is 1, above allowed value 0；src/l12/game/useDirectorRankingsFeed.ts raw-fetch is 1, above allowed value 0。
 - 根因：directorSound.ts 用 window.setInterval 做本地音量渐变（与已登记的 backgroundMusic.ts 同类本地音频时钟，未登记到 approvedIntervalModules）；useDirectorRankingsFeed.ts 的 buffer(intervalMs, fetch) 函数参数名为 fetch，被静态扫描按原始 fetch 调用计数（真实调用方是 rankedApi.leaderboard/history）。
 - 同型扫描：check-performance-architecture 全量 385 个源文件的扫描；预算表现有 approvedIntervalModules/approvedRawFetchModules 逐项比对新增文件。
@@ -21,7 +21,7 @@
 
 ## CLIENT-20261219-MOBILEDOCK｜手机对战操作小框溢出与卡牌详情长文本看不全
 
-- 状态：用户 2026-12-19 同意按 1-3 方案实施，已本地修复并通过布局探针；未部署。原反馈 BUG-20261218-bb0e5ef9。
+- 状态：用户 2026-12-19 同意按 1-3 方案实施，已修复并通过布局探针；已随正式服 3a849ae0f6f506a30614e05bb58d68a4a99425c9 上线并按 fixed_verified 关单。原反馈 BUG-20261218-bb0e5ef9。
 - 现象：手机对战中选中军团后（如宫廷魔术师：可移动/进攻/发动），3 个操作按钮在矮屏上溢出且无法上下滑动；手机卡牌详情的长效果文本看不全。
 - 根因：移动端停靠区上下文通道 `flex:1 1 0` 但未设 `min-height:0`（flex 项默认 min-height:auto），内容高于通道时通道不收缩，被 dock 的 overflow:hidden 裁剪，滚动区不可用；`.field-actions` 单列 44px（3 个 = 150px）。竖屏上下文通道固定 `height:64px`，子项 `flex-shrink:0` 无法收缩。卡牌详情把效果文本塞进 `.archive-effect>.l12-effect-body` 的内嵌滚动区，`.card-detail-copy` 的 overflow:hidden 会裁掉超出部分。
 - 同型扫描：MobileBattleDock.css 上下停靠区、portrait 的上下文通道与 board-target-controls/card-context-actions 子项、GameBoard.mobile.css 的 .mobile-card-inspector / .mobile-card-detail-body / .card-detail-copy / .archive-effect，以及 check-mobile-action-dock 的 44px 契约。
@@ -32,7 +32,7 @@
 
 ## CLIENT-20261219-KILLTARGET｜替死牌代替目标阵亡时不触发【击杀时】与贯穿
 
-- 状态：用户 2026-12-19 确认「确实不应触发」，已本地修复并通过回归；未部署。原反馈 BUG-20261217-afc34bf2，matchId 79bbbdbde0634a57a20c4dfd88380625，第 8 回合事件 536。
+- 状态：用户 2026-12-19 确认「确实不应触发」并已修复通过回归；已随正式服 3a849ae0f6f506a30614e05bb58d68a4a99425c9 上线并按 fixed_verified 关单。原反馈 BUG-20261217-afc34bf2，matchId 79bbbdbde0634a57a20c4dfd88380625，第 8 回合事件 536。
 - 现象：赵云（ST01-01）进攻霍列姆赫布（S01-0205）；防守方用陵墓守卫（S01-0212）代替目标承受致命结果，陵墓守卫阵亡，赵云仍进入【击杀时】并获得贯穿选项。
 - 根因：QueueCombatKillTriggers 以 pending.DefeatedDefenderInstanceId / DefeatedAttackerInstanceId 作为被击杀者。替死时该字段写入代替牌实例（L12Actions：DefeatedDefenderInstanceId = substituteDefenderDeath），被当成击杀了攻击目标，建立 TriggersPrintedKillTiming=true 的 CombatDamage 击杀事件并生成印刷【击杀时】/贯穿候选。
 - 同型扫描：进攻方击杀防守方目标替死（本报告）；防守方 FAQ19 击杀进攻方进攻军团替死（同一条件对侧）；海伦手牌替死、近藤勇弃置替死、阿喀琉斯神力替代、湖中仙女之剑不写 Defeated* 字段，不产生击杀事件；支援军团阵亡、响应抵挡、震击等效果连带阵亡（TriggersPrintedKillTiming=false）保持原判；效果击杀遇替死走 L12EffectContinuations 的 false 印刷时点路径，不变。

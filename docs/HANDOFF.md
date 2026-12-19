@@ -1,5 +1,9 @@
 # 十二军团简短交接
 
+## 2026-12-19 PROD-1219　正式服已部署 3a849ae0
+
+正式服已部署 3a849ae0f6f506a30614e05bb58d68a4a99425c9（含协作者 DIR-DISCARD-1218 整合、击杀时、手机端操作框、牌库重连、导播 1218、卡牌移区等）。部署前因系统盘容量不足（available 14.15GB < 10GB底线+0.09包+0.25暂存+5.78备份预算），用冷存助手转存并退役最旧快照 8b8810d6（4.45GB→NAS）；随后 deploy 成功并结束即时维护（version 205，status ok，maintenance false）。线上读回：/health ok、首页 200、玩家更新日志 3 条、wss://legion-12.com/ws ok；testrun 仍 ae5f6938。两个 confirmed Bug（afc34bf2、bb0e5ef9）已按 fixed_verified 关单。
+
 ## 2026-12-19 PROD-1219　正式部署中（容量预检阻挡已定位）
 
 首次 deploy-l12-production 在 prepare-storage 被拒（系统盘可用 14.15 GB < 10 GB 底线 + 0.09 GB 包 + 0.25 GB 暂存 + 5.78 GB 备份预算）。原因链：旧 runtime 快照 6 份共 27.9 GB 未冷存。cold copy 助手的 Reclaim 曾在 StrictMode 下读缺失的 unsafe 属性报错，已修为 PSObject.Properties 检查，dry-run 正确选出最旧的 8b8810d6 快照（4.45 GB）。下一步：重跑 verify-l12（新提交）→ 用新 manifest 部署正式服，若仍容量不足再 Reclaim -Apply。
