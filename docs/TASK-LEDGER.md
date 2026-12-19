@@ -1,5 +1,12 @@
 # 十二军团任务台账
 
+## 2026-12-19 STORAGE-1219-EXEC　清理执行（用户批准）
+
+- [x] 正式旧 runtime 快照冷存退役 4 份：a958e03faffa（12-13）、c1ebd7b1b94a（12-14）、46a25f934882（12-15）、ac9a05bc83d5（12-17）→ NAS formal-server-backups；回执 runtime-backup-cold-retire-20261219T045208Z.json 等 4 份。剩 2 份（3a849ae0、6c774a58）。配异常注记：ssh 偶发 connect timeout（SSH 探测恢复后重试）；首轮 MaxGroups 4 因本地 D 盘只剩 6.9GB 中途停掉改为逐份执行并清 staging。
+- [x] 日志/缓存/tmp：btmp、btmp.1 清零；apt-get clean（125M→64K）；journal rotate+vacuum（126M→49M）；/tmp 清 runtime-retired-20261127.tar.gz（NAS 已有同字节 132676654 B 副本）、synth-dry.log 等（143M→4.2M）。/var/log 411M→246M。
+- [ ] /www/legion12 18G 旧制品根：未动。核查发现除 0e49a749 外其余（c814119d、2f6a53b6×2、4325d338 20261017T202336Z、failed-release-incoming、testrun-offload-20261111、releases/web-assets）在 NAS 无对应冷存，需先经 D 盘 scp 转存再核 SHA 后才能删（约 18GB，按实测 1.5–5MB/s 需 1–2.5 小时）。本轮尝试启动归档脚本时 DSH 工具链反复超时（脚本本身解析已修正并核对），未实际执行；/www 保持原样。
+- 结果：根盘 46G→28G 已用（78%→48%），可用 13G→31G。
+
 ## 2026-12-19 STORAGE-1219　线上存储评估（只读）
 
 - 根盘 58G 用 46G（78%），可回收大头：/opt/legion12-deployment/runtime-backups 27G（6 份快照，保留最新两组 3a849ae0/6c774a58 后 4 份旧快照 ≈18.6GB 可冷存退役：ac9a05bc、46a25f93、c1ebd7b1、a958e03f）；/www/legion12 18G 为历史制品根（runtime-backups 18G 等，需另行决定）；/var/log 411M（btmp 96M、nginx 41M、journal 126M）；/var/cache/apt 125M；/tmp 143M（含 runtime-retired-20261127.tar.gz 127M）；testrun 侧 runtime-backups ~80M（5 份，保留最新两组后可退 3 份 ≈50M）。
