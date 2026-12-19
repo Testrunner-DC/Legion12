@@ -1,5 +1,11 @@
 # 十二军团任务台账
 
+## 2026-12-19 STORAGE-1219　线上存储评估（只读）
+
+- 根盘 58G 用 46G（78%），可回收大头：/opt/legion12-deployment/runtime-backups 27G（6 份快照，保留最新两组 3a849ae0/6c774a58 后 4 份旧快照 ≈18.6GB 可冷存退役：ac9a05bc、46a25f93、c1ebd7b1、a958e03f）；/www/legion12 18G 为历史制品根（runtime-backups 18G 等，需另行决定）；/var/log 411M（btmp 96M、nginx 41M、journal 126M）；/var/cache/apt 125M；/tmp 143M（含 runtime-retired-20261127.tar.gz 127M）；testrun 侧 runtime-backups ~80M（5 份，保留最新两组后可退 3 份 ≈50M）。
+- 不可清：/opt/legion12-runtime 9.8G（matches.db 6.3G、site-media 2.9G、platform.db 358M、metrics 163M）、/opt/legion12-releases 353M（当前 3 个版本，策略保留 3）、/opt/legion12-static card-assets 239M、/opt/node 204M、recovery evidence 89M。
+- 未执行任何删除。下一次可执行：冷存转存后退役旧正式快照（Invoke-L12RuntimeBackupColdCopy.ps1 -Mode Reclaim -Apply，按 MaxGroups 多次）；journalctl --vacuum-size；apt-get clean；/tmp 旧文件清理（先确认无引用）。
+
 ## 2026-12-19 PROD-1219　正式服部署完成 3a849ae0
 
 - [x] 正式候选 3a849ae0f6f506a30614e05bb58d68a4a99425c9（含协作者 DIR-DISCARD-1218 整合、击杀时、手机端、牌库重连、导播 1218 等）完整 verify-l12 通过（rules/platform/frontend/打包）。
