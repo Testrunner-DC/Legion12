@@ -2,7 +2,7 @@
 
 ## 2026-12-21 X69～72　开局和移区
 
-42242e8d 上开展，合并导播 f44ea5f9。开局按需加载、移动观察和回应夹具已完成本地验证，未部署。两种提前写回均未采纳。按 TASK-LEDGER 的 X69-W 继续定位开局写入量，X70-LIVE、X71-LIVE 待授权环境验证。D:/GPT/Legion12/artifacts 下 x69-wal1221、x70-battle1221、x71-entry1221 的 STATUS.md 含证据。
+42242e8d 上开展，合并导播 f44ea5f9。开局按需加载、移动观察和回应夹具已完成本地验证，未部署。两种提前写回均未采纳。X69-W/I 定位到单卡索引的写入代价，保留现有索引，按 X69-Q 核对实际查询，X70-LIVE、X71-LIVE 待授权环境验证。D:/GPT/Legion12/artifacts 下 x69-wal1221、x70-battle1221、x71-entry1221 的 STATUS.md 含证据。
 
 ## 2026-12-21 DIR-AIR-1220 导播节目控制
 
