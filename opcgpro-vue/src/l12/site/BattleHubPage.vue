@@ -691,7 +691,8 @@ async function copyRoomCode() {
 
 <template>
   <div class="battle-hub" :class="{ 'matchmaking-only': props.matchmakingOnly }">
-    <RankedBroadcastTicker v-if="!props.matchmakingOnly" />
+    <RankedBroadcastTicker v-if="!props.matchmakingOnly"
+      :defer-polling="Boolean(modeActionPending || l12State.matchFound || l12State.room?.started || l12State.game)" />
     <header v-if="!props.matchmakingOnly" class="page-head"><div><small>BATTLE LOBBY</small><h1>对战大厅</h1><p>选择模式并确认当前牌库，准备后进入对局。</p></div><div class="server-state" :class="l12State.status"><i/><span>{{ l12State.status === 'online' ? '服务器在线' : '尚未连接' }}</span></div></header>
     <section v-if="tab !== 'tutorial' && maintenanceView" class="maintenance-banner" :class="maintenanceView.phase"><b>{{ maintenanceView.title }}</b><strong>{{ maintenanceView.countdown }}</strong><span>{{ maintenanceView.message }}</span></section>
       <section v-else-if="tab !== 'tutorial' && policyError" class="policy-warning"><b>运营规则暂不可用</b><span>{{ policyError }}。页面暂用安全默认值，服务端仍会在操作时进行权威校验。</span></section>

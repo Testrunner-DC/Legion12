@@ -1230,7 +1230,7 @@ async function main() {
     assert.doesNotThrow(() => mod.warmGameAssets())
   })
 
-  await check('sandbox HTTP/1.1 reserves two requests until one hint completes, without delaying multiplexed loads', 'positive', () => {
+  await check('game hints share four slots across repeated calls and release one slot per response on all protocols', 'positive', () => {
     const source = ts.transpileModule(read('src/l12/gameEntryAssets.ts'), {
       compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
     }).outputText
@@ -1253,15 +1253,54 @@ async function main() {
       new Function('exports', 'require', 'navigator', 'document', 'performance', source)(
         mod, () => ({ deploymentPath: name => '/testrun/' + name }), {}, document, performance)
       mod.warmGameAssets({ awaitingDecks })
-      assert.equal(links.length, outcome ? 4 : 7, protocol)
-      if (outcome) {
-        const first = links[0]
-        first['on' + outcome]()
-        assert.equal(links.length, outcome === 'error' ? 6 : 7)
-        links[1].onload?.()
-        assert.equal(new Set(links.map(link => link.href)).size, links.length)
-        assert.equal(links.includes(first), outcome === 'load')
+      mod.warmGameAssets()
+      assert.equal(links.length, 4, protocol)
+      const first = links[0]
+      const finish = first['on' + (outcome ?? 'load')]
+      finish()
+      finish()
+      const count = outcome === 'error' ? 4 : 5
+      assert.equal(links.length, count, protocol)
+      assert.equal(links.includes(first), outcome !== 'error')
+      const active = () => links.filter(link => link.onload)
+      assert.equal(active().length, 4)
+      active()[0].onload()
+      assert.equal(links.length, count + 1)
+      assert.equal(active().length, 4)
+      while (active().length) active()[0].onload()
+      assert.equal(links.length, outcome === 'error' ? 6 : 7)
+      assert.equal(new Set(links.map(link => link.href)).size, links.length)
+      if (outcome === 'error') {
+        mod.warmGameAssets()
+        assert.equal(links.length, 7, 'failed asset can be retried by a later attempt')
       }
+    }
+  })
+
+  await check('slow networks and blocked hints leave the router in control', 'positive', () => {
+    const source = ts.transpileModule(read('src/l12/gameEntryAssets.ts'), {
+      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+    }).outputText
+    for (const [effectiveType, limit] of [['slow-2g', 1], ['2g', 1], ['3g', 2], ['4g', 4]]) {
+      const mod = {}, links = [], connection = { effectiveType, saveData: false }
+      let blocked = true
+      const document = {
+        querySelector: () => ({ content: 'assets/a.js assets/b.css assets/c.js assets/d.css assets/e.js' }),
+        createElement: () => ({}),
+        head: {
+          querySelector: () => null,
+          append: link => { if (blocked) throw Error('blocked'); links.push(link) },
+        },
+      }
+      new Function('exports', 'require', 'navigator', 'document', 'performance', source)(
+        mod, () => ({ deploymentPath: name => '/' + name }), { connection }, document, { getEntriesByName: () => [] })
+      assert.doesNotThrow(() => mod.warmGameAssets())
+      blocked = false
+      mod.warmGameAssets()
+      assert.equal(links.length, limit)
+      connection.saveData = true
+      links[0].onload()
+      assert.equal(links.length, limit)
     }
   })
 

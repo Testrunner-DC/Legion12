@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "20261220-perf-opening-storage",
+  "date": "2026-12-20",
+  "audience": "internal",
+  "reason": "同一事务复用已经核对的账号编码。限制开局预加载并发，开局时延后快讯轮询，不改开局规则、倒计时或存储格式。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.PartitionedSnapshot.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.TransactionalStorage.cs",
+    "opcgpro-vue/src/l12/gameEntryAssets.ts",
+    "opcgpro-vue/src/l12/GamePage.vue",
+    "opcgpro-vue/src/l12/site/BattleHubPage.vue"
+  ]
+}

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { warmGameAssets } from '@/l12/gameEntryAssets'
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { connect, createSandbox, l12State } from '@/l12/net'
 import { ensureOfficialPrebuiltDecks, deckErrorBelongsToCurrentAccount, loadSavedDecksState, loadDeckCatalog, loadPrivateDeckBody,
   loadSelectedDeckName, saveSelectedDeckName, initializeDeckCache, loadSavedDecks, hasSavedDeckSelection, validateDeck, type DeckCard, type L12DeckSelectionScope,
@@ -46,6 +46,9 @@ const loadError = ref('')
 const awaitingRoom = ref(false)
 const requestError = ref('')
 const busy = computed(() => creating.value || awaitingRoom.value)
+const sandboxOpening = inject('l12-sandbox-opening', ref(false))
+watch(busy, pending => { sandboxOpening.value = pending }, { flush: 'sync' })
+onBeforeUnmount(() => { sandboxOpening.value = false })
 let roomTimer: number | undefined
 function stopWaiting() {
   window.clearTimeout(roomTimer)

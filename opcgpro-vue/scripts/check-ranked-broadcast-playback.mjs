@@ -72,6 +72,12 @@ requireContract(gamePage.includes('!tutorial && !mobileBattleDock.route')
   && gamePage.includes('l12State.pendingAction || battlePresentationBusy.value'),
   'hidden mobile tickers and busy battle presentations must yield before asking for a claim')
 
+requireContract(battleHub.includes(':defer-polling="Boolean(modeActionPending || l12State.matchFound || l12State.room?.started || l12State.game)"')
+  && ['Initiative', 'DisasterPreparation', 'Mulligan'].every(phase =>
+    gamePage.slice(gamePage.indexOf('const deferRankedTicker ='), gamePage.indexOf('))', gamePage.indexOf('const deferRankedTicker =')))
+      .includes("game.value?.phase === '" + phase + "'")),
+  'opening deck reads, match handoff and all three opening phases must defer ticker network requests')
+
 const hide = playback.indexOf('rankedBroadcastPlayback.claim = null')
 const queue = playback.indexOf('enqueueCompletion(accountId, claim)', hide)
 const background = playback.indexOf('void flushRankedBroadcastCompletions(accountId)', queue)

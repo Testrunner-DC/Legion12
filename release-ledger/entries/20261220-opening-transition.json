@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "20261220-opening-transition",
+  "date": "2026-12-20",
+  "audience": "players",
+  "title": "对局开场",
+  "changes": [
+    {
+      "category": "battle",
+      "paths": [
+        "opcgpro-vue/src/App.vue",
+        "opcgpro-vue/src/l12/site/SandboxPage.vue",
+        "opcgpro-vue/src/l12/OpeningTransition.vue"
+      ],
+      "text": "进入对局时，等待加载期间会显示对阵动画。点击画面可以跳过动画，棋盘加载好后会直接进入对局。"
+    }
+  ]
+}

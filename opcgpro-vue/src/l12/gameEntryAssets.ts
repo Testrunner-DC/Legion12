@@ -1,26 +1,22 @@
 import { deploymentPath } from './deploymentBase'
 
-// Hints only. The router still owns evaluation, stylesheet activation and recovery.
-export function warmGameAssets(options?: { awaitingDecks: boolean }) {
+// Only speculative hints share this budget. Route navigation, deck reads and
+// WebSocket commands never wait for a hint, including one that never settles.
+let inFlight = 0
+
+export function warmGameAssets(_options?: { awaitingDecks: boolean }) {
   try {
-    if ((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return
+    const network = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection
     const assets = document.querySelector<HTMLMetaElement>('meta[name="l12-game-assets"]')
-    if (!assets) return
-    // Leave two of the usual six HTTP/1.1 connections for exact-revision
-    // reads, which start after the local cache and request fingerprint checks.
-    const navigation = options?.awaitingDecks
-      ? performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined
-      : undefined
-    const constrained = navigation?.nextHopProtocol === 'http/1.1'
-    const names = assets.content.split(' ')
+    if (!assets || network?.saveData) return
+    // Keep two of the usual six HTTP/1.1 connections free even after the
+    // first response. Multiplexed transports also benefit from smaller bursts.
+    const limit = network?.effectiveType === 'slow-2g' || network?.effectiveType === '2g' ? 1
+      : network?.effectiveType === '3g' ? 2 : 4
+    const names = [...new Set(assets.content.split(' '))]
     let offset = 0
-    const resume = () => {
-      if (offset >= names.length) return
-      try { appendHints(false) } catch { /* The router retries missing assets. */ }
-    }
-    function appendHints(firstWave: boolean) {
-      let added = 0
-      while (offset < names.length) {
+    function pump() {
+      while (!network?.saveData && inFlight < limit && offset < names.length) {
         const name = names[offset++]!
         if (!/^assets\/[\w.-]+\.(js|css)$/.test(name)) continue
         const href = deploymentPath(name)
@@ -33,18 +29,27 @@ export function warmGameAssets(options?: { awaitingDecks: boolean }) {
         link.crossOrigin = ''
         link.fetchPriority = 'low'
         link.href = href
-        // Shared modules can already be present through static imports.
         if (performance.getEntriesByName(link.href, 'resource').length) continue
-        if (firstWave) link.onload = resume
-        link.onerror = () => {
-          link.remove()
-          if (firstWave) resume()
+        let settled = false
+        function finish(failed: boolean) {
+          if (settled) return
+          settled = true
+          inFlight--
+          link.onload = link.onerror = null
+          if (failed) link.remove()
+          try { pump() } catch { /* The router can still load any missing resource. */ }
         }
-        document.head.append(link)
-        if (firstWave && ++added === 4) return
+        link.onload = () => finish(false)
+        link.onerror = () => finish(true)
+        inFlight++
+        try { document.head.append(link) }
+        catch (error) {
+          if (!settled) { settled = true; inFlight-- }
+          throw error
+        }
       }
     }
-    appendHints(constrained)
+    pump()
   } catch {
     // A blocked hint must never block a player command.
   }

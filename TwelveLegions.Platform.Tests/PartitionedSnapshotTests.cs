@@ -575,6 +575,53 @@ public sealed class PartitionedSnapshotTests(Xunit.Abstractions.ITestOutputHelpe
     }
 
     [Fact]
+    public void LargeAccountTailMatchesCanonicalBytesAndRollsBackAfterFailedCommit()
+    {
+        using var f = new RankedIdentityFixture();
+        var store = f.Store;
+        var owner = f.CreateAccount("encodedtail");
+        var accounts = Rows(store, "Accounts");
+        var rowType = accounts.GetType().GetGenericArguments()[0];
+        for (var i = 0; i < 256; i++)
+        {
+            var row = Activator.CreateInstance(rowType, nonPublic: true)!;
+            rowType.GetProperty("Username")!.SetValue(row, $"large{i}");
+            rowType.GetProperty("DisabledReason")!.SetValue(row, "合成 ],\"Accounts\": [ 边界");
+            accounts.Add(row);
+        }
+        SeedHistory(store);
+        store.ApplyResponsePreference(owner.Id, L12GameEngine.ValidOnlyResponseMode, "account-tail");
+        Assert.True(store.LastSavePatchedCore);
+        var options = (JsonSerializerOptions)typeof(L12PlatformStore)
+            .GetField("TailOptions", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        var expected = JsonSerializer.Serialize(State(store), options);
+        using (var db = new SqliteConnection($"Data Source={Path.ChangeExtension(f.Path, ".db")};Pooling=False"))
+        {
+            db.Open();
+            using var query = db.CreateCommand();
+            query.CommandText = "SELECT snapshot_json FROM platform_state";
+            Assert.Equal(expected, ((string)query.ExecuteScalar()!).TrimEnd(' '));
+        }
+        var prior = store.Version;
+        store.StorageFailureInjector = stage =>
+        {
+            if (stage == "after-rollback-serialize") throw new IOException("account tail rollback");
+        };
+        try
+        {
+            Assert.Throws<L12PlatformStorageUnavailableException>(() =>
+                store.ApplyResponsePreference(owner.Id, L12GameEngine.DefaultResponseMode, "account-tail-fault"));
+        }
+        finally { store.StorageFailureInjector = null; }
+        Assert.Equal(prior, store.Version);
+        Assert.Equal(expected, JsonSerializer.Serialize(State(store), options));
+        VerifyCore(f.Path);
+        var reopened = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        Assert.Equal(L12GameEngine.ValidOnlyResponseMode, reopened.ResponsePreference(owner.Id));
+        Assert.Equal(accounts.Count, Rows(reopened, "Accounts").Count);
+    }
+
+    [Fact]
     public void ReopenRollbackRemainsCompleteWhenFirstCommitFails()
     {
         using var f = new RankedIdentityFixture();

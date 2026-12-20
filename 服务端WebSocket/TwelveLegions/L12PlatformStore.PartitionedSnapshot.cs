@@ -138,6 +138,26 @@ public sealed partial class L12PlatformStore
             && FixedEquals(proof.HistoryHash, HistoryHash(data));
     }
 
+    // A single write transaction may lend the exact account array it already
+    // encoded for the SQL tail to its in-memory rollback member. Never keep a
+    // plaintext copy in a generation, or use this lease after a failed patch.
+    private sealed class RollbackAccounts : IDisposable
+    {
+        internal const int MinimumRows = 256;
+        internal static ReadOnlySpan<byte> Prefix => "{\"Accounts\":"u8;
+        internal static readonly JsonSerializerOptions Remaining = CreatePlatformJsonOptions(
+            false, false, false, false, false, versionTail: true, suffixOnly: true, omitAccounts: true);
+        private byte[]? _bytes;
+        private int _length;
+        internal void Take(byte[] bytes, int length) => (_bytes, _length) = (bytes, length);
+        internal ReadOnlyMemory<byte> Json => _bytes is null ? default : _bytes.AsMemory(Prefix.Length, _length);
+        public void Dispose()
+        {
+            if (_bytes is not null) ArrayPool<byte>.Shared.Return(_bytes, clearArray: true);
+            _bytes = null;
+        }
+    }
+
     private sealed class SuffixFullException : Exception { }
 
     private sealed class SuffixBuffer(byte[] bytes, int size) : MemoryStream(bytes, 0, size, writable: true)
@@ -157,10 +177,29 @@ public sealed partial class L12PlatformStore
     // A non-expandable buffer caps peak memory even for a very large new property.
     // Replacing the opening brace with a comma yields the exact JSON continuation.
     private static bool WriteSuffix(DataFile data, byte[] destination, int capacity, out int used)
+        => WriteSuffix(data, destination, capacity, out used, false, out _);
+
+    private static bool WriteSuffix(DataFile data, byte[] destination, int capacity, out int used,
+        bool splitAccounts, out int accountLength)
     {
-        used = 0;
+        used = accountLength = 0;
         using var output = new SuffixBuffer(destination, capacity);
-        try { JsonSerializer.Serialize(output, data, SuffixOptions); }
+        try
+        {
+            if (!splitAccounts) JsonSerializer.Serialize(output, data, SuffixOptions);
+            else
+            {
+                // Accounts is the first non-historical field in the canonical tail.
+                // Use serializer boundaries only. No marker search in user content.
+                output.Write(RollbackAccounts.Prefix);
+                JsonSerializer.Serialize(output, data.Accounts, PlatformMigrationJsonOptions);
+                var boundary = checked((int)output.Position);
+                accountLength = boundary - RollbackAccounts.Prefix.Length;
+                JsonSerializer.Serialize(output, data, RollbackAccounts.Remaining);
+                if (boundary >= output.Position || destination[boundary] != (byte)'{') return false;
+                destination[boundary] = (byte)',';
+            }
+        }
         catch (SuffixFullException) { return false; }
         used = checked((int)output.Position);
         if (used < 3 || destination[0] != (byte)'{' || destination[used - 1] != (byte)'}') return false;
@@ -210,7 +249,7 @@ public sealed partial class L12PlatformStore
 
     private CoreSnapshot PrepareSmallMutation(SqliteConnection connection, SqliteTransaction transaction,
         long expected, bool eligible, ref L12SavePhases phases, out bool patched, out bool skipped,
-        out HistoryCheck historyCheck, out int capacity)
+        out HistoryCheck historyCheck, out int capacity, RollbackAccounts? accounts)
     {
         patched = skipped = false;
         historyCheck = default;
@@ -226,7 +265,7 @@ public sealed partial class L12PlatformStore
             var suffix = ArrayPool<byte>.Shared.Rent(proof.Capacity);
             try
             {
-                if (WriteSuffix(_data, suffix, proof.Capacity, out _))
+                if (WriteSuffix(_data, suffix, proof.Capacity, out _, accounts is not null, out var accountLength))
                 {
                     phases.Prepare = phases.ElapsedMs();
                     phases.Start();
@@ -252,6 +291,11 @@ public sealed partial class L12PlatformStore
                         patched = skipped = true;
                         historyCheck = new HistoryCheck(anchor, verified);
                         capacity = proof.Capacity;
+                        if (accounts is not null)
+                        {
+                            accounts.Take(suffix, accountLength);
+                            suffix = null;
+                        }
                         return new(new StreamedCoreSnapshot(_data, anchor.CoreBytes, true), next!);
                     }
                     // Keep the failed SQL probe separate from both preparation passes.
@@ -260,7 +304,7 @@ public sealed partial class L12PlatformStore
                 }
                 else phases.SuffixOutcome = "no-space";
             }
-            finally { ArrayPool<byte>.Shared.Return(suffix, clearArray: true); }
+            finally { if (suffix is not null) ArrayPool<byte>.Shared.Return(suffix, clearArray: true); }
         }
         var snapshot = MeasureCoreSnapshot(_data, connection, transaction, reserveSuffix: true);
         phases.Prepare += phases.ElapsedMs();
@@ -452,7 +496,7 @@ public sealed partial class L12PlatformStore
     // A null capacity is only used on open, when the instance has no _data
     // yet. Build the rollback and the proof from the same hydrated generation.
     private byte[] PreparePartitionedRollback(DataFile data, string checksum, HistoryCheck historyCheck,
-        int coreBytes, int? capacity, out bool reused)
+        int coreBytes, int? capacity, out bool reused, ReadOnlyMemory<byte> accounts = default)
     {
         using var metric = L12PlatformOperationMetrics.Measure(L12PlatformOperationPhase.RollbackGzip);
         CompactRuntimeDeckDomain(data);
@@ -474,7 +518,10 @@ public sealed partial class L12PlatformStore
                 first = false;
                 JsonSerializer.Serialize(fields, property.Name, PlatformMigrationJsonOptions);
                 fields.WriteByte((byte)':');
-                JsonSerializer.Serialize(fields, property.Get(data), property.PropertyType, PlatformMigrationJsonOptions);
+                if (!history && property.Name == nameof(DataFile.Accounts) && !accounts.IsEmpty)
+                    fields.Write(accounts.Span);
+                else
+                    JsonSerializer.Serialize(fields, property.Get(data), property.PropertyType, PlatformMigrationJsonOptions);
             }
             if (history) output.WriteByte((byte)'}');
             if (prefix is not null) capacity = RecoverSuffixCapacity(data, prefix, coreBytes, checksum);

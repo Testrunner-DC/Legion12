@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { directorRanked, directorTournament } from '@/l12/game/directorMode'
-import { defineAsyncComponent, computed, onBeforeUnmount, onMounted, watch } from 'vue'
+import { defineAsyncComponent, computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+import OpeningTransition from '@/l12/OpeningTransition.vue'
 import { useRoute } from 'vue-router'
 import { l12State, startAutomaticConnection, stopAutomaticConnection } from '@/l12/net'
 import { authState, platformState, updateAudioPreferences } from '@/l12/platform'
@@ -17,6 +18,8 @@ import { deckEditorPortrait, useDeckEditorViewport } from '@/l12/deckEditorViewp
 import '@/l12/mobileViewport.css'
 
 const route = useRoute()
+const sandboxOpening = ref(false)
+provide('l12-sandbox-opening', sandboxOpening)
 const broadcasting = computed(() => directorRanked.value || !!directorTournament.value)
 const DirectorRun = defineAsyncComponent(() => import('@/l12/game/DirectorRun.vue'))
 const immersive = computed(() => route.meta.immersive === true)
@@ -137,6 +140,7 @@ watch(() => [platformState.token, authState.verified] as const, ([token, verifie
        the battle host's z-index, so it must come after the route surface: equal z-index paints in
        DOM order, and as the first child every effect was hidden behind the board. -->
   <div id="l12-landscape-teleports"><div id="l12-notification-rail" /></div>
+  <OpeningTransition v-if="route.path !== '/game' && !immersive && !route.meta.replay && !l12State.director && !broadcasting" :sandbox="sandboxOpening" />
   <template v-if="!l12State.director && !broadcasting">
   <GlobalBugFeedback />
   <FriendChallengeNotifications v-if="showFriendChallengeNotifications" />

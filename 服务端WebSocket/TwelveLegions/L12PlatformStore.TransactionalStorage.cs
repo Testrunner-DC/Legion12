@@ -449,6 +449,8 @@ public sealed partial class L12PlatformStore
             phases.AdmissionAndAudit = phases.ElapsedMs();
             phases.Start();
             HistoryCheck historyCheck = default;
+            using var encodedAccounts = eligible && _data.Accounts.Count >= RollbackAccounts.MinimumRows
+                ? new RollbackAccounts() : null;
             var suffixCapacity = 0;
             bool patched = false, skipped = false;
             if (audioOnly is not null)
@@ -481,7 +483,7 @@ public sealed partial class L12PlatformStore
                 StorageFailureInjector?.Invoke("before-snapshot-write");
                 phases.DomainSync = phases.ElapsedMs();
                 var snapshot = PrepareSmallMutation(connection, transaction, expectedRevision, eligible,
-                    ref phases, out patched, out skipped, out historyCheck, out suffixCapacity);
+                    ref phases, out patched, out skipped, out historyCheck, out suffixCapacity, encodedAccounts);
                 if (privateDeckObjectWrite) StorageFailureInjector?.Invoke("before-private-deck-snapshot");
                 // Reuse the size already computed by the serializer. Never walk the snapshot again.
                 snapshotBytes = snapshot.JsonValue switch
@@ -512,7 +514,7 @@ public sealed partial class L12PlatformStore
                 ? PrepareAudioRollback(audioOnly, expectedRevision)
                 : snapshotBytes >= LargeCoreBytes && snapshotChecksum is not null
                 ? PreparePartitionedRollback(_data, snapshotChecksum, historyCheck, checked((int)snapshotBytes),
-                    suffixCapacity, out reusedHistory)
+                    suffixCapacity, out reusedHistory, encodedAccounts?.Json ?? default)
                 : SerializeRollbackState(_data);
             phases.RollbackImage = phases.ElapsedMs();
             phases.Start();
@@ -1324,7 +1326,7 @@ public sealed partial class L12PlatformStore
 
     private static JsonSerializerOptions CreatePlatformJsonOptions(bool writeIndented, bool includeAuditLedger,
         bool includeSessions, bool includeLoginThrottles, bool includeAccountRelationships, bool coreProof = false,
-        bool versionTail = false, bool suffixOnly = false)
+        bool versionTail = false, bool suffixOnly = false, bool omitAccounts = false)
     {
         var resolver = new DefaultJsonTypeInfoResolver();
         resolver.Modifiers.Add(typeInfo =>
@@ -1340,6 +1342,8 @@ public sealed partial class L12PlatformStore
                         field.Order = -1;
                         if (suffixOnly) field.ShouldSerialize = static (_, _) => false;
                     }
+                    else if (omitAccounts && field.Name == nameof(DataFile.Accounts))
+                        field.ShouldSerialize = static (_, _) => false;
                     else if (field.Name == nameof(DataFile.Version))
                     {
                         field.Order = int.MaxValue - 1;

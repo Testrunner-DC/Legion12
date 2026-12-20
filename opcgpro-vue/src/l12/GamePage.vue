@@ -346,6 +346,7 @@ const osirisSequencePlaying = computed(() => Boolean(osirisSequenceKey.value
 const { presentationListener: battlePresentationListener,
   resultReady: gameOverPresentationReady, presentationBusy: battlePresentationBusy } = createGameOverPresentationHandoff()
 const deferRankedTicker = computed(() => Boolean(l12State.pendingAction || battlePresentationBusy.value
+  || game.value?.phase === 'Initiative' || game.value?.phase === 'DisasterPreparation' || game.value?.phase === 'Mulligan'
   || osirisSequencePlaying.value || l12State.leavingRoom || l12State.status !== 'online'
   || l12State.recoveryPhase !== 'snapshot-acknowledged'))
 const actionStatus = computed(() => {
