@@ -312,9 +312,14 @@ public sealed partial class L12PlatformStore
         {
             var kind = RequireSiteKind(draft.Kind);
             // Reject an invalid structured body before adding or mutating a live draft row.
+            if (kind == "news" && draft.Body is { Length: > 100_000 } && TryParseStructuredArticleBody(draft.Body, out var oversized))
+            {
+                oversized.Dispose();
+                throw new ArgumentException("资讯正文超过 100000 字符，请精简后重试");
+            }
             var body = kind == "video" ? string.Empty : Limit(draft.Body, 100_000);
-            if (kind == "news") ValidateStructuredArticleBody(body, publishing: false);
             var row = string.IsNullOrWhiteSpace(draft.Id) ? null : FindArticle(draft.Id);
+            if (kind == "news") ValidateStructuredArticleBody(body, publishing: false, actor, row?.Body);
             if (row is null)
             {
                 row = new ArticleRow
@@ -525,6 +530,8 @@ public sealed partial class L12PlatformStore
                 {
                     if (block.ValueKind != JsonValueKind.Object || !block.TryGetProperty("type", out var type)
                         || type.ValueKind != JsonValueKind.String) return "";
+                    if (type.GetString() is "seasonDisasters" or "seasonRestrictions")
+                        return JsonString(block, "seasonName") + (type.GetString() == "seasonDisasters" ? " · 赛季天灾" : " · 赛季禁限");
                     var key = type.GetString() is "image" or "card" ? "caption" : "text";
                     return block.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : "";
                 }));
@@ -647,15 +654,72 @@ public sealed partial class L12PlatformStore
         }
     }
 
-    private void ValidateStructuredArticleBody(string? body, bool publishing)
+    private static Dictionary<string, JsonElement> SavedSeasonBlocks(string? body)
+    {
+        var saved = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        if (!TryParseStructuredArticleBody(body, out var document)) return saved;
+        using (document)
+        {
+            if (document.RootElement.TryGetProperty("blocks", out var blocks) && blocks.ValueKind == JsonValueKind.Array)
+                foreach (var block in blocks.EnumerateArray())
+                    if (block.ValueKind == JsonValueKind.Object && JsonString(block, "type") is "seasonDisasters" or "seasonRestrictions")
+                        saved[JsonString(block, "id")] = block.Clone();
+        }
+        return saved;
+    }
+
+    private void ValidateSeasonArticleBlock(JsonElement block, bool publishing, L12AccountView? actor,
+        IReadOnlyDictionary<string, JsonElement> saved)
+    {
+        var type = JsonString(block, "type");
+        var id = JsonString(block, "id");
+        var sourceSlot = JsonString(block, "sourceSlot");
+        var field = type == "seasonDisasters" ? "disasterCardIds" : "cardRestrictions";
+        RequireOnlyProperties(block, "id", "type", "seasonId", "seasonName", "revision", "sourceSlot", field);
+        if (sourceSlot is not ("current" or "next")
+            || !block.TryGetProperty(field, out var values) || values.ValueKind != JsonValueKind.Array)
+            throw new ArgumentException("赛季组件来源或内容无效");
+        if (type == "seasonRestrictions")
+            foreach (var entry in values.EnumerateArray())
+            {
+                if (entry.ValueKind != JsonValueKind.Object) throw new ArgumentException("赛季禁限条目必须是对象");
+                RequireOnlyProperties(entry, "cardId", "maxCopies", "masterId", "excludedMasterIds");
+            }
+
+        // Saved blocks stay pinned even after rollover, deletion or revision of their source.
+        if (publishing || saved.TryGetValue(id, out var previous) && JsonElement.DeepEquals(previous, block)) return;
+        if (actor is null || !L12Authorization.HasPermission(actor, L12Permission.AdminOperationsRead))
+            throw new ArgumentException("新增或更新赛季组件需要运营配置读取权限");
+        var season = _data.SeasonDefinitions.SingleOrDefault(item =>
+            item.LifecycleStatus == (sourceSlot == "next" ? "draft" : "active"));
+        if (season is null) throw new ArgumentException("所选赛季已不存在，请重新选择或移除组件");
+        // Compare only the exact public projection. Never serialize the whole draft or its private reasons.
+        var expected = new Dictionary<string, object>
+        {
+            ["id"] = id, ["type"] = type, ["sourceSlot"] = sourceSlot,
+            ["seasonId"] = season.SeasonId, ["seasonName"] = season.Name, ["revision"] = season.Revision,
+            [field] = type == "seasonDisasters"
+                ? season.Configuration.DisasterPool.CardIds
+                : season.Configuration.CardRestrictions.Select(rule => new L12PublicTournamentCardRestrictionView(
+                    rule.CardId, rule.MaxCopies, rule.MasterId, rule.ExcludedMasterIds)),
+        };
+        if (!JsonElement.DeepEquals(block, JsonSerializer.SerializeToElement(expected, ArticleSeasonJson)))
+            throw new ArgumentException("赛季组件与已保存的赛季版本不一致，请更新组件后重试");
+    }
+
+    private static readonly JsonSerializerOptions ArticleSeasonJson = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    private void ValidateStructuredArticleBody(string? body, bool publishing,
+        L12AccountView? actor = null, string? previousBody = null)
     {
         if (!TryParseStructuredArticleBody(body, out var document)) return;
         using (document)
         {
             var root = document.RootElement;
-            foreach (var property in root.EnumerateObject())
-                if (property.Name is not ("format" or "version" or "blocks"))
-                    throw new ArgumentException($"结构化正文包含未允许的根字段：{property.Name}");
+            RequireOnlyProperties(root, "format", "version", "blocks");
             if (!root.TryGetProperty("version", out var version) || !version.TryGetInt32(out var schema) || schema != 1)
                 throw new ArgumentException("结构化正文版本必须为 1");
             if (!root.TryGetProperty("blocks", out var blocks) || blocks.ValueKind != JsonValueKind.Array ||
@@ -665,6 +729,7 @@ public sealed partial class L12PlatformStore
             var ids = new HashSet<string>(StringComparer.Ordinal);
             var hasContent = false;
             IReadOnlyDictionary<string, L12AlternateArtView>? articleArts = null;
+            Dictionary<string, JsonElement>? savedSeasons = null;
             foreach (var block in blocks.EnumerateArray())
             {
                 if (block.ValueKind != JsonValueKind.Object) throw new ArgumentException("正文内容块必须是对象");
@@ -729,6 +794,12 @@ public sealed partial class L12PlatformStore
                     continue;
                 }
 
+                if (type is "seasonDisasters" or "seasonRestrictions")
+                {
+                    ValidateSeasonArticleBlock(block, publishing, actor, savedSeasons ??= SavedSeasonBlocks(previousBody));
+                    hasContent = true;
+                    continue;
+                }
                 if (type == "publicDeck")
                 {
                     RequireOnlyProperties(block, "id", "type", "reference");
@@ -797,8 +868,9 @@ public sealed partial class L12PlatformStore
 
     private static void RequireOnlyProperties(JsonElement element, params string[] allowed)
     {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var property in element.EnumerateObject())
-            if (!allowed.Contains(property.Name, StringComparer.Ordinal))
+            if (!seen.Add(property.Name) || !allowed.Contains(property.Name, StringComparer.Ordinal))
                 throw new ArgumentException($"结构化正文包含未允许字段：{property.Name}");
     }
 

@@ -9,7 +9,7 @@ import { compareDeckCards } from './deckOrdering'
 import { createDeckImageBlob, downloadDeckImage } from './site/deckShare'
 import { samplePublicDeckOpeningHand } from './site/publicDeckHands'
 import {
-  MAIN_DECK_TYPES, automaticExtraCardIdsForMaster, derivedExtraCardIdsForMaster, buildMoraleDeck, cardProductLabels, deckProductOptions, deckCountSummary, deleteDeck, doesNotCountTowardMainDeck, effectiveDeckLimit, enableRepresentativeCards, ensureOfficialPrebuiltDecks, filterableCardCost, isDerivedSpecialCard, loadDeckCatalog, loadSavedDecks, loadSavedDecksState, deckErrorBelongsToCurrentAccount, normalOpeningHandCopies, trialCapacityForMaster,
+  MAIN_DECK_TYPES, automaticExtraCardIdsForMaster, derivedExtraCardIdsForMaster, buildMoraleDeck, cardProductLabels, deckProductOptions, deckCountSummary, deleteDeck, doesNotCountTowardMainDeck, effectiveDeckLimit, resolveDeckRestriction, enableRepresentativeCards, ensureOfficialPrebuiltDecks, filterableCardCost, isDerivedSpecialCard, loadDeckCatalog, loadSavedDecks, loadSavedDecksState, deckErrorBelongsToCurrentAccount, normalOpeningHandCopies, trialCapacityForMaster,
   loadPrivateDeckBody, loadPrivateDeckSummaryPage, uniqueDeckCopyName, saveDeck, validateDeck, initializeDeckCache, loadLegacyDeckImports, legacyDeckCacheCandidates, legacyDeckImportWarning, deckCacheReady, whenDeckCacheReady, type DeckCard,
   type PrivateDeckSummary, type PrivateDeckSummaryPage, type SavedL12Deck,
 } from './decks'
@@ -418,8 +418,7 @@ const benchTotal = computed(() => benchEntries.value.reduce((sum, entry) => sum 
 const moraleCards = computed(() => moraleIds.value.map(id => byId.value.get(id)).filter((card): card is DeckCard => Boolean(card)))
 
 function restrictionFor(cardId: string) {
-  return operationsRestrictions.value.find(rule => rule.cardId === cardId && rule.masterId === masterId.value)
-    ?? operationsRestrictions.value.find(rule => rule.cardId === cardId && !rule.masterId)
+  return resolveDeckRestriction(cardId, masterId.value, operationsRestrictions.value)
 }
 function allowedCopies(card: DeckCard) {
   return effectiveDeckLimit(card, masterId.value)

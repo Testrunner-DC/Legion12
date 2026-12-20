@@ -420,7 +420,7 @@ export interface SecurityStatus {
 }
 export interface OperationsSeasonConfig { id: string; name: string; status: string; startsAt?: string; endsAt?: string }
 export interface OperationsDisasterPoolConfig { cardIds: string[]; annihilationLocked: boolean }
-export interface OperationsCardRestriction { cardId: string; maxCopies: number; reason?: string; masterId?: string }
+export interface OperationsCardRestriction { cardId: string; maxCopies: number; reason?: string; masterId?: string; excludedMasterIds?: string[] }
 export interface OperationsMatchMode { id: string; name: string; enabled: boolean }
 export interface OperationsMaintenanceConfig { enabled: boolean; message: string; startsAt?: string; endsAt?: string; advanceBroadcastHours: number; expectedDurationHours: number }
 export interface OperationsAnnouncementConfig { id: string; content: string; enabled: boolean; sortOrder: number; startsAt?: string; endsAt?: string }
@@ -1006,7 +1006,7 @@ export interface PublicTournamentMatch {
 }
 export interface PublicTournamentRules {
   ruleset: string; disasterMode: TournamentDisasterMode; banList: string; disasterCardIds: string[]
-  cardRestrictions: Array<Pick<OperationsCardRestriction, 'cardId' | 'maxCopies' | 'masterId'>>; deckVisibility: TournamentDeckVisibility; swissRounds: number
+  cardRestrictions: Array<Pick<OperationsCardRestriction, 'cardId' | 'maxCopies' | 'masterId' | 'excludedMasterIds'>>; deckVisibility: TournamentDeckVisibility; swissRounds: number
   cutSize?: number; lateGraceMinutes: number; timeControl: RankedTimeControlConfig
 }
 export type AwardList = Pick<TournamentDeckSnapshot, 'masterId' | 'cardIds' | 'moraleIds' | 'specialIds'>

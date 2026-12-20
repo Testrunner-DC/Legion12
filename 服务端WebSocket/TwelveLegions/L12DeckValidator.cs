@@ -123,10 +123,7 @@ public static class L12DeckValidator
         var bench = MergeCounts(submission.Bench ?? []);
         var restrictions = (cardRestrictions ?? []).ToArray();
         L12CardRestrictionConfig? ResolveRestriction(string cardId)
-            => restrictions.FirstOrDefault(item => string.Equals(item.CardId, cardId, StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(item.MasterId, master.Id, StringComparison.OrdinalIgnoreCase))
-               ?? restrictions.FirstOrDefault(item => string.Equals(item.CardId, cardId, StringComparison.OrdinalIgnoreCase)
-                    && string.IsNullOrWhiteSpace(item.MasterId));
+            => L12CardRestrictionConfig.Resolve(restrictions, cardId, master.Id);
         var restricted = MergeCounts(main.Concat(morale).Concat(special).Append(new(master.Id, 1)))
             .Select(card => new { Id = card.CardId, Count = card.Quantity, Rule = ResolveRestriction(card.CardId) })
             .FirstOrDefault(item => item.Rule is not null && item.Count > item.Rule.MaxCopies);

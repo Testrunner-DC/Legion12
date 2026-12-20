@@ -6,6 +6,7 @@ import CardImage from '@/l12/CardImage.vue'
 import CatalogCardDetails from '@/l12/CatalogCardDetails.vue'
 import DeckCover from '@/l12/DeckCover.vue'
 import ArticleInlineText from './ArticleInlineText.vue'
+import ArticleSeasonSummary from './ArticleSeasonSummary.vue'
 import { settlePublicDeckRead, validatePublicDeckCurrent } from './publicDeckRead'
 import { articleCardFor } from './articleCardArt'
 import { articleInlineRuns, articleListItems, parseArticleBody, type ArticleBlock, type ArticleCardBlock, type ArticleImageBlock, type ArticlePublicDeckBlock, type ArticleTextBlock } from './articleBlocks'
@@ -226,6 +227,8 @@ onBeforeUnmount(() => {
       <blockquote v-else-if="item.block.type === 'quote'" :style="alignStyle(item.block)"><ArticleInlineText :runs="runs(item.block)"/></blockquote>
       <ul v-else-if="item.block.type === 'bulletList'" :style="alignStyle(item.block)"><li v-for="listItem in articleListItems(item.block.text)" :key="`${item.block.id}-${listItem.from}`"><ArticleInlineText :runs="runs(item.block, listItem.from, listItem.to)"/></li></ul>
       <ol v-else-if="item.block.type === 'orderedList'" :style="alignStyle(item.block)"><li v-for="listItem in articleListItems(item.block.text)" :key="`${item.block.id}-${listItem.from}`"><ArticleInlineText :runs="runs(item.block, listItem.from, listItem.to)"/></li></ol>
+      <ArticleSeasonSummary v-else-if="item.block.type === 'seasonDisasters' || item.block.type === 'seasonRestrictions'"
+        :block="item.block" :cards="catalog"/>
       <hr v-else-if="item.block.type === 'divider'">
       <figure v-else-if="item.block.type === 'image' && imageFor(item.block)">
         <button type="button" class="image-zoom-trigger" :aria-label="`查看完整图片：${item.block.alt || imageFor(item.block)?.altText || '正文插图'}`" @click="openZoom(item.block)">

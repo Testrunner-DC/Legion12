@@ -50,6 +50,38 @@ public sealed class ControlPlanePhaseFourTournamentTests
         finally { Directory.Delete(root, true); }
     }
 
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    public void TournamentChecksGeneralExemptionAndSpecificRestriction(bool exempt, bool specific, bool accepted)
+    {
+        var root = TempRoot();
+        try
+        {
+            var store = new L12PlatformStore(Path.Combine(root, "platform.json"));
+            var admin = store.Login("Admin", "L12master").Account!;
+            var organizer = Promote(store, admin, "RuleExcept", "organizer");
+            Assert.True(L12DeckCodeCodec.TryDecode(OrganizerDeckCode, out var deck));
+            var card = deck!.CardIds.First();
+            var rules = new List<L12CardRestrictionConfig>
+            {
+                new(card, 0, "Private reason", ExcludedMasterIds: exempt ? [deck.MasterId] : null),
+            };
+            if (specific) rules.Add(new(card, 0, MasterId: deck.MasterId));
+            var tournament = global::TwelveLegions.Platform.Tests.TournamentTestSetup.CreateWithRegisteredOrganizer(
+                store, organizer, CreatePayload() with { CardRestrictions = rules }, Context("test-event-exemptions"), true);
+            var snapshot = tournament.Rules.CardRestrictions.First(item => item.MasterId is null);
+            Assert.Equal(exempt, snapshot.ExcludedMasterIds?.Contains(deck.MasterId) == true);
+            var checkIn = () => store.PreCheckInTournament(organizer, tournament.Id,
+                new L12TournamentPreCheckInPayload("Organizer Deck", OrganizerDeckCode), tournament.Version,
+                Context("exemption-checkin"), true);
+            if (accepted) Assert.NotNull(checkIn());
+            else Assert.Contains("禁止", Assert.Throws<ArgumentException>(() => checkIn()).Message);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     [Fact]
     public void TournamentPermissionsAndAccountScopeAreBothRequired()
     {

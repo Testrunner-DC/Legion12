@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-20",
+  "id": "20261220-restriction-scopes",
+  "audience": "players",
+  "title": "构筑禁限与主宰例外",
+  "changes": [
+    {
+      "category": "rules",
+      "paths": [
+        "opcgpro-vue/src/l12/L12DeckEditor.vue",
+        "opcgpro-vue/src/l12/decks.ts",
+        "opcgpro-vue/src/l12/platform.ts",
+        "opcgpro-vue/src/l12/site/ConstructionRuleEditor.vue",
+        "opcgpro-vue/src/l12/site/RulesCardSummary.vue",
+        "服务端WebSocket/TwelveLegions/L12DeckValidator.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.Operations.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.PublicBrowsing.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.Seasons.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.Tournaments.cs"
+      ],
+      "text": "赛季和赛事的禁限按卡牌分组。同一卡牌下，携带上限相同的主宰会列在一起。通用限制可指定例外主宰，专属规则优先，基础构筑上限仍然有效。"
+    }
+  ]
+}

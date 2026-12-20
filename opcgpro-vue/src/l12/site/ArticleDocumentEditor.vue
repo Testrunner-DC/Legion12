@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { alternateArtApi, type PublicDeckSummary, type SiteMedia } from '@/l12/platform'
+import { alternateArtApi, hasPermission, type PublicDeckSummary, type SiteMedia } from '@/l12/platform'
 import { loadDeckCatalog } from '@/l12/decks'
 import SingleCardPicker from '@/l12/SingleCardPicker.vue'
 import { articleCardPickerItems, type ArticleCardPickerItem } from './articleCardArt'
@@ -8,7 +8,8 @@ import ArticleContentRenderer from './ArticleContentRenderer.vue'
 import MediaUploadField from './MediaUploadField.vue'
 import SiteMediaPicker from './SiteMediaPicker.vue'
 import PublicDeckPicker from './PublicDeckPicker.vue'
-import { articleBlockId, articleInlineRuns, articleListItems, articlePublicDeckReference, cleanArticleAlternateArtId, cleanArticleCardCaption, cleanArticleCardId, isArticleTextBlock, newArticleTextBlock, normalizeArticleBlockIds, parseArticleBody, safeArticleHref, serializeArticleBody, type ArticleBlock, type ArticleBodyDocument, type ArticleMark, type ArticleMarkType, type ArticleTextAlign, type ArticleTextBlock } from './articleBlocks'
+import ArticleSeasonPicker from './ArticleSeasonPicker.vue'
+import { isArticleSeasonBlock, type ArticleSeasonBlock, type ArticleSeasonBlockType, articleBlockId, articleInlineRuns, articleListItems, articlePublicDeckReference, cleanArticleAlternateArtId, cleanArticleCardCaption, cleanArticleCardId, isArticleTextBlock, newArticleTextBlock, normalizeArticleBlockIds, parseArticleBody, safeArticleHref, serializeArticleBody, type ArticleBlock, type ArticleBodyDocument, type ArticleMark, type ArticleMarkType, type ArticleTextAlign, type ArticleTextBlock } from './articleBlocks'
 
 const props = withDefaults(defineProps<{ modelValue?: string; media?: SiteMedia[] }>(), { modelValue: '', media: () => [] })
 const emit = defineEmits<{ 'update:modelValue': [value: string]; 'media-uploaded': [value: SiteMedia]; notice: [value: string] }>()
@@ -36,6 +37,8 @@ let pickerGeneration = 0
 let editorDisposed = false
 const cardCaption = ref('')
 const deckPanel = ref(false)
+const canReadSeason = computed(() => hasPermission('admin.operations.read'))
+const seasonPanel = ref<{ type: ArticleSeasonBlockType; current?: ArticleSeasonBlock; afterId?: string; context: string }>()
 const editingEmbed = ref<HTMLElement | null>(null)
 const recentMedia = ref<SiteMedia[]>([])
 const HISTORY_DEBOUNCE_MS = 700
@@ -50,7 +53,7 @@ const canUndo = computed(() => historyIndex.value > 0 || historyPending.value)
 const canRedo = computed(() => !historyPending.value && historyIndex.value < history.value.length - 1)
 const characterCount = computed(() => articleDocument.value.blocks.reduce((sum, block) => sum + (isArticleTextBlock(block) ? block.text.length : 0), 0))
 const imageCount = computed(() => articleDocument.value.blocks.filter(block => block.type === 'image').length)
-const embedCount = computed(() => articleDocument.value.blocks.filter(block => block.type === 'card' || block.type === 'publicDeck').length)
+const embedCount = computed(() => articleDocument.value.blocks.filter(block => block.type === 'card' || block.type === 'publicDeck' || isArticleSeasonBlock(block)).length)
 const editingDeckReference = computed(() => editingEmbed.value?.dataset.articleEmbed === 'publicDeck'
   ? editingEmbed.value.dataset.embedValue || '' : '')
 
@@ -71,6 +74,12 @@ function blockHtml(block: ArticleBlock) {
   if (block.type === 'divider') return `<hr data-block-id="${id}">`
   if (block.type === 'card') return embedHtml('card', block.cardId, block.cardId, block.id, block.caption, block.alternateArtId)
   if (block.type === 'publicDeck') return embedHtml('publicDeck', block.reference, block.reference, block.id)
+  if (isArticleSeasonBlock(block)) {
+    const kind = block.type === 'seasonDisasters' ? '赛季天灾' : '赛季禁限'
+    const count = block.type === 'seasonDisasters' ? `${block.disasterCardIds.length} 张` : `${block.cardRestrictions.length} 条规则`
+    const source = block.sourceSlot === 'next' ? '下赛季草稿' : '当前赛季'
+    return `<aside class="article-embed-placeholder season-placeholder" data-block-id="${id}" data-article-embed="${block.type}" contenteditable="false"><b>${kind}</b><span>${escapeHtml(block.seasonName)} · ${escapeHtml(block.seasonId || '待编号')} · r${block.revision} · ${count}<br>插入时来源 · ${source}</span><button type="button" data-edit-embed>更新${kind}</button><button type="button" data-remove-embed>删除${kind}</button></aside>`
+  }
   if (block.type === 'image') {
     const media = mediaFor(block.mediaAssetId)
     if (!media) return ''
@@ -151,6 +160,8 @@ function listBlock(element: HTMLElement, type: 'bulletList' | 'orderedList'): Ar
   return { id: element.dataset.blockId || '', type, text, marks: normalizeMarks(marks, text.length), align: elementAlign(element) }
 }
 function parseCanvas(): ArticleBodyDocument {
+  // Editable markup holds only a reference to the immutable season snapshot.
+  const seasons = new Map(articleDocument.value.blocks.filter(isArticleSeasonBlock).map(block => [block.id, block]))
   const blocks: ArticleBlock[] = []
   const elements: { element: HTMLElement; blockIndex: number }[] = []
   for (const node of canvas.value?.childNodes || []) {
@@ -164,6 +175,10 @@ function parseCanvas(): ArticleBodyDocument {
       blocks.push({ id: node.dataset.blockId || '', type: 'card', cardId: (node.dataset.embedValue || '').slice(0, 100), ...(alternateArtId ? { alternateArtId } : {}), ...(caption ? { caption } : {}) })
     }
     else if (node.dataset.articleEmbed === 'publicDeck') blocks.push({ id: node.dataset.blockId || '', type: 'publicDeck', reference: (node.dataset.embedValue || '').slice(0, 64) })
+    else if (node.dataset.articleEmbed === 'seasonDisasters' || node.dataset.articleEmbed === 'seasonRestrictions') {
+      const block = seasons.get(node.dataset.blockId || '')
+      if (block && block.type === node.dataset.articleEmbed) blocks.push(block)
+    }
     else if (tag === 'FIGURE') blocks.push({ id: node.dataset.blockId || '', type: 'image', mediaAssetId: (node.dataset.mediaId || '').slice(0, 100), alt: (node.dataset.alt || '').slice(0, 180), caption: (node.dataset.caption || '').slice(0, 500) })
     else if (tag === 'HR') blocks.push({ id: node.dataset.blockId || '', type: 'divider' })
     else if (tag === 'UL' || tag === 'OL') blocks.push(listBlock(node, tag === 'UL' ? 'bulletList' : 'orderedList'))
@@ -179,7 +194,7 @@ function parseCanvas(): ArticleBodyDocument {
 }
 
 function currentBody() { return serializeArticleBody(articleDocument.value) }
-function syncCanvas() { if (!rendering) { articleDocument.value = parseCanvas(); emit('update:modelValue', currentBody()) } }
+function syncCanvas() { if (!rendering && !editorDisposed && canvas.value) { articleDocument.value = parseCanvas(); emit('update:modelValue', currentBody()) } }
 function clearTimer() { if (historyTimer !== undefined) clearTimeout(historyTimer); historyTimer = undefined }
 function pushHistory(value = currentBody()) {
   if (history.value[historyIndex.value] === value) return
@@ -208,13 +223,19 @@ function setAlignment(value: ArticleTextAlign) {
   while (element && element.parentElement !== canvas.value) element = element.parentElement
   if (element) { element.dataset.align = value; element.style.textAlign = value; scheduleHistory() }
 }
-function insertBlockAfterCursor(html: string) {
+function cursorBlock() {
   const editor = canvas.value
   if (!editor) return
   let current: Node | null | undefined = savedRange?.startContainer
   if (current?.nodeType === Node.TEXT_NODE) current = current.parentNode
   while (current?.parentNode && current.parentNode !== editor) current = current.parentNode
-  if (current instanceof HTMLElement && current.parentNode === editor) current.insertAdjacentHTML('afterend', html)
+  return current instanceof HTMLElement && current.parentNode === editor ? current : undefined
+}
+function insertBlockAfterCursor(html: string) {
+  const editor = canvas.value
+  if (!editor) return
+  const current = cursorBlock()
+  if (current) current.insertAdjacentHTML('afterend', html)
   else editor.insertAdjacentHTML('beforeend', html)
   scheduleHistory()
 }
@@ -342,12 +363,54 @@ function removeEmbed() {
   deckPanel.value = false; editingEmbed.value = null
   scheduleHistory()
 }
+function openSeason(type: ArticleSeasonBlockType, current?: ArticleSeasonBlock) {
+  if (!canReadSeason.value) return
+  flushHistory()
+  // After a re-render the browser may point at the canvas itself. Keep the last inserted block as the anchor.
+  if (!current && window.getSelection()?.anchorNode !== canvas.value) saveSelection()
+  seasonPanel.value = { type, current, afterId: cursorBlock()?.dataset.blockId, context: currentBody() }
+}
+function applySeason(block: ArticleSeasonBlock) {
+  const panel = seasonPanel.value
+  seasonPanel.value = undefined
+  if (!panel || preview.value || !canReadSeason.value || block.type !== panel.type) return
+  if (panel.context !== currentBody()) { emit('notice', '正文已更新，请重新选择赛季'); return }
+  const blocks = [...articleDocument.value.blocks]
+  const anchor = panel.current?.id || panel.afterId
+  const index = anchor ? blocks.findIndex(item => item.id === anchor) : blocks.length - 1
+  if (anchor && index < 0) { emit('notice', '插入位置已变更，请重新选择'); return }
+  if (panel.current) blocks[index] = { ...block, id: panel.current.id }
+  else {
+    if (blocks.length >= 200) { emit('notice', '正文最多允许 200 个内容块，请先精简正文'); return }
+    blocks.splice(index + 1, 0, block)
+    if (index + 2 === blocks.length && blocks.length < 200) blocks.push(newArticleTextBlock())
+  }
+  const updated = { ...articleDocument.value, blocks }
+  const body = serializeArticleBody(updated)
+  if (body.length > 100000) { emit('notice', '加入赛季内容后超出正文长度限制，请先精简正文'); return }
+  articleDocument.value = updated
+  emit('update:modelValue', body)
+  pushHistory(body)
+  renderCanvas()
+  savedRange = null
+  const inserted = canvas.value?.children.item(panel.current ? index : index + 1)
+  if (inserted) {
+    savedRange = document.createRange()
+    savedRange.selectNodeContents(inserted)
+    savedRange.collapse(false)
+    inserted.scrollIntoView({ block: 'nearest' })
+  }
+}
 function canvasClick(event: MouseEvent) {
   const target = event.target instanceof Element ? event.target : null
   const embed = target?.closest<HTMLElement>('[data-article-embed]')
   if (embed && target?.closest('[data-remove-embed]')) { editingEmbed.value = embed; removeEmbed() }
   else if (embed?.dataset.articleEmbed === 'card') openCard(event)
   else if (embed?.dataset.articleEmbed === 'publicDeck') openDeck(event)
+  else if (embed) {
+    const block = articleDocument.value.blocks.find(item => item.id === embed.dataset.blockId)
+    if (block && isArticleSeasonBlock(block)) openSeason(block.type, block)
+  }
   else if (target?.closest('figure')) openImage(event)
   else saveSelection()
 }
@@ -355,9 +418,10 @@ function canvasClick(event: MouseEvent) {
 watch(() => props.modelValue, value => {
   if ((value || '') === currentBody()) return
   closeCardCaption()
+  seasonPanel.value = undefined
   clearTimer(); historyPending.value = false; articleDocument.value = parseArticleBody(value); history.value = [currentBody()]; historyIndex.value = 0; savedRange = null; nextTick(renderCanvas)
 })
-watch(preview, value => { if (value) flushHistory(); else nextTick(renderCanvas) })
+watch(preview, value => { seasonPanel.value = undefined; if (value) flushHistory(); else nextTick(renderCanvas) })
 onBeforeUnmount(() => { editorDisposed = true; pickerGeneration += 1 })
 watch(canvas, () => nextTick(renderCanvas), { immediate: true })
 onBeforeUnmount(clearTimer)
@@ -372,10 +436,16 @@ onBeforeUnmount(clearTimer)
       <span><button title="左对齐" @mousedown.prevent @click="setAlignment('left')">≡</button><button title="居中" @mousedown.prevent @click="setAlignment('center')">≣</button><button title="右对齐" class="align-right" @mousedown.prevent @click="setAlignment('right')">≡</button><button title="两端对齐" @mousedown.prevent @click="setAlignment('justify')">☷</button></span>
       <span><button @mousedown.prevent @click="command('insertUnorderedList')">• 列表</button><button @mousedown.prevent @click="command('insertOrderedList')">1. 列表</button><button @mousedown.prevent @click="insertDivider">— 分隔线</button></span>
       <span><button @mousedown.prevent @click="openLink">🔗 链接</button><button class="image-tool" @mousedown.prevent @click="openImage()">＋ 图片</button><button class="embed-tool" @mousedown.prevent @click="openCard()">＋ 单卡</button><button class="embed-tool" @mousedown.prevent @click="openDeck()">＋ 公共牌库</button></span>
+      <span v-if="canReadSeason">
+        <button type="button" class="embed-tool" @mousedown.prevent @click="openSeason('seasonDisasters')">＋ 赛季天灾</button>
+        <button type="button" class="embed-tool" @mousedown.prevent @click="openSeason('seasonRestrictions')">＋ 赛季禁限</button>
+      </span>
     </div>
+    <ArticleSeasonPicker v-if="seasonPanel && canReadSeason" :kind="seasonPanel.type" :current="seasonPanel.current"
+      @select="applySeason" @close="seasonPanel = undefined"/>
     <p v-if="pickerLoading" role="status">正在读取卡牌与公开异画…</p>
     <ArticleContentRenderer v-if="preview" class="editor-preview" :body="currentBody()" :media="articleMedia"/>
-    <div v-else class="canvas-wrap"><div ref="canvas" class="editor-canvas" contenteditable="true" spellcheck="true" data-placeholder="从这里开始撰写文章……" @input="scheduleHistory" @paste="pastePlainText" @mouseup="saveSelection" @keyup="saveSelection" @click="canvasClick" @blur="flushHistory"/><footer><span>{{ characterCount }} 字 · {{ imageCount }} 张图 · {{ embedCount }} 个卡牌/牌库</span><span>点击图片可再次编辑；单卡和公共牌库也可点击编辑</span></footer></div>
+    <div v-else class="canvas-wrap"><div ref="canvas" class="editor-canvas" :class="{ 'no-season-read': !canReadSeason }" contenteditable="true" spellcheck="true" data-placeholder="从这里开始撰写文章……" @input="scheduleHistory" @paste="pastePlainText" @mouseup="saveSelection" @keyup="saveSelection" @click="canvasClick" @blur="flushHistory"/><footer><span>{{ characterCount }} 字 · {{ imageCount }} 张图 · {{ embedCount }} 个嵌入内容</span><span>点击图片可再次编辑；预览文章可查看完整嵌入内容</span></footer></div>
     <div v-if="linkPanel" class="dialog-mask" @mousedown.self="linkPanel = false"><section class="editor-dialog"><header><b>添加文字链接</b><button aria-label="关闭" @click="linkPanel = false">×</button></header><label>链接地址<input v-model="linkHref" autofocus placeholder="/news/文章ID 或 https://example.com" @input="linkError = ''" @keydown.enter.prevent="applyLink"></label><small>仅允许站内路径或 http(s) 地址。</small><p v-if="linkError">{{ linkError }}</p><footer><button class="primary" @click="applyLink">应用链接</button><button @click="removeLink">移除链接</button><button @click="linkPanel = false">取消</button></footer></section></div>
     <div v-if="imagePanel" class="dialog-mask" @mousedown.self="imagePanel = false"><section class="editor-dialog image-dialog"><header><b>{{ editingFigure ? '编辑正文图片' : '插入正文图片' }}</b><button aria-label="关闭" @click="imagePanel = false">×</button></header><label>已上传图片<SiteMediaPicker v-model="imageAssetId" kind="article" :selected-media="mediaFor(imageAssetId)" @selected="uploaded"/></label><img v-if="mediaFor(imageAssetId)" :src="mediaFor(imageAssetId)?.thumbnailUrl" :alt="imageAlt || mediaFor(imageAssetId)?.altText"><label>替代文字<input v-model="imageAlt" maxlength="180" placeholder="描述图片中的关键信息"></label><label>图片说明（可空）<input v-model="imageCaption" maxlength="500" placeholder="显示在图片下方"></label><details><summary>上传新图片</summary><MediaUploadField kind="article" :initial-alt="imageAlt" @uploaded="uploaded" @notice="emit('notice', $event)"/></details><footer><button class="primary" @click="saveImage">{{ editingFigure ? '保存图片' : '插入到光标处' }}</button><button v-if="editingFigure" class="danger" @click="removeImage">删除图片</button><button @click="imagePanel = false">取消</button></footer></section></div>
     <div v-if="cardCaptionPanel" class="dialog-mask" @mousedown.self="closeCardCaption"><section class="editor-dialog"><header><b>{{ editingEmbed ? '编辑资讯单卡' : '插入资讯单卡' }}</b><button aria-label="关闭单卡编辑" @click="closeCardCaption">×</button></header><p class="card-caption-selection">{{ pendingCard?.nameZh || pendingCard?.name || pendingCard?.cardId }}{{ pendingCard?.alternateArtId ? ` · 异画 ${pendingCard.alternateArtId}` : '' }}</p><label>单卡备注（可空）<textarea v-model="cardCaption" maxlength="500" rows="3" placeholder="显示在卡图下方；留空则不占位置"/></label><small>备注会在卡图下方居中显示。</small><footer><button class="primary" @click="saveCardEmbed">{{ editingEmbed ? '保存单卡' : '插入单卡' }}</button><button :disabled="pickerLoading" @click="showCardPicker">更换单卡 / 异画</button><button v-if="editingEmbed" class="danger" @click="removeEmbed">删除单卡</button><button @click="closeCardCaption">取消</button></footer></section></div>
@@ -394,4 +464,7 @@ onBeforeUnmount(clearTimer)
 .editor-canvas :deep(.article-embed-placeholder [data-remove-embed]){border-color:#82414a;color:#ef929e}
 .document-editor textarea{box-sizing:border-box;width:100%;min-height:88px;padding:8px 11px;resize:vertical;border:1px solid #526069;background:#070d12;color:#f2f4f3;font:inherit;font-size:14px}.editor-dialog>.card-caption-selection{color:#f1d77e;font-weight:900}
 @media(max-width:760px){.editor-canvas :deep(.article-embed-placeholder){grid-template-columns:1fr 1fr}.editor-canvas :deep(.article-embed-placeholder span){grid-column:1/-1;grid-row:2}}
+.editor-canvas :deep(.season-placeholder span){overflow-wrap:anywhere;white-space:normal;line-height:1.6}
+.editor-canvas.no-season-read :deep(.season-placeholder [data-edit-embed]){display:none}
+.editor-canvas.no-season-read :deep(.season-placeholder){cursor:default}
 </style>

@@ -33,7 +33,9 @@ public sealed record L12PublicTournamentSummaryPage(
 public sealed record L12PublicTournamentCardRestrictionView(
     string CardId,
     int MaxCopies,
-    string? MasterId);
+    string? MasterId,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<string>? ExcludedMasterIds = null);
 
 public sealed record L12PublicTournamentRulesView(
     string Ruleset,
@@ -227,7 +229,7 @@ public sealed partial class L12PlatformStore
         var rules = new L12PublicTournamentRulesView(row.Rules.Ruleset, row.Rules.DisasterMode,
             row.Rules.BanList, row.Rules.DisasterCardIds.ToArray(), row.Rules.CardRestrictions
                 .Select(item => new L12PublicTournamentCardRestrictionView(item.CardId, item.MaxCopies,
-                    item.MasterId)).ToArray(), row.Rules.DeckVisibility, row.SwissRounds, row.CutSize,
+                    item.MasterId, item.ExcludedMasterIds)).ToArray(), row.Rules.DeckVisibility, row.SwissRounds, row.CutSize,
             row.LateGraceMinutes, NormalizeRankedTimeControl(row.TimeControl));
         return new L12PublicTournamentDetailView(row.Code, row.Name,
             PublicTournamentAccountName(row.OrganizerAccountId), row.Status, row.Format, row.Phase,

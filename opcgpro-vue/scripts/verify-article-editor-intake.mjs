@@ -130,6 +130,7 @@ try {
     const request = route.request(), url = new URL(request.url())
     if (url.origin !== origin) {report.blockedRequests.push({kind: 'nonlocal', host: url.host}); return route.abort()}
     if (request.method() !== 'GET') {report.businessWrites++; return route.abort()}
+    if (url.pathname === '/api/alternate-arts') return route.fulfill({json: []})
     if (url.pathname === '/api/deck-library/summaries') {
       report.apiReads.push({path: url.pathname, source: url.searchParams.get('source')})
       return route.fulfill({json: {items: candidates, total: 2, page: Number(url.searchParams.get('page') || '1'),

@@ -75,11 +75,14 @@ function button(view, label) {
   assert.equal(values.length, 1, label); return values[0]
 }
 function assertScopes(view) {
-  for (const [label, limit] of [['所有主宰的通用禁限卡', '最多携带 2 张'],
-    ['主宰为主宰甲时的禁限卡', '禁止携带（0 张）'], ['主宰为主宰乙时的禁限卡', '最多携带 1 张']]) {
-    const groups = view.nodes().filter(node => node.props['aria-label'] === label)
-    assert.equal(groups.length, 1); assert.ok(textOf(groups[0]).includes(limit))
-    assert.ok(textOf(groups[0]).includes('限制卡甲'))
+  const groups = view.nodes().filter(node => node.props['data-rule-card'] === 'CARD-A')
+  assert.equal(groups.length, 1)
+  assert.ok(textOf(groups[0]).includes('限制卡甲'))
+  const rows = flatten(groups[0]).filter(node => node.props['data-limit'] != null)
+  assert.deepEqual(rows.map(row => Number(row.props['data-limit'])), [0, 1, 2])
+  for (const [n, master, label] of [[0, 'MASTER-A', '禁止携带（0 张）'], [1, 'MASTER-B', '最多携带 1 张'], [2, '*', '最多携带 2 张']]) {
+    assert.ok(textOf(rows[n]).includes(label))
+    assert.deepEqual(flatten(rows[n]).map(node => node.props['data-rule-master']).filter(Boolean), [master])
   }
 }
 const results = []
@@ -88,6 +91,20 @@ catch (error) { results.push({ name, passed: false, error: error.stack }) } }
 
 await test('same card retains independent global and two master-specific limits in rendered groups', async () => {
   const view = mount({ cards, cardRestrictions: rules }); try { await flush(); assertScopes(view) } finally { view.unmount() }
+})
+await test('吕布限二按卡合并三个主宰，例外标注专属优先，保留个人说明', async () => {
+  const masters = ['杨戬','孟婆','孙悟空'].map((name,i) => card('M-' + i, name, 'master'))
+  const cardRestrictions = masters.map(({ id, nameZh }) => ({ cardId: 'LB', masterId: id, maxCopies: 2, reason: nameZh + '说明' }))
+  cardRestrictions.push({ cardId: 'LB', maxCopies: 1, excludedMasterIds: ['M-0'] })
+  const view = mount({ cards: [...masters, card('LB', '吕布')], cardRestrictions })
+  try {
+    await flush()
+    assert.equal(view.nodes().filter(node => node.props['data-rule-card'] === 'LB').length, 1)
+    const rows = view.nodes().filter(node => Number(node.props['data-limit']) === 2)
+    assert.equal(rows.length, 1)
+    for (const master of masters) assert.ok(textOf(rows[0]).includes(master.nameZh + '说明'))
+    assert.match(textOf(view.root), /杨戬（按专属规则）/)
+  } finally { view.unmount() }
 })
 await test('real catalog detail component receives the clicked restricted card and master', async () => {
   const view = mount({ cards, cardRestrictions: rules }); try {
@@ -132,7 +149,7 @@ await test('late catalog resolution after unmount does not recreate a detail or 
   catalogRead = async () => cards
 })
 await test('scope-erasing mutant is rejected by the actual rendered association assertions', async () => {
-  const mutant = source.replace("const key = rule.masterId || ''", "const key = ''")
+  const mutant = source.replace('limits.set(rule.maxCopies, entries)', 'limits.set(0, entries)')
   assert.notEqual(mutant, source); const view = mount({ cards, cardRestrictions: rules }, mutant)
   try { await flush(); assert.throws(() => assertScopes(view)) } finally { view.unmount() }
 })
@@ -170,18 +187,18 @@ await test('public headcount uses committed registration total and derives waiti
 await test('construction editor keeps adding and deleting the exact card/master pair through shared slots', async () => {
   const changes = []
   const component = compile(read('site/ConstructionRuleEditor.vue'), 'ConstructionRuleEditor.vue', {
-    '../CardChoiceField.vue': { default: { render: () => null } },
+    '@/l12/CardImage.vue': { default: { render: () => null } },
     '@/l12/SingleCardPicker.vue': { default: { render: () => null } },
     './RulesCardSummary.vue': { default: componentFor(source) },
   })
   const view = mountComponent(component, { cards, modelValue: rules, 'onUpdate:modelValue': value => changes.push(value) })
   try {
     await flush(); assertScopes(view)
-    const group = view.nodes().find(node => node.props['aria-label'] === '主宰为主宰甲时的禁限卡')
+    const group = view.nodes().find(node => node.props['data-rule-master'] === 'MASTER-A')
     flatten(group).find(node => node.type === 'button' && textOf(node) === '删除此项规则').props.onClick(); await flush()
     assert.deepEqual(changes[0], rules.filter(rule => rule.masterId !== 'MASTER-A'))
     const state = view.app._instance.setupState
-    state.choose({ cardId: 'CARD-B' }); state.masterId = 'MASTER-A'; state.maxCopies = 1; state.reason = '甲新增'
+    state.choose({ cardId: 'CARD-B' }); state.setScope('specific'); state.selectedMasters = ['MASTER-A']; state.maxCopies = 1; state.reason = '甲新增'; state.reasonEdited = true
     state.save(); await flush()
     assert.deepEqual(changes[1].at(-1), { cardId: 'CARD-B', masterId: 'MASTER-A', maxCopies: 1, reason: '甲新增' })
   } finally { view.unmount() }

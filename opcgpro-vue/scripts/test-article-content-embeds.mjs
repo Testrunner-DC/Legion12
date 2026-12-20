@@ -47,6 +47,63 @@ assert.equal(parsed.blocks[1].type === 'card' && parsed.blocks[1].caption, '关�
 assert.equal(parsed.blocks[2].type === 'publicDeck' && parsed.blocks[2].reference, '23456789ABCD')
 assert.deepEqual(parseArticleBody(serializeArticleBody(parsed)), parsed, '卡牌与牌库块必须完整往返')
 assert.match(articleBlocks.articleBodyText(source), /关键回合再使用/, '单卡备注必须进入资讯摘要文本')
+const { articleSeasonBlockFor, isArticleSeasonBlock } = articleBlocks
+const orderedDisasters = [2, 1, 5, 6, 7, 8, 3, 9, 10].map(n => 'S01-DS' + String(n).padStart(2, '0'))
+const safeRules = [
+  { cardId: 'S01-0001', maxCopies: 0, excludedMasterIds: ['S01-02M1', 'S01-01M1'] },
+  { cardId: 'S01-0001', maxCopies: 2, masterId: 'S01-01M1' },
+  { cardId: 'S01-0001', maxCopies: 2, masterId: 'S01-03M1' },
+  { cardId: 'S01-0002', maxCopies: 3 },
+]
+const season = {
+  seasonId: '', name: '下赛季', revision: 12, updatedBy: 'PRIVATE', definitionId: 'PRIVATE',
+  configuration: {
+    ranked: { message: 'PRIVATE' }, disasterPool: { cardIds: [...orderedDisasters] },
+    cardRestrictions: structuredClone(safeRules).map(rule => ({ masterId: null, excludedMasterIds: [], ...rule, reason: 'PRIVATE' })),
+  },
+}
+const disaster = articleSeasonBlockFor('seasonDisasters', 'next', season, 'disasters')
+const restrictions = articleSeasonBlockFor('seasonRestrictions', 'next', season, 'restrictions')
+const current = articleSeasonBlockFor('seasonRestrictions', 'current', {
+  ...season, seasonId: 'S.1', name: '当前赛季', configuration: { ...season.configuration, cardRestrictions: [] },
+})
+assert.ok(current.id && [disaster, restrictions, current].every(isArticleSeasonBlock))
+assert.deepEqual(current.cardRestrictions, [])
+assert.equal(Object.hasOwn(current, 'disasterCardIds'), false)
+assert.equal(Object.hasOwn(disaster, 'cardRestrictions'), false)
+assert.throws(() => articleSeasonBlockFor('seasonDisasters', 'current', season), /赛季/)
+season.configuration.disasterPool.cardIds.reverse()
+season.configuration.cardRestrictions[0].excludedMasterIds.pop()
+season.configuration.cardRestrictions[1].maxCopies = 1
+season.revision++
+assert.deepEqual(disaster.disasterCardIds, orderedDisasters, '已插入的快照保留天灾顺序')
+assert.deepEqual(restrictions.cardRestrictions, safeRules, '仅保留公开规则，嵌套例外和张数不会随来源变化')
+assert.equal(restrictions.revision, 12)
+const seasonArticle = { format: 'l12-blocks', version: 1, blocks: [disaster, restrictions, current] }
+const injected = structuredClone(seasonArticle)
+injected.blocks[0].configuration = season.configuration
+injected.blocks[1].cardRestrictions[1].reason = 'PRIVATE'
+injected.blocks[2].updatedBy = 'PRIVATE'
+const seasonBody = serializeArticleBody(injected)
+assert.doesNotMatch(seasonBody, /PRIVATE|configuration|updatedBy|reason|definitionId/)
+assert.deepEqual(JSON.parse(seasonBody), seasonArticle)
+assert.deepEqual(parseArticleBody(JSON.stringify(injected)), seasonArticle)
+assert.deepEqual(parseArticleBody(seasonBody), seasonArticle)
+assert.equal(articleBlocks.articleBodyText(seasonBody), '下赛季 · 赛季天灾 下赛季 · 赛季禁限 当前赛季 · 赛季禁限')
+for (const bad of [
+  { ...disaster, sourceSlot: 'other' }, { ...disaster, revision: 0 }, { ...disaster, revision: 1.5 },
+  { ...disaster, disasterCardIds: [...orderedDisasters].reverse() },
+  { ...disaster, disasterCardIds: [...orderedDisasters, 'S01-DS10'] },
+  { ...restrictions, cardRestrictions: [safeRules[0], safeRules[0]] },
+  { ...restrictions, cardRestrictions: [{ ...safeRules[0], excludedMasterIds: ['<bad>'] }] },
+  { ...restrictions, cardRestrictions: [{ ...safeRules[0], masterId: 'S01-01M1' }] },
+  { ...restrictions, cardRestrictions: [{ ...safeRules[1], maxCopies: 4 }] },
+]) {
+  const document = { ...seasonArticle, blocks: [bad, current] }
+  assert.deepEqual(parseArticleBody(JSON.stringify(document)).blocks, [current], '损坏的块不能导致其他正文遗失')
+  assert.throws(() => serializeArticleBody(document), /赛季/, '不得序列化错误的天灾顺序或残缺的禁限')
+}
+
 const cleanedCaption = parseArticleBody(JSON.stringify({ format: 'l12-blocks', version: 1, blocks: [
   { id: 'caption', type: 'card', cardId: 'S01-0001', caption: `  ${'注'.repeat(510)}  ` },
   { id: 'empty-caption', type: 'card', cardId: 'S01-0002', caption: '   ' },
@@ -84,6 +141,12 @@ assert.match(picker, /import DeckCover/)
 assert.match(picker, /deckLibraryApi\.summaries\(request\)/)
 assert.match(picker, /validateSummaryPage/)
 assert.doesNotMatch(picker, /hot-deck|animation:|setInterval|iframe/i)
+const seasonSummary = read('../src/l12/site/ArticleSeasonSummary.vue')
+assert.match(renderer, /<ArticleSeasonSummary /)
+assert.match(seasonSummary, /截取时为下赛季草稿/)
+assert.match(seasonSummary, /:disaster-card-ids="block.disasterCardIds"/)
+assert.match(seasonSummary, /:card-restrictions="block.cardRestrictions"/)
+assert.doesNotMatch(seasonSummary + renderer, /adminApi|operationsApi|\/api\/admin|seasonDefinitions/)
 assert.match(renderer, /import CardImage/)
 assert.match(renderer, /import CatalogCardDetails/)
 assert.match(renderer, /import DeckCover/)
@@ -140,6 +203,7 @@ const imports = {
   '@/l12/CatalogCardDetails.vue': componentStub,
   '@/l12/DeckCover.vue': componentStub,
   './ArticleInlineText.vue': componentStub,
+  './ArticleSeasonSummary.vue': componentStub,
   './articleBlocks': articleBlocks,
   './articleCardArt': articleCardArt,
   './publicDeckRead': {
@@ -344,6 +408,13 @@ function fixture(initialBody) {
     unmount: () => app.unmount(),
   }
 }
+
+const frozen = fixture(seasonBody)
+await flush()
+assert.deepEqual(Array.from(frozen.state.renderItems, item => item.block.type),
+  ['seasonDisasters', 'seasonRestrictions', 'seasonRestrictions'])
+assert.equal(frozen.deckCalls.length + frozen.artCalls.length, 0)
+frozen.unmount()
 
 for (const count of [1, 3, 4, 6]) {
   const grouped = fixture(articleBody({ cards: Array.from({ length: count }, () => 'S01-0001') }))

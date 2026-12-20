@@ -636,6 +636,57 @@ public sealed class ControlPlaneOperationsAndScopedRolesTests
     }
 
     [Fact]
+    public void GeneralBanExemptionsSurviveSeasonCopyAndReloadWithoutOverridingSpecificLimits()
+    {
+        var root = TempRoot();
+        try
+        {
+            var path = Path.Combine(root, "platform.json");
+            var catalog = L12Catalog.Load(Path.Combine(AppContext.BaseDirectory, "TwelveLegions", "Data"));
+            var store = new L12PlatformStore(path, catalog.PresetDecks, officialCards: catalog.Cards);
+            var admin = store.Login("Admin", "L12master").Account!;
+            var deck = catalog.PresetDecks.First(item => L12DeckValidator.TryValidatePreset(catalog, item, out _));
+            var card = deck.CardIds.First();
+            var master = deck.MasterId;
+            var ban = new L12CardRestrictionConfig(card, 0);
+            var exempt = ban with { ExcludedMasterIds = [master.ToLowerInvariant(), master] };
+            var specific = ban with { MasterId = master, Reason = "专属" };
+            Assert.DoesNotContain("ExcludedMasterIds", JsonSerializer.Serialize(ban));
+            Assert.False(L12DeckValidator.TryValidatePreset(catalog, deck, out _, [ban]));
+            Assert.True(L12DeckValidator.TryValidatePreset(catalog, deck, out _, [exempt]));
+            Assert.False(L12DeckValidator.TryValidatePreset(catalog, deck, out var reason, [exempt, specific]));
+            Assert.Contains("专属", reason);
+            Assert.Same(specific, L12CardRestrictionConfig.Resolve([specific, exempt], card, master));
+            var current = store.OperationsConfig(admin);
+            foreach (var invalid in new[] { exempt with { MasterId = master }, ban with { ExcludedMasterIds = [card] },
+                         ban with { ExcludedMasterIds = ["S01-02M2"] }, ban with { ExcludedMasterIds = ["UNKNOWN"] } })
+                Assert.Throws<L12OperationsConfigException>(() => store.ApplyOperationsConfig(admin,
+                    current.Config with { CardRestrictions = [invalid] }, current.Version, "非法范围", Context("invalid-exemption")));
+            store.ApplyOperationsConfig(admin, current.Config with { CardRestrictions = [exempt] },
+                current.Version, "设置通用例外", Context("exemption"));
+            var reopened = new L12PlatformStore(path, catalog.PresetDecks, officialCards: catalog.Cards);
+            var policy = reopened.CaptureOperationsPolicy();
+            var stored = Assert.Single(policy.ForRankedMatch().CardRestrictions);
+            Assert.Equal(master, Assert.Single(stored.ExcludedMasterIds!));
+            Assert.Null(L12CardRestrictionConfig.Resolve([stored], card, master));
+            Assert.Same(stored, L12CardRestrictionConfig.Resolve([stored], card, "OTHER"));
+            Assert.True(L12DeckValidator.TryValidatePreset(catalog, deck, out _, policy.ForFriendlyRoom(true,"season").CardRestrictions));
+            Assert.Empty(policy.ForCasualMatch().CardRestrictions);
+            var active = reopened.SeasonCatalog(admin);
+            if (active.Next is { } old) reopened.DeleteSeasonDraft(admin, old.DefinitionId, old.Revision,
+                "清理测试草稿", Context("remove-test-draft"));
+            var draft = reopened.CreateSeasonDraft(admin, reopened.SeasonCatalog(admin).Current.Revision,
+                "基于现有赛季", Context("copy-exemption"));
+            Assert.Equal(master, Assert.Single(Assert.Single(draft.Configuration.CardRestrictions).ExcludedMasterIds!));
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            TwelveLegions.Platform.Tests.PlatformTestDirectoryCleanup.Delete(root);
+        }
+    }
+
+    [Fact]
     public void OperationsPolicyBuildsAuthoritativeRankedCasualFriendlyAndSandboxScopes()
     {
         var root = TempRoot();

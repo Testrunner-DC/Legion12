@@ -25,7 +25,13 @@ import TournamentAccountDetail from '/src/l12/site/TournamentAccountDetail.vue'
 import TournamentPublicDetail from '/src/l12/site/TournamentPublicDetail.vue'
 import RuleCenterPage from '/src/l12/site/RuleCenterPage.vue'
 import {authState,platformState} from '/src/l12/platform.ts'
-import {loadDeckCatalog} from '/src/l12/decks.ts'
+import {loadDeckCatalog,effectiveDeckLimit} from '/src/l12/decks.ts'
+const limitedCard={id:'S01-0001',deckLimit:2}
+const exception={cardId:limitedCard.id,maxCopies:0,excludedMasterIds:['S01-01M1']}
+const specific={cardId:limitedCard.id,maxCopies:1,masterId:'S01-01M1'}
+if(effectiveDeckLimit(limitedCard,'S01-02M1',[exception])!==0
+  ||effectiveDeckLimit(limitedCard,'S01-01M1',[exception])!==2
+  ||effectiveDeckLimit(limitedCard,'S01-01M1',[exception,specific])!==1)throw Error('effective limit priority or base limit changed')
 import '/src/style.css'
 import '/src/l12/site/uiSystem.css'
 authState.initialized=true;authState.verified=true;platformState.account=null;platformState.token=''
@@ -132,6 +138,12 @@ try {
       const empty = page.url().includes('empty=1')
       return route.fulfill({ json: empty ? { ...populatedPolicy, disasterCardIds: [], cardRestrictions: [] } : populatedPolicy })
     }
+    if (pathname === '/api/me/tournament-reputation') return route.fulfill({ json: {
+      ruleVersion: 1, score: 100, qualification: 'normal', asOf: '2026-10-29T00:00:00Z',
+      revision: 0, nextRecoveryAt: null, page: 1, pageSize: 20, total: 0, items: [] } })
+    if (pathname === '/api/tournaments/rule-tournament/schedule-suggestion') return route.fulfill({ json: {
+      tournamentVersion: tournament.version, registered: tournament.counts.registered, checkedIn: 0, eligiblePlayers: 0,
+      promotedWaitlistedPlayers: 0, remainingWaitlisted: 0, droppedPlayers: 0, blockers: [], warnings: [] } })
     if (pathname === '/api/ranked/me') return route.fulfill({ json: ranked })
     if (pathname === '/api/ranked/broadcasts/settings') return route.fulfill({ json: ranked.config.broadcast })
     if (pathname === '/api/ranked/broadcasts') return route.fulfill({ json: [] })
@@ -160,7 +172,7 @@ try {
     await page.getByRole('button', { name: '关闭卡牌详情' }).click()
     const scoped = dialog.locator('.restriction-group').filter({ has: page.locator('.scope-master') })
     assert.equal(await scoped.count(), 1)
-    assert.match(await scoped.innerText(), /S01-01M1[\s\S]*S01-0010[\s\S]*禁止携带（0 张）/)
+    assert.match(await scoped.innerText(), /S01-0010[\s\S]*禁止携带（0 张）[\s\S]*S01-01M1/)
     assert.equal(await scoped.getByText('S01-0001', { exact: true }).count(), 0)
     const masterButton = scoped.getByRole('button', { name: /主宰详情$/ })
     const masterName = (await masterButton.locator('b').innerText()).replace(/^主宰：/, '')
@@ -172,7 +184,7 @@ try {
     await page.getByRole('button', { name: '关闭卡牌详情' }).click()
     const metrics = await page.evaluate(() => {
       const ruleDialog = document.querySelector('.ranked-rules-modal').getBoundingClientRect()
-      const cards = [...document.querySelectorAll('.rules-card-grid button')].map(item => item.getBoundingClientRect())
+      const cards = [...document.querySelectorAll('.rules-card-grid button,.restriction-group>.rules-card')].map(item => item.getBoundingClientRect())
       return { documentOverflow: document.documentElement.scrollWidth > innerWidth + 1,
         bodyOverflow: document.body.scrollWidth > innerWidth + 1,
         dialogInBounds: ruleDialog.left >= -1 && ruleDialog.right <= innerWidth + 1,
@@ -209,14 +221,14 @@ try {
       const summary = page.locator('[data-ui-contract="rules-card-summary"]')
       await summary.getByRole('button', { name: '查看黯陨晨星卡牌详情' }).waitFor()
       const scoped = summary.locator('.restriction-group').filter({ has: page.locator('.scope-master') })
-      assert.match(await scoped.innerText(), /S01-01M1[\s\S]*S01-0010[\s\S]*禁止携带（0 张）/)
+      assert.match(await scoped.innerText(), /S01-0010[\s\S]*禁止携带（0 张）[\s\S]*S01-01M1/)
       await summary.getByRole('button', { name: '查看黯陨晨星卡牌详情' }).click()
       await page.getByRole('dialog', { name: '黯陨晨星' }).waitFor()
       await page.getByRole('button', { name: '关闭卡牌详情' }).click()
       const geometry = await page.evaluate(() => ({
         overflow: document.documentElement.scrollWidth > innerWidth + 1,
         masterLabels: [...document.querySelectorAll('.scope-master b')].map(node => ({ text: node.textContent, client: node.clientWidth, scroll: node.scrollWidth })),
-        controls: [...document.querySelectorAll('.rules-card-grid button,.scope-master')].map(node => {
+        controls: [...document.querySelectorAll('.rules-card-grid button,.restriction-group>.rules-card,.scope-master')].map(node => {
           const r = node.getBoundingClientRect(); return { left: r.left, right: r.right, width: r.width, height: r.height }
         }),
       }))

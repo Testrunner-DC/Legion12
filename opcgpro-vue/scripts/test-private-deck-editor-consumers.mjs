@@ -277,13 +277,13 @@ const cardCatalog = json('../服务端WebSocket/TwelveLegions/Data/cards.s1.json
 const prebuilt = { ...json('../服务端WebSocket/TwelveLegions/Data/preset-decks.s1.json')[0], name: '赛季受限构筑' }
 const identities = json('../服务端WebSocket/TwelveLegions/Data/morale-identities.json')
 const validators = execute(functionText('src/l12/openingHandEligibility.ts', ['isDerivedDeckSpecialCard', 'bypassesNormalDrawDeck'])
-  + '\n' + functionText('src/l12/decks.ts', ['canonicalMoraleCardId', 'validateDeck', 'effectiveDeckLimit',
+  + '\n' + functionText('src/l12/decks.ts', ['canonicalMoraleCardId', 'resolveDeckRestriction', 'validateDeck', 'effectiveDeckLimit',
     'doesNotCountTowardMainDeck', 'isDerivedSpecialCard', 'deckCountSummary', 'trialCapacityForMaster']), {
   MAIN_DECK_TYPES: new Set(['legion', 'tactic', 'artifact']),
   moraleIdentityByFaction: new Map(identities.map(identity => [identity.faction, identity])),
   moraleIdentityByVersion: new Map(identities.flatMap(identity => identity.versionCardIds.map(id => [id, identity]))),
   moraleIdentityByGodPower: new Map(identities.filter(identity => identity.godPowerCardId).map(identity => [identity.godPowerCardId, identity])),
-}, '({validateDeck,effectiveDeckLimit,doesNotCountTowardMainDeck,deckCountSummary})')
+}, '({validateDeck,resolveDeckRestriction,effectiveDeckLimit,doesNotCountTowardMainDeck,deckCountSummary})')
 assert.equal(validators.validateDeck(prebuilt, cardCatalog), '')
 const restrictedCard = cardCatalog.find(card => card.id === prebuilt.cardIds[0])
 function constructionRuntime(maxCopies = 0, mutate = () => {}) {
@@ -308,6 +308,21 @@ function constructionRuntime(maxCopies = 0, mutate = () => {}) {
     + 'seasonAdvisory: typeof seasonAdvisory === "undefined" ? null : seasonAdvisory})')
   return { ...runtime, ...dependencies, workingDeck: dependencies.currentDeck() }
 }
+await check('global exemptions preserve base limits and a matching specific rule wins in both editor and validator', async () => {
+  const c = constructionRuntime()
+  const general = { cardId: restrictedCard.id, maxCopies: 0, excludedMasterIds: [prebuilt.masterId] }
+  c.operationsRestrictions.value = [general]
+  assert.equal(c.cardLegality(restrictedCard), 'allowed')
+  assert.equal(c.seasonEntryIssue(restrictedCard), '')
+  assert.equal(c.seasonValidation.value, '')
+  assert.equal(c.allowedCopies(restrictedCard), restrictedCard.deckLimit ?? 3)
+  const specific = { cardId: restrictedCard.id, maxCopies: 1, masterId: prebuilt.masterId }
+  c.operationsRestrictions.value = [general, specific]
+  assert.equal(c.cardLegality(restrictedCard), 'restricted')
+  assert.match(c.seasonEntryIssue(restrictedCard), /最多 1 张/)
+  assert.match(c.seasonValidation.value, /最多/)
+  assert.equal(c.validation.value, '')
+})
 for (const maxCopies of [0, 1]) {
   await check(`season maxCopies=${maxCopies} is advisory, while the real base-valid deck saves, copies, publishes and exports`, async () => {
     const c = constructionRuntime(maxCopies)

@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-20",
+  "id": "20261220-news-season-cards",
+  "audience": "players",
+  "title": "赛季公告中的卡牌",
+  "changes": [
+    {
+      "category": "content",
+      "paths": [
+        "opcgpro-vue/src/l12/site/ArticleContentRenderer.vue",
+        "opcgpro-vue/src/l12/site/ArticleSeasonSummary.vue",
+        "opcgpro-vue/src/l12/site/articleBlocks.ts",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.Articles.cs"
+      ],
+      "text": "赛季公告可直接展示天灾顺序和卡牌禁限。点击卡图可查看详情，往期公告保留当时选用的规则。"
+    }
+  ]
+}

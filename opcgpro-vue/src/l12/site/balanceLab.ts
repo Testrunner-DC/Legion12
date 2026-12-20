@@ -1,5 +1,5 @@
 export type Score={n:number;wins:number;players:number}
-export type Limit={master:string;card:string;copies:number}
+export type Limit={master:string;card:string;copies:number;excludedMasterIds?:string[]}
 export type LabOptions={
   master:string;opponent:string;top:number;field:'all'|'hot'|'rest';initiative:number
   tier:string;sameTier:boolean;experience:number;mirrors:boolean;exclude:string[]
@@ -68,7 +68,7 @@ export function family(variants:Variant[],base:number,cutoff:number){
   }).filter(v=>v.overlap*100>=cutoff)
 }
 export function threshold(master:string,card:string,rules:Limit[]){
-  return rules.find(x=>x.master===master&&x.card===card)?.copies??rules.find(x=>!x.master&&x.card===card)?.copies??3
+  return rules.find(x=>x.master===master&&x.card===card)?.copies??rules.find(x=>!x.master&&x.card===card&&!x.excludedMasterIds?.includes(master))?.copies??3
 }
 export function reviewText(r:LabReport,options:LabOptions,label:string,name:(id:string)=>string,
   min:number,low:number,high:number,prior?:LabReport){

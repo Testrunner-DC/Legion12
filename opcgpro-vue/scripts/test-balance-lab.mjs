@@ -7,6 +7,10 @@ for(const p of [[...rules,...rules],[{}],[{master:'',card:'A',copies:-1}],[{mast
 assert.equal(threshold('M','A',rules),3)
 assert.equal(threshold('N','A',rules),1)
 assert.equal(threshold('N','B',rules),3)
+const withExceptions = [{ ...rules[0], excludedMasterIds: ['M','N'] }, { ...rules[1], copies: 0 }]
+assert.equal(threshold('M','A',withExceptions),0)
+assert.equal(threshold('N','A',withExceptions),3)
+assert.equal(threshold('X','A',withExceptions),1)
 assert.deepEqual(family([{cards:{A:3,B:2}},{cards:{A:2,B:2,C:1}},{cards:{A:1}}],0,80).map(x=>x.overlap),[1,.8])
 const a={n:20,wins:10},b={n:20,wins:12},none={n:0,wins:0}
 const row={master:'M',id:'A',buckets:[a,none,a,b],withoutOne:[none,none,a,none]}

@@ -1,5 +1,27 @@
 # Legion12 Bug 修复记录
 
+## PLATFORM-20261220-RULECARDS｜按卡牌分组并指定通用禁限例外
+
+- 状态：local_verified_not_deployed。获批覆盖当前赛季、下赛季与赛事。配置与验牌功能，无原局 matchId。
+- 现象：多位主宰对同一卡牌有相同上限时，需跨组查找。通用限制不支持例外。
+- 根因：原结构只按卡号和可选主宰检索，前端以主宰为第一层分组，多个验牌入口分别实现查找。
+- 同型扫描：核对赛季配置保存、复制与切季校验，赛事建赛、签到和牌库码，牌库提示、对战大厅、规则中心、赛事公开与管理详情、禁限分析现行规则和公告。
+- 改动：通用规则可附 excludedMasterIds，空列表不写。先判专属，再判适用的通用规则，基础限制保留。共享摘要按卡号、上限分组，主宰可搜索多选、逐项改删，各自说明保留。旧快照未回填。
+- 回归：GeneralBanExemptionsSurviveSeasonCopyAndReloadWithoutOverridingSpecificLimits、TournamentChecksGeneralExemptionAndSpecificRestriction、PublicTournamentBrowsingTests、test-rules-card-summary、test-single-card-fields、test-balance-lab、verify-ranked-season-rules。
+- 验证：A 级本地验牌与重载通过。杨戬、孟婆、孙悟空同限两张吕布合并在一行。浏览器核对多选、单独修改、移除和 320 像素布局，排位与赛事等 12 组视口验收通过。回执在 D:/GPT/Legion12/artifacts/rules-cards-1220。
+- 回滚：如已启用例外，先核对并撤销依赖例外的配置，保留已开局及已锁定赛事使用的规则，再回退代码。旧版本无法识别新增范围。
+
+## PLATFORM-20261220-NEWSSEASON｜提前编写赛季公告
+
+- 状态：local_verified_not_deployed。仅在临时库使用合成资料，无原局 matchId，未在线上发布。
+- 现象：资讯可插入单卡和公开牌库，无法引用尚未启用赛季的完整天灾池及禁限。测试还发现嵌套详情关闭、刚输入即重开的问题。
+- 根因：正文缺少赛季内容类型，编辑器失焦边界与嵌套弹窗的键盘处理需同步保护。
+- 同型扫描：从当前与草稿定义、编辑权限、正文解析与撤销，到首次保存、改稿、发布、摘要和公开详情。保留旧段落、单卡与公开牌库。
+- 改动：天灾和禁限可分别插入、预览、更新和移除。新增或变更时核对运营读取权限和已保存版本的公开字段，天灾保序，禁限含主宰例外但无内部理由。已入稿的块按内容与标识保留，无需再次读取原赛季。
+- 回归：SeasonNewsPinsPublicFieldsAndRequiresPermissionAndExactRevisionOnlyForChanges、test-article-content-embeds、verify-article-season-editor 与 verify-article-editor-intake。先改赛季再首次保存过期组件须重新选择，已保存的正文不受影响。
+- 验证：A 级本机真实服务与前端序列化往返。未发布时匿名读取 404，改写上限 400，手动更新后删除来源再发布，公开正文逐字一致。浏览器无意外请求。见 D:/GPT/Legion12/artifacts/rules-cards-1220/wire.log 及 verify-article-season-editor-v3/result.json。
+- 回滚：未使用前可整批撤回。已有正文后须先停用新增入口并保留解析和显示，防止旧版编辑器丢失组件。原有资讯历史继续保留。
+
 ## 2026-12-20 PERF-X62～64　已本地回归
 
 本批没有玩家原始对局或 matchId。A 级回归使用本机合成账号、实际保存、双端出牌、对局写入及恢复。B 级对照见 TASK-LEDGER 与验收回执。未改卡牌规则或线上配置。

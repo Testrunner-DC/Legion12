@@ -61,6 +61,7 @@ export function normalizeOperationsConfigSnapshot(payload: OperationsConfigPaylo
       maxCopies: item.maxCopies,
       reason: optionalText(item.reason),
       masterId: optionalText(item.masterId),
+      ...(item.excludedMasterIds?.length ? { excludedMasterIds: [...new Set(item.excludedMasterIds)].sort(compareText) } : {}),
     })).sort((left, right) => compareText(left.cardId.toLocaleLowerCase('en-US'), right.cardId.toLocaleLowerCase('en-US'))),
     defaultPresetDeckIds: [...payload.defaultPresetDeckIds],
     matchModes: payload.matchModes.map(item => ({ ...item }))

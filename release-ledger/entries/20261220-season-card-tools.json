@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-20",
+  "id": "20261220-season-card-tools",
+  "audience": "internal",
+  "reason": "运营配置预览与禁限分析识别主宰例外。资讯编辑器可从已保存的当前赛季或下赛季草稿提取公开字段，固定版本并手动更新。",
+  "paths": [
+    "opcgpro-vue/src/l12/site/ArticleDocumentEditor.vue",
+    "opcgpro-vue/src/l12/site/ArticleSeasonPicker.vue",
+    "opcgpro-vue/src/l12/site/LabLimits.vue",
+    "opcgpro-vue/src/l12/site/SeasonConfigurationEditor.vue",
+    "opcgpro-vue/src/l12/site/balanceLab.ts",
+    "opcgpro-vue/src/l12/site/operationsConfigPreview.ts"
+  ]
+}

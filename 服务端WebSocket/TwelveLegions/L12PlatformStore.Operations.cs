@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -19,7 +20,24 @@ public sealed record L12CardRestrictionConfig(
     string CardId,
     int MaxCopies,
     string? Reason = null,
-    string? MasterId = null);
+    string? MasterId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<string>? ExcludedMasterIds = null)
+{
+    public static L12CardRestrictionConfig? Resolve(IReadOnlyList<L12CardRestrictionConfig> rules,
+        string cardId, string masterId)
+    {
+        L12CardRestrictionConfig? general = null;
+        foreach (var rule in rules)
+        {
+            if (!string.Equals(rule.CardId, cardId, StringComparison.OrdinalIgnoreCase)) continue;
+            if (string.IsNullOrWhiteSpace(rule.MasterId)) general = rule;
+            else if (string.Equals(rule.MasterId, masterId, StringComparison.OrdinalIgnoreCase)) return rule;
+        }
+        return general?.ExcludedMasterIds?.Contains(masterId, StringComparer.OrdinalIgnoreCase) == true
+            ? null : general;
+    }
+}
 
 public sealed record L12MatchModeConfig(string Id, string Name, bool Enabled);
 
@@ -370,6 +388,8 @@ public sealed partial class L12PlatformStore
         public int MaxCopies { get; set; }
         public string? Reason { get; set; }
         public string? MasterId { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public IReadOnlyList<string>? ExcludedMasterIds { get; set; }
     }
 
     private sealed class OperationsMatchModeRow
@@ -1030,7 +1050,7 @@ public sealed partial class L12PlatformStore
                 ? null
                 : RequireCardId(item.MasterId, "主宰卡号");
             return new L12CardRestrictionConfig(RequireCardId(item.CardId, "禁限卡卡号"),
-                item.MaxCopies, string.IsNullOrEmpty(reason) ? null : reason, masterId);
+                item.MaxCopies, string.IsNullOrEmpty(reason) ? null : reason, masterId, NormalizeMasterExclusions(item));
         }).ToArray();
         if (restrictions.GroupBy(item => $"{item.MasterId ?? "*"}|{item.CardId}", StringComparer.OrdinalIgnoreCase)
                 .Any(group => group.Count() > 1))
@@ -1561,6 +1581,7 @@ public sealed partial class L12PlatformStore
                 MaxCopies = item.MaxCopies,
                 Reason = item.Reason,
                 MasterId = item.MasterId,
+                ExcludedMasterIds = item.ExcludedMasterIds,
             }).ToList(),
             DefaultPresetDeckIds = payload.DefaultPresetDeckIds.ToList(),
             DefaultRoomConfig = new OperationsDefaultRoomConfigRow
@@ -1611,7 +1632,7 @@ public sealed partial class L12PlatformStore
                 row.Season.StartsAt, row.Season.EndsAt),
             new L12SeasonDisasterPoolConfig(row.DisasterPool.CardIds.ToArray(), true),
             row.CardRestrictions.Select(item => new L12CardRestrictionConfig(item.CardId,
-                item.MaxCopies, item.Reason, item.MasterId)).ToArray(),
+                item.MaxCopies, item.Reason, item.MasterId, item.ExcludedMasterIds?.ToImmutableArray())).ToArray(),
             row.DefaultPresetDeckIds.ToArray(),
             new L12DefaultRoomConfig(row.DefaultRoomConfig!.MatchModeId, row.DefaultRoomConfig.Spectating,
                 row.DefaultRoomConfig.HandVisibility, row.DefaultRoomConfig.DisasterMode),
@@ -1787,6 +1808,23 @@ public sealed partial class L12PlatformStore
     private static bool SeasonIdsEqual(string? left, string? right)
         => string.Equals(NormalizeSeasonIdentity(left), NormalizeSeasonIdentity(right),
             StringComparison.OrdinalIgnoreCase);
+
+    private IReadOnlyList<string>? NormalizeMasterExclusions(L12CardRestrictionConfig rule)
+    {
+        if (rule.ExcludedMasterIds is not { Count: > 0 } ids) return null;
+        if (!string.IsNullOrWhiteSpace(rule.MasterId))
+            throw new L12OperationsConfigException("invalid_restriction_scope", "只有通用禁限可以设置例外主宰");
+        var unique = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var id in ids)
+        {
+            var key = RequireCardId(id, "例外主宰卡号");
+            if (key == "S01-02M2" || _officialCards.Count > 0 &&
+                (!_officialCards.TryGetValue(key, out var master) || master.CardType != "master"))
+                throw new L12OperationsConfigException("invalid_restriction_exception", $"无效的例外主宰：{key}");
+            unique.Add(key);
+        }
+        return Array.AsReadOnly(unique.ToArray());
+    }
 
     private static string RequireCardId(string? value, string label)
     {

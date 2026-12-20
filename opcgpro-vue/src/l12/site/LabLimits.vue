@@ -12,7 +12,7 @@ onMounted(async()=>{
   if(adminSample.info){policy.value='固定样本不读取正式规则';return}
   try{
     const p=await getEffectiveOperationsPolicy()
-    current.value=p.cardRestrictions.map(t=>({card:t.cardId,master:t.masterId||'',copies:t.maxCopies}))
+    current.value=p.cardRestrictions.map(t=>({card:t.cardId,master:t.masterId||'',copies:t.maxCopies,excludedMasterIds:t.excludedMasterIds}))
     policy.value='现行规则 v'+p.version+'，仅供参考'
   }catch{policy.value='现行规则不可用'}
 })
@@ -58,6 +58,9 @@ async function restore(e:Event){
       <CardChoiceField v-model="master" label="适用主宰" placeholder="全局" :cards="masters" compact/>
       <CardChoiceField v-model="card" label="主牌" placeholder="选择主牌" :cards="cards" compact/>
       <span v-if="current&&card">当前{{master?'有效':'全局'}}上限 {{Math.min(printed,threshold(master,card,current))}}</span>
+      <span v-if="!master && card && current?.find(r=>r.card===card&&!r.master)?.excludedMasterIds?.length">
+        通用例外 · {{ current.find(r=>r.card===card&&!r.master)?.excludedMasterIds?.map(name).join('、') }}（专属规则优先）
+      </span>
       <select v-model.number="copies" aria-label="拟定张数"><option v-for="n in [0,1,2,3]" :value="n" :key="n">{{n?'限 '+n:'禁止'}}</option></select>
       <span v-if="card&&copies>printed">卡面上限仍为 {{printed}}</span><button :disabled="!card||(!existing&&plans[index]!.length>=12)" @click="add">{{existing?'更新':'加入'}}</button>
       <button @click="save">保存草案</button><label>导入 <input type="file" accept=".json" @change="restore"></label>

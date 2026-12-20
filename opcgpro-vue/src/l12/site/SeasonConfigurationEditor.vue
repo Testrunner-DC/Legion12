@@ -103,7 +103,7 @@ const timingError = computed(() => rankedTimeError(ranked.value))
     </template>
 
     <template v-else-if="section === 'construction'">
-      <fieldset class="wide"><legend>构筑规则 · {{ draft.seasonId }} · {{ draft.configuration.cardRestrictions.length }} 项</legend><p class="wide field-help">筛选卡牌后设置全局构筑上限，或指定某位主宰的专属上限；主宰专属规则优先于全局规则。</p><ConstructionRuleEditor v-model="draft.configuration.cardRestrictions" class="wide" :cards="cards"/></fieldset>
+      <fieldset class="wide"><legend>构筑规则 · {{ draft.seasonId }} · {{ draft.configuration.cardRestrictions.length }} 项</legend><p class="wide field-help">选择卡牌后可勾选通用规则的例外，或为多位主宰设置相同上限。专属规则优先。</p><ConstructionRuleEditor :key="slot" v-model="draft.configuration.cardRestrictions" class="wide" :cards="cards"/></fieldset>
       <fieldset class="wide"><legend>新账号默认预组</legend>
         <p v-if="readingPresets" role="status">正在读取官方预组…</p>
         <p v-else-if="presetError" role="alert">{{ presetError }} <button type="button" @click="loadPresets">重试</button></p>

@@ -77,7 +77,8 @@ public sealed class PublicTournamentBrowsingTests(Xunit.Abstractions.ITestOutput
             "lateGraceMinutes", "timeControl");
         var restriction = Assert.Single(detailJson.RootElement.GetProperty("rules")
             .GetProperty("cardRestrictions").EnumerateArray());
-        AssertAllowlisted(restriction, "cardId", "maxCopies", "masterId");
+        AssertAllowlisted(restriction, "cardId", "maxCopies", "masterId", "excludedMasterIds");
+        Assert.Equal("S01-01M1", Assert.Single(restriction.GetProperty("excludedMasterIds").EnumerateArray()).GetString());
         AssertNoForbiddenProperties(detailJson.RootElement);
 
         using var hidden = await fixture.Client.GetAsync($"/api/public/tournaments/code/{privateTournament.Code}");
@@ -704,7 +705,7 @@ public sealed class PublicTournamentBrowsingTests(Xunit.Abstractions.ITestOutput
     private static L12TournamentCreatePayload Payload(string name, string visibility)
         => new(name, "swiss", visibility, 16, DateTimeOffset.UtcNow.AddHours(2), "S01/S02",
             "public description", "after", "season", string.Empty, 50, 5,
-            CardRestrictions: [new L12CardRestrictionConfig("S01-0001", 1, "PRIVATE ADMIN NOTE")],
+            CardRestrictions: [new L12CardRestrictionConfig("S01-0001", 1, "PRIVATE ADMIN NOTE", ExcludedMasterIds: ["S01-01M1"])],
             RegistrationVisibility: "public", TimeControl: new L12RankedTimeControlConfig(1500, 240, 240, 60, 60));
 
     private static void AssertNoStore(HttpResponseMessage response)

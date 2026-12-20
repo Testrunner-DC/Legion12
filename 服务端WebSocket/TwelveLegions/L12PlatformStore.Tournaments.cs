@@ -2567,11 +2567,18 @@ public sealed partial class L12PlatformStore
         if (_officialCards.Count > 0 && normalizedDisasters.Any(id => !_officialCards.TryGetValue(id, out var card)
                 || card.CardType != "destruction"))
             throw new ArgumentException("赛事天灾池包含非天灾卡牌");
+        IReadOnlyList<string>? TournamentExclusions(L12CardRestrictionConfig rule)
+        {
+            try { return NormalizeMasterExclusions(rule); }
+            catch (L12OperationsConfigException error) { throw new ArgumentException(error.Message, error); }
+        }
+        if (cardRestrictions.Any(item => item is null)) throw new ArgumentException("赛事禁限卡条目不能为空");
         var normalizedRestrictions = cardRestrictions.Select(item => new L12CardRestrictionConfig(
             RequireCardId(item.CardId, "赛事构筑规则卡号"),
             item.MaxCopies is >= 0 and <= 3 ? item.MaxCopies : throw new ArgumentException("赛事构筑上限须为 0–3"),
             string.IsNullOrWhiteSpace(item.Reason) ? null : OptionalText(item.Reason, 500),
-            string.IsNullOrWhiteSpace(item.MasterId) ? null : RequireCardId(item.MasterId, "赛事构筑规则主宰")))
+            string.IsNullOrWhiteSpace(item.MasterId) ? null : RequireCardId(item.MasterId, "赛事构筑规则主宰"),
+            TournamentExclusions(item)))
             .ToArray();
         if (normalizedRestrictions.GroupBy(item => $"{item.MasterId ?? "*"}|{item.CardId}", StringComparer.OrdinalIgnoreCase)
             .Any(group => group.Count() > 1)) throw new ArgumentException("赛事构筑规则包含重复的主宰/卡牌组合");
@@ -2648,11 +2655,7 @@ public sealed partial class L12PlatformStore
         var all = new[] { masterId }.Concat(cardIds).Concat(moraleIds).Concat(specialIds);
         foreach (var group in all.GroupBy(id => id, StringComparer.OrdinalIgnoreCase))
         {
-            var rule = rules.CardRestrictions.FirstOrDefault(item => string.Equals(item.CardId, group.Key,
-                           StringComparison.OrdinalIgnoreCase) && string.Equals(item.MasterId, masterId,
-                           StringComparison.OrdinalIgnoreCase))
-                       ?? rules.CardRestrictions.FirstOrDefault(item => string.Equals(item.CardId, group.Key,
-                           StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(item.MasterId));
+            var rule = L12CardRestrictionConfig.Resolve(rules.CardRestrictions, group.Key, masterId);
             if (rule is null || group.Count() <= rule.MaxCopies) continue;
             throw new ArgumentException(rule.MaxCopies == 0
                 ? $"赛事规则禁止使用 {group.Key}"
@@ -2707,11 +2710,7 @@ public sealed partial class L12PlatformStore
             .Concat(decoded.MoraleIds).Concat(decoded.SpecialIds);
         foreach (var group in cardIds.GroupBy(id => id, StringComparer.OrdinalIgnoreCase))
         {
-            var rule = rules.CardRestrictions.FirstOrDefault(item => string.Equals(item.CardId, group.Key,
-                           StringComparison.OrdinalIgnoreCase) && string.Equals(item.MasterId, decoded.MasterId,
-                           StringComparison.OrdinalIgnoreCase))
-                       ?? rules.CardRestrictions.FirstOrDefault(item => string.Equals(item.CardId, group.Key,
-                           StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(item.MasterId));
+            var rule = L12CardRestrictionConfig.Resolve(rules.CardRestrictions, group.Key, decoded.MasterId);
             if (rule is null || group.Count() <= rule.MaxCopies) continue;
             throw new ArgumentException(rule.MaxCopies == 0
                 ? $"赛事规则禁止使用 {group.Key}"

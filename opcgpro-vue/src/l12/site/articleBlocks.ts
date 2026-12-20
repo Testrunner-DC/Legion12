@@ -1,5 +1,7 @@
+import type { SeasonDefinitionView } from '../platform'
+
 export type ArticleTextBlockType = 'paragraph' | 'h2' | 'h3' | 'bulletList' | 'orderedList' | 'quote'
-export type ArticleBlockType = ArticleTextBlockType | 'image' | 'divider' | 'card' | 'publicDeck'
+export type ArticleBlockType = ArticleTextBlockType | 'image' | 'divider' | 'card' | 'publicDeck' | ArticleSeasonBlockType
 export type ArticleMarkType = 'bold' | 'italic' | 'underline' | 'strikethrough' | 'link'
 export type ArticleTextAlign = 'left' | 'center' | 'right' | 'justify'
 
@@ -29,7 +31,25 @@ export interface ArticleImageBlock {
 export interface ArticleDividerBlock { id: string; type: 'divider' }
 export interface ArticleCardBlock { id: string; type: 'card'; cardId: string; alternateArtId?: string; caption?: string }
 export interface ArticlePublicDeckBlock { id: string; type: 'publicDeck'; reference: string }
-export type ArticleBlock = ArticleTextBlock | ArticleImageBlock | ArticleDividerBlock | ArticleCardBlock | ArticlePublicDeckBlock
+export type ArticleSeasonBlockType = 'seasonDisasters' | 'seasonRestrictions'
+export interface ArticleSeasonRestriction {
+  cardId: string
+  maxCopies: number
+  masterId?: string
+  excludedMasterIds?: string[]
+}
+type ArticleSeasonSource = {
+  id: string
+  sourceSlot: 'current' | 'next'
+  seasonId: string
+  seasonName: string
+  revision: number
+}
+export type ArticleSeasonBlock = ArticleSeasonSource & (
+  | { type: 'seasonDisasters'; disasterCardIds: string[] }
+  | { type: 'seasonRestrictions'; cardRestrictions: ArticleSeasonRestriction[] }
+)
+export type ArticleBlock = ArticleTextBlock | ArticleImageBlock | ArticleDividerBlock | ArticleCardBlock | ArticlePublicDeckBlock | ArticleSeasonBlock
 export interface ArticleBodyDocument { format: 'l12-blocks'; version: 1; blocks: ArticleBlock[] }
 export interface ArticleInlineRun { text: string; bold: boolean; italic: boolean; underline: boolean; strikethrough: boolean; href: string }
 export interface ArticleListItem { text: string; from: number; to: number }
@@ -83,6 +103,68 @@ export function newArticleCardBlock(cardId: string, caption = '', alternateArtId
 }
 export function newArticlePublicDeckBlock(reference: string): ArticlePublicDeckBlock {
   return { id: articleBlockId(), type: 'publicDeck', reference: articlePublicDeckReference(reference) }
+}
+
+export function isArticleSeasonBlock(block: ArticleBlock): block is ArticleSeasonBlock {
+  return block.type === 'seasonDisasters' || block.type === 'seasonRestrictions'
+}
+
+function isSeasonCardId(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Z0-9._-]{3,64}$/.test(value)
+}
+
+function isSeasonCardList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(isSeasonCardId) && new Set(value).size === value.length
+}
+
+// Copy only public fields at all three boundaries: insertion, parsing and serialization.
+// Reject a malformed block as a unit: dropping a rule or an exception changes the announcement.
+function cleanSeasonBlock(block: Record<string, unknown>): ArticleSeasonBlock | null {
+  const { type, sourceSlot, seasonId, seasonName, revision } = block
+  if ((sourceSlot !== 'current' && sourceSlot !== 'next')
+    || typeof seasonId !== 'string' || (!(sourceSlot === 'next' && !seasonId) && !/^[A-Za-z0-9._-]{1,64}$/.test(seasonId))
+    || typeof seasonName !== 'string' || !seasonName.trim() || seasonName.length > 100
+    || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 1) return null
+  const source: ArticleSeasonSource = { id: boundedArticleBlockId(block.id), sourceSlot, seasonId, seasonName, revision }
+  if (type === 'seasonDisasters') {
+    const ids = block.disasterCardIds
+    if (!isSeasonCardList(ids) || ids.length < 9 || ids.length > 64 || ids[ids.length - 1] !== 'S01-DS10') return null
+    return { ...source, type, disasterCardIds: [...ids] }
+  }
+  if (type !== 'seasonRestrictions' || !Array.isArray(block.cardRestrictions)) return null
+  const cardRestrictions: ArticleSeasonRestriction[] = []
+  const scopes = new Set<string>()
+  for (const rule of block.cardRestrictions) {
+    if (!rule || typeof rule !== 'object') return null
+    const { cardId, masterId, maxCopies, excludedMasterIds } = rule
+    if (!isSeasonCardId(cardId) || !Number.isInteger(maxCopies) || maxCopies < 0 || maxCopies > 3
+      || (masterId != null && !isSeasonCardId(masterId))
+      || (excludedMasterIds != null && !isSeasonCardList(excludedMasterIds))
+      || (masterId && excludedMasterIds?.length)) return null
+    const scope = cardId + ':' + (masterId || '')
+    if (scopes.has(scope)) return null
+    scopes.add(scope)
+    const entry: ArticleSeasonRestriction = { cardId, maxCopies }
+    if (masterId) entry.masterId = masterId
+    if (excludedMasterIds?.length) entry.excludedMasterIds = [...excludedMasterIds]
+    cardRestrictions.push(entry)
+  }
+  return { ...source, type, cardRestrictions }
+}
+
+function requireSeasonBlock(value: Record<string, unknown>) {
+  const result = cleanSeasonBlock(value)
+  if (!result) throw new Error('赛季组件数据不完整，请重新选择已保存的赛季。')
+  return result
+}
+
+export function articleSeasonBlockFor(type: ArticleSeasonBlockType, sourceSlot: ArticleSeasonBlock['sourceSlot'],
+  season: SeasonDefinitionView, id: string = articleBlockId()): ArticleSeasonBlock {
+  return requireSeasonBlock({
+    id, type, sourceSlot, seasonId: season.seasonId, seasonName: season.name, revision: season.revision,
+    disasterCardIds: season.configuration.disasterPool?.cardIds,
+    cardRestrictions: season.configuration.cardRestrictions,
+  })
 }
 
 export function isArticleTextBlock(block: ArticleBlock): block is ArticleTextBlock {
@@ -141,6 +223,7 @@ function cleanStructuredBlock(value: unknown): ArticleBlock | null {
   if (!value || typeof value !== 'object') return null
   const block = value as Record<string, unknown>
   const id = typeof block.id === 'string' ? block.id : ''
+  if (block.type === 'seasonDisasters' || block.type === 'seasonRestrictions') return cleanSeasonBlock(block)
   if (block.type === 'image') {
     return {
       id, type: 'image', mediaAssetId: String(block.mediaAssetId || '').slice(0, 100),
@@ -181,12 +264,16 @@ export function parseArticleBody(value?: string | null): ArticleBodyDocument {
 }
 
 export function serializeArticleBody(document: ArticleBodyDocument) {
-  return JSON.stringify({ format: 'l12-blocks', version: 1, blocks: normalizeArticleBlockIds(document.blocks) })
+  const blocks = normalizeArticleBlockIds(document.blocks).map(block => isArticleSeasonBlock(block)
+    ? requireSeasonBlock(block) : block)
+  return JSON.stringify({ format: 'l12-blocks', version: 1, blocks })
 }
 
 export function articleBodyText(value?: string | null, limit = 260) {
   const text = parseArticleBody(value).blocks.map(block => block.type === 'image' ? block.caption
-    : block.type === 'card' ? block.caption || '' : isArticleTextBlock(block) ? block.text : '')
+    : block.type === 'card' ? block.caption || ''
+    : isArticleSeasonBlock(block) ? block.seasonName + (block.type === 'seasonDisasters' ? ' · 赛季天灾' : ' · 赛季禁限')
+    : isArticleTextBlock(block) ? block.text : '')
     .filter(Boolean).join(' ').replace(/\s+/g, ' ').trim()
   return text.length > limit ? `${text.slice(0, limit).trimEnd()}…` : text
 }

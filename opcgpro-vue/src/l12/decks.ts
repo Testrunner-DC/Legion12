@@ -1270,8 +1270,7 @@ export function validateDeck(deck: Pick<SavedL12Deck, 'name' | 'masterId' | 'car
   const countedMainDeckSize = deckCountSummary(deck.cardIds, byId).counted
   if (countedMainDeckSize < 40 || countedMainDeckSize > 50) return `主牌库须为 40–50 张（规则标明不计入构筑的卡牌除外，当前 ${countedMainDeckSize} 张）`
   const counts = new Map<string, number>()
-  const resolveRestriction = (cardId: string) => restrictions.find(rule => rule.cardId === cardId && rule.masterId === deck.masterId)
-    ?? restrictions.find(rule => rule.cardId === cardId && !rule.masterId)
+  const resolveRestriction = (cardId: string) => resolveDeckRestriction(cardId, deck.masterId, restrictions)
   const seasonalCounts = [deck.masterId, ...deck.cardIds, ...normalizedMoraleIds, ...(deck.specialIds ?? [])]
     .reduce((map, id) => map.set(id, (map.get(id) ?? 0) + 1), new Map<string, number>())
   for (const [id, count] of seasonalCounts) {
@@ -1371,9 +1370,14 @@ export async function loadCardArchiveCatalog(): Promise<DeckCard[]> {
   return [...byId.values()]
 }
 
+export function resolveDeckRestriction(cardId: string, masterId: string, restrictions: readonly OperationsCardRestriction[]) {
+  const specific = masterId && restrictions.find(rule => rule.cardId === cardId && rule.masterId === masterId)
+  return specific || restrictions.find(rule => rule.cardId === cardId && !rule.masterId
+    && !rule.excludedMasterIds?.includes(masterId))
+}
+
 export function effectiveDeckLimit(card: DeckCard, masterId: string, restrictions: readonly OperationsCardRestriction[] = []) {
-  const configured = restrictions.find(rule => rule.cardId === card.id && rule.masterId === masterId)?.maxCopies
-    ?? restrictions.find(rule => rule.cardId === card.id && !rule.masterId)?.maxCopies
+  const configured = resolveDeckRestriction(card.id, masterId, restrictions)?.maxCopies
     ?? Number.MAX_SAFE_INTEGER
   return Math.min(card.deckLimit ?? 3, configured)
 }

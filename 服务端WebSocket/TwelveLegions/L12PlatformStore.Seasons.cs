@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace TwelveLegions.Server;
 
 public sealed record L12SeasonScopedConfig(
@@ -1344,6 +1346,7 @@ public sealed partial class L12PlatformStore
                         MaxCopies = item.MaxCopies,
                         Reason = item.Reason,
                         MasterId = item.MasterId,
+                        ExcludedMasterIds = item.ExcludedMasterIds,
                     }).ToList(),
                 DefaultPresetDeckIds = normalizedOperations.DefaultPresetDeckIds.ToList(),
                 Ranked = normalizedRanked,
@@ -1457,6 +1460,7 @@ public sealed partial class L12PlatformStore
                 MaxCopies = item.MaxCopies,
                 Reason = item.Reason,
                 MasterId = item.MasterId,
+                ExcludedMasterIds = item.ExcludedMasterIds,
             }).ToList(),
             DefaultPresetDeckIds = operations.DefaultPresetDeckIds.ToList(),
             Ranked = NormalizeRankedConfig(ToView(_data.RankedConfig!) with { PendingGradient = null }),
@@ -1477,6 +1481,7 @@ public sealed partial class L12PlatformStore
                 MaxCopies = item.MaxCopies,
                 Reason = item.Reason,
                 MasterId = item.MasterId,
+                ExcludedMasterIds = item.ExcludedMasterIds,
             }).ToList(),
             DefaultPresetDeckIds = source.DefaultPresetDeckIds.ToList(),
             Ranked = NormalizeRankedConfig(ToView(source.Ranked) with { PendingGradient = null }),
@@ -1626,13 +1631,8 @@ public sealed partial class L12PlatformStore
                     operations.Season.EndsAt,
                 },
                 DisasterPool = operations.DisasterPool.CardIds.ToArray(),
-                CardRestrictions = operations.CardRestrictions.Select(item => new
-                {
-                    item.CardId,
-                    item.MaxCopies,
-                    item.Reason,
-                    item.MasterId,
-                }).ToArray(),
+                CardRestrictions = operations.CardRestrictions.Select(item => new L12CardRestrictionConfig(
+                    item.CardId, item.MaxCopies, item.Reason, item.MasterId, item.ExcludedMasterIds)).ToArray(),
                 DefaultPresetDeckIds = operations.DefaultPresetDeckIds.ToArray(),
                 Ranked = runtimeRanked,
                 PendingGradient = pendingGradient,
@@ -1837,7 +1837,7 @@ public sealed partial class L12PlatformStore
     private L12SeasonScopedConfig ToSeasonScopeView(SeasonScopedConfigRow row)
         => new(new L12SeasonDisasterPoolConfig(row.DisasterPool.CardIds.ToArray(), true),
             row.CardRestrictions.Select(item => new L12CardRestrictionConfig(item.CardId,
-                item.MaxCopies, item.Reason, item.MasterId)).ToArray(),
+                item.MaxCopies, item.Reason, item.MasterId, item.ExcludedMasterIds?.ToImmutableArray())).ToArray(),
             row.DefaultPresetDeckIds.ToArray(),
             ToView(row.Ranked) with { PendingGradient = null });
 

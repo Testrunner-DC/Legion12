@@ -16,6 +16,71 @@ public sealed class ArticleSummaryHttpTests
     public ArticleSummaryHttpTests(ITestOutputHelper output) => _output = output;
 
     [Fact]
+    public async Task SeasonNewsPinsPublicFieldsAndRequiresPermissionAndExactRevisionOnlyForChanges()
+    {
+        await WithServer(async (store, admin, client) =>
+        {
+            var context = new L12AdminAuditContext("news-season", RequestMethod: "TEST", RequestPath: "/test");
+            var category = store.PublicSiteCategories("news").First();
+            var current = store.SeasonCatalog(admin);
+            if (current.Next is { } old)
+                store.DeleteSeasonDraft(admin, old.DefinitionId, old.Revision, "清理合成草稿", context);
+            var active = store.SeasonCatalog(admin).Current;
+            var copy = store.CreateSeasonDraft(admin, active.Revision, "合成下季", context);
+            var next = store.UpdateSeasonDraft(admin, copy.DefinitionId,
+                new(string.IsNullOrEmpty(copy.SeasonId) ? "S02" : copy.SeasonId, "公告预告季", null, null, copy.Configuration with
+                {
+                    CardRestrictions = [
+                        new("S01-0001", 1, "PRIVATE NOTE", ExcludedMasterIds: ["S01-01M1"]),
+                        new("S01-0001", 2, "PRIVATE NOTE", "S01-01M1")],
+                }), copy.Revision, "合成禁限", context);
+            var disaster = new { id = "pool", type = "seasonDisasters", sourceSlot = "current",
+                seasonId = active.SeasonId, seasonName = active.Name, revision = active.Revision,
+                disasterCardIds = active.Configuration.DisasterPool.CardIds };
+            var rules = new { id = "limits", type = "seasonRestrictions", sourceSlot = "next",
+                seasonId = next.SeasonId, seasonName = next.Name, revision = next.Revision,
+                cardRestrictions = new object[] {
+                    new { cardId = "S01-0001", maxCopies = 1, excludedMasterIds = new[] { "S01-01M1" } },
+                    new { cardId = "S01-0001", maxCopies = 2, masterId = "S01-01M1" } } };
+            static string Body(params object[] blocks) => JsonSerializer.Serialize(new { format = "l12-blocks", version = 1, blocks });
+            L12ArticleDraft Draft(string body) => new(null, "赛季预告", "", body, category.Name,
+                "", "", "season-preview", false, null, CategoryId: category.Id);
+            var contentOnly = admin with { Role = "player" };
+            var original = Draft(Body(disaster, rules));
+            Assert.Throws<ArgumentException>(() => store.SaveArticleDraft(contentOnly, original));
+            Assert.Throws<ArgumentException>(() => store.SaveArticleDraft(admin, Draft(Body(rules with { revision = next.Revision + 1 }))));
+            Assert.Throws<ArgumentException>(() => store.SaveArticleDraft(admin, Draft(Body(rules with { cardRestrictions = [] }))));
+            Assert.Throws<ArgumentException>(() => store.SaveArticleDraft(admin, Draft(Body(rules with {
+                cardRestrictions = [new { cardId = "S01-0001", maxCopies = 1, reason = "PRIVATE NOTE" }] }))));
+            Assert.Throws<ArgumentException>(() => store.SaveArticleDraft(admin, Draft(Body(disaster with {
+                disasterCardIds = disaster.disasterCardIds.Reverse().ToArray() }))));
+            var saved = store.SaveArticleDraft(admin, original);
+            using var hidden = await client.GetAsync("/api/articles/by-key/season-preview");
+            Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
+            var published = store.PublishArticle(admin, saved.Id);
+            using var initial = JsonDocument.Parse(await client.GetStringAsync("/api/articles/by-key/season-preview"));
+            Assert.Equal(Body(disaster, rules), initial.RootElement.GetProperty("body").GetString());
+            var changed = store.UpdateSeasonDraft(admin, next.DefinitionId,
+                new(next.SeasonId, "新版名称", null, null, next.Configuration with { CardRestrictions = [] }),
+                next.Revision, "更新测试", context);
+            var latest = rules with { revision = changed.Revision, seasonName = changed.Name, cardRestrictions = [] };
+            var edited = Draft(Body(latest, disaster)) with { Id = saved.Id, ExpectedRevision = published.Revision };
+            Assert.Throws<ArgumentException>(() => store.SaveArticleDraft(contentOnly, edited));
+            var second = store.SaveArticleDraft(admin, edited);
+            store.DeleteSeasonDraft(admin, changed.DefinitionId, changed.Revision, "清理合成草稿", context);
+            var pinned = Body(disaster, latest, new { id = "p", type = "paragraph", text = "预告" });
+            var stable = store.SaveArticleDraft(contentOnly, Draft(pinned) with { Id = saved.Id, ExpectedRevision = second.Revision });
+            store.PublishArticle(admin, stable.Id);
+            using var detail = JsonDocument.Parse(await client.GetStringAsync("/api/articles/by-key/season-preview"));
+            Assert.Equal(pinned, detail.RootElement.GetProperty("body").GetString());
+            Assert.DoesNotContain("PRIVATE NOTE", detail.RootElement.ToString());
+            using var summary = JsonDocument.Parse(await client.GetStringAsync("/api/articles/summaries"));
+            Assert.Contains("赛季天灾", summary.RootElement.ToString());
+            Assert.DoesNotContain("disasterCardIds", summary.RootElement.ToString());
+        });
+    }
+
+    [Fact]
     public async Task HomeSummaryPreservesPublishedSelectionWithoutBodiesOrAdminMediaProjection()
     {
         await WithServer(async (store, admin, client) =>
