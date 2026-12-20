@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "20261220-mobile-timed-clocks",
+  "date": "2026-12-20",
+  "audience": "players",
+  "title": "手机对局常驻显示双方倒计时",
+  "changes": [
+    {
+      "category": "battle",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.portrait.css",
+        "opcgpro-vue/src/l12/game/MobileBattleDock.css",
+        "opcgpro-vue/src/l12/game/PlayerTurnClock.vue"
+      ],
+      "text": "手机横屏和竖屏对局中，双方的总时剩余和本次剩余都会直接显示。准备或断线时，相应位置会显示准备或重连信息。"
+    }
+  ]
+}

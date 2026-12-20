@@ -161,8 +161,31 @@ html[data-l12-mobile=true],
   position:absolute !important; z-index:1 !important; inset:0 0 auto !important;
   min-height:32px !important;
 }
-#l12-landscape-teleports .mobile-battle-dock .mobile-timed-clocks { display:grid; gap:3px; }
-#l12-landscape-teleports .mobile-battle-dock .mobile-rail-clock { width:100%; min-width:0; font-size:10px; transform:none; }
+/* Keep both clocks in view. Only the secondary identity details may scroll. */
+#l12-landscape-teleports .mobile-battle-dock__tools:has(.mobile-timed-clocks) {
+  flex-shrink:0; overflow:visible; gap:2px;
+}
+#l12-landscape-teleports .mobile-battle-dock__tools:has(.mobile-timed-clocks) .player-panel {
+  flex:0 1 auto; overflow:auto !important; padding:0 !important; scrollbar-width:thin;
+}
+#l12-landscape-teleports .mobile-battle-dock__tools:has(.mobile-timed-clocks) .battle-player-identity {
+  padding:1px 2px; gap:1px;
+}
+#l12-landscape-teleports .mobile-battle-dock__tools:has(.mobile-timed-clocks) .battle-player-identity__name strong {
+  overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+}
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock__tools:has(.mobile-timed-clocks) .battle-player-identity__facts {
+  display:flex; justify-content:space-between; align-items:center;
+}
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock__tools:has(.mobile-timed-clocks) .battle-player-identity__facts dt {
+  position:absolute; clip-path:inset(50%);
+}
+#l12-landscape-teleports .mobile-battle-dock__tools:has(.mobile-timed-clocks) .battle-player-identity__facts .connection-state {
+  grid-column:1/-1; flex-wrap:nowrap;
+}
+#l12-landscape-teleports .mobile-battle-dock .mobile-timed-clocks {
+  display:grid; gap:2px; flex:none; padding:0 !important; max-height:none !important;
+}
 #l12-landscape-teleports .mobile-battle-dock .combat-presentation { display:grid; gap:4px; }
 #l12-landscape-teleports .mobile-battle-dock__context > .combat-presentation {
   position:absolute !important; z-index:3 !important; inset:0 0 auto !important;
@@ -257,10 +280,18 @@ html[data-l12-viewport] #l12-landscape-teleports .mobile-battle-dock .mobile-saf
    remains available while ordinary prompts are minimized. */
 html[data-l12-mobile=true] #l12-landscape-teleports .battle-modal-mask { z-index:2147483620; }
 
-#l12-landscape-teleports .mobile-battle-dock .mobile-rail-clock { min-height:0; padding:3px; gap:2px; grid-template-columns:1fr 1fr; box-shadow:none; }
-#l12-landscape-teleports .mobile-battle-dock .mobile-rail-clock strong { grid-column:1/-1; font-size:8.5px; line-height:11.25px; padding:1px; }
-#l12-landscape-teleports .mobile-battle-dock .mobile-rail-clock span { min-width:0; overflow:hidden; }
-#l12-landscape-teleports .mobile-battle-dock .mobile-rail-clock :is(b,small) { display:block; min-width:0; max-width:100%; font-size:8.5px; line-height:11px; letter-spacing:-.02em; }
+#l12-landscape-teleports .mobile-battle-dock .mobile-rail-clock {
+  width:100%; min-width:0; min-height:0; padding:1px; gap:1px;
+  grid-template-columns:repeat(2,minmax(0,1fr)); box-shadow:none; transform:none;
+}
+#l12-landscape-teleports .mobile-battle-dock .mobile-rail-clock strong {
+  border:0; font-size:10px; line-height:14px; padding:0; letter-spacing:0;
+}
+#l12-landscape-teleports .mobile-battle-dock .mobile-rail-clock span { gap:0; }
+#l12-landscape-teleports .mobile-battle-dock .mobile-rail-clock small { font-size:10px; line-height:14px; color:#b2bfc2; }
+#l12-landscape-teleports .mobile-battle-dock .mobile-rail-clock b {
+  font:900 12px/16px 'Microsoft YaHei','微软雅黑',sans-serif; font-variant-numeric:tabular-nums; letter-spacing:0;
+}
 /* Mobile overlays share the same host as the action dock. */
 html[data-l12-mobile=true] #l12-landscape-teleports .gm-panel{top:50px;right:8px;bottom:auto;box-sizing:border-box;width:min(320px,calc(var(--l12-viewport-width,100vw) - 16px));height:calc(var(--l12-viewport-height,100vh) - 58px)}
 html[data-l12-mobile=true] #l12-landscape-teleports .game-over{box-sizing:border-box;inset:0;width:100%;height:100%;padding:max(10px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));place-content:safe center;justify-items:center;gap:6px;overflow:auto;text-align:center}

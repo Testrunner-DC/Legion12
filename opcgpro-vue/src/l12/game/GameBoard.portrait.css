@@ -232,7 +232,6 @@ html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__con
 html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-record-trigger { height:40px !important; padding:0 !important }
 html[data-l12-battle-portrait] #l12-landscape-teleports .battle-route-controls button { padding:0 !important; font-size:11px !important; white-space:nowrap !important }
 html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-card-inspector-handle-global { font-size:10px !important; padding:0 !important; letter-spacing:0 !important }
-html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__tools > .mobile-rail-clock { height:18px !important; width:100% !important }
 html[data-l12-battle-portrait] #l12-landscape-teleports .l12-actions > button { width:100% !important; height:100% !important }
 html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__primary { right:4px !important; width:var(--portrait-main) !important }
 html[data-l12-battle-portrait] #l12-landscape-teleports .action-panel,
@@ -347,13 +346,24 @@ html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__con
   display: none;
 }
 html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__tools:has(.mobile-timed-clocks) .player-panel {
-  flex: 1 1 auto !important;
-  width: 50% !important;
+  flex:1 1 0 !important;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__tools:has(.mobile-timed-clocks) .battle-player-identity__name {
+  grid-template-columns:minmax(0,1fr);
 }
 html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__tools .mobile-timed-clocks {
-  width: 48% !important;
-  gap: 1px;
+  width:clamp(168px,calc(var(--portrait-w) * .5),208px) !important;
+  grid-template-rows:repeat(2,20px);
 }
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock .mobile-rail-clock {
+  grid-template-columns:33% 1fr 1fr;
+  align-items:center;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock .mobile-rail-clock strong { grid-column:auto; font-size:clamp(9px,calc(var(--portrait-w) * .026),11px); }
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock .mobile-rail-clock span { display:flex; align-items:center; justify-content:center; gap:2px; }
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock .mobile-rail-clock small { font-size:clamp(9px,calc(var(--portrait-w) * .026),10px); }
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock .mobile-rail-clock small i { display:none; }
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock .mobile-rail-clock b { font-size:clamp(10px,calc(var(--portrait-w) * .029),12px); }
 html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__tools:has(.mobile-timed-clocks) .battle-player-identity__facts {
   display: none;
 }

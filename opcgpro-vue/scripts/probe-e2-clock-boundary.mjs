@@ -235,6 +235,7 @@ try {
           assert(result.clockBindings[1]?.className.includes('side-my'), `${profile.name}/${mode.name}: my clock binding`)
         }
       }
+      if (!allowClipping) assert.equal(result.initialAncestorClipped, 0, `${profile.name}/${mode.name}: clocks must fit before scrolling`)
       if (!allowClipping) assert.equal(result.clipped.length, 0, `${profile.name}/${mode.name}: clipped text ${JSON.stringify(result.clipped)}`)
       report.scenarios.push(result)
       if (profile.name === 'mobile-667x375' && ['default', 'legal-maximum', 'reconnect-actor', 'actor-swapped', 'preparation-hidden-total', 'unranked'].includes(mode.name)) {
@@ -260,18 +261,24 @@ try {
       assert(await centerHit(page, '.battle-route-controls [aria-label="返回大厅"]'), 'return must remain topmost')
       const toolsScroller = page.locator('.mobile-battle-dock__tools')
       await toolsScroller.hover()
+      const clockPositions = () => toolsScroller.locator('.mobile-rail-clock').evaluateAll(clocks =>
+        clocks.map(clock => clock.getBoundingClientRect().top))
+      const fixedPositions = await clockPositions()
+      assert.equal(fixedPositions.length, 2)
       const scrollStart = await toolsScroller.evaluate(element => element.scrollTop)
       await page.mouse.wheel(0, 500)
       await page.waitForTimeout(80)
       const scrollDown = await toolsScroller.evaluate(element => element.scrollTop)
-      assert(scrollDown > scrollStart, 'clock tools must respond to downward wheel scrolling')
+      assert(scrollDown === scrollStart, 'wheel down moved the timed tools')
+      assert.deepEqual(await clockPositions(), fixedPositions)
       await page.mouse.wheel(0, -500)
       await page.waitForTimeout(80)
       const scrollUp = await toolsScroller.evaluate(element => element.scrollTop)
-      assert(scrollUp < scrollDown, 'clock tools must respond to upward wheel scrolling')
+      assert(scrollUp === scrollStart, 'wheel up moved the timed tools')
+      assert.deepEqual(await clockPositions(), fixedPositions)
       const touchSession = await context.newCDPSession(page)
       const toolsBox = await toolsScroller.boundingBox()
-      assert(toolsBox && toolsBox.height > 32, 'clock tools must have a touchable scrollport')
+      assert(toolsBox && toolsBox.height > 32, 'clock tools must have a touchable area')
       const touchX = toolsBox.x + toolsBox.width / 2
       const touchTop = toolsBox.y + 8
       const touchBottom = toolsBox.y + toolsBox.height - 8
@@ -287,9 +294,11 @@ try {
       }
       const touchScrollStart = await toolsScroller.evaluate(element => element.scrollTop)
       const touchScrollDown = await swipeTools(touchBottom, touchTop)
-      assert(touchScrollDown > touchScrollStart, 'clock tools must respond to upward touch swipe')
+      assert(touchScrollDown === touchScrollStart, 'swipe up moved the timed tools')
+      assert.deepEqual(await clockPositions(), fixedPositions)
       const touchScrollUp = await swipeTools(touchTop, touchBottom)
-      assert(touchScrollUp < touchScrollDown, 'clock tools must respond to downward touch swipe')
+      assert(touchScrollUp === touchScrollStart, 'swipe down moved the timed tools')
+      assert.deepEqual(await clockPositions(), fixedPositions)
       await touchSession.detach()
       report.interactions.push({ profile: profile.name, actions: ['record-open', 'record-minimize', 'record-restore', 'record-close', 'surrender-dismiss', 'return-hit', 'clock-tools-wheel-down', 'clock-tools-wheel-up', 'clock-tools-touch-down', 'clock-tools-touch-up'], scroll: { start: scrollStart, down: scrollDown, up: scrollUp }, touchScroll: { start: touchScrollStart, down: touchScrollDown, up: touchScrollUp } })
     }

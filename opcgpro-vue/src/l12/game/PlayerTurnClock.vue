@@ -53,17 +53,18 @@ function formatClock(value: number) {
     data-ui-contract="persistent-player-turn-clock" :data-player-index="playerIndex">
     <strong>{{ clockStatus }}</strong>
     <template v-if="clock">
-      <span v-if="!clock.preparation || clock.connected"><small>总时剩余</small><b>{{ formatClock(clock.total) }}</b></span>
-      <span v-if="clock.timedPreparation && clock.acting"><small>准备剩余</small><b>{{ formatClock(clock.operation) }}</b></span>
+      <span v-if="!clock.preparation || clock.connected"><small>总时<i>剩余</i></small><b>{{ formatClock(clock.total) }}</b></span>
+      <span v-if="clock.timedPreparation && clock.acting"><small>准备<i>剩余</i></small><b>{{ formatClock(clock.operation) }}</b></span>
       <span v-else-if="clock.preparation"><small>准备</small><b>{{ clock.acting ? '处理中' : '等待' }}</b></span>
-      <span v-if="clock.preparation && !clock.connected"><small>重连剩余</small><b>{{ formatClock(clock.reconnect ?? 0) }}</b></span>
-      <span v-if="!clock.preparation && clock.connected"><small>本次剩余</small><b>{{ formatClock(clock.operation) }}</b></span>
-      <span v-if="!clock.preparation && !clock.connected"><small>重连剩余</small><b>{{ formatClock(clock.reconnect ?? 0) }}</b></span>
+      <span v-if="clock.preparation && !clock.connected"><small>重连<i>剩余</i></small><b>{{ formatClock(clock.reconnect ?? 0) }}</b></span>
+      <span v-if="!clock.preparation && clock.connected"><small>本次<i>剩余</i></small><b>{{ formatClock(clock.operation) }}</b></span>
+      <span v-if="!clock.preparation && !clock.connected"><small>重连<i>剩余</i></small><b>{{ formatClock(clock.reconnect ?? 0) }}</b></span>
     </template>
   </section>
 </template>
 
 <style scoped>
+.player-turn-clock small i{font-style:normal}
 .player-turn-clock{box-sizing:border-box;display:grid;width:196px;min-height:96px;grid-template-columns:repeat(2,minmax(0,1fr));align-content:center;gap:5px 8px;padding:7px 8px;border:1px solid #505b5f;background:rgba(5,9,11,.94);box-shadow:0 7px 18px rgba(0,0,0,.72);color:#aeb6b7;pointer-events:none}
 .player-turn-clock strong{display:block;grid-column:1/-1;padding:3px 5px;border:1px solid #4c5558;color:#8d9697;font-size:var(--l12-board-copy,13px);letter-spacing:.04em;text-align:center;white-space:nowrap}
 .player-turn-clock span{display:grid;min-width:0;justify-items:center;gap:1px;text-align:center}

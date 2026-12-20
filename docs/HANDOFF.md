@@ -1,5 +1,9 @@
 # 十二军团简短交接
 
+## 2026-12-20 CLOCK-1220　手机计时
+
+有计时的手机对局固定显示双方时间，竖屏沿用顶部 42px 区域。复查入口为 test-mobile-timed-clocks.mjs 和 probe-e2-clock-boundary.mjs。未部署。上线后在真实手机复核计时、操作区和重连。
+
 ## 2026-12-20 BUG-1220　正式服反馈复核
 
 本次 4 条中仅 BUG-20261220-c884cfbc 经授权按规则关闭。其余 3 条见 DRAW-1220、CLOCK-1220，保留待线上核验。独立读回平台版本 87265。证据与可续办清单位于本机 D:/GPT/Legion12/artifacts/bug-intake-20261220/round-1642。未部署。

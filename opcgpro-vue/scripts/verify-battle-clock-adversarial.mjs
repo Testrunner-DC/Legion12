@@ -136,7 +136,7 @@ try {
   await page.evaluate(() => { window.__clockFixture.reconnect(0); window.__clockFixture.reconnect(1); window.__clockFixture.setPhase('Mulligan',0); window.__clockFixture.setDurations(359999999,359999999) })
   await page.waitForTimeout(300)
   rankedStress = await geometry('desktop 1280x720 ranked preparation max digits', false)
-  ok(rankedStress.labels.some(text => text.includes('准备操作') && text.includes('6000:')), `ranked preparation stress did not render the complete long values ${JSON.stringify(rankedStress.labels)}`)
+  ok(rankedStress.labels.some(text => /我方准备中\s*总时剩余\s*6000:\d{2}\s*准备剩余\s*6000:\d{2}/.test(text)), `ranked preparation stress did not render the complete long values ${JSON.stringify(rankedStress.labels)}`)
   await page.screenshot({ path:path.join(output,'desktop-1280x720-ranked-max-digits-preparation.png') })
   report.screenshots.push('desktop-1280x720-ranked-max-digits-preparation.png')
 
