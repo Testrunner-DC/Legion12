@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
 using TwelveLegions.Server;
@@ -168,6 +169,34 @@ public sealed class SessionStorageMigrationTests
             Assert.Equal(id, SessionId(reopened, other.Token!));
         }
         finally { Cleanup(root); }
+    }
+
+    [Theory]
+    [InlineData("UTF-8")]
+    [InlineData("UTF-16le")]
+    public void SessionSynchronizationComparesTextEvenWhenStoredBytesMatchAscii(string encoding)
+    {
+        // U+4241 in UTF-16le and "AB" in UTF-8 are both 41 42.
+        using var db = Open(":memory:", SqliteOpenMode.ReadWriteCreate);
+        Execute(db, $"PRAGMA encoding='{encoding}';");
+        const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+        var store = typeof(L12PlatformStore);
+        store.GetMethod("InitializeAccountSessionSchema", flags)!.Invoke(null, [db]);
+        Assert.Equal(encoding, Text(db, "PRAGMA encoding;"));
+        Execute(db, """
+            INSERT INTO account_sessions VALUES('one','hash','owner',
+                '2026-01-01T00:00:00.0000000+00:00','2027-01-01T00:00:00.0000000+00:00',NULL,'AB',1);
+            """);
+        var rows = store.GetMethod("ReadAccountSessionRows", flags)!.Invoke(null, [db, null]);
+        Execute(db, "UPDATE account_sessions SET auth_strength=char(0x4241);");
+        if (encoding == "UTF-16le")
+            Assert.Equal("4142", Text(db, "SELECT hex(auth_strength) FROM account_sessions;"));
+        using (var transaction = db.BeginTransaction())
+        {
+            store.GetMethod("SynchronizeAccountSessionRows", flags)!.Invoke(null, [db, transaction, rows]);
+            transaction.Commit();
+        }
+        Assert.Equal("AB", Text(db, "SELECT auth_strength FROM account_sessions;"));
     }
 
     [Fact]

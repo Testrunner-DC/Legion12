@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-perf-session-save",
+  "date": "2026-12-21",
+  "audience": "internal",
+  "reason": "核验会话时减少重复文本分配，独立计量写连接释放，不改变玩家数据、权限和保存时机。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12ExperienceMetrics.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.SessionStorage.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.TransactionalStorage.cs"
+  ]
+}

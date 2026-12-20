@@ -62,6 +62,7 @@ public sealed record L12SavePeak(double TotalMs, double PrepareMs, double SqlWri
     long SnapshotBytes, long? WalBeforeBytes, long? WalAfterBytes)
 {
     public double OpenAndSchemaMs { get; init; }
+    public double? ConnectionCloseMs { get; init; }
     public double AdmissionAndAuditMs { get; init; }
     // MergeAuditMs is included in AdmissionAndAuditMs. SuffixAttemptMs counts
     // only an unsuccessful patch probe, separately from prepare and SQL write.
@@ -79,6 +80,8 @@ public sealed record L12SavePeak(double TotalMs, double PrepareMs, double SqlWri
 internal struct L12SavePhases
 {
     internal double Prepare, SqlWrite, Stream, RollbackImage, IndexAndAnchor;
+    internal double? ConnectionClose;
+    internal bool ConnectionCloseFailed;
     internal double OpenAndSchema, AdmissionAndAudit, DomainSync, VerifyAndAppend;
     internal int SuffixBytesWritten;
     internal double MergeAudit, SuffixAttempt;
@@ -172,7 +175,7 @@ internal sealed class L12ExperienceMetrics
 
     private sealed class SaveRow
     {
-        internal readonly Histogram Total = new(), Commit = new();
+        internal readonly Histogram Total = new(), Commit = new(), Close = new();
         internal L12SavePeak? Peak;
         internal long SuffixCommits, ReusedHistories, SuffixBytesWritten;
         internal long Rows, Snapshot, Allocated, Wal, MissingAllocation, MissingWal, MissingRows, Attempts;
@@ -202,6 +205,7 @@ internal sealed class L12ExperienceMetrics
         if (metric.Available) row.Total.Add(metric.DurationMilliseconds, !success);
         else if (!success) Interlocked.Increment(ref row.Total.Failures);
         if (commitMs >= 0) row.Commit.Add(commitMs, !committed);
+        if (phases.ConnectionClose is { } closeMs) row.Close.Add(closeMs, phases.ConnectionCloseFailed);
         if (metric.AllocationAvailable) Interlocked.Add(ref row.Allocated, metric.AllocatedBytes);
         else Interlocked.Increment(ref row.MissingAllocation);
         if (before >= 0 && after >= 0) Interlocked.Add(ref row.Wal, after - before);
@@ -226,6 +230,7 @@ internal sealed class L12ExperienceMetrics
             before < 0 ? null : before, after < 0 ? null : after)
         {
             OpenAndSchemaMs = phases.OpenAndSchema, AdmissionAndAuditMs = phases.AdmissionAndAudit,
+            ConnectionCloseMs = phases.ConnectionClose,
             DomainSyncMs = phases.DomainSync, VerifyAndAppendMs = phases.VerifyAndAppend,
             MergeAuditMs = phases.MergeAudit, AuditRows = phases.AuditRows, ReusedAuditRows = phases.ReusedAuditRows,
             SuffixOutcome = phases.SuffixOutcome, SuffixAttemptMs = phases.SuffixAttempt,
@@ -366,6 +371,7 @@ internal sealed class L12ExperienceMetrics
             };
             row.Total.Copy(timings, $"save.{entry}");
             row.Commit.Copy(timings, $"commit.{entry}");
+            row.Close.Copy(timings, $"close.{entry}");
         }
         var view = new L12ExperienceView(_since, [.. Bounds], client, timings, saves);
         foreach (var kind in Enum.GetValues<MatchWriteKind>())

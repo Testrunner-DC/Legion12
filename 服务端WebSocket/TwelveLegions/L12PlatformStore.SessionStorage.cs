@@ -99,6 +99,10 @@ public sealed partial class L12PlatformStore
         using (var scan = connection.CreateCommand())
         {
             scan.Transaction = transaction;
+            // A blob view exposes the database encoding, not necessarily UTF-8.
+            // Imported UTF-16 databases must use the normal text decoder.
+            scan.CommandText = "PRAGMA main.encoding;";
+            var utf8 = string.Equals(scan.ExecuteScalar() as string, "UTF-8", StringComparison.OrdinalIgnoreCase);
             scan.CommandText = $"SELECT {AccountSessionColumns} FROM account_sessions;";
             using var reader = scan.ExecuteReader();
             var seen = new HashSet<string>(pending.Count, StringComparer.Ordinal);
@@ -109,17 +113,16 @@ public sealed partial class L12PlatformStore
                 pending.TryGetValue(id, out var current);
                 // Validate every stored value before making any change, even
                 // when a different field already proves the row must be updated.
-                var token = reader.GetString(1);
-                var account = reader.GetString(2);
-                var created = MatchesSessionStamp(reader.GetString(3), current?.CreatedAt);
-                var expires = MatchesSessionStamp(reader.GetString(4), current?.ExpiresAt);
+                var token = MatchesSessionText(utf8, reader, 1, current?.TokenHash);
+                var account = MatchesSessionText(utf8, reader, 2, current?.AccountId);
+                var created = MatchesSessionStamp(utf8, reader, 3, current?.CreatedAt);
+                var expires = MatchesSessionStamp(utf8, reader, 4, current?.ExpiresAt);
                 var revoked = reader.IsDBNull(5) ? current?.RevokedAt is null
-                    : MatchesSessionStamp(reader.GetString(5), current?.RevokedAt);
-                var strength = reader.GetString(6);
+                    : MatchesSessionStamp(utf8, reader, 5, current?.RevokedAt);
+                var strength = MatchesSessionText(utf8, reader, 6, current?.AuthStrength);
                 var version = reader.GetInt32(7);
                 if (current is null) (obsolete ??= []).Add(id);
-                else if (token == current.TokenHash && account == current.AccountId
-                    && created && expires && revoked && strength == current.AuthStrength
+                else if (token && account && created && expires && revoked && strength
                     && version == current.PermissionVersion)
                     pending.Remove(id);
             }
@@ -186,14 +189,24 @@ public sealed partial class L12PlatformStore
         return rows;
     }
 
-    private static bool MatchesSessionStamp(string stored, DateTimeOffset? expected)
+    // Match canonical ASCII directly against SQLite's UTF-8 view of the
+    // current column. Never retain the borrowed span past the comparison.
+    private static bool MatchesSessionText(bool utf8, SqliteDataReader reader, int column, string? expected)
     {
-        // Reuse the canonical UTC representation when possible. Older offsets
-        // still compare by instant and invalid persisted timestamps still fail.
-        Span<char> stamp = stackalloc char[33];
-        if (expected is { } value && value.ToUniversalTime().TryFormat(stamp, out int length, "O",
-            CultureInfo.InvariantCulture) && stored.AsSpan().SequenceEqual(stamp[..length])) return true;
-        return ParseAccountSessionStamp(stored).UtcTicks == expected?.UtcTicks;
+        if (utf8 && expected is not null && SQLitePCL.raw.sqlite3_column_type(reader.Handle!, column) == SQLitePCL.raw.SQLITE_TEXT
+            && System.Text.Ascii.Equals(SQLitePCL.raw.sqlite3_column_blob(reader.Handle!, column), expected.AsSpan()))
+            return true;
+        return reader.GetString(column) == expected;
+    }
+
+    private static bool MatchesSessionStamp(bool utf8, SqliteDataReader reader, int column, DateTimeOffset? expected)
+    {
+        // Preserve legacy offset parsing and rejection of malformed stored dates.
+        Span<byte> stamp = stackalloc byte[33];
+        if (utf8 && expected is { } value && value.ToUniversalTime().TryFormat(stamp, out int length, "O",
+            CultureInfo.InvariantCulture) && SQLitePCL.raw.sqlite3_column_type(reader.Handle!, column) == SQLitePCL.raw.SQLITE_TEXT
+            && SQLitePCL.raw.sqlite3_column_blob(reader.Handle!, column).SequenceEqual(stamp[..length])) return true;
+        return ParseAccountSessionStamp(reader.GetString(column)).UtcTicks == expected?.UtcTicks;
     }
 
     private static string FormatAccountSessionStamp(DateTimeOffset value)

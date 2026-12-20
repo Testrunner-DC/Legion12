@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## PERF-20261221-SESSION-SAVE｜平台保存分配与关闭计量（本地验证）
+
+- 状态：local_verified_not_deployed。P3。无玩家原局。
+- 现象：大主体保存会反复分配会话字段文本。部分慢保存总耗时超过原分段合计。
+- 根因：每行所有字段均生成字符串。未池化写连接在事务释放后关闭，该段此前仅计入总耗时。
+- 同型扫描：核对全量与局部保存共用的 PersistTransactionalData、会话迁移及权限验证。未知编码、非 ASCII、旧时区和损坏值仍走原解码校验。
+- 改动：L12PlatformStore.SessionStorage 对 UTF-8 库规范字段逐列直接比较，TransactionalStorage 记录独立释放时间，L12ExperienceMetrics 按入口输出分布和峰值。回滚成功时仅计保存失败，释放本身异常才计关闭失败。
+- 回归：SessionStorageMigrationTests 以相同字节的 UTF-16le 与 ASCII 作反例，ExperienceMetricsTests 核对分段计数。覆盖提交失败、回滚、旧时区、权限与过期。
+- 验证：A级本地专项 152 项通过，释放失败计数复核后扩至 166 项通过。B 级合成大库两轮每次分配少约 35%，一次 212.30 ms 中关闭占 178.48 ms。整次 P95 未稳定改善。见 D:/GPT/Legion12/artifacts/x77-save1221/STATUS.md。
+- 回滚：还原上述三份源码、两份对应测试。未改存储格式或连接配置。
+
 ## 2026-12-21 TEST-X75、X76　沙盒开场提前消失（本地通过，未部署）
 
 - 证据与根因　测试服 d890a2a6 四轮开场中两轮过渡分别早于棋盘首帧回调 224.8、102.7 ms。该间隔不能直接认定为白屏时长。沙盒跳过先手和调度直接进入主要阶段，原判断会在路由依赖加载期间撤下过渡。

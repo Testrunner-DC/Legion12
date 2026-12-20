@@ -349,6 +349,29 @@ public sealed partial class L12PlatformStore
         return legacyData;
     }
 
+    // This writer is unpooled. Its synchronous disposal can outlast COMMIT;
+    // keep that interval distinct from transaction disposal and publication.
+    private readonly ref struct SaveConnection
+    {
+        internal readonly SqliteConnection Connection;
+        private readonly ref L12SavePhases _phases;
+
+        internal SaveConnection(SqliteConnection connection, ref L12SavePhases phases)
+        {
+            Connection = connection;
+            _phases = ref phases;
+        }
+
+        public void Dispose()
+        {
+            if (!L12ExperienceMetrics.Enabled) { Connection.Dispose(); return; }
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            try { Connection.Dispose(); }
+            catch { _phases.ConnectionCloseFailed = true; throw; }
+            finally { _phases.ConnectionClose = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds; }
+        }
+    }
+
     private void PersistTransactionalData(bool businessChange,
         Action<SqliteConnection, SqliteTransaction>? objectWrite,
         bool privateDeckObjectWrite, SaveEntry entry, AccountRow? audioOnly = null,
@@ -386,7 +409,8 @@ public sealed partial class L12PlatformStore
         try
         {
             phases.Start();
-            using var connection = OpenDatabase(_databasePath, readOnly: false);
+            using var writer = new SaveConnection(OpenDatabase(_databasePath, readOnly: false), ref phases);
+            var connection = writer.Connection;
             if (audioOnly is null)
             {
                 if (accountWrite != AccountWrite.None) ConfigureAccountWrite(connection);

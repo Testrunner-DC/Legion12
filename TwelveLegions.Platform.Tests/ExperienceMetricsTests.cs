@@ -163,10 +163,12 @@ public sealed class ExperienceMetricsTests(ITestOutputHelper output)
             Assert.True(peak.SnapshotBytes > 0 && peak.PrepareMs > 0 && peak.SqlWriteMs > 0);
             Assert.True(peak.StreamMs > 0 && peak.RollbackImageMs > 0 && peak.IndexAndAnchorMs > 0);
             Assert.InRange(peak.MergeAuditMs, double.Epsilon, peak.AdmissionAndAuditMs);
+            Assert.True(peak.ConnectionCloseMs > 0);
+            Assert.True(read.Timings["close.Login"].Take(11).Sum() > 0);
             Assert.InRange(peak.ReusedAuditRows, 0, peak.AuditRows);
             Assert.InRange(peak.PrepareMs + peak.SqlWriteMs + peak.StreamMs + peak.RollbackImageMs + peak.SuffixAttemptMs
                 + peak.IndexAndAnchorMs + peak.CommitMs + peak.OpenAndSchemaMs + peak.AdmissionAndAuditMs
-                + peak.DomainSyncMs + peak.VerifyAndAppendMs, 0, peak.TotalMs + 0.001);
+                + peak.DomainSyncMs + peak.VerifyAndAppendMs + peak.ConnectionCloseMs.GetValueOrDefault(), 0, peak.TotalMs + 0.001);
             Assert.Equal(before["received"] + 1, read.Client["received"]);
             Assert.Equal(before["rejected"] + 4, read.Client["rejected"]);
         }
@@ -210,11 +212,15 @@ public sealed class ExperienceMetricsTests(ITestOutputHelper output)
         Assert.Equal(admin + 1, Count("Admin"));
         Assert.Equal(settings + 1, Count("Settings"));
         var previous = L12ExperienceMetrics.Current.Snapshot().Saves["Settings"];
+        var previousClose = L12ExperienceMetrics.Current.Snapshot().Timings["close.Settings"];
         f.Store.StorageFailureInjector = point => { if (point == "before-commit") throw new IOException("synthetic"); };
         Assert.Throws<L12PlatformStorageUnavailableException>(() => f.Store.UpdateAudioPreferences(account.Id, new(MusicEnabled: false)));
         f.Store.StorageFailureInjector = null;
         var row = L12ExperienceMetrics.Current.Snapshot().Saves["Settings"];
         Assert.Equal(previous.Failures + 1, row.Failures);
+        var closed = L12ExperienceMetrics.Current.Snapshot().Timings["close.Settings"];
+        Assert.Equal(previousClose[..^2].Sum() + 1, closed[..^2].Sum());
+        Assert.Equal(previousClose[^2], closed[^2]); // rollback succeeded, Dispose did not fail
         Assert.Same(previous.Peak, row.Peak);
         Assert.Equal(previous.Rows, row.Rows);
         Assert.True(row.SnapshotBytes > 0 && row.Rows > 0 && row.AllocatedBytes > 0);
@@ -230,6 +236,8 @@ public sealed class ExperienceMetricsTests(ITestOutputHelper output)
                 n / 3d, committed, new L12SavePhases
                 {
                     SqlWrite = n / 4d, Stream = n / 5d, DomainSync = n / 10d,
+                    ConnectionClose = n == 900 ? null : n / 20d,
+                    ConnectionCloseFailed = n == 800, // committed, but disposing the connection failed
                     ReusedHistory = true, SuffixBytesWritten = n,
                 });
         Parallel.For(1, 501, n => Record(n, true, true));
@@ -248,6 +256,9 @@ public sealed class ExperienceMetricsTests(ITestOutputHelper output)
         Assert.Equal(1000, view.Saves["Settings"].Peak!.TotalMs);
         Assert.Equal(2, view.Saves["Login"].Failures);
         Assert.Equal(50, peak.DomainSyncMs);
+        Assert.Equal(25d, peak.ConnectionCloseMs);
+        Assert.Equal(501L, view.Timings["close.Login"].Take(11).Sum());
+        Assert.Equal(1L, view.Timings["close.Login"][11]);
         Assert.True(peak.ReusedHistory);
         Assert.Equal(500, peak.SuffixBytesWritten);
         // 800 committed before its operation failed. 900 did not commit.
