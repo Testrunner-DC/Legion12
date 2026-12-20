@@ -1,5 +1,9 @@
 # 十二军团简短交接
 
+## 2026-12-20 UNATTENDED-1220　发布安全修复
+
+本地验收见 [无人值守台账](DEPLOY-UNATTENDED-20261218.md)。普通发布不退役快照，Prepare 与 Publish 分别核对本批授权。看门狗状态不明时只记录告警，未授权启动服务。未注册计划任务或改动线上。
+
 ## 2026-12-19 PROD-1219　正式服已部署 3a849ae0
 
 正式服已部署 3a849ae0f6f506a30614e05bb58d68a4a99425c9（含协作者 DIR-DISCARD-1218 整合、击杀时、手机端操作框、牌库重连、导播 1218、卡牌移区等）。部署前因系统盘容量不足（available 14.15GB < 10GB底线+0.09包+0.25暂存+5.78备份预算），用冷存助手转存并退役最旧快照 8b8810d6（4.45GB→NAS）；随后 deploy 成功并结束即时维护（version 205，status ok，maintenance false）。线上读回：/health ok、首页 200、玩家更新日志 3 条、wss://legion-12.com/ws ok；testrun 仍 ae5f6938。两个 confirmed Bug（afc34bf2、bb0e5ef9）已按 fixed_verified 关单。

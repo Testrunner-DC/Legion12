@@ -26,6 +26,7 @@ param(
     [ValidateSet('Manual','Read','Begin','Finish')][string]$ReleaseAction = 'Manual',
     [string]$ExpectedCommit = '',
     [long]$ExpectedConfigVersion = -1,
+    [scriptblock]$BeforeWatchdogFinish,
     [switch]$DryRun
 )
 
@@ -195,6 +196,10 @@ if ($ReleaseAction -ne 'Manual') {
 }
 
 if ($enabled) {
+    if ($BeforeWatchdogFinish) {
+        if ($ReleaseAction -ne 'Finish') {throw 'Watchdog requires Finish'}
+        & $BeforeWatchdogFinish $observed
+    }
     $current = Invoke-L12MaintenanceChange 'maintenance/end' $version
     $after = Get-L12MaintenanceFlags $current
     if ($after.Immediate -or $after.Scheduled -ne $scheduledEnabled) {

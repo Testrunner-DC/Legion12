@@ -1,65 +1,54 @@
+#requires -Version 7.4
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [Parameter(Mandatory)][string]$PlanPath,
-    [string]$TaskName = 'L12-Deployment-Watchdog',
-    [ValidateRange(1, 60)][int]$IntervalMinutes = 5,
+    [ValidatePattern('^L12-Deployment-Watchdog(?:-[a-zA-Z0-9_-]+)?$')][string]$TaskName='L12-Deployment-Watchdog',
+    [ValidateRange(1,60)][int]$IntervalMinutes=5,
     [switch]$Apply,
     [switch]$Recover,
     [switch]$Remove,
-    [string]$WatchdogScript = (Join-Path $PSScriptRoot 'Invoke-L12DeploymentWatchdog.ps1')
+    [switch]$InteractiveOnly
 )
-$ErrorActionPreference = 'Stop'
+$ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
-. (Join-Path $PSScriptRoot 'L12GeneratedStorage.ps1')
-
-if ($Remove) {
-    if ($PSCmdlet.ShouldProcess($TaskName, 'remove deployment watchdog task')) {
-        Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
-    }
-    [pscustomobject]@{ taskName = $TaskName; mode = 'Remove'; status = if ($WhatIfPreference) { 'what-if' } else { 'removed' } }
+. "$PSScriptRoot/L12GeneratedStorage.ps1"
+. "$PSScriptRoot/L12WatchdogPlan.ps1"
+if ($Remove -and $Recover) {throw 'L12_WATCHDOG_REMOVE_CONFLICT'}
+$path=Assert-L12GeneratedPath -Path $PlanPath -Purpose 'deployment watchdog plan'
+$watch=Assert-L12GeneratedPath -Path "$PSScriptRoot/Invoke-L12DeploymentWatchdog.ps1" -Purpose 'deployment watchdog script'
+$plan=Read-L12WatchdogPlan $path '' $Recover.IsPresent
+$now=[DateTimeOffset]::UtcNow
+if (!$Remove -and $plan.expires -le $now){throw 'L12_WATCHDOG_PLAN_EXPIRED'}
+$logon=if($InteractiveOnly){'Interactive'}else{'S4U'}
+$mode=if($Remove){'Remove'}elseif($Apply){'Apply'}else{'Plan'}
+$info=[ordered]@{taskName=$TaskName;mode=$mode;status='preview';recover=[bool]$Recover;logonType=$logon
+    intervalMinutes=$IntervalMinutes;planHash=$plan.hash;due=$plan.due;expires=$plan.expires}
+if (!$Apply -or !$PSCmdlet.ShouldProcess($TaskName,"$mode watchdog for $($plan.hash)")) {
+    [pscustomobject]$info
     return
 }
-
-$plan = Assert-L12GeneratedPath -Path $PlanPath -Purpose 'deployment watchdog plan'
-$script = Assert-L12GeneratedPath -Path $WatchdogScript -Purpose 'deployment watchdog script'
-$pwsh = (Get-Command pwsh.exe -ErrorAction Stop).Source
-if (-not (Test-Path -LiteralPath $plan -PathType Leaf)) { throw 'L12_WATCHDOG_PLAN_MISSING' }
-if (-not (Test-Path -LiteralPath $script -PathType Leaf)) { throw 'L12_WATCHDOG_SCRIPT_MISSING' }
-
-$document = Get-Content -LiteralPath $plan -Raw -Encoding utf8 | ConvertFrom-Json
-if ($document.schema -ne 1 -or [string]$document.base -cnotmatch '^[a-f0-9]{40}$' -or [string]$document.target -cnotmatch '^[a-f0-9]{40}$' -or
-    [string]::IsNullOrWhiteSpace([string]$document.plannedDeployUtc) -or
-    $null -eq $document.PSObject.Properties['maintenanceVersion'] -or [long]$document.maintenanceVersion -lt 0) {
-    throw 'L12_WATCHDOG_PLAN_INVALID'
+$marker="L12 deployment watchdog $($plan.hash)"
+if ($Remove) {
+    $task=Get-ScheduledTask -TaskName $TaskName -TaskPath '\' -ErrorAction Stop
+    if ($task.Description -cne $marker) {throw 'L12_WATCHDOG_FOREIGN_TASK'}
+    Unregister-ScheduledTask -TaskName $TaskName -TaskPath '\' -Confirm:$false -ErrorAction Stop
+    $info.status='removed'
+} else {
+    $pwsh=Join-Path $PSHOME 'pwsh.exe'
+    if (!(Test-Path -LiteralPath $pwsh -PathType Leaf) -or !(Test-Path -LiteralPath $watch -PathType Leaf)) {
+        throw 'L12_WATCHDOG_SCRIPT_MISSING'
+    }
+    $arguments=@('-NoLogo','-NoProfile','-NonInteractive','-File',('"'+$watch+'"'),'-PlanPath',('"'+$path+'"'),'-ExpectedPlanHash',$plan.hash)
+    if ($Recover){$arguments+='-Recover'}
+    $action=New-ScheduledTaskAction -Execute $pwsh -Argument ($arguments -join ' ')
+    $start=if ($plan.due -gt $now.AddSeconds(10)) {$plan.due} else {$now.AddSeconds(10)}
+    if ($plan.expires -lt $start.AddMinutes(1)){throw 'L12_WATCHDOG_WINDOW_TOO_SHORT'}
+    $trigger=New-ScheduledTaskTrigger -Once -At $start.LocalDateTime -RepetitionInterval (New-TimeSpan -Minutes $IntervalMinutes) -RepetitionDuration ($plan.expires-$start)
+    $principal=New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType $logon -RunLevel Limited
+    $settings=New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew
+    # Do not overwrite a prior batch or prompt an unattended caller to replace it.
+    if (Get-ScheduledTask -TaskPath '\' | Where-Object TaskName -eq $TaskName) {throw 'L12_WATCHDOG_TASK_EXISTS'}
+    Register-ScheduledTask -TaskName $TaskName -TaskPath '\' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description $marker -ErrorAction Stop | Out-Null
+    $info.status='registered'
 }
-$planned = [DateTimeOffset]$document.plannedDeployUtc
-if ($null -ne $document.PSObject.Properties['graceMinutes'] -and $null -ne $document.graceMinutes) {
-    $grace = [int]$document.graceMinutes
-    if ($grace -lt 1 -or $grace -gt 120) { throw 'L12_WATCHDOG_PLAN_GRACE' }
-}
-if ($null -eq $document.PSObject.Properties['expiresUtc'] -or [string]::IsNullOrWhiteSpace([string]$document.expiresUtc)) {
-    throw 'L12_WATCHDOG_PLAN_EXPIRY_REQUIRED'
-}
-$expires = [DateTimeOffset]$document.expiresUtc
-if ($expires -le $planned) { throw 'L12_WATCHDOG_PLAN_EXPIRY_ORDER' }
-$remaining = $expires.ToUniversalTime() - [DateTimeOffset]::UtcNow
-if ($remaining -le [TimeSpan]::Zero) { throw 'L12_WATCHDOG_PLAN_EXPIRED' }
-
-$authorizationRef = if ($null -ne $document.PSObject.Properties['authorizationRef']) { [string]$document.authorizationRef } else { '' }
-if ($Recover -and ($document.recoverAuthorized -ne $true -or [string]::IsNullOrWhiteSpace($authorizationRef))) {
-    throw 'L12_WATCHDOG_RECOVERY_NOT_AUTHORIZED'
-}
-
-$mode = if ($Apply) { 'Apply' } else { 'Plan' }
-if ($PSCmdlet.ShouldProcess($TaskName, "register deployment watchdog $mode task every $IntervalMinutes minute(s) until $($expires.ToString('o'))")) {
-    $arguments = @('-NoLogo','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"' + $script + '"'),'-PlanPath',('"' + $plan + '"'))
-    if ($Recover) { $arguments += '-Recover' }
-    $action = New-ScheduledTaskAction -Execute $pwsh -Argument ($arguments -join ' ')
-    $duration = $remaining + [TimeSpan]::FromMinutes(1)
-    $trigger = New-ScheduledTaskTrigger -Once -At ([DateTime]::Now.AddMinutes(1)) -RepetitionInterval (New-TimeSpan -Minutes $IntervalMinutes) -RepetitionDuration $duration
-    $principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
-    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew
-    Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description 'L12 定时部署看门狗：维护开启但部署未在宽限期启动/切换后未开放/服务不可达时告警，并在 plan 授权与 -Recover 均满足时按计划维护版本恢复开放；到期自动停止。' -Force | Out-Null
-}
-[pscustomobject]@{ taskName = $TaskName; mode = $mode; intervalMinutes = $IntervalMinutes; recover = [bool]$Recover; plan = $plan;
-    expiresUtc = $expires.ToString('o'); status = if ($WhatIfPreference) { 'what-if' } else { 'registered' } }
+[pscustomobject]$info

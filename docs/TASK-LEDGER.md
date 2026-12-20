@@ -1,5 +1,11 @@
 # 十二军团任务台账
 
+## 2026-12-20 UNATTENDED-1220　无人值守发布复核
+
+- UA-04、06 已补准备阶段独立退役预算、按 UTC 排序、锁内保护重查和中断回执。默认不删除。
+- UA-05、08 已补计划类型、摘要、有效期、开服前检查和隔离回归。只有显式 Apply 会注册或注销。服务失联只告警。
+- 详见 [无人值守台账](DEPLOY-UNATTENDED-20261218.md)。未注册任务，未部署，未操作真实快照。
+
 ## 2026-12-19 STORAGE-1219-EXEC　清理执行（用户批准）
 
 - [x] 正式旧 runtime 快照冷存退役 4 份：a958e03faffa（12-13）、c1ebd7b1b94a（12-14）、46a25f934882（12-15）、ac9a05bc83d5（12-17）→ NAS formal-server-backups；回执 runtime-backup-cold-retire-20261219T045208Z.json 等 4 份。剩 2 份（3a849ae0、6c774a58）。配异常注记：ssh 偶发 connect timeout（SSH 探测恢复后重试）；首轮 MaxGroups 4 因本地 D 盘只剩 6.9GB 中途停掉改为逐份执行并清 staging。

@@ -1,15 +1,15 @@
 #requires -Version 7.4
 <#
 .SYNOPSIS
-  正式服 runtime 快照的冷存转存与退役助手（每次调用只处理一份旧快照）。
+  正式服 runtime 快照的冷存转存与退役助手（默认处理一份旧快照）。
 .DESCRIPTION
   Inventory 只读列出 /opt/legion12-deployment/runtime-backups 的分类结果。
   Reclaim 在 -Apply 时：选定「不在最近两组、未 PINNED、未被失败回执引用、三件套齐全」的旧快照，
   scp 下载到 D 盘暂存，本地核对 SHA256 与归档可读性，复制到 NAS 冷存目录并复核 SHA，
-  写入服务器 <archive>.cold-verified.json 回执，然后只移除服务器上的压缩包本体
+  在部署锁内重新验证时间顺序、证据、保护引用与哈希后，写入服务器 <archive>.cold-verified.json 回执，然后只移除服务器上的压缩包本体
   （.sha256、.proof.json 与退役回执保留）。不带 -Apply 时只输出计划，不传输、不写入、不删除。
 
-  服务器端 deploy-l12-release.sh 的隐私前收口规则只承认该回执：最近 KeepGroups 组、
+  服务器端 deploy-l12-release.sh 的部署后收口规则只承认该回执：最近 KeepGroups 组、
   当前快照、PINNED 与失败证据引用的快照留在服务器；其余须有回执才退役。
 #>
 [CmdletBinding()]
@@ -30,190 +30,258 @@ $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 . (Join-Path $PSScriptRoot 'L12GeneratedStorage.ps1')
 . (Join-Path $PSScriptRoot 'L12DeployTarget.ps1')
 
-if ([string]::IsNullOrWhiteSpace($ColdRoot)) {
-    $policyPath = 'D:/GPT/Legion12/artifacts/nas-storage/active-policy.json'
-    if (!(Test-Path -LiteralPath $policyPath -PathType Leaf)) { throw '缺少活动 NAS 冷存策略，无法确定冷存目录' }
-    $policy = Get-Content -LiteralPath $policyPath -Raw -Encoding utf8 | ConvertFrom-Json
-    if ($policy.status -cne 'active' -or [string]::IsNullOrWhiteSpace($policy.destinationRoot)) { throw 'NAS 冷存策略未激活' }
-    $ColdRoot = (([string]$policy.destinationRoot).TrimEnd('\')) + '\formal-server-backups'
-}
-if ($ColdRoot -notmatch '^\\\\[^\\]+\\[^\\]+') { throw '冷存根必须是 NAS UNC 路径' }
-$staging = Assert-L12GeneratedPath -Path $StagingRoot -Purpose 'runtime 快照冷存暂存'
-$receiptDir = Assert-L12GeneratedPath -Path $OutputDirectory -Purpose 'runtime 快照退役回执'
-$null = [IO.Directory]::CreateDirectory($staging)
-$null = [IO.Directory]::CreateDirectory($receiptDir)
 $sshOptions = @(Resolve-L12SshOptions -RepositoryRoot $repo -RemoteServer $Server)
-
 $inventoryPy = @'
-import json, os, re, sys
+import base64, datetime, hashlib, json, os, re, stat, sys
 from pathlib import Path
+
 root = Path('/opt/legion12-deployment/runtime-backups')
-failure_dirs = [Path('/opt/legion12-deployment/failures'), Path('/opt/legion12-deployment/reconciled-failures')]
-rx = re.compile(r'runtime-before-[0-9a-f]{12}-[0-9]{8}T[0-9]{6}Z[.]tar[.]gz')
-def regular(p):
+deployment = root.parent
+rx = re.compile(r'runtime-before-[0-9a-f]{12}-([0-9]{8}T[0-9]{6}Z)[.]tar[.]gz')
+
+def check(ok):
+    if not ok:
+        raise ValueError('snapshot protection check failed')
+
+def exists(p):
     try:
-        st = p.lstat()
-    except OSError:
-        return None
-    if (st.st_mode & 0o170000) != 0o100000:
-        return None
-    return st
-archives = []
-if root.is_dir() and not root.is_symlink():
-    for entry in sorted(root.iterdir(), key=lambda p: p.name, reverse=True):
-        if not rx.fullmatch(entry.name):
+        p.lstat()
+    except FileNotFoundError:
+        return False
+    return True
+
+def plain(p):
+    s = p.lstat()
+    check(stat.S_ISREG(s.st_mode) and s.st_nlink == 1 and p.resolve() == p)
+    return s
+
+def read(p):
+    check(plain(p).st_size <= 1024 * 1024)
+    return p.read_bytes()
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+def inventory():
+    check(root.resolve() == root and root.is_dir())
+    archives, refs, stamps = [], set(), set()
+    missing = []
+    for d in (deployment/'failures', deployment/'reconciled-failures'):
+        if not exists(d):
+            missing.append(d.name)
             continue
-        st = regular(entry)
-        if st is None:
-            archives.append({'name': entry.name, 'unsafe': True})
+        check(d.is_dir() and d.resolve() == d)
+        for f in d.iterdir():
+            text = read(f).decode('utf-8-sig')
+            check(text.strip() and not f.name.endswith(('.tmp', '.part')))
+            refs.update(m.group() for m in rx.finditer(text))
+    for p in root.iterdir():
+        m = rx.fullmatch(p.name)
+        if not m:
             continue
-        sha = None
-        cs = root / (entry.name + '.sha256')
-        if regular(cs) is not None:
-            try:
-                first = cs.read_text('ascii').split('\n', 1)[0]
-                parts = first.split('  ')
-                if len(parts) == 2 and re.fullmatch('[0-9a-f]{64}', parts[0]) and parts[1] == entry.name:
-                    sha = parts[0]
-            except (OSError, UnicodeError):
-                pass
-        archives.append({
-            'name': entry.name,
-            'bytes': st.st_size,
-            'sha256': sha,
-            'hasProof': regular(root / (entry.name + '.proof.json')) is not None,
-            'coldVerified': regular(root / (entry.name + '.cold-verified.json')) is not None,
-            'pinned': os.path.lexists(root / (entry.name + '.pinned')) or os.path.lexists(root / (entry.name + '.PINNED'))
-        })
-refs = set()
-for d in failure_dirs:
-    if not d.is_dir() or d.is_symlink():
-        continue
-    for f in d.iterdir():
-        if regular(f) is None:
+        stamp = m[1]
+        datetime.datetime.strptime(stamp, '%Y%m%dT%H%M%SZ')
+        check(stamp not in stamps)
+        stamps.add(stamp)
+        s = plain(p)
+        cs, proof = root/(p.name+'.sha256'), root/(p.name+'.proof.json')
+        if not exists(cs) or not exists(proof):
+            archives.append(dict(name=p.name, stamp=stamp, unsafe=True))
             continue
+        checksum, proof_bytes = read(cs), read(proof)
+        digest = checksum[:64].decode('ascii')
+        data = json.loads(proof_bytes)
+        check(re.fullmatch('[0-9a-f]{64}', digest)
+              and checksum == (digest+'  '+p.name+'\n').encode('ascii')
+              and type(data.get('schema')) is int and data['schema'] == 1
+              and data.get('verified') is True and data.get('backupSha256') == digest
+              and data.get('sqliteQuickCheck') == 'ok' and data.get('schemaAnchorsVerified') is True
+              and data.get('latestDatabaseAndWalEqualBackup') is True and s.st_size > 0)
+        archives.append(dict(name=p.name, stamp=stamp, bytes=s.st_size, sha256=digest, hasProof=True,
+            identity=f'{s.st_dev}:{s.st_ino}:{s.st_mtime_ns}:{s.st_ctime_ns}',
+            proofSha256=sha(proof_bytes), checksumSha256=sha(checksum),
+            pinned=any(exists(root/(p.name+ext)) for ext in ('.pinned','.PINNED','.retired.json','.retired.json.part')),
+            coldVerified=any(exists(root/(p.name+ext)) for ext in ('.cold-verified.json','.cold-verified.json.part'))))
+    return dict(schema=1, root=str(root), missingReferenceDirs=missing,
+                globalPinned=exists(root/'PINNED') or exists(deployment/'deployment-blocked.txt'),
+                archives=sorted(archives, key=lambda x:x['stamp'], reverse=True), failureRefs=sorted(refs))
+
+def eligible(inv, keep):
+    check(not inv['missingReferenceDirs'] and not inv['globalPinned'] and type(keep) is int and 2 <= keep <= 20)
+    rows = [x for x in inv['archives'] if not x.get('unsafe')]
+    candidates = [x for x in reversed(rows[keep:]) if not x['pinned'] and not x['coldVerified']
+                  and x['name'] not in inv['failureRefs']]
+    check(candidates)
+    return rows[:keep], candidates[0]
+
+def write_receipt(out, value):
+    out.seek(0)
+    json.dump(value, out)
+    out.truncate()
+    out.flush()
+    os.fsync(out.fileno())
+
+def sync_root():
+    if os.name == 'posix':
+        fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
-            lines = f.read_text('utf8', 'replace').splitlines()
-        except OSError:
-            continue
-        for line in lines:
-            if line.startswith('runtimeBackup='):
-                refs.add(Path(line[len('runtimeBackup='):]).name)
-print(json.dumps({'schema': 1, 'root': str(root), 'globalPinned': os.path.lexists(root / 'PINNED'),
-    'archives': archives, 'failureRefs': sorted(refs)}, separators=(',', ':')))
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+def retire(request):
+    os.umask(0o077)
+    inv = inventory()
+    kept, item = eligible(inv, request['keep'])
+    proof = request['proof']
+    check(item == request['item'] and proof['archive'] == item['name']
+          and proof['verified'] is True and type(proof['schema']) is int and proof['schema'] == 1
+          and all(proof[k] == item[k] for k in ('sha256','bytes','proofSha256','checksumSha256')))
+    for entry in kept+[item]:
+        with (root/entry['name']).open('rb') as f:
+            digest = hashlib.sha256()
+            for chunk in iter(lambda: f.read(1024*1024), b''):
+                digest.update(chunk)
+            check(digest.hexdigest() == entry['sha256'])
+    # The deployment lock is held by flock for this entire invocation.
+    check(inventory() == inv)
+    name = item['name']
+    record = dict(schema=1, archive=name, sha256=item['sha256'], status='pending')
+    with (root/(name+'.retired.json')).open('x', encoding='utf8') as out:
+        write_receipt(out, record)
+        with (root/(name+'.cold-verified.json')).open('x', encoding='utf8') as marker:
+            write_receipt(marker, proof)
+        sync_root()
+        # Only the two records just created may differ. A newly pinned or rebound archive stays local.
+        item['pinned'] = item['coldVerified'] = True
+        check(inventory() == inv and not any(exists(root/(name+suffix)) for suffix in ('.pinned','.PINNED')))
+        (root/name).unlink()
+        sync_root()
+        check(not exists(root/name) and sha(read(root/(name+'.sha256'))) == item['checksumSha256']
+              and sha(read(root/(name+'.proof.json'))) == item['proofSha256'])
+        record.update(status='removed', removed=name, keptSidecars=True,
+                      removedAtUtc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+        write_receipt(out, record)
+    return record
+
+if len(sys.argv) == 1:
+    print(json.dumps(inventory(), separators=(',', ':')))
+else:
+    check(len(sys.argv) == 2)
+    print(json.dumps(retire(json.loads(base64.b64decode(sys.argv[1], validate=True)))))
 '@
 
 function Get-Inventory {
-    $out = @(($inventoryPy -split "`n") | & ssh @sshOptions $Server 'timeout 60 python3 -I -B -')
-    if ($LASTEXITCODE -ne 0 -or $out.Count -lt 1) { throw '服务器 runtime 快照清单读取失败' }
-    $inv = ($out -join "`n") | ConvertFrom-Json
-    if ($inv.schema -ne 1 -or $null -eq $inv.archives) { throw '服务器快照清单格式异常' }
+    $out = @($inventoryPy | & ssh @sshOptions -T $Server 'timeout 60 python3 -I -B -')
+    if ($LASTEXITCODE -ne 0 -or $out.Count -ne 1) { throw '服务器 runtime 快照清单读取失败' }
+    $inv = $out[0] | ConvertFrom-Json
+    if ($inv.schema -isnot [long] -or $inv.schema -ne 1 -or $inv.missingReferenceDirs -isnot [array] -or $inv.globalPinned -isnot [bool] -or $inv.archives -isnot [array] -or
+        $inv.failureRefs -isnot [array]) { throw '服务器快照清单格式异常' }
     return $inv
 }
 
-function Get-SnapshotStamp([string]$Name) {
-    if ($Name -match '^runtime-before-[0-9a-f]{12}-([0-9]{8}T[0-9]{6}Z)[.]tar[.]gz$') { return $Matches[1] }
-    return ''
-}
 function Get-RetirementCandidates($Inventory) {
-    # 只按归档名里的 UTC 时间戳排序；提交号不参与先后判断（与服务器端退役规则一致）。
-    $all = @($Inventory.archives | Where-Object { -not ($_.PSObject.Properties['unsafe'] -and $_.unsafe) -and $_.sha256 -and $_.hasProof } |
-        Sort-Object @{Expression={ Get-SnapshotStamp ([string]$_.name) }; Descending=$true}, @{Expression={ [string]$_.name }; Descending=$true})
-    $keepNames = @($all | Select-Object -First $KeepGroups | ForEach-Object { $_.name })
-    $result = @()
-    foreach ($item in $all) {
-        if ($keepNames -contains $item.name) { continue }
-        if ($Inventory.globalPinned -or $item.pinned) { continue }
-        if (@($Inventory.failureRefs) -contains $item.name) { continue }
-        if ($item.coldVerified) { continue }
-        $result += $item
-    }
-    return @($result | Select-Object -Last $MaxGroups)
+    if ($Inventory.globalPinned) { return }
+    # The server sorts by UTC timestamp and rejects ties. Never order by commit.
+    $Inventory.archives |
+        Where-Object { -not $_.PSObject.Properties['unsafe'] } |
+        Select-Object -Skip $KeepGroups |
+        Where-Object { -not $_.pinned -and -not $_.coldVerified -and $_.name -notin $Inventory.failureRefs } |
+        Sort-Object stamp | Select-Object -First $MaxGroups
 }
 
 $inventory = Get-Inventory
 if ($Mode -eq 'Inventory') {
-    [pscustomobject]@{ root = $inventory.root; globalPinned = $inventory.globalPinned;
-        archives = $inventory.archives; failureRefs = $inventory.failureRefs } | ConvertTo-Json -Depth 6
+    $inventory | ConvertTo-Json -Depth 6
+    return
+}
+if ($inventory.missingReferenceDirs.Count) { throw '失败或恢复回执目录缺失，无法确认引用状态，保留全部快照' }
+$candidates = @(Get-RetirementCandidates $inventory)
+$receipt = [ordered]@{ schema = 1; mode = $Mode; apply = [bool]$Apply; atUtc = [DateTimeOffset]::UtcNow.ToString('o')
+    server = $Server; keepGroups = $KeepGroups; candidates = @($candidates | ForEach-Object { $_.name }); plans = @(); retired = @() }
+foreach ($item in $candidates) {
+    if ($item.name -cnotmatch '^runtime-before-[0-9a-f]{12}-[0-9]{8}T[0-9]{6}Z\.tar\.gz$') { throw '候选快照名不符合受管格式' }
+    $receipt.plans += [ordered]@{ archive=$item.name; bytes=$item.bytes; sha256=$item.sha256; action='cold-copy-and-retire'; apply=[bool]$Apply }
+}
+if (-not $Apply -or $candidates.Count -eq 0) {
+    $receipt | ConvertTo-Json -Depth 8
     return
 }
 
-$candidates = Get-RetirementCandidates $inventory
-if ($candidates.Count -eq 0) {
-    Write-Host '[L12 冷存] 没有可退役的旧完整快照（最近两组、PINNED、失败引用与已核对项均保留）。'
-    return
+# The active policy supplies the NAS UNC behind the designated cold store.
+$policy = Get-Content 'D:/GPT/Legion12/artifacts/nas-storage/active-policy.json' -Raw -Encoding utf8 | ConvertFrom-Json
+if ($policy.status -cne 'active' -or $policy.destinationRoot -isnot [string] -or
+    $policy.destinationRoot -notmatch '^\\\\[^\\]+\\[^\\]+' -or $policy.destinationRoot -match '^\\\\[?.]\\|\\\.\.?([\\]|$)') {
+    throw '缺少有效的 NAS 冷存策略'
 }
-$stamp = [DateTimeOffset]::UtcNow.ToString('yyyyMMddTHHmmssZ')
+$approved = Join-Path $policy.destinationRoot 'formal-server-backups'
+if ($ColdRoot -and [IO.Path]::GetFullPath($ColdRoot).TrimEnd('\') -ine [IO.Path]::GetFullPath($approved).TrimEnd('\')) {
+    throw '指定目录与当前正式服冷存策略不一致'
+}
+$ColdRoot = $approved
+$staging = Assert-L12GeneratedPath -Path $StagingRoot -Purpose 'runtime 快照冷存暂存'
+$receiptDir = Assert-L12GeneratedPath -Path $OutputDirectory -Purpose 'runtime 快照退役回执'
+$stamp = [DateTimeOffset]::UtcNow.ToString('yyyyMMddTHHmmssZ') + '-' + [guid]::NewGuid().ToString('N')
 $runDir = Assert-L12GeneratedPath -Path (Join-Path $staging $stamp) -Purpose 'runtime 快照冷存批次'
 $null = [IO.Directory]::CreateDirectory($runDir)
-$receipt = [ordered]@{ schema = 1; mode = $Mode; apply = [bool]$Apply; atUtc = [DateTimeOffset]::UtcNow.ToString('o');
-    server = $Server; keepGroups = $KeepGroups; candidates = @($candidates | ForEach-Object { $_.name }); plans = @(); retired = @() }
+$null = [IO.Directory]::CreateDirectory($receiptDir)
+$receiptPath = Join-Path $receiptDir "runtime-backup-cold-retire-$stamp.json"
+$receipt.receiptPath = $receiptPath
+$receipt | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $receiptPath -Encoding utf8
 
-foreach ($item in $candidates) {
-    $name = [string]$item.name
-    if ($name -cnotmatch '^runtime-before-[0-9a-f]{12}-[0-9]{8}T[0-9]{6}Z\.tar\.gz$') { throw '候选快照名不符合受管格式' }
-    $root = '/opt/legion12-deployment/runtime-backups'
-    $remoteArchive = "$root/$name"
-    $plan = [ordered]@{ archive = $name; bytes = [long]$item.bytes; sha256 = [string]$item.sha256;
-        action = 'cold-copy-and-retire'; apply = [bool]$Apply }
-    if (-not $Apply) { $receipt.plans += $plan; continue }
-
-    $localDir = Assert-L12GeneratedPath -Path (Join-Path $runDir ($name -replace '\.tar\.gz$', '')) -Purpose 'runtime 快照下载暂存'
-    $null = [IO.Directory]::CreateDirectory($localDir)
-    foreach ($suffix in @('', '.sha256', '.proof.json')) {
-        & scp @sshOptions "${Server}:$remoteArchive$suffix" (Join-Path $localDir ($name + $suffix))
-        if ($LASTEXITCODE -ne 0) { throw "下载快照文件失败：$name$suffix" }
-    }
-    $localArchive = Join-Path $localDir $name
-    $actual = (Get-FileHash -LiteralPath $localArchive -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($actual -cne [string]$item.sha256) { throw "本地下载的归档 SHA256 与服务器 .sha256 不符：$name" }
-    if ((Get-Item -LiteralPath $localArchive).Length -ne [long]$item.bytes) { throw "本地下载的归档字节数与服务器不一致：$name" }
-    & tar -tzf $localArchive > $null 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "下载的归档无法读取：$name" }
-
-    $short = if ($name -match '^runtime-before-([0-9a-f]{12})-') { $Matches[1] } else { 'unknown' }
-    $coldDir = Join-Path $ColdRoot ("{0}-{1}" -f [DateTimeOffset]::UtcNow.ToString('yyyyMMdd'), $short)
-    $null = New-Item -ItemType Directory -Path $coldDir -Force
-    foreach ($suffix in @('', '.sha256', '.proof.json')) {
-        $source = Join-Path $localDir ($name + $suffix)
-        $target = Join-Path $coldDir ($name + $suffix)
-        Copy-Item -LiteralPath $source -Destination $target -Force
-        $coldHash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant()
-        $localHash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant()
-        if ($coldHash -cne $localHash) { throw "冷存副本 SHA256 复核不一致：$target" }
-    }
-    if ((Get-FileHash -LiteralPath (Join-Path $coldDir $name) -Algorithm SHA256).Hash.ToLowerInvariant() -cne [string]$item.sha256) {
-        throw "冷存归档 SHA256 与服务器回执不符：$name"
-    }
-
-    $coldProof = [ordered]@{ schema = 1; verified = $true; archive = $name; sha256 = [string]$item.sha256;
-        bytes = [long]$item.bytes; coldPath = $coldDir; verifiedAtUtc = [DateTimeOffset]::UtcNow.ToString('o') }
-    $coldProofPath = Join-Path $localDir 'cold-verified.json'
-    $coldProof | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $coldProofPath -Encoding utf8
-
-    $remoteMarker = "$remoteArchive.cold-verified.json"
-    & scp @sshOptions $coldProofPath "${Server}:$remoteMarker.part"
-    if ($LASTEXITCODE -ne 0) { throw "上传冷存回执失败：$name" }
-    & ssh @sshOptions $Server "mv -f -- '$remoteMarker.part' '$remoteMarker' && test -f '$remoteMarker' && test ! -L '$remoteMarker'"
-    if ($LASTEXITCODE -ne 0) { throw "安装冷存回执失败：$name" }
-
-    & ssh @sshOptions $Server "rm -f -- '$remoteArchive' && test ! -e '$remoteArchive' && test -f '$remoteArchive.sha256' && test -f '$remoteArchive.proof.json'"
-    if ($LASTEXITCODE -ne 0) { throw "移除旧快照归档失败或校验文件缺失：$name" }
-    $retiredAt = [DateTimeOffset]::UtcNow.ToString('o')
-    $retiredJson = '{"schema":1,"removed":"' + $name + '","sha256":"' + [string]$item.sha256 + '","removedAtUtc":"' + $retiredAt + '","keptSidecars":true}'
-    $tempRetired = Join-Path $localDir 'archive-retired.json'
-    $retiredJson | Set-Content -LiteralPath $tempRetired -Encoding utf8
-    & scp @sshOptions $tempRetired "${Server}:$remoteArchive.retired.json.part"
-    if ($LASTEXITCODE -eq 0) {
-        & ssh @sshOptions $Server "mv -f -- '$remoteArchive.retired.json.part' '$remoteArchive.retired.json'" | Out-Null
-    }
-
-    $receipt.retired += [ordered]@{ archive = $name; sha256 = [string]$item.sha256; bytes = [long]$item.bytes;
-        coldPath = $coldDir; coldProof = $coldProofPath; retiredAtUtc = $retiredAt }
-    Write-Host "[L12 冷存] 已转存并退役一份旧快照：$name -> $coldDir"
+function Confirm-SnapshotFile([string]$Path, [string]$Hash) {
+    $file = Get-Item -LiteralPath $Path -Force
+    if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ine $Hash) { throw "快照文件核验失败 $Path" }
 }
 
-$receiptPath = Join-Path $receiptDir ("runtime-backup-cold-retire-$stamp.json")
-$receipt | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $receiptPath -Encoding utf8
-$receipt.receiptPath = $receiptPath
+foreach ($item in $candidates) {
+    $name = $item.name
+    $localDir = Assert-L12GeneratedPath -Path (Join-Path $runDir ($name -replace '\.tar\.gz$', '')) -Purpose 'runtime 快照下载暂存'
+    $null = [IO.Directory]::CreateDirectory($localDir)
+    $files = [ordered]@{ $name=$item.sha256; "$name.sha256"=$item.checksumSha256; "$name.proof.json"=$item.proofSha256 }
+    foreach ($key in $files.Keys) {
+        $target = Join-Path $localDir $key
+        & scp @sshOptions "$($Server):/opt/legion12-deployment/runtime-backups/$key" $target
+        if ($LASTEXITCODE -ne 0) { throw "下载快照文件失败 $key" }
+        Confirm-SnapshotFile $target $files[$key]
+    }
+    $localArchive = Join-Path $localDir $name
+    if ((Get-Item -LiteralPath $localArchive).Length -ne $item.bytes) { throw "下载的归档字节数不一致 $name" }
+    & tar -tzf $localArchive > $null 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "下载的归档无法读取 $name" }
+
+    $short = $name.Substring('runtime-before-'.Length,12)
+    $coldDir = Join-Path $ColdRoot ("{0}-{1}" -f [DateTimeOffset]::UtcNow.ToString('yyyyMMdd'), $short)
+    $null = [IO.Directory]::CreateDirectory($coldDir)
+    foreach ($folder in @($policy.destinationRoot, $ColdRoot, $coldDir)) {
+        if ((Get-Item -LiteralPath $folder -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw '冷存目录存在链接' }
+    }
+    foreach ($key in $files.Keys) {
+        $target = Join-Path $coldDir $key
+        if (-not (Test-Path -LiteralPath $target)) { [IO.File]::Copy((Join-Path $localDir $key), $target, $false) }
+        Confirm-SnapshotFile $target $files[$key]
+    }
+    $proof = [ordered]@{ schema=1; verified=$true; archive=$name; sha256=$item.sha256; bytes=$item.bytes
+        proofSha256=$item.proofSha256; checksumSha256=$item.checksumSha256
+        coldPath=$coldDir; verifiedAtUtc=[DateTimeOffset]::UtcNow.ToString('o') }
+    $coldProofPath = Join-Path $localDir 'cold-verified.json'
+    $proof | ConvertTo-Json | Set-Content -LiteralPath $coldProofPath -Encoding utf8
+
+    $request = @{ item=$item; keep=$KeepGroups; proof=$proof } | ConvertTo-Json -Depth 5 -Compress
+    $arg = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($request))
+    $out = @($inventoryPy | & ssh @sshOptions -T $Server "flock -n /run/lock/legion12-deploy.lock timeout 300 python3 -I -B - $arg")
+    if ($LASTEXITCODE -ne 0 -or $out.Count -ne 1) { throw "锁内退役未确认，保留现场并核对服务器回执 $name" }
+    $record = $out[0] | ConvertFrom-Json
+    if ($record.schema -isnot [long] -or $record.schema -ne 1 -or $record.status -cne 'removed' -or $record.removed -cne $name -or $record.sha256 -cne $item.sha256 -or
+        $record.keptSidecars -isnot [bool] -or !$record.keptSidecars) { throw "退役回执不匹配 $name" }
+    $receipt.retired += [ordered]@{ archive=$name; sha256=$item.sha256; bytes=$item.bytes
+        coldPath=$coldDir; coldProof=$coldProofPath; retiredAtUtc=$record.removedAtUtc }
+    $receipt | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $receiptPath -Encoding utf8
+    # The retained evidence and both sidecars stay in place. Only this run's validated scratch archive is redundant.
+    if ((Assert-L12GeneratedPath $localArchive) -ceq $localArchive -and (Split-Path $localArchive -Parent) -ceq $localDir) {
+        Remove-Item -LiteralPath $localArchive -ErrorAction Stop
+    }
+    Write-Host "[L12 冷存] 已转存并退役一份旧快照 $name"
+}
 $receipt | ConvertTo-Json -Depth 8

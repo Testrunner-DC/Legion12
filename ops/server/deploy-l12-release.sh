@@ -1165,128 +1165,162 @@ restore_runtime_backup() {
   runtime_restore_dir=""
 }
 
-runtime_backup_sha256() {
-  local backup="$1" checksum="$1.sha256" name expected
-  name="$(basename "$backup")" || return 1
-  [[ -f "$checksum" && ! -L "$checksum" && -r "$checksum" ]] || return 1
-  expected="$(awk -v name="$name" '
-    { if (NR != 1 || length($0) != 66 + length(name) || substr($0,65,2) != "  " || substr($0,67) != name) bad=1
-      hash=substr($0,1,64); if (hash !~ /^[a-f0-9]+$/) bad=1 }
-    END { if (NR != 1 || bad) exit 42; print hash }
-  ' "$checksum")" || return 1
-  printf '%s\n' "$expected"
-}
-
-runtime_backup_pair_verified() {
-  local backup="$1" deadline="$2" name expected actual remaining
-  name="$(basename "$backup")" || return 1
-  [[ "$name" =~ ^runtime-before-[0-9a-f]{12}-[0-9]{8}T[0-9]{6}Z[.]tar[.]gz$ ]] || return 1
-  assert_cleanup_child "$backup" "$runtime_backup_dir" && assert_cleanup_child "${backup}.sha256" "$runtime_backup_dir" || return 1
-  [[ -f "$backup" && ! -L "$backup" && -r "$backup" ]] || return 1
-  [[ -f "${backup}.proof.json" && ! -L "${backup}.proof.json" && -r "${backup}.proof.json" ]] || return 1
-  expected="$(runtime_backup_sha256 "$backup")" || return 1
-  remaining=$((deadline - SECONDS)); (( remaining > 0 )) || return 1
-  actual="$(timeout "${remaining}s" sha256sum -- "$backup")" || return 1
-  [[ "${actual%% *}" == "$expected" ]] || return 1
-  remaining=$((deadline - SECONDS)); (( remaining > 0 )) || return 1
-  timeout "${remaining}s" tar -tzf "$backup" >/dev/null 2>&1 || return 1
-}
-
-runtime_backup_cold_verified() {
-  # 服务器上只承认已核对过的冷存回执：<archive>.cold-verified.json 必须绑定同名归档及其 SHA256。
-  local backup="$1" marker="$1.cold-verified.json" name expected
-  name="$(basename "$backup")"
-  assert_cleanup_child "$marker" "$runtime_backup_dir" || return 1
-  [[ -f "$marker" && ! -L "$marker" && -r "$marker" ]] || return 1
-  expected="$(runtime_backup_sha256 "$backup")" || return 1
-  python3 -I -B - "$marker" "$name" "$expected" <<'PY' >/dev/null 2>&1
-import json
-import sys
-from pathlib import Path
-try:
-    proof = json.loads(Path(sys.argv[1]).read_text('utf8'))
-except (OSError, ValueError):
-    sys.exit(1)
-ok = (isinstance(proof, dict) and type(proof.get('schema')) is int and proof.get('schema') == 1
-      and proof.get('verified') is True and proof.get('archive') == sys.argv[2]
-      and isinstance(proof.get('sha256'), str) and proof.get('sha256') == sys.argv[3])
-sys.exit(0 if ok else 1)
-PY
-}
-
 prune_runtime_backups() {
-  # 规则（2026-12-18 复盘固化）：最近两组完整可校验快照、当前快照、PINNED 及被失败/恢复证据
-  # 引用的快照留在服务器；其余仅当已取得冷存校验回执时才退役，每次部署最多退役一份，只移除
-  # 压缩包本体，.sha256、.proof.json 与退役回执保留。未知/不完整/链接文件一律保留。
-  local action="${1:-apply}" row backup name listing index keep deadline reference dir paired=0
-  local -a rows=() protected=()
-  [[ "$action" == "apply" || "$action" == "plan" ]] || { log "runtime 快照清理跳过：未知动作"; return 1; }
+  local action="${1:-apply}" backup result paired=0
+  [[ "$action" == apply || "$action" == plan ]] || return 1
   assert_cleanup_root "$runtime_backup_dir" || return 1
-  listing="$(find "$runtime_backup_dir" -maxdepth 1 -type f -name 'runtime-before-*.tar.gz' -printf '%f\n')" \
-    || { log "runtime 快照清理跳过：枚举失败"; return 1; }
-  # 只按归档名里的 UTC 时间戳排序（提交号不参与先后判断）。
-  while IFS= read -r name; do
-    if [[ "$name" =~ ^runtime-before-[0-9a-f]{12}-([0-9]{8}T[0-9]{6}Z)[.]tar[.]gz$ ]]; then
-      rows+=("${BASH_REMATCH[1]}:$runtime_backup_dir/$name")
-    fi
-  done <<< "$listing"
-  if (( ${#rows[@]} )); then
-    mapfile -t rows < <(printf '%s\n' "${rows[@]}" | LC_ALL=C sort -r)
-  fi
-  if [[ "$prune_runtime_backups_enabled" != "1" && "$action" != "plan" ]]; then
-    for row in "${rows[@]}"; do
-      backup="${row#*:}"
-      [[ -f "${backup}.sha256" && ! -L "${backup}.sha256" ]] && paired=$((paired + 1))
+  if [[ "$prune_runtime_backups_enabled" != 1 && "$action" != plan ]]; then
+    for backup in "$runtime_backup_dir"/runtime-before-*.tar.gz; do
+      [[ -f "$backup" && ! -L "$backup" && -f "$backup.sha256" && ! -L "$backup.sha256" ]] && paired=$((paired + 1))
     done
     log "部署后收口统计到 ${paired} 组带校验文件的 runtime 快照；自动删除开关=0，配置保留=${runtime_backup_keep_groups} 组"
     log "runtime 快照默认仅统计不删除；需 Main 获得明确授权后启用"
     return 0
   fi
-  [[ "$runtime_backup_keep_groups" =~ ^[0-9]{1,2}$ ]] && (( runtime_backup_keep_groups >= 2 && runtime_backup_keep_groups <= 20 )) \
-    || { log "runtime 快照清理拒绝：保留组数只允许 2—20"; return 1; }
-  keep="$runtime_backup_keep_groups"
-  if [[ -e "$runtime_backup_dir/PINNED" || -L "$runtime_backup_dir/PINNED" ]]; then
-    log "runtime 快照已整体 PINNED，全部保留"
-    return 0
-  fi
-  for dir in "$failure_dir" "$reconciled_failure_dir"; do
-    [[ -d "$dir" && ! -L "$dir" ]] || continue
-    while IFS= read -r reference; do
-      [[ "$reference" == "$runtime_backup_dir/"* ]] || continue
-      name="${reference##*/}"
-      [[ "$name" =~ ^runtime-before-[0-9a-f]{12}-[0-9]{8}T[0-9]{6}Z[.]tar[.]gz$ ]] || continue
-      protected+=("$name")
-    done < <(find "$dir" -maxdepth 1 -type f -print0 2>/dev/null | xargs -0 -r grep -h '^runtimeBackup=' 2>/dev/null | cut -d= -f2- || true)
-  done
-  deadline=$((SECONDS + 15))
-  for ((index=0; index<keep; index++)); do
-    (( index < ${#rows[@]} )) || { log "runtime 快照清理跳过：完整组少于保留组数"; return 1; }
-    runtime_backup_pair_verified "${rows[index]#*:}" "$deadline" \
-      || { log "runtime 快照清理跳过：保留组未通过校验：${rows[index]##*/}"; return 1; }
-  done
-  log "部署后收口统计到 ${#rows[@]} 组完整 runtime 快照；自动删除开关=${prune_runtime_backups_enabled}，配置保留=${keep} 组"
-  for ((index=${#rows[@]}-1; index>=keep; index--)); do
-    backup="${rows[index]#*:}"; name="${backup##*/}"
-    [[ "$backup" != "${runtime_backup:-}" ]] || continue
-    [[ ! -e "${backup}.PINNED" && ! -L "${backup}.PINNED" && ! -e "${backup}.pinned" && ! -L "${backup}.pinned" ]] || continue
-    case " ${protected[*]} " in *" $name "*) continue ;; esac
-    runtime_backup_pair_verified "$backup" "$deadline" || { log "runtime 快照保持原处：三件套或归档校验未通过：$name"; continue; }
-    if ! runtime_backup_cold_verified "$backup"; then
-      log "runtime 快照保持原处：缺少冷存校验回执 ${name}.cold-verified.json"
-      continue
-    fi
-    if [[ "$action" == "plan" ]]; then
-      log "runtime 快照计划：可退役一份已核对冷存的旧快照：$name（未删除）"
-      return 0
-    fi
-    if ! rm -f -- "$backup"; then log "runtime 快照清理无法删除，保守保留：$name"; return 1; fi
-    printf '{"schema":1,"removed":"%s","sha256":"%s","removedAtUtc":"%s","keptSidecars":true}\n' \
-      "$name" "$(runtime_backup_sha256 "$backup")" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-      > "${runtime_backup_dir}/${name}.retired.json" 2>/dev/null || true
-    log "部署后收口删除已核对冷存的旧 runtime 快照：$name（保留 .sha256/.proof.json 与退役回执）"
-    return 0
-  done
-  log "runtime 快照计划：没有可退役的旧完整组；deletion=0"
+
+  # The caller holds the production deployment lock. Bound the entire pass, including
+  # discovery and proof checks. Never interpret missing or unreadable evidence as empty.
+  result="$(timeout 15s python3 -I -B - "$runtime_backup_dir" "$failure_dir" "$reconciled_failure_dir" \
+      "${runtime_backup:-}" "$runtime_backup_keep_groups" "$action" <<'PY'
+import datetime, gzip, hashlib, json, os, re, stat, sys, tarfile
+from pathlib import Path
+
+root, failures, reconciled = map(Path, sys.argv[1:4])
+current, keep, action = sys.argv[4:]
+pattern = re.compile(r'runtime-before-[0-9a-f]{12}-([0-9]{8}T[0-9]{6}Z)\.tar\.gz')
+if not re.fullmatch('(?:[2-9]|1[0-9]|20)', keep) or action not in ('apply', 'plan'):
+    sys.exit('invalid retention policy')
+keep = int(keep)
+
+def check(condition):
+    if not condition:
+        sys.exit('unsafe or unverifiable snapshot state')
+
+def identity(path):
+    s = path.lstat()
+    check(stat.S_ISREG(s.st_mode) and s.st_nlink == 1 and path.resolve() == path)
+    return s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns
+
+def read(path):
+    check(0 < identity(path)[2] <= 1024*1024)
+    return path.read_bytes()
+
+def present(path):
+    try:
+        path.lstat()
+        return True
+    except FileNotFoundError:
+        return False
+
+def side(path, suffix):
+    return path.with_name(path.name + suffix)
+
+def inventory():
+    check(root.is_dir() and root.resolve() == root)
+    rows = []
+    for item in root.iterdir():
+        match = pattern.fullmatch(item.name)
+        if match:
+            stamp = datetime.datetime.strptime(match[1], '%Y%m%dT%H%M%SZ')
+            rows.append((stamp, item, identity(item)))
+    check(len({s for s, _, _ in rows}) == len(rows))
+    return sorted(rows, reverse=True)
+
+def references():
+    check(not present(failures.parent/'deployment-blocked.txt'))
+    refs = set()
+    for directory in (failures, reconciled):
+        check(directory.is_dir() and directory.resolve() == directory)
+        for record in directory.iterdir():
+            text = read(record).decode('utf-8')
+            refs.update(m.group(0) for m in pattern.finditer(text))
+    if current:
+        refs.add(Path(current).name)
+    return refs
+
+def pinned(path):
+    return present(root/'PINNED') or any(present(side(path, s)) for s in ('.PINNED', '.pinned', '.retired.json'))
+
+def evidence(path, cold):
+    checksum = read(side(path, '.sha256'))
+    digest = checksum[:64].decode('ascii')
+    check(re.fullmatch('[0-9a-f]{64}', digest) and checksum == f'{digest}  {path.name}\n'.encode())
+    data = read(side(path, '.proof.json'))
+    proof = json.loads(data)
+    check(type(proof.get('schema')) is int and proof['schema'] == 1 and proof.get('verified') is True
+          and proof.get('backupSha256') == digest and proof.get('sqliteQuickCheck') == 'ok'
+          and proof.get('schemaAnchorsVerified') is True and proof.get('latestDatabaseAndWalEqualBackup') is True)
+    if cold:
+        marker = json.loads(read(side(path, '.cold-verified.json')))
+        check(type(marker.get('schema')) is int and marker['schema'] == 1 and marker.get('verified') is True
+              and marker.get('archive') == path.name and marker.get('sha256') == digest
+              and type(marker.get('bytes')) is int and marker['bytes'] == identity(path)[2])
+        for field, body in [('proofSha256', data), ('checksumSha256', checksum)]:
+            if field in marker:
+                check(marker[field] == hashlib.sha256(body).hexdigest())
+    return digest
+
+def verify(path, digest):
+    with path.open('rb') as f:
+        h = hashlib.sha256()
+        for chunk in iter(lambda: f.read(1024*1024), b''):
+            h.update(chunk)
+        check(h.hexdigest() == digest)
+    with gzip.open(path, 'rb') as stream:
+        with tarfile.open(fileobj=stream, mode='r|', bufsize=1024*1024) as archive:
+            check(sum(1 for entry in archive if entry.isfile()) > 0)
+        while stream.read(1024*1024):
+            pass  # Verify the gzip trailer as well as the tar index.
+
+def sync_dir():
+    if os.name == 'posix':
+        fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+def retire(path, digest):
+    # Reserve the receipt before unlinking. An interrupted retirement cannot be retried blindly.
+    record = dict(schema=1, archive=path.name, sha256=digest, status='pending', keptSidecars=True)
+    with side(path, '.retired.json').open('x', encoding='utf8') as out:
+        def save():
+            out.seek(0)
+            json.dump(record, out)
+            out.truncate()
+            out.flush()
+            os.fsync(out.fileno())
+        save()
+        sync_dir()
+        path.unlink()
+        sync_dir()
+        check(not present(path) and evidence(path, False) == digest)
+        record.update(status='removed', removed=path.name,
+                      removedAtUtc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+        save()
+
+rows = inventory()
+refs = references()
+for _, candidate, _ in reversed(rows[keep:]):
+    if candidate.name in refs or pinned(candidate) or not present(side(candidate, '.cold-verified.json')):
+        continue
+    selected = [item for _, item, _ in rows[:keep]] + [candidate]
+    hashes = [evidence(item, item == candidate) for item in selected]
+    for item, digest in zip(selected, hashes):
+        verify(item, digest)
+    check(inventory() == rows and candidate.name not in references() and not pinned(candidate))
+    check(hashes == [evidence(item, item == candidate) for item in selected])
+    if action == 'plan':
+        print('plan ' + candidate.name)
+    else:
+        retire(candidate, hashes[-1])
+        print('retired ' + candidate.name)
+    break
+else:
+    print('deletion=0')
+PY
+)" || { log "runtime 快照检查超时或失败，请核对退役回执后再处理"; return 1; }
+  log "runtime 快照 $result"
 }
 
 tree_bytes() {

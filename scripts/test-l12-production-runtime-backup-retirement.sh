@@ -10,8 +10,9 @@ fixture_base="$(readlink -f "$fixture_base")"
 owner_root="$(mktemp -d "${fixture_base}/l12-prod-retention-XXXXXX")"
 printf 'l12-prod-retention-owned-v1\n' > "$owner_root/OWNED"
 passed=0
+suite_done=0
 cleanup() {
-  if (( passed == 0 )); then printf 'FAILED synthetic root retained: %s\n' "$owner_root" >&2; return; fi
+  if (( suite_done == 0 )); then printf 'FAILED synthetic root retained: %s\n' "$owner_root" >&2; return; fi
   [[ "$owner_root" == "$fixture_base/"l12-prod-retention-* && "$(readlink -f "$owner_root")" == "$owner_root" \
     && "$(cat "$owner_root/OWNED")" == l12-prod-retention-owned-v1 ]] || return 1
   rm -rf -- "$owner_root"
@@ -19,7 +20,7 @@ cleanup() {
 trap cleanup EXIT
 
 helpers="$owner_root/actual-functions.sh"
-for name in assert_cleanup_root assert_cleanup_child runtime_backup_sha256 runtime_backup_pair_verified runtime_backup_cold_verified prune_runtime_backups; do
+for name in assert_cleanup_root prune_runtime_backups; do
   awk -v start="$name() {" '
     { sub(/\r$/, "") }
     $0 == start { copying=1; found=1 }
@@ -49,7 +50,7 @@ seed_case() {
     # 生产（Linux GNU coreutils）在重定向时写入「<hash>  <name>」；Git Bash 的 sha256sum 会写成「<hash> *<name>」，此处固定为生产格式。
     hash="$(sha256sum "$archive" | awk '{ print $1 }')"
     printf '%s  %s\n' "$hash" "$(basename "$archive")" > "$archive.sha256"
-    printf '{"schema":1,"verified":true}\n' > "$archive.proof.json"
+    printf '{"schema":1,"verified":true,"backupSha256":"%s","sqliteQuickCheck":"ok","schemaAnchorsVerified":true,"latestDatabaseAndWalEqualBackup":true}\n' "$hash" > "$archive.proof.json"
     snapshots+=("$archive")
   done
 }
@@ -58,7 +59,11 @@ cold_marker() {
   local archive="$1" name expected
   name="$(basename "$archive")"
   expected="$(awk 'NR==1 { print $1 }' "$archive.sha256")"
-  printf '{"schema":1,"verified":true,"archive":"%s","sha256":"%s"}\n' "$name" "$expected" > "$archive.cold-verified.json"
+  printf '{"schema":1,"verified":true,"archive":"%s","sha256":"%s","bytes":%s}\n' "$name" "$expected" "${2:-$(wc -c < "$archive")}" > "$archive.cold-verified.json"
+}
+expect_rejection() {
+  if prune_runtime_backups; then fail "accepted unsafe state in $case_root"; fi
+  [[ "$(count_archives)" == 5 ]] || fail "removed file on rejection in $case_root"
 }
 case_passed() { passed=$((passed + 1)); printf 'ok %s\n' "$1"; }
 
@@ -79,19 +84,26 @@ case_passed no-cold-proof
 # 3. 最旧一组有合法冷存回执：只退役最旧一份压缩包，校验文件与退役回执保留。
 seed_case cold-verified
 cold_marker "${snapshots[0]}"
+cold_marker "${snapshots[1]}"
 prune_runtime_backups
 [[ "$(count_archives)" == 4 ]] || fail 'expected exactly one archive removed'
 [[ ! -e "${snapshots[0]}" && -f "${snapshots[0]}.sha256" && -f "${snapshots[0]}.proof.json" ]] || fail 'sidecars must be kept'
 [[ -f "${snapshots[0]}.retired.json" ]] || fail 'retirement receipt missing'
 [[ -f "${snapshots[1]}" && -f "${snapshots[4]}" ]] || fail 'younger snapshots removed'
+python3 -I -B - "${snapshots[0]}" <<'PY'
+import json, pathlib, sys
+path = pathlib.Path(sys.argv[1])
+data = json.loads(pathlib.Path(str(path)+'.retired.json').read_text('utf8'))
+assert data['status']=='removed' and data['removed']==path.name and data['keptSidecars'] is True
+assert data['sha256']==pathlib.Path(str(path)+'.sha256').read_text().split()[0]
+PY
 case_passed cold-verified
 
 # 4. 回执 SHA 不匹配：不删除。
 seed_case bad-cold-proof
 name="$(basename "${snapshots[0]}")"
-printf '{"schema":1,"verified":true,"archive":"%s","sha256":"%064d"}\n' "$name" 0 > "${snapshots[0]}.cold-verified.json"
-prune_runtime_backups
-[[ "$(count_archives)" == 5 ]] || fail 'mismatched cold proof accepted'
+printf '{"schema":1,"verified":true,"archive":"%s","sha256":"%064d","bytes":%s}\n' "$name" 0 "$(wc -c < "${snapshots[0]}")" > "${snapshots[0]}.cold-verified.json"
+expect_rejection
 case_passed bad-cold-proof
 
 # 5. 逐份 PINNED：被钉住的旧快照保留，下一份有回执的可退役。
@@ -128,4 +140,88 @@ prune_runtime_backups
 [[ "$(count_archives)" == 5 ]] || fail 'newest keep window removed'
 case_passed keep-window
 
+
+# 9. A reconciled receipt may be JSON, and the current snapshot is never eligible.
+seed_case protected
+runtime_backup="${snapshots[0]}"
+printf '{"runtimeBackup":"%s"}\n' "${snapshots[1]}" > "$reconciled_failure_dir/recovery.json"
+cold_marker "${snapshots[0]}"
+cold_marker "${snapshots[1]}"
+prune_runtime_backups
+[[ "$(count_archives)" == 5 ]] || fail 'current/reconciled snapshot lost'
+case_passed protected
+
+# 10. A damaged recent proof cannot be counted in the keep window.
+seed_case damaged-proof
+cold_marker "${snapshots[0]}"
+printf '{}\n' > "${snapshots[4]}.proof.json"
+expect_rejection
+case_passed damaged-proof
+
+# 11. Missing evidence cannot be treated as an empty reference list.
+seed_case missing-evidence
+cold_marker "${snapshots[0]}"
+rmdir "$failure_dir"
+expect_rejection
+case_passed missing-evidence
+
+# 12. A pending receipt must never be overwritten or retried automatically.
+seed_case interrupted-receipt
+cold_marker "${snapshots[0]}"
+printf 'pending\n' > "${snapshots[0]}.retired.json"
+prune_runtime_backups
+[[ "$(count_archives)" == 5 && "$(cat "${snapshots[0]}.retired.json")" == pending ]] || fail 'pending receipt bypassed'
+case_passed interrupted-receipt
+
+# 13. A read-only plan cannot cause a deletion.
+seed_case plan
+cold_marker "${snapshots[0]}"
+prune_runtime_backups plan
+[[ "$(count_archives)" == 5 && ! -e "${snapshots[0]}.retired.json" ]] || fail 'plan mutated snapshots'
+case_passed plan
+
+# 14. Equal UTC timestamps cannot be disambiguated with a commit hash.
+seed_case ambiguous-clock
+cold_marker "${snapshots[0]}"
+mv "${snapshots[4]}" "${snapshots[4]/000005Z/000004Z}"
+expect_rejection
+case_passed ambiguous-clock
+
+# 15. Failed/blocked releases or unreadable references must stop cleanup.
+seed_case blocked
+cold_marker "${snapshots[0]}"
+: > "$case_root/deployment-blocked.txt"
+expect_rejection
+case_passed blocked
+
+seed_case unreadable
+cold_marker "${snapshots[0]}"
+mkdir "$failure_dir/unreadable"
+expect_rejection
+case_passed unreadable
+
+seed_case bad-checksum
+cold_marker "${snapshots[0]}"
+printf 'x' >> "${snapshots[4]}"
+expect_rejection
+case_passed bad-checksum
+
+seed_case wrong-proof
+cold_marker "${snapshots[0]}"
+printf '{"schema":1,"verified":true,"backupSha256":"%064d","sqliteQuickCheck":"ok","schemaAnchorsVerified":true,"latestDatabaseAndWalEqualBackup":true}\n' 0 > "${snapshots[0]}.proof.json"
+expect_rejection
+case_passed wrong-proof
+
+seed_case wrong-size
+cold_marker "${snapshots[0]}" 999
+expect_rejection
+case_passed wrong-size
+
+seed_case invalid-keep
+cold_marker "${snapshots[0]}"
+runtime_backup_keep_groups=1
+expect_rejection
+case_passed invalid-keep
+
+suite_done=1
 printf 'PASS %s production runtime backup retirement cases\n' "$((passed))"

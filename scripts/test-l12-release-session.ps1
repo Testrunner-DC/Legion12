@@ -173,6 +173,22 @@ try {
     # Historical 12-17 values. The build gate must not assume an old release size.
     $floor=10GB+256MB+5679535370L
     if ($fixture.probes -ne 0 -or $fixture.builds -ne 0){throw 'local plan or scheduled hold accessed capacity'}
+    $fixture.reclaims=0
+    @'
+param($Mode,$MaxGroups,[switch]$Apply)
+if (!$Apply -or $Mode -ne 'Reclaim' -or $MaxGroups -ne 1){throw 'unexpected reclaim'}
+$fixture.reclaims++
+$fixture.free+=1
+exit 0
+'@|Set-Content "$tools/Invoke-L12RuntimeBackupColdCopy.ps1"
+    $fixture.free=15123152896L
+    $readOnly=@{Base=$start;OutputRoot="$root/readonly"}
+    Expect-Rejection {& $scriptFile @readOnly -Phase Preflight}
+    if ($fixture.reclaims -or (Test-Path "$root/readonly")) {throw 'preflight wrote state'}
+    Expect-Rejection {& $scriptFile @options -Phase Prepare -PruneRuntimeBackups}
+    Expect-Rejection {& $scriptFile @options -Phase Publish -ReclaimGroups 1}
+    Expect-Rejection {& $scriptFile @options -Phase Prepare -ReclaimGroups 1}
+    if ($fixture.reclaims -ne 1 -or $fixture.maintenance){throw 'capacity authorization boundary'}
     $fixture.free=15123152896L
     Expect-Rejection {& $scriptFile @options -Phase Prepare}
     $sessionDir="$root/receipts/$start-$target"
@@ -181,6 +197,11 @@ try {
         $result.facts.deficitBytes -ne 1562236170L -or $fixture.builds -or (Test-Path "$sessionDir/prepared.json")){
         throw 'late or inaccurate capacity shortfall'
     }
+    if ($fixture.reclaims -ne 1) {throw 'ordinary Prepare reclaimed without authorization'}
+    $fixture.remote='unavailable'
+    Expect-Rejection {& $scriptFile @readOnly -Phase Preflight}
+    $fixture.remote=''
+    'PASS read-only preflight, malformed remote and separate capacity authorization'
     $fixture.free=$floor-1
     Expect-Rejection {& $scriptFile @options -Phase Prepare}
     if ($fixture.builds -or $fixture.maintenance -or $fixture.deploys){throw 'capacity gate was too late'}
@@ -232,7 +253,12 @@ try {
     Expect-Rejection {& $scriptFile @options -Phase Resume}
     if ($fixture.ends){throw 'foreign maintenance ended'}
     $fixture.version--
-    & $scriptFile @options -Phase Resume
+    $fixture.guarded=0
+    Expect-Rejection {& $scriptFile @options -Phase Resume -BeforeWatchdogFinish {param($s) $fixture.guarded++;throw 'late lock'}}
+    if ($fixture.ends -or $fixture.guarded -ne 1) {throw 'last watchdog check bypassed or fallback opened'}
+    & $scriptFile @options -Phase Resume -BeforeWatchdogFinish {param($s) if (!$s.immediate){throw 'no hold'};$fixture.guarded++}
+    if ($fixture.guarded -ne 2) {throw 'watchdog bypassed'}
+    'PASS Resume guard rejects late lock without fallback and opens only after checks'
     & $scriptFile @options -Phase Resume
     Expect-Rejection {& $scriptFile @options -Phase Publish}
     if ($fixture.probes -ne $beforeResume){throw "resume took new capacity ownership"}

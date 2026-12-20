@@ -20,6 +20,9 @@ param(
     # 快照退役默认关闭：只有本批明确获得「允许删除旧快照」授权时，操作者才传本开关。
     # 它把 -PruneRuntimeBackups 透传给 Publish 的部署；回退/未授权批次绝不启用。
     [switch]$PruneRuntimeBackups,
+    # Independent of post-cutover pruning. Zero unless this Prepare has a separate deletion budget.
+    [ValidateRange(0,2)][int]$ReclaimGroups=0,
+    [scriptblock]$BeforeWatchdogFinish,
     # The operator must explicitly assign this exact, already active config version
     # to the release. Never infer ownership from an enabled maintenance switch.
     [ValidateRange(0,9223372036854775807)][long]$AdoptImmediateVersion=0,
@@ -54,7 +57,9 @@ function Get-CurrentReleaseState([string]$Commit) {
     return $s
 }
 function Complete-ReleaseHold([string]$Commit,[long]$Version,[string]$Reason) {
-    $opened=& "$PSScriptRoot/End-L12ImmediateMaintenance.ps1" -ReleaseAction Finish -ExpectedCommit $Commit -ExpectedConfigVersion $Version -Reason $Reason
+    $guard=@{}
+    if ($BeforeWatchdogFinish) { $guard.BeforeWatchdogFinish=$BeforeWatchdogFinish }
+    $opened=& "$PSScriptRoot/End-L12ImmediateMaintenance.ps1" @guard -ReleaseAction Finish -ExpectedCommit $Commit -ExpectedConfigVersion $Version -Reason $Reason
     if ($LASTEXITCODE -or $null -eq $opened -or $opened.commit -cne $Commit -or $opened.version -ne ($Version+1) -or
         $opened.immediate -or $opened.scheduled -or $opened.blocked -or $opened.health -cne 'ok') {
         throw '未取得匹配的开服回执，核实当前状态后再继续'
@@ -130,15 +135,18 @@ function Assert-ReleaseCapacity([string]$Stage,$Manifest=$null) {
     $label=if ($Stage -eq 'before-build') {'构建前'} else {'维护归属确认前'}
     Write-Host ("[L12] {0}系统盘可用 {1:N2} GiB，最低预留 {2:N2} GiB，含快照预算 {3:N2} GiB。" -f
         $label,($measurement.freeBytes/1GB),($measurement.requiredBytes/1GB),($measurement.snapshotAllowanceBytes/1GB))
-    if ($measurement.deficitBytes -gt 0 -and $Stage -eq 'before-build') {
+    if ($ReclaimGroups -gt 0 -and $measurement.deficitBytes -gt 0 -and $Stage -eq 'before-build') {
         # 维护窗口前按规则补齐容量：每次只把已完整校验的旧快照转存冷存并退役，最多两份，随后重读现场。
         $reclaim=Join-Path $PSScriptRoot 'Invoke-L12RuntimeBackupColdCopy.ps1'
         if (Test-Path -LiteralPath $reclaim -PathType Leaf) {
-            for ($attempt=0; $attempt -lt 2 -and $measurement.deficitBytes -gt 0; $attempt++) {
+            for ($attempt=0; $attempt -lt $ReclaimGroups -and $measurement.deficitBytes -gt 0; $attempt++) {
                 Save-ReleaseEvent 'capacity-reclaim-start' @{deficitBytes=$measurement.deficitBytes;attempt=$attempt}
                 & $reclaim -Mode Reclaim -MaxGroups 1 -Apply | Out-Host
+                if (!$? -or $LASTEXITCODE) { throw '退役助手执行异常，禁止继续清理' }
+                $priorFree=$measurement.freeBytes
                 $measurement=Read-ReleaseCapacity $Stage $Manifest
                 Save-ReleaseEvent 'system-capacity' $measurement
+                if ($measurement.freeBytes -le $priorFree) {break}
             }
         }
     }
@@ -146,7 +154,7 @@ function Assert-ReleaseCapacity([string]$Stage,$Manifest=$null) {
         $label=if ($Stage -eq 'before-build') {'构建前'} else {'维护归属确认前'}
         Write-Host ("[L12] {0}系统盘可用 {1:N2} GiB，最低预留 {2:N2} GiB，含快照预算 {3:N2} GiB。" -f
             $label,($measurement.freeBytes/1GB),($measurement.requiredBytes/1GB),($measurement.snapshotAllowanceBytes/1GB))
-        throw "系统盘容量不足，缺少 $($measurement.deficitBytes) 字节。未改变维护；已按规则完成的冷存转存与退役保留回执。"
+        throw "系统盘容量不足，缺少 $($measurement.deficitBytes) 字节。未改变维护。请核对独立退役授权与容量回执。"
     }
 }
 function Assert-LocalCandidate {
@@ -155,8 +163,9 @@ function Assert-LocalCandidate {
 }
 function Test-RemoteCandidate {
     $remote=git ls-remote --exit-code origin refs/heads/main
-    if ($LASTEXITCODE -or @($remote).Count -lt 1){return $false}
-    return ((($remote -split '\s+')[0]) -ceq $head)
+    if ($LASTEXITCODE -or @($remote).Count -ne 1 -or $remote -isnot [string] -or
+        $remote -cnotmatch '\A([0-9a-f]{40})\s+refs/heads/main\z'){throw '无法核实远端主线'}
+    return $Matches[1] -ceq $head
 }
 function Assert-Candidate {
     if (!(Test-RemoteCandidate)){throw '远端主线已改变'}
@@ -177,6 +186,8 @@ function Assert-PublicCandidate {
         Save-ReleaseEvent 'public-ok' $digest
     }finally{$page.RawContentStream.Dispose()}
 }
+if (($PruneRuntimeBackups -and $Phase -ne 'Publish') -or ($ReclaimGroups -and $Phase -ne 'Prepare') -or
+    ($BeforeWatchdogFinish -and $Phase -ne 'Resume')) {throw '发布选项与阶段不符'}
 Push-Location $repo
 try {
     $head=git rev-parse HEAD
@@ -320,7 +331,7 @@ try {
         Save-ReleaseEvent 'interrupted' $held
         # A manual hold is only released after successful public verification.
         # Resume must honor the ticket even when no adoption option is passed.
-        if ($preparedVersion -gt 0) {throw}
+        if ($preparedVersion -gt 0 -or $BeforeWatchdogFinish) {throw}
         . "$PSScriptRoot/L12DeployTarget.ps1"
         $sshOptions=@(Resolve-L12SshOptions -RepositoryRoot $repo -RemoteServer 'root@legion-12.com')
         ssh @sshOptions 'root@legion-12.com' "flock -n /run/lock/legion12-deploy.lock test ! -e /opt/legion12-deployment/deployment-blocked.txt"

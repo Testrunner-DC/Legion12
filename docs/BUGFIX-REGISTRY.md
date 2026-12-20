@@ -1,7 +1,20 @@
 # Legion12 Bug 修复记录
 
+## TOOL-20261220-UNATTENDED｜发布准备缺少独立删除授权，看门狗可能误注册或误开服
+
+- 同型扫描：Preflight、Prepare、Publish、Resume、直接转存、发布收口及看门狗注册与执行入口。
+- 回归：默认容量不足不删除、未推送拒绝切换、时间逆序和重复时间、计划篡改、二次锁检查及 Resume 受阻不回退开放。
+- 状态：本地隔离验证，未部署。关联 UNATTENDED-1220。
+- 现象：容量不足时普通 Prepare 能调用 Reclaim -Apply。看门狗预览可能创建任务，计划字段宽松转换和失联时自动拉起可能误操作。
+- 根因：上轮只收紧了 Publish。准备阶段、注册入口、最终开服写入缺少同等授权检查。快照退役对证据读取错误和中断处理不完整。
+- 改动：分离 Prepare 退役数量与 Publish 删除开关。服务器与冷存助手复查时间顺序、保护证据和回执。看门狗绑定计划摘要，开服前复核计划、部署锁和维护版本。新版走 Resume，失联仅告警。
+- 验证：test-l12-release-session、test-l12-deployment-watchdog、test-l12-maintenance-open、test-l12-runtime-backup-cold-copy、test-l12-production-runtime-backup-retirement 隔离测试。见 docs/DEPLOY-UNATTENDED-20261218.md。
+- 回滚：先停用本批任务和所有退役开关，保留回执与冷存。回退工具时禁止恢复旧版自动删除或直接开放路径。
+
 ## TOOL-20261219-COLDCOPY｜冷存回收候选筛选在 StrictMode 下读取不存在的 unsafe 属性
 
+- 同型扫描：Inventory、Reclaim 预览和 Apply 共用候选过滤，均需兼容正常项不带 unsafe 字段。
+- 回归：后续由 test-l12-runtime-backup-cold-copy.ps1 覆盖正常清单和不完整三件套。
 - 状态：已修复并在 pwsh7 下用真实 Inventory 验证候选筛选；已随正式服 3a849ae0f6f506a30614e05bb58d68a4a99425c9 上线。
 - 现象：`Invoke-L12RuntimeBackupColdCopy.ps1 -Mode Reclaim -Apply` 在第 120 行报 `The property 'unsafe' cannot be found on this object`，无法转存/退役旧 runtime 快照；正式部署因此被系统盘备份预算拒绝（peak 4819667211 → allowance 5783600653；available 14147657728 < 10737418240+98182642+268435456+5783600653）。
 - 根因：服务器清单只在归档不安全时输出 unsafe 字段（正常归档没有该字段）；脚本在 Set-StrictMode -Version Latest 下直接访问 $_.unsafe 抛异常。
@@ -11,6 +24,7 @@
 
 ## TOOL-20261219-PERFARCH｜导播新文件越过性能架构预算
 
+- 回归：check-performance-architecture.mjs 对本地音频时间间隔及原始网络请求的预算检查。
 - 状态：已修复；完整 Release 通过，已随测试服 ae5f6938 与正式服 3a849ae0f6f506a30614e05bb58d68a4a99425c9 上线。
 - 现象：verify-l12.ps1 的 frontend-build 阶段失败：PERF ARCH FAIL: src/l12/game/directorSound.ts interval is 1, above allowed value 0；src/l12/game/useDirectorRankingsFeed.ts raw-fetch is 1, above allowed value 0。
 - 根因：directorSound.ts 用 window.setInterval 做本地音量渐变（与已登记的 backgroundMusic.ts 同类本地音频时钟，未登记到 approvedIntervalModules）；useDirectorRankingsFeed.ts 的 buffer(intervalMs, fetch) 函数参数名为 fetch，被静态扫描按原始 fetch 调用计数（真实调用方是 rankedApi.leaderboard/history）。
@@ -53,6 +67,15 @@
 - 回滚：恢复 deckCacheDatabase.ts 原连接缓存逻辑并撤回新增断言。
 
 ## CLIENT-20261218-DIR-PROGRAM｜场间停播、开场穿层和手动特写中断
+
+- 状态：按下方原始记录，本条登记时完成本地验证，真实跨域播放未验。
+- 现象：场间停播、开场动画穿层、手动特写中断。
+- 根因：播放器缺切片时钟、场景并存及按 revision 清除预览。
+- 同型扫描：导播切场、预览、手牌与移区入口。
+- 改动：到期切片、主场景互斥、保留特写与天梯回合排序。
+- 回归：RankedDirectorPrefersTheEarliestLiveRoundEvenWithACachedPublicDirectory。
+- 验证：原记录同组 27 项通过，浏览器记录见 DIR-PROGRAM-1218。
+- 回滚：导播组件、混音接线、发票排序和配套脚本一起撤销。
 
 无原始 matchId。B 级沿 DirectorRun、DirectorStage、DirectorIntermission、DirectorConsole、DirectorBoard 及共享动画卸载路径核对。缺少片长的嵌入播放器没有切片时钟，场景并存会容许战场动画挂在遮罩外，按 revision 清预览会抢走操作，双卡中栏会折行。改为到期切片与无效条目跳过、主场景互斥、保留手动特写、独立 VS 列。扫描所有导播切场、预览、手牌与移区入口，不变更单卡规则。天梯发票前先筛选最早实时回合，复用原排名，普通目录继续缓存。
 
