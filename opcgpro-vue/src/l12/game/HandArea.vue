@@ -11,6 +11,7 @@ const props = defineProps<{
   cards?: Card[]
   count?: number
   hidden?: boolean
+  handThumbnail?: boolean
   selectedIds?: string[]
   playableIds?: string[]
   showPlayAction?: boolean
@@ -148,7 +149,7 @@ onBeforeUnmount(() => resizeObserver?.disconnect())
           <button data-tutorial-action="play-card" :data-tutorial-card-instance="card.instanceId" @click.stop="emit('play', card)">打出</button>
         </div>
       </BattleDockPortal>
-      <CardTile :card="card" :selected="selectedIds?.includes(card.instanceId)"
+      <CardTile :card="card" :hand-thumbnail="handThumbnail" :selected="selectedIds?.includes(card.instanceId)"
         @select="emit('select', card)" @mouseenter="emit('focus', card)" />
     </div>
   </div>

@@ -118,6 +118,7 @@ const {
   compactViewport,
   mobileLandscapeViewport,
   useMarkerRail,
+  handThumbnail,
 } = useBattleViewportLayout({
   stageSize,
   gmPanelOpen: () => props.gmPanelOpen,
@@ -1992,7 +1993,7 @@ function statusTexts(card: Card) {
         </section>
 
         <main class="board-center" :class="{ 'timed-board': Boolean(l12State.rankedClock) }" data-l12-game-stage>
-          <HandArea v-if="l12State.gmEnabled || showBothHands" class="opponent-hand" :class="{ 'mobile-primary-hand': mobilePrimaryHandPlayerIndex === viewEnemy.playerIndex }" :cards="viewEnemy.hand" :player-index="viewEnemy.playerIndex"
+          <HandArea v-if="l12State.gmEnabled || showBothHands" class="opponent-hand" :class="{ 'mobile-primary-hand': mobilePrimaryHandPlayerIndex === viewEnemy.playerIndex }" :cards="viewEnemy.hand" :hand-thumbnail="handThumbnail" :player-index="viewEnemy.playerIndex"
             :selected-ids="selectedHandIdsFor(viewEnemy.playerIndex)"
             :playable-ids="playableHandIdsFor(viewEnemy.playerIndex)" :dim-unplayable="isControlledPlayer(viewEnemy.playerIndex) && game.phase !== 'Mulligan'"
             :show-play-action="!readOnly && !hasBlockingPrompt && isControlledPlayer(viewEnemy.playerIndex) && isMyMain && !freeActionBusy" :confirm-all-playable="mobileLandscapeViewport" :mobile-layout="mobileLandscapeViewport"
@@ -2160,7 +2161,7 @@ function statusTexts(card: Card) {
               :active="game.activePlayer === viewMe.playerIndex" :phase="game.phase" :ranked-clock="l12State.rankedClock" />
           </div>
           <HandArea v-if="spectatorLiveView && !showBothHands" class="spectator-hand" :class="{ 'mobile-primary-hand': mobilePrimaryHandPlayerIndex === viewMe.playerIndex }" hidden :count="viewMe.handCount || 0" :player-index="viewMe.playerIndex" />
-          <HandArea v-else :class="{ 'mobile-primary-hand': mobilePrimaryHandPlayerIndex === viewMe.playerIndex }" :cards="viewMe.hand" :player-index="viewMe.playerIndex" :selected-ids="selectedHandIdsFor(viewMe.playerIndex)"
+          <HandArea v-else :class="{ 'mobile-primary-hand': mobilePrimaryHandPlayerIndex === viewMe.playerIndex }" :cards="viewMe.hand" :hand-thumbnail="handThumbnail" :player-index="viewMe.playerIndex" :selected-ids="selectedHandIdsFor(viewMe.playerIndex)"
             :playable-ids="playableHandIdsFor(viewMe.playerIndex)" :dim-unplayable="isControlledPlayer(viewMe.playerIndex) && game.phase !== 'Mulligan'"
             :show-play-action="!readOnly && !hasBlockingPrompt && isControlledPlayer(viewMe.playerIndex) && isMyMain && !freeActionBusy" :confirm-all-playable="mobileLandscapeViewport" :mobile-layout="mobileLandscapeViewport"
             @select="selectHandFor(viewMe.playerIndex, $event)" @play="playFromHandFor(viewMe.playerIndex, $event)" @focus="focusCard = $event" />

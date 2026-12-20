@@ -84,7 +84,7 @@ for (const [width, height] of [[667, 375], [740, 360], [844, 390], [915, 412], [
 const composable = ts.transpileModule(source.replace(/^import .*$/gm, ''), {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 }).outputText
-function viewportHarness(initial, isMobile) {
+function viewportHarness(initial, isMobile, devicePixelRatio = 1, zoom = 1) {
   let viewport = initial, mobile = isMobile, measured = 0
   const exports = {}, hooks = {}, listeners = new Map()
   const env = {
@@ -93,6 +93,8 @@ function viewportHarness(initial, isMobile) {
     onMounted: fn => { hooks.mount = fn }, onBeforeUnmount: fn => { hooks.unmount = fn },
     visibleViewport: () => viewport, isMobileViewportExperience: () => mobile,
     window: {
+      devicePixelRatio,
+      visualViewport: { scale: zoom, addEventListener() {}, removeEventListener() {} },
       addEventListener: (type, fn) => listeners.set(type, fn),
       removeEventListener: type => listeners.delete(type),
     },
@@ -125,6 +127,20 @@ phone.hooks.unmount()
 assert.equal(phone.listeners.size, 0)
 const monitor = viewportHarness({ width: 1920, height: 1080 }, false)
 assert.equal(monitor.layout.scale.value, desktop.scale)
+assert.equal(monitor.layout.handThumbnail.value, true)
+assert.equal(phone.layout.handThumbnail.value, false)
+const wide = { width:3840, height:2160 }
+for (const [ratio, zoom] of [[2,1],[1,2],[0,1],[NaN,1]]) {
+  const dense = viewportHarness({ width:1920, height:1080 }, false, ratio, zoom)
+  assert.equal(dense.layout.handThumbnail.value, false)
+}
+monitor.resize(wide, false)
+monitor.hooks.mount()
+assert.equal(monitor.layout.handThumbnail.value, false)
+monitor.resize({ width:1440, height:900 }, false)
+monitor.listeners.get('resize')()
+assert.equal(monitor.layout.handThumbnail.value, false, 'do not fetch small art again after enlargement')
+monitor.hooks.unmount()
 
 const productionViewportTags = [...productionIndexHtml.matchAll(/<meta\b[^>]*name=["']viewport["'][^>]*>/gi)]
 assert.equal(productionViewportTags.length, 1, 'production index must remain the single viewport-meta authority')

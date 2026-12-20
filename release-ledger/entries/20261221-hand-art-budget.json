@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-hand-art-budget",
+  "date": "2026-12-21",
+  "audience": "internal",
+  "reason": "桌面手牌按显示像素复用现有小图，放大时使用棋盘图。卡面内容、读牌详情、操作及规则不变。",
+  "paths": [
+    "opcgpro-vue/src/l12/CardTile.vue",
+    "opcgpro-vue/src/l12/game/GameBoard.vue",
+    "opcgpro-vue/src/l12/game/HandArea.vue",
+    "opcgpro-vue/src/l12/game/battleViewportLayout.ts"
+  ]
+}

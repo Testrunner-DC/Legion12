@@ -2,7 +2,7 @@
 // testrun build. No traffic to a deployed service, no injected game state.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -21,6 +21,9 @@ assert.match(endpoint, /^ws:\/\/127\.0\.0\.1:\d+\/ws$/)
 assert.equal(tokens.length, 2)
 const origin = endpoint.replace(/^ws:/, 'http:').slice(0,-3)
 const reports = [{},{}]
+const cardRoot = env.L12_OPENING_CARD_ROOT && realpathSync(env.L12_OPENING_CARD_ROOT)
+const media = []
+const hit = []
 // Count outstanding static responses at the local interception layer. This
 // includes router requests; the speculative hint budget alone is not a cap
 // on actual navigation. Keep the request-start burst distinct from overlap.
@@ -37,6 +40,12 @@ function summarize(rows) {
     peakPending: Math.max(0,...times.map(t => rows.filter(r => r.start <= t && (r.end ?? Infinity) > t).length)),
     peakStarts100ms: Math.max(0,...times.map(t => times.filter(other => other >= t && other < t + 100).length)),
   }
+}
+// File sizes group requests by start time, not compressed bytes on the wire.
+function mediaSummary(rows) {
+  const bytes = list => list.reduce((sum,row) => sum + row.bytes,0)
+  return { ...summarize(rows), fileBytes:bytes(rows),
+    peakStartBytes100ms:Math.max(0,...rows.map(({start}) => bytes(rows.filter(r => r.start >= start && r.start < start+100)))) }
 }
 const errors = []
 const matches = new Set()
@@ -74,11 +83,21 @@ try {
       if (url.origin !== origin) return route.abort()
       if (url.pathname.startsWith('/api/')) return route.continue()
       if (url.pathname === '/testrun/sandbox') return route.fulfill({contentType:'text/html',body:html})
-      if (!/^\/testrun\/(?:assets|data|brand|images|emblems)\/[\w./-]+$/.test(url.pathname)) return route.abort()
+      const card = cardRoot && /^\/card-assets\/(?:card-assets\.manifest\.json|cards\/[\w./-]+\.(?:avif|webp))$/.test(url.pathname)
+      if (!card && !/^\/testrun\/(?:assets|data|brand|images|emblems)\/[\w./-]+$/.test(url.pathname)) return route.abort()
+      const root = card ? cardRoot : dist
       let file
-      try { file = realpathSync(path.join(dist, url.pathname.slice(9))) }
-      catch { return route.abort() }
-      if (!file.startsWith(dist + path.sep)) return route.abort()
+      try { file = realpathSync(path.join(root, url.pathname.slice(card ? '/card-assets/'.length : 9))) }
+      catch { if (card) errors.push('missing card asset'); return route.abort() }
+      if (!file.startsWith(root + path.sep)) return route.abort()
+      if (cardRoot && stats.captureMedia && /\.(avif|webp|png|jpg|jpeg|svg)$/i.test(file)) {
+        const sample = {room:i, start:performance.now(), kind:card ? path.basename(file) : 'static/' + path.basename(file), key:file, bytes:statSync(file).size}
+        media.push(sample)
+        try {
+          await delay(assetMs)
+          return await route.fulfill({path:file})
+        } finally { sample.end = performance.now() }
+      }
       if (stats.armed && /\.(js|css)$/.test(url.pathname)) {
         const sample = {room:i, start:performance.now()}
         samples.push(sample)
@@ -133,15 +152,61 @@ try {
     }, {capture:true,once:true}))
     return {page, start, stats}
   }))
-  await Promise.all(rooms.map(async ({page,start,stats}) => {
+  await Promise.all(rooms.map(async ({page,start,stats}, i) => {
     stats.armed = true
+    stats.captureMedia = Boolean(cardRoot)
     await start.click()
     await page.waitForFunction(() => window.openingStats?.hitMs != null)
+    hit[i] = performance.now()
     Object.assign(stats, await page.evaluate(() => window.openingStats))
     stats.armed = false
     await page.locator('button[data-tutorial-action="end-turn"]:visible:enabled').first().click({trial:true})
     assert.ok(stats.delayed && stats.bridgeMs < stats.boardMs && stats.boardMs <= stats.hitMs)
   }))
+  if (cardRoot) {
+    await delay(1000)
+    for (const report of reports) report.captureMedia = false
+    pressure.images = {
+      all:mediaSummary(media),
+      duplicateSizeRequests:media.filter((r,i) => !r.kind.startsWith('static/') && media.slice(0,i).some(prior =>
+        prior.room === r.room && path.dirname(prior.key) === path.dirname(r.key) && r.kind !== prior.kind)).length,
+      beforeHit:mediaSummary(media.filter(r => r.start < hit[r.room])),
+      byKind:Object.fromEntries([...new Set(media.map(r => r.kind))].map(kind =>
+        [kind,mediaSummary(media.filter(r => r.kind === kind))])),
+    }
+    const manifest = JSON.parse(readFileSync(path.join(cardRoot,'card-assets.manifest.json'),'utf8'))
+    pressure.images.assetVersion = manifest.assetVersion
+    const expectedHand = env.L12_OPENING_HAND_ART === 'board' ? 'board-480.webp' : 'thumb-240.webp'
+    // The sandbox exposes both hands. Check every face, including those
+    // which might have fallen back to the generic back or never mounted.
+    for (const {page,stats} of rooms) {
+      const cards = page.locator('.l12-hand .hand-card-wrap .card-tile')
+      const faces = await cards.evaluateAll(nodes => nodes.map(node => {
+        const img = node.querySelector('picture img')
+        return img?.complete && img.naturalWidth > 0 ? new URL(img.currentSrc).pathname : ''
+      }))
+      assert.ok(faces.length > 0 && faces.every(url => url.startsWith('/card-assets/cards/')), 'missing hand face')
+      const unique = new Set(faces)
+      const matched = Object.values(manifest.cards).filter(c =>
+        unique.has('/card-assets/'+c.variants.thumbWebp) || unique.has('/card-assets/'+c.variants.boardWebp))
+      assert.equal(matched.length,unique.size)
+      // Compare identical draws. This is a file-size model, not a second download.
+      function size(key) {
+        return matched.reduce((sum,c) => {
+          const file = realpathSync(path.join(cardRoot,c.variants[key]))
+          assert.ok(file.startsWith(cardRoot + path.sep))
+          return sum + statSync(file).size
+        },0)
+      }
+      stats.hand = {faces:faces.length, unique:unique.size, boardBytes:size('boardWebp'), thumbBytes:size('thumbWebp'),
+        types:[...new Set(faces.map(url => path.basename(url)))]}
+      assert.deepEqual(stats.hand.types,[expectedHand])
+      assert.ok(stats.hand.thumbBytes < stats.hand.boardBytes)
+      assert.ok(await page.locator('.master-art img').evaluateAll(imgs => imgs.length === 2 &&
+        imgs.every(img => img.complete && img.naturalWidth && img.currentSrc.endsWith('/board-480.webp'))))
+    }
+    assert.ok(media.some(r => !r.kind.startsWith('static/')))
+  }
   assert.equal(matches.size, 2, 'must reach two independent server matches')
   // Node timestamps at the loopback proxy, never subtract browser clocks.
   pressure.requestSkewMs = Math.round(Math.max(...submitted) - Math.min(...submitted))
@@ -188,6 +253,25 @@ try {
   assert.equal(stats.end.last,stats.home.last)
   await turn()
   assert.ok(stats.log.at(-1).bottom && stats.log.at(-1).last > stats.home.last)
+  if (cardRoot) {
+    const hand = '.l12-hand .hand-card-wrap .card-tile'
+    const face = page.locator(hand).last()
+    const folder = await face.locator('picture img').evaluate(img => new URL('.',img.currentSrc).href)
+    await face.hover()
+    await page.waitForFunction(folder => {
+      const detail = document.querySelector('.card-inspector .archive-detail-image img')
+      return detail?.complete && detail.naturalWidth && detail.currentSrc.startsWith(folder+'detail-960.')
+    },folder)
+    stats.detailReady = true
+    const count = await page.locator(hand).count()
+    await page.setViewportSize({width:3840,height:2160})
+    await page.waitForFunction(({hand,count}) => {
+      const imgs = [...document.querySelectorAll(hand+' picture img')]
+      return imgs.length === count && imgs.every(img => img.complete && img.naturalWidth && img.currentSrc.endsWith('/board-480.webp'))
+    },{hand,count})
+    assert.ok(count > 0)
+    stats.largeHandReady = count
+  }
   assert.deepEqual(errors, [])
   for (const report of reports) {
     assert.equal(report.overlap,0)

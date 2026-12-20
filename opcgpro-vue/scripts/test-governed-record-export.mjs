@@ -51,6 +51,18 @@ for(const retire of [f=>f.hooks.stopRecordExport(),f=>{f.props.game.matchId='ano
  const f=fixture();f.props.game.matchId='a/b?x#y';const run=f.hooks.exportRecord();assert.equal(f.calls[0].route,'/api/matches/a%2Fb%3Fx%23y');f.pending[0].resolve({});await run;cases++
 }
 assert.equal(fs.existsSync(path.join(front,'src/pages/ReplayPage.vue')),false,'Retired unreferenced M6 stub must not return')
-const router=fs.readFileSync(path.join(front,'src/router/index.ts'),'utf8');assert.doesNotMatch(router,/pages\/ReplayPage/);assert.equal((router.match(/import\('@\/l12\/ReplayPage\.vue'\)/g)??[]).length,3)
+const router=fs.readFileSync(path.join(front,'src/router/index.ts'),'utf8');assert.doesNotMatch(router,/pages\/ReplayPage/);
+const routes = [
+  ['/admin/matches/:matchId/replay','admin-match-replay','requiresAdmin'],
+  ['/battle/records/replay/json','json-replay','requiresAccount'],
+  ['/battle/records/replay/:matchId','match-replay','requiresAccount'],
+  ['/battle/tournaments/:code/replays/:matchId','tournament-replay','requiresAccount'],
+]
+assert.equal((router.match(/import\('@\/l12\/ReplayPage\.vue'\)/g)??[]).length,routes.length)
+for (const [route,name,permission] of routes) {
+  const record = router.split('\n').find(line => line.includes("path: '"+route+"'"))
+  assert.ok(record?.includes("name: '"+name+"'") && record.includes("import('@/l12/ReplayPage.vue')")
+    && record.includes('replay: true') && record.includes(permission+': true'), 'missing protected replay route '+route)
+}
 assert.deepEqual(JSON.parse(fs.readFileSync(path.join(repo,'ops/performance-exceptions.json'))).exceptions,[])
-console.log(JSON.stringify({status:'passed',behaviorCases:cases,realSfcFunctions:true,sharedRequestOutlet:true,legacyReplayRoutesPreserved:3,expiredExceptionsRemaining:0,realNetworkCalls:0}))
+console.log(JSON.stringify({status:'passed',behaviorCases:cases,realSfcFunctions:true,sharedRequestOutlet:true,legacyReplayRoutesPreserved:3,tournamentReplayRoutes:1,expiredExceptionsRemaining:0,realNetworkCalls:0}))

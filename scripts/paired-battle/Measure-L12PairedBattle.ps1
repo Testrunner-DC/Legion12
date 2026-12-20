@@ -13,6 +13,8 @@ param(
     [ValidateSet('standard','fast','off')][string]$Motion = 'standard',
     [ValidateSet('live','replay')][string]$FrameMode = 'replay',
     [string]$OpeningDist,
+    [string]$OpeningCardRoot,
+    [ValidateSet('thumb','board')][string]$OpeningHandArt = 'thumb',
     [ValidateSet(60, 180)][int]$OpeningAssetMs = 60
 )
 
@@ -28,6 +30,12 @@ $out = Assert-L12GeneratedPath $EvidenceRoot
 $env:L12_LISTEN_HOST = '127.0.0.1'
 # Separate mode for two cold sandbox entries, using built test assets.
 $env:L12_OPENING_DIST = $null
+$env:L12_OPENING_CARD_ROOT = $null
+$env:L12_OPENING_HAND_ART = $OpeningHandArt
+if ($OpeningCardRoot) {
+    if (!$OpeningDist) { throw 'OpeningCardRoot requires OpeningDist.' }
+    $env:L12_OPENING_CARD_ROOT = (Resolve-Path -LiteralPath $OpeningCardRoot).ProviderPath
+}
 $env:L12_OPENING_ASSET_MS = [string]$OpeningAssetMs
 if ($OpeningDist) {
     if ($IncludeLongFrames -or $IncludeAppendPhases -or $IncludeRevealTimings -or $IncludePlay -or $SeekEntryDecision) {

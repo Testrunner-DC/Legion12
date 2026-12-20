@@ -67,6 +67,8 @@ export function useBattleViewportLayout(options: UseBattleViewportLayoutOptions)
   const compactViewport = ref(false)
   const mobileLandscapeViewport = ref(false)
   const useMarkerRail = ref(false)
+  const handThumbnail = ref(false)
+  let fullHandArt = false
 
   function readLayout() {
     const viewport = visibleViewport()
@@ -84,6 +86,13 @@ export function useBattleViewportLayout(options: UseBattleViewportLayoutOptions)
     // Use the logical canvas dimensions, including rotated portrait hosts.
     useMarkerRail.value = resolved.mobile && (viewport.width < 760 || viewport.height < 360 || viewport.width < viewport.height)
     scale.value = resolved.scale
+    // The desktop hand slot is 114.4 x 160.6. Budget the longer edge for
+    // rotated art as well. Once enlarged, keep that resolution for this board
+    // to avoid reloading a whole hand when resizing or opening the GM panel.
+    const density = window.devicePixelRatio * (window.visualViewport?.scale ?? 1)
+    const fits = density > 0 && 161 * resolved.scale * density <= 240
+    fullHandArt ||= resolved.mobile || !fits
+    handThumbnail.value = !fullHandArt
   }
 
   // Use the actual canvas for the first render. In particular, avoid mounting
@@ -114,6 +123,7 @@ export function useBattleViewportLayout(options: UseBattleViewportLayoutOptions)
     compactViewport,
     mobileLandscapeViewport,
     useMarkerRail,
+    handThumbnail,
     update,
   }
 }

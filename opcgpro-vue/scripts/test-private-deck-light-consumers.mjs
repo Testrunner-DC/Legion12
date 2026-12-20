@@ -429,6 +429,7 @@ function tournamentDetailComponent() {
     '@/l12/tournamentRulingPolicy': tournamentRulingPolicy,
     '@/l12/tournamentTime': timeModule, './TournamentJudgeDesk.vue': componentModule,
     './TournamentReport.vue': componentModule,
+    './TournamentReplays.vue': componentModule,
     './TournamentPairingRules.vue': componentModule, './TournamentResults.vue': componentModule,
     './TournamentProgressPanel.vue': componentModule,
     './TournamentRankingRules.vue': componentModule, './TournamentRankingDetails.vue': componentModule,
