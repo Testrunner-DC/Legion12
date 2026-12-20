@@ -385,6 +385,10 @@ public sealed partial class L12GameEngine : IL12MatchKernel
                 "resolvePrompt" => ResolvePrompt(playerIndex, command),
                 "mulligan" => Mulligan(playerIndex, command.CardInstanceIds ?? []),
                 "advancePhase" => CommandResult.Reject("触发天灾至主要阶段由服务器自动结算"),
+                // Only a completed activation or its saved payment prompt can carry
+                // a composite declaration. Player commands must use the selection flow.
+                "playCard" when command.Choice?.StartsWith(CompositePlanChoicePrefix, StringComparison.Ordinal) == true
+                    => CommandResult.Reject("请通过当前询问完成复合效果声明"),
                 "playCard" => PlayCard(playerIndex, command),
                 "attack" => Attack(playerIndex, command),
                 "resolveDefense" => ResolveDefense(playerIndex, command),
@@ -1010,10 +1014,11 @@ public sealed partial class L12GameEngine : IL12MatchKernel
                 && L12StructuredCardRules.HasFaction(player, card, "taiyangcheng"));
             var prospectiveTarget = graveTarget || field.Any(card => card.CurrentTroops <= 2000
                 && L12StructuredCardRules.HasFaction(player, card, "taiyangcheng"));
-            var visibleCost = player.MasterMoraleWaiverUntilTurn >= State.TurnSerial ? 0 : 1;
+            var guardCost = QuoteActiveMorale(player, source, ability, "mode:tomb-guards").Total;
+            var visibleCost = QuoteActiveMorale(player, source, ability, "mode:morale-legions").Total;
             var resources = player.TemporaryMorale + player.Morale.Count(card => !card.Tapped)
                 + SpendableFieldMoraleResources(player).Count();
-            var canUseTombGuardCost = field.Count(card =>
+            var canUseTombGuardCost = resources >= guardCost && field.Count(card =>
                 L12StructuredCardSemantics.IsTombGuard(card.CardId)) >= 2;
             var canUseMoraleLegionCost = field.Length >= 2 && resources >= visibleCost;
             if ((!canUseTombGuardCost && !canUseMoraleLegionCost) || !prospectiveTarget)

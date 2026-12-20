@@ -95,6 +95,59 @@ public sealed class HorusActiveLifecycleTests
         return (target, other);
     }
 
+    [Theory]
+    [InlineData("mode:tomb-guards", 1, false)]
+    [InlineData("mode:morale-legions", 2, false)]
+    [InlineData("mode:morale-legions", 1, true)]
+    public void HorusPaysPrideSurchargeOnceInEitherCostMode(string mode, int expected, bool waived)
+    {
+        var game = Create(91920);
+        game.State.ActiveDisaster = Card("S02-DS06", "pride");
+        var player = game.State.Players[0];
+        if (waived) player.MasterMoraleWaiverUntilTurn = game.State.TurnSerial;
+        for (var i = 0; i < expected; i++)
+            player.Morale.Add(new L12MoraleCard { CardId = "ST02-C1", InstanceId = $"pride-{i}" });
+        var guards = new[] { Card("S01-0212", "first"), Card("S01-0212", "second") };
+        for (var i = 0; i < guards.Length; i++)
+        {
+            guards[i].Tapped = true;
+            player.Field[0][i] = guards[i];
+        }
+
+        var start = game.Handle(0, new L12Command("activateAbility", "master-0", Ability: "horusRevive"));
+        Assert.True(start.Accepted, start.Error);
+        Choose(game, mode);
+        ChooseMany(game, "first", "second");
+        Choose(game, "first");
+        Choose(game, "0:0");
+        Assert.DoesNotContain(game.State.Events, e => e.Type == "ability-rejected");
+        Assert.Single(game.State.EffectStack);
+        Assert.All(player.Morale, m => Assert.True(m.Tapped));
+        Assert.Equal(expected, player.Morale.Count);
+        Assert.Equal(2, player.Graveyard.Count);
+        PassResponses(game);
+        Assert.Same(guards[0], player.Field[0][0]);
+        Assert.Same(guards[1], Assert.Single(player.Graveyard));
+    }
+
+    [Fact]
+    public void HorusWithoutPrideSurchargeResourcesCannotStartEvenWithTwoTappedGuards()
+    {
+        var game = Create(91921);
+        game.State.ActiveDisaster = Card("S02-DS06", "pride");
+        var player = game.State.Players[0];
+        for (var i = 0; i < 2; i++)
+        {
+            var guard = Card("S01-0212", $"guard-{i}");
+            guard.Tapped = true;
+            player.Field[0][i] = guard;
+        }
+        var before = game.SerializeFullState();
+        var start = game.Handle(0, new L12Command("activateAbility", "master-0", Ability: "horusRevive"));
+        Assert.False(start.Accepted);
+        Assert.Equal(before, game.SerializeFullState());
+    }
+
     private static void PassResponses(L12GameEngine game)
     {
         var count = 0;

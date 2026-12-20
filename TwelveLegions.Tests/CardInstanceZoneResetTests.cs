@@ -537,13 +537,22 @@ public sealed class CardInstanceZoneResetTests
             Target: new L12AttackTarget("master"))).Accepted);
     }
 
-    [Fact]
-    public void ShennongResetAllowsSameTurnWukongRetransformAsTheSameReadyInstance()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ShennongResetAllowsSameTurnWukongRetransformAsTheSameReadyInstance(bool withHorse)
     {
         var game = Create("S02-01M1", 92809);
         var player = game.State.Players[0];
         var shennong = Card("S02-0104", "same-turn-shennong");
         player.Relic = shennong;
+        if (withHorse)
+        {
+            var horse = Card("S02-0523", "enemy-horse");
+            horse.OwnerIndex = 1;
+            horse.DiscardAtEndOfTurnUntilTurn = game.State.TurnSerial + 1;
+            player.Field[1][2] = horse;
+        }
         AddMorale(player, 5);
 
         Assert.True(game.Handle(0, new L12Command("activateAbility", "master-0",
@@ -554,6 +563,7 @@ public sealed class CardInstanceZoneResetTests
         if (game.State.PendingPrompts.FirstOrDefault()?.ValidChoices.Contains("mode:none") == true)
             Resolve(game, "mode:none");
         var first = Assert.Single(player.Field[0], card => card?.IsMasterLegion == true)!;
+        Assert.Equal(withHorse ? 1000 : 2000, first.CurrentTroops);
         var instanceId = first.InstanceId;
 
         var attack = game.Handle(0, new L12Command("attack", first.InstanceId,
@@ -585,6 +595,9 @@ public sealed class CardInstanceZoneResetTests
         if (game.State.PendingPrompts.FirstOrDefault()?.ValidChoices.Contains("mode:none") == true)
             Resolve(game, "mode:none");
         var second = Assert.Single(player.Field[0], card => card?.IsMasterLegion == true)!;
+        Assert.Equal(withHorse ? 1000 : 2000, second.CurrentTroops);
+        Assert.Equal("斗士", second.EffectiveProfession);
+        Assert.True(L12StructuredCardRules.HasProfession(second, 0, "斗士"));
         Assert.Same(first, second);
         Assert.Equal(instanceId, second.InstanceId);
         Assert.False(second.Tapped);

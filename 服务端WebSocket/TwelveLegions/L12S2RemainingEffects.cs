@@ -372,6 +372,10 @@ public sealed partial class L12GameEngine
                 masterLegion.Tapped = false;
                 masterLegion.HasCharge = true;
                 masterLegion.SummonRound = State.Round;
+                // Returning to the master zone keeps the instance. Retire its previous
+                // field layers before assigning a fresh base and applying the new board.
+                L12DerivedStats.ApplyContinuousModifiers(masterLegion, null, 0, State.TurnSerial,
+                    State.TimedTroopsReductionAbsorptionProtocolEnabled);
                 masterLegion.SetTroopsValue = int.Parse(item.Data["count"]) * 1000;
                 masterLegion.Troops = masterLegion.SetTroopsValue.Value;
                 player.Field[row][slot] = masterLegion;
@@ -672,7 +676,6 @@ public sealed partial class L12GameEngine
                     FinishStackItem(item);
                     return;
                 }
-                AddEvent("draw", item.Controller, $"{horse.Name}的效果使{owner.Name}抽取1张牌", horse);
                 FinishStackItem(item);
                 return;
             }

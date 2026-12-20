@@ -473,6 +473,11 @@ public static partial class L12StructuredCardRules
         var incomingRangedCombatDamageAdjustment = 0;
         var matchedConditions = new List<string>();
         var abilities = GetCombatRuleAbilities(card.CardId);
+        if (card.IsMasterLegion)
+            profession = abilities.SelectMany(ability => ability.Atoms)
+                .FirstOrDefault(atom => atom.Kind == L12AtomKinds.MoveZone
+                    && atom.Parameters.GetValueOrDefault("operation") == "master-enter-as-legion")
+                ?.Parameters.GetValueOrDefault("profession") ?? profession;
         foreach (var ability in abilities.Where(ability => ConditionMatches(ability, card, row)))
         {
             var expression = ConditionExpression(ability);

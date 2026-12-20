@@ -59,6 +59,8 @@ public sealed class AngusTacticActivationEntryBoundaryTests
         Assert.Null(f.Game.State.Players[1 - owner].Field[1][1]);
         Assert.Single(f.Game.State.Players[owner].Graveyard, card => card.InstanceId == Source);
         Assert.Equal(libraryBefore - 1, f.Game.State.Players[owner].Library.Count);
+        Assert.Single(f.Game.State.Events, e => e.Type == "draw" && e.PlayerIndex == owner
+            && e.Cards.Any(c => c.InstanceId == Source));
         Assert.Equal(1, f.Progress); Assert.Equal(1, f.AngusTriggers);
         Assert.DoesNotContain(expiryTurnKey, f.Game.State.Players[owner].UsedAbilities);
         Assert.Equal(2, f.Game.State.Events.Count(entry => entry.Type == "effect-result"

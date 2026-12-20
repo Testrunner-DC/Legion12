@@ -7,11 +7,12 @@ public sealed class AtomicReviewBatch6ARegressionTests
 {
     private static L12Catalog Catalog => L12Catalog.Load(Path.Combine(AppContext.BaseDirectory, "Data"));
 
-    private static L12GameEngine Create(int seed)
+    private static L12GameEngine Create(int seed, int stateFormatVersion = 0)
     {
         var game = new L12GameEngine(Catalog, "atomic-review-batch6a", "ATOMIC6A", seed,
             ["甲", "乙"], [0, 0], skipPreparation: true,
-            autoPassEmptyResponses: false, concealHiddenResponseAvailability: false);
+            autoPassEmptyResponses: false, concealHiddenResponseAvailability: false,
+            stateFormatVersion: stateFormatVersion);
         game.State.ActivePlayer = 0;
         game.State.FirstPlayer = 0;
         game.State.Round = 2;
@@ -126,6 +127,67 @@ public sealed class AtomicReviewBatch6ARegressionTests
         Assert.Same(source, Assert.Single(game.State.Players[0].Hand, card => card.InstanceId == source.InstanceId));
         Assert.DoesNotContain(source, game.State.Players[0].Resolving);
         Assert.DoesNotContain(game.State.EffectStack, item => item.SourceInstanceId == source.InstanceId);
+    }
+
+    [Fact]
+    public void CompositeHandPlayRetainsDiscardAcrossManualBasePaymentAndRestore()
+    {
+        var game = Create(7214, L12PersistenceContract.CurrentStateFormatVersion);
+        ArrangeLegalHandPlayState(game, "S01-0006");
+        var player = game.State.Players[0];
+        player.FreeTacticCount = 0;
+        player.Field[1][1] = Card("S01-0212", "pay-guard");
+        var source = Assert.Single(player.Hand, card => card.CardId == "S01-0006");
+        var discard = Assert.Single(player.Hand, card => card.InstanceId.StartsWith("atomic6a-discard-", StringComparison.Ordinal));
+        Assert.True(game.Handle(0, new L12Command("playCard", source.InstanceId)).Accepted);
+        Resolve(game, discard.InstanceId);
+        var payment = Assert.Single(game.State.PendingPrompts);
+        Assert.Equal("play-morale-choice", payment.Continuation);
+        Assert.Contains(discard, player.Hand);
+        Assert.Contains("pay-guard", payment.ValidChoices);
+
+        game = L12GameEngine.RestoreCheckpoint(Catalog, game.SerializeFullState(), game.RandomState!.Value,
+            game.CardFactSignalSequence, game.AutoPassEmptyResponses, game.ConcealHiddenResponseAvailability);
+        player = game.State.Players[0];
+        var pay = new L12Command("resolvePrompt", PromptId: payment.PromptId,
+            CardInstanceIds: ["pay-guard", player.Morale[0].InstanceId, player.Morale[1].InstanceId]);
+        var result = game.Handle(0, pay);
+        Assert.True(result.Accepted, result.Error);
+        Assert.True(player.Field[1][1]!.Tapped);
+        Assert.Equal(2, player.Morale.Count(m => m.Tapped));
+        Assert.Single(player.Graveyard, card => card.InstanceId == discard.InstanceId);
+        Assert.Single(game.State.EffectStack, item => item.SourceInstanceId == source.InstanceId);
+        var settled = game.SerializeFullState();
+        Assert.False(game.Handle(0, pay).Accepted);
+        Assert.Equal(settled, game.SerializeFullState());
+    }
+
+    [Theory]
+    [InlineData("empty")]
+    [InlineData("extra")]
+    [InlineData("multiple")]
+    [InlineData("direct")]
+    public void CompositeHandPlayRequiresThePendingDeclarationBeforeAnyPayment(string branch)
+    {
+        var game = Create(7213);
+        ArrangeLegalHandPlayState(game, "S01-0006");
+        var player = game.State.Players[0];
+        var source = Assert.Single(player.Hand, card => card.CardId == "S01-0006");
+        var discard = Assert.Single(player.Hand, card => card.InstanceId.StartsWith("atomic6a-discard-", StringComparison.Ordinal));
+        var declared = new Dictionary<string, string[]?> { ["discardCost"] = [discard.InstanceId] };
+        if (branch == "extra") declared["extra"] = null;
+        if (branch == "multiple") declared["mode"] = ["first", "second"];
+        var data = branch == "empty" ? "" : Convert.ToBase64String(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(declared));
+        var before = game.SerializeFullState();
+        var result = game.Handle(0, new L12Command("playCard", source.InstanceId, Choice: "composite-plan:" + data));
+        Assert.False(result.Accepted);
+        Assert.Equal(before, game.SerializeFullState());
+
+        Assert.True(game.Handle(0, new L12Command("playCard", source.InstanceId)).Accepted);
+        Resolve(game, discard.InstanceId);
+        Assert.Equal(0, player.FreeTacticCount);
+        Assert.Contains(discard, player.Graveyard);
+        Assert.Single(game.State.EffectStack, item => item.SourceInstanceId == source.InstanceId);
     }
 
     [Fact]

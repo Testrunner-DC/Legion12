@@ -67,13 +67,22 @@ public sealed partial class L12GameEngine
                     ]);
                 }
                 var resources = CompositeOrdinaryPaymentChoices(player).ToList();
-                var waived = player.MasterMoraleWaiverUntilTurn >= State.TurnSerial ? 1 : 0;
-                var paymentCost = 1 - waived;
+                var guardCost = QuoteActiveMorale(player, source, ability, "mode:tomb-guards").Total;
+                var legionQuote = QuoteActiveMorale(player, source, ability, "mode:morale-legions");
+                var paymentCost = legionQuote.Total;
+                L12ActivationSelectionStep Payment(string mode, int amount) => new()
+                {
+                    Kind = "composite-ordinary-payment", DeclarationKey = "moraleCost",
+                    Text = $"荷鲁斯：支付费用——消耗{amount}士气",
+                    ValidChoices = resources, MinChoose = amount, MaxChoose = amount,
+                    RequiredDeclaredChoice = mode, AutoSelectEquivalentOrdinaryMorale = true,
+                    IsCostSelection = true,
+                };
                 var prospectiveReviveExists = grave.Count > 0 || field.Any(id =>
                     FindOnField(player, id, out _, out _) is { } card && card.CurrentTroops <= 2000
                     && L12StructuredCardRules.HasFaction(player, card, "taiyangcheng"));
                 var modes = new List<string>();
-                if (tombGuards.Count >= 2 && prospectiveReviveExists) modes.Add("mode:tomb-guards");
+                if (tombGuards.Count >= 2 && resources.Count >= guardCost && prospectiveReviveExists) modes.Add("mode:tomb-guards");
                 if (field.Count >= 2 && resources.Count >= paymentCost && prospectiveReviveExists)
                     modes.Add("mode:morale-legions");
                 if (modes.Count == 0)
@@ -87,12 +96,13 @@ public sealed partial class L12GameEngine
                         ValidChoices = modes, MinChoose = 1, MaxChoose = 1,
                         ChoiceLabels = new(StringComparer.OrdinalIgnoreCase)
                         {
-                            ["mode:tomb-guards"] = "弃置我方战场2张〈陵墓守卫〉",
-                            ["mode:morale-legions"] = paymentCost == 0
-                                ? "弃置我方战场2张军团（本次免除1士气）"
-                                : "消耗1士气并弃置我方战场2张军团",
+                            ["mode:tomb-guards"] = guardCost == 0 ? "弃置我方战场2张〈陵墓守卫〉"
+                                : $"消耗{guardCost}士气并弃置我方战场2张〈陵墓守卫〉",
+                            ["mode:morale-legions"] = (paymentCost == 0 ? "" : $"消耗{paymentCost}士气并")
+                                + "弃置我方战场2张军团" + (legionQuote.Waived ? "（本次免除1士气）" : ""),
                         },
                     },
+                    Payment("mode:tomb-guards", guardCost),
                     new L12ActivationSelectionStep
                     {
                         Kind = "field-legion-cost", DeclarationKey = "fieldCosts",
@@ -101,15 +111,7 @@ public sealed partial class L12GameEngine
                         RequiredDeclaredChoice = "mode:tomb-guards",
                         IsCostSelection = true,
                     },
-                    new L12ActivationSelectionStep
-                    {
-                        Kind = "composite-ordinary-payment", DeclarationKey = "moraleCost",
-                        Text = "荷鲁斯：支付费用——消耗1士气",
-                        ValidChoices = resources, MinChoose = paymentCost, MaxChoose = paymentCost,
-                        RequiredDeclaredChoice = "mode:morale-legions",
-                        AutoSelectEquivalentOrdinaryMorale = true,
-                        IsCostSelection = true,
-                    },
+                    Payment("mode:morale-legions", paymentCost),
                     new L12ActivationSelectionStep
                     {
                         Kind = "field-legion-cost", DeclarationKey = "fieldCosts",
@@ -216,8 +218,7 @@ public sealed partial class L12GameEngine
                 var mode = values.FirstOrDefault();
                 if (mode is not ("mode:tomb-guards" or "mode:morale-legions"))
                     return "荷鲁斯的费用支付方式无效";
-                var waived = player.MasterMoraleWaiverUntilTurn >= State.TurnSerial ? 1 : 0;
-                var paymentCost = mode == "mode:morale-legions" ? 1 - waived : 0;
+                var paymentCost = QuoteActiveMorale(player, source, ability, mode).Total;
                 var costStart = 1 + paymentCost;
                 var entryIndex = costStart + 2;
                 var resourceIds = values.Skip(1).Take(paymentCost).ToArray();
@@ -227,7 +228,7 @@ public sealed partial class L12GameEngine
                     return "荷鲁斯的费用、墓地军团或位置选择不完整";
                 // CommitActiveAbility 在真正提交前会把玩家点选的资源预付，并放入等量
                 // 临时士气作为只供下层 ConsumeMorale 使用的一次性凭证。
-                if (mode == "mode:morale-legions" && player.TemporaryMorale < paymentCost
+                if (player.TemporaryMorale < paymentCost
                     && !CanConsumeSelectedResources(player, paymentCost, resourceIds))
                     return "荷鲁斯选择的士气资源已失效";
                 var costs = costIds.Select(id => FindOnField(player, id, out _, out _)).ToArray();
@@ -325,14 +326,17 @@ public sealed partial class L12GameEngine
                         return CommandResult.Reject("需要消耗1士气");
                     player.MasterMoraleWaiverCredit -= waived;
                 }
-                var selectedCostIds = values.Skip(1 + paymentCost).Take(2).ToArray();
+                // The shared commit consumes the surcharge. Its selected resources still
+                // precede the two field costs, even when the printed cost is waived.
+                var totalSelected = QuoteActiveMorale(player, source, ability, horusMode).Total;
+                var selectedCostIds = values.Skip(1 + totalSelected).Take(2).ToArray();
                 var costs = selectedCostIds.Select(id => FindOnField(player, id, out _, out _)!).ToArray();
                 foreach (var cost in costs)
                     if (!RemoveFromField(player, cost, true, "作为荷鲁斯效果的费用弃置", leaveKind: L12FieldLeaveKind.Discard))
                         return CommandResult.Reject("荷鲁斯选择的弃置军团已失效");
-                AddEvent("cost", controller, usesMoraleLegionCost
-                    ? "荷鲁斯消耗1士气并弃置2张我方军团"
-                    : "荷鲁斯弃置2张我方〈陵墓守卫〉", [source, .. costs]);
+                var paid = totalSelected == 0 ? "" : $"消耗{totalSelected}士气并";
+                var discarded = usesMoraleLegionCost ? "军团" : "〈陵墓守卫〉";
+                AddEvent("cost", controller, $"荷鲁斯{paid}弃置2张我方{discarded}", [source, .. costs]);
                 break;
             case "sifCycle":
                 var sifCardIds = values.Where(value => !value.StartsWith("grave-copies:", StringComparison.OrdinalIgnoreCase)).ToArray();
