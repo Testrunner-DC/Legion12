@@ -146,6 +146,20 @@ export function hasScopedZoneMovementMotion(source, troopSource = impactSource) 
     assert.equal(single(enter, flight, 'off', 1, [enter, { type:'reveal' }]), undefined)
     assert.equal(single(enter, flight, 'fast', 1, [{ ...enter }]), undefined)
     assert(setup.includes('if (movement.compactFlightMs !== undefined) return movement.compactFlightMs'))
+    const wake = actualFunction('mixedEntryWake')
+    const mixed = [enter, { type:'log' }]
+    const candidate = (event = enter, draft = flight, speed = 'fast', player = 1, batch = mixed) =>
+      wake([{ event, draft }], batch, player, speed)
+    assert.equal(candidate(), true)
+    for (const speed of ['standard','off']) assert.equal(candidate(enter, flight, speed), false)
+    assert.equal(wake([{event:enter, draft:flight}], mixed, undefined, 'fast'), false)
+    assert.equal(wake([{event:enter, draft:flight}], mixed, 0, 'fast'), false)
+    assert.equal(wake([{event:enter, draft:flight}], [enter], 1, 'fast'), false)
+    assert.equal(wake([{event:enter, draft:flight}, {event:enter, draft:flight}], mixed, 1, 'fast'), false)
+    for (const patch of [{ concealed:true }, { covered:true }, { from:'library' }, { to:'graveyard' },
+      { legionEntry:false }, { card:undefined }, { entryTransactionKey:undefined }])
+      assert.equal(candidate(enter, { ...flight, ...patch }), false)
+    assert(setup.includes('preferEntryFrame: draft.ordinaryPlayStartedAt !== undefined || wakeMixedEntry'))
     const remaining = actualFunction('remainingEntryFlight')
     for (const [nominal, minimum] of [[190,80], [80,50]]) {
       for (const elapsed of [-1, 0, Number.NaN, Infinity]) assert.equal(remaining(nominal, elapsed), nominal)

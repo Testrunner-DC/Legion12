@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "20261220-perf-mixed-entry",
+  "date": "2026-12-20",
+  "audience": "players",
+  "title": "快速动画下的军团登场",
+  "changes": [
+    {
+      "category": "battle",
+      "paths": [
+        "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue"
+      ],
+      "text": "开启快速动画后，单个军团从手牌登场并触发其他效果时，可以更早开始移动。"
+    }
+  ]
+}

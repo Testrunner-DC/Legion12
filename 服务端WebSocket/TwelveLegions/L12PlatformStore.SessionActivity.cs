@@ -44,10 +44,51 @@ public sealed partial class L12PlatformStore
         return true;
     }
 
-    private CommittedSessionActivity PrepareCommittedSessionActivity(DataFile data, byte[] rollbackSnapshot)
+    // An unrelated save can share the three immutable maps as a unit. Recheck
+    // their entire input, never infer unchanged authority from a save category.
+    private static bool SameAuthenticationInputs(DataFile data, CommittedSessionActivity prior, DateTimeOffset now)
     {
-        StorageFailureInjector?.Invoke("before-session-index-build");
-        var now = DateTimeOffset.UtcNow;
+        if (!SameUniqueAccountOrder(data, prior)) return false;
+        // Every distinct live token must identify the same binding in both maps.
+        // Fall through to the original validator on duplicate or orphan rows.
+        var seen = new HashSet<string>(prior.Authentication.Count, StringComparer.Ordinal);
+        foreach (var row in data.Sessions)
+        {
+            if (row.RevokedAt is not null || row.ExpiresAt <= now) continue;
+            if (string.IsNullOrWhiteSpace(row.TokenHash) || !seen.Add(row.TokenHash)
+                || !prior.Authentication.TryGetValue(row.TokenHash, out var binding)
+                || binding.Session.Account.Id != row.AccountId || binding.Session.SessionId != row.Id
+                || !binding.ExpiresAt.EqualsExact(row.ExpiresAt)
+                || !prior.Sessions.TryGetValue(row.Id, out var byId) || !ReferenceEquals(byId, binding)) return false;
+        }
+        if (seen.Count != prior.Authentication.Count || seen.Count != prior.Sessions.Count) return false;
+
+        // Check sessions first. A login, revocation or expiry must rebuild;
+        // avoid allocating all account views twice in that common case.
+        foreach (var account in data.Accounts)
+        {
+            var active = !account.Disabled && !account.Deleted;
+            if (prior.ActiveAccounts.TryGetValue(account.Id, out var old) != active) return false;
+            if (!active) continue;
+            var view = ToView(account);
+            // Record equality ignores timestamp offsets and signed zero.
+            if (old is null || view != old || view.CreatedAt.Offset != old.CreatedAt.Offset
+                || view.DisabledAt?.Offset != old.DisabledAt?.Offset || view.DeletedAt?.Offset != old.DeletedAt?.Offset
+                || view.AudioPreferences is { } audio && old.AudioPreferences is { } previous
+                    && (BitConverter.DoubleToInt64Bits(audio.SfxVolume) != BitConverter.DoubleToInt64Bits(previous.SfxVolume)
+                        || BitConverter.DoubleToInt64Bits(audio.MusicVolume) != BitConverter.DoubleToInt64Bits(previous.MusicVolume)))
+                return false;
+        }
+        return true;
+    }
+
+    private static (FrozenDictionary<string, CommittedAuthentication> Sessions,
+        FrozenDictionary<string, CommittedAuthentication> Authentication,
+        FrozenDictionary<string, L12AccountView> Accounts) PrepareAuthenticationIndexes(
+        DataFile data, CommittedSessionActivity prior, DateTimeOffset now)
+    {
+        if (SameAuthenticationInputs(data, prior, now))
+            return (prior.Sessions, prior.Authentication, prior.ActiveAccounts);
         var accounts = data.Accounts.Where(row => !row.Disabled && !row.Deleted)
             .Select(row => row.Id).ToHashSet(StringComparer.Ordinal);
         // Preserve the authority's original FirstOrDefault account/token ordering.
@@ -75,20 +116,28 @@ public sealed partial class L12PlatformStore
             sessions.Add(row.Id, binding);
             authentication.Add(row.TokenHash, binding);
         }
+        return (sessions.ToFrozenDictionary(StringComparer.Ordinal), authentication.ToFrozenDictionary(StringComparer.Ordinal),
+            accountViews.ToFrozenDictionary(StringComparer.Ordinal));
+    }
+
+    private CommittedSessionActivity PrepareCommittedSessionActivity(DataFile data, byte[] rollbackSnapshot)
+    {
+        StorageFailureInjector?.Invoke("before-session-index-build");
+        var prior = Volatile.Read(ref _committedSessionActivity);
+        var indexes = PrepareAuthenticationIndexes(data, prior, DateTimeOffset.UtcNow);
         var prepared = new CommittedSessionActivity(data.Version, rollbackSnapshot,
-            sessions.ToFrozenDictionary(StringComparer.Ordinal), true,
+            indexes.Sessions, true,
             PrepareCommittedDeploymentReadiness(data), PrepareCommittedRankedIdentity(data),
             PrepareCommittedGameplayReads(data))
         {
-            Authentication = authentication.ToFrozenDictionary(StringComparer.Ordinal),
-            ActiveAccounts = accountViews.ToFrozenDictionary(StringComparer.Ordinal),
+            Authentication = indexes.Authentication,
+            ActiveAccounts = indexes.Accounts,
             CommittedTournaments = PrepareCommittedTournamentReads(data),
             BroadcastSettings = data.RankedConfig?.Broadcast,
-            PresenceReads = PrepareCommittedPresenceReads(data, activeViews: accountViews),
-            PrivateDecks = PreparePrivateDecks(data, Volatile.Read(ref _committedSessionActivity).PrivateDecks),
+            PresenceReads = PrepareCommittedPresenceReads(data, activeViews: indexes.Accounts),
+            PrivateDecks = PreparePrivateDecks(data, prior.PrivateDecks),
             StatisticsExclusions = PrepareCommittedStatisticsExclusions(data),
         };
-        var prior = Volatile.Read(ref _committedSessionActivity);
         // Only the sort positions survive unrelated commits. Current titles,
         // eligibility and authentication still come from this commit.
         if (prior.Available && prior.RankedIdentity is { Available: true } oldRank

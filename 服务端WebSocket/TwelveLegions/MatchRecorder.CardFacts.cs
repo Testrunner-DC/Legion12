@@ -203,9 +203,11 @@ public sealed partial class MatchRecorder
             foreach (var signal in initialSignals) ValidateFactKind(signal.Kind);
             return;
         }
+        if (initialSignals.Count == 0) return;
+        using var insert = CreateFactInsert(connection, transaction);
         foreach (var signal in initialSignals)
         {
-            await InsertFactAsync(connection, transaction, new PendingCardFact(
+            await InsertFactAsync(insert, new PendingCardFact(
                 state.MatchId, $"signal:{signal.Sequence}", signal.Kind, 0, signal.Revision,
                 signal.Round, signal.Turn, signal.Phase, occurredUtc,
                 signal.PlayerIndex, null, signal.CardId, signal.CardInstanceId, null, null,
@@ -600,18 +602,17 @@ public sealed partial class MatchRecorder
                     .Where(signal => signal.CardInstanceId is not null)
                     .Select(signal => (signal.Kind, signal.CardInstanceId!))
                     .ToHashSet();
-                if (!lightweightRejection)
-                {
-                    foreach (var fact in ExtractDeltaFacts(
-                                 previousLocations ?? CaptureLocations(previousStateJson!), currentLocations,
-                                 engine.State, sequence, occurredUtc,
-                                 explicitFacts))
-                        await InsertFactAsync(connection, transaction, fact);
-                }
+                IReadOnlyList<PendingCardFact> deltas = lightweightRejection ? [] : ExtractDeltaFacts(
+                    previousLocations ?? CaptureLocations(previousStateJson!), currentLocations,
+                    engine.State, sequence, occurredUtc, explicitFacts);
+                using var factInsert = deltas.Count + newSignals.Length == 0
+                    ? null : CreateFactInsert(connection, transaction);
+                foreach (var fact in deltas)
+                    await InsertFactAsync(factInsert!, fact);
 
                 foreach (var signal in newSignals)
                 {
-                    await InsertFactAsync(connection, transaction, new PendingCardFact(
+                    await InsertFactAsync(factInsert!, new PendingCardFact(
                         engine.State.MatchId, $"signal:{signal.Sequence}", signal.Kind, sequence, signal.Revision,
                         signal.Round, signal.Turn, signal.Phase, occurredUtc,
                         signal.PlayerIndex, null, signal.CardId, signal.CardInstanceId, null, null,
@@ -816,10 +817,10 @@ public sealed partial class MatchRecorder
             throw new InvalidDataException($"未登记的对局卡牌事实类型：{kind}");
     }
 
-    private static async Task InsertFactAsync(SqliteConnection connection, SqliteTransaction transaction,
-        PendingCardFact fact)
+    // Scope statement reuse to one transaction. No gameplay data or prepared
+    // commands are handed to the following room by the append writer.
+    private static SqliteCommand CreateFactInsert(SqliteConnection connection, SqliteTransaction transaction)
     {
-        ValidateFactKind(fact.Kind);
         var insert = connection.CreateCommand();
         insert.Transaction = transaction;
         insert.CommandText = """
@@ -834,6 +835,13 @@ public sealed partial class MatchRecorder
                 AND m.effect_version IS NOT NULL AND trim(m.effect_version)<>''
                 AND lower(trim(m.effect_version))<>'unknown');
             """;
+        return insert;
+    }
+
+    private static async Task InsertFactAsync(SqliteCommand insert, PendingCardFact fact)
+    {
+        ValidateFactKind(fact.Kind);
+        insert.Parameters.Clear();
         insert.Parameters.AddWithValue("$match", fact.MatchId);
         insert.Parameters.AddWithValue("$key", fact.FactKey);
         insert.Parameters.AddWithValue("$sequence", fact.CommandSequence);

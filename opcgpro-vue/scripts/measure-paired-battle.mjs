@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { observeRecoveryGates, recoveryBreakdown } from './measure-recovery-gates.mjs'
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { measurePublicReveal, observePublicReveal } from './measure-public-reveal.mjs'
 import { measureBattleFrames } from './measure-battle-frames.mjs'
@@ -11,6 +12,7 @@ import { createServer } from 'vite'
 // Only run through the paired test host. Instrument the real modules in the
 // loopback dev server. No observers, tokens or tracking fields in deployed JS.
 const measurePlay = process.env.L12_PAIRED_PLAY === '1'
+const measureGates = process.env.L12_PAIRED_RECOVERY_GATES === '1'
 const motion = process.env.L12_PAIRED_MOTION ?? 'standard'
 const motionIndex = ['standard', 'fast', 'off'].indexOf(motion)
 assert.ok(motionIndex >= 0)
@@ -131,6 +133,10 @@ window.pair = {
     window.pairedSourceArt = false
     window.pairedArt = 0
     window.pairedStages = {}
+    if (${measureGates}) {
+      t.gates = window.pairedGates = []
+      t.frames = []
+    }
     window.pairedEntryDuration = window.pairedFacts = window.pairedPlain = 0
     const audioStarts = window.pairedAudioStarts = []
     // Only keep numeric intervals inside this test. Do not collect URLs,
@@ -203,6 +209,7 @@ window.pair = {
         if (document.hidden || state.status !== 'online' || state.spectating ||
             state.game?.matchId !== matchId || state.game.revision !== revision + 1) return fail()
         t.paint ??= now()
+        t.frames?.push(now())
         if (!this.idle() || (actor && !t.ack)) return requestAnimationFrame(tick)
         // An unblocked presentation alone does not grant permission to play.
         // Observe the actual decision and wait panels before timing a reply.
@@ -258,6 +265,7 @@ window.pair = {
     trace.plain = window.pairedPlain
     trace.audioRunning = Number(window.pairedAudioContext?.state === 'running')
     trace.cleanup()
+    window.pairedGates = undefined
     window.sent = window.ack = window.published = undefined
     return trace
   }
@@ -332,6 +340,10 @@ const server = await createServer({ root, configLoader: 'runner', cacheDir, logL
     resolveId(id) { if (id === '/__pair.js') return id },
     load(id) { if (id === '/__pair.js') return entry },
     transform(code, id) {
+      if (measureGates && id.endsWith('/src/l12/game/GameBoard.vue')) {
+        const observed = observeRecoveryGates(code, inject)
+        return process.env.L12_PAIRED_REVEAL === '1' ? observePublicReveal(observed, inject) : observed
+      }
       if (process.env.L12_PAIRED_REVEAL === '1' && id.endsWith('/src/l12/game/GameBoard.vue'))
         return observePublicReveal(code, inject)
       if (id.endsWith('/src/l12/perf/clientPerf.ts')) return code + '\nexport const probeBusy = () => boardBusy?.()'
@@ -365,7 +377,7 @@ const server = await createServer({ root, configLoader: 'runner', cacheDir, logL
         // Count the facts independently of which timing branch the UI takes.
         // Test-only boundaries. Record the first visit, including time spent
         // waiting for image preparation and a grant before creating the flight.
-        const preference = 'preferEntryFrame: draft.ordinaryPlayStartedAt !== undefined'
+        const preference = 'preferEntryFrame: draft.ordinaryPlayStartedAt !== undefined || wakeMixedEntry'
         let timed = inject(code, preference, entryTimerOnly ? 'preferEntryFrame: false' : preference)
         const mark = name => `if (window.pairedStages) window.pairedStages.${name} ??= performance.timeOrigin + performance.now()`
         timed = inject(timed, 'activeGhostAnimation.onfinish = finish', `
@@ -540,6 +552,8 @@ try {
       Object.entries(trace.stages).map(([name, stamp]) => [prefix + name, ms(stamp)]))
     console.log('sample ' + JSON.stringify({
       ...stages('actor', own), ...stages('peer', peer),
+      ...(measureGates ? recoveryBreakdown('actor', own) : {}),
+      ...(measureGates ? recoveryBreakdown('peer', peer) : {}),
       play: Number(play), decision: Number(decision), cpuRate, motionIndex, entryTimerOnly: Number(entryTimerOnly),
       entryFrameOnly: Number(process.env.L12_PAIRED_ENTRY_FRAME_ONLY === '1'),
       targetMatched: Number(play && targetMatched),

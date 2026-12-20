@@ -35,6 +35,73 @@ public sealed class CommittedAccountIndexReuseTests
         });
 
     [Fact]
+    public void UnrelatedCommitSharesBindingsButDirectorAndExactTimeChangesReplaceThem()
+    {
+        using var f = new RankedIdentityFixture();
+        var store = f.Store;
+        var user = f.CreateAccount("indexshare");
+        var login = store.Login(user.Username, "Password123!");
+        var token = login.Token!;
+        var before = Snapshot(store);
+        store.ApplyResponsePreference(user.Id, L12GameEngine.ValidOnlyResponseMode, "index-share");
+        var shared = Snapshot(store);
+        Assert.NotSame(before, shared);
+        foreach (var key in new[] { "Authentication", "ActiveAccounts", "Sessions" })
+            Assert.Same(Read(before, key), Read(shared, key));
+        Assert.False(store.AuthenticateTokenSession(token)!.Account.DirectorGranted);
+        Change(store, user.Id, "DirectorGranted", true);
+        var granted = Snapshot(store);
+        Assert.NotSame(Read(shared, "Authentication"), Read(granted, "Authentication"));
+        Assert.True(store.AuthenticateTokenSession(token)!.Account.DirectorGranted);
+        var original = store.AuthenticateTokenSession(token)!.Account.CreatedAt;
+        var changed = original.ToOffset(original.Offset == TimeSpan.Zero ? TimeSpan.FromHours(1) : TimeSpan.Zero);
+        Change(store, user.Id, "CreatedAt", changed);
+        Assert.NotSame(Read(granted, "ActiveAccounts"), Read(Snapshot(store), "ActiveAccounts"));
+        Assert.True(changed.EqualsExact(store.AuthenticateTokenSession(token)!.Account.CreatedAt));
+        Change(store, user.Id, "DirectorGranted", false);
+        Assert.False(store.AuthenticateTokenSession(token)!.Account.DirectorGranted);
+    }
+
+    [Fact]
+    public void EqualSizeSessionSetRejectsDuplicateBindingAndAnyDifferentExpiry()
+    {
+        using var f = new RankedIdentityFixture();
+        var user = f.CreateAccount("indextoken");
+        var store = f.Store;
+        Assert.True(store.Login(user.Username, "Password123!").Success);
+        Assert.True(store.Login(user.Username, "Password123!").Success);
+        var prior = Snapshot(store);
+        var data = typeof(L12PlatformStore).GetProperty("_data",
+            BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(store)!;
+        var rows = (IList)Read(data, "Sessions");
+        var live = rows.Cast<object>().Where(x => (string)Read(x, "AccountId") == user.Id
+            && Read(x, "RevokedAt") is null).ToArray();
+        Assert.True(live.Length >= 2);
+        var check = typeof(L12PlatformStore).GetMethod("SameAuthenticationInputs",
+            BindingFlags.Static | BindingFlags.NonPublic)!;
+        bool Same() => (bool)check.Invoke(null, [data, prior, DateTimeOffset.UtcNow])!;
+        var second = rows.IndexOf(live[1]);
+        var expiry = live[1].GetType().GetProperty("ExpiresAt")!;
+        var original = (DateTimeOffset)expiry.GetValue(live[1])!;
+        try
+        {
+            Assert.True(Same());
+            rows[second] = live[0];
+            Assert.False(Same());
+            rows[second] = live[1];
+            expiry.SetValue(live[1], original.AddTicks(1));
+            Assert.False(Same());
+            expiry.SetValue(live[1], DateTimeOffset.UtcNow.AddMinutes(-1));
+            Assert.False(Same());
+        }
+        finally
+        {
+            rows[second] = live[1];
+            expiry.SetValue(live[1], original);
+        }
+    }
+
+    [Fact]
     public void SessionChangesShareOnlyProvenIndexesAndRevocationStillTakesEffect()
     {
         using var f = new RankedIdentityFixture();

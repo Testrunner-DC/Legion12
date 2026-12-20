@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "20261220-perf-storage64",
+  "date": "2026-12-20",
+  "audience": "internal",
+  "reason": "复用经完整比对的会话索引和同一事务内的卡牌事实写入语句。权限、统计口径、回放和持久化格式不变。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.SessionActivity.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.CardFacts.cs"
+  ]
+}

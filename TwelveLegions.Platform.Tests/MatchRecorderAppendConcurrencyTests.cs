@@ -53,6 +53,48 @@ public sealed class MatchRecorderAppendConcurrencyTests
     }
 
     [Fact]
+    public async Task RankedSignalBatchRebindsNullsAndRejectsInvalidTailAtomically()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var game = fixture.NewEngine(914);
+        var signals = Assert.IsAssignableFrom<IList<L12CardFactSignal>>(game.CardFactSignals);
+        var first = signals[0];
+        var last = signals.Max(row => row.Sequence);
+        signals.Add(first with { Sequence = last + 1, PlayerIndex = 1, CardId = "X", CardInstanceId = "Y",
+            SourceZone = "hand", DestinationZone = "field", Amount = 3, Data = new Dictionary<string, string> { ["n"] = "3" } });
+        signals.Add(first with { Sequence = last + 2, PlayerIndex = null, CardId = null, CardInstanceId = null,
+            SourceZone = null, DestinationZone = null, Amount = null, Data = null });
+        signals.Add(first with { Sequence = last + 3, Kind = "unregistered" });
+        await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Recorder.StartAsync(game, "ranked"));
+        Assert.Null(await fixture.Recorder.LoadLatestCheckpointAsync(game.State.MatchId));
+        signals.RemoveAt(signals.Count - 1);
+        await fixture.Recorder.StartAsync(game, "ranked");
+
+        await using var db = await fixture.Recorder.OpenWriteConnectionAsync();
+        using var query = db.CreateCommand();
+        query.CommandText = """
+            SELECT player_index,card_id,card_instance_id,source_zone,destination_zone,amount,metadata_json
+            FROM match_card_facts WHERE match_id=$match AND fact_key IN ($before,$after) ORDER BY id;
+            """;
+        query.Parameters.AddWithValue("$match", game.State.MatchId);
+        query.Parameters.AddWithValue("$before", $"signal:{last + 1}");
+        query.Parameters.AddWithValue("$after", $"signal:{last + 2}");
+        await using var reader = await query.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync());
+        Assert.Equal(1, reader.GetInt32(0));
+        Assert.Equal("X", reader.GetString(1));
+        Assert.Equal("Y", reader.GetString(2));
+        Assert.Equal("hand", reader.GetString(3));
+        Assert.Equal("field", reader.GetString(4));
+        Assert.Equal(3, reader.GetInt32(5));
+        Assert.Equal("{\"n\":\"3\"}", reader.GetString(6));
+        Assert.True(await reader.ReadAsync());
+        for (var column = 0; column < 6; column++) Assert.True(reader.IsDBNull(column));
+        Assert.Equal("{}", reader.GetString(6));
+        Assert.False(await reader.ReadAsync());
+    }
+
+    [Fact]
     public async Task UnregisteredSignalStillRollsBackFriendlyStart()
     {
         await using var fixture = await Fixture.CreateAsync();

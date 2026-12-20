@@ -761,6 +761,19 @@ function ordinaryPlayFlight(drafts: { event: ActionEvent; draft: Movement }[], f
   return speed === 'fast' ? 190 : 80
 }
 
+// A batch can contain several log facts but only one public play. Keep its
+// full flight and all reading time. Only ask for an earlier queue check;
+// the coordinator still requires a sole prepared owner and no active slot.
+function mixedEntryWake(drafts: { event: ActionEvent; draft: Movement }[], fresh: ActionEvent[],
+  activePlayer: number | undefined, speed: typeof audioPreferences.animation) {
+  if (speed !== 'fast' || activePlayer === undefined || drafts.length !== 1 || fresh.length < 2) return false
+  const { event, draft } = drafts[0]!
+  return fresh.includes(event) && event.type === 'play' && event.playerIndex === activePlayer
+    && event.playerLogTiming === 'enter' && !!draft.entryTransactionKey && !!draft.legionEntry
+    && !draft.concealed && !draft.covered && draft.from === 'hand' && draft.to === 'field'
+    && !!draft.card?.instanceId && event.cards?.length === 1 && event.cards[0]?.instanceId === draft.card.instanceId
+}
+
 // Count DOM preparation and image wait against the live entry budget.
 // Never catch up by skipping the visible handoff. Standard, replay, mixed
 // batches and responses have no ordinaryPlayStartedAt and keep their timing.
@@ -1514,8 +1527,10 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
     }
   }
   if (transactionBatch) finalizeMovementTransactionBatch(movementClaims, transactionBatch, authoritativeZones)
+  let wakeMixedEntry = false
   if (!props.playbackSpeed && !props.paused && !props.prompts.length) {
     const speed = audioPreferences.animation
+    wakeMixedEntry = mixedEntryWake(drafts, fresh, props.ordinaryEntryPlayer, speed)
     const ordinary = ordinaryPlayFlight(drafts, fresh, props.ordinaryEntryPlayer, speed)
     if (ordinary !== undefined) drafts[0]!.draft.ordinaryPlayStartedAt = performance.now()
     const duration = ordinary ?? (props.allowCompactEntry ? compactEntryFlight(drafts, fresh, props.viewerPlayerIndex, speed) : undefined)
@@ -1524,7 +1539,7 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
   const reservations = drafts.map(({ event, draft }) => {
     const visualKey = draft.card?.instanceId
     const reservation = props.sequenceCoordinator.reserve(event.sequence, 20, {
-      preferEntryFrame: draft.ordinaryPlayStartedAt !== undefined,
+      preferEntryFrame: draft.ordinaryPlayStartedAt !== undefined || wakeMixedEntry,
       visualKey,
       role: draft.entryTransactionKey ? 'entry-movement' : undefined,
       sourceInstanceId: draft.entryTransactionKey ? draft.card?.instanceId : undefined,

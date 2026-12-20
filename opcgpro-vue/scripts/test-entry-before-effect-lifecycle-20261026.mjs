@@ -202,6 +202,7 @@ function reserveEntryWithActualZoneWatcher({ coordinator, paused, effectEvent = 
     watchCallbackContaining(movementTree, 'claimFreshMovementEvents(props.events, movementClaims)'), {
       movementConsoleEnabled: actualFunction(movementTree, 'movementConsoleEnabled'),
       ordinaryPlayFlight: actualFunction(movementTree, 'ordinaryPlayFlight'),
+      mixedEntryWake: actualFunction(movementTree, 'mixedEntryWake'),
       directorAnchor: actualFunction(movementTree, 'directorAnchor', { props }),
       flightCardRect: actualFunction(movementTree, 'flightCardRect'),
       audioPreferences: { animation:'standard' },
