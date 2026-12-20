@@ -695,7 +695,7 @@ internal static class LongChainAdversarialHarness
         player.Removed.Clear();
         player.ExtraRelics.Clear();
         player.Relic = null;
-        player.SpecialZones.Runes = 12;
+        player.SpecialZones.Runes = L12S2ZoneOps.MaxRunes;
         player.SpecialZones.TrialLevel = 8;
         player.SpecialZones.TrialCapacity = 20;
         player.SpecialZones.Trials.Clear();

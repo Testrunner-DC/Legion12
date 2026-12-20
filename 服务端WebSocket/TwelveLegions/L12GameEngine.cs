@@ -2535,7 +2535,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             var selfDamageDiscount = selfDamageRule is not null
                 && CanPayMasterDamageCost(State.Players[playerIndex], selfDamageRule.DamageAmount);
             var spentRunes = card.CardId == "S02-0622"
-                ? Math.Min(State.Players[playerIndex].SpecialZones.Runes, (card.Cost + 1) / 2)
+                ? Math.Min(L12S2ZoneOps.SpendableRunes(State.Players[playerIndex]), (card.Cost + 1) / 2)
                 : 0;
             var rolloReturns = card.CardId == "S02-0302"
                 ? Math.Min(8, State.Players[playerIndex].Graveyard

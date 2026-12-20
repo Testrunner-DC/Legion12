@@ -1178,7 +1178,8 @@ public sealed partial class L12GameEngine
             _ = EffectLethalDefeatCause(prompt);
             ValidateEffectLethalTroopsCancellationRecipe(prompt);
         }
-        State.PendingPrompts.Remove(prompt);
+        var promptIndex = State.PendingPrompts.IndexOf(prompt);
+        State.PendingPrompts.RemoveAt(promptIndex);
         if (string.Equals(command.Destination, RankedSetupTimeoutDestination, StringComparison.Ordinal))
             AddEvent("setup-timeout", playerIndex,
                 prompt.Continuation == "setup-public-confirm"
@@ -1332,17 +1333,18 @@ public sealed partial class L12GameEngine
                 break;
             }
             case "active-morale-choice":
-            {
-                if (isExplicitCancellation) break;
-                var result = ResolveFieldResourceActivePaymentChoice(prompt, chosen);
-                if (!result.Accepted) return result;
-                break;
-            }
             case "active-return-choice":
             {
                 if (isExplicitCancellation) break;
-                var result = ResolveActiveReturnMoraleChoice(prompt, chosen);
-                if (!result.Accepted) return result;
+                var result = prompt.Continuation == "active-return-choice"
+                    ? ResolveActiveReturnMoraleChoice(prompt, chosen)
+                    : ResolveFieldResourceActivePaymentChoice(prompt, chosen);
+                if (!result.Accepted)
+                {
+                    // A rejected declaration must leave the original prompt available for retry.
+                    State.PendingPrompts.Insert(promptIndex, prompt);
+                    return result;
+                }
                 break;
             }
             case "move-morale-choice":
@@ -1573,6 +1575,10 @@ public sealed partial class L12GameEngine
             ?? player.ExtraRelics.FirstOrDefault(card => card.InstanceId == sourceId)
             ?? (prompt.Data.GetValueOrDefault("sourceCardId") == player.MasterId ? CreateActiveMasterSource(player, sourceId) : null)
             ?? (sourceId == $"faction-{prompt.PlayerIndex}" ? CreateCard(prompt.Data.GetValueOrDefault("sourceCardId") ?? string.Empty, sourceId) : null);
+        if (source is null && prompt.Data.GetValueOrDefault("ability") == "destroyInfiltrator"
+            && FindOnField(State.Players[1 - prompt.PlayerIndex], sourceId, out _, out _)
+                is { CardId: "S01-0004" } infiltrator && infiltrator.OwnerIndex == prompt.PlayerIndex)
+            source = infiltrator;
         if (source is null) return CommandResult.Reject("主动效果来源已不在合法区域");
         var returnIds = (prompt.Data.GetValueOrDefault("returnIds") ?? string.Empty)
             .Split('|', StringSplitOptions.RemoveEmptyEntries);

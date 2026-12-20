@@ -13,7 +13,7 @@ namespace TwelveLegions.Tests;
 /// 以及越权、非法候选、检查点恢复和重复提交等敌对协议输入。
 /// 等价卡位不会做指数级排列，但首末目标、最少/最多数量、发动/不发动及取消语义均会经过。
 /// </summary>
-public sealed class AllCardInteractionTraversalTests
+public sealed partial class AllCardInteractionTraversalTests
 {
     private static readonly L12Catalog Catalog = L12Catalog.Load(Path.Combine(AppContext.BaseDirectory, "Data"));
 
@@ -311,7 +311,7 @@ public sealed class AllCardInteractionTraversalTests
         player.Removed.Clear();
         player.ExtraRelics.Clear();
         player.Relic = null;
-        player.SpecialZones.Runes = 12;
+        player.SpecialZones.Runes = L12S2ZoneOps.MaxRunes;
         player.SpecialZones.TrialLevel = 7;
         player.SpecialZones.TrialCapacity = 20;
         player.SpecialZones.Trials.Clear();

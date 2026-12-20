@@ -79,7 +79,7 @@ public sealed class AtomicReviewBatch6JARegressionTests
         if (cardId is "S02-0513" or "S02-0518" or "S02-0520")
             player.Morale.Add(new L12MoraleCard { InstanceId = "batch6ja-olympus-target",
                 CardId = "S02-05C1A", Tapped = cardId == "S02-0518" });
-        player.SpecialZones.Runes = 4;
+        player.SpecialZones.Runes = L12S2ZoneOps.MaxRunes;
         player.Hp = Math.Max(player.Hp, 6);
 
         player.Hand.Add(Card("S01-0002", "batch6ja-discard"));
@@ -413,7 +413,7 @@ public sealed class AtomicReviewBatch6JARegressionTests
         Resolve(game, "rune-count:1");
         Resolve(game, "batch6ja-enemy-low");
 
-        Assert.Equal(3, game.State.Players[0].SpecialZones.Runes);
+        Assert.Equal(2, game.State.Players[0].SpecialZones.Runes);
         Assert.Single(game.State.EffectStack);
     }
 
@@ -519,7 +519,7 @@ public sealed class AtomicReviewBatch6JARegressionTests
 
         PassResponses(fixture.Game);
 
-        Assert.Equal(3, fixture.Game.State.Players[0].SpecialZones.Runes);
+        Assert.Equal(2, fixture.Game.State.Players[0].SpecialZones.Runes);
     }
 
     [Fact]
@@ -534,7 +534,7 @@ public sealed class AtomicReviewBatch6JARegressionTests
 
         PassResponses(fixture.Game);
 
-        Assert.Equal(3, fixture.Game.State.Players[0].SpecialZones.Runes);
+        Assert.Equal(2, fixture.Game.State.Players[0].SpecialZones.Runes);
         Assert.DoesNotContain(fixture.Game.State.EffectStack,
             item => item.SourceCardId == "S02-0619");
     }

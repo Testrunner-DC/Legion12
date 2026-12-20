@@ -189,7 +189,7 @@ public sealed partial class L12GameEngine
                     break;
                 case "rune-count":
                 {
-                    var choices = Enumerable.Range(1, player.SpecialZones.Runes)
+                    var choices = Enumerable.Range(1, L12S2ZoneOps.SpendableRunes(player))
                         .Select(count => $"rune-count:{count}").ToList();
                     var runeStep = PublicTriggerStep("option", "runeCount", "高文：预先声明本次效果要消耗的符文数量",
                         choices, isCostSelection: true);

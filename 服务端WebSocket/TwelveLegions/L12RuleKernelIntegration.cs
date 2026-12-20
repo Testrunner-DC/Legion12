@@ -2691,7 +2691,10 @@ public sealed partial class L12GameEngine
                     card.ContinuousCostModifier += masterAura.CostAdjustment;
                 if (!card.Hidden) card.ContinuousCostModifier -= tachibanaDeaths;
                 var bonus = GetTurnAndPositionContinuousTroops(player, card, row, slot);
-                L12DerivedStats.ApplyContinuousModifiers(card, bonus, globalModifier, State.TurnSerial,
+                // The only global penalty source here is a face-up opposing Trojan Horse.
+                var penalty = globalModifier != 0 && L12StructuredCardRules.HasSummonTurnCounterTacticProtection(card, State.Round)
+                    ? 0 : globalModifier;
+                L12DerivedStats.ApplyContinuousModifiers(card, bonus, penalty, State.TurnSerial,
                     State.TimedTroopsReductionAbsorptionProtocolEnabled);
             }
         }

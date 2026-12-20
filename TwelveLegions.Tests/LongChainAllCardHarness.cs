@@ -476,7 +476,7 @@ internal static class LongChainAllCardHarness
         player.Hp = 30; player.MasterTapped = false;
         player.Hand.Clear(); player.Library.Clear(); player.Graveyard.Clear(); player.Morale.Clear();
         player.Resolving.Clear(); player.Removed.Clear(); player.ExtraRelics.Clear(); player.Relic = null;
-        player.SpecialZones.Runes = 12; player.SpecialZones.TrialLevel = 8; player.SpecialZones.TrialCapacity = 20;
+        player.SpecialZones.Runes = L12S2ZoneOps.MaxRunes; player.SpecialZones.TrialLevel = 8; player.SpecialZones.TrialCapacity = 20;
         player.SpecialZones.Trials.Clear(); player.SpecialZones.CanopicProgress.Clear(); player.UsedAbilities.Clear();
         player.Field[0] = new L12CardInstance?[3]; player.Field[1] = new L12CardInstance?[3];
         for (var i = 0; i < 16; i++)

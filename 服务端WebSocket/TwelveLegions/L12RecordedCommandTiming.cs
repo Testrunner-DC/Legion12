@@ -24,12 +24,29 @@ public sealed partial class L12GameEngine
     private DateTimeOffset? _activeRecordedCommandUtc;
     private L12RecordedCommandTiming? _pendingRecordedCommandTiming;
 
+    // A checkpoint preserves enumeration order but not the holes left by HashSet.Remove.
+    // Repack in that same order before the next command, so new keys are appended on
+    // both the live and restored paths without rewriting the previous checkpoint.
+    private void PrepareRecordedAbilitySets()
+    {
+        if (State.StateFormatVersion < L12PersistenceContract.MinimumCheckpointRecoveryVersion) return;
+        foreach (var player in State.Players)
+        {
+            var keys = player.UsedAbilities;
+            if (keys.Count == 0) continue;
+            var ordered = keys.ToArray();
+            keys.Clear();
+            keys.UnionWith(ordered);
+        }
+    }
+
     private CommandResult ExecuteRecordedCommand(Func<CommandResult> execute,
         DateTimeOffset? occurredUtc = null, bool publishTiming = true)
     {
         if (_activeRecordedCommandUtc is not null) return execute();
 
         _pendingRecordedCommandTiming = null;
+        PrepareRecordedAbilitySets();
         _activeRecordedCommandUtc = (occurredUtc ?? _utcNow()).ToUniversalTime();
         try
         {
@@ -51,6 +68,7 @@ public sealed partial class L12GameEngine
         if (_activeRecordedCommandUtc is not null) return execute();
 
         _pendingRecordedCommandTiming = null;
+        PrepareRecordedAbilitySets();
         _activeRecordedCommandUtc = observedAtUtc.ToUniversalTime();
         try
         {

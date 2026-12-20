@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## ENGINE-20261220-CARD-DEEP｜反击保护、复合支付、阵营限次与检查点一致性（本地已验，未部署）
+
+- 状态：local_verified_not_deployed。无原局 matchId，本批用真实引擎指令、固定种子和构造局面验证。
+- 现象：受保护军团仍被反击战术减兵或减费。傲慢之罪下返还唯一活跃士气被拒后，原询问消失。对方战场上的无名的渗透者手动支付失败。槲寄生符咒会改写错误支付声明。天廷阵营能力可因来源不同重复使用。两局恢复对照中技能记录顺序不同，导致状态校验值不同。
+- 根因：反击响应资格和对象结算保护未覆盖所有降值路径。支付拒绝未还原询问，手动支付只从己方查找来源。符文解析截断数量或默认成零。阵营次数按实体记录。技能集合在恢复后丢失内部空位，新键插入顺序与实局不同。
+- 同型扫描：324 张卡按 HasSummonTurnCounterTacticProtection、AddTimedModifierUntilNextOwnEnd 和 CurrentGlobalTroopsPenaltySources 核查 3 张保护军团及 18 种反击，覆盖拼死反抗、复仇血鹰、切腹仪式、特洛伊木马。按 active-return-choice、active-morale-choice、QuoteActiveMorale 核查杨戬、孟婆和无名的渗透者。按 runes 声明、SpendRunes、MoraleIdentities、UsedAbilities 复核槲寄生符咒、高文、六阵营入口及恢复路径。
+- 改动：逐目标复核反击保护，同步持续减兵与致命判定。拒绝时保留询问顺序和身份，按所有者复核跨战场手动支付。符文上限由用户确认是 3。正常获取原已封顶，支付、候选、手牌费用预览及四套测试场景统一使用该上限，非法声明不扣费。统一阵营次数，保留神力来源。V2 及后续版本按原枚举顺序整理技能集合，保持检查点结构。
+- 回归：DeepCardInteractionTests.cs 内 PrideReturnCannotConsumeTheOnlySurchargeResource、InvalidRuneDeclarationDoesNotSilentlyChangeThePrice、InfiltratorKeepsItsOwnerThroughManualPayment、FactionAndPhysicalMoraleShareOneUseAcrossRecovery、SummonTurnProtectionOnlyShieldsTheProtectedLegion、TrojanHorseRespectsCurrentSummonTurnProtection，另有 RuneGainAndPaymentRespectThreeEvenAfterAnInvalidCheckpoint，共 24 例。
+- 验证：A级引擎回归。Batch 规则 9,208、平台 3,628 通过。逐卡深度与专项 891 例、交叉 193 例、进攻及合法前提 369 例、反击补测 12 例通过。覆盖 324 张卡的两套布局、179 张军团的两种目标和 18 张反击战术的响应或发动询问。36 局随机对战均到终局，3,436 次恢复对照一致。 详见本机 D:/GPT/Legion12/artifacts/card-deep-1220/README.md。
+- 回滚：按本批提交整体回退，保留原始检查点、对局记录、支付取消、效果独立结算及原有回归。重新执行恢复、资源和反击专项。
+
 ## ENGINE-20261220-CARD-FIX｜多选互斥、开局选择与宫廷魔术师目标复核（本地已验，未部署）
 
 - 状态：local_verified_not_deployed。用户已批准修改。无原局 matchId，用本地构造场景经 Handle 复现。

@@ -203,7 +203,7 @@ public sealed partial class L12GameEngine
 
         if (card.CardId == "S02-0622" && command.Choice?.Contains("runes:", StringComparison.Ordinal) != true)
         {
-            var maximum = Math.Min(player.SpecialZones.Runes, (card.Cost + 1) / 2);
+            var maximum = Math.Min(L12S2ZoneOps.SpendableRunes(player), (card.Cost + 1) / 2);
             if (maximum == 0)
             {
                 command = command with { Choice = "runes:0" };
@@ -272,9 +272,9 @@ public sealed partial class L12GameEngine
         }
 
         var usedAsgardSelfDamageDiscount = command.Choice?.StartsWith("self-damage-cost", StringComparison.Ordinal) == true && mayUseSelfDamageDiscount;
-        var mistletoeRunes = card.CardId == "S02-0622"
-            ? ParseDeclaredRuneCount(command.Choice, player.SpecialZones.Runes)
-            : 0;
+        var mistletoeRunes = 0;
+        if (card.CardId == "S02-0622" && !TryParseDeclaredRuneCount(command.Choice, out mistletoeRunes))
+            return CommandResult.Reject("符文支付数量无效");
         var rolloReturns = card.CardId == "S02-0302" ? ParseRolloGraveOrder(command.Choice) : [];
         var rolloRepresentation = card.CardId == "S02-0302" ? ParseRolloGraveRepresentation(command.Choice) : null;
         var sigurdReturnId = card.CardId == "ST03-01" && command.Choice?.StartsWith("sigurd:", StringComparison.Ordinal) == true
@@ -303,7 +303,7 @@ public sealed partial class L12GameEngine
         if (ActiveResourceCountExcluding(player, compositeReservation.ResourceIds,
                 compositeReservation.TemporaryMorale) < cost)
             return CommandResult.Reject("预留复合效果费用后，活跃士气不足");
-        if (mistletoeRunes > 0 && player.SpecialZones.Runes < mistletoeRunes)
+        if (mistletoeRunes > L12S2ZoneOps.SpendableRunes(player))
             return CommandResult.Reject("可用符文数量不足");
         var paymentChoice = EnsurePlayResourcePaymentChoice(playerIndex, card, command, cost,
             compositeReservation.ResourceIds, compositeReservation.TemporaryMorale);
@@ -648,13 +648,13 @@ public sealed partial class L12GameEngine
         AdjustDisasterValue(card.DisasterLevel, playerIndex, "天灾值增加至 {value}");
     }
 
-    private static int ParseDeclaredRuneCount(string? choice, int available)
+    private static bool TryParseDeclaredRuneCount(string? choice, out int count)
     {
-        var token = (choice ?? string.Empty).Split('|', StringSplitOptions.RemoveEmptyEntries)
-            .FirstOrDefault(part => part.StartsWith("runes:", StringComparison.Ordinal));
-        return token is not null && int.TryParse(token.AsSpan("runes:".Length), out var parsed)
-            ? Math.Clamp(parsed, 0, available)
-            : 0;
+        const string prefix = "runes:";
+        count = 0;
+        return choice is not null && choice.StartsWith(prefix, StringComparison.Ordinal)
+            && int.TryParse(choice.AsSpan(prefix.Length), System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out count);
     }
 
     private static string[] ParseRolloGraveOrder(string? choice)

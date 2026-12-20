@@ -71,11 +71,14 @@ public sealed partial class L12GameEngine
         // Negative continuous layers keep an aggregate amount in the existing
         // card model. Reuse the authoritative source query as well, so replacing
         // a source with an equal penalty cannot inherit a consumed lethal event.
-        foreach (var host in State.Players.Where(player => player.Field.SelectMany(row => row)
-                     .Any(card => card?.InstanceId == protectedCard.InstanceId)))
-        foreach (var source in CurrentGlobalTroopsPenaltySources(host)
-                     .OrderBy(card => card.InstanceId, StringComparer.Ordinal))
-            Append(raw, "continuousPenaltySource", source.InstanceId);
+        if (!L12StructuredCardRules.HasSummonTurnCounterTacticProtection(protectedCard, State.Round))
+        {
+            foreach (var host in State.Players.Where(player => player.Field.SelectMany(row => row)
+                         .Any(card => card?.InstanceId == protectedCard.InstanceId)))
+            foreach (var source in CurrentGlobalTroopsPenaltySources(host)
+                         .OrderBy(card => card.InstanceId, StringComparer.Ordinal))
+                Append(raw, "continuousPenaltySource", source.InstanceId);
+        }
 
         return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
             System.Text.Encoding.UTF8.GetBytes(raw.ToString())));

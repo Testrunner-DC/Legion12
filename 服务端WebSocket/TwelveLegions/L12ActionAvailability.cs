@@ -11,6 +11,13 @@ public sealed partial class L12GameEngine
     {
         var canonical = _catalog.MoraleIdentities.CanonicalEffectCardId(cardId);
         if (L12ActiveUsageRules.Find(canonical, ability) is null) return false;
+        // An explicit god-power cost card keeps its event identity. Its once-per-turn
+        // budget is shared with the faction action, including older physical keys.
+        if (_catalog.MoraleIdentities.IsVersionForFaction(canonical, player.Faction)
+            && (player.UsedAbilities.Contains(ActiveAbilityUsageKey($"faction-{player.PlayerIndex}", canonical, ability))
+                || player.Morale.Any(card => player.UsedAbilities.Contains(
+                    ActiveAbilityUsageKey(card.InstanceId, canonical, ability)))))
+            return true;
         return L12CardNameUsageRules.Keys.ContainsKey(canonical)
             ? L12CardNameUsageRules.HasUsed(player, canonical)
             : player.UsedAbilities.Contains(ActiveAbilityUsageKey(instanceId, canonical, ability));
@@ -20,7 +27,12 @@ public sealed partial class L12GameEngine
     {
         var canonical = _catalog.MoraleIdentities.CanonicalEffectCardId(source.CardId);
         if (L12ActiveUsageRules.Find(canonical, ability) is not null)
-            player.UsedAbilities.Add(ActiveAbilityUsageKey(source.InstanceId, canonical, ability));
+        {
+            var id = _catalog.MoraleIdentities.IsVersionForFaction(canonical, player.Faction)
+                && player.Morale.Any(card => card.InstanceId == source.InstanceId)
+                ? $"faction-{player.PlayerIndex}" : source.InstanceId;
+            player.UsedAbilities.Add(ActiveAbilityUsageKey(id, canonical, ability));
+        }
     }
 
     private string? UsedMasterAbilityUsageKey(L12PlayerState player, string ability)

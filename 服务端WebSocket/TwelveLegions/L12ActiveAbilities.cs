@@ -85,7 +85,7 @@ public sealed partial class L12GameEngine
             var identity = _catalog.MoraleIdentities.ForFaction(player.Faction);
             source = CreateCard(morale.IsGodPower && identity.GodPowerCardId is { } powerId
                 ? powerId
-                : identity.CanonicalCardId, morale.InstanceId);
+                : identity.CanonicalCardId, ability == "godPowerDraw" ? morale.InstanceId : $"faction-{playerIndex}");
         }
         if (source is null && command.CardInstanceId is not null
             && (command.CardInstanceId == player.MasterId || command.CardInstanceId == $"master-{playerIndex}"))

@@ -304,15 +304,20 @@ public static class L12TriggerBatchPlanner
 
 public static class L12S2ZoneOps
 {
+    public const int MaxRunes = 3;
+
+    public static int SpendableRunes(L12PlayerState player)
+        => Math.Clamp(player.SpecialZones.Runes, 0, MaxRunes);
+
     public static void GainRunes(L12PlayerState player, int count)
     {
         if (count < 0) throw new ArgumentOutOfRangeException(nameof(count));
-        player.SpecialZones.Runes = Math.Min(3, player.SpecialZones.Runes + count);
+        player.SpecialZones.Runes = Math.Min(MaxRunes, SpendableRunes(player) + Math.Min(count, MaxRunes));
     }
 
     public static bool SpendRunes(L12PlayerState player, int count)
     {
-        if (count < 0 || player.SpecialZones.Runes < count) return false;
+        if (count < 0 || SpendableRunes(player) < count) return false;
         player.SpecialZones.Runes -= count;
         // “每消耗1符文”按实际消耗数量产生独立事件，而不是按一次支付动作只登记一次。
         if (count > 0) player.PendingStarterRuneSpendEvents += count;

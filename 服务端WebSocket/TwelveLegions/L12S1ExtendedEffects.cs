@@ -622,7 +622,7 @@ public sealed partial class L12GameEngine
                 var rested = PublicLegions(enemy).Where(card => card.Tapped).ToArray();
                 if (chosen[0] == "all")
                 {
-                    foreach (var target in rested) AddTimedModifierUntilNextOwnEnd(target, -1000, 0, item.Controller, "拼死反抗");
+                    foreach (var target in rested) ApplyCounterModifier(item, target, -1000, 0, "拼死反抗", targeted: false);
                     FinishStackItem(item);
                 }
                 else if (rested.Length == 0) FinishStackItem(item);
@@ -634,13 +634,13 @@ public sealed partial class L12GameEngine
             case "last-stand-single":
             {
                 var target = DeclaredEnemyTarget(item.Controller, chosen[0]);
-                if (target is not null) AddTimedModifierUntilNextOwnEnd(target, -2000, 0, item.Controller, "拼死反抗");
+                if (target is not null) ApplyCounterModifier(item, target, -2000, 0, "拼死反抗");
                 FinishStackItem(item); return true;
             }
             case "seppuku-cost":
             {
                 var target = DeclaredEnemyTarget(item.Controller, chosen[0]);
-                if (target is not null) AddTimedModifierUntilNextOwnEnd(target, 0, -2, item.Controller, "切腹仪式");
+                if (target is not null) ApplyCounterModifier(item, target, 0, -2, "切腹仪式");
                 FinishStackItem(item); return true;
             }
             case "wisdom-discard":
@@ -916,6 +916,17 @@ public sealed partial class L12GameEngine
     private int ExpiryAtNextOwnEnd(int controller) => State.TurnSerial + (State.ActivePlayer == controller ? 0 : 1);
     private int ExpiryAtNextOwnStart(int controller) => State.TurnSerial + (State.ActivePlayer == controller ? 1 : 0);
 
+    private void ApplyCounterModifier(L12StackItem item, L12CardInstance target, int troops, int cost,
+        string source, bool targeted = true)
+    {
+        if (L12StructuredCardRules.HasSummonTurnCounterTacticProtection(target, State.Round))
+        {
+            if (targeted) RecordTargetSettlementFailure(item, target.InstanceId, "该军团登场回合不受反击战术效果影响");
+            return;
+        }
+        AddTimedModifierUntilNextOwnEnd(target, troops, cost, item.Controller, source);
+    }
+
     private void AddTimedModifierUntilNextOwnEnd(L12CardInstance card, int troops, int cost, int controller, string source)
         => AddTimedModifier(card, troops, cost, ExpiryAtNextOwnEnd(controller), source,
             State.OwnerTurnEndModifierProtocolEnabled
@@ -1187,13 +1198,13 @@ public sealed partial class L12GameEngine
                         .Where(card => card.Tapped).ToArray();
                     if (targets.Length == 0) item.Data["effectResultStatus"] = "skipped";
                     foreach (var target in targets)
-                        AddTimedModifierUntilNextOwnEnd(target, -1000, 0, item.Controller, "拼死反抗");
+                        ApplyCounterModifier(item, target, -1000, 0, "拼死反抗", targeted: false);
                 }
                 else
                 {
                     var target = PublicLegions(State.Players[1 - item.Controller])
                         .FirstOrDefault(card => card.InstanceId == declared && card.Tapped);
-                    if (target is not null) AddTimedModifierUntilNextOwnEnd(target, -2000, 0, item.Controller, "拼死反抗");
+                    if (target is not null) ApplyCounterModifier(item, target, -2000, 0, "拼死反抗");
                     else RecordTargetSettlementFailure(item, declared,
                         "所选军团已离场或不再处于休整状态");
                 }
@@ -1204,7 +1215,7 @@ public sealed partial class L12GameEngine
                 Draw(player, 1);
                 var seppukuTarget = DeclaredEnemyTarget(item.Controller, item.Data.GetValueOrDefault("declaredTargets"));
                 if (seppukuTarget is not null)
-                    AddTimedModifierUntilNextOwnEnd(seppukuTarget, 0, -2, item.Controller, "切腹仪式");
+                    ApplyCounterModifier(item, seppukuTarget, 0, -2, "切腹仪式");
                 FinishStackItem(item);
                 return;
             case "seppuku-draw":
@@ -1220,7 +1231,7 @@ public sealed partial class L12GameEngine
                 var declaredTarget = PublicTriggerDeclared(item, "costTarget");
                 var target = DeclaredEnemyTarget(item.Controller, declaredTarget);
                 if (target is not null)
-                    AddTimedModifierUntilNextOwnEnd(target, 0, -2, item.Controller, "切腹仪式");
+                    ApplyCounterModifier(item, target, 0, -2, "切腹仪式");
                 else
                     RecordTargetSettlementFailure(item, declaredTarget,
                         "所选对方军团已离场；若发动时原本无对象则仅跳过本段");
@@ -1254,7 +1265,7 @@ public sealed partial class L12GameEngine
             case "复仇血鹰":
             case "blood-eagle-debuff":
                 foreach (var target in PublicLegions(State.Players[1 - item.Controller]))
-                    AddTimedModifierUntilNextOwnEnd(target, -1000, 0, item.Controller, "复仇血鹰");
+                    ApplyCounterModifier(item, target, -1000, 0, "复仇血鹰", targeted: false);
                 FinishStackItem(item);
                 return;
             case "blood-eagle-recover":
