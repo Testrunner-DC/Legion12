@@ -234,7 +234,9 @@ public sealed partial class MatchRecorder : IAsyncDisposable
         try
         {
             await using var connection = await OpenWriteConnectionAsync();
+            timing.RequestingTransaction();
             await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync();
+            timing.TransactionStarted();
             var startedUtc = _utcNow().ToUniversalTime().ToString("O");
             var normalizedMode = string.IsNullOrWhiteSpace(modeId)
                 ? "friendly" : modeId.Trim().ToLowerInvariant();
@@ -371,7 +373,9 @@ public sealed partial class MatchRecorder : IAsyncDisposable
         try
         {
             await using var connection = await OpenWriteConnectionAsync();
+            timing.RequestingTransaction();
             await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync();
+            timing.TransactionStarted();
             completionTransactionStartedAt = L12PerformanceMetrics.Start();
             var changed = await CompleteMatchInTransactionAsync(connection, transaction, engine,
                 finalHash, tournamentId, tournamentMatchId);

@@ -411,8 +411,10 @@ public sealed partial class MatchRecorder
             var connection = maintenanceConnection ?? writer!.Connection;
             using var interrupt = inactivityMaintenance
                 ? new CardAnalyticsNativeCancellation(connection, budget!.Token) : null;
+            timing.RequestingTransaction();
             await using var transaction = inactivityMaintenance ? connection.BeginTransaction(deferred: true)
                 : (SqliteTransaction)await connection.BeginTransactionAsync();
+            timing.TransactionStarted();
             if (inactivityMaintenance)
             {
                 // Native single-step acquisition: provider retry loops must not hold the gameplay gate.

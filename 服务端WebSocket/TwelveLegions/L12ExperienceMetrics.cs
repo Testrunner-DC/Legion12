@@ -8,13 +8,16 @@ internal enum ExperienceMode { None, Ordinary, Ranked, Tournament, Sandbox, Spec
 internal enum ExperienceStage { Gate, Permission, Player, Spectator, Encode, Queue, Prepare, Send }
 internal enum SaveEntry { Other, Registration, Login, LoginDenied, Logout, Settings, PrivateDeck, Friend, Ranked, Tournament, Admin, Maintenance }
 
-internal enum MatchWriteKind { Start, Append, Complete, Maintenance }
+internal enum MatchWriteKind { Start, Append, Complete, Maintenance, SiteActivity }
 
-// One sample per admitted operation. Timestamps only while the writer is held.
+// One sample per operation, published after the writer is released.
 // An exception before or during CommitAsync must not look like a fast commit.
 internal struct MatchWriteTiming
 {
-    private long _queued, _acquired, _commitStart, _commitEnd;
+    private long _queued, _acquired, _beginStart, _beginEnd, _commitStart, _commitEnd;
+
+    internal void RequestingTransaction() { if (L12ExperienceMetrics.Enabled) _beginStart = Stopwatch.GetTimestamp(); }
+    internal void TransactionStarted() { if (L12ExperienceMetrics.Enabled) _beginEnd = Stopwatch.GetTimestamp(); }
 
     internal static MatchWriteTiming Begin() => L12ExperienceMetrics.Enabled
         ? new MatchWriteTiming { _queued = Stopwatch.GetTimestamp() } : default;
@@ -28,10 +31,12 @@ internal struct MatchWriteTiming
         try
         {
             var end = Stopwatch.GetTimestamp();
-            L12ExperienceMetrics.Current.RecordWrite(kind,
+            var metrics = L12ExperienceMetrics.Current;
+            metrics.RecordWrite(kind,
                 Stopwatch.GetElapsedTime(_queued, _acquired).TotalMilliseconds,
                 Stopwatch.GetElapsedTime(_acquired, end).TotalMilliseconds,
                 _commitEnd == 0 ? null : Stopwatch.GetElapsedTime(_commitStart, _commitEnd).TotalMilliseconds);
+            metrics.RecordSlowWrite(kind, _queued, _acquired, _beginStart, _beginEnd, _commitStart, _commitEnd, end);
         }
         catch { } // Telemetry must never replace a business result or a storage exception.
     }
@@ -39,12 +44,18 @@ internal struct MatchWriteTiming
 
 public sealed record L12MatchWritePeak(double WaitMs, double HoldMs, double? CommitMs);
 
+// All offsets share the same operation start. Null durations distinguish
+// an interrupted stage from a returned call, even when it finished instantly.
+public sealed record L12SlowWrite(long Sequence, string Kind, DateTimeOffset StartedUtc, double WaitMs,
+    double? BeginOffsetMs, double? BeginMs, double? CommitOffsetMs, double? CommitMs, double TotalMs);
+
 public sealed record L12ExperienceView(DateTimeOffset Since, int[] UpperBoundsMs,
     Dictionary<string, long> Client, Dictionary<string, long[]> Timings,
     Dictionary<string, L12SaveTotals> Saves)
 {
     // Slowest writer hold per operation, with its own wait and commit. Process lifetime only.
     public Dictionary<string, L12MatchWritePeak> MatchWritePeaks { get; init; } = new();
+    public L12SlowWrite[] RecentSlowWrites { get; init; } = [];
 }
 public sealed record L12SaveTotals(long Attempts, long Failures, long Rows, long SnapshotBytes,
     long AllocatedBytes, long WalDeltaBytes, long MissingAllocation, long MissingWal, long MissingRows)
@@ -111,6 +122,37 @@ internal sealed class L12ExperienceMetrics
         "ackHandler", "handlerToFrame", "frameToFree", "inputToFree"];
     private static readonly string[] Outcome = ["accepted", "actionRejected", "cancelled", "timeout", "reconnect"];
     private readonly DateTimeOffset _since = DateTimeOffset.UtcNow;
+    private readonly long _sinceTicks = Stopwatch.GetTimestamp();
+    private readonly L12SlowWrite?[] _recent = new L12SlowWrite?[32];
+    private long _slowSequence;
+
+    internal void RecordSlowWrite(MatchWriteKind kind, long start, long acquired, long begin, long began,
+        long commit, long committed, long end)
+    {
+        if (!Enabled || Stopwatch.GetElapsedTime(start, end).TotalMilliseconds < Bounds[0]) return;
+        static double Ms(long from, long to) => Stopwatch.GetElapsedTime(from, to).TotalMilliseconds;
+        var sequence = Interlocked.Increment(ref _slowSequence);
+        var sample = new L12SlowWrite(sequence, kind.ToString(), _since + Stopwatch.GetElapsedTime(_sinceTicks, start),
+            Ms(start, acquired), begin == 0 ? null : Ms(start, begin), began == 0 ? null : Ms(begin, began),
+            commit == 0 ? null : Ms(start, commit), committed == 0 ? null : Ms(commit, committed), Ms(start, end));
+        // A delayed publisher must never replace a newer turn of the ring.
+        ref var slot = ref _recent[(sequence - 1) % _recent.Length];
+        var previous = Volatile.Read(ref slot);
+        while (previous is null || previous.Sequence < sequence)
+        {
+            var observed = Interlocked.CompareExchange(ref slot, sample, previous);
+            if (ReferenceEquals(observed, previous)) break;
+            previous = observed;
+        }
+    }
+
+    private L12SlowWrite[] RecentWrites()
+    {
+        var rows = new List<L12SlowWrite>();
+        for (var i = 0; i < _recent.Length; ++i)
+            if (Volatile.Read(ref _recent[i]) is { } sample) rows.Add(sample);
+        return rows.OrderBy(row => row.Sequence).ToArray();
+    }
     private readonly long[] _last = new long[4096];
     private readonly long[] _client = new long[22];
     private readonly Histogram[] _steps = Rows<Histogram>(7);
@@ -373,7 +415,8 @@ internal sealed class L12ExperienceMetrics
             row.Commit.Copy(timings, $"commit.{entry}");
             row.Close.Copy(timings, $"close.{entry}");
         }
-        var view = new L12ExperienceView(_since, [.. Bounds], client, timings, saves);
+        var view = new L12ExperienceView(_since, [.. Bounds], client, timings, saves)
+            { RecentSlowWrites = RecentWrites() };
         foreach (var kind in Enum.GetValues<MatchWriteKind>())
         {
             var row = _writes[(int)kind];

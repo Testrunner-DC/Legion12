@@ -33,6 +33,40 @@ public sealed class ExperienceMetricsTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void SlowWriteSamplesHaveCommonOffsetsAndBoundedConcurrentRetention()
+    {
+        var metrics = new L12ExperienceMetrics();
+        long t = Stopwatch.GetTimestamp(), second = Stopwatch.Frequency;
+        metrics.RecordSlowWrite(MatchWriteKind.Append, t, t, t, t, t, t, t + second / 1000);
+        Assert.Empty(metrics.Snapshot().RecentSlowWrites);
+        Parallel.For(0, 128, _ => metrics.RecordSlowWrite(MatchWriteKind.SiteActivity, t, t,
+            t + second, t + 2 * second, t + 3 * second, t + 4 * second, t + 5 * second));
+        var rows = metrics.Snapshot().RecentSlowWrites;
+        if (!L12ExperienceMetrics.Enabled)
+        {
+            Assert.Empty(rows);
+            return;
+        }
+        Assert.Equal(Enumerable.Range(97, 32).Select(i => (long)i), rows.Select(r => r.Sequence));
+        Assert.All(rows, row =>
+        {
+            Assert.Equal("SiteActivity", row.Kind);
+            Assert.Equal(0d, row.WaitMs);
+            Assert.Equal(1000d, row.BeginOffsetMs);
+            Assert.Equal(1000d, row.BeginMs);
+            Assert.Equal(3000d, row.CommitOffsetMs);
+            Assert.Equal(1000d, row.CommitMs);
+            Assert.Equal(5000d, row.TotalMs);
+        });
+        metrics.RecordSlowWrite(MatchWriteKind.Start, t, t + second, t + second, t + second,
+            t + 2 * second, 0, t + 3 * second);
+        var interrupted = metrics.Snapshot().RecentSlowWrites.Last();
+        Assert.Equal(1000d, interrupted.WaitMs);
+        Assert.Equal(2000d, interrupted.CommitOffsetMs);
+        Assert.Null(interrupted.CommitMs);
+    }
+
+    [Fact]
     public async Task WriterTimingsCoverRollbackRetryDuplicateAndCompletionWithoutIdentity()
     {
         using var f = new RankedIdentityFixture();
@@ -50,10 +84,17 @@ public sealed class ExperienceMetricsTests(ITestOutputHelper output)
             var before = L12ExperienceMetrics.Current.Snapshot();
             recorder.StorageFailureInjector = stage =>
             {
-                if (stage == "before-match-start-commit") throw new IOException("test rollback");
+                if (stage != "before-match-start-commit") return;
+                Thread.Sleep(35); // Hold a real transaction beyond the 16 ms sampling threshold.
+                throw new IOException("test rollback");
             };
             await Assert.ThrowsAsync<IOException>(() => recorder.StartAsync(game));
+            var rollback = L12ExperienceMetrics.Current.Snapshot().RecentSlowWrites.Last(row => row.Kind == "Start");
+            Assert.NotNull(rollback.BeginMs);
+            Assert.Null(rollback.CommitOffsetMs);
+            Assert.Null(rollback.CommitMs);
             recorder.StorageFailureInjector = null;
+            await recorder.RecordSiteActivityAsync("activity-identity", "/rooms/private-telemetry", 1);
             await recorder.StartAsync(game);
             var command = new L12GmCommand("setLife", 0, Value: 10);
             var result = game.HandleGm(command);
@@ -67,6 +108,9 @@ public sealed class ExperienceMetricsTests(ITestOutputHelper output)
             await recorder.CompleteAsync(game);
             var after = L12ExperienceMetrics.Current.Snapshot();
             long Delta(string key) => Count(after, key) - Count(before, key);
+            Assert.Equal(1, Delta("SiteActivity.commit"));
+            Assert.DoesNotContain("activity-identity", JsonSerializer.Serialize(after));
+            Assert.DoesNotContain("private-telemetry", JsonSerializer.Serialize(after));
             Assert.Equal(2, Delta("Start.wait"));
             Assert.Equal(2, Delta("Start.hold"));
             Assert.Equal(1, Delta("Start.commit"));

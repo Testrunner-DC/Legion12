@@ -50,8 +50,28 @@ public sealed partial class MatchRecorder
         var day = now.ToString("yyyy-MM-dd");
         var minute = now.ToString("yyyy-MM-ddTHH:mm");
         var normalizedPath = NormalizeTelemetryPath(path);
-        await using var connection = await OpenWriteConnectionAsync(cancellationToken);
-        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
+        // Site analytics uses its own connection without waiting on the gameplay gate.
+        var timing = MatchWriteTiming.Begin();
+        timing.Acquired();
+        try
+        {
+            await using var connection = await OpenWriteConnectionAsync(cancellationToken);
+            timing.RequestingTransaction();
+            await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
+            timing.TransactionStarted();
+            await WriteSiteActivityAsync(connection, transaction, now, day, minute, normalizedPath,
+                accountId, onlineCount, cancellationToken);
+            timing.Committing();
+            await transaction.CommitAsync(cancellationToken);
+            timing.Committed();
+        }
+        finally { timing.Released(MatchWriteKind.SiteActivity); }
+    }
+
+    private static async Task WriteSiteActivityAsync(SqliteConnection connection, SqliteTransaction transaction,
+        DateTimeOffset now, string day, string minute, string? normalizedPath, string? accountId, int onlineCount,
+        CancellationToken cancellationToken)
+    {
         var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
@@ -113,7 +133,6 @@ public sealed partial class MatchRecorder
                 await command.ExecuteNonQueryAsync(cancellationToken);
             }
         }
-        await transaction.CommitAsync(cancellationToken);
     }
 
     public async Task<L12GlobalAnalyticsReport> ReadGlobalAnalyticsAsync(DateOnly from, DateOnly to,

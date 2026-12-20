@@ -99,7 +99,7 @@ try {
         } finally { sample.end = performance.now() }
       }
       if (stats.armed && /\.(js|css)$/.test(url.pathname)) {
-        const sample = {room:i, start:performance.now()}
+        const sample = {room:i, start:performance.now(), bytes:statSync(file).size}
         samples.push(sample)
         const gate = /\/GamePage-[\w-]+\.js$/.test(url.pathname)
         if (gate) stats.delayed = true
@@ -166,7 +166,15 @@ try {
   if (cardRoot) {
     await delay(1000)
     for (const report of reports) report.captureMedia = false
+    pressure.combined = mediaSummary([...samples,...media])
     pressure.images = {
+      beforeState:mediaSummary(media.filter(r => r.start < firstState[r.room])),
+      iconLeadMs:reports.map((_,i) => {
+        const icon = media.find(r => r.room === i && r.kind === 'static/disaster-icon-source.png')
+        const firstFace = media.find(r => r.room === i && !r.kind.startsWith('static/'))
+        assert.ok(icon && firstFace)
+        return Math.round(firstFace.start - icon.start)
+      }),
       all:mediaSummary(media),
       duplicateSizeRequests:media.filter((r,i) => !r.kind.startsWith('static/') && media.slice(0,i).some(prior =>
         prior.room === r.room && path.dirname(prior.key) === path.dirname(r.key) && r.kind !== prior.kind)).length,
@@ -206,6 +214,9 @@ try {
         imgs.every(img => img.complete && img.naturalWidth && img.currentSrc.endsWith('/board-480.webp'))))
     }
     assert.ok(media.some(r => !r.kind.startsWith('static/')))
+    for (const kind of ['static/card-back-official-v3.webp','static/disaster-icon-source.png']) {
+      for (const i of [0,1]) assert.equal(media.filter(r => r.room === i && r.kind === kind).length,1,kind)
+    }
   }
   assert.equal(matches.size, 2, 'must reach two independent server matches')
   // Node timestamps at the loopback proxy, never subtract browser clocks.

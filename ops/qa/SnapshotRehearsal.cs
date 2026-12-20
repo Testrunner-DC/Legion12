@@ -16,12 +16,18 @@ public sealed class SnapshotRehearsal
     private const string Password = "Synthetic-layout-19";
     private const BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance;
 
-    private static void Seed(L12PlatformStore store)
+    private static System.Collections.IList History(L12PlatformStore store)
+    {
+        var state = typeof(L12PlatformStore).GetProperty("_data", Private)!.GetValue(store)!;
+        return (System.Collections.IList)state.GetType().GetProperty("AdminCommands")!.GetValue(state)!;
+    }
+
+    private static string Seed(L12PlatformStore store)
     {
         Assert.Equal(15, store.StorageStatus().SchemaVersion);
-        Assert.True(store.Register("layoutowner", Password).Success);
-        var state = typeof(L12PlatformStore).GetProperty("_data", Private)!.GetValue(store)!;
-        var rows = (System.Collections.IList)state.GetType().GetProperty("AdminCommands")!.GetValue(state)!;
+        var registered = store.Register("layoutowner", Password);
+        Assert.True(registered.Success);
+        var rows = History(store);
         var type = rows.GetType().GetGenericArguments()[0];
         for (int i = 0; i < 145; ++i)
         {
@@ -30,6 +36,7 @@ public sealed class SnapshotRehearsal
             rows.Add(row);
         }
         typeof(L12PlatformStore).GetMethod("Save", Private)!.Invoke(store, [true]);
+        return registered.Account!.Id;
     }
 
     private static SqliteConnection Open(string file, SqliteOpenMode mode)
@@ -109,6 +116,98 @@ public sealed class SnapshotRehearsal
         }
     }
 
+    // seed-width -> split-width -> back-width uses the same offline conversion
+    // steps as seed -> split -> back. Only these phases measure WAL frames.
+    private sealed record WidthRun(string Owner, string DeckId, long DeckRevision, string Sessions,
+        string[] CoreHashes, long[] Frames);
+
+    private static L12PresetDeckDefinition NamedDeck(string name) => new()
+        { Name = name, MasterId = "M1", CardIds = ["C1"], MoraleIds = ["R1"] };
+
+    private static L12AccountDeckView Rename(L12PlatformStore store, string owner, L12AccountDeckView deck,
+        string name)
+    {
+        var update = store.UpdateDeck(owner, deck.Id, deck.Revision, NamedDeck(name));
+        Assert.True(update.Success);
+        Assert.Equal(deck.Revision + 1, update.Deck!.Revision);
+        return update.Deck;
+    }
+
+    private static void SeedWidth(string root, string path)
+    {
+        var store = new L12PlatformStore(path);
+        var owner = Seed(store);
+        store.PrivateDeckObjectPersistenceEnabled = true;
+        var created = store.CreateDeck(owner, NamedDeck("initial"));
+        Assert.True(created.Success);
+        var deck = created.Deck!;
+        for (var revision = store.Version + 1; revision <= 126; revision++)
+            deck = Rename(store, owner, deck, $"deck-{revision:D4}");
+        Assert.Equal(126L, store.Version);
+        // Export before advancing the baseline. Both layouts start from this generation.
+        Export(store.TransactionalStoragePath, Path.Combine(root, "seed.db"));
+        MeasureWidth(root, path, owner, split: false);
+    }
+
+    private static WidthRun MeasureWidth(string root, string path, string owner, bool split)
+    {
+        var store = new L12PlatformStore(path) { PrivateDeckObjectPersistenceEnabled = true };
+        var db = store.TransactionalStoragePath;
+        var deck = Assert.Single(store.Decks(owner));
+        var sessions = SessionDigest(db);
+        var seed = Check(db, split);
+        Assert.Equal((126L, 126L), (seed.Revision, seed.Business));
+        var hashes = new List<string> { seed.Hash };
+        var frames = new List<long>();
+        // Keep the WAL observable until after each commit. The only database
+        // we checkpoint here is the test runner's private, disposable copy.
+        using (var witness = Open(db, SqliteOpenMode.ReadWrite))
+        {
+            using var command = witness.CreateCommand();
+            command.CommandText = "PRAGMA journal_mode;";
+            Assert.Equal("wal", command.ExecuteScalar());
+            command.CommandText = "PRAGMA page_size;";
+            var pageSize = Assert.IsType<long>(command.ExecuteScalar());
+            for (int revision = 127; revision <= 129; revision++)
+            {
+                command.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);";
+                Assert.Equal(0L, command.ExecuteScalar());
+                var walPath = db + "-wal";
+                Assert.False(File.Exists(walPath) && new FileInfo(walPath).Length != 0);
+                deck = Rename(store, owner, deck, $"deck-{revision:D4}");
+                Assert.True(store.LastSavePatchedCore && store.LastSaveReusedHistory);
+                var payload = new FileInfo(walPath).Length - 32;
+                Assert.True(payload > 0);
+                Assert.Equal(0L, payload % (pageSize + 24));
+                frames.Add(payload / (pageSize + 24));
+                var current = Check(db, split);
+                Assert.Equal(((long)revision, (long)revision), (current.Revision, current.Business));
+                hashes.Add(current.Hash);
+            }
+            if (split)
+            {
+                command.CommandText = "SELECT length(CAST(snapshot_json AS BLOB)) FROM platform_body;";
+                var bytes = Assert.IsType<long>(command.ExecuteScalar());
+                // Even at the integer width boundary, writes must stay below
+                // a full body. Do not rely on a particular SQLite frame count.
+                Assert.All(frames, n => Assert.True(n * pageSize < bytes));
+            }
+        }
+
+        var reopened = new L12PlatformStore(path);
+        Assert.Equal(split ? 16 : 15, reopened.StorageStatus().SchemaVersion);
+        Assert.Equal(129L, reopened.Version);
+        var saved = Assert.Single(reopened.Decks(owner));
+        Assert.Equal((deck.Id, deck.Revision, "deck-0129"), (saved.Id, saved.Revision, saved.Name));
+        Assert.Equal(sessions, SessionDigest(db));
+        Assert.Equal((129L, 129L, hashes[^1]), Check(db, split));
+        var result = new WidthRun(owner, deck.Id, deck.Revision, Convert.ToHexString(sessions),
+            hashes.ToArray(), frames.ToArray());
+        using var file = File.Open(Path.Combine(root, split ? "width16.json" : "width15.json"), FileMode.CreateNew);
+        JsonSerializer.Serialize(file, result);
+        return result;
+    }
+
     [Fact]
     public async Task ExerciseLayout()
     {
@@ -138,6 +237,18 @@ public sealed class SnapshotRehearsal
             Export(db, Path.Combine(root, "seed.db"));
             return;
         }
+        if (phase == "seed-width")
+        {
+            SeedWidth(root, path);
+            return;
+        }
+        WidthRun? baseline = null;
+        if (phase is "split-width" or "back-width")
+        {
+            baseline = JsonSerializer.Deserialize<WidthRun>(File.ReadAllText(Path.Combine(root, "width15.json")));
+            Assert.NotNull(baseline);
+            phase = phase == "split-width" ? "split" : "back";
+        }
         Assert.True(phase is "split" or "back");
         var input = Path.Combine(root, phase!, "platform.db");
         File.Copy(input, db);
@@ -150,7 +261,27 @@ public sealed class SnapshotRehearsal
             Assert.Equal(Check(reference), Check(db, split: false));
             Assert.Equal(SessionDigest(reference), SessionDigest(db));
         }
+        if (phase == "split" && baseline is not null)
+        {
+            var actual = MeasureWidth(root, path, baseline.Owner, split: true);
+            Assert.Equal(baseline.CoreHashes, actual.CoreHashes);
+            Assert.Equal(baseline.Sessions, actual.Sessions);
+            Assert.Equal((baseline.DeckId, baseline.DeckRevision), (actual.DeckId, actual.DeckRevision));
+        }
         var store = new L12PlatformStore(path);
+        if (baseline is not null)
+        {
+            // Give the split copy a unique final deck write. A reverse copy of
+            // the original seed or the schema-15 control must not pass.
+            var deck = Assert.Single(store.Decks(baseline.Owner));
+            if (phase == "split")
+            {
+                store.PrivateDeckObjectPersistenceEnabled = true;
+                deck = Rename(store, baseline.Owner, deck, "split-only");
+            }
+            Assert.Equal((baseline.DeckId, baseline.DeckRevision + 1, "split-only"),
+                (deck.Id, deck.Revision, deck.Name));
+        }
         if (phase == "back")
         {
             Assert.Equal(15, store.StorageStatus().SchemaVersion);
@@ -196,8 +327,13 @@ public sealed class SnapshotRehearsal
         Assert.Equal(reopened.Version, stale.Version);
         Assert.Equal(reopened.Sessions(owner).Select(s => s.Id).Order(), stale.Sessions(owner).Select(s => s.Id).Order());
 
-        // A full registration replaces the entire serialized core. Abort the
-        // second SQL write after the header CAS and verify the old pair survived.
+        // Registration alone can patch the suffix. Change one historical value
+        // on both attempts so the second SQL write must replace the full body.
+        static void ChangeHistory(L12PlatformStore target)
+        {
+            var row = History(target)[0]!;
+            row.GetType().GetProperty("PayloadJson")!.SetValue(row, JsonSerializer.Serialize(new string('b', 32768)));
+        }
         void Sql(string sql)
         {
             using var connection = Open(db, SqliteOpenMode.ReadWrite);
@@ -206,12 +342,16 @@ public sealed class SnapshotRehearsal
             command.ExecuteNonQuery();
         }
         Sql("CREATE TRIGGER stop_body BEFORE UPDATE ON platform_body BEGIN SELECT RAISE(ABORT,'injected'); END;");
-        Assert.Throws<L12PlatformStorageUnavailableException>(() => reopened.Register("layoutnew", Password));
+        ChangeHistory(reopened);
+        var aborted = Assert.Throws<L12PlatformStorageUnavailableException>(() => reopened.Register("layoutnew", Password));
+        Assert.Contains("injected", Assert.IsType<SqliteException>(aborted.InnerException).Message);
         Assert.Equal(patched, Check(db));
         Sql("DROP TRIGGER stop_body;");
         var retry = new L12PlatformStore(path);
+        ChangeHistory(retry);
         Assert.True(retry.Register("layoutnew", Password).Success);
         Assert.False(retry.LastSavePatchedCore);
+        Assert.False(retry.LastSaveReusedHistory);
         Assert.True(Check(db).Revision > patched.Revision);
         Assert.True(new L12PlatformStore(path).RehearseStorageRecovery().Success);
         Export(db, Path.Combine(root, "after.db"));

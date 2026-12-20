@@ -1,5 +1,10 @@
 # 十二军团简短交接
 
+## 2026-12-21 X88～X92　开局图标错峰与慢写归因
+
+- 基线 a1667fb1。只错峰固定图标，保留 619 ms 首操样本。两种站点统计串行方案均未采用。写入时间窗口仅由原管理端读取，参数与限制见 docs/PERFORMANCE-ARCHITECTURE-LOCK.md。
+- 分表最新修订回退已离线复核。生产构建及备份检查保持原结构，未切库、未部署。验收汇总及提交回执见 D:/GPT/Legion12/artifacts/x90-art1221/STATUS.md 与 source-sync.json。
+
 ## 2026-12-21 X83～X87　图片削峰与持久化写放大
 
 - 基线 eeae0e50。桌面手牌按像素选图，真实双房回归、前端检查组与两种本地构建通过。赛事回放的两处旧测试已同步。证据及同步回执见 D:/GPT/Legion12/artifacts/x85-burst1221/STATUS.md 与 source-sync.json。

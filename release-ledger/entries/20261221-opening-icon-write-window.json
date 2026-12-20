@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-opening-icon-write-window",
+  "date": "2026-12-21",
+  "audience": "internal",
+  "reason": "新局确认后错峰加载固定图标，并在已有后台指标中保留定长慢写记录。显示内容、访问统计口径和游戏操作不变。",
+  "paths": [
+    "opcgpro-vue/src/l12/OpeningTransition.vue",
+    "服务端WebSocket/TwelveLegions/L12ExperienceMetrics.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.CardFacts.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.GlobalAnalytics.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.cs"
+  ]
+}

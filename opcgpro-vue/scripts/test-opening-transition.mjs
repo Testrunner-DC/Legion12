@@ -96,7 +96,16 @@ try {
   await absent()
   // A new sandbox skips the initiative and mulligan stages. Its first
   // snapshot may arrive while /game is still fetching a lazy dependency.
-  for (const sandbox of [false,true]) {
+  const iconHints = page.locator('head link[rel="preload"][as="image"][href="/assets/l12/disaster-icon-source.png"]')
+  assert.equal(await iconHints.count(), 0, 'waiting, skipped, and disconnected rooms do not fetch art')
+  for (const [sandbox,network,expected] of [
+    [false,{effectiveType:'4g'},0],
+    [true,{effectiveType:'4g',saveData:true},0],
+    [true,{effectiveType:'3g'},0],
+    [true,{effectiveType:'4g'},1],
+    [true,{effectiveType:'4g'},1],
+  ]) {
+    await page.evaluate(value => Object.defineProperty(navigator,'connection',{configurable:true,value}), network)
     await page.evaluate(flag => {
       window.state.room = {roomCode:'QA',started:true,yourPlayerIndex:0,players:[],decks:[],sandbox:flag}
     }, sandbox)
@@ -106,6 +115,8 @@ try {
     })
     await page.waitForTimeout(250)
     assert.equal(await bridge.count(), Number(sandbox), 'only an opening sandbox may bridge direct Main')
+    assert.equal(await iconHints.count(),expected)
+    if (expected) assert.equal(await iconHints.getAttribute('fetchpriority'),'low')
     if (sandbox) {
       await bridge.click()
       await page.evaluate(() => {window.state.game = {...window.state.game,revision:2}})
@@ -114,6 +125,7 @@ try {
     await page.evaluate(() => { window.state.game = null; window.state.room = null })
     await absent()
   }
+  await page.evaluate(() => { delete navigator.connection })
   await found()
   await shown()
   await page.evaluate(() => {

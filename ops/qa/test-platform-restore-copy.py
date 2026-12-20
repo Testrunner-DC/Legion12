@@ -7,6 +7,7 @@ from pathlib import Path
 import sqlite3
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import unittest
@@ -109,6 +110,82 @@ class CopyTest(unittest.TestCase):
             self.assertEqual(db.execute("SELECT schema_version,storage_revision,business_version,snapshot_json "
                                         "FROM platform_state").fetchall(), [(15, 43, 39, changed)])
         self.assertEqual(self.db.execute("SELECT storage_revision FROM platform_state").fetchone(), (42,))
+
+    def test_split_archive_wal_reverse_and_verify_stopped_copy(self):
+        # Exercise a real archive boundary. Only synthetic files in the private
+        # test tree are packaged; never extract under member-provided paths.
+        self.copy("archive-source", 16)
+        source = self.root / "archive-source"
+        with closing(sqlite3.connect(source / "matches.db")) as matches:
+            columns = ",".join(name + " TEXT" for name in sorted(proof.SCHEMA_ANCHORS["matches.db"]))
+            matches.execute(f"CREATE TABLE matches({columns})")
+
+        def pack(directory, name, omit_wal=False):
+            archive = self.root / (name + ".tar.gz")
+            with tarfile.open(archive, "x:gz") as stream:
+                for filename in proof.PERSISTENT_NAMES:
+                    if omit_wal and filename == "platform.db-wal":
+                        continue
+                    file = directory / filename
+                    if file.exists():
+                        stream.add(file, arcname=filename, recursive=False)
+            return archive, proof.backup_digest(archive, time.monotonic())[1]
+
+        def recover(archive, sha, expected, name):
+            # The immutable expected facts come from the quiescent fixture,
+            # not from the possibly stale archive's own contents.
+            start = time.monotonic()
+            if proof.backup_digest(archive, start)[1] != sha:
+                raise ValueError("ARCHIVE_CHANGED")
+            if proof.canonical_facts(proof.snapshot_facts(archive, start)) != expected:
+                raise ValueError("ARCHIVE_INCOMPLETE")
+            restored = self.root / name
+            restored.mkdir()
+            with tarfile.open(archive, "r:gz") as stream:
+                for filename in expected:
+                    with stream.extractfile(filename) as data:
+                        (restored / filename).write_bytes(data.read())
+            if proof.canonical_facts(proof.persistent_facts(restored, start)) != expected:
+                raise ValueError("RESTORED_BYTES_CHANGED")
+            return restored
+
+        stale = pack(source, "stale")
+        with closing(sqlite3.connect(source / "platform.db", isolation_level=None)) as writer:
+            writer.executescript("""
+                PRAGMA journal_mode=WAL;
+                PRAGMA wal_autocheckpoint=0;
+                BEGIN IMMEDIATE;
+                INSERT INTO audit_entries VALUES(2,18);
+            """)
+            body = '{"demo":"仅存在于分表的新写入"}'
+            writer.execute("UPDATE platform_body SET snapshot_json=?", (body,))
+            writer.execute("UPDATE platform_state SET storage_revision=43,snapshot_sha256=?",
+                           (hashlib.sha256(body.encode()).hexdigest(),))
+            writer.commit()
+            expected = proof.canonical_facts(proof.persistent_facts(source, time.monotonic()))
+            self.assertIn("platform.db-wal", expected)
+            latest = pack(source, "latest")
+            missing = pack(source, "missing", omit_wal=True)
+
+        for label, pair, error in [("old", stale, "INCOMPLETE"), ("partial", missing, "INCOMPLETE"),
+                                   ("tampered", (latest[0], stale[1]), "CHANGED")]:
+            with self.subTest(label=label), self.assertRaisesRegex(ValueError, error):
+                recover(*pair, expected, label)
+            self.assertFalse((self.root / label).exists())
+        staged = recover(*latest, expected, "restored")
+        # The legacy verifier must still reject a split deployment.
+        with self.assertRaisesRegex(proof.ProofError, "SCHEMA_CONTRACT_REJECTED"):
+            proof.verify(staged, *latest, test_only=True)
+        self.assertEqual(self.copy("rollback", 15, staged / "platform.db")["from"], 16)
+        back = self.root / "rollback"
+        (back / "matches.db").write_bytes((staged / "matches.db").read_bytes())
+        with closing(sqlite3.connect((back / "platform.db").as_uri() + "?mode=ro", uri=True)) as db:
+            self.assertEqual(db.execute("SELECT storage_revision,snapshot_json FROM platform_state").fetchall(),
+                             [(43, body)])
+            self.assertEqual(db.execute("SELECT seq FROM audit_entries ORDER BY id").fetchall(), [(17,), (18,)])
+        receipt = proof.verify(back, *pack(back, "rollback-proof"), test_only=True)
+        self.assertTrue(receipt["verified"] and receipt["latestDatabaseAndWalEqualBackup"])
+        self.assertEqual(receipt["persistentFactMutations"], 0)
 
     def test_process_exit_preserves_source_and_only_publishes_complete_copies(self):
         # Keep an uncheckpointed source in both directions. The v16 source

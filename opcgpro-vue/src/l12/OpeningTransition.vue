@@ -2,12 +2,30 @@
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { l12State as state } from './net'
+import { deploymentPath } from './deploymentBase'
 
 const props = defineProps<{ sandbox: boolean }>()
 const route = useRoute()
 const router = useRouter()
 const visible = ref(false)
 const skipped = ref(false)
+// Only warm art shared by all boards, after the first authoritative state.
+// Let the browser reuse the native no-CORS image request when the route mounts.
+function warmBoardArt() {
+  try {
+    const network = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection
+    if (network?.saveData || (network?.effectiveType && network.effectiveType !== '4g')) return
+    const href = deploymentPath('/assets/l12/disaster-icon-source.png')
+    const hint = document.createElement('link')
+    hint.href = href
+    if (document.head.querySelector(`link[href="${href}"]`) || performance.getEntriesByName(hint.href, 'resource').length) return
+    hint.rel = 'preload'
+    hint.as = 'image'
+    hint.fetchPriority = 'low'
+    hint.onerror = () => hint.remove()
+    document.head.append(hint)
+  } catch { /* Asset hints must not block entry. */ }
+}
 const close = () => { visible.value = false }
 const errorOff = router.onError(close)
 const finishOff = router.afterEach((_to, _from, failure) => { if (failure) close() })
@@ -40,6 +58,7 @@ watch(() => {
   const continuing = sameSession && visible.value
     && (next.waiting || handoff || (next.opening && next.match === previous.match))
   visible.value = !!(next.preparing || fresh || continuing)
+  if (visible.value && sameSession && next.match && !previous.match) warmBoardArt()
   if (!visible.value) skipped.value = false
 }, { immediate: true })
 </script>
