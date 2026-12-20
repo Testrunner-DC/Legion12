@@ -332,7 +332,9 @@ function fixture({ owner = 0, mobile = false, initial = frame(1, [], owner) } = 
       const drafts = [{ event: { sequence }, draft: { card: card(source, owner),
         entryTransactionKey: entry ? 'entry:' + source : undefined } }]
       return run(`return (${nestedInitializer('zone', 'reservations', 'props.sequenceCoordinator.reserve')})`, {
-        drafts, pendingReservations, props: { sequenceCoordinator: coordinator, paused: board.modalPresentationPaused.value },
+        // One projected event cannot trigger the watcher's multi-event entry wake.
+        drafts, pendingReservations, wakeMixedEntry: false,
+        props: { sequenceCoordinator: coordinator, paused: board.modalPresentationPaused.value },
       })[0]
     },
     observe() { return { revision: props.game.revision, ownerPrompt: props.game.prompts[0]?.promptId,

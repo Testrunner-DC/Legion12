@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-battle-entry-motion",
+  "date": "2026-12-21",
+  "audience": "internal",
+  "reason": "普通开局按需加载管理面板，多张卡移动时共用棋盘观察器。玩法、权限、显示内容、动画时长和卡牌选择方式均未改动。",
+  "paths": [
+    "opcgpro-vue/src/l12/GamePage.vue",
+    "opcgpro-vue/src/l12/game/GameBoard.vue",
+    "opcgpro-vue/src/l12/CardDetailContent.vue",
+    "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue"
+  ]
+}

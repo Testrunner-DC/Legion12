@@ -12,8 +12,7 @@ import { gameOverTitle } from './game/logViewModel'
 import { runTarget } from './tutorial/g01Session'
 import { startRun } from './tutorial/g01Start'
 import TutorialTrial from './tutorial/TutorialTrial.vue'
-import GmPanel from './game/GmPanel.vue'
-import TournamentRefereePanel from './game/TournamentRefereePanel.vue'
+
 import TutorialGuidanceOverlay from './tutorial/TutorialGuidanceOverlay.vue'
 import { isMobileViewportExperience, landscapeTeleportTarget } from './mobileViewport'
 import OsirisVictorySequence from './game/OsirisVictorySequence.vue'
@@ -28,6 +27,10 @@ import { tutorialSceneSequence, guidedTutorialPersistenceState, loadGuidedTutori
 import { tutorialHandoffDecision, isTutorialTrial, type TutorialHandoffBinding } from './tutorial/tutorialCourse'
 import type { TutorialLessonId } from './types'
 
+// These tools are only mounted for authorized seats. Keep the catalog and
+// command controls out of the ordinary game route and its preload list.
+const GmPanel = defineAsyncComponent(() => import('./game/GmPanel.vue'))
+const TournamentRefereePanel = defineAsyncComponent(() => import('./game/TournamentRefereePanel.vue'))
 const DirectorBoard = defineAsyncComponent(() => import('./game/DirectorStage.vue'))
 const router = useRouter()
 const MatchmakingPanel = defineAsyncComponent(() => import('./site/BattleHubPage.vue'))

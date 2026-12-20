@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { cardTypeLabel, isHorizontalCardType } from './cardPresentation'
-import { displayCardNumber, type DeckCard } from './decks'
+import type { DeckCard } from './decks'
 import { factionLabel, isOfficialFaction } from './factionPresentation'
 import CardImage from './CardImage.vue'
 
@@ -50,7 +50,7 @@ function hasCostDimension(card: DeckCard) {
   <div class="card-detail-copy" :tabindex="focusableCopy ? 0 : undefined" :class="{ 'archive-modal-detail': layout === 'modal' }"
     :data-card-detail-context="showCatalogOnly ? 'catalog' : 'builder'" :data-card-detail-layout="layout">
     <p class="archive-number">
-      {{ displayCardNumber(card) }}<template v-if="showCatalogOnly && card.product"> · {{ card.product }}</template>
+      {{ card.number }}<template v-if="showCatalogOnly && card.product"> · {{ card.product }}</template>
     </p>
     <h2 :id="titleId">{{ card.nameZh }}</h2>
     <div class="archive-tags">

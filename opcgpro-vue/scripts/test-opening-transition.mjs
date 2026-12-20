@@ -23,6 +23,11 @@ try {
     args:['--disable-background-networking'], viewport:{ width:1280, height:720 } })
   const page = context.pages()[0] ?? await context.newPage()
   const errors = []
+  const tools = new Set()
+  page.on('request', request => {
+    const name = new URL(request.url()).pathname.split('/').pop()
+    if (['GmPanel.vue','TournamentRefereePanel.vue','SingleCardPicker.vue','CardChoiceField.vue'].includes(name)) tools.add(name)
+  })
   page.on('pageerror', error => { console.error(error.message); errors.push(error.name) })
   await page.route('**/*', route => {
     const url = new URL(route.request().url())
@@ -115,8 +120,27 @@ try {
   await absent()
   await page.locator('.initiative-skip').click({timeout:3500})
   await page.locator('.opening-action button[data-tutorial-choice=first]').click({trial:true,timeout:2500})
-  await page.evaluate(() => { window.state.game = {...window.state.game, matchId:'second'} })
+  await page.evaluate(() => { window.state.game = {...window.state.game, matchId:'second', phase:'Main', prompts:[]} })
   await absent()
+  assert.deepEqual([...tools], [], 'ordinary opening must not fetch the privileged panels or pickers')
+  // Synthetic changes of capability only. Do not send a command to the server.
+  await page.evaluate(() => {
+    window.state.room = {roomCode:'QA', started:true, yourPlayerIndex:0, players:[], decks:[], sandbox:true}
+  })
+  await page.locator('.gm-panel .card-choice').click({timeout:4000})
+  await page.locator('.single-card-picker').waitFor({state:'visible',timeout:3000})
+  assert.ok(tools.has('SingleCardPicker.vue') && tools.has('GmPanel.vue'))
+  assert.ok(!tools.has('TournamentRefereePanel.vue'))
+  await page.evaluate(() => { window.state.room.sandbox = false })
+  await page.locator('.gm-panel, .single-card-picker').first().waitFor({state:'detached',timeout:3000})
+  await page.evaluate(() => {
+    Object.assign(window.state, {spectating:true, observerView:'referee', refereeControlsEnabled:true})
+  })
+  await page.locator('.gm-open').click({timeout:4000})
+  await page.locator('.referee-controls textarea').waitFor({state:'visible', timeout:2500})
+  assert.ok(tools.has('TournamentRefereePanel.vue'))
+  await page.evaluate(() => { window.state.refereeControlsEnabled = false })
+  await page.locator('.gm-panel').waitFor({state:'detached',timeout:2500})
   assert.deepEqual(errors, [])
   console.log('Opening bridge passed: App, guards, skip, slow lazy route, production opening and first choice')
 } finally {

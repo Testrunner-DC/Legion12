@@ -1,5 +1,9 @@
 # 十二军团简短交接
 
+## 2026-12-21 X69～72　开局和移区
+
+42242e8d 上开展，合并导播 f44ea5f9。开局按需加载、移动观察和回应夹具已完成本地验证，未部署。两种提前写回均未采纳。按 TASK-LEDGER 的 X69-W 继续定位开局写入量，X70-LIVE、X71-LIVE 待授权环境验证。D:/GPT/Legion12/artifacts 下 x69-wal1221、x70-battle1221、x71-entry1221 的 STATUS.md 含证据。
+
 ## 2026-12-21 DIR-AIR-1220 导播节目控制
 
 以 42242e8d 为集成基线，承接 DIR-ORBS-1219 并完成导播评审改进。操作和用语见 DIRECTOR-OPERATIONS.md。C 打开控制台，F8 应急切出并静音，预选下一桌不打断当前节目。按 DIR-AIR-1220 台账查回归，源码同步结果见 D:/GPT/Legion12/artifacts/director-air-1220/sync.txt。DIR-AIR-LIVE 未做实播，未部署。

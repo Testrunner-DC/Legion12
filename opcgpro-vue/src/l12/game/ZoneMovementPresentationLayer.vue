@@ -48,7 +48,7 @@ type Movement = {
   coveredVisibilitySurface?: HTMLElement | null
   releaseTargetVisibility?: () => void
   presentationStarted?: boolean
-  destinationObserver?: MutationObserver
+  destinationObserver?: { root: HTMLElement; disconnect: () => void }
   playedCard: boolean
   legionEntry: boolean
   entrySimplified: boolean
@@ -879,24 +879,62 @@ function revealTarget(movement: Movement | null = active.value) {
     movement.coveredVisibilitySurface = undefined
   }
 }
+// The holder's show() already covered the current node synchronously.
+// Share only observation, never the individual card visibility leases.
+const destinationObservers = new WeakMap<HTMLElement, {
+  observer: MutationObserver
+  movements: Set<Movement>
+}>()
 function observeDestination(movement: Movement) {
+  const root = document.querySelector('[data-l12-game-stage]')
+  if (movement.destinationObserver?.root === root) return
   movement.destinationObserver?.disconnect()
   movement.destinationObserver = undefined
-  const coverCurrent = () => {
-    const destination = authorityVisibilityElement(movement)
-    if (destination instanceof HTMLElement) coverTarget(movement, destination)
-  }
-  coverCurrent()
-  const root = document.querySelector('[data-l12-game-stage]')
   if (!(root instanceof HTMLElement) || typeof MutationObserver === 'undefined') return
+  const lease = destinationObservers.get(root) ?? createDestinationObserver(root)
+  lease.movements.add(movement)
+  movement.destinationObserver = {
+    root,
+    disconnect() {
+      if (!lease.movements.delete(movement) || lease.movements.size) return
+      lease.observer.disconnect()
+      destinationObservers.delete(root)
+    },
+  }
+}
+function createDestinationObserver(root: HTMLElement) {
+  const movements = new Set<Movement>()
+  const coverCurrent = (records: MutationRecord[]) => {
+    // A text-only child list cannot add/remove a holder, replace its face
+    // or change its identity. Attribute-only slot reuse must still wake us.
+    if (!records.some(record => record.type === 'attributes'
+      || Array.from(record.addedNodes).some(node => node.nodeType === Node.ELEMENT_NODE)
+      || Array.from(record.removedNodes).some(node => node.nodeType === Node.ELEMENT_NODE))) return
+    // One delivery sees one DOM revision. Rebuild on every delivery and
+    // retain the first physical match, just like document.querySelector.
+    const byId = movements.size > 1 ? new Map<string, Element>() : null
+    if (byId) {
+      for (const element of document.querySelectorAll('[data-l12-game-stage] [data-card-instance-id]')) {
+        const id = element.getAttribute('data-card-instance-id')
+        if (id && !byId.has(id)) byId.set(id, element)
+      }
+    }
+    for (const movement of movements) {
+      if (byId) {
+        const target = byId.get(movement.card?.instanceId ?? '') ?? destinationElement(movement)
+        if (target instanceof HTMLElement) coverTarget(movement, target)
+      } else {
+        const destination = authorityVisibilityElement(movement)
+        if (destination instanceof HTMLElement) coverTarget(movement, destination)
+      }
+    }
+  }
   const observer = new MutationObserver(coverCurrent)
-  // PlayerMat keys formation slots, not the CardTile inside them. A reused
-  // destination can therefore become this instance through an attribute-only
-  // patch. Observe that identity attribute explicitly; never observe style,
-  // because acquiring the visibility lease writes style and would self-loop.
   observer.observe(root, { childList:true, subtree:true, attributes:true,
     attributeFilter:['data-card-instance-id'] })
-  movement.destinationObserver = observer
+  const group = { observer, movements }
+  destinationObservers.set(root, group)
+  return group
 }
 function coverTarget(movement: Movement, target: HTMLElement) {
   const visibilitySurface = resolveAuthoritativeCardVisibilitySurface(target)
