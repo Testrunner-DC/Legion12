@@ -17,15 +17,19 @@ public sealed partial class L12PlatformStore
         internal int CheckedRows { get; init; }
         private readonly SqliteConnection _connection;
         private readonly SqliteTransaction _transaction;
-        private readonly Dictionary<string, AuditContentIdentity> _verified;
+        private readonly Dictionary<string, AuditProof> _verified;
 
         internal ValidatedAuditAppend(SqliteConnection connection, SqliteTransaction transaction,
-            IEnumerable<AdminAuditRow> retained, IReadOnlySet<string> present)
+            IReadOnlyCollection<AdminAuditRow> retained, IReadOnlyDictionary<string, VerifiedAuditImage?> present)
         {
             _connection = connection;
             _transaction = transaction;
-            _verified = retained.Where(row => present.Contains(row.Id)).ToDictionary(
-                row => row.Id, AuditContentIdentity.Capture, StringComparer.Ordinal);
+            // Share only an immutable identity matched against this transaction's
+            // actual columns. Never authorize staged-only or evicted identities.
+            _verified = new(Math.Min(retained.Count, present.Count), StringComparer.Ordinal);
+            foreach (var row in retained)
+                if (present.TryGetValue(row.Id, out var proof))
+                    _verified.Add(row.Id, proof ?? new AuditProof(AuditContentIdentity.Capture(row)));
         }
 
         internal void RequireScope(SqliteConnection connection, SqliteTransaction transaction)
@@ -40,10 +44,15 @@ public sealed partial class L12PlatformStore
             if (!_verified.TryGetValue(row.Id, out var verified)) return false;
             // Rows are mutable staging objects. Reference equality is not proof;
             // compare every persisted value to its immutable validated identity.
-            if (verified != AuditContentIdentity.Capture(row))
+            if (!verified.MatchesStaged(row))
                 throw new InvalidDataException("独立审计事件同一标识存在冲突正文");
             return true;
         }
+    }
+
+    private class AuditProof(AuditContentIdentity identity)
+    {
+        internal bool MatchesStaged(AdminAuditRow row) => AuditContentIdentity.Capture(row) == identity;
     }
 
     private readonly record struct AuditContentIdentity(

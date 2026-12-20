@@ -268,14 +268,14 @@ for (const exit of ['grant', 'cancel', 'reset']) {
 // Exercise both possible winners without a real browser clock. The ordinary
 // entry is the only opt-in, and the normal timer must remain sufficient.
 function frameFixture(preferEntryFrame = true) {
-  const frames = new Map(), timers = [], api = {}
+  const frames = new Map(), timers = [], microtasks = [], api = {}
   let serial = 0
   const js = ts.transpileModule(source, { compilerOptions: {
     module:ts.ModuleKind.CommonJS, target:ts.ScriptTarget.ES2022,
   } }).outputText
-  new Function('exports', 'requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', js)(
+  new Function('exports', 'requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'queueMicrotask', js)(
     api, callback => { frames.set(++serial, callback); return serial },
-    id => frames.delete(id), callback => timers.push(callback))
+    id => frames.delete(id), callback => timers.push(callback), callback => microtasks.push(callback))
   const ownership = []
   const c = api.createPresentationSequenceCoordinator(undefined, (_, held) => ownership.push(held))
   const item = c.reserve(2, 20, { role:'entry-movement', visualKey:'card',
@@ -285,10 +285,16 @@ function frameFixture(preferEntryFrame = true) {
   const state = () => c.reservationState({ role:'entry-movement' })
   assert.equal(state(), 'pending', 'no grant before all watchers can reserve')
   assert.equal(frames.size, Number(preferEntryFrame))
-  return { c, item, grant, frames, state, ownership, tick: () => timers.shift()() }
+  assert.equal(microtasks.length, Number(preferEntryFrame))
+  return { c, item, grant, frames, state, ownership, flush: () => microtasks.splice(0).forEach(run => run()), tick: () => timers.shift()() }
 }
-for (const winner of ['frame', 'timer', 'no-opt-in']) {
+for (const winner of ['flush', 'frame', 'timer', 'no-opt-in']) {
   const f = frameFixture(winner !== 'no-opt-in')
+  if (winner === 'flush') {
+    f.flush()
+    assert.equal(f.state(), 'active')
+    assert.equal(f.frames.size, 0)
+  }
   if (winner === 'frame') {
     const [id, callback] = f.frames.entries().next().value
     f.frames.delete(id)
@@ -296,6 +302,7 @@ for (const winner of ['frame', 'timer', 'no-opt-in']) {
     assert.equal(f.state(), 'active')
   }
   f.tick()
+  f.flush()
   assert.equal(f.state(), 'active')
   assert.equal(f.frames.size, 0)
   ;(await f.grant)()
@@ -308,6 +315,8 @@ for (const interruption of ['pause', 'cancel', 'reset', 'earlier']) {
   if (interruption === 'reset') f.c.reset()
   if (interruption === 'earlier') f.c.reserve(1, 10)
   assert.equal(f.frames.size, 0, 'withdraw frame on ' + interruption)
+  f.flush()
+  assert.notEqual(f.state(), 'active')
   f.tick()
   assert.notEqual(f.state(), 'active')
   if (interruption === 'pause') {
@@ -319,4 +328,13 @@ for (const interruption of ['pause', 'cancel', 'reset', 'earlier']) {
   f.c.reset()
   assert.deepEqual(f.ownership, [true, false])
 }
-console.log('Presentation sequence coordinator passed, including both wakeups and 4 interruption scenarios')
+{
+  const f = frameFixture()
+  f.c.reserve(1, 10).cancel()
+  f.flush()
+  assert.equal(f.state(), 'pending', 'a cancelled predecessor still withdrew the shortcut')
+  f.tick()
+  ;(await f.grant)()
+  assert.deepEqual(f.ownership, [true, false])
+}
+console.log('Presentation sequence coordinator passed, including three wakeups and interruption scenarios')

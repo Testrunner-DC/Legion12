@@ -11,7 +11,7 @@ public sealed partial class L12PlatformStore
     // checks and the permission to append remain local to the current transaction.
     private static readonly ConditionalWeakTable<AdminAuditRow, VerifiedAuditImage> AuditImages = new();
 
-    private sealed class VerifiedAuditImage(AuditContentIdentity identity, byte[] image)
+    private sealed class VerifiedAuditImage(AuditContentIdentity identity, byte[] image) : AuditProof(identity)
     {
         // Bounded per live row. Large records and non-TEXT storage classes always
         // take the ordinary validator. Keep field boundaries, NULL and empty distinct.
@@ -50,7 +50,7 @@ public sealed partial class L12PlatformStore
 
         internal bool Matches(SqliteDataReader reader, AdminAuditRow row)
         {
-            if (AuditContentIdentity.Capture(row) != identity) return false;
+            if (!MatchesStaged(row)) return false;
             var statement = reader.Handle!;
             var offset = Header;
             for (var i = 0; i < Columns; i++)

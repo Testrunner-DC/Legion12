@@ -344,7 +344,19 @@ const server = await createServer({ root, configLoader: 'runner', cacheDir, logL
         return inject(code, 'context = new Constructor()', 'const start = performance.timeOrigin + performance.now(); context = new Constructor(); window.pairedAudioContext = context; window.pairedAudioInit = performance.timeOrigin + performance.now() - start; window.pairedAudioStarts?.push([start, performance.timeOrigin + performance.now()])')
       if (id.endsWith('/src/l12/game/presentationSequenceCoordinator.ts')) {
         const marker = 'entryFrame = requestAnimationFrame(() => {'
-        return inject(code, marker, marker + `
+        const shortcut = "if (typeof queueMicrotask === 'function') queueMicrotask(() => {"
+        const scheduled = process.env.L12_PAIRED_ENTRY_FRAME_ONLY === '1'
+          ? inject(code, shortcut, 'if (false) queueMicrotask(() => {') : code
+        const slots = inject(scheduled, 'active = next', `active = next
+          const stageLog = window.pairedStages
+          const stageSlot = stageLog && Object.keys(stageLog).filter(k => k.startsWith('GrantSlot')).length
+          const slot = stageSlot + 'P' + next.priority
+          if (stageLog) stageLog['GrantSlot' + slot] = performance.timeOrigin + performance.now()`)
+        const traced = inject(slots, 'releaseVisualOwner(next)', `
+          if (stageLog && stageLog === window.pairedStages)
+            stageLog['ReleaseSlot' + slot] = performance.timeOrigin + performance.now()
+          releaseVisualOwner(next)`)
+        return inject(traced, marker, marker + `
           if (window.pairedStages) window.pairedStages.EntryFrame ??= performance.timeOrigin + performance.now()`)
       }
       if (id.endsWith('/src/l12/game/ZoneMovementPresentationLayer.vue')) {
@@ -470,6 +482,9 @@ try {
     return button
   }))
   await first.click()
+  const targetEntry = process.env.L12_PAIRED_ENTRY_TARGET
+  assert.ok(!targetEntry || (!seekDecision && ['S01-0002', 'S01-0109'].includes(targetEntry)))
+  let targetMatched = false
   async function measureClick(actor, button, play = false, decision = false) {
     await button.click({ trial: true })
     await both(p => p.waitForFunction(() => window.pair.idle()))
@@ -526,6 +541,8 @@ try {
     console.log('sample ' + JSON.stringify({
       ...stages('actor', own), ...stages('peer', peer),
       play: Number(play), decision: Number(decision), cpuRate, motionIndex, entryTimerOnly: Number(entryTimerOnly),
+      entryFrameOnly: Number(process.env.L12_PAIRED_ENTRY_FRAME_ONLY === '1'),
+      targetMatched: Number(play && targetMatched),
       publishedArt: Number(!!artRoot), ownArt: own.art, peerArt: peer.art,
       actorHandReads: own.handReads, peerHandReads: peer.handReads,
       ownEntryMs: own.entryDuration, peerEntryMs: peer.entryDuration,
@@ -574,7 +591,7 @@ try {
       const actor = sides.findIndex(side => side.seat === side.active)
       assert.ok(actor >= 0 && sides[0].active === sides[1].active)
       const page = pages[actor]
-      const index = await page.evaluate(({ seekDecision, turn }) => {
+      const index = await page.evaluate(({ seekDecision, turn, targetEntry }) => {
         const { game } = window.pair.net.l12State
         if (game.phase !== 'Main' || game.you !== game.activePlayer) return -1
         const hand = game.players[game.you].hand
@@ -584,9 +601,11 @@ try {
         // The regression's host can play the optional four-cost entry on
         // turn four. Never force the draw or count a miss as a hit.
         if (seekDecision && turn < 4) return find('S01-0108')
+        if (targetEntry && turn < 4) return find(targetEntry)
         return find()
-      }, { seekDecision, turn })
+      }, { seekDecision, turn, targetEntry })
       if (index >= 0) {
+        targetMatched = !!targetEntry && turn < 4
         await page.locator('.hand-card-wrap.playable').nth(index).click()
         const slot = page.locator('.formation-slot.available[data-tutorial-player-index="' + sides[actor].seat + '"]').first()
         const responder = await measureClick(actor, slot, true)

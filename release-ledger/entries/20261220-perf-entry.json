@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "20261220-perf-entry",
+  "date": "2026-12-20",
+  "audience": "players",
+  "title": "缩短普通军团登场前的等待",
+  "changes": [
+    {
+      "category": "battle",
+      "paths": [
+        "opcgpro-vue/src/l12/game/presentationSequenceCoordinator.ts"
+      ],
+      "text": "使用快速或关闭动画时，普通军团单独登场前的等待缩短。标准动画时长不变。"
+    }
+  ]
+}

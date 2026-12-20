@@ -164,6 +164,41 @@ public sealed class IncrementalReadAuditTests
     }
 
     [Theory]
+    [InlineData(12)]
+    [InlineData(4096)]
+    public void AppendRejectsPostMergeMutationForBothWarmAndOversizedRows(int size)
+    {
+        using var f = new RankedIdentityFixture();
+        var store = f.Store;
+        Append(store, f.Admin, new string('x', size));
+        if (size < 2048) WarmAuditMerge(f);
+        else store.ApplyResponsePreference(f.Admin.Id, L12GameEngine.ValidOnlyResponseMode, "audit-large");
+        var before = AuditLedgerDigest(store);
+        var revision = store.Version;
+        var edited = false;
+        store.StorageFailureInjector = stage =>
+        {
+            if (stage != "before-audit-append") return;
+            var data = typeof(L12PlatformStore).GetProperty("_data", Private)!.GetValue(store)!;
+            var audits = (System.Collections.IEnumerable)data.GetType().GetProperty("AdminAudit")!.GetValue(data)!;
+            var row = audits.Cast<object>().Single(r => (string?)r.GetType().GetProperty("Category")!.GetValue(r) == "analytics");
+            var date = row.GetType().GetProperty("CreatedAt")!;
+            var original = (DateTimeOffset)date.GetValue(row)!;
+            date.SetValue(row, original.ToOffset(original.Offset == TimeSpan.Zero ? TimeSpan.FromHours(1) : TimeSpan.Zero));
+            edited = true;
+        };
+        try
+        {
+            Assert.Throws<L12PlatformStorageUnavailableException>(() =>
+                store.ApplyResponsePreference(f.Admin.Id, L12GameEngine.DefaultResponseMode, "audit-offset"));
+        }
+        finally { store.StorageFailureInjector = null; }
+        Assert.True(edited);
+        Assert.Equal(revision, store.Version);
+        Assert.Equal(before, AuditLedgerDigest(store));
+    }
+
+    [Theory]
     [InlineData("body")]
     [InlineData("digest")]
     [InlineData("body-and-digest")]

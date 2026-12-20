@@ -257,7 +257,8 @@ export function createPresentationSequenceCoordinator(
         item.ready = true
         schedulePump()
         // A lone public entry is ready only after the Vue batch and its visual
-        // handoff. Race the normal task at the next frame, never synchronously.
+        // handoff. Its caller already awaited nextTick, so race the frame and
+        // timer at the end of this continuation, never synchronously.
         // A second reservation withdraws this shortcut, even if it later cancels.
         if (options.preferEntryFrame && item.role === 'entry-movement' && item.visualOwner
           && !active && !item.paused && pending.size === 1 && pending.has(item)
@@ -266,6 +267,15 @@ export function createPresentationSequenceCoordinator(
           entryFrame = requestAnimationFrame(() => {
             entryFrame = undefined
             if (pending.size === 1 && pending.has(item) && item.role === 'entry-movement') pump()
+          })
+          // The frame handle is the revocable ticket. Another reservation,
+          // pause, reset or timer win invalidates both early wakeups.
+          const ticket = entryFrame
+          if (typeof queueMicrotask === 'function') queueMicrotask(() => {
+            if (entryFrame !== ticket || pending.size !== 1 || !pending.has(item)
+              || item.role !== 'entry-movement' || item.paused || active) return
+            cancelEntryFrame()
+            pump()
           })
         }
         return granted

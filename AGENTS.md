@@ -37,6 +37,8 @@ Accuracy and completeness outrank speed and token cost on this project. Every cl
 
 ## Generated-output placement (user reaffirmed 2026-10-16)
 
+- At local batch close after generating release packages or independent builds, the integrator runs the due check in docs/STORAGE-GOVERNANCE.md (STORE-02). Observe the preview and protected versions before applying the fixed retirement rules. This is independent of deployment and never includes remote backups.
+
 - Do not create project build, browser-profile, acceptance, capture, package or large temporary outputs physically on C. Source being on D does not prove the output location. Use governed D paths for active cache/evidence and E for long-term archives; resolve every ancestor junction before validating the actual drive.
 - At every custom acceptance/probe entry, dot-source `ops/windows/L12GeneratedStorage.ps1` and call `Assert-L12GeneratedPath` on the selected output root before creating files. The build initializer applies the same guard to cache/dependency/evidence/archive roots and sets TEMP/TMP/TMPDIR. Reuse existing valid evidence instead of producing another copy.
 - `Initialize-L12BuildEnvironment.ps1` changes dependency/temp environment, not MSBuild output locations. Custom `dotnet test` calls must use `Invoke-L12TestRun` and explicitly bind build outputs to a validated primary-cache root (the existing `--artifacts-path` pattern); a pinned existing assembly may instead use `--no-build --no-restore`. Do not assume a D checkout's default `bin/obj` is the governed active cache, or relabel a direct run as supervised after the fact.

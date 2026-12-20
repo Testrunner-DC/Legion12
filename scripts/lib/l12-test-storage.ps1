@@ -82,6 +82,20 @@ function Invoke-L12TestRun {
     } else {
         $trx = Join-Path $results $filenameMatch.Groups[1].Value
     }
+    # Index successful new independent builds only. Failure to index is a
+    # reason to retain the build, never a reason to fail a test run.
+    $independent = $null
+    $option = [array]::IndexOf($Arguments,'--artifacts-path')
+    if ([IO.Path]::DirectorySeparatorChar -eq '\' -and $option -gt 0 -and $option+1 -lt $optionBoundary -and
+        $Arguments[$option+1] -match '^D:[\\/]GPT[\\/]Legion12[\\/]cache[\\/]primary[\\/]' -and
+        $Arguments[$option+1] -notmatch '[\\/]q[\\/][0-9a-f]{12}$') {
+        try {
+            . (Join-Path $PSScriptRoot '../../ops/windows/L12GeneratedStorage.ps1')
+            . (Join-Path $PSScriptRoot 'l12-build-retirement.ps1')
+            $independent = Initialize-L12BuildTracking -ArtifactsPath $Arguments[$option+1]
+            if ($independent) { $record['independentBuild']=$independent }
+        } catch { Write-Warning 'Build retirement tracking unavailable. Retain this output.' }
+    }
     try {
         if (Test-Path -LiteralPath $trx) { throw 'Existing TRX cannot prove this run; data retained.' }
         $env:TEMP=$run; $env:TMP=$run; $env:TMPDIR=$run; $env:L12_TEST_TEMP_ROOT=$run
@@ -136,5 +150,9 @@ function Invoke-L12TestRun {
         $env:TEMP=$oldTemp; $env:TMP=$oldTmp; $env:TMPDIR=$oldTmpdir; $env:L12_TEST_TEMP_ROOT=$oldRunTemp
         $record['completedAtUtc']=[DateTimeOffset]::UtcNow.ToString('O')
         $record | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $receiptPath -Encoding utf8
+        if ($independent -and $record.status -eq 'success') {
+            try { Register-L12SuccessfulBuild -ArtifactsPath $independent -ReceiptPath $receiptPath }
+            catch { Write-Warning 'Build retirement registration failed. Retain this output.' }
+        }
     }
 }

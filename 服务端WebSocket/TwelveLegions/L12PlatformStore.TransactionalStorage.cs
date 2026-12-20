@@ -1017,7 +1017,7 @@ public sealed partial class L12PlatformStore
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         var existing = data.AdminAudit.ToDictionary(row => row.Id, StringComparer.Ordinal);
-        var present = new HashSet<string>(existing.Count, StringComparer.Ordinal);
+        var present = new Dictionary<string, VerifiedAuditImage?>(existing.Count, StringComparer.Ordinal);
         var reused = 0;
         void MergeRows()
         {
@@ -1029,11 +1029,12 @@ public sealed partial class L12PlatformStore
                 if (SQLitePCL.raw.sqlite3_column_type(reader.Handle!, 0) != SQLitePCL.raw.SQLITE_TEXT)
                     throw new InvalidDataException("独立审计事件标识必须为文本");
                 var id = reader.GetString(0);
-                if (!present.Add(id)) throw new InvalidDataException("独立审计事件标识重复");
+                if (!present.TryAdd(id, null)) throw new InvalidDataException("独立审计事件标识重复");
                 existing.TryGetValue(id, out var previous);
                 if (previous is not null && AuditImages.TryGetValue(previous, out var proof)
                     && proof.Matches(reader, previous))
                 {
+                    if (prepareAppend) present[id] = proof;
                     reused++;
                     continue;
                 }
@@ -1072,7 +1073,7 @@ public sealed partial class L12PlatformStore
             if (present.Count == 5000 && existing.Count > present.Count)
             {
                 command.CommandText = auditColumns + " WHERE id IN (SELECT value FROM json_each($ids));";
-                command.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(existing.Keys.Where(id => !present.Contains(id))));
+                command.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(existing.Keys.Where(id => !present.ContainsKey(id))));
                 MergeRows();
             }
         }

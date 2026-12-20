@@ -1,0 +1,100 @@
+[CmdletBinding()]
+param([string]$FixtureParent='D:\GPT\Legion12\cache\primary\store02b')
+$ErrorActionPreference='Stop'
+Set-StrictMode -Version Latest
+. "$PSScriptRoot/../ops/windows/L12GeneratedStorage.ps1"
+. "$PSScriptRoot/lib/l12-build-retirement.ps1"
+$base = [IO.Path]::GetFullPath($FixtureParent)
+$fixture = Join-Path $base ('build-fixture-'+[guid]::NewGuid().ToString('N'))
+$null = Assert-L12GeneratedPath $fixture
+$index = Get-L12BuildIndex $fixture
+$cache = Join-Path $fixture 'cache/primary/batch'
+function Assert-Case([bool]$ok,[string]$reason) { if (!$ok) { throw $reason } }
+function New-FixtureBuild([string]$name,[int]$age) {
+    $path = Join-Path $cache $name
+    $started = Initialize-L12BuildTracking $fixture $path
+    Assert-Case ($started -eq $path) 'new build not tracked'
+    $timestamp = [datetimeoffset]::UtcNow.AddDays(-$age)
+    $runId = 'test-'+[guid]::NewGuid().ToString('N')
+    $proof = Join-Path $fixture "artifacts/evidence/$runId"
+    $null = New-Item -ItemType Directory -Path "$path/bin","$path/obj",$proof
+    $dll = Join-Path $path 'bin/TwelveLegions.Tests.dll'
+    Set-Content -LiteralPath $dll -Value 'synthetic'
+    Set-Content -LiteralPath "$path/obj/TwelveLegions.Tests.csproj.FileListAbsolute.txt" -Value $dll
+    [IO.File]::SetLastWriteTimeUtc($dll,$timestamp.UtcDateTime)
+    $receipt = Join-Path $proof 'receipt.json'
+    [ordered]@{
+        schema=1;runId=$runId;independentBuild=$path;startedAtUtc=$timestamp.AddHours(-1);completedAtUtc=$timestamp
+        status='success';exitCode=0;counters=@{total=1;passed=1;executed=1;failed=0;skipped=0}
+    } | ConvertTo-Json | Set-Content -LiteralPath $receipt
+    Register-L12SuccessfulBuild -Root $fixture -ArtifactsPath $path -ReceiptPath $receipt
+    [IO.File]::SetLastWriteTimeUtc("$index/$runId.json",$timestamp.UtcDateTime)
+    $receipt
+}
+function Get-CimInstance { [pscustomobject]@{ProcessId=-1;Name=$script:processName;CommandLine='fixture'} }
+$script:processName='dotnet.exe'
+foreach ($case in 'clean','tainted','guarded','linked','marked','changed','reused','locked','unknown') {
+    $proof = New-FixtureBuild $case 16
+    if ($case -eq 'tainted') { (Get-Content $proof -Raw).Replace('success','retained') | Set-Content $proof }
+}
+$null = New-FixtureBuild 'older' 12
+$null = New-FixtureBuild 'latest' 10
+$null = New-Item -ItemType File -Path "$cache/marked/PINNED","$cache/guarded/.keep","$cache/unknown/bin/unknown.db"
+$null = Initialize-L12BuildTracking $fixture "$cache/reused"
+$changed = "$cache/changed/bin/TwelveLegions.Tests.dll"
+$mtime = [IO.File]::GetLastWriteTimeUtc($changed)
+Set-Content $changed 'alteration'
+[IO.File]::SetLastWriteTimeUtc($changed,$mtime)
+$outside = New-Item -ItemType Directory -Path "$fixture/outside"
+Set-Content "$fixture/outside/keep.txt" 'safe'
+$link = New-Item -ItemType Junction -Path "$cache/linked/bin/redirect" -Target $outside.FullName
+$lock = [IO.File]::Open("$cache/locked/bin/TwelveLegions.Tests.dll",'Open','Read','None')
+try {
+    $blocked = @(Invoke-L12BuildRetirement -Root $fixture -Apply)
+    Assert-Case ($blocked.Count -eq 11 -and 'retired' -notin $blocked.status) 'busy protection'
+    $script:processName='idle.exe'
+    $preview = @(Invoke-L12BuildRetirement -Root $fixture)
+    Assert-Case (@($preview | Where-Object status -eq 'eligible').Count -eq 1 -and
+        (Test-Path "$cache/clean/bin")) 'read-only inventory or recent pair'
+    $removed = @(Invoke-L12BuildRetirement -Root $fixture -Apply | Where-Object status -eq 'retired')
+    Assert-Case ($removed.Count -eq 1 -and !(Test-Path "$cache/clean/bin") -and
+        (Test-Path "$cache/clean/obj") -and (Test-Path "$fixture/outside/keep.txt")) 'incorrect scope'
+    $null = New-FixtureBuild 'oldest-fresh' 6
+    $null = New-FixtureBuild 'newer-fresh' 4
+    $null = New-FixtureBuild 'newest-fresh' 2
+    $second = @(Invoke-L12BuildRetirement -Root $fixture -Apply | Where-Object status -eq 'retired')
+    Assert-Case ($second.Count -eq 2 -and (Test-Path "$cache/oldest-fresh/bin")) 'minimum age or retirement count'
+    Assert-Case (@(Invoke-L12BuildRetirement -Root $fixture -Apply | Where-Object status -eq 'retired').Count -eq 0) 'repeat retirement'
+} finally {
+    $lock.Dispose()
+    if ($link.FullName -eq (Join-Path $cache 'linked/bin/redirect') -and $link.LinkType -eq 'Junction') { $link.Delete() }
+}
+
+# Drive the existing TRX supervisor, keeping both tracking hooks scoped to this
+# fixture. The deeply nested build is outside the production depth allowlist.
+function Invoke-FixtureTest {
+    param([Parameter(ValueFromRemainingArguments)][string[]]$TestArgs)
+    $dest=$TestArgs[[array]::IndexOf($TestArgs,'--artifacts-path')+1]
+    $output=$TestArgs[[array]::IndexOf($TestArgs,'--results-directory')+1]
+    $null=New-Item -ItemType Directory -Path "$dest/bin","$dest/obj"
+    $file=Join-Path $dest 'bin/TwelveLegions.Tests.dll'
+    Set-Content -LiteralPath $file -Value 'synthetic'
+    Set-Content -LiteralPath "$dest/obj/TwelveLegions.Tests.csproj.FileListAbsolute.txt" -Value $file
+    "<TestRun><ResultSummary><Counters total='1' passed='1' executed='1' failed='0' notExecuted='0'/></ResultSummary></TestRun>" |
+        Set-Content -LiteralPath "$output/pass-proof.trx"
+    $global:LASTEXITCODE=0
+}
+& {
+    $PSDefaultParameterValues=@{'Initialize-L12BuildTracking:Root'=$fixture;'Register-L12SuccessfulBuild:Root'=$fixture}
+    $dest=Join-Path $cache 'scope/first/sub/run1'
+    Invoke-L12TestRun -Executable 'Invoke-FixtureTest' -Arguments @('test','fixture.csproj','--artifacts-path',$dest) -TemporaryBase "$fixture/test-temp" -EvidenceBase "$fixture/artifacts/supervised"
+    $registration=@(Get-ChildItem -LiteralPath $index -Filter 'test-*.json' | ForEach-Object {Get-Content $_.FullName -Raw | ConvertFrom-Json} | Where-Object build -eq $dest)
+    Assert-Case ($registration.Count -eq 1) 'automatic registration'
+    $null=Initialize-L12BuildTracking -ArtifactsPath $dest
+    Assert-Case ((Get-ChildItem -LiteralPath $index -Filter '*.reused').Count -eq 2) 'reuse protection'
+}
+Assert-Case ((Resolve-Path -LiteralPath $fixture).Path -eq $fixture -and
+    (Split-Path $fixture -Parent) -eq $base -and (Split-Path $fixture -Leaf) -match '^build-fixture-[0-9a-f]{32}$') 'cleanup scope'
+$null = @(Get-L12PlainTestTree $fixture)
+Remove-Item -LiteralPath $fixture -Recurse -Force
+Write-Host '[STORE-02B] 14 retention fixtures + supervisor registration passed. Success, retention, altered receipts, unknown data, process, junction, exclusive handle, reuse, repeat.'
