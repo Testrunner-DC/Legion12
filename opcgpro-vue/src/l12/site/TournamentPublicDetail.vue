@@ -122,7 +122,7 @@ async function saveSchedule() {
   finally { scheduleBusy.value = false }
 }
 watch([tournament, () => platformState.token, () => platformState.account?.id], () => { void loadScheduleSuggestion() }, { flush: 'sync' })
-function login() { void router.push({ name: 'me', query: { redirect: route.fullPath } }) }
+function login() { void router.push({ name: 'me', query: { redirect: tournament.value?.status === 'completed' ? router.resolve({name:'tournament-detail',params:{code:tournament.value.code},query:{replays:'1'}}).fullPath : route.fullPath } }) }
 async function copyLink() {
   try { await navigator.clipboard.writeText(location.href); notice.value = '赛事链接已复制' }
   catch { notice.value = '无法复制，请复制浏览器地址栏中的链接' }
@@ -177,6 +177,7 @@ onBeforeUnmount(() => { visibleTournamentRead.dispose(); window.clearTimeout(reg
         :swiss="tournament.format === 'swiss' || tournament.format === 'swiss-cut'" />
       <TournamentPairingRules :policy="tournament.pairingPolicy" />
       <TournamentAnnouncement :tournament-id="tournament.code" :version="0" :announcement="tournament.announcement" :can-edit="false" :busy="false" />
+      <button v-if="tournament.status === 'completed'" class="primary" @click="login">登录查看对局回放</button>
       <nav class="tabs" aria-label="赛事详情"><button v-for="item in tabs" :key="item[0]" :class="{ active: tab === item[0] }" :aria-current="tab === item[0] ? 'page' : undefined" @click="tab = item[0]">{{ item[0] === 'standings' && tournament.status === 'completed' && tournament.registrationVisibility === 'public' ? '排名与战报' : item[1] }}</button></nav>
       <p v-if="notice" class="notice" role="status">{{ notice }}</p>
       <section v-if="tab === 'overview'" class="panel facts">

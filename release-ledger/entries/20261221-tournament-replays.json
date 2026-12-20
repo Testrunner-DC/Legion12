@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-tournament-replays",
+  "date": "2026-12-21",
+  "audience": "players",
+  "title": "赛事对局回放",
+  "changes": [
+    {
+      "category": "tournaments",
+      "paths": [
+        "opcgpro-vue/src/l12/ReplayPage.vue",
+        "opcgpro-vue/src/l12/playerReplayArchive.ts",
+        "opcgpro-vue/src/l12/site/TournamentAccountDetail.vue",
+        "opcgpro-vue/src/l12/site/TournamentPublicDetail.vue",
+        "opcgpro-vue/src/l12/site/TournamentReplays.vue",
+        "opcgpro-vue/src/l12/site/TournamentSummaryList.vue",
+        "opcgpro-vue/src/router/index.ts",
+        "服务端WebSocket/TwelveLegions/L12TournamentReplays.cs",
+        "服务端WebSocket/TwelveLegions/L12WebSocketServer.cs",
+        "服务端WebSocket/TwelveLegions/MatchRecorder.AdminQueries.cs",
+        "服务端WebSocket/TwelveLegions/MatchRecorder.PlayerReplayRetention.cs"
+      ],
+      "text": "赛事完赛后，登录即可在赛事详情的「对局回放」中按轮次、选手名或桌号查找可观看的对局。原局和重赛分别展示，观众视角隐藏双方手牌。"
+    }
+  ]
+}

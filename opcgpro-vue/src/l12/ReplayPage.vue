@@ -11,7 +11,7 @@ import { adminReplayDetail, consumeImportedReplay, parseReplayPayload, readRepla
 import { isMobileDeviceExperience, landscapeTeleportTarget } from './mobileViewport'
 import { buildReplayIndex, createReplayIndexAccumulator, type ReplayIndexCategory } from './replayIndex'
 import { ReplayArchiveLoader } from './replayArchiveLoader'
-import { createPlayerReplayReader } from './playerReplayArchive'
+import { createPlayerReplayReader, createTournamentReplayReader } from './playerReplayArchive'
 import { recordedMatchOutcome } from './replayOutcome'
 
 import { feedbackScene, locateFrame } from './site/feedbackScene'
@@ -52,6 +52,7 @@ let blockedStep: number | null = null
 let disposed = false
 let indexBuilder = createReplayIndexAccumulator(null, true)
 const replayPresentationBusy = ref(false)
+const tournamentReplay = computed(() => route.name === 'tournament-replay')
 const isAdminReplay = computed(() => route.name === 'admin-match-replay')
 const loadingReplayPage = computed(() => { archiveVersion.value; return Boolean(archive.value?.loading) })
 const replayIssue = computed(() => { archiveVersion.value; return archive.value?.issue ?? null })
@@ -110,7 +111,7 @@ const visibleRoundStarts = computed(() => {
 const totalSteps = computed(() => { archiveVersion.value; return archive.value?.total ?? detail.value?.commands.length ?? 0 })
 const atFirst = computed(() => selectedStep.value <= 0)
 const atLast = computed(() => selectedStep.value >= totalSteps.value - 1)
-const returnLabel = computed(() => isAdminReplay.value ? '返回后台对局档案' : '返回对局记录')
+const returnLabel = computed(() => tournamentReplay.value ? '返回赛事回放' : isAdminReplay.value ? '返回后台对局档案' : '返回对局记录')
 const replayResult = computed(() => {
   if (!detail.value || !currentGame.value || !atLast.value) return null
   const window = replayWindow.value
@@ -122,7 +123,7 @@ const replayResult = computed(() => {
       result: outcome.kind === 'decided' ? outcome.winner === index ? '胜' : '负'
         : outcome.kind === 'invalid' ? '无效' : outcome.kind === 'draw' ? '平' : '无法确认' })) }
 })
-function requiresVerifiedAccount() { return route.name === 'admin-match-replay' || route.name === 'match-replay' }
+function requiresVerifiedAccount() { return tournamentReplay.value || route.name === 'admin-match-replay' || route.name === 'match-replay' }
 function replayReadAuthorized() { return !requiresVerifiedAccount() || authState.verified }
 function isCurrentRead(generation: number) { return !disposed && generation === readGeneration && replayReadAuthorized() }
 function clearReadSession() {
@@ -146,7 +147,7 @@ watch(() => authState.verified, () => {
   if (!requiresVerifiedAccount()) return
   clearReadSession(); error.value = '账号或权限已变化，请返回重新打开回放'
 }, { flush: 'sync' })
-watch([() => route.name, () => route.params.matchId],
+watch([() => route.name, () => route.params.matchId, () => route.params.code],
 () => { clearReadSession(); error.value = '回放入口已变化，请重新打开' }, { flush: 'sync' })
 watch(() => route.query, (query, previous) => {
   if (!archive.value || (query.locate === previous.locate && query.at === previous.at)) return
@@ -229,14 +230,16 @@ async function loadReplay() {
         archive.value = loader
         loader.seed(plan.observe(firstPage))
       }
-    } else if (route.name === 'match-replay') {
+    } else if (route.name === 'match-replay' || tournamentReplay.value) {
       const matchId = String(route.params.matchId ?? '')
       if (matchId) {
-        const read = createPlayerReplayReader(matchId)
+        const read = tournamentReplay.value ? createTournamentReplayReader(String(route.params.code), matchId)
+          : createPlayerReplayReader(matchId)
         const firstPage = await read(undefined, controller.signal)
         if (!isCurrentRead(generation)) return
         detail.value = { match: firstPage.match, commands: [], viewerPlayerIndex: firstPage.viewerPlayerIndex }
-        indexBuilder = createReplayIndexAccumulator(firstPage.viewerPlayerIndex, false)
+        indexBuilder = tournamentReplay.value ? createReplayIndexAccumulator(null, false)
+          : createReplayIndexAccumulator(firstPage.viewerPlayerIndex, false)
         const loader = new ReplayArchiveLoader(read, {
           matchId,
           onPage: (commands, start) => indexBuilder.append(commands, start),
@@ -261,6 +264,10 @@ async function loadReplay() {
     if (route.query.locate) await locateFeedback(generation)
   } catch (reason) {
     if (!isCurrentRead(generation)) return
+    if (tournamentReplay.value && reason instanceof PlatformRequestError && [403,404,410].includes(reason.status)) {
+      error.value = '这场赛事回放不可用或已更改查看权限，请返回赛事查看。'
+      return
+    }
     if (route.name === 'match-replay' && reason instanceof PlatformRequestError && reason.status === 404) {
       error.value = '当前账号找不到这场回放。个人回放仅保留 7 天内最近 10 场。'
       return
@@ -392,6 +399,10 @@ function setPlaybackSpeed(speed: 1 | 2 | 3) {
 }
 function returnFromReplay() {
   stop()
+  if (tournamentReplay.value) {
+    void router.push({ name:'tournament-detail', params:{code:route.params.code}, query:{replays:'1',round:route.query.round} })
+    return
+  }
   if (isAdminReplay.value) {
     router.push({ name: 'admin', query: { ...route.query, section: 'matches', matchId: detail.value?.match.matchId } }); return
   }
@@ -437,7 +448,7 @@ async function copyStepLink() {
   if (!requiresVerifiedAccount() || !currentGame.value || !replayReadAuthorized()) return
   const generation = readGeneration
   const step = selectedStep.value + 1
-  const path = router.resolve({ name: route.name!, params: { matchId: route.params.matchId }, query: { locate: 'step', at: String(step) } }).href
+  const path = router.resolve({ name: route.name!, params: route.params, query: { locate: 'step', at: String(step) } }).href
   const link = new URL(path, window.location.href).href
   fallbackLink.value = linkStatus.value = ''
   try {
@@ -471,7 +482,7 @@ function openReplayFeedback() {
 
     <Teleport v-if="!mobileReplayBlocked" :to="landscapeTeleportTarget()">
       <div class="replay-route-controls">
-        <span v-if="detail">{{ fileReplay ? '本地 JSON' : isAdminReplay ? '后台回放' : '对局回放' }} · {{ detail.match.player0 }} VS {{ detail.match.player1 }}</span>
+        <span v-if="detail">{{ fileReplay ? '本地 JSON' : isAdminReplay ? '后台回放' : tournamentReplay ? '赛事回放 · 观众视角' : '对局回放' }} · {{ detail.match.player0 }} VS {{ detail.match.player1 }}</span>
         <button type="button" @click="openReplaySettings">设置</button>
         <button @click="returnFromReplay">{{ returnLabel }}</button>
       </div>
@@ -501,10 +512,10 @@ function openReplayFeedback() {
           <button type="submit" :disabled="replayPresentationBusy || replayBuffering">跳转</button>
           <button v-if="requiresVerifiedAccount()" type="button" @click="copyStepLink">复制第 {{ selectedStep + 1 }} 步链接</button>
         </form>
-        <small v-if="linkStatus" role="status">{{ linkStatus }}<template v-if="!isAdminReplay">。个人回放仅保留 7 天内最近 10 场。</template></small>
+        <small v-if="linkStatus" role="status">{{ linkStatus }}<template v-if="!isAdminReplay && !tournamentReplay">。个人回放仅保留 7 天内最近 10 场。</template></small>
         <input v-if="fallbackLink" readonly aria-label="步骤链接" :value="fallbackLink" @focus="($event.target as HTMLInputElement).select()"/>
         <ReplayBookmarks v-if="detail" :account="platformState.account?.id" :match="detail.match.matchId"
-          :source="fileReplay ? 'file:' + (detail.commands.at(-1)?.stateHash || '') : isAdminReplay ? 'admin' : 'player'"
+          :source="fileReplay ? 'file:' + (detail.commands.at(-1)?.stateHash || '') : isAdminReplay ? 'admin' : tournamentReplay ? 'tournament' : 'player'"
           :step="selectedStep" :total="totalSteps" :disabled="replayPresentationBusy || replayBuffering" @seek="seekIndex"/>
         <div class="replay-index-filters">
           <label>回合<select v-model="indexRound" @change="indexPage = 0"><option value="">全部回合</option><option v-for="round in indexedRounds" :key="round" :value="round">第{{ round }}回合</option></select></label>
@@ -512,7 +523,7 @@ function openReplayFeedback() {
           <label class="replay-index-search">卡名或事件<input v-model="indexSearch" placeholder="搜索已显示的事件" @input="indexPage = 0" /></label>
         </div>
         <div class="replay-index-rounds" aria-label="回合起点">
-          <button v-for="item in visibleRoundStarts" :key="item.id" :disabled="loadingReplayPage || replayPresentationBusy" :data-step="item.step" @click="seekIndex(item.step)">第{{ item.round }}回合 · {{ isAdminReplay ? (item.activePlayer === 0 ? '下方' : '上方') : (item.activePlayer === (detail?.viewerPlayerIndex ?? 0) ? '我方' : '对方') }}回合开始</button>
+          <button v-for="item in visibleRoundStarts" :key="item.id" :disabled="loadingReplayPage || replayPresentationBusy" :data-step="item.step" @click="seekIndex(item.step)">第{{ item.round }}回合 · {{ isAdminReplay || tournamentReplay ? (item.activePlayer === 0 ? '下方' : '上方') : (item.activePlayer === (detail?.viewerPlayerIndex ?? 0) ? '我方' : '对方') }}回合开始</button>
         </div>
         <div class="replay-index-events">
           <p v-if="!visibleIndexEvents.length">没有符合条件的事件</p>

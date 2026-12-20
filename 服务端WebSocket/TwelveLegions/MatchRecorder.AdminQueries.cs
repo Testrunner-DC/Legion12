@@ -443,6 +443,14 @@ public sealed partial class MatchRecorder
         cancellationToken.ThrowIfCancellationRequested();
         var viewer = await ReadPlayerReplayViewerAsync(matchId, accountId, legacyPlayerName, cancellationToken);
         if (viewer < 0) return null;
+        var page = await ReadProjectedReplayPageAsync(matchId, viewer, null, cursor, limit, cancellationToken, alignCheckpoints);
+        return await ReadPlayerReplayViewerAsync(matchId, accountId, legacyPlayerName, cancellationToken) == viewer
+            ? page : null;
+    }
+
+    private async Task<L12PlayerReplayPage?> ReadProjectedReplayPageAsync(string matchId, int viewer,
+        TournamentReplaySeat? seat, string? cursor, int limit, CancellationToken cancellationToken, bool alignCheckpoints)
+    {
         var after = DecodeReplayCursor(matchId, cursor);
         var take = Math.Clamp(limit, 1, MaximumReplayPageCommands);
         await using var connection = new SqliteConnection(_connectionString);
@@ -450,6 +458,8 @@ public sealed partial class MatchRecorder
         var originalSummary = await ReadReplaySummaryAsync(connection, matchId, cancellationToken);
         if (originalSummary is null) return null;
         var summary = SanitizePlayerReplaySummary(originalSummary);
+        if (seat != null) summary = summary with { RoomCode = "", Player0 = seat.NameA, Player1 = seat.NameB,
+            FinalHash = null, Error = null };
         var storageVersion = await ReadStorageVersionAsync(connection, matchId, cancellationToken);
         var items = new List<L12RecordedCommand>(take);
         long pageBytes = 2; // Exact wire items array: brackets, commas, and projected objects only.
@@ -457,7 +467,7 @@ public sealed partial class MatchRecorder
         bool Accept(L12RecordedCommand raw)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var projected = ProjectPlayerReplayCommand(raw, viewer);
+            var projected = seat == null ? ProjectPlayerReplayCommand(raw, viewer) : TournamentFrame(raw, seat);
             // Stream to the existing bounded counter instead of retaining a second
             // large wire buffer. An oversized continuation belongs to the next page.
             using var counter = new ReplayInputSizer(matchId, MaximumReplayPageBytes);
@@ -534,8 +544,6 @@ public sealed partial class MatchRecorder
             }
         }
         cancellationToken.ThrowIfCancellationRequested();
-        if (await ReadPlayerReplayViewerAsync(matchId, accountId, legacyPlayerName, cancellationToken) != viewer)
-            return null;
         return new L12PlayerReplayPage(summary, items,
             hasMore && items.Count > 0 ? EncodeReplayCursor(matchId, items[^1].Sequence) : null,
             take, pageBytes, summary.CommandCount, viewer);

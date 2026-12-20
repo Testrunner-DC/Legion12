@@ -1,5 +1,9 @@
 # Legion12 Bug 修复记录
 
+## FEATURE-20261221-TR　已完赛赛事的观众回放与个人回放分离
+
+需求新增，无线上 matchId。拒绝跨赛事和跨桌关联、账号不匹配、未完赛、匿名请求及名单权限改变后的访问。观众不读取原命令、私密载荷和隐藏手牌。服务端校验及清理边界见 L12TournamentReplays.cs、MatchRecorder.PlayerReplayRetention.cs。回归 TournamentFullFlowTests.TournamentRoomUsesBoundDeckAndRulesSnapshotsAndWritesResultIdempotently 和 verify-tournament-replays.mjs，证据 TR-1221。
+
 ## ENGINE-20261221-CARD-OUTCOME｜同段抽牌胜负、替代与检索边界（本地已验，未部署）
 
 - 状态：local_verified_not_deployed。无原局 matchId，使用合成初盘、真实引擎指令和本地排位房间。用户裁定同一段抽牌双方都无法完成时判平局。

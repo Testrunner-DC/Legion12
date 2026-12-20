@@ -338,6 +338,10 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                     StatusCodes.Status409Conflict);
             }
         });
+        _app.MapGet("/api/tournaments/code/{code}/replays",
+            (HttpRequest request, string code) => TournamentReplays(request, code, null));
+        _app.MapGet("/api/tournaments/code/{code}/replays/{matchId}",
+            (HttpRequest request, string code, string matchId) => TournamentReplays(request, code, matchId));
         _app.MapGet("/api/matches/{matchId}/replay", async (HttpRequest request, string matchId, int? limit) =>
         {
             var account = _platform.Authenticate(request.Headers.Authorization);

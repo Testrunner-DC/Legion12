@@ -59,6 +59,7 @@ export const router = createRouter({
     { path: '/admin/matches/:matchId/replay', name: 'admin-match-replay', component: () => import('@/l12/ReplayPage.vue'), meta: { immersive: true, replay: true, requiresAdmin: true } },
     { path: '/battle/records', name: 'records', component: () => import('@/l12/MatchRecords.vue'), meta: { section: 'battle', requiresAccount: true } },
     { path: '/battle/records/replay/json', name: 'json-replay', component: () => import('@/l12/ReplayPage.vue'), meta: { immersive: true, replay: true, requiresAccount: true } },
+    { path: '/battle/tournaments/:code/replays/:matchId', name: 'tournament-replay', component: () => import('@/l12/ReplayPage.vue'), meta: { immersive: true, replay: true, requiresAccount: true } },
     { path: '/battle/records/replay/:matchId', name: 'match-replay', component: () => import('@/l12/ReplayPage.vue'), meta: { immersive: true, replay: true, requiresAccount: true } },
     { path: '/sandbox', name: 'sandbox', component: () => import('@/l12/site/SandboxPage.vue'), meta: { requiresAccount: true, landscapeCanvas: true } },
     { path: '/admin/operations/sandbox', name: 'admin-sandbox', redirect: to => ({ path: '/sandbox', query: to.query, hash: to.hash }) },
