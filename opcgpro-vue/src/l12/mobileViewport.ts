@@ -209,11 +209,16 @@ export function useLandscapeViewport(enabled: Ref<boolean>, battle?: Ref<boolean
     const physicalWidth = Math.max(1, (visual?.width ?? innerWidth) - safeLeft - safeRight)
     const physicalHeight = Math.max(1, (visual?.height ?? innerHeight) - safeTop - safeBottom)
     const resolved = resolveViewportMode(physicalWidth, physicalHeight, previous, audioPreferences.mobileLayout)
-    const editing = editable()
-    const nextPortrait = editing ? portrait : Boolean(battle?.value && resolved.mobile &&
+    // An overlay keyboard may outlive focus. A reduced visual height alone
+    // must not turn an existing mobile battle into a scaled desktop board.
+    const heightOccluded = battle?.value && previous.mobile && layout.active
+      && audioPreferences.mobileLayout !== 'off' && visual && visual.height < innerHeight - 1
+      && Math.abs(physicalWidth - layout.physicalWidth) < 1 && Math.abs(visual.width - innerWidth) < 1
+    const keepOrientation = editable() || heightOccluded
+    const nextPortrait = keepOrientation ? portrait : Boolean(battle?.value && resolved.mobile &&
       (battleOrientation.value === 'portrait' || (battleOrientation.value === 'auto' && physicalHeight > physicalWidth)))
     // Both canvas and Teleports use this transform, including its inverse for pointer coordinates.
-    const mode = editing
+    const mode = keepOrientation
       ? {
           rotated: previous.rotated,
           mobile: previous.mobile,

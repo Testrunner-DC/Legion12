@@ -70,7 +70,7 @@ check('invisible and too-small regions are not claimed as reachable controls', (
 const expected = {
   'game/HandArea.vue':1,'game/GameBoard.vue':1,'game/GmPanel.vue':1,'game/GraveyardOverlay.vue':1,
   'game/PromptOverlay.vue':9,'SingleCardPicker.vue':1,'L12DeckEditor.vue':1,'site/NewsPage.vue':1,
-  'site/RuleCenterPage.vue':1,'site/PublicDeckDetailPage.vue':1,'site/RankingsPage.vue':4,
+  'site/RuleCenterPage.vue':1,'site/PublicDeckDetailPage.vue':1,'site/RankingsPage.vue':3,
   'site/TournamentAccountDetail.vue':1,'site/TournamentCreateWizard.vue':1,'site/TournamentHubPage.vue':1,
   'site/MasterMatchupMatrix.vue':1,'site/AdminMasterAnalyticsPanel.vue':2,
   'site/MasterDisasterStrategyPanel.vue':1,'site/ScopedDisasterAnalytics.vue':1,
@@ -83,6 +83,10 @@ for(const [file,count] of Object.entries(expected))check(`explicit shared consum
   const source=read(`../src/l12/${file}`),sfc=parse(source).descriptor
   assert.match(sfc.scriptSetup.content,/import\s*\{\s*vHorizontalScrollArrows(?:,\s*type HorizontalScrollArrowOptions)?\s*\}\s*from\s*['"][^'"]*horizontalScrollArrows['"]/)
   assert.equal((sfc.template.content.match(/v-horizontal-scroll-arrows=/g)||[]).length,count)
+})
+check('the remaining ranking controls cover players, titles and masters',()=>{
+  const rankings=read('../src/l12/site/RankingsPage.vue')
+  for(const label of ['玩家排行','玩家称号','主宰排行']) assert(rankings.includes(`v-horizontal-scroll-arrows="'${label}'"`))
 })
 const directive=read('../src/l12/horizontalScrollArrows.ts')
 check('native arrows preserve target DOM and original gestures',()=>{

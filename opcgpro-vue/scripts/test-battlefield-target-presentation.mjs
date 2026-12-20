@@ -10,9 +10,9 @@ const javascript = ts.transpileModule(source, {
 }).outputText
 const targetPresentation = await import(`data:text/javascript;base64,${Buffer.from(javascript).toString('base64')}`)
 
-const hidden = { instanceId: 'covered-counter', name: '不应泄露的反击战术', hidden: true }
-const firstGuard = { instanceId: 'guard-front', name: '陵墓守卫', hidden: false }
-const secondGuard = { instanceId: 'guard-back', name: '陵墓守卫', hidden: false }
+const hidden = { instanceId: 'covered-counter', cardId: 'S01-test', name: '不应泄露的反击战术', hidden: true }
+const firstGuard = { instanceId: 'guard-front', cardId: 'guard', name: '陵墓守卫', hidden: false }
+const secondGuard = { instanceId: 'guard-back', cardId: 'guard', name: '陵墓守卫', hidden: false }
 const game = {
   players: [
     { playerIndex: 0, field: [[null, firstGuard, null], [null, null, secondGuard]] },
@@ -35,8 +35,12 @@ for (const viewer of [0, 1]) {
 }
 if (targetPresentation.battlefieldTargetLabel(game, 0, hidden.instanceId, hidden.name) !== '对方后排左格')
   throw new Error('盖伏目标泄露身份或缺少稳定格位')
+assert.equal(targetPresentation.battlefieldTargetLabel(game, 1, hidden.instanceId, hidden.name), '我方后排左格')
+assert(!targetPresentation.canShowCardFace({ cardId: 'hidden-card', identityKnown: true }))
+hidden.identityKnown = true
 if (targetPresentation.battlefieldTargetLabel(game, 1, hidden.instanceId, hidden.name) !== '不应泄露的反击战术 · 我方后排左格')
   throw new Error('己方盖伏目标不应对其拥有者隐藏身份')
+hidden.identityKnown = false
 if (targetPresentation.battlefieldTargetLabel(game, 0, firstGuard.instanceId, firstGuard.name) !== '陵墓守卫 · 我方前排中格')
   throw new Error('同名公开目标缺少前排格位')
 if (targetPresentation.battlefieldTargetLabel(game, 0, secondGuard.instanceId, secondGuard.name) !== '陵墓守卫 · 我方后排右格')

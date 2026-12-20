@@ -360,7 +360,16 @@ export type TrialLessonId = 'breach' | 'ambush' | 'last-stand'
 export type TutorialLessonId = TrialLessonId | 'command' | 'deploy' | 'move' | 'combat' | 'response' | 'preparation' | 'finale'
 export type TutorialStatus = 'active' | 'completed'
 
+export interface SoloProjection {
+  goal: string
+  version: 1
+  status: 'pending' | 'achieved' | 'missed' | 'unknown' | 'unsaved'
+  step?: string | null
+  completed?: number | null
+}
+
 export interface TutorialProjection {
+  solo?: SoloProjection
   lessonId: TutorialLessonId
   version: 1 | 2
   recipeId?: 'public-response-v1'

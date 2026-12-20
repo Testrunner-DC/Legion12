@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { audioPreferences, l12AnimationDuration, l12BattleMotionDisabled } from '../audioPreferences'
 import { landscapeTeleportElement, landscapeTeleportTarget, settleElementGeometry, viewportLayoutRect, visibleViewport } from '../mobileViewport'
+import { canShowCardFace } from './battlefieldTargetPresentation'
 import { CARD_IMAGE_PLACEHOLDER, peekCardAsset, resolveCardAssetUrls } from '../cardAssets'
 import type { ActionEvent, Card, PlayerView, Prompt } from '../types'
 import { acquireAuthoritativeCardVisibility, resolveAuthoritativeCardVisibilitySurface } from './authoritativeCardVisibility'
@@ -216,6 +217,7 @@ function waitForImage(url: string, signal: AbortSignal, face?: HTMLImageElement,
 }
 
 async function prepareMovementImage(card: Card, parentSignal: AbortSignal, face?: HTMLImageElement) {
+  if (!canShowCardFace(card)) return CARD_IMAGE_PLACEHOLDER
   const key = `${card.cardId}\n${card.imageUrl ?? ''}`
   const cached = preparedImageUrls.get(key)
   if (cached && !face) return cached
@@ -442,8 +444,8 @@ function movementFromEvent(event: ActionEvent, cardIndex: number, fromRect: Anch
   const card = selectedCard ?? (event.type === 'move' ? cards.at(-1)
     : event.type === 'reveal' ? cards.find(candidate => !isMovementCardConcealed(event, candidate))
     : cards[0])
-  const authoritativeFace = isAuthoritativePublicFaceMovement(event, from, to)
-  const concealed = isMovementCardConcealed(event, card, from, to)
+  const concealed = !canShowCardFace(card) || isMovementCardConcealed(event, card, from, to)
+  const authoritativeFace = !concealed && isAuthoritativePublicFaceMovement(event, from, to)
   const legionEntry = isLegionEntryMovement(event, card, from, to, concealed)
   const entryImpact: { tier?:LegionEntryImpactTier; strength:number } = legionEntry
     ? legionEntryImpact(card)
@@ -1618,10 +1620,11 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
     const pixelSource = publicHolder instanceof HTMLElement && publicHolder.matches('[data-l12-persistent-card-zone]')
       ? resolveAuthoritativeCardVisibilitySurface(publicHolder) : publicHolder
     let sourceGhost = draft.disasterReveal ? disasterPublicSourceGhost()
+      : draft.concealed ? genericPublicSourceGhost(draft.from)
       : publicHolder instanceof HTMLElement
       ? usesGraveyardAnchor ? genericPublicSourceGhost(draft.from) : pixelSource?.cloneNode(true) as HTMLElement | undefined
       : undefined
-    if (sourceGhost && pixelSource instanceof HTMLElement && !usesGraveyardAnchor && !draft.disasterReveal) {
+    if (sourceGhost && !draft.concealed && pixelSource instanceof HTMLElement && !usesGraveyardAnchor && !draft.disasterReveal) {
       snapshotDecodedAuthoritativeCardVisual(pixelSource, sourceGhost)
       if (pixelSource !== publicHolder) {
         // The flight applies rotation once. Do not retain the master art's
@@ -1666,7 +1669,7 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
   // Only the single public play needs this early path. Never warm a hidden
   // hand card or carry an image node from one reservation to the next.
   const single = drafts[0]?.draft
-  const face = single?.ordinaryPlayStartedAt !== undefined && single.sourceWasGenericBack && single.card && preparation
+  const face = single?.ordinaryPlayStartedAt !== undefined && single.sourceWasGenericBack && !single.concealed && single.card && preparation
     ? new Image() : undefined
   const warmingFace = face && single?.card && preparation
     ? prepareMovementImage(single.card, preparation.controller.signal, face) : undefined

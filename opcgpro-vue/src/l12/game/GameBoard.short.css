@@ -1,0 +1,170 @@
+/* The original formation slot and hand fan remain the layout anchors. */
+.board-viewport[data-card-view="short"] .board-center :is(.l12-hand, .formation-slot) :is(.card-tile, .card-back).short-card {
+  box-sizing: border-box !important;
+  aspect-ratio: 7 / 8 !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  align-self: center;
+}
+.board-viewport[data-card-view="short"] .l12-hand .card-back.short-card {
+  background-position: center;
+  background-size: cover;
+}
+.board-viewport[data-card-view="short"] .card-tile.short-card > picture { opacity: 0 }
+.short-card .short-art {
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  border-radius:inherit;
+  pointer-events:none;
+}
+.board-viewport[data-card-view="short"] .card-tile.short-card .card-name {
+  position:absolute;
+  display:block !important;
+  left:5%;
+  right:6%;
+  top:auto;
+  bottom:20%;
+  text-align:left;
+  font-size:10.8cqw;
+  line-height:1.22;
+  font-weight:900;
+  color:#fffbed;
+  text-shadow:0 1px 2px #000;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.board-viewport[data-card-view="short"] .card-tile.short-card .card-name.long-name { font-size:8.8cqw }
+.short-card .short-rank {
+  position:absolute;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  right:3.6%;
+  top:71.8%;
+  height:6%;
+  width:19%;
+  color:#ffe2a6;
+  text-shadow:0 1px 2px #100b04;
+  font-size:6.4cqw;
+  line-height:1;
+  white-space:nowrap;
+}
+.short-card .short-level { display:none }
+.short-card:has(.short-rank) .card-name { max-width:70% }
+.short-card .card-name::after {
+  content:"";
+  display:inline-block;
+  width:18%;
+  height:1px;
+  margin-inline-start:4%;
+  vertical-align:middle;
+  background:linear-gradient(90deg,#d2bc8d,transparent);
+}
+.short-card .long-name::after { display:none }
+@container (max-width:95px) {
+  .short-card .short-stars { display:none }
+  .short-card .short-level { display:inline }
+  .short-card .short-level::before { content:"✦" }
+  .short-card .short-rank {
+    top:auto;
+    bottom:calc(max(16px,22%) + 1.25em + 1px);
+    height:auto;
+    width:auto;
+    font-size:clamp(8px,16cqw,13px);
+    font-weight:700;
+  }
+  .board-viewport[data-card-view="short"] .card-tile.short-card .card-name {
+    bottom:max(16px,22%);
+    max-width:90%;
+    font-size:max(7px,11cqw);
+    background:linear-gradient(90deg,#10141bf5,#10141ba6);
+  }
+  .short-card .card-name::after { display:none }
+}
+.l12-hand > .card-back.short-card { position:relative }
+.l12-hand > .card-back.short-card::after,
+.card-tile.type-covered.short-card::after {
+  content:"SAMPLE" / "";
+  position:absolute;
+  left:50%;
+  top:50%;
+  transform:translate(-50%,-50%) rotate(-18deg);
+  font-size:var(--l12-card-stat-font,18px);
+  font-weight:600;
+  color:#ffffff20;
+  pointer-events:none;
+}
+/* Unlike a hand card, a sideways unit keeps the readout upright. */
+.short-field-info { display:none }
+#app .mobile-landscape-board .felt-board .formation-slot .card-tile.battlefield-legion-card.short-card {
+  --field-note:clamp(8px,14cqw,12px);
+  --field-space:clamp(1px,3cqw,4px);
+  isolation:isolate;
+  background:#0a151a;
+  border-radius:0;
+}
+#app .mobile-landscape-board .felt-board .formation-slot .battlefield-legion-card.short-card.tapped {
+  transform:none !important;
+  background:transparent;
+}
+#app .mobile-landscape-board .formation-slot .battlefield-legion-card.short-card.tapped .short-art {
+  transform:rotate(90deg) scale(.875);
+  filter:brightness(.78);
+}
+#app .mobile-landscape-board .formation-slot .battlefield-legion-card.short-card :is(.card-status-icons,.card-keyword-stack) {
+  display:none !important;
+}
+#app .mobile-landscape-board .formation-slot .battlefield-legion-card.short-card .short-field-info {
+  position:absolute;display:flex;align-items:center;gap:1px;
+  z-index:3;pointer-events:none;white-space:nowrap;max-width:96%;overflow:hidden;
+  font-size:var(--field-note);line-height:1.25;font-weight:800;
+  background:#0b151cee;color:#ffdfa2;padding-inline:2px;
+}
+.short-field-info.effects { top:31%;left:var(--field-space);color:#ffccb2 }
+#app .mobile-landscape-board .formation-slot .battlefield-legion-card.short-card .attached-card-orbs {
+  left:auto !important;right:var(--field-space) !important;top:var(--field-space) !important;
+  bottom:auto !important;
+  display:flex;flex-direction:row;flex-wrap:nowrap;max-width:45%;overflow-x:auto;
+  gap:1px;scrollbar-width:none;font-size:clamp(8px,16cqw,13px);
+}
+#app .mobile-landscape-board .formation-slot .battlefield-legion-card.short-card .attached-card-orb {
+  flex:none;width:clamp(15px,28cqw,25px);height:clamp(10px,17cqw,17px);min-width:0;box-shadow:none;overflow:hidden;
+  margin:0;position:relative;background:#14252d;border:0;border-radius:0;
+}
+#app .mobile-landscape-board .formation-slot .battlefield-legion-card.short-card .attached-card-orb b {
+  position:absolute;inset:0;transform:none;min-width:0;width:auto;height:auto;min-height:0;padding:0;text-align:right;font-size:var(--field-note);
+  line-height:1;background:#10292e !important;border-radius:0;color:#ffe2a6 !important;
+}
+#app .mobile-landscape-board .formation-slot .battlefield-legion-card.short-card .card-power {
+  box-sizing:border-box;min-width:48%;max-width:100%;text-align:center;
+  font-size:clamp(9px,15cqw,14px) !important;line-height:1.05 !important;
+  bottom:1px !important;color:white !important;background:#192026 !important;
+  font-variant-numeric:tabular-nums;
+}
+#app .mobile-landscape-board .formation-slot .battlefield-legion-card.short-card .card-power.boosted {background:#0e583e !important}
+#app .mobile-landscape-board .formation-slot .battlefield-legion-card.short-card .card-power.weakened {background:#852929 !important}
+
+#app .mobile-landscape-board .formation-slot .battlefield-legion-card.short-card .attached-card-orb b {
+  display:flex;justify-content:center;align-items:center;border:0;
+}
+#app .mobile-landscape-board .formation-slot .battlefield-legion-card.short-card .attached-card-orb b::before { content:"叠" }
+@container (max-width:60px) {
+  #app .mobile-landscape-board .formation-slot .battlefield-legion-card.short-card .short-field-info.effects {top:29%;left:1px;padding-inline:1px}
+  #app .mobile-landscape-board .formation-slot .battlefield-legion-card.short-card .short-rank {bottom:calc(max(16px,22%) + 1.25em)}
+}
+/* The smallest landscape board leaves 44 px for four distinct rows. */
+@container (max-width:46px) {
+  #app .mobile-landscape-board .formation-slot .battlefield-legion-card.short-card .card-power {
+    box-sizing:border-box;height:11px;line-height:9px !important;padding:0 1px !important;
+  }
+  #app .mobile-landscape-board .formation-slot .battlefield-legion-card.short-card .card-name {
+    bottom:13px;font-size:7px;
+  }
+  #app .mobile-landscape-board .formation-slot .battlefield-legion-card.short-card :is(.short-field-info.effects,.short-rank) {
+    top:auto;bottom:23px;font-size:8px;line-height:1;
+  }
+}

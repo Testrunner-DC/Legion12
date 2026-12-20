@@ -195,6 +195,70 @@ public sealed class ResponsePreferenceModeTests
         Assert.Null(game.CaptureResponseAutoCloseLease());
     }
 
+    [Theory]
+    [InlineData(L12GameEngine.DefaultResponseMode)]
+    [InlineData(L12GameEngine.InvalidFiveSecondsResponseMode)]
+    [InlineData(L12GameEngine.ValidOnlyResponseMode)]
+    public void MatchedPublicBoardDistinguishesPolicyTimingFromPrivateChoices(string mode)
+    {
+        var now = DateTimeOffset.Parse("2026-09-27T00:00:00Z");
+        var empty = Create(mode, ref now, autoPass: true, conceal: true);
+        var legal = Create(mode, ref now, autoPass: true, conceal: true);
+        SetCoveredResponseState(empty, 0, actualResponse: false);
+        SetCoveredResponseState(legal, 0, actualResponse: true);
+
+        static void SamePublicState(L12GameSnapshot a, L12GameSnapshot b)
+        {
+            // Compare all projected fields except the opaque synchronization value.
+            var left = JsonSerializer.SerializeToElement(a with { StateHash = "" });
+            var right = JsonSerializer.SerializeToElement(b with { StateHash = "" });
+            foreach (var field in left.EnumerateObject())
+                Assert.True(JsonElement.DeepEquals(field.Value, right.GetProperty(field.Name)), field.Name);
+        }
+        SamePublicState(empty.SnapshotFor(1), legal.SnapshotFor(1));
+        SamePublicState(empty.SnapshotForSpectator(), legal.SnapshotForSpectator());
+        Offer(empty, EmptyResponseStack());
+        Offer(legal, EmptyResponseStack());
+        Assert.Contains("covered-tactic-0", JsonSerializer.Serialize(Assert.Single(legal.SnapshotFor(0).Prompts)));
+        Assert.Null(legal.CaptureResponseAutoCloseLease());
+        var skip = mode == L12GameEngine.ValidOnlyResponseMode;
+        Assert.Equal(skip ? 0 : 1, empty.SnapshotFor(0).Prompts.Length);
+        foreach (var pair in new[] {
+            (empty.SnapshotFor(1), legal.SnapshotFor(1)),
+            (empty.SnapshotForSpectator(), legal.SnapshotForSpectator()),
+            (empty.SnapshotForReferee(), legal.SnapshotForReferee()) })
+        {
+            foreach (var view in new[] { pair.Item1, pair.Item2 })
+            {
+                Assert.Empty(view.Prompts);
+                var waiting = JsonSerializer.Serialize(view.WaitingPrompt);
+                Assert.DoesNotContain("covered-tactic-0", waiting);
+                Assert.DoesNotContain("autoClose", waiting);
+                Assert.DoesNotContain("validChoices", waiting);
+                Assert.DoesNotContain("no-valid-response", waiting);
+            }
+            Assert.NotNull(pair.Item2.WaitingPrompt);
+            if (skip) Assert.Null(pair.Item1.WaitingPrompt);
+            else Assert.Equal(JsonSerializer.Serialize(pair.Item1.WaitingPrompt), JsonSerializer.Serialize(pair.Item2.WaitingPrompt));
+        }
+        if (!skip)
+        {
+            SamePublicState(empty.SnapshotFor(1), legal.SnapshotFor(1));
+            SamePublicState(empty.SnapshotForSpectator(), legal.SnapshotForSpectator());
+        }
+        if (mode == L12GameEngine.InvalidFiveSecondsResponseMode)
+        {
+            var lease = Assert.IsType<L12ResponseAutoCloseLease>(empty.CaptureResponseAutoCloseLease());
+            Assert.Equal(now.AddSeconds(5), lease.DeadlineUtc);
+            Assert.False(empty.TryExpireResponseAutoClose(lease.PromptId, lease.StackItemId,
+                lease.PriorityPlayer, lease.DeadlineUtc, now.AddMilliseconds(4999)));
+            Assert.True(empty.TryExpireResponseAutoClose(lease.PromptId, lease.StackItemId,
+                lease.PriorityPlayer, lease.DeadlineUtc, now.AddSeconds(5)));
+            Assert.NotNull(legal.SnapshotFor(1).WaitingPrompt);
+        }
+        else Assert.Null(empty.CaptureResponseAutoCloseLease());
+    }
+
     [Fact]
     public void InvalidFiveSecondsProjectsOnlyToOwnerAndGm()
     {

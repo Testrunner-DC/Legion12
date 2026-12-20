@@ -1,5 +1,12 @@
 import type { Card, GameState } from '../types'
 
+// Only the recipient projection grants a covered identity. Neither the board
+// side, an old art URL nor a client's role can grant access.
+export function canShowCardFace(card: Pick<Card, 'cardId' | 'hidden' | 'identityKnown'> | null | undefined) {
+  return Boolean(card?.cardId && card.cardId !== 'hidden-card' && card.cardId !== 'hidden-trial'
+    && (!card.hidden || card.identityKnown === true))
+}
+
 export type BattlefieldRelativeSide = 'self' | 'opponent'
 
 export interface BattlefieldTargetLocation {
@@ -53,7 +60,7 @@ export function battlefieldTargetLabel(
 ) {
   const location = findBattlefieldTarget(game, viewerPlayerIndex, instanceId)
   if (!location) return visibleLabel?.trim() || ''
-  if (location.card.hidden && location.playerIndex !== viewerPlayerIndex) return location.label
+  if (!canShowCardFace(location.card)) return location.label
   // Saved prompt labels may carry an earlier location. The visible field decides the present one.
   const identity = (visibleLabel?.trim() || location.card.name?.trim())
     ?.replace(/\s*·\s*(?:我方|对方)(?:前排|后排)(?:第[123]格|[左中右]格)$/, '')

@@ -48,6 +48,11 @@ const renameNotice = ref('')
 const authBusy = ref(false)
 const route = useRoute()
 const router = useRouter()
+const tutorialPreview = computed(() => {
+  const redirect = route.query.redirect
+  if (typeof redirect !== 'string' || !/^\/battle\/tutorial(?:\?|$)/.test(redirect)) return null
+  return { path: '/tutorial/preview', query: router.resolve(redirect).query }
+})
 const profileNavigation = [
   { id: 'overview', label: '排位与战绩' },
   { id: 'collection', label: '收藏与偏好' }, { id: 'security', label: '账号与安全' },
@@ -409,6 +414,7 @@ const rankedWinRate = computed(() => {
           <template v-if="authMode === 'register'">
             <small class="form-support">用户名长度为 2–11 个可见字符，不得包含冒充官方、辱骂、色情、违法交易或广告导流内容。</small>
           </template>
+          <router-link v-if="tutorialPreview && !authBusy" class="preview-return" replace :to="tutorialPreview">取消登录，返回教学预览</router-link>
           <UiNotice v-if="authNotice" class="auth-notice" kind="error" role="alert" aria-live="assertive" aria-atomic="true">{{ authNotice }}</UiNotice>
         </form>
       </template>
@@ -448,6 +454,7 @@ const rankedWinRate = computed(() => {
 </template>
 
 <style scoped>
+.preview-return{display:inline-flex;align-items:center;min-height:44px;color:#efcf8d;grid-column:1/-1}
 .deck-performance{margin-top:16px;min-width:0}
 .deck-performance summary{font-weight:700;cursor:pointer;padding:10px 0}
 .deck-performance p,.deck-result small{display:block;color:#a7babc;font-size:13px;line-height:1.6}

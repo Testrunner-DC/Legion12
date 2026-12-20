@@ -1476,6 +1476,42 @@ const tests = [
     net.disconnect()
   }],
 
+  ['a recovered replacement match cannot receive a previous payment even in the same room', async () => {
+    const { timers } = installBrowserEnvironment({ 'l12-auth-token': 'payment-test' })
+    const net = await loadNetModule()
+    function resume(generation, matchId) {
+      const socket = FakeWebSocket.instances.at(-1)
+      socket.open()
+      socket.receive({ type: 'session', sessionId: 'test-' + generation, name: '玩家',
+        connectionGeneration: generation, recovered: generation > 1, capabilities: { requestIds: true, deltaGameState: true } })
+      socket.receive({ type: 'roomState', roomCode: 'PAID', yourPlayerIndex: 0, started: true, players: [] })
+      socket.receive({ type: 'gameState', state: { matchId, roomCode: 'PAID', revision: 1, phase: 'Main', players: [] } })
+      socket.receive({ type: 'recoveryComplete', connectionGeneration: generation, roomCode: 'PAID', matchId, recoveryRevision: 1 })
+      return socket
+    }
+    const connected = net.connect()
+    const first = resume(1, 'previous')
+    await connected
+    const command = { type: 'resolvePrompt', promptId: 'pay', cardInstanceIds: ['morale-1'] }
+    net.gameAction(command)
+    const original = JSON.parse(first.sent.at(-1))
+    first.emitClose(1006, 'lost acknowledgement')
+    await timers.advance(1000)
+    const same = resume(2, 'previous')
+    await flushPromises()
+    assert.deepEqual(same.sent.map(item => JSON.parse(item)).filter(item => item.type === 'gameAction'), [original])
+    same.emitClose(1006, 'replacement game')
+    await timers.advance(1000)
+    const next = resume(3, 'replacement')
+    await flushPromises()
+    assert.equal(next.sent.filter(item => JSON.parse(item).type === 'gameAction').length, 0)
+    assert.equal(net.l12State.pendingAction, false)
+    assert.equal(net.l12State.pendingActionWaiting, false)
+    net.gameAction(command)
+    assert.notEqual(JSON.parse(next.sent.at(-1)).requestId, original.requestId)
+    net.disconnect()
+  }],
+
   ['an action started while offline does not leave a negotiated request permanently pending', async () => {
     const { timers } = installBrowserEnvironment({ 'l12-auth-token': 'offline-action-token' })
     const net = await loadNetModule()

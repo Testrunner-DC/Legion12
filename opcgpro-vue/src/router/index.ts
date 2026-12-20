@@ -20,6 +20,8 @@ export const router = createRouter({
     { path: '/rules', name: 'rules', component: () => import('@/l12/site/RuleCenterPage.vue') },
     { path: '/battle', name: 'battle', component: () => import('@/l12/site/BattleHubPage.vue'), meta: { section: 'battle', requiresAccount: true } },
     { path: '/battle/lobby', redirect: '/battle' },
+    { path: '/battle/challenges', name: 'solo-challenges', component: () => import('@/l12/site/SoloChallengePage.vue'), meta: { section: 'battle' } },
+    { path: '/tutorial/preview', name: 'tutorial-preview', component: () => import('@/l12/site/TutorialPreviewPage.vue'), meta: { section: 'battle' } },
     { path: '/battle/tutorial', name: 'tutorial', component: () => import('@/l12/site/BattleHubPage.vue'), props: { initialTab: 'tutorial' }, meta: { section: 'battle', requiresAccount: true } },
     { path: '/battle/tournaments', name: 'tournaments', component: () => import('@/l12/site/TournamentHubPage.vue'), meta: { section: 'battle' } },
     { path: '/battle/tournaments/:code', name: 'tournament-detail', component: () => import('@/l12/site/TournamentDetailPage.vue'), meta: { section: 'battle' } },
@@ -111,7 +113,10 @@ router.beforeEach(async to => {
     ])
   } catch { /* 权限校验不可用时保持失败关闭。 */ }
   finally { window.clearTimeout(timeout) }
-  if (!authState.verified || !platformState.account) return { name: 'me', query: { redirect: to.fullPath } }
+  if (!authState.verified || !platformState.account) {
+    if (to.name === 'tutorial') return { name: 'tutorial-preview', query: to.query }
+    return { name: 'me', query: { redirect: to.fullPath } }
+  }
   if (platformState.account.disabled || platformState.account.deleted)
     return { name: 'me', query: { redirect: to.fullPath } }
   if (platformState.account.mustChangeUsername && to.name !== 'me')

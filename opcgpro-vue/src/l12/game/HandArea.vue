@@ -5,9 +5,11 @@ import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, watch }
 import CardTile from '../CardTile.vue'
 import type { Card } from '../types'
 import { landscapeTeleportTarget } from '../mobileViewport'
+import { useHandGesture } from './useHandGesture'
 import { useFlip } from '../useFlip'
 
 const props = defineProps<{
+  shortCards?: boolean
   cards?: Card[]
   count?: number
   hidden?: boolean
@@ -17,18 +19,21 @@ const props = defineProps<{
   showPlayAction?: boolean
   confirmAllPlayable?: boolean
   mobileLayout?: boolean
+  revision?: number
+  placementId?: string
   dimUnplayable?: boolean
   playerIndex?: number
 }>()
-const emit = defineEmits<{ select: [card: Card]; focus: [card: Card]; play: [card: Card] }>()
+const emit = defineEmits<{ select: [card: Card]; focus: [card: Card]; play: [card: Card]; inspect: [id: string, tile: HTMLElement]; place: [id: string, slot: HTMLElement] }>()
 const handElement = ref<HTMLElement | null>(null)
 const flip = useFlip()
 const handWidth = ref(900)
 const moreAtStart = ref(false)
 const moreAtEnd = ref(false)
 let resizeObserver: ResizeObserver | null = null
-let handDrag: { pointerId: number; startX: number; startScroll: number; moved: boolean } | null = null
-let suppressNextClick = false
+const gesture = useHandGesture(handElement, props,
+  (id, tile) => emit('inspect', id, tile),
+  (id, slot) => emit('place', id, slot))
 const cardCount = computed(() => props.hidden ? (props.count ?? 0) : (props.cards?.length ?? 0))
 // Confirmed batch-299 layout: hand cards match battlefield legion dimensions.
 const cardWidth = computed(() => 114.4)
@@ -61,38 +66,6 @@ function onHandWheel(event: WheelEvent) {
   event.preventDefault()
   element.scrollLeft += delta
   updateOverflowEdges()
-}
-function onHandPointerDown(event: PointerEvent) {
-  const element = handElement.value
-  if (!props.mobileLayout || event.button !== 0 || !element || element.scrollWidth <= element.clientWidth + 2) return
-  handDrag = { pointerId: event.pointerId, startX: event.clientX, startScroll: element.scrollLeft, moved: false }
-}
-function onHandPointerMove(event: PointerEvent) {
-  const element = handElement.value
-  if (!element || !handDrag || handDrag.pointerId !== event.pointerId) return
-  if (!handDrag.moved && Math.abs(event.clientX - handDrag.startX) < 5) return
-  if (!handDrag.moved) {
-    handDrag.moved = true
-    element.setPointerCapture?.(event.pointerId)
-  }
-  event.preventDefault()
-  element.scrollLeft = handDrag.startScroll - (event.clientX - handDrag.startX)
-  updateOverflowEdges()
-}
-function endHandPointer(event: PointerEvent) {
-  const element = handElement.value
-  if (!element || !handDrag || handDrag.pointerId !== event.pointerId) return
-  if (element.hasPointerCapture?.(event.pointerId)) element.releasePointerCapture?.(event.pointerId)
-  suppressNextClick = handDrag.moved
-  handDrag = null
-  updateOverflowEdges()
-  if (suppressNextClick) setTimeout(() => { suppressNextClick = false }, 0)
-}
-function onHandClickCapture(event: MouseEvent) {
-  if (!suppressNextClick) return
-  event.preventDefault()
-  event.stopImmediatePropagation()
-  suppressNextClick = false
 }
 // Dynamic key selects Vue's changed-prop comparison instead of the
 // unconditional :style patch. Keep transforms applied by FLIP independent.
@@ -135,21 +108,28 @@ onBeforeUnmount(() => resizeObserver?.disconnect())
   <div ref="handElement" v-horizontal-scroll-arrows="'手牌'" class="l12-hand" data-l12-zone="hand" data-ui-contract="field-sized-safe-hand" data-tutorial-anchor="hand"
     :data-player-index="playerIndex" :data-tutorial-player-index="playerIndex"
     :data-more-start="moreAtStart" :data-more-end="moreAtEnd" :class="{ hidden, 'dense-fan': denseFan, 'playability-active': dimUnplayable, overflowing: isOverflowing, 'mobile-layout': mobileLayout }"
-    @scroll="updateOverflowEdges" @wheel="onHandWheel" @pointerdown="onHandPointerDown" @pointermove="onHandPointerMove"
-    @pointerup="endHandPointer" @pointercancel="endHandPointer" @click.capture="onHandClickCapture">
+    @scroll="updateOverflowEdges" @wheel="onHandWheel" @pointerdown="gesture.down" @pointermove="gesture.move"
+    @pointerup="gesture.up" @pointercancel="gesture.cancel" @lostpointercapture="gesture.cancel"
+    @dragstart="mobileLayout && $event.preventDefault()" @contextmenu="mobileLayout && $event.preventDefault()"
+    @click.capture="gesture.captureClick">
     <template v-if="hidden">
-      <div v-for="index in count || 0" :key="index" class="card-back" :data-flip-id="`back-${index}`" :[fanStyleKey]="fanStyles[index - 1]"><i>XII</i></div>
+      <div v-for="index in count || 0" :key="index" class="card-back" :class="{ 'short-card': shortCards }" :data-flip-id="`back-${index}`" :[fanStyleKey]="fanStyles[index - 1]"><i>XII</i></div>
     </template>
     <div v-for="(card, index) in cards" v-else :key="card.instanceId" class="hand-card-wrap" :data-flip-id="card.instanceId"
       :data-tutorial-card-instance="card.instanceId" :[fanStyleKey]="fanStyles[index]"
-      :class="{ playable: playableIds?.includes(card.instanceId), selected: selectedIds?.includes(card.instanceId) }">
+      :class="{ placing: placementId === card.instanceId, playable: playableIds?.includes(card.instanceId), selected: selectedIds?.includes(card.instanceId) }">
       <BattleDockPortal lane="context">
         <div v-if="showPlayAction && (confirmAllPlayable || card.cardType !== 'legion') && selectedIds?.includes(card.instanceId) && playableIds?.includes(card.instanceId)"
           class="card-context-actions hand-actions" :class="{ 'mobile-action-dock': mobileLayout }">
-          <button data-tutorial-action="play-card" :data-tutorial-card-instance="card.instanceId" @click.stop="emit('play', card)">打出</button>
+          <template v-if="placementId === card.instanceId">
+            <span class="placement-guide">{{ card.cardType === 'legion' ? '选择登场位置' : '选择覆盖位置' }}</span>
+            <button type="button" @click.stop="emit('select', card)">取消</button>
+          </template>
+          <button v-else data-tutorial-action="play-card" :data-tutorial-card-instance="card.instanceId" @pointerdown="gesture.beginPlay" @pointercancel="gesture.cancelPlay"
+            @click.stop="gesture.allowPlay($event) && emit('play', card)">打出</button>
         </div>
       </BattleDockPortal>
-      <CardTile :card="card" :hand-thumbnail="handThumbnail" :selected="selectedIds?.includes(card.instanceId)"
+      <CardTile :card="card" :short="shortCards" :hand-thumbnail="handThumbnail" :selected="selectedIds?.includes(card.instanceId)"
         @select="emit('select', card)" @mouseenter="emit('focus', card)" />
     </div>
   </div>

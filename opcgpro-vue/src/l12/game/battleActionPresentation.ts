@@ -29,5 +29,5 @@ export function battleActionSelectionStatus(selectedCount: number, maxChoose: nu
 }
 
 export function battleActionDirectSubmitStatus() {
-  return '点击绿色高亮格位即提交'
+  return '点击高亮的格子即提交'
 }

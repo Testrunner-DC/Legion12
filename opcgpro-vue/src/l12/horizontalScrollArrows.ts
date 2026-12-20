@@ -125,6 +125,7 @@ function createController(target: HTMLElement, initial: HorizontalScrollArrowOpt
     const preservedLeft = refreshGutters ? target.scrollLeft : undefined
     if (refreshGutters) { clearGutters(); refreshGutters = false }
     const style = getComputedStyle(target)
+    if (style.getPropertyValue('--l12-scroll-controls').trim() === 'none') { hideControls(true); return }
     const adapter = typeof options === 'object' ? options.adapter : undefined
     if (!adapter && !/^(auto|scroll)$/.test(style.overflowX)) { hideControls(true); return }
     const native = nativePosition()

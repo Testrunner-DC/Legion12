@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { paintShortArt, supportsShortArt } from './shortCardArt'
+import { canShowCardFace } from './game/battlefieldTargetPresentation'
 import type { Card, CardStatusEffect, CardStatusIconKind } from './types'
 import { isHorizontalCardType } from './cardPresentation'
 import CardImage from './CardImage.vue'
 import { CARD_IMAGE_PLACEHOLDER } from './cardAssets'
 import RoundCardImage from './RoundCardImage.vue'
-const props = defineProps<{ card: Card; selected?: boolean; compact?: boolean; handThumbnail?: boolean }>()
+const props = defineProps<{ card: Card; selected?: boolean; compact?: boolean; handThumbnail?: boolean; short?: boolean }>()
 defineEmits<{ select: []; focusCard: [card: Card] }>()
 const displayCost = computed(() => Math.max(0, props.card.playCost ?? props.card.currentCost ?? props.card.cost))
 const displayTroops = computed(() => Math.max(0, props.card.troops))
@@ -15,13 +17,26 @@ const displayBaseTroops = computed(() => Math.max(0, props.card.displayBaseTroop
 const attachedGroups = computed(() => {
   const groups = new Map<string, { card: Card; count: number }>()
   for (const card of props.card.attachedCards ?? []) {
+    if (!canShowCardFace(card)) continue
     const current = groups.get(card.cardId)
     if (current) current.count += 1
     else groups.set(card.cardId, { card, count: 1 })
   }
   return [...groups.values()]
 })
-const showFace = computed(() => !props.card.hidden || props.card.identityKnown === true)
+const showFace = computed(() => canShowCardFace(props.card))
+const tile = ref<HTMLButtonElement | null>(null)
+const surface = ref<HTMLCanvasElement | null>(null)
+const shortFace = computed(() => props.short && showFace.value && supportsShortArt(props.card))
+const painted = ref(false)
+function updateShortArt() {
+  if (!shortFace.value || !surface.value) return
+  const image = tile.value?.querySelector<HTMLImageElement>(':scope > picture img')
+  painted.value = Boolean(image && paintShortArt(surface.value, image, props.card.faction === 'universal'))
+}
+// Do not reuse a previous identity's pixels while CardImage resolves a new face.
+watch([shortFace, () => props.card.cardId, () => props.card.imageUrl], () => { painted.value = false })
+watch(surface, updateShortArt, { flush: 'post' })
 type StatusIndicator = { kind: CardStatusIconKind; glyph: string; label: string }
 const statusGlyphs: Record<CardStatusIconKind, string> = {
   lock: '🔒',
@@ -104,13 +119,24 @@ const keywordRows = computed(() => {
   ]
   return Array.from({ length: Math.ceil(entries.length / 3) }, (_, index) => entries.slice(index * 3, index * 3 + 3))
 })
+const fieldNotes = computed(() => {
+  if (!painted.value || !showFace.value || !isBattlefieldLegion.value) return []
+  return [
+    ...statusIndicators.value.map(status => ({ text: status.glyph, title: status.label })),
+    ...keywordRows.value.flat().map(keyword => ({ text: keyword.name, title: keyword.title || keyword.name })),
+  ]
+})
 </script>
 
 <template>
-  <button class="card-tile" :data-card-instance-id="card.instanceId" :class="[{ selected, tapped: card.tapped, compact, 'horizontal-card': isHorizontalCardType(card.cardType), 'has-status-effects': statusIndicators.length }, `type-${card.cardType}`]" @click="$emit('select')">
-    <CardImage v-if="showFace" :card-id="card.cardId" :legacy-url="card.imageUrl" :alt="card.name" :intent="handThumbnail ? 'thumb' : 'board'" eager />
+  <button ref="tile" class="card-tile" :data-card-instance-id="card.instanceId" :class="[{ 'short-card': short && (!showFace || painted), selected, tapped: showFace && card.tapped, compact, 'horizontal-card': showFace && isHorizontalCardType(card.cardType), 'has-status-effects': showFace && statusIndicators.length }, showFace ? `type-${card.cardType}` : 'type-covered']" @click="$emit('select')">
+    <CardImage v-if="showFace" :card-id="card.cardId" :legacy-url="card.imageUrl" :alt="card.name" :intent="handThumbnail ? 'thumb' : 'board'" eager @load="updateShortArt" @fallback="painted = false" />
     <img v-else class="covered-card-back" :src="CARD_IMAGE_PLACEHOLDER" alt="盖伏卡牌" loading="lazy" decoding="async" />
+    <canvas v-if="shortFace" v-show="painted" ref="surface" width="252" height="288" class="short-art" aria-hidden="true" />
     <span v-if="showFace && card.hasPrintedCost !== false" class="card-cost" :class="costState" :title="displayCost === card.cost ? `印刷费用 ${card.cost}` : `当前费用 ${displayCost}；印刷费用 ${card.cost}`">{{ displayCost }}</span>
+    <span v-if="fieldNotes.length" class="short-field-info effects" :aria-label="fieldNotes.map(note => note.title).join('、')">
+      {{ fieldNotes[0]?.text }}<template v-if="fieldNotes.length > 1">+{{ fieldNotes.length - 1 }}</template>
+    </span>
     <span v-if="showFace && statusIndicators.length" class="card-status-icons" data-ui-contract="status-icons-wrap-down" aria-label="当前结构化状态">
       <i v-for="status in statusIndicators" :key="`${status.kind}:${status.label}`" class="card-status-icon" :class="`status-${status.kind}`"
         role="img" :aria-label="status.label" :title="status.label">{{ status.glyph }}</i>
@@ -124,15 +150,18 @@ const keywordRows = computed(() => {
         </b>
       </span>
     </span>
-    <span v-if="showFace" class="card-name">{{ card.name }}</span>
+    <span v-if="showFace" class="card-name" :class="{ 'long-name': card.name.length > 6 }">{{ card.name }}</span>
     <span v-if="showFace && isBattlefieldLegion" class="card-power"
       :class="{ boosted: displayTroops > displayBaseTroops, weakened: displayTroops < displayBaseTroops }"
       :title="displayTroops === displayBaseTroops ? `当前兵力 ${displayTroops}` : `当前兵力 ${displayTroops}；比较基准 ${displayBaseTroops}`">{{ displayTroops }}</span>
-    <span v-if="showFace && card.disasterLevel" class="card-disaster">{{ card.disasterLevel }}</span>
+    <span v-if="showFace && card.disasterLevel" :class="painted ? 'short-rank' : 'card-disaster'" :aria-label="`天灾等级 ${card.disasterLevel}`">
+      <span v-if="painted" class="short-stars" aria-hidden="true">{{ '✦'.repeat(Math.max(0, Math.min(5, card.disasterLevel))) }}</span>
+      <span :class="{ 'short-level': painted }">{{ card.disasterLevel }}</span>
+    </span>
     <slot v-if="$slots.attachments && showFace" name="attachments" :card="card" />
     <span v-else-if="showFace && attachedGroups.length" class="attached-card-orbs" aria-label="叠放卡牌">
       <span v-for="group in attachedGroups" :key="group.card.cardId" class="attached-card-orb" role="button" tabindex="0"
-        :data-attached-card-instance-ids="(card.attachedCards ?? []).filter(item => item.cardId === group.card.cardId).map(item => item.instanceId).join(' ')"
+        :data-attached-card-instance-ids="(card.attachedCards ?? []).filter(item => canShowCardFace(item) && item.cardId === group.card.cardId).map(item => item.instanceId).join(' ')"
         :aria-label="`${group.card.name}${group.count > 1 ? ` ×${group.count}` : ''}`"
         :title="`${group.card.name}${group.count > 1 ? ` ×${group.count}` : ''}`"
         @mouseenter.stop="$emit('focusCard', group.card)" @focus.stop="$emit('focusCard', group.card)"
@@ -148,7 +177,7 @@ const keywordRows = computed(() => {
 .card-tile{container-type:inline-size;--l12-card-edge:clamp(1px,2.4cqw,4px);--l12-card-stat-font:clamp(8px,11cqw,18px);--l12-card-stat-line:clamp(8px,16cqw,24px);--l12-card-stat-pad-x:clamp(1px,3cqw,5px);--l12-card-stat-pad-y:clamp(0px,1.2cqw,2px);--l12-card-status-edge:3px;--l12-card-status-top:50px;--l12-card-status-size:19.5px;--l12-card-status-gap:2px;--l12-card-status-font:max(12px,var(--l12-board-micro,9px));--l12-card-keyword-bottom:40px;--l12-card-keyword-gap:4px;--l12-card-keyword-pad:4px;--l12-card-keyword-font:clamp(10px,var(--l12-board-micro,9px),11.25px);--l12-card-attached-size:22px;--l12-card-attached-bottom:27px}
 .card-cost,.card-power,.card-disaster{padding:var(--l12-card-stat-pad-y) var(--l12-card-stat-pad-x)!important;font-size:var(--l12-card-stat-font)!important;line-height:var(--l12-card-stat-line)!important}
 .card-cost{left:var(--l12-card-edge)!important;top:var(--l12-card-edge)!important}.card-disaster{right:var(--l12-card-edge)!important;top:var(--l12-card-edge)!important}.card-power{bottom:var(--l12-card-edge)!important}
-.covered-card-back{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.covered-card-back{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center center}
 .card-status-icons{position:absolute;z-index:9;left:3px;right:3px;top:25px;display:flex;height:17px;align-items:center;gap:2px;pointer-events:auto}.card-status-icon{display:grid;width:15px;min-width:11px;height:15px;flex:0 1 15px;place-items:center;overflow:hidden;border:1px solid rgba(255,255,255,.82);border-radius:2px;background:rgba(8,11,12,.94);box-shadow:0 1px 4px rgba(0,0,0,.78);color:#fff;font-family:"Segoe UI Symbol","Microsoft YaHei",sans-serif;font-size:var(--l12-board-micro,9px);font-style:normal;font-weight:900;line-height:1}.card-status-icon.status-power-up{border-color:#ef9a48;color:#ffbd70}.card-status-icon.status-power-down{border-color:#749fcc;color:#a9d3ff}.card-status-icon.status-disabled{border-color:#da6269;color:#ff8d93}.card-status-icon.status-shield{border-color:#75c79c;color:#a4e7bd}.card-status-icon.status-discard-end{border-color:#a184bd;color:#d9b9ee}.card-status-icon.status-extra-attack{border-color:#e1b759;color:#ffe094}.card-keyword-stack{position:absolute;z-index:8;left:3px;top:25px;display:flex;max-width:calc(100% - 6px);flex-direction:column;align-items:flex-start;gap:2px;pointer-events:none}.card-tile.has-status-effects .card-keyword-stack{top:45px}.card-keyword{display:block;max-width:100%;padding:2px 5px;overflow:hidden;border:1px solid rgba(255,255,255,.86);border-radius:2px;background:rgba(17,24,24,.94);box-shadow:0 1px 4px rgba(0,0,0,.72);color:#fff;font-family:"Microsoft YaHei",sans-serif;font-size:var(--l12-board-meta,11px);font-weight:900;line-height:1.15;text-overflow:ellipsis;white-space:nowrap}.card-tile.compact .card-status-icons{top:21px;height:15px}.card-tile.compact .card-status-icon{height:13px;font-size:var(--l12-board-micro,9px)}.card-tile.compact .card-keyword-stack{top:21px;gap:1px}.card-tile.compact.has-status-effects .card-keyword-stack{top:38px}.card-tile.compact .card-keyword{padding:1px 3px;font-size:var(--l12-board-micro,9px)}
 .card-cost.discounted{background:#174b31!important;color:#fff!important;border-color:#50b47d!important}.card-cost.increased{background:#651d28!important;color:#fff!important;border-color:#c85a67!important}
 .card-status-icon.status-conditional-attack{border-color:#abb3ec;color:#d5d9ff}

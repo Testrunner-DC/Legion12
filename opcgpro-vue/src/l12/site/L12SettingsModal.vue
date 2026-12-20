@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { battleCardMode, cardModeSessionOnly, setBattleCardMode } from '@/l12/game/battleCardDisplay'
 import { battleOrientation } from '@/l12/mobileViewport'
 import { audioPreferences } from '@/l12/audioPreferences'
 import {
@@ -47,6 +48,19 @@ onMounted(() => {
     <header><div><h2 id="l12-settings-title">设置</h2><small aria-hidden="true">SETTINGS</small></div><button aria-label="关闭设置" @click="emit('close')">×</button></header>
     <div class="settings-grid">
       <label class="setting-row"><span><b>卡牌显示</b><small>图鉴、牌库和对战共用</small></span><select v-model="audioPreferences.cardSize" aria-label="卡牌显示"><option value="auto">自动</option><option value="small">小</option><option value="medium">中</option><option value="large">大</option></select></label>
+      <div class="setting-row card-mode-setting">
+        <span><b>对战卡图</b><small id="card-mode-hint">跟随布局时，移动布局用短卡图，宽屏用完整卡图。详情始终显示完整卡图。</small>
+          <small v-if="cardModeSessionOnly" role="status">浏览器无法保存，本次选择仅在当前页面生效。</small>
+        </span>
+        <div class="card-mode-controls">
+          <select v-model="battleCardMode" aria-label="对战卡图" aria-describedby="card-mode-hint">
+            <option value="auto">跟随布局</option>
+            <option value="full">完整卡图</option>
+            <option value="short">短卡图</option>
+          </select>
+          <button type="button" class="card-mode-reset" aria-label="恢复完整卡图" @click="setBattleCardMode('full')">重置</button>
+        </div>
+      </div>
       <label class="setting-row"><span><b>正文文字</b><small>卡牌、询问及对局记录正文，不改变卡图</small></span><select v-model="audioPreferences.fontSize" aria-label="正文文字"><option value="standard">标准</option><option value="large">较大</option><option value="extra-large">更大</option></select></label>
       <label class="setting-row"><span><b>移动布局</b><small>自动适配可用空间</small></span><select v-model="audioPreferences.mobileLayout" aria-label="移动布局"><option value="auto">自动适配</option><option value="on">始终启用</option><option value="off">使用宽屏布局</option></select></label>
       <label class="setting-row">
@@ -64,7 +78,7 @@ onMounted(() => {
       <div class="setting-row feedback-setting"><span><b>问题反馈</b><small>附带当前页面和对局诊断信息</small></span><button type="button" class="feedback-entry" @click="emit('feedback')">反馈 Bug</button></div>
       <slot name="actions" />
     </div>
-    <p class="setting-note">设置即时生效。对战方向和网页通知不会跨设备同步。登录后，其他偏好随账号保存。</p>
+    <p class="setting-note">设置即时生效。对战卡图、对战方向和网页通知不会跨设备同步。登录后，其他偏好随账号保存。</p>
   </section>
 </template>
 
@@ -114,7 +128,7 @@ header button:hover { color:#fff;background:#c4e4e412 }
 .setting-row>span small { margin-top:3px;text-wrap:pretty }
 .setting-row:has(+ .setting-row .audio-setting):not(:has(.audio-setting)),
 .setting-row:has(+ .setting-row .notification-setting) { border-bottom-color:#76caca50 }
-.setting-row select,.toggle,.feedback-entry {
+.setting-row select,.toggle,.card-mode-reset,.feedback-entry {
   box-sizing:border-box;
   min-width:0;max-width:100%;min-height:42px;
   padding:7px 10px;
@@ -123,6 +137,8 @@ header button:hover { color:#fff;background:#c4e4e412 }
   background:#0a1219;color:#f0f4f2;
 }
 .setting-row select { width:100%;color-scheme:dark }
+.card-mode-controls { display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px }
+.card-mode-setting [role=status] { color:#f0d292 }
 .setting-row :is(button,select):enabled:hover { border-color:#85babc }
 .l12-settings-modal :is(button,input,select):focus-visible { outline:2px solid #72dcde;outline-offset:2px }
 .toggle.on { border-color:#538b85;color:#96e5d4;background:#142e30 }

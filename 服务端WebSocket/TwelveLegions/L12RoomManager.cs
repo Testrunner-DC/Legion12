@@ -2156,6 +2156,7 @@ public sealed partial class L12RoomManager
                 return Error(sessionId, "缺少操作类型", requestId: requestId);
             if (TutorialCommandError(room, command) is { } tutorialError)
                 return Error(sessionId, tutorialError, "actionRejected", requestId);
+            var soloStep = room.Tutorial?.Solo is null ? null : CaptureSoloStep(room, command);
             var meaningful = IsMeaningfulRankedCommand(room.Game, command);
             var revisionBefore = room.Game.State.Revision;
             var activityBefore = CaptureGameplayCommandActivity(room.Game);
@@ -2225,6 +2226,8 @@ public sealed partial class L12RoomManager
                     : BroadcastGame(room, forceCritical: true, requestSessionId: sessionId, requestId: requestId))
                     .Concat(Error(sessionId, "本关记录未能完成，请退出后重开本关",
                         "tutorialRestartRequired", requestId)).ToArray();
+            if (soloStep is not null)
+                await ConfirmSoloStepAsync(room, soloStep);
             if (room.Game.State.Phase != L12Phase.GameOver)
                 return BroadcastGame(room, requestSessionId: sessionId, requestId: requestId);
             var errorMessage = await CompleteTournamentRoomGameAsync(room);

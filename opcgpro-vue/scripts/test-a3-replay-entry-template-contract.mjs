@@ -214,6 +214,8 @@ reject('duplicate inspector handle entry', 'boardInspectorHandle', changed('game
   '<button v-if="mobileLandscapeViewport" type="button" class="mobile-card-inspector-handle mobile-card-inspector-handle-global"',
   '<button v-if="mobileLandscapeViewport" class="mobile-card-inspector-handle mobile-card-inspector-handle-global">借位</button><button v-if="mobileLandscapeViewport" type="button" class="mobile-card-inspector-handle mobile-card-inspector-handle-global"'))
 
+reject('mobile detail cannot bind an unrelated cost', 'boardMobileInspectorDetails', changed('gameBoard',
+  ':battle-cost="mobileBattleCost"', ':battle-cost="focusCard"'))
 reject('mobile detail wrong card model', 'boardMobileInspectorDetails', changed('gameBoard',
   '<div v-if="focusCard && focusDetailCard" class="archive-detail mobile-card-detail-body">\n              <CardDetailContent :card="focusDetailCard"',
   '<div v-if="focusCard && focusDetailCard" class="archive-detail mobile-card-detail-body">\n              <CardDetailContent :card="focusCard"'))

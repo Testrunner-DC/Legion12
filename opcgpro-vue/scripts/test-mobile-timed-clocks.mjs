@@ -10,24 +10,27 @@ const layouts = [
 ]
 const cases = [
   ['本次', 'activePlayer=0&operationMs=240000&totalMs=7200000'],
-  ['重连', 'activePlayer=1&disconnected=0&reconnectMs=120000'],
+  ['本次', 'activePlayer=1&disconnected=0&reconnectMs=120000'],
+  ['重连', 'activePlayer=1&disconnected=1&reconnectMs=120000'],
   ['准备', 'clockPhase=Mulligan&activePlayer=0&operationMs=90000'],
   ['重连', 'clockPhase=Mulligan&disconnected=0&activePlayer=0'],
   ['', ''],
 ]
 
-function checkClocks(label) {
+function checkClocks({ label, query }) {
   const clocks = [...document.querySelectorAll('.mobile-timed-clocks .mobile-rail-clock')]
   if (!label) return clocks.length ? ['untimed room shows clocks'] : []
   const results = []
   const problems = []
-  for (const side of ['side-my', 'side-opponent']) {
+  if (clocks.length !== 1) problems.push('expected a single shared clock')
+  const expected = query.includes('activePlayer=1') ? 'side-opponent' : 'side-my'
+  for (const side of [expected]) {
     const clock = clocks.find(node => node.classList.contains(side))
     if (!clock || clock.querySelectorAll('b').length !== 2) {
       problems.push(side + ' missing values')
       continue
     }
-    if (side === 'side-my' && !clock.innerText.includes(label)) problems.push('missing ' + label)
+    if (!clock.innerText.includes(label)) problems.push('missing ' + label)
     for (const node of clock.querySelectorAll('strong, small, b')) {
       const range = document.createRange()
       range.selectNodeContents(node)
@@ -73,11 +76,11 @@ try {
       const clock = query ? '&rankedClock=1&' + query : ''
       await page.goto(target + '?mobile=1&canvas=1&field=full&hand=15' + clock, { waitUntil: 'domcontentloaded' })
       await page.locator('.mobile-battle-dock__route button').first().waitFor()
-      if (label) await page.locator('.mobile-timed-clocks .side-my b').first().waitFor({ state: 'attached' })
+      if (label) await page.locator('.mobile-timed-clocks b').first().waitFor({ state: 'attached' })
       await page.evaluate(() => document.fonts.ready)
       await page.waitForTimeout(260)
       assert.equal(await page.locator('html[data-l12-battle-portrait]').count(), Number(orientation === 'portrait'))
-      assert.deepEqual(await page.evaluate(checkClocks, label), [], [width, height, orientation, query].join(' '))
+      assert.deepEqual(await page.evaluate(checkClocks, {label,query}), [], [width, height, orientation, query].join(' '))
     }
     await page.close()
   }

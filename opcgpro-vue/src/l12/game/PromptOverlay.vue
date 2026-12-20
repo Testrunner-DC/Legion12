@@ -16,7 +16,7 @@ import PromptCardCandidate from './PromptCardCandidate.vue'
 import SetupDecisionClock from './SetupDecisionClock.vue'
 import { openingDiceLayout } from './openingDiceLayout'
 import { landscapeTeleportTarget } from '../mobileViewport'
-import { battlefieldTargetIds, battlefieldTargetLabel, findBattlefieldTarget } from './battlefieldTargetPresentation'
+import { battlefieldTargetIds, battlefieldTargetLabel, canShowCardFace, findBattlefieldTarget } from './battlefieldTargetPresentation'
 import { mulliganCopy, promptConsequenceCopy, promptInstructionCopy, promptPaymentCopy, promptSituationCopy, promptSubmissionCopy, responseLayerCopy, responsePassOnly } from './promptPlayerCopy'
 import { battleActionActorPresentation, battleActionSelectionRange, battleActionSelectionStatus } from './battleActionPresentation'
 
@@ -527,7 +527,13 @@ function naturalChoiceLabel(value: string | undefined, id: string) {
   const normalized = value?.trim()
   return normalized && normalized !== id && !isInternalChoiceValue(normalized) ? normalized : null
 }
+// Never reconstruct a concealed candidate from cached prompt metadata.
+function concealedChoice(id: string) {
+  const card = cardFor(id)
+  return (card && !canShowCardFace(card)) || prompt.value?.data?.[`${id}:cardId`] === 'hidden-card'
+}
 function label(id: string) {
+  if (concealedChoice(id)) return positionFor(id) || '未公开卡牌'
   if (prompt.value?.kind === 'response-target') return naturalChoiceLabel(prompt.value.data?.[id], id)
     ?? naturalChoiceLabel(prompt.value.choiceLabels?.[id], id) ?? safeChoiceFallback(id)
   const base = naturalChoiceLabel(prompt.value?.choiceLabels?.[id], id)
@@ -541,20 +547,21 @@ function label(id: string) {
   return zone ? `${base} · ${zone}` : base
 }
 function choiceConsequence(id: string) {
-  return prompt.value ? promptConsequenceCopy(prompt.value, id, label(id)) : ''
+  return prompt.value && !concealedChoice(id) ? promptConsequenceCopy(prompt.value, id, label(id)) : ''
 }
-function imageFor(id: string) { return prompt.value?.data?.[`${id}:image`] ?? cardFor(id)?.imageUrl }
+function imageFor(id: string) { return concealedChoice(id) ? undefined : prompt.value?.data?.[`${id}:image`] ?? cardFor(id)?.imageUrl }
 function cardIdFor(id: string) {
+  if (concealedChoice(id)) return ''
   return cardFor(id)?.cardId ?? prompt.value?.data?.[`${id}:cardId`] ?? (/^(?:S\d{2}|ST\d{2}|ST)-/.test(id) ? id : '')
 }
 function cardName(id: string) {
-  const location = findBattlefieldTarget(props.game, sandboxActorIndex.value, id)
-  if (location?.card.hidden && location.playerIndex !== sandboxActorIndex.value) return location.label
+  if (concealedChoice(id)) return positionFor(id) || '未公开卡牌'
   return naturalChoiceLabel(prompt.value?.data?.[`${id}:name`], id)
     ?? cardFor(id)?.name
     ?? label(id)
 }
 function selectionHint(id: string) {
+  if (concealedChoice(id)) return ''
   if (prompt.value && conflictsWithSelectedName(prompt.value, activeSelected.value, id)) return '同名'
   const orderHint = triggerOrderHint(id)
   if (orderHint) return orderHint
@@ -577,9 +584,9 @@ function positionFor(id: string) {
   return findBattlefieldTarget(props.game, sandboxActorIndex.value, id)?.label ?? ''
 }
 function cardMeta(id: string) {
+  if (concealedChoice(id)) return positionFor(id)
   const location = findBattlefieldTarget(props.game, sandboxActorIndex.value, id)
   if (location) {
-    if (location.card.hidden && location.playerIndex !== sandboxActorIndex.value) return location.label
     const troops = Number.isFinite(location.card.troops) ? `兵力 ${location.card.troops}` : ''
     return [location.label, troops, location.card.tapped ? '休整' : '活跃'].filter(Boolean).join(' · ')
   }
@@ -597,7 +604,7 @@ function booleanData(id: string, key: string) {
   return value === undefined ? undefined : value === 'true'
 }
 function detailFor(id: string | null) {
-  if (!id) return null
+  if (!id || concealedChoice(id)) return null
   const card = cardFor(id)
   const imageUrl = imageFor(id)
   const cardId = cardIdFor(id)
@@ -622,6 +629,7 @@ function detailFor(id: string | null) {
   }
 }
 function cardObjectFor(id: string): Card | null {
+  if (concealedChoice(id)) return null
   const existing = cardFor(id)
   if (existing) return existing
   const detail = detailFor(id)
@@ -744,6 +752,7 @@ const focusedCandidateDetail = computed(() => {
   }
 })
 function disabledChoiceReason(choice: string) {
+  if (concealedChoice(choice)) return prompt.value?.data?.[`disabledChoice:${choice}`] ? '当前不可选择' : ''
   if (prompt.value && conflictsWithSelectedName(prompt.value, activeSelected.value, choice)) return '已选择同名卡牌，请先撤选。'
   return prompt.value?.data?.[`disabledChoice:${choice}`] ?? ''
 }
@@ -975,8 +984,9 @@ const dockSource = computed(() => {
   const id = p.sourceInstanceId || p.data?.sourceInstanceId
   const source = id ? cardFor(id) : undefined
   if (source?.hidden) return null
+  if (id && concealedChoice(id)) return null
   const cardId = p.sourceCardId || p.data?.sourceCardId || source?.cardId || (id && p.data?.[`${id}:cardId`])
-  if (!cardId) return null
+  if (!cardId || cardId === 'hidden-card') return null
   const card = source?.cardId === cardId ? source : undefined
   const master = props.game.players.find(player => player.master.masterId === cardId)?.master
   return {

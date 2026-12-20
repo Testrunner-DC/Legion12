@@ -74,6 +74,11 @@ Function('module', 'exports', ts.transpileModule(coordinatorSource, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 }).outputText)(coordinatorModule, coordinatorModule.exports)
 const { createPresentationSequenceCoordinator } = coordinatorModule.exports
+const targetOutput = ts.transpileModule(
+  fs.readFileSync(path.join(gameRoot, 'battlefieldTargetPresentation.ts'), 'utf8'),
+  { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } },
+).outputText
+const { canShowCardFace } = await import(`data:text/javascript;base64,${Buffer.from(targetOutput).toString('base64')}`)
 const projectionOutput = ts.transpileModule(
   fs.readFileSync(path.join(gameRoot, 'visualTransitionProjection.ts'), 'utf8'),
   { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } },
@@ -182,6 +187,7 @@ function reserveEntryWithActualZoneWatcher({ coordinator, paused, effectEvent = 
   })
   const isLegionEntryMovement = actualFunction(movementTree, 'isLegionEntryMovement')
   const movementFromEvent = actualFunction(movementTree, 'movementFromEvent', {
+    canShowCardFace,
     props, movementClaims, sourceZoneHints, authoritativeSourceZone,
     resolveMovementSourceZone: projection.resolveMovementSourceZone,
     isMovementCardConcealed: projection.isMovementCardConcealed,

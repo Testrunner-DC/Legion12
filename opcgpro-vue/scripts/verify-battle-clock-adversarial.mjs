@@ -57,7 +57,7 @@ try {
       const exactOverlaps = felt && rightRail ? clocks.flatMap((clock,index)=>[{index,target:'felt',area:overlapArea(clock,felt)},{index,target:'rightRail',area:overlapArea(clock,rightRail)}]) : []
       return {clocks,clockClipping,tracks,hands,felt,rightRail,forbidden,labels,safe,exactOverlaps,overlaps:clocks.flatMap(clock=>forbidden.filter(item=>intersects(clock,item))),blocked,modal:Boolean(document.querySelector('[aria-modal="true"]')),overflow:{x:document.documentElement.scrollWidth>innerWidth+1,y:document.documentElement.scrollHeight>innerHeight+1}}
     }, mobileMode)
-    ok(value.clocks.length === 2, `${label}: expected exactly two visible clocks, got ${value.clocks.length}`)
+    ok(value.clocks.length === (mobileMode ? 1 : 2), `${label}: incorrect count of visible clocks, got ${value.clocks.length}`)
     ok(value.clockClipping.length === 0, `${label}: ranked clock content is clipped ${JSON.stringify(value.clockClipping)}`)
     ok(value.clocks.every(r => r.left >= value.safe.left-1 && r.top >= value.safe.top-1 && r.right <= value.safe.right+1 && r.bottom <= value.safe.bottom+1), `${label}: clock leaves safe viewport ${JSON.stringify(value)}`)
     if (!mobileMode) {

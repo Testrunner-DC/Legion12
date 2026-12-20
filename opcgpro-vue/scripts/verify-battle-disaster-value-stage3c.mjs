@@ -250,7 +250,7 @@ try {
         if (mode === 'player') {
           assert.equal(geometry.routeButtons.length, 2, 'player must have return and surrender')
           assert(inside(screen, geometry.clock), `${viewport.width}: timed clock outside screen`)
-          assert(geometry.clockParts.length === 2
+          assert(geometry.clockParts.length === 1
             && geometry.clockParts.every(item => inside(geometry.clock, item)),
           `${viewport.width}: timed clock parts clipped`)
         }
