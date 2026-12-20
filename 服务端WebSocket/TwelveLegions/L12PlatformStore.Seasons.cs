@@ -569,7 +569,7 @@ public sealed partial class L12PlatformStore
             {
                 SeasonOrdinal = nextOrdinal,
                 SeasonId = nextOrdinal is null ? string.Empty : CanonicalSeasonIdentityForOrdinal(nextOrdinal.Value),
-                Name = "下一赛季（待完善）",
+                Name = current.Name,
                 PreviousSeasonId = current.SeasonId,
                 Configuration = CloneSeasonScope(current.Configuration),
                 CreatedBy = actor.Username,

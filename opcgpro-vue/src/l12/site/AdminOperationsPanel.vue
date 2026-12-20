@@ -129,6 +129,30 @@ let draftLifecycleIntent: SeasonSubmitIntent | undefined
 const rankedBroadcasts = ref<RankedBroadcast[]>([])
 const startingServer = ref(false)
 const loadedMaintenanceEnabled = ref(false)
+// Clearing an end date while editing must not silently enable an indefinite plan.
+const useMaintenanceEnd = ref(false)
+const fixedMaintenanceWindow = computed(() => useMaintenanceEnd.value && !!form.maintenance.startsAt)
+function validMaintenanceHours(value: number) {
+  return Number.isInteger(value) && value >= 1 && value <= 168
+}
+function maintenanceDuration(plan: OperationsConfigPayload['maintenance']) {
+  if (!plan.startsAt || !plan.endsAt) return ''
+  const minutes = Math.ceil((Date.parse(plan.endsAt) - Date.parse(plan.startsAt)) / 60_000)
+  if (!Number.isFinite(minutes) || minutes <= 0) return ''
+  const hours = Math.floor(minutes / 60)
+  return [hours && `${hours} 小时`, minutes % 60 && `${minutes % 60} 分钟`].filter(Boolean).join(' ')
+}
+const maintenanceErrors = computed(() => {
+  const plan = form.maintenance
+  return {
+    end: useMaintenanceEnd.value && !plan.endsAt ? '请填写结束时间，或勾选“不设置结束时间”'
+      : fixedMaintenanceWindow.value && !maintenanceDuration(plan) ? '结束时间必须晚于开始时间' : '',
+    lead: validMaintenanceHours(plan.advanceBroadcastHours) ? '' : '提前广播请填写 1 至 168 的整数小时',
+    duration: fixedMaintenanceWindow.value || validMaintenanceHours(plan.expectedDurationHours)
+      ? '' : '预计维护时长请填写 1 至 168 的整数小时',
+  }
+})
+const maintenanceError = computed(() => Object.values(maintenanceErrors.value).find(Boolean))
 const canWrite = computed(() => hasPermission('admin.operations.write'))
 let previewGeneration = 0
 const { riskAction, riskBusy, riskError, requestRiskAction, cancelRiskAction, confirmRiskAction } = useAdminRiskAction(() => {
@@ -233,6 +257,7 @@ function hydrate(payload: OperationsConfigPayload) {
   Object.assign(form.defaultRoomConfig, copy.defaultRoomConfig)
   form.featureFlags = copy.featureFlags
   Object.assign(form.maintenance, copy.maintenance)
+  useMaintenanceEnd.value = !!copy.maintenance.endsAt
   form.announcements.splice(0, form.announcements.length, ...copy.announcements)
   syncTextFields()
 }
@@ -246,9 +271,15 @@ function serializeOperationsSection(section: OperationsConfigSection): Operation
     announcements: form.announcements.map((item, index) => ({ ...item, sortOrder: index,
       startsAt: toIsoDateTime(item.startsAt), endsAt: toIsoDateTime(item.endsAt) })),
   }
+  if (maintenanceError.value) throw new Error(maintenanceError.value)
+  if (!baseline.value) throw new Error('运营配置尚未加载')
+  // A fixed window needs no estimate change. Keep the last saved whole-hour fallback,
+  // even if an unfinished manual value is still in the local draft.
   return { maintenance: { ...form.maintenance,
+    expectedDurationHours: fixedMaintenanceWindow.value
+      ? baseline.value.maintenance.expectedDurationHours : form.maintenance.expectedDurationHours,
     startsAt: toIsoDateTime(form.maintenance.startsAt),
-    endsAt: toIsoDateTime(form.maintenance.endsAt) } }
+    endsAt: useMaintenanceEnd.value ? toIsoDateTime(form.maintenance.endsAt) : undefined } }
 }
 function currentOperationsSectionAggregate(section: OperationsConfigSection) {
   if (!baseline.value) throw new Error('运营配置尚未加载')
@@ -274,6 +305,7 @@ function hydrateOperationsSection(section: OperationsConfigSection, payload: Ope
     Object.assign(form.maintenance, { ...payload.maintenance,
       startsAt: toLocalDateTimeInput(payload.maintenance.startsAt),
       endsAt: toLocalDateTimeInput(payload.maintenance.endsAt) })
+    useMaintenanceEnd.value = !!payload.maintenance.endsAt
     loadedMaintenanceEnabled.value = payload.maintenance.enabled
   }
 }
@@ -461,6 +493,65 @@ function applySeasonDefinition() {
     },
   })
 }
+// Match CreateSeasonDraft: use the saved definition, never the editable current slot.
+function templateFromCurrent(current: SeasonDefinitionView): SeasonDefinitionDraft {
+  const { name, configuration } = displaySeasonDraft(current)
+  delete configuration.ranked.pendingGradient
+  return { seasonId: '', name, configuration }
+}
+const creationPreview = computed(() => {
+  const current = seasonCatalog.value?.current
+  return current && !nextSeason.value && selectedSeasonSlot.value === 'next'
+    ? templateFromCurrent(current) : null
+})
+const seasonCopyLabels = {
+  season: '赛季名称、天灾池',
+  ranked: '定级、段位与七曜、用时、派系、称号和广播规则',
+  construction: '全局与主宰禁限、新账号默认预组',
+}
+const canCopySeasonSection = computed(() => {
+  const next = nextSeason.value
+  const catalog = seasonCatalog.value
+  return canWrite.value && isSeasonSection.value && selectedSeasonSlot.value === 'next'
+    && !loading.value && !!next && !next.remote && !next.remoteMissing && !!catalog?.next
+    && next.definition.definitionId === catalog.next.definitionId
+    && next.definition.revision === catalog.next.revision && next.operationsVersion === catalog.operationsVersion
+})
+function copySeasonSection() {
+  const state = nextSeason.value
+  const source = seasonCatalog.value?.current
+  if (!state || !source || !canCopySeasonSection.value) return
+  const section = activeSection.value as SeasonSection
+  const template = templateFromCurrent(source)
+  requestRiskAction({
+    title: `带入本赛季 · ${currentSection.value.title}`,
+    target: `${source.seasonId} r${source.revision} → ${state.draft.seasonId || '下赛季草稿'}`,
+    targetLabel: '已保存来源与目标',
+    impact: `将替换草稿中的${seasonCopyLabels[section]}，包括这些字段的未保存编辑。赛季 ID、起止时间和其他分区保持原样。仅修改本地草稿，仍需预览并保存。`,
+    review: { id: state.definition.definitionId },
+    confirmLabel: '确认带入', severity: 'warning',
+    allowed: () => canCopySeasonSection.value && nextSeason.value === state && activeSection.value === section,
+    inputs: () => [seasonCatalog.value, selectedSeasonSlot.value, activeSection.value, JSON.stringify(state.draft)],
+    run: async () => {
+      const target = state.draft.configuration
+      if (section === 'season') {
+        state.draft.name = template.name
+        target.disasterPool = template.configuration.disasterPool
+      } else if (section === 'ranked') {
+        target.ranked = template.configuration.ranked
+      } else {
+        target.cardRestrictions = template.configuration.cardRestrictions
+        target.defaultPresetDeckIds = template.configuration.defaultPresetDeckIds
+      }
+      previewGeneration++
+      state.preview = null
+      state.guard = null
+      state.submitIntent = undefined
+      state.error = ''
+      emit('notice', `已带入本赛季的${seasonCopyLabels[section]}，请核对后预览并保存草稿`)
+    },
+  })
+}
 function createNextSeasonDraft() {
   const current = seasonCatalog.value?.current
   const expectedVersion = seasonCatalog.value?.operationsVersion
@@ -472,7 +563,7 @@ function createNextSeasonDraft() {
     inputs: () => [seasonCatalog.value, current.revision, seasonCatalog.value?.operationsVersion, selectedSeasonSlot.value, createDraftReason.value],
     title: '创建下赛季草稿',
     target: `${current.seasonId} · next · r${current.revision}/v${expectedVersion}`,
-    targetLabel: '来源 / 槽位 / 版本', impact: `由服务器创建真实草稿，不静默复制当前配置。理由：${applyReason}`,
+    targetLabel: '来源 / 槽位 / 版本', impact: `沿用本赛季已保存的名称、天灾池、排位和构筑配置。赛季 ID 独立，起止时间留空。理由：${applyReason}`,
     confirmLabel: '确认创建草稿', severity: 'warning', run: async () => {
       await adminApi.createSeasonDraft(current.revision, expectedVersion, applyReason, key)
       draftLifecycleIntent = undefined
@@ -542,9 +633,15 @@ function toggleSeasonEnd(event: Event) {
     : toLocalDateTimeInput(new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString())
 }
 function toggleMaintenanceEnd(event: Event) {
-  form.maintenance.endsAt = (event.target as HTMLInputElement).checked
-    ? undefined
-    : toLocalDateTimeInput(new Date(Date.now() + Math.max(1, form.maintenance.expectedDurationHours) * 60 * 60 * 1000).toISOString())
+  useMaintenanceEnd.value = !(event.target as HTMLInputElement).checked
+  const plan = form.maintenance
+  if (!useMaintenanceEnd.value) {
+    plan.endsAt = undefined
+    return
+  }
+  const start = plan.startsAt ? Date.parse(plan.startsAt) : Date.now()
+  const hours = validMaintenanceHours(plan.expectedDurationHours) ? plan.expectedDurationHours : 1
+  plan.endsAt = toLocalDateTimeInput(new Date(start + hours * 3_600_000).toISOString())
 }
 function addAnnouncement() {
   const id = globalThis.crypto?.randomUUID?.() ?? `announcement-${Date.now().toString(36)}`
@@ -632,6 +729,10 @@ async function performApplyChanges(section: OperationsConfigSection, config: Ope
 }
 function applyChanges() {
   if (!canWrite.value) return
+  if (editableOperationsSection.value === 'maintenance' && maintenanceError.value) {
+    emit('notice', maintenanceError.value)
+    return
+  }
   const applyReason = reason.value.trim()
   if (!applyReason) { emit('notice', '应用配置前请填写变更理由'); return }
   const guard = previewGuard.value
@@ -745,6 +846,7 @@ onMounted(load)
         <b>{{ selectedSeasonState.definition.seasonId }} · {{ selectedSeasonState.definition.name }}</b>
         <small>定义 r{{ selectedSeasonState.definition.revision }} · 运营 v{{ selectedSeasonState.operationsVersion }} · {{ seasonStateDirty(selectedSeasonState) ? '本地有未保存内容' : '已同步' }}</small>
         <button v-if="selectedSeasonState.remote || selectedSeasonState.remoteMissing" type="button" @click="load(selectedSeasonSlot)">刷新并丢弃本地编辑</button>
+        <button v-if="canWrite && selectedSeasonSlot === 'next'" type="button" :disabled="!canCopySeasonSection" @click="copySeasonSection">从本赛季带入本分区</button>
         <button v-if="canWrite && selectedSeasonSlot === 'next'" type="button" :disabled="!canWrite" @click="deleteNextSeasonDraft">删除下赛季草稿</button>
       </div>
       <p v-if="isSeasonSection && selectedSeasonState?.error" class="slot-error" role="alert">{{ selectedSeasonState.error }}</p>
@@ -760,8 +862,16 @@ onMounted(load)
           :original="selectedSeasonState.definition" :can-write="canWrite"
           @delete-broadcast="deleteBroadcast"/>
         <div v-else-if="isSeasonSection && selectedSeasonSlot === 'next'" class="wide empty-next" data-ui-contract="empty-next-season">
-          <b>尚未创建下赛季草稿</b><p>创建动作由服务器生成真实初始草稿，不会在浏览器中静默复制当前赛季。</p>
-          <input v-if="canWrite" v-model="createDraftReason" placeholder="创建草稿理由（必填）"/><button v-if="canWrite" class="confirm" type="button" @click="createNextSeasonDraft">创建下赛季草稿</button>
+          <b>尚未创建下赛季草稿</b>
+          <p>预览取自 {{ seasonCatalog?.current.seasonId }} 已保存的配置（r{{ seasonCatalog?.current.revision }}）。创建后可编辑，赛季 ID 独立，起止时间留空。</p>
+          <input v-if="canWrite" v-model="createDraftReason" aria-label="创建草稿理由" placeholder="创建草稿理由（必填）"/>
+          <button v-if="canWrite" class="confirm" type="button" @click="createNextSeasonDraft">创建下赛季草稿</button>
+          <fieldset v-if="creationPreview" class="season-template" disabled>
+            <legend>将带入的配置 · {{ currentSection.title }}</legend>
+            <SeasonConfigurationEditor :model-value="creationPreview" class="wide" slot="next"
+              :section="activeSection as SeasonSection" :cards="catalog" :broadcasts="[]"
+              :original="creationPreview" :can-write="false"/>
+          </fieldset>
         </div>
         <template v-else-if="activeSection === 'room'">
           <div class="wide room-compare" tabindex="0" aria-label="模式规则对照">
@@ -806,12 +916,40 @@ onMounted(load)
             <label>每行一个 key=true/false，保留未识别项<textarea v-model="featureFlags" rows="6"/></label>
           </details>
         </fieldset>
-        <fieldset v-else-if="activeSection === 'maintenance'" class="wide"><legend>预约维护计划</legend><label class="toggle-row"><span><b>启用维护计划</b><small>到达开始前1小时自动关闭所有新开局入口。</small></span><input v-model="form.maintenance.enabled" type="checkbox"/></label><label class="wide">维护提示<textarea v-model="form.maintenance.message" rows="4" placeholder="启用维护时必填"/></label><label>开始时间<input v-model="form.maintenance.startsAt" type="datetime-local"/></label><label>结束时间（可选）<input v-model="form.maintenance.endsAt" type="datetime-local" :disabled="!form.maintenance.endsAt"/></label><label class="toggle-row wide"><span><b>不设置结束时间</b><small>预约维护持续到管理员点击下方解除按钮。</small></span><input type="checkbox" :checked="!form.maintenance.endsAt" @change="toggleMaintenanceEnd"/></label><label>提前广播（小时）<input v-model.number="form.maintenance.advanceBroadcastHours" type="number" min="1" max="168"/></label><label>预计维护时长（小时）<input v-model.number="form.maintenance.expectedDurationHours" type="number" min="1" max="168"/></label><p class="wide contract-note">下方按钮只解除预约维护，不会结束上方即时维护，也不提交本页其他未保存编辑；重复点击不会再次增加配置版本。两种维护均解除后才开放新对局。</p><button v-if="canWrite" class="confirm wide" type="button" :disabled="startingServer || !loadedMaintenanceEnabled" data-ui-contract="idempotent-server-start" @click="startServer">{{ startingServer ? '正在解除…' : loadedMaintenanceEnabled ? '启动服务器（解除预约维护）' : '预约维护未开启' }}</button></fieldset>
+        <fieldset v-else-if="activeSection === 'maintenance'" class="wide maintenance-plan">
+          <legend>预约维护计划</legend>
+          <label class="toggle-row"><span><b>启用维护计划</b><small>到达开始前1小时自动关闭所有新开局入口。</small></span><input v-model="form.maintenance.enabled" type="checkbox"/></label>
+          <label class="wide">维护提示<textarea v-model="form.maintenance.message" rows="4" placeholder="启用维护时必填"/></label>
+          <label>开始时间<input v-model="form.maintenance.startsAt" type="datetime-local"/></label>
+          <label>结束时间（可选）
+            <input v-model="form.maintenance.endsAt" type="datetime-local" :disabled="!useMaintenanceEnd"
+              :aria-invalid="Boolean(maintenanceErrors.end)" :aria-describedby="maintenanceErrors.end ? 'maintenance-end-error' : undefined"/>
+            <small v-if="maintenanceErrors.end" id="maintenance-end-error" role="alert">{{ maintenanceErrors.end }}</small>
+          </label>
+          <label class="toggle-row wide"><span><b>不设置结束时间</b><small>预约维护持续到管理员点击下方解除按钮。</small></span><input type="checkbox" :checked="!useMaintenanceEnd" @change="toggleMaintenanceEnd"/></label>
+          <label>提前广播（小时）
+            <input v-model.number="form.maintenance.advanceBroadcastHours" type="number" min="1" max="168" step="1" placeholder="1 至 168 的整数"
+              :aria-invalid="Boolean(maintenanceErrors.lead)" :aria-describedby="maintenanceErrors.lead ? 'maintenance-lead-error' : undefined"/>
+            <small v-if="maintenanceErrors.lead" id="maintenance-lead-error" role="alert">{{ maintenanceErrors.lead }}</small>
+          </label>
+          <label v-if="fixedMaintenanceWindow">计划时长（自动计算）
+            <input readonly :value="maintenanceDuration(form.maintenance) || '请检查起止时间'"/>
+          </label>
+          <label v-else>预计维护时长（小时）
+            <input v-model.number="form.maintenance.expectedDurationHours" type="number" min="1" max="168" step="1" placeholder="1 至 168 的整数"
+              :aria-invalid="Boolean(maintenanceErrors.duration)" :aria-describedby="maintenanceErrors.duration ? 'maintenance-duration-error' : undefined"/>
+            <small v-if="maintenanceErrors.duration" id="maintenance-duration-error" role="alert">{{ maintenanceErrors.duration }}</small>
+          </label>
+          <p class="wide contract-note">下方按钮只解除预约维护，不会结束上方即时维护，也不提交本页其他未保存编辑；重复点击不会再次增加配置版本。两种维护均解除后才开放新对局。</p><button v-if="canWrite" class="confirm wide" type="button" :disabled="startingServer || !loadedMaintenanceEnabled" data-ui-contract="idempotent-server-start" @click="startServer">{{ startingServer ? '正在解除…' : loadedMaintenanceEnabled ? '启动服务器（解除预约维护）' : '预约维护未开启' }}</button></fieldset>
       </div>
       <footer v-if="canWrite && isSeasonSection && selectedSeasonState" class="config-actions"><input v-model="selectedSeasonState.reason" placeholder="此槽位的变更理由（必填）"/><button @click="previewSeasonDefinition">预览赛季定义</button><button class="confirm" @click="applySeasonDefinition">{{ selectedSeasonSlot === 'current' ? '保存当前配置' : '保存下赛季草稿' }}</button></footer>
       <footer v-else-if="canWrite && editableOperationsSection" class="config-actions"><input v-model="reason" placeholder="此分区的变更理由（必填）"/><button @click="previewChanges">预览分区差异</button><button class="confirm" @click="applyChanges">保存当前分区</button></footer>
       <div v-if="isSeasonSection && selectedSeasonState?.preview" class="preview-box"><b>{{ selectedSeasonState.preview.valid ? (selectedSeasonPreviewMatches ? '预览通过' : '配置已编辑，请重新预览') : '预览未通过' }} · {{ selectedSeasonState.preview.slot }} r{{ selectedSeasonState.preview.currentRevision }} → r{{ selectedSeasonState.preview.nextRevision }} · v{{ selectedSeasonState.preview.operationsVersion }}</b><ul><li v-for="item in selectedSeasonState.preview.changes" :key="item">{{ item }}</li></ul><p v-for="item in selectedSeasonState.preview.warnings" :key="item">警告：{{ item }}</p></div>
-      <div v-else-if="editableOperationsSection && preview" class="preview-box"><b>{{ preview.valid ? (previewMatchesForm ? '预览通过' : '配置已编辑，请重新预览') : '预览未通过' }} · {{ preview.section }} r{{ preview.currentRevision }} → r{{ preview.nextRevision }}</b><ul><li v-for="item in preview.changes" :key="item">{{ item }}</li></ul><p v-for="item in preview.warnings" :key="item">警告：{{ item }}</p></div>
+      <div v-else-if="editableOperationsSection && preview" class="preview-box"><b>{{ preview.valid ? (previewMatchesForm ? '预览通过' : '配置已编辑，请重新预览') : '预览未通过' }} · {{ preview.section }} r{{ preview.currentRevision }} → r{{ preview.nextRevision }}</b>
+        <p v-if="preview.section === 'maintenance' && preview.normalized?.maintenance && maintenanceDuration(preview.normalized.maintenance)">
+          预览计划时长 · {{ maintenanceDuration(preview.normalized.maintenance) }}
+        </p>
+        <ul><li v-for="item in preview.changes" :key="item">{{ item }}</li></ul><p v-for="item in preview.warnings" :key="item">警告：{{ item }}</p></div>
       </fieldset>
     </section>
 
@@ -846,6 +984,15 @@ onMounted(load)
 </template>
 
 <style scoped>
+.empty-next{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;min-width:0;padding:12px;overflow-wrap:anywhere;border:1px solid #374a54;background:#101a22;color:#c8d5dc}
+.empty-next>b,.empty-next>p,.empty-next .season-template{grid-column:1/-1;margin:0}
+.empty-next>b{color:#dfc789}
+@media(max-width:650px){.empty-next{grid-template-columns:minmax(0,1fr)}}
+.empty-next .season-template{margin:14px 0 0;min-width:0;width:100%;padding:10px}
+.season-template :deep(input:disabled),.season-template :deep(textarea:disabled){opacity:1;color:#c8d5dc}
+.maintenance-plan input[readonly]{color:#dfc789;background:#121c22}
+.maintenance-plan input[aria-invalid=true]{border-color:#e69482}
+.maintenance-plan small[role=alert]{color:#ffb3a3;line-height:1.5}
 .version-item{display:grid;gap:8px;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;padding:10px 0;border-bottom:1px solid #36464f}
 .version-item span{display:grid}.panel summary{cursor:pointer;color:#dfc789;padding:8px 0}
 .excerpt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
@@ -854,7 +1001,7 @@ onMounted(load)
 .room-compare th,.room-compare td{padding:10px;border-bottom:1px solid #3d4a50}
 @media(max-width:700px){.version-item{grid-template-columns:1fr}.announcement-row header{flex-wrap:wrap}}
 .operations-write-scope{min-width:0;max-width:100%;margin:0;padding:0;border:0}.operations-write-scope:disabled{opacity:.72}
-.season-slot-switcher{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:14px}.season-slot-switcher button{display:flex;min-width:0;min-height:52px;flex-direction:column;align-items:flex-start;gap:4px;white-space:normal;overflow-wrap:anywhere}.season-slot-switcher button.active{border-color:#c29c3d;background:#2c2512;color:#f5d775}.season-slot-switcher small{color:#7f8b91}.season-slot-meta{display:flex;min-width:0;align-items:center;flex-wrap:wrap;gap:10px;margin-top:10px;padding:10px;border:1px solid #35424a;overflow-wrap:anywhere}.season-slot-meta small{margin-right:auto}.slot-badge{padding:5px 8px;border:1px solid #b7953f;color:#e6ca77!important}.slot-error,.empty-next{margin-top:10px;padding:12px;border:1px solid #9c3e47;background:#2a1014;color:#ffc8ce;overflow-wrap:anywhere}.empty-next{display:grid;gap:10px}.empty-next input{width:100%}
+.season-slot-switcher{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:14px}.season-slot-switcher button{display:flex;min-width:0;min-height:52px;flex-direction:column;align-items:flex-start;gap:4px;white-space:normal;overflow-wrap:anywhere}.season-slot-switcher button.active{border-color:#c29c3d;background:#2c2512;color:#f5d775}.season-slot-switcher small{color:#7f8b91}.season-slot-meta{display:flex;min-width:0;align-items:center;flex-wrap:wrap;gap:10px;margin-top:10px;padding:10px;border:1px solid #35424a;overflow-wrap:anywhere}.season-slot-meta small{margin-right:auto}.slot-badge{padding:5px 8px;border:1px solid #b7953f;color:#e6ca77!important}.slot-error{margin-top:10px;padding:12px;border:1px solid #9c3e47;background:#2a1014;color:#ffc8ce;overflow-wrap:anywhere}
 .ranked-shared-tiers{display:grid;grid-template-columns:1fr;gap:16px}.ranked-shared-tiers article{min-width:0;padding:18px;border:1px solid #44515b;background:#0a1117}.ranked-shared-tiers h3{margin:0 0 14px;font-size:18px}.tier-name-fields,.tier-number-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-top:12px}.ranked-shared-tiers input{width:100%;min-width:0}
 .operations-workbench{box-sizing:border-box;display:grid;min-width:0;max-width:100%;grid-template-columns:minmax(0,1fr);gap:14px}.operations-header,.operations-header>div,.operations-version,.operations-nav,.panel,.config-grid,.config-grid fieldset,.runtime-grid,.config-actions{min-width:0;max-width:100%}.operations-header{box-sizing:border-box;display:flex;align-items:flex-end;justify-content:space-between;border:1px solid #4a4030;background:linear-gradient(110deg,#14130f,#171b1f);padding:20px}.operations-header h2{margin:3px 0;font-size:24px}.operations-header p{margin:0;color:#8d989e;font-size:14px;overflow-wrap:anywhere}.operations-header>div>small{color:#c8a84f;letter-spacing:.16em}.operations-version{display:grid;grid-template-columns:auto auto;gap:3px 10px;align-items:center;text-align:right}.operations-version span,.operations-version small{color:#89959a;font-size:14px}.operations-version b{color:#efd16f;font-size:20px}.operations-version button{grid-column:1/-1}.load-error{display:grid;min-width:0;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;margin:0;border:1px solid #9c3e47;background:#2a1014;padding:12px;color:#ffc8ce}.load-error span{font-size:14px}.operations-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.operations-nav button{display:flex;min-width:0;min-height:66px;flex-direction:column;gap:5px;align-items:flex-start;border:1px solid #354249;background:#0c1318;padding:12px;color:#d8e0e2;text-align:left;white-space:normal;overflow-wrap:anywhere}.operations-nav button small{color:#77858b;font-size:14px}.operations-nav button.active{border-color:#c29c3d;background:linear-gradient(120deg,#2c2512,#13191d);color:#f5d775}.panel{box-sizing:border-box;border:1px solid #35424a;background:#101821;padding:20px}.panel>header{display:flex;min-width:0;align-items:center;justify-content:space-between;border-bottom:1px solid #36434a;padding-bottom:13px}.panel h2{margin:0}.panel p,.panel span{color:#87949a;font-size:14px}.panel button,.panel select,.panel input,.panel textarea,.operations-header button,.load-error button{box-sizing:border-box;max-width:100%;border:1px solid #4c5961;background:#080e13;color:#fff;font:700 14px 'Microsoft YaHei';padding:9px}.config-grid input,.config-grid select,.config-grid textarea{width:100%;min-width:0}.runtime-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;margin-top:14px}.runtime-grid article{display:flex;min-width:0;flex-direction:column;gap:5px;padding:13px;border:1px solid #34424a;background:#0b1218}.runtime-grid small{color:#8c999f}.runtime-grid b{font-size:18px;overflow-wrap:anywhere}.version-badge{padding:6px 9px;border:1px solid #b7953f;color:#e6ca77!important}.config-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}.config-grid fieldset{box-sizing:border-box;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-content:start;border:1px solid #334049;padding:14px}.config-grid legend{max-width:100%;padding:0 6px;color:#e0c36e;font-weight:900;white-space:normal}.config-grid label{display:flex;min-width:0;flex-direction:column;gap:6px;color:#b5bfc3;font-size:14px}.config-grid .wide{grid-column:1/-1}.locked-note{color:#e3c76e!important}.field-help,.contract-note{margin:0;color:#8f9da3!important}.toggle-row{display:flex!important;min-width:0;flex-direction:row!important;align-items:center;justify-content:space-between;padding:8px;border:1px solid #2f3b42}.toggle-row span{display:flex;min-width:0;flex-direction:column}.toggle-row input{width:auto}.config-actions{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;margin-top:14px}.config-actions button{min-height:44px}.confirm{border-color:#b9953f!important;background:#2c2411!important;color:#f0d582!important}.preview-box{margin-top:12px;padding:12px;border:1px solid #866f35;background:#1f1a0d}.preview-box li,.preview-box p{font-size:14px}.history-panel>article{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:12px 0;border-bottom:1px solid #303c43}.history-panel>article span{display:flex;min-width:0;flex-direction:column}.history-panel>article p{grid-column:1/-1;margin:0}.history-panel button{grid-row:1;grid-column:2}.history-panel small{color:#748087}.panel button:disabled{cursor:not-allowed;opacity:.45}
 @media(max-width:1100px){.operations-nav,.config-grid{grid-template-columns:1fr 1fr}.runtime-grid{grid-template-columns:repeat(2,1fr)}}@media(max-width:650px){.operations-header{align-items:flex-start;flex-direction:column;gap:12px}.operations-version{text-align:left}.operations-nav,.runtime-grid,.config-grid,.config-grid fieldset,.config-actions{grid-template-columns:1fr}.config-grid .wide{grid-column:auto}.load-error{grid-template-columns:1fr}.operations-nav button{min-height:56px}}

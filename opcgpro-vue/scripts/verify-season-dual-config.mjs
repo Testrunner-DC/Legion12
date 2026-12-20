@@ -117,7 +117,9 @@ try{
   }
   if(url.pathname==='/api/admin/seasons/draft'&&req.method()==='POST'){
     if(failCreate){failCreate=false;return route.fulfill(error(409,'草稿槽已变化','draft-conflict'))}
-    createdDraftSequence++;next={...definition(`created-${createdDraftSequence}`,'',`服务器创建的真实空槽草稿 ${createdDraftSequence}`,1),startsAt:null,endsAt:null};return route.fulfill({json:clone(next)})
+    createdDraftSequence++
+    next={...definition(`created-${createdDraftSequence}`,'S02',current.name,1),startsAt:null,endsAt:null,configuration:clone(current.configuration)}
+    return route.fulfill({json:clone(next)})
   }
   if(url.pathname.startsWith('/api/admin/seasons/draft/')&&req.method()==='DELETE'){
     if(failDelete){failDelete=false;return route.fulfill(error(409,'删除版本冲突','delete-conflict'))}
@@ -156,6 +158,42 @@ try{
  await page.getByRole('button',{name:/下赛季草稿/}).click();assert.equal(await name.inputValue(),'next local name');assert.equal(await reason.inputValue(),'下赛季槽理由')
  await page.getByRole('button',{name:'预览赛季定义'}).click();await page.locator('.preview-box').getByText(/预览通过/).waitFor();await page.getByRole('button',{name:'保存下赛季草稿'}).click();let nextSaveDialog=page.getByRole('dialog');await nextSaveDialog.waitFor();assert.match(await nextSaveDialog.textContent(),/仅保存草稿，不切换赛季/);await nextSaveDialog.getByRole('button',{name:'取消'}).click();await name.fill('next local name')
 
+ // 分区带入使用已保存的当前定义。取消和确认均不发写请求，也不能把本地当前槽的 9 场带过来。
+ const copyButton=page.getByRole('button',{name:'从本赛季带入本分区',exact:true})
+ const copyDialog=page.getByRole('dialog')
+ const writes=()=>requests.filter(x=>x.method!=='GET').length
+ const beforeCopy=writes()
+ const initialStart=await currentStart.inputValue(),initialId=await currentId.inputValue()
+ await copyButton.click()
+ assert.match(await copyDialog.textContent(),/赛季名称、天灾池.*仅修改本地草稿/)
+ await copyDialog.getByRole('button',{name:'取消'}).click()
+ assert.equal(await name.inputValue(),'next local name')
+ await copyButton.click()
+ await copyDialog.getByRole('button',{name:'确认带入'}).click()
+ assert.equal(await name.inputValue(),current.name)
+ assert.equal(await currentId.inputValue(),initialId)
+ assert.equal(await currentStart.inputValue(),initialStart)
+ assert.equal(await reason.inputValue(),'下赛季槽理由')
+ assert.equal(await page.locator('.preview-box').count(),0)
+ await name.fill('next local name')
+ await page.getByRole('button',{name:/排位与七曜/}).click()
+ assert.equal(await page.getByLabel('定级场次').inputValue(),'12')
+ await copyButton.click()
+ await copyDialog.getByRole('button',{name:'确认带入'}).click()
+ assert.equal(await page.getByLabel('定级场次').inputValue(),String(current.configuration.ranked.placementMatches))
+ assert.equal(await page.getByLabel('第1段位基础胜负').inputValue(),'100')
+ await page.getByLabel('定级场次').fill('11')
+ await page.getByRole('button',{name:/构筑规则/}).click()
+ await page.getByText('高级 · 批量编辑编号').click()
+ assert.equal(await page.getByLabel(/每行一个官方预组/).inputValue(),'next-deck-local')
+ await copyButton.click()
+ await copyDialog.getByRole('button',{name:'确认带入'}).click()
+ assert.equal(await page.getByLabel(/每行一个官方预组/).inputValue(),'preset-current')
+ await page.getByRole('button',{name:/排位与七曜/}).click()
+ assert.equal(await page.getByLabel('定级场次').inputValue(),'11')
+ await page.getByRole('button',{name:/赛季与天灾/}).click()
+ assert.equal(await name.inputValue(),'next local name')
+ assert.equal(writes(),beforeCopy)
  // 后台 refresh 发现新版时保留本地；显式丢弃才采用远端。
  current={...current,name:'服务端刷新后的当前名称',revision:4};operationsVersion=42
  await page.getByRole('button',{name:/当前赛季/}).click();await page.getByRole('button',{name:'刷新',exact:true}).click();await page.getByText(/本地编辑已保留/).waitFor();assert.equal(await name.inputValue(),' current local name ')
@@ -197,10 +235,36 @@ try{
  failPreview='revision';await page.getByRole('button',{name:'预览赛季定义'}).click();await page.getByText(/本地编辑已保留/).waitFor();assert.equal(await name.inputValue(),'next local name')
  await page.getByRole('button',{name:'刷新并丢弃本地编辑'}).click();await page.waitForFunction(()=>[...document.querySelectorAll('input')].some(input=>input.value==='下赛季草稿超长名称用于浏览器验收'))
  await name.fill('next ops conflict local');failPreview='operations';await page.getByRole('button',{name:'预览赛季定义'}).click();await page.getByText(/本地编辑已保留/).waitFor();assert.equal(await name.inputValue(),'next ops conflict local')
+ assert.equal(await copyButton.isDisabled(),true)
  next=undefined;current={...current,revision:current.revision+1};await page.getByRole('button',{name:'刷新',exact:true}).click();await page.getByText(/服务器已删除下赛季草稿/).waitFor();assert.equal(await name.inputValue(),'next ops conflict local');await page.getByRole('button',{name:'刷新并丢弃本地编辑'}).click();await page.getByText(/尚未创建下赛季草稿/).waitFor()
 
+ // 三个空槽只展示已保存的配置，不带入本赛季 ID 和日期，也不能产生写入。
+ const beforeTemplate=writes()
+ const template=page.locator('.season-template')
+ assert.equal(await template.getByLabel('名称',{exact:true}).inputValue(),current.name)
+ assert.equal(await template.getByLabel('名称',{exact:true}).isDisabled(),true)
+ assert.equal(await currentId.inputValue(),'')
+ assert.equal(await currentStart.inputValue(),'')
+ assert.equal(await template.getByLabel('结束时间',{exact:true}).inputValue(),'')
+ await template.getByText(/已选 9 张/).waitFor()
+ await page.setViewportSize({width:360,height:850})
+ for(const section of [/排位与七曜/,/构筑规则/,/赛季与天灾/]){
+   await page.getByRole('button',{name:section}).click()
+   if(section.test('排位与七曜')){
+     assert.equal(await template.getByLabel('定级场次').inputValue(),String(current.configuration.ranked.placementMatches))
+     assert.equal(await template.getByLabel('总操作时限').isDisabled(),true)
+   }
+   if(section.test('构筑规则')){
+     await template.getByText('高级 · 批量编辑编号').click()
+     assert.equal(await template.getByLabel(/每行一个官方预组/).inputValue(),current.configuration.defaultPresetDeckIds.join('\n'))
+   }
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'template overflow '+section)
+ }
+ await page.locator('.empty-next').screenshot({path:path.join(output,'season-template-360.png')})
+ await page.setViewportSize({width:1366,height:768})
+ assert.equal(writes(),beforeTemplate)
  // 空 next 的 create/delete 都须风险确认，且确认前不得发请求。
- await page.getByPlaceholder('创建草稿理由（必填）').fill('创建真实草稿');const createsBefore=requests.filter(x=>x.path==='/api/admin/seasons/draft'&&x.method==='POST').length;await page.getByRole('button',{name:'创建下赛季草稿'}).click();let dialog=page.getByRole('dialog');await dialog.waitFor();assert.equal(requests.filter(x=>x.path==='/api/admin/seasons/draft'&&x.method==='POST').length,createsBefore);assert.match(await dialog.textContent(),/next.*不静默复制.*创建真实草稿/s);await dialog.getByRole('button',{name:'确认创建草稿'}).click();await dialog.waitFor({state:'detached'});assert.equal(await page.getByLabel('赛季 ID').inputValue(),'');assert.equal(await page.getByLabel('开始时间',{exact:true}).inputValue(),'','服务端 null 时间必须保持空白，不得显示 1970');const createReq=requests.filter(x=>x.path==='/api/admin/seasons/draft'&&x.method==='POST').at(-1);assert.equal(createReq.body.expectedCurrentRevision,current.revision);assert.equal(createReq.body.expectedVersion,operationsVersion);assert.ok(createReq.body.idempotencyKey)
+ await page.getByPlaceholder('创建草稿理由（必填）').fill('创建真实草稿');const createsBefore=requests.filter(x=>x.path==='/api/admin/seasons/draft'&&x.method==='POST').length;await page.getByRole('button',{name:'创建下赛季草稿'}).click();let dialog=page.getByRole('dialog');await dialog.waitFor();assert.equal(requests.filter(x=>x.path==='/api/admin/seasons/draft'&&x.method==='POST').length,createsBefore);assert.match(await dialog.textContent(),/next.*沿用本赛季已保存.*创建真实草稿/s);await dialog.getByRole('button',{name:'确认创建草稿'}).click();await dialog.waitFor({state:'detached'});assert.equal(await page.getByLabel('赛季 ID').inputValue(),'S02');assert.equal(await name.inputValue(),current.name);assert.equal(await page.getByLabel('开始时间',{exact:true}).inputValue(),'','服务端 null 时间必须保持空白，不得显示 1970');const createReq=requests.filter(x=>x.path==='/api/admin/seasons/draft'&&x.method==='POST').at(-1);assert.equal(createReq.body.expectedCurrentRevision,current.revision);assert.equal(createReq.body.expectedVersion,operationsVersion);assert.ok(createReq.body.idempotencyKey)
 
  // A1 删除/重建不推进 operationsVersion，且新旧草稿 revision 都可为 1；definitionId 必须参与身份冲突判定。
  const oldDraftId=next.definitionId,identityVersion=operationsVersion
@@ -250,7 +314,9 @@ try{
  await page.locator('.announcement-row').nth(1).getByRole('button',{name:'查看与编辑'}).click()
  await announcement.getByRole('button',{name:'从草稿移除'}).click()
  assert.equal(await page.locator('.announcement-row').count(),2)
- await page.getByRole('button',{name:/维护与启服/}).click();await page.getByText('立即维护',{exact:true}).waitFor();const maintenancePlan=page.getByRole('group',{name:'预约维护计划'});await maintenancePlan.getByLabel('提前广播（小时）').fill('12');await maintenancePlan.getByLabel('预计维护时长（小时）').fill('6');assert.equal(await maintenancePlan.getByLabel('预计维护时长（小时）').inputValue(),'6')
+ await page.getByRole('button',{name:/维护与启服/}).click();await page.getByText('立即维护',{exact:true}).waitFor();const maintenancePlan=page.getByRole('group',{name:'预约维护计划'});await maintenancePlan.getByLabel('提前广播（小时）').fill('12');assert.equal(await maintenancePlan.getByLabel('计划时长（自动计算）').inputValue(),'2 小时')
+ await maintenancePlan.getByLabel(/不设置结束时间/).check()
+ await maintenancePlan.getByLabel('预计维护时长（小时）').fill('6');assert.equal(await maintenancePlan.getByLabel('预计维护时长（小时）').inputValue(),'6')
  await page.getByRole('button',{name:/配置版本/}).click()
  assert.equal(requests.filter(x=>x.path==='/api/admin/runtime/status').length,0)
  await page.getByText('保留版本回滚能力',{exact:true}).waitFor()
@@ -270,6 +336,7 @@ try{
  await page.goto(url+'?readonly=1');await page.getByLabel('赛季 ID').waitFor();assert.equal(await page.getByLabel('名称',{exact:true}).isDisabled(),true);assert.equal(await page.getByRole('button',{name:'预览赛季定义'}).count(),0);await page.getByRole('button',{name:/下赛季草稿/}).click();await page.locator('.season-slot-meta').getByText(/服务器创建的真实空槽草稿/).waitFor()
 
  // 四档真实点击、弹框、触控尺寸与横向溢出。
+ assert.equal(await copyButton.count(),0)
  next=definition('next','S03','下赛季极长名称用于四档移动端布局与弹窗验收',2)
  const viewportResults=[]
  for(const viewport of [{width:1920,height:1080},{width:1366,height:768},{width:430,height:932},{width:390,height:844}]){

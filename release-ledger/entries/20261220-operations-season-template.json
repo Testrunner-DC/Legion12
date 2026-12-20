@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-20",
+  "id": "20261220-operations-season-template",
+  "audience": "internal",
+  "reason": "运营页面校验预约维护时间，预填下赛季配置并支持按分区确认带入。仅影响管理员编辑与新建草稿。",
+  "paths": [
+    "opcgpro-vue/src/l12/site/AdminOperationsPanel.vue",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.Seasons.cs"
+  ]
+}

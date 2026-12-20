@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-20",
+  "id": "20261220-maintenance-duration",
+  "audience": "players",
+  "title": "预约维护时长显示",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.Operations.cs"
+      ],
+      "text": "预约维护已确定起止时间时，维护广播会按实际时段显示时长，精确到分钟。"
+    }
+  ]
+}

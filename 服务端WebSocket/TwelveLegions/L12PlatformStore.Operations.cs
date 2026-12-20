@@ -134,7 +134,18 @@ public sealed record L12OperationsPolicySnapshot(
 
     public string MaintenanceBroadcastMessage()
         => Maintenance.StartsAt is not { } starts ? Maintenance.Message
-            : $"服务器将于北京时间{starts.ToOffset(TimeSpan.FromHours(8)):HH:mm}开始维护，维护将持续约{Math.Max(1, Maintenance.ExpectedDurationHours)}个小时，敬请注意！";
+            : $"服务器将于北京时间{starts.ToOffset(TimeSpan.FromHours(8)):HH:mm}开始维护，维护将持续约{ScheduledDurationText(starts)}，敬请注意！";
+
+    private string ScheduledDurationText(DateTimeOffset starts)
+    {
+        // Historical plans also carry a manual estimate. The actual window takes precedence.
+        if (Maintenance.EndsAt is not { } ends || ends <= starts)
+            return $"{Math.Max(1, Maintenance.ExpectedDurationHours)}个小时";
+        var minutes = (long)Math.Ceiling((ends - starts).TotalMinutes);
+        var hours = minutes / 60;
+        if (hours == 0) return $"{minutes} 分钟";
+        return minutes % 60 == 0 ? $"{hours}个小时" : $"{hours} 小时 {minutes % 60} 分钟";
+    }
 
     public string ImmediateMaintenanceBroadcastMessage()
         => $"当前服务器维护中，预计维护时间为{Math.Clamp(ImmediateMaintenance?.ExpectedDurationHours ?? 1, 1, 168)}小时。";

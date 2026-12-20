@@ -1,5 +1,27 @@
 # Legion12 Bug 修复记录
 
+## PLATFORM-20261220-MNT400｜预约维护半小时窗口无法预览
+
+- 状态：local_verified_not_deployed。后台操作，无对局 matchId。用户批准两项修复，不部署、不代为预约。
+- 现象：01:30 至 07:00 手填 5.5 小时，预览返回空白 HTTP 400。正式服同时间段 5 次预览失败，未见对应保存请求。访问日志无逐条关联 ID，不能凭时间逐一对应。
+- 根因：数字输入允许小数或空串，预约请求两个小时字段为 int，在业务校验前绑定失败。旧广播始终采用手填估时，忽略确定的结束时间。
+- 同型扫描：检查预览、冻结提交、字段版本合并、按时开关、即时维护、对局广播与大厅倒计时。即时维护已校验整数，不改变其手动解除规则。
+- 改动：AdminOperationsPanel.vue 按起止时间计算只读时长，固定时段保留已存整数供未定时段使用。手填估时和提前广播校验 1 至 168 整数，结束时间清空或倒置保留草稿并就地提示。L12PlatformStore.Operations.cs 按窗口时差播报，原有开关时点不变。
+- 回归：ScheduledMaintenanceUsesWindowForBroadcastAndKeepsManualEstimate 和 test-operations-config-preview.mjs。覆盖同日、跨日、超过一天、无结束时间、非法输入、二次编辑、只提交预览字段和冲突。
+- 验证：A 级临时库实测，修复前三个固定窗口均误报手工估时。浏览器新请求经本机真实 HTTP 预览、保存、读回均为 200，5 小时 30 分钟准确，提前一小时关闭、到点解除。直接提交非法 5.5 仍为 400 且配置版本不变。证据见 D:/GPT/Legion12/artifacts/maintenance-400-1220/endpoint.log。
+- 回滚：反向应用本批变更并重跑维护回归。保留既有起止时间、手填估时和审计记录，无需迁移。
+
+## PLATFORM-20261220-SEASONCOPY｜下赛季草稿带入本季已保存信息
+
+- 状态：local_verified_not_deployed。用户批准三项。运营功能需求，无对局 matchId。
+- 现象：未建草稿时三个入口只显示提示，已有草稿缺少按分区重新带入功能。
+- 根因：服务端已深拷贝赛季规则，但名称是占位值，页面创建前不展示来源。
+- 同型扫描：赛季与天灾、排位与七曜、构筑规则共用草稿。保留旧系统迁移、独立编号、切季计划、赛季战绩与版本冲突保护。
+- 改动：AdminOperationsPanel.vue 用已保存的赛季定义预览和分区带入。仅确认后替换本地目标字段并使旧预览失效。L12PlatformStore.Seasons.cs 新建继承名称，日期留空，不自动覆盖已有草稿。
+- 回归：SeasonLifecycleManagementTests 和 verify-season-dual-config.mjs 覆盖创建、重建、已保存来源、双槽隔离、确认及取消、只读账号、远端变更和窄屏。
+- 验证：A 级本机真实接口创建及独立读取，名称和四组配置一致，独立 ID、起止时间为空。浏览器核对空槽展示及带入均无写请求。证据见 D:/GPT/Legion12/artifacts/maintenance-400-1220/season-ui/result.json。
+- 回滚：撤回本批编辑与创建逻辑并重跑双槽验收。保留已保存草稿及其版本。
+
 ## ENGINE-20261220-CARD-DEEP｜反击保护、复合支付、阵营限次与检查点一致性（本地已验，未部署）
 
 - 状态：local_verified_not_deployed。无原局 matchId，本批用真实引擎指令、固定种子和构造局面验证。

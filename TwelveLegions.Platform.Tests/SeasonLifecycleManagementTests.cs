@@ -505,6 +505,19 @@ public sealed class SeasonLifecycleManagementTests
             var recreated = store.CreateSeasonDraft(admin, deleted.Current.Revision,
                 "recreate draft", Context("recreate", deleted.Current.Revision));
             Assert.NotEqual(beforeDelete.Next.DefinitionId, recreated.DefinitionId);
+            Assert.Equal(deleted.Current.Name, recreated.Name);
+            Assert.NotEqual(deleted.Current.SeasonId, recreated.SeasonId);
+            Assert.Null(recreated.StartsAt);
+            Assert.Null(recreated.EndsAt);
+            Assert.Null(recreated.ActivatedAt);
+            Assert.Equal(deleted.Current.SeasonId, recreated.PreviousSeasonId);
+            Assert.Equal(deleted.Current.Configuration.DisasterPool.CardIds, recreated.Configuration.DisasterPool.CardIds);
+            Assert.Equal(deleted.Current.Configuration.CardRestrictions, recreated.Configuration.CardRestrictions);
+            Assert.Equal(deleted.Current.Configuration.DefaultPresetDeckIds, recreated.Configuration.DefaultPresetDeckIds);
+            Assert.Equal(deleted.Current.Configuration.Ranked.TimeControl, recreated.Configuration.Ranked.TimeControl);
+            Assert.Equal(deleted.Current.Configuration.Ranked.Broadcast, recreated.Configuration.Ranked.Broadcast);
+            Assert.Null(recreated.Configuration.Ranked.PendingGradient);
+            Assert.Equal(recreated.Name, store.SeasonCatalog(admin).Next!.Name);
 
             var recreatedState = Assert.Throws<L12OperationsConfigException>(() =>
                 store.ApplySeasonDefinition(admin, beforeDelete.Next.DefinitionId,

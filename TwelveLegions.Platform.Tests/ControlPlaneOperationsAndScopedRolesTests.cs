@@ -162,6 +162,62 @@ public sealed class ControlPlaneOperationsAndScopedRolesTests
         }
     }
 
+    [Theory]
+    [InlineData(1, 30, 330, "5 小时 30 分钟")]
+    [InlineData(23, 45, 40, "40 分钟")]
+    [InlineData(23, 30, 1560, "26个小时")]
+    [InlineData(1, 30, 0, "7个小时")]
+    public void ScheduledMaintenanceUsesWindowForBroadcastAndKeepsManualEstimate(
+        int hour, int minute, int minutes, string expectedDuration)
+    {
+        var root = TempRoot();
+        try
+        {
+            var path = Path.Combine(root, "platform.json");
+            var store = new L12PlatformStore(path);
+            var admin = store.Login("Admin", "L12master").Account!;
+            var current = store.OperationsConfigSection(admin, "maintenance");
+            var start = new DateTimeOffset(2026, 12, 21, hour, minute, 0, TimeSpan.FromHours(8));
+            DateTimeOffset? end = minutes > 0 ? start.AddMinutes(minutes).ToUniversalTime() : null;
+            // The old integer estimate may differ from an exact window, including after reload.
+            var plan = new L12MaintenanceConfig(true, "维护通知", start, end, 2, 7);
+            var preview = store.PreviewOperationsConfigSection(admin, "maintenance",
+                new L12OperationsSectionPayload(Maintenance: plan), current.Revision,
+                current.FieldRevisions, Context("window-preview"));
+            Assert.True(preview.Valid);
+            Assert.False(store.EffectiveOperationsPolicy(start).Maintenance.Active);
+            var saved = store.ApplyOperationsConfigSection(admin, "maintenance", preview.Normalized,
+                preview.CurrentRevision, preview.ExpectedFieldRevisions, "计划维护", Context("window-save"));
+            Assert.True(saved.Applied);
+            Assert.Equal(plan, saved.Current.Config.Maintenance);
+
+            var reopened = new L12PlatformStore(path);
+            L12EffectiveMaintenanceView At(DateTimeOffset time) => reopened.EffectiveOperationsPolicy(time).Maintenance;
+            Assert.Empty(At(start.AddHours(-2).AddSeconds(-1)).BroadcastMessage);
+            var broadcast = At(start.AddHours(-2));
+            Assert.Contains($"北京时间{hour:00}:{minute:00}", broadcast.BroadcastMessage);
+            Assert.Contains($"维护将持续约{expectedDuration}", broadcast.BroadcastMessage);
+            Assert.Equal(7, broadcast.ExpectedDurationHours);
+            Assert.False(broadcast.EntryBlocked);
+            Assert.True(At(start.AddHours(-1)).EntryBlocked);
+            Assert.False(At(start.AddSeconds(-1)).Active);
+            Assert.True(At(start).Active);
+            if (end is { } until)
+            {
+                Assert.True(At(until.AddSeconds(-1)).Active);
+                Assert.False(At(until).EntryBlocked);
+                Assert.False(At(until).Active);
+                Assert.Empty(At(until).BroadcastMessage);
+            }
+            else Assert.True(At(start.AddDays(1)).Active);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            TwelveLegions.Platform.Tests.PlatformTestDirectoryCleanup.Delete(root);
+        }
+    }
+
     [Fact]
     public void OperationsSectionsMergeDifferentSectionsWithoutOverwritingEachOther()
     {

@@ -70,7 +70,7 @@ function initialConfig() {
     matchModes: [{ id: 'ranked', name: '排位对战', enabled: true }, { id: 'casual', name: '休闲对战', enabled: true }],
     defaultRoomConfig: { matchModeId: 'casual', spectating: 'public', handVisibility: 'request', disasterMode: 'all' },
     featureFlags: { tournaments: true, publicDecks: true },
-    maintenance: { enabled: false, message: '', startsAt: null, endsAt: null, advanceBroadcastHours: 2, expectedDurationHours: 6 },
+    maintenance: { enabled: false, message: '', startsAt: null, endsAt: null, advanceBroadcastHours: 2, expectedDurationHours: 7 },
     announcements: [],
   }
 }
@@ -197,14 +197,62 @@ try {
 
   await planToggle.check()
   await message.fill('正式服维护 · 中文提示')
-  await startsAt.fill('2026-09-27T03:00')
+  const plan = page.getByRole('group', { name: '预约维护计划' })
+  const lead = plan.getByLabel('提前广播（小时）')
+  const manual = plan.getByLabel('预计维护时长（小时）')
+  const duration = plan.getByLabel('计划时长（自动计算）')
+  const writes = () => requests.filter(item => item.method !== 'GET').length
+  const rejectDraft = async (field, value, error) => {
+    const count = writes()
+    await field.fill(value)
+    await previewButton.click()
+    await plan.getByRole('alert').filter({ hasText: error }).waitFor()
+    assert.equal(await field.getAttribute('aria-invalid'), 'true')
+    assert.equal(await field.inputValue(), value)
+    await saveButton.click()
+    assert.equal(writes(), count, '错误输入不得提交到服务端')
+    assert.equal(await page.getByRole('dialog').count(), 0)
+    assert.equal(await message.inputValue(), '正式服维护 · 中文提示')
+  }
+  for (const [field, label] of [[lead,'提前广播'], [manual,'预计维护时长']]) {
+    for (const value of ['', '0', '169', '5.5']) await rejectDraft(field, value, label)
+    for (const value of ['1', '168']) {
+      await field.fill(value)
+      assert.equal(await field.getAttribute('aria-invalid'), 'false')
+    }
+    await field.fill('2')
+  }
+  await startsAt.fill('2026-12-20T23:45')
   await noEnd.uncheck()
-  await endsAt.fill('2026-09-27T09:00')
+  assert.equal(await endsAt.inputValue(), '2026-12-21T01:45')
+  assert.equal(await duration.inputValue(), '2 小时')
+  await endsAt.fill('2026-12-21T00:25')
+  assert.equal(await duration.inputValue(), '40 分钟')
+  await rejectDraft(endsAt, '', '请填写结束时间')
+  await rejectDraft(endsAt, '2026-12-20T23:45', '结束时间必须晚于开始时间')
+  await rejectDraft(endsAt, '2026-12-20T23:44', '结束时间必须晚于开始时间')
+  await noEnd.check()
+  await manual.fill('5.5')
+  await startsAt.fill('2026-12-21T01:30')
+  await noEnd.uncheck()
+  await endsAt.fill('2026-12-21T07:00')
+  assert.equal(await duration.isEditable(), false)
+  assert.equal(await duration.inputValue(), '5 小时 30 分钟')
+  assert.equal(await manual.count(), 0)
   await previewButton.click()
   await page.getByText('预览通过 · maintenance r1 → r2', { exact: false }).waitFor()
+  await page.getByText('预览计划时长 · 5 小时 30 分钟').waitFor()
+  for (const width of [1380, 360]) {
+    await page.setViewportSize({ width, height: 960 })
+    assert.ok(await plan.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth + 1))
+    await plan.screenshot({ path: path.join(output, 'maintenance-' + width + '.png') })
+  }
+  await page.setViewportSize({ width: 1380, height: 1000 })
   const finitePreview = requests.filter(item => item.path.endsWith('/preview')).at(-1)
-  assert.equal(finitePreview.body.config.maintenance.startsAt, '2026-09-26T19:00:00.000Z', '北京时间必须转为同一 UTC 时刻')
-  assert.equal(finitePreview.body.config.maintenance.endsAt, '2026-09-27T01:00:00.000Z', '结束时间必须保持北京时间语义')
+  assert.equal(finitePreview.body.config.maintenance.startsAt, '2026-12-20T17:30:00.000Z', '北京时间必须转为同一 UTC 时刻')
+  assert.equal(finitePreview.body.config.maintenance.endsAt, '2026-12-20T23:00:00.000Z', '结束时间必须保持北京时间语义')
+  assert.equal(finitePreview.body.config.maintenance.expectedDurationHours, 7)
+  assert.equal('maintenance/expectedDurationHours' in finitePreview.body.expectedFieldRevisions, false)
   assert.equal(finitePreview.body.config.maintenance.message, '正式服维护 · 中文提示')
 
   await reason.fill('预览后填写的维护理由')
@@ -227,14 +275,17 @@ try {
   await page.getByText('maintenance 分区 r2 已保存并写入审计', { exact: false }).waitFor()
   const finiteApply = requests.filter(item => item.path === '/api/admin/operations/config/sections/maintenance' && item.method === 'PUT').at(-1)
   assert.equal(finiteApply.body.expectedRevision, 1)
+  assert.deepEqual(finiteApply.body.config.maintenance, finitePreview.body.config.maintenance)
+  assert.equal(await duration.inputValue(), '5 小时 30 分钟')
   assert.equal(finiteApply.body.reason, '预览后填写的维护理由')
   assert.equal(finiteApply.body.config.maintenance.message, '正式服维护 · 中文提示', '确认弹框必须提交已预览快照')
-  assert.equal(finiteApply.body.config.maintenance.startsAt, '2026-09-26T19:00:00.000Z')
+  assert.equal(finiteApply.body.config.maintenance.startsAt, '2026-12-20T17:30:00.000Z')
   assert.equal('announcements' in finiteApply.body.config, false, '分区保存不得提交或覆盖其它分区')
   assert.equal(currentConfig.announcements[0].content, '另一管理员公告', '服务端合并必须保留并发更新的其它分区')
 
   await noEnd.check()
   assert.equal(await endsAt.isDisabled(), true)
+  assert.equal(await manual.inputValue(), '7')
   await message.fill('无结束时间维护')
   await previewButton.click()
   await page.getByText('预览通过 · maintenance r2 → r3', { exact: false }).waitFor()
