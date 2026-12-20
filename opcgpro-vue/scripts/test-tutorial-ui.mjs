@@ -771,10 +771,19 @@ try {
         selectedCard:{instanceId:discardCard.instanceId,cardId:discardCard.cardId},zone:'graveyard',
         present:searchState.self.graveyard.some(card=>card.instanceId===discardCard.instanceId),nextPromptKind:searchState.prompts.find(p=>p.playerIndex===0)?.kind}})
     await readScene(viewport,'response-search-pick',responseReadings)
-    assert.match(await guide().innerText(), /聂隐娘[\s\S]*其他可选牌也合法/)
+    assert.match(await guide().innerText(), /选择聂隐娘加入手牌/)
     const legionId=searchState.tutorial.focus.legionInstanceId
     const searchPrompt=searchState.prompts.find(p=>p.playerIndex===0&&p.validChoices.includes(legionId))
     assert(searchPrompt.validChoices.includes(legionId))
+    // The compact coach recommends a card. Verify alternatives on the live
+    // prompt and its actual controls instead of relying on old explanatory text.
+    const alternatives=searchPrompt.validChoices.filter(id=>id!==legionId)
+    assert(alternatives.length>0,'The recommendation must not restrict other legal choices')
+    for(const id of alternatives) {
+      const option=page.locator('[data-tutorial-choice="'+id+'"]').filter({visible:true}).first()
+      await option.waitFor()
+      assert(await option.isEnabled(),'A legal alternative must still be selectable')
+    }
     assert.equal(searchPrompt.data[legionId+':cardId'],'ST01-08')
     const handBeforeSearch=searchState.self.hand.map(card=>card.instanceId)
     const searchTransportStart=report.transport.length
@@ -868,9 +877,14 @@ try {
       &&returnPrompt.sourceInstanceId===responseCounter.instanceId,
     'Dark Passage return cost must use its bound target-morale resource selection')
     await readScene(viewport,'response-return',responseReadings)
+    const detailToggle=guide().locator('.coach-detail')
+    await tap(detailToggle,'read the return-cost explanation')
+    await guide().locator('#response-explanation').waitFor()
     assert.match(await guide().innerText(),/返还|返回士气牌库/)
     assert.doesNotMatch(await guide().innerText(),/确认支付后，所选士气转为休整/)
     await page.screenshot({path:path.join(out,viewport.width+'-response-return-payment.png')})
+    await tap(detailToggle,'close the return-cost explanation')
+    await guide().locator('#response-explanation').waitFor({state:'hidden'})
     const returnReady=await observe()
     assert.equal(returnReady.revision,returnState.revision,'Reading the return explanation must not mutate authoritative gameplay')
     assert(returnReady.prompts.some(prompt=>prompt.promptId===returnPrompt.promptId),'Return prompt remains active until the player acts')

@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-mobile-tutorial",
+  "date": "2026-12-21",
+  "audience": "players",
+  "title": "移动对战与单人练习",
+  "changes": [
+    {
+      "category": "battle",
+      "paths": [
+        "opcgpro-vue/src/l12/CardDetailContent.vue",
+        "opcgpro-vue/src/l12/CardTile.vue",
+        "opcgpro-vue/src/l12/GamePage.vue",
+        "opcgpro-vue/src/l12/game/GameBoard.detail.css",
+        "opcgpro-vue/src/l12/game/GameBoard.hand.css",
+        "opcgpro-vue/src/l12/game/GameBoard.mobile.css",
+        "opcgpro-vue/src/l12/game/GameBoard.portrait.css",
+        "opcgpro-vue/src/l12/game/GameBoard.short.css",
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/HandArea.vue",
+        "opcgpro-vue/src/l12/game/MobileBattleDock.css",
+        "opcgpro-vue/src/l12/game/MobileHandDrawer.vue",
+        "opcgpro-vue/src/l12/game/PlayerMat.vue",
+        "opcgpro-vue/src/l12/game/PromptOverlay.vue",
+        "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue",
+        "opcgpro-vue/src/l12/game/battleActionPresentation.ts",
+        "opcgpro-vue/src/l12/game/battleCardDisplay.ts",
+        "opcgpro-vue/src/l12/game/battlefieldTargetPresentation.ts",
+        "opcgpro-vue/src/l12/game/board/inlineDecision.ts",
+        "opcgpro-vue/src/l12/game/useHandGesture.ts",
+        "opcgpro-vue/src/l12/game/useMobileBattleReturn.ts",
+        "opcgpro-vue/src/l12/horizontalScrollArrows.ts",
+        "opcgpro-vue/src/l12/mobileViewport.ts",
+        "opcgpro-vue/src/l12/shortCardArt.ts",
+        "opcgpro-vue/src/l12/site/L12SettingsModal.vue"
+      ],
+      "text": "手机对战可展开手牌，分开查看和选用卡牌，逐层返回。调整了进攻和抵挡按钮的触摸范围，减少误触。对战设置可选择完整卡面或短卡面。"
+    },
+    {
+      "category": "rules",
+      "paths": [
+        "opcgpro-vue/src/l12/net.ts",
+        "opcgpro-vue/src/l12/site/ProfilePage.vue",
+        "opcgpro-vue/src/l12/site/RuleCenterPage.vue",
+        "opcgpro-vue/src/l12/site/SoloChallengePage.vue",
+        "opcgpro-vue/src/l12/site/TutorialPage.vue",
+        "opcgpro-vue/src/l12/site/TutorialPreviewPage.vue",
+        "opcgpro-vue/src/l12/tutorial/SoloResult.vue",
+        "opcgpro-vue/src/l12/tutorial/TutorialGuidanceOverlay.vue",
+        "opcgpro-vue/src/l12/tutorial/TutorialTrial.vue",
+        "opcgpro-vue/src/l12/tutorial/soloChallenges.ts",
+        "opcgpro-vue/src/l12/tutorial/tutorialCourse.ts",
+        "opcgpro-vue/src/l12/tutorial/tutorialPractice.ts",
+        "opcgpro-vue/src/l12/tutorial/tutorialResponseGuidance.ts",
+        "opcgpro-vue/src/l12/types.ts",
+        "opcgpro-vue/src/router/index.ts",
+        "服务端WebSocket/TwelveLegions/L12RoomManager.SoloChallenge.cs",
+        "服务端WebSocket/TwelveLegions/L12RoomManager.Tutorial.cs",
+        "服务端WebSocket/TwelveLegions/L12RoomManager.cs",
+        "服务端WebSocket/TwelveLegions/L12WebSocketServer.Tutorial.cs",
+        "服务端WebSocket/TwelveLegions/MatchRecorder.SoloChallenge.cs"
+      ],
+      "text": "访客可以预览教学，教学开放时可登录继续练习。单人挑战提供六道题，正式挑战可查看结果并重试，自由练习不计成绩。"
+    }
+  ]
+}
