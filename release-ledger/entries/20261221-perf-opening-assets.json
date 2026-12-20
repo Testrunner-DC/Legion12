@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-perf-opening-assets",
+  "date": "2026-12-21",
+  "audience": "internal",
+  "reason": "合并四个共用的小型静态模块以减少开局请求，保留已有页面内容和操作。",
+  "paths": [
+    "opcgpro-vue/vite.config.ts"
+  ]
+}

@@ -42,7 +42,9 @@ public sealed class PairedBattleMeasurement
         await server.StartAsync(0);
         var uri = new UriBuilder(Assert.Single(server.Addresses)) { Scheme = "ws", Path = "/ws" }.Uri;
         Assert.True(uri.IsLoopback);
-        using var node = Process.Start(new ProcessStartInfo("node", "scripts/measure-paired-battle.mjs")
+        var opening = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("L12_OPENING_DIST"));
+        var script = opening ? "scripts/measure-opening-rooms.mjs" : "scripts/measure-paired-battle.mjs";
+        using var node = Process.Start(new ProcessStartInfo("node", script)
         {
             WorkingDirectory = Environment.GetEnvironmentVariable("L12_PAIRED_FRONT")!,
             CreateNoWindow = true, UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
@@ -98,6 +100,12 @@ public sealed class PairedBattleMeasurement
             }
             await node.WaitForExitAsync(limit.Token);
             Assert.True(node.ExitCode == 0, await errors);
+            if (opening)
+            {
+                Assert.Empty(results);
+                Assert.True(File.Exists(Path.Combine(Environment.GetEnvironmentVariable("L12_PAIRED_OUT")!, "opening-rooms.json")));
+                return;
+            }
             var play = Environment.GetEnvironmentVariable("L12_PAIRED_PLAY") == "1";
             Assert.False(awaitingDecision);
             Assert.Equal(play ? (answered ? 4 : 3) : 2, results.Count);

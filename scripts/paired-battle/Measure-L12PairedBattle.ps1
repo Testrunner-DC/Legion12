@@ -11,7 +11,9 @@ param(
     [switch]$SeekEntryDecision,
     [ValidateSet(1, 4)][int]$CpuRate = 1,
     [ValidateSet('standard','fast','off')][string]$Motion = 'standard',
-    [ValidateSet('live','replay')][string]$FrameMode = 'replay'
+    [ValidateSet('live','replay')][string]$FrameMode = 'replay',
+    [string]$OpeningDist,
+    [ValidateSet(60, 180)][int]$OpeningAssetMs = 60
 )
 
 $ErrorActionPreference = 'Stop'
@@ -24,6 +26,15 @@ $out = Assert-L12GeneratedPath $EvidenceRoot
 . "$repo/scripts/lib/l12-test-storage.ps1"
 
 $env:L12_LISTEN_HOST = '127.0.0.1'
+# Separate mode for two cold sandbox entries, using built test assets.
+$env:L12_OPENING_DIST = $null
+$env:L12_OPENING_ASSET_MS = [string]$OpeningAssetMs
+if ($OpeningDist) {
+    if ($IncludeLongFrames -or $IncludeAppendPhases -or $IncludeRevealTimings -or $IncludePlay -or $SeekEntryDecision) {
+        throw 'OpeningDist runs only the two-room opening and log scenario.'
+    }
+    $env:L12_OPENING_DIST = Assert-L12GeneratedPath $OpeningDist
+}
 $env:L12_PAIRED_REVEAL = if ($IncludeRevealTimings) { '1' } else { '0' }
 $env:L12_PAIRED_PHASES = if ($IncludeAppendPhases) { '1' } else { '0' }
 $env:L12_PAIRED_SCENARIOS = if ($IncludeLongFrames -or $IncludeAppendPhases) { '1' } else { '0' }
@@ -46,6 +57,7 @@ $artifacts = Assert-L12GeneratedPath "$work/probepair"
 $temporary = Assert-L12GeneratedPath "$work/pair-temp"
 $receipts = Assert-L12GeneratedPath "$out/tests"
 $result = Assert-L12GeneratedPath "$out/paired-battle.json"
+if ($OpeningDist) { $result = Assert-L12GeneratedPath "$out/opening-rooms.json" }
 if (Test-Path -LiteralPath $result) { throw 'Choose a new evidence directory to avoid reusing a previous measurement.' }
 $null = New-Item -ItemType Directory -Force -Path $temporary,$receipts
 $env:TEMP = $env:TMP = $env:TMPDIR = $temporary

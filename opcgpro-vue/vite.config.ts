@@ -17,6 +17,13 @@ const firstScreenChunkGroups = [
   },
 ]
 
+// Keep the small shared presentation helpers in one lazy chunk. The router
+// requests static imports together once it receives the first match state.
+const gameCommonChunk = {
+  name: 'l12-game-common',
+  test: /[\\/]src[\\/]l12[\\/](?:cardPresentation|factionPresentation|specialAssets|matchGovernance)\.ts$/,
+}
+
 // https://vite.dev/config/
 export default defineConfig(({ command, mode }) => {
   const clientRelease = resolveClientReleaseVersion({ command, supplied: process.env.VITE_APP_VERSION })
@@ -51,6 +58,11 @@ export default defineConfig(({ command, mode }) => {
         }
         for (const file of files) if (file.type === 'chunk' && file.isEntry) collect(file.fileName)
         const initial = new Set(seen)
+        // The first matching group can absorb shared dependencies. Keep the
+        // shell groups first, or this lazy module can become a startup chunk.
+        if (files.some(file => file.type === 'chunk' && file.name === gameCommonChunk.name && initial.has(file.fileName))) {
+          throw new Error('Game-only helper group entered the initial bundle')
+        }
         collect(game.fileName)
         const content = [...seen].filter(name => !initial.has(name)).join(' ')
         if (content) return [{ tag: 'meta', attrs: { name: 'l12-game-assets', content } }]
@@ -65,7 +77,7 @@ export default defineConfig(({ command, mode }) => {
     build: {
       rollupOptions: {
         output: {
-          codeSplitting: { groups: firstScreenChunkGroups },
+          codeSplitting: { groups: [...firstScreenChunkGroups, gameCommonChunk] },
         },
       },
     },
