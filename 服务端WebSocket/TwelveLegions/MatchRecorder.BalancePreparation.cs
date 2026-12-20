@@ -219,11 +219,11 @@ public sealed partial class MatchRecorder
             bundle.CheckSnapshot(snapshot);
             if (study == null) throw new CardAnalyticsUnavailableException("study_unavailable",
                 "本期深度观察尚未就绪或超出整理预算，请稍后重试或切换统计周期。",503);
-            return study.Read(group!,page);
+            return study.Read(group!,page,query.Sort,query.Direction);
         }
         return bundle.Slice(group, page, snapshot, days > 0,
             preparedSlot is { } slot ? BalanceEnd(slot).AddHours(8).AddDays(-1)
                 .ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : null,
-            preparedSlot < currentSlot, fallbackFrom);
+            preparedSlot < currentSlot, fallbackFrom, query.Sort, query.Direction);
     }
 }

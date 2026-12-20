@@ -5,6 +5,7 @@ import vm from 'node:vm'
 import { parse, compileScript } from '@vue/compiler-sfc'
 import ts from 'typescript'
 import * as Vue from 'vue'
+import * as analyticsOrder from '../src/l12/site/analyticsOrder.ts'
 import * as handMetrics from '../src/l12/site/cardHandMetrics.ts'
 
 // Execute the real script-setup with Vue's reactivity/lifecycle, without a DOM,
@@ -40,6 +41,7 @@ function mount(file, overrides = {}, props = {}) {
   const imports = {
     vue: Vue,
     './cardHandMetrics': handMetrics,
+    './analyticsOrder': analyticsOrder,
     '../horizontalScrollArrows': { vHorizontalScrollArrows: {} },
     './horizontalScrollArrows': { vHorizontalScrollArrows: {} },
     '@/l12/decks': { loadDeckCatalog: async () => catalog }, './decks': { loadDeckCatalog: async () => catalog, filterableCardCost: c => c.cost ?? null },
@@ -60,7 +62,10 @@ function mount(file, overrides = {}, props = {}) {
 async function masterFixture() {
   const calls = []
   const fixture = mount('site/AdminMasterAnalyticsPanel.vue', { '@/l12/platform': {
-    adminApi: { masterAnalytics: query => { const call = { query, ...deferred() }; calls.push(call); return call.promise } },
+    adminApi: {
+      masterAnalytics: query => { const call = { query, ...deferred() }; calls.push(call); return call.promise },
+      cardAnalytics: query => { const call = { query, ...deferred() }; calls.push(call); return call.promise },
+    },
     getEffectiveOperationsPolicy: async () => ({ season: { id: 'S1', name: '合成赛季' } }),
   } })
   await flush()
@@ -127,8 +132,48 @@ await test('old success/failure/finally cannot clear current loading or emit an 
     assert.deepEqual(f.notices, ['current failure'])
   } finally { f.unmount() }
 })
+await test('local master sort shares both axes and does not invalidate the report', async () => {
+  const f = await masterFixture()
+  try {
+    f.state.report.items[1].participantSamples = 48
+    f.state.masterOrder = 'usage:desc'
+    assert.equal(f.state.overview[0].masterId,'B')
+    assert.equal(f.state.matrixRows[0].id,'B')
+    f.state.masterOrder = 'usage:asc'
+    assert.equal(f.state.matrixRows[0].id,'A')
+    assert.equal(f.calls.length,1)
+  } finally { f.unmount() }
+})
+await test('master appendix paging preserves filters, ignores late pages and rejects mismatched versions', async () => {
+  const f = await masterFixture()
+  try {
+    const page = {total:24,page:1,items:[],summary:{sampleSize:31,versionScope:{appliedEffectVersion:'v1'}}}
+    f.state.chooseMaster('A')
+    f.calls[1].resolve({...reportFor('A'),cards:page}); await flush()
+    const first = f.state.loadCardPage(2)
+    const second = f.state.loadCardPage(1,'coverage:asc')
+    assert.equal(f.calls[2].query.masterId,'A')
+    assert.equal(f.calls[2].query.page,2)
+    assert.equal(f.calls[2].query.limit,20)
+    assert.equal(f.calls[2].query.sort,'iwd')
+    assert.equal(f.calls[3].query.direction,'asc')
+    assert.equal(f.calls[3].query.sort,'coverage')
+    f.calls[3].resolve({...page,items:[{cardId:'X'}]}); await second
+    f.calls[2].resolve({...page,page:2}); await first
+    assert.equal(f.state.appendix.items[0].cardId,'X')
+    const wrong = f.state.loadCardPage(2)
+    f.calls[4].resolve({...page,page:2,summary:{sampleSize:31,versionScope:{appliedEffectVersion:'v2'}}})
+    await wrong
+    assert.match(f.state.cardError,/范围已变化/)
+    assert.equal(f.state.appendix,null)
+    const late = f.state.loadCardPage(2)
+    f.state.chooseMaster('B')
+    f.calls[5].resolve({...page,page:2}); await late
+    assert.equal(f.state.appendix,undefined)
+  } finally { f.unmount() }
+})
 await test('complete scope invalidates pending replies including ABA without another request', async () => {
-  for (const change of [s => { s.from = '2026-01-01' }, s => { s.to = '2026-01-31' }, s => { s.sort = 'win-rate' }, s => { s.minimumSample = 60 }, s => { s.range = 'season' }, s => { s.effectVersion = 'all' }, s => { s.currentSeason = { id: 'S2', name: '新赛季' } }, s => { s.selectedMasterId = 'B'; s.selectedMasterId = 'A' }]) {
+  for (const change of [s => { s.from = '2026-01-01' }, s => { s.to = '2026-01-31' }, s => { s.opponentMasterId = 'B' }, s => { s.minimumSample = 60 }, s => { s.range = 'season' }, s => { s.effectVersion = 'all' }, s => { s.currentSeason = { id: 'S2', name: '新赛季' } }, s => { s.selectedMasterId = 'B'; s.selectedMasterId = 'A' }]) {
     const f = await masterFixture()
     try {
       f.state.chooseMaster('A'); change(f.state)

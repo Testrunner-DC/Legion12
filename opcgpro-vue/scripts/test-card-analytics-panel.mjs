@@ -19,7 +19,7 @@ assert.match(source, /page: listPage\.value[\s\S]*limit: listPageSize[\s\S]*sort
   'list view must delegate sorting and bounded pagination to the server')
 assert.doesNotMatch(source, /2000|完整筛选清单|visibleListItems|analyticsListLimit/,
   'list view must not restore full-list retrieval or local pagination')
-for (const key of ['name', 'sampleSize', 'inclusionRate', 'winRate', 'gih', 'iwd'])
+for (const key of ['name', 'sampleSize', 'inclusionRate', 'winRate', 'gih', 'iwd', 'coverage'])
   assert.ok(source.includes(`setSort('${key}')`), `missing sortable analytics column: ${key}`)
 
 assert.match(source, /activeTab === 'single'/, 'single-card dashboard must remain available')

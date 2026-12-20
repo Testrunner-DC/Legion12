@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import AnalyticsCard from './AnalyticsCard.vue'
+import AnalyticsSort from './AnalyticsSort.vue'
+import { rankRows } from './analyticsOrder'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { adminApi, type AdminMasterAnalyticsReport } from '../platform'
 import type { DeckCard } from '../decks'
@@ -19,13 +22,20 @@ const old = computed(() => previous.value?.environment)
 const reason = computed(() => previous.value && earlier.value
   ? comparisonBlock(props.report, previous.value, earlier.value.days, props.minimum) : '')
 const comparable = computed(() => !!old.value && !reason.value)
+const shareOrder = ref('')
 const shares = computed(() => {
   const current = new Map(props.report.items.map(row => [row.masterId, row.participantSamples]))
   const before = new Map(previous.value?.shares.map(row => [row.masterId, row.participantSamples]))
-  return Array.from(new Set([...current.keys(), ...before.keys()])).map(id => ({
+  const rows = Array.from(new Set([...current.keys(), ...before.keys()])).map(id => ({
     id, name: names.value.get(id) || id, samples: current.get(id) || 0, prior: before.get(id) || 0,
   })).sort((a, b) => b.samples - a.samples || a.id.localeCompare(b.id))
+  return rankRows(rows,shareOrder.value,{
+    samples:x=>x.samples, prior:x=>x.prior,
+    change:x=>comparable.value && env.value?.samples && old.value?.samples && Math.min(x.samples,x.prior)>=props.minimum
+      ? x.samples/env.value.samples-x.prior/old.value.samples : null
+  })
 })
+watch(comparable,()=>{ shareOrder.value='' })
 function rate(wins: number, n: number) {
   return n >= props.minimum ? share(wins, n) : n ? '样本不足' : '—'
 }
@@ -94,8 +104,9 @@ async function compare() {
         <p>按{{ scope.beijing ? "北京" : " UTC " }}开局日，仅限有效排位。镜像算 1 局、2 份，每局只计一次时长。份额分母为全部有效参赛方。赛事参与在全局数据中单列。</p>
         <p>当前 {{ env.samples }} 份<span v-if="old"> · 上期 {{ old.samples }} 份</span>。单项任一期不足 {{ minimum }} 份时隐藏变化。</p>
         <strong v-if="reason">{{ reason }}</strong>
+        <AnalyticsSort label="环境份额" v-model="shareOrder" :options="{samples:'使用份数',...(old?{prior:'上期份数'}:{}),...(comparable?{change:'份额变化'}:{})}"/>
         <button v-for="row in shares" :key="row.id" :disabled="!row.samples" @click="emit('select', row.id)">
-          <b>{{ row.name }}</b><span>{{ share(row.samples, env.samples) }} · {{ row.samples }} 份</span>
+          <b><AnalyticsCard :id="row.id" :name="row.name"/></b><span>{{ share(row.samples, env.samples) }} · {{ row.samples }} 份</span>
           <small v-if="old">上期 {{ share(row.prior, old.samples) }} · {{ row.prior }} 份 {{ Math.min(row.samples, row.prior) >= minimum ? points(row.samples, env.samples, row.prior, old.samples) : '' }}</small>
         </button>
       </div>

@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## CLIENT-20261220-CARDDATA｜卡牌分析多处只有名称且无法跨页比较
+
+- 状态：已完成本地回归，未部署。
+- 现象：单卡对照、构筑、双卡与对阵等处缺少对应卡图。研究列表只能查看固定顺序，主宰内单卡只能读首 20 张。
+- 根因：总览与研究分别渲染纯文本，查询仅在默认顺序上取页，主宰抽屉未继续使用清单分页接口。
+- 同型扫描：检查总览与研究、清单及单卡下钻、环境份额、主宰矩阵和构筑、天灾候选与分步策略。时间线、禁选步骤、重点预览和有限摘要保留原有语义。
+- 改动：AnalyticsCard、AnalyticsDeck、AnalyticsSort 与 analyticsOrder 统一识别及排序。MatchRecorder 的 Balance、BalancePreparation、BalanceResearch、CardAnalytics、MasterStudy 在取页前按允许的指标排序。不修改采集或存储结构。
+- 回归：GlobalSortPrecedesPagingAndKeepsUnreportableRatesLast、AdminSampleTests、test-admin-analytics-request-scope、test-balance-overview、verify-balance-overview、check-admin-environment-study、test-disaster-strategy。
+- 验证：本机合成样本，平台 3625/3625。五档宽度、真实 WebP、双轴、延迟挂载、乱序返回与权限回收通过。Batch 正式与测试构建通过。无线上对局或账号变更。
+- 回滚：前后端同批撤回。保留选卡器、样本门槛、快照校验和权限隔离。复核默认排序、跨页重漏和缺失值位置。无需数据迁移。
+
 ## TOOL-20261220-UNATTENDED｜发布准备缺少独立删除授权，看门狗可能误注册或误开服
 
 - 同型扫描：Preflight、Prepare、Publish、Resume、直接转存、发布收口及看门狗注册与执行入口。

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import AnalyticsCard from './AnalyticsCard.vue'
+import AnalyticsSort from './AnalyticsSort.vue'
+import { rankRows, sortParams } from './analyticsOrder'
 import CardChoiceField from '../CardChoiceField.vue'
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
 import AdminEnvironmentOverview from './AdminEnvironmentOverview.vue'
@@ -29,7 +32,14 @@ const loading = ref(false)
 const errorText = ref('')
 const minimumSample = ref(1)
 const minimum = computed(() => directionMinimum(minimumSample.value))
-const sort = ref<'usage-rate'|'win-rate'>('usage-rate')
+const masterOrder = ref('')
+const deckOrder = ref('')
+const cardOrder = ref('')
+const appendix = ref<AdminMasterAnalyticsReport['cards']>()
+const cardPage = ref(1)
+const cardBusy = ref(false)
+const cardError = ref('')
+let cardRequest = 0
 const range = ref<'7d'|'30d'|'season'|'custom'>('30d')
 const effectVersion = ref('current')
 const opponentMasterId = ref('')
@@ -42,7 +52,6 @@ type MasterAppliedScope = {
   to: string
   masterId: string
   range: typeof range.value
-  sort: typeof sort.value
   minimumSample: number
   seasonId: string
   seasonName: string
@@ -115,7 +124,7 @@ const overview = computed(() => {
     group.wins += cell.wins
     opponents.set(cell.masterId, group)
   }
-  return (report.value?.items || []).map(item => {
+  const rows = (report.value?.items || []).map(item => {
     const group = opponents.get(item.masterId)
     const samples = group?.samples ?? 0
     const rate = samples && group ? group.wins / samples : null
@@ -124,7 +133,17 @@ const overview = computed(() => {
     return { ...item, concentration, nonMirrorSamples: samples, nonMirrorRate: rate,
       interval: rate == null || samples < minimum.value ? '—' : wilson(rate, samples) }
   })
+  return rankRows(rows, masterOrder.value,{
+    usage:r=>r.participantSamples, win:r=>r.participantSamples>=minimum.value ? r.winRate : null,
+    nonMirror:r=>r.nonMirrorSamples>=minimum.value ? r.nonMirrorRate : null,
+    first:r=>r.firstSamples>=minimum.value ? r.firstWinRate : null,
+    second:r=>r.secondSamples>=minimum.value ? r.secondWinRate : null,
+    players:r=>r.distinctPlayers, concentration:r=>r.concentration
+  })
 })
+const popular = computed(()=>rankRows(report.value?.popularDecks || [],deckOrder.value,{
+  samples:d=>d.samples, win:d=>d.samples>=minimum.value ? d.winRate : null
+}))
 function wilson(rate: number, n: number) {
   const z = 1.96
   const center = (rate + z ** 2 / (2 * n)) / (1 + z ** 2 / n)
@@ -152,9 +171,12 @@ function inspectItem(index: number) {
 }
 const selectedIndex = computed(() => overview.value.findIndex(item => item.masterId === inspected.value))
 const matrixRows = computed<MasterMatchupMatrixMaster[]>(() => {
-  const rows: MasterMatchupMatrixMaster[] = (report.value?.items ?? []).map((item, index) => ({
+  const rows: MasterMatchupMatrixMaster[] = overview.value.map((item, index) => ({
     id: item.masterId, name: masterName(item.masterId), imageUrl: masterProfileUrl(item.masterId),
-    rank: sort.value === 'win-rate' && item.participantSamples < minimum.value ? null : index + 1,
+    rank: (masterOrder.value.startsWith('win:') && item.participantSamples < minimum.value)
+       || (masterOrder.value.startsWith('nonMirror:') && item.nonMirrorSamples < minimum.value)
+       || (masterOrder.value.startsWith('first:') && item.firstSamples < minimum.value)
+       || (masterOrder.value.startsWith('second:') && item.secondSamples < minimum.value) ? null : index + 1,
     winRate: item.participantSamples >= minimum.value ? item.winRate : null,
   }))
   const seen = new Set(rows.map(row => row.id))
@@ -185,12 +207,53 @@ let disposed = false
 function currentScope(): MasterAppliedScope {
   const seasonId = range.value === 'season' ? currentSeason.value?.id || '' : ''
   return { beijing, from: from.value, to: to.value, masterId: selectedMasterId.value, range: range.value,
-    sort: sort.value, minimumSample: queryMinimum(minimumSample.value), seasonId, seasonName: seasonId === currentSeason.value?.id ? currentSeason.value?.name || '' : '',
+    minimumSample: queryMinimum(minimumSample.value), seasonId, seasonName: seasonId === currentSeason.value?.id ? currentSeason.value?.name || '' : '',
     effectVersion: effectVersion.value, opponentMasterId: opponentMasterId.value, initiative: initiative.value,
     excludeOutcomes: excludeOutcomes.value,
     accountKey: `${platformState.account?.id || ''}:${platformState.account?.permissionVersion || ''}:${authState.verified}` }
 }
+async function loadCardPage(page:number, order=cardOrder.value) {
+  const scope = appliedScope.value
+  const initial = report.value?.cards
+  if(!scope?.masterId || !initial || disposed) return
+  const ticket = ++cardRequest
+  cardOrder.value = order
+  cardPage.value = page
+  cardError.value = ''
+  cardBusy.value = false
+  if(!order && page===1) {
+    appendix.value = initial
+    return
+  }
+  appendix.value = null
+  cardBusy.value = true
+  const {beijing,from,to,masterId,seasonId,effectVersion,minimumSample,excludeOutcomes,opponentMasterId,initiative}=scope
+  const {sort,direction} = sortParams(order)
+  try {
+    const next = await adminApi.cardAnalytics({
+      beijing,from,to,masterId,seasonId,effectVersion,minimumSample,excludeOutcomes,opponentMasterId,initiative,
+      page,limit:20,sort:sort || 'iwd',direction:direction==='asc'?'asc':'desc'
+    })
+    if(ticket!==cardRequest) return
+    if(next.page!==page || next.total!==initial.total || next.items.length>20 ||
+       next.summary?.sampleSize!==initial.summary?.sampleSize ||
+       (next.summary?.outcomes?.excluded || '')!==excludeOutcomes ||
+       next.summary?.versionScope?.appliedEffectVersion!==initial.summary?.versionScope?.appliedEffectVersion)
+      throw Error('单卡统计范围已变化，请刷新主宰数据')
+    appendix.value = next
+  } catch(error) {
+    if(ticket===cardRequest) cardError.value=error instanceof Error ? error.message : '单卡数据读取失败'
+  } finally {
+    if(ticket===cardRequest) cardBusy.value=false
+  }
+}
 function invalidateRequest() {
+  ++cardRequest
+  cardBusy.value = false
+  cardPage.value = 1
+  cardError.value = ''
+  cardOrder.value = ''
+  appendix.value = undefined
   ++loadRequest
   report.value = null
   appliedScope.value = null
@@ -198,7 +261,7 @@ function invalidateRequest() {
   errorText.value = ''
   loading.value = false
 }
-watch([from, to, selectedMasterId, range, sort, minimumSample, effectVersion, opponentMasterId, initiative, excludeOutcomes,
+watch([from, to, selectedMasterId, range, minimumSample, effectVersion, opponentMasterId, initiative, excludeOutcomes,
   () => currentSeason.value?.id, () => currentSeason.value?.name], invalidateRequest, { flush: 'sync' })
 watch([() => platformState.account?.id, () => platformState.account?.permissionVersion,
   () => platformState.token, () => authState.verified], () => {
@@ -214,7 +277,7 @@ async function load() {
   const scopeKey = JSON.stringify(nextScope)
   const isCurrent = () => !disposed && request === loadRequest && scopeKey === JSON.stringify(currentScope())
   const query = { beijing: nextScope.beijing, from: nextScope.from, to: nextScope.to, masterId: nextScope.masterId,
-    seasonId: nextScope.seasonId, effectVersion: nextScope.effectVersion, minimumSample: nextScope.minimumSample, sort: nextScope.sort,
+    seasonId: nextScope.seasonId, effectVersion: nextScope.effectVersion, minimumSample: nextScope.minimumSample, sort: 'usage-rate',
     excludeOutcomes: nextScope.excludeOutcomes, opponentMasterId: nextScope.opponentMasterId, initiative: nextScope.initiative }
   loading.value = true
   try {
@@ -232,6 +295,7 @@ async function load() {
       throw new Error('主宰卡效版本与请求不一致，请重新查询')
     if (!nextScope.masterId) baseReport = { scope: nextScope, data: next }
     report.value = next
+    appendix.value = next.cards
     appliedScope.value = nextScope
   } catch (error) {
     if (!isCurrent()) return
@@ -266,7 +330,9 @@ onMounted(async () => {
 
 <template>
   <section class="master-analytics">
-    <div class="master-tools"><fieldset><legend>{{ beijing ? '北京开局日' : 'UTC 开局日' }}</legend><button :class="{ active: range === '7d' }" @click="setRange('7d')">近 7 天</button><button :class="{ active: range === '30d' }" @click="setRange('30d')">近 30 天</button><button :class="{ active: range === 'season' }" :disabled="!currentSeason" @click="setRange('season')">本赛季</button></fieldset><label class="until"><input type="checkbox" v-model="throughYesterday" :disabled="range === 'season' || range === 'custom'" @change="setRange(range)">截至昨日</label><label>卡效版本<select v-model="effectVersion" aria-label="卡效版本" @change="load()"><option value="current">当前构建</option><option value="environment">当前平衡环境</option><option value="all">全部已记录版本</option><option v-if="effectVersion !== 'all' && effectVersion !== 'current' && effectVersion !== 'environment'" :value="effectVersion">{{ effectVersion.startsWith('env:') ? '平衡环境 ' + effectVersion.slice(4) : '指定卡效版本' }}</option></select></label><label>最低样本<input v-model.number="minimumSample" type="number" min="1" max="1000" @change="load()" /></label><label>列表排序<select v-model="sort" @change="load()"><option value="usage-rate">使用率</option><option value="win-rate">胜率</option></select></label><button class="refresh" :disabled="loading" @click="load()">{{ loading ? '读取中…' : '刷新' }}</button></div>
+    <div class="master-tools"><fieldset><legend>{{ beijing ? '北京开局日' : 'UTC 开局日' }}</legend><button :class="{ active: range === '7d' }" @click="setRange('7d')">近 7 天</button><button :class="{ active: range === '30d' }" @click="setRange('30d')">近 30 天</button><button :class="{ active: range === 'season' }" :disabled="!currentSeason" @click="setRange('season')">本赛季</button></fieldset><label class="until"><input type="checkbox" v-model="throughYesterday" :disabled="range === 'season' || range === 'custom'" @change="setRange(range)">截至昨日</label><label>卡效版本<select v-model="effectVersion" aria-label="卡效版本" @change="load()"><option value="current">当前构建</option><option value="environment">当前平衡环境</option><option value="all">全部已记录版本</option><option v-if="effectVersion !== 'all' && effectVersion !== 'current' && effectVersion !== 'environment'" :value="effectVersion">{{ effectVersion.startsWith('env:') ? '平衡环境 ' + effectVersion.slice(4) : '指定卡效版本' }}</option></select></label><label>最低样本<input v-model.number="minimumSample" type="number" min="1" max="1000" @change="load()" /></label><button class="refresh" :disabled="loading" @click="load()">{{ loading ? '读取中…' : '刷新' }}</button></div>
+    <AnalyticsSort v-if="pane!=='disaster'" label="主宰列表和矩阵" v-model="masterOrder"
+      :options="{usage:'使用率 / 样本数',win:'整体胜率',nonMirror:'非镜像胜率',first:'先手胜率',second:'后手胜率',players:'已知玩家',concentration:'集中度'}"/>
     <AnalyticsVersionScope v-if="report && appliedScope"
       :scope="appliedScope.masterId ? report.cards?.summary?.versionScope : report.versionScope"
       :beijing="beijing" :mode="appliedScope.effectVersion" :subject="appliedScope.masterId ? masterName(appliedScope.masterId) : '全部主宰'"
@@ -292,7 +358,7 @@ onMounted(async () => {
       </div>
       <AdminEnvironmentOverview v-if="report && appliedScope && !inspected" :report="report" :scope="appliedScope" :cards="cards" :minimum="minimum" @select="chooseMaster" />
       <section class="master-list panel">
-        <header><div><h3>主宰总览 · {{ sort === 'win-rate' ? '整体胜率' : '使用率' }}降序</h3>
+        <header><div><h3>主宰总览</h3>
           <p>胜率按各组至少 {{ minimum }} 份展示。集中度为可识别样本中单人最高占比。非镜像列附 95% Wilson 区间，重复玩家会影响区间精度。</p>
         </div></header>
         <div class="master-head">
@@ -311,7 +377,7 @@ onMounted(async () => {
       </section>
     </template>
     <template v-else-if="pane === 'matrix'">
-      <section class="panel"><header><h3>主宰对阵矩阵</h3><p>按{{ sort === 'win-rate' ? '整体胜率' : '使用率' }}排序。每格为行主宰对列主宰的胜率，镜像不比较。少于 {{ minimum }} 份显示“—”。横向滚动可查看全部对阵。</p></header><div v-horizontal-scroll-arrows="'主宰对阵矩阵'" class="matrix-scroll-access" tabindex="0" aria-label="主宰对阵矩阵，可横向滚动"><MasterMatchupMatrix :masters="matrixRows" :cells="matrixCells" :minimum-sample="minimum"/></div></section>
+      <section class="panel"><header><h3>主宰对阵矩阵</h3><p>与主宰列表同步排序。每格为行主宰对列主宰的胜率，镜像不比较。少于 {{ minimum }} 份显示“—”。横向滚动可查看全部对阵。</p></header><div v-horizontal-scroll-arrows="'主宰对阵矩阵'" class="matrix-scroll-access" tabindex="0" aria-label="主宰对阵矩阵，可横向滚动"><MasterMatchupMatrix :masters="matrixRows" :cells="matrixCells" :minimum-sample="minimum"/></div></section>
     </template>
     <template v-else>
       <div class="master-tools">
@@ -328,11 +394,16 @@ onMounted(async () => {
       <template v-if="selected">
         <p>构筑占比 {{ percent(selected.deckShare) }} · 每份平均时长 {{ Math.round(selected.averageDurationSeconds / 60) }} 分钟</p>
         <div class="observation-nav"><button @click="enterStudy">进入深度观察</button><button @click="viewPane('matrix')">全宽查看对阵矩阵</button><button @click="viewPane('disaster')">该主宰的天灾观察</button></div>
-      <section class="selected-summary"><article><small>当前主宰</small><b>{{ masterName(selected.masterId) }}</b><span>以 {{ sampledRate(selected.winRate, selected.participantSamples, minimum) }} 整体胜率作为主宰内单卡比较基准</span></article><article><small>参赛方 / 去重构筑</small><b>{{ selected.participantSamples }} / {{ selected.distinctDecks }}</b><span>统计单位与卡牌数据一致</span></article><article><small>先手 / 后手胜率</small><b>{{ sampledRate(selected.firstWinRate, selected.firstSamples, minimum) }} / {{ sampledRate(selected.secondWinRate, selected.secondSamples, minimum) }}</b><span>{{ selected.firstSamples }} / {{ selected.secondSamples }} 份样本</span></article></section>
+      <section class="selected-summary"><article><small>当前主宰</small><b><AnalyticsCard :id="selected.masterId" :name="masterName(selected.masterId)"/></b><span>以 {{ sampledRate(selected.winRate, selected.participantSamples, minimum) }} 整体胜率作为主宰内单卡比较基准</span></article><article><small>参赛方 / 去重构筑</small><b>{{ selected.participantSamples }} / {{ selected.distinctDecks }}</b><span>统计单位与卡牌数据一致</span></article><article><small>先手 / 后手胜率</small><b>{{ sampledRate(selected.firstWinRate, selected.firstSamples, minimum) }} / {{ sampledRate(selected.secondWinRate, selected.secondSamples, minimum) }}</b><span>{{ selected.firstSamples }} / {{ selected.secondSamples }} 份样本</span></article></section>
       <section class="panel trend"><header><h3>胜率与使用趋势</h3><p>按{{ beijing && appliedScope?.from && appliedScope?.to ? "北京" : " UTC " }}开局日统计，柱高为样本量，标签为胜率。</p></header><div v-horizontal-scroll-arrows="'主宰逐日趋势'" class="trend-bars"><article v-for="day in report?.trend || []" :key="day.date"><i :style="{ height: `${Math.max(3, day.samples / maximumTrend * 100)}%` }"></i><b>{{ sampledRate(day.winRate, day.samples, minimum) }}</b><small>{{ day.date.slice(5) }} · {{ day.samples }}</small></article></div></section>
       <section class="panel master-cards">
-        <header><div><h3>主宰内单卡表现</h3><p>两组各满 {{ minimum }} 份时按上手胜率差降序排列，其余按携带份数排列。</p></div><CardHandScope :minimum="minimum" /></header>
-        <article v-for="item in report?.cards?.items || []" :key="item.cardId">
+        <header><div><h3>主宰内单卡表现</h3><p>默认两组各满 {{ minimum }} 份时按上手胜率差降序排列，其余按携带份数排列。</p></div><CardHandScope :minimum="minimum" /></header>
+        <AnalyticsSort label="主宰内单卡" :model-value="cardOrder" @update:model-value="loadCardPage(1,$event)"
+          :options="{'inclusion-rate':'收录率 / 样本数','win-rate':'携带胜率',coverage:'有效覆盖率',gih:'上手胜率',iwd:'上手差'}"/>
+        <p v-if="cardBusy" role="status">读取单卡…</p>
+        <p v-else-if="cardError" role="alert">{{ cardError }} <button @click="loadCardPage(cardPage)">重试</button></p>
+        <p v-else-if="!appendix?.total">暂无达标单卡</p>
+        <article v-for="item in appendix?.items || []" :key="item.cardId">
           <CardImage :card-id="item.cardId" :legacy-url="cardById.get(item.cardId)?.imageUrl" :alt="cardById.get(item.cardId)?.nameZh || item.cardId" intent="thumb"/><b>{{ cardById.get(item.cardId)?.nameZh || item.cardId }}</b>
           <span>入构 {{ percent(item.inclusionRate) }}<small>携带 {{ item.sampleSize }} 份</small></span>
           <span>携带胜率 {{ sampledRate(item.winRate, item.sampleSize, minimum) }}<small>有效覆盖率 {{ handCoverage(item) }}</small></span>
@@ -340,8 +411,15 @@ onMounted(async () => {
           <span>确认未上手胜率 {{ handRate(item, 'gns', minimum) }}<small v-if="hasHandGroups(item)">确认未上手 {{ item.gnsSamples }} · 未开打 {{ item.notStartedSamples }}</small></span>
           <strong>上手胜率差 {{ handDifference(item, minimum) }}<small>百分点</small></strong>
         </article>
+        <div v-if="appendix && appendix.total>20" class="observation-nav">
+          <button :disabled="cardPage<=1" @click="loadCardPage(cardPage-1)">上一页</button>
+          <span>共 {{ appendix.total }} 张 · {{ cardPage }} / {{ Math.ceil(appendix.total/20) }}</span>
+          <button :disabled="cardPage*20>=appendix.total" @click="loadCardPage(cardPage+1)">下一页</button>
+        </div>
       </section>
-      <section class="panel popular"><header><h3>热门构筑</h3><p>按完全一致的赛后构筑快照聚合；查看构筑可核对组成。</p></header><article v-for="(deck, index) in report?.popularDecks || []" :key="deck.signature"><span><b>构筑 {{ index + 1 }}</b><small>{{ deck.samples }} 份 · 胜率 {{ sampledRate(deck.winRate, deck.samples, minimum) }}</small></span><button type="button" @click="choosePopularDeck(deck)">查看构筑</button></article><p v-if="!report?.popularDecks.length" class="empty compact">暂无符合当前范围的构筑快照</p></section>
+      <section class="panel popular"><header><h3>热门构筑</h3><p>仅在使用量前 10 的构筑中排序。全部牌表请进入深度观察。</p></header>
+        <AnalyticsSort label="热门构筑" v-model="deckOrder" :options="{samples:'使用量',win:'胜率'}"/>
+        <article v-for="deck in popular" :key="deck.signature"><span><b><AnalyticsCard :id="selected.masterId" :name="masterName(selected.masterId)"/> · 构筑 {{ (report?.popularDecks.indexOf(deck) ?? 0) + 1 }}</b><small>{{ deck.samples }} 份 · 胜率 {{ sampledRate(deck.winRate, deck.samples, minimum) }}</small></span><button type="button" @click="choosePopularDeck(deck)">查看构筑</button></article><p v-if="!report?.popularDecks.length" class="empty compact">暂无符合当前范围的构筑快照</p></section>
       </template>
     </AdminDrawer>
     <DeckSnapshotViewer v-if="popularDeck && selected" :entries="popularDeck.cards" :catalog="cards" :master-id="selected.masterId" :title="`${masterName(selected.masterId)} · 热门构筑`" :deck-name="`${masterName(selected.masterId)} 热门构筑`" eyebrow="统计构筑快照" @close="popularDeck = null" @notice="emit('notice', $event)">

@@ -43,21 +43,56 @@ public sealed partial class MatchRecorder
         return new(ReadEnvironmentSummary(db,tx,q), ReadVersionScope(db,q,null,tx),outcomes,rows,usage);
     }
 
+    private sealed record DesignBuild(string MasterId, DesignCount Score,
+        IReadOnlyList<L12DeckCardSnapshot> Cards, int Players, double? Seconds, object[] Opponents);
+    private sealed record DesignCombo(string MasterId, DesignPair Pair);
+    private sealed record DesignHeat(string Id, int N, int Wins, int Masters, int? Previous, int? PreviousWins);
+
     private sealed record Research(object Overview, Dictionary<string,object> Masters,
-        object[] Decks, object[] Cards, object[] Combos)
+        DesignBuild[] Decks, DesignHeat[] Cards, DesignCombo[] Combos, long Samples, long? OldSamples, int Minimum)
     {
-        public object Read(string group, int page)
+        public object Read(string group, int page, string? sort, string? direction)
         {
+            object PageOf<T>(T[] pool, Func<T, double?>? metric)
+            {
+                if (page < 1 || page > Math.Max(1,(pool.Length+9)/10)) throw new ArgumentException("观察页码无效");
+                var rows = BalanceOrder(pool, metric, direction);
+                return new { Total = pool.Length, Page = page, Items = rows.Skip((page-1)*10).Take(10).ToArray() };
+            }
+
             if (group == "research") return Overview;
             if (group.StartsWith("source:",StringComparison.Ordinal) &&
                 Masters.TryGetValue(group[7..],out var master)) return master;
-            var pool = group switch
+            return group switch
             {
-                "builds" => Decks, "combinations" => Combos, "card-trends" => Cards,
+                "builds" => PageOf<DesignBuild>(Decks, sort switch
+                {
+                    "samples" => x => x.Score.N,
+                    "win-rate" => x => (double)x.Score.Wins / x.Score.N,
+                    "players" => x => x.Players,
+                    "seconds" => x => x.Seconds,
+                    _ => null
+                }),
+                "combinations" => PageOf<DesignCombo>(Combos, sort switch
+                {
+                    "gap" => x => x.Pair.Gap,
+                    "samples" => x => x.Pair.Both.N,
+                    "win-rate" => x => (double)x.Pair.Both.Wins / x.Pair.Both.N,
+                    _ => null
+                }),
+                "card-trends" => PageOf<DesignHeat>(Cards, sort switch
+                {
+                    "samples" => x => x.N,
+                    "win-rate" => x => (double)x.Wins / x.N,
+                    "masters" => x => x.Masters,
+                    "usage-change" => x => OldSamples > 0 && x.Previous >= Minimum
+                        ? (double)x.N / Samples - (double?)x.Previous / OldSamples : null,
+                    "win-change" => x => x.Previous >= Minimum
+                        ? (double)x.Wins / x.N - (double?)x.PreviousWins / x.Previous : null,
+                    _ => null
+                }),
                 _ => throw new ArgumentException("未知观察分组")
             };
-            if (page < 1 || page > Math.Max(1,(pool.Length+9)/10)) throw new ArgumentException("观察页码无效");
-            return new { Total = pool.Length, Page = page, Items = pool.Skip((page-1)*10).Take(10).ToArray() };
         }
     }
 
@@ -188,8 +223,8 @@ public sealed partial class MatchRecorder
     {
         List<object> overview = [];
         Dictionary<string,object> details = [];
-        List<(int N,object Row)> decks = [];
-        List<(double Gap,object Row)> combos = [];
+        List<(int N,DesignBuild Row)> decks = [];
+        List<(double Gap,DesignCombo Row)> combos = [];
         Dictionary<string,List<DesignCard>> usage = [];
         var allBuilds = 0;
         var ranked = seats.Where(s=>!string.IsNullOrWhiteSpace(s.Master)).GroupBy(s=>s.Master)
@@ -226,11 +261,11 @@ public sealed partial class MatchRecorder
                         (last?.Copies??0)+score.N*card.Sum(c=>c.Quantity));
                 }
                 if(score.N>=minimum)
-                    decks.Add((score.N,new { MasterId=id, Score=score, Cards=list,
-                        Players=variant.Where(s=>s.Player!="").Select(s=>s.Player).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
-                        Seconds=variant.Average(s=>s.Duration),
-                        Opponents=variant.Where(s=>s.Opponent!="" && s.Opponent!=id).GroupBy(s=>s.Opponent)
-                            .OrderByDescending(g=>g.Count()).Take(5).Select(g=>new{MasterId=g.Key,Score=DesignTotals(g)}).ToArray() }));
+                    decks.Add((score.N,new(id, score, list,
+                        variant.Where(s=>s.Player!="").Select(s=>s.Player).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
+                        variant.Average(s=>s.Duration),
+                        variant.Where(s=>s.Opponent!="" && s.Opponent!=id).GroupBy(s=>s.Opponent)
+                            .OrderByDescending(g=>g.Count()).Take(5).Select(g=>new{MasterId=g.Key,Score=DesignTotals(g)}).ToArray())));
             }
             var cards=totals.Values.OrderByDescending(c=>c.N).ThenBy(c=>c.Id,StringComparer.Ordinal).ToArray();
             foreach(var card in cards)
@@ -239,7 +274,7 @@ public sealed partial class MatchRecorder
                 sets.Add(card);
             }
             foreach(var pair in FindPairs(all,cards,variants,minimum,token))
-                combos.Add((pair.Gap,new { MasterId=id, Pair=pair }));
+                combos.Add((pair.Gap,new(id,pair)));
             var head=variants[0].Score;
             allBuilds+=variants.Count;
             var summary=new { MasterId=id, Score=all, NonMirror=DesignTotals(nonMirror),
@@ -260,15 +295,15 @@ public sealed partial class MatchRecorder
         var trends = usage.Select(kv =>
         {
             var prior = before?.Popularity.GetValueOrDefault(kv.Key);
-            return new { Id=kv.Key, N=kv.Value.Sum(x=>x.N), Wins=kv.Value.Sum(x=>x.Wins),
-                Masters=kv.Value.Count(x=>x.N>=minimum),
-                Previous=before?.Environment.Samples > 0 ? prior?.N ?? 0 : (int?)null,
-                PreviousWins=prior?.Wins };
-        }).Where(x=>x.N>=minimum).OrderByDescending(x=>x.N).ThenBy(x=>x.Id,StringComparer.Ordinal).Cast<object>().ToArray();
+            return new DesignHeat(kv.Key, kv.Value.Sum(x=>x.N), kv.Value.Sum(x=>x.Wins),
+                kv.Value.Count(x=>x.N>=minimum), before?.Environment.Samples > 0 ? prior?.N ?? 0 : null,
+                prior?.Wins);
+        }).Where(x=>x.N>=minimum).OrderByDescending(x=>x.N).ThenBy(x=>x.Id,StringComparer.Ordinal).ToArray();
         var builds=decks.OrderByDescending(x=>x.N).ToArray();
         return new Research(new { Tempo=zone, Before=before==null?null:new{before.Environment,before.VersionScope,
             before.Outcomes,before.Masters}, Masters=overview, Variants=allBuilds, Cards=usage.Count,
             TopFive=builds.Length>=5?builds.Take(5).Sum(x=>x.N):(int?)null, Combinations=combos.Count },
-            details,builds.Select(x=>x.Row).ToArray(),trends,combos.OrderByDescending(x=>x.Gap).Select(x=>x.Row).ToArray());
+            details,builds.Select(x=>x.Row).ToArray(),trends,combos.OrderByDescending(x=>x.Gap).Select(x=>x.Row).ToArray(),
+            env.Samples,before?.Environment.Samples,minimum);
     }
 }

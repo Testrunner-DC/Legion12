@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "20261220-admin-carddata",
+  "date": "2026-12-20",
+  "audience": "internal",
+  "reason": "仅后台卡牌数据的图示、排序和分页。仅管理员分析入口可用，无玩家功能变化。",
+  "paths": [
+    "opcgpro-vue/src/l12/platform.ts",
+    "opcgpro-vue/src/l12/site/AdminBalanceMatrix.vue",
+    "opcgpro-vue/src/l12/site/AdminBalanceOverview.vue",
+    "opcgpro-vue/src/l12/site/AdminBalanceResearch.vue",
+    "opcgpro-vue/src/l12/site/AdminCardAnalyticsPanel.vue",
+    "opcgpro-vue/src/l12/site/AdminDisasterObservation.vue",
+    "opcgpro-vue/src/l12/site/AdminEnvironmentOverview.vue",
+    "opcgpro-vue/src/l12/site/AdminMasterAnalyticsPanel.vue",
+    "opcgpro-vue/src/l12/site/AdminMasterStudy.vue",
+    "opcgpro-vue/src/l12/site/AnalyticsCard.vue",
+    "opcgpro-vue/src/l12/site/AnalyticsDeck.vue",
+    "opcgpro-vue/src/l12/site/AnalyticsSort.vue",
+    "opcgpro-vue/src/l12/site/MasterDisasterStrategyPanel.vue",
+    "opcgpro-vue/src/l12/site/ScopedDisasterAnalytics.vue",
+    "opcgpro-vue/src/l12/site/analyticsOrder.ts",
+    "opcgpro-vue/src/l12/site/balanceOverview.ts",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.Balance.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.BalancePreparation.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.BalanceResearch.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.CardAnalytics.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.MasterStudy.cs"
+  ]
+}

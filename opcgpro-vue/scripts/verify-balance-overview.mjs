@@ -25,7 +25,8 @@ const quality={inclusions:400,handKnown:360,handUnknown:28,notStarted:12,bothCou
 const data={quality,generated:new Date().toISOString(),scheduled:true,snapshot:'sample',alertCount:1,handCount:1,carriedCount:0,environment:env,versionScope,outcomes,minimum:30,masters:[['S01-01M1',70,44],['S01-04M2',50,16],['S01-03M2',60,24],['S01-02M3',28,14],['S02-05M2',30,20],['S02-06M1',2,2]].map(([masterId,samples,wins])=>({masterId,samples,wins,known:samples,players:Math.min(samples,35),peak:Math.ceil(samples/35)})),
  matchups:[['S01-01M1','S01-04M2',50,34],['S01-04M2','S01-01M1',50,16],['S01-01M1','S01-01M1',20,10],['S02-05M2','S01-03M2',30,20],['S01-03M2','S02-05M2',30,10]].map(([masterId,opponentMasterId,samples,wins])=>({masterId,opponentMasterId,samples,wins})),
  cards:[{cardId:'S01-0109',sampleSize:70,wins:44,gihSamples:35,gnsSamples:35,inHandWinRateDelta:.342857,interval:{low:.02,high:.59},known:70,players:45,peak:2,compared:0,carried:0,unknownHandSamples:0,notStartedSamples:0}],total:1}
-adminApi.balanceCards=async(q,group,page,snapshot)=>{
+adminApi.balanceCards=async(q,group,page,snapshot,order)=>{
+ window.cardRequest={group,page,snapshot,order}
  window.pageScope=q
  return {items:data.cards,group,page,total:1,snapshot,generated:data.generated}
 }
@@ -38,8 +39,8 @@ adminApi.balanceVersions=async(q,page)=>{
 }
 const score=(n=40,wins=22)=>({n,wins})
 window.slices=[]
-adminApi.balanceResearch=async (q,group,page,snapshot)=>{
- window.slices.push({q,group,page,snapshot})
+adminApi.balanceResearch=async (q,group,page,snapshot,order)=>{
+ window.slices.push({q,group,page,snapshot,order})
  if(window.badStudy)throw Error('观察整理中')
  if(group==='research') return {
   tempo:{matches:120,timed:118,median:472,short:8,long:2,mirrors:10,roundSamples:118,averageRound:6,rounds:[{round:6,n:118}],concessions:12,known:9,early:3},
@@ -96,6 +97,32 @@ try{
  page.setDefaultTimeout(12000)
  page.on('pageerror',e=>errors.push(e.message))
  await page.route('**/*',r=>new URL(r.request().url()).hostname==='127.0.0.1'?r.continue():r.abort())
+ const assets=process.env.L12_QA_CARD_ASSETS
+ const manifest=assets && JSON.parse(fs.readFileSync(path.resolve(assets,'card-assets.manifest.json'),'utf8'))
+ if(assets)await page.route('**/card-assets/**',r=>{
+   const u=new URL(r.request().url())
+   const file=path.resolve(assets,decodeURIComponent(u.pathname.slice('/card-assets/'.length)))
+   if(u.hostname!=='127.0.0.1'||!file.startsWith(path.resolve(assets)+path.sep))return r.abort()
+   return r.fulfill({path:file})
+ })
+ const checkArt=async (container,id)=>{
+   const card=page.locator(container+' [data-card="'+id+'"]').first()
+   await card.scrollIntoViewIfNeeded()
+   const img=card.locator('picture img')
+   await img.waitFor()
+   if(!manifest)return
+   const expected=manifest.cards[id].variants.thumbWebp
+   await card.evaluate((node,src)=>new Promise((resolve,reject)=>{
+     let tries=0
+     const verify=()=>{
+       const image=node.closest('[data-card]')?.querySelector('img')
+       if(image?.naturalWidth>0 && image.currentSrc.includes(src))return resolve()
+       if(++tries>80)return reject(Error(src+' not loaded '+image?.currentSrc))
+       setTimeout(verify,50)
+     }
+     verify()
+   }),expected)
+ }
  await page.goto(server.resolvedUrls.local[0]+'balance-test')
  await page.locator('.row').first().waitFor()
  const q=await page.evaluate(()=>window.calls[0])
@@ -116,10 +143,29 @@ try{
  await button('单卡热度').click()
  await button('下一页').click()
  await page.getByText(/第 2\/2 页/).waitFor()
+ await page.getByLabel('单卡热度排序指标').selectOption('win-rate')
+ await page.waitForFunction(()=>window.slices.at(-1).order?.direction==='desc')
+ assert.deepEqual(await page.evaluate(()=>window.slices.at(-1).order),{sort:'win-rate',direction:'desc'})
+ assert.equal(await page.evaluate(()=>window.slices.at(-1).page),1)
+ await button('单卡热度切换为升序').click()
+ await page.waitForFunction(()=>window.slices.at(-1).order?.direction==='asc')
+ await checkArt('.research','S01-0109')
  await button('构筑与组合').click()
+ await page.getByText('查看完整构筑').waitFor()
+ assert.equal(await page.locator('.research .deck-cards').count(),0)
  await page.getByText('查看完整构筑').click()
+ await checkArt('.research .deck-cards','S01-0109')
+ await page.getByLabel('完整构筑排序指标').selectOption('players')
+ await page.waitForFunction(()=>window.slices.at(-1).order?.sort==='players')
  await button('双卡候选 · 1').click()
  await page.getByText(/同时带/).waitFor()
+ assert.deepEqual(await page.evaluate(()=>window.slices.at(-1).order),{})
+ await page.getByLabel('双卡候选排序指标').selectOption('gap')
+ await page.waitForFunction(()=>window.slices.at(-1).order?.sort==='gap')
+ await checkArt('.research','S01-0109')
+ await checkArt('.research','S01-0108')
+ await checkArt('.research','S01-01M1')
+ await page.locator('.research').screenshot({path:path.join(out,'pair-320.png')})
  await button('环境与节奏').click()
  await page.getByText(/投降回合未知 3 局/).waitFor()
  assert.ok(await page.evaluate(()=>window.slices.every(x=>x.snapshot==='sample')))
@@ -146,11 +192,23 @@ try{
  }
  await page.setViewportSize({width:320,height:900})
  await button('单卡分析').click()
+ await page.getByLabel('单卡对照排序指标').selectOption('coverage')
+ await button('单卡对照切换为升序').click()
+ await page.waitForFunction(()=>window.cardRequest?.order?.direction==='asc')
+ assert.deepEqual(await page.evaluate(()=>window.cardRequest.order),{sort:'coverage',direction:'asc'})
+ await checkArt('.cards','S01-0109')
  await page.locator('.cards').first().click()
  await page.waitForFunction(()=>window.detail)
  assert.equal(await page.evaluate(()=>window.detail.q.effectVersion),'sample-v1')
  await button('← 返回平衡性总览').click()
  await button('对阵分析').click()
+ await page.getByLabel('主宰矩阵双轴排序指标').selectOption('samples')
+ await button('主宰矩阵双轴切换为升序').click()
+ const axis=part=>page.locator('.table-box '+part+' th [data-card]').evaluateAll(nodes=>nodes.map(n=>n.dataset.card))
+ assert.deepEqual(await axis('thead'),await axis('tbody'))
+ assert.equal((await axis('thead'))[0],'S02-06M1')
+ assert.equal(await page.locator('.table-box td img').count(),0)
+ await page.getByLabel('主宰矩阵双轴排序指标').selectOption('')
  const cell=page.locator('.table-box td button').first()
  await cell.click()
  await button('复核此对阵 ↗').waitFor()
@@ -225,5 +283,6 @@ try{
  await page.waitForTimeout(90)
  assert.equal(await page.locator('dialog[open]').count(),0)
  assert.deepEqual(errors,[])
+ console.log('Card ordering / synchronized axes / lazy builds / '+(assets?'real thumb mapping':'card identity')+' passed')
  console.log('BAL-1217 browser passed with five widths, fallback, version pages, quality, all versions, today, matrix, retry and revocation')
 }finally{await browser?.close();await server.close()}

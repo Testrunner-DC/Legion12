@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import AnalyticsCard from './AnalyticsCard.vue'
+import AnalyticsSort from './AnalyticsSort.vue'
+import { rankRows } from './analyticsOrder'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import CardHandScope from './CardHandScope.vue'
 import CardEffectEvidence from './CardEffectEvidence.vue'
@@ -25,7 +28,7 @@ import {
 
 type AnalyticsTab = 'single' | 'list' | 'master'
 type AnalyticsRange = 'all' | '7d' | '30d' | 'season' | 'custom'
-type AnalyticsSort = 'name' | 'sampleSize' | 'inclusionRate' | 'winRate' | 'gih' | 'iwd'
+type CardSortKey = 'name' | 'sampleSize' | 'inclusionRate' | 'winRate' | 'gih' | 'iwd' | 'coverage'
 
 const emit = defineEmits<{ notice: [message: string]; openMatch: [matchId: string] }>()
 const page = ref<AdminCardAnalyticsPage>({ items: [], total: 0 })
@@ -46,7 +49,7 @@ const selectedCardId = ref('')
 const listSearch = ref('')
 const listPage = ref(1)
 const listPageSize = 20
-const sortKey = ref<AnalyticsSort>('sampleSize')
+const sortKey = ref<CardSortKey>('sampleSize')
 const sortDirection = ref<'asc' | 'desc'>('desc')
 const loading = ref(false)
 const detailLoading = ref(false)
@@ -148,8 +151,30 @@ const maximumTiming = computed(() => Math.max(1, ...(detail.value?.turnDistribut
   .flatMap(bucket => [bucket.firstDrawSamples, bucket.firstPlaySamples])))
 const maximumQuantity = computed(() => Math.max(1, ...(detail.value?.quantityDistribution || [])
   .map(bucket => bucket.sampleSize)))
-const matchupRows = computed(() => Array.from(new Set((detail.value?.matchups || []).map(row => row.masterId))))
-const matchupColumns = computed(() => Array.from(new Set((detail.value?.matchups || []).map(row => row.opponentMasterId))))
+const axisOrder = ref('')
+const splitOrder = ref('')
+const splits = computed(()=>rankRows(detail.value?.breakdowns || [],splitOrder.value,{
+  samples:x=>x.sampleSize, eligible:x=>x.eligibleSampleSize, wins:x=>x.wins,
+  win:x=>x.sampleSize>=minimum.value ? x.winRate : null
+}))
+const axes = computed(()=>{
+  const rows = new Set<string>(), columns = new Set<string>()
+  const totals = new Map<string,{samples:number; wins:number}>()
+  for(const cell of detail.value?.matchups || []){
+    rows.add(cell.masterId)
+    columns.add(cell.opponentMasterId)
+    const t=totals.get(cell.masterId) ?? {samples:0,wins:0}
+    totals.set(cell.masterId,{samples:t.samples+cell.sampleSize,wins:t.wins+cell.wins})
+  }
+  // Opponent-only masters have no carrier rate. Retain the rectangular grid.
+  const ids=rankRows([...new Set([...rows,...columns])],axisOrder.value,{
+    samples:id=>totals.get(id)?.samples,
+    win:id=>{const t=totals.get(id); return t && t.samples>=minimum.value ? t.wins/t.samples : null}
+  })
+  return {rows:ids.filter(id=>rows.has(id)), columns:axisOrder.value ? ids.filter(id=>columns.has(id)) : [...columns]}
+})
+const matchupRows = computed(()=>axes.value.rows)
+const matchupColumns = computed(()=>axes.value.columns)
 
 function percent(value?: number | null) {
   if (typeof value !== 'number' || !Number.isFinite(value)) return '—'
@@ -261,7 +286,7 @@ function verifyOutcomeScope(requested: string, applied?: string) {
   if ((applied || '') !== requested) throw new Error('结束原因筛选与返回范围不一致，请重新查询')
 }
 function serverSort() {
-  return ({ name: 'card', sampleSize: 'sample-size', inclusionRate: 'inclusion-rate', winRate: 'win-rate', gih: 'gih', iwd: 'iwd' } as Record<AnalyticsSort, string>)[sortKey.value]
+  return ({ name: 'card', sampleSize: 'sample-size', inclusionRate: 'inclusion-rate', winRate: 'win-rate', gih: 'gih', iwd: 'iwd', coverage: 'coverage' } as Record<CardSortKey, string>)[sortKey.value]
 }
 function applyRange(next: AnalyticsRange) {
   range.value = next
@@ -297,7 +322,7 @@ function chooseMasterFilter(card: SingleCardPickerItem) {
   masterPickerTarget.value = null
 }
 function clearMasterFilter(target: MasterFilter) { filters.value[target] = '' }
-function setSort(next: AnalyticsSort) {
+function setSort(next: CardSortKey) {
   if (sortKey.value === next) sortDirection.value = sortDirection.value === 'asc' ? 'desc' : 'asc'
   else {
     sortKey.value = next
@@ -306,8 +331,8 @@ function setSort(next: AnalyticsSort) {
   listPage.value = 1
   void loadAnalytics()
 }
-function sortMarker(key: AnalyticsSort) { return sortKey.value === key ? (sortDirection.value === 'asc' ? ' ↑' : ' ↓') : '' }
-function ariaSort(key: AnalyticsSort) {
+function sortMarker(key: CardSortKey) { return sortKey.value === key ? (sortDirection.value === 'asc' ? ' ↑' : ' ↓') : '' }
+function ariaSort(key: CardSortKey) {
   if (sortKey.value !== key) return 'none'
   return sortDirection.value === 'asc' ? 'ascending' : 'descending'
 }
@@ -573,7 +598,7 @@ onMounted(async () => {
                 <th scope="col" :aria-sort="ariaSort('winRate')"><button type="button" @click="setSort('winRate')">携带胜率{{ sortMarker('winRate') }}</button></th>
                 <th scope="col" :aria-sort="ariaSort('gih')"><button type="button" @click="setSort('gih')">上手胜率{{ sortMarker('gih') }}</button></th>
                 <th scope="col" :aria-sort="ariaSort('iwd')"><button type="button" @click="setSort('iwd')">上手胜率差{{ sortMarker('iwd') }}<small>百分点</small></button></th>
-                <th scope="col" class="coverage-col">有效覆盖率</th>
+                <th scope="col" class="coverage-col" :aria-sort="ariaSort('coverage')"><button type="button" @click="setSort('coverage')">有效覆盖率{{ sortMarker('coverage') }}</button></th>
                 <th scope="col" :aria-sort="ariaSort('sampleSize')"><button type="button" @click="setSort('sampleSize')">参赛方样本{{ sortMarker('sampleSize') }}</button></th>
               </tr></thead>
               <tbody>
@@ -659,16 +684,18 @@ onMounted(async () => {
           <details v-if="detailSection === '对阵'" open class="dashboard-panel matchup-panel diagnostic-fold">
             <summary><b>主宰对阵热图</b><span>展开查看使用方与对方主宰切片</span></summary>
             <p v-if="detail.matchups.length" class="scroll-hint">横向滚动查看全部对阵列</p>
+            <AnalyticsSort v-if="detail.matchups.length" label="携带方对阵双轴" v-model="axisOrder" :options="{samples:'携带方样本数',win:'携带方胜率'}"/>
             <div v-if="detail.matchups.length" class="heat-scroll" tabindex="0" aria-label="主宰对阵热图，可横向滚动">
-              <table><thead><tr><th>使用方 ＼ 对方</th><th v-for="opponent in matchupColumns" :key="opponent">{{ masterLabel(opponent) }}</th></tr></thead><tbody><tr v-for="master in matchupRows" :key="master"><th>{{ masterLabel(master) }}</th><td v-for="opponent in matchupColumns" :key="`${master}-${opponent}`"><template v-if="matchupCell(master, opponent)"><b>{{ sampledRate(matchupCell(master, opponent)?.winRate, matchupCell(master, opponent)?.sampleSize, minimum) }}</b><span>{{ matchupCell(master, opponent)?.sampleSize }} 份</span><small v-if="(matchupCell(master, opponent)?.sampleSize ?? 0) >= minimum">95% 区间 {{ confidenceLabel(matchupCell(master, opponent)?.winRateConfidence) }}</small></template><span v-else>—</span></td></tr></tbody></table>
+              <table><thead><tr><th>使用方 ＼ 对方</th><th v-for="opponent in matchupColumns" :key="opponent"><AnalyticsCard :id="opponent" :name="masterLabel(opponent)"/></th></tr></thead><tbody><tr v-for="master in matchupRows" :key="master"><th><AnalyticsCard :id="master" :name="masterLabel(master)"/></th><td v-for="opponent in matchupColumns" :key="`${master}-${opponent}`"><template v-if="matchupCell(master, opponent)"><b>{{ sampledRate(matchupCell(master, opponent)?.winRate, matchupCell(master, opponent)?.sampleSize, minimum) }}</b><span>{{ matchupCell(master, opponent)?.sampleSize }} 份</span><small v-if="(matchupCell(master, opponent)?.sampleSize ?? 0) >= minimum">95% 区间 {{ confidenceLabel(matchupCell(master, opponent)?.winRateConfidence) }}</small></template><span v-else>—</span></td></tr></tbody></table>
             </div>
             <div v-else class="empty compact">当前样本不足以形成对阵格</div>
           </details>
 
           <details v-if="detailSection === '历史'" open class="dashboard-panel breakdowns diagnostic-fold" tabindex="0" aria-label="条件切片与版本趋势，可横向滚动">
             <summary><b>条件切片与版本趋势</b><span>展开后可横向滚动查看全部维度</span></summary>
+            <AnalyticsSort label="条件切片" v-model="splitOrder" :options="{samples:'收录样本',eligible:'层内总样本',win:'胜率',wins:'胜场'}"/>
             <div class="breakdown-head"><span>维度</span><span>条件</span><span>收录样本</span><span>层内总样本</span><span>胜率</span><span>胜场</span><span>95% 区间</span></div>
-            <PagedCollection :items="detail.breakdowns" :page-size="10" label="条件切片"><template #default="{ items }"><article v-for="row in items" :key="`${row.dimension}-${row.value}`"><small>{{ dimensionLabel(row.dimension) }}</small><b>{{ dimensionValue(row) }}</b><span>{{ row.sampleSize }}</span><span>{{ row.eligibleSampleSize }}</span><span>{{ sampledRate(row.winRate, row.sampleSize, minimum) }}</span><span>{{ row.wins }}</span><strong>{{ row.sampleSize >= minimum ? confidenceLabel(row.winRateConfidence) : '—' }}</strong></article></template></PagedCollection>
+            <PagedCollection :key="splitOrder" :items="splits" :page-size="10" label="条件切片"><template #default="{ items }"><article v-for="row in items" :key="`${row.dimension}-${row.value}`"><small>{{ dimensionLabel(row.dimension) }}</small><b><AnalyticsCard v-if="['master','opponent-master'].includes(row.dimension) && row.value" :id="row.value" :name="dimensionValue(row)"/><template v-else>{{ dimensionValue(row) }}</template></b><span>{{ row.sampleSize }}</span><span>{{ row.eligibleSampleSize }}</span><span>{{ sampledRate(row.winRate, row.sampleSize, minimum) }}</span><span>{{ row.wins }}</span><strong>{{ row.sampleSize >= minimum ? confidenceLabel(row.winRateConfidence) : '—' }}</strong></article></template></PagedCollection>
             <div v-if="!detail.breakdowns.length" class="empty compact">样本尚不足以形成条件切片</div>
           </details>
 
@@ -686,7 +713,7 @@ onMounted(async () => {
             <summary><b>最近已结束对局</b><span>展开下钻对局档案</span></summary>
             <p v-if="!hasPermission('admin.matches.read')">当前账号没有对局档案查看权限。</p>
             <template v-else>
-            <button v-for="match in detail.recentMatches" :key="match.matchId" @click="emit('openMatch', match.matchId)"><span><b>{{ recentMatchup(match) }}</b><small>{{ modeLabel(match.modeId) }} · {{ dateLabel(match.endedUtc || match.startedUtc) }} · {{ recentResult(match) }}</small></span><span class="match-id">{{ match.matchId.slice(0, 12) }}</span><em>查看档案 →</em></button>
+            <button v-for="match in detail.recentMatches" :key="match.matchId" @click="emit('openMatch', match.matchId)"><span><b :aria-label="recentMatchup(match)"><template v-for="(p,i) in match.players" :key="i"><template v-if="i"> 对阵 </template><AnalyticsCard v-if="p.masterId" :id="p.masterId" :name="masterLabel(p.masterId)"/><template v-else>未记录</template></template></b><small>{{ modeLabel(match.modeId) }} · {{ dateLabel(match.endedUtc || match.startedUtc) }} · {{ recentResult(match) }}</small></span><span class="match-id">{{ match.matchId.slice(0, 12) }}</span><em>查看档案 →</em></button>
             <div v-if="!detail.recentMatches.length" class="empty compact">暂无符合当前切片的已结束对局</div>
             </template>
           </details>

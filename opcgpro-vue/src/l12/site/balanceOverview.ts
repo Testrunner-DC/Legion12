@@ -126,7 +126,7 @@ export function summarize(r: BalanceReport, name: (id: string) => string) {
   }).sort((a,b) => (b.wr ?? -1)-(a.wr ?? -1) || b.samples-a.samples || a.id.localeCompare(b.id))
   const duels = pairs.filter(x=>x.samples>=min && x.wins/x.samples >= .65).map(x=>{
     const wr = x.wins/x.samples
-    return { kind:'对阵', evidence:'未校正重复玩家', id:x.masterId, opponent:x.opponentMasterId, title:name(x.masterId)+' 对 '+name(x.opponentMasterId),
+    return { wr, kind:'对阵', evidence:'未校正重复玩家', id:x.masterId, opponent:x.opponentMasterId, title:name(x.masterId)+' 对 '+name(x.opponentMasterId),
       n:x.samples, priority:level(wr,.65,.70), reason:'优势悬殊', metric:percent(wr)+' · '+x.wins+' 胜 '+(x.samples-x.wins)+' 负',
       note:'占有效局 '+percent(x.samples/env.matches)+' · 先手 '+percent(rate(x.firstWins ?? 0,x.firstSamples ?? 0,min))+
         ' / 后手 '+percent(rate(x.secondWins ?? 0,x.secondSamples ?? 0,min))+' · 未校正重复玩家' }

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import AnalyticsCard from './AnalyticsCard.vue'
+import AnalyticsSort from './AnalyticsSort.vue'
+import { rankRows } from './analyticsOrder'
 import CardChoiceField from '../CardChoiceField.vue'
 import { computed, ref, watch } from 'vue'
 import type { DeckCard } from '@/l12/decks'
@@ -23,10 +26,15 @@ watch(choices, ids => { if (!ids.includes(card.value)) card.value = '' })
 watch(() => props.data?.privatePickGroupsHidden, hidden => {
   if (hidden && action.value === 'pick') action.value = ''
 })
-const rows = computed(() => groups.value.filter(row =>
+const order = ref('')
+const rows = computed(() => rankRows(groups.value.filter(row =>
   (!card.value || row.cardId === card.value) && (!side.value || side.value === row.initiative) &&
   (!action.value || action.value === row.action) && (!origin.value || origin.value === row.origin))
-  .sort((a, b) => b.opportunities - a.opportunities || a.step - b.step || a.cardId.localeCompare(b.cardId)))
+  .sort((a, b) => b.opportunities - a.opportunities || a.step - b.step || a.cardId.localeCompare(b.cardId)),order.value,{
+    chances:r=>r.opportunities, count:r=>r.selections,
+    ratio:r=>r.opportunities ? r.selections/r.opportunities : null,
+    win:r=>r.selections>=threshold.value ? r.selectedWinRate : null
+  }))
 const sequence = computed(() => groups.value.filter(row => row.cardId === target.value?.cardId)
   .sort((a,b) => a.step - b.step || a.origin.localeCompare(b.origin)))
 watch([() => props.data, side, action, card, origin], () => { target.value = null }, { flush: 'sync' })
@@ -53,16 +61,17 @@ const result = (row: Row) => row.selections >= threshold.value && typeof row.sel
           <label>阶段<select v-model="action"><option value="">全部可见阶段</option><option value="ban">禁用</option><option v-if="!data.privatePickGroupsHidden" value="pick">选择</option></select></label>
           <label>来源<select v-model="origin"><option value="">全部</option><option value="player">玩家主动</option><option value="server-setup-timeout">超时代选</option></select></label>
         </div>
-        <p>按实际候选机会降序。覆盖数沿用上方查询，不随本表筛选改变。执行后胜率至少需 {{ threshold }} 份，不能推断禁选效果。</p>
-        <PagedCollection v-if="rows.length" :key="[card,side,action,origin].join('|')" :items="rows" :page-size="10" label="天灾候选" v-slot="{ items }">
+        <p>默认按实际候选机会降序。覆盖数沿用上方查询，不随本表筛选改变。执行后胜率至少需 {{ threshold }} 份，不能推断禁选效果。</p>
+        <AnalyticsSort v-if="rows.length" label="天灾候选" v-model="order" :options="{chances:'候选机会',count:'执行次数',ratio:'执行比例',win:'执行后胜率'}"/>
+        <PagedCollection v-if="rows.length" :key="[card,side,action,origin,order].join('|')" :items="rows" :page-size="10" label="天灾候选" v-slot="{ items }">
           <button type="button" class="record" v-for="row in items" :key="[row.cardId,row.initiative,row.step,row.origin].join('|')" @click="target = row">
-            <b>{{ name(row.cardId) }}</b><span>{{ strategyStepName(row.step) }} · {{ source(row) }}</span>
+            <b><AnalyticsCard :id="row.cardId" :name="name(row.cardId)"/></b><span>{{ strategyStepName(row.step) }} · {{ source(row) }}</span>
             <span>{{ row.selections }} / {{ row.opportunities }} 次 · {{ ratio(row) }}</span><span>执行后胜率 {{ result(row) }}</span>
           </button>
         </PagedCollection>
         <p v-else>当前可见条件下记录到 0 次候选机会，无法计算选择比例。</p>
         <AdminDrawer v-if="target" :title="name(target.cardId) + ' · 选择过程'" @close="target = null">
-          <h3>{{ actor(target) }} · {{ strategyStepName(target.step) }} · {{ source(target) }}</h3>
+          <h3><AnalyticsCard :id="target.cardId" :name="name(target.cardId)"/> · {{ actor(target) }} · {{ strategyStepName(target.step) }} · {{ source(target) }}</h3>
           <p>实际候选 {{ target.opportunities }} 次，执行 {{ target.selections }} 次，涉及 {{ target.selectedMatches }} 场。执行后胜率 {{ result(target) }}。</p>
           <h4>该天灾在当前主宰下的各步记录</h4>
           <p>各步分别统计，不能拼成同一场对局。单局实际顺序可在有权访问的对局档案中查阅。</p>

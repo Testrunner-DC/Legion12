@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import AnalyticsCard from './AnalyticsCard.vue'
+import AnalyticsSort from './AnalyticsSort.vue'
+import AnalyticsDeck from './AnalyticsDeck.vue'
+import { rankRows, sortParams } from './analyticsOrder'
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { adminApi } from '../platform'
 import { percent, points, rate, type BalanceReport, type BalanceScope } from './balanceOverview'
@@ -63,6 +67,13 @@ function reversal(o:Opponent) {
   const a=o.first.wins/o.first.n, b=o.second.wins/o.second.n
   return Math.max(a,b)>=.55 && Math.min(a,b)<=.45
 }
+const order = ref('')
+const coreOrder = ref('')
+const opponentOrder = ref('')
+const tierOrder = ref('')
+const win = (s:Score)=>rate(s.wins,s.n,min.value)
+const oldMetrics = computed<Record<string,string>>(()=>block.value ? {} as Record<string,string> :
+  {'usage-change':props.tab==='单卡热度'?'收录变化':'使用变化','win-change':props.tab==='单卡热度'?'携带胜率变化':'非镜像胜率变化'})
 const changes = computed(()=>study.value?.masters.map(m=>{
   const old = study.value?.before?.masters.find(x=>x.masterId===m.masterId)
   const prior = old ? { n:old.nonMirror, wins:old.wins } : null
@@ -79,6 +90,27 @@ const changes = computed(()=>study.value?.masters.map(m=>{
   if(m.nonMirror.n>=min.value && m.nonMirror.wins && m.contribution/m.nonMirror.wins>=.6) reasons.push('胜场集中')
   return { m,old,prior,delta,reasons }
 }) || [])
+const rankedChanges = computed(()=>rankRows(changes.value,order.value,{
+  samples:x=>x.m.score.n, win:x=>win(x.m.nonMirror),
+  'usage-change':x=>!block.value && oldN.value && x.old && Math.min(x.old.samples,x.m.score.n)>=min.value
+    ? x.m.score.n/samples.value-x.old.samples/oldN.value : null,
+  'win-change':x=>!block.value && x.prior && Math.min(x.m.nonMirror.n,x.prior.n)>=min.value
+    ? win(x.m.nonMirror)!-win(x.prior)! : null,
+  diff:x=>Math.min(x.m.first.n,x.m.second.n)>=min.value ? win(x.m.first)!-win(x.m.second)! : null,
+  head:x=>x.m.head.n/x.m.score.n
+}))
+const diversity = computed(()=>rankRows(study.value?.masters || [],order.value,{
+  variants:m=>m.variants, qualified:m=>m.qualified, favored:m=>m.favored, unfavored:m=>m.unfavored
+}))
+const core = computed(()=>rankRows(source.value?.core || [],coreOrder.value,{n:c=>c.n,copies:c=>c.copies/c.n}))
+const opponents = computed(()=>rankRows(source.value?.opponents || [],opponentOrder.value,{
+  wins:o=>o.score.wins, samples:o=>o.score.n, win:o=>win(o.score), first:o=>win(o.first), second:o=>win(o.second)
+}))
+const tiers = computed(()=>rankRows(source.value?.tiers || [],tierOrder.value,{samples:t=>t.score.n,win:t=>win(t.score)}))
+function reorder(value:string) {
+  order.value=value
+  void load(1)
+}
 let ticket = 0
 let retryPage = 1
 async function load(index=1) {
@@ -90,7 +122,7 @@ async function load(index=1) {
   pairs.value=undefined
   cards.value=undefined
   busy.value=true
-  const fetchGroup=<T,>(group:string)=>adminApi.balanceResearch<T>(props.scope,group,index,props.report.snapshot)
+  const fetchGroup=<T,>(group:string)=>adminApi.balanceResearch<T>(props.scope,group,index,props.report.snapshot,sortParams(order.value))
   try {
     if(!study.value) {
       const data = await fetchGroup<Study>('research')
@@ -120,6 +152,7 @@ async function load(index=1) {
 watch([()=>props.report,()=>props.tab,mode],([now],[old])=>{
   if(now!==old) study.value=undefined
   selected.value=''
+  order.value=''
   void load()
 },{immediate:true})
 onBeforeUnmount(()=>{ ticket++ })
@@ -132,15 +165,16 @@ onBeforeUnmount(()=>{ ticket++ })
     <template v-if="study && tempo">
       <template v-if="tab==='主宰分析'">
         <h3>主宰变化与强度来源</h3>
-        <p>按使用份数排序。环比取紧邻的上一个等长周期。胜率与差值每组至少 {{ min }} 份，— 表示缺少可比数据。</p>
+        <p>默认按使用份数排序。环比取紧邻的上一个等长周期。胜率与差值每组至少 {{ min }} 份，— 表示缺少可比数据。</p>
         <p v-if="block" class="warn">暂不计算环比 · {{ block }}</p>
         <details>
           <summary>来源提示口径</summary>
           环比使用上升或非镜像胜率变化至少 5 个百分点，先后手胜率相差至少 10 个百分点。单一牌表占比或单一对手贡献的非镜像胜场占比至少 60%，已知玩家覆盖至少 80% 且单人占其中超过 25%。以上均为复核提示。
         </details>
-        <template v-for="{m,old,prior,delta,reasons} in changes" :key="m.masterId">
+        <AnalyticsSort label="主宰变化" v-model="order" :options="{samples:'使用份数',win:'非镜像胜率',...oldMetrics,diff:'先后手差',head:'头部构筑占比'}"/>
+        <template v-for="{m,old,prior,delta,reasons} in rankedChanges" :key="m.masterId">
           <button class="line" :aria-expanded="selected===m.masterId" @click="selected=selected===m.masterId?'':m.masterId;load()">
-            <span><b>{{ name(m.masterId) }} {{ selected===m.masterId?'−':'＋' }}</b> 使用 {{ percent(m.score.n/samples) }} · {{ m.score.n }} 份
+            <span><b><AnalyticsCard :id="m.masterId" :name="name(m.masterId)"/> {{ selected===m.masterId?'−':'＋' }}</b> 使用 {{ percent(m.score.n/samples) }} · {{ m.score.n }} 份
               <small class="warn" v-if="reasons.length">{{ reasons.join(' · ') }}</small>
               <small>上期 {{ old && oldN?percent(old.samples/oldN):'—' }} · 变化 {{ shift(m.score.n,old?.samples) }}</small></span>
             <span>非镜像 {{ score(m.nonMirror) }}
@@ -149,21 +183,26 @@ onBeforeUnmount(()=>{ ticket++ })
               <small>头部构筑 {{ percent(m.head.n/m.score.n) }} · 单人最高 {{ percent(m.peak/m.known) }}</small></span>
             <span :class="{warn:m.opponents===1 || reasons.length>0}">
               {{ m.opponents===1?'仅一种对手':m.opponents+' 种非镜像对手' }}
-              <small v-if="m.top && m.nonMirror.wins">对 {{ name(m.top) }} 贡献 {{ m.contribution }}/{{ m.nonMirror.wins }} 胜</small>
+              <small v-if="m.top && m.nonMirror.wins">对 <AnalyticsCard :id="m.top" :name="name(m.top)"/> 贡献 {{ m.contribution }}/{{ m.nonMirror.wins }} 胜</small>
             </span>
           </button>
           <article v-if="source?.masterId===m.masterId && active===m">
-            <h4>{{ name(m.masterId) }} · 含镜像 {{ score(m.score) }} · 平均 {{ asDuration(m.seconds) }}</h4>
+            <h4><AnalyticsCard :id="m.masterId" :name="name(m.masterId)"/> · 含镜像 {{ score(m.score) }} · 平均 {{ asDuration(m.seconds) }}</h4>
             <p>先手 {{ score(m.first) }}　后手 {{ score(m.second) }}</p>
             <p>已知 {{ m.players }} 人 / {{ m.known }} 份 · 按玩家等权 {{ percent(m.known>=min ? m.playerRate:null) }} · 未知 {{ m.score.n-m.known }} 份不参与等权</p>
             <p>{{ m.variants }} 套构筑 · 最常用{{ m.tied?'（并列取一套）':'' }} {{ score(m.head) }} · 去除后 {{ score(m.rest) }} · 相对全部 {{ diff(m.rest,m.score) }}</p>
-            <details><summary>头部构筑的主牌</summary>{{ source.headCards.map(name).join('、') }}</details>
+            <AnalyticsDeck label="头部构筑的主牌">
+              <button v-for="id in source.headCards" :key="id" @click="$emit('card',id)"><AnalyticsCard :id="id" :name="name(id)"/></button>
+            </AnalyticsDeck>
             <h4>最常收录的主牌</h4>
-            <button v-for="c in source.core" :key="c.id" @click="$emit('card',c.id)">{{ name(c.id) }} {{ percent(c.n/m.score.n) }} · 均 {{ (c.copies/c.n).toFixed(1) }} 张</button>
+            <AnalyticsSort label="常用主牌" v-model="coreOrder" :options="{n:'收录率',copies:'平均张数'}"/>
+            <button v-for="c in core" :key="c.id" @click="$emit('card',c.id)"><AnalyticsCard :id="c.id" :name="name(c.id)"/> {{ percent(c.n/m.score.n) }} · 均 {{ (c.copies/c.n).toFixed(1) }} 张</button>
             <h4>开局前段位 · 含镜像</h4>
-            <p v-for="t in source.tiers" :key="t.label">{{ t.label }}　{{ score(t.score) }} · 相对全部 {{ t.label==='未知'?'—':diff(t.score,m.score) }}</p>
-            <h4>非镜像对手 · 按贡献胜场排序</h4>
-            <p v-for="o in source.opponents" :key="o.masterId">{{ name(o.masterId) }}　{{ score(o.score) }} · 先手 {{ score(o.first) }} · 后手 {{ score(o.second) }} <b v-if="reversal(o)" class="warn">先后手优劣反转</b></p>
+            <AnalyticsSort label="开局段位" v-model="tierOrder" :options="{samples:'样本数',win:'胜率'}"/>
+            <p v-for="t in tiers" :key="t.label">{{ t.label }}　{{ score(t.score) }} · 相对全部 {{ t.label==='未知'?'—':diff(t.score,m.score) }}</p>
+            <h4>非镜像对手 · 默认按贡献胜场排序</h4>
+            <AnalyticsSort label="非镜像对手" v-model="opponentOrder" :options="{wins:'贡献胜场',samples:'样本数',win:'胜率',first:'先手胜率',second:'后手胜率'}"/>
+            <p v-for="o in opponents" :key="o.masterId"><AnalyticsCard :id="o.masterId" :name="name(o.masterId)"/>　{{ score(o.score) }} · 先手 {{ score(o.first) }} · 后手 {{ score(o.second) }} <b v-if="reversal(o)" class="warn">先后手优劣反转</b></p>
             <button @click="$emit('master',m.masterId)">查看主宰详情 ↗</button>
           </article>
         </template>
@@ -173,8 +212,9 @@ onBeforeUnmount(()=>{ ticket++ })
         <p>{{ study.masters.length }} 名主宰 · {{ study.variants }} 套完整构筑 · 出现 {{ study.cards }} 种主牌 · 镜像 {{ tempo.mirrors }}/{{ tempo.matches }} 局（{{ percent(tempo.mirrors/tempo.matches) }}）</p>
         <p>前五套达标构筑占比 {{ percent(study.topFive==null?null:study.topFive/samples) }} · 不足五套时不显示。按主宰和完整牌表区分。</p>
         <p>非镜像对阵至少 {{ min }} 份，胜率 ≥55% 计优势，≤45% 计劣势。点开主宰分析可查看具体对手。</p>
-        <div v-for="m in study.masters" :key="m.masterId" class="line">
-          <b>{{ name(m.masterId) }}</b><span>{{ m.variants }} 套构筑</span><span>达标对手 {{ m.qualified }}/{{ m.opponents }}</span>
+        <AnalyticsSort label="多样性与克制" v-model="order" :options="{variants:'构筑数',qualified:'达标对手',favored:'优势对手',unfavored:'劣势对手'}"/>
+        <div v-for="m in diversity" :key="m.masterId" class="line">
+          <b><AnalyticsCard :id="m.masterId" :name="name(m.masterId)"/></b><span>{{ m.variants }} 套构筑</span><span>达标对手 {{ m.qualified }}/{{ m.opponents }}</span>
           <span :class="{warn:m.qualified>=3 && (!m.unfavored || m.unfavored*2>m.qualified)}">优势 {{ m.favored }} · 劣势 {{ m.unfavored }}</span>
         </div>
         <h3>对局节奏 · 每局只计一次</h3>
@@ -189,22 +229,26 @@ onBeforeUnmount(()=>{ ticket++ })
         <button :aria-pressed="mode==='builds'" @click="mode='builds'">完整构筑</button>
         <button :aria-pressed="mode==='combinations'" @click="mode='combinations'">双卡候选 · {{ study.combinations }}</button>
         <template v-if="mode==='builds'">
-          <p>共 {{ study.variants }} 套完整牌表，按主宰与各区卡牌张数区分。以下为至少 {{ min }} 份的构筑，按使用量排序。</p>
+          <p>共 {{ study.variants }} 套完整牌表，按主宰与各区卡牌张数区分。以下为至少 {{ min }} 份的构筑，默认按使用量排序。</p>
+          <AnalyticsSort label="完整构筑" :model-value="order" @update:model-value="reorder"
+            :options="{samples:'使用量','win-rate':'胜率',players:'已知玩家数',seconds:'平均时长'}"/>
           <article v-for="(d,i) in builds?.items" :key="i">
-            <h4>{{ name(d.masterId) }}　{{ score(d.score) }} · 占环境 {{ percent(d.score.n/samples) }}</h4>
+            <h4><AnalyticsCard :id="d.masterId" :name="name(d.masterId)"/>　{{ score(d.score) }} · 占环境 {{ percent(d.score.n/samples) }}</h4>
             <p>{{ d.players }} 名已知玩家 · 平均 {{ asDuration(d.seconds) }}</p>
-            <span v-for="o in d.opponents" :key="o.masterId">对 {{ name(o.masterId) }} {{ score(o.score) }}　</span>
-            <details><summary>查看完整构筑</summary>
-              <button v-for="c in d.cards" :key="c.section+c.cardId" @click="$emit('card',c.cardId)">{{ c.section==='main'?'主牌':c.section==='morale'?'士气':c.section==='special'?'特殊区':c.section }} · {{ name(c.cardId) }} ×{{ c.quantity }}</button>
-            </details>
+            <span v-for="o in d.opponents" :key="o.masterId">对 <AnalyticsCard :id="o.masterId" :name="name(o.masterId)"/> {{ score(o.score) }}　</span>
+            <AnalyticsDeck label="查看完整构筑">
+              <button v-for="c in d.cards" :key="c.section+c.cardId" @click="$emit('card',c.cardId)">{{ c.section==='main'?'主牌':c.section==='morale'?'士气':c.section==='special'?'特殊区':c.section }} · <AnalyticsCard :id="c.cardId" :name="name(c.cardId)"/> ×{{ c.quantity }}</button>
+            </AnalyticsDeck>
           </article>
         </template>
         <template v-else>
           <p>同一主宰内，四组各至少 {{ min }} 份，双带胜率比其余三组中最高值至少高 5 个百分点。仅为关联筛查，尚未校正玩家、构筑和多重比较。</p>
+          <AnalyticsSort label="双卡候选" :model-value="order" @update:model-value="reorder"
+            :options="{gap:'双卡优势',samples:'同时携带份数','win-rate':'同时携带胜率'}"/>
           <article v-for="{masterId,pair:p} in pairs?.items" :key="masterId+p.a+p.b">
-            <h4>{{ name(masterId) }} · {{ points(p.gap) }}</h4>
-            <button @click="$emit('card',p.a)">A · {{ name(p.a) }}</button>
-            <button @click="$emit('card',p.b)">B · {{ name(p.b) }}</button>
+            <h4><AnalyticsCard :id="masterId" :name="name(masterId)"/> · {{ points(p.gap) }}</h4>
+            <button @click="$emit('card',p.a)">A · <AnalyticsCard :id="p.a" :name="name(p.a)"/></button>
+            <button @click="$emit('card',p.b)">B · <AnalyticsCard :id="p.b" :name="name(p.b)"/></button>
             <p>同时带 {{ score(p.both) }}　只带 A {{ score(p.onlyA) }}　只带 B {{ score(p.onlyB) }}　均不带 {{ score(p.neither) }}</p>
             <p>带 A 时携带 B {{ percent(p.both.n/(p.both.n+p.onlyA.n)) }} · 带 B 时携带 A {{ percent(p.both.n/(p.both.n+p.onlyB.n)) }}</p>
           </article>
@@ -212,10 +256,12 @@ onBeforeUnmount(()=>{ ticket++ })
       </template>
       <template v-if="tab==='单卡热度'">
         <h3>主牌收录与使用广度</h3>
-        <p>按收录份数排序，同一份构筑多张只计一次。每位主宰至少 {{ min }} 份才计入覆盖数。未核对可携带范围。</p>
+        <p>默认按收录份数排序，同一份构筑多张只计一次。每位主宰至少 {{ min }} 份才计入覆盖数。未核对可携带范围。</p>
         <p v-if="block" class="warn">暂不计算环比 · {{ block }}</p>
+        <AnalyticsSort label="单卡热度" :model-value="order" @update:model-value="reorder"
+          :options="{samples:'收录率 / 样本数','win-rate':'携带胜率',...oldMetrics,masters:'覆盖主宰数'}"/>
         <button v-for="c in cards?.items" :key="c.id" class="line" @click="$emit('card',c.id)">
-          <b>{{ name(c.id) }}</b>
+          <b><AnalyticsCard :id="c.id" :name="name(c.id)"/></b>
           <span>收录 {{ percent(c.n/samples) }} <small>上期 {{ oldN && c.previous!=null?percent(c.previous/oldN):'—' }} · {{ shift(c.n,c.previous) }}</small></span>
           <span>携带 {{ score(c) }}
             <small v-if="previousCarried(c)!=null">上期 {{ percent(previousCarried(c)) }} · 变化 {{ points(c.wins/c.n-previousCarried(c)!) }}</small>

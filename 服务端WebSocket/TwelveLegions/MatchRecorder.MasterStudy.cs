@@ -58,7 +58,7 @@ public sealed partial class MatchRecorder
                 L12StudyGroup[] Groups(Func<StudySeat, string> dimension)
                     => seats.GroupBy(dimension).OrderBy(g => g.Key, StringComparer.Ordinal)
                         .Select(g => Summarize(g.Key, g.ToArray())).ToArray();
-                var (variants, count) = ReadVariants(db, tx, scope.Page);
+                var (variants, count) = ReadVariants(db, tx, scope);
                 var versions = Groups(s => s.Version);
                 var days = Groups(s => s.Day);
                 if (versions.Length > 100 || days.Length > 366)
@@ -127,11 +127,16 @@ public sealed partial class MatchRecorder
         return seats;
     }
 
-    private static (List<L12PopularMasterDeck>, int) ReadVariants(SqliteConnection db, SqliteTransaction tx, int page)
+    private static (List<L12PopularMasterDeck>, int) ReadVariants(SqliteConnection db, SqliteTransaction tx, L12CardAnalyticsQuery scope)
     {
         using var cmd = db.CreateCommand();
         cmd.Transaction = tx;
-        cmd.CommandText = """
+        var order = scope.Direction == "asc" ? "ASC" : "DESC";
+        var metric = scope.Sort == "win-rate"
+            ? "CASE WHEN COUNT(*) >= $minimum THEN 1.0*SUM(winner=player_index)/COUNT(*) END"
+            : "COUNT(*)";
+        if (scope.Sort == "win-rate") cmd.Parameters.AddWithValue("$minimum", Math.Max(30,scope.MinimumSampleSize));
+        cmd.CommandText = $"""
             WITH ordered AS (
                 SELECT e.match_id,e.player_index,e.winner,d.section,d.card_id,d.quantity
                 FROM temp.l12_analytics_eligible e JOIN match_deck_cards d
@@ -141,9 +146,9 @@ public sealed partial class MatchRecorder
                 SELECT match_id,player_index,winner,group_concat(section||':'||card_id||'x'||quantity,'|') sig
                 FROM ordered GROUP BY match_id,player_index,winner)
             SELECT sig,COUNT(*),SUM(winner=player_index),COUNT(*) OVER()
-            FROM decks GROUP BY sig ORDER BY 2 DESC,sig LIMIT 10 OFFSET $offset;
+            FROM decks GROUP BY sig ORDER BY ({metric}) IS NULL,{metric} {order},sig LIMIT 10 OFFSET $offset;
             """;
-        cmd.Parameters.AddWithValue("$offset", (page - 1) * 10);
+        cmd.Parameters.AddWithValue("$offset", (scope.Page - 1) * 10);
         List<L12PopularMasterDeck> result = [];
         int count = 0;
         using var rows = cmd.ExecuteReader();
@@ -155,7 +160,7 @@ public sealed partial class MatchRecorder
             var wins = rows.GetInt64(2);
             result.Add(new(signature, n, wins, Rate(wins, n), ParseDeckSignature(signature)));
         }
-        if (count == 0 && page > 1) throw new ArgumentException("构筑页已变化，请重新查询");
+        if (count == 0 && scope.Page > 1) throw new ArgumentException("构筑页已变化，请重新查询");
         return (result, count);
     }
 }

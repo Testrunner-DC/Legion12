@@ -1,10 +1,27 @@
 <script setup lang="ts">
+import AnalyticsCard from './AnalyticsCard.vue'
+import AnalyticsSort from './AnalyticsSort.vue'
+import { rankRows } from './analyticsOrder'
 import { computed, ref } from 'vue'
 import { percent, rate, type BalanceReport } from './balanceOverview'
 const props=defineProps<{report:BalanceReport; name:(id:string)=>string}>()
 defineEmits<{inspect:[id:string,opponent:string]}>()
 type Pair = BalanceReport['matchups'][number]
-const names = computed(()=>props.report.masters.slice().sort((a,b)=>b.samples-a.samples).map(x=>x.masterId))
+const order = ref('')
+const names = computed(()=>{
+  const masters = props.report.masters.slice().sort((a,b)=>b.samples-a.samples || a.masterId.localeCompare(b.masterId))
+  const totals = new Map<string,{wins:number;n:number}>()
+  for(const p of props.report.matchups){
+    if(p.masterId===p.opponentMasterId) continue
+    const t = totals.get(p.masterId) ?? {wins:0,n:0}
+    totals.set(p.masterId,{wins:t.wins+p.wins,n:t.n+p.samples})
+  }
+  return rankRows(masters,order.value,{
+    samples:m=>m.samples,
+    win:m=>{const t=totals.get(m.masterId); return t ? rate(t.wins,t.n,props.report.minimum) : null},
+    count:m=>totals.get(m.masterId)?.n ?? 0
+  }).map(x=>x.masterId)
+})
 const matrix = computed(()=>{
   const rows = new Map<string,Map<string,Pair>>()
   for(const pair of props.report.matchups){
@@ -28,12 +45,13 @@ const split = (w?:number|null,n?:number|null)=>percent(rate(w??0,n??0,props.repo
 <template>
   <section class="table-box">
     <h3>主宰对阵胜率</h3>
-    <p>按使用量排序。横行对纵列，灰色为不足 {{ report.minimum }} 份，— 为无样本或镜像。<span class="green">青色 ≥ 55%</span> · <span class="red">红色 ≤ 45%</span>。</p>
+    <AnalyticsSort label="主宰矩阵双轴" v-model="order" :options="{samples:'使用量',win:'非镜像胜率',count:'非镜像样本数'}"/>
+    <p>默认按使用量排列，两轴同步。横行对纵列，灰色为不足 {{ report.minimum }} 份，— 为无样本或镜像。<span class="green">青色 ≥ 55%</span> · <span class="red">红色 ≤ 45%</span>。</p>
     <p>胜率达到 65% 的 {{ extremes.length }} 组优势对阵，优势方样本合计 {{ weighted }} 份。未校正玩家重复出场。</p>
     <div tabindex="0" class="rail" role="region" aria-label="可滚动对阵矩阵">
       <table>
-        <thead><tr><th scope="col">己方 / 对手</th><th scope="col" v-for="id in names" :key="id">{{ name(id) }}</th></tr></thead>
-        <tbody><tr v-for="row in matrix" :key="row.id"><th scope="row">{{ name(row.id) }}</th>
+        <thead><tr><th scope="col">己方 / 对手</th><th scope="col" v-for="id in names" :key="id"><AnalyticsCard :id="id" :name="name(id)"/></th></tr></thead>
+        <tbody><tr v-for="row in matrix" :key="row.id"><th scope="row"><AnalyticsCard :id="row.id" :name="name(row.id)"/></th>
           <td v-for="c in row.cells" :key="c.other" :class="c.tone">
             <button v-if="c.p" type="button" @click="selected=c.p" :aria-pressed="selected===c.p"
               :aria-label="name(row.id)+' 对 '+name(c.other)+' · '+c.label+' · '+c.p.samples+' 份'">
@@ -45,7 +63,7 @@ const split = (w?:number|null,n?:number|null)=>percent(rate(w??0,n??0,props.repo
       </table>
     </div>
     <div v-if="selected" class="detail" aria-live="polite">
-      <strong>{{ name(selected.masterId) }} 对 {{ name(selected.opponentMasterId) }} · {{ selected.wins }} 胜 / {{ selected.samples }} 份</strong>
+      <strong><AnalyticsCard :id="selected.masterId" :name="name(selected.masterId)"/> 对 <AnalyticsCard :id="selected.opponentMasterId" :name="name(selected.opponentMasterId)"/> · {{ selected.wins }} 胜 / {{ selected.samples }} 份</strong>
       <span>先手 {{ split(selected.firstWins,selected.firstSamples) }} · 后手 {{ split(selected.secondWins,selected.secondSamples) }}</span>
       <button @click="$emit('inspect',selected.masterId,selected.opponentMasterId)">复核此对阵 ↗</button>
     </div>

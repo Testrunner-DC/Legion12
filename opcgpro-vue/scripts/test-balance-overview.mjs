@@ -62,3 +62,14 @@ for (const change of [{peak:28},{known:14},{interval:{low:-.1,high:.5}},{delta:-
   assert.ok(run({cards:[{...both,...change}]}).cards[0].priority<2)
 assert.equal(run({masters:[],matchups:[],cards:[],environment:{samples:0}}).alerts.length,0)
 console.log('BAL-1216 scope, coverage, priority, mirror and late-row checks passed')
+
+// A valid zero belongs ahead of unknowns in either direction. Ties must
+// preserve the incoming order and the cached source array must stay unchanged.
+const {rankRows,sortParams}=await import('../src/l12/site/analyticsOrder.ts')
+const pool=Object.freeze([null,0,4,4,-1,undefined,NaN].map((n,i)=>({n,i})))
+const ids=order=>rankRows(pool,order,{n:r=>r.n}).map(r=>r.i)
+assert.deepEqual(ids('n:asc'),[4,1,2,3,0,5,6])
+assert.deepEqual(ids('n:desc'),[2,3,1,4,0,5,6])
+assert.deepEqual(ids(''),[0,1,2,3,4,5,6])
+assert.deepEqual(sortParams(''),{})
+assert.deepEqual(sortParams('win-rate:desc'),{sort:'win-rate',direction:'desc'})

@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import AnalyticsCard from './AnalyticsCard.vue'
+import AnalyticsSort from './AnalyticsSort.vue'
+import { rankRows, sortParams } from './analyticsOrder'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { PlatformRequestError, adminApi, adminSample, adminStudyDate, authState, getEffectiveOperationsPolicy, hasPermission, platformState } from '../platform'
 import { loadDeckCatalog, type DeckCard } from '../decks'
-import CardImage from '../CardImage.vue'
 import { percent, points, rate, summarize, appliedBalance, balanceDates, emptyReason, versionName, type BalanceReport, type BalanceSlice, type BalanceScope, type BalanceTarget } from './balanceOverview'
 import { asDuration } from './environmentScope'
 import { queryMinimum } from './cardHandMetrics'
@@ -28,6 +30,13 @@ const error = ref('')
 const mode = ref('全部')
 const expanded = ref(false)
 const tab = ref('重点关注')
+const cardOrder = ref('')
+const masterOrder = ref('')
+const duelOrder = ref('')
+const strengths = computed(()=>rankRows(result.value?.masters || [], tab.value==='主宰分析'?masterOrder.value:'',
+  {usage:m=>m.samples, win:m=>m.wr, samples:m=>m.n}))
+const matchups = computed(()=>rankRows(result.value?.duels || [], tab.value==='对阵分析'?duelOrder.value:'',
+  {win:d=>d.wr, samples:d=>d.n}))
 const filter = ref('重点单卡')
 const shown = computed(() => (result.value?.alerts || []).filter(a=>mode.value==='全部' || a.kind===mode.value))
 const alertCount = computed(()=> (result.value?.alerts.filter(a=>a.kind!=='单卡').length ?? 0)+(report.value?.alertCount ?? 0))
@@ -48,7 +57,7 @@ async function loadCards(page=1) {
   const base = report.value
   sliceBusy.value = true
   try {
-    const rows = await adminApi.balanceCards(applied.value,group,page,base.snapshot)
+    const rows = await adminApi.balanceCards(applied.value,group,page,base.snapshot,sortParams(cardOrder.value))
     if (current!==segment || disposed) return
     if (rows.group!==group || rows.page!==page || !Array.isArray(rows.items) || rows.items.length>12 ||
       (base.scheduled && rows.snapshot!==base.snapshot)) throw new Error('总览已更新，请刷新总览后重试')
@@ -57,7 +66,7 @@ async function loadCards(page=1) {
     if(current===segment) sliceError.value = cause instanceof Error ? cause.message : '单卡读取失败'
   } finally { if(current===segment) sliceBusy.value=false }
 }
-watch([tab,filter,report],()=>void loadCards(),{flush:'post'})
+watch([tab,filter,report,cardOrder],()=>void loadCards(),{flush:'post'})
 let generation = 0
 const showingWeek = ref(false)
 let disposed = false
@@ -253,8 +262,9 @@ onBeforeUnmount(()=>{disposed=true;clear()})
         </header>
         <p>已收录 {{ report.total }} 张 · 上手可比 {{ report.handCount }} 张 · 携带可比 {{ report.carriedCount }} 张<template v-if="report.quality"> · 两项均可比 {{ report.quality.bothCount }} 张</template>。仅供筛查。</p>
         <button v-for="a in shown.slice(0,expanded?shown.length:5)" :key="a.kind+a.title+a.id" class="row" @click="openAlert(a)">
-          <span class="who"><CardImage v-if="catalog.has(a.id)" :card-id="a.id" :legacy-url="catalog.get(a.id)?.imageUrl" :alt="a.title" intent="thumb"/>
-            <span><small :class="a.priority===2?'high':'warm'">{{ a.priority===2?'重点':'观察' }} · {{ a.kind }}</small><b>{{ a.title }}</b></span></span>
+          <span class="who">
+            <span><small :class="a.priority===2?'high':'warm'">{{ a.priority===2?'重点':'观察' }} · {{ a.kind }}</small><b><AnalyticsCard :id="a.id" :name="name(a.id)" :url="catalog.get(a.id)?.imageUrl"/>
+                <template v-if="'opponent' in a"> 对 <AnalyticsCard :id="a.opponent" :name="name(a.opponent)" :url="catalog.get(a.opponent)?.imageUrl"/></template></b></span></span>
           <span><b>{{ a.reason }}</b><small>{{ a.evidence }} · {{ a.n }} 份</small></span>
           <span class="measure">{{ a.metric }} ›</span>
         </button>
@@ -271,12 +281,13 @@ onBeforeUnmount(()=>{disposed=true;clear()})
       <section v-if="env.matches && tab==='单卡分析'" class="box">
         <header><h3>单卡胜率对照 · {{ slice?.total ?? '—' }}</h3><button @click="inspect('single')">选择单卡 ↗</button></header>
         <div class="tools"><button v-for="k in ['重点单卡','双项同向','上手偏高','上手偏低','携带偏高','携带偏低','无携带对照','全部达标卡']" :key="k" :aria-pressed="filter===k" @click="filter=k">{{ k }}</button></div>
+        <AnalyticsSort label="单卡对照" v-model="cardOrder" :options="{'samples':'收录率 / 样本数','win-rate':'携带胜率',iwd:'上手差',delta:'携带差',coverage:'有效覆盖率'}"/>
         <p>每组至少 {{ report.minimum }} 份。上手 / 确认未上手，携带 / 同条件未携带。点击卡名核对构筑、对阵和证据。</p>
         <p v-if="sliceBusy" role="status">读取单卡摘要…</p>
         <p v-if="sliceError" role="alert">{{ sliceError }} <button @click="load()">刷新总览</button></p>
         <small v-if="slice && slice.snapshot!==report.snapshot">按需查询已重新计算，此页数据时间为 {{ new Date(slice.generated).toLocaleString('zh-CN') }}</small>
         <button v-for="c in cardRows" :key="c.id" class="row cards" @click="inspect('single',c.id)">
-          <span><b>{{ c.title }}</b><small class="warm">{{ c.evidence }}</small><small>收录 {{ percent(c.n/env.samples) }} · 携带胜率 {{ percent(rate(c.wins,c.n,report.minimum)) }}</small></span>
+          <span><b><AnalyticsCard :id="c.id" :name="name(c.id)" :url="catalog.get(c.id)?.imageUrl"/></b><small class="warm">{{ c.evidence }}</small><small>收录 {{ percent(c.n/env.samples) }} · 携带胜率 {{ percent(rate(c.wins,c.n,report.minimum)) }}</small></span>
           <span>上手差 {{ points(c.hand) }}<small>{{ c.gihSamples }} / {{ c.gnsSamples }} 份 · 覆盖 {{ percent(c.coverage) }}</small>
             <small v-if="c.hand!=null && c.interval">区间 {{ points(c.interval.low) }} 至 {{ points(c.interval.high) }}</small></span>
           <span>携带差 {{ points(c.delta) }}<small>{{ c.carried ?? '—' }} / {{ c.compared ?? '—' }} 份 · 排除 {{ c.excluded ?? '—' }} 份</small></span>
@@ -305,15 +316,17 @@ onBeforeUnmount(()=>{disposed=true;clear()})
         </section>
         <section class="box">
           <header><h3>主宰强度</h3><button v-if="tab!=='主宰分析'" @click="tab='主宰分析'">全部主宰</button></header>
-          <button v-for="m in result.masters.slice(0,tab==='主宰分析'?undefined:5)" :key="m.id" class="mini" @click="inspect('master',m.id)">
-            <b>{{ m.title }}</b><span>{{ m.metric }}</span><small>{{ m.evidence }} · {{ m.note }}</small>
+          <AnalyticsSort v-if="tab==='主宰分析'" label="主宰强度" v-model="masterOrder" :options="{usage:'使用率',win:'非镜像胜率',samples:'非镜像样本数'}"/>
+          <button v-for="m in strengths.slice(0,tab==='主宰分析'?undefined:5)" :key="m.id" class="mini" @click="inspect('master',m.id)">
+            <b><AnalyticsCard :id="m.id" :name="name(m.id)" :url="catalog.get(m.id)?.imageUrl"/></b><span>{{ m.metric }}</span><small>{{ m.evidence }} · {{ m.note }}</small>
           </button>
         </section>
       </div>
       <section v-if="env.matches && (tab==='对阵分析'||tab==='重点关注')" class="box">
         <header><h3>极端对阵 · {{ result.duels.length }}</h3><button @click="inspect('matrix')">全宽对阵矩阵 ↗</button></header>
-        <button v-for="d in result.duels.slice(0,tab==='对阵分析'?undefined:4)" :key="d.id+d.opponent" class="row" @click="openAlert(d)">
-          <b>{{ d.title }}</b><span>{{ d.metric }}</span><small>{{ d.note }}</small>
+        <AnalyticsSort v-if="tab==='对阵分析'" label="极端对阵" v-model="duelOrder" :options="{win:'对阵胜率',samples:'样本数'}"/>
+        <button v-for="d in matchups.slice(0,tab==='对阵分析'?undefined:4)" :key="d.id+d.opponent" class="row" @click="openAlert(d)">
+          <b><AnalyticsCard :id="d.id" :name="name(d.id)"/> 对 <AnalyticsCard :id="d.opponent" :name="name(d.opponent)"/></b><span>{{ d.metric }}</span><small>{{ d.note }}</small>
         </button>
         <p v-if="!result.duels.length">尚无满 {{ report.minimum }} 份且优势方胜率达到 65% 的对阵。</p>
       </section>
@@ -341,7 +354,7 @@ button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid
 .stats .warm strong,.warm,.measure{color:#f1c985}.high{color:#ff9789}.cool{color:#8fd3fb}
 .box{display:flex;flex-direction:column;gap:8px}
 .row,.mini{display:grid;align-items:center;grid-template-columns:1fr 1.8fr 1.35fr;gap:6px 14px;color:#dcebef;text-align:left;width:100%;border:none;border-top:1px solid #2a3e48;border-radius:0;background:transparent;padding:10px 4px}
-.who{flex-wrap:nowrap}.who>:first-child:not(span){width:35px;height:47px;object-fit:contain;flex:none}
+.who{flex-wrap:nowrap}.who>span,.row>b,.mini>b{min-width:0;overflow-wrap:anywhere}
 .mini{grid-template-columns:1fr auto;padding:6px 0}.mini small,.cards>small{grid-column:1/-1}
 .more{align-self:center}.measure{text-align:right}.cards{grid-template-columns:1.1fr 1fr 1fr}
 .plot{position:relative;min-height:210px;flex:1;background:linear-gradient(#2a414733 50%,#13232f44 50%),repeating-linear-gradient(to right,#435c643d 0 1px,transparent 1px 20%);border-left:1px solid #59717a;border-bottom:1px solid #59717a;margin:8px}

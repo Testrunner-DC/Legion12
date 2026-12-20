@@ -106,6 +106,15 @@ public sealed partial class MatchRecorder
         }
     }
 
+    // Prepared pools are shared between readers. Stable ties keep the original
+    // deterministic ID/signature order and missing values follow valid zeroes.
+    private static IEnumerable<T> BalanceOrder<T>(T[] rows, Func<T, double?>? metric, string? direction)
+    {
+        if (metric is null) return rows;
+        var ascending = direction == "asc";
+        return rows.OrderBy(row => metric(row) is double n ? ascending ? n : -n : double.PositiveInfinity);
+    }
+
     private sealed class BalanceBundle(L12EnvironmentSummary environment, List<object> masters,
         IReadOnlyList<L12MasterMatchup> pairs, BalanceCard[] cards, L12CardAnalyticsPageSummary summary,
         int minimum, DateTimeOffset generated, BalanceQuality quality, List<BalanceDay>? daily, string? fallbackVersion)
@@ -126,7 +135,7 @@ public sealed partial class MatchRecorder
         }
 
         public object Slice(string? group, int page, string? snapshot, bool scheduled, string? through, bool previous,
-            string? fallbackFrom = null)
+            string? fallbackFrom, string? sort, string? direction)
         {
             if (group is null)
                 return new { Environment = environment, Masters = _masters, Matchups = pairs,
@@ -149,7 +158,18 @@ public sealed partial class MatchRecorder
                     && Math.Abs(c.InHandWinRateDelta ?? 0) >= .08 && c.Delta*c.InHandWinRateDelta > 0).ToArray(),
                 _ => throw new ArgumentException("未知单卡分组")
             };
-            return new { Items = filtered.Skip((page-1)*12).Take(12).ToArray(), Total = filtered.Length,
+            var ordered = BalanceOrder<BalanceCard>(filtered, sort switch
+            {
+                "samples" or "inclusion-rate" => x => x.SampleSize,
+                "win-rate" => x => x.SampleSize >= minimum ? (double)x.Wins / x.SampleSize : null,
+                "delta" => x => x.Delta,
+                "coverage" => x => x.SampleSize > 0 ? (double)(x.GihSamples + x.GnsSamples) / x.SampleSize : null,
+                "iwd" => x => x.GihSamples >= minimum && x.GnsSamples >= minimum &&
+                    x.GihSamples + x.GnsSamples + x.UnknownHandSamples + x.NotStartedSamples == x.SampleSize
+                    ? x.InHandWinRateDelta : null,
+                _ => null
+            }, direction);
+            return new { Items = ordered.Skip((page-1)*12).Take(12).ToArray(), Total = filtered.Length,
                 Page = page, Group = group, Snapshot = _id, Generated = generated };
         }
     }

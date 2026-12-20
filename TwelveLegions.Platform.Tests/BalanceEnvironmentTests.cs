@@ -12,6 +12,55 @@ public sealed class BalanceEnvironmentTests
     private const string Group = "env:2026-12-02";
 
     [Fact]
+    public async Task GlobalSortPrecedesPagingAndKeepsUnreportableRatesLast()
+    {
+        await using var f = new DisasterFactFixture("ranked");
+        await f.Recorder.InitializeAsync();
+        await f.Execute("""
+            WITH RECURSIVE numbered(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM numbered WHERE n<46)
+            INSERT INTO matches(match_id,room_code,seed,player_0,player_1,deck_0,deck_1,
+                started_utc,ended_utc,winner,mode_id,first_player,effect_version,analytics_version)
+            SELECT 'sort-'||n,'r',n,'a','b','a','b',
+                printf('2026-10-15T16:00:%02d.0000000+00:00',n),'2026-10-15T17:00:00Z',
+                iif(n<=30,1,0),'ranked',0,'sort',2 FROM numbered;
+            INSERT INTO match_participants
+            SELECT match_id,i,'account-'||seed||'-'||i,'name','master'||i,'m','d','exact'
+            FROM matches CROSS JOIN (SELECT 0 i UNION ALL SELECT 1);
+            WITH RECURSIVE ids(k) AS (VALUES(28) UNION ALL SELECT k+1 FROM ids WHERE k<46)
+            INSERT INTO match_deck_cards SELECT match_id,0,'main','A'||k,1 FROM matches CROSS JOIN ids WHERE seed<=k;
+            INSERT INTO match_deck_cards SELECT match_id,1,'main','B',1 FROM matches;
+            """);
+        var q = new L12CardAnalyticsQuery(MinimumSampleSize:1, EffectVersion:"sort");
+        async Task<string[]> Ids(string sort, string direction, int page)
+        {
+            var result = await f.Recorder.ReadBalanceAsync(q with {Sort=sort,Direction=direction},
+                default,new(),false,"all",page);
+            return JsonSerializer.SerializeToElement(result).GetProperty("Items").EnumerateArray()
+                .Select(x=>x.GetProperty("CardId").GetString()!).ToArray();
+        }
+        var first = await Ids("samples","asc",1);
+        var last = await Ids("samples","asc",2);
+        Assert.Equal(12,first.Length);
+        Assert.Equal(8,last.Length);
+        Assert.Equal(20,first.Concat(last).Distinct().Count());
+        Assert.Equal("A28",first.First());
+        Assert.Equal("A40",last.First());
+        Assert.Equal("A30",(await Ids("win-rate","asc",1)).First());
+        Assert.Equal("B",(await Ids("win-rate","desc",1)).First());
+        foreach (var direction in new[]{"asc","desc"})
+            Assert.Equal(new[]{"A29","A28"},(await Ids("win-rate",direction,2)).TakeLast(2));
+        Assert.Equal(first,await Ids("samples","asc",1));
+        var cards = await f.Recorder.ListCardAnalyticsAsync(q with {Sort="coverage",Direction="asc"},default,new());
+        Assert.Equal("A28",cards.Items.First().CardId);
+        var variants = q with {MasterId="master0", Direction="asc"};
+        var a = await f.Recorder.ReadMasterStudyAsync(variants,null,null,null,default,new());
+        var b = await f.Recorder.ReadMasterStudyAsync(variants with {Page=2},null,null,null,default,new());
+        Assert.Equal(19,a.DeckCount);
+        Assert.Equal(19,a.Variants.Concat(b.Variants).Select(x=>x.Signature).Distinct().Count());
+        Assert.Equal(28,b.Variants.Last().Samples);
+    }
+
+    [Fact]
     public void ReleaseReviewIsOptionalPinnedPoolConsistentAndAtomic()
     {
         var a = $"l12-engine/{new string('a',40)}/6182d453ffa6504063843f02";

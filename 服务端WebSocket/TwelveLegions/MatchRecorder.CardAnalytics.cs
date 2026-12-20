@@ -228,7 +228,7 @@ public sealed partial class MatchRecorder
             Page = Math.Clamp(query.Page, 1, 100_000),
             Sort = (query.Sort ?? string.Empty).Trim().ToLowerInvariant() switch
             {
-                "card" or "sample-size" or "inclusion-rate" or "win-rate" or "gih" or "iwd" => (query.Sort ?? string.Empty).Trim().ToLowerInvariant(),
+                "card" or "sample-size" or "inclusion-rate" or "win-rate" or "gih" or "iwd" or "coverage" => (query.Sort ?? string.Empty).Trim().ToLowerInvariant(),
                 _ => "sample-size",
             },
             Direction = string.Equals(query.Direction, "asc", StringComparison.OrdinalIgnoreCase) ? "asc" : "desc",
@@ -581,6 +581,7 @@ public sealed partial class MatchRecorder
             "card" => "i.card_id",
             "inclusion-rate" or "sample-size" => "COUNT(*)",
             "win-rate" => "CASE WHEN COUNT(*)>=MAX(30,$minimum) THEN 1.0*SUM(CASE WHEN e.winner=e.player_index THEN 1 ELSE 0 END)/COUNT(*) END",
+            "coverage" => "1.0*(gih_samples+gns_samples)/COUNT(*)",
             "gih" => "CASE WHEN gih_samples>=MAX(30,$minimum) THEN 1.0*gih_wins/gih_samples END",
             "iwd" => "CASE WHEN gih_samples>=MAX(30,$minimum) AND gns_samples>=MAX(30,$minimum) THEN 1.0*gih_wins/gih_samples - 1.0*gns_wins/gns_samples END",
             _ => "COUNT(*)",

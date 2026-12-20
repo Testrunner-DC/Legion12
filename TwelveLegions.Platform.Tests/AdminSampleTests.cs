@@ -140,6 +140,29 @@ public sealed class AdminSampleTests(ITestOutputHelper log)
             Assert.DoesNotContain("MatchId",study.GetRawText());
             foreach(var section in new[]{"builds","card-trends","combinations"})
                 Assert.InRange((await Study(section)).GetProperty("Items").GetArrayLength(),0,10);
+            foreach (var section in new[]{"builds","card-trends","combinations"})
+            {
+                var original = await Study(section);
+                var total = original.GetProperty("Total").GetInt32();
+                var counts = new List<int>();
+                for (var i=1;i<=Math.Max(1,(total+9)/10);i++)
+                {
+                    var slice = JsonSerializer.SerializeToElement(await recorder.ReadBalanceAsync(
+                        prepared with {Sort="samples",Direction="asc"},default,hit,true,section,i,stamp));
+                    foreach (var row in slice.GetProperty("Items").EnumerateArray())
+                    {
+                        var score = section switch {
+                            "builds" => row.GetProperty("Score"),
+                            "combinations" => row.GetProperty("Pair").GetProperty("Both"),
+                            _ => row
+                        };
+                        counts.Add(score.GetProperty("N").GetInt32());
+                    }
+                }
+                Assert.Equal(total,counts.Count);
+                Assert.Equal(counts.Order(),counts);
+                Assert.Equal(original.GetRawText(),(await Study(section)).GetRawText());
+            }
             Assert.Null(MatchRecorder.CombinationGap(30,(30,30),(29,5),(30,10),(30,10)));
             Assert.Equal(.2,MatchRecorder.CombinationGap(30,(30,24),(30,18),(30,10),(30,10))!.Value,5);
             await Assert.ThrowsAsync<CardAnalyticsUnavailableException>(() =>
