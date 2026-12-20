@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "20261220-valkyrie-draw",
+  "date": "2026-12-20",
+  "audience": "players",
+  "title": "修正瓦尔基里抽牌阶段的额外抽牌",
+  "changes": [
+    {
+      "category": "card-effects",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12GameEngine.cs"
+      ],
+      "text": "修复了瓦尔基里从第2回合起弃牌后仍会抽牌的问题。现在抽牌阶段只弃置牌库顶部2张牌，先攻首回合也会执行。"
+    }
+  ]
+}

@@ -1470,6 +1470,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
 
         State.Phase = L12Phase.Draw;
         AddEvent("phase", playerIndex, "执行抽牌阶段");
+        string? drawSummary = null;
         if (player.MasterId == "S01-03M1")
         {
             MillWithPlayerLog(player, 2, "瓦尔基里的抽牌阶段替代效果",
@@ -1477,8 +1478,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             if (State.Phase == L12Phase.GameOver) return;
             AddEvent("phase-detail", playerIndex, "瓦尔基里将抽牌阶段改为弃置牌库顶部2张牌");
         }
-        string drawSummary;
-        if (State.Round == 1 && playerIndex == State.FirstPlayer)
+        else if (State.Round == 1 && playerIndex == State.FirstPlayer)
         {
             AddEvent("phase-detail", playerIndex, "先手玩家首回合不抽牌");
             drawSummary = "先手首回合不抽牌";
