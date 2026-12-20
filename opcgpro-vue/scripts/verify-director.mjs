@@ -8,6 +8,42 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { createServer } from 'vite'
+// Force the director's fallback branches in a modern browser. Invalidating the
+// native units catches a missing style transform instead of silently using cqw.
+async function verifyLegacySource(page) {
+  const result = await page.evaluate(() => {
+    const styles = [...document.querySelectorAll('style[data-vite-dev-id*="/game/Director"]')]
+    const snapshot = () => [...document.querySelectorAll(
+      '#desk,.hero .portrait,.hero .relic,.formation-slot>.card-tile,.card-power,.row .meter'
+    )].map(node => {
+      const {x,y,width,height} = node.getBoundingClientRect()
+      return [x,y,width,height,parseFloat(getComputedStyle(node).fontSize)]
+    })
+    const freeze = document.createElement('style')
+    freeze.textContent = '.director * { animation:none!important; transition:none!important }'
+    document.head.append(freeze)
+    const normal = snapshot()
+    const original = styles.map(style => style.textContent)
+    try {
+      styles.forEach((style,i) => {
+        style.textContent = original[i].replace(/(\d)(cqw|cqh|dvh)\b/g,'$1unsupported')
+      })
+      const legacy = snapshot()
+      const changed = legacy.flatMap((box,i) => box.some((v,j) => Math.abs(v-normal[i][j]) > 1)
+        ? [{index:i,normal:normal[i],box}] : [])
+      return {basis:getComputedStyle(document.querySelector('.director')).getPropertyValue('--dir-cqw'),changed}
+    } finally {
+      styles.forEach((style,i) => { style.textContent = original[i] })
+      freeze.remove()
+    }
+  })
+  // Restoring the original stylesheet restarts the side-rail entrance animation.
+  await page.evaluate(() => Promise.all([...document.querySelectorAll('.director .row')]
+    .flatMap(row => row.getAnimations().map(animation => animation.finished))))
+  assert.ok(result.basis, 'legacy OBS branch did not activate')
+  assert.deepEqual(result.changed, [], 'OBS geometry differs from native layout')
+}
+
 const root = path.resolve(import.meta.dirname, '..')
 const { L12_QA_OUT: out, L12_VITE_CACHE_DIR: cache } = process.env
 assert.ok(process.env.L12_DIRECTOR_GUARDED === '1' && [out,cache].every(p => p && path.isAbsolute(p)))
@@ -285,6 +321,7 @@ try {
     if(width===1920 && height===1200) await page.screenshot({path:path.join(out,'controls.jpg'),quality:93})
     await page.getByRole('button',{name:'净画面 F'}).click()
     assert.deepEqual(await checkFrame(width,height,true),layout)
+    if ([1280,1920,2560].includes(width)) await verifyLegacySource(page)
     console.log('director layout',width,height)
   }
   for(const mask of [0,1,2,3]){

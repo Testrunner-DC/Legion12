@@ -199,6 +199,14 @@ header.turn{border-top-color:var(--c);background-color:var(--bg)}
 .draft-switch-leave-to{opacity:0}
 .spot.inspect-leave-active{pointer-events:none;animation:spot-out var(--slide) cubic-bezier(.42,0,.58,1) both}
 @keyframes spot-out{to{opacity:0;translate:var(--start)}}
+@supports not (translate:1px) {
+  .spot{--offset:translateY(-60cqw);animation-name:legacy-in}
+  .spot[data-origin="0"]{--offset:translateX(-76cqw)}
+  .spot[data-origin="1"]{--offset:translateX(76cqw)}
+  .spot.inspect-leave-active{animation-name:legacy-out}
+  @keyframes legacy-in{from{transform:translate(-50%,-50%) var(--offset)}}
+  @keyframes legacy-out{to{opacity:0;transform:translate(-50%,-50%) var(--offset)}}
+}
 .roster .roster-leave-active{animation-timing-function:cubic-bezier(.45,0,.48,1)}
 #desk[inert]{pointer-events:none}
 /* Virtual piles belong to the programme crop, independent of viewport bars and stat text. */
@@ -272,7 +280,7 @@ header.turn{border-top-color:var(--c);background-color:var(--bg)}
 @keyframes resource-pulse {35%{color:#fff;text-shadow:0 0 .55cqw var(--gold)}}
 .r .resource-line b {margin:0 auto 0 0}
 .resource-line i {padding-inline-start:.07cqw}
-.resource-line:has(.director-temp) b {font-size:1.22cqw}
+.resource-line.with-temp b {font-size:1.22cqw}
 .director-temp {color:#f6cc76;font-size:1.05cqw}
 .split .resource-line {font-size:.96cqw}
 .split .resource-line b {font-size:1.18cqw}
@@ -296,6 +304,29 @@ header.turn{border-top-color:var(--c);background-color:var(--bg)}
 /* A lone keyword can use the row rather than truncating at one third. */
 #desk :deep(.formation-slot .card-keyword-row>.card-keyword){
   max-width:100%;padding:1.5cqw;font-size:11cqw
+}
+/* Below the tile, percentages refer to the 100px card on a 1280px canvas.
+   Override shared CardTile metrics here only, never in the player view. */
+@supports not (width:1cqw) {
+  #desk :deep(.formation-slot>.card-tile>*) {
+    --dir-cqw:min(.078125vw,.13888889vh);
+    --l12-card-edge:clamp(1px,2.4cqw,4px);
+    --l12-card-stat-font:clamp(8px,11cqw,18px);
+    --l12-card-stat-line:clamp(8px,16cqw,24px);
+    --l12-card-stat-pad-x:clamp(1px,3cqw,5px);
+    --l12-card-stat-pad-y:clamp(0px,1.2cqw,2px);
+  }
+}
+@supports not selector(:has(*)) {
+  #desk :deep(.formation-slot .battlefield-legion-card.tapped>.l12-card-image) {
+    filter:grayscale(.38) brightness(.86);
+  }
+  #desk :deep(.formation-slot .card-tile>.card-keyword-stack) {
+    top:24cqw;bottom:auto;line-height:1.12;--l12-card-keyword-pad:1.5cqw;--l12-card-keyword-font:11cqw;
+  }
+  #desk :deep(.formation-slot .card-tile>.card-status-icons) {
+    --l12-card-status-top:48cqw;--l12-card-status-size:17cqw;
+  }
 }
 /* CardTile supplies the container. Keep keyword text above the attachment row
    and limit the status glyphs to the space before that row on either face. */

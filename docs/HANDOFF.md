@@ -4,6 +4,10 @@
 
 等高追加复用已有尺寸观察。未修改开场、规则和演出时序。前端专项与双构建通过，长局仍有长帧，跟进 X74-LIVE。证据见 D:/GPT/Legion12/artifacts/x74-battle1221/STATUS.md。未部署。
 
+## 2026-12-21 DIR-OBS-1221　旧版 OBS 浏览器源适配
+
+基于 46655ccb，导播专用尺寸回退与实录验证见 TASK-LEDGER.md、DIRECTOR-OPERATIONS.md。复测 OBS 30.2.3 的 720p、1080p，Chrome 节目窗口和 B 站两轮轮播。同步结果见 D:/GPT/Legion12/artifacts/director-rehearsal-1221/sync.txt。未部署、未公开推流，真人赛程和解说混音待实场验证。
+
 ## 2026-12-21 CARD-CHAIN-1220　多卡触发、回合期限与私密信息
 
 - 初始基线 98a9cc175，已快进合入协作提交至 a516703a，后端及测试与 42242e8d 一致，分支 codex/card-chain-1220。修复见 ENGINE-20261221-CARD-CHAIN。无原局 matchId，未部署。

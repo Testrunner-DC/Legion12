@@ -9,7 +9,7 @@ const caption=computed(()=>props.duel && !props.clean && ['进攻','进攻宣言
 </script>
 
 <template>
-  <div class="log" :class="{clean,reverse:duel?.side===1}" :data-tone="tone" :data-side="side" data-l12-zone="resolving">
+  <div class="log" :class="{clean,solo:!duel,reverse:duel?.side===1}" :data-tone="tone" :data-side="side" data-l12-zone="resolving">
     <div v-if="duel && clean" class="matchup">
       <strong>{{ sides[0] }}</strong>
       <i></i><em>{{ duel.side===1?'←':'→' }}</em><i></i>
@@ -38,7 +38,7 @@ const caption=computed(()=>props.duel && !props.clean && ['进攻','进攻宣言
 .caption div{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .caption.long div{font-size:1.1cqw}
 .clean .caption.long div{font-size:1.23cqw}
-.clean:not(:has(.matchup)) .caption div{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal;overflow-wrap:anywhere}
+.clean.solo .caption div{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal;overflow-wrap:anywhere}
 .matchup{display:grid;width:94%;grid-template-columns:minmax(0,1fr) 6cqw 2.4cqw 6cqw minmax(0,1fr);align-items:center;gap:.55cqw;font-size:1.26cqw}
 .matchup strong{color:var(--blue);text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .matchup strong:last-child{color:var(--red);text-align:left}

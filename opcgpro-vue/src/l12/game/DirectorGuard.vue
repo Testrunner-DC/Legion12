@@ -36,6 +36,7 @@ onBeforeUnmount(()=>observer?.disconnect())
 </template>
 <style scoped>
 .guard{position:absolute;visibility:hidden;translate:-50% -50%;z-index:10;width:6cqw;pointer-events:none;filter:drop-shadow(0 0 .7cqw #e2b76899)}
+@supports not (translate:1px) { .guard{transform:translate(-50%,-50%)} }
 .guard svg{display:block;width:100%}
 @media(prefers-reduced-motion:no-preference){
 .guard{animation:block .92s ease-out both}

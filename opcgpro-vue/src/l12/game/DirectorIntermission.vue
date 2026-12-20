@@ -212,6 +212,9 @@ onBeforeUnmount(() => {
 .break-tag{flex:none;font-size:1.03cqw;padding:.18cqw .65cqw;color:#f0cc7a;border:1px solid #b9945099;background:#30291ea6}
 .break-title{max-width:45%;font-weight:600}
 .break-video{position:relative;display:grid;place-items:center;flex:1;min-height:0;background:radial-gradient(ellipse at center,#222e35,#070c0f);container-type:size}
+@supports not (width:1cqw) {
+  .break-video iframe,.break-video video { max-height:100%;max-width:100%;width:auto!important;height:100% }
+}
 .break-video iframe,.break-video video{display:block;aspect-ratio:16/9;width:min(100cqw,177.77778cqh);height:auto;border:none;object-fit:contain;background:#000}
 .break-standby{position:absolute;inset:0;display:grid;align-content:center;justify-items:center;gap:1.25cqw;background:radial-gradient(ellipse at 50% 65%,#243338,#0a0e12 68%);font-size:1.5cqw;color:#ddd4bf}
 .break-standby strong{max-width:90%;font-size:2.5cqw;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
