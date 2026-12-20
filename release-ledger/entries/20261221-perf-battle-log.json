@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-perf-battle-log",
+  "date": "2026-12-21",
+  "audience": "internal",
+  "reason": "对局日志滚动窗口减少重复尺寸读取，保留事件内容、回看和跟随行为。",
+  "paths": [
+    "opcgpro-vue/src/l12/game/BattleEventLog.vue"
+  ]
+}

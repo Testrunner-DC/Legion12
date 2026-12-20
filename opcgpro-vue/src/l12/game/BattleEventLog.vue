@@ -169,7 +169,15 @@ function latest() {
   void scrollLatestIfFollowing()
 }
 // A combat/effect summary can grow without changing its first sequence.
-watch(visible, () => { void scrollLatestIfFollowing() }, { flush: 'post' })
+// Once both boxes are being observed, an equal-height rolling window
+// remains at the bottom (scroll anchoring is disabled on event-content).
+// Let an actual size change scroll it before paint, without forcing layout
+// from Vue's post-flush microtask on every append. Keep initial sizing,
+// short histories, explicit jumps and browsers without observations eager.
+let observedSize = false
+watch(visible, () => {
+  if (!observedSize || !start.value) void scrollLatestIfFollowing()
+}, { flush: 'post' })
 watch([expandedCombats, expandedActions], () => { void scrollLatestIfFollowing() }, { flush: 'post' })
 onMounted(() => {
   if (anchor != null && list.value && content.value) {
@@ -179,7 +187,10 @@ onMounted(() => {
   }
   void scrollLatestIfFollowing()
   if (typeof ResizeObserver === 'undefined') return
-  resizeObserver = new ResizeObserver(() => { void scrollLatestIfFollowing() })
+  resizeObserver = new ResizeObserver(() => {
+    observedSize = true
+    void scrollLatestIfFollowing()
+  })
   if (list.value) resizeObserver.observe(list.value)
   if (content.value) resizeObserver.observe(content.value)
 })

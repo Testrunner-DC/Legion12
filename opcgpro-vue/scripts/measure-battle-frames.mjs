@@ -120,6 +120,15 @@ export async function measureBattleFrames(page, traceWindows, frameMode, motion)
         let layoutWrites = 0
         const changes = new MutationObserver(records => { layoutWrites += records.length })
         for (const node of [stage, ...slots]) changes.observe(node, { attributeFilter: ['style'] })
+        const logList = document.querySelector('.battle-event-log .event-list')
+        const viewportHeight = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight').get
+        let logViewportReads = 0
+        // Local to the fixture. Reading a dirty log during the Vue flush can
+        // force style/layout for the entire board before the browser paints.
+        Object.defineProperty(logList, 'clientHeight', { configurable: true, get() {
+          logViewportReads++
+          return viewportHeight.call(this)
+        } })
         const beforeAppend = window.logProjectionMs
         const updateAt = await frame()
         mark(kind + '-start')
@@ -136,6 +145,10 @@ export async function measureBattleFrames(page, traceWindows, frameMode, motion)
         if (text === readLog()) throw Error('New events never reached log')
         const deadline = updated + 8000
         let end = await frame()
+        const secondFrameMs = rounded(end - updateAt)
+        delete logList.clientHeight
+        if (logList.scrollHeight - logList.scrollTop - logList.clientHeight > 2)
+          throw Error('Rolling log did not follow the latest event')
         while (busy() && end < deadline) end = await frame()
         if (busy() || document.hidden) throw Error('Presentation did not finish')
         // Read back the entire history separately from initial paint and append
@@ -164,7 +177,7 @@ export async function measureBattleFrames(page, traceWindows, frameMode, motion)
           initialFlushMs: rounded(patched - start), updateFlushMs: rounded(updatePatched - updateAt),
           initialProjectionMs: rounded(afterMount - beforeMount), updateProjectionMs: rounded(afterAppend - beforeAppend),
           initialPhases: phases(start, patched, mounted), updatePhases: phases(updateAt, updatePatched, updated),
-          updateMs: rounded(updated - updateAt), settledMs: rounded(end - updateAt),
+          updateMs: rounded(updated - updateAt), logViewportReads, secondFrameMs, settledMs: rounded(end - updateAt),
           gapsMs: measured.map(sample => sample.gap), above50ms: measured.filter(sample => sample.gap > 50).length,
           logHash: Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('') })
       }

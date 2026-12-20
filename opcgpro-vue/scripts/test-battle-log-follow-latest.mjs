@@ -127,6 +127,32 @@ await check('one cause keeps every draw receipt and summarizes each outcome once
   assert.equal(changed[0].detail.length, 2)
   assert.equal(result[0].detail.length, 400)
 })
+await check('a rolling history waits for real size changes instead of forcing a layout on every append', async () => {
+  const f = await fixture({ events: Array.from({ length: 60 }, (_, i) => event(i + 1)) })
+  await f.resize()
+  const writes = f.list.writes.length
+  f.events.value.push(event(61)); await flush()
+  assert.equal(f.state.visible.at(-1).sequence, 61)
+  assert.equal(f.list.writes.length, writes)
+  assert(f.atBottom())
+  f.list.extraHeight = 120
+  f.events.value.push(event(62)); await flush()
+  await f.resize()
+  assert(f.atBottom())
+  f.events.value.push(event(63)); await flush()
+  f.wheel(-1); f.scroll(800)
+  f.list.extraHeight += 30; await f.resize()
+  assert.equal(f.list.scrollTop, 800)
+  f.app.unmount()
+})
+await check('rolling logs without size notifications still follow changing row heights', async () => {
+  const f = await fixture({ observer: false, events: Array.from({ length: 60 }, (_, i) => event(i + 1)) })
+  f.list.extraHeight = 120
+  f.events.value.push(event(61)); await flush()
+  assert(f.atBottom())
+  assert.equal(f.state.visible.at(-1).sequence, 61)
+  f.app.unmount()
+})
 await check('mount and ordinary append follow actual compiled projection', async () => {
   const f = await fixture(); assert(f.atBottom()); assert.equal(f.state.followLatest, true)
   f.events.value.push(event(13)); await flush(); assert(f.atBottom()); f.app.unmount()

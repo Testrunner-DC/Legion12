@@ -77,7 +77,10 @@ export async function traceAppends(page, measure, existing) {
       hashes ??= current
       assert.deepEqual(current, hashes)
       if (i) {
-        rounds.push(rows.map(row => summarizeAppend(entries, row.kind)))
+        rounds.push(rows.map(row => ({
+          ...summarizeAppend(entries, row.kind),
+          logViewportReads: row.logViewportReads, secondFrameMs: row.secondFrameMs,
+        })))
         mounts.push(rows.map(row => summarizeAppend(entries, row.kind, true)))
       }
     }
