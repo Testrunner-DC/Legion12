@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { platformRequest, type Tournament } from '../platform'
+import { platformRequest, PlatformRequestError, type Tournament } from '../platform'
 import { tournamentResultText } from '../tournamentLabels'
 
-type Game = { round: number; table: number; game: number; current: boolean; matchId?: string | null }
+type Game = { round: number; table: number; game: number; current: boolean; matchId?: string | null; availability?: string }
 const props = defineProps<{ tournament: Tournament }>()
 const route = useRoute()
 const round = ref(Number(route.query?.round) || 0)
@@ -12,6 +12,7 @@ const search = ref('')
 const retry = ref(0)
 const loading = ref(false)
 const failed = ref(false)
+const denied = ref(false)
 const games = ref<Game[]>([])
 const rounds = computed(() => props.tournament.rounds.filter(r => r.matches.length))
 watch([() => props.tournament.code, () => props.tournament.version, retry], async ([code], _, cleanup) => {
@@ -19,13 +20,17 @@ watch([() => props.tournament.code, () => props.tournament.version, retry], asyn
   cleanup(() => controller.abort())
   games.value = []
   failed.value = false
+  denied.value = false
   loading.value = true
   try {
     const result = await platformRequest<Game[]>('/api/tournaments/code/' + encodeURIComponent(code) + '/replays',
       { signal: controller.signal, cache: 'no-store' })
     if (!controller.signal.aborted) games.value = result
-  } catch {
-    if (!controller.signal.aborted) failed.value = true
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      denied.value = error instanceof PlatformRequestError && [401,403,404].includes(error.status)
+      failed.value = true
+    }
   } finally {
     if (!controller.signal.aborted) loading.value = false
   }
@@ -66,7 +71,7 @@ const playable = computed(() => games.value.filter(g => g.matchId).length)
     </div>
     <p class="hint">观众视角 · 双方手牌及未公开信息均已隐藏</p>
     <p v-if="loading" role="status">正在读取赛事回放…</p>
-    <p v-else-if="failed" role="alert">暂时无法读取回放列表。<button @click="retry++">重新读取</button></p>
+    <p v-else-if="failed" role="alert">{{ denied ? '当前账号没有回放权限，或本场已停止公开。' : '暂时无法读取回放列表。' }}<button @click="retry++">重新读取</button></p>
     <p v-else-if="!rounds.length">本场赛事没有可查看的对局。</p>
     <p v-else-if="!groups.length">没有符合条件的对局。<button @click="round = 0; search = ''">清除筛选</button></p>
     <article v-for="group in groups" v-else :key="group.number">
@@ -83,7 +88,7 @@ const playable = computed(() => games.value.filter(g => g.matchId).length)
             <router-link v-if="item.matchId" :to="{name:'tournament-replay',params:{code:tournament.code,matchId:item.matchId},query:{round:group.number,table:match.table}}">
               <span aria-hidden="true">▶</span> {{ item.game > 1 ? '重赛 ' + (item.game - 1) : item.current ? '观看回放' : '原局' }}
             </router-link>
-            <span v-else>{{ item.game > 1 ? '重赛 ' + (item.game - 1) + ' ' : item.current ? '' : '原局' }}回放不可用</span>
+            <span v-else>{{ item.game > 1 ? '重赛 ' + (item.game - 1) + ' ' : item.current ? '' : '原局' }}{{ item.availability === 'expired' ? '回放已过期' : '回放不可用' }}</span>
           </template>
           <span v-if="!items.some(i => i.current)">{{ match.result === 'bye' ? '轮空，无对局' : '未生成回放' }}</span>
         </div>

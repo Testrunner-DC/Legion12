@@ -265,7 +265,8 @@ async function loadReplay() {
   } catch (reason) {
     if (!isCurrentRead(generation)) return
     if (tournamentReplay.value && reason instanceof PlatformRequestError && [403,404,410].includes(reason.status)) {
-      error.value = '这场赛事回放不可用或已更改查看权限，请返回赛事查看。'
+      error.value = reason.status === 410 ? '本局回放已过期，赛果仍可查看。'
+        : reason.status === 403 ? '赛事查看权限已变更，请返回赛事重新核对。' : '当前账号无权查看或回放已撤下。'
       return
     }
     if (route.name === 'match-replay' && reason instanceof PlatformRequestError && reason.status === 404) {
@@ -400,7 +401,7 @@ function setPlaybackSpeed(speed: 1 | 2 | 3) {
 function returnFromReplay() {
   stop()
   if (tournamentReplay.value) {
-    void router.push({ name:'tournament-detail', params:{code:route.params.code}, query:{replays:'1',round:route.query.round} })
+    void router.push({ name:'tournament-detail', params:{code:route.params.code}, query:route.query.review === '1' ? {round:route.query.round,table:route.query.table} : {replays:'1',round:route.query.round} })
     return
   }
   if (isAdminReplay.value) {
