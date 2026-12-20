@@ -102,6 +102,41 @@ public sealed class AnalyticsOutcomesTests
         await Assert.ThrowsAsync<ArgumentException>(() => f.Recorder.ListCardAnalyticsAsync(q with { ExcludeOutcomes = "early" }));
     }
 
+    [Fact]
+    public async Task SingleCardOutcomesCountEachCarryingSeatOnceAcrossDeckSections()
+    {
+        await using var f = new DisasterFactFixture("ranked");
+        await f.Recorder.InitializeAsync();
+        await Seed(f);
+        await using (var connection = await f.Recorder.OpenWriteConnectionAsync())
+        {
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = """
+                INSERT INTO match_deck_cards(match_id,player_index,section,card_id,quantity)
+                SELECT match_id,player_index,'special',card_id,1 FROM match_deck_cards
+                WHERE section='main' AND card_id='A' AND player_index=0;
+                """;
+            await cmd.ExecuteNonQueryAsync();
+        }
+        var q = new L12CardAnalyticsQuery(MinimumSampleSize: 1, ExcludedMatchIds: ["held"],
+            ExcludedAccountIds: ["disabled"], EffectVersion: "v1", SeasonId: "s");
+        var both = (await f.Recorder.GetCardAnalyticsAsync("A", q, false))!;
+        Assert.Equal(15, both.Outcomes!.Eligible);
+        Assert.Equal(30, both.Outcomes.BeforeSamples);
+        Assert.Equal(30, both.Outcomes.AfterSamples);
+        Assert.Equal(15, both.Outcomes.BeforeWins);
+        Assert.Equal(15, both.Outcomes.AfterWins);
+        Assert.Equal(30, both.Summary.SampleSize);
+        Assert.Empty(both.RecentMatches);
+        var first = (await f.Recorder.GetCardAnalyticsAsync("A", q with { Initiative = "first" }))!;
+        Assert.Equal(15, first.Outcomes!.AfterSamples);
+        Assert.Equal(15, first.Outcomes.AfterWins);
+        var other = (await f.Recorder.GetCardAnalyticsAsync("B", q, false))!;
+        Assert.Equal(15, other.Outcomes!.BeforeSamples);
+        Assert.Equal(0, other.Outcomes.AfterWins);
+        Assert.Empty(other.RecentMatches);
+    }
+
     private static async Task Seed(DisasterFactFixture f)
     {
         using var c = new SqliteConnection($"Data Source={f.Database};Pooling=False");

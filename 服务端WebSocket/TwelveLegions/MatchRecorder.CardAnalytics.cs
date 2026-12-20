@@ -500,8 +500,29 @@ public sealed partial class MatchRecorder
             """;
         AddParameters(command, parameters);
         await command.ExecuteNonQueryAsync();
+        // The single-card sample already has exactly one row per carrying seat.
+        // Build it once in this transaction so outcome counts can use the same rows.
+        // Exclusions must first prune eligibility, so retain the original order there.
+        var reuseInclusions = targetCardId is not null && !eligibleOnly && string.IsNullOrEmpty(query.ExcludeOutcomes);
+        var inclusionSql = $"""
+            CREATE TEMP TABLE l12_analytics_inclusions AS
+            SELECT e.match_id,e.player_index,d.card_id,SUM(d.quantity) AS quantity{handFlags}
+            FROM temp.l12_analytics_eligible e
+            JOIN match_deck_cards d ON d.match_id=e.match_id AND d.player_index=e.player_index
+            {inclusionFilter}
+            GROUP BY e.match_id,e.player_index,d.card_id;
+            CREATE UNIQUE INDEX temp.ix_l12_analytics_inclusions_card
+                ON l12_analytics_inclusions(card_id,match_id,player_index);
+            """;
+        if (reuseInclusions)
+        {
+            command.Parameters.Clear();
+            command.Parameters.AddWithValue("$targetCard", targetCardId!);
+            command.CommandText = inclusionSql;
+            await command.ExecuteNonQueryAsync();
+        }
         var outcomes = includeFacts || reportOutcomes || query.ExcludeOutcomes is not null
-            ? ReadAndFilterOutcomes(connection, transaction!, query, visibleWhere, parameters, targetCardId)
+            ? ReadAndFilterOutcomes(connection, transaction!, query, visibleWhere, parameters, targetCardId, reuseInclusions)
             : null;
         if (eligibleOnly)
         {
@@ -511,14 +532,7 @@ public sealed partial class MatchRecorder
         command.Parameters.Clear();
         if (targetCardId is not null) command.Parameters.AddWithValue("$targetCard", targetCardId);
         command.CommandText = $"""
-            CREATE TEMP TABLE l12_analytics_inclusions AS
-            SELECT e.match_id,e.player_index,d.card_id,SUM(d.quantity) AS quantity{handFlags}
-            FROM temp.l12_analytics_eligible e
-            JOIN match_deck_cards d ON d.match_id=e.match_id AND d.player_index=e.player_index
-            {inclusionFilter}
-            GROUP BY e.match_id,e.player_index,d.card_id;
-            CREATE UNIQUE INDEX temp.ix_l12_analytics_inclusions_card
-                ON l12_analytics_inclusions(card_id,match_id,player_index);
+            {(reuseInclusions ? "" : inclusionSql)}
 
             {factStatsSql}
             CREATE UNIQUE INDEX temp.ix_l12_analytics_fact_stats_card

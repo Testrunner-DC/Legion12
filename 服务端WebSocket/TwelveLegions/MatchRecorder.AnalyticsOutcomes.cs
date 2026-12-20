@@ -76,7 +76,7 @@ public sealed partial class MatchRecorder
 
     private static L12AnalyticsOutcomes ReadAndFilterOutcomes(SqliteConnection connection,
         SqliteTransaction transaction, L12CardAnalyticsQuery query, string visibleWhere,
-        Dictionary<string, object> parameters, string? targetCardId)
+        Dictionary<string, object> parameters, string? targetCardId, bool reuseInclusions)
     {
         var excluded = query.ExcludeOutcomes?.Split(',') ?? [];
         using var reject = connection.CreateCommand();
@@ -97,15 +97,16 @@ public sealed partial class MatchRecorder
         scan.Transaction = transaction;
         // The environment uses distinct matches. Only the comparison uses seats carrying the
         // requested card, so a mirror contributes one match but can contribute two samples.
-        var sample = targetCardId is null ? "" : """
+        var sampleTable = reuseInclusions ? "temp.l12_analytics_inclusions" : "temp.l12_analytics_eligible";
+        var sample = targetCardId is null ? "" : reuseInclusions ? "AND e.card_id=$card" : """
             AND EXISTS(SELECT 1 FROM match_deck_cards d WHERE d.match_id=e.match_id
                        AND d.player_index=e.player_index AND d.card_id=$card)
             """;
         scan.CommandText = $"""
             SELECT {OutcomeFields},m.error IS NOT NULL,
                 EXISTS(SELECT 1 FROM temp.l12_analytics_eligible e WHERE e.match_id=m.match_id),
-                (SELECT COUNT(*) FROM temp.l12_analytics_eligible e WHERE e.match_id=m.match_id {sample}),
-                (SELECT COUNT(*) FROM temp.l12_analytics_eligible e WHERE e.match_id=m.match_id
+                (SELECT COUNT(*) FROM {sampleTable} e WHERE e.match_id=m.match_id {sample}),
+                (SELECT COUNT(*) FROM {sampleTable} e WHERE e.match_id=m.match_id
                     AND e.player_index=m.winner {sample})
             FROM matches m {OutcomeJoin}
             WHERE {visibleWhere};

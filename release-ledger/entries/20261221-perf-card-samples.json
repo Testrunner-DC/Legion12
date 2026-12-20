@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-perf-card-samples",
+  "date": "2026-12-21",
+  "audience": "internal",
+  "reason": "单卡统计在同一查询内复用去重后的携带席位，统计口径、战报权限、数据结构及玩家界面不变。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/MatchRecorder.CardAnalytics.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.AnalyticsOutcomes.cs"
+  ]
+}
