@@ -70,6 +70,10 @@ public sealed class GameSetupLifecycleProfileTests
         game = Restore(game);
         var ring = Assert.Single(game.State.PendingPrompts,
             prompt => prompt.Continuation == "setup-s2-ring");
+        var beforeInvalid = game.SerializeFullState();
+        Assert.False(game.Handle(0, new L12Command("resolvePrompt", PromptId: ring.PromptId,
+            CardInstanceIds: [null!])).Accepted);
+        Assert.Equal(beforeInvalid, game.SerializeFullState());
         var ringResolved = game.Handle(0,
             new L12Command("resolvePrompt", PromptId: ring.PromptId, Choice: "yes"));
         Assert.True(ringResolved.Accepted, ringResolved.Error);

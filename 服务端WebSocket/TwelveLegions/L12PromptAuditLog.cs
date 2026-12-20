@@ -16,6 +16,8 @@ public sealed partial class L12GameEngine
             if (!string.IsNullOrWhiteSpace(command.Choice)) choices.Add(command.Choice);
             choices.AddRange(command.CardInstanceIds ?? []);
         }
+        // JSON 数组仍可能包含 null。公开日志查表和私密选择判断都要求有效的选项标识。
+        if (choices.Exists(string.IsNullOrWhiteSpace)) return CommandResult.Reject("包含无效选项");
         // Capture permitted identities before zone movement, publish only once the
         // server has accepted this exact choice. Rejections never claim completion.
         var audit = prompt is null ? null : BuildResolvedPromptLog(prompt, choices.Distinct().ToArray());

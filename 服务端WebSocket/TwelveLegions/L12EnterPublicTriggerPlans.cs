@@ -109,6 +109,23 @@ public sealed partial class L12GameEngine
         return true;
     }
 
+    private IEnumerable<(L12PlayerState Player, L12CardInstance Card)> FieldCounterTactics()
+    {
+        foreach (var player in State.Players)
+        foreach (var card in player.Field[1])
+            if (card is not null && IsCounterTactic(card.CardId))
+                yield return (player, card);
+    }
+
+    private void ResolveDeclaredCounterRemoval(L12StackItem item, string targetId)
+    {
+        // 响应中的反击战术也可能仍然公开，但已不在声明时的候选区域。
+        var (player, card) = FieldCounterTactics().FirstOrDefault(entry => entry.Card.InstanceId == targetId);
+        if (card is null || !RemoveFromField(player, card, true, "被宫廷魔术师置入墓地",
+                leaveKind: L12FieldLeaveKind.PutIntoGraveyard))
+            RecordTargetSettlementFailure(item, targetId, "所选反击战术已不在战场或无法置入墓地");
+    }
+
     private List<L12ActivationSelectionStep> Batch6JAEnterSteps(L12TriggerCandidate candidate,
         L12CardInstance source, string plan)
     {
@@ -259,9 +276,8 @@ public sealed partial class L12GameEngine
                 allowCancel: false); break;
             case "court-magician":
             {
-                var counters = State.Players.SelectMany(owner => owner.Field[1])
-                    .Where(card => card is not null && IsCounterTactic(card.CardId)).Select(card => card!.InstanceId);
-                if (!counters.Any()) break;
+                var counters = FieldCounterTactics().Select(entry => entry.Card.InstanceId).ToArray();
+                if (counters.Length == 0) break;
                 Optional("宫廷魔术师：预先声明是否发动登场效果");
                 One("field-card", "target", "宫廷魔术师：预先选择场上的反击目标", counters, "mode:use"); break;
             }
@@ -744,13 +760,8 @@ public sealed partial class L12GameEngine
                     ApplyPlayerThisTurnTroopsModifier(ina, 1000, item.Controller, source.Name);
                 break;
             case "court-magician":
-            {
-                var target = FindPublicCard(One("target"), out var owner);
-                if (target is not null && IsCounterTactic(target.CardId))
-                    RemoveFromField(State.Players[owner], target, true, "被宫廷魔术师置入墓地",
-                        leaveKind: L12FieldLeaveKind.PutIntoGraveyard);
+                ResolveDeclaredCounterRemoval(item, One("target"));
                 break;
-            }
             case "ring":
             {
                 var candidates = player.Library.Where(card => card.Faction == "universal").ToArray();

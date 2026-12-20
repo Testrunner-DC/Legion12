@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## ENGINE-20261220-CARD-FIX｜多选互斥、开局选择与宫廷魔术师目标复核（本地已验，未部署）
+
+- 状态：local_verified_not_deployed。用户已批准修改。无原局 matchId，用本地构造场景经 Handle 复现。
+- 现象：跳过与实际目标混选时可能误受理，狮心王理查一世可意外叠放。安德华拉诺特开局选择含空元素时发生异常。宫廷魔术师指定的乾坤 阴响应离场后，登场效果仍记为成功。
+- 根因：多选只校验数量和候选，缺少跨声明与结算的互斥检查。选择日志和后续处理假定数组元素有效。移除反击战术时使用公开卡查询且未处理移除失败。
+- 同型扫描：遍历 324 张卡，筛选提供 skip 且 MaxChoose ≥ 2 的询问，并复核 chosen 对 skip 的过滤与判定。声明实测涉及吕布、墨子、神妙行军、瓦尔基里、坂本龙马、防御部署、黑色莲花、纷乱箭、孙悟空、黄金圣甲虫、沙漠君临、奈芙蒂斯、荣耀之路，结算另有狮心王理查一世。按 IsCounterTactic 与后排选择查宫廷魔术师、源博雅，后者已有失败处理。空元素沿 ResolvePrompt 共用入口检查。
+- 改动：L12PromptAuditLog 在日志生成前拒绝无效元素。L12PromptsAndSetup 在数量校验后、消费询问前拒绝混选。L12EnterPublicTriggerPlans 和 L12S2UniversalEffects 共用场上反击战术枚举，按原实例结算，目标失效时报告失败并保留已付费用。
+- 回归：MixedCancellationPreservesTheDeclarationAndAllowsRetry、CourtMagicianRechecksTheDeclaredCounterAfterResponse、EveryCardCanTraverseItsPlayerInteractionBranches、OptionalSetupPromptsRestoreAndApplyBeforeTheStartingHandIsDrawn、RichardEntryAdvancesTrialAttachesUpToThreeSquiresFromAllZonesAndGainsImmortality。保留猎杀时刻原数量提示与取消断言。
+- 验证：A级引擎命令回归。Batch 规则 9,184、平台 3,628 全过。逐卡与专项 670 例全过，另验 宫廷魔术师面对 18 × 18 种后排组合的双席位 936 个结算分支和 9 张卡的发动条件边界。详见本机 D:/GPT/Legion12/artifacts/card-fix-1220/README.md。
+- 回滚：如需撤回，按本批提交整体回退并复跑上述专项与全量规则，保留既有取消不付费、声明目标不替换、已付费用不撤销和私密选择保护。
+
 ## PLATFORM-20261220-BAL14｜禁限研究分母、重复打出和并发筛选隔离（本机专项已通过）
 
 - 状态：local_verified_not_deployed

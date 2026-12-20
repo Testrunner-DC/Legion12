@@ -163,6 +163,109 @@ public sealed class AllCardInteractionTraversalTests
         DrainPrompts(defeatGame, branch, $"{definition.Id}/defeat");
     }
 
+    private static L12GameEngine RestoreInteraction(L12GameEngine game)
+        => L12GameEngine.RestoreCheckpoint(Catalog, game.SerializeFullState(),
+            Assert.IsType<L12RandomState>(game.RandomState), game.CardFactSignalSequence,
+            game.AutoPassEmptyResponses, game.ConcealHiddenResponseAvailability);
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    public void MixedCancellationPreservesTheDeclarationAndAllowsRetry(int actor, bool restore)
+    {
+        var arrows = Catalog.Cards["S02-0011"];
+        var game = CreateGame(arrows, 6203);
+        game.State.ActivePlayer = actor;
+        var owner = game.State.Players[actor];
+        var foe = game.State.Players[1 - actor];
+        owner.Morale.RemoveRange(3, owner.Morale.Count - 3);
+        owner.Hand.Add(Card(arrows, "arrows"));
+        foe.Field[0][0] = Card(Catalog.Cards["S02-0005"], "target-a");
+        foe.Field[0][1] = Card(Catalog.Cards["S02-0007"], "target-b");
+        Assert.True(game.Handle(actor, new L12Command("playCard", "arrows")).Accepted);
+        if (restore) game = RestoreInteraction(game);
+        var p = Assert.Single(game.State.PendingPrompts);
+        Assert.Contains("skip", p.ValidChoices);
+        Assert.Contains("target-a", p.ValidChoices);
+        Assert.Contains("target-b", p.ValidChoices);
+        Assert.InRange(2, p.MinChoose, p.MaxChoose);
+        var command = new L12Command("resolvePrompt", PromptId: p.PromptId, ActivationId: p.ActivationId,
+            Controller: p.Controller, CreatedRevision: p.CreatedRevision, SourceInstanceId: p.SourceInstanceId,
+            SourceCardId: p.SourceCardId, Step: p.Step);
+        AssertRejectedSubmissionIsAtomic(game, actor, command with
+            { Choice = "skip", CardInstanceIds = ["target-a"] }, "mixed-cancel");
+        AssertRejectedSubmissionIsAtomic(game, actor, BuildPromptCommand(p, ["target-a", "skip"]), "mixed-last");
+
+        var cancel = RestoreInteraction(game);
+        Assert.True(cancel.Handle(actor, command with { Choice = "skip" }).Accepted);
+        Assert.Contains(cancel.State.Players[actor].Hand, c => c.InstanceId == "arrows");
+        Assert.All(cancel.State.Players[actor].Morale, c => Assert.False(c.Tapped));
+        Assert.Empty(cancel.State.PendingActivations);
+        Assert.Empty(cancel.State.PendingPrompts);
+
+        var retry = command with { CardInstanceIds = ["target-a", "target-b"] };
+        Assert.True(game.Handle(actor, retry).Accepted);
+        Assert.All(game.State.Players[actor].Morale, c => Assert.True(c.Tapped));
+        Assert.Equal(2, game.State.Players[1 - actor].Graveyard.Count(c => c.InstanceId is "target-a" or "target-b"));
+        AssertRejectedSubmissionIsAtomic(game, actor, retry, "duplicate-valid-retry");
+    }
+
+    [Theory]
+    [InlineData(0, false, false)]
+    [InlineData(0, true, false)]
+    [InlineData(1, false, false)]
+    [InlineData(1, true, false)]
+    [InlineData(0, false, true)]
+    [InlineData(0, true, true)]
+    [InlineData(1, false, true)]
+    [InlineData(1, true, true)]
+    public void CourtMagicianRechecksTheDeclaredCounterAfterResponse(int actor, bool respond, bool restore)
+    {
+        var magician = Catalog.Cards["S02-0003"];
+        var game = CreateGame(magician, 712234);
+        game.State.ActivePlayer = actor;
+        var player = game.State.Players[actor];
+        player.Field[0][0] = null;
+        player.Morale.RemoveRange(3, player.Morale.Count - 3);
+        player.Hand.Add(Card(magician, "magician"));
+        var foe = game.State.Players[1 - actor];
+        var counter = Card(Catalog.Cards["S02-0106"], "yin");
+        counter.Hidden = true;
+        counter.OwnerIndex = 1 - actor;
+        counter.SetRound = game.State.Round - 1;
+        foe.Field[1][2] = counter;
+        foe.Library.Insert(0, Card(Catalog.Cards["S01-0005"], "top"));
+        Assert.True(game.Handle(actor, new L12Command("playCard", "magician", Row: 0, Slot: 0)).Accepted);
+        void Choose(int seat, string choice)
+        {
+            var p = Assert.Single(game.State.PendingPrompts);
+            Assert.Equal(seat, p.PlayerIndex);
+            Assert.Contains(choice, p.ValidChoices);
+            var result = game.Handle(seat, BuildPromptCommand(p, [choice]));
+            Assert.True(result.Accepted, result.Error);
+        }
+        Choose(actor, "mode:use");
+        Choose(actor, "yin");
+        if (restore) game = RestoreInteraction(game);
+        Choose(1 - actor, respond ? "yin" : "pass");
+        foe = game.State.Players[1 - actor];
+        Assert.Empty(game.State.PendingPrompts);
+        Assert.Empty(game.State.EffectStack);
+        Assert.Null(foe.Field[1][2]);
+        Assert.Single(foe.Graveyard, c => c.InstanceId == "yin");
+        Assert.Equal("top", (respond ? foe.Library.Last() : foe.Library.First()).InstanceId);
+        Assert.All(game.State.Players[actor].Morale, c => Assert.True(c.Tapped));
+        var terminal = Assert.Single(game.CardFactSignals, f => f.CardInstanceId == "magician"
+            && f.Data?.GetValueOrDefault("trigger") == "enter" && f.Kind is "resolve" or "fizzle");
+        Assert.Equal(respond ? "fizzle" : "resolve", terminal.Kind);
+        if (respond) Assert.Equal("failed", terminal.Data!["resultStatus"]);
+        foreach (var viewer in new[] { 0, 1 })
+            Assert.Equal(respond, game.SnapshotFor(viewer).RecentEvents.Any(e =>
+                e.Type == "effect-failed" && e.Cards.Any(c => c.InstanceId == "magician")));
+    }
+
     private static L12GameEngine CreateGame(L12CardDefinition focus, int seed)
     {
         var baseDeck = Catalog.DeckAt(0);
@@ -356,6 +459,14 @@ public sealed class AllCardInteractionTraversalTests
                     $"{evidence}/{prompt.Kind}/wrong-player");
                 AssertRejectedSubmissionIsAtomic(game, prompt.PlayerIndex, BuildInvalidPromptCommand(prompt),
                     $"{evidence}/{prompt.Kind}/invalid-choice");
+                AssertRejectedSubmissionIsAtomic(game, prompt.PlayerIndex, BuildPromptCommand(prompt, [null!, null!]),
+                    $"{evidence}/{prompt.Kind}/null-elements");
+                if (prompt.MaxChoose >= 2 && prompt.ValidChoices.Contains("skip"))
+                {
+                    var targets = prompt.ValidChoices.Where(id => id != "skip").Take(Math.Max(1, prompt.MinChoose - 1));
+                    AssertRejectedSubmissionIsAtomic(game, prompt.PlayerIndex,
+                        BuildPromptCommand(prompt, ["skip", .. targets]), $"{evidence}/{prompt.Kind}/mixed-cancel");
+                }
 
                 var checkpoint = game.SerializeFullState();
                 var restored = L12GameEngine.RestoreCheckpoint(Catalog, checkpoint,

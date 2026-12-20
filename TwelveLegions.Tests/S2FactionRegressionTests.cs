@@ -2834,6 +2834,11 @@ public sealed class S2FactionRegressionTests
         Assert.Equal("战场", attach.Data[$"{fieldSquire.InstanceId}:zone"]);
         Assert.Equal("手牌", attach.Data[$"{handSquire.InstanceId}:zone"]);
         Assert.Equal("墓地", attach.Data[$"{graveSquire.InstanceId}:zone"]);
+        var beforeMixed = game.SerializeFullState();
+        var mixed = game.Handle(0, new L12Command("resolvePrompt", PromptId: attach.PromptId,
+            CardInstanceIds: ["skip", handSquire.InstanceId]));
+        Assert.False(mixed.Accepted, $"跳过与叠放混选被受理，实际叠放 {richard.AttachedCards.Count} 张");
+        Assert.Equal(beforeMixed, game.SerializeFullState());
         Assert.True(game.Handle(0, new L12Command("resolvePrompt", PromptId: attach.PromptId,
             CardInstanceIds: [fieldSquire.InstanceId, handSquire.InstanceId, graveSquire.InstanceId])).Accepted);
 

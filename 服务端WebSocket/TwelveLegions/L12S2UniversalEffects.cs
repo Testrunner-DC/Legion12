@@ -22,9 +22,7 @@ public sealed partial class L12GameEngine
         {
             case "宫廷魔术师":
             {
-                var choices = State.Players.SelectMany(player => player.Field[1])
-                    .Where(target => target is not null && IsCounterTactic(target.CardId))
-                    .Select(target => target!.InstanceId).ToList();
+                var choices = FieldCounterTactics().Select(entry => entry.Card.InstanceId).ToList();
                 if (choices.Count == 0) { FinishStackItem(item); return true; }
                 var consequences = choices.ToDictionary(choice => choice,
                     _ => "将所选反击战术置入其所有者墓地。",
@@ -362,12 +360,7 @@ public sealed partial class L12GameEngine
                 FinishStackItem(item);
                 break;
             case "s2-magician-remove-counter":
-                if (chosen[0] != "skip")
-                {
-                    var target = FindPublicCard(chosen[0], out var owner);
-                    if (target is not null) RemoveFromField(State.Players[owner], target, true, "被宫廷魔术师置入墓地",
-                        leaveKind: L12FieldLeaveKind.PutIntoGraveyard);
-                }
+                if (chosen[0] != "skip") ResolveDeclaredCounterRemoval(item, chosen[0]);
                 FinishStackItem(item);
                 break;
         }

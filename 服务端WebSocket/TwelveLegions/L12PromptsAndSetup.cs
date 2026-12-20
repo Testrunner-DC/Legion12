@@ -1111,6 +1111,9 @@ public sealed partial class L12GameEngine
         if (!bypassSelectionValidation
             && (chosen.Count < prompt.MinChoose || chosen.Count > prompt.MaxChoose))
             return CommandResult.Reject($"必须选择 {prompt.MinChoose} 至 {prompt.MaxChoose} 项");
+        // 声明和结算中的多选都允许单独跳过。混选必须在移除询问前拒绝。
+        if (chosen.Count > 1 && chosen.Contains("skip", StringComparer.OrdinalIgnoreCase))
+            return CommandResult.Reject("跳过不能与其他选项同时提交");
         if (chosen.Any(item => !prompt.ValidChoices.Contains(item)))
             return CommandResult.Reject("包含无效选项");
         if (!bypassSelectionValidation
