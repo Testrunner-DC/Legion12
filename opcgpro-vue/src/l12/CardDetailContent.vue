@@ -13,6 +13,7 @@ const props = withDefaults(defineProps<{
   showCatalogOnly?: boolean
   titleId?: string
   focusableCopy?: boolean
+  battleCost?: { play: number; printed: number }
 }>(), {
   layout: 'panel',
   showCatalogOnly: true,
@@ -59,7 +60,11 @@ function hasCostDimension(card: DeckCard) {
     <p v-if="card.artist" class="archive-artist" data-gallery-artist><b>画师</b><span>{{ card.artist }}</span></p>
     <p v-if="card.collaboration" class="archive-artist" data-gallery-collaboration><b>联动</b><span>{{ card.collaboration }}</span></p>
     <dl v-if="!standalone || [card.cost, card.troops, card.hp, card.disasterLevel, card.trialValue, card.deckLimit].some(value => value !== undefined)">
-      <template v-if="hasCostDimension(card)"><dt>费用</dt><dd>{{ card.cost }}</dd></template>
+      <template v-if="battleCost">
+        <dt>打出费用</dt><dd class="play-cost">{{ battleCost.play }}</dd>
+        <dt>卡面费用</dt><dd>{{ battleCost.printed }}</dd>
+      </template>
+      <template v-else-if="hasCostDimension(card)"><dt>费用</dt><dd>{{ card.cost }}</dd></template>
       <template v-if="card.troops !== undefined"><dt>兵力</dt><dd>{{ card.troops }}</dd></template>
       <template v-if="card.hp !== undefined"><dt>血量</dt><dd>{{ card.hp }}</dd></template>
       <template v-if="card.disasterLevel !== undefined"><dt>天灾等级</dt><dd>{{ card.disasterLevel }}</dd></template>

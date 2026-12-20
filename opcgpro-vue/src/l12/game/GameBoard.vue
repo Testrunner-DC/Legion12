@@ -2,6 +2,7 @@
 import { focusDialog, handleDialogKeydown } from '../site/bugFeedbackEntry'
 import { observeBoardBusy } from '../perf/clientPerf'
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
+import { useMobileBattleReturn } from './useMobileBattleReturn'
 import MobileBattleDock from './MobileBattleDock.vue'
 import BattleDockPortal from './BattleDockPortal.vue'
 import { provideMobileBattleDock } from './mobileBattleDock'
@@ -12,6 +13,7 @@ import { promptConsequenceCopy, promptInstructionCopy, promptPaymentCopy, prompt
 import { canReplaceOwnCoveredCounter, isCounterTacticCard, isHorizontalCardType } from '../cardPresentation'
 import { blackLotusLogoUrl, destructionRoundBackUrl, disasterRoundUrl, factionLogoUrls, godPowerLogoUrl, roundCardUrl, siteBrandIconUrl } from '../specialAssets'
 import { inlinePromptInstruction, inlinePromptPayment, inlinePromptTitle, promptActionText, promptChoiceText } from './board/promptCopy'
+import { decisionKey, lockedIds, reconcileSelection, selectionReady } from './board/inlineDecision'
 import { battleRank, battleTierLabel, identityLabel, type BattleIdentityBadge } from './board/battleIdentity'
 import { disasterSlotState, isCurrentTrial, isVisibleDisasterCard } from './board/disasterState'
 import { adaptiveBoardToken, useInspectorFloat } from './board/useInspectorFloat'
@@ -40,7 +42,9 @@ import DrawFlightLayer from './DrawFlightLayer.vue'
 import { useL12EventAudio } from './useL12EventAudio'
 import DeckPulseLayer from './DeckPulseLayer.vue'
 import GraveyardOverlay from './GraveyardOverlay.vue'
+import { useBattleCardDisplay } from './battleCardDisplay'
 import HandArea from './HandArea.vue'
+import MobileHandDrawer from './MobileHandDrawer.vue'
 import { l12AnimationDuration } from '../audioPreferences'
 import MasterOverlay from './MasterOverlay.vue'
 import { paymentDockInstruction, promptDockPrototypeEnabled } from './promptDockAdmission'
@@ -52,7 +56,7 @@ import OperationDeadlineNotice from './OperationDeadlineNotice.vue'
 import BattlePlayerIdentity from './BattlePlayerIdentity.vue'
 import PhasePlayback from './PhasePlayback.vue'
 import PromptOverlay from './PromptOverlay.vue'
-import { battlefieldSlotLabel, battlefieldTargetLabel } from './battlefieldTargetPresentation'
+import { battlefieldSlotLabel, battlefieldTargetLabel, canShowCardFace, findBattlefieldTarget } from './battlefieldTargetPresentation'
 import { battleActionActorPresentation, battleActionDirectSubmitStatus, battleActionSelectionRange, battleActionSelectionStatus } from './battleActionPresentation'
 import type { SingleCardPickerItem } from '../SingleCardPicker.vue'
 // Only replacing a custom disaster needs the full catalog.
@@ -129,6 +133,7 @@ const {
     measureRecordDock()
   }),
 })
+const { shortCards, hold: holdCardDisplay } = useBattleCardDisplay(mobileLandscapeViewport)
 // A single stable binding lets Vue skip the style patch on unrelated
 // revisions. Rewriting these inherited variables restyles the whole board.
 const boardStageBindings = computed(() => ({
@@ -176,13 +181,23 @@ const mobileTrialAbilityMinimized = ref(false)
 const selectedId = ref<string | null>(null)
 const focusCard = ref<Card | null>(null)
 const promptAutoFocusCard = ref<Card | null>(null)
+// A hovered card can outlive the snapshot that authorized it, even when
+// the instance stays in the same slot. Recheck before resolving any artwork.
+function inspectableFace(card: Card | null) {
+  if (!card || !canShowCardFace(card)) return null
+  const current = findBattlefieldTarget(props.game, props.game.you, card.instanceId)?.card
+  if (current && !canShowCardFace(current)) return null
+  return current ?? card
+}
+const explicitFace = computed(() => inspectableFace(focusCard.value))
 const inspectorFocusCard = computed(() => focusCard.value ?? promptAutoFocusCard.value)
+const inspectorFace = computed(() => inspectableFace(inspectorFocusCard.value))
 const publicAlternateArts = ref<AlternateArt[]>([])
 const galleryViewportReady = ref(false)
 const publicGalleryRead = createBattleGalleryReader(() => alternateArtApi.gallery(),
   arts => { publicAlternateArts.value = arts })
 watch(() => galleryViewportReady.value ? battleGalleryDetailDemand(mobileLandscapeViewport.value, mobileInspectorOpen.value,
-  focusCard.value, inspectorFocusCard.value) : null, card => {
+  explicitFace.value, inspectorFace.value) : null, card => {
   if (card) void publicGalleryRead.read()
 }, { immediate: true })
 type BattleDetailCard = DeckCard & { artist?: string }
@@ -202,7 +217,7 @@ function visibleAlternateArt(card: Card) {
       .some(image => presentationImageIdentity(image) === visibleImage))
 }
 const focusDetailCard = computed<BattleDetailCard | null>(() => {
-  const card = inspectorFocusCard.value
+  const card = inspectorFace.value
   if (!card) return null
   const alternateArt = visibleAlternateArt(card)
   const master = card.cardType === 'master'
@@ -477,7 +492,7 @@ const synchronizingAuthoritySnapshot = computed(() => !props.replayPlaybackSpeed
 // no socket at all, and a board that never connected is not "suspended". Once a
 // connection drops, net.ts sets status 'offline' and one of these phases, so the
 // board must stop pretending it can still accept actions.
-const unavailableRecoveryPhases = ['disconnected', 'snapshot-mismatch', 'opening-websocket', 'authenticating']
+const unavailableRecoveryPhases = ['disconnected', 'snapshot-mismatch', 'opening-websocket', 'authenticating', 'session-claimed', 'snapshot-received']
 const boardInteractionSuspended = computed(() => !props.replayPlaybackSpeed
   && unavailableRecoveryPhases.includes(l12State.recoveryPhase))
 let stopObserving: (() => void) | undefined
@@ -779,15 +794,16 @@ function inlinePromptSelectionSummary(prompt: Prompt, selectedIds: string[]) {
   const labels = selectedIds.map(id => inlinePromptSelectedLabel(prompt, id)).filter(Boolean)
   return labels.length ? `${count}：${labels.join('、')}` : count
 }
-const boardSlotChoices = computed(() => {
+const decisionSlots = computed(() => {
   const prompt = boardSlotPrompt.value
-  if (!prompt) return ''
+  if (!prompt) return []
   const side = boardSlotTargetPlayerIndex.value === controlledPlayerIndex.value ? 'self' : 'opponent'
   return prompt.validChoices.filter(choice => choice !== 'skip').map(choice => {
     const [row, slot] = choice.split(':').map(Number)
-    return battlefieldSlotLabel(side, row, slot)
-  }).filter(Boolean).join('、')
+    return { row, slot, label: battlefieldSlotLabel(side, row, slot) }
+  }).filter(item => item.label)
 })
+const boardSlotChoices = computed(() => decisionSlots.value.map(item => item.label).join('、'))
 const minimizedBoardTask = computed(() => {
   const prompt = boardTargetPrompt.value ?? boardSlotPrompt.value ?? resourceSelectionPrompt.value
   if (!prompt) return '恢复当前选择'
@@ -799,7 +815,7 @@ const minimizedMoraleTask = computed(() => mobilePaymentPrompt.value
 const inlineInfoPrompt = computed(() => boardTargetPrompt.value ?? boardSlotPrompt.value ?? resourceSelectionPrompt.value)
 function inlinePromptCurrentSummary(prompt: Prompt) {
   if (prompt.promptId === boardTargetPrompt.value?.promptId) return boardTargetSelectionSummary.value
-  if (prompt.promptId === boardSlotPrompt.value?.promptId) return `可选格位：${boardSlotChoices.value}`
+  if (prompt.promptId === boardSlotPrompt.value?.promptId) return `可选位置：${boardSlotChoices.value}`
   return inlinePromptSelectionSummary(prompt, paymentResourceIds.value)
 }
 function inlinePromptBrief(prompt: Prompt, compact = false) {
@@ -809,8 +825,10 @@ function inlinePromptBrief(prompt: Prompt, compact = false) {
     ? battleActionDirectSubmitStatus()
     : battleActionSelectionStatus(selected, prompt.maxChoose)
   if (compact) {
-    if (selected === null) return '点绿色格位即提交'
-    return prompt.maxChoose === 0 ? status : `${inlinePromptActor(prompt)} · ${selected}/${prompt.maxChoose}`
+    if (boardInteractionSuspended.value) return '选择已暂停'
+    if (l12State.pendingAction) return '等待服务器确认'
+    if (selected === null) return battleActionDirectSubmitStatus()
+    return prompt.maxChoose === 0 ? status : `已选 ${selected}/${prompt.maxChoose}`
   }
   return `${inlinePromptActor(prompt)} · ${inlinePromptTitle(prompt)} · ${status}`
 }
@@ -1035,6 +1053,8 @@ const boardSlotPreview = computed<Card | null>(() => {
   const prompt = boardSlotPrompt.value
   const id = prompt?.data?.previewCardId
   if (!prompt || !id || prompt.data?.previewPresentation !== 'handled-card') return null
+  const target = findBattlefieldTarget(props.game, props.game.you, id)
+  if ((target && !canShowCardFace(target.card)) || prompt.data?.[`${id}:cardId`] === 'hidden-card') return null
   return {
     instanceId: id,
     cardId: prompt.data?.[`${id}:cardId`] ?? '',
@@ -1054,9 +1074,54 @@ const boardSlotPreview = computed<Card | null>(() => {
     summonRound: 0,
   }
 })
-watch(() => boardTargetPrompt.value?.promptId, () => {
-  boardTargetIds.value = boardTargetPrompt.value?.data?.lockedChoices?.split('|').filter(Boolean) ?? []
-}, { immediate: true })
+function followSelection(source: () => Prompt | null, selected: { value: string[] }) {
+  watch([() => decisionKey(source()), () => source()?.validChoices.slice(),
+    () => source()?.data?.lockedChoices, controlledPlayerIndex, () => props.game.matchId,
+    boardInteractionSuspended], ([key,,, actor, match, suspended], old) => {
+    const keep = !suspended && !old?.[5] && key === old?.[0] && actor === old?.[3] && match === old?.[4]
+    selected.value = reconcileSelection(source(), keep ? selected.value : [])
+  }, { immediate: true })
+}
+followSelection(() => boardTargetPrompt.value, boardTargetIds)
+followSelection(() => resourceSelectionPrompt.value, paymentResourceIds)
+
+const decisionLocked = computed(() => boardInteractionSuspended.value || l12State.pendingAction)
+watch(boardInteractionSuspended, suspended => {
+  if (!suspended) return
+  inlinePromptInfoOpen.value = false
+  mobileMoralePickerOpen.value = false
+  mobileMoralePickerMinimized.value = false
+  boardControlMinimized.value = false
+  mobileInspectorOpen.value = false
+}, { flush: 'sync' })
+
+function canConfirmSelection(prompt: Prompt, ids: string[]) {
+  return !decisionLocked.value && selectionReady(prompt, ids)
+}
+
+const decisionTargets = computed(() => {
+  const prompt = boardTargetPrompt.value
+  if (!prompt) return []
+  const locked = lockedIds(prompt)
+  return boardTargetableIds.value.flatMap(id => {
+    const target = findBattlefieldTarget(props.game, controlledPlayerIndex.value, id)
+    if (!target) return []
+    const selected = boardTargetIds.value.includes(id)
+    const fixed = locked.includes(id)
+    const full = boardTargetIds.value.length >= prompt.maxChoose && (prompt.maxChoose !== 1 || locked.length > 0)
+    return [{ card: target.card, label: inlinePromptSelectedLabel(prompt, id), selected, fixed, disabled: fixed || (!selected && full) }]
+  })
+})
+function decisionSource(prompt: Prompt) {
+  const id = promptPresentationSourceInstanceId(prompt)
+  const card = id && findBattlefieldTarget(props.game, controlledPlayerIndex.value, id)?.card
+  return card && canShowCardFace(card) ? card.name : ''
+}
+function decisionTitle(prompt: Prompt) {
+  const title = inlinePromptTitle(prompt)
+  const source = decisionSource(prompt)
+  return source && !title.includes(source) ? source + ' · ' + title : title
+}
 function clearOrdinaryInteractionState() {
   selectedId.value = null
   mode.value = 'play'
@@ -1077,11 +1142,18 @@ function clearOrdinaryInteractionState() {
 const blockingPromptIdentity = computed(() => JSON.stringify([
   hasBlockingPrompt.value,
   (props.game.prompts ?? []).map(prompt => [prompt.promptId, prompt.activationId ?? '',
-    prompt.step ?? -1, prompt.createdRevision ?? -1]),
+    prompt.step ?? -1, prompt.createdRevision ?? -1, prompt.playerIndex]),
 ]))
 watch(blockingPromptIdentity, () => {
   if (hasBlockingPrompt.value) clearOrdinaryInteractionState()
 }, { immediate: true, flush: 'sync' })
+// The server can reuse an id for another step. A reader or a minimized
+// sheet must never be carried from a pending choice to its successor.
+watch(() => decisionKey(inlineInfoPrompt.value), () => {
+  inlinePromptInfoOpen.value = false
+  boardControlMinimized.value = false
+  mobileInspectorOpen.value = false
+})
 watch(activeBoardPromptId, promptId => {
   if (!promptId) return
   graveyardPlayer.value = null
@@ -1089,9 +1161,9 @@ watch(activeBoardPromptId, promptId => {
   focusCard.value = null
   customDisasterSlot.value = null
 })
-watch(() => mobilePaymentPrompt.value?.promptId, () => {
-  paymentResourceIds.value = []
+watch(() => decisionKey(mobilePaymentPrompt.value), () => {
   mobileMoralePickerOpen.value = false
+  mobileMoralePickerMinimized.value = false
 })
 watch(mobileMoralePickerEnabled, enabled => {
   if (!enabled) mobileMoralePickerOpen.value = false
@@ -1104,8 +1176,6 @@ watch(controlledPlayerIndex, () => {
   mulliganIds.value = []
   defenseIds.value = []
   supportIds.value = []
-  boardTargetIds.value = []
-  paymentResourceIds.value = []
   graveyardPlayer.value = null
   masterPlayerIndex.value = null
   promptMinimized.value = false
@@ -1440,6 +1510,32 @@ const combatStageLabel = computed(() => {
   if (stage === 'Complete') return '战斗完成'
   return '战斗结算'
 })
+// Turn ownership stays relative to the board observer, even when a prompt
+// hands the decision to the other seat. Automatic steps have no decision.
+// A response may be timed on the other player's turn. Keep a single clock
+// mounted and let the server snapshot decide whose time is running.
+const mobileClockSeat = computed(() => {
+  const players = l12State.rankedClock?.players ?? []
+  const acting = players.filter(player => player.acting)
+  return (acting.find(player => player.playerIndex === viewMe.value.playerIndex)
+    ?? acting[0] ?? players.find(player => !player.connected && player.reconnectRemainingMs != null)
+    ?? players.find(player => player.playerIndex === props.game.activePlayer)
+    ?? players[0])?.playerIndex
+})
+const mobileTurn = computed(() => {
+  const { phase, activePlayer, you, prompts, waitingPrompt, pendingDefense, effectStack } = props.game
+  if (!mobileLandscapeViewport.value || props.readOnly || ['Initiative','Mulligan','DisasterPreparation','GameOver'].includes(phase)) return null
+  const side = (seat: number) => seat === you ? '我方' : '对方'
+  const promptSeat = prompts?.[0]?.playerIndex ?? waitingPrompt?.playerIndex
+  const seat = promptSeat ?? (pendingDefense?.stage === 'DefenseChoice'
+    ? 1 - pendingDefense.attackerPlayer
+    : phase === 'Main' && !pendingDefense && !effectStack?.length ? activePlayer : undefined)
+  return {
+    title: side(activePlayer) + '回合',
+    label: seat != null ? side(seat) + '操作' : pendingDefense ? combatStageLabel.value : '处理中',
+    state: seat == null ? 'neutral' : seat === you ? 'mine' : 'opponent',
+  }
+})
 const eligibleSupportIds = computed(() => {
   if (defenseTargetType.value !== 'legion') return []
   const targetId = props.game.pendingDefense?.target.instanceId
@@ -1463,6 +1559,9 @@ const supportReady = computed(() => {
 const logPerspective = computed(() => JSON.stringify([props.game.matchId, props.game.you, controlledPlayerIndex.value,
   neutralLogView.value, props.readOnly, props.spectatorLiveView, props.refereeLiveView, props.revealBothHands]))
 watch(logPerspective, () => {
+  focusCard.value = props.readOnly ? props.replayFocusCard : null
+  promptAutoFocusCard.value = null
+  hiddenRevealCard.value = null
   savedReading.value = undefined
   inspectedTarget = null
   mobileRecordMinimized.value = false
@@ -1475,7 +1574,7 @@ let inspectedTarget: HTMLElement | null = null
 function rememberTarget(event: FocusEvent) {
   if (!mobileLandscapeViewport.value || !(event.target instanceof HTMLElement)) return
   if (event.target.closest('.mobile-card-inspector,.mobile-card-inspector-handle')) return
-  inspectedTarget = event.target.closest<HTMLElement>('.formation-slot,.prompt-card-candidate')
+  inspectedTarget = event.target.closest<HTMLElement>('.formation-slot,.prompt-card-candidate,.mobile-primary-hand .card-tile,.mobile-record-overlay button,.mobile-record-overlay a')
 }
 onMounted(() => { if (typeof document !== 'undefined') document.addEventListener('focusin', rememberTarget) })
 onBeforeUnmount(() => { if (typeof document !== 'undefined') document.removeEventListener('focusin', rememberTarget) })
@@ -1488,10 +1587,58 @@ watch(mobileInspectorOpen, async open => {
   }
   const panel = document.querySelector<HTMLElement>('.l12-prompt-overlay .prompt-choice-panel')
   const target = inspectedTarget
+  if (inlinePromptInfoOpen.value) {
+    const button = target?.closest('.decision-targets') && target.isConnected ? target : inlinePromptInfoClose.value
+    button?.focus({ preventScroll: true })
+    return
+  }
   if (target?.isConnected && target.getClientRects().length && (!panel || panel.contains(target)))
     target.focus({ preventScroll: true })
-  else panel?.focus({ preventScroll: true })
+  else if (panel) panel.focus({ preventScroll: true })
+  else if (mobileRecordOpen.value) focusDialog(document.querySelector('.mobile-record-overlay:not(.mobile-morale-overlay)'))
+  else if (!document.querySelector('.hand-drawer'))
+    document.querySelector<HTMLElement>('.mobile-card-inspector-handle-global')?.focus({ preventScroll: true })
 })
+
+const handDrawer = ref<InstanceType<typeof MobileHandDrawer> | null>(null)
+function dismissMobileLayer() {
+  if (mobileInspectorOpen.value) {
+    mobileInspectorOpen.value = false
+    return true
+  }
+  if (handDrawer.value?.dismiss()) return true
+  if (inlinePromptInfoOpen.value) {
+    closeInlinePromptInfo()
+    return true
+  }
+  if (mobileMoralePickerOpen.value || mobileRecordOpen.value) {
+    closeCompactDrawers()
+    return true
+  }
+  // Only the real minimise control may hide a choice. No implicit answer.
+  const fold = document.querySelector<HTMLButtonElement>('.l12-prompt-overlay .prompt-minimize')
+  if (fold && !fold.disabled && fold.getClientRects().length) {
+    fold.click()
+    return true
+  }
+  if (mobilePlacementId.value) {
+    const card = selectedHandCard.value!
+    selectHand(card)
+    void nextTick(() => focusHandTile(card.instanceId))
+    return true
+  }
+  return false
+}
+function focusHandTile(id: string) {
+  const current = Array.from(document.querySelectorAll<HTMLElement>('.mobile-primary-hand .card-tile'))
+    .find(tile => tile.dataset.cardInstanceId === id)
+  if (current && current.getClientRects().length && !current.closest('[inert]')) {
+    current.focus({ preventScroll: true })
+    return true
+  }
+  return false
+}
+useMobileBattleReturn(() => mobileLandscapeViewport.value && !props.readOnly, dismissMobileLayer)
 
 // The compact drawers float over the board instead of being modals, so Escape and
 // a click outside must close them: a phone player has no other way back.
@@ -1502,11 +1649,26 @@ watch([mobileRecordOpen, mobileMoralePickerOpen, inlinePromptInfoOpen], (open, w
     compactDrawerOpener = (typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null)
   }
 })
+const moraleSheet = ref<HTMLElement | null>(null)
+watch(mobileMoralePickerOpen, async open => {
+  const opener = compactDrawerOpener
+  await nextTick()
+  if (typeof document === 'undefined' || open !== mobileMoralePickerOpen.value ||
+    !mobileLandscapeViewport.value || boardInteractionSuspended.value) return
+  if (open) focusDialog(moraleSheet.value)
+  else if (mobileMoralePickerMinimized.value) document.querySelector<HTMLElement>('.mobile-morale-restore')?.focus()
+  else if (opener?.isConnected && !opener.closest('[inert]') && !l12State.pendingAction &&
+    !document.querySelector('.l12-prompt-overlay .prompt-choice-panel')) opener.focus({ preventScroll: true })
+})
 function closeCompactDrawers() {
   const opener = compactDrawerOpener
   compactDrawerOpener = null
-  if (mobileRecordOpen.value) { mobileRecordOpen.value = false; mobileRecordMinimized.value = true }
-  if (mobileMoralePickerOpen.value) { mobileMoralePickerOpen.value = false; mobileMoralePickerMinimized.value = true }
+  if (mobileMoralePickerOpen.value) {
+    mobileMoralePickerOpen.value = false
+    mobileMoralePickerMinimized.value = true
+    return
+  }
+  else if (mobileRecordOpen.value) { mobileRecordOpen.value = false; mobileRecordMinimized.value = true }
   if (typeof document === 'undefined' || !opener) return
   if (mobileRecordMinimized.value) return
   requestAnimationFrame(() => { if (opener.isConnected && opener.getClientRects().length) opener.focus() })
@@ -1515,13 +1677,14 @@ function onCompactDrawerKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape' || event.defaultPrevented) return
   if (!mobileRecordOpen.value && !mobileMoralePickerOpen.value && !inlinePromptInfoOpen.value) return
   event.preventDefault()
-  closeCompactDrawers()
-  inlinePromptInfoOpen.value = false
+  if (inlinePromptInfoOpen.value) closeInlinePromptInfo()
+  else closeCompactDrawers()
 }
 function onCompactDrawerPointerDown(event: PointerEvent) {
   if (!mobileRecordOpen.value && !mobileMoralePickerOpen.value) return
   const target = event.target instanceof HTMLElement ? event.target : null
   if (!target) return
+  if (mobileInspectorOpen.value || target.closest('.mobile-card-inspector, .mobile-card-inspector-handle-global')) return
   if (target.closest('.mobile-record-overlay, .mobile-record-trigger, .mobile-record-restore, .mobile-morale-restore, .mobile-info-restore')) return
   closeCompactDrawers()
 }
@@ -1579,6 +1742,7 @@ function freeCommand(type: string, extra: Record<string, unknown> = {}) {
 }
 function continuePrompt(prompt: Prompt, extra: Record<string, unknown> = {}) {
   if (!props.game.prompts?.some(candidate => candidate.promptId === prompt.promptId)) return
+  if (boardInteractionSuspended.value || !presentationPrompts.value.some(candidate => decisionKey(candidate) === decisionKey(prompt))) return
   dispatchCommand('resolvePrompt', withPromptBinding({ ...extra, promptId:prompt.promptId }))
 }
 const defenseDecisionContinuation = computed(() => Boolean(props.game.phase === 'Defense'
@@ -1599,6 +1763,84 @@ function toggle(list: string[], id: string) {
   const index = list.indexOf(id)
   if (index >= 0) list.splice(index, 1); else list.push(id)
 }
+const expandableHand = computed(() => mobileLandscapeViewport.value && !props.readOnly
+  && !props.gmPlacement && !boardInteractionSuspended.value && !hasBlockingPrompt.value
+  && props.game.phase !== 'Mulligan' && props.game.phase !== 'GameOver'
+  && !mobileRecordOpen.value && !mobileMoralePickerOpen.value && !publicReveal.value && !diceReveal.value
+  && Boolean(me.value.hand?.length))
+const handUnavailable = computed(() => freeActionBusy.value ? '请等待当前操作完成'
+  : isMyMain.value || handPlayableIds.value.length ? '' : '当前阶段仅可查看')
+// The explicit play step must already have armed this exact live card.
+// A drop uses the same highlighted slot and click path as ordinary placement.
+const mobilePlacementId = computed(() => {
+  const card = selectedHandCard.value
+  if (!expandableHand.value || !card || !playArmed.value || mode.value !== 'play'
+    || !isMyMain.value || combat.value || freeActionBusy.value || mobileInspectorOpen.value
+    || !canShowCardFace(card) || !playableIds.value.includes(card.instanceId)) return
+  if (card.cardType === 'legion' || isCounter(card)) return card.instanceId
+})
+function dropHandCard(id: string, slot: HTMLElement) {
+  if (id !== mobilePlacementId.value || !slot.isConnected || !slot.matches('.formation-slot.available')
+    || slot.closest('[inert]') || Number(slot.dataset.tutorialPlayerIndex) !== controlledPlayerIndex.value) return
+  slot.click()
+}
+function prepareHandInspection(id: string, tile: HTMLElement) {
+  if (!expandableHand.value || mobileInspectorOpen.value || !tile.closest('.mobile-primary-hand')) return
+  const card = me.value.hand?.find(item => item.instanceId === id)
+  if (!card || !canShowCardFace(card)) return
+  inspectedTarget = tile
+  handInspection.value = id
+  return true
+}
+function selectExpandedCard(card: Card) {
+  if (!expandableHand.value || !playableHandIdsFor(controlledPlayerIndex.value).includes(card.instanceId)) return
+  const live = me.value.hand?.find(item => item.instanceId === card.instanceId)
+  if (!live || !canShowCardFace(live)) return
+  selectHandFor(controlledPlayerIndex.value, live)
+  void nextTick(() => {
+    const selected = document.querySelector<HTMLElement>('.mobile-primary-hand .hand-card-wrap.selected')
+    if (selected?.dataset.flipId === live.instanceId) selected.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  })
+}
+// Limit payment information to a visible card in the controlled hand.
+const mobileBattleCost = computed(() => {
+  const face = explicitFace.value
+  if (!face || face.hasPrintedCost === false || face.cardType === 'master') return
+  const live = me.value.hand?.find(card => card.instanceId === face.instanceId)
+  if (!live || !canShowCardFace(live)) return
+  const play = Math.max(0, live.playCost ?? live.currentCost ?? live.cost)
+  if (play !== live.cost) return { play, printed: live.cost }
+})
+const mobileStatusTexts = computed(() => {
+  const card = explicitFace.value
+  if (!card) return []
+  const lines = new Set(statusTexts(card))
+  if (card.activeKeywords?.length) lines.add(card.activeKeywords.join('、'))
+  for (const effect of card.statusEffects ?? []) {
+    if (!effect.label?.trim() || effect.kind === 'conditional-attack') continue
+    const label = effect.label.trim() + (effect.kind === 'keyword-disabled' ? '已无效' : '')
+    lines.add(effect.source ? `${label}（来源：${effect.source}）` : label)
+  }
+  const visible = (card.attachedCards ?? []).filter(canShowCardFace)
+  if (visible.length) lines.add(`叠放 ${visible.length} 张 · ${visible.map(item => item.name).join('、')}`)
+  return [...lines]
+})
+const handInspection = ref<string | null>(null)
+watch(() => {
+  if (!handInspection.value || !mobileInspectorOpen.value || !expandableHand.value) return null
+  const card = me.value.hand?.find(item => item.instanceId === handInspection.value)
+  return card && canShowCardFace(card) ? card : null
+}, card => {
+  if (!handInspection.value) return
+  if (card) focusCard.value = card
+  else {
+    if (focusCard.value?.instanceId === handInspection.value) {
+      mobileInspectorOpen.value = false
+      focusCard.value = null
+    }
+    handInspection.value = null
+  }
+})
 function selectedHandIdsFor(playerIndex: number) {
   if (props.readOnly) return []
   if (!isControlledPlayer(playerIndex)) return []
@@ -1740,9 +1982,9 @@ function ownSlot(row: number, slot: number, card: Card | null) {
 }
 function togglePaymentResource(instanceId: string) {
   const prompt = mobilePaymentPrompt.value
-  if (!prompt || !paymentChoiceIds.value.includes(instanceId)) return
+  if (decisionLocked.value || !prompt || !paymentChoiceIds.value.includes(instanceId)) return
   const selected = selectedPaymentIds.value
-  if (prompt.data?.lockedChoices?.split('|').includes(instanceId)) return
+  if (lockedIds(prompt).includes(instanceId)) return
   const index = selected.indexOf(instanceId)
   if (index >= 0) selected.splice(index, 1)
   else if (selected.length < prompt.maxChoose) selected.push(instanceId)
@@ -1755,7 +1997,7 @@ function confirmResourcePayment(skip = false) {
     continuePrompt(prompt, { cardInstanceIds: ['skip'] })
     return
   }
-  if (paymentResourceIds.value.length < prompt.minChoose || paymentResourceIds.value.length > prompt.maxChoose) return
+  if (!canConfirmSelection(prompt, paymentResourceIds.value)) return
   continuePrompt(prompt, { cardInstanceIds: [...paymentResourceIds.value] })
 }
 function cancelResourcePayment() {
@@ -1805,19 +2047,20 @@ function enemySlot(row: number, slot: number, card: Card | null) {
 }
 function selectBoardTarget(card: Card) {
   const prompt = boardTargetPrompt.value
-  if (!prompt || !boardTargetableIds.value.includes(card.instanceId)) return
+  if (decisionLocked.value || !prompt || !boardTargetableIds.value.includes(card.instanceId)) return
+  if (mobileInspectorOpen.value) mobileInspectorOpen.value = false
   focusCard.value = card
-  if (prompt.data?.lockedChoices?.split('|').includes(card.instanceId)) return
+  if (lockedIds(prompt).includes(card.instanceId)) return
   const index = boardTargetIds.value.indexOf(card.instanceId)
   if (index >= 0) boardTargetIds.value.splice(index, 1)
-  else if (prompt.maxChoose === 1) boardTargetIds.value = [card.instanceId]
+  else if (prompt.maxChoose === 1 && !lockedIds(prompt).length) boardTargetIds.value = [card.instanceId]
   else if (boardTargetIds.value.length < prompt.maxChoose) boardTargetIds.value.push(card.instanceId)
 }
 function resolveBoardTarget(skip = false) {
   const prompt = boardTargetPrompt.value
   if (!prompt) return
   const ids = skip ? ['skip'] : [...boardTargetIds.value]
-  if (!skip && (ids.length < prompt.minChoose || ids.length > prompt.maxChoose)) return
+  if (skip ? !prompt.validChoices.includes('skip') : !canConfirmSelection(prompt, ids)) return
   continuePrompt(prompt, { cardInstanceIds: ids })
 }
 function attackMaster() {
@@ -1896,12 +2139,15 @@ function statusTexts(card: Card) {
 }</script>
 
 <template>
-  <div class="board-viewport" :class="{ 'compact-viewport': compactViewport, 'mobile-landscape-board': mobileLandscapeViewport, 'read-only-board': readOnly, 'referee-both-hands': readOnly && refereeLiveView && showBothHands, 'gm-panel-docked': gmPanelOpen && !compactViewport, 'board-target-active': Boolean(gmPlacement || boardTargetPrompt), 'board-slot-active': Boolean(boardSlotPrompt), 'board-control-expanded': !boardControlMinimized && Boolean(gmPlacement || boardTargetPrompt || boardSlotPrompt), 'board-unavailable': boardInteractionSuspended }" :data-l12-battle-layout="mobileLandscapeViewport ? 'mobile' : 'desktop'" :data-l12-mobile-landscape="mobileLandscapeViewport ? 'true' : undefined" :data-l12-board-unavailable="boardInteractionSuspended ? 'true' : undefined">
+  <div class="board-viewport" :data-card-view="shortCards ? 'short' : 'full'"
+    @pointerdown.capture="holdCardDisplay" @dragstart="holdCardDisplay" :class="{ 'compact-viewport': compactViewport, 'mobile-landscape-board': mobileLandscapeViewport, 'read-only-board': readOnly, 'referee-both-hands': readOnly && refereeLiveView && showBothHands, 'gm-panel-docked': gmPanelOpen && !compactViewport, 'board-target-active': Boolean(gmPlacement || boardTargetPrompt), 'board-slot-active': Boolean(boardSlotPrompt), 'board-control-expanded': !boardControlMinimized && Boolean(gmPlacement || boardTargetPrompt || boardSlotPrompt), 'board-unavailable': boardInteractionSuspended }" :data-l12-battle-layout="mobileLandscapeViewport ? 'mobile' : 'desktop'" :data-l12-mobile-landscape="mobileLandscapeViewport ? 'true' : undefined" :data-l12-board-unavailable="boardInteractionSuspended ? 'true' : undefined">
     <MobileBattleDock v-if="mobileLandscapeViewport" :suspended="boardInteractionSuspended" />
     <div v-if="boardInteractionSuspended" class="board-unavailable-veil" data-l12-board-unavailable="true" role="alert" aria-live="assertive">
       <div class="recovery-message" :class="{ syncing: l12State.recoveryPhase === 'snapshot-mismatch' }">
         <p class="l12-waiting">{{ l12State.recoveryPhase === 'snapshot-mismatch' ? '正在同步对局' : '正在恢复连接' }}</p>
-        <small>操作已暂停<span v-if="l12State.retryCount && l12State.recoveryPhase !== 'snapshot-mismatch'"> · 第 {{ l12State.retryCount }} 次重连</span></small>
+        <small v-if="l12State.pendingAction">上次操作尚未确认，恢复后将核对结果。</small>
+        <small v-else-if="inlineInfoPrompt">之前的选择已失效，恢复后请重新选择。</small>
+        <small v-else>操作已暂停<span v-if="l12State.retryCount && l12State.recoveryPhase !== 'snapshot-mismatch'"> · 第 {{ l12State.retryCount }} 次重连</span></small>
       </div>
     </div>
     <Teleport :to="landscapeTeleportTarget()">
@@ -1911,6 +2157,9 @@ function statusTexts(card: Card) {
       <div class="stage-layout" :inert="boardInteractionSuspended">
         <aside class="board-rail left-rail" :class="{ 'compact-secondary': useMarkerRail && (hasMasterMarkers(viewMe) || hasMasterMarkers(viewEnemy)) }">
           <span v-if="mobileLandscapeViewport" class="mobile-detail-handle-reservation" aria-hidden="true" />
+          <div v-if="mobileTurn" class="mobile-turn-status" :class="mobileTurn.state">
+            <span>{{ mobileTurn.title }}</span><span>{{ mobileTurn.label }}</span>
+          </div>
           <div v-if="useMarkerRail && hasMasterMarkers(viewEnemy)" ref="upperMarkerHost" class="mobile-marker-rail opponent" />
           <section v-if="mobileLandscapeViewport && viewEnemy.specialZones?.trials?.length" class="mobile-extra-zone mobile-extra-zone-opponent" aria-label="对方额外区">
             <div>
@@ -1968,10 +2217,10 @@ function statusTexts(card: Card) {
               <Teleport :to="landscapeTeleportTarget()" :disabled="!modalInspectorVisible">
                 <div class="board-rail inspector-style-scope">
                   <div class="inspector-stack" data-ui-contract="selected-card-inspector-stack" :style="modalInspectorVisible ? inspectorFloatStyle : undefined" :class="{ 'card-inspector-floating': modalInspectorVisible }">
-                    <section class="grand-panel card-inspector archive-detail" data-ui-contract="selected-card-inspector" :data-inspector-provenance="inspectorProvenance" :class="{ 'horizontal-inspector': inspectorFocusCard && isHorizontalCardType(inspectorFocusCard.cardType), 'card-inspector-auto-face-suppressed': autoInspectorFaceSuppressed }">
-                      <template v-if="inspectorFocusCard && focusDetailCard">
+                    <section class="grand-panel card-inspector archive-detail" data-ui-contract="selected-card-inspector" :data-inspector-provenance="inspectorProvenance" :class="{ 'horizontal-inspector': inspectorFace && isHorizontalCardType(inspectorFace.cardType), 'card-inspector-auto-face-suppressed': autoInspectorFaceSuppressed }">
+                      <template v-if="inspectorFace && focusDetailCard">
                         <CardDetailContent :card="focusDetailCard" :show-catalog-only="false" />
-                        <section v-if="statusTexts(inspectorFocusCard).length" class="archive-effect battle-card-status"><b>当前状态</b><ul class="inspector-statuses"><li v-for="text in statusTexts(inspectorFocusCard)" :key="text">{{ text }}</li></ul></section>
+                        <section v-if="statusTexts(inspectorFace).length" class="archive-effect battle-card-status"><b>当前状态</b><ul class="inspector-statuses"><li v-for="text in statusTexts(inspectorFace)" :key="text">{{ text }}</li></ul></section>
                       </template>
                       <div v-else class="empty-inspector">悬停或选择卡牌<br/>查看卡牌详情</div>
                     </section>
@@ -1993,12 +2242,14 @@ function statusTexts(card: Card) {
         </section>
 
         <main class="board-center" :class="{ 'timed-board': Boolean(l12State.rankedClock) }" data-l12-game-stage>
-          <HandArea v-if="l12State.gmEnabled || showBothHands" class="opponent-hand" :class="{ 'mobile-primary-hand': mobilePrimaryHandPlayerIndex === viewEnemy.playerIndex }" :cards="viewEnemy.hand" :hand-thumbnail="handThumbnail" :player-index="viewEnemy.playerIndex"
+          <HandArea :short-cards="shortCards" v-if="l12State.gmEnabled || showBothHands" class="opponent-hand" :class="{ 'mobile-primary-hand': mobilePrimaryHandPlayerIndex === viewEnemy.playerIndex }" :cards="viewEnemy.hand" :hand-thumbnail="handThumbnail" :player-index="viewEnemy.playerIndex"
             :selected-ids="selectedHandIdsFor(viewEnemy.playerIndex)"
             :playable-ids="playableHandIdsFor(viewEnemy.playerIndex)" :dim-unplayable="isControlledPlayer(viewEnemy.playerIndex) && game.phase !== 'Mulligan'"
             :show-play-action="!readOnly && !hasBlockingPrompt && isControlledPlayer(viewEnemy.playerIndex) && isMyMain && !freeActionBusy" :confirm-all-playable="mobileLandscapeViewport" :mobile-layout="mobileLandscapeViewport"
+            :revision="game.revision" :placement-id="isControlledPlayer(viewEnemy.playerIndex) ? mobilePlacementId : undefined"
+            @inspect="(id, tile) => { if (prepareHandInspection(id, tile)) mobileInspectorOpen = true }" @place="dropHandCard"
             @select="selectHandFor(viewEnemy.playerIndex, $event)" @play="playFromHandFor(viewEnemy.playerIndex, $event)" @focus="focusCard = $event" />
-          <HandArea v-else class="opponent-hand" :class="{ 'mobile-primary-hand': mobilePrimaryHandPlayerIndex === viewEnemy.playerIndex }" hidden :count="viewEnemy.handCount || 0" :player-index="viewEnemy.playerIndex" />
+          <HandArea :short-cards="shortCards" v-else class="opponent-hand" :class="{ 'mobile-primary-hand': mobilePrimaryHandPlayerIndex === viewEnemy.playerIndex }" hidden :count="viewEnemy.handCount || 0" :player-index="viewEnemy.playerIndex" />
           <div class="board-status-lane opponent-status-lane" data-ui-contract="shared-external-clock-track">
             <PlayerTurnClock class="board-player-clock opponent-player-clock" :player-index="viewEnemy.playerIndex" side="opponent"
               :active="game.activePlayer === viewEnemy.playerIndex" :phase="game.phase" :ranked-clock="l12State.rankedClock" />
@@ -2020,7 +2271,7 @@ function statusTexts(card: Card) {
               :synchronizing="synchronizingAuthoritySnapshot"
               :paused="modalPresentationPaused"
               :playback-speed="replayPlaybackSpeed" :sequence-coordinator="cardPresentationCoordinator" />
-            <PlayerMat class="battlefield-half opponent-half" :player="viewEnemy" :marker-host="upperMarkerHost" :moving-faces="enemyMovingFaces" side="opponent" :controllable="isControlledPlayer(viewEnemy.playerIndex)"
+            <PlayerMat :short-cards="shortCards" class="battlefield-half opponent-half" :player="viewEnemy" :marker-host="upperMarkerHost" :moving-faces="enemyMovingFaces" side="opponent" :controllable="isControlledPlayer(viewEnemy.playerIndex)"
               :mobile-layout="mobileLandscapeViewport"
               :active="game.activePlayer === viewEnemy.playerIndex && !combat && !(mode === 'attack' && selectedId)" :viewer-player-index="game.you"
               :selected-id="selectedId" :selected-ids="supportIds" :actions-enabled="!hasBlockingPrompt && !readOnly && isControlledPlayer(viewEnemy.playerIndex) && isMyMain && !freeActionBusy"
@@ -2129,7 +2380,7 @@ function statusTexts(card: Card) {
             </div></BattleDockPortal>
             <BattleDockPortal lane="context"><button v-if="mobileLandscapeViewport && combat && game.phase === 'Defense' && game.pendingDefense?.stage === 'DefenseChoice' && combatDecisionMinimized"
               class="combat-decision-restore" type="button" @click="combatDecisionMinimized = false">恢复支援/抵挡</button></BattleDockPortal>
-            <PlayerMat class="battlefield-half my-half" :player="viewMe" :marker-host="lowerMarkerHost" :moving-faces="myMovingFaces" side="my" :controllable="isControlledPlayer(viewMe.playerIndex)"
+            <PlayerMat :short-cards="shortCards" class="battlefield-half my-half" :player="viewMe" :marker-host="lowerMarkerHost" :moving-faces="myMovingFaces" side="my" :controllable="isControlledPlayer(viewMe.playerIndex)"
               :mobile-layout="mobileLandscapeViewport"
               :active="game.activePlayer === viewMe.playerIndex && !combat && !(mode === 'attack' && selectedId)" :viewer-player-index="game.you"
               :turn-serial="game.turnSerial" :round="game.round" :hidden-reveal-card="hiddenRevealCard" :interaction-prompt-active="Boolean(hasBlockingPrompt)"
@@ -2160,10 +2411,16 @@ function statusTexts(card: Card) {
             <PlayerTurnClock class="board-player-clock my-player-clock" :player-index="viewMe.playerIndex" side="my"
               :active="game.activePlayer === viewMe.playerIndex" :phase="game.phase" :ranked-clock="l12State.rankedClock" />
           </div>
-          <HandArea v-if="spectatorLiveView && !showBothHands" class="spectator-hand" :class="{ 'mobile-primary-hand': mobilePrimaryHandPlayerIndex === viewMe.playerIndex }" hidden :count="viewMe.handCount || 0" :player-index="viewMe.playerIndex" />
-          <HandArea v-else :class="{ 'mobile-primary-hand': mobilePrimaryHandPlayerIndex === viewMe.playerIndex }" :cards="viewMe.hand" :hand-thumbnail="handThumbnail" :player-index="viewMe.playerIndex" :selected-ids="selectedHandIdsFor(viewMe.playerIndex)"
+          <MobileHandDrawer ref="handDrawer" v-if="expandableHand" :key="controlledPlayerIndex" :cards="me.hand ?? []"
+            :selected="selectedHandIdsFor(controlledPlayerIndex)" :playable="playableHandIdsFor(controlledPlayerIndex)"
+            :unavailable="handUnavailable" :reading="mobileInspectorOpen"
+            @restore-card="focusHandTile" @select="selectExpandedCard" @inspect="handInspection = $event.instanceId; mobileInspectorOpen = true" />
+          <HandArea :short-cards="shortCards" v-if="spectatorLiveView && !showBothHands" class="spectator-hand" :class="{ 'mobile-primary-hand': mobilePrimaryHandPlayerIndex === viewMe.playerIndex }" hidden :count="viewMe.handCount || 0" :player-index="viewMe.playerIndex" />
+          <HandArea :short-cards="shortCards" v-else :class="{ 'mobile-primary-hand': mobilePrimaryHandPlayerIndex === viewMe.playerIndex }" :cards="viewMe.hand" :hand-thumbnail="handThumbnail" :player-index="viewMe.playerIndex" :selected-ids="selectedHandIdsFor(viewMe.playerIndex)"
             :playable-ids="playableHandIdsFor(viewMe.playerIndex)" :dim-unplayable="isControlledPlayer(viewMe.playerIndex) && game.phase !== 'Mulligan'"
             :show-play-action="!readOnly && !hasBlockingPrompt && isControlledPlayer(viewMe.playerIndex) && isMyMain && !freeActionBusy" :confirm-all-playable="mobileLandscapeViewport" :mobile-layout="mobileLandscapeViewport"
+            :revision="game.revision" :placement-id="isControlledPlayer(viewMe.playerIndex) ? mobilePlacementId : undefined"
+            @inspect="(id, tile) => { if (prepareHandInspection(id, tile)) mobileInspectorOpen = true }" @place="dropHandCard"
             @select="selectHandFor(viewMe.playerIndex, $event)" @play="playFromHandFor(viewMe.playerIndex, $event)" @focus="focusCard = $event" />
         </main>
 
@@ -2191,11 +2448,11 @@ function statusTexts(card: Card) {
             </template>
           </section></BattleDockPortal>
           <BattleDockPortal lane="context"><button v-if="mobileLandscapeViewport" type="button" class="mobile-record-trigger" @click="mobileRecordOpen = true; mobileRecordMinimized = false">对局记录</button></BattleDockPortal>
-          <BattleDockPortal lane="tools"><section v-if="mobileLandscapeViewport && l12State.rankedClock" class="mobile-timed-clocks" aria-label="双方对局计时">
-            <PlayerTurnClock class="mobile-rail-clock opponent-player-clock" :player-index="viewEnemy.playerIndex" side="opponent"
-              :active="game.activePlayer === viewEnemy.playerIndex" :phase="game.phase" :ranked-clock="l12State.rankedClock" />
-            <PlayerTurnClock class="mobile-rail-clock my-player-clock" :player-index="viewMe.playerIndex" side="my"
-              :active="game.activePlayer === viewMe.playerIndex" :phase="game.phase" :ranked-clock="l12State.rankedClock" />
+          <BattleDockPortal lane="tools"><section v-if="mobileLandscapeViewport && mobileClockSeat != null"
+            class="mobile-timed-clocks" aria-label="当前对局计时">
+            <PlayerTurnClock class="mobile-rail-clock" :player-index="mobileClockSeat"
+              :side="mobileClockSeat === viewMe.playerIndex ? 'my' : 'opponent'"
+              :active="game.activePlayer === mobileClockSeat" :phase="game.phase" :ranked-clock="l12State.rankedClock" />
           </section></BattleDockPortal>
           <BattleStackBar v-if="!mobileLandscapeViewport" :stack="game.effectStack ?? []" :names="logPlayerNames" :you="game.you" />
           <section ref="recordPanel" class="grand-panel log-panel record-log"><h3>对局记录</h3>
@@ -2215,11 +2472,11 @@ function statusTexts(card: Card) {
       <BattleDockPortal lane="context"><button v-if="mobileLandscapeViewport && mobileRecordMinimized" class="mobile-record-restore" type="button" @click="mobileRecordOpen = true; mobileRecordMinimized = false">恢复对局记录</button></BattleDockPortal>
       <Teleport :to="landscapeTeleportTarget()">
         <Transition name="mobile-card-inspector">
-          <aside v-if="mobileLandscapeViewport && mobileInspectorOpen" class="mobile-card-inspector mobile-safe-overlay" @keydown.esc.stop.prevent="mobileInspectorOpen = false" role="dialog" aria-modal="false" aria-label="卡牌详情">
-            <header><div><small>卡牌详情</small><h2>{{ focusCard?.name || '选择一张卡牌' }}</h2></div><button type="button" @click="mobileInspectorOpen = false">收起</button></header>
+          <aside v-if="mobileLandscapeViewport && mobileInspectorOpen" class="mobile-card-inspector mobile-safe-overlay" @keydown.esc.stop.prevent="mobileInspectorOpen = false" @keydown.tab.stop="handleDialogKeydown($event, $event.currentTarget as HTMLElement, dismissMobileLayer)" role="dialog" aria-modal="false" aria-label="卡牌详情">
+            <header><div><small>卡牌详情</small><h2>{{ explicitFace?.name || '选择一张卡牌' }}</h2></div><button type="button" @click="mobileInspectorOpen = false">{{ inlineInfoPrompt ? '返回选择' : '收起' }}</button></header>
             <div v-if="focusCard && focusDetailCard" class="archive-detail mobile-card-detail-body">
-              <CardDetailContent :card="focusDetailCard" :show-catalog-only="false" />
-              <section v-if="statusTexts(focusCard).length" class="archive-effect battle-card-status"><b>当前状态</b><ul class="inspector-statuses"><li v-for="text in statusTexts(focusCard)" :key="text">{{ text }}</li></ul></section>
+              <CardDetailContent :card="focusDetailCard" :show-catalog-only="false" :battle-cost="mobileBattleCost" />
+              <section v-if="mobileStatusTexts.length" class="archive-effect battle-card-status"><b>当前状态</b><ul class="inspector-statuses"><li v-for="text in mobileStatusTexts" :key="text">{{ text }}</li></ul></section>
             </div>
             <p v-else class="mobile-inspector-empty">点击手牌、场上卡牌、圣物、试炼或当前天灾，即可在此查看完整信息。</p>
           </aside>
@@ -2249,11 +2506,12 @@ function statusTexts(card: Card) {
         </div>
       </Teleport>
       <Teleport :to="landscapeTeleportTarget()">
-        <section v-if="mobileMoralePickerEnabled && mobileMoralePickerOpen" class="mobile-record-overlay mobile-morale-overlay mobile-safe-overlay"
+        <section v-if="mobileMoralePickerEnabled && mobileMoralePickerOpen" ref="moraleSheet" class="mobile-record-overlay mobile-morale-overlay mobile-safe-overlay"
+          @keydown.tab.stop="handleDialogKeydown($event, moraleSheet, dismissMobileLayer)"
           data-tutorial-anchor="payment-panel" :data-tutorial-prompt-id="mobilePaymentPrompt?.promptId" role="dialog" aria-modal="true" aria-label="选择士气">
           <header><div><h2>{{ mobileMoraleInteractive ? '选择士气' : '我方士气' }}</h2><small role="status">{{ mobilePaymentPrompt ? paymentProgress(mobilePaymentPrompt, selectedPaymentIds.length) : `活跃 ${viewMe.morale.filter(item => !item.tapped).length} / 共 ${viewMe.morale.length}` }}</small></div><div class="mobile-morale-header-actions"><button type="button" @click="mobileMoralePickerOpen = false; mobileMoralePickerMinimized = true">最小化</button><button type="button" @click="mobileMoralePickerOpen = false; mobileMoralePickerMinimized = false">返回对局</button></div></header>
           <div v-if="mobilePaymentPrompt" class="mobile-morale-prompt inline-prompt-copy">
-            <div class="inline-prompt-operation" :data-actor-state="inlinePromptActorState(mobilePaymentPrompt)"><small class="inline-prompt-actor-badge">{{ inlinePromptActor(mobilePaymentPrompt) }}</small><strong>{{ inlinePromptTitle(mobilePaymentPrompt) }}</strong></div>
+            <div class="inline-prompt-operation" :data-actor-state="inlinePromptActorState(mobilePaymentPrompt)"><small class="inline-prompt-actor-badge">{{ inlinePromptActor(mobilePaymentPrompt) }}</small><strong>{{ decisionTitle(mobilePaymentPrompt) }}</strong></div>
             <div class="inline-prompt-legal"><span v-if="promptSituationCopy(mobilePaymentPrompt)">{{ promptSituationCopy(mobilePaymentPrompt) }}</span><span v-if="inlinePromptInstruction(mobilePaymentPrompt)">{{ inlinePromptInstruction(mobilePaymentPrompt) }}</span><span>{{ inlinePromptRange(mobilePaymentPrompt) }}</span></div>
             <div v-if="selectedPaymentIds.length" class="inline-prompt-pending"><span>{{ selectedPaymentIds.map(id => inlinePromptSelectedLabel(mobilePaymentPrompt!, id)).filter(Boolean).join('、') }}</span></div>
             <div v-if="inlinePromptPayment(mobilePaymentPrompt)" class="inline-prompt-payment" :data-payment-status="mobilePaymentPrompt.presentation?.paymentStatus"><span>{{ inlinePromptPayment(mobilePaymentPrompt) }}</span></div>
@@ -2263,13 +2521,13 @@ function statusTexts(card: Card) {
           <div class="mobile-morale-picker" aria-label="可选择的士气与符文">
             <section v-if="viewMe.faction === 'otherworld'" class="mobile-rune-row" aria-label="彼界阵营符文">
               <div v-if="mobileRuneChoices.length" v-horizontal-scroll-arrows="'彼界符文'">
-                <button v-for="choice in mobileRuneChoices" :key="choice.id" type="button" :class="['mobile-morale-choice', choice.state, `activity-${choice.activity}`, { selected: selectedPaymentIds.includes(choice.id), unavailable: !choice.selectable }]" :data-tutorial-payment-resource="choice.selectable ? choice.id : undefined" :aria-pressed="selectedPaymentIds.includes(choice.id)" :aria-disabled="!choice.selectable" :aria-label="`${choice.label}${choice.disabledReason ? `：${choice.disabledReason}` : ''}`" :title="choice.disabledReason || choice.label" @click="chooseMobileMorale(choice)">
+                <button v-for="choice in mobileRuneChoices" :key="choice.id" type="button" :class="['mobile-morale-choice', choice.state, `activity-${choice.activity}`, { selected: selectedPaymentIds.includes(choice.id), unavailable: !choice.selectable }]" :data-tutorial-payment-resource="choice.selectable ? choice.id : undefined" :aria-pressed="selectedPaymentIds.includes(choice.id)" :disabled="decisionLocked && mobileMoraleInteractive" :aria-disabled="!choice.selectable || (decisionLocked && mobileMoraleInteractive)" :aria-label="`${choice.label}${choice.disabledReason ? `：${choice.disabledReason}` : ''}`" :title="choice.disabledReason || choice.label" @click="chooseMobileMorale(choice)">
                   <img :src="choice.iconUrl" alt="" />
                 </button>
               </div>
             </section>
             <section class="mobile-resource-row" aria-label="普通士气与特殊士气">
-              <button v-for="choice in mobileMoraleChoices" :key="choice.id" type="button" :class="['mobile-morale-choice', choice.state, `activity-${choice.activity}`, { selected: selectedPaymentIds.includes(choice.id), unavailable: !choice.selectable }]" :data-tutorial-payment-resource="choice.selectable ? choice.id : undefined" :aria-pressed="selectedPaymentIds.includes(choice.id)" :aria-disabled="!choice.selectable" :aria-label="`${choice.label}${choice.disabledReason ? `：${choice.disabledReason}` : ''}`" :title="choice.disabledReason || choice.label" @click="chooseMobileMorale(choice)">
+              <button v-for="choice in mobileMoraleChoices" :key="choice.id" type="button" :class="['mobile-morale-choice', choice.state, `activity-${choice.activity}`, { selected: selectedPaymentIds.includes(choice.id), unavailable: !choice.selectable }]" :data-tutorial-payment-resource="choice.selectable ? choice.id : undefined" :aria-pressed="selectedPaymentIds.includes(choice.id)" :disabled="decisionLocked && mobileMoraleInteractive" :aria-disabled="!choice.selectable || (decisionLocked && mobileMoraleInteractive)" :aria-label="`${choice.label}${choice.disabledReason ? `：${choice.disabledReason}` : ''}`" :title="choice.disabledReason || choice.label" @click="chooseMobileMorale(choice)">
                 <img :src="choice.iconUrl" alt="" />
               </button>
             </section>
@@ -2277,21 +2535,36 @@ function statusTexts(card: Card) {
             <p v-if="!mobileMoraleChoices.length">{{ mobileMoraleInteractive ? '当前提示没有可选择的士气。' : '当前没有士气。' }}</p>
           </div>
           <footer v-if="mobilePaymentPrompt" class="mobile-morale-actions" data-ui-contract="equal-action-group">
-            <button v-if="mobilePaymentPrompt.validChoices.includes('skip')" type="button" @click="confirmMobileMoralePayment(true)">{{ promptChoiceText(mobilePaymentPrompt, 'skip', '不发动') }}</button>
-            <button v-if="mobilePaymentPrompt.validChoices.includes('cancel')" type="button" @click="cancelMobileMoralePayment">{{ promptChoiceText(mobilePaymentPrompt, 'cancel', '取消打出') }}</button>
-            <button class="primary" data-tutorial-action="confirm-payment" type="button" :disabled="selectedPaymentIds.length < mobilePaymentPrompt.minChoose || selectedPaymentIds.length > mobilePaymentPrompt.maxChoose" @click="confirmMobileMoralePayment(false)">{{ mixedBoardPayment ? '确认费用' : mobilePaymentPrompt.kind === 'resource-return' || mobilePaymentPrompt.data?.choiceMode === 'resource-return' ? '确认返还' : mobilePaymentPrompt.kind === 'resource-payment' || mobilePaymentPrompt.data?.choiceMode === 'resource-payment' ? '确认支付' : '确认选择' }}</button>
+            <button v-if="mobilePaymentPrompt.validChoices.includes('skip')" :disabled="decisionLocked" type="button" @click="confirmMobileMoralePayment(true)">{{ promptChoiceText(mobilePaymentPrompt, 'skip', '不发动') }}</button>
+            <button v-if="mobilePaymentPrompt.validChoices.includes('cancel')" :disabled="decisionLocked" type="button" @click="cancelMobileMoralePayment">{{ promptChoiceText(mobilePaymentPrompt, 'cancel', '取消打出') }}</button>
+            <button class="primary" data-tutorial-action="confirm-payment" type="button" :disabled="!canConfirmSelection(mobilePaymentPrompt, selectedPaymentIds)" @click="confirmMobileMoralePayment(false)">{{ mixedBoardPayment ? '确认费用' : mobilePaymentPrompt.kind === 'resource-return' || mobilePaymentPrompt.data?.choiceMode === 'resource-return' ? '确认返还' : mobilePaymentPrompt.kind === 'resource-payment' || mobilePaymentPrompt.data?.choiceMode === 'resource-payment' ? '确认支付' : '确认选择' }}</button>
           </footer>
         </section>
       </Teleport>
       <BattleDockPortal lane="context"><button v-if="mobileMoralePickerEnabled && mobileMoralePickerMinimized" class="mobile-morale-restore" type="button" :title="minimizedMoraleTask" @click="openMobileMoralePicker">{{ minimizedMoraleTask }}</button></BattleDockPortal>
       <Teleport :to="landscapeTeleportTarget()">
-        <section v-if="mobileLandscapeViewport && !readOnly && inlinePromptInfoOpen && inlineInfoPrompt" class="mobile-record-overlay mobile-morale-overlay mobile-safe-overlay inline-prompt-info-overlay" role="dialog" aria-modal="false" aria-label="当前选择说明">
-          <header><h2>{{ inlinePromptTitle(inlineInfoPrompt) }}</h2><button ref="inlinePromptInfoClose" type="button" @click="closeInlinePromptInfo">返回选择</button></header>
+        <section v-show="!mobileInspectorOpen" v-if="mobileLandscapeViewport && !readOnly && inlinePromptInfoOpen && inlineInfoPrompt" class="mobile-record-overlay mobile-morale-overlay mobile-safe-overlay inline-prompt-info-overlay"
+          @keydown.tab.stop="handleDialogKeydown($event, $event.currentTarget as HTMLElement, closeInlinePromptInfo)" role="dialog" aria-modal="false" aria-label="当前选择说明">
+          <header><h2>{{ decisionTitle(inlineInfoPrompt) }}</h2><button ref="inlinePromptInfoClose" type="button" @click="closeInlinePromptInfo">返回选择</button></header>
           <div class="inline-prompt-info-body">
             <p class="inline-info-operation" :data-actor-state="inlinePromptActorState(inlineInfoPrompt)"><strong>{{ inlinePromptActor(inlineInfoPrompt) }}</strong></p>
             <p class="inline-info-legal"><span v-if="promptSituationCopy(inlineInfoPrompt)">{{ promptSituationCopy(inlineInfoPrompt) }}</span><span v-if="inlinePromptInstruction(inlineInfoPrompt)">{{ inlinePromptInstruction(inlineInfoPrompt) }}</span><span>{{ inlinePromptRange(inlineInfoPrompt) }}</span></p>
             <p class="inline-info-pending"><span>{{ inlineInfoPrompt.promptId === boardSlotPrompt?.promptId ? battleActionDirectSubmitStatus() : inlinePromptCurrentSummary(inlineInfoPrompt) }}</span></p>
             <p v-if="inlinePromptPayment(inlineInfoPrompt)" class="inline-info-payment" :data-payment-status="inlineInfoPrompt.presentation?.paymentStatus"><span>{{ inlinePromptPayment(inlineInfoPrompt) }}</span></p>
+            <div v-if="decisionSlots.length" class="decision-targets" role="group" aria-label="可选位置">
+              <div v-for="item in decisionSlots" :key="item.label">
+                <button type="button" :disabled="decisionLocked"
+                  @click="resolveBoardSlotPrompt(boardSlotTargetPlayerIndex, item.row, item.slot)">{{ item.label }} · 点击即提交</button>
+              </div>
+            </div>
+            <div v-else-if="decisionTargets.length" class="decision-targets" role="group" aria-label="可选目标">
+              <div v-for="item in decisionTargets" :key="item.card.instanceId">
+                <button type="button" :aria-pressed="item.selected" :disabled="decisionLocked || item.disabled" @click="selectBoardTarget(item.card)">
+                  {{ item.fixed ? '已锁定' : item.selected ? '已选' : '选择' }} · {{ item.label }}
+                </button>
+                <button v-if="canShowCardFace(item.card)" type="button" :aria-label="'查看' + item.label" @click="focusCard = item.card; mobileInspectorOpen = true">查看</button>
+              </div>
+            </div>
             <p v-if="promptSubmissionCopy(inlineInfoPrompt)" class="inline-info-result"><span>{{ inlinePromptConsequenceLead(inlineInfoPrompt) }}：{{ promptSubmissionCopy(inlineInfoPrompt) }}</span></p>
             <p v-if="inlineInfoPrompt.validChoices.includes('skip')">{{ inlinePromptExitSummary(inlineInfoPrompt, 'skip') }}</p>
             <p v-if="inlineInfoPrompt.validChoices.includes('cancel')">{{ inlinePromptExitSummary(inlineInfoPrompt, 'cancel') }}</p>
@@ -2311,7 +2584,11 @@ function statusTexts(card: Card) {
         <button @click="emit('gmPlacementResolved')">取消</button>
       </div></BattleDockPortal>
       <BattleDockPortal lane="context"><div v-if="boardTargetPrompt && !readOnly && !boardControlMinimized" class="board-target-controls inline-prompt-controls">
-        <span v-if="mobileLandscapeViewport" class="inline-prompt-brief" role="status" :title="inlinePromptBrief(boardTargetPrompt)">{{ inlinePromptBrief(boardTargetPrompt, true) }}</span>
+        <span v-if="mobileLandscapeViewport" class="inline-prompt-brief" role="status" :title="inlinePromptBrief(boardTargetPrompt)">
+          <b>{{ decisionTitle(boardTargetPrompt) }}</b>
+          <em v-if="inlinePromptPayment(boardTargetPrompt)">{{ inlinePromptPayment(boardTargetPrompt) }}</em>
+          <b>{{ inlinePromptBrief(boardTargetPrompt, true) }}</b>
+        </span>
         <div v-if="!mobileLandscapeViewport" class="inline-prompt-copy">
           <div class="inline-prompt-operation" :data-actor-state="inlinePromptActorState(boardTargetPrompt)"><small class="inline-prompt-actor-badge">{{ inlinePromptActor(boardTargetPrompt) }}</small><strong>{{ inlinePromptTitle(boardTargetPrompt) }}</strong></div>
           <div class="inline-prompt-legal"><span v-if="promptSituationCopy(boardTargetPrompt)">{{ promptSituationCopy(boardTargetPrompt) }}</span><span v-if="inlinePromptInstruction(boardTargetPrompt)">{{ inlinePromptInstruction(boardTargetPrompt) }}</span><span>{{ inlinePromptRange(boardTargetPrompt) }}</span></div>
@@ -2322,11 +2599,15 @@ function statusTexts(card: Card) {
         <small v-if="mobileLandscapeViewport" class="mobile-target-hand-counts" :aria-label="`对方手牌 ${viewEnemy.handCount ?? viewEnemy.hand?.length ?? 0} 张；我方手牌 ${viewMe.handCount ?? viewMe.hand?.length ?? 0} 张`">对{{ viewEnemy.handCount ?? viewEnemy.hand?.length ?? 0 }}·我{{ viewMe.handCount ?? viewMe.hand?.length ?? 0 }}</small>
         <button v-if="mobileLandscapeViewport" ref="inlinePromptInfoTrigger" type="button" @click="openInlinePromptInfo">任务说明</button>
         <button v-if="mobileLandscapeViewport" class="board-control-minimize" type="button" @click="boardControlMinimized = true">最小化</button>
-        <button v-if="boardTargetPrompt.validChoices.includes('skip')" @click="resolveBoardTarget(true)">{{ promptChoiceText(boardTargetPrompt, 'skip', '不发动') }}</button>
-        <button class="primary" :disabled="boardTargetIds.length < boardTargetPrompt.minChoose || boardTargetIds.length > boardTargetPrompt.maxChoose" @click="resolveBoardTarget(false)">{{ boardTargetPrompt.data?.choiceMode === 'mixed-board-payment' ? '确认费用' : '确认目标' }}</button>
+        <button v-if="boardTargetPrompt.validChoices.includes('skip')" :disabled="decisionLocked" @click="resolveBoardTarget(true)">{{ promptChoiceText(boardTargetPrompt, 'skip', '不发动') }}</button>
+        <button class="primary" :disabled="!canConfirmSelection(boardTargetPrompt, boardTargetIds)" @click="resolveBoardTarget(false)">{{ boardTargetPrompt.data?.choiceMode === 'mixed-board-payment' ? '确认费用' : '确认目标' }}</button>
       </div></BattleDockPortal>
       <BattleDockPortal lane="context"><div v-if="boardSlotPrompt && !readOnly && !boardControlMinimized" class="board-target-controls board-slot-controls inline-prompt-controls">
-        <span v-if="mobileLandscapeViewport" class="inline-prompt-brief" role="status" :title="inlinePromptBrief(boardSlotPrompt)">{{ inlinePromptBrief(boardSlotPrompt, true) }}</span>
+        <span v-if="mobileLandscapeViewport" class="inline-prompt-brief" role="status" :title="inlinePromptBrief(boardSlotPrompt)">
+          <b>{{ decisionTitle(boardSlotPrompt) }}</b>
+          <em v-if="inlinePromptPayment(boardSlotPrompt)">{{ inlinePromptPayment(boardSlotPrompt) }}</em>
+          <b>{{ inlinePromptBrief(boardSlotPrompt, true) }}</b>
+        </span>
         <CardImage v-if="boardSlotPreview" :card-id="boardSlotPreview.cardId" :legacy-url="boardSlotPreview.imageUrl" :alt="boardSlotPreview.name" intent="board" eager
           @mouseenter="focusCard = boardSlotPreview" @click="focusCard = boardSlotPreview" />
         <div v-if="!mobileLandscapeViewport" class="inline-prompt-copy">
@@ -2338,14 +2619,18 @@ function statusTexts(card: Card) {
         <small v-if="mobileLandscapeViewport" class="mobile-target-hand-counts" :aria-label="`对方手牌 ${viewEnemy.handCount ?? viewEnemy.hand?.length ?? 0} 张；我方手牌 ${viewMe.handCount ?? viewMe.hand?.length ?? 0} 张`">对{{ viewEnemy.handCount ?? viewEnemy.hand?.length ?? 0 }}·我{{ viewMe.handCount ?? viewMe.hand?.length ?? 0 }}</small>
         <button v-if="mobileLandscapeViewport" ref="inlinePromptInfoTrigger" type="button" @click="openInlinePromptInfo">任务说明</button>
         <button v-if="mobileLandscapeViewport" class="board-control-minimize" type="button" @click="boardControlMinimized = true">最小化</button>
-        <button v-if="boardSlotPrompt.validChoices.includes('skip')"
+        <button v-if="boardSlotPrompt.validChoices.includes('skip')" :disabled="decisionLocked"
           @click="continuePrompt(boardSlotPrompt, { cardInstanceIds: ['skip'] })">{{ promptChoiceText(boardSlotPrompt, 'skip', '取消') }}</button>
       </div></BattleDockPortal>
       <Teleport to="body" :disabled="!paymentDock">
       <BattleDockPortal lane="context"><div v-if="resourceSelectionPrompt && !readOnly && !boardControlMinimized" class="board-target-controls resource-payment-controls inline-prompt-controls"
         :class="{ 'payment-docked': paymentDock }" :style="paymentDock"
         data-tutorial-anchor="payment-panel" :data-tutorial-prompt-id="resourceSelectionPrompt.promptId">
-        <span v-if="mobileLandscapeViewport" class="inline-prompt-brief" role="status" :title="inlinePromptBrief(resourceSelectionPrompt)">{{ inlinePromptBrief(resourceSelectionPrompt, true) }}</span>
+        <span v-if="mobileLandscapeViewport" class="inline-prompt-brief" role="status" :title="inlinePromptBrief(resourceSelectionPrompt)">
+          <b>{{ decisionTitle(resourceSelectionPrompt) }}</b>
+          <em v-if="inlinePromptPayment(resourceSelectionPrompt)">{{ inlinePromptPayment(resourceSelectionPrompt) }}</em>
+          <b>{{ inlinePromptBrief(resourceSelectionPrompt, true) }}</b>
+        </span>
         <div v-if="paymentDock" class="inline-prompt-copy">
           <div class="inline-prompt-operation"><strong>{{ inlinePromptTitle(resourceSelectionPrompt) }}</strong></div>
           <span v-if="paymentDockSituation(resourceSelectionPrompt)">{{ paymentDockSituation(resourceSelectionPrompt) }}</span>
@@ -2368,9 +2653,9 @@ function statusTexts(card: Card) {
         <button v-if="mobileLandscapeViewport" ref="inlinePromptInfoTrigger" type="button" @click="openInlinePromptInfo">任务说明</button>
         <button v-if="mobileLandscapeViewport" class="board-control-minimize" type="button" @click="boardControlMinimized = true">最小化</button>
         <button v-if="paymentDock" type="button" class="payment-fold" aria-label="最小化弹框" title="最小化" @click="boardControlMinimized = true">—</button>
-        <button v-if="resourceSelectionPrompt.validChoices.includes('skip')" @click="confirmResourcePayment(true)">{{ promptChoiceText(resourceSelectionPrompt, 'skip', '不发动') }}</button>
-        <button v-if="resourceSelectionPrompt.validChoices.includes('cancel')" @click="cancelResourcePayment">{{ promptChoiceText(resourceSelectionPrompt, 'cancel', resourceSelectionPrompt.data?.cancel ?? '取消打出') }}</button>
-        <button class="primary" data-tutorial-action="confirm-payment" :disabled="paymentResourceIds.length < resourceSelectionPrompt.minChoose || paymentResourceIds.length > resourceSelectionPrompt.maxChoose"
+        <button v-if="resourceSelectionPrompt.validChoices.includes('skip')" :disabled="decisionLocked" @click="confirmResourcePayment(true)">{{ promptChoiceText(resourceSelectionPrompt, 'skip', '不发动') }}</button>
+        <button v-if="resourceSelectionPrompt.validChoices.includes('cancel')" :disabled="decisionLocked" @click="cancelResourcePayment">{{ promptChoiceText(resourceSelectionPrompt, 'cancel', resourceSelectionPrompt.data?.cancel ?? '取消打出') }}</button>
+        <button class="primary" data-tutorial-action="confirm-payment" :disabled="!canConfirmSelection(resourceSelectionPrompt, paymentResourceIds)"
           @click="confirmResourcePayment(false)">{{ resourceSelectionPrompt.kind === 'resource-return' || resourceSelectionPrompt.data?.choiceMode === 'resource-return'
             ? '确认返还'
             : resourceSelectionPrompt.kind === 'resource-payment' || resourceSelectionPrompt.data?.choiceMode === 'resource-payment'
@@ -2604,3 +2889,6 @@ function statusTexts(card: Card) {
 </style>
 <style scoped src="./GameBoard.mobile.css"></style>
 <style src="./GameBoard.portrait.css"></style>
+<style src="./GameBoard.short.css"></style>
+<style src="./GameBoard.hand.css"></style>
+<style src="./GameBoard.detail.css"></style>

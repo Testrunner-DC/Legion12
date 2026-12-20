@@ -102,6 +102,8 @@ let gameStateCardFrameRecoveryTimer: ReturnType<typeof setTimeout> | null = null
 const gameStateCardFrameRecovery = new GameStateCardFrameRecovery()
 let tutorialCreated: ((current: ActiveTutorialState) => void) | undefined
 let pendingActionEnvelope: null | Record<string, unknown> = null
+// This binding is local. The retry must retain the original wire payload and request id.
+let pendingGameMatchId: string | undefined
 let pendingActionResentAttempt = -1
 let lastGameStateEnvelope: any = null
 let retiredObservation: null | { roomCode: string; matchId: string; assignedMatchId: string } = null
@@ -252,12 +254,29 @@ function createActionRequestId() {
 }
 
 const tutorialLessonIds = new Set<TutorialLessonId>(['deploy', 'move', 'combat', 'response', 'preparation', 'finale', 'breach', 'ambush', 'last-stand', 'command'])
+// Keep wire validation independent of the challenge page and its display text.
+const soloLessons = new Map<string, TutorialLessonId>([
+  ['A1', 'deploy'], ['A2', 'move'], ['A3', 'breach'],
+  ['B1', 'ambush'], ['B2', 'response'], ['B3', 'response'],
+])
+function validSolo(value: NonNullable<TutorialProjection['solo']>, lesson: unknown) {
+  if (!value || value.version !== 1 || soloLessons.get(value.goal) !== lesson) return false
+  if (value.status === 'pending') return value.completed == null && value.step == null
+  if (typeof value.step !== 'string' || !value.step || value.step.length > 80) return false
+  if (value.status === 'unknown' || value.status === 'unsaved') return value.completed == null
+  return (value.status === 'achieved' || value.status === 'missed')
+    && typeof value.completed === 'number' && Number.isInteger(value.completed)
+    && value.completed >= (value.status === 'achieved' ? 1 : 0) && value.completed <= soloLessons.size
+}
+
 function tutorialProjection(value: unknown): TutorialProjection | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const candidate = value as Partial<TutorialProjection>
   if (!tutorialLessonIds.has(candidate.lessonId as TutorialLessonId) || ![1, 2].includes(candidate.version as number)
     || typeof candidate.stepId !== 'string' || !candidate.stepId.trim() || candidate.stepId.length > 128
     || (candidate.status !== 'active' && candidate.status !== 'completed')) return null
+  if (candidate.solo != null && !validSolo(candidate.solo, candidate.lessonId)) return null
+  const solo = candidate.solo ?? undefined
   if (candidate.version === 2) {
     const focus = candidate.focus
     const keys = ['artifactInstanceId', 'counterInstanceId', 'costCardInstanceId', 'legionInstanceId'] as const
@@ -267,10 +286,10 @@ function tutorialProjection(value: unknown): TutorialProjection | null {
         || !focus[key]!.trim() || focus[key]!.length > 128))) return null
     return { lessonId: 'response', version: 2, recipeId: 'public-response-v1',
       focus: Object.fromEntries(keys.map(key => [key, focus[key]])) as NonNullable<TutorialProjection['focus']>,
-      stepId: candidate.stepId.trim(), status: candidate.status }
+      stepId: candidate.stepId.trim(), status: candidate.status, ...(solo && { solo }) }
   }
   return { lessonId: candidate.lessonId as TutorialLessonId, version: 1,
-    stepId: candidate.stepId.trim(), status: candidate.status }
+    stepId: candidate.stepId.trim(), status: candidate.status, ...(solo && { solo }) }
 }
 
 // Transport ownership stays with the envelope. Feedback must never unlock or replay it.
@@ -310,6 +329,7 @@ function completePendingAction(responseRequestId: unknown, received: number, res
   if (negotiatedRequestIds
     && String(responseRequestId || '') !== String(pendingActionEnvelope.requestId || '')) return
   pendingActionEnvelope = null
+  pendingGameMatchId = undefined
   tutorialCreated = undefined
   pendingActionResentAttempt = -1
   l12State.pendingAction = false
@@ -319,6 +339,7 @@ function completePendingAction(responseRequestId: unknown, received: number, res
 
 function cancelPendingAction() {
   pendingActionEnvelope = null
+  pendingGameMatchId = undefined
   tutorialCreated = undefined
   pendingActionResentAttempt = -1
   l12State.pendingAction = false
@@ -1192,6 +1213,7 @@ export function connect(): Promise<void> {
             && l12State.recoveryPhase === 'snapshot-mismatch'
             && (!incoming.roomCode || l12State.room?.roomCode === incoming.roomCode)
           lastGameStateEnvelope = freezePublishedFrame(message)
+          if (pendingGameMatchId && incoming.matchId !== pendingGameMatchId) cancelPendingAction()
           l12State.game = incoming
           if (current && current.matchId !== incoming.matchId) chatResource.retireOpponent(current.matchId)
           if (incoming.phase === 'GameOver') chatResource.retireOpponent(incoming.matchId)
@@ -1503,7 +1525,7 @@ export const createSandbox = (playerDeck?: SavedL12Deck, opponentDeck?: SavedL12
   l12State.refereeControlsEnabled = false
   send({ type: 'createSandbox', request: { playerDeck, opponentDeck, disasterMode } })
 }
-export function createTutorial(lessonId: TutorialLessonId, onCreated?: (current: ActiveTutorialState) => void) {
+export function createTutorial(lessonId: TutorialLessonId, onCreated?: (current: ActiveTutorialState) => void, soloId?: string) {
   if (!tutorialLessonIds.has(lessonId)) return null
   if (!l12State.tutorialAvailable) { l12State.notice = '教学暂未在当前服务器开放'; return null }
   if (l12State.status !== 'online' || l12State.socket?.readyState !== WebSocket.OPEN) {
@@ -1524,6 +1546,7 @@ export function createTutorial(lessonId: TutorialLessonId, onCreated?: (current:
   l12State.pendingAction = true
   tutorialCreated = onCreated
   pendingActionEnvelope = { type: 'createTutorial', lessonId, requestId }
+  if (soloId) pendingActionEnvelope.soloId = soloId
   send(pendingActionEnvelope)
   armPendingActionNotice()
   if (l12State.socket?.readyState !== WebSocket.OPEN) cancelPendingAction()
@@ -1610,6 +1633,7 @@ export const leaveRoom = () => {
 export function gameAction(command: Record<string, unknown>) {
   if (l12State.spectating || l12State.pendingAction) return
   l12State.pendingAction = true
+  pendingGameMatchId = l12State.game?.matchId
   pendingActionEnvelope = { type: 'gameAction', requestId: createActionRequestId(), command }
   send(pendingActionEnvelope)
   armPendingActionNotice()

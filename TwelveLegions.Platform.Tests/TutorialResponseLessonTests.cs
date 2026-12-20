@@ -27,6 +27,53 @@ public sealed class TutorialResponseLessonTests
         Assert.Empty(await f.Recorder.ListMatchesForAccountAsync(f.AccountId, "learner"));
     }
 
+    [Theory]
+    [InlineData("double")]
+    [InlineData("delayed")]
+    [InlineData("reconnect")]
+    public async Task ExplicitPaymentReplayKeepsOneCommitAndTwoSpentMorale(string mode)
+    {
+        await using var f = await TutorialRoomLifecycleTests.Fixture.Create();
+        var initial = await f.Start("response");
+        await ReachCover(f, initial);
+        var player = f.RuntimeGame().State.Players[0];
+        var card = player.Hand.Single(item => item.CardId == "ST01-10");
+        var active = player.Morale.Where(item => !item.Tapped).Select(item => item.InstanceId).ToList();
+        var payment = active.Take(2).ToList();
+        Assert.Equal(2, payment.Count);
+        var command = new L12Command("playCard", card.InstanceId, 1, 2, CardInstanceIds: payment);
+        var request = "cover-payment-" + mode;
+        var before = (await f.Recorder.LoadJournalEngineAsync(Match(initial)))!;
+        var first = f.Act(command, request);
+        var session = f.Student;
+        if (mode != "double")
+        {
+            Assert.Contains(await first, IsGame);
+            // Simulate a lost acknowledgement. The room has already committed.
+            f.Now += TimeSpan.FromSeconds(12);
+            if (mode == "reconnect")
+            {
+                f.Manager.Disconnect(session);
+                session = Guid.NewGuid();
+                Assert.True((await f.Manager.ConnectAsync(session, f.AccountId, "learner")).Recovered);
+                var recovered = TutorialRoomLifecycleTests.Message(await f.Manager.RecoveryStateAsync(session), "gameState");
+                Assert.Equal(Match(initial), Match(recovered));
+                Assert.DoesNotContain(await f.Act(command, request), IsGame);
+            }
+        }
+        var second = f.Manager.HandleActionAsync(session, JsonSerializer.SerializeToElement(command), request);
+        var replies = await Task.WhenAll(first, second);
+        foreach (var messages in replies)
+            Assert.Equal(request, TutorialRoomLifecycleTests.Message(messages, "gameState").GetProperty("requestId").GetString());
+        var after = (await f.Recorder.LoadJournalEngineAsync(Match(initial)))!;
+        Assert.Equal(before.CommandSequence + 1, after.CommandSequence);
+        Assert.Equal(after.Engine.ComputeStateHash(), f.RuntimeGame().ComputeStateHash());
+        var committed = after.Engine.State.Players[0];
+        Assert.Equal(active.Count - 2, committed.Morale.Count(item => !item.Tapped));
+        Assert.All(payment, id => Assert.True(committed.Morale.Single(item => item.InstanceId == id).Tapped));
+        Assert.Equal(card.InstanceId, committed.Field[1][2]?.InstanceId);
+    }
+
     [Fact]
     public async Task RealAfterAttackCounterKeepsDamageCostsAndDuplicateFinalRequestDoesNotAdvance()
     {
@@ -162,7 +209,7 @@ public sealed class TutorialResponseLessonTests
             { type = "createTutorial", lessonId = "response-other", requestId = "response-wire" }), out _, out _));
     }
 
-    private static async Task<JsonElement> ReachCover(TutorialRoomLifecycleTests.Fixture f, JsonElement initial)
+    internal static async Task<JsonElement> ReachCover(TutorialRoomLifecycleTests.Fixture f, JsonElement initial)
     {
         var artifactId = f.RuntimeGame().State.Players[0].Relic!.InstanceId;
         var cost = await Send(f, new("activateAbility", artifactId, Ability: "artifactSearch"), "search-start");
@@ -177,14 +224,14 @@ public sealed class TutorialResponseLessonTests
         Assert.Equal("response-cover", Step(covered));
         return covered;
     }
-    private static async Task Cover(TutorialRoomLifecycleTests.Fixture f, string counterId, bool explicitPayment)
+    internal static async Task Cover(TutorialRoomLifecycleTests.Fixture f, string counterId, bool explicitPayment)
     {
         var payment = explicitPayment ? f.RuntimeGame().State.Players[0].Morale.Where(card => !card.Tapped)
             .Take(2).Select(card => card.InstanceId).ToList() : null;
         Assert.Equal("response-end-turn", Step(await Pass(f, await Send(f,
             new("playCard", counterId, 1, 2, CardInstanceIds: payment), "cover"))));
     }
-    private static async Task<JsonElement> Window(TutorialRoomLifecycleTests.Fixture f)
+    internal static async Task<JsonElement> Window(TutorialRoomLifecycleTests.Fixture f)
     {
         var defense = await Pass(f, await Send(f, new("endTurn"), "end-turn"));
         Assert.Equal("response-defend", Step(defense));
@@ -192,7 +239,7 @@ public sealed class TutorialResponseLessonTests
         Assert.Equal("response-choose", Step(window));
         return window;
     }
-    private static async Task<JsonElement> Choice(TutorialRoomLifecycleTests.Fixture f, JsonElement state, string choice, string id)
+    internal static async Task<JsonElement> Choice(TutorialRoomLifecycleTests.Fixture f, JsonElement state, string choice, string id)
         => await Send(f, new("resolvePrompt", PromptId: Prompt(state).GetProperty("promptId").GetString(), CardInstanceIds: [choice]), id);
     private static async Task<JsonElement> Pass(TutorialRoomLifecycleTests.Fixture f, JsonElement state)
     {

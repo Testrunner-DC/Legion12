@@ -7,6 +7,16 @@
   ],
   "entries": [
     {
+      "canonical": "单人挑战",
+      "forbidden": [],
+      "basis": "修改台账 S01、SoloChallengePage.vue。自由练习与重看示例均不计入正式挑战成绩。官方规则第 49 行的试炼卡为彼界的卡牌机制，术语保留。"
+    },
+    {
+      "canonical": "复练",
+      "forbidden": [],
+      "basis": "用户对 T06 的调整及 tutorialPractice.ts 的教学开局回执。同一账号在本机再次开始同一教学段的新对局，不要求跨日。"
+    },
+    {
       "canonical": "彼界",
       "forbidden": [
         "异世界"

@@ -9,7 +9,7 @@ public sealed partial class L12RoomManager
 {
     // Local teaching is opt-in. Deployment policy keeps this flag off outside the test service.
     public bool TutorialAvailable { get; }
-    private sealed record TutorialCreateReceipt(string RoomCode, string MatchId, string LessonId);
+    private sealed record TutorialCreateReceipt(string RoomCode, string MatchId, string LessonId, string? SoloId);
     private sealed class TutorialDeckSnapshot
     {
         public int SchemaVersion { get; init; }
@@ -31,6 +31,7 @@ public sealed partial class L12RoomManager
     private sealed class TutorialContext(string lessonId)
     {
         public string LessonId { get; } = lessonId;
+        public SoloAttempt? Solo { get; set; }
         public string StepId { get; set; } = lessonId switch
             {
                 "combat" => "attack",
@@ -61,7 +62,7 @@ public sealed partial class L12RoomManager
         if (room.Tutorial is not { } lesson) return null;
         var status = lesson.StepId == "completed" ? "completed" : "active";
         if (lesson.LessonId != "response")
-            return new { lessonId = lesson.LessonId, version = 1, stepId = lesson.StepId, status };
+            return new { lessonId = lesson.LessonId, version = 1, stepId = lesson.StepId, status, solo = lesson.Solo?.View };
 
         var state = room.Game!.State;
         var own = state.Players[0];
@@ -93,6 +94,7 @@ public sealed partial class L12RoomManager
             lessonId = lesson.LessonId,
             version = 2,
             recipeId = "public-response-v1",
+            solo = lesson.Solo?.View,
             stepId = lesson.StepId,
             status,
             focus = new
@@ -106,9 +108,11 @@ public sealed partial class L12RoomManager
     }
 
     public async Task<IReadOnlyList<OutgoingMessage>> CreateTutorialAsync(Guid sessionId,
-        string lessonId, string? requestId)
+        string lessonId, string? requestId, string? soloId = null)
     {
         requestId = NormalizeActionRequestId(requestId);
+        if (soloId is not null && (SoloLesson(soloId) is not { } requiredLesson || requiredLesson != lessonId))
+            return Error(sessionId, "题目与教学场景不符，请重新选择题目。", "tutorialRejected", requestId);
         if (!TutorialAvailable) return Error(sessionId, "教学尚未开放", "tutorialUnavailable", requestId);
         if (requestId is null || lessonId is not
             ("deploy" or "move" or "combat" or "response" or "preparation" or "command" or "finale" or "breach" or "ambush" or "last-stand"))
@@ -125,7 +129,7 @@ public sealed partial class L12RoomManager
                 return Error(sessionId, "请先登录有效账号", "tutorialRejected", requestId);
             if (session.TutorialRequests.TryGetValue(requestId, out var receipt))
             {
-                if (receipt.LessonId != lessonId || session.RoomCode != receipt.RoomCode
+                if (receipt.SoloId != soloId || receipt.LessonId != lessonId || session.RoomCode != receipt.RoomCode
                     || !_rooms.TryGetValue(receipt.RoomCode, out var prior))
                     return Error(sessionId, "该教学请求已结束或已用于其他关卡，请重新进入", "tutorialRequestExpired", requestId);
                 // Do not hold the global recovery gate while waiting for one busy room. A retry
@@ -169,6 +173,8 @@ public sealed partial class L12RoomManager
             try
             {
                 room.Game = BuildTutorialGame(room, session.Name, opponent.Name, studentDeck, opponentDeck, policy);
+                if (soloId is not null)
+                    room.Tutorial!.Solo = new SoloAttempt(soloId, session.AccountId!);
                 // Exactly the trusted, legally reached state is checkpoint zero. All subsequent
                 // student and scripted-opponent commands use the existing durable Journal path.
                 initializationStage = "start-recording";
@@ -187,7 +193,7 @@ public sealed partial class L12RoomManager
             session.RoomCode = room.Code;
             session.PlayerIndex = 0;
             session.CustomDeck = studentDeck;
-            session.TutorialRequests[requestId] = new(room.Code, room.Game!.State.MatchId, lessonId);
+            session.TutorialRequests[requestId] = new(room.Code, room.Game!.State.MatchId, lessonId, soloId);
             if (session.TutorialRequests.Count > 32)
                 session.TutorialRequests.Remove(session.TutorialRequests.Keys.First());
             room.Closed = false;
@@ -731,6 +737,17 @@ public sealed partial class L12RoomManager
     {
         if (room.Tutorial is not { } lesson) return null;
         if (lesson.Frozen) return "本关记录未能完成，请退出后重开本关";
+        if (lesson.Solo is { } attempt)
+        {
+            if (attempt.Done) return "本题已结束，请返回单人挑战或重新挑战。";
+            if (command.Type == "attack" && command.Target?.Type != "master")
+                return "本题需要进攻对方主宰，请重新选择目标。";
+            if (command.Type is "playCard" or "move" && command.Row is int r && command.Slot is int s
+                && r >= 0 && r < room.Game!.State.Players[0].Field.Length
+                && s >= 0 && s < room.Game.State.Players[0].Field[r].Length
+                && room.Game.State.Players[0].Field[r][s] is not null)
+                return "该位置已有军团，请重新选择空格。";
+        }
         if (command.Type == "surrender") return null;
         if (lesson.LessonId == "command")
             return CommandLessonError(lesson, room.Game!.State, command);

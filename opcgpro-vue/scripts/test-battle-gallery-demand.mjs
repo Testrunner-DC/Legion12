@@ -39,7 +39,7 @@ const ready = { value: false }
 const arts = { value: [] }, pending = deferred()
 let requests = 0, binding
 const reader = new Function('createBattleGalleryReader', 'battleGalleryDetailDemand', 'alternateArtApi',
-  'publicAlternateArts', 'mobileLandscapeViewport', 'mobileInspectorOpen', 'focusCard', 'inspectorFocusCard', 'galleryViewportReady', 'watch',
+  'publicAlternateArts', 'mobileLandscapeViewport', 'mobileInspectorOpen', 'explicitFace', 'inspectorFace', 'galleryViewportReady', 'watch',
   `${compile(`const ${init.getText(tree)};\n${watcher.getText(tree)};`)}\nreturn publicGalleryRead`)(
   helper.createBattleGalleryReader, helper.battleGalleryDetailDemand,
   { gallery: () => { requests++; return pending.promise } }, arts, mobile, opened, focus, inspector, ready,
@@ -111,7 +111,7 @@ for (const initialFocus of ['replay', 'prompt-auto']) {
   let scheduledReads = 0
   const scheduled = helper.createBattleGalleryReader(() => { scheduledReads++; return Promise.resolve(metadata) }, () => {})
   scope.run(() => new Function('battleGalleryDetailDemand', 'publicGalleryRead', 'galleryViewportReady',
-    'mobileLandscapeViewport', 'mobileInspectorOpen', 'focusCard', 'inspectorFocusCard', 'watch',
+    'mobileLandscapeViewport', 'mobileInspectorOpen', 'explicitFace', 'inspectorFace', 'watch',
     compile(watcher.getText(tree)))(helper.battleGalleryDetailDemand, scheduled, r, m, o, f, i, Vue.watch))
   await Vue.nextTick(); await Promise.resolve()
   assert.equal(scheduledReads, 0, 'setup-time focus cannot authorize a read before layout is ready')

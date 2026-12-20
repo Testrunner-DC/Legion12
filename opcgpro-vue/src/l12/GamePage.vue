@@ -24,6 +24,8 @@ import { connect, createTutorial, send } from './net'
 import { tournamentRoomLoadingState } from './tournamentRoomLoadingState'
 import { platformState } from './platform'
 import { tutorialSceneSequence, guidedTutorialPersistenceState, loadGuidedTutorialProgress, recordGuidedSceneReview, retryGuidedTutorialProgress } from './tutorial/tutorialProgress'
+import SoloResult from './tutorial/SoloResult.vue'
+import { challengeId, currentPractice, practiceCreated, practiceFrom, type Practice } from './tutorial/tutorialPractice'
 import { tutorialHandoffDecision, isTutorialTrial, type TutorialHandoffBinding } from './tutorial/tutorialCourse'
 import type { TutorialLessonId } from './types'
 
@@ -51,13 +53,19 @@ const tutorial = computed(() => {
 const SampleControls = import.meta.env.MODE === 'testrun'
   ? defineAsyncComponent(() => import('./tutorial/G01Controls.vue')) : null
 const sample = computed(() => import.meta.env.MODE === 'testrun' ? runTarget(tutorial.value) : null)
+const practice = computed(() => currentPractice(tutorial.value))
+const soloResult = computed(() => tutorial.value?.solo?.status !== 'pending' ? tutorial.value?.solo : undefined)
+function viewRelated(id: string) {
+  const related = practiceFrom({ from: 'solo', entry: id })
+  if (related && beginTutorialHandoff(null) && tutorialTransition.value) tutorialTransition.value.practice = related
+}
 const standalone = computed(() => isTutorialTrial(tutorial.value?.lessonId))
 const campaign = computed(() => !sample.value && !!tutorial.value && tutorialSceneSequence.includes(tutorial.value.lessonId))
 const campaignResult = computed(() => campaign.value && tutorial.value?.status === 'completed')
 const lateralMove = computed(() => tutorial.value?.lessonId === 'move' && campaignResult.value
   && !game.value?.players[game.value.you]?.field[0]?.some(c => c?.cardId === 'ST01-05'))
 const receiptReady = computed(() => !!tutorial.value && acceptedTutorialHandoffIdentity.value === tutorialCompletionIdentity(tutorial.value))
-const tutorialTransition = ref<{ binding: TutorialHandoffBinding; target: TutorialLessonId | null; sample?: boolean; phase: 'leaving' | 'creating' } | null>(null)
+const tutorialTransition = ref<{ binding: TutorialHandoffBinding; target: TutorialLessonId | null; sample?: boolean; practice: Practice | null; phase: 'leaving' | 'creating' } | null>(null)
 const tutorialPresentationBusy = ref(false)
 const tutorialProgressUnsaved = ref(false)
 const tutorialProgressRetryIdentity = ref('')
@@ -76,7 +84,7 @@ function clearExpectedTutorialExitNotice() {
 function beginTutorialHandoff(target: TutorialLessonId | null) {
   const current = tutorial.value
   if (!current || tutorialTransition.value || l12State.pendingAction) return false
-  tutorialTransition.value = { target, phase: 'leaving', binding: {
+  tutorialTransition.value = { target, practice: practice.value, phase: 'leaving', binding: {
     accountId: current.accountId, token: platformState.token || '', sessionId: current.sessionId,
     connectionGeneration: current.connectionGeneration, roomCode: current.roomCode, matchId: current.matchId,
   } }
@@ -95,14 +103,14 @@ const tutorialFinaleExitBlocked = computed(() => Boolean(tutorial.value?.lessonI
     || tutorialTransition.value || acceptedTutorialHandoffIdentity.value !== tutorialCompletionIdentity(tutorial.value))))
 function continueTutorialMainline() {
   const current = tutorial.value
-  if (!campaign.value || lateralMove.value) return
+  if (practice.value || !campaign.value || lateralMove.value) return
   if (current?.status !== 'completed' || current.stepId !== 'completed' || tutorialTransition.value
     || l12State.pendingAction || l12State.status !== 'online' || tutorialPresentationBusy.value) return
   const identity = tutorialCompletionIdentity(current)
   if (acceptedTutorialHandoffIdentity.value === identity) return
   // Called only when the exact connected tutorial projection reports the committed step complete.
   // Clicks, command sends and timers never record learning completion.
-  const saved = recordGuidedSceneReview(current, {
+  recordGuidedSceneReview(current, {
     accountId: platformState.account?.id || '', sessionId: l12State.sessionId,
     connectionGeneration: l12State.connectionGeneration, matchId: game.value?.matchId || '',
   })
@@ -114,7 +122,6 @@ function continueTutorialMainline() {
     l12State.notice = '学习进度暂时无法确认，请重试。'
     return
   }
-  if (!saved) l12State.notice = '本机暂时无法保存进度，当前学习仍可继续。'
   acceptedTutorialHandoffIdentity.value = identity
   tutorialProgressRetryIdentity.value = ''
 }
@@ -172,7 +179,8 @@ function createGameOverPresentationHandoff() {
 }
 function retryTutorialProgressSave() {
   const current = tutorial.value
-  if (current && tutorialProgressRetryIdentity.value === tutorialCompletionIdentity(current)) {
+  if (!current || practice.value || current.accountId !== platformState.account?.id) return
+  if (tutorialProgressRetryIdentity.value === tutorialCompletionIdentity(current)) {
     continueTutorialMainline()
     return
   }
@@ -198,9 +206,10 @@ function exitTutorialMainline() {
   const ownTransition = transition && platformState.account?.id === transition.binding.accountId
     && platformState.token === transition.binding.token && l12State.sessionId === transition.binding.sessionId
     && l12State.connectionGeneration === transition.binding.connectionGeneration
+  const source = ownTransition ? transition.practice : practice.value
   clearTutorialTransition()
   if (tutorial.value || ownTransition && (!l12State.room || l12State.room.tutorial?.lessonId === transition?.target)) leaveRoom()
-  void router.push(transition?.sample ? '/sandbox' : '/battle/tutorial')
+  void router.push(transition?.sample ? '/sandbox' : source?.destination ?? '/battle/tutorial')
 }
 watch(() => [tutorialTransition.value?.phase, platformState.account?.id, platformState.token,
   l12State.accountId, l12State.sessionId, l12State.connectionGeneration, l12State.status,
@@ -237,11 +246,11 @@ watch(() => [tutorialTransition.value?.phase, platformState.account?.id, platfor
     clearTutorialTransition(); l12State.notice = '账号、连接或场面已变化，请回到教学主线继续。'; return
   }
   if (decision !== 'ready') return
-  if (!transition.target) { clearExpectedTutorialExitNotice(); clearTutorialTransition(); void router.push(transition.sample ? '/sandbox' : '/battle/tutorial'); return }
+  if (!transition.target) { clearExpectedTutorialExitNotice(); clearTutorialTransition(); void router.push(transition.sample ? '/sandbox' : transition.practice?.destination ?? '/battle/tutorial'); return }
   transition.phase = 'creating'
   if (import.meta.env.MODE === 'testrun' && transition.sample) {
     if (!startRun('manual')) { clearTutorialTransition(); void router.push('/sandbox') }
-  } else if (!createTutorial(transition.target)) clearTutorialTransition()
+  } else if (!createTutorial(transition.target, practiceCreated(transition.practice, transition.binding.accountId, transition.target), challengeId(transition.practice))) clearTutorialTransition()
 }, { flush: 'post' })
 onBeforeUnmount(clearTutorialTransition)
 const agreedDraw = computed(() => game.value?.phase === 'GameOver' && game.value.winner == null
@@ -440,6 +449,9 @@ async function retryGameLoad() {
       <button v-if="sample" class="balanced-copy-button" aria-label="返回测试沙盒" @click="leaveSample()">
         <span class="route-label" aria-hidden="true"><span>返回</span><span>沙盒</span></span>
       </button>
+      <button v-else-if="practice" class="balanced-copy-button" :aria-label="practice.label" @click="returnToLobby">
+        <span class="route-label"><span>返回</span><span>{{ practice.origin === 'solo' ? '挑战' : practice.source === '快速入门' ? '入门' : practice.source }}</span></span>
+      </button>
       <button v-else class="balanced-copy-button" :aria-label="tutorial ? '返回教学主线' : l12State.room?.sandbox ? '返回测试沙盒' : '返回大厅'" @click="returnToLobby"><span class="route-label" aria-hidden="true"><span>返回</span><span>{{ tutorial ? '教学' : l12State.room?.sandbox ? '沙盒' : '大厅' }}</span></span></button>
       <button v-if="!sample && !l12State.spectating && game.phase !== 'GameOver'" class="surrender" @click="surrender">投降</button>
     </div></BattleDockPortal>
@@ -451,17 +463,20 @@ async function retryGameLoad() {
         :busy="Boolean(tutorialTransition || settingsOpen)" :presenting="tutorialPresentationBusy"
         @restart="leaveSample(true)" @exit="leaveSample()" />
     </BattleOverlayPortal>
-    <TutorialTrial v-if="!sample && tutorial && game.phase !== 'GameOver' && (standalone || tutorial.lessonId === 'command' || campaignResult || tutorial.stepId === 'response-retry')" :key="game.matchId"
+    <SoloResult v-if="soloResult && tutorial" :result="soloResult" :key="game.matchId"
+      :busy="Boolean(tutorialTransition || l12State.pendingAction || l12State.status !== 'online')"
+      @exit="exitTutorialMainline" @related="viewRelated" @retry="beginTutorialHandoff(tutorial.lessonId)" />
+    <TutorialTrial :solo="practice?.origin === 'solo'" :practice-label="practice?.label" v-if="!soloResult && !sample && tutorial && game.phase !== 'GameOver' && (standalone || tutorial.lessonId === 'command' || campaignResult || tutorial.stepId === 'response-retry')" :key="game.matchId"
       :tutorial="tutorial" :game="game"
       :busy="Boolean(tutorialTransition || l12State.pendingAction || tutorialPresentationBusy || l12State.status !== 'online')"
       :recorded="receiptReady" :wrong-row="lateralMove" :unsaved="tutorialProgressUnsaved" :retry="tutorialProgressRetryRequired"
       @save="retryTutorialProgressSave" @play="beginTutorialHandoff" @exit="exitTutorialMainline" />
-    <TutorialGuidanceOverlay v-if="!sample && tutorial && !standalone && tutorial.lessonId !== 'command' && !campaignResult && tutorial.stepId !== 'response-retry'" :tutorial="tutorial" :game="game"
+    <TutorialGuidanceOverlay v-if="!soloResult && !sample && tutorial && !standalone && tutorial.lessonId !== 'command' && !campaignResult && tutorial.stepId !== 'response-retry'" :tutorial="tutorial" :game="game"
       :busy="Boolean(tutorialTransition || l12State.pendingAction)" :presentation-busy="tutorialPresentationBusy"
       :unsaved-progress="tutorialProgressUnsaved" @retry-progress-save="retryTutorialProgressSave"
       :progress-retry-required="tutorialProgressRetryRequired"
       :accepted-handoff-identity="acceptedTutorialHandoffIdentity"
-      :connected="l12State.status === 'online'"
+      :connected="l12State.status === 'online' && (tutorial.lessonId !== 'response' || l12State.recoveryPhase === 'snapshot-acknowledged')"
       @continue-mainline="continueTutorialMainline" @restart-scene="restartTutorialScene" @exit-tutorial="exitTutorialMainline" />
     <!-- A sandbox match always exposes the panel: sandboxAction validates permission itself,
          and without an entry the creator had no way to drive either side. -->
@@ -489,10 +504,10 @@ async function retryGameLoad() {
     </Transition>
 
     <BattleOverlayPortal>    <Transition name="fade">
-      <button v-if="game.phase === 'GameOver' && gameOverPresentationReady && !osirisSequencePlaying && gameOverMinimized" class="game-over-restore" type="button" @click="gameOverMinimized = false">恢复对局结果</button>
+      <button v-if="!soloResult && game.phase === 'GameOver' && gameOverPresentationReady && !osirisSequencePlaying && gameOverMinimized" class="game-over-restore" type="button" @click="gameOverMinimized = false">恢复对局结果</button>
     </Transition>
     <Transition name="fade">
-      <div v-if="game.phase === 'GameOver' && gameOverPresentationReady && !osirisSequencePlaying && !gameOverMinimized" class="game-over"
+      <div v-if="!soloResult && game.phase === 'GameOver' && gameOverPresentationReady && !osirisSequencePlaying && !gameOverMinimized" class="game-over"
         :class="{ 'with-report': reportEnabled, neutral: game.winner == null || l12State.spectating, loss: !l12State.spectating && game.winner != null && game.winner !== game.you }"
         data-ui-contract="manual-game-over-exit" role="dialog" aria-modal="true" aria-label="对局结果">
         <button class="game-over-minimize" type="button" aria-label="最小化对局结果" @click="gameOverMinimized = true">—</button>
@@ -527,18 +542,23 @@ async function retryGameLoad() {
           <strong v-else-if="tutorial?.lessonId === 'last-stand' && game.players[game.you]?.master.hp === 0">最后 1 点血耗尽了。反击要等到进攻后，救不了这一击。</strong>
           <strong v-else>{{ playerFacingWinnerReason }}</strong>
 
-          <button v-if="tutorial?.lessonId === 'breach' && game.winner === game.you"
+          <button v-if="!practice && tutorial?.lessonId === 'breach' && game.winner === game.you"
             :disabled="Boolean(!receiptReady || tutorialTransition || l12State.pendingAction)" @click="beginTutorialHandoff('deploy')">第二幕 · 赶到前排</button>
-          <button v-if="campaignResult && (tutorialProgressUnsaved || tutorialProgressRetryRequired)" @click="retryTutorialProgressSave">进度未保存 · 重试</button>
+          <template v-if="!practice && campaignResult && (tutorialProgressUnsaved || tutorialProgressRetryRequired)">
+            <p role="status">{{ tutorialProgressRetryRequired ? '尚未确认本段进度。' : '进度仅保留在当前页面，刷新后可能丢失。' }}</p>
+            <button @click="retryTutorialProgressSave">{{ tutorialProgressRetryRequired ? '重新核对进度' : '重试保存' }}</button>
+          </template>
           <button v-if="campaign" :disabled="Boolean(tutorialTransition || l12State.pendingAction)"
             @click="restartTutorialScene">重试这一幕</button>
-          <button class="result-return" :disabled="tutorialFinaleExitBlocked" @click="returnToLobby">{{ tutorial?.lessonId === 'finale' && tutorial.status === 'completed' ? '完成教学' : tutorial ? '返回教学' : l12State.room?.sandbox ? '返回测试沙盒' : '返回大厅' }}</button>
+          <p v-if="practice?.origin === 'solo'">自由练习 · 不计挑战成绩</p>
+          <button v-if="practice" class="result-return" :disabled="Boolean(tutorialTransition || l12State.pendingAction)" @click="returnToLobby">{{ practice.label }}</button>
+          <button v-else class="result-return" :disabled="tutorialFinaleExitBlocked" @click="returnToLobby">{{ tutorial?.lessonId === 'finale' && tutorial.status === 'completed' ? '完成教学' : tutorial ? '返回教学' : l12State.room?.sandbox ? '返回测试沙盒' : '返回大厅' }}</button>
         </template>
       </div>
     </Transition>
 </BattleOverlayPortal>
   </div>
-  <main v-else-if="tutorialTransition" class="missing-game" data-tutorial-handoff="true" role="status" aria-live="polite"><h1 class="l12-waiting">正在进入下一步</h1><p>{{ tutorialTransitionSlow ? '场面衔接尚未完成，正在等待服务器确认。' : '向导正在为下一段练习准备新的场面…' }}</p><button type="button" @click="exitTutorialMainline">{{ tutorialTransition.sample ? '返回沙盒' : '退出到教学页' }}</button></main>
+  <main v-else-if="tutorialTransition" class="missing-game" data-tutorial-handoff="true" role="status" aria-live="polite"><h1 class="l12-waiting">正在进入下一步</h1><p>{{ tutorialTransitionSlow ? '场面衔接尚未完成，正在等待服务器确认。' : '向导正在为下一段练习准备新的场面…' }}</p><button type="button" @click="exitTutorialMainline">{{ tutorialTransition.sample ? '返回沙盒' : tutorialTransition.practice?.label ?? '退出到教学页' }}</button></main>
   <main v-else-if="l12State.matchFound" ref="gamePageRoot" tabindex="-1" class="missing-game" data-state="matching" role="status" aria-live="polite"><h1 class="l12-waiting">匹配成功</h1><p>正在同步对局，请稍候……</p></main>
   <main v-else ref="gamePageRoot" tabindex="-1" class="missing-game" :data-state="missingGameState.kind" role="status" aria-live="polite">
     <small>{{ missingGameState.kind === 'waiting' ? 'TOURNAMENT ROOM' : missingGameState.kind === 'loading' ? 'LOADING' : 'LOAD FAILED' }}</small>
@@ -565,7 +585,12 @@ async function retryGameLoad() {
   font-weight: 700;
   line-height: 1.4;
   color: #bcf2db;
-  border-radius: 5px;
+  border-radius: 0;
+}
+/* The inline status is already in the decision area, next to the locked
+   action. Do not cover the mobile clock with a second copy. */
+html[data-l12-mobile=true] #l12-landscape-teleports:has(.inline-prompt-controls) > .battle-action-status {
+  display:none;
 }
 /* The landscape host enables pointer events on direct children. Never intercept a press. */
 #l12-landscape-teleports > .battle-action-status { pointer-events: none; }

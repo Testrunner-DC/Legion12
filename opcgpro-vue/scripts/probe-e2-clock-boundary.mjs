@@ -227,12 +227,12 @@ try {
       assert(result.pageOverflow.x <= 1 && result.pageOverflow.y <= 1, `${profile.name}/${mode.name}: page overflow ${JSON.stringify(result.pageOverflow)}`)
       for (const expected of mode.expected) assert(result.clockText.some(text => text.includes(expected)), `${profile.name}/${mode.name}: missing ${expected}`)
       if (profile.mobile) {
-        assert.equal(result.mobileClockCount, mode.ranked ? 2 : 0, `${profile.name}/${mode.name}: mobile clocks`)
+        assert.equal(result.mobileClockCount, mode.ranked ? 1 : 0, `${profile.name}/${mode.name}: mobile clocks`)
         assert.equal(result.desktopClockCount, 0, `${profile.name}/${mode.name}: hidden desktop clocks must stay hidden`)
         if (mode.ranked) {
-          assert(result.rects.opponentClock && result.rects.myClock, `${profile.name}/${mode.name}: both clock rects required`)
-          assert(result.clockBindings[0]?.className.includes('side-opponent'), `${profile.name}/${mode.name}: opponent clock binding`)
-          assert(result.clockBindings[1]?.className.includes('side-my'), `${profile.name}/${mode.name}: my clock binding`)
+          const enemy = mode.name === 'actor-swapped'
+          assert.equal(result.clockBindings[0]?.playerIndex, enemy ? '1' : '0')
+          assert(result.clockBindings[0]?.className.includes(enemy ? 'side-opponent' : 'side-my'), profile.name + ' actor binding')
         }
       }
       if (!allowClipping) assert.equal(result.initialAncestorClipped, 0, `${profile.name}/${mode.name}: clocks must fit before scrolling`)
@@ -241,10 +241,7 @@ try {
       if (profile.name === 'mobile-667x375' && ['default', 'legal-maximum', 'reconnect-actor', 'actor-swapped', 'preparation-hidden-total', 'unranked'].includes(mode.name)) {
         await page.screenshot({ path: path.join(output, `${mode.name}-667x375.png`) })
         if (['default', 'legal-maximum'].includes(mode.name)) {
-          for (const [clockIndex, side] of ['opponent', 'my'].entries()) {
-            await page.locator('.mobile-rail-clock').nth(clockIndex).evaluate(element => element.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
-            await page.screenshot({ path: path.join(output, `${mode.name}-${side}-clock-visible-667x375.png`) })
-          }
+          await page.locator('.mobile-rail-clock').evaluate(element => element.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
           await page.locator('.mobile-battle-dock__tools').evaluate(element => { element.scrollTop = 0 })
         }
       }
@@ -264,7 +261,7 @@ try {
       const clockPositions = () => toolsScroller.locator('.mobile-rail-clock').evaluateAll(clocks =>
         clocks.map(clock => clock.getBoundingClientRect().top))
       const fixedPositions = await clockPositions()
-      assert.equal(fixedPositions.length, 2)
+      assert.equal(fixedPositions.length, 1)
       const scrollStart = await toolsScroller.evaluate(element => element.scrollTop)
       await page.mouse.wheel(0, 500)
       await page.waitForTimeout(80)

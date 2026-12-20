@@ -161,7 +161,7 @@ html[data-l12-mobile=true],
   position:absolute !important; z-index:1 !important; inset:0 0 auto !important;
   min-height:32px !important;
 }
-/* Keep both clocks in view. Only the secondary identity details may scroll. */
+/* Keep the current clock in view. Only the secondary identity details may scroll. */
 #l12-landscape-teleports .mobile-battle-dock__tools:has(.mobile-timed-clocks) {
   flex-shrink:0; overflow:visible; gap:2px;
 }
@@ -338,3 +338,128 @@ html[data-l12-mobile=true] #l12-landscape-teleports .bug-feedback-dialog header 
 html[data-l12-mobile=true] #l12-landscape-teleports .bug-feedback-dialog footer { position:sticky; bottom:-12px; padding:8px 0; background:#101820; }
 
 #l12-landscape-teleports .mobile-battle-dock > [inert] { opacity:.4; filter:grayscale(1); pointer-events:none }
+
+/* Preserve the current clock and place attacker and target beside the fold button.
+   The explanation and both decisions must fit even on a 320px high board. */
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock:has(.combat-resolution-panel) {
+  gap:2px;
+  --combat-line:15px;
+}
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock:has(.combat-resolution-panel) .mobile-battle-dock__tools { flex:none; gap:2px }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock:has(.combat-resolution-panel) .mobile-rail-clock span { display:flex; align-items:center; justify-content:center; gap:1px }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock:has(.combat-resolution-panel) .mobile-rail-clock small i { display:none }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock:has(.combat-resolution-panel) .mobile-rail-clock small { font-size:9px }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock:has(.combat-resolution-panel) .mobile-rail-clock b { font-size:10px; line-height:14px }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock:has(.combat-resolution-panel) .mobile-battle-dock__context { padding:0 }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock:has(.combat-resolution-panel) .mobile-record-trigger { display:none }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock:has(.combat-resolution-panel) .combat-presentation {
+    display:grid !important;
+    grid-template-columns:minmax(0,1fr) 32px;
+    align-items:center;
+    gap:2px;
+    padding:0 !important;
+  }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock:has(.combat-resolution-panel) .combat-decision-minimize { order:0; margin:0; height:36px }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock:has(.combat-resolution-panel) .combat-versus {
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+    gap:1px;
+    padding:0;
+    line-height:var(--combat-line);
+  }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock:has(.combat-resolution-panel) .combat-versus > :not(span) { display:none }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock:has(.combat-resolution-panel) .combat-versus span { white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock:has(.combat-resolution-panel) .combat-resolution-panel .l12-actions { gap:2px !important }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock:has(.combat-resolution-panel) .combat-resolution-panel .l12-actions > .action-actor-badge { display:none }
+
+@media (min-height:370px) {
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock:has(.combat-resolution-panel) .combat-versus > b { display:flex; font-size:12px; justify-content:center; padding:2px }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock:has(.combat-resolution-panel) .combat-versus > b small { font-size:10px }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock:has(.combat-resolution-panel) .combat-versus { gap:3px; font-size:11px }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock:has(.combat-resolution-panel) .mobile-rail-clock b { font-size:11px; line-height:18px }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock:has(.combat-resolution-panel) .combat-decision-minimize { min-height:44px }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock:has(.combat-resolution-panel) .combat-presentation { grid-template-columns:minmax(0,1fr) 36px }
+}
+
+/* Reserve progress even when the source or cost needs the full explanation. */
+html[data-l12-mobile=true] #l12-landscape-teleports .mobile-battle-dock .inline-prompt-controls > .inline-prompt-brief {
+  display:flex; gap:5px; align-items:center; max-height:none; line-height:18px; font-size:12px;
+}
+html[data-l12-mobile=true] #l12-landscape-teleports .inline-prompt-brief > :is(b,em) { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; min-width:0; }
+html[data-l12-mobile=true] #l12-landscape-teleports .inline-prompt-brief b:first-child { flex:1; text-align:left }
+html[data-l12-mobile=true] #l12-landscape-teleports .inline-prompt-brief em { max-width:46%; font-style:normal; color:#f3ce82 }
+html[data-l12-mobile=true] #l12-landscape-teleports .inline-prompt-brief b:last-child { flex:none; color:#96eee1 }
+html[data-l12-mobile=true]:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock .inline-prompt-controls > .inline-prompt-brief {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:0; font-size:11px; line-height:14px;
+}
+html[data-l12-mobile=true]:not([data-l12-battle-portrait]) #l12-landscape-teleports .inline-prompt-brief em { max-width:100% }
+html[data-l12-mobile=true] #l12-landscape-teleports .inline-prompt-controls .mobile-target-hand-counts { display:none }
+html[data-l12-mobile=true] #l12-landscape-teleports .decision-targets { display:grid; gap:4px; margin-bottom:6px }
+html[data-l12-mobile=true] #l12-landscape-teleports .decision-targets > div { display:flex; gap:4px }
+html[data-l12-mobile=true] #l12-landscape-teleports .decision-targets button { min-height:44px; min-width:48px; padding:6px; font-size:13px; color:#e6eded; background:#11191e; border:1px solid #557575; border-radius:0 }
+html[data-l12-mobile=true] #l12-landscape-teleports .decision-targets button:first-child { flex:1; text-align:left }
+html[data-l12-mobile=true] #l12-landscape-teleports .decision-targets button[aria-pressed=true] { color:#ffdf97; border-color:#d8ae5b; background:#302819 }
+html[data-l12-mobile=true] #l12-landscape-teleports .decision-targets button:disabled:not([aria-pressed=true]) { color:#97a5a7 }
+
+/* The clock and the decision stay visible even on a 568 x 320 screen. */
+html[data-l12-mobile=true]:not([data-l12-battle-portrait]) #l12-landscape-teleports:has(.inline-prompt-controls) :is(.mobile-morale-overlay,.mobile-card-inspector).mobile-safe-overlay {
+  left:calc(50% - var(--l12-mobile-dock-width) / 2)!important;
+  width:min(540px, var(--l12-viewport-width) - var(--l12-mobile-dock-width) - 22px)!important;
+  max-height:calc(var(--l12-viewport-height) - 22px)!important;
+}
+html[data-l12-mobile=true][data-l12-battle-portrait] #l12-landscape-teleports:has(.inline-prompt-controls) :is(.mobile-morale-overlay,.mobile-card-inspector).mobile-safe-overlay {
+  max-height:calc(var(--l12-viewport-height) - 106px)!important;
+}
+html[data-l12-mobile=true] #l12-landscape-teleports:has(.inline-prompt-controls):has(.mobile-card-inspector,.mobile-morale-overlay) .mobile-card-inspector-handle-global,
+html[data-l12-mobile=true]:not([data-l12-battle-portrait]) #l12-landscape-teleports:has(.mobile-card-inspector) .mobile-card-inspector-handle-global.open { visibility:hidden }
+html[data-l12-mobile=true] #l12-landscape-teleports .mobile-card-inspector header button { min-height:44px }
+html[data-l12-mobile=true] #l12-landscape-teleports:has(.mobile-card-inspector) .tutorial-guidance-shell.coach,
+html[data-l12-mobile=true] #l12-landscape-teleports:has(.mobile-card-inspector) .tutorial-guide-layer.coach { visibility:hidden }
+html[data-l12-mobile=true] #l12-landscape-teleports:has(.inline-prompt-controls) .mobile-card-inspector header button { min-height:44px }
+html[data-l12-mobile=true] #l12-landscape-teleports .mobile-morale-overlay :is(button,.mobile-morale-choice) { border-radius:0!important }
+html[data-l12-mobile=true] #l12-landscape-teleports .inline-prompt-info-body .inline-info-operation { margin-right:6px }
+html[data-l12-mobile=true] #l12-landscape-teleports .inline-prompt-info-body p { padding:3px 6px; margin-bottom:4px }
+html[data-l12-mobile=true] #l12-landscape-teleports .inline-prompt-info-body p.inline-info-legal { flex-flow:row wrap; column-gap:8px }
+html[data-l12-mobile=true] #l12-landscape-teleports .mobile-morale-prompt.inline-prompt-copy { display:flex; flex-direction:column; overflow:auto }
+html[data-l12-mobile=true] #l12-landscape-teleports .mobile-morale-prompt .inline-prompt-payment { order:-1; color:#f3ce82 }
+html[data-l12-mobile=true] #l12-landscape-teleports .inline-prompt-controls > .board-control-minimize + .primary { grid-column:1/-1 }
+html[data-l12-mobile=true][data-l12-viewport] #l12-landscape-teleports:has(.inline-prompt-controls) .mobile-morale-overlay.mobile-safe-overlay:not(.minimized) {
+  /* The shared record sheet uses size containment. Let these short
+     interactive sheets measure their children on the vertical axis. */
+  container-type:inline-size;
+  height:fit-content!important; min-height:0!important;
+}
+html[data-l12-mobile=true] #l12-landscape-teleports .mobile-morale-overlay .mobile-morale-picker { flex:0 1 auto!important; min-height:66px }
+html[data-l12-mobile=true] #l12-landscape-teleports .mobile-morale-overlay .mobile-morale-prompt.inline-prompt-copy { flex:0 1 auto!important; min-height:40px }
+html[data-l12-mobile=true] #l12-landscape-teleports .mobile-morale-overlay .mobile-morale-actions { flex:none }
+
+/* Keep the two action rows reachable without scrolling a short side rail. */
+html[data-l12-mobile=true] #l12-landscape-teleports .mobile-battle-dock .inline-prompt-controls > button,
+html[data-l12-mobile=true] #l12-landscape-teleports .mobile-morale-overlay :is(header,footer) button {
+  min-width:44px!important; min-height:44px!important; border-radius:0;
+}
+html[data-l12-mobile=true]:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock:has(.inline-prompt-controls) {
+  gap:2px;
+}
+html[data-l12-mobile=true]:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock:has(.inline-prompt-controls) .mobile-rail-clock span {
+  display:flex; align-items:center; justify-content:center; gap:1px;
+}
+html[data-l12-mobile=true]:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock:has(.inline-prompt-controls) .mobile-rail-clock small { font-size:9px }
+html[data-l12-mobile=true]:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock:has(.inline-prompt-controls) .mobile-rail-clock small i { display:none }
+html[data-l12-mobile=true]:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock:has(.inline-prompt-controls) .mobile-rail-clock b { font-size:10px }
+html[data-l12-mobile=true] #l12-landscape-teleports .mobile-morale-overlay button:focus-visible {
+  outline:2px solid #ffd979; outline-offset:-3px;
+}
+html[data-l12-mobile=true] #l12-landscape-teleports .mobile-morale-overlay header > :is(div:first-child,h2) {
+  min-width:0; overflow-wrap:anywhere;
+}
+html[data-l12-mobile=true] #l12-landscape-teleports .mobile-morale-overlay header button { flex:none }
+@media (prefers-reduced-motion:reduce) {
+  html[data-l12-mobile=true] #l12-landscape-teleports :is(.mobile-card-inspector,.mobile-morale-overlay,.inline-prompt-controls,.waiting-panel),
+  html[data-l12-mobile=true] #l12-landscape-teleports :is(.mobile-card-inspector,.mobile-morale-overlay,.inline-prompt-controls,.waiting-panel) * {
+    animation:none!important; transition:none!important; scroll-behavior:auto!important;
+  }
+}
+html[data-l12-mobile=true] #l12-landscape-teleports .mobile-morale-overlay .mobile-morale-choice.selected::after {
+  right:0; bottom:0; border-radius:0;
+}

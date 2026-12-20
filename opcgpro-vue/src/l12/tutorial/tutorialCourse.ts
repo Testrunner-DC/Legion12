@@ -5,11 +5,11 @@ export function isTutorialTrial(lesson: TutorialLessonId | undefined): lesson is
 }
 
 export const tutorialChapters = [
-  { title: '只差两击', first: 'breach', card: 'ST01-05', hook: '迦具土只剩 2 点血。两张食铁兽，能在这回合结束战斗吗？' },
-  { title: '赶到前排', first: 'deploy', card: 'ST01-05', hook: '先让食铁兽登场。下一次练习换了战场，你还得让它赶到前排。' },
-  { title: '宫门夜袭', first: 'ambush', card: 'ST01-08', hook: '野猪王直奔宫门。要派聂隐娘抵挡，还是等它冲过来再反击？' },
-  { title: '伏兵从哪来', first: 'response', card: 'S01-0117', hook: '聂隐娘还在牌库里。借山河社稷图找到她，再埋下伏兵。' },
-  { title: '这次由你指挥', first: 'command', card: 'ST01-M1', hook: '从决定先后手开始。看完对手的行动，再决定怎么派兵。' },
+  { title: '只差两击', first: 'breach', card: 'ST01-05', hook: '让对方主宰的血量降到 0 就能获胜。迦具土只剩 2 点血，两张食铁兽能做到吗？' },
+  { title: '赶到前排', first: 'deploy', card: 'ST01-05', hook: '刚才的食铁兽已在前排。这次先用士气让它登场，再换一处战场练习移动。' },
+  { title: '宫门夜袭', first: 'ambush', card: 'ST01-08', hook: '后排已覆盖「暗度陈仓」。用手牌中的聂隐娘抵挡，还是承受伤害，等进攻结束后再反击？' },
+  { title: '伏兵从哪来', first: 'response', card: 'S01-0117', hook: '上次反击战术已准备好。这次用山河社稷图找到聂隐娘，再把「暗度陈仓」覆盖到后排。' },
+  { title: '这次由你指挥', first: 'command', card: 'ST01-M1', hook: '从决定先后手、选择天灾和调度手牌开始。观察对手的首回合，再决定怎样派兵。' },
 ] as const
 
 export interface TutorialHandoffBinding {

@@ -372,7 +372,7 @@ export function replayEntryTemplateContract(sources) {
     && exactVisibility(node, 'if', 'focusCard && focusDetailCard') && !hasRenderingOverride(node))
   const inspectorDetails = inspectorBody && unique(renderedChildren(inspectorBody), node => componentTag(node,
     'CardDetailContent', 'card-detail-content') && exactNode(node, {
-    bindings: { card: 'focusDetailCard', 'show-catalog-only': 'false' },
+    bindings: { card: 'focusDetailCard', 'show-catalog-only': 'false', 'battle-cost': 'mobileBattleCost' },
   }))
 
   const bound = (pascal, kebab, visibility = null) => board.nodes.filter(node => componentTag(node, pascal, kebab)

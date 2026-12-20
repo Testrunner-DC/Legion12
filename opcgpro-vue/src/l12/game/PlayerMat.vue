@@ -8,7 +8,7 @@ import { captureDialogOpener, focusDialog, handleDialogKeydown, restoreDialogOpe
 import CardTile from '../CardTile.vue'
 import type { Card, PlayerView } from '../types'
 import { vTargetPress } from './targetPress'
-import { battlefieldSlotLabel } from './battlefieldTargetPresentation'
+import { battlefieldSlotLabel, canShowCardFace } from './battlefieldTargetPresentation'
 import { canopicRelicPresentation } from './canopicRelicPresentation'
 import { canReplaceOwnCoveredCounter, isCounterTacticCard } from '../cardPresentation'
 import { blackLotusLogoUrl, factionLogoUrls, godPowerLogoUrl, siteBrandIconUrl } from '../specialAssets'
@@ -18,6 +18,7 @@ import { landscapeTeleportTarget } from '../mobileViewport'
 
 const props = defineProps<{
   player: PlayerView
+  shortCards?: boolean
   formationOnly?: boolean
   movingFaces?: { master: boolean; library: boolean; graveyard: boolean }
   side: 'my' | 'opponent'
@@ -124,7 +125,11 @@ const actionGuidanceActive = computed(() => Boolean(
   || props.paymentChoiceIds?.length
   || props.responseTargetIds?.length,
 ))
-const topGraveyard = computed(() => props.player.graveyard?.at(-1) ?? null)
+const visibleLibraryTop = computed(() => canShowCardFace(props.player.libraryTop) ? props.player.libraryTop : null)
+const topGraveyard = computed(() => {
+  const card = props.player.graveyard?.at(-1)
+  return canShowCardFace(card) ? card : null
+})
 type MoraleResource = PlayerView['morale'][number]
 const visibleTemporaryMoraleCount = computed(() => Math.max(0, Math.floor(props.player.temporaryMorale ?? 0)))
 const displayMoraleSlots = computed<Array<MoraleResource>>(() => {
@@ -215,9 +220,11 @@ function isCounterTactic(card: Card | null) {
   return isCounterTacticCard(card)
 }
 function isBattlefieldLegionCard(card: Card) {
+  if (!canShowCardFace(card)) return false
   return card.cardType === 'legion' || card.isMasterLegion === true || card.cardId === 'S01-0417' && card.troops > 0
 }
 function counterState(card: Card | null) {
+  if (!canShowCardFace(card)) return ''
   if (card?.hidden && card.identityKnown) return 'hidden-dormant'
   if (props.side !== 'my' || !isCounterTactic(card) || !card?.hidden) return ''
   return props.responsePlayableIds?.includes(card.instanceId) ? 'counter-ready' : 'counter-dormant'
@@ -238,7 +245,7 @@ function slotAccessibilityLabel(row: number, slot: number, card: Card | null) {
   if (isResponseTarget(card)) return `${location}，当前效果目标`
   if (props.selectedTargetIds?.includes(card?.instanceId ?? '')) return `${location}，已选择`
   if (props.targetableIds?.includes(card?.instanceId ?? '')) return `${location}，可选择`
-  return card && !card.hidden ? `${card.name}，${location}` : location
+  return card && canShowCardFace(card) ? `${card.name}，${location}` : location
 }
 function isCombatCard(card: Card | null, instanceId?: string | null) {
   return Boolean(card && instanceId && card.instanceId === instanceId)
@@ -492,10 +499,10 @@ onBeforeUnmount(() => {
       <div class="relic-zone" :class="{ 'has-retained-relics': relicPresentation.retained.length > 0 }" data-l12-zone="relic" @mouseenter="relicPresentation.primary && emit('focus', relicPresentation.primary)" @click="relicPresentation.primary && selectZoneCard(relicPresentation.primary)">
         <div v-if="relicPresentation.retained.length" class="retained-relics" role="group" aria-label="留在圣物区底层的圣物">
           <button v-for="(relic, index) in relicPresentation.retained" :key="relic.instanceId" type="button" class="retained-relic"
-            :data-card-instance-id="relic.instanceId" :class="{ selected: isSelected(relic.instanceId) }" :title="relic.name" :aria-label="relic.name"
+            :data-card-instance-id="relic.instanceId" :class="{ selected: isSelected(relic.instanceId) }" :title="canShowCardFace(relic) ? relic.name : '盖伏卡牌'" :aria-label="canShowCardFace(relic) ? relic.name : '盖伏卡牌'"
             :style="{ '--retained-fraction': (index + 1) / relicPresentation.retained.length, zIndex: relicPresentation.retained.length - index }"
             @mouseenter="emit('focus', relic)" @focus="emit('focus', relic)" @click.stop="selectZoneCard(relic)">
-            <CardImage :card-id="relic.cardId" :legacy-url="relic.imageUrl" :alt="relic.name" intent="board" fit="contain" eager />
+            <CardImage v-if="canShowCardFace(relic)" :card-id="relic.cardId" :legacy-url="relic.imageUrl" :alt="relic.name" intent="board" fit="contain" eager />
           </button>
         </div>
         <CardTile v-if="relicPresentation.primary" :card="relicPresentation.primary" @focus-card="emit('focus', $event)" />
@@ -507,8 +514,8 @@ onBeforeUnmount(() => {
           <button v-for="trial in player.specialZones.trials" :key="trial.instanceId" type="button" class="trial-card"
             :class="{ concealed: trial.hidden, 'own-concealed': trial.hidden && side === 'my', inactive: !trial.hidden && !trial.trialCompleted }"
             :disabled="trial.hidden && side === 'opponent'"
-            :title="trial.hidden && side === 'opponent' ? '对方未揭示的试炼' : trial.name"
-            @mouseenter="(!trial.hidden || side === 'my') && emit('focus', trial)" @focus="(!trial.hidden || side === 'my') && emit('focus', trial)" @click.stop="(!trial.hidden || side === 'my') && selectZoneCard(trial)">
+            :title="canShowCardFace(trial) ? trial.name : '未揭示的试炼'"
+            @mouseenter="canShowCardFace(trial) && emit('focus', trial)" @focus="canShowCardFace(trial) && emit('focus', trial)" @click.stop="canShowCardFace(trial) && selectZoneCard(trial)">
             <img v-if="trial.hidden" class="trial-card-back" src="/assets/l12/trial-back-v3.webp" :alt="side === 'my' ? '我方未揭示的试炼' : '试炼牌背'" />
             <CardImage v-else :card-id="trial.cardId" :legacy-url="trial.imageUrl" :alt="trial.name" intent="board" eager />
             <b v-if="(!trial.hidden || side === 'my') && trial.instanceId === currentTrialInstanceId" class="trial-progress" aria-label="当前试炼进度">{{ trial.trialProgress ?? player.specialZones?.trialLevel ?? 0 }}</b>
@@ -569,7 +576,7 @@ onBeforeUnmount(() => {
                   @click.stop="emit('ability', player.field[row][slot]!, 'trialAdvance')">试炼</button>
               </div>
               </BattleDockPortal>
-              <CardTile tabindex="-1" @keydown.enter="$event.repeat && $event.preventDefault()" :card="hiddenRevealCard?.instanceId === player.field[row][slot]!.instanceId ? hiddenRevealCard : player.field[row][slot]!"
+              <CardTile tabindex="-1" :short="shortCards" @keydown.enter="$event.repeat && $event.preventDefault()" :card="hiddenRevealCard?.instanceId === player.field[row][slot]!.instanceId ? hiddenRevealCard : player.field[row][slot]!"
                 :class="{ 'battlefield-legion-card': isBattlefieldLegionCard(player.field[row][slot]!) }"
                 :selected="isSelected(player.field[row][slot]!.instanceId)"
                 @focus-card="emit('focus', $event)"
@@ -586,7 +593,7 @@ onBeforeUnmount(() => {
     <template v-if="!formationOnly">
     <div class="mat-piles">
       <div class="pile deck" data-l12-zone="library" :class="{ 'face-in-motion': movingFaces?.library }" data-tutorial-anchor="library" :data-tutorial-player-index="player.playerIndex">
-        <div class="pile-card" :class="{ 'card-back': !player.libraryTop }"><CardImage v-if="player.libraryTop" :card-id="player.libraryTop.cardId" :legacy-url="player.libraryTop.imageUrl" :alt="player.libraryTop.name" intent="thumb" eager @mouseenter="emit('focus', player.libraryTop)"/><i v-else>XII</i></div>
+        <div class="pile-card" :class="{ 'card-back': !visibleLibraryTop }"><CardImage v-if="visibleLibraryTop" :card-id="visibleLibraryTop.cardId" :legacy-url="visibleLibraryTop.imageUrl" :alt="visibleLibraryTop.name" intent="thumb" eager @mouseenter="emit('focus', visibleLibraryTop)"/><i v-else>XII</i></div>
         <b class="value-badge pile-count" :key="player.libraryCount"
           :class="{ 'count-loss': (libraryCountDelta ?? 0) < 0, 'count-gain': (libraryCountDelta ?? 0) > 0 }">{{ player.libraryCount }}<em
             v-if="libraryCountDelta !== null" :key="`lib-delta-${player.libraryCount}`" class="value-delta"

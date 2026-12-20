@@ -53,6 +53,12 @@ const resolveTileImport = id => {
   if (id === 'vue') return vue
   if (id === './CardImage.vue' || id === './RoundCardImage.vue') return inertImage
   if (id === './cardAssets') return { CARD_IMAGE_PLACEHOLDER: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///w==' }
+  if (id === './game/battlefieldTargetPresentation' || id === './shortCardArt') {
+    const mod = {}
+    const source = fs.readFileSync(path.join(frontend, 'src/l12', id + '.ts'), 'utf8')
+    new Function('exports', ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText)(mod)
+    return mod
+  }
   if (id === './cardPresentation') return { isHorizontalCardType: () => false }
   throw new Error(`Uncovered real CardTile import: ${id}`)
 }

@@ -39,6 +39,7 @@ const files = {
   overlay: 'src/l12/tutorial/TutorialGuidanceOverlay.vue', progress: 'src/l12/tutorial/tutorialProgress.ts',
   course: 'src/l12/tutorial/tutorialCourse.ts', guide: 'src/l12/tutorial/tutorialGuidance.ts',
   router: 'src/router/index.ts', admin: 'src/l12/site/adminSections.ts', sandbox: 'src/l12/site/SandboxPage.vue',
+  preview:'src/l12/site/TutorialPreviewPage.vue', home:'src/l12/site/OfficialHomePage.vue',
   script:'scripts/test-tutorial-contract.mjs', command:'src/l12/tutorial/TutorialCommand.vue', trial:'src/l12/tutorial/TutorialTrial.vue',
   finalChapter: 'src/l12/tutorial/tutorialFinalChapter.ts', finalChapterTests: 'scripts/test-tutorial-final-chapter.mjs',
 }
@@ -47,6 +48,13 @@ const source = Object.fromEntries(Object.entries(files).map(([key, relative]) =>
 const cases = []
 function check(name, work) { work(); cases.push(name); console.log(`PASS ${name}`) }
 
+check('visitor preview is isolated from room commands and course storage, signed-in route stays protected', () => {
+  assert.match(source.router, /path: '\/battle\/tutorial'[^\n]+requiresAccount: true/)
+  assert.match(source.router, /to.name === 'tutorial'\) return \{ name: 'tutorial-preview'/)
+  assert.doesNotMatch(source.preview, /createTutorial|gameAction|tutorialProgress|localStorage|sessionStorage|l12\/net/)
+  assert.doesNotMatch(source.home, /home-practice|from=home|practiceStrip/)
+  assert.match(source.page, /roomBusy.value \|\| matchmakingBusy.value\s*\|\| !createTutorial/)
+})
 check('one five-act entry resumes the exact next scene without an introduction gate', () => {
   assert.match(source.page, /startPracticeScene\(scene\)/)
   assert.match(source.page, /tutorialSceneSequence\[progress.value.done\]/)
@@ -72,7 +80,7 @@ check('guide stays on the real board with non-intercepting focus', () => {
   assert.doesNotMatch(source.overlay, /completedHandoffKey|presentationInFlight/)
   assert.match(source.overlay, /props\.tutorial\.stepId !== 'completed'/)
   assert.match(source.overlay, /props\.connected/)
-  assert.match(source.game, /:connected="l12State\.status === 'online'"/)
+  assert.ok(source.game.includes(`:connected="l12State.status === 'online' && (tutorial.lessonId !== 'response' || l12State.recoveryPhase === 'snapshot-acknowledged')"`))
   assert.match(source.game, /:busy="Boolean\(tutorialTransition \|\| l12State\.pendingAction\)" :presentation-busy="tutorialPresentationBusy"/)
   assert.match(source.game, /:key="game\.matchId"[\s\S]*@presentation-change="battlePresentationListener"/)
   assert.doesNotMatch(template, /tutorial\.status === 'completed'[\s\S]{0,220}<button[^>]*tutorial-primary/)
@@ -136,7 +144,7 @@ check('completion is bound to authoritative completed tutorial identity only', (
   assert.match(source.page, /matchmakingBusy \|\| roomBusy[\s\S]*请先退出匹配或当前房间/)
 })
 check('new SFC script blocks compile independently', () => {
-  for (const name of ['page','overlay','trial','command']) {
+  for (const name of ['page','overlay','trial','command','preview']) {
     const descriptor = parse(source[name], { filename: files[name] }).descriptor
     assert.ok(compileScript(descriptor, { id: `tutorial-${name}` }).content)
   }
@@ -282,13 +290,14 @@ check('parent retries rejected completion and acknowledges duplicates without fo
     connectionGeneration: current.connectionGeneration, notice: '' }
   let readable = false, leaves = 0, writes = 0
   const lateralMove=ref(false)
+  const practice = ref(null)
   const parent = actualFunctions(source.game, ['beginTutorialHandoff', 'tutorialCompletionIdentity', 'continueTutorialMainline'], {
     tutorial, tutorialTransition, tutorialPresentationBusy, acceptedTutorialHandoffIdentity, l12State,
     platformState: { account: { id: current.accountId }, token: 'synthetic' },
     game: ref({ matchId: current.matchId }), tutorialProgressUnsaved: ref(false), tutorialProgressRetryIdentity: ref(''),
     recordGuidedSceneReview: () => { writes++; return readable },
     loadGuidedTutorialProgress: () => ({ done: readable ? 2 : 0 }),
-    guidedTutorialPersistenceState: () => ({ unsaved: false }), lateralMove, campaign:ref(true),
+    guidedTutorialPersistenceState: () => ({ unsaved: false }), lateralMove, practice, campaign:ref(true),
     tutorialSceneSequence:progress.tutorialSceneSequence,
     tutorialTransitionTimer: null, tutorialTransitionSlow: ref(false), setTimeout: () => 1,
     leaveRoom: () => { leaves++; l12State.pendingAction = true },
@@ -301,6 +310,10 @@ check('parent retries rejected completion and acknowledges duplicates without fo
   parent.continueTutorialMainline()
   assert.equal(writes,0)
   lateralMove.value=false
+  practice.value={ lesson: current.lessonId }
+  parent.continueTutorialMainline()
+  assert.equal(writes,0, 'an isolated practice must not advance the course')
+  practice.value=null
   parent.continueTutorialMainline()
   assert.equal(acceptedTutorialHandoffIdentity.value,'')
   readable=true

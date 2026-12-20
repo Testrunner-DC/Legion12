@@ -1,0 +1,130 @@
+/* Keep the expander outside the scrolling lane, including both GM seats. */
+#app .mobile-landscape-board .board-center:has(> .hand-expand) > .l12-hand.mobile-primary-hand {
+  /* HandArea handles swipes, drag and wheel. The drawer owns the buttons. */
+  --l12-scroll-controls:none;
+  grid-column:1;
+  width:calc(100% - 58px) !important;
+  justify-self:start;
+  min-width:0;
+}
+html[data-l12-battle-portrait] #app .mobile-landscape-board .board-center:has(> .hand-expand) > .l12-hand.mobile-primary-hand {
+  width:calc(100% - 58px) !important;
+}
+#app .mobile-landscape-board[data-card-view="short"] .board-center > .mobile-primary-hand {
+  --short-hand-width:calc((var(--l12-mobile-hand-h) - 8px) * 7 / 8);
+  gap:4px !important;
+}
+#app .mobile-landscape-board[data-card-view="short"] .board-center > .mobile-primary-hand :is(.hand-card-wrap:has(.short-card),.card-tile.short-card,.card-back.short-card) {
+  width:var(--short-hand-width) !important;
+  min-width:var(--short-hand-width) !important;
+  flex-basis:var(--short-hand-width) !important;
+}
+#app .mobile-landscape-board[data-card-view="short"] .felt-board .formation-slot .card-tile.short-card {
+  width:calc(var(--l12-mobile-card-h) * 7 / 8) !important;
+  min-width:0 !important;
+  max-width:100% !important;
+}
+/* Portrait has a full-width bottom row. Leave room for four or more cards
+   alongside the fixed trigger, even when the screen is unusually tall. */
+html[data-l12-battle-portrait] #app .mobile-landscape-board[data-card-view="short"] .board-center > .mobile-primary-hand {
+  --short-hand-width:min(calc((var(--portrait-hand) - 8px) * 7 / 8), calc((var(--portrait-w) - 86px) / 4));
+  align-items:center !important;
+}
+html[data-l12-battle-portrait] #app .mobile-landscape-board[data-card-view="short"] .mobile-primary-hand .hand-card-wrap:has(.short-card) {
+  height:calc(var(--short-hand-width) * 8 / 7) !important;
+  min-height:0 !important;
+}
+/* The drawer provides its own inspect buttons. Keep the global shortcut
+   out of the hit area while either the strip or its detail is open. */
+:is(body,#l12-landscape-teleports):has(> .hand-shade) > .mobile-card-inspector-handle-global {
+  visibility:hidden !important;
+  pointer-events:none !important;
+}
+
+/* Hand and felt are sibling grid items. Keep the enlarged scrollport's
+   bottom edge anchored so the raised face is inside the clip, above the felt. */
+#app .board-center > .l12-hand:not(.hidden) { position:relative;z-index:44 }
+#app .mobile-landscape-board .board-center > .mobile-primary-hand:not(.hidden):has(.hand-card-wrap.selected) {
+  --hand-lift:clamp(12px,calc(var(--l12-mobile-hand-h) * .2),22px);
+  align-self:end !important;
+  /* Keep the extra clip space integral. A fractional grid inset can round
+     differently from its matching padding and move the other cards. */
+  --lift-clearance:24px;
+  margin-top:calc(-1 * var(--lift-clearance)) !important;
+  height:calc(var(--l12-mobile-hand-h) + var(--lift-clearance)) !important;
+  padding-top:calc(4px + var(--lift-clearance)) !important;
+  background:transparent;
+}
+#app .mobile-landscape-board .board-center > .mobile-primary-hand .hand-card-wrap.selected {
+  z-index:12 !important;
+  translate:0 calc(-1 * var(--hand-lift));
+}
+#app .mobile-landscape-board .board-center > .mobile-primary-hand .hand-card-wrap.selected .card-tile {
+  transform:none !important;
+  outline:2px solid #eed5a1 !important;
+  outline-offset:-2px !important;
+}
+/* The marker rail sits outside board-center on portrait phones. Let the
+   hand stack above the rail without blocking input through its top gutter. */
+html[data-l12-battle-portrait] #app .mobile-landscape-board .board-center {
+  isolation:auto;z-index:auto !important;
+}
+#app .mobile-landscape-board .board-center > .mobile-primary-hand:not(.hidden):has(.hand-card-wrap.selected) {
+  pointer-events:none !important;
+}
+#app .mobile-landscape-board .mobile-primary-hand .hand-card-wrap { pointer-events:auto }
+
+.mobile-landscape-board .mobile-primary-hand .card-tile {
+  -webkit-touch-callout:none;
+  user-select:none;
+}
+html[data-l12-rotated=true] .mobile-landscape-board .mobile-primary-hand .card-tile,
+.mobile-landscape-board .mobile-primary-hand .placing .card-tile {
+  touch-action:none;
+}
+.mobile-landscape-board .mobile-primary-hand .placing .card-tile {
+  cursor:grab;
+}
+#app .mobile-landscape-board .formation-slot.available.hand-drop-target {
+  outline:2px solid #f6d079 !important;
+  outline-offset:-3px;
+  background-color:#96773352 !important;
+}
+#l12-landscape-teleports .mobile-battle-dock .hand-actions:has(.placement-guide) {
+  display:flex !important;
+  align-items:center;
+  flex-wrap:wrap;
+  justify-content:center;
+  gap:4px !important;
+}
+#l12-landscape-teleports .mobile-battle-dock .hand-actions .placement-guide {
+  color:#eed699;
+  font-size:12px;
+  line-height:16px;
+  text-align:center;
+}
+#l12-landscape-teleports .mobile-battle-dock .hand-actions:has(.placement-guide) > button {
+  flex:1 0 84px;
+  max-width:144px;
+}
+
+#l12-landscape-teleports .hand-drop-line {
+  position:absolute;
+  pointer-events:none !important;
+  z-index:2250;
+  height:2px;
+  transform-origin:left center;
+  background:linear-gradient(90deg,#edcf850a,#f5db9c);
+  box-shadow:0 1px 2px #01030585;
+}
+#l12-landscape-teleports .hand-drop-line::after {
+  content:'';
+  position:absolute;
+  right:0;
+  top:-4px;
+  width:8px;
+  height:8px;
+  border:solid #f5db9c;
+  border-width:2px 2px 0 0;
+  transform:rotate(45deg);
+}

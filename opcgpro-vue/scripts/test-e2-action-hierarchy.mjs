@@ -35,7 +35,7 @@ assert.deepEqual(battleActionActorPresentation(1, 0, true), { label: '当前玩�
 assert.equal(battleActionSelectionRange(2, 2), '需选择 2 项')
 assert.equal(battleActionSelectionRange(0, 2), '需选择 0 至 2 项')
 assert.equal(battleActionSelectionStatus(1, 2), '已选择 1/2')
-assert.equal(battleActionDirectSubmitStatus(), '点击绿色高亮格位即提交')
+assert.equal(battleActionDirectSubmitStatus(), '点击高亮的格子即提交')
 
 const board = sources.get('GameBoard.vue')
 const overlay = sources.get('PromptOverlay.vue')

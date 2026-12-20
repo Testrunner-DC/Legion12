@@ -216,7 +216,7 @@ for (const [name, change] of Object.entries({
   for (const [step, original] of [['response-search-order', actualOrderPrompt], ['response-summon', actualSummonPrompt]]) {
     const facts = { ...initial, prompt: change(original) }
     assert.equal(helpers.responseTutorialDialogue(step, facts)[0].anchor, null)
-    assert.equal(helpers.responseTutorialAction(step, facts, { selectedPromptChoice: false }).anchor, null)
+    assert.equal(helpers.responseTutorialAction(step, facts, { selectedChoiceId: undefined }).anchor, null)
   }
 })
 check('order placement and summon legal choice remain exact, with no guessed alternative target', () => {
@@ -305,20 +305,33 @@ check('discard recommendation is own visible hand and current valid choice only'
   assert.equal(factsFor(game(undefined, { prompts: [{ ...prompt, sourceInstanceId: 'different-artifact' }] })).discard, null)
   assert.equal(factsFor(game(undefined, { prompts: [{ ...prompt, presentation: { paymentStatus: 'paid' } }] })).discard, null)
 })
-const dom = { selected: false, playButton: false, availableSlots: false, endTurn: false, selectedPromptChoice: false }
+const dom = { selected: false, playButton: false, availableSlots: false, endTurn: false, selectedChoiceId: undefined }
 check('prompt card and confirmation bind exact prompt, escaped safely', () => {
   const action = helpers.responseTutorialAction('response-search-cost', costFacts, dom)
   assert.match(action.anchor.selector, /cost-\\"-id/); assert.match(action.anchor.selector, /discard-a/)
-  const confirm = helpers.responseTutorialAction('response-search-cost', costFacts, { ...dom, selectedPromptChoice: true })
+  const confirm = helpers.responseTutorialAction('response-search-cost', costFacts, { ...dom, selectedChoiceId: discarded.instanceId })
   assert.match(confirm.anchor.selector, /confirm-prompt/); assert.doesNotMatch(confirm.anchor.selector, /data-tutorial-choice/)
+})
+check('a legal alternative offers correction, not premature confirmation', () => {
+  const alternate = { ...costFacts, prompt: { ...prompt, validChoices: [discarded.instanceId, counter.instanceId] } }
+  const guide = helpers.responseTutorialAction('response-search-cost', alternate, { ...dom, selectedChoiceId: counter.instanceId })
+  assert.match(guide.body, /保留暗度陈仓/)
+  assert.match(guide.anchor.selector, /discard-a/)
+  assert.doesNotMatch(guide.anchor.selector, /confirm-prompt/)
+  const instant = helpers.responseTutorialAction('response-pass', { ...initial,
+    prompt: { ...prompt, kind: 'response', validChoices: ['pass'], data: { choiceMode: 'instant' } } }, dom)
+  assert.match(instant.body, /不响应/)
+  assert.doesNotMatch(instant.body, /确认/)
+  assert.equal(helpers.responseTutorialAction('response-position', { ...initial,
+    prompt: { ...prompt, kind: 'option', validChoices: ['mode:none'] } }, dom).anchor, null)
 })
 check('placement points to front legion and back covered counter only', () => {
   assert.match(helpers.responseTutorialAction('response-position', initial, { ...dom, availableSlots: true }).anchor.selector, /data-tutorial-row="0"/)
   assert.match(helpers.responseTutorialAction('response-cover', initial, { ...dom, availableSlots: true }).anchor.selector, /data-tutorial-row="1"/)
 })
-check('result keeps paid costs and automatically continues only after the real result', () => {
+check('result explains retained damage before the next scene', () => {
   const page = helpers.responseTutorialDialogue('completed', initial)[0]
-  assert.match(page.body, /聂隐娘已活跃登场/); assert.match(page.body, /伤害仍然生效，主宰还剩 4 点血/); assert.doesNotMatch(page.body, /费用都保留/); assert.match(page.outcome, /自动进入下一步/)
+  assert.match(page.body, /聂隐娘已活跃登场/); assert.match(page.body, /伤害仍然生效，主宰还剩 4 点血/); assert.doesNotMatch(page.body, /费用都保留/); assert.match(page.outcome, /战场回顾/)
   assert.doesNotMatch(page.outcome, /确认结果.*才记录|继续主线/)
 })
 check('unknown step waits without providing an action or completion', () => {
@@ -326,6 +339,12 @@ check('unknown step waits without providing an action or completion', () => {
   assert.equal(page.anchor, null); assert.match(page.outcome, /不会/)
 })
 const progress = await import(toModule(progressFile))
+check('five chapters retain seven progress positions, including mid-chapter returns', () => {
+  assert.deepEqual(progress.tutorialSceneSequence, ['breach', 'deploy', 'move', 'ambush', 'last-stand', 'response', 'command'])
+  const course = path.join(front, 'src/l12/tutorial/tutorialCourse.ts')
+  assert.deepEqual([...fs.readFileSync(course, 'utf8').matchAll(/first: '([^']+)'/g)].map(m => m[1]),
+    ['breach', 'deploy', 'ambush', 'response', 'command'])
+})
 function storage() {
   const values = new Map()
   return { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) }
@@ -398,8 +417,150 @@ check('unsaved response review stays account-local and survives later readable m
   assert.equal(progress.loadGuidedTutorialProgress('unsaved-response', store).done,6)
   assert.equal(progress.loadGuidedTutorialProgress('other-response', store).done,0)
 })
+const practiceFile = path.join(front, 'src/l12/tutorial/tutorialPractice.ts')
+const soloFile = path.join(front, 'src/l12/tutorial/soloChallenges.ts')
+const soloModule = toModule(soloFile)
+const { soloObjectives, findObjectives } = await import(soloModule)
+const practiceModule = toModule(practiceFile, [["'../browserStorage'", JSON.stringify(toModule(path.join(front, 'src/l12/browserStorage.ts')))],
+  ["'./soloChallenges'", JSON.stringify(soloModule)]])
+const { ruleExercise, practiceFrom, practiceCreated, currentPractice, tutorialRepeated } = await import(practiceModule)
+check('rule entries lead to existing scenes and return to a fixed section with its filter', () => {
+  for (const [entry, lesson] of [['quick-overview','breach'],['quick-battle','ambush'],['quick-turn','command'],
+    ['term-legion','move'],['term-enter','deploy'],['term-stack','response']]) {
+    const launch = practiceFrom({ from: 'rules', entry, q: '反击', tab: 'faq', next: '//other' })
+    assert.equal(launch.lesson, lesson)
+    assert.equal(launch.title, ruleExercise(entry))
+    assert.deepEqual(launch.destination, { path: '/rules',
+      query: { entry, q: '反击', tab: entry.startsWith('quick-') ? 'quick-start' : 'terms' } })
+  }
+})
+check('ordinary courses and unrecognized or ambiguous sources never acquire a practice route', () => {
+  for (const query of [{}, { from: 'rules', entry: ['term-stack'] }, { from: 'rules', entry: 'constructor' },
+    { from: 'rules', entry: 'term-retired' }, { from: 'https://other', entry: 'term-enter' }])
+    assert.equal(practiceFrom(query), null)
+  assert.equal(practiceFrom({ from: 'home' }), null)
+  assert.equal(practiceFrom({ from: 'home', entry: 'quick-overview' }), null)
+})
+check('practice follows only the acknowledged account, room, match and scene across reconnect or retry', () => {
+  const launch = practiceFrom({ from: 'rules', entry: 'term-stack' })
+  const state = { accountId: 'a', roomCode: 'r', matchId: 'm', lessonId: 'response' }
+  const accept = practiceCreated(launch, 'a', 'response')
+  assert.equal(currentPractice(state), null)
+  accept(state)
+  assert.equal(currentPractice({ ...state, sessionId: 'new' }), launch)
+  for (const key of Object.keys(state)) assert.equal(currentPractice({ ...state, [key]: 'other' }), null)
+  accept({ ...state, matchId: 'retry' })
+  assert.equal(currentPractice(state), null)
+  assert.equal(currentPractice({ ...state, matchId: 'retry' }), launch)
+  practiceCreated(null, 'a', 'response')(state)
+  assert.equal(currentPractice(state), null)
+  practiceCreated(launch, 'b', 'response')(state)
+  assert.equal(currentPractice(state), null)
+})
+check('only a new confirmed match of the same lesson and owner counts as a repeat, even immediately', () => {
+  const owner = 'repeat-a'
+  const begin = practiceCreated(null, owner, 'response')
+  const first = { accountId: owner, lessonId: 'response', roomCode: 'r', matchId: 'first', status: 'active', sessionId: 's' }
+  assert.equal(tutorialRepeated(owner, 'response'), null)
+  for (const invalid of [{accountId:'b'}, {lessonId:'move'}, {status:'completed'}, {matchId:''}, {sessionId:''}, {roomCode:''}])
+    begin({ ...first, ...invalid })
+  assert.equal(tutorialRepeated(owner, 'response'), null)
+  assert.equal(tutorialRepeated(owner, 'move'), null)
+  begin(first)
+  begin({ ...first, sessionId: 'new' })
+  assert.equal(tutorialRepeated(owner, 'response'), false)
+  const replay = practiceCreated(practiceFrom({ from: 'rules', entry: 'term-stack' }), owner, 'response')
+  assert.equal(tutorialRepeated(owner, 'response'), false)
+  replay({ ...first, matchId:'again' })
+  begin(first)
+  assert.equal(tutorialRepeated(owner, 'response'), true)
+  assert.equal(tutorialRepeated('repeat-b', 'response'), null)
+})
+check('six distinct objectives stay in free practice, independent of official challenge scores', () => {
+  assert.deepEqual(soloObjectives.map(x => x.id), ['A1','A2','A3','B1','B2','B3'])
+  assert.deepEqual(soloObjectives.map(x => x.lesson), ['deploy','move','breach','ambush','response','response'])
+  for (const item of soloObjectives) {
+    assert.ok(item.goal && item.start && item.retry && item.evidence)
+    const practice = practiceFrom({ from:'solo', entry:item.id, q:item.title, mode:'ranked', next:'//external' })
+    assert.equal(practice.lesson, item.lesson)
+    assert.deepEqual(practice.destination, { path:'/battle/challenges', query:{ entry:item.id, q:item.title } })
+    assert.equal(practiceFrom({ from:'rules', entry:item.id }), null)
+  }
+  assert.equal(practiceFrom({ from:'solo', entry:'unknown' }), null)
+  assert.equal(practiceFrom({ from:'solo', entry:'term-stack' }), null)
+  assert.deepEqual(findObjectives('b2 返还').map(x => x.id), ['B2'])
+  assert.deepEqual(findObjectives('试炼'), [])
+})
+const previousLocal = globalThis.localStorage
+const repeatStore = new Map()
+try {
+  globalThis.localStorage = { getItem: k => repeatStore.get(k), setItem: (k,v) => repeatStore.set(k,v) }
+  const state = { accountId:'learner', lessonId:'move', roomCode:'r', matchId:'a', sessionId:'s', status:'active' }
+  practiceCreated(null, state.accountId, 'move')(state)
+  const again = await import(practiceModule + '#repeat')
+  check('refresh and reconnect preserve the first start, a second start stores no date or match history', () => {
+    assert.equal(again.tutorialRepeated('learner','move'), false)
+    const begin = again.practiceCreated(null, 'learner', 'move')
+    begin(state)
+    assert.equal(again.tutorialRepeated('learner','move'), false)
+    begin({ ...state, matchId:'b' })
+    assert.deepEqual([...repeatStore.values()], ['yes'])
+    assert.equal(tutorialRepeated('learner','move'), true)
+  })
+} finally {
+  if (previousLocal === undefined) delete globalThis.localStorage
+  else globalThis.localStorage = previousLocal
+}
+const hints = new Map()
+const oldSession = globalThis.sessionStorage
+try {
+  globalThis.sessionStorage = { getItem: k => hints.get(k), setItem: (k,v) => hints.set(k,v), removeItem: k => hints.delete(k) }
+  const source = practiceFrom({ from: 'rules', entry: 'term-stack', q: '响应' })
+  const state = { accountId: 'a', roomCode: 'r', matchId: 'm', lessonId: 'response', sessionId: 'private' }
+  practiceCreated(source, 'a', 'response')(state)
+  const reload = await import(practiceModule + '#reload')
+  check('refresh keeps the rule filter on the same room only and never stores a completion or session', () => {
+    assert.equal(hints.size, 1)
+    assert.doesNotMatch([...hints.values()][0], /private|token|done|status|destination/)
+    assert.equal(reload.currentPractice({ ...state, accountId: 'b' }), null)
+    assert.equal(reload.currentPractice({ ...state, matchId: 'other' }), null)
+    assert.deepEqual(reload.currentPractice({ ...state, sessionId: 'replacement' }), source)
+    reload.practiceCreated(null, 'a', 'response')(state)
+    assert.equal(hints.size, 0)
+  })
+  const solo = practiceFrom({ from:'solo', entry:'B3', q:'登场' })
+  practiceCreated(solo, 'a', 'response')(state)
+  const restored = await import(practiceModule + '#solo')
+  check('single-player entry and filter survive refresh without inheriting another room', () => {
+    assert.deepEqual(restored.currentPractice(state), solo)
+    assert.equal(restored.currentPractice({ ...state, accountId:'other' }), null)
+    assert.equal(restored.currentPractice({ ...state, roomCode:'other' }), null)
+  })
+  check('the authoritative projection determines scored mode even after losing the tab binding', () => {
+    const formal = practiceFrom({from:'solo', mode:'challenge', entry:'B3', q:'登场'})
+    assert.equal(formal.soloId, 'B3.v1')
+    assert.equal(solo.soloId, undefined)
+    assert.equal(practiceFrom({from:'solo', entry:'B3', mode:'ranked'}).soloId, undefined)
+    practiceCreated(formal, 'a', 'response')(state)
+    assert.equal(currentPractice(state).soloId, undefined)
+    assert.equal(currentPractice({...state, solo:{goal:'B3'}}).soloId, 'B3.v1')
+    const other = currentPractice({...state, matchId:'other', solo:{goal:'B2'}})
+    assert.equal(other.soloId, 'B2.v1')
+    assert.equal(other.destination.query.q, undefined)
+  })
+  const stale = await import(practiceModule + '#stale')
+  check('removed homepage and malformed tab hints never restore an exercise', () => {
+    hints.set('l12-tutorial-practice:v1', '{broken')
+    assert.equal(stale.currentPractice(state), null)
+    hints.set('l12-tutorial-practice:v1', JSON.stringify({ owner:'a', room:'r', match:'m', entry:'home' }))
+    assert.equal(stale.currentPractice(state), null)
+  })
+} finally {
+  if (oldSession === undefined) delete globalThis.sessionStorage
+  else globalThis.sessionStorage = oldSession
+}
 const hash = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
 fs.writeFileSync(path.join(output, 'report.json'), JSON.stringify({ status: 'passed', checks,
-  sources: [guidanceFile, responseFile, progressFile, planFile, logFile].map(file => ({ file, sha256: hash(file) })),
-  scope: 'pure teaching guidance and G01 planner only; no backend lesson, real UI or deployment claim' }, null, 2))
+  sources: [guidanceFile, responseFile, progressFile, planFile, logFile, practiceFile, soloFile].map(file => ({ file, sha256: hash(file) })),
+  scope: 'pure teaching guidance, practice routes and G01 planner only; no backend lesson, real UI or deployment claim' }, null, 2))
 console.log(`Response teaching guidance: ${checks.length} checks passed`)

@@ -175,7 +175,7 @@ try {
 
   await load(page, mobile, 'field=empty&board-slot=1&slot-opponent=1&inline-rich=1')
   const slot = page.locator('.inline-prompt-controls')
-  assert((await slot.innerText()).includes('点击绿色高亮格位即提交'), 'slot prompt must state direct submission')
+  assert((await slot.innerText()).includes('点击高亮的格子即提交'), 'slot prompt must state direct submission')
   await page.locator('.formation-slot.available').first().click()
   let payload = await sent(page)
   assert.equal(payload?.type, 'resolvePrompt')

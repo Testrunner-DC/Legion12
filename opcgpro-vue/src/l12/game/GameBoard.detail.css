@@ -1,0 +1,65 @@
+html #l12-landscape-teleports .mobile-card-inspector.mobile-safe-overlay {
+  --art:clamp(128px,calc((var(--l12-viewport-height) - 105px) * .69),185px);
+  inset:50% auto auto 50%!important; transform:translate(-50%,-50%)!important;
+  width:min(585px,var(--l12-viewport-width) - 24px)!important;max-width:none!important;min-width:0!important;
+  min-height:0!important;height:fit-content!important;max-height:calc(var(--l12-viewport-height) - 24px)!important;
+  padding:12px!important;gap:10px;background:#10252b;border:1px solid #54777a;border-radius:0;
+  box-shadow:0 6px 24px #0009;
+}
+#l12-landscape-teleports .mobile-card-inspector header{flex:none;padding-bottom:8px}
+#l12-landscape-teleports .mobile-card-inspector header small,
+#l12-landscape-teleports .mobile-card-detail-body h2 {display:none}
+#l12-landscape-teleports .mobile-card-inspector header h2 {font-size:19px;line-height:1.3;margin:0;overflow-wrap:anywhere}
+#l12-landscape-teleports .mobile-card-inspector header button {font-size:13px;background:#1c393e;border-radius:0;min-width:62px}
+#l12-landscape-teleports .mobile-card-detail-body {display:grid!important;grid-template-columns:var(--art) minmax(0,1fr);grid-template-rows:max-content;grid-auto-rows:max-content;align-items:start;gap:12px 16px;flex:0 1 auto!important;overflow:auto!important;padding:0}
+#l12-landscape-teleports .mobile-card-detail-body .archive-detail-image {width:100%!important;max-width:none!important;max-height:none!important;height:auto!important;aspect-ratio:1240/1732}
+#l12-landscape-teleports .mobile-card-detail-body .archive-detail-image img {object-fit:contain}
+#l12-landscape-teleports .mobile-card-detail-body .card-detail-copy {display:grid;grid-template-columns:1fr;gap:8px;align-content:start;max-height:none;overflow:visible;padding:0}
+#l12-landscape-teleports .mobile-card-detail-body .archive-number {font-size:13px;margin:0;color:#82daca}
+#l12-landscape-teleports .mobile-card-detail-body .archive-tags span{padding:3px 6px;font-size:12px;background:#1a383f;border:none;border-radius:0}
+#l12-landscape-teleports .mobile-card-detail-body dl {margin:0;display:grid;grid-template-columns:1fr auto;background:#0a1b21;border-radius:0;padding:3px 8px}
+#l12-landscape-teleports .mobile-card-detail-body :is(dt,dd){font-size:13px;padding:4px;background:none;color:#b5cdd1}
+#l12-landscape-teleports .mobile-card-detail-body dd{font-size:14px;font-weight:700;color:#fff;text-align:right}
+#l12-landscape-teleports .mobile-card-detail-body .archive-effect {padding:8px 0 0;border-top:1px solid #33565a}
+#l12-landscape-teleports .mobile-card-detail-body .archive-effect b {font-size:13px;color:#82daca}
+#l12-landscape-teleports .mobile-card-detail-body .archive-effect p {font-size:14px;line-height:1.6;white-space:pre-wrap;color:#f1f6f5}
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-card-inspector.mobile-safe-overlay {
+  --art:min(42vw,170px);width:min(440px,var(--l12-viewport-width) - 20px)!important;
+  inset:50% auto auto 50%!important;transform:translate(-50%,-50%)!important;
+  max-height:calc(var(--l12-viewport-height) - 32px)!important;height:fit-content!important;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-card-detail-body {grid-template-rows: max-content max-content max-content max-content auto;gap:9px 12px}
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-card-detail-body .card-detail-copy {display:contents}
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-card-detail-body .card-detail-copy > :not(.archive-effect,h2){grid-column:2}
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-card-detail-body .card-detail-copy > dl{align-self:start}
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-card-detail-body .archive-detail-image {grid-row:1 / 6}
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-card-detail-body .archive-effect {grid-column:1/-1}
+@media(max-width:350px){#l12-landscape-teleports .mobile-card-detail-body dl{padding:2px}
+#l12-landscape-teleports .mobile-card-detail-body :is(dt,dd){padding:3px 2px;font-size:12px}}
+#l12-landscape-teleports .mobile-card-detail-body dd.play-cost {color:#87e1c1}
+@media (max-height:370px) and (orientation:landscape){
+#l12-landscape-teleports .mobile-card-detail-body .card-detail-copy {gap:5px;grid-template-columns: auto 1fr;align-items:center}
+#l12-landscape-teleports .mobile-card-detail-body .archive-tags{justify-content:flex-end}
+#l12-landscape-teleports .mobile-card-detail-body .card-detail-copy :is(dl,.archive-effect){grid-column:1/-1}
+#l12-landscape-teleports .mobile-card-detail-body :is(dt,dd){padding:2px}
+#l12-landscape-teleports .mobile-card-detail-body .archive-effect {padding:4px 0 0}
+}
+@media (max-width:350px){#l12-landscape-teleports .mobile-card-detail-body .archive-tags span{font-size:11px;padding:3px 4px}}
+
+/* Only the expanded hand already owns a blocking backdrop. The regular
+   inspector stays non-modal, so the board and the action dock remain usable. */
+#l12-landscape-teleports:has(.hand-shade) .mobile-card-inspector.mobile-safe-overlay {
+  box-shadow:0 0 0 180vmax #010b10be;
+}
+#l12-landscape-teleports .mobile-card-detail-body .archive-detail-image.horizontal {aspect-ratio:8/5}
+#l12-landscape-teleports .mobile-card-detail-body .battle-card-status {
+  grid-column:1/-1;max-height:none;overflow:visible;min-height:0
+}
+#l12-landscape-teleports .mobile-card-detail-body .inspector-statuses {
+  max-height:none;overflow:visible;padding-left:18px;margin:4px 0 0
+}
+#l12-landscape-teleports .mobile-card-detail-body .inspector-statuses li {
+  font-size:13px;line-height:1.55;overflow-wrap:anywhere
+}
+#l12-landscape-teleports .mobile-card-inspector header button {flex:none}
+#l12-landscape-teleports .mobile-card-detail-body .archive-effect {min-width:0;overflow-wrap:anywhere}

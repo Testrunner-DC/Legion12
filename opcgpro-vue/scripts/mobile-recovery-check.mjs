@@ -1,0 +1,197 @@
+import assert from 'node:assert/strict'
+
+export async function checkMobileRecovery({page,width,height,wait,snap,requests}){
+  page.setDefaultTimeout(3500)
+  const loc=s=>page.locator(s)
+  const bar=loc('.inline-prompt-controls')
+  const primary=bar.locator('button.primary')
+  const sheet=loc('.inline-prompt-info-overlay')
+  const picker=loc('.mobile-morale-overlay[aria-label="选择士气"]')
+  const task=bar.getByText('任务说明')
+  const sent=()=>page.evaluate(()=>window.__sentCommands)
+  const settle=async()=>{await wait();await page.waitForTimeout(190)}
+  const set=async patch=>{await page.evaluate(p=>window.decisionProbe(p),patch);await settle()}
+  const phase=async value=>{await page.evaluate(p=>window.recoveryProbe(p),value);await settle()}
+  const pay={start:true,kind:'resource-payment',validChoices:['resource01','resource02','resource03','cancel'],minChoose:2,
+    data:{choiceMode:'resource-payment'},text:'支付士气',presentation:{title:'支付士气',paymentStatus:'pending',paymentSummary:'2士气'}}
+  const resource=n=>picker.locator('[data-tutorial-payment-resource="resource0'+n+'"]')
+  const status=loc('.battle-action-status')
+  await loc('.felt-board').waitFor()
+  await phase('snapshot-acknowledged')
+  await set(pay)
+  await loc('.my-half .resource-morale-summary').tap()
+  await resource(1).tap()
+  await resource(2).tap()
+  await settle()
+  await snap('pay')
+  await picker.locator('footer button.primary').tap()
+  await primary.evaluate(el=>el.click())
+  await page.waitForTimeout(1000)
+  assert.match(await bar.innerText(),/等待服务器确认/)
+  assert.doesNotMatch(await bar.innerText(),/已支付/)
+  assert.equal(await status.isVisible(),false)
+  assert(await primary.isDisabled())
+  assert(await bar.getByText('取消打出').isDisabled())
+  const events=await sent()
+  assert.equal(events.length,1)
+  assert(events[0].requestId)
+  assert.deepEqual(events[0].command.cardInstanceIds,['resource01','resource02'])
+  await snap('waiting')
+  await phase('disconnected')
+  await snap('offline')
+  assert.match(await loc('.recovery-message').innerText(),/尚未确认/)
+  await phase('session-claimed')
+  assert(await loc('.board-unavailable-veil').isVisible())
+  await phase('snapshot-received')
+  assert(await loc('.board-unavailable-veil').isVisible())
+  await set({validChoices:['resource02','resource03','cancel']})
+  await phase('snapshot-acknowledged')
+  assert(await primary.isDisabled())
+  assert.deepEqual(await sent(),events)
+  await page.evaluate(()=>window.gestureProbe('reset'))
+  await settle()
+  assert.match(await bar.innerText(),/已选 0\/2/)
+  assert(await primary.isDisabled())
+  await snap('restore')
+  await set({start:true})
+  await loc('.formation-slot [data-card-instance-id="unit"]').first().tap()
+  assert(await primary.isEnabled())
+  await task.tap()
+  await phase('snapshot-mismatch')
+  assert(await sheet.isHidden())
+  await phase('snapshot-acknowledged')
+  assert(await primary.isDisabled())
+  assert.deepEqual(await sent(),[])
+  console.log('PASS recovery',width,height,'pending, disconnected, claimed, snapshot, confirmed phase, invalidated targets')
+  // The public projection contains a waiting summary and a covered card.
+  // Candidate-dependent timing is compared in ResponsePreferenceModeTests.
+  await page.evaluate(()=>window.publicResponseProbe())
+  await settle()
+  await loc('.waiting-panel').waitFor()
+  const publicText=await page.evaluate(()=>[document.body.innerText,...Array.from(
+    document.querySelectorAll('[aria-label],[title],img'),el=>[el.getAttribute('aria-label'),el.title,el.alt].join(' ')
+  )].join(' '))
+  assert.match(publicText,/对方正在选择是否响应/)
+  assert.doesNotMatch(publicText,/密牌|private|covered-other|no-valid-response|自动关闭|无有效响应|当前没有有效响应/)
+  assert.equal(await bar.count(),0)
+  assert.equal(await loc('.decision-targets').count(),0)
+  assert(!requests.some(url=>/private|hidden-card|covered-other/.test(url)))
+  assert.deepEqual(await sent(),[])
+  await snap('public')
+  console.log('PASS privacy',width,height,'waiting text, aria, titles, alt, no private media, no responder controls')
+  const reach=async(el,label)=>{
+    const box=await el.evaluate(e=>{
+      const b=e.getBoundingClientRect(),x=b.x+b.width/2,y=b.y+b.height/2
+      return [b.width,b.height,b.left,b.top,b.right,b.bottom,...[[.08,.1],[.5,.5],[.92,.9]].map(([tx,ty])=>{
+        const hit=document.elementFromPoint(b.x+b.width*tx,b.y+b.height*ty)
+        return e.contains(hit)||hit?.contains(e)||hit?.className||'outside'
+      }),e.scrollHeight-e.clientHeight,e.scrollWidth-e.clientWidth]
+    })
+    const [w,h,x,y,r,b,l,m,last,dh,dw]=box
+    assert(w>=43.9&&h>=43.9&&x>=-1&&y>=-1&&r<=width+1&&b<=height+1&&l===true&&m===true&&last===true&&dh<=2&&dw<=2,label+': '+JSON.stringify(box))
+    return Math.min(w,h).toFixed(1)
+  }
+  const focus=async el=>assert(await el.evaluate(e=>document.activeElement===e),'focus '+String(el))
+  const key=async k=>{await page.keyboard.press(k);await wait()}
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await page.evaluate(()=>{window.turnProbe('ready')})
+  await set(pay)
+  const cancel=bar.getByText('取消打出')
+  const side=[await reach(primary,'confirm'),await reach(cancel,'cancel')]
+  const morale=loc('.my-half .resource-morale-summary')
+  await morale.focus();await key('Enter');await settle()
+  await focus(picker.getByText('最小化'))
+  await key('Tab');await focus(picker.getByText('返回对局'))
+  // A keyboard-scrollable cost explanation is a separate native tab stop.
+  for(let i=0;i<4;i++){
+    await key('Tab')
+    if(await resource(1).evaluate(e=>e===document.activeElement))break
+  }
+  await focus(resource(1))
+  await key('Space');await key('Tab');await key('Space')
+  const confirm=picker.locator('footer button.primary')
+  assert(await confirm.isEnabled())
+  side.push(await reach(confirm,'picker confirm'),await reach(picker.getByText('取消打出'),'picker cancel'))
+  await confirm.focus()
+  await key('Tab');await focus(picker.getByText('最小化'))
+  await key('Shift+Tab');await focus(confirm)
+  await reach(resource(1),'first morale')
+  await snap('keyboard')
+  await key('Escape')
+  await focus(loc('.mobile-morale-restore'))
+  await key('Enter')
+  await picker.getByText('返回对局').tap()
+  await settle()
+  await reach(primary,'restored button')
+  assert.deepEqual(await sent(),[])
+  await set({start:true,validChoices:['unit','second','foe','covered-other','skip']})
+  await task.focus();await key('Enter');await settle()
+  const back=sheet.getByText('返回选择')
+  await focus(back)
+  await key('Shift+Tab')
+  await focus(sheet.locator('.decision-targets button').last())
+  await key('Tab');await focus(back)
+  await key('Tab');await key('Space')
+  await key('Tab');await key('Enter')
+  const detail=loc('.mobile-card-inspector')
+  await detail.waitFor()
+  await key('Escape');await settle()
+  await focus(sheet.locator('.decision-targets button').nth(1))
+  await key('Escape');await settle()
+  await focus(task)
+  assert.match(await bar.innerText(),/已选 1\/2/)
+  assert.deepEqual(await sent(),[])
+  // Simulate a 125% text override in the decision sheet, keeping normal screen geometry.
+  await task.tap();await settle()
+  await sheet.evaluate(panel=>{
+    const nodes=Array.from(panel.querySelectorAll('button,h2,p,span,strong'))
+    const sizes=nodes.map(el=>parseFloat(getComputedStyle(el).fontSize))
+    nodes.forEach((el,i)=>el.style.setProperty('font-size',sizes[i]*1.25+'px','important'))
+  })
+  await settle()
+  const lastTarget=sheet.locator('.decision-targets button').last()
+  await lastTarget.focus()
+  await settle()
+  await reach(back,'large text back')
+  await reach(lastTarget,'large text target')
+  assert(await sheet.evaluate(e=>e.scrollWidth<=e.clientWidth+1&&e.getAnimations({subtree:true}).length===0))
+  await snap('large')
+  await key('Escape');await focus(task)
+  await reach(primary,'target confirm')
+  await reach(bar.getByText('不发动'),'skip')
+  assert.deepEqual(await sent(),[])
+  await snap('actions')
+  // Shrink only the visual viewport. The browser's layout viewport stays
+  // intact, as it does when an overlay keyboard or browser controls open.
+  if(width<height){
+    const visibleHeight=Math.max(width+32,Math.round(height*.68))
+    await page.evaluate(h=>{
+      const vv=window.visualViewport
+      Object.defineProperty(vv,'height',{value:h,configurable:true})
+      Object.defineProperty(vv,'offsetTop',{value:12,configurable:true})
+      vv.dispatchEvent(new Event('resize'))
+    },visibleHeight)
+    await settle()
+    assert.equal(await loc('html[data-l12-battle-portrait]').count(),1)
+    const bounds=await primary.boundingBox()
+    assert(bounds.y+bounds.height<=visibleHeight+13,'action under simulated keyboard')
+    await reach(primary,'reduced viewport primary')
+    await reach(bar.getByText('不发动'),'reduced viewport skip')
+    await task.tap();await settle()
+    await reach(sheet.getByText('返回选择'),'reduced viewport return')
+    assert.match(await sheet.innerText(),/已选择 1\/2/)
+    await key('Escape')
+    await focus(task)
+    await page.evaluate(()=>{
+      delete window.visualViewport.height
+      delete window.visualViewport.offsetTop
+      window.visualViewport.dispatchEvent(new Event('resize'))
+    })
+    await settle()
+    await reach(primary,'restored viewport')
+    console.log('PASS viewport',width,height,'to',visibleHeight,'offset 12')
+  }
+  assert.deepEqual(await sent(),[])
+  console.log('PASS access',width,height,'min side',Math.min(...side),'Tab cycle, Escape, focus, 125% sheet, reduced motion')
+
+}

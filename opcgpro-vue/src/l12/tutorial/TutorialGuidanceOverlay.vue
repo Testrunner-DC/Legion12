@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import BattleDockPortal from '../game/BattleDockPortal.vue'
 import BattleOverlayPortal from '../game/BattleOverlayPortal.vue'
-import { viewportRect, visibleViewport } from '../mobileViewport'
+import { battleOrientation, viewportRect, visibleViewport } from '../mobileViewport'
 import type { ActiveTutorialState, GameState } from '../types'
 import {
   cssAttributeValue,
@@ -29,9 +29,10 @@ const detail = ref(false)
 const restoreButton = ref<HTMLButtonElement | null>(null)
 async function toggleGuide(hidden: boolean) {
   minimized.value = hidden
-  if (props.tutorial.lessonId !== 'preparation') return
+  if (!preparing.value && !coaching.value) return
   await nextTick()
-  const focusTarget = hidden ? restoreButton.value : panelElement.value?.querySelector<HTMLButtonElement>('[aria-label="最小化教学说明"]')
+  const focusTarget = hidden ? restoreButton.value : panelElement.value?.querySelector<HTMLButtonElement>(
+    coaching.value ? '.coach-detail' : '[aria-label="最小化教学说明"]')
   focusTarget?.focus({ preventScroll: true })
 }
 const guidanceVisible = computed(() => !minimized.value && (!props.presentationBusy || !instructionBlocked.value)
@@ -80,7 +81,7 @@ type DomState = {
   responsePassSelected: boolean
   responsePlayButton: boolean
   responseAvailableSlots: boolean
-  responsePromptChoiceSelected: boolean
+  responseChoiceId: string | undefined
   responseArtifactAbility: boolean
 }
 
@@ -102,7 +103,7 @@ const emptyDomState: DomState = {
   responsePassSelected: false,
   responsePlayButton: false,
   responseAvailableSlots: false,
-  responsePromptChoiceSelected: false,
+  responseChoiceId: undefined,
   responseArtifactAbility: false,
 }
 const domState = ref<DomState>({ ...emptyDomState })
@@ -154,7 +155,9 @@ function scanDomState(): DomState {
     responsePassSelected: queryExists('[data-tutorial-choice="pass"].selected'),
     responsePlayButton: Boolean(responseCardId && queryExists(tutorialActionSelector('play-card', responseCardId))),
     responseAvailableSlots: queryExists(`${selfSlots}[data-tutorial-row="${props.tutorial.stepId === 'response-cover' ? 1 : 0}"].available`),
-    responsePromptChoiceSelected: queryExists(`${responsePrefix} [data-tutorial-choice][aria-pressed="true"],${responsePrefix} [data-tutorial-choice].selected`),
+    responseChoiceId: document.querySelector<HTMLElement>(
+      `${responsePrefix} [data-tutorial-choice][aria-pressed="true"],${responsePrefix} [data-tutorial-choice].selected`,
+    )?.dataset.tutorialChoice,
     responseArtifactAbility: Boolean(responseFacts.value.artifactId && queryExists(`[data-tutorial-ability="artifactSearch"][data-tutorial-card-instance="${cssAttributeValue(responseFacts.value.artifactId)}"]`)),
   }
 }
@@ -177,7 +180,7 @@ function paymentGuide(): GuideView {
   if (!domState.value.paymentPanel || !domState.value.paymentChoices) return {
     eyebrow: '支付费用', title: '打开士气选择',
     body: `本次需要${returning ? '返还' : '选择'} ${prompt?.minChoose ?? 1} 张士气。点击士气区，查看可选士气。`,
-    reason: '打出卡牌、盖伏或移动，都要先付清本次费用。', outcome: '打开面板只显示合法选择；尚未消耗士气。',
+    reason: '打出卡牌、覆盖或移动，都要先付清本次费用。', outcome: '打开面板只显示合法选择；尚未消耗士气。',
     anchor: { selector: `${tutorialPlayerSelector(facts.value.self.playerIndex)} [data-tutorial-anchor="morale"]`,
       label: '我方士气', unavailable: '士气区当前不在可见范围，请先展开我方战场。' },
   }
@@ -277,7 +280,7 @@ function combatGuide(): GuideView {
 }
 
 const actionGuide = computed<GuideView>(() => {
-  if (props.tutorial.lessonId === 'preparation') return preparationAction(props.game, domState.value.responsePromptChoiceSelected)
+  if (props.tutorial.lessonId === 'preparation') return preparationAction(props.game, Boolean(domState.value.responseChoiceId))
   if (props.tutorial.lessonId === 'finale') return finaleAction(props.game, {
     selected: domState.value.selectedPractice, attackButton: domState.value.attackButton, targetMaster: domState.value.targetMaster,
   })
@@ -285,7 +288,7 @@ const actionGuide = computed<GuideView>(() => {
     : responseTutorialAction(props.tutorial.stepId, responseFacts.value, {
       selected: domState.value.selectedPractice, playButton: domState.value.responsePlayButton,
       availableSlots: domState.value.responseAvailableSlots, endTurn: domState.value.endTurn,
-      selectedPromptChoice: domState.value.responsePromptChoiceSelected,
+      selectedChoiceId: domState.value.responseChoiceId,
       artifactAbility: domState.value.responseArtifactAbility,
     })
   return props.tutorial.lessonId === 'deploy' ? deployOrMoveGuide('deploy')
@@ -318,6 +321,55 @@ const visibleGuide = computed<GuideView | null>(() => {
   if (ownResponseGuide.value) return ownResponseGuide.value
   if (!dialogueDone.value && dialoguePage.value) return dialoguePage.value
   return props.tutorial.status === 'completed' ? dialoguePage.value : actionGuide.value
+})
+
+const coaching = computed(() => props.tutorial.lessonId === 'response' && props.tutorial.status === 'active')
+const canCoach = computed(() => props.connected && stateAligned.value && !instructionBlocked.value)
+const coachText = computed(() => {
+  if (!props.connected || !stateAligned.value) return '等待对局恢复。'
+  if (props.busy) return '等待服务器确认。'
+  const guide = visibleGuide.value
+  if (!guide) return '等待当前选择。'
+  if (!facts.value.resourcePrompt) return guide.body
+  if (domState.value.restorePayment) return '恢复士气选择面板。'
+  if (!domState.value.paymentPanel || !domState.value.paymentChoices) return '点我方士气区。'
+  if (domState.value.selectedPaymentCount >= facts.value.resourcePrompt.minChoose)
+    return responseTutorialReturnCost(props.tutorial.stepId, responseFacts.value) ? '确认选择，稍后结算。' : guide.title + '。'
+  const verb = responseTutorialReturnCost(props.tutorial.stepId, responseFacts.value) ? '返还' : '选择'
+  return verb + ' ' + facts.value.resourcePrompt.minChoose + ' 张士气。'
+})
+const explanation = computed(() => {
+  if (!coaching.value || !detail.value || !canCoach.value) return null
+  const guide = visibleGuide.value
+  if (!guide?.anchor) return null
+  if ('id' in guide && guide.id === 'response-change') return { title: guide.title, body: guide.reason + guide.outcome }
+  return responseTutorialDialogue(props.tutorial.stepId, responseFacts.value)[0] ?? guide
+})
+function toggleExplanation() {
+  detail.value = !detail.value
+  if (detail.value) panelElement.value?.scrollTo(0, 0)
+}
+const located = ref(false)
+async function locateRecommendation() {
+  if (!canCoach.value || !coaching.value) return
+  const anchor = visibleGuide.value?.anchor
+  if (!anchor) return
+  detail.value = false
+  await nextTick()
+  if (!canCoach.value || !coaching.value || anchor !== visibleGuide.value?.anchor) return
+  // Scroll the existing control into view. Never click a card or change the player's selection.
+  const root = document.querySelector('.mobile-morale-overlay[data-tutorial-anchor="payment-panel"]') ?? document
+  const elements = Array.from(root.querySelectorAll<HTMLElement>(anchor.selector))
+    .filter(item => item.getClientRects().length && !item.closest('[inert], [aria-hidden="true"]'))
+  const size = visibleViewport()
+  const first = elements.find(el => visibleElement(el, { ...size, left: 0, top: 0 })) ?? elements[0]
+  first?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+  located.value = Boolean(first)
+  queueRefresh()
+}
+watch(() => [canCoach.value, visibleGuide.value?.anchor?.selector, props.tutorial.stepId], () => {
+  located.value = false
+  if (coaching.value) detail.value = false
 })
 
 function advanceDialogue() {
@@ -390,12 +442,15 @@ function updateGeometry() {
   focusRects.value = []
   arrow.value = null
   anchorUnavailable.value = ''
-  const anchor = !minimized.value ? visibleGuide.value?.anchor : null
+  const anchor = !minimized.value && (!coaching.value || canCoach.value) ? visibleGuide.value?.anchor : null
   if (typeof document === 'undefined') return
   if (!anchor) { observeGeometry([]); return }
   const viewportSize = visibleViewport()
   const viewport = { left: 0, top: 0, width: viewportSize.width, height: viewportSize.height }
-  const roots = Array.from(document.querySelectorAll(anchor.selector)).filter((element): element is HTMLElement => element instanceof HTMLElement)
+  const sheet = coaching.value && document.querySelector('.mobile-morale-overlay[data-tutorial-anchor="payment-panel"]')
+  const candidates = sheet ? sheet.querySelectorAll(anchor.selector) : document.querySelectorAll(anchor.selector)
+  const roots = Array.from(candidates)
+    .filter((element): element is HTMLElement => element instanceof HTMLElement && !element.closest('[inert],[aria-hidden="true"]'))
   const revealIdentity = `${props.tutorial.matchId}:${props.tutorial.stepId}:${anchor.selector}:${document.documentElement.dataset.l12Rotated}`
   const choiceTarget = roots.map(element => element.closest<HTMLElement>('.prompt-card-candidate'))
     .find(element => element?.closest('.prompt-choice-body'))
@@ -415,14 +470,16 @@ function updateGeometry() {
   }
   const rects = targets.map(element => {
     const rect = viewportRect(element)
-    return { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+    // Adjacent legal tiles and morale cards share edges. Keep each mark inside its own tile.
+    const inset = coaching.value && anchor.multiple ? Math.min(5, rect.width / 2, rect.height / 2) : 0
+    return { left: rect.left + inset, top: rect.top + inset, width: rect.width - inset * 2, height: rect.height - inset * 2 }
   })
   focusRects.value = rects
   const target = unionRect(rects)
   panelSide.value = target.left + target.width / 2 < viewport.width / 2 ? 'right' : 'left'
   void nextTick(() => {
     const panel = panelElement.value
-    if (!panel) return
+    if (!panel || coaching.value) return
     const panelRect = viewportRect(panel)
     const targetX = panelSide.value === 'right' ? target.left + target.width : target.left
     const targetY = target.top + target.height / 2
@@ -526,13 +583,13 @@ onBeforeUnmount(() => {
 
 <template>
   <BattleDockPortal lane="context">
-    <button v-if="minimized && !preparing" class="tutorial-guidance-restore" type="button" aria-label="展开教学说明"
-      @click="minimized = false">教学提示</button>
+    <button v-if="minimized && !preparing" ref="restoreButton" class="tutorial-guidance-restore" type="button" aria-label="展开教学说明"
+      @click="toggleGuide(false)">教学提示</button>
   </BattleDockPortal>
   <BattleOverlayPortal force>
     <button v-if="minimized && preparing" ref="restoreButton"
       class="tutorial-guidance-restore preparation-restore" aria-label="展开教学说明" @click="toggleGuide(false)">教学提示</button>
-    <div class="tutorial-guide-layer" aria-hidden="true">
+    <div class="tutorial-guide-layer" :class="{ coach: coaching, located }" aria-hidden="true">
       <div v-for="(rect, index) in focusRects" :key="index" class="tutorial-focus-ring"
         :style="{ left: `${rect.left - 5}px`, top: `${rect.top - 5}px`, width: `${rect.width + 10}px`, height: `${rect.height + 10}px` }" />
       <svg v-if="arrow" class="tutorial-guide-arrow" :viewBox="`0 0 ${visibleViewport().width} ${visibleViewport().height}`" preserveAspectRatio="none">
@@ -541,19 +598,43 @@ onBeforeUnmount(() => {
       </svg>
     </div>
     <div v-if="guidanceVisible" ref="panelElement" class="tutorial-guidance-shell"
-      :class="[`panel-${panelSide}`, { completed: tutorial.status === 'completed', 'show-detail': detail }]"
+      :class="[`panel-${panelSide}`, { coach: coaching, completed: tutorial.status === 'completed', 'show-detail': detail }]"
       data-ui-contract="tutorial-authoritative-guidance"
       :data-tutorial-guide-id="dialogueDone ? (tutorial.status === 'completed' ? 'result' : 'action') : dialoguePage?.id"
       :data-tutorial-anchor-expected="Boolean(visibleGuide?.anchor)"
       :data-tutorial-scene="tutorial.lessonId" :data-tutorial-reading="!ownResponseGuide && !dialogueDone">
       <section class="tutorial-guidance" aria-live="polite">
-        <header>
+        <template v-if="coaching">
+          <div class="coach-actions">
+            <p class="tutorial-step-copy">{{ coachText }}</p>
+            <button type="button" class="coach-locate" :disabled="!canCoach || !visibleGuide?.anchor"
+              aria-label="定位教学推荐" @click="locateRecommendation">定位</button>
+            <button type="button" class="coach-detail" :aria-expanded="detail" aria-controls="response-explanation"
+              @click="toggleExplanation">{{ detail ? '收起' : '说明' }}</button>
+          </div>
+          <div v-if="detail" id="response-explanation">
+            <header>
+              <div><small>第四幕 · 伏兵从哪来</small><h2>{{ explanation?.title ?? '教学说明' }}</h2></div>
+              <button type="button" aria-label="最小化教学说明" @click="toggleGuide(true)">−</button>
+            </header>
+            <p v-if="explanation">{{ explanation.body }}</p>
+            <label class="coach-orientation">对战方向
+              <select v-model="battleOrientation" aria-label="对战方向">
+                <option value="landscape">横屏</option>
+                <option value="portrait">竖屏</option>
+                <option value="auto">跟随屏幕</option>
+              </select>
+            </label>
+            <p v-if="canCoach && visibleGuide?.anchor" class="coach-key">金色虚线标出教学推荐。定位只指路，操作由你完成。</p>
+          </div>
+        </template>
+        <header v-else>
           <div><small>{{ visibleGuide?.eyebrow || '新手教学' }}</small><h2>{{ visibleGuide?.title || lessonTitle }}</h2></div>
           <button v-if="preparing" class="preparation-detail" type="button" :aria-expanded="detail" @click="detail = !detail">{{ detail ? '目标' : '说明' }}</button>
           <button type="button" aria-label="最小化教学说明" @click="toggleGuide(true)">−</button>
         </header>
 
-        <p :key="dialogueDone ? 'action' : dialoguePage?.id" class="tutorial-step-copy">{{ visibleGuide?.body }}</p>
+        <p v-if="!coaching" :key="dialogueDone ? 'action' : dialoguePage?.id" class="tutorial-step-copy">{{ visibleGuide?.body }}</p>
         <p v-if="progressRetryRequired" class="tutorial-anchor-unavailable" role="status">进度暂时无法确认。<button type="button" :disabled="busy || !connected" @click="emit('retryProgressSave')">重试进度</button></p>
         <p v-else-if="unsavedProgress" class="tutorial-anchor-unavailable" role="status">进度暂未保存，当前学习可继续。<button type="button" @click="emit('retryProgressSave')">重试保存</button></p>
         <p v-if="anchorUnavailable" class="tutorial-anchor-unavailable" role="status">{{ anchorUnavailable }}</p>
@@ -563,7 +644,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <details class="tutorial-secondary-actions">
+        <details v-if="!coaching || detail" class="tutorial-secondary-actions">
           <summary>教学选项</summary>
           <div><button type="button" :disabled="busy" @click="restartScene">重学本段</button>
             <button type="button" :disabled="busy" @click="exitTutorial">退出教学</button></div>
@@ -643,5 +724,67 @@ onBeforeUnmount(() => {
 @media(hover:hover) {
   .tutorial-guidance .tutorial-primary:hover:enabled { filter:brightness(1.07) }
   .tutorial-guidance header button:hover:enabled { background:#89dada1a }
+}
+/* Keep the task outside the choices. Only the explanation expands over the board. */
+.tutorial-guide-layer.coach .tutorial-focus-ring{border:2px dashed #ffdb83;border-radius:0;box-shadow:0 0 0 1px #22180c}
+.tutorial-guide-layer.coach .tutorial-focus-ring::after{display:none}
+.tutorial-guide-layer.coach.located .tutorial-focus-ring{box-shadow:0 0 0 2px #342509,inset 0 0 12px #ffcc6188,0 0 10px #ffdb8377}
+.tutorial-guidance-shell.coach{top:8px;left:50%;right:auto;transform:translateX(-50%);width:min(410px,48vw);max-height:calc(var(--l12-viewport-height,100dvh) - 16px);overscroll-behavior:contain}
+.tutorial-guidance-shell.coach .tutorial-guidance{padding:0;box-shadow:inset 3px 0 #dfbb71,0 4px 12px #0007}
+.coach-actions{display:flex;align-items:stretch;min-height:44px;padding-left:10px;gap:2px}
+.coach-actions .tutorial-step-copy{flex:1;align-self:center;margin:0;padding:3px 2px 3px 0;line-height:1.35;font-size:14px;color:#fff;font-weight:600;overflow-wrap:anywhere}
+.coach-actions button,.coach #response-explanation button,.coach .tutorial-secondary-actions button{border-radius:0;min-width:44px;min-height:44px;box-sizing:border-box;padding:2px 5px}
+.coach-actions button{font-size:13px;border:0;border-left:1px solid #455761;color:#abdeda}
+.coach-actions .coach-locate{color:#f6d796;background:#342c1e}
+.coach-actions button:disabled{opacity:.58}
+.coach-actions button:focus-visible{outline-offset:-3px}
+.coach #response-explanation,.coach .tutorial-secondary-actions{padding:10px 12px;border-top:1px solid #334750}
+.coach .tutorial-secondary-actions{margin:0}
+.coach .tutorial-secondary-actions summary{display:flex;align-items:center;min-height:44px}
+.coach .tutorial-secondary-actions summary::before{content:'＋';margin-right:4px}
+.coach .tutorial-secondary-actions[open] summary::before{content:'－'}
+.coach .coach-key{color:#eac57e}
+:global(html[data-l12-mobile=true] #l12-landscape-teleports > .tutorial-guidance-shell.coach[data-tutorial-scene=response]){
+  top:1px;left:calc(50% - 16px);right:auto;max-width:none;width:min(410px,calc(var(--l12-viewport-width,100vw) - 208px));max-height:calc(var(--l12-viewport-height,100dvh) - 4px)
+}
+:global(html[data-l12-battle-portrait] #l12-landscape-teleports > .tutorial-guidance-shell.coach[data-tutorial-scene=response]){
+  left:3px;right:auto;transform:none;width:min(420px,calc(var(--l12-viewport-width,100vw) - 116px))
+}
+:global(html[data-l12-battle-portrait] #l12-landscape-teleports > .tutorial-guidance-shell.coach.show-detail[data-tutorial-scene=response]){
+  top:44px;width:min(420px,calc(var(--l12-viewport-width,100vw) - 6px));max-height:calc(var(--l12-viewport-height,100dvh) - 50px)
+}
+@media(max-width:420px){.coach-actions .tutorial-step-copy{font-size:13px}.coach-actions{padding-left:8px}}
+/* The response text and both choices need separate rows above the minimize button. */
+:global(html[data-l12-mobile=true] #l12-landscape-teleports:has(.tutorial-guidance-shell.coach) .l12-prompt-overlay.inline-confirm:has(.effect-decision)) {
+  --l12-mobile-dialog-height:min(220px,calc(var(--l12-viewport-height,100dvh) - 98px))
+}
+:global(html[data-l12-mobile=true] #l12-landscape-teleports:has(.tutorial-guidance-shell.coach) .inline-confirm .effect-decision .prompt-choice-body) {
+  container-type:inline-size;flex:1 1 auto;min-height:40px
+}
+:global(html[data-l12-mobile=true] #l12-landscape-teleports:has(.tutorial-guidance-shell.coach) .inline-confirm .effect-decision .prompt-choice-body .effect-decision-text) {
+  margin-top:0;line-height:1.3
+}
+:global(html[data-l12-mobile=true] #l12-landscape-teleports:has(.tutorial-guidance-shell.coach) .mobile-morale-overlay .mobile-morale-picker) {
+  padding:3px 1px;overflow-y:auto
+}
+:global(html[data-l12-mobile=true] #l12-landscape-teleports:has(.tutorial-guidance-shell.coach) .mobile-morale-overlay .mobile-resource-row) {
+  grid-template-columns:repeat(auto-fit,minmax(44px,1fr))!important;gap:4px
+}
+:global(html[data-l12-mobile=true] #l12-landscape-teleports:has(.tutorial-guidance-shell.coach) .mobile-resource-row .mobile-morale-choice) {
+  justify-self:center;width:min(100%,52px)!important;min-width:44px!important
+}
+:global(html[data-l12-mobile=true]:not([data-l12-battle-portrait]) #l12-landscape-teleports:has(.tutorial-guidance-shell.coach) .mobile-morale-overlay.mobile-safe-overlay:not(.minimized)) {
+  top:calc(50% + 22px)!important;max-height:calc(var(--l12-viewport-height,100dvh) - 50px)!important
+}
+.coach-orientation{display:none}
+:global(html[data-l12-mobile=true] .tutorial-guidance-shell.coach .coach-orientation){
+  display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;color:#d9e6e5;font-size:14px
+}
+.coach-orientation select{min-height:44px;min-width:112px;padding:4px 8px;border:1px solid #568485;background:#10232b;color:#f6f2e5;font:inherit;border-radius:0;color-scheme:dark}
+.coach-orientation select:focus-visible{outline:2px solid #efd087}
+/* The explanation may scroll above the player's two rows without changing the field geometry. */
+:global(html[data-l12-battle-portrait] #l12-landscape-teleports > .tutorial-guidance-shell.coach.show-detail[data-tutorial-scene=response]){
+  max-height:calc(var(--portrait-head) - 46px + (var(--portrait-h) - var(--portrait-head) - var(--portrait-foot) - var(--portrait-hand) - 12px) / 2);
+  pointer-events:auto
 }
 </style>

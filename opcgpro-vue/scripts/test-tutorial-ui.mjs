@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { inspectResponseCoach } from './tutorial-response-coach.mjs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import net from 'node:net'
@@ -452,6 +453,8 @@ try {
   const guide=()=>page.locator('[data-ui-contract="tutorial-authoritative-guidance"]')
   async function inspectGuide(viewport,label) {
     const shell=guide();await shell.waitFor()
+    if (await shell.getAttribute('data-tutorial-scene') === 'response')
+      return inspectResponseCoach(page, () => report.transport.filter(t => t.type === 'gameAction').length)
     const h2=await shell.locator('h2').innerText()
     const body=await shell.locator('.tutorial-guidance > p').first().innerText()
     assert(body.trim(),'Every practical step has one concise actionable explanation')

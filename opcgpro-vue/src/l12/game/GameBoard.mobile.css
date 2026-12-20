@@ -1230,3 +1230,24 @@
    may change its paint, never its geometry. */
 .mobile-morale-choice { box-sizing:border-box; height:66px; min-height:66px; max-height:66px; overflow:hidden; }
 .mobile-morale-actions>button { box-sizing:border-box; width:112px; min-width:112px; max-width:112px; height:44px; min-height:44px; max-height:44px; padding:6px 8px; line-height:1.2; text-align:center; white-space:normal; overflow:hidden; text-wrap:balance; }
+
+.mobile-landscape-board .mobile-turn-status {
+  display:grid;
+  flex:0 0 38px;
+  align-content:center;
+  gap:2px;
+  border-left:2px solid currentColor;
+  text-align:center;
+  font-size:12px;
+  line-height:16px;
+  font-weight:800;
+  color:#e2cc92;
+  background:#111b1d;
+}
+.mobile-turn-status span:first-child { color:#dce6e4; font-size:11px; font-weight:600 }
+.mobile-turn-status.mine { color:#82e4db; background:#102325 }
+.mobile-turn-status.opponent { color:#ff9892; background:#281819 }
+html:not([data-l12-battle-portrait]) .mobile-landscape-board .left-rail:has(.mobile-turn-status) {
+  overflow-y:auto !important;
+  scrollbar-width:thin;
+}
