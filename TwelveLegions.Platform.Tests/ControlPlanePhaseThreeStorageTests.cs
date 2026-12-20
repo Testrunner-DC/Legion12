@@ -11,6 +11,56 @@ namespace GrandUMI.Tests;
 public sealed class ControlPlanePhaseThreeStorageTests
 {
     [Fact]
+    public void RecoveryIncludesCommittedWalWhileAnotherReaderStillSeesTheOldRevision()
+    {
+        var root = TempRoot();
+        try
+        {
+            var store = new L12PlatformStore(Path.Combine(root, "platform.json"));
+            var db = store.TransactionalStoragePath;
+            const string revision = "SELECT storage_revision FROM platform_state WHERE singleton_id=1;";
+            using (var setup = OpenWritable(db)) Execute(setup, "PRAGMA wal_checkpoint(TRUNCATE);");
+
+            using var reader = Open(db);
+            using var snapshot = reader.BeginTransaction(deferred: true);
+            using var read = reader.CreateCommand();
+            read.Transaction = snapshot;
+            read.CommandText = revision;
+            var before = Convert.ToInt64(read.ExecuteScalar());
+            var account = store.Register("walreader", "Synthetic-5321!").Account!;
+            Assert.NotNull(account);
+            var after = store.StorageStatus().StorageRevision;
+            Assert.True(after > before);
+            Assert.Equal(before, Convert.ToInt64(read.ExecuteScalar()));
+            Assert.True(new FileInfo(db + "-wal").Length > 0);
+
+            // Only this test owns the database and all writes have stopped.
+            // A valid main file can be stale even if quick_check succeeds.
+            var stale = Path.Combine(root, "main-only.db");
+            File.Copy(db, stale);
+            using (var copy = Open(stale))
+            {
+                Assert.Equal("ok", Scalar(copy, "PRAGMA quick_check;"));
+                Assert.Equal(before, long.Parse(Scalar(copy, revision)));
+            }
+            var proof = store.RehearseStorageRecovery();
+            Assert.True(proof.Success, proof.Error);
+            Assert.Equal(after, proof.StorageRevision);
+            Assert.Equal(store.Version, proof.BusinessVersion);
+
+            var pair = Directory.CreateDirectory(Path.Combine(root, "pair")).FullName;
+            var destination = Path.Combine(pair, Path.GetFileName(db));
+            File.Copy(db, destination);
+            File.Copy(db + "-wal", destination + "-wal");
+            var recovered = new L12PlatformStore(Path.Combine(pair, "platform.json"));
+            Assert.Equal(after, recovered.StorageStatus().StorageRevision);
+            Assert.True(recovered.AccountExists(account.Id));
+            Assert.Equal(before, Convert.ToInt64(read.ExecuteScalar()));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public void LegacyJsonMigratesWithBackupIntegrityAndRecoveryRehearsal()
     {
         var root = TempRoot();

@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## PERF-20261221-WAL-RECOVERY｜长读时的恢复版本校验（仅回归）
+
+- 状态：local_verified_test_only。P3。隔离平台库，无玩家原局。
+- 现象：旧只读事务跨越新写入时，复制主库可以通过 quick_check，却缺少最新业务版本。
+- 根因：新提交可能仍在 WAL。读者退出前关闭额外连接也无法使旧读者失效。回写追平后物理文件仍可能留给后续写入复用。
+- 同型扫描：复核现有平台恢复演练的 SQLite BackupDatabase、两服停服整目录备份及正式快照的 WAL 校验。未发现这些路径依赖主库单文件复制。
+- 改动：仅在 ControlPlanePhaseThreeStorageTests 添加真实注册和长读对照。测试内所有复制都在独占隔离库且无写入时进行。
+- 回归：原读者仍见旧版，主库单文件副本读到旧版，在线演练及主库与 WAL 成对重开均应包含新提交。重开后核对账号。
+- 验证：A级本地恢复专项 14 项通过。另见 D:/GPT/Legion12/artifacts/x81-io1221/STATUS.md。未模拟掉电与撕裂写。
+- 回滚：撤销这一项测试。产品连接寿命、同步强度和备份流程未改。
+
 ## PERF-20261221-SESSION-SAVE｜平台保存分配与关闭计量（本地验证）
 
 - 状态：local_verified_not_deployed。P3。无玩家原局。
