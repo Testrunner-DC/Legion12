@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-perf-start-admission",
+  "date": "2026-12-21",
+  "audience": "internal",
+  "reason": "对局记录器限制等待中的开局写入，维持对局规则、操作方式、记录与回放内容。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/MatchRecorder.Inactivity.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.cs"
+  ]
+}

@@ -24,11 +24,21 @@ public sealed partial class MatchRecorder
         catch (ObjectDisposedException) { } // A completed owner disposed after the read.
     }
 
-    private async Task EnterForegroundAppendAsync()
+    // Let only one prepared start queue behind the current writer. A burst
+    // of starts cannot occupy every position ahead of an active room's move.
+    // Once admitted, a start keeps its place among appends and completions.
+    private readonly SemaphoreSlim _startAdmission = new(1, 1);
+
+    private async Task EnterForegroundAppendAsync(bool start = false)
     {
         Interlocked.Increment(ref _foregroundAppendOwners);
         InterruptInactivityWrite();
-        try { await _appendWriteGate.WaitAsync(); }
+        try
+        {
+            if (start) await _startAdmission.WaitAsync();
+            try { await _appendWriteGate.WaitAsync(); }
+            finally { if (start) _startAdmission.Release(); }
+        }
         catch { Interlocked.Decrement(ref _foregroundAppendOwners); throw; }
     }
 

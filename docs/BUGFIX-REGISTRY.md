@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## PERF-20261221-START-QUEUE｜避免同时开局占满写入等待队列（本地验证）
+
+- 状态：local_verified_not_deployed。P3。无玩家原局。
+- 现象：四笔已准备的开局可以全部排在另一房间的先手选择前面。
+- 根因：房间并行准备后，开局和既有操作直接进入同一个 SQLite 写入队列。
+- 同型扫描：核对 MatchRecorder 的开局、动作、结算和后台空闲写入路径，保留房间顺序、单写入者、前台登记和后台中断逻辑。
+- 改动：仅开局额外通过一个准入位。获得写入权后立即让下一笔开局排队，已有动作不用等待该准入位，不抢占正在写入的事务。两处等待都计入耗时。
+- 回归：RoomWorkIsolationTests 通过四次 SetReadyAsync 与第五房 HandleActionAsync 检查可控队列顺序、写入完成和五房重读摘要。
+- 验证：A级本机五房回归及专项共 152 项含外部探针。B 级同库交错 72 波中等完四局的指令由 66 降至 6。混合吞吐下降 4.8%～12.3%，纯开局耗时未稳定改善。见 D:/GPT/Legion12/artifacts/x78-room1221/STATUS.md。
+- 回滚：仅撤回 MatchRecorder.cs、MatchRecorder.Inactivity.cs 及 RoomWorkIsolationTests.cs 本批差异。
+
 ## PERF-20261221-WAL-RECOVERY｜长读时的恢复版本校验（仅回归）
 
 - 状态：local_verified_test_only。P3。隔离平台库，无玩家原局。

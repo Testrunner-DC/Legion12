@@ -226,10 +226,9 @@ public sealed partial class MatchRecorder : IAsyncDisposable
                 ? await PrepareCheckpointAsync(engine.SerializeFullState(), engine)
                 : await CompressCheckpointAsync(bytes, System.Text.Encoding.UTF8.GetCharCount(bytes.Span), engine);
         }
-        // Join the same queue as command writes instead of racing them for
-        // SQLite's single writer and waiting through native busy retries.
+        // Count both start admission and SQLite writer wait in the existing metric.
         var timing = MatchWriteTiming.Begin();
-        await EnterForegroundAppendAsync();
+        await EnterForegroundAppendAsync(start: true);
         timing.Acquired();
         try
         {

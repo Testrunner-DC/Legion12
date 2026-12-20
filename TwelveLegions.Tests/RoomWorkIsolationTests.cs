@@ -251,6 +251,13 @@ public sealed class RoomWorkIsolationTests : IAsyncLifetime
 
     private async Task<(Guid Player, string Code)> StartRoomAsync(string prefix)
     {
+        var (first, second, code) = await PrepareRoomAsync(prefix);
+        Assert.Contains(await _manager.SetReadyAsync(second, true), m => m.IsGameState);
+        return (first, code);
+    }
+
+    private async Task<(Guid Host, Guid Guest, string Code)> PrepareRoomAsync(string prefix)
+    {
         var first = Guid.NewGuid();
         var second = Guid.NewGuid();
         await _manager.ConnectAsync(first, prefix + "-host", "甲");
@@ -259,8 +266,59 @@ public sealed class RoomWorkIsolationTests : IAsyncLifetime
         var code = JsonSerializer.SerializeToElement(room.Payload).GetProperty("roomCode").GetString()!;
         _manager.JoinRoom(second, code);
         await _manager.SetReadyAsync(first, true);
-        Assert.Contains(await _manager.SetReadyAsync(second, true), m => m.IsGameState);
-        return (first, code);
+        return (first, second, code);
+    }
+
+    [Fact]
+    public async Task PreparedStartsShareTheWriterWithoutBlockingAnActiveRoomsMoveBehindTheWholeBurst()
+    {
+        var active = await PrepareRoomAsync("active");
+        Assert.Contains(await _manager.SetReadyAsync(active.Guest, true), m => m.IsGameState);
+        var flags = BindingFlags.NonPublic | BindingFlags.Instance;
+        var rooms = (IDictionary)typeof(L12RoomManager).GetField("_rooms", flags)!.GetValue(_manager)!;
+        L12GameEngine Engine(string code)
+        {
+            var room = rooms[code]!;
+            return (L12GameEngine)room.GetType().GetProperty("Game")!.GetValue(room)!;
+        }
+        var prompt = Assert.Single(Engine(active.Code).State.PendingPrompts);
+        var actor = prompt.PlayerIndex == 0 ? active.Host : active.Guest;
+        var move = JsonSerializer.SerializeToElement(new
+            { type = "resolvePrompt", promptId = prompt.PromptId, choice = "first" });
+        var starts = new List<(Guid Host, Guid Guest, string Code)>();
+        for (int i = 0; i < 4; i++) starts.Add(await PrepareRoomAsync("new-" + i));
+        var writer = (SemaphoreSlim)typeof(MatchRecorder).GetField("_appendWriteGate", flags)!.GetValue(_recorder)!;
+        int opened = 0, startsAhead = -1;
+        _recorder.StorageFailureInjector = stage =>
+        {
+            // Both hooks run while holding the same writer. Count order, not wall clock.
+            if (stage == "before-match-start-commit") opened++;
+            if (stage == "before-match-command-commit") startsAhead = opened;
+        };
+        Task<IReadOnlyList<OutgoingMessage>> action;
+        Task<IReadOnlyList<OutgoingMessage>>[] opening;
+        await writer.WaitAsync();
+        try
+        {
+            opening = starts.Select(room => _manager.SetReadyAsync(room.Guest, true)).ToArray();
+            action = _manager.HandleActionAsync(actor, move, "active-command");
+            Assert.False(action.IsCompleted);
+            Assert.False(_recorder.InactivityWriteAvailable);
+        }
+        finally { writer.Release(); }
+
+        var responses = await Task.WhenAll(opening.Append(action)).WaitAsync(TimeSpan.FromSeconds(15));
+        _recorder.StorageFailureInjector = null;
+        Assert.Equal(1, startsAhead);
+        Assert.Equal(starts.Count, opened);
+        Assert.True(_recorder.InactivityWriteAvailable);
+        Assert.All(responses, messages => Assert.Contains(messages, item => item.IsGameState));
+        foreach (var room in starts.Append(active))
+        {
+            var game = Engine(room.Code);
+            Assert.Equal(game.ComputeStateHash(),
+                (await _recorder.LoadJournalEngineAsync(game.State.MatchId))!.Engine.ComputeStateHash());
+        }
     }
 
     [Fact]
