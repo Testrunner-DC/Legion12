@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { l12State } from '../net'
 import { checkpoints, checkpointName } from './g01Plan'
 import { canRun, startRun } from './g01Start'
+import G03Panel from './G03Panel.vue'
 
 defineProps<{ busy: boolean }>()
 const target = ref('response-defend')
@@ -22,6 +23,7 @@ const target = ref('response-defend')
     </fieldset>
     <small v-if="l12State.status !== 'online' || !l12State.tutorialAvailable">等待服务器连接并开放教学</small>
     <small v-else-if="l12State.notice" role="status">{{ l12State.notice }}</small>
+    <G03Panel />
   </section>
 </template>
 
