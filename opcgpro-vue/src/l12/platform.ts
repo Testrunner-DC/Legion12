@@ -2215,7 +2215,7 @@ export const publicTournamentApi = {
     Object.entries(query).forEach(([key, value]) => { if (value !== undefined && value !== '') params.set(key, String(value)) })
     return platformRequest<PublicTournamentPage>(`/api/public/tournaments/summaries${params.size ? `?${params}` : ''}`)
   },
-  getByCode: (code: string) => platformRequest<PublicTournamentDetail>(`/api/public/tournaments/code/${encodeURIComponent(code)}`),
+  getByCode: (code: string) => platformRequest<PublicTournamentDetail>(`/api/public/tournaments/code/${encodeURIComponent(code)}`, {cache:'no-store'}),
 }
 
 // 赛事资质（用户 2026-11-26）：普通账号申请→管理员审核；管理员也可在账号页直接授予。

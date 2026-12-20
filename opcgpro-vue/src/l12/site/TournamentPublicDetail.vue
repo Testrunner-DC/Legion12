@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import TournamentReview from './TournamentReview.vue'
+import { localTime } from './tournamentReview'
 import TournamentSchedulePanel from './TournamentSchedulePanel.vue'
 import TournamentPairingRules from './TournamentPairingRules.vue'
 import TournamentProgressPanel from './TournamentProgressPanel.vue'
@@ -15,7 +17,7 @@ import TournamentDisasterSummary from './TournamentDisasterSummary.vue'
 import RulesCardSummary from './RulesCardSummary.vue'
 import TournamentParticipantCounts from './TournamentParticipantCounts.vue'
 import TournamentPlanSummary from './TournamentPlanSummary.vue'
-import { planTime, updatePlanHistory, type PlanHistory } from '@/l12/tournamentPlan'
+import { updatePlanHistory, type PlanHistory } from '@/l12/tournamentPlan'
 import TournamentAnnouncement from './TournamentAnnouncement.vue'
 import { defaultSupplementMinutes, validSupplementMinutes, supplementDelay, tournamentEntry } from '@/l12/tournamentSupplement'
 import { createVisibleResourceRead } from '../visibleResourceRead'
@@ -128,6 +130,10 @@ async function copyLink() {
   catch { notice.value = '无法复制，请复制浏览器地址栏中的链接' }
 }
 const entry = computed(() => tournament.value && tournamentEntry(tournament.value))
+const beforeOpening = computed(() => {
+  const at = tournament.value?.registrationOpensAt
+  return entry.value?.ready && !entry.value.canRegister && !!at && Date.parse(at) > Date.now()
+})
 let registrationBoundaryTimer: number | undefined
 watch(tournament, value => {
   window.clearTimeout(registrationBoundaryTimer)
@@ -159,14 +165,19 @@ onBeforeUnmount(() => { visibleTournamentRead.dispose(); window.clearTimeout(reg
     <p v-if="loading" class="panel" role="status">正在加载赛事…</p>
     <section v-else-if="!tournament" class="panel"><p class="notice" role="alert">{{ notice }}</p><button class="primary" @click="login">登录后继续</button></section>
     <template v-else>
-      <header class="page-head"><div><small>{{ tournament.code }} · {{ tournamentStatusText(tournament.status) }}</small><h1>{{ tournament.name }}</h1><p>{{ tournament.description || '暂无赛事简介' }}</p></div><div class="header-actions"><button @click="copyLink">复制链接</button><button class="primary" @click="login">{{ entry?.available ? '登录查看补录资格' : entry?.canRegister ? '登录并报名' : '登录查看我的赛事' }}</button></div></header>
+      <header class="page-head"><div><small>{{ tournament.code }} · {{ tournamentStatusText(tournament.status) }}</small><h1>{{ tournament.name }}</h1><p>{{ tournament.description || '暂无赛事简介' }}</p></div><div class="header-actions"><button @click="copyLink">复制链接</button><button class="primary" @click="login">{{ entry?.available ? '登录查看补录资格' : entry?.canRegister ? '登录并报名' : tournament.status === 'completed' ? '登录查看对局回放' : '登录查看我的赛事' }}</button></div></header>
+      <TournamentReview v-if="tab === 'overview' && tournament.status === 'completed' && tournament.registrationVisibility === 'public'" :code="tournament.code" :initial="tournament" />
+      <p v-if="tournament.status === 'running' && tab === 'overview'" class="panel">当前轮次　{{ tournament.rounds.at(-1)?.number ?? '等待公布' }}　·　登录后按本桌权限观战</p>
       <section v-if="tournament.status === 'registration' && entry" class="panel registration-callout" aria-label="赛事报名">
-        <div><h2>{{ entry.title }}</h2>
-          <p v-if="entry.canRegister">登录后可直接报名，赛前签到时选择并锁定本人牌库。</p>
+        <div><h2>{{ beforeOpening ? '报名尚未开始' : entry.title }}</h2>
+          <p>站内赛事 · 开赛 {{ localTime(tournament.startAt) }}</p>
+          <p v-if="tournament.registrationOpensAt">开放 {{ localTime(tournament.registrationOpensAt) }}</p>
+          <p v-if="beforeOpening">开放后可在本站报名，赛前签到时选择并锁定本人牌库。</p>
+          <p v-else-if="entry.canRegister">登录后可直接报名，赛前签到时选择并锁定本人牌库。</p>
           <p v-else>{{ entry.message }}{{ entry.available ? '登录后可查看资格，补录成功时锁定本人牌库。' : '' }}</p>
         </div>
-        <strong v-if="entry.canRegister && tournament.registrationClosesAt" class="entry-deadline">
-          报名截止 {{ planTime(tournament.registrationClosesAt) }}
+        <strong v-if="tournament.registrationClosesAt" class="entry-deadline">
+          报名截止 {{ localTime(tournament.registrationClosesAt) }}
         </strong>
       </section>
       <TournamentSchedulePanel v-if="canEditSchedule && organizerView" class="panel" :tournament="organizerView"
@@ -177,7 +188,6 @@ onBeforeUnmount(() => { visibleTournamentRead.dispose(); window.clearTimeout(reg
         :swiss="tournament.format === 'swiss' || tournament.format === 'swiss-cut'" />
       <TournamentPairingRules :policy="tournament.pairingPolicy" />
       <TournamentAnnouncement :tournament-id="tournament.code" :version="0" :announcement="tournament.announcement" :can-edit="false" :busy="false" />
-      <button v-if="tournament.status === 'completed'" class="primary" @click="login">登录查看对局回放</button>
       <nav class="tabs" aria-label="赛事详情"><button v-for="item in tabs" :key="item[0]" :class="{ active: tab === item[0] }" :aria-current="tab === item[0] ? 'page' : undefined" @click="tab = item[0]">{{ item[0] === 'standings' && tournament.status === 'completed' && tournament.registrationVisibility === 'public' ? '排名与战报' : item[1] }}</button></nav>
       <p v-if="notice" class="notice" role="status">{{ notice }}</p>
       <section v-if="tab === 'overview'" class="panel facts">

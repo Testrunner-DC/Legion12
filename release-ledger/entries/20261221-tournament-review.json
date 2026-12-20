@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-tournament-review",
+  "date": "2026-12-21",
+  "audience": "players",
+  "title": "赛事进度与完赛回顾",
+  "changes": [
+    {
+      "category": "tournaments",
+      "paths": [
+        "opcgpro-vue/src/l12/site/TournamentSummaryList.vue",
+        "opcgpro-vue/src/l12/site/TournamentAccountDetail.vue",
+        "opcgpro-vue/src/l12/site/TournamentPublicDetail.vue",
+        "opcgpro-vue/src/l12/site/TournamentSeatClock.vue"
+      ],
+      "text": "赛事中心按进行中、即将举行和已完赛分组。选手可查看桌号、对手、剩余时间和暂停原因，观众可从当前轮次进入允许观战的桌次。"
+    },
+    {
+      "category": "tournaments",
+      "paths": [
+        "opcgpro-vue/src/l12/platform.ts",
+        "opcgpro-vue/src/l12/site/TournamentReview.vue",
+        "opcgpro-vue/src/l12/site/TournamentAwardDeck.vue",
+        "opcgpro-vue/src/l12/site/tournamentReview.ts"
+      ],
+      "text": "完赛后可从最后一轮向前查阅赛果，切换选手名单，查看公开牌表覆盖率和主宰晋级情况。获准公开的参赛牌表可按标准模式试抽起手并调度一次。"
+    },
+    {
+      "category": "tournaments",
+      "paths": [
+        "opcgpro-vue/src/l12/ReplayPage.vue",
+        "opcgpro-vue/src/l12/site/TournamentReplays.vue",
+        "服务端WebSocket/TwelveLegions/L12TournamentReplays.cs"
+      ],
+      "text": "可从完赛回顾进入有权观看的对局回放，返回时定位到原轮次和桌次。回放已过期时仍可查看赛果。"
+    }
+  ]
+}

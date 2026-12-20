@@ -126,6 +126,7 @@ const bypassesNormalDrawDeck = card => isDerivedDeckSpecialCard(card) || Boolean
 const isNormalOpeningHandCard = card => Boolean(card && NORMAL_OPENING_HAND_CARD_TYPES.has(card.cardType) && !bypassesNormalDrawDeck(card))
 const normalOpeningHandCopies = (copies, cardForCopy) => copies.filter(copy => isNormalOpeningHandCard(cardForCopy(copy)))`)
 const decks = await import(productionModuleUrl(executableDeckSource))
+const tournamentReview = await import(productionModuleUrl(read('src/l12/site/tournamentReview.ts')))
 const tournamentPlan = await import(productionModuleUrl(read('src/l12/tournamentPlan.ts')))
 const tournamentSupplement = await import(productionModuleUrl(read('src/l12/tournamentSupplement.ts')))
 const tournamentRulingPolicy = await import(productionModuleUrl(sources['src/l12/tournamentRulingPolicy.ts']))
@@ -432,6 +433,8 @@ function tournamentDetailComponent() {
     './TournamentReplays.vue': componentModule,
     './TournamentPairingRules.vue': componentModule, './TournamentResults.vue': componentModule,
     './TournamentProgressPanel.vue': componentModule,
+    './TournamentReview.vue': componentModule, './TournamentSeatClock.vue': componentModule,
+    './tournamentReview': tournamentReview,
     './TournamentRankingRules.vue': componentModule, './TournamentRankingDetails.vue': componentModule,
     './TournamentManagementPanel.vue': componentModule,
     './TournamentDisasterSummary.vue': componentModule,

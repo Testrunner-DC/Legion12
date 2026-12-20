@@ -292,6 +292,10 @@ public sealed class PublicTournamentBrowsingTests(Xunit.Abstractions.ITestOutput
             player, tournament.Id, false, updated.Version, Context("wrong-owner"), true));
         fixture.Store.SetAwardConsent(fixture.Organizer, tournament.Id, false, updated.Version, Context("unpublish"), true);
         Assert.All(fixture.Store.PublicTournamentByCode(tournament.Code)!.Participants, p => Assert.Null(p.AwardList));
+        using var withdrawn = await fixture.Client.GetAsync($"/api/public/tournaments/code/{tournament.Code}");
+        Assert.Equal(HttpStatusCode.OK, withdrawn.StatusCode);
+        AssertNoStore(withdrawn);
+        Assert.DoesNotContain("awardList", await withdrawn.Content.ReadAsStringAsync());
     }
 
     [Fact]

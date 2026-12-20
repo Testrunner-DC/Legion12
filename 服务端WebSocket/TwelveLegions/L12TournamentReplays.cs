@@ -53,28 +53,36 @@ public sealed partial class MatchRecorder
     // One bounded metadata lookup for a whole tournament, no command bodies until a viewer selects a game.
     internal async Task<HashSet<string>> PlayableTournamentGamesAsync(TournamentReplayScope scope, CancellationToken token)
     {
-        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var states = await TournamentGameAvailabilityAsync(scope, token);
+        return states.Where(pair => pair.Value == "playable").Select(pair => pair.Key).ToHashSet(StringComparer.Ordinal);
+    }
+
+    internal async Task<Dictionary<string, string>> TournamentGameAvailabilityAsync(TournamentReplayScope scope, CancellationToken token)
+    {
+        var ids = new Dictionary<string, string>(StringComparer.Ordinal);
         if (scope.Seats.Length == 0) return ids;
         await using var db = new SqliteConnection(_connectionString);
         await db.OpenAsync(token);
         await using var query = db.CreateCommand();
         // A manually linked personal replay, even between the same accounts, must never become public.
         query.CommandText = $"""
-            SELECT m.match_id FROM json_each($seats) s
+            SELECT m.match_id, CASE
+                WHEN EXISTS (SELECT 1 FROM player_replay_payload_expirations x WHERE x.match_id=m.match_id) THEN 'expired'
+                WHEN EXISTS (SELECT 1 FROM match_events e WHERE e.match_id=m.match_id) THEN 'playable'
+                ELSE 'unavailable' END
+            FROM json_each($seats) s
             JOIN matches m ON m.match_id=json_extract(s.value,'$[0]')
             JOIN tournament_result_outbox o ON o.match_id=m.match_id
             WHERE m.mode_id='tournament' AND m.ended_utc IS NOT NULL
               AND o.tournament_id=$id AND o.tournament_match_id=json_extract(s.value,'$[1]')
               AND {PlayerReplayOwner0Sql}=json_extract(s.value,'$[2]')
               AND {PlayerReplayOwner1Sql}=json_extract(s.value,'$[3]')
-              AND NOT EXISTS (SELECT 1 FROM player_replay_payload_expirations x WHERE x.match_id=m.match_id)
-              AND EXISTS (SELECT 1 FROM match_events e WHERE e.match_id=m.match_id)
             """;
         query.Parameters.AddWithValue("$id", scope.TournamentId);
         query.Parameters.AddWithValue("$seats", JsonSerializer.Serialize(scope.Seats.Select(s =>
             new[] { s.MatchId, s.TableId, s.A, s.B })));
         await using var reader = await query.ExecuteReaderAsync(token);
-        while (await reader.ReadAsync(token)) ids.Add(reader.GetString(0));
+        while (await reader.ReadAsync(token)) ids[reader.GetString(0)] = reader.GetString(1);
         return ids;
     }
 
@@ -135,10 +143,11 @@ public sealed partial class L12WebSocketServer
         IResult result;
         if (matchId == null)
         {
-            var available = await _recorder.PlayableTournamentGamesAsync(scope, token);
+            var available = await _recorder.TournamentGameAvailabilityAsync(scope, token);
             result = Results.Ok(scope.Seats.Select(s => new {
                 s.Round, s.Table, s.Game, s.Current,
-                matchId = available.Contains(s.MatchId) ? s.MatchId : null
+                availability = available.GetValueOrDefault(s.MatchId, "unavailable"),
+                matchId = available.GetValueOrDefault(s.MatchId) == "playable" ? s.MatchId : null
             }).ToArray());
         }
         else
@@ -147,7 +156,11 @@ public sealed partial class L12WebSocketServer
             {
                 var page = await _recorder.TournamentReplayPageAsync(scope, QueryValue(request, "cursor"),
                     int.TryParse(QueryValue(request, "limit"), out var limit) ? limit : 50, token);
-                result = page is null ? Results.NotFound() : Results.Ok(page);
+                if (page is not null) result = Results.Ok(page);
+                else if (scope.Seats.Length == 1
+                    && (await _recorder.TournamentGameAvailabilityAsync(scope, token)).GetValueOrDefault(matchId) == "expired")
+                    result = Results.StatusCode(410);
+                else result = Results.NotFound();
             }
             catch (L12ReplayPayloadTooLargeException)
             {

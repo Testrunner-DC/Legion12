@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import TournamentReview from './TournamentReview.vue'
+import TournamentSeatClock from './TournamentSeatClock.vue'
+import { localTime } from './tournamentReview'
 import { useDirectorAccess } from "../directorAccess"
 import { canStageMatch, canStartRelay, startDirectorTournament } from '../game/directorTournament'
 const { canDirect, mayDirect, screenHint, wide: directorWide } = useDirectorAccess()
@@ -29,7 +32,7 @@ import SavedDeckSelector from '@/l12/SavedDeckSelector.vue'
 import RulesCardSummary from './RulesCardSummary.vue'
 import TournamentParticipantCounts from './TournamentParticipantCounts.vue'
 import TournamentPlanSummary from './TournamentPlanSummary.vue'
-import { planTime, updatePlanHistory, type PlanHistory } from '@/l12/tournamentPlan'
+import { updatePlanHistory, type PlanHistory } from '@/l12/tournamentPlan'
 import TournamentAnnouncement from './TournamentAnnouncement.vue'
 import TournamentReputationPanel from './TournamentReputationPanel.vue'
 
@@ -253,6 +256,8 @@ const myDesk = computed(() => {
   return { match, round, paused: round.paused || match.paused, ready: sideA ? match.readyA : match.readyB,
     otherReady: sideA ? match.readyB : match.readyA }
 })
+const liveRound = computed(() => tournament.value?.status === 'running' ? rounds.value.at(-1) : undefined)
+const watchable = computed(() => liveRound.value?.matches.filter(m => m.status === 'running' && m.canSpectate) ?? [])
 const currentSeat = computed(() => rounds.value.at(-1)?.matches.find(m =>
   m.playerAAccountId === accountId.value || m.playerBAccountId === accountId.value))
 const noticeTarget = ref<HTMLElement>()
@@ -282,6 +287,10 @@ const canSign = computed(() => {
     && (seat.round.status === 'checkin' || remaining.value > 0)
 })
 const entry = computed(() => tournament.value && tournamentEntry(tournament.value))
+const beforeOpening = computed(() => {
+  const at = tournament.value?.registrationOpensAt
+  return entry.value?.ready && !entry.value.canRegister && !!at && Date.parse(at) > Date.now()
+})
 let registrationBoundaryTimer: number | undefined
 watch(tournament, value => {
   window.clearTimeout(registrationBoundaryTimer)
@@ -344,11 +353,20 @@ onBeforeUnmount(() => { visibleTournamentRead.dispose(); window.clearTimeout(reg
     <p v-if="loading" class="state-panel" role="status">正在加载赛事…</p><p v-else-if="!tournament || !readModelCurrent" class="notice" role="alert">{{ notice }}</p>
     <div v-if="tournament" v-show="readModelCurrent" :key="readModelOwner" :inert="!readModelCurrent" class="tournament-read-model">
       <header ref="noticeTarget" class="detail-page-head"><div><span class="eyebrow"><small>{{ tournament.code }}</small><i>{{ tournamentStatusText(tournament.status) }}</i><i v-if="tournament.phase !== tournament.status">{{ tournament.status === 'registration' && !entry?.ready ? entry?.title : tournamentPhaseText(tournament.phase) }}</i></span><h1>{{ tournament.name }}</h1><p>{{ tournament.description || '暂无赛事简介' }}</p></div><div class="header-actions"><button @click="copyLink">复制链接</button><button @click="exportCsv">导出 CSV</button></div></header>
+      <TournamentReview v-if="readModelCurrent && tab === 'overview' && tournament.status === 'completed' && tournament.registrationVisibility === 'public' && tournament.visibility === 'public'"
+        :code="tournament.code" :version="tournament.version" authenticated />
+      <aside v-if="tab === 'overview' && liveRound && (!me || me.eliminated || me.dropped || me.waitlisted)" class="next live-tables">
+        <b>第 {{ liveRound.number }} 轮 · {{ liveRound.paused ? '已暂停' : tournamentRoundStatusText(liveRound.status) }}</b>
+        <span v-if="!watchable.length">暂无可观战桌次</span>
+        <button v-for="m in watchable" :key="m.id" :disabled="busy" @click="room(m,true)">观战 · 第 {{ m.table }} 桌　{{ m.playerAName }} 对 {{ m.playerBName }}{{ m.paused ? ' · 已暂停' : '' }}</button>
+      </aside>
       <aside v-if="tournament.status === 'canceled'" class="alert" role="alert"><b>赛事已取消</b><span>{{ tournament.cancellationReason || '请联系主办者了解详情' }}</span></aside>
       <aside v-else-if="me && !(tab === 'overview' && (canPreCheckIn || (entry?.canJoin && !me.deck)))" class="next"><b class="next-label">你的下一步</b><span v-if="entry?.canJoin">可申请补录。{{ me.waitlisted && me.deck ? '请在下方选择原锁定牌库「' + me.deck.name + '」。' : '请在下方选择本人牌库，确认后立即锁定。' }}</span><span v-else-if="me.removed">已被移出赛事，不能签到或选择参赛牌库。</span><span v-else-if="me.dropped">已退出赛事，本次报名不再参与签到。{{ entry?.available ? '不能参加补录。' : '' }}</span><span v-else-if="me.waitlisted">历史候补记录，无正式席位。{{ entry?.ready ? '如开放补录，请主动申请。' : '' }}</span><span v-else-if="tournament.status === 'registration' && !entry?.ready && !me.deck && !me.tournamentCheckedInAt">赛前签到已结束，本次未签到，不能参加补录。</span><span v-else-if="tournament.status === 'registration' && !me.deck && !me.tournamentCheckedInAt">开赛前请完成签到并锁定牌组。</span><span v-else-if="tournament.status === 'registration'">赛前签到已完成，请等待主办者开赛。</span><span v-else-if="myDesk" class="arrival">
         <b>第 {{ myDesk.round.number }} 轮 · 第 {{ myDesk.match.table }} 桌</b>
+        <strong>对手　{{ myDesk.match.playerAAccountId === accountId ? myDesk.match.playerBName : myDesk.match.playerAName }}</strong>
+        <TournamentSeatClock v-if="myDesk.match.status === 'running'" :match="myDesk.match" :now="tournament.serverTime" :started="readStartedAt" :paused="myDesk.paused"/>
         <span>我方{{ myDesk.ready ? '已签到' : '未签到' }} · 对手{{ myDesk.otherReady ? '已签到' : '未签到' }}</span>
-        <span v-if="myDesk.paused">已暂停，请等待恢复。</span>
+        <span v-if="myDesk.paused">{{ myDesk.round.paused ? '本轮已暂停' : '裁判已暂停本桌' }}，请等待恢复。</span>
         <template v-else-if="myDesk.match.status === 'waiting'">
           <template v-if="myDesk.round.status === 'running'">
             <span v-if="remaining" class="entry-deadline">补签截止 {{ new Date(myDesk.match.graceDeadline!).toLocaleTimeString('zh-CN', { hour12: false }) }} · 剩余 {{ countdown }}</span>
@@ -357,7 +375,7 @@ onBeforeUnmount(() => { visibleTournamentRead.dispose(); window.clearTimeout(reg
           <span v-if="myDesk.ready && (remaining || myDesk.round.status === 'checkin')">{{ myDesk.otherReady ? '双方已签到，请等待开桌。' : '等待对手签到。' }}</span>
           <button v-if="canSign && tab !== 'schedule'" class="primary" :disabled="busy" @click="roundCheckIn(myDesk.round.number,true)">{{ myDesk.round.status === 'running' ? '补签' : '本轮签到' }}</button>
         </template>
-        <button v-else-if="myDesk.match.canEnter && tab !== 'schedule'" class="primary" :disabled="busy" @click="room(myDesk.match,false)">进入对局</button>
+        <button v-else-if="myDesk.match.canEnter && tab !== 'schedule'" class="primary" :disabled="busy" @click="room(myDesk.match,false)">{{ l12State.game?.tournamentMatchId === myDesk.match.id ? '返回对局' : '进入对局' }}</button>
       </span><button v-else-if="canPreCheckIn || entry?.canJoin" class="primary" @click="tab = 'overview'; deckSelectorOpen = true">选择本人牌库</button>
         <button v-else-if="tournament.status === 'completed' || me.eliminated" class="primary" @click="tab = 'standings'">{{ me.eliminated ? '已淘汰 · 查看成绩' : '赛事结束 · 查看成绩' }}</button>
         <span v-else-if="currentSeat && !currentSeat.playerBAccountId">本轮轮空，无需进桌。</span>
@@ -377,9 +395,11 @@ onBeforeUnmount(() => { visibleTournamentRead.dispose(); window.clearTimeout(reg
       <TournamentReplays v-if="tab === 'replays' && tournament.status === 'completed'" :tournament="tournament" />
       <section v-else-if="tab === 'overview' || tab === 'replays'" class="panel overview">
         <div v-if="tournament.status === 'registration' && entry && (!entry.ready || !me || activeRegistration)" class="wide personal">
-          <header><h2>{{ canPreCheckIn ? '赛前签到' : me && entry.ready ? '参赛操作' : entry.title }}</h2>
-            <strong v-if="!me && entry.canRegister && tournament.registrationClosesAt" class="entry-deadline">报名截止 {{ planTime(tournament.registrationClosesAt) }}</strong>
-            <p v-if="!me || !entry.ready">{{ entry.message }}</p>
+          <header><h2>{{ canPreCheckIn ? '赛前签到' : me && entry.ready ? '参赛操作' : beforeOpening ? '报名尚未开始' : entry.title }}</h2>
+            <strong v-if="!me && entry.canRegister && tournament.registrationClosesAt" class="entry-deadline">报名截止 {{ localTime(tournament.registrationClosesAt) }}</strong>
+            <p>站内赛事 · 开赛 {{ localTime(tournament.startAt) }}{{ tournament.registrationClosesAt && !entry.canRegister ? ' · 截止 ' + localTime(tournament.registrationClosesAt) : '' }}</p>
+            <p v-if="beforeOpening">报名将于 {{ localTime(tournament.registrationOpensAt) }} 开放。</p>
+            <p v-else-if="!me || !entry.ready">{{ entry.message }}</p>
             <p v-else-if="canPreCheckIn">开赛前选择本人牌库，签到后将锁定该牌库。</p>
             <p v-if="entry.canJoin">选择本人牌库申请补录，成功后立即签到并锁定牌库。</p>
             <p v-else-if="entry.available && !me?.tournamentCheckedInAt && !me?.deck">当前账号不可申请补录。</p>

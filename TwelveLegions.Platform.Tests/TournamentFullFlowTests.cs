@@ -714,6 +714,7 @@ public sealed class TournamentFullFlowTests
             Assert.Equal(recorded.CommandCount, seen);
             await restoredRecorder.RunPlayerReplayCleanupIfDueAsync(utcNow: DateTimeOffset.UtcNow.AddDays(15));
             Assert.Contains(recorded.MatchId, await restoredRecorder.PlayableTournamentGamesAsync(access, default));
+            Assert.Equal("playable", (await restoredRecorder.TournamentGameAvailabilityAsync(access, default))[recorded.MatchId]);
 
             var previousHost = Environment.GetEnvironmentVariable("L12_LISTEN_HOST");
             try
@@ -736,6 +737,28 @@ public sealed class TournamentFullFlowTests
                 Assert.Equal(-1, body.RootElement.GetProperty("viewerPlayerIndex").GetInt32());
                 Assert.Single(body.RootElement.GetProperty("items").EnumerateArray());
                 Assert.Equal(System.Net.HttpStatusCode.NotFound, (await client.GetAsync(url + "/other")).StatusCode);
+                // Simulate a retained result whose payload has expired. A stale link gets
+                // an expiry reason only while the viewer is still allowed to read this seat.
+                await using (var database = new SqliteConnection($"Data Source={Path.Combine(root, "matches.db")}"))
+                {
+                    await database.OpenAsync();
+                    await using var expiry = database.CreateCommand();
+                    expiry.CommandText = """
+                        INSERT INTO player_replay_payload_expirations
+                            (match_id, expired_utc, retained_command_count, cleared_payload_bytes)
+                        VALUES ($id, $now, 0, 0)
+                        """;
+                    expiry.Parameters.AddWithValue("$id", recorded.MatchId);
+                    expiry.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+                    await expiry.ExecuteNonQueryAsync();
+                }
+                using var expired = JsonDocument.Parse(await client.GetStringAsync(url));
+                var expiredEntry = Assert.Single(expired.RootElement.EnumerateArray());
+                Assert.Equal("expired", expiredEntry.GetProperty("availability").GetString());
+                Assert.False(expiredEntry.TryGetProperty("matchId", out var hiddenId) && hiddenId.ValueKind != JsonValueKind.Null);
+                using var stale = await client.GetAsync(address);
+                Assert.True(stale.Headers.CacheControl?.NoStore);
+                Assert.Equal(System.Net.HttpStatusCode.Gone, stale.StatusCode);
                 store.SetTournamentVisibility(organizer, finished.Id, new("public", "staff"),
                     finished.Version, Context("private-roster"), true);
                 Assert.Empty(store.TournamentReplayAccess(finished.Code, outsider)!.Seats);
