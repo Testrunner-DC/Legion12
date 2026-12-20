@@ -8,6 +8,32 @@ public sealed class StarterTargetedBatch2BRegressionTests
 {
     private static readonly L12Catalog Catalog = L12Catalog.Load(Path.Combine(AppContext.BaseDirectory, "Data"));
 
+    [Fact]
+    public void BoudicaAfterCuchulainnExpiryWorksInBackRow()
+    {
+        var game = Create(20211);
+        game.State.ActivePlayer = 0;
+        game.State.Phase = L12Phase.Main;
+        var player = game.State.Players[0];
+        player.Hand.Clear();
+        Assert.True(game.HandleGm(new L12GmCommand("placeCard", 0, "S02-0611", Row: 1, Slot: 0)).Accepted);
+        PassResponses(game);
+        var target = player.Field[1][0]!;
+        Assert.True(target.ImmortalRequiresFrontRow);
+        game.State.ExtraTurnsForPlayer = 0;
+        Assert.True(game.Handle(0, new L12Command("endTurn")).Accepted);
+        PassResponses(game);
+        Assert.Equal(0, target.ImmortalUses);
+        Assert.True(game.HandleGm(new L12GmCommand("placeCard", 0, "ST06-07", Row: 0, Slot: 0)).Accepted);
+        Choose(game, target.InstanceId);
+        PassResponses(game);
+        Assert.Equal(1, target.ImmortalUses);
+        Assert.False(game.HandleGm(new L12GmCommand("destroyCard", 0, CardInstanceId: target.InstanceId)).Accepted);
+        Assert.Same(target, player.Field[1][0]);
+        Assert.Equal(1000, target.CurrentTroops);
+        Assert.Equal(0, target.ImmortalUses);
+    }
+
     private static L12GameEngine Create(int seed)
         => new(Catalog, "starter-targeted-2b", "STARTER2B", seed, ["甲", "乙"], [0, 1],
             skipPreparation: true);

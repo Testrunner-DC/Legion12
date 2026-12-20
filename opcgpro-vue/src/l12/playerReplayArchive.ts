@@ -19,22 +19,30 @@ function invalid(): never {
   throw Object.assign(new Error('回放数据不完整，请返回对局记录重新选择'), { code: 'invalid_replay_page' })
 }
 
-// This adapter is only for the account-owned route. Read-only rendering grants no archive privilege.
+// Keep the account route and tournament observer route distinct. Only the former supports export.
 export function createPlayerReplayReader(matchId: string) {
+  return createReader(matchId, `/api/matches/${encodeURIComponent(matchId)}/replay`, false)
+}
+
+export function createTournamentReplayReader(code: string, matchId: string) {
+  return createReader(matchId, `/api/tournaments/code/${encodeURIComponent(code)}/replays/${encodeURIComponent(matchId)}`, true)
+}
+
+function createReader(matchId: string, path: string, observer: boolean) {
   const plan = ReplayArchiveLoader.pagePlan()
   let identity: string | undefined
   return async (cursor: string | undefined, signal: AbortSignal): Promise<PlayerReplayPage> => {
     current(signal)
     const query = new URLSearchParams({ limit: String(plan.limit(cursor)), align: 'checkpoint' })
     if (cursor !== undefined) query.set('cursor', cursor)
-    const page = await platformRequest<PlayerReplayPage>(
-      `/api/matches/${encodeURIComponent(matchId)}/replay?${query}`, {
+    const page = await platformRequest<Omit<PlayerReplayPage, 'viewerPlayerIndex'> & { viewerPlayerIndex: number }>(
+      `${path}?${query}`, {
         signal, cache: 'no-store', reliability: { maxAttempts: 1 },
       })
     current(signal)
     if (!page || typeof page !== 'object' || Object.keys(page).sort().join('|') !== pageFields.join('|')
       || !page.match || page.match.matchId !== matchId || page.match.deck0 !== '' || page.match.deck1 !== ''
-      || !page.match.endedUtc || ![0, 1].includes(page.viewerPlayerIndex)
+      || !page.match.endedUtc || !(observer ? page.viewerPlayerIndex === -1 : [0, 1].includes(page.viewerPlayerIndex))
       || !Number.isSafeInteger(page.totalCommands) || page.totalCommands < 1
       || page.match.commandCount !== page.totalCommands
       || !Number.isSafeInteger(page.limit) || page.limit < 1 || page.limit > 100
@@ -50,7 +58,8 @@ export function createPlayerReplayReader(matchId: string) {
     if (identity !== undefined && incomingIdentity !== identity) invalid()
     identity = incomingIdentity
     current(signal)
-    return plan.observe(page)
+    // The board needs a bottom seat for orientation. It grants no visibility.
+    return plan.observe({ ...page, viewerPlayerIndex: page.viewerPlayerIndex === 1 ? 1 as const : 0 as const })
   }
 }
 

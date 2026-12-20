@@ -17,7 +17,7 @@ const displayTime = (value?: string) => value ? new Date(value).toLocaleString('
       <span class="summary-top"><span><small>{{ item.code }}</small><b>{{ item.name }}</b></span><i v-if="'requiresAction' in item && item.requiresAction">需要处理</i></span>
       <span class="summary-tags"><em>{{ tournamentStatusText(item.status) }}</em><em>{{ tournamentFormatText(item.format) }}</em><em v-if="item.operationMode === 'automated'">自动运行</em><em v-if="'viewerRole' in item" class="role">{{ tournamentViewerRoleText(item.viewerRole) }}</em></span>
       <span class="summary-facts"><span><small>计划时间</small><b>{{ displayTime(item.startAt) }}</b></span><span><small>主办者</small><b>{{ item.organizerName }}</b></span><span><small>参赛人数</small><TournamentParticipantCounts :counts="item.counts" :max-players="item.maxPlayers"/></span></span>
-      <span class="open-cue">{{ item.status === 'registration' && item.counts.registered >= item.maxPlayers ? '报名已满 · 查看补录情况' : '查看赛事' }} <b aria-hidden="true">→</b></span>
+      <span class="open-cue">{{ item.status === 'completed' ? '查看赛果与回放' : item.status === 'registration' && item.counts.registered >= item.maxPlayers ? '报名已满 · 查看补录情况' : '查看赛事' }} <b aria-hidden="true">→</b></span>
     </button>
   </div>
 </template>

@@ -557,8 +557,7 @@ public sealed partial class L12RoomManager
                     _platform.SettleRankedMatch(payload.MatchId, payload.FirstAccountId,
                         payload.SecondAccountId, winner, payload.FirstMasterId,
                         payload.SecondMasterId, context, payload.SeasonId);
-                else if (string.Equals(payload.ConclusionKind, L12GameEngine.AgreedDrawConclusionKind,
-                             StringComparison.OrdinalIgnoreCase))
+                else if (L12GameEngine.IsRankedDrawConclusion(payload.ConclusionKind))
                     _platform.SettleRankedDrawMatch(payload.MatchId, payload.FirstAccountId,
                         payload.SecondAccountId, payload.FirstMasterId,
                         payload.SecondMasterId, context, payload.SeasonId);

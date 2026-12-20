@@ -18,7 +18,7 @@ internal static class KondoPersistentLethalReplacementFixture
         L12Catalog.Load(Path.Combine(AppContext.BaseDirectory, "Data"));
 
     internal static KondoLethalScenario BeginMerlinLethal(bool splitLayersForOrderProbe = false,
-        bool legacyProtocol = false)
+        bool legacyProtocol = false, bool twoKondo = false)
     {
         var game = Create(202610087, legacyProtocol || splitLayersForOrderProbe);
         var merlin = Card("S02-0603", "lethal-merlin", 0);
@@ -33,6 +33,7 @@ internal static class KondoPersistentLethalReplacementFixture
         game.State.Players[1].Field[0][0] = okita;
         game.State.Players[1].Field[0][1] = kondo;
 
+        if (twoKondo) game.State.Players[1].Field[1][1] = Card("ST04-05", "second-kondo", 1);
         var activation = game.Handle(0,
             new L12Command("activateAbility", merlin.InstanceId, Ability: "merlinRune"));
         Assert.True(activation.Accepted, activation.Error);

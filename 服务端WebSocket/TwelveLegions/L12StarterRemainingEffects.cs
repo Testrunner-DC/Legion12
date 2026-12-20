@@ -1259,15 +1259,16 @@ public sealed partial class L12GameEngine
                 var choices = player.Library.Where(card => card.CardType == "legion"
                         && L12StructuredCardRules.IsRangedLegion(card))
                     .Select(card => card.InstanceId).ToArray();
-                if (choices.Length == 0 || !EmptySlots(player).Any())
+                var maximum = Math.Min(2, Math.Min(choices.Length, EmptySlots(player).Count()));
+                if (maximum == 0)
                 {
                     FinishStackItem(item);
                     return true;
                 }
                 CreateDelayedPublicResolutionPrompt(item, "card",
-                    "埃涅阿斯：查看牌库并选择最多2张远程军团活跃登场",
+                    $"埃涅阿斯：查看牌库并选择最多{maximum}张远程军团活跃登场",
                     choices, "starter-aeneas-search", new(), isPrivate: true,
-                    min: 0, max: Math.Min(2, choices.Length));
+                    min: 0, max: maximum);
                 return true;
             }
             case "aeneas-promotion-shuffle":

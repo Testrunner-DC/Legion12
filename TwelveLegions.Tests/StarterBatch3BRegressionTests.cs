@@ -1359,6 +1359,40 @@ public sealed class StarterBatch3BRegressionTests
     }
 
     [Fact]
+    public void AeneasSearchRejectsMoreLegionsThanRemainingSlots()
+    {
+        var game = Create(20413, version: 2);
+        var player = game.State.Players[0];
+        player.Field[0][0] = Card("S02-0512", "foundation");
+        for (var i = 1; i < 5; i++)
+            player.Field[i / 3][i % 3] = Card("ST01-01", $"field-{i}");
+        player.Hand.Add(Card("ST05-01", "promotion"));
+        for (var i = 0; i < 2; i++)
+            player.Morale.Add(new L12MoraleCard
+            {
+                InstanceId = $"power-{i}", CardId = "S02-05C1A", IsGodPower = true, Tapped = false,
+            });
+        player.Library.AddRange([Card("ST05-03", "r1"), Card("ST05-03", "r2"), Card("ST01-01", "other")]);
+        var play = game.Handle(0, new L12Command("playCard", "promotion"));
+        Assert.True(play.Accepted, play.Error);
+        Choose(game, "foundation");
+        Choose(game, "mode:use");
+        PassResponses(game);
+        var search = Prompt(game);
+        var hash = game.ComputeStateHash();
+        var excess = game.Handle(0, new L12Command("resolvePrompt", PromptId: search.PromptId,
+            CardInstanceIds: ["r1", "r2"]));
+        Assert.False(excess.Accepted);
+        Assert.Equal(1, search.MaxChoose);
+        Assert.Equal(hash, game.ComputeStateHash());
+        ChooseMany(game, "r2");
+        Choose(game, "1:2");
+        Assert.Equal("r2", player.Field[1][2]?.InstanceId);
+        Assert.Contains(player.Library, card => card.InstanceId == "r1");
+        Assert.Contains(game.State.Events, e => e.Text.Contains("埃涅阿斯晋升登场检索结算"));
+    }
+
+    [Fact]
     public void AeneasKeepsLibraryIdentityPrivateUntilResolutionAndThenShuffles()
     {
         var game = Create(20412);

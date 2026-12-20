@@ -11,8 +11,8 @@ public sealed partial class MatchRecorder
     public const long MaximumInlineReplayBytes = 32L * 1024 * 1024;
     public const int MaximumReplayPageCommands = 100;
     public const long MaximumReplayPageBytes = 4L * 1024 * 1024;
-    private const string AdminAgreedDrawPredicate = """
-        EXISTS(
+    private const string AdminDrawPredicate = """
+        (m.rule_draw=1 OR EXISTS(
             SELECT 1 FROM match_events conclusion
             WHERE conclusion.match_id=m.match_id
               AND conclusion.player_index=-1 AND conclusion.accepted=1
@@ -20,7 +20,7 @@ public sealed partial class MatchRecorder
                       THEN conclusion.command_json ELSE '{}' END,'$.type')='authorityConclusion'
               AND json_extract(CASE WHEN json_valid(conclusion.command_json)=1
                       THEN conclusion.command_json ELSE '{}' END,'$.agreedDraw')=1
-        )
+        ))
         """;
     private static readonly string AdminMatchSelect = BuildAdminSelect(includeConclusion: false);
     private static readonly string AdminArchiveSelect = BuildAdminSelect(includeConclusion: true);
@@ -31,7 +31,7 @@ public sealed partial class MatchRecorder
                (SELECT COUNT(*) FROM match_events e WHERE e.match_id=m.match_id),
                p0.account_id,p0.display_name,p0.master_id,p0.deck_name,
                p1.account_id,p1.display_name,p1.master_id,p1.deck_name,
-               CASE WHEN {AdminAgreedDrawPredicate} THEN 1 ELSE 0 END
+               CASE WHEN {AdminDrawPredicate} THEN 1 ELSE 0 END
                {(includeConclusion ? ", m.match_id,m.winner,m.season_id,m.ended_utc,o.payload_json,o.payload_hash" : "")}
         FROM matches m
         JOIN match_participants p0 ON p0.match_id=m.match_id AND p0.player_index=0
@@ -443,6 +443,14 @@ public sealed partial class MatchRecorder
         cancellationToken.ThrowIfCancellationRequested();
         var viewer = await ReadPlayerReplayViewerAsync(matchId, accountId, legacyPlayerName, cancellationToken);
         if (viewer < 0) return null;
+        var page = await ReadProjectedReplayPageAsync(matchId, viewer, null, cursor, limit, cancellationToken, alignCheckpoints);
+        return await ReadPlayerReplayViewerAsync(matchId, accountId, legacyPlayerName, cancellationToken) == viewer
+            ? page : null;
+    }
+
+    private async Task<L12PlayerReplayPage?> ReadProjectedReplayPageAsync(string matchId, int viewer,
+        TournamentReplaySeat? seat, string? cursor, int limit, CancellationToken cancellationToken, bool alignCheckpoints)
+    {
         var after = DecodeReplayCursor(matchId, cursor);
         var take = Math.Clamp(limit, 1, MaximumReplayPageCommands);
         await using var connection = new SqliteConnection(_connectionString);
@@ -450,6 +458,8 @@ public sealed partial class MatchRecorder
         var originalSummary = await ReadReplaySummaryAsync(connection, matchId, cancellationToken);
         if (originalSummary is null) return null;
         var summary = SanitizePlayerReplaySummary(originalSummary);
+        if (seat != null) summary = summary with { RoomCode = "", Player0 = seat.NameA, Player1 = seat.NameB,
+            FinalHash = null, Error = null };
         var storageVersion = await ReadStorageVersionAsync(connection, matchId, cancellationToken);
         var items = new List<L12RecordedCommand>(take);
         long pageBytes = 2; // Exact wire items array: brackets, commas, and projected objects only.
@@ -457,7 +467,7 @@ public sealed partial class MatchRecorder
         bool Accept(L12RecordedCommand raw)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var projected = ProjectPlayerReplayCommand(raw, viewer);
+            var projected = seat == null ? ProjectPlayerReplayCommand(raw, viewer) : TournamentFrame(raw, seat);
             // Stream to the existing bounded counter instead of retaining a second
             // large wire buffer. An oversized continuation belongs to the next page.
             using var counter = new ReplayInputSizer(matchId, MaximumReplayPageBytes);
@@ -534,8 +544,6 @@ public sealed partial class MatchRecorder
             }
         }
         cancellationToken.ThrowIfCancellationRequested();
-        if (await ReadPlayerReplayViewerAsync(matchId, accountId, legacyPlayerName, cancellationToken) != viewer)
-            return null;
         return new L12PlayerReplayPage(summary, items,
             hasMore && items.Count > 0 ? EncodeReplayCursor(matchId, items[^1].Sequence) : null,
             take, pageBytes, summary.CommandCount, viewer);
@@ -564,10 +572,10 @@ public sealed partial class MatchRecorder
             {
                 case "ongoing": clauses.Add("m.ended_utc IS NULL"); break;
                 case "completed":
-                    clauses.Add($"m.ended_utc IS NOT NULL AND m.error IS NULL AND (m.mode_id='sandbox' OR m.winner IN (0,1) OR {AdminAgreedDrawPredicate})");
+                    clauses.Add($"m.ended_utc IS NOT NULL AND m.error IS NULL AND (m.mode_id='sandbox' OR m.winner IN (0,1) OR {AdminDrawPredicate})");
                     break;
                 case "invalid":
-                    clauses.Add($"m.ended_utc IS NOT NULL AND (m.error IS NOT NULL OR (m.mode_id<>'sandbox' AND m.winner IS NULL AND NOT {AdminAgreedDrawPredicate}))");
+                    clauses.Add($"m.ended_utc IS NOT NULL AND (m.error IS NOT NULL OR (m.mode_id<>'sandbox' AND m.winner IS NULL AND NOT {AdminDrawPredicate}))");
                     break;
                 default: throw new ArgumentException("对局状态筛选无效", nameof(query));
             }
@@ -722,9 +730,9 @@ public sealed partial class MatchRecorder
         var winner = reader.IsDBNull(4) ? (int?)null : reader.GetInt32(4);
         var error = reader.IsDBNull(5) ? null : reader.GetString(5);
         var mode = reader.GetString(1);
-        var agreedDraw = ReadLong(reader, 15) == 1;
+        var draw = ReadLong(reader, 15) == 1;
         var status = endedUtc is null ? "ongoing"
-            : error is not null || winner is null && mode != "sandbox" && !agreedDraw
+            : error is not null || winner is null && mode != "sandbox" && !draw
                 ? "invalid" : "completed";
         var hideDeck = endedUtc is null && mode != "sandbox";
         var players = new[]

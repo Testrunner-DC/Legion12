@@ -433,6 +433,99 @@ public sealed class NextResetLockLifecycleRegressionTests
         Assert.True(Assert.Single(restoredCurrent.State.Players[0].Morale).CannotUntapAtNextReset);
     }
 
+    [Theory]
+    [InlineData("S01-DS09", 0, 1, 1, -1)]
+    [InlineData("S01-DS09", 1, 1, 1, -1)]
+    [InlineData("S01-DS09", 0, 0, 0, -1)]
+    [InlineData("S01-DS09", 1, 0, 1, -1)]
+    [InlineData("S01-DS09", 1, 2, 1, 0)]
+    [InlineData("S01-DS09", 0, 1, 2, 1)]
+    [InlineData("S01-DS06", 0, 0, 0, -1)]
+    [InlineData("S01-DS06", 1, 1, 0, 0)]
+    [InlineData("S01-DS06", 1, 1, 1, -1)]
+    [InlineData("S01-DS06", 0, 1, 2, 1)]
+    [InlineData("S01-DS07", 0, 3, 2, -1)]
+    [InlineData("S01-DS07", 1, 2, 3, -1)]
+    [InlineData("S01-DS07", 1, 3, 4, 1)]
+    [InlineData("S01-0015", 0, 1, 0, -1)]
+    [InlineData("S01-0015", 1, 0, 1, -1)]
+    [InlineData("S01-0015", 1, 0, 2, 1)]
+    [InlineData("S01-0001", 0, 1, 0, -1)]
+    [InlineData("S01-0001", 1, 0, 1, -1)]
+    [InlineData("S01-0001", 0, 1, 1, 1)]
+    [InlineData("S01-0001", 1, 0, 2, 1)]
+    public void BothPlayersDrawRetainsPartialDrawsAndSettlesOnce(
+        string cardId, int actor, int first, int second, int winner)
+    {
+        var game = CreateCleanScenario(921150, actor);
+        foreach (var player in game.State.Players)
+        {
+            player.Hp = 5;
+            var count = player.PlayerIndex == 0 ? first : second;
+            for (var i = 0; i < count; i++)
+                player.Library.Add(Card("S02-0004", $"lib-{player.PlayerIndex}-{i}", player.PlayerIndex));
+        }
+        if (cardId == "S01-0001")
+        {
+            var owner = game.State.Players[actor];
+            owner.Hand.Add(Card(cardId, "teach", actor));
+            for (var i = 0; i < 7; i++)
+                owner.Morale.Add(new L12MoraleCard { InstanceId = $"pay-{i}", CardId = "S01-01C1" });
+            var play = game.Handle(actor, new L12Command("playCard", "teach", Row: 0, Slot: 0));
+            Assert.True(play.Accepted, play.Error);
+        }
+        else if (cardId == "S01-0015")
+        {
+            game.State.Players[actor].Hand.Add(Card(cardId, "peace", actor));
+            game.State.Players[actor].FreeTacticCount = 1;
+            Assert.True(game.Handle(actor, new L12Command("playCard", "peace")).Accepted);
+        }
+        else
+        {
+            game.State.DisasterDeck.Add(Card(cardId, "disaster", null));
+            game.State.DisasterValue = 9;
+            Assert.True(game.Handle(actor, new L12Command("endTurn")).Accepted);
+        }
+        ResolvePending(ref game, true);
+        AssertDrawConclusion(game, winner);
+        foreach (var player in game.State.Players)
+        {
+            Assert.Empty(player.Library);
+            var discarded = cardId == "S01-DS06" && first > 0 && second > 0 ? 1 : 0;
+            Assert.Equal((player.PlayerIndex == 0 ? first : second) - discarded, player.Hand.Count);
+            Assert.Equal(discarded, player.Graveyard.Count(c => c.InstanceId.StartsWith("lib-")));
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void ActiveRagnarokCannotReopenTerminalTurn(int actor)
+    {
+        var game = CreateElizabethScenario(actor, withRagnarok: true);
+        game.State.Players[1 - actor].Library.RemoveRange(1, 9);
+        PlayElizabethAndResolve(ref game, actor, true);
+        AssertDrawConclusion(game, actor);
+        Assert.Equal(-1, game.State.ExtraTurnsForPlayer);
+        Assert.DoesNotContain(game.State.Events, e => e.Type == "extra-turn");
+    }
+
+    private static void AssertDrawConclusion(L12GameEngine game, int winner)
+    {
+        Assert.Equal(L12Phase.GameOver, game.State.Phase);
+        Assert.Equal(winner < 0 ? (int?)null : winner, game.State.Winner);
+        Assert.False(game.State.ResumeTurnStartAfterStack);
+        Assert.False(game.State.IsResolvingStack);
+        Assert.False(game.State.EndedByAgreedDraw);
+        Assert.Equal(winner < 0, game.State.EndedByRuleDraw);
+        Assert.Equal(winner < 0 ? "game-draw" : "game-over",
+            Assert.Single(game.State.Events, e => e.Type is "game-over" or "game-invalid" or "game-draw").Type);
+        AssertCoreFlowClosed(game);
+        var recovered = RestoreAndVerifyHash(game);
+        Assert.False(recovered.Handle(recovered.State.ActivePlayer, new L12Command("endTurn")).Accepted);
+        Assert.Equal(game.ComputeStateHash(), recovered.ComputeStateHash());
+    }
+
     private static L12GameEngine CreateElizabethScenario(int actor, bool withRagnarok)
     {
         var basis = Catalog.DeckAt(0);
@@ -610,6 +703,10 @@ public sealed class NextResetLockLifecycleRegressionTests
             IReadOnlyList<string>? cards = null;
             if (prompt.ValidChoices.Contains("next-reset-target-morale"))
                 cards = ["next-reset-target-morale"];
+            else if (prompt.Data.GetValueOrDefault("action") == "disaster-discard")
+                cards = [prompt.ValidChoices[0]];
+            else if (prompt.ValidChoices.Contains("agree"))
+                choice = "agree";
             else if (prompt.Kind == "response" || prompt.ValidChoices.Contains("pass"))
                 choice = "pass";
             else if (prompt.Continuation == "disaster-trigger-confirm" || prompt.ValidChoices.Count == 0)

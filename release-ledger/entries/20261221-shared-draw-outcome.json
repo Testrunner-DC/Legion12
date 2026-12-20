@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-shared-draw-outcome",
+  "date": "2026-12-21",
+  "audience": "players",
+  "title": "同段抽牌与平局判定",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "双方在同一段抽牌中都抽不够时判为平局，只有一方抽不够时该方落败。修复诸神黄昏和黑胡子蒂奇等效果受抽牌顺序影响的问题。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12Disasters.cs",
+        "服务端WebSocket/TwelveLegions/L12EffectContinuations.cs",
+        "服务端WebSocket/TwelveLegions/L12GameEngine.cs",
+        "服务端WebSocket/TwelveLegions/L12S1ExtendedEffects.cs",
+        "服务端WebSocket/TwelveLegions/L12S1FactionEffects.cs",
+        "服务端WebSocket/TwelveLegions/L12SequentialCardOperations.cs",
+        "服务端WebSocket/TwelveLegions/L12StarterRemainingEffects.cs"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "同段抽牌导致的排位平局会正常记为平局，双方积分不变。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12GameEngine.MatchGovernance.cs",
+        "服务端WebSocket/TwelveLegions/L12RankedIntegrity.cs",
+        "服务端WebSocket/TwelveLegions/L12RoomManager.RankedPersistence.cs",
+        "服务端WebSocket/TwelveLegions/L12RoomManager.cs",
+        "服务端WebSocket/TwelveLegions/MatchRecorder.AdminQueries.cs",
+        "服务端WebSocket/TwelveLegions/MatchRecorder.AnalyticsOutcomes.cs",
+        "服务端WebSocket/TwelveLegions/MatchRecorder.RankedPersistence.cs",
+        "服务端WebSocket/TwelveLegions/MatchRecorder.cs",
+        "服务端WebSocket/TwelveLegions/Models.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "众神之乡可以检索符合条件的中立牌，埃涅阿斯·晋升的可选数量受空位限制。修复第二张近藤勇不能保护同一友军、库丘林的旧限制影响布狄卡后续保护的问题。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12LibrarySearchPredicates.cs",
+        "服务端WebSocket/TwelveLegions/L12LethalReplacements.cs",
+        "服务端WebSocket/TwelveLegions/L12StarterRemainingEffects.cs",
+        "服务端WebSocket/TwelveLegions/L12GameEngine.cs"
+      ]
+    }
+  ]
+}

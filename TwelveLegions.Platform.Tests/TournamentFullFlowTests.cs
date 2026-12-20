@@ -678,6 +678,71 @@ public sealed class TournamentFullFlowTests
                 status.Parameters.AddWithValue("$match", recorded.MatchId);
                 Assert.Equal("applied", Convert.ToString(await status.ExecuteScalarAsync()));
             }
+            // A completed table alone must not publish a replay while the tournament is live.
+            Assert.Null(store.TournamentReplayAccess(tournament.Code, outsider));
+            var finished = store.CompleteTournament(organizer, result.Id, result.Version, Context("finish-replay"), true);
+            var access = Assert.IsType<TournamentReplayScope>(store.TournamentReplayAccess(finished.Code, outsider));
+            var entry = Assert.Single(access.Seats);
+            Assert.Equal(recorded.MatchId, entry.MatchId);
+            Assert.Null(await restoredRecorder.GetPlayerReplayPageAsync(recorded.MatchId, outsider.Id, outsider.Username, null));
+            Assert.Null(await restoredRecorder.TournamentReplayPageAsync(
+                access with { Seats = [entry with { TableId = "other" }] }, null, 1, default));
+            Assert.Null(await restoredRecorder.TournamentReplayPageAsync(
+                access with { Seats = [entry with { A = outsider.Id }] }, null, 1, default));
+            var seen = 0;
+            string? cursor = null;
+            do
+            {
+                var page = Assert.IsType<L12PlayerReplayPage>(
+                    await restoredRecorder.TournamentReplayPageAsync(access, cursor, 1, default));
+                Assert.Equal(-1, page.ViewerPlayerIndex);
+                Assert.Empty(page.Match.Deck0 + page.Match.Deck1 + page.Match.RoomCode);
+                var frame = Assert.Single(page.Items);
+                Assert.False(frame.State.TryGetProperty("PendingPrompts", out _));
+                Assert.False(frame.State.TryGetProperty("Log", out _));
+                Assert.Single(frame.Command.EnumerateObject());
+                foreach (var side in frame.State.GetProperty("Players").EnumerateArray())
+                {
+                    Assert.False(side.TryGetProperty("DeckName", out _));
+                    foreach (var zone in new[] { "Hand", "Library" })
+                        Assert.All(side.GetProperty(zone).EnumerateArray(), c => Assert.True(c.GetProperty("Hidden").GetBoolean()));
+                }
+                seen++;
+                cursor = page.NextCursor;
+                Assert.True(seen <= page.TotalCommands);
+            } while (cursor != null);
+            Assert.Equal(recorded.CommandCount, seen);
+            await restoredRecorder.RunPlayerReplayCleanupIfDueAsync(utcNow: DateTimeOffset.UtcNow.AddDays(15));
+            Assert.Contains(recorded.MatchId, await restoredRecorder.PlayableTournamentGamesAsync(access, default));
+
+            var previousHost = Environment.GetEnvironmentVariable("L12_LISTEN_HOST");
+            try
+            {
+                Environment.SetEnvironmentVariable("L12_LISTEN_HOST", "127.0.0.1");
+                await using var server = new L12WebSocketServer(restoredRooms, restoredRecorder, store, catalog);
+                await server.StartAsync(0);
+                using var client = new HttpClient { BaseAddress = new Uri(Assert.Single(server.Addresses)) };
+                Assert.True(client.BaseAddress.IsLoopback);
+                var url = $"/api/tournaments/code/{finished.Code}/replays";
+                Assert.Equal(System.Net.HttpStatusCode.Unauthorized, (await client.GetAsync(url)).StatusCode);
+                client.DefaultRequestHeaders.Authorization = new("Bearer", store.Login(outsider.Username, "password-123").Token);
+                using var list = JsonDocument.Parse(await client.GetStringAsync(url));
+                Assert.Equal(recorded.MatchId, Assert.Single(list.RootElement.EnumerateArray()).GetProperty("matchId").GetString());
+                var address = $"{url}/{recorded.MatchId}?limit=1";
+                using var response = await client.GetAsync(address);
+                response.EnsureSuccessStatusCode();
+                Assert.True(response.Headers.CacheControl?.NoStore);
+                using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                Assert.Equal(-1, body.RootElement.GetProperty("viewerPlayerIndex").GetInt32());
+                Assert.Single(body.RootElement.GetProperty("items").EnumerateArray());
+                Assert.Equal(System.Net.HttpStatusCode.NotFound, (await client.GetAsync(url + "/other")).StatusCode);
+                store.SetTournamentVisibility(organizer, finished.Id, new("public", "staff"),
+                    finished.Version, Context("private-roster"), true);
+                Assert.Empty(store.TournamentReplayAccess(finished.Code, outsider)!.Seats);
+                Assert.Single(store.TournamentReplayAccess(finished.Code, player)!.Seats);
+                Assert.Equal(System.Net.HttpStatusCode.NotFound, (await client.GetAsync(address)).StatusCode);
+            }
+            finally { Environment.SetEnvironmentVariable("L12_LISTEN_HOST", previousHost); }
         }
         finally
         {

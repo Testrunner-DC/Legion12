@@ -440,11 +440,12 @@ public sealed partial class L12GameEngine
                 State.Players[index].Hp = lowest;
                 changed.Add(index);
             }
-        if (changed.Count == 0)
+        var completed = changed.Count == 0 ? DrawForBoth(item, 1) : Draw(State.Players[changed[0]], 2);
+        if (!completed)
         {
-            Draw(State.Players[0], 1); Draw(State.Players[1], 1);
+            FinishStackItem(item);
+            return;
         }
-        else foreach (var index in changed) Draw(State.Players[index], 2);
         var prompted = 0;
         for (var playerIndex = 0; playerIndex < 2; playerIndex++)
         {
@@ -462,6 +463,7 @@ public sealed partial class L12GameEngine
     {
         if (!CommitSimultaneousPrivateSelection(item, prompt, "disaster-discard",
                 "balance-discard", chosen)) return;
+        var discards = new Dictionary<int, L12CardInstance>();
         for (var owner = 0; owner < 2; owner++)
         {
             var player = State.Players[owner];
@@ -469,8 +471,15 @@ public sealed partial class L12GameEngine
             var card = player.Hand.FirstOrDefault(candidate => candidate.InstanceId == cardId);
             if (card is null) continue;
             MoveHandToGrave(player, card.InstanceId, causedByEffect: true);
-            Draw(player, 1, logEffectDraw: false);
-            AddEvent("effect", owner, $"{player.Name} 因〈神之天平〉抽取 1 张牌", card);
+            discards.Add(owner, card);
+        }
+        void LogDraw(int owner) => AddEvent("effect", owner,
+            $"{State.Players[owner].Name} 因〈神之天平〉抽取 1 张牌", discards[owner]);
+        if (discards.Count == 2) DrawForBoth(item, 1, LogDraw);
+        else if (discards.Count == 1)
+        {
+            var owner = discards.Keys.Single();
+            if (Draw(State.Players[owner], 1, logEffectDraw: false)) LogDraw(owner);
         }
         FinishStackItem(item);
     }
@@ -546,6 +555,7 @@ public sealed partial class L12GameEngine
 
     private void CompleteApocalypseHands(L12StackItem item)
     {
+        var orders = new string[2][];
         for (var index = 0; index < 2; index++)
         {
             var player = State.Players[index];
@@ -558,6 +568,12 @@ public sealed partial class L12GameEngine
                 FinishStackItem(item);
                 return;
             }
+            orders[index] = order;
+        }
+        for (var index = 0; index < 2; index++)
+        {
+            var player = State.Players[index];
+            var order = orders[index];
             var cards = order.ToDictionary(id => id, id => player.Hand.First(card => card.InstanceId == id));
             foreach (var id in order)
             {
@@ -567,8 +583,8 @@ public sealed partial class L12GameEngine
                 player.Library.Add(card);
             }
             PublishLibraryReturn(index, index, "bottom", cards.Values, false);
-            if (!Draw(player, 4)) SetWinner(1 - index, "天启默示录抽牌时牌库为空");
         }
+        DrawForBoth(item, 4);
         FinishStackItem(item);
     }
 
@@ -583,11 +599,10 @@ public sealed partial class L12GameEngine
             || (!item.Data.ContainsKey("triggerSource") && item.Data.GetValueOrDefault("opening") == "true");
         if (turnPhase)
         {
-            Draw(State.Players[0], 2); Draw(State.Players[1], 2);
+            DrawForBoth(item, 2);
         }
-        else
+        else if (Draw(State.Players[1 - State.ActivePlayer], 2))
         {
-            Draw(State.Players[1 - State.ActivePlayer], 2);
             State.ExtraTurnsForPlayer = State.ActivePlayer;
             State.Phase = L12Phase.End;
             AddEvent("extra-turn", State.ActivePlayer, $"{State.Players[State.ActivePlayer].Name} 将在本回合后追加 1 个回合");

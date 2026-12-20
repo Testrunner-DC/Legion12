@@ -1630,6 +1630,13 @@ public sealed partial class L12GameEngine : IL12MatchKernel
     {
         if (State.Phase == L12Phase.GameOver) return false;
         var origin = State.IsResolvingStack ? State.EffectStack.LastOrDefault() : null;
+        var result = PerformDraw(player, count, logEffectDraw, exchanged, origin);
+        return CompleteLibrarySequence(player, result, count, origin, origin?.SourceName ?? "抽牌");
+    }
+
+    private L12LibraryResult PerformDraw(L12PlayerState player, int count, bool logEffectDraw,
+        IReadOnlyList<L12CardInstance>? exchanged, L12StackItem? origin)
+    {
         var replacement = 0;
         var result = L12LibraryOps.Draw(player, count, card =>
         {
@@ -1654,7 +1661,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
                 origin.Data.GetValueOrDefault("playerLogTiming") ?? origin.Trigger, null,
                 source is null ? [] : [source]);
         }
-        return CompleteLibrarySequence(player, result, count, origin, origin?.SourceName ?? "抽牌");
+        return result;
     }
 
     private int AddMorale(L12PlayerState player, int count, bool tapped = false, bool fromFactionEffect = false)
@@ -1960,11 +1967,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
                 card.ReadyAfterNextKillUntilTurn = -1;
                 card.ReadyAfterNextKillSourceName = null;
             }
-            if (card.ImmortalUntilTurn <= completedTurn)
-            {
-                card.ImmortalUses = 0;
-                card.ImmortalUntilTurn = -1;
-            }
+            if (card.ImmortalUntilTurn <= completedTurn) ClearImmortal(card);
         }
     }
 
@@ -1979,12 +1982,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
                 card.TauntUntilTurn = -1;
                 card.TauntExpiresAtPlayerTurnStart = -1;
             }
-            if (card.ImmortalExpiresAtPlayerTurnStart == playerIndex)
-            {
-                card.ImmortalUses = 0;
-                card.ImmortalUntilTurn = -1;
-                card.ImmortalExpiresAtPlayerTurnStart = -1;
-            }
+            if (card.ImmortalExpiresAtPlayerTurnStart == playerIndex) ClearImmortal(card);
         }
 
         var active = State.Players[playerIndex];
@@ -2010,8 +2008,18 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         card.TauntGrantedTurnSerial = State.TurnSerial;
     }
 
+    private static void ClearImmortal(L12CardInstance card)
+    {
+        card.ImmortalUses = 0;
+        card.ImmortalUntilTurn = -1;
+        card.ImmortalRequiresFrontRow = false;
+        card.ImmortalExpiresAtPlayerTurnStart = -1;
+    }
+
     private static void GrantImmortalUntilNextTurnStart(L12CardInstance card, int controller)
     {
+        // 旧检查点中已失效的不朽可能仍带有前排限制。
+        if (card.ImmortalUses <= 0 || card.ImmortalUntilTurn < 0) ClearImmortal(card);
         card.ImmortalUses = Math.Max(card.ImmortalUses, 1);
         card.ImmortalUntilTurn = int.MaxValue;
         card.ImmortalExpiresAtPlayerTurnStart = controller;
@@ -2459,10 +2467,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         card.TauntExpiresAtPlayerTurnStart = -1;
         card.TauntExpiresAtPlayerTurnEnd = -1;
         card.TauntGrantedTurnSerial = -1;
-        card.ImmortalUses = 0;
-        card.ImmortalUntilTurn = -1;
-        card.ImmortalRequiresFrontRow = false;
-        card.ImmortalExpiresAtPlayerTurnStart = -1;
+        ClearImmortal(card);
         card.SuppressDeathUntilTurn = -1;
         card.EffectiveProfession = card.Profession;
         card.IdentityKnown = false;
@@ -2622,7 +2627,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
 
     private void CheckWinner()
     {
-        if (State.Winner is not null) return;
+        if (State.Phase == L12Phase.GameOver) return;
         if (State.Players[0].Hp <= 0) SetWinner(1, "主宰血量归零");
         else if (State.Players[1].Hp <= 0) SetWinner(0, "主宰血量归零");
     }
@@ -2632,6 +2637,12 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         if (State.Phase == L12Phase.GameOver) return;
         State.Winner = winner;
         State.WinnerReason = reason;
+        CloseTerminalFlow();
+        AddEvent("game-over", winner, $"{State.Players[winner].Name} 获胜：{reason}");
+    }
+
+    private void CloseTerminalFlow()
+    {
         State.Phase = L12Phase.GameOver;
         State.PendingDefense = null;
         State.SuspendedCombatContexts.Clear();
@@ -2643,7 +2654,9 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         State.PendingTriggerStackCandidates.Clear();
         State.IsResolvingStack = false;
         State.ResponseWindow = null;
-        AddEvent("game-over", winner, $"{State.Players[winner].Name} 获胜：{reason}");
+        State.ResumeTurnStartAfterStack = false;
+        State.CheckDisasterAfterStack = false;
+        State.PendingDisasterTriggerSource = null;
     }
 
     private void ClearStaleLethalEventProtections()

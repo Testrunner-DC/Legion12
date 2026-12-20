@@ -44,6 +44,28 @@
 - 验证：A级本地专项 152 项通过，释放失败计数复核后扩至 166 项通过。B 级合成大库两轮每次分配少约 35%，一次 212.30 ms 中关闭占 178.48 ms。整次 P95 未稳定改善。见 D:/GPT/Legion12/artifacts/x77-save1221/STATUS.md。
 - 回滚：还原上述三份源码、两份对应测试。未改存储格式或连接配置。
 
+## FEATURE-20261221-TR　已完赛赛事的观众回放与个人回放分离
+
+- 状态：local_verified_not_deployed。需求新增，无线上 matchId。
+- 现象：完赛赛事需要按轮次、桌号和选手查询原局与重赛。
+- 根因：个人回放的数量、时限及授权范围无法覆盖长期赛事回看。
+- 同型扫描：核对跨赛事、跨桌、账号不匹配、未完赛、匿名、名单权限改变、缺档和轮空。
+- 改动：L12TournamentReplays.cs 复核赛事赛果与身份，观众不读取原命令、私密载荷和隐藏手牌。MatchRecorder.PlayerReplayRetention.cs 保留赛事记录，个人回放规则不变。
+- 回归：TournamentFullFlowTests.TournamentRoomUsesBoundDeckAndRulesSnapshotsAndWritesResultIdempotently 和 verify-tournament-replays.mjs。
+- 验证：TR-1221 记录 A 级真实赛事房及清理边界 78 项通过，B 级浏览器验证筛选、原局、重赛与返回。见 D:/GPT/Legion12/artifacts/tournament-replay-1221。存量和增长尚未实测。
+- 回滚：撤销赛事回放功能将恢复原清理规则，先核验需留存的赛事记录。
+
+## ENGINE-20261221-CARD-OUTCOME｜同段抽牌胜负、替代与检索边界（本地已验，未部署）
+
+- 状态：local_verified_not_deployed。无原局 matchId，使用合成初盘、真实引擎指令和本地排位房间。用户裁定同一段抽牌双方都无法完成时判平局。
+- 现象：〈诸神黄昏〉开场双方各剩一张时偏向 1 号席，主动触发还会在胜负已定时追加回合。〈黑胡子蒂奇〉等同段抽牌先判一方导致另一方漏抽。管理员档案会把规则平局列为无效。另复现〈众神之乡〉排除中立牌、〈埃涅阿斯·晋升〉一空位允许提交两张、第二张〈近藤勇〉不能保护同一友军、〈库丘林〉旧前排限制使后续〈布狄卡〉授予的免死失效。
+- 根因：单人抽牌中途直接终局，后续玩家和终局后的动作没有同一个判定边界。排位与档案只认协议平局。其余问题分别来自前后段阵营条件混用、选取上限忽略空位、把每回合限制套用到独立替代来源、到期只清部分免死字段。
+- 同型扫描：S1/S2/ST 共 324 张。卡文抽牌类 69 张，洗牌或随机 12 张，查看或检索 24 张，无效或保护 19 张，替代或免死 15 张，各类有重叠。核对〈神之天平〉两段、〈天启默示录〉、〈诸神黄昏〉、〈议和谈判〉及〈黑胡子蒂奇〉登场。议和的首次单抽和主动黄昏的对方单抽仍独立。核对海伦、霍列姆赫布等有次数限制的替代及伊瓦尔、柏拉图的阵营检索。
+- 改动：L12SequentialCardOperations 先保留双方实际抽到的牌再判定。仅一方抽不够时该方败，双方都抽不够时写一次 game-draw 并关闭流程。排位 rule-draw 走双席零分差平局账本，不触发议和确认。matches.rule_draw 默认为 0，普通及排位在终局事务写入。统一检索候选和复核、按空位限制晋升、区分不同致命事件、清除到期的免死限制。
+- 回归：NextResetLockLifecycleRegressionTests、RankedPersistenceRecoveryTests 覆盖双席、部分抽牌、恢复、拒绝终局后指令、账本及档案。AtomicReviewBatch3RegressionTests、LibraryReturnVisibilityAndBatchFactsTests、StarterBatch3BRegressionTests、KondoPersistentLethalReplacementTests、StarterTargetedBatch2BRegressionTests 覆盖公开取牌、余牌可见性、超选拒绝重试、二次替死与跨回合免死。
+- 验证：A级。Before6.trx 失败 18/20，黑胡子补测 3 个反例，ArchivePre6.trx 复现档案漏列。修后 1008 组余牌与提交顺序对照、2592 组双席组合对抗通过。最终规则 9268、平台 3644 全过。见 D:/GPT/Legion12/artifacts/card-outcome-1221/README.md。
+- 回滚：整批回退并复跑上述回归。保留已有 rule_draw 列及历史记录，旧代码不识别新平局，回退前先核对在途对局、未结算记录及回放兼容性。
+
 ## 2026-12-21 TEST-X75、X76　沙盒开场提前消失（本地通过，未部署）
 
 - 证据与根因　测试服 d890a2a6 四轮开场中两轮过渡分别早于棋盘首帧回调 224.8、102.7 ms。该间隔不能直接认定为白屏时长。沙盒跳过先手和调度直接进入主要阶段，原判断会在路由依赖加载期间撤下过渡。

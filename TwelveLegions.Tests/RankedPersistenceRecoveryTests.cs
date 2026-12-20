@@ -325,6 +325,56 @@ public sealed class RankedPersistenceRecoveryTests
     }
 
     [Fact]
+    public async Task SimultaneousDeckExhaustionSettlesBothRankedSeatsAsDraw()
+    {
+        await using var fixture = await RankedFixture.CreateAsync("rule-draw");
+        var room = RuntimeRoom(fixture.Manager, fixture.RoomCode);
+        var game = Assert.IsType<L12GameEngine>(room.GetType().GetProperty("Game")!.GetValue(room));
+        var state = game.State;
+        state.PendingPrompts.Clear();
+        state.Phase = L12Phase.Main;
+        state.ActivePlayer = fixture.ActingPlayer;
+        state.Round = 2;
+        state.TurnSerial = 7;
+        state.DisasterValue = 9;
+        state.DisasterDeck.Clear();
+        state.DisasterDeck.Add(new L12CardInstance
+        {
+            CardId = "S01-DS09", InstanceId = "ranked-ragnarok", Name = "诸神黄昏",
+            CardType = "disaster", Faction = "neutral",
+        });
+        foreach (var player in state.Players)
+        {
+            player.Hand.Clear();
+            player.Library.Clear();
+        }
+
+        var messages = await fixture.Manager.HandleActionAsync(fixture.SessionFor(fixture.ActingPlayer),
+            JsonSerializer.SerializeToElement(new { type = "endTurn" }, WebJson));
+        Assert.DoesNotContain(messages.Select(MessageJson), payload =>
+            payload.GetProperty("type").GetString() == "actionRejected");
+        Assert.True(state.EndedByRuleDraw);
+        Assert.False(state.EndedByAgreedDraw);
+        Assert.Equal(0, await fixture.Recorder.CountPendingRankedSettlementsAsync());
+        foreach (var seat in new[] { fixture.First.Id, fixture.Second.Id })
+        {
+            var settlement = Assert.IsType<L12RankedSettlementView>(
+                fixture.Platform.RankedSettlement(fixture.MatchId, seat));
+            Assert.Equal("draw", settlement.Outcome);
+            Assert.Equal(0, settlement.Delta);
+            Assert.Equal(settlement.Before, settlement.After);
+        }
+        var analytics = await fixture.Recorder.ListCardAnalyticsAsync(new L12CardAnalyticsQuery(MinimumSampleSize: 1));
+        Assert.Equal(1, analytics.Summary.Outcomes!.Draws);
+        Assert.Equal(0, analytics.Summary.Outcomes.Invalid);
+        var completed = await fixture.Recorder.ListAdminMatchesAsync(new L12AdminMatchQuery(Status: "completed"));
+        var summary = Assert.Single(completed.Items);
+        Assert.Equal("draw", summary.OutcomeReason);
+        Assert.All(summary.Players, player => Assert.Equal("draw", player.Result));
+        Assert.Empty((await fixture.Recorder.ListAdminMatchesAsync(new L12AdminMatchQuery(Status: "invalid"))).Items);
+    }
+
+    [Fact]
     public async Task GameOverEventFinalRecordRuntimeAndOutboxCommitAtomically()
     {
         await using var fixture = await RankedFixture.CreateAsync("atomic-gameover");

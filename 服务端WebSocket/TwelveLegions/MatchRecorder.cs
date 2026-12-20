@@ -156,6 +156,7 @@ public sealed partial class MatchRecorder : IAsyncDisposable
         await EnsureColumnAsync(connection, "matches", "season_id", "TEXT");
         await EnsureColumnAsync(connection, "matches", "initial_state_json", "TEXT");
         await EnsureColumnAsync(connection, "matches", "first_player", "INTEGER");
+        await EnsureColumnAsync(connection, "matches", "rule_draw", "INTEGER NOT NULL DEFAULT 0");
         await EnsureColumnAsync(connection, "matches", "fact_schema_version", "INTEGER NOT NULL DEFAULT 1");
         await EnsureColumnAsync(connection, "matches", "last_fact_signal_sequence", "INTEGER NOT NULL DEFAULT 0");
         await EnsureColumnAsync(connection, "matches", "storage_version", "INTEGER NOT NULL DEFAULT 1");
@@ -403,12 +404,13 @@ public sealed partial class MatchRecorder : IAsyncDisposable
         var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-            UPDATE matches SET ended_utc=$utc,winner=$winner,final_hash=$hash,first_player=$first
+            UPDATE matches SET ended_utc=$utc,winner=$winner,final_hash=$hash,first_player=$first,rule_draw=$draw
             WHERE match_id=$id AND ended_utc IS NULL;
             """;
         var completedUtc = _utcNow().ToUniversalTime().ToString("O");
         command.Parameters.AddWithValue("$utc", completedUtc);
         command.Parameters.AddWithValue("$winner", (object?)engine.State.Winner ?? DBNull.Value);
+        command.Parameters.AddWithValue("$draw", engine.State.EndedByRuleDraw ? 1 : 0);
         command.Parameters.AddWithValue("$hash", finalHash);
         command.Parameters.AddWithValue("$first", engine.State.FirstPlayer);
         command.Parameters.AddWithValue("$id", engine.State.MatchId);

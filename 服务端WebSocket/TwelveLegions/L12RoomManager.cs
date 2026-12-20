@@ -3098,6 +3098,7 @@ public sealed partial class L12RoomManager
 
     private static string RankedConclusionKind(Room room)
     {
+        if (room.Game?.State.EndedByRuleDraw == true) return L12GameEngine.RuleDrawConclusionKind;
         if (!string.IsNullOrWhiteSpace(room.RankedClock?.ConclusionKind))
             return room.RankedClock.ConclusionKind!;
         var reason = room.Game?.State.WinnerReason ?? string.Empty;

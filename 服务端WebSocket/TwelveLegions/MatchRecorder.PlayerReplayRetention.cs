@@ -522,6 +522,8 @@ public sealed partial class MatchRecorder
             SELECT m.match_id,m.room_code
             FROM matches m
             WHERE m.mode_id <> 'sandbox' AND m.ended_utc IS NOT NULL
+              AND NOT (m.mode_id='tournament' AND EXISTS (
+                  SELECT 1 FROM tournament_result_outbox t WHERE t.match_id=m.match_id))
               AND NOT EXISTS(
                   SELECT 1 FROM protected_replays p WHERE p.match_id=m.match_id)
               AND NOT EXISTS(
@@ -576,6 +578,8 @@ public sealed partial class MatchRecorder
             FROM matches m
             WHERE m.match_id=$match
               AND m.mode_id <> 'sandbox' AND m.ended_utc IS NOT NULL
+              AND NOT (m.mode_id='tournament' AND EXISTS (
+                  SELECT 1 FROM tournament_result_outbox t WHERE t.match_id=m.match_id))
               AND NOT EXISTS(
                   SELECT 1 FROM protected_replays p WHERE p.match_id=m.match_id)
               AND NOT EXISTS(

@@ -2,6 +2,7 @@
 import { useDirectorAccess } from "../directorAccess"
 import { canStageMatch, canStartRelay, startDirectorTournament } from '../game/directorTournament'
 const { canDirect, mayDirect, screenHint, wide: directorWide } = useDirectorAccess()
+import TournamentReplays from './TournamentReplays.vue'
 import TournamentSchedulePanel from './TournamentSchedulePanel.vue'
 import TournamentPairingRules from './TournamentPairingRules.vue'
 import TournamentProgressPanel from './TournamentProgressPanel.vue'
@@ -32,7 +33,7 @@ import { planTime, updatePlanHistory, type PlanHistory } from '@/l12/tournamentP
 import TournamentAnnouncement from './TournamentAnnouncement.vue'
 import TournamentReputationPanel from './TournamentReputationPanel.vue'
 
-type Tab = 'overview'|'schedule'|'standings'|'participants'|'rules'|'judge'|'manage'
+type Tab = 'replays'|'overview'|'schedule'|'standings'|'participants'|'rules'|'judge'|'manage'
 const route = useRoute(); const router = useRouter(); const tournament = ref<Tournament | null>(null)
 const planHistory = ref<PlanHistory>()
 watch(tournament, value => {
@@ -40,7 +41,7 @@ watch(tournament, value => {
 }, { flush: 'sync' })
 watch([() => route.fullPath, () => platformState.token, () => platformState.account?.id, () => platformState.account?.permissionVersion],
   () => { planHistory.value = undefined }, { flush: 'sync' })
-const tab = ref<Tab>(route.query?.report === '1' ? 'standings' : 'overview'); const loading = ref(true); const busy = ref(false); const notice = ref('')
+const tab = ref<Tab>(route.query?.replays === '1' ? 'replays' : route.query?.report === '1' ? 'standings' : 'overview'); const loading = ref(true); const busy = ref(false); const notice = ref('')
 const readModelCurrent = ref(false)
 const readModelOwner = ref(0)
 const deckSelectorHost = ref<HTMLElement | null>(null)
@@ -368,12 +369,13 @@ onBeforeUnmount(() => { visibleTournamentRead.dispose(); window.clearTimeout(reg
         @expired="visibleTournamentRead.request()" @withdraw="withdrawAfterRound" />
       <TournamentPairingRules :policy="tournament.pairingPolicy" />
       <TournamentAnnouncement :tournament-id="tournament.id" :version="tournament.version" :announcement="tournament.announcement" :can-edit="false" :busy="false" />
-      <nav v-horizontal-scroll-arrows="'赛事详情分区'" class="tabs" aria-label="赛事详情"><button v-for="item in ([['overview','概览'],['schedule','赛程'],['standings','排名'],['participants','参赛者'],['rules','规则'],['judge','裁判台'],...(canViewManage ? [['manage','主办管理']] : [])] as [Tab,string][] )" :key="item[0]" :class="{active: tab === item[0]}" :aria-current="tab === item[0] ? 'page' : undefined" @click="tab=item[0]">{{ item[0] === 'standings' && tournament.status === 'completed' && tournament.registrationVisibility === 'public' && tournament.visibility === 'public' ? '排名与战报' : item[1] }}</button></nav>
+      <nav v-horizontal-scroll-arrows="'赛事详情分区'" class="tabs" aria-label="赛事详情"><button v-for="item in ([['overview','概览'],['schedule','赛程'],...(tournament.status === 'completed' ? [['replays','对局回放']] : []),['standings','排名'],['participants','参赛者'],['rules','规则'],['judge','裁判台'],...(canViewManage ? [['manage','主办管理']] : [])] as [Tab,string][] )" :key="item[0]" :class="{active: tab === item[0]}" :aria-current="tab === item[0] ? 'page' : undefined" @click="tab=item[0]">{{ item[0] === 'standings' && tournament.status === 'completed' && tournament.registrationVisibility === 'public' && tournament.visibility === 'public' ? '排名与战报' : item[1] }}</button></nav>
       <p v-if="notice" class="notice" role="status" aria-live="polite">{{ notice }}</p>
       <p v-if="tab === 'manage' && planHistory?.changes.length" class="notice plan-updates" role="status">
         赛前安排已调整 · {{ planHistory.changes.join(' · ') }}
       </p>
-      <section v-if="tab === 'overview'" class="panel overview">
+      <TournamentReplays v-if="tab === 'replays' && tournament.status === 'completed'" :tournament="tournament" />
+      <section v-else-if="tab === 'overview' || tab === 'replays'" class="panel overview">
         <div v-if="tournament.status === 'registration' && entry && (!entry.ready || !me || activeRegistration)" class="wide personal">
           <header><h2>{{ canPreCheckIn ? '赛前签到' : me && entry.ready ? '参赛操作' : entry.title }}</h2>
             <strong v-if="!me && entry.canRegister && tournament.registrationClosesAt" class="entry-deadline">报名截止 {{ planTime(tournament.registrationClosesAt) }}</strong>

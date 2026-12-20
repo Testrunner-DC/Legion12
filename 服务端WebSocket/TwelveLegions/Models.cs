@@ -1141,6 +1141,8 @@ public sealed class L12GameState
     public string? WinnerReason { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool EndedByAgreedDraw { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool EndedByRuleDraw { get; set; }
     public long Revision { get; set; }
     public long EventSequence { get; set; }
     public long PromptSequence { get; set; }
