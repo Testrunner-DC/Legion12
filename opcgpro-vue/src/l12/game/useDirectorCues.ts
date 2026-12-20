@@ -1,5 +1,5 @@
 import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
-import { isAttack } from './useDirectorStory'
+import { combatEnd, isAttack } from './directorBattle'
 import type { ActionEvent, Card, GameState } from '../types'
 
 export type Cue = {
@@ -47,11 +47,11 @@ function cueFor(game: GameState, event: ActionEvent, expires: number): Cue | und
   }
   if (source.cardType === 'tactic' && (type === 'play' || activated)) {
     const counter = source.isCounterTactic || type === 'effect-response'
-    return { ...base, kind:'tactic', title:counter ? '反击战术' : '战术打出', priority:counter ? 4 : 3 }
+    return { ...base, kind:'tactic', title:counter ? '反击战术' : '主动战术', priority:counter ? 4 : 3 }
   }
   if (source.cardType === 'artifact' && (activated || type === 'play')) {
     if (![player.relic,...(player.extraRelics ?? [])].some(c => publicFace(c) && c.instanceId === id)) return
-    return { ...base, kind:'relic', title:activated ? '圣物发动' : '圣物登场', priority:2 }
+    return { ...base, kind:'relic', title:activated ? '圣物效果' : '圣物登场', priority:2 }
   }
   if (!activated && event.originZone === 'field') return
   for (const [owner, p] of game.players.entries()) {
@@ -60,7 +60,7 @@ function cueFor(game: GameState, event: ActionEvent, expires: number): Cue | und
     const card = p.field[Math.floor(index/3)][index%3]!
     const ability = activated && event.playerLogTiming !== 'enter'
     return { ...base, card, side:owner, source:p.name, position:(index<3?'前排 ':'后排 ')+(index%3+1),
-      kind:ability?'ability':'entry', title:ability?'军团能力':'军团登场', priority:ability?2:1 }
+      kind:ability?'ability':'entry', title:ability?'军团效果':'军团登场', priority:ability?2:1 }
   }
 }
 
@@ -127,7 +127,9 @@ export function useDirectorCues(game: () => GameState, enabled: () => boolean, h
     if (turn !== oldTurn || (pending && pending !== oldPending) || attack) reset()
     if (!pending && attack && publicFace(attack.cards?.[0]) && (attack.playerIndex === 0 || attack.playerIndex === 1)) {
       const id=attack.playerCombat?.combatId
-      const targetId=id && fresh.filter(e=>e.playerCombat?.combatId===id && e.playerCombat?.eventKind==='combat').at(-1)?.playerCombat?.targetInstanceId
+      const end=combatEnd(fresh,id)
+      if(end?.playerCombat?.outcomeCode==='aborted') return
+      const targetId=end?.playerCombat?.targetInstanceId
       const target=targetId || attack.playerCombat?.targetInstanceId || attack.cards?.[1]?.instanceId
       instant.value = { attackerPlayer:attack.playerIndex, attackerInstanceId:attack.cards[0].instanceId,
         target:target ? { type:'legion', instanceId:target } : { type:'master' } }

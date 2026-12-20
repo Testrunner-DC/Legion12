@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Card, GameState } from '../types'
 import type { DirectorDetail } from './useDirectorStudio'
+import { reviewDuel } from './useDirectorStory'
 import DirectorLookup from './DirectorLookup.vue'
 import DirectorMixer from './DirectorMixer.vue'
 import CardImage from '../CardImage.vue'
@@ -9,17 +10,17 @@ import { masterProfileUrl, siteBrandIconUrl } from '../specialAssets'
 
 const props=defineProps<{
   game:GameState | null; host:HTMLElement; status:string; hands:boolean[]; delay:number; auto:boolean
-  disabled:boolean; output:string
+  disabled:boolean; output:string; emergency:boolean
 }>()
 const emit=defineEmits<{
-  hand:[side:number]; take:[detail:DirectorDetail,side?:number]; clear:[]; auto:[]; delay:[number]; close:[]
+  emergency:[]; hand:[side:number]; take:[detail:DirectorDetail,side?:number]; clear:[]; auto:[]; delay:[number]; close:[]
 }>()
 const zones=ref(['hand','hand'])
-const selection=ref<{card:DirectorDetail; side?:number; private?:boolean} | null>(null)
+const selection=ref<{card:DirectorDetail; side?:number; private?:boolean; sequence?:number} | null>(null)
 const players=computed(()=>props.game?.players ?? [])
 const history=computed(()=>[...(props.game?.recentEvents ?? [])].reverse())
 const preview=computed(()=>selection.value?.card)
-const latestAttack=computed(()=>history.value.find(e=>e.type==='attack' && face(e.cards?.[0])))
+const latestAttack=computed(()=>props.game && reviewDuel(props.game))
 const source=(i:number)=>history.value.find(e=>e.playerIndex===i &&
   ['play','effect-response','effect-activation','effect-trigger'].includes(e.type) && face(e.cards?.[0]))
 function face(c?:Card|null):c is Card {
@@ -42,13 +43,15 @@ function pick(c:Card|undefined,i?:number,secret=false) {
   if (face(c)) selection.value={card:c,side:i,private:secret}
 }
 function review() {
-  const e=latestAttack.value
-  const a=e?.cards?.[0], b=e?.cards?.[1]
-  if(!e || !face(a) || (e.playerIndex!==0 && e.playerIndex!==1)) return
-  const opponent=b?(face(b)?b:null):master(1-e.playerIndex)
-  if(!opponent) return
-  selection.value={side:e.playerIndex,card:{...a,opponent,effectText:e.text}}
+  if(latestAttack.value) selection.value=latestAttack.value
 }
+// A pending preview follows a redirect within this attack only. Never substitute the next attack.
+watch(latestAttack,(next,previous)=>{
+  const id=selection.value?.sequence
+  if(id==null || id!==previous?.sequence) return
+  if(next?.sequence===id) selection.value=next
+  else if(!next) selection.value=null
+})
 function take() {
   const selected=selection.value
   if (!selected || selected.private || props.disabled || !props.game) return
@@ -56,6 +59,11 @@ function take() {
 }
 function clear() { selection.value=null; emit('clear') }
 function key(e:KeyboardEvent) {
+  if(e.code==='F8' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault()
+    if(!props.emergency) emit('emergency')
+    return
+  }
   if((e.target as HTMLElement)?.closest?.('input,textarea,select,dialog,[contenteditable=true]')) return
   if(e.repeat || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || e.isComposing) return
   if(e.key==='Escape') { clear(); e.preventDefault(); return }
@@ -74,8 +82,8 @@ function key(e:KeyboardEvent) {
   e.preventDefault()
 }
 const hostWindow=props.host.ownerDocument.defaultView!
-onMounted(()=>hostWindow.addEventListener('keydown',key))
-onBeforeUnmount(()=>hostWindow.removeEventListener('keydown',key))
+onMounted(()=>hostWindow.addEventListener('keydown',key,true))
+onBeforeUnmount(()=>hostWindow.removeEventListener('keydown',key,true))
 // Permanent public preview until the director replaces it. Private faces must still
 // disappear when the hand changes, or if access to the scene is lost.
 watch([()=>props.disabled,()=>props.game?.matchId],()=>{selection.value=null})
@@ -88,15 +96,16 @@ watch(()=>players.value.map(p=>p.hand?.map(c=>[c.instanceId,c.cardId,c.hidden]).
   <main class="studio" :class="{series:!!$slots.default}">
     <header>
       <img :src="siteBrandIconUrl" alt=""><h1>赛事导播台</h1>
-      <span class="private">私密预览</span>
-      <span class="out" role="status"><i></i> 输出　{{ output }}</span>
-      <label>画面延时
-        <select :value="delay" @change="emit('delay',Number(($event.target as HTMLSelectElement).value))">
+      <span class="private">仅供导播预览</span>
+      <span class="out" role="status"><i></i> 播出　{{ output }}</span>
+      <label>播出延时
+        <select :disabled="emergency" :value="delay" @change="emit('delay',Number(($event.target as HTMLSelectElement).value))">
           <option v-for="n in [0,5,15,30,60]" :key="n" :value="n">{{ n?n+' 秒':'实时' }}</option>
         </select>
       </label>
       <DirectorMixer />
-      <button @click="emit('close')">关闭控制台</button>
+      <button class="panic" :class="{restore:emergency}" @click="emit('emergency')">{{ emergency?'恢复播出':'应急垫片 F8' }}</button>
+      <button title="关闭后节目窗口仍保持锁定，按 F 解除" @click="emit('close')">关闭控制台</button>
     </header>
     <section v-if="!game || disabled" class="wait">{{ status }}</section>
     <section v-else class="surface">
@@ -111,7 +120,7 @@ watch(()=>players.value.map(p=>p.hand?.map(c=>[c.instanceId,c.cardId,c.hidden]).
         <nav>
           <button :aria-pressed="zones[i]==='hand'" @click="chooseZone(i,'hand')">手牌 {{ p.handCount }} <kbd>{{ i+1 }}</kbd></button>
           <button :aria-pressed="zones[i]==='graveyard'" @click="chooseZone(i,'graveyard')">墓地 {{ p.graveyardCount ?? p.graveyard?.length ?? 0 }} <kbd>{{ i+3 }}</kbd></button>
-          <button :disabled="!source(i)" @click="pick(source(i)?.cards?.[0],i)">最近发动 <kbd>{{ i?'D':'A' }}</kbd></button>
+          <button :disabled="!source(i)" @click="pick(source(i)?.cards?.[0],i)">最近出牌 <kbd>{{ i?'D':'A' }}</kbd></button>
         </nav>
         <div class="cards">
           <button v-for="c in cards(i)" :key="c.instanceId" :disabled="!face(c)" :class="{chosen:preview===c}"
@@ -144,7 +153,7 @@ watch(()=>players.value.map(p=>p.hand?.map(c=>[c.instanceId,c.cardId,c.hidden]).
             <p>{{ preview.effectText }}</p>
           </template>
           <template v-else>
-            <h3>现场记录</h3>
+            <h3>对局记录</h3>
             <ol><li v-for="e in history.slice(0,7)" :key="e.sequence">{{ e.text }}</li></ol>
             <small v-if="!history.length">等待对局事件</small>
             <p>选择两侧卡牌，在这里预览。<br>两侧手牌仅在点击播出后进入直播画面。</p>
@@ -156,9 +165,9 @@ watch(()=>players.value.map(p=>p.hand?.map(c=>[c.instanceId,c.cardId,c.hidden]).
       </article>
     </section>
     <div v-if="$slots.default" class="extras"><slot /></div>
-    <footer><span>OBS 采集原窗口　·　请勿采集此控制台</span>
-      <button :aria-pressed="auto" @click="emit('auto')">自动焦点 {{ auto?'开':'关' }} <kbd>Space</kbd></button>
-      <button class="reset" @click="clear">恢复战场 <kbd>Esc</kbd></button>
+    <footer><span>播出锁已开启　·　仅采集节目窗口</span>
+      <button :disabled="emergency" :aria-pressed="auto" @click="emit('auto')">自动特写 {{ auto?'开':'关' }} <kbd>Space</kbd></button>
+      <button :disabled="emergency" class="reset" @click="clear">恢复战场 <kbd>Esc</kbd></button>
     </footer>
   </main>
 </template>

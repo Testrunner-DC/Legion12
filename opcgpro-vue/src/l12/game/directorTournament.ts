@@ -77,7 +77,8 @@ export function useDirectorTables() {
 }
 
 export function useDirectorTournament() {
-  const { wide, round, tables, selected } = useSchedule()
+  const schedule=useSchedule()
+  const { wide, round, tables, selected } = schedule
   const owner = platformState.account?.id
   const denied = ref(false)
   const allowed = computed(() => !denied.value && platformState.account?.id === owner
@@ -139,5 +140,60 @@ export function useDirectorTournament() {
     document.removeEventListener('visibilitychange', request)
     loading.value = false
   })
-  return { refresh, allowed, ready, round, tables, selected, error: directorTournamentError, loading }
+  return { refresh, allowed, ready, round, tables, selected, error: directorTournamentError, loading,
+    air:useAirTable(schedule,refresh) }
+}
+// The schedule can advance before a bound director has aired the final frame.
+// Retain identities only, never an old copy of the authorised game or roster.
+function useAirTable(schedule: ReturnType<typeof useSchedule>, refresh: () => Promise<void>) {
+  const { round, tables } = schedule
+  function pin(m:TournamentMatch) {
+    return { round:round.value?.id, id:m.id, room:m.roomCode,
+      pairing:JSON.stringify([m.table,m.playerAAccountId,m.playerBAccountId,m.replayNumber]) }
+  }
+  type Pin = ReturnType<typeof pin>
+  function same(p:Pin,m:TournamentMatch) {
+    return p.id===m.id && p.pairing===pin(m).pairing && (!p.room || !m.roomCode || p.room===m.roomCode)
+  }
+  const requested=ref<Pin>()
+  const activeRound=computed(()=>directorTournament.value?.rounds.find(r=>r.id===requested.value?.round))
+  const activeTable=computed(()=>{
+    const p=requested.value
+    if (!p || directorTournament.value?.status==='canceled') return
+    return activeRound.value?.matches.find(m=>same(p,m) && !m.canEnter)
+  })
+  const options=computed(()=>tables.value.filter(m=>m.id!==requested.value?.id))
+  const queued=ref<Pin>()
+  const queuedTable=computed(()=>{
+    const p=queued.value
+    if(p && p.round===round.value?.id) return options.value.find(m=>same(p,m))
+  })
+  function select(id:string) {
+    const m=options.value.find(m=>m.id===id)
+    queued.value=m ? pin(m) : undefined
+  }
+  // Do not silently transfer an operator's choice to a replacement pairing.
+  watch(queuedTable,m=>{
+    const p=queued.value
+    if(!p || m) return
+    if(directorTarget.value===p.id) directorTarget.value=''
+    queued.value=undefined
+  })
+  const confirming=ref(false)
+  async function advance() {
+    const next=queuedTable.value
+    directorTarget.value=next?.id ?? ''
+    confirming.value=!!next
+    try { await refresh() }
+    finally { confirming.value=false }
+  }
+  function request(m:TournamentMatch) {
+    requested.value=pin(m)
+    queued.value=undefined
+  }
+  function release(keepNext:boolean) {
+    requested.value=undefined
+    if(!keepNext) queued.value=undefined
+  }
+  return {activeRound,activeTable,options,queuedTable,select,confirming,advance,request,release}
 }

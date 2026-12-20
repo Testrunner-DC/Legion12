@@ -1,13 +1,11 @@
 import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
-import type { ActionEvent, Card, GameState } from '../types'
+import type { ActionEvent, GameState } from '../types'
 import { projectLog } from './logViewModel'
 
-export type Duel = { side:number; attacker:string; defender:string; from:string; to?:string }
+import { combatEnd, face, isAttack, participant, participants, resources, type Duel } from './directorBattle'
+export { isAttack, reviewDuel, finalCaption, type Duel } from './directorBattle'
 type Beat = { tag:string; text:string; target?:string; hold?:boolean; duel?:Duel; lost?:{name:string;slot:number;side:number}
   tone?:'attack'|'critical'|'defeat'|'counter'|'storm'|'result'; side?:number }
-function participant(c:Card|undefined,value?:number){
-  return c ? c.name+(value!=null?'  '+value:'') : '军团'
-}
 function pendingDuel(g:GameState):Duel|undefined {
   const attack=g.pendingDefense
   if (!attack) return
@@ -18,19 +16,6 @@ function pendingDuel(g:GameState):Duel|undefined {
   return {side,from:attack.attackerInstanceId,to:attack.target.instanceId,attacker:participant(source,power),
     defender:attack.target.type==='master'?opponent.master.masterName+' · 主宰':participant(target,target?.troops)}
 }
-function participants(g:GameState,root:ActionEvent,end?:ActionEvent):Duel|undefined{
-  const a=root.cards?.[0], side=root.playerIndex
-  if(!face(a) || (side!==0 && side!==1)) return
-  const final=end?.playerCombat, declared=root.playerCombat
-  const to=final?.targetInstanceId || declared?.targetInstanceId || root.cards?.[1]?.instanceId
-  const b=to?[...(end?.cards??[]),...(root.cards??[])].filter(face).find(c=>c.instanceId===to):undefined
-  return {side,from:a.instanceId,to,attacker:participant(a,final?.attackerTroops??declared?.attackerTroops??a.troops),
-    defender:to?participant(b,final?.defenderTroops??(declared?.targetInstanceId===to?declared.defenderTroops:b?.troops)):
-      g.players[1-side].master.masterName+' · 主宰'}
-}
-function face(c?:Card|null): c is Card {
-  return !!c?.cardId && c.cardId!=='hidden-card' && !c.hidden
-}
 function units(g:GameState) {
   const field=new Map<string,{name:string;troops:number;slot:number;side:number}>()
   g.players.forEach((p,side)=>p.field.flat().forEach((c,slot)=>{
@@ -40,15 +25,13 @@ function units(g:GameState) {
 }
 function baseline(g:GameState) {
   return {id:g.matchId, revision:g.revision, seq:g.recentEvents?.at(-1)?.sequence??0,
-    turn:g.turnSerial, pending:pendingDuel(g), hp:g.players.map(p=>p.master.hp), units:units(g)}
+    turn:g.turnSerial, pending:pendingDuel(g), hp:g.players.map(p=>p.master.hp), units:units(g), resources:g.players.map(resources)}
 }
 type Snapshot = ReturnType<typeof baseline>
-export function isAttack(e:ActionEvent) {
-  return e.type==='attack' || e.playerCombat?.eventKind==='attack'
-}
 export function useDirectorStory(game:()=>GameState, enabled:()=>boolean, fast:()=>boolean) {
   const beat=shallowRef<Beat>()
   const waiting:Beat[]=[]
+  const introduced=new Set<string>()
   let timer=0
   const broad=computed(()=>!!beat.value?.hold)
   function reset(){
@@ -90,7 +73,7 @@ export function useDirectorStory(game:()=>GameState, enabled:()=>boolean, fast:(
       const id=combat?.combatId
       if (isAttack(e) && face(c)) {
         const duel=participants(g,e)
-        if(duel) list.push({tag:e.type==='piercing'?'贯穿':'进攻',text:duel.to?'锁定军团':'直取主宰',
+        if(duel) list.push({tag:e.type==='piercing'?'贯穿':'进攻宣言',text:duel.to?'进攻军团':'进攻主宰',
           hold:true,duel,side:duel.side,tone:'attack'})
       }
       if ((e.type==='effect-response' || (g.pendingDefense && e.type==='effect-activation')) &&
@@ -98,11 +81,11 @@ export function useDirectorStory(game:()=>GameState, enabled:()=>boolean, fast:(
         responses.add(c.instanceId)
         const side=e.playerIndex
         const actor=side===0 || side===1 ? g.players[side].name : ''
-        list.push({tag:'响应',text:actor+'　发动　'+c.name,side,duel:pending,target:c.instanceId,tone:'counter'})
+        list.push({tag:'响应',text:actor+' 发动 '+c.name,side,duel:pending,target:c.instanceId,tone:'counter'})
       }
       if(e.type==='effect-result' && face(c) && ['negated','failed','declined'].includes(e.effectResultStatus??'')) {
         const negated=e.effectResultStatus==='negated'
-        list.push({tag:negated?'反制成功':'结算',text:c.name+'　'+(negated?'被无效':e.effectResultStatus==='failed'?'未能完成':'放弃发动'),
+        list.push({tag:negated?'效果无效':'效果结算',text:negated?c.name:c.name+(e.effectResultStatus==='failed'?' 未能结算':' 放弃发动'),
           tone:negated?'counter':undefined,duel:pending,hold:negated})
       }
       const outcome=combat?.outcomeCode
@@ -125,7 +108,8 @@ export function useDirectorStory(game:()=>GameState, enabled:()=>boolean, fast:(
       {tag:'兵力',text:changes.length+' 支军团兵力变化',hold:true})
     if (ended.size) {
       const rows=projectLog(history,g.you,g.players.map(p=>p.name),true,g.firstPlayer,g.pendingDefense?.combatId)
-      for (const [id,end] of ended){
+      for (const [id,receipt] of ended){
+        const end=combatEnd(history,id)??receipt
         const attack=attacks.get(id)
         const duel=attack?participants(g,attack,end):old.pending
         const fact=end.playerCombat!
@@ -137,7 +121,7 @@ export function useDirectorStory(game:()=>GameState, enabled:()=>boolean, fast:(
         const unit=end.cards?.filter(face).find(c=>c.instanceId===duel.to)
         const previous=attack?.playerCombat?.targetInstanceId ?? attack?.cards?.[1]?.instanceId
         if(attack && unit && previous!==duel.to && code!=='aborted')
-          list.push({tag:'目标变更',text:unit.name+'　成为进攻目标',duel,side,tone:'counter',hold:true})
+          list.push({tag:'目标变更',text:'进攻目标改为 '+unit.name,duel,side,tone:'counter',hold:true})
         const common={hold:true,duel,side}
         if(code==='unblocked' && fact.masterDamage!=null){
           const p=g.players[side]
@@ -155,8 +139,10 @@ export function useDirectorStory(game:()=>GameState, enabled:()=>boolean, fast:(
           const defeated=code==='defeated'
           const lost=defeated && duel.to?old.units.get(duel.to):undefined
           const attacker=now.units.get(duel.from)
-          const remaining=attacker && defeated?'　·　进攻方剩余 '+attacker.troops:''
-          list.push({...common,tag:defeated?'击破':'战果',tone:defeated?'defeat':'result',lost,
+          const prior=old.units.get(duel.from)?.troops
+          const remaining=attacker && defeated && prior!=null && prior!==attacker.troops
+            ? ' · '+attacker.name+' '+prior+' → '+attacker.troops : ''
+          list.push({...common,tag:defeated?'击破':'战斗结算',tone:defeated?'defeat':'result',lost,
             text:defeated?(unit?.name || lost?.name || '防守军团')+remaining:
               unit && code==='not-defeated'?result+'　'+unit.name:result})
         }
@@ -175,9 +161,20 @@ export function useDirectorStory(game:()=>GameState, enabled:()=>boolean, fast:(
       list.push({tag:low?'主宰危急':'主宰',text:p.master.masterName+'　血量 '+old.hp[i]+' → '+hp,
         hold:true,tone:low?'critical':'result',side:i})
     })
+    // One brief introduction per public resource and side, below combat in priority.
+    now.resources.forEach((after,i)=>{
+      const before=old.resources[i]
+      for(const k of Object.keys(after) as Array<keyof typeof after>) {
+        const key=i+':'+k
+        if(!before || before[k]===after[k] || introduced.has(key)) continue
+        introduced.add(key)
+        list.push({tag:g.players[i].master.masterName,text:k+' '+before[k]+' → '+after[k],side:i})
+      }
+    })
     return list
   }
   watch([()=>baseline(game()),enabled],([now,on],[old,wasOn])=>{
+    if(old.id!==now.id || old.revision>now.revision) introduced.clear()
     if(!on || !wasOn || old.id!==now.id || old.seq>now.seq || old.revision>now.revision) { reset(); return }
     const fresh=(game().recentEvents??[]).filter(e=>e.sequence>old.seq).sort((a,b)=>a.sequence-b.sequence)
     if (old.turn!==now.turn || fresh.some(isAttack)) reset()

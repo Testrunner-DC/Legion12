@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "20261220-director-orbs",
+  "date": "2026-12-20",
+  "audience": "internal",
+  "reason": "导播专用叠放圆卡的布局、特写和计数，沿用普通对战默认展示。",
+  "paths": [
+    "opcgpro-vue/src/l12/CardTile.vue",
+    "opcgpro-vue/src/l12/game/PlayerMat.vue",
+    "opcgpro-vue/src/l12/game/DirectorAttachments.vue",
+    "opcgpro-vue/src/l12/game/DirectorBoard.css",
+    "opcgpro-vue/src/l12/game/DirectorBoard.vue"
+  ]
+}

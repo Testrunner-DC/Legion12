@@ -117,7 +117,7 @@ export function useDirectorTransfers(game:()=>GameState, enabled:()=>boolean, fa
     if(active?.kind!=='response' || !c || c.instanceId!==active.id)return
     const failure=e.type==='effect-result' && ['failed','negated','declined','skipped','unavailable'].includes(e.effectResultStatus??'')
     if(!blocked && !failure)return
-    active.outcome=blocked?'抵挡成功':e.effectResultStatus==='negated'?'被无效':'未能完成'
+    active.outcome=blocked?'抵挡成功':e.effectResultStatus==='negated'?'效果无效':'未能完成'
     schedule(side,1250)
   }
   const cursor=()=>game().recentEvents?.at(-1)?.sequence??0

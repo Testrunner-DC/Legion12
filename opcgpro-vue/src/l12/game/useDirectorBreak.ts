@@ -18,6 +18,7 @@ export function useDirectorBreak(mode:()=> BreakMode | undefined, active:()=>boo
   useDirectorRankingsFeed(()=>ranked.value)
   const choice=ref<'video'|'rankings'|'standby'>('standby')
   let failed=0
+  const exhausted=ref(false)
   const ready=computed(()=>!!current.value && (!!current.value.url || !!current.value.seconds))
   const available=computed(()=>list.value.some(c=>c.url || c.seconds))
   function skipInvalid(){
@@ -26,11 +27,13 @@ export function useDirectorBreak(mode:()=> BreakMode | undefined, active:()=>boo
   function showVideo(){
     if(!available.value) return
     if(!player.value) skipInvalid()
+    exhausted.value=false
     choice.value='video'
     failed=0
   }
   // Pick once per gap. A countdown tick must never remount the current clip.
   watch([active,mode,waiting,delay],([open,kind,priming,d])=>{
+    exhausted.value=false
     if(!open) {choice.value='standby';return}
     if(priming){
       if(d<8) choice.value='standby'
@@ -48,7 +51,7 @@ export function useDirectorBreak(mode:()=> BreakMode | undefined, active:()=>boo
     return ranked.value && choice.value!=='standby'?'rankings':'standby'
   })
   function complete(){
-    if(filler.value!=='rankings' || (waiting.value && (delay.value<45 || seconds.value<8))) return
+    if(exhausted.value || filler.value!=='rankings' || (waiting.value && (delay.value<45 || seconds.value<8))) return
     showVideo()
   }
   function advanceClip(error=false){
@@ -57,9 +60,20 @@ export function useDirectorBreak(mode:()=> BreakMode | undefined, active:()=>boo
     advance()
     skipInvalid()
     cycle.value++
-    if(error && failed>=list.value.filter(c=>c.url || c.seconds).length)
+    if(error && failed>=list.value.filter(c=>c.url || c.seconds).length) {
+      exhausted.value=true
       choice.value=ranked.value?'rankings':'standby'
+    }
   }
+  // Retry a failed playlist after a short brand/rankings break, only while
+  // still in the same intermission. Operator overrides cancel the retry.
+  watch(exhausted,(value,_,cleanup)=>{
+    if(!value) return
+    const retry=window.setTimeout(()=>{
+      if(active() && (!waiting.value || seconds.value>=8)) showVideo()
+    },30000)
+    cleanup(()=>window.clearTimeout(retry))
+  })
   watch(player,element=>{
     if(!element) {
       media.value=undefined
@@ -67,8 +81,10 @@ export function useDirectorBreak(mode:()=> BreakMode | undefined, active:()=>boo
     }
   })
   watch(list,()=>{
+    exhausted.value=false
+    failed=0
     if(!player.value && active() && (mode()==='video' || (waiting.value && !ranked.value && delay.value>=8))) showVideo()
   })
   return {...playlist, player,media,muted,cycle,available,filler,showVideo,complete,advanceClip,
-    showRankings:()=>{choice.value='rankings'}}
+    showRankings:()=>{exhausted.value=false;choice.value='rankings'}}
 }

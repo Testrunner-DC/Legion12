@@ -51,7 +51,7 @@ export async function verifyBroadcast(page,origin,out,route){
       await tag('击破')
       await shot('defeat')
       assert.match(await feed.locator('.fallen').innerText(),/戏法师的傀儡/)
-      assert.match(await feed.locator('.log').innerText(),/进攻方剩余 1000/)
+      assert.match(await feed.locator('.log').innerText(),/宫廷魔术师.*2000.*→.*1000/)
       assert.match(await feed.locator('.log').innerText(),/宫廷魔术师[\s\S]*戏法师的傀儡/)
       assert.equal(await feed.locator('.portrait.targeted').count(),0)
       await feed.waitForTimeout(760)
@@ -148,7 +148,7 @@ export async function verifyBroadcast(page,origin,out,route){
     const c=g.players[0].field[0][1]
     g.recentEvents.push({type:'effect-result',sequence:++g.revision,cards:[c],effectResultStatus:'negated',text:''})
   })
-  await page.locator('.log').getByText('反制成功').waitFor()
+  await page.locator('.log').getByText('效果无效').waitFor()
   await page.evaluate(()=>{
     const {g}=window.fixture
     const a=g.players[1].field[0][0], b=g.players[0].field[0][0]

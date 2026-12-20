@@ -55,6 +55,14 @@ export async function verifyDirectorDraft(page, out) {
       assert.equal(await side.locator('.pick-slot[data-status="locked"]').count(),Number(n===5&&seat===first))
     }
     assert.ok((await draft.locator('.draft-final').innerText()).includes('湮灭'))
+    if(n===1 || n===2) assert.equal(await draft.locator('.draft-last b').innerText(),names[n===1?first:1-first])
+    if(n===3){
+      if(await draft.locator('.draft-last').count()){
+        assert.equal(await draft.locator('.draft-last b').innerText(),names[first])
+        assert.ok((await draft.locator('.draft-last').innerText()).includes(banned[2]))
+      }
+      await draft.locator('.draft-public').waitFor()
+    }
     assert.equal(await draft.locator('.draft-public').count(),Number(n>=3))
     if(n>=3)assert.ok((await draft.locator('.draft-public').innerText()).includes(shared))
     else assert.ok(!(await draft.innerText()).includes(shared))

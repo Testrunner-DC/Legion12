@@ -10,24 +10,36 @@ const muted = defineModel<boolean>('muted', { default:false })
 const volume = defineModel<number>('volume', { default:0.85 })
 const emit = defineEmits<{ health: [value: DirectorMediaHealth]; advance:[failed:boolean] }>()
 const clip = computed(() => props.clip)
+// Embedded players expose only a reload-time mute flag. Never treat iframe
+// load as proof of a picture or audio, and don't reload on normal fader moves.
+const silent = computed(() => muted.value || directorMix.master===0 || volume.value===0)
 const url = computed(() => clip.value.url || 'https://player.bilibili.com/player.html?bvid=' + clip.value.id +
-  '&p='+(clip.value.page??1)+'&autoplay=1&danmaku=0&muted=' + Number(muted.value))
+  '&p='+(clip.value.page??1)+'&autoplay=1&danmaku=0&muted=' + Number(silent.value))
 const retry = ref(0)
 const video = ref<HTMLVideoElement>()
 const frame = ref<HTMLIFrameElement>()
 const status = ref<DirectorMediaHealth['status']>('pending')
 const labels = {
-  pending:'正在载入', playing:'播放中', buffering:'缓冲中', blocked:'播放受限 · 点击恢复',
-  embedded:'B 站嵌入 · 按片长切换', unavailable:'载入失败 · 稍后切片',
+  pending:'正在载入', playing:'播放中', buffering:'播放中断 · 等待恢复', blocked:'自动播放受限',
+  embedded:'B 站 · 音画待核 · 按片长切换', unavailable:'信号中断 · 即将切换',
 }
-const label = computed(() => status.value==='playing' && (muted.value || volume.value===0)
-  ? '播放中 · 静音' : labels[status.value])
+const remaining = ref(0)
+const label = computed(() => {
+  const mode=status.value
+  const mute=(mode==='playing' || mode==='embedded') && silent.value
+    ? (muted.value?' · 静音':' · 混音台静音') : ''
+  if(mode!=='embedded') return labels[mode]+mute
+  const seconds=remaining.value
+  return labels[mode]+mute+' · '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')
+})
+let countdown: (()=>void) | undefined
 let timer = 0, lastTime = 0
 let fade: (() => void) | undefined
 let sent=false
 function advance() {
   if(sent) return
   sent=true
+  countdown?.()
   window.clearTimeout(timer)
   emit('advance',status.value==='unavailable' || status.value==='blocked')
 }
@@ -39,6 +51,8 @@ function schedule(action:()=>void, ms:number) {
   timer = window.setTimeout(action, ms)
 }
 function unavailable() {
+  if(sent || status.value==='unavailable') return
+  countdown?.()
   status.value = 'unavailable'
   schedule(advance, 8000)
 }
@@ -46,8 +60,12 @@ function loaded(event: Event) {
   if (status.value !== 'pending' || event.target !== frame.value) return
   status.value = 'embedded'
   window.clearTimeout(timer)
-  if (clip.value.seconds) schedule(advance, clip.value.seconds * 1000)
-  else unavailable()
+  if (!clip.value.seconds) return unavailable()
+  remaining.value=clip.value.seconds
+  const duration=remaining.value*1000
+  const end=performance.now()+duration
+  countdown=directorPulse(()=>{remaining.value=Math.max(0,Math.ceil((end-performance.now())/1000))},1000)
+  schedule(advance,duration)
 }
 
 // Fade against the playback clock so buffering does not consume the fade.
@@ -58,7 +76,7 @@ function mix(player:HTMLVideoElement) {
 }
 async function resume() {
   const player = video.value
-  if (!player || status.value === 'playing') return
+  if (!player || sent || status.value === 'playing' || status.value==='unavailable') return
   status.value = 'pending'
   schedule(unavailable, 15000)
   player.muted = muted.value
@@ -90,13 +108,13 @@ function buffering(event:Event) {
   schedule(unavailable, 15000)
 }
 function playing(event:Event) {
-  if (event.target !== video.value || !video.value || video.value.paused) return
+  if (sent || event.target !== video.value || !video.value || video.value.paused || status.value==='playing' || status.value==='unavailable') return
   status.value = 'playing'
   schedule(unavailable, 15000)
 }
-function progress() {
+function progress(event:Event) {
   const player = video.value
-  if (!player || player.paused || player.currentTime===lastTime || status.value!=='playing') return
+  if (sent || !player || event.target!==player || player.paused || player.currentTime===lastTime || status.value!=='playing') return
   lastTime = player.currentTime
   schedule(unavailable, 15000)
 }
@@ -108,6 +126,7 @@ function release(player?: HTMLVideoElement) {
   player.load()
 }
 watch([clip, url, retry], () => {
+  countdown?.()
   sent=false
   status.value = 'pending'
   schedule(unavailable, 15000)
@@ -128,7 +147,14 @@ watch([clip, status, label], () => {
   emit('health', { source:clip.value.url?'direct':'bilibili', status:status.value,
     label:label.value, title:clip.value.title })
 }, { immediate:true })
+// When the browser loses connectivity the embed may still fire "load".
+function offline() {
+  if(frame.value) unavailable()
+}
+window.addEventListener('offline',offline)
 onBeforeUnmount(() => {
+  window.removeEventListener('offline',offline)
+  countdown?.()
   sent=true
   window.clearTimeout(timer)
   release(video.value)
@@ -155,12 +181,12 @@ onBeforeUnmount(() => {
       <div v-if="status!=='embedded' && status!=='playing'" class="break-standby" role="status">
         <img :src="siteBrandIconUrl" alt="">
         <strong>{{ context }}</strong>
-        <button v-if="status==='blocked'" type="button" @click="resume">点击恢复播放</button>
-        <span v-else>{{ status==='unavailable'?'场间休息 · 稍后切换下一片':'场间休息' }}</span>
+        <span>场间休息</span>
       </div>
     </div>
     <div v-if="!clean" class="break-controls">
       <span>{{ label }}</span>
+      <button v-if="status==='blocked' || status==='buffering'" type="button" @click="resume">恢复播放</button>
       <label v-if="clip.url">音量
         <input v-model.number="volume" type="range" min="0" max="1" step="0.01" aria-label="场间音量">
         {{ Math.round(volume * 100) }}%
@@ -191,9 +217,9 @@ onBeforeUnmount(() => {
 .break-standby strong{max-width:90%;font-size:2.5cqw;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .break-standby img{width:7cqw}
 .break-controls{height:3.65cqw;background:#11171a;border-top:1px solid #ffffff22;color:#b4bfbd;font-size:1.06cqw}
-.break-controls span{margin-right:auto}
+.break-controls span{margin-right:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
 .break-controls label{display:flex;gap:.6cqw;align-items:center;font-variant-numeric:tabular-nums}
 .break-controls input{width:9cqw;accent-color:#dfbf78}
-.intermission .break-standby button,.intermission .break-controls button{padding:.36cqw .9cqw;min-height:32px;border:1px solid #495457;background:#172227;color:#f5f0e2;font:inherit;cursor:pointer}
+.intermission .break-controls button{padding:.36cqw .9cqw;min-height:32px;border:1px solid #495457;background:#172227;color:#f5f0e2;font:inherit;cursor:pointer}
 .intermission .break-controls button:last-child,.intermission .break-controls button:hover{border-color:#a78a54;color:#f2cf84}
 </style>

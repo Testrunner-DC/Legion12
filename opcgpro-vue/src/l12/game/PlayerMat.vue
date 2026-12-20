@@ -573,7 +573,9 @@ onBeforeUnmount(() => {
                 :class="{ 'battlefield-legion-card': isBattlefieldLegionCard(player.field[row][slot]!) }"
                 :selected="isSelected(player.field[row][slot]!.instanceId)"
                 @focus-card="emit('focus', $event)"
-                @mouseenter="emit('focus', hiddenRevealCard?.instanceId === player.field[row][slot]!.instanceId ? hiddenRevealCard : player.field[row][slot]!)" />
+                @mouseenter="emit('focus', hiddenRevealCard?.instanceId === player.field[row][slot]!.instanceId ? hiddenRevealCard : player.field[row][slot]!)">
+                <template v-if="$slots.attachments" #attachments="{ card }"><slot name="attachments" :card="card" /></template>
+              </CardTile>
             </template>
             <span v-else>{{ ['左格', '中格', '右格'][slot] }}</span>
           </div>

@@ -293,3 +293,21 @@ header.turn{border-top-color:var(--c);background-color:var(--bg)}
   .counts .stat:has(.zone-change) b{animation:zone-lit .9s ease-out}
 }
 @keyframes zone-lit{25%{color:#ffdf95;text-shadow:0 0 .6cqw #c09548}}
+/* A lone keyword can use the row rather than truncating at one third. */
+#desk :deep(.formation-slot .card-keyword-row>.card-keyword){
+  max-width:100%;padding:1.5cqw;font-size:11cqw
+}
+/* CardTile supplies the container. Keep keyword text above the attachment row
+   and limit the status glyphs to the space before that row on either face. */
+#desk :deep(.formation-slot .card-tile:has(>.director-attachments)){
+  --l12-card-status-top:48cqw;
+  --l12-card-status-size:17cqw;
+  --l12-card-keyword-pad:1.5cqw;
+  --l12-card-keyword-font:11cqw;
+}
+#desk :deep(.formation-slot .card-tile:has(>.director-attachments) .card-keyword-stack){
+  top:24cqw;bottom:auto;line-height:1.12
+}
+#desk :deep(.formation-slot .card-tile.tapped .card-keyword-stack){
+  left:33cqw;top:50%;bottom:auto;transform:translate(-50%,-50%) rotate(-90deg)
+}

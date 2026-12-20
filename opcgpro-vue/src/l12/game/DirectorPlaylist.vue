@@ -65,10 +65,10 @@ function apply(){
     <form @submit.prevent="apply">
       <div class="plist-title"><h2>场间片单</h2><span>仅导播可见</span><button type="button" @click="dialog?.close()">取消</button></div>
       <div class="playlist-status">
-        <b>{{ playing?'正在播放':'备播' }}</b><span>{{ current?.title || '等待画面' }}</span>
+        <b>{{ playing?'当前片源':'备播' }}</b><span>{{ current?.title || '等待画面' }}</span>
         <b>{{ cue>=0?'待播选择':'下一条' }}</b><span>{{ cue>=0 ? rows[cue]?.title || '第 '+(cue+1)+' 条' : next?.title || '等待画面' }}</span>
       </div>
-      <p>粘贴 B 站链接、BV 号或视频直链。B 站按分集片长自动轮播，默认两条可自动识别，其他请填分:秒。直链播完自动切换。</p>
+      <p>B 站按分集片长切换，请填分:秒并监听节目音画。外嵌播放器无法回传进度，静音切换会重播。视频直链播完自动切换。</p>
       <div class="plist-items">
         <div v-for="(row,i) in rows" :key="i" class="plist-row">
           <b>{{ String(i+1).padStart(2,'0') }}</b>

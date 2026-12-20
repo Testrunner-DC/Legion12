@@ -16,7 +16,7 @@ const ranked = directorRanked.value
 const owner = platformState.account?.id
 const eventId = directorTournament.value?.id
 const { wide } = useDirectorAccess()
-const { round, selected, tables, error, refresh, ready, allowed } = useDirectorTournament()
+const { round, selected, tables, error, refresh, ready, allowed, air } = useDirectorTournament()
 const authorized = computed(() => !!owner && platformState.account?.id === owner && authState.verified
   && !platformState.account?.disabled && !platformState.account?.deleted
   && (ranked ? directorRanked.value && wide.value && isAdmin.value : allowed.value && directorTournament.value?.id === eventId)
@@ -35,7 +35,7 @@ function switchBreak(){
 }
 const pending = ref('')
 const problem = ref('')
-const { scores, summary } = useTableInfo()
+const { scores, summary, players } = useTableInfo()
 const byNumber = ref(false)
 const remaining = ref(0)
 const previous = ref('')
@@ -60,21 +60,25 @@ watch(()=>automatic.value?.id, (id,_,cleanup)=>{
   },1000)
   cleanup(()=>timer?.())
 },{immediate:true})
+const { activeRound, activeTable, options, queuedTable, confirming } = air
+const programmeRound=computed(()=>activeRound.value ?? round.value)
 const context = computed(() => ranked ? '天梯排位' :
-  directorTournament.value?.name + (round.value ? ' · 第 ' + round.value.number + ' 轮' : ''))
+  directorTournament.value?.name + (programmeRound.value ? ' · 第 ' + programmeRound.value.number + ' 轮' : ''))
 // The room header arrives before the game snapshot. Never expose a partial admission
 // or switch the active match in place, even if a late envelope still has director access.
 const binding = ref<{ match:string; room:string }>()
 const retired = new Set<string>()
-let expectedSeats = '', requestRound = '', generation = 0
-const table = computed(() => round.value?.matches.find(m=>m.id===pending.value))
+let expectedSeats = '', generation = 0
 const validRoom = computed(() => {
   const room = l12State.room
   if (!room?.roomCode || !room.started || room.yourPlayerIndex!=null || !pending.value) return false
   if (ranked) return room.options?.matchModeId==='ranked' && room.options.spectating==='public'
     && !room.tournamentId && !room.tournamentMatchId
-  const target=table.value
-  return !!target && round.value?.id===requestRound && room.tournamentId===eventId
+  const target=activeTable.value
+  // An older round may finish an existing programme, never admit a new viewer.
+  if(activeRound.value?.id!==round.value?.id &&
+      (!binding.value || (target?.status!=='completed' && l12State.game?.phase!=='GameOver'))) return false
+  return !!target && target.id===pending.value && room.tournamentId===eventId
     && room.tournamentMatchId===pending.value && (!target.roomCode || target.roomCode===room.roomCode)
     && target.playerAAccountId!==owner && target.playerBAccountId!==owner
 })
@@ -99,12 +103,12 @@ const mode=computed<BreakMode>(()=>ranked ? searching.value?'search':'ranked':
 const signal = new AbortController()
 let timer: (() => void) | undefined
 let sent = 0, busy = false
-function release(detached=false) {
+function release(detached=false,keepNext=false) {
   const requested=!!pending.value
   pending.value = ''
   binding.value = undefined
   expectedSeats = ''
-  requestRound = ''
+  air.release(keepNext)
   if (detached || l12State.leavingRoom || l12State.room?.yourPlayerIndex!=null) return
   // Leave only observations or a join still in flight. A real player seat is never ours to close.
   if (l12State.spectating || l12State.room?.yourPlayerIndex===null
@@ -124,15 +128,17 @@ function finish(detached=false) {
     handoff=true
   }
   previous.value = pending.value
-  release(detached)
   if (!ranked) {
-    directorTarget.value = ''
+    handoff=!!queuedTable.value
+    void air.advance()
+  }
+  release(detached,true)
+  if (!ranked) {
     video.value = round.value?.status === 'completed' && directorTournament.value?.status === 'running'
-    void refresh()
   }
 }
 function idle() {
-  return authorized.value && !signal.signal.aborted &&
+  return authorized.value && !signal.signal.aborted && !confirming.value &&
     !l12State.leavingRoom && !l12State.game && !l12State.room && !pending.value
 }
 async function tick() {
@@ -163,7 +169,7 @@ async function tick() {
       const next = ready.value ? selected.value : remaining.value===0 ? automatic.value : undefined
       if (!next) return
       sent = Date.now()
-      requestRound = round.value!.id
+      air.request(next)
       pending.value = next.id
       spectateTournamentMatch(directorTournament.value.id, pending.value, true)
     }
@@ -174,6 +180,7 @@ async function tick() {
 }
 function stage(id:string) {
   if (pending.value || (id && !tables.value.some(m=>m.id===id))) return
+  air.select('')
   directorTarget.value = id
   if (id) void tick()
 }
@@ -271,6 +278,25 @@ onBeforeUnmount(() => {
       <button v-if="!ranked && !directorTarget" @click="byNumber=!byNumber">{{ byNumber?'桌号优先':'胜率优先' }}</button>
       <button v-if="canShowReport && !report" @click="report=true">轮间战报</button>
       <button v-if="!ranked" @click="switchBreak">{{ !report && video?'查看对阵':'场间视频' }}</button>
+    </template>
+    <template #queue>
+      <div class="next-desk" v-if="!ranked && game && round && options.length">
+        <label>预选下一桌 · 第 {{ round.number }} 轮
+        <select aria-label="预选下一桌" :value="queuedTable?.id ?? ''"
+          :disabled="!!error" @change="air.select(($event.target as HTMLSelectElement).value)">
+          <option value="">本局结束后自动选桌</option>
+          <option v-for="m in options" :key="m.id" :value="m.id" :title="summary(m)">
+            第 {{ m.table }} 桌 · {{ m.paused || round.paused ? '暂停' : m.status==='running'?'进行中':'待开赛' }} · {{ m.playerAName }} 对 {{ m.playerBName }}
+          </option>
+        </select>
+        </label>
+        <template v-if="queuedTable">
+          <div v-for="(p,i) in players(queuedTable)" :key="i" class="next-seat" :title="[p.name,p.rank,p.master,p.record].join(' · ')">
+            <b>{{ p.name }}</b><span>{{ p.rank }}</span><span>{{ p.master }}</span><strong>{{ p.record }}</strong>
+          </div>
+        </template>
+        <small v-else>仅在本桌赛果播出后切换，接入前将重新核对选手。</small>
+      </div>
     </template>
     <template #controls="{ onAir }">
       <strong>{{ context }}</strong>

@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-director-air",
+  "date": "2026-12-21",
+  "audience": "internal",
+  "reason": "导播专用节目控制、预选、延时结算、回放公开进度、场间恢复及转播术语，普通对局规则不变。",
+  "paths": [
+    "opcgpro-vue/src/l12/game/DirectorBoard.css",
+    "opcgpro-vue/src/l12/game/DirectorBoard.vue",
+    "opcgpro-vue/src/l12/game/DirectorConsole.css",
+    "opcgpro-vue/src/l12/game/DirectorConsole.vue",
+    "opcgpro-vue/src/l12/game/DirectorDraft.vue",
+    "opcgpro-vue/src/l12/game/DirectorIntermission.vue",
+    "opcgpro-vue/src/l12/game/DirectorPlaylist.vue",
+    "opcgpro-vue/src/l12/game/DirectorRun.vue",
+    "opcgpro-vue/src/l12/game/DirectorSignal.vue",
+    "opcgpro-vue/src/l12/game/DirectorStage.vue",
+    "opcgpro-vue/src/l12/game/DirectorTransfer.vue",
+    "opcgpro-vue/src/l12/game/directorBattle.ts",
+    "opcgpro-vue/src/l12/game/directorTournament.ts",
+    "opcgpro-vue/src/l12/game/useDirectorBreak.ts",
+    "opcgpro-vue/src/l12/game/useDirectorCues.ts",
+    "opcgpro-vue/src/l12/game/useDirectorReplay.ts",
+    "opcgpro-vue/src/l12/game/useDirectorStory.ts",
+    "opcgpro-vue/src/l12/game/useDirectorTransfers.ts"
+  ]
+}

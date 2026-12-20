@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { destructionRoundBackUrl, disasterRoundUrl, masterProfileUrl, siteBrandIconUrl } from '../specialAssets'
 import type { GameState } from '../types'
 
@@ -21,7 +21,17 @@ function ban(i: number) {
 }
 const publicCard = computed(() => step.value < 3 ? null :
   props.game.revealedDisasters?.find(c => c.cardId && c.cardId !== 'S01-DS10' && !c.hidden))
-const feature = computed(() => stage.value === 'ban' ? ban(step.value - 1) : publicCard.value)
+// Hold the third public ban briefly without delaying any private pick.
+const lastBan = ref(false)
+watch(step,(now,was,cleanup)=>{
+  lastBan.value = was===2 && now===3 && !!ban(2)
+  if (!lastBan.value) return
+  const timer=window.setTimeout(()=>{lastBan.value=false},1100)
+  cleanup(()=>clearTimeout(timer))
+})
+const showBan = computed(()=>stage.value==='ban' || lastBan.value)
+const feature = computed(() => showBan.value ? ban(step.value - 1) : publicCard.value)
+const previous = computed(()=>props.game.players[order.value[step.value-1]]?.name)
 const teams = computed(() => props.game.players.map((p,i) => ({
   player:p, first:i === first.value, acting:i === actor.value || actor.value === -1,
   bans:i === first.value ? [0,2] : [1],
@@ -67,7 +77,7 @@ const teams = computed(() => props.game.players.map((p,i) => ({
           <i v-else class="hollow"></i>
           <div>
             <strong>{{ pick==='locked'?'已锁定':pick==='active'?'选取中':'待选取' }}</strong>
-            <span>{{ pick==='locked'?'暗置天灾':leads?'三选一':'二选一' }}</span>
+            <span>{{ pick==='locked'?'尚未公开':leads?'三选一':'二选一' }}</span>
           </div>
           <svg v-if="pick==='locked'" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
             <rect x="4" y="10" width="16" height="12" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v4"/>
@@ -77,23 +87,24 @@ const teams = computed(() => props.game.players.map((p,i) => ({
 
       <div class="draft-center" :data-actor="actor">
         <div :key="step" class="decision">
-          <span>{{ ['首次禁用','第二次禁用','最后禁用','随机公开','三选一','二选一'][step] }}</span>
-          <strong v-if="actor===-1">双方确认中</strong>
+          <span>{{ ['第 1 次禁用','第 2 次禁用','第 3 次禁用',lastBan?'禁用结束':'随机公开天灾','从 3 张中选取 1 张','从 2 张中选取 1 张'][step] }}</span>
+          <strong v-if="lastBan">即将公开天灾</strong>
+          <strong v-else-if="actor===-1">双方确认中</strong>
           <strong v-else><b>{{ game.players[actor]?.name }}</b>{{ stage==='ban'?'禁用中':'选取中' }}</strong>
         </div>
-        <div class="orbit" :class="{banned:stage==='ban' && feature}">
+        <div class="orbit" :class="{banned:showBan && feature}">
           <img :key="feature?.cardId" :src="feature ? disasterRoundUrl(feature.cardId,feature.imageUrl) : destructionRoundBackUrl" alt="">
         </div>
-        <div v-if="publicCard" class="draft-public">
+        <div v-if="publicCard && !showBan" class="draft-public">
           <span>公开天灾</span><strong>{{ publicCard.name }}</strong>
         </div>
         <div v-else-if="feature" class="draft-last">
-          <span>刚刚禁用</span><strong>{{ feature.name }}</strong>
+          <span><b>{{ previous }}</b> 已禁用</span><strong>{{ feature.name }}</strong>
         </div>
-        <div v-else class="draft-pending">随机公开天灾待揭示</div>
+        <div v-else class="draft-pending">等待首次禁用</div>
         <div class="draft-final">
           <img :src="disasterRoundUrl('S01-DS10')" alt="">
-          最终天灾 <b>湮灭</b><span>固定牌库底</span>
+          最终天灾 <b>湮灭</b><span>天灾牌库底</span>
         </div>
       </div>
     </div>
@@ -168,6 +179,9 @@ const teams = computed(() => props.game.players.map((p,i) => ({
 .banned:after{height:.3cqw;width:100%;left:0}
 .draft-public,.draft-last,.draft-final{display:flex;align-items:center;gap:.95cqw;max-width:94%}
 .draft-public span,.draft-last span{padding:.2cqw .5cqw;background:#34283c;color:#ebcaef;border:1px solid #c595ce66}
+.draft-last{flex-direction:column;gap:.25cqw}
+.draft-last span{display:flex;align-items:center;gap:.4cqw;max-width:100%;flex-shrink:0}
+.draft-last span b{max-width:16cqw}
 .draft-last span{background:#29171e;border-color:#fa80806e;color:#ffabab}
 .draft-public strong,.draft-last strong{font-size:1.82cqw}
 .draft-final{font-size:1.1cqw;color:#b7b2a8}

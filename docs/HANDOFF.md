@@ -1,5 +1,9 @@
 # 十二军团简短交接
 
+## 2026-12-21 DIR-AIR-1220 导播节目控制
+
+以 42242e8d 为集成基线，承接 DIR-ORBS-1219 并完成导播评审改进。操作和用语见 DIRECTOR-OPERATIONS.md。C 打开控制台，F8 应急切出并静音，预选下一桌不打断当前节目。按 DIR-AIR-1220 台账查回归，源码同步结果见 D:/GPT/Legion12/artifacts/director-air-1220/sync.txt。DIR-AIR-LIVE 未做实播，未部署。
+
 ## 2026-12-20 X65～68　开场及平台保存
 
 8eb58895 上开发，快进整合 488aae05 后复核开场、牌库、广播、前端类型与构建。实测及未验证边界见 D:/GPT/Legion12/artifacts 下 x65-save1220、x66-battle1220、x67-entry1220 的 STATUS.md。开局过渡随实际等待退出，预加载限流不限制导航。保留 X65-IO、X66-LIVE、X67-WAN、X68-LOAD。未部署。

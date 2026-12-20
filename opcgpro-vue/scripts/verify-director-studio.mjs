@@ -1,3 +1,4 @@
+import { verifyOrbs } from './verify-director-orbs.mjs'
 import { verifyTransfers } from './verify-director-transfers.mjs'
 import assert from 'node:assert/strict'
 import path from 'node:path'
@@ -202,6 +203,7 @@ if(relay){
 }
 `
 export async function verifyRelay(page,origin,out) {
+  await verifyOrbs(page,origin,out)
   await verifyTransfers(page,origin,out)
   await verifyTurnEffects(page,origin,out)
   await page.route('https://player.bilibili.com/**',r=>r.fulfill({contentType:'text/html',body:'<html></html>'}))

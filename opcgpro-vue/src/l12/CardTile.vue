@@ -129,7 +129,8 @@ const keywordRows = computed(() => {
       :class="{ boosted: displayTroops > displayBaseTroops, weakened: displayTroops < displayBaseTroops }"
       :title="displayTroops === displayBaseTroops ? `当前兵力 ${displayTroops}` : `当前兵力 ${displayTroops}；比较基准 ${displayBaseTroops}`">{{ displayTroops }}</span>
     <span v-if="showFace && card.disasterLevel" class="card-disaster">{{ card.disasterLevel }}</span>
-    <span v-if="showFace && attachedGroups.length" class="attached-card-orbs" aria-label="叠放卡牌">
+    <slot v-if="$slots.attachments && showFace" name="attachments" :card="card" />
+    <span v-else-if="showFace && attachedGroups.length" class="attached-card-orbs" aria-label="叠放卡牌">
       <span v-for="group in attachedGroups" :key="group.card.cardId" class="attached-card-orb" role="button" tabindex="0"
         :data-attached-card-instance-ids="(card.attachedCards ?? []).filter(item => item.cardId === group.card.cardId).map(item => item.instanceId).join(' ')"
         :aria-label="`${group.card.name}${group.count > 1 ? ` ×${group.count}` : ''}`"

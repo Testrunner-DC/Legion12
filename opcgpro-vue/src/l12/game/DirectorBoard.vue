@@ -16,6 +16,7 @@ import { effectResultPresentationText } from './effectResultPresentation'
 import PlayerMat from './PlayerMat.vue'
 import DirectorSignal from './DirectorSignal.vue'
 import DirectorMeter from './DirectorMeter.vue'
+import DirectorAttachments from './DirectorAttachments.vue'
 import DirectorGuard from './DirectorGuard.vue'
 import DirectorTransfer from './DirectorTransfer.vue'
 import { useDirectorTransfers } from './useDirectorTransfers'
@@ -30,15 +31,15 @@ import ZoneMovementPresentationLayer from './ZoneMovementPresentationLayer.vue'
 import CardStateTransitionLayer from './CardStateTransitionLayer.vue'
 import TroopsDeltaFloats from './TroopsDeltaFloats.vue'
 
-const props = defineProps<{ game: GameState; online: boolean; locked: boolean }>()
-const emit = defineEmits<{ exit: []; studio: [] }>()
+const props = defineProps<{ game: GameState; online: boolean; locked: boolean; ending?:string }>()
+const emit = defineEmits<{ exit: []; studio: []; emergency: [] }>()
 const { wide } = useDirectorAccess()
 const clean = defineModel<boolean>('clean',{ required:true })
 const auto = defineModel<boolean>('auto',{ required:true })
 const draft = computed(()=>props.game.phase==='DisasterPreparation' && ['all','season'].includes(props.game.disasterMode) && (props.game.disasterPreparationStep ?? 0)<6)
 const focus = ref<DirectorDetail | null>(null)
 const phase: Record<Phase, string> = {
-  Initiative: '先后手', DisasterPreparation: '天灾准备', Mulligan: '调度', Disaster: '触发天灾',
+  Initiative: '确定先后手', DisasterPreparation: '天灾禁选', Mulligan: '起始手牌调度', Disaster: '天灾触发',
   Reset: '重置阶段', Draw: '抽牌阶段', Morale: '士气阶段', Main: '主要阶段',
   End: '结束阶段', Defense: '进攻结算', GameOver: '对局结束',
 }
@@ -54,15 +55,16 @@ const effects = computed(() => ({ events: events.value, matchId: props.game.matc
   revision: props.game.revision, sequenceCoordinator: sequence }))
 const message = computed(() => {
   const g = props.game
+  if (g.phase === 'GameOver' && props.ending) return props.ending
   if (g.phase === 'GameOver' && !busy.value)
     return g.winner != null && g.players[g.winner] ? g.players[g.winner].name + ' 获胜' : g.winnerReason || '对局结束'
   if (beat.value) return beat.value.text
   if (duel.value && combat.value && clean.value) {
     switch(combat.value.stage){
-      case 'AttackerAttackTiming': return '进攻方响应中'
-      case 'DefenderAttackTiming': return '等待防守方响应'
-      case 'DefenseChoice': return '防守方决策中'
-      default:return '交战结算中'
+      case 'AttackerAttackTiming': return '进攻时效果'
+      case 'DefenderAttackTiming': return '对方攻击时效果'
+      case 'DefenseChoice': return '等待抵挡或支援'
+      default:return '伤害结算'
     }
   }
   if (combat.value) {
@@ -85,7 +87,7 @@ const message = computed(() => {
     const receipt = result.replace(/\s+/g,' ').trim()
     const line = receipt.includes(face.name) ? receipt : face.name+'　'+receipt
     if (line.length<=max) return line
-    const status = { resolved:'结算完成',negated:'被无效',skipped:'已跳过',failed:'未能完成',
+    const status = { resolved:'结算完成',negated:'效果无效',skipped:'已跳过',failed:'未能完成',
       declined:'选择不发动',declared:'发动',unavailable:'无法发动' }[e.effectResultStatus ?? 'resolved']
     const outcome = semantic?.outcomeLabel?.trim()
     return face.name+'　'+(outcome && outcome.length+face.name.length<max ? outcome : status)
@@ -106,8 +108,8 @@ const message = computed(() => {
   }
   return [actor,phase[g.phase]].filter(Boolean).join('　')
 })
-const category = computed(()=>props.game.phase==='GameOver'?'赛果':beat.value?.tag ?? (combat.value?'进攻':
-  events.value.at(-1)?.type==='effect-result'?'结算':cut.value?'焦点':'对局记录'))
+const category = computed(()=>props.game.phase==='GameOver'?(props.ending?'决胜回合':'赛果'):beat.value?.tag ?? (combat.value?'进攻':
+  events.value.at(-1)?.type==='effect-result'?'结算':cut.value?'卡牌特写':'对局记录'))
 const panels = computed(() => props.game.players.map(player => {
   const { primary, retained } = canopicRelicPresentation(player)
   const relic = primary ?? retained.at(-1)
@@ -194,8 +196,10 @@ defineExpose({ draft, live, manual, hands, closePanels, inspect, toggleHand, out
 function key(event: KeyboardEvent) {
   if (props.locked) return
   if (event.defaultPrevented || event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return
-  if (event.shiftKey) return
+  if (event.shiftKey && !['Digit1','Digit2','Numpad1','Numpad2'].includes(event.code)) return
   if (event.code === 'Digit1' || event.code === 'Digit2' || event.code === 'Numpad1' || event.code === 'Numpad2') {
+    // The capture window must never publish hidden faces with a preview keystroke.
+    if (clean.value && !event.shiftKey) return
     toggleHand(event.code.endsWith('1') ? 0 : 1)
   } else if (event.key === 'Escape') {
     if (focus.value || hands.value.some(Boolean) || cut.value || shots.value.some(Boolean)) closePanels()
@@ -229,7 +233,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', key); sequence.res
             :class="{r:k===1,critical:p.master.hp>0 && p.master.hp*4<=p.master.maxHp}" :data-player-index="p.playerIndex">
             <header :class="{turn:turnOwner===p.playerIndex}">
               <b>{{ p.name }}</b>
-              <small>{{ game.firstPlayer===p.playerIndex?'先手':'后手' }}
+              <small>{{ game.firstPlayer===p.playerIndex?'先攻':'后攻' }}
                 <span v-if="turnOwner===p.playerIndex" class="turn-label">当前回合</span>
               </small>
             </header>
@@ -249,6 +253,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', key); sequence.res
                 :data-card-instance-id="relic.instanceId" @click="inspect(relic,k)">
                 <CardImage :card-id="relic.cardId" :legacy-url="relic.imageUrl" :alt="relic.name" intent="board" eager />
                 <strong>{{ relic.name }}{{ extra?' +'+extra:'' }}</strong>
+                <DirectorAttachments :host="relic" :reverse="k===1" relic @inspect="inspect($event,k)" />
               </button>
               <div class="identity" :class="{markers}">
                 <img :src="factionLogoUrls[p.faction]" :alt="getFactionPresentation(p.faction).label">
@@ -323,7 +328,11 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', key); sequence.res
               <PlayerMat v-for="(p,k) in fieldPlayers" :key="p.playerIndex" :player="p" formation-only :side="k===0?'my':'opponent'"
                 :round="game.round" :turn-serial="game.turnSerial" :viewer-player-index="game.you"
                 :combat-attacker-id="auto ? exchange?.attackerInstanceId : null" :combat-target-id="auto ? exchange?.target.instanceId : null"
-                @slot="(_row,_slot,card)=>inspect(card,k)" />
+                @slot="(_row,_slot,card)=>inspect(card,k)">
+                <template #attachments="{ card }">
+                  <DirectorAttachments :host="card" :reverse="k===1" @inspect="inspect($event,k)" />
+                </template>
+              </PlayerMat>
               <div class="seam"><div></div><span v-for="i in 3" :key="i">0{{ i }}</span></div>
               <div class="col">后排</div><div class="col">前排</div><div class="col">前排</div><div class="col">后排</div>
               <Transition name="inspect">
@@ -345,9 +354,10 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', key); sequence.res
             <div v-if="!clean" class="tools">
               <button class="studio-open" @click="emit('studio')">控制台 C</button>
               <button v-for="(side,i) in ['左','右']" :key="side" :aria-pressed="hands[i]" :disabled="!live"
-                :title="'按 '+(i+1)+' 切换手牌'" @click="toggleHand(i)">{{ side }}手牌 {{ i+1 }}</button>
-              <button @click="auto = !auto">自动焦点 {{ auto ? '开' : '关' }}</button>
+                :title="'按 '+(i+1)+' 切换手牌，净画面下需同时按 Shift'" @click="toggleHand(i)">{{ side }}手牌 {{ i+1 }}</button>
+              <button @click="auto = !auto">自动特写 {{ auto ? '开' : '关' }}</button>
               <button @click="closePanels(); clean = true">净画面 F</button>
+              <button title="Shift + F8 恢复播出" @click="emit('emergency')">应急 F8</button>
               <button @click="emit('exit')">退出导播</button>
             </div>
           </article>

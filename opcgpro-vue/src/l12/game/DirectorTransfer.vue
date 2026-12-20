@@ -4,7 +4,7 @@ import type { Transfer } from './useDirectorTransfers'
 import CardImage from '../CardImage.vue'
 
 const props=defineProps<{ shot:Transfer }>()
-const titles={hand:'手牌弃置',library:'牌库弃置',mill:'牌库顶弃置',recover:'墓地回收',response:'手牌响应',spent:'战术结算'}
+const titles={hand:'弃置手牌',library:'从牌库弃置',mill:'弃置牌库顶',recover:'从墓地回收',response:'手牌效果',spent:'战术结算'}
 const featured=computed(()=>['response','spent'].includes(props.shot.kind))
 const spread=computed(()=>{
   const n=props.shot.cards.length
@@ -18,7 +18,7 @@ const spread=computed(()=>{
 <template>
   <section class="transfer" :data-kind="shot.kind" :class="{right:shot.side,hostile:shot.hostile,short:shot.short,featured}">
     <div class="line">
-      <strong>{{ shot.hostile && shot.kind==='hand' ? '被迫弃牌' : titles[shot.kind] }}</strong>
+      <strong>{{ shot.hostile && shot.kind==='hand' ? '被迫弃置手牌' : titles[shot.kind] }}</strong>
       <b v-if="shot.count>1">× {{ shot.count }}</b>
       <span v-else-if="shot.kind==='response'">抵挡进攻</span>
       <span v-else-if="shot.reason">{{ shot.reason }}</span>
@@ -35,7 +35,7 @@ const spread=computed(()=>{
       <strong v-if="shot.count===1">{{ shot.cards[0]?.name || '未公开' }}</strong>
       <strong v-else>{{ shot.count>5?'显示前 5 张':'共 '+shot.count+' 张' }}</strong>
       <b v-if="shot.outcome" class="result">{{ shot.outcome }}</b>
-      <b v-else>{{ shot.kind==='recover'?'加入手牌':shot.kind==='response'?'弃置发动':'置入墓地' }}</b>
+      <b v-else>{{ shot.kind==='recover'?'加入手牌':shot.kind==='response'?'弃置手牌发动':'置入墓地' }}</b>
     </div>
   </section>
 </template>

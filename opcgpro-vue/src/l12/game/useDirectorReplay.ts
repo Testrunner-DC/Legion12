@@ -45,7 +45,9 @@ function snapshot(g:GameState):GameState {
       field:p.field.map(row=>row.map(c=>c?.hidden?back(c):c)),morale:p.morale,relic:p.relic,extraRelics:p.extraRelics,temporaryMorale:p.temporaryMorale,
       specialZones:p.specialZones && {
         runes:p.specialZones.runes, trialLevel:p.specialZones.trialLevel, trialCapacity:p.specialZones.trialCapacity,
-        trials:p.specialZones.trials?.filter(c=>!c.hidden), canopicTrack:p.specialZones.canopicTrack?.filter(c=>!c.hidden),
+        trials:p.specialZones.trials?.map(c=>({
+          hidden:true,trialCompleted:!!c.trialCompleted,trialProgress:c.trialProgress
+        })), canopicTrack:p.specialZones.canopicTrack?.filter(c=>!c.hidden),
         canopicProgress:p.specialZones.canopicProgress?.filter(c=>!c.hidden), godPower:[]
       },
       libraryCount:p.libraryCount,handCount:p.handCount,graveyardCount:p.graveyardCount??p.graveyard?.length
