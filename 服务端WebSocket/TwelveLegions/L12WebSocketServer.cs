@@ -531,6 +531,14 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 request.HttpContext.RequestAborted, _app.Lifetime.ApplicationStopping);
             try
             {
+                if (QueryValue(request, "view") == "lab")
+                {
+                    var research = await AdminRecorder(request).ReadBalanceLabAsync(CardAnalyticsQuery(request),
+                        AdminData(request), LabFilter.Parse(QueryValue(request, "lab")), cancellation.Token, timing);
+                    _platform.RecordAdminRead(authenticated.Account, permission, "analytics", "read-card-balance",
+                        "lab", AuditContext(request, permission), cancellation.Token);
+                    return Results.Ok(research);
+                }
                 if (QueryValue(request, "view") == "balance")
                 {
                     var source = AdminRecorder(request);

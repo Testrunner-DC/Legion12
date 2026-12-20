@@ -13,6 +13,7 @@ import AdminBalanceDrawer from './AdminBalanceDrawer.vue'
 import AdminBalanceMatrix from './AdminBalanceMatrix.vue'
 import AdminBalanceDaily from './AdminBalanceDaily.vue'
 import AdminBalanceResearch from './AdminBalanceResearch.vue'
+import AdminBalanceLab from './AdminBalanceLab.vue'
 
 const emit = defineEmits<{ inspect: [target: BalanceTarget] }>()
 const report = shallowRef<BalanceReport>()
@@ -244,8 +245,10 @@ onBeforeUnmount(()=>{disposed=true;clear()})
         <template v-if="report.scheduled">
           <button v-for="t in ['单卡热度','构筑与组合','环境与节奏']" :key="t" :aria-pressed="tab===t" @click="tab=t">{{ t }}</button>
         </template>
+        <button :aria-pressed="tab==='禁限研究'" @click="tab='禁限研究'">禁限研究</button>
         <button @click="inspect('disaster')">天灾分析 ↗</button><button @click="inspect('list')">卡牌清单 ↗</button>
       </nav>
+      <AdminBalanceLab v-if="applied && tab==='禁限研究'" :key="report.snapshot" :scope="applied" :catalog="catalog" :expected="env.samples" @card="inspect('single',$event)"/>
       <section v-if="!env.matches" role="status" class="box">
         <h3>暂无可分析的排位对局</h3>
         <p>{{ emptyReason(report) }}</p>

@@ -1754,6 +1754,8 @@ export const adminApi = {
     Object.entries(mapped).forEach(([key, value]) => { if (value !== undefined && value !== '') params.set(key, String(value)) })
     return platformRequest<AdminMatchPage>(`/api/admin/players/${encodeURIComponent(accountId)}/matches${params.size ? `?${params}` : ''}`)
   },
+  balanceLab: (query: import('./site/balanceOverview').BalanceScope, options: import('./site/balanceLab').LabOptions) =>
+    platformRequest<import('./site/balanceLab').LabReport>(balanceURL({...query, latest:false, frozen:false}, {view:'lab', lab:JSON.stringify(options)})),
   balanceOverview: (query: import('./site/balanceOverview').BalanceScope) =>
     platformRequest<import('./site/balanceOverview').BalanceReport>(balanceURL(query)),
   balanceVersions: (query: import('./site/balanceOverview').BalanceScope, page: number) =>

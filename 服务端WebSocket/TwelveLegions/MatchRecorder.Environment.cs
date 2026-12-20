@@ -73,9 +73,15 @@ public sealed partial class MatchRecorder
 
     // Honor the same cancellation, concurrency, epoch and exclusion rules as the main report.
     // An explicit drill-down must not evict the frequently read overview from the result cache.
-    private async Task<T> ReadStudyProjectionAsync<T>(string kind, L12CardAnalyticsQuery query,
+    private Task<T> ReadStudyProjectionAsync<T>(string kind, L12CardAnalyticsQuery query,
         CancellationToken token, CardAnalyticsRequestTiming timing,
         Func<SqliteConnection, SqliteTransaction, L12CardAnalyticsQuery, L12AnalyticsOutcomes?, T> project,
+        string? focus = null, bool scheduled = false) where T : class
+        => ReadCancellableStudyAsync(kind,query,token,timing,(db,tx,q,o,_)=>project(db,tx,q,o),focus,scheduled);
+
+    private async Task<T> ReadCancellableStudyAsync<T>(string kind, L12CardAnalyticsQuery query,
+        CancellationToken token, CardAnalyticsRequestTiming timing,
+        Func<SqliteConnection, SqliteTransaction, L12CardAnalyticsQuery, L12AnalyticsOutcomes?, CancellationToken, T> project,
         string? focus = null, bool scheduled = false) where T : class
     {
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -94,7 +100,7 @@ public sealed partial class MatchRecorder
                         PrepareAnalyticsScopeAsync(db, scope, targetCardId: focus, includeFacts: focus != null,
                             transaction: tx, reportOutcomes: true, eligibleOnly: focus == null).GetAwaiter().GetResult());
                     execution.Check();
-                    var projection = project(db, tx, scope, outcomes);
+                    var projection = project(db, tx, scope, outcomes, execution.CancellationToken);
                     execution.Check();
                     tx.Commit();
                     return projection;

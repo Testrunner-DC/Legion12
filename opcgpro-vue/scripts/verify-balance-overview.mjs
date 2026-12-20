@@ -25,6 +25,17 @@ const quality={inclusions:400,handKnown:360,handUnknown:28,notStarted:12,bothCou
 const data={quality,generated:new Date().toISOString(),scheduled:true,snapshot:'sample',alertCount:1,handCount:1,carriedCount:0,environment:env,versionScope,outcomes,minimum:30,masters:[['S01-01M1',70,44],['S01-04M2',50,16],['S01-03M2',60,24],['S01-02M3',28,14],['S02-05M2',30,20],['S02-06M1',2,2]].map(([masterId,samples,wins])=>({masterId,samples,wins,known:samples,players:Math.min(samples,35),peak:Math.ceil(samples/35)})),
  matchups:[['S01-01M1','S01-04M2',50,34],['S01-04M2','S01-01M1',50,16],['S01-01M1','S01-01M1',20,10],['S02-05M2','S01-03M2',30,20],['S01-03M2','S02-05M2',30,10]].map(([masterId,opponentMasterId,samples,wins])=>({masterId,opponentMasterId,samples,wins})),
  cards:[{cardId:'S01-0109',sampleSize:70,wins:44,gihSamples:35,gnsSamples:35,inHandWinRateDelta:.342857,interval:{low:.02,high:.59},known:70,players:45,peak:2,compared:0,carried:0,unknownHandSamples:0,notStartedSamples:0}],total:1}
+adminApi.balanceLab=async(q,o)=>{
+ const s={n:50,wins:32,players:20},e={n:0,wins:0,players:0}
+ const master='S01-01M1',id='S01-0109',a=[s,e,s,s]
+ const test={players:0,samples:0,plus:0,minus:0,delta:null,q:null}
+ const m={master,all:s,first:s,second:e,rest:s,popular:e,known:50,peak:4,withoutOne:s,withoutThree:s,
+   decks:1,topDeck:50,deckSamples:50,breadth:1,equal:.64,matched:0,variants:[{score:s,cards:{[id]:3}}]}
+ return {generated:data.generated,hot:[master],scope:240,selected:50,matches:50,versions:1,missing:0,mirrors:10,tiers:[],
+   masters:[m],cards:[{id,master,buckets:a,withoutOne:a,carry:test,third:test}],combos:[],
+   plans:o.plans.map(()=>({total:s,decks:1,replacements:50,breakdown:[]})),
+   details:o.details?{total:s,covered:0,disasterCoverage:0,usage:[],curves:[],outcomes:[],disasters:[],survival:[]}:null}
+}
 adminApi.balanceCards=async(q,group,page,snapshot,order)=>{
  window.cardRequest={group,page,snapshot,order}
  window.pageScope=q
@@ -135,6 +146,27 @@ try{
  }
  const button=text=>page.getByRole('button',{name:text,exact:true})
  assert.equal(await page.evaluate(()=>window.slices.length),0)
+ await button('禁限研究').click()
+ const lab=page.locator('section.lab')
+ await lab.getByText(/实际主牌/).waitFor()
+ for(const width of [1280,320]){
+   await page.setViewportSize({width,height:900})
+   for(const text of ['环境','张数','构筑与组合','方案','历史复盘','战报与天灾']){
+     await lab.getByRole('button',{name:text,exact:true}).click()
+     assert.ok(await lab.evaluate(el=>el.scrollWidth<=el.clientWidth+1),text+' '+width)
+   }
+ }
+ await lab.getByLabel(/细查同时携带组/).check()
+ assert.equal(await lab.getByRole('button',{name:/导出复盘/}).isDisabled(),true)
+ await button('重新计算').click()
+ await lab.getByText(/战报覆盖 0/).waitFor()
+ const [file]=await Promise.all([page.waitForEvent('download'),lab.getByRole('button',{name:/导出复盘/}).click()])
+ assert.match(fs.readFileSync(await file.path(),'utf8'),/固定样本/)
+ await page.evaluate(()=>window.revoke())
+ await lab.waitFor({state:'detached'})
+ console.log('BAL14 tabs, responsive, requery, export, revocation passed')
+ await page.goto(server.resolvedUrls.local[0]+'balance-test')
+ await page.locator('.row').first().waitFor()
  await button('主宰分析').click()
  await page.locator('.research button.line').first().click()
  await page.getByText(/开局前段位/).waitFor()

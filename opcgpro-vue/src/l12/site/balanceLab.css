@@ -1,0 +1,34 @@
+.lab{display:grid;gap:12px;min-width:0;max-width:100%;color:#d9e7ed;font-size:14px;line-height:1.6;font-variant-numeric:tabular-nums}
+.lab header,.lab nav,.tools,.run,.alerts{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;min-width:0}
+.lab header{justify-content:space-between}
+.lab h3,.lab h4,.lab p{margin:0;overflow-wrap:anywhere}
+.lab h3{font-size:21px}
+.lab h4{font-size:16px;color:#ffda95}
+.lab p,.lab small{color:#a8c1ce}
+.lab small{display:block}
+.lab details,.plans article{padding:10px 12px;border:1px solid #355162;background:#11232e;border-radius:10px;min-width:0}
+.lab summary{cursor:pointer;color:#b9e0ea}
+.lab details[open]>summary{margin-bottom:10px}
+.lab details>*+*,.plans article>*+*{margin-top:8px}
+.plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px}
+.lab label{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.lab button,.lab select,.lab input:not([type=checkbox],[type=range]){background:#142b38;color:#d9e7ed;border:1px solid #40606f;border-radius:7px;min-height:34px;padding:5px 10px;font:inherit;color-scheme:dark}
+.lab button{cursor:pointer}
+.lab button:hover:not(:disabled),.lab button[aria-pressed=true]{color:#ffdd99;border-color:#c59b54;background:#433826}
+.lab button:disabled{opacity:.5;cursor:default}
+.lab .primary{color:#102933;background:#8ad6c7;font-weight:700}
+.lab .tools>*,.lab label,.lab input,.lab button{max-width:100%;min-width:0}
+.lab input[type=number]{width:86px}
+.run{padding:10px 0;border-block:1px solid #355162}
+.lab [role=alert],.lab .alerts button{color:#ffd497;text-align:left}
+.lab .scroll{max-height:62vh;overflow:auto;border:1px solid #355162;border-radius:9px;min-width:0}
+.lab table{border-spacing:0;width:100%;white-space:nowrap;text-align:right}
+.lab th,.lab td{padding:8px 12px;border-bottom:1px solid #263f50}
+.lab th{background:#152e3b;text-align:left}
+.lab thead th{position:sticky;top:0;z-index:2;color:#9fd8dc}
+.lab tr>th:first-child{position:sticky;left:0;z-index:1}
+.lab thead tr>th:first-child{z-index:3}
+.lab tr:hover td{background:#173340}
+.lab td.thin,.lab td.thin small{color:#85939d}
+.lab meter{width:50px}
+@media(max-width:620px){.lab nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.lab nav button{padding:5px 1px}.lab th,.lab td{padding:6px}.lab tr>th:first-child{max-width:42vw;white-space:normal;overflow-wrap:anywhere}}

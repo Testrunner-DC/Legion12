@@ -1,3 +1,4 @@
+import './test-balance-lab.mjs'
 import assert from 'node:assert/strict'
 import { appliedBalance, balanceDates, emptyReason, summarize, verifyBalance, publishedWindow } from '../src/l12/site/balanceOverview.ts'
 const scope={minimumSample:10,effectVersion:'current',excludeOutcomes:''}

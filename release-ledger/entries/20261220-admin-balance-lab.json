@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "20261220-admin-balance-lab",
+  "date": "2026-12-20",
+  "audience": "internal",
+  "reason": "后台禁限研究按排位构筑对照主宰、单卡、战报和多套调整草案，仅供授权管理员分析。",
+  "paths": [
+    "opcgpro-vue/src/l12/platform.ts",
+    "opcgpro-vue/src/l12/site/AdminBalanceOverview.vue",
+    "opcgpro-vue/src/l12/site/AdminBalanceLab.vue",
+    "opcgpro-vue/src/l12/site/LabLimits.vue",
+    "opcgpro-vue/src/l12/site/LabBreakdown.vue",
+    "opcgpro-vue/src/l12/site/balanceLab.ts",
+    "opcgpro-vue/src/l12/site/balanceLab.css",
+    "服务端WebSocket/TwelveLegions/L12WebSocketServer.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.Environment.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.BalanceLab.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.BalanceLabMetrics.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.BalanceLabDetails.cs"
+  ]
+}
