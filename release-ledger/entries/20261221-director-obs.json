@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-director-obs",
+  "date": "2026-12-21",
+  "audience": "internal",
+  "reason": "导播浏览器源旧版布局和特写动效兼容，增加尺寸回归，普通对战无变化。",
+  "paths": [
+    "opcgpro-vue/scripts/director-viewport.ts",
+    "opcgpro-vue/src/l12/game/DirectorBoard.css",
+    "opcgpro-vue/src/l12/game/DirectorBoard.vue",
+    "opcgpro-vue/src/l12/game/DirectorGuard.vue",
+    "opcgpro-vue/src/l12/game/DirectorIntermission.vue",
+    "opcgpro-vue/src/l12/game/DirectorRail.vue",
+    "opcgpro-vue/src/l12/game/DirectorSignal.vue",
+    "opcgpro-vue/src/l12/game/DirectorStage.vue",
+    "opcgpro-vue/src/l12/game/DirectorTransfer.vue",
+    "opcgpro-vue/src/l12/game/directorLength.ts",
+    "opcgpro-vue/vite.config.ts"
+  ]
+}

@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite'
+import { directorViewport } from './scripts/director-viewport'
 import { localPlayerHistory } from './scripts/local-player-history.mjs'
 import { fileURLToPath, URL } from 'node:url'
 import vue from '@vitejs/plugin-vue'
@@ -29,6 +30,7 @@ export default defineConfig(({ command, mode }) => {
       // 生产产物不保留 Vue 开发工具入口，避免首屏再拉一份 devtools 运行时代码。
       __VUE_PROD_DEVTOOLS__: 'false',
     },
+    css: { postcss: { plugins: [directorViewport] } },
     plugins: [vue(), tailwindcss(), {
       name: 'l12-game-entry-assets',
       apply: 'build',

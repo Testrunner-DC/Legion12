@@ -211,6 +211,16 @@ onBeforeUnmount(()=>window.removeEventListener('keydown',key,true))
   </Teleport>
 </template>
 <style scoped>
+/* Program source only. A 16:9 screen can be letterboxed in either direction. */
+@supports not (width: 1cqw) {
+  .holding,.director,.slate {
+    --dir-cqw:min(1vw,1.77777778vh);
+    --dir-cqh:min(.5625vw,1vh);
+  }
+}
+@supports not (height: 1dvh) {
+  .holding,.director,.slate,.replay { --dir-dvh:1vh }
+}
 .handover{position:fixed;inset:0;background:#091014;z-index:1100;pointer-events:none;animation:handover .42s ease-out both}
 @keyframes handover{from{opacity:.97}to{opacity:0}}
 @media(prefers-reduced-motion:reduce){.handover{display:none}}

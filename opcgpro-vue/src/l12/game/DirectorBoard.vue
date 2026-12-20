@@ -265,7 +265,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', key); sequence.res
             <div class="info">
               <DirectorMeter class="master-life" life :value="p.master.hp" :base="p.master.maxHp" />
               <div class="stat" data-l12-zone="morale" :class="{split: power}">
-                <div class="resource-line">士气<b :key="active">{{ active }}<i>/{{ p.morale.length }}</i></b>
+                <div class="resource-line" :class="{'with-temp':p.temporaryMorale}">士气<b :key="active">{{ active }}<i>/{{ p.morale.length }}</i></b>
                   <strong v-if="p.temporaryMorale" :key="'temp-'+p.temporaryMorale" class="director-temp" aria-label="临时士气">+{{ p.temporaryMorale }}</strong>
                 </div>
                 <div v-if="power" class="resource-line director-divine">

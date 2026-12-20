@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { directorLength } from './directorLength'
 import { computed, ref, watch } from 'vue'
 import type { PlayerView } from '../types'
 import { retainDirectorFace } from './directorExit'
@@ -30,8 +31,8 @@ const layout = computed(() => {
     const step = Math.min(width + .55, (19.75 - width) / Math.max(1,count - 1))
     const x = (i % columns - (count-1)/2) * step
     return {card, style: {
-      width: width+'cqw', left: 'calc(50% + '+(x-width/2)+'cqw)',
-      top: 'calc('+((row+.5)*100/rows)+'% - '+(width*.7)+'cqw)', '--i':Math.min(i,11),
+      width: directorLength(width), left: 'calc(50% + '+directorLength(x-width/2)+')',
+      top: 'calc('+((row+.5)*100/rows)+'% - '+directorLength(width*.7)+')', '--i':Math.min(i,11),
     }}
   })
 })

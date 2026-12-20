@@ -1,5 +1,11 @@
 # Legion12 Bug 修复记录
 
+## CLIENT-20261221-DIR-OBS　旧版浏览器源主宰头像遮挡战场
+
+本地 OBS 30.2.3 复现，非线上对局事故，无 matchId。首录 obs1-4.jpg，Chrome 正常，内置 Chromium 103 不支持 cqw、cqh、dvh、独立 translate 及 :has。B 级检查节目根、场间与赛果、卡片二级容器、手牌和弃置内联尺寸、抵挡与进出场。按导播文件路径限定编译，保留现代浏览器原生单位，仅在旧版节目根提供等比尺寸。共用 CardTile 及普通对战无改动。
+
+回归 verify-director.mjs 在现代浏览器禁用导播相对单位，对照头像、圣物、军团、数值和血条的位置与尺寸，恢复样式后等待军团栏入场结束。实录证据见 DIR-OBS-1221，覆盖应急与恢复、双方手牌、进攻改攻、抵挡及终局。
+
 ## ENGINE-20261221-CARD-CHAIN｜替死与抵挡隐私、私密牌序、跨回合标识和多卡触发恢复（本地已验，未部署）
 
 - 状态：local_verified_not_deployed。无原局 matchId，依据本地引擎指令、检查点及临时 SQLite 玩家回放验证。

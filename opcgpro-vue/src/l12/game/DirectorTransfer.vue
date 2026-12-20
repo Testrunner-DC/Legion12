@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { directorLength } from './directorLength'
 import { computed } from 'vue'
 import type { Transfer } from './useDirectorTransfers'
 import CardImage from '../CardImage.vue'
@@ -11,7 +12,7 @@ const spread=computed(()=>{
   const width=featured.value?18.2:n===1?13.8:n===2?11.4:10.8
   const step=Math.min(width+.4,(19.05-width)/Math.max(1,n-1))
   return props.shot.cards.map((card,i)=>({card,css:{
-    '--order':i, '--step':((i-(n-1)/2)*step)+'cqw', width:width+'cqw'
+    '--order':i, '--step':directorLength((i-(n-1)/2)*step), width:directorLength(width)
   }}))
 })
 </script>
@@ -56,6 +57,9 @@ const spread=computed(()=>{
 .foot strong,.line span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fan{display:grid;place-items:center;height:22cqw;position:relative}
 .featured .fan{height:27.2cqw}
+@supports not (translate:1px) {
+  .fan .leaf { margin-left:var(--step) }
+}
 .leaf{position:absolute;aspect-ratio:5/7;translate:var(--step) 0;perspective:62cqw;filter:drop-shadow(-.24cqw .25cqw .42cqw #000b)}
 .flip,.back,.leaf :deep(.l12-card-image){width:100%;height:100%}
 .flip{position:relative;transform-style:preserve-3d}
