@@ -94,6 +94,26 @@ try {
   await shown()
   await page.evaluate(() => { window.state.room = null })
   await absent()
+  // A new sandbox skips the initiative and mulligan stages. Its first
+  // snapshot may arrive while /game is still fetching a lazy dependency.
+  for (const sandbox of [false,true]) {
+    await page.evaluate(flag => {
+      window.state.room = {roomCode:'QA',started:true,yourPlayerIndex:0,players:[],decks:[],sandbox:flag}
+    }, sandbox)
+    await shown()
+    await page.evaluate(() => {
+      window.state.game = { matchId:'direct-main', roomCode:'QA', phase:'Main', players:[], prompts:[] }
+    })
+    await page.waitForTimeout(250)
+    assert.equal(await bridge.count(), Number(sandbox), 'only an opening sandbox may bridge direct Main')
+    if (sandbox) {
+      await bridge.click()
+      await page.evaluate(() => {window.state.game = {...window.state.game,revision:2}})
+      await absent()
+    }
+    await page.evaluate(() => { window.state.game = null; window.state.room = null })
+    await absent()
+  }
   await found()
   await shown()
   await page.evaluate(() => {

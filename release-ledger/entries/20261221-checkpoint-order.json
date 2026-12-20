@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-checkpoint-order",
+  "date": "2026-12-21",
+  "audience": "internal",
+  "reason": "多卡触发和技能记录在检查点恢复后保持一致的顺序，沿用现有存档格式，未新增对外展示。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12RecordedCommandTiming.cs",
+    "服务端WebSocket/TwelveLegions/L12RuleKernelIntegration.cs"
+  ]
+}

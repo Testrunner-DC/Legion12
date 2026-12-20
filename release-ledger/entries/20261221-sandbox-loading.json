@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-sandbox-loading",
+  "date": "2026-12-21",
+  "audience": "players",
+  "title": "沙盒开场",
+  "changes": [
+    {
+      "category": "battle",
+      "paths": [
+        "opcgpro-vue/src/l12/OpeningTransition.vue"
+      ],
+      "text": "测试沙盒直接进入主要阶段时，等待棋盘加载期间仍会显示开场动画，点击可跳过。"
+    }
+  ]
+}

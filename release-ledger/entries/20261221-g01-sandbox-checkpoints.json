@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-g01-sandbox-checkpoints",
+  "date": "2026-12-21",
+  "audience": "internal",
+  "reason": "仅测试沙盒的固定样局、八个检查点及可选的本机操作记录，不改变正式服玩家入口。",
+  "paths": [
+    "opcgpro-vue/src/l12/net.ts",
+    "opcgpro-vue/src/l12/tutorial/G01Controls.vue",
+    "opcgpro-vue/src/l12/tutorial/G01Entry.vue",
+    "opcgpro-vue/src/l12/tutorial/G03Panel.vue",
+    "opcgpro-vue/src/l12/tutorial/g01Plan.ts",
+    "opcgpro-vue/src/l12/tutorial/g01Session.ts",
+    "opcgpro-vue/src/l12/tutorial/g01Start.ts",
+    "opcgpro-vue/src/l12/tutorial/g03Log.ts",
+    "opcgpro-vue/src/l12/tutorial/g03Sample.ts"
+  ]
+}

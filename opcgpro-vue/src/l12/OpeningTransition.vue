@@ -27,13 +27,18 @@ watch(() => {
     preparing: path === '/sandbox' && props.sandbox && !game && !state.leavingRoom && !state.spectating,
     waiting: !game && !!(state.matchFound || (room?.started && room.yourPlayerIndex != null)),
     match: game?.matchId,
+    // Sandboxes can start directly in Main while /game is still loading.
+    // Only continue an existing transition, never start one on a snapshot.
+    sandboxMain: game?.phase === 'Main' && (room?.sandbox === true || (path === '/sandbox' && state.gmEnabled)),
     opening: game?.phase === 'Initiative' || game?.phase === 'DisasterPreparation' || game?.phase === 'Mulligan',
   }
 }, (next, previous) => {
   const sameSession = previous?.live && next.live && next.path === previous.path
     && next.generation === previous.generation
   const fresh = sameSession && !previous.match && (next.waiting && !previous.waiting || next.opening)
-  const continuing = sameSession && visible.value && (next.waiting || (next.opening && next.match === previous.match))
+  const handoff = next.sandboxMain && !!next.match && (!previous?.match || next.match === previous.match)
+  const continuing = sameSession && visible.value
+    && (next.waiting || handoff || (next.opening && next.match === previous.match))
   visible.value = !!(next.preparing || fresh || continuing)
   if (!visible.value) skipped.value = false
 }, { immediate: true })

@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-card-responses-privacy",
+  "date": "2026-12-21",
+  "audience": "players",
+  "title": "修正卡牌响应、费用与对局回放",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "多选时不能同时选“跳过”和实际目标。修复安德华拉诺特开局选择异常，以及狮心王理查一世在跳过时仍可能叠放的问题。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12PromptAuditLog.cs",
+        "服务端WebSocket/TwelveLegions/L12PromptsAndSetup.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "宫廷魔术师指定的反击战术若已在响应中离场，效果会显示失败，已支付的费用不返还。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12EnterPublicTriggerPlans.cs",
+        "服务端WebSocket/TwelveLegions/L12S2UniversalEffects.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "修复受登场回合保护的军团仍会被反击战术降低兵力或费用的问题。特洛伊木马的弃置标记在额外回合中也会保留到实际结算。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12AttackPublicTriggerPlans.cs",
+        "服务端WebSocket/TwelveLegions/L12LethalReplacements.cs",
+        "服务端WebSocket/TwelveLegions/RuleKernel.cs",
+        "服务端WebSocket/TwelveLegions/L12GameEngine.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "无名的渗透者在对方战场也能手动支付费用。傲慢之罪下支付失败后可重新选择。槲寄生符咒的费用预览和支付都遵守 3 枚符文上限，天廷阵营能力也不能再因切换来源重复使用。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12Actions.cs",
+        "服务端WebSocket/TwelveLegions/L12ActionAvailability.cs",
+        "服务端WebSocket/TwelveLegions/L12ActiveAbilities.cs",
+        "服务端WebSocket/TwelveLegions/L12S1ExtendedEffects.cs",
+        "服务端WebSocket/TwelveLegions/L12PromptsAndSetup.cs"
+      ]
+    },
+    {
+      "category": "replays",
+      "text": "对局和回放中，对手不能再看到替死、抵挡所用的未公开手牌信息或普罗米修斯查看的私密牌序。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/Models.cs",
+        "服务端WebSocket/TwelveLegions/MatchRecorder.cs",
+        "服务端WebSocket/TwelveLegions/L12GameEngine.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12GameEngine.cs",
+        "服务端WebSocket/TwelveLegions/L12StarterRemainingEffects.cs",
+        "服务端WebSocket/TwelveLegions/L12StructuredCardRules.cs",
+        "服务端WebSocket/TwelveLegions/L12S2RemainingEffects.cs"
+      ],
+      "text": "修复傲慢之罪下荷鲁斯附加费用判断错误、邪恶仪式可能跳过选择的问题。孙悟空变身后拥有斗士职业，重新变身时正确受到特洛伊木马的减兵效果。木马到期抽一张牌只记录一次。"
+    }
+  ]
+}
