@@ -150,7 +150,8 @@ public sealed partial class L12GameEngine
                     reviveChoices.AddRange(player.Graveyard.Where(card => card.CardType == "legion"
                             && L12StructuredCardRules.HasFaction(player, card, "tianting"))
                         .Select(card => card.InstanceId));
-                if (!PublicLegions(enemy).Any(card => player.Morale.Count >= card.CurrentCost))
+                if (!PublicLegions(enemy).Any(card => card.HasPrintedCost && card.CurrentCost >= 0
+                        && player.Morale.Count >= card.CurrentCost))
                     return CommandResult.Reject("没有士气足以返还其费用的合法敌方军团");
                 return BeginPendingActivationSequence(playerIndex, source, ability,
                 [

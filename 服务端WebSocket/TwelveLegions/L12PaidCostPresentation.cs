@@ -405,6 +405,7 @@ public sealed partial class L12GameEngine
                 "morale-return" => $"返还{segment.Cost}士气",
                 "ordinary-payment" => $"消耗{segment.Cost}士气",
                 "discard-hand" => $"弃置{segment.Cost}张手牌",
+                "return-field-legion" => $"将{segment.Cost}张我方军团返回所有者手牌",
                 "conditional-master-damage" => $"处理对我方主宰造成{segment.Cost}点伤害的Cost",
                 "grave-bottom" => $"将墓地卡牌按效果合计{segment.Cost}张置于牌库底部",
                 _ => null,

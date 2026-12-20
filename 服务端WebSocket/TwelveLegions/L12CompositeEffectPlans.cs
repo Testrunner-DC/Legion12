@@ -103,8 +103,9 @@ internal static partial class L12CompositeEffectPlans
             ],
             ["S01-0009"] =
             [
-                new("strategic-transfer-effect", "依次结算已选择的回手与兵力+2000目标",
-                    PublicTargetKeys: ["returnTarget", "buffTarget"]),
+                new("strategic-transfer-effect", "选择我方1张军团，本回合兵力+2000",
+                    CostKind: "return-field-legion", CostKey: "returnTarget", Cost: 1,
+                    PublicTargetKeys: ["buffTarget"], PreStackCost: true),
             ],
             ["S01-0010"] =
             [
@@ -768,8 +769,8 @@ public sealed partial class L12GameEngine
                 break;
 
             case "S01-0009":
-                steps.Add(CompositeStep("field-legion", "returnTarget", "战略转移：预先选择回到手牌的我方军团",
-                    PublicLegions(player).Select(card => card.InstanceId), 1));
+                steps.Add(CompositeStep("field-legion", "returnTarget", "战略转移：选择回到所有者手牌的我方军团作为费用",
+                    PublicLegions(player).Select(card => card.InstanceId), 1, isCostSelection: true));
                 steps.Add(CompositeStep("field-legion", "buffTarget", "战略转移：预先选择本回合兵力+2000的我方军团",
                     PublicLegions(player).Select(card => card.InstanceId), 1));
                 break;
@@ -1051,11 +1052,12 @@ public sealed partial class L12GameEngine
         IEnumerable<string> choices, int min, int max = 1, Dictionary<string, string>? labels = null,
         string? requiredChoice = null, string? referenceKey = null, int minimumReferenceCount = 0,
         int referenceChoiceIndex = 0, bool autoSelectWhenExact = false,
-        bool autoSelectEquivalentOrdinaryMorale = false)
+        bool autoSelectEquivalentOrdinaryMorale = false, bool isCostSelection = false)
         => new()
         {
             Kind = kind,
             DeclarationKey = key,
+            IsCostSelection = isCostSelection,
             Text = text,
             ValidChoices = choices.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
             MinChoose = min,
@@ -1205,6 +1207,10 @@ public sealed partial class L12GameEngine
         IReadOnlyDictionary<string, List<string>> declared, out string error, bool effectOnlyRepeat = false)
     {
         error = "复合效果的选项、目标或费用对象已失效";
+        // 无前置声明的战术在查看或展示后才选择后段，重复时也不应提前要求后段选项。
+        if (effectOnlyRepeat && declared.Count == 0
+            && L12CompositeEffectPlans.HasHandPlayPlan(card.CardId)
+            && !L12CompositeEffectPlans.RequiresHandPlayDeclaration(card.CardId)) return true;
         var player = State.Players[controller];
         var opponent = State.Players[1 - controller];
         var mode = declared.GetValueOrDefault("mode", []).SingleOrDefault();
@@ -1264,7 +1270,7 @@ public sealed partial class L12GameEngine
             "S01-0006" => effectOnlyRepeat || declared.GetValueOrDefault("discardCost", []) is [var discardId]
                 && discardId != card.InstanceId && player.Hand.Any(candidate => candidate.InstanceId == discardId),
             "S01-0007" => declared.Count == 0,
-            "S01-0009" => Own("returnTarget") && Own("buffTarget"),
+            "S01-0009" => (effectOnlyRepeat || Own("returnTarget")) && Own("buffTarget"),
             "S01-0010" => ValidateForgedOrdersDeclaration(opponent, declared),
             "S01-0011" => declared.GetValueOrDefault("lockTarget", []).SingleOrDefault() is { } lockTarget
                 && (PublicLegions(opponent).Any(target => target.InstanceId == lockTarget && !target.Hidden)
@@ -1457,6 +1463,7 @@ public sealed partial class L12GameEngine
             data["compositeResponseScope"] = "single-effect";
         foreach (var pair in declared) data[$"declared:{pair.Key}"] = string.Join('|', pair.Value);
         var first = segments[firstIndex];
+        if (first.CostKind == "return-field-legion") data.Remove($"declared:{first.CostKey}");
         if (first.SkipWhenNoLegalTargets && first.PublicTargetKeys is { Length: > 0 } targetKeys
             && targetKeys.All(key => declared.GetValueOrDefault(key, []).Count == 0))
         {
@@ -1705,16 +1712,20 @@ public sealed partial class L12GameEngine
                 return true;
             case "scout-shuffle-effect":
             {
-                if (opponent.Hand.Count == 0 || ActiveResourceCount(player) < 1) return false;
-                steps.Add(CompositeStep("option", "mode", "前线侦查：是否消耗1士气，使对方选择1张手牌洗回牌库？",
+                bool repeated = item.Data.GetValueOrDefault("repeatedEffectOnly") == "true";
+                if (opponent.Hand.Count == 0 || !repeated && ActiveResourceCount(player) < 1) return false;
+                steps.Add(CompositeStep("option", "mode", repeated
+                    ? "前线侦查：是否使对方选择1张手牌洗回牌库？无需再次消耗士气"
+                    : "前线侦查：是否消耗1士气，使对方选择1张手牌洗回牌库？",
                     ["mode:none", "mode:use"], 1, 1, new()
                     {
                         ["mode:none"] = "不发动",
                         ["mode:use"] = "发动",
                     }));
-                steps.Add(CompositeStep("composite-ordinary-payment", "scoutCost",
-                    "前线侦查：选择消耗的1份资源", CompositeOrdinaryPaymentChoices(player), 1,
-                    requiredChoice: "mode:use", autoSelectEquivalentOrdinaryMorale: true));
+                if (!repeated)
+                    steps.Add(CompositeStep("composite-ordinary-payment", "scoutCost",
+                        "前线侦查：选择消耗的1份资源", CompositeOrdinaryPaymentChoices(player), 1,
+                        requiredChoice: "mode:use", autoSelectEquivalentOrdinaryMorale: true));
                 return true;
             }
             case "oiran-ready-morale":
@@ -2481,6 +2492,13 @@ public sealed partial class L12GameEngine
                 var selected = TemporaryMoralePaymentChoices(player).Take(temporaryCount)
                     .Concat(ids.Where(id => !TryParseTemporaryMoralePaymentChoice(id, out _))).ToArray();
                 return TryConsumeSelectedResources(player, segment.Cost, selected);
+            }
+            case "return-field-legion":
+            {
+                if (ids is not [var id] || DeclaredOwnLegionTarget(controller, id) is not { } cost
+                    || !MoveFieldCardToZone(player, cost, "hand", $"作为〈{source.Name}〉的发动费用回手")) return false;
+                AddEvent("cost", controller, $"〈{source.Name}〉将1张我方军团返回所有者手牌作为发动费用", source, cost);
+                return true;
             }
             case "discard-hand":
             {

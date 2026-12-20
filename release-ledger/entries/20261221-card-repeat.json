@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-card-repeat",
+  "date": "2026-12-21",
+  "audience": "players",
+  "title": "战略转移的回手费用与托勒密十三世的重复效果",
+  "changes": [
+    {
+      "category": "card-effects",
+      "text": "战略转移在对方响应前就将所选军团送回所有者手牌。即使战术被无效，军团也不会回到战场。托勒密十三世重复这张战术时，只选择我方军团在本回合获得 2000 兵力，无须再将军团收回手牌。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12CompositeEffectPlans.cs",
+        "服务端WebSocket/TwelveLegions/L12PaidCostPresentation.cs",
+        "服务端WebSocket/TwelveLegions/L12S1ExtendedEffects.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "托勒密十三世重复前线侦查时会重新查看手牌，选择让对方洗回一张牌时无须再次消耗士气。重复武运在天 铠甲在前时会先展示牌库顶的牌，再进行选择。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12CompositeEffectPlans.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "无名的渗透者无论在哪一方战场，双方都能在自己的主要阶段消耗 2 士气将其击杀。阵亡后仍由卡牌所有者抽牌。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12PromptsAndSetup.cs",
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/PlayerMat.vue"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "凌霄宝殿击杀费用为 0 的军团时，无须选择返还的士气。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12PublicActiveEffectPlans.cs",
+        "服务端WebSocket/TwelveLegions/L12S1FactionEffects.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "卡纽特大帝触发勇士比约恩的阵亡效果时，若墓地可支付的牌不足或战场没有空位，会跳过这次发动，继续结算其他效果。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12RuleKernelIntegration.cs"
+      ]
+    }
+  ]
+}

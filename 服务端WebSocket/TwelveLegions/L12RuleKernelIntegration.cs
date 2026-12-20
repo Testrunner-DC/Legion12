@@ -2320,7 +2320,18 @@ public sealed partial class L12GameEngine
             if (candidate.Data.ContainsKey("declaration-committing")
                 || candidate.Data.ContainsKey(PrideMasterSurchargeCommitBarrier)) return;
             if (State.PendingActivations.Any(activation => activation.TriggerCandidateId == candidate.CandidateId)) return;
-            if (!candidate.Data.ContainsKey("declaration-complete") && TryBeginTriggerDeclaration(candidate)) return;
+            if (!candidate.Data.ContainsKey("declaration-complete"))
+            {
+                if (TryBeginTriggerDeclaration(candidate, out var unavailable)) return;
+                if (unavailable)
+                {
+                    CleanupPublicTriggerReservation(candidate);
+                    State.PendingTriggerStackCandidates.RemoveAt(0);
+                    AddTriggerDeclarationEvent("effect-skipped", candidate,
+                        $"〈{candidate.SourceName}〉没有足够的费用或合法目标，跳过本次发动");
+                    continue;
+                }
+            }
             State.PendingTriggerStackCandidates.RemoveAt(0);
             AddTriggerCandidateToStack(candidate);
             // 同一时点排序后的兄弟效果逐项声明、响应并结算；当前项入栈后必须立刻
@@ -2403,8 +2414,9 @@ public sealed partial class L12GameEngine
         ConsumeFreshSetCounterResponseLifecycle(candidate);
     }
 
-    private bool TryBeginTriggerDeclaration(L12TriggerCandidate candidate)
+    private bool TryBeginTriggerDeclaration(L12TriggerCandidate candidate, out bool unavailable)
     {
+        unavailable = false;
         if (candidate.Data.GetValueOrDefault(ThorGrantedEntryCharge) == "true")
         {
             candidate.Data["declaration-complete"] = "true";
@@ -2491,7 +2503,11 @@ public sealed partial class L12GameEngine
         {
             var graveCards = player.Graveyard.Where(card => card.InstanceId != candidate.SourceInstanceId
                     && CanEnterHandOrLibrary(card)).ToArray();
-            if (graveCards.Sum(L12StructuredCardRules.StarterGraveCardCopies) < 4) return false;
+            if (graveCards.Sum(L12StructuredCardRules.StarterGraveCardCopies) < 4 || !EmptySlots(player).Any())
+            {
+                unavailable = true;
+                return false;
+            }
             steps.Add(GraveCostSelectionStep(player,
                 "勇士比约恩：选择合计视为4张的墓地卡牌并决定返回牌库底部的顺序；完成声明后主宰受到1点伤害",
                 "graveCost", graveCards, required: 4));
@@ -2521,8 +2537,9 @@ public sealed partial class L12GameEngine
         }
         else return false;
         if (steps.Count == 0 || steps[0].ValidChoices.Count == 0) return false;
-        BeginPendingActivationSequence(candidate.Controller, source, "trigger-declaration", steps, candidate.CandidateId);
-        return true;
+        var result = BeginPendingActivationSequence(candidate.Controller, source, "trigger-declaration", steps, candidate.CandidateId);
+        unavailable = !result.Accepted;
+        return result.Accepted;
     }
 
     private static L12ActivationSelectionStep TriggerStep(string kind, string text, IEnumerable<string> choices,

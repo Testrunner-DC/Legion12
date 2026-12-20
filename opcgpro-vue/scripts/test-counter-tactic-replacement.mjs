@@ -164,5 +164,46 @@ for (const actor of [0, 1]) {
   full.player.field[1][1].ownerIndex = 1 - actor
   equal(full.evaluate('playableIds.value.length'), 0, 'foreign ownership cannot enable legion play'); scenarios++
 }
+// 双方任一方都能支付渗透者的击杀费用，但不会获得其他敌方能力的操作权。
+equal(template.match(/:opposing-infiltrator-id="opposingInfiltratorId"/g)?.length, 2, 'both seat orientations')
+assert.match(parse(mat).descriptor.template.content, /opposingInfiltratorId === player\.field\[row\]\[slot\]![.]instanceId[\s\S]*?'destroyInfiltrator'/)
+for (const actor of [0, 1]) for (const owner of [0, 1]) {
+  const spy = { cardId: 'S01-0004', instanceId: 'spy', ownerIndex: owner }
+  const commands = []
+  const context = {
+    computed, props: { readOnly: false }, isMyMain: { value: true }, mode: { value: 'play' },
+    selectedId: { value: null }, focusCard: { value: null }, playArmed: { value: false },
+    controlledPlayerIndex: { value: actor }, combat: { value: null },
+    enemy: { value: { playerIndex: 1 - actor, field: [[spy, null, null], [null, null, null]] } },
+    resolveBoardSlotPrompt: () => false, resourceSelectionPrompt: { value: null },
+    boardTargetPrompt: { value: null }, hasBlockingPrompt: { value: false }, freeActionBusy: { value: false },
+    l12State: { gmEnabled: false, pendingAction: false }, gameAction: command => commands.push(command), spy,
+  }
+  vm.createContext(context)
+  const names = ['isInfiltrator', 'isControlledPlayer', 'opposingInfiltratorId', 'enemySlot',
+    'activateAbilityFor', 'activateAbility', 'dispatchCommand', 'freeCommand']
+  vm.runInContext(compile(names.map(name => declaration(boardAst, name)).join('\n')), context)
+  const run = expression => vm.runInContext(expression, context)
+  const activate = () => run("activateAbilityFor(enemy.value.playerIndex, spy, 'destroyInfiltrator')")
+  run('enemySlot(0, 0, spy)')
+  equal(run('opposingInfiltratorId.value'), 'spy', 'either owner can be selected on opposing field')
+  run("activateAbilityFor(enemy.value.playerIndex, spy, 'revealHidden')")
+  for (const key of ['freeActionBusy', 'hasBlockingPrompt', 'isMyMain']) {
+    context[key].value = !context[key].value
+    activate()
+    context[key].value = !context[key].value
+  }
+  context.props.readOnly = true
+  activate()
+  context.props.readOnly = false
+  spy.hidden = true
+  activate()
+  spy.hidden = false
+  equal(commands, [], 'no foreign abilities, hidden activation, busy or read-only commands')
+  activate()
+  activate()
+  equal(commands, [{ type: 'activateAbility', cardInstanceId: 'spy', ability: 'destroyInfiltrator' }], 'one command for selected spy')
+  scenarios++
+}
 console.log(JSON.stringify({ passed: true, scenarios, assertions, cardsScanned: pool.length,
   counterCards: counters.map(card => card.id), scope: 'actual product functions and both SFC template expressions; controlled dependencies; not browser/backend' }))

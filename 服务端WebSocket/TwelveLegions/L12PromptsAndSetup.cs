@@ -1574,7 +1574,7 @@ public sealed partial class L12GameEngine
             ?? (sourceId == $"faction-{prompt.PlayerIndex}" ? CreateCard(prompt.Data.GetValueOrDefault("sourceCardId") ?? string.Empty, sourceId) : null);
         if (source is null && prompt.Data.GetValueOrDefault("ability") == "destroyInfiltrator"
             && FindOnField(State.Players[1 - prompt.PlayerIndex], sourceId, out _, out _)
-                is { CardId: "S01-0004" } infiltrator && infiltrator.OwnerIndex == prompt.PlayerIndex)
+                is { CardId: "S01-0004", Hidden: false } infiltrator)
             source = infiltrator;
         if (source is null) return CommandResult.Reject("主动效果来源已不在合法区域");
         var returnIds = (prompt.Data.GetValueOrDefault("returnIds") ?? string.Empty)

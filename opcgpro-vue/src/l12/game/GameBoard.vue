@@ -1888,8 +1888,17 @@ function masterFor(playerIndex: number) {
 function fieldActionFor(playerIndex: number, action: 'attack' | 'move' | 'freeMove' | 'cavalryMove', card: Card) {
   if (isControlledPlayer(playerIndex)) fieldAction(action, card)
 }
+// 渗透者的费用由发动者支付，战场和卡牌所有者都不限制哪一方可以发动。
+const opposingInfiltratorId = computed(() => {
+  if (props.readOnly || !isMyMain.value || freeActionBusy.value || hasBlockingPrompt.value
+    || mode.value !== 'play' || !selectedId.value || combat.value) return null
+  return enemy.value.field.flat().find(card => card && !card.hidden && isInfiltrator(card)
+    && card.instanceId === selectedId.value)?.instanceId ?? null
+})
 function activateAbilityFor(playerIndex: number, card: Card, ability: string) {
-  if (isControlledPlayer(playerIndex)) activateAbility(card, ability)
+  if (isControlledPlayer(playerIndex)
+    || (ability === 'destroyInfiltrator' && card.instanceId === opposingInfiltratorId.value))
+    activateAbility(card, ability)
 }
 function activateFactionAbilityFor(playerIndex: number, ability: string) {
   if (isControlledPlayer(playerIndex)) activateFactionAbility(ability)
@@ -2034,7 +2043,7 @@ function enemySlot(row: number, slot: number, card: Card | null) {
     playArmed.value = false
     return
   }
-  if (mode.value === 'play' && card && isInfiltrator(card) && card.ownerIndex === controlledPlayerIndex.value) {
+  if (mode.value === 'play' && card && !card.hidden && isInfiltrator(card) && !props.readOnly && isMyMain.value) {
     selectedId.value = selectedId.value === card.instanceId ? null : card.instanceId
     focusCard.value = card
     playArmed.value = false
@@ -2274,6 +2283,7 @@ function statusTexts(card: Card) {
             <PlayerMat :short-cards="shortCards" class="battlefield-half opponent-half" :player="viewEnemy" :marker-host="upperMarkerHost" :moving-faces="enemyMovingFaces" side="opponent" :controllable="isControlledPlayer(viewEnemy.playerIndex)"
               :mobile-layout="mobileLandscapeViewport"
               :active="game.activePlayer === viewEnemy.playerIndex && !combat && !(mode === 'attack' && selectedId)" :viewer-player-index="game.you"
+              :opposing-infiltrator-id="opposingInfiltratorId"
               :selected-id="selectedId" :selected-ids="supportIds" :actions-enabled="!hasBlockingPrompt && !readOnly && isControlledPlayer(viewEnemy.playerIndex) && isMyMain && !freeActionBusy"
               :placement-mode="!hasBlockingPrompt && (Boolean(gmPlacement && gmPlacement.targetPlayer === viewEnemy.playerIndex) || (!freeActionBusy && !combat && isMyMain && isControlledPlayer(viewEnemy.playerIndex) && mode === 'play' && playArmed && (isInfiltrator(selectedHandCard) || selectedHandCard?.cardType === 'legion' || isCounter(selectedHandCard)) && (selectedHandCard?.cardType !== 'legion' || allowedLegionPlacementRows.length > 0)))"
               :placement-can-replace-counter="handPlacementCanReplaceCounter" :placement-row="gmPlacement ? (isCounter(selectedHandCard) ? 1 : null) : handPlacementRow"
@@ -2383,6 +2393,7 @@ function statusTexts(card: Card) {
             <PlayerMat :short-cards="shortCards" class="battlefield-half my-half" :player="viewMe" :marker-host="lowerMarkerHost" :moving-faces="myMovingFaces" side="my" :controllable="isControlledPlayer(viewMe.playerIndex)"
               :mobile-layout="mobileLandscapeViewport"
               :active="game.activePlayer === viewMe.playerIndex && !combat && !(mode === 'attack' && selectedId)" :viewer-player-index="game.you"
+              :opposing-infiltrator-id="opposingInfiltratorId"
               :turn-serial="game.turnSerial" :round="game.round" :hidden-reveal-card="hiddenRevealCard" :interaction-prompt-active="Boolean(hasBlockingPrompt)"
               :selected-id="selectedId" :selected-ids="supportIds" :actions-enabled="!hasBlockingPrompt && !readOnly && isControlledPlayer(viewMe.playerIndex) && isMyMain && !freeActionBusy"
               :move-mode="isControlledPlayer(viewMe.playerIndex) && mode === 'move'" :free-move-mode="isControlledPlayer(viewMe.playerIndex) && mode === 'freeMove'" :cavalry-move-mode="isControlledPlayer(viewMe.playerIndex) && mode === 'cavalryMove'"

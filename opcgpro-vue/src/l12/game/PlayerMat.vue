@@ -24,6 +24,7 @@ const props = defineProps<{
   side: 'my' | 'opponent'
   controllable?: boolean
   viewerPlayerIndex?: number
+  opposingInfiltratorId?: string | null
   selectedId?: string | null
   selectedIds?: string[]
   publicTargetIds?: string[]
@@ -574,6 +575,11 @@ onBeforeUnmount(() => {
                   class="card-ability-action" @click.stop="beginCardAbility(player.field[row][slot]!)">发动</button>
                 <button v-if="canTrial(player.field[row][slot]!)" type="button" class="card-trial-action" data-ui-contract="independent-trial-action"
                   @click.stop="emit('ability', player.field[row][slot]!, 'trialAdvance')">试炼</button>
+              </div>
+              <div v-else-if="!controllable && opposingInfiltratorId === player.field[row][slot]!.instanceId"
+                class="card-context-actions field-actions" :class="{ 'mobile-action-dock': mobileLayout }">
+                <button type="button" class="card-ability-action"
+                  @click.stop="emit('ability', player.field[row][slot]!, 'destroyInfiltrator')">消耗2士气击杀渗透者</button>
               </div>
               </BattleDockPortal>
               <CardTile tabindex="-1" :short="shortCards" @keydown.enter="$event.repeat && $event.preventDefault()" :card="hiddenRevealCard?.instanceId === player.field[row][slot]!.instanceId ? hiddenRevealCard : player.field[row][slot]!"

@@ -963,7 +963,7 @@ public sealed partial class L12GameEngine
                         || row is < 0 or > 1 || slot is < 0 or > 2 || player.Field[row][slot] is not null))
                     return CommandResult.Reject("凌霄宝殿的敌方目标或登场声明已失效");
                 var paid = declared.CurrentCost;
-                if (!returnMoralePrepaid && !ReturnMorale(player, paid))
+                if (!declared.HasPrintedCost || paid < 0 || paid > 0 && !returnMoralePrepaid && !ReturnMorale(player, paid))
                     return CommandResult.Reject("士气不足以支付所选目标费用");
                 source.Tapped = true;
                 player.MasterTapped = true;

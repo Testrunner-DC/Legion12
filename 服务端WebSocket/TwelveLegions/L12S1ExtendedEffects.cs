@@ -282,10 +282,14 @@ public sealed partial class L12GameEngine
                 return true;
             case "strategic-transfer-effect":
             {
-                var returnTargetId = CompositeDeclared(item, "returnTarget").SingleOrDefault();
-                var returnTarget = DeclaredOwnLegionTarget(item.Controller, returnTargetId);
-                if (returnTarget is not null) MoveFieldCardToZone(player, returnTarget, "hand", "因战略转移返回手牌");
-                else RecordTargetSettlementFailure(item, returnTargetId, "所选我方军团已离场或不再是军团");
+                // 只有旧检查点仍携带未支付的回手对象。新的费用已在入栈前结清。
+                if (item.Data.GetValueOrDefault("repeatedEffectOnly") != "true"
+                    && CompositeDeclared(item, "returnTarget").SingleOrDefault() is { } returnTargetId)
+                {
+                    var target = DeclaredOwnLegionTarget(item.Controller, returnTargetId);
+                    if (target is not null) MoveFieldCardToZone(player, target, "hand", "因战略转移返回手牌");
+                    else RecordTargetSettlementFailure(item, returnTargetId, "所选我方军团已离场或不再是军团");
+                }
                 var buffTargetId = CompositeDeclared(item, "buffTarget").SingleOrDefault();
                 var buffTarget = DeclaredOwnLegionTarget(item.Controller, buffTargetId);
                 if (buffTarget is not null) AddTimedModifier(buffTarget, 2000, 0, State.TurnSerial, card.Name);
