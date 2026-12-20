@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { warmGameAssets } from '@/l12/gameEntryAssets'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { connect, createSandbox, l12State } from '@/l12/net'
 import { ensureOfficialPrebuiltDecks, deckErrorBelongsToCurrentAccount, loadSavedDecksState, loadDeckCatalog, loadPrivateDeckBody,
   loadSelectedDeckName, saveSelectedDeckName, initializeDeckCache, loadSavedDecks, hasSavedDeckSelection, validateDeck, type DeckCard, type L12DeckSelectionScope,
@@ -16,6 +16,8 @@ type SandboxScope = Extract<L12DeckSelectionScope, 'sandbox-player' | 'sandbox-o
 type SandboxDeckSelection = { id: string; revision: number; name: string; body: SavedL12Deck; summary?: PrivateDeckSummary }
 type DeckSelectionCandidate = PrivateDeckSummary | SavedL12Deck
 
+const StandardSample = import.meta.env.MODE === 'testrun'
+  ? defineAsyncComponent(() => import('../tutorial/G01Entry.vue')) : null
 const route = useRoute()
 const trial = ref<SavedL12Deck | null>(null)
 const labMode = computed(() => typeof route.query?.lab === 'string' && !!route.query.lab)
@@ -396,6 +398,7 @@ async function startSandbox() {
       </header>
       <p v-if="!canUseSandbox" class="notice" role="status">{{ accessMessage }} <router-link v-if="!platformState.account" to="/me">前往登录</router-link></p>
       <p v-else-if="loadError" class="notice" role="alert">{{ loadError }} <button @click="initializeSandbox">重新读取</button></p>
+      <StandardSample v-if="StandardSample && canUseSandbox && !labMode && !route.query.award" :busy="busy" />
       <div v-if="canUseSandbox" class="sandbox-grid">
         <section class="sandbox-deck player" aria-labelledby="player-label">
           <b id="player-label">我方牌库{{ trial ? (labMode ? ' · 试配副本' : ' · 获奖牌库副本') : '' }}</b>
@@ -449,7 +452,7 @@ async function startSandbox() {
       <footer>
         <router-link to="/me">← 返回我的</router-link>
         <button class="primary" :aria-busy="busy"
-          :disabled="busy || loadingDecks || !!loadError || !canUseSandbox || !playerDeck || !opponentDeck || !!playerDeckError || !!opponentDeckError"
+          :disabled="busy || l12State.pendingAction || loadingDecks || !!loadError || !canUseSandbox || !playerDeck || !opponentDeck || !!playerDeckError || !!opponentDeckError"
           @click="startSandbox">{{ awaitingRoom ? '等待服务器确认…' : creating ? '正在校验双方牌库…' : '建立测试沙盒' }}</button>
       </footer>
     </section>

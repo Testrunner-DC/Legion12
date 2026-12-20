@@ -100,6 +100,7 @@ let presenceRecoveryPending = false
 let presenceBaselineEpoch = ''
 let gameStateCardFrameRecoveryTimer: ReturnType<typeof setTimeout> | null = null
 const gameStateCardFrameRecovery = new GameStateCardFrameRecovery()
+let tutorialCreated: ((current: ActiveTutorialState) => void) | undefined
 let pendingActionEnvelope: null | Record<string, unknown> = null
 let pendingActionResentAttempt = -1
 let lastGameStateEnvelope: any = null
@@ -309,6 +310,7 @@ function completePendingAction(responseRequestId: unknown, received: number, res
   if (negotiatedRequestIds
     && String(responseRequestId || '') !== String(pendingActionEnvelope.requestId || '')) return
   pendingActionEnvelope = null
+  tutorialCreated = undefined
   pendingActionResentAttempt = -1
   l12State.pendingAction = false
   clearPendingActionNotice()
@@ -317,6 +319,7 @@ function completePendingAction(responseRequestId: unknown, received: number, res
 
 function cancelPendingAction() {
   pendingActionEnvelope = null
+  tutorialCreated = undefined
   pendingActionResentAttempt = -1
   l12State.pendingAction = false
   clearPendingActionNotice()
@@ -1218,6 +1221,8 @@ export function connect(): Promise<void> {
             ? { ...projectedTutorial, accountId: l12State.accountId, sessionId: l12State.sessionId,
                 connectionGeneration: l12State.connectionGeneration, roomCode, matchId: incoming.matchId }
             : null
+          if (l12State.tutorial && pendingActionEnvelope?.type === 'createTutorial'
+            && pendingActionEnvelope.requestId === message.requestId) tutorialCreated?.(l12State.tutorial)
           completePendingAction(message.requestId, perfStartedAt)
           l12State.rankedSettlement = message.rankedSettlement || null
           if (message.responsePreference) l12State.responsePreference = message.responsePreference as ResponsePreferenceState
@@ -1498,7 +1503,7 @@ export const createSandbox = (playerDeck?: SavedL12Deck, opponentDeck?: SavedL12
   l12State.refereeControlsEnabled = false
   send({ type: 'createSandbox', request: { playerDeck, opponentDeck, disasterMode } })
 }
-export function createTutorial(lessonId: TutorialLessonId) {
+export function createTutorial(lessonId: TutorialLessonId, onCreated?: (current: ActiveTutorialState) => void) {
   if (!tutorialLessonIds.has(lessonId)) return null
   if (!l12State.tutorialAvailable) { l12State.notice = '教学暂未在当前服务器开放'; return null }
   if (l12State.status !== 'online' || l12State.socket?.readyState !== WebSocket.OPEN) {
@@ -1517,6 +1522,7 @@ export function createTutorial(lessonId: TutorialLessonId) {
   const requestId = createActionRequestId()
   l12State.tutorial = null
   l12State.pendingAction = true
+  tutorialCreated = onCreated
   pendingActionEnvelope = { type: 'createTutorial', lessonId, requestId }
   send(pendingActionEnvelope)
   armPendingActionNotice()

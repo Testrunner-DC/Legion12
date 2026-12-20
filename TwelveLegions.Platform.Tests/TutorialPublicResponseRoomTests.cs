@@ -1,19 +1,46 @@
 using System.Text.Json;
 using TwelveLegions.Server;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace TwelveLegions.Platform.Tests;
 
 [Collection("Platform environment")]
-public sealed class TutorialPublicResponseRoomTests
+public sealed class TutorialPublicResponseRoomTests(ITestOutputHelper output)
 {
     private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
 
     [Fact]
     public async Task PublicRecipeUsesRealRoomCommandsAndReloadsExactCompletedJournal()
     {
+        var first = await RunG01();
+        var second = await RunG01();
+        Assert.NotEqual(first.Match, second.Match);
+        Assert.Equal(first.Checkpoints.ToArray(), second.Checkpoints.ToArray());
+        foreach (var snapshot in first.Checkpoints) output.WriteLine(snapshot);
+    }
+
+    private static async Task<(string Match, List<string> Checkpoints)> RunG01()
+    {
         await using var f = await TutorialRoomLifecycleTests.Fixture.Create();
         var message = await Start(f);
+        var checkpoints = new List<string>();
+        void Capture(string checkpoint)
+        {
+            var players = message.GetProperty("state").GetProperty("players");
+            Assert.False(players[1].TryGetProperty("hand", out _));
+            var game = f.RuntimeGame().State;
+            var learner = game.Players[0];
+            checkpoints.Add(JsonSerializer.Serialize(new
+            {
+                checkpoint, step = Step(message), game.ActivePlayer,
+                hp = game.Players.Select(p => p.Hp),
+                hand = learner.Hand.Select(c => c.CardId),
+                morale = learner.Morale.Select(c => new { c.CardId, c.Tapped }),
+                field = learner.Field.Select(row => row.Select(c => c?.CardId)),
+                grave = learner.Graveyard.Select(c => c.CardId),
+            }, Wire));
+        }
         var state = message.GetProperty("state");
         var tutorial = message.GetProperty("tutorial");
         Assert.Equal(2, tutorial.GetProperty("version").GetInt32());
@@ -42,6 +69,7 @@ public sealed class TutorialPublicResponseRoomTests
         Assert.DoesNotContain(await f.Manager.HandleGmActionAsync(f.Student,
             JsonSerializer.SerializeToElement(new { type = "addMorale", targetPlayer = 0, value = 9 })), IsGame);
 
+        Capture("CP01");
         var activate = new L12Command("activateAbility", artifactId, Ability: "artifactSearch");
         message = await Act(f, activate, "response-activate");
         Assert.Equal("response-search-cost", Step(message));
@@ -58,6 +86,7 @@ public sealed class TutorialPublicResponseRoomTests
 
         message = await ResolveChoice(f, message, costId, "response-search-cost");
         message = await PassOnlyPromptsUntil(f, message, "response-search-pick");
+        Capture("CP02");
         var search = SinglePrompt(message);
         Assert.Equal(1, search.GetProperty("minChoose").GetInt32());
         var beforeEmpty = f.RuntimeGame().ComputeStateHash();
@@ -93,6 +122,7 @@ public sealed class TutorialPublicResponseRoomTests
         var cover = new L12Command("playCard", counterId, 1, 2, CardInstanceIds: coverPayment);
         message = await Act(f, cover, "response-cover");
         message = await PassOnlyPromptsUntil(f, message, "response-end-turn");
+        Capture("CP03");
         var afterCover = (await f.Recorder.LoadJournalEngineAsync(matchId))!;
         var coverHash = afterCover.Engine.ComputeStateHash();
         var duplicateCover = await Act(f, cover, "response-cover");
@@ -103,6 +133,7 @@ public sealed class TutorialPublicResponseRoomTests
         var hpBefore = f.RuntimeGame().State.Players[0].Hp;
         message = await Act(f, new("endTurn"), "response-end-turn");
         message = await PassOnlyPromptsUntil(f, message, "response-defend");
+        Capture("CP04");
         var afterOpponentScript = (await f.Recorder.LoadJournalEngineAsync(matchId))!;
         var opponentSequence = afterOpponentScript.CommandSequence;
         var opponentHash = afterOpponentScript.Engine.ComputeStateHash();
@@ -114,8 +145,10 @@ public sealed class TutorialPublicResponseRoomTests
         message = await Act(f, new("resolveDefense", CardInstanceIds: []), "response-no-block");
         message = await PassOnlyPromptsUntil(f, message, "response-choose");
         Assert.Equal(hpBefore - 1, f.RuntimeGame().State.Players[0].Hp);
+        Capture("CP05");
         message = await ResolveChoice(f, message, "mode:use", "response-use");
         Assert.Equal("response-return", Step(message));
+        Capture("CP06");
         var returnPrompt = SinglePrompt(message);
         var returnedMorale = returnPrompt.GetProperty("validChoices").EnumerateArray()
             .Select(choice => choice.GetString()!)
@@ -125,6 +158,7 @@ public sealed class TutorialPublicResponseRoomTests
         Assert.Equal("response-summon", Step(message));
         message = await ResolveChoice(f, message, entrantId, "response-summon");
         Assert.Equal("response-position", Step(message));
+        Capture("CP07");
         message = await ResolveChoice(f, message, "0:0", "response-position");
         message = await PassOnlyPromptsUntil(f, message, "completed");
 
@@ -136,15 +170,19 @@ public sealed class TutorialPublicResponseRoomTests
         Assert.All(coverPayment, id => Assert.Contains(own.Morale, card => card.InstanceId == id && card.Tapped));
         Assert.Contains(own.MoraleDeck, card => card.InstanceId == returnedMorale);
         var entered = Assert.Single(FieldLegions(own));
+        Assert.Equal(entrantId, own.Field[0][0]?.InstanceId);
         Assert.Equal(entrantId, entered.InstanceId);
         Assert.False(entered.Tapped);
         Assert.DoesNotContain(live.State.Events, entry => entry.Type == "effect-negated"
             && entry.Cards.Any(card => card.InstanceId == boar.InstanceId));
         AssertQueuesEmpty(live.State);
+        Capture("CP08");
         var loaded = (await f.Recorder.LoadJournalEngineAsync(matchId))!;
         Assert.Equal(live.ComputeStateHash(), loaded.Engine.ComputeStateHash());
         AssertQueuesEmpty(loaded.Engine.State);
         Assert.Equal("completed", message.GetProperty("tutorial").GetProperty("status").GetString());
+        Assert.Equal(8, checkpoints.Count);
+        return (matchId, checkpoints);
     }
 
     [Fact]

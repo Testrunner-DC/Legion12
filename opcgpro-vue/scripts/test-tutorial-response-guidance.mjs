@@ -55,6 +55,29 @@ const game = (self = player(0, { hand: [xi, counter, discarded], handCount: 3 })
 })
 const focus = { artifactInstanceId: artifact.instanceId, counterInstanceId: counter.instanceId,
   legionInstanceId: xi.instanceId, costCardInstanceId: discarded.instanceId }
+const planFile = path.join(front, 'src/l12/tutorial/g01Plan.ts')
+const { checkpoints, nextCommand } = await import(toModule(planFile))
+check('G01 follows only the bound recipe and never guesses a choice or reuses tapped morale', () => {
+  const plan = (stepId, state, extra = {}) => nextCommand({ stepId, lessonId: 'response',
+    version: 2, recipeId: 'public-response-v1', status: 'active', focus, ...extra }, state)
+  const choices = (...validChoices) => game(undefined, {
+    prompts: [{ promptId: 'prompt', activationId: 'activation', playerIndex: 0, validChoices }],
+  })
+  assert.equal(new Set(checkpoints.map(([id]) => id)).size, 8)
+  assert.equal(plan('response-pass', choices('pass', 'use')), null)
+  assert.equal(plan('response-search-pick', choices('other')), null)
+  assert.equal(plan('response-search-pick', choices(xi.instanceId), { recipeId: 'other' }), null)
+  assert.equal(plan('response-position', choices('0:0'), { status: 'completed' }), null)
+  assert.equal(plan('response-retry', game()), null)
+  assert.equal(plan('response-defend', game()), null)
+  assert.equal(plan('response-return', choices('m1')), null)
+  const refund = plan('response-return', choices('m1', 'm0'))
+  assert.deepEqual(refund.cardInstanceIds, ['m0'])
+  assert.equal(refund.activationId, 'activation')
+  const cover = cost => plan('response-cover', game(player(0, { hand: [{ ...counter, currentCost: cost }] })))
+  assert.equal(cover(2), null)
+  assert.deepEqual(cover(1).cardInstanceIds, ['m0'])
+})
 const factsFor = (state, binding = focus) => helpers.responseTutorialFacts(state, binding)
 const initial = factsFor(game(player(0, { hand: [xi, counter, discarded], handCount: 3, relic: artifact,
   master: { hp: 4 } })))
@@ -319,6 +342,6 @@ check('unsaved response review stays account-local and survives later readable m
 })
 const hash = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
 fs.writeFileSync(path.join(output, 'report.json'), JSON.stringify({ status: 'passed', checks,
-  sources: [guidanceFile, responseFile, progressFile].map(file => ({ file, sha256: hash(file) })),
-  scope: 'pure teaching guidance only; no backend lesson, real UI or deployment claim' }, null, 2))
+  sources: [guidanceFile, responseFile, progressFile, planFile].map(file => ({ file, sha256: hash(file) })),
+  scope: 'pure teaching guidance and G01 planner only; no backend lesson, real UI or deployment claim' }, null, 2))
 console.log(`Response teaching guidance: ${checks.length} checks passed`)
