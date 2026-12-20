@@ -729,13 +729,18 @@ public sealed partial class MatchRecorder : IAsyncDisposable
             operationsPolicy.Remove("DisasterCardIds");
             operationsPolicy.Remove("FeatureFlags");
         }
-        RedactEffectHandAddStack(root["EffectStack"] as JsonArray, players, viewer);
-        RedactEffectHandAddStack(root["DeferredEffectStack"] as JsonArray, players, viewer);
+        RedactRecordedStack(root["EffectStack"] as JsonArray, players, viewer);
+        RedactRecordedStack(root["DeferredEffectStack"] as JsonArray, players, viewer);
+        RedactCombatChoices(root["PendingDefense"] as JsonObject);
+        if (root["SuspendedCombatContexts"] is JsonArray contexts)
+            foreach (var context in contexts) RedactCombatChoices(context as JsonObject);
         if (root["AuthorityEvents"] is JsonArray authorityEvents)
         {
             foreach (var node in authorityEvents)
             {
-                if (node is not JsonObject authority || authority["Type"]?.GetValue<string>() != "effect-hand-add") continue;
+                if (node is not JsonObject authority) continue;
+                if (authority["Data"] is JsonObject data) data.Remove("blockIds");
+                if (authority["Type"]?.GetValue<string>() != "effect-hand-add") continue;
                 authority["SourceInstanceId"] = string.Empty;
                 authority["TargetInstanceId"] = string.Empty;
             }
@@ -855,13 +860,31 @@ public sealed partial class MatchRecorder : IAsyncDisposable
         ["SummonRound"] = 0,
     };
 
-    private static void RedactEffectHandAddStack(JsonArray? stack, JsonArray? players, int viewer)
+    private static void RedactCombatChoices(JsonObject? pending)
+    {
+        if (pending is null) return;
+        // Player replay uses settled events. Pending selections can still point into a hand.
+        pending.Remove("LethalReplacementSubstitutes");
+        pending.Remove("DeclaredBlockIds");
+    }
+
+    private static readonly string[] PrivateLibraryKeys =
+    [
+        "prometheus-top", "telemachusTop", "shanhe-top", "reorder-cards", "reorder-order",
+        "oiran-cards", "festival-cards", "camp-top", "faction-search-top", "rune-power-top",
+    ];
+
+    private static void RedactRecordedStack(JsonArray? stack, JsonArray? players, int viewer)
     {
         if (stack is null) return;
         foreach (var node in stack)
         {
-            if (node is not JsonObject item || item["Data"] is not JsonObject data
-                || data["eventType"]?.GetValue<string>() != "effect-hand-add") continue;
+            if (node is not JsonObject item || item["Data"] is not JsonObject data) continue;
+            data.Remove("blockIds");
+            // Preserve public reveals in events, never use the private work list as a public fact.
+            if (viewer < 0 || item["Controller"]?.GetValue<int>() != viewer)
+                foreach (var key in PrivateLibraryKeys) data.Remove(key);
+            if (data["eventType"]?.GetValue<string>() != "effect-hand-add") continue;
             item["SourceInstanceId"] = string.Empty;
             item["SourceCardId"] = string.Empty;
             item["SourceName"] = "加入手牌事件";

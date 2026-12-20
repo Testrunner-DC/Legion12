@@ -6,6 +6,73 @@ namespace TwelveLegions.Tests;
 public sealed partial class AllCardInteractionTraversalTests
 {
     [Theory]
+    [InlineData("S01-0016", "S02-0517")]
+    [InlineData("S01-0019", "ST05-03")]
+    [InlineData("S01-0224", "S01-0213")]
+    [InlineData("S02-0106", "S01-0316")]
+    public void BloodEagleDeclarationAfterSeveralDeathsMatchesRestoredState(string response, string peer)
+    {
+        var game = CreateGame(Catalog.Cards[response], 41229);
+        var player = game.State.Players[0];
+        var opponent = game.State.Players[1];
+        foreach (var side in game.State.Players)
+        {
+            foreach (var row in side.Field) Array.Clear(row);
+            foreach (var card in side.Hand.Concat(side.Graveyard).Concat(side.Library))
+                card.OwnerIndex = side.PlayerIndex;
+            side.Morale.RemoveRange(8, 8);
+        }
+        L12CardInstance Make(string id, string key, int seat)
+        {
+            var card = Invoke<L12CardInstance>(game, "CreatePlayerCard", id, key, seat);
+            card.OwnerIndex = seat;
+            card.SummonRound = -1;
+            return card;
+        }
+
+        opponent.Field[0][0] = Make(peer, "peer", 1);
+        opponent.Field[0][1] = Make("S02-0515", "helen", 1);
+        opponent.Field[0][2] = Make("S01-0004", "victim", 1);
+        player.Field[0][2] = Make("S01-0002", "ally", 0);
+        foreach (var (seat, id, slot) in new[] { (1, "S01-0320", 0), (1, "S02-0016", 1), (0, "S01-0019", 1) })
+        {
+            var trap = Make(id, $"trap-{seat}-{slot}", seat);
+            trap.Hidden = true;
+            trap.SetRound = 1;
+            game.State.Players[seat].Field[1][slot] = trap;
+        }
+        player.Hand.Add(Make("S02-0011", "arrows", 0));
+        player.Hand.Insert(0, Make(response, "focus", 0));
+        Assert.True(game.Handle(0, new L12Command("playCard", "focus", Row: 1, Slot: 0)).Accepted);
+        Assert.True(game.Handle(0, new L12Command("playCard", "arrows")).Accepted);
+
+        var checkedDeclaration = false;
+        for (int i = 0; i < 40 && game.State.PendingPrompts.Count > 0; i++)
+        {
+            var prompt = game.State.PendingPrompts[0];
+            var choices = SelectChoices(game, prompt,
+                prompt.Kind == "order" || prompt.SourceCardId == "S02-0011" ? "maximum" : "minimum");
+            if (prompt.Kind == "response" && prompt.ValidChoices.Contains("trap-0-1"))
+                choices = ["trap-0-1"];
+            if (prompt.Continuation == "effect-lethal-replacement")
+                choices = ["hand-1-0"];
+            var cmd = BuildPromptCommand(prompt, choices);
+            var restored = RestoreInteraction(game);
+            var result = game.Handle(prompt.PlayerIndex, cmd);
+            Assert.True(result.Accepted, result.Error);
+            Assert.True(restored.Handle(prompt.PlayerIndex, cmd).Accepted);
+            Assert.Equal(game.ComputeStateHash(), restored.ComputeStateHash());
+            Assert.Equal(game.SerializeFullState(), restored.SerializeFullState());
+            if (prompt.SourceCardId == "S01-0320") checkedDeclaration = true;
+        }
+        Assert.True(checkedDeclaration);
+        Assert.Empty(game.State.PendingPrompts);
+        Assert.Empty(game.State.EffectStack);
+        Assert.Single(opponent.Graveyard, c => c.InstanceId == "trap-1-0");
+        Assert.Equal("helen", opponent.Field[0][1]?.InstanceId);
+    }
+
+    [Theory]
     [InlineData("S01-01M1", "nonLethal", 4, false)]
     [InlineData("S01-01M1", "nonLethal", 4, true)]
     [InlineData("S01-01M2", "mengpoSilence", 1, false)]

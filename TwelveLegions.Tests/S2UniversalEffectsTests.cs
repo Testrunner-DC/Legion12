@@ -6,6 +6,68 @@ namespace TwelveLegions.Tests;
 
 public sealed class S2UniversalEffectsTests
 {
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task InvalidatedHandBlockDoesNotLeakThroughPostAttackWindow(int actor)
+    {
+        var game = Create(seed: 6220 + actor, stateFormatVersion: 2);
+        var other = 1 - actor;
+        var player = game.State.Players[actor];
+        var defender = game.State.Players[other];
+        player.Hand.Clear();
+        defender.Hand.Clear();
+        AddMorale(player, 8);
+        game.State.ActivePlayer = game.State.FirstPlayer = actor;
+        game.State.Phase = L12Phase.Main;
+        game.State.Round = 2;
+        var attacker = Instance("S01-0101", "public-attacker");
+        attacker.OwnerIndex = actor;
+        attacker.SummonRound = 0;
+        player.Field[0][0] = attacker;
+        var counter = SetCounter(game, actor, "S02-0015");
+        counter.OwnerIndex = actor;
+        var blocker = Instance("S01-0101", "secret-blocker");
+        blocker.OwnerIndex = other;
+        var extra = Instance("S01-0002", "secret-extra");
+        extra.OwnerIndex = other;
+        defender.Hand.AddRange([blocker, extra]);
+        Assert.True(game.Handle(actor, new L12Command("attack", attacker.InstanceId,
+            Target: new L12AttackTarget("master"))).Accepted);
+        var before = game.SnapshotFor(actor);
+        var directory = Path.Combine(Path.GetTempPath(), "l12-tests", Guid.NewGuid().ToString("N"));
+        await using var recorder = new MatchRecorder(Path.Combine(directory, "matches.db"));
+        await recorder.InitializeAsync();
+        await recorder.StartAsync(game);
+        var block = new L12Command("resolveDefense", CardInstanceIds: [blocker.InstanceId]);
+        var result = game.Handle(other, block);
+        Assert.True(result.Accepted, result.Error);
+        await recorder.AppendAsync(game, 1, other, JsonSerializer.Serialize(block), result);
+        var response = Assert.Single(game.State.PendingPrompts);
+        var use = new L12Command("resolvePrompt", PromptId: response.PromptId, Choice: counter.InstanceId);
+        var accepted = game.Handle(actor, use);
+        Assert.True(accepted.Accepted, accepted.Error);
+        await recorder.AppendAsync(game, 2, actor, JsonSerializer.Serialize(use), accepted);
+        var tax = Assert.Single(game.State.PendingPrompts);
+        var decline = new L12Command("resolvePrompt", PromptId: tax.PromptId, Choice: "decline");
+        var declined = game.Handle(other, decline);
+        Assert.True(declined.Accepted, declined.Error);
+        await recorder.AppendAsync(game, 3, other, JsonSerializer.Serialize(decline), declined);
+        Assert.Contains(blocker, defender.Hand);
+        Assert.NotNull(game.State.PendingDefense);
+        Assert.Equal("S01-0101", Assert.Single(game.State.PendingPrompts).SourceCardId);
+        Assert.DoesNotContain(blocker.InstanceId, JsonSerializer.Serialize(game.SnapshotFor(actor)));
+        Assert.DoesNotContain(blocker.InstanceId, JsonSerializer.Serialize(game.SnapshotForSpectator()));
+        Assert.DoesNotContain(blocker.InstanceId, JsonSerializer.Serialize(before));
+        Assert.Contains(blocker.InstanceId, JsonSerializer.Serialize(game.SnapshotFor(other)));
+        game.ConcludeByAuthority(actor, "回放投影测试结束");
+        await recorder.CompleteAsync(game);
+        var detail = Assert.IsType<L12MatchDetail>(await recorder.GetMatchForPlayerAsync(
+            game.State.MatchId, actor == 0 ? "甲" : "乙"));
+        Assert.Equal(3, detail.Commands.Count);
+        Assert.All(detail.Commands, frame => Assert.DoesNotContain(blocker.InstanceId, frame.State.GetRawText()));
+    }
+
     private static L12Catalog Catalog => L12Catalog.Load(Path.Combine(AppContext.BaseDirectory, "Data"));
 
     private static L12GameEngine Create(int seed = 6201, bool autoPassEmptyResponses = true,

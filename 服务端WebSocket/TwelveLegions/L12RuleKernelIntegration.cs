@@ -2305,7 +2305,7 @@ public sealed partial class L12GameEngine
                     $"〈{candidate.SourceName}〉已不再是可发动的盖伏来源，跳过该响应时机");
                 continue;
             }
-            if (candidate.Data.Remove(DeferredTriggerQualification)
+            if (ConsumeDeferredTriggerQualification(candidate)
                 && !PrepareTriggerCandidateForDeclaration(candidate))
             {
                 CleanupPublicTriggerReservation(candidate);
@@ -2324,6 +2324,21 @@ public sealed partial class L12GameEngine
             // 交还响应窗口，不能继续冻结下一项的候选、费用或目标。
             return;
         }
+    }
+
+    private bool ConsumeDeferredTriggerQualification(L12TriggerCandidate candidate)
+    {
+        if (!candidate.Data.Remove(DeferredTriggerQualification)) return false;
+        // A restored dictionary appends new keys. Repack in the same order so the live
+        // declaration cannot reuse the marker's slot ahead of the trigger timing keys.
+        if (State.StateFormatVersion >= L12PersistenceContract.MinimumCheckpointRecoveryVersion
+            && candidate.Data.ContainsKey(TriggerTimingGroup))
+        {
+            var ordered = candidate.Data.ToArray();
+            candidate.Data.Clear();
+            foreach (var pair in ordered) candidate.Data.Add(pair.Key, pair.Value);
+        }
+        return true;
     }
 
     private bool PrepareTriggerCandidateForDeclaration(L12TriggerCandidate candidate)

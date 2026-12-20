@@ -557,7 +557,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             BuildChosenDisasterSnapshot(viewer, visibility.AllDisasters, displayOnlyCards),
             BuildSessionDisasterSnapshot(viewer, visibility.AllDisasters, displayOnlyCards),
             State.DisasterPreparationStep,
-            waitingPrompt, prompts, stack, State.PendingDefense?.WithoutTroopsLedger(), State.Winner, State.WinnerReason, players, lastAction,
+            waitingPrompt, prompts, stack, State.PendingDefense?.ForSnapshot(viewer, visibility.BothHands), State.Winner, State.WinnerReason, players, lastAction,
             recentEvents, spectator || !visibility.LegalActions ? [] : BuildLegalAttackTargets(visibility.DeckOrder ? State.ActivePlayer : viewer), ComputeStateHash())
         {
             BattleReport = spectator ? null : FinalReport(),
@@ -1144,8 +1144,9 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             effects.Add(new("shield", "暂时不可被进攻", "阿麦金"));
         if (L12StructuredCardRules.CannotBeAttacked(card, row))
             effects.Add(new("shield", "活跃时不可被进攻", card.Name));
-        if (card.DiscardAtEndOfTurnUntilTurn >= State.TurnSerial)
-            effects.Add(new("discard-end", "回合结束时弃置"));
+        // The serial is the earliest eligible end. Extra turns can delay the owner's end.
+        if (card.DiscardAtEndOfTurnUntilTurn >= 0)
+            effects.Add(new("discard-end", "所有者回合结束时弃置"));
         if (card.CanAttackBackAndMasterUntilTurn >= State.TurnSerial
             || card.CanAttackBackUntilTurn >= State.TurnSerial
             || card.CanAttackMasterOnSummonUntilTurn >= State.TurnSerial

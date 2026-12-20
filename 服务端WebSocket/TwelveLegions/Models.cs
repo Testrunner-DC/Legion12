@@ -510,25 +510,38 @@ public sealed class L12PendingDefense
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? GrantedAttackerTroopsBonus { get; set; }
 
-    internal L12PendingDefense WithoutTroopsLedger()
+    internal L12PendingDefense ForSnapshot(int viewer, bool bothHands)
     {
         var copy = (L12PendingDefense)MemberwiseClone();
         copy.ActualAttackerTroopsBonus = null;
         copy.GrantedAttackerTroopsBonus = null;
+        // A second decision can arrive while the first substitute is still in hand.
+        // Detach all mutable collections so earlier frames cannot acquire later choices.
+        copy.DefenseExtraDiscardSources = DefenseExtraDiscardSources?.ToList();
+        copy.DeclaredSupportIds = [.. DeclaredSupportIds];
+        copy.DeclaredBlockIds = bothHands || viewer == 1 - AttackerPlayer ? [.. DeclaredBlockIds] : [];
+        copy.LethalReplacementDecisions = new(LethalReplacementDecisions, StringComparer.Ordinal);
+        copy.LethalReplacementSubstitutes = new(StringComparer.Ordinal);
+        foreach (var (id, substitute) in LethalReplacementSubstitutes)
+        {
+            var controller = id == AttackerInstanceId ? AttackerPlayer : 1 - AttackerPlayer;
+            if (bothHands || viewer == controller)
+                copy.LethalReplacementSubstitutes[id] = substitute;
+        }
         return copy;
     }
     /// <summary>贯穿等规则生成的进攻仍进入通常响应/抵挡流程，但不会建立【进攻时】卡效。</summary>
     public bool SuppressAttackTriggers { get; set; }
     /// <summary>同一次交战内“即将阵亡”替代效果的决定；true=代替，false=不代替。</summary>
-    public Dictionary<string, bool> LethalReplacementDecisions { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, bool> LethalReplacementDecisions { get; private set; } = new(StringComparer.Ordinal);
     /// <summary>
     /// 由另一张卡承接致命结果时，记录“受保护实例 → 代替实例”。
     /// 决定与实例分开保存，使阿喀琉斯/王者之剑的自我替代继续只使用 bool，
     /// 而霍列姆赫布/海伦可在战斗伤害真正落地时重验代替牌所在区域。
     /// </summary>
-    public Dictionary<string, string> LethalReplacementSubstitutes { get; } = new(StringComparer.Ordinal);
-    public List<string> DeclaredBlockIds { get; } = [];
-    public List<string> DeclaredSupportIds { get; } = [];
+    public Dictionary<string, string> LethalReplacementSubstitutes { get; private set; } = new(StringComparer.Ordinal);
+    public List<string> DeclaredBlockIds { get; private set; } = [];
+    public List<string> DeclaredSupportIds { get; private set; } = [];
     /// <summary>旧快照兼容字段；新流程统一使用 DeclaredSupportIds。</summary>
     public string? DeclaredSupportId { get; set; }
     public bool ForceInvalidDefense { get; set; }

@@ -7,6 +7,71 @@ namespace TwelveLegions.Tests;
 
 public sealed class NextResetLockLifecycleRegressionTests
 {
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    public void TrojanHorseKeepsItsPublicExpiryAcrossRagnarok(int actor, bool extra)
+    {
+        var game = CreateElizabethScenario(actor, extra);
+        int owner = 1 - actor;
+        game.State.Players[actor].Field[0][1] = Card("S01-0002", "attacker", actor);
+        var horse = Card("S02-0523", "horse", owner);
+        horse.Hidden = true;
+        horse.SetRound = 0;
+        game.State.Players[owner].Field[1][0] = horse;
+        void Submit(int seat, L12Command command)
+        {
+            var result = game.Handle(seat, command);
+            Assert.True(result.Accepted, result.Error);
+            game = RestoreAndVerifyHash(game);
+        }
+
+        void CheckExpiry()
+        {
+            foreach (int seat in new[] { actor, owner })
+            {
+                var view = JsonSerializer.SerializeToElement(game.SnapshotFor(seat),
+                    new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                var field = view.GetProperty("players")[actor].GetProperty("field");
+                var card = field[1][1];
+                Assert.Equal("horse", card.GetProperty("instanceId").GetString());
+                Assert.Contains(card.GetProperty("statusIcons").EnumerateArray(), x => x.GetString() == "discard-end");
+            }
+        }
+
+        Submit(actor, new("attack", "attacker", Target: new L12AttackTarget("master")));
+        for (int i = 0; i < 32; i++)
+        {
+            if (game.State.PendingPrompts.Count == 0)
+            {
+                if (game.State.Phase != L12Phase.Defense) break;
+                Submit(owner, new("resolveDefense", CardInstanceIds: []));
+                continue;
+            }
+            var prompt = Assert.Single(game.State.PendingPrompts);
+            var pick = prompt.Kind == "response" ? "pass" :
+                prompt.ValidChoices.Contains("mode:use") ? "mode:use" : "1:1";
+            Submit(prompt.PlayerIndex, Typed(prompt, pick, null));
+        }
+        CheckExpiry();
+        PlayElizabethAndResolve(ref game, actor, true);
+        Assert.Equal(actor, game.State.ActivePlayer);
+        if (extra) Assert.Contains(game.State.Events, e => e.Type == "extra-turn");
+        Submit(actor, new("endTurn"));
+        ResolvePending(ref game, true);
+        Assert.Equal(owner, game.State.ActivePlayer);
+        CheckExpiry();
+        var before = game.State.Players[owner].Library.Count;
+        Submit(owner, new("endTurn"));
+        ResolvePending(ref game, true);
+        Assert.Null(game.State.Players[actor].Field[1][1]);
+        Assert.Single(game.State.Players[owner].Graveyard, c => c.InstanceId == "horse");
+        Assert.Equal(before - 1, game.State.Players[owner].Library.Count);
+        AssertCoreFlowClosed(game);
+    }
+
     private static readonly L12Catalog Catalog = L12Catalog.Load(Path.Combine(AppContext.BaseDirectory, "Data"));
 
     [Theory]

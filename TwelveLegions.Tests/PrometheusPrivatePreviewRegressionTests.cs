@@ -6,6 +6,49 @@ namespace TwelveLegions.Tests;
 
 public sealed class PrometheusPrivatePreviewRegressionTests
 {
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    public async Task PrivateLibraryIdsStayOutOfReplayDuringPrometheus(int controller, bool eligible)
+    {
+        var game = Create(97530 + controller, controller);
+        var first = Card(eligible ? "S02-0502" : "S02-0401", "private-first-8391");
+        var second = Card("S02-0402", "private-second-8392");
+        StartPrometheus(game, controller, first, second);
+        var prompt = ControllerPrompt(game, controller).GetRawText();
+        var directory = Path.Combine(Path.GetTempPath(), "l12-tests", Guid.NewGuid().ToString("N"));
+        await using var recorder = new MatchRecorder(Path.Combine(directory, "matches.db"));
+        await recorder.InitializeAsync();
+        await recorder.StartAsync(game, account0: "p0", account1: "p1");
+        var command = new L12Command("endTurn");
+        var blocked = game.Handle(controller, command);
+        Assert.False(blocked.Accepted);
+        await recorder.AppendAsync(game, 1, controller, JsonSerializer.Serialize(command), blocked);
+        var live = JsonSerializer.Serialize(game.SnapshotFor(1 - controller), WebJson);
+        var spectator = JsonSerializer.Serialize(game.SnapshotForSpectator(), WebJson);
+        game.ConcludeByAuthority(controller, "回放投影测试结束");
+        await recorder.CompleteAsync(game);
+        var raw = Assert.IsType<L12MatchDetail>(await recorder.GetMatchAsync(game.State.MatchId));
+        var replay = Assert.IsType<L12MatchDetail>(await recorder.GetMatchForPlayerAsync(
+            game.State.MatchId, controller == 0 ? "乙" : "甲"));
+        var page = Assert.IsType<L12PlayerReplayPage>(await recorder.GetPlayerReplayPageAsync(
+            game.State.MatchId, $"p{1 - controller}", controller == 0 ? "乙" : "甲", null, 1));
+        var owner = Assert.IsType<L12MatchDetail>(await recorder.GetMatchForPlayerAsync(
+            game.State.MatchId, controller == 0 ? "甲" : "乙"));
+        foreach (var card in new[] { first, second })
+        {
+            Assert.Contains(card.InstanceId, prompt);
+            Assert.Contains(card.InstanceId, Assert.Single(owner.Commands).State.GetProperty("EffectStack").GetRawText());
+            Assert.DoesNotContain(card.InstanceId, Assert.Single(page.Items).State.GetRawText());
+            Assert.Contains(card.InstanceId, Assert.Single(raw.Commands).State.GetProperty("EffectStack").GetRawText());
+            Assert.DoesNotContain(card.InstanceId, live);
+            Assert.DoesNotContain(card.InstanceId, spectator);
+            Assert.DoesNotContain(card.InstanceId, Assert.Single(replay.Commands).State.GetRawText());
+        }
+    }
+
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
     private static L12Catalog Catalog => L12Catalog.Load(Path.Combine(AppContext.BaseDirectory, "Data"));
 

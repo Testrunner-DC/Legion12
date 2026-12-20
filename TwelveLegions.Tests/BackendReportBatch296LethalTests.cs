@@ -7,6 +7,81 @@ namespace TwelveLegions.Tests;
 
 public sealed class BackendReportBatch296LethalTests
 {
+    [Theory]
+    [InlineData(0, true, true)]
+    [InlineData(1, true, true)]
+    [InlineData(0, true, false)]
+    [InlineData(1, true, false)]
+    [InlineData(0, false, true)]
+    [InlineData(1, false, true)]
+    [InlineData(0, false, false)]
+    [InlineData(1, false, false)]
+    public async Task SimultaneousLethalKeepsHandPrivateUntilBothDecisionsSettle(int attacker,
+        bool saveHelen, bool saveHoremheb)
+    {
+        var defender = 1 - attacker;
+        var game = Create(41220 + attacker);
+        game.State.ActivePlayer = game.State.FirstPlayer = attacker;
+        var horemheb = Card(HoremhebId, "double-horemheb", attacker, 4000);
+        var guard = Card("S01-0212", "double-guard", attacker);
+        var helen = Card(HelenId, "double-helen", defender, 4000);
+        var hand = Card("S02-0502", "private-helen-choice", defender);
+        game.State.Players[attacker].Field[0][0] = horemheb;
+        game.State.Players[attacker].Field[0][1] = guard;
+        game.State.Players[defender].Field[0][0] = helen;
+        game.State.Players[defender].Hand.Add(hand);
+        var first = ReplacementPrompt(new CombatFixture(game, attacker, defender, horemheb, helen,
+            hand, Morale("unused", false), Morale("unused-god", true)));
+        var prior = game.SnapshotFor(attacker);
+        var directory = Path.Combine(Path.GetTempPath(), "l12-tests", Guid.NewGuid().ToString("N"));
+        await using var recorder = new MatchRecorder(Path.Combine(directory, "matches.db"));
+        await recorder.InitializeAsync();
+        await recorder.StartAsync(game, account0: "p0", account1: "p1");
+        var command = new L12Command("resolvePrompt", PromptId: first.PromptId,
+            Choice: saveHelen ? hand.InstanceId : "decline");
+        var result = game.Handle(defender, command);
+        Assert.True(result.Accepted, result.Error);
+        await recorder.AppendAsync(game, 1, defender, JsonSerializer.Serialize(command), result);
+        var second = Assert.Single(game.State.PendingPrompts);
+        Assert.Equal(attacker, second.PlayerIndex);
+        Assert.Contains(guard.InstanceId, second.ValidChoices);
+        var restored = L12GameEngine.RestoreCheckpoint(Catalog, game.SerializeFullState(),
+            Assert.IsType<L12RandomState>(game.RandomState), game.CardFactSignalSequence,
+            game.AutoPassEmptyResponses, game.ConcealHiddenResponseAvailability);
+        foreach (var current in new[] { game, restored })
+        {
+            Assert.Contains(current.State.Players[defender].Hand, c => c.InstanceId == hand.InstanceId);
+            var pending = Assert.IsType<L12PendingDefense>(current.State.PendingDefense);
+            Assert.Equal(saveHelen, pending.LethalReplacementSubstitutes.ContainsKey(helen.InstanceId));
+            Assert.DoesNotContain(hand.InstanceId, JsonSerializer.Serialize(current.SnapshotFor(attacker)));
+            Assert.DoesNotContain(hand.InstanceId, JsonSerializer.Serialize(current.SnapshotForSpectator()));
+            Assert.Contains(hand.InstanceId, JsonSerializer.Serialize(current.SnapshotFor(defender)));
+            Assert.Contains(hand.InstanceId, JsonSerializer.Serialize(current.SnapshotForReferee()));
+            Assert.DoesNotContain(hand.InstanceId, JsonSerializer.Serialize(prior));
+            var before = current.SerializeFullState();
+            Assert.False(Resolve(current, first, "decline").Accepted);
+            Assert.Equal(before, current.SerializeFullState());
+            Assert.True(Resolve(current, second, saveHoremheb ? guard.InstanceId : "decline").Accepted);
+            PassResponses(current);
+            Assert.Empty(current.State.PendingPrompts);
+            Assert.Null(current.State.PendingDefense);
+            Assert.Equal(L12Phase.Main, current.State.Phase);
+            var players = current.State.Players;
+            Assert.Equal(saveHelen ? helen.InstanceId : null, players[defender].Field[0][0]?.InstanceId);
+            Assert.Equal(saveHoremheb ? horemheb.InstanceId : null, players[attacker].Field[0][0]?.InstanceId);
+            Assert.Equal(saveHelen ? hand.InstanceId : helen.InstanceId,
+                Assert.Single(players[defender].Graveyard).InstanceId);
+            Assert.Equal(saveHoremheb ? guard.InstanceId : horemheb.InstanceId,
+                Assert.Single(players[attacker].Graveyard).InstanceId);
+        }
+        Assert.Equal(game.SerializeFullState(), restored.SerializeFullState());
+        game.ConcludeByAuthority(attacker, "回放投影测试结束");
+        await recorder.CompleteAsync(game);
+        var page = Assert.IsType<L12PlayerReplayPage>(await recorder.GetPlayerReplayPageAsync(
+            game.State.MatchId, $"p{attacker}", attacker == 0 ? "甲" : "乙", null, 1));
+        Assert.DoesNotContain(hand.InstanceId, JsonSerializer.Serialize(Assert.Single(page.Items)));
+    }
+
     private const string HoremhebId = "S01-0205";
     private const string HelenId = "S02-0515";
     private static L12Catalog Catalog => L12Catalog.Load(Path.Combine(AppContext.BaseDirectory, "Data"));
