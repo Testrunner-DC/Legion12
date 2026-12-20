@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-card-lifecycle",
+  "date": "2026-12-21",
+  "audience": "players",
+  "title": "登场保护与额外回合结算",
+  "changes": [
+    {
+      "category": "card-effects",
+      "text": "图特摩斯三世、拉美西斯二世和胡夫在登场回合免疫双方反击战术，己方的伏击、战斗至黎明和乾坤·阴也不能为其增加兵力。图特摩斯三世当回合阵亡时，其阵亡效果不会被绝对防御抵消。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12S1ExtendedEffects.cs",
+        "服务端WebSocket/TwelveLegions/L12S2CounterTactics.cs",
+        "服务端WebSocket/TwelveLegions/L12RuleKernelIntegration.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "主动触发诸神黄昏时，持有安德华拉诺特且手牌超过 6 张的玩家须先弃至 6 张，再开始额外回合。修复安德华拉诺特在额外圣物位时受伤抽牌和首次伤害修正失效的问题。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12GameEngine.cs",
+        "服务端WebSocket/TwelveLegions/L12Disasters.cs",
+        "服务端WebSocket/TwelveLegions/L12PromptsAndSetup.cs",
+        "服务端WebSocket/TwelveLegions/L12S2RemainingEffects.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "陵墓构造体离场后不再叠放陵墓守卫。狮心王理查一世的登场提示已改为最多叠放 3 张侍从骑士。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12S1FactionEffects.cs",
+        "服务端WebSocket/TwelveLegions/L12EnterPublicTriggerPlans.cs"
+      ]
+    }
+  ]
+}

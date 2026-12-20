@@ -169,6 +169,124 @@ public sealed class ResponseEligibilityRoleBoundaryRegressionTests
             .Select(card => card.Id));
     }
 
+    [Theory]
+    [InlineData("S01-0019", "S01-0201", true)]
+    [InlineData("S01-0019", "S01-0201", false)]
+    [InlineData("S01-0020", "S01-0202", true)]
+    [InlineData("S01-0020", "S01-0202", false)]
+    [InlineData("S02-0106", "ST02-01", true)]
+    [InlineData("S02-0106", "ST02-01", false)]
+    public void FriendlyCounterBuffChecksSummonTurnProtectionPerTarget(string counter, string legion, bool protectedNow)
+    {
+        var game = Create(0);
+        var player = game.State.Players[1];
+        var target = Card(legion, "shield", 1);
+        target.SummonRound = protectedNow ? game.State.Round : game.State.Round - 1;
+        player.Field[0][0] = target;
+        var ally = Card("S01-0002", "ally", 1);
+        player.Field[0][1] = ally;
+        var top = Card("S01-0114", "yin-top", 1);
+        player.Library.Insert(0, top);
+        SetCounter(game, 1, counter, "buff");
+        game.State.Players[0].Field[0][0] = Card("S01-0002", "attacker", 0);
+        Send(ref game, 0, new("attack", "attacker", Target: new("master")), true);
+        for (int i = 0; !Idle(game); i++)
+        {
+            Assert.True(i < 40);
+            if (game.State.PendingPrompts.FirstOrDefault() is { } prompt)
+            {
+                var choice = prompt.ValidChoices.Contains("buff") ? "buff" :
+                    prompt.Kind == "response" ? "pass" :
+                    prompt.ValidChoices.Contains("shield") ? "shield" : prompt.ValidChoices.First();
+                Send(ref game, prompt.PlayerIndex, Resolve(prompt, choice), true);
+            }
+            else Send(ref game, 1, new("resolveDefense", CardInstanceIds: []), true);
+        }
+        player = game.State.Players[1];
+        Assert.Contains(player.Graveyard, c => c.InstanceId == "buff");
+        if (counter == "S02-0106") Assert.Contains(player.Graveyard, c => c.InstanceId == "yin-top");
+        int bonus = counter == "S01-0020" ? 1000 : 2000;
+        Assert.Equal(target.BaseTroops + (protectedNow ? 0 : bonus), player.Field[0][0]!.CurrentTroops);
+        Assert.Equal(target.Cost + (!protectedNow && counter == "S02-0106" ? 2 : 0), player.Field[0][0]!.CurrentCost);
+        Assert.Equal(ally.BaseTroops + (counter == "S01-0020" ? 1000 : 0), player.Field[0][1]!.CurrentTroops);
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(0, true, true)]
+    [InlineData(1, true, true)]
+    [InlineData(0, false, true)]
+    [InlineData(1, false, true)]
+    public void ThutmoseDeathRetainsOnlyTheSummonTurnProtection(int actor, bool protectedNow, bool effect = false)
+    {
+        var game = Create(actor);
+        var defender = 1 - actor;
+        var source = Card("S01-0201", "thutmose", actor);
+        source.HasCharge = true;
+        source.SummonRound = protectedNow ? game.State.Round : game.State.Round - 1;
+        game.State.Players[actor].Field[0][0] = source;
+        var target = Card("S01-0002", "target", defender, troops: 20000);
+        target.Tapped = true;
+        game.State.Players[defender].Field[0][0] = target;
+        game.State.Players[defender].Hand.Add(Card("S01-0003", "payment", defender));
+        SetCounter(game, defender, "S01-0016", "negate");
+        if (effect)
+            Assert.True(game.HandleGm(new L12GmCommand("destroyCard", actor, CardInstanceId: "thutmose")).Accepted);
+        else
+            Send(ref game, actor, new("attack", "thutmose", Target: new("legion", "target")), true);
+        bool offered = false;
+        for (int i = 0; !Idle(game); i++)
+        {
+            Assert.True(i < 60);
+            if (game.State.PendingPrompts.FirstOrDefault() is { } prompt)
+            {
+                if (game.State.EffectStack.LastOrDefault()?.Trigger == "death")
+                    offered |= prompt.ValidChoices.Contains("negate");
+                var choice = prompt.Kind == "response" ? "pass" :
+                    prompt.ValidChoices.Contains("skip") ? "skip" : prompt.ValidChoices.First();
+                Send(ref game, prompt.PlayerIndex, Resolve(prompt, choice), true);
+            }
+            else Send(ref game, defender, new("resolveDefense", CardInstanceIds: []), true);
+        }
+        Assert.Contains(game.State.Players[actor].Graveyard, c => c.InstanceId == "thutmose");
+        Assert.Contains(game.State.Events, e => e.Type == "effect-result" && e.Cards.Any(c => c.InstanceId == "thutmose"));
+        Assert.Equal(!protectedNow, offered);
+    }
+
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(3, true)]
+    public void ConstructCannotAttachGuardsToAHostThatAlreadyLeft(int horses, bool defeated)
+    {
+        var game = Create(0);
+        var player = game.State.Players[0];
+        var host = Card("S01-0204", "host", 0);
+        player.Hand.Add(host);
+        player.Graveyard.Add(Card("S01-0212", "guard", 0));
+        for (int i = 0; i < horses; i++) player.Field[1][i] = Card("S02-0523", $"horse-{i}", 1);
+        for (int i = 0; i < host.Cost; i++)
+            player.Morale.Add(new() { InstanceId = $"pay-{i}", CardId = "S01-02C1" });
+        SetCounter(game, 1, "S01-0018", "pit");
+        Send(ref game, 0, new("playCard", "host", Row: 0, Slot: 0), true);
+        Assert.Equal(defeated, game.State.Players[0].Graveyard.Any(c => c.InstanceId == "host"));
+        for (int i = 0; !Idle(game); i++)
+        {
+            Assert.True(i < 40);
+            var q = game.State.PendingPrompts.First();
+            Send(ref game, q.PlayerIndex, Resolve(q, q.Kind == "response" ? "pass" : q.ValidChoices.First()), true);
+        }
+        player = game.State.Players[0];
+        if (defeated)
+        {
+            Assert.Empty(Assert.Single(player.Graveyard, c => c.InstanceId == "host").AttachedCards);
+            Assert.Single(player.Graveyard, c => c.InstanceId == "guard");
+        }
+        else Assert.Equal("guard", Assert.Single(player.Field[0][0]!.AttachedCards).InstanceId);
+    }
+
     private static L12GameEngine Create(int actor)
     {
         var game = new L12GameEngine(Catalog, "synthetic-response-role-boundary", "LOCAL", 17068339,

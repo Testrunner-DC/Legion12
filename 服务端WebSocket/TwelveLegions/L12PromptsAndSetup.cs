@@ -1252,10 +1252,7 @@ public sealed partial class L12GameEngine
             {
                 var player = State.Players[playerIndex];
                 foreach (var id in chosen) MoveHandToGrave(player, id, causedByEffect: false);
-                State.Phase = L12Phase.End;
-                AddEvent("phase", playerIndex, "执行结束阶段");
-                if (DisastersEnabled) ResolveEndPhaseDisasterEffect(playerIndex);
-                if (State.PendingPrompts.Count == 0 && State.EffectStack.Count == 0) CompleteEndTurn(playerIndex);
+                BeginEndPhase(playerIndex);
                 break;
             }
             case "disaster-trigger-confirm":

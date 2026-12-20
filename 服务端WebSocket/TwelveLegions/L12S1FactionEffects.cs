@@ -112,6 +112,12 @@ public sealed partial class L12GameEngine
             }
             case "陵墓构造体":
             {
+                if (!PublicLegions(player).Any(host => ReferenceEquals(host, card)))
+                {
+                    RecordTargetSettlementFailure(item, item.SourceInstanceId, "陵墓构造体已离场，无法叠放陵墓守卫");
+                    FinishStackItem(item);
+                    return true;
+                }
                 var guards = player.Graveyard.Where(candidate => candidate.CardId == "S01-0212").ToArray();
                 foreach (var guard in guards)
                 {

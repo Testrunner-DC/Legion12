@@ -2825,6 +2825,7 @@ public sealed class S2FactionRegressionTests
 
         Assert.True(game.Handle(0, new L12Command("playCard", richard.InstanceId, Row: 0, Slot: 0)).Accepted);
         var mode = Assert.Single(game.State.PendingPrompts);
+        Assert.Contains("最多3张", mode.Text);
         Assert.Equal("pending-activation", mode.Continuation);
         Assert.True(game.Handle(0, new L12Command("resolvePrompt", PromptId: mode.PromptId,
             Choice: "mode:use")).Accepted);

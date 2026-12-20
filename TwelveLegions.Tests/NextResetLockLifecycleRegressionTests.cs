@@ -526,6 +526,51 @@ public sealed class NextResetLockLifecycleRegressionTests
         Assert.Equal(game.ComputeStateHash(), recovered.ComputeStateHash());
     }
 
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    public void ActiveRagnarokEnforcesRingDiscardBeforeExtraTurn(int actor, bool extraSlot)
+    {
+        var game = CreateElizabethScenario(actor, withRagnarok: true);
+        var player = game.State.Players[actor];
+        var ring = Card("S02-0305", "end-ring", actor);
+        if (extraSlot) player.ExtraRelics.Add(ring);
+        else player.Relic = ring;
+        for (var i = 0; i < 8; i++)
+            player.Hand.Add(Card("S02-0004", $"ring-hand-{i}", actor));
+        var turn = game.State.TurnSerial;
+        var play = game.Handle(actor, new L12Command("playCard", "next-reset-elizabeth",
+            Row: 0, Slot: 0, CardInstanceIds: player.Morale.Select(card => card.InstanceId).ToList()));
+        Assert.True(play.Accepted, play.Error);
+        ResolvePending(ref game, true, stopAtRing: true);
+        game = RestoreAndVerifyHash(game);
+        var prompt = Assert.Single(game.State.PendingPrompts);
+        Assert.Equal("s2-ring-end-discard", prompt.Continuation);
+        Assert.Equal(actor, prompt.PlayerIndex);
+        Assert.Equal(2, prompt.MinChoose);
+        Assert.Equal(2, prompt.MaxChoose);
+        Assert.Equal(turn, game.State.TurnSerial);
+        Assert.Equal(2, game.State.Players[1 - actor].Hand.Count);
+        var hash = game.ComputeStateHash();
+        var command = Typed(prompt, null, ["ring-hand-0", "ring-hand-7"]);
+        Assert.False(game.Handle(1 - actor, command).Accepted);
+        Assert.False(game.Handle(actor, Typed(prompt, null, ["ring-hand-0"])).Accepted);
+        Assert.Equal(hash, game.ComputeStateHash());
+        var discard = game.Handle(actor, command);
+        Assert.True(discard.Accepted, discard.Error);
+        ResolvePending(ref game, true);
+        Assert.Equal(turn + 1, game.State.TurnSerial);
+        Assert.Equal(actor, game.State.ActivePlayer);
+        Assert.Equal(-1, game.State.ExtraTurnsForPlayer);
+        Assert.Equal(7, game.State.Players[actor].Hand.Count);
+        Assert.Equal(9, game.State.Players[actor].Library.Count);
+        Assert.Equal(2, game.State.Players[actor].Graveyard.Count(c => c.InstanceId.StartsWith("ring-hand-")));
+        Assert.False(game.Handle(actor, command).Accepted);
+        AssertCoreFlowClosed(game);
+    }
+
     private static L12GameEngine CreateElizabethScenario(int actor, bool withRagnarok)
     {
         var basis = Catalog.DeckAt(0);
@@ -691,7 +736,7 @@ public sealed class NextResetLockLifecycleRegressionTests
         ResolvePending(ref game, restoreV2);
     }
 
-    private static void ResolvePending(ref L12GameEngine game, bool restoreV2)
+    private static void ResolvePending(ref L12GameEngine game, bool restoreV2, bool stopAtRing = false)
     {
         var guard = 0;
         while (game.State.PendingPrompts.Count > 0)
@@ -701,6 +746,7 @@ public sealed class NextResetLockLifecycleRegressionTests
             var prompt = game.State.PendingPrompts[0];
             string? choice = null;
             IReadOnlyList<string>? cards = null;
+            if (stopAtRing && prompt.Continuation == "s2-ring-end-discard") return;
             if (prompt.ValidChoices.Contains("next-reset-target-morale"))
                 cards = ["next-reset-target-morale"];
             else if (prompt.Data.GetValueOrDefault("action") == "disaster-discard")

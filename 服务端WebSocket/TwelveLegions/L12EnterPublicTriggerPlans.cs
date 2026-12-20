@@ -318,7 +318,7 @@ public sealed partial class L12GameEngine
                     "mode:use", isCostSelection: true);
                 OneEffectOrSkip("enemy-legion", "target", "克劳迪娅：预先选择兵力-2000目标",
                     enemy.Select(card => card.InstanceId), "mode:use"); break;
-            case "richard": Optional("狮心王理查一世：预先声明是否叠放1张侍从骑士"); break;
+            case "richard": Optional("狮心王理查一世：预先声明是否叠放最多3张侍从骑士"); break;
             case "magatama-search" or "takeda-search": Optional($"〈{source.Name}〉：预先声明是否查看牌库并检索"); break;
             case "canute":
             {

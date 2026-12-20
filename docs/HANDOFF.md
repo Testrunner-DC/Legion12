@@ -1,5 +1,10 @@
 # 十二军团简短交接
 
+## 2026-12-21 CARD-LIFECYCLE-1221　第七轮全卡对抗
+
+- 从 0d84a1190 开始，合入协作者更新后基线 e6c15363。落实双方反击免疫、当回合阵亡保护和主动黄昏先弃至 6 张三项裁定，同时修正指环、陵墓构造体和理查一世。玩家说明已登记到 release-ledger/entries/20261221-card-lifecycle.json。无原局 matchId，未部署。
+- 规则 9296、平台 3648 全过。648 组双席、432 组手牌与短牌库边界、36 组免疫交叉、4 组杜阿特之门击杀通过。证据及同步结果见 D:/GPT/Legion12/artifacts/card-lifecycle-1221 下的 README.md 和 git.txt。
+
 ## 2026-12-21 X88～X92　开局图标错峰与慢写归因
 
 - 基线 a1667fb1。只错峰固定图标，保留 619 ms 首操样本。两种站点统计串行方案均未采用。写入时间窗口仅由原管理端读取，参数与限制见 docs/PERFORMANCE-ARCHITECTURE-LOCK.md。

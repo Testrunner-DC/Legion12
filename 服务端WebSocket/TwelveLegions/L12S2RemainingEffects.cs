@@ -846,7 +846,7 @@ public sealed partial class L12GameEngine
     private int AdjustAnderstorpRingDamage(L12PlayerState player, int amount,
         int declaredDisasterMasterDamageBonus = 0)
     {
-        if (State.ActivePlayer == player.PlayerIndex || player.Relic?.CardId != "S02-0305"
+        if (State.ActivePlayer == player.PlayerIndex || !L12StructuredCardRules.HasRelicInRelicZone(player, "S02-0305")
             || player.MasterDamageTakenOutsideDisasterThisTurn != 0)
             return amount;
 
@@ -863,10 +863,10 @@ public sealed partial class L12GameEngine
         var player = State.Players[playerIndex];
         var key = $"trigger:anderstorp-draw:{State.TurnSerial}";
         var pendingKey = $"{key}:pending";
-        if (State.ActivePlayer != playerIndex || player.Relic?.CardId != "S02-0305"
-            || player.UsedAbilities.Contains(key) || !player.UsedAbilities.Add(pendingKey))
-            return null;
-        return CreateTriggerCandidate(playerIndex, player.Relic, "master-damaged", "主宰受到伤害时效果",
+        if (State.ActivePlayer != playerIndex || player.UsedAbilities.Contains(key)) return null;
+        var ring = L12StructuredCardRules.RelicZoneCards(player).FirstOrDefault(card => card.CardId == "S02-0305");
+        if (ring is null || !player.UsedAbilities.Add(pendingKey)) return null;
+        return CreateTriggerCandidate(playerIndex, ring, "master-damaged", "主宰受到伤害时效果",
             new Dictionary<string, string>
             {
                 ["ability"] = "anderstorpRingDraw",

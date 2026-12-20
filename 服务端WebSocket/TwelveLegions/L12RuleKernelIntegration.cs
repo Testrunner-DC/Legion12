@@ -1874,6 +1874,9 @@ public sealed partial class L12GameEngine
         IReadOnlyDictionary<string, string> data)
     {
         var deathData = new Dictionary<string, string>(data, StringComparer.OrdinalIgnoreCase);
+        // 以离场瞬间的登场回合判断。入墓后的同一实例已重置，不能用于判定本次阵亡效果。
+        if (L12StructuredCardRules.HasSummonTurnCounterTacticProtection(sourceSnapshot, State.Round))
+            deathData["inheritedCounterTacticProtection"] = "true";
         if (sourceSnapshot.CardId == "S01-0204" && sourceSnapshot.LastKnownAttachedCardIds.Count > 0)
             deathData["tombConstructLeaveFallback"] = "true";
         return CreateTriggerCandidate(controller, sourceSnapshot, "death", "【阵亡时】效果",

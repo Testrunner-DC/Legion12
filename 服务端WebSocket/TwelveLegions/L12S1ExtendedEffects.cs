@@ -610,7 +610,9 @@ public sealed partial class L12GameEngine
             }
             case "ambush-buff":
             {
-                var target = DeclaredOwnLegionTarget(item.Controller, chosen[0]); if (target is not null) ApplyPlayerThisTurnTroopsModifier(target, 2000, item.Controller, "伏击");
+                var target = DeclaredOwnLegionTarget(item.Controller, chosen[0]);
+                if (target is not null && CounterTacticCanAffect(item, target))
+                    ApplyPlayerThisTurnTroopsModifier(target, 2000, item.Controller, "伏击");
                 FinishStackItem(item); return true;
             }
             case "empty-city-block":
@@ -918,12 +920,15 @@ public sealed partial class L12GameEngine
     private void ApplyCounterModifier(L12StackItem item, L12CardInstance target, int troops, int cost,
         string source, bool targeted = true)
     {
-        if (L12StructuredCardRules.HasSummonTurnCounterTacticProtection(target, State.Round))
-        {
-            if (targeted) RecordTargetSettlementFailure(item, target.InstanceId, "该军团登场回合不受反击战术效果影响");
-            return;
-        }
-        AddTimedModifierUntilNextOwnEnd(target, troops, cost, item.Controller, source);
+        if (CounterTacticCanAffect(item, target, targeted))
+            AddTimedModifierUntilNextOwnEnd(target, troops, cost, item.Controller, source);
+    }
+
+    private bool CounterTacticCanAffect(L12StackItem item, L12CardInstance target, bool targeted = true)
+    {
+        if (!L12StructuredCardRules.HasSummonTurnCounterTacticProtection(target, State.Round)) return true;
+        if (targeted) RecordTargetSettlementFailure(item, target.InstanceId, "该军团登场回合不受反击战术效果影响");
+        return false;
     }
 
     private void AddTimedModifierUntilNextOwnEnd(L12CardInstance card, int troops, int cost, int controller, string source)
@@ -1158,9 +1163,10 @@ public sealed partial class L12GameEngine
             case "伏击":
             {
                 var target = PublicLegions(player).FirstOrDefault(card => card.InstanceId == item.Data.GetValueOrDefault("target"));
-                if (target is not null) ApplyPlayerThisTurnTroopsModifier(target, 2000, item.Controller, "伏击");
-                else RecordTargetSettlementFailure(item, item.Data.GetValueOrDefault("target"),
+                if (target is null) RecordTargetSettlementFailure(item, item.Data.GetValueOrDefault("target"),
                     "所选我方军团已离场");
+                else if (CounterTacticCanAffect(item, target))
+                    ApplyPlayerThisTurnTroopsModifier(target, 2000, item.Controller, "伏击");
                 FinishStackItem(item);
                 return;
             }
@@ -1169,7 +1175,9 @@ public sealed partial class L12GameEngine
             {
                 var targets = PublicLegions(player).ToArray();
                 if (targets.Length == 0) RecordTargetSettlementFailure(item, null, "我方当前没有军团可以增加兵力");
-                foreach (var target in targets) AddTimedModifier(target, 1000, 0, State.TurnSerial, "战斗至黎明");
+                foreach (var target in targets)
+                    if (CounterTacticCanAffect(item, target, targeted: false))
+                        AddTimedModifier(target, 1000, 0, State.TurnSerial, "战斗至黎明");
                 FinishStackItem(item); return;
             }
             case "battle-until-dawn-draw":

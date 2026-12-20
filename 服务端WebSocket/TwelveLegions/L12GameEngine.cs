@@ -1519,21 +1519,27 @@ public sealed partial class L12GameEngine : IL12MatchKernel
     private CommandResult EndTurn(int playerIndex)
     {
         if (!CanAct(playerIndex)) return CommandResult.Reject("只能在自己的主要阶段结束回合");
-        var endingPlayer = State.Players[playerIndex];
-        if (L12StructuredCardRules.HasRelicInRelicZone(endingPlayer, "S02-0305")
-            && endingPlayer.Hand.Count > 6)
-        {
-            CreatePrompt(playerIndex, "hand-cards", "安德华拉诺特：弃置手牌直至手牌数量为6张",
-                endingPlayer.Hand.Select(card => card.InstanceId), endingPlayer.Hand.Count - 6, endingPlayer.Hand.Count - 6,
-                "s2-ring-end-discard", isPrivate: true);
-            return CommandResult.Ok();
-        }
+        if (!TryPromptRingEndDiscard(playerIndex)) BeginEndPhase(playerIndex);
+        return CommandResult.Ok();
+    }
+
+    private bool TryPromptRingEndDiscard(int playerIndex)
+    {
+        var player = State.Players[playerIndex];
+        var excess = player.Hand.Count - 6;
+        if (excess <= 0 || !L12StructuredCardRules.HasRelicInRelicZone(player, "S02-0305")) return false;
+        CreatePrompt(playerIndex, "hand-cards", "安德华拉诺特：弃置手牌直至手牌数量为6张",
+            player.Hand.Select(card => card.InstanceId), excess, excess,
+            "s2-ring-end-discard", isPrivate: true);
+        return true;
+    }
+
+    private void BeginEndPhase(int playerIndex)
+    {
         State.Phase = L12Phase.End;
         AddEvent("phase", playerIndex, "执行结束阶段");
         if (DisastersEnabled) ResolveEndPhaseDisasterEffect(playerIndex);
-        if (State.PendingPrompts.Count > 0 || State.EffectStack.Count > 0) return CommandResult.Ok();
-        CompleteEndTurn(playerIndex);
-        return CommandResult.Ok();
+        if (State.PendingPrompts.Count == 0 && State.EffectStack.Count == 0) CompleteEndTurn(playerIndex);
     }
 
     private void CompleteEndTurn(int playerIndex)

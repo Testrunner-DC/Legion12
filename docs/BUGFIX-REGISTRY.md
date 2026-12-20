@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## ENGINE-20261221-CARD-LIFECYCLE｜反击保护、叠放和回合切换（本地已验，未部署）
+
+- 状态：local_verified_not_deployed。无原局 matchId。用户裁定登场回合双方反击都不能影响受保护军团，己方增益也无效，该回合阵亡效果继续受保护。主动〈诸神黄昏〉仍执行结束效果，〈安德华拉诺特〉先弃至 6 张再开额外回合。
+- 现象：〈伏击〉、〈战斗至黎明〉、〈乾坤·阴〉能给受保护军团加兵力或费用。〈图特摩斯三世〉被效果击杀后丢失保护，〈绝对防御〉可无效其阵亡效果。〈陵墓构造体〉被三张木马压至零兵力离场后仍能叠放守卫。〈狮心王理查一世〉登场提示写成 1 张。主动黄昏跳过弃牌，额外圣物位的指环还会漏掉受伤抽牌和首次伤害修正。
+- 根因：增益分支未逐个检查免疫，阵亡候选未保留离场快照中的保护，叠放只找到了卡牌却未确认仍在战场。预声明提示与上限不符。弃牌只在主动结束指令检查，受伤效果仅读主圣物位。
+- 同型扫描：核对 S1/S2/ST 共 324 张、18 张反击战术和 3 个保护来源（图特摩斯三世、拉美西斯二世、胡夫）。卡文命中跨战场放置 2 张、下方或叠放 11 张、追加回合和胜利各 1 张，类别可重叠。胡夫沿用已有登场回合保护。额外圣物位用合成兼容状态测试。
+- 改动：L12S1ExtendedEffects、L12S2CounterTactics 统一逐目标判断，保留无关响应、未受保护友军和已执行的翻牌弃牌。L12RuleKernelIntegration 从离场快照继承本次阵亡保护。L12S1FactionEffects 校验在场宿主，L12EnterPublicTriggerPlans 提示最多 3 张。L12GameEngine、L12Disasters、L12PromptsAndSetup 共用弃牌及结束续接，L12S2RemainingEffects 按圣物区取实际来源。
+- 回归：ResponseEligibilityRoleBoundaryRegressionTests 覆盖双方换座、战斗与效果阵亡、增益和两三张木马对照。AnderstorpDamageFloorLifecycleProfileTests、NextResetLockLifecycleRegressionTests 覆盖双槽、双席、重复弃牌与恢复。S2FactionRegressionTests 核对提示。CanopicRelicPresenceRegressionTests 验证跨场渗透者按所有者抽牌，牌库败北和奥西里斯胜利先后互换时，终局不会被后续指令改写。
+- 验证：A级。RingBefore7、MoreBefore7 和补测 After7 分别复现 6、5、2 个失败用例。集成前专项 156 项通过。最终免疫交叉 36、杜阿特之门击杀 4、黄昏边界 432、双席组合 648 全过。规则 9296、平台 3648 全过。中间版 eeae0e50 平台有 1 项样例测试清理临时库遇到文件占用，单项及完整平台复跑均通过。专项与套件有重叠。见 D:/GPT/Legion12/artifacts/card-lifecycle-1221/README.md。
+- 回滚：以提交前 e6c15363 为对照，整批回退并复跑上述回归。无协议及库表变更。回退前关注等待指环弃牌、阵亡响应和叠放的在途检查点，防止二次切回合或重复消耗。
+
 ## PERF-20261221-OPENING-ICON｜利用开场间隙错峰加载固定图（本地验证）
 
 - 状态：local_verified_not_deployed。P4，无玩家原局，真实本机双沙盒。

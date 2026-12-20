@@ -123,6 +123,45 @@ public sealed class CanopicRelicPresenceRegressionTests
         Assert.Single(All(p),c=>c.InstanceId=="legacy-canopic");
     }
 
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    public void InfiltratorOwnerDeckLossAndManualVictoryCannotOverrideEachOther(int owner, bool victoryFirst)
+    {
+        var game = Create(owner);
+        var player = game.State.Players[owner];
+        foreach (var id in Family) player.SpecialZones.CanopicProgress.Add(Card(id, $"canopic-{id}", owner));
+        player.Graveyard.Add(Card("S01-02M2", "osiris", owner));
+        player.Library.Clear();
+        var spy = Card("S01-0004", "spy", owner);
+        player.Hand.Add(spy);
+        for (int i = 0; i < spy.Cost + 2; i++)
+            player.Morale.Add(new() { InstanceId = $"pay-{i}", CardId = "S01-02C1" });
+        Handle(game, owner, new("playCard", "spy", Row: 1, Slot: 1, TargetPlayerIndex: 1 - owner));
+        Pass(game);
+        game = Restore(game, true);
+        Assert.Equal(owner, game.State.Players[1 - owner].Field[1][1]?.OwnerIndex);
+        var victory = new L12Command("activateAbility", "osiris", Ability: "isisVictory");
+        var destroy = new L12Command("activateAbility", "spy", Ability: "destroyInfiltrator");
+        Handle(game, owner, victoryFirst ? victory : destroy);
+        Pass(game);
+        game = Restore(game, true);
+        Assert.Equal(L12Phase.GameOver, game.State.Phase);
+        Assert.Equal(victoryFirst ? owner : 1 - owner, game.State.Winner);
+        var hash = game.ComputeStateHash();
+        Assert.False(game.Handle(owner, victoryFirst ? destroy : victory).Accepted);
+        Assert.Equal(hash, game.ComputeStateHash());
+        Assert.Single(game.State.Events, e => e.Type == "game-over");
+        Assert.Equal(victoryFirst ? 1 : 0, game.State.Events.Count(e => e.Type == "special-victory"));
+        if (!victoryFirst)
+        {
+            Assert.Single(game.State.Players[owner].Graveyard, card => card.InstanceId == "spy");
+            Assert.DoesNotContain(All(game.State.Players[1 - owner]), card => card.InstanceId == "spy");
+        }
+    }
+
     [Theory][InlineData(0,false)][InlineData(0,true)][InlineData(1,false)][InlineData(1,true)]
     public void FiveDistinctRealCanopicsAcrossStorageEnableTheExistingVictory(int owner,bool recover)
     {

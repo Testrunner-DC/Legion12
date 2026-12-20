@@ -262,7 +262,8 @@ public sealed partial class L12GameEngine
         {
             _ = int.TryParse(item.Data.GetValueOrDefault("bonusTroops"), out var troops);
             _ = int.TryParse(item.Data.GetValueOrDefault("bonusCost"), out var cost);
-            AddTimedModifier(target, troops, cost, State.TurnSerial, "乾坤·阴");
+            if (CounterTacticCanAffect(item, target))
+                AddTimedModifier(target, troops, cost, State.TurnSerial, "乾坤·阴");
         }
         else RecordTargetSettlementFailure(item, targetId, "所选我方军团已离场或不再是军团");
         FinishStackItem(item);
@@ -303,7 +304,8 @@ public sealed partial class L12GameEngine
                 {
                     _ = int.TryParse(prompt.Data.GetValueOrDefault("bonusTroops"), out var troops);
                     _ = int.TryParse(prompt.Data.GetValueOrDefault("bonusCost"), out var cost);
-                    AddTimedModifier(targetLegion, troops, cost, State.TurnSerial, "乾坤·阴");
+                    if (CounterTacticCanAffect(item, targetLegion))
+                        AddTimedModifier(targetLegion, troops, cost, State.TurnSerial, "乾坤·阴");
                 }
                 FinishStackItem(item);
                 return true;

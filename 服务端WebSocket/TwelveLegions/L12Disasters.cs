@@ -606,6 +606,8 @@ public sealed partial class L12GameEngine
             State.ExtraTurnsForPlayer = State.ActivePlayer;
             State.Phase = L12Phase.End;
             AddEvent("extra-turn", State.ActivePlayer, $"{State.Players[State.ActivePlayer].Name} 将在本回合后追加 1 个回合");
+            // 立即结束仍须先执行回合结束弃牌。续接进入结束阶段，不恢复被打断的回合。
+            if (TryPromptRingEndDiscard(State.ActivePlayer)) State.ResumeTurnStartAfterStack = false;
         }
         FinishStackItem(item);
     }

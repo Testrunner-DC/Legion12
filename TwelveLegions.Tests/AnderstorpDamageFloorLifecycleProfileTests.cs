@@ -8,14 +8,18 @@ public sealed class AnderstorpDamageFloorLifecycleProfileTests
     private const string AbilityId = "S02-0305:ability:master-damaged:4c8ce907eed1f778";
     private static readonly L12Catalog Catalog = L12Catalog.Load(Path.Combine(AppContext.BaseDirectory, "Data"));
 
-    [Fact]
+    [Theory]
+    [InlineData("S02-0305", false)]
+    [InlineData("S02-0305", true)]
     [L12AbilityEvidence(AbilityId, "normal", "reconnect", "presentation-consumers")]
-    public void OpponentTurnFirstMasterDamageBecomesTwoAndLaterDamageDoesNotAcrossRestore()
+    public void OpponentTurnFirstMasterDamageBecomesTwoAndLaterDamageDoesNotAcrossRestore(string cardId, bool extraSlot)
     {
         var game = Create(72500);
         var defender = game.State.Players[0];
         var attackerPlayer = game.State.Players[1];
-        defender.Relic = Card("S02-0305", "anderstorp-ring", ownerIndex: 0);
+        var ring = Card(cardId, "anderstorp-ring", ownerIndex: 0);
+        if (extraSlot) defender.ExtraRelics.Add(ring);
+        else defender.Relic = ring;
         var first = Card("S01-0001", "anderstorp-first-attacker", ownerIndex: 1);
         var second = Card("S01-0002", "anderstorp-second-attacker", ownerIndex: 1);
         first.SummonRound = second.SummonRound = -1;
@@ -90,6 +94,46 @@ public sealed class AnderstorpDamageFloorLifecycleProfileTests
         Assert.True(endTurn.Accepted, endTurn.Error);
         var prompt = Assert.Single(game.State.PendingPrompts);
         Assert.Equal("s2-ring-end-discard", prompt.Continuation);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RingDrawAfterSelfDamageUsesActualRelicAndOnlyTriggersOnce(bool extraSlot)
+    {
+        var game = Create(72503);
+        game.State.Phase = L12Phase.Main;
+        game.State.ActivePlayer = 0;
+        var player = game.State.Players[0];
+        var ring = Card("S02-0305", "damage-ring", 0);
+        if (extraSlot) player.ExtraRelics.Add(ring);
+        else player.Relic = ring;
+        for (int i = 0; i < 2; i++)
+        {
+            player.Hand.Add(Card("S01-0314", $"olga-{i}", 0));
+            player.Morale.Add(new L12MoraleCard { InstanceId = $"pay-{i}", CardId = "S01-03C1" });
+        }
+        int initial = player.Library.Count;
+        for (int i = 0; i < 2; i++)
+        {
+            var play = game.Handle(0, new L12Command("playCard", $"olga-{i}", Row: 0, Slot: i));
+            Assert.True(play.Accepted, play.Error);
+            for (int n = 0; n < 16 && game.State.PendingPrompts.Count > 0; n++)
+            {
+                game = Restore(game);
+                var prompt = Assert.Single(game.State.PendingPrompts);
+                var choice = prompt.Kind == "response" ? "pass" :
+                    prompt.Continuation == "play-cost-choice" ? "yes" : "mode:use";
+                var result = game.Handle(prompt.PlayerIndex,
+                    new L12Command("resolvePrompt", PromptId: prompt.PromptId, Choice: choice));
+                Assert.True(result.Accepted, result.Error);
+            }
+            Assert.Empty(game.State.PendingPrompts);
+            Assert.Equal(initial - 1, game.State.Players[0].Library.Count);
+            Assert.Equal($"olga-{i}", game.State.Players[0].Field[0][i]?.InstanceId);
+        }
+        Assert.Single(game.State.Events, e => e.Type == "effect-trigger"
+            && e.Cards.Any(c => c.InstanceId == ring.InstanceId));
     }
 
     private static void AttackMasterAndResolve(L12GameEngine game, string attackerId)
