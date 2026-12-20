@@ -135,7 +135,9 @@ public sealed partial class L12GameEngine
         string continuation, string reason)
     {
         var kind = CardLethalSubstitutionKind(controller, protectedCard);
-        if (kind is null || controller.UsedAbilities.Contains(CardLethalSubstitutionKey(protectedCard)))
+        // 近藤勇每次弃置一个独立来源。同一军团本回合再次遭受致命效果或进攻时仍可替代。
+        if (kind is null || (kind != "kondo-field-discard"
+            && controller.UsedAbilities.Contains(CardLethalSubstitutionKey(protectedCard))))
             return false;
         if (controller.UsedAbilities.Contains(PendingCardLethalSubstitutionKey(protectedCard)))
             return true;

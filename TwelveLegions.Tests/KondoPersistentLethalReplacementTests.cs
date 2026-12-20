@@ -6,6 +6,25 @@ namespace TwelveLegions.Tests;
 public sealed class KondoPersistentLethalReplacementTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SecondKondoMayReplaceAnotherLethalOnSameAlly(bool restore)
+    {
+        var setup = KondoPersistentLethalReplacementFixture.BeginMerlinLethal(twoKondo: true);
+        var game = setup.Game;
+        KondoPersistentLethalReplacementFixture.Resolve(game, setup.KondoId);
+        if (restore) game = KondoPersistentLethalReplacementFixture.Restore(game);
+        var attack = game.Handle(0, new L12Command("attack", setup.IndependentAttackerId,
+            Target: new L12AttackTarget("legion", setup.OkitaId)));
+        Assert.True(attack.Accepted, attack.Error);
+        KondoPersistentLethalReplacementFixture.CompleteAttack(game);
+        Assert.Equal("combat-lethal-replacement", KondoPersistentLethalReplacementFixture.Prompt(game).Continuation);
+        KondoPersistentLethalReplacementFixture.Resolve(game, "second-kondo");
+        Assert.Equal(3000, KondoPersistentLethalReplacementFixture.FieldCard(game, 1, setup.OkitaId).CurrentTroops);
+        Assert.Contains(game.State.Players[1].Graveyard, c => c.InstanceId == "second-kondo");
+    }
+
+    [Theory]
     [InlineData(false, false, false)]
     [InlineData(true, false, false)]
     [InlineData(false, true, false)]

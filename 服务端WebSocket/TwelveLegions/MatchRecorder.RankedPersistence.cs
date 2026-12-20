@@ -267,11 +267,12 @@ public sealed partial class MatchRecorder
         var complete = connection.CreateCommand();
         complete.Transaction = transaction;
         complete.CommandText = """
-            UPDATE matches SET ended_utc=$utc,winner=$winner,final_hash=$hash,first_player=$first
+            UPDATE matches SET ended_utc=$utc,winner=$winner,final_hash=$hash,first_player=$first,rule_draw=$draw
             WHERE match_id=$match AND ended_utc IS NULL AND mode_id='ranked';
             """;
         complete.Parameters.AddWithValue("$utc", settlement.EndedAt.ToString("O"));
         complete.Parameters.AddWithValue("$winner", (object?)settlement.Winner ?? DBNull.Value);
+        complete.Parameters.AddWithValue("$draw", engine.State.EndedByRuleDraw ? 1 : 0);
         complete.Parameters.AddWithValue("$hash", finalHash);
         complete.Parameters.AddWithValue("$first", engine.State.FirstPlayer);
         complete.Parameters.AddWithValue("$match", settlement.MatchId);

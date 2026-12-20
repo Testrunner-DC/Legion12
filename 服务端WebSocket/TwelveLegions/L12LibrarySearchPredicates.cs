@@ -12,12 +12,15 @@ public sealed partial class L12GameEngine
         => L12StructuredCardRules.HasFaction(player, card, "tianting");
 
     private static bool IsFactionTopSearchCandidate(L12PlayerState player, L12CardInstance card,
-        string faction, string excludedCardId)
-        => L12StructuredCardRules.HasFaction(player, card, faction)
+        string? faction, string excludedCardId)
+        => (faction is null || L12StructuredCardRules.HasFaction(player, card, faction))
             && card.CardId != excludedCardId;
 
-    private static (string Faction, string ExcludedCardId) FactionTopSearchConstraints(L12StackItem item)
+    private static (string? Faction, string ExcludedCardId) FactionTopSearchConstraints(L12StackItem item)
     {
+        // 众神之乡只有后续墓地回收限定阵营，公开的顶部卡牌均可选择。
+        if (item.Data.GetValueOrDefault("faction-search-context") == "sun-divinity")
+            return (null, string.Empty);
         var faction = item.Data.GetValueOrDefault("faction-search-faction", string.Empty);
         var excluded = item.Data.GetValueOrDefault("faction-search-excluded", string.Empty);
         if (!string.IsNullOrWhiteSpace(faction)) return (faction, excluded);
@@ -26,7 +29,6 @@ public sealed partial class L12GameEngine
         return item.Data.GetValueOrDefault("faction-search-context", string.Empty) switch
         {
             "ivar-search" => ("asgard", "S01-0315"),
-            "sun-divinity" => ("taiyangcheng", string.Empty),
             "s2-plato-search" => ("olympus", "S02-0514"),
             _ => (string.Empty, excluded),
         };

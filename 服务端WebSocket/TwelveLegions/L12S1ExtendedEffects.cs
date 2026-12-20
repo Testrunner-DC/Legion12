@@ -119,8 +119,7 @@ public sealed partial class L12GameEngine
                 BeginBlackbeardSimultaneousDiscard(item);
                 return true;
             case "teach-enter-draw":
-                Draw(player, 2);
-                Draw(State.Players[1 - item.Controller], 1);
+                DrawForBothInOrder(item, item.Controller, firstCount: 2, secondCount: 1);
                 FinishStackItem(item);
                 return true;
             case "无名的渗透者":

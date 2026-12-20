@@ -59,7 +59,8 @@ public sealed partial class MatchRecorder
             finalRound = result.FinalRound > 0 ? result.FinalRound : null;
             return result.ConclusionKind switch
             {
-                L12GameEngine.AgreedDrawConclusionKind => result.Winner is null ? "draw" : "unknown",
+                var kind when L12GameEngine.IsRankedDrawConclusion(kind)
+                    => result.Winner is null ? "draw" : "unknown",
                 "both-operation-timeout" or "both-total-timeout" or "both-disconnect-timeout"
                     or "maintenance-invalidated" => result.Winner is null ? "invalid" : "unknown",
                 "unknown" => "unknown",

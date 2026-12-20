@@ -234,6 +234,17 @@ public sealed class LibraryReturnVisibilityAndBatchFactsTests
             publiclyRevealed ? "taiyangcheng" : "asgard", string.Empty,
             publiclyRevealed ? "sun-divinity" : "ivar-search");
         game = Restore(game);
+        var originalCount = count;
+        if (publiclyRevealed && count > 0)
+        {
+            var pick = Assert.Single(game.State.PendingPrompts);
+            Assert.Equal(cards.Select(c => c.InstanceId), pick.ValidChoices);
+            Assert.True(game.Handle(0, new L12Command("resolvePrompt", PromptId: pick.PromptId,
+                Choice: cards[0].InstanceId)).Accepted);
+            Assert.Contains(game.State.Players[0].Hand, c => c.InstanceId == cards[0].InstanceId);
+            cards = cards.Skip(1).ToArray();
+            count--;
+        }
         if (count > 1)
         {
             var prompt = Assert.Single(game.State.PendingPrompts);
@@ -259,7 +270,7 @@ public sealed class LibraryReturnVisibilityAndBatchFactsTests
             else Assert.Empty(projected.Cards);
         }
         AssertProjectionAndReplay(game);
-        Export($"inspection-{publiclyRevealed}-{count}", game);
+        Export($"inspection-{publiclyRevealed}-{originalCount}", game);
     }
 
     [Fact]

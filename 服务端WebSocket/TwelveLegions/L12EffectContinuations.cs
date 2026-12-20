@@ -72,18 +72,10 @@ public sealed partial class L12GameEngine
                     source is null ? [] : [source]);
                 if (chosen[0] == "agree")
                 {
-                    for (var index = 0; index < 2; index++)
-                    {
-                        if (!Draw(State.Players[index], 1, logEffectDraw: false))
-                        {
-                            SetWinner(1 - index, "议和谈判抽牌时牌库为空");
-                            continue;
-                        }
-                        AddPlayerLogEvent("draw", index,
-                            $"〈{item.SourceName}〉使{State.Players[index].Name}抽取 1 张牌",
-                            playerLogGroupId, playerLogTiming, null,
-                            source is null ? [] : [source]);
-                    }
+                    DrawForBoth(item, 1, index => AddPlayerLogEvent("draw", index,
+                        $"〈{item.SourceName}〉使{State.Players[index].Name}抽取 1 张牌",
+                        playerLogGroupId, playerLogTiming, null,
+                        source is null ? [] : [source]));
                 }
                 FinishStackItem(item); break;
             case "inaihime-buff":

@@ -343,9 +343,11 @@ public sealed class AtomicReviewBatch3RegressionTests
             && entry.Text.Contains("位移位置已失效", StringComparison.Ordinal));
     }
 
-    [Fact]
+    [Theory]
+    [InlineData("S01-0201")]
+    [InlineData("S01-0001")]
     [Trait("L12Evidence", "ability:sunTopThree")]
-    public void SunTopThreeKeepsHiddenPickDelayedButPredeclaresPublicGraveRecovery()
+    public void SunTopThreeKeepsHiddenPickDelayedButPredeclaresPublicGraveRecovery(string topCardId)
     {
         var game = CreateWithFirstMaster("S01-02D1", 6903);
         var player = game.State.Players[0];
@@ -354,7 +356,7 @@ public sealed class AtomicReviewBatch3RegressionTests
         player.Library.Clear();
         player.Graveyard.Clear();
         AddMorale(player, 2, "S01-02C1");
-        var hiddenTop = Card("S01-0201", "sun-hidden-top");
+        var hiddenTop = Card(topCardId, "sun-hidden-top");
         var recover = Card("S01-0202", "sun-declared-recover");
         player.Library.Add(hiddenTop);
         player.Graveyard.Add(recover);

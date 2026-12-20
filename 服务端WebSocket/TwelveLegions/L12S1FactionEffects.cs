@@ -2037,7 +2037,9 @@ public sealed partial class L12GameEngine
             AddPresentationEvent("reveal", item.Controller, "众神之乡公开牌库顶部3张牌",
                 "S01-02D1", "top-three", top);
         const int max = 1;
-        var choices = top.Where(card => IsFactionTopSearchCandidate(player, card, faction, excluded))
+        var constraints = FactionTopSearchConstraints(item);
+        var choices = top.Where(card => IsFactionTopSearchCandidate(player, card,
+                constraints.Faction, constraints.ExcludedCardId))
             .Select(card => card.InstanceId).ToArray();
         if (choices.Length == 0)
         {

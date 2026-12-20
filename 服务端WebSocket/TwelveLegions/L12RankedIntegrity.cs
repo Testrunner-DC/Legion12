@@ -191,8 +191,7 @@ public sealed partial class L12PlatformStore
                         StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("排位结算账本与 outbox 胜负载荷冲突");
             }
-            else if (string.Equals(payload.ConclusionKind, L12GameEngine.AgreedDrawConclusionKind,
-                         StringComparison.OrdinalIgnoreCase))
+            else if (L12GameEngine.IsRankedDrawConclusion(payload.ConclusionKind))
             {
                 if (settlements.Length != 2)
                     throw new InvalidDataException("排位平局结算账本必须恰有两席记录");
