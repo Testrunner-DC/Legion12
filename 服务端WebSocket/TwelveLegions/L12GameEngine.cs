@@ -2600,6 +2600,8 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             || State.EffectStack.Any(item => item.Trigger == "disaster");
         for (var pass = 0; pass < 12; pass++)
         {
+            RefreshSharedLethalChoices();
+            if (State.Phase == L12Phase.GameOver) return;
             RecalculateContinuousTroops();
             var defeated = State.Players.SelectMany(player => player.Field.SelectMany(row => row)
                     .Where(card => card is not null && IsFieldLegion(card) && card.Troops <= 0)
@@ -2615,13 +2617,15 @@ public sealed partial class L12GameEngine : IL12MatchKernel
                 return;
             }
             var removed = new List<(int Controller, L12CardInstance Card, L12CardInstance SourceSnapshot)>();
+            var batch = defeated.Select(entry => entry.Card.InstanceId).ToArray();
             foreach (var entry in defeated)
             {
                 FindOnField(State.Players[entry.Controller], entry.Card.InstanceId, out var row, out _);
                 CaptureLastKnownFieldState(entry.Card, row);
                 var sourceSnapshot = CaptureLastKnownSourceSnapshot(entry.Card);
-                if (RemoveFromFieldWithCause(State.Players[entry.Controller], entry.Card, true, StateBasedLethalTroopsReason,
-                        queueDeathTrigger: false, defeatCause: L12DefeatCause.CardEffect))
+                if (WithinLethalBatch(batch, () => RemoveFromFieldWithCause(State.Players[entry.Controller],
+                        entry.Card, true, StateBasedLethalTroopsReason, queueDeathTrigger: false,
+                        defeatCause: L12DefeatCause.CardEffect)))
                     removed.Add((entry.Controller, entry.Card, sourceSnapshot));
             }
             if (!suppressDeathTriggers) QueueSimultaneousDeathTriggers(removed);

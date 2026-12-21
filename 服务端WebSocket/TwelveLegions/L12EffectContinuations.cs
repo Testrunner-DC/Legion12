@@ -230,7 +230,8 @@ public sealed partial class L12GameEngine
             var target = State.Players.Select(player => FindOnField(player, targetId, out _, out _))
                 .FirstOrDefault(card => card is not null);
             if (target is null) continue;
-            if (KillTarget(item, targetId, item.Data.GetValueOrDefault(reasonKey, "被效果击杀"))) continue;
+            if (WithinLethalBatch(targets, () =>
+                    KillTarget(item, targetId, item.Data.GetValueOrDefault(reasonKey, "被效果击杀")))) continue;
             AttachEffectKillContinuation(target, item, "sequential-effect-kills");
             return false;
         }

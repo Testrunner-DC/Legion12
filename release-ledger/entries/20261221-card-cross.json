@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-card-cross",
+  "date": "2026-12-21",
+  "audience": "players",
+  "title": "同时阵亡时的替代选择与战术叠放",
+  "changes": [
+    {
+      "category": "card-effects",
+      "text": "〈近藤勇〉与要保护的军团应同时阵亡时，不能发动这张〈近藤勇〉的替代效果。左右站位和选择目标的先后都不会改变结果。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12LethalReplacements.cs",
+        "服务端WebSocket/TwelveLegions/L12EffectContinuations.cs",
+        "服务端WebSocket/TwelveLegions/L12GameEngine.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "多张军团同时面临阵亡时，〈海伦〉、〈近藤勇〉和〈霍列姆赫布〉只会列出仍可使用的替代牌。最后一张可用神力被消耗后，〈阿喀琉斯〉也不会再询问是否消耗神力。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12LethalReplacements.cs",
+        "服务端WebSocket/TwelveLegions/L12GameEngine.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "〈托勒密十三世〉再次发动〈神圣伽锁〉的效果时，原卡留在原圣物上。没有可叠放的战术卡时会提示结算失败。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12S2UniversalEffects.cs"
+      ]
+    }
+  ]
+}

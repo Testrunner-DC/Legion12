@@ -7,6 +7,87 @@ namespace TwelveLegions.Server;
 public sealed partial class L12GameEngine
 {
     private const string DeclineLethalSubstitution = "decline";
+
+    // 同一批次先锁定全部致死对象。逐个处理或从断点继续时，不能按格子顺序
+    // 将尚未移入墓地的同批近藤勇列作可弃置的替代牌。
+    private IReadOnlyCollection<string>? _lethalBatch;
+
+    private bool WithinLethalBatch(IReadOnlyCollection<string> targets, Func<bool> resolve)
+    {
+        var previous = _lethalBatch;
+        _lethalBatch = targets;
+        try { return resolve(); }
+        finally { _lethalBatch = previous; }
+    }
+
+    // 同批询问各自保留原致死原因、减兵层和击杀来源。其他询问已支付的资源
+    // 不能再次选择，也不能让玩家在仍有替代牌时因选中旧选项而直接阵亡。
+    private void RefreshSharedLethalChoices()
+    {
+        if (!State.PendingPrompts.Any(p => p.Continuation == "effect-lethal-replacement")) return;
+        foreach (var prompt in State.PendingPrompts.Where(p => p.Continuation == "effect-lethal-replacement").ToArray())
+        {
+            var index = State.PendingPrompts.IndexOf(prompt);
+            if (index < 0) continue;
+            var controller = State.Players[prompt.PlayerIndex];
+            var card = FindOnField(controller, prompt.Data.GetValueOrDefault("cardInstanceId"), out _, out _);
+            if (card is null) continue;
+            var kind = prompt.Data.GetValueOrDefault("replacementKind");
+            if (kind is null)
+            {
+                if (card.CardId != "S02-0504" || controller.Morale.Any(m => m.IsGodPower && !m.Tapped))
+                    continue;
+            }
+            else
+            {
+                var available = CardLethalSubstitutionCandidates(controller, card, kind);
+                var spent = prompt.ValidChoices.Where(id => id != DeclineLethalSubstitution
+                    && !available.Any(candidate => candidate.InstanceId == id)).ToArray();
+                if (spent.Length == 0) continue;
+                if (prompt.ValidChoices.Count > spent.Length + 1)
+                {
+                    State.PendingPrompts[index] = WithoutSpentSubstitutes(prompt, spent);
+                    continue;
+                }
+            }
+
+            // 资源耗尽，走既有不发动路径。先验证配方，不能吞掉损坏的检查点。
+            _ = EffectLethalDefeatCause(prompt);
+            ValidateEffectLethalTroopsCancellationRecipe(prompt);
+            State.PendingPrompts.RemoveAt(index);
+            ResolveEffectLethalReplacement(prompt.PlayerIndex, prompt, kind is null ? "no" : DeclineLethalSubstitution);
+        }
+    }
+
+    // 已发送的玩家快照引用原选择与文案。替换整个询问，避免回写旧快照。
+    private static L12Prompt WithoutSpentSubstitutes(L12Prompt prompt, string[] spent)
+    {
+        var data = prompt.Data.Where(pair => !spent.Any(id => pair.Key == id
+            || pair.Key.StartsWith(id + ":", StringComparison.Ordinal))).ToDictionary();
+        if (data.TryGetValue("displayCardIds", out var displayed))
+            data["displayCardIds"] = string.Join('|', displayed.Split('|').Except(spent));
+        var presentation = prompt.Presentation;
+        return new L12Prompt
+        {
+            PromptId = prompt.PromptId, PlayerIndex = prompt.PlayerIndex, Kind = prompt.Kind, Text = prompt.Text,
+            MinChoose = prompt.MinChoose, MaxChoose = prompt.MaxChoose, IsPrivate = prompt.IsPrivate,
+            Continuation = prompt.Continuation, StackItemId = prompt.StackItemId,
+            ActivationId = prompt.ActivationId, SourceInstanceId = prompt.SourceInstanceId,
+            SourceCardId = prompt.SourceCardId, Step = prompt.Step, CreatedRevision = prompt.CreatedRevision,
+            Controller = prompt.Controller, Data = data,
+            ValidChoices = prompt.ValidChoices.Except(spent).ToList(),
+            ChoiceLabels = prompt.ChoiceLabels.Where(pair => !spent.Contains(pair.Key)).ToDictionary(),
+            HiddenChoiceMap = prompt.HiddenChoiceMap.Where(pair => !spent.Contains(pair.Key)).ToDictionary(),
+            Presentation = presentation is null ? null : new L12PromptPresentation
+            {
+                Title = presentation.Title, Situation = presentation.Situation, Instruction = presentation.Instruction,
+                WaitingSummary = presentation.WaitingSummary, PaymentStatus = presentation.PaymentStatus,
+                PaymentSummary = presentation.PaymentSummary, SubmissionConsequence = presentation.SubmissionConsequence,
+                ChoiceConsequences = presentation.ChoiceConsequences.Where(pair => !spent.Contains(pair.Key)).ToDictionary(),
+            },
+        };
+    }
+
     private const string LethalEventProtectionPrefix = "lethal-event-protected:";
 
     private string CardLethalSubstitutionKey(L12CardInstance protectedCard)
@@ -126,7 +207,8 @@ public sealed partial class L12GameEngine
                 .ToArray(),
             "kondo-field-discard" => PublicLegions(controller)
                 .Where(card => card.InstanceId != protectedCard.InstanceId
-                    && L12StructuredCardRules.IsStarterKondoReplacementSource(card.CardId))
+                    && L12StructuredCardRules.IsStarterKondoReplacementSource(card.CardId)
+                    && _lethalBatch?.Contains(card.InstanceId) != true)
                 .ToArray(),
             _ => [],
         };

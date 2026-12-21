@@ -370,9 +370,14 @@ public sealed partial class L12GameEngine
     {
         var owner = State.Players[item.Controller];
         var source = FindSource(item);
-        var target = FindPublicCard(targetId, out var targetOwner);
-        if (source is not null && target is not null && targetOwner == 1 - item.Controller
-            && target.CardType == "artifact" && owner.Resolving.Remove(source))
+        var opponent = State.Players[1 - item.Controller];
+        var target = new[] { opponent.Relic }.Concat(opponent.ExtraRelics)
+            .FirstOrDefault(card => card is { CardType: "artifact" } && card.InstanceId == targetId);
+        if (target is null)
+            RecordTargetSettlementFailure(item, targetId, "选择的圣物已不在对方圣物区");
+        else if (source is null || !owner.Resolving.Remove(source))
+            RecordResolutionFailure(item, "结算区中没有可叠放的〈神圣伽锁〉");
+        else
         {
             source.OwnerIndex = item.Controller;
             target.AttachedCards.Add(source);

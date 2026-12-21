@@ -10,7 +10,8 @@ function New-L12RulingPlan20261221 {
         [IO.File]::ReadAllText((Join-Path $PSScriptRoot '../docs/l12/RULE-RULINGS-20261221.json')))
     $draft = [System.Text.Json.Nodes.JsonNode]::Parse($State.draftValue)
     $public = [System.Text.Json.Nodes.JsonNode]::Parse($State.publishedValue)
-    if ($manifest['entries'].Count -ne 12) { throw '裁定清单条数不符' }
+    $expectedCount = 13
+    if ($manifest['entries'].Count -ne $expectedCount) { throw '裁定清单条数不符' }
 
     function Get-RulingIndex($document) {
         if ($document['schemaVersion'].ToString() -ne '2' -or
@@ -23,7 +24,7 @@ function New-L12RulingPlan20261221 {
     $publicIndex = Get-RulingIndex $public
     $targets = [Collections.Generic.List[object]]::new()
     $added = 0
-    for ($n = 1; $n -le 12; $n++) {
+    for ($n = 1; $n -le $expectedCount; $n++) {
         $entry = $manifest['entries'][$n-1]
         $id = 'L12-QA-20261221-{0:d2}' -f $n
         $status = if ($n -le 2) { 'published' } else { 'pending' }
