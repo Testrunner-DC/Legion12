@@ -170,6 +170,8 @@ watch([directoryError, () => props.actionError], ([directory, action]) => {
   }
 }, { flush: 'post' })
 
+const selectorTitle = computed(() => props.mode === 'tournament'
+  ? (props.currentDeckId ? '更换参赛牌库' : '选择参赛牌库') : '更换牌库')
 const modeLabel = computed(() => ({
   ranked: '排位匹配',
   casual: '休闲匹配',
@@ -251,9 +253,9 @@ function confirm() {
   <Teleport :to="props.teleportTarget || landscapeTeleportTarget()">
     <div v-if="open" class="saved-deck-selector-mask" data-ui-contract="l12-saved-deck-selector"
       @click.self="cancel">
-      <section ref="dialog" class="saved-deck-selector" role="dialog" aria-modal="true" :aria-label="`${modeLabel}更换牌库`">
+      <section ref="dialog" class="saved-deck-selector" role="dialog" aria-modal="true" :aria-label="`${modeLabel} · ${selectorTitle}`">
         <header>
-          <div><small>SAVED DECKS · {{ modeLabel }}</small><h2>更换牌库</h2></div>
+          <div><small>SAVED DECKS · {{ modeLabel }}</small><h2>{{ selectorTitle }}</h2></div>
           <button type="button" aria-label="取消更换牌库" @click="cancel">×</button>
         </header>
 

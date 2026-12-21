@@ -424,6 +424,46 @@ const tests = [
     assert.equal(net.l12State.game, null, 'receipt recovery must not fabricate or expose a privileged snapshot')
     net.disconnect()
   }],
+  ['match queue: repeat clicks, cancellation race, exact practice snapshot and owner', async () => {
+    installBrowserEnvironment({ 'l12-auth-token': 'local-queue' })
+    const net = await loadNetModule(), connected = net.connect(), socket = FakeWebSocket.instances[0]
+    socket.open()
+    socket.receive({ type:'session', sessionId:'local-session', accountId:'player', connectionGeneration:110 })
+    socket.receive({ type:'effectiveOperationsPolicy', policy:{maintenance:{active:false}} })
+    socket.receive({ type:'recoveryComplete', connectionGeneration:110 })
+    await connected
+    const deck = { name:'Private',id:'not-carried',masterId:'master',cardIds:['one','two'],moraleIds:['m'],specialIds:['t'] }
+    net.joinMatchmaking('casual',deck)
+    net.joinMatchmaking('ranked',deck)
+    deck.cardIds.pop()
+    assert.equal(socket.sent.filter(x=>JSON.parse(x).type==='joinMatchmaking').length,1)
+    socket.receive({type:'matchmakingState',queued:true,mode:'casual'})
+    net.cancelMatchmaking()
+    net.cancelMatchmaking()
+    assert.equal(socket.sent.filter(x=>JSON.parse(x).type==='cancelMatchmaking').length,1)
+    const found = {type:'matchmakingFound',mode:'casual',roomCode:'MATCH1',matchId:'own'}
+    socket.receive(found)
+    socket.receive(found)
+    socket.receive({type:'matchmakingState',queued:false})
+    socket.receive({type:'matchmakingState',queued:true,mode:'ranked'})
+    assert.equal(net.l12State.matchmaking,null)
+    assert.equal(net.l12State.matchFound.matchId,'own')
+    const state = {matchId:'own',roomCode:'MATCH1',revision:1,phase:'GameOver',you:0,
+      players:[{master:{masterId:'master'}},{master:{masterId:'other'}}],recentEvents:[],lastAction:null}
+    socket.receive({type:'roomState',roomCode:'MATCH1',started:true,yourPlayerIndex:0,players:[]})
+    socket.receive({type:'gameState',spectating:false,state})
+    assert.equal(net.completedMatchPractice('another'),undefined)
+    const copy = net.completedMatchPractice('player')
+    assert.deepEqual([...copy.cardIds],['one','two'])
+    assert.equal(copy.id,undefined)
+    assert.notEqual(copy.name,deck.name)
+    const completed = net.l12State.game
+    net.l12State.game = { ...completed, matchId: 'different' }
+    assert.equal(net.completedMatchPractice('player'),undefined)
+    net.l12State.game = completed
+    net.leaveRoom()
+    assert.equal(net.completedMatchPractice('player'),undefined)
+  }],
   ['spectator matchmaking retires the old observation before accepting the new player snapshot', async () => {
     installBrowserEnvironment({ 'l12-auth-token': 'spectator-queue-token' })
     const net = await loadNetModule(), connected = net.connect(), socket = FakeWebSocket.instances[0]

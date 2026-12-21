@@ -659,6 +659,8 @@ export const l12State = reactive({
   resourceRevisions: {} as Record<string, number>,
   friendInvitation: null as null | { invitationId: string; roomCode: string; fromAccountId: string; fromName: string },
   outgoingFriendInvitation: null as null | { invitationId: string; roomCode: string; targetAccountId: string },
+  matchRequest: '' as '' | 'joining' | 'cancelling',
+  queueDeckName: '',
   matchmaking: null as null | { queued: boolean; mode?: 'ranked' | 'casual'; joinedAt?: string },
   matchFound: null as null | { mode?: 'ranked' | 'casual'; roomCode: string; matchId?: string },
   rankedSettlement: null as RankedSettlement | null,
@@ -937,6 +939,7 @@ export function connect(): Promise<void> {
           seenTournamentNoticeIds.clear()
           l12State.tournamentNotices = []
         }
+        if (l12State.accountId !== nextAccountId || l12State.sessionId !== nextSessionId) finishMatchRequest(true)
         if (l12State.accountId !== nextAccountId) retiredObservation = null
         if (l12State.accountId !== nextAccountId || l12State.sessionId !== nextSessionId) l12State.tutorial = null
         cancelResourceFallback()
@@ -1141,6 +1144,9 @@ export function connect(): Promise<void> {
       }
       else if (message.type === 'matchmakingState') {
         if (!message.queued && l12State.matchFound) return
+        if (l12State.matchFound || (l12State.game && !l12State.spectating)) return
+        if (!message.queued || l12State.matchRequest !== 'cancelling')
+          finishMatchRequest(!message.queued || (!!message.mode && message.mode !== submittedMatch?.mode))
         l12State.matchmaking = message.queued ? message : null
         if (message.queued) startMatchmakingPolling()
         else clearMatchmakingPolling()
@@ -1151,6 +1157,10 @@ export function connect(): Promise<void> {
       }
       else if (message.type === 'matchmakingFound') {
         if (l12State.matchFound?.matchId === message.matchId) return
+        finishMatchRequest()
+        l12State.queueDeckName = ''
+        if (submittedMatch && !submittedMatch.matchId && message.matchId && submittedMatch.mode === message.mode)
+          submittedMatch.matchId = message.matchId
         clearMatchmakingPolling()
         l12State.matchmaking = null
         if (l12State.game?.matchId === message.matchId && !l12State.spectating) return
@@ -1161,6 +1171,7 @@ export function connect(): Promise<void> {
         requestMatchedState(socket, replaceBrokenSnapshotConnection)
       }
       else if (message.type === 'matchmakingRejected') {
+        finishMatchRequest(true)
         const wasRecoveringMatch = Boolean(l12State.matchFound)
         clearMatchmakingPolling()
         clearMatchmakingRecovery()
@@ -1173,6 +1184,7 @@ export function connect(): Promise<void> {
         l12State.notice = message.message || '匹配请求未能完成'
       }
       else if (message.type === 'roomLeft' || message.type === 'roomClosed') {
+        if (submittedMatch?.matchId) finishMatchRequest(true)
         retiredObservation = null
         if (l12State.game) chatResource.retireOpponent(l12State.game.matchId)
         clearMatchmakingRecovery()
@@ -1383,6 +1395,7 @@ export function connect(): Promise<void> {
         clearHeartbeat()
         clearMatchmakingPolling()
         clearMatchmakingRecovery()
+        finishMatchRequest(true)
         l12State.matchmaking = null
         l12State.socket = null
         lastGameStateEnvelope = null
@@ -1462,6 +1475,7 @@ export function disconnect() {
   l12State.status = 'offline'
   l12State.recoveryPhase = 'idle'
   l12State.connectionIssue = 'none'
+  finishMatchRequest(true)
   l12State.sessionId = ''
   l12State.accountId = ''
   l12State.presence = []
@@ -1553,8 +1567,54 @@ export function createTutorial(lessonId: TutorialLessonId, onCreated?: (current:
   return requestId
 }
 export const joinRoom = (roomCode: string) => { l12State.spectating = false; l12State.leavingRoom = false; send({ type: 'joinRoom', roomCode }) }
-export const joinMatchmaking = (mode: 'ranked' | 'casual', deck?: SavedL12Deck) => send({ type: 'joinMatchmaking', mode, deck })
-export const cancelMatchmaking = () => { clearMatchmakingPolling(); send({ type: 'cancelMatchmaking' }) }
+// Only the exact main/morale/special snapshot submitted on this connection can be reused.
+let submittedMatch: { account: string; session: string; mode: 'ranked' | 'casual'; deck: SavedL12Deck; matchId?: string } | undefined
+let matchCheck: number | undefined
+function finishMatchRequest(discard = false) {
+  if (matchCheck !== undefined) window.clearTimeout(matchCheck)
+  matchCheck = undefined
+  l12State.matchRequest = ''
+  if (discard) { submittedMatch = undefined; l12State.queueDeckName = '' }
+}
+function awaitMatchReply(request: 'joining' | 'cancelling') {
+  finishMatchRequest()
+  l12State.matchRequest = request
+  const socket = l12State.socket
+  matchCheck = window.setTimeout(() => {
+    if (socket !== l12State.socket || !l12State.matchRequest) return
+    finishMatchRequest()
+    if (!l12State.matchFound && socket?.readyState === WebSocket.OPEN)
+      send({type:'pollMatchmaking'})
+  }, 8000)
+}
+export function completedMatchPractice(accountId: string | undefined) {
+  const source = submittedMatch, game = l12State.game
+  if (!source || !accountId || source.account !== accountId || l12State.accountId !== accountId ||
+    source.session !== l12State.sessionId || l12State.spectating || l12State.leavingRoom ||
+    !game?.matchId || source.matchId !== game.matchId || game.phase !== 'GameOver' ||
+    game.tournamentId || l12State.room?.sandbox || game.players[game.you]?.master.masterId !== source.deck.masterId) return
+  return source.deck
+}
+export const joinMatchmaking = (mode: 'ranked' | 'casual', deck?: SavedL12Deck) => {
+  if (l12State.matchmaking?.queued || l12State.matchFound || l12State.matchRequest) return
+  if (l12State.socket?.readyState !== WebSocket.OPEN) { l12State.notice = '尚未连接服务器'; return }
+  finishMatchRequest(true)
+  send({ type: 'joinMatchmaking', mode, deck })
+  if (deck && l12State.accountId && l12State.sessionId) {
+    submittedMatch = { account: l12State.accountId, session:l12State.sessionId, mode, deck:{
+      name:'本局练习', masterId:deck.masterId, cardIds:[...deck.cardIds],
+      moraleIds:[...deck.moraleIds], specialIds:[...(deck.specialIds ?? [])], updatedAt:deck.updatedAt,
+    }}
+    l12State.queueDeckName = deck.name
+  }
+  awaitMatchReply('joining')
+}
+export const cancelMatchmaking = () => {
+  if (!l12State.matchmaking?.queued || l12State.matchRequest || l12State.matchFound) return
+  if (l12State.socket?.readyState !== WebSocket.OPEN) { l12State.notice = '尚未连接服务器'; return }
+  send({ type: 'cancelMatchmaking' })
+  awaitMatchReply('cancelling')
+}
 export const enterTournamentMatch = (tournamentId: string, matchId: string) => {
   l12State.spectating = false
   l12State.leavingRoom = false

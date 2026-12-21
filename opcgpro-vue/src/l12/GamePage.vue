@@ -19,10 +19,11 @@ import OsirisVictorySequence from './game/OsirisVictorySequence.vue'
 import RankedBroadcastTicker from './site/RankedBroadcastTicker.vue'
 import L12SettingsModal from './site/L12SettingsModal.vue'
 import { closeSettingsAndRestore, openBugFeedbackFromSettings, rememberSettingsOpener } from './site/bugFeedbackEntry'
+import { stageLabTrial } from './labTrial'
 import { gameAction, l12State, leaveRoom } from './net'
-import { connect, createTutorial, send } from './net'
+import { completedMatchPractice, connect, createTutorial, send } from './net'
 import { tournamentRoomLoadingState } from './tournamentRoomLoadingState'
-import { platformState } from './platform'
+import { authState, platformState } from './platform'
 import { tutorialSceneSequence, guidedTutorialPersistenceState, loadGuidedTutorialProgress, recordGuidedSceneReview, retryGuidedTutorialProgress } from './tutorial/tutorialProgress'
 import SoloResult from './tutorial/SoloResult.vue'
 import { challengeId, currentPractice, practiceCreated, practiceFrom, type Practice } from './tutorial/tutorialPractice'
@@ -396,6 +397,21 @@ function surrender() {
   if (!game.value || game.value.phase === 'GameOver' || !window.confirm('确定要投降并结束本局对战吗？')) return
   gameAction({ type: 'surrender' })
 }
+const practiceSnapshot = computed(() => {
+  const account = platformState.account
+  if (!authState.verified || !platformState.token || !account || account.disabled || account.deleted
+    || account.mustChangePassword || account.mustChangeUsername || !reportEnabled.value || sample.value) return
+  return completedMatchPractice(account.id)
+})
+function practiceMatchDeck() {
+  const account = platformState.account
+  if (!practiceSnapshot.value || !account || l12State.leavingRoom) return
+  const deck = completedMatchPractice(account.id)
+  if (!deck) return
+  const lab = stageLabTrial(account.id, platformState.token, deck)
+  leaveRoom()
+  void router.push({name:'sandbox',query:{lab}})
+}
 function returnToLobby() {
   if (sample.value) { leaveSample(); return }
   if (tutorial.value?.lessonId === 'finale' && tutorial.value.status === 'completed') {
@@ -512,6 +528,7 @@ async function retryGameLoad() {
         data-ui-contract="manual-game-over-exit" role="dialog" aria-modal="true" aria-label="对局结果">
         <button class="game-over-minimize" type="button" aria-label="最小化对局结果" @click="gameOverMinimized = true">—</button>
         <BattleResult v-if="reportEnabled" :key="game.matchId" :game="game" :reason="playerFacingWinnerReason"
+          :can-practice="!!practiceSnapshot" @practice="practiceMatchDeck"
           :skip-intro="minimizedReportId === game.matchId"
           :title="gameOverTitle(game, false, Boolean(agreedDraw))"
           :mode="settlement || l12State.room?.options?.matchModeId === 'ranked' ? '排位匹配' : game.tournamentId ? '赛事对局' : l12State.room?.sandbox ? '测试沙盒' : '对局结算'">

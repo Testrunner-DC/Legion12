@@ -11,3 +11,10 @@ export function homeCanContinueGame(accountId: string | undefined, verified: boo
     && !connection.leavingRoom && Boolean(connection.game?.matchId)
     && connection.game?.phase !== 'GameOver'
 }
+
+// No background reads. A notice only points to the event, which rechecks the seat.
+export function homeFollowUp(verified: boolean, busy: boolean, pairing: boolean, done: number, length: number) {
+  if (!verified || busy) return ''
+  if (pairing) return 'pairings'
+  return Number.isInteger(done) && done > 0 && done < length ? 'tutorial' : ''
+}

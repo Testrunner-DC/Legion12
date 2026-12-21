@@ -268,7 +268,7 @@ async function activeParticipantFlow(page, port) {
   const touches = {}
   touches.register = await tapControl(page.getByRole('button', { name: '报名（暂不提交牌库）', exact: true }), '报名')
   await page.getByText('报名成功；牌组将在赛前签到时锁定', { exact: true }).waitFor()
-  touches.openDeckSelector = await tapControl(page.getByRole('button', { name: '选择本人牌库', exact: true }), '打开本人牌库选择器')
+  touches.openDeckSelector = await tapControl(page.getByRole('button', { name: '从我的牌库选择', exact: true }), '打开本人牌库选择器')
   const search = page.getByLabel('搜索牌库')
   await search.fill('移动秩序')
   touches.search = await tapControl(page.getByRole('button', { name: '搜索', exact: true }), '搜索牌库')
@@ -309,7 +309,7 @@ async function supplementDropFlow(page, port) {
   assert.equal(await page.getByRole('button', { name: '报名（暂不提交牌库）' }).count(), 0)
   await page.evaluate(() => window.__tournamentQa.openSupplement())
   await page.getByRole('heading', { name: '补录中', exact: true }).waitFor()
-  touches.openDeckSelector = await tapControl(page.getByRole('button', { name: '选择本人牌库', exact: true }), '补录打开牌库选择器')
+  touches.openDeckSelector = await tapControl(page.getByRole('button', { name: '从我的牌库选择', exact: true }), '补录打开牌库选择器')
   await page.getByLabel('搜索牌库').fill('移动秩序')
   await tapControl(page.getByRole('button', { name: '搜索', exact: true }), '搜索补录牌库')
   await tapControl(page.locator('.selector-list > button').filter({ hasText: '移动秩序牌组' }), '选择补录本人牌库')

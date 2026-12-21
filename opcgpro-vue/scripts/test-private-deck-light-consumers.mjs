@@ -255,7 +255,7 @@ function selectorInstance(mounted) {
   return instance
 }
 async function openSelector(mounted) {
-  clickButton(mounted, mounted.state.selectedDeck ? `已选：${mounted.state.selectedDeck.name}` : '选择本人牌库')
+  clickButton(mounted, mounted.state.selectedDeck ? `已选：${mounted.state.selectedDeck.name}` : '从我的牌库选择')
   await flush()
   const instance = selectorInstance(mounted)
   assert.equal(instance.props.open, true)
@@ -497,6 +497,7 @@ function homeComponent() {
     vue, '@/l12/platform': { authState, platformState }, '@/l12/decks': deckModule,
     '@/l12/net': netModule,
     './homeRevisit': homeRevisitModule,
+    '../tutorial/tutorialProgress': { loadGuidedTutorialProgress: () => ({done:0}), tutorialSceneSequence:['first','second'] },
     'vue-router': routeModule,
   })
 }
@@ -630,7 +631,7 @@ await check('guest tournament surfaces never read the private deck directory', a
   const detail = mount(tournamentDetailComponent()); const workbench = mount(tournamentWorkbenchComponent(), { adminMode: false })
   await flush()
   assert.equal(selectorInstance(detail).props.open, false)
-  assert.equal(hostNodes(detail.rootNode).some(node => node.type === 'button' && nodeText(node).includes('选择本人牌库')), false)
+  assert.equal(hostNodes(detail.rootNode).some(node => node.type === 'button' && nodeText(node).includes('从我的牌库选择')), false)
   detail.unmount(); workbench.unmount()
   assert.equal(requests.length, 0)
 })
@@ -1006,7 +1007,7 @@ for (const status of ['dropped', 'removed']) await check(`historical ${status} s
   const text = nodeText(mounted.rootNode)
   assert.match(text, status === 'dropped' ? /已退出赛事/ : /已被移出/)
   assert.equal(text.includes('开赛前请完成签到并锁定牌组'), false)
-  for (const label of ['退出赛事', '选择本人牌库', '签到并锁定牌库', '报名（暂不提交牌库）'])
+  for (const label of ['退出赛事', '从我的牌库选择', '签到并锁定牌库', '报名（暂不提交牌库）'])
     assert.equal(hostNodes(mounted.rootNode).some(node => node.type === 'button' && nodeText(node) === label), false)
   assert.equal(mounted.state.me.accountId, 'account-A'); assert.equal(mounted.state.me[status], true)
   assert.equal(mounted.state.canOrganize, true); assert.equal(mounted.state.canViewManage, true)
@@ -1035,7 +1036,7 @@ await check('unregistered organizer joins explicitly, legacy waitlist and seated
       assert.equal(mounted.state.me.accountId, 'account-A')
     } else {
       assert.match(nodeText(mounted.rootNode), status.startsWith('waitlisted') ? /历史候补记录/ : /赛前签到已完成/)
-      assert.equal(hostNodes(mounted.rootNode).some(node => node.type === 'button' && nodeText(node) === '选择本人牌库'), false)
+      assert.equal(hostNodes(mounted.rootNode).some(node => node.type === 'button' && nodeText(node) === '从我的牌库选择'), false)
       if (status === 'waitlisted-checked-in') assert.doesNotMatch(nodeText(mounted.rootNode), /自动递补/)
       clickButton(mounted, '退出赛事'); await flush(); clickButton(mounted, '确认退出赛事'); await flush()
       assert.deepEqual(registrationActions, [['drop', 'tournament-A', 5]])
@@ -1060,7 +1061,7 @@ await check('full, closed and ineligible entries reject ordinary registration, c
     try {
       await flush()
       const buttons = hostNodes(mounted.rootNode).filter(node => node.type === 'button').map(nodeText)
-      for (const label of ['报名（暂不提交牌库）', '选择本人牌库', '申请补录并锁定牌库', '签到并锁定牌库'])
+      for (const label of ['报名（暂不提交牌库）', '从我的牌库选择', '申请补录并锁定牌库', '签到并锁定牌库'])
         assert(!buttons.includes(label), label)
       mounted.state.register(); mounted.state.confirmDeckSelection(summary()); mounted.state.preCheckIn()
       mounted.state.joinSupplement(); await flush()
