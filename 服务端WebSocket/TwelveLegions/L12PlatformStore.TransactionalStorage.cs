@@ -1976,23 +1976,34 @@ public sealed partial class L12PlatformStore
         if (string.Equals(encoding, "UTF-8", StringComparison.Ordinal))
         {
             using var metric = L12PlatformOperationMetrics.Measure(L12PlatformOperationPhase.SnapshotSerialize);
-            using var measured = new CoreSnapshotHashStream();
             var options = CoreWriteOptions(data);
-            if (reserveSuffix && data.BusinessVersion.HasValue && !ReferenceEquals(options, TailOptions)
-                && LargeVersionHistory(data))
+            var canReserve = reserveSuffix && data.BusinessVersion.HasValue;
+            if (canReserve && !ReferenceEquals(options, TailOptions) && LargeVersionHistory(data))
                 options = TailOptions;
-            JsonSerializer.Serialize(measured, data, options);
-            if (reserveSuffix && measured.Length >= LargeCoreBytes && data.BusinessVersion.HasValue)
+
+            // Only the tentative ordinary layout may be discarded. The final
+            // layout is always measured and checked again during the SQL write.
+            var probe = canReserve && !ReferenceEquals(options, TailOptions);
+            using var measured = new CoreSnapshotHashStream { StopAtLargeCore = probe };
+            try
             {
-                using var ordered = ReferenceEquals(options, TailOptions) ? null : new CoreSnapshotHashStream();
-                if (ordered is not null) JsonSerializer.Serialize(ordered, data, TailOptions);
-                var body = ordered ?? measured;
-                body.Write(SuffixReserve);
-                return new(new StreamedCoreSnapshot(data, checked((int)body.Length), true), body.Checksum());
+                JsonSerializer.Serialize(measured, data, options);
             }
-            return new(new StreamedCoreSnapshot(data, checked((int)measured.Length)), measured.Checksum());
+            catch (LargeCoreDetectedException) when (probe)
+            {
+                using var ordered = new CoreSnapshotHashStream();
+                JsonSerializer.Serialize(ordered, data, TailOptions);
+                return Finish(ordered, reserve: true);
+            }
+            return Finish(measured, canReserve && measured.Length >= LargeCoreBytes);
         }
         return SerializeCoreSnapshot(data, encoding ?? string.Empty);
+
+        CoreSnapshot Finish(CoreSnapshotHashStream body, bool reserve)
+        {
+            if (reserve) body.Write(SuffixReserve);
+            return new(new StreamedCoreSnapshot(data, checked((int)body.Length), reserve), body.Checksum());
+        }
     }
 
     private static CoreSnapshot SerializeCoreSnapshot(DataFile data, string databaseEncoding)

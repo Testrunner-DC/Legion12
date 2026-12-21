@@ -537,6 +537,44 @@ public sealed class PlatformCoreSnapshotMemoryTests(ITestOutputHelper output)
         command.ExecuteNonQuery();
     }
 
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void OrdinaryProbeSwitchesAtExactUtf8BoundaryAndStillChecksSecondPass(int offset)
+    {
+        using var fixture = new RankedIdentityFixture();
+        var data = Data(fixture.Store);
+        var content = Content(data);
+        content["边界🙂"] = "中文";
+        content["fill"] = "";
+        content["last"] = "A";
+        int target = 4 * 1024 * 1024 + offset;
+        content["fill"] = new string('x', target - Encoding.UTF8.GetByteCount(LegacySnapshot(data)));
+        var plain = LegacySnapshot(data);
+        Assert.Equal(target, Encoding.UTF8.GetByteCount(plain));
+        var tail = (JsonSerializerOptions)typeof(L12PlatformStore).GetField("TailOptions", PrivateStatic)!.GetValue(null)!;
+        var expected = offset < 0 ? plain : JsonSerializer.Serialize(data, tail) + new string(' ', 32 * 1024);
+        using var db = Open(fixture.Store.TransactionalStoragePath);
+        var prior = RequiredScalarText(db, "SELECT snapshot_sha256 FROM platform_state");
+        using var tx = db.BeginTransaction();
+        var measured = StaticMethod("MeasureCoreSnapshot", 4).Invoke(null, [data, db, tx, true])!;
+        Assert.Equal(LegacyChecksum(expected), Checksum(measured));
+        Assert.Equal(LegacyChecksum(plain), Checksum(PrepareCoreSnapshot(data, db, tx)));
+        var upsert = StaticMethod("UpsertSnapshot", 6);
+        upsert.Invoke(null, [db, tx, measured, Checksum(measured), "test", data]);
+        using var read = db.CreateCommand();
+        read.Transaction = tx;
+        read.CommandText = "SELECT snapshot_json FROM platform_state";
+        Assert.Equal(expected, (string)read.ExecuteScalar()!);
+        content["last"] = "B";
+        var failure = Assert.Throws<TargetInvocationException>(() =>
+            upsert.Invoke(null, [db, tx, measured, Checksum(measured), "test", data]));
+        Assert.IsType<InvalidDataException>(failure.InnerException);
+        tx.Rollback();
+        Assert.Equal(prior, RequiredScalarText(db, "SELECT snapshot_sha256 FROM platform_state"));
+    }
+
     private static object Data(L12PlatformStore store)
         => typeof(L12PlatformStore).GetProperty("_data", PrivateInstance)!.GetValue(store)!;
 
