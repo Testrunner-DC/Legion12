@@ -117,6 +117,45 @@ public sealed class PartitionedSnapshotTests(Xunit.Abstractions.ITestOutputHelpe
         Assert.True(JsonElement.DeepEquals(expected, actual.RootElement));
     }
 
+    [Fact]
+    public void ProfileProofIncludesEveryFieldAndKeepsThePersistedSchema()
+    {
+        using var f = new RankedIdentityFixture();
+        var facts = Rows(f.Store, "RankedSettlementProfileFacts");
+        var fact = Activator.CreateInstance(facts.GetType().GetGenericArguments()[0], nonPublic: true)!;
+        facts.Add(fact);
+        var hash = typeof(L12PlatformStore).GetMethod("HistoryHash", BindingFlags.Static | BindingFlags.NonPublic)!;
+        string Digest() => (string)hash.Invoke(null, [State(f.Store)])!;
+        var baseline = Digest();
+        var observed = new HashSet<string>();
+        foreach (var slot in new[] { "FirstBefore", "FirstAfter", "SecondBefore", "SecondAfter" })
+        {
+            var row = fact.GetType().GetProperty(slot)!.GetValue(fact)!;
+            foreach (var field in row.GetType().GetProperties())
+            {
+                var previous = field.GetValue(row);
+                object sentinel = field.PropertyType switch
+                {
+                    var t when t == typeof(string) => "档案",
+                    var t when t == typeof(int) => 17,
+                    var t when t == typeof(bool) => true,
+                    var t when t == typeof(double) => -0d,
+                    _ => throw new InvalidOperationException("Unhandled proof field " + field.Name),
+                };
+                field.SetValue(row, sentinel);
+                Assert.True(observed.Add(Digest()), slot + "." + field.Name);
+                field.SetValue(row, previous);
+                Assert.Equal(baseline, Digest());
+            }
+        }
+        Assert.DoesNotContain(baseline, observed);
+        var options = (JsonSerializerOptions)typeof(L12PlatformStore)
+            .GetField("TailOptions", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        var persisted = JsonSerializer.SerializeToElement(State(f.Store), options);
+        var saved = persisted.GetProperty("RankedSettlementProfileFacts")[0];
+        Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(fact), saved));
+    }
+
     private static void SeedHistory(L12PlatformStore store)
     {
         var commands = Rows(store, "AdminCommands");

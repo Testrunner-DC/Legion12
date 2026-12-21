@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-perf-site-batch",
+  "date": "2026-12-21",
+  "audience": "internal",
+  "reason": "调整后台统计提交方式和排位档案进程内校验。玩家可见内容、计数口径、权限及游戏规则不变。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.PartitionedSnapshot.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.GlobalAnalytics.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.cs"
+  ]
+}

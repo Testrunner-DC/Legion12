@@ -149,6 +149,159 @@ public sealed class GlobalAnalyticsDateAndPeakTests
         fixture.Passed = true;
     }
 
+    private static SemaphoreSlim WriterGate(MatchRecorder recorder) =>
+        (SemaphoreSlim)typeof(MatchRecorder).GetField("_appendWriteGate",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(recorder)!;
+
+    [Fact]
+    public async Task SiteBurstKeepsArrivalDayFirstPeakAndCountsWhileCancellingOnlyQueuedVisits()
+    {
+        await using var f = await Fixture.CreateAsync();
+        var gate = WriterGate(f.Recorder);
+        int commits = 0;
+        f.Recorder.StorageFailureInjector = stage =>
+        {
+            if (stage == "before-site-commit") Interlocked.Increment(ref commits);
+        };
+        using var cancel = new CancellationTokenSource();
+        var initial = f.Now = new(2026, 9, 20, 23, 59, 58, TimeSpan.Zero);
+        var visits = new List<Task>();
+        await gate.WaitAsync();
+        try
+        {
+            visits.Add(f.Recorder.RecordSiteActivityAsync("player", "/news?x=1", 9));
+            var ignored = f.Recorder.RecordSiteActivityAsync("cancelled", "/news", 99, cancel.Token);
+            f.Now = initial.AddSeconds(1);
+            visits.Add(f.Recorder.RecordSiteActivityAsync("player", "/news", 9));
+            visits.Add(f.Recorder.RecordSiteActivityAsync(null, "/news", 4));
+            f.Now = initial.AddSeconds(3);
+            visits.Add(f.Recorder.RecordSiteActivityAsync("player", "/news", 5));
+            visits.Add(f.Recorder.RecordSiteActivityAsync("player", null, 6));
+            cancel.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ignored.WaitAsync(TimeSpan.FromSeconds(3)));
+            Assert.All(visits, task => Assert.False(task.IsCompleted));
+        }
+        finally { gate.Release(); }
+        await Task.WhenAll(visits).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(1, commits);
+        var report = await f.Recorder.ReadGlobalAnalyticsAsync(new(2026, 9, 20), new(2026, 9, 21), []);
+        var first = Assert.Single(report.Days, day => day.PeakOnline == 9);
+        Assert.Equal(initial, DateTimeOffset.Parse(first.PeakOnlineAt!));
+        Assert.Equal(3, first.PageViews);
+        Assert.Equal(1, first.UniqueVisitors);
+        Assert.Equal(1, first.DailyActiveUsers);
+        var second = Assert.Single(report.Days, day => day.PeakOnline == 6);
+        Assert.Equal(1, second.PageViews);
+        Assert.Equal(1, second.UniqueVisitors);
+        f.Passed = true;
+    }
+
+    [Fact]
+    public async Task SiteBatchFailureRollsBackAllRowsAndFollowingBatchStillCommits()
+    {
+        await using var f = await Fixture.CreateAsync();
+        int attempts = 0;
+        f.Recorder.StorageFailureInjector = stage =>
+        {
+            if (stage == "before-site-commit" && Interlocked.Increment(ref attempts) == 1)
+                throw new IOException("synthetic activity rollback");
+        };
+        var gate = WriterGate(f.Recorder);
+        Task[] visits;
+        await gate.WaitAsync();
+        try
+        {
+            visits = Enumerable.Range(0, 9)
+                .Select(i => f.Recorder.RecordSiteActivityAsync("p" + i, "/cards", 20 - i)).ToArray();
+        }
+        finally { gate.Release(); }
+        foreach (var task in visits.Take(8)) await Assert.ThrowsAsync<IOException>(() => task);
+        await visits[8].WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(2, attempts);
+        var report = await f.Recorder.ReadGlobalAnalyticsAsync(new(2026, 9, 20), new(2026, 9, 20), []);
+        var day = Assert.Single(report.Days);
+        Assert.Equal(1, day.PageViews);
+        Assert.Equal(1, day.UniqueVisitors);
+        Assert.Equal(1, day.DailyActiveUsers);
+        Assert.Equal(12, day.PeakOnline);
+        f.Passed = true;
+    }
+
+    [Fact]
+    public async Task SiteChannelBackpressureAndShutdownDrainAcceptedVisitsWithoutReplaying()
+    {
+        await using var f = await Fixture.CreateAsync();
+        var gate = WriterGate(f.Recorder);
+        using var cancel = new CancellationTokenSource();
+        Task[] visits;
+        Task drain;
+        await gate.WaitAsync();
+        try
+        {
+            visits = Enumerable.Range(0, 128)
+                .Select(i => f.Recorder.RecordSiteActivityAsync("player", "/news", i)).ToArray();
+            var waiting = f.Recorder.RecordSiteActivityAsync("overflow", "/news", 500, cancel.Token);
+            cancel.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(3)));
+            drain = f.Recorder.DisposeAsync().AsTask();
+            Assert.False(drain.IsCompleted);
+            await Assert.ThrowsAsync<ObjectDisposedException>(() =>
+                f.Recorder.RecordSiteActivityAsync("late", "/news", 500));
+        }
+        finally { gate.Release(); }
+        await Task.WhenAll(visits.Append(drain)).WaitAsync(TimeSpan.FromSeconds(8));
+        Assert.Equal(1, gate.CurrentCount);
+        f.Recorder = new MatchRecorder(f.DatabasePath, () => f.Now);
+        await f.Recorder.InitializeAsync();
+        var report = await f.Recorder.ReadGlobalAnalyticsAsync(new(2026, 9, 20), new(2026, 9, 20), []);
+        var day = Assert.Single(report.Days);
+        Assert.Equal(128, day.PageViews);
+        Assert.Equal(1, day.UniqueVisitors);
+        Assert.Equal(127, day.PeakOnline);
+        f.Passed = true;
+    }
+
+    [Fact]
+    public async Task LateCancellationCannotUndoClaimedNeighbours()
+    {
+        await using var f = await Fixture.CreateAsync();
+        using var cancel = new CancellationTokenSource();
+        var gate = WriterGate(f.Recorder);
+        f.Recorder.StorageFailureInjector = stage =>
+        {
+            if (stage == "before-site-commit") cancel.Cancel();
+        };
+        Task first, second;
+        await gate.WaitAsync();
+        try
+        {
+            first = f.Recorder.RecordSiteActivityAsync("one", "/news", 2, cancel.Token);
+            second = f.Recorder.RecordSiteActivityAsync("two", "/news", 3);
+        }
+        finally { gate.Release(); }
+        await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(cancel.IsCancellationRequested);
+        var report = await f.Recorder.ReadGlobalAnalyticsAsync(new(2026, 9, 20), new(2026, 9, 20), []);
+        var day = Assert.Single(report.Days);
+        Assert.Equal(2, day.PageViews);
+        Assert.Equal(2, day.UniqueVisitors);
+        f.Passed = true;
+    }
+
+    [Fact]
+    public async Task RealHttpPageViewsAreDurableWhenAcknowledgedAndKeepAnonymousVisitsSeparate()
+    {
+        await using var f = await Fixture.CreateAsync();
+        await f.StartHttpAsync();
+        await Task.WhenAll(Enumerable.Range(0, 24).Select(i => f.VisitAsync(i % 2 == 0 ? f.PlayerToken : null)));
+        var report = await f.Recorder.ReadGlobalAnalyticsAsync(new(2026, 9, 20), new(2026, 9, 20), []);
+        var day = Assert.Single(report.Days);
+        Assert.Equal(24, day.PageViews);
+        Assert.Equal(1, day.UniqueVisitors);
+        Assert.Equal(1, day.DailyActiveUsers);
+        f.Passed = true;
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private readonly string _root = Path.Combine(Path.GetTempPath(), "l12-global-analytics-" + Guid.NewGuid().ToString("N"));
@@ -184,6 +337,16 @@ public sealed class GlobalAnalyticsDateAndPeakTests
             _server = new(new L12RoomManager(catalog, Recorder, store), Recorder, store, catalog);
             await _server.StartAsync(0);
             _client = new HttpClient { BaseAddress = new Uri(Assert.Single(_server.Addresses)), Timeout = TimeSpan.FromSeconds(5) };
+        }
+        public async Task VisitAsync(string? token)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/telemetry/page-view")
+            {
+                Content = System.Net.Http.Json.JsonContent.Create(new { path = "/cards?source=fixture" }),
+            };
+            if (token is not null) request.Headers.Authorization = new("Bearer", token);
+            using var response = await _client!.SendAsync(request);
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         }
         public async Task<HttpResponseMessage> GetAsync(string query, string? token)
         {

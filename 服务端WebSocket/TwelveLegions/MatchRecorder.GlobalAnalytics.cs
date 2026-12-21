@@ -1,3 +1,4 @@
+using System.Threading.Channels;
 using Microsoft.Data.Sqlite;
 
 namespace TwelveLegions.Server;
@@ -43,29 +44,108 @@ public sealed partial class MatchRecorder
         await command.ExecuteNonQueryAsync();
     }
 
+    // One reader can queue at the shared SQLite gate. Limit both the channel
+    // and each individual turn so an analytics burst cannot fill the gate.
+    private const int SiteBatchLimit = 8;
+    private readonly Channel<SiteVisit> _siteVisits = Channel.CreateBounded<SiteVisit>(
+        new BoundedChannelOptions(128) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
+    private readonly object _siteLifecycle = new();
+    private Task? _siteDrain;
+    private bool _siteStopped;
+
+    private sealed class SiteVisit(DateTimeOffset at, string? path, string? account, int online)
+    {
+        internal readonly DateTimeOffset At = at;
+        internal readonly string? Path = path;
+        internal readonly string? Account = account;
+        internal readonly int Online = online;
+        internal readonly MatchWriteTiming Timing = MatchWriteTiming.Begin();
+        internal readonly TaskCompletionSource Done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _claimed;
+
+        // Once claimed, an individual disconnect cannot undo a neighbour's write.
+        internal bool Claim() => Interlocked.Exchange(ref _claimed, 1) == 0;
+        internal void Cancel(CancellationToken token)
+        {
+            if (Claim()) Done.TrySetCanceled(token);
+        }
+    }
+
     public async Task RecordSiteActivityAsync(string? accountId, string? path, int onlineCount,
         CancellationToken cancellationToken = default)
     {
-        var now = _utcNow().ToUniversalTime();
-        var day = now.ToString("yyyy-MM-dd");
-        var minute = now.ToString("yyyy-MM-ddTHH:mm");
-        var normalizedPath = NormalizeTelemetryPath(path);
-        // Site analytics uses its own connection without waiting on the gameplay gate.
-        var timing = MatchWriteTiming.Begin();
-        timing.Acquired();
-        try
+        cancellationToken.ThrowIfCancellationRequested();
+        var visit = new SiteVisit(_utcNow().ToUniversalTime(), NormalizeTelemetryPath(path), accountId, onlineCount);
+        lock (_siteLifecycle)
         {
-            await using var connection = await OpenWriteConnectionAsync(cancellationToken);
-            timing.RequestingTransaction();
-            await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
-            timing.TransactionStarted();
-            await WriteSiteActivityAsync(connection, transaction, now, day, minute, normalizedPath,
-                accountId, onlineCount, cancellationToken);
-            timing.Committing();
-            await transaction.CommitAsync(cancellationToken);
-            timing.Committed();
+            ObjectDisposedException.ThrowIf(_siteStopped, this);
+            if (_siteDrain is null)
+            {
+                // The reader first waits on the empty channel. Do not retain
+                // the first HTTP request's execution context for its lifetime.
+                using var flow = ExecutionContext.SuppressFlow();
+                _siteDrain = DrainSiteActivityAsync();
+            }
         }
-        finally { timing.Released(MatchWriteKind.SiteActivity); }
+        using var registration = cancellationToken.UnsafeRegister(
+            static (state, token) => ((SiteVisit)state!).Cancel(token), visit);
+        await _siteVisits.Writer.WriteAsync(visit, cancellationToken).ConfigureAwait(false);
+        await visit.Done.Task.ConfigureAwait(false);
+    }
+
+    private ValueTask StopSiteActivityAsync()
+    {
+        lock (_siteLifecycle)
+        {
+            _siteStopped = true;
+            _siteVisits.Writer.TryComplete();
+            return new ValueTask(_siteDrain ?? Task.CompletedTask);
+        }
+    }
+
+    private async Task DrainSiteActivityAsync()
+    {
+        var batch = new List<SiteVisit>(SiteBatchLimit);
+        var reader = _siteVisits.Reader;
+        while (await reader.WaitToReadAsync().ConfigureAwait(false))
+        {
+            // Collect only what is already pending after admission. No timer
+            // or intentional delay on an idle database.
+            await _appendWriteGate.WaitAsync().ConfigureAwait(false);
+            Exception? failure = null;
+            MatchWriteTiming timing = default;
+            try
+            {
+                for (int i = 0; i < SiteBatchLimit && reader.TryRead(out var item); i++)
+                    if (item.Claim()) batch.Add(item);
+                if (batch.Count == 0) continue;
+
+                // One timing per transaction, starting at its oldest live request.
+                timing = batch[0].Timing;
+                timing.Acquired();
+                await using var connection = await OpenWriteConnectionAsync();
+                timing.RequestingTransaction();
+                await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync();
+                timing.TransactionStarted();
+                foreach (var visit in batch)
+                    await WriteSiteActivityAsync(connection, transaction, visit.At, visit.At.ToString("yyyy-MM-dd"),
+                        visit.At.ToString("yyyy-MM-ddTHH:mm"), visit.Path, visit.Account, visit.Online, CancellationToken.None);
+                StorageFailureInjector?.Invoke("before-site-commit");
+                timing.Committing();
+                await transaction.CommitAsync();
+                timing.Committed();
+            }
+            catch (Exception error) { failure = error; }
+            finally { _appendWriteGate.Release(); }
+
+            timing.Released(MatchWriteKind.SiteActivity);
+            foreach (var visit in batch)
+            {
+                if (failure is null) visit.Done.TrySetResult();
+                else visit.Done.TrySetException(failure);
+            }
+            batch.Clear();
+        }
     }
 
     private static async Task WriteSiteActivityAsync(SqliteConnection connection, SqliteTransaction transaction,

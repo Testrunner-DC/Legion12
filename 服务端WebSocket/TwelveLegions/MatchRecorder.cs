@@ -922,7 +922,7 @@ public sealed partial class MatchRecorder : IAsyncDisposable
 
     // Preserve the original recorder lifetime contract. Disposing the managed
     // gate without a holder/waiter shutdown protocol can throw after a commit.
-    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    public ValueTask DisposeAsync() => StopSiteActivityAsync();
 
     private static async Task EnsureColumnAsync(SqliteConnection connection, string table, string column,
         string declaration)

@@ -28,8 +28,43 @@ public sealed partial class L12PlatformStore
     private sealed record CoreProof(int Capacity, string HistoryHash,
         (string? Payload, string? Result)[] Commands, string?[] Content, string?[] Effects,
         KeyValuePair<string, string>[] SiteContent, string?[] SiteBodies);
-    private static readonly JsonSerializerOptions ProofOptions = CreatePlatformJsonOptions(
-        false, false, false, false, false, coreProof: true);
+    private static readonly JsonSerializerOptions ProofOptions = CreateProofOptions();
+
+    private static JsonSerializerOptions CreateProofOptions()
+    {
+        var options = CreatePlatformJsonOptions(false, false, false, false, false, coreProof: true);
+        options.Converters.Add(new ProfileProofWriter());
+        return options;
+    }
+
+    // Each settlement embeds four snapshots. Use a fixed field order for
+    // the ephemeral change check only. Persisted and rollback JSON keep
+    // their field names. The coverage test varies every property in turn.
+    private sealed class ProfileProofWriter : JsonConverter<RankedProfileSnapshotRow>
+    {
+        public override RankedProfileSnapshotRow Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+            => throw new NotSupportedException();
+
+        public override void Write(Utf8JsonWriter writer, RankedProfileSnapshotRow row, JsonSerializerOptions options)
+        {
+            writer.WriteStartArray();
+            writer.WriteStringValue(row.AccountId);
+            writer.WriteStringValue(row.SeasonId);
+            writer.WriteStringValue(row.Faction);
+            writer.WriteNumberValue(BitConverter.DoubleToInt64Bits(row.HiddenRating));
+            writer.WriteNumberValue(row.SevenValue);
+            writer.WriteNumberValue(row.PlacementPlayed);
+            writer.WriteNumberValue(row.PlacementWins);
+            writer.WriteNumberValue(row.Wins);
+            writer.WriteNumberValue(row.Losses);
+            writer.WriteNumberValue(row.WinStreak);
+            writer.WriteNumberValue(row.LossStreak);
+            writer.WriteNumberValue(row.HighestFloor);
+            writer.WriteBooleanValue(row.ReachedHighestTier);
+            writer.WriteStringValue(row.SelectedMasterTitle);
+            writer.WriteEndArray();
+        }
+    }
     private static readonly JsonSerializerOptions TailOptions = CreatePlatformJsonOptions(
         false, false, false, false, false, versionTail: true);
     private static readonly JsonSerializerOptions SuffixOptions = CreatePlatformJsonOptions(
