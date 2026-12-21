@@ -247,7 +247,9 @@ public sealed partial class L12PlatformStore
             preparedMirror = PrepareFallbackMirror(data);
             UpsertSnapshot(connection, transaction, snapshot, snapshot.Checksum, preparedMirror.Checksum, data);
             transaction.Commit();
-            _lastCommittedSnapshot = SerializeRollbackState(data);
+            // Startup still has to capture and hydrate the committed generation.
+            // Keep compaction, but build rollback bytes only from that final read.
+            CompactRuntimeDeckDomain(data);
             try
             {
                 WriteFallbackMirror(preparedMirror);
@@ -315,7 +317,8 @@ public sealed partial class L12PlatformStore
             UpsertSnapshot(connection, transaction, snapshot, snapshot.Checksum, preparedMirror.Checksum, data);
             transaction.Commit();
         }
-        _lastCommittedSnapshot = SerializeRollbackState(data);
+        // As with the deck domain migration, this is an intermediate startup state.
+        CompactRuntimeDeckDomain(data);
         try
         {
             WriteFallbackMirror(preparedMirror);

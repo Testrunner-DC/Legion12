@@ -184,8 +184,10 @@ public sealed class B2StableDeckIdentityTests
         finally { Directory.Delete(root, true); }
     }
 
-    [Fact]
-    public void FailedCommitRestoresDeckIdentityRevisionAndNameInMemoryAndOnRestart()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FailedCommitRestoresDeckIdentityRevisionAndNameInMemoryAndOnRestart(bool migrateIdentity)
     {
         var root = TempRoot();
         var path = Path.Combine(root, "platform.json");
@@ -194,6 +196,15 @@ public sealed class B2StableDeckIdentityTests
             var store = new L12PlatformStore(path);
             var owner = store.Register("tb2failure", "password-123").Account!;
             var created = store.CreateDeck(owner.Id, Deck("提交前"));
+            if (migrateIdentity)
+            {
+                using (var connection = Open(store.TransactionalStoragePath))
+                    Execute(connection, "DELETE FROM storage_meta WHERE key='deck_identity_state';");
+                store = new L12PlatformStore(path);
+                using var migrated = Open(store.TransactionalStoragePath);
+                Assert.Equal("1", Scalar(migrated, "SELECT COUNT(*) FROM storage_meta WHERE key='deck_identity_state';"));
+                Assert.Equal(created.Deck!.Id, Assert.Single(store.Decks(owner.Id)).Id);
+            }
             store.StorageFailureInjector = stage =>
             {
                 if (stage == "before-commit") throw new IOException("b2-simulated-commit-failure");

@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "20261222-perf-deck-rollback",
+  "date": "2026-12-22",
+  "audience": "internal",
+  "reason": "减少后台旧牌库迁移期间的临时压缩次数，牌库内容、规则、备份及数据格式不变。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.DeckStorage.cs"
+  ]
+}
