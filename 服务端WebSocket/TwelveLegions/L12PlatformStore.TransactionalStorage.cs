@@ -473,6 +473,7 @@ public sealed partial class L12PlatformStore
             phases.AdmissionAndAudit = phases.ElapsedMs();
             phases.Start();
             HistoryCheck historyCheck = default;
+            byte[]? capturedHistory = null;
             using var encodedAccounts = eligible && _data.Accounts.Count >= RollbackAccounts.MinimumRows
                 ? new RollbackAccounts() : null;
             var suffixCapacity = 0;
@@ -525,7 +526,10 @@ public sealed partial class L12PlatformStore
                 }
                 phases.Start();
                 if (!patched && snapshot.JsonValue is StreamedCoreSnapshot { ReservedSuffix: true } complete)
+                {
                     suffixCapacity = VerifySuffix(connection, complete);
+                    if (suffixCapacity > 0) capturedHistory = complete.CompressedHistory;
+                }
                 StorageFailureInjector?.Invoke("before-audit-append");
                 AppendIndependentAudit(connection, transaction, _data.AdminAudit, validatedAudit);
                 StorageFailureInjector?.Invoke("after-audit-append");
@@ -538,7 +542,7 @@ public sealed partial class L12PlatformStore
                 ? PrepareAudioRollback(audioOnly, expectedRevision)
                 : snapshotBytes >= LargeCoreBytes && snapshotChecksum is not null
                 ? PreparePartitionedRollback(_data, snapshotChecksum, historyCheck, checked((int)snapshotBytes),
-                    suffixCapacity, out reusedHistory, encodedAccounts?.Json ?? default)
+                    suffixCapacity, out reusedHistory, encodedAccounts?.Json ?? default, capturedHistory)
                 : SerializeRollbackState(_data);
             phases.RollbackImage = phases.ElapsedMs();
             phases.Start();
@@ -564,6 +568,7 @@ public sealed partial class L12PlatformStore
             LastSuffixOutcome = phases.SuffixOutcome;
             LastSuffixAttemptMs = phases.SuffixAttempt;
             LastSaveReusedHistory = reusedHistory;
+            LastSaveCapturedHistory = capturedHistory is not null;
             PublishCommittedSessionActivity(sessionActivity);
             _rankedBroadcastReadAnchor = broadcastReadAnchor;
             var finalChanges = L12ExperienceMetrics.Changes(connection);

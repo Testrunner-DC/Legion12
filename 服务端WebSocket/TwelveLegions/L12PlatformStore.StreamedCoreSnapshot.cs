@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
@@ -9,7 +10,12 @@ public sealed partial class L12PlatformStore
     // Prepared and consumed synchronously under the existing write lock/SQLite transaction.
     // The first pass measures exact canonical bytes/hash; the second streams the same bytes
     // into the existing TEXT column. No file, schema change or whole-document managed buffer.
-    private sealed record StreamedCoreSnapshot(DataFile Data, int ByteLength, bool ReservedSuffix = false);
+    private sealed record StreamedCoreSnapshot(DataFile Data, int ByteLength, bool ReservedSuffix = false)
+    {
+        // Transient, scoped to one full write. Never published before verification.
+        internal int SuffixCapacity { get; set; }
+        internal byte[]? CompressedHistory { get; set; }
+    }
 
     private static string CoreSnapshotSqlValue(CoreSnapshot snapshot)
         => snapshot.JsonValue is StreamedCoreSnapshot ? "CAST(zeroblob($json) AS TEXT)" : "CAST($json AS TEXT)";
@@ -35,16 +41,30 @@ public sealed partial class L12PlatformStore
         using var blob = new SqliteBlob(connection, CoreBodyTable, "snapshot_json", 1);
         if (blob.Length != streamed.ByteLength)
             throw new InvalidDataException("平台流式快照预留长度不一致");
-        using var writer = new CoreSnapshotHashStream(blob);
+        // The same history fields start the SQL body and end the rollback
+        // document. Compress that exact range while streaming the SQL bytes.
+        // A verified suffix is required before using the captured member.
+        var capacity = streamed.ReservedSuffix ? MeasureSuffixCapacity(streamed) : 0;
+        using var history = capacity > 0 ? new L12SegmentedWriteBuffer() : null;
+        using var gzip = history is null ? null : new GZipStream(history, CompressionLevel.Fastest, leaveOpen: true);
+        gzip?.WriteByte((byte)',');
+        using var writer = new CoreSnapshotHashStream(blob, gzip, streamed.ByteLength - capacity);
         JsonSerializer.Serialize(writer, streamed.Data,
             streamed.ReservedSuffix ? TailOptions : CoreWriteOptions(streamed.Data));
         if (streamed.ReservedSuffix) writer.Write(SuffixReserve);
         if (writer.Length != streamed.ByteLength || !FixedEquals(writer.Checksum(), snapshot.Checksum))
             throw new InvalidDataException("平台流式快照内容在准备后发生变化");
+        if (gzip is not null)
+        {
+            gzip.WriteByte((byte)'}');
+            gzip.Dispose();
+            streamed.CompressedHistory = history!.ToArray(prefixLength: 32);
+            streamed.SuffixCapacity = capacity;
+        }
         // Caller retains ownership of the transaction; any mismatch/partial write rolls back.
     }
 
-    private sealed class CoreSnapshotHashStream(Stream? target = null) : Stream
+    private sealed class CoreSnapshotHashStream(Stream? target = null, Stream? history = null, int historyEnd = 0) : Stream
     {
         private readonly IncrementalHash _hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         private long _length;
@@ -63,6 +83,14 @@ public sealed partial class L12PlatformStore
         {
             if (_checksum is not null) throw new InvalidOperationException("流式快照哈希已结束");
             target?.Write(buffer);
+            if (history is not null && _length < historyEnd && !buffer.IsEmpty)
+            {
+                // Skip the outer opening brace. The comma before the mutable
+                // suffix is outside this half-open range, even across chunks.
+                var start = _length == 0 ? 1 : 0;
+                var end = Math.Min(buffer.Length, historyEnd - (int)_length);
+                history.Write(buffer[start..end]);
+            }
             AppendDigestOnly(buffer);
         }
         // At startup SQL and the gzip member share fields, but not their delimiters.

@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-perf-history-pv",
+  "date": "2026-12-21",
+  "audience": "internal",
+  "reason": "复用完整保存时的历史编码，限制浏览上报占用的请求名额并简化在线统计。无新增玩家功能、界面或规则变化。",
+  "paths": [
+    "opcgpro-vue/src/l12/platform.ts",
+    "opcgpro-vue/src/l12/platformRequestReliability.ts",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.PartitionedSnapshot.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.StreamedCoreSnapshot.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.TransactionalStorage.cs",
+    "服务端WebSocket/TwelveLegions/L12WebSocketServer.cs"
+  ]
+}

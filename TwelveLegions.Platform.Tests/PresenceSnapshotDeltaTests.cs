@@ -414,6 +414,8 @@ public sealed class PresenceSnapshotDeltaTests
                 Assert.Equal("accepted", visible["friendStatus"]!.GetValue<string>());
                 Assert.True(visible["canInvite"]!.GetValue<bool>());
             }
+            Assert.Equal(5, rooms.OnlineAccountIds().Count);
+            Assert.Equal(rooms.RuntimeStats().OnlineAccountCount, rooms.OnlineAccountIds().Count);
             Verify(self.InitialPresence["items"]!.AsArray(), true);
             using var http = new HttpClient { BaseAddress = endpoint };
             using (var denied = await http.GetAsync("api/presence"))

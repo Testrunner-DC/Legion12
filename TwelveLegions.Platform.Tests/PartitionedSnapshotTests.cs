@@ -87,6 +87,36 @@ public sealed class PartitionedSnapshotTests(Xunit.Abstractions.ITestOutputHelpe
         VerifyCore(f.Path, 0);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FullWriteRollbackMatchesMigrationFieldsAcrossTheSuffixLimit(bool oversized)
+    {
+        using var f = new RankedIdentityFixture();
+        f.CreateAccount("prefixcapture");
+        var store = f.Store;
+        var account = Rows(store, "Accounts")[0]!;
+        var reason = oversized ? new string('z', 8 * 1024 * 1024) : "],\"Accounts\":[";
+        account.GetType().GetProperty("DisabledReason")!.SetValue(account, reason);
+        var content = (System.Collections.IDictionary)State(store).GetType().GetProperty("Content")!
+            .GetValue(State(store))!;
+        content["PrefixCapture"] = new string('中', 17001) + "},\"Accounts\":[";
+        SeedHistory(store);
+        Assert.Equal(!oversized, store.LastSaveCapturedHistory);
+        Assert.False(store.LastSaveReusedHistory);
+        VerifyCore(f.Path);
+
+        // The SQL core omits sessions and other object rows. The combined
+        // rollback must still represent every field of the in-memory model.
+        var open = typeof(L12PlatformStore).GetMethod("OpenRollbackMembers",
+            BindingFlags.NonPublic | BindingFlags.Static)!;
+        using var stream = (Stream)open.Invoke(null, [CurrentRollback(store)])!;
+        using var gzip = new System.IO.Compression.GZipStream(stream, System.IO.Compression.CompressionMode.Decompress);
+        using var actual = JsonDocument.Parse(gzip);
+        var expected = JsonSerializer.SerializeToElement(State(store));
+        Assert.True(JsonElement.DeepEquals(expected, actual.RootElement));
+    }
+
     private static void SeedHistory(L12PlatformStore store)
     {
         var commands = Rows(store, "AdminCommands");

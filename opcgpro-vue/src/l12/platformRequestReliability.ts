@@ -8,6 +8,7 @@ export class RequestDeadlineError extends Error {
 }
 
 interface CoordinatedRequest<T> {
+  pageView?: boolean
   key?: string
   /** Stable identity for one logical request across retries and deadline errors. */
   correlationId?: string
@@ -23,6 +24,7 @@ interface CoordinatedRequest<T> {
 }
 
 interface QueueEntry {
+  pageView: boolean
   signal?: AbortSignal | null
   resolve: (release: () => void) => void
   reject: (error: unknown) => void
@@ -59,29 +61,38 @@ export function createRequestCoordinator(maximumConcurrentRequests: number) {
   const queue: QueueEntry[] = []
   let active = 0
 
-  function releaseSlot() {
-    active = Math.max(0, active - 1)
+  // Route changes can burst while a slow page-view write is pending.
+  // Keep one shared slot at most for these writes. Never combine or replay them.
+  let pageViewActive = false
+
+  function occupy(pageView: boolean) {
+    active += 1
+    if (pageView) pageViewActive = true
+    return () => releaseSlot(pageView)
+  }
+
+  function releaseSlot(pageView: boolean) {
+    active -= 1
+    if (pageView) pageViewActive = false
     while (queue.length > 0) {
-      const next = queue.shift()!
+      const index = pageViewActive ? queue.findIndex(entry => !entry.pageView) : 0
+      if (index < 0) break
+      const next = queue.splice(index, 1)[0]!
       next.signal?.removeEventListener('abort', next.onAbort!)
       if (next.signal?.aborted) {
         next.reject(abortError())
         continue
       }
-      active += 1
-      next.resolve(releaseSlot)
+      next.resolve(occupy(next.pageView))
       break
     }
   }
 
-  function acquireSlot(signal?: AbortSignal | null) {
-    if (signal?.aborted) return Promise.reject(abortError())
-    if (active < maximum) {
-      active += 1
-      return Promise.resolve(releaseSlot)
-    }
+  function acquireSlot(signal: AbortSignal, pageView = false) {
+    if (signal.aborted) return Promise.reject(abortError())
+    if (active < maximum && (!pageView || !pageViewActive)) return Promise.resolve(occupy(pageView))
     return new Promise<() => void>((resolve, reject) => {
-      const entry: QueueEntry = { signal, resolve, reject }
+      const entry: QueueEntry = { pageView, signal, resolve, reject }
       entry.onAbort = () => {
         const index = queue.indexOf(entry)
         if (index >= 0) queue.splice(index, 1)
@@ -111,7 +122,7 @@ export function createRequestCoordinator(maximumConcurrentRequests: number) {
         let relayAbort: (() => void) | undefined
         try {
           const queuedAt = Date.now()
-          release = await acquireSlot(requestController.signal)
+          release = await acquireSlot(requestController.signal, request.pageView)
           queueWaitMs += Math.max(0, Date.now() - queuedAt)
           attemptController = new AbortController()
           relayAbort = () => attemptController?.abort()
@@ -165,7 +176,7 @@ export function createRequestCoordinator(maximumConcurrentRequests: number) {
         let release: (() => void) | null = null
         try {
           const queuedAt = Date.now()
-          release = await acquireSlot(controller.signal)
+          release = await acquireSlot(controller.signal, request.pageView)
           queueWaitMs += Math.max(0, Date.now() - queuedAt)
           // Queue wait is scheduler back-pressure, not network execution. Starting
           // the deadline before acquireSlot made a burst of >4 reads time out while

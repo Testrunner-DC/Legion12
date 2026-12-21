@@ -285,5 +285,44 @@ assert(/\[408, 425, 500, 502, 503, 504\]/.test(platform)); checks += 1
 assert(platform.includes("subtle.digest('SHA-256'")); checks += 1
 assert(platform.includes('safeRead && !fetchInit.signal')); checks += 1
 assert(!platform.includes('requestBodyKey(fetchInit.body)')); checks += 1
+assert(platform.includes("pageView: method === 'POST' && path === '/api/telemetry/page-view'")); checks += 1
+
+{
+  const coordinator = createRequestCoordinator(4)
+  const started = []
+  const releases = new Map()
+  const start = (id, pageView, signal) => coordinator.execute({
+    method: pageView ? 'POST' : 'GET', pageView, signal, timeoutMs: 2000, maxAttempts: 1,
+    retryOnDeadline: !pageView, shouldRetry: () => false, retryDelayMs: () => 0,
+    run: () => new Promise(resolve => {
+      started.push(id)
+      releases.set(id, () => resolve(id))
+    }),
+  })
+  const cancel = new AbortController()
+  const first = start('pv1', true)
+  const cancelled = start('pv2', true, cancel.signal)
+  const rest = [start('pv3', true), start('pv4', true)]
+  const reads = ['login', 'deck', 'friends', 'rank'].map(id => start(id, false))
+  await tick()
+  assert.deepEqual(started, ['pv1', 'login', 'deck', 'friends']); checks += 1
+  cancel.abort()
+  await assert.rejects(cancelled, error => error.name === 'AbortError'); checks += 1
+  releases.get('deck')()
+  await tick()
+  assert.equal(started.at(-1), 'rank'); checks += 1
+  for (const id of ['login', 'friends', 'rank']) releases.get(id)()
+  await Promise.all(reads)
+  assert.equal(coordinator.snapshot().active, 1); checks += 1
+  releases.get('pv1')()
+  await first
+  await tick()
+  assert.deepEqual(started.slice(5), ['pv3']); checks += 1
+  releases.get('pv3')()
+  await tick()
+  releases.get('pv4')()
+  assert.deepEqual(await Promise.all(rest), ['pv3', 'pv4']); checks += 1
+  assert.deepEqual(coordinator.snapshot(), { active: 0, queued: 0, reads: 0, mutations: 0 }); checks += 1
+}
 
 console.log(`Platform request reliability: ${checks}/${checks} checks passed`)

@@ -210,13 +210,19 @@ public sealed partial class L12PlatformStore
 
     // On full writes, confirm the suffix against the real blob. Reopening
     // requires a separate canonical proof of the entire original document.
-    private static int VerifySuffix(SqliteConnection connection, StreamedCoreSnapshot snapshot)
+    private static int MeasureSuffixCapacity(StreamedCoreSnapshot snapshot)
     {
         using var measured = new CoreSnapshotHashStream();
         JsonSerializer.Serialize(measured, snapshot.Data, SuffixOptions);
         var length = measured.Length + SuffixReserve.Length;
         if (length >= snapshot.ByteLength || length > MaximumSuffixBytes) return 0;
-        int capacity = (int)length;
+        return (int)length;
+    }
+
+    private static int VerifySuffix(SqliteConnection connection, StreamedCoreSnapshot snapshot)
+    {
+        var capacity = snapshot.SuffixCapacity;
+        if (capacity <= 0) return 0;
         var expected = ArrayPool<byte>.Shared.Rent(capacity);
         var buffer = ArrayPool<byte>.Shared.Rent(65536);
         try
@@ -343,6 +349,7 @@ public sealed partial class L12PlatformStore
     }
 
     internal bool LastSaveReusedHistory { get; private set; }
+    internal bool LastSaveCapturedHistory { get; private set; }
     internal bool LastSaveSkippedCoreEncoding { get; private set; }
     internal bool LastSavePatchedCore { get; private set; }
     internal string? LastSuffixOutcome { get; private set; }
@@ -502,7 +509,8 @@ public sealed partial class L12PlatformStore
     // A null capacity is only used on open, when the instance has no _data
     // yet. Build the rollback and the proof from the same hydrated generation.
     private byte[] PreparePartitionedRollback(DataFile data, string checksum, HistoryCheck historyCheck,
-        int coreBytes, int? capacity, out bool reused, ReadOnlyMemory<byte> accounts = default)
+        int coreBytes, int? capacity, out bool reused, ReadOnlyMemory<byte> accounts = default,
+        byte[]? capturedHistory = null)
     {
         using var metric = L12PlatformOperationMetrics.Measure(L12PlatformOperationPhase.RollbackGzip);
         CompactRuntimeDeckDomain(data);
@@ -542,9 +550,13 @@ public sealed partial class L12PlatformStore
         if (reused) cold = anchor!.Compressed;
         else
         {
-            using var history = new L12SegmentedWriteBuffer();
-            WriteMember(history, true);
-            cold = history.ToArray(prefixLength: 32);
+            if (capturedHistory is not null) cold = capturedHistory;
+            else
+            {
+                using var history = new L12SegmentedWriteBuffer();
+                WriteMember(history, true);
+                cold = history.ToArray(prefixLength: 32);
+            }
             SHA256.HashData(cold.AsSpan(32), cold.AsSpan(0, 32));
         }
         var snapshot = hot.ToArray(prefixLength: 64);

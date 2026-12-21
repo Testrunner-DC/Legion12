@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## PERF-20261221-CAPTURE-AND-PV｜完整保存重复编码与浏览上报争用请求名额
+
+- 状态：本地验证通过，未部署。
+- 现象：历史更正需完整写入，准备回滚镜像又遍历相同历史。连续页面切换可能让慢上报占满四个请求名额。
+- 根因：写库与内存恢复副本分别编码历史字段。上报与普通操作同队列且无单独并发限制，服务端取人数还会扫描房间。
+- 同型扫描：覆盖局部命中、容量不足、重启、完整历史更正、读取重试、请求取消、在线回退和匿名上报。正常在线推送不走该上报路径。
+- 改动：StreamedCoreSnapshot、PartitionedSnapshot 和 TransactionalStorage 共用本次写入的压缩历史，全文与真实尾部都通过校验后方可采用。platform.ts 与 platformRequestReliability.ts 仅对浏览上报限制并发。L12WebSocketServer 两处使用在线账号去重集合。
+- 回归：FullWriteRollbackMatchesMigrationFieldsAcrossTheSuffixLimit 比对完整恢复模型及超限回退。PresenceOnlyExposesSelfAndConfirmedFriendsAcrossHttpHelloAndSync 核对计数与权限。check-platform-request-reliability 覆盖慢上报、越过阻塞的普通请求、取消、顺序和释放。
+- 验证：后端 597 项、请求协调 64 项及前端双模式构建通过。合成场景无原始玩家对局，未验证外网高峰。
+- 回滚：恢复原来的历史单独压缩及请求调度即可。数据库版本、接口与计数规则均未改变。
+
 ## ENGINE-20261221-CARD-MODIFIER｜重复授予、晋升继承与变身清理（本地已验，未部署）
 
 - 状态：local_verified_not_deployed。无原局 matchId。用户裁定震击关键词不叠加，数值加成累计。两次免费位移各走一格。英灵殿的减费持续到回合结束，覆盖后来进手的军团。孙悟空返回主宰区时重置军团状态，取代早期保留强攻的预期。

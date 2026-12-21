@@ -1438,7 +1438,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         {
             var account = _platform.Authenticate(request.Headers.Authorization);
             if (account is null) return Results.Unauthorized();
-            await _recorder.RecordSiteActivityAsync(account.Id, null, _rooms.RuntimeStats().OnlineAccountCount,
+            await _recorder.RecordSiteActivityAsync(account.Id, null, _rooms.OnlineAccountIds().Count,
                 request.HttpContext.RequestAborted);
             return Results.Ok(PresenceFor(account.Id));
         });
@@ -1446,7 +1446,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         {
             var account = _platform.Authenticate(request.Headers.Authorization);
             await _recorder.RecordSiteActivityAsync(account?.Id, body.Path,
-                _rooms.RuntimeStats().OnlineAccountCount, request.HttpContext.RequestAborted);
+                _rooms.OnlineAccountIds().Count, request.HttpContext.RequestAborted);
             return Results.NoContent();
         });
         MapFriendHistoryPreferenceRoute();

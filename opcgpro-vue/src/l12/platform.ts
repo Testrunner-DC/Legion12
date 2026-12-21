@@ -1326,6 +1326,7 @@ export async function platformRequest<T>(path: string, init: PlatformRequestInit
   try {
     return await platformRequestCoordinator.execute<T>({
       key: requestKey,
+      pageView: method === 'POST' && path === '/api/telemetry/page-view',
       correlationId: logicalCorrelationId,
       method,
       signal: fetchInit.signal,
