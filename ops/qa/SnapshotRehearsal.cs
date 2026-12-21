@@ -117,8 +117,9 @@ public sealed class SnapshotRehearsal
     }
 
     // seed-width -> split-width -> back-width uses the same offline conversion
-    // steps as seed -> split -> back. Only these phases measure WAL frames.
-    private sealed record WidthRun(string Owner, string DeckId, long DeckRevision, string Sessions,
+    // steps as seed -> split -> back. Append -32768 to all three phase names
+    // for the next integer width boundary, in a separate fixture directory.
+    private sealed record WidthRun(int Boundary, string Owner, string DeckId, long DeckRevision, string Sessions,
         string[] CoreHashes, long[] Frames);
 
     private static L12PresetDeckDefinition NamedDeck(string name) => new()
@@ -133,30 +134,66 @@ public sealed class SnapshotRehearsal
         return update.Deck;
     }
 
-    private static void SeedWidth(string root, string path)
+    private static void SeedWidth(string root, string path, int boundary)
     {
+        // Import a blank legacy generation to avoid 32k synthetic writes. The
+        // actual boundary is crossed only by UpdateDeck on the two stores.
+        if (boundary > 128)
+        {
+            var start = boundary - 128;
+            File.WriteAllText(path, JsonSerializer.Serialize(new { Version = start, BusinessVersion = start }));
+        }
         var store = new L12PlatformStore(path);
+        Assert.InRange(store.Version, boundary - 128L, boundary - 3L);
         var owner = Seed(store);
         store.PrivateDeckObjectPersistenceEnabled = true;
         var created = store.CreateDeck(owner, NamedDeck("initial"));
         Assert.True(created.Success);
         var deck = created.Deck!;
-        for (var revision = store.Version + 1; revision <= 126; revision++)
+        for (var revision = store.Version + 1; revision <= boundary - 2; revision++)
             deck = Rename(store, owner, deck, $"deck-{revision:D4}");
-        Assert.Equal(126L, store.Version);
+        Assert.Equal(boundary - 2L, store.Version);
         // Export before advancing the baseline. Both layouts start from this generation.
         Export(store.TransactionalStoragePath, Path.Combine(root, "seed.db"));
-        MeasureWidth(root, path, owner, split: false);
+        MeasureWidth(root, path, owner, boundary, split: false);
     }
 
-    private static WidthRun MeasureWidth(string root, string path, string owner, bool split)
+    private static L12PlatformStore AbortRenameAndReopen(L12PlatformStore store, string path, string owner,
+        L12AccountDeckView deck, bool split)
+    {
+        var db = store.TransactionalStoragePath;
+        var before = Check(db, split);
+        var sessions = SessionDigest(db);
+        store.StorageFailureInjector = stage =>
+        {
+            if (stage == "before-commit") throw new IOException("injected deck rollback");
+        };
+        var failure = Assert.Throws<L12PlatformStorageUnavailableException>(() =>
+            store.UpdateDeck(owner, deck.Id, deck.Revision, NamedDeck("must-rollback")));
+        Assert.Equal("injected deck rollback", Assert.IsType<IOException>(failure.InnerException).Message);
+
+        void Verify(L12PlatformStore current)
+        {
+            Assert.Equal(before.Revision, current.Version);
+            Assert.Equal(before, Check(db, split));
+            Assert.Equal(sessions, SessionDigest(db));
+            var saved = Assert.Single(current.Decks(owner));
+            Assert.Equal((deck.Id, deck.Revision, deck.Name), (saved.Id, saved.Revision, saved.Name));
+        }
+        Verify(store);
+        var reopened = new L12PlatformStore(path) { PrivateDeckObjectPersistenceEnabled = true };
+        Verify(reopened);
+        return reopened;
+    }
+
+    private static WidthRun MeasureWidth(string root, string path, string owner, int boundary, bool split)
     {
         var store = new L12PlatformStore(path) { PrivateDeckObjectPersistenceEnabled = true };
         var db = store.TransactionalStoragePath;
         var deck = Assert.Single(store.Decks(owner));
         var sessions = SessionDigest(db);
         var seed = Check(db, split);
-        Assert.Equal((126L, 126L), (seed.Revision, seed.Business));
+        Assert.Equal((boundary - 2L, boundary - 2L), (seed.Revision, seed.Business));
         var hashes = new List<string> { seed.Hash };
         var frames = new List<long>();
         // Keep the WAL observable until after each commit. The only database
@@ -168,8 +205,10 @@ public sealed class SnapshotRehearsal
             Assert.Equal("wal", command.ExecuteScalar());
             command.CommandText = "PRAGMA page_size;";
             var pageSize = Assert.IsType<long>(command.ExecuteScalar());
-            for (int revision = 127; revision <= 129; revision++)
+            for (int revision = boundary - 1; revision <= boundary + 1; revision++)
             {
+                if (revision == boundary)
+                    store = AbortRenameAndReopen(store, path, owner, deck, split);
                 command.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);";
                 Assert.Equal(0L, command.ExecuteScalar());
                 var walPath = db + "-wal";
@@ -196,12 +235,12 @@ public sealed class SnapshotRehearsal
 
         var reopened = new L12PlatformStore(path);
         Assert.Equal(split ? 16 : 15, reopened.StorageStatus().SchemaVersion);
-        Assert.Equal(129L, reopened.Version);
+        Assert.Equal(boundary + 1L, reopened.Version);
         var saved = Assert.Single(reopened.Decks(owner));
-        Assert.Equal((deck.Id, deck.Revision, "deck-0129"), (saved.Id, saved.Revision, saved.Name));
+        Assert.Equal((deck.Id, deck.Revision, $"deck-{boundary + 1:D4}"), (saved.Id, saved.Revision, saved.Name));
         Assert.Equal(sessions, SessionDigest(db));
-        Assert.Equal((129L, 129L, hashes[^1]), Check(db, split));
-        var result = new WidthRun(owner, deck.Id, deck.Revision, Convert.ToHexString(sessions),
+        Assert.Equal((boundary + 1L, boundary + 1L, hashes[^1]), Check(db, split));
+        var result = new WidthRun(boundary, owner, deck.Id, deck.Revision, Convert.ToHexString(sessions),
             hashes.ToArray(), frames.ToArray());
         using var file = File.Open(Path.Combine(root, split ? "width16.json" : "width15.json"), FileMode.CreateNew);
         JsonSerializer.Serialize(file, result);
@@ -237,9 +276,15 @@ public sealed class SnapshotRehearsal
             Export(db, Path.Combine(root, "seed.db"));
             return;
         }
+        var boundary = 128;
+        if (phase is "seed-width-32768" or "split-width-32768" or "back-width-32768")
+        {
+            boundary = 32768;
+            phase = phase[..^"-32768".Length];
+        }
         if (phase == "seed-width")
         {
-            SeedWidth(root, path);
+            SeedWidth(root, path, boundary);
             return;
         }
         WidthRun? baseline = null;
@@ -247,6 +292,7 @@ public sealed class SnapshotRehearsal
         {
             baseline = JsonSerializer.Deserialize<WidthRun>(File.ReadAllText(Path.Combine(root, "width15.json")));
             Assert.NotNull(baseline);
+            Assert.Equal(boundary, baseline.Boundary);
             phase = phase == "split-width" ? "split" : "back";
         }
         Assert.True(phase is "split" or "back");
@@ -263,7 +309,7 @@ public sealed class SnapshotRehearsal
         }
         if (phase == "split" && baseline is not null)
         {
-            var actual = MeasureWidth(root, path, baseline.Owner, split: true);
+            var actual = MeasureWidth(root, path, baseline.Owner, boundary, split: true);
             Assert.Equal(baseline.CoreHashes, actual.CoreHashes);
             Assert.Equal(baseline.Sessions, actual.Sessions);
             Assert.Equal((baseline.DeckId, baseline.DeckRevision), (actual.DeckId, actual.DeckRevision));
@@ -281,6 +327,21 @@ public sealed class SnapshotRehearsal
             }
             Assert.Equal((baseline.DeckId, baseline.DeckRevision + 1, "split-only"),
                 (deck.Id, deck.Revision, deck.Name));
+            if (phase == "back")
+            {
+                // The old writer must recover from its first failed update on
+                // the reversed database and retry the same deck revision.
+                var before = Check(db, split: false);
+                store.PrivateDeckObjectPersistenceEnabled = true;
+                store = AbortRenameAndReopen(store, path, baseline.Owner, deck, split: false);
+                var retryDeck = Rename(store, baseline.Owner, deck, "back-retry");
+                var after = Check(db, split: false);
+                Assert.Equal((before.Revision + 1, before.Business + 1), (after.Revision, after.Business));
+                store = new L12PlatformStore(path);
+                Assert.Equal(after, Check(db, split: false));
+                var saved = Assert.Single(store.Decks(baseline.Owner));
+                Assert.Equal((deck.Id, retryDeck.Revision, "back-retry"), (saved.Id, saved.Revision, saved.Name));
+            }
         }
         if (phase == "back")
         {

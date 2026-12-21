@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-perf-history-suffix",
+  "date": "2026-12-21",
+  "audience": "internal",
+  "reason": "调整平台快照内部字段顺序以恢复常规保存的局部写入。账号、对局规则、显示和数据权限不变。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.PartitionedSnapshot.cs"
+  ]
+}

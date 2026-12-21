@@ -472,7 +472,13 @@ public sealed partial class L12PlatformStore
         or nameof(DataFile.EffectWorkbenchDrafts)
         or nameof(DataFile.OperationsConfigHistory) or nameof(DataFile.SeasonArchives)
         or nameof(DataFile.BugReports) or nameof(DataFile.Articles) or nameof(DataFile.SiteMedia)
-        or nameof(DataFile.Content) or nameof(DataFile.ContentEntries) or nameof(DataFile.AlternateArts);
+        or nameof(DataFile.Content) or nameof(DataFile.ContentEntries) or nameof(DataFile.AlternateArts)
+        // These collections grow with finished matches and publication history.
+        // Keep them out of the bounded hot suffix. HistoryHash covers their
+        // complete values, so a correction or settlement forces a full write.
+        or nameof(DataFile.ContentBatches) or nameof(DataFile.RankedSettlements)
+        or nameof(DataFile.RankedMasterRecords) or nameof(DataFile.RankedMasterRecordedMatchIds)
+        or nameof(DataFile.RankedIntegrityAudits) or nameof(DataFile.RankedSettlementProfileFacts);
 
     // The suffix can grow or shrink between saves. Derive its actual capacity
     // from the trusted byte count, never from a fixed padding length or a JSON

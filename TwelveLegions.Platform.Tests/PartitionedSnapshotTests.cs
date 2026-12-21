@@ -22,6 +22,71 @@ public sealed class PartitionedSnapshotTests(Xunit.Abstractions.ITestOutputHelpe
         return (System.Collections.IList)data.GetType().GetProperty(property)!.GetValue(data)!;
     }
 
+    [Fact]
+    public void RankedHistoryLargerThanTheHotBudgetStillAllowsSmallWritesAndDetectsCorrections()
+    {
+        using var f = new RankedIdentityFixture();
+        var user = f.CreateAccount("rankhistory");
+        var peer = f.CreateAccount("rankpeer");
+        var store = f.Store;
+        const string history = "RankedSettlementProfileFacts";
+        var rows = Rows(store, history);
+        var type = rows.GetType().GetGenericArguments()[0];
+        var key = type.GetProperty("MatchId")!;
+        var first = type.GetProperty("FirstAccountId")!;
+        var second = type.GetProperty("SecondAccountId")!;
+        // Use the actual nested before/after profile rows. Ensure the old
+        // ordering exceeds the suffix budget even without account data.
+        var template = Activator.CreateInstance(type, nonPublic: true)!;
+        int count = 9 * 1024 * 1024 / JsonSerializer.SerializeToUtf8Bytes(template).Length + 1;
+        for (int i = 0; i < count; i++)
+        {
+            var row = Activator.CreateInstance(type, nonPublic: true)!;
+            key.SetValue(row, $"history-{i:D6}");
+            first.SetValue(row, user.Id);
+            second.SetValue(row, peer.Id);
+            foreach (var part in new[] { "FirstBefore", "FirstAfter", "SecondBefore", "SecondAfter" })
+            {
+                var snapshot = type.GetProperty(part)!.GetValue(row)!;
+                snapshot.GetType().GetProperty("AccountId")!.SetValue(snapshot,
+                    part.StartsWith("First", StringComparison.Ordinal) ? user.Id : peer.Id);
+            }
+            rows.Add(row);
+        }
+        typeof(L12PlatformStore).GetMethod("Save", Instance)!.Invoke(store, [true]);
+        store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.23));
+        Assert.True(store.LastSavePatchedCore && store.LastSaveReusedHistory, store.LastSuffixOutcome);
+        VerifyCore(f.Path, 0);
+
+        // An in-place same-length change is not a cache hit. Simulate
+        // failure after preparing the replacement and verify the old image.
+        var revision = store.Version;
+        var priorId = $"history-{count - 1:D6}";
+        const string changedId = "history-999999";
+        key.SetValue(rows[count - 1], changedId);
+        store.StorageFailureInjector = stage =>
+        {
+            if (stage == "after-rollback-serialize") throw new IOException("rank history rollback");
+        };
+        Assert.Throws<L12PlatformStorageUnavailableException>(() =>
+            store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.42)));
+        store.StorageFailureInjector = null;
+        Assert.Equal(revision, store.Version);
+        Assert.Equal(priorId, key.GetValue(Rows(store, history)[count - 1]));
+        Assert.Equal(0.23, store.Account(user.Id)!.AudioPreferences!.SfxVolume);
+        key.SetValue(Rows(store, history)[count - 1], changedId);
+        store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.42));
+        Assert.False(store.LastSavePatchedCore || store.LastSaveReusedHistory);
+        Assert.Equal("history-changed", store.LastSuffixOutcome);
+        var fresh = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        Assert.Equal(count, Rows(fresh, history).Count);
+        Assert.Equal(changedId, key.GetValue(Rows(fresh, history)[count - 1]));
+        Assert.Equal(0.42, fresh.Account(user.Id)!.AudioPreferences!.SfxVolume);
+        Assert.True(fresh.Login(user.Username, "Password123!").Success);
+        Assert.True(fresh.LastSavePatchedCore && fresh.LastSaveReusedHistory, fresh.LastSuffixOutcome);
+        VerifyCore(f.Path, 0);
+    }
+
     private static void SeedHistory(L12PlatformStore store)
     {
         var commands = Rows(store, "AdminCommands");
