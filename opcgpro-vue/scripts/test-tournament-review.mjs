@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import ts from 'typescript'
 const code = readFileSync(new URL('../src/l12/site/tournamentReview.ts',import.meta.url),'utf8')
 const js = ts.transpileModule(code,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText
-const { coverage, rankText, share, summary, awardFor, draw, exchange, standardOpening } =
+const { coverage, rankText, share, summary, awardFor } =
   await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'))
 
 const players = Array.from({length:64},(_,i)=>({ advanced:i<8, cards: i===7 || i>=54 ? undefined : i<5 || (i>=8 && i<17) ? ['X','X'] : [] }))
@@ -37,27 +37,8 @@ assert.equal(awardFor(data,{...p,deck:list}),undefined)
 const withdrawn={...data,participants:[{...p,awardList:undefined},{name:'Q'}]}
 assert.deepEqual(summary(withdrawn),{players:2,played:3,published:0,cut:0})
 console.log('PASS E04-E07 pending, private, unconfirmed, revoked, excluded, byes and denominator')
-const original = JSON.stringify(list)
-assert.equal(standardOpening('现行规则'),true)
-assert.equal(standardOpening('未知模式'),false)
-assert.throws(()=>draw({...list,cardIds:[]},false,false))
-let cases = 0
-for (const ring of [false,true]) for(const hammer of [false,true]) {
-  const deal = draw(list,ring,hammer,()=>0.375)
-  assert.equal(deal.hand.length,ring?4:6)
-  if(hammer) assert.equal(deal.hand[0],'S02-0301')
-  if(ring) assert.equal(deal.relic,'S02-0305')
-  assert.throws(()=>exchange(deal,[0,0]))
-  assert.throws(()=>exchange(deal,[deal.hand.length]))
-  for(let mask=0;mask<2**deal.hand.length;mask++) {
-    const choices=deal.hand.flatMap((_,i)=>mask & 1<<i ? [i] : [])
-    const result=exchange(deal,choices)
-    assert.equal(result.hand.length,deal.hand.length)
-    assert.deepEqual(result.hand,[...deal.hand.filter((_,i)=>!choices.includes(i)),...deal.library.slice(0,choices.length)])
-    assert.deepEqual([...result.hand,...result.library,...(result.relic?[result.relic]:[])].sort(),[...list.cardIds].sort())
-    assert.throws(()=>exchange(result,[]))
-    cases++
-  }
-}
-assert.equal(JSON.stringify(list),original)
-console.log('PASS E08',cases,'selection sets, optional ring/hammer, original list unchanged')
+assert.doesNotMatch(readFileSync(new URL('../src/l12/site/TournamentReview.vue',import.meta.url),'utf8'),/试抽|调度/)
+const award = readFileSync(new URL('../src/l12/site/TournamentAwardDeck.vue',import.meta.url),'utf8')
+assert.doesNotMatch(award,/试抽|调度|publicDeckHands|dealOpeningHand|exchangeOpeningHand/)
+assert.match(award,/导入我的牌库并打开构筑/)
+console.log('PASS E08 read-only results and deck import, no opening-hand controls')

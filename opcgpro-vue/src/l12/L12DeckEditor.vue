@@ -7,7 +7,7 @@ import { cardTypeFilterKey, cardTypeLabel, isHorizontalCardType } from './cardPr
 import DeckCover from './DeckCover.vue'
 import { compareDeckCards } from './deckOrdering'
 import { createDeckImageBlob, downloadDeckImage } from './site/deckShare'
-import { samplePublicDeckOpeningHand } from './site/publicDeckHands'
+import { dealOpeningHand, exchangeOpeningHand, type Deal } from './site/publicDeckHands'
 import {
   MAIN_DECK_TYPES, automaticExtraCardIdsForMaster, derivedExtraCardIdsForMaster, buildMoraleDeck, cardProductLabels, deckProductOptions, deckCountSummary, deleteDeck, doesNotCountTowardMainDeck, effectiveDeckLimit, resolveDeckRestriction, enableRepresentativeCards, ensureOfficialPrebuiltDecks, filterableCardCost, isDerivedSpecialCard, loadDeckCatalog, loadSavedDecks, loadSavedDecksState, deckErrorBelongsToCurrentAccount, normalOpeningHandCopies, trialCapacityForMaster,
   loadPrivateDeckBody, loadPrivateDeckSummaryPage, uniqueDeckCopyName, saveDeck, validateDeck, initializeDeckCache, loadLegacyDeckImports, legacyDeckCacheCandidates, legacyDeckImportWarning, deckCacheReady, whenDeckCacheReady, type DeckCard,
@@ -649,10 +649,34 @@ const openingHand = computed(() => {
   const copies = new Map(mainDeckCopies.value.map(copy => [copy.key, copy]))
   return openingHandIds.value.map(key => copies.get(key)).filter((copy): copy is DeckCopyPresentation => Boolean(copy))
 })
-const openingHandTotal = computed(() => Math.max(1, eligibleMainDeckCopies.value.length))
+const handDeal = ref<Deal>()
+const exchangeSelection = ref<number[]>([])
+const useRing = ref(false)
+const useHammer = ref(false)
+const hasRing = computed(() => eligibleMainDeckCopies.value.some(copy => copy.card.id === 'S02-0305'))
+const hasHammer = computed(() => masterId.value === 'S02-03M1' && eligibleMainDeckCopies.value.some(copy => copy.card.id === 'S02-0301'))
+const handSize = computed(() => hasRing.value && useRing.value ? 4 : 6)
+const handAvailable = computed(() => eligibleMainDeckCopies.value.length >= handSize.value + (handSize.value === 4 ? 1 : 0))
+const practiceSource = computed(() => JSON.stringify([masterId.value, eligibleMainDeckCopies.value.map(copy => copy.key)]))
+watch(practiceSource, () => {
+  useRing.value = false
+  useHammer.value = false
+  openingHandIds.value = []
+}, { flush: 'sync' })
+watch(openingHandIds, ids => {
+  if (!ids.length) {
+    handDeal.value = undefined
+    exchangeSelection.value = []
+  }
+}, { flush: 'sync' })
+
 function openingHandMeta(copy: DeckCopyPresentation, index: number) {
-  const deckCopies = counts.value[copy.card.id] ?? 0
-  return `第 ${index + 1} 张 · 牌库 ${deckCopies} 张 · 单次约 ${Math.round(deckCopies / openingHandTotal.value * 100)}%`
+  const deal = handDeal.value
+  if (deal?.exchanged) return `第 ${index + 1} 张 · 调度结束`
+  if (deal?.fixed === copy.key) return '指定起始牌'
+  const pool = eligibleMainDeckCopies.value.filter(c => c.key !== deal?.relic && c.key !== deal?.fixed)
+  const count = pool.filter(c => c.card.id === copy.card.id).length
+  return `第 ${index + 1} 张 · 首抽约 ${Math.round(count / Math.max(1, pool.length) * 100)}%`
 }
 function setWorkspace(next: 'gallery' | 'stats' | 'hand' | 'content') {
   workspace.value = next
@@ -686,8 +710,22 @@ function setMobilePane(next: 'pool' | 'deck' | 'insights') {
   if (next === 'pool') workspace.value = 'gallery'
   if (next === 'insights' && workspace.value !== 'stats' && workspace.value !== 'hand') setWorkspace('stats')
 }
+function setOpeningDeal(deal: Deal) {
+  handDeal.value = deal
+  exchangeSelection.value = []
+  openingHandIds.value = deal.hand
+}
 function redrawOpeningHand() {
-  openingHandIds.value = samplePublicDeckOpeningHand(eligibleMainDeckCopies.value.map(copy => copy.key))
+  setOpeningDeal(dealOpeningHand(eligibleMainDeckCopies.value, masterId.value, useRing.value, useHammer.value))
+}
+function toggleExchange(index: number) {
+  const chosen = exchangeSelection.value
+  exchangeSelection.value = chosen.includes(index) ? chosen.filter(i => i !== index) : [...chosen, index]
+}
+function confirmExchange() {
+  const deal = handDeal.value
+  if (!deal || deal.exchanged || !deal.hand.length || exchangeSelection.value.length > deal.library.length) return
+  setOpeningDeal(exchangeOpeningHand(deal, exchangeSelection.value))
 }
 function toggleSection(section: DeckSection) {
   collapsedSections.value = { ...collapsedSections.value, [section]: !collapsedSections.value[section] }
@@ -1738,8 +1776,32 @@ onBeforeUnmount(() => window.removeEventListener('keydown', historyShortcut))
         </section>
       </section>
       <section v-show="workspace === 'hand'" class="deck-insight-panel hand-workspace grand-panel" data-editor-workspace="hand">
-        <header><div><p class="kicker">起手试抽</p><h2>当前构筑试抽</h2><p>从当前 {{ eligibleMainDeckCopies.length }} 张可抽主牌中等概率、不放回抽取最多 6 张。试抽不修改牌库或生成对局记录。</p></div><button @click="redrawOpeningHand">重新试抽</button></header>
-        <div class="editor-opening-hand"><article v-for="(copy,index) in openingHand" :key="copy.key" @click="selectCard(copy.card)"><CardImage :card-id="copy.cardImageId" :legacy-url="copy.legacyUrl" :alt="`${copy.card.nameZh} · ${copy.label}`" intent="thumb" fit="contain"/><b>{{ copy.card.nameZh }}</b><small>{{ copy.card.number }} · {{ copy.label }}</small><em>{{ openingHandMeta(copy,index) }}</em></article><p v-if="!openingHand.length">尚未试抽或没有可抽主牌。</p></div>
+        <header>
+          <div><p class="kicker">标准模式</p><h2>起手试抽</h2></div>
+          <button :disabled="!handAvailable" @click="redrawOpeningHand">重新试抽</button>
+        </header>
+        <div v-if="hasRing || hasHammer" class="practice-options">
+          <label v-if="hasRing"><input type="checkbox" v-model="useRing" @change="redrawOpeningHand" />安德华拉诺特置入圣物区，起手 4 张</label>
+          <label v-if="hasHammer"><input type="checkbox" v-model="useHammer" @change="redrawOpeningHand" />起手含 1 张雷神之锤</label>
+          <small>更改选项会重新试抽。</small>
+        </div>
+        <p class="practice-note">除指定起始牌外，等概率、不放回抽取。限调度一次，补抽后洗牌。不修改牌库或生成对局记录。</p>
+        <div v-if="handDeal && openingHand.length" class="practice-tools">
+          <span role="status">手牌 {{ openingHand.length }} 张 · 牌库剩余 {{ handDeal.library.length }} 张{{ handDeal.relic ? ' · 圣物区 1 张' : '' }}</span>
+          <strong v-if="handDeal.exchanged">调度结束</strong>
+          <button v-else class="practice-confirm" :disabled="exchangeSelection.length > handDeal.library.length" @click="confirmExchange">{{ exchangeSelection.length ? '调度 ' + exchangeSelection.length + ' 张' : '保留起手' }}</button>
+        </div>
+        <p v-if="handDeal && exchangeSelection.length > handDeal.library.length" class="practice-note">牌库余量不足，请减少调度张数。</p>
+        <div class="editor-opening-hand">
+          <article v-for="(copy,index) in openingHand" :key="copy.key" :class="{ 'practice-chosen': exchangeSelection.includes(index) }" @click="selectCard(copy.card)">
+            <CardImage :card-id="copy.cardImageId" :legacy-url="copy.legacyUrl" :alt="`${copy.card.nameZh} · ${copy.label}`" intent="thumb" fit="contain"/>
+            <b>{{ copy.card.nameZh }}</b>
+            <small>{{ copy.card.number }} · {{ copy.label }}</small>
+            <em>{{ openingHandMeta(copy,index) }}</em>
+            <button v-if="!handDeal?.exchanged" :aria-pressed="exchangeSelection.includes(index)" :aria-label="`第 ${index+1} 张 ${copy.card.nameZh}，选入调度`" @click.stop="toggleExchange(index)">{{ exchangeSelection.includes(index) ? '已选 · 取消' : '选入调度' }}</button>
+          </article>
+          <p v-if="!openingHand.length">{{ handAvailable ? '构筑已变化，请重新试抽。' : '可抽主牌不足，无法抽满 ' + handSize + ' 张起手。' }}</p>
+        </div>
         <DeckLab v-if="workspace === 'hand'" :key="openedVersion" :pool="labPool" :copies="labCopies"
           :master="masterId" :busy="historyBusy" :signed-in="authenticatedEditor" :dirty="hasUnsavedChanges"
           @swap="swapLabCopies" @sandbox="sandboxLab"/>
@@ -2292,5 +2354,29 @@ onBeforeUnmount(() => window.removeEventListener('keydown', historyShortcut))
   .deck-builder-shell .deck-list-header :deep(.deck-cover) { max-width:220px }
   .deck-builder-shell .deck-list,.deck-builder-shell .deck-sections { overflow:visible; height:auto; min-height:0 }
   .deck-builder-shell .deck-list .deck-entry-row button { min-height:40px; min-width:38px }
+}
+
+.practice-options,.practice-tools{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin:8px 0}
+.practice-options label{display:flex;align-items:center;gap:6px;min-height:42px;cursor:pointer}
+.practice-options input{width:18px;height:18px;flex:none;accent-color:#dfbb70}
+.practice-tools{justify-content:space-between;border-block:1px solid #46515a;padding:8px 0}
+.practice-tools strong{color:#edcb86}
+.practice-note,.practice-options small{color:#bcc7ca;line-height:1.5;font-size:13px;margin:6px 0}
+.hand-workspace .editor-opening-hand button,.hand-workspace .practice-confirm{min-height:44px;border:1px solid #56717a;border-radius:0;padding:5px 8px;background:#132831;color:#e8f5fb;cursor:pointer}
+.hand-workspace .editor-opening-hand button[aria-pressed=true],.hand-workspace .practice-confirm{background:#eaca82;border-color:#eaca82;color:#121a20;font-weight:700}
+.hand-workspace .editor-opening-hand .practice-chosen{outline:2px solid #eaca82;outline-offset:2px}
+.hand-workspace .practice-confirm:disabled{opacity:.55;cursor:default}
+.hand-workspace>header button{min-height:44px;border-radius:0}
+.practice-options small{flex-basis:100%}
+@media(max-width:820px){
+  .hand-workspace .editor-opening-hand{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 8px;margin-top:12px}
+  .hand-workspace .editor-opening-hand article{grid-template-rows:auto auto auto 1fr auto;height:100%}
+  .hand-workspace .editor-opening-hand b{font-size:13px;line-height:1.35}
+  .hand-workspace .editor-opening-hand small{white-space:normal;overflow-wrap:anywhere;font-size:11px}
+  .hand-workspace .editor-opening-hand button{font-size:13px;padding:4px 2px}
+  .practice-options{gap:0;font-size:14px}
+  .practice-options label{width:100%}
+  .practice-tools{font-size:13px}
+  .practice-tools span{min-width:0;flex:1 1 140px}
 }
 </style>

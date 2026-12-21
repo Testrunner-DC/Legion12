@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-deck-opening",
+  "date": "2026-12-21",
+  "audience": "players",
+  "title": "参赛牌表与构筑试抽",
+  "changes": [
+    {
+      "category": "tournaments",
+      "paths": [
+        "opcgpro-vue/src/l12/site/TournamentReview.vue",
+        "opcgpro-vue/src/l12/site/TournamentAwardDeck.vue",
+        "opcgpro-vue/src/l12/site/tournamentReview.ts"
+      ],
+      "text": "赛事成绩中可查看获准公开的参赛牌表，复制牌库码或导入我的牌库并打开构筑。导入会新建副本，原参赛牌表保持不变。"
+    },
+    {
+      "category": "decks",
+      "paths": [
+        "opcgpro-vue/src/l12/L12DeckEditor.vue",
+        "opcgpro-vue/src/l12/site/publicDeckHands.ts"
+      ],
+      "text": "起手试抽移至构筑页，可保留起手或调度一次。牌库中有安德华拉诺特时可选择将其置入圣物区。使用雷神索尔时可选择让雷神之锤计入起手。"
+    }
+  ]
+}

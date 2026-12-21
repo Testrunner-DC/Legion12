@@ -79,7 +79,7 @@ async function refresh(fresh = true) {
     }
     if (player.value && !active.value) {
       player.value = ''
-      status.value = '该参赛版本已不再公开，已关闭牌表和试抽。'
+      status.value = '该参赛版本已不再公开，已关闭牌表。'
       return false
     }
     status.value = ''
@@ -158,7 +158,7 @@ async function close() {
       <div class="podium">
         <div v-for="(p,i) in confirmed.filter(p => p.finish!.finalRank! <= 3)" :key="i">
           <small>{{ placing(p) }}</small><strong>{{ p.name }}</strong>
-          <button v-if="awardFor(report,p)" class="link" @click="open(p,$event)">参赛牌表 · 试抽</button>
+          <button v-if="awardFor(report,p)" class="link" @click="open(p,$event)">查看参赛牌表</button>
           <span v-else>牌表未公开</span>
         </div>
       </div>
