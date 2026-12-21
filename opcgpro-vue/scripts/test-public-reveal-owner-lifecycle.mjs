@@ -195,6 +195,13 @@ function exitStyle(scale, setup = () => {}) {
 assert.deepEqual(exitStyle(1), {})
 assert.deepEqual(exitStyle(.55), {transitionDuration:'132ms'})
 assert.deepEqual(exitStyle(0), {transition:'none'})
+const textCases = ['entry-continuation', 'fact-continuation', 'linked-public-continuation'].map(kind =>
+  (_, r) => Object.assign(r, {kind, cards:[], text:'追加一张士气', captions:[{event:{type:'effect-result'}}]}))
+for (const textOnly of textCases) {
+  assert.deepEqual(exitStyle(1, textOnly), {})
+  assert.deepEqual(exitStyle(.55, textOnly), {transitionDuration:'132ms'})
+  assert.deepEqual(exitStyle(0, textOnly), {transition:'none'})
+}
 for (const setup of [
   t => { t.props.readOnly = true },
   t => { t.props.replayPlaybackSpeed = 2 },
@@ -209,12 +216,19 @@ for (const setup of [
   t => { t.modalPresentationPaused.value = true },
   t => { t.publicRevealElement.value.dataset.presentationOwnerKey = 'stale' },
   (_, r) => { r.ownerKey = 'another' },
-  (_, r) => { r.kind = 'entry-continuation' },
-  (_, r) => { r.cards = [] },
+
   ...[{type:'effect-response'}, {type:'support'}, {type:'defense'}, {type:'combat-stage'},
     {type:'effect-result', playerLogTiming:'attack'}, {type:'reveal', playerCombat:{combatId:'combat'}}]
     .map(event => (_, r) => r.captions.push({event})),
 ]) {
-  for (const scale of [0, .55]) assert.deepEqual(exitStyle(scale, setup), {})
+  for (const scale of [0, .55]) {
+    assert.deepEqual(exitStyle(scale, setup), {})
+    for (const textOnly of textCases)
+      assert.deepEqual(exitStyle(scale, (t, r) => { textOnly(t, r); setup(t, r) }), {})
+  }
+}
+for (const scale of [0, .55]) {
+  assert.deepEqual(exitStyle(scale, (_, r) => { r.kind = 'entry-continuation' }), {})
+  assert.deepEqual(exitStyle(scale, (_, r) => { r.cards = [] }), {})
 }
 console.log('Public reveal owner lifecycle, independent display and scoped natural exit passed')

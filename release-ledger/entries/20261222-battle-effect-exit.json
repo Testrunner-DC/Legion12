@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "20261222-battle-effect-exit",
+  "date": "2026-12-22",
+  "audience": "players",
+  "title": "缩短效果文字的退场等待",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "非攻防时，无需回应的效果文字会在快速档更快淡出，关闭动画后直接消失。读牌时间不变。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.vue"
+      ]
+    }
+  ]
+}

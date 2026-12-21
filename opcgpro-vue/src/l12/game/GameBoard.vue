@@ -410,7 +410,9 @@ function preparePublicRevealExit(ownerKey: string) {
   const reveal = publicReveal.value
   const element = publicRevealElement.value
   if (!element || element.dataset.presentationOwnerKey !== ownerKey || reveal?.ownerKey !== ownerKey
-    || reveal.kind !== 'full-card' || !reveal.cards.length || !canScalePublicRevealExit()) return
+    || !canScalePublicRevealExit()) return
+  // Full cards own faces, continuations own text. Ignore mismatched displays.
+  if ((reveal.kind === 'full-card') !== (reveal.cards.length > 0)) return
   // Captions may have merged since the timer started. Keep the whole group at
   // normal speed if any part belongs to combat or a response.
   if (reveal.captions.some(({ event }) => event.playerCombat || event.type === 'effect-response'
