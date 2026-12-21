@@ -1451,7 +1451,9 @@ public sealed class SiteContentPlatformStoreTests
             });
             store.SaveContentDraft(admin, "rules.rulings", published);
             store.PublishContent(admin, "rules.rulings");
-            Assert.Equal(published, store.GetContent("rules.rulings"));
+            var publicValue = store.GetContent("rules.rulings");
+            Assert.True(JsonNode.DeepEquals(JsonNode.Parse(published), JsonNode.Parse(publicValue)));
+            Assert.Contains("测试问题", publicValue);
 
             var mixedDraft = JsonSerializer.Serialize(new
             {

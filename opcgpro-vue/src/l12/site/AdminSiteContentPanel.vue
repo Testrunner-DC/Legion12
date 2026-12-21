@@ -95,11 +95,33 @@ function leaveArticle() {
   leaveTo.value = undefined
 }
 let historyRequest = 0
+const historyDetails = ref<Record<string, 'loading' | 'error' | ContentBatch>>({})
+async function showBatch(batch: ContentBatch, event: Event) {
+  if (!(event.currentTarget as HTMLDetailsElement).open) return
+  const details = historyDetails.value
+  const id = batch.id
+  if (details[id] && details[id] !== 'error') return
+  details[id] = 'loading'
+  try {
+    const rows = await adminApi.contentBatches({ batchId: id })
+    details[id] = rows.find(row => row.id === id) ?? 'error'
+  } catch {
+    details[id] = 'error'
+  }
+}
+function batchItems(batch: ContentBatch) {
+  return batch.items.map(item => ({ ...item, detail: batchDetail(batch.id, item.key) }))
+}
+function batchDetail(id: string, key: string) {
+  const detail = historyDetails.value[id]
+  return typeof detail === 'object' ? detail.items.find(item => item.key === key) : undefined
+}
 function dismiss() {
   historyRequest++
   panel.value = ''
   changes.value = []
   contentBatches.value = []
+  historyDetails.value = {}
   asset.value = editing.value = undefined
   pendingHistory.value = false
 }
@@ -107,11 +129,12 @@ watch(section, dismiss)
 watch(draftGeneration, () => { if (panel.value === 'preview') dismiss() })
 async function history() {
   const id = ++historyRequest
+  historyDetails.value = {}
   panel.value = 'history'
   historyError.value = ''
   pendingHistory.value = true
   try {
-    const result = await adminApi.contentBatches()
+    const result = await adminApi.contentBatches({ summaryOnly: true })
     if (id === historyRequest) contentBatches.value = result
   } catch (error) {
     if (id === historyRequest) historyError.value = error instanceof Error ? error.message : '批次读取失败'
@@ -501,10 +524,16 @@ onMounted(load)
           <article v-for="batch in items" :key="batch.id">
             <b>{{ batch.action === 'rollback' ? '回滚' : '发布' }} · {{ batch.actorName }} · {{ new Date(batch.createdAt).toLocaleString() }}</b>
             <p>{{ batch.id }} · {{ batch.status }}</p>
-            <details v-for="item in batch.items" :key="item.key">
-              <summary>{{ labels[item.key] || item.key }} · {{ changedKeys(item.previousValue, item.publishedValue) }}</summary>
+            <details v-for="item in batchItems(batch)" :key="item.key" @toggle="showBatch(batch, $event)">
+              <summary>{{ labels[item.key] || item.key }} · 查看变更</summary>
               <p>原版本 {{ item.previousVersionId || '—' }} → {{ item.publishedVersionId }}</p>
-              <b>此前</b><pre>{{ contentText(item.previousValue) }}</pre><b>此后</b><pre>{{ contentText(item.publishedValue) }}</pre>
+              <p v-if="historyDetails[batch.id] === 'error'" role="alert">读取失败，请收起后重试</p>
+              <p v-else-if="!historyDetails[batch.id] || historyDetails[batch.id] === 'loading'" role="status">正在读取变更…</p>
+              <template v-else-if="item.detail">
+                <p>{{ changedKeys(item.detail.previousValue, item.detail.publishedValue) }}</p>
+                <b>此前</b><pre>{{ contentText(item.detail.previousValue) }}</pre><b>此后</b><pre>{{ contentText(item.detail.publishedValue) }}</pre>
+              </template>
+              <p v-else role="alert">找不到该版本的内容</p>
             </details>
             <button v-if="batch.action === 'publish' && batch.status === 'published' && hasPermission('admin.content.rollback')" @click="rollback(batch)">回滚整个批次</button>
           </article>

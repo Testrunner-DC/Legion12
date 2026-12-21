@@ -1991,7 +1991,11 @@ export const adminApi = {
     method: 'POST', body: JSON.stringify(commandBody('rule-item-delete', { key: 'rules.center', collection, itemId, expectedVersion,
       reason: '管理员确认删除规则资料子板块，并同步移除公开快照' })),
   }),
-  contentBatches: () => platformRequest<ContentBatch[]>('/api/admin/v1/content/batches'),
+  contentBatches: (options?: { summaryOnly: true } | { batchId: string }) => {
+    const query = !options ? '' : 'batchId' in options
+      ? `?batchId=${encodeURIComponent(options.batchId)}` : '?summaryOnly=true'
+    return platformRequest<ContentBatch[]>(`/api/admin/v1/content/batches${query}`)
+  },
   rollbackContent: (batchId: string, dryRun = false) => platformRequest<AdminCommandAccepted | ContentBatchOperation>('/api/admin/v1/content/rollback', { method: 'POST', body: JSON.stringify(commandBody('content-rollback', { batchId, dryRun })) }),
   effectAtoms: () => platformRequest<EffectAtomDescriptor[]>('/api/admin/effect-atoms'),
   effectCoverage: () => platformRequest<AtomicCoverage>('/api/admin/effects/coverage'),

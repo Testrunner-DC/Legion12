@@ -88,10 +88,12 @@ public sealed partial class L12PlatformStore
                 ActorName = actor.Username,
                 CreatedAt = now,
             };
-            foreach (var group in targets.GroupBy(item => item.Key, StringComparer.Ordinal))
+            var groups = targets.GroupBy(item => item.Key, StringComparer.Ordinal).ToArray();
+            var prepared = new Dictionary<string, (string Draft, string Published)>(StringComparer.Ordinal);
+            var itemChanges = new Dictionary<L12RuleItemPublishTarget, (string Before, string After)>();
+            foreach (var group in groups)
             {
                 var key = group.Key;
-                var row = rows[key];
                 var draft = drafts[key];
                 var published = publishedDocuments[key];
                 foreach (var target in group)
@@ -109,6 +111,11 @@ public sealed partial class L12PlatformStore
                             existingIndex = index;
                             break;
                         }
+                    // Full snapshots already live in the batch. Audit each ruling without
+                    // copying a multi-megabyte document for every selected question.
+                    if (key == "rules.rulings")
+                        itemChanges[target] = (existingIndex >= 0 ? publicItems[existingIndex]!.ToJsonString(RulingJson) : string.Empty,
+                            selected.ToJsonString(RulingJson));
                     var publicItem = selected.DeepClone();
                     if (existingIndex >= 0) publicItems[existingIndex] = publicItem;
                     else publicItems.Add(publicItem);
@@ -116,10 +123,16 @@ public sealed partial class L12PlatformStore
                         published[target.Collection] = OrderPublishedRuleItems(draftItems, publicItems);
                 }
 
+                prepared[key] = PrepareRuleItemPublication(key, draft, published);
+            }
+
+            // Validate every final document before touching the first live row or version.
+            foreach (var group in groups)
+            {
+                var key = group.Key;
+                var row = rows[key];
                 var previous = row.PublishedValue;
-                var publicValue = PreparePublicContentValue(key,
-                    published.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-                ValidateSiteContentValue(key, publicValue, true);
+                var (draftValue, publicValue) = prepared[key];
                 var previousVersionId = EnsurePublishedVersion(row, actor, now);
                 var version = new ContentVersionRow
                 {
@@ -142,9 +155,12 @@ public sealed partial class L12PlatformStore
                     PublishedVersionId = version.Id,
                 });
                 foreach (var target in group)
+                {
+                    var (before, after) = itemChanges.GetValueOrDefault(target, (previous, publicValue));
                     AddAdminAudit(actor, "rule-item", "publish", $"{key}/{target.Collection}/{target.ItemId}",
-                        previous, publicValue, batch.Id, context);
-                row.DraftValue = draft.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+                        before, after, batch.Id, context);
+                }
+                row.DraftValue = draftValue;
                 row.PublishedValue = publicValue;
                 row.Status = row.DraftValue == row.PublishedValue ? "published" : "draft";
                 row.UpdatedBy = actor.Username;

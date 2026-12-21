@@ -673,6 +673,24 @@ runtime_dir=synthetic-runtime; backup_dir=synthetic-backups; failure_dir=synthet
     Assert-True ($serviceSource.Contains('MemoryHigh=768M') -and $serviceSource.Contains('MemoryMax=896M')) "Service memory bounds did not replace the 512M OOM-prone limit."
     Assert-True ($httpSource.Contains("return 503 'testrun TLS bootstrap in progress")) "HTTP bootstrap exposes more than ACME and a 503 guard."
     Assert-True (-not $httpSource.Contains('proxy_pass')) "HTTP bootstrap exposes the application over plaintext."
+    foreach ($source in @($tlsSource, $pathSource)) {
+        Assert-True ([regex]::Matches($source, 'client_max_body_size\s+20m;').Count -eq 4 -and $source.Contains('client_max_body_size 64m;')) 'Unexpected draft or site-media upload limits.'
+    }
+    Assert-True ($tlsSource.Contains('client_max_body_size 1m;')) 'Standalone testrun default body limit changed.'
+    foreach ($route in @('/api/admin/v1/content/rules.rulings/draft', '/api/admin/v1/content/draft-batch',
+            '/api/admin/content/rules.rulings/draft', '/api/admin/content/draft-batch')) {
+        Assert-True ($tlsSource.Contains("location = $route { client_max_body_size 20m; proxy_pass http://l12_testrun_app; }")) "Standalone draft proxy mismatch for $route"
+        Assert-True ($pathSource.Contains("location = /testrun$route { client_max_body_size 20m; proxy_pass http://127.0.0.1:8084$route; }")) "Mounted draft proxy mismatch for $route"
+    }
+    $draftGate = [regex]::Match($activatorSource, '(?ms)^for version in .*?^done(?=\r?\nsystemctl reload nginx)')
+    Assert-True $draftGate.Success 'Mounted draft pre-reload validation is missing.'
+    $draftProbe = 'PATH=/usr/bin:$PATH; fail() { exit 1; }; nginx_dump="$1"' + "`n" + $draftGate.Value.Replace("`r", '')
+    $draftConfig = $pathSource.Replace("`r", '')
+    foreach ($dump in @($draftConfig, $draftConfig.Replace('/draft-batch', '/wrong-batch'))) {
+        $result = Invoke-NativeCapture $shell @('-c', $draftProbe, 'draft-probe', $dump)
+        Assert-True (($result.ExitCode -eq 0) -eq ($dump -ceq $draftConfig)) 'Mounted draft proxy pre-reload validation did not enforce all four routes.'
+    }
+
     Assert-True (-not $tlsSource.Contains('auth_basic')) "Public testrun TLS site enables Basic Auth."
     Assert-True ($tlsSource.Contains('location ^~ /assets/') -and $tlsSource.Contains('try_files $uri =404;') -and $tlsSource.Contains('max-age=31536000, immutable')) "Standalone testrun assets are not immutable strict-404 resources."
     Assert-True (-not $pathSource.Contains('auth_basic') -and $pathSource.Contains('proxy_pass http://127.0.0.1:8084/ws;') -and $pathSource.Contains('dist-testrun')) "Mounted test path is not isolated or public."

@@ -175,14 +175,22 @@ export function createRulingsDraft(): RuleRuling[] {
   return JSON.parse(JSON.stringify(BUILT_IN_RULINGS)) as RuleRuling[]
 }
 
+export const RULING_ENTRY_LIMIT = 10_000
+const RULING_BYTE_LIMIT = 8 * 1024 * 1024
+
 export function serializeRulingDocument(entries: RuleRuling[]) {
-  return JSON.stringify({ schemaVersion: 2, entries }, null, 2)
+  if (entries.length > RULING_ENTRY_LIMIT) throw new Error('规则裁定最多保存 10000 条')
+  const value = JSON.stringify({ schemaVersion: 2, entries })
+  if (new TextEncoder().encode(value).byteLength > RULING_BYTE_LIMIT) throw new Error('裁定库超过 8 MiB，请精简正文后保存')
+  return value
 }
 
 /** Add newly shipped pending-review seeds without replacing an administrator's existing draft. */
 export function withPendingRulingSeeds(existing: RuleRuling[]): RuleRuling[] {
   const ids = new Set(existing.map(item => item.id))
-  return [...createRulingsDraft().filter(item => item.status === 'pending' && !ids.has(item.id)), ...existing]
+  const seeds = createRulingsDraft().filter(item => item.status === 'pending' && !ids.has(item.id))
+    .slice(0, Math.max(0, RULING_ENTRY_LIMIT - existing.length))
+  return [...seeds, ...existing]
 }
 
 /** 原始表的内容只供后台逐条复核。它从不构成公开 FAQ 的答案。 */

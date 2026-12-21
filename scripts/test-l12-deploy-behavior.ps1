@@ -511,6 +511,64 @@ stop_service_and_confirm
         "正式 gzip 激活器缺少唯一站点定位、add_header 拒绝或失败回滚。"
     Assert-True ($upstreamKeepaliveActivatorSource.Contains('include /etc/nginx/snippets/legion12-upstream-keepalive.conf;') -and $upstreamKeepaliveActivatorSource.Contains('http block marker is missing or ambiguous') -and $upstreamKeepaliveActivatorSource.Contains('proxy_set_header Connection "";') -and $upstreamKeepaliveActivatorSource.Contains('trap rollback EXIT ERR INT TERM')) `
         "正式 upstream keepalive 激活器缺少 http 上下文定位、keepalive 三件套或失败回滚。"
+    # Exercise only the real draft location editor and pre-reload check on local text.
+    $editor = [regex]::Match($upstreamKeepaliveActivatorSource, "(?s)<<'DRAFT_PROXY'\r?\n(.*?)\r?\nDRAFT_PROXY")
+    $gate = [regex]::Match($upstreamKeepaliveActivatorSource, '(?ms)^for version in .*?^done(?=\r?\nsystemctl reload nginx)')
+    Assert-True ($editor.Success -and $gate.Success) 'Draft proxy editor or pre-reload check is missing.'
+    $python = Get-Command python -ErrorAction SilentlyContinue
+    if (-not $python) { $python = Get-Command python3 -ErrorAction Stop }
+    $editorFile = Join-Path $fixtureRoot 'draft-proxy.py'
+    $siteFile = Join-Path $fixtureRoot 'draft-proxy.conf'
+    Write-Utf8NoBom $editorFile $editor.Groups[1].Value
+    $site = @(
+        'server {'
+        '    server_name legion-12.com;'
+        '    location = /api/admin/site/media { client_max_body_size 64m; }'
+        '    location /api/ {'
+        '        client_max_body_size 1m;'
+        '        allow 127.0.0.1;'
+        '        deny all;'
+        '        proxy_set_header Host $host;'
+        '        proxy_set_header Connection "";'
+        '        proxy_pass http://l12_app_main;'
+        '    }'
+        '    location /ws { proxy_set_header Upgrade $http_upgrade; }'
+        '}'
+    ) -join "`n"
+    $routes = @('/api/admin/v1/content/rules.rulings/draft', '/api/admin/v1/content/draft-batch',
+        '/api/admin/content/rules.rulings/draft', '/api/admin/content/draft-batch')
+    $children = ($routes | ForEach-Object { "        location = $_ { client_max_body_size 20m; proxy_pass http://l12_app_main; }" }) -join "`n"
+    $target = '        proxy_pass http://l12_app_main;'
+    foreach ($header in @('location /api/', 'location ^~ /api/')) {
+        $original = $site.Replace('location /api/', $header)
+        $expected = $original.Replace($target, "$target`n$children")
+        Write-Utf8NoBom $siteFile $original
+        foreach ($attempt in 1..2) {
+            $result = Invoke-NativeCapture $python.Source @('-B', $editorFile, $siteFile, 'l12_app_main')
+            Assert-True ($result.ExitCode -eq 0 -and [IO.File]::ReadAllText($siteFile) -ceq $expected) "Draft proxy pass $attempt changed unrelated settings or failed. $($result.Output)"
+        }
+    }
+    foreach ($invalid in @(
+        $site.Replace('legion-12.com', 'other.invalid')
+        $site.Replace('/api/', '/else/')
+        $site.Replace('l12_app_main', 'other_backend')
+        $site.Replace($target, "        rewrite ^ /other break;`n$target")
+        $site.Replace('location /ws', 'location ^~ /api/admin/')
+        $site.Replace('location /ws', 'location ~* ^/api/admin/')
+        $site.Replace('location /ws', 'location = /api/admin/v1/content/draft-batch')
+        $site.Replace('location /ws', 'location /api/')
+        $expected.Replace('20m;', '21m;')
+    )) {
+        Write-Utf8NoBom $siteFile $invalid
+        $result = Invoke-NativeCapture $python.Source @('-B', $editorFile, $siteFile, 'l12_app_main')
+        Assert-True ($result.ExitCode -ne 0 -and [IO.File]::ReadAllText($siteFile) -ceq $invalid) 'Draft proxy editor accepted or modified an unexpected site.'
+    }
+    $probe = 'PATH=/usr/bin:$PATH; upstream_name=l12_app_main; fail() { exit 1; }; nginx_dump="$(cat)"' + "`n" + $gate.Value.Replace("`r", '')
+    foreach ($dump in @($expected, $expected.Replace('rules.rulings/draft', 'another/draft'))) {
+        $result = Invoke-NativeCapture $bashPath @('-c', $probe) $dump
+        Assert-True (($result.ExitCode -eq 0) -eq ($dump -ceq $expected)) 'Draft proxy pre-reload validation did not enforce all four routes.'
+    }
+
     # Run only the real budget preflight. No deployment commands or database access.
     $budgetBlock = [regex]::Match($serverDeploySource, '(?ms)^readonly runtime_proof_timeout_seconds=.*?(?=^\[\[ "\$web_asset_retention_minutes")')
     Assert-True $budgetBlock.Success 'Runtime budget preflight missing.'

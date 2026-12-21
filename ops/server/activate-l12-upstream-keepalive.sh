@@ -159,6 +159,53 @@ PY
 )"
 [[ "$converted_total" =~ ^[0-9]+$ ]] || fail "conversion report is invalid"
 
+# Exact children inherit the API proxy headers and access controls. Run this
+# even if the keepalive conversion was already applied by an earlier release.
+python3 - "$production_site" "$upstream_name" <<'DRAFT_PROXY'
+from pathlib import Path
+import re
+import sys
+
+path = Path(sys.argv[1])
+upstream = sys.argv[2]
+text = path.read_text(encoding="utf-8")
+routes = ["/api/admin/" + version + "content/" + action
+          for version in ("v1/", "") for action in ("rules.rulings/draft", "draft-batch")]
+children = "".join(
+    "        location = %s { client_max_body_size 20m; proxy_pass http://%s; }\n" % (route, upstream)
+    for route in routes)
+base = text.replace(children, "", 1)
+servers = re.findall(r"(?ms)^([ \t]*)server[ \t]*\{(.*?)^\1\}[ \t]*$", base)
+hosts = [body for _, body in servers if re.search(r"(?m)^[ \t]*server_name legion-12\.com;[ \t]*$", body)]
+if len(hosts) != 1:
+    raise SystemExit("production HTTPS host marker is missing or ambiguous")
+host = hosts[0]
+parents = list(re.finditer(r"(?m)^[ \t]*location[ \t]+(?:\^~[ \t]+)?/api/?[ \t]*\{([^{}]*)\}", host))
+if len(parents) != 1:
+    raise SystemExit("expected exactly one flat production API proxy")
+parent = parents[0]
+body = parent.group(1)
+target = "proxy_pass http://%s;" % upstream
+if body.count("proxy_pass") != 1 or not re.search(r"(?m)^[ \t]*" + re.escape(target) + r"[ \t]*$", body):
+    raise SystemExit("unexpected production API proxy target")
+if re.search(r"(?:^|;)\s*(?:include|rewrite|return|try_files|break|set)\b|\$http_upgrade", body, re.M):
+    raise SystemExit("unexpected routing inside the production API proxy")
+for header in re.findall(r"(?m)^[ \t]*location[ \t]+([^\n{]+)\{", host):
+    # An exact child would bypass a competing regex on a plain prefix.
+    if header.startswith("~") and "/api" in header.lower() and "^~" not in parent.group(0).split("{", 1)[0]:
+        raise SystemExit("production API regex needs manual review before installing content draft limits")
+    prefix = re.sub(r"^(?:=|\^~)[ \t]*", "", header).strip().strip("'\"")
+    if prefix.startswith("/api/") and prefix != "/api/" and any(route.startswith(prefix) for route in routes):
+        raise SystemExit("a more specific production location already handles content drafts")
+index = base.index(host) + parent.start(1) + body.index(target) + len(target)
+index = base.index("\n", index) + 1
+updated = base[:index] + children + base[index:]
+if updated != text:
+    if base != text:
+        raise SystemExit("content draft locations are outside the expected API proxy")
+    path.write_bytes(updated.encode("utf-8"))
+DRAFT_PROXY
+
 nginx -t
 if ! grep -Fq "proxy_pass http://${upstream_name};" "$production_site"; then
   fail "API proxy target was not switched to the keepalive upstream"
@@ -170,6 +217,13 @@ if [[ "$converted_total" -gt 0 ]]; then
 fi
 nginx_dump="$(nginx -T 2>&1)"
 grep -Fq "upstream ${upstream_name} {" <<<"$nginx_dump" || fail "Nginx did not load the keepalive upstream"
+for version in 'v1/' ''; do
+  for action in rules.rulings/draft draft-batch; do
+    route="/api/admin/${version}content/${action}"
+    grep -Fxq "        location = ${route} { client_max_body_size 20m; proxy_pass http://${upstream_name}; }" <<<"$nginx_dump" \
+      || fail "Nginx did not load the content draft limit for ${route}"
+  done
+done
 systemctl reload nginx
 completed=1
 rm -f "$conf_backup" "$site_backup" "$snippet_backup" "$source_snippet"

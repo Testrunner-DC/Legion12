@@ -102,13 +102,12 @@ public sealed partial class L12PlatformStore
             else publicItems.Add(publicItem);
             if (key == "rules.center") published[collection] = OrderPublishedRuleItems(draftItems, publicItems);
 
+            var (nextDraft, nextPublic) = PrepareRuleItemPublication(key, draft, published);
             var previous = row.PublishedValue;
             var now = DateTimeOffset.UtcNow;
             var previousVersionId = EnsurePublishedVersion(row, actor, now);
-            row.DraftValue = draft.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
-            row.PublishedValue = PreparePublicContentValue(key,
-                published.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-            ValidateSiteContentValue(key, row.PublishedValue, true);
+            row.DraftValue = nextDraft;
+            row.PublishedValue = nextPublic;
             var batch = new ContentBatchRow
             {
                 Action = "rule-item-publish",
@@ -1072,6 +1071,25 @@ public sealed partial class L12PlatformStore
             && !articleId.Contains('?') && !articleId.Contains('#');
     }
 
+    // Measure canonical UTF-8, independent of input indentation or escaped Chinese characters.
+    private static readonly JsonSerializerOptions RulingJson = new()
+    {
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.Create(System.Text.Unicode.UnicodeRanges.All),
+    };
+
+    private static string SerializeRuleDocument(string key, JsonObject document) =>
+        document.ToJsonString(string.Equals(key, "rules.rulings", StringComparison.OrdinalIgnoreCase)
+            ? RulingJson : new JsonSerializerOptions { WriteIndented = true });
+
+    private (string Draft, string Published) PrepareRuleItemPublication(string key, JsonObject draft, JsonObject published)
+    {
+        var nextDraft = SerializeRuleDocument(key, draft);
+        ValidateSiteContentValue(key, nextDraft, false);
+        var nextPublic = PreparePublicContentValue(key, SerializeRuleDocument(key, published));
+        ValidateSiteContentValue(key, nextPublic, true);
+        return (nextDraft, nextPublic);
+    }
+
     /// <summary>
     /// 公开裁定采用结构化草稿，而不是把原始问答表直接推到玩家页面。
     /// pending 记录可以保存在草稿中供逐条复核，但不得随发布批次公开。
@@ -1079,11 +1097,12 @@ public sealed partial class L12PlatformStore
     private string NormalizeRuleRulingProducts(string key, string value)
     {
         if (!string.Equals(key, "rules.rulings", StringComparison.OrdinalIgnoreCase)
-            || string.IsNullOrWhiteSpace(value) || _officialCardProducts.Count == 0) return value;
+            || string.IsNullOrWhiteSpace(value)) return value;
         try
         {
             var root = JsonNode.Parse(value) as JsonObject;
             if (root?["entries"] is not JsonArray entries) return value;
+            if (_officialCardProducts.Count == 0) return root.ToJsonString(RulingJson);
             foreach (var entry in entries.OfType<JsonObject>())
             {
                 var scope = entry["scope"]?.GetValue<string>();
@@ -1099,7 +1118,7 @@ public sealed partial class L12PlatformStore
                 foreach (var product in products) productIds.Add(product);
                 entry["productIds"] = productIds;
             }
-            return root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+            return root.ToJsonString(RulingJson);
         }
         catch (JsonException) { return value; }
         catch (InvalidOperationException) { return value; }
@@ -1107,7 +1126,8 @@ public sealed partial class L12PlatformStore
 
     private static void ValidateRuleRulings(string value, bool publishing)
     {
-        if (value.Length > 250_000) throw new ArgumentException("规则裁定内容超过 250KB 限制");
+        if (Encoding.UTF8.GetByteCount(value) > 8 * 1024 * 1024)
+            throw new ArgumentException("规则裁定内容超过 8 MiB 限制");
         if (string.IsNullOrWhiteSpace(value)) return;
         try
         {
@@ -1117,7 +1137,7 @@ public sealed partial class L12PlatformStore
                 entries.ValueKind != JsonValueKind.Array)
                 throw new ArgumentException("规则裁定必须是包含 entries 数组的 JSON 对象");
             var schemaVersion = RuleContentSchemaVersion(document.RootElement);
-            if (entries.GetArrayLength() > 500) throw new ArgumentException("规则裁定最多 500 条");
+            if (entries.GetArrayLength() > 10_000) throw new ArgumentException("规则裁定最多 10000 条");
 
             var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var entry in entries.EnumerateArray())
@@ -1183,7 +1203,7 @@ public sealed partial class L12PlatformStore
         {
             using var document = JsonDocument.Parse(value);
             using var buffer = new MemoryStream();
-            using (var writer = new Utf8JsonWriter(buffer))
+            using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Encoder = rulings ? RulingJson.Encoder : null }))
             {
                 writer.WriteStartObject();
                 foreach (var property in document.RootElement.EnumerateObject())
@@ -1245,7 +1265,7 @@ public sealed partial class L12PlatformStore
                 }
                 if (changed) root[collection] = effective;
             }
-            return changed ? root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) : value;
+            return changed ? SerializeRuleDocument(key, root) : value;
         }
         catch (JsonException) { return value; }
         catch (InvalidOperationException) { return value; }

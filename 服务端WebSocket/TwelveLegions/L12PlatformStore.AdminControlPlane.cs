@@ -624,10 +624,13 @@ public sealed partial class L12PlatformStore
         }
     }
 
-    public IReadOnlyList<L12ContentBatchView> ContentBatches(int limit = 100)
+    public IReadOnlyList<L12ContentBatchView> ContentBatches(int limit = 100,
+        bool summaryOnly = false, string? batchId = null)
     {
-        lock (_gate) return _data.ContentBatches.OrderByDescending(row => row.CreatedAt)
-            .Take(Math.Clamp(limit, 1, 500)).Select(ToView).ToArray();
+        lock (_gate) return _data.ContentBatches
+            .Where(row => batchId is null || row.Id == batchId)
+            .OrderByDescending(row => row.CreatedAt).Take(Math.Clamp(limit, 1, 500))
+            .Select(row => ToView(row, summaryOnly)).ToArray();
     }
 
     /// <summary>
@@ -747,9 +750,10 @@ public sealed partial class L12PlatformStore
         row.RequesterName, row.RequestedAt, row.Status, row.ReviewerId, row.ReviewerName, row.Decision,
         row.Reason, row.ReviewedAt);
 
-    private static L12ContentBatchView ToView(ContentBatchRow row) => new(row.Id, row.Action, row.SourceBatchId,
+    private static L12ContentBatchView ToView(ContentBatchRow row, bool summaryOnly = false) => new(row.Id, row.Action, row.SourceBatchId,
         row.Status, row.ActorId, row.ActorName, row.CreatedAt, row.Items.Select(item =>
-            new L12ContentBatchItemView(item.Key, item.PreviousValue, item.PublishedValue,
+            new L12ContentBatchItemView(item.Key, summaryOnly ? string.Empty : item.PreviousValue,
+                summaryOnly ? string.Empty : item.PublishedValue,
                 item.PreviousVersionId, item.PublishedVersionId)).ToArray());
 
     private ContentRow? FindContentEntry(string key) => _data.ContentEntries.FirstOrDefault(item =>

@@ -77,7 +77,7 @@ server {
     }
 
     # Only the authenticated site-media endpoint accepts the original plus
-    # three generated variants. Keep the server-wide 1m guard for every other API.
+    # three generated variants. Other APIs default to 1m except the four content draft routes.
     # 该路由此处保持直连 127.0.0.1:8084：64m 大文件上传不进入 /api 的 keepalive 池，
     # 避免长连接被单次上传长期占用；与主站同名精确路由的直连写法一致。
     location = /api/admin/site/media {
@@ -107,6 +107,11 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_pass http://l12_testrun_app;
+
+        location = /api/admin/v1/content/rules.rulings/draft { client_max_body_size 20m; proxy_pass http://l12_testrun_app; }
+        location = /api/admin/v1/content/draft-batch { client_max_body_size 20m; proxy_pass http://l12_testrun_app; }
+        location = /api/admin/content/rules.rulings/draft { client_max_body_size 20m; proxy_pass http://l12_testrun_app; }
+        location = /api/admin/content/draft-batch { client_max_body_size 20m; proxy_pass http://l12_testrun_app; }
     }
 
     location = /health {

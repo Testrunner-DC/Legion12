@@ -99,6 +99,14 @@ PY
 
 systemctl daemon-reload
 nginx -t
+nginx_dump="$(nginx -T 2>&1)"
+for version in 'v1/' ''; do
+  for action in rules.rulings/draft draft-batch; do
+    route="/api/admin/${version}content/${action}"
+    grep -Fxq "    location = /testrun${route} { client_max_body_size 20m; proxy_pass http://127.0.0.1:8084${route}; }" <<<"$nginx_dump" \
+      || fail "Nginx did not load the content draft limit for /testrun${route}"
+  done
+done
 systemctl reload nginx
 completed=1
 rm -f "$site_backup" "$service_backup" "$environment_backup" "$snippet_backup"

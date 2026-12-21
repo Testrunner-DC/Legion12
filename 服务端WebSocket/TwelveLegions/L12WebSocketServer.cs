@@ -3967,12 +3967,23 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 if (!_platform.IsContentKeyAllowed(current.Payload.Key))
                     return L12AdminCommandResult<L12ContentEntryView>.Fail("content_key_not_allowed",
                         "内容键不在白名单中", StatusCodes.Status400BadRequest);
-                var entry = _platform.GetContentEntry(current.Payload.Key);
-                return L12AdminCommandResult<L12ContentEntryView>.Ok(entry with
+                try
                 {
-                    DraftValue = current.Payload.Value,
-                    Status = current.Payload.Value == entry.PublishedValue ? "published" : "draft",
-                }, "干运行验证通过");
+                    var key = current.Payload.Key;
+                    var expected = key is "rules.center" or "rules.rulings" ? current.ExpectedVersion : null;
+                    var preview = _platform.PreviewContentDraftBatch(new([new(key, current.Payload.Value, expected)]));
+                    return L12AdminCommandResult<L12ContentEntryView>.Ok(preview.Single(), "干运行验证通过");
+                }
+                catch (L12ContentStateConflictException error)
+                {
+                    return L12AdminCommandResult<L12ContentEntryView>.Fail(
+                        "content_version_conflict", error.Message, StatusCodes.Status409Conflict);
+                }
+                catch (ArgumentException error)
+                {
+                    return L12AdminCommandResult<L12ContentEntryView>.Fail(
+                        "content_validation_failed", error.Message, StatusCodes.Status400BadRequest);
+                }
             });
             return AdminCommandResponse(request, command, outcome);
         });
@@ -4044,10 +4055,10 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             if (!TryAuthorize(request, L12Permission.AdminContentRead, out _, out var failure)) return failure;
             return Results.Ok(AdminData(request).ContentKeys());
         }).WithMetadata(AllowSample);
-        _app.MapGet("/api/admin/content/batches", (HttpRequest request, int? limit) =>
+        _app.MapGet("/api/admin/content/batches", (HttpRequest request, int? limit, bool? summaryOnly, string? batchId) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminContentRead, out _, out var failure)) return failure;
-            return Results.Ok(AdminData(request).ContentBatches(limit ?? 100));
+            return Results.Ok(AdminData(request).ContentBatches(limit ?? 100, summaryOnly ?? false, batchId));
         }).WithMetadata(AllowSample);
         _app.MapPost("/api/admin/content/preview", (HttpRequest request, ContentBatchRequest body) =>
         {

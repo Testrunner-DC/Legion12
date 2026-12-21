@@ -39,6 +39,12 @@ location ^~ /testrun/api/ {
     proxy_set_header X-Forwarded-Proto $scheme;
     rewrite ^/testrun(/api/.*)$ $1 break;
     proxy_pass http://127.0.0.1:8084;
+
+    # Exact children inherit API headers and strip the mount prefix via proxy_pass.
+    location = /testrun/api/admin/v1/content/rules.rulings/draft { client_max_body_size 20m; proxy_pass http://127.0.0.1:8084/api/admin/v1/content/rules.rulings/draft; }
+    location = /testrun/api/admin/v1/content/draft-batch { client_max_body_size 20m; proxy_pass http://127.0.0.1:8084/api/admin/v1/content/draft-batch; }
+    location = /testrun/api/admin/content/rules.rulings/draft { client_max_body_size 20m; proxy_pass http://127.0.0.1:8084/api/admin/content/rules.rulings/draft; }
+    location = /testrun/api/admin/content/draft-batch { client_max_body_size 20m; proxy_pass http://127.0.0.1:8084/api/admin/content/draft-batch; }
 }
 
 location = /testrun/health {

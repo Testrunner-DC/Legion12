@@ -12,7 +12,7 @@ import AdminRiskActionDialog from './AdminRiskActionDialog.vue'
 import { useAdminRiskAction } from './useAdminRiskAction'
 import { useActionGate } from '../useActionGate'
 import { cardProductsForIds, displayCardNumber, loadDeckCatalog, type DeckCard } from '@/l12/decks'
-import { LEGACY_FAQ_SOURCES, RULE_TOPIC_DEFINITIONS, coreRuleBlockId, createRuleCenterDraft, createRulingsDraft, mergedRulings, parsePublishedRuleCenter, parseRulingDocument, serializeRulingDocument, withPendingRulingSeeds, type RuleCenterDocument, type RuleRuling, type RuleTopicId } from '@/l12/data/ruleCenterData'
+import { LEGACY_FAQ_SOURCES, RULING_ENTRY_LIMIT, RULE_TOPIC_DEFINITIONS, coreRuleBlockId, createRuleCenterDraft, createRulingsDraft, mergedRulings, parsePublishedRuleCenter, parseRulingDocument, serializeRulingDocument, withPendingRulingSeeds, type RuleCenterDocument, type RuleRuling, type RuleTopicId } from '@/l12/data/ruleCenterData'
 
 type Workspace = 'drafts' | 'sources' | 'published' | 'history'
 type PublicationState = 'draft' | 'changed' | 'scheduled' | 'published' | 'superseded'
@@ -24,7 +24,16 @@ const workspace = ref<Workspace | null>(null)
 const documentType = ref<'center'|'ruling'>('center')
 const reference = ref<'sources'|'history'|null>(null)
 function selectWorkspace(area: Workspace) {
-  if (area === 'sources' || area === 'history') { reference.value = area; return }
+  if (area === 'sources' || area === 'history') {
+    reference.value = area
+    if (area === 'history') {
+      supersededLimit.value = rulingPageSize
+      void loadHistory()
+    }
+    return
+  }
+  rulingPage.value = 1
+  rulingQuery.value = ''
   workspace.value = area
   reference.value = null
 }
@@ -104,8 +113,9 @@ const centerCollectionDefinitions = [
 ] as const
 const activeCenterCollection = ref<(typeof centerCollectionDefinitions)[number]['id']>('coreBlocks')
 
+const publishedById = computed(() => new Map(publishedRulings.value.map(row => [row.id.toLocaleLowerCase(), row])))
 function findPublishedRuling(item: RuleRuling) {
-  return publishedRulings.value.find(row => row.id.toLocaleLowerCase() === item.id.toLocaleLowerCase())
+  return publishedById.value.get(item.id.toLocaleLowerCase())
 }
 function rulingState(item: RuleRuling): PublicationState {
   if (item.status === 'superseded' || supersededIds.value.has(item.id)) return 'superseded'
@@ -147,14 +157,44 @@ const centerItems = computed(() => {
       state: centerState(collection, String(item.id), item),
     })))
 })
-const rulingItems = computed(() => entries.value.map((item, index) => ({ item, index, state: rulingState(item) })))
+// 编辑单个答案时，只重新比较对应条目的公开版本。
+const rulingItems = computed(() => entries.value.map((item, index) => {
+  const state = computed(() => rulingState(item))
+  return { item, index, get state() { return state.value } }
+}))
 const activeCenterItems = computed(() => centerItems.value.filter(item => workspace.value === 'drafts'
   ? item.state === 'draft' || item.state === 'changed' : item.state === 'published' || item.state === 'scheduled'))
 const visibleRulings = computed(() => rulingItems.value.filter(item => workspace.value === 'drafts'
   ? item.state === 'draft' || item.state === 'changed' : item.state === 'published' || item.state === 'scheduled'))
 const supersededCenterItems = computed(() => centerItems.value.filter(item => item.state === 'superseded'))
 const supersededRulingItems = computed(() => rulingItems.value.filter(item => item.state === 'superseded'))
-const activeRulingItems = computed(() => documentType.value === 'ruling' ? visibleRulings.value : [])
+const rulingPageSize = 40
+const rulingPage = ref(1)
+const rulingQuery = ref('')
+const matchingRulings = computed(() => {
+  if (documentType.value !== 'ruling') return []
+  const query = rulingQuery.value.trim().toLocaleLowerCase()
+  if (!query) return visibleRulings.value
+  return visibleRulings.value.filter(({ item }) =>
+    [item.id, item.question, item.answer, ...item.cardIds].some(value => value.toLocaleLowerCase().includes(query)))
+})
+const pageCount = computed(() => Math.max(1, Math.ceil(matchingRulings.value.length / rulingPageSize)))
+const currentPage = computed(() => Math.min(rulingPage.value, pageCount.value))
+const activeRulingItems = computed(() => {
+  const start = (currentPage.value - 1) * rulingPageSize
+  return matchingRulings.value.slice(start, start + rulingPageSize)
+})
+const supersededLimit = ref(rulingPageSize)
+const visibleSuperseded = computed(() => supersededRulingItems.value.slice(0, supersededLimit.value))
+const replacements = computed(() => {
+  const byId = new Map<string, RuleRuling[]>()
+  for (const entry of entries.value) for (const id of entry.supersedes) {
+    const rows = byId.get(id)
+    if (rows) rows.push(entry)
+    else byId.set(id, [entry])
+  }
+  return byId
+})
 const activeCenterGroup = computed(() => {
   if (documentType.value !== 'center') return
   const group = centerCollectionDefinitions.find(item => item.id === activeCenterCollection.value)
@@ -185,6 +225,7 @@ function togglePublishQueue(key: 'rules.rulings' | 'rules.center', collection: s
   const target = publishTargetKey(key, collection, itemId)
   const next = new Set(pendingPublishTargets.value)
   if (next.has(target)) next.delete(target)
+  else if (next.size >= 500) return notice('单次最多发布 500 项，请先发布当前队列')
   else next.add(target)
   pendingPublishTargets.value = next
 }
@@ -231,40 +272,67 @@ function trackRulingEditor(itemId: string, event: Event) {
   else next.delete(itemId)
   openRulingEditors.value = next
 }
-function historySummary(batch: ContentBatch) {
-  const target = batch.sourceBatchId?.split('/').at(-1) || '规则条目'
-  const item = batch.items[0]
-  if (!item) return `${target} · 无差异资料`
+type HistoryDetail = { state: 'loading' | 'error' | 'loaded'; changes?: string; before?: string; after?: string }
+const historyDetails = ref<Record<string, HistoryDetail>>({})
+const historyLoading = ref(false)
+const historyError = ref('')
+let historyRevision = 0
+
+async function loadHistory() {
+  const revision = ++historyRevision
+  historyLoading.value = true
+  historyError.value = ''
+  historyDetails.value = {}
+  history.value = []
   try {
-    const before = JSON.parse(item.previousValue || '{}') as Record<string, unknown>
-    const after = JSON.parse(item.publishedValue || '{}') as Record<string, unknown>
-    return `${target} · ${JSON.stringify(before) === JSON.stringify(after) ? '快照未变化' : '已记录发布前后完整快照'}`
-  } catch { return `${target} · 已记录发布快照` }
+    const rows = await adminApi.contentBatches({ summaryOnly: true })
+    if (revision === historyRevision) history.value = rows
+  } catch (error) {
+    if (revision === historyRevision) historyError.value = error instanceof Error ? error.message : '发布历史读取失败'
+  } finally {
+    if (revision === historyRevision) historyLoading.value = false
+  }
+}
+async function showHistoryItem(batch: ContentBatch, event: Event) {
+  if (!(event.currentTarget as HTMLDetailsElement).open) return
+  const id = batch.id
+  const details = historyDetails.value
+  if (details[id] && details[id].state !== 'error') return
+  details[id] = { state: 'loading' }
+  try {
+    const rows = await adminApi.contentBatches({ batchId: id })
+    if (historyDetails.value !== details) return
+    const item = rows.find(row => row.id === id)?.items[0]
+    if (!item) throw new Error('找不到发布记录')
+    const before = historyItem(batch, item.previousValue)
+    const after = historyItem(batch, item.publishedValue)
+    // 只缓存当前条目的差异和标题。前后两份完整文档在这里释放。
+    details[id] = { state: 'loaded', changes: historyChanges(before, after), before: historyPreview(before), after: historyPreview(after) }
+  } catch {
+    details[id] = { state: 'error' }
+  }
+}
+function historySummary(batch: ContentBatch) {
+  return batch.sourceBatchId?.split('/').at(-1) || '规则条目'
 }
 function historyItem(batch: ContentBatch, value: string) {
   const [, collection, itemId] = (batch.sourceBatchId || '').split('/')
-  try {
-    const document = JSON.parse(value || '{}') as Record<string, Array<Record<string, unknown>>>
-    return document[collection]?.find(item => String(item.id).toLocaleLowerCase() === itemId?.toLocaleLowerCase())
-  } catch { return undefined }
+  const document = JSON.parse(value || '{}') as Record<string, Array<Record<string, unknown>>>
+  return document[collection]?.find(item => String(item.id).toLocaleLowerCase() === itemId?.toLocaleLowerCase())
 }
-function historyChanges(batch: ContentBatch) {
-  const item = batch.items[0]
-  if (!item) return '无可读差异'
-  const before = historyItem(batch, item.previousValue)
-  const after = historyItem(batch, item.publishedValue)
+function historyChanges(before?: Record<string, unknown>, after?: Record<string, unknown>) {
+  if (!before && !after) return '无可读差异'
   if (!before) return '首次发布'
   if (!after) return '条目已从公开快照移除'
   const fields = [...new Set([...Object.keys(before), ...Object.keys(after)])]
     .filter(key => JSON.stringify(before[key]) !== JSON.stringify(after[key]))
   return fields.length ? `变更字段：${fields.join('、')}` : '内容未变化'
 }
-function historyPreview(batch: ContentBatch, side: 'before' | 'after') {
-  const item = batch.items[0]
-  const row = item ? historyItem(batch, side === 'before' ? item.previousValue : item.publishedValue) : undefined
+function historyPreview(row?: Record<string, unknown>) {
   return row ? String(row.question || row.title || row.chapter || row.topic || row.id || '未命名条目') : '无公开版本'
 }
 function addRuling(sourceId = '') {
+  if (entries.value.length >= RULING_ENTRY_LIMIT) return notice('裁定库已达 10000 条上限')
   const id = `RULING-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${entries.value.length + 1}`
   entries.value.unshift({ id, scope: 'card', question: '', answer: '', category: '单卡裁定',
     sourceKind: 'user-ruling', sourceRef: '待补充确认来源', recordedAt: new Date().toISOString().slice(0, 10),
@@ -384,7 +452,7 @@ function deleteCenterItem(item: { collection: string; id: string; title: string;
       const deleted = await adminApi.deleteRuleItem(item.collection, item.id, centerVersion.value)
       applyCenterEntry(deleted)
       dropPublishQueue('rules.center', item.collection, item.id)
-      history.value = await adminApi.contentBatches()
+      history.value = []
       notice(published ? '规则资料已删除并同步从玩家端移除；审计历史已保留' : '规则资料草稿已删除；稳定编号不会复用')
     },
   })
@@ -392,6 +460,11 @@ function deleteCenterItem(item: { collection: string; id: string; title: string;
 function normalizeList(item: RuleRuling, key: 'tags' | 'sourceIds' | 'supersedes', value: string) { item[key] = split(value) }
 async function revealDraftItem(itemId: string) {
   workspace.value = 'drafts'
+  if (documentType.value === 'ruling') {
+    rulingQuery.value = ''
+    const index = visibleRulings.value.findIndex(row => row.item.id === itemId)
+    rulingPage.value = index < 0 ? 1 : Math.floor(index / rulingPageSize) + 1
+  }
   await nextTick()
   const editor = document.getElementById(`admin-rule-item-${itemId}`) as HTMLDetailsElement | null
   if (!editor) return
@@ -411,8 +484,8 @@ async function load() {
   readFailure.value = ''
   readPending.value = true
   try {
-    const [rulings, center, batches] = await Promise.all([
-      adminApi.getContent('rules.rulings'), adminApi.getContent('rules.center'), adminApi.contentBatches(),
+    const [rulings, center] = await Promise.all([
+      adminApi.getContent('rules.rulings'), adminApi.getContent('rules.center'),
     ])
     cardCatalog.value = await loadDeckCatalog().catch(() => [] as DeckCard[])
     const parsedRulings = parseRulingDocument(rulings.draftValue)
@@ -421,7 +494,8 @@ async function load() {
     publishedRulings.value = parseRulingDocument(rulings.publishedValue)
     publishedCenter.value = parsePublishedRuleCenter(center.publishedValue)
     rulingVersion.value = rulings.version
-    history.value = batches
+    if (reference.value === 'history') void loadHistory()
+    else history.value = []
     const centerDocument = JSON.parse(center.draftValue.trim() || JSON.stringify(createRuleCenterDraft())) as Record<string, unknown>
     centerDocument.schemaVersion = 2
     const collections = centerDocument as Record<string, Array<Record<string, unknown>>>
@@ -518,7 +592,7 @@ async function publishPending() {
         publishedCenter.value = parsePublishedRuleCenter(entry.publishedValue)
       }
     }
-    history.value = await adminApi.contentBatches()
+    history.value = []
     pendingPublishTargets.value = new Set()
     notice('已一次性发布 ' + result.publishedCount + ' 项待审核内容；未列入队列的草稿保持不公开')
   } catch (error) {
@@ -567,6 +641,12 @@ onMounted(load)
           <div v-if="workspace === 'published'" class="item-actions published-order-actions"><button v-if="canDraft" :disabled="item.index === 0" @click="moveCenterItem(item, -1)">退回并上移</button><button v-if="canDraft" :disabled="item.index === centerCollectionLength(item.collection) - 1" @click="moveCenterItem(item, 1)">退回并下移</button><button v-if="canDraft" class="danger" @click="deleteCenterItem(item)">删除并取消公开</button></div>
         </details>
       </section>
+      <nav v-if="documentType === 'ruling' && visibleRulings.length" class="ruling-pages" aria-label="裁定问答分页">
+        <input v-model="rulingQuery" type="search" aria-label="搜索裁定" placeholder="编号、问题、答案或卡号" @input="rulingPage = 1">
+        <span aria-live="polite">{{ matchingRulings.length }} 条 · 第 {{ currentPage }} / {{ pageCount }} 页</span>
+        <button type="button" :disabled="currentPage <= 1" @click="rulingPage = currentPage - 1">上一页</button>
+        <button type="button" :disabled="currentPage >= pageCount" @click="rulingPage = currentPage + 1">下一页</button>
+      </nav>
       <section v-if="activeRulingItems.length" class="item-group"><h4>裁定问答</h4>
         <details v-for="row in activeRulingItems" :id="`admin-rule-item-${row.item.id}`" :key="row.item.id" class="admin-item-card ruling-editor" @toggle="trackRulingEditor(row.item.id, $event)">
           <summary><span><b>{{ row.item.question || row.item.id }}</b><small>{{ rulingHeading(row.item) }} · {{ row.item.id }} · {{ stateLabels[row.state] }}</small></span><em>{{ workspace === 'published' ? '查看已发布内容' : '查看与操作' }}</em></summary>
@@ -609,8 +689,22 @@ onMounted(load)
     </section>
 
     <section v-else-if="reference === 'history'" class="workspace-panel history-workspace"><header><div><small>HISTORY</small><h4>历史与已替代</h4></div><p>已替代对象与逐项发布记录集中核对，历史不会一键覆盖当前草稿。</p></header>
-      <section v-if="supersededCenterItems.length || supersededRulingItems.length" class="superseded-list"><h4>已替代对象</h4><article v-for="item in supersededCenterItems" :key="item.id"><b>{{ item.title }}</b><span>{{ item.id }} · 规则资料</span></article><article v-for="row in supersededRulingItems" :key="row.item.id"><b>{{ row.item.question || row.item.id }}</b><span>{{ row.item.id }} · 裁定问答</span><p v-for="next in entries.filter(candidate => candidate.supersedes.includes(row.item.id))" :key="next.id">替代项 · {{ next.id }} {{ next.question }}</p></article></section>
-      <section class="rule-history"><h4>规则发布历史</h4><details v-for="batch in ruleHistory" :key="batch.id"><summary><span><b>{{ historySummary(batch) }}</b><small>{{ batch.actorName }} · {{ new Date(batch.createdAt).toLocaleString('zh-CN') }}</small></span><code>{{ batch.sourceBatchId }}</code></summary><div class="history-diff"><p>{{ historyChanges(batch) }}</p><p><b>发布前</b>{{ historyPreview(batch, 'before') }}</p><p><b>发布后</b>{{ historyPreview(batch, 'after') }}</p></div></details><p v-if="!ruleHistory.length" class="empty">尚无逐项发布历史</p></section>
+      <section v-if="supersededCenterItems.length || supersededRulingItems.length" class="superseded-list"><h4>已替代对象</h4><article v-for="item in supersededCenterItems" :key="item.id"><b>{{ item.title }}</b><span>{{ item.id }} · 规则资料</span></article><article v-for="row in visibleSuperseded" :key="row.item.id"><b>{{ row.item.question || row.item.id }}</b><span>{{ row.item.id }} · 裁定问答</span><p v-for="next in replacements.get(row.item.id)" :key="next.id">替代项 · {{ next.id }} {{ next.question }}</p></article>
+        <button v-if="visibleSuperseded.length < supersededRulingItems.length" type="button" @click="supersededLimit += rulingPageSize">显示更多已替代裁定</button>
+      </section>
+      <section class="rule-history"><h4>规则发布历史</h4>
+        <p v-if="historyLoading" role="status">正在读取发布历史…</p>
+        <p v-else-if="historyError" role="alert">{{ historyError }} <button type="button" @click="loadHistory">重试</button></p>
+        <p v-else-if="!ruleHistory.length" class="empty">尚无逐项发布历史</p>
+        <details v-for="batch in ruleHistory" :key="batch.id" @toggle="showHistoryItem(batch, $event)">
+          <summary><span><b>{{ historySummary(batch) }}</b><small>{{ batch.actorName }} · {{ new Date(batch.createdAt).toLocaleString('zh-CN') }}</small></span><code>{{ batch.sourceBatchId }}</code></summary>
+          <div class="history-diff">
+            <p v-if="historyDetails[batch.id]?.state === 'error'" role="alert">读取失败，请收起后重试</p>
+            <p v-else-if="historyDetails[batch.id]?.state !== 'loaded'" role="status">正在读取变更…</p>
+            <template v-else><p>{{ historyDetails[batch.id].changes }}</p><p><b>发布前</b>{{ historyDetails[batch.id].before }}</p><p><b>发布后</b>{{ historyDetails[batch.id].after }}</p></template>
+          </div>
+        </details>
+      </section>
       <details class="raw-rule-document"><summary>高级：查看原始结构（只读）</summary><pre>{{ ruleCenterDraft }}</pre></details>
     </section>
     </AdminDrawer>
@@ -636,4 +730,7 @@ onMounted(load)
 @media(max-width:760px){.ruling-admin>header,.workspace-panel>header,.source-list article,.center-create-bar,.center-group-heading{align-items:flex-start;flex-direction:column}.actions,.center-create-bar>div{justify-content:flex-start}.form-grid{grid-template-columns:1fr}.workspace-tabs{grid-template-columns:1fr}.center-collection-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.review-summary{flex-direction:column}.item-actions{justify-content:flex-start}.rule-media-editor>details :deep(.media-upload-field){margin:6px}}
 @media(max-width:380px){.ruling-admin{padding:14px}.ruling-admin>header{margin:-14px -14px 14px;padding:14px}.workspace-panel{padding:10px}.form-grid{padding:8px}.admin-item-preview{margin:0 8px;padding:8px}}
 .publish-toggle{border-color:#66734c!important;background:#202819!important;color:#d5e98e!important}.publish-toggle[aria-checked="true"]{border-color:#2f785e!important;background:#0d251c!important;color:#7fe0b9!important}.batch-publish{border-color:#2f785e!important;background:#0d251c!important;color:#7fe0b9!important}
+.ruling-pages{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.ruling-pages input{flex:1 1 220px;min-width:0}
+.ruling-pages span{color:#b8c9d1;font-size:13px}
 </style>

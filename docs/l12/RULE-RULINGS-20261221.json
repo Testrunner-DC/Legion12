@@ -1,0 +1,377 @@
+{
+  "entries": [
+    {
+      "id": "L12-QA-20261221-01",
+      "scope": "card",
+      "question": "〈奥林匹斯 诸神巅〉先回收再登场，两张牌都必须是【奥林匹斯】吗？",
+      "answer": "只有从墓地加入手牌的那张牌必须是【奥林匹斯】。随后可以从手牌或墓地选择1张费用不高于4的军团活跃登场，阵营不限。",
+      "category": "区域与状态",
+      "sourceKind": "user-ruling",
+      "sourceRef": "项目裁定复核 · 区域与状态 · 01",
+      "recordedAt": "2026-12-21",
+      "status": "published",
+      "cardIds": [
+        "S02-05D1"
+      ],
+      "productIds": [
+        "第2季|伟大试炼",
+        "第2季|典藏版"
+      ],
+      "tags": [
+        "诸神巅",
+        "回收",
+        "登场"
+      ],
+      "topics": [
+        "zones-state",
+        "effects-stack"
+      ],
+      "sourceIds": [],
+      "supersedes": []
+    },
+    {
+      "id": "L12-QA-20261221-02",
+      "scope": "card",
+      "question": "〈沙漠君临〉弃置0张军团时，能让没有印天灾等级的军团登场吗？",
+      "answer": "不能。没有印天灾等级的军团不算天灾等级0。弃置0张军团时，不能用这个效果让军团登场。",
+      "category": "天灾与试炼",
+      "sourceKind": "user-ruling",
+      "sourceRef": "项目裁定复核 · 天灾与试炼 · 02",
+      "recordedAt": "2026-12-21",
+      "status": "published",
+      "cardIds": [
+        "S02-0207"
+      ],
+      "productIds": [
+        "第2季|伟大试炼",
+        "第2季|典藏版"
+      ],
+      "tags": [
+        "沙漠君临",
+        "天灾等级",
+        "弃置"
+      ],
+      "topics": [
+        "disaster-trial",
+        "costs-resources"
+      ],
+      "sourceIds": [],
+      "supersedes": []
+    },
+    {
+      "id": "L12-QA-20261221-03",
+      "scope": "card",
+      "question": "〈槲寄生符咒〉的X最多可以选几？",
+      "answer": "符文上限是3枚。X最多为3，也不能超过自己现有的符文数量。",
+      "category": "试炼与符文",
+      "sourceKind": "user-ruling",
+      "sourceRef": "项目裁定复核 · 试炼与符文 · 03",
+      "recordedAt": "2026-12-21",
+      "status": "pending",
+      "cardIds": [
+        "S02-0622"
+      ],
+      "productIds": [
+        "第2季|伟大试炼",
+        "第2季|典藏版"
+      ],
+      "tags": [
+        "槲寄生符咒",
+        "符文",
+        "上限"
+      ],
+      "topics": [
+        "costs-resources"
+      ],
+      "sourceIds": [],
+      "supersedes": []
+    },
+    {
+      "id": "L12-QA-20261221-04",
+      "scope": "card",
+      "question": "〈诸神黄昏〉开场触发，双方牌库都只剩1张牌，谁输？",
+      "answer": "平局。双方各需抽取2张牌，双方都无法完成这次抽牌时判平局。",
+      "category": "天灾与试炼",
+      "sourceKind": "user-ruling",
+      "sourceRef": "项目裁定复核 · 天灾与试炼 · 04",
+      "recordedAt": "2026-12-21",
+      "status": "pending",
+      "cardIds": [
+        "S01-DS09"
+      ],
+      "productIds": [
+        "第1季|天御",
+        "第1季|天御·再临",
+        "第1季|绝命",
+        "第1季|绝命·再临",
+        "第1季|典藏版"
+      ],
+      "tags": [
+        "诸神黄昏",
+        "抽牌",
+        "平局"
+      ],
+      "topics": [
+        "disaster-trial",
+        "zones-state"
+      ],
+      "sourceIds": [],
+      "supersedes": []
+    },
+    {
+      "id": "L12-QA-20261221-05",
+      "scope": "card",
+      "question": "〈诸神黄昏〉主动触发时，我有〈安德华拉诺特〉和7张手牌，要先弃牌吗？",
+      "answer": "要。立即结束当前回合时，仍要结算回合结束时的效果。先将手牌弃至6张，再开始追加的回合。",
+      "category": "回合流程",
+      "sourceKind": "user-ruling",
+      "sourceRef": "项目裁定复核 · 回合流程 · 05",
+      "recordedAt": "2026-12-21",
+      "status": "pending",
+      "cardIds": [
+        "S01-DS09",
+        "S02-0305"
+      ],
+      "productIds": [
+        "第1季|天御",
+        "第1季|天御·再临",
+        "第1季|绝命",
+        "第1季|绝命·再临",
+        "第1季|典藏版",
+        "第2季|伟大试炼",
+        "第2季|典藏版"
+      ],
+      "tags": [
+        "诸神黄昏",
+        "安德华拉诺特",
+        "回合结束"
+      ],
+      "topics": [
+        "turn-flow",
+        "disaster-trial"
+      ],
+      "sourceIds": [],
+      "supersedes": []
+    },
+    {
+      "id": "L12-QA-20261221-06",
+      "scope": "card",
+      "question": "〈图特摩斯三世〉或〈拉美西斯二世〉登场当回合，能获得我方反击战术的兵力加成吗？",
+      "answer": "不能。登场当回合不受双方反击战术效果影响。我方〈伏击〉和〈战斗至黎明〉也不能给它增加兵力。",
+      "category": "效果与响应",
+      "sourceKind": "user-ruling",
+      "sourceRef": "项目裁定复核 · 效果与响应 · 06",
+      "recordedAt": "2026-12-21",
+      "status": "pending",
+      "cardIds": [
+        "S01-0201",
+        "S01-0202",
+        "S01-0019",
+        "S01-0020"
+      ],
+      "productIds": [
+        "第1季|天御",
+        "第1季|天御·再临",
+        "第1季|绝命",
+        "第1季|绝命·再临",
+        "第1季|典藏版"
+      ],
+      "tags": [
+        "反击战术",
+        "兵力",
+        "登场回合"
+      ],
+      "topics": [
+        "effects-stack",
+        "battle"
+      ],
+      "sourceIds": [],
+      "supersedes": []
+    },
+    {
+      "id": "L12-QA-20261221-07",
+      "scope": "card",
+      "question": "〈图特摩斯三世〉在登场回合阵亡，对方能用〈绝对防御〉无效它的阵亡时效果吗？",
+      "answer": "不能。即使它已经进入墓地，登场当回合发动的阵亡时效果仍不受反击战术影响。",
+      "category": "效果与响应",
+      "sourceKind": "user-ruling",
+      "sourceRef": "项目裁定复核 · 效果与响应 · 07",
+      "recordedAt": "2026-12-21",
+      "status": "pending",
+      "cardIds": [
+        "S01-0201",
+        "S01-0016"
+      ],
+      "productIds": [
+        "第1季|天御",
+        "第1季|天御·再临",
+        "第1季|绝命",
+        "第1季|绝命·再临",
+        "第1季|典藏版"
+      ],
+      "tags": [
+        "图特摩斯三世",
+        "阵亡",
+        "绝对防御"
+      ],
+      "topics": [
+        "effects-stack",
+        "zones-state"
+      ],
+      "sourceIds": [],
+      "supersedes": []
+    },
+    {
+      "id": "L12-QA-20261221-08",
+      "scope": "card",
+      "question": "〈托勒密十三世〉再次发动〈战略转移〉的效果，还要再把1张军团收回手牌吗？",
+      "answer": "不用。返回所有者手牌是发动费用，原战术被无效也不退还。再次发动时只选择我方1张军团，使其本回合兵力\u002B2000。",
+      "category": "费用与资源",
+      "sourceKind": "user-ruling",
+      "sourceRef": "项目裁定复核 · 费用与资源 · 08",
+      "recordedAt": "2026-12-21",
+      "status": "pending",
+      "cardIds": [
+        "S01-0211",
+        "S01-0009"
+      ],
+      "productIds": [
+        "第1季|天御",
+        "第1季|天御·再临",
+        "第1季|绝命",
+        "第1季|绝命·再临",
+        "第1季|典藏版"
+      ],
+      "tags": [
+        "托勒密十三世",
+        "战略转移",
+        "费用"
+      ],
+      "topics": [
+        "costs-resources",
+        "effects-stack"
+      ],
+      "sourceIds": [],
+      "supersedes": []
+    },
+    {
+      "id": "L12-QA-20261221-09",
+      "scope": "card",
+      "question": "对同一张军团连续两次使用〈猎神的赐福〉强化震击，会震击两次吗？",
+      "answer": "不会。震击这个关键词不叠加。两次强化都成功结算时，震击伤害合计\u002B4000。若两次都选择进攻时兵力\u002B2000，则本回合进攻时兵力合计\u002B4000。",
+      "category": "进攻与战斗",
+      "sourceKind": "user-ruling",
+      "sourceRef": "项目裁定复核 · 进攻与战斗 · 09",
+      "recordedAt": "2026-12-21",
+      "status": "pending",
+      "cardIds": [
+        "ST05-10"
+      ],
+      "productIds": [
+        "ST05|奥林匹斯阵营预组"
+      ],
+      "tags": [
+        "猎神的赐福",
+        "震击",
+        "叠加"
+      ],
+      "topics": [
+        "battle",
+        "effects-stack"
+      ],
+      "sourceIds": [],
+      "supersedes": []
+    },
+    {
+      "id": "L12-QA-20261221-10",
+      "scope": "card",
+      "question": "〈天下布武〉的同一项效果在本回合成功结算两次，怎么计算？",
+      "answer": "两次都选前排进攻强化，符合条件的军团进攻时兵力合计\u002B2000。两次都选免费位移，同一张军团两次都符合条件且都还没用，就能免费位移2次，每次1格。",
+      "category": "进攻与战斗",
+      "sourceKind": "user-ruling",
+      "sourceRef": "项目裁定复核 · 进攻与战斗 · 10",
+      "recordedAt": "2026-12-21",
+      "status": "pending",
+      "cardIds": [
+        "S02-0406"
+      ],
+      "productIds": [
+        "第2季|伟大试炼",
+        "第2季|典藏版"
+      ],
+      "tags": [
+        "天下布武",
+        "位移",
+        "叠加"
+      ],
+      "topics": [
+        "battle",
+        "effects-stack"
+      ],
+      "sourceIds": [],
+      "supersedes": []
+    },
+    {
+      "id": "L12-QA-20261221-11",
+      "scope": "card",
+      "question": "〈英灵殿〉发动减费后，本回合才抽到或收回手牌的军团也能减费吗？",
+      "answer": "能。本回合手牌中所有【阿斯加德】军团的费用都减1。打出1张后，其余符合条件的军团仍然享受减费。",
+      "category": "费用与资源",
+      "sourceKind": "user-ruling",
+      "sourceRef": "项目裁定复核 · 费用与资源 · 11",
+      "recordedAt": "2026-12-21",
+      "status": "pending",
+      "cardIds": [
+        "S01-03D1"
+      ],
+      "productIds": [
+        "第1季|绝命",
+        "第1季|绝命·再临",
+        "第1季|典藏版"
+      ],
+      "tags": [
+        "英灵殿",
+        "手牌",
+        "减费"
+      ],
+      "topics": [
+        "costs-resources",
+        "zones-state"
+      ],
+      "sourceIds": [],
+      "supersedes": []
+    },
+    {
+      "id": "L12-QA-20261221-12",
+      "scope": "card",
+      "question": "〈孙悟空〉回到主宰区，同一回合再次变为军团，还保留上次的强化吗？",
+      "answer": "不保留。回到主宰区时，作为军团的状态会重置，包括获得的兵力加成、强攻和进攻次数。再次变为军团时，按本次返还的士气重新计算兵力，每返还1士气为1000兵力。",
+      "category": "区域与状态",
+      "sourceKind": "user-ruling",
+      "sourceRef": "项目裁定复核 · 区域与状态 · 12",
+      "recordedAt": "2026-12-21",
+      "status": "pending",
+      "cardIds": [
+        "S02-01M1",
+        "S02-0104"
+      ],
+      "productIds": [
+        "第2季|伟大试炼",
+        "第2季|典藏版"
+      ],
+      "tags": [
+        "孙悟空",
+        "神农鼎",
+        "主宰区",
+        "重置"
+      ],
+      "topics": [
+        "zones-state",
+        "turn-flow"
+      ],
+      "sourceIds": [],
+      "supersedes": []
+    }
+  ],
+  "schemaVersion": 2
+}
