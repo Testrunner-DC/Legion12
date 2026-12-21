@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-portrait-hand-sandbox",
+  "date": "2026-12-21",
+  "audience": "players",
+  "title": "竖屏手牌与测试沙盒",
+  "changes": [
+    {
+      "category": "battle",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.hand.css",
+        "opcgpro-vue/src/l12/game/GmPanel.vue",
+        "opcgpro-vue/src/l12/game/MobileBattleDock.css"
+      ],
+      "text": "竖屏使用短卡图时，常见手机尺寸可同时看全前五张手牌。测试沙盒的 GM 入口移至辅助区，选牌时不再遮挡操作按钮。打开 GM 面板时暂时隐藏卡牌详情快捷键。"
+    }
+  ]
+}

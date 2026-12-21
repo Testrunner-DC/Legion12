@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { matchesCardLookup } from './cardLookup'
+import { deckCorrections, type CorrectionTarget } from './site/deckChecklist'
 import CardChoiceField from './CardChoiceField.vue'
 import { vHorizontalScrollArrows } from './horizontalScrollArrows'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -7,7 +9,7 @@ import { cardTypeFilterKey, cardTypeLabel, isHorizontalCardType } from './cardPr
 import DeckCover from './DeckCover.vue'
 import { compareDeckCards } from './deckOrdering'
 import { createDeckImageBlob, downloadDeckImage } from './site/deckShare'
-import { samplePublicDeckOpeningHand } from './site/publicDeckHands'
+import { dealOpeningHand, exchangeOpeningHand, type Deal } from './site/publicDeckHands'
 import {
   MAIN_DECK_TYPES, automaticExtraCardIdsForMaster, derivedExtraCardIdsForMaster, buildMoraleDeck, cardProductLabels, deckProductOptions, deckCountSummary, deleteDeck, doesNotCountTowardMainDeck, effectiveDeckLimit, resolveDeckRestriction, enableRepresentativeCards, ensureOfficialPrebuiltDecks, filterableCardCost, isDerivedSpecialCard, loadDeckCatalog, loadSavedDecks, loadSavedDecksState, deckErrorBelongsToCurrentAccount, normalOpeningHandCopies, trialCapacityForMaster,
   loadPrivateDeckBody, loadPrivateDeckSummaryPage, uniqueDeckCopyName, saveDeck, validateDeck, initializeDeckCache, loadLegacyDeckImports, legacyDeckCacheCandidates, legacyDeckImportWarning, deckCacheReady, whenDeckCacheReady, type DeckCard,
@@ -251,8 +253,10 @@ watch(() => `${mobilePane.value}:${workspace.value}`, async (key, previousKey) =
   if (generation === scrollRestoreGeneration && poolScrollRoot() === editorScrollContainer.value)
     editorScrollContainer.value?.scrollTo({ top: paneScrollPositions.get(key) ?? 0, behavior: 'instant' })
 }, { flush: 'pre' })
+const checkOpen = ref(false)
+const detailEntry = ref<PoolCardAppearance | null>(null)
 const compareOpen = ref(false)
-const editorModalOpen = computed(() => compareOpen.value || mobileDetailOpen.value || mobileSavedDecksOpen.value || !!pendingDeleteName.value || !!deckImageUrl.value || publicPickerOpen.value || settingsOpen.value)
+const editorModalOpen = computed(() => checkOpen.value || compareOpen.value || mobileDetailOpen.value || mobileSavedDecksOpen.value || !!pendingDeleteName.value || !!deckImageUrl.value || publicPickerOpen.value || settingsOpen.value)
 let editorModalReturnFocus: HTMLElement | null = null
 watch(editorModalOpen, async (open, previousOpen) => {
   if (open && !previousOpen) editorModalReturnFocus = (typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null)
@@ -477,8 +481,7 @@ const filteredBaseCards = computed(() => {
       ? !!card.disasterLevel
       : card.disasterLevel !== Number(disasterFilter.value))) return false
     if (legalityFilter.value !== 'all' && cardLegality(card) !== legalityFilter.value) return false
-    return !keyword || [card.nameZh, card.number, card.profession, ...(card.traits ?? []), card.effect]
-      .some(value => value?.toLocaleLowerCase('zh-CN').includes(keyword))
+    return matchesCardLookup(card, keyword)
   }).sort((a, b) => {
     if (sortMode.value === 'name') return a.nameZh.localeCompare(b.nameZh, 'zh-CN')
     if (sortMode.value === 'cost') return (filterableCardCost(a) ?? 99) - (filterableCardCost(b) ?? 99) || a.number.localeCompare(b.number)
@@ -649,10 +652,34 @@ const openingHand = computed(() => {
   const copies = new Map(mainDeckCopies.value.map(copy => [copy.key, copy]))
   return openingHandIds.value.map(key => copies.get(key)).filter((copy): copy is DeckCopyPresentation => Boolean(copy))
 })
-const openingHandTotal = computed(() => Math.max(1, eligibleMainDeckCopies.value.length))
+const handDeal = ref<Deal>()
+const exchangeSelection = ref<number[]>([])
+const useRing = ref(false)
+const useHammer = ref(false)
+const hasRing = computed(() => eligibleMainDeckCopies.value.some(copy => copy.card.id === 'S02-0305'))
+const hasHammer = computed(() => masterId.value === 'S02-03M1' && eligibleMainDeckCopies.value.some(copy => copy.card.id === 'S02-0301'))
+const handSize = computed(() => hasRing.value && useRing.value ? 4 : 6)
+const handAvailable = computed(() => eligibleMainDeckCopies.value.length >= handSize.value + (handSize.value === 4 ? 1 : 0))
+const practiceSource = computed(() => JSON.stringify([masterId.value, eligibleMainDeckCopies.value.map(copy => copy.key)]))
+watch(practiceSource, () => {
+  useRing.value = false
+  useHammer.value = false
+  openingHandIds.value = []
+}, { flush: 'sync' })
+watch(openingHandIds, ids => {
+  if (!ids.length) {
+    handDeal.value = undefined
+    exchangeSelection.value = []
+  }
+}, { flush: 'sync' })
+
 function openingHandMeta(copy: DeckCopyPresentation, index: number) {
-  const deckCopies = counts.value[copy.card.id] ?? 0
-  return `第 ${index + 1} 张 · 牌库 ${deckCopies} 张 · 单次约 ${Math.round(deckCopies / openingHandTotal.value * 100)}%`
+  const deal = handDeal.value
+  if (deal?.exchanged) return `第 ${index + 1} 张 · 调度结束`
+  if (deal?.fixed === copy.key) return '指定起始牌'
+  const pool = eligibleMainDeckCopies.value.filter(c => c.key !== deal?.relic && c.key !== deal?.fixed)
+  const count = pool.filter(c => c.card.id === copy.card.id).length
+  return `第 ${index + 1} 张 · 首抽约 ${Math.round(count / Math.max(1, pool.length) * 100)}%`
 }
 function setWorkspace(next: 'gallery' | 'stats' | 'hand' | 'content') {
   workspace.value = next
@@ -686,8 +713,22 @@ function setMobilePane(next: 'pool' | 'deck' | 'insights') {
   if (next === 'pool') workspace.value = 'gallery'
   if (next === 'insights' && workspace.value !== 'stats' && workspace.value !== 'hand') setWorkspace('stats')
 }
+function setOpeningDeal(deal: Deal) {
+  handDeal.value = deal
+  exchangeSelection.value = []
+  openingHandIds.value = deal.hand
+}
 function redrawOpeningHand() {
-  openingHandIds.value = samplePublicDeckOpeningHand(eligibleMainDeckCopies.value.map(copy => copy.key))
+  setOpeningDeal(dealOpeningHand(eligibleMainDeckCopies.value, masterId.value, useRing.value, useHammer.value))
+}
+function toggleExchange(index: number) {
+  const chosen = exchangeSelection.value
+  exchangeSelection.value = chosen.includes(index) ? chosen.filter(i => i !== index) : [...chosen, index]
+}
+function confirmExchange() {
+  const deal = handDeal.value
+  if (!deal || deal.exchanged || !deal.hand.length || exchangeSelection.value.length > deal.library.length) return
+  setOpeningDeal(exchangeOpeningHand(deal, exchangeSelection.value))
 }
 function toggleSection(section: DeckSection) {
   collapsedSections.value = { ...collapsedSections.value, [section]: !collapsedSections.value[section] }
@@ -695,7 +736,12 @@ function toggleSection(section: DeckSection) {
 function shouldOpenDeckEditorCardDetail(width: number, height: number) {
   return width <= 820 || (width <= 900 && height <= 520) || (width <= 960 && height <= 480)
 }
+function inspectAppearance(entry: PoolCardAppearance) {
+  selectCard(entry.card)
+  if (mobileDetailOpen.value) detailEntry.value = entry
+}
 function selectCard(card: DeckCard) {
+  detailEntry.value = null
   selected.value = card
   if (shouldOpenDeckEditorCardDetail(window.innerWidth, window.innerHeight)) mobileDetailOpen.value = true
 }
@@ -725,6 +771,7 @@ function closeEditorDialogOnEscape(event: KeyboardEvent) {
   }
   if (event.key !== 'Escape') return
   event.stopPropagation()
+  checkOpen.value = false
   compareOpen.value = false
   mobileSavedDecksOpen.value = false
   mobileDetailOpen.value = false
@@ -1037,7 +1084,13 @@ async function restoreLocalDraft() {
     const entries = await readTransactionalDeckDrafts(draftScope())
     if (!isCurrentEditorContext(context) || editorContentRevision.value !== contentRevision) return
     draftEntries.value = entries
-    const draft = entries.find(item => item.slot === slot)?.draft ?? entries[0]?.draft
+    const draft = slot ? entries.find(item => item.slot === slot)?.draft : entries[0]?.draft
+    if (slot && !draft) {
+      selectedDraftSlot.value = ''
+      localDraft.value = entries[0]?.draft ?? null
+      notice.value = '所选草稿已被删除，请重新选择。当前构筑保持不变。'
+      return
+    }
     if (!draft) { localDraft.value = null; notice.value = '本账号没有可恢复的本地草稿'; return }
     const cardIds = [draft.deck.masterId, ...draft.deck.cardIds, ...(draft.deck.specialIds ?? []), ...(draft.deck.benchIds ?? [])].filter(Boolean)
     if (cardIds.some(id => !byId.value.has(id))) throw new Error('草稿含当前卡池中不存在的卡牌，已保留原草稿')
@@ -1428,6 +1481,8 @@ function applyEditorAccountChange(previous: string | undefined) {
       void recoverPendingAccountDrafts()
     } catch (error) { preserveError = mutationError(error, '浏览器存储不可用') }
   }
+  checkOpen.value = compareOpen.value = false
+  detailEntry.value = null
   mobileDetailOpen.value = mobileSavedDecksOpen.value = false
   closePendingDelete()
   closeDeckImage()
@@ -1490,6 +1545,59 @@ const history = ref([openedVersion.value])
 const cursor = ref(0)
 const currentVersion = computed(() => history.value[cursor.value]!)
 const historyBusy = computed(() => loading.value || deckMutationBusy.value || deckReadBusy.value || deletingDeck.value || draftBusy.value)
+const corrections = computed(() => deckCorrections({
+  name: deckName.value, hasMaster: !!selectedMaster.value, counted: totalCards.value,
+  trialCount: specialIds.value.length, trialCapacity: trialCapacity.value,
+  validation: validation.value,
+  entryErrors: entries.value.flatMap(({ card, count }) => {
+    const issue = entryIssue(card, count)
+    return issue ? [card.nameZh + ' · ' + issue] : []
+  }),
+}))
+const openedName = computed(() => (JSON.parse(openedVersion.value) as DeckSnapshot).name)
+const checkLabel = computed(() => corrections.value.length ? `待修正 ${corrections.value.length} 项` : '构筑合规')
+async function correctDeck(target: CorrectionTarget) {
+  checkOpen.value = false
+  await nextTick()
+  if (target === 'name') {
+    const field = document.querySelector<HTMLInputElement>('.deck-builder-topbar input[aria-label="牌库名称"]')
+    field?.focus()
+    field?.select()
+    return
+  }
+  if (target === 'deck') {
+    setMobilePane('deck')
+    collapsedSections.value.main = false
+    collapsedSections.value.extra = false
+  } else {
+    poolSelectorOpen.value = false
+    setWorkspace('gallery')
+    catalogTab.value = target
+    if (target === 'main' && !filtered.value.length) resetFilters()
+  }
+  await nextTick()
+  const root = editorScrollContainer.value
+  if (!root) return
+  const destination = root.querySelector<HTMLElement>(target === 'deck' ? '.deck-sections' : '.deck-card-grid')
+  if (poolScrollRoot() === root) root.scrollTop = 0
+  if (destination) destination.scrollTop = 0
+  const first = destination?.querySelector<HTMLElement>(target === 'deck'
+    ? '.deck-zone button' : '.card-image')
+  first?.focus({ preventScroll:true })
+  if (first && !first.getClientRects().length) return
+  if (first && first.getBoundingClientRect().top > root.getBoundingClientRect().bottom - 50)
+    first.scrollIntoView({ block:'start', behavior:'instant' })
+}
+function showDeckCheck() {
+  secondaryActionsOpen.value = false
+  poolSelectorOpen.value = false
+  checkOpen.value = true
+}
+function showComparison() {
+  checkOpen.value = false
+  compareOpen.value = true
+  void nextTick(() => document.querySelector<HTMLElement>('.builder-modal-mask button:not(:disabled)')?.focus({ preventScroll:true }))
+}
 let cleanVersion = openedVersion.value
 let historyEpoch = editorDocumentEpoch
 
@@ -1569,7 +1677,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', historyShortcut))
 <template>
   <div class="deck-builder-shell" :class="{ 'portrait-editor': deckEditorPortrait, 'editor-modal-open': editorModalOpen }">
     <header class="deck-builder-topbar">
-      <button class="back-button" @click="router.push(returnTo)">← 返回上一级</button>
+      <button class="back-button" @click="router.push(returnTo)" aria-label="返回上一级">← 返回<span>上一级</span></button>
       <div><small>DECK EDITOR</small><h1>牌库编辑器</h1></div>
       <label><input v-model="deckName" placeholder="牌库名称" aria-label="牌库名称" maxlength="24"/></label>
       <div class="deck-total" :class="{ valid: !validation }"><b>{{ countSummary.label }}</b><span>/ 40–50</span></div>
@@ -1597,6 +1705,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', historyShortcut))
       <span v-else-if="!loading && seasonAdvisory" data-season-advisory
         :class="{ advisory: !operationsPolicyLoaded || seasonValidation }">{{ seasonAdvisory }}</span>
       <span v-if="notice && !deckMutationBusy" class="operation">{{ notice }}</span>
+      <button v-if="!loading" class="check-desktop" aria-haspopup="dialog" @click="showDeckCheck">构筑检查</button>
     </div>
     <button v-if="draftConflict" :disabled="draftBusy" type="button" @click="saveLocalDraft(true)">另存为恢复草稿（保留原草稿）</button>
     <button v-if="pendingDraftCount" type="button" @click="recoverPendingAccountDrafts().then(refreshLocalDraft)">重试暂存原账号修改（{{ pendingDraftCount }}）</button>
@@ -1677,7 +1786,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', historyShortcut))
           </article>
         </div>
         <div v-else-if="catalogTab === 'main'" class="deck-card-grid" data-main-pool @focusin="recallFilters = false">
-          <article v-for="entry in filtered" :key="entry.key" class="deck-card" :data-card-id="entry.card.id" :data-appearance-id="entry.art?.id || 'original'" :class="{ chosen: appearanceCount(entry), 'alternate-art-card': entry.art, 'landscape-thumbnail': isHorizontalCardType(entry.card.cardType), inspecting: selected?.id === entry.card.id, invalid: entryIssue(entry.card, counts[entry.card.id] || 0) }" @click="selectCard(entry.card)">
+          <article v-for="entry in filtered" :key="entry.key" class="deck-card" :data-card-id="entry.card.id" :data-appearance-id="entry.art?.id || 'original'" :class="{ chosen: appearanceCount(entry), 'alternate-art-card': entry.art, 'landscape-thumbnail': isHorizontalCardType(entry.card.cardType), inspecting: selected?.id === entry.card.id, invalid: entryIssue(entry.card, counts[entry.card.id] || 0) }" @click="inspectAppearance(entry)">
             <button class="card-image" @focus="previewFocusedCard($event, entry.card)">
               <CardImage :card-id="entry.art ? (entry.art.cardImageId || entry.art.id) : entry.card.id" :legacy-url="entry.art && !entry.art.builtIn ? (entry.art.thumbnailUrl || entry.art.imageUrl) : entry.card.imageUrl" :alt="entry.art?.displayName || entry.card.nameZh" intent="thumb" :fit="deckEditorPortrait || isHorizontalCardType(entry.card.cardType) ? 'contain' : 'cover'"/>
               <b v-if="appearanceCount(entry)" class="copy-count">×{{ appearanceCount(entry) }}</b>
@@ -1738,8 +1847,32 @@ onBeforeUnmount(() => window.removeEventListener('keydown', historyShortcut))
         </section>
       </section>
       <section v-show="workspace === 'hand'" class="deck-insight-panel hand-workspace grand-panel" data-editor-workspace="hand">
-        <header><div><p class="kicker">起手试抽</p><h2>当前构筑试抽</h2><p>从当前 {{ eligibleMainDeckCopies.length }} 张可抽主牌中等概率、不放回抽取最多 6 张。试抽不修改牌库或生成对局记录。</p></div><button @click="redrawOpeningHand">重新试抽</button></header>
-        <div class="editor-opening-hand"><article v-for="(copy,index) in openingHand" :key="copy.key" @click="selectCard(copy.card)"><CardImage :card-id="copy.cardImageId" :legacy-url="copy.legacyUrl" :alt="`${copy.card.nameZh} · ${copy.label}`" intent="thumb" fit="contain"/><b>{{ copy.card.nameZh }}</b><small>{{ copy.card.number }} · {{ copy.label }}</small><em>{{ openingHandMeta(copy,index) }}</em></article><p v-if="!openingHand.length">尚未试抽或没有可抽主牌。</p></div>
+        <header>
+          <div><p class="kicker">标准模式</p><h2>起手试抽</h2></div>
+          <button :disabled="!handAvailable" @click="redrawOpeningHand">重新试抽</button>
+        </header>
+        <div v-if="hasRing || hasHammer" class="practice-options">
+          <label v-if="hasRing"><input type="checkbox" v-model="useRing" @change="redrawOpeningHand" />安德华拉诺特置入圣物区，起手 4 张</label>
+          <label v-if="hasHammer"><input type="checkbox" v-model="useHammer" @change="redrawOpeningHand" />起手含 1 张雷神之锤</label>
+          <small>更改选项会重新试抽。</small>
+        </div>
+        <p class="practice-note">除指定起始牌外，等概率、不放回抽取。限调度一次，补抽后洗牌。不修改牌库或生成对局记录。</p>
+        <div v-if="handDeal && openingHand.length" class="practice-tools">
+          <span role="status">手牌 {{ openingHand.length }} 张 · 牌库剩余 {{ handDeal.library.length }} 张{{ handDeal.relic ? ' · 圣物区 1 张' : '' }}</span>
+          <strong v-if="handDeal.exchanged">调度结束</strong>
+          <button v-else class="practice-confirm" :disabled="exchangeSelection.length > handDeal.library.length" @click="confirmExchange">{{ exchangeSelection.length ? '调度 ' + exchangeSelection.length + ' 张' : '保留起手' }}</button>
+        </div>
+        <p v-if="handDeal && exchangeSelection.length > handDeal.library.length" class="practice-note">牌库余量不足，请减少调度张数。</p>
+        <div class="editor-opening-hand">
+          <article v-for="(copy,index) in openingHand" :key="copy.key" :class="{ 'practice-chosen': exchangeSelection.includes(index) }" @click="selectCard(copy.card)">
+            <CardImage :card-id="copy.cardImageId" :legacy-url="copy.legacyUrl" :alt="`${copy.card.nameZh} · ${copy.label}`" intent="thumb" fit="contain"/>
+            <b>{{ copy.card.nameZh }}</b>
+            <small>{{ copy.card.number }} · {{ copy.label }}</small>
+            <em>{{ openingHandMeta(copy,index) }}</em>
+            <button v-if="!handDeal?.exchanged" :aria-pressed="exchangeSelection.includes(index)" :aria-label="`第 ${index+1} 张 ${copy.card.nameZh}，选入调度`" @click.stop="toggleExchange(index)">{{ exchangeSelection.includes(index) ? '已选 · 取消' : '选入调度' }}</button>
+          </article>
+          <p v-if="!openingHand.length">{{ handAvailable ? '构筑已变化，请重新试抽。' : '可抽主牌不足，无法抽满 ' + handSize + ' 张起手。' }}</p>
+        </div>
         <DeckLab v-if="workspace === 'hand'" :key="openedVersion" :pool="labPool" :copies="labCopies"
           :master="masterId" :busy="historyBusy" :signed-in="authenticatedEditor" :dirty="hasUnsavedChanges"
           @swap="swapLabCopies" @sandbox="sandboxLab"/>
@@ -1768,10 +1901,47 @@ onBeforeUnmount(() => window.removeEventListener('keydown', historyShortcut))
         </footer>
       </aside>
     </main>
+    <div v-if="!loading" class="deck-quick-actions" role="group" aria-label="构筑进度">
+      <button class="check-trigger" aria-label="构筑检查" aria-haspopup="dialog" @click="showDeckCheck">
+        <strong>主牌 {{ totalCards }} 张</strong>
+        <span v-if="trialCapacity">试炼 {{ specialIds.length }}/{{ trialCapacity }}</span>
+        <b :class="{ ready: !validation }">{{ checkLabel }} ›</b>
+      </button>
+      <button :disabled="historyBusy || !cursor" @click="moveHistory(-1)">撤销</button>
+    </div>
+    <div v-if="checkOpen" class="builder-modal-mask checklist-mask" @click.self="checkOpen = false">
+      <section class="deck-checklist" role="dialog" aria-modal="true" aria-label="构筑检查">
+        <header><strong>构筑检查</strong><button aria-label="关闭构筑检查" @click="checkOpen = false">×</button></header>
+        <p class="check-counts">主牌 {{ totalCards }} / 40–50 张<span v-if="uncountedCards">，另有 {{ uncountedCards }} 张不计入构筑</span>
+          <span v-if="selectedMaster"> · 士气 {{ moraleIds.length }} 张</span>
+          <span v-if="trialCapacity"> · 试炼 {{ specialIds.length }}/{{ trialCapacity }} 张</span></p>
+        <button v-for="row in corrections" :key="row.target + row.text" class="correction"
+          :disabled="row.target === 'main' && !selectedMaster" @click="correctDeck(row.target)">
+          <span>{{ row.text }}</span><b>{{ row.action }} ›</b>
+        </button>
+        <p v-if="!validation" class="ready">符合基础构筑要求</p>
+        <p v-if="seasonAdvisory" :class="{ warning: !operationsPolicyLoaded || seasonValidation }">{{ seasonAdvisory }}</p>
+        <div class="check-file">
+          <strong>{{ deckName || '未命名牌库' }}<template v-if="editorSaveState !== deckName"> · {{ editorSaveState }}</template></strong>
+          <p v-if="authenticatedEditor">私人牌库<span v-if="activeDeckRevision"> · 编辑基于版本 {{ activeDeckRevision }}</span></p>
+          <p v-else>访客牌库仅保存在当前浏览器。</p>
+          <p v-if="draftConflict" class="warning">本地草稿已有其他修改。可另存为恢复草稿，保留原草稿。</p>
+          <p v-if="notice">{{ notice }}</p>
+          <button v-if="activeDeckName || restoredLocalDraft || cursor" :disabled="historyBusy" @click="showComparison">对比打开时的《{{ openedName || '未命名牌库' }}》</button>
+        </div>
+      </section>
+    </div>
     <div v-if="mobileDetailOpen && selected" class="builder-modal-mask mobile-card-detail-mask" @click.self="mobileDetailOpen = false">
       <section class="mobile-card-detail" role="dialog" aria-modal="true" aria-label="卡牌详情">
         <header><b>卡牌详情</b><span class="detail-count">{{ detailContext }}</span><button aria-label="关闭卡牌详情" @click="mobileDetailOpen = false">×</button></header>
         <CardDetailContent :card="selected" :show-catalog-only="false"/>
+        <div v-if="detailEntry && detailEntry.card.id === selected.id && selectedMaster" class="inspect-actions">
+          <button :disabled="!appearanceCount(detailEntry)" @click="removeAppearance(detailEntry)">移出一张</button>
+          <button :disabled="(counts[selected.id] || 0) >= allowedCopies(selected) || (!doesNotCountTowardMainDeck(selected) && totalCards >= 50)"
+            @click="addAppearance(detailEntry)">{{ detailEntry.art ? '加入异画' : '加入主牌' }}</button>
+          <button :disabled="benchTotal >= 200 || (benchCounts[selected.id] || 0) >= allowedCopies(selected)"
+            @click="addToBench(selected)">加入备选 {{ benchCounts[selected.id] || 0 }}</button>
+        </div>
         <div v-if="selectedAlternateArts.length && !MAIN_DECK_TYPES.has(selected.cardType)" class="alternate-art-selector">
           <CardChoiceField :key="selected.id" label="对局卡图" placeholder="使用原始卡图" required :items="artChoices"
             :model-value="alternateArtSelections[selected.id] ?? ''" @update:model-value="selectAlternateArt(selected!.id, $event)"/>
@@ -2292,5 +2462,66 @@ onBeforeUnmount(() => window.removeEventListener('keydown', historyShortcut))
   .deck-builder-shell .deck-list-header :deep(.deck-cover) { max-width:220px }
   .deck-builder-shell .deck-list,.deck-builder-shell .deck-sections { overflow:visible; height:auto; min-height:0 }
   .deck-builder-shell .deck-list .deck-entry-row button { min-height:40px; min-width:38px }
+}
+
+.practice-options,.practice-tools{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin:8px 0}
+.practice-options label{display:flex;align-items:center;gap:6px;min-height:42px;cursor:pointer}
+.practice-options input{width:18px;height:18px;flex:none;accent-color:#dfbb70}
+.practice-tools{justify-content:space-between;border-block:1px solid #46515a;padding:8px 0}
+.practice-tools strong{color:#edcb86}
+.practice-note,.practice-options small{color:#bcc7ca;line-height:1.5;font-size:13px;margin:6px 0}
+.hand-workspace .editor-opening-hand button,.hand-workspace .practice-confirm{min-height:44px;border:1px solid #56717a;border-radius:0;padding:5px 8px;background:#132831;color:#e8f5fb;cursor:pointer}
+.hand-workspace .editor-opening-hand button[aria-pressed=true],.hand-workspace .practice-confirm{background:#eaca82;border-color:#eaca82;color:#121a20;font-weight:700}
+.hand-workspace .editor-opening-hand .practice-chosen{outline:2px solid #eaca82;outline-offset:2px}
+.hand-workspace .practice-confirm:disabled{opacity:.55;cursor:default}
+.hand-workspace>header button{min-height:44px;border-radius:0}
+.practice-options small{flex-basis:100%}
+@media(max-width:820px){
+  .hand-workspace .editor-opening-hand{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 8px;margin-top:12px}
+  .hand-workspace .editor-opening-hand article{grid-template-rows:auto auto auto 1fr auto;height:100%}
+  .hand-workspace .editor-opening-hand b{font-size:13px;line-height:1.35}
+  .hand-workspace .editor-opening-hand small{white-space:normal;overflow-wrap:anywhere;font-size:11px}
+  .hand-workspace .editor-opening-hand button{font-size:13px;padding:4px 2px}
+  .practice-options{gap:0;font-size:14px}
+  .practice-options label{width:100%}
+  .practice-tools{font-size:13px}
+  .practice-tools span{min-width:0;flex:1 1 140px}
+}
+.deck-quick-actions{display:none}
+.check-desktop,.deck-quick-actions button,.deck-checklist button,.inspect-actions button{background:#122229;color:#e5ebeb;border:1px solid #42606a;border-radius:0;cursor:pointer;font:inherit;padding:6px 10px}
+.check-desktop{margin-left:auto;padding:3px 9px;color:#f1cf86}
+.deck-checklist{box-sizing:border-box;display:grid;gap:10px;width:min(460px,100%);max-height:100%;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 16px 16px;background:#091419;border:1px solid #977644;color:#e5ebeb;line-height:1.5;overflow-wrap:anywhere}
+.deck-checklist header,.correction,.inspect-actions,.check-trigger{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.deck-checklist header{position:sticky;top:0;background:#091419;border-bottom:1px solid #405055;padding:8px 0;color:#f3d493;font-size:18px;z-index:1}
+.deck-checklist p{margin:0;font-size:14px}
+.deck-checklist button,.inspect-actions button{min-height:42px;text-align:left}
+.deck-checklist header button{font-size:21px;line-height:1;width:42px;text-align:center}
+.check-file{display:grid;gap:6px;border-top:1px solid #37464a;padding-top:10px}
+.check-file p,.check-counts{color:#c2d1d2}
+.deck-checklist .warning,.correction b,.check-trigger b{color:#f2cb83}
+.correction b,.check-trigger b{white-space:nowrap;flex:none}
+.deck-checklist .ready,.check-trigger .ready{color:#90e4c6}
+.deck-checklist button:disabled,.deck-quick-actions button:disabled,.inspect-actions button:disabled{opacity:.55;cursor:default}
+.inspect-actions{grid-column:1/-1;gap:6px;padding:6px 0;background:#0a151a}
+.inspect-actions button{flex:1;text-align:center;font-size:14px}
+@media (max-width:820px),(max-width:900px) and (max-height:520px),(max-width:960px) and (max-height:480px){
+  .deck-builder-shell .check-desktop{display:none}
+  .deck-builder-shell .deck-quick-actions{display:flex;flex:none;gap:5px;background:#081115;border-top:1px solid #394b50;padding:3px 6px max(3px,env(safe-area-inset-bottom));font-size:13px}
+  .deck-quick-actions button{min-height:40px}
+  .deck-quick-actions .check-trigger{flex:1;min-width:0;padding-inline:8px;gap:4px}
+  .deck-builder-shell .checklist-mask{align-items:end;justify-items:center;justify-content:center;padding:8px 6px max(8px,env(safe-area-inset-bottom));box-sizing:border-box}
+  .deck-checklist{max-height:calc(100dvh - 18px - env(safe-area-inset-bottom));padding-inline:12px}
+  .deck-builder-shell .editor-feedback .issue{display:none}
+  .deck-builder-shell .deck-builder-topbar .back-button{flex:none;padding-inline:4px;min-width:46px}
+  .deck-builder-shell .back-button span{display:none}
+  .deck-builder-shell:not(.portrait-editor) .deck-builder-topbar .deck-total,.deck-builder-shell.portrait-editor .deck-builder-topbar .deck-total{display:none}
+  .deck-builder-shell.portrait-editor .deck-builder-topbar{grid-template-columns:auto minmax(0,1fr) auto;gap:4px}
+  .deck-builder-shell.portrait-editor .deck-builder-topbar > label{grid-column:2;grid-row:1}
+  .deck-builder-shell.portrait-editor .deck-builder-topbar .deck-file-actions{grid-column:3;grid-row:1;display:flex!important;width:auto}
+  .deck-builder-shell .checklist-mask{grid-template-columns:minmax(0,1fr);justify-content:stretch}
+  .deck-checklist{width:min(460px,100%);justify-self:center}
+  .deck-builder-shell .mobile-card-detail > header button{border-radius:0}
+  .deck-builder-shell .mobile-card-detail .inspect-actions{position:sticky;bottom:-2px;z-index:1;border-top:1px solid #42535b;box-shadow:0 14px #0a151a}
+  .deck-builder-shell .mobile-card-detail .inspect-actions button{font-size:13px;padding-inline:2px}
 }
 </style>

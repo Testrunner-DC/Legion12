@@ -197,7 +197,7 @@ function withdrawAfterRound() {
   void mutate(item => tournamentApi.drop(item.id, item.version), '已退出后续轮次，已完成的赛果保留')
 }
 function drop() { if (!activeRegistration.value) { notice.value = '当前没有可退出的有效报名'; return }; if (!dropArmed.value) { dropArmed.value = true; notice.value = '再次点击确认退出赛事'; return } void mutate(item => tournamentApi.drop(item.id, item.version), '已退出赛事') }
-function preCheckIn() { if (!canPreCheckIn.value) { notice.value = '当前报名状态不能签到'; return }; const deck = selectedDeck.value; if (!deck?.id) { notice.value = '请先选择账号牌库'; return }; void mutate(item => tournamentApi.preCheckIn(item.id, item.version, deck.name, '', deck.id), '牌库快照已锁定，赛前签到完成', () => activeRegistration.value && deckId.value === deck.id) }
+function preCheckIn() { if (!canPreCheckIn.value) { notice.value = '当前报名状态不能签到'; return }; const deck = selectedDeck.value; if (!deck?.id) { notice.value = '请先从我的牌库选择'; return }; void mutate(item => tournamentApi.preCheckIn(item.id, item.version, deck.name, '', deck.id), '牌库快照已锁定，赛前签到完成', () => activeRegistration.value && deckId.value === deck.id) }
 function joinSupplement() {
   const deck = selectedDeck.value
   if (!entry.value?.canJoin || !deck?.id) return
@@ -361,7 +361,7 @@ onBeforeUnmount(() => { visibleTournamentRead.dispose(); window.clearTimeout(reg
         <button v-for="m in watchable" :key="m.id" :disabled="busy" @click="room(m,true)">观战 · 第 {{ m.table }} 桌　{{ m.playerAName }} 对 {{ m.playerBName }}{{ m.paused ? ' · 已暂停' : '' }}</button>
       </aside>
       <aside v-if="tournament.status === 'canceled'" class="alert" role="alert"><b>赛事已取消</b><span>{{ tournament.cancellationReason || '请联系主办者了解详情' }}</span></aside>
-      <aside v-else-if="me && !(tab === 'overview' && (canPreCheckIn || (entry?.canJoin && !me.deck)))" class="next"><b class="next-label">你的下一步</b><span v-if="entry?.canJoin">可申请补录。{{ me.waitlisted && me.deck ? '请在下方选择原锁定牌库「' + me.deck.name + '」。' : '请在下方选择本人牌库，确认后立即锁定。' }}</span><span v-else-if="me.removed">已被移出赛事，不能签到或选择参赛牌库。</span><span v-else-if="me.dropped">已退出赛事，本次报名不再参与签到。{{ entry?.available ? '不能参加补录。' : '' }}</span><span v-else-if="me.waitlisted">历史候补记录，无正式席位。{{ entry?.ready ? '如开放补录，请主动申请。' : '' }}</span><span v-else-if="tournament.status === 'registration' && !entry?.ready && !me.deck && !me.tournamentCheckedInAt">赛前签到已结束，本次未签到，不能参加补录。</span><span v-else-if="tournament.status === 'registration' && !me.deck && !me.tournamentCheckedInAt">开赛前请完成签到并锁定牌组。</span><span v-else-if="tournament.status === 'registration'">赛前签到已完成，请等待主办者开赛。</span><span v-else-if="myDesk" class="arrival">
+      <aside v-else-if="me && !(tab === 'overview' && (canPreCheckIn || (entry?.canJoin && !me.deck)))" class="next"><b class="next-label">你的下一步</b><span v-if="entry?.canJoin">可申请补录。{{ me.waitlisted && me.deck ? '请在下方选择原锁定牌库「' + me.deck.name + '」。' : '请从「我的牌库」选择，补录成功后锁定。' }}</span><span v-else-if="me.removed">已被移出赛事，不能签到或选择参赛牌库。</span><span v-else-if="me.dropped">已退出赛事，本次报名不再参与签到。{{ entry?.available ? '不能参加补录。' : '' }}</span><span v-else-if="me.waitlisted">历史候补记录，无正式席位。{{ entry?.ready ? '如开放补录，请主动申请。' : '' }}</span><span v-else-if="tournament.status === 'registration' && !entry?.ready && !me.deck && !me.tournamentCheckedInAt">赛前签到已结束，本次未签到，不能参加补录。</span><span v-else-if="tournament.status === 'registration' && !me.deck && !me.tournamentCheckedInAt">开赛前请完成签到并锁定牌组。</span><span v-else-if="tournament.status === 'registration'">赛前签到已完成，请等待主办者开赛。</span><span v-else-if="myDesk" class="arrival">
         <b>第 {{ myDesk.round.number }} 轮 · 第 {{ myDesk.match.table }} 桌</b>
         <strong>对手　{{ myDesk.match.playerAAccountId === accountId ? myDesk.match.playerBName : myDesk.match.playerAName }}</strong>
         <TournamentSeatClock v-if="myDesk.match.status === 'running'" :match="myDesk.match" :now="tournament.serverTime" :started="readStartedAt" :paused="myDesk.paused"/>
@@ -376,7 +376,7 @@ onBeforeUnmount(() => { visibleTournamentRead.dispose(); window.clearTimeout(reg
           <button v-if="canSign && tab !== 'schedule'" class="primary" :disabled="busy" @click="roundCheckIn(myDesk.round.number,true)">{{ myDesk.round.status === 'running' ? '补签' : '本轮签到' }}</button>
         </template>
         <button v-else-if="myDesk.match.canEnter && tab !== 'schedule'" class="primary" :disabled="busy" @click="room(myDesk.match,false)">{{ l12State.game?.tournamentMatchId === myDesk.match.id ? '返回对局' : '进入对局' }}</button>
-      </span><button v-else-if="canPreCheckIn || entry?.canJoin" class="primary" @click="tab = 'overview'; deckSelectorOpen = true">选择本人牌库</button>
+      </span><button v-else-if="canPreCheckIn || entry?.canJoin" class="primary" @click="tab = 'overview'; deckSelectorOpen = true">从我的牌库选择</button>
         <button v-else-if="tournament.status === 'completed' || me.eliminated" class="primary" @click="tab = 'standings'">{{ me.eliminated ? '已淘汰 · 查看成绩' : '赛事结束 · 查看成绩' }}</button>
         <span v-else-if="currentSeat && !currentSeat.playerBAccountId">本轮轮空，无需进桌。</span>
         <span v-else-if="currentSeat?.status === 'completed'">本桌已结束，请等待本轮结果。</span>
@@ -400,14 +400,17 @@ onBeforeUnmount(() => { visibleTournamentRead.dispose(); window.clearTimeout(reg
             <p>站内赛事 · 开赛 {{ localTime(tournament.startAt) }}{{ tournament.registrationClosesAt && !entry.canRegister ? ' · 截止 ' + localTime(tournament.registrationClosesAt) : '' }}</p>
             <p v-if="beforeOpening">报名将于 {{ localTime(tournament.registrationOpensAt) }} 开放。</p>
             <p v-else-if="!me || !entry.ready">{{ entry.message }}</p>
-            <p v-else-if="canPreCheckIn">开赛前选择本人牌库，签到后将锁定该牌库。</p>
-            <p v-if="entry.canJoin">选择本人牌库申请补录，成功后立即签到并锁定牌库。</p>
+            <p v-else-if="canPreCheckIn">{{ selectedDeck ? '点击已选牌库可更换。签到时按本场规则校验并锁定。' : '从「我的牌库」选择已保存的牌库，签到时锁定参赛版本。' }}</p>
+            <p v-if="tournament.status === 'registration' && activeRegistration && !me?.waitlisted && me?.deck?.name && me.tournamentCheckedInAt">
+              已锁定参赛牌库《{{ me.deck.name }}》。修改「我的牌库」不会改变本次参赛牌表。
+            </p>
+            <p v-if="entry.canJoin">从「我的牌库」选择已保存的牌库，补录成功后立即签到并锁定参赛版本。</p>
             <p v-else-if="entry.available && !me?.tournamentCheckedInAt && !me?.deck">当前账号不可申请补录。</p>
           </header>
           <div class="personal-actions">
             <button v-if="!me && entry.canRegister" class="primary" :disabled="busy" @click="register">报名（暂不提交牌库）</button>
             <template v-if="canSelectDeck">
-              <button type="button" :disabled="busy || deckLoading" @click="deckSelectorOpen = true">{{ selectedDeck ? `已选：${selectedDeck.name}` : '选择本人牌库' }}</button>
+              <button type="button" :disabled="busy || deckLoading" @click="deckSelectorOpen = true">{{ selectedDeck ? `已选：${selectedDeck.name}` : '从我的牌库选择' }}</button>
               <span v-if="deckError" class="deck-error" role="alert">{{ deckError }}</span>
               <button v-if="entry.canJoin" class="primary" :disabled="busy || deckLoading || !selectedDeck?.id" @click="joinSupplement">申请补录并锁定牌库</button>
               <button v-else class="primary" :disabled="busy || deckLoading || !selectedDeck?.id" @click="preCheckIn">签到并锁定牌库</button>

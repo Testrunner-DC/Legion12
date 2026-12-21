@@ -641,9 +641,11 @@ async function unavailableReadConsumersRemainVisible() {
     const result = run()
     assert.deepEqual(result, {}); assert.equal(notice.notice, '本机牌库不可用', 'Unavailable UI collection has an explicit visible error')
   }
-  const home = readFileSync(new URL('../src/l12/site/HomeRevisitActions.vue', import.meta.url), 'utf8')
-  assert.ok(!home.includes('loadSavedDecksState') && !home.includes('loadPrivateDeckSummaryPage')
-    && !home.includes('refreshRecent'), 'Removed Home shortcuts must not retain a private deck consumer or fabricate an empty recent-deck state')
+  for (const component of ['OfficialHomePage', 'BattleResumeActions']) {
+    const source = readFileSync(new URL(`../src/l12/site/${component}.vue`, import.meta.url), 'utf8')
+    assert.ok(!source.includes('loadSavedDecksState') && !source.includes('loadPrivateDeckSummaryPage')
+      && !source.includes('refreshRecent'), component + ' must not restore private deck shortcuts')
+  }
 }
 
 await accountLateMutationCannotCrossIdentity()

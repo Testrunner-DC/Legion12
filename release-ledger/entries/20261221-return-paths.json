@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-return-paths",
+  "date": "2026-12-21",
+  "audience": "players",
+  "title": "参赛选牌、匹配等待与操作回顾",
+  "changes": [
+    {
+      "category": "tournaments",
+      "paths": [
+        "opcgpro-vue/src/l12/site/TournamentAccountDetail.vue",
+        "opcgpro-vue/src/l12/SavedDeckSelector.vue"
+      ],
+      "text": "赛前签到与补录时，可直接从「我的牌库」选择已保存的牌库。普通报名无需交牌。"
+    },
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/site/OfficialHomePage.vue",
+        "opcgpro-vue/src/l12/site/BattleResumeActions.vue",
+        "opcgpro-vue/src/l12/site/battleResume.ts",
+        "opcgpro-vue/src/l12/site/SiteShell.vue"
+      ],
+      "text": "可在对战大厅继续对局或观战、查看本轮对阵、继续未完成的教学。产品首页保持原有展示。"
+    },
+    {
+      "category": "battle",
+      "paths": [
+        "opcgpro-vue/src/l12/net.ts",
+        "opcgpro-vue/src/l12/site/BattleHubPage.vue",
+        "opcgpro-vue/src/l12/GamePage.vue",
+        "opcgpro-vue/src/l12/game/BattleResult.vue",
+        "opcgpro-vue/src/l12/game/resultReview.ts",
+        "opcgpro-vue/src/l12/game/ResultReview.vue"
+      ],
+      "text": "排队提示仅在对战区显示，返回首页不会取消匹配。结果页可回顾近期操作和预览反馈定位信息。本次匹配的牌表仍可核实时，可以带入测试沙盒练习。"
+    }
+  ]
+}

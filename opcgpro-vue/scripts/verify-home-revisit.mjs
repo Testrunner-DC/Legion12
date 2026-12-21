@@ -57,12 +57,13 @@ if(scenario==='storage-blocked'){
 Object.assign(net.l12State,{accountId:'a',status:'online',recoveryPhase:scenario==='unconfirmed'?'opening-websocket':'snapshot-acknowledged',leavingRoom:false,
  game:scenario==='continue'||scenario==='unconfirmed'||scenario==='spectate'?{matchId:'fixture-match',phase:'Main'}:null,spectating:scenario==='spectate'})
 const [{default:Home},{default:Shell},{default:Tournaments}]=await Promise.all([import('/src/l12/site/OfficialHomePage.vue'),import('/src/l12/site/SiteShell.vue'),import('/src/l12/site/TournamentHubPage.vue')])
+const {default:Resume}=await import('/src/l12/site/BattleResumeActions.vue')
 const stub={template:'<main class="route-destination">导航目的页</main>'}
-const router=createRouter({history:createMemoryHistory(),routes:[{path:'/',component:Home},{path:'/battle/tournaments',component:Tournaments},{path:'/decks',component:stub},{path:'/game',component:stub},{path:'/news/:id?',component:stub},{path:'/videos',component:stub},{path:'/products',component:stub}]})
+const router=createRouter({history:createMemoryHistory(),routes:[{path:'/battle',component:Resume,meta:{section:'battle'}},{path:'/',component:Home},{path:'/battle/tournaments',component:Tournaments},{path:'/decks',component:stub},{path:'/game',component:stub},{path:'/news/:id?',component:stub},{path:'/videos',component:stub},{path:'/products',component:stub}]})
 await router.push('/');await router.isReady()
 createApp({render:()=>h(Shell,{},()=>h(RouterView))}).use(router).mount('#app')
 window.__homeFixture={calls,unexpected,writes,account,go:href=>router.push(href),route:()=>router.currentRoute.value.fullPath,
- recover:()=>{failHome=false;window.dispatchEvent(new Event('online'))},
+ recover:()=>{failHome=false},
  cacheUnchanged:()=>scenario==='storage-blocked'||(localStorage.getItem('l12-custom-decks-v1:a')===deckBefore&&localStorage.getItem('l12-selected-custom-deck:a')==='unchanged-selection')}
 `
 const server = await createServer({root,cacheDir:path.join(output,'vite-cache'),server:{host:'127.0.0.1',port:0},logLevel:'error',plugins:[{
@@ -87,38 +88,40 @@ try {
       page.on('pageerror',error=>errors.push(error.message))
       await page.goto(`${base}?scenario=${scenario}`,{waitUntil:'networkidle'})
       if(scenario==='retry'){
-        ok(await page.locator('.official-home-loading').count()===1,'failed initial request remains loading, not false empty')
+        ok(await page.locator('.official-home-failure button').isVisible(),'failed initial request offers a retry')
+        ok(await page.locator('.home-content-empty,.battle-resume-actions,.queue-dock,.tournament-key-notice').count()===0,'failed request shows neither false empty nor gameplay')
         await page.evaluate(()=>window.__homeFixture.recover())
+        await page.locator('.official-home-failure button').click()
       }
       await page.waitForSelector('.official-home')
-      if(['continue','spectate'].includes(scenario)) await page.waitForSelector('.home-revisit-actions')
       const body=await page.locator('.official-home').innerText()
       ok(!/占位|范例|2026[./]00/.test(body),`${scenario}: no fake player content`)
-      const hasRevisit=await page.locator('.home-revisit-actions').count()
-      ok(hasRevisit===(['continue','spectate'].includes(scenario)?1:0),`${scenario}: revisit only exists for a confirmed ongoing match`)
+      const hasRevisit=await page.locator('.battle-resume-actions').count()
+      ok(hasRevisit===0,`${scenario}: product home never offers gameplay actions`)
       if(scenario.startsWith('guest'))ok((await page.evaluate(()=>window.__homeFixture.calls)).every(call=>call.startsWith('public-')),'guest makes zero personal requests')
       if(scenario==='guest-published'||scenario==='cached-failure')ok(body.includes('已发布主视觉')&&body.includes('已发布通知')&&body.includes('已发布news内容'),'published content retained')
       else ok(body.includes('暂无资讯')&&body.includes('暂无视频')&&body.includes('暂无产品'),'genuine empty sections')
       ok(!body.includes('我的牌库')&&!body.includes('我的赛事'),'home does not restore removed revisit shortcuts')
-      ok(await page.locator('.home-revisit-action.continue-game').count()===(['continue','spectate'].includes(scenario)?1:0),'continue only acknowledged ongoing connection')
+      ok(await page.locator('.continue-game,.queue-dock,.tournament-key-notice').count()===0,'product home stays free of game state')
       if(scenario==='switch'){
         await page.evaluate(()=>window.__homeFixture.account('b'))
-        ok(await page.locator('.home-revisit-actions').count()===0,'account switch cannot create an empty revisit bar')
+        ok(await page.locator('.battle-resume-actions').count()===0,'account switch cannot create an empty revisit bar')
         await page.evaluate(()=>window.__homeFixture.account(null))
-        ok(await page.locator('.home-revisit-actions').count()===0,'logout keeps revisit absent')
+        ok(await page.locator('.battle-resume-actions').count()===0,'logout keeps revisit absent')
       }
       if(scenario==='account'){
-        ok(await page.locator('.home-revisit-actions').count()===0,'verified idle account has no empty revisit bar')
+        ok(await page.locator('.battle-resume-actions').count()===0,'verified idle account has no empty revisit bar')
         ok((await page.evaluate(()=>window.__homeFixture.calls)).every(call=>!call.startsWith('deck-')&&!call.startsWith('tournament-')),'home performs no private deck or tournament read')
       }
       if(['continue','spectate'].includes(scenario)){
+        await page.evaluate(()=>window.__homeFixture.go('/battle'));await page.waitForSelector('.battle-resume-actions')
         ok((await page.locator('.continue-game').innerText()).includes(scenario==='spectate'?'继续观战':'继续对局'),'correct continue label')
         await page.locator('.continue-game').click()
         ok(await page.evaluate(()=>window.__homeFixture.route())==='/game','continue only navigates after explicit click')
-        await page.evaluate(()=>window.__homeFixture.go('/'));await page.waitForSelector('.home-revisit-actions')
+        await page.evaluate(()=>window.__homeFixture.go('/'));await page.waitForSelector('.official-home')
       }
       const geometry=await page.evaluate(()=>({viewport:innerWidth,scroll:document.documentElement.scrollWidth,
-        actions:[...document.querySelectorAll('.home-revisit-action')].map(element=>{const r=element.getBoundingClientRect();return {left:r.left,right:r.right,width:r.width,height:r.height}})}))
+        actions:[...document.querySelectorAll('.battle-resume-action')].map(element=>{const r=element.getBoundingClientRect();return {left:r.left,right:r.right,width:r.width,height:r.height}})}))
       ok(geometry.scroll<=geometry.viewport+1,`${scenario}/${profile.width}: no horizontal page overflow`)
       ok(geometry.actions.every(r=>r.width>0&&r.height>=48&&r.left>=-1&&r.right<=geometry.viewport+1),'usable action bounds')
       ok(await page.evaluate(()=>window.__homeFixture.cacheUnchanged()),'home never writes deck content or battle selection')
@@ -130,7 +133,7 @@ try {
       await context.close()
     }
   }
-  const sourceFiles=['src/l12/site/OfficialHomePage.vue','src/l12/site/HomeRevisitActions.vue','src/l12/site/homeRevisit.ts','src/l12/site/homePublishedCache.ts','src/l12/site/TournamentHubPage.vue','src/l12/site/tournamentHubNavigation.ts']
+  const sourceFiles=['src/l12/site/OfficialHomePage.vue','src/l12/site/BattleResumeActions.vue','src/l12/site/battleResume.ts','src/l12/site/homePublishedCache.ts','src/l12/site/TournamentHubPage.vue','src/l12/site/tournamentHubNavigation.ts']
   const sourceHashes=Object.fromEntries(sourceFiles.map(file=>[file,crypto.createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex')]))
   fs.writeFileSync(path.join(output,'report.json'),JSON.stringify({status:'passed',generatedAt:new Date().toISOString(),assertions,sourceHashes,results},null,2))
   console.log(`Home revisit browser passed: ${assertions} assertions / ${results.length} cases`)

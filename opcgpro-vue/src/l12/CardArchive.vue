@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { matchesCardLookup } from './cardLookup'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { cardTypeFilterKey, cardTypeLabel, isHorizontalCardType } from './cardPresentation'
 import { compareArchiveVersions, groupArchiveCards, type LogicalArchiveCard } from './cardArchiveVersions'
@@ -226,8 +227,7 @@ function isGalleryVariant(card: CatalogCard) {
 }
 
 function matchesFilters(card: CatalogCard, keyword: string) {
-  const matchesQuery = !keyword || [card.nameZh, displayCardNumber(card), ...(card.products ?? []), card.rarity, card.effect, card.profession, ...(card.traits ?? [])]
-    .some(value => value?.toLocaleLowerCase('zh-CN').includes(keyword))
+  const matchesQuery = matchesCardLookup(card, keyword, displayCardNumber(card))
   return matchesQuery
     && (type.value === 'all' || cardTypeFilterKey(card.cardType) === type.value)
     && (faction.value === 'all' || card.faction === faction.value)

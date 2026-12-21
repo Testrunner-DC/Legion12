@@ -1,11 +1,19 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import CardImage from '../CardImage.vue'
+import ResultReview from './ResultReview.vue'
 import { audioPreferences, l12AnimationDuration } from '../audioPreferences'
 import { deploymentPath } from '../deploymentBase'
 import type { GameState } from '../types'
 
-const props = defineProps<{ game: GameState; title: string; reason: string; mode: string; skipIntro?: boolean }>()
+const props = defineProps<{ game: GameState; title: string; reason: string; mode: string; skipIntro?: boolean; canPractice?:boolean }>()
+const emit = defineEmits<{practice:[]}>()
+const reviewing = ref(false)
+const reviewButton = ref<HTMLButtonElement>()
+function closeReview() {
+  reviewing.value = false
+  void nextTick(() => reviewButton.value?.focus({preventScroll:true}))
+}
 const mine = computed(() => props.game.players[props.game.you])
 const rival = computed(() => props.game.players[1 - props.game.you])
 const rounds = computed(() => props.game.battleReport ?? [])
@@ -160,7 +168,7 @@ onBeforeUnmount(() => {
         <span class="report-sheen" />
       </div>
     </div>
-    <div class="report-copy">
+    <div class="report-copy" :inert="reviewing">
       <header><img :src="deploymentPath('/brand/l12-wordmark-white.png')" alt="十二军团" />
         {{ mode }} <span v-if="game.firstPlayer === 0 || game.firstPlayer === 1">·　我方{{ game.firstPlayer === game.you ? '先手' : '后手' }}</span>
       </header>
@@ -213,11 +221,18 @@ onBeforeUnmount(() => {
       <footer>
         <slot name="rank" />
         <div class="report-actions">
+          <button type="button" ref="reviewButton" @click="reviewing=true">操作回顾</button>
           <button v-if="row" type="button" class="review" @click="changeView(view==='review'?'total':'review')">{{ view==='review'?'返回总览':'回合复盘' }}</button>
           <slot />
         </div>
       </footer>
     </div>
+    <ResultReview v-if="reviewing" :game="game" :reason="reason" :practice="!!canPractice"
+      @close="closeReview" @practice="emit('practice')"/>
   </section>
 </template>
 <style scoped src="./battleResult.css"></style>
+<style scoped>
+.battle-report .report-actions{gap:clamp(4px,.8em,14px)}
+.battle-report .report-actions>button,.battle-report .report-actions :slotted(button){min-width:0;flex:1;width:auto;padding-inline:3px;letter-spacing:normal;line-height:1.25}
+</style>

@@ -34,6 +34,21 @@ export async function checkHandDrawer({page,width,height,wait,snap,requests}) {
   const row=await hand.boundingBox(),button=await trigger.boundingBox()
   assert(row.x+row.width<=button.x+1,JSON.stringify({row,button}))
   assert(!await hand.getAttribute('data-l12-native-scroll-arrows'))
+  if(height>width) {
+    const cards=hand.locator('.hand-card-wrap .card-tile.short-card')
+    assert.equal(await cards.count(),5)
+    const visible=await cards.evaluateAll(nodes=>{
+      const lane=nodes[0].closest('.mobile-primary-hand').getBoundingClientRect()
+      const end=document.querySelector('.hand-expand').getBoundingClientRect().left
+      return nodes.every(el=>{
+        const r=el.getBoundingClientRect()
+        return r.left>=lane.left-1 && r.right<=Math.min(lane.right,end)+1 && r.width>=44
+          && r.top>=lane.top-1 && r.bottom<=lane.bottom+1
+          && el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+      })
+    })
+    assert(visible,width+' portrait must show five touchable short cards beside expand')
+  }
   const firstHand=hand.locator('[data-card-instance-id="hand-0"]')
   const initial=await firstHand.boundingBox()
   await firstHand.tap()

@@ -48,10 +48,21 @@ const routes = [
 const router = createRouter({ history: createMemoryHistory(), routes })
 const route = new Proxy({}, { get: (_target, key) => router.currentRoute.value[key] })
 const context = { route, computed: getter => ({ get value() { return getter() } }) }
+Object.assign(context, {
+  l12State: { status: 'online', accountId: 'a', matchmaking: { queued: true }, tournamentNotices: [{ accountId: 'a', kind: 'pairings' }] },
+  platformState: { token: 'example', account: { id: 'a' } }, authState: { verified: true },
+  tournamentNoticeTokenMatches: token => token === 'example',
+})
 vm.runInNewContext([
   navigationDeclaration('mainNav'),
   navigationDeclaration('battleNav'),
+  navigationDeclaration('inBattleArea'),
   navigationDeclaration('nav'),
+  navigationDeclaration('waitingForMatch'),
+  navigationDeclaration('tournamentNoticeText'),
+  navigationDeclaration('currentTournamentNotice'),
+  'globalThis.__queue = waitingForMatch',
+  'globalThis.__notice = currentTournamentNotice',
   'globalThis.__siteNavigation = nav',
 ].join('\n'), context)
 
@@ -59,9 +70,14 @@ const mainLabels = ['主页', '资讯', '对战', '牌库', '图鉴', '规则', 
 const battleLabels = ['主页', '大厅', '赛事', '牌库', '排行', '好友', '对局']
 async function expectNavigation(target, expectedLabels, label) {
   await router.push(target)
+  assert.equal(context.__queue.value, expectedLabels === battleLabels, label + ' / queue')
+  assert.equal(Boolean(context.__notice.value), expectedLabels === battleLabels, label + ' / tournament notice')
+  assert.equal(context.l12State.matchmaking.queued, true)
+  assert.equal(context.l12State.tournamentNotices.length, 1)
   assert.deepEqual(Array.from(context.__siteNavigation.value, item => item.label), expectedLabels, label)
 }
 
+await expectNavigation('/', mainLabels, 'product home hides gameplay state')
 await expectNavigation('/battle', battleLabels, 'battle root keeps battle navigation')
 await expectNavigation('/battle/rankings', battleLabels, 'existing battle child keeps battle navigation')
 await expectNavigation('/decks?from=%2Fbattle', battleLabels, 'battle deck-management entry keeps battle navigation')
@@ -73,4 +89,4 @@ await expectNavigation('/decks?from=https%3A%2F%2Fexample.invalid%2Fbattle', mai
 await expectNavigation('/decks?from=%2Fbattle%2F', mainLabels, 'near-match origin does not opt into battle navigation')
 await expectNavigation({ name: 'decks', query: { from: ['/battle', '/'] } }, mainLabels, 'array origin does not opt into battle navigation')
 await expectNavigation('/decks/example?from=%2Fbattle', mainLabels, 'public deck detail does not inherit deck-management navigation')
-console.log('A3 site navigation contract: 10/10 route cases plus battle deck-link continuity')
+console.log('A3 site navigation contract: 11/11 navigation, queue and notice cases plus battle deck-link continuity')

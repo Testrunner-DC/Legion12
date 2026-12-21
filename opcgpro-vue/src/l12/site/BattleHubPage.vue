@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BattleResumeActions from './BattleResumeActions.vue'
 import { warmGameAssets } from '@/l12/gameEntryAssets'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -140,6 +141,9 @@ const deckSelectorScope = ref<L12DeckSelectionScope>('friendly')
 const deckSelectorConfirming = ref(false)
 const deckSelectorError = ref('')
 const modeActionPending = ref(false)
+watch(() => l12State.matchmaking?.mode, mode => {
+  if (mode === 'ranked' || mode === 'casual') selectedMatchMode.value = mode
+})
 const guestDeckList = computed(() => platformState.account?.id && platformState.token ? [] : Object.values(cachedDecks.value))
 const activeDeckScope = computed<L12DeckSelectionScope>(() => {
   if ((!props.matchmakingOnly && l12State.room) || tab.value === 'friendly') return 'friendly'
@@ -606,7 +610,7 @@ async function submitFaction(faction: 'order' | 'chaos' | 'fate') {
   finally { factionSaving.value = false }
 }
 async function onMatch() {
-  if (modeActionPending.value) return
+  if (modeActionPending.value || l12State.matchmaking?.queued || l12State.matchRequest || l12State.matchFound) return
   const action = ++modeActionEpoch
   const epoch = identityEpoch
   const accountId = platformState.account?.id
@@ -634,6 +638,7 @@ async function onMatch() {
     const invalid = deckError(deck, scope)
     if (invalid) { l12State.notice = invalid; return }
     if (mode === 'ranked' && !ranked.value?.profile.faction) { l12State.notice = '请先选择本赛季派系'; return }
+    if (l12State.matchmaking?.queued || l12State.matchRequest || l12State.matchFound) return
     joinMatchmaking(mode, deck)
     warmGameAssets()
   } catch (error) {
@@ -694,6 +699,7 @@ async function copyRoomCode() {
     <RankedBroadcastTicker v-if="!props.matchmakingOnly"
       :defer-polling="Boolean(modeActionPending || l12State.matchFound || l12State.room?.started || l12State.game)" />
     <header v-if="!props.matchmakingOnly" class="page-head"><div><small>BATTLE LOBBY</small><h1>对战大厅</h1><p>选择模式并确认当前牌库，准备后进入对局。</p></div><div class="server-state" :class="l12State.status"><i/><span>{{ l12State.status === 'online' ? '服务器在线' : '尚未连接' }}</span></div></header>
+    <BattleResumeActions v-if="!props.matchmakingOnly && tab === 'match'" />
     <section v-if="tab !== 'tutorial' && maintenanceView" class="maintenance-banner" :class="maintenanceView.phase"><b>{{ maintenanceView.title }}</b><strong>{{ maintenanceView.countdown }}</strong><span>{{ maintenanceView.message }}</span></section>
       <section v-else-if="tab !== 'tutorial' && policyError" class="policy-warning"><b>运营规则暂不可用</b><span>{{ policyError }}。页面暂用安全默认值，服务端仍会在操作时进行权威校验。</span></section>
 
@@ -775,8 +781,8 @@ async function copyRoomCode() {
           </div>
         </div>
         <p v-if="!props.matchmakingOnly" class="watch-disclosure">开局后，观战大厅将展示双方用户名和主宰。</p>
-        <div class="match-action-stack"><div class="match-options"><button :aria-pressed="selectedMatchMode === 'ranked'" :class="{ active: selectedMatchMode === 'ranked' }" @click="selectedMatchMode = 'ranked'">排位匹配</button><button :aria-pressed="selectedMatchMode === 'casual'" :class="{ active: selectedMatchMode === 'casual' }" @click="selectedMatchMode = 'casual'">休闲匹配</button></div>
-          <button v-if="l12State.matchmaking?.queued" class="cancel-match" @click="cancelMatchmaking()">取消{{ l12State.matchmaking.mode === 'ranked' ? '排位' : '休闲' }}匹配</button><button v-else class="primary match-start" :disabled="modeActionPending || !currentDeck || !!currentDeckError || maintenanceActive" @click="onMatch">{{ modeActionPending ? '正在校验牌库…' : `开始${selectedMatchMode === 'ranked' ? '排位' : '休闲'}匹配` }}</button>
+        <div class="match-action-stack"><div class="match-options"><button :disabled="!!l12State.matchRequest || !!l12State.matchmaking?.queued" :aria-pressed="selectedMatchMode === 'ranked'" :class="{ active: selectedMatchMode === 'ranked' }" @click="selectedMatchMode = 'ranked'">排位匹配</button><button :disabled="!!l12State.matchRequest || !!l12State.matchmaking?.queued" :aria-pressed="selectedMatchMode === 'casual'" :class="{ active: selectedMatchMode === 'casual' }" @click="selectedMatchMode = 'casual'">休闲匹配</button></div>
+          <button v-if="l12State.matchmaking?.queued" class="cancel-match" :disabled="!!l12State.matchRequest" @click="cancelMatchmaking()">取消{{ l12State.matchmaking.mode === 'ranked' ? '排位' : '休闲' }}匹配</button><button v-else class="primary match-start" :disabled="!!l12State.matchRequest || modeActionPending || !currentDeck || !!currentDeckError || maintenanceActive" @click="onMatch">{{ modeActionPending ? '正在校验牌库…' : `开始${selectedMatchMode === 'ranked' ? '排位' : '休闲'}匹配` }}</button>
         </div>
         <section v-if="!props.matchmakingOnly && selectedMatchMode === 'ranked' && ranked"
           class="faction-totals faction-totals--overview" data-ui-contract="season-totals-before-deck" aria-labelledby="season-factions">
@@ -786,7 +792,11 @@ async function copyRoomCode() {
             <b>{{ faction.name }}</b><span>{{ (ranked.factionTotals[faction.name] || 0).toLocaleString() }}</span>
           </article>
         </section>
-        <section class="deck-selection-block deck-selection-block--match" :class="{ invalid: !!currentDeckError }">
+        <section v-if="l12State.matchmaking?.queued || l12State.matchRequest" class="deck-selection-block queue-selection">
+          <header><b>{{ (platformState.account?.id === l12State.accountId && l12State.queueDeckName) || '本次匹配牌库' }}</b></header>
+          <p>可继续浏览或观战。更换牌库或模式前，请先取消匹配。</p>
+        </section>
+        <section v-else class="deck-selection-block deck-selection-block--match" :class="{ invalid: !!currentDeckError }">
           <header><div><small>ACTIVE DECK</small><b>{{ selectedMatchMode === 'ranked' ? '排位牌库' : '休闲牌库' }}</b></div><span :class="{ invalid: !!currentDeckError }">{{ currentDeckError || '符合当前模式规则' }}</span></header>
           <button class="deck-selection-trigger" type="button" :aria-label="deckSelectionAriaLabel" @click="openDeckSelector">
             <DeckCover v-if="currentDeck" variant="compact" :master-id="currentDeck.masterId" :master-name="byId.get(currentDeck.masterId)?.nameZh" :name="currentDeck.name" :catalog="catalog" :cover-card-ids="currentDeck.representativeCardIds" :source-card-ids="currentDeck.cardIds" context="点击封面更换牌库" :meta="`${deckCountSummary(currentDeck.cardIds, byId).label} 张主牌`"/>

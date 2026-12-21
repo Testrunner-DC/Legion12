@@ -24,10 +24,10 @@ html[data-l12-battle-portrait] #app .mobile-landscape-board .board-center:has(> 
   min-width:0 !important;
   max-width:100% !important;
 }
-/* Portrait has a full-width bottom row. Leave room for four or more cards
-   alongside the fixed trigger, even when the screen is unusually tall. */
+/* Reserve the expander, padding and four gaps for five portrait cards.
+   On exceptionally narrow canvases keep a usable width and allow scrolling. */
 html[data-l12-battle-portrait] #app .mobile-landscape-board[data-card-view="short"] .board-center > .mobile-primary-hand {
-  --short-hand-width:min(calc((var(--portrait-hand) - 8px) * 7 / 8), calc((var(--portrait-w) - 86px) / 4));
+  --short-hand-width:min(calc((var(--portrait-hand) - 8px) * 7 / 8), max(44px, calc((var(--portrait-w) - 90px) / 5)));
   align-items:center !important;
 }
 html[data-l12-battle-portrait] #app .mobile-landscape-board[data-card-view="short"] .mobile-primary-hand .hand-card-wrap:has(.short-card) {

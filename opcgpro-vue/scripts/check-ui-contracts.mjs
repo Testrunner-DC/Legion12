@@ -155,7 +155,7 @@ const gameReentry = read('../src/l12/gameReentry.ts')
 const backgroundMusic = read('../src/l12/backgroundMusic.ts')
 const settingsModal = read('../src/l12/site/L12SettingsModal.vue')
 const bugFeedbackEntry = read('../src/l12/site/bugFeedbackEntry.ts')
-const homeRevisitActions = read('../src/l12/site/HomeRevisitActions.vue')
+const battleResumeActions = read('../src/l12/site/BattleResumeActions.vue')
 const deckConstructionBrowser = read('../src/l12/site/DeckConstructionBrowser.vue')
 const catalogCardDetails = read('../src/l12/CatalogCardDetails.vue')
 const rulesCardSummary = read('../src/l12/site/RulesCardSummary.vue')
@@ -883,9 +883,11 @@ const contracts = [
   [lobby.includes('platformState.account') && !lobby.includes('玩家昵称<input'), '对战大厅必须使用登录账号身份且不得保留手填昵称'],
   [/type:\s*'hello',[\s\S]{0,160}?authToken/.test(l12Net) && !l12Net.includes("type: 'hello', name"), 'WebSocket 握手必须使用账号令牌而非任意昵称'],
   [app.includes('startAutomaticConnection') && app.includes('[platformState.token, authState.verified]') && app.includes('token && verified') && app.includes('{ immediate: true }'), '只有经过服务端验证的登录玩家才能在全站启动自动连接'],
-  [homeRevisitActions.includes('<nav v-if="canContinue"') && homeRevisitActions.includes("to=\"/game\"")
-    && !homeRevisitActions.includes('我的牌库') && !homeRevisitActions.includes('我的赛事')
-    && !homeRevisitActions.includes('loadSavedDecks') && !homeRevisitActions.includes('loadPrivateDeck'), '首页回访区只在权威续局成立时显示继续对局/观战，不得读取牌库或恢复我的牌库、我的赛事快捷入口'],
+  [!/(?:HomeRevisitActions|BattleResumeActions|queue-dock|loadGuidedTutorialProgress|l12State)/.test(officialHome)
+    && lobby.includes("<BattleResumeActions v-if=\"!props.matchmakingOnly && tab === 'match'\"")
+    && battleResumeActions.includes('<nav v-if="canContinue"') && battleResumeActions.includes("to=\"/game\"")
+    && !battleResumeActions.includes('我的牌库') && !battleResumeActions.includes('我的赛事')
+    && !battleResumeActions.includes('loadSavedDecks') && !battleResumeActions.includes('loadPrivateDeck'), '产品首页不显示游玩状态，大厅仅在已确认的当前对局中提供续局或观战，不读取牌库'],
   // 2026-12-03 NET-02 决定：首屏不再等身份校验（此前有界等待 3 秒，公共页首屏被认证服务拖住）。
   // 取而代之的约束是：挂载不得 await 身份；需要账号的路由必须由守卫等待同一次刷新。
   [!mainEntry.includes('await Promise.race([') && mainEntry.includes('void initializeAuth().catch(') && mainEntry.indexOf('initializeAuth()') < mainEntry.indexOf("mount('#app')"), '首屏挂载不得等待身份校验（NET-02）'],

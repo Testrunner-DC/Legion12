@@ -52,7 +52,8 @@ if(params.has('attack-only')){
  l12State.game.legalAttackTargets={[source]:[target]}
  window.__attackFixtureFacts={actor,gmEnabled:l12State.gmEnabled,sandbox:l12State.room.sandbox,disasterMode:l12State.game.disasterMode,activePlayer:l12State.game.activePlayer,observer:l12State.game.you,source,target,legalAttackTargets:l12State.game.legalAttackTargets,sourceCard:l12State.game.players[actor].field[0][0],targetCard:l12State.game.players[1-actor].field[0][0]}
 }
-const app=createApp({setup(){useLandscapeViewport(ref(true));return()=>h(GamePage)}})
+if(params.has('portrait')) l12State.room.sandbox=true
+const app=createApp({setup(){useLandscapeViewport(ref(true),ref(true));return()=>h(GamePage)}})
 app.use(createRouter({history:createMemoryHistory(),routes:[]}));app.mount('#app')
 `
 const server = await createServer({ root, configLoader: 'runner', cacheDir: process.env.L12_VITE_CACHE_DIR,
@@ -239,6 +240,49 @@ try {
     assert.deepEqual(stable(sent[3]), {type:'sandboxAction',actingPlayerIndex:0,command:{type:'playCard',cardInstanceId:'sandbox-actor0-hand',row:1,slot:1,targetPlayerIndex:0}})
     cases.push({width,height,scenario:'gm',nativeTouch:true,commands:sent.map(stable),passed:true})
   }
+  for (const [width,height] of [[320,568],[390,844],[844,390]]) {
+    await page.setViewportSize({width,height})
+    await page.evaluate(()=>localStorage.setItem('l12-battle-orientation-v1','portrait'))
+    await page.goto(url+'?portrait')
+    const opener = page.locator('.mobile-battle-dock__tools > .gm-open')
+    await opener.waitFor({timeout:5000})
+    assert(await page.evaluate(()=>document.documentElement.hasAttribute('data-l12-battle-portrait')))
+    const hit = await tap(opener,'portrait GM')
+    assert(hit.rect.width >= 40 && hit.rect.height >= 40)
+    const panel = page.locator('.gm-panel')
+    await panel.waitFor()
+    assert(await panel.evaluate(el=>el.scrollWidth <= el.clientWidth + 1))
+    assert(await panel.locator('select').evaluateAll(items=>items.length>0 && items.every(el=>el.offsetHeight>=44)))
+    const inspect = page.locator('.mobile-card-inspector-handle-global')
+    assert.equal(await inspect.isVisible(),false)
+    await tap(panel.locator('.target-tabs button').last(),'switch GM target')
+    const last = panel.locator('footer button')
+    await last.scrollIntoViewIfNeeded()
+    assert(await last.evaluate(el=>{
+      const r=el.getBoundingClientRect()
+      return r.height>=44 && el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+    }))
+    const close = await tap(panel.locator('header button'),'collapse GM')
+    assert(close.rect.width >= 44 && close.rect.height >= 44)
+    await panel.waitFor({state:'hidden'})
+    await inspect.waitFor({timeout:3000})
+    const record = page.locator('.mobile-record-trigger')
+    assert(await record.evaluate(el=>{
+      const r=el.getBoundingClientRect()
+      return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+    }))
+    await tap(hand(1).locator('[data-card-instance-id="sandbox-actor1-hand"]'), 'portrait hand')
+    await tap(page.locator('.hand-actions [data-tutorial-action="play-card"]'), 'portrait play')
+    assert.equal((await page.evaluate(()=>window.__sentCommands)).length,0)
+    await tap(page.locator('.l12-player-mat.side-opponent .formation-slot').first(), 'portrait placement')
+    const sent = await page.evaluate(()=>window.__sentCommands)
+    assert.equal(sent.length,1)
+    assert.deepEqual(stable(sent[0]), {type:'sandboxAction',actingPlayerIndex:1,command:{
+      type:'playCard',cardInstanceId:'sandbox-actor1-hand',row:1,slot:0,targetPlayerIndex:1,
+    }})
+    cases.push({width,height,scenario:'portrait-gm',passed:true})
+  }
+  await page.evaluate(()=>localStorage.removeItem('l12-battle-orientation-v1'))
   await page.setViewportSize({ width:844, height:390 })
   for (const scenario of ['player','observer','referee']) {
     await page.goto(url+'?case='+scenario)
@@ -246,6 +290,7 @@ try {
     assert.equal(await hand(0).isVisible(), true)
     assert.equal(await hand(1).isVisible(), scenario === 'referee')
     if (scenario === 'observer') assert.equal(await page.locator('.l12-hand [data-card-instance-id]').count(),0)
+    if (scenario !== 'referee') assert.equal(await page.locator('.gm-open,.gm-panel').count(),0)
     if (scenario === 'player') assert.equal(await hand(1).locator('[data-card-instance-id]').count(),0)
     if (scenario === 'referee') assert.equal(await page.locator('.board-viewport.referee-both-hands').count(),1)
     assert.equal(await page.locator('.card-context-actions.hand-actions').count(),0)

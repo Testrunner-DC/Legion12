@@ -2,8 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { usesSiteUiStates } from './siteUiStateScope'
 import { useRoute, useRouter } from 'vue-router'
-import { inviteFriend, l12State, setSpectateTarget, spectateRoom, tournamentNoticeTokenMatches } from '@/l12/net'
-import { alternateArtApi, friendApi, login, platformState, register, telemetryApi, type AlternateArtGrantNotification, type PlatformFriend, type PlatformPresence } from '@/l12/platform'
+import { cancelMatchmaking, inviteFriend, l12State, setSpectateTarget, spectateRoom, tournamentNoticeTokenMatches } from '@/l12/net'
+import { authState, alternateArtApi, friendApi, login, platformState, register, telemetryApi, type AlternateArtGrantNotification, type PlatformFriend, type PlatformPresence } from '@/l12/platform'
 import SiteIcon from './SiteIcon.vue'
 import SocialPopover from './SocialPopover.vue'
 import { chatResource } from '../chatResource'
@@ -76,10 +76,9 @@ const battleNav = [
   { to: '/battle/friends', icon: 'friends', label: '好友' },
   { to: '/battle/records', icon: 'records', label: '对局' },
 ]
-const nav = computed(() => route.meta.section === 'battle'
-  || (route.name === 'decks' && route.query.from === '/battle')
-  ? battleNav
-  : mainNav)
+const inBattleArea = computed(() => route.meta.section === 'battle'
+  || (route.name === 'decks' && route.query.from === '/battle'))
+const nav = computed(() => inBattleArea.value ? battleNav : mainNav)
 const siteUiStates = computed(() => usesSiteUiStates(route.meta))
 const accountGate = computed(() => route.meta.requiresAccount === true && !platformState.account)
 const authMode = ref<'login' | 'register'>('login')
@@ -265,10 +264,15 @@ function watchOnlinePlayer(player: PlatformPresence) {
   modal.value = null
   void router.push('/battle')
 }
+const waitingForMatch = computed(() => inBattleArea.value && (l12State.matchmaking?.queued || l12State.matchRequest) &&
+  !l12State.matchFound && l12State.status === 'online' && authState.verified && platformState.token &&
+  !!platformState.account?.id && !platformState.account.disabled && !platformState.account.deleted &&
+  platformState.account.id === l12State.accountId)
 const tournamentNoticeText = {
   announcement: '赛事发布了新公告', postpone: '赛事计划时间已调整', cancel: '赛事已取消', pairings: '新一轮对阵已公布',
 }
 const currentTournamentNotice = computed(() => {
+  if (!inBattleArea.value) return null
   const value = l12State.tournamentNotices[0]
   return value && value.accountId === platformState.account?.id && value.accountId === l12State.accountId
     && tournamentNoticeTokenMatches(platformState.token) && Object.hasOwn(tournamentNoticeText, value.kind) ? value : null
@@ -332,6 +336,12 @@ onBeforeUnmount(() => {
       </div>
     </aside>
 
+    <aside v-if="waitingForMatch" class="queue-dock" aria-label="当前匹配" :inert="Boolean(modal)">
+      <span role="status">{{ l12State.matchRequest === 'cancelling' ? '正在取消匹配' : l12State.matchRequest === 'joining'
+        ? '正在加入匹配' : l12State.matchmaking?.mode === 'ranked' ? '排位匹配中' : '休闲匹配中' }}</span>
+      <router-link v-if="route.path !== '/battle'" to="/battle">返回大厅</router-link>
+      <button type="button" :disabled="!!l12State.matchRequest" @click="cancelMatchmaking()">取消匹配</button>
+    </aside>
     <main class="site-content" :class="{ 'ui-state-scope': siteUiStates }" :inert="Boolean(modal)"><MaintenanceTicker v-if="route.meta.section === 'battle'"/><slot /></main>
 
     <div v-if="modal" class="site-modal-mask ui-state-scope" @click.self="closeSiteModal">
@@ -407,6 +417,15 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.queue-dock{position:absolute;inset:auto 0 0 var(--nav-w);display:flex;align-items:center;gap:8px;box-sizing:border-box;padding:3px 10px calc(3px + env(safe-area-inset-bottom));border-top:1px solid #927549;background:#0c1b21;color:#f4d394;font-size:14px;z-index:5}
+.queue-dock>span{flex:1;min-width:0}
+.queue-dock a,.queue-dock button{display:flex;align-items:center;box-sizing:border-box;min-height:40px;padding:4px 8px;border-radius:0;border:1px solid #476066;color:#e5eeee;background:#14282f;font:inherit;text-decoration:none;cursor:pointer}
+.queue-dock button:disabled{opacity:.65;cursor:default}
+.site-shell .queue-dock + .site-content{bottom:calc(47px + env(safe-area-inset-bottom))}
+.site-shell .queue-dock ~ .tournament-key-notice{bottom:calc(55px + env(safe-area-inset-bottom))}
+.site-shell:has(.battle-pairing) .tournament-key-notice,.site-shell:has(.battle-hub .cancel-match) .queue-dock{display:none}
+.site-shell:has(.battle-hub .cancel-match) .queue-dock + .site-content{bottom:0}
+@media(max-width:380px){.queue-dock{gap:4px;padding-inline:6px;font-size:13px}}
 .tournament-key-notice{position:fixed;z-index:150;right:16px;bottom:16px;display:flex;align-items:center;gap:12px;max-width:min(440px,calc(100vw - 32px));padding:12px;background:var(--l12-ui-panel);border:1px solid var(--l12-ui-line-strong);color:var(--l12-ui-text)}
 .tournament-key-notice span{min-width:0;overflow-wrap:anywhere}.tournament-key-notice a,.tournament-key-notice button{flex:none;min-height:40px;display:inline-flex;align-items:center;justify-content:center}.tournament-key-notice button{min-width:40px}@media(max-width:700px){.tournament-key-notice{bottom:max(12px,env(safe-area-inset-bottom))}}
 .site-shell{--nav-w:92px;--mobile-head-h:58px;width:100vw;height:100vh;height:100dvh;background:radial-gradient(circle at 80% 10%,rgba(18,101,108,.12),transparent 34%),radial-gradient(circle at 12% 84%,rgba(121,22,32,.13),transparent 35%),#060a0d;color:#f2f0e9;font-family:'Microsoft YaHei','微软雅黑',system-ui,sans-serif}.site-sidebar{position:fixed;z-index:40;inset:0 auto 0 0;width:var(--nav-w);display:flex;flex-direction:column;border-right:1px solid rgba(232,227,213,.16);background:#0d1318}.site-brand{display:flex;height:96px;flex-direction:column;align-items:center;justify-content:center;gap:5px;color:#f3eee1;text-decoration:none}.site-brand img{width:44px;height:44px;border:0;border-radius:0;object-fit:contain;filter:brightness(0) invert(1)}.site-nav{display:flex;flex:1;min-height:0;flex-direction:column;justify-content:flex-start;overflow-y:auto}.site-nav a{position:relative;display:flex;min-height:58px;flex-direction:column;align-items:center;justify-content:center;gap:5px;border:0;background:transparent;color:#7d8991;text-decoration:none}.site-nav a:hover,.site-nav a.router-link-active{background:linear-gradient(90deg,rgba(48,181,190,.2),transparent);color:#f4f1e9}.site-nav a.router-link-active::before{content:'';position:absolute;left:0;top:12px;bottom:12px;width:3px;background:#51c5cc;box-shadow:0 0 12px #51c5cc}.site-nav b{font-size:15px}.site-nav span{font-size:14px;font-weight:900}.site-utilities{display:flex;flex:0 0 auto;flex-direction:column;align-items:center;gap:2px;padding:4px 0;border-top:1px solid rgba(232,227,213,.12)}.site-utilities button{position:relative;display:grid;width:44px;min-width:44px;height:44px;min-height:44px;place-items:center;padding:0;border:0;background:transparent;color:#7d8991}.site-utilities .connection i{width:8px;height:8px;border-radius:50%;background:#6b7272}.site-utilities .connection.online i{background:#55c99a;box-shadow:0 0 8px #55c99a}.site-utilities .connection.connecting i{background:#d7b15f}.site-content{position:absolute;inset:0 0 0 var(--nav-w);overflow:auto}.site-mobile-head{display:none}.site-modal-mask{position:fixed;z-index:100;inset:0;display:grid;place-items:center;padding:20px;background:rgba(1,4,7,.75);backdrop-filter:blur(10px)}.site-modal{width:min(560px,94vw);max-height:min(720px,90vh);overflow:auto;border:1px solid rgba(235,230,216,.28);background:#111923;box-shadow:0 28px 90px #000;padding:24px}.site-modal>header{display:flex;align-items:center;justify-content:space-between;padding-bottom:15px;border-bottom:1px solid rgba(235,230,216,.14)}.site-modal header small{color:#51c5cc;font:900 14px monospace;letter-spacing:.18em}.site-modal h2{margin:4px 0 0;font-size:24px}.site-modal header button{width:34px;height:34px;border:1px solid #48545c;background:#0a1016;color:#fff}.setting-row{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:18px 0;border-bottom:1px solid rgba(235,230,216,.1)}.setting-row b,.setting-row span{display:block}.setting-row span{margin-top:5px;color:#7f8b93;font-size:14px}.setting-row select,.toggle{min-width:118px;padding:10px;border:1px solid #52606a;background:#081018;color:#fff;font-weight:900}.toggle.on{border-color:#54b48f;color:#7ee2b9}.setting-note{color:#7e898f;font-size:14px;line-height:1.7}.update-modal article{padding:18px 0;border-bottom:1px solid rgba(235,230,216,.1)}.update-modal time{color:#d6ad59;font-size:14px;font-weight:900}.update-modal h3{margin:6px 0;font-size:15px}.update-modal code{display:inline-block;padding:3px 6px;border:1px solid #6f602e;color:#e5c866;font-size:14px}.update-modal li{margin:7px 0;color:#a8b0b3;font-size:14px;line-height:1.6}.online-entry{display:flex;align-items:center;gap:12px;margin-top:12px;padding:14px;background:#0a1118}.online-entry>i{flex:0 0 auto;width:9px;height:9px;border-radius:50%;background:#55c99a;box-shadow:0 0 8px #55c99a}.online-identity{min-width:0;flex:1}.online-entry b,.online-entry span{display:block}.online-entry span{margin-top:3px;color:#718088;font-size:14px}.online-actions{display:flex;flex:0 0 auto;gap:7px}.online-actions button{min-width:82px;padding:8px 10px;border:1px solid #d2b35f;background:#29220f;color:#f0d478;font-size:14px;font-weight:900}.online-actions button:disabled{border-color:#3f484e;background:#121920;color:#68747a;cursor:not-allowed}.online-notice{margin:12px 0 0;padding:9px 11px;border-left:3px solid #51c5cc;background:#0a151b;color:#9fd5d8;font-size:14px}.modal-empty{margin-top:18px;padding:38px 20px;border:1px dashed #39444b;color:#738089;text-align:center;font-size:14px;line-height:1.7}

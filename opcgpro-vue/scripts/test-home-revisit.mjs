@@ -2,24 +2,24 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import ts from 'typescript'
 import { compileScript, parse as parseSfc } from '@vue/compiler-sfc'
-import { homeAccountVerified, homeCanContinueGame } from '../src/l12/site/homeRevisit.ts'
+import { battleAccountVerified, battleCanContinueGame } from '../src/l12/site/battleResume.ts'
 import { tournamentHubSection } from '../src/l12/site/tournamentHubNavigation.ts'
 import { articleBodyText } from '../src/l12/site/articleBlocks.ts'
 
 let assertions = 0
 const equal = (value, expected, message) => { assert.deepEqual(value, expected, message); assertions++ }
-equal(homeAccountVerified('account-a', 'token-a', true), true)
+equal(battleAccountVerified('account-a', 'token-a', true), true)
 for (const args of [[undefined, 'token', true], ['a', '', true], ['a', 'token', false]])
-  equal(homeAccountVerified(...args), false, 'cached identity alone cannot expose personal shortcuts')
+  equal(battleAccountVerified(...args), false, 'cached identity alone cannot expose personal shortcuts')
 const connection = { accountId:'a', status:'online', recoveryPhase:'snapshot-acknowledged', leavingRoom:false,
   game:{ matchId:'fixture-match', phase:'Main' } }
-equal(homeCanContinueGame('a', true, connection), true)
+equal(battleCanContinueGame('a', true, connection), true)
 for (const change of [{ accountId:'b' }, { status:'offline' }, { status:'connecting' },
   { recoveryPhase:'restoring' }, { leavingRoom:true }, { game:null },
   { game:{ matchId:'', phase:'Main' } }, { game:{ matchId:'fixture-match', phase:'GameOver' } }])
-  equal(homeCanContinueGame('a', true, { ...connection, ...change }), false, 'only confirmed ongoing own connection offers continue')
-equal(homeCanContinueGame('a', false, connection), false)
-equal(homeCanContinueGame(undefined, true, connection), false)
+  equal(battleCanContinueGame('a', true, { ...connection, ...change }), false, 'only confirmed ongoing own connection offers continue')
+equal(battleCanContinueGame('a', false, connection), false)
+equal(battleCanContinueGame(undefined, true, connection), false)
 for (const value of ['discover','mine','history','host','create']) equal(tournamentHubSection(value), value)
 for (const value of [undefined, null, ['mine'], 'other', '/admin']) equal(tournamentHubSection(value), 'discover')
 
@@ -45,11 +45,11 @@ const descriptor = parseSfc(homeSource, { filename:'OfficialHomePage.vue' }).des
 let compiledHome = compileScript(descriptor, { id:'home-initial-failure-test', genDefaultAs:'__sfc__' }).content
 compiledHome = compiledHome.replace(/^import[^\n]*\n/gm, '')
 compiledHome = `
-const { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } = globalThis.__homeHarness.vue
-const { authState, platformState, siteContentApi } = globalThis.__homeHarness.platform
+const { computed, onBeforeUnmount, onMounted, ref } = globalThis.__homeHarness.vue
+const { siteContentApi } = globalThis.__homeHarness.platform
 const navigator = globalThis.__homeHarness.navigator
 const { articleBodyText, defaultHomeComposition, defaultSiteLegal, parseHomeComposition, parseSiteLegal,
-  loadPublishedHomeCache, savePublishedHomeCache, homeAccountVerified, deploymentPath } = globalThis.__homeHarness.dependencies
+  loadPublishedHomeCache, savePublishedHomeCache, deploymentPath } = globalThis.__homeHarness.dependencies
 const SiteLoading = { name: 'SiteLoading' }
 const _defineComponent = value => value
 ${compiledHome}
@@ -99,7 +99,7 @@ async function mountHome({ cached=null, hidden=false, online=true } = {}) {
       articleBodyText, defaultHomeComposition:()=>({heroSlides:[],notices:[],newsTitle:'',videoEyebrow:'',videoTitle:'',productTitle:'',productEyebrow:''}),
       defaultSiteLegal:()=>({}), parseHomeComposition:value=>JSON.parse(value), parseSiteLegal:()=>({}),
       loadPublishedHomeCache:()=>cached, savePublishedHomeCache:value=>{saved.push(value);return true},
-      homeAccountVerified:()=>false, deploymentPath:value=>value,
+      deploymentPath:value=>value,
     },
   }
   globalThis.__homeHarness=harness

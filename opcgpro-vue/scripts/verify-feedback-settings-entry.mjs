@@ -14,7 +14,7 @@ const sources = {
   global: read('src/l12/site/GlobalBugFeedback.vue'), settings: read('src/l12/site/L12SettingsModal.vue'),
   shell: read('src/l12/site/SiteShell.vue'), game: read('src/l12/GamePage.vue'), replay: read('src/l12/ReplayPage.vue'),
   editor: read('src/l12/L12DeckEditor.vue'), profile: read('src/l12/site/ProfilePage.vue'),
-  home: read('src/l12/site/HomeRevisitActions.vue'), dock: read('src/l12/game/BattleUtilityDock.vue'),
+  home: read('src/l12/site/OfficialHomePage.vue'), resume: read('src/l12/site/BattleResumeActions.vue'), dock: read('src/l12/game/BattleUtilityDock.vue'),
 }
 assert(!sources.global.includes('bug-feedback-trigger') && !sources.shell.includes('mobile-feedback-utility'))
 assert(!sources.profile.includes('feedback-banner') && !sources.dock.includes('Bug反馈'))
@@ -22,7 +22,8 @@ for (const source of [sources.shell, sources.game, sources.replay, sources.edito
   assert(source.includes('<L12SettingsModal') && source.includes('@feedback='), 'Every player surface must route feedback through Settings')
 }
 assert(sources.game.includes('v-if="l12State.spectating"') && sources.replay.match(/@click="openReplaySettings"/g)?.length === 2)
-assert(sources.home.includes('<nav v-if="canContinue"') && !sources.home.includes('我的牌库') && !sources.home.includes('我的赛事'))
+assert(!sources.home.includes('BattleResumeActions') && !sources.home.includes('HomeRevisitActions'))
+assert(sources.resume.includes('<nav v-if="canContinue"') && !sources.resume.includes('我的牌库') && !sources.resume.includes('我的赛事'))
 assert(sources.game.includes('--l12-battle-fixed-controls-z,5100') && sources.replay.includes('--l12-battle-fixed-controls-z,5100') && sources.global.includes('z-index:5000'))
 
 const bound = Object.keys(sources).map(key => ({ key, hash: crypto.createHash('sha256').update(sources[key]).digest('hex') }))
