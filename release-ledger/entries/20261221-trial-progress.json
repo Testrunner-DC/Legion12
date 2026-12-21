@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-trial-progress",
+  "date": "2026-12-21",
+  "audience": "players",
+  "title": "恢复对手试炼进度显示",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "桌面和手机对局中，对手当前的试炼牌背会再次显示进度数字。双试炼只标记当前可推进的一张，未揭示的牌面仍然保密。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/PlayerMat.vue",
+        "opcgpro-vue/src/l12/game/GameBoard.vue"
+      ]
+    }
+  ]
+}
