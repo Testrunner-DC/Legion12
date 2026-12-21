@@ -65,7 +65,13 @@ public sealed partial class L12GameEngine
                         controller.NextLegionEntryDiscount += AtomicInt(atom, "value");
                     else if (atom.Parameters.GetValueOrDefault("key") == "opponent.nextActiveTacticSurcharge"
                         && atom.Parameters.GetValueOrDefault("operation") == "increment")
-                        opponent.NextActiveTacticSurcharge += AtomicInt(atom, "value");
+                    {
+                        var amount = AtomicInt(atom, "value");
+                        if (State.ActivePlayer == opponent.PlayerIndex)
+                            opponent.DeferredActiveTacticSurcharge += amount;
+                        else
+                            opponent.NextActiveTacticSurcharge += amount;
+                    }
                     else if (atom.Parameters.GetValueOrDefault("key") == "controller.freeTacticCount"
                         && atom.Parameters.GetValueOrDefault("operation") == "increment")
                         controller.FreeTacticCount += AtomicInt(atom, "value");

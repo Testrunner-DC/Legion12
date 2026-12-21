@@ -1541,16 +1541,9 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         if (State.PendingPrompts.Count == 0 && State.EffectStack.Count == 0) CompleteEndTurn(playerIndex);
     }
 
-    private void CompleteEndTurn(int playerIndex)
+    // 反击、阵亡或登场可在对方行动时产生只持续本回合的效果。每个席位都要清理。
+    private static void ResetPlayerTurnModifiers(L12PlayerState current)
     {
-        var current = State.Players[playerIndex];
-        if (ResolveS2DelayedEndTurnCards(playerIndex)) return;
-        if (State.Phase == L12Phase.GameOver) return;
-        ReturnWukongMasterLegions(current, "我方回合结束", resumeEndTurn: true);
-        if (State.PendingPrompts.Count > 0 || State.PendingActivations.Count > 0
-            || State.PendingTriggerBatches.Count > 0 || State.PendingTriggerStackCandidates.Count > 0
-            || State.EffectStack.Count > 0 || State.DeferredEffectStack.Count > 0
-            || State.ResponseWindow is not null) return;
         current.NextLegionChargeMaxCost = null;
         current.NextLegionEntryDiscount = 0;
         current.FreeTacticCount = 0;
@@ -1563,9 +1556,23 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         current.NextS2OlympusLegionDiscount = 0;
         current.NextS2PromotionGodPowerDiscount = 0;
         current.NextOtherworldLegionEntryDiscount = 0;
+    }
+
+    private void CompleteEndTurn(int playerIndex)
+    {
+        var current = State.Players[playerIndex];
+        if (ResolveS2DelayedEndTurnCards(playerIndex)) return;
+        if (State.Phase == L12Phase.GameOver) return;
+        ReturnWukongMasterLegions(current, "我方回合结束", resumeEndTurn: true);
+        if (State.PendingPrompts.Count > 0 || State.PendingActivations.Count > 0
+            || State.PendingTriggerBatches.Count > 0 || State.PendingTriggerStackCandidates.Count > 0
+            || State.EffectStack.Count > 0 || State.DeferredEffectStack.Count > 0
+            || State.ResponseWindow is not null) return;
         current.MasterMoraleWaiverUntilTurn = -1;
         current.NextMasterDamageToOpponentBecomesTwoUntilTurn = -1;
-        current.NextActiveTacticSurcharge = 0;
+        // 以该玩家的真实回合为界。诸神黄昏追加的回合也能接收本回合中新产生的加费。
+        current.NextActiveTacticSurcharge = current.DeferredActiveTacticSurcharge;
+        current.DeferredActiveTacticSurcharge = 0;
         if (current.TachibanaDeathFieldCostGrantedTurns is { } grants)
         {
             grants.RemoveAll(turn => turn < State.TurnSerial);
@@ -1573,6 +1580,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         }
         foreach (var player in State.Players)
         {
+            ResetPlayerTurnModifiers(player);
             player.MasterDamageTakenThisTurn = 0;
             player.MasterDamageTakenOutsideDisasterThisTurn = 0;
             player.HandDiscardedByMasterThisTurn = false;

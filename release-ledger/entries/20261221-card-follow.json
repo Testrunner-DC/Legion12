@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-card-follow",
+  "date": "2026-12-21",
+  "audience": "players",
+  "title": "对方回合登场与临时效果到期",
+  "changes": [
+    {
+      "category": "card-effects",
+      "text": "〈驱魔道士 陆瑛〉在对方回合登场时，主动战术费用增加从对方的下个回合开始生效。〈诸神黄昏〉追加的回合也算下个回合。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12AtomicRuntimeIntegration.cs",
+        "服务端WebSocket/TwelveLegions/L12GameEngine.cs",
+        "服务端WebSocket/TwelveLegions/Models.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "〈孙武〉、〈刘季〉和〈卡诺匹斯罐 二〉的免费或减费效果、〈卡诺匹斯罐 三〉的临时士气，以及〈兵临城下〉的后排支援限制，都会在本回合结束时失效。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12GameEngine.cs"
+      ]
+    }
+  ]
+}

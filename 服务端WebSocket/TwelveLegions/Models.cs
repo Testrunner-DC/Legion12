@@ -446,6 +446,9 @@ public sealed class L12PlayerState
     public int MasterCannotBeAttackedExpiresAtPlayerTurnStart { get; set; } = -1;
     public int TombNamedLegionsLeftThisTurn { get; set; }
     public int NextActiveTacticSurcharge { get; set; }
+    /// <summary>受影响玩家正在行动时，新产生的下回合加费须与本回合生效的加费分开。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int DeferredActiveTacticSurcharge { get; set; }
     public bool MulliganDone { get; set; }
     public bool TrialOrderDone { get; set; }
     /// <summary>雷神索尔发动第二项效果后，本局不能再因效果增加血量。</summary>
