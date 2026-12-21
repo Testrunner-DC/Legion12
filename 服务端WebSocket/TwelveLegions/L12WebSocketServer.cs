@@ -4763,7 +4763,9 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                     GetString(root, "requestId"), inboundTiming, sessionId);
             try
             {
-                IReadOnlyList<OutgoingMessage> outgoing = messageType switch
+                IReadOnlyList<OutgoingMessage> outgoing = L12VariantPolicy.Rejection(messageType, root) is string variantRejection
+                    ? [VariantError(sessionId, messageType, root, variantRejection)]
+                    : messageType switch
                 {
                     "hello" => await AuthenticateSessionAsync(sessionId, root),
                     "createRoom" => CreateRoom(sessionId, root),
