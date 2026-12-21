@@ -507,8 +507,9 @@ public sealed partial class MatchRecorder
         var inclusionSql = $"""
             CREATE TEMP TABLE l12_analytics_inclusions AS
             SELECT e.match_id,e.player_index,d.card_id,SUM(d.quantity) AS quantity{handFlags}
+            -- Keep the filtered seats outermost even for a single target card.
             FROM temp.l12_analytics_eligible e
-            JOIN match_deck_cards d ON d.match_id=e.match_id AND d.player_index=e.player_index
+            CROSS JOIN match_deck_cards d ON d.match_id=e.match_id AND d.player_index=e.player_index
             {inclusionFilter}
             GROUP BY e.match_id,e.player_index,d.card_id;
             CREATE UNIQUE INDEX temp.ix_l12_analytics_inclusions_card

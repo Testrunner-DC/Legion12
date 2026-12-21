@@ -32,7 +32,7 @@ public sealed partial class MatchRecorder
         cmd.CommandText = """
             SELECT card_id,COUNT(*),SUM(won) FROM (SELECT e.match_id,e.player_index,d.card_id,
               MAX(e.winner=e.player_index) won
-              FROM temp.l12_analytics_eligible e JOIN match_deck_cards d
+              FROM temp.l12_analytics_eligible e CROSS JOIN match_deck_cards d
               ON d.match_id=e.match_id AND d.player_index=e.player_index
               WHERE d.section='main' GROUP BY e.match_id,e.player_index,d.card_id)
             GROUP BY card_id;

@@ -100,10 +100,11 @@ public sealed partial class MatchRecorder
                 ON match_participants(display_name, match_id, player_index);
             CREATE INDEX IF NOT EXISTS ix_match_participants_master
                 ON match_participants(master_id, match_id, player_index);
-            CREATE INDEX IF NOT EXISTS ix_match_deck_cards_card
-                ON match_deck_cards(card_id, match_id, player_index);
             CREATE INDEX IF NOT EXISTS ix_match_deck_cards_analytics_owner
                 ON match_deck_cards(match_id, player_index, card_id, quantity);
+            -- Card analytics starts from eligible seats. Retire the old card-first
+            -- index only after the covering seat index is available.
+            DROP INDEX IF EXISTS main.ix_match_deck_cards_card;
             CREATE INDEX IF NOT EXISTS ix_match_card_facts_match_sequence
                 ON match_card_facts(match_id, command_sequence, id);
             CREATE INDEX IF NOT EXISTS ix_match_card_facts_card_kind

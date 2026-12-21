@@ -7,6 +7,43 @@ namespace TwelveLegions.Platform.Tests;
 [Collection("Platform environment")]
 public sealed class BalanceMetricsTests
 {
+    [Fact]
+    public async Task RetiringCardFirstIndexPreservesRankedDecksAndAnalyticsAcrossReopen()
+    {
+        await using var f = await DisasterFactFixture.Create("ranked");
+        await f.Prepare();
+        await f.End();
+        const string legacy = "CREATE INDEX ix_match_deck_cards_card ON match_deck_cards(card_id,match_id,player_index)";
+        const string oldCount = "SELECT COUNT(*) FROM pragma_index_list('match_deck_cards') WHERE name='ix_match_deck_cards_card'";
+        Assert.Equal(0, await f.Scalar(oldCount));
+        var q = new L12CardAnalyticsQuery(MinimumSampleSize: 1, Limit: 200);
+        var deckRows = await f.Scalar("SELECT COUNT(*) FROM match_deck_cards");
+        Assert.True(deckRows > 0);
+        await f.Execute(legacy);
+        var before = (await f.Recorder.ListCardAnalyticsAsync(q)).Items;
+        var card = before.First().CardId;
+        var detail = await f.Recorder.GetCardAnalyticsAsync(card, q);
+        Assert.NotNull(detail);
+
+        for (int pass = 0; pass < 3; pass++)
+        {
+            // A previous binary can recreate the index on rollback.
+            if (pass == 2) await f.Execute(legacy);
+            await f.Recorder.DisposeAsync();
+            f.Recorder = new MatchRecorder(f.Database, () => f.Now);
+            f.Recorder.AttachCatalog(f.Catalog);
+            await f.Recorder.InitializeAsync();
+            Assert.Equal(0, await f.Scalar(oldCount));
+            Assert.Equal(1, await f.Scalar("SELECT COUNT(*) FROM pragma_index_list('match_deck_cards') WHERE name='ix_match_deck_cards_analytics_owner'"));
+            Assert.Equal(deckRows, await f.Scalar("SELECT COUNT(*) FROM match_deck_cards"));
+            Assert.Equal(0, await f.Scalar("SELECT COUNT(*) FROM pragma_foreign_key_check"));
+            var after = (await f.Recorder.ListCardAnalyticsAsync(q)).Items;
+            Assert.Equal(before.Select(x => (x.CardId, x.SampleSize)), after.Select(x => (x.CardId, x.SampleSize)));
+            Assert.Equal(JsonSerializer.Serialize(detail), JsonSerializer.Serialize(await f.Recorder.GetCardAnalyticsAsync(card, q)));
+            await f.Restore();
+        }
+    }
+
     private static async Task<JsonElement> Report(DisasterFactFixture fixture, L12CardAnalyticsQuery query)
         => JsonSerializer.SerializeToElement(await fixture.Recorder.ReadBalanceAsync(query, default, new(), false));
 
