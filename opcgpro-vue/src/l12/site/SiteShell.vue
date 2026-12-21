@@ -76,10 +76,9 @@ const battleNav = [
   { to: '/battle/friends', icon: 'friends', label: '好友' },
   { to: '/battle/records', icon: 'records', label: '对局' },
 ]
-const nav = computed(() => route.meta.section === 'battle'
-  || (route.name === 'decks' && route.query.from === '/battle')
-  ? battleNav
-  : mainNav)
+const inBattleArea = computed(() => route.meta.section === 'battle'
+  || (route.name === 'decks' && route.query.from === '/battle'))
+const nav = computed(() => inBattleArea.value ? battleNav : mainNav)
 const siteUiStates = computed(() => usesSiteUiStates(route.meta))
 const accountGate = computed(() => route.meta.requiresAccount === true && !platformState.account)
 const authMode = ref<'login' | 'register'>('login')
@@ -265,7 +264,7 @@ function watchOnlinePlayer(player: PlatformPresence) {
   modal.value = null
   void router.push('/battle')
 }
-const waitingForMatch = computed(() => (l12State.matchmaking?.queued || l12State.matchRequest) &&
+const waitingForMatch = computed(() => inBattleArea.value && (l12State.matchmaking?.queued || l12State.matchRequest) &&
   !l12State.matchFound && l12State.status === 'online' && authState.verified && platformState.token &&
   !!platformState.account?.id && !platformState.account.disabled && !platformState.account.deleted &&
   platformState.account.id === l12State.accountId)
@@ -273,6 +272,7 @@ const tournamentNoticeText = {
   announcement: '赛事发布了新公告', postpone: '赛事计划时间已调整', cancel: '赛事已取消', pairings: '新一轮对阵已公布',
 }
 const currentTournamentNotice = computed(() => {
+  if (!inBattleArea.value) return null
   const value = l12State.tournamentNotices[0]
   return value && value.accountId === platformState.account?.id && value.accountId === l12State.accountId
     && tournamentNoticeTokenMatches(platformState.token) && Object.hasOwn(tournamentNoticeText, value.kind) ? value : null
@@ -423,7 +423,7 @@ onBeforeUnmount(() => {
 .queue-dock button:disabled{opacity:.65;cursor:default}
 .site-shell .queue-dock + .site-content{bottom:calc(47px + env(safe-area-inset-bottom))}
 .site-shell .queue-dock ~ .tournament-key-notice{bottom:calc(55px + env(safe-area-inset-bottom))}
-.site-shell:has(.home-pairing) .tournament-key-notice,.site-shell:has(.battle-hub .cancel-match) .queue-dock{display:none}
+.site-shell:has(.battle-pairing) .tournament-key-notice,.site-shell:has(.battle-hub .cancel-match) .queue-dock{display:none}
 .site-shell:has(.battle-hub .cancel-match) .queue-dock + .site-content{bottom:0}
 @media(max-width:380px){.queue-dock{gap:4px;padding-inline:6px;font-size:13px}}
 .tournament-key-notice{position:fixed;z-index:150;right:16px;bottom:16px;display:flex;align-items:center;gap:12px;max-width:min(440px,calc(100vw - 32px));padding:12px;background:var(--l12-ui-panel);border:1px solid var(--l12-ui-line-strong);color:var(--l12-ui-text)}

@@ -1,20 +1,16 @@
 <script setup lang="ts">
 import SiteLoading from './SiteLoading.vue'
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
-import { authState, platformState, siteContentApi, type Article, type ArticleSummary, type SiteHomePayload, type SiteHomeSummaryPayload, type SiteMediaEmbed } from '@/l12/platform'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { siteContentApi, type Article, type ArticleSummary, type SiteHomePayload, type SiteHomeSummaryPayload, type SiteMediaEmbed } from '@/l12/platform'
 import { articleBodyText } from './articleBlocks'
 import { defaultHomeComposition, defaultSiteLegal, parseHomeComposition, parseSiteLegal, type HomeHeroSlide } from './homeContent'
 import { loadPublishedHomeCache, savePublishedHomeCache } from './homePublishedCache'
-import { homeAccountVerified } from './homeRevisit'
 import { deploymentPath } from '@/l12/deploymentBase'
 
 const partnerSites = [
   { id: 'ka-league', name: 'KA盟', logo: deploymentPath('/images/partners/ka-league.png'), href: 'https://legion-12.shmxwd.com/community/index.html' },
 ]
 
-const HomeRevisitActions = defineAsyncComponent(() => import('./HomeRevisitActions.vue'))
-const showRevisit = computed(() => homeAccountVerified(platformState.account?.id, platformState.token,
-  authState.verified) && !platformState.account?.disabled && !platformState.account?.deleted)
 
 const ready = ref(false)
 const initialLoadFailed = ref(false)
@@ -232,7 +228,6 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <HomeRevisitActions v-if="showRevisit" />
 
     <section id="news" class="news-section">
       <header class="section-heading"><div><small>{{ composition.newsEyebrow || 'NEWS' }}</small><h2>{{ newsHeading }}</h2></div><router-link to="/news">更多 <b>→</b></router-link></header>

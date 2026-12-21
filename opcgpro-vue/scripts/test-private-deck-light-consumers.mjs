@@ -18,7 +18,7 @@ const sources = Object.fromEntries([
   'src/l12/site/TournamentAccountDetail.vue',
   'src/l12/site/AdminTournamentWorkbench.vue',
   'src/l12/site/ProfilePage.vue',
-  'src/l12/site/HomeRevisitActions.vue',
+  'src/l12/site/BattleResumeActions.vue',
   'src/l12/tournamentRulingPolicy.ts',
 ].map(relative => [relative, read(relative)]))
 
@@ -491,12 +491,12 @@ function profileComponent() {
     './UiButton.vue': componentModule, './UiNotice.vue': componentModule,
   })
 }
-const homeRevisitModule = await import(productionModuleUrl(read('src/l12/site/homeRevisit.ts')))
-function homeComponent() {
-  return compileComponent('src/l12/site/HomeRevisitActions.vue', {
+const battleResumeModule = await import(productionModuleUrl(read('src/l12/site/battleResume.ts')))
+function battleResumeComponent() {
+  return compileComponent('src/l12/site/BattleResumeActions.vue', {
     vue, '@/l12/platform': { authState, platformState }, '@/l12/decks': deckModule,
     '@/l12/net': netModule,
-    './homeRevisit': homeRevisitModule,
+    './battleResume': battleResumeModule,
     '../tutorial/tutorialProgress': { loadGuidedTutorialProgress: () => ({done:0}), tutorialSceneSequence:['first','second'] },
     'vue-router': routeModule,
   })
@@ -918,21 +918,21 @@ await check('Profile preserves must-change gates and form drafts without any pri
 
 // The user removed both Home shortcuts. Preserve the four lifecycle cases,
 // now proving zero reads rather than testing the retired recent-deck consumer.
-await check('HomeRevisitActions has no private read for a verified idle account', async () => {
+await check('BattleResumeActions has no private read for a verified idle account', async () => {
   resetIdentity(); netModule.l12State.game = null
   const requests = captureRequests(requestPath => Promise.reject(new Error(`unexpected ${requestPath}`)))
-  const mounted = mount(homeComponent()); await flush()
+  const mounted = mount(battleResumeComponent()); await flush()
   assert.equal(requests.length, 0); assert.equal(mounted.state.canContinue, false)
   assert.equal(mounted.state.refreshRecent, undefined)
   mounted.unmount()
 })
 
-await check('HomeRevisitActions keeps own-connection authority across same-token A-B-A without reads', async () => {
+await check('BattleResumeActions keeps own-connection authority across same-token A-B-A without reads', async () => {
   resetIdentity()
   Object.assign(netModule.l12State, { accountId: 'account-A', status: 'online',
     recoveryPhase: 'snapshot-acknowledged', leavingRoom: false, game: { matchId: 'synthetic-match', phase: 'Main' } })
   const requests = captureRequests(requestPath => Promise.reject(new Error(`unexpected ${requestPath}`)))
-  const mounted = mount(homeComponent()); await flush(); assert.equal(mounted.state.canContinue, true)
+  const mounted = mount(battleResumeComponent()); await flush(); assert.equal(mounted.state.canContinue, true)
   platformState.account = { id: 'account-B', username: 'Account B', permissions: [] }; await flush()
   assert.equal(mounted.state.canContinue, false)
   platformState.account = { id: 'account-A', username: 'Account A', permissions: [] }; await flush()
@@ -941,24 +941,24 @@ await check('HomeRevisitActions keeps own-connection authority across same-token
   mounted.unmount(); netModule.l12State.game = null
 })
 
-await check('HomeRevisitActions adds no refresh listeners or reads on storage, visibility and route changes', async () => {
+await check('BattleResumeActions adds no refresh listeners or reads on storage, visibility and route changes', async () => {
   resetIdentity(); netModule.l12State.game = null
   const count = events => [...events.listeners.values()].reduce((total, values) => total + values.size, 0)
   const listenersBefore = [count(windowEvents), count(documentEvents)]
   const requests = captureRequests(requestPath => Promise.reject(new Error(`unexpected ${requestPath}`)))
-  const mounted = mount(homeComponent()); await flush()
+  const mounted = mount(battleResumeComponent()); await flush()
   windowEvents.dispatch('storage'); document.hidden = true; documentEvents.dispatch('visibilitychange'); await flush()
   document.hidden = false; documentEvents.dispatch('visibilitychange'); route.fullPath = '/?home-revisit=2'; await flush()
   assert.equal(requests.length, 0); assert.deepEqual([count(windowEvents), count(documentEvents)], listenersBefore)
   mounted.unmount(); assert.deepEqual([count(windowEvents), count(documentEvents)], listenersBefore)
 })
 
-await check('HomeRevisitActions ended connection and unmount cannot revive removed shortcuts', async () => {
+await check('BattleResumeActions ended connection and unmount cannot revive removed shortcuts', async () => {
   resetIdentity()
   Object.assign(netModule.l12State, { accountId: 'account-A', status: 'online',
     recoveryPhase: 'snapshot-acknowledged', leavingRoom: false, game: { matchId: 'synthetic-match', phase: 'Main' } })
   const requests = captureRequests(requestPath => Promise.reject(new Error(`unexpected ${requestPath}`)))
-  const mounted = mount(homeComponent()); await flush()
+  const mounted = mount(battleResumeComponent()); await flush()
   netModule.l12State.game.phase = 'GameOver'; await flush(); assert.equal(mounted.state.canContinue, false)
   mounted.unmount(); windowEvents.dispatch('storage'); documentEvents.dispatch('visibilitychange'); await flush()
   assert.equal(requests.length, 0); netModule.l12State.game = null
@@ -969,10 +969,10 @@ for (const [label, identity] of [
   ['unverified', [{ id: 'account-A' }, 'token-A', false]],
   ['disabled', [{ id: 'account-A', disabled: true }, 'token-A', true]],
   ['deleted', [{ id: 'account-A', deleted: true }, 'token-A', true]],
-]) await check(`HomeRevisitActions ${label} identity performs no deck read`, async () => {
+]) await check(`BattleResumeActions ${label} identity performs no deck read`, async () => {
   resetIdentity(...identity)
   const requests = captureRequests(requestPath => Promise.reject(new Error(`unexpected ${requestPath}`)))
-  const mounted = mount(homeComponent()); await flush(); mounted.unmount()
+  const mounted = mount(battleResumeComponent()); await flush(); mounted.unmount()
   assert.equal(requests.length, 0)
 })
 
@@ -980,10 +980,10 @@ await check('consumer sources contain no legacy full-sync or cache-latest fallba
   assert.equal(sources['src/l12/site/TournamentAccountDetail.vue'].includes('syncSavedDecksFromAccount'), false)
   assert.equal(sources['src/l12/site/AdminTournamentWorkbench.vue'].includes('syncSavedDecksFromAccount'), false)
   assert.equal(sources['src/l12/site/ProfilePage.vue'].includes('ensureOfficialPrebuiltDecks'), false)
-  assert.equal(sources['src/l12/site/HomeRevisitActions.vue'].includes('loadSavedDecksState'), false)
-  assert.equal(sources['src/l12/site/HomeRevisitActions.vue'].includes('loadPrivateDeck'), false)
-  assert.equal(sources['src/l12/site/HomeRevisitActions.vue'].includes('我的牌库'), false)
-  assert.equal(sources['src/l12/site/HomeRevisitActions.vue'].includes('我的赛事'), false)
+  assert.equal(sources['src/l12/site/BattleResumeActions.vue'].includes('loadSavedDecksState'), false)
+  assert.equal(sources['src/l12/site/BattleResumeActions.vue'].includes('loadPrivateDeck'), false)
+  assert.equal(sources['src/l12/site/BattleResumeActions.vue'].includes('我的牌库'), false)
+  assert.equal(sources['src/l12/site/BattleResumeActions.vue'].includes('我的赛事'), false)
   for (const name of ['src/l12/site/TournamentAccountDetail.vue', 'src/l12/site/AdminTournamentWorkbench.vue']) {
     if (name.endsWith('AdminTournamentWorkbench.vue')) assert.match(sources[name], /pageSize:\s*30/)
     assert.equal(sources[name].includes('loadPrivateDeckBody'), false)

@@ -6,9 +6,9 @@ async function load(path){
   const js=ts.transpileModule(code,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText
   return import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'))
 }
-const {homeFollowUp}=await load('site/homeRevisit.ts')
+const {battleFollowUp}=await load('site/battleResume.ts')
 for(const verified of [true,false])for(const busy of [true,false])for(const pairing of [true,false])
-  for(const done of [-1,0,1,6,7])assert.equal(homeFollowUp(verified,busy,pairing,done,6),
+  for(const done of [-1,0,1,6,7])assert.equal(battleFollowUp(verified,busy,pairing,done,6),
     !verified||busy?'':pairing?'pairings':done===1?'tutorial':'')
 const {recentOwnActions,reviewLocation}=await load('game/resultReview.ts')
 const event={playerIndex:0,type:'play',sequence:2,text:'private',cards:[{name:'hidden'}],playerLogDecisionLabel:'private'}

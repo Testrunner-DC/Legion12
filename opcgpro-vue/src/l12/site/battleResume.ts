@@ -1,8 +1,8 @@
-export function homeAccountVerified(accountId: string | undefined, token: string, verified: boolean) {
+export function battleAccountVerified(accountId: string | undefined, token: string, verified: boolean) {
   return verified && Boolean(accountId && token)
 }
 
-export function homeCanContinueGame(accountId: string | undefined, verified: boolean, connection: {
+export function battleCanContinueGame(accountId: string | undefined, verified: boolean, connection: {
   accountId: string; status: string; recoveryPhase: string; leavingRoom: boolean;
   game: null | { matchId: string; phase: string };
 }) {
@@ -13,7 +13,7 @@ export function homeCanContinueGame(accountId: string | undefined, verified: boo
 }
 
 // No background reads. A notice only points to the event, which rechecks the seat.
-export function homeFollowUp(verified: boolean, busy: boolean, pairing: boolean, done: number, length: number) {
+export function battleFollowUp(verified: boolean, busy: boolean, pairing: boolean, done: number, length: number) {
   if (!verified || busy) return ''
   if (pairing) return 'pairings'
   return Number.isInteger(done) && done > 0 && done < length ? 'tutorial' : ''
