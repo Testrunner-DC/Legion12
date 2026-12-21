@@ -297,6 +297,47 @@ html[data-l12-mobile=true] #l12-landscape-teleports .battle-modal-mask { z-index
   font:900 12px/16px 'Microsoft YaHei','微软雅黑',sans-serif; font-variant-numeric:tabular-nums; letter-spacing:0;
 }
 /* Mobile overlays share the same host as the action dock. */
+/* Keep the GM shortcut out of the record / selected-card action lane. */
+#l12-landscape-teleports .mobile-battle-dock__tools > .gm-open {
+  order: 1;
+  flex: none;
+  min-height: 40px !important;
+  color: #f2cf6d;
+  background: #211c10;
+  border-color: #a08a4c;
+  border-radius: 0;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__tools > .gm-open {
+  width: 46px !important;
+  align-self: center;
+}
+/* Leave the context row and end-turn button inside short timed canvases. */
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock__tools:has(> .gm-open):has(> .mobile-timed-clocks) {
+  max-height: min(50%, max(92px, calc(var(--l12-viewport-height) - 178px)));
+}
+#l12-landscape-teleports .mobile-battle-dock:has(.mobile-battle-dock__context[inert]) .gm-open,
+html[data-l12-mobile=true] #l12-landscape-teleports:has(.gm-panel) .mobile-card-inspector-handle-global {
+  visibility: hidden;
+}
+html[data-l12-mobile=true] #l12-landscape-teleports .gm-panel {
+  overscroll-behavior: contain;
+  scroll-padding-block: 62px 12px;
+}
+html[data-l12-mobile=true] #l12-landscape-teleports .gm-panel > header {
+  padding: 6px 8px 6px 12px;
+}
+html[data-l12-mobile=true] #l12-landscape-teleports .gm-panel > header button {
+  min-width: 44px;
+}
+html[data-l12-mobile=true] #l12-landscape-teleports .gm-panel :is(button,select,input:not([type=checkbox]),.check) {
+  min-height: 44px;
+  border-radius: 0;
+}
+html[data-l12-mobile=true] #l12-landscape-teleports .gm-panel select {
+  height: 44px;
+  color-scheme: dark;
+  min-width: 0;
+}
 html[data-l12-mobile=true] #l12-landscape-teleports .gm-panel{top:50px;right:8px;bottom:auto;box-sizing:border-box;width:min(320px,calc(var(--l12-viewport-width,100vw) - 16px));height:calc(var(--l12-viewport-height,100vh) - 58px)}
 html[data-l12-mobile=true] #l12-landscape-teleports .game-over{box-sizing:border-box;inset:0;width:100%;height:100%;padding:max(10px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));place-content:safe center;justify-items:center;gap:6px;overflow:auto;text-align:center}
 html[data-l12-mobile=true] #l12-landscape-teleports .game-over {

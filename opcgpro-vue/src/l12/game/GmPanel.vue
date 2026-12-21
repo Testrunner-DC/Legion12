@@ -201,7 +201,7 @@ onBeforeUnmount(() => { stopRecordExport(); window.removeEventListener('keydown'
 </script>
 
 <template>
-  <BattleDockPortal lane="context"><button v-if="!open" class="gm-open" title="打开 GM 面板（T）" @click="open = true">GM</button></BattleDockPortal>
+  <BattleDockPortal lane="tools"><button v-if="!open" type="button" class="gm-open" aria-label="打开 GM 面板" title="打开 GM 面板（T）" @click="open = true">GM</button></BattleDockPortal>
   <BattleOverlayPortal><aside v-if="open" class="gm-panel" :class="{ 'referee-mode': refereeMode }">
     <header><div><small>{{ refereeMode ? '裁判干预' : 'TEST AUTHORITY' }}</small><b>{{ refereeMode ? '赛事 GM 面板' : 'GM 调试面板' }}</b></div><button aria-label="收起 GM 面板" @click="open = false">×</button></header>
     <p class="security">{{ refereeMode ? '调整前须暂停本桌，填写理由；操作留存于对局记录。' : '仅本次单人沙盒有效 · 所有操作由服务端校验并记录' }}</p>
