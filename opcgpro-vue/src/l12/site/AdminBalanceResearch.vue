@@ -112,8 +112,12 @@ function reorder(value:string) {
   void load(1)
 }
 let ticket = 0
+let pending:AbortController|undefined
 let retryPage = 1
 async function load(index=1) {
+  pending?.abort()
+  pending=new AbortController()
+  const signal=pending.signal
   retryPage=index
   const request=++ticket
   error.value=''
@@ -122,7 +126,7 @@ async function load(index=1) {
   pairs.value=undefined
   cards.value=undefined
   busy.value=true
-  const fetchGroup=<T,>(group:string)=>adminApi.balanceResearch<T>(props.scope,group,index,props.report.snapshot,sortParams(order.value))
+  const fetchGroup=<T,>(group:string)=>adminApi.balanceResearch<T>(props.scope,group,index,props.report.snapshot,sortParams(order.value),signal)
   try {
     if(!study.value) {
       const data = await fetchGroup<Study>('research')
@@ -155,7 +159,7 @@ watch([()=>props.report,()=>props.tab,mode],([now],[old])=>{
   order.value=''
   void load()
 },{immediate:true})
-onBeforeUnmount(()=>{ ticket++ })
+onBeforeUnmount(()=>{ ticket++;pending?.abort() })
 </script>
 
 <template>

@@ -7,7 +7,7 @@ namespace TwelveLegions.Server;
 internal enum CardAnalyticsStage
 {
     ScopeTotal, Population, Rows, Structures, Comparisons, Count, Coverage,
-    Breakdowns, Quantity, Turns, Matchups, Recent, Queue, Wait,
+    Breakdowns, Quantity, Turns, Matchups, Recent, Queue, Wait, Audit,
 }
 
 // Fixed names and numeric durations only: no filters, card IDs or player identities.
@@ -15,6 +15,15 @@ internal sealed class CardAnalyticsRequestTiming
 {
     private readonly object _gate = new();
     private readonly Dictionary<CardAnalyticsStage, double> _durations = [];
+    private readonly long _requestStart = Stopwatch.GetTimestamp();
+
+    // A hot summary can absorb a short burst. A slow scan must not get a second
+    // full deadline after the analytics budget, and must reserve time for SQLite.
+    internal TimeSpan AuditQueueBudget => RemainingAuditWait(Stopwatch.GetElapsedTime(_requestStart));
+    internal static TimeSpan RemainingAuditWait(TimeSpan elapsed)
+        => TimeSpan.FromMilliseconds(Math.Clamp(
+            (MatchRecorder.CardAnalyticsHardBudget - elapsed).TotalMilliseconds,0,3000));
+
     internal bool CacheHit { get; private set; }
     internal bool Interrupted { get; private set; }
     private double _total;
@@ -78,6 +87,7 @@ internal sealed class CardAnalyticsRequestTiming
         CardAnalyticsStage.Recent => "recent",
         CardAnalyticsStage.Queue => "queue",
         CardAnalyticsStage.Wait => "wait",
+        CardAnalyticsStage.Audit => "read-audit",
         _ => throw new ArgumentOutOfRangeException(nameof(stage)),
     };
 }

@@ -539,8 +539,8 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 {
                     var research = await AdminRecorder(request).ReadBalanceLabAsync(CardAnalyticsQuery(request),
                         AdminData(request), LabFilter.Parse(QueryValue(request, "lab")), cancellation.Token, timing);
-                    _platform.RecordAdminRead(authenticated.Account, permission, "analytics", "read-card-balance",
-                        "lab", AuditContext(request, permission), cancellation.Token);
+                    await _platform.RecordAnalyticsReadAsync(authenticated.Account, permission, "read-card-balance",
+                        "lab", AuditContext(request, permission), cancellation.Token, timing);
                     return Results.Ok(research);
                 }
                 if (QueryValue(request, "view") == "balance")
@@ -551,14 +551,14 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                         cancellation.Token, timing, ReferenceEquals(source, _recorder) && prepared is "latest" or "snapshot",
                         QueryValue(request, "group"), QueryInt(request, 1, "slice"), QueryValue(request, "snapshot"),
                         prepared == "latest");
-                    _platform.RecordAdminRead(authenticated.Account, permission, "analytics", "read-card-balance",
-                        "cards", AuditContext(request, permission), cancellation.Token);
+                    await _platform.RecordAnalyticsReadAsync(authenticated.Account, permission, "read-card-balance",
+                        "cards", AuditContext(request, permission), cancellation.Token, timing);
                     return Results.Ok(balance);
                 }
                 var page = await AdminRecorder(request).ListCardAnalyticsAsync(CardAnalyticsQuery(request),
                     cancellation.Token, timing);
-                _platform.RecordAdminRead(authenticated.Account, permission, "analytics", "read-card-list",
-                    "cards", AuditContext(request, permission), cancellation.Token);
+                await _platform.RecordAnalyticsReadAsync(authenticated.Account, permission, "read-card-list",
+                    "cards", AuditContext(request, permission), cancellation.Token, timing);
                 return Results.Ok(page);
             }
             catch (ArgumentException error)
@@ -593,8 +593,8 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                     L12Permission.AdminMatchesRead);
                 var detail = await AdminRecorder(request).GetCardAnalyticsAsync(cardId, CardAnalyticsQuery(request),
                     includeRecentMatches, cancellation.Token, timing);
-                _platform.RecordAdminRead(authenticated.Account, permission, "analytics", "read-card-detail",
-                    cardId, AuditContext(request, permission), cancellation.Token);
+                await _platform.RecordAnalyticsReadAsync(authenticated.Account, permission, "read-card-detail",
+                    cardId, AuditContext(request, permission), cancellation.Token, timing);
                 if (detail is null)
                     return ApiError(request, "analytics_card_not_found",
                         "该卡在当前筛选条件下没有任何收录记录", StatusCodes.Status404NotFound);
@@ -643,8 +643,8 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                             QueryValue(request, "companion"), AdminData(request), cancellation.Token, timing),
                         _ => throw new ArgumentException("未知主宰分析视图"),
                     };
-                    _platform.RecordAdminRead(authenticated.Account, permission, "analytics", "read-master-" + view,
-                        query.MasterId ?? "masters", AuditContext(request, permission), request.HttpContext.RequestAborted);
+                    await _platform.RecordAnalyticsReadAsync(authenticated.Account, permission, "read-master-" + view,
+                        query.MasterId ?? "masters", AuditContext(request, permission), cancellation.Token, timing);
                     return Results.Ok(projection);
                 }
                 var report = await AdminRecorder(request).ReadMasterAnalyticsAsync(query, cancellation.Token, timing);
@@ -659,8 +659,8 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                         PrivatePickGroupsHidden = true,
                     } };
                 }
-                _platform.RecordAdminRead(authenticated.Account, permission, "analytics", "read-master-report",
-                    report.SelectedMasterId ?? "masters", AuditContext(request, permission), request.HttpContext.RequestAborted);
+                await _platform.RecordAnalyticsReadAsync(authenticated.Account, permission, "read-master-report",
+                    report.SelectedMasterId ?? "masters", AuditContext(request, permission), cancellation.Token, timing);
                 return Results.Ok(report);
             }
             catch (ArgumentException error)

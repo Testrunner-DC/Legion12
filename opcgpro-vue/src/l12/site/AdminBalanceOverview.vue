@@ -48,7 +48,16 @@ const cardRows = computed(()=>report.value && slice.value ? summarize({...report
 const sliceBusy = ref(false)
 const sliceError = ref('')
 let segment = 0
+let sliceRequest:AbortController|undefined
+let overviewRequest:AbortController|undefined
+let periodTimer:ReturnType<typeof setTimeout>|undefined
+function stopPending(){
+  clearTimeout(periodTimer)
+  overviewRequest?.abort()
+  sliceRequest?.abort()
+}
 async function loadCards(page=1) {
+  sliceRequest?.abort()
   const current = ++segment
   slice.value = undefined
   sliceError.value = ''
@@ -56,12 +65,13 @@ async function loadCards(page=1) {
   if (!report.value || !applied.value || tab.value!=='单卡分析') return
   const group = groupKeys[filter.value]!
   const base = report.value
+  sliceRequest=new AbortController()
   sliceBusy.value = true
   try {
-    const rows = await adminApi.balanceCards(applied.value,group,page,base.snapshot,sortParams(cardOrder.value))
+    const rows = await adminApi.balanceCards(applied.value,group,page,base.snapshot,sortParams(cardOrder.value),sliceRequest.signal)
     if (current!==segment || disposed) return
     if (rows.group!==group || rows.page!==page || !Array.isArray(rows.items) || rows.items.length>12 ||
-      (base.scheduled && rows.snapshot!==base.snapshot)) throw new Error('总览已更新，请刷新总览后重试')
+      ((base.scheduled||applied.value?.closed) && rows.snapshot!==base.snapshot)) throw new Error('总览已更新，请刷新总览后重试')
     slice.value = rows
   } catch(cause) {
     if(current===segment) sliceError.value = cause instanceof Error ? cause.message : '单卡读取失败'
@@ -72,6 +82,7 @@ let generation = 0
 const showingWeek = ref(false)
 let disposed = false
 function clear() {
+  stopPending()
   settings.value?.close()
   generation++
   showingWeek.value = false
@@ -93,11 +104,14 @@ function setPeriod(next: typeof period.value, initial=false) {
   const dates=balanceDates(adminStudyDate(),next==='today'?1:next==='7'?7:30,scope.value.beijing)
   scope.value.from=next==='season'?'':dates.from
   scope.value.to=next==='season'?'':dates.to
-  void readOverview(initial)
+  if(initial) { void readOverview(true); return }
+  clear()
+  busy.value=true
+  periodTimer=setTimeout(()=>{ if(!disposed)void readOverview(false) },160)
 }
 function load() {
   if(period.value==='today') return setPeriod('today')
-  return readOverview(false)
+  return readOverview(false,true)
 }
 function apply(data:BalanceReport,query:BalanceScope) {
   const actual=appliedBalance(data,query)
@@ -107,10 +121,17 @@ function apply(data:BalanceReport,query:BalanceScope) {
   if (!data.scheduled && ['构筑与组合','单卡热度','环境与节奏'].includes(tab.value)) tab.value='重点关注'
   report.value=data
 }
-async function readOverview(initial:boolean) {
+async function readOverview(initial:boolean,refresh=false) {
   scope.value.beijing=!adminSample.until
   scope.value.minimumSample = queryMinimum(scope.value.minimumSample)
-  clear()
+  const retain=refresh && !!report.value && !!applied.value && hasPermission('admin.analytics.read')
+  if(retain) {
+    clearTimeout(periodTimer)
+    overviewRequest?.abort()
+    settings.value?.close()
+    generation++
+    error.value=''
+  } else clear()
   if (!hasPermission('admin.analytics.read')) { error.value='当前账号无法读取分析'; return }
   if (!scope.value.seasonId && (!scope.value.from || !scope.value.to || scope.value.from>scope.value.to)) {
     error.value='请选择完整的开局日期范围'; return
@@ -118,19 +139,23 @@ async function readOverview(initial:boolean) {
   const query = {...scope.value,latest:!adminSample.until && (period.value==='30' || period.value==='7') &&
     scope.value.minimumSample===10 && scope.value.effectVersion==='environment' &&
     !scope.value.excludeOutcomes && !scope.value.seasonId}
+  const closed=!adminSample.until && (period.value==='30'||period.value==='7') &&
+    query.effectVersion==='all' && query.minimumSample===10 && !query.excludeOutcomes && !query.seasonId
   const request = generation
+  overviewRequest=new AbortController()
+  const signal=overviewRequest.signal
   busy.value = true
   try {
-    const data = await adminApi.balanceOverview(query)
+    const data = await adminApi.balanceOverview({...query,closed},signal)
     if (request!==generation || disposed) return
-    apply(data,query)
+    apply(data,{...query,closed})
   } catch (cause) {
     if (request!==generation || disposed) return
     if (initial && query.latest && cause instanceof PlatformRequestError &&
         cause.status===503 && cause.code==='balance_preparing' && hasPermission('admin.analytics.read')) {
       const week={...query,from:new Date(Date.parse(query.to)-6*86400000).toISOString().slice(0,10)}
       try {
-        const fallback=await adminApi.balanceOverview(week)
+        const fallback=await adminApi.balanceOverview(week,signal)
         if (request!==generation || disposed || !hasPermission('admin.analytics.read')) return
         if (fallback.scheduled) {
           apply(fallback,week)
@@ -143,7 +168,15 @@ async function readOverview(initial:boolean) {
         if (cause7 instanceof PlatformRequestError && cause7.code!=='balance_preparing') cause=cause7
       }
     }
-    if (request===generation) error.value = cause instanceof Error ? cause.message : '总览读取失败，请重试'
+    if(request===generation){
+      const transient=cause instanceof PlatformRequestError && [503,504].includes(cause.status) &&
+        ['storage_unavailable','analytics_busy','analytics_timeout','balance_preparing'].includes(cause.code)
+      if(retain && !transient)clear()
+      const message=cause instanceof PlatformRequestError && cause.code==='storage_unavailable'
+        ? '统计读取未完成，存储暂不可用。请稍后重试。关联 ID '+cause.correlationId
+        : cause instanceof Error ? cause.message : '总览读取失败，请重试'
+      error.value=(retain && transient?'刷新失败，仍显示上次成功读取的结果。':'')+message
+    }
   } finally { if (request===generation) busy.value = false }
 }
 function openList() {
@@ -221,16 +254,16 @@ onBeforeUnmount(()=>{disposed=true;clear()})
     </div>
     <AdminBalanceDrawer ref="settings" :scope="scope" :active="applied" :report="report"
       @version="changeVersion" @outcomes="changeFilter({excludeOutcomes:$event})" @minimum="changeFilter({minimumSample:$event})"/>
-    <p v-if="busy" role="status">正在核对主宰、对阵和全池单卡…</p>
+    <p v-if="busy" role="status">{{report?'正在刷新，当前显示上次读取的结果。':'正在核对主宰、对阵和全池单卡…'}}</p>
     <p v-else-if="error" role="alert">{{ error }} <button @click="load">重试</button> <button @click="openList">查看卡牌清单</button></p>
-    <template v-else-if="report && result && env">
+    <template v-if="report && result && env">
       <p v-if="report.previous" role="status">本期仍在整理，当前显示上一期，统计截至 {{ report.through }}（{{ timeBasis }}）。</p>
       <p v-if="showingWeek" role="status" class="tools">近 30 日尚未整理好，当前显示已整理的近 7 日。<button @click="setPeriod('30')">重新查看近 30 日</button></p>
       <p v-if="report.fallbackFrom" role="status" class="notice">当前平衡环境尚无纳入样本，已显示最近有样本的{{ rangeLabel }}。
         <button @click="changeVersion('current')">仅看当前构建</button>
       </p>
       <p v-if="period==='today'" role="status" class="notice">今日实时观察 · 当日尚未结束，样本可能继续增加。仅供跟踪，不计作完整日。</p>
-      <p v-if="applied?.effectVersion==='all'" role="status" class="notice">全部已记录版本 · 共 {{ report.versionScope.environment.versions }} 个构建。跨版本结果仅供描述，勿据此判断当前强度。</p>
+      <p v-if="applied?.effectVersion==='all'" role="status" class="notice">全部已记录版本 · 共 {{ report.versionScope.environment.versions }} 个构建。跨版本结果仅供描述，勿据此判断当前强度。{{applied.closed?'已结束周期按需汇总，最多复用 3 分钟。':''}}</p>
       <small>{{ report.scheduled?'每日北京时间 05:00 整理 · 生成于':'按所选条件整理' }}　{{ new Date(report.generated).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}) }} 北京时间 · 详情按当前记录复核</small>
       <div class="stats">
         <div><small>有效排位</small><strong>{{ env.matches }} 场</strong>{{ env.samples }} 份参赛方</div>

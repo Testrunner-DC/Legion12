@@ -72,7 +72,9 @@ adminApi.balanceResearch=async (q,group,page,snapshot,order)=>{
  return {items,total:group==='card-trends'?11:1,page}
 }
 window.calls=[]
-adminApi.balanceOverview=async q=>{
+adminApi.balanceOverview=async(q,signal)=>{
+  window.lastSignal=signal
+  if(window.storageBusy)throw new PlatformRequestError('暂时无法保存',503,'storage_unavailable','test-busy')
   window.calls.push(q)
   if(preparing && Date.parse(q.to)-Date.parse(q.from)===29*86400000)
     throw new PlatformRequestError('等待下一次整理',503,'balance_preparing','fixture')
@@ -249,7 +251,21 @@ try{
  await page.waitForFunction(()=>window.master)
  assert.equal(await page.evaluate(()=>window.master.opponentMasterId),'S01-04M2')
  await button('← 返回平衡性总览').click()
- await page.evaluate(()=>window.fail=true);await button('刷新').click()
+ await page.locator('.stats').waitFor()
+ const before=await page.evaluate(()=>window.calls.length)
+ await page.evaluate(()=>{
+   const click=name=>Array.from(document.querySelectorAll('.balance .head button')).find(b=>b.textContent.trim()===name).click()
+   for(const name of ['近 7 日','近 30 日','近 7 日','近 30 日','近 7 日'])click(name)
+ })
+ await page.waitForFunction(n=>window.calls.length>n,before)
+ await page.locator('.stats').waitFor()
+ assert.equal(await page.evaluate(()=>window.calls.length),before+1)
+ await page.evaluate(()=>window.storageBusy=true)
+ await button('刷新').click()
+ await page.getByText(/刷新失败，仍显示上次成功读取的结果/).waitFor()
+ assert.equal(await page.locator('.stats').count(),1)
+ assert.match(await page.getByRole('alert').innerText(),/test-busy/)
+ await page.evaluate(()=>{window.storageBusy=false;window.fail=true});await button('刷新').click()
  await page.getByRole('alert').waitFor()
  await page.evaluate(()=>{window.fail=false;window.empty=true});await button('重试').click()
  await page.getByText(/此范围没有有效排位/).waitFor()
@@ -258,6 +274,8 @@ try{
  await page.evaluate(()=>{window.revoke();window.resume()})
  await page.waitForTimeout(150)
  assert.equal(await page.locator('.stats').count(),0)
+ assert.equal(await page.evaluate(()=>window.lastSignal.aborted),true)
+ console.log('PEAK five period changes issued one read, transient refresh retained, revocation aborted')
  await page.goto(server.resolvedUrls.local[0]+'balance-test?preparing')
  await page.getByText(/当前显示已整理的近 7 日/).waitFor()
  assert.equal(await button('近 7 日').getAttribute('aria-pressed'),'true')
@@ -301,6 +319,12 @@ try{
  await page.getByRole('button',{name:/^版本 · /}).click()
  await versions.getByRole('button',{name:'全部已记录版本'}).click()
  await page.getByText(/跨版本结果仅供描述/).waitFor()
+ assert.equal(await page.evaluate(()=>window.calls.at(-1).closed),false)
+ await button('样本质量与口径 ›').click()
+ await quality.getByLabel('最低携带份数').fill('10')
+ await quality.getByRole('button',{name:'应用门槛'}).click()
+ await page.getByText(/最多复用 3 分钟/).waitFor()
+ assert.equal(await page.evaluate(()=>window.calls.at(-1).closed),true)
  await button('单卡分析').click()
  await page.waitForFunction(()=>window.pageScope?.effectVersion==='all')
  await page.locator('.cards').first().click()

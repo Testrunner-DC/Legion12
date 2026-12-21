@@ -28,7 +28,12 @@ internal static class L12Log
         {
             try
             {
-                sink.CreateLogger(category).Log(level, error, "{Message}", message);
+                var logger = sink.CreateLogger(category);
+                // Slim host clears its providers. Preserve only the fixed, sanitized
+                // storage diagnostic, never general HTTP paths, bodies or exceptions.
+                if (category == "storage-failure" && !logger.IsEnabled(level))
+                    Console.Error.WriteLine(message);
+                else logger.Log(level, error, "{Message}", message);
                 return;
             }
             catch

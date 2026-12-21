@@ -1755,19 +1755,19 @@ export const adminApi = {
     Object.entries(mapped).forEach(([key, value]) => { if (value !== undefined && value !== '') params.set(key, String(value)) })
     return platformRequest<AdminMatchPage>(`/api/admin/players/${encodeURIComponent(accountId)}/matches${params.size ? `?${params}` : ''}`)
   },
-  balanceLab: (query: import('./site/balanceOverview').BalanceScope, options: import('./site/balanceLab').LabOptions) =>
-    platformRequest<import('./site/balanceLab').LabReport>(balanceURL({...query, latest:false, frozen:false}, {view:'lab', lab:JSON.stringify(options)})),
-  balanceOverview: (query: import('./site/balanceOverview').BalanceScope) =>
-    platformRequest<import('./site/balanceOverview').BalanceReport>(balanceURL(query)),
-  balanceVersions: (query: import('./site/balanceOverview').BalanceScope, page: number) =>
+  balanceLab: (query: import('./site/balanceOverview').BalanceScope, options: import('./site/balanceLab').LabOptions, signal?:AbortSignal) =>
+    platformRequest<import('./site/balanceLab').LabReport>(balanceURL({...query, latest:false, frozen:false}, {view:'lab', lab:JSON.stringify(options)}), {signal,reliability:{maxAttempts:1}}),
+  balanceOverview: (query: import('./site/balanceOverview').BalanceScope, signal?:AbortSignal) =>
+    platformRequest<import('./site/balanceOverview').BalanceReport>(balanceURL(query), {signal,reliability:{maxAttempts:1}}),
+  balanceVersions: (query: import('./site/balanceOverview').BalanceScope, page: number, signal?:AbortSignal) =>
     platformRequest<{ page: number; total: number; items: {
       effectVersion: string; environment: string; matches: number; samples: number
       firstUtc: string; lastUtc: string; rulesVersion?: string | null; seasonId?: string | null
-    }[] }>(balanceURL(query, { group: 'versions', slice: String(page) })),
-  balanceResearch: <T>(query: import('./site/balanceOverview').BalanceScope, group: string, page: number, snapshot: string, order: Record<string,string> = {}) =>
-    platformRequest<T>(balanceURL(query, { ...order, group, slice: String(page), snapshot })),
-  balanceCards: (query: import('./site/balanceOverview').BalanceScope, group: string, page: number, snapshot: string, order: Record<string,string> = {}) =>
-    platformRequest<import('./site/balanceOverview').BalanceSlice>(balanceURL(query, { ...order, group, slice: String(page), snapshot })),
+    }[] }>(balanceURL(query, { group: 'versions', slice: String(page) }), {signal,reliability:{maxAttempts:1}}),
+  balanceResearch: <T>(query: import('./site/balanceOverview').BalanceScope, group: string, page: number, snapshot: string, order: Record<string,string> = {}, signal?:AbortSignal) =>
+    platformRequest<T>(balanceURL(query, { ...order, group, slice: String(page), snapshot }), {signal,reliability:{maxAttempts:1}}),
+  balanceCards: (query: import('./site/balanceOverview').BalanceScope, group: string, page: number, snapshot: string, order: Record<string,string> = {}, signal?:AbortSignal) =>
+    platformRequest<import('./site/balanceOverview').BalanceSlice>(balanceURL(query, { ...order, group, slice: String(page), snapshot }), {signal,reliability:{maxAttempts:1}}),
   cardAnalytics: (query: { beijing?: boolean; excludeOutcomes?: string; cursor?: string; page?: number; limit?: number; sort?: string; direction?: 'asc'|'desc'; from?: string; to?: string; mode?: string; masterId?: string; opponentMasterId?: string; initiative?: string; rulesVersion?: string; effectVersion?: string; seasonId?: string; search?: string; minimumSample?: number } = {}) => {
     const params = new URLSearchParams()
     const mapped = { ...query, modeId: query.mode, fromUtc: analyticsDateBoundary(query.from, false, query.beijing), toUtc: analyticsDateBoundary(query.to, true, query.beijing), minimumSampleSize: query.minimumSample }

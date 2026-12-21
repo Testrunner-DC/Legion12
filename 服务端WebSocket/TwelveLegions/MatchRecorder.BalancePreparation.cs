@@ -41,6 +41,7 @@ public sealed partial class MatchRecorder
         {
             Interlocked.Increment(ref _balanceRevision);
             _preparedBalance.Clear();
+            _closedSummaries.Clear();
             _balanceRetry.Clear();
         }
     }
@@ -170,7 +171,7 @@ public sealed partial class MatchRecorder
 
     internal async Task<object> ReadBalanceAsync(L12CardAnalyticsQuery query,
         CancellationToken token, CardAnalyticsRequestTiming timing, bool usePrepared,
-        string? group = null, int page = 1, string? snapshot = null, bool latest = false)
+        string? group = null, int page = 1, string? snapshot = null, bool latest = false, bool closed = false)
     {
         token.ThrowIfCancellationRequested();
         var scope = BalanceScope(query);
@@ -212,6 +213,12 @@ public sealed partial class MatchRecorder
                 study = result.Study;
             }
             timing.MarkCacheHit();
+        }
+        else if (closed)
+        {
+            if (group != null && snapshot == null)
+                throw new ArgumentException("读取已结束周期的分页需提供汇总快照");
+            bundle = await ReadClosedSummaryAsync(scope,token,timing,snapshot);
         }
         else bundle = await ComputeBalanceAsync(scope, token, timing, false);
         if (isStudy)

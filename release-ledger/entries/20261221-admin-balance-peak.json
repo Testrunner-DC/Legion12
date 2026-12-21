@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-admin-balance-peak",
+  "date": "2026-12-21",
+  "audience": "internal",
+  "reason": "后台平衡性总览复用已结束周期，减少重复扫描和审计写入竞争，保留权限校验。",
+  "paths": [
+    "opcgpro-vue/src/l12/platform.ts",
+    "opcgpro-vue/src/l12/site/AdminBalanceDrawer.vue",
+    "opcgpro-vue/src/l12/site/AdminBalanceLab.vue",
+    "opcgpro-vue/src/l12/site/AdminBalanceOverview.vue",
+    "opcgpro-vue/src/l12/site/AdminBalanceResearch.vue",
+    "opcgpro-vue/src/l12/site/balanceOverview.ts",
+    "服务端WebSocket/TwelveLegions/L12HttpReliability.cs",
+    "服务端WebSocket/TwelveLegions/L12Log.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.AnalyticsRead.cs",
+    "服务端WebSocket/TwelveLegions/L12WebSocketServer.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.BalancePreparation.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.ClosedBalance.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.CardAnalyticsExecution.cs"
+  ]
+}

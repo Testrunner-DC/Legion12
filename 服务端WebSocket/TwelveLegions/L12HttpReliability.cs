@@ -463,7 +463,7 @@ internal static class L12HttpExceptionBoundary
         for (Exception? cause = error; cause is not null; cause = cause.InnerException)
             if (cause is Microsoft.Data.Sqlite.SqliteException found) { sqlite = found; break; }
         var read = error.Data[nameof(L12ReadAuditDiagnostic)] as L12ReadAuditDiagnostic;
-        L12Log.Error("httpreliability", $"[{CorrelationId(context)}] HTTP storage failure: code={code}; "
+        L12Log.Error("storage-failure", $"[{CorrelationId(context)}] HTTP storage failure: code={code}; "
             + $"phase={read?.Phase ?? "platform"}; type={error.GetType().Name}; "
             + $"sqliteCode={sqlite?.SqliteErrorCode.ToString() ?? "none"}; "
             + $"sqliteExtendedCode={sqlite?.SqliteExtendedErrorCode.ToString() ?? "none"}; "

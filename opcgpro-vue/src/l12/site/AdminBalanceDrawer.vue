@@ -28,18 +28,21 @@ const phases = computed(()=>{
     ['资料不足',o.insufficient],['可分析胜负',eligible.value],['按结束原因排除',o.eligible-o.selected],['实际纳入',o.selected]] as const : []
 })
 let ticket=0
+let pending:AbortController|undefined
 function when(value:string) {
   const date=new Date(value)
   return Number.isFinite(date.getTime()) ? date.toLocaleString('zh-CN',{timeZone:props.scope.beijing?'Asia/Shanghai':'UTC',hour12:false,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}) : '时间未知'
 }
 async function load(number=1) {
+  pending?.abort()
+  pending=new AbortController()
   const id=++ticket
   page.value=undefined
   error.value=''
   loading.value=true
   try {
     if (!hasPermission('admin.analytics.read')) throw Error('当前账号无法读取分析')
-    const data=await adminApi.balanceVersions({...props.scope,latest:false,effectVersion:'all'},number)
+    const data=await adminApi.balanceVersions({...props.scope,latest:false,effectVersion:'all'},number,pending.signal)
     if (id!==ticket) return
     if (data.page!==number || !Number.isSafeInteger(data.total) || data.total<0 || !Array.isArray(data.items) ||
       data.items.length!==Math.max(0,Math.min(10,data.total-(number-1)*10)) ||
@@ -53,6 +56,7 @@ async function load(number=1) {
   } finally { if (id===ticket) loading.value=false }
 }
 function clear() {
+  pending?.abort()
   ticket++
   page.value=undefined
   error.value=''

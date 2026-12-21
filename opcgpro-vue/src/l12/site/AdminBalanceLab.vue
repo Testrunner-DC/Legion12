@@ -26,13 +26,17 @@ const busy=ref(false),message=ref(''),priorError=ref('')
 const conditions=computed(()=>JSON.stringify({...filter.value,focus:slots.value.filter(Boolean)}))
 const priorKey=computed(()=>JSON.stringify([period.value,priorScope.value]))
 let serial=0
+let pending:AbortController|undefined
 function clear(){
+  pending?.abort()
   serial++;result.value=previous.value=undefined;busy.value=false;message.value=priorError.value=''
 }
 watch([conditions,priorKey],clear,{flush:'sync'})
 onBeforeUnmount(clear)
 async function run(){
   clear()
+  pending=new AbortController()
+  const signal=pending.signal
   const request=serial, o:LabOptions=JSON.parse(conditions.value)
   if(!hasPermission('admin.analytics.read'))return
   if(!Number.isInteger(o.top)||!Number.isInteger(o.experience)||new Set(o.focus).size!==o.focus.length){message.value='请核对热门数量、熟练场次和重复单卡';return}
@@ -40,12 +44,12 @@ async function run(){
   busy.value=true
   const current=()=>request===serial&&hasPermission('admin.analytics.read')
   try{
-    const data=await adminApi.balanceLab(props.scope,o)
+    const data=await adminApi.balanceLab(props.scope,o,signal)
     if(!current())return
     if(!Array.isArray(data.masters)||!Array.isArray(data.plans))throw Error('当前服务端暂不支持禁限研究')
     result.value=data; tiers.value=data.tiers
     if(period.value){
-      const prior=await adminApi.balanceLab(priorScope.value,{...o,details:false})
+      const prior=await adminApi.balanceLab(priorScope.value,{...o,details:false},signal)
       if(current())previous.value=prior
     }
   }catch(error){

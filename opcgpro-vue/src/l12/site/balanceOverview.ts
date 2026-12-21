@@ -2,6 +2,7 @@ import type { AdminAnalyticsOutcomes, AdminMasterAnalyticsReport, AdminVersionSc
 
 export interface BalanceScope {
   latest?: boolean
+  closed?: boolean
   frozen?: boolean
   beijing?: boolean
   from: string; to: string; minimumSample: number; effectVersion: string; seasonId: string; excludeOutcomes: string
