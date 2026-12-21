@@ -10,7 +10,7 @@ function New-L12RulingPlan20261221 {
         [IO.File]::ReadAllText((Join-Path $PSScriptRoot '../docs/l12/RULE-RULINGS-20261221.json')))
     $draft = [System.Text.Json.Nodes.JsonNode]::Parse($State.draftValue)
     $public = [System.Text.Json.Nodes.JsonNode]::Parse($State.publishedValue)
-    $expectedCount = 13
+    $expectedCount = 17
     if ($manifest['entries'].Count -ne $expectedCount) { throw '裁定清单条数不符' }
 
     function Get-RulingIndex($document) {

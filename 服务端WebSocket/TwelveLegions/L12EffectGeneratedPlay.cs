@@ -195,7 +195,7 @@ public sealed partial class L12GameEngine
                 return;
             }
             AddEvent("play", activation.Controller, $"{reason}使〈{card.Name}〉无需消耗费用打出", card);
-            ResolveOnPlayContinuousEffects(activation.Controller, card);
+            ResolveOnPlayContinuousEffects(activation.Controller, card, fromHand: originZone == "hand");
             RecalculateContinuousTroops();
             FinishStackItem(parent);
             return;
@@ -215,7 +215,7 @@ public sealed partial class L12GameEngine
             var playerLogGroupId = $"play:{State.EventSequence + 1}";
             AddPlayerLogEvent("play", activation.Controller, $"{reason}使〈{card.Name}〉无需消耗费用打出",
                 playerLogGroupId, "enter", cards: card);
-            ResolveOnPlayContinuousEffects(activation.Controller, card);
+            ResolveOnPlayContinuousEffects(activation.Controller, card, fromHand: originZone == "hand");
             RecalculateContinuousTroops();
             if (HasImmediateEffect(card, "enter"))
                 QueueOrPushTriggeredEffect(activation.Controller, card, "enter", "【登场时】效果",
@@ -268,7 +268,7 @@ public sealed partial class L12GameEngine
         var tacticPlayerLogGroupId = $"play:{State.EventSequence + 1}";
         AddPlayerLogEvent("play", activation.Controller, $"{reason}使〈{card.Name}〉无需消耗费用打出",
             tacticPlayerLogGroupId, "play", cards: card);
-        ResolveOnPlayContinuousEffects(activation.Controller, card);
+        ResolveOnPlayContinuousEffects(activation.Controller, card, fromHand: originZone == "hand");
         RecalculateContinuousTroops();
         if (!HasImmediateEffect(card, "play"))
         {

@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-card-aura",
+  "date": "2026-12-21",
+  "audience": "players",
+  "title": "免死与替代选择、持续兵力加成和进攻效果",
+  "changes": [
+    {
+      "category": "card-effects",
+      "text": "只有免死可用时自动生效。与〈海伦〉、〈近藤勇〉、〈霍列姆赫布〉、〈阿喀琉斯〉或〈湖中仙女的馈赠〉的替代效果同时适用时，由军团的控制者选择一项，保留另一项。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12Actions.cs",
+        "服务端WebSocket/TwelveLegions/L12GameEngine.cs",
+        "服务端WebSocket/TwelveLegions/L12LethalReplacements.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "重复获得免死只可使用一次。〈库丘林〉自身的免死限前排，〈安倍晴明〉或〈八尺琼勾玉〉授予的免死在各自有效期内不受前后排限制。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12GameEngine.cs",
+        "服务端WebSocket/TwelveLegions/L12S2FactionEffects.cs",
+        "服务端WebSocket/TwelveLegions/Models.cs",
+        "服务端WebSocket/TwelveLegions/RuleKernel.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "同一层有多份持续兵力加成时，按能保留最多兵力的方式抵消伤害或减兵。左右各有一张〈汉尼拔〉的〈攻城投石车〉受1000伤害后，移走任一张〈汉尼拔〉都还剩3000兵力。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12TroopsReductionAbsorption.cs",
+        "服务端WebSocket/TwelveLegions/RuleKernel.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "〈全军出击〉只给本回合从手牌打出的下一张费用不高于6的军团赋予冲锋。〈冲田总司〉直接从牌库打出的军团不会消耗这次机会。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12CardEffects.cs",
+        "服务端WebSocket/TwelveLegions/L12EffectGeneratedPlay.cs",
+        "服务端WebSocket/TwelveLegions/L12GmCommands.cs",
+        "服务端WebSocket/TwelveLegions/L12Actions.cs",
+        "服务端WebSocket/TwelveLegions/L12S1ExtendedEffects.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "〈十字军东征〉赋予试炼军团的下一次进攻无损仅在本回合有效，回合结束时未使用的机会失效。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12GameEngine.cs"
+      ]
+    },
+    {
+      "category": "ui",
+      "text": "战场卡片和已打开的详情按军团当前所在排显示免死。只有前排免死时，移到后排会收起免死标记。",
+      "paths": [
+        "opcgpro-vue/src/l12/CardTile.vue",
+        "opcgpro-vue/src/l12/game/board/statusTexts.ts"
+      ]
+    }
+  ]
+}

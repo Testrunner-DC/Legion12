@@ -135,6 +135,7 @@ public static partial class L12DerivedStats
         var oldRemaining = card.ContinuousTroopsBonusLayers.Values
             .Sum(RemainingTroopsBonus);
         var oldPenalty = card.ContinuousTroopsPenalty;
+        var unabsorbedLoss = 0;
         foreach (var key in card.ContinuousTroopsBonusLayers.Keys
                      .Concat(bonuses.Keys).Distinct(StringComparer.Ordinal).ToArray())
         {
@@ -142,6 +143,8 @@ public static partial class L12DerivedStats
             var oldGranted = oldLayer?.Granted ?? 0;
             var layerRemaining = oldLayer is null ? 0 : RemainingTroopsBonus(oldLayer);
             var newGranted = bonuses.GetValueOrDefault(key);
+            // 本来源缩减先扣自己已消耗的部分。只有超出的损失才需要由其他持续层分担。
+            unabsorbedLoss += Math.Max(0, layerRemaining - newGranted);
             var newRemaining = newGranted >= oldGranted
                 ? layerRemaining + newGranted - oldGranted
                 : Math.Min(layerRemaining, newGranted);
@@ -171,6 +174,9 @@ public static partial class L12DerivedStats
                 GrantId = oldLayer?.GrantId ?? (reductionProtocol ? NextTroopsLayerId(card) : null),
             };
         }
+
+        if (unabsorbedLoss > 0)
+            RetireSharedContinuousConsumption(card, unabsorbedLoss);
 
         var totalGranted = card.ContinuousTroopsBonusLayers.Values.Sum(layer => layer.Granted);
         var totalConsumed = card.ContinuousTroopsBonusLayers.Values.Sum(layer => layer.Consumed + layer.ReductionConsumed);
@@ -233,8 +239,7 @@ public static partial class L12DerivedStats
 
         if (damageLeft > 0)
         {
-            foreach (var layer in card.ContinuousTroopsBonusLayers.OrderBy(entry => entry.Key, StringComparer.Ordinal)
-                         .Select(entry => entry.Value))
+            foreach (var layer in ContinuousLayersInGrantOrder(card).Select(entry => entry.Value))
             {
                 if (damageLeft == 0) break;
                 var available = RemainingTroopsBonus(layer);
@@ -444,7 +449,9 @@ public static class L12S2ZoneOps
         promoted.TauntRequiresFrontRow |= foundation.TauntRequiresFrontRow;
         promoted.TauntExpiresAtPlayerTurnStart = Math.Max(promoted.TauntExpiresAtPlayerTurnStart,
             foundation.TauntExpiresAtPlayerTurnStart);
-        promoted.ImmortalUses += foundation.ImmortalUses;
+        // 免死是关键词，晋升继承剩余使用资格，不能叠加次数。
+        promoted.ImmortalUses = promoted.ImmortalUses > 0 || foundation.ImmortalUses > 0 ? 1 : 0;
+        promoted.ImmortalAnyRowUntilTurn = foundation.ImmortalAnyRowUntilTurn;
         promoted.ImmortalUntilTurn = Math.Max(promoted.ImmortalUntilTurn, foundation.ImmortalUntilTurn);
         promoted.ImmortalRequiresFrontRow |= foundation.ImmortalRequiresFrontRow;
         promoted.ImmortalExpiresAtPlayerTurnStart = Math.Max(promoted.ImmortalExpiresAtPlayerTurnStart,

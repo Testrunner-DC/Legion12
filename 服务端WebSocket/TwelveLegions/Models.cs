@@ -256,6 +256,9 @@ public sealed class L12CardInstance
     public int ImmortalUses { get; set; }
     public int ImmortalUntilTurn { get; set; } = -1;
     public bool ImmortalRequiresFrontRow { get; set; }
+    /// <summary>只能在前排生效的免死另获本回合不限排的授权，两者共用一次。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ImmortalAnyRowUntilTurn { get; set; }
     /// <summary>若不小于0，则免死在该玩家的下个回合开始时精确失效；用于兼容额外回合。</summary>
     public int ImmortalExpiresAtPlayerTurnStart { get; set; } = -1;
     public int SuppressDeathUntilTurn { get; set; } = -1;

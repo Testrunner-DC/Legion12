@@ -48,6 +48,37 @@ public static partial class L12DerivedStats
         }
     }
 
+    // 同层抵消采用实际授予顺序记账，避免牌组副本编号影响后续撤销。旧协议没有授予序号。
+    internal static IEnumerable<KeyValuePair<string, L12TroopsBonusLayer>> ContinuousLayersInGrantOrder(
+        L12CardInstance card) => card.ContinuousTroopsBonusLayers.OrderBy(entry => entry.Value.GrantId);
+
+    // 裁定：同层持续加成减少时，默认受影响军团的控制者保留最多战力。
+    // 本来源已消耗的份额已在重算时扣除。其余消失额度优先抵掉仍在场来源的真实伤害，
+    // 再从最新的减兵层开始注销可退份额。历史吸收额、来源和代次不动，撤销不会重复回血。
+    private static void RetireSharedContinuousConsumption(L12CardInstance card, int loss)
+    {
+        foreach (var pair in ContinuousLayersInGrantOrder(card))
+        {
+            var retired = Math.Min(loss, pair.Value.Consumed);
+            pair.Value.Consumed -= retired;
+            loss -= retired;
+            if (loss == 0) return;
+        }
+        foreach (var modifier in card.TimedModifiers.AsEnumerable().Reverse())
+        foreach (var entry in modifier.TroopsReduction?.Absorptions.AsEnumerable().Reverse()
+                     ?? Enumerable.Empty<L12TroopsAbsorption>())
+        {
+            if (entry.Kind != "continuous" || entry.RestorableAmount == 0
+                || !card.ContinuousTroopsBonusLayers.TryGetValue(entry.SourceKey!, out var layer)
+                || layer.GrantId != entry.LayerId) continue;
+            var retired = Math.Min(loss, entry.RestorableAmount);
+            layer.ReductionConsumed -= retired;
+            entry.RestorableAmount -= retired;
+            loss -= retired;
+            if (loss == 0) return;
+        }
+    }
+
     internal static void ClearTroopsReductionState(L12CardInstance card)
     {
         card.TroopsLayerSequence = 0;
@@ -232,7 +263,7 @@ public sealed partial class L12GameEngine
             Add(new() { Kind = "timed", LayerId = positive.TroopsLayerId,
                 Amount = amount, RestorableAmount = amount });
         }
-        foreach (var pair in card.ContinuousTroopsBonusLayers.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+        foreach (var pair in L12DerivedStats.ContinuousLayersInGrantOrder(card))
         {
             var amount = Math.Min(left, L12DerivedStats.RemainingTroopsBonus(pair.Value));
             if (amount <= 0) continue;

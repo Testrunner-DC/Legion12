@@ -24,10 +24,11 @@ public sealed partial class L12GameEngine
                 || HasS2UniversalImmediateEffect(card.CardId, trigger)
                 || HasS2FactionImmediateEffect(card.CardId, trigger));
 
-    private void ResolveOnPlayContinuousEffects(int playerIndex, L12CardInstance card)
+    private void ResolveOnPlayContinuousEffects(int playerIndex, L12CardInstance card, bool fromHand)
     {
         var player = State.Players[playerIndex];
-        if (card.CardType != "legion" || player.NextLegionChargeMaxCost is not int maxCost || !L12StructuredCardRules.CurrentCostAtMost(card, maxCost)) return;
+        if (!fromHand || card.CardType != "legion" || player.NextLegionChargeMaxCost is not int maxCost
+            || !L12StructuredCardRules.CurrentCostAtMost(card, maxCost)) return;
         player.NextLegionChargeMaxCost = null;
         card.HasCharge = true;
         AddEvent("effect", playerIndex, $"{card.Name} 获得〈全军出击〉赋予的冲锋", card);

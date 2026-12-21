@@ -221,7 +221,7 @@ public sealed partial class L12GameEngine
         ApplyDisasterLevelOnEntry(command.TargetPlayer, card, deferTriggerUntilStackSettles: true);
         AddEvent("gm", command.TargetPlayer,
             $"[GM] 使{(removeFromHand ? "手牌" : string.Empty)}〈{card.Name}〉无视费用打出", card);
-        ResolveOnPlayContinuousEffects(command.TargetPlayer, card);
+        ResolveOnPlayContinuousEffects(command.TargetPlayer, card, fromHand: removeFromHand);
         RecalculateContinuousTroops();
         if (command.TriggerEffects)
         {

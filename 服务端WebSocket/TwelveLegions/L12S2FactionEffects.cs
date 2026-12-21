@@ -439,8 +439,7 @@ public sealed partial class L12GameEngine
                 GrantImmortalUntilNextTurnStart(card, item.Controller);
                 return PromptS2RichardEntryAttach(item, card);
             case "库丘林":
-                GrantImmortalUntilNextTurnStart(card, item.Controller);
-                card.ImmortalRequiresFrontRow = true;
+                GrantImmortalUntilNextTurnStart(card, item.Controller, frontOnly: true);
                 AddEvent("effect", item.Controller, $"{card.Name}直到下个我方回合开始前，在前排获得免死", card);
                 FinishStackItem(item);
                 return true;
@@ -2106,8 +2105,10 @@ public sealed partial class L12GameEngine
             if (legion is not null && !legion.Hidden && IsFieldLegion(legion)
                 && legion.LastMovedTurn == State.TurnSerial)
             {
-                legion.ImmortalUses = Math.Max(legion.ImmortalUses, 1);
-                legion.ImmortalUntilTurn = Math.Max(legion.ImmortalUntilTurn, ExpiryAtNextOwnEnd(item.Controller));
+                if (legion.ImmortalUses <= 0 || legion.ImmortalUntilTurn < State.TurnSerial) ClearImmortal(legion);
+                legion.ImmortalUses = 1;
+                if (legion.ImmortalRequiresFrontRow) legion.ImmortalAnyRowUntilTurn = State.TurnSerial;
+                legion.ImmortalUntilTurn = Math.Max(legion.ImmortalUntilTurn, State.TurnSerial);
                 AddEvent("effect", item.Controller, $"八尺琼勾玉使〈{legion.Name}〉本回合获得免死", source, legion);
             }
             else RecordTargetSettlementFailure(item, item.Data.GetValueOrDefault("target"),

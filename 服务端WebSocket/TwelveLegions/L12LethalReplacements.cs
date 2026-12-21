@@ -7,6 +7,45 @@ namespace TwelveLegions.Server;
 public sealed partial class L12GameEngine
 {
     private const string DeclineLethalSubstitution = "decline";
+    private const string ImmortalChoice = "immortal";
+    private const string SwordChoice = "sword";
+    private const string ImmortalLabel = "发动免死，清除本次伤害，本回合兵力变为1000";
+
+    private bool CanReplaceWithImmortal(L12PlayerState controller, L12CardInstance card)
+        => FindOnField(controller, card.InstanceId, out var row, out _) is not null
+            && HasActiveImmortal(card, row);
+
+    // 只有免死时照常自动结算。与其他替代并存时只能选一项，不能全部放弃。
+    // 选择免死仍沿原致死路径结算，战斗双方先锁定决定，再按原兵力计算反击。
+    private bool TryOfferImmortalOrPayment(L12PlayerState controller, L12CardInstance card,
+        string continuation, string reason, L12DefeatCause? cause = null)
+    {
+        if (card.CardId is not ("S02-0504" or "S02-0601") || !CanReplaceWithImmortal(controller, card))
+            return false;
+        if (EffectLethalReplacementPrompt(card.InstanceId) is not null) return true;
+        var sword = CanUseLakeLadySword(controller, card);
+        if (!sword && !CanUseAchillesLethalReplacement(controller, card)) return false;
+
+        var alternative = sword ? SwordChoice : "yes";
+        var payment = sword ? "移除王者之剑代替承受" : "消耗并翻转1神力代替承受";
+        var data = new Dictionary<string, string>
+        {
+            ["cardInstanceId"] = card.InstanceId, ["reason"] = reason,
+            ["preservedTroops"] = card.Troops.ToString(), ["preservedTapped"] = card.Tapped ? "true" : "false",
+            [alternative] = payment, [ImmortalChoice] = ImmortalLabel,
+        };
+        if (cause.HasValue) data["defeatCause"] = cause.Value.ToString();
+        var prompt = CreatePrompt(controller.PlayerIndex, "option",
+            $"〈{card.Name}〉即将阵亡，请选择免死或{payment}。", [ImmortalChoice, alternative],
+            1, 1, continuation, isPrivate: false, data: WithPromptNarrative(data,
+                new(card.Name, $"〈{card.Name}〉即将因{reason}阵亡。", "必须选择一项替代，另一项保留。",
+                    L12PromptWaitingAction.LethalReplacement, new Dictionary<string, string>
+                    {
+                        [ImmortalChoice] = ImmortalLabel, [alternative] = payment,
+                    })));
+        AttachPendingLethalTroopsEffectCancellation(card, prompt, reason);
+        return true;
+    }
 
     // 同一批次先锁定全部致死对象。逐个处理或从断点继续时，不能按格子顺序
     // 将尚未移入墓地的同批近藤勇列作可弃置的替代牌。
@@ -41,7 +80,7 @@ public sealed partial class L12GameEngine
             else
             {
                 var available = CardLethalSubstitutionCandidates(controller, card, kind);
-                var spent = prompt.ValidChoices.Where(id => id != DeclineLethalSubstitution
+                var spent = prompt.ValidChoices.Where(id => id is not (DeclineLethalSubstitution or ImmortalChoice)
                     && !available.Any(candidate => candidate.InstanceId == id)).ToArray();
                 if (spent.Length == 0) continue;
                 if (prompt.ValidChoices.Count > spent.Length + 1)
@@ -51,11 +90,12 @@ public sealed partial class L12GameEngine
                 }
             }
 
-            // 资源耗尽，走既有不发动路径。先验证配方，不能吞掉损坏的检查点。
+            // 资源耗尽，若只剩免死就自动结算。先验证配方，不能吞掉损坏的检查点。
             _ = EffectLethalDefeatCause(prompt);
             ValidateEffectLethalTroopsCancellationRecipe(prompt);
             State.PendingPrompts.RemoveAt(index);
-            ResolveEffectLethalReplacement(prompt.PlayerIndex, prompt, kind is null ? "no" : DeclineLethalSubstitution);
+            ResolveEffectLethalReplacement(prompt.PlayerIndex, prompt,
+                prompt.ValidChoices.Contains(ImmortalChoice) ? ImmortalChoice : kind is null ? "no" : DeclineLethalSubstitution);
         }
     }
 
@@ -227,13 +267,15 @@ public sealed partial class L12GameEngine
         if (candidates.Length == 0) return false;
 
         controller.UsedAbilities.Add(PendingCardLethalSubstitutionKey(protectedCard));
-        var choices = candidates.Select(card => card.InstanceId).Append(DeclineLethalSubstitution).ToArray();
+        var immortal = CanReplaceWithImmortal(controller, protectedCard);
+        var fallback = immortal ? ImmortalChoice : DeclineLethalSubstitution;
+        var choices = candidates.Select(card => card.InstanceId).Append(fallback).ToArray();
         var data = new Dictionary<string, string>
         {
             ["replacementKind"] = kind,
             ["cardInstanceId"] = protectedCard.InstanceId,
             ["reason"] = reason,
-            [DeclineLethalSubstitution] = "不发动",
+            [fallback] = immortal ? ImmortalLabel : "不发动",
         };
         foreach (var candidate in candidates) data[candidate.InstanceId] = candidate.Name;
         var promptText = kind switch
@@ -250,12 +292,19 @@ public sealed partial class L12GameEngine
                 _ => $"让〈{candidate.Name}〉代替〈{protectedCard.Name}〉承受本次致命结果。",
             },
             StringComparer.OrdinalIgnoreCase);
-        consequences[DeclineLethalSubstitution] = $"不发动致命代替，继续结算〈{protectedCard.Name}〉的原致命结果。";
+        if (immortal)
+            promptText = $"〈{protectedCard.Name}〉即将阵亡，请选择免死或{kind switch
+            {
+                "helen-hand" => "弃置手牌中的其他军团",
+                "kondo-field-discard" => "弃置我方〈近藤勇〉",
+                _ => "让〈陵墓守卫〉代替阵亡",
+            }}。";
+        consequences[fallback] = immortal ? ImmortalLabel : $"不发动致命代替，继续结算〈{protectedCard.Name}〉的原致命结果。";
         var prompt = CreatePrompt(controller.PlayerIndex, "option", promptText,
             choices, 1, 1, continuation, isPrivate: kind == "helen-hand",
             data: WithPromptNarrative(data,
                 new(protectedCard.Name, $"〈{protectedCard.Name}〉即将因{reason}阵亡，你可以选择1张符合条件的军团代替承受。",
-                    "请选择代替承受的军团，或选择“不发动”继续结算原致命结果。",
+                    immortal ? "必须选择免死或一张代替牌，只结算所选项。" : "请选择代替承受的军团，或选择“不发动”继续结算原致命结果。",
                     L12PromptWaitingAction.LethalReplacement, consequences)));
         prompt.Data["lethalEventId"] = $"lethal-event:{prompt.PromptId}:{protectedCard.InstanceId}";
         AttachPendingLethalTroopsEffectCancellation(protectedCard, prompt, reason);
@@ -267,7 +316,7 @@ public sealed partial class L12GameEngine
         L12DefeatCause defeatCause)
     {
         controller.UsedAbilities.Remove(PendingCardLethalSubstitutionKey(protectedCard));
-        if (choice == DeclineLethalSubstitution) return false;
+        if (choice is DeclineLethalSubstitution or ImmortalChoice) return false;
         var kind = prompt.Data.GetValueOrDefault("replacementKind");
         var cancellation = HasAnyLethalTroopsCancellationRecipeData(prompt)
             ? ReadValidatedLethalTroopsEffectCancellation(prompt, protectedCard) : null;
@@ -363,7 +412,7 @@ public sealed partial class L12GameEngine
         L12CardInstance protectedCard, L12PendingDefense pending, L12Prompt prompt, string choice)
     {
         controller.UsedAbilities.Remove(PendingCardLethalSubstitutionKey(protectedCard));
-        if (choice == DeclineLethalSubstitution) return false;
+        if (choice is DeclineLethalSubstitution or ImmortalChoice) return false;
         var kind = prompt.Data.GetValueOrDefault("replacementKind");
         if (kind is null || !CardLethalSubstitutionCandidates(controller, protectedCard, kind)
                 .Any(card => card.InstanceId == choice)) return false;

@@ -85,6 +85,151 @@ public sealed class SimultaneousLethalAndRepeatTests
         Assert.DoesNotContain(result.UsedAbilities, k => k.StartsWith("pending:"));
     }
 
+    public static IEnumerable<object[]> ImmortalChoices()
+    {
+        foreach (var id in new[] { "S02-0515", "S01-0410", "S01-0205", "S02-0504", "S02-0601" })
+        foreach (var combat in new[] { false, true })
+        foreach (var immortal in new[] { false, true })
+            yield return [id, combat, immortal];
+    }
+
+    [Theory]
+    [MemberData(nameof(ImmortalChoices))]
+    public void ChooseExactlyOneReplacement(string id, bool combat, bool immortal)
+    {
+        var game = Create(0, "S01-01M1");
+        var player = game.State.Players[0];
+        var enemy = game.State.Players[1];
+        Fund(player, 6);
+        Fund(enemy, 16);
+        var ward = Card(id, "ward", 0);
+        player.Field[0][0] = ward;
+        enemy.Field[0][0] = Card("S01-0001", "attacker", 1);
+        switch (id)
+        {
+            case "S02-0515": player.Hand.Add(Card("S01-0003", "fuel", 0)); break;
+            case "S01-0410": player.Field[1][2] = Card("ST04-05", "fuel", 0); break;
+            case "S01-0205": player.Field[1][2] = Card("S01-0212", "fuel", 0); break;
+            case "S02-0504":
+                player.Morale.Add(new() { CardId = "S02-05C1A", InstanceId = "divine", IsGodPower = true });
+                break;
+            case "S02-0601":
+                var trial = Card("S02-06S3", "trial", 0);
+                trial.TrialCompleted = true;
+                player.SpecialZones.Trials.Add(trial);
+                ward.AttachedCards.Add(Card("S02-06S2", "blade", 0));
+                break;
+        }
+        Play(ref game, 0, "S01-0411", "grant");
+        Send(ref game, 0, new("endTurn"));
+        Drain(ref game);
+        if (combat)
+        {
+            Send(ref game, 1, new("attack", "attacker", Target: new L12AttackTarget("legion", "ward")));
+            Drain(ref game);
+            if (game.State.Phase == L12Phase.Defense && game.State.PendingPrompts.Count == 0)
+                Send(ref game, 0, new("resolveDefense"));
+            Drain(ref game);
+        }
+        else
+        {
+            if (id == "S02-0601") Play(ref game, 1, "S01-0008", "siege2");
+            if (id is "S01-0205" or "S02-0601") Play(ref game, 1, "S01-0008", "siege");
+            Play(ref game, 1, "S01-0005", "single");
+        }
+
+        var q = Assert.Single(game.State.PendingPrompts);
+        var alternative = id switch { "S02-0504" => "yes", "S02-0601" => "sword", _ => "fuel" };
+        Assert.Equal(2, q.ValidChoices.Count);
+        Assert.Contains(alternative, q.ValidChoices);
+        Assert.Contains("免死", q.ChoiceLabels["immortal"]);
+        Assert.Equal(id == "S02-0515", q.IsPrivate);
+        foreach (var invalid in new[] { "decline", "no" })
+            RejectWithoutMutation(game, 0, new("resolvePrompt", PromptId: q.PromptId, Choice: invalid));
+        var cmd = new L12Command("resolvePrompt", PromptId: q.PromptId, Choice: immortal ? "immortal" : alternative);
+        RejectWithoutMutation(game, 1, cmd);
+        Send(ref game, 0, cmd);
+        RejectWithoutMutation(game, 0, cmd);
+        Drain(ref game);
+        Assert.Empty(game.State.PendingPrompts);
+        player = game.State.Players[0];
+        var survivor = Assert.IsType<L12CardInstance>(player.Field[0][0]);
+        Assert.Equal("ward", survivor.InstanceId);
+        Assert.Equal(immortal ? 0 : 1, survivor.ImmortalUses);
+        if (immortal) Assert.Equal(1000, survivor.Troops);
+        if (id == "S02-0601") Assert.Equal(immortal ? 1 : 0, survivor.AttachedCards.Count);
+        else if (id == "S02-0504") Assert.Equal(immortal, player.Morale.Any(m => m.IsGodPower && !m.Tapped));
+        else Assert.Equal(!immortal, player.Graveyard.Any(c => c.InstanceId == "fuel"));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void ImmortalGrantsShareOneUseAndKeepTheirOwnRowConditions(bool relic, bool abe)
+    {
+        var game = Create(0, "S01-01M1");
+        Fund(game.State.Players[0], 14);
+        game.State.Players[0].Relic = Card("S02-0404", "relic", 0);
+        Play(ref game, 0, "S02-0611", "ward");
+        Send(ref game, 0, new("move", "ward", Row: 1, Slot: 1));
+        Drain(ref game);
+        bool Visible()
+        {
+            var players = System.Text.Json.JsonSerializer.SerializeToElement(game.SnapshotFor(1).Players,
+                new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+            return players[0].GetProperty("field")[1][1].GetProperty("activeKeywords").EnumerateArray()
+                .Any(keyword => keyword.GetString() == "免死");
+        }
+        Assert.False(Visible());
+        if (relic)
+        {
+            Send(ref game, 0, new("activateAbility", "relic", Ability: "magatamaImmortal"));
+            Drain(ref game);
+        }
+        if (abe) Play(ref game, 0, "S01-0411", "grant");
+        Assert.Equal(1, game.State.Players[0].Field[1][1]!.ImmortalUses);
+        Assert.Equal(abe || relic, Visible());
+        Send(ref game, 0, new("endTurn"));
+        Drain(ref game);
+        Assert.Equal(abe, Visible());
+        Send(ref game, 1, new("endTurn"));
+        Drain(ref game);
+        Assert.False(Visible());
+        Assert.Equal(0, game.State.Players[0].Field[1][1]!.ImmortalUses);
+    }
+
+    [Fact]
+    public void SpendingTheOnlySharedSubstituteLeavesAnAutomaticImmortal()
+    {
+        var game = Create(0, "S01-01M1");
+        var owner = game.State.Players[0];
+        Fund(owner, 5);
+        Fund(game.State.Players[1], 5);
+        owner.Field[0][0] = Card("S02-0515", "ward", 0);
+        owner.Field[0][2] = Card("S02-0515", "other", 0);
+        owner.Hand.Add(Card("S01-0003", "fuel", 0));
+        Play(ref game, 0, "S01-0411", "grant");
+        Send(ref game, 0, new("endTurn"));
+        Drain(ref game);
+        Play(ref game, 1, "S01-0005", "front");
+        var pending = game.State.PendingPrompts;
+        Assert.Equal(2, pending.Count);
+        var ward = Assert.Single(pending, q => q.Data["cardInstanceId"] == "ward");
+        var other = Assert.Single(pending, q => q.Data["cardInstanceId"] == "other");
+        Assert.Contains("immortal", ward.ValidChoices);
+        Assert.DoesNotContain("immortal", other.ValidChoices);
+        Send(ref game, 0, new("resolvePrompt", PromptId: other.PromptId, Choice: "fuel"));
+        Assert.Empty(game.State.PendingPrompts);
+        RejectWithoutMutation(game, 0, new("resolvePrompt", PromptId: ward.PromptId, Choice: "fuel"));
+        owner = game.State.Players[0];
+        Assert.Equal(1000, owner.Field[0][0]!.Troops);
+        Assert.Equal(0, owner.Field[0][0]!.ImmortalUses);
+        Assert.Equal(2000, owner.Field[0][2]!.Troops);
+        Assert.Single(owner.Graveyard, c => c.InstanceId == "fuel");
+    }
+
     public static IEnumerable<object[]> SharedCosts()
     {
         foreach (var seat in new[] { 0, 1 })
@@ -204,9 +349,10 @@ public sealed class SimultaneousLethalAndRepeatTests
         {
             Assert.True(i < 40);
             var q = game.State.PendingPrompts[0];
-            if (q.Continuation == "effect-lethal-replacement") return;
+            if (q.Continuation is "effect-lethal-replacement" or "combat-lethal-replacement") return;
             var pick = q.ValidChoices.Contains("pass") ? "pass" : q.ValidChoices.First();
-            if (q.ValidChoices.Contains("mode:front")) pick = "mode:front";
+            if (q.ValidChoices.Contains("mode:front")) pick = key == "single" ? "mode:single" : "mode:front";
+            if (key is "grant" or "single" && q.ValidChoices.Contains("ward")) pick = "ward";
             if (q.ValidChoices.Contains("host-A")) pick = key == "copy" ? "host-B" : "host-A";
             if (negate && q.Kind == "response" && q.ValidChoices.Contains("counter")
                 && game.State.EffectStack.Last().SourceCardId == "S02-0013") pick = "counter";

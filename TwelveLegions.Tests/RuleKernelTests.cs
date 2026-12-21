@@ -344,8 +344,10 @@ public sealed class RuleKernelTests
         Assert.Equal(4000, card.Troops);
     }
 
-    [Fact]
-    public void EachContinuousSourceRemovesOnlyItsOwnUnconsumedLayer()
+    [Theory]
+    [InlineData("a")]
+    [InlineData("b")]
+    public void RemovingEitherContinuousSourcePreservesMaximumRemainingTroops(string survivor)
     {
         var card = Card("multi-source-continuous-layer", 5000);
         L12DerivedStats.ApplyContinuousModifiers(card,
@@ -353,10 +355,13 @@ public sealed class RuleKernelTests
         L12DerivedStats.ApplyTroopsDamage(card, 1500);
 
         L12DerivedStats.ApplyContinuousModifiers(card,
-            new Dictionary<string, int> { ["a"] = 1000 }, 0, 4);
+            new Dictionary<string, int> { [survivor] = 1000 }, 0, 4);
 
+        Assert.Equal(5500, card.Troops);
+        Assert.Equal(500, card.ContinuousTroopsBonusConsumed);
+        L12DerivedStats.ApplyContinuousModifiers(card, new Dictionary<string, int>(), 0, 4);
         Assert.Equal(5000, card.Troops);
-        Assert.Equal(1000, card.ContinuousTroopsBonusConsumed);
+        Assert.Equal(0, card.ContinuousTroopsBonusConsumed);
     }
 
     [Fact]

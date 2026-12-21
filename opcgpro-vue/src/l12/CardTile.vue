@@ -101,7 +101,9 @@ const statusIndicators = computed<StatusIndicator[]>(() => {
   if (negativeTroops.length) append('power-down', `临时兵力降低：${negativeTroops.map(modifier => modifier.source).filter(Boolean).join('、') || '效果修正'}`)
   if (props.card.cannotAttack) append('disabled', '当前无法进攻')
   if (props.card.cannotSupport) append('disabled', '当前无法支援')
-  if ((props.card.immortalUses ?? 0) > 0 || (props.card.immortalUntilTurn ?? 0) > 0)
+  // 仅限前排的免死在后排仍保留次数，以服务端当前关键词为准。
+  if (props.card.activeKeywords?.includes('免死') ??
+    ((props.card.immortalUses ?? 0) > 0 || (props.card.immortalUntilTurn ?? 0) > 0))
     append('shield', '当前具有免死或致命伤害保护')
   if ((props.card.canAttackBackAndMasterUntilTurn ?? 0) > 0) append('extra-attack', '当前获得额外进攻对象权限')
   return result

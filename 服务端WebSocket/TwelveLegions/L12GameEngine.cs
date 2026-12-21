@@ -1956,6 +1956,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             card.HasSureHit = false;
             card.HasShock = false;
             card.AttacksThisTurn = 0;
+            card.NextAttackNoLossUses = 0;
             card.TsukuyomiFrontMoveBonusCount = 0;
             card.TsukuyomiFrontMoveBonusTurn = -1;
             card.GawainMasterDamageBonus = 0;
@@ -1981,6 +1982,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
                 card.ReadyAfterNextKillSourceName = null;
             }
             if (card.ImmortalUntilTurn <= completedTurn) ClearImmortal(card);
+            else if (card.ImmortalAnyRowUntilTurn <= completedTurn) card.ImmortalAnyRowUntilTurn = null;
         }
     }
 
@@ -2026,14 +2028,17 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         card.ImmortalUses = 0;
         card.ImmortalUntilTurn = -1;
         card.ImmortalRequiresFrontRow = false;
+        card.ImmortalAnyRowUntilTurn = null;
         card.ImmortalExpiresAtPlayerTurnStart = -1;
     }
 
-    private static void GrantImmortalUntilNextTurnStart(L12CardInstance card, int controller)
+    private static void GrantImmortalUntilNextTurnStart(L12CardInstance card, int controller, bool frontOnly = false)
     {
         // 旧检查点中已失效的不朽可能仍带有前排限制。
         if (card.ImmortalUses <= 0 || card.ImmortalUntilTurn < 0) ClearImmortal(card);
-        card.ImmortalUses = Math.Max(card.ImmortalUses, 1);
+        card.ImmortalRequiresFrontRow = frontOnly && (card.ImmortalUses == 0 || card.ImmortalRequiresFrontRow);
+        if (!card.ImmortalRequiresFrontRow) card.ImmortalAnyRowUntilTurn = null;
+        card.ImmortalUses = 1;
         card.ImmortalUntilTurn = int.MaxValue;
         card.ImmortalExpiresAtPlayerTurnStart = controller;
     }
@@ -2046,7 +2051,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
 
     private bool HasActiveImmortal(L12CardInstance card, int row)
         => card.ImmortalUses > 0 && card.ImmortalUntilTurn >= State.TurnSerial
-            && (!card.ImmortalRequiresFrontRow || row == 0);
+            && (!card.ImmortalRequiresFrontRow || row == 0 || card.ImmortalAnyRowUntilTurn >= State.TurnSerial);
 
     private static L12CardInstance? FindOnField(L12PlayerState player, string? instanceId, out int row, out int slot)
     {
@@ -2100,6 +2105,12 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         if (toGraveyard && ReturnsToMasterZoneOnDeparture(card)
             && !CanStoreMasterLegion(departureOwner, card, reason)) return false;
         var isDefeat = toGraveyard && leaveKind == L12FieldLeaveKind.Defeat;
+        if (isDefeat && !bypassLethalReplacement && !IsDisasterAuthorityActive()
+            && TryOfferImmortalOrPayment(player, card, "effect-lethal-replacement", reason, defeatCause))
+        {
+            AttachPendingStateBasedKillSourcesToCardLethalSubstitution(card);
+            return false;
+        }
         if (isDefeat && !bypassLethalReplacement && TryApplyLakeLadySwordReplacement(player, card, reason)) return false;
         if (isDefeat && !bypassLethalReplacement && TryOfferEffectLethalReplacement(player, card, reason, defeatCause))
         {
@@ -2108,7 +2119,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         }
         if (isDefeat && HasActiveImmortal(card, row))
         {
-            card.ImmortalUses--;
+            ClearImmortal(card);
             L12DerivedStats.ClearDamageAndSetCurrentUntilTurnEnd(card, 1000, State.TurnSerial);
             AddSemanticPlayerLogEvent("effect", player.PlayerIndex,
                 $"{card.Name} 的免死生效，清除本次伤害并将当前兵力设为 1000",
@@ -2185,18 +2196,21 @@ public sealed partial class L12GameEngine : IL12MatchKernel
     /// 《湖中仙女的馈赠》的持续效果不是触发式效果，不进入堆叠，也不能被响应或无效。
     /// 已叠放《王者之剑》的《亚瑟王》即将因致命进攻或效果阵亡时，移除一张剑代替承受。
     /// </summary>
-    private bool TryApplyLakeLadySwordReplacement(L12PlayerState controller, L12CardInstance card, string reason)
+    private static bool CanUseLakeLadySword(L12PlayerState controller, L12CardInstance card)
+        => card.CardId == "S02-0601" && controller.SpecialZones.Trials.Any(t => t.CardId == "S02-06S3" && t.TrialCompleted)
+            && card.AttachedCards.Any(a => a.CardId == "S02-06S2");
+
+    private bool TryApplyLakeLadySwordReplacement(L12PlayerState controller, L12CardInstance card, string reason,
+        L12Prompt? prompt = null)
     {
-        var trial = controller.SpecialZones.Trials
-            .FirstOrDefault(candidate => candidate.CardId == "S02-06S3" && candidate.TrialCompleted);
-        if (card.CardId != "S02-0601" || trial is null)
-            return false;
-        var sword = card.AttachedCards.FirstOrDefault(attached => attached.CardId == "S02-06S2");
-        if (sword is null) return false;
+        if (!CanUseLakeLadySword(controller, card)) return false;
+        var trial = controller.SpecialZones.Trials.First(t => t.CardId == "S02-06S3" && t.TrialCompleted);
+        var sword = card.AttachedCards.First(a => a.CardId == "S02-06S2");
 
         // 状态检查型致死若来自本次单个负兵力层，先精确撤销该层；战斗和直接击杀
         // 没有这个调用期配方，继续沿原先的替代时序。
-        _ = TryCancelPendingLethalTroopsEffectContribution(card, reason);
+        if (prompt is null) _ = TryCancelPendingLethalTroopsEffectContribution(card, reason);
+        else _ = TryApplyEffectLethalTroopsCancellation(card, prompt);
         card.AttachedCards.Remove(sword);
         var owner = CardOwner(sword, controller);
         ResetCardForPrivateZone(sword);
@@ -2272,6 +2286,11 @@ public sealed partial class L12GameEngine : IL12MatchKernel
                     defeatCause: defeatCause);
                 if (removed) ResolveAttachedCardLethalKillSources(prompt, card.InstanceId);
             }
+            ResumeEffectKillContinuation(prompt);
+            return;
+        }
+        if (choice == SwordChoice && TryApplyLakeLadySwordReplacement(player, card, prompt.Data["reason"], prompt))
+        {
             ResumeEffectKillContinuation(prompt);
             return;
         }

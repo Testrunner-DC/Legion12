@@ -378,7 +378,7 @@ public sealed partial class L12GameEngine
             player.LastActiveTacticCardId = card.CardId;
             player.LastActiveTacticTurnSerial = State.TurnSerial;
         }
-        ResolveOnPlayContinuousEffects(playerIndex, card);
+        ResolveOnPlayContinuousEffects(playerIndex, card, fromHand: true);
         RecalculateContinuousTroops();
         if (card.CardId == "S01-0403" && ConsumeAllGrants(player, "s2-fortune-next-uesugi"))
         {
@@ -617,7 +617,7 @@ public sealed partial class L12GameEngine
         if (player.NextS2PromotionGodPowerDiscount > 0) player.NextS2PromotionGodPowerDiscount = 0;
         ApplyDisasterLevelOnEntry(playerIndex, promoted, deferTriggerUntilStackSettles: true);
         AddEvent("promotion", playerIndex, $"{player.Name}将〈{promoted.Name}〉叠放至〈{foundation.Name}〉晋升登场 {cost.Receipt()}", promoted, foundation);
-        ResolveOnPlayContinuousEffects(playerIndex, promoted);
+        ResolveOnPlayContinuousEffects(playerIndex, promoted, fromHand: true);
         RecalculateContinuousTroops();
 
         var candidates = new List<L12TriggerCandidate>();
@@ -1533,6 +1533,8 @@ public sealed partial class L12GameEngine
     {
         // The bool value records the outcome; false is still a final decision for this combat lethal event.
         if (pending.LethalReplacementDecisions.ContainsKey(card.InstanceId)) return false;
+        if (TryOfferImmortalOrPayment(controller, card, "combat-lethal-replacement", "本次致命进攻"))
+            return true;
         if (TryApplyLakeLadySwordReplacement(controller, card, "致命进攻"))
         {
             pending.LethalReplacementDecisions[card.InstanceId] = true;
@@ -1584,6 +1586,14 @@ public sealed partial class L12GameEngine
         {
             var appliedSubstitution = ResolveCombatCardLethalSubstitution(player, card, pending, prompt, choice);
             pending.LethalReplacementDecisions[card.InstanceId] = appliedSubstitution;
+            ResolveDefenseCore(1 - pending.AttackerPlayer, pending.DeclaredBlockIds,
+                pending.DeclaredSupportIds, pending.ForceInvalidDefense);
+            return;
+        }
+        if (choice == SwordChoice)
+        {
+            pending.LethalReplacementDecisions[card.InstanceId] =
+                TryApplyLakeLadySwordReplacement(player, card, "致命进攻");
             ResolveDefenseCore(1 - pending.AttackerPlayer, pending.DeclaredBlockIds,
                 pending.DeclaredSupportIds, pending.ForceInvalidDefense);
             return;

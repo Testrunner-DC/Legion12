@@ -556,7 +556,7 @@ public sealed partial class L12GameEngine
                     ApplyDisasterLevelOnEntry(item.Controller, artifact, deferTriggerUntilStackSettles: true);
                     AddEvent("play", item.Controller,
                         $"诸葛亮使〈{artifact.Name}〉无需消耗费用活跃登场", artifact);
-                    ResolveOnPlayContinuousEffects(item.Controller, artifact);
+                    ResolveOnPlayContinuousEffects(item.Controller, artifact, fromHand: false);
                     RecalculateContinuousTroops();
                     if (HasImmediateEffect(artifact, "enter"))
                         QueueOrPushTriggeredEffect(item.Controller, artifact, "enter", "【登场时】效果");

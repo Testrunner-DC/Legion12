@@ -86,6 +86,18 @@ assert.equal(countMoon(combined), 1); assert(combined.includes('card-status-icon
 assert.equal(countMoon(await renderTile({ statusEffects: [], statusIcons: [] })), 0)
 assert.equal(countMoon(await renderTile({ hidden: true, identityKnown: false, statusEffects: [moon(2)] })), 0)
 assert.equal(countMoon(await renderTile({ statusEffects: [{ kind: 'unrecognized-status', label: '未知状态' }] })), 0)
+// 库丘林移至后排时保留次数，是否可用看当前生效的关键词。
+const dormant = { instanceId: 'ward', immortalUses: 1, immortalUntilTurn: 2147483647, activeKeywords: [] }
+const active = { ...dormant, activeKeywords: ['免死'] }
+const shield = html => html.includes('card-status-icon status-shield')
+assert.equal(shield(await renderTile(dormant)), false)
+assert.equal(shield(await renderTile(active)), true)
+assert.equal(shield(await renderTile({ immortalUses: 1 })), true)
+const inspectWard = new Function('card', 'current', `${formatter}\nreturn buildStatusTexts(card, () => current)`)
+assert.deepEqual(inspectWard(active, dormant), [])
+assert.deepEqual(inspectWard(dormant, active), ['免死：剩余 1 次。'])
+assert.deepEqual(inspectWard(active, { ...active, hidden: true }), [])
+assert.deepEqual(inspectWard({ immortalUses: 1 }, undefined), ['免死：剩余 1 次。'])
 const legacy = await renderTile({ statusIcons: ['CONDITIONAL-ATTACK'] })
 assert.equal(countMoon(legacy), 1); assert(legacy.includes('进攻时兵力增加'))
 console.log('Conditional attack shared CardTile: eight actual-SFC rendered status groups passed; zero projection mutations.')

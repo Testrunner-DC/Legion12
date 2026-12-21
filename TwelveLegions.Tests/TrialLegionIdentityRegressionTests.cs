@@ -197,6 +197,40 @@ public sealed class TrialLegionIdentityRegressionTests
             && entry.Text.Contains("不再是【试炼军团】", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CrusadeProtectsOnlyTheNextAttackInTheGrantTurn(bool attackNow)
+    {
+        var game = Create(69106);
+        var (player, trial) = PrepareCrusade(game, "ST06-06");
+        var target = player.Field[0][0]!;
+        game.State.Players[1].Field[0][0] = Card("S02-0514", "defender");
+        Assert.True(game.Handle(0, new L12Command("activateAbility", trial.InstanceId,
+            Ability: "crusadeTrialNoLoss")).Accepted);
+        var q = Assert.Single(game.State.PendingPrompts);
+        Assert.True(game.Handle(0, new L12Command("resolvePrompt", PromptId: q.PromptId,
+            Choice: target.InstanceId)).Accepted);
+        PassResponses(game);
+        Assert.Equal(1, target.NextAttackNoLossUses);
+        if (!attackNow)
+        {
+            Assert.True(game.Handle(0, new L12Command("endTurn")).Accepted);
+            PassResponses(game);
+            Assert.Equal(0, target.NextAttackNoLossUses);
+            Assert.True(game.Handle(1, new L12Command("endTurn")).Accepted);
+            PassResponses(game);
+        }
+        Assert.True(game.Handle(0, new L12Command("attack", target.InstanceId,
+            Target: new L12AttackTarget("legion", "defender"))).Accepted);
+        PassResponses(game);
+        if (game.State.Phase == L12Phase.Defense)
+            Assert.True(game.Handle(1, new L12Command("resolveDefense")).Accepted);
+        PassResponses(game);
+        Assert.Equal(0, target.NextAttackNoLossUses);
+        Assert.Equal(attackNow ? 2000 : 1000, target.Troops);
+    }
+
     [Fact]
     public void CrusadeStructuredTargetSurvivesV2RecoveryAndSettlesExactlyOnce()
     {
