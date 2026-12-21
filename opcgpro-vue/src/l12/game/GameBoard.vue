@@ -2178,7 +2178,7 @@ function statusTexts(card: Card) {
                 @mouseenter="!trial.hidden && (focusCard = trial)" @click.stop="!trial.hidden && selectMobileTrialFor(viewEnemy.playerIndex, trial)">
                 <img v-if="trial.hidden" class="trial-card-back" src="/assets/l12/trial-back-v3.webp" alt="对方未揭示的试炼" />
                 <CardImage v-else :card-id="trial.cardId" :legacy-url="trial.imageUrl" :alt="trial.name" intent="board" eager />
-                <b v-if="!trial.hidden && isCurrentTrial(viewEnemy.specialZones?.trials, trial)" aria-label="当前试炼进度">{{ trial.trialProgress ?? viewEnemy.specialZones?.trialLevel ?? 0 }}</b>
+                <b v-if="isCurrentTrial(viewEnemy.specialZones?.trials, trial)" aria-label="当前试炼进度">{{ trial.trialProgress ?? viewEnemy.specialZones?.trialLevel ?? 0 }}</b>
               </button>
             </div>
           </section>

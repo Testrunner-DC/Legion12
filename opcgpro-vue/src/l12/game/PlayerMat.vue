@@ -519,7 +519,7 @@ onBeforeUnmount(() => {
             @mouseenter="canShowCardFace(trial) && emit('focus', trial)" @focus="canShowCardFace(trial) && emit('focus', trial)" @click.stop="canShowCardFace(trial) && selectZoneCard(trial)">
             <img v-if="trial.hidden" class="trial-card-back" src="/assets/l12/trial-back-v3.webp" :alt="side === 'my' ? '我方未揭示的试炼' : '试炼牌背'" />
             <CardImage v-else :card-id="trial.cardId" :legacy-url="trial.imageUrl" :alt="trial.name" intent="board" eager />
-            <b v-if="(!trial.hidden || side === 'my') && trial.instanceId === currentTrialInstanceId" class="trial-progress" aria-label="当前试炼进度">{{ trial.trialProgress ?? player.specialZones?.trialLevel ?? 0 }}</b>
+            <b v-if="trial.instanceId === currentTrialInstanceId" class="trial-progress" aria-label="当前试炼进度">{{ trial.trialProgress ?? player.specialZones?.trialLevel ?? 0 }}</b>
           </button>
         </div>
     </div>

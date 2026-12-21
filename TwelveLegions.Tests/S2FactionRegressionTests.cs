@@ -18,7 +18,7 @@ public sealed class S2FactionRegressionTests
                 new JsonSerializerOptions(JsonSerializerDefaults.Web))
             .GetProperty("players")[playerIndex].GetProperty("field")[row][slot];
 
-    private static L12GameEngine CreateWithFirstMaster(string masterId, int seed)
+    private static L12GameEngine CreateWithFirstMaster(string masterId, int seed, int stateFormatVersion = 0)
     {
         var baseDeck = Catalog.DeckAt(0);
         var firstDeck = new L12PresetDeckDefinition
@@ -30,7 +30,7 @@ public sealed class S2FactionRegressionTests
             SpecialIds = [.. baseDeck.SpecialIds],
         };
         var game = new L12GameEngine(Catalog, "s2-faction", "S2FACTION", seed,
-            ["甲", "乙"], [firstDeck, baseDeck], skipPreparation: true);
+            ["甲", "乙"], [firstDeck, baseDeck], skipPreparation: true, stateFormatVersion: stateFormatVersion);
         game.State.ActivePlayer = 0;
         return game;
     }
@@ -285,6 +285,63 @@ public sealed class S2FactionRegressionTests
         Assert.False(game.Handle(0, new L12Command("activateAbility", scarab.InstanceId,
             Ability: "scarabDebuff")).Accepted);
         Assert.DoesNotContain($"active:{scarab.InstanceId}:scarabSummon", player.UsedAbilities);
+    }
+
+    [Theory]
+    [InlineData(false, true, "以休整〈陵墓守卫〉支付1士气")]
+    [InlineData(true, false, "消耗1士气；额外休整〈陵墓守卫〉")]
+    [InlineData(true, true, "以休整〈陵墓守卫〉支付1士气；额外休整〈陵墓守卫〉")]
+    public void MedjedResponseSeparatesThePaidGuardFromThePublicTargetAfterRestore(
+        bool strong, bool payWithGuard, string expectedCost)
+    {
+        var game = CreateWithFirstMaster("S01-02M3", 630116, stateFormatVersion: 2);
+        var player = game.State.Players[0];
+        var opponent = game.State.Players[1];
+        player.Morale.Clear();
+        if (payWithGuard) player.Field[0][2] = Card("S01-0212", "pay");
+        else AddMorale(player, 1);
+        if (strong) player.Field[0][1] = Card("S01-0212", "extra");
+        opponent.Field[0][1] = Card("S02-0601", "victim");
+        opponent.Field[1][2] = Card("S01-0016", "counter");
+        opponent.Hand.Add(Card("S01-0001", "discard"));
+        game.State.Round = 8;
+        game.State.Phase = L12Phase.Main;
+
+        void Choose(string choice)
+        {
+            var prompt = Assert.Single(game.State.PendingPrompts);
+            var result = game.Handle(prompt.PlayerIndex, new L12Command("resolvePrompt",
+                PromptId: prompt.PromptId, Choice: choice));
+            Assert.True(result.Accepted, result.Error);
+        }
+
+        Assert.True(game.Handle(0, new L12Command("activateAbility", "master-0",
+            Ability: "medjedDebuff")).Accepted);
+        Choose(strong ? "mode:strong" : "mode:normal");
+        if (strong) Choose("extra");
+        Choose("victim");
+        if (game.State.PendingPrompts.SingleOrDefault()?.PlayerIndex == 0) Choose("pass");
+
+        for (var step = 0; step < 2; step++)
+        {
+            if (step == 1)
+                game = L12GameEngine.RestoreCheckpoint(Catalog, game.SerializeFullState(),
+                    game.RandomState!.Value, game.CardFactSignalSequence,
+                    autoPassEmptyResponses: true, concealHiddenResponseAvailability: false);
+            var response = Assert.Single(game.State.PendingPrompts);
+            Assert.Equal(1, response.PlayerIndex);
+            Assert.Contains("counter", response.ValidChoices);
+            Assert.Equal(expectedCost, response.Data["responsePaidCostSummary"]);
+            Assert.Contains("你的前排中格〈亚瑟王〉", response.Text);
+            Assert.Equal("[\"victim\"]", response.Data["responseTargetIds"]);
+            var stack = JsonSerializer.SerializeToElement(game.SnapshotFor(1),
+                new JsonSerializerOptions(JsonSerializerDefaults.Web)).GetProperty("effectStack")[0];
+            Assert.Equal("victim", Assert.Single(stack.GetProperty("publicTargetIds").EnumerateArray()).GetString());
+            Assert.Contains("你的前排中格〈亚瑟王〉",
+                Assert.Single(stack.GetProperty("publicTargetLabels").EnumerateArray()).GetString());
+        }
+        PassResponses(game);
+        Assert.Equal(strong ? 2000 : 4000, game.State.Players[1].Field[0][1]!.Troops);
     }
 
     [Fact]

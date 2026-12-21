@@ -64,11 +64,14 @@ public sealed partial class L12PlatformStore
         // Caller retains ownership of the transaction; any mismatch/partial write rolls back.
     }
 
+    private sealed class LargeCoreDetectedException : Exception { }
+
     private sealed class CoreSnapshotHashStream(Stream? target = null, Stream? history = null, int historyEnd = 0) : Stream
     {
         private readonly IncrementalHash _hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         private long _length;
         private string? _checksum;
+        internal bool StopAtLargeCore { get; init; }
         public override bool CanRead => false;
         public override bool CanSeek => false;
         public override bool CanWrite => _checksum is null;
@@ -82,6 +85,8 @@ public sealed partial class L12PlatformStore
         public override void Write(ReadOnlySpan<byte> buffer)
         {
             if (_checksum is not null) throw new InvalidOperationException("流式快照哈希已结束");
+            if (StopAtLargeCore && _length + buffer.Length >= LargeCoreBytes)
+                throw new LargeCoreDetectedException();
             target?.Write(buffer);
             if (history is not null && _length < historyEnd && !buffer.IsEmpty)
             {

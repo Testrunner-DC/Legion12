@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-response-targets",
+  "date": "2026-12-21",
+  "audience": "players",
+  "title": "响应时查看目标与陵墓守卫费用",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "响应梅杰德等效果时，面板顶部直接显示效果来源和已公开的目标。多层效果分层列出，展开详情仍能看到目标。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/PromptOverlay.vue",
+        "opcgpro-vue/src/l12/game/promptPlayerCopy.ts"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "梅杰德和安卡神碑的费用说明会区分休整陵墓守卫与代付士气。梅杰德用两张守卫分别支付这两项费用时，两项都会显示。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12PaidCostPresentation.cs",
+        "服务端WebSocket/TwelveLegions/L12S1FactionEffects.cs"
+      ]
+    }
+  ]
+}

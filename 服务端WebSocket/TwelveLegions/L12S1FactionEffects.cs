@@ -1008,7 +1008,9 @@ public sealed partial class L12GameEngine
             {
                 var guard = PublicLegions(player).FirstOrDefault(card => card.InstanceId == target && card.CardId == "S01-0212" && !card.Tapped);
                 if (source.Tapped || guard is null) return CommandResult.Reject("需要活跃的安卡神碑与陵墓守卫");
-                source.Tapped = true; guard.Tapped = true; break;
+                source.Tapped = true;
+                RestForActiveCost(guard);
+                break;
             }
             case "gramDamage" when source.CardId == "S01-0317":
             {
@@ -1058,7 +1060,7 @@ public sealed partial class L12GameEngine
                     || strong && guard is null)
                     return CommandResult.Reject("梅杰德选择的效果、陵墓守卫或目标不再合法");
                 if (!ConsumeMorale(1)) return CommandResult.Reject("需要1张可用资源");
-                if (guard is not null) guard.Tapped = true;
+                if (guard is not null) RestForActiveCost(guard);
                 RecordLimitedActiveAbilityUse(player, source, ability);
                 break;
             }

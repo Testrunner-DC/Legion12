@@ -1195,6 +1195,10 @@ const contracts = [
   [playerMat.includes("!card.trialCompleted && (card.trialProgress ?? 0) < 8")
     && (board + boardDisasterHelpers).includes("!candidate.trialCompleted") && (board + boardDisasterHelpers).includes("(candidate.trialProgress ?? 0) < 8"), '当前可推进试炼的按钮与进度标记必须跳过已达8但尚未翻面的试炼，继续指向后续仍可推进的试炼'],
   [playerMat.includes("@click.stop=\"canShowCardFace(trial) && selectZoneCard(trial)\""), '试炼卡必须复用公开区域卡牌能力入口；己方未完成试炼仍可查看详情，对方未知试炼保持不可见'],
+  [playerMat.includes('v-if="trial.instanceId === currentTrialInstanceId" class="trial-progress"')
+    && board.includes('v-if="isCurrentTrial(viewEnemy.specialZones?.trials, trial)"')
+    && board.includes('v-if="isCurrentTrial(viewMe.specialZones?.trials, trial)"')
+    && board.includes(':disabled="trial.hidden"'), '桌面和手机均展示当前试炼的公开进度，隐藏试炼身份不能隐藏进度，也不能允许点击对手的暗牌'],
   [playerMat.includes('aspect-ratio:1752/1255') && playerMat.includes('<img v-if="trial.hidden" class="trial-card-back" src="/assets/l12/trial-back-v3.webp"')
     && !playerMat.includes('<img v-if="trial.hidden && side === \'opponent\'" class="trial-card-back"')
     && board.includes('<img v-if="trial.hidden" class="trial-card-back" src="/assets/l12/trial-back-v3.webp" alt="对方未揭示的试炼"')

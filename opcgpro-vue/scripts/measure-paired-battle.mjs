@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { startPairedTiming } from '../../scripts/paired-battle/paired-timing.mjs'
 import { observeRecoveryGates, recoveryBreakdown } from './measure-recovery-gates.mjs'
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { measurePublicReveal, observePublicReveal } from './measure-public-reveal.mjs'
@@ -11,6 +12,7 @@ import { createServer } from 'vite'
 
 // Only run through the paired test host. Instrument the real modules in the
 // loopback dev server. No observers, tokens or tracking fields in deployed JS.
+const measureThreads = process.env.L12_PAIRED_THREAD_TIMING === '1'
 const measurePlay = process.env.L12_PAIRED_PLAY === '1'
 const measureGates = process.env.L12_PAIRED_RECOVERY_GATES === '1'
 const motion = process.env.L12_PAIRED_MOTION ?? 'standard'
@@ -128,6 +130,12 @@ window.pair = {
     if (decision && (actor ? !this.decline() : !state.game.waitingPrompt))
       throw Error('The optional entry decision changed before the reply')
     const expected = decision ? 'resolvePrompt' : play ? 'playCard' : 'mulligan'
+    if (${measureThreads}) {
+      const prefix = actor ? 'l12-pair-actor-' : 'l12-pair-peer-'
+      window.pairedMark = key => performance.mark(prefix + key)
+      t.reveals = []
+      window.revealMark = (phase, budget) => t.reveals.push({ phase, budget, at: performance.now() })
+    }
     window.pairedScene = undefined
     window.pairedHandReads = 0
     window.pairedSourceArt = false
@@ -204,10 +212,15 @@ window.pair = {
       if (game.matchId !== matchId || game.revision !== revision + 1 || t.received) return fail()
       t.received = performance.timeOrigin + received
       t.published = now()
+      if (${measureThreads}) {
+        window.pairedMark('Publish')
+        nextTick(() => window.pairedMark('Tick'))
+      }
       const tick = () => {
         if (trace !== t || t.failed) return
         if (document.hidden || state.status !== 'online' || state.spectating ||
             state.game?.matchId !== matchId || state.game.revision !== revision + 1) return fail()
+        if (${measureThreads} && t.paint == null) window.pairedMark('Frame')
         t.paint ??= now()
         t.frames?.push(now())
         if (!this.idle() || (actor && !t.ack)) return requestAnimationFrame(tick)
@@ -229,6 +242,7 @@ window.pair = {
           return fail()
         }
         t.stop = now()
+        if (${measureThreads}) window.pairedMark('Free')
       }
       requestAnimationFrame(tick)
     }
@@ -265,6 +279,10 @@ window.pair = {
     trace.plain = window.pairedPlain
     trace.audioRunning = Number(window.pairedAudioContext?.state === 'running')
     trace.cleanup()
+    if (${measureThreads}) {
+      window.pairedMark = undefined
+      window.revealMark = undefined
+    }
     window.pairedGates = undefined
     window.sent = window.ack = window.published = undefined
     return trace
@@ -340,12 +358,11 @@ const server = await createServer({ root, configLoader: 'runner', cacheDir, logL
     resolveId(id) { if (id === '/__pair.js') return id },
     load(id) { if (id === '/__pair.js') return entry },
     transform(code, id) {
-      if (measureGates && id.endsWith('/src/l12/game/GameBoard.vue')) {
-        const observed = observeRecoveryGates(code, inject)
-        return process.env.L12_PAIRED_REVEAL === '1' ? observePublicReveal(observed, inject) : observed
+      if (id.endsWith('/src/l12/game/GameBoard.vue')) {
+        const observed = measureGates ? observeRecoveryGates(code, inject) : code
+        if (measureThreads || process.env.L12_PAIRED_REVEAL === '1') return observePublicReveal(observed, inject)
+        if (measureGates) return observed
       }
-      if (process.env.L12_PAIRED_REVEAL === '1' && id.endsWith('/src/l12/game/GameBoard.vue'))
-        return observePublicReveal(code, inject)
       if (id.endsWith('/src/l12/perf/clientPerf.ts')) return code + '\nexport const probeBusy = () => boardBusy?.()'
       if (id.endsWith('/src/l12/useFlip.ts')) {
         const read = 'element.getBoundingClientRect()'
@@ -383,7 +400,10 @@ const server = await createServer({ root, configLoader: 'runner', cacheDir, logL
         timed = inject(timed, 'activeGhostAnimation.onfinish = finish', `
           const stages = window.pairedStages
           animation.ready.then(() => {
-            if (stages && stages === window.pairedStages) stages.AnimationReady ??= performance.timeOrigin + performance.now()
+            if (stages && stages === window.pairedStages && stages.AnimationReady == null) {
+              stages.AnimationReady = performance.timeOrigin + performance.now()
+              ${measureThreads ? "window.pairedMark?.('AnimationReady')" : ''}
+            }
           }, () => {})
           activeGhostAnimation.onfinish = () => { ${mark('NaturalFinish')}; finish() }`)
         const timer = 'setTimeout(finish, duration + replayDuration(80, 20))'
@@ -501,6 +521,7 @@ try {
     await button.click({ trial: true })
     await both(p => p.waitForFunction(() => window.pair.idle()))
     const stopSampling = await startInputSampling(pages[actor], base)
+    const stopTiming = measureThreads ? await startPairedTiming(context.browser()) : null
     await both((p, i) => p.evaluate(mode => window.pair.arm(mode), { actor: i === actor, play, decision }))
     console.log('arm')
     assert.equal(await read(), 'ready')
@@ -518,6 +539,7 @@ try {
     await checkMotion()
     const own = traces[actor], peer = traces[1 - actor]
     await stopSampling?.(own, actor)
+    const timing = await stopTiming?.(own, peer)
     assert.equal(own.revision, peer.revision)
     const choice = traces.find(side => side.choice)
     const waiting = traces.find(side => side.waiting)
@@ -551,6 +573,7 @@ try {
     const stages = (prefix, trace) => Object.fromEntries(
       Object.entries(trace.stages).map(([name, stamp]) => [prefix + name, ms(stamp)]))
     console.log('sample ' + JSON.stringify({
+      ...timing,
       ...stages('actor', own), ...stages('peer', peer),
       ...(measureGates ? recoveryBreakdown('actor', own) : {}),
       ...(measureGates ? recoveryBreakdown('peer', peer) : {}),

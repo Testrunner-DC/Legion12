@@ -41,6 +41,13 @@ const game = reactive({
   disasterMode:'none', disasterValue:0, prompts:[], effectStack:[], players:[player(0),player(1)],
   recentEvents:[], legalAttackTargets:{}, stateHash:'trial-1',
 })
+window.setOpponentTrials = entries => {
+  game.players[1].specialZones.trials = entries.map(([progress, completed], index) => ({
+    ...trial(1), instanceId:'opponent-' + index, trialProgress:progress, trialCompleted:completed,
+    ...(completed ? { cardId:'S02-06S6', name:'十字军东征', hidden:false, identityKnown:true } : {}),
+  }))
+  game.revision++
+}
 createApp(GameBoard,{ game, readOnly:true }).mount('#app')
 `
 
@@ -90,7 +97,8 @@ try {
       ok(await self.locator('.trial-progress').textContent() === '5', 'desktop self progress must remain visible')
       ok(await opponent.locator('.trial-progress').textContent() === '5', 'desktop opponent progress must remain visible without identity')
       ok(await self.getAttribute('title') === '十字军东征', 'desktop self hidden trial keeps its inspectable identity')
-      ok(await opponent.getAttribute('title') === '对方未揭示的试炼', 'desktop opponent hidden trial title must not leak identity')
+      ok(await opponent.getAttribute('title') === '未揭示的试炼', 'desktop opponent hidden trial title must not leak identity')
+      ok(await opponent.isDisabled(), 'desktop opponent hidden trial must not be inspectable')
       await self.click()
       await page.waitForFunction(() => document.querySelector('[data-ui-contract="selected-card-inspector"]')?.textContent?.includes('十字军东征'))
       ok(true, 'desktop self hidden trial remains inspectable')
@@ -117,11 +125,29 @@ try {
 
     const trialImages = page.locator(profile.mobile ? '.mobile-extra-card img.trial-card-back' : '.trial-card img.trial-card-back')
     ok(await trialImages.evaluateAll(images => images.length === 2 && images.every(image => image.complete
-      && image.naturalWidth === 1752 && image.naturalHeight === 1255)), `${profile.name} both dedicated images must decode successfully`)
+      && image.naturalWidth === 780 && image.naturalHeight === 559)), `${profile.name} both dedicated images must decode successfully`)
 
     const screenshot = path.join(output, `${profile.name}.png`)
     await page.screenshot({ path:screenshot, fullPage:true })
     report.screenshots.push(screenshot)
+    const tiles = page.locator(profile.mobile ? '.mobile-extra-zone-opponent .mobile-extra-card' : '.side-opponent .trial-card')
+    for (const [entries, expected] of [
+      [[[0,false]], ['0']],
+      [[[7,false],[0,false]], ['7',null]],
+      [[[8,false],[0,false]], [null,'0']],
+      [[[8,true],[3,false]], [null,'3']],
+      [[[8,true],[8,false]], [null,null]],
+      [[[8,true],[8,true]], [null,null]],
+    ]) {
+      await page.evaluate(values => window.setOpponentTrials(values), entries)
+      const actual = await tiles.evaluateAll(nodes => nodes.map(el => {
+        const badge = el.querySelector('b')
+        if (el.querySelector('.trial-card-back') && !el.disabled) throw new Error('对方未揭示试炼不可操作')
+        return badge?.getClientRects().length ? badge.innerText : null
+      }))
+      assert.deepEqual(actual, expected, profile.name + ' 只标记当前可推进的试炼')
+      report.assertions++
+    }
     report.profiles.push(profile.name)
     await context.close()
   }

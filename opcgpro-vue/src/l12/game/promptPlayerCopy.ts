@@ -71,6 +71,23 @@ export function responsePassOnly(prompt: Prompt) {
   return prompt.kind === 'response' && prompt.validChoices.length === 1 && prompt.validChoices[0] === 'pass'
 }
 
+// Use only the recipient's public labels. Raw targets can be costs, private cards
+// or other stack items, and the on-field highlight ids need not align with labels.
+export function responseTargetGroups(prompt: Prompt, stack: readonly StackItem[] = []) {
+  if (prompt.kind !== 'response' && prompt.kind !== 'response-target') return []
+  return stack.flatMap((item, index) => {
+    if (prompt.kind === 'response-target' && !prompt.validChoices.includes(item.stackItemId)) return []
+    // The full declaration, including the cost at declaration time, stays in details.
+    const labels = (item.publicTargetLabels ?? [])
+      .map(label => label.trim().replace(/；声明时当前费用\d+$/, '')).filter(Boolean)
+    if (!labels.length) return []
+    const side = item.controller === prompt.playerIndex ? '你' : '对手'
+    const source = item.sourceName ? `${side}〈${item.sourceName}〉` : '已选目标'
+    const heading = stack.length > 1 ? `第${index + 1}层 · ${source}` : source
+    return [{ id: item.stackItemId, heading, labels }]
+  }).reverse()
+}
+
 // Each paragraph comes from DescribeResponse for this recipient. Preserve the
 // original text if any boundary or source cannot be paired with its stack item.
 export function responseLayerCopy(prompt: Prompt, stack: readonly StackItem[] = []) {
