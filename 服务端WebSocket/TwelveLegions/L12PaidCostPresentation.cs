@@ -76,7 +76,18 @@ public sealed partial class L12GameEngine
             ? publicSummary : $"{previous}；{publicSummary}";
     }
 
-    private sealed record PaidCostCardSnapshot(string Name, string CardId, bool Tapped);
+    private sealed record PaidCostCardSnapshot(string Name, string CardId, bool Tapped)
+    {
+        // 只在本次提交的费用快照中区分指定休整与士气代付，不写入卡牌或检查点。
+        public bool DirectRestCost { get; set; }
+    }
+
+    private void RestForActiveCost(L12CardInstance card)
+    {
+        card.Tapped = true;
+        if (_activePaidCostSnapshot?.Field.GetValueOrDefault(card.InstanceId) is { } paid)
+            paid.DirectRestCost = true;
+    }
     private sealed record PaidCostMoraleSnapshot(string CardId, bool Tapped, bool IsGodPower);
 
     private sealed record ActivePaidCostSnapshot(
@@ -320,11 +331,18 @@ public sealed partial class L12GameEngine
               ?? source.Tapped;
         if (sourceRestIsCost && !before.SourceTapped && sourceNowTapped && !usesMasterZone)
             summaries.Add($"休整〈{before.SourceName}〉");
+        // 同名守卫可以分别代付、额外休整。先列士气支付，再列指定休整，顺序不随格位变化。
         foreach (var pair in before.Field.Where(pair => pair.Key != source.InstanceId && !pair.Value.Tapped
-                     && currentField.GetValueOrDefault(pair.Key) is { Tapped: true }))
-            summaries.Add(L12StructuredCardSemantics.FieldMoraleResourceRule(pair.Value.CardId) is not null
-                ? $"以休整〈{pair.Value.Name}〉支付1士气"
-                : $"休整〈{pair.Value.Name}〉");
+                     && currentField.GetValueOrDefault(pair.Key) is { Tapped: true })
+                     .OrderBy(pair => pair.Value.DirectRestCost))
+        {
+            if (pair.Value.DirectRestCost)
+                summaries.Add($"额外休整〈{pair.Value.Name}〉");
+            else if (L12StructuredCardSemantics.FieldMoraleResourceRule(pair.Value.CardId) is not null)
+                summaries.Add($"以休整〈{pair.Value.Name}〉支付1士气");
+            else
+                summaries.Add($"休整〈{pair.Value.Name}〉");
+        }
 
         RecordPaidCostPresentation(data, summaries.ToArray());
     }

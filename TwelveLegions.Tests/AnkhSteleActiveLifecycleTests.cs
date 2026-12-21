@@ -236,6 +236,9 @@ public sealed class AnkhSteleActiveLifecycleTests
         var cost = Assert.Single(game.State.PendingPrompts);
         Assert.True(game.Handle(0, new L12Command("resolvePrompt", PromptId: cost.PromptId,
             Choice: guard.InstanceId)).Accepted);
+        var payment = Assert.Single(game.State.EffectStack).Data["paidCostSummary"];
+        Assert.Contains("额外休整〈陵墓守卫〉", payment);
+        Assert.DoesNotContain("支付1士气", payment);
         PassResponses(game);
 
         Assert.True(source.Tapped);

@@ -17,7 +17,7 @@ import SetupDecisionClock from './SetupDecisionClock.vue'
 import { openingDiceLayout } from './openingDiceLayout'
 import { landscapeTeleportTarget } from '../mobileViewport'
 import { battlefieldTargetIds, battlefieldTargetLabel, canShowCardFace, findBattlefieldTarget } from './battlefieldTargetPresentation'
-import { mulliganCopy, promptConsequenceCopy, promptInstructionCopy, promptPaymentCopy, promptSituationCopy, promptSubmissionCopy, responseLayerCopy, responsePassOnly } from './promptPlayerCopy'
+import { mulliganCopy, promptConsequenceCopy, promptInstructionCopy, promptPaymentCopy, promptSituationCopy, promptSubmissionCopy, responseLayerCopy, responsePassOnly, responseTargetGroups } from './promptPlayerCopy'
 import { battleActionActorPresentation, battleActionSelectionRange, battleActionSelectionStatus } from './battleActionPresentation'
 
 const props = withDefaults(defineProps<{
@@ -928,6 +928,7 @@ function legacyPromptInstruction(p: Prompt) {
 }
 const promptTitle = computed(() => prompt.value?.presentation?.title?.trim()
   || (prompt.value ? legacyPromptTitle(prompt.value) : ''))
+const targetGroups = computed(() => prompt.value ? responseTargetGroups(prompt.value, props.game.effectStack) : [])
 const responseLayers = computed(() => prompt.value ? responseLayerCopy(prompt.value, props.game.effectStack) : undefined)
 const promptSituation = computed(() => responseLayers.value?.headline ?? (prompt.value ? promptSituationCopy(prompt.value) : ''))
 const promptInstruction = computed(() => prompt.value
@@ -958,7 +959,8 @@ const instantStatus = computed(() => {
 })
 const showSituation = ref(false)
 watch(() => prompt.value?.promptId, () => { showSituation.value = false })
-const foldSituation = computed(() => props.mobileLayout && hasCardChoices.value && promptInstruction.value
+const foldSituation = computed(() => (props.mobileLayout || targetGroups.value.length > 0)
+  && hasCardChoices.value && promptInstruction.value
   && promptSituation.value.length > 45 && !isEffectDecision.value && !responseLayers.value
   && !isInitiative.value && !isPreparation.value && !placementMode.value && !stackedDefenseDiscard.value)
 // Only the routine confirmation summary may fold with the long narrative.
@@ -1366,9 +1368,16 @@ function kindLabel() {
         </header>
         <SetupDecisionClock :player-index="setupClockPlayerIndex" :phase="game.phase" :ranked-clock="l12State.rankedClock"
           :role-label="setupRoleLabel(setupClockPlayerIndex)" :show-all-acting="isDisasterPreparation" :player-labels="setupRoleLabels" />
+        <div v-if="targetGroups.length" :key="prompt.promptId" class="response-targets" role="region"
+          aria-label="已选目标" tabindex="0">
+          <div v-for="group in targetGroups" :key="group.id" class="response-target-group">
+            <strong>{{ group.heading }} <span aria-hidden="true">→</span></strong>
+            <span v-for="(label, index) in group.labels" :key="index">{{ label }}</span>
+          </div>
+        </div>
         <main class="prompt-choice-body" data-ui-contract="mobile-choice-scroll-body"
           @touchstart.passive="onChoiceBodyTouchStart" @touchmove="onChoiceBodyTouchMove" @touchend="onChoiceBodyTouchEnd" @touchcancel="onChoiceBodyTouchEnd">
-        <div v-if="dockActive && dockSource" class="archive-detail-image prompt-source-image" :class="{ horizontal: dockSource.horizontal }">
+        <div v-if="dockActive && dockSource && (!targetGroups.length || !foldSituation || showSituation)" class="archive-detail-image prompt-source-image" :class="{ horizontal: dockSource.horizontal }">
           <CardImage :key="dockSource.cardId" :card-id="dockSource.cardId" :legacy-url="dockSource.imageUrl"
             :alt="dockSource.name" intent="detail" eager />
         </div>
@@ -1394,7 +1403,7 @@ function kindLabel() {
             {{ showSituation ? '收起详情' : '效果详情' }}
           </button>
         </div>
-        <p v-if="promptInstruction && !isInitiative && !(responseLayers && promptInstruction === '请选择1张可响应的卡牌，或选择“不响应”。')" class="prompt-instruction">{{ promptInstruction }}</p>
+        <p v-if="promptInstruction && !isInitiative && !((responseLayers || (foldSituation && targetGroups.length && !showSituation)) && promptInstruction === '请选择1张可响应的卡牌，或选择“不响应”。')" class="prompt-instruction">{{ promptInstruction }}</p>
         <p v-if="prompt.presentation?.paymentStatus && prompt.presentation?.paymentSummary" class="prompt-payment-state"
           :data-payment-status="prompt.presentation.paymentStatus">{{ promptPaymentCopy(prompt) }}</p>
         <p v-if="promptSubmissionCopy(prompt)" class="prompt-submit-consequence"
@@ -1856,6 +1865,39 @@ function kindLabel() {
 .l12-prompt-overlay.mobile-safe-overlay .task-first .prompt-choice-body{gap:2px}
 .l12-prompt-overlay.mobile-safe-overlay .task-first .prompt-choice-body>:is(.prompt-task-context,.prompt-instruction,.prompt-payment-state,.prompt-exit-consequence){margin:0;padding-block:1px;line-height:1.3;flex:none}
 .prompt-choice-body>.prompt-instruction,.prompt-choice-body>.prompt-submit-consequence{border:0;background:transparent;padding-inline:0}.prompt-task-context .prompt-selection-range{min-width:0;flex:1 1 180px;color:#e8e2cc}.prompt-task-context[data-actor-state="self"] .prompt-actor{color:#79e4a3}.prompt-task-context[data-actor-state="opponent"] .prompt-actor{color:#ef9297}
+.response-targets {
+  flex: none;
+  max-height: min(34%, 8em);
+  box-sizing: border-box;
+  padding: 5px 8px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  border-inline-start: 3px solid #7fd4ff;
+  background: #11232c;
+  color: #f4f8fa;
+  font-size: max(13px, var(--l12-board-copy, 13px));
+  line-height: 1.4;
+}
+.response-target-group {display:flex;flex-wrap:wrap;column-gap:8px}
+.response-target-group + .response-target-group {border-top:1px solid #38535f;margin-top:4px;padding-top:4px}
+.response-target-group strong {color:#8cddff}
+.response-target-group > span {min-width:0;text-wrap:balance}
+.dock-left .task-first .response-targets + .prompt-choice-body > .prompt-task-context {margin:2px 0;gap:4px}
+.dock-left .task-first .response-targets + .prompt-choice-body .prompt-selection-range {flex:1 1 auto}
+/* Keep the response name and its slot beside the thumbnail in short landscape dialogs. */
+:global(html[data-l12-mobile="true"][data-l12-viewport="landscape"] .l12-prompt-overlay.mobile-safe-overlay .prompt-panel.prompt-choice-panel.task-first .response-targets + .prompt-choice-body .prompt-card-candidate:not(.size-featured)) {
+  --l12-contained-card-h:clamp(76px, 60cqh, 110px);
+  --l12-dialog-card-w:158px;
+  grid-template-columns: 36% minmax(0,1fr) !important;
+  grid-template-rows: 1fr auto auto;
+  align-items:center;
+}
+:global(html[data-l12-mobile="true"][data-l12-viewport="landscape"] .task-first .response-targets + .prompt-choice-body .prompt-card-candidate .l12-card-image) {
+  grid-row:1 / -1;
+  object-fit:contain;
+}
 .prompt-information-panel{display:flex;flex-direction:column;overflow:hidden}
 .prompt-information-panel>.prompt-choice-body{min-height:0;flex:1 1 auto;overflow-x:hidden;overflow-y:auto}
 .prompt-choice-body>.prompt-situation,.prompt-choice-body>.prompt-choices{flex:0 0 auto}
@@ -1908,6 +1950,17 @@ function kindLabel() {
   overflow:hidden;flex-shrink:0;
 }
 .dock-left .prompt-dock-options {min-width:0;flex:none}
+.dock-left .task-first .response-targets + .prompt-choice-body :deep(.prompt-card-candidate) {
+  display:grid;grid-template-columns:40px minmax(0,1fr);grid-template-rows:auto auto auto;
+  width:100%;min-width:100%;flex-basis:100%;height:auto;min-height:72px;gap:3px;padding:4px;
+}
+.dock-left .task-first .response-targets + .prompt-choice-body :deep(.prompt-card-candidate .l12-card-image) {
+  grid-row:1 / -1;width:40px;height:56px;object-fit:contain;
+}
+.dock-left .task-first .response-targets + .prompt-choice-body :deep(.prompt-card-candidate__name) {
+  min-height:0;height:auto;line-height:1.3;
+}
+.dock-left .task-first .response-targets + .prompt-choice-body :deep(.prompt-card-candidate__state.empty) {display:none}
 .dock-left .prompt-dock-options .prompt-choices:not(.prompt-card-strip) {
   display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:auto;
   gap:5px;width:100%;min-height:0;max-height:none;overflow:visible;margin:5px 0 0;padding:0;

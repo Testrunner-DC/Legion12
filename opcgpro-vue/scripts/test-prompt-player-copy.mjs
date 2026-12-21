@@ -178,6 +178,33 @@ for (const file of fs.readdirSync(root).filter(file => file.endsWith('.cs'))) {
 assert(inventory.length > 100, 'Full producer inventory must include the shared engine and card families')
 const consumers = ['PromptOverlay.vue', 'GameBoard.vue', 'GameActions.vue']
 for (const file of consumers) assert(fs.readFileSync(`src/l12/game/${file}`, 'utf8').includes("'./promptPlayerCopy'"), `${file} bypasses shared copy`)
+{
+  const overlay = fs.readFileSync('src/l12/game/PromptOverlay.vue', 'utf8')
+  const targetPanel = overlay.indexOf('class="response-targets"')
+  const scrollBody = overlay.indexOf('<main class="prompt-choice-body"')
+  assert(targetPanel > 0 && targetPanel < scrollBody, 'Public targets must precede the scrolling effect details')
+  assert(overlay.slice(targetPanel, scrollBody).includes('group.labels'), 'The target panel must render the public labels')
+  const respond = prompt({ kind: 'response', playerIndex: 1 })
+  const hidden = { stackItemId: 'hidden', controller: 0, sourceName: '不可见', targets: ['private'] }
+  const master = { stackItemId: 'master', controller: 0, sourceName: '梅杰德',
+    publicTargetLabels: ['你的前排中格〈亚瑟王〉'], targets: ['guard', 'victim'] }
+  const second = { stackItemId: 'other', controller: 1, sourceName: '梅林',
+    publicTargetLabels: ['对手的前排左格', '对手的后排中格'] }
+  const stack = [master, hidden, second]
+  const groups = copy.responseTargetGroups(respond, stack)
+  equal(groups, [
+    { id:'other', heading:'第3层 · 你〈梅林〉', labels:second.publicTargetLabels },
+    { id:'master', heading:'第1层 · 对手〈梅杰德〉', labels:master.publicTargetLabels },
+  ])
+  equal(copy.responseTargetGroups({ ...respond, kind:'response-target', validChoices:['master'] }, stack), groups.slice(1))
+  equal(copy.responseTargetGroups(respond, [master])[0].heading, '对手〈梅杰德〉')
+  equal(copy.responseTargetGroups(respond, [hidden, { ...hidden, publicTargetLabels:[' '] }]), [])
+  equal(copy.responseTargetGroups(prompt(), stack), [])
+  equal(copy.responseTargetGroups(respond), [])
+  const priced = { ...master, publicTargetLabels:['你的前排中格〈亚瑟王〉；声明时当前费用6'] }
+  equal(copy.responseTargetGroups(respond, [priced])[0].labels, master.publicTargetLabels)
+  equal(priced.publicTargetLabels[0], '你的前排中格〈亚瑟王〉；声明时当前费用6')
+}
 // B5：内联提示的标题去重实现已下沉到 board/promptCopy.ts；断言改为覆盖「宿主 + 下沉模块」，
 // 保证这条行为在两者任一处都不可丢失。
 const inlinePromptSource = ['src/l12/game/GameBoard.vue', 'src/l12/game/board/promptCopy.ts']
