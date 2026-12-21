@@ -21,6 +21,7 @@
     "maximumRateLimitedPercent": 20
   },
   "approvedRawFetchModules": [
+    { "path": "src/l12/game/directorVoice.ts", "maximumCalls": 1, "purpose": "仅导播主动配对后请求本机回环语音流，不携带平台认证或访问业务接口" },
     { "path": "src/data/CardLoader.ts", "maximumCalls": 3, "purpose": "版本化静态卡牌数据加载器" },
     { "path": "src/l12/cardAssets.ts", "maximumCalls": 1, "purpose": "内容寻址卡图清单加载器" },
     { "path": "src/l12/decks.ts", "maximumCalls": 6, "purpose": "版本化静态牌库目录加载器" },

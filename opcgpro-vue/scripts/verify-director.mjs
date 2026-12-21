@@ -1,4 +1,5 @@
 // Run through scripts/verify-l12-director.ps1 so generated artifacts stay in governed storage.
+import { verifyCommentary } from './verify-director-commentary.mjs'
 import { verifyAir } from './verify-director-air.mjs'
 import { verifyBroadcast } from './verify-director-live.mjs'
 import { verifyDirectorDraft } from './verify-director-draft.mjs'
@@ -117,7 +118,7 @@ app.use(createRouter({history:createMemoryHistory(), routes:[]}))
 app.mount('#app')
 `
 const server = await createServer({ root, configLoader:'runner', cacheDir:cache,
-  server:{host:'127.0.0.1',port:0,hmr:false},
+  server:{host:'127.0.0.1',port:process.argv.includes('--commentary')?Number(process.env.L12_CAST_PORT||0):0,strictPort:true,hmr:false},
   optimizeDeps:{noDiscovery:true,include:['vue','vue-router','zustand/vanilla']},
   plugins:[relayMock,{name:'director-local',
     resolveId(id){if(id==='/director-test.js')return id},
@@ -153,11 +154,12 @@ try {
     return r.continue()
   }
   await page.context().route('**/*',route)
-  if(!process.argv.includes('--air-only')) {
+  if(process.argv.includes('--commentary')) await verifyCommentary(page,origin,out)
+  else if(!process.argv.includes('--air-only')) {
     await verifyBroadcast(page,origin,out,route)
     if(!process.argv.includes('--combat-only') && !process.argv.includes('--live-only')) await verifyDirector()
   }
-  if(!process.argv.includes('--combat-only') && !process.argv.includes('--live-only')) await verifyAir(browser,origin,out,route)
+  if(!process.argv.includes('--commentary') && !process.argv.includes('--combat-only') && !process.argv.includes('--live-only')) await verifyAir(browser,origin,out,route)
   assert.deepEqual(errors,[])
   async function verifyDirector(){
   await page.goto(origin+'/director-test?spectator=1&morale=6&active=3')

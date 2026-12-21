@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, shallowRef, ref, watch } from 'vue'
+import { rankingVoice } from './useDirectorAudio'
+import { inject, computed, onBeforeUnmount, shallowRef, ref, watch } from 'vue'
 import { audioPreferences } from '../audioPreferences'
 import { masterProfileUrl, siteBrandIconUrl } from '../specialAssets'
 import { useRankingsPages, type RankingPage } from './useDirectorRankingsFeed'
@@ -49,6 +50,8 @@ function next() {
   }
 }
 watch(() => props.delay, start, { immediate: true, flush: 'sync' })
+const narrate=inject(rankingVoice,undefined)
+watch(page, value=>narrate?.(value), { immediate:true, flush:'post' })
 onBeforeUnmount(() => window.clearTimeout(timer))
 </script>
 

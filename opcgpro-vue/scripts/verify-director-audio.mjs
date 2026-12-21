@@ -9,7 +9,9 @@ assert.ok(process.env.L12_DIRECTOR_GUARDED === '1' && [out,cache].every(p=>p && 
 const { chromium } = createRequire(import.meta.url)(process.env.L12_PLAYWRIGHT || 'playwright')
 const root = path.resolve(import.meta.dirname,'..')
 const entry = `
-import { createApp, h, ref, watch } from 'vue'
+import { createApp, h, ref, watch, inject } from 'vue'
+import { commentary } from '/src/l12/game/directorVoice.ts'
+import { rankingVoice } from '/src/l12/game/useDirectorAudio.ts'
 import { useDirectorAudio, useDirectorSequence } from '/src/l12/game/useDirectorAudio.ts'
 import { directorMix, directorVideoVolume } from '/src/l12/game/directorMix.ts'
 import Mixer from '/src/l12/game/DirectorMixer.vue'
@@ -23,6 +25,7 @@ window.AudioContext = class extends AudioContext {
 const frame = ref({matchId:'A', revision:1, players:[], recentEvents:[{sequence:1,type:'draw'}]})
 const scene = ref('play')
 const Field = {setup(){
+  window.describeRanking=inject(rankingVoice)
   const queue = useDirectorSequence(()=>{})
   watch(()=>frame.value.revision, async ()=>{
     const event = frame.value.recentEvents.at(-1)
@@ -39,7 +42,7 @@ const app = createApp({setup(){
   useDirectorAudio(()=>scene.value, ()=>frame.value, ()=>scene.value==='replay')
   return ()=>[h(Field), h(Mixer)]
 }})
-window.test = {scene, frame, directorMix, directorVideoVolume, close:()=>app.unmount(),
+window.test = {commentary, scene, frame, directorMix, directorVideoVolume, close:()=>app.unmount(),
   emit(sequence,type,playerCombat) { frame.value={...frame.value, revision:sequence, recentEvents:[{ sequence, type, playerCombat }] } }}
 app.mount('#app')
 `
@@ -118,6 +121,16 @@ try {
   await scene('rankings')
   await page.waitForFunction(()=>tracks[2]?.currentTime>0 && tracks[1].paused)
   assert.ok(await page.evaluate(()=>tracks[2].src.endsWith('legion12-site.mp3')))
+  await page.evaluate(()=>{test.commentary.mode='preview'})
+  await scene('standby')
+  await page.waitForFunction(()=>test.commentary.last.includes('十二军团'))
+  await scene('rankings')
+  await page.evaluate(()=>describeRanking({kind:'wins',title:'主宰胜率榜',rows:[{masterName:'杨戬'}]}))
+  assert.match(await page.evaluate(()=>test.commentary.last),/杨戬/)
+  for(const key of ['video','replay','off']){
+    await scene(key)
+    assert.equal(await page.evaluate(()=>test.commentary.last),'')
+  }
   await page.evaluate(()=>test.close())
   await page.waitForFunction(()=>ctx.state==='closed' && tracks.every(t=>t.paused && !t.hasAttribute('src')))
   await page.reload()

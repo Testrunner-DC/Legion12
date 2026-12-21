@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-director-commentary",
+  "date": "2026-12-21",
+  "audience": "internal",
+  "reason": "宽屏导播台可选本机语音解说与静默预览，只消费延时公开信息。普通对战、玩家音频及访问权限不变。",
+  "paths": [
+    "opcgpro-vue/src/l12/game/DirectorConsole.css",
+    "opcgpro-vue/src/l12/game/DirectorMixer.vue",
+    "opcgpro-vue/src/l12/game/DirectorRankings.vue",
+    "opcgpro-vue/src/l12/game/DirectorStage.vue",
+    "opcgpro-vue/src/l12/game/directorCommentary.ts",
+    "opcgpro-vue/src/l12/game/directorMix.ts",
+    "opcgpro-vue/src/l12/game/directorSound.ts",
+    "opcgpro-vue/src/l12/game/directorVoice.ts",
+    "opcgpro-vue/src/l12/game/useDirectorAudio.ts"
+  ]
+}

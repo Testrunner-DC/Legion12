@@ -15,6 +15,8 @@ if (Test-Path -LiteralPath 'D:/L12-assets/published/current') {
 New-Item -ItemType Directory -Force -Path $env:L12_QA_OUT | Out-Null
 node (Join-Path $root 'opcgpro-vue/scripts/verify-director.mjs')
 if ($LASTEXITCODE) { throw 'Director browser checks failed' }
+node (Join-Path $root 'opcgpro-vue/scripts/verify-director.mjs') --commentary
+if ($LASTEXITCODE) { throw 'Director commentary checks failed' }
 node (Join-Path $root 'opcgpro-vue/scripts/verify-director-tables.mjs')
 if ($LASTEXITCODE) { throw 'Director table checks failed' }
 $parent = $env:L12_QA_OUT

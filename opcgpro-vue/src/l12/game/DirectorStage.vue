@@ -45,7 +45,7 @@ const scene=computed<DirectorAudioScene>(()=>{
   if(slate.value) return slate.value
   return display.value.phase==='DisasterPreparation'?'draft':'play'
 })
-useDirectorAudio(()=>scene.value,()=>display.value,()=>!!replay.value)
+useDirectorAudio(()=>scene.value,()=>display.value,()=>!!replay.value,()=>epoch.value)
 const sceneKey=computed(()=>[epoch.value,scene.value,display.value?.matchId,
   filler.value==='schedule'?props.mode:'',scene.value==='video'?cycle.value:''].join('/'))
 let lastChange=performance.now()

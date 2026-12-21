@@ -14182,3 +14182,7 @@ D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有�
 - A 级依据为 TwelveLegions.Tests/BattlePlayerCombatPresentationTests.cs:384 的实际进攻和响应命令。先弃置，再结算响应，最后收到 defense blocked 才亮盾。佣兵部队相关引擎用例 49/49。由测试命令生成的公开事件见 D:/GPT/Legion12/artifacts/director-discard-1218/mercenary.json，未写入业务代码。
 - B 级核对从导播延时视图、useDirectorReplay、useDirectorTransfers 到 DirectorBoard、useDirectorStory 和音效分发。verify-director-transfers.mjs 用命令事件及构造反例检查未抵挡不亮盾、军团目标、无效分支、牌库顶、八张含暗牌、被迫和替代弃置、公开与隐藏回收、手动优先、战术结算不二次飞牌。浏览器记录见同目录 probe.log、final.log、audio.log、flight.log。样片为演示场景，没有录入音轨。
 - 回滚仅还原本批，基线 529e4779a。未改服务端、普通对战、数据格式和访问控制。未按线上已修复关闭，直播实况另验。
+
+## 2026-12-21 CAST-P1　导播语音回归保护
+
+新功能，无玩家 Bug 或原始 matchId。演练发现合并战斗记录未必有独立演出，等待回调会漏报血量。改以延时节目血量变化触发。盖伏时仅比较手牌张数、主宰血量，不推断空场。军团登场覆盖 play 和 enter 两条路径。解说切镜清队、F8、服务中断、五秒延时和预览均由 verify-director-commentary.mjs 回归，verify-director-audio.mjs 覆盖榜单、垫片、视频、回放和原混音。D:/GPT/Legion12/artifacts/commentary-p1/qa.log 第 2–7 行与 real.log 第 24–26 行。未改规则或线上数据，不关闭线上问题。回退可关解说和本机进程，代码回退仅撤 CAST-P1。

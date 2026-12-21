@@ -1,10 +1,14 @@
 import { inject, nextTick, onBeforeUnmount, onMounted, provide, watch, type InjectionKey } from 'vue'
 import type { ActionEvent, GameState } from '../types'
 import { createDirectorSound, type Cue } from './directorSound'
+import { action, health, position, rankingCall, sceneCall } from './directorCommentary'
+import { commentary, createVoiceChannel } from './directorVoice'
+import type { RankingPage } from './useDirectorRankingsFeed'
 import { directorMix, retrySound } from './directorMix'
 import { createPresentationSequenceCoordinator, type PresentationSequenceCoordinator } from './presentationSequenceCoordinator'
 
 export type DirectorAudioScene = 'standby'|'rankings'|'video'|'intro'|'draft'|'play'|'result'|'replay'|'off'
+export const rankingVoice:InjectionKey<(page?:RankingPage)=>void> = Symbol('director-ranking-voice')
 type CueClaim = (sequence:number, priority?:number) => (() => void) | undefined
 const claimKey: InjectionKey<CueClaim> = Symbol('director-audio')
 
@@ -55,8 +59,37 @@ function baseline(g:GameState) {
 }
 
 /** Inputs must be the delayed, redacted program (or the replay), never the websocket feed. */
-export function useDirectorAudio(scene:()=>DirectorAudioScene, display:()=>GameState|null, replay:()=>boolean) {
+export function useDirectorAudio(scene:()=>DirectorAudioScene, display:()=>GameState|null, replay:()=>boolean, signal:()=>number=()=>0) {
   const sound = createDirectorSound()
+  const voice = createVoiceChannel(sound.context,sound.speaking)
+  let voiceEpoch=0, analysisTimer=0, lastPosition='', lastAnalysis=-Infinity, lastBreak=-Infinity
+  const rankTimes=new Map<string,number>()
+  function silence(){
+    ++voiceEpoch
+    window.clearTimeout(analysisTimer)
+    voice.clear()
+  }
+  function analyze(){
+    window.clearTimeout(analysisTimer)
+    if(scene()!=='play' || commentary.mode==='off') return
+    analysisTimer=window.setTimeout(()=>{
+      const frame=display()
+      if(!frame || scene()!=='play' || performance.now()-lastAnalysis<17000) return
+      const line=position(frame)
+      if(line && line.options.length && lastPosition!==line.options[0]){
+        lastPosition=line.options[0]
+        lastAnalysis=performance.now()
+        voice.offer(line)
+      }
+    },4200)
+  }
+  provide(rankingVoice,page=>{
+    if(scene()!=='rankings' || commentary.mode==='off') return
+    voice.clear()
+    if(!page || performance.now()-(rankTimes.get(page.kind)??-Infinity)<60000) return
+    rankTimes.set(page.kind,performance.now())
+    voice.offer(rankingCall(page))
+  })
   const pending = new Map<number, { cue:Cue; fire:()=>void; reserved:boolean }>()
   let epoch = 0
   let previous:ReturnType<typeof baseline>|undefined
@@ -73,13 +106,20 @@ export function useDirectorAudio(scene:()=>DirectorAudioScene, display:()=>GameS
   })
 
   function events(game:GameState, current:ReturnType<typeof baseline>, before:ReturnType<typeof baseline>) {
-    const token = epoch
+    const token = epoch, voiceToken=voiceEpoch
     const fresh = (game.recentEvents ?? []).filter(e => e.sequence > before.cursor)
     current.cursor = Math.max(current.cursor, before.cursor)
     if (current.turn !== before.turn) sound.cue('turn')
     if (current.storm && current.storm !== before.storm) sound.cue('storm')
     if (current.runes.some((n,i) => n > before.runes[i])) sound.cue('rune')
     if (current.hp.some((n,i) => n < before.hp[i]) && !fresh.some(e => eventCue(e)==='master')) sound.cue('master')
+    // Health is already on the program HUD. A combined combat receipt may
+    // have no separate animation grant (or the animation can be cancelled).
+    const damage = scene()==='play' && commentary.mode!=='off' ? health(game,before.hp) : undefined
+    voice.offer(damage)
+    if(!damage && scene()==='play' && current.storm && current.storm!==before.storm && game.activeDisaster?.name)
+      voice.offer({priority:2,options:['当前天灾变为'+game.activeDisaster.name+'。']})
+    const announced=new Set<string>()
     for (const event of fresh) {
       const cue = eventCue(event)
       if (!cue) continue
@@ -90,6 +130,13 @@ export function useDirectorAudio(scene:()=>DirectorAudioScene, display:()=>GameS
           if (token !== epoch || fired || (scene() !== 'play' && scene() !== 'replay')) return
           fired = true
           sound.cue(cue)
+          if(voiceToken===voiceEpoch && scene()==='play' && commentary.mode!=='off' && game.phase!=='GameOver') {
+            const line=!damage && action(event,game)
+            if(line && !announced.has(line.options[0])) {
+              announced.add(line.options[0])
+              voice.offer(line)
+            }
+          }
         },
       }
       pending.set(event.sequence, job)
@@ -101,14 +148,27 @@ export function useDirectorAudio(scene:()=>DirectorAudioScene, display:()=>GameS
       })
     }
   }
+  let lastSignal=signal()
+  function introduction(output:DirectorAudioScene,frame:GameState|null) {
+    if(commentary.mode==='off') return
+    if(output==='standby'){
+      if(performance.now()-lastBreak<45000) return
+      lastBreak=performance.now()
+    }
+    voice.offer(sceneCall(output,frame))
+  }
   function update() {
     const output = scene()
     const frame = display()
     const current = frame ? baseline(frame) : undefined
-    const reset = output !== priorScene || replay() !== priorReplay || current?.id !== previous?.id ||
+    const reset = lastSignal!==signal() || output !== priorScene || replay() !== priorReplay || current?.id !== previous?.id ||
       (current && previous && current.revision < previous.revision)
     if (reset) {
       ++epoch
+      silence()
+      lastPosition=''
+      lastAnalysis=-Infinity
+      introduction(output,frame)
       pending.clear()
       sound.clear()
       sound.music(output==='off' || output==='video' ? 'silent' :
@@ -120,10 +180,19 @@ export function useDirectorAudio(scene:()=>DirectorAudioScene, display:()=>GameS
       if (output==='draft' && current.draft > previous.draft) sound.cue(current.draft<=3 ? 'ban' : 'pick')
       if (output==='play' || output==='replay') events(frame, current, previous)
     }
+    analyze()
+    lastSignal=signal()
     priorScene = output
     priorReplay = replay()
     previous = current
   }
+  watch([scene,signal,()=>commentary.mode,()=>display()?.matchId], silence, {flush:'sync'})
+  watch(()=>commentary.mode,()=>{
+    lastPosition=''
+    lastAnalysis=lastBreak=-Infinity
+    introduction(scene(),display())
+    analyze()
+  })
   watch(directorMix, sound.levels)
   let unwatch: (()=>void) | undefined
   onMounted(() => {
@@ -131,7 +200,7 @@ export function useDirectorAudio(scene:()=>DirectorAudioScene, display:()=>GameS
     retrySound.value = sound.unlock
     window.addEventListener('pointerdown', sound.unlock, true)
     window.addEventListener('keydown', sound.unlock, true)
-    unwatch = watch([scene, replay, () => display()?.matchId, () => display()?.revision,
+    unwatch = watch([scene, replay, signal, () => display()?.matchId, () => display()?.revision,
       () => display()?.recentEvents?.at(-1)?.sequence, () => display()?.disasterPreparationStep],
       update, { immediate:true })
   })
@@ -142,6 +211,8 @@ export function useDirectorAudio(scene:()=>DirectorAudioScene, display:()=>GameS
     window.removeEventListener('pointerdown', sound.unlock, true)
     window.removeEventListener('keydown', sound.unlock, true)
     if (retrySound.value === sound.unlock) retrySound.value = null
+    silence()
+    voice.destroy()
     sound.destroy()
   })
 }

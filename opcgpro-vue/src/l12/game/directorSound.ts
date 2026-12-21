@@ -12,6 +12,7 @@ export function createDirectorSound() {
   let selected: Track | undefined
   let battle: Track = 'battle-1'
   let ramp = 0, duck = 0, attempt = 0
+  let speaking = false
   let blocked = false
   let context: AudioContext | undefined
   let effects: GainNode | undefined
@@ -24,7 +25,7 @@ export function createDirectorSound() {
     const master = mix.master / 100
     if (effects) effects.gain.value = mix.battleEnabled ? master * mix.battle / 100 : 0
     if (stings) stings.gain.value = mix.transitionEnabled ? master * mix.transition / 100 : 0
-    const music = master * mix.music / 100 * (duck && mix.duck ? .46 : 1)
+    const music = master * mix.music / 100 * (speaking ? .30 : duck && mix.duck ? .46 : 1)
     for (const {player, gain} of pool.values()) player.volume = Math.max(0, Math.min(1, gain * music))
   }
   function start(player: HTMLAudioElement) {
@@ -179,6 +180,7 @@ export function createDirectorSound() {
     }
     soundBlocked.value = musicFailed.value = false
   }
-  return { unlock, cue, clear, levels, destroy, music:(mode:'site'|'battle'|'silent') =>
+  return { unlock, cue, clear, levels, destroy, context:()=>context,
+    speaking:(yes:boolean)=>{ if(speaking!==yes) { speaking=yes;levels() } }, music:(mode:'site'|'battle'|'silent') =>
     select(mode==='site' ? 'site' : mode==='battle' ? battle : undefined) }
 }

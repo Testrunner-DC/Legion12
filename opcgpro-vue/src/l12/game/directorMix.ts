@@ -2,7 +2,7 @@ import { computed, reactive, ref, watch } from 'vue'
 
 // Device-local broadcast mix. Do not read or save the player's account audio preferences.
 const defaults = {
-  master: 100, music: 25, battle: 70, transition: 50, video: 80,
+  master: 100, music: 25, battle: 70, transition: 50, video: 80, voice: 85,
   duck: true, battleEnabled: true, transitionEnabled: true,
 }
 const storageKey = 'l12.director.mix.v1'
