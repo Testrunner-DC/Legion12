@@ -402,11 +402,13 @@ public sealed partial class L12GameEngine
             player.FreeTacticCount--;
         // 黯陨晨星的免费分支持续整个回合，由回合切换统一清除。
 
+        // 出牌与费用归出牌人，落位后的登场效果归目标战场控制者。
+        var entryController = targetBattlefield.PlayerIndex;
         var grailEntryCandidate = card.CardType == "legion"
-            ? BuildS2GrailRoundTableEntryCandidate(playerIndex, card)
+            ? BuildS2GrailRoundTableEntryCandidate(entryController, card)
             : null;
         var thorEntryCandidate = card.CardType == "legion"
-            ? BuildThorGrantedEntryChargeCandidate(playerIndex, card)
+            ? BuildThorGrantedEntryChargeCandidate(entryController, card)
             : null;
         if (HasImmediateEffect(card, trigger))
         {
@@ -427,7 +429,7 @@ public sealed partial class L12GameEngine
                 : CompositeFirstSegmentTargets(card.CardId, compositeDeclaration);
             if (card.CardType == "legion" && (thorEntryCandidate is not null || grailEntryCandidate is not null))
             {
-                var entryCandidate = CreateTriggerCandidate(playerIndex, card, trigger, "【登场时】效果", declaredData);
+                var entryCandidate = CreateTriggerCandidate(entryController, card, trigger, "【登场时】效果", declaredData);
                 if (declaredTargets is not null)
                     entryCandidate.Data["declaredTargets"] = string.Join('|', declaredTargets);
                 var candidates = new List<L12TriggerCandidate> { entryCandidate };
@@ -436,7 +438,7 @@ public sealed partial class L12GameEngine
                 QueueTriggerCandidates(candidates);
             }
             else
-                QueueOrPushTriggeredEffect(playerIndex, card, trigger,
+                QueueOrPushTriggeredEffect(entryController, card, trigger,
                     trigger == "enter" ? "【登场时】效果" : "战术效果",
                     targets: declaredTargets, data: declaredData);
         }

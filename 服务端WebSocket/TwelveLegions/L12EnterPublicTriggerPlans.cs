@@ -367,8 +367,11 @@ public sealed partial class L12GameEngine
                 Optional("赫拉克勒斯·晋升：预先声明是否展示军团并放回牌库顶");
                 One("hand-card", "discardCost", "赫拉克勒斯·晋升：私密选择展示并放回牌库顶的军团",
                     hand.Select(card => card.InstanceId), "mode:use", isCostSelection: true);
-                OneEffectOrSkip("enemy-legion", "target", "赫拉克勒斯·晋升：预先选择击杀目标",
-                    enemy.Select(card => card.InstanceId), "mode:use"); break;
+                if (enemy.Length > 0)
+                    steps.Add(PublicTriggerStep("enemy-legion", "target",
+                        "赫拉克勒斯·晋升：选择费用不高于所展示军团的击杀目标",
+                        enemy.Select(card => card.InstanceId), referenceKey: "discardCost", requiredChoice: "mode:use"));
+                break;
             }
             case "perseus-promotion":
                 if (!enemy.Any(card => card.Tapped)) break;
@@ -377,6 +380,18 @@ public sealed partial class L12GameEngine
                     enemy.Where(card => card.Tapped).Select(card => card.InstanceId), "mode:use"); break;
         }
         return steps;
+    }
+
+    // 展示牌确定后才知道上限。没有合格对象时只略过击杀选择，仍要支付已决定的费用。
+    private bool SkipUnaffordableShownLegionTargets(L12PendingActivation activation, L12ActivationSelectionStep step)
+    {
+        if (step.Kind != "enemy-legion" || step.ReferenceDeclarationKey != "discardCost") return false;
+        var shownId = activation.DeclaredValues.GetValueOrDefault(step.ReferenceDeclarationKey, []).SingleOrDefault();
+        var shown = State.Players[activation.Controller].Hand.FirstOrDefault(card => card.InstanceId == shownId);
+        if (shown is not { CardType: "legion", HasPrintedCost: true }) return false;
+        step.ValidChoices.RemoveAll(id => DeclaredEnemyTarget(activation.Controller, id,
+            card => L12StructuredCardRules.CurrentCostAtMost(card, shown.CurrentCost)) is null);
+        return step.ValidChoices.Count == 0;
     }
 
     private bool TryCompleteBatch6JAEnterDeclaration(L12TriggerCandidate candidate, L12PendingActivation activation)
@@ -403,6 +418,7 @@ public sealed partial class L12GameEngine
                 && !activation.DeclaredValues.Values.Any(values => values.Contains(required,
                     StringComparer.OrdinalIgnoreCase))) continue;
             var values = activation.DeclaredValues.GetValueOrDefault(step.DeclarationKey ?? string.Empty, []);
+            if (SkipUnaffordableShownLegionTargets(activation, step) && values.Count == 0) continue;
             if (values.Count < step.MinChoose || values.Count > step.MaxChoose
                 || values.Distinct(StringComparer.OrdinalIgnoreCase).Count() != values.Count
                 || values.Any(value => !step.ValidChoices.Contains(value, StringComparer.OrdinalIgnoreCase)))
@@ -428,8 +444,8 @@ public sealed partial class L12GameEngine
             var shown = player.Hand.FirstOrDefault(card => card.InstanceId == handId && card.CardType == "legion");
             var targetId = activation.DeclaredValues.GetValueOrDefault("target", []).SingleOrDefault();
             var target = DeclaredEnemyTarget(candidate.Controller, targetId);
-            if (shown is null || target is null || !shown.HasPrintedCost
-                || !L12StructuredCardRules.CurrentCostAtMost(target, shown.CurrentCost))
+            if (shown is null || !shown.HasPrintedCost || targetId is not null
+                && (target is null || !L12StructuredCardRules.CurrentCostAtMost(target, shown.CurrentCost)))
                 error = "赫拉克勒斯·晋升声明的手牌军团或击杀目标已失效；效果未入栈";
         }
         if (error is not null)
@@ -451,6 +467,7 @@ public sealed partial class L12GameEngine
                 if (plan == "heracles-promotion")
                 {
                     var card = player.Hand.First(entry => entry.InstanceId == discard);
+                    candidate.Data["heracles-shown-cost"] = card.CurrentCost.ToString();
                     player.Hand.Remove(card); ResetCardForPrivateZone(card); player.Library.Insert(0, card);
                     AddPresentationEvent("reveal", candidate.Controller,
                         $"赫拉克勒斯·晋升展示〈{card.Name}〉并放回牌库顶部",
@@ -889,9 +906,16 @@ public sealed partial class L12GameEngine
                 break;
             }
             case "heracles-promotion":
-                if (ResolveDeclaredEntryEnemyLegion(item, One("target"), null, "对方军团条件") is { } heraclesTarget)
+            {
+                // 旧检查点仅保存已展示的实例。不能改用当前牌库顶部，响应可能已改变牌序。
+                if (!int.TryParse(item.Data.GetValueOrDefault("heracles-shown-cost"), out var maximum))
+                    maximum = FindAuthoritativeCard(One("discardCost"))?.Cost ?? -1;
+                if (ResolveDeclaredEntryEnemyLegion(item, One("target"),
+                        card => L12StructuredCardRules.CurrentCostAtMost(card, maximum),
+                        "费用不高于所展示军团的费用") is { } heraclesTarget)
                     KillTarget(item, heraclesTarget.InstanceId, "被赫拉克勒斯·晋升击杀");
                 break;
+            }
             case "perseus-promotion":
                 if (ResolveDeclaredEntryEnemyLegion(item, One("target"), card => card.Tapped, "休整状态") is { } perseusTarget)
                     LockUntilNextResetByEffect(item, perseusTarget);

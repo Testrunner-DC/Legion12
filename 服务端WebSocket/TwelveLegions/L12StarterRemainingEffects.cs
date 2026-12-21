@@ -48,10 +48,12 @@ public sealed partial class L12GameEngine
                 var field = fieldCards.Select(card => card.InstanceId).ToList();
                 var tombGuards = fieldCards.Where(card => L12StructuredCardSemantics.IsTombGuard(card.CardId))
                     .Select(card => card.InstanceId).ToList();
+                var free = MatchesPendingFreeMasterActivation(controller, source, ability);
                 var grave = player.Graveyard.Where(card => card.CardType == "legion" && card.CurrentTroops <= 2000
-                        && L12StructuredCardRules.HasFaction(player, card, "taiyangcheng"))
+                        && L12StructuredCardRules.HasFaction(player, card, "taiyangcheng")
+                        && (!free || EffectEntryBattlefieldChoices(controller, card).Any()))
                     .Select(card => card.InstanceId).ToList();
-                if (MatchesPendingFreeMasterActivation(controller, source, ability))
+                if (free)
                 {
                     if (grave.Count == 0) return CommandResult.Reject("墓地没有兵力不高于2000的【太阳城】军团");
                     return BeginPendingActivationSequence(controller, source, ability,
@@ -63,7 +65,10 @@ public sealed partial class L12GameEngine
                             ValidChoices = grave, MinChoose = 1, MaxChoose = 1,
                             CostThreshold = 2000, SelectionConstraint = "taiyangcheng",
                         },
-                        new L12ActivationSelectionStep { Kind = "slot", DeclarationKey = "entrySlot", Text = "荷鲁斯：选择休整登场位置", ValidChoices = EmptySlots(player).ToList(), MinChoose = 1, MaxChoose = 1 },
+                        PublicActiveStep("effect-entry-battlefield", "entryBattlefield", "荷鲁斯：选择登场战场",
+                            ["dynamic"], referenceKey: "entryCard"),
+                        PublicActiveStep("effect-entry-slot", "entrySlot", "荷鲁斯：选择休整登场位置",
+                            ["dynamic"], referenceKey: "entryCard"),
                     ]);
                 }
                 var resources = CompositeOrdinaryPaymentChoices(player).ToList();
@@ -128,6 +133,8 @@ public sealed partial class L12GameEngine
                         ValidChoices = grave, MinChoose = 1, MaxChoose = 1,
                         CostThreshold = 2000, SelectionConstraint = "taiyangcheng",
                     },
+                    PublicActiveStep("effect-entry-battlefield", "entryBattlefield", "荷鲁斯：选择登场战场",
+                        ["dynamic"], referenceKey: "entryCard", includeSourceSlotAfterCost: true),
                     new L12ActivationSelectionStep
                     {
                         Kind = "prospective-entry-slot", DeclarationKey = "entrySlot",
@@ -223,7 +230,8 @@ public sealed partial class L12GameEngine
                 var entryIndex = costStart + 2;
                 var resourceIds = values.Skip(1).Take(paymentCost).ToArray();
                 var costIds = values.Skip(costStart).Take(2).ToArray();
-                if (values.Length != entryIndex + 2 || resourceIds.Length != paymentCost || costIds.Length != 2
+                if ((values.Length != entryIndex + 2 && values.Length != entryIndex + 3)
+                    || resourceIds.Length != paymentCost || costIds.Length != 2
                     || costIds.Distinct(StringComparer.OrdinalIgnoreCase).Count() != 2)
                     return "荷鲁斯的费用、墓地军团或位置选择不完整";
                 // CommitActiveAbility 在真正提交前会把玩家点选的资源预付，并放入等量
@@ -242,11 +250,18 @@ public sealed partial class L12GameEngine
                 if (entry is null || entry.CardType != "legion" || entry.CurrentTroops > 2000
                     || !L12StructuredCardRules.HasFaction(player, entry, "taiyangcheng"))
                     return "荷鲁斯选择的墓地军团已失效";
-                var (row, slot) = ParseSlot(values[entryIndex + 1]);
-                if (row is < 0 or > 1 || slot is < 0 or > 2) return "荷鲁斯选择的登场位置无效";
-                var occupant = player.Field[row][slot];
-                if (occupant is not null && !costIds.Contains(occupant.InstanceId, StringComparer.OrdinalIgnoreCase))
-                    return "荷鲁斯选择的登场位置已被其他军团占用";
+                var choice = values.Length == entryIndex + 3 ? values[^2] : null;
+                if (!IsDeclaredEntrySlotLegal(player, entry, choice, values[^1]))
+                {
+                    var (row, slot) = ParseSlot(values[^1]);
+                    if (DeclaredEntryBattlefield(controller, choice) != controller
+                        || row is < 0 or > 1 || slot is < 0 or > 2
+                        || row == 1 && L12ActiveDisasterRules.ForbidsBackRowLegionPlacement(State.ActiveDisaster?.CardId))
+                        return "荷鲁斯选择的登场位置无效";
+                    if (player.Field[row][slot] is not { } occupant
+                        || !costIds.Contains(occupant.InstanceId, StringComparer.OrdinalIgnoreCase))
+                        return "荷鲁斯选择的登场位置已被其他军团占用";
+                }
                 return null;
             }
             case "sifCycle":
@@ -393,9 +408,12 @@ public sealed partial class L12GameEngine
             data["compositeSegment"] = "0";
             data["atomicFlow"] = "horus-revive";
             data["atomicContinuation"] = "true";
-            data["declared:entryCard"] = values[^2];
+            var hasBattlefield = ParseEffectEntryBattlefieldChoice(values[^2]) is not null;
+            var entry = hasBattlefield ? values[^3] : values[^2];
+            data["declared:entryCard"] = entry;
+            if (hasBattlefield) data["declared:entryBattlefield"] = values[^2];
             data["declared:entrySlot"] = values[^1];
-            publicTargets = [values[^2]];
+            publicTargets = [entry];
         }
         else if (ability == "telemachusTopThree")
         {
@@ -632,11 +650,11 @@ public sealed partial class L12GameEngine
             {
                 var entries = player.Hand.Where(card => card.CardType == "legion" && L12StructuredCardRules.CurrentCostAtMost(card, 4)
                         && CanSummonLegionFromHand(player, card)
-                        && L12StructuredCardRules.HasFaction(player, card, "tianting"))
+                        && L12StructuredCardRules.HasFaction(player, card, "tianting")
+                        && EffectEntryBattlefieldChoices(candidate.Controller, card, candidate).Any())
                     .Select(card => card.InstanceId).ToList();
                 var sourceSlot = FreshSetCounterSourceVacatedEntrySlot(candidate, candidate.Controller);
-                var slots = FreshSetCounterEntrySlotsAfterSourceVacates(candidate, candidate.Controller);
-                var canUse = player.Morale.Count > 0 && entries.Count > 0 && slots.Count > 0;
+                var canUse = player.Morale.Count > 0 && entries.Count > 0;
                 steps.Add(StarterStep("option", "mode",
                     "暗度陈仓：是否返还1张士气，从我方手牌中将1张费用不高于4的【天廷】军团活跃登场？",
                     OptionalModes(canUse)));
@@ -645,24 +663,12 @@ public sealed partial class L12GameEngine
                 steps.Add(StarterStep("hand-card", "entryCard",
                     "暗度陈仓：选择手牌中1张费用不高于4的【天廷】军团",
                     entries, requiredChoice: "mode:use"));
-                if (sourceSlot is null)
-                    steps.Add(StarterStep("unused-slot", "entrySlot", "暗度陈仓：选择该军团活跃登场的位置",
-                        slots, requiredChoice: "mode:use"));
-                else
-                    steps.Add(new L12ActivationSelectionStep
-                    {
-                        Kind = "prospective-entry-slot",
-                        DeclarationKey = "entrySlot",
-                        Text = "暗度陈仓：选择该军团活跃登场的位置",
-                        ValidChoices = slots,
-                        MinChoose = 1,
-                        MaxChoose = 1,
-                        TargetPlayerIndex = candidate.Controller,
-                        ReferenceDeclarationKey = "entryCard",
-                        IncludeSourceSlotAfterCost = true,
-                        RequiredDeclaredChoice = "mode:use",
-                        CancellationPolicy = L12ActivationCancellationPolicy.WhenNoExplicitDecline,
-                    });
+                steps.Add(PublicTriggerStep("effect-entry-battlefield", "entryBattlefield",
+                    "暗度陈仓：选择登场战场", ["dynamic"], referenceKey: "entryCard",
+                    requiredChoice: "mode:use", includeSourceSlotAfterCost: sourceSlot is not null));
+                steps.Add(PublicTriggerStep(sourceSlot is null ? "effect-entry-slot" : "prospective-entry-slot",
+                    "entrySlot", "暗度陈仓：选择该军团活跃登场的位置", ["dynamic"], referenceKey: "entryCard",
+                    requiredChoice: "mode:use", includeSourceSlotAfterCost: sourceSlot is not null));
                 break;
             }
             case "change-rested-morale":
@@ -920,13 +926,16 @@ public sealed partial class L12GameEngine
                 var returnCost = activation.DeclaredValues.GetValueOrDefault("returnCost", []);
                 var entryId = activation.DeclaredValues.GetValueOrDefault("entryCard", []).SingleOrDefault();
                 var slot = activation.DeclaredValues.GetValueOrDefault("entrySlot", []).SingleOrDefault();
+                var choice = activation.DeclaredValues.GetValueOrDefault("entryBattlefield", []).SingleOrDefault();
                 if (!IsFreshSetCounterTacticTrigger(candidate) || !CanDeclareFreshSetCounterTacticTrigger(candidate)
                     || returnCost.Count != 1 || !CanReturnSelectedMoraleById(player, returnCost, 1)
+                    || DeclaredEntryBattlefield(candidate.Controller, choice) is not int battlefield
                     || !player.Hand.Any(card => card.InstanceId == entryId && card.CardType == "legion"
                         && CanSummonLegionFromHand(player, card)
+                        && EffectEntryBattlefieldChoices(candidate.Controller, card, candidate).Contains(battlefield)
                         && L12StructuredCardRules.CurrentCostAtMost(card, 4) && L12StructuredCardRules.HasFaction(player, card, "tianting"))
                     || string.IsNullOrWhiteSpace(slot)
-                    || !FreshSetCounterEntrySlotsAfterSourceVacates(candidate, candidate.Controller)
+                    || !FreshSetCounterEntrySlotsAfterSourceVacates(candidate, battlefield)
                         .Contains(slot, StringComparer.OrdinalIgnoreCase))
                     error = "暗度陈仓选择的士气、手牌军团或登场位置已失效；未返还士气且效果未入栈";
                 break;
@@ -1339,14 +1348,14 @@ public sealed partial class L12GameEngine
                 var entry = player.Graveyard.FirstOrDefault(card => card.InstanceId == entryId
                     && IsFieldLegion(card) && card.CurrentTroops <= 2000
                     && L12StructuredCardRules.HasFaction(player, card, "taiyangcheng"));
-                var slotIsOpen = !string.IsNullOrWhiteSpace(slotChoice)
-                    && EmptySlots(player).Contains(slotChoice, StringComparer.OrdinalIgnoreCase);
+                var choice = StarterDeclaredOne(item, "entryBattlefield");
                 if (entry is null)
                     RecordTargetSettlementFailure(item, entryId,
                         "所选军团已离开墓地、不再是兵力不高于2000的军团或失去【太阳城】特征");
-                else if (!slotIsOpen)
+                else if (DeclaredEntryBattlefield(item.Controller, choice) is not int battlefield
+                    || !IsDeclaredEntrySlotLegal(player, entry, choice, slotChoice))
                     RecordTargetSettlementFailure(item, slotChoice, "已声明的休整登场位置不再为空");
-                else if (!TrySummonFromAnyPrivateZone(player, item.Controller, entry.InstanceId,
+                else if (!TrySummonFromAnyPrivateZone(player, battlefield, entry.InstanceId,
                              slotChoice!, tapped: true, presentationOwner: item))
                     RecordTargetSettlementFailure(item, entryId,
                         "所选军团或休整登场位置在最终区域事务中失效");

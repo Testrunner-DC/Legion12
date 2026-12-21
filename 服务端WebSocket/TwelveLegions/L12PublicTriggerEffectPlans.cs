@@ -124,13 +124,13 @@ public sealed partial class L12GameEngine
                 && L12StructuredCardRules.CurrentCostAtMost(card, 4)),
             "grave-legion-summon" => TryGetGraveLegionSummonTriggerSpec(candidate.SourceCardId,
                     candidate.Trigger, out var summon)
-                && EmptySlots(player).Any() && LegalGraveLegionSummonTargets(summon, player).Length > 0,
+                && LegalGraveLegionSummonTargets(summon, player).Length > 0,
             "harald-kill" => PublicLegions(opponent).Any(card => card.Troops <= 2000),
             "uesugi-counters" => Enumerable.Range(0, 3).Any(slot => player.Field[1][slot] is null)
                 && player.Hand.Any(card => IsCounterTactic(card.CardId)),
             "hand-legion-summon" => TryGetHandLegionSummonTriggerSpec(candidate.SourceCardId,
                     candidate.Trigger, out var handSummon)
-                && EmptySlots(player).Any() && LegalHandLegionSummonTargets(handSummon, player).Length > 0,
+                && LegalHandLegionSummonTargets(handSummon, player).Length > 0,
             "gwen-choice" => candidate.Data.GetValueOrDefault("cause") == "effect",
             _ => true,
         };
@@ -584,8 +584,10 @@ public sealed partial class L12GameEngine
             [
                 PublicTriggerStep("grave-card", "entryCard", summon.PromptText,
                     LegalGraveLegionSummonTargets(summon, player).Select(card => card.InstanceId), allowCancel: false),
-                PublicTriggerStep("unused-slot", "entrySlot", $"{summon.Name}：选择活跃登场位置", EmptySlots(player),
-                    allowCancel: false),
+                PublicTriggerStep("effect-entry-battlefield", "entryBattlefield", $"{summon.Name}：选择登场战场",
+                    ["dynamic"], referenceKey: "entryCard", allowCancel: false),
+                PublicTriggerStep("effect-entry-slot", "entrySlot", $"{summon.Name}：选择活跃登场位置",
+                    ["dynamic"], referenceKey: "entryCard", allowCancel: false),
             ];
         }
         else if (batch6IBPlan == "harald-kill")
@@ -626,9 +628,13 @@ public sealed partial class L12GameEngine
                 min: handSummon.MinimumSelection, max: 1,
                 requiredChoice: handSummon.Optional ? "mode:use" : null,
                 allowCancel: handSummon.Optional));
-            steps.Add(PublicTriggerStep("unused-slot", "entrySlot",
+            steps.Add(PublicTriggerStep("effect-entry-battlefield", "entryBattlefield",
+                $"{handSummon.Name}：选择登场战场", ["dynamic"], referenceKey: "entryCard",
+                requiredChoice: handSummon.Optional ? "mode:use" : null,
+                minReferenceCount: 1, allowCancel: handSummon.Optional));
+            steps.Add(PublicTriggerStep("effect-entry-slot", "entrySlot",
                 $"{handSummon.Name}：公开声明{(handSummon.Tapped ? "休整" : "活跃")}登场位置",
-                EmptySlots(player), referenceKey: "entryCard",
+                ["dynamic"], referenceKey: "entryCard",
                 requiredChoice: handSummon.Optional ? "mode:use" : null,
                 minReferenceCount: 1, allowCancel: handSummon.Optional));
         }
@@ -1398,10 +1404,8 @@ public sealed partial class L12GameEngine
         else if (batch6IBPlan == "grave-legion-summon"
             && TryGetGraveLegionSummonTriggerSpec(candidate.SourceCardId, candidate.Trigger, out var summonSpec))
         {
-            var slot = activation.DeclaredValues.GetValueOrDefault("entrySlot", []).SingleOrDefault();
-            if (entryCard is null || !player.Graveyard.Any(card => card.InstanceId == entryCard
-                    && IsLegalGraveLegionSummonTarget(summonSpec, player, card))
-                || slot is null || !EmptySlots(player).Contains(slot, StringComparer.OrdinalIgnoreCase))
+            if (entryCard is null || !ValidateDeclaredEntry(candidate.Controller, activation, entryCard,
+                    LegalGraveLegionSummonTargets(summonSpec, player)))
                 error = $"{summonSpec.Name}声明的墓地军团或登场位置已失效；效果未入栈";
         }
         else if (batch6IBPlan == "harald-kill")
@@ -1431,11 +1435,8 @@ public sealed partial class L12GameEngine
             var expectsSelection = !handSummon.Optional || mode == "mode:use";
             var validEmpty = entries.Count == 0 && handSummon.MinimumSelection == 0
                 && string.IsNullOrWhiteSpace(slot);
-            var validSelected = entries.Count == 1
-                && player.Hand.Any(card => card.InstanceId == entries[0]
-                    && IsLegalHandLegionSummonTarget(handSummon, player, card)
-                    && CanSummonLegionFromHand(player, card))
-                && slot is not null && EmptySlots(player).Contains(slot, StringComparer.OrdinalIgnoreCase);
+            var validSelected = entries.Count == 1 && ValidateDeclaredEntry(candidate.Controller, activation,
+                entries[0], LegalHandLegionSummonTargets(handSummon, player));
             if (expectsSelection && !validEmpty && !validSelected)
                 error = $"〈{candidate.SourceName}〉声明的私密手牌军团或公开登场位置已失效；效果未入栈";
         }
@@ -1878,6 +1879,10 @@ public sealed partial class L12GameEngine
             State.Players[candidate.Controller].UsedAbilities.Remove(queuedReservation);
     }
 
+    // 旧版阵亡召唤只有己方位置；新声明中的非法战场不得重定向。
+    private static int? DeclaredDeathSummonBattlefield(L12StackItem item)
+        => DeclaredEntryBattlefield(item.Controller, item.Data.GetValueOrDefault("declared:entryBattlefield"));
+
     private bool ValidateDeclaredEntry(int controller, L12PendingActivation activation, string cardId,
         IEnumerable<L12CardInstance> zone, L12TriggerCandidate? vacatingSetCounterSource = null)
     {
@@ -1885,8 +1890,10 @@ public sealed partial class L12GameEngine
             && (!IsFreshSetCounterTacticTrigger(vacatingSetCounterSource)
                 || !CanDeclareFreshSetCounterTacticTrigger(vacatingSetCounterSource))) return false;
         var card = zone.FirstOrDefault(candidate => candidate.InstanceId == cardId);
-        var battlefield = ParseEffectEntryBattlefieldChoice(
-            activation.DeclaredValues.GetValueOrDefault("entryBattlefield", []).SingleOrDefault());
+        // 旧版阵亡登场询问只声明己方空位，没有战场步骤。
+        var battlefield = activation.SelectionSteps.Any(step => step.Kind == "unused-slot" && step.DeclarationKey == "entrySlot")
+            ? controller : ParseEffectEntryBattlefieldChoice(
+                activation.DeclaredValues.GetValueOrDefault("entryBattlefield", []).SingleOrDefault());
         var slot = activation.DeclaredValues.GetValueOrDefault("entrySlot", []).SingleOrDefault();
         return card is not null && battlefield is not null
             && EffectEntryBattlefieldChoices(controller, card, vacatingSetCounterSource).Contains(battlefield.Value)

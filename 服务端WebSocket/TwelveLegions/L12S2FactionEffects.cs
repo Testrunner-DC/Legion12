@@ -933,7 +933,8 @@ public sealed partial class L12GameEngine
     // left hand cannot be replaced by another candidate after declaration.
     private static bool IsDesertHandSummonCandidate(L12PlayerState player, L12CardInstance candidate,
         int discardCount, string? sourceInstanceId)
-        => candidate.InstanceId != sourceInstanceId
+        // 未印天灾等级在实例中为 0，不能作为弃置 0 张时的登场目标。
+        => discardCount is >= 1 and <= 3 && candidate.InstanceId != sourceInstanceId
             && candidate.CardType == "legion"
             && L12StructuredCardRules.HasFaction(player, candidate, "taiyangcheng")
             && candidate.DisasterLevel == discardCount;

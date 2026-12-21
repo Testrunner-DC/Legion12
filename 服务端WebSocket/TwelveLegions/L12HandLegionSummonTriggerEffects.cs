@@ -44,7 +44,8 @@ public sealed partial class L12GameEngine
     private L12CardInstance[] LegalHandLegionSummonTargets(
         L12HandLegionSummonTriggerSpec spec, L12PlayerState player)
         => player.Hand.Where(card => IsLegalHandLegionSummonTarget(spec, player, card)
-                && CanSummonLegionFromHand(player, card)).ToArray();
+                && CanSummonLegionFromHand(player, card)
+                && EffectEntryBattlefieldChoices(player.PlayerIndex, card).Any()).ToArray();
 
     private bool TryResolveHandLegionSummonTrigger(L12StackItem item, L12CardInstance source)
     {
@@ -67,19 +68,13 @@ public sealed partial class L12GameEngine
             return true;
         }
 
-        var target = player.Hand.FirstOrDefault(card => card.InstanceId == entryId
-            && IsLegalHandLegionSummonTarget(spec, player, card)
-            && CanSummonLegionFromHand(player, card));
-        if (target is null || string.IsNullOrWhiteSpace(slot)
-            || !EmptySlots(player).Contains(slot, StringComparer.OrdinalIgnoreCase))
+        var battlefield = DeclaredDeathSummonBattlefield(item);
+        if (battlefield is null || !TrySummonFromHand(player, entryId, slot, spec.Tapped, battlefield,
+                card => IsLegalHandLegionSummonTarget(spec, player, card)))
         {
             RecordTargetSettlementFailure(item, entryId,
                 $"已选择的手牌军团或登场位置在逆结算后失效（{spec.Name}）");
-            FinishStackItem(item);
-            return true;
         }
-
-        SummonFromHand(player, target.InstanceId, slot, spec.Tapped);
         FinishStackItem(item);
         return true;
     }

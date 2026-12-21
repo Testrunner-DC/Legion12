@@ -158,7 +158,7 @@ internal static partial class L12CompositeEffectPlans
             [
                 new("valkyrie-summon-effect", "令已声明的【阿斯加德】军团活跃登场",
                     CostKind: "conditional-master-damage", CostKey: "masterDamageCost", Cost: 1,
-                    PublicTargetKeys: ["entryCard", "entrySlot"], PreStackCost: true),
+                    PublicTargetKeys: ["entryCard", "entryBattlefield", "entrySlot"], PreStackCost: true),
             ],
             ["S01-0319"] =
             [
@@ -416,7 +416,7 @@ internal static partial class L12CompositeEffectPlans
                 new("divinity-recover", "奥林匹斯 诸神巅：将已声明的墓地卡牌加入手牌",
                     PublicTargetKeys: ["recoverCard"]),
                 new("divinity-entry", "奥林匹斯 诸神巅：随后可令已声明的军团活跃登场",
-                    PublicTargetKeys: ["entryCard", "entrySlot"], DeclinedMode: "mode:none",
+                    PublicTargetKeys: ["entryCard", "entryBattlefield", "entrySlot"], DeclinedMode: "mode:none",
                     DeclinedDeclarationKey: "entryMode"),
             ],
             ["active:S02-05M2:prometheusTopThree"] =
@@ -848,10 +848,13 @@ public sealed partial class L12GameEngine
             case "S01-0318":
                 steps.Add(CompositeStep("grave-card", "entryCard", "女武神的召唤：预先选择费用不高于5的【阿斯加德】军团",
                     player.Graveyard.Where(card => card.CardType == "legion" && L12StructuredCardRules.CurrentCostAtMost(card, 5)
-                            && L12StructuredCardRules.HasFaction(player, card, "asgard"))
+                            && L12StructuredCardRules.HasFaction(player, card, "asgard")
+                            && EffectEntryBattlefieldChoices(player.PlayerIndex, card).Any())
                         .Select(card => card.InstanceId), 1));
-                steps.Add(CompositeStep("unused-slot", "entrySlot", "女武神的召唤：预先选择活跃登场位置",
-                    EmptySlots(player), 1));
+                steps.Add(CompositeStep("effect-entry-battlefield", "entryBattlefield", "女武神的召唤：选择登场战场",
+                    ["dynamic"], 1, referenceKey: "entryCard"));
+                steps.Add(CompositeStep("effect-entry-slot", "entrySlot", "女武神的召唤：预先选择活跃登场位置",
+                    ["dynamic"], 1, referenceKey: "entryCard"));
                 steps.Add(CompositeStep("cost-marker", "masterDamageCost", "女武神的召唤：确认主宰伤害费用",
                     ["cost:master-damage"], 1, 1, autoSelectWhenExact: true));
                 break;
@@ -1253,15 +1256,6 @@ public sealed partial class L12GameEngine
             var id = declared.GetValueOrDefault(key, []).SingleOrDefault();
             return player.Graveyard.Any(target => target.InstanceId == id && (predicate?.Invoke(target) ?? true));
         }
-        bool OwnSlot(string key, int requiredRow = -1)
-        {
-            var slotText = declared.GetValueOrDefault(key, []).SingleOrDefault();
-            if (slotText?.Split(':') is not [var rowText, var slotValue]
-                || !int.TryParse(rowText, out var row) || !int.TryParse(slotValue, out var slot)
-                || row is < 0 or > 1 || slot is < 0 or > 2 || requiredRow >= 0 && row != requiredRow) return false;
-            return player.Field[row][slot] is null;
-        }
-
         var valid = card.CardId switch
         {
             "S01-0005" => declared.GetValueOrDefault("volleyMode", []).SingleOrDefault() is { } volleyMode
@@ -1291,7 +1285,9 @@ public sealed partial class L12GameEngine
                         && L12StructuredCardRules.HasFaction(player, target, "taiyangcheng") && CanEnterHandOrLibrary(target)))),
             "S01-0318" => (effectOnlyRepeat || declared.GetValueOrDefault("masterDamageCost", []).SingleOrDefault() == "cost:master-damage")
                 && Grave("entryCard", target => target.CardType == "legion" && L12StructuredCardRules.CurrentCostAtMost(target, 5)
-                    && L12StructuredCardRules.HasFaction(player, target, "asgard")) && OwnSlot("entrySlot"),
+                    && L12StructuredCardRules.HasFaction(player, target, "asgard")
+                    && IsDeclaredEntrySlotLegal(player, target, declared.GetValueOrDefault("entryBattlefield", []).SingleOrDefault(),
+                        declared.GetValueOrDefault("entrySlot", []).SingleOrDefault())),
             "S01-0319" => ValidateHuntingMomentGraveEffect(player, declared)
                 && Enemy("killTarget", target => target.Troops <= 6000),
             "S01-0419" => declared.Count == 0 || mode is "mode:none" or "mode:morale"
@@ -1434,9 +1430,9 @@ public sealed partial class L12GameEngine
             return false;
         }
         var summonId = declared.GetValueOrDefault("summonTarget", []).SingleOrDefault();
-        var summon = player.Hand.FirstOrDefault(card => card.InstanceId == summonId && card.InstanceId != source.InstanceId
-            && card.CardType == "legion" && L12StructuredCardRules.HasFaction(player, card, "taiyangcheng")
-            && card.DisasterLevel == discardCount);
+        var summon = player.Hand.FirstOrDefault(card => card.InstanceId == summonId
+            && IsDesertHandSummonCandidate(player, card, discardCount, source.InstanceId)
+            && CanSummonLegionFromHand(player, card));
         var slotText = declared.GetValueOrDefault("summonSlot", []).SingleOrDefault();
         if (summon is null || slotText?.Split(':') is not [var rowText, var slotValue]
             || !int.TryParse(rowText, out var row) || !int.TryParse(slotValue, out var slot)
@@ -2388,14 +2384,12 @@ public sealed partial class L12GameEngine
                 && FindOnField(State.Players[controller], cosmosTarget, out _, out _) is { } cosmosLegion
                 && IsFieldLegion(cosmosLegion),
             "palace-exchange-revive" => CompositeDeclared(item, "entryCard").SingleOrDefault() is { } palaceCard
-                && CompositeDeclared(item, "entryBattlefield").SingleOrDefault() == $"battlefield:{controller}"
-                && CompositeDeclared(item, "entrySlot").SingleOrDefault() is { } palaceSlot
                 && State.Players[controller].Graveyard.Any(card => card.InstanceId == palaceCard
                     && card.CardType == "legion" && L12StructuredCardRules.HasFaction(State.Players[controller], card, "tianting")
-                    && L12StructuredCardRules.CurrentCostAtMost(card, int.TryParse(item.Data.GetValueOrDefault("paid"), out var paid) ? paid : 0))
-                && ParseSlot(palaceSlot) is var palacePosition
-                && palacePosition.Item1 is >= 0 and <= 1 && palacePosition.Item2 is >= 0 and <= 2
-                && State.Players[controller].Field[palacePosition.Item1][palacePosition.Item2] is null,
+                    && L12StructuredCardRules.CurrentCostAtMost(card, int.TryParse(item.Data.GetValueOrDefault("paid"), out var paid) ? paid : 0)
+                    && IsDeclaredEntrySlotLegal(State.Players[controller], card,
+                        CompositeDeclared(item, "entryBattlefield").SingleOrDefault(),
+                        CompositeDeclared(item, "entrySlot").SingleOrDefault())),
             _ => true,
         };
 

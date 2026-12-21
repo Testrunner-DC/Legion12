@@ -1003,9 +1003,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
                 return "没有可支付的神力或手牌";
         }
         if (ability == "hippolytaRevive"
-            && (player.Hand.Count == 0 || !emptySlotExists
-                || !player.Graveyard.Any(card => card.CardType == "legion" && L12StructuredCardRules.CurrentCostAtMost(card, 4)
-                    && L12StructuredCardRules.HasFaction(player, card, "olympus"))))
+            && (player.Hand.Count == 0 || !HippolytaReviveCandidates(player).Any()))
             return "需要手牌、墓地中费用不高于4的【奥林匹斯】军团和空战场位置";
         if (ability == "horusRevive")
         {

@@ -344,6 +344,8 @@ public sealed partial class L12GameEngine
                     var targetId = CompositeDeclared(item, "killTarget").SingleOrDefault();
                     if (DeclaredEnemyTarget(item.Controller, targetId, target => target.Troops <= 5000) is not null)
                         KillTarget(item, targetId!, "被杜阿特之门击杀");
+                    else RecordTargetSettlementFailure(item, targetId,
+                        "所选军团已离场、不再是军团或当前兵力已高于5000");
                 }
                 else
                 {
@@ -363,7 +365,8 @@ public sealed partial class L12GameEngine
                 var slot = CompositeDeclared(item, "entrySlot").SingleOrDefault();
                 ResolveDeclaredGraveLegionSummons(item, [(targetId ?? string.Empty, slot ?? string.Empty)],
                     candidate => L12StructuredCardRules.CurrentCostAtMost(candidate, 5)
-                        && L12StructuredCardRules.HasFaction(player, candidate, "asgard"));
+                        && L12StructuredCardRules.HasFaction(player, candidate, "asgard"),
+                    CompositeDeclared(item, "entryBattlefield").SingleOrDefault());
                 FinishStackItem(item);
                 return true;
             }
@@ -956,11 +959,9 @@ public sealed partial class L12GameEngine
                     ? player.Graveyard.FirstOrDefault(card => card.InstanceId == values[0]
                         && card.CardType == "legion" && L12StructuredCardRules.HasFaction(player, card, "tianting"))
                     : null;
-                var battlefield = revive is not null ? ParseEffectEntryBattlefieldChoice(values[1]) : null;
-                var (row, slot) = revive is not null ? ParseSlot(values[2]) : (-1, -1);
                 if (source.Tapped || declared is null || !noRevive && (revive is null
-                        || !declared.HasPrintedCost || !L12StructuredCardRules.CurrentCostAtMost(revive, declared.CurrentCost) || battlefield != playerIndex
-                        || row is < 0 or > 1 || slot is < 0 or > 2 || player.Field[row][slot] is not null))
+                        || !declared.HasPrintedCost || !L12StructuredCardRules.CurrentCostAtMost(revive, declared.CurrentCost)
+                        || !IsDeclaredEntrySlotLegal(player, revive, values[1], values[2])))
                     return CommandResult.Reject("凌霄宝殿的敌方目标或登场声明已失效");
                 var paid = declared.CurrentCost;
                 if (!declared.HasPrintedCost || paid < 0 || paid > 0 && !returnMoralePrepaid && !ReturnMorale(player, paid))
@@ -1371,8 +1372,8 @@ public sealed partial class L12GameEngine
                 DamageMaster(item.Controller, 1, "阿尔维达主动效果");
                 if (State.Phase == L12Phase.GameOver) return true;
                 if (declared.Length == 3 && ParseEffectEntryBattlefieldChoice(declared[1]) == item.Controller)
-                    SummonFromAnyPrivateZone(player, declared[0], declared[2],
-                        tapped: false, presentationOwner: item);
+                    ResolveDeclaredLegionEntry(item, declared[0], declared[2], item.Controller,
+                        player.Hand.Where(card => card.CardType == "legion" && card.DisasterLevel == 2));
                 FinishStackItem(item);
                 return true;
             }
@@ -2130,10 +2131,21 @@ public sealed partial class L12GameEngine
             data: WithPromptNarrative(
                 new Dictionary<string, string> { ["action"] = action }, narrative));
 
+    // 没有战场声明的旧检查点及固定己方登场流程沿用己方。无效声明不能回退到己方。
+    private static int? DeclaredEntryBattlefield(int controller, string? choice)
+        => choice is null ? controller : ParseEffectEntryBattlefieldChoice(choice);
+
+    private bool IsDeclaredEntrySlotLegal(L12PlayerState player, L12CardInstance entry, string? choice, string? slot)
+        => DeclaredEntryBattlefield(player.PlayerIndex, choice) is int destination
+            && EffectEntryBattlefieldChoices(player.PlayerIndex, entry).Contains(destination)
+            && slot is not null && EmptySlots(State.Players[destination]).Contains(slot, StringComparer.OrdinalIgnoreCase);
+
     private void ResolveDeclaredGraveLegionSummons(L12StackItem item,
-        IEnumerable<(string InstanceId, string Slot)> declarations, Func<L12CardInstance, bool> candidateRule)
+        IEnumerable<(string InstanceId, string Slot)> declarations, Func<L12CardInstance, bool> candidateRule,
+        string? battlefieldChoice = null)
     {
         var player = State.Players[item.Controller];
+        var destination = DeclaredEntryBattlefield(item.Controller, battlefieldChoice);
         var declared = declarations.ToArray();
         var previousStatus = item.Data.GetValueOrDefault("effectResultStatus");
         var previouslyFizzled = _fizzledAnalyticsStackItems.Contains(item.StackItemId);
@@ -2142,7 +2154,7 @@ public sealed partial class L12GameEngine
         {
             // Preserve the declared source zone and card rule; the shared transaction owns slot revalidation.
             if (player.Graveyard.Any(card => card.InstanceId == instanceId && IsFieldLegion(card) && candidateRule(card))
-                && TrySummonFromAnyPrivateZone(player, item.Controller, instanceId, slot,
+                && destination is not null && TrySummonFromAnyPrivateZone(player, destination.Value, instanceId, slot,
                     tapped: false, presentationOwner: item))
                 resolved++;
         }
@@ -2159,6 +2171,23 @@ public sealed partial class L12GameEngine
                 $"〈{item.SourceName}〉有{declared.Length - resolved}个已声明登场对象或位置失效；其余对象继续结算",
                 FindSource(item) is { } source ? [source] : []);
         }
+    }
+
+    // 响应费用可能将已声明的军团从手牌送入墓地。先按本效果允许的区域和条件复核，
+    // 再交给公共登场事务复验格位、实例唯一性及天灾限制，不改选同名副本。
+    private void ResolveDeclaredLegionEntry(L12StackItem item, string? instanceId, string? slot,
+        int? battlefield, IEnumerable<L12CardInstance> eligible)
+    {
+        if (battlefield is null || slot is null || instanceId is null
+            || !eligible.Any(card => card.InstanceId == instanceId))
+        {
+            RecordTargetSettlementFailure(item, instanceId,
+                "已声明的军团不在允许的区域、不再符合登场条件或登场位置已失效，本次登场未发生");
+            return;
+        }
+
+        _ = TrySummonFromAnyPrivateZone(State.Players[item.Controller], battlefield.Value, instanceId, slot,
+            tapped: false, presentationOwner: item);
     }
 
     private bool TrySummonFromAnyPrivateZone(L12PlayerState sourceOwner, int destinationPlayerIndex,

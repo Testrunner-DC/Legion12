@@ -10,6 +10,20 @@ public sealed partial class L12GameEngine
     private static bool HasStarterTargetedTriggerDeclarationPlan(string cardId, string trigger)
         => StarterTargetedPlan(cardId, trigger) is not null;
 
+    private IEnumerable<L12CardInstance> StarterSummonCandidates(L12PlayerState player, string plan)
+    {
+        var hand = player.Hand.Where(card => card.CardType == "legion" && CanSummonLegionFromHand(player, card));
+        return plan switch
+        {
+            "xiaohe-summon" => hand.Where(card => card.CardId == L12StructuredCardRules.StarterHanXinCardId),
+            "snake-charmer-summon" => hand.Concat(player.Library)
+                .Where(card => card.CardId == L12StructuredCardRules.StarterDesertCobraCardId),
+            "penelope-summon" => hand.Where(card => L12StructuredCardRules.CurrentCostAtMost(card, 3)
+                && L12StructuredCardRules.HasFaction(player, card, "olympus")),
+            _ => [],
+        };
+    }
+
     private bool TryBeginStarterTargetedTriggerDeclaration(L12TriggerCandidate candidate, L12CardInstance source)
     {
         var plan = StarterTargetedPlan(candidate.SourceCardId, candidate.Trigger);
@@ -30,9 +44,7 @@ public sealed partial class L12GameEngine
         {
             case "xiaohe-summon":
             {
-                var hanXin = player.Hand.Where(card => card.CardId == L12StructuredCardRules.StarterHanXinCardId
-                        && CanSummonLegionFromHand(player, card))
-                    .Select(card => card.InstanceId).ToList();
+                var hanXin = StarterSummonCandidates(player, plan).Select(card => card.InstanceId).ToList();
                 var canUse = player.Morale.Count > 0 && hanXin.Count > 0 && slots.Count > 0;
                 steps =
                 [
@@ -65,10 +77,7 @@ public sealed partial class L12GameEngine
             }
             case "snake-charmer-summon":
             {
-                var cobras = player.Hand.Concat(player.Library)
-                    .Where(card => card.CardId == L12StructuredCardRules.StarterDesertCobraCardId
-                        && (!player.Hand.Contains(card) || CanSummonLegionFromHand(player, card)))
-                    .Select(card => card.InstanceId).ToList();
+                var cobras = StarterSummonCandidates(player, plan).Select(card => card.InstanceId).ToList();
                 var canUse = cobras.Count > 0 && slots.Count > 0;
                 steps =
                 [
@@ -116,13 +125,10 @@ public sealed partial class L12GameEngine
             }
             case "penelope-summon":
             {
-                var entries = player.Hand.Where(card => card.CardType == "legion"
-                        && CanSummonLegionFromHand(player, card)
-                        && L12StructuredCardRules.CurrentCostAtMost(card, 3)
-                        && L12StructuredCardRules.HasFaction(player, card, "olympus"))
+                var entries = StarterSummonCandidates(player, plan)
+                    .Where(card => EffectEntryBattlefieldChoices(candidate.Controller, card).Any())
                     .Select(card => card.InstanceId).ToList();
-                var canUse = player.Morale.Any(card => card.IsGodPower && !card.Tapped)
-                    && entries.Count > 0 && slots.Count > 0;
+                var canUse = player.Morale.Any(card => card.IsGodPower && !card.Tapped) && entries.Count > 0;
                 steps =
                 [
                     StarterStep("option", "mode",
@@ -131,8 +137,10 @@ public sealed partial class L12GameEngine
                     StarterStep("hand-card", "entryCard",
                         "珀涅罗珀：选择手牌中1张费用不高于3的【奥林匹斯】军团",
                         entries, requiredChoice: "mode:use"),
-                    StarterStep("unused-slot", "entrySlot", "珀涅罗珀：选择该军团活跃登场的位置",
-                        slots, requiredChoice: "mode:use"),
+                    PublicTriggerStep("effect-entry-battlefield", "entryBattlefield", "珀涅罗珀：选择登场战场",
+                        ["dynamic"], referenceKey: "entryCard", requiredChoice: "mode:use"),
+                    PublicTriggerStep("effect-entry-slot", "entrySlot", "珀涅罗珀：选择该军团活跃登场的位置",
+                        ["dynamic"], referenceKey: "entryCard", requiredChoice: "mode:use"),
                 ];
                 break;
             }
@@ -275,9 +283,7 @@ public sealed partial class L12GameEngine
                 var entry = activation.DeclaredValues.GetValueOrDefault("entryCard", []).SingleOrDefault();
                 var slot = activation.DeclaredValues.GetValueOrDefault("entrySlot", []).SingleOrDefault();
                 if (returnCost.Count != 1 || !CanReturnSelectedMoraleById(player, returnCost, 1)
-                    || !player.Hand.Any(card => card.InstanceId == entry
-                        && CanSummonLegionFromHand(player, card)
-                        && card.CardId == L12StructuredCardRules.StarterHanXinCardId)
+                    || !StarterSummonCandidates(player, plan).Any(card => card.InstanceId == entry)
                     || slot is null || !EmptySlots(player).Contains(slot, StringComparer.OrdinalIgnoreCase))
                     error = "萧何选择的士气、〈韩信〉或登场位置已失效；未返还士气且效果未入栈";
                 break;
@@ -294,9 +300,7 @@ public sealed partial class L12GameEngine
             {
                 var entry = activation.DeclaredValues.GetValueOrDefault("entryCard", []).SingleOrDefault();
                 var slot = activation.DeclaredValues.GetValueOrDefault("entrySlot", []).SingleOrDefault();
-                if (!player.Hand.Concat(player.Library).Any(card => card.InstanceId == entry
-                        && card.CardId == L12StructuredCardRules.StarterDesertCobraCardId
-                        && (!player.Hand.Contains(card) || CanSummonLegionFromHand(player, card)))
+                if (!StarterSummonCandidates(player, plan).Any(card => card.InstanceId == entry)
                     || slot is null || !EmptySlots(player).Contains(slot, StringComparer.OrdinalIgnoreCase))
                     error = "白沙瓦舞蛇人选择的〈沙漠眼镜蛇〉或登场位置已失效；效果未入栈";
                 break;
@@ -321,11 +325,12 @@ public sealed partial class L12GameEngine
             {
                 var entry = activation.DeclaredValues.GetValueOrDefault("entryCard", []).SingleOrDefault();
                 var slot = activation.DeclaredValues.GetValueOrDefault("entrySlot", []).SingleOrDefault();
+                var choice = activation.DeclaredValues.GetValueOrDefault("entryBattlefield", []).SingleOrDefault();
+                var battlefield = choice is null ? candidate.Controller : ParseEffectEntryBattlefieldChoice(choice);
                 if (!player.Morale.Any(card => card.IsGodPower && !card.Tapped)
-                    || !player.Hand.Any(card => card.InstanceId == entry && card.CardType == "legion"
-                        && CanSummonLegionFromHand(player, card)
-                        && L12StructuredCardRules.CurrentCostAtMost(card, 3) && L12StructuredCardRules.HasFaction(player, card, "olympus"))
-                    || slot is null || !EmptySlots(player).Contains(slot, StringComparer.OrdinalIgnoreCase))
+                    || battlefield is null || !StarterSummonCandidates(player, plan).Any(card => card.InstanceId == entry
+                        && EffectEntryBattlefieldChoices(candidate.Controller, card).Contains(battlefield.Value))
+                    || slot is null || !EmptySlots(State.Players[battlefield.Value]).Contains(slot, StringComparer.OrdinalIgnoreCase))
                     error = "珀涅罗珀选择的神力、手牌军团或登场位置已失效；未支付神力且效果未入栈";
                 break;
             }
@@ -427,9 +432,14 @@ public sealed partial class L12GameEngine
             case "xiaohe-summon":
             case "snake-charmer-summon":
             case "penelope-summon":
-                _ = TrySummonFromAnyPrivateZone(player, item.Controller, One("entryCard") ?? string.Empty,
-                    One("entrySlot") ?? string.Empty, tapped: false, presentationOwner: item);
+            {
+                // 旧检查点没有战场声明，登场位置始终属于发动者。
+                var choice = One("entryBattlefield");
+                var battlefield = choice is null ? item.Controller : ParseEffectEntryBattlefieldChoice(choice);
+                ResolveDeclaredLegionEntry(item, One("entryCard"), One("entrySlot"), battlefield,
+                    StarterSummonCandidates(player, flow));
                 break;
+            }
             case "khufu-debuff":
             case "george-debuff":
                 if (DeclaredEnemyTarget(item.Controller, One("enemyTarget")) is { } enemy)

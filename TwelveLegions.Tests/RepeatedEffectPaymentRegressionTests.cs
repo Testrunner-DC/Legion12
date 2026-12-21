@@ -66,6 +66,190 @@ public sealed class RepeatedEffectPaymentRegressionTests
     }
 
     [Theory]
+    [InlineData(0, false, true)]
+    [InlineData(1, false, true)]
+    [InlineData(0, true, true)]
+    [InlineData(1, true, true)]
+    [InlineData(0, false, false)]
+    [InlineData(1, false, false)]
+    public void ValkyrieChecksEffectiveFactionAndKeepsInfiltratorBattlefield(int actor, bool full, bool ring)
+    {
+        int other = 1 - actor;
+        var g = Create(actor, "S01-03D1");
+        var p = g.State.Players[actor];
+        if (ring) p.Relic = Card("S02-0008", "ring", actor);
+        if (full)
+            for (int i = 0; i < 6; i++)
+                p.Field[i / 3][i % 3] = Card("S01-0312", $"filler-{i}", actor);
+        var spell = Card("S01-0318", "summon", actor);
+        p.Hand.Add(spell);
+        p.Graveyard.Add(Card("S01-0004", "spy", actor));
+        p.Graveyard.Add(Card("S01-0312", "native", actor));
+        Fund(p, spell.Cost);
+        Send(ref g, actor, new("playCard", "summon"), true);
+        var targets = Assert.Single(g.State.PendingPrompts);
+        Assert.Equal(ring, targets.ValidChoices.Contains("spy"));
+        if (!ring) RejectWithoutMutation(g, actor, Resolve(targets, "spy"));
+        var target = ring ? "spy" : "native";
+        Send(ref g, actor, Resolve(targets, target), true);
+        if (ring && !full)
+        {
+            var selection = Assert.Single(g.State.PendingPrompts);
+            Assert.Contains($"battlefield:{actor}", selection.ValidChoices);
+            Assert.Contains($"battlefield:{other}", selection.ValidChoices);
+        }
+        Drain(ref g, $"battlefield:{other}", "0:0");
+        var entered = g.State.Players[ring ? other : actor].Field[0][0];
+        Assert.Equal(target, entered?.InstanceId);
+        Assert.Equal(actor, entered!.OwnerIndex);
+        Assert.DoesNotContain(g.State.Players[actor].Graveyard, c => c.InstanceId == target);
+    }
+
+    [Theory]
+    [InlineData(0, "S01-0004", true, 0)]
+    [InlineData(1, "S01-0004", false, 0)]
+    [InlineData(0, "S01-0002", false, 1)]
+    [InlineData(1, "S01-0002", true, 1)]
+    [InlineData(0, "S01-0002", true, 2)]
+    [InlineData(1, "S01-0002", false, 2)]
+    [InlineData(0, "S01-0116", true, 0)]
+    [InlineData(1, "S01-0116", false, 0)]
+    [InlineData(0, "S02-0504", true, 0)]
+    [InlineData(1, "S02-0504", false, 0)]
+    public void DivinityRestrictsOnlyRecoveryToOlympusAndKeepsTheDeclaredBattlefield(
+        int actor, string id, bool fromHand, int negateSegment)
+    {
+        var g = Create(actor, "S02-05D1");
+        var p = g.State.Players[actor];
+        int other = 1 - actor;
+        int destination = id == "S01-0004" ? other : actor;
+        for (int i = 0; i < 2; i++)
+            p.Morale.Add(new() { CardId = "S02-05C1", InstanceId = $"god-{i}", IsGodPower = true });
+        p.Graveyard.Add(Card("S02-0522", "recover", actor));
+        p.Graveyard.Add(Card("S01-0003", "foreign", actor));
+        p.Hand.Add(Card("S02-0501", "expensive", actor));
+        (fromHand ? p.Hand : p.Graveyard).Add(Card(id, "unit", actor));
+        if (negateSegment != 0)
+        {
+            var trap = Card("S01-0016", "defense", other);
+            trap.Hidden = true;
+            trap.SetRound = 1;
+            g.State.Players[other].Field[1][1] = trap;
+            g.State.Players[other].Hand.Add(Card("S01-0002", "discard", other));
+        }
+        Send(ref g, actor, new("activateAbility", $"master-{actor}", Ability: "divinityPower"), true);
+        for (int i = 0; !Idle(g); i++)
+        {
+            Assert.True(i < 24);
+            var q = Assert.Single(g.State.PendingPrompts);
+            string choice;
+            if (q.Kind == "response")
+            {
+                var flow = g.State.EffectStack.Single(s => s.StackItemId == q.StackItemId).Data.GetValueOrDefault("atomicFlow");
+                choice = q.ValidChoices.Contains("defense") && (negateSegment == 1 && flow == "divinity-recover"
+                    || negateSegment == 2 && flow == "divinity-entry") ? "defense" : "pass";
+            }
+            else if (q.ValidChoices.Contains("recover"))
+            {
+                Assert.DoesNotContain("foreign", q.ValidChoices);
+                choice = "recover";
+            }
+            else if (q.ValidChoices.Contains("foreign"))
+            {
+                Assert.DoesNotContain("expensive", q.ValidChoices);
+                Assert.Contains("unit", q.ValidChoices);
+                choice = "unit";
+            }
+            else choice = new[] { "mode:recover", "unit", $"battlefield:{destination}", "0:0", "discard" }
+                .FirstOrDefault(q.ValidChoices.Contains) ?? throw new Xunit.Sdk.XunitException(string.Join(",", q.ValidChoices));
+            var command = Resolve(q, choice);
+            RejectWithoutMutation(g, 1 - q.PlayerIndex, command);
+            Send(ref g, q.PlayerIndex, command, true);
+            RejectWithoutMutation(g, q.PlayerIndex, command);
+        }
+        p = g.State.Players[actor];
+        Assert.Equal(negateSegment != 1, p.Hand.Any(c => c.InstanceId == "recover"));
+        Assert.Equal(negateSegment != 0, g.State.Players[other].Graveyard.Any(c => c.InstanceId == "discard"));
+        Assert.All(p.Morale, m => Assert.True(m.Tapped && !m.IsGodPower));
+        if (negateSegment == 2)
+        {
+            Assert.Null(g.State.Players[destination].Field[0][0]);
+            Assert.Contains(fromHand ? p.Hand : p.Graveyard, c => c.InstanceId == "unit");
+        }
+        else
+        {
+            var unit = g.State.Players[destination].Field[0][0];
+            Assert.Equal("unit", unit?.InstanceId);
+            Assert.Equal(actor, unit!.OwnerIndex);
+            Assert.DoesNotContain(p.Hand.Concat(p.Graveyard), c => c.InstanceId == "unit");
+        }
+    }
+
+    [Theory]
+    [InlineData(0, false, false)]
+    [InlineData(1, false, false)]
+    [InlineData(0, false, true)]
+    [InlineData(1, false, true)]
+    [InlineData(0, true, false)]
+    [InlineData(1, true, false)]
+    [InlineData(0, true, true)]
+    [InlineData(1, true, true)]
+    public void InfiltratorEntryBelongsToBattlefieldControllerButOwnerPaysAndDraws(
+        int owner, bool across, bool counter)
+    {
+        int controller = across ? 1 - owner : owner;
+        int responder = 1 - controller;
+        var g = Create(owner);
+        var spy = Card("S01-0004", "spy", owner);
+        g.State.Players[owner].Hand.Add(spy);
+        Fund(g.State.Players[owner], spy.Cost + 2);
+        foreach (var p in g.State.Players)
+        {
+            var pit = Card("S01-0018", $"pit-{p.PlayerIndex}", p.PlayerIndex);
+            pit.Hidden = true;
+            pit.SetRound = 1;
+            p.Field[1][0] = pit;
+        }
+
+        Send(ref g, owner, new("playCard", "spy", Row: 0, Slot: 0, TargetPlayerIndex: controller), true);
+        var entry = Assert.Single(g.State.EffectStack);
+        Assert.Equal("enter", entry.Trigger);
+        Assert.Equal(controller, entry.Controller);
+        bool offered = false;
+        for (int i = 0; !Idle(g); i++)
+        {
+            Assert.True(i < 12);
+            var q = Assert.Single(g.State.PendingPrompts);
+            Assert.DoesNotContain($"pit-{controller}", q.ValidChoices);
+            bool mayRespond = q.ValidChoices.Contains($"pit-{responder}");
+            if (mayRespond)
+            {
+                Assert.Equal(responder, q.PlayerIndex);
+                Assert.False(offered);
+                offered = true;
+            }
+            var command = Resolve(q, mayRespond && counter ? $"pit-{responder}" : "pass");
+            RejectWithoutMutation(g, 1 - q.PlayerIndex, command);
+            Send(ref g, q.PlayerIndex, command, true);
+            RejectWithoutMutation(g, q.PlayerIndex, command);
+        }
+        Assert.True(offered);
+        Assert.Equal(2, g.State.Players[owner].Morale.Count(c => !c.Tapped));
+        Assert.Equal(owner, g.State.Players[controller].Field[0][0]!.OwnerIndex);
+        Assert.Equal(!counter, g.State.Players[controller].Field[0][0]!.Tapped);
+        Assert.Equal(counter, g.State.Players[responder].Graveyard.Any(c => c.InstanceId == $"pit-{responder}"));
+        Assert.True(g.State.Players[controller].Field[1][0]!.Hidden);
+
+        Send(ref g, owner, new("activateAbility", "spy", Ability: "destroyInfiltrator"), true);
+        Drain(ref g);
+        Assert.Null(g.State.Players[controller].Field[0][0]);
+        Assert.Single(g.State.Players[owner].Graveyard, c => c.InstanceId == "spy");
+        Assert.Single(g.State.Players[owner].Hand);
+        Assert.Empty(g.State.Players[1 - owner].Hand);
+        Assert.DoesNotContain(g.State.Players[owner].Morale, m => !m.Tapped);
+    }
+
+    [Theory]
     [InlineData(0, false)]
     [InlineData(1, false)]
     [InlineData(0, true)]

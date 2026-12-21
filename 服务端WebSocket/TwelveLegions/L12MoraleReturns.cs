@@ -287,24 +287,7 @@ public sealed partial class L12GameEngine
             {
                 if (data.GetValueOrDefault("card") is not { Length: > 0 } recruit) { FinishStackItem(item); break; }
                 item.Data["revealed"] = recruit;
-                var promptData = new Dictionary<string, string>
-                {
-                    ["action"] = "lijing-slot", ["previewCardId"] = recruit,
-                    ["previewPresentation"] = "handled-card",
-                };
-                var recruitCard = player.Library.FirstOrDefault(card => card.InstanceId == recruit);
-                if (recruitCard is not null) AddPromptCardData(promptData, recruitCard);
-                var recruitName = recruitCard?.Name ?? "展示的军团";
-                var slotConsequences = EmptySlots(player).ToDictionary(
-                    slot => slot,
-                    slot => $"让〈{recruitName}〉活跃登场到{PlayerBattlefieldSlotLabel(item.Controller, item.Controller, int.Parse(slot.Split(':')[0]), int.Parse(slot.Split(':')[1]))}。",
-                    StringComparer.OrdinalIgnoreCase);
-                CreatePrompt(item.Controller, "slot", "请直接点击战场上的高亮空位，使展示的军团活跃登场", EmptySlots(player), 1, 1,
-                    "card-effect", item.StackItemId,
-                    data: WithPromptNarrative(promptData,
-                        new(item.SourceName, $"〈{item.SourceName}〉已展示〈{recruitName}〉，现在需要为其选择登场位置。",
-                            "请选择我方战场上的1个高亮空位；确认后该军团将活跃登场。",
-                            L12PromptWaitingAction.PositionSelection, slotConsequences)));
+                PromptLiJingRecruit(item);
                 break;
             }
             case "free-tactic":

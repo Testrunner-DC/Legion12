@@ -1151,14 +1151,10 @@ public sealed partial class L12GameEngine
             {
                 var entryId = PublicTriggerDeclared(item, "entryCard");
                 var slot = PublicTriggerDeclared(item, "entrySlot");
-                var valid = !string.IsNullOrWhiteSpace(entryId) && !string.IsNullOrWhiteSpace(slot)
-                    && player.Hand.Any(card => card.InstanceId == entryId && card.CardType == "legion"
-                        && L12StructuredCardRules.CurrentCostAtMost(card, 4)
-                        && L12StructuredCardRules.HasFaction(player, card, "tianting"))
-                    && EmptySlots(player).Contains(slot, StringComparer.OrdinalIgnoreCase);
-                if (valid)
-                    SummonFromHand(player, entryId, slot, tapped: false);
-                else
+                var battlefield = DeclaredEntryBattlefield(item.Controller, StarterDeclaredOne(item, "entryBattlefield"));
+                if (battlefield is null || !TrySummonFromHand(player, entryId, slot, tapped: false, battlefield,
+                        card => L12StructuredCardRules.CurrentCostAtMost(card, 4)
+                            && L12StructuredCardRules.HasFaction(player, card, "tianting")))
                     AddEvent("effect-failed", item.Controller,
                         "暗度陈仓已发动，但选择的军团或登场位置在结算前失效；已返还的士气不返还");
                 FinishStackItem(item);

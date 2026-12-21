@@ -146,10 +146,10 @@ public sealed partial class L12GameEngine
             {
                 if (source.Tapped) return CommandResult.Reject("凌霄宝殿必须为活跃状态");
                 var reviveChoices = new List<string> { "mode:none" };
-                if (EmptySlots(player).Any())
-                    reviveChoices.AddRange(player.Graveyard.Where(card => card.CardType == "legion"
-                            && L12StructuredCardRules.HasFaction(player, card, "tianting"))
-                        .Select(card => card.InstanceId));
+                reviveChoices.AddRange(player.Graveyard.Where(card => card.CardType == "legion"
+                        && L12StructuredCardRules.HasFaction(player, card, "tianting")
+                        && EffectEntryBattlefieldChoices(playerIndex, card).Any())
+                    .Select(card => card.InstanceId));
                 if (!PublicLegions(enemy).Any(card => card.HasPrintedCost && card.CurrentCost >= 0
                         && player.Morale.Count >= card.CurrentCost))
                     return CommandResult.Reject("没有士气足以返还其费用的合法敌方军团");
@@ -210,9 +210,7 @@ public sealed partial class L12GameEngine
                 var damageChoices = enemies.Count == 0 ? new List<string> { "mode:none" } : enemies;
                 var grave = player.Graveyard.Where(card => L12StructuredCardRules.HasFaction(player, card, "olympus"))
                     .Select(card => card.InstanceId).ToList();
-                var entry = player.Hand.Concat(player.Graveyard)
-                    .Where(card => L12StructuredCardRules.HasFaction(player, card, "olympus")
-                        && card.CardType == "legion" && L12StructuredCardRules.CurrentCostAtMost(card, 4))
+                var entry = DivinityEntryCandidates(player)
                     .Select(card => card.InstanceId).Distinct(StringComparer.OrdinalIgnoreCase).Prepend("mode:none").ToList();
                 var steps = new List<L12ActivationSelectionStep>
                 {

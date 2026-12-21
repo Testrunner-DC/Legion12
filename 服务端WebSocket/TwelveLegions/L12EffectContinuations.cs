@@ -124,6 +124,7 @@ public sealed partial class L12GameEngine
                 break;
             }
             case "lijing-choice": ContinueLiJingChoice(item, chosen[0]); break;
+            case "lijing-battlefield": PromptLiJingRecruit(item, chosen[0]); break;
             case "lijing-slot": CompleteLiJingRecruit(item, chosen[0]); break;
             case "reorder-order":
                 if (command.TopCardInstanceIds is not null || command.BottomCardInstanceIds is not null)
@@ -408,7 +409,7 @@ public sealed partial class L12GameEngine
         item.Data["revealed"] = top.InstanceId;
         var choices = new List<string> { "top", "bottom" };
         if (top.CardType == "legion" && L12StructuredCardRules.HasFaction(player, top, "tianting") && L12StructuredCardRules.CurrentCostAtMost(top, 5)
-            && CanReturnMorale(player, 1) && EmptySlots(player).Any())
+            && CanReturnMorale(player, 1) && EffectEntryBattlefieldChoices(item.Controller, top).Any())
             choices.Add("recruit");
         var data = new Dictionary<string, string>
         {
@@ -440,12 +441,59 @@ public sealed partial class L12GameEngine
         BeginEffectMoraleReturn(item, 1, "lijing-recruit", new() { ["card"] = card.InstanceId });
     }
 
+    private void PromptLiJingRecruit(L12StackItem item, string? choice = null)
+    {
+        var player = State.Players[item.Controller];
+        var card = player.Library.FirstOrDefault(candidate => candidate.InstanceId == item.Data["revealed"]);
+        if (card is null) { FinishStackItem(item); return; }
+        var fields = EffectEntryBattlefieldChoices(item.Controller, card).ToArray();
+        var data = new Dictionary<string, string>
+        {
+            ["previewCardId"] = card.InstanceId, ["previewPresentation"] = "handled-card",
+        };
+        AddPromptCardData(data, card);
+        if (choice is null && fields.Length > 1)
+        {
+            data["action"] = "lijing-battlefield";
+            foreach (var index in fields)
+                data[EffectEntryBattlefieldChoice(index)] = $"{State.Players[index].Name}的战场";
+            CreatePrompt(item.Controller, "option", $"李靖：选择〈{card.Name}〉登场的战场",
+                fields.Select(EffectEntryBattlefieldChoice), 1, 1, "card-effect", item.StackItemId, data: data);
+            return;
+        }
+        var battlefield = choice is null && fields.Length == 1 ? fields[0] : ParseEffectEntryBattlefieldChoice(choice);
+        if (battlefield is not int destination || !fields.Contains(destination))
+        {
+            RecordPromptContinuationFailure(item, "李靖已声明的战场无法登场；展示卡保留在原区域", card);
+            FinishStackItem(item);
+            return;
+        }
+        item.Data["entryBattlefield"] = EffectEntryBattlefieldChoice(destination);
+        data["action"] = "lijing-slot";
+        data["targetPlayerIndex"] = destination.ToString();
+        var slots = EmptySlots(State.Players[destination]).ToArray();
+        var consequences = slots.ToDictionary(slot => slot, slot =>
+        {
+            var (row, column) = ParseSlot(slot);
+            return $"让〈{card.Name}〉活跃登场到{PlayerBattlefieldSlotLabel(item.Controller, destination, row, column)}。";
+        }, StringComparer.OrdinalIgnoreCase);
+        CreatePrompt(item.Controller, "slot", "请直接点击战场上的高亮空位，使展示的军团活跃登场", slots, 1, 1,
+            "card-effect", item.StackItemId,
+            data: WithPromptNarrative(data,
+                new(item.SourceName, $"〈{item.SourceName}〉已展示〈{card.Name}〉，现在需要为其选择登场位置。",
+                    "请选择指定战场上的1个高亮空位；确认后该军团将活跃登场。",
+                    L12PromptWaitingAction.PositionSelection, consequences)));
+    }
+
     private void CompleteLiJingRecruit(L12StackItem item, string slotChoice)
     {
         var player = State.Players[item.Controller];
         var card = player.Library.FirstOrDefault(candidate => candidate.InstanceId == item.Data["revealed"]);
         if (card is null) { FinishStackItem(item); return; }
-        if (!TrySummonFromAnyPrivateZone(player, item.Controller, card.InstanceId, slotChoice,
+        var field = DeclaredEntryBattlefield(item.Controller, item.Data.GetValueOrDefault("entryBattlefield"));
+        if (field is null || !L12StructuredCardRules.HasFaction(player, card, "tianting")
+            || !L12StructuredCardRules.CurrentCostAtMost(card, 5)
+            || !TrySummonFromAnyPrivateZone(player, field.Value, card.InstanceId, slotChoice,
                 tapped: false, presentationOwner: item))
             RecordPromptContinuationFailure(item, "李靖已声明的登场位置已失效；展示卡保留在原区域", card);
         FinishStackItem(item);

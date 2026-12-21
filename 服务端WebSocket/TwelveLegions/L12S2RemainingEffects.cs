@@ -2,6 +2,11 @@ namespace TwelveLegions.Server;
 
 public sealed partial class L12GameEngine
 {
+    // 只有回收段要求【奥林匹斯】。登场段在声明和结算时都只查手牌、墓地。
+    private static IEnumerable<L12CardInstance> DivinityEntryCandidates(L12PlayerState player)
+        => player.Hand.Concat(player.Graveyard).Where(card => card.CardType == "legion"
+            && L12StructuredCardRules.CurrentCostAtMost(card, 4));
+
     private CommandResult? TryBeginS2RemainingAbility(int playerIndex, L12CardInstance source, string ability)
     {
         var player = State.Players[playerIndex];
@@ -119,16 +124,17 @@ public sealed partial class L12GameEngine
             case "hippolytaRevive" when source.CardId == "S02-0510":
             {
                 if (source.Tapped) return CommandResult.Reject("希波吕忒必须为活跃状态");
-                var grave = player.Graveyard.Where(card => L12StructuredCardRules.HasFaction(player, card, "olympus")
-                        && card.CardType == "legion" && L12StructuredCardRules.CurrentCostAtMost(card, 4))
-                    .Select(card => card.InstanceId).ToList();
-                if (player.Hand.Count == 0 || grave.Count == 0 || !EmptySlots(player).Any())
+                var grave = HippolytaReviveCandidates(player).Select(card => card.InstanceId).ToList();
+                if (player.Hand.Count == 0 || grave.Count == 0)
                     return CommandResult.Reject("需要手牌、墓地中费用不高于4的【奥林匹斯】军团和空战场位置");
                 return BeginPendingActivationSequence(playerIndex, source, ability,
                 [
                     new L12ActivationSelectionStep { Kind = "hand-card", Text = "希波吕忒：选择弃置1张手牌", ValidChoices = player.Hand.Select(card => card.InstanceId).ToList(), IsCostSelection = true },
-                    new L12ActivationSelectionStep { Kind = "grave-card", Text = "选择墓地1张费用不高于4的【奥林匹斯】军团", ValidChoices = grave },
-                    new L12ActivationSelectionStep { Kind = "slot", Text = "选择该军团活跃登场的位置", ValidChoices = EmptySlots(player).ToList() },
+                    PublicActiveStep("grave-card", "entryCard", "选择墓地1张费用不高于4的【奥林匹斯】军团", grave),
+                    PublicActiveStep("effect-entry-battlefield", "entryBattlefield", "选择该军团登场的战场",
+                        ["dynamic"], referenceKey: "entryCard"),
+                    PublicActiveStep("effect-entry-slot", "entrySlot", "选择该军团活跃登场的位置",
+                        ["dynamic"], referenceKey: "entryCard"),
                 ]);
             }
             default:
@@ -223,14 +229,10 @@ public sealed partial class L12GameEngine
                         : null;
                     var noEntry = declared.Length == 3 && declared[2] == "mode:none";
                     var entry = declared.Length == 5
-                        ? player.Hand.Concat(player.Graveyard).FirstOrDefault(card => card.InstanceId == declared[2]
-                            && L12StructuredCardRules.HasFaction(player, card, "olympus")
-                            && card.CardType == "legion" && L12StructuredCardRules.CurrentCostAtMost(card, 4))
+                        ? DivinityEntryCandidates(player).FirstOrDefault(card => card.InstanceId == declared[2])
                         : null;
-                    var battlefield = entry is null ? null : ParseEffectEntryBattlefieldChoice(declared[3]);
-                    var (row, slot) = entry is null ? (-1, -1) : ParseSlot(declared[4]);
-                    if (recover is null || !noEntry && (entry is null || battlefield != playerIndex
-                            || row is < 0 or > 1 || slot is < 0 or > 2 || player.Field[row][slot] is not null))
+                    if (recover is null || !noEntry && (entry is null
+                            || !IsDeclaredEntrySlotLegal(player, entry, declared[3], declared[4])))
                         return CommandResult.Reject("诸神巅的回收卡牌或登场声明已失效");
                     data["recover"] = recover.InstanceId;
                     if (entry is not null)
@@ -246,6 +248,7 @@ public sealed partial class L12GameEngine
                     if (entry is not null)
                     {
                         compositeDeclaration["entryCard"] = [entry.InstanceId];
+                        compositeDeclaration["entryBattlefield"] = [declared[3]];
                         compositeDeclaration["entrySlot"] = [declared[4]];
                     }
                     data = CompositeFirstSegmentData("active:S02-05D1:divinityRecover", compositeDeclaration);
@@ -313,19 +316,21 @@ public sealed partial class L12GameEngine
             case "hippolytaRevive" when source.CardId == "S02-0510":
             {
                 var declared = SplitDeclared(target);
-                if (declared.Length != 3 || source.Tapped)
+                if (declared.Length is not (3 or 4) || source.Tapped)
                     return CommandResult.Reject("希波吕忒必须为活跃状态且声明完整");
+                var field = declared.Length == 4 ? declared[2] : EffectEntryBattlefieldChoice(playerIndex);
                 var discard = player.Hand.FirstOrDefault(card => card.InstanceId == declared[0]);
                 var revive = player.Graveyard.FirstOrDefault(card => card.InstanceId == declared[1]
                     && L12StructuredCardRules.HasFaction(player, card, "olympus")
                     && card.CardType == "legion" && L12StructuredCardRules.CurrentCostAtMost(card, 4));
-                if (discard is null || revive is null || !EmptySlots(player).Contains(declared[2]))
+                if (discard is null || revive is null || !IsDeclaredEntrySlotLegal(player, revive, field, declared[^1]))
                     return CommandResult.Reject("选择的卡牌或位置已失效；费用未支付");
                 if (!TryConsumeMorale(player, 3)) return CommandResult.Reject("需要3张活跃士气");
                 source.Tapped = true; player.Hand.Remove(discard); ResetCardForPrivateZone(discard); player.Graveyard.Add(discard);
                 PushEffect(playerIndex, source, "active", "主动休整效果", data: new Dictionary<string, string>
                 {
-                    ["ability"] = ability, ["revive"] = revive.InstanceId, ["slot"] = declared[2],
+                    ["ability"] = ability, ["revive"] = revive.InstanceId, ["slot"] = declared[^1],
+                    ["entryBattlefield"] = field,
                 });
                 return CommandResult.Ok();
             }
@@ -333,6 +338,11 @@ public sealed partial class L12GameEngine
                 return null;
         }
     }
+
+    private IEnumerable<L12CardInstance> HippolytaReviveCandidates(L12PlayerState player)
+        => player.Graveyard.Where(card => card.CardType == "legion" && L12StructuredCardRules.CurrentCostAtMost(card, 4)
+            && L12StructuredCardRules.HasFaction(player, card, "olympus")
+            && EffectEntryBattlefieldChoices(player.PlayerIndex, card).Any());
 
     private bool TryResolveS2RemainingAbility(L12StackItem item, L12CardInstance? source, string ability)
     {
@@ -445,11 +455,9 @@ public sealed partial class L12GameEngine
                     }
                     var entry = CompositeDeclared(item, "entryCard").SingleOrDefault();
                     var slot = CompositeDeclared(item, "entrySlot").SingleOrDefault();
-                    if (string.IsNullOrWhiteSpace(entry) || string.IsNullOrWhiteSpace(slot)
-                        || !TrySummonFromAnyPrivateZone(player, item.Controller, entry, slot,
-                            tapped: false, presentationOwner: item))
-                        AddEvent("effect-cancelled", item.Controller,
-                            "诸神巅选择的军团或位置已失效；该军团不登场，已支付神力不恢复");
+                    var field = CompositeDeclared(item, "entryBattlefield").SingleOrDefault();
+                    ResolveDeclaredLegionEntry(item, entry, slot, DeclaredEntryBattlefield(item.Controller, field),
+                        DivinityEntryCandidates(player));
                     FinishStackItem(item);
                     return true;
                 }
@@ -477,6 +485,7 @@ public sealed partial class L12GameEngine
             {
                 var reviveId = item.Data.GetValueOrDefault("revive");
                 var slot = item.Data.GetValueOrDefault("slot");
+                var field = DeclaredEntryBattlefield(item.Controller, item.Data.GetValueOrDefault("entryBattlefield"));
                 var revive = player.Graveyard.FirstOrDefault(card => card.InstanceId == reviveId
                     && card.CardType == "legion"
                     && L12StructuredCardRules.CurrentCostAtMost(card, 4)
@@ -484,11 +493,11 @@ public sealed partial class L12GameEngine
                 if (revive is null)
                     RecordTargetSettlementFailure(item, reviveId,
                         "所选军团已离开墓地、当前费用高于4或失去有效【奥林匹斯】特征；主动休整、士气与弃牌费用不返还");
-                else if (string.IsNullOrWhiteSpace(slot)
-                         || !EmptySlots(player).Contains(slot, StringComparer.OrdinalIgnoreCase))
+                else if (field is null || string.IsNullOrWhiteSpace(slot)
+                         || !IsDeclaredEntrySlotLegal(player, revive, item.Data.GetValueOrDefault("entryBattlefield"), slot))
                     RecordTargetSettlementFailure(item, slot,
                         "已声明的活跃登场位置不再为空；主动休整、士气与弃牌费用不返还");
-                else if (!TrySummonFromAnyPrivateZone(player, item.Controller, revive.InstanceId, slot,
+                else if (!TrySummonFromAnyPrivateZone(player, field.Value, revive.InstanceId, slot,
                              tapped: false, presentationOwner: item))
                     RecordTargetSettlementFailure(item, reviveId,
                         "所选军团或登场位置在最终区域事务中失效；主动休整、士气与弃牌费用不返还");
@@ -701,11 +710,14 @@ public sealed partial class L12GameEngine
 
     private const string CompositeTacticActivationSource = "compositeTacticActivationSource";
 
+    // 发动和结算共用战术入口。后续奖励与木马到期均不属于新的战术发动。
+    private static bool IsTacticActivation(L12StackItem item, L12CardInstance source)
+        => source.CardType == "tactic"
+            && item.Trigger is "play" or "reaction" or "s2-reaction" or "response-negate" or "trojan-after-attack";
+
     private void ObserveDeclaredTacticEffect(L12StackItem item, L12CardInstance source)
     {
-        if (source.CardType != "tactic"
-            || item.Trigger is not ("play" or "reaction" or "s2-reaction" or "response-negate" or "trojan-after-attack"))
-            return;
+        if (!IsTacticActivation(item, source)) return;
         // Composite continuations carry this receipt through their existing data
         // copy. Bind it to the real source, not a boolean: a generated child tactic
         // may inherit its parent's data but is still a separate card activation.

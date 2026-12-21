@@ -297,6 +297,11 @@ public sealed partial class L12GameEngine
                 activation.CurrentStep++;
                 continue;
             }
+            if (SkipUnaffordableShownLegionTargets(activation, pendingStep))
+            {
+                activation.CurrentStep++;
+                continue;
+            }
             if (pendingStep.SkipWhenReferenceIsNone
                 && pendingStep.ReferenceDeclarationKey is { } referenceKey
                 && activation.DeclaredValues.GetValueOrDefault(referenceKey, [])
@@ -1577,7 +1582,11 @@ public sealed partial class L12GameEngine
     {
         var battlefield = State.Players[targetPlayerIndex];
         var choices = EmptySlots(battlefield).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (step.ReferenceDeclarationKey is { } referenceKey)
+        // 战场声明引用登场军团。能腾出的格位则由后续位置声明所引用的费用决定。
+        var slotStep = step.Kind == "effect-entry-battlefield"
+            ? activation.SelectionSteps.FirstOrDefault(candidate => candidate.Kind == "prospective-entry-slot")
+            : null;
+        if ((slotStep ?? step).ReferenceDeclarationKey is { } referenceKey)
         {
             foreach (var id in activation.DeclaredValues.GetValueOrDefault(referenceKey, []))
                 if (FindOnField(battlefield, id, out var row, out var slot) is not null)
@@ -1749,7 +1758,7 @@ public sealed partial class L12GameEngine
         var player = State.Players[item.Controller];
         var paid = int.TryParse(item.Data.GetValueOrDefault("paid"), out var parsed) ? parsed : 0;
         var reviveId = item.Data.GetValueOrDefault("entryCard");
-        var battlefield = ParseEffectEntryBattlefieldChoice(item.Data.GetValueOrDefault("entryBattlefield"));
+        var battlefield = DeclaredEntryBattlefield(item.Controller, item.Data.GetValueOrDefault("entryBattlefield"));
         var slotChoice = item.Data.GetValueOrDefault("entrySlot");
         var revive = player.Graveyard.FirstOrDefault(card => card.InstanceId == reviveId
             && card.CardType == "legion" && L12StructuredCardRules.HasFaction(player, card, "tianting")
@@ -1757,11 +1766,11 @@ public sealed partial class L12GameEngine
         if (revive is null)
             RecordTargetSettlementFailure(item, reviveId,
                 "所选【天廷】军团已离开墓地、当前费用超过已返还士气数或失去有效【天廷】特征；主动休整与已返还士气不恢复");
-        else if (battlefield != item.Controller || string.IsNullOrWhiteSpace(slotChoice)
-                 || !EmptySlots(player).Contains(slotChoice, StringComparer.OrdinalIgnoreCase))
+        else if (battlefield is null || string.IsNullOrWhiteSpace(slotChoice)
+                 || !IsDeclaredEntrySlotLegal(player, revive, item.Data.GetValueOrDefault("entryBattlefield"), slotChoice))
             RecordTargetSettlementFailure(item, slotChoice,
-                "已声明的我方活跃登场位置失效；主动休整与已返还士气不恢复");
-        else if (!TrySummonFromAnyPrivateZone(player, item.Controller, revive.InstanceId,
+                "已声明的活跃登场位置失效；主动休整与已返还士气不恢复");
+        else if (!TrySummonFromAnyPrivateZone(player, battlefield.Value, revive.InstanceId,
                      slotChoice, tapped: false, presentationOwner: item))
             RecordTargetSettlementFailure(item, reviveId,
                 "所选【天廷】军团或登场位置在最终区域事务中失效；主动休整与已返还士气不恢复");

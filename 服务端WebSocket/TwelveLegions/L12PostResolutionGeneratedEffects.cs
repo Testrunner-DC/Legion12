@@ -161,8 +161,8 @@ public sealed partial class L12GameEngine
             ("ST02-M1", "horusRevive")
                 when !player.Graveyard.Any(card => card.CardType == "legion"
                     && card.CurrentTroops <= 2000
-                    && L12StructuredCardRules.HasFaction(player, card, "taiyangcheng"))
-                    || !EmptySlots(player).Any()
+                    && L12StructuredCardRules.HasFaction(player, card, "taiyangcheng")
+                    && EffectEntryBattlefieldChoices(player.PlayerIndex, card).Any())
                 => "墓地没有合法的【太阳城】军团或战场没有空位",
             _ => null,
         };

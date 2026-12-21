@@ -167,6 +167,135 @@ public sealed class HerculesPromotionResponseChoiceTests
         }
     }
 
+    [Theory]
+    [InlineData(0, "promotion", true)]
+    [InlineData(1, "promotion", true)]
+    [InlineData(0, "promotion", false)]
+    [InlineData(1, "promotion", false)]
+    [InlineData(0, "duat", true)]
+    [InlineData(1, "duat", true)]
+    [InlineData(0, "duat", false)]
+    [InlineData(1, "duat", false)]
+    public void DeclaredKillRechecksTheOriginalTargetAfterCounter(int actor, string action, bool respond)
+    {
+        var game = Create(actor, 1221001);
+        var enemy = game.State.Players[1 - actor];
+        var promotion = action == "promotion";
+        var counter = Card(promotion ? "S02-0106" : "S01-0019", "counter", 1 - actor);
+        counter.Hidden = true;
+        counter.SetRound = game.State.Round - 1;
+        enemy.Field[1][2] = counter;
+        enemy.Field[0][0] = Card("S01-0002", "target", 1 - actor);
+        enemy.Field[0][1] = Card("S01-0002", "twin", 1 - actor);
+        enemy.Library.Insert(0, Card("S01-0116", "top", 1 - actor));
+        if (promotion)
+            BeginPromotedKill(game, actor);
+        else
+        {
+            var owner = game.State.Players[actor];
+            var duat = Card("S01-0221", "source", actor);
+            owner.Hand.Add(duat);
+            for (int i = 0; i < duat.Cost; i++)
+                owner.Morale.Add(new() { InstanceId = $"morale-{i}", CardId = "S01-02C1" });
+            AssertAccepted(game.Handle(actor, new L12Command("playCard", "source")));
+            Resolve(game, "mode:kill");
+        }
+        Resolve(game, "target");
+        var response = Assert.Single(game.State.PendingPrompts);
+        Assert.Equal("response", response.Kind);
+        Assert.Contains("counter", response.ValidChoices);
+        game = Restore(game);
+        Resolve(game, respond ? "counter" : "pass");
+        for (var i = 0; game.State.PendingPrompts.Count != 0; i++)
+        {
+            Assert.True(i < 10);
+            var step = Assert.Single(game.State.PendingPrompts);
+            var choice = step.Kind == "response" ? "pass"
+                : step.ValidChoices.Contains("target") ? "target" : "mode:none";
+            Assert.Contains(choice, step.ValidChoices);
+            Resolve(game, choice);
+        }
+        Assert.Empty(game.State.EffectStack);
+        Assert.Empty(game.State.PendingActivations);
+        var ownerAfter = game.State.Players[actor];
+        enemy = game.State.Players[1 - actor];
+        if (promotion)
+            Assert.Equal("shown", ownerAfter.Library[0].InstanceId);
+        else
+        {
+            Assert.All(ownerAfter.Morale, m => Assert.True(m.Tapped));
+            Assert.Single(ownerAfter.Graveyard, c => c.InstanceId == "source");
+        }
+        Assert.Equal("twin", enemy.Field[0][1]!.InstanceId);
+        Assert.Equal(4, enemy.Field[0][1]!.CurrentCost);
+        Assert.Equal(5000, enemy.Field[0][1]!.Troops);
+        if (respond)
+        {
+            Assert.Single(enemy.Graveyard, c => c.InstanceId == "counter");
+            var target = Assert.IsType<L12CardInstance>(enemy.Field[0][0]);
+            Assert.Equal("target", target.InstanceId);
+            if (promotion) Assert.Equal(5, target.CurrentCost);
+            else Assert.Equal(7000, target.Troops);
+        }
+        else Assert.Single(enemy.Graveyard, c => c.InstanceId == "target");
+        var terminal = Assert.Single(game.CardFactSignals, f => f.CardInstanceId == "source"
+            && f.Data?.GetValueOrDefault("trigger") == (promotion ? "promotion-enter" : "play")
+            && f.Kind is "resolve" or "fizzle");
+        Assert.Equal(respond ? "fizzle" : "resolve", terminal.Kind);
+        if (respond) Assert.Equal("failed", terminal.Data!["resultStatus"]);
+    }
+
+    [Theory]
+    [InlineData(0, "empty")]
+    [InlineData(1, "empty")]
+    [InlineData(0, "expensive")]
+    [InlineData(1, "expensive")]
+    [InlineData(0, "mixed")]
+    [InlineData(1, "mixed")]
+    public void PromotionPaysEvenWithNoAffordableTargetAndOffersOnlyLegalChoices(int actor, string board)
+    {
+        var game = Create(actor, 1221002);
+        var enemy = game.State.Players[1 - actor];
+        if (board != "empty") enemy.Field[0][0] = Card("S01-0001", "expensive", 1 - actor);
+        if (board == "mixed") enemy.Field[0][1] = Card("S01-0002", "target", 1 - actor);
+        BeginPromotedKill(game, actor);
+        if (board == "mixed")
+        {
+            var prompt = Assert.Single(game.State.PendingPrompts);
+            Assert.Contains("target", prompt.ValidChoices);
+            Assert.DoesNotContain("expensive", prompt.ValidChoices);
+            var raw = game.SerializeFullState();
+            Assert.False(game.Handle(actor, new L12Command("resolvePrompt",
+                PromptId: prompt.PromptId, Choice: "expensive")).Accepted);
+            Assert.Equal(raw, game.SerializeFullState());
+            Resolve(game, "target");
+        }
+        if (game.State.PendingPrompts.Count != 0) Resolve(game, "mode:none");
+        Assert.Empty(game.State.PendingPrompts);
+        Assert.Empty(game.State.EffectStack);
+        Assert.Equal("shown", game.State.Players[actor].Library[0].InstanceId);
+        if (board != "empty") Assert.Equal("expensive", enemy.Field[0][0]!.InstanceId);
+        if (board == "mixed") Assert.Single(enemy.Graveyard, c => c.InstanceId == "target");
+    }
+
+    private static void BeginPromotedKill(L12GameEngine game, int actor)
+    {
+        var owner = game.State.Players[actor];
+        owner.Field[0][1] = Card("S02-0502", "base", actor);
+        owner.Hand.Add(Card("S02-0501", "source", actor));
+        owner.Hand.Add(Card("S02-0504", "shown", actor));
+        for (int i = 0; i < 2; i++)
+            owner.Morale.Add(new() { InstanceId = $"power-{i}", CardId = "S02-05C1", IsGodPower = true });
+        AssertAccepted(game.Handle(actor, new L12Command("playCard", "source")));
+        Resolve(game, "base");
+        var order = Assert.Single(game.State.PendingPrompts);
+        string Id(string trigger) => order.ValidChoices.Single(id => order.Data[$"trigger:{id}"] == trigger);
+        AssertAccepted(game.Handle(actor, new L12Command("resolvePrompt",
+            PromptId: order.PromptId, CardInstanceIds: [Id("enter"), Id("promotion-enter")])));
+        Resolve(game, "mode:use");
+        Resolve(game, "shown");
+    }
+
     private static L12GameEngine Create(int activePlayer, int seed)
     {
         var deck = Catalog.DeckAt(0);

@@ -2043,7 +2043,8 @@ public sealed partial class L12GameEngine
         => new()
         {
             PriorityPlayer = priorityPlayer,
-            ConsecutivePasses = 0,
+            // 取消或声明失败没有新效果入栈，沿用同一窗口的让过记录。
+            ConsecutivePasses = State.ResponseWindow?.ConsecutivePasses ?? 0,
             FrozenPlayerResponseModes = State.ResponseWindow?.FrozenPlayerResponseModes is { } modes
                 ? [.. modes] : null,
         };
@@ -2947,8 +2948,7 @@ public sealed partial class L12GameEngine
         var queuedCompositeContinuation = QueueNextCompositeSegment(item, completedSource);
         QueueEffectBlockAuthorityEvent(item, completedSource ?? item.SourceSnapshot);
         var queueExorcistReturn = !queuedCompositeContinuation && !item.Negated
-            && completedSource?.CardType == "tactic"
-            && item.Trigger is "play" or "reaction";
+            && completedSource is not null && IsTacticActivation(item, completedSource);
         State.EffectStack.Remove(item);
         var owner = State.Players[item.Controller];
         var resolving = owner.Resolving.FirstOrDefault(card => card.InstanceId == item.SourceInstanceId);

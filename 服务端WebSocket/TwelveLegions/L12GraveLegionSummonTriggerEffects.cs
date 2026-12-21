@@ -39,9 +39,10 @@ public sealed partial class L12GameEngine
         };
     }
 
-    private static L12CardInstance[] LegalGraveLegionSummonTargets(
+    private L12CardInstance[] LegalGraveLegionSummonTargets(
         L12GraveLegionSummonTriggerSpec spec, L12PlayerState player)
-        => player.Graveyard.Where(card => IsLegalGraveLegionSummonTarget(spec, player, card)).ToArray();
+        => player.Graveyard.Where(card => IsLegalGraveLegionSummonTarget(spec, player, card)
+            && EffectEntryBattlefieldChoices(player.PlayerIndex, card).Any()).ToArray();
 
     private bool TryResolveGraveLegionSummonTrigger(L12StackItem item, L12CardInstance source)
     {
@@ -60,7 +61,10 @@ public sealed partial class L12GameEngine
         }
         var target = player.Graveyard.FirstOrDefault(card => card.InstanceId == entryId
             && IsLegalGraveLegionSummonTarget(spec, player, card));
-        if (target is null || !EmptySlots(player).Contains(slot, StringComparer.OrdinalIgnoreCase))
+        var battlefield = DeclaredDeathSummonBattlefield(item);
+        if (target is null || battlefield is null
+            || !EffectEntryBattlefieldChoices(item.Controller, target).Contains(battlefield.Value)
+            || !EmptySlots(State.Players[battlefield.Value]).Contains(slot, StringComparer.OrdinalIgnoreCase))
         {
             RecordTargetSettlementFailure(item, entryId,
                 $"已选择的墓地军团或登场位置在逆结算后失效（{spec.Name}）");
@@ -68,7 +72,7 @@ public sealed partial class L12GameEngine
             return true;
         }
 
-        _ = TrySummonFromAnyPrivateZone(player, player.PlayerIndex, target.InstanceId, slot,
+        _ = TrySummonFromAnyPrivateZone(player, battlefield.Value, target.InstanceId, slot,
             tapped: false, presentationOwner: item);
         FinishStackItem(item);
         return true;

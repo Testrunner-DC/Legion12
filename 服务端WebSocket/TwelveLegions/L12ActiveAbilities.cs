@@ -738,14 +738,13 @@ public sealed partial class L12GameEngine
                     ? null : "雷神索尔需要我方主宰血量不高于3且无需选择目标";
             case ("ST02-M1", "horusRevive"):
             {
-                var entry = declared.Length == 2
+                var entry = declared.Length is 2 or 3
                     ? player.Graveyard.FirstOrDefault(card => card.InstanceId == declared[0]
                         && card.CardType == "legion" && card.CurrentTroops <= 2000
                         && L12StructuredCardRules.HasFaction(player, card, "taiyangcheng"))
                     : null;
-                var (row, slot) = declared.Length == 2 ? ParseSlot(declared[1]) : (-1, -1);
-                return entry is not null && row is >= 0 and <= 1 && slot is >= 0 and <= 2
-                    && player.Field[row][slot] is null
+                return entry is not null && IsDeclaredEntrySlotLegal(player, entry,
+                    declared.Length == 3 ? declared[1] : null, declared[^1])
                     ? null : "荷鲁斯声明的墓地军团或登场位置已失效";
             }
             case ("S01-02D1", "sunTopThree"):
@@ -811,7 +810,8 @@ public sealed partial class L12GameEngine
                 break;
             case ("ST02-M1", "horusRevive"):
                 declared["entryCard"] = [values[0]];
-                declared["entrySlot"] = [values[1]];
+                if (values.Length == 3) declared["entryBattlefield"] = [values[1]];
+                declared["entrySlot"] = [values[^1]];
                 break;
         }
         return (plan, declared);

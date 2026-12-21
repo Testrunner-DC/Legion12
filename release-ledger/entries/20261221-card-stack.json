@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-card-stack",
+  "date": "2026-12-21",
+  "audience": "players",
+  "title": "跨战场登场、反击响应与结算目标",
+  "changes": [
+    {
+      "category": "card-effects",
+      "text": "无名的渗透者由落位战场的玩家控制，登场效果也由该玩家发动。通过李靖、凌霄宝殿、女武神的召唤、坂本龙马、尼托克丽丝、血斧艾瑞克、希波吕忒、暗度陈仓、荷鲁斯或珀涅罗珀登场时，符合条件即可选择对方战场的合法空位。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12Actions.cs",
+        "服务端WebSocket/TwelveLegions/L12ActiveAbilities.cs",
+        "服务端WebSocket/TwelveLegions/L12CompositeEffectPlans.cs",
+        "服务端WebSocket/TwelveLegions/L12EffectContinuations.cs",
+        "服务端WebSocket/TwelveLegions/L12GameEngine.cs",
+        "服务端WebSocket/TwelveLegions/L12GraveLegionSummonTriggerEffects.cs",
+        "服务端WebSocket/TwelveLegions/L12HandLegionSummonTriggerEffects.cs",
+        "服务端WebSocket/TwelveLegions/L12MoraleReturns.cs",
+        "服务端WebSocket/TwelveLegions/L12PostResolutionGeneratedEffects.cs",
+        "服务端WebSocket/TwelveLegions/L12PublicActiveEffectPlans.cs",
+        "服务端WebSocket/TwelveLegions/L12PublicTriggerEffectPlans.cs",
+        "服务端WebSocket/TwelveLegions/L12RuleKernelIntegration.cs",
+        "服务端WebSocket/TwelveLegions/L12S1ExtendedEffects.cs",
+        "服务端WebSocket/TwelveLegions/L12StarterRemainingEffects.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "奥林匹斯 诸神巅的墓地回收仍限【奥林匹斯】牌。随后登场的军团不限阵营，须来自手牌或墓地且费用不高于4。沙漠君临弃置0张军团时不能召唤未印天灾等级的军团。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12S2RemainingEffects.cs",
+        "服务端WebSocket/TwelveLegions/L12S2FactionEffects.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "阿尔维达、萧何、白沙瓦舞蛇人和珀涅罗珀会重新检查所选军团所在区域。响应中已被弃入墓地的手牌不会被错误召唤。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12S1FactionEffects.cs",
+        "服务端WebSocket/TwelveLegions/L12StarterTargetedEffectPlans.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "赫拉克勒斯·晋升按展示军团的费用选择目标，结算时目标费用超出上限则不击杀。杜阿特之门的击杀目标兵力超过5000时会提示目标失效。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12EnterPublicTriggerPlans.cs",
+        "服务端WebSocket/TwelveLegions/L12S1FactionEffects.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "取消伏击、空城计或戏法师的傀儡的响应选择时，保留此前的让过记录。对方的绝对防御、乾坤 阴或特洛伊木马等战术效果结算后，驱魔道士 陆瑛可以选择回手。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12PromptsAndSetup.cs",
+        "服务端WebSocket/TwelveLegions/L12S2RemainingEffects.cs"
+      ]
+    }
+  ]
+}
