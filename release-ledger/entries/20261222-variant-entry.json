@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "20261222-variant-entry",
+  "date": "2026-12-22",
+  "audience": "players",
+  "title": "房间与匹配玩法提示",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "狂暴、双头龙和主神玩法暂未开放。选择这些玩法时会收到提示，避免误建标准房间或误入匹配队列。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12VariantPolicy.cs",
+        "服务端WebSocket/TwelveLegions/L12WebSocketServer.cs"
+      ]
+    }
+  ]
+}
