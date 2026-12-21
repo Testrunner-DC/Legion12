@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-card-modifier",
+  "date": "2026-12-21",
+  "audience": "players",
+  "title": "重复强化、晋升继承与孙悟空变身",
+  "changes": [
+    {
+      "category": "card-effects",
+      "text": "天下布武的前排进攻加成可累计。连续选择两次免费位移时，每张符合条件的军团各有两次机会，每次移动一格。须佐之男重置后再次强化同一张军团，兵力加成也会累计。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12Actions.cs",
+        "服务端WebSocket/TwelveLegions/L12RuleActions.cs",
+        "服务端WebSocket/TwelveLegions/L12ActiveAbilities.cs",
+        "服务端WebSocket/TwelveLegions/L12GameEngine.cs",
+        "服务端WebSocket/TwelveLegions/L12S2FactionEffects.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "猎神的赐福对同一目标的进攻兵力或震击伤害按每次结算累计。震击仍只触发一次。晋升军团会继承这些强化和雅典娜赋予的主宰伤害加成。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12StarterRemainingEffects.cs",
+        "服务端WebSocket/TwelveLegions/RuleKernel.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "武运在天 铠甲在前的减费累计用于下一张上杉谦信。黄泉之门重置后重复减费也可累计。英灵殿的减费对本回合手牌中的所有阿斯加德军团有效，包括之后抽到和收回的军团。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12S1FactionEffects.cs",
+        "服务端WebSocket/TwelveLegions/L12S2FactionEffects.cs",
+        "服务端WebSocket/TwelveLegions/L12Actions.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "孙悟空返回主宰区时清除作为军团获得的强化和进攻次数。再次变身时按本次返还的士气重新计算兵力。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12S2RemainingEffects.cs"
+      ]
+    }
+  ]
+}

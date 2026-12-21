@@ -111,7 +111,7 @@ public sealed class AbilityProjectionPurityRegressionTests
         Assert.True(Assert.IsType<bool>(returned));
         Assert.Same(wukong, player.MasterLegionState);
         Assert.True(wukong.Tapped);
-        Assert.Equal(1, wukong.AttacksThisTurn);
+        Assert.Equal(0, wukong.AttacksThisTurn);
         var original = CaptureAuthority(game);
         AssertReturnedMasterProjectionIsReadOnly(game, original, owner, wukong.InstanceId);
 
@@ -119,7 +119,7 @@ public sealed class AbilityProjectionPurityRegressionTests
         AssertAuthorityEquals(original, restored);
         var stored = Assert.IsType<L12CardInstance>(restored.State.Players[owner].MasterLegionState);
         Assert.True(stored.Tapped);
-        Assert.Equal(1, stored.AttacksThisTurn);
+        Assert.Equal(0, stored.AttacksThisTurn);
         AssertReturnedMasterProjectionIsReadOnly(restored, original, owner, stored.InstanceId);
     }
 

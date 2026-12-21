@@ -366,16 +366,14 @@ public sealed partial class L12GameEngine
                 }
                 var masterLegion = player.MasterLegionState
                     ?? CreatePlayerCard(source.CardId, $"master-legion-{item.Controller}-{State.TurnSerial}", item.Controller);
+                // 旧检查点的主宰区可能仍保留上次军团化的修正。
+                if (player.MasterLegionState is not null) ResetCardForFieldEntry(masterLegion);
                 player.MasterLegionState = null;
                 masterLegion.OwnerIndex = item.Controller;
                 masterLegion.IsMasterLegion = true;
                 masterLegion.Tapped = false;
                 masterLegion.HasCharge = true;
                 masterLegion.SummonRound = State.Round;
-                // Returning to the master zone keeps the instance. Retire its previous
-                // field layers before assigning a fresh base and applying the new board.
-                L12DerivedStats.ApplyContinuousModifiers(masterLegion, null, 0, State.TurnSerial,
-                    State.TimedTroopsReductionAbsorptionProtocolEnabled);
                 masterLegion.SetTroopsValue = int.Parse(item.Data["count"]) * 1000;
                 masterLegion.Troops = masterLegion.SetTroopsValue.Value;
                 player.Field[row][slot] = masterLegion;
@@ -981,6 +979,10 @@ public sealed partial class L12GameEngine
     {
         if (!CanStoreMasterLegion(owner, card, timing)) return false;
         var returnedSnapshot = CaptureLastKnownSourceSnapshot(card);
+        // 主宰保留实例和休整面，离场前的军团状态只留在触发快照。
+        bool tapped = card.Tapped;
+        ResetCardForPrivateZone(card);
+        card.Tapped = tapped;
         owner.MasterLegionState = card;
         AddEvent("return", owner.PlayerIndex, $"孙悟空在{timing}返回主宰区", card);
         // 上位规则：主宰变为军团后任何情况下离场都返回主宰区（不因天灾改变）；

@@ -1483,13 +1483,15 @@ public sealed partial class L12GameEngine
                 {
                     if (mode == "mode:shock")
                     {
-                        target.ShockDamageBonus = 2000;
+                        target.ShockDamageBonus = (target.ShockDamageBonusUntilTurn == State.TurnSerial
+                            ? target.ShockDamageBonus : 0) + 2000;
                         target.ShockDamageBonusUntilTurn = State.TurnSerial;
                         AddEvent("effect", item.Controller, $"〈{target.Name}〉本回合震击伤害+2000", target);
                     }
                     else
                     {
-                        target.AttackOnlyTroopsBonus = 2000;
+                        target.AttackOnlyTroopsBonus = (target.AttackOnlyTroopsBonusUntilTurn == State.TurnSerial
+                            ? target.AttackOnlyTroopsBonus : 0) + 2000;
                         target.AttackOnlyTroopsBonusUntilTurn = State.TurnSerial;
                         AddEvent("effect", item.Controller, $"〈{target.Name}〉本回合进攻时兵力+2000", target);
                     }
@@ -1639,7 +1641,8 @@ public sealed partial class L12GameEngine
                 && IsFieldLegion(target) && L12StructuredCardRules.HasFaction(player, target, "olympus"))
             {
                 AddTimedModifier(target, 1000, 0, State.TurnSerial, "雅典娜");
-                target.MasterAttackDamageBonus = 1;
+                target.MasterAttackDamageBonus = (target.MasterAttackDamageBonusUntilTurn == State.TurnSerial
+                    ? target.MasterAttackDamageBonus : 0) + 1;
                 target.MasterAttackDamageBonusUntilTurn = State.TurnSerial;
                 applied++;
             }

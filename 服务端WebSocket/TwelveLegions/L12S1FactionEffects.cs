@@ -1465,7 +1465,7 @@ public sealed partial class L12GameEngine
                 FinishStackItem(item);
                 return true;
             }
-            case "valhallaDiscount": player.NextFactionLegionDiscount = Math.Max(player.NextFactionLegionDiscount, 1); FinishStackItem(item); return true;
+            case "valhallaDiscount": AddGrant(player, "valhalla-hand-discount"); FinishStackItem(item); return true;
             case "valhallaRecover":
                 if (AtomicFlowKey(item) == "valhalla-recover")
                 {
@@ -1535,7 +1535,7 @@ public sealed partial class L12GameEngine
                 FinishStackItem(item);
                 return true;
             }
-            case "yomiDiscount": player.NextFactionLegionDiscount = 2; FinishStackItem(item); return true;
+            case "yomiDiscount": player.NextFactionLegionDiscount += 2; FinishStackItem(item); return true;
             case "yomiSweep":
             {
                 switch (item.Data.GetValueOrDefault("atomicFlow"))

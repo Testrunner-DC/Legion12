@@ -380,7 +380,7 @@ public sealed partial class L12GameEngine
         }
         ResolveOnPlayContinuousEffects(playerIndex, card);
         RecalculateContinuousTroops();
-        if (card.CardId == "S01-0403" && player.UsedAbilities.Remove("s2-fortune-next-uesugi"))
+        if (card.CardId == "S01-0403" && ConsumeAllGrants(player, "s2-fortune-next-uesugi"))
         {
             card.HasCharge = true;
             AddEvent("effect", playerIndex, "〈武运在天 铠甲在前〉使〈上杉谦信〉获得冲锋", card);
@@ -693,7 +693,9 @@ public sealed partial class L12GameEngine
         modifier += PrintedEntryCostModifier(playerIndex, card);
         modifier += L12StructuredCardRules.HandPlayCostModifier(player, card);
         if (card.CardId == "S02-0601" && player.S2ArthurDiscountUntilTurn >= State.TurnSerial) modifier -= 3;
-        if (card.CardId == "S01-0403" && player.UsedAbilities.Contains("s2-fortune-next-uesugi")) modifier -= 2;
+        if (card.CardId == "S01-0403") modifier -= 2 * GrantCount(player, "s2-fortune-next-uesugi");
+        if (MatchesEffectiveFactionLegion(player, card, "asgard"))
+            modifier -= GrantCount(player, "valhalla-hand-discount");
         var selfDamageRule = SelfDamageEntryDiscount(card);
         if (useSelfDamageDiscount && selfDamageRule is not null && CanPayMasterDamageCost(player, selfDamageRule.DamageAmount))
             modifier += selfDamageRule.CostAdjustment;
@@ -926,27 +928,28 @@ public sealed partial class L12GameEngine
         var factionAttackBonus = ApplyS1FactionAttackPassives(playerIndex, attacker, row);
         temporaryAttackerTroopsBonus += factionAttackBonus;
         actualAttackerTroopsBonus += Math.Max(0, factionAttackBonus);
-        if (row == 0 && L12StructuredCardRules.HasFaction(State.Players[playerIndex], attacker, "gaotianyuan")
-            && State.Players[playerIndex].UsedAbilities.Contains($"s2-tenka-front-attack:{State.TurnSerial}"))
+        int tenkaBonus = TenkaAttackBonus(State.Players[playerIndex], attacker, row);
+        if (tenkaBonus > 0)
         {
-            temporaryAttackerTroopsBonus += 1000;
-            actualAttackerTroopsBonus += 1000;
-            attacker.Troops += 1000;
+            temporaryAttackerTroopsBonus += tenkaBonus;
+            actualAttackerTroopsBonus += tenkaBonus;
+            attacker.Troops += tenkaBonus;
             AddAttackBuffPlayerLog(playerIndex, attacker,
-                $"天下布武使{attacker.Name}本次前排进攻兵力+1000", "天下布武",
-                $"〈{attacker.Name}〉本次前排进攻兵力+1000");
+                $"天下布武使{attacker.Name}本次前排进攻兵力+{tenkaBonus}", "天下布武",
+                $"〈{attacker.Name}〉本次前排进攻兵力+{tenkaBonus}");
         }
-        if (row == 0 && State.Players[playerIndex].UsedAbilities.Contains($"susano-buff:{attacker.InstanceId}"))
+        int susanoBonus = SusanoAttackBonus(State.Players[playerIndex], attacker, row);
+        if (susanoBonus > 0)
         {
-            temporaryAttackerTroopsBonus += 2000;
-            actualAttackerTroopsBonus += 2000;
-            attacker.Troops += 2000;
+            temporaryAttackerTroopsBonus += susanoBonus;
+            actualAttackerTroopsBonus += susanoBonus;
+            attacker.Troops += susanoBonus;
             var susanoo = State.AttackBuffLogProtocolEnabled
                 ? CreateActiveMasterSource(State.Players[playerIndex], $"master-{playerIndex}")
                 : null;
             AddAttackBuffPlayerLog(playerIndex, attacker,
-                $"须佐之男使 {attacker.Name} 本次前排进攻兵力 +2000", "须佐之男",
-                $"〈{attacker.Name}〉本次前排进攻兵力+2000", susanoo);
+                $"须佐之男使 {attacker.Name} 本次前排进攻兵力 +{susanoBonus}", "须佐之男",
+                $"〈{attacker.Name}〉本次前排进攻兵力+{susanoBonus}", susanoo);
         }
         if (attacker.TsukuyomiFrontMoveBonusTurn == State.TurnSerial
             && attacker.TsukuyomiFrontMoveBonusCount > 0)

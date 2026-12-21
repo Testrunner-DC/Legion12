@@ -48,6 +48,33 @@ public sealed partial class L12GameEngine
         return actions;
     }
 
+    // 保留单次授予的旧键。重复结算按份登记，先消耗最后一份，回合清理沿用 UsedAbilities。
+    private static string GrantKey(string key, int index) => index == 1 ? key : $"{key}:grant-{index}";
+
+    private static int GrantCount(L12PlayerState player, string key)
+    {
+        int count = 0;
+        while (player.UsedAbilities.Contains(GrantKey(key, count + 1))) count++;
+        return count;
+    }
+
+    private static void AddGrant(L12PlayerState player, string key)
+        => player.UsedAbilities.Add(GrantKey(key, GrantCount(player, key) + 1));
+
+    private static bool ConsumeAllGrants(L12PlayerState player, string key)
+    {
+        int count = GrantCount(player, key);
+        for (int i = count; i > 0; i--) player.UsedAbilities.Remove(GrantKey(key, i));
+        return count > 0;
+    }
+
+    private int TenkaAttackBonus(L12PlayerState player, L12CardInstance card, int row)
+        => row == 0 && L12StructuredCardRules.HasFaction(player, card, "gaotianyuan")
+            ? 1000 * GrantCount(player, $"s2-tenka-front-attack:{State.TurnSerial}") : 0;
+
+    private static int SusanoAttackBonus(L12PlayerState player, L12CardInstance card, int row)
+        => row == 0 ? 2000 * GrantCount(player, $"susano-buff:{card.InstanceId}") : 0;
+
     private string TenkaFreeMoveKey(L12CardInstance card)
         => $"s2-tenka-free-move:{card.InstanceId}:{State.TurnSerial}";
 
@@ -55,9 +82,10 @@ public sealed partial class L12GameEngine
         int sourceRow, int targetRow, out string? consumableKey)
     {
         var tenkaKey = TenkaFreeMoveKey(card);
-        if (player.UsedAbilities.Contains(tenkaKey))
+        int remaining = GrantCount(player, tenkaKey);
+        if (remaining > 0)
         {
-            consumableKey = tenkaKey;
+            consumableKey = GrantKey(tenkaKey, remaining);
             return true;
         }
         consumableKey = null;

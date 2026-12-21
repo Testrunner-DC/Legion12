@@ -403,6 +403,14 @@ public static class L12S2ZoneOps
         promoted.HasStrongAttack |= foundation.HasStrongAttack;
         promoted.HasSureHit |= foundation.HasSureHit;
         promoted.HasShock |= foundation.HasShock;
+        promoted.ShockDamageBonus = foundation.ShockDamageBonus;
+        promoted.ShockDamageBonusUntilTurn = foundation.ShockDamageBonusUntilTurn;
+        promoted.AttackOnlyTroopsBonus = foundation.AttackOnlyTroopsBonus;
+        promoted.AttackOnlyTroopsBonusUntilTurn = foundation.AttackOnlyTroopsBonusUntilTurn;
+        promoted.MasterAttackDamageBonus = foundation.MasterAttackDamageBonus;
+        promoted.MasterAttackDamageBonusUntilTurn = foundation.MasterAttackDamageBonusUntilTurn;
+        promoted.TsukuyomiFrontMoveBonusCount = foundation.TsukuyomiFrontMoveBonusCount;
+        promoted.TsukuyomiFrontMoveBonusTurn = foundation.TsukuyomiFrontMoveBonusTurn;
         promoted.AttackNoLossUntilTurn = Math.Max(promoted.AttackNoLossUntilTurn, foundation.AttackNoLossUntilTurn);
         promoted.NextAttackNoLossUses += foundation.NextAttackNoLossUses;
         promoted.ReadyAfterNextKillUntilTurn = Math.Max(promoted.ReadyAfterNextKillUntilTurn,

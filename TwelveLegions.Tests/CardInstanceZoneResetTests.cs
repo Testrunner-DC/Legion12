@@ -449,7 +449,7 @@ public sealed class CardInstanceZoneResetTests
     }
 
     [Fact]
-    public void WukongBattlefieldMasterRoundTripKeepsTheSameRuntimeInstanceAcrossCheckpoint()
+    public void WukongReturnKeepsIdentityButClearsLegionStateAcrossCheckpoint()
     {
         var game = Create("S02-01M1", 92802);
         var player = game.State.Players[0];
@@ -461,15 +461,15 @@ public sealed class CardInstanceZoneResetTests
 
         Assert.True((bool)Invoke(game, "ReturnWukongMasterLegions", player, "测试", false)!);
         Assert.Same(wukong, player.MasterLegionState);
-        Assert.True(wukong.HasStrongAttack);
-        Assert.Equal(4000, wukong.Troops);
+        Assert.False(wukong.HasStrongAttack);
+        Assert.Equal(wukong.BaseTroops, wukong.Troops);
 
         var random = game.RandomState ?? new L12RandomState(1, 1, 2, 3, 4, 0);
         game = L12GameEngine.RestoreCheckpoint(Catalog, game.SerializeFullState(), random,
             game.CardFactSignalSequence, autoPassEmptyResponses: false, concealHiddenResponseAvailability: false);
         Assert.Equal("persistent-wukong", game.State.Players[0].MasterLegionState?.InstanceId);
-        Assert.True(game.State.Players[0].MasterLegionState?.HasStrongAttack);
-        Assert.Equal(4000, game.State.Players[0].MasterLegionState?.Troops);
+        Assert.False(game.State.Players[0].MasterLegionState?.HasStrongAttack);
+        Assert.Equal(wukong.BaseTroops, game.State.Players[0].MasterLegionState?.Troops);
 
         player = game.State.Players[0];
         AddMorale(player, 2);
@@ -480,7 +480,7 @@ public sealed class CardInstanceZoneResetTests
         PassResponses(game);
         var returned = Assert.Single(player.Field[0], card => card?.IsMasterLegion == true)!;
         Assert.Equal("persistent-wukong", returned.InstanceId);
-        Assert.True(returned.HasStrongAttack);
+        Assert.False(returned.HasStrongAttack);
     }
 
     [Fact]
@@ -553,7 +553,7 @@ public sealed class CardInstanceZoneResetTests
             horse.DiscardAtEndOfTurnUntilTurn = game.State.TurnSerial + 1;
             player.Field[1][2] = horse;
         }
-        AddMorale(player, 5);
+        AddMorale(player, 8);
 
         Assert.True(game.Handle(0, new L12Command("activateAbility", "master-0",
             Ability: "wukongTransform")).Accepted);
@@ -566,6 +566,15 @@ public sealed class CardInstanceZoneResetTests
         Assert.Equal(withHorse ? 1000 : 2000, first.CurrentTroops);
         var instanceId = first.InstanceId;
 
+        var march = Card("S01-0118", "wukong-march");
+        player.Hand.Add(march);
+        Assert.True(game.Handle(0, new L12Command("playCard", march.InstanceId)).Accepted);
+        Resolve(game, instanceId);
+        PassResponses(game);
+        if (game.State.PendingPrompts.FirstOrDefault()?.ValidChoices.Contains("mode:none") == true)
+            Resolve(game, "mode:none");
+        PassResponses(game);
+        Assert.Equal(withHorse ? 3000 : 4000, first.CurrentTroops);
         var attack = game.Handle(0, new L12Command("attack", first.InstanceId,
             Target: new L12AttackTarget("master")));
         Assert.True(attack.Accepted, attack.Error);
@@ -574,6 +583,11 @@ public sealed class CardInstanceZoneResetTests
             Assert.True(game.Handle(1, new L12Command("resolveDefense")).Accepted);
         PassResponses(game);
         Assert.Same(first, player.MasterLegionState);
+        Assert.Empty(first.TimedModifiers);
+        Assert.Empty(first.ContinuousTroopsBonusLayers);
+        Assert.False(first.IsMasterLegion);
+        Assert.False(first.HasCharge);
+        Assert.Null(first.SetTroopsValue);
         Assert.True(first.Tapped);
 
         var usageKey = L12ActiveUsageRules.UsageKey("master-0", "S02-01M1", "wukongTransform");
@@ -599,6 +613,7 @@ public sealed class CardInstanceZoneResetTests
         Assert.Equal("斗士", second.EffectiveProfession);
         Assert.True(L12StructuredCardRules.HasProfession(second, 0, "斗士"));
         Assert.Same(first, second);
+        Assert.Empty(second.TimedModifiers);
         Assert.Equal(instanceId, second.InstanceId);
         Assert.False(second.Tapped);
         Assert.True(game.Handle(0, new L12Command("attack", second.InstanceId,

@@ -744,7 +744,7 @@ public sealed partial class L12GameEngine
         }
         if (AtomicFlowKey(item, card) == "fortune-next-uesugi")
         {
-            player.UsedAbilities.Add("s2-fortune-next-uesugi");
+            AddGrant(player, "s2-fortune-next-uesugi");
             AddEvent("effect", item.Controller,
                 "〈武运在天 铠甲在前〉使本回合打出的下一张〈上杉谦信〉费用-2且获得冲锋", card);
             FinishStackItem(item);
@@ -763,13 +763,13 @@ public sealed partial class L12GameEngine
             }
             else if (mode == "mode:front-attack")
             {
-                player.UsedAbilities.Add($"s2-tenka-front-attack:{State.TurnSerial}");
+                AddGrant(player, $"s2-tenka-front-attack:{State.TurnSerial}");
                 AddEvent("effect", item.Controller, "天下布武：本回合我方前排【高天原】军团进攻时兵力+1000", card);
             }
             else
             {
                 foreach (var legion in PublicFactionLegions(player, "gaotianyuan").Where(target => !target.Tapped))
-                    player.UsedAbilities.Add($"s2-tenka-free-move:{legion.InstanceId}:{State.TurnSerial}");
+                    AddGrant(player, $"s2-tenka-free-move:{legion.InstanceId}:{State.TurnSerial}");
                 AddEvent("effect", item.Controller, "天下布武：本回合我方当前所有活跃【高天原】军团各可免费进行1格位移", card);
             }
             FinishStackItem(item);
