@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "id": "20261222-card-origin",
+  "date": "2026-12-22",
+  "audience": "players",
+  "title": "免死后的兵力判定、木马离场和士气费用",
+  "changes": [
+    {
+      "category": "card-effects",
+      "text": "〈宫廷魔术师〉登场时可以选择战场任一排的反击战术。正面置入对方前排的〈特洛伊木马〉也能被选中，离场后进入所有者墓地。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12EnterPublicTriggerPlans.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "〈吕布〉、〈武则天〉、〈花木兰〉、〈墨子〉和〈孙武〉登场时，可以选择神力来返还士气。〈吕布〉返还2张，其余四张各返还1张。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12EnterPublicTriggerPlans.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "〈甲斐姬〉登场后，本回合〈月读〉跟随位移的效果无需消耗1士气。〈傲慢之罪〉要求的额外消耗仍需支付。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12PublicTriggerEffectPlans.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "〈信仰狂热者〉触发〈洛基〉的回血效果时，墓地不足2张也能选择该效果。此时墓地的牌留在原处，主宰增加1点血量。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12PostResolutionGeneratedEffects.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "〈须佐之男〉将〈草薙剑〉变为军团后，免死使其当前兵力变为1000，回合结束时仍以5000兵力结算其他加减效果。〈孙悟空〉触发免死后也保留本次变身的原本兵力，回到主宰区后清除军团状态。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/Models.cs",
+        "服务端WebSocket/TwelveLegions/RuleKernel.cs",
+        "服务端WebSocket/TwelveLegions/L12GameEngine.cs",
+        "服务端WebSocket/TwelveLegions/L12GmCommands.cs"
+      ]
+    },
+    {
+      "category": "card-effects",
+      "text": "〈纷乱箭〉、〈乾坤 阳〉、〈佐佐木小次郎〉、〈光之剑〉、〈芬尼亚传奇〉和〈无眠之夜〉按原本兵力判断目标。原本兵力5000的军团即使因免死变为1000，也不会因此被〈纷乱箭〉击杀。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12CompositeEffectPlans.cs",
+        "服务端WebSocket/TwelveLegions/L12S2UniversalEffects.cs",
+        "服务端WebSocket/TwelveLegions/L12StarterRemainingEffects.cs",
+        "服务端WebSocket/TwelveLegions/L12S2FactionEffects.cs",
+        "服务端WebSocket/TwelveLegions/L12Disasters.cs"
+      ]
+    }
+  ]
+}

@@ -2453,6 +2453,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         card.ContinuousTroopsBonusConsumed = 0;
         card.ContinuousTroopsPenalty = 0;
         card.ContinuousTroopsBonusLayers.Clear();
+        card.PersistentTroopsBeforeOverride = null;
         card.SetTroopsValue = null;
         card.SetTroopsUntilTurn = -1;
         card.HasCharge = false;

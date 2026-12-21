@@ -101,7 +101,6 @@ public sealed class FaithZealotMasterAuditRegressionTests
     [Theory]
     [InlineData("S01-02M3", "medjedDebuff", "对方战场没有可选择的军团")]
     [InlineData("S01-03M1", "valkyrieRecover", "墓地需要至少2张可处理的卡牌")]
-    [InlineData("S01-03M2", "lokiHeal", "墓地需要合计可视为2张的卡牌")]
     [InlineData("S01-04M1", "amaterasuKill", "对方战场没有可选择的军团")]
     [InlineData("S01-04M2", "frontBuff", "当前没有合法的选择对象")]
     [InlineData("S01-04M2", "kusanagi", "圣物区没有〈草薙剑〉")]
@@ -144,13 +143,51 @@ public sealed class FaithZealotMasterAuditRegressionTests
     }
 
     [Fact]
+    public void LokiCycleDiscardingFaithZealotOffersFreeHealWithOnlyTheZealotInGrave()
+    {
+        var game = LokiGame(free: false, count: 0);
+        var player = game.State.Players[0];
+        var zealot = Card("S02-0006", "faith-loki-discard");
+        player.Hand.Add(zealot);
+        player.Library.Add(Card("S01-0001", "faith-loki-drawn"));
+
+        var cycle = game.Handle(0, new L12Command("activateAbility", "master-0", Ability: "lokiCycle"));
+        Assert.True(cycle.Accepted, cycle.Error);
+        PassResponses(game);
+        ResolveMany(game, Prompt(game), zealot.InstanceId);
+        PassResponses(game);
+        Resolve(game, Prompt(game), "mode:use");
+        PassResponses(game);
+
+        var choice = Prompt(game);
+        Assert.Equal("faith-zealot-post-resolution", choice.Continuation);
+        Assert.Equal(zealot.InstanceId, Assert.Single(player.Graveyard).InstanceId);
+        Assert.True(Assert.Single(player.Morale).Tapped);
+        Assert.Contains("lokiHeal", choice.ValidChoices);
+        Assert.False(choice.Data.ContainsKey("disabledChoice:lokiHeal"));
+        var used = player.UsedAbilities.ToArray();
+        Resolve(game, choice, "lokiHeal");
+        PassResponses(game);
+
+        Assert.Equal(6, player.Hp);
+        Assert.Empty(player.Library);
+        Assert.Equal(zealot.InstanceId, Assert.Single(player.Graveyard).InstanceId);
+        Assert.True(Assert.Single(player.Morale).Tapped);
+        Assert.True(player.UsedAbilities.SetEquals(used));
+        Assert.Empty(game.State.PendingPrompts);
+        Assert.Empty(game.State.EffectStack);
+    }
+
+    [Fact]
     public void FreeLokiHealWithEmptyGraveStillHealsWithoutMorale()
     {
         var game = Create(25302);
         var player = game.State.Players[0];
         player.Hp = 5;
 
-        Resolve(game, OpenFaithChoice(game, "S01-03M2"), "lokiHeal");
+        var choice = OpenFaithChoice(game, "S01-03M2");
+        Assert.False(choice.Data.ContainsKey("disabledChoice:lokiHeal"));
+        Resolve(game, choice, "lokiHeal");
         PassResponses(game);
 
         Assert.Equal(6, player.Hp);

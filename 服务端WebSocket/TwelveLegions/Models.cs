@@ -173,6 +173,9 @@ public sealed class L12CardInstance
     /// <summary>本实例可恢复的兵力层身份序列；旧局不分配身份。</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public long TroopsLayerSequence { get; set; }
+    /// <summary>当前兵力被临时设定前仍有效的常驻设定，随检查点恢复。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? PersistentTroopsBeforeOverride { get; set; }
     public int? SetTroopsValue { get; set; }
     public int SetTroopsUntilTurn { get; set; } = -1;
     public int DisasterLevel { get; init; }
@@ -273,6 +276,12 @@ public sealed class L12CardInstance
     public int CurrentTroops => Math.Max(0, Troops);
     /// <summary>场面兵力 UI 的比较基准；设定兵力不是兵力增益。</summary>
     public int DisplayBaseTroops => SetTroopsValue ?? BaseTroops;
+    /// <summary>按原本兵力筛选时保留军团形态和王者之剑，排除免死等当前兵力设定。</summary>
+    [JsonIgnore]
+    public int OriginalTroops => (SetTroopsUntilTurn is >= 0 and < int.MaxValue
+        ? PersistentTroopsBeforeOverride ?? BaseTroops
+        : DisplayBaseTroops)
+        + AttachedCards.Count(attached => L12StructuredCardSemantics.IsKingsSword(attached.CardId)) * 1000;
     public bool HasRangeBonus => L12StructuredCardRules.HasAnyRowRangeBonus(this);
     public bool HasRangedNoLoss => L12StructuredCardRules.HasAnyRowRangedNoLoss(this);
     public bool HasAttackNoLoss => L12StructuredCardRules.HasAnyRowAttackNoLoss(this);

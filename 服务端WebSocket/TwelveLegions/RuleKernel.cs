@@ -98,6 +98,11 @@ public static partial class L12DerivedStats
 
     public static void SetUntilTurnEnd(L12CardInstance card, int value, int turnSerial)
     {
+        if (turnSerial == int.MaxValue)
+            card.PersistentTroopsBeforeOverride = null;
+        // 草薙剑以永久期限标记形态，孙悟空的返还数量设定没有回合期限。
+        else if (card.SetTroopsUntilTurn is -1 or int.MaxValue)
+            card.PersistentTroopsBeforeOverride = card.SetTroopsValue;
         card.SetTroopsValue = value;
         card.SetTroopsUntilTurn = turnSerial;
         card.Troops = value + card.ContinuousTroopsModifier;
@@ -110,9 +115,7 @@ public static partial class L12DerivedStats
     /// </summary>
     public static void ClearDamageAndSetCurrentUntilTurnEnd(L12CardInstance card, int value, int turnSerial)
     {
-        card.SetTroopsValue = value - card.ContinuousTroopsModifier;
-        card.SetTroopsUntilTurn = turnSerial;
-        card.Troops = value;
+        SetUntilTurnEnd(card, value - card.ContinuousTroopsModifier, turnSerial);
     }
 
     public static void ApplyContinuousModifier(L12CardInstance card, int modifier, int turnSerial)
@@ -267,8 +270,9 @@ public static partial class L12DerivedStats
             : modifier.ExpiresAfterTurn <= completedTurn);
         if (card.SetTroopsUntilTurn <= completedTurn)
         {
-            card.SetTroopsValue = null;
-            card.SetTroopsUntilTurn = -1;
+            card.SetTroopsValue = card.PersistentTroopsBeforeOverride;
+            card.SetTroopsUntilTurn = card.SetTroopsValue.HasValue ? int.MaxValue : -1;
+            card.PersistentTroopsBeforeOverride = null;
         }
 
         foreach (var modifier in card.TimedModifiers)
@@ -402,6 +406,7 @@ public static class L12S2ZoneOps
         var carriedDamage = Math.Max(0, expectedFoundationTroops - foundation.Troops);
 
         promoted.Tapped = foundation.Tapped;
+        promoted.PersistentTroopsBeforeOverride = foundation.PersistentTroopsBeforeOverride;
         promoted.SetTroopsValue = foundation.SetTroopsValue;
         promoted.SetTroopsUntilTurn = foundation.SetTroopsUntilTurn;
         promoted.HasCharge |= foundation.HasCharge;

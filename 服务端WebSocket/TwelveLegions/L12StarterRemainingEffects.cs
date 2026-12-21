@@ -699,7 +699,7 @@ public sealed partial class L12GameEngine
                 return false;
             case "kojiro-death-kill":
             {
-                var targets = PublicLegions(opponent).Where(card => card.DisplayBaseTroops <= 2000)
+                var targets = PublicLegions(opponent).Where(card => card.OriginalTroops <= 2000)
                     .Select(card => card.InstanceId).ToList();
                 steps.Add(StarterSelectionStep("field-legion", "enemyTargets",
                     "佐佐木小次郎：可选择对方最多2张原本兵力不高于2000的军团击杀",
@@ -786,7 +786,7 @@ public sealed partial class L12GameEngine
             }
             case "light-sword-enter-kill":
             {
-                var targets = PublicLegions(opponent).Where(card => card.DisplayBaseTroops <= 2000)
+                var targets = PublicLegions(opponent).Where(card => card.OriginalTroops <= 2000)
                     .Select(card => card.InstanceId).ToList();
                 steps.Add(StarterStep("option", "mode",
                     "光之剑：是否击杀对方最多2张原本兵力不高于2000的军团？",
@@ -882,7 +882,7 @@ public sealed partial class L12GameEngine
                 var targets = activation.DeclaredValues.GetValueOrDefault("enemyTargets", []);
                 if (targets.Count > 2 || targets.Distinct(StringComparer.OrdinalIgnoreCase).Count() != targets.Count
                     || targets.Any(id => DeclaredEnemyTarget(candidate.Controller, id,
-                        card => card.DisplayBaseTroops <= 2000) is null))
+                        card => card.OriginalTroops <= 2000) is null))
                     error = "佐佐木小次郎选择的军团已失效；效果未入栈";
                 break;
             }
@@ -917,7 +917,7 @@ public sealed partial class L12GameEngine
                 var targets = activation.DeclaredValues.GetValueOrDefault("enemyTargets", []);
                 if (targets.Count > 2 || targets.Distinct(StringComparer.OrdinalIgnoreCase).Count() != targets.Count
                     || targets.Any(id => DeclaredEnemyTarget(candidate.Controller, id,
-                        card => card.DisplayBaseTroops <= 2000) is null))
+                        card => card.OriginalTroops <= 2000) is null))
                     error = "光之剑选择的军团已失效；效果未入栈";
                 break;
             }
@@ -1224,7 +1224,7 @@ public sealed partial class L12GameEngine
             }
             case "kojiro-death-kill":
                 if (!ResolveDeclaredEnemyKillTargets(item, StarterDeclaredMany(item, "enemyTargets"),
-                    card => card.DisplayBaseTroops <= 2000,
+                    card => card.OriginalTroops <= 2000,
                     "被佐佐木小次郎的阵亡时效果击杀",
                     "发动时没有选择原本兵力不高于2000的军团",
                     "所选军团已离场、不再是军团或原本兵力已高于2000")) return true;
@@ -1383,7 +1383,7 @@ public sealed partial class L12GameEngine
                 return true;
             case "light-sword-enter-kill":
                 if (!ResolveDeclaredEnemyKillTargets(item, StarterDeclaredMany(item, "enemyTargets"),
-                    card => card.DisplayBaseTroops <= 2000,
+                    card => card.OriginalTroops <= 2000,
                     "被光之剑的登场时效果击杀",
                     "发动时没有选择原本兵力不高于2000的军团",
                     "所选军团已离场、不再是军团或原本兵力已高于2000")) return true;

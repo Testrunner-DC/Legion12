@@ -112,7 +112,9 @@ public sealed partial class L12GameEngine
     private IEnumerable<(L12PlayerState Player, L12CardInstance Card)> FieldCounterTactics()
     {
         foreach (var player in State.Players)
-        foreach (var card in player.Field[1])
+        // 木马可正面置入前排。宫廷魔术师选择所有仍在战场上的反击战术。
+        foreach (var row in player.Field)
+        foreach (var card in row)
             if (card is not null && IsCounterTactic(card.CardId))
                 yield return (player, card);
     }
@@ -161,22 +163,22 @@ public sealed partial class L12GameEngine
             string? required = null, string? selectionConstraint = null, bool isCostSelection = false)
             => steps.Add(PublicTriggerStep(kind, key, text, choices, min, max, requiredChoice: required,
                 selectionConstraint: selectionConstraint, isCostSelection: isCostSelection));
-        IEnumerable<string> Morale(int count) => player.Morale.Where(card => !card.IsGodPower)
-            .Select(card => card.InstanceId);
+        // 返还士气不要求活跃，也包括已翻至神力面的士气。
+        IEnumerable<string> ReturnChoices() => player.Morale.Select(card => card.InstanceId);
 
         switch (plan)
         {
             case "lubu":
                 if (!CanReturnMorale(player, 2)) break;
                 Optional("吕布：预先声明是否返还2士气发动登场效果");
-                Many("target-morale", "returnCost", "吕布：预先选择返还的2张士气", Morale(2), 2, 2,
+                Many("target-morale", "returnCost", "吕布：预先选择返还的2张士气", ReturnChoices(), 2, 2,
                     "mode:use", isCostSelection: true);
                 OneEffectOrSkip("enemy-legion", "target", "吕布：预先选择击杀目标",
                     enemy.Where(card => card.DisasterLevel is 1 or 2).Select(card => card.InstanceId), "mode:use"); break;
             case "wuzetian":
                 if (!CanReturnMorale(player, 1)) break;
                 Optional("武则天：预先声明是否返还1士气发动登场效果");
-                One("target-morale", "returnCost", "武则天：预先选择返还的1张士气", Morale(1),
+                One("target-morale", "returnCost", "武则天：预先选择返还的1张士气", ReturnChoices(),
                     "mode:use", isCostSelection: true);
                 ManyEffectOrSkip("enemy-legion", "targets", "武则天：预先选择1至2张休整军团",
                     enemy.Where(card => card.Tapped).Select(card => card.InstanceId), 0, 2, "mode:use"); break;
@@ -186,12 +188,12 @@ public sealed partial class L12GameEngine
             case "mulan":
                 if (!CanReturnMorale(player, 1)) break;
                 Optional("花木兰：预先声明是否返还1士气获得冲锋");
-                One("target-morale", "returnCost", "花木兰：预先选择返还的1张士气", Morale(1),
+                One("target-morale", "returnCost", "花木兰：预先选择返还的1张士气", ReturnChoices(),
                     "mode:use", isCostSelection: true); break;
             case "mozi":
                 if (!CanReturnMorale(player, 1)) break;
                 Optional("墨子：预先声明是否返还1士气发动登场效果");
-                One("target-morale", "returnCost", "墨子：预先选择返还的1张士气", Morale(1),
+                One("target-morale", "returnCost", "墨子：预先选择返还的1张士气", ReturnChoices(),
                     "mode:use", isCostSelection: true);
                 ManyEffectOrSkip("field-legion", "targets", "墨子：预先选择1至2张天廷军团",
                     own.Where(card => L12StructuredCardRules.HasFaction(player, card, "tianting"))
@@ -202,7 +204,7 @@ public sealed partial class L12GameEngine
             case "sunwu":
                 if (!CanReturnMorale(player, 1)) break;
                 Optional("孙武：预先声明是否返还1士气获得下次战术免费");
-                One("target-morale", "returnCost", "孙武：预先选择返还的1张士气", Morale(1),
+                One("target-morale", "returnCost", "孙武：预先选择返还的1张士气", ReturnChoices(),
                     "mode:use", isCostSelection: true); break;
             case "thutmose": One("enemy-legion", "target", "图特摩斯三世：预先选择击杀目标",
                 enemy.Where(card => card.Troops <= 5000).Select(card => card.InstanceId),

@@ -783,19 +783,24 @@ public sealed partial class L12GameEngine
                 var targets = State.Players.SelectMany(targetController => PublicLegions(targetController)
                         .Where(card => card.InstanceId != movedId))
                     .Select(card => card.InstanceId).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                var canUse = targets.Count > 0 && ActiveResourceCount(player) > 0;
+                var waived = player.MasterMoraleWaiverUntilTurn >= State.TurnSerial;
+                var canUse = targets.Count > 0 && (waived || ActiveResourceCount(player) > 0);
                 steps =
                 [
-                    PublicTriggerStep("option", "mode", "月读：预先声明是否消耗1士气并位移另一张军团",
+                    PublicTriggerStep("option", "mode", waived
+                        ? "月读：预先声明是否位移另一张军团（甲斐姬免除1士气）"
+                        : "月读：预先声明是否消耗1士气并位移另一张军团",
                         canUse ? ["mode:none", "mode:use"] : ["mode:none"]),
-                    PublicTriggerStep("composite-ordinary-payment", "cost", "月读：预先选择消耗的1份公开资源",
-                        CompositeOrdinaryPaymentChoices(player), requiredChoice: "mode:use",
-                        autoSelectEquivalentOrdinaryMorale: true, isCostSelection: true),
                     PublicTriggerStep("field-legion", "target", "月读：预先选择双方战场另一张军团进行1格位移",
                         targets, requiredChoice: "mode:use"),
                     PublicTriggerStep("adjacent-slot", "slot", "月读：预先选择该军团位移后的相邻空位",
                         ["dynamic"], min: 0, max: 1, referenceKey: "target", requiredChoice: "mode:use"),
                 ];
+                // 傲慢之罪的额外消耗由触发声明公共入口另行处理。
+                if (!waived)
+                    steps.Insert(1, PublicTriggerStep("composite-ordinary-payment", "cost", "月读：预先选择消耗的1份公开资源",
+                        CompositeOrdinaryPaymentChoices(player), requiredChoice: "mode:use",
+                        autoSelectEquivalentOrdinaryMorale: true, isCostSelection: true));
                 break;
             }
             case ("S02-04M1", "friendly-front-to-back", "tsukuyomiReadyMorale"):
@@ -1519,6 +1524,7 @@ public sealed partial class L12GameEngine
             var oldSlot = -1;
             var targetOnField = targetPlayer is null ? null
                 : FindOnField(targetPlayer, targetId, out row, out oldSlot);
+            var waived = player.MasterMoraleWaiverUntilTurn >= State.TurnSerial;
             var onceKey = L12MasterTriggeredUsageRules.Key("tsukuyomiFollowMove", player.PlayerIndex, State.TurnSerial);
             var adjacentSlots = targetPlayer is null || targetOnField is null
                 ? [] : AdjacentEmptySlots(targetPlayer, row, oldSlot).ToArray();
@@ -1527,11 +1533,11 @@ public sealed partial class L12GameEngine
                 || targetOnField.InstanceId == candidate.Data.GetValueOrDefault("moved")
                 || slot is not null && !adjacentSlots.Contains(slot, StringComparer.OrdinalIgnoreCase)
                 || slot is null && adjacentSlots.Length > 0
-                || !CanConsumeSelectedResources(player, 1, cost))
+                || (waived ? cost.Count != 0 : !CanConsumeSelectedResources(player, 1, cost)))
                 error = "月读的费用、公开目标或位移位置已失效；未支付费用且效果未入栈";
             else
             {
-                _ = TryConsumeSelectedResources(player, 1, cost);
+                if (!waived) _ = TryConsumeSelectedResources(player, 1, cost);
                 player.UsedAbilities.Add(onceKey);
                 candidate.Data["targetPlayerIndex"] = targetController.ToString();
             }

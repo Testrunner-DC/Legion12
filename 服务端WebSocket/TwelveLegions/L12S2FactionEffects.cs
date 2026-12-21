@@ -1348,7 +1348,7 @@ public sealed partial class L12GameEngine
                 if (player.SpecialZones.Runes < 1) return CommandResult.Reject("需要消耗1符文");
                 var choices = PublicLegions(player).Where(card => CanReadyCardByEffect(card)
                         && L12StructuredCardRules.HasFaction(player, card, "otherworld")
-                        && (card.CardId == "S02-0610" || card.DisplayBaseTroops <= 4000))
+                        && (card.CardId == "S02-0610" || card.OriginalTroops <= 4000))
                     .Select(card => card.InstanceId).ToArray();
                 if (choices.Length == 0)
                     return CommitActiveAbility(playerIndex, source, ability, target: null);
@@ -1749,7 +1749,7 @@ public sealed partial class L12GameEngine
                 var chosen = FindOnField(player, declared.FirstOrDefault(), out _, out _);
                 if (declared.Length > 0 && (chosen is null || !CanReadyCardByEffect(chosen)
                     || !L12StructuredCardRules.HasFaction(player, chosen, "otherworld")
-                    || (chosen.CardId != "S02-0610" && chosen.DisplayBaseTroops > 4000)))
+                    || (chosen.CardId != "S02-0610" && chosen.OriginalTroops > 4000)))
                     return CommandResult.Reject("目标不符合转为活跃的条件");
             }
             else if (ability == "crusadeTrialNoLoss")
@@ -2180,7 +2180,7 @@ public sealed partial class L12GameEngine
                 var target = FindOnField(player, declared.FirstOrDefault(), out _, out _);
                 if (target is not null
                     && L12StructuredCardRules.HasFaction(player, target, "otherworld")
-                    && (target.CardId == "S02-0610" || target.DisplayBaseTroops <= 4000))
+                    && (target.CardId == "S02-0610" || target.OriginalTroops <= 4000))
                     ReadyCardByEffect(item.Controller, source, target,
                         $"{target.Name}因芬尼亚传说转为活跃", item);
                 else RecordTargetSettlementFailure(item, declared.FirstOrDefault(),

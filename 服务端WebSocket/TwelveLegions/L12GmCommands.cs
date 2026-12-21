@@ -346,6 +346,7 @@ public sealed partial class L12GameEngine
         var displayedValue = Math.Clamp(command.Value ?? card.Troops, 0, 99999);
         card.SetTroopsValue = Math.Max(0, displayedValue - card.ContinuousTroopsModifier);
         card.SetTroopsUntilTurn = int.MaxValue;
+        card.PersistentTroopsBeforeOverride = null;
         card.Troops = displayedValue;
         AddEvent("gm", command.TargetPlayer, $"[GM] 将〈{card.Name}〉当前兵力设为 {displayedValue}", card);
         return CommandResult.Ok();

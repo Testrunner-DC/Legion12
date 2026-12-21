@@ -150,10 +150,6 @@ public sealed partial class L12GameEngine
             ("S01-03M1", "valkyrieRecover")
                 when player.Graveyard.Where(CanEnterHandOrLibrary).Count() < 2
                 => "墓地需要至少2张可处理的卡牌",
-            ("S01-03M2", "lokiHeal")
-                when player.Graveyard.Where(CanEnterHandOrLibrary)
-                    .Sum(L12StructuredCardRules.StarterGraveCardCopies) < 2
-                => "墓地需要合计可视为2张的卡牌",
             ("S01-04M1", "amaterasuKill") when !PublicLegions(enemy).Any()
                 => "对方战场没有可选择的军团",
             ("S02-03M1", "thorCharge") when player.Hp > 3

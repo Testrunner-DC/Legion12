@@ -901,7 +901,7 @@ public sealed partial class L12GameEngine
 
             case "S02-0011":
                 steps.Add(CompositeStep("enemy-legion", "killTargets", "纷乱箭：预先选择最多3张原本兵力不高于2000的军团",
-                    PublicLegions(opponent).Where(card => card.DisplayBaseTroops <= 2000)
+                    PublicLegions(opponent).Where(card => card.OriginalTroops <= 2000)
                         .Select(card => card.InstanceId), 1, 3));
                 break;
 
@@ -928,7 +928,7 @@ public sealed partial class L12GameEngine
                 var firstSegment = L12CompositeEffectPlans.Segments(source.CardId)[0];
                 steps.Add(CompositeTargetOrSkipStep(firstSegment, "enemy-legion", "killTarget",
                     "乾坤 阳：预先选择击杀目标",
-                    PublicLegions(opponent).Where(card => card.DisplayBaseTroops <= 3000 && !card.Hidden)
+                    PublicLegions(opponent).Where(card => card.OriginalTroops <= 3000 && !card.Hidden)
                         .Select(card => card.InstanceId)));
                 break;
             }
@@ -1296,7 +1296,7 @@ public sealed partial class L12GameEngine
             "S01-0418" => Enemy("killTarget", target => L12StructuredCardRules.CurrentCostAtMost(target, 7)),
             "S02-0009" => ValidateDefenseDeploymentDeclaration(player, card, declared),
             "S02-0010" => declared.GetValueOrDefault("disasterMode", []).SingleOrDefault() is "-1" or "0" or "1",
-            "S02-0011" => EnemyMany("killTargets", 3, target => target.DisplayBaseTroops <= 2000),
+            "S02-0011" => EnemyMany("killTargets", 3, target => target.OriginalTroops <= 2000),
             "S02-0013" => declared.GetValueOrDefault("artifactTarget", []).SingleOrDefault() is { } artifactId
                 && new[] { opponent.Relic }.Concat(opponent.ExtraRelics)
                     .Any(target => target?.InstanceId == artifactId && target.CardType == "artifact"),
@@ -1304,7 +1304,7 @@ public sealed partial class L12GameEngine
                 && !L12CardNameUsageRules.HasUsed(player, card.CardId))
                 && declared.Count == 0,
             "S02-0522" => EnemyOrSkippableEmpty("primaryTarget"),
-            "S02-0105" => EnemyOrSkippableEmpty("killTarget", target => target.DisplayBaseTroops <= 3000),
+            "S02-0105" => EnemyOrSkippableEmpty("killTarget", target => target.OriginalTroops <= 3000),
             "S02-0521" => declared.GetValueOrDefault("flipTargets", []).Count <= 3
                 && declared.GetValueOrDefault("flipTargets", []).Distinct(StringComparer.OrdinalIgnoreCase).Count()
                     == declared.GetValueOrDefault("flipTargets", []).Count

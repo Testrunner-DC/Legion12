@@ -113,7 +113,7 @@ public sealed partial class L12GameEngine
                 return true;
             case "chaotic-arrows-effect":
                 if (!ResolveDeclaredEnemyKillTargets(item, CompositeDeclared(item, "killTargets"),
-                    target => target.DisplayBaseTroops <= 2000,
+                    target => target.OriginalTroops <= 2000,
                     "被〈纷乱箭〉击杀",
                     "发动时没有选择原本兵力不高于2000的军团",
                     "所选军团已离场、不再是军团或原本兵力已高于2000")) return true;
@@ -135,7 +135,7 @@ public sealed partial class L12GameEngine
             {
                 var targetId = CompositeDeclared(item, "killTarget").SingleOrDefault();
                 var target = DeclaredEnemyTarget(item.Controller, targetId,
-                    candidate => candidate.DisplayBaseTroops <= 3000);
+                    candidate => candidate.OriginalTroops <= 3000);
                 if (target is not null)
                 {
                     var publicTargetId = target.InstanceId;

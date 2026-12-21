@@ -1,5 +1,18 @@
 # Legion12 Bug 修复记录
 
+## ENGINE-20261222-CARD-ORIGIN｜军团形态、原本兵力与跨区费用（本地已验，未部署）
+
+- 状态：本地已验，未部署
+- 现象：无原局 matchId。A级为构造开局后经 Handle、resolvePrompt、回合交接、检查点恢复的回归，部分分支用 GM 指令制造致死或触发天灾。
+- 同型扫描：D:/GPT/Legion12/artifacts/card-origin-1222 的 query.txt 与 catalog.csv 记录 S1、S2、ST 全 324 张，控制、所有者、叠放、复制、转区和费用等命中 176 张。另查全部原本兵力门槛、兵力设定、返还和主宰豁免入口。
+- 根因：免死覆盖当前兵力时，旧逻辑用同一字段存放形态和临时设定，导致〈草薙剑〉跨回合归零，〈纷乱箭〉可选原本兵力 5000 的军团。Shape8 有 6 例失败。补测 Wukong6 发现〈孙悟空〉的变身设定没有回合期限，返还 3 或 8 士气后触发免死，〈无眠之夜〉仍会弃置，双座共 4 例失败。
+- 改动：Models、RuleKernel 保留覆盖前的常驻值，L12GameEngine 和 L12GmCommands 在重置或重新设定时清理。L12CompositeEffectPlans、L12S2UniversalEffects、L12S2FactionEffects、L12StarterRemainingEffects、L12Disasters 的 16 处筛选与复核统一读取 OriginalTroops，维持〈王者之剑〉的原本兵力加成。
+- L12EnterPublicTriggerPlans 将反击战术枚举从后排扩至整个战场，结算重查所在区域。Horse12 旧版漏选前排〈特洛伊木马〉4 例。返还士气声明遗漏神力，GodCost30 旧版失败 20 例。吕布、武则天、花木兰、墨子、孙武共用返还候选，另测吕布同时返还两种资源及非法选择。
+- L12PublicTriggerEffectPlans 在月读声明和支付时读取甲斐姬的豁免，傲慢之罪附加费仍独立结算，Waiver4 旧版失败 4 例。L12PostResolutionGeneratedEffects 移除洛基回血选项的墓地张数限制，保留不足 2 张时不回牌的结算。LokiRedFull 旧版失败 2 例。依据 docs/l12/FAQ-RULINGS.md 的免死与洛基既有裁定。
+- 回归：常驻回归见 AllCardInteractionTraversalTests.Origin、TriggeredMasterWaiver14Tests、FaithZealotMasterAuditRegressionTests。
+- 验证：全卡和专项共 1,808 例，按套件统计。合入 330972e1 后规则 9,627 项、平台 3,694 项均通过且零跳过，前端契约 383 项、类型检查及两种构建通过。 镜像换座对照 2,592 组状态，诸神黄昏、无眠之夜、风暴乱象有 10 组只改变手牌或墓地内的排列。雷霆天怒有 8 组因按席位分配骰点而不同，Roll72 固定每人的实际点数后，36 种点数组合的 288 组状态全部一致。After100 在合入后复查其余三张天灾引起的排列变化，同名牌选择及猎杀时刻的 24 种回库顺序均符合指定结果。 没有穷举任意组合或历史检查点。
+- 回滚：回退前保全完整快照，按合入后的 330972e1 保留其他主线改动，避免旧版接管仍有兵力覆盖、已声明返还或费用豁免的对局。
+
 ## PERF-20261222-TEXT-EXIT｜纯文字效果读完仍使用标准淡出
 
 - 状态：本地已验，未部署。构造对局，无原玩家 matchId。
