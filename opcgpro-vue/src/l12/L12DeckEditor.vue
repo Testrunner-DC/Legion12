@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { matchesCardLookup } from './cardLookup'
+import { deckCorrections, type CorrectionTarget } from './site/deckChecklist'
 import CardChoiceField from './CardChoiceField.vue'
 import { vHorizontalScrollArrows } from './horizontalScrollArrows'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -251,8 +253,10 @@ watch(() => `${mobilePane.value}:${workspace.value}`, async (key, previousKey) =
   if (generation === scrollRestoreGeneration && poolScrollRoot() === editorScrollContainer.value)
     editorScrollContainer.value?.scrollTo({ top: paneScrollPositions.get(key) ?? 0, behavior: 'instant' })
 }, { flush: 'pre' })
+const checkOpen = ref(false)
+const detailEntry = ref<PoolCardAppearance | null>(null)
 const compareOpen = ref(false)
-const editorModalOpen = computed(() => compareOpen.value || mobileDetailOpen.value || mobileSavedDecksOpen.value || !!pendingDeleteName.value || !!deckImageUrl.value || publicPickerOpen.value || settingsOpen.value)
+const editorModalOpen = computed(() => checkOpen.value || compareOpen.value || mobileDetailOpen.value || mobileSavedDecksOpen.value || !!pendingDeleteName.value || !!deckImageUrl.value || publicPickerOpen.value || settingsOpen.value)
 let editorModalReturnFocus: HTMLElement | null = null
 watch(editorModalOpen, async (open, previousOpen) => {
   if (open && !previousOpen) editorModalReturnFocus = (typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null)
@@ -477,8 +481,7 @@ const filteredBaseCards = computed(() => {
       ? !!card.disasterLevel
       : card.disasterLevel !== Number(disasterFilter.value))) return false
     if (legalityFilter.value !== 'all' && cardLegality(card) !== legalityFilter.value) return false
-    return !keyword || [card.nameZh, card.number, card.profession, ...(card.traits ?? []), card.effect]
-      .some(value => value?.toLocaleLowerCase('zh-CN').includes(keyword))
+    return matchesCardLookup(card, keyword)
   }).sort((a, b) => {
     if (sortMode.value === 'name') return a.nameZh.localeCompare(b.nameZh, 'zh-CN')
     if (sortMode.value === 'cost') return (filterableCardCost(a) ?? 99) - (filterableCardCost(b) ?? 99) || a.number.localeCompare(b.number)
@@ -733,7 +736,12 @@ function toggleSection(section: DeckSection) {
 function shouldOpenDeckEditorCardDetail(width: number, height: number) {
   return width <= 820 || (width <= 900 && height <= 520) || (width <= 960 && height <= 480)
 }
+function inspectAppearance(entry: PoolCardAppearance) {
+  selectCard(entry.card)
+  if (mobileDetailOpen.value) detailEntry.value = entry
+}
 function selectCard(card: DeckCard) {
+  detailEntry.value = null
   selected.value = card
   if (shouldOpenDeckEditorCardDetail(window.innerWidth, window.innerHeight)) mobileDetailOpen.value = true
 }
@@ -763,6 +771,7 @@ function closeEditorDialogOnEscape(event: KeyboardEvent) {
   }
   if (event.key !== 'Escape') return
   event.stopPropagation()
+  checkOpen.value = false
   compareOpen.value = false
   mobileSavedDecksOpen.value = false
   mobileDetailOpen.value = false
@@ -1075,7 +1084,13 @@ async function restoreLocalDraft() {
     const entries = await readTransactionalDeckDrafts(draftScope())
     if (!isCurrentEditorContext(context) || editorContentRevision.value !== contentRevision) return
     draftEntries.value = entries
-    const draft = entries.find(item => item.slot === slot)?.draft ?? entries[0]?.draft
+    const draft = slot ? entries.find(item => item.slot === slot)?.draft : entries[0]?.draft
+    if (slot && !draft) {
+      selectedDraftSlot.value = ''
+      localDraft.value = entries[0]?.draft ?? null
+      notice.value = '所选草稿已被删除，请重新选择。当前构筑保持不变。'
+      return
+    }
     if (!draft) { localDraft.value = null; notice.value = '本账号没有可恢复的本地草稿'; return }
     const cardIds = [draft.deck.masterId, ...draft.deck.cardIds, ...(draft.deck.specialIds ?? []), ...(draft.deck.benchIds ?? [])].filter(Boolean)
     if (cardIds.some(id => !byId.value.has(id))) throw new Error('草稿含当前卡池中不存在的卡牌，已保留原草稿')
@@ -1466,6 +1481,8 @@ function applyEditorAccountChange(previous: string | undefined) {
       void recoverPendingAccountDrafts()
     } catch (error) { preserveError = mutationError(error, '浏览器存储不可用') }
   }
+  checkOpen.value = compareOpen.value = false
+  detailEntry.value = null
   mobileDetailOpen.value = mobileSavedDecksOpen.value = false
   closePendingDelete()
   closeDeckImage()
@@ -1528,6 +1545,59 @@ const history = ref([openedVersion.value])
 const cursor = ref(0)
 const currentVersion = computed(() => history.value[cursor.value]!)
 const historyBusy = computed(() => loading.value || deckMutationBusy.value || deckReadBusy.value || deletingDeck.value || draftBusy.value)
+const corrections = computed(() => deckCorrections({
+  name: deckName.value, hasMaster: !!selectedMaster.value, counted: totalCards.value,
+  trialCount: specialIds.value.length, trialCapacity: trialCapacity.value,
+  validation: validation.value,
+  entryErrors: entries.value.flatMap(({ card, count }) => {
+    const issue = entryIssue(card, count)
+    return issue ? [card.nameZh + ' · ' + issue] : []
+  }),
+}))
+const openedName = computed(() => (JSON.parse(openedVersion.value) as DeckSnapshot).name)
+const checkLabel = computed(() => corrections.value.length ? `待修正 ${corrections.value.length} 项` : '构筑合规')
+async function correctDeck(target: CorrectionTarget) {
+  checkOpen.value = false
+  await nextTick()
+  if (target === 'name') {
+    const field = document.querySelector<HTMLInputElement>('.deck-builder-topbar input[aria-label="牌库名称"]')
+    field?.focus()
+    field?.select()
+    return
+  }
+  if (target === 'deck') {
+    setMobilePane('deck')
+    collapsedSections.value.main = false
+    collapsedSections.value.extra = false
+  } else {
+    poolSelectorOpen.value = false
+    setWorkspace('gallery')
+    catalogTab.value = target
+    if (target === 'main' && !filtered.value.length) resetFilters()
+  }
+  await nextTick()
+  const root = editorScrollContainer.value
+  if (!root) return
+  const destination = root.querySelector<HTMLElement>(target === 'deck' ? '.deck-sections' : '.deck-card-grid')
+  if (poolScrollRoot() === root) root.scrollTop = 0
+  if (destination) destination.scrollTop = 0
+  const first = destination?.querySelector<HTMLElement>(target === 'deck'
+    ? '.deck-zone button' : '.card-image')
+  first?.focus({ preventScroll:true })
+  if (first && !first.getClientRects().length) return
+  if (first && first.getBoundingClientRect().top > root.getBoundingClientRect().bottom - 50)
+    first.scrollIntoView({ block:'start', behavior:'instant' })
+}
+function showDeckCheck() {
+  secondaryActionsOpen.value = false
+  poolSelectorOpen.value = false
+  checkOpen.value = true
+}
+function showComparison() {
+  checkOpen.value = false
+  compareOpen.value = true
+  void nextTick(() => document.querySelector<HTMLElement>('.builder-modal-mask button:not(:disabled)')?.focus({ preventScroll:true }))
+}
 let cleanVersion = openedVersion.value
 let historyEpoch = editorDocumentEpoch
 
@@ -1607,7 +1677,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', historyShortcut))
 <template>
   <div class="deck-builder-shell" :class="{ 'portrait-editor': deckEditorPortrait, 'editor-modal-open': editorModalOpen }">
     <header class="deck-builder-topbar">
-      <button class="back-button" @click="router.push(returnTo)">← 返回上一级</button>
+      <button class="back-button" @click="router.push(returnTo)" aria-label="返回上一级">← 返回<span>上一级</span></button>
       <div><small>DECK EDITOR</small><h1>牌库编辑器</h1></div>
       <label><input v-model="deckName" placeholder="牌库名称" aria-label="牌库名称" maxlength="24"/></label>
       <div class="deck-total" :class="{ valid: !validation }"><b>{{ countSummary.label }}</b><span>/ 40–50</span></div>
@@ -1635,6 +1705,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', historyShortcut))
       <span v-else-if="!loading && seasonAdvisory" data-season-advisory
         :class="{ advisory: !operationsPolicyLoaded || seasonValidation }">{{ seasonAdvisory }}</span>
       <span v-if="notice && !deckMutationBusy" class="operation">{{ notice }}</span>
+      <button v-if="!loading" class="check-desktop" aria-haspopup="dialog" @click="showDeckCheck">构筑检查</button>
     </div>
     <button v-if="draftConflict" :disabled="draftBusy" type="button" @click="saveLocalDraft(true)">另存为恢复草稿（保留原草稿）</button>
     <button v-if="pendingDraftCount" type="button" @click="recoverPendingAccountDrafts().then(refreshLocalDraft)">重试暂存原账号修改（{{ pendingDraftCount }}）</button>
@@ -1715,7 +1786,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', historyShortcut))
           </article>
         </div>
         <div v-else-if="catalogTab === 'main'" class="deck-card-grid" data-main-pool @focusin="recallFilters = false">
-          <article v-for="entry in filtered" :key="entry.key" class="deck-card" :data-card-id="entry.card.id" :data-appearance-id="entry.art?.id || 'original'" :class="{ chosen: appearanceCount(entry), 'alternate-art-card': entry.art, 'landscape-thumbnail': isHorizontalCardType(entry.card.cardType), inspecting: selected?.id === entry.card.id, invalid: entryIssue(entry.card, counts[entry.card.id] || 0) }" @click="selectCard(entry.card)">
+          <article v-for="entry in filtered" :key="entry.key" class="deck-card" :data-card-id="entry.card.id" :data-appearance-id="entry.art?.id || 'original'" :class="{ chosen: appearanceCount(entry), 'alternate-art-card': entry.art, 'landscape-thumbnail': isHorizontalCardType(entry.card.cardType), inspecting: selected?.id === entry.card.id, invalid: entryIssue(entry.card, counts[entry.card.id] || 0) }" @click="inspectAppearance(entry)">
             <button class="card-image" @focus="previewFocusedCard($event, entry.card)">
               <CardImage :card-id="entry.art ? (entry.art.cardImageId || entry.art.id) : entry.card.id" :legacy-url="entry.art && !entry.art.builtIn ? (entry.art.thumbnailUrl || entry.art.imageUrl) : entry.card.imageUrl" :alt="entry.art?.displayName || entry.card.nameZh" intent="thumb" :fit="deckEditorPortrait || isHorizontalCardType(entry.card.cardType) ? 'contain' : 'cover'"/>
               <b v-if="appearanceCount(entry)" class="copy-count">×{{ appearanceCount(entry) }}</b>
@@ -1830,10 +1901,47 @@ onBeforeUnmount(() => window.removeEventListener('keydown', historyShortcut))
         </footer>
       </aside>
     </main>
+    <div v-if="!loading" class="deck-quick-actions" role="group" aria-label="构筑进度">
+      <button class="check-trigger" aria-label="构筑检查" aria-haspopup="dialog" @click="showDeckCheck">
+        <strong>主牌 {{ totalCards }} 张</strong>
+        <span v-if="trialCapacity">试炼 {{ specialIds.length }}/{{ trialCapacity }}</span>
+        <b :class="{ ready: !validation }">{{ checkLabel }} ›</b>
+      </button>
+      <button :disabled="historyBusy || !cursor" @click="moveHistory(-1)">撤销</button>
+    </div>
+    <div v-if="checkOpen" class="builder-modal-mask checklist-mask" @click.self="checkOpen = false">
+      <section class="deck-checklist" role="dialog" aria-modal="true" aria-label="构筑检查">
+        <header><strong>构筑检查</strong><button aria-label="关闭构筑检查" @click="checkOpen = false">×</button></header>
+        <p class="check-counts">主牌 {{ totalCards }} / 40–50 张<span v-if="uncountedCards">，另有 {{ uncountedCards }} 张不计入构筑</span>
+          <span v-if="selectedMaster"> · 士气 {{ moraleIds.length }} 张</span>
+          <span v-if="trialCapacity"> · 试炼 {{ specialIds.length }}/{{ trialCapacity }} 张</span></p>
+        <button v-for="row in corrections" :key="row.target + row.text" class="correction"
+          :disabled="row.target === 'main' && !selectedMaster" @click="correctDeck(row.target)">
+          <span>{{ row.text }}</span><b>{{ row.action }} ›</b>
+        </button>
+        <p v-if="!validation" class="ready">符合基础构筑要求</p>
+        <p v-if="seasonAdvisory" :class="{ warning: !operationsPolicyLoaded || seasonValidation }">{{ seasonAdvisory }}</p>
+        <div class="check-file">
+          <strong>{{ deckName || '未命名牌库' }}<template v-if="editorSaveState !== deckName"> · {{ editorSaveState }}</template></strong>
+          <p v-if="authenticatedEditor">私人牌库<span v-if="activeDeckRevision"> · 编辑基于版本 {{ activeDeckRevision }}</span></p>
+          <p v-else>访客牌库仅保存在当前浏览器。</p>
+          <p v-if="draftConflict" class="warning">本地草稿已有其他修改。可另存为恢复草稿，保留原草稿。</p>
+          <p v-if="notice">{{ notice }}</p>
+          <button v-if="activeDeckName || restoredLocalDraft || cursor" :disabled="historyBusy" @click="showComparison">对比打开时的《{{ openedName || '未命名牌库' }}》</button>
+        </div>
+      </section>
+    </div>
     <div v-if="mobileDetailOpen && selected" class="builder-modal-mask mobile-card-detail-mask" @click.self="mobileDetailOpen = false">
       <section class="mobile-card-detail" role="dialog" aria-modal="true" aria-label="卡牌详情">
         <header><b>卡牌详情</b><span class="detail-count">{{ detailContext }}</span><button aria-label="关闭卡牌详情" @click="mobileDetailOpen = false">×</button></header>
         <CardDetailContent :card="selected" :show-catalog-only="false"/>
+        <div v-if="detailEntry && detailEntry.card.id === selected.id && selectedMaster" class="inspect-actions">
+          <button :disabled="!appearanceCount(detailEntry)" @click="removeAppearance(detailEntry)">移出一张</button>
+          <button :disabled="(counts[selected.id] || 0) >= allowedCopies(selected) || (!doesNotCountTowardMainDeck(selected) && totalCards >= 50)"
+            @click="addAppearance(detailEntry)">{{ detailEntry.art ? '加入异画' : '加入主牌' }}</button>
+          <button :disabled="benchTotal >= 200 || (benchCounts[selected.id] || 0) >= allowedCopies(selected)"
+            @click="addToBench(selected)">加入备选 {{ benchCounts[selected.id] || 0 }}</button>
+        </div>
         <div v-if="selectedAlternateArts.length && !MAIN_DECK_TYPES.has(selected.cardType)" class="alternate-art-selector">
           <CardChoiceField :key="selected.id" label="对局卡图" placeholder="使用原始卡图" required :items="artChoices"
             :model-value="alternateArtSelections[selected.id] ?? ''" @update:model-value="selectAlternateArt(selected!.id, $event)"/>
@@ -2378,5 +2486,42 @@ onBeforeUnmount(() => window.removeEventListener('keydown', historyShortcut))
   .practice-options label{width:100%}
   .practice-tools{font-size:13px}
   .practice-tools span{min-width:0;flex:1 1 140px}
+}
+.deck-quick-actions{display:none}
+.check-desktop,.deck-quick-actions button,.deck-checklist button,.inspect-actions button{background:#122229;color:#e5ebeb;border:1px solid #42606a;border-radius:0;cursor:pointer;font:inherit;padding:6px 10px}
+.check-desktop{margin-left:auto;padding:3px 9px;color:#f1cf86}
+.deck-checklist{box-sizing:border-box;display:grid;gap:10px;width:min(460px,100%);max-height:100%;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 16px 16px;background:#091419;border:1px solid #977644;color:#e5ebeb;line-height:1.5;overflow-wrap:anywhere}
+.deck-checklist header,.correction,.inspect-actions,.check-trigger{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.deck-checklist header{position:sticky;top:0;background:#091419;border-bottom:1px solid #405055;padding:8px 0;color:#f3d493;font-size:18px;z-index:1}
+.deck-checklist p{margin:0;font-size:14px}
+.deck-checklist button,.inspect-actions button{min-height:42px;text-align:left}
+.deck-checklist header button{font-size:21px;line-height:1;width:42px;text-align:center}
+.check-file{display:grid;gap:6px;border-top:1px solid #37464a;padding-top:10px}
+.check-file p,.check-counts{color:#c2d1d2}
+.deck-checklist .warning,.correction b,.check-trigger b{color:#f2cb83}
+.correction b,.check-trigger b{white-space:nowrap;flex:none}
+.deck-checklist .ready,.check-trigger .ready{color:#90e4c6}
+.deck-checklist button:disabled,.deck-quick-actions button:disabled,.inspect-actions button:disabled{opacity:.55;cursor:default}
+.inspect-actions{grid-column:1/-1;gap:6px;padding:6px 0;background:#0a151a}
+.inspect-actions button{flex:1;text-align:center;font-size:14px}
+@media (max-width:820px),(max-width:900px) and (max-height:520px),(max-width:960px) and (max-height:480px){
+  .deck-builder-shell .check-desktop{display:none}
+  .deck-builder-shell .deck-quick-actions{display:flex;flex:none;gap:5px;background:#081115;border-top:1px solid #394b50;padding:3px 6px max(3px,env(safe-area-inset-bottom));font-size:13px}
+  .deck-quick-actions button{min-height:40px}
+  .deck-quick-actions .check-trigger{flex:1;min-width:0;padding-inline:8px;gap:4px}
+  .deck-builder-shell .checklist-mask{align-items:end;justify-items:center;justify-content:center;padding:8px 6px max(8px,env(safe-area-inset-bottom));box-sizing:border-box}
+  .deck-checklist{max-height:calc(100dvh - 18px - env(safe-area-inset-bottom));padding-inline:12px}
+  .deck-builder-shell .editor-feedback .issue{display:none}
+  .deck-builder-shell .deck-builder-topbar .back-button{flex:none;padding-inline:4px;min-width:46px}
+  .deck-builder-shell .back-button span{display:none}
+  .deck-builder-shell:not(.portrait-editor) .deck-builder-topbar .deck-total,.deck-builder-shell.portrait-editor .deck-builder-topbar .deck-total{display:none}
+  .deck-builder-shell.portrait-editor .deck-builder-topbar{grid-template-columns:auto minmax(0,1fr) auto;gap:4px}
+  .deck-builder-shell.portrait-editor .deck-builder-topbar > label{grid-column:2;grid-row:1}
+  .deck-builder-shell.portrait-editor .deck-builder-topbar .deck-file-actions{grid-column:3;grid-row:1;display:flex!important;width:auto}
+  .deck-builder-shell .checklist-mask{grid-template-columns:minmax(0,1fr);justify-content:stretch}
+  .deck-checklist{width:min(460px,100%);justify-self:center}
+  .deck-builder-shell .mobile-card-detail > header button{border-radius:0}
+  .deck-builder-shell .mobile-card-detail .inspect-actions{position:sticky;bottom:-2px;z-index:1;border-top:1px solid #42535b;box-shadow:0 14px #0a151a}
+  .deck-builder-shell .mobile-card-detail .inspect-actions button{font-size:13px;padding-inline:2px}
 }
 </style>

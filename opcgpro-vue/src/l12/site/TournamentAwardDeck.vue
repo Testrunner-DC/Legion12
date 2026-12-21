@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { awardCopyTitle } from './deckChecklist'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { deckEditorQuery } from './deckEditorNavigation'
@@ -6,7 +7,7 @@ import { getEffectiveOperationsPolicy, platformState, type AwardList } from '../
 import { captureDeckAccountGuard, loadDeckCatalog, saveDeck, uniqueDeckCopyName, validateDeck, type DeckCard } from '../decks'
 import { encodeDeckCode } from '../deckCodeCodec'
 
-const props = defineProps<{ list: AwardList; player: string; rules: string; verify: () => Promise<boolean> }>()
+const props = defineProps<{ list: AwardList; code: string; player: string; rules: string; verify: () => Promise<boolean> }>()
 defineEmits<{ close: [] }>()
 const catalog = shallowRef<DeckCard[]>([])
 const current = ref('正在核对现行限制…')
@@ -51,7 +52,7 @@ async function act(mode: 'import' | 'copy') {
     }
     const error = validateDeck(privateCopy(), catalog.value)
     if (error) { note.value = '无法直接导入。' + error; return }
-    const title = await uniqueDeckCopyName('参赛牌库副本', valid)
+    const title = await uniqueDeckCopyName(awardCopyTitle(props.code), valid)
     if (!valid() || !await props.verify() || !valid()) return
     const saved = await saveDeck(privateCopy(title))
     if (!valid()) return

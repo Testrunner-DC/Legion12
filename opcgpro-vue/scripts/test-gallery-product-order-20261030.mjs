@@ -42,7 +42,9 @@ async function fixture(sourceKind='legacy'){
   const {descriptor,errors}=parse(source);assert.deepEqual(errors,[])
   const script=compileScript(descriptor,{id:'gallery-product-order'})
   const api={gallery:async()=>{calls.push('gallery');return arts},presentationCatalog:async()=>{calls.push('presentation');return {regularCards:[],filterProducts:products}}}
-  const imports={vue:Vue,'./cardPresentation':{cardTypeFilterKey:type=>type,cardTypeLabel:type=>type,isHorizontalCardType:type=>type==='master'},
+  const imports={vue:Vue,
+    './cardLookup':evaluate(fs.readFileSync(path.join(project,'src/l12/cardLookup.ts'),'utf8'),{}),
+    './cardPresentation':{cardTypeFilterKey:type=>type,cardTypeLabel:type=>type,isHorizontalCardType:type=>type==='master'},
     './cardArchiveVersions':{compareArchiveVersions:(a,b)=>a.number.localeCompare(b.number,'zh-CN',{numeric:true}),groupArchiveCards:cards=>cards.map(c=>({logicalId:c.id,defaultVersion:c,versions:[c]}))},
     './factionPresentation':{factionLabel:value=>value?.trim()??'',normalizeFactionKey:value=>value?.trim()??'',isOfficialFaction:value=>['tianting','otherworld','gaotianyuan','asgard','taiyangcheng','olympus','universal'].includes(value?.trim()??'')},
     './decks':{cardArchiveProducts:['S1','S2'],displayCardNumber:c=>c.number,filterableCardCost:c=>c.cost??null,

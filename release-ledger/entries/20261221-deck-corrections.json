@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "20261221-deck-corrections",
+  "date": "2026-12-21",
+  "audience": "players",
+  "title": "查卡与构筑检查",
+  "changes": [
+    {
+      "category": "decks",
+      "paths": [
+        "opcgpro-vue/src/l12/CardArchive.vue",
+        "opcgpro-vue/src/l12/cardLookup.ts",
+        "opcgpro-vue/src/l12/L12DeckEditor.vue",
+        "opcgpro-vue/src/l12/site/deckChecklist.ts"
+      ],
+      "text": "图鉴与构筑可按卡名、编号、效果、特征和卡池查卡。手机构筑底部可查看主牌数量、检查缺项或撤销修改。点开构筑检查可跳到相应卡池，查看当前赛季限制，并对比打开时的牌表。"
+    },
+    {
+      "category": "tournaments",
+      "paths": [
+        "opcgpro-vue/src/l12/site/TournamentReview.vue",
+        "opcgpro-vue/src/l12/site/TournamentAwardDeck.vue"
+      ],
+      "text": "导入参赛牌表时，副本名称会带上可用的公开赛事代码。重复导入会分别保存。"
+    }
+  ]
+}
