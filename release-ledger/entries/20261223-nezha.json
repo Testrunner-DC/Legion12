@@ -9,17 +9,48 @@
       "category": "battle",
       "text": "加入通用军团〈宝藏猎人〉和天廷主宰〈哪吒〉。宝藏猎人登场时可检索圣物。哪吒可在己方回合结束时秘密叠放〈火尖枪〉、〈混天绫〉或〈乾坤圈〉，也可重新选择刚移除的同名卡。",
       "paths": [
+        "服务端WebSocket/TwelveLegions/Data/card-product-inclusions.json",
         "服务端WebSocket/TwelveLegions/Data/cards.ex02.json",
         "服务端WebSocket/TwelveLegions/Data/cards.s3.json",
-        "服务端WebSocket/TwelveLegions/L12Nezha.cs"
+        "服务端WebSocket/TwelveLegions/EffectPresentationTexts.cs",
+        "服务端WebSocket/TwelveLegions/L12Actions.cs",
+        "服务端WebSocket/TwelveLegions/L12ActiveAbilities.cs",
+        "服务端WebSocket/TwelveLegions/L12ActiveUsageRules.cs",
+        "服务端WebSocket/TwelveLegions/L12AuthorityEvents.cs",
+        "服务端WebSocket/TwelveLegions/L12CardEffects.cs",
+        "服务端WebSocket/TwelveLegions/L12Catalog.cs",
+        "服务端WebSocket/TwelveLegions/L12CombatTimeline.cs",
+        "服务端WebSocket/TwelveLegions/L12CompositeEffectPlans.cs",
+        "服务端WebSocket/TwelveLegions/L12EffectContinuations.cs",
+        "服务端WebSocket/TwelveLegions/L12EffectPresentationVariants.cs",
+        "服务端WebSocket/TwelveLegions/L12EnterPublicTriggerPlans.cs",
+        "服务端WebSocket/TwelveLegions/L12GameEngine.cs",
+        "服务端WebSocket/TwelveLegions/L12MoraleReturns.cs",
+        "服务端WebSocket/TwelveLegions/L12Nezha.cs",
+        "服务端WebSocket/TwelveLegions/L12PromptsAndSetup.cs",
+        "服务端WebSocket/TwelveLegions/L12RuntimeEffectRoutes.cs",
+        "服务端WebSocket/TwelveLegions/L12S1ExtendedEffects.cs",
+        "服务端WebSocket/TwelveLegions/L12S2FactionEffects.cs",
+        "服务端WebSocket/TwelveLegions/L12S2RemainingEffects.cs",
+        "服务端WebSocket/TwelveLegions/L12StructuredCardRules.StatusSemantics.cs",
+        "服务端WebSocket/TwelveLegions/L12StructuredCardRules.cs",
+        "服务端WebSocket/TwelveLegions/Models.cs"
       ]
     },
     {
       "category": "battle",
       "text": "哪吒的三件法宝显示在主宰旁。背面叠放时，只有自己能看到对应圆图亮起。返还 3 士气翻开后，双方都能看见所选法宝。",
       "paths": [
+        "opcgpro-vue/src/l12/cardAssets.ts",
+        "opcgpro-vue/src/l12/decks.ts",
         "opcgpro-vue/src/l12/game/PlayerMat.vue",
-        "opcgpro-vue/src/l12/decks.ts"
+        "opcgpro-vue/src/l12/game/PromptOverlay.vue",
+        "opcgpro-vue/src/l12/game/useDirectorReplay.ts",
+        "opcgpro-vue/src/l12/replayModel.ts",
+        "opcgpro-vue/src/l12/specialAssets.ts",
+        "opcgpro-vue/src/l12/types.ts",
+        "服务端WebSocket/TwelveLegions/L12TournamentReplays.cs",
+        "服务端WebSocket/TwelveLegions/MatchRecorder.cs"
       ]
     }
   ]
