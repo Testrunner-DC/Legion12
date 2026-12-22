@@ -1,6 +1,6 @@
 import type { ActionEvent, GameState } from '../types'
 import { face, finalCaption } from './directorBattle'
-import { createNarrator } from './directorNarrator'
+import { createNarrator, spokenNumber } from './directorNarrator'
 import type { DirectorAudioScene } from './useDirectorAudio'
 import type { RankingPage } from './useDirectorRankingsFeed'
 
@@ -15,44 +15,103 @@ export function position(g:GameState, narrator=createNarrator()):Call|undefined 
   return narrator.position(g.players.map(p=>{
     const slots=p.field.flat()
     const visible=slots.filter(face)
+    const [first,second]=visible.slice().sort((a,b)=>b.troops-a.troops)
     return {
       front:p.field[0].filter(face).length, back:p.field[1].filter(face).length,
-      ready:visible.filter(c=>!c.tapped).length,
+      anchor:first && first.troops>(second?.troops??0)
+        ? {id:first.instanceId,name:first.name,power:first.troops} : undefined,
       power:visible.reduce((sum,c)=>sum+c.troops,0),
       hidden:slots.some(c=>c && !face(c)), hand:p.handCount,
     }
   }),performance.now())
 }
 
-export function action(e:ActionEvent, g:GameState, narrator=createNarrator()):Call|undefined {
+// Keep only public IDs from the previous displayed frame. A covered row has
+// no reliable count, so it cannot support a claim about the last defender.
+export function formation(g:GameState) {
+  return g.players.map(p=>({
+    front:p.field[0]?.some(c=>c && !face(c)) ? undefined : p.field[0]?.filter(face).map(c=>c.instanceId),
+    back:p.field[1]?.some(face),
+  }))
+}
+
+function attacker(e:ActionEvent, g:GameState) {
+  const combat=e.playerCombat
+  if (!combat?.combatId) return
+  const root=g.recentEvents?.find(a=>a.type==='attack' && a.sequence<e.sequence &&
+    a.playerCombat?.combatId===combat.combatId && a.playerCombat?.outcomeCode!=='aborted')
+  const card=root?.cards?.[0]
+  if (!root || !face(card) || (root.playerIndex!==0 && root.playerIndex!==1)) return
+  if (combat.attackerInstanceId && combat.attackerInstanceId!==card.instanceId) return
+  if (root.playerCombat?.attackerInstanceId && root.playerCombat.attackerInstanceId!==card.instanceId) return
+  return {side:root.playerIndex,name:card.name}
+}
+
+export function action(e:ActionEvent, g:GameState, narrator=createNarrator(), before?:ReturnType<typeof formation>):Call|undefined {
   const actor=e.playerIndex
   if (actor!==0 && actor!==1) return
   const unit=e.cards?.[0], combat=e.playerCombat
   if (e.type==='attack' && face(unit)) {
     if (combat?.outcomeCode==='aborted') return
-    const target=g.pendingDefense
-    const master=target?.attackerInstanceId===unit.instanceId && target.target.type==='master'
-    return narrator.event(master?'master':'attack',actor,unit.name)
+    const pending=g.pendingDefense
+    const target=pending?.attackerInstanceId===unit.instanceId &&
+      (!combat?.combatId || !pending.combatId || combat.combatId===pending.combatId) ? pending.target : undefined
+    if (target?.type==='master') {
+      return narrator.attackMaster(g.turnSerial,actor,unit.instanceId,unit.name)
+    }
+    const id=target?.instanceId??combat?.targetInstanceId
+    const opponent=id ? g.players[1-actor].field.flat().find(c=>face(c) && c.instanceId===id) : undefined
+    if (face(opponent)) return narrator.exchange('duel',actor,unit.name,opponent.name)
+    return narrator.event('attack',actor,unit.name)
   }
   if (e.type==='play' && face(unit) && unit.cardType==='tactic')
     return narrator.event('tactic',actor,unit.name)
-  if (e.type==='defense' && combat?.outcomeCode==='blocked')
+  if (e.type==='defense' && combat?.outcomeCode==='blocked') {
+    const source=attacker(e,g)
+    if (source && source.side!==actor) return narrator.exchange('block',actor,source.name)
     return narrator.event('block',actor)
-  if (e.type==='combat' && combat?.outcomeCode==='defeated') {
-    const defender=e.cards?.find(c=>c.instanceId===combat.targetInstanceId)
-    return narrator.event('defeat',actor,face(defender)?defender.name:undefined)
+  }
+  if (e.type==='combat' && (combat?.outcomeCode==='defeated' || combat?.outcomeCode==='not-defeated')) {
+    const defender=combat.targetInstanceId ? e.cards?.find(c=>c.instanceId===combat.targetInstanceId) : undefined
+    const source=attacker(e,g)
+    const defeated=combat.outcomeCode==='defeated'
+    if (source && face(defender)) {
+      const side=1-source.side, prior=before?.[side]?.front
+      if (defeated && prior?.length===1 && prior[0]===defender.instanceId &&
+          g.players[side].field[0]?.every(c=>!c))
+        return narrator.exchange('lastFront',side,undefined,defender.name)
+      return narrator.exchange(defeated?'broken':'held',source.side,source.name,defender.name)
+    }
+    if (defeated) return narrator.event('defeat',actor,face(defender)?defender.name:undefined)
   }
   if ((e.type==='enter' || e.type==='play') && face(unit) &&
-      g.players[actor].field.flat().some(c=>face(c) && c.instanceId===unit.instanceId))
+      g.players[actor].field.flat().some(c=>face(c) && c.instanceId===unit.instanceId)) {
+    const prior=before?.[actor]
+    if (prior?.back && prior.front?.length===0 &&
+        g.players[actor].field[0]?.some(c=>face(c) && c.instanceId===unit.instanceId))
+      return narrator.exchange('reinforce',actor,unit.name)
     return narrator.event('deploy',actor,unit.name)
+  }
 }
 
-export function health(g:GameState, before:number[], narrator=createNarrator(), hasAction=false) {
+export function health(g:GameState, before:number[], narrator=createNarrator(), hasAction=false, fresh:ActionEvent[]=[]) {
   if (g.phase==='GameOver') return
   const hits=g.players.flatMap((p,i)=>p.master.hp<before[i]?[i]:[])
   if (hits.length!==1) return
   const i=hits[0]
-  return narrator.damage(i,before[i],g.players[i].master.hp,performance.now(),hasAction)
+  const hp=g.players[i].master.hp
+  const line=narrator.damage(i,before[i],hp,performance.now(),hasAction)
+  if (!line) return
+  // Keep the damage cooldown even when the attacking unit can be named.
+  const results=fresh.filter(e=>e.type==='defense' && e.playerIndex===i &&
+    e.playerCombat?.outcomeCode==='unblocked' && e.playerCombat.masterDamage===before[i]-hp)
+  const source=results.length===1 ? attacker(results[0],g) : undefined
+  if (!source || source.side===i) return line
+  if (line.priority===5) {
+    const text=source.name+'命中，'+(i===0?'左边':'右边')+'主宰还剩'+spokenNumber(hp)+'点血量。'
+    return text.length<=64 ? {...line,options:[text]} : line
+  }
+  return narrator.exchange('hit',source.side,source.name)??line
 }
 
 export function sceneCall(scene:DirectorAudioScene,g?:GameState|null,narrator=createNarrator()) {

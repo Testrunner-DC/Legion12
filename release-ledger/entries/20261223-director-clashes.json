@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "20261223-director-clashes",
+  "date": "2026-12-23",
+  "audience": "internal",
+  "reason": "赛事导播按交锋串联进攻和抵挡，减少常规状态播报。仅导播台可用。",
+  "paths": [
+    "opcgpro-vue/src/l12/game/directorClash.ts",
+    "opcgpro-vue/src/l12/game/directorCommentary.ts",
+    "opcgpro-vue/src/l12/game/directorNarrator.ts",
+    "opcgpro-vue/src/l12/game/useDirectorAudio.ts"
+  ]
+}

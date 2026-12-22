@@ -1,7 +1,7 @@
 import { inject, nextTick, onBeforeUnmount, onMounted, provide, watch, type InjectionKey } from 'vue'
 import type { ActionEvent, GameState } from '../types'
 import { createDirectorSound, type Cue } from './directorSound'
-import { action, health, position, rankingCall, sceneCall, type Call } from './directorCommentary'
+import { action, formation, health, position, rankingCall, sceneCall, type Call } from './directorCommentary'
 import { createNarrator } from './directorNarrator'
 import { commentary, createVoiceChannel } from './directorVoice'
 import type { RankingPage } from './useDirectorRankingsFeed'
@@ -55,7 +55,7 @@ function baseline(g:GameState) {
     id:g.matchId, revision:g.revision, cursor:Math.max(0,...(g.recentEvents ?? []).map(e => e.sequence)),
     turn:g.turnSerial ?? g.activePlayer, draft:g.disasterPreparationStep ?? 0,
     storm:g.activeDisaster?.hidden ? undefined : g.activeDisaster?.cardId,
-    hp:g.players.map(p => p.master.hp), runes:g.players.map(p => p.specialZones?.runes ?? 0),
+    formation:formation(g), hp:g.players.map(p => p.master.hp), runes:g.players.map(p => p.specialZones?.runes ?? 0),
   }
 }
 
@@ -125,12 +125,12 @@ export function useDirectorAudio(scene:()=>DirectorAudioScene, display:()=>GameS
         const id=e.cards?.[0]?.instanceId
         const deployment=id && (e.type==='play' || e.type==='enter')
         if (deployment && played.has(id)) continue
-        const line=action(e,game,narrator)
+        const line=action(e,game,narrator,before.formation)
         if (!line?.options.length) continue
         if (deployment) played.add(id)
         if (!headline || line.priority>headline.line.priority) headline={sequence:e.sequence,line}
       }
-      const damage=health(game,before.hp,narrator,!!headline || !!storm)
+      const damage=health(game,before.hp,narrator,!!headline || !!storm,fresh)
       if (damage) {
         headline=undefined
         voice.offer(damage)

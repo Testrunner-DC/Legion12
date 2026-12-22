@@ -30,11 +30,12 @@ async function checkNarrator(page) {
     const noWinner=health(g,[3,8],narrator)
     narrator.reset()
     const again=position(g,narrator)
-    const unit={front:1,back:1,ready:1,power:2000,hidden:false}
+    const unit={front:1,back:1,power:2000,hidden:false}
     const other={...unit,power:4000}
     narrator.reset()
     narrator.position([unit,other],0)
     const overtake=narrator.position([{...unit,power:5000},other],22000)
+    const secondFlip=narrator.position([unit,other],90000)
     const low=narrator.damage(1,5,3,30000,false)
     const follow=narrator.damage(1,3,2,30500,false)
     const regained=narrator.damage(1,5,3,50000,false)
@@ -45,9 +46,10 @@ async function checkNarrator(page) {
     const fewer={...unit,hand:3}
     const hand=spare.position([gap,fewer],0)
     const repeatHand=spare.position([gap,fewer],60000)
-    return {a:replay(1),b:replay(1),c:replay(987),first,same,handOnly,concealed,firstHit,ordinary,critical,noWinner,again,overtake,low,follow,regained,defeated,delayed,hand,repeatHand}
+    return {a:replay(1),b:replay(1),c:replay(987),first,same,handOnly,secondFlip,concealed,firstHit,ordinary,critical,noWinner,again,overtake,low,follow,regained,defeated,delayed,hand,repeatHand}
   })
   assert.ok(result.overtake.options.every(s=>s.includes('左边') && s.includes('总兵力')))
+  assert.doesNotMatch(result.secondFlip?.options.join()??'',/反超/)
   for(const line of [result.low,result.regained]) assert.match(line.options[0],/右边.*三点血量/)
   assert.equal(result.follow,undefined)
   assert.equal(result.delayed,undefined)
@@ -67,6 +69,76 @@ async function checkNarrator(page) {
   assert.match(result.critical.options[0],/左边.*三点血量/)
 }
 
+
+async function checkClashes(page) {
+  const lines = await page.evaluate(async () => {
+    const { createNarrator } = await import('/src/l12/game/directorNarrator.ts')
+    const { action, position, formation } = await import('/src/l12/game/directorCommentary.ts')
+    const n=createNarrator(()=>0)
+    const card=(id,name)=>({cardId:id,instanceId:id,name,troops:3000,tapped:false})
+    const a=card('a','李靖'), b=card('b','张飞'), c=card('c','关羽')
+    const player=(front,back=[])=>({field:[front,back],master:{hp:8},handCount:4})
+    const g={players:[player([a,c]),player([b])],turnSerial:4,phase:'Main'}
+    const attack={type:'attack',sequence:1,playerIndex:0,cards:[a],
+      playerCombat:{combatId:'one',attackerInstanceId:'a',targetInstanceId:'b'}}
+    const defense={type:'defense',sequence:2,playerIndex:1,cards:[card('payment','代价牌')],
+      playerCombat:{combatId:'one',outcomeCode:'blocked'}}
+    const combat={type:'combat',sequence:3,playerIndex:1,cards:[a,b],
+      playerCombat:{...attack.playerCombat,outcomeCode:'not-defeated'}}
+    g.recentEvents=[attack]
+    const say=(e,prior)=>action(e,g,n,prior)?.options[0]??''
+    const results={duel:say(attack),held:say(combat),block:say(defense)}
+    results.other=say({...defense,playerCombat:{...defense.playerCombat,combatId:'other'}})
+    results.hidden=say({...attack,cards:[{...a,hidden:true,name:'暗牌'}]})
+    const before=formation(g)
+    g.players[1]=player([])
+    combat.playerCombat.outcomeCode='defeated'
+    results.last=say(combat,before)
+    results.broken=say(combat)
+    g.players[1]=player([],[b])
+    const empty=formation(g)
+    g.players[1]=player([a],[b])
+    results.fill=say({type:'enter',cards:[a],playerIndex:1},empty)
+    g.players[1]=player([b])
+    position(g,n)
+    b.tapped=true
+    results.rest=position(g,n)??null
+    const master=unit=>{
+      g.pendingDefense={attackerInstanceId:unit.instanceId,target:{type:'master'}}
+      return say({...attack,cards:[unit],playerCombat:{}})
+    }
+    results.first=master(a)
+    results.link=master(c)
+    results.again=master(a)
+    g.turnSerial++
+    results.newTurn=master(a)
+    n.reset()
+    results.reset=master(a)
+    return results
+  })
+  for (const key of ['duel','held','broken']) {
+    assert.match(lines[key],/李靖/)
+    assert.match(lines[key],/张飞/)
+  }
+  assert.match(lines.duel,/攻/)
+  assert.doesNotMatch(lines.duel,/击破/)
+  assert.match(lines.held,/没能击破|未被击破|扛住/)
+  assert.match(lines.broken,/击破/)
+  assert.match(lines.block,/李靖/)
+  assert.match(lines.block,/挡住/)
+  assert.doesNotMatch(lines.other,/李靖/)
+  assert.match(lines.last,/右边/)
+  assert.match(lines.last,/前排/)
+  assert.match(lines.fill,/李靖/)
+  assert.match(lines.fill,/前排/)
+  assert.equal(lines.hidden,'')
+  assert.equal(lines.rest,null)
+  assert.match(lines.link,/李靖.*关羽/)
+  assert.match(lines.again,/再次|再度|又一次/)
+  for(const key of ['first','newTurn','reset']) assert.doesNotMatch(lines[key],/再次|再度|又一次|关羽/)
+  assert.doesNotMatch(JSON.stringify(lines),/暗牌|代价牌|活跃|休整/)
+  console.log('Clashes',JSON.stringify(lines))
+}
 
 async function shadowGames(page) {
   if(!process.env.L12_CAST_GAMES) return
@@ -88,7 +160,11 @@ async function shadowGames(page) {
             hits++
           }
         }
-        if(position(g)) comments++
+        const analysis=position(g)
+        if (analysis) {
+          if (/活跃|休整/.test(analysis.options.join())) throw Error('routine state count')
+          comments++
+        }
         for(const e of g.recentEvents||[]) {
           if(e.sequence<=cursor) continue
           cursor=e.sequence
@@ -239,6 +315,7 @@ export async function verifyCommentary(page, origin, out) {
   }
   if(!token) {
     await checkNarrator(page)
+    await checkClashes(page)
     await shadowGames(page)
     await page.evaluate(()=>{
       fixture.l12State.game={...fixture.g,matchId:'new-local-table',recentEvents:[]}

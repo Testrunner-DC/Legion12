@@ -1,7 +1,9 @@
+import { createClash, type ClashKind } from './directorClash'
+
 export type Side = {
   front: number;
   back: number;
-  ready: number;
+  anchor?: { id:string; name:string; power:number };
   power: number;
   hidden: boolean;
   hand?: number;
@@ -19,7 +21,7 @@ const HAND_COOLDOWN = 45000;
 const HAND_CHANCE = 0.25;
 const DAMAGE_GAP = 20000;
 
-const zh = (n: number): string => {
+export const spokenNumber = (n: number): string => {
   n = Math.max(0, Math.trunc(n));
   if (n < 10) return ZH[n];
   const digit = (x: number) => x === 2 ? '二' : ZH[x];
@@ -45,12 +47,6 @@ const totalOf = (s: Side): number => s.front + s.back;
 const rowSplitSide = (a: Side, b: Side): number => {
   if (a.front > b.front && b.back > a.back) return 0;
   if (b.front > a.front && a.back > b.back) return 1;
-  return -1;
-};
-
-const activeContrastSide = (a: Side, b: Side): number => {
-  if (totalOf(a) > totalOf(b) && a.ready < b.ready) return 0;
-  if (totalOf(b) > totalOf(a) && b.ready < a.ready) return 1;
   return -1;
 };
 
@@ -96,9 +92,9 @@ const EV: Record<Kind, ((s: string, n: string) => string)[]> = {
     (s, n) => `${s}${n}开始进攻。`,
   ],
   master: [
-    (s, n) => `${s}的${n}向主宰发起进攻。`,
-    (s, n) => `${n}从${s}攻向对方主宰。`,
-    (s, n) => `这次进攻，${s}的${n}瞄准了主宰。`,
+    (s, n) => `${n}进攻主宰。`,
+    (s, n) => `${n}攻向对方主宰。`,
+    (s, n) => `${s}的${n}直攻主宰。`,
   ],
   block: [
     (s) => `${s}挡住了这次进攻。`,
@@ -117,8 +113,8 @@ const EV: Record<Kind, ((s: string, n: string) => string)[]> = {
   ],
   deploy: [
     (s, n) => `${s}派出了${n}。`,
-    (s, n) => `${n}加入了${s}的阵容。`,
-    (s, n) => `再看${s}，${n}登场了。`,
+    (s, n) => `${n}在${s}登场。`,
+    (s, n) => `${s}派上${n}。`,
   ],
   storm: [
     (_s, n) => n ? `天灾换成${n}了。` : '天灾换了。',
@@ -147,7 +143,43 @@ const DMG_ORD = (s: string): string[] => [
 
 export function createNarrator(random: () => number = Math.random) {
   let prev: [Side, Side] | undefined;
+  const clash = createClash(random);
   let lastPosTopic = '';
+  let lastPowerAt = -Infinity;
+  let reportedLeadChange = false;
+  let attackTurn: number | undefined;
+  let lastAttack: {side:number; name:string}|undefined;
+  const attackers = new Set<string>();
+
+  // Declarations describe pressure only. Nothing here asserts that a hit landed.
+  function attackMaster(turn:number|undefined, side:number, id:string, name:string) {
+    if (turn == null || !id) return event('master',side,name);
+    if (turn !== attackTurn) {
+      attackTurn = turn;
+      attackers.clear();
+      lastAttack = undefined;
+    }
+    const previous = lastAttack;
+    const seen = attackers.has(id);
+    attackers.add(id);
+    lastAttack = {side,name};
+    if (seen) return exchange('repeated',side,name);
+    if (previous?.side === side && previous.name !== name) {
+      return sayOne(3, [
+        name.length + previous.name.length <= 4 ? `${previous.name}之后，${name}也攻主宰。` : `${name}也攻主宰。`,
+        `${name}接着攻主宰。`,
+        `${name}也攻向了主宰。`,
+      ], 'followUp');
+    }
+    return event('master',side,name);
+  }
+
+  function exchange(kind:ClashKind, side:number, actor?:string, target?:string): Out|undefined {
+    const text=clash.line(kind,side,actor,target);
+    if (!text) return;
+    const priority=kind==='reinforce'?2:kind==='duel'||kind==='repeated'?3:4;
+    return {priority,options:[text]};
+  }
   let lastHandSig = '';
   let lastNumberAt = -Infinity;
   let firstDamageDone = false;
@@ -208,7 +240,7 @@ export function createNarrator(random: () => number = Math.random) {
 
     const lineChanged = !old || cur.some((s,i) => s.front !== old[i].front || s.back !== old[i].back);
     if (old && !lineChanged && cur.every((s,i) =>
-      s.ready === old[i].ready && s.power === old[i].power && s.hidden === old[i].hidden
+      s.power === old[i].power && s.hidden === old[i].hidden && s.anchor?.id === old[i].anchor?.id && s.anchor?.power === old[i].anchor?.power
     )) return undefined;
 
     const candidates: Candidate[] = [];
@@ -216,21 +248,28 @@ export function createNarrator(random: () => number = Math.random) {
       candidates.push({ topic, rank, pair });
     };
 
-    const addRowChange = (i: number, label: string, topic: string, delta: number): void => {
-      if (delta === 0) return;
+    // Prefer one named, visible unit over reciting aggregate counters.
+    for (let i=0; i<2; i++) {
+      const army = cur[i], key = army.anchor;
+      const prior = old?.[i].anchor;
+      if (!key || key.power <= 0 || key.name.length > 18) continue;
       const side = SN[i];
-      const count = Math.abs(delta);
-      const amount = count === 1 ? '一支' : `${zh(count)}支`;
-      const pair: Pair = delta > 0
-        ? [`${side}${label}多了${amount}军团。`, `${side}${label}比刚才多了${amount}军团。`]
-        : [`${side}${label}少了${amount}军团。`, `${side}${label}比刚才少了${amount}军团。`];
-      add(topic, 60, pair);
-    };
-
-    if (old) {
-      for (let i = 0; i < 2; i++) {
-        addRowChange(i, '前排', 'frontChange', cur[i].front - old[i].front);
-        addRowChange(i, '后排', 'backChange', cur[i].back - old[i].back);
+      if (prior?.id === key.id && prior.power !== key.power) {
+        const up = key.power > prior.power;
+        add('powerChange', 108, up ? [
+          `${side}的${key.name}兵力涨了，仍是这一边兵力最高的军团。`,
+          `${key.name}的兵力增加了，依然排在${side}首位。`,
+        ] : [
+          `${key.name}兵力下降了，不过在${side}仍然排第一。`,
+          `${side}兵力最高的还是${key.name}，只是兵力比刚才少了。`,
+        ]);
+      }
+      if (totalOf(army) >= 2 && key.power * 2 > army.power &&
+          (prior?.id !== key.id || (old && prior.power * 2 <= old[i].power))) {
+        add('anchor', 97, [
+          `${side}一半以上的兵力，都集中在${key.name}身上。`,
+          `看${side}的阵容，光是${key.name}就占了过半兵力。`,
+        ]);
       }
     }
 
@@ -242,50 +281,13 @@ export function createNarrator(random: () => number = Math.random) {
         if (!nowRow) continue;
         const oldKnown = !!old && !old[0].hidden && !old[1].hidden;
         const oldRow = oldKnown && old ? emptyRowSide(old[i]) : '';
-        if (nowRow === oldRow) continue;
+        if (nowRow === oldRow || (old && !oldKnown)) continue;
+        if (old && (nowRow === 'front' ? !old[i].front : !old[i].back)) continue;
         const side = SN[i];
         const pair: Pair = nowRow === 'front'
           ? [`${side}的军团都在后排，前排暂时空着。`, `${side}前排空着，军团集中在后排。`]
           : [`${side}的军团都集中在前排。`, `${side}后排空着，军团都在前排。`];
         add('rowEmpty', 85, pair);
-      }
-    }
-
-    if (old) {
-      const bothKnown = curKnown && !old[0].hidden && !old[1].hidden;
-      for (let i = 0; i < 2; i++) {
-        const before = old[i];
-        const nowSide = cur[i];
-        const side = SN[i];
-        const beforeTotal = totalOf(before);
-        const nowTotal = totalOf(nowSide);
-
-        if (bothKnown && before.ready > 0 && beforeTotal > 0 && nowSide.ready === 0 && nowTotal > 0) {
-          add('allRest', 95, [
-            `${side}刚才还有军团活跃，现在都在休整。`,
-            `${side}之前还有活跃军团，现在都在休整状态。`,
-          ]);
-        }
-        if (bothKnown && before.ready === 0 && beforeTotal > 0 && nowSide.ready > 0) {
-          add('allWake', 90, [
-            `${side}刚才都在休整，现在有军团活跃了。`,
-            `${side}之前都是休整状态，现在有活跃军团了。`,
-          ]);
-        }
-
-        const readyDelta = nowSide.ready - before.ready;
-        if (readyDelta > 0) {
-          add('activeUp', 50, [
-            `${side}活跃军团比刚才多了。`,
-            `${side}现在活跃的军团比刚才多。`,
-          ]);
-        }
-        if (readyDelta < 0) {
-          add('activeDown', 50, [
-            `${side}活跃军团比刚才少了。`,
-            `${side}现在活跃的军团比刚才少。`,
-          ]);
-        }
       }
     }
 
@@ -295,19 +297,8 @@ export function createNarrator(random: () => number = Math.random) {
       const frontSide = SN[splitNow];
       const backSide = SN[1 - splitNow];
       add('rowSplit', 100, [
-        `${frontSide}前排军团更多，${backSide}后排军团更多。`,
+        `前排是${frontSide}人多，后排则是${backSide}的军团更多。`,
         `前排是${frontSide}的军团多，到了后排，${backSide}占了数量优势。`,
-      ]);
-    }
-
-    const activeNow = activeContrastSide(cur[0], cur[1]);
-    const activeOld = old ? activeContrastSide(old[0], old[1]) : -1;
-    if (activeNow >= 0 && activeNow !== activeOld) {
-      const manySide = SN[activeNow];
-      const activeSide = SN[1 - activeNow];
-      add('activeCompare', 100, [
-        `${manySide}军团更多，活跃的却是${activeSide}多。`,
-        `${manySide}军团数量更多，活跃的却是${activeSide}更多。`,
       ]);
     }
 
@@ -334,7 +325,7 @@ export function createNarrator(random: () => number = Math.random) {
     // A mid-game cut can start on an asymmetric board with concealed cards.
     const compareCount = (a: Side, b: Side) => Math.sign(totalOf(a) - totalOf(b));
     const advantage = compareCount(cur[0], cur[1]);
-    if (advantage && (!old || advantage !== compareCount(old[0], old[1]))) {
+    if (advantage && !old) {
       const side = SN[advantage > 0 ? 0 : 1];
       add('numbers', 45, [
         `${side}在场上的军团更多。`,
@@ -349,15 +340,20 @@ export function createNarrator(random: () => number = Math.random) {
       if (diff * previous < 0) {
         const side = SN[diff > 0 ? 0 : 1];
         add('overtake', 105, [
-          `${side}刚才总兵力还落后，现在已经反超了。`,
-          `场上总兵力的领先方换成了${side}。`,
+          `${side}从落后到反超，场上总兵力已经领先。`,
+          `刚才还是对面占优，现在${side}的总兵力反超了。`,
         ]);
       } else if (previous && !diff && cur[0].power > 0) {
         add('level', 90, ['两边场上的总兵力已经持平了。','场上总兵力现在打平了。']);
       }
     }
 
-    const eligible = candidates.filter(c => c.topic !== lastPosTopic);
+    // A lead flipping on every deployment is rarely worth another interruption.
+    const powerTopics = ['overtake','level','equalPower','fewerStronger'];
+    // The first genuine reversal may follow the opening comparison immediately.
+    const eligible = candidates.filter(c => c.topic !== lastPosTopic &&
+      !(c.topic === 'overtake' && reportedLeadChange) &&
+      (c.topic === 'overtake' || !powerTopics.includes(c.topic) || now - lastPowerAt >= 60000));
     prev = cur;
 
     if (eligible.length) {
@@ -365,6 +361,8 @@ export function createNarrator(random: () => number = Math.random) {
       const top = eligible.filter(c => c.rank === topRank);
       const chosen = top.length === 1 ? top[0] : top[Math.floor(r01() * top.length)];
       lastPosTopic = chosen.topic;
+      if (chosen.topic === 'overtake') reportedLeadChange = true;
+      if (powerTopics.includes(chosen.topic)) lastPowerAt = now;
       const pair = chosen.pair;
       if (concealed) {
         const prefix = sayOne(1, ['只看明牌，','从亮出的军团来看，','看场上的明牌，'], 'scope').options[0];
@@ -387,8 +385,8 @@ export function createNarrator(random: () => number = Math.random) {
     if (r01() >= HAND_CHANCE) return undefined;
 
     const handPairs: Pair[] = [
-      [`${SN[lead]}手牌比${SN[other]}多${zh(gap)}张。`, `${SN[other]}手牌比${SN[lead]}少${zh(gap)}张。`],
-      [`手牌数上，${SN[lead]}比${SN[other]}多${zh(gap)}张。`, `${SN[lead]}的手牌比${SN[other]}多出${zh(gap)}张。`],
+      [`${SN[lead]}手牌比${SN[other]}多${spokenNumber(gap)}张。`, `${SN[other]}手牌比${SN[lead]}少${spokenNumber(gap)}张。`],
+      [`手牌数上，${SN[lead]}比${SN[other]}多${spokenNumber(gap)}张。`, `${SN[lead]}的手牌比${SN[other]}多出${spokenNumber(gap)}张。`],
     ];
     lastPosTopic = 'hand';
     lastNumberAt = Math.max(lastNumberAt, now);
@@ -416,14 +414,14 @@ export function createNarrator(random: () => number = Math.random) {
       lastHitAt[side] = now;
       lastDamageAt = Math.max(lastDamageAt, now);
       lastNumberAt = Math.max(lastNumberAt, now);
-      return sayOne(5, DMG_FIRST(sideName, zh(hp)), 'dmg:first');
+      return sayOne(5, DMG_FIRST(sideName, spokenNumber(hp)), 'dmg:first');
     }
 
     if (before > 3 && hp <= 3) {
       lastHitAt[side] = now;
       lastDamageAt = Math.max(lastDamageAt, now);
       lastNumberAt = Math.max(lastNumberAt, now);
-      return sayOne(5, DMG_LOW(sideName, zh(hp)), 'dmg:low');
+      return sayOne(5, DMG_LOW(sideName, spokenNumber(hp)), 'dmg:low');
     }
 
     if (hp <= 3) return undefined;
@@ -507,6 +505,12 @@ export function createNarrator(random: () => number = Math.random) {
 
   function reset(): void {
     prev = undefined;
+    clash.reset();
+    attackers.clear();
+    attackTurn = undefined;
+    lastAttack = undefined;
+    reportedLeadChange = false;
+    lastPowerAt = -Infinity;
     lastPosTopic = '';
     lastHandSig = '';
     lastNumberAt = -Infinity;
@@ -516,5 +520,5 @@ export function createNarrator(random: () => number = Math.random) {
     lastTpl = {};
   }
 
-  return { position, damage, event, scene, reset };
+  return { position, damage, event, scene, reset, exchange, attackMaster };
 }
