@@ -1864,7 +1864,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                     SpecialIds = item.Deck.SpecialIds.ToList(),
                 };
                 var valid = L12DeckValidator.TryValidatePreset(_catalog, preset, out var error,
-                    policy.CardRestrictions);
+                    policy.RankedCardRestrictions ?? policy.CardRestrictions);
                 return item with
                 {
                     SeasonCompliant = valid,
@@ -1900,7 +1900,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 SpecialIds = item.Deck.SpecialIds.ToList(),
             };
             var valid = L12DeckValidator.TryValidatePreset(_catalog, preset, out var error,
-                policy.CardRestrictions);
+                policy.RankedCardRestrictions ?? policy.CardRestrictions);
             return Results.Ok(ProjectPublishedDeck(request, item with
             {
                 SeasonCompliant = valid,

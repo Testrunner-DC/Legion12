@@ -12,7 +12,7 @@ public sealed partial class L12PlatformStore
     private const int PrivateDeckSummaryCacheLimit = 64;
     private sealed record PrivateDeckSummaryCacheKey(string AccountId, long DataVersion,
         string CatalogVersion, long PolicyVersion, int PermissionVersion, object InputFingerprint,
-        bool IncludeCover);
+        bool IncludeCover, bool JanuaryCardsLocked);
     private sealed record PrivateDeckSummaryInput(string Id, long Revision, string Name, string MasterId,
         DateTimeOffset UpdatedAt, string? PublicationId, int? PublicationVersion, string PayloadHash,
         int PayloadFormat, string PayloadJson, string BenchJson, IReadOnlyList<string>? RepresentativeCardIds,
@@ -56,6 +56,7 @@ public sealed partial class L12PlatformStore
         var catalogVersion = DeckSummaryCatalogVersion(catalog);
         while (true)
         {
+            var rankedAt = DateTimeOffset.UtcNow;
             PrivateDeckSummaryCacheKey cacheKey;
             IReadOnlyList<PrivateDeckSummaryInput> inputs;
             L12OperationsPolicySnapshot policy;
@@ -69,7 +70,7 @@ public sealed partial class L12PlatformStore
                     policy = committed.GameplayReads!.Policy!;
                     // Keep committed summaries separate from live compatibility edits.
                     cacheKey = new(actor.Id, committed.Revision, catalogVersion, policy.Version,
-                        actor.PermissionVersion, committed.PrivateDecks!.CacheIdentity, includeCover);
+                        actor.PermissionVersion, committed.PrivateDecks!.CacheIdentity, includeCover, policy.JanuaryCardsLocked(rankedAt));
                     inputs = committed.PrivateDecks.Summaries(actor.Id);
                 }
                 else
@@ -107,7 +108,7 @@ public sealed partial class L12PlatformStore
                                     StringComparer.OrdinalIgnoreCase));
                         }).ToArray();
                     cacheKey = new(actor.Id, data.Version, catalogVersion, policy.Version,
-                        actor.PermissionVersion, fingerprint.ToString(), includeCover);
+                        actor.PermissionVersion, fingerprint.ToString(), includeCover, policy.JanuaryCardsLocked(rankedAt));
                 }
             }
 
@@ -118,7 +119,7 @@ public sealed partial class L12PlatformStore
                 {
                     var capturedInputs = inputs;
                     var capturedCatalog = catalog;
-                    var capturedRestrictions = policy.CardRestrictions;
+                    var capturedRestrictions = policy.RankedRestrictionsAt(rankedAt);
                     lazy = new(() =>
                     {
                         PrivateDeckSummaryProjectionObserver?.Invoke();

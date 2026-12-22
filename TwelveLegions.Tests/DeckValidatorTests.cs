@@ -7,6 +7,41 @@ public sealed class DeckValidatorTests
 {
     private static L12Catalog Catalog => L12Catalog.Load(Path.Combine(AppContext.BaseDirectory, "Data"));
 
+    [Theory]
+    [InlineData("EX02-0001")]
+    [InlineData("S03-01M1")]
+    public void JanuaryRankedReleasePreservesOtherFormatsAndSeasonRules(string id)
+    {
+        var catalog = Catalog;
+        var preset = catalog.PresetDecks.First(d => catalog.Cards[d.MasterId].Faction == "tianting");
+        var deck = new L12CustomDeckSubmission
+        {
+            Name = "跨赛季验证",
+            MasterId = id == "S03-01M1" ? id : preset.MasterId,
+            CardIds = [.. preset.CardIds],
+            MoraleIds = [.. preset.MoraleIds],
+            SpecialIds = [.. preset.SpecialIds],
+        };
+        if (id == "EX02-0001") deck.CardIds[0] = id;
+        var initial = L12OperationsPolicyDefaults.FromCatalog(catalog);
+        var next = initial with { Season = initial.Season with { Id = "T04" },
+            CardRestrictions = [new(id, 1, MasterId: deck.MasterId), new("S01-0016", 3)] };
+        var start = new DateTimeOffset(2026, 12, 31, 16, 0, 0, TimeSpan.Zero);
+        var early = next.ForRankedMatch(start.AddTicks(-1));
+        Assert.True(L12DeckValidator.TryValidate(catalog, deck, out var saved, out var error), error);
+        Assert.False(L12DeckValidator.TryValidate(catalog, deck, out _, out error, early.CardRestrictions));
+        Assert.Contains("2027年1月1日", error);
+        Assert.False(L12DeckValidator.TryValidatePreset(catalog, saved, out _, early.CardRestrictions));
+        Assert.True(L12DeckValidator.TryValidatePreset(catalog, saved, out error, next.ForCasualMatch().CardRestrictions), error);
+        Assert.True(L12DeckValidator.TryValidatePreset(catalog, saved, out error, next.ForFriendlyRoom(true, "all").CardRestrictions), error);
+        var stale = next with { Season = initial.Season with { Id = "T03" } };
+        Assert.False(L12DeckValidator.TryValidatePreset(catalog, saved, out _, stale.ForRankedMatch(start).CardRestrictions));
+        Assert.True(L12DeckValidator.TryValidatePreset(catalog, saved, out error, next.ForRankedMatch(start).CardRestrictions), error);
+        Assert.Equal(next.CardRestrictions, next.ForRankedMatch(start).CardRestrictions);
+        Assert.Contains(early.CardRestrictions, rule => rule.CardId == "S01-0016" && rule.MaxCopies == 3);
+        Assert.Empty(initial.ForRankedMatch(start).CardRestrictions);
+    }
+
     [Fact]
     public void AcceptsAValidCustomDeck()
     {

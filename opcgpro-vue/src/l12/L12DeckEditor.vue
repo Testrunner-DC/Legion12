@@ -317,7 +317,7 @@ onMounted(async () => {
       loadSavedDirectory(1), refreshOwnedAlternateArts(),
       getEffectiveOperationsPolicy().then(policy => {
         if (isCurrentEditorContext(loadingContext)) {
-          operationsRestrictions.value = policy.cardRestrictions
+          operationsRestrictions.value = policy.rankedCardRestrictions ?? policy.cardRestrictions
           operationsPolicyLoaded.value = true
         }
       }).catch(() => undefined),

@@ -384,7 +384,7 @@ onMounted(async () => {
 const byId = computed(() => new Map(catalog.value.map(card => [card.id, card])))
 const localMine = computed<MineDeckEntry[]>(() => Object.values(saved.value).map(deck => {
   const main = deckCountSummary(deck.cardIds, byId.value)
-  const legalityReason = validateDeck(deck, catalog.value, operationsPolicy.value?.cardRestrictions)
+  const legalityReason = validateDeck(deck, catalog.value, operationsPolicy.value?.rankedCardRestrictions ?? operationsPolicy.value?.cardRestrictions)
   return {
     id: deck.id || `guest:${encodeURIComponent(deck.name)}`, revision: deck.revision ?? 1,
     name: deck.name, masterId: deck.masterId, updatedAt: deck.updatedAt,
@@ -750,7 +750,7 @@ function fullDeckSeasonRequirement(entry: PublishedDeck) {
     ? { compliant: true, label: '符合本赛季', reason: operationsPolicy.value?.season.name ? `符合${operationsPolicy.value.season.name}构筑要求` : '符合当前赛季构筑要求' }
     : { compliant: false, label: '不符合本赛季', reason: entry.seasonComplianceReason || '不符合当前赛季构筑要求' }
   if (!operationsPolicy.value) return { compliant: false, label: '赛季要求未知', reason: '当前无法读取赛季规则' }
-  const reason = validateDeck(entry.deck, catalog.value, operationsPolicy.value.cardRestrictions)
+  const reason = validateDeck(entry.deck, catalog.value, operationsPolicy.value.rankedCardRestrictions ?? operationsPolicy.value.cardRestrictions)
   return reason
     ? { compliant: false, label: '不符合本赛季', reason }
     : { compliant: true, label: '符合本赛季', reason: `符合${operationsPolicy.value.season.name || '当前赛季'}构筑要求` }

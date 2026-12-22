@@ -589,7 +589,7 @@ public sealed partial class L12RoomManager
         }
         var current = CaptureOperationsPolicy();
         if (TryOperationsEntryBlock(sessionId, current, normalizedMode, out var blocked)) return blocked;
-        var policy = normalizedMode == "ranked" ? current.ForRankedMatch() : current.ForCasualMatch();
+        var policy = normalizedMode == "ranked" ? current.ForRankedMatch(_utcNow()) : current.ForCasualMatch();
         if (normalizedMode == "ranked" && string.IsNullOrWhiteSpace(_platform.RankedProfile(session.AccountId).Faction))
             return Error(sessionId, "请先选择本赛季派系", "matchmakingRejected");
         L12PresetDeckDefinition deck;
@@ -639,7 +639,7 @@ public sealed partial class L12RoomManager
         current = CaptureOperationsPolicy();
         if (TryOperationsEntryBlock(sessionId, current, normalizedMode, out var pairingBlocked))
             return pairingBlocked.Concat(MatchmakingError(opponent.SessionId, "匹配期间运营规则已变更，请重新加入队列")).ToArray();
-        policy = normalizedMode == "ranked" ? current.ForRankedMatch() : current.ForCasualMatch();
+        policy = normalizedMode == "ranked" ? current.ForRankedMatch(_utcNow()) : current.ForCasualMatch();
         var firstDeckValid = L12DeckValidator.TryValidatePreset(_catalog, entry.Deck, out var firstError,
             policy.CardRestrictions);
         var secondDeckValid = L12DeckValidator.TryValidatePreset(_catalog, opponent.Deck, out var secondError,

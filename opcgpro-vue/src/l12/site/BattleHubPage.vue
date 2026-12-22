@@ -164,6 +164,8 @@ function scopeNeedsPolicy(scope: L12DeckSelectionScope) {
   return scope === 'ranked' || (scope === 'friendly' && friendlyUsesRestrictions())
 }
 function restrictionsForScope(scope: L12DeckSelectionScope) {
+  if (scope === 'ranked' && operationsPolicy.value?.rankedCardRestrictions)
+    return operationsPolicy.value.rankedCardRestrictions
   if (scope === 'ranked' || (scope === 'friendly' && friendlyUsesRestrictions()))
     return operationsPolicy.value?.cardRestrictions ?? []
   return []

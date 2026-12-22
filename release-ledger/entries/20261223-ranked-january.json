@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "20261223-ranked-january",
+  "date": "2026-12-23",
+  "audience": "players",
+  "title": "新卡排位开放时间",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "〈宝藏猎人〉与〈哪吒〉可先在休闲匹配和友谊房使用。排位从北京时间 2027 年 1 月 1 日起的新赛季开放。",
+      "paths": [
+        "opcgpro-vue/src/l12/L12DeckEditor.vue",
+        "opcgpro-vue/src/l12/platform.ts",
+        "opcgpro-vue/src/l12/site/BattleHubPage.vue",
+        "opcgpro-vue/src/l12/site/DeckLibraryPage.vue",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.DeckQueries.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.Operations.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.PublicDeckSummaryProjection.cs",
+        "服务端WebSocket/TwelveLegions/L12RoomManager.cs",
+        "服务端WebSocket/TwelveLegions/L12WebSocketServer.cs"
+      ]
+    }
+  ]
+}

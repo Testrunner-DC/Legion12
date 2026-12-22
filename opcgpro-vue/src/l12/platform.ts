@@ -448,6 +448,7 @@ export interface EffectiveOperationsPolicy {
   matchModes: OperationsMatchMode[]
   defaultRoomConfig: OperationsDefaultRoomConfig
   seasonDisasterModeAvailable: boolean
+  rankedCardRestrictions?: OperationsCardRestriction[]
   cardRestrictions: OperationsCardRestriction[]
   defaultPresetDeckIds: string[]
   maintenance: { enabled: boolean; active: boolean; entryBlocked: boolean; status: 'open'|'upcoming'|'maintenance'; message: string; broadcastMessage: string; startsAt?: string; endsAt?: string; advanceBroadcastHours: number; expectedDurationHours: number; immediateActive?: boolean; immediateStartedAt?: string; immediateExpectedDurationHours?: number }

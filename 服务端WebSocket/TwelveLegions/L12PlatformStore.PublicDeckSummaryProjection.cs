@@ -54,7 +54,7 @@ public sealed partial class L12PlatformStore
         var payload = ReadReferencedDeckPayload(data, row.PayloadHash);
         var owner = data.Accounts.FirstOrDefault(account => account.Id == row.OwnerId);
         var isOwner = viewerId is not null && row.OwnerId == viewerId;
-        return LibraryEntry(catalog, policy.CardRestrictions, row.Id, "public", row.Name, row.MasterId,
+        return LibraryEntry(catalog, policy.RankedRestrictionsAt(DateTimeOffset.UtcNow), row.Id, "public", row.Name, row.MasterId,
             owner is null ? "已注销玩家" : PublicUsername(owner), row.PublicCode, isOwner ? row.Version : null, row.CreatedAt, row.UpdatedAt,
             SummaryCardCounts(payload.MainJson), SummaryCardCounts(payload.MoraleJson), SummaryCardCounts(payload.SpecialJson),
             [], null, row.Views, row.LikedByAccountIds.Count, row.Copies,
@@ -66,7 +66,7 @@ public sealed partial class L12PlatformStore
     {
         var decoded = L12DeckPayloadCodec.Decode(input.PayloadFormat, input.PayloadJson);
         L12DeckPayloadCodec.ValidateHash(input.PayloadHash, input.MasterId, decoded);
-        return LibraryEntry(catalog, policy.CardRestrictions, input.Id, "public", input.Name, input.MasterId,
+        return LibraryEntry(catalog, policy.RankedRestrictionsAt(DateTimeOffset.UtcNow), input.Id, "public", input.Name, input.MasterId,
             input.Author, input.PublicCode, viewerId is not null && input.OwnerId == viewerId ? input.Version : null,
             input.CreatedAt, input.UpdatedAt, SummaryCardCounts(decoded.MainJson),
             SummaryCardCounts(decoded.MoraleJson), SummaryCardCounts(decoded.SpecialJson), [], null,
@@ -75,7 +75,7 @@ public sealed partial class L12PlatformStore
     }
 
     private static DeckLibraryEntry OfficialLibraryEntry(L12PresetDeckDefinition deck, L12Catalog catalog, L12OperationsPolicySnapshot policy)
-        => LibraryEntry(catalog, policy.CardRestrictions, OfficialLibraryId(deck), "official", deck.Name, deck.MasterId,
+        => LibraryEntry(catalog, policy.RankedRestrictionsAt(DateTimeOffset.UtcNow), OfficialLibraryId(deck), "official", deck.Name, deck.MasterId,
             "十二军团官方预组", null, null, null, null, L12DeckValidator.CountCards(deck.CardIds),
             L12DeckValidator.CountCards(deck.MoraleIds), L12DeckValidator.CountCards(deck.SpecialIds),
             L12DeckValidator.CountCards(deck.BenchIds), deck.AlternateArtCopies.ToDictionary(item => item.Key,

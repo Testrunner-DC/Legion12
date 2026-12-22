@@ -111,7 +111,9 @@ public sealed record L12EffectiveOperationsPolicyView(
     IReadOnlyList<L12CardRestrictionConfig> CardRestrictions,
     IReadOnlyList<string> DefaultPresetDeckIds,
     L12EffectiveMaintenanceView Maintenance,
-    IReadOnlyList<L12EffectiveAnnouncementView>? Announcements = null);
+    IReadOnlyList<L12EffectiveAnnouncementView>? Announcements = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<L12CardRestrictionConfig>? RankedCardRestrictions = null);
 
 public sealed record L12OperationsPolicySnapshot(
     long Version,
@@ -184,6 +186,28 @@ public sealed record L12OperationsPolicySnapshot(
            && DisasterCardIds.Count >= 9
            && string.Equals(DisasterCardIds[^1], L12ActiveDisasterRules.AnnihilationCardId,
                StringComparison.OrdinalIgnoreCase);
+
+    // Keep release dates out of persistent season rules, tournaments and friendly rooms.
+    private static readonly DateTimeOffset JanuaryRelease = new(2027, 1, 1, 0, 0, 0, TimeSpan.FromHours(8));
+    internal bool JanuaryCardsLocked(DateTimeOffset now)
+        => now < JanuaryRelease || string.Equals(Season.Id, "T03", StringComparison.OrdinalIgnoreCase);
+
+    internal IReadOnlyList<L12CardRestrictionConfig> RankedRestrictionsAt(DateTimeOffset now)
+    {
+        if (!JanuaryCardsLocked(now)) return CardRestrictions;
+        // A master-specific exception must not override the release date.
+        const string reason = "2027年1月1日起的新赛季开放排位";
+        return [
+            .. CardRestrictions.Where(rule =>
+                !string.Equals(rule.CardId, "EX02-0001", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(rule.CardId, "S03-01M1", StringComparison.OrdinalIgnoreCase)),
+            new("EX02-0001", 0, $"宝藏猎人，{reason}"),
+            new("S03-01M1", 0, $"哪吒，{reason}")
+        ];
+    }
+
+    internal L12OperationsPolicySnapshot ForRankedMatch(DateTimeOffset now)
+        => ForRankedMatch() with { CardRestrictions = RankedRestrictionsAt(now).ToArray() };
 
     public L12OperationsPolicySnapshot ForRankedMatch()
         => ScopeFor("ranked", "season", useCardRestrictions: true, useSeasonDisasterPool: true);
@@ -900,7 +924,8 @@ public sealed partial class L12PlatformStore
                 policy.Maintenance.AdvanceBroadcastHours, policy.Maintenance.ExpectedDurationHours,
                 immediateActive, policy.ImmediateMaintenance?.StartedAt,
                 immediateActive ? policy.ImmediateMaintenance?.ExpectedDurationHours : null),
-            policy.ActiveAnnouncements(now));
+            policy.ActiveAnnouncements(now),
+            policy.JanuaryCardsLocked(now) ? policy.RankedRestrictionsAt(now) : null);
     }
 
     private void EnsureOperationsState()
