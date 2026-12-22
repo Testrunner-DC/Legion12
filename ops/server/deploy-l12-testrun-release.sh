@@ -1131,6 +1131,17 @@ with tarfile.open(archive, "r:gz") as bundle:
             total += member.size
             if member.size > 512 * 1024 * 1024:
                 raise SystemExit(f"archive member is too large: {normalized}")
+    # Content-addressed archives may store files only. An explicit cards/
+    # member is optional, but the root cannot be a regular file or be empty.
+    if kind == "card-assets":
+        for member in members:
+            key = PurePosixPath(member.name)
+            if key.parts == ("cards",) and not member.isdir():
+                raise SystemExit("card asset root is not a directory")
+        if not any(member.isfile() and len(parts := PurePosixPath(member.name).parts) > 1
+                   and parts[0] == "cards" for member in members):
+            raise SystemExit("archive is incomplete: cards")
+        required.remove("cards")
     missing = sorted(required - seen)
     if missing:
         raise SystemExit("archive is incomplete: " + ", ".join(missing))

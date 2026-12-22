@@ -745,7 +745,9 @@ runtime_dir=synthetic-runtime; backup_dir=synthetic-backups; failure_dir=synthet
     $assetArchive = Join-Path $artifactRoot "l12-card-assets-$assetHash.tar.gz"
     & $tar -czf $releaseArchive -C $releaseRoot .
     Assert-True ($LASTEXITCODE -eq 0) "Release fixture archive creation failed."
-    & $tar -czf $assetArchive -C $assetRoot .
+    # Match the canonical file-only tar, where cards/ is an implicit parent.
+    Write-Utf8NoBom (Join-Path $assetRoot "cards/fixture.webp") "image"
+    & $tar -czf $assetArchive -C $assetRoot card-assets.manifest.json card-assets.preload.json cards/fixture.webp
     Assert-True ($LASTEXITCODE -eq 0) "Card asset fixture archive creation failed."
     $manifestPath = Join-Path $artifactRoot "l12-release-$commitB.json"
     $manifest = [ordered]@{
