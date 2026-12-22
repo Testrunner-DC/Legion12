@@ -2,6 +2,72 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 
+async function checkNarrator(page) {
+  const result=await page.evaluate(async()=>{
+    const {createNarrator}=await import('/src/l12/game/directorNarrator.ts')
+    const {position,action,health}=await import('/src/l12/game/directorCommentary.ts')
+    const make=seed=>createNarrator(()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296))
+    function replay(seed){
+      const narrator=make(seed)
+      return Array.from({length:18},()=>narrator.event('master',0,'关羽').options[0])
+    }
+    const card={cardId:'a',instanceId:'1',name:'关羽',troops:3000,tapped:false}
+    const secret={...card,name:'未公开测试',hidden:true,instanceId:'2'}
+    const player=(front,back,handCount)=>({field:[front,back],master:{hp:8},handCount})
+    const g={phase:'Main',players:[player([card],[card],4),player([secret],[],5)]}
+    const narrator=make(23)
+    const first=position(g,narrator)
+    const same=position(structuredClone(g),narrator)
+    g.players[1].handCount=4
+    const handOnly=position(g,narrator)
+    const concealed=action({type:'attack',playerIndex:1,cards:[secret]},g,narrator)
+    const firstHit=health(g,[9,8],narrator)
+    g.players[0].master.hp=7
+    const ordinary=health(g,[8,8],narrator,true)
+    g.players[0].master.hp=3
+    const critical=health(g,[7,8],narrator,true)
+    g.players[0].master.hp=0
+    const noWinner=health(g,[3,8],narrator)
+    narrator.reset()
+    const again=position(g,narrator)
+    const unit={front:1,back:1,ready:1,power:2000,hidden:false}
+    const other={...unit,power:4000}
+    narrator.reset()
+    narrator.position([unit,other],0)
+    const overtake=narrator.position([{...unit,power:5000},other],22000)
+    const low=narrator.damage(1,5,3,30000,false)
+    const follow=narrator.damage(1,3,2,30500,false)
+    const regained=narrator.damage(1,5,3,50000,false)
+    const defeated=narrator.event('defeat',0,'张飞')
+    const spare=make(1)
+    const delayed=spare.damage(1,9,8,0,true)
+    const gap={...unit,hand:6}
+    const fewer={...unit,hand:3}
+    const hand=spare.position([gap,fewer],0)
+    const repeatHand=spare.position([gap,fewer],60000)
+    return {a:replay(1),b:replay(1),c:replay(987),first,same,handOnly,concealed,firstHit,ordinary,critical,noWinner,again,overtake,low,follow,regained,defeated,delayed,hand,repeatHand}
+  })
+  assert.ok(result.overtake.options.every(s=>s.includes('左边') && s.includes('总兵力')))
+  for(const line of [result.low,result.regained]) assert.match(line.options[0],/右边.*三点血量/)
+  assert.equal(result.follow,undefined)
+  assert.equal(result.delayed,undefined)
+  assert.match(result.hand.options[0],/手牌/)
+  assert.equal(result.repeatHand,undefined)
+  assert.doesNotMatch(result.defeated.options[0],/左边|右边/)
+  assert.deepEqual(result.a,result.b)
+  assert.notDeepEqual(result.a,result.c)
+  assert.ok(new Set(result.a).size>=3)
+  assert.ok(result.a.every((s,i)=>s!==result.a[i-1] && /关羽/.test(s) && /主宰/.test(s) && s.length<=64))
+  for(const call of [result.first,result.again]){
+    assert.equal(call.options.length,2)
+    assert.doesNotMatch(call.options.join(),/未公开测试|手牌|空场|没有军团|血量/)
+  }
+  for(const key of ['same','handOnly','concealed','ordinary','noWinner']) assert.equal(result[key],undefined,key)
+  assert.match(result.firstHit.options[0],/左边.*八点血量/)
+  assert.match(result.critical.options[0],/左边.*三点血量/)
+}
+
+
 async function shadowGames(page) {
   if(!process.env.L12_CAST_GAMES) return
   for(const name of fs.readdirSync(process.env.L12_CAST_GAMES).filter(n=>/^game-\d+\.json$/.test(n))) {
@@ -172,6 +238,7 @@ export async function verifyCommentary(page, origin, out) {
     console.log('Presentation calls',JSON.stringify(requests.slice(start)))
   }
   if(!token) {
+    await checkNarrator(page)
     await shadowGames(page)
     await page.evaluate(()=>{
       fixture.l12State.game={...fixture.g,matchId:'new-local-table',recentEvents:[]}

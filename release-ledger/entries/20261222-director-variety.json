@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "20261222-director-variety",
+  "date": "2026-12-22",
+  "audience": "internal",
+  "reason": "导播本机解说根据前后排、活跃状态和总兵力变化选择话题，轮换句式并减少重复报数。普通对战不变。",
+  "paths": [
+    "opcgpro-vue/src/l12/game/directorCommentary.ts",
+    "opcgpro-vue/src/l12/game/directorNarrator.ts",
+    "opcgpro-vue/src/l12/game/useDirectorAudio.ts"
+  ]
+}
