@@ -27,7 +27,7 @@ METADATA = {"card-assets.manifest.json", "card-assets.preload.json"}
 NAMES = {"original.webp", "thumb-240.webp", "board-480.webp", "detail-960.webp", "detail-960.avif"}
 VARIANTS = {"originalWebp": "original.webp", "thumbWebp": "thumb-240.webp", "boardWebp": "board-480.webp",
     "detailWebp": "detail-960.webp", "detailAvif": "detail-960.avif"}
-CARD_ID = r"(?:(?:S|ST)[0-9]{2}-[A-Za-z0-9]+|ST-DS0[123])"
+CARD_ID = r"(?:(?:(?:S|ST)[0-9]{2}|EX02)-[A-Za-z0-9]+|ST-DS0[123])"
 IMAGE = re.compile(r"cards/[A-Za-z0-9_-]+/" + CARD_ID + r"/[0-9a-f]{20}/(?:original\.webp|thumb-240\.webp|board-480\.webp|detail-960\.webp|detail-960\.avif)\Z")
 HEX = re.compile(r"[0-9a-f]{64}\Z")
 MAX_FILES, MAX_FILE_BYTES, MAX_TOTAL_BYTES = 2500, 16 * 1024**2, 400 * 1024**2
@@ -179,12 +179,12 @@ def read_archive(reader):
             yield name, raw
 
 
-def expected_images(manifest):
+def expected_images(manifest, *, playable=329):
     require(type(manifest.get("schemaVersion")) is int and manifest.get("schemaVersion") == 3 and manifest.get("complete") is True
-        and manifest.get("cardCount") == 366 and manifest.get("playableCardCount") == 324
+        and manifest.get("cardCount") == playable + 42 and manifest.get("playableCardCount") == playable
         and manifest.get("presentationCardCount") == 42, "FULL_SCHEMA3_ASSETS_REQUIRED")
     cards = manifest.get("cards")
-    require(isinstance(cards, dict) and len(cards) == 366, "FULL_CARD_MAP_REQUIRED")
+    require(isinstance(cards, dict) and len(cards) == playable + 42, "FULL_CARD_MAP_REQUIRED")
     required, identities, playable_count, presentation_count = {}, [], 0, 0
     for card_id, card in cards.items():
         require(card.get("cardId") == card_id and isinstance(card.get("contentHash"), str)
@@ -211,7 +211,7 @@ def expected_images(manifest):
             required[relative] = sizes[variant]
         require({relative.rsplit('/', 1)[1] for relative in variants.values()} == NAMES, "VARIANT_NAMES_INVALID")
         identities.append(":".join([card_id, card["contentHash"], "presentation" if card.get("presentationOnly") else "playable", card.get("baseCardId") or ""]))
-    require((playable_count, presentation_count) == (324, 42), "ACTUAL_CARD_CATEGORY_COUNTS_MISMATCH")
+    require((playable_count, presentation_count) == (playable, 42), "ACTUAL_CARD_CATEGORY_COUNTS_MISMATCH")
     require(sum(required.values()) == manifest.get("totalBytes") and digest("\n".join(sorted(identities)).encode()) == manifest.get("assetVersion"), "ASSET_VERSION_OR_TOTAL_MISMATCH")
     return required
 
@@ -251,7 +251,10 @@ def validate_lock(lock):
     require(set(metadata) == METADATA, "METADATA_INCOMPLETE")
     manifest = strict_json(metadata["card-assets.manifest.json"])
     strict_json(metadata["card-assets.preload.json"])
-    required = expected_images(manifest)
+    # Recognize the existing pinned release only by its exact manifest digest.
+    # pin_archive and the deployment checks still require all 329 playable cards.
+    previous = digest(metadata["card-assets.manifest.json"]) == "be756f5e72647fef7b128665296c305ae7be213743b7b0195aeccc09e17990cd"
+    required = expected_images(manifest, playable=324 if previous else 329)
     require(lock["assetVersion"] == manifest["assetVersion"], "INPUT_VERSION_MISMATCH")
     require(set(required).issubset(files), "CURRENT_VARIANT_MISSING")
     for name, row in files.items():

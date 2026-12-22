@@ -789,12 +789,19 @@ public sealed partial class L12GameEngine : IL12MatchKernel
                 _catalog.MoraleIdentities.ForFaction("olympus").GodPowerCardId ?? string.Empty)?.ImageUrl,
             tapped = card.Tapped,
         }).ToArray();
+        var canopicProgress = includeActions ? CanopicRelicsInRelicZone(player).ToList()
+            : CanopicRelicsInRelicZone(player).Select(SnapshotDisplayOnlyCard).ToList();
+        if (player.MasterId == Nezha)
+            return new
+            {
+                player.SpecialZones.Runes, player.SpecialZones.TrialLevel, player.SpecialZones.TrialCapacity,
+                nezha = NezhaProjection(player, includeActions && viewer == ownerIndex),
+                godPower, trials, canopicProgress, canopicTrack,
+            };
         return new
         {
             player.SpecialZones.Runes, player.SpecialZones.TrialLevel, player.SpecialZones.TrialCapacity,
-            godPower, trials,
-            canopicProgress = includeActions ? CanopicRelicsInRelicZone(player).ToList() : CanopicRelicsInRelicZone(player).Select(SnapshotDisplayOnlyCard).ToList(),
-            canopicTrack,
+            godPower, trials, canopicProgress, canopicTrack,
         };
     }
 
@@ -811,6 +818,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             ?? player.ExtraRelics.FirstOrDefault(card => card.InstanceId == sourceInstanceId)
             ?? player.SpecialZones.Trials.FirstOrDefault(card => card.InstanceId == sourceInstanceId)
             ?? player.Graveyard.FirstOrDefault(card => card.InstanceId == sourceInstanceId)
+            ?? OpenNezhaToken(player, sourceInstanceId)
             ?? masterZoneSource
             ?? (sourceInstanceId == $"faction-{player.PlayerIndex}" ? CreateCard(cardId, sourceInstanceId) : null);
         if (cardId == "ST06-S1" && availabilitySource is { CardType: "trial" } skyCity)
@@ -912,6 +920,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
     /// </summary>
     private string? ActiveAbilityUnavailableReason(L12PlayerState player, L12CardInstance source, string ability)
     {
+        if (NezhaUnavailable(player, source, ability) is { } unavailable) return unavailable;
         if (EvaluateSingleActiveSelection(player, source, ability) is { } selection)
             return selection.UnavailableReason;
         var enemy = State.Players[1 - player.PlayerIndex];
@@ -1568,6 +1577,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             || State.PendingTriggerBatches.Count > 0 || State.PendingTriggerStackCandidates.Count > 0
             || State.EffectStack.Count > 0 || State.DeferredEffectStack.Count > 0
             || State.ResponseWindow is not null) return;
+        if (OfferNezhaAttachment(current)) return;
         current.MasterMoraleWaiverUntilTurn = -1;
         current.NextMasterDamageToOpponentBecomesTwoUntilTurn = -1;
         // 以该玩家的真实回合为界。诸神黄昏追加的回合也能接收本回合中新产生的加费。

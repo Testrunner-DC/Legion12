@@ -1,0 +1,55 @@
+[
+  {
+    "id": "S03-01M1",
+    "number": "S03-01M1",
+    "nameZh": "哪吒",
+    "cardType": "master",
+    "product": "S03",
+    "faction": "tianting",
+    "hp": 9,
+    "effect": "我方回合 结束时：移除此主宰叠放的衍生卡，且可选择为此主宰背面朝上叠放1张【哪吒专属】衍生卡。\n我方回合 可返还3士气：将此主宰叠放的1张衍生卡翻至正面。",
+    "atomicReference": "Ability 1\n我方回合 结束时：移除此主宰叠放的衍生卡，且可选择为此主宰背面朝上叠放1张【哪吒专属】衍生卡。\nAbility 2\n我方回合 可返还3士气：将此主宰叠放的1张衍生卡翻至正面。"
+  },
+  {
+    "id": "S03-01S1",
+    "number": "S03-01S1",
+    "nameZh": "火尖枪",
+    "cardType": "token",
+    "product": "S03",
+    "faction": "tianting",
+    "deckLimit": 1,
+    "traits": [
+      "天廷",
+      "哪吒专属"
+    ],
+    "effect": "我方 回合1次 对对方主宰发动1次兵力为4000的进攻。\n（我方回合结束时移除此卡牌。）"
+  },
+  {
+    "id": "S03-01S2",
+    "number": "S03-01S2",
+    "nameZh": "混天绫",
+    "cardType": "token",
+    "product": "S03",
+    "faction": "tianting",
+    "deckLimit": 1,
+    "traits": [
+      "天廷",
+      "哪吒专属"
+    ],
+    "effect": "我方 回合1次 可将我方墓地中1张【天廷】军团和2张【天廷】战术自选顺序返回牌库底部：选择对方1张休整的军团，在下个对方重置阶段无法转为活跃。\n（我方回合结束时移除此卡牌。）"
+  },
+  {
+    "id": "S03-01S3",
+    "number": "S03-01S3",
+    "nameZh": "乾坤圈",
+    "cardType": "token",
+    "product": "S03",
+    "faction": "tianting",
+    "deckLimit": 1,
+    "traits": [
+      "天廷",
+      "哪吒专属"
+    ],
+    "effect": "我方 回合1次 可弃置手牌中1张军团卡，对对方所有军团造成合计X兵力的伤害。（X=弃置军团的天灾等级×2000）\n（我方回合结束时移除此卡牌。）"
+  }
+]

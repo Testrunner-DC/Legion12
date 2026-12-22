@@ -12,6 +12,12 @@ public static class L12RuntimeEffectRoutes
 {
     private static readonly L12RuntimeEffectRoute[] Routes =
     [
+        new("EX02-0001", "enter", "宝藏猎人"),
+        new("S03-01M1", "turn-end", "哪吒叠放"),
+        new("S03-01M1", "active", "哪吒"),
+        new("S03-01S1", "active", "火尖枪"),
+        new("S03-01S2", "active", "混天绫"),
+        new("S03-01S3", "active", "乾坤圈"),
         new("S01-0001", "death", "黑胡子蒂奇"),
         new("S01-0001", "enter", "黑胡子蒂奇"),
         new("S01-0004", "death", "无名的渗透者"),

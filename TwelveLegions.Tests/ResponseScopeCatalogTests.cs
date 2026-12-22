@@ -89,7 +89,7 @@ public sealed class ResponseScopeCatalogTests
             .Where(card => card.CardType is not ("disaster" or "destruction")).ToArray();
 
         Assert.Equal(19, disasters.Length);
-        Assert.Equal(305, nonDisasters.Length);
+        Assert.Equal(310, nonDisasters.Length);
         Assert.All(disasters, card => Assert.Empty(card.ResponseScopes));
         Assert.All(nonDisasters.Where(card => card.EffectText != "无效果"), card => Assert.NotEmpty(card.ResponseScopes));
         Assert.All(nonDisasters.SelectMany(card => card.ResponseScopes), scope =>

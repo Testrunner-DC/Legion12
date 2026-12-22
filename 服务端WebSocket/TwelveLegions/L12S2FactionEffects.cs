@@ -2759,6 +2759,27 @@ public sealed partial class L12GameEngine
                 FinishStackItem(item);
                 return true;
             }
+            case "nezha-discard":
+            case "nezha-allocate":
+                ContinueRing(item, prompt, chosen.Single());
+                return true;
+            case "treasure-hunter":
+            {
+                if (chosen[0] != "skip")
+                {
+                    var selected = player.Library.FirstOrDefault(c => c.InstanceId == chosen[0] && c.CardType == "artifact");
+                    if (selected is not null)
+                    {
+                        player.Library.Remove(selected);
+                        PubliclyRevealThenAddCardToHandByEffect(player, selected, "library",
+                            $"宝藏猎人展示〈{selected.Name}〉并加入手牌", "宝藏猎人将圣物加入手牌", "EX02-0001", "search-hit");
+                    }
+                    else RecordTargetSettlementFailure(item, chosen[0], "所选圣物已失效");
+                }
+                ShuffleLibrary(player, "宝藏猎人检索结算");
+                FinishStackItem(item);
+                return true;
+            }
             case "s2-magatama-search":
             {
                 if (chosen[0] != "skip")

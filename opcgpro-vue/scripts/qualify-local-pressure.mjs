@@ -103,7 +103,7 @@ try {
     return result.json()
   }
   const health = await read('health')
-  assert.equal(health.cards, 324); assert.equal(health.maintenance, false)
+  assert.equal(health.cards, 329); assert.equal(health.maintenance, false)
   const login = await read('api/auth/login', {method: 'POST', headers: {'content-type': 'application/json'},
     body: JSON.stringify({username: 'Admin', password: 'L12master'})})
   assert.match(login.token, /^[a-f0-9]{64}$/)

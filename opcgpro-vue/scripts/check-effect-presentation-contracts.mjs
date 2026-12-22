@@ -79,8 +79,8 @@ for (const contract of [
 assert(eventLogViewModel.includes("'effect-result'") && eventLogViewModel.includes("'effect-declined'")
   && eventLogViewModel.includes('PLAYER_LOG_HIDDEN_TYPES'),
   'Player log must explicitly suppress settlement internals and declined effects while authority history remains intact')
-assert.equal((backend.match(/MoveGraveToLibraryBottom\(/g) ?? []).length, 18,
-  'The reviewed grave-to-library-bottom family must remain one shared helper plus 17 callers; audit any new bypass')
+assert.equal((backend.match(/MoveGraveToLibraryBottom\(/g) ?? []).length, 19,
+  'The reviewed grave-to-library-bottom family must remain one shared helper plus 18 callers (including 混天绫); audit any new bypass')
 assert(graveReturnHelper.includes('foreach (var card in legal)')
   && graveReturnHelper.includes('AddEvent("return", player.PlayerIndex, $"〈{card.Name}〉从墓地返回牌库底部", card)')
   && graveReturnHelper.includes('AddEvent("return", player.PlayerIndex, $"〈{card.Name}〉从墓地返回牌库顶部", card)'),

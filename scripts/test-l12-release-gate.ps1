@@ -80,7 +80,7 @@ function Write-CardManifest {
     $cards = [ordered]@{}
     $playable = [Collections.Generic.List[object]]::new()
     $presentation = [Collections.Generic.List[object]]::new()
-    for ($index = 1; $index -le 324; $index++) {
+    for ($index = 1; $index -le 329; $index++) {
         $id = "fixture-playable-{0:D3}" -f $index
         $contentHash = Get-Sha256Hex "$Seed|$id"
         $hashShort = $contentHash.Substring(0, 20)
@@ -119,8 +119,10 @@ function Write-CardManifest {
         @{ Path = (Join-Path $catalogRoot 'cards.s1.json'); Items = @($playable | Select-Object -First 133) }
         @{ Path = (Join-Path $catalogRoot 'cards.s2.json'); Items = @($playable | Select-Object -Skip 133 -First 115) }
         @{ Path = (Join-Path $catalogRoot 'cards.st.json'); Items = @($playable | Select-Object -Skip 248 -First 76) }
+        @{ Path = (Join-Path $catalogRoot 'cards.s3.json'); Items = @($playable | Select-Object -Skip 324 -First 4) }
+        @{ Path = (Join-Path $catalogRoot 'cards.ex02.json'); Items = @($playable | Select-Object -Skip 328 -First 1) }
     ) | ForEach-Object {
-        [IO.File]::WriteAllText($_.Path, ($_.Items | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText($_.Path, (ConvertTo-Json -InputObject @($_.Items) -Depth 8), [Text.UTF8Encoding]::new($false))
     }
     [IO.File]::WriteAllText((Join-Path $catalogRoot 'card-archive-assets.json'),
         ([ordered]@{ cards = @($presentation) } | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
@@ -131,11 +133,11 @@ function Write-CardManifest {
     [ordered]@{
         schemaVersion = 3
         complete = $true
-        cardCount = 366
-        playableCardCount = 324
+        cardCount = 371
+        playableCardCount = 329
         presentationCardCount = 42
         catalogVersion = $catalogVersion
-        totalBytes = 366
+        totalBytes = 371
         assetVersion = $assetVersion
         cards = $cards
     } | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $Path -Encoding utf8
@@ -492,7 +494,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $repoRoot 'scripts/release-status.mjs') -Destination (Join-Path $fixtureRepo "scripts\release-status.mjs") -Force
     Copy-Item -LiteralPath (Join-Path $repoRoot 'scripts/test-release-status.mjs') -Destination (Join-Path $fixtureRepo "scripts\test-release-status.mjs") -Force
     Copy-Item -LiteralPath (Join-Path $repoRoot 'opcgpro-vue/scripts/audit-l12-card-cdn.mjs') -Destination (Join-Path $fixtureRepo "opcgpro-vue\scripts\audit-l12-card-cdn.mjs") -Force
-    foreach ($catalogFile in @('cards.s1.json','cards.s2.json','cards.st.json','card-archive-assets.json')) {
+    foreach ($catalogFile in @('cards.s1.json','cards.s2.json','cards.st.json','cards.s3.json','cards.ex02.json','card-archive-assets.json')) {
         Copy-Item -LiteralPath (Join-Path $repoRoot "服务端WebSocket\TwelveLegions\Data\$catalogFile") `
             -Destination (Join-Path $fixtureRepo "服务端WebSocket\TwelveLegions\Data\$catalogFile") -Force
     }

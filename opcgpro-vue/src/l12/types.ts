@@ -222,6 +222,13 @@ export interface PlayerView {
   resolving?: Card[]
   specialZones?: {
     runes: number
+    nezha?: {
+      attached: boolean
+      revealed: boolean
+      cardId?: string | null
+      instanceId?: string | null
+      ability?: NonNullable<Card['abilities']>[number] | null
+    } | null
     trialLevel: number
     trialCapacity?: number
     godPower: Card[]

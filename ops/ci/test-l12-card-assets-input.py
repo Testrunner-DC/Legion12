@@ -24,8 +24,8 @@ WORK_ROOT = None
 
 def fixture():
     cards, payloads, identities, total = {}, {}, [], 0
-    for index in range(366):
-        card_id = f"S01-{index:04d}"
+    for index in range(371):
+        card_id = "EX02-0001" if index == 328 else f"S01-{index:04d}"
         content = assets.digest(card_id.encode())
         variants, sizes = {}, {}
         for variant, name in assets.VARIANTS.items():
@@ -34,12 +34,12 @@ def fixture():
             variants[variant], sizes[variant], payloads[relative] = relative, len(raw), raw
             total += len(raw)
         card = {"cardId": card_id, "contentHash": content, "variants": variants, "bytes": sizes}
-        if index >= 324:
+        if index >= 329:
             card.update(presentationOnly=True, baseCardId="S01-0000")
         cards[card_id] = card
-        identities.append(":".join([card_id, content, "presentation" if index >= 324 else "playable", card.get("baseCardId", "")]))
+        identities.append(":".join([card_id, content, "presentation" if index >= 329 else "playable", card.get("baseCardId", "")]))
     version = assets.digest("\n".join(sorted(identities)).encode())
-    manifest = {"schemaVersion": 3, "complete": True, "cardCount": 366, "playableCardCount": 324,
+    manifest = {"schemaVersion": 3, "complete": True, "cardCount": 371, "playableCardCount": 329,
         "presentationCardCount": 42, "cards": cards, "totalBytes": total, "assetVersion": version, "catalogVersion": "unit"}
     payloads["card-assets.manifest.json"] = json.dumps(manifest).encode()
     payloads["card-assets.preload.json"] = b'{"synthetic":true}'
@@ -79,7 +79,7 @@ class TrustedInputTests(unittest.TestCase):
 
     def test_full_lock_and_compatibility(self):
         rows = assets.validate_lock(LOCK)
-        self.assertEqual(len(rows), 1837)
+        self.assertEqual(len(rows), 371 * 5 + 7)
         self.assertEqual(sum(row["role"] == "compatibility" for row in rows.values()), 5)
 
     def test_actual_category_counts_not_just_header(self):
@@ -253,7 +253,7 @@ class TrustedInputTests(unittest.TestCase):
         self.assertTrue(result["allFileHashesVerified"])
         self.assertEqual(result["compatibilityImages"], 5)
         self.assertFalse(result["releasePackageCreated"])
-        self.assertEqual(len(list((self.root / "prepared").rglob("*.webp"))), 1468)
+        self.assertEqual(len(list((self.root / "prepared").rglob("*.webp"))), 371 * 4 + 4)
         self.assertEqual(assets.file_digest(accepted), lock["acceptedRelease"]["manifestSha256"])
 
     def test_web_mode_pins_metadata_without_fetching_mutable_urls(self):
@@ -264,8 +264,8 @@ class TrustedInputTests(unittest.TestCase):
             calls.append(row["path"])
             return PAYLOADS[row["path"]]
         result = assets.materialize(LOCK, self.root / "prepared", fetch=fetch)
-        self.assertEqual(len(calls), 1835)
-        self.assertEqual(result["files"], 1837)
+        self.assertEqual(len(calls), 371 * 5 + 5)
+        self.assertEqual(result["files"], 371 * 5 + 7)
 
     def test_bad_download_cleans_only_new_root(self):
         outside = self.root / "preserved.txt"

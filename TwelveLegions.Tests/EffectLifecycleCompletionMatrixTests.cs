@@ -30,7 +30,7 @@ public sealed class EffectLifecycleCompletionMatrixTests
         var inventory = EffectLifecycleInventoryTests.Build(Catalog);
         var matrix = BuildMatrix();
         Assert.Equal(inventory.Abilities.Length, matrix.AbilityTotal);
-        Assert.Equal(686, matrix.AbilityTotal);
+        Assert.Equal(692, matrix.AbilityTotal);
         // 分母 = 档案绑定段 + 各未归属桶；互不重叠、合计全覆盖。
         var bound = matrix.Profiles.SelectMany(profile => profile.AbilityIds).ToArray();
         Assert.Equal(bound.Length, bound.Distinct(StringComparer.Ordinal).Count());

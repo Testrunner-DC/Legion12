@@ -2,12 +2,12 @@
 
 由 `scripts/export-l12-effect-lifecycle-inventory.ps1` 随台账同次生成；不要手工修改此表。
 只认精确能力 ID 绑定的具名证据 scope（完全匹配或 `矩阵项-子项` 前缀形式）；不适用必须给出理由；归属、运行入口与测试证据分别展示。
-能力段分母：686（含未归属段；档案外段不构成完成证据）。档案：78，已完成：78，未完成：0。
-内容指纹：`511a56af7c532f2bd3d5ac6af9d9f5e96f0b11a73652190f7d08b0a97dcf8f32`。
+能力段分母：692（含未归属段；档案外段不构成完成证据）。档案：78，已完成：78，未完成：0。
+内容指纹：`0493c4be2077d5ebb84aaee7e404fb28e82c48eb5c4915a3d22607c9d1a74b13`。
 
 | 定义证据分桶 | 能力数 |
 | --- | ---: |
-| composite-definition | 194 |
+| composite-definition | 200 |
 | fine-definition | 84 |
 | shared-rule-owner | 408 |
 

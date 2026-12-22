@@ -290,7 +290,7 @@ public sealed class AtomicEffectsTests
     {
         var catalog = Catalog;
         var catalogMappedRoutes = 0;
-        Assert.Equal(180, L12RuntimeEffectRoutes.AllPrograms.Count);
+        Assert.Equal(186, L12RuntimeEffectRoutes.AllPrograms.Count);
         foreach (var program in L12RuntimeEffectRoutes.AllPrograms)
         {
             Assert.DoesNotContain(program.Atoms, atom => atom.Kind == L12AtomKinds.Legacy);

@@ -45,6 +45,7 @@ public sealed partial class L12GameEngine
     private int GetActiveAbilityReturnMoraleCost(L12PlayerState player, L12CardInstance source, string ability, string? target)
         => ability switch
         {
+            "nezhaReveal" when source.CardId == Nezha => 3,
             "nonLethal" when source.CardId == "S01-01M1" => 4,
             "searchBrothers" when source.CardId == "S01-0105" => 1,
             "artifactDraw" when source.CardId == "S01-0117" => 1,

@@ -5,7 +5,7 @@ using Xunit;
 namespace TwelveLegions.Tests;
 
 /// <summary>
-/// 324 张卡逐卡交互遍历。
+/// 329 张卡逐卡交互遍历。
 ///
 /// 这不是“存在某个测试文件”或“能够解析文本”的静态审计：每个用例都会建立独立的
 /// 权威对局状态，经由与网页相同的 Handle/resolvePrompt 命令入口实际点击卡牌、发动
@@ -55,8 +55,8 @@ public sealed partial class AllCardInteractionTraversalTests
     [Trait("L12Evidence", "all-card-interaction-inventory")]
     public void TraversalInventoryIsExactlyTheAuthoritativeThreeHundredTwentyFourCards()
     {
-        Assert.Equal(324, Catalog.Cards.Count);
-        Assert.Equal(324 * 4, CardBranches().Count());
+        Assert.Equal(329, Catalog.Cards.Count);
+        Assert.Equal(329 * 4, CardBranches().Count());
         Assert.Equal(Catalog.Cards.Count, Catalog.Cards.Keys.Distinct(StringComparer.OrdinalIgnoreCase).Count());
     }
 

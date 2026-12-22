@@ -411,16 +411,7 @@ public sealed partial class L12GameEngine
                     var declaredAllocations = item.Data.GetValueOrDefault("targets", string.Empty)
                         .Split('|', StringSplitOptions.RemoveEmptyEntries);
                     var declaredTargets = declaredAllocations.Where(id => id != "mode:none").ToArray();
-                    var resolvedAllocations = 0;
-                    foreach (var id in declaredTargets)
-                    {
-                        var target = DeclaredEnemyTarget(item.Controller, id);
-                        if (target is not null)
-                        {
-                            AddTimedModifier(target, -1000, 0, ExpiryAtNextOwnEnd(item.Controller), "诸神巅");
-                            resolvedAllocations++;
-                        }
-                    }
+                    var resolvedAllocations = ResolveDistributedDamage(item, declaredTargets, "诸神巅");
                     if (resolvedAllocations == 0)
                         RecordTargetSettlementFailure(item, string.Join('|', declaredTargets),
                             declaredTargets.Length == 0

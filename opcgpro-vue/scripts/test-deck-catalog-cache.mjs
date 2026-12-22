@@ -31,6 +31,7 @@ const withProductInclusions = value => value
 const productLabelsByBaseCardId = new Map()
 const productInclusionsByCardId = new Set(['S01-CARD', 'S01-VARIANT'])
 const cardArchiveAssets = []
+const thirdSeason = [], ex02 = []
 const lookupDeckCard = value => ({ id: value.cardNo, number: value.cardNo, cardNo: value.cardNo,
   nameZh: value.nameZh || value.cardNo, cardType: value.cardType || 'legion', faction: value.faction || 'fate',
   product: value.product || 'P', effect: value.effect || '' })
@@ -193,6 +194,8 @@ try {
       moraleIdentityData: readJson('../../服务端WebSocket/TwelveLegions/Data/morale-identities.json'),
       cardProductInclusionsData: readJson('../../服务端WebSocket/TwelveLegions/Data/card-product-inclusions.json'),
       cardArchiveAssetsData: readJson('../../服务端WebSocket/TwelveLegions/Data/card-archive-assets.json'),
+      thirdSeason: readJson('../../服务端WebSocket/TwelveLegions/Data/cards.s3.json'),
+      ex02: readJson('../../服务端WebSocket/TwelveLegions/Data/cards.ex02.json'),
       seasonTwoRulesData: readJson('../../服务端WebSocket/TwelveLegions/Data/cards.s2.json'),
     }
     const variables = new Set(['seasonTwoIdentityById', 'lookupFactionMap', 'moraleIdentities', 'productInclusions',
@@ -224,7 +227,7 @@ const functions = new Set(['withProductInclusions', 'normalizeMoraleCatalogCard'
       return response(structuredClone(url.endsWith('cards.s1.json') ? s1 : url.endsWith('cards.st.json') ? st : lookupRows))
     }
     const [playable, archived] = await Promise.all([module.loadDeckCatalog(), module.loadCardArchiveCatalog()])
-    const expectedPlayable = [...s1.map(card => card.id), ...lookupRows.filter(card => card.cardNo?.startsWith('S02-')).map(card => card.cardNo), ...st.map(card => card.id)]
+    const expectedPlayable = [...s1.map(card => card.id), ...lookupRows.filter(card => card.cardNo?.startsWith('S02-')).map(card => card.cardNo), ...st.map(card => card.id), ...data.thirdSeason.map(card => card.id), ...data.ex02.map(card => card.id)]
     assert.deepEqual(playable.map(card => card.id), expectedPlayable, '实际全卡池构筑身份及顺序不得变化')
     assert.equal(new Set(archived.map(card => card.id)).size, archived.length, '实际图鉴版本不得重复')
     const included = new Set(data.cardProductInclusionsData.cards.map(card => card.cardId))
@@ -232,7 +235,7 @@ const functions = new Set(['withProductInclusions', 'normalizeMoraleCatalogCard'
     for (const asset of data.cardArchiveAssetsData.cards)
       if (expectedArchive.has(asset.baseCardId) || expectedPlayable.includes(asset.baseCardId)) expectedArchive.add(asset.id)
     assert.deepEqual([...archived.map(card => card.id)].sort(), [...expectedArchive].sort(), '实际图鉴展示版本全量保留')
-    for (const original of [...s1, ...st]) {
+    for (const original of [...s1, ...st, ...data.thirdSeason, ...data.ex02]) {
       const found = playable.find(card => card.id === original.id)
       assert.equal(found.effect, original.effect, `${original.id}卡效文本不得变化`)
     }

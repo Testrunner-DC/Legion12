@@ -25,8 +25,8 @@ public sealed class LongChainAllCardCoverageTests
     public void AuthoritativeInventoryAndStableShardsAreExact()
     {
         var inventory = LongChainAllCardHarness.Inventory();
-        Assert.Equal(324, inventory.Count);
-        Assert.Equal(324, inventory.Select(item => item.CardId).Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(329, inventory.Count);
+        Assert.Equal(329, inventory.Select(item => item.CardId).Distinct(StringComparer.Ordinal).Count());
         Assert.Equal(LongChainAllCardHarness.Catalog.Cards.Keys.Order(StringComparer.Ordinal),
             inventory.Select(item => item.CardId));
         Assert.All(inventory, item =>
@@ -38,7 +38,7 @@ public sealed class LongChainAllCardCoverageTests
         var shards = Enumerable.Range(0, 8)
             .Select(index => inventory.Where(item => item.Shard == index).Select(item => item.CardId).ToHashSet(StringComparer.Ordinal))
             .ToArray();
-        Assert.Equal(324, shards.SelectMany(item => item).Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(329, shards.SelectMany(item => item).Distinct(StringComparer.Ordinal).Count());
         for (var left = 0; left < shards.Length; left++)
         for (var right = left + 1; right < shards.Length; right++)
             Assert.Empty(shards[left].Intersect(shards[right], StringComparer.Ordinal));

@@ -44,6 +44,9 @@ function snapshot(g:GameState):GameState {
       playerIndex:p.playerIndex,name:p.name,faction:p.faction,master:p.master,
       field:p.field.map(row=>row.map(c=>c?.hidden?back(c):c)),morale:p.morale,relic:p.relic,extraRelics:p.extraRelics,temporaryMorale:p.temporaryMorale,
       specialZones:p.specialZones && {
+        nezha:p.specialZones.nezha?.revealed ? p.specialZones.nezha : p.specialZones.nezha && {
+          attached:p.specialZones.nezha.attached, revealed:false
+        },
         runes:p.specialZones.runes, trialLevel:p.specialZones.trialLevel, trialCapacity:p.specialZones.trialCapacity,
         trials:p.specialZones.trials?.map(c=>({
           hidden:true,trialCompleted:!!c.trialCompleted,trialProgress:c.trialProgress

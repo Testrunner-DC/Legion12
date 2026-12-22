@@ -1248,6 +1248,9 @@ public sealed partial class L12GameEngine
                     FinishOptionalS2Setup();
                 break;
             }
+            case "nezha-sash-cost":
+            case "nezha-sash-target":
+                return ContinueSash(prompt, chosen.Single());
             case "s2-ring-end-discard":
             {
                 var player = State.Players[playerIndex];

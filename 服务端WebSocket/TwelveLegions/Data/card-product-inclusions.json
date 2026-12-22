@@ -9,6 +9,8 @@
     ]
   },
   "products": [
+    "EX02",
+    "第三季",
     "第1季|天御",
     "第1季|天御·再临",
     "第1季|绝命",
@@ -25,6 +27,11 @@
     "黄金的理想乡"
   ],
   "cards": [
+    {"cardId":"EX02-0001","cardPool":"EX02","products":["EX02"]},
+    {"cardId":"S03-01M1","cardPool":"S03","products":["第三季"]},
+    {"cardId":"S03-01S1","cardPool":"S03","products":["第三季"]},
+    {"cardId":"S03-01S2","cardPool":"S03","products":["第三季"]},
+    {"cardId":"S03-01S3","cardPool":"S03","products":["第三季"]},
     {
       "cardId": "S01-0001",
       "cardPool": "S01",

@@ -305,6 +305,11 @@ internal static class LongChainAllCardHarness
         {
             case "legion":
             case "token":
+                if (definition.Traits.Contains("哪吒专属"))
+                {
+                    RequireProjectionContains(game, definition.Id);
+                    return "authority-nezha-attached-token";
+                }
                 if (definition.Id == "S02-06S1")
                 {
                     RequireProjectionContains(game, definition.Id);
@@ -406,7 +411,7 @@ internal static class LongChainAllCardHarness
     private static L12GameEngine CreateGame(L12CardDefinition focus, int seed)
     {
         var baseDeck = Catalog.DeckAt(0);
-        var focusMaster = focus.CardType == "master" ? focus.Id
+        var focusMaster = focus.Traits.Contains("哪吒专属") ? "S03-01M1" : focus.CardType == "master" ? focus.Id
             : focus.CardType == "rune"
                 ? Catalog.Cards.Values.FirstOrDefault(card => card.CardType == "master" && card.Faction == focus.Faction)?.Id
                     ?? baseDeck.MasterId
@@ -450,6 +455,11 @@ internal static class LongChainAllCardHarness
                 }
                 else if (definition.Id == "S02-06S1")
                     player.Morale.Insert(0, new L12MoraleCard { CardId = focus.CardId, InstanceId = focus.InstanceId });
+                else if (definition.Traits.Contains("哪吒专属"))
+                {
+                    focus.Hidden = true;
+                    player.SpecialZones.NezhaToken = focus;
+                }
                 else if (definition.Id == "S02-06S2")
                 {
                     var arthur = Card(Catalog.Cards["S02-0601"], "lc02-arthur");

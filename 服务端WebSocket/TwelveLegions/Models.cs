@@ -471,6 +471,10 @@ public sealed class L12PlayerState
 
 public sealed class L12S2SpecialZones
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public L12CardInstance? NezhaToken { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? NezhaEndTurn { get; set; }
     public int Runes { get; set; }
     public int TrialLevel { get; set; }
     public int TrialCapacity { get; set; }

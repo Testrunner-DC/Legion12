@@ -71,8 +71,7 @@ public sealed partial class L12GameEngine
                         OpenDefenderAttackTiming(pending);
                         return;
                     }
-                    var attacker = FindOnField(State.Players[pending.AttackerPlayer], pending.AttackerInstanceId,
-                        out _, out _);
+                    var attacker = CombatAttacker(State.Players[pending.AttackerPlayer], pending.AttackerInstanceId);
                     if (attacker is null) continue;
                     pending.AttackValue = Math.Max(0, attacker.Troops);
                     pending.Stage = L12CombatStage.DefenseChoice;
@@ -144,8 +143,7 @@ public sealed partial class L12GameEngine
 
                 case L12CombatStage.AttackerAfterAttack:
                 {
-                    var survivingAttacker = FindOnField(State.Players[pending.AttackerPlayer],
-                        pending.AttackerInstanceId, out _, out _);
+                    var survivingAttacker = CombatAttacker(State.Players[pending.AttackerPlayer], pending.AttackerInstanceId);
                     RevertPendingCombatTroopsModifiers(pending, survivingAttacker);
                     if (!pending.AttackerAfterAttackStarted)
                     {
@@ -186,7 +184,7 @@ public sealed partial class L12GameEngine
 
     private void OpenDefenderAttackTiming(L12PendingDefense pending)
     {
-        var attacker = FindOnField(State.Players[pending.AttackerPlayer], pending.AttackerInstanceId, out _, out _);
+        var attacker = CombatAttacker(State.Players[pending.AttackerPlayer], pending.AttackerInstanceId);
         if (attacker is null) return;
         if (QueueStarterDefenderMasterTiming(pending, reopenOrdinaryDefenderTiming: true)) return;
         var item = new L12StackItem
@@ -224,7 +222,7 @@ public sealed partial class L12GameEngine
     private bool TryAbortCombatAtSafeBoundary(L12PendingDefense pending, int eventPlayer)
     {
         if (!ReferenceEquals(State.PendingDefense, pending)) return false;
-        var attacker = FindOnField(State.Players[pending.AttackerPlayer], pending.AttackerInstanceId, out _, out _);
+        var attacker = CombatAttacker(State.Players[pending.AttackerPlayer], pending.AttackerInstanceId);
         var targetExists = pending.Target.Type == "master"
             || FindOnField(State.Players[1 - pending.AttackerPlayer], pending.Target.InstanceId, out _, out _) is not null;
         if (attacker is not null && targetExists) return false;
@@ -241,7 +239,7 @@ public sealed partial class L12GameEngine
 
     private void CompleteCurrentCombat(L12PendingDefense pending)
     {
-        var attacker = FindOnField(State.Players[pending.AttackerPlayer], pending.AttackerInstanceId, out _, out _);
+        var attacker = CombatAttacker(State.Players[pending.AttackerPlayer], pending.AttackerInstanceId);
         RevertPendingCombatTroopsModifiers(pending, attacker);
         AddPlayerCombatEvent("attack-ended", pending.AttackerPlayer,
             "本次进攻的【进攻后】与防守方结束效果已全部结算",

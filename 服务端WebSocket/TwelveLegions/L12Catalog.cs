@@ -48,7 +48,8 @@ public sealed class L12Catalog
 
     public static L12Catalog Load(string dataPath)
     {
-        var cardFiles = Directory.GetFiles(dataPath, "cards.s*.json").OrderBy(path => path).ToArray();
+        var cardFiles = Directory.GetFiles(dataPath, "cards.s*.json")
+            .Concat(Directory.GetFiles(dataPath, "cards.ex*.json")).OrderBy(path => path).ToArray();
         var deckFiles = Directory.GetFiles(dataPath, "preset-decks.s*.json").OrderBy(path => path).ToArray();
         if (cardFiles.Length == 0 || deckFiles.Length == 0)
         {

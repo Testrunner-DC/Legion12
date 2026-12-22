@@ -347,14 +347,14 @@ try {
     $cardAssetManifestPath = Join-Path $CardAssetDirectory "card-assets.manifest.json"
     if (-not (Test-Path -LiteralPath $cardAssetManifestPath -PathType Leaf)) { throw "优化卡图目录缺少发布清单：$cardAssetManifestPath" }
     $cardAssetManifest = Get-Content -LiteralPath $cardAssetManifestPath -Raw -Encoding utf8 | ConvertFrom-Json
-    if ($cardAssetManifest.schemaVersion -ne 3 -or -not $cardAssetManifest.complete -or $cardAssetManifest.cardCount -ne 366 -or
-        $cardAssetManifest.playableCardCount -ne 324 -or $cardAssetManifest.presentationCardCount -ne 42 -or
+    if ($cardAssetManifest.schemaVersion -ne 3 -or -not $cardAssetManifest.complete -or $cardAssetManifest.cardCount -ne 371 -or
+        $cardAssetManifest.playableCardCount -ne 329 -or $cardAssetManifest.presentationCardCount -ne 42 -or
         [string]$cardAssetManifest.assetVersion -notmatch '^[0-9a-f]{64}$') {
-        throw "优化卡图发布清单必须为完整 schema v3（324 张可玩卡 + 42 张展示版本）内容寻址版本"
+        throw "优化卡图发布清单必须为完整 schema v3（329 张可玩卡 + 42 张展示版本）内容寻址版本"
     }
     $cardAssetsHash = [string]$cardAssetManifest.assetVersion
     $catalogRoot = Join-Path $repoRoot '服务端WebSocket/TwelveLegions/Data'
-    $catalogFiles = (@('cards.s1.json','cards.s2.json','cards.st.json') | ForEach-Object { Join-Path $catalogRoot $_ }) -join ';'
+    $catalogFiles = (@('cards.s1.json','cards.s2.json','cards.st.json','cards.s3.json','cards.ex02.json') | ForEach-Object { Join-Path $catalogRoot $_ }) -join ';'
     Invoke-External node (Join-Path $repoRoot 'opcgpro-vue/scripts/audit-l12-card-cdn.mjs') --root $CardAssetDirectory --catalog-files $catalogFiles --presentation-catalog (Join-Path $catalogRoot 'card-archive-assets.json')
 
     if ($IndependentCardArchive -and (Test-Path -LiteralPath $OutputDirectory)) {
@@ -479,6 +479,8 @@ try {
         @{ Source = "服务端WebSocket\TwelveLegions\Data\cards.s1.json"; Target = "服务端WebSocket\TwelveLegions\Data\cards.s1.json" },
         @{ Source = "服务端WebSocket\TwelveLegions\Data\cards.s2.json"; Target = "服务端WebSocket\TwelveLegions\Data\cards.s2.json" },
         @{ Source = "服务端WebSocket\TwelveLegions\Data\cards.st.json"; Target = "服务端WebSocket\TwelveLegions\Data\cards.st.json" },
+        @{ Source = "服务端WebSocket\TwelveLegions\Data\cards.s3.json"; Target = "服务端WebSocket\TwelveLegions\Data\cards.s3.json" },
+        @{ Source = "服务端WebSocket\TwelveLegions\Data\cards.ex02.json"; Target = "服务端WebSocket\TwelveLegions\Data\cards.ex02.json" },
         @{ Source = "服务端WebSocket\TwelveLegions\Data\preset-decks.s1.json"; Target = "服务端WebSocket\TwelveLegions\Data\preset-decks.s1.json" },
         @{ Source = "服务端WebSocket\TwelveLegions\Data\preset-decks.s2.json"; Target = "服务端WebSocket\TwelveLegions\Data\preset-decks.s2.json" },
         @{ Source = "服务端WebSocket\TwelveLegions\Data\tutorial-decks.v1.json"; Target = "服务端WebSocket\TwelveLegions\Data\tutorial-decks.v1.json" },

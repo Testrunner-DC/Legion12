@@ -3,13 +3,13 @@
 由 `scripts/export-l12-effect-lifecycle-inventory.ps1` 从实际 L12Catalog 生成；不要手工修改此表。
 本表只盘点定义与待核对项，不是测试通过证明。执行进度与最终验收仍以 [实施计划](../EFFECT-LIFECYCLE-ROADMAP.md) 为准。
 
-卡牌：324；能力段：686；无能力卡：7。
+卡牌：329；能力段：692；无能力卡：7。
 这是当前运行目录的分段基线；印刷卡文分段正确性、旧入口完整归属仍需审查，不能把自动导出当成P0完成。
-内容指纹：`fe571afa287e298001ec321d2131e963d0e21736ed460ee2f8318bd6e06d2e6f`。
+内容指纹：`a0a42c49991c9729be653b8c6afba8451b64d7908a4a2f99229bd75f72845f34`。
 
 | 定义证据 | 能力数 |
 | --- | ---: |
-| composite-definition | 194 |
+| composite-definition | 200 |
 | fine-definition | 84 |
 | shared-rule-owner | 408 |
 
@@ -1692,6 +1692,7 @@ fine-definition = 原子顺序/参数与本能力匹配；composite-definition =
 
 | 卡牌/效果段 | 稳定能力ID | 时点/模型 | 定义证据 | Cost | 原子顺序 | 场景数 | 正文 |
 | --- | --- | --- | --- | --- | --- | ---: | --- |
+| EX02-0001 宝藏猎人 #1 | EX02-0001:ability:enter:138901a8379e4a72 | enter/triggered | composite-definition | — | trigger:trigger.observe → condition:control.optional → target:selection.target → resolution:operation.move-zone → resolution:operation.shuffle → resolution:visibility.policy → resolution:operation.composite-flow | 2 | 登场时 可查看我方牌库，选择1张【圣物】展示并加入手牌。随后重洗牌库。 |
 | S01-0001 黑胡子蒂奇 #1 | S01-0001:ability:enter:9cf50e2bf6ea81ef | enter/triggered | composite-definition | — | trigger:trigger.observe → resolution:cost.discard → resolution:operation.draw → resolution:operation.move-zone → resolution:operation.composite-flow | 3 | 登场时 双方各弃置合计2张手牌。随后，我方合计抽取2张牌，对方抽1张牌 |
 | S01-0001 黑胡子蒂奇 #2 | S01-0001:ability:death:efe619e31179fd41 | death/triggered | composite-definition | — | trigger:trigger.observe → condition:control.optional → resolution:cost.discard → resolution:operation.draw → resolution:operation.composite-flow | 3 | 阵亡时 可抽取2张牌，并弃置1张手牌 |
 | S01-0002 佣兵部队 #1 | S01-0002:ability:active:2786430f57a9abaa | active/rule-action | shared-rule-owner | — | trigger:trigger.observe → condition:condition.expression → resolution:operation.move → duration:duration.apply | 1 | 我方 回合1次 可进行1次位移。 |
@@ -2273,6 +2274,11 @@ fine-definition = 原子顺序/参数与本能力匹配；composite-definition =
 | S02-DS05 暴怒之罪 #3 | S02-DS05:ability:attack:4326fa5eef9e6e3a | attack/triggered | shared-rule-owner | — | trigger:trigger.observe → target:selection.target → resolution:operation.attack-rule → resolution:special.domain → resolution:legacy.resolve | 1 | 进攻时必须优先选择进攻范围内的对方军团作为进攻目标 |
 | S02-DS06 傲慢之罪 #1 | S02-DS06:ability:disaster:7d81bfd73e044cc2 | disaster/triggered | composite-definition | — | trigger:trigger.observe → condition:condition.expression → target:selection.target → target:selection.mode → resolution:cost.discard → resolution:special.domain → resolution:operation.composite-flow | 1 | 触发 战场军团数量多的玩家选择以下1项。·弃置战场军团直到数量一致。·弃置战场军团数量之差的手牌 |
 | S02-DS06 傲慢之罪 #2 | S02-DS06:ability:static:c1632b7b22b87c4f | static/continuous | shared-rule-owner | — | trigger:trigger.observe → condition:condition.expression → cost:cost.pay-morale → resolution:operation.move-zone → resolution:special.domain → resolution:legacy.resolve | 0 | 持续 玩家发动主宰效果需要额外消耗1士气，且手牌所有军团登场费用+1 |
+| S03-01M1 哪吒 #1 | S03-01M1:ability:turn-end:8ae477ff1fef960d | turn-end/triggered | composite-definition | — | trigger:trigger.observe → condition:condition.expression → condition:control.optional → target:selection.target → resolution:operation.composite-flow | 1 | 我方回合 结束时：移除此主宰叠放的衍生卡，且可选择为此主宰背面朝上叠放1张【哪吒专属】衍生卡。 |
+| S03-01M1 哪吒 #2 | S03-01M1:ability:active:57116d88b44a32ef | active/activated | composite-definition | 我方回合 可返还3士气 | trigger:trigger.observe → condition:condition.expression → condition:control.optional → cost:cost.return-morale → resolution:operation.composite-flow | 2 | 我方回合 可返还3士气：将此主宰叠放的1张衍生卡翻至正面。 |
+| S03-01S1 火尖枪 #1 | S03-01S1:ability:active:984434c63a02848e | active/activated | composite-definition | — | trigger:trigger.observe → condition:condition.expression → resolution:operation.attack-rule → duration:duration.apply → resolution:operation.composite-flow | 2 | 我方 回合1次 对对方主宰发动1次兵力为4000的进攻。 |
+| S03-01S2 混天绫 #1 | S03-01S2:ability:active:ac59323ab5a1ede7 | active/activated | composite-definition | 我方 回合1次 可将我方墓地中1张【天廷】军团和2张【天廷】战术自选顺序返回牌库底部 | trigger:trigger.observe → condition:condition.expression → cost:operation.move-zone → target:selection.target → resolution:operation.set-state → duration:duration.apply → resolution:operation.composite-flow | 2 | 我方 回合1次 可将我方墓地中1张【天廷】军团和2张【天廷】战术自选顺序返回牌库底部：选择对方1张休整的军团，在下个对方重置阶段无法转为活跃。 |
+| S03-01S3 乾坤圈 #1 | S03-01S3:ability:active:3ab9a73fe1560f4d | active/activated | composite-definition | — | trigger:trigger.observe → condition:condition.expression → resolution:operation.move-zone → resolution:operation.modify-troops → duration:duration.apply → resolution:operation.composite-flow | 2 | 我方 回合1次 可弃置手牌中1张军团卡，对对方所有军团造成合计X兵力的伤害。（X=弃置军团的天灾等级×2000） |
 | ST-DS01 怒触不周山 #1 | ST-DS01:ability:disaster:0c65265cbaf95168 | disaster/triggered | shared-rule-owner | — | trigger:trigger.observe → condition:condition.expression → resolution:operation.move-zone → resolution:legacy.resolve | 1 | 触发 将所有前排兵力不高于4000的军团置入所有者墓地。 |
 | ST-DS02 色欲之罪 #1 | ST-DS02:ability:continuous:88bf24739956a581 | continuous/continuous | composite-definition | — | trigger:trigger.observe → condition:condition.expression → continuous:operation.modify-troops → cost:cost.discard → resolution:operation.composite-flow | 0 | 持续 带有天灾等级的军团兵力+1000，且发动进攻需要弃置1张手牌。 |
 | ST-DS03 邪眼末日 #1 | ST-DS03:ability:disaster:e661737a9a1faebe | disaster/triggered | shared-rule-owner | — | trigger:trigger.observe → target:selection.target → resolution:cost.discard → resolution:legacy.resolve | 1 | 触发 双方弃置各自战场上1张军团。 |

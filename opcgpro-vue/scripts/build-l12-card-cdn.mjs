@@ -20,7 +20,7 @@ const requestedCardIds = new Set((args.get('--card-ids') || '').split(';').filte
 const concurrency = Math.max(1, Math.min(12, Number(args.get('--concurrency') || 4)))
 const horizontalTypes = new Set(['disaster', 'destruction', 'trial'])
 const imageExtensions = new Set(['.png', '.jpg', '.jpeg', '.webp', '.avif'])
-const expectedPlayableCardCount = 324
+const expectedPlayableCardCount = 329
 const expectedPresentationCardCount = 42
 const expectedAssetCount = expectedPlayableCardCount + expectedPresentationCardCount
 const maxVariantBytes = {
@@ -123,7 +123,7 @@ const completeCatalog = await readCatalog()
 const catalogIds = new Set(completeCatalog.map(card => card.id.toUpperCase()))
 if (completeCatalog.length !== catalogIds.size) throw new Error('卡牌目录存在重复卡号，拒绝生成资源清单')
 if (completeCatalog.length !== expectedPlayableCardCount) throw new Error(`完整可玩卡牌目录必须为 ${expectedPlayableCardCount} 张，当前 ${completeCatalog.length} 张`)
-if (completeCatalog.some(card => !/^(?:S\d{2}|ST\d{2}|ST)-[A-Z0-9]+$/i.test(card.id))) throw new Error('卡牌目录包含不安全卡号，拒绝生成文件路径')
+if (completeCatalog.some(card => !/^(?:S\d{2}|ST\d{2}|ST|EX02)-[A-Z0-9]+$/i.test(card.id))) throw new Error('卡牌目录包含不安全卡号，拒绝生成文件路径')
 const presentationCatalog = await readPresentationCatalog()
 const playableById = new Map(completeCatalog.map(card => [card.id, card]))
 if (presentationCatalog.length !== expectedPresentationCardCount) throw new Error(`卡牌档案展示资源必须为 ${expectedPresentationCardCount} 张，当前 ${presentationCatalog.length} 张`)

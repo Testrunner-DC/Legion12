@@ -552,7 +552,7 @@ function choiceConsequence(id: string) {
 function imageFor(id: string) { return concealedChoice(id) ? undefined : prompt.value?.data?.[`${id}:image`] ?? cardFor(id)?.imageUrl }
 function cardIdFor(id: string) {
   if (concealedChoice(id)) return ''
-  return cardFor(id)?.cardId ?? prompt.value?.data?.[`${id}:cardId`] ?? (/^(?:S\d{2}|ST\d{2}|ST)-/.test(id) ? id : '')
+  return cardFor(id)?.cardId ?? prompt.value?.data?.[`${id}:cardId`] ?? (/^(?:S\d{2}|ST\d{2}|ST|EX02)-/.test(id) ? id : '')
 }
 function cardName(id: string) {
   if (concealedChoice(id)) return positionFor(id) || '未公开卡牌'

@@ -6,6 +6,7 @@ public sealed partial class L12GameEngine
     private static readonly IReadOnlyDictionary<string, string> Batch6JAEnterPlans =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
+        ["EX02-0001|enter"] = "treasure-hunter",
         ["S01-0101|enter"] = "lubu", ["S01-0102|enter"] = "wuzetian",
         ["S01-0103|enter"] = "lijing", ["S01-0108|enter"] = "mulan",
         ["S01-0110|enter"] = "mozi", ["S01-0111|enter"] = "zhuge",
@@ -321,7 +322,7 @@ public sealed partial class L12GameEngine
                 OneEffectOrSkip("enemy-legion", "target", "克劳迪娅：预先选择兵力-2000目标",
                     enemy.Select(card => card.InstanceId), "mode:use"); break;
             case "richard": Optional("狮心王理查一世：预先声明是否叠放最多3张侍从骑士"); break;
-            case "magatama-search" or "takeda-search": Optional($"〈{source.Name}〉：预先声明是否查看牌库并检索"); break;
+            case "treasure-hunter" or "magatama-search" or "takeda-search": Optional($"〈{source.Name}〉：预先声明是否查看牌库并检索"); break;
             case "canute":
             {
                 var targets = own.Concat(player.Graveyard).Where(card => card.CardType == "legion"
@@ -842,6 +843,16 @@ public sealed partial class L12GameEngine
                 if (ResolveDeclaredEntryEnemyLegion(item, One("target"), null, "对方军团条件") is { } claudiaTarget)
                     AddTimedModifier(claudiaTarget, -2000, 0, ExpiryAtNextOwnEnd(item.Controller), source.Name);
                 break;
+            case "treasure-hunter":
+            {
+                var candidates = player.Library.Where(c => c.CardType == "artifact").ToArray();
+                var data = BuildS2MagatamaSearchPromptData(candidates,
+                    new() { ["action"] = "treasure-hunter", ["skip"] = "不加入手牌" });
+                CreatePrompt(item.Controller, "optional-card", "宝藏猎人：选择1张圣物展示并加入手牌",
+                    candidates.Select(c => c.InstanceId).Append("skip"), 1, 1, "card-effect", item.StackItemId,
+                    data: data);
+                return true;
+            }
             case "magatama-search":
             {
                 var candidates = player.Library.Where(card => L12StructuredCardRules.HasFaction(player, card, "gaotianyuan")

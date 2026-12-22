@@ -307,6 +307,11 @@ function replayAbility(raw: any) {
 
 function replayPlayer(raw: any, catalog?: ReadonlyMap<string, ReplayCardDefinition>): PlayerView {
   const zones = value<any>(raw, 'SpecialZones', 'specialZones', {})
+  const token = zones.NezhaToken ?? zones.nezhaToken
+  const revealed = token && !(token.Hidden ?? token.hidden)
+  const nezha = zones.Nezha ?? zones.nezha ?? (token ? {
+    attached: true, revealed, cardId: revealed ? token.CardId ?? token.cardId : null,
+  } : undefined)
   const fieldRaw = value<any[][]>(raw, 'Field', 'field', [[], []])
   const masterId = value(raw, 'MasterId', 'masterId', '')
   const masterDefinition = catalog?.get(masterId)
@@ -354,6 +359,7 @@ function replayPlayer(raw: any, catalog?: ReadonlyMap<string, ReplayCardDefiniti
     graveyard: value<any[]>(raw, 'Graveyard', 'graveyard', []).map(replayCard).filter(Boolean) as Card[],
     resolving: value<any[]>(raw, 'Resolving', 'resolving', []).map(replayCard).filter(Boolean) as Card[],
     specialZones: {
+      nezha,
       runes: value(zones, 'Runes', 'runes', 0), trialLevel: value(zones, 'TrialLevel', 'trialLevel', 0),
       godPower: value<any[]>(zones, 'GodPower', 'godPower', []).map(replayCard).filter(Boolean) as Card[],
       trials: value<any[]>(zones, 'Trials', 'trials', []).map(replayCard).filter(Boolean) as Card[],

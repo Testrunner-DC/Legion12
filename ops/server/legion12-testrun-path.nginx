@@ -90,6 +90,14 @@ location ~ ^/testrun/news/[^/]+/?$ {
     proxy_pass http://127.0.0.1:8084;
 }
 
+# The test catalog follows the active test release, including before production cutover.
+location ^~ /testrun/card-assets/ {
+    alias /opt/legion12-testrun/opcgpro-vue/dist/card-assets/;
+    etag on;
+    add_header Cache-Control "no-cache" always;
+    add_header X-Content-Type-Options nosniff always;
+}
+
 location ^~ /testrun/assets/ {
     root /opt/legion12-testrun-web-assets;
     try_files $uri =404;

@@ -82,6 +82,7 @@ public static class L12EffectPresentationSceneCatalog
         Scene("S02-03M1", null, "setup-hammer", "reveal", "开局展示雷神之锤", "{playerName}展示卡牌〈雷神之锤〉", "playerName"),
         Scene("S02-0401", "enter", "search-hit", "reveal", "检索成功", "武田信玄展示〈{cardName}〉并加入手牌", "cardName"),
         Scene("S02-0403", "attack", "top-card", "reveal", "展示牌库顶牌", "冲田总司展示牌库顶部的〈{cardName}〉", "cardName"),
+        Scene("EX02-0001", "enter", "search-hit", "reveal", "检索成功", "宝藏猎人展示〈{cardName}〉并加入手牌", "cardName"),
         Scene("S02-0404", "enter", "search-hit", "reveal", "检索成功", "八尺琼勾玉展示〈{cardName}〉并加入手牌", "cardName"),
         Scene("S02-0405", "play", "top-five", "reveal", "展示牌库顶部五张", "〈武运在天 铠甲在前〉展示牌库顶部5张牌"),
         Scene("S02-0405", "play", "artifact-picked", "reveal", "确认圣物加入手牌", "〈武运在天 铠甲在前〉确认将〈{cardName}〉加入手牌", "cardName"),

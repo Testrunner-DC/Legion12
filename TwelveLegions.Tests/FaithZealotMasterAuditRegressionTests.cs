@@ -19,6 +19,7 @@ public sealed class FaithZealotMasterAuditRegressionTests
         yield return ["S01-04M1", new[] { "amaterasuKill" }];
         yield return ["S01-04M2", new[] { "frontBuff", "kusanagi" }];
         yield return ["S02-01M1", Array.Empty<string>()];
+        yield return ["S03-01M1", Array.Empty<string>()];
         yield return ["S02-02M1", Array.Empty<string>()];
         yield return ["S02-03M1", new[] { "thorCharge" }];
         yield return ["S02-04M1", Array.Empty<string>()];
@@ -57,7 +58,7 @@ public sealed class FaithZealotMasterAuditRegressionTests
         var catalogDivinities = Catalog.Cards.Values.Where(card => card.CardType == "divinity")
             .Select(card => card.Id).Order(StringComparer.Ordinal).ToArray();
 
-        Assert.Equal(22, auditedMasters.Length);
+        Assert.Equal(23, auditedMasters.Length);
         Assert.Equal(catalogMasters, auditedMasters);
         Assert.Equal(6, auditedDivinities.Length);
         Assert.Equal(catalogDivinities, auditedDivinities);

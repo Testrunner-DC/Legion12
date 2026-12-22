@@ -10,7 +10,7 @@ const catalogFiles = (args.get('--catalog-files') || '').split(';').filter(Boole
 if (!catalogFiles.length) throw new Error('缺少 --catalog-files 权威卡牌目录')
 const presentationCatalogFile = resolve(args.get('--presentation-catalog') || '')
 if (!args.get('--presentation-catalog')) throw new Error('缺少 --presentation-catalog 卡牌档案展示资源目录')
-const expectedPlayableCardCount = 324
+const expectedPlayableCardCount = 329
 const expectedPresentationCardCount = 42
 const expectedAssetCount = expectedPlayableCardCount + expectedPresentationCardCount
 

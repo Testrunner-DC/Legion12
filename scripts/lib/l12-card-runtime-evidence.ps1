@@ -142,7 +142,7 @@
 function Get-L12FineAtomicProgramMatches {
     param([Parameter(Mandatory = $true)][string]$SourcePath)
 
-    $cardIdPattern = '(?:S\d{2}|ST(?:\d{2})?)-[A-Za-z0-9]+'
+    $cardIdPattern = '(?:S\d{2}|EX02|ST(?:\d{2})?)-[A-Za-z0-9]+'
     $atomicSource = [System.IO.File]::ReadAllText(
         (Join-Path $SourcePath 'AtomicEffects.cs'), [System.Text.Encoding]::UTF8)
     $matches = New-Object System.Collections.Generic.List[System.Text.RegularExpressions.Match]

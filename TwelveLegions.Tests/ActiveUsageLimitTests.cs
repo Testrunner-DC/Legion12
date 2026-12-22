@@ -129,6 +129,10 @@ public sealed class ActiveUsageLimitTests
     [InlineData("S01-04M2", "kusanagi", false)]
     [InlineData("S02-0003", "disableCounters", false)]
     [InlineData("S02-0104", "shennongReset", false)]
+    [InlineData("S03-01M1", "nezhaReveal", false)]
+    [InlineData("S03-01S1", "nezhaSpear", true)]
+    [InlineData("S03-01S2", "nezhaSash", true)]
+    [InlineData("S03-01S3", "nezhaRing", true)]
     [InlineData("S02-01M1", "wukongTransform", true)]
     [InlineData("S02-0204", "imhotepDiscount", false)]
     [InlineData("S02-0205", "scarabSummon", false)]
@@ -214,7 +218,7 @@ public sealed class ActiveUsageLimitTests
             .GetCustomAttributes<InlineDataAttribute>().SelectMany(attribute =>
                 attribute.GetData(typeof(ActiveUsageLimitTests).GetMethod(nameof(EveryRegisteredEntryUsesOnlyItsExplicitLimitForReadsAndWrites))!))
             .Select(args => $"{args[0]}|{args[1]}").Order().ToArray();
-        Assert.Equal(111, expected.Length);
+        Assert.Equal(115, expected.Length);
         Assert.Equal(expected, Entries(Create()).Select(entry => $"{entry.CardId}|{entry.Ability}").Order());
         Assert.Null(L12ActiveUsageRules.Find("UNREGISTERED", "thorCharge"));
         Assert.Null(L12ActiveUsageRules.Find("S01-04M2", "kusanagi")); // A sibling has a cap; this effect does not.

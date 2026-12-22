@@ -1,12 +1,13 @@
 import { deploymentPath } from './deploymentBase'
 
-const assetRoot = '/assets/l12/special'
+const assetRoot = deploymentPath('/assets/l12/special')
 // Public assets are served outside Vite's hashed bundle. Keep an explicit
 // revision so a previously cached 404 for a newly added Profile cannot survive
 // after the file has been deployed.
-const masterProfileAssetRevision = '20260903-2'
+const masterProfileAssetRevision = '20261223-1'
 
 const deckBannerMasterIds = new Set([
+  'S03-01M1',
   'S01-01M1', 'S01-01M2', 'S01-02M1', 'S01-02M3', 'S01-03M1', 'S01-03M2', 'S01-04M1', 'S01-04M2',
   'S02-01M1', 'S02-02M1', 'S02-03M1', 'S02-04M1', 'S02-05M1', 'S02-05M2', 'S02-06M1', 'S02-06M2',
   'ST01-M1', 'ST02-M1', 'ST03-M1', 'ST04-M1', 'ST05-M1', 'ST06-M1',
@@ -19,6 +20,9 @@ const roundCardAssets: Record<string, string> = {
   'S01-0219': 'Round_S01-0219-卡诺匹斯罐三.png',
   'S01-0220': 'Profile-S01-0220-卡诺匹斯罐四.png',
   'S02-06S1': 'Round_S02-06S1-符文.png',
+  'S03-01S1': 'Round_S03-01S1-火尖枪.png',
+  'S03-01S2': 'Round_S03-01S2-混天绫.png',
+  'S03-01S3': 'Round_S03-01S3-乾坤圈.png',
 }
 
 const disasterRoundAssets: Record<string, string> = {

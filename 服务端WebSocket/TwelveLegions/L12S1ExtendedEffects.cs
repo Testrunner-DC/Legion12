@@ -39,6 +39,10 @@ public sealed partial class L12GameEngine
             return [new("extendedRange", $"{rangeRule.CostText}：进攻后排{(rangeRule.AllowsMaster ? "和主宰" : "")}")];
         return cardId switch
         {
+        Nezha => [new("nezhaReveal", "返还3士气，翻开叠放的衍生卡")],
+        Spear => [new("nezhaSpear", "火尖枪：以4000兵力进攻对方主宰")],
+        Sash => [new("nezhaSash", "混天绫：回库并限制下次重置")],
+        Ring => [new("nezhaRing", "乾坤圈：弃置军团并分配伤害")],
         "S01-0004" => [new("destroyInfiltrator", "消耗2士气：击杀此军团")],
         "S01-0105" => [new("searchBrothers", "检索关羽/张飞")],
         "S01-0109" => [new("addMorale", "追加士气")],

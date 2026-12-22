@@ -123,6 +123,9 @@ public static class L12StructuredCardSemantics
         {
             ["S02-01S1"] = 1,
             [KingsSwordCardId] = 1,
+            ["S03-01S1"] = 1,
+            ["S03-01S2"] = 1,
+            ["S03-01S3"] = 1,
         };
     private static readonly Dictionary<string, L12MasterFieldAuraRule> MasterFieldAuraRules =
         new(StringComparer.OrdinalIgnoreCase)

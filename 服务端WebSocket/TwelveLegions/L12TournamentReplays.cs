@@ -118,7 +118,7 @@ public sealed partial class MatchRecorder
             var side = Pick(p, "PlayerIndex Faction MasterId MasterName MasterImageUrl MasterEffectText Hp MaxHp MasterTapped FactionEffect Library Hand Morale Field Relic ExtraRelics Graveyard Resolving TemporaryMorale MulliganDone");
             side["Name"] = i == 0 ? seat.NameA : seat.NameB;
             if (p.TryGetProperty("SpecialZones", out var zones) && zones.ValueKind == JsonValueKind.Object)
-                side["SpecialZones"] = Pick(zones, "Runes TrialLevel GodPower Trials");
+                side["SpecialZones"] = Pick(zones, "Runes TrialLevel GodPower Trials NezhaToken");
             sides.Add(side);
         }
         frame["Players"] = sides;

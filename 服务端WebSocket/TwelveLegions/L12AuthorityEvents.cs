@@ -101,7 +101,7 @@ public sealed partial class L12GameEngine
     {
         var pending = State.PendingDefense;
         if (attackRoot.Trigger != "opponent-attack" || pending is null) return false;
-        var attacker = FindOnField(State.Players[pending.AttackerPlayer], pending.AttackerInstanceId, out _, out _);
+        var attacker = CombatAttacker(State.Players[pending.AttackerPlayer], pending.AttackerInstanceId);
         var targetExists = pending.Target.Type == "master"
             || FindOnField(State.Players[1 - pending.AttackerPlayer], pending.Target.InstanceId, out _, out _) is not null;
         if (attacker is null || !targetExists
@@ -175,8 +175,7 @@ public sealed partial class L12GameEngine
         if (item.Data.GetValueOrDefault("invalid") == "true" || pending is null) return;
         pending.BlockedByResponse = true;
         var source = FindSource(item) ?? item.SourceSnapshot;
-        var attacker = FindOnField(State.Players[pending.AttackerPlayer],
-            pending.AttackerInstanceId, out _, out _);
+        var attacker = CombatAttacker(State.Players[pending.AttackerPlayer], pending.AttackerInstanceId);
         var target = pending.Target.Type == "legion"
             ? FindOnField(State.Players[1 - pending.AttackerPlayer], pending.Target.InstanceId, out _, out _)
             : null;
@@ -208,8 +207,7 @@ public sealed partial class L12GameEngine
                     ?? (string.IsNullOrWhiteSpace(item.Data.GetValueOrDefault("supportId"))
                         ? [] : [item.Data.GetValueOrDefault("supportId")!]);
                 var pending = State.PendingDefense;
-                var attacker = pending is null ? null : FindOnField(State.Players[pending.AttackerPlayer],
-                    pending.AttackerInstanceId, out _, out _);
+                var attacker = pending is null ? null : CombatAttacker(State.Players[pending.AttackerPlayer], pending.AttackerInstanceId);
                 var effectBlock = item.Data.GetValueOrDefault("effectBlock") == "true";
                 if (item.Data.GetValueOrDefault("invalid") != "true")
                 {

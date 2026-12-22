@@ -57,7 +57,7 @@ public sealed class GameEngineTests
     public void CatalogContainsS1S2AndStarterCardsAndSixOfficialPresets()
     {
         var catalog = Catalog;
-        Assert.Equal(324, catalog.Cards.Count);
+        Assert.Equal(329, catalog.Cards.Count);
         Assert.Equal(76, catalog.Cards.Values.Count(card =>
             card.Id.StartsWith("ST", StringComparison.Ordinal)));
         Assert.Equal(6, catalog.PresetDecks.Count);

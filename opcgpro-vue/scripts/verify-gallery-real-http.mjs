@@ -60,7 +60,7 @@ async function startBackend() {
     if (backend.exitCode !== null || backend.signalCode !== null) throw new Error('Owned backend exited before ready')
     if (backendLog.includes(`HTTP: http://127.0.0.1:${backendPort}`)) {
       const response = await fetch(backendOrigin + '/health')
-      if (response.ok) { assert.equal((await response.json()).cards, 324); return }
+      if (response.ok) { assert.equal((await response.json()).cards, 329); return }
     }
     await delay(100)
   }

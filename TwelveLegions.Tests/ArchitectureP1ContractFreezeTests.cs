@@ -365,9 +365,13 @@ public sealed class ArchitectureP1ContractFreezeTests
     }
 
     [Fact]
-    public void SusanooDepartureRouteIsTheOnlyReviewedAbilityCatalogChange()
+    public void ReviewedCatalogChangesPreserveAllPriorAbilityIdentities()
     {
-        var abilities = Catalog.AtomicEffects.All.SelectMany(card => card.Abilities).ToArray();
+        var all = Catalog.AtomicEffects.All.SelectMany(card => card.Abilities).ToArray();
+        string[] additions = ["EX02-0001","S03-01M1","S03-01S1","S03-01S2","S03-01S3"];
+        Assert.Equal(["EX02-0001","S03-01M1","S03-01M1","S03-01S1","S03-01S2","S03-01S3"],
+            all.Where(a => additions.Contains(a.CardId)).Select(a => a.CardId).Order().ToArray());
+        var abilities = all.Where(a => !additions.Contains(a.CardId)).ToArray();
         var current = Assert.Single(abilities, ability => ability.AbilityId ==
             "S01-04M2:ability:leave:47290d11c9fa259d");
         Assert.Equal("leave", current.Trigger);
@@ -443,10 +447,10 @@ public sealed class ArchitectureP1ContractFreezeTests
         Assert.Equal("68028c235540647c58ca4a24ef762ed8fbbdbc8dfaa6b94a2e27058d443e997d",
             previous.AbilityCatalogSha256);
         // Preserve both historical fixture files and every non-catalog field.
-        // The dedicated test above proves the exact one-entry catalog delta.
+        // The dedicated test above proves the exact reviewed ability additions.
         return previous with
         {
-            AbilityCatalogSha256 = "53551651f55f287ae0158beaa9eb9dabb9a7afa41368ba718512a751d1e72568",
+            AbilityCatalogSha256 = "58eb57aa5371cca05b6824d04c5f22dfac7fe87d69bbefdcf5fdafd920b4042a",
         };
     }
 

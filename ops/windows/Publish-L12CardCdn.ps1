@@ -19,7 +19,7 @@ $catalogRoot = Join-Path $ProjectRoot '服务端WebSocket\TwelveLegions\Data'
 if (-not (Test-Path -LiteralPath (Join-Path $catalogRoot 'cards.s1.json') -PathType Leaf)) {
     throw "找不到 L12 权威卡牌目录：$catalogRoot"
 }
-$catalogFiles = (@((Join-Path $catalogRoot 'cards.s1.json'), (Join-Path $catalogRoot 'cards.s2.json'), (Join-Path $catalogRoot 'cards.st.json')) -join ';')
+$catalogFiles = (@((Join-Path $catalogRoot 'cards.s1.json'), (Join-Path $catalogRoot 'cards.s2.json'), (Join-Path $catalogRoot 'cards.st.json'), (Join-Path $catalogRoot 'cards.s3.json'), (Join-Path $catalogRoot 'cards.ex02.json')) -join ';')
 $presentationCatalog = Join-Path $catalogRoot 'card-archive-assets.json'
 
 if ($SourceDirectory.StartsWith('C:\', [System.StringComparison]::OrdinalIgnoreCase) -or

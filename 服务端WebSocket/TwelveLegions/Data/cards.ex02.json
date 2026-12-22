@@ -1,0 +1,18 @@
+[
+  {
+    "id": "EX02-0001",
+    "number": "EX02-0001",
+    "nameZh": "宝藏猎人",
+    "cardType": "legion",
+    "product": "EX02",
+    "faction": "universal",
+    "cost": 5,
+    "troops": 4000,
+    "disasterLevel": 1,
+    "traits": [
+      "中立"
+    ],
+    "profession": "特殊",
+    "effect": "登场时 可查看我方牌库，选择1张【圣物】展示并加入手牌。随后重洗牌库。"
+  }
+]

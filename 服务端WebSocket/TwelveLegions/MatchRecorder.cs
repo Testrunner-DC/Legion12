@@ -713,6 +713,9 @@ public sealed partial class MatchRecorder : IAsyncDisposable
                 RedactCardArray(player["Library"] as JsonArray, "牌库");
                 if (playerIndex != viewer) RedactCardArray(player["Hand"] as JsonArray, "对方手牌");
                 RedactCoveredField(player["Field"] as JsonArray, playerIndex, viewer);
+                if (playerIndex != viewer && player["SpecialZones"] is JsonObject special
+                    && special["NezhaToken"] is JsonObject attachment && attachment["Hidden"]?.GetValue<bool>() != false)
+                    special["NezhaToken"] = new JsonObject { ["Hidden"] = true };
                 if (playerIndex != viewer && player["SpecialZones"] is JsonObject zones
                     && zones["Trials"] is JsonArray trials)
                 {

@@ -32,6 +32,12 @@ public sealed partial class L12GameEngine
             FailLibraryPlacement(item);
             return;
         }
+        if (action == "nezha-attach")
+        {
+            AttachNezhaToken(item.Controller, chosen.Single());
+            FinishStackItem(item);
+            return;
+        }
         if (action == "private-view-confirm") { FinishStackItem(item); return; }
         var source = FindSource(item);
         var player = State.Players[item.Controller];

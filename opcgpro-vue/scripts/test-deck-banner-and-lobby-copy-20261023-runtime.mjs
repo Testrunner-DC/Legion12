@@ -328,7 +328,7 @@ try {
     if (log.join('').includes('HTTP: http://127.0.0.1:' + port)) break
     await delay(100)
   }
-  assert.equal((await (await fetch(origin + '/health')).json()).cards, 324)
+  assert.equal((await (await fetch(origin + '/health')).json()).cards, 329)
   const admin = await api('POST', '/api/auth/login', null, { username: 'Admin', password: 'L12master' })
   const a = await api('POST', prior ? '/api/auth/login' : '/api/auth/register', null, { username: 'ArtOwnerQa', password })
   const b = await api('POST', prior ? '/api/auth/login' : '/api/auth/register', null, { username: 'ArtOtherQa', password })

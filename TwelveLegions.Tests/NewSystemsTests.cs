@@ -72,7 +72,7 @@ public sealed class NewSystemsTests
     [Fact]
     public void CatalogLoadsS2AndStarterProductsAlongsideS1()
     {
-        Assert.Equal(324, Catalog.Cards.Count);
+        Assert.Equal(329, Catalog.Cards.Count);
         Assert.Equal("始皇帝 嬴政", Catalog.Cards["S02-0101"].NameZh);
         Assert.Equal("destruction", Catalog.Cards["S02-DS01"].CardType);
         Assert.Equal("otherworld", Catalog.Cards["S02-06M1"].Faction);

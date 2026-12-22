@@ -157,7 +157,7 @@ public sealed class TriggeredEffectOriginRegressionTests
     [Fact]
     public void FullPoolTacticRoutesCannotMasqueradeAsAnotherCardTypesTrigger()
     {
-        Assert.Equal(324, Catalog.Cards.Count);
+        Assert.Equal(329, Catalog.Cards.Count);
         Assert.All(L12RuntimeEffectRoutes.AllPrograms.Where(program => program.Trigger == "play"),
             program => Assert.Equal("tactic", Catalog.Cards[program.CardId].CardType));
         Assert.NotNull(L12RuntimeEffectRoutes.FindProgram("S01-04M2", "leave"));

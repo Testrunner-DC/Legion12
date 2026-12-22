@@ -119,6 +119,8 @@ public sealed partial class L12GameEngine
         if (TryResolveStarterTargetedEffect(item)) return;
         switch (item.Trigger)
         {
+            case "turn-end" when item.SourceCardId == Nezha:
+                ChooseNezhaToken(item); break;
             case "enter":
                 ResolveEnterEffect(item); break;
             case "promotion-enter": ResolveS2PromotionEnter(item); break;
@@ -184,6 +186,8 @@ public sealed partial class L12GameEngine
         var player = State.Players[item.Controller];
         // 孙悟空等主宰可能临时以独立实例处于战场。先取权威区域实例，再回退到
         // 主宰区的虚拟来源，避免“印刷为主宰”覆盖其当前军团状态。
+        if (OpenNezhaToken(player, item.SourceInstanceId) is { } token && token.CardId == item.SourceCardId)
+            return token;
         if (FindAuthoritativeCard(item.SourceInstanceId) is { } authoritative)
             return authoritative;
         if (item.SourceCardId == player.MasterId)

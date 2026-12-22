@@ -371,6 +371,10 @@ internal static partial class L12CompositeEffectPlans
                     PublicTargetKeys: ["moraleTargets"]),
                 new("amaterasu-front-buff", "天照大神：我方前排所有【高天原】军团本回合兵力+1000"),
             ],
+            ["active:S03-01M1:nezhaReveal"] = [new("nezhaReveal", "哪吒：将叠放的衍生卡翻至正面")],
+            ["active:S03-01S1:nezhaSpear"] = [new("nezhaSpear", "火尖枪：对对方主宰发动一次兵力为4000的进攻")],
+            ["active:S03-01S2:nezhaSash"] = [new("nezhaSash", "混天绫：所选休整军团在下个对方重置阶段无法转为活跃")],
+            ["active:S03-01S3:nezhaRing"] = [new("nezhaRing", "乾坤圈：可弃置1张带天灾等级的军团，按等级分配伤害")],
             ["active:S02-01M1:wukongTransform"] =
             [
                 new("wukong-transform-entry", "孙悟空：将此主宰作为兵力等于已返还士气数量×1000的【斗士】军团在已声明的我方前排位置活跃登场",

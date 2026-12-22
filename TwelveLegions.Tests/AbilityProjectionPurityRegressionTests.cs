@@ -18,7 +18,7 @@ public sealed class AbilityProjectionPurityRegressionTests
     [
         "S01-01M1", "S01-01M2", "S01-02M1", "S01-02M2", "S01-02M3", "S01-03M1", "S01-03M2",
         "S01-04M1", "S01-04M2", "S02-01M1", "S02-02M1", "S02-03M1", "S02-04M1", "S02-05M1",
-        "S02-05M2", "S02-06M1", "S02-06M2", "ST01-M1", "ST02-M1", "ST03-M1", "ST04-M1", "ST05-M1",
+        "S02-05M2", "S02-06M1", "S02-06M2", "S03-01M1", "ST01-M1", "ST02-M1", "ST03-M1", "ST04-M1", "ST05-M1",
         "ST06-M1",
     ];
 

@@ -57,7 +57,7 @@ let retryAfter = 0
 let missingEntryRefreshAfter = 0
 
 function configuredManifestUrl() {
-  return import.meta.env.VITE_L12_CARD_ASSET_MANIFEST || MANIFEST_PATH
+  return import.meta.env.VITE_L12_CARD_ASSET_MANIFEST || deploymentPath(MANIFEST_PATH)
 }
 
 function configuredCdnBase() {
@@ -176,7 +176,7 @@ function resolvedCardAssetFromManifest(
 
   const explicitCdnBaseUrl = configuredCdnBase()
   const manifestCdnBaseUrl = manifest.cdnBaseUrl?.replace(/\/$/, '') || ''
-  const sameOrigin = manifest.basePath || SAME_ORIGIN_ROOT
+  const sameOrigin = deploymentPath(manifest.basePath || SAME_ORIGIN_ROOT)
   return {
     cardId,
     intent,

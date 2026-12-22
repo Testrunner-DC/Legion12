@@ -12,6 +12,8 @@ import { validateOptionalDeckCoverCardIds } from './deckCover'
 import { getDeckCoverRequestHeaders, getRepresentativeDeckRequestHeaders, getEffectiveOperationsPolicy, platformRequest, platformState, type OperationsCardRestriction } from './platform'
 import { deploymentPath, deploymentBasePath } from './deploymentBase'
 import moraleIdentityData from '../../../服务端WebSocket/TwelveLegions/Data/morale-identities.json'
+import thirdSeason from '../../../服务端WebSocket/TwelveLegions/Data/cards.s3.json'
+import ex02 from '../../../服务端WebSocket/TwelveLegions/Data/cards.ex02.json'
 import cardProductInclusionsData from '../../../服务端WebSocket/TwelveLegions/Data/card-product-inclusions.json'
 import cardArchiveAssetsData from '../../../服务端WebSocket/TwelveLegions/Data/card-archive-assets.json'
 import seasonTwoRulesData from '../../../服务端WebSocket/TwelveLegions/Data/cards.s2.json'
@@ -180,6 +182,7 @@ const AUTOMATIC_EXTRA_CARD_IDS: Readonly<Record<string, readonly string[]>> = {
 // the existing card detail panel without adding a second editor flow.
 const DERIVED_EXTRA_CARD_IDS: Readonly<Record<string, readonly string[]>> = {
   'S02-01M1': ['S02-01S1'],
+  'S03-01M1': ['S03-01S1', 'S03-01S2', 'S03-01S3'],
   'S02-06M1': ['S02-06S2'],
 }
 
@@ -959,7 +962,7 @@ export function loadDeckCatalog(): Promise<DeckCard[]> {
     const seasonOne: DeckCard[] = await s1Response.json()
     const seasonTwo = lookup.filter(card => card.cardNo?.startsWith('S02-')).map(lookupDeckCard)
     const starterProducts: DeckCard[] = await stResponse.json()
-    return [...seasonOne, ...seasonTwo, ...starterProducts]
+    return [...seasonOne, ...seasonTwo, ...starterProducts, ...thirdSeason as DeckCard[], ...ex02 as DeckCard[]]
       .map(normalizeMoraleCatalogCard)
       .map(normalizeCardPresentation)
       .map(withProductInclusions)

@@ -13,7 +13,7 @@ $sourcePath = Join-Path $serverProject.DirectoryName 'TwelveLegions'
 $dataPath = Join-Path $sourcePath 'Data'
 $baseline = [System.IO.File]::ReadAllText($baselinePath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
 $cards = New-Object System.Collections.Generic.List[object]
-foreach ($fileName in @('cards.s1.json', 'cards.s2.json', 'cards.st.json')) {
+foreach ($fileName in @('cards.s1.json', 'cards.s2.json', 'cards.st.json','cards.s3.json','cards.ex02.json')) {
     $decoded = [System.IO.File]::ReadAllText((Join-Path $dataPath $fileName), [System.Text.Encoding]::UTF8) | ConvertFrom-Json
     foreach ($card in $decoded) { $cards.Add($card) }
 }
@@ -22,7 +22,7 @@ $runtimeFiles = @(Get-ChildItem -LiteralPath $sourcePath -Filter 'L12*.cs' -File
         ($_.Name -notmatch '^L12(?:Starter)?Structured(?:Card)?Rules(?:\.|$)')
 })
 $source = ($runtimeFiles | Get-Content -Raw) -join "`n"
-$cardIdPattern = '(?:S\d{2}|ST(?:\d{2})?)-[A-Za-z0-9]+'
+$cardIdPattern = '(?:S\d{2}|EX02|ST(?:\d{2})?)-[A-Za-z0-9]+'
 $matches = [regex]::Matches($source, 'case\s+"(?<id>' + $cardIdPattern + ')"')
 $uniqueIds = @($matches | ForEach-Object { $_.Groups['id'].Value } | Sort-Object -Unique)
 $effectCards = @($cards | Where-Object { -not [string]::IsNullOrWhiteSpace($_.effect) })
@@ -45,6 +45,11 @@ $fineProgramMatches = @(Get-L12FineAtomicProgramMatches -SourcePath $sourcePath)
 $fineProgramCount = $fineProgramMatches.Count
 $compositeRouteMatches = [regex]::Matches($routeSource,
     'new\("(?<id>' + $cardIdPattern + ')"\s*,\s*"(?<trigger>[^"]+)"')
+$reviewedRoutes = @('EX02-0001:enter','S03-01M1:turn-end','S03-01M1:active','S03-01S1:active','S03-01S2:active','S03-01S3:active')
+$actualRoutes = @($compositeRouteMatches | ForEach-Object { $_.Groups['id'].Value + ':' + $_.Groups['trigger'].Value })
+foreach ($route in $reviewedRoutes) {
+    if (@($actualRoutes | Where-Object { $_ -ceq $route }).Count -ne 1) { throw "Missing or duplicate printed route: $route" }
+}
 $fineCardIds = @($fineProgramMatches |
     ForEach-Object { $_.Groups['id'].Value } | Sort-Object -Unique)
 $compositeCardIds = @($compositeRouteMatches | ForEach-Object { $_.Groups['id'].Value } | Sort-Object -Unique)

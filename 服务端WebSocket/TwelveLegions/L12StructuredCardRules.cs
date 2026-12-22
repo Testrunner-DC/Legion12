@@ -714,6 +714,30 @@ public static partial class L12StructuredCardRules
         if (TryGetHumanAssistedOtherworldAbilities(cardId, out abilities)) return true;
         abilities = cardId switch
         {
+            "EX02-0001" => HumanCard(H("enter", "triggered", "登场时 可查看我方牌库，选择1张【圣物】展示并加入手牌。随后重洗牌库。") with { ReviewSource = "user-20261223" }),
+            "S03-01M1" => HumanCard(H("turn-end", "triggered", "我方回合 结束时：移除此主宰叠放的衍生卡，且可选择为此主宰背面朝上叠放1张【哪吒专属】衍生卡。") with { ReviewSource = "user-20261223" },
+                H("active", "activated", "我方回合 可返还3士气：将此主宰叠放的1张衍生卡翻至正面。") with { ReviewSource = "user-20261223" }),
+            "S03-01S1" => [new("active", "activated", "我方 回合1次 对对方主宰发动1次兵力为4000的进攻。",
+            [
+                new(L12AtomKinds.Condition, "我方回合且本回合未发动", "condition", new() { ["expression"] = "controller.turn-and-once" }),
+                new(L12AtomKinds.AttackRule, "对对方主宰进攻", "resolution", new() { ["target"] = "opponent.master", ["troops"] = "4000" }),
+                new(L12AtomKinds.Duration, "回合1次", "duration", new() { ["duration"] = "once-per-turn" }),
+            ], "confirmed", "user-20261223")],
+            "S03-01S2" => [new("active", "activated", "我方 回合1次 可将我方墓地中1张【天廷】军团和2张【天廷】战术自选顺序返回牌库底部：选择对方1张休整的军团，在下个对方重置阶段无法转为活跃。",
+            [
+                new(L12AtomKinds.Condition, "我方回合且本回合未发动", "condition", new() { ["expression"] = "controller.turn-and-once" }),
+                new(L12AtomKinds.MoveZone, "按自选顺序返回1张天廷军团及2张天廷战术", "cost", new() { ["from"] = "controller.graveyard", ["to"] = "controller.library.bottom" }),
+                new(L12AtomKinds.SelectTarget, "选择1张休整军团", "target", new() { ["zone"] = "opponent.field", ["filter"] = "card-type=legion;tapped=true" }),
+                new(L12AtomKinds.SetState, "下个对方重置阶段无法转为活跃", "resolution", new() { ["state"] = "cannotUntapAtNextReset" }),
+                new(L12AtomKinds.Duration, "回合1次", "duration", new() { ["duration"] = "once-per-turn" }),
+            ], "confirmed", "user-20261223")],
+            "S03-01S3" => [new("active", "activated", "我方 回合1次 可弃置手牌中1张军团卡，对对方所有军团造成合计X兵力的伤害。（X=弃置军团的天灾等级×2000）",
+            [
+                new(L12AtomKinds.Condition, "我方回合且本回合未发动", "condition", new() { ["expression"] = "controller.turn-and-once" }),
+                new(L12AtomKinds.MoveZone, "结算时可弃置1张有天灾等级的军团", "resolution", new() { ["from"] = "controller.hand", ["to"] = "controller.graveyard", ["reason"] = "effect-discard" }),
+                new(L12AtomKinds.ModifyTroops, "将天灾等级乘2000按每份1000分配", "resolution", new() { ["unit"] = "1000", ["zone"] = "opponent.field" }),
+                new(L12AtomKinds.Duration, "回合1次", "duration", new() { ["duration"] = "once-per-turn" }),
+            ], "confirmed", "user-20261223")],
             "S01-0002" => MercenaryCompanyAbilities(),
             "S01-0004" => InfiltratorAbilities(),
             "S01-0106" => GuanYuAbilities(),

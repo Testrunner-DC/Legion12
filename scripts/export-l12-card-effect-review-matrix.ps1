@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 $sourcePath = Join-Path $ProjectRoot '服务端WebSocket/TwelveLegions'
 $dataPath = Join-Path $sourcePath 'Data'
 $routeSource = [System.IO.File]::ReadAllText((Join-Path $sourcePath 'L12RuntimeEffectRoutes.cs'), [System.Text.Encoding]::UTF8)
-$cardIdPattern = '(?:S\d{2}|ST(?:\d{2})?)-[A-Za-z0-9]+'
+$cardIdPattern = '(?:S\d{2}|EX02|ST(?:\d{2})?)-[A-Za-z0-9]+'
 $programMatches = @(Get-L12FineAtomicProgramMatches -SourcePath $sourcePath)
 $routeMatches = [regex]::Matches($routeSource,
     'new\("(?<id>' + $cardIdPattern + ')"\s*,\s*"(?<trigger>[^"]+)"')
@@ -26,7 +26,7 @@ $fineByCard = Group-TriggersByCard $programMatches
 $compositeByCard = Group-TriggersByCard $routeMatches
 
 $cards = New-Object System.Collections.Generic.List[object]
-foreach ($fileName in @('cards.s1.json', 'cards.s2.json', 'cards.st.json')) {
+foreach ($fileName in @('cards.s1.json', 'cards.s2.json', 'cards.st.json','cards.s3.json','cards.ex02.json')) {
     $decoded = [System.IO.File]::ReadAllText((Join-Path $dataPath $fileName), [System.Text.Encoding]::UTF8) | ConvertFrom-Json
     foreach ($card in $decoded) { $cards.Add($card) }
 }

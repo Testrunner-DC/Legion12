@@ -19,6 +19,7 @@ public sealed partial class L12GameEngine
             ["S01-04M1"] = ["amaterasuKill"],
             ["S01-04M2"] = ["frontBuff", "kusanagi"],
             ["S02-01M1"] = [],
+            ["S03-01M1"] = [],
             ["S02-02M1"] = [],
             ["S02-03M1"] = ["thorCharge"],
             ["S02-04M1"] = [],
@@ -77,6 +78,7 @@ public sealed partial class L12GameEngine
                 && IsRegisteredGraveyardActiveAbilitySource(card, ability))
             ?? player.Graveyard.FirstOrDefault(card => card.InstanceId == command.CardInstanceId
                 && card.CardId == "S01-02M2" && ability == "isisVictory");
+        source ??= OpenNezhaToken(player, command.CardInstanceId);
         if (source is null && ability == "destroyInfiltrator"
             && FindPublicCard(command.CardInstanceId, out _) is { CardId: "S01-0004" } infiltrator)
             source = infiltrator;
@@ -129,6 +131,15 @@ public sealed partial class L12GameEngine
         if (HasUsedLimitedActiveAbility(player, source.CardId, source.InstanceId, ability)
             && !MatchesPendingFreeMasterActivation(playerIndex, source, ability))
             return CommandResult.Reject("该效果本回合已经发动");
+        if (NezhaUnavailable(player, source, ability) is { } nezhaError)
+            return CommandResult.Reject(nezhaError);
+        if (ability == "nezhaSash")
+        {
+            OfferSashStep(playerIndex, []);
+            return CommandResult.Ok();
+        }
+        if (ability == "nezhaReveal" || NezhaTokenAbility(ability))
+            return CommitActiveAbility(playerIndex, source, ability, null);
         if (TryBeginFaithZealotFreeMasterDeclaration(playerIndex, source, ability) is { } freeDeclaration)
             return freeDeclaration;
 
@@ -528,6 +539,16 @@ public sealed partial class L12GameEngine
                 AddEvent("special-victory", playerIndex, "〈复苏的奥西里斯〉替换〈伊西斯〉登场，达成特殊胜利", osiris!);
                 return CommandResult.Ok();
             }
+            case "nezhaReveal" when source.CardId == Nezha:
+                if (player.SpecialZones.NezhaToken is not { Hidden: true } token || !ReturnMoraleCost(3))
+                    return CommandResult.Reject("需要背面叠放的衍生卡与3张士气");
+                target = token.InstanceId;
+                break;
+            case "nezhaRing" when source.CardId == Ring:
+            case "nezhaSpear" when source.CardId == Spear:
+                if (NezhaUnavailable(player, source, ability) is { } tokenError) return CommandResult.Reject(tokenError);
+                RecordLimitedActiveAbilityUse(player, source, ability);
+                break;
             case "drawCycle" when source.CardId == "S01-01M1":
                 if (!ConsumeMorale(1)) return CommandResult.Reject("需要消耗 1 张活跃士气");
                 RecordLimitedActiveAbilityUse(player, source, ability); break;
@@ -590,6 +611,8 @@ public sealed partial class L12GameEngine
         if (!string.IsNullOrWhiteSpace(target)) data["target"] = target;
         var activeCompositePlan = (source.CardId, ability) switch
         {
+            (Nezha, "nezhaReveal") or (Ring, "nezhaRing") or (Spear, "nezhaSpear")
+                => $"active:{source.CardId}:{ability}",
             ("S01-0105", "searchBrothers") => "active:S01-0105:searchBrothers",
             ("S01-0117", "artifactDraw") => "active:S01-0117:artifactDraw",
             ("S01-0117", "artifactSearch") => "active:S01-0117:artifactSearch",
@@ -854,6 +877,7 @@ public sealed partial class L12GameEngine
         var player = State.Players[item.Controller];
         var source = FindSource(item);
         var ability = item.Data.GetValueOrDefault("ability") ?? string.Empty;
+        if (ResolveNezha(item, ability)) return;
         if (TryResolveStarterRemainingActiveEffect(item, source, ability)) return;
         switch (ability)
         {

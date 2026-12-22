@@ -212,6 +212,26 @@ const masterCard = computed<Card>(() => ({
   summonRound: 0,
   abilities: props.player.master.abilities,
 }))
+const nezha = computed(() => props.player.specialZones?.nezha)
+const nezhaTokens = [
+  { id: 'S03-01S1', name: '火尖枪' },
+  { id: 'S03-01S2', name: '混天绫' },
+  { id: 'S03-01S3', name: '乾坤圈' },
+]
+function nezhaLabel(id: string, name: string) {
+  const state = nezha.value
+  if (!state?.attached) return name + '，未叠放'
+  if (!state.cardId) return name + '，已叠放一张背面衍生卡，身份未公开'
+  if (id !== state.cardId) return name + '，未叠放'
+  return name + (state.revealed ? '，已翻开' : '，背面叠放') +
+    (state.ability?.disabledReason || (state.ability?.enabled ? '，点击发动' : ''))
+}
+function useNezhaToken(id: string, name: string) {
+  const state = nezha.value
+  if (!props.controllable || !state?.revealed || state.cardId !== id || !state.ability?.enabled || !state.instanceId) return
+  emit('ability', { ...masterCard.value, cardId: id, instanceId: state.instanceId,
+    cardType: 'token', name, imageUrl: undefined, effectText: state.ability.label, abilities: [state.ability] }, state.ability.id)
+}
 function canAttack(card: Card, row: number) {
   if (!props.controllable) return false
   if (props.attackableIds) return props.attackableIds.includes(card.instanceId)
@@ -450,8 +470,8 @@ onBeforeUnmount(() => {
     <div class="commander-zone">
       <span v-if="mobileMoralePicker" class="mobile-hand-count" :aria-label="`${side === 'opponent' ? '对方' : '我方'}手牌 ${player.handCount ?? player.hand?.length ?? 0} 张`"><i>手牌</i><b>{{ player.handCount ?? player.hand?.length ?? 0 }}</b></span>
       <Teleport :to="markerHost || 'body'" :disabled="!markerHost">
-      <div v-if="player.faction === 'otherworld' || player.specialZones?.canopicTrack?.length"
-        class="master-marker-track" :data-marker-side="side" :class="{ compact: mobileMoralePicker, relocated: markerHost, runes: player.faction === 'otherworld', canopic: Boolean(player.specialZones?.canopicTrack?.length) }">
+      <div v-if="nezha || player.faction === 'otherworld' || player.specialZones?.canopicTrack?.length"
+        class="master-marker-track" :data-marker-side="side" :class="{ compact: mobileMoralePicker, relocated: markerHost, runes: player.faction === 'otherworld' || Boolean(nezha), 'nezha-covered': nezha?.attached && !nezha.cardId, canopic: Boolean(player.specialZones?.canopicTrack?.length) }">
         <em v-if="runesCountDelta !== null" :key="`rune-delta-${player.specialZones?.runes ?? 0}`" class="value-delta rune-delta"
           :class="{ gain: runesCountDelta > 0 }" aria-hidden="true">{{ runesCountDelta > 0 ? `+${runesCountDelta}` : runesCountDelta }}</em>
         <template v-if="player.faction === 'otherworld'">
@@ -465,6 +485,17 @@ onBeforeUnmount(() => {
               <RoundCardImage card-id="S02-06S1" />
             </button>
           </span>
+        </template>
+        <template v-else-if="nezha">
+          <span v-for="token in nezhaTokens" :key="token.id" class="rune-slot" :title="nezhaLabel(token.id, token.name)">
+            <button type="button" class="rune-orb nezha-orb"
+              :class="{ active: nezha.cardId === token.id, activatable: controllable && nezha.cardId === token.id && nezha.ability?.enabled }"
+              :disabled="!controllable || !nezha.revealed || nezha.cardId !== token.id || !nezha.ability?.enabled"
+              :aria-label="nezhaLabel(token.id, token.name)" @click.stop="useNezhaToken(token.id, token.name)">
+              <RoundCardImage :card-id="token.id" />
+            </button>
+          </span>
+          <span v-if="nezha.attached && !nezha.cardId" class="nezha-backed" role="status">已叠放</span>
         </template>
         <template v-else>
           <button v-for="card in player.specialZones?.canopicTrack ?? []" :key="card.cardId" type="button"
@@ -779,6 +810,10 @@ onBeforeUnmount(() => {
 .master-marker-track :is(.payable,.activatable) :deep(.l12-round-card-image) { outline:2px solid #79e5c0;outline-offset:-2px }
 .master-marker-track :is(button,.rune-slot):focus-visible { outline:2px solid #8cebea;outline-offset:-2px }
 .rune-orb:disabled { opacity:1;pointer-events:none }
+.nezha-orb.active :deep(.l12-round-card-image) { box-shadow:0 0 7px #f4bb42 }
+.nezha-orb.activatable { cursor:pointer }
+.master-marker-track.nezha-covered { isolation:isolate }
+.nezha-backed { position:absolute;inset:auto 0;top:50%;transform:translateY(-50%);text-align:center;white-space:nowrap;font-size:13px;line-height:1.45;color:#ffe3a1;background:#201913ed;border:1px solid #b69a64;border-radius:10px;pointer-events:none }
 .rune-slot[tabindex]:focus::after {
   content:attr(data-hint);position:absolute;z-index:3;bottom:100%;left:0;padding:4px;
   color:#f2f3ed;background:#071419;font-size:13px;white-space:nowrap;pointer-events:none;

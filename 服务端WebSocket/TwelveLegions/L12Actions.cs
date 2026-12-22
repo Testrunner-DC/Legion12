@@ -1239,7 +1239,7 @@ public sealed partial class L12GameEngine
         if (TryAbortCombatAtSafeBoundary(pending, playerIndex)) return CommandResult.Ok();
         var attackerPlayer = State.Players[pending.AttackerPlayer];
         var defender = State.Players[playerIndex];
-        var attacker = FindOnField(attackerPlayer, pending.AttackerInstanceId, out _, out _);
+        var attacker = CombatAttacker(attackerPlayer, pending.AttackerInstanceId);
         if (attacker is null) return CommandResult.Ok();
 
         var blockIds = pending.Target.Type == "master" ? command.CardInstanceIds ?? [] : [];
@@ -1313,7 +1313,7 @@ public sealed partial class L12GameEngine
     {
         if (pending.Target.Type != "legion" || pending.SureHit) return false;
         var defender = State.Players[1 - pending.AttackerPlayer];
-        var attacker = FindOnField(State.Players[pending.AttackerPlayer], pending.AttackerInstanceId, out _, out _);
+        var attacker = CombatAttacker(State.Players[pending.AttackerPlayer], pending.AttackerInstanceId);
         var target = FindOnField(defender, pending.Target.InstanceId, out var targetRow, out var targetSlot);
         if (attacker is null || target is null || targetRow != 0 || defender.BackRowCannotSupport
             || L12StructuredCardRules.CannotReceiveBackRowSupport(target, targetRow)) return false;
@@ -1348,7 +1348,7 @@ public sealed partial class L12GameEngine
         if (TryAbortCombatAtSafeBoundary(pending, playerIndex)) return CommandResult.Ok();
         var attackerPlayer = State.Players[pending.AttackerPlayer];
         var defender = State.Players[playerIndex];
-        var attacker = FindOnField(attackerPlayer, pending.AttackerInstanceId, out _, out _);
+        var attacker = CombatAttacker(attackerPlayer, pending.AttackerInstanceId);
         if (attacker is null) return CommandResult.Ok();
 
         pending.DeclaredBlockIds.Clear();
