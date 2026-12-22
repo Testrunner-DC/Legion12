@@ -1,5 +1,6 @@
 import type { ActionEvent, GameState } from '../types'
 import { face, finalCaption } from './directorBattle'
+import { CAST_SIDES } from './directorClash'
 import { createNarrator, spokenNumber } from './directorNarrator'
 import type { DirectorAudioScene } from './useDirectorAudio'
 import type { RankingPage } from './useDirectorRankingsFeed'
@@ -108,7 +109,7 @@ export function health(g:GameState, before:number[], narrator=createNarrator(), 
   const source=results.length===1 ? attacker(results[0],g) : undefined
   if (!source || source.side===i) return line
   if (line.priority===5) {
-    const text=source.name+'命中，'+(i===0?'左边':'右边')+'主宰还剩'+spokenNumber(hp)+'点血量。'
+    const text=source.name+'命中，'+CAST_SIDES[i]+'主宰还剩'+spokenNumber(hp)+'点血量。'
     return text.length<=64 ? {...line,options:[text]} : line
   }
   return narrator.exchange('hit',source.side,source.name)??line

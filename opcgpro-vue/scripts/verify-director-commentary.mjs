@@ -46,16 +46,24 @@ async function checkNarrator(page) {
     const fewer={...unit,hand:3}
     const hand=spare.position([gap,fewer],0)
     const repeatHand=spare.position([gap,fewer],60000)
-    return {a:replay(1),b:replay(1),c:replay(987),first,same,handOnly,secondFlip,concealed,firstHit,ordinary,critical,noWinner,again,overtake,low,follow,regained,defeated,delayed,hand,repeatHand}
+    const more={...unit,front:2,back:2}
+    const counts=[make(1).position([more,unit],0),make(2).position([unit,more],0)]
+    const intro=make(3).scene('intro',undefined,'杨戬','伊西斯')
+    return {counts,intro,a:replay(1),b:replay(1),c:replay(987),first,same,handOnly,secondFlip,concealed,firstHit,ordinary,critical,noWinner,again,overtake,low,follow,regained,defeated,delayed,hand,repeatHand}
   })
-  assert.ok(result.overtake.options.every(s=>s.includes('左边') && s.includes('总兵力')))
+  assert.match(result.intro.options[0],/左方.*杨戬.*右方.*伊西斯/)
+  for(const [i,side] of ['左方','右方'].entries()) {
+    assert.ok(result.counts[i].options.some(s=>s.includes(side+'场上比对方多两个军团')))
+  }
+  assert.doesNotMatch(JSON.stringify(result),/左边|右边|两边|[支只]军团/)
+  assert.ok(result.overtake.options.every(s=>s.includes('左方') && s.includes('总兵力')))
   assert.doesNotMatch(result.secondFlip?.options.join()??'',/反超/)
-  for(const line of [result.low,result.regained]) assert.match(line.options[0],/右边.*三点血量/)
+  for(const line of [result.low,result.regained]) assert.match(line.options[0],/右方.*三点血量/)
   assert.equal(result.follow,undefined)
   assert.equal(result.delayed,undefined)
   assert.match(result.hand.options[0],/手牌/)
   assert.equal(result.repeatHand,undefined)
-  assert.doesNotMatch(result.defeated.options[0],/左边|右边/)
+  assert.doesNotMatch(result.defeated.options[0],/左方|右方/)
   assert.deepEqual(result.a,result.b)
   assert.notDeepEqual(result.a,result.c)
   assert.ok(new Set(result.a).size>=3)
@@ -65,8 +73,8 @@ async function checkNarrator(page) {
     assert.doesNotMatch(call.options.join(),/未公开测试|手牌|空场|没有军团|血量/)
   }
   for(const key of ['same','handOnly','concealed','ordinary','noWinner']) assert.equal(result[key],undefined,key)
-  assert.match(result.firstHit.options[0],/左边.*八点血量/)
-  assert.match(result.critical.options[0],/左边.*三点血量/)
+  assert.match(result.firstHit.options[0],/左方.*八点血量/)
+  assert.match(result.critical.options[0],/左方.*三点血量/)
 }
 
 
@@ -127,7 +135,7 @@ async function checkClashes(page) {
   assert.match(lines.block,/李靖/)
   assert.match(lines.block,/挡住/)
   assert.doesNotMatch(lines.other,/李靖/)
-  assert.match(lines.last,/右边/)
+  assert.match(lines.last,/右方/)
   assert.match(lines.last,/前排/)
   assert.match(lines.fill,/李靖/)
   assert.match(lines.fill,/前排/)
@@ -156,12 +164,13 @@ async function shadowGames(page) {
           const line=health(g,before)
           if(line) {
             const i=hp.findIndex((v,i)=>v<before[i])
-            if(i===-1 || hp[i]<=0 || !line.options[0].startsWith(i?'右边':'左边')) throw Error('wrong damage')
+            if(i===-1 || hp[i]<=0 || !line.options[0].startsWith(i?'右方':'左方')) throw Error('wrong damage')
             hits++
           }
         }
         const analysis=position(g)
         if (analysis) {
+          if (/左边|右边|两边|[支只]军团/.test(analysis.options.join())) throw Error('commentary terminology')
           if (/活跃|休整/.test(analysis.options.join())) throw Error('routine state count')
           comments++
         }
@@ -189,7 +198,7 @@ async function shadowGames(page) {
     },frames)
     const end=frames.at(-1).state
     assert.equal(end.phase,'GameOver')
-    assert.ok(result.final.endsWith((end.winner?'右边':'左边')+'拿下这一局。'))
+    assert.ok(result.final.endsWith((end.winner?'右方':'左方')+'拿下这一局。'))
     assert.equal(result.final.includes('投降'),end.winnerReason.endsWith('投降'))
     assert.equal(result.final.includes('血量归零'),end.winnerReason.endsWith('血量降至0'))
     console.log('Shadow',name,frames.length,JSON.stringify(result))
@@ -309,7 +318,7 @@ export async function verifyCommentary(page, origin, out) {
     }
     const lines=requests.slice(start).flat().join(' ')
     for(const match of [/李靖/,/挡住/,/黑胡子/,/八点血量/,/投降/]) assert.match(lines,match)
-    assert.doesNotMatch(lines,/未公开|血量归零|选择休整/)
+    assert.doesNotMatch(lines,/未公开|血量归零|选择休整|左边|右边|两边|[支只]军团/)
     await silent()
     console.log('Presentation calls',JSON.stringify(requests.slice(start)))
   }

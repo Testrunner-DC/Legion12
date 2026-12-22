@@ -1,4 +1,4 @@
-import { createClash, type ClashKind } from './directorClash'
+import { CAST_SIDES as SN, createClash, type ClashKind } from './directorClash'
 
 export type Side = {
   front: number;
@@ -15,7 +15,6 @@ type Candidate = { topic: string; rank: number; pair: Pair };
 type Kind = 'attack' | 'master' | 'block' | 'defeat' | 'tactic' | 'deploy' | 'storm';
 type SceneKind = 'intro' | 'standby' | 'draft' | 'win' | 'zero' | 'concede';
 
-const SN = ['左边', '右边'];
 const ZH = ['零', '一', '两', '三', '四', '五', '六', '七', '八', '九'];
 const HAND_COOLDOWN = 45000;
 const HAND_CHANCE = 0.25;
@@ -257,7 +256,7 @@ export function createNarrator(random: () => number = Math.random) {
       if (prior?.id === key.id && prior.power !== key.power) {
         const up = key.power > prior.power;
         add('powerChange', 108, up ? [
-          `${side}的${key.name}兵力涨了，仍是这一边兵力最高的军团。`,
+          `${side}的${key.name}兵力涨了，仍是己方兵力最高的军团。`,
           `${key.name}的兵力增加了，依然排在${side}首位。`,
         ] : [
           `${key.name}兵力下降了，不过在${side}仍然排第一。`,
@@ -297,7 +296,7 @@ export function createNarrator(random: () => number = Math.random) {
       const frontSide = SN[splitNow];
       const backSide = SN[1 - splitNow];
       add('rowSplit', 100, [
-        `前排是${frontSide}人多，后排则是${backSide}的军团更多。`,
+        `${frontSide}的前排军团更多，后排则是${backSide}占优。`,
         `前排是${frontSide}的军团多，到了后排，${backSide}占了数量优势。`,
       ]);
     }
@@ -317,18 +316,17 @@ export function createNarrator(random: () => number = Math.random) {
     if (equalNow >= 0 && equalNow !== equalOld) {
       const side = SN[equalNow];
       add('equalPower', 85, [
-        `两边的军团一样多，总兵力是${side}领先。`,
-        `两边军团数量相同，总兵力${side}更高。`,
+        `双方的军团一样多，总兵力是${side}领先。`,
+        `双方军团数量相同，总兵力${side}更高。`,
       ]);
     }
 
     // A mid-game cut can start on an asymmetric board with concealed cards.
-    const compareCount = (a: Side, b: Side) => Math.sign(totalOf(a) - totalOf(b));
-    const advantage = compareCount(cur[0], cur[1]);
+    const advantage = totalOf(cur[0]) - totalOf(cur[1]);
     if (advantage && !old) {
       const side = SN[advantage > 0 ? 0 : 1];
       add('numbers', 45, [
-        `${side}在场上的军团更多。`,
+        `${side}场上比对方多${spokenNumber(Math.abs(advantage))}个军团。`,
         `看军团数量，${side}占了上风。`,
       ]);
     }
@@ -344,7 +342,7 @@ export function createNarrator(random: () => number = Math.random) {
           `刚才还是对面占优，现在${side}的总兵力反超了。`,
         ]);
       } else if (previous && !diff && cur[0].power > 0) {
-        add('level', 90, ['两边场上的总兵力已经持平了。','场上总兵力现在打平了。']);
+        add('level', 90, ['双方场上的总兵力已经持平了。','场上总兵力现在打平了。']);
       }
     }
 

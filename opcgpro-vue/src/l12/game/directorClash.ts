@@ -1,3 +1,5 @@
+export const CAST_SIDES = ['左方', '右方'] as const;
+
 export type ClashKind = 'duel' | 'held' | 'broken' | 'block' | 'hit' | 'repeated' | 'lastFront' | 'reinforce';
 
 const TEMPLATES: Record<ClashKind, string[]> = {
@@ -52,9 +54,7 @@ export function createClash(random: () => number = Math.random) {
   };
 
   const sideWord = (side: number): string | undefined => {
-    if (side === 0) return '左边';
-    if (side === 1) return '右边';
-    return undefined;
+    return side === 0 || side === 1 ? CAST_SIDES[side] : undefined;
   };
 
   const render = (kind: ClashKind, values: Record<string, string>): string | undefined => {

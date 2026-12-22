@@ -1,5 +1,10 @@
 # Legion12 Bug 修复记录
 
+## CAST-P3-T｜导播术语统一
+
+- 用户指定称谓，未附对局。directorClash.ts:1、directorCommentary.ts:112 与 directorNarrator.ts:1 共用左方、右方。directorNarrator.ts:329 及 useDirectorStory.ts:108、154 的军团量词用个，保留副词「只剩」及手牌量词「张」。
+- verify-director-commentary.mjs 校验双方数量差、开场、交锋、胜负和候选句。未改变普通对战及解说调度。回退点 cb344564。
+
 ## CAST-P3｜导播减少状态复述并保留关键交战结果
 
 - 本批为解说编辑需求，无原局 matchId。检查所有军团的进攻、抵挡、交锋、登场、伤害与局势点评。原来以活跃、休整数量作为点评条件。即时长句也可能令抵挡超过单句等待时限。

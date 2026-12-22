@@ -105,7 +105,7 @@ export function useDirectorStory(game:()=>GameState, enabled:()=>boolean, fast:(
       }
     }
     if (changes.length) list.push(changes.length===1 ? {tag:'兵力',text:changes[0],target,duel:pending} :
-      {tag:'兵力',text:changes.length+' 支军团兵力变化',hold:true})
+      {tag:'兵力',text:changes.length+' 个军团兵力变化',hold:true})
     if (ended.size) {
       const rows=projectLog(history,g.you,g.players.map(p=>p.name),true,g.firstPlayer,g.pendingDefense?.combatId)
       for (const [id,receipt] of ended){
@@ -151,7 +151,7 @@ export function useDirectorStory(game:()=>GameState, enabled:()=>boolean, fast:(
     const departed=[...old.units.keys()].filter(id=>!now.units.has(id)).length
     const joined=[...now.units.keys()].filter(id=>!old.units.has(id)).length
     if (departed>=2 || joined>=2) {
-      const text=[departed && departed+' 支军团离场',joined && joined+' 支军团登场'].filter(Boolean).join('　·　')
+      const text=[departed && departed+' 个军团离场',joined && joined+' 个军团登场'].filter(Boolean).join('　·　')
       list.push({tag:'战场',text,hold:true})
     }
     g.players.forEach((p,i)=>{

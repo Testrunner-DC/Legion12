@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "20261223-director-terms",
+  "date": "2026-12-23",
+  "audience": "internal",
+  "reason": "统一导播解说的左方、右方、双方称谓和军团计数量词。",
+  "paths": [
+    "opcgpro-vue/src/l12/game/directorClash.ts",
+    "opcgpro-vue/src/l12/game/directorCommentary.ts",
+    "opcgpro-vue/src/l12/game/directorNarrator.ts",
+    "opcgpro-vue/src/l12/game/useDirectorStory.ts"
+  ]
+}
