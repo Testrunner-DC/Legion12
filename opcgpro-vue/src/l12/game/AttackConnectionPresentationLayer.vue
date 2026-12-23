@@ -12,6 +12,7 @@ import {
 
 const props = withDefaults(defineProps<{
   pendingDefense?: GameState['pendingDefense']
+  players?: GameState['players']
   events: ActionEvent[]
   matchId: string
   revision: number
@@ -80,7 +81,10 @@ function measure(key: string, intro: boolean) {
   frame = requestAnimationFrame(() => {
     const pending = props.pendingDefense
     if (!pending) { presentation.value = null; return }
-    const source = cardElement(pending.attackerInstanceId)
+    const attachment = props.players?.find(p => p.playerIndex === pending.attackerPlayer)?.specialZones?.nezha
+    const spearAttack = attachment?.revealed && attachment.cardId === 'S03-01S1'
+      && attachment.instanceId === pending.attackerInstanceId
+    const source = cardElement(spearAttack ? 'master-' + pending.attackerPlayer : pending.attackerInstanceId)
     const target = targetElement(pending)
     if (!(source instanceof HTMLElement) || !(target instanceof HTMLElement)) {
       presentation.value = null

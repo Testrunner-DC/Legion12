@@ -6465,3 +6465,9 @@ CI-01 的公开推送已获明确授权，独立提交 a0d58bd3 已在 main 回�
 
 ### DIR-DISCARD-1218（本地）
 导播侧栏分组展示弃置、回收和佣兵部队响应，仅以公开的抵挡结果触发音画。保留原战斗画面。详情见 TASK-LEDGER 与 BUGFIX-REGISTRY 的 DIR-DISCARD-1218。基线 529e4779a，本地分支 codex/director-discard-1218，未推送、未部署。验收在 D:/GPT/Legion12/artifacts/director-discard-1218。DIR-DISCARD-LIVE 仍待真实延时场次核对。
+
+## 20261223-NEZHA-UI　衍生卡操作、顺序回库与检索展示
+
+- 玩家确认按截图合并处理并先上测试服。叠放时提供三张完整卡面。圆图只预览或进入确认，主宰与圆图的翻开都等同一实例公开，响应结束后可在弹框内再发动。仍由服务端决定费用与可用性。火尖枪只调整连线起点，保留原进攻实例。混天绫同窗按选择顺序回库，乾坤圈分伤规则不变。
+- 同型扫描覆盖全部卡表和效果代码，检索 nezha-attach、NezhaToken、nezha-sash-cost、search-hit、attackerInstanceId。三张叠放候选曾只有名称，主宰附着物没有战场进攻锚点，圆图原先直接提交，混天绫逐张询问。检索展示 17 个 search-hit 场景采用牌库起点，修复文案缺少来源时从战场飞出。详见同日玩家更新记录 20261223-nezha-interactions。
+- 回归见 AllCardInteractionTraversalTests.Nezha、opcgpro-vue/scripts/check-nezha-interaction.mjs。专项 9 项、Vue 类型、两档布局、响应后接续和取消、公开卡图、连线端点和检索入手与洗牌提示通过。实服人工跨端对战未测。回滚须前后端同步，禁止暴露背面实例或将火尖枪替换成主宰结算。完整验证与部署记录见 D:/GPT/Legion12/artifacts/new-cards-1223 的 orb 文件。

@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "20261223-nezha-interactions",
+  "date": "2026-12-23",
+  "audience": "players",
+  "title": "哪吒的衍生卡操作与宝藏猎人的检索展示",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "哪吒的叠放候选和三个圆图可查看完整卡效。点击圆图需确认才发动。从主宰或圆图翻开后，可直接在弹框中选择是否发动衍生卡。火尖枪进攻连线从己方主宰指向对方主宰。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/AttackConnectionPresentationLayer.vue",
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/PlayerMat.vue",
+        "opcgpro-vue/src/l12/game/nezhaTokens.json",
+        "服务端WebSocket/TwelveLegions/L12Nezha.cs"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "混天绫可在同一窗口按顺序选齐墓地的1张天廷军团和2张天廷战术，第3张放在牌库最底。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/PromptOverlay.vue",
+        "服务端WebSocket/TwelveLegions/L12ActiveAbilities.cs",
+        "服务端WebSocket/TwelveLegions/L12PromptsAndSetup.cs"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "宝藏猎人等卡牌检索成功时，公开展示的牌从牌库移入手牌。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue"
+      ]
+    }
+  ]
+}

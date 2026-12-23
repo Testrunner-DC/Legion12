@@ -135,7 +135,7 @@ public sealed partial class L12GameEngine
             return CommandResult.Reject(nezhaError);
         if (ability == "nezhaSash")
         {
-            OfferSashStep(playerIndex, []);
+            OfferSashCost(playerIndex);
             return CommandResult.Ok();
         }
         if (ability == "nezhaReveal" || NezhaTokenAbility(ability))

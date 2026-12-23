@@ -14,6 +14,7 @@ import { canReplaceOwnCoveredCounter, isCounterTacticCard } from '../cardPresent
 import { blackLotusLogoUrl, factionLogoUrls, godPowerLogoUrl, siteBrandIconUrl } from '../specialAssets'
 import CardImage from '../CardImage.vue'
 import RoundCardImage from '../RoundCardImage.vue'
+import nezhaTokens from './nezhaTokens.json'
 import { landscapeTeleportTarget } from '../mobileViewport'
 
 const props = defineProps<{
@@ -213,25 +214,70 @@ const masterCard = computed<Card>(() => ({
   abilities: props.player.master.abilities,
 }))
 const nezha = computed(() => props.player.specialZones?.nezha)
-const nezhaTokens = [
-  { id: 'S03-01S1', name: '火尖枪' },
-  { id: 'S03-01S2', name: '混天绫' },
-  { id: 'S03-01S3', name: '乾坤圈' },
-]
+type NezhaFace = typeof nezhaTokens[number]
 function nezhaLabel(id: string, name: string) {
   const state = nezha.value
   if (!state?.attached) return name + '，未叠放'
   if (!state.cardId) return name + '，已叠放一张背面衍生卡，身份未公开'
   if (id !== state.cardId) return name + '，未叠放'
-  return name + (state.revealed ? '，已翻开' : '，背面叠放') +
-    (state.ability?.disabledReason || (state.ability?.enabled ? '，点击发动' : ''))
+  return name + (state.revealed ? '，已翻开' : '，背面叠放') + '，查看详情'
 }
-function useNezhaToken(id: string, name: string) {
+// All three printed faces are public. Only an authorized matching instance can supply an action.
+function nezhaCard(face: NezhaFace): Card {
   const state = nezha.value
-  if (!props.controllable || !state?.revealed || state.cardId !== id || !state.ability?.enabled || !state.instanceId) return
-  emit('ability', { ...masterCard.value, cardId: id, instanceId: state.instanceId,
-    cardType: 'token', name, imageUrl: undefined, effectText: state.ability.label, abilities: [state.ability] }, state.ability.id)
+  const current = state?.attached && state.cardId === face.id && props.controllable ? state : null
+  const action = current?.revealed ? current.ability : current
+    ? props.player.master.abilities?.find(a => a.id === 'nezhaReveal') : null
+  return {
+    instanceId: current?.instanceId || 'preview-' + face.id,
+    cardId: face.id, name: face.name, cardType: 'token', faction: face.faction,
+    effectText: face.effectText, traits: face.traits, hasPrintedCost: false,
+    cost: 0, baseTroops: 0, troops: 0, disasterLevel: 0, tapped: false, summonRound: 0,
+    abilities: current?.instanceId && action ? [{ ...action, enabled: action.enabled === true,
+      label: current.revealed ? '发动' + face.name : '返还 3 士气，翻开' + face.name }] : [],
+  }
 }
+function openNezha(face: NezhaFace) {
+  const card = nezhaCard(face)
+  emit('focus', card)
+  if (props.interactionPromptActive) return
+  abilityCardOpen.value = card
+  abilityCardMinimized.value = false
+}
+function confirmZoneAbility(card: Card, id: string) {
+  const face = nezhaTokens.find(t => t.id === card.cardId)
+  if (face) {
+    const fresh = nezhaCard(face)
+    const entry = fresh.abilities?.find(a => a.id === id)
+    if (!props.actionsEnabled || props.interactionPromptActive || fresh.instanceId !== card.instanceId
+      || !entry?.enabled || entry.triggerOnly) return
+    emit('ability', id === 'nezhaReveal' ? masterCard.value : fresh, id)
+  } else emit('ability', card, id)
+  abilityCardOpen.value = null
+}
+// Both the master and the orb can initiate the reveal. Wait for the same instance to
+// actually turn face up, including across morale selection and response prompts.
+const afterReveal = ref<string | null>(null)
+watch(() => [nezha.value?.instanceId, nezha.value?.revealed, props.turnSerial, props.player.playerIndex] as const,
+  ([id, up, turn, seat], [oldId, wasUp, oldTurn, oldSeat]) => {
+    if (id !== oldId || turn !== oldTurn || seat !== oldSeat) {
+      afterReveal.value = null
+      if (abilityCardOpen.value?.cardType === 'token') abilityCardOpen.value = null
+    } else if (props.controllable && id && up && wasUp === false) afterReveal.value = id
+  })
+watch([nezha, afterReveal, () => props.interactionPromptActive, () => props.controllable, () => props.actionsEnabled,
+  () => props.player.master.abilities], () => {
+  const state = nezha.value
+  if (!props.controllable || !state?.revealed || state.instanceId !== afterReveal.value) afterReveal.value = null
+  if (props.interactionPromptActive) return
+  const follow = Boolean(afterReveal.value && props.actionsEnabled)
+  const face = nezhaTokens.find(t => t.id === (follow ? state?.cardId : abilityCardOpen.value?.cardId))
+  if (!face) return
+  if (follow) {
+    afterReveal.value = null
+    openNezha(face)
+  } else abilityCardOpen.value = nezhaCard(face)
+}, { flush: 'post' })
 function canAttack(card: Card, row: number) {
   if (!props.controllable) return false
   if (props.attackableIds) return props.attackableIds.includes(card.instanceId)
@@ -489,9 +535,10 @@ onBeforeUnmount(() => {
         <template v-else-if="nezha">
           <span v-for="token in nezhaTokens" :key="token.id" class="rune-slot" :title="nezhaLabel(token.id, token.name)">
             <button type="button" class="rune-orb nezha-orb"
-              :class="{ active: nezha.cardId === token.id, activatable: controllable && nezha.cardId === token.id && nezha.ability?.enabled }"
-              :disabled="!controllable || !nezha.revealed || nezha.cardId !== token.id || !nezha.ability?.enabled"
-              :aria-label="nezhaLabel(token.id, token.name)" @click.stop="useNezhaToken(token.id, token.name)">
+              :class="{ active: nezha.cardId === token.id, activatable: actionsEnabled && nezhaCard(token).abilities?.[0]?.enabled }"
+              :aria-label="nezhaLabel(token.id, token.name)" aria-haspopup="dialog"
+              @mouseenter="previewSlot(nezhaCard(token))" @focus="previewSlot(nezhaCard(token))"
+              @click.stop="openNezha(token)">
               <RoundCardImage :card-id="token.id" />
             </button>
           </span>
@@ -738,15 +785,16 @@ onBeforeUnmount(() => {
         <CardImage :card-id="abilityCardOpen.cardId" :legacy-url="abilityCardOpen.imageUrl" :alt="abilityCardOpen.name" intent="detail" eager role="button" tabindex="0" aria-label="选择卡牌" @mouseenter="emit('focus', abilityCardOpen)" @click="focusPopupCard(abilityCardOpen)" />
         <div class="faction-effect-content">
           <small>卡牌效果</small><h2>{{ abilityCardOpen.name }}</h2>
-          <p v-if="!activeAbilities(abilityCardOpen).length" class="l12-effect-body">{{ abilityCardOpen.effectText || '暂无效果文字' }}</p>
+          <p v-if="abilityCardOpen.cardType === 'token' || !activeAbilities(abilityCardOpen).length" class="l12-effect-body">{{ abilityCardOpen.effectText || '暂无效果文字' }}</p>
           <div class="faction-effect-actions" data-ui-contract="equal-option-group">
             <button v-for="entry in activeAbilities(abilityCardOpen)" :key="entry.id" class="l12-effect-body l12-effect-body--compact"
               :data-tutorial-ability="entry.id" :data-tutorial-card-instance="abilityCardOpen.instanceId"
               :disabled="!actionsEnabled || entry.enabled === false || entry.triggerOnly"
               :title="entry.disabledReason || (entry.triggerOnly ? '仅在触发时点发动' : '')"
-              @click="emit('ability', abilityCardOpen!, entry.id); abilityCardOpen = null">{{ entry.label }}</button>
+              @click="confirmZoneAbility(abilityCardOpen!, entry.id)">{{ entry.label }}</button>
           </div>
-          <span v-if="!actionsEnabled" class="faction-action-hint">仅在可发动时点可以发动</span>
+          <span v-if="abilityCardOpen.cardType === 'token' && abilityCardOpen.abilities?.[0]?.disabledReason" class="faction-action-hint">{{ abilityCardOpen.abilities[0].disabledReason }}</span>
+          <span v-else-if="!actionsEnabled && activeAbilities(abilityCardOpen).length" class="faction-action-hint">仅在可发动时点可以发动</span>
         </div>
       </section>
     </div>
@@ -811,7 +859,7 @@ onBeforeUnmount(() => {
 .master-marker-track :is(button,.rune-slot):focus-visible { outline:2px solid #8cebea;outline-offset:-2px }
 .rune-orb:disabled { opacity:1;pointer-events:none }
 .nezha-orb.active :deep(.l12-round-card-image) { box-shadow:0 0 7px #f4bb42 }
-.nezha-orb.activatable { cursor:pointer }
+.nezha-orb { cursor:pointer }
 .master-marker-track.nezha-covered { isolation:isolate }
 .nezha-backed { position:absolute;inset:auto 0;top:50%;transform:translateY(-50%);text-align:center;white-space:nowrap;font-size:13px;line-height:1.45;color:#ffe3a1;background:#201913ed;border:1px solid #b69a64;border-radius:10px;pointer-events:none }
 .rune-slot[tabindex]:focus::after {

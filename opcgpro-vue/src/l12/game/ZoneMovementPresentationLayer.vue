@@ -400,7 +400,10 @@ function movementFromEvent(event: ActionEvent, cardIndex: number, fromRect: Anch
   } else if (event.type === 'reveal' && /加入手牌/.test(event.text)) {
     const revealed = (event.cards ?? []).find(card => !isMovementCardConcealed(event, card))
     if (!revealed) return null
-    from = textSource(event.text); to = 'hand'; label = '加入手牌'
+    // Public search-hit scenes reveal a card selected from the library. Their
+    // localized captions can omit the source and must not imply the battlefield.
+    from = event.effectSceneId?.endsWith(':presentation:search-hit') ? 'library' : textSource(event.text)
+    to = 'hand'; label = '加入手牌'
   } else if (event.type === 'library') {
     // 牌被放回牌库底部/顶部（如〈李牧〉）此前也是瞬间消失。
     from = sourceZone('field'); to = 'library'; label = '返回牌库'

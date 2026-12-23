@@ -42,9 +42,13 @@ public sealed partial class L12GameEngine
     }
 
     private void ChooseNezhaToken(L12StackItem item)
-        => CreatePrompt(item.Controller, "choice", "哪吒：可背面朝上叠放一张专属衍生卡",
-            [Spear, Sash, Ring, "skip"], 1, 1, "card-effect", item.StackItemId,
-            data: new() { ["action"] = "nezha-attach", [Spear] = "火尖枪", [Sash] = "混天绫", [Ring] = "乾坤圈", ["skip"] = "不叠放" });
+    {
+        var data = new Dictionary<string, string> { ["action"] = "nezha-attach", ["skip"] = "不叠放" };
+        string[] candidates = [Spear, Sash, Ring];
+        foreach (var id in candidates) AddPromptCardData(data, CreateCard(id, id));
+        CreatePrompt(item.Controller, "choice", "哪吒：可背面朝上叠放一张专属衍生卡",
+            [.. candidates, "skip"], 1, 1, "card-effect", item.StackItemId, data: data);
+    }
 
     private void AttachNezhaToken(int index, string choice)
     {
@@ -90,43 +94,37 @@ public sealed partial class L12GameEngine
         return null;
     }
 
-    // Ask in bottom order so that duplicate copies remain distinct, even after recovery.
-    private void OfferSashStep(int index, IReadOnlyList<string> paid)
+    private void OfferSashCost(int index)
+        => CreatePrompt(index, "grave-card", "混天绫：按回库顺序选齐1张天廷军团和2张天廷战术，第3张在最底",
+            SashCosts(State.Players[index]).Select(c => c.InstanceId).Append("skip"),
+            3, 3, "nezha-sash-cost", data: new() { ["selectionConstraint"] = "one-legion-two-tactics" });
+
+    private bool ValidSashCost(int index, IReadOnlyList<string> ids)
     {
-        var player = State.Players[index];
-        var data = new Dictionary<string,string> { ["ordered"] = string.Join('|', paid) };
-        if (paid.Count == 3)
-        {
-            CreatePrompt(index, "card", "混天绫：选择对方1张休整军团",
-                PublicLegions(State.Players[1-index]).Where(c => c.Tapped).Select(c => c.InstanceId),
-                1, 1, "nezha-sash-target", data: data);
-            return;
-        }
-        var pool = SashCosts(player).ToArray();
-        var selected = pool.Where(c => paid.Contains(c.InstanceId)).ToArray();
-        var options = pool.Where(c => !paid.Contains(c.InstanceId) &&
-            selected.Count(s => s.CardType == c.CardType) < (c.CardType == "legion" ? 1 : 2));
-        CreatePrompt(index, "grave-card", $"混天绫：选择第{paid.Count+1}张返回牌库底部的牌（1军团、2战术，最后一张在最底）",
-            options.Select(c => c.InstanceId).Append("skip"), 1, 1, "nezha-sash-cost", data: data);
+        if (ids.Count != 3 || ids.Distinct().Count() != 3) return false;
+        var cards = SashCosts(State.Players[index]).Where(c => ids.Contains(c.InstanceId)).ToArray();
+        return cards.Count(c => c.CardType == "legion") == 1 && cards.Count(c => c.CardType == "tactic") == 2;
     }
 
-    private CommandResult ContinueSash(L12Prompt prompt, string choice)
+    private CommandResult ContinueSash(L12Prompt prompt, IReadOnlyList<string> chosen)
     {
         var player = State.Players[prompt.PlayerIndex];
-        if (choice == "skip") return CommandResult.Ok();
-        var ids = prompt.Data["ordered"].Split('|', StringSplitOptions.RemoveEmptyEntries);
         if (prompt.Continuation == "nezha-sash-cost")
         {
-            OfferSashStep(prompt.PlayerIndex, [.. ids, choice]);
+            if (chosen is ["skip"]) return CommandResult.Ok();
+            CreatePrompt(prompt.PlayerIndex, "card", "混天绫：选择对方1张休整军团",
+                PublicLegions(State.Players[1-prompt.PlayerIndex]).Where(c => c.Tapped).Select(c => c.InstanceId),
+                1, 1, "nezha-sash-target", data: new() { ["ordered"] = string.Join('|', chosen) });
             return CommandResult.Ok();
         }
+        var choice = chosen.Single();
+        var ids = prompt.Data["ordered"].Split('|', StringSplitOptions.RemoveEmptyEntries);
         if (player.SpecialZones.NezhaToken is not { CardId: Sash, Hidden: false } sash)
             return CommandResult.Reject("混天绫已失效");
-        var costs = ids.Select(id => SashCosts(player).FirstOrDefault(c => c.InstanceId == id))
-            .OfType<L12CardInstance>().ToArray();
-        if (costs.Distinct().Count() != 3 || costs.Count(c => c.CardType == "legion") != 1 ||
-            costs.Count(c => c.CardType == "tactic") != 2 || DeclaredEnemyTarget(prompt.PlayerIndex, choice) is not { Tapped: true })
+        if (!ValidSashCost(prompt.PlayerIndex, ids) || DeclaredEnemyTarget(prompt.PlayerIndex, choice) is not { Tapped: true })
             return CommandResult.Reject("混天绫的费用或目标已失效");
+        // Keep click order, even when two tactics have the same card number.
+        var costs = ids.Select(id => player.Graveyard.Single(c => c.InstanceId == id)).ToArray();
         MoveGraveToLibraryBottom(player, costs);
         RecordLimitedActiveAbilityUse(player, sash, "nezhaSash");
         var data = CompositeFirstSegmentData("active:S03-01S2:nezhaSash", new Dictionary<string, List<string>>());

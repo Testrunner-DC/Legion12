@@ -9,7 +9,17 @@ public sealed partial class AllCardInteractionTraversalTests
     private static L12GameEngine NezhaGame(string id)
     {
         var game = OriginGame("S03-01M1");
-        ResolveOriginCommand(game, 0, new("endTurn"), p => p.Data.GetValueOrDefault("action") == "nezha-attach" ? [id] : null);
+        ResolveOriginCommand(game, 0, new("endTurn"), p =>
+        {
+            if (p.Data.GetValueOrDefault("action") != "nezha-attach") return null;
+            foreach (var key in new[] { "S03-01S1", "S03-01S2", "S03-01S3" })
+            {
+                Assert.Equal("token", p.Data[$"{key}:cardType"]);
+                Assert.Equal("false", p.Data[$"{key}:hasPrintedCost"]);
+                Assert.False(string.IsNullOrWhiteSpace(p.Data[$"{key}:effect"]));
+            }
+            return [id];
+        });
         game = L12GameEngine.RestoreCheckpoint(Catalog, game.SerializeFullState(), game.RandomState!.Value,
             game.CardFactSignalSequence, autoPassEmptyResponses:true, concealHiddenResponseAvailability:false);
         var player = game.State.Players[0];
@@ -151,9 +161,28 @@ public sealed partial class AllCardInteractionTraversalTests
         var target = game.State.Players[1].Field[0][0] = OriginCard(game, "S01-0003", "target", 1);
         target.Tapped = true;
         string[] order = ["first","unit","last"];
-        var i = 0;
-        ResolveOriginCommand(game, 0, new("activateAbility", p.SpecialZones.NezhaToken!.InstanceId, Ability:"nezhaSash"),
-            prompt => prompt.Continuation switch { "nezha-sash-cost" => [order[i++]], "nezha-sash-target" => ["target"], _ => null });
+        p.Graveyard.Add(OriginCard(game, "S01-0103", "extra"));
+        var command = new L12Command("activateAbility", p.SpecialZones.NezhaToken!.InstanceId, Ability:"nezhaSash");
+        Assert.True(game.Handle(0, command).Accepted);
+        var cost = Assert.Single(game.State.PendingPrompts);
+        Assert.Equal("nezha-sash-cost", cost.Continuation);
+        Assert.Equal((3,3), (cost.MinChoose, cost.MaxChoose));
+        L12Command Pay(params string[] choices) => new("resolvePrompt", PromptId: cost.PromptId,
+            ActivationId: cost.ActivationId, CardInstanceIds: [.. choices]);
+        Assert.False(game.Handle(0, Pay("first")).Accepted);
+        Assert.False(game.Handle(0, Pay("first", "unit", "extra")).Accepted);
+        Assert.False(game.Handle(0, Pay("first", "unit", "first", "last")).Accepted);
+        Assert.False(game.Handle(0, Pay("unit", "last", "skip")).Accepted);
+        Assert.Equal(cost.PromptId, Assert.Single(game.State.PendingPrompts).PromptId);
+        Assert.True(game.Handle(0, Pay("skip")).Accepted);
+        Assert.Equal(4, p.Graveyard.Count);
+        var prompts = 0;
+        ResolveOriginCommand(game, 0, command, prompt =>
+        {
+            if (prompt.Continuation == "nezha-sash-cost") { prompts++; return [.. order]; }
+            return prompt.Continuation == "nezha-sash-target" ? ["target"] : null;
+        });
+        Assert.Equal(1, prompts);
         Assert.Equal(order,p.Library.TakeLast(3).Select(c=>c.InstanceId));
         ResolveOriginCommand(game, 0, new("endTurn"), prompt => prompt.Data.GetValueOrDefault("action") == "nezha-attach" ? ["skip"] : null);
         Assert.Null(p.SpecialZones.NezhaToken);
@@ -236,5 +265,7 @@ public sealed partial class AllCardInteractionTraversalTests
         ResolveOriginCommand(game,0,new("playCard","hunter",Row:0,Slot:0),p =>
             p.ValidChoices.Contains("relic") ? ["relic"] : p.ValidChoices.Contains("mode:use") ? ["mode:use"] : null);
         Assert.Contains(player.Hand, c => c.InstanceId == "relic");
+        var reveal = Assert.Single(game.State.Events, e => e.Type == "reveal" && e.EffectSceneId?.EndsWith(":search-hit") == true);
+        Assert.Contains(game.State.Events, e => e.Type == "shuffle" && e.Sequence > reveal.Sequence);
     }
 }

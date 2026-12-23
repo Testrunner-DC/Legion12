@@ -1091,6 +1091,8 @@ public sealed partial class L12GameEngine
                 if (chosen.Count != chosen.Distinct().Count())
                     return CommandResult.Reject("额外弃置的手牌不能重复选择");
             }
+            if (prompt.Continuation == "nezha-sash-cost" && chosen is not ["skip"] && !ValidSashCost(playerIndex, chosen))
+                return CommandResult.Reject("请按顺序选择1张天廷军团和2张不同实例的天廷战术");
             chosen = chosen.Distinct().ToList();
         }
         var isPendingActivationCancellation = boundActivation is not null
@@ -1107,7 +1109,8 @@ public sealed partial class L12GameEngine
             && prompt.ValidChoices.Contains("cancel", StringComparer.OrdinalIgnoreCase))
             return CommandResult.Reject("取消打出不能与其他选项同时提交");
         var declineDiscard = prompt.Kind == "discard-or-decline" && chosen is ["decline"];
-        var bypassSelectionValidation = isPendingActivationCancellation || isExplicitCancellation || declineDiscard;
+        var bypassSelectionValidation = isPendingActivationCancellation || isExplicitCancellation || declineDiscard
+            || (prompt.Continuation == "nezha-sash-cost" && chosen is ["skip"]);
         if (!bypassSelectionValidation
             && (chosen.Count < prompt.MinChoose || chosen.Count > prompt.MaxChoose))
             return CommandResult.Reject($"必须选择 {prompt.MinChoose} 至 {prompt.MaxChoose} 项");
@@ -1250,7 +1253,7 @@ public sealed partial class L12GameEngine
             }
             case "nezha-sash-cost":
             case "nezha-sash-target":
-                return ContinueSash(prompt, chosen.Single());
+                return ContinueSash(prompt, chosen);
             case "s2-ring-end-discard":
             {
                 var player = State.Players[playerIndex];

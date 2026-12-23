@@ -560,7 +560,15 @@ function cardName(id: string) {
     ?? cardFor(id)?.name
     ?? label(id)
 }
+function sashQuotaFull(p: Prompt, choices: readonly string[], id: string) {
+  if (p.data?.selectionConstraint !== 'one-legion-two-tactics' || id === 'skip') return false
+  const typeOf = (key: string) => p.data?.[key + ':cardType'] ?? cardFor(key)?.cardType
+  const type = typeOf(id)
+  const quota = type === 'legion' ? 1 : type === 'tactic' ? 2 : 0
+  return choices.filter(other => other !== id && typeOf(other) === type).length >= quota
+}
 function selectionHint(id: string) {
+  if (prompt.value && sashQuotaFull(prompt.value, activeSelected.value, id)) return '已选满'
   if (concealedChoice(id)) return ''
   if (prompt.value && conflictsWithSelectedName(prompt.value, activeSelected.value, id)) return '同名'
   const orderHint = triggerOrderHint(id)
@@ -703,6 +711,10 @@ function isPromptSelectionSubmittable(p: Prompt | null | undefined, choices: rea
   if (!p || choices.length !== new Set(choices).size
       || choices.some(choice => !p.validChoices.includes(choice) || conflictsWithSelectedName(p, choices, choice))) return false
   if (isActivationCancellationSelection(p, choices)) return true
+  if (p.data?.selectionConstraint === 'one-legion-two-tactics') {
+    if (choices.length === 1 && choices[0] === 'skip') return true
+    if (choices.length !== 3 || choices.some(id => sashQuotaFull(p, choices, id))) return false
+  }
   return choices.length >= p.minChoose && choices.length <= p.maxChoose
     && !(choices.some(choice => isDeclineChoiceForPrompt(p, choice)) && choices.length > 1)
 }
@@ -753,6 +765,7 @@ const focusedCandidateDetail = computed(() => {
 })
 function disabledChoiceReason(choice: string) {
   if (concealedChoice(choice)) return prompt.value?.data?.[`disabledChoice:${choice}`] ? '当前不可选择' : ''
+  if (prompt.value && sashQuotaFull(prompt.value, activeSelected.value, choice)) return '请先撤选同类型卡牌'
   if (prompt.value && conflictsWithSelectedName(prompt.value, activeSelected.value, choice)) return '已选择同名卡牌，请先撤选。'
   return prompt.value?.data?.[`disabledChoice:${choice}`] ?? ''
 }
@@ -1129,6 +1142,7 @@ const decisionEffectText = computed(() => {
 function toggle(id: string) {
   const p = prompt.value
   if (!p || !p.validChoices.includes(id)) return
+  if (sashQuotaFull(p, selected.value, id) && !selected.value.includes(id)) return
   if (conflictsWithSelectedName(p, selected.value, id) && !selected.value.includes(id)) return
   if (id === 'cancel' && p.data?.allowCancel === 'true') { resolveChoice(id); return }
   if (p.kind === 'discard-or-decline' && id === 'decline') { resolveChoice(id); return }
@@ -1499,7 +1513,7 @@ function kindLabel() {
               :badge="selectionHint(choice)" :position-label="positionFor(choice)"
               :consequence="choiceConsequence(choice)" :unavailable-reason="disabledChoiceReason(choice)"
               :horizontal="isHorizontalCardType(detailFor(choice)?.cardType)" :selected="activeSelected.includes(choice)"
-              :unavailable="(isCardSelectionPrompt && !prompt.validChoices.includes(choice)) || conflictsWithSelectedName(prompt, activeSelected, choice)"
+              :unavailable="(isCardSelectionPrompt && !prompt.validChoices.includes(choice)) || conflictsWithSelectedName(prompt, activeSelected, choice) || sashQuotaFull(prompt, activeSelected, choice)"
               :intent="usesDetailCardImages ? 'detail' : 'thumb'" :size="isInfoConfirm ? 'featured' : 'standard'"
               :selection-order="!isTriggerOrder && selectedActionChoices.includes(choice) && prompt.maxChoose > 1 ? selectedActionChoices.indexOf(choice) + 1 : undefined"
               @focus="focusChoice(choice)" @select="toggle(choice)"/>

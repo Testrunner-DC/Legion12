@@ -14439,3 +14439,9 @@ D3 至此闭环：组件（`31648473`）+ 数据通路 + 双态渲染均已有�
 ## 2026-12-21 CAST-P1　导播语音回归保护
 
 新功能，无玩家 Bug 或原始 matchId。演练发现合并战斗记录未必有独立演出，等待回调会漏报血量。改以延时节目血量变化触发。盖伏时仅比较手牌张数、主宰血量，不推断空场。军团登场覆盖 play 和 enter 两条路径。解说切镜清队、F8、服务中断、五秒延时和预览均由 verify-director-commentary.mjs 回归，verify-director-audio.mjs 覆盖榜单、垫片、视频、回放和原混音。D:/GPT/Legion12/artifacts/commentary-p1/qa.log 第 2–7 行与 real.log 第 24–26 行。未改规则或线上数据，不关闭线上问题。回退可关解说和本机进程，代码回退仅撤 CAST-P1。
+
+## 20261223-NEZHA-UI　衍生卡操作、顺序回库与检索展示
+
+- 玩家确认按截图合并处理并先上测试服。叠放时提供三张完整卡面。圆图只预览或进入确认，主宰与圆图的翻开都等同一实例公开，响应结束后可在弹框内再发动。仍由服务端决定费用与可用性。火尖枪只调整连线起点，保留原进攻实例。混天绫同窗按选择顺序回库，乾坤圈分伤规则不变。
+- 同型扫描覆盖全部卡表和效果代码，检索 nezha-attach、NezhaToken、nezha-sash-cost、search-hit、attackerInstanceId。三张叠放候选曾只有名称，主宰附着物没有战场进攻锚点，圆图原先直接提交，混天绫逐张询问。检索展示 17 个 search-hit 场景采用牌库起点，修复文案缺少来源时从战场飞出。详见同日玩家更新记录 20261223-nezha-interactions。
+- 回归见 AllCardInteractionTraversalTests.Nezha、opcgpro-vue/scripts/check-nezha-interaction.mjs。专项 9 项、Vue 类型、两档布局、响应后接续和取消、公开卡图、连线端点和检索入手与洗牌提示通过。实服人工跨端对战未测。回滚须前后端同步，禁止暴露背面实例或将火尖枪替换成主宰结算。完整验证与部署记录见 D:/GPT/Legion12/artifacts/new-cards-1223 的 orb 文件。
