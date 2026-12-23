@@ -52,6 +52,8 @@ const renderer = vue.createRenderer({
 const leaf = vue.defineComponent({ render() { return vue.h('span') } })
 const portal = vue.defineComponent({ props: { lane: String }, inheritAttrs: false, setup(_props, { slots }) { return () => slots.default?.() } })
 const deps = {
+  './nezhaTokens.json': { __esModule: true, default: JSON.parse(fs.readFileSync(
+    new URL('../src/l12/game/nezhaTokens.json', import.meta.url), 'utf8')) },
   vue,
   './mobileBattleDock': { useMobileBattleDock: () => null },
   './targetPress': importTs('game/targetPress.ts'),
