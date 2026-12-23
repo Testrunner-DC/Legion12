@@ -72,6 +72,7 @@ ${declarationText('declineChoices')}
 ${declarationText('isDeclineChoiceForPrompt')}
 ${declarationText('isActivationCancellationSelection')}
 ${declarationText('conflictsWithSelectedName')}
+${declarationText('sashQuotaFull')}
 ${declarationText('isPromptSelectionSubmittable')}
 export { isPromptSelectionSubmittable };
 `
@@ -109,7 +110,7 @@ for (const [name, value, selection, expected] of matrix)
 const discardHarness = `
 const naturalChoiceLabel = (value, fallback) => value || fallback
 ${['declineChoices', 'isDeclineChoiceForPrompt', 'isDeclineChoice', 'isActivationCancellationSelection',
-   'conflictsWithSelectedName', 'isPromptSelectionSubmittable', 'currentValidSelection', 'toggle', 'resolveChoice', 'confirm',
+   'conflictsWithSelectedName', 'sashQuotaFull', 'isPromptSelectionSubmittable', 'currentValidSelection', 'toggle', 'resolveChoice', 'confirm',
    'withPromptBinding'].map(declarationText).join('\n')}
 const prompt = { value: null }
 const isPureEffectDecision = { value: false }
@@ -133,6 +134,14 @@ const compiledDiscard = ts.transpileModule(discardHarness, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText
 const { simulate } = await import(`data:text/javascript;base64,${Buffer.from(compiledDiscard).toString('base64')}`)
+const sash = prompt({ kind: 'grave-card', activationId: undefined, minChoose: 3, maxChoose: 3,
+  validChoices: ['a','b','c','d','e','skip'],
+  data: { selectionConstraint: 'one-legion-two-tactics', 'a:cardType':'legion', 'b:cardType':'legion',
+    'c:cardType':'tactic', 'd:cardType':'tactic', 'e:cardType':'tactic', 'c:name':'同名', 'd:name':'同名' } })
+const ordered = simulate(sash, ['c','a','b','confirm','d','e','confirm'])
+assert.deepEqual(ordered.sent.map(x=>x.command.cardInstanceIds), [['c','a','d']])
+assert.deepEqual(simulate(sash, ['a','c','skip','confirm']).sent.map(x=>x.command.cardInstanceIds), [['skip']])
+assert.deepEqual(simulate(sash, ['e','d','c','d','c','b','confirm']).sent.map(x=>x.command.cardInstanceIds), [['e','c','b']])
 const canute = prompt({ kind: 'cards', validChoices: ['a', 'b', 'c', 'skip'], minChoose: 1, maxChoose: 2,
   data: { selectionConstraint: 'distinct-card-names', 'a:name': '雷神之锤', 'b:name': '雷神之锤', 'c:name': '阿尔维达' } })
 for (const [first, second] of [['a', 'b'], ['b', 'a']]) {

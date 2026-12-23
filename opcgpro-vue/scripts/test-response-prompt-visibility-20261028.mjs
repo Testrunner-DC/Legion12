@@ -281,7 +281,7 @@ function fixture({ owner = 0, mobile = false, initial = frame(1, [], owner) } = 
     'isDisasterPreparation', 'waitingDefense', 'passiveWaiting', 'visible'])
     overlay[name] = value('overlay', name, overlay)
   for (const name of ['isInternalChoiceValue', 'naturalChoiceLabel', 'isDeclineChoiceForPrompt', 'isDeclineChoice',
-    'currentValidSelection', 'isActivationCancellationSelection', 'conflictsWithSelectedName', 'isPromptSelectionSubmittable',
+    'currentValidSelection', 'isActivationCancellationSelection', 'conflictsWithSelectedName', 'sashQuotaFull', 'isPromptSelectionSubmittable',
     'withPromptBinding', 'resolveChoice', 'toggle', 'confirm', 'focusChoice', 'expandPrompt'])
     overlay[name] = actualFunction('overlay', name, overlay)
   overlay.activeSelected = computed(() => overlay.currentValidSelection())
