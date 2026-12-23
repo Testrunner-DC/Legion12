@@ -8,7 +8,7 @@ const component = relative => parse(read(relative), { filename: relative }).desc
 const opening = component('src/l12/game/PromptOverlay.vue')
 const movement = component('src/l12/game/ZoneMovementPresentationLayer.vue')
 const state = component('src/l12/game/CardStateTransitionLayer.vue')
-const openingDuration = Number(opening.scriptSetup.content.match(/const openingIntroDurationMs = (\d+)/)?.[1])
+const openingDuration = Number(read('src/l12/openingChannel.ts').match(/const openingIntroDurationMs = (\d+)/)?.[1])
 assert.equal(openingDuration, 4000, 'the accepted standard opening cadence is 4 seconds')
 function runtime(source, name, bindings) {
   const ast = ts.createSourceFile('motion.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)

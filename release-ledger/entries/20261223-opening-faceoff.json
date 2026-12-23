@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "20261223-opening-faceoff",
+  "date": "2026-12-23",
+  "audience": "players",
+  "title": "对局开场",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "加载与掷骰界面连续展示双方的主宰卡。沙盒直接进入对局，无需掷骰。",
+      "paths": [
+        "opcgpro-vue/src/App.vue",
+        "opcgpro-vue/src/l12/OpeningTransition.vue",
+        "opcgpro-vue/src/l12/game/OpeningFaceoff.vue",
+        "opcgpro-vue/src/l12/game/PromptOverlay.vue",
+        "opcgpro-vue/src/l12/openingChannel.ts",
+        "opcgpro-vue/src/l12/site/SandboxPage.vue"
+      ]
+    }
+  ]
+}

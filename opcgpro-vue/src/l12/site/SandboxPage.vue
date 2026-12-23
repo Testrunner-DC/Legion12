@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { openingKey } from '../openingChannel'
 import { warmGameAssets } from '@/l12/gameEntryAssets'
 import { computed, defineAsyncComponent, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { connect, createSandbox, l12State } from '@/l12/net'
@@ -46,9 +47,6 @@ const loadError = ref('')
 const awaitingRoom = ref(false)
 const requestError = ref('')
 const busy = computed(() => creating.value || awaitingRoom.value)
-const sandboxOpening = inject('l12-sandbox-opening', ref(false))
-watch(busy, pending => { sandboxOpening.value = pending }, { flush: 'sync' })
-onBeforeUnmount(() => { sandboxOpening.value = false })
 let roomTimer: number | undefined
 function stopWaiting() {
   window.clearTimeout(roomTimer)
@@ -84,6 +82,20 @@ const guestDecks = computed(() => platformState.account?.id && platformState.tok
 const playerDeck = computed(() => trial.value ?? selectedDecks.value['sandbox-player']?.body)
 const opponentDeck = computed(() => selectedDecks.value['sandbox-opponent']?.body)
 const byId = computed(() => new Map(catalog.value.map(card => [card.id, card])))
+const opening = inject(openingKey, null)
+watch(busy, pending => {
+  if (!opening) return
+  const players = [playerDeck.value, opponentDeck.value].map((deck, playerIndex) => {
+    const card = deck && byId.value.get(deck.masterId)
+    if (!card || deck?.alternateArtSelections?.[card.id]) return null
+    return { playerIndex, name: playerIndex ? '测试对手' : '你', faction: card.faction,
+      master: { masterId: card.id, masterName: card.nameZh, masterImageUrl: card.imageUrl } }
+  })
+  const [mine, opponent] = players
+  // Keep the pending action even if only the server can resolve the selected artwork.
+  opening.sandbox = pending ? { you: 0, players: mine && opponent ? [mine, opponent] : [] } : null
+}, { flush: 'sync' })
+onBeforeUnmount(() => { if (opening) opening.sandbox = null })
 const playerDeckError = computed(() => selectionMessages.value['sandbox-player']
   || (playerDeck.value ? (!catalog.value.length ? '正在加载沙盒构筑规则' : validateDeck(playerDeck.value, catalog.value)) : '请选择我方牌库'))
 const opponentDeckError = computed(() => selectionMessages.value['sandbox-opponent']

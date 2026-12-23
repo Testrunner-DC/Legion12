@@ -14,9 +14,16 @@ assert.ok(parsed.descriptor.scriptSetup?.content, 'PromptOverlay must retain scr
 assert.ok(parsed.descriptor.template?.content, 'PromptOverlay must retain its real template')
 assert.ok(parsed.descriptor.styles.length, 'PromptOverlay must retain scoped presentation styles')
 
-const script = parsed.descriptor.scriptSetup.content
-const template = parsed.descriptor.template.content
-const style = parsed.descriptor.styles.map(block => block.content).join('\n')
+const faceoff = parse(readFileSync(new URL('../src/l12/game/OpeningFaceoff.vue', import.meta.url), 'utf8'))
+assert.deepEqual(faceoff.errors, [])
+const channel = readFileSync(new URL('../src/l12/openingChannel.ts', import.meta.url), 'utf8')
+const transition = readFileSync(new URL('../src/l12/OpeningTransition.vue', import.meta.url), 'utf8')
+assert.match(transition, /<OpeningFaceoff /)
+assert.match(parsed.descriptor.template.content, /<OpeningFaceoff /)
+assert.doesNotMatch(transition, /bridge-flank|>XII<|@keyframes/)
+const script = [parsed.descriptor.scriptSetup.content, faceoff.descriptor.scriptSetup.content, channel].join('\n')
+const template = parsed.descriptor.template.content + faceoff.descriptor.template.content
+const style = [...parsed.descriptor.styles, ...faceoff.descriptor.styles].map(block => block.content).join('\n')
 const scriptAst = ts.createSourceFile('PromptOverlay.ts', script, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
 assert.deepEqual(scriptAst.parseDiagnostics, [], 'PromptOverlay opening script must parse as TypeScript')
 
@@ -106,7 +113,7 @@ function runtimeFunction(name, bindings = {}) {
   assert.deepEqual(offsets.value, {}, 'the previous match landing target must be cleared for a deployed master')
 }
 
-function executeDiceStart(animation, reduced = false) {
+function executeDiceStart(animation, reduced = false, elapsed = 0, skipped = false) {
   let timeoutDelay = null
   let intervalStarts = 0
   let settles = 0
@@ -127,10 +134,13 @@ function executeDiceStart(animation, reduced = false) {
     syncMasterTargets() {},
     settleInitiativeDice() { settles += 1; return true },
   })
-  start()
+  start(elapsed, skipped)
   return { delay: timeoutDelay ?? 0, intervalStarts, settles }
 }
 
+assert.deepEqual(executeDiceStart('standard', false, 1800), { delay: 2200, intervalStarts: 1, settles: 0 })
+assert.deepEqual(executeDiceStart('fast', false, 990), { delay: 1210, intervalStarts: 1, settles: 0 })
+assert.deepEqual(executeDiceStart('standard', false, 100, true), { delay: 0, intervalStarts: 0, settles: 1 })
 assert.deepEqual(executeDiceStart('standard'), { delay: 4000, intervalStarts: 1, settles: 0 })
 assert.deepEqual(executeDiceStart('fast'), { delay: 2200, intervalStarts: 1, settles: 0 })
 assert.deepEqual(executeDiceStart('off'), { delay: 0, intervalStarts: 0, settles: 1 })
@@ -304,11 +314,11 @@ assert.match(style, /@keyframes opening-master-sequence[\s\S]*var\(--opening-sid
   'the split beat must retain the accepted opponent-high and viewer-low placement')
 assert.match(style, /@keyframes opening-master-sequence\{[\s\S]*45%,100%\{opacity:1;transform:translate3d\(calc\(-50% \+ var\(--opening-side-x\)\),calc\(-50% \+ var\(--opening-side-y\)\),0\) rotateZ\(0\) scale\(1\)\}/,
   'opening masters must finish at their two side positions instead of landing on the board or disappearing')
-assert.match(style, /\.opening-presentation\.settled \.opening-master-card,[^\{]*\.opening-presentation\.skipped \.opening-master-card\{opacity:1;transform:translate3d\(calc\(-50% \+ var\(--opening-side-x\)\),calc\(-50% \+ var\(--opening-side-y\)\),0\) rotateZ\(0\) scale\(1\);animation:none\}/,
+assert.match(style, /\.opening-faceoff\.settled \.opening-master-card,[^\{]*\.opening-faceoff\.skipped \.opening-master-card\{opacity:1;transform:translate3d\(calc\(-50% \+ var\(--opening-side-x\)\),calc\(-50% \+ var\(--opening-side-y\)\),0\) rotateZ\(0\) scale\(1\);animation:none\}/,
   'settled and skipped initiative states must retain both face-on masters at the sides')
-assert.match(style, /\.opening-presentation\.settled \.opening-versus,[^\{]*\.opening-presentation\.skipped \.opening-versus-player\{opacity:1;animation:none\}/,
+assert.match(style, /\.opening-faceoff\.settled \.opening-versus,[^\{]*\.opening-faceoff\.skipped \.opening-versus-player\{opacity:1;animation:none\}/,
   'settled and skipped initiative states must retain the same identities and versus composition')
-assert.doesNotMatch(style, /\.opening-presentation\.settled \.opening-versus[^\{]*\{display:none\}/,
+assert.doesNotMatch(style, /\.opening-faceoff\.settled \.opening-versus[^\{]*\{display:none\}/,
   'dice settlement must not hide the opening matchup composition')
 assert.match(style, /@keyframes opening-versus-sequence\{[\s\S]*42%,100%\{opacity:1/,
   'the matchup composition must remain continuous while dice enter')
@@ -338,7 +348,7 @@ assert.doesNotMatch(style, /data-l12-rotated="true"[^}]*\.mulligan-card \.l12-ca
   'rotated images must share the same bounded height owner as normal short landscape')
 assert.match(style, /@media\(max-width:900px\) and \(max-height:500px\)/,
   'short landscape battle canvases need a bounded opening layout')
-assert.match(style, /\.opening-presentation\.skipped[^}]*opening-master-card/,
+assert.match(style, /\.opening-faceoff\.skipped[^}]*opening-master-card/,
   'skip must end the entrance motion without changing game state')
 assert.match(style, /html\[data-l12-animation="off"\] \.opening-master-card\)\{opacity:1;transform:translate3d\(calc\(-50% \+ var\(--opening-side-x\)\),calc\(-50% \+ var\(--opening-side-y\)\),0\)!important\}/,
   'animation off must retain the same static two-side master layout')
