@@ -2317,7 +2317,7 @@ function statusTexts(card: Card) {
             <ActionPresentationLayer :events="game.recentEvents ?? []" :match-id="game.matchId" :player-names="boardPlayerNames"
               :paused="passivePresentationPaused" />
             <TroopsRollLayer :events="game.recentEvents ?? []" :match-id="game.matchId" />
-            <AttackConnectionPresentationLayer :pending-defense="game.pendingDefense" :players="game.players" :events="game.recentEvents ?? []"
+            <AttackConnectionPresentationLayer :pending-defense="game.pendingDefense" :events="game.recentEvents ?? []" :players="game.players"
               :match-id="game.matchId" :revision="game.revision" :viewer-player-index="game.you"
               :synchronizing="synchronizingAuthoritySnapshot" :paused="modalPresentationPaused" />
             <TroopsDeltaFloats :events="game.recentEvents ?? []" :match-id="game.matchId" :paused="modalPresentationPaused" />
