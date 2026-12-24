@@ -104,6 +104,67 @@ public sealed partial class AllCardInteractionTraversalTests
         Assert.Null(game.State.PendingDefense);
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void NezhaSpearChecksTauntAfterResponsesAndKeepsPingyang(bool before, bool atResolution)
+    {
+        var game = NezhaGame("S03-01S1");
+        var player = game.State.Players[0];
+        var enemy = game.State.Players[1];
+        var hp = enemy.Hp;
+        var guard = OriginCard(game, "ST01-04", "guard", 1);
+        if (before) enemy.Field[0][0] = guard;
+        player.NextMasterDamageToOpponentBecomesTwoUntilTurn = game.State.TurnSerial;
+        SetNezhaCounter(game);
+        var zone = JsonSerializer.SerializeToElement(game.SnapshotFor(0).Players[0])
+            .GetProperty("specialZones").GetProperty("nezha");
+        Assert.Equal(before, zone.TryGetProperty("attackWarning", out var warning)
+            && warning.GetString()?.Contains("挑衅") == true);
+        Assert.DoesNotContain("仍会消耗", JsonSerializer.Serialize(game.SnapshotFor(1)));
+        var command = new L12Command("activateAbility", player.SpecialZones.NezhaToken!.InstanceId, Ability:"nezhaSpear");
+        var windows = new List<bool>();
+        ResolveOriginCommand(game, 0, command, prompt =>
+        {
+            if (!prompt.ValidChoices.Contains("counter")) return null;
+            windows.Add(game.State.PendingDefense != null);
+            if (game.State.PendingDefense == null)
+                enemy.Field[0][0] = atResolution ? guard : null;
+            return ["pass"];
+        });
+        Assert.Equal(atResolution ? new[] { false } : new[] { false, true }, windows);
+        Assert.Equal(atResolution ? hp : hp - 1, enemy.Hp);
+        Assert.Equal(atResolution, game.State.Events.Any(e => e.Type == "effect-failed" && e.Text.Contains("挑衅")));
+        Assert.Equal(game.State.TurnSerial, player.NextMasterDamageToOpponentBecomesTwoUntilTurn);
+        Assert.Null(game.State.PendingDefense);
+        Assert.False(game.Handle(0, command).Accepted);
+    }
+
+    [Theory]
+    [InlineData("hidden")]
+    [InlineData("back")]
+    [InlineData("fog")]
+    [InlineData("disabled")]
+    public void NezhaSpearIgnoresInactiveTaunt(string scenario)
+    {
+        var game = NezhaGame("S03-01S1");
+        var enemy = game.State.Players[1];
+        var hp = enemy.Hp;
+        var guard = OriginCard(game, "ST01-04", "guard", 1);
+        enemy.Field[scenario == "back" ? 1 : 0][0] = guard;
+        guard.Hidden = scenario == "hidden";
+        if (scenario == "fog") game.State.ActiveDisaster = OriginCard(game, "S02-DS02", "fog", -1);
+        if (scenario == "disabled") enemy.UsedAbilities.Add($"starter-taunt-disabled:{game.State.TurnSerial}");
+        var zone = JsonSerializer.SerializeToElement(game.SnapshotFor(0).Players[0])
+            .GetProperty("specialZones").GetProperty("nezha");
+        Assert.False(zone.TryGetProperty("attackWarning", out var warning) && warning.GetString() != null);
+        ResolveOriginCommand(game, 0, new("activateAbility", game.State.Players[0].SpecialZones.NezhaToken!.InstanceId,
+            Ability: "nezhaSpear"));
+        Assert.Equal(hp - 1, enemy.Hp);
+    }
+
     [Fact]
     public void NezhaSpearAndReselect()
     {

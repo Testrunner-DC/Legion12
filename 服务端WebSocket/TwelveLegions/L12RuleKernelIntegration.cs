@@ -916,6 +916,10 @@ public sealed partial class L12GameEngine
                 promptData["effectText"] = string.IsNullOrWhiteSpace(triggerEffectText)
                     ? triggerCandidate?.Text ?? step.Text
                     : triggerEffectText;
+                if (triggerCandidate is not null && step.ValidChoices.Contains("mode:use")
+                    && StarterTargetedPlan(triggerCandidate.SourceCardId, triggerCandidate.Trigger) == "zhaoyun-kill-piercing"
+                    && HasEffectiveFrontTaunt(State.Players[1 - activation.Controller]))
+                    promptData["effectText"] += "\n对方前排有挑衅。若结算时仍有挑衅，贯穿无法进攻主宰，已返还的1张士气不会退回。";
                 promptData["mode:use"] = "发动";
                 promptData["mode:none"] = "不发动";
             }

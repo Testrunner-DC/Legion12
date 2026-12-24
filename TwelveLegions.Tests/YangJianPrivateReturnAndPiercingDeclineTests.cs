@@ -126,6 +126,7 @@ public sealed class YangJianPrivateReturnAndPiercingDeclineTests
         Assert.True(attack.Accepted, attack.Error);
         var decision = AdvanceToZhaoYunPiercingDecision(game, puppet.InstanceId);
         Assert.Equal(attackerIndex, decision.PlayerIndex);
+        Assert.DoesNotContain("挑衅", decision.Presentation!.Situation);
         Assert.Equal(["mode:none", "mode:use"], decision.ValidChoices);
         Assert.Equal(1000, zhaoYun.Troops);
         Assert.Contains(defeated, defender.Resolving);
@@ -278,6 +279,58 @@ public sealed class YangJianPrivateReturnAndPiercingDeclineTests
             Assert.True(result.Accepted, result.Error);
         }
         throw new Xunit.Sdk.XunitException("杨戬回牌提示未在限定步骤内出现");
+    }
+
+    [Theory]
+    [InlineData(0, true, true)]
+    [InlineData(1, false, false)]
+    [InlineData(1, true, false)]
+    public void ZhaoYunPiercingWarnsBeforePayingWhenAnotherTauntRemains(int seat, bool activate, bool spare)
+    {
+        var game = CreateCombat(202612240 + seat, seat);
+        var attacker = game.State.Players[seat];
+        var defender = game.State.Players[1 - seat];
+        var zhao = attacker.Field[0][0] = Card("ST01-01", "zhao", seat);
+        var target = defender.Field[0][0] = Card("ST01-05", "target", 1 - seat);
+        target.TauntUntilTurn = game.State.TurnSerial;
+        defender.Field[0][1] = Card("ST01-04", "other-guard", 1 - seat);
+        var cost = new L12MoraleCard { CardId = "ST01-C1", InstanceId = "cost" };
+        attacker.Morale.Add(cost);
+        if (spare) attacker.Morale.Add(new L12MoraleCard { CardId = "ST01-C1", InstanceId = "spare" });
+        var hp = defender.Hp;
+        Assert.True(game.Handle(seat, new L12Command("attack", zhao.InstanceId,
+            Target: new L12AttackTarget("legion", target.InstanceId))).Accepted);
+        var decision = AdvanceToZhaoYunPiercingDecision(game, "absent");
+        Assert.Contains("挑衅", decision.Presentation!.Situation);
+        Assert.Contains(cost, attacker.Morale);
+        Assert.True(game.Handle(seat, new L12Command("resolvePrompt", PromptId: decision.PromptId,
+            Choice: activate ? "mode:use" : "mode:none")).Accepted);
+        if (activate)
+        {
+            var pay = Assert.Single(game.State.PendingPrompts);
+            Assert.Contains(cost.InstanceId, pay.ValidChoices);
+            Assert.True(game.Handle(seat, new L12Command("resolvePrompt",
+                PromptId: pay.PromptId, Choice: cost.InstanceId)).Accepted);
+            if (!spare)
+            {
+                for (var guard = 0; guard < 10 && game.State.PendingPrompts.FirstOrDefault()?.Kind == "response"; guard++)
+                {
+                    var response = Assert.Single(game.State.PendingPrompts);
+                    Assert.True(game.Handle(response.PlayerIndex, new L12Command("resolvePrompt",
+                        PromptId: response.PromptId, Choice: "pass")).Accepted);
+                }
+                var zero = Assert.Single(game.State.PendingPrompts);
+                Assert.Contains("士气为0", zero.Text);
+                Assert.True(game.Handle(seat, new L12Command("resolvePrompt",
+                    PromptId: zero.PromptId, Choice: "mode:none")).Accepted);
+            }
+        }
+        AdvanceDeclinedCombatToIdle(game, "absent");
+        Assert.Equal(activate, game.State.Events.Any(e => e.Type == "effect-failed" && e.Text.Contains("挑衅")));
+        Assert.Equal(activate, attacker.MoraleDeck.Contains(cost));
+        Assert.Equal(!activate, attacker.Morale.Contains(cost));
+        Assert.Equal(hp, defender.Hp);
+        Assert.DoesNotContain(game.State.Events, entry => entry.Type == "piercing");
     }
 
     private static L12Prompt AdvanceToZhaoYunPiercingDecision(L12GameEngine game, string puppetId)

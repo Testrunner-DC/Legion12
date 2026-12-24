@@ -786,6 +786,9 @@ onBeforeUnmount(() => {
         <div class="faction-effect-content">
           <small>卡牌效果</small><h2>{{ abilityCardOpen.name }}</h2>
           <p v-if="abilityCardOpen.cardType === 'token' || !activeAbilities(abilityCardOpen).length" class="l12-effect-body">{{ abilityCardOpen.effectText || '暂无效果文字' }}</p>
+          <div v-if="actionsEnabled && abilityCardOpen.instanceId === nezha?.instanceId
+            && nezha?.attackWarning && abilityCardOpen.abilities?.some(a => a.id === 'nezhaSpear' && a.enabled)"
+            class="faction-attack-warning" role="status">{{ nezha.attackWarning }}</div>
           <div class="faction-effect-actions" data-ui-contract="equal-option-group">
             <button v-for="entry in activeAbilities(abilityCardOpen)" :key="entry.id" class="l12-effect-body l12-effect-body--compact"
               :data-tutorial-ability="entry.id" :data-tutorial-card-instance="abilityCardOpen.instanceId"
@@ -945,6 +948,7 @@ onBeforeUnmount(() => {
 .faction-effect-overlay{position:fixed;z-index:1100;inset:0;display:grid;place-items:center;background:var(--l12-scrim-battle,rgba(2,4,5,.78));backdrop-filter:var(--l12-scrim-battle-blur,blur(7px))}
 .faction-effect-dialog{position:relative;width:min(650px,calc(100vw - 32px));display:grid;grid-template-columns:220px 1fr;gap:24px;padding:22px 22px 64px;border:1px solid rgba(238,238,228,.7);background:linear-gradient(145deg,#171c1d,#07090a);box-shadow:0 24px 70px #000}
 .faction-effect-dialog>.l12-card-image{width:220px;height:308px;background:#050708}
+.faction-attack-warning{margin-top:10px;color:#ffda85;font-size:var(--l12-board-copy,13px);line-height:1.5}
 .faction-effect-dialog small{color:var(--cyan);font-size:var(--l12-board-copy,13px);letter-spacing:.14em}.faction-effect-dialog h2{margin:8px 0 14px;color:#f0ede4;font-size:max(25px,var(--l12-board-copy,13px))}.faction-effect-dialog p{color:#d4d5cf;font-size:var(--l12-board-copy,13px);font-weight:800;line-height:1.85;white-space:pre-wrap}/* Bottom-right controls are absolutely placed inside the dialog: the mobile contract
    pins this dialog's grid columns and its direct image child, so a flex restructure
    would break it.  Padding-bottom reserves the row they occupy. */

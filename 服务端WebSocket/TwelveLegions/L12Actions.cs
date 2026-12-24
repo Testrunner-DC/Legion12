@@ -1109,14 +1109,8 @@ public sealed partial class L12GameEngine
                 error = "〈风暴乱象〉生效时远程军团无法发动远程进攻";
             else if (isRanged && L12StructuredCardRules.CombatProfile(card, targetRow).CannotBeRanged)
                 error = "目标无法被远程进攻";
-            else
-            {
-                var taunts = L12ActiveDisasterRules.TauntSuppressed(State.ActiveDisaster?.CardId)
-                    || defender.UsedAbilities.Contains($"starter-taunt-disabled:{State.TurnSerial}") ? []
-                    : defender.Field[0].Where(candidate => candidate is not null
-                        && HasS1Taunt(candidate, 0) && !candidate.Hidden).ToArray();
-                if (taunts.Length > 0 && !HasS1Taunt(card, targetRow)) error = "对方前排存在带有挑衅的军团";
-            }
+            else if (HasEffectiveFrontTaunt(defender) && !HasS1Taunt(card, targetRow))
+                error = "对方前排存在带有挑衅的军团";
         }
         if (!string.IsNullOrEmpty(error)) return false;
         attackTarget = card;
@@ -1189,6 +1183,11 @@ public sealed partial class L12GameEngine
             ? Math.Clamp(declaredBonus, 0, 1)
             : 0;
 
+    private bool HasEffectiveFrontTaunt(L12PlayerState defender)
+        => !L12ActiveDisasterRules.TauntSuppressed(State.ActiveDisaster?.CardId)
+            && !defender.UsedAbilities.Contains($"starter-taunt-disabled:{State.TurnSerial}")
+            && defender.Field[0].Any(card => card is { Hidden: false } && HasS1Taunt(card, 0));
+
     private bool CanAttackMasterTarget(int playerIndex, L12CardInstance attacker, int row,
         L12PlayerState defender, out string error)
     {
@@ -1218,13 +1217,8 @@ public sealed partial class L12GameEngine
                 && attacker.CanAttackMasterOnSummonUntilTurn != State.TurnSerial
                 && attacker.CanAttackBackAndMasterUntilTurn != State.TurnSerial)
                 error = "后排远程军团不能进攻主宰";
-            else
-            {
-                var taunts = L12ActiveDisasterRules.TauntSuppressed(State.ActiveDisaster?.CardId)
-                    || defender.UsedAbilities.Contains($"starter-taunt-disabled:{State.TurnSerial}") ? []
-                    : defender.Field[0].Where(card => card is not null && HasS1Taunt(card, 0) && !card.Hidden).ToArray();
-                if (taunts.Length > 0) error = "对方前排存在带有挑衅的军团";
-            }
+            else if (HasEffectiveFrontTaunt(defender))
+                error = "对方前排存在带有挑衅的军团";
         }
         return error.Length == 0;
     }

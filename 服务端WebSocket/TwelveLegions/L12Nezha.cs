@@ -21,6 +21,9 @@ public sealed partial class L12GameEngine
             attached = token != null, revealed = token is { Hidden: false },
             cardId = visible ? token?.CardId : null,
             instanceId = visible ? token?.InstanceId : null,
+            attackWarning = owner && token is { Hidden: false, CardId: Spear }
+                && HasEffectiveFrontTaunt(State.Players[1 - player.PlayerIndex])
+                ? "对方前排有挑衅。若结算时仍有挑衅，火尖枪无法进攻主宰，仍会消耗本回合的发动次数。" : null,
             ability = owner && token is { Hidden: false }
                 ? BuildAbilityViews(player, token.CardId, token.InstanceId).SingleOrDefault() : null
         };
@@ -155,6 +158,12 @@ public sealed partial class L12GameEngine
                 break;
             case (Spear, "nezhaSpear"):
                 if (OpenNezhaToken(player, item.SourceInstanceId) is not { CardId: Spear } spear) break;
+                // The activation has already been spent. Only a legal attack opens the second response window.
+                if (HasEffectiveFrontTaunt(State.Players[1 - index]))
+                {
+                    AddEvent("effect-failed", index, "对方前排有挑衅，火尖枪无法进攻主宰。本回合的发动次数已消耗。", spear);
+                    break;
+                }
                 spear.Troops = 4000;
                 var combatId = $"combat-{State.EventSequence + 1}";
                 State.PendingDefense = new L12PendingDefense

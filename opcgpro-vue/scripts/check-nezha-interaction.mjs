@@ -87,8 +87,18 @@ for(const mobile of [false,true]){
   await show(covered,true,true)
   await show(up,true,true)
   assert.equal(await buttons.count(),0)
-  await show(up)
+  const warning=page.locator('.faction-attack-warning')
+  const notice='对方前排有挑衅。若结算时仍有挑衅，火尖枪无法进攻主宰，仍会消耗本回合的发动次数。'
+  await show(i===0?{...up,attackWarning:notice}:up)
   assert.equal(await buttons.innerText(),'发动'+face.name)
+  if(i===0){
+    assert.equal(await warning.innerText(),notice)
+    assert(await warning.isVisible())
+    assert(await buttons.isEnabled())
+    assert.deepEqual(await events(),[])
+    await show(up)
+  }
+  assert.equal(await warning.count(),0)
   await close.click()
   await orbs.nth(i).click()
   assert.deepEqual(await events(),[])

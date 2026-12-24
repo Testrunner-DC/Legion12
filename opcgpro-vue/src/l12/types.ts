@@ -227,6 +227,7 @@ export interface PlayerView {
       revealed: boolean
       cardId?: string | null
       instanceId?: string | null
+      attackWarning?: string | null
       ability?: NonNullable<Card['abilities']>[number] | null
     } | null
     trialLevel: number
