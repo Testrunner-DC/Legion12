@@ -9,7 +9,7 @@ import { provideMobileBattleDock } from './mobileBattleDock'
 provideMobileBattleDock()
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch, type VNode } from 'vue'
 import type { ActionEvent, Card, DisasterCardView, GameState, Phase, Prompt } from '../types'
-import { promptConsequenceCopy, promptInstructionCopy, promptPaymentCopy, promptSituationCopy, promptSubmissionCopy } from './promptPlayerCopy'
+import { moraleDecisionCopy, promptConsequenceCopy, promptInstructionCopy, promptPaymentCopy, promptSituationCopy, promptSubmissionCopy } from './promptPlayerCopy'
 import { canReplaceOwnCoveredCounter, isCounterTacticCard, isHorizontalCardType } from '../cardPresentation'
 import { blackLotusLogoUrl, destructionRoundBackUrl, disasterRoundUrl, factionLogoUrls, godPowerLogoUrl, roundCardUrl, siteBrandIconUrl } from '../specialAssets'
 import { inlinePromptInstruction, inlinePromptPayment, inlinePromptTitle, promptActionText, promptChoiceText } from './board/promptCopy'
@@ -687,8 +687,10 @@ const deferredEntryPromptIds = computed(() => {
     }))
   }).map(prompt => prompt.promptId))
 })
+// Route one actionable decision at a time. Keep the server queue intact,
+// including entries temporarily owned by a card animation.
 const presentationPrompts = computed(() => (props.game.prompts ?? [])
-  .filter(prompt => !deferredEntryPromptIds.value.has(prompt.promptId)))
+  .filter(prompt => !deferredEntryPromptIds.value.has(prompt.promptId)).slice(0, 1))
 const responsePlayableIds = computed(() => {
   const response = presentationPrompts.value.find(prompt => prompt.kind === 'response')
   return response?.validChoices.filter(id => id !== 'pass') ?? []
@@ -696,7 +698,7 @@ const responsePlayableIds = computed(() => {
 const handPlayableIds = computed(() => {
   if (isMyMain.value) return playableIds.value
   if (responsePlayableIds.value.length) return responsePlayableIds.value
-  if (props.game.phase === 'Defense' && props.game.pendingDefense?.stage === 'DefenseChoice' && controlledPlayerIndex.value === 1 - props.game.pendingDefense.attackerPlayer && defenseTargetType.value === 'master')
+  if (!hasBlockingPrompt.value && props.game.phase === 'Defense' && props.game.pendingDefense?.stage === 'DefenseChoice' && controlledPlayerIndex.value === 1 - props.game.pendingDefense.attackerPlayer && defenseTargetType.value === 'master')
     return (me.value.hand ?? []).filter(card => card.cardType === 'legion').map(card => card.instanceId)
   return []
 })
@@ -739,7 +741,7 @@ const resourceSelectionPrompt = computed(() => presentationPrompts.value.find(pr
 const allowRecordDock = promptDockPrototypeEnabled(typeof location === 'undefined' ? '' : location.search)
 const paymentDock = ref<Record<string,string>>()
 const defenseDock = ref(false)
-const defenseChoice = computed(() => props.game.phase === 'Defense' && props.game.pendingDefense?.stage === 'DefenseChoice'
+const defenseChoice = computed(() => !hasBlockingPrompt.value && props.game.phase === 'Defense' && props.game.pendingDefense?.stage === 'DefenseChoice'
   && isControlledPlayer(1 - props.game.pendingDefense.attackerPlayer) && !props.readOnly)
 function measureRecordDock() {
   const host = recordPanel.value
@@ -766,6 +768,15 @@ function paymentDockSituation(prompt: Prompt) {
   const text = promptSituationCopy(prompt)
   return text === prompt.presentation?.paymentSummary?.trim() || text === inlinePromptTitle(prompt) ? '' : text
 }
+// Fold only known, redundant single-resource wording. Mixed costs, paid
+// resources, optional ranges and additional consequences stay fully visible.
+const simpleMorale = computed(() => {
+  const p = resourceSelectionPrompt.value
+  if (!p) return
+  const ids = new Set(me.value.morale.map(item => item.instanceId))
+  if (!p.validChoices.every(id => ids.has(id) || id === 'skip' || id === 'cancel')) return
+  return moraleDecisionCopy(p)
+})
 const paymentInstruction = computed(() => {
   const prompt = resourceSelectionPrompt.value
   return prompt ? paymentDockInstruction(inlinePromptInstruction(prompt), promptSituationCopy(prompt), prompt.presentation?.paymentSummary) : ''
@@ -930,7 +941,7 @@ const activeBoardPromptIds = computed(() => [...new Set([
   boardTargetPrompt.value?.promptId,
   boardSlotPrompt.value?.promptId,
   resourceSelectionPrompt.value?.promptId,
-  ...deferredEntryPromptIds.value,
+  ...(props.game.prompts ?? []).filter(item => item !== presentationPrompts.value[0]).map(item => item.promptId),
 ].filter((promptId): promptId is string => Boolean(promptId)))])
 const activeBoardPromptId = computed(() => visibleInlinePromptIds.value[0] ?? null)
 const promptOverlayMounted = computed(() => !props.readOnly
@@ -942,7 +953,7 @@ const promptOverlayMounted = computed(() => !props.readOnly
 const replayPromptOverlayMounted = computed(() => Boolean(promptOverlayMounted.value
   && !(props.readOnly && props.replayPlaybackSpeed)))
 const visibleBoardPromptIds = computed(() => !props.readOnly && !boardControlMinimized.value
-  ? activeBoardPromptIds.value.filter(promptId => !deferredEntryPromptIds.value.has(promptId)) : [])
+  ? visibleInlinePromptIds.value : [])
 const visibleBoardPromptId = computed(() => visibleBoardPromptIds.value[0] ?? null)
 const routedPromptModal = computed(() => {
   const inlinePromptIds = new Set(activeBoardPromptIds.value)
@@ -974,12 +985,20 @@ function cardIsVisibleInAuthoritySurface(instanceId: string) {
     return false
   })
 }
+const decisionSourceCard = computed(() => {
+  const prompt = presentationPrompts.value[0]
+  if (props.readOnly || prompt?.data?.uiPattern !== 'effect-decision') return
+  const id = prompt.sourceInstanceId || prompt.data?.sourceInstanceId
+  if (!id) return
+  return props.game.players.flatMap(player => player.field.flat())
+    .find(card => card?.instanceId === id && !card.hidden && (!prompt.sourceCardId || prompt.sourceCardId === card.cardId))
+})
 const autoInspectorFaceSuppressed = computed(() => {
   const card = promptAutoFocusCard.value
   if (!card || focusCard.value) return false
   return presentationVisualOwnerKeys.value.has(card.instanceId)
     || publicRevealReadyInstanceIds.value.has(card.instanceId)
-    || cardIsVisibleInAuthoritySurface(card.instanceId)
+    || (decisionSourceCard.value?.instanceId !== card.instanceId && cardIsVisibleInAuthoritySurface(card.instanceId))
 })
 const inspectorProvenance = computed(() => focusCard.value ? 'explicit' : promptAutoFocusCard.value ? 'prompt-auto' : 'none')
 watch(activeBoardPromptId, () => { boardControlMinimized.value = false; inlinePromptInfoOpen.value = false })
@@ -1854,7 +1873,7 @@ function selectedHandIdsFor(playerIndex: number) {
   if (props.readOnly) return []
   if (!isControlledPlayer(playerIndex)) return []
   if (props.game.phase === 'Mulligan') return mulliganIds.value
-  if (props.game.phase === 'Defense' && props.game.pendingDefense?.stage === 'DefenseChoice') return defenseIds.value
+  if (!hasBlockingPrompt.value && props.game.phase === 'Defense' && props.game.pendingDefense?.stage === 'DefenseChoice') return defenseIds.value
   return selectedId.value ? [selectedId.value] : []
 }
 function playableHandIdsFor(playerIndex: number) {
@@ -2303,7 +2322,7 @@ function statusTexts(card: Card) {
               :prompt-slot-ids="boardSlotTargetPlayerIndex === viewEnemy.playerIndex ? (boardSlotPrompt?.validChoices ?? []) : []"
               :attackable-ids="isControlledPlayer(viewEnemy.playerIndex) ? attackableIds : []" :response-playable-ids="isControlledPlayer(viewEnemy.playerIndex) ? responsePlayableIds : []"
               :damage-by-target="distribution?.byTarget"
-              :selected-target-ids="boardTargetIds" :public-target-ids="declaredPublicTargetIds" :response-target-ids="responseTargetIds"
+              :selected-target-ids="boardTargetIds" :public-target-ids="declaredPublicTargetIds" :response-target-ids="responseTargetIds" :decision-source-id="decisionSourceCard?.instanceId"
               :can-activate-osiris="isControlledPlayer(viewEnemy.playerIndex) && canActivateOsiris"
               :osiris-victory-disabled-reason="osirisVictoryDisabledReason"
               :combat-attacker-id="combat?.attackerOwner.playerIndex === viewEnemy.playerIndex ? combat.attacker.instanceId : null"
@@ -2373,7 +2392,7 @@ function statusTexts(card: Card) {
             <BattleDockPortal lane="context"><div v-if="mode === 'attack' && selectedId && !combat && !hasBlockingPrompt" class="board-mode-hint" data-ui-contract="cancel-local-attack-selection">
               <span>请选择进攻对象</span><button type="button" @click="cancelLocalAttackSelection">取消</button>
             </div></BattleDockPortal>
-            <BattleDockPortal lane="context"><div v-if="combat && !activeBoardPromptId" class="combat-presentation" :class="{ 'combat-presentation--passive': game.pendingDefense?.stage !== 'DefenseChoice' }">
+            <BattleDockPortal lane="context"><div v-if="combat && !activeBoardPromptId && !game.prompts?.length" class="combat-presentation" :class="{ 'combat-presentation--passive': game.pendingDefense?.stage !== 'DefenseChoice' }">
               <div class="combat-versus">
                 <small v-if="mobileLandscapeViewport" class="combat-stage-label">{{ combatStageLabel }}</small>
                 <span :class="combat.attackerOwner.playerIndex === game.you ? 'mine' : 'opponent'">{{ combat.attackerOwner.playerIndex === game.you ? '我方' : '对方' }} · {{ combat.attacker.name }}</span>
@@ -2382,13 +2401,13 @@ function statusTexts(card: Card) {
                 <span :class="combat.targetOwner.playerIndex === game.you ? 'mine' : 'opponent'">{{ combat.targetOwner.playerIndex === game.you ? '我方' : '对方' }} · {{ combat.targetName }}</span>
                 <b>{{ combat.targetValue }}<small>{{ combat.targetUnit }}</small></b>
               </div>
-              <button v-if="mobileLandscapeViewport && game.phase === 'Defense' && game.pendingDefense?.stage === 'DefenseChoice' && !readOnly && !combatDecisionMinimized"
+              <button v-if="mobileLandscapeViewport && defenseChoice && !combatDecisionMinimized"
                 class="combat-decision-minimize" type="button" aria-label="最小化支援或抵挡选择" @click="combatDecisionMinimized = true">−</button>
               <BattleDockPortal lane="primary">
                 <Teleport :to="recordPanel || 'body'" :disabled="!defenseDock">
                   <button v-if="defenseDock && combatDecisionMinimized" type="button" class="defense-dock-restore"
                     @click="combatDecisionMinimized = false">恢复{{ defenseTargetType === 'master' ? '抵挡' : '支援' }}</button>
-                  <div v-if="game.phase === 'Defense' && game.pendingDefense?.stage === 'DefenseChoice' && !readOnly && !combatDecisionMinimized"
+                  <div v-if="defenseChoice && !combatDecisionMinimized"
                     class="combat-resolution-panel" :class="{ 'defense-docked': defenseDock }">
                     <button v-if="defenseDock" class="defense-dock-fold" type="button" aria-label="最小化支援或抵挡选择" @click="combatDecisionMinimized = true">−</button>
                     <GameActions :game="game" :me="me" :mode="mode" :selected-id="selectedId"
@@ -2398,7 +2417,7 @@ function statusTexts(card: Card) {
                 </Teleport>
               </BattleDockPortal>
             </div></BattleDockPortal>
-            <BattleDockPortal lane="context"><button v-if="mobileLandscapeViewport && combat && game.phase === 'Defense' && game.pendingDefense?.stage === 'DefenseChoice' && combatDecisionMinimized"
+            <BattleDockPortal lane="context"><button v-if="mobileLandscapeViewport && combat && defenseChoice && combatDecisionMinimized"
               class="combat-decision-restore" type="button" @click="combatDecisionMinimized = false">恢复支援/抵挡</button></BattleDockPortal>
             <PlayerMat :short-cards="shortCards" class="battlefield-half my-half" :player="viewMe" :marker-host="lowerMarkerHost" :moving-faces="myMovingFaces" side="my" :controllable="isControlledPlayer(viewMe.playerIndex)"
               :mobile-layout="mobileLandscapeViewport"
@@ -2414,7 +2433,7 @@ function statusTexts(card: Card) {
               :prompt-slot-ids="boardSlotTargetPlayerIndex === viewMe.playerIndex ? (boardSlotPrompt?.validChoices ?? []) : []"
               :attackable-ids="isControlledPlayer(viewMe.playerIndex) ? attackableIds : []" :response-playable-ids="isControlledPlayer(viewMe.playerIndex) ? responsePlayableIds : []"
               :damage-by-target="distribution?.byTarget"
-              :selected-target-ids="boardTargetIds" :public-target-ids="declaredPublicTargetIds" :response-target-ids="responseTargetIds" :payment-choice-ids="readOnly ? undefined : paymentChoiceIds" :payment-selected-ids="mobileLandscapeViewport ? selectedPaymentIds : paymentResourceIds" :mobile-morale-picker="mobileMoralePickerEnabled"
+              :selected-target-ids="boardTargetIds" :public-target-ids="declaredPublicTargetIds" :response-target-ids="responseTargetIds" :decision-source-id="decisionSourceCard?.instanceId" :payment-choice-ids="readOnly ? undefined : paymentChoiceIds" :payment-selected-ids="mobileLandscapeViewport ? selectedPaymentIds : paymentResourceIds" :mobile-morale-picker="mobileMoralePickerEnabled"
               :can-activate-osiris="isControlledPlayer(viewMe.playerIndex) && canActivateOsiris"
               :osiris-victory-disabled-reason="osirisVictoryDisabledReason"
               :combat-attacker-id="combat?.attackerOwner.playerIndex === viewMe.playerIndex ? combat.attacker.instanceId : null"
@@ -2531,8 +2550,11 @@ function statusTexts(card: Card) {
         <section v-if="mobileMoralePickerEnabled && mobileMoralePickerOpen" ref="moraleSheet" class="mobile-record-overlay mobile-morale-overlay mobile-safe-overlay"
           @keydown.tab.stop="handleDialogKeydown($event, moraleSheet, dismissMobileLayer)"
           data-tutorial-anchor="payment-panel" :data-tutorial-prompt-id="mobilePaymentPrompt?.promptId" role="dialog" aria-modal="true" aria-label="选择士气">
-          <header><div><h2>{{ mobileMoraleInteractive ? '选择士气' : '我方士气' }}</h2><small role="status">{{ mobilePaymentPrompt ? paymentProgress(mobilePaymentPrompt, selectedPaymentIds.length) : `活跃 ${viewMe.morale.filter(item => !item.tapped).length} / 共 ${viewMe.morale.length}` }}</small></div><div class="mobile-morale-header-actions"><button type="button" @click="mobileMoralePickerOpen = false; mobileMoralePickerMinimized = true">最小化</button><button type="button" @click="mobileMoralePickerOpen = false; mobileMoralePickerMinimized = false">返回对局</button></div></header>
-          <div v-if="mobilePaymentPrompt" class="mobile-morale-prompt inline-prompt-copy">
+          <header><div><h2>{{ simpleMorale?.title || (mobileMoraleInteractive ? '选择士气' : '我方士气') }}</h2><small role="status">{{ mobilePaymentPrompt ? paymentProgress(mobilePaymentPrompt, selectedPaymentIds.length) : `活跃 ${viewMe.morale.filter(item => !item.tapped).length} / 共 ${viewMe.morale.length}` }}</small></div><div class="mobile-morale-header-actions"><button type="button" @click="mobileMoralePickerOpen = false; mobileMoralePickerMinimized = true">最小化</button><button type="button" @click="mobileMoralePickerOpen = false; mobileMoralePickerMinimized = false">返回对局</button></div></header>
+          <div v-if="simpleMorale" class="mobile-morale-prompt">
+            <span v-if="simpleMorale.source">{{ simpleMorale.source }}</span>
+          </div>
+          <div v-else-if="mobilePaymentPrompt" class="mobile-morale-prompt inline-prompt-copy">
             <div class="inline-prompt-operation" :data-actor-state="inlinePromptActorState(mobilePaymentPrompt)"><small class="inline-prompt-actor-badge">{{ inlinePromptActor(mobilePaymentPrompt) }}</small><strong>{{ decisionTitle(mobilePaymentPrompt) }}</strong></div>
             <div class="inline-prompt-legal"><span v-if="promptSituationCopy(mobilePaymentPrompt)">{{ promptSituationCopy(mobilePaymentPrompt) }}</span><span v-if="inlinePromptInstruction(mobilePaymentPrompt)">{{ inlinePromptInstruction(mobilePaymentPrompt) }}</span><span>{{ inlinePromptRange(mobilePaymentPrompt) }}</span></div>
             <div v-if="selectedPaymentIds.length" class="inline-prompt-pending"><span>{{ selectedPaymentIds.map(id => inlinePromptSelectedLabel(mobilePaymentPrompt!, id)).filter(Boolean).join('、') }}</span></div>
@@ -2605,7 +2627,7 @@ function statusTexts(card: Card) {
         <button v-if="mobileLandscapeViewport" class="board-control-minimize" type="button" @click="boardControlMinimized = true">最小化</button>
         <button @click="emit('gmPlacementResolved')">取消</button>
       </div></BattleDockPortal>
-      <BattleDockPortal lane="context"><div v-if="boardTargetPrompt && !readOnly && !boardControlMinimized" class="board-target-controls inline-prompt-controls">
+      <BattleDockPortal lane="context"><div v-if="boardTargetPrompt && !readOnly && !boardControlMinimized" :inert="inlinePromptInfoOpen || mobileMoralePickerOpen" class="board-target-controls inline-prompt-controls">
         <span v-if="mobileLandscapeViewport" class="inline-prompt-brief" role="status" :title="inlinePromptBrief(boardTargetPrompt)">
           <b>{{ decisionTitle(boardTargetPrompt) }}</b>
           <em v-if="distribution">预览 {{ distribution.assigned }}/{{ distribution.total }}</em>
@@ -2625,7 +2647,7 @@ function statusTexts(card: Card) {
         <button v-if="boardTargetPrompt.validChoices.includes('skip')" :disabled="decisionLocked" @click="resolveBoardTarget(true)">{{ promptChoiceText(boardTargetPrompt, 'skip', '不发动') }}</button>
         <button class="primary" :disabled="!canConfirmSelection(boardTargetPrompt, boardTargetIds)" @click="resolveBoardTarget(false)">{{ boardTargetPrompt.data?.choiceMode === 'mixed-board-payment' ? '确认费用' : '确认目标' }}</button>
       </div></BattleDockPortal>
-      <BattleDockPortal lane="context"><div v-if="boardSlotPrompt && !readOnly && !boardControlMinimized" class="board-target-controls board-slot-controls inline-prompt-controls">
+      <BattleDockPortal lane="context"><div v-if="boardSlotPrompt && !readOnly && !boardControlMinimized" :inert="inlinePromptInfoOpen" class="board-target-controls board-slot-controls inline-prompt-controls">
         <span v-if="mobileLandscapeViewport" class="inline-prompt-brief" role="status" :title="inlinePromptBrief(boardSlotPrompt)">
           <b>{{ decisionTitle(boardSlotPrompt) }}</b>
           <em v-if="inlinePromptPayment(boardSlotPrompt)">{{ inlinePromptPayment(boardSlotPrompt) }}</em>
@@ -2646,15 +2668,20 @@ function statusTexts(card: Card) {
           @click="continuePrompt(boardSlotPrompt, { cardInstanceIds: ['skip'] })">{{ promptChoiceText(boardSlotPrompt, 'skip', '取消') }}</button>
       </div></BattleDockPortal>
       <Teleport to="body" :disabled="!paymentDock">
-      <BattleDockPortal lane="context"><div v-if="resourceSelectionPrompt && !readOnly && !boardControlMinimized" class="board-target-controls resource-payment-controls inline-prompt-controls"
+      <BattleDockPortal lane="context"><div v-if="resourceSelectionPrompt && !readOnly && !boardControlMinimized" class="board-target-controls resource-payment-controls inline-prompt-controls" :key="resourceSelectionPrompt.promptId"
+        :inert="mobileMoralePickerOpen || inlinePromptInfoOpen"
         :class="{ 'payment-docked': paymentDock }" :style="paymentDock"
         data-tutorial-anchor="payment-panel" :data-tutorial-prompt-id="resourceSelectionPrompt.promptId">
         <span v-if="mobileLandscapeViewport" class="inline-prompt-brief" role="status" :title="inlinePromptBrief(resourceSelectionPrompt)">
-          <b>{{ decisionTitle(resourceSelectionPrompt) }}</b>
-          <em v-if="inlinePromptPayment(resourceSelectionPrompt)">{{ inlinePromptPayment(resourceSelectionPrompt) }}</em>
+          <b>{{ simpleMorale?.title || decisionTitle(resourceSelectionPrompt) }}</b>
+          <em v-if="!simpleMorale && inlinePromptPayment(resourceSelectionPrompt)">{{ inlinePromptPayment(resourceSelectionPrompt) }}</em>
           <b>{{ inlinePromptBrief(resourceSelectionPrompt, true) }}</b>
         </span>
-        <div v-if="paymentDock" class="inline-prompt-copy">
+        <div v-if="paymentDock && simpleMorale" class="inline-prompt-copy morale-decision">
+          <span v-if="simpleMorale.source">{{ simpleMorale.source }}</span>
+          <strong>{{ simpleMorale.title }}</strong>
+        </div>
+        <div v-else-if="paymentDock" class="inline-prompt-copy">
           <div class="inline-prompt-operation"><strong>{{ inlinePromptTitle(resourceSelectionPrompt) }}</strong></div>
           <span v-if="paymentDockSituation(resourceSelectionPrompt)">{{ paymentDockSituation(resourceSelectionPrompt) }}</span>
           <span v-if="paymentInstruction">{{ paymentInstruction }}</span>
@@ -2663,7 +2690,7 @@ function statusTexts(card: Card) {
           <div v-if="promptSubmissionCopy(resourceSelectionPrompt)" class="inline-prompt-result">{{ promptSubmissionCopy(resourceSelectionPrompt) }}</div>
         </div>
         <span v-if="paymentDock" class="payment-progress" role="status" :title="inlinePromptSelectionSummary(resourceSelectionPrompt, paymentResourceIds)">
-          {{ paymentProgress(resourceSelectionPrompt, paymentResourceIds.length) }}
+          {{ simpleMorale ? '已选 ' + paymentResourceIds.length + ' / ' + resourceSelectionPrompt.maxChoose : paymentProgress(resourceSelectionPrompt, paymentResourceIds.length) }}
           <template v-if="resourceSelectionPrompt.minChoose !== resourceSelectionPrompt.maxChoose"> · {{ inlinePromptRange(resourceSelectionPrompt) }}</template>
         </span>
         <div v-if="!mobileLandscapeViewport && !paymentDock" class="inline-prompt-copy">
@@ -2689,7 +2716,7 @@ function statusTexts(card: Card) {
         @click="boardControlMinimized = false">展开 · {{ battleActionSelectionStatus(paymentResourceIds.length, resourceSelectionPrompt.maxChoose) }}</button>
       </Teleport>
       <BattleDockPortal lane="context"><button v-if="mobileLandscapeViewport && boardControlMinimized && (gmPlacement || boardTargetPrompt || boardSlotPrompt || resourceSelectionPrompt)" class="board-control-restore" type="button" :data-tutorial-action="resourceSelectionPrompt ? 'restore-payment' : undefined" :aria-label="gmPlacement ? '恢复 GM 登场位置选择' : minimizedBoardTask" :title="gmPlacement ? '恢复 GM 登场位置选择' : minimizedBoardTask" @click="boardControlMinimized = false">{{ gmPlacement ? '恢复 GM 选择' : minimizedBoardTask }}</button></BattleDockPortal>
-      <PromptOverlay v-if="replayPromptOverlayMounted" :game="game" :read-only="readOnly" :suppressed-prompt-id="activeBoardPromptId" :suppressed-prompt-ids="activeBoardPromptIds" :suppress-defense-wait="Boolean(combat)" :mulligan-selected-ids="mulliganIds" :busy="l12State.pendingAction" :inspector-visible="modalInspectorVisible" :mobile-layout="mobileLandscapeViewport" :passive-wait-target="passiveWaitTarget"
+      <PromptOverlay v-if="replayPromptOverlayMounted" :game="game" :read-only="readOnly" :suppressed-prompt-id="activeBoardPromptId" :suppressed-prompt-ids="activeBoardPromptIds" :source-busy="!!decisionSourceCard && presentationVisualOwnerKeys.has(decisionSourceCard.instanceId)" :suppress-defense-wait="Boolean(combat)" :mulligan-selected-ids="mulliganIds" :busy="l12State.pendingAction" :inspector-visible="modalInspectorVisible" :mobile-layout="mobileLandscapeViewport" :passive-wait-target="passiveWaitTarget"
         ref="promptOverlayRef" :dock-host="recordPanel" :dock-scale="scale"
         @focus-card="focusCard = $event" @auto-focus-card="promptAutoFocusCard = $event" @mulligan-toggle="toggle(mulliganIds, $event)" @mulligan-confirm="freeCommand('mulligan')" @mulligan-keep-all="keepAllMulligan" @minimized-change="promptMinimized = $event" @response-targets-change="responseTargetIds = $event" />
     </div>
@@ -2769,6 +2796,7 @@ function statusTexts(card: Card) {
 .combat-presentation{position:absolute;z-index:20;left:50%;top:50%;width:760px;height:1px;transform:translate(-50%,-50%);pointer-events:none}.combat-versus{position:absolute;left:50%;top:0;display:flex;width:max-content;max-width:760px;align-items:center;gap:12px;padding:10px 18px;border:1px solid #8e7650;background:rgba(7,9,10,.95);box-shadow:0 8px 26px #000;transform:translate(-50%,-50%);font-weight:900}.combat-versus span{max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.combat-versus span.mine{color:#74d0d3}.combat-versus span.opponent{color:#e6757c}.combat-versus>b{display:flex;align-items:baseline;gap:4px;padding:4px 7px;background:#342a25;color:#fff}.combat-versus b small{color:#c8bba3;font-size:var(--l12-board-copy,13px)}.combat-versus em{color:#e5bd60;font-size:max(18px,var(--l12-board-copy,13px));font-style:normal}.combat-resolution-panel{position:absolute;left:50%;top:34px;width:390px;padding:10px 12px;border:1px solid #8e7650;background:rgba(8,11,12,.96);box-shadow:0 12px 30px #000;transform:translateX(-50%);pointer-events:auto}.combat-resolution-panel :deep(.l12-actions){gap:6px}.combat-resolution-panel :deep(.l12-actions p){margin:0;font-size:var(--l12-board-copy,13px)}.combat-resolution-panel :deep(.l12-actions button){padding:7px 9px}
 .record-log .event-list p{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:5px;margin:0 0 7px}.record-log .event-list p.event-turn-start{display:block;padding:4px 0;text-align:center}.record-log .event-message{min-width:0;white-space:normal;overflow-wrap:anywhere;word-break:break-word}.turn-divider{color:#e0b641;font-size:var(--l12-board-copy,13px);white-space:nowrap}.event-tag{flex:none;padding:2px 4px;border:1px solid #5c4a86;color:#cbaaff;font-size:var(--l12-board-copy,13px);line-height:1.25}.event-play .event-tag,.event-put .event-tag{border-color:#126f82;color:#5fd5e2}.event-attack .event-tag,.event-combat .event-tag{border-color:#8d2942;color:#ff6687}.event-response .event-tag,.event-defense .event-tag,.event-support .event-tag{border-color:#9a501b;color:#f0a45e}.event-disaster .event-tag,.event-disaster-active .event-tag,.event-disaster-value .event-tag{border-color:#9e722b;color:#efc15b}.event-damage .event-tag,.event-leave .event-tag{border-color:#813c40;color:#dd7c81}.event-move .event-tag{border-color:#26757c;color:#65cbd0}
 .board-target-controls{position:fixed;z-index:2147483500;left:50%;top:76px;display:flex;align-items:center;gap:10px;max-width:760px;padding:10px 13px;border:1px solid #70d7df;background:#091011;box-shadow:0 14px 36px #000;transform:translateX(-50%)}.board-target-controls strong{max-width:430px;color:#fff;font-size:var(--l12-board-copy,13px)}.board-target-controls span{color:#8f9894;font-size:var(--l12-board-copy,13px)}.board-target-controls button{box-sizing:border-box;width:112px;min-width:112px;max-width:112px;height:44px;min-height:44px;max-height:44px;padding:6px 8px;border:1px solid #999;background:#1b2020;color:#fff;font-weight:900;line-height:1.2;text-align:center;white-space:normal;overflow:hidden;text-wrap:balance}.board-target-controls button.primary{border-color:#72e09a;background:#174d2d}.board-target-controls button:disabled{opacity:.38}
+.inline-prompt-controls[inert]{visibility:hidden;pointer-events:none}
 .inline-prompt-controls{box-sizing:border-box;width:min(860px,calc(100vw - 20px));max-width:calc(100vw - 20px)}
 .inline-prompt-copy{display:flex;min-width:0;min-height:0;flex:1;flex-direction:column;gap:2px;max-height:116px;overflow:auto;overflow-wrap:anywhere;line-height:1.35}
 .inline-prompt-copy strong{max-width:none;color:#fff}
@@ -2806,7 +2834,16 @@ function statusTexts(card: Card) {
   display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:stretch;gap:5px;padding:6px;
   background:#091011;border:1px solid #70d7df;color:#fff;font-size:13px;
 }
-.board-target-controls.payment-docked {grid-template-rows:minmax(0,auto) auto}
+.board-target-controls.payment-docked {
+  grid-template-rows:minmax(0,auto) auto;padding:10px;gap:8px;
+  background:linear-gradient(135deg,#132b30,#090e10);border:1px solid #53868a;border-top:2px solid #70d7df;
+}
+.payment-docked .morale-decision {animation:morale-in .15s ease-out}
+@keyframes morale-in {from {opacity:0;translate:0 4px}}
+:global(html[data-l12-animation="off"] .payment-docked .morale-decision) {animation:none}
+.payment-docked .morale-decision {display:grid;gap:6px;color:#80dfe4}
+.payment-docked .morale-decision strong {font-size:1.28em;color:#fff7e7}
+.payment-docked .payment-progress {color:#f4d686;font-variant-numeric:tabular-nums}
 .payment-docked .inline-prompt-copy {grid-column:1/-1;min-height:0;max-height:145px;overflow:auto}
 .payment-docked .payment-progress {grid-column:1/-1;grid-row:2;align-self:center;padding-right:38px;overflow-wrap:anywhere}
 .payment-docked button.primary:last-child:nth-of-type(2) {grid-column:1/-1}

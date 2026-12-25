@@ -44,6 +44,7 @@ const props = defineProps<{
   selectedTargetIds?: string[]
   damageByTarget?: ReadonlyMap<string, number>
   responseTargetIds?: string[]
+  decisionSourceId?: string
   masterTargetable?: boolean
   attackableIds?: string[]
   responsePlayableIds?: string[]
@@ -627,6 +628,7 @@ onBeforeUnmount(() => {
               'combat-attacker': isCombatCard(player.field[row][slot], combatAttackerId),
               'combat-target': isCombatCard(player.field[row][slot], combatTargetId),
               'response-target': isResponseTarget(player.field[row][slot]),
+              'decision-source': decisionSourceId && player.field[row][slot]?.instanceId === decisionSourceId,
               // 已声明效果的公开目标：对方在决定是否响应时必须能看到高亮（用户裁定 2026-12-11）。
               'declared-target': publicTargetIds?.includes(player.field[row][slot]?.instanceId ?? ''),
               'payment-resource': paymentChoiceIds?.includes(player.field[row][slot]?.instanceId ?? ''),
@@ -945,6 +947,7 @@ onBeforeUnmount(() => {
 .resource-zone button.resource-morale-summary:focus-visible,.trial-card:focus-visible { outline:2px solid #80e4e1;outline-offset:-2px }
 .mat-piles .pile:has(.pile-card .l12-card-image):not(:hover,:focus-visible,.face-in-motion),
 .relic-zone:has(> .card-tile):not(:hover,:focus-within,.has-retained-relics) { border-color:transparent;box-shadow:none }
+.formation-slot.decision-source .card-tile {outline:2px solid #79e0df;outline-offset:2px;box-shadow:0 0 16px #60dfd955}
 </style>
 
 <style scoped>

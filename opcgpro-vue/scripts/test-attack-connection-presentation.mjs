@@ -63,6 +63,24 @@ const claim = (state, overrides = {}) => claimAttackConnection(state, {
     'the line must pass through the information lane without an obstacle detour')
 }
 
+// Upright and rested cards, including a mixed-edge diagonal.
+for (const [left, top, width, height, expected] of [
+  [300, 100, 100, 140, [200, 170, 300, 170]],
+  [100, 400, 100, 140, [150, 240, 150, 400]],
+  [340, 345, 140, 100, [150, 240, 340, 395]],
+  [105, 1500, 100, 140, [150, 240, 155, 1500]],
+]) {
+  const source = { left: 100, top: 100, width: 100, height: 140 }
+  const target = { left, top, width, height }
+  const a = attackConnectionGeometry(source, target, 900)
+  const b = attackConnectionGeometry(target, source, 900)
+  assert.deepEqual([a.startX, a.startY, a.endX, a.endY], expected)
+  assert.deepEqual([b.endX, b.endY, b.startX, b.startY], expected)
+  assert.deepEqual([a.controlX, a.controlY], [b.controlX, b.controlY])
+  assert.ok(Math.hypot(a.controlX - (a.startX + a.endX) / 2,
+    a.controlY - (a.startY + a.endY) / 2) <= 14.01)
+}
+
 for (const [source, target] of [
   [{ left: 0, top: 0, width: 10, height: 10 }, { left: 0, top: 0, width: 10, height: 10 }],
   [{ left: Number.NaN, top: 0, width: 10, height: 10 }, { left: 20, top: 20, width: 10, height: 10 }],

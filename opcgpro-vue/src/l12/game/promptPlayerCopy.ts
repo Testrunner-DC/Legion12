@@ -60,6 +60,36 @@ function structuredResourcePayment(prompt: Prompt): boolean {
       || prompt.validChoices.includes('cancel') && instruction === `请选择恰好${situation[1]}份可用资源并确认；也可以取消当前操作。`)
 }
 
+/** Only collapse equivalent phrases from the fixed morale producers. */
+export function moraleDecisionCopy(prompt: Prompt) {
+  const { kind, presentation: p, minChoose: count, maxChoose } = prompt
+  if (!p || count !== maxChoose || count < 1 || p.paymentStatus === 'paid') return
+  const source = p.title?.trim()
+  if (kind === 'resource-return' && !p.paymentSummary && !p.submissionConsequence) {
+    const instruction = `请选择恰好${count}张符合条件的士气并确认`
+    if (p.instruction !== instruction + '。'
+      && !(prompt.validChoices.includes('cancel') && p.instruction === instruction + '；也可以选择不发动。')) return
+    for (const state of ['活跃', '可选']) {
+      if (source && p.situation === `〈${source}〉需要返还${count}张${state}士气才能继续。`) {
+        return { source, title: `返还 ${count} 张${state}士气` }
+      }
+    }
+    return
+  }
+  if (p.paymentStatus !== 'pending') return
+  if (structuredResourcePayment(prompt) && p.paymentSummary === `${count}份资源（士气）`
+    && p.submissionConsequence === `支付所选的${count}份资源。`) {
+    return { source, title: `支付 ${count} 士气` }
+  }
+  const action = kind === 'resource-return' ? '返还' : kind === 'resource-payment' ? '支付' : ''
+  if (!action || source !== action + '士气') return
+  const amount = count + '枚士气'
+  if (p.paymentSummary !== amount || p.instruction !== '选择要' + action + '的' + amount + '。') return
+  const result = p.submissionConsequence
+  if (result && result !== (action === '返还' ? '所选士气将返还。' : '所选士气将作为本次费用支付。')) return
+  return { title: action + ' ' + amount, source: p.situation?.replace(/^〈([^〉]+)〉的效果正在等待处理。$/, '$1') }
+}
+
 function oneResponseQuestion(value: string): string {
   const lines = value.split('\n')
   const questions = lines.filter(line => line.trim() === '是否响应？').length
@@ -222,6 +252,7 @@ export function promptPaymentCopy(prompt: Prompt): string {
   if (status === 'pending' && summary === '尚未支付弃牌费用；选择手牌并确认后才会弃置。'
       && promptInstructionCopy(prompt).includes('弃置1张手牌')) return '费用待支付'
   // Do not repeat “已支付：已支付…”, but never turn pending into paid.
+  if (prompt.kind === 'resource-return' && status === 'pending' && /^\d+枚士气$/.test(summary)) return '待返还：' + summary
   const prefix = status === 'paid' ? '已支付' : '待支付'
   return summary.startsWith(prefix) || status === 'pending' && summary.startsWith('尚未支付')
     ? summary : `${prefix}：${summary}`

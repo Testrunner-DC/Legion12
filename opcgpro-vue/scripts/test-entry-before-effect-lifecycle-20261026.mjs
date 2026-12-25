@@ -336,13 +336,13 @@ function actualPromptRouting({ prompt = null, waitingPrompt = null, phase = 'Mai
     computed, boardTargetPrompt, boardSlotPrompt, resourceSelectionPrompt,
   })
   const activeBoardPromptIds = compileExpression(boardTree, variableInitializer(boardTree, 'activeBoardPromptIds'), {
-    computed, boardTargetPrompt, boardSlotPrompt, resourceSelectionPrompt, deferredEntryPromptIds,
+    computed, props, boardTargetPrompt, boardSlotPrompt, resourceSelectionPrompt, presentationPrompts,
   })
   const promptOverlayMounted = compileExpression(boardTree, variableInitializer(boardTree, 'promptOverlayMounted'), {
     computed, props,
   })
   const visibleBoardPromptIds = compileExpression(boardTree, variableInitializer(boardTree, 'visibleBoardPromptIds'), {
-    computed, props, boardControlMinimized: ref(minimized), activeBoardPromptIds, deferredEntryPromptIds,
+    computed, props, boardControlMinimized: ref(minimized), visibleInlinePromptIds,
   })
   const visibleBoardPromptId = compileExpression(boardTree, variableInitializer(boardTree, 'visibleBoardPromptId'), {
     computed, visibleBoardPromptIds,

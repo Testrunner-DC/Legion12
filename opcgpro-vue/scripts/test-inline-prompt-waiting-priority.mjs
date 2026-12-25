@@ -51,6 +51,14 @@ for(const you of [0,1]){
   assert.equal(f.overlay.visible.value,false)
   assert.equal(f.board.routedPromptModal.value,false)
   checks++
+  const next={...prompt,kind:'option',promptId:'next',validChoices:['yes','no']}
+  f.game.prompts=[prompt,next]
+  assert.equal(f.overlay.prompt.value,null,'a queued option cannot cover an inline decision')
+  assert.deepEqual(f.board.visibleBoardPromptIds.value,[prompt.promptId])
+  f.game.prompts=[next,prompt]
+  assert.equal(f.overlay.prompt.value.promptId,'next')
+  assert.deepEqual(f.board.visibleBoardPromptIds.value,[],'queued board actions wait for the first decision')
+  f.game.prompts=[prompt]
   f.board.boardControlMinimized.value=true
   assert.deepEqual(f.board.visibleBoardPromptIds.value,[])
   assert.equal(f.overlay.waitingPrompt.value,null,'minimized owner controls still take priority')

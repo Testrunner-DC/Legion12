@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import type { ActionEvent, GameState } from '../types'
-import { landscapeTeleportTarget, viewportLayoutRect, viewportRect, visibleViewport } from '../mobileViewport'
+import { landscapeTeleportTarget, viewportRect, visibleViewport } from '../mobileViewport'
 import {
   attackConnectionGeometry,
   attackConnectionSourceColor,
@@ -91,7 +91,7 @@ function measure(key: string, intro: boolean) {
       return
     }
     const viewport = visibleViewport()
-    const geometry = attackConnectionGeometry(viewportLayoutRect(source), viewportLayoutRect(target), viewport.width)
+    const geometry = attackConnectionGeometry(viewportRect(source), viewportRect(target), viewport.width)
     if (!geometry) { presentation.value = null; return }
     presentation.value = {
       ...geometry,
@@ -130,6 +130,12 @@ function update() {
   void nextTick().then(() => measure(key, claim.kind === 'intro'))
 }
 
+// Measure painted edges, including a quarter-turn on a rested legion.
+function cardSettled(event: TransitionEvent) {
+  if (!presentation.value || event.propertyName !== 'transform') return
+  if (event.target instanceof HTMLElement && event.target.matches('[data-card-instance-id]')) refreshGeometry()
+}
+
 function refreshGeometry() {
   if (!presentation.value) return
   measure(presentation.value.key, false)
@@ -147,12 +153,14 @@ watch(() => [
 ] as const, update, { flush: 'post', immediate: true })
 
 onMounted(() => {
+  document.addEventListener('transitionend', cardSettled)
   window.addEventListener('resize', refreshGeometry)
   window.addEventListener('l12-viewport-change', refreshGeometry)
 })
 onBeforeUnmount(() => {
   cancelAnimationFrame(frame)
   if (introTimer) clearTimeout(introTimer)
+  document.removeEventListener('transitionend', cardSettled)
   window.removeEventListener('resize', refreshGeometry)
   window.removeEventListener('l12-viewport-change', refreshGeometry)
 })
@@ -171,7 +179,7 @@ onBeforeUnmount(() => {
           <stop offset=".58" stop-color="#f9e9bb" />
           <stop offset="1" stop-color="#f2bd68" />
         </linearGradient>
-        <marker :id="markerId" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto">
+        <marker :id="markerId" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="4" markerHeight="4" orient="auto">
           <path d="M 0 0 L 8 4 L 0 8 L 2.6 4 z" fill="#f2bd68" />
         </marker>
         <mask :id="occlusionMaskId" maskUnits="userSpaceOnUse" x="0" y="0"
@@ -186,9 +194,9 @@ onBeforeUnmount(() => {
         :stroke="`url(#${gradientId})`" :mask="`url(#${occlusionMaskId})`" />
       <path class="attack-connection-core" :d="presentation.path" pathLength="1"
         :stroke="`url(#${gradientId})`" :marker-end="`url(#${markerId})`" :mask="`url(#${occlusionMaskId})`" />
-      <circle class="attack-connection-source" :cx="presentation.startX" :cy="presentation.startY" r="7"
+      <circle class="attack-connection-source" :cx="presentation.startX" :cy="presentation.startY" r="3"
         :style="{ color: presentation.sourceColor }" />
-      <circle class="attack-connection-target" :cx="presentation.endX" :cy="presentation.endY" r="8" />
+      <circle class="attack-connection-target" :cx="presentation.endX" :cy="presentation.endY" r="2" />
       <circle v-if="presentation.intro" class="attack-connection-orb" r="4" :mask="`url(#${occlusionMaskId})`">
         <animateMotion :path="presentation.path" dur="260ms" fill="freeze" />
       </circle>
@@ -202,7 +210,7 @@ onBeforeUnmount(() => {
 .attack-connection-core{stroke-width:4;opacity:.4}
 .attack-connection-glow{stroke-width:12;opacity:.07;filter:blur(2px)}
 .attack-connection-source{fill:#0b171bea;stroke:currentColor;stroke-width:2;filter:drop-shadow(0 0 3px currentColor);transform-box:fill-box;transform-origin:center}
-.attack-connection-target{fill:#11191deb;stroke:#f3c772;stroke-width:2;stroke-dasharray:10.55 2;filter:drop-shadow(0 0 3px #f3bc6180);transform-box:fill-box;transform-origin:center}
+.attack-connection-target{fill:#f3c772;filter:drop-shadow(0 0 3px #f3bc6180);transform-box:fill-box;transform-origin:center}
 .attack-connection-orb{fill:#fff4d0;filter:drop-shadow(0 0 5px #f2bd68);opacity:0;animation:l12-attack-orb .34s linear forwards}
 .attack-connection-layer.is-intro .attack-connection-core{animation:l12-attack-connection-draw .46s var(--l12-ease-standard) both}
 .attack-connection-layer.is-intro .attack-connection-glow{animation:l12-attack-connection-glow .46s ease-out both}

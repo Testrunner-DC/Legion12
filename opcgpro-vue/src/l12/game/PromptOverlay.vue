@@ -90,9 +90,9 @@ const isDisasterChoice = computed(() => ['disaster-ban', 'disaster-pick'].includ
 // validated against real game state before it takes over the layout.
 const inlineConfirmFacts = computed(() => {
   const current = prompt.value
-  const sourceId = current?.sourceInstanceId ?? ''
+  const sourceId = current?.sourceInstanceId || current?.data?.sourceInstanceId || ''
   const sourceOnField = Boolean(sourceId) && props.game.players.some(player =>
-    player.field.some(row => row.some(card => card?.instanceId === sourceId)))
+    player.field.some(row => row.some(card => card?.instanceId === sourceId && !card.hidden)))
   const text = current?.data?.effectText?.trim() || current?.text || ''
   return {
     binary: isPureEffectDecision.value,
@@ -638,8 +638,14 @@ function cardObjectFor(id: string): Card | null {
     summonRound: 0,
   }
 }
-watch(() => `${prompt.value?.promptId ?? ''}:${prompt.value?.data?.sourceInstanceId ?? ''}:${props.game.revision}`, () => {
-  const sourceInstanceId = prompt.value?.data?.sourceInstanceId
+watch(() => `${prompt.value?.promptId ?? ''}:${prompt.value?.sourceInstanceId ?? ''}:${prompt.value?.data?.sourceInstanceId ?? ''}:${props.game.revision}`, () => {
+  const p = prompt.value
+  let sourceInstanceId = p?.data?.sourceInstanceId
+  if (p?.data?.uiPattern === 'effect-decision') {
+    const id = p.sourceInstanceId || p.data.sourceInstanceId
+    const source = id && cardFor(id)
+    sourceInstanceId = source && !source.hidden && (!p.sourceCardId || p.sourceCardId === source.cardId) ? id : undefined
+  }
   emit('autoFocusCard', sourceInstanceId ? cardObjectFor(sourceInstanceId) ?? null : null)
 }, { immediate: true })
 function keepCandidateVisible(event: FocusEvent) {
@@ -1240,6 +1246,13 @@ const promptConfirmLabel = computed(() => {
   return '确认选择'
 })
 const usesDetailCardImages = computed(() => isDisasterChoice.value || isInfoConfirm.value)
+function retireDecision(el: Element) {
+  if (el instanceof HTMLElement) {
+    el.inert = true
+    // A follow-up prompt already has the same slot. Never paint both.
+    if (props.game.prompts?.length) el.hidden = true
+  }
+}
 function waitingText() {
   if (waitingDefense.value) return '对方正在选择是否支援或抵挡'
   const waiting = waitingPrompt.value
@@ -1249,6 +1262,7 @@ function waitingText() {
   if (authoritativeSummary === '对方正在决定是否执行开局效果'
     && ['disaster-ban', 'disaster-pick', 'disaster-reveal', 'trial-order'].includes(waiting.kind))
     return legacyWaitingSummary(waiting)
+  if (authoritativeSummary === '对方正在选择是否响应') return '等待对方响应'
   if (authoritativeSummary) {
     const action = authoritativeSummary.slice(authoritativeSummary.lastIndexOf('正在'))
     return authoritativeSummary.includes('正在') ? `对方${action}` : legacyWaitingSummary(waiting)
@@ -1291,10 +1305,11 @@ function kindLabel() {
     </Transition>
   </Teleport>
   <Teleport :to="mobileLayout && minimized && mobileDock?.context && !passiveWaiting ? mobileDock.context : passiveWaiting && passiveWaitTarget ? passiveWaitTarget : landscapeTeleportTarget()">
+    <Transition name="decision" @before-leave="retireDecision">
     <div v-if="visible" class="l12-prompt-overlay" :data-tutorial-prompt-id="prompt?.promptId" :data-inline-confirm="inlineConfirm ? 'true' : 'false'" :data-tutorial-prompt-kind="prompt?.kind"
       :style="dockActive ? dockStyle : undefined" @scroll.capture="onCardStripScroll" @wheel="onCardStripWheel"
       @pointerdown="onCardStripPointerDown" @pointermove="onCardStripPointerMove" @pointerup="endCardStripPointer" @pointercancel="endCardStripPointer"
-      :data-prompt-dock-reason="dockReason" :class="{ 'dock-left': dockActive, 'inline-confirm': inlineConfirm, preparation: isPreparation, initiative: isInitiative, 'disaster-choice': isDisasterChoice, 'information-confirm': isInfoConfirm, waiting: !isInitiative && (waitingPrompt || (isMulliganPhase && !isMulligan)), 'passive-waiting': passiveWaiting, minimized: minimized && !passiveWaiting, 'inspector-active': inspectorVisible || reservePlacementDetailSpace || reserveMulliganDetailSpace, 'mobile-safe-overlay': mobileLayout && !passiveWaiting }">
+      :data-prompt-dock-reason="dockReason" :class="{ 'dock-left': dockActive, 'brief-decision': inlineConfirm && (dockActive || mobileLayout), 'inline-confirm': inlineConfirm, preparation: isPreparation, initiative: isInitiative, 'disaster-choice': isDisasterChoice, 'information-confirm': isInfoConfirm, waiting: !isInitiative && (waitingPrompt || (isMulliganPhase && !isMulligan)), 'passive-waiting': passiveWaiting, minimized: minimized && !passiveWaiting, 'inspector-active': inspectorVisible || reservePlacementDetailSpace || reserveMulliganDetailSpace, 'mobile-safe-overlay': mobileLayout && !passiveWaiting }">
       <section v-if="minimized && !passiveWaiting" class="prompt-minimized-bar" role="status">
         <button :aria-label="`展开：${overlayTitle}`" ref="expandButton" aria-describedby="prompt-minimized-task" :title="minimizedTask" @click="expandPrompt">{{ minimizedButtonText }}</button>
         <span id="prompt-minimized-task" class="prompt-minimized-task">{{ minimizedTask }}</span>
@@ -1353,12 +1368,16 @@ function kindLabel() {
         </div>
         <main class="prompt-choice-body" data-ui-contract="mobile-choice-scroll-body"
           @touchstart.passive="onChoiceBodyTouchStart" @touchmove="onChoiceBodyTouchMove" @touchend="onChoiceBodyTouchEnd" @touchcancel="onChoiceBodyTouchEnd">
-        <div v-if="dockActive && dockSource && (!targetGroups.length || !foldSituation || showSituation)" class="archive-detail-image prompt-source-image" :class="{ horizontal: dockSource.horizontal }">
+        <div v-if="dockActive && dockSource && !inlineConfirm && (!targetGroups.length || !foldSituation || showSituation)" class="archive-detail-image prompt-source-image" :class="{ horizontal: dockSource.horizontal }">
           <CardImage :key="dockSource.cardId" :card-id="dockSource.cardId" :legacy-url="dockSource.imageUrl"
             :alt="dockSource.name" intent="detail" eager />
         </div>
+        <div v-if="inlineConfirm && (dockActive || mobileLayout)" :key="prompt.promptId" class="decision-lead">
+          <span v-if="dockSource && dockSource.name !== dockSource.cardId">{{ dockSource.name }}</span>
+          <strong>发动效果？</strong>
+        </div>
         <p v-if="promptSituation && !isInitiative" class="prompt-situation effect-decision-text l12-effect-body">{{ isEffectDecision ? decisionEffectText : promptSituation }}</p>
-        <div v-if="!isInitiative" class="prompt-task-context" :data-actor-state="promptActor.state">
+        <div v-if="!isInitiative" class="prompt-task-context" :class="{ 'visually-hidden': inlineConfirm && promptActor.state === 'self' && !responseLayers && !foldSituation }" :data-actor-state="promptActor.state">
           <span class="prompt-actor">{{ promptActor.label }}</span>
           <details v-if="responseLayers" :key="prompt.promptId" class="response-layers">
             <summary>查看响应顺序（{{ responseLayers.layers.length }} 层）</summary>
@@ -1608,6 +1627,7 @@ function kindLabel() {
         <i aria-hidden="true"/><i aria-hidden="true"/><i aria-hidden="true"/>
       </section>
     </div>
+    </Transition>
   </Teleport>
 </template>
 
@@ -1624,6 +1644,39 @@ function kindLabel() {
 .opening-presentation.compact-opening .opening-action>.setup-decision-clock{padding:4px 8px;margin:0}
 @media(max-width:900px){.opening-presentation.settled .opening-dice-row,.opening-presentation.skipped .opening-dice-row{width:72px;gap:8px}.opening-presentation.settled .opening-die,.opening-presentation.skipped .opening-die{padding:0}.opening-presentation.settled .opening-die b,.opening-presentation.skipped .opening-die b{font-size:28px}.opening-presentation.settled .opening-die em,.opening-presentation.skipped .opening-die em{font-size:9px;padding:2px}}
 @media(max-height:500px){.opening-presentation .opening-action{gap:2px}.opening-action>.setup-decision-clock{padding:4px 8px;margin:0}.opening-presentation.settled .opening-dice-row,.opening-presentation.skipped .opening-dice-row{top:10%}}
+.l12-prompt-overlay.decision-leave-active[hidden] {display:none!important}
+/* One short decision at the foot of the record. Detailed prompts retain
+   their scroll body and pinned actions. */
+.l12-prompt-overlay.brief-decision:not(.minimized) {
+  align-items:flex-end!important;justify-content:flex-end!important;pointer-events:none;
+}
+.l12-prompt-overlay.brief-decision .prompt-panel.prompt-choice-panel {
+  position:relative;pointer-events:auto;box-sizing:border-box;height:auto!important;min-height:0!important;
+  padding:14px!important;border:1px solid #53868a!important;border-top:2px solid #70d7df!important;
+  background:linear-gradient(135deg,#132b30,#090e10)!important;text-align:left;
+}
+.brief-decision .prompt-choice-body {container-type:normal;flex:0 1 auto;gap:7px}
+.brief-decision .decision-lead {display:grid;gap:7px;padding-right:40px;color:#79dce1;font-weight:700;overflow-wrap:anywhere}
+.brief-decision .decision-lead strong {color:#fff7e7;font-size:1.35em;line-height:1.25}
+.brief-decision .prompt-choice-body .prompt-situation {margin:0;padding:0;border:0;background:none;line-height:1.5;color:#f5dfa6;text-align:left}
+.brief-decision .prompt-dock-tools {position:absolute;top:5px;right:6px;padding:0}
+.brief-decision .prompt-dock-options .prompt-choices:not(.prompt-card-strip) {
+  display:grid!important;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:8px;margin:12px 0 0;padding:0;
+}
+.brief-decision .prompt-dock-options .prompt-choices:not(.prompt-card-strip)>button {
+  min-width:0;width:100%;min-height:42px;border:1px solid #71c7cb;background:linear-gradient(#84e0dc,#61c5c8);color:#071515;font-weight:800;
+}
+.brief-decision .prompt-dock-options .prompt-choices:not(.prompt-card-strip)>button.decline-action {
+  order:-1;background:#0c1619;color:#fff7e7;border-color:#688183;font-weight:500;
+}
+.brief-decision .prompt-choices>button:hover:not(:disabled) {filter:brightness(1.14)}
+.brief-decision:not([hidden]).decision-leave-active {transition:opacity .18s ease-in}
+.brief-decision.decision-leave-to {opacity:0}
+.brief-decision .prompt-choice-panel {animation:decision-in .2s ease-out}
+.brief-decision .decision-lead {animation:decision-in .15s ease-out}
+@keyframes decision-in {from {opacity:0;translate:0 6px}}
+:global(html[data-l12-animation="off"] .brief-decision :is(.prompt-choice-panel,.decision-lead)) {animation:none}
+:global(html[data-l12-animation="off"] .brief-decision.decision-leave-active) {transition:none}
 </style>
 
 <style scoped>

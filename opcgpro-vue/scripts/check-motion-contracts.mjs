@@ -145,7 +145,8 @@ const checks = [
   ['attack connection baselines recovery and replay while retaining mobile and explicit animation-off safety',
     attackConnectionProjection.includes('input.synchronizing || input.revision < state.revision')
     && attackConnectionProjection.includes("return { kind: input.pending ? 'baseline' : 'none' }")
-    && attackConnection.includes('viewportLayoutRect(source)') && attackConnection.includes('viewportLayoutRect(target)')
+    && attackConnection.includes('attackConnectionGeometry(viewportRect(source), viewportRect(target), viewport.width)')
+    && attackConnection.includes("addEventListener('transitionend', cardSettled)")
     && attackConnection.includes("addEventListener('l12-viewport-change', refreshGeometry)")
     && attackConnection.includes('if (!(source instanceof HTMLElement) || !(target instanceof HTMLElement))')
     && attackConnection.includes('.attack-connection-layer.is-paused .attack-connection-orb{visibility:hidden}')

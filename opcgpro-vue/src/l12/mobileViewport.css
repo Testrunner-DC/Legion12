@@ -185,10 +185,18 @@ html[data-l12-mobile=true][data-l12-viewport] .l12-prompt-overlay.inline-confirm
   background: transparent !important;
   backdrop-filter: none !important;
   align-items: flex-end !important;
-  justify-content: center !important;
-  padding-bottom: 6px;
-  --l12-mobile-dialog-width: min(560px, calc(var(--l12-viewport-width, 100vw) - 24px));
-  --l12-mobile-dialog-height: 150px;
+  justify-content: flex-end !important;
+  padding: 8px;
+  --l12-mobile-dialog-width: min(256px, calc(var(--l12-viewport-width, 100vw) - 24px));
+  --l12-mobile-dialog-height: min(176px, calc(var(--l12-viewport-height, 100vh) - 16px));
+}
+html[data-l12-mobile=true][data-l12-viewport=landscape] #l12-landscape-teleports .l12-prompt-overlay.mobile-safe-overlay.brief-decision:not(.minimized):not(.passive-waiting) .prompt-panel.prompt-choice-panel {
+  position: absolute;
+  inset: auto 8px 8px auto;
+  container-type: inline-size;
+  height: var(--l12-mobile-dialog-height) !important;
+  margin: 0;
+  padding: 10px !important;
 }
 html[data-l12-mobile=true][data-l12-viewport] .l12-prompt-overlay.inline-confirm .prompt-choice-panel {
   border: 1px solid #70d7df !important;

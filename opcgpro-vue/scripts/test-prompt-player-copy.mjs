@@ -11,6 +11,28 @@ const equal = (actual, expected) => { assert.deepEqual(actual, expected); assert
 const prompt = (extra = {}) => ({ kind: 'card', text: '原始记录文本', validChoices: ['a', 'skip'], minChoose: 1, maxChoose: 1,
   presentation: { title: '选择', situation: '〈天诛〉选择目标。', instruction: '选择1张军团。', choiceConsequences: {} }, ...extra })
 
+{
+  const p = prompt({ kind:'resource-return', validChoices:['morale','cancel'], presentation:{
+    title:'关羽', situation:'〈关羽〉需要返还1张活跃士气才能继续。',
+    instruction:'请选择恰好1张符合条件的士气并确认；也可以选择不发动。' } })
+  equal(copy.moraleDecisionCopy(p), { source:'关羽', title:'返还 1 张活跃士气' })
+  equal(copy.moraleDecisionCopy({...p,validChoices:['morale']}), undefined)
+  equal(copy.moraleDecisionCopy({...p,maxChoose:2}), undefined)
+  p.presentation.submissionConsequence='确认后不能撤销。'
+  equal(copy.moraleDecisionCopy(p), undefined)
+  const cost = prompt({kind:'resource-payment',presentation:{
+    title:'关羽', situation:'〈关羽〉需要支付1份资源才能继续。可用资源为士气。',
+    paymentStatus:'pending', paymentSummary:'1份资源（士气）',
+    instruction:'请选择恰好1份可用资源并确认。',submissionConsequence:'支付所选的1份资源。'}})
+  equal(copy.moraleDecisionCopy(cost), {source:'关羽', title:'支付 1 士气'})
+  cost.presentation.paymentStatus='paid'
+  equal(copy.moraleDecisionCopy(cost), undefined)
+  cost.presentation.paymentStatus='pending'
+  cost.presentation.paymentSummary='1份资源（士气、神力）'
+  cost.presentation.situation='〈关羽〉需要支付1份资源才能继续。可用资源为士气、神力。'
+  equal(copy.moraleDecisionCopy(cost), undefined)
+}
+
 for (const phrase of ['不发动本次可选效果。', '不发动当前效果。', '不执行本次可选效果。'])
   equal(copy.compactPromptCopy(phrase), '不发动。')
 equal(copy.compactPromptCopy('不执行本次可选段。'), '跳过此段。')
@@ -217,7 +239,7 @@ const utility = fs.readFileSync('src/l12/game/BattleUtilityDock.vue', 'utf8')
 assert(!utility.includes('权威') && !utility.includes('独立进入“对局治理”'), 'Match confirmation copy must not expose processing internals')
 assert(utility.includes('接受：本局以平局结束。拒绝：继续对局。'))
 assert(utility.includes('接受或拒绝后均不能再申请'), 'Draw frequency restriction is required information')
-const out = '../artifacts/player-prompt-copy'
+const out = process.env.L12_PROMPT_COPY_OUT || '../artifacts/player-prompt-copy'
 fs.mkdirSync(out, { recursive: true })
 fs.writeFileSync(`${out}/inventory.json`, JSON.stringify({ producers: inventory, consumers, otherSurfaces, exclusions: ['battle logs', 'admin', 'catalog / rule prose', 'commands / engine settlement'], assertions }, null, 2))
 console.log(`Prompt copy: ${assertions} assertions; ${inventory.length} producer sites in ${new Set(inventory.map(item => item.file)).size} files inventoried.`)

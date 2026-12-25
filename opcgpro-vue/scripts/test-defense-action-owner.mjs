@@ -47,7 +47,8 @@ assert.match(busyHtml, /disabled[^>]*>不支援/)
 checks++
 // Parent view must still keep observers/replays from mounting action controls.
 const board = readFileSync(new URL('../src/l12/game/GameBoard.vue', import.meta.url), 'utf8')
-assert.match(board, /pendingDefense\?\.stage === 'DefenseChoice' && !readOnly/)
+assert.match(board, /const defenseChoice = computed\(\(\) => !hasBlockingPrompt\.value && props\.game\.phase === 'Defense' && props\.game\.pendingDefense\?\.stage === 'DefenseChoice'\s+&& isControlledPlayer\(1 - props\.game\.pendingDefense\.attackerPlayer\) && !props\.readOnly/)
+assert.match(board, /v-if="defenseChoice && !combatDecisionMinimized"/)
 assert.match(board, /if \(props\.game\.phase === 'Defense' && props\.game\.pendingDefense\?\.stage === 'DefenseChoice'\)\s+return 1 - props\.game\.pendingDefense\.attackerPlayer/)
 checks++
 assert.match(board, /props\.game\.pendingDefense\?\.stage === 'DefenseChoice' && controlledPlayerIndex\.value === 1 - props\.game\.pendingDefense\.attackerPlayer && defenseTargetType\.value === 'master'/,

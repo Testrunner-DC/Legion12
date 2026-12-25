@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "20261226-battle-decision-01",
+  "date": "2026-12-26",
+  "audience": "players",
+  "title": "对战效果确认与进攻指向线",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "场上军团的简短效果确认移到右下角，来源军团会亮起边框。连续选择按顺序显示，支付或返还固定数量的士气时可直接查看已选进度。进攻线连接两张卡相近的边线中点，军团休整后也会贴合卡面。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/AttackConnectionPresentationLayer.vue",
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/PlayerMat.vue",
+        "opcgpro-vue/src/l12/game/PromptOverlay.vue",
+        "opcgpro-vue/src/l12/game/attackConnectionPresentation.ts",
+        "opcgpro-vue/src/l12/game/promptPlayerCopy.ts",
+        "opcgpro-vue/src/l12/mobileViewport.css"
+      ]
+    }
+  ]
+}

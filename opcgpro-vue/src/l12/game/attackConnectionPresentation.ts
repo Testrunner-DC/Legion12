@@ -33,17 +33,15 @@ type PendingDefense = NonNullable<GameState['pendingDefense']>
 
 const point = (value: number) => Number(value.toFixed(2))
 
-function rectEdge(rect: AttackConnectionRect, unitX: number, unitY: number, outward: boolean) {
-  const centerX = rect.left + rect.width / 2
-  const centerY = rect.top + rect.height / 2
-  const halfWidth = Math.max(1, rect.width / 2)
-  const halfHeight = Math.max(1, rect.height / 2)
-  const extent = 1 / Math.max(Math.abs(unitX) / halfWidth, Math.abs(unitY) / halfHeight, .0001)
-  const direction = outward ? 1 : -1
-  return {
-    x: centerX + unitX * extent * direction,
-    y: centerY + unitY * extent * direction,
-  }
+function edgeMidpoints(rect: AttackConnectionRect) {
+  const x = rect.left + rect.width / 2
+  const y = rect.top + rect.height / 2
+  return [
+    { x, y: rect.top, nx: 0, ny: -1 },
+    { x, y: rect.top + rect.height, nx: 0, ny: 1 },
+    { x: rect.left, y, nx: -1, ny: 0 },
+    { x: rect.left + rect.width, y, nx: 1, ny: 0 },
+  ]
 }
 
 /** Build a restrained outward arc between the closest edges of two objects. */
@@ -53,33 +51,28 @@ export function attackConnectionGeometry(source: AttackConnectionRect, target: A
     target.left, target.top, target.width, target.height, viewportWidth]
   if (values.some(value => !Number.isFinite(value)) || source.width <= 0 || source.height <= 0
     || target.width <= 0 || target.height <= 0 || viewportWidth <= 0) return null
-  const sourceCenterX = source.left + source.width / 2
-  const sourceCenterY = source.top + source.height / 2
-  const targetCenterX = target.left + target.width / 2
-  const targetCenterY = target.top + target.height / 2
-  const dx = targetCenterX - sourceCenterX
-  const dy = targetCenterY - sourceCenterY
-  const distance = Math.hypot(dx, dy)
-  if (distance < 2) return null
-  const unitX = dx / distance
-  const unitY = dy / distance
-  const start = rectEdge(source, unitX, unitY, true)
-  const end = rectEdge(target, unitX, unitY, false)
-  const span = Math.max(1, Math.hypot(end.x - start.x, end.y - start.y))
+  // Only outward-facing pairs qualify. A closer back edge would cut through the card.
+  const ends = edgeMidpoints(target)
+  const candidates = edgeMidpoints(source).flatMap(start => ends.map(end => {
+    const dx = end.x - start.x
+    const dy = end.y - start.y
+    const clearance = Math.min(dx * start.nx + dy * start.ny, -dx * end.nx - dy * end.ny)
+    return { start, end, dx, dy, clearance, span: Math.hypot(dx, dy) }
+  })).filter(pair => pair.clearance > 0 && pair.span >= 2)
+  // Break ties identically in either direction.
+  candidates.sort((a, b) => a.span - b.span || b.clearance - a.clearance
+    || a.start.x + a.end.x - (b.start.x + b.end.x)
+    || a.start.y + a.end.y - (b.start.y + b.end.y))
+  if (!candidates.length) return null
+  const { start, end, dx, dy, span, clearance } = candidates[0]
   const midpointX = (start.x + end.x) / 2
   const midpointY = (start.y + end.y) / 2
-  // Keep the relationship nearly straight; the combat information surface may
-  // cover the middle of the line instead of forcing a conspicuous detour.
-  const outwardX = midpointX < viewportWidth / 2 ? -1 : 1
-  const bend = Math.min(20, Math.max(8, span * .035))
-  let perpendicularX = -unitY
-  let perpendicularY = unitX
-  if (Math.abs(perpendicularX) > .01 && perpendicularX * outwardX < 0) {
-    perpendicularX *= -1
-    perpendicularY *= -1
-  }
-  const controlX = midpointX + perpendicularX * bend
-  const controlY = midpointY + perpendicularY * bend
+  // A quadratic arc deviates by at most half the control point offset (7px).
+  const bend = Math.min(14, span * .035, clearance * .4)
+  const outward = midpointX < viewportWidth / 2 ? -1 : 1
+  const sign = dy ? -Math.sign(dy) * outward : -Math.sign(dx)
+  const controlX = midpointX - sign * dy / span * bend
+  const controlY = midpointY + sign * dx / span * bend
   const geometry = {
     startX: point(start.x),
     startY: point(start.y),

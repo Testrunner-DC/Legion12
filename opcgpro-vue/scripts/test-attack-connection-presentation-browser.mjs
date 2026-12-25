@@ -94,6 +94,13 @@ async function inspect(page, expected) {
     const number = (node, attribute) => Number(node.getAttribute(attribute))
     const logicalSource = { x: number(sourceDot, 'cx'), y: number(sourceDot, 'cy') }
     const logicalTarget = { x: number(targetDot, 'cx'), y: number(targetDot, 'cy') }
+    const edgeDistance = (point, rect) => {
+      const { x, y } = new DOMPoint(point.x, point.y).matrixTransform(element.getScreenCTM())
+      const cx = (rect.left + rect.right) / 2
+      const cy = (rect.top + rect.bottom) / 2
+      return Math.min(...[[cx, rect.top], [cx, rect.bottom], [rect.left, cy], [rect.right, cy]]
+        .map(([mx, my]) => Math.hypot(x - mx, y - my)))
+    }
     const viewportMode = document.documentElement.dataset.l12Viewport
     const rotated = document.documentElement.dataset.l12Rotated === 'true'
     return {
@@ -118,6 +125,7 @@ async function inspect(page, expected) {
         const rect = combat.getBoundingClientRect()
         return { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
       })() : null,
+      midpointError: Math.max(edgeDistance(logicalSource, sourceRect), edgeDistance(logicalTarget, targetRect)),
       logicalSource,
       logicalTarget,
       sourceRect: { left: sourceRect.left, top: sourceRect.top, right: sourceRect.right, bottom: sourceRect.bottom },
@@ -175,9 +183,22 @@ try {
     })
     await page.waitForTimeout(100)
     const retransmit = await inspect(page, expected)
+    assert.ok(retransmit.midpointError < 1, `${profile.name} endpoints must land on visible edge midpoints: ${retransmit.midpointError}`)
     assert.equal(retransmit.key, initial.key, `${profile.name} retransmit must keep the same visual owner`)
     assert.equal(retransmit.drawStarts, 1, `${profile.name} retransmit/stage update cannot replay`)
     await page.screenshot({ path: path.join(output, `${profile.name}.png`) })
+    if (!profile.master) {
+      await page.evaluate(() => {
+        const game = window.__l12State.game
+        const source = game.players[game.pendingDefense.attackerPlayer].field.flat().find(Boolean)
+        source.tapped = !source.tapped
+        game.revision++
+      })
+      await page.waitForTimeout(460)
+      const rested = await inspect(page, expected)
+      assert.ok(rested.midpointError < 1, `${profile.name} rested card midpoint error: ${rested.midpointError}`)
+      assert.equal(rested.drawStarts, 1, 'resting must not replay the attack')
+    }
     await page.evaluate(() => {
       const game = window.__l12State.game
       game.revision++
