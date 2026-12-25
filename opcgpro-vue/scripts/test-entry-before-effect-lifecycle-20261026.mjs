@@ -333,10 +333,10 @@ function actualPromptRouting({ prompt = null, waitingPrompt = null, phase = 'Mai
     computed, props, presentationPrompts,
   })
   const visibleInlinePromptIds = compileExpression(boardTree, variableInitializer(boardTree, 'visibleInlinePromptIds'), {
-    computed, boardTargetPrompt, boardSlotPrompt, resourceSelectionPrompt,
+    computed, boardTargetPrompt, boardSlotPrompt, resourceSelectionPrompt, handPrompt: ref(null),
   })
   const activeBoardPromptIds = compileExpression(boardTree, variableInitializer(boardTree, 'activeBoardPromptIds'), {
-    computed, props, boardTargetPrompt, boardSlotPrompt, resourceSelectionPrompt, presentationPrompts,
+    computed, props, boardTargetPrompt, boardSlotPrompt, resourceSelectionPrompt, presentationPrompts, handPrompt: ref(null),
   })
   const promptOverlayMounted = compileExpression(boardTree, variableInitializer(boardTree, 'promptOverlayMounted'), {
     computed, props,

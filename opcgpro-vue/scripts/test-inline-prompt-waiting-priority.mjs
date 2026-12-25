@@ -26,12 +26,19 @@ function evaluate(kind,name,environment){
   compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None}}).outputText
  return new Function(...Object.keys(environment),javascript+';return result;')(...Object.values(environment))
 }
+function loadHelper(path){
+ const source=readFileSync(new URL('../src/l12/game/'+path,import.meta.url),'utf8')
+ const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
+ return new Function('exports',js+';return exports')({})
+}
+const {handDecision}=loadHelper('board/inlineDecision.ts')
+const {canShowCardFace}=loadHelper('battlefieldTargetPresentation.ts')
 function fixture(you){
  const game=reactive({you,phase:'Main',prompts:[],waitingPrompt:null,
-  players:[0,1].map(playerIndex=>({playerIndex,field:[[{instanceId:'field-'+playerIndex},null,null],[null,null,null]]}))})
+  players:[0,1].map(playerIndex=>({playerIndex,hand:[{instanceId:'own-'+playerIndex,cardId:'visible'}],field:[[{instanceId:'field-'+playerIndex},null,null],[null,null,null]]}))})
  const props=reactive({game,readOnly:false,replayPlaybackSpeed:null})
- const board={props,computed,boardControlMinimized:ref(false),deferredEntryPromptIds:ref(new Set()),promptMinimized:ref(false)}
- for(const name of ['hasBlockingPrompt','presentationPrompts','boardTargetPrompt','boardSlotPrompt','resourceSelectionPrompt','visibleInlinePromptIds','activeBoardPromptIds',
+ const board={props,computed,me:computed(()=>game.players[you]),controlledPlayerIndex:ref(you),handDecision,canShowCardFace,boardControlMinimized:ref(false),deferredEntryPromptIds:ref(new Set()),promptMinimized:ref(false)}
+ for(const name of ['hasBlockingPrompt','presentationPrompts','handTask','handPrompt','boardTargetPrompt','boardSlotPrompt','resourceSelectionPrompt','visibleInlinePromptIds','activeBoardPromptIds',
   'promptOverlayMounted','replayPromptOverlayMounted','visibleBoardPromptIds','routedPromptModal','visiblePromptModal'])board[name]=evaluate('board',name,board)
  const overlay={props:{game,get suppressedPromptIds(){return board.activeBoardPromptIds.value},suppressedPromptId:null},
   computed,waitingDefense:ref(false),isMulliganPhase:ref(false),isDisasterPreparation:ref(false)}
@@ -41,9 +48,9 @@ function fixture(you){
 let checks=0
 for(const you of [0,1]){
  const f=fixture(you)
- for(const kind of ['target','slot','resource-payment']){
+ for(const kind of ['target','slot','discard','resource-payment']){
   const prompt={promptId:`owner-${you}-${kind}`,playerIndex:you,kind,text:'合成选择',
-   validChoices:kind==='target'?['field-'+you]:kind==='slot'?['0:1']:['resource-'+you],minChoose:1,maxChoose:1,data:{}}
+   validChoices:kind==='target'?['field-'+you]:kind==='slot'?['0:1']:kind==='discard'?['own-'+you]:['resource-'+you],minChoose:1,maxChoose:1,data:{}}
   f.game.prompts=[prompt];f.game.waitingPrompt={playerIndex:1-you,kind:'target',waitingSummary:'对方正在选择'}
   assert.deepEqual(f.board.activeBoardPromptIds.value,[prompt.promptId])
   assert.equal(f.overlay.prompt.value,null,'the board, not the overlay, owns this choice')
@@ -88,6 +95,20 @@ for(const you of [0,1]){
  assert.equal(f.board.routedPromptModal.value,true)
  f.game.waitingPrompt.kind='target'
  checks++
+ const hand={promptId:'hand',kind:'discard',playerIndex:you,text:'弃置1张手牌',validChoices:['own-'+you],minChoose:1,maxChoose:1,data:{}}
+ f.game.prompts=[hand]
+ assert.equal(f.board.handPrompt.value.promptId,'hand')
+ f.props.readOnly=true
+ assert.equal(f.board.handPrompt.value,null)
+ f.props.readOnly=false
+ f.game.players[you].hand[0].hidden=true
+ assert.equal(f.board.handPrompt.value,null)
+ f.game.players[you].hand[0].hidden=false
+ f.game.prompts=[{...hand,playerIndex:1-you}]
+ assert.equal(f.board.handPrompt.value,null)
+ f.game.prompts=[{...hand,validChoices:['own-'+you,'own-'+(1-you)]}]
+ assert.equal(f.board.handPrompt.value,null)
+ checks+=5
  f.game.prompts=[{promptId:'owner-card',playerIndex:you,kind:'card',text:'合成手牌选择',
   validChoices:['hand-card'],minChoose:1,maxChoose:1,data:{}}]
  assert.equal(f.overlay.prompt.value?.promptId,'owner-card')

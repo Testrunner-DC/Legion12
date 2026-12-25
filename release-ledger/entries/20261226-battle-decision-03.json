@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "20261226-battle-decision-03",
+  "date": "2026-12-26",
+  "audience": "players",
+  "title": "手牌弃置与费用支付",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "弃置手牌或用手牌支付费用时，可在原手牌区直接点选。选中的牌会上浮，再点一次即可撤回，确认后才提交。需要额外弃牌时，会提示放弃支付的后果。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/HandArea.vue",
+        "opcgpro-vue/src/l12/game/board/inlineDecision.ts"
+      ]
+    }
+  ]
+}

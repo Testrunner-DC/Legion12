@@ -13,7 +13,7 @@ import { moraleDecisionCopy, promptConsequenceCopy, promptInstructionCopy, promp
 import { canReplaceOwnCoveredCounter, isCounterTacticCard, isHorizontalCardType } from '../cardPresentation'
 import { blackLotusLogoUrl, destructionRoundBackUrl, disasterRoundUrl, factionLogoUrls, godPowerLogoUrl, roundCardUrl, siteBrandIconUrl } from '../specialAssets'
 import { inlinePromptInstruction, inlinePromptPayment, inlinePromptTitle, promptActionText, promptChoiceText } from './board/promptCopy'
-import { damagePreview, decisionKey, lockedIds, reconcileSelection, selectionReady } from './board/inlineDecision'
+import { damagePreview, decisionKey, handDecision, lockedIds, reconcileSelection, selectionReady } from './board/inlineDecision'
 import { battleRank, battleTierLabel, identityLabel, type BattleIdentityBadge } from './board/battleIdentity'
 import { disasterSlotState, isCurrentTrial, isVisibleDisasterCard } from './board/disasterState'
 import { adaptiveBoardToken, useInspectorFloat } from './board/useInspectorFloat'
@@ -741,6 +741,36 @@ const resourceSelectionPrompt = computed(() => presentationPrompts.value.find(pr
 // Resource choices use the board itself, so they bypass PromptOverlay.
 const allowRecordDock = promptDockPrototypeEnabled(typeof location === 'undefined' ? '' : location.search)
 const paymentDock = ref<Record<string,string>>()
+const handDock = ref<Record<string,string>>()
+const handIds = ref<string[]>([])
+const handTask = computed(() => {
+  const prompt = presentationPrompts.value[0]
+  if (!prompt || props.readOnly || props.gmPlacement || props.game.phase === 'Mulligan') return null
+  return handDecision(prompt, controlledPlayerIndex.value,
+    (me.value.hand ?? []).filter(card => canShowCardFace(card)).map(card => card.instanceId))
+})
+const handPrompt = computed(() => handTask.value?.prompt ?? null)
+const handInstruction = computed(() => {
+  const p = handPrompt.value
+  if (!p) return ''
+  if (!handTask.value?.discard) return p.text || promptActionText(p)
+  const count = p.minChoose === p.maxChoose ? p.maxChoose : p.minChoose + '–' + p.maxChoose
+  return (p.kind === 'discard-or-decline' ? '额外弃置 ' : '弃置 ') + count + ' 张手牌'
+})
+const handAlternative = computed(() => {
+  const task = handTask.value
+  if (!task?.alternate) return ''
+  const { prompt, alternate } = task
+  if (alternate === 'decline') return '放弃支付'
+  return promptChoiceText(prompt, alternate, alternate === 'cancel' ? '返回重选' : '跳过')
+})
+const handConsequence = computed(() => {
+  const p = handPrompt.value
+  if (p?.kind === 'discard-cost') return p.presentation?.instruction?.replace(/。请选择1张手牌作为费用。$/, '') || ''
+  if (p?.kind !== 'discard-or-decline') return ''
+  const consequence = p.presentation?.choiceConsequences?.decline || p.presentation?.instruction || '放弃则本次防御无效'
+  return consequence.replace(/^不弃置手牌，/, '放弃则').replace(/^放弃则本次/, '放弃则').replace(/。$/, '')
+})
 const targetDock = ref<Record<string,string>>()
 const fieldDecision = computed(() => {
   const p = boardTargetPrompt.value
@@ -811,7 +841,7 @@ const defenseChoice = computed(() => !hasBlockingPrompt.value && props.game.phas
   && isControlledPlayer(1 - props.game.pendingDefense.attackerPlayer) && !props.readOnly)
 function measureRecordDock() {
   const host = recordPanel.value
-  const rect = allowRecordDock && !mobileLandscapeViewport.value && (resourceSelectionPrompt.value || defenseChoice.value || fieldDecision.value)
+  const rect = allowRecordDock && !mobileLandscapeViewport.value && (resourceSelectionPrompt.value || defenseChoice.value || fieldDecision.value || handPrompt.value)
     && !props.readOnly && host?.isConnected ? host.getBoundingClientRect() : null
   const fits = rect && rect.width >= 132 && rect.height >= 175
   defenseDock.value = !!fits && defenseChoice.value && !resourceSelectionPrompt.value
@@ -821,13 +851,15 @@ function measureRecordDock() {
     maxHeight: rect.height + 'px',
   } : undefined
   paymentDock.value = resourceSelectionPrompt.value ? dock : undefined
+  handDock.value = handPrompt.value ? dock : undefined
+  if (handPrompt.value && !mobileLandscapeViewport.value) boardControlMinimized.value = false
   targetDock.value = fieldDecision.value ? dock : undefined
   if (resourceSelectionPrompt.value && !paymentDock.value && !mobileLandscapeViewport.value)
     boardControlMinimized.value = false
 }
-watch([recordPanel, mobileLandscapeViewport, defenseChoice, resourceSelectionPrompt, fieldDecision, () => props.readOnly], (_, __, cleanup) => {
+watch([recordPanel, mobileLandscapeViewport, defenseChoice, resourceSelectionPrompt, fieldDecision, handPrompt, () => props.readOnly], (_, __, cleanup) => {
   measureRecordDock()
-  if (!recordPanel.value || (!resourceSelectionPrompt.value && !defenseChoice.value && !fieldDecision.value) || typeof ResizeObserver === 'undefined') return
+  if (!recordPanel.value || (!resourceSelectionPrompt.value && !defenseChoice.value && !fieldDecision.value && !handPrompt.value) || typeof ResizeObserver === 'undefined') return
   const observer = new ResizeObserver(measureRecordDock)
   observer.observe(recordPanel.value)
   cleanup(() => observer.disconnect())
@@ -889,21 +921,23 @@ const decisionSlots = computed(() => {
 })
 const boardSlotChoices = computed(() => decisionSlots.value.map(item => item.label).join('、'))
 const minimizedBoardTask = computed(() => {
-  const prompt = boardTargetPrompt.value ?? boardSlotPrompt.value ?? resourceSelectionPrompt.value
+  const prompt = boardTargetPrompt.value ?? boardSlotPrompt.value ?? resourceSelectionPrompt.value ?? handPrompt.value
   if (!prompt) return '恢复当前选择'
   return `${inlinePromptBrief(prompt)}；${inlinePromptRange(prompt)}${inlinePromptPayment(prompt) ? `；${inlinePromptPayment(prompt)}` : ''}`
 })
 const minimizedMoraleTask = computed(() => mobilePaymentPrompt.value
   ? `${inlinePromptBrief(mobilePaymentPrompt.value)}；${inlinePromptRange(mobilePaymentPrompt.value)}${inlinePromptPayment(mobilePaymentPrompt.value) ? `；${inlinePromptPayment(mobilePaymentPrompt.value)}` : ''}`
   : '恢复士气查看')
-const inlineInfoPrompt = computed(() => boardTargetPrompt.value ?? boardSlotPrompt.value ?? resourceSelectionPrompt.value)
+const inlineInfoPrompt = computed(() => boardTargetPrompt.value ?? boardSlotPrompt.value ?? resourceSelectionPrompt.value ?? handPrompt.value)
 function inlinePromptCurrentSummary(prompt: Prompt) {
   if (prompt.promptId === boardTargetPrompt.value?.promptId) return boardTargetSelectionSummary.value
   if (prompt.promptId === boardSlotPrompt.value?.promptId) return `可选位置：${boardSlotChoices.value}`
+  if (prompt === handPrompt.value) return inlinePromptSelectionSummary(prompt, handIds.value)
   return inlinePromptSelectionSummary(prompt, paymentResourceIds.value)
 }
 function inlinePromptBrief(prompt: Prompt, compact = false) {
   const selected = prompt.promptId === boardTargetPrompt.value?.promptId ? boardTargetIds.value.length
+    : prompt === handPrompt.value ? handIds.value.length
     : prompt.promptId === resourceSelectionPrompt.value?.promptId ? paymentResourceIds.value.length : null
   const status = selected === null
     ? battleActionDirectSubmitStatus()
@@ -1004,11 +1038,13 @@ const visibleInlinePromptIds = computed(() => [
   boardTargetPrompt.value?.promptId,
   boardSlotPrompt.value?.promptId,
   resourceSelectionPrompt.value?.promptId,
+  handPrompt.value?.promptId,
 ].filter((promptId): promptId is string => Boolean(promptId)))
 const activeBoardPromptIds = computed(() => [...new Set([
   boardTargetPrompt.value?.promptId,
   boardSlotPrompt.value?.promptId,
   resourceSelectionPrompt.value?.promptId,
+  handPrompt.value?.promptId,
   ...(props.game.prompts ?? []).filter(item => item !== presentationPrompts.value[0]).map(item => item.promptId),
 ].filter((promptId): promptId is string => Boolean(promptId)))])
 const activeBoardPromptId = computed(() => visibleInlinePromptIds.value[0] ?? null)
@@ -1177,6 +1213,7 @@ function followSelection(source: () => Prompt | null, selected: { value: string[
     selected.value = reconcileSelection(source(), keep ? selected.value : [])
   }, { immediate: true })
 }
+followSelection(() => handPrompt.value, handIds)
 followSelection(() => boardTargetPrompt.value, boardTargetIds)
 followSelection(() => resourceSelectionPrompt.value, paymentResourceIds)
 
@@ -1938,19 +1975,44 @@ watch(() => {
     handInspection.value = null
   }
 })
+function pickHandCard(card: Card) {
+  const task = handTask.value
+  const id = card.instanceId
+  if (!task || decisionLocked.value || !task.ids.includes(id) || inlinePromptInfoOpen.value) return
+  focusCard.value = card
+  boardControlMinimized.value = false
+  const locked = lockedIds(task.prompt)
+  if (locked.includes(id)) return
+  if (handIds.value.includes(id)) handIds.value = handIds.value.filter(other => other !== id)
+  else if (task.prompt.maxChoose === 1 && !locked.length) handIds.value = [id]
+  else if (handIds.value.length < task.prompt.maxChoose) handIds.value.push(id)
+}
+function submitHandChoice(alternative = false) {
+  const task = handTask.value
+  if (!task || decisionLocked.value || inlinePromptInfoOpen.value) return
+  const { prompt, alternate } = task
+  if (alternative) {
+    if (alternate) continuePrompt(prompt, { cardInstanceIds: [alternate] })
+  } else if (canConfirmSelection(prompt, handIds.value)) {
+    continuePrompt(prompt, { cardInstanceIds: [...handIds.value] })
+  }
+}
 function selectedHandIdsFor(playerIndex: number) {
   if (props.readOnly) return []
   if (!isControlledPlayer(playerIndex)) return []
+  if (handPrompt.value) return handIds.value
   if (props.game.phase === 'Mulligan') return mulliganIds.value
   if (targetSource.value) return [targetSource.value.instanceId]
   if (!hasBlockingPrompt.value && props.game.phase === 'Defense' && props.game.pendingDefense?.stage === 'DefenseChoice') return defenseIds.value
   return selectedId.value ? [selectedId.value] : []
 }
 function playableHandIdsFor(playerIndex: number) {
+  if (handTask.value && isControlledPlayer(playerIndex)) return handTask.value.ids
   return !props.readOnly && isControlledPlayer(playerIndex) && !freeActionBusy.value ? handPlayableIds.value : []
 }
 function selectHandFor(playerIndex: number, card: Card) {
   if (props.readOnly) { focusCard.value = card; return }
+  if (handPrompt.value?.playerIndex === playerIndex) return pickHandCard(card)
   if (isControlledPlayer(playerIndex)) selectHand(card)
   else focusCard.value = card
 }
@@ -2351,6 +2413,7 @@ function statusTexts(card: Card) {
         <main class="board-center" :class="{ 'timed-board': Boolean(l12State.rankedClock) }" data-l12-game-stage :data-field-decision="fieldDecision && !boardControlMinimized ? true : undefined">
           <HandArea :short-cards="shortCards" v-if="l12State.gmEnabled || showBothHands" class="opponent-hand" :class="{ 'mobile-primary-hand': mobilePrimaryHandPlayerIndex === viewEnemy.playerIndex }" :cards="viewEnemy.hand" :hand-thumbnail="handThumbnail" :player-index="viewEnemy.playerIndex"
             :selected-ids="selectedHandIdsFor(viewEnemy.playerIndex)"
+            :selection-badge="handPrompt?.playerIndex === viewEnemy.playerIndex ? (handTask?.discard ? '弃置' : '已选') : undefined"
             :playable-ids="playableHandIdsFor(viewEnemy.playerIndex)" :dim-unplayable="isControlledPlayer(viewEnemy.playerIndex) && game.phase !== 'Mulligan'"
             :show-play-action="!readOnly && !hasBlockingPrompt && isControlledPlayer(viewEnemy.playerIndex) && isMyMain && !freeActionBusy" :confirm-all-playable="mobileLandscapeViewport" :mobile-layout="mobileLandscapeViewport"
             :revision="game.revision" :placement-id="isControlledPlayer(viewEnemy.playerIndex) ? mobilePlacementId : undefined"
@@ -2531,6 +2594,7 @@ function statusTexts(card: Card) {
             @restore-card="focusHandTile" @select="selectExpandedCard" @inspect="handInspection = $event.instanceId; mobileInspectorOpen = true" />
           <HandArea :short-cards="shortCards" v-if="spectatorLiveView && !showBothHands" class="spectator-hand" :class="{ 'mobile-primary-hand': mobilePrimaryHandPlayerIndex === viewMe.playerIndex }" hidden :count="viewMe.handCount || 0" :player-index="viewMe.playerIndex" />
           <HandArea :short-cards="shortCards" v-else :class="{ 'mobile-primary-hand': mobilePrimaryHandPlayerIndex === viewMe.playerIndex }" :cards="viewMe.hand" :hand-thumbnail="handThumbnail" :player-index="viewMe.playerIndex" :selected-ids="selectedHandIdsFor(viewMe.playerIndex)"
+            :selection-badge="handPrompt?.playerIndex === viewMe.playerIndex ? (handTask?.discard ? '弃置' : '已选') : undefined"
             :playable-ids="playableHandIdsFor(viewMe.playerIndex)" :dim-unplayable="isControlledPlayer(viewMe.playerIndex) && game.phase !== 'Mulligan'"
             :show-play-action="!readOnly && !hasBlockingPrompt && isControlledPlayer(viewMe.playerIndex) && isMyMain && !freeActionBusy" :confirm-all-playable="mobileLandscapeViewport" :mobile-layout="mobileLandscapeViewport"
             :revision="game.revision" :placement-id="isControlledPlayer(viewMe.playerIndex) ? mobilePlacementId : undefined"
@@ -2700,6 +2764,29 @@ function statusTexts(card: Card) {
         <button v-if="mobileLandscapeViewport" class="board-control-minimize" type="button" @click="boardControlMinimized = true">最小化</button>
         <button @click="emit('gmPlacementResolved')">取消</button>
       </div></BattleDockPortal>
+      <Teleport to="body" :disabled="!handDock">
+      <BattleDockPortal lane="context"><div v-if="handTask && handPrompt && !boardControlMinimized" :key="handPrompt.promptId"
+        :inert="inlinePromptInfoOpen" class="board-target-controls inline-prompt-controls hand-decision"
+        :class="{ 'target-docked': handDock }" :style="handDock">
+        <span v-if="mobileLandscapeViewport" class="inline-prompt-brief" role="status">
+          <b>{{ handInstruction }}</b>
+          <em v-if="handPrompt.kind === 'discard-or-decline'">{{ handConsequence }}</em>
+          <b>{{ handIds.length }} / {{ handPrompt.maxChoose }}</b>
+        </span>
+        <section v-else class="target-summary" aria-live="polite">
+          <div class="target-source">
+            <b>{{ handInstruction.startsWith(decisionTitle(handPrompt)) ? '选择手牌' : decisionTitle(handPrompt) }}</b>
+            <small>{{ handIds.length }} / {{ handPrompt.maxChoose }}</small>
+          </div>
+          <strong>{{ handInstruction }}</strong>
+          <span v-if="handConsequence">{{ handConsequence }}</span>
+        </section>
+        <button v-if="mobileLandscapeViewport" ref="inlinePromptInfoTrigger" type="button" @click="openInlinePromptInfo">任务说明</button>
+        <button v-if="mobileLandscapeViewport" class="board-control-minimize" type="button" @click="boardControlMinimized = true">最小化</button>
+        <button v-if="handAlternative" type="button" :disabled="decisionLocked" @click="submitHandChoice(true)">{{ handAlternative }}</button>
+        <button type="button" class="primary" :disabled="!canConfirmSelection(handPrompt, handIds)" @click="submitHandChoice()">{{ handTask.discard ? '确认弃置' : '确认选择' }}</button>
+      </div></BattleDockPortal>
+      </Teleport>
       <Teleport to="body" :disabled="!targetDock">
       <BattleDockPortal lane="context"><div v-if="boardTargetPrompt && !readOnly && !boardControlMinimized" :inert="inlinePromptInfoOpen || mobileMoralePickerOpen" class="board-target-controls inline-prompt-controls"
         :class="{ 'target-docked': targetDock }" :style="targetDock">
@@ -2812,7 +2899,7 @@ function statusTexts(card: Card) {
         class="payment-dock-restore" :style="paymentDock" :title="minimizedBoardTask"
         @click="boardControlMinimized = false">展开 · {{ battleActionSelectionStatus(paymentResourceIds.length, resourceSelectionPrompt.maxChoose) }}</button>
       </Teleport>
-      <BattleDockPortal lane="context"><button v-if="mobileLandscapeViewport && boardControlMinimized && (gmPlacement || boardTargetPrompt || boardSlotPrompt || resourceSelectionPrompt)" class="board-control-restore" type="button" :data-tutorial-action="resourceSelectionPrompt ? 'restore-payment' : undefined" :aria-label="gmPlacement ? '恢复 GM 登场位置选择' : minimizedBoardTask" :title="gmPlacement ? '恢复 GM 登场位置选择' : minimizedBoardTask" @click="boardControlMinimized = false">{{ gmPlacement ? '恢复 GM 选择' : minimizedBoardTask }}</button></BattleDockPortal>
+      <BattleDockPortal lane="context"><button v-if="mobileLandscapeViewport && boardControlMinimized && (gmPlacement || boardTargetPrompt || boardSlotPrompt || resourceSelectionPrompt || handPrompt)" class="board-control-restore" type="button" :data-tutorial-action="resourceSelectionPrompt ? 'restore-payment' : undefined" :aria-label="gmPlacement ? '恢复 GM 登场位置选择' : minimizedBoardTask" :title="gmPlacement ? '恢复 GM 登场位置选择' : minimizedBoardTask" @click="boardControlMinimized = false">{{ gmPlacement ? '恢复 GM 选择' : minimizedBoardTask }}</button></BattleDockPortal>
       <PromptOverlay v-if="replayPromptOverlayMounted" :game="game" :read-only="readOnly" :suppressed-prompt-id="activeBoardPromptId" :suppressed-prompt-ids="activeBoardPromptIds" :source-busy="!!decisionSourceCard && presentationVisualOwnerKeys.has(decisionSourceCard.instanceId)" :suppress-defense-wait="Boolean(combat)" :mulligan-selected-ids="mulliganIds" :busy="l12State.pendingAction" :inspector-visible="modalInspectorVisible" :mobile-layout="mobileLandscapeViewport" :passive-wait-target="passiveWaitTarget"
         ref="promptOverlayRef" :dock-host="recordPanel" :dock-scale="scale"
         @focus-card="focusCard = $event" @auto-focus-card="promptAutoFocusCard = $event" @mulligan-toggle="toggle(mulliganIds, $event)" @mulligan-confirm="freeCommand('mulligan')" @mulligan-keep-all="keepAllMulligan" @minimized-change="promptMinimized = $event" @response-targets-change="responseTargetIds = $event" />
@@ -2913,6 +3000,8 @@ function statusTexts(card: Card) {
 .target-picked small {color:#b3c9c8;font-size:.9em}
 .target-picked em,.target-reading p.target-cost {font-style:normal;color:#ffdb89;font-weight:700}
 .target-reading p {font-size:.94em;margin:0;color:#e0e6df}
+.hand-decision .target-summary strong {font-size:1.28em;line-height:1.4}
+.hand-decision .target-summary span {color:#f1cb86}
 .target-docked button {flex:1 0 5em;min-width:0;width:auto;max-width:none;max-height:none;height:auto;min-height:38px;padding:6px 3px;font-size:.95em;border-color:#657f81;background:#0c1619}
 .target-docked button.primary {flex-grow:2;background:linear-gradient(#86e1df,#64c7cc);border-color:#78d5d7;color:#081618}
 .target-docked button.reset-target {flex-basis:3em}

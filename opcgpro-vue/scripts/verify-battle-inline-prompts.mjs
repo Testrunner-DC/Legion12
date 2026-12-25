@@ -255,6 +255,104 @@ try {
   await checkBounds(page, '.inline-prompt-controls', 1440, 810)
   assert((await page.locator('.inline-prompt-controls').innerText()).includes('指定效果目标'), 'desktop prompt title')
   passed++
+  for (const [width,height] of [[1440,900],[844,390],[568,320],[320,568]]) {
+    await page.setViewportSize({width,height})
+    const bar = page.locator('.hand-decision')
+    const confirm = bar.locator('.primary')
+    const cards = page.locator('.l12-hand .choosing')
+    const pick = i => cards.nth(i).locator('.card-tile').click()
+    async function setup(kind, count, alternate) {
+      await open(page, 'canvas=1&field=full&hand=7&board-target=1', width < 1000)
+      const ids = await page.evaluate(({kind,count,alternate}) => {
+        const game = window.__l12State.game
+        const ids = game.players[game.you].hand.map(card => card.instanceId)
+        game.prompts = [{
+          promptId:'hand-' + kind, playerIndex:game.you, kind, text:'选择手牌',
+          validChoices:ids.slice(1).concat(alternate ? [alternate] : []),
+          minChoose:count, maxChoose:count, choiceLabels:{}, activationId:'payment', step:2,
+          data:alternate === 'cancel' ? {allowCancel:'true'} : count === 1 ? {choiceMode:'instant'} : {},
+          presentation:{title:'手牌选择', situation:'', waitingSummary:'', choiceConsequences:{},
+            instruction:alternate === 'decline' ? '放弃则本次抵挡无效。' : '选择手牌'},
+        }]
+        game.revision++
+        return ids
+      }, {kind,count,alternate})
+      await bar.waitFor()
+      await checkBounds(page,'.hand-decision',width,height)
+      assert.equal(await page.locator('.prompt-choice-panel:visible').count(),0)
+      assert(await confirm.isDisabled())
+      return ids
+    }
+    const ids = await setup('discard-cost',1,'cancel')
+    await pick(0)
+    assert(await confirm.isDisabled(), 'ineligible card')
+    await pick(1)
+    await pick(2)
+    assert.equal(await cards.locator('.hand-choice').count(),1)
+    assert.equal(await cards.nth(2).locator('.hand-choice').innerText(),'弃置')
+    assert(!await sentChoice(page), 'no command before confirmation')
+    await confirm.click()
+    const sent = await sentChoice(page)
+    assert.deepEqual(sent?.cardInstanceIds,[ids[2]])
+    assert.equal(sent?.activationId,'payment')
+    assert.equal(sent?.step,2)
+    passed++
+    await setup('discard-cost',1,'cancel')
+    await pick(2)
+    await bar.getByRole('button',{name:'返回重选'}).click()
+    assert.deepEqual((await sentChoice(page))?.cardInstanceIds,['cancel'])
+    passed++
+    const many = await setup('discard',2)
+    assert.equal(await bar.getByRole('button',{name:'返回重选'}).count(),0)
+    await pick(1)
+    assert(await confirm.isDisabled())
+    await pick(2)
+    await pick(3)
+    assert.equal(await cards.locator('.hand-choice').count(),2)
+    await pick(2)
+    assert(await confirm.isDisabled())
+    await pick(3)
+    if (width < 1000) {
+      await bar.getByRole('button',{name:'最小化'}).click()
+      await page.locator('.board-control-restore').click()
+      await bar.getByRole('button',{name:'任务说明'}).click()
+      await page.locator('.inline-prompt-info-overlay').getByRole('button',{name:'返回选择'}).click()
+    }
+    await page.evaluate(() => {
+      const game = window.__l12State.game
+      game.prompts[0].validChoices.splice(2,1)
+      game.revision++
+    })
+    assert(await confirm.isDisabled(), 'withdrawn choice invalidated')
+    await pick(2)
+    await confirm.click()
+    assert.deepEqual((await sentChoice(page))?.cardInstanceIds,[many[1],many[2]])
+    passed++
+    await setup('discard-or-decline',2,'decline')
+    await pick(1)
+    assert.match(await bar.innerText(),/抵挡无效/)
+    await bar.getByRole('button',{name:'放弃支付'}).click()
+    assert.deepEqual((await sentChoice(page))?.cardInstanceIds,['decline'])
+    passed++
+    await setup('hand-card',1)
+    await pick(1)
+    assert.equal(await cards.nth(1).locator('.hand-choice').innerText(),'已选')
+    assert(!await sentChoice(page))
+    await page.evaluate(() => {
+      const game = window.__l12State.game
+      game.prompts[0].step++
+      game.revision++
+    })
+    assert(await confirm.isDisabled(), 'new step starts empty')
+    await page.evaluate(() => {
+      const game = window.__l12State.game
+      game.prompts[0].data.selectionConstraint = 'distinct-card-names'
+      game.revision++
+    })
+    await bar.waitFor({state:'detached'})
+    await page.locator('.prompt-choice-panel').waitFor()
+    passed++
+  }
   console.log(JSON.stringify({ status: 'passed', cases: passed, viewports }))
 } finally {
   await browser.close()

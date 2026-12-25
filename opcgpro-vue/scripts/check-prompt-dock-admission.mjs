@@ -61,9 +61,13 @@ check('可滚正文和固定文字选项只保留一组可提交按钮',
   && overlaySource.includes(':disabled="!pinTextChoices || !dockOptions"')
   && overlaySource.match(/v-for="choice in primaryChoices"/g)?.length === 1)
 check('独立费用选择支持收起和还原', boardSource.includes('class="payment-fold"')
-  && boardSource.includes('class="payment-dock-restore"') && boardSource.includes('!mobileLandscapeViewport.value && (resourceSelectionPrompt.value || defenseChoice.value || fieldDecision.value)')
+  && boardSource.includes('class="payment-dock-restore"') && boardSource.includes('!mobileLandscapeViewport.value && (resourceSelectionPrompt.value || defenseChoice.value || fieldDecision.value || handPrompt.value)')
   && boardSource.includes('const dock = rect && fits ?')
   && boardSource.includes('paymentDock.value = resourceSelectionPrompt.value ? dock : undefined'))
+check('手牌选择使用同一记录栏并保留移动操作栏',
+  boardSource.includes('handDock.value = handPrompt.value ? dock : undefined')
+  && boardSource.includes('to="body" :disabled="!handDock"')
+  && boardSource.includes('class="board-target-controls inline-prompt-controls hand-decision"'))
 check('普通目标选择使用记录栏，保留移动操作栏和复合费用面板',
   boardSource.includes('targetDock.value = fieldDecision.value ? dock : undefined')
   && boardSource.includes('to="body" :disabled="!targetDock"')

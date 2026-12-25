@@ -15,6 +15,7 @@ const props = defineProps<{
   hidden?: boolean
   handThumbnail?: boolean
   selectedIds?: string[]
+  selectionBadge?: string
   playableIds?: string[]
   showPlayAction?: boolean
   confirmAllPlayable?: boolean
@@ -117,7 +118,7 @@ onBeforeUnmount(() => resizeObserver?.disconnect())
     </template>
     <div v-for="(card, index) in cards" v-else :key="card.instanceId" class="hand-card-wrap" :data-flip-id="card.instanceId"
       :data-tutorial-card-instance="card.instanceId" :[fanStyleKey]="fanStyles[index]"
-      :class="{ placing: placementId === card.instanceId, playable: playableIds?.includes(card.instanceId), selected: selectedIds?.includes(card.instanceId) }">
+      :class="{ choosing: selectionBadge, placing: placementId === card.instanceId, playable: playableIds?.includes(card.instanceId), selected: selectedIds?.includes(card.instanceId) }">
       <BattleDockPortal lane="context">
         <div v-if="showPlayAction && (confirmAllPlayable || card.cardType !== 'legion') && selectedIds?.includes(card.instanceId) && playableIds?.includes(card.instanceId)"
           class="card-context-actions hand-actions" :class="{ 'mobile-action-dock': mobileLayout }">
@@ -129,6 +130,7 @@ onBeforeUnmount(() => resizeObserver?.disconnect())
             @click.stop="gesture.allowPlay($event) && emit('play', card)">打出</button>
         </div>
       </BattleDockPortal>
+      <span v-if="selectionBadge && selectedIds?.includes(card.instanceId)" class="hand-choice">{{ selectionBadge }}</span>
       <CardTile :card="card" :short="shortCards" :hand-thumbnail="handThumbnail" :selected="selectedIds?.includes(card.instanceId)"
         @select="emit('select', card)" @mouseenter="emit('focus', card)" />
     </div>
@@ -139,6 +141,27 @@ onBeforeUnmount(() => resizeObserver?.disconnect())
 /* Reserve real layout space for the selected card's action, fan lift and tilt.
    The clock is in the adjacent normal-flow lane, not an overlay to out-z-index. */
 .l12-hand{box-sizing:border-box;padding-inline:8px}.l12-hand:not(.hidden){height:160px;padding-top:18px;box-sizing:border-box}.l12-hand.opponent-hand:not(.hidden){padding-top:0;padding-bottom:18px;align-items:flex-start}
+.l12-hand .choosing.playable::before {
+  content:'';position:absolute;inset:0;z-index:14;pointer-events:none;
+  border:2px solid #71dbda;box-shadow:0 0 6px #71dbda77;
+}
+.l12-hand .choosing.playable::after {display:none}
+.l12-hand .choosing.selected {--fan-angle:0deg!important;z-index:12}
+.l12-hand .choosing.selected::before {border-color:#ffda83;box-shadow:0 0 8px #ffda8388}
+.l12-hand:not(.mobile-layout) .choosing.selected .hand-choice {font-size:18px}
+.l12-hand:not(.mobile-layout) .choosing.selected::after {
+  content:'✓';position:absolute;display:grid;place-items:center;z-index:16;
+  left:auto;bottom:auto;right:0;top:0;transform:translate(15%,-15%);width:25px;height:25px;
+  color:#261905;background:#ffda83;box-shadow:0 1px 4px #000a;border-radius:50%;font:bold 18px/1 sans-serif;
+}
+.l12-hand:not(.mobile-layout) .choosing.selected:has(+ .choosing.selected)::after {
+  left:30%;right:auto;transform:translate(-50%,-15%);
+}
+.hand-choice {
+  position:absolute;z-index:15;top:50%;left:50%;transform:translate(-50%,-50%);
+  color:#ffdc91;background:#2b1c10f5;border:1px solid #f0c67d;box-shadow:0 2px 8px #000b;
+  padding:.2em .48em;white-space:nowrap;font-size:clamp(11px,1vw,17px);font-weight:bold;pointer-events:none;
+}
 .l12-hand>.hand-card-wrap,.l12-hand>.card-back{margin-left:var(--fan-shift,0)}
 .l12-hand>.hand-card-wrap:not(:first-child),.l12-hand>.card-back:not(:first-child){margin-left:calc(var(--fan-shift,0px) - 7px)}
 .l12-hand.overflowing{justify-content:flex-start;overflow-x:auto;overflow-y:hidden;scrollbar-color:#5f6866 #111516;scrollbar-width:thin}

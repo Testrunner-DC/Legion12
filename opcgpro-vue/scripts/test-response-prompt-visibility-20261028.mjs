@@ -248,6 +248,7 @@ function fixture({ owner = 0, mobile = false, initial = frame(1, [], owner) } = 
     mobileRecordOpen: ref(false), mobileMoralePickerOpen: ref(false), mobileTrialAbilityCard: ref(null),
     mobileTrialAbilityMinimized: ref(false), selectedId: ref(null), mode: ref('play'), playArmed: ref(false),
     defenseIds: ref([]), supportIds: ref([]), inlinePromptInfoOpen: ref(false), closeMobileTrialAbility() {} }
+  board.handPrompt = ref(null)
   board.mobileInspectorOpen = value('board', 'mobileInspectorOpen', board)
   const coordinator = createPresentationSequenceCoordinator(undefined, undefined, () => board.presentationReservationEpoch.value++)
   board.cardPresentationCoordinator = coordinator

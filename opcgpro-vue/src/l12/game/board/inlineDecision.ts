@@ -38,3 +38,20 @@ export function selectionReady(prompt: Prompt, ids: string[]) {
     && new Set(ids).size === ids.length && ids.every(id => selectable(prompt, id))
     && lockedIds(prompt).every(id => ids.includes(id))
 }
+
+// Only relocate decisions that can be expressed entirely by the visible hand.
+// hand-card(s) can mean reveal, deploy or return, so never infer discard from copy.
+export function handDecision(prompt: Prompt | undefined, actor: number, visibleIds: string[]) {
+  if (!prompt || prompt.playerIndex !== actor || prompt.autoClose || prompt.data?.selectionConstraint
+    || !['discard', 'discard-cost', 'discard-or-decline', 'hand-card', 'hand-cards'].includes(prompt.kind)
+    || (prompt.data?.choiceMode && prompt.data.choiceMode !== 'instant')
+    || prompt.minChoose < 1 || prompt.maxChoose < prompt.minChoose) return null
+  const choices = new Set(visibleIds)
+  const alternate = prompt.kind === 'discard-or-decline' ? 'decline'
+    : prompt.data?.allowCancel === 'true' && prompt.validChoices.includes('cancel') ? 'cancel'
+    : prompt.validChoices.includes('skip') ? 'skip' : null
+  const ids = prompt.validChoices.filter(id => id !== alternate)
+  if ((alternate && !prompt.validChoices.includes(alternate)) || ids.some(id => !choices.has(id))
+    || new Set(ids).size < prompt.minChoose || lockedIds(prompt).some(id => !ids.includes(id))) return null
+  return { prompt, ids, alternate, discard: prompt.kind.startsWith('discard') }
+}
