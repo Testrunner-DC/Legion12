@@ -1,5 +1,11 @@
 # Legion12 Bug 修复记录
 
+## 2026-12-26 DIST-1226　安格斯试炼单次封顶与多段伤害计数
+
+- 12 月 26 日用户明确更改 BUG-20261124-d5ca2036 的 11 月 25 日裁定。旧循环把单次推进拆给多张试炼，7/8 加 2 后第二张会变为 1/8。现按单次调用取第一张未完成且未满的试炼，多余点数舍弃，第二张保持 0/8。后续独立推进仍可加到第二张。只记录本次实际进度，封顶不会自动完成试炼。
+- 同型检查覆盖普通及延后触发入口、阵亡、登场、战术和按卡面数值推进。以 AngusSecondTrialTests、SimpleDeathTrialAdvanceTriggerConsistencyTests 及试炼触发检查脚本防回退。
+- 乾坤圈、奥林匹斯 诸神巅原先只显示本次选择，重复点同一军团时需心算。按军团实例汇总服务端已分配份额和本次待确认选择，改选与切换询问自动重算。只显示预计分配，不推算伤害减免或目标离场后的实际兵力。验证见 NezhaRingDistributesAfterDiscard、DivinityEffectLifecycleTests 与 check-damage-preview.mjs。
+
 ## 2026-12-25 CAROUSEL-DRAFT-VERSION-1225　轮播草稿保存误用平台全局版本
 
 - 状态：修复已通过完整前端门禁并完成正式服静态热修（前端修复提交 `039eb3e2b59e2983a655584416eebfc06da792c6`，后端仍为 `f98c984eaa953130f4372b1530f351744037d021`）。

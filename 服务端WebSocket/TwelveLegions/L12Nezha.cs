@@ -221,6 +221,7 @@ public sealed partial class L12GameEngine
                 enemies, 1, 1, "card-effect", item.StackItemId, data: new()
                 {
                     ["action"] = "nezha-allocate", ["portions"] = count.ToString(),
+                    ["damagePerPortion"] = DistributedDamageUnit.ToString(),
                     ["allocations"] = string.Join('|', allocations)
                 });
             return;
@@ -229,13 +230,15 @@ public sealed partial class L12GameEngine
         FinishStackItem(item);
     }
 
+    private const int DistributedDamageUnit = 1000;
+
     private int ResolveDistributedDamage(L12StackItem item, string[] ids, string name)
     {
         var hits = 0;
         foreach (var id in ids)
             if (DeclaredEnemyTarget(item.Controller, id) is { } target)
             {
-                AddTimedModifier(target, -1000, 0, ExpiryAtNextOwnEnd(item.Controller), name);
+                AddTimedModifier(target, -DistributedDamageUnit, 0, ExpiryAtNextOwnEnd(item.Controller), name);
                 hits++;
             }
         return hits;

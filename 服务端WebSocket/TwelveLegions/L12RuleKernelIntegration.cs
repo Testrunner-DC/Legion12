@@ -865,6 +865,16 @@ public sealed partial class L12GameEngine
             ["activationId"] = activation.ActivationId,
             ["activationStep"] = activation.CurrentStep.ToString(),
         };
+        if (activation.Ability == "divinityPower" && step.DeclarationKey?.StartsWith("damageTarget", StringComparison.Ordinal) == true
+            && !step.ValidChoices.Contains("mode:none"))
+        {
+            var portions = activation.SelectionSteps.Select(s => s.DeclarationKey).OfType<string>()
+                .Where(key => key.StartsWith("damageTarget", StringComparison.Ordinal)).ToArray();
+            promptData["damagePerPortion"] = DistributedDamageUnit.ToString();
+            promptData["portions"] = portions.Length.ToString();
+            promptData["allocations"] = string.Join('|', portions.TakeWhile(key => key != step.DeclarationKey)
+                .SelectMany(key => activation.DeclaredValues.GetValueOrDefault(key, [])));
+        }
         if (step.DisplayChoices.Count > 0)
             promptData["displayChoiceIds"] = string.Join('|', step.DisplayChoices);
         foreach (var pair in step.DisabledChoiceReasons)

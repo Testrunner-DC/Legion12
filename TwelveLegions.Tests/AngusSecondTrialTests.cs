@@ -121,10 +121,12 @@ public sealed class AngusSecondTrialTests
         Assert.True(legion.Tapped);
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(2)]
+    [InlineData(4)]
     [Trait("L12Evidence", "bug:BUG-20261124-d5ca2036")]
-    [Trait("L12Evidence", "entry:trial-advance-overflow-carries")]
-    public void OverflowingTrialAdvanceCarriesTheRemainderIntoTheNextTrial()
+    [Trait("L12Evidence", "entry:trial-advance-stops-at-eight")]
+    public void SingleAdvanceStopsAtEightAndNextAdvanceStartsSecondTrial(int points)
     {
         var game = Create(); var player = game.State.Players[0];
         var first = player.SpecialZones.Trials[0]; var second = player.SpecialZones.Trials[1];
@@ -132,13 +134,19 @@ public sealed class AngusSecondTrialTests
         // 隔离安格斯自身的可选符文触发（另有覆盖）。
         player.UsedAbilities.Add($"trigger:angus-trial-rune:{game.State.TurnSerial}");
 
-        typeof(L12GameEngine).GetMethod("AdvanceTrial", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .Invoke(game, [0, 4, first]);
+        var advance = typeof(L12GameEngine).GetMethod("AdvanceTrial", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        advance.Invoke(game, [0, points, first]);
 
-        // 7 + 4：第一张只吃 1 点补满到 8，剩下 3 点必须结转到第二张，而不是被吞掉。
         Assert.Equal(8, first.TrialProgress);
-        Assert.Equal(3, second.TrialProgress);
+        Assert.Equal(0, second.TrialProgress);
+        Assert.Equal(8, player.SpecialZones.TrialLevel);
         Assert.False(first.TrialCompleted);
+        Assert.Contains("7 → 8", Assert.Single(game.State.Events, entry => entry.Type == "trial").Text);
+
+        advance.Invoke(game, [0, 2, first]);
+        Assert.Equal(8, first.TrialProgress);
+        Assert.Equal(2, second.TrialProgress);
+        Assert.Equal(2, player.SpecialZones.TrialLevel);
         Assert.Contains(game.State.Events, entry => entry.Type == "trial"
             && entry.Text.Contains(second.Name, StringComparison.Ordinal));
     }

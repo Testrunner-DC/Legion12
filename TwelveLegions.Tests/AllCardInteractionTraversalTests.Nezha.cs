@@ -201,7 +201,15 @@ public sealed partial class AllCardInteractionTraversalTests
                 Assert.DoesNotContain("invalid", prompt.ValidChoices);
                 return ["pay"];
             }
-            if (prompt.Data.GetValueOrDefault("action") == "nezha-allocate") return [++hits <= 3 ? "a" : "b"];
+            if (prompt.Data.GetValueOrDefault("action") == "nezha-allocate")
+            {
+                Assert.Equal("1000", prompt.Data["damagePerPortion"]);
+                Assert.Equal("board-target", prompt.Data["choiceMode"]);
+                Assert.Equal("4", prompt.Data["portions"]);
+                Assert.Equal(string.Join('|', Enumerable.Repeat("a", hits)), prompt.Data["allocations"]);
+                Assert.Equal(before, a.Troops);
+                return [++hits <= 3 ? "a" : "b"];
+            }
             return null;
         });
         Assert.Equal(4, hits);

@@ -42,6 +42,7 @@ const props = defineProps<{
   active?: boolean
   targetableIds?: string[]
   selectedTargetIds?: string[]
+  damageByTarget?: ReadonlyMap<string, number>
   responseTargetIds?: string[]
   masterTargetable?: boolean
   attackableIds?: string[]
@@ -309,6 +310,8 @@ function isResponseTarget(card: Card | null) {
 }
 function slotAccessibilityLabel(row: number, slot: number, card: Card | null) {
   const location = battlefieldSlotLabel(props.side === 'my' ? 'self' : 'opponent', row, slot)
+  const assigned = card && props.damageByTarget?.get(card.instanceId)
+  if (assigned) return `${location}，预分配伤害 ${assigned}`
   if (isResponseTarget(card)) return `${location}，当前效果目标`
   if (props.selectedTargetIds?.includes(card?.instanceId ?? '')) return `${location}，已选择`
   if (props.targetableIds?.includes(card?.instanceId ?? '')) return `${location}，可选择`
@@ -667,6 +670,9 @@ onBeforeUnmount(() => {
                 @mouseenter="emit('focus', hiddenRevealCard?.instanceId === player.field[row][slot]!.instanceId ? hiddenRevealCard : player.field[row][slot]!)">
                 <template v-if="$slots.attachments" #attachments="{ card }"><slot name="attachments" :card="card" /></template>
               </CardTile>
+              <span v-if="damageByTarget?.has(player.field[row][slot]!.instanceId)" class="damage-preview" aria-hidden="true">
+                <span>分配</span>{{ damageByTarget.get(player.field[row][slot]!.instanceId) }}
+              </span>
             </template>
             <span v-else>{{ ['左格', '中格', '右格'][slot] }}</span>
           </div>
@@ -805,6 +811,15 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.formation-slot.prompt-selected:has(.damage-preview)::after { top:auto; bottom:0; transform:none }
+.damage-preview {
+  position:absolute; z-index:13; top:35%; left:50%; transform:translate(-50%,-50%);
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:center; column-gap:4px;
+  width:max-content; max-width:96%; box-sizing:border-box; padding:3px 5px;
+  pointer-events:none; background:#32170d; border:1px solid #ffc780; border-radius:5px;
+  color:#ffe1a8; box-shadow:0 2px 6px #000b; font-size:var(--l12-board-copy,13px);
+  font-weight:900; font-variant-numeric:tabular-nums; line-height:1.15;
+}
 /* Only the physical face yields to an animation. Keep count, health, frame
    and click targets in place, including the graveyard reader. */
 .pile.face-in-motion > .pile-card,
