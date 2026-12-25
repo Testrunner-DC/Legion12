@@ -28,7 +28,7 @@ internal sealed record LongChainAllCardEvidence(
 
 /// <summary>
 /// LC-02 的全卡轻量 A/B 与生命周期代表深度 A/B/C 编排器。
-/// A 连续执行；B 在真实切点从检查点重建；C 仅用于 78 个生命周期代表的 Journal V2 重建。
+/// A 连续执行；B 在真实切点从检查点重建；C 用于生命周期代表、新卡和按需全卡 Journal V2 重建。
 /// </summary>
 internal static class LongChainAllCardHarness
 {
@@ -74,7 +74,7 @@ internal static class LongChainAllCardHarness
     }
 
     internal static async Task<LongChainAllCardEvidence> RunAsync(
-        LongChainAllCardCase testCase, string? profileId = null, bool journal = false)
+        LongChainAllCardCase testCase, string? profileId = null, bool journal = false, bool crossTurns = false)
     {
         var definition = Catalog.Cards[testCase.CardId];
         var primary = CreateGame(definition, testCase.Seed);
@@ -231,6 +231,28 @@ internal static class LongChainAllCardHarness
             await DrainPrompts(primary, ApplyPlayer, "focus");
             ValidateFocusPostcondition(definition, primary);
             Reconnect("after-focus");
+
+            if (crossTurns)
+            {
+                AssertPrivacy(primary, testCase, profileId, commands, cutpoints);
+                for (var turn = 1; turn <= 2; turn++)
+                {
+                    var label = $"turn-{turn}";
+                    if (primary.State.PendingDefense is { } defense)
+                    {
+                        await ApplyPlayer(label + "-defend", 1 - defense.AttackerPlayer, new L12Command("resolveDefense"));
+                        await DrainPrompts(primary, ApplyPlayer, label + "-defend");
+                    }
+                    var serial = primary.State.TurnSerial;
+                    await ApplyPlayer(label + "-end", primary.State.ActivePlayer, new L12Command("endTurn"));
+                    Reconnect(label + "-after-command");
+                    await DrainPrompts(primary, ApplyPlayer, label);
+                    if (primary.State.TurnSerial != serial + 1 || primary.State.Phase != L12Phase.Main)
+                        Fail(label, $"未返回新回合主要阶段：{serial} -> {primary.State.TurnSerial} / {primary.State.Phase}");
+                    Reconnect(label + "-settled");
+                    AssertPrivacy(primary, testCase, profileId, commands, cutpoints);
+                }
+            }
 
             var stale = new L12Command("resolvePrompt", PromptId: "lc02-never-issued", Choice: "pass");
             await ApplyPlayer("rejected-out-of-order", 1, stale, false);
@@ -647,6 +669,8 @@ internal static class LongChainAllCardHarness
         {
             var left = expected.EnumerateObject().ToDictionary(item => item.Name, item => item.Value);
             var right = actual.EnumerateObject().ToDictionary(item => item.Name, item => item.Value);
+            if (left.Count == right.Count && left.Keys.ToHashSet().SetEquals(right.Keys) && !left.Keys.SequenceEqual(right.Keys))
+                return $"首个差异 {path}: property order [{string.Join(",", left.Keys)}] vs [{string.Join(",", right.Keys)}]";
             foreach (var name in left.Keys.Union(right.Keys).Order(StringComparer.Ordinal))
             {
                 if (!left.TryGetValue(name, out var l) || !right.TryGetValue(name, out var r)) return $"首个差异 {path}.{name}: missing";

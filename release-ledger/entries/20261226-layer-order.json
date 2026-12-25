@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "20261226-layer-order",
+  "date": "2026-12-26",
+  "audience": "players",
+  "title": "跨回合持续兵力加成的重连校验",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "修复多种持续兵力加成并存时，其中一项随回合切换重新生效，可能导致重连后对局状态校验不一致的问题。",
+      "paths": ["服务端WebSocket/TwelveLegions/RuleKernel.cs"]
+    }
+  ]
+}

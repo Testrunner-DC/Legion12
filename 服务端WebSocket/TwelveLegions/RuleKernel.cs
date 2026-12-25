@@ -139,6 +139,7 @@ public static partial class L12DerivedStats
             .Sum(RemainingTroopsBonus);
         var oldPenalty = card.ContinuousTroopsPenalty;
         var unabsorbedLoss = 0;
+        var removedLayer = false;
         foreach (var key in card.ContinuousTroopsBonusLayers.Keys
                      .Concat(bonuses.Keys).Distinct(StringComparer.Ordinal).ToArray())
         {
@@ -155,7 +156,7 @@ public static partial class L12DerivedStats
             {
                 if (oldLayer?.GrantId is not null)
                     RetireTroopsAbsorptions(card, "continuous", oldLayer.GrantId, key);
-                card.ContinuousTroopsBonusLayers.Remove(key);
+                removedLayer |= card.ContinuousTroopsBonusLayers.Remove(key);
                 continue;
             }
             var reductions = oldLayer?.ReductionConsumed ?? 0;
@@ -177,6 +178,11 @@ public static partial class L12DerivedStats
                 GrantId = oldLayer?.GrantId ?? (reductionProtocol ? NextTroopsLayerId(card) : null),
             };
         }
+
+        // A checkpoint preserves live entries in enumeration order, but not vacant slots.
+        // Repack on removal so later grants append identically after a reconnect.
+        if (removedLayer)
+            card.ContinuousTroopsBonusLayers = new(card.ContinuousTroopsBonusLayers, StringComparer.Ordinal);
 
         if (unabsorbedLoss > 0)
             RetireSharedContinuousConsumption(card, unabsorbedLoss);

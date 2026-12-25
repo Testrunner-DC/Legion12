@@ -54,10 +54,15 @@ public sealed class LongChainAllCardCoverageTests
     [Trait("L12Evidence", "lc02-all-card-checkpoint-replay")]
     public async Task EveryCardSurvivesTwoCheckpointCutpoints(LongChainAllCardCase testCase)
     {
-        var evidence = await LongChainAllCardHarness.RunAsync(testCase);
-        Assert.True(evidence.AcceptedSteps >= 6);
+        // Always replay the new cards from the journal. Opt in to the slower full-catalog pass.
+        var journal = testCase.CardId is "EX02-0001" or "S03-01M1" or "S03-01S1" or "S03-01S2" or "S03-01S3"
+            || Environment.GetEnvironmentVariable("L12_LONG_CHAIN_JOURNAL_ALL") == "1";
+        var evidence = await LongChainAllCardHarness.RunAsync(testCase, journal: journal, crossTurns: true);
+        if (journal)
+            Assert.Contains($"journal-sequence-{evidence.AcceptedSteps + evidence.RejectedSteps}", evidence.Cutpoints);
+        Assert.True(evidence.AcceptedSteps >= 8);
         Assert.True(evidence.RejectedSteps >= 3);
-        Assert.True(evidence.Cutpoints.Length >= 3);
+        Assert.Contains("turn-2-settled", evidence.Cutpoints);
         Assert.False(string.IsNullOrWhiteSpace(evidence.FocusEvidence));
     }
 }
