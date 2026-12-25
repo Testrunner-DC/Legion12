@@ -235,12 +235,15 @@ public sealed partial class L12GameEngine
     private int ResolveDistributedDamage(L12StackItem item, string[] ids, string name)
     {
         var hits = 0;
-        foreach (var id in ids)
-            if (DeclaredEnemyTarget(item.Controller, id) is { } target)
-            {
-                AddTimedModifier(target, -DistributedDamageUnit, 0, ExpiryAtNextOwnEnd(item.Controller), name);
-                hits++;
-            }
+        // Selection and invalid-target reporting count portions. A lethal replacement
+        // cancels the full contribution of this resolution to one legion.
+        foreach (var group in ids.GroupBy(id => id, StringComparer.Ordinal))
+        {
+            if (DeclaredEnemyTarget(item.Controller, group.Key) is not { } target) continue;
+            var portions = group.Count();
+            AddTimedModifier(target, -DistributedDamageUnit * portions, 0, ExpiryAtNextOwnEnd(item.Controller), name);
+            hits += portions;
+        }
         return hits;
     }
 

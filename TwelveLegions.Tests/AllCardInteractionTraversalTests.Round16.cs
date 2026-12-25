@@ -9,11 +9,19 @@ public sealed partial class AllCardInteractionTraversalTests
     // Keep one continuous engine as the reference. Only the second engine reconnects.
     private sealed class ReconnectingPair(L12GameEngine live)
     {
-        private L12GameEngine copy = RestoreInteraction(live);
+        private L12GameEngine copy = RestoreWithReport(live);
+
+        private static L12GameEngine RestoreWithReport(L12GameEngine source)
+        {
+            var restored = RestoreInteraction(source);
+            // MatchRecorder persists the optional report separately from the authoritative state.
+            restored.RestoreReport(source.EncodeReport());
+            return restored;
+        }
 
         public void Step(int actor, L12Command command, bool accept = true)
         {
-            copy = RestoreInteraction(copy);
+            copy = RestoreWithReport(copy);
             var before = accept ? null : live.SerializeFullState();
             var a = live.Handle(actor, command);
             var b = copy.Handle(actor, command);
@@ -23,6 +31,7 @@ public sealed partial class AllCardInteractionTraversalTests
             if (!accept) Assert.Equal(before, live.SerializeFullState());
             Assert.Equal(live.SerializeFullState(), copy.SerializeFullState());
             Assert.Equal(live.ComputeStateHash(), copy.ComputeStateHash());
+            Assert.Equal(live.EncodeReport(), copy.EncodeReport());
             Assert.Equal(live.RandomState, copy.RandomState);
             Assert.Equal(live.RandomDrawCount, copy.RandomDrawCount);
             Assert.Equal(live.CardFactSignalSequence, copy.CardFactSignalSequence);
@@ -53,16 +62,16 @@ public sealed partial class AllCardInteractionTraversalTests
         }
     }
 
-    private static L12GameEngine Round16Game(int actor)
+    private static L12GameEngine Round16Game(int actor, string master = "S03-01M1")
     {
         var deck = Catalog.DeckAt(0);
-        var nezha = new L12PresetDeckDefinition
+        var actorDeck = new L12PresetDeckDefinition
         {
-            Name = "第十六轮", MasterId = "S03-01M1", CardIds = [.. deck.CardIds],
+            Name = "换座对抗", MasterId = master, CardIds = [.. deck.CardIds],
             MoraleIds = [.. deck.MoraleIds], SpecialIds = [.. deck.SpecialIds]
         };
         var game = new L12GameEngine(Catalog, $"interaction-round16-{actor}", "R16", 122616,
-            ["甲", "乙"], actor == 0 ? [nezha, deck] : [deck, nezha], skipPreparation:true,
+            ["甲", "乙"], actor == 0 ? [actorDeck, deck] : [deck, actorDeck], skipPreparation:true,
             disasterMode:"none", autoPassEmptyResponses:true, concealHiddenResponseAvailability:false,
             stateFormatVersion:L12PersistenceContract.CurrentStateFormatVersion);
         game.State.ActivePlayer = game.State.FirstPlayer = actor;

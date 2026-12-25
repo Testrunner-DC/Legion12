@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "20261226-allocation-damage",
+  "date": "2026-12-26",
+  "audience": "players",
+  "title": "乾坤圈和奥林匹斯 诸神巅的伤害分配",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "〈乾坤圈〉和〈奥林匹斯 诸神巅〉同一次发动分给同一军团的伤害合计结算。〈海伦〉弃牌代替阵亡时，会抵消这次分给她的全部伤害，保留此前的伤害与减兵。",
+      "paths": ["服务端WebSocket/TwelveLegions/L12Nezha.cs"]
+    }
+  ]
+}
