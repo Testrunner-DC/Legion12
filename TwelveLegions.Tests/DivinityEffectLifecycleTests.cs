@@ -395,6 +395,11 @@ public sealed class DivinityEffectLifecycleTests
         {
             Assert.True(allocationIndex < allocations.Length,
                 "伤害声明请求超过卡面规定的6份1000兵力伤害");
+            var data = Assert.Single(game.State.PendingPrompts).Data;
+            Assert.Equal("1000", data["damagePerPortion"]);
+            Assert.Equal("board-target", data["choiceMode"]);
+            Assert.Equal("6", data["portions"]);
+            Assert.Equal(string.Join('|', allocations.Take(allocationIndex)), data["allocations"]);
             Resolve(game, allocations[allocationIndex++]);
         }
         Assert.Single(game.State.EffectStack);

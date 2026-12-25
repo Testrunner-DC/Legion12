@@ -13,7 +13,7 @@ import { promptConsequenceCopy, promptInstructionCopy, promptPaymentCopy, prompt
 import { canReplaceOwnCoveredCounter, isCounterTacticCard, isHorizontalCardType } from '../cardPresentation'
 import { blackLotusLogoUrl, destructionRoundBackUrl, disasterRoundUrl, factionLogoUrls, godPowerLogoUrl, roundCardUrl, siteBrandIconUrl } from '../specialAssets'
 import { inlinePromptInstruction, inlinePromptPayment, inlinePromptTitle, promptActionText, promptChoiceText } from './board/promptCopy'
-import { decisionKey, lockedIds, reconcileSelection, selectionReady } from './board/inlineDecision'
+import { damagePreview, decisionKey, lockedIds, reconcileSelection, selectionReady } from './board/inlineDecision'
 import { battleRank, battleTierLabel, identityLabel, type BattleIdentityBadge } from './board/battleIdentity'
 import { disasterSlotState, isCurrentTrial, isVisibleDisasterCard } from './board/disasterState'
 import { adaptiveBoardToken, useInspectorFloat } from './board/useInspectorFloat'
@@ -711,9 +711,12 @@ const boardTargetPrompt = computed(() => {
   }) ?? null
 })
 const boardTargetableIds = computed(() => boardTargetPrompt.value?.validChoices.filter(id => id !== 'skip') ?? [])
+const distribution = computed(() => props.readOnly ? null : damagePreview(boardTargetPrompt.value, boardTargetIds.value))
 const boardTargetSelectionSummary = computed(() => {
   const prompt = boardTargetPrompt.value
   if (!prompt) return ''
+  const preview = distribution.value
+  if (preview) return `分配预览 ${preview.assigned} / ${preview.total} · 剩余 ${preview.remaining}`
   return inlinePromptSelectionSummary(prompt, boardTargetIds.value)
 })
 const boardSlotPrompt = computed(() => presentationPrompts.value.find(prompt =>
@@ -829,6 +832,8 @@ function inlinePromptBrief(prompt: Prompt, compact = false) {
   if (compact) {
     if (boardInteractionSuspended.value) return '选择已暂停'
     if (l12State.pendingAction) return '等待服务器确认'
+    if (prompt === boardTargetPrompt.value && distribution.value)
+      return `剩余 ${distribution.value.remaining}`
     if (selected === null) return battleActionDirectSubmitStatus()
     return prompt.maxChoose === 0 ? status : `已选 ${selected}/${prompt.maxChoose}`
   }
@@ -2295,6 +2300,7 @@ function statusTexts(card: Card) {
               :selection-mode="selectionModeFor(viewEnemy.playerIndex)" :targetable-ids="targetableIdsFor(viewEnemy.playerIndex)"
               :prompt-slot-ids="boardSlotTargetPlayerIndex === viewEnemy.playerIndex ? (boardSlotPrompt?.validChoices ?? []) : []"
               :attackable-ids="isControlledPlayer(viewEnemy.playerIndex) ? attackableIds : []" :response-playable-ids="isControlledPlayer(viewEnemy.playerIndex) ? responsePlayableIds : []"
+              :damage-by-target="distribution?.byTarget"
               :selected-target-ids="boardTargetIds" :public-target-ids="declaredPublicTargetIds" :response-target-ids="responseTargetIds"
               :can-activate-osiris="isControlledPlayer(viewEnemy.playerIndex) && canActivateOsiris"
               :osiris-victory-disabled-reason="osirisVictoryDisabledReason"
@@ -2405,6 +2411,7 @@ function statusTexts(card: Card) {
               :selection-mode="selectionModeFor(viewMe.playerIndex)" :targetable-ids="targetableIdsFor(viewMe.playerIndex)"
               :prompt-slot-ids="boardSlotTargetPlayerIndex === viewMe.playerIndex ? (boardSlotPrompt?.validChoices ?? []) : []"
               :attackable-ids="isControlledPlayer(viewMe.playerIndex) ? attackableIds : []" :response-playable-ids="isControlledPlayer(viewMe.playerIndex) ? responsePlayableIds : []"
+              :damage-by-target="distribution?.byTarget"
               :selected-target-ids="boardTargetIds" :public-target-ids="declaredPublicTargetIds" :response-target-ids="responseTargetIds" :payment-choice-ids="readOnly ? undefined : paymentChoiceIds" :payment-selected-ids="mobileLandscapeViewport ? selectedPaymentIds : paymentResourceIds" :mobile-morale-picker="mobileMoralePickerEnabled"
               :can-activate-osiris="isControlledPlayer(viewMe.playerIndex) && canActivateOsiris"
               :osiris-victory-disabled-reason="osirisVictoryDisabledReason"
@@ -2599,6 +2606,7 @@ function statusTexts(card: Card) {
       <BattleDockPortal lane="context"><div v-if="boardTargetPrompt && !readOnly && !boardControlMinimized" class="board-target-controls inline-prompt-controls">
         <span v-if="mobileLandscapeViewport" class="inline-prompt-brief" role="status" :title="inlinePromptBrief(boardTargetPrompt)">
           <b>{{ decisionTitle(boardTargetPrompt) }}</b>
+          <em v-if="distribution">预览 {{ distribution.assigned }}/{{ distribution.total }}</em>
           <em v-if="inlinePromptPayment(boardTargetPrompt)">{{ inlinePromptPayment(boardTargetPrompt) }}</em>
           <b>{{ inlinePromptBrief(boardTargetPrompt, true) }}</b>
         </span>

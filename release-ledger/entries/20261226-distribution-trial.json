@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "20261226-distribution-trial",
+  "date": "2026-12-26",
+  "audience": "players",
+  "title": "伤害分配预览与安格斯试炼推进",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "使用〈乾坤圈〉和〈奥林匹斯 诸神巅〉分配伤害时，军团上会显示累计分配量，操作栏会显示剩余伤害。预览包含当前点选的目标，确认前可以改选。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/PlayerMat.vue",
+        "opcgpro-vue/src/l12/game/board/inlineDecision.ts",
+        "服务端WebSocket/TwelveLegions/L12Nezha.cs",
+        "服务端WebSocket/TwelveLegions/L12RuleKernelIntegration.cs"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "安格斯的试炼单次推进最多到当前这张的 8/8。多出的点数不结转，下次独立推进才会加到下一张未满的试炼。",
+      "paths": ["服务端WebSocket/TwelveLegions/L12S2FactionEffects.cs"]
+    }
+  ]
+}
