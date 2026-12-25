@@ -1,5 +1,12 @@
 # 十二军团任务台账
 
+## 2026-12-25 CAROUSEL-DRAFT-VERSION-1225　轮播草稿保存版本协议误判
+
+- [x] 定位：后台首页轮播保存的 12 条生产 `content.draft.save` 命令在写入前因 `expected-version-mismatch` 失败，提交内容行版本 33，服务端普通内容却按平台全局版本 89883 预检；回基重放仍送 33，故每次重试都失败，未覆盖任何草稿或已发布内容。
+- [x] 修复：`platform.ts` 仅对 `rules.center` / `rules.rulings` 发送内容行版本并保留一次回基；普通站点内容沿用旧协议不携带 expectedVersion；`AdminSiteContentPanel.vue` 首页保存不再传条目版本。补策略行为断言、源码契约与旧协议边界核对。
+- [x] 本地验证：`check-platform-request-reliability.mjs` 81/81、`check-l12-connection-recovery.mjs` 53/53、`test-platform-site-content-contracts.mjs`、UI 契约 383 项、类型检查与双构建（完整前端构建结果见发布记录）；不改后端、不迁移数据。
+- [ ] 热修发布结果与独立公网读回在本批收口时补记；用户要求不能热修则不发布。
+
 ## 2026-12-25 JOINT-1225-0500　整合协作成果并依次发布双服
 
 - [x] 冻结候选 `f98c984eaa953130f4372b1530f351744037d021`（承继 TAUNT-1224 及此前全部已整合协作成果）。完整 Release：规则 9,759/9,759、平台 3,694/3,694、UI 契约 383 项、类型检查、正式/测试双构建均通过，零跳过；manifest SHA256 `F0A5BEA9001EEB41E2BE8F7B77AB2783A64E2EE2DCA6BEBBCF10ED394912FEE4`，运行包 SHA256 `b68a2b7c609b5656624a78b4114053f2aaa78d7262c2d970846669f7c829fd2c`，入口 index SHA256 `c56879a523da0fa1ead27bd77c7c6bbdbc4d9ac03568399d7024eb3acf0de139`。正式与测试只读 dry-run 均通过。

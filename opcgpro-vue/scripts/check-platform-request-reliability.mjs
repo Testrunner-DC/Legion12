@@ -252,6 +252,23 @@ let checks = 0
 }
 
 const platform = fs.readFileSync(new URL('../src/l12/platform.ts', import.meta.url), 'utf8')
+const siteContentPanel = fs.readFileSync(new URL('../src/l12/site/AdminSiteContentPanel.vue', import.meta.url), 'utf8')
+const draftVersionHelpers = platform.replace(/\r\n/g, '\n').match(/function contentDraftUsesEntryVersion\(key: string\) \{[\s\S]*?\n\}\n+function contentDraftExpectedVersion\(key: string, expectedVersion\?: number\) \{[\s\S]*?\n\}/)
+assert(draftVersionHelpers); checks += 1
+const draftVersionJavaScript = ts.transpileModule('export ' + draftVersionHelpers[0].replace(/\nfunction contentDraftExpectedVersion/, '\nexport function contentDraftExpectedVersion'), {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+}).outputText
+const { contentDraftUsesEntryVersion, contentDraftExpectedVersion } = await import(
+  `data:text/javascript;base64,${Buffer.from(draftVersionJavaScript).toString('base64')}`
+)
+for (const key of ['rules.center', 'rules.rulings']) {
+  assert.equal(contentDraftUsesEntryVersion(key), true); checks += 1
+  assert.equal(contentDraftExpectedVersion(key, 33), 33); checks += 1
+}
+for (const key of ['home.composition', 'home.headline', 'rules.notice', 'site.legal']) {
+  assert.equal(contentDraftUsesEntryVersion(key), false); checks += 1
+  assert.equal(contentDraftExpectedVersion(key, 33), undefined); checks += 1
+}
 const serverRoot = new URL('../../服务端WebSocket/TwelveLegions/', import.meta.url)
 const serverConflictText = fs.readdirSync(serverRoot, { withFileTypes: true })
   .filter(entry => entry.isFile() && entry.name.endsWith('.cs'))
@@ -275,6 +292,10 @@ assert(platform.includes('async function saveContentDraftWithRecovery')); checks
 assert(platform.includes('async function saveContentDraftBatchWithRecovery')); checks += 1
 assert(platform.includes("const idempotencyKey = commandKey('draft-rebase')")
   || platform.includes("idempotencyKey = commandKey('draft-rebase')")); checks += 1
+assert(platform.includes('contentDraftExpectedVersion(key, expectedVersion)')); checks += 1
+assert(platform.includes('if (!usesEntryVersion || !isContentVersionConflict(error)) throw error')); checks += 1
+assert(siteContentPanel.includes('adminApi.saveContentDraft(homeCompositionKey, serializeHomeComposition(composition))')); checks += 1
+assert(!siteContentPanel.includes('saveContentDraft(homeCompositionKey, serializeHomeComposition(composition), contentEntries')); checks += 1
 assert(platform.includes('Math.min(reliability.maxAttempts ?? PLATFORM_READ_MAX_ATTEMPTS, PLATFORM_READ_MAX_ATTEMPTS)')); checks += 1
 assert(platform.includes('Math.min(reliability.timeoutMs ?? maximumTimeoutMs, maximumTimeoutMs)')); checks += 1
 assert(!platform.includes('dedupe?: boolean')); checks += 1

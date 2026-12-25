@@ -1,5 +1,15 @@
 # Legion12 Bug 修复记录
 
+## 2026-12-25 CAROUSEL-DRAFT-VERSION-1225　轮播草稿保存误用平台全局版本
+
+- 状态：修复完成，定向回归通过；完整前端门禁与静态热修发布结果待本批收口补记。
+- 现象：修改首页轮播后保存提示“检测到并发更新，未覆盖最新数据；请继续编辑并重新提交当前变更”（关联 ID f6db809b-58be-47e3-9b84-28b101cae046）。14:35–14:40 生产 12 条 `content.draft.save` 均在写入前因 `expected-version-mismatch` 失败，提交 expectedVersion=33；首页条目的内容行版本为 33，平台全局版本为 89883。草稿与已发布首页均未被覆盖。无玩家对局 matchId，本问题与对局无关。
+- 根因：`/api/admin/content/{key}/draft` 旧协议只对 `rules.center` / `rules.rulings` 使用内容行版本，其他站点草稿按平台全局版本校验、写入时沿用最后草稿生效。前端 `saveContentDraftWithRecovery` 对所有 key 都传内容行版本；409 回基重读后仍重放条目版本，故对 `home.composition` 必然再次冲突。`AdminSiteContentPanel` 首页保存也直接传了条目版本。
+- 同型扫描：前端 `saveContentDraft` 调用点只有首页编排与规则资料/裁定面板；规则单条与批量均以内容行版本校验并保留一次回基，批量草稿路径由 `SaveContentDraftBatch` 逐项校验，现有行为正确保持。旧 `/api/admin` 协议、其他资源版本保护、平台全局版本约束均不改。
+- 改动：`platform.ts` 内联策略函数，仅规则资料/裁定携带 expectedVersion 且允许一次 409 回基；普通站点内容初始不发送 expectedVersion，也不进入条目版本回基。`AdminSiteContentPanel.vue` 首页保存不再传条目版本。`check-platform-request-reliability.mjs` 增加策略行为断言及源码契约，锁定首页不传条目版本、规则键仍带版本。
+- 回归：`check-platform-request-reliability.mjs` 81/81，`check-l12-connection-recovery.mjs` 53/53，`test-platform-site-content-contracts.mjs` 通过，`check-ui-contracts.mjs` 383 项通过；完整前端类型检查、正式与 testrun 双构建见本批发布记录。旧协议后端测试 `V1AndLegacyRoutesUseDirectContentCommandsAndAuditContracts` 仍以平台全局版本保存普通内容，不改接口。
+- 回滚：整体回退本次前端保存封装、首页调用及回归守卫并重建上一个已验静态入口；不改数据库、不删草稿、不切后端、不改维护与玩家日志。
+
 ## 2026-12-24 TAUNT-1224　火尖枪与贯穿的发动提示
 
 - 用户裁定。火尖枪可在有挑衅时发动，次数照常消耗。结算时仍有挑衅，不改打军团，不建立主宰进攻。赵云发动前提示贯穿会失败，选择发动仍支付。平阳昭公主的下一次伤害替换不适用于衍生卡。

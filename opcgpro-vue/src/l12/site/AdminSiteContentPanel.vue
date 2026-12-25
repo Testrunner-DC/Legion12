@@ -241,7 +241,7 @@ async function saveHome(show = true) {
   if (!canDraft.value) { showNotice('当前账号没有保存内容草稿的权限'); return false }
   const result = await runMutation('site-content:home', async () => {
     try {
-      const entry = await adminApi.saveContentDraft(homeCompositionKey, serializeHomeComposition(composition), contentEntries[homeCompositionKey]?.version)
+      const entry = await adminApi.saveContentDraft(homeCompositionKey, serializeHomeComposition(composition))
       contentEntries[homeCompositionKey] = entry
       if (show) showNotice('首页编排草稿已保存，线上首页未改变')
       return true

@@ -1635,19 +1635,30 @@ function isContentVersionConflict(error: unknown) {
     && (error.code === 'version_conflict' || error.code === 'content_version_conflict')
 }
 
+// 只有规则资料与裁定草稿按内容行版本做并发校验；普通站点内容沿用旧协议的最后草稿生效语义。
+function contentDraftUsesEntryVersion(key: string) {
+  return key === 'rules.center' || key === 'rules.rulings'
+}
+
+function contentDraftExpectedVersion(key: string, expectedVersion?: number) {
+  return contentDraftUsesEntryVersion(key) ? expectedVersion : undefined
+}
+
 async function saveContentDraftWithRecovery(key: string, value: string, expectedVersion?: number) {
   const path = `/api/admin/v1/content/${encodeURIComponent(key)}/draft`
+  const usesEntryVersion = contentDraftUsesEntryVersion(key)
   let idempotencyKey = commandKey('draft')
   try {
     return await platformRequest<ContentEntry>(path, {
-      method: 'PUT', body: JSON.stringify(commandBody('draft', { value, expectedVersion, idempotencyKey })),
+      method: 'PUT', body: JSON.stringify(commandBody('draft', {
+        value, expectedVersion: contentDraftExpectedVersion(key, expectedVersion), idempotencyKey,
+      })),
     })
   } catch (error) {
-    if (!isContentVersionConflict(error)) throw error
-    // Draft editing is a last-writer-wins working copy by design. Re-read only
-    // the current draft revision, keep the user's complete local value, and
-    // replay once with a fresh command key; a transient revision change must not
-    // force a full-page refresh after the user has finished typing.
+    if (!usesEntryVersion || !isContentVersionConflict(error)) throw error
+    // 规则资料与裁定草稿按内容行版本保护。冲突时只重读当前行版本，
+    // 保留用户完整的本地值，并以新幂等键重放一次；普通站点内容沿用旧协议，
+    // 不携带内容行版本，避免误用平台全局版本校验。
     const current = await platformRequest<ContentEntry>(`/api/admin/content/${encodeURIComponent(key)}`)
     idempotencyKey = commandKey('draft-rebase')
     return await platformRequest<ContentEntry>(path, {
