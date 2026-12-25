@@ -266,7 +266,11 @@ html[data-l12-viewport] #l12-landscape-teleports .mobile-battle-dock .mobile-saf
   padding:2px !important; overflow:hidden; white-space:pre-line;
   font-size:9px !important; line-height:1.05 !important;
 }
-#l12-landscape-teleports .mobile-battle-dock .library-overlay .prompt-minimized-bar > button {
+/* The graveyard has its own large preview in the inspector's corner. */
+html[data-l12-mobile=true] #l12-landscape-teleports:has(.collection-overlay:not(.minimized) .grave-stage) .mobile-card-inspector-handle-global:not(.open) {
+  display:none !important;
+}
+#l12-landscape-teleports .mobile-battle-dock .collection-overlay .prompt-minimized-bar > button {
   flex:1; width:auto !important; font-size:13px !important; line-height:1.25 !important;
 }
 #l12-landscape-teleports .mobile-battle-dock .prompt-minimized-bar > .setup-decision-clock {

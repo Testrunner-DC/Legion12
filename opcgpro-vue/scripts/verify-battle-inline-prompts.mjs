@@ -478,6 +478,104 @@ try {
     assert.deepEqual((await sentChoice(page))?.cardInstanceIds,['skip'])
     passed++
   }
+  for (const [width,height] of [[1600,900],[844,390],[568,320],[390,844]]) {
+    const mobile = width < 1000
+    const size = mobile ? 8 : 10
+    await page.setViewportSize({ width, height })
+    const stage = page.locator('.grave-stage')
+    const cards = stage.locator('.grave-grid button')
+    const filter = stage.locator('.grave-tools button')
+    const current = stage.locator('.grave-pages [aria-current]')
+    const confirm = stage.locator('.grave-confirm')
+    const go = n => stage.locator('.grave-pages').getByRole('button',{ name:String(n),exact:true }).click()
+    async function setup(owner = 0) {
+      await open(page,'canvas=1&field=full&piles=40&board-target=1',mobile)
+      const ids = await page.evaluate(owner => {
+        const game = window.__l12State.game
+        const pile = game.players[owner].graveyard
+        const ids = pile.map(c => c.instanceId)
+        Object.assign(pile[39], {cardId:pile[0].cardId,name:pile[0].name})
+        const legal = ids.filter((_,i) => i%5 !== 1)
+        game.prompts = [{
+          promptId:'grave-test',playerIndex:game.you,kind:'grave-card',step:1,activationId:'test',
+          text:owner ? '选择两个军团' : '选择一个军团',minChoose:owner+1,maxChoose:owner+1,
+          data:{sourceZone:'graveyard',cardSelection:'true',displayCardIds:[...legal,...ids.filter(id=>!legal.includes(id))].join('|')},
+          validChoices:owner ? [...legal,'skip'] : legal,choiceLabels:{skip:'取消整次发动'}
+        }]
+        game.revision++
+        return ids
+      },owner)
+      await stage.waitFor()
+      return ids
+    }
+    let ids = await setup()
+    assert.equal(await cards.count(),size)
+    assert(await cards.nth(1).isDisabled(),'unavailable cards keep their positions')
+    assert(await confirm.isDisabled(),'preview does not select a card')
+    for (const selector of ['.grave-fold','.grave-confirm','.grave-pages','.grave-grid']) await checkBounds(page,selector,width,height)
+    const grid = await stage.locator('.grave-grid').boundingBox()
+    const x = grid.x + grid.width/2, y = grid.y + grid.height/2
+    await page.mouse.move(x,y)
+    await page.mouse.down()
+    await page.mouse.move(width < height ? x : x-65,width < height ? y-65 : y)
+    await page.mouse.up()
+    assert.equal(await current.innerText(),'2')
+    assert(await confirm.isDisabled(),'swipe does not select a card')
+    passed++
+    await go(3)
+    await cards.nth(23-2*size).click()
+    await go(1)
+    assert.match(await stage.locator('.grave-location').innerText(),/已选第 24 张/)
+    await stage.locator('.grave-location button').click()
+    assert.equal(await current.innerText(),'3')
+    await filter.click()
+    assert.match(await stage.locator('.grave-tools').innerText(),/\/ 32/)
+    await go(2)
+    await page.keyboard.press('Escape')
+    const expand = page.locator('.prompt-minimized-bar button')
+    assert.match(await expand.innerText(),/1\/1/)
+    await expand.click()
+    assert.equal(await current.innerText(),'2')
+    assert.equal(await filter.getAttribute('aria-pressed'),'true')
+    assert(!await sentChoice(page))
+    await confirm.click()
+    assert.deepEqual((await sentChoice(page))?.cardInstanceIds,[ids[23]])
+    assert.equal((await sentChoice(page))?.promptId,'grave-test')
+    passed++
+    ids = await setup(1)
+    assert.match(await stage.innerText(),/对方墓地/)
+    await go(40/size)
+    await cards.last().click()
+    assert(await confirm.isDisabled())
+    await go(1)
+    await cards.first().click()
+    assert.equal(await cards.first().locator('span').last().innerText(),'2')
+    await stage.locator('.grave-fold').click()
+    await expand.click()
+    await confirm.click()
+    assert.deepEqual((await sentChoice(page))?.cardInstanceIds,[ids[39],ids[0]],'distinct instances in selection order')
+    passed++
+    await setup(1)
+    await cards.first().click()
+    await stage.getByRole('button',{name:'取消整次发动',exact:true}).click()
+    await confirm.click()
+    assert.deepEqual((await sentChoice(page))?.cardInstanceIds,['skip'])
+    passed++
+    ids = await setup()
+    await cards.first().click()
+    await page.evaluate(id => { window.__l12State.game.prompts[0].validChoices = [id] },ids[39])
+    assert(await confirm.isDisabled(),'stale choice removed')
+    assert.equal(await current.innerText(),String(40/size))
+    await cards.last().click()
+    await stage.locator('.grave-fold').click()
+    await page.evaluate(() => { window.__l12State.game.prompts[0].step++ })
+    await stage.waitFor()
+    assert(await confirm.isDisabled())
+    await page.evaluate(id => { window.__l12State.game.prompts[0].data[id+':cardId']='hidden-card' },ids[0])
+    assert(await stage.isHidden(),'no graveyard preview for hidden cards')
+    assert(!await sentChoice(page))
+    passed++
+  }
   console.log(JSON.stringify({ status: 'passed', cases: passed, viewports }))
 } finally {
   await browser.close()
