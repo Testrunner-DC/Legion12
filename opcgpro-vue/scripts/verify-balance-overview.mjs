@@ -36,10 +36,13 @@ adminApi.balanceLab=async(q,o)=>{
    plans:o.plans.map(()=>({total:s,decks:1,replacements:50,breakdown:[]})),
    details:o.details?{total:s,covered:0,disasterCoverage:0,usage:[],curves:[],outcomes:[],disasters:[],survival:[]}:null}
 }
-adminApi.balanceCards=async(q,group,page,snapshot,order)=>{
+const requestCards=adminApi.balanceCards
+adminApi.balanceCards=async(q,group,page,snapshot,order,signal)=>{
  window.cardRequest={group,page,snapshot,order}
  window.pageScope=q
- return {items:data.cards,group,page,total:1,snapshot,generated:data.generated}
+ if(q.masterId)return requestCards(q,group,page,snapshot,order,signal)
+ return {items:data.cards,group,page,total:1,snapshot,generated:data.generated,
+   eligibleSamples:240,cardCount:1,commonCount:0,alertCount:1,handCount:1,carriedCount:0}
 }
 adminApi.balanceVersions=async(q,page)=>{
  window.versionScope=q
@@ -81,6 +84,7 @@ adminApi.balanceOverview=async(q,signal)=>{
   if(window.fail)throw Error('合成读取错误')
   if(window.late)await new Promise(resolve=>window.resume=resolve)
   if(window.empty)return {...data,environment:{...env,matches:0,samples:0},versionScope:{...versionScope,environment:{matches:0,samples:0}},outcomes:{...outcomes,visible:0,eligible:0,invalid:0,draws:0,unfinished:0,insufficient:0,selected:0},masters:[],cards:[],total:0,alertCount:0,handCount:0,carriedCount:0,matchups:[]}
+  if(q.seasonId)return {...data,scheduled:false,outcomes:{...outcomes,excluded:q.excludeOutcomes}}
   if(preparing)return {...data,previous:true,through:'2026-12-10'}
   if(fallback && q.latest)return {...data,through:'2026-12-12',fallbackFrom:'sample-v12',
    versionScope:{...versionScope,appliedEffectVersion:'env:dec'},
@@ -89,7 +93,7 @@ adminApi.balanceOverview=async(q,signal)=>{
   if(q.effectVersion!=='environment')return {...data,scheduled:false,versionScope:{...versionScope,appliedEffectVersion:q.effectVersion==='current'?'sample-v12':q.effectVersion}}
   return data
 }
-adminApi.cardAnalyticsDetail=async(id,q)=>{window.detail={id,q};return {summary:{...data.cards[0],gihWins:28,gnsWins:16,gihWinRate:.8,gnsWinRate:16/35,handCoverageSamples:70,averageQuantity:2,inclusionRate:70/240,winRate:44/70,eligibleSampleSize:240,includedMatches:60},breakdowns:[],quantityDistribution:[],turnDistribution:[],matchups:[],recentMatches:[],versionScope:{...versionScope,appliedEffectVersion:q.effectVersion==='all'?null:q.effectVersion},outcomes}}
+adminApi.cardAnalyticsDetail=async(id,q)=>{window.detail={id,q};return {summary:{...data.cards[0],gihWins:28,gnsWins:16,gihWinRate:.8,gnsWinRate:16/35,handCoverageSamples:70,averageQuantity:2,inclusionRate:70/240,winRate:44/70,eligibleSampleSize:240,includedMatches:60},breakdowns:[],quantityDistribution:[],turnDistribution:[],matchups:[],recentMatches:[],versionScope:{...versionScope,appliedEffectVersion:q.effectVersion==='all'?null:q.effectVersion},outcomes:{...outcomes,excluded:q.excludeOutcomes}}}
 adminApi.masterAnalytics=async q=>{window.master=q;return {selectedMasterId:q.masterId||null,versionScope,outcomes,items:[],matchups:[],trend:[],popularDecks:[]}}
 window.revoke=()=>{authState.verified=false;platformState.account=null}
 const router=createRouter({history:createMemoryHistory(),routes:[{path:'/',component:Page}]})
@@ -110,6 +114,24 @@ try{
  page.setDefaultTimeout(12000)
  page.on('pageerror',e=>errors.push(e.message))
  await page.route('**/*',r=>new URL(r.request().url()).hostname==='127.0.0.1'?r.continue():r.abort())
+ // Use the real URL builder for the master query, including the resolved environment and dates.
+ const masterReads=[]
+ await page.route(/\/analytics\/cards\?/,async r=>{
+   const q=Object.fromEntries(new URL(r.request().url()).searchParams)
+   masterReads.push(q)
+   const {masterId,group}=q
+   const quiet=masterId==='S01-04M2', common=group==='common'
+   const item={cardId:'S01-0109',sampleSize:60,wins:45,gihSamples:30,gnsSamples:30,
+     gihWinRate:1,gnsWinRate:.5,inHandWinRateDelta:.5,interval:{low:.18,high:.75},
+     known:60,players:30,peak:2,carried:60,compared:40,excluded:0,comparisonWinRate:.25,delta:.5,
+     unknownHandSamples:0,notStartedSamples:0}
+   const staple={...item,cardId:'S01-0108',sampleSize:100,wins:55,gihSamples:0,gnsSamples:0,known:100,
+     unknownHandSamples:100,carried:0,compared:0,excluded:100,delta:null,comparisonWinRate:null,inHandWinRateDelta:null}
+   const items=quiet && group==='alerts'?[]:common||quiet?[staple]:group==='all'?[item,staple]:[item]
+   await r.fulfill({json:{items,group,masterId,page:Number(q.slice),total:items.length,snapshot:'selected',
+     generated:new Date().toISOString(),eligibleSamples:100,cardCount:quiet?1:2,commonCount:1,
+     alertCount:quiet?0:1,handCount:quiet?0:1,carriedCount:quiet?0:1}})
+ })
  const assets=process.env.L12_QA_CARD_ASSETS
  const manifest=assets && JSON.parse(fs.readFileSync(path.resolve(assets,'card-assets.manifest.json'),'utf8'))
  if(assets)await page.route('**/card-assets/**',r=>{
@@ -232,9 +254,68 @@ try{
  assert.deepEqual(await page.evaluate(()=>window.cardRequest.order),{sort:'coverage',direction:'asc'})
  await checkArt('.cards','S01-0109')
  await page.locator('.cards').first().click()
+ const evidence=page.getByRole('dialog',{name:'单卡对照依据'})
+ await evidence.getByRole('button',{name:'查看单卡详情 ↗'}).click()
  await page.waitForFunction(()=>window.detail)
  assert.equal(await page.evaluate(()=>window.detail.q.effectVersion),'sample-v1')
  await button('← 返回平衡性总览').click()
+ await button('主宰分析').click()
+ await button('查看杨戬构筑单卡').click()
+ const study=page.locator('.card-study')
+ await study.getByText('杨戬 · 有效参赛 100 份').waitFor()
+ const scoped=masterReads.at(-1)
+ assert.equal(scoped.masterId,'S01-01M1')
+ assert.equal(scoped.group,'alerts')
+ assert.equal(scoped.effectVersion,'sample-v1')
+ assert.equal(scoped.view,'balance')
+ assert.equal(scoped.prepared,undefined)
+ assert.equal(scoped.snapshot,undefined)
+ assert.ok(scoped.fromUtc && scoped.toUtc)
+ const row=study.locator('.cards').first()
+ assert.match(await row.innerText(),/双项同向/)
+ assert.match(await row.innerText(),/60.0%/)
+ await button('全部达标卡').click()
+ await study.locator('.cards').nth(1).waitFor()
+ for(const width of [1440,1024,768,390,320]){
+   await page.setViewportSize({width,height:900})
+   assert.ok(await study.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'master cards '+width)
+   if([390,1440].includes(width))await study.screenshot({path:path.join(out,'master-cards-'+width+'.png')})
+ }
+ await page.getByLabel('单卡对照排序指标').selectOption('delta')
+ await button('单卡对照切换为升序').click()
+ await row.click()
+ assert.equal(masterReads.at(-1).direction,'asc')
+ assert.equal(masterReads.at(-1).sort,'delta')
+ assert.equal(masterReads.at(-1).masterId,'S01-01M1')
+ await evidence.getByText('40 份 · 25.0%').waitFor()
+ await evidence.getByText(/单人最高/).waitFor()
+ assert.ok(await evidence.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+ await evidence.screenshot({path:path.join(out,'master-evidence-320.png')})
+ await evidence.getByRole('button',{name:'查看单卡详情 ↗'}).click()
+ await page.waitForFunction(()=>window.detail?.q.masterId==='S01-01M1')
+ assert.equal(await page.evaluate(()=>window.detail.q.effectVersion),'sample-v1')
+ await button('← 返回平衡性总览').click()
+ await study.getByText('杨戬 · 有效参赛 100 份').waitFor()
+ await button('高收录缺对照 · 1').click()
+ await study.getByText(/常用程度不能证明强度/).waitFor()
+ await checkArt('.cards','S01-0108')
+ await button('选择使用方主宰').click()
+ const picker=page.getByRole('dialog',{name:'选择使用方主宰'})
+ await picker.getByRole('searchbox').fill('须佐之男')
+ await picker.locator('[data-choice-id="S01-04M2"] .single-card-actions').getByRole('button',{name:'选择',exact:true}).click()
+ await study.getByText(/可比样本不足/).waitFor()
+ await button('查看全部达标卡').click()
+ await study.locator('.cards').first().waitFor()
+ assert.equal(masterReads.at(-1).masterId,'S01-04M2')
+ await button('清除使用方主宰').click()
+ await study.getByText('全部主宰 · 有效参赛 240 份').waitFor()
+ assert.equal(await page.evaluate(()=>window.cardRequest.snapshot),'sample')
+ await button('主宰分析').click()
+ await button('杨戬的重点单卡').click()
+ await study.getByText('杨戬 · 有效参赛 100 份').waitFor()
+ await button('清除使用方主宰').click()
+ await study.getByText('全部主宰 · 有效参赛 240 份').waitFor()
+ console.log('Master card scope, drawer, picker, sort, low evidence and return passed')
  await button('对阵分析').click()
  await page.getByLabel('主宰矩阵双轴排序指标').selectOption('samples')
  await button('主宰矩阵双轴切换为升序').click()
@@ -328,6 +409,7 @@ try{
  await button('单卡分析').click()
  await page.waitForFunction(()=>window.pageScope?.effectVersion==='all')
  await page.locator('.cards').first().click()
+ await evidence.getByRole('button',{name:'查看单卡详情 ↗'}).click()
  await page.waitForFunction(()=>window.detail?.q.effectVersion==='all')
  assert.equal(await page.evaluate(()=>window.detail.q.beijing),true)
  await button('← 返回平衡性总览').click()
@@ -338,6 +420,33 @@ try{
  await page.evaluate(()=>window.revoke())
  await page.waitForTimeout(90)
  assert.equal(await page.locator('dialog[open]').count(),0)
+ await page.goto(server.resolvedUrls.local[0]+'balance-test')
+ await page.locator('.row').first().waitFor()
+ await button('本赛季').click()
+ await page.waitForFunction(()=>window.calls.at(-1)?.seasonId==='demo')
+ await button('样本质量与口径 ›').click()
+ await button('结束原因与筛选').click()
+ await page.locator('.outcome-strip [value="surrender"]').check()
+ await button('应用筛选').click()
+ await page.waitForFunction(()=>window.calls.at(-1)?.excludeOutcomes==='surrender')
+ await button('主宰分析').click()
+ await button('杨戬的重点单卡').click()
+ await row.click()
+ assert.equal(masterReads.at(-1).seasonId,'demo')
+ assert.equal(masterReads.at(-1).fromUtc,undefined)
+ assert.equal(masterReads.at(-1).toUtc,undefined)
+ assert.equal(masterReads.at(-1).excludeOutcomes,'surrender')
+ await evidence.getByRole('button',{name:'查看单卡详情 ↗'}).click()
+ await page.waitForFunction(()=>window.detail?.q.seasonId==='demo')
+ assert.equal(await page.evaluate(()=>window.detail.q.masterId),'S01-01M1')
+ assert.equal(await page.evaluate(()=>window.detail.q.excludeOutcomes),'surrender')
+ await button('← 返回平衡性总览').click()
+ await row.click()
+ await evidence.waitFor()
+ await page.evaluate(()=>window.revoke())
+ await evidence.waitFor({state:'detached'})
+ assert.equal(await study.count(),0)
+ console.log('Master cards retained season and outcome exclusions into detail and cleared on revocation')
  assert.deepEqual(errors,[])
  console.log('Card ordering / synchronized axes / lazy builds / '+(assets?'real thumb mapping':'card identity')+' passed')
  console.log('BAL-1217 browser passed with five widths, fallback, version pages, quality, all versions, today, matrix, retry and revocation')

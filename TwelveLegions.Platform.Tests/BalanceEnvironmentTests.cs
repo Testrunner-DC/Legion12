@@ -12,6 +12,68 @@ public sealed class BalanceEnvironmentTests
     private const string Group = "env:2026-12-02";
 
     [Fact]
+    public async Task MasterCardsRecomputeSignalsFromRankedSeatsBeforeGroupingAndPaging()
+    {
+        await using var f = new DisasterFactFixture("ranked");
+        await f.Recorder.InitializeAsync();
+        await f.Execute("""
+            WITH RECURSIVE x(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM x WHERE n<124)
+            INSERT INTO matches(match_id,room_code,seed,player_0,player_1,deck_0,deck_1,
+                started_utc,ended_utc,winner,mode_id,first_player,effect_version,analytics_version,season_id)
+            SELECT 's'||n,'r',n,'a','b','a','b','2026-10-17T00:00:00Z','2026-10-17T00:10:00Z',
+                iif(n<=45 OR n BETWEEN 61 AND 75,0,1),iif(n=121,'tournament','ranked'),0,
+                iif(n=122,'old','build'),3,iif(n=123,'other','current') FROM x;
+            INSERT INTO match_participants
+            SELECT match_id,i,'owner-'||seed||'-'||i,'test','master'||i,'m','d','exact'
+            FROM matches CROSS JOIN (SELECT 0 i UNION ALL SELECT 1);
+            INSERT INTO match_deck_cards SELECT match_id,i,'main','Signal',2 FROM matches
+                CROSS JOIN (SELECT 0 i UNION ALL SELECT 1) WHERE seed<=60;
+            INSERT INTO match_deck_cards SELECT match_id,0,'main','Staple',3 FROM matches;
+            INSERT INTO match_deck_cards SELECT match_id,1,'main','Other',3 FROM matches;
+            WITH RECURSIVE ids(k) AS (VALUES(29) UNION ALL SELECT k+1 FROM ids WHERE k<42)
+            INSERT INTO match_deck_cards SELECT match_id,0,'main','A'||k,1 FROM matches CROSS JOIN ids WHERE seed<=k;
+            INSERT INTO match_card_fact_compactions(match_id,summary_schema_version,source_fact_count,
+                source_fact_max_id,compacted_utc,hand_summary_json)
+            SELECT match_id,1,0,0,ended_utc,json_object('v',1,'stage','complete','seats',
+                json_array(json_object('Signal',iif(seed<=30,1,256)),json_object('Signal',iif(seed<=30,1,256))))
+            FROM matches WHERE seed<=60;
+            """);
+        var q = new L12CardAnalyticsQuery(MasterId:"master0", MinimumSampleSize:10, SeasonId:"current",
+            EffectVersion:"build", ExcludedMatchIds:["s124"]);
+        async Task<JsonElement> Slice(L12CardAnalyticsQuery query, string group, int page=1) =>
+            JsonSerializer.SerializeToElement(await f.Recorder.ReadBalanceAsync(query,default,new(),false,group,page));
+        var all = await Slice(q with {MasterId=null},"agree");
+        Assert.Equal(240,all.GetProperty("EligibleSamples").GetInt64());
+        Assert.Equal(0,all.GetProperty("Total").GetInt32());
+        var positive = await Slice(q,"agree");
+        Assert.Equal("master0",positive.GetProperty("MasterId").GetString());
+        Assert.Equal(120,positive.GetProperty("EligibleSamples").GetInt64());
+        var card = Assert.Single(positive.GetProperty("Items").EnumerateArray());
+        Assert.Equal("Signal",card.GetProperty("CardId").GetString());
+        Assert.Equal(60,card.GetProperty("SampleSize").GetInt64());
+        Assert.Equal(60,card.GetProperty("Compared").GetInt64());
+        Assert.Equal(.25,card.GetProperty("ComparisonWinRate").GetDouble());
+        Assert.Equal(.5,card.GetProperty("Delta").GetDouble());
+        Assert.Equal(1d,card.GetProperty("GihWinRate").GetDouble());
+        Assert.Equal(.5,card.GetProperty("GnsWinRate").GetDouble());
+        Assert.Equal(2,card.GetProperty("Priority").GetInt32());
+        var negative = await Slice(q with { MasterId="master1" },"hand-low");
+        Assert.Equal(-.5,Assert.Single(negative.GetProperty("Items").EnumerateArray()).GetProperty("Delta").GetDouble());
+        Assert.Equal(0,(await Slice(q with { MinimumSampleSize=31 },"agree")).GetProperty("Total").GetInt32());
+        Assert.Equal(0,(await Slice(q with { MasterId="missing" },"all")).GetProperty("EligibleSamples").GetInt64());
+        var common = Assert.Single((await Slice(q,"common")).GetProperty("Items").EnumerateArray());
+        Assert.Equal("Staple",common.GetProperty("CardId").GetString());
+        Assert.Equal(JsonValueKind.Null,common.GetProperty("Delta").ValueKind);
+        var sorted = q with {Sort="samples",Direction="asc"};
+        Assert.Equal(14,(await Slice(sorted,"alerts")).GetProperty("Total").GetInt32());
+        Assert.Equal("A42",(await Slice(sorted,"alerts",2)).GetProperty("Items")[0].GetProperty("CardId").GetString());
+        Assert.Equal("Signal",(await Slice(sorted with {Direction="desc"},"alerts")).GetProperty("Items")[0].GetProperty("CardId").GetString());
+        await Assert.ThrowsAsync<ArgumentException>(()=>f.Recorder.ReadBalanceAsync(q,default,new(),false));
+        await Assert.ThrowsAsync<ArgumentException>(()=>f.Recorder.ReadBalanceAsync(q,default,new(),true,"all",1,"global"));
+        await Assert.ThrowsAsync<ArgumentException>(()=>Slice(q,"research"));
+    }
+
+    [Fact]
     public async Task GlobalSortPrecedesPagingAndKeepsUnreportableRatesLast()
     {
         await using var f = new DisasterFactFixture("ranked");

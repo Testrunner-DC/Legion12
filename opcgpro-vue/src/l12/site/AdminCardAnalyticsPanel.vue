@@ -81,6 +81,7 @@ const filters = ref({
 })
 if (props.initial) {
   Object.assign(filters.value, props.initial.scope)
+  if (props.initial.masterId) filters.value.masterId = props.initial.masterId
   range.value = props.initial.scope.seasonId ? 'season' : 'custom'
   if (activeTab.value === 'single') selectedCardId.value = props.initial.id || ''
 }

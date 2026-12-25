@@ -1778,8 +1778,10 @@ export const adminApi = {
     }[] }>(balanceURL(query, { group: 'versions', slice: String(page) }), {signal,reliability:{maxAttempts:1}}),
   balanceResearch: <T>(query: import('./site/balanceOverview').BalanceScope, group: string, page: number, snapshot: string, order: Record<string,string> = {}, signal?:AbortSignal) =>
     platformRequest<T>(balanceURL(query, { ...order, group, slice: String(page), snapshot }), {signal,reliability:{maxAttempts:1}}),
-  balanceCards: (query: import('./site/balanceOverview').BalanceScope, group: string, page: number, snapshot: string, order: Record<string,string> = {}, signal?:AbortSignal) =>
-    platformRequest<import('./site/balanceOverview').BalanceSlice>(balanceURL(query, { ...order, group, slice: String(page), snapshot }), {signal,reliability:{maxAttempts:1}}),
+  balanceCards: (query: import('./site/balanceOverview').BalanceScope & {masterId?:string}, group: string, page: number, snapshot: string, order: Record<string,string> = {}, signal?:AbortSignal) =>
+    platformRequest<import('./site/balanceOverview').BalanceSlice>(balanceURL(query, {
+      ...order, group, slice: String(page), ...(query.masterId ? {masterId:query.masterId} : {snapshot})
+    }), {signal,reliability:{maxAttempts:1}}),
   cardAnalytics: (query: { beijing?: boolean; excludeOutcomes?: string; cursor?: string; page?: number; limit?: number; sort?: string; direction?: 'asc'|'desc'; from?: string; to?: string; mode?: string; masterId?: string; opponentMasterId?: string; initiative?: string; rulesVersion?: string; effectVersion?: string; seasonId?: string; search?: string; minimumSample?: number } = {}) => {
     const params = new URLSearchParams()
     const mapped = { ...query, modeId: query.mode, fromUtc: analyticsDateBoundary(query.from, false, query.beijing), toUtc: analyticsDateBoundary(query.to, true, query.beijing), minimumSampleSize: query.minimumSample }

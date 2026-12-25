@@ -32,7 +32,7 @@ type Card = Score & { id:string; masters:number; previous?:number; previousWins?
 type Page<T> = { items:T[]; page:number; total:number }
 
 const props = defineProps<{ report:BalanceReport; scope:BalanceScope; name:(id:string)=>string; tab:string }>()
-defineEmits<{ card:[id:string]; master:[id:string] }>()
+defineEmits<{ card:[id:string]; master:[id:string]; masterCards:[id:string] }>()
 const study = shallowRef<Study>()
 const source = shallowRef<Source>()
 const selected = ref('')
@@ -177,19 +177,22 @@ onBeforeUnmount(()=>{ ticket++;pending?.abort() })
         </details>
         <AnalyticsSort label="主宰变化" v-model="order" :options="{samples:'使用份数',win:'非镜像胜率',...oldMetrics,diff:'先后手差',head:'头部构筑占比'}"/>
         <template v-for="{m,old,prior,delta,reasons} in rankedChanges" :key="m.masterId">
-          <button class="line" :aria-expanded="selected===m.masterId" @click="selected=selected===m.masterId?'':m.masterId;load()">
-            <span><b><AnalyticsCard :id="m.masterId" :name="name(m.masterId)"/> {{ selected===m.masterId?'−':'＋' }}</b> 使用 {{ percent(m.score.n/samples) }} · {{ m.score.n }} 份
-              <small class="warn" v-if="reasons.length">{{ reasons.join(' · ') }}</small>
-              <small>上期 {{ old && oldN?percent(old.samples/oldN):'—' }} · 变化 {{ shift(m.score.n,old?.samples) }}</small></span>
-            <span>非镜像 {{ score(m.nonMirror) }}
-              <small>上期 {{ prior?score(prior):'—' }} · 变化 {{ delta }}</small></span>
-            <span>先手减后手 {{ diff(m.first,m.second) }}
-              <small>头部构筑 {{ percent(m.head.n/m.score.n) }} · 单人最高 {{ percent(m.peak/m.known) }}</small></span>
-            <span :class="{warn:m.opponents===1 || reasons.length>0}">
-              {{ m.opponents===1?'仅一种对手':m.opponents+' 种非镜像对手' }}
-              <small v-if="m.top && m.nonMirror.wins">对 <AnalyticsCard :id="m.top" :name="name(m.top)"/> 贡献 {{ m.contribution }}/{{ m.nonMirror.wins }} 胜</small>
-            </span>
-          </button>
+          <div class="master-row">
+            <button class="line" :aria-expanded="selected===m.masterId" @click="selected=selected===m.masterId?'':m.masterId;load()">
+              <span><b><AnalyticsCard :id="m.masterId" :name="name(m.masterId)"/> {{ selected===m.masterId?'−':'＋' }}</b> 使用 {{ percent(m.score.n/samples) }} · {{ m.score.n }} 份
+                <small class="warn" v-if="reasons.length">{{ reasons.join(' · ') }}</small>
+                <small>上期 {{ old && oldN?percent(old.samples/oldN):'—' }} · 变化 {{ shift(m.score.n,old?.samples) }}</small></span>
+              <span>非镜像 {{ score(m.nonMirror) }}
+                <small>上期 {{ prior?score(prior):'—' }} · 变化 {{ delta }}</small></span>
+              <span>先手减后手 {{ diff(m.first,m.second) }}
+                <small>头部构筑 {{ percent(m.head.n/m.score.n) }} · 单人最高 {{ percent(m.peak/m.known) }}</small></span>
+              <span :class="{warn:m.opponents===1 || reasons.length>0}">
+                {{ m.opponents===1?'仅一种对手':m.opponents+' 种非镜像对手' }}
+                <small v-if="m.top && m.nonMirror.wins">对 <AnalyticsCard :id="m.top" :name="name(m.top)"/> 贡献 {{ m.contribution }}/{{ m.nonMirror.wins }} 胜</small>
+              </span>
+            </button>
+            <button :aria-label="'查看'+name(m.masterId)+'构筑单卡'" @click="$emit('masterCards',m.masterId)">看单卡</button>
+          </div>
           <article v-if="source?.masterId===m.masterId && active===m">
             <h4><AnalyticsCard :id="m.masterId" :name="name(m.masterId)"/> · 含镜像 {{ score(m.score) }} · 平均 {{ asDuration(m.seconds) }}</h4>
             <p>先手 {{ score(m.first) }}　后手 {{ score(m.second) }}</p>
@@ -294,6 +297,7 @@ small{display:block;font-size:13px}
 button{background:#142b37;border:1px solid #41606d;color:inherit;border-radius:7px;padding:8px;margin:2px;max-width:100%;font:inherit;white-space:normal;cursor:pointer}
 button:disabled{opacity:.55;cursor:default}
 button:hover,button[aria-pressed=true],button[aria-expanded=true]{background:#204754;border-color:#70b9b5}
+.master-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px}
 .line{display:grid;width:100%;text-align:left;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;align-items:center;padding:10px 6px;border-bottom:1px solid #314855;margin:3px 0}
 article{background:#0d1a24;padding:12px;margin:6px 0;border-left:3px solid #6ecdc3}
 .warn{color:#ffcf83}

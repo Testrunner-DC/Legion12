@@ -46,9 +46,9 @@ public sealed partial class MatchRecorder
         }
     }
 
-    private L12CardAnalyticsQuery BalanceScope(L12CardAnalyticsQuery query)
+    private L12CardAnalyticsQuery BalanceScope(L12CardAnalyticsQuery query, bool allowMaster = false)
     {
-        if (query.Search is not null || query.MasterId is not null || query.OpponentMasterId is not null
+        if (query.Search is not null || (!allowMaster && query.MasterId is not null) || query.OpponentMasterId is not null
             || query.Initiative is not null || query.CandidateCardIds is not null)
             throw new ArgumentException("环境总览需使用完整主宰及卡牌范围");
         return NormalizeAnalyticsQuery(query with
@@ -174,6 +174,17 @@ public sealed partial class MatchRecorder
         string? group = null, int page = 1, string? snapshot = null, bool latest = false, bool closed = false)
     {
         token.ThrowIfCancellationRequested();
+        if (query.MasterId is not null)
+        {
+            if (string.IsNullOrWhiteSpace(query.MasterId) || usePrepared || latest || closed || snapshot != null
+                || group is not ("alerts" or "all" or "common" or "hand-high" or "hand-low"
+                    or "carry-high" or "carry-low" or "agree" or "unmatched") || page is < 1 or > 200)
+                throw new ArgumentException("使用方主宰仅支持按需查询单卡分组");
+            var selected = BalanceScope(query, allowMaster: true);
+            var pool = await ExecuteBalanceAsync(selected, token, timing, "master-balance-cards",
+                execution => ComputeBalanceCards(execution, selected));
+            return pool.Slice(group, page, query.Sort, query.Direction);
+        }
         var scope = BalanceScope(query);
         if (group == "versions")
             return await ReadBalanceVersionsAsync(scope, page, token, timing);
