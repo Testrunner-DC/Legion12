@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "20261226-public-search",
+  "date": "2026-12-26",
+  "audience": "players",
+  "title": "宝藏猎人检索提示与公开展示",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "修正〈宝藏猎人〉检索时误显示〈八尺琼勾玉〉与骑兵条件的问题。现在会提示选择圣物。",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12EnterPublicTriggerPlans.cs",
+        "服务端WebSocket/TwelveLegions/L12S2FactionEffects.cs"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "公开检索成功后，卡牌从牌库移入手牌时会显示已公开的卡面。观战时可以看到双方的公开展示。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/visualTransitionProjection.ts"
+      ]
+    }
+  ]
+}

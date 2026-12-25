@@ -135,6 +135,12 @@ assert.equal(model.claimMovementFact(claims, discardKey), true, 'first authorita
 assert.equal(model.claimMovementFact(claims, discardKey), false, 'same sequence/card-index/from/to fact is deduplicated')
 assert.equal(model.claimMovementFact(claims, model.movementFactKey({ ...event, sequence: 11 }, 0, sourceCard, 'graveyard', 'library')), true, 'same instance at a later sequence and different direction is not swallowed')
 assert.equal(model.claimMovementFact(claims, model.movementFactKey({ ...event, sequence: 11 }, 1, sourceCard, 'graveyard', 'library')), true, 'event-local card order is part of movement identity')
+const publicHit = { ...event, type: 'reveal', effectSceneId: 'EX02-0001:ability:enter:id:presentation:search-hit' }
+assert.equal(model.isMovementCardConcealed(publicHit, { ...sourceCard, hidden: false }, 'library', 'hand'), false)
+assert.equal(model.isMovementCardConcealed(publicHit, { ...sourceCard, cardId: 'hidden-card' }, 'library', 'hand'), true)
+assert.equal(model.isMovementCardConcealed(publicHit, { ...sourceCard, hidden: true, identityKnown: false }, 'library', 'hand'), true)
+assert.equal(model.isMovementCardConcealed({ ...publicHit, type: 'draw' }, sourceCard, 'library', 'hand'), true)
+assert.equal(model.isMovementCardConcealed({ ...publicHit, effectSceneId: undefined }, sourceCard, 'library', 'hand'), true)
 const resetClaims = model.createMovementClaimState()
 model.resetMovementClaimState(resetClaims, 0)
 assert.deepEqual(model.claimFreshMovementEvents([{ ...event, sequence: 1, type: 'mill', cards: [sourceCard] }], resetClaims).map(item => item.sequence), [1], 'first live event after an empty new-match baseline is animated')
@@ -457,4 +463,4 @@ transformEqual(model.claimCardStateTransitions(transformState,21,new Map([[trans
   {instanceId:transformSource.instanceId,tapped:false,zone:'field'}]]),[]),[],
   'a known relic-to-field boundary is not an inferred standalone state turn, including legacy event shapes')
 
-console.log(`Battle visual transition projection passed: ${115+transformAssertions}/${115+transformAssertions} assertions`)
+console.log(`Battle visual transition projection passed: ${120+transformAssertions}/${120+transformAssertions} assertions`)

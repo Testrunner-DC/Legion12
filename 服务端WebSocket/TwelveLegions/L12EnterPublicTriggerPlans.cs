@@ -846,8 +846,8 @@ public sealed partial class L12GameEngine
             case "treasure-hunter":
             {
                 var candidates = player.Library.Where(c => c.CardType == "artifact").ToArray();
-                var data = BuildS2MagatamaSearchPromptData(candidates,
-                    new() { ["action"] = "treasure-hunter", ["skip"] = "不加入手牌" });
+                var data = BuildPublicSearchPromptData(candidates,
+                    new() { ["action"] = "treasure-hunter", ["skip"] = "不加入手牌" }, "宝藏猎人", "【圣物】", "圣物");
                 CreatePrompt(item.Controller, "optional-card", "宝藏猎人：选择1张圣物展示并加入手牌",
                     candidates.Select(c => c.InstanceId).Append("skip"), 1, 1, "card-effect", item.StackItemId,
                     data: data);

@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## ENGINE-20261226-PUBLIC-SEARCH｜宝藏猎人检索提示、公开飞牌及观战视角
+
+- 状态：本地已修复，无原始玩家对局，未部署。
+- 现象：构造局中宝藏猎人检索误提示选择高天原骑兵。公开检索的飞牌显示卡背。观战时座位 0 的公开展示缺失。
+- 根因：检索提示写死了八尺琼勾玉的对象，移动展示把从牌库移动的圣物视为隐藏牌，观战误将画面下方的座位当作操作本人。
+- 同型扫描：329 张规则卡中核对查看牌库与入手词条，检查检索提示公共入口及 EffectPresentationTexts 中的 17 个 search-hit 场景。
+- 改动：L12EnterPublicTriggerPlans.cs 与 L12S2FactionEffects.cs 为检索提示指定来源和条件。visualTransitionProjection.ts 只在明确的公开检索入手事件读取获准显示的牌面。GameBoard.vue 对观战者处理两席的公开展示，不扩大发牌范围。
+- 回归：AllCardInteractionTraversalTests.Round15.cs 走真实引擎指令，含检索八尺琼勾玉本身、放弃、无目标、被无效及未选项保密。test-battle-visual-transition-projection.mjs 验证普通抽牌、未标记事件和隐藏牌不翻面。check-nezha-interaction.mjs 检查两席观战展示及退场。
+- 验证：规则 9780 项和展示投影 145 项通过。真实组件用引擎三视角快照验证飞牌帧和洗牌提示。证据目录 D:/GPT/Legion12/artifacts/card-adv15-1226。
+- 回滚：按同一提交回退代码与测试，复核圣物和高天原骑兵的两条提示及普通抽牌隐藏性。未改变规则、时点、牌库顺序或持久化。
+
 ## TOOL-20261226-FLOW｜纠正台账检查提示和退役冷库默认值
 
 - 状态：工具回归通过，无产品发布。

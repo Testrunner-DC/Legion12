@@ -334,7 +334,9 @@ export function claimMovementTransactions(state: MovementClaimState, revision: n
 }
 
 export function isAuthoritativePublicFaceMovement(event: ActionEvent, from?: VisualZone, to?: VisualZone) {
-  return (event.type === 'mill' && from === 'library' && to === 'graveyard')
+  return (event.type === 'reveal' && from === 'library' && to === 'hand'
+      && event.effectSceneId?.endsWith(':presentation:search-hit') === true)
+    || (event.type === 'mill' && from === 'library' && to === 'graveyard')
     || (event.type === 'return' && from === 'graveyard' && to === 'library')
 }
 
@@ -342,7 +344,8 @@ export function isMovementCardConcealed(event: ActionEvent, card: Card | undefin
   // These events have already made the moving identity public. Their animation
   // presents the authoritative card face even though one endpoint is a hidden
   // library. The settled library pile remains concealed by the board itself.
-  if (isAuthoritativePublicFaceMovement(event, from, to) && card?.cardId && card.cardId !== 'hidden-card') return false
+  if (isAuthoritativePublicFaceMovement(event, from, to) && card?.cardId && card.cardId !== 'hidden-card')
+    return event.type === 'reveal' && card.hidden === true && card.identityKnown !== true
   // Other movement out of a normal library must not infer its top identity.
   if (from === 'library') return true
   // identityKnown is meaningful only for a card that is still covered. Normal

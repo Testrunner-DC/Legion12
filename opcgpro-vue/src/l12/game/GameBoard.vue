@@ -1319,7 +1319,9 @@ watch(recentEventSequence, () => {
   const fresh = (props.game.recentEvents ?? [])
     .filter(event => !isDisasterRevealEvent(event) && event.cards?.length && event.sequence > lastPublicRevealSequence.value
       && (isCardEffectPresentationEvent(event) || factionRuneText(event)
-        || ((event.playerIndex === null || event.playerIndex !== props.game.you)
+        || ((event.playerIndex === null || event.playerIndex !== props.game.you
+          // A spectator's board orientation does not make that seat their own.
+          || (props.spectatorLiveView && event.type === 'reveal' && event.cards.some(canShowCardFace)))
           // Declaring or stacking an effect can mention a future reveal (e.g. 符文之力).
           // Only its actual reveal belongs in the opponent's public-card queue.
           && event.type !== 'effect-activation' && event.type !== 'stack-push'

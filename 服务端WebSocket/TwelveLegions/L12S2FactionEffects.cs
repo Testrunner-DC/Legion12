@@ -3322,6 +3322,11 @@ public sealed partial class L12GameEngine
 
     private static Dictionary<string, string> BuildS2MagatamaSearchPromptData(
         IEnumerable<L12CardInstance> candidates, Dictionary<string, string> data)
+        => BuildPublicSearchPromptData(candidates, data, "八尺琼勾玉", "具有【高天原】阵营的【骑兵】军团", "符合条件的军团");
+
+    private static Dictionary<string, string> BuildPublicSearchPromptData(
+        IEnumerable<L12CardInstance> candidates, Dictionary<string, string> data,
+        string sourceName, string criteria, string choiceName)
     {
         var cards = candidates.ToArray();
         var consequences = cards.ToDictionary(card => card.InstanceId,
@@ -3330,9 +3335,9 @@ public sealed partial class L12GameEngine
         consequences["skip"] = "不将卡牌加入手牌，但仍会洗牌。";
         return WithPromptNarrative(
             data,
-            new("八尺琼勾玉",
-                "〈八尺琼勾玉〉的登场时效果正在结算。你可以查看牌库，选择1张具有【高天原】阵营的【骑兵】军团，公开并加入手牌。无论选择、不加入手牌，或所选卡牌在结算时失效，随后都会洗牌；失效时不会改选其他卡牌。",
-                "请选择1张符合条件的军团，或选择“不加入手牌”。",
+            new(sourceName,
+                $"〈{sourceName}〉的登场时效果正在结算。你可以查看牌库，选择1张{criteria}，公开并加入手牌。无论选择、不加入手牌，或所选卡牌在结算时失效，随后都会洗牌；失效时不会改选其他卡牌。",
+                $"请选择1张{choiceName}，或选择“不加入手牌”。",
                 L12PromptWaitingAction.CardSelection,
                 consequences));
     }

@@ -15,6 +15,7 @@ const s=await createServer({configFile:false,cacheDir:process.env.L12_ORB_CACHE,
 },resolveId(id){if(id==='/simulated.js')return id},load(id){if(id==='/simulated.js')return `
 import {createApp,h,ref} from 'vue'
 import Mat from '/src/l12/game/PlayerMat.vue'
+import Board from '/src/l12/game/GameBoard.vue'
 import Arc from '/src/l12/game/AttackConnectionPresentationLayer.vue'
 import Pulse from '/src/l12/game/DeckPulseLayer.vue'
 import Motion from '/src/l12/game/ZoneMovementPresentationLayer.vue'
@@ -25,7 +26,8 @@ const v=ref({})
 window.renderCase=t=>v.value=t
 window.events=[]
 createApp({render(){
-const {runes,own,token,mobile,blocked,fire,events=[],motion}=v.value
+const {runes,own,token,mobile,blocked,fire,events=[],motion,spectatorGame}=v.value
+if (spectatorGame) return h(Board,{game:spectatorGame,readOnly:true,spectatorLiveView:true})
 if (motion) {
  const players=[0,1].map(playerIndex=>({playerIndex,master:{masterId:'S03-01M1'},field:[Array(3).fill(null),Array(3).fill(null)],hand:[],morale:[],graveyard:[],specialZones:{nezha:token}}))
  const props={players,events,viewerPlayerIndex:0,matchId:'test',revision:1+events.length}
@@ -130,4 +132,33 @@ await page.evaluate(events=>window.renderCase({motion:true,events}),[
 await Promise.all([page.waitForSelector('[data-movement-from="library"][data-movement-to="hand"]',{state:'attached'}),page.waitForSelector('.deck-pulse',{state:'attached'})])
 assert.deepEqual(errors,[])
 console.log('PASS treasure hunter library to hand and deck pulse')
+
+// The observer's camera uses seat zero, but neither player's public reveal is private to that seat.
+const spectatorGame={
+  matchId:'public-search',roomCode:'test',you:0,revision:1,phase:'Main',round:2,activePlayer:0,firstPlayer:0,
+  initiativeRolls:[4,1],diceWinner:0,turnSerial:3,disasterMode:'none',disasterValue:0,
+  prompts:[],effectStack:[],recentEvents:[],legalAttackTargets:{},stateHash:'test',
+  players:[0,1].map(playerIndex=>({
+    playerIndex,name:'玩家'+playerIndex,deckName:'测试',faction:'tianting',mulliganDone:true,
+    master:{masterId:'S03-01M1',masterName:'哪吒',hp:9,maxHp:9,abilities:[]},
+    field:[Array(3).fill(null),Array(3).fill(null)],hand:[],morale:[],graveyard:[],libraryCount:40,
+  })),
+}
+for(const seat of [0,1]){
+  spectatorGame.matchId='public-search-'+seat
+  spectatorGame.revision=1
+  spectatorGame.recentEvents=[{sequence:1,type:'phase',text:'主要阶段',playerIndex:seat,cards:[]}]
+  await view({spectatorGame})
+  const overlay=page.locator('.public-reveal-animation')
+  await overlay.waitFor({state:'detached'})
+  spectatorGame.revision++
+  spectatorGame.recentEvents.push({sequence:2,type:'reveal',playerIndex:seat,cards:[card],
+    text:'宝藏猎人展示〈圣物〉并加入手牌',effectSceneId:'EX02-0001:ability:enter:test:presentation:search-hit'})
+  await view({spectatorGame})
+  await overlay.waitFor({state:'visible'})
+  assert.match(await overlay.innerText(),/宝藏猎人/)
+  await overlay.waitFor({state:'detached',timeout:9000})
+}
+assert.deepEqual(errors,[])
+console.log('PASS spectator public searches from both seats')
 }finally{await b?.close();await s.close()}
