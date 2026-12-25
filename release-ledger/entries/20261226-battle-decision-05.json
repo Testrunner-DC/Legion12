@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "20261226-battle-decision-05",
+  "date": "2026-12-26",
+  "audience": "players",
+  "title": "墓地选牌与跨页定位",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "从墓地选牌时，可翻页查看大图，用「只看可选」筛选，或用「定位已选」回到选中的牌。多选时卡面会标出顺序。最小化查看战场后，展开墓地会保留原页和选择。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/PromptOverlay.vue",
+        "opcgpro-vue/src/l12/game/GraveyardSelectionPanel.vue",
+        "opcgpro-vue/src/l12/game/graveyardSelection.ts",
+        "opcgpro-vue/src/l12/game/MobileBattleDock.css"
+      ]
+    }
+  ]
+}
