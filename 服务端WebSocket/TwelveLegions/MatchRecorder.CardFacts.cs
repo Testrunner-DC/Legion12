@@ -114,12 +114,31 @@ public sealed partial class MatchRecorder
             CREATE INDEX IF NOT EXISTS ix_matches_analytics_scope
                 ON matches(mode_id, started_utc, season_id, rules_version, first_player, match_id)
                 WHERE ended_utc IS NOT NULL AND error IS NULL;
-            INSERT OR IGNORE INTO match_participants(
-                match_id,player_index,account_id,display_name,master_id,master_name,deck_name,deck_snapshot_coverage)
-            SELECT match_id,0,account_0,player_0,NULL,NULL,deck_0,'legacy-unavailable' FROM matches;
-            INSERT OR IGNORE INTO match_participants(
-                match_id,player_index,account_id,display_name,master_id,master_name,deck_name,deck_snapshot_coverage)
-            SELECT match_id,1,account_1,player_1,NULL,NULL,deck_1,'legacy-unavailable' FROM matches;
+            """;
+        await command.ExecuteNonQueryAsync();
+
+        // An empty participant table needs the original sequential migration. On
+        // reopen, merge the two ordered key indexes before fetching wide rows.
+        // A schema version alone cannot tell us whether either seat is missing.
+        command.CommandText = "SELECT EXISTS(SELECT 1 FROM match_participants);";
+        var hasParticipants = Convert.ToInt64(await command.ExecuteScalarAsync()) != 0;
+        for (var seat = 0; seat < 2; seat++)
+        {
+            var missing = hasParticipants ? $"""
+                WHERE match_id IN (
+                    SELECT match_id FROM matches
+                    EXCEPT SELECT match_id FROM match_participants WHERE player_index={seat}
+                    ORDER BY match_id)
+                """ : "";
+            command.CommandText = $"""
+                INSERT OR IGNORE INTO match_participants(
+                    match_id,player_index,account_id,display_name,master_id,master_name,deck_name,deck_snapshot_coverage)
+                SELECT match_id,{seat},account_{seat},player_{seat},NULL,NULL,deck_{seat},'legacy-unavailable'
+                FROM matches {missing};
+                """;
+            await command.ExecuteNonQueryAsync();
+        }
+        command.CommandText = """
             INSERT INTO match_recorder_schema(component,version,migrated_utc)
             VALUES('match-analytics',2,$utc)
             ON CONFLICT(component) DO UPDATE SET

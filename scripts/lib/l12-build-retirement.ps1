@@ -71,8 +71,12 @@ function Get-L12BuildSnapshot {
         if ($item.Name -match '^(PINNED|FAILED|FAILURE|ACTIVE|LEASE|\.keep|\.git)(\.|$)|\.lock$') { throw 'protected' }
         [void]$signature.AppendLine("$($item.FullName) $($item.CreationTimeUtc.Ticks) $($item.LastWriteTimeUtc.Ticks)")
         if ($item.PSIsContainer) { continue }
+        # Only the two shipped data files in their MSBuild output locations.
+        # Manifest ownership, link checks and the binary digest still apply.
+        $knownCardCopy = [IO.Path]::GetRelativePath($bin,$item.FullName) -match
+            '^(GrandUMIServer|TwelveLegions(\.Platform)?\.Tests)\\(debug|release)\\TwelveLegions\\Data\\cards\.(s3|ex02)\.json$'
         if (!$owned.Contains($item.FullName) -or $item.LinkType -or
-            $item.Name -notmatch '(\.(dll|exe|pdb|so|dylib|a)$|^(cards\.(st|s1|s2)|preset-decks\.s[12]|tutorial-decks\.v1|card-(archive-assets|product-inclusions)|morale-identities|atoms\.schema|architecture-p1-contracts(-prior-owner-protocols)?)\.json$|\.(deps|runtimeconfig|staticwebassets\.endpoints)\.json$|^README\.md$|^\.msCoverageSourceRootsMapping_TwelveLegions(\.Platform)?\.Tests$)') { throw 'unknown-file' }
+            (!$knownCardCopy -and $item.Name -notmatch '(\.(dll|exe|pdb|so|dylib|a)$|^(cards\.(st|s1|s2)|preset-decks\.s[12]|tutorial-decks\.v1|card-(archive-assets|product-inclusions)|morale-identities|atoms\.schema|architecture-p1-contracts(-prior-owner-protocols)?)\.json$|\.(deps|runtimeconfig|staticwebassets\.endpoints)\.json$|^README\.md$|^\.msCoverageSourceRootsMapping_TwelveLegions(\.Platform)?\.Tests$)')) { throw 'unknown-file' }
         if ($item.Name -match '^TwelveLegions(\.Platform)?\.Tests\.dll$') { $hasSuite=$true }
         $stream = [IO.File]::Open($item.FullName,'Open','Read','None')
         try { [void]$signature.AppendLine([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream))) }

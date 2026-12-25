@@ -74,7 +74,7 @@ public sealed partial class MatchRecorder
         return (await ExecuteCardAnalyticsAsync(key, epoch, budget.Token, new CardAnalyticsRequestTiming(), execution =>
         {
             using var transaction = execution.Connection.BeginTransaction(deferred: true);
-            PrepareAnalyticsScopeAsync(execution.Connection, query, includeFacts: false, transaction: transaction)
+            PrepareAnalyticsScopeAsync(execution.Connection, query, includeFacts: false, transaction: transaction, eligibleOnly: true)
                 .GetAwaiter().GetResult();
             using (var command = DisasterCommand(execution.Connection, transaction, """
                 DELETE FROM temp.l12_analytics_eligible AS e WHERE NOT EXISTS(

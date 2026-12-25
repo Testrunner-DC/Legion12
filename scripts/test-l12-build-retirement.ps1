@@ -22,6 +22,34 @@ function New-FixtureBuild([string]$name,[int]$age) {
     Set-Content -LiteralPath $dll -Value 'synthetic'
     Set-Content -LiteralPath "$path/obj/TwelveLegions.Tests.csproj.FileListAbsolute.txt" -Value $dll
     [IO.File]::SetLastWriteTimeUtc($dll,$timestamp.UtcDateTime)
+    if ($name -in 'clean','cardchanged') {
+        $cardCopies = Join-Path $path 'bin/TwelveLegions.Tests/release/TwelveLegions/Data'
+        $null = New-Item -ItemType Directory -Path $cardCopies
+        $manifest = "$path/obj/TwelveLegions.Tests.csproj.FileListAbsolute.txt"
+        foreach ($file in 'cards.s3.json','cards.ex02.json') {
+            $copy = Join-Path $cardCopies $file
+            Set-Content -LiteralPath $copy -Value '{}'
+            [IO.File]::SetLastWriteTimeUtc($copy,$timestamp.UtcDateTime)
+            if ($name -eq 'clean') {
+                $reason = ''
+                try { $null = Get-L12BuildSnapshot $fixture $path } catch { $reason = $_.Exception.Message }
+                Assert-Case ($reason -eq 'unknown-file') 'unlisted card copy must block registration'
+            }
+            Add-Content -LiteralPath $manifest -Value $copy
+        }
+        if ($name -eq 'clean') {
+            $misplaced = Join-Path $path 'bin/cards.s3.json'
+            Set-Content -LiteralPath $misplaced -Value '{}'
+            Add-Content -LiteralPath $manifest -Value $misplaced
+            $reason = ''
+            try { $null = Get-L12BuildSnapshot $fixture $path } catch { $reason = $_.Exception.Message }
+            Assert-Case ($reason -eq 'unknown-file') 'misplaced card copy must block registration'
+            Remove-Item -LiteralPath $misplaced
+        }
+        foreach ($directory in Get-ChildItem -LiteralPath "$path/bin" -Directory -Recurse) {
+            [IO.Directory]::SetLastWriteTimeUtc($directory.FullName,$timestamp.UtcDateTime)
+        }
+    }
     $receipt = Join-Path $proof 'receipt.json'
     [ordered]@{
         schema=1;runId=$runId;independentBuild=$path;startedAtUtc=$timestamp.AddHours(-1);completedAtUtc=$timestamp
@@ -33,8 +61,14 @@ function New-FixtureBuild([string]$name,[int]$age) {
 }
 function Get-CimInstance { [pscustomobject]@{ProcessId=-1;Name=$script:processName;CommandLine='fixture'} }
 $script:processName='dotnet.exe'
-foreach ($case in 'clean','tainted','guarded','linked','marked','changed','reused','locked','unknown') {
+foreach ($case in 'clean','cardchanged','tainted','guarded','linked','marked','changed','reused','locked','unknown') {
     $proof = New-FixtureBuild $case 16
+    if ($case -eq 'cardchanged') {
+        $copy = "$cache/cardchanged/bin/TwelveLegions.Tests/release/TwelveLegions/Data/cards.s3.json"
+        $originalTime = [IO.File]::GetLastWriteTimeUtc($copy)
+        Set-Content -LiteralPath $copy -Value '[]'
+        [IO.File]::SetLastWriteTimeUtc($copy,$originalTime)
+    }
     if ($case -eq 'tainted') { (Get-Content $proof -Raw).Replace('success','retained') | Set-Content $proof }
 }
 $null = New-FixtureBuild 'older' 12
@@ -51,7 +85,7 @@ $link = New-Item -ItemType Junction -Path "$cache/linked/bin/redirect" -Target $
 $lock = [IO.File]::Open("$cache/locked/bin/TwelveLegions.Tests.dll",'Open','Read','None')
 try {
     $blocked = @(Invoke-L12BuildRetirement -Root $fixture -Apply)
-    Assert-Case ($blocked.Count -eq 11 -and 'retired' -notin $blocked.status) 'busy protection'
+    Assert-Case ($blocked.Count -eq 12 -and 'retired' -notin $blocked.status) 'busy protection'
     $script:processName='idle.exe'
     $preview = @(Invoke-L12BuildRetirement -Root $fixture)
     Assert-Case (@($preview | Where-Object status -eq 'eligible').Count -eq 1 -and
@@ -97,4 +131,4 @@ Assert-Case ((Resolve-Path -LiteralPath $fixture).Path -eq $fixture -and
     (Split-Path $fixture -Parent) -eq $base -and (Split-Path $fixture -Leaf) -match '^build-fixture-[0-9a-f]{32}$') 'cleanup scope'
 $null = @(Get-L12PlainTestTree $fixture)
 Remove-Item -LiteralPath $fixture -Recurse -Force
-Write-Host '[STORE-02B] 14 retention fixtures + supervisor registration passed. Success, retention, altered receipts, unknown data, process, junction, exclusive handle, reuse, repeat.'
+Write-Host '[STORE-02B] 15 retention fixtures + supervisor registration passed. Success, retention, altered receipts, unknown data, process, junction, exclusive handle, reuse, repeat.'

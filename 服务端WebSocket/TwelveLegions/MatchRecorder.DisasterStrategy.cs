@@ -51,7 +51,7 @@ public sealed partial class MatchRecorder
         var baseQuery = query with { OpponentMasterId = null };
         execution.Measure(CardAnalyticsStage.ScopeTotal, () =>
         {
-            PrepareAnalyticsScopeAsync(connection, baseQuery, includeFacts: false, transaction: transaction).GetAwaiter().GetResult();
+            PrepareAnalyticsScopeAsync(connection, baseQuery, includeFacts: false, transaction: transaction, eligibleOnly: true).GetAwaiter().GetResult();
             PrepareDisasterPopulation(execution, transaction, baseQuery);
         });
         using (var invalid = DisasterCommand(connection, transaction, """

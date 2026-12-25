@@ -84,7 +84,7 @@ public sealed partial class MatchRecorder
         using var transaction = connection.BeginTransaction(deferred: true);
         execution.Measure(CardAnalyticsStage.ScopeTotal, () =>
         {
-            PrepareAnalyticsScopeAsync(connection, query, includeFacts: false, transaction: transaction)
+            PrepareAnalyticsScopeAsync(connection, query, includeFacts: false, transaction: transaction, eligibleOnly: true)
                 .GetAwaiter().GetResult();
             execution.Check();
             // Restrict participants, never matches: the opposing seat is not implicitly included.

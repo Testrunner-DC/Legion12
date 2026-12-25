@@ -51,26 +51,37 @@ public sealed partial class MatchRecorder
         IReadOnlyList<L12PopularMasterDeck> popularDecks;
         {
             outcomes = execution.Measure(CardAnalyticsStage.ScopeTotal, () =>
-                PrepareAnalyticsScopeAsync(connection, scope, includeFacts: false, transaction: transaction, reportOutcomes: true).GetAwaiter().GetResult());
+                PrepareAnalyticsScopeAsync(connection, scope, includeFacts: false, transaction: transaction, reportOutcomes: true, eligibleOnly: true).GetAwaiter().GetResult());
             environment = ReadEnvironmentSummary(connection, transaction, scope);
             var totalSamples = environment.Samples;
-            var totalDecks = Convert.ToInt64(ScalarAsync(connection, """
+            // The denominator, per-master counts and popular decks must share
+            // exactly the same post-exclusion seats and canonical card ordering.
+            using var signatures = connection.CreateCommand();
+            signatures.Transaction = transaction;
+            signatures.CommandText = """
+                DROP TABLE IF EXISTS temp.l12_master_decks;
+                CREATE TEMP TABLE l12_master_decks AS
                 WITH ordered AS (
                     SELECT d.match_id,d.player_index,d.section,d.card_id,d.quantity
-                    FROM match_deck_cards d JOIN temp.l12_analytics_eligible e
+                    FROM temp.l12_analytics_eligible e CROSS JOIN match_deck_cards d
                       ON e.match_id=d.match_id AND e.player_index=d.player_index
-                    ORDER BY d.match_id,d.player_index,d.section,d.card_id),
-                signatures AS (
-                    SELECT match_id,player_index,group_concat(section||':'||card_id||'x'||quantity,'|') signature
-                    FROM ordered GROUP BY match_id,player_index)
+                    ORDER BY d.match_id,d.player_index,d.section,d.card_id)
+                SELECT match_id,player_index,group_concat(section||':'||card_id||'x'||quantity,'|') signature
+                FROM ordered GROUP BY match_id,player_index;
+                CREATE UNIQUE INDEX temp.ix_l12_master_decks_owner ON l12_master_decks(match_id,player_index);
+                """;
+            signatures.ExecuteNonQuery();
+            var totalDecks = Convert.ToInt64(ScalarAsync(connection, """
                 SELECT COUNT(DISTINCT e.master_id||':'||s.signature)
-                FROM temp.l12_analytics_eligible e JOIN signatures s
+                FROM temp.l12_analytics_eligible e JOIN temp.l12_master_decks s
                   ON s.match_id=e.match_id AND s.player_index=e.player_index;
                 """, transaction).GetAwaiter().GetResult());
             items = ReadMasterItemsAsync(connection, totalSamples, totalDecks, transaction).GetAwaiter().GetResult();
             matchups = ReadMasterMatchupsAsync(connection, Math.Max(30, query.MinimumSampleSize), transaction).GetAwaiter().GetResult();
             trend = selectedMasterId is null ? [] : ReadMasterTrendAsync(connection, selectedMasterId, transaction, BeijingWindow(scope)).GetAwaiter().GetResult();
             popularDecks = selectedMasterId is null ? [] : ReadPopularMasterDecksAsync(connection, selectedMasterId, transaction).GetAwaiter().GetResult();
+            signatures.CommandText = "DROP TABLE temp.l12_master_decks;";
+            signatures.ExecuteNonQuery();
         }
         // A selected master already has its own scoped card appendix. Only send its
         // distribution once. The unselected overview describes the whole environment.
@@ -98,15 +109,7 @@ public sealed partial class MatchRecorder
         var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-            WITH ordered AS (
-                SELECT d.match_id,d.player_index,d.section,d.card_id,d.quantity
-                FROM match_deck_cards d JOIN temp.l12_analytics_eligible e
-                  ON e.match_id=d.match_id AND e.player_index=d.player_index
-                ORDER BY d.match_id,d.player_index,d.section,d.card_id),
-            signatures AS (
-                SELECT match_id,player_index,group_concat(section||':'||card_id||'x'||quantity,'|') signature
-                FROM ordered GROUP BY match_id,player_index),
-            per_player AS (
+            WITH per_player AS (
                 SELECT master_id,lower(trim(account_id)) AS player,COUNT(*) n
                 FROM temp.l12_analytics_eligible
                 WHERE nullif(trim(account_id),'') IS NOT NULL GROUP BY master_id,player),
@@ -122,7 +125,7 @@ public sealed partial class MatchRecorder
                    COALESCE(MAX(p.people),0),COALESCE(MAX(p.known),0),COALESCE(MAX(p.peak),0)
             FROM temp.l12_analytics_eligible e
             JOIN matches m ON m.match_id=e.match_id
-            LEFT JOIN signatures s ON s.match_id=e.match_id AND s.player_index=e.player_index
+            LEFT JOIN temp.l12_master_decks s ON s.match_id=e.match_id AND s.player_index=e.player_index
             LEFT JOIN players p ON p.master_id=e.master_id
             WHERE e.master_id IS NOT NULL AND e.master_id<>''
             GROUP BY e.master_id;
@@ -205,18 +208,10 @@ public sealed partial class MatchRecorder
         var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-            WITH ordered AS (
-                SELECT d.match_id,d.player_index,d.section,d.card_id,d.quantity
-                FROM match_deck_cards d JOIN temp.l12_analytics_eligible e
-                  ON e.match_id=d.match_id AND e.player_index=d.player_index
-                WHERE e.master_id=$master ORDER BY d.match_id,d.player_index,d.section,d.card_id),
-            signatures AS (
-                SELECT match_id,player_index,group_concat(section||':'||card_id||'x'||quantity,'|') signature
-                FROM ordered GROUP BY match_id,player_index)
             SELECT s.signature,COUNT(*),SUM(CASE WHEN e.winner=e.player_index THEN 1 ELSE 0 END)
-            FROM signatures s JOIN temp.l12_analytics_eligible e
+            FROM temp.l12_master_decks s JOIN temp.l12_analytics_eligible e
               ON e.match_id=s.match_id AND e.player_index=s.player_index
-            GROUP BY s.signature ORDER BY COUNT(*) DESC,3 DESC LIMIT 10;
+            WHERE e.master_id=$master GROUP BY s.signature ORDER BY COUNT(*) DESC,3 DESC LIMIT 10;
             """;
         command.Parameters.AddWithValue("$master", masterId);
         var result = new List<L12PopularMasterDeck>();

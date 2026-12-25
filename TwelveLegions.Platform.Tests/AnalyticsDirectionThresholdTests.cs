@@ -7,6 +7,46 @@ namespace TwelveLegions.Platform.Tests;
 public sealed class AnalyticsDirectionThresholdTests
 {
     [Fact]
+    public async Task DeckSignaturesStayScopedToEligibleSeatsAndSelectedMaster()
+    {
+        await using var f = new DisasterFactFixture("ranked");
+        await f.Recorder.InitializeAsync();
+        await f.Execute("""
+            WITH x(n) AS (VALUES(1),(2),(3))
+            INSERT INTO matches(match_id,room_code,seed,player_0,player_1,deck_0,deck_1,
+                                started_utc,ended_utc,winner,mode_id,first_player,effect_version,analytics_version)
+            SELECT 'm'||n,'t',n,'a','b','a','b','2026-10-17T00:00:00Z','2026-10-17T00:10:00Z',
+                   n%2,'ranked',0,'build',3 FROM x;
+            INSERT INTO match_participants
+            SELECT match_id,i,'owner'||i,'test',CASE WHEN i=1 THEN 'OTHER' ELSE 'ONE' END,'m','d','exact'
+            FROM matches CROSS JOIN (SELECT 0 i UNION ALL SELECT 1);
+            INSERT INTO match_deck_cards SELECT match_id,player_index,'main','B',1 FROM match_participants;
+            INSERT INTO match_deck_cards SELECT match_id,player_index,'main','A',
+                CASE WHEN match_id='m3' AND player_index=0 THEN 2 ELSE 1 END FROM match_participants;
+            """);
+
+        var query = new L12CardAnalyticsQuery(MinimumSampleSize: 1, MasterId: "ONE");
+        var report = await f.Recorder.ReadMasterAnalyticsAsync(query);
+        Assert.Equal(2, report.Items.Single(item => item.MasterId == "ONE").DistinctDecks);
+        Assert.Equal(2, report.PopularDecks.Count);
+        var top = report.PopularDecks[0];
+        Assert.Equal("main:Ax1|main:Bx1", top.Signature);
+        Assert.Equal(2, top.Samples);
+        Assert.Equal(1, top.Wins);
+
+        var other = await f.Recorder.ReadMasterAnalyticsAsync(query with { MasterId = "OTHER" });
+        Assert.Equal(3, Assert.Single(other.PopularDecks).Samples);
+        var filtered = await f.Recorder.ReadMasterAnalyticsAsync(query with { ExcludedMatchIds = ["m3"] });
+        Assert.Equal(2, Assert.Single(filtered.PopularDecks).Samples);
+        Assert.Equal(2, filtered.Items.Count);
+        Assert.All(filtered.Items, item =>
+        {
+            Assert.Equal(1, item.DistinctDecks);
+            Assert.Equal(0.5, item.DeckShare);
+        });
+    }
+
+    [Fact]
     public async Task RatesAreQualifiedBeforePagingWithStableTiesAndIndependentHandGroups()
     {
         await using var f = new DisasterFactFixture("ranked");

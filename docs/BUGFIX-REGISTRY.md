@@ -1,5 +1,11 @@
 # Legion12 Bug 修复记录
 
+## STORE-02B-1226｜独立测试通过后未登记可退役构建
+
+- 在 194301fa 的新建构建复现 unknown-file。对照 bin、MSBuild 清单与 scripts/lib/l12-build-retirement.ps1，仅 cards.s3.json、cards.ex02.json 在服务端及平台测试的四份输出有清单记录却未被识别。此前登记失败会保留整份构建。
+- 只在指定项目的 debug 或 release 下识别 TwelveLegions/Data 中这两个文件。保留逐文件清单、链接、占用、内容指纹、复用、最近两组和年龄保护。未补登记旧构建。可回退脚本与测试，受影响的构建继续保留。
+- scripts/test-l12-build-retirement.ps1 原实现复现拒绝，修改后 15 组及监督登记通过。新增缺清单、错误位置和保持时间戳的篡改保护。新建独立构建 fresh114 两例通过并登记 619,177,047 字节。D 盘 artifacts/x112-1226 留存回执。未执行实际构建退役。
+
 ## QA-20261226-DEPARTURE｜战斗预览缺少阵亡事实，终局回归误判演出顺序
 
 - 状态：预览和验收脚本已修正，未改产品代码，未部署。
