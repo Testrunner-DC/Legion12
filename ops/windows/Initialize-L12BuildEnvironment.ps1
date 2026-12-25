@@ -62,9 +62,14 @@ $resolvedDependencyRoot = [IO.Path]::GetFullPath($DependencyCacheRoot)
 $null=Assert-L12GeneratedPath -Path $resolvedCacheRoot -Purpose 'build cache'
 $null=Assert-L12GeneratedPath -Path $resolvedDependencyRoot -Purpose 'dependency cache'
 $artifactRoot=if($env:L12_ARTIFACT_ROOT){$env:L12_ARTIFACT_ROOT}elseif ($windowsHost -and (Test-Path -LiteralPath 'D:\GPT\Legion12')){'D:\GPT\Legion12\artifacts'}else{Join-Path $repoRoot 'artifacts'}
-$archiveRoot=if($env:L12_ARCHIVE_ROOT){$env:L12_ARCHIVE_ROOT}elseif ($windowsHost -and (Test-Path -LiteralPath 'E:\')){'E:\Legion12-ColdStorage'}else{Join-Path $artifactRoot 'archives'}
+# L12_ARCHIVE_ROOT is local build staging only. The cold-copy workflow
+# resolves its NAS destination from active-policy.json, never from this variable.
+$archiveRoot = if ($env:L12_ARCHIVE_ROOT) { $env:L12_ARCHIVE_ROOT } else { Join-Path $resolvedCacheRoot 'archive-staging' }
 $null=Assert-L12GeneratedPath -Path $artifactRoot -Purpose 'acceptance evidence'
-$null=Assert-L12GeneratedPath -Path $archiveRoot -Purpose 'long-term archive'
+$archivePhysical = Assert-L12GeneratedPath -Path $archiveRoot -Purpose 'local archive staging'
+if ($windowsHost -and $archivePhysical -match '^E:\\Legion12-ColdStorage(?:\\|$)') {
+    throw 'L12_RETIRED_ARCHIVE_ROOT: clear the retired archive override. Cold copies use the active NAS policy.'
+}
 New-Item -ItemType Directory -Path $resolvedCacheRoot -Force | Out-Null
 
 $paths = @{

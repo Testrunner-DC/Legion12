@@ -2,7 +2,7 @@
 
 ## 2026-12-26 DSH-ROUTING-1226　协作建议
 
-见 `docs/HARNESS-HANDOVER.md` 的“何时主动建议 DSH”。仅变更规则与记录，无部署。
+按 `docs/SOURCE-OF-TRUTH.md` 核对本批工作树，验证矩阵见 `docs/PROJECT-OPERATING-STANDARD.md`，DSH 建议见 `docs/HARNESS-HANDOVER.md`。后续只在接续状态变化时刷新本摘要。规则及工具批次见台账 FLOW-1226，无产品部署。
 
 ## 2026-12-25 CAROUSEL-DRAFT-VERSION-1225　后台轮播草稿保存冲突误判
 

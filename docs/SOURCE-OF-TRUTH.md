@@ -1,4 +1,4 @@
-# 单一真相源（2026-11-21）
+# 单一真相源
 
 ## 为什么需要这一页
 
@@ -10,17 +10,29 @@
 
 | 项 | 值 |
 |---|---|
-| 权威源码树 | 由批次指定的 `worktrees/<name>`（2026-11-21 时为 `worktrees\lubu-pingyang-20261001`） |
-| 已失效约定 | `D:\GPT\Legion12\app` —— 该路径**不存在**，AGENTS.md 已改写 |
+| 权威源码树 | 优先使用用户或当前批次指定的工作树。未指定时从已知仓库运行 `git worktree list`，按任务分支、现有差异和当前主线选择，不能按目录日期或名称猜测 |
+| 基线冲突 | 旧树有独立修改时完整保留。新批次找不到合适工作树时从已核对的主线建立独立分支，未核实远端时注明只掌握本地跟踪版本 |
 | 决策文档（仓外） | `D:\GPT\Legion12\docs\`：性能诊断、存储与卡顿最终优化方案、评估候选方案等 |
-| 版本锚点 | `git tag` 当前为 **0 个**；发布身份以产物 manifest 的 `commit` 字段为准 |
+| 版本锚点 | 发布身份以产物 manifest 的 `commit` 字段为准 |
 
-## 一条命令确认
+## 确认工作树和范围
 
 ```powershell
 git -C <tree> log -1 --format='%h %ad %s' --date=short
 git -C <tree> rev-list --left-right --count HEAD...origin/main   # 左领先 / 右落后
-git -C <tree> merge-base --is-ancestor <旧树HEAD> HEAD; $LASTEXITCODE   # 0 = 旧树是它的祖先
+git -C <tree> merge-base --is-ancestor origin/main HEAD   # 0 表示包含已获取的主线
+git -C <tree> status --short --branch
+```
+
+## 限量读取
+
+进入所选工作树后用以下示例定位。摘要行数是首次读取的上限，截断时只展开相关条目。查不到编号时先搜同类关键词和旧别名，不能据此判定没有历史修复。
+
+```powershell
+Get-Content -LiteralPath docs/HANDOFF.md -TotalCount 12
+# 把 TASK-ID 换成当前编号。先查标题和行号，再读匹配的正文。
+rg -n -F -m 5 --max-columns 180 --max-columns-preview -- 'TASK-ID' docs/TASK-LEDGER.md docs/BUGFIX-REGISTRY.md
+git diff --stat
 ```
 
 ## 决策文档为何没有复制进仓库

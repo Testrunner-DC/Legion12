@@ -41,6 +41,20 @@ try{
     Check 'initializer rejects inherited C evidence' {Reject-C {&$initializer -DependencyCacheRoot (Join-Path $fixture 'dependencies')}}
     $env:L12_ARTIFACT_ROOT=Join-Path $fixture 'evidence';$env:L12_ARCHIVE_ROOT=Join-Path $fixture 'archives'
     Check 'initializer rejects C archive before writing' {$env:L12_ARCHIVE_ROOT='C:\l12-output-guard-must-not-create-20261016';Reject-C {&$initializer -DependencyCacheRoot (Join-Path $fixture 'dependencies')};$env:L12_ARCHIVE_ROOT=Join-Path $fixture 'archives'}
+    Check 'default archive staging stays in the local build cache' {
+        $env:L12_ARCHIVE_ROOT=$null
+        &$initializer -DependencyCacheRoot (Join-Path $fixture 'dependencies') | Out-Null
+        if($env:L12_ARCHIVE_ROOT -ne (Join-Path $env:L12_WORK_CACHE 'archive-staging')){throw 'Unexpected archive staging location'}
+    }
+    Check 'retired cold root is rejected before writing' {
+        $env:L12_ARCHIVE_ROOT='E:\Legion12-ColdStorage\retired-fixture'
+        $candidate=Join-Path $fixture 'retired-must-not-create'
+        $rejected=$false
+        try { &$initializer -CacheRoot $candidate -DependencyCacheRoot (Join-Path $fixture 'dependencies') | Out-Null }
+        catch { if($_.Exception.Message -notlike '*L12_RETIRED_ARCHIVE_ROOT*'){throw}; $rejected=$true }
+        if(-not $rejected -or (Test-Path -LiteralPath $candidate)){throw 'Retired root used or partial cache created'}
+        $env:L12_ARCHIVE_ROOT=Join-Path $fixture 'archives'
+    }
     Check 'normal initializer keeps every generated path off C' {&$initializer -DependencyCacheRoot (Join-Path $fixture 'dependencies')|Out-Null;foreach($name in @('TEMP','TMP','TMPDIR','DOTNET_CLI_HOME','NUGET_PACKAGES','NUGET_HTTP_CACHE_PATH','npm_config_cache','COREPACK_HOME','L12_ARTIFACT_ROOT','L12_ARCHIVE_ROOT')){$null=Assert-L12GeneratedPath ([Environment]::GetEnvironmentVariable($name,'Process'))}}
     Check 'initializer binds an absolute PowerShell executable without caller configuration' {
         $env:L12_PWSH=$null

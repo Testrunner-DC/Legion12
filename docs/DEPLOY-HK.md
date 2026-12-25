@@ -1,5 +1,39 @@
 # Legion12 正式服快速部署
 
+## 当批授权与恢复约束
+
+以下约束与本文“四步完成”流程一并执行。历史版本回执不表示当前线上状态。
+
+1. Every production deployment must publish one player-facing update-log entry tied to the deployed commit/version in the existing left-sidebar `SiteShell.vue` “更新日志” modal. Do not create or publish a News/“资讯” article for a version update unless the user explicitly asks for that separate publication. Group the entry by affected area, name the cards and player-visible functions changed, and state the resulting behavior plainly; a vague summary such as “修复多项卡效” is not sufficient. Keep backend administration, moderation, audit, storage maintenance, internal diagnostics, and other non-player-facing implementation details out of the player log. A rollback must not advertise the failed version as deployed.
+2. After production verification succeeds, close the linked backend Bug loop in the same release workflow. Mark a report `resolved` only when its original scenario has a named regression test and the deployed commit/version is verified; link duplicates to the primary report before closing them. Rejected requests and insufficient reports must record the reason. Leave unverified reports open or confirmed, and never bulk-close them merely because related code changed.
+
+## Deployment authorization and compact execution (user update 2026-10-13)
+
+- Standing human rule (2026-10-28, latest): unstarted rooms and ranked matchmaking queues do not block an authorized deployment. Preserve records and report their real counts, then retire only their online waiting/preparation state through the controlled deployment path; no per-room approval or one-hour age requirement for these unstarted states. A real game that has begun is not covered by this waiting-state rule. Keep true activity/mode checks, latest-data backup proof, historical/replay protection and all other cutover guards; never fabricate a native stop permit or report nonzero waiting counts as zero.
+- Standing human rule (2026-10-28): friendly rooms and sandboxes with authoritative activity stopped for at least one hour do not block an authorized deployment. Reuse this authorization without per-room questions; only these two modes qualify. Verify the authoritative last gameplay activity and recheck for newer activity at cutover; unknown timestamps or a newly active room do not qualify. Preserve history, commands, replays and latest-data backup proof, report original counters truthfully, and use the existing controlled deployment/retirement path rather than forge a stop permit or zero counts. This does not authorize closing rooms outside an authorized deployment, deleting business records, or bypassing other deployment checks. Ranked, casual matchmaking and tournament matches are not covered.
+- The single deployment procedure is `docs/DEPLOY-HK.md`, section “部署标准：四步完成”. Other guides link to it instead of adding another approval or verification chain.
+- Production deployment and ending immediate maintenance use the **same** ordinary admin session token, obtained by `ops/windows/deploy-l12-production.ps1` / `ops/windows/End-L12ImmediateMaintenance.ps1` from env `L12_DEPLOY_ADMIN_USERNAME`/`L12_DEPLOY_ADMIN_PASSWORD` or `artifacts/deploy-credentials.json`. Take it from there first; a missing credential file is the only real blocker, and it never justifies asking the human to paste a token.
+- A human's explicit batch-wide deployment authorization covers ordinary in-scope preparation, tool corrections, bounded retries after confirmed pre-switch failure, and safe same-candidate/latest-data recovery. Reuse that authorization; do not ask again for each command, timeout, receipt, or count of classified historical records. Maintenance completion is included when the human requested it. Honor actual human deadlines; never turn a tool timeout into an invented authorization expiry.
+- Finish the combined environment/package/tool/data preflight before the disruptive maintenance/cutover phase, classify all blockers, and consolidate any genuinely new decisions into one question. A passing mock or source review is not evidence that the real executable/permission/POSIX-path/re-entry chain works.
+- Keep necessary boundary checks, but reuse still-valid same-source evidence and ask only about materially new scope, trust, destructive data handling or unexplained data risk. Do not weaken checks, fabricate stop permits, overwrite latest databases, or silently turn a one-time exception into permanent bypasses.
+- Use one release-session summary referencing the standard logs/raw proofs; do not create separate approval tasks or duplicate checklists for every intermediate receipt. Once a collaborator has completed the deployment, reconcile their receipt and do not deploy or change maintenance again merely to finish Main's old plan.
+- Documentation-only updates use proportional mapped/document validation. They do not trigger application Release, rebuilding an already accepted package, deployment, maintenance changes, online Bug closure or new project goals.
+
+## 正式服停服红线（用户 2026-11-27 明确要求）
+
+**任何时候都不允许把正式服留在「停服／未运行」状态结束一次操作。**
+
+- 部署、维护、发布、回滚、手工排障，只要动过正式服的服务状态，就必须在结束前把服务拉回并验证
+  `/health` 返回 `status=ok`；验证不通过不得结束，更不得只在总结里写「需要人工恢复」。
+- 部署脚本的失败路径必须做到「停服 → 失败 → 自动回到上一版本并启动」。出现
+  `failureStage=*`、`disposition=manual recovery required`、`serviceState=unknown` 一类回执时，
+  视为**流程缺陷**，必须当轮修复，不允许下次部署再复现。
+- 停服后的长耗时阶段（runtime 打包／备份校验／容量证明）必须先设定硬超时与恢复钩子；
+  超时后**优先恢复服务**，再讨论重试，不允许让超时把服务留在停着的状态。
+- 任何失败回执必须写明：受影响的服务单元名、可直接执行的恢复命令、当前服务状态与验证方式；
+  只写「需要人工恢复」不算交付。
+- 恢复动作本身也要留证：执行了什么命令、服务是否 active、`/health` 的版本与状态。
+
 > **2026-10-26最新终态**：正式及TEST同一稳定97a7a71b0f84ac83b4bbcd9a90e95c08d54d88bf完整发布、独立核验完成，PID774133/788923、重启0。按人类随后“部署好了就解除维护”，19:58:55Z当前即时维护CAS133→134结束，health ok、权威entryBlocked=false/v1 open、三围栏缺席、原进程及未来预约/其他配置保留，临时会话401撤销；两服maintenance=false。正式最新两库/WAL与3.154GB备份持久raw proof、TEST363磁盘/12公网SHA及88项备份通过，正式零合成统计。唯一D盘full-deployment-20261026/release-session-summary.json引用maintenance-completion.json；不重放本次切包、开服或旧87b窄发布。
 
 > **2026-10-23最新终态**：最终57ef89b3726f96c06ff1a44d1c073f525669ec6b／包4b5778c7完整8286规则、2230平台、九阶段通过；正式PID577290、测试594892同包独立核验。正式当前维护CAS129→130结束、入口开放，未来计划及其他配置保留；正式零合成统计。唯一D盘return-library-release-20261023/release-session-summary.json。正式首缺incoming与测试首超数据预算均在停服前，原件保留；分别补同SHA与两组最旧测试快照核验转E后续办成功，不重放本次事务或解除维护。

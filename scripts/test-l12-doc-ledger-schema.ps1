@@ -78,7 +78,21 @@ try {
         throw ("门禁失败信息必须点名缺失字段，实际输出：{0}" -f $incomplete.Output)
     }
 
-    Write-Host "[L12 doc ledger schema] historical exempt, complete entry passes, missing 根因 rejected with entry id."
+    # The same duplicate must fail above the baseline and remain visible when tolerated.
+    $duplicate = $legacyEntry + [Environment]::NewLine + $legacyEntry
+    $growth = Invoke-Fixture -Registry $duplicate
+    if ($growth.ExitCode -eq 0 -or $growth.Output -notmatch 'duplicateEntryIds grew') {
+        throw "New duplicate did not fail the baseline check: $($growth.Output)"
+    }
+    $baseline = Join-Path $l12Dir 'DOC-LEDGER-BASELINE.json'
+    $limits = Get-Content -LiteralPath $baseline -Raw | ConvertFrom-Json
+    $limits.duplicateEntryIds = 1
+    $limits | ConvertTo-Json | Set-Content -LiteralPath $baseline -Encoding utf8
+    $existing = Invoke-Fixture -Registry $duplicate
+    if ($existing.ExitCode -ne 0 -or $existing.Output -notmatch 'Within baseline\. Current counts: duplicate IDs=1,' -or $existing.Output -match 'entry ids unique') {
+        throw "Existing duplicates must be reported on success: $($existing.Output)"
+    }
+    Write-Host "[L12 doc ledger schema] legacy, complete, missing field, new and existing duplicates passed."
     # 同上：显式成功退出码，避免残留 $LASTEXITCODE 让调用方误判（失败路径仍由 throw 结束）。
     exit 0
 }

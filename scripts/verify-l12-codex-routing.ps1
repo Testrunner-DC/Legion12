@@ -32,12 +32,7 @@ if ((ConvertTo-NormalizedText "first`r`nsecond`rthird") -ne "first`nsecond`nthir
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $projectConfig = Join-Path $repoRoot ".codex\config.toml"
 $agentRoot = Join-Path $repoRoot ".codex\agents"
-$expected = [ordered]@{
-    "l12-fast.toml" = @{ Model = "gpt-5.6-terra"; Effort = "medium" }
-    "l12-standard.toml" = @{ Model = "gpt-5.6-sol"; Effort = "high" }
-    "l12-deep.toml" = @{ Model = "gpt-5.6-sol"; Effort = "xhigh" }
-    "l12-critical.toml" = @{ Model = "gpt-5.6-sol"; Effort = "max" }
-}
+$roleFiles = @('l12-fast.toml', 'l12-standard.toml', 'l12-deep.toml', 'l12-critical.toml')
 
 if (-not (Test-Path -LiteralPath $projectConfig)) { throw "Missing project config: $projectConfig" }
 $projectConfigRaw = Read-NormalizedText $projectConfig
@@ -45,7 +40,7 @@ if ($projectConfigRaw -notmatch '(?m)^max_concurrent_threads_per_session\s*=\s*2
     $projectConfigRaw -match '(?m)^max_threads\s*=') {
     throw "Project config must use the current per-session limit of two optional subagents"
 }
-foreach ($file in $expected.Keys) {
+foreach ($file in $roleFiles) {
     $path = Join-Path $agentRoot $file
     if (-not (Test-Path -LiteralPath $path)) { throw "Missing agent config: $path" }
     $agentKey = [IO.Path]::GetFileNameWithoutExtension($file).Replace("-", "_")
@@ -56,11 +51,13 @@ foreach ($file in $expected.Keys) {
         throw "Project config does not reference agent file: $file"
     }
     $raw = Read-NormalizedText $path
-    foreach ($requiredKey in @("name", "description", "model", "model_reasoning_effort", "developer_instructions")) {
+    foreach ($requiredKey in @("name", "description", "developer_instructions")) {
         if ($raw -notmatch "(?m)^$requiredKey\s*=") { throw "$file is missing key: $requiredKey" }
     }
-    if ($raw -notmatch ('(?m)^model\s*=\s*"' + [regex]::Escape($expected[$file].Model) + '"')) { throw "$file has an unexpected model" }
-    if ($raw -notmatch ('(?m)^model_reasoning_effort\s*=\s*"' + [regex]::Escape($expected[$file].Effort) + '"')) { throw "$file has an unexpected reasoning effort" }
+    # Role descriptions and permissions are versioned. Model availability is session-specific.
+    if ($raw -match '(?m)^\s*(?:model|model_reasoning_effort)\s*=') {
+        throw "$file must inherit runtime model settings"
+    }
     $executionBoundaries = @(
         "5LiN6YCS5b2S5aeU5rS+",
         "5Y+q6K+75Lu75Yqh5LiN5b6X5L+u5pS55paH5Lu2",
@@ -78,16 +75,28 @@ foreach ($file in $expected.Keys) {
 }
 
 $agentsRules = Read-NormalizedText (Join-Path $repoRoot "AGENTS.md")
-foreach ($marker in @("Single-primary execution and optional delegation", "l12_fast", "l12_standard", "l12_deep", "l12_critical", "Default to zero subagents", "Subagents must not recursively delegate", "docs/WORKSTREAM-COORDINATION.md")) {
+foreach ($marker in @("Single-primary execution and optional delegation", "l12_fast", "l12_standard", "l12_deep", "l12_critical", "Default to zero subagents", "Subagents must not recursively delegate", "docs/WORKSTREAM-COORDINATION.md", "proactively suggest DSH", "docs/HARNESS-HANDOVER.md")) {
     if (-not $agentsRules.Contains($marker)) { throw "AGENTS.md is missing routing marker: $marker" }
 }
 if ($agentsRules.Contains("Route the task to exactly one project agent by default")) {
     throw "AGENTS.md must not mandate delegation for every task"
 }
 
+foreach ($marker in @("Product test isolation", "TwelveLegions.Platform.Tests", "must not be recreated or added to the release gate")) {
+    if (-not $agentsRules.Contains($marker)) { throw "AGENTS.md is missing test-isolation marker: $marker" }
+}
+
+$changeGate = Read-NormalizedText (Join-Path $repoRoot "scripts\verify-l12-change.ps1")
+if ($changeGate -notmatch 'TwelveLegions\.Platform\.Tests\\TwelveLegions\.Platform\.Tests\.csproj') {
+    throw "L12 change gate must run the dedicated platform test project"
+}
+if ($changeGate -match 'GrandUMIServer\.Tests\.csproj|FullyQualifiedName~PlatformStoreTests\|FullyQualifiedName~ControlPlane') {
+    throw "L12 change gate still references the retired mixed GrandUMI test project"
+}
+
 $python = Get-Command python.exe -ErrorAction SilentlyContinue
 if ($null -ne $python) {
-    $tomlFiles = @($projectConfig) + @($expected.Keys | ForEach-Object { Join-Path $agentRoot $_ })
+    $tomlFiles = @($projectConfig) + @($roleFiles | ForEach-Object { Join-Path $agentRoot $_ })
     foreach ($tomlFile in $tomlFiles) {
         & $python.Source -c "import pathlib,tomllib,sys; tomllib.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))" $tomlFile
         if ($LASTEXITCODE -ne 0) { throw "TOML parse failed: $tomlFile" }
@@ -109,18 +118,6 @@ if (-not $codex) {
     return
 }
 
-foreach ($marker in @("Product test isolation", "TwelveLegions.Platform.Tests", "must not be recreated or added to the release gate")) {
-    if (-not $agentsRules.Contains($marker)) { throw "AGENTS.md is missing test-isolation marker: $marker" }
-}
-
-$changeGate = Read-NormalizedText (Join-Path $repoRoot "scripts\verify-l12-change.ps1")
-if ($changeGate -notmatch 'TwelveLegions\.Platform\.Tests\\TwelveLegions\.Platform\.Tests\.csproj') {
-    throw "L12 change gate must run the dedicated platform test project"
-}
-if ($changeGate -match 'GrandUMIServer\.Tests\.csproj|FullyQualifiedName~PlatformStoreTests\|FullyQualifiedName~ControlPlane') {
-    throw "L12 change gate still references the retired mixed GrandUMI test project"
-}
-
 $previousErrorAction = $ErrorActionPreference
 $ErrorActionPreference = "Continue"
 try {
@@ -135,5 +132,5 @@ finally {
 }
 if ($codexExitCode -ne 0) { throw "Codex strict-config startup failed: $($helpOutput -join [Environment]::NewLine)" }
 
-Write-Host "[L12 Codex] Optional-agent registration, concurrency, execution boundaries, tiers, available TOML parser, and strict-config entry passed."
+Write-Host "[L12 Codex] Optional-agent registration, concurrency, execution boundaries, runtime model inheritance, available TOML parser, and strict-config entry passed."
 Write-Host "[L12 Codex] CLI parsing is not proof of live desktop activation. New sessions load trusted project config; the current primary follows the approved operating policy immediately."
