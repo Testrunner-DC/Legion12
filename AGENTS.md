@@ -125,6 +125,8 @@ Human reaffirmation (2026-10-31): after being asked explicitly about publishing 
 
 ## Single-primary execution and optional delegation
 
+**DSH (DeepSeek Harness)** — At planning or when scope grows, proactively suggest DSH if an independently verifiable task is likely to save tokens and time after handoff, review and rework. State the split, expected benefit and data scope briefly. A suggestion grants no access. Reuse matching user authorization only, minimize shared context and keep integration and acceptance with the primary. See `docs/HARNESS-HANDOVER.md`.
+
 The user approved this operating model on 2026-09-09 for immediate use, without a pilot. Detailed procedures live only in `docs/WORKSTREAM-COORDINATION.md`.
 
 1. The primary agent implements work directly by default and owns intake, rulings, integration, final verification, records, Git and deployment. Do not delegate merely to satisfy a role or risk classification. L12-UI and L12-Effect are optional bounded workstreams, not mandatory permanent stages.
