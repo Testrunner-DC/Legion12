@@ -353,6 +353,131 @@ try {
     await page.locator('.prompt-choice-panel').waitFor()
     passed++
   }
+  for (const [width,height] of [[1600,900],[844,390],[568,320],[390,844]]) {
+    await page.setViewportSize({width,height})
+    await open(page,'canvas=1&field=full&board-target=1',width < 1000)
+    const stage = page.locator('.library-stage')
+    const cards = stage.locator('.library-card')
+    const confirm = stage.locator('.library-confirm')
+    const expand = page.locator('.prompt-minimized-bar button')
+    const setup = n => page.evaluate(n => {
+      const game = window.__l12State.game
+      const ids = Array.from({length:n}, (_,i) => 'library-' + i)
+      const data = { sourceName:'刘备', action:'liubei-search', cardSelection:'true', displayCardIds:ids.join('|') }
+      ids.forEach((id,i) => {
+        data[id + ':cardId'] = i%2 ? 'S01-0107' : 'S01-0106'
+        data[id + ':cardType'] = 'legion'
+        data[id + ':zone'] = '牌库'
+        data[id + ':name'] = i%2 ? '张飞' : '关羽'
+        if (n > 4) data[id + ':troops'] = String(i * 1000)
+      })
+      game.prompts = [{promptId:'lookup-' + n, playerIndex:game.you, kind:'search',
+        validChoices:ids, minChoose:1, maxChoose:1, data, choiceLabels:{}, step:1, createdRevision:game.revision,
+        text:'选择牌库中1张〈关羽〉或〈张飞〉加入手牌'}]
+      game.revision++
+    },n)
+    await setup(4)
+    await stage.waitFor()
+    await checkBounds(page,'.library-fold',width,height)
+    assert.equal(await cards.count(),2)
+    assert.equal(await cards.locator('.count').count(),2)
+    assert(await confirm.isDisabled())
+    await cards.nth(1).click()
+    await stage.locator('.library-fold').click()
+    await expand.waitFor()
+    await checkBounds(page,'.prompt-minimized-bar button',width,height)
+    assert(await stage.isHidden())
+    assert.match(await expand.innerText(),/1\/1/)
+    assert(!await sentChoice(page))
+    assert(await page.locator('.formation-slot').first().evaluate(el => {
+      const r = el.getBoundingClientRect()
+      return !document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('.l12-prompt-overlay')
+    }))
+    await expand.click()
+    assert.equal(await cards.nth(1).getAttribute('aria-pressed'),'true')
+    await stage.locator('.library-meta button').click()
+    assert.equal(await cards.count(),4)
+    await cards.nth(3).click()
+    await stage.locator('.library-meta button').click()
+    assert.equal(await cards.nth(1).getAttribute('aria-pressed'),'true')
+    passed++
+    await setup(12)
+    assert.equal(await cards.count(),12, 'different stats cannot be combined')
+    assert(await confirm.isDisabled())
+    const rail = stage.locator('.library-rail')
+    const offset = await rail.evaluate(el => { el.scrollLeft=340; return el.scrollLeft })
+    assert(offset > 100)
+    await page.keyboard.press('Escape')
+    await expand.click()
+    await stage.waitFor()
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    assert(Math.abs(await rail.evaluate(el => el.scrollLeft) - offset) < 2, 'restore library scroll '+width)
+    assert(!await sentChoice(page))
+    passed++
+    await setup(4)
+    await page.evaluate(() => {
+      const p=window.__l12State.game.prompts[0]
+      p.data.choiceMode='required-add'
+      p.validChoices.pop()
+      p.data['disabledChoice:library-3']='当前不可选择'
+    })
+    assert.equal(await cards.count(),4, 'preserve deck positions')
+    assert(await cards.last().isDisabled())
+    await cards.first().click()
+    await stage.locator('.library-fold').click()
+    await page.evaluate(() => { window.__l12State.game.prompts[0].step++ })
+    await stage.waitFor()
+    assert(await confirm.isDisabled(), 'selection cannot persist across steps')
+    passed++
+    await setup(4)
+    await stage.locator('.library-meta button').click()
+    await cards.last().click()
+    await stage.locator('.library-meta button').click()
+    await confirm.click()
+    assert.deepEqual((await sentChoice(page))?.cardInstanceIds,['library-3'])
+    assert.equal((await sentChoice(page))?.promptId,'lookup-4')
+    passed++
+    await open(page,'canvas=1&field=full&board-target=1',width < 1000)
+    await setup(4)
+    await page.evaluate(() => {
+      const p=window.__l12State.game.prompts[0]
+      p.kind='card'
+      p.minChoose=0
+      p.maxChoose=2
+      p.data.action='starter-aeneas-search'
+    })
+    assert.equal(await cards.count(),4,'deploy copies remain individually selectable')
+    assert.match(await confirm.innerText(),/不登场/)
+    await cards.first().click()
+    await cards.nth(2).click()
+    await stage.locator('.library-fold').click()
+    assert.match(await expand.innerText(),/2\/2/)
+    await expand.click()
+    await confirm.click()
+    assert.deepEqual((await sentChoice(page))?.cardInstanceIds,['library-0','library-2'])
+    passed++
+    await open(page,'canvas=1&field=full&board-target=1',width < 1000)
+    await setup(4)
+    await page.evaluate(() => {
+      const p=window.__l12State.game.prompts[0]
+      p.kind='optional-card'
+      p.data.choiceMode='optional-add'
+      p.validChoices.push('skip')
+      p.choiceLabels.skip='不加入手牌'
+      p.data['library-0:zone']='墓地'
+    })
+    await stage.waitFor({state:'detached'})
+    await page.evaluate(() => {
+      const p=window.__l12State.game.prompts[0]
+      p.data['library-0:zone']='牌库'
+      p.data['library-0:cardId']='hidden-card'
+    })
+    assert(await stage.isHidden())
+    await page.evaluate(() => {window.__l12State.game.prompts[0].data['library-0:cardId']='S01-0106'})
+    await stage.getByRole('button',{name:'不加入手牌'}).click()
+    assert.deepEqual((await sentChoice(page))?.cardInstanceIds,['skip'])
+    passed++
+  }
   console.log(JSON.stringify({ status: 'passed', cases: passed, viewports }))
 } finally {
   await browser.close()

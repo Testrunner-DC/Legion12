@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "20261226-battle-decision-04",
+  "date": "2026-12-26",
+  "audience": "players",
+  "title": "牌库检索与战场查看",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "从牌库选牌时，可查看大图，展开合并的相同卡牌。点击「最小化」或按 Esc 可查看战场，点击「展开牌库」可回到原来的位置并保留已选牌。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/PromptOverlay.vue",
+        "opcgpro-vue/src/l12/game/LibrarySearch.vue",
+        "opcgpro-vue/src/l12/game/librarySearch.ts",
+        "opcgpro-vue/src/l12/game/MobileBattleDock.css"
+      ]
+    }
+  ]
+}

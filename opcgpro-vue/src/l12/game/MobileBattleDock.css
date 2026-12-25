@@ -266,6 +266,9 @@ html[data-l12-viewport] #l12-landscape-teleports .mobile-battle-dock .mobile-saf
   padding:2px !important; overflow:hidden; white-space:pre-line;
   font-size:9px !important; line-height:1.05 !important;
 }
+#l12-landscape-teleports .mobile-battle-dock .library-overlay .prompt-minimized-bar > button {
+  flex:1; width:auto !important; font-size:13px !important; line-height:1.25 !important;
+}
 #l12-landscape-teleports .mobile-battle-dock .prompt-minimized-bar > .setup-decision-clock {
   box-sizing:border-box; flex:1 1 0; width:auto; min-width:0; height:44px; min-height:44px;
   margin:0; padding:2px; overflow:hidden; gap:0;

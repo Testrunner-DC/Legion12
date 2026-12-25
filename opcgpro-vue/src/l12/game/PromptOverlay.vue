@@ -13,6 +13,9 @@ import { canInlineConfirm } from './effectDecisionInline'
 import { l12AnimationDuration } from '../audioPreferences'
 import { gameAction, l12State, sandboxAction } from '../net'
 import CardImage from '../CardImage.vue'
+import LibrarySearch from './LibrarySearch.vue'
+import { librarySelection } from './librarySearch'
+import { decisionKey } from './board/inlineDecision'
 import PromptCardCandidate from './PromptCardCandidate.vue'
 import SetupDecisionClock from './SetupDecisionClock.vue'
 import { openingDiceLayout } from './openingDiceLayout'
@@ -119,14 +122,21 @@ function currentValidSelection(values = selected.value) {
 const activeSelected = computed(() => currentValidSelection())
 const hoveredChoice = ref<string | null>(null)
 const minimized = ref(false)
+const libraryView = ref<InstanceType<typeof LibrarySearch>>()
+watch(minimized, folded => {
+  if (folded) libraryView.value?.remember()
+}, { flush:'sync' })
+watch(minimized, folded => {
+  if (!folded) libraryView.value?.restore()
+}, { flush:'post' })
 // Escape never answers a prompt for the player: it only gets the overlay out of
 // the way, exactly like the minimise control.  The listener lives on the document
 // because the template is also mounted by the visibility contract harness, which
 // builds its own binding context and would not define a new template handler.
 const PROMPT_FOCUSABLE = 'button:not(:disabled),summary,a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])'
 function onPromptKeydown(event: KeyboardEvent) {
-  if (!visible.value) return
-  const panel = document.querySelector<HTMLElement>('.l12-prompt-overlay .prompt-panel')
+  if (!visible.value || minimized.value) return
+  const panel = document.querySelector<HTMLElement>('.l12-prompt-overlay :is(.prompt-panel,.library-stage)')
   if (event.key === 'Tab' && panel) {
     // Deliberately non-modal: card inspection stays available while deciding, so
     // the dialog only keeps Tab from escaping to the page behind it.
@@ -152,13 +162,13 @@ async function minimizePrompt() {
 async function expandPrompt() {
   minimized.value = false
   await nextTick()
-  document.querySelector<HTMLElement>('.l12-prompt-overlay .prompt-minimize')?.focus()
+  document.querySelector<HTMLElement>('.l12-prompt-overlay :is(.prompt-minimize,.library-fold)')?.focus()
 }
 // Give the dialog a neutral starting point. Focusing an option here would preview it.
 watch([() => prompt.value?.promptId, visible, minimized], async () => {
   if (!visible.value || minimized.value || !prompt.value || typeof document === 'undefined') return
   await nextTick()
-  const panel = document.querySelector<HTMLElement>('.l12-prompt-overlay .prompt-choice-panel')
+  const panel = document.querySelector<HTMLElement>('.l12-prompt-overlay :is(.prompt-choice-panel,.library-stage)')
   if (panel && !panel.contains(document.activeElement) && !document.querySelector('.mobile-card-inspector :focus'))
     panel.focus({ preventScroll: true })
 }, { immediate: true })
@@ -872,6 +882,12 @@ onBeforeUnmount(() => { rotatedBodyTouch = null; cardStripDrag = null })
 const primaryChoices = computed(() => (hasCardChoices.value || (prompt.value && responsePassOnly(prompt.value))
     || (isEffectDecision.value && !isPureEffectDecision.value))
   ? displayedChoices.value.filter(id => !isDeclineChoice(id)) : displayedChoices.value)
+const librarySearch = computed(() => {
+  const p = prompt.value
+  if (!p || props.readOnly || p.playerIndex !== sandboxActorIndex.value || isPreparation.value
+      || isInitiative.value || isMulliganPhase.value) return null
+  return librarySelection(p, primaryChoices.value, detailFor)
+})
 const supplementalChoices = computed(() => currentChoices.value
   .filter(id => !primaryChoices.value.includes(id)))
 const isCardSelectionPrompt = computed(() => prompt.value?.data?.cardSelection === 'true')
@@ -1021,6 +1037,7 @@ const dockStyle = computed(() => {
 function measurePromptDock() {
   const host = props.dockHost
   dockRect.value = null
+  if (librarySearch.value) { dockReason.value = 'library-search'; return }
   if (!promptDockPrototype) { dockReason.value = 'prototype-off'; return }
   if (isPreparation.value || isMulligan.value || isInitiative.value) { dockReason.value = 'opening-form'; return }
   if (!visible.value || !prompt.value || !host?.isConnected) { dockReason.value = 'no-host'; return }
@@ -1090,7 +1107,8 @@ const minimizedMobileLabel = computed(() => {
   if (current.minChoose === 0) return `至多\n${current.maxChoose}项`
   return `选择\n${current.minChoose}-${current.maxChoose}项`
 })
-const minimizedButtonText = computed(() => props.mobileLayout ? minimizedMobileLabel.value : '展开')
+const minimizedButtonText = computed(() => librarySearch.value
+  ? `展开牌库 · ${activeSelected.value.length}/${librarySearch.value.max}` : props.mobileLayout ? minimizedMobileLabel.value : '展开')
 const overlayTitle = computed(() => {
   if (prompt.value) return promptTitle.value
   if (isMulligan.value) return '选择要换掉的起始手牌'
@@ -1309,14 +1327,20 @@ function kindLabel() {
     <div v-if="visible" class="l12-prompt-overlay" :data-tutorial-prompt-id="prompt?.promptId" :data-inline-confirm="inlineConfirm ? 'true' : 'false'" :data-tutorial-prompt-kind="prompt?.kind"
       :style="dockActive ? dockStyle : undefined" @scroll.capture="onCardStripScroll" @wheel="onCardStripWheel"
       @pointerdown="onCardStripPointerDown" @pointermove="onCardStripPointerMove" @pointerup="endCardStripPointer" @pointercancel="endCardStripPointer"
-      :data-prompt-dock-reason="dockReason" :class="{ 'dock-left': dockActive, 'brief-decision': inlineConfirm && (dockActive || mobileLayout), 'inline-confirm': inlineConfirm, preparation: isPreparation, initiative: isInitiative, 'disaster-choice': isDisasterChoice, 'information-confirm': isInfoConfirm, waiting: !isInitiative && (waitingPrompt || (isMulliganPhase && !isMulligan)), 'passive-waiting': passiveWaiting, minimized: minimized && !passiveWaiting, 'inspector-active': inspectorVisible || reservePlacementDetailSpace || reserveMulliganDetailSpace, 'mobile-safe-overlay': mobileLayout && !passiveWaiting }">
-      <section v-if="minimized && !passiveWaiting" class="prompt-minimized-bar" role="status">
-        <button :aria-label="`展开：${overlayTitle}`" ref="expandButton" aria-describedby="prompt-minimized-task" :title="minimizedTask" @click="expandPrompt">{{ minimizedButtonText }}</button>
-        <span id="prompt-minimized-task" class="prompt-minimized-task">{{ minimizedTask }}</span>
-        <span v-if="autoCloseMessage" class="prompt-auto-close" role="timer" :aria-label="autoCloseMessage" :title="autoCloseMessage">{{ mobileLayout ? `${autoCloseSeconds}秒` : autoCloseMessage }}</span>
-        <SetupDecisionClock :player-index="setupClockPlayerIndex" :phase="game.phase" :ranked-clock="l12State.rankedClock"
-          :role-label="setupRoleLabel(setupClockPlayerIndex)" :show-all-acting="isDisasterPreparation" :player-labels="setupRoleLabels" />
-      </section>
+      :data-prompt-dock-reason="dockReason" :class="{ 'library-overlay': librarySearch, 'dock-left': dockActive, 'brief-decision': inlineConfirm && (dockActive || mobileLayout), 'inline-confirm': inlineConfirm, preparation: isPreparation, initiative: isInitiative, 'disaster-choice': isDisasterChoice, 'information-confirm': isInfoConfirm, waiting: !isInitiative && (waitingPrompt || (isMulliganPhase && !isMulligan)), 'passive-waiting': passiveWaiting, minimized: minimized && !passiveWaiting, 'inspector-active': inspectorVisible || reservePlacementDetailSpace || reserveMulliganDetailSpace, 'mobile-safe-overlay': mobileLayout && !passiveWaiting }">
+      <template v-if="librarySearch || (minimized && !passiveWaiting)">
+        <LibrarySearch v-if="librarySearch && prompt" v-show="!minimized" :key="decisionKey(prompt)"
+          ref="libraryView" :search="librarySearch" :selected="activeSelected" :busy="busy || l12State.pendingAction"
+          :ready="isPromptSelectionSubmittable(prompt, activeSelected)"
+          @minimize="minimizePrompt" @pick="toggle" @confirm="confirm" @skip="resolveChoice('skip')" />
+        <section v-if="minimized && !passiveWaiting" class="prompt-minimized-bar" role="status">
+          <button :aria-label="`展开：${overlayTitle}`" ref="expandButton" aria-describedby="prompt-minimized-task" :title="minimizedTask" @click="expandPrompt">{{ minimizedButtonText }}</button>
+          <span id="prompt-minimized-task" class="prompt-minimized-task">{{ minimizedTask }}</span>
+          <span v-if="autoCloseMessage" class="prompt-auto-close" role="timer" :aria-label="autoCloseMessage" :title="autoCloseMessage">{{ mobileLayout ? `${autoCloseSeconds}秒` : autoCloseMessage }}</span>
+          <SetupDecisionClock :player-index="setupClockPlayerIndex" :phase="game.phase" :ranked-clock="l12State.rankedClock"
+            :role-label="setupRoleLabel(setupClockPlayerIndex)" :show-all-acting="isDisasterPreparation" :player-labels="setupRoleLabels" />
+        </section>
+      </template>
 
       <section v-else-if="isInitiative" ref="openingStage" class="opening-presentation" data-ui-contract="match-opening-stage"
         :style="{ '--opening-duration': `${openingIntroDurationMs}ms`, '--opening-dice-width': `${openingLayout.diceRowWidth}px`, '--opening-dice-font': `${openingLayout.diceFont}px`, '--opening-dice-gap': `${openingLayout.gap}px`, '--opening-dice-padding': `${openingLayout.dicePadding}px` }"
@@ -1677,6 +1701,12 @@ function kindLabel() {
 @keyframes decision-in {from {opacity:0;translate:0 6px}}
 :global(html[data-l12-animation="off"] .brief-decision :is(.prompt-choice-panel,.decision-lead)) {animation:none}
 :global(html[data-l12-animation="off"] .brief-decision.decision-leave-active) {transition:none}
+.l12-prompt-overlay.library-overlay:not(.minimized) {
+  padding:0!important;background:radial-gradient(ellipse at center,#10282bd9,#03080ef5 78%)!important;
+  backdrop-filter:blur(5px);
+}
+.library-overlay.minimized .prompt-minimized-task {display:none}
+.library-overlay.minimized .prompt-minimized-bar button {white-space:normal}
 </style>
 
 <style scoped>
