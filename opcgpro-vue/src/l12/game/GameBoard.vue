@@ -33,6 +33,7 @@ import ActionPresentationLayer from './ActionPresentationLayer.vue'
 import ZoneMovementPresentationLayer from './ZoneMovementPresentationLayer.vue'
 import CardStateTransitionLayer from './CardStateTransitionLayer.vue'
 import TroopsRollLayer from './TroopsRollLayer.vue'
+import BoardTargetLine from './BoardTargetLine.vue'
 import AttackConnectionPresentationLayer from './AttackConnectionPresentationLayer.vue'
 import { cardEffectPresentationCards, effectResultPresentationFactContinuation, entryEffectContinuationTransaction, entryPresentationTransactionKey, isCardEffectPresentationEvent, movingZoneFaces } from './visualTransitionProjection'
 import { effectResultPresentationText, factionRuneText, moraleFlipResultText } from './effectResultPresentation'
@@ -190,7 +191,7 @@ function inspectableFace(card: Card | null) {
   return current ?? card
 }
 const explicitFace = computed(() => inspectableFace(focusCard.value))
-const inspectorFocusCard = computed(() => focusCard.value ?? promptAutoFocusCard.value)
+const inspectorFocusCard = computed(() => focusCard.value ?? promptAutoFocusCard.value ?? targetSource.value)
 const inspectorFace = computed(() => inspectableFace(inspectorFocusCard.value))
 const publicAlternateArts = ref<AlternateArt[]>([])
 const galleryViewportReady = ref(false)
@@ -740,26 +741,93 @@ const resourceSelectionPrompt = computed(() => presentationPrompts.value.find(pr
 // Resource choices use the board itself, so they bypass PromptOverlay.
 const allowRecordDock = promptDockPrototypeEnabled(typeof location === 'undefined' ? '' : location.search)
 const paymentDock = ref<Record<string,string>>()
+const targetDock = ref<Record<string,string>>()
+const fieldDecision = computed(() => {
+  const p = boardTargetPrompt.value
+  if (!p || props.readOnly || distribution.value || p.data?.choiceMode === 'mixed-board-payment') return null
+  return p
+})
+const targetSource = computed<Card | null>(() => {
+  const p = fieldDecision.value
+  if (!p) return null
+  const id = promptPresentationSourceInstanceId(p)
+  if (!id) return null
+  const card = findBattlefieldTarget(props.game, controlledPlayerIndex.value, id)?.card
+    ?? me.value.hand?.find(c => c.instanceId === id)
+    ?? (me.value.relic?.instanceId === id ? me.value.relic : undefined)
+  if (card && canShowCardFace(card) && (!p.sourceCardId || p.sourceCardId === card.cardId)) return card
+  return null
+})
+const pickedTargets = computed(() => {
+  const p = fieldDecision.value
+  if (!p) return []
+  return boardTargetIds.value.flatMap(id => {
+    if (!p.validChoices.includes(id)) return []
+    const target = findBattlefieldTarget(props.game, controlledPlayerIndex.value, id)
+    if (!target) return []
+    const { card, label } = target
+    const known = canShowCardFace(card)
+    const raw = p.data?.[`${id}:previewTroops`]
+    const estimate = known && raw && /^\d{1,9}$/.test(raw) ? Number(raw) : undefined
+    return [{ id, label, name: known ? card.name : '盖伏卡牌', estimate,
+      troops: known && card.cardType === 'legion' ? Math.max(0, card.troops) : undefined }]
+  })
+})
+const lastTarget = computed(() => pickedTargets.value.at(-1))
+function troopsChange(target: typeof pickedTargets.value[number], compact = false) {
+  const { troops, estimate } = target
+  if (troops == null) return ''
+  if (estimate == null) return '兵力 ' + troops
+  if (estimate === troops) return (compact ? '将维持 ' : '兵力将维持 ') + troops
+  const verb = estimate < troops ? '降至' : '升至'
+  return (compact ? '将' : '兵力将从 ' + troops + ' ') + verb + ' ' + estimate
+}
+const targetNotes = computed(() => {
+  const p = fieldDecision.value
+  if (!p) return []
+  const source = targetSource.value
+  const title = inlinePromptTitle(p)
+  const extra = source && title.startsWith(source.name + '：') ? title.slice(source.name.length + 1) : ''
+  const lines = [extra, promptSituationCopy(p), inlinePromptInstruction(p), promptSubmissionCopy(p)]
+  return [...new Set(lines.filter(text => text && text !== inlinePromptTitle(p)
+    && !/^〈[^〉]+〉的效果正在等待处理。$/.test(text)
+    && text !== '请选择。' && text !== '请选择本次效果的合法对象。'
+    && text !== '请根据当前情况完成选择并确认。'
+    && !(lastTarget.value?.estimate != null && /^选择兵力[-+−]\d+的目标$/.test(text))
+    && text !== '将以所选对象继续处理效果。'))]
+})
+const targetLineVisible = computed(() => targetSource.value && lastTarget.value && !props.game.pendingDefense
+  && !boardControlMinimized.value && !boardInteractionSuspended.value && !inlinePromptInfoOpen.value
+  && !mobileInspectorOpen.value && !mobileRecordOpen.value && !mobileMoralePickerOpen.value)
+function resetTargets() {
+  const p = fieldDecision.value
+  if (p && !decisionLocked.value) {
+    boardTargetIds.value = reconcileSelection(p, [])
+    focusCard.value = targetSource.value
+  }
+}
 const defenseDock = ref(false)
 const defenseChoice = computed(() => !hasBlockingPrompt.value && props.game.phase === 'Defense' && props.game.pendingDefense?.stage === 'DefenseChoice'
   && isControlledPlayer(1 - props.game.pendingDefense.attackerPlayer) && !props.readOnly)
 function measureRecordDock() {
   const host = recordPanel.value
-  const rect = allowRecordDock && !mobileLandscapeViewport.value && (resourceSelectionPrompt.value || defenseChoice.value)
+  const rect = allowRecordDock && !mobileLandscapeViewport.value && (resourceSelectionPrompt.value || defenseChoice.value || fieldDecision.value)
     && !props.readOnly && host?.isConnected ? host.getBoundingClientRect() : null
   const fits = rect && rect.width >= 132 && rect.height >= 175
   defenseDock.value = !!fits && defenseChoice.value && !resourceSelectionPrompt.value
   if (!defenseDock.value && !mobileLandscapeViewport.value) combatDecisionMinimized.value = false
-  paymentDock.value = resourceSelectionPrompt.value && rect && fits ? {
+  const dock = rect && fits ? {
     left: rect.left + 'px', width: rect.width + 'px', bottom: (window.innerHeight - rect.bottom) + 'px',
     maxHeight: rect.height + 'px',
   } : undefined
+  paymentDock.value = resourceSelectionPrompt.value ? dock : undefined
+  targetDock.value = fieldDecision.value ? dock : undefined
   if (resourceSelectionPrompt.value && !paymentDock.value && !mobileLandscapeViewport.value)
     boardControlMinimized.value = false
 }
-watch([recordPanel, mobileLandscapeViewport, defenseChoice, resourceSelectionPrompt, () => props.readOnly], (_, __, cleanup) => {
+watch([recordPanel, mobileLandscapeViewport, defenseChoice, resourceSelectionPrompt, fieldDecision, () => props.readOnly], (_, __, cleanup) => {
   measureRecordDock()
-  if (!recordPanel.value || (!resourceSelectionPrompt.value && !defenseChoice.value) || typeof ResizeObserver === 'undefined') return
+  if (!recordPanel.value || (!resourceSelectionPrompt.value && !defenseChoice.value && !fieldDecision.value) || typeof ResizeObserver === 'undefined') return
   const observer = new ResizeObserver(measureRecordDock)
   observer.observe(recordPanel.value)
   cleanup(() => observer.disconnect())
@@ -987,6 +1055,7 @@ function cardIsVisibleInAuthoritySurface(instanceId: string) {
 }
 const decisionSourceCard = computed(() => {
   const prompt = presentationPrompts.value[0]
+  if (targetSource.value) return targetSource.value
   if (props.readOnly || prompt?.data?.uiPattern !== 'effect-decision') return
   const id = prompt.sourceInstanceId || prompt.data?.sourceInstanceId
   if (!id) return
@@ -1873,6 +1942,7 @@ function selectedHandIdsFor(playerIndex: number) {
   if (props.readOnly) return []
   if (!isControlledPlayer(playerIndex)) return []
   if (props.game.phase === 'Mulligan') return mulliganIds.value
+  if (targetSource.value) return [targetSource.value.instanceId]
   if (!hasBlockingPrompt.value && props.game.phase === 'Defense' && props.game.pendingDefense?.stage === 'DefenseChoice') return defenseIds.value
   return selectedId.value ? [selectedId.value] : []
 }
@@ -2086,7 +2156,7 @@ function selectBoardTarget(card: Card) {
   const prompt = boardTargetPrompt.value
   if (decisionLocked.value || !prompt || !boardTargetableIds.value.includes(card.instanceId)) return
   if (mobileInspectorOpen.value) mobileInspectorOpen.value = false
-  focusCard.value = card
+  focusCard.value = mobileLandscapeViewport.value ? card : targetSource.value ?? card
   if (lockedIds(prompt).includes(card.instanceId)) return
   const index = boardTargetIds.value.indexOf(card.instanceId)
   if (index >= 0) boardTargetIds.value.splice(index, 1)
@@ -2278,7 +2348,7 @@ function statusTexts(card: Card) {
           <PhaseTrack vertical :phase="phasePlaybackPhase ?? game.phase" :round="game.round" :active-side="game.activePlayer === game.you ? 'my' : 'opponent'" />
         </section>
 
-        <main class="board-center" :class="{ 'timed-board': Boolean(l12State.rankedClock) }" data-l12-game-stage>
+        <main class="board-center" :class="{ 'timed-board': Boolean(l12State.rankedClock) }" data-l12-game-stage :data-field-decision="fieldDecision && !boardControlMinimized ? true : undefined">
           <HandArea :short-cards="shortCards" v-if="l12State.gmEnabled || showBothHands" class="opponent-hand" :class="{ 'mobile-primary-hand': mobilePrimaryHandPlayerIndex === viewEnemy.playerIndex }" :cards="viewEnemy.hand" :hand-thumbnail="handThumbnail" :player-index="viewEnemy.playerIndex"
             :selected-ids="selectedHandIdsFor(viewEnemy.playerIndex)"
             :playable-ids="playableHandIdsFor(viewEnemy.playerIndex)" :dim-unplayable="isControlledPlayer(viewEnemy.playerIndex) && game.phase !== 'Mulligan'"
@@ -2344,6 +2414,9 @@ function statusTexts(card: Card) {
             <ActionPresentationLayer :events="game.recentEvents ?? []" :match-id="game.matchId" :player-names="boardPlayerNames"
               :paused="passivePresentationPaused" />
             <TroopsRollLayer :events="game.recentEvents ?? []" :match-id="game.matchId" />
+            <BoardTargetLine v-if="targetLineVisible && targetSource && lastTarget"
+              :key="[targetSource.instanceId, lastTarget.id, game.revision].join(':')"
+              :source="targetSource.instanceId" :target="lastTarget.id" />
             <AttackConnectionPresentationLayer :pending-defense="game.pendingDefense" :events="game.recentEvents ?? []" :players="game.players"
               :match-id="game.matchId" :revision="game.revision" :viewer-player-index="game.you"
               :synchronizing="synchronizingAuthoritySnapshot" :paused="modalPresentationPaused" />
@@ -2627,14 +2700,35 @@ function statusTexts(card: Card) {
         <button v-if="mobileLandscapeViewport" class="board-control-minimize" type="button" @click="boardControlMinimized = true">最小化</button>
         <button @click="emit('gmPlacementResolved')">取消</button>
       </div></BattleDockPortal>
-      <BattleDockPortal lane="context"><div v-if="boardTargetPrompt && !readOnly && !boardControlMinimized" :inert="inlinePromptInfoOpen || mobileMoralePickerOpen" class="board-target-controls inline-prompt-controls">
+      <Teleport to="body" :disabled="!targetDock">
+      <BattleDockPortal lane="context"><div v-if="boardTargetPrompt && !readOnly && !boardControlMinimized" :inert="inlinePromptInfoOpen || mobileMoralePickerOpen" class="board-target-controls inline-prompt-controls"
+        :class="{ 'target-docked': targetDock }" :style="targetDock">
+        <section v-if="targetDock" class="target-summary" aria-live="polite" :key="boardTargetPrompt.promptId">
+          <div class="target-source">
+            <b>{{ targetSource?.name || inlinePromptTitle(boardTargetPrompt) }}</b>
+            <small>{{ boardTargetIds.length }} / {{ boardTargetPrompt.maxChoose }}</small>
+          </div>
+          <div class="target-reading" :key="lastTarget?.id">
+            <strong v-if="!pickedTargets.length">{{ boardTargetPrompt.maxChoose === 1 ? '选择目标' : '选择目标军团' }}</strong>
+            <article v-for="item in pickedTargets" :key="item.id" class="target-picked">
+              <small>{{ item.label }}</small>
+              <strong>{{ item.name }}</strong>
+              <em v-if="item.troops != null">{{ troopsChange(item) }}</em>
+            </article>
+            <p v-if="targetSource && targetSource.name !== inlinePromptTitle(boardTargetPrompt) && !inlinePromptTitle(boardTargetPrompt).startsWith(targetSource.name + '：')">{{ inlinePromptTitle(boardTargetPrompt) }}</p>
+            <p v-if="boardTargetPrompt.minChoose !== boardTargetPrompt.maxChoose">{{ inlinePromptRange(boardTargetPrompt) }}</p>
+            <p v-if="inlinePromptPayment(boardTargetPrompt)" class="target-cost">{{ inlinePromptPayment(boardTargetPrompt) }}</p>
+            <p v-for="line in targetNotes" :key="line">{{ line }}</p>
+          </div>
+        </section>
         <span v-if="mobileLandscapeViewport" class="inline-prompt-brief" role="status" :title="inlinePromptBrief(boardTargetPrompt)">
-          <b>{{ decisionTitle(boardTargetPrompt) }}</b>
+          <b>{{ lastTarget ? lastTarget.name : targetSource ? '选择目标 · ' + targetSource.name : decisionTitle(boardTargetPrompt) }}</b>
+          <em v-if="lastTarget && lastTarget.estimate != null">{{ troopsChange(lastTarget, true) }}</em>
           <em v-if="distribution">预览 {{ distribution.assigned }}/{{ distribution.total }}</em>
           <em v-if="inlinePromptPayment(boardTargetPrompt)">{{ inlinePromptPayment(boardTargetPrompt) }}</em>
           <b>{{ inlinePromptBrief(boardTargetPrompt, true) }}</b>
         </span>
-        <div v-if="!mobileLandscapeViewport" class="inline-prompt-copy">
+        <div v-if="!mobileLandscapeViewport && !targetDock" class="inline-prompt-copy">
           <div class="inline-prompt-operation" :data-actor-state="inlinePromptActorState(boardTargetPrompt)"><small class="inline-prompt-actor-badge">{{ inlinePromptActor(boardTargetPrompt) }}</small><strong>{{ inlinePromptTitle(boardTargetPrompt) }}</strong></div>
           <div class="inline-prompt-legal"><span v-if="promptSituationCopy(boardTargetPrompt)">{{ promptSituationCopy(boardTargetPrompt) }}</span><span v-if="inlinePromptInstruction(boardTargetPrompt)">{{ inlinePromptInstruction(boardTargetPrompt) }}</span><span>{{ inlinePromptRange(boardTargetPrompt) }}</span></div>
           <div class="inline-prompt-pending"><span role="status">{{ boardTargetSelectionSummary }}</span></div>
@@ -2644,9 +2738,12 @@ function statusTexts(card: Card) {
         <small v-if="mobileLandscapeViewport" class="mobile-target-hand-counts" :aria-label="`对方手牌 ${viewEnemy.handCount ?? viewEnemy.hand?.length ?? 0} 张；我方手牌 ${viewMe.handCount ?? viewMe.hand?.length ?? 0} 张`">对{{ viewEnemy.handCount ?? viewEnemy.hand?.length ?? 0 }}·我{{ viewMe.handCount ?? viewMe.hand?.length ?? 0 }}</small>
         <button v-if="mobileLandscapeViewport" ref="inlinePromptInfoTrigger" type="button" @click="openInlinePromptInfo">任务说明</button>
         <button v-if="mobileLandscapeViewport" class="board-control-minimize" type="button" @click="boardControlMinimized = true">最小化</button>
+        <button v-if="targetDock && pickedTargets.length > lockedIds(boardTargetPrompt).length" class="reset-target" type="button"
+          :disabled="decisionLocked" @click="resetTargets">重选</button>
         <button v-if="boardTargetPrompt.validChoices.includes('skip')" :disabled="decisionLocked" @click="resolveBoardTarget(true)">{{ promptChoiceText(boardTargetPrompt, 'skip', '不发动') }}</button>
         <button class="primary" :disabled="!canConfirmSelection(boardTargetPrompt, boardTargetIds)" @click="resolveBoardTarget(false)">{{ boardTargetPrompt.data?.choiceMode === 'mixed-board-payment' ? '确认费用' : '确认目标' }}</button>
       </div></BattleDockPortal>
+      </Teleport>
       <BattleDockPortal lane="context"><div v-if="boardSlotPrompt && !readOnly && !boardControlMinimized" :inert="inlinePromptInfoOpen" class="board-target-controls board-slot-controls inline-prompt-controls">
         <span v-if="mobileLandscapeViewport" class="inline-prompt-brief" role="status" :title="inlinePromptBrief(boardSlotPrompt)">
           <b>{{ decisionTitle(boardSlotPrompt) }}</b>
@@ -2796,6 +2893,33 @@ function statusTexts(card: Card) {
 .combat-presentation{position:absolute;z-index:20;left:50%;top:50%;width:760px;height:1px;transform:translate(-50%,-50%);pointer-events:none}.combat-versus{position:absolute;left:50%;top:0;display:flex;width:max-content;max-width:760px;align-items:center;gap:12px;padding:10px 18px;border:1px solid #8e7650;background:rgba(7,9,10,.95);box-shadow:0 8px 26px #000;transform:translate(-50%,-50%);font-weight:900}.combat-versus span{max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.combat-versus span.mine{color:#74d0d3}.combat-versus span.opponent{color:#e6757c}.combat-versus>b{display:flex;align-items:baseline;gap:4px;padding:4px 7px;background:#342a25;color:#fff}.combat-versus b small{color:#c8bba3;font-size:var(--l12-board-copy,13px)}.combat-versus em{color:#e5bd60;font-size:max(18px,var(--l12-board-copy,13px));font-style:normal}.combat-resolution-panel{position:absolute;left:50%;top:34px;width:390px;padding:10px 12px;border:1px solid #8e7650;background:rgba(8,11,12,.96);box-shadow:0 12px 30px #000;transform:translateX(-50%);pointer-events:auto}.combat-resolution-panel :deep(.l12-actions){gap:6px}.combat-resolution-panel :deep(.l12-actions p){margin:0;font-size:var(--l12-board-copy,13px)}.combat-resolution-panel :deep(.l12-actions button){padding:7px 9px}
 .record-log .event-list p{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:5px;margin:0 0 7px}.record-log .event-list p.event-turn-start{display:block;padding:4px 0;text-align:center}.record-log .event-message{min-width:0;white-space:normal;overflow-wrap:anywhere;word-break:break-word}.turn-divider{color:#e0b641;font-size:var(--l12-board-copy,13px);white-space:nowrap}.event-tag{flex:none;padding:2px 4px;border:1px solid #5c4a86;color:#cbaaff;font-size:var(--l12-board-copy,13px);line-height:1.25}.event-play .event-tag,.event-put .event-tag{border-color:#126f82;color:#5fd5e2}.event-attack .event-tag,.event-combat .event-tag{border-color:#8d2942;color:#ff6687}.event-response .event-tag,.event-defense .event-tag,.event-support .event-tag{border-color:#9a501b;color:#f0a45e}.event-disaster .event-tag,.event-disaster-active .event-tag,.event-disaster-value .event-tag{border-color:#9e722b;color:#efc15b}.event-damage .event-tag,.event-leave .event-tag{border-color:#813c40;color:#dd7c81}.event-move .event-tag{border-color:#26757c;color:#65cbd0}
 .board-target-controls{position:fixed;z-index:2147483500;left:50%;top:76px;display:flex;align-items:center;gap:10px;max-width:760px;padding:10px 13px;border:1px solid #70d7df;background:#091011;box-shadow:0 14px 36px #000;transform:translateX(-50%)}.board-target-controls strong{max-width:430px;color:#fff;font-size:var(--l12-board-copy,13px)}.board-target-controls span{color:#8f9894;font-size:var(--l12-board-copy,13px)}.board-target-controls button{box-sizing:border-box;width:112px;min-width:112px;max-width:112px;height:44px;min-height:44px;max-height:44px;padding:6px 8px;border:1px solid #999;background:#1b2020;color:#fff;font-weight:900;line-height:1.2;text-align:center;white-space:normal;overflow:hidden;text-wrap:balance}.board-target-controls button.primary{border-color:#72e09a;background:#174d2d}.board-target-controls button:disabled{opacity:.38}
+.board-target-controls.target-docked {
+  display:flex;flex-wrap:wrap;align-items:stretch;gap:6px;top:auto;transform:none;
+  padding:clamp(9px,1vw,16px);background:linear-gradient(135deg,#142d31,#090f11);
+  border:1px solid #578487;border-top:2px solid #73d7da;box-shadow:0 10px 22px #0007;
+  color:#f7efda;font-size:clamp(13px,.95vw,17px);overflow-y:auto;scrollbar-width:thin;
+  animation:target-enter .18s ease-out;
+}
+[data-field-decision] :deep(.l12-hand .hand-card-wrap.selected) {--fan-angle:0deg!important}
+[data-field-decision] :deep(.l12-hand .hand-card-wrap.selected .card-tile) {
+  outline:2px solid #ffda82;outline-offset:1px;
+}
+.target-summary {display:flex;flex-direction:column;width:100%;min-height:0;gap:9px;flex:1 1 100%;overflow-wrap:anywhere}
+.target-source {display:flex;gap:6px;justify-content:space-between;align-items:baseline;color:#80e0e4}
+.target-source small {flex:none;color:#ddd9c9;font-size:.9em;font-variant-numeric:tabular-nums}
+.target-reading {display:grid;gap:6px;text-wrap:pretty;max-height:38vh;overflow-y:auto;scrollbar-width:thin;line-height:1.4}
+.target-reading strong {display:block;font-size:1.28em;color:#fffaec;line-height:1.22}
+.target-picked {display:grid;gap:4px;animation:target-enter .15s ease-out}
+.target-picked small {color:#b3c9c8;font-size:.9em}
+.target-picked em,.target-reading p.target-cost {font-style:normal;color:#ffdb89;font-weight:700}
+.target-reading p {font-size:.94em;margin:0;color:#e0e6df}
+.target-docked button {flex:1 0 5em;min-width:0;width:auto;max-width:none;max-height:none;height:auto;min-height:38px;padding:6px 3px;font-size:.95em;border-color:#657f81;background:#0c1619}
+.target-docked button.primary {flex-grow:2;background:linear-gradient(#86e1df,#64c7cc);border-color:#78d5d7;color:#081618}
+.target-docked button.reset-target {flex-basis:3em}
+.target-docked:has(.reset-target + button:not(.primary)) button.primary {flex-basis:100%}
+.target-docked button:hover:enabled {filter:brightness(1.18);border-color:#a2f7f7}
+@keyframes target-enter {from {opacity:0;translate:0 5px}}
+:global(html[data-l12-animation="off"] :is(.target-docked,.target-picked)) {animation:none}
 .inline-prompt-controls[inert]{visibility:hidden;pointer-events:none}
 .inline-prompt-controls{box-sizing:border-box;width:min(860px,calc(100vw - 20px));max-width:calc(100vw - 20px)}
 .inline-prompt-copy{display:flex;min-width:0;min-height:0;flex:1;flex-direction:column;gap:2px;max-height:116px;overflow:auto;overflow-wrap:anywhere;line-height:1.35}

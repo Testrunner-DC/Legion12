@@ -242,7 +242,7 @@ function fixture({ owner = 0, mobile = false, initial = frame(1, [], owner) } = 
   receive(initial)
   const props = reactive({ get game() { return l12State.game }, readOnly: false })
   const board = { computed, ref, watch, props, l12State,
-    focusCard: ref(null), promptAutoFocusCard: ref(null), mobileLandscapeViewport: ref(mobile),
+    focusCard: ref(null), promptAutoFocusCard: ref(null), targetSource: ref(null), mobileLandscapeViewport: ref(mobile),
     boardControlMinimized: ref(false), promptMinimized: ref(false), presentationReservationEpoch: ref(0),
     graveyardPlayer: ref(null), masterPlayerIndex: ref(null), customDisasterSlot: ref(null),
     mobileRecordOpen: ref(false), mobileMoralePickerOpen: ref(false), mobileTrialAbilityCard: ref(null),

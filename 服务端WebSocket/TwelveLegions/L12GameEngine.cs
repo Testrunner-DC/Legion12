@@ -492,7 +492,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             .Select(prompt => (object)new
             {
                 prompt.PromptId, prompt.PlayerIndex, prompt.Kind, prompt.Text, prompt.ValidChoices,
-                prompt.MinChoose, prompt.MaxChoose, prompt.Data, prompt.ChoiceLabels,
+                prompt.MinChoose, prompt.MaxChoose, Data = ProjectTargetPromptData(prompt, viewer), prompt.ChoiceLabels,
                 prompt.Presentation,
                 autoClose = ResponseAutoCloseView(prompt, projectionNow),
                 prompt.ActivationId, prompt.SourceInstanceId, prompt.SourceCardId,
@@ -627,6 +627,31 @@ public sealed partial class L12GameEngine : IL12MatchKernel
     private L12ActionEvent FilterDisasterEvent(L12ActionEvent actionEvent, int viewer, bool revealAll,
         bool revealAllHands = false)
         => L12RecipientVisibility.ProjectActionEvent(State, actionEvent, viewer, revealAll, revealAllHands);
+
+    // Show only the declared modifier against current visible troops. Responses
+    // and subsequent settlement can still change the outcome. Never modify the
+    // pending prompt, its checkpoint, or another recipient's projection.
+    private Dictionary<string, string> ProjectTargetPromptData(L12Prompt prompt, int viewer)
+    {
+        if (viewer != prompt.PlayerIndex || prompt.ActivationId is null || prompt.Step is not int index
+            || prompt.MinChoose != 1 || prompt.MaxChoose != 1) return prompt.Data;
+        var activation = State.PendingActivations.FirstOrDefault(item => item.ActivationId == prompt.ActivationId
+            && item.Controller == viewer && item.CurrentStep == index);
+        if (activation is null || index < 0 || index >= activation.SelectionSteps.Count
+            || activation.SelectionSteps[index] is not { Kind: "enemy-legion", DeclarationKey: "singleTarget",
+                RequiredDeclaredChoice: "mode:single" }
+            || activation.DeclaredValues.GetValueOrDefault("volleyMode") is not ["mode:single"]) return prompt.Data;
+
+        var result = new Dictionary<string, string>(prompt.Data, StringComparer.OrdinalIgnoreCase);
+        foreach (var row in State.Players[1 - viewer].Field)
+        foreach (var card in row)
+        {
+            if (card is null || card.Hidden || !prompt.ValidChoices.Contains(card.InstanceId)) continue;
+            var projected = Math.Max(0, card.CurrentTroops + VolleySingleTroopsDelta);
+            result[$"{card.InstanceId}:previewTroops"] = projected.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        return result;
+    }
 
     private L12CardInstance? ProjectTroopsCard(L12CardInstance? card)
     {

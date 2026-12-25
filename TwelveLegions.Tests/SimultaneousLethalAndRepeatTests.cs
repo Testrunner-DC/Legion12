@@ -45,6 +45,44 @@ public sealed class SimultaneousLethalAndRepeatTests
             player.Morale.Add(new() { InstanceId = $"pay-{player.PlayerIndex}-{i}", CardId = "S01-01C1" });
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void VolleyTargetPreviewIsPrivateAndDoesNotCommit(int actor)
+    {
+        var game = Create(actor, "S01-01M1");
+        var opponent = 1 - actor;
+        var enemy = game.State.Players[opponent];
+        enemy.Field[0][0] = Card("S01-0106", "strong", opponent);
+        enemy.Field[0][1] = Card("ST04-05", "weak", opponent);
+        Fund(game.State.Players[actor], 5);
+        game.State.Players[actor].Hand.Add(Card("S01-0005", "volley", actor));
+        Send(ref game, actor, new("playCard", "volley", Row: 0, Slot: 1));
+        for (var i = 0; i < 8; i++)
+        {
+            var q = Assert.Single(game.State.PendingPrompts);
+            if (q.ValidChoices.Contains("strong")) break;
+            var choice = q.ValidChoices.Contains("mode:single") ? "mode:single" : q.ValidChoices.First();
+            Send(ref game, q.PlayerIndex, new("resolvePrompt", PromptId: q.PromptId, Choice: choice));
+        }
+        var prompt = Assert.Single(game.State.PendingPrompts);
+        Assert.Contains("strong", prompt.ValidChoices);
+        var before = game.SerializeFullState();
+        var snapshot = System.Text.Json.JsonSerializer.SerializeToElement(game.SnapshotFor(actor), System.Text.Json.JsonSerializerOptions.Web);
+        var projected = snapshot.GetProperty("prompts")[0];
+        var data = projected.GetProperty("data");
+        Assert.Equal("1000", data.GetProperty("strong:previewTroops").GetString());
+        Assert.Equal(Math.Max(0, game.State.Players[opponent].Field[0][1]!.CurrentTroops - 4000).ToString(),
+            data.GetProperty("weak:previewTroops").GetString());
+        Assert.DoesNotContain(":previewTroops", System.Text.Json.JsonSerializer.Serialize(game.SnapshotFor(opponent)));
+        Assert.DoesNotContain(":previewTroops", System.Text.Json.JsonSerializer.Serialize(game.SnapshotForSpectator()));
+        Assert.Equal(before, game.SerializeFullState());
+        Assert.DoesNotContain("strong:previewTroops", prompt.Data.Keys);
+        Send(ref game, actor, new("resolvePrompt", PromptId: prompt.PromptId, CardInstanceIds: ["strong"]));
+        Drain(ref game);
+        Assert.Equal(1000, game.State.Players[opponent].Field[0][0]!.CurrentTroops);
+    }
+
     public static IEnumerable<object[]> SameBatch()
     {
         foreach (var seat in new[] { 0, 1 })

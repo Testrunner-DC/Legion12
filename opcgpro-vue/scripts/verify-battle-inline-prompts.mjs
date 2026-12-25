@@ -198,6 +198,58 @@ try {
     assert.deepEqual((await sentChoice(page))?.cardInstanceIds, ['skip'], `mixed ${width}: skip uses current prompt`)
     passed++
   }
+  for (const [width,height] of [[1440,900],[844,390],[320,568]]) {
+    await page.setViewportSize({width,height})
+    await open(page, 'canvas=1&field=full&board-target=1', width < 1000)
+    const ids = await page.evaluate(() => {
+      const game = window.__l12State.game
+      const [a,b] = game.players[1].field.flat().filter(Boolean)
+      const source = game.players[0].hand[1]
+      a.troops = 5000
+      Object.assign(game.prompts[0], {
+        kind:'enemy-legion', text:'选择目标', validChoices:[a.instanceId,b.instanceId,'skip'],
+        sourceInstanceId:source.instanceId, sourceCardId:source.cardId, minChoose:1, maxChoose:1,
+        data:{choiceMode:'board-target', [a.instanceId+':previewTroops']:'1000'},
+      })
+      game.revision++
+      return [a.instanceId,b.instanceId]
+    })
+    const bar = page.locator('.inline-prompt-controls')
+    const button = bar.getByRole('button', {name:'确认目标'})
+    const slot = i => page.locator(`.formation-slot:has([data-card-instance-id="${ids[i]}"])`)
+    const line = page.locator('.board-target-line .trail')
+    assert(await button.isDisabled(), 'no implicit first choice')
+    assert.equal(await line.count(),0)
+    await slot(0).click()
+    await line.waitFor()
+    assert.match(await line.getAttribute('d'), /^M .* Q /)
+    assert((await bar.innerText()).includes(width > 1000 ? '兵力将从 5000 降至 1000' : '将降至 1000'))
+    if (width > 1000) {
+      const box = await bar.boundingBox()
+      assert(box.x > width * .73 && box.y > height * .27, 'decision stays at the record')
+      await bar.getByRole('button',{name:'重选'}).click()
+    } else {
+      await slot(0).click()
+    }
+    assert(await button.isDisabled())
+    assert.equal(await line.count(),0)
+    await slot(0).click()
+    await slot(1).click()
+    assert.equal(await page.locator('.formation-slot.prompt-selected').count(),1)
+    assert(!(await bar.innerText()).includes('将降至'), 'values may not follow a different target')
+    assert(!(await bar.innerText()).includes('将从'), 'unprojected targets show no predicted change')
+    await page.evaluate(() => {
+      const game = window.__l12State.game
+      game.prompts[0].validChoices.splice(1,1)
+      game.revision++
+    })
+    await line.waitFor({state:'detached'})
+    assert(await button.isDisabled(), 'retracted target is never submitted')
+    await slot(0).click()
+    await button.click()
+    assert.deepEqual((await sentChoice(page))?.cardInstanceIds,[ids[0]])
+    passed++
+  }
   await page.setViewportSize({ width: 1440, height: 810 })
   await open(page, 'field=full&board-target=1&inline-rich=1', false)
   await checkBounds(page, '.inline-prompt-controls', 1440, 810)

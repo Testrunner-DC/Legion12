@@ -11,7 +11,7 @@ assert.match(prompt, /emit\('autoFocusCard', sourceInstanceId \? cardObjectFor\(
   'automatic source focus clears when the prompt no longer owns a source')
 assert.match(prompt, /function focusChoice[\s\S]*emit\('focusCard', card\)/,
   'player choice hover remains on the explicit focus channel')
-assert.match(board, /const inspectorFocusCard = computed\(\(\) => focusCard\.value \?\? promptAutoFocusCard\.value\)/,
+assert.match(board, /const inspectorFocusCard = computed\(\(\) => focusCard\.value \?\? promptAutoFocusCard\.value \?\? targetSource\.value\)/,
   'explicit focus takes priority over automatic prompt focus')
 assert.match(board, /presentationVisualOwnerKeys\.value\.has\(card\.instanceId\)[\s\S]*cardIsVisibleInAuthoritySurface\(card\.instanceId\)/,
   'automatic card art yields to both an exact moving owner and a visible authority surface')

@@ -274,7 +274,7 @@ public sealed partial class L12GameEngine
                 {
                     var targetId = CompositeDeclared(item, "singleTarget").SingleOrDefault();
                     var target = DeclaredEnemyTarget(item.Controller, targetId);
-                    if (target is not null) AddTimedModifier(target, -4000, 0, State.TurnSerial, card.Name);
+                    if (target is not null) AddTimedModifier(target, VolleySingleTroopsDelta, 0, State.TurnSerial, card.Name);
                     else RecordTargetSettlementFailure(item, targetId, "所选对方军团已离场或不再是军团");
                 }
                 FinishStackItem(item);
@@ -938,6 +938,8 @@ public sealed partial class L12GameEngine
         if (targeted) RecordTargetSettlementFailure(item, target.InstanceId, "该军团登场回合不受反击战术效果影响");
         return false;
     }
+
+    private const int VolleySingleTroopsDelta = -4000;
 
     private void AddTimedModifierUntilNextOwnEnd(L12CardInstance card, int troops, int cost, int controller, string source)
         => AddTimedModifier(card, troops, cost, ExpiryAtNextOwnEnd(controller), source,

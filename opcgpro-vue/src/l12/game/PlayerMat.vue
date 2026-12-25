@@ -948,6 +948,26 @@ onBeforeUnmount(() => {
 .mat-piles .pile:has(.pile-card .l12-card-image):not(:hover,:focus-visible,.face-in-motion),
 .relic-zone:has(> .card-tile):not(:hover,:focus-within,.has-retained-relics) { border-color:transparent;box-shadow:none }
 .formation-slot.decision-source .card-tile {outline:2px solid #79e0df;outline-offset:2px;box-shadow:0 0 16px #60dfd955}
+/* Only ordinary field choices use this palette. Combat and mixed costs retain theirs. */
+[data-field-decision] .formation-slot.targetable {
+  border-color:transparent!important;box-shadow:none!important;background:transparent!important;
+}
+[data-field-decision] .formation-slot.targetable:not(.prompt-selected)::before {display:none}
+[data-field-decision] .formation-slot.targetable .card-tile {
+  outline:2px solid #76dddf;outline-offset:1px;box-shadow:0 0 10px #55dddf88;
+}
+[data-field-decision] .formation-slot.targetable:not(.prompt-selected):hover .card-tile {
+  outline-color:#bdfffe;box-shadow:0 0 15px #76dddf;
+}
+[data-field-decision] .formation-slot.prompt-selected .card-tile {
+  outline:2px solid #ffd278;outline-offset:1px;box-shadow:0 0 14px #f4bd5caa;
+}
+[data-field-decision] .formation-slot.prompt-selected::after {
+  right:2px;top:1px;transform:none;border-radius:50%;font-weight:900;box-shadow:0 1px 5px #0009;
+}
+[data-field-decision] .formation-slot:not(.targetable,.decision-source,.prompt-selected,.response-target,.declared-target) .card-tile {
+  opacity:.52;filter:saturate(.58);
+}
 </style>
 
 <style scoped>
