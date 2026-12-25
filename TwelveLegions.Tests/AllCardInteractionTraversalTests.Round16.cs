@@ -62,7 +62,7 @@ public sealed partial class AllCardInteractionTraversalTests
         }
     }
 
-    private static L12GameEngine Round16Game(int actor, string master = "S03-01M1")
+    private static L12GameEngine Round16Game(int actor, string master = "S03-01M1", int seed = 122616)
     {
         var deck = Catalog.DeckAt(0);
         var actorDeck = new L12PresetDeckDefinition
@@ -70,7 +70,7 @@ public sealed partial class AllCardInteractionTraversalTests
             Name = "换座对抗", MasterId = master, CardIds = [.. deck.CardIds],
             MoraleIds = [.. deck.MoraleIds], SpecialIds = [.. deck.SpecialIds]
         };
-        var game = new L12GameEngine(Catalog, $"interaction-round16-{actor}", "R16", 122616,
+        var game = new L12GameEngine(Catalog, $"interaction-round16-{actor}", "R16", seed,
             ["甲", "乙"], actor == 0 ? [actorDeck, deck] : [deck, actorDeck], skipPreparation:true,
             disasterMode:"none", autoPassEmptyResponses:true, concealHiddenResponseAvailability:false,
             stateFormatVersion:L12PersistenceContract.CurrentStateFormatVersion);

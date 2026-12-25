@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## QA-20261226-DEPARTURE｜战斗预览缺少阵亡事实，终局回归误判演出顺序
+
+- 状态：预览和验收脚本已修正，未改产品代码，未部署。
+- 现象：194301fa 本地合成对局中，观战终局浏览器测试等候阵亡动画 30 秒超时。补齐离场事实后，第二处断言要求阵亡与公开展示同时在屏。
+- 根因：预览只发送离场文字，CombatMotionPresentationLayer 依据 playerDeparture.code 确认阵亡。顺序协调器依事件序号先播放阵亡，再公开展示。
+- 同型扫描：查询预览及验收脚本的 leave 事件，对照 verify-batch266-combat-motion.mjs。战斗和效果击杀共用缺字段的预览构造。替代文本不代表阵亡。
+- 改动：opcgpro-vue/scripts/preview-l12-battle-layout.mjs 补 defeat、graveyard 及 combat 或 card-effect。test-spectator-game-over-presentation-handoff.mjs 分阶段断言阵亡、公开展示和唯一结算页。
+- 回归：浏览器复测两类阵亡。核对终局时两个演出阶段均无结算页，展示结束后无残余动效，覆盖手机最小化、还原和奥西里斯胜利演出。
+- 验证：D:/GPT/Legion12/artifacts/card-adv18-20-1226 下 terminal、terminal-fixed 保留两处失败，terminal-verified/report.json 通过，departures.log 记录两种阵亡。内联操作 83 项、UI 契约 383 项和双构建通过。
+- 回滚：一并回退两份脚本。回退会恢复预览误报。
+
 ## ENGINE-20261226-ALLOCATION｜同次分配对同一军团的伤害未合计
 
 - 状态：本地专项通过，无玩家原局，未部署。用户裁定同次发动对同一目标合计计算。

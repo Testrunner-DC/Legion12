@@ -369,7 +369,8 @@ if(deathMode!==null)setTimeout(()=>{
  players[1].field[0][0]=null
  players[1].graveyard.push(defeated)
  const leaveText=deathMode==='effect'?defeated.name+'被效果击杀':defeated.name+'阵亡（等待触发完成后进入墓地）'
- const events=[{sequence:101,type:'leave',playerIndex:1,text:leaveText,cards:[defeated]}]
+ const playerDeparture={code:'defeat',zone:'graveyard',cause:deathMode==='effect'?'card-effect':'combat'}
+ const events=[{sequence:101,type:'leave',playerIndex:1,text:leaveText,cards:[defeated],playerDeparture}]
  if(deathMode!=='effect')events.push({sequence:102,type:'combat',playerIndex:0,text:'进攻者以冻结进攻值 3000 造成 3000 点战斗伤害；防守军团以当前兵力 2000 反击',cards:[attacker,defeated]})
  l12State.game.recentEvents=[...l12State.game.recentEvents,...events]
 },800)

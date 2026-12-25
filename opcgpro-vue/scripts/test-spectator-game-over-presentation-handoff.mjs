@@ -263,8 +263,14 @@ try {
     fixture.state.game.winnerReason = 'HTSeed的主宰因天羽的进攻血量降至0'
     fixture.state.game.revision = (Number(fixture.state.game.revision) || 0) + 1
   })
+  // Combat and reveal reserve different sequences. Check that the result
+  // stays out of the way at BOTH stages, including after the GameOver update.
+  const duringCombat = await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve({
+    resultCount: document.querySelectorAll('[data-ui-contract="manual-game-over-exit"]').length,
+    combatGhosts: document.querySelectorAll('.l12-combat-defeat-ghost').length,
+    publicReveals: document.querySelectorAll('.public-reveal-animation').length,
+  }))))
   await page.locator('.public-reveal-animation').waitFor()
-  await page.waitForTimeout(35)
   const duringFinalPresentation = await page.evaluate(() => ({
     resultCount: document.querySelectorAll('[data-ui-contract="manual-game-over-exit"]').length,
     routeVisible: [...document.querySelectorAll('.battle-route-controls')].some(node => node.getClientRects().length),
@@ -317,10 +323,13 @@ try {
   await page.locator('[data-ui-contract="manual-game-over-exit"]').waitFor()
   const afterOsiris = { resultCount: await page.locator('[data-ui-contract="manual-game-over-exit"]').count() }
 
-  Object.assign(report, { errors, duringFinalPresentation, afterHandoff, minimized, restored,
+  Object.assign(report, { errors, duringCombat, duringFinalPresentation, afterHandoff, minimized, restored,
     baselineGameOver, duringOsiris, afterOsiris })
   assert.deepEqual(errors, [])
-  assert.equal(duringFinalPresentation.combatGhosts > 0, true)
+  assert.equal(duringCombat.combatGhosts > 0, true)
+  assert.equal(duringCombat.resultCount, 0)
+  assert.equal(duringCombat.publicReveals, 0)
+  assert.equal(duringFinalPresentation.combatGhosts, 0)
   assert.equal(duringFinalPresentation.publicReveals > 0, true)
   assert.equal(duringFinalPresentation.resultCount, 0, 'result must wait for the final authoritative presentation')
   assert.equal(duringFinalPresentation.routeVisible, true, 'existing return route must remain reachable during handoff')
