@@ -9,6 +9,7 @@ import { captureDialogOpener, focusDialog, handleDialogKeydown, restoreDialogOpe
 import CardTile from '../CardTile.vue'
 import type { Card, PlayerView } from '../types'
 import { vTargetPress } from './targetPress'
+import { orderedMorale, resetLockLabel } from './board/moraleDecision'
 import { battlefieldSlotLabel, canShowCardFace } from './battlefieldTargetPresentation'
 import { canopicRelicPresentation } from './canopicRelicPresentation'
 import { canReplaceOwnCoveredCounter, isCounterTacticCard } from '../cardPresentation'
@@ -48,6 +49,8 @@ const props = defineProps<{
   damageUnit?: number
   responseTargetIds?: string[]
   decisionSourceId?: string
+  moraleDecision?: boolean
+  moraleSource?: string
   masterTargetable?: boolean
   attackableIds?: string[]
   counterChoice?: string
@@ -168,22 +171,8 @@ const topGraveyard = computed(() => {
 })
 type MoraleResource = PlayerView['morale'][number]
 const visibleTemporaryMoraleCount = computed(() => Math.max(0, Math.floor(props.player.temporaryMorale ?? 0)))
-const displayMoraleSlots = computed<Array<MoraleResource>>(() => {
-  const olympus = props.player.faction === 'olympus'
-  const resources = props.player.morale.map((resource, originalIndex) => ({ resource, originalIndex }))
-  resources.sort((left, right) => {
-    const payable = (resource: MoraleResource) => props.paymentChoiceIds?.includes(resource.instanceId) ? 1 : 0
-    const rank = ({ isGodPower, tapped }: MoraleResource) => olympus
-      ? (isGodPower ? (tapped ? 2 : 0) : (tapped ? 3 : 1))
-      : (tapped ? 1 : 0)
-    return payable(right.resource) - payable(left.resource)
-      || rank(left.resource) - rank(right.resource)
-      || left.originalIndex - right.originalIndex
-  })
-  // Every resource remains visible.  The phone landscape layout adapts its grid to
-  // available space instead of applying a gameplay-facing display cap.
-  return resources.map(({ resource }) => resource)
-})
+const choosingMorale = computed(() => props.moraleDecision && props.controllable)
+const displayMoraleSlots = computed(() => orderedMorale(props.player, props.paymentChoiceIds))
 const visibleMoraleCount = computed(() => visibleTemporaryMoraleCount.value + displayMoraleSlots.value.length)
 function moraleState(card: MoraleResource) {
   if (card.isGodPower) return card.tapped ? 'rested-god-power' : 'active-god-power'
@@ -193,11 +182,7 @@ function isBlackLotusMorale(card: MoraleResource) {
   return card.resourceType === 'black-lotus'
 }
 function moraleLockLabel(card: MoraleResource) {
-  if (card.cannotUntapAtNextReset) return '下个重置阶段无法转为活跃'
-  const lockedUntilRound = card.cannotUntapUntilRound ?? 0
-  return lockedUntilRound > 0 && lockedUntilRound >= (props.round ?? 0)
-    ? '重置阶段无法转为活跃'
-    : null
+  return resetLockLabel(card, props.round ?? 0)
 }
 function moraleLocked(card: MoraleResource) {
   return moraleLockLabel(card) !== null
@@ -628,7 +613,7 @@ onBeforeUnmount(() => {
       <div class="master-column" data-l12-zone="master" :class="{ 'face-in-motion': movingFaces?.master }">
         <button class="mini-master" data-l12-persistent-card-zone data-tutorial-anchor="master" :data-tutorial-player-index="player.playerIndex"
           :data-card-instance-id="`master-${player.playerIndex}`" :aria-label="`${player.master.masterName}，生命 ${player.master.hp}/${player.master.maxHp}`"
-          :class="{ targetable: !controllable && attackMode && masterTargetable, tapped: player.master.tapped, 'combat-target': combatTargetMaster, 'master-legion-deployed': player.master.deployedAsLegion }"
+          :class="{ 'morale-source': choosingMorale && moraleSource === player.master.masterName, targetable: !controllable && attackMode && masterTargetable, tapped: player.master.tapped, 'combat-target': combatTargetMaster, 'master-legion-deployed': player.master.deployedAsLegion }"
           @mouseenter="emit('focus', masterCard)" @focus="emit('focus', masterCard)" @click="emit('master')">
           <i class="master-visual-body" data-l12-authoritative-card-visibility-surface aria-hidden="true">
             <CardImage v-if="!player.master.deployedAsLegion" class="master-art" :card-id="player.master.masterId" :legacy-url="player.master.masterImageUrl" :alt="player.master.masterName" intent="board" eager />
@@ -789,7 +774,7 @@ onBeforeUnmount(() => {
             :class="{ gain: moraleCountDelta > 0 }" aria-hidden="true">{{ moraleCountDelta > 0 ? `+${moraleCountDelta}` : moraleCountDelta }}</em></b>
       </component>
       <div class="morale-stack resource-morale-stack" data-ui-contract="resource-morale-stack"
-        :class="{ 'morale-remainder-1': visibleMoraleCount % 3 === 1, 'morale-remainder-2': visibleMoraleCount % 3 === 2 }">
+        :class="{ 'choosing-morale': choosingMorale, 'morale-remainder-1': visibleMoraleCount % 3 === 1, 'morale-remainder-2': visibleMoraleCount % 3 === 2 }">
       <button v-for="index in visibleTemporaryMoraleCount" :key="`temporary-${index}`" type="button"
         class="morale-orb temporary-morale" data-ui-contract="temporary-morale-selectable-site-logo"
         :data-tutorial-payment-resource="temporaryMoralePayable(index) ? temporaryMoraleChoiceId(index) : undefined"
@@ -802,7 +787,7 @@ onBeforeUnmount(() => {
       </button>
       <button v-for="morale in displayMoraleSlots" :key="morale.instanceId" type="button" class="morale-orb"
         :class="[moraleState(morale), { 'black-lotus-morale': isBlackLotusMorale(morale), payable: paymentChoiceIds?.includes(morale.instanceId), selected: paymentSelectedIds?.includes(morale.instanceId), 'response-target': responseTargetIds?.includes(morale.instanceId) }]"
-        :data-tutorial-payment-resource="paymentChoiceIds?.includes(morale.instanceId) ? morale.instanceId : undefined"
+        :data-tutorial-payment-resource="!(mobileLayout && choosingMorale) && paymentChoiceIds?.includes(morale.instanceId) ? morale.instanceId : undefined"
         :aria-pressed="paymentSelectedIds?.includes(morale.instanceId)"
         :data-ui-contract="isBlackLotusMorale(morale) ? 'black-lotus-morale' : undefined"
         :title="moraleLabel(morale)" :aria-disabled="!paymentChoiceIds?.includes(morale.instanceId)"
@@ -810,6 +795,7 @@ onBeforeUnmount(() => {
         <img v-if="morale.isGodPower" class="god-power-logo" :src="godPowerLogoUrl" alt="神力" />
         <img v-else-if="isBlackLotusMorale(morale)" class="black-lotus-logo" :src="blackLotusLogoUrl" alt="黑色莲花" />
         <img v-else-if="factionLogoUrls[player.faction]" :src="factionLogoUrls[player.faction]" :alt="player.faction" />
+        <span v-if="choosingMorale && !mobileLayout && morale.tapped && paymentChoiceIds?.includes(morale.instanceId)" class="rested-mark">休</span>
         <span v-if="moraleLocked(morale)" class="morale-lock-icon" data-ui-contract="active-morale-lock"
           role="img" :title="moraleLockLabel(morale) ?? undefined" :aria-label="moraleLockLabel(morale) ?? undefined"></span>
       </button>
@@ -1101,6 +1087,24 @@ onBeforeUnmount(() => {
 [data-field-decision] .formation-slot:not(.targetable,.decision-source,.prompt-selected,.response-target,.declared-target,.combat-attacker,.combat-target) .card-tile {
   opacity:.52;filter:saturate(.58);
 }
+/* Keep the faction emblem and the reset lock legible under selection. */
+.mini-master.morale-source { outline:2px solid #e9c987;box-shadow:0 0 16px #edc38250 }
+.resource-morale-stack.choosing-morale .morale-orb.payable {
+  border:1px solid #8fdccf;background:radial-gradient(#236749,#102a2a);box-shadow:none;filter:none;
+}
+.resource-morale-stack.choosing-morale .morale-orb.payable.rested-morale {background:#263136}
+.resource-morale-stack.choosing-morale .rested-morale img {opacity:.55}
+.resource-morale-stack.choosing-morale .morale-orb.payable.selected {
+  background:radial-gradient(#806038,#322610);border-color:#ffe5a9;box-shadow:0 0 0 1px #22190b,0 0 0 2px #d9b171;
+}
+.resource-morale-stack.choosing-morale .morale-orb:not(.payable) {filter:saturate(.4) brightness(.65);box-shadow:none}
+.resource-morale-stack.choosing-morale .morale-orb.payable .morale-lock-icon {opacity:1;right:-3px;top:-3px;transform:scale(.85)}
+.resource-morale-stack.choosing-morale .morale-orb .rested-mark,
+.resource-morale-stack.choosing-morale .morale-orb.selected::after {
+  position:absolute;display:grid;place-items:center;bottom:-4px;font-weight:800;font-size:11px;width:14px;line-height:14px;pointer-events:none;
+}
+.resource-morale-stack.choosing-morale .morale-orb .rested-mark {left:-4px;color:#fff;background:#1b2a30}
+.resource-morale-stack.choosing-morale .morale-orb.selected::after {content:'✓';right:-4px;border-radius:50%;background:#f6cd83;color:#131c19}
 </style>
 
 <style scoped>

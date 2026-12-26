@@ -1257,3 +1257,11 @@ html:not([data-l12-battle-portrait]) .mobile-landscape-board .left-rail:has(.mob
   overflow-y:auto !important;
   scrollbar-width:thin;
 }
+
+/* The morale strip occupies the hand row, leaving all six field slots untouched. */
+.mobile-landscape-board .board-center.choosing-morale > .mobile-primary-hand {
+  grid-column:1!important;visibility:hidden!important;pointer-events:none!important;
+}
+.mobile-landscape-board .board-center :deep(.resource-morale-stack.choosing-morale .morale-orb.selected::after) {
+  font-size:8px;line-height:10px;width:10px;right:-2px;bottom:-2px;
+}

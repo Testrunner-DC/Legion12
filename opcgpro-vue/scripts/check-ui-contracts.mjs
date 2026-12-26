@@ -162,6 +162,7 @@ const catalogCardDetails = read('../src/l12/CatalogCardDetails.vue')
 const rulesCardSummary = read('../src/l12/site/RulesCardSummary.vue')
 const homePublishedCache = read('../src/l12/site/homePublishedCache.ts')
 const mainEntry = read('../src/main.ts')
+const moraleDecision = read('../src/l12/game/board/moraleDecision.ts')
 const playerMat = read('../src/l12/game/PlayerMat.vue')
 const boardSource = read('../src/l12/game/GameBoard.vue')
 const battlePlayerIdentity = read('../src/l12/game/BattlePlayerIdentity.vue')
@@ -758,7 +759,7 @@ const contracts = [
     && playerMat.includes('.resource-morale-stack{min-height:54px;justify-content:center;gap:8px 10px;padding:10px}')
     && playerMat.includes('.resource-morale-stack .morale-orb{width:32px;height:32px;min-width:32px')
     && !playerMat.includes('visibleMoraleLimit')
-    && playerMat.includes('return resources.map(({ resource }) => resource)')
+    && moraleDecision.includes('return resources.map(({ resource }) => resource)')
     && board.includes('.mobile-landscape-board .battlefield-half :deep(.resource-morale-stack){display:grid;grid-template-columns:repeat(auto-fit,minmax(18px,1fr))')
     && playerMat.includes('v-for="index in visibleTemporaryMoraleCount"')
     && playerMat.includes('.resource-zone{grid-column:4;grid-row:1/-1;display:flex')
@@ -798,13 +799,13 @@ const contracts = [
   [l12Types.includes('cannotUntapAtNextReset?: boolean')
     && l12Types.includes('cannotUntapUntilRound?: number')
     && playerMat.includes('function moraleLockLabel(card: MoraleResource)')
-    && playerMat.includes('if (card.cannotUntapAtNextReset)')
+    && moraleDecision.includes('if (card.cannotUntapAtNextReset)')
     && playerMat.includes('function moraleLocked(card: MoraleResource)')
-    && playerMat.includes('lockedUntilRound > 0 && lockedUntilRound >= (props.round ?? 0)')
+    && playerMat.includes('resetLockLabel(card, props.round ?? 0)') && moraleDecision.includes('lockedUntilRound > 0 && lockedUntilRound >= round')
     && playerMat.includes('data-ui-contract="active-morale-lock"')
     && playerMat.includes('v-if="moraleLocked(morale)"')
-    && playerMat.includes('下个重置阶段无法转为活跃')
-    && playerMat.includes('重置阶段无法转为活跃')
+    && moraleDecision.includes('下个重置阶段无法转为活跃')
+    && moraleDecision.includes('重置阶段无法转为活跃')
     && playerMat.includes(':title="moraleLockLabel(morale) ?? undefined"')
     && playerMat.includes('pointer-events:none')
     && playerMat.includes('.morale-orb.selected .morale-lock-icon')
@@ -1181,7 +1182,7 @@ const contracts = [
     && !sandbox.includes('<select v-model="opponentDeckName"'), '沙盒双方必须复用同一保存牌库选择器，且不得套用赛季禁限卡或退回原生下拉'],
   [[deckEditor, deckLibrary, lobby, sandbox, savedDeckSelector].every(source => /import DeckCover from/.test(source) && /<DeckCover\b/.test(source)), '牌库编辑器、牌库页、对战房间、共享选择器和沙盒的封面必须统一接入 DeckCover'],
   [!deckLibrary.includes('<div class="banner-strip">') && !lobby.includes('<div class="deck-thumb">库</div>'), '牌库封面不得恢复独立裁切条或“库”占位图替代共享封面'],
-  [playerMat.includes('const displayMoraleSlots = computed') && playerMat.includes('payable(right.resource) - payable(left.resource)') && playerMat.includes('rank(left.resource) - rank(right.resource)') && playerMat.includes("isGodPower ? (tapped ? 2 : 0) : (tapped ? 3 : 1)") && playerMat.includes(':key="morale.instanceId"') && playerMat.includes('inspectOrSelectMorale(morale.instanceId)') && board.includes(':key="choice.id"') && board.includes('togglePaymentResource(choice.id)'), '费用资源必须优先展示当前可支付实例，再按状态排序，桌面与大面板均必须保留真实士气实例 ID 作为支付与返还目标'],
+  [playerMat.includes('const displayMoraleSlots = computed') && moraleDecision.includes('payable(right.resource) - payable(left.resource)') && moraleDecision.includes('rank(left.resource) - rank(right.resource)') && moraleDecision.includes("isGodPower ? (tapped ? 2 : 0) : (tapped ? 3 : 1)") && playerMat.includes("orderedMorale(props.player, props.paymentChoiceIds)") && moraleDecision.includes("orderedMorale(player, ids)") && playerMat.includes(':key="morale.instanceId"') && playerMat.includes('inspectOrSelectMorale(morale.instanceId)') && board.includes(':key="choice.id"') && board.includes('togglePaymentResource(choice.id)'), '费用资源必须优先展示当前可支付实例，再按状态排序，桌面与大面板均必须保留真实士气实例 ID 作为支付与返还目标'],
   [playerMat.includes('class="god-power-logo"') && playerMat.includes('sepia(1) saturate(3.2)') && playerMat.includes('border-color:#f4dda1'), '神力必须使用淡黄色 Logo 与独立描边，不能继续与白色士气图标混淆'],
   [cardTile.includes('attachedGroups') && cardTile.includes('attached-card-orbs') && cardTile.includes("$emit('focusCard', group.card)")
     && cardTile.includes('<RoundCardImage') && cardTile.includes('<b v-if="group.count > 1">{{ group.count }}</b>')

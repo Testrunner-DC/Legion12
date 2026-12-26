@@ -135,7 +135,7 @@ function scanDomState(): DomState {
   const responsePrompt = responseFacts.value.prompt
   const responsePrefix = responsePrompt ? `[data-tutorial-prompt-id="${cssAttributeValue(responsePrompt.promptId)}"]` : '[data-tutorial-never]'
   const paymentPickerClosed = queryExists(`${tutorialPlayerSelector(facts.value.self.playerIndex)} .mobile-morale-stack-trigger`)
-    && !queryExists('.mobile-morale-overlay[aria-label="选择士气"]')
+    && !queryExists('.mobile-morale-overlay[aria-label="选择士气"], .morale-strip[data-tutorial-anchor="payment-panel"]')
   return {
     selectedPractice: practiceSelected,
     playButton: queryExists(exactAction('play-card')),
