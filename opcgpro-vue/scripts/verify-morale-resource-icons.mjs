@@ -13,6 +13,8 @@ fs.mkdirSync(output, { recursive: true })
 const entry = `
 import { createApp, h } from 'vue'
 import PlayerMat from '/src/l12/game/PlayerMat.vue'
+import '/src/l12/game/battleTable.css'
+import '/src/l12/game/tableArt.css'
 import '/src/style.css'
 
 const player = {
@@ -27,8 +29,10 @@ const player = {
   specialZones: { runes: 0, trialLevel: 0, godPower: [], trials: [] },
 }
 
-createApp({ render: () => h('main', { class: 'qa-stage' }, [
-  h(PlayerMat, { player, side: 'my', controllable: true, active: true, paymentChoiceIds: ['ordinary', 'lotus', 'temporary-morale:1'] }),
+createApp({ render: () => h('main', { class: 'qa-stage board-viewport', 'data-turn': 'rival' }, [
+  h('div', { class: 'battlefield-half opponent-half' }, [
+    h(PlayerMat, { player, side: 'opponent', controllable: false, active: true }),
+  ]),
 ]) }).mount('#app')
 `
 
@@ -62,6 +66,10 @@ try {
   await page.locator('.resource-morale-stack').waitFor()
 
   const report = await page.evaluate(() => ({
+    tint: getComputedStyle(document.querySelector('.morale-token.morale')).getPropertyValue('--resource-tint').trim(),
+    spentLotus: !!document.querySelector('.morale-token.black-lotus.spent .slash'),
+    count: document.querySelector('.resource-morale-count')?.textContent.trim(),
+    distinct: document.querySelectorAll('.morale-token.temporary, .morale-token.black-lotus, .morale-token.morale').length,
     temporary: document.querySelector('[data-ui-contract="temporary-morale-selectable-site-logo"] img')?.getAttribute('src'),
     lotus: document.querySelector('[data-ui-contract="black-lotus-morale"] .black-lotus-logo')?.getAttribute('src'),
     temporaryAlt: document.querySelector('[data-ui-contract="temporary-morale-selectable-site-logo"] img')?.getAttribute('alt'),
@@ -69,6 +77,8 @@ try {
   }))
   if (report.temporary !== '/favicon.png' || report.temporaryAlt !== '临时士气') throw new Error(`临时士气图标错误：${JSON.stringify(report)}`)
   if (!report.lotus?.endsWith('/logo/black-lotus.png') || report.lotusAlt !== '黑色莲花') throw new Error(`黑色莲花图标错误：${JSON.stringify(report)}`)
+  if (report.tint !== '#31873f' || !report.spentLotus || report.distinct !== 3 || report.count !== '2/2')
+    throw new Error(`阵营色、特殊士气或临时计数错误：${JSON.stringify(report)}`)
   if (errors.length) throw new Error(errors.join('\n'))
   await page.locator('.resource-zone').screenshot({ path: path.join(output, 'morale-resource-icons.png') })
   console.log(`士气资源图标验收通过：${output}`)

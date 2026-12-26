@@ -77,11 +77,6 @@
   & .mat-piles .pile {border-radius:5%;box-shadow:0 3px #897451,0 5px #172229,0 8px 9px #0009}
   & .mat-piles .pile>span:not(.pile-card,.pile-count) {inset:auto 0 0;background:#0a1421;color:#e7d7b0;border-top:1px solid #988462;text-align:center;display:block;max-width:none}
   & .pile .pile-count {background:#0a1421;border:1px solid #d0ac73;color:#ffeac9;top:-3%;right:-8%;border-radius:0}
-  & .l12-player-mat .resource-morale-stack:not(.choosing-morale) .morale-orb.active-morale:not(.temporary-morale,.black-lotus-morale,.payable,.selected,.response-target):not(:has(.god-power-logo,.morale-lock-icon))::before{
-    background:conic-gradient(from 45deg,#cb7835,#fff3aa,#f8aa26,#ef7d1a,#fffbc8,#ebae49,#fcda78,#b35e20);
-    box-shadow:0 0 0 1px #ffdf8b,0 0 12px #ffc45363;border-radius:2px;
-  }
-  & .opponent-half .resource-morale-stack .active-morale::before {filter:hue-rotate(146deg) saturate(.7)}
   & .faction-effect-trigger:not(.selected,.playable,:hover){background:linear-gradient(105deg,#151c29,#253243);color:#edd8ab;border:1px solid #c7af8082}
   & .faction-effect-trigger::before {content:'';display:inline-block;width:1.1em;aspect-ratio:1;background:url('../../assets/l12/scenes/wing.svg') center/contain no-repeat;vertical-align:middle;margin-right:.26em}
   & .phase-disaster-value b {background:var(--dial) center/100% no-repeat,radial-gradient(circle,#594122 1%,#170f13 50%,#aa814f 53%,#19131c 56%);color:#ffe4ac;box-shadow:0 0 0 3px #170f13,0 0 12px #bb865b55}

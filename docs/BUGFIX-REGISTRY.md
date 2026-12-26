@@ -1,5 +1,11 @@
 # Legion12 Bug 修复记录
 
+## UI-MORALE-1227｜对战士气随阵营显示，手机查看补计临时士气
+
+- 复现与根因。battleTable.css 用双方金蓝色代替阵营色，tableArt.css 再旋转对手色相。手机查看直接遍历常规资源，含 1 点临时士气时战场 6/7、面板 5/7。混合资源休整后难以辨认。
+- 影响与保护。P4 表现层。扫描 PlayerMat、GameBoard、MoraleDecisionPanel、board/moraleDecision 和上述样式，沿用特殊资源类型、原图标、重置限制与私区边界。moraleTokens.css 用主宰阵营色、不同外形和斜线表达资源状态。战场和查看共用计数。合法选择、支付、返还、服务器和回合颜色未改。
+- 防回退。opcgpro-vue/scripts/verify-morale-resource-icons.mjs 覆盖对方彼界、休整莲花、站标及含临时计数。真实组件离线样本覆盖 1600、1280、915、844、740、390、320 宽及同阵营双方换回合，查看与支付分开核对。证据见 D:/GPT/Legion12/artifacts/ui-silver-morale-review/screens 与 prod-morale-1227。无原局或后台反馈编号，未据此关闭其他报告。
+
 ## RELEASE-20261227-OWNED-CLIENT｜正式发布误判当前候选的压测依赖
 
 - 状态：本地和正式发布隔离目录复现后修复，完整发布另验。

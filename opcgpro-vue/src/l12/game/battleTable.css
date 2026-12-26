@@ -8,24 +8,6 @@
 }
 #app .board-viewport[data-turn=rival] { --edge:221 102 113; --turn-color:#ffb8aa }
 #app .board-viewport .stage-layout { background:none }
-#app .board-viewport[data-turn] .battlefield-half .resource-morale-stack:not(.choosing-morale) {
-  & .morale-orb:not(.temporary-morale,.black-lotus-morale,.payable,.selected,.response-target):not(:has(.god-power-logo,.morale-lock-icon)) {
-    position:relative; border-radius:0; border:0; color:#8bacc0; background:transparent; box-shadow:none;
-    & img { visibility:hidden }
-    &::before {
-      content:''; position:absolute; inset:19%; transform:rotate(45deg); box-sizing:border-box;
-      background:linear-gradient(145deg,#1f3541,#081322 60%); border:1px solid #82929d66;
-    }
-    &:not(.rested-morale)::before {
-      background:var(--gem,linear-gradient(135deg,#ffefbf 0%,#f2c173 42%,#ac7741 48%,#ffdea0 96%));
-      border-color:var(--gem-edge,#ffdc9c); box-shadow:0 0 8px var(--gem-halo,#ffba5b88);
-    }
-  }
-}
-#app .board-viewport[data-turn] .opponent-half {
-  --gem:linear-gradient(135deg,#c5f9ff,#70d8ed 46%,#328ba8 52%,#c5ffff);
-  --gem-edge:#bcf3ff; --gem-halo:#66cfe977;
-}
 #app .board-viewport .felt-board {
   background:linear-gradient(174deg,#402532ce,#121f31c7 46%,#142738b3 60%,#0c3542e0),
     url('../../assets/l12/scenes/vault.svg') center/cover,#0d1e30;

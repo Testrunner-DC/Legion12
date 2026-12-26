@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "20261227-morale",
+  "date": "2026-12-27",
+  "audience": "players",
+  "title": "对战士气显示调整",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "普通士气跟随主宰的阵营色。临时士气、黑色莲花和神力各有独立图标，休整后仍能辨认。手机查看士气时会计入临时士气，并标明数量。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/MoraleDecisionPanel.vue",
+        "opcgpro-vue/src/l12/game/PlayerMat.vue",
+        "opcgpro-vue/src/l12/game/battleTable.css",
+        "opcgpro-vue/src/l12/game/board/moraleDecision.ts",
+        "opcgpro-vue/src/l12/game/moraleTokens.css",
+        "opcgpro-vue/src/l12/game/tableArt.css"
+      ]
+    }
+  ]
+}

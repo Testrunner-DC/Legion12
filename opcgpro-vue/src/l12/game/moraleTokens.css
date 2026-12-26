@@ -1,0 +1,126 @@
+/* The owner's faction colors ordinary morale. Resource kind and state survive changes of turn. */
+.morale-token {
+  --ink:var(--resource-tint,#b4b2af);
+  --light:color-mix(in srgb,var(--ink) 44%,white);
+  --deep:color-mix(in srgb,var(--ink) 69%,#040815);
+  position:relative;display:grid;place-items:center;isolation:isolate;
+  width:100%;height:100%;pointer-events:none;
+}
+.morale-token::before,.morale-token::after {content:'';position:absolute;inset:0;box-sizing:border-box;z-index:-1}
+.morale-token.morale {filter:drop-shadow(0 0 3px color-mix(in srgb,var(--ink) 64%,transparent))}
+.morale-token.morale::before,.morale-token.morale::after {inset:19%;transform:rotate(45deg);border-radius:6%}
+.morale-token.morale::before {
+  background:conic-gradient(from 45deg,var(--ink),var(--deep) 24%,var(--light) 25%,var(--ink) 49%,var(--deep) 50%,var(--ink) 64%,var(--light) 75%,var(--ink) 95%);
+  border:1px solid var(--light);
+}
+.morale-token.morale::after {
+  inset:30%;background:linear-gradient(130deg,var(--light),var(--ink) 59%,var(--deep));
+  box-shadow:inset 1px 1px 0 #ffffff87;
+}
+.morale-token.morale.spent {filter:none}
+.morale-token.morale.spent::before {
+  background:linear-gradient(135deg,#060f19,#14202a);
+  border-color:color-mix(in srgb,var(--light) 49%,#122238);
+  box-shadow:inset 1px 2px 3px #0008;
+}
+.morale-token.morale.spent::after {display:none}
+.morale-token.temporary {filter:drop-shadow(0 0 3px #a6f3ff9c)}
+.morale-token.temporary::before {
+  inset:6% 10%;background:linear-gradient(155deg,#237485,#142543 65%);border-radius:20%;
+  border:1px solid #a2edff;box-shadow:inset 0 0 0 2px #132637;
+}
+.morale-token.temporary::after {
+  inset:47% 0 0 59%;z-index:1;filter:drop-shadow(0 1px 1px #000);
+  background:linear-gradient(165deg,white 25%,#cbfaff 55%,#79e7ff);
+  clip-path:polygon(56% 5%,94% 5%,59% 43%,88% 43%,17% 99%,40% 56%,10% 56%);
+}
+.morale-token.black-lotus::before {
+  inset:5%;border-radius:50%;border:1px solid #f0c688;
+  background:radial-gradient(circle at 50% 34%,#402740,#090917 58%,#080913);
+  box-shadow:0 0 5px #d7964d55,inset 0 0 0 2px #0b0e18,inset 0 0 0 3px #a5774b77;
+}
+.morale-token.god-power::before,.morale-token.god-power::after {
+  inset:2% 9%;clip-path:polygon(50% 0,100% 22%,91% 75%,50% 100%,9% 75%,0 22%);
+  background:linear-gradient(160deg,#fffdd5,#ffcd72);
+}
+.morale-token.god-power::after {inset:6% 13%;background:linear-gradient(130deg,#095882,#073569 66%,#009fd7)}
+#app .board-viewport .resource-morale-stack .morale-orb .morale-token img,
+html body .mobile-morale-overlay .mobile-resource-row .mobile-morale-choice .morale-token img {
+  position:absolute;inset:14%;height:72%!important;width:72%!important;
+  max-width:none!important;max-height:none!important;object-fit:contain;border-radius:0;filter:none!important;
+}
+#app .board-viewport .resource-morale-stack .morale-orb .morale-token.temporary img,
+html body .mobile-morale-overlay .mobile-resource-row .mobile-morale-choice .morale-token.temporary img {
+  inset:15% 23% 23% 15%;width:62%!important;height:62%!important;filter:brightness(0) invert(1)!important;
+}
+.morale-token.spent:is(.black-lotus,.god-power) {filter:saturate(.56)}
+.morale-token.black-lotus.spent::before {border-style:dashed}
+.morale-token.spent:is(.black-lotus,.god-power)::before,.morale-token.god-power.spent::after {box-shadow:none;filter:brightness(.62)}
+.morale-token.spent img {opacity:.58}
+.morale-token .slash {
+  position:absolute;inset:46% 4%;background:#eef7ff;box-shadow:0 1px 1px #000,0 -1px 1px #000;
+  transform:rotate(-45deg);z-index:3;
+}
+#app .board-viewport .resource-morale-stack .morale-orb {
+  display:grid;place-items:center;position:relative;border:0;border-radius:0;padding:0;
+  box-shadow:none;background:transparent;filter:none;
+}
+#app .board-viewport .resource-morale-stack .morale-orb.selected {outline:2px solid #fff1bb;outline-offset:0;box-shadow:0 0 7px #fff0a8}
+#app .board-viewport .resource-morale-stack.choosing-morale .morale-orb:not(.payable) {filter:brightness(.72) saturate(.45)}
+#app .board-viewport .resource-morale-stack.choosing-morale .morale-orb.payable:not(.selected) {outline:1px solid #9cf2ea85;outline-offset:0}
+#app .board-viewport .resource-morale-stack .morale-orb.response-target {outline:2px solid #ffac57;outline-offset:0}
+#app .resource-morale-stack .morale-orb .morale-lock-icon {
+  top:6%;right:0;background:#112439;box-shadow:0 0 0 1px #fac376;border-color:#ffce82;
+}
+@media (max-width:1100px) {
+  .morale-token.temporary::before {inset:2% 6%;box-shadow:none}
+  .morale-token.morale::before {inset:17%}
+  .morale-token.god-power::after {inset:8% 15%}
+  .morale-token.black-lotus::before {inset:0;box-shadow:none}
+  #app .board-viewport .resource-morale-stack .morale-orb .morale-token.black-lotus img {width:87%!important;height:87%!important;inset:6.5%}
+  #app .resource-morale-stack .morale-orb .morale-lock-icon {right:-10%;top:25%;transform:scale(.62);transform-origin:right top}
+}
+
+/* Keep the existing picker, payment targets, rune row and tutorial anchor. */
+.mobile-record-overlay.mobile-morale-overlay.mobile-safe-overlay {
+  background:linear-gradient(130deg,#183247f7,#0b1827fa 85%);
+  border-color:#b9a074;box-shadow:0 10px 50px #020914bf,inset 0 0 0 4px #0b1a2c,inset 0 0 0 5px #b590564d;
+}
+html[data-l12-mobile=true][data-l12-viewport] #l12-landscape-teleports .mobile-record-overlay.mobile-morale-overlay.mobile-safe-overlay[data-viewing=true]:not(.minimized) {
+  container-type:inline-size;height:fit-content!important;max-height:80dvh!important;
+  min-height:0!important;bottom:auto!important;top:50%!important;transform:translate(-50%,-50%)!important;left:50%!important;
+}
+.mobile-morale-overlay[data-viewing=true] .mobile-morale-picker {flex:0 1 auto;overflow:auto}
+.mobile-morale-overlay h2 {color:#f6dfaf}
+.mobile-morale-overlay header small {color:#a2d8e4}
+.mobile-morale-overlay .mobile-morale-picker {overflow:auto}
+html body .mobile-morale-overlay .mobile-morale-picker .mobile-resource-row {
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,72px),1fr))!important;gap:5px;align-content:start;
+}
+html body .mobile-morale-overlay .mobile-resource-row .mobile-morale-choice {
+  display:grid;justify-items:center;align-content:center;gap:3px;min-height:84px!important;
+  max-height:none!important;height:auto!important;aspect-ratio:auto!important;width:100%!important;
+  border-radius:0!important;border:1px solid #a1bcd13d!important;background:#071526a3!important;
+  padding:5px 1px!important;min-width:0!important;max-width:none!important;
+}
+.mobile-morale-overlay .mobile-resource-row .mobile-morale-choice .morale-token {display:grid;height:32px;width:32px}
+.mobile-morale-overlay .mobile-resource-row .mobile-morale-choice b {font-size:13px;line-height:16px;color:#fff4dc}
+.mobile-morale-overlay .mobile-resource-row .mobile-morale-choice small {font-size:11px;line-height:14px;color:#a7c3d7}
+.mobile-morale-overlay[data-viewing=true] .mobile-resource-row .mobile-morale-choice {filter:none}
+html body .mobile-morale-overlay .mobile-resource-row .mobile-morale-choice.selected {
+  border-color:#ffd88b!important;box-shadow:inset 0 0 0 1px #ffd88b!important;background:#483621!important;
+}
+html[data-l12-mobile=true] #l12-landscape-teleports .mobile-morale-overlay .mobile-resource-row .mobile-morale-choice.selected::after {
+  top:0;bottom:auto;right:0;
+}
+@media (orientation:landscape) {
+  html[data-l12-mobile=true] #l12-landscape-teleports .mobile-morale-overlay .mobile-resource-row .mobile-morale-choice.selected::after {
+    left:0;right:auto;
+  }
+  html body .mobile-morale-overlay .mobile-morale-picker .mobile-resource-row {grid-template-columns:repeat(auto-fit,minmax(min(100%,110px),1fr))!important}
+  html body .mobile-morale-overlay .mobile-resource-row .mobile-morale-choice {
+    grid-template-columns:34px 1fr;grid-template-rows:1fr 1fr;min-height:51px!important;padding:4px 5px!important;gap:1px 4px;
+  }
+  .mobile-morale-overlay .mobile-resource-row .mobile-morale-choice .morale-token {grid-row:1 / 3}
+  .mobile-morale-overlay .mobile-resource-row .mobile-morale-choice :is(b,small) {justify-self:start}
+}

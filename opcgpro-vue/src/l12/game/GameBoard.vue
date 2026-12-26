@@ -14,7 +14,7 @@ import { canReplaceOwnCoveredCounter, isCounterTacticCard, isHorizontalCardType 
 import { blackLotusLogoUrl, destructionRoundBackUrl, disasterRoundUrl, sessionDisasterIconUrl, factionLogoUrls, godPowerLogoUrl, roundCardUrl, siteBrandIconUrl } from '../specialAssets'
 import { inlinePromptInstruction, inlinePromptPayment, inlinePromptTitle, promptActionText, promptChoiceText } from './board/promptCopy'
 import MoraleDecisionPanel from './MoraleDecisionPanel.vue'
-import { plainMoraleDecision } from './board/moraleDecision'
+import { activeMoraleCount, orderedMorale, plainMoraleDecision, resetLockLabel, temporaryMoraleCount } from './board/moraleDecision'
 import { damagePreview, decisionKey, handDecision, lockedIds, reconcileSelection, selectionReady } from './board/inlineDecision'
 import { battleRank, battleTierLabel, identityLabel, type BattleIdentityBadge } from './board/battleIdentity'
 import { disasterSlotState, isCurrentTrial, isVisibleDisasterCard } from './board/disasterState'
@@ -1058,7 +1058,10 @@ const paymentChoiceIds = computed(() => mobilePaymentPrompt.value
 // merely viewing morale never changes game state.
 const mobileMoralePickerEnabled = computed(() => mobileLandscapeViewport.value)
 const mobileMoraleInteractive = computed(() => Boolean(mobilePaymentPrompt.value))
+const mobileTemporaryCount = computed(() => temporaryMoraleCount(viewMe.value))
 type MobileMoraleCandidate = {
+  tint?: string
+  lock?: string | null
   id: string
   label: string
   detail: string
@@ -1094,7 +1097,10 @@ const mobileRuneChoices = computed<MobileMoraleCandidate[]>(() => {
 const mobileMoraleChoices = computed<MobileMoraleCandidate[]>(() => {
   const choiceIds = mobileMoraleInteractive.value
     ? paymentChoiceIds.value
-    : viewMe.value.morale.map(resource => resource.instanceId)
+    : [
+        ...Array.from({ length: mobileTemporaryCount.value }, (_, i) => 'temporary-morale:' + (i + 1)),
+        ...orderedMorale(viewMe.value).map(resource => resource.instanceId),
+      ]
   return choiceIds.flatMap<MobileMoraleCandidate>(id => {
   if (id.startsWith('temporary-morale:')) return [{
     id,
@@ -1116,6 +1122,8 @@ const mobileMoraleChoices = computed<MobileMoraleCandidate[]>(() => {
     label: godPower ? '神力' : blackLotus ? '黑色莲花' : '士气',
     detail: `${blackLotus ? '专属士气' : getFactionPresentation(owner.faction).label} · ${resource.tapped ? '休整' : '活跃'}`,
      iconUrl: godPower ? godPowerLogoUrl : blackLotus ? blackLotusLogoUrl : (factionLogoUrls[owner.faction] ?? ''),
+     tint: getFactionPresentation(owner.faction).color,
+     lock: resetLockLabel(resource, props.game.round ?? 0),
      state: godPower ? 'god-power' as const : blackLotus ? 'black-lotus' as const : 'morale' as const,
      activity: resource.tapped ? 'rested' as const : 'active' as const,
      selectable: mobileMoraleInteractive.value && paymentChoiceIds.value.includes(id),
@@ -2942,10 +2950,10 @@ function statusTexts(card: Card) {
         </div>
       </Teleport>
       <Teleport :to="landscapeTeleportTarget()">
-        <section v-if="mobileMoralePickerEnabled && mobileMoralePickerOpen" ref="moraleSheet" class="mobile-record-overlay mobile-morale-overlay mobile-safe-overlay"
+        <section v-if="mobileMoralePickerEnabled && mobileMoralePickerOpen" ref="moraleSheet" class="mobile-record-overlay mobile-morale-overlay mobile-safe-overlay" :data-viewing="!mobileMoraleInteractive"
           @keydown.tab.stop="handleDialogKeydown($event, moraleSheet, dismissMobileLayer)"
           data-tutorial-anchor="payment-panel" :data-tutorial-prompt-id="mobilePaymentPrompt?.promptId" role="dialog" aria-modal="true" aria-label="选择士气">
-          <header><div><h2>{{ simpleMorale?.title || (mobileMoraleInteractive ? '选择士气' : '我方士气') }}</h2><small role="status">{{ mobilePaymentPrompt ? paymentProgress(mobilePaymentPrompt, selectedPaymentIds.length) : `活跃 ${viewMe.morale.filter(item => !item.tapped).length} / 共 ${viewMe.morale.length}` }}</small></div><div class="mobile-morale-header-actions"><button type="button" @click="mobileMoralePickerOpen = false; mobileMoralePickerMinimized = true">最小化</button><button type="button" @click="mobileMoralePickerOpen = false; mobileMoralePickerMinimized = false">返回对局</button></div></header>
+          <header><div><h2>{{ simpleMorale?.title || (mobileMoraleInteractive ? '选择士气' : '我方士气') }}</h2><small role="status">{{ mobilePaymentPrompt ? paymentProgress(mobilePaymentPrompt, selectedPaymentIds.length) : `活跃 ${activeMoraleCount(viewMe)} / ${viewMe.morale.length}${mobileTemporaryCount ? "　含临时 " + mobileTemporaryCount : ""}` }}</small></div><div class="mobile-morale-header-actions"><button type="button" @click="mobileMoralePickerOpen = false; mobileMoralePickerMinimized = true">最小化</button><button type="button" @click="mobileMoralePickerOpen = false; mobileMoralePickerMinimized = false">返回对局</button></div></header>
           <div v-if="simpleMorale" class="mobile-morale-prompt">
             <span v-if="simpleMorale.source">{{ simpleMorale.source }}</span>
           </div>
@@ -2956,7 +2964,7 @@ function statusTexts(card: Card) {
             <div v-if="inlinePromptPayment(mobilePaymentPrompt)" class="inline-prompt-payment" :data-payment-status="mobilePaymentPrompt.presentation?.paymentStatus"><span>{{ inlinePromptPayment(mobilePaymentPrompt) }}</span></div>
             <div v-if="promptSubmissionCopy(mobilePaymentPrompt)" class="inline-prompt-result"><span>{{ promptSubmissionCopy(mobilePaymentPrompt) }}</span></div>
           </div>
-          <p v-else class="mobile-morale-prompt">这里展示当前士气状态；需要支付或返还时会自动变为可选择面板。</p>
+          <p v-else class="mobile-morale-prompt">支付或返还时，将自动显示可选资源。</p>
           <div class="mobile-morale-picker" aria-label="可选择的士气与符文">
             <section v-if="viewMe.faction === 'otherworld'" class="mobile-rune-row" aria-label="彼界阵营符文">
               <div v-if="mobileRuneChoices.length" v-horizontal-scroll-arrows="'彼界符文'">
@@ -2966,8 +2974,14 @@ function statusTexts(card: Card) {
               </div>
             </section>
             <section class="mobile-resource-row" aria-label="普通士气与特殊士气">
-              <button v-for="choice in mobileMoraleChoices" :key="choice.id" type="button" :class="['mobile-morale-choice', choice.state, `activity-${choice.activity}`, { selected: selectedPaymentIds.includes(choice.id), unavailable: !choice.selectable }]" :data-tutorial-payment-resource="choice.selectable ? choice.id : undefined" :aria-pressed="selectedPaymentIds.includes(choice.id)" :disabled="decisionLocked && mobileMoraleInteractive" :aria-disabled="!choice.selectable || (decisionLocked && mobileMoraleInteractive)" :aria-label="`${choice.label}${choice.disabledReason ? `：${choice.disabledReason}` : ''}`" :title="choice.disabledReason || choice.label" @click="chooseMobileMorale(choice)">
-                <img :src="choice.iconUrl" alt="" />
+              <button v-for="choice in mobileMoraleChoices" :style="{ '--resource-tint': choice.tint }"
+                :key="choice.id" type="button" :class="['mobile-morale-choice', choice.state, `activity-${choice.activity}`, { selected: selectedPaymentIds.includes(choice.id), unavailable: !choice.selectable }]" :data-tutorial-payment-resource="choice.selectable ? choice.id : undefined" :aria-pressed="selectedPaymentIds.includes(choice.id)" :disabled="decisionLocked && mobileMoraleInteractive" :aria-disabled="!choice.selectable || (decisionLocked && mobileMoraleInteractive)" :aria-label="`${choice.label}${choice.disabledReason ? `：${choice.disabledReason}` : ''}`" :title="choice.disabledReason || choice.label" @click="chooseMobileMorale(choice)">
+                <span class="morale-token" :class="[choice.state, { spent: choice.activity === 'rested' }]">
+                  <img v-if="choice.state !== 'morale'" :src="choice.iconUrl" alt="" />
+                  <em v-if="choice.activity === 'rested' && choice.state !== 'morale'" class="slash"></em>
+                </span>
+                <b>{{ choice.label }}</b>
+                <small>{{ choice.lock ? '重置受限' : choice.state === 'temporary' ? '休整时消失' : choice.activity === 'rested' ? '休整' : '活跃' }}</small>
               </button>
             </section>
             <p v-if="mobileMoraleReason" class="mobile-morale-reason" role="status">{{ mobileMoraleReason }}</p>

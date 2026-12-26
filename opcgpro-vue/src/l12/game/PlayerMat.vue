@@ -9,11 +9,13 @@ import { captureDialogOpener, focusDialog, handleDialogKeydown, restoreDialogOpe
 import CardTile from '../CardTile.vue'
 import type { Card, PlayerView } from '../types'
 import { vTargetPress } from './targetPress'
-import { orderedMorale, resetLockLabel } from './board/moraleDecision'
+import { activeMoraleCount, orderedMorale, resetLockLabel, temporaryMoraleCount } from './board/moraleDecision'
 import { battlefieldSlotLabel, canShowCardFace } from './battlefieldTargetPresentation'
 import { canopicRelicPresentation } from './canopicRelicPresentation'
 import { canReplaceOwnCoveredCounter, isCounterTacticCard } from '../cardPresentation'
-import { blackLotusLogoUrl, factionLogoUrls, godPowerLogoUrl, siteBrandIconUrl } from '../specialAssets'
+import './moraleTokens.css'
+import { getFactionPresentation } from '../factionPresentation'
+import { blackLotusLogoUrl, godPowerLogoUrl, siteBrandIconUrl } from '../specialAssets'
 import CardImage from '../CardImage.vue'
 import RoundCardImage from '../RoundCardImage.vue'
 import nezhaTokens from './nezhaTokens.json'
@@ -170,7 +172,7 @@ const topGraveyard = computed(() => {
   return canShowCardFace(card) ? card : null
 })
 type MoraleResource = PlayerView['morale'][number]
-const visibleTemporaryMoraleCount = computed(() => Math.max(0, Math.floor(props.player.temporaryMorale ?? 0)))
+const visibleTemporaryMoraleCount = computed(() => temporaryMoraleCount(props.player))
 const choosingMorale = computed(() => props.moraleDecision && props.controllable)
 const displayMoraleSlots = computed(() => orderedMorale(props.player, props.paymentChoiceIds))
 const visibleMoraleCount = computed(() => visibleTemporaryMoraleCount.value + displayMoraleSlots.value.length)
@@ -199,8 +201,7 @@ function moraleLabel(card: MoraleResource) {
   const lockLabel = moraleLockLabel(card)
   return lockLabel ? `${label}；${lockLabel}` : label
 }
-const temporaryMoraleCount = computed(() => Math.max(0, Math.floor(props.player.temporaryMorale ?? 0)))
-const activeMorale = computed(() => props.player.morale.filter(card => !card.tapped).length + temporaryMoraleCount.value)
+const activeMorale = computed(() => activeMoraleCount(props.player))
 const currentTrialInstanceId = computed(() => props.player.specialZones?.trials
   ?.find(card => !card.trialCompleted && (card.trialProgress ?? 0) < 8)?.instanceId ?? null)
 const spendableMorale = computed(() => props.player.spendableResourceCount ?? (activeMorale.value
@@ -774,7 +775,7 @@ onBeforeUnmount(() => {
             v-if="moraleCountDelta !== null" :key="`morale-delta-${activeMorale}`" class="value-delta"
             :class="{ gain: moraleCountDelta > 0 }" aria-hidden="true">{{ moraleCountDelta > 0 ? `+${moraleCountDelta}` : moraleCountDelta }}</em></b>
       </component>
-      <div class="morale-stack resource-morale-stack" data-ui-contract="resource-morale-stack"
+      <div class="morale-stack resource-morale-stack" :style="{ '--resource-tint': getFactionPresentation(player.faction).color }" data-ui-contract="resource-morale-stack"
         :class="{ 'choosing-morale': choosingMorale, 'morale-remainder-1': visibleMoraleCount % 3 === 1, 'morale-remainder-2': visibleMoraleCount % 3 === 2 }">
       <button v-for="index in visibleTemporaryMoraleCount" :key="`temporary-${index}`" type="button"
         class="morale-orb temporary-morale" data-ui-contract="temporary-morale-selectable-site-logo"
@@ -784,18 +785,20 @@ onBeforeUnmount(() => {
         :title="temporaryMoralePayable(index) ? '点击选择此临时士气支付；休整时消失' : '临时士气；休整时消失'"
         :aria-disabled="!temporaryMoralePayable(index)"
         @click.stop="temporaryMoralePayable(index) && inspectOrSelectMorale(temporaryMoraleChoiceId(index))">
-        <img class="temporary-site-logo" :src="siteBrandIconUrl" alt="临时士气" />
+        <span class="morale-token temporary"><img class="temporary-site-logo" :src="siteBrandIconUrl" alt="临时士气" /></span>
       </button>
       <button v-for="morale in displayMoraleSlots" :key="morale.instanceId" type="button" class="morale-orb"
         :class="[moraleState(morale), { 'black-lotus-morale': isBlackLotusMorale(morale), payable: paymentChoiceIds?.includes(morale.instanceId), selected: paymentSelectedIds?.includes(morale.instanceId), 'response-target': responseTargetIds?.includes(morale.instanceId) }]"
         :data-tutorial-payment-resource="!(mobileLayout && choosingMorale) && paymentChoiceIds?.includes(morale.instanceId) ? morale.instanceId : undefined"
         :aria-pressed="paymentSelectedIds?.includes(morale.instanceId)"
         :data-ui-contract="isBlackLotusMorale(morale) ? 'black-lotus-morale' : undefined"
-        :title="moraleLabel(morale)" :aria-disabled="!paymentChoiceIds?.includes(morale.instanceId)"
+        :title="moraleLabel(morale)" :aria-label="moraleLabel(morale)" :aria-disabled="!paymentChoiceIds?.includes(morale.instanceId)"
         @click.stop="inspectOrSelectMorale(morale.instanceId)">
-        <img v-if="morale.isGodPower" class="god-power-logo" :src="godPowerLogoUrl" alt="神力" />
-        <img v-else-if="isBlackLotusMorale(morale)" class="black-lotus-logo" :src="blackLotusLogoUrl" alt="黑色莲花" />
-        <img v-else-if="factionLogoUrls[player.faction]" :src="factionLogoUrls[player.faction]" :alt="player.faction" />
+        <span class="morale-token" :class="[morale.isGodPower ? 'god-power' : isBlackLotusMorale(morale) ? 'black-lotus' : 'morale', { spent: morale.tapped }]">
+          <img v-if="morale.isGodPower" class="god-power-logo" :src="godPowerLogoUrl" alt="神力" />
+          <img v-else-if="isBlackLotusMorale(morale)" class="black-lotus-logo" :src="blackLotusLogoUrl" alt="黑色莲花" />
+          <em v-if="morale.tapped && (morale.isGodPower || isBlackLotusMorale(morale))" class="slash"></em>
+        </span>
         <span v-if="choosingMorale && !mobileLayout && morale.tapped && paymentChoiceIds?.includes(morale.instanceId)" class="rested-mark">休</span>
         <span v-if="moraleLocked(morale)" class="morale-lock-icon" data-ui-contract="active-morale-lock"
           role="img" :title="moraleLockLabel(morale) ?? undefined" :aria-label="moraleLockLabel(morale) ?? undefined"></span>

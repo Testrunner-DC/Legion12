@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { PlayerView, Prompt } from '../types'
-import { factionLogoUrls } from '../specialAssets'
+import { getFactionPresentation } from '../factionPresentation'
+import './moraleTokens.css'
 import { lockedIds } from './board/inlineDecision'
 import { resetLockLabel, type plainMoraleDecision } from './board/moraleDecision'
 import { promptChoiceText } from './board/promptCopy'
@@ -65,12 +66,12 @@ const choices = computed(() => props.decision.choices.map((card, index) => {
         <span v-if="source" :title="source">{{ source }}<template v-if="source === player.master.masterName"> · 主宰</template></span>
         <strong>{{ title }}</strong>
       </div>
-      <div v-if="mobile" ref="track" class="choices" role="group" aria-label="可选士气" @scroll.passive="updateEdges">
+      <div v-if="mobile" ref="track" class="choices" :style="{ '--resource-tint': getFactionPresentation(player.faction).color }" role="group" aria-label="可选士气" @scroll.passive="updateEdges">
         <button v-for="choice in choices" :key="choice.id" type="button"
           :class="{ chosen:selected.includes(choice.id), rested:choice.rested }"
           :data-tutorial-payment-resource="choice.id" :aria-pressed="selected.includes(choice.id)"
           :disabled="busy || choice.fixed" :title="choice.label" :aria-label="choice.label" @click="emit('toggle',choice.id)">
-          <img v-if="factionLogoUrls[player.faction]" :src="factionLogoUrls[player.faction]" alt="">
+          <em class="morale-token morale" :class="{ spent: choice.rested }" aria-hidden="true"></em>
           <span v-if="choice.rested" class="rest">休</span>
           <span v-if="choice.lock" class="lock" aria-hidden="true"></span>
           <span v-if="choice.fixed" class="fixed">必</span>
@@ -158,9 +159,8 @@ const choices = computed(() => props.decision.choices.map((card, index) => {
   flex:none;scroll-snap-align:start;scroll-margin-inline:6px;position:relative;display:grid;place-items:center;
   width:44px;height:44px;border-radius:50%;border-color:#8fdccf;background:radial-gradient(#236749,#102a2a);
 }
-.choices img {width:29px;height:29px;object-fit:contain;pointer-events:none}
+.choices .morale-token {width:29px;height:29px}
 .choices button.rested {background:#263136}
-.choices button.rested img {opacity:.52}
 .choices button.chosen {background:radial-gradient(#806038,#322610);border-color:#ffe5a9;box-shadow:0 0 0 1px #22190b,0 0 0 2px #d9b171}
 .choices .chosen::after,.choices button span {position:absolute;display:grid;place-items:center;font-size:12px;line-height:16px;color:#fff;background:#162025}
 .choices .chosen::after {content:'✓';bottom:-3px;right:-4px;font-size:14px;background:#f6cd83;color:#131c19;width:16px;border-radius:50%}

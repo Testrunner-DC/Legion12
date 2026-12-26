@@ -3,6 +3,14 @@ import { lockedIds } from './inlineDecision'
 
 type Resource = PlayerView['morale'][number]
 
+export function temporaryMoraleCount(player: PlayerView) {
+  return Math.max(0, Math.floor(player.temporaryMorale ?? 0))
+}
+
+export function activeMoraleCount(player: PlayerView) {
+  return player.morale.filter(card => !card.tapped).length + temporaryMoraleCount(player)
+}
+
 // One order for the battlefield and the large touch targets below it.
 export function orderedMorale(player: PlayerView, choices?: string[]) {
   const olympus = player.faction === 'olympus'
