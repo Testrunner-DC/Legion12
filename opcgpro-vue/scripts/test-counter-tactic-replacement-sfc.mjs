@@ -66,6 +66,8 @@ const deps = {
   './battlefieldTargetPresentation': importTs('game/battlefieldTargetPresentation.ts'),
   './canopicRelicPresentation': importTs('game/canopicRelicPresentation.ts'),
   '../cardPresentation': importTs('cardPresentation.ts'),
+  '../factionPresentation': importTs('factionPresentation.ts'),
+  './moraleTokens.css': {}, // Renderer has no DOM. Browser coverage lives in verify-morale-resource-icons.
   '../specialAssets': new Proxy({}, { get: () => '' }),
   '../mobileViewport': { landscapeTeleportTarget: () => 'body' },
   // The component now shares the dialog keyboard/focus lifecycle with the rest of the board.
