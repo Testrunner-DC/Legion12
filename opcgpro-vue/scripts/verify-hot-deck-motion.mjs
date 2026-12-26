@@ -82,6 +82,7 @@ async function ready(page) {
   assert.equal(await page.locator('html').getAttribute('data-l12-animation'), 'off', 'exercise the actual global application animation-off preference')
   await page.locator('.hot-deck-track[data-motion-ready="true"]').nth(1).waitFor()
   assert.equal(await page.locator('.hot-deck-viewport').count(), 2, 'retain exactly two popular rows')
+  if (!baseline) assert.equal(await page.locator('.hot-decks [data-l12-scroll-arrows], .hot-deck-viewport[data-l12-horizontal-scrollable]').count(), 0, 'popular rows have no arrow controls or gutters')
   for (const row of [0, 1]) assert.deepEqual(await page.locator('.hot-deck-loop:not([aria-hidden])').nth(row).locator(':scope > button').evaluateAll(items => items.map(item => item.dataset.publicCode)),
     Array.from({ length: 8 }, (_, index) => 'MOTION' + String(index * 2 + row + 1).padStart(6, '0')), 'retain odd/even rank order')
 }
@@ -103,6 +104,8 @@ async function motion(page, ms = 450, row = 0) {
     const animationState = () => track.getAnimations().map(animation => ({
       pending: animation.pending, playState: animation.playState, currentTime: animation.currentTime,
     }))
+    // CSS can report paused one frame before the compositor commits the hold time.
+    await Promise.all(track.getAnimations().filter(animation => animation.pending).map(animation => animation.ready))
     const beforeAnimations = animationState()
     const before = x(), start = performance.now(), width = track.firstElementChild.getBoundingClientRect().width
     await new Promise(resolve => setTimeout(resolve, delay))

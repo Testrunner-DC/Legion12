@@ -87,6 +87,12 @@
   & .phase-disaster-value b {background:var(--dial) center/100% no-repeat,radial-gradient(circle,#594122 1%,#170f13 50%,#aa814f 53%,#19131c 56%);color:#ffe4ac;box-shadow:0 0 0 3px #170f13,0 0 12px #bb865b55}
 }
 
+/* The wide inspector can also be teleported over a decision dialog. */
+.inspector-style-scope .card-inspector .archive-detail-image {
+  border:0;box-shadow:none;background:transparent;
+  & :is(.l12-card-image,.l12-card-image__img,.l12-card-image__resolving) {background:transparent}
+}
+
 /* 2048 × 1152 design stage. The centre seam is always in flow. */
 #app .board-viewport[data-table]:not(.mobile-landscape-board) {
   inset:0!important;overflow:hidden;
@@ -156,7 +162,7 @@
   & .left-card-column {min-height:0}
   & .card-inspector {padding:0!important;scrollbar-width:thin}
   & .left-card-column::before {content:"卡牌详情   INSPECT";color:#f0d7a3;font-size:20px;font-weight:700;letter-spacing:.05em;margin-bottom:8px}
-  & .card-inspector .archive-detail-image {background:transparent!important;height:auto!important;width:100%!important;max-width:none;max-height:none;aspect-ratio:5/7;margin:0 auto 12px}
+  & .card-inspector .archive-detail-image {height:auto!important;width:100%!important;max-width:none;max-height:none;aspect-ratio:5/7;margin:0 auto 12px}
   & .card-inspector .archive-detail-image img {height:100%;width:100%;object-fit:contain}
   & .battle-utility-dock {border-top:1px solid var(--rule)}
   & .right-rail .player-panel {padding:0;gap:16px;align-content:start}

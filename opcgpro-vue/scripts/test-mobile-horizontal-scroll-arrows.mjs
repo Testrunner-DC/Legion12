@@ -69,7 +69,7 @@ check('invisible and too-small regions are not claimed as reachable controls', (
 
 const expected = {
   'game/HandArea.vue':1,'game/GameBoard.vue':1,'game/GmPanel.vue':1,'game/GraveyardOverlay.vue':1,
-  'game/PromptOverlay.vue':9,'SingleCardPicker.vue':1,'L12DeckEditor.vue':1,'site/NewsPage.vue':1,
+  'game/PromptOverlay.vue':8,'game/LibrarySearch.vue':1,'SingleCardPicker.vue':1,'L12DeckEditor.vue':1,'site/NewsPage.vue':1,
   'site/RuleCenterPage.vue':1,'site/PublicDeckDetailPage.vue':1,'site/RankingsPage.vue':3,
   'site/TournamentAccountDetail.vue':1,'site/TournamentCreateWizard.vue':1,'site/TournamentHubPage.vue':1,
   'site/MasterMatchupMatrix.vue':1,'site/AdminMasterAnalyticsPanel.vue':2,
@@ -77,7 +77,6 @@ const expected = {
   'site/AdminGlobalDataPanel.vue':1,'site/AdminGlobalAnalyticsSummary.vue':1,
   'site/AdminEffectWorkbenchPanel.vue':1,'site/AdminSiteContentPanel.vue':2,
   'site/AdminAccountDetailPage.vue':1,'site/AdminTournamentWorkbench.vue':1,
-  'site/DeckLibraryPage.vue':1,
 }
 for(const [file,count] of Object.entries(expected))check(`explicit shared consumer ${file}`,()=>{
   const source=read(`../src/l12/${file}`),sfc=parse(source).descriptor
@@ -110,13 +109,16 @@ check('native arrow gutters disappear when their own padding caused the residual
   assert.match(directive,/target\.removeAttribute\('data-l12-native-scroll-arrows'\)/)
   assert.match(directive,/if \(!inViewport\) \{ hideControls\(false\); return \}/)
 })
-check('hot rows adapt the original animation rather than adding a second track or timer',()=>{
+check('popular deck rows keep their own motion and pause without arrow controls or gutters',()=>{
   const source=read('../src/l12/site/DeckLibraryPage.vue')
-  assert.match(source,/v-horizontal-scroll-arrows="hotDeckScrollOptions\(rowIndex\)"/)
-  assert.match(source,/animation\.currentTime = duration \* \(rowIndex === 1 \? 1 - progress : progress\)/)
-  assert.match(source,/circular: true/)
-  assert.match(source,/hotDeckArrowPaused\.value\[rowIndex\]/)
+  const row=parse(source).descriptor.template.content.match(/<div [^>]*class="hot-deck-viewport"[^>]*>/)?.[0]
+  assert.ok(row)
+  assert.doesNotMatch(row,/v-horizontal-scroll-arrows/)
   assert.match(source,/\.hot-deck-viewport\[data-hot-row-viewport="2"\]\{margin-top:8px\}/)
+  assert.doesNotMatch(source,/hotDeckArrowPaused|hotDeckScrollOptions|--l12-scroll-adapter-gutter/)
+  for(const handler of ['@pointerdown','@mouseenter','@mouseleave','@focusin','@focusout','hotDeckRowPaused(rowIndex)']) assert(row.includes(handler),handler)
+  assert.match(source,/\.hot-deck-track\.row-2\{animation-direction:reverse\}/)
+  assert.match(source,/\.hot-deck-viewport\.paused \.hot-deck-track\{animation-play-state:paused\}/)
 })
 check('final hiding releases adapter interaction and keyboard activation is isolated',()=>{
   const hide=directive.split('function hideControls(')[1].split('function viewportChanged')[0]
@@ -132,4 +134,4 @@ check('unchanged viewport announcements do not clamp a focused end edge',()=>{
   assert.match(directive,/if \(!adapter && preservedLeft !== undefined\) target\.scrollLeft = preservedLeft/)
 })
 console.log(JSON.stringify({suite:'mobile horizontal scroll arrows',checks,explicitConsumers:Object.keys(expected).length,
-  explicitTargets:38,hotRows:2,browserOrPhysicalDeviceVerified:false}))
+  explicitTargets:Object.values(expected).reduce((total,count)=>total+count,0),hotRowsWithoutArrows:2,browserOrPhysicalDeviceVerified:false}))
