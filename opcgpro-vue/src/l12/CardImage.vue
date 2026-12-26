@@ -38,6 +38,7 @@ const props = withDefaults(defineProps<{
   alt: string
   intent?: CardImageIntent
   eager?: boolean
+  deferSource?: boolean
   fit?: 'contain' | 'cover'
   objectPosition?: string
   nativeOrientation?: boolean
@@ -361,12 +362,12 @@ onBeforeUnmount(() => {
     @mouseenter="requestHighResolution"
     @focusin="requestHighResolution"
   >
-    <source v-if="avifUrl" :key="`avif-${renderKey}`" type="image/avif" :srcset="avifUrl" @vue:before-unmount="retireAvifSource" />
+    <source v-if="avifUrl && !deferSource" :key="`avif-${renderKey}`" type="image/avif" :srcset="avifUrl" @vue:before-unmount="retireAvifSource" />
     <img
       v-if="imageReady"
       :key="`img-${renderKey}`"
       class="l12-card-image__img"
-      :src="imageUrl"
+      :src="deferSource ? undefined : imageUrl"
       :alt="alt"
       :loading="eager ? 'eager' : 'lazy'"
       decoding="async"

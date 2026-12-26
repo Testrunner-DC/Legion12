@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "20261227-archive-images",
+  "date": "2026-12-27",
+  "audience": "players",
+  "title": "减少图鉴首次打开时加载的卡图",
+  "changes": [
+    {
+      "category": "content",
+      "text": "图鉴会先加载屏幕附近的卡图，向下滚动时继续加载，仍可连续浏览全部卡牌。",
+      "paths": [
+        "opcgpro-vue/src/l12/CardImage.vue",
+        "opcgpro-vue/src/l12/MobileDeferredCardImage.vue"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "20261227-first-load-events",
+  "date": "2026-12-27",
+  "audience": "internal",
+  "reason": "首次挂载时合并已允许延后的异画和赛季读取，避免直接进入其他页面时额外记录首页访问。",
+  "paths": [
+    "opcgpro-vue/src/l12/site/SiteShell.vue",
+    "opcgpro-vue/src/l12/site/useIdleNotice.ts"
+  ]
+}

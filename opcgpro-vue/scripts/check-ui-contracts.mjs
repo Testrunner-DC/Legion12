@@ -432,6 +432,8 @@ const contracts = [
     && (cardArchive.match(/<MobileDeferredCardImage/g) ?? []).length === 2
     && mobileDeferredCardImage.includes("window.matchMedia('(max-width: 900px), (pointer: coarse)').matches")
     && mobileDeferredCardImage.includes("rootMargin: '640px 0px'")
+    && mobileDeferredCardImage.includes('v-if="visible || mountedOnDesktop" :defer-source="!visible"')
+    && read('../src/l12/CardImage.vue').includes(':src="deferSource ? undefined : imageUrl"')
     && mobileDeferredCardImage.includes('const callbacks = new WeakMap<Element, () => void>()')
     && !cardArchive.includes('visibleCatalogRows') && !cardArchive.includes('visibleGalleryRows')
     && !cardArchive.includes('archive-group-nav') && !cardArchive.includes('renderLimit')

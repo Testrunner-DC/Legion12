@@ -214,7 +214,10 @@ watch(mobileOpen, async open => {
   }
 })
 
-watch(() => route.fullPath, () => {
+// Vue Router starts at an unmatched "/" while guards resolve. Record only
+// the matched page, including a genuine first visit to the home page.
+watch(() => route.matched?.length ? route.fullPath : null, path => {
+  if (path === null) return
   socialOpen.value = false
   closeMobileNav(false)
   void telemetryApi.pageView(route.path).catch(() => { /* 统计失败不阻断玩家访问。 */ })

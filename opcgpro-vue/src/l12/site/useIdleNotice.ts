@@ -79,6 +79,9 @@ export function useIdleNotice(blocked: () => boolean, hasNotice: () => boolean, 
     mounted = true
     document.addEventListener('visibilitychange', visibility)
     for (const input of inputs) document.addEventListener(input, activity, { capture: true, passive: true })
+    // Share the first quiet window between account initialization and the
+    // initial socket snapshot. A later change still triggers a fresh read.
+    if (!document.hidden && !blocked()) activity()
     visibility()
     request()
   })
