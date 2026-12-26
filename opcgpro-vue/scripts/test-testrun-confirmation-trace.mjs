@@ -5,7 +5,7 @@ import crypto from 'node:crypto'
 import {execFileSync} from 'node:child_process'
 import {pathToFileURL} from 'node:url'
 import {TRACE_LIMITS,createConfirmationTraceCore,createConfirmationObserver,runConfirmationWindow,snapshotDecodeCounters,OWNED_JOURNAL_QUERY,OWNED_JOURNAL_CODE} from './testrun-confirmation-trace.mjs'
-import {createTraceLedgerControl,registerTwentyOwned} from './run-testrun-confirmation-trace.mjs'
+import {createTraceLedgerControl,registerTwentyOwned,createTraceContext,createTraceMetrics} from './run-testrun-confirmation-trace.mjs'
 import {EVIDENCE_ROOT,CACHE_ROOT,assertGeneratedDirectories,digest,currentProtocolClientBinding} from './testrun-pressure-protocol.mjs'
 import {createOwnedLedgerSinks} from './testrun-pressure-execution.mjs'
 import {readColdLedgersPrivately,recoverOwnedLedgerAccounts} from './testrun-pressure-recovery.mjs'
@@ -34,6 +34,24 @@ await check('actual generated core imports; only export suffix added; original f
  for(const name of ['authoritativeFullSnapshot','waitForPreparationCadence','registerAccounts'])assert.equal(typeof core.confirmationTraceHooks[name],'function')
  assert.equal(typeof core.workloadTestHooks.WsClient,'function');assert.equal(typeof core.payloadFloorTestHooks.sendAuthoritativeCommand,'function')
  details.generatedSourceSha256=generated.evidence.traceSourceSha256
+})
+
+await check('trace setup reserves cleanup time and isolates both negotiated counters for each run',()=>{
+ const deadline=Date.now()+TRACE_LIMITS.wallMs
+ const signal=new AbortController().signal
+ const context=createTraceContext(binding,signal,deadline,'stop.json')
+ assert.equal(context.pressureDeadline,deadline-180000)
+ assert.equal(context.cleanupDeadline,deadline)
+ assert.equal(context.requestTimeoutMs,10000)
+ assert.equal(context.signal,signal)
+ assert.equal(context.expectedCommit,binding.test.commit)
+ assert.equal(context.stopFile,'stop.json')
+ assert.throws(()=>createTraceContext(binding,signal,undefined),/TRACE_DEADLINE_REQUIRED/)
+ const first=createTraceMetrics(core),next=createTraceMetrics(core)
+ first.currentPresenceOrderReuse.negotiatedSessions++
+ assert.equal(first.currentHandArrayDelta.negotiatedSessions,0)
+ assert.equal(next.currentPresenceOrderReuse.negotiatedSessions,0)
+ assert.notEqual(first.currentHandArrayDelta,next.currentHandArrayDelta)
 })
 
 function emitRoomBroadcast(sender,peers,roomCode,message) {
@@ -73,9 +91,9 @@ function memoryFixture({respond=true,full=false,roomSlot=0,sharedMarkers=null,so
  }
  globalThis.WebSocket=MemorySocket
  const observer=createConfirmationObserver({confirmationForRequest:currentCore.payloadFloorTestHooks.confirmationForRequest,salt:Buffer.alloc(32,7),...(full?{profile:confirmation.FULL_TRACE_PROFILE.name}:{})})
- const controller=new AbortController(),context={local:false,baseUrl:binding.baseUrl,requestTimeoutMs:10000,pressureDeadline:Date.now()+10000,signal:controller.signal,actionMarkers:observer.markers,cleanupDeadline:Date.now()+900000}
- const metrics=new currentCore.workloadTestHooks.Metrics();metrics.currentHandArrayDelta={negotiatedSessions:0,packets:0,wireBytes:0,applied:0,rejected:0}
- metrics.currentPresenceOrderReuse={negotiatedSessions:0,packets:0,wireBytes:0,applied:0,rejected:0}
+ const controller=new AbortController(),context=createTraceContext(binding,controller.signal,Date.now()+TRACE_LIMITS.wallMs,undefined)
+ context.actionMarkers=observer.markers
+ const metrics=createTraceMetrics(currentCore)
  const originalMarkers=full?(sharedMarkers??new LoadV2Markers({nonce:'a'.repeat(32)})):null
  if(full){
   observer.setStageReader(()=>metrics.currentStage);context.actionMarkers=confirmation.composeConfirmationMarkers(originalMarkers,observer)

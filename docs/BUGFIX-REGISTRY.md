@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## PERF-20261227-TRACE-INIT｜独立十房追踪在首房准备前中止
+
+- 状态：离线修复通过，未在线执行。
+- 现象：旧入口启用在线顺序复用时读取未初始化的 negotiatedSessions。只补该计数后，首次选牌被拒，错误为 payload-floor-preset-binding-invalid。
+- 根因：生成的主负载在内部初始化计数并绑定业务时限，独立追踪调用的是其中的房间函数。追踪入口缺少在线顺序复用计数和 pressureDeadline，测试夹具自行提供了两者，原 32 项因此漏报。
+- 同型扫描：核对完整负载、独立追踪和离线双端的准备调用。属性帧已有延迟初始化，其他负载时序和冻结文件无需变更。
+- 修复：独立追踪与离线夹具共用 createTraceContext、createTraceMetrics。业务时限使用总截止时间减清理预留，每轮单独创建两类增量计数。
+- 回归：test-testrun-confirmation-trace.mjs 校验截止时间、空值拒绝、两轮计数隔离、真实协商及准备。
+- 验证：33 项通过，网络调用 0 次。证据见 D:/GPT/Legion12/artifacts/x127-write-1227/trace-check/evidence.json 与 x130-perf-1227/trace.log。
+- 回滚：同时撤回追踪入口与夹具改动，暂停独立十房追踪。无需回滚应用或恢复数据。
+
 ## BATTLE-20261227-PRESENTATION｜对战提示与演出未跟随实际状态
 
 - 状态：测试服 f09e8f2e 专用彩排发现，本机回归。基于 df721cc1，已整合 0910df2c。无玩家反馈原局，不涉及玩家数据、规则改动或线上操作。

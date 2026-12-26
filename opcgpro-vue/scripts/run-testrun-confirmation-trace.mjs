@@ -60,6 +60,19 @@ export async function registerTwentyOwned({hooks,adminToken,ledger,owned,private
   outerAccountsCreated:0,group0Capacity:60,group1Started:false}
 }
 
+export function createTraceContext(binding,signal,deadlineMs,stopFile){
+ assert.ok(Number.isSafeInteger(deadlineMs),'TRACE_DEADLINE_REQUIRED')
+ return {local:false,baseUrl:binding.baseUrl,expectedCommit:binding.test.commit,requestTimeoutMs:10000,
+  signal,pressureDeadline:deadlineMs-TRACE_LIMITS.recoveryReserveMs,cleanupDeadline:deadlineMs,stopFile,measuredCommand:false}
+}
+
+export function createTraceMetrics(core){
+ const metrics=new core.workloadTestHooks.Metrics()
+ metrics.currentHandArrayDelta={negotiatedSessions:0,packets:0,wireBytes:0,applied:0,rejected:0}
+ metrics.currentPresenceOrderReuse={negotiatedSessions:0,packets:0,wireBytes:0,applied:0,rejected:0}
+ return metrics
+}
+
 export async function executeConfirmationTrace(configuration){
  const binding=assertTraceConfiguration(configuration),{output,cache,bindingSha256}=configuration
  for(const root of [output,cache])if(!fs.existsSync(root))fs.mkdirSync(root,{recursive:true})
@@ -72,8 +85,7 @@ export async function executeConfirmationTrace(configuration){
  let transport,unbind,before,after,installed,guard,guardProof,removed,manager,original,recovery,control,controlPath,controlSha256,sinks,sinkProof,coldProof,recoveryProof,revocation,controlExit,observer,business,registration,journal,capture,core,metrics,decodeCountersBeforeTeardown
  const rootStop=new AbortController(),stop=source=>{observer?.setStopSource(source);if(!rootStop.signal.aborted)rootStop.abort(new Error('TRACE_STOP_REQUESTED'))}
  const reserveTimer=setTimeout(()=>stop('overall-deadline'),TRACE_LIMITS.wallMs-TRACE_LIMITS.recoveryReserveMs)
- const context={local:false,baseUrl:binding.baseUrl,expectedCommit:binding.test.commit,requestTimeoutMs:10000,
-  signal:rootStop.signal,cleanupDeadline:deadlineMs,stopFile,measuredCommand:false}
+ const context=createTraceContext(binding,rootStop.signal,deadlineMs,stopFile)
  let sessionPlan=null
  try{
   transport=openOwnedControl({binding});await transport.waitReady();unbind=bindOwnedControl(transport)
@@ -96,7 +108,7 @@ export async function executeConfirmationTrace(configuration){
   fs.mkdirSync(path.dirname(control.groups[0].ledgerPath));controlPath=path.join(output,'ledger-control.json');durableJson(controlPath,control);controlSha256=digest(fs.readFileSync(controlPath))
   sinks=await createOwnedLedgerSinks(control,{cache:path.dirname(control.groups[0].ledgerPath),output})
   core=await import(pathToFileURL(coreFile).href);await core.initializeNormalTestrunProtocol(binding)
-  metrics=new core.workloadTestHooks.Metrics();metrics.currentHandArrayDelta={negotiatedSessions:0,packets:0,wireBytes:0,applied:0,rejected:0}
+  metrics=createTraceMetrics(core)
   metrics.requestStop=()=>stop('trace-fault')
   observer=createConfirmationObserver({confirmationForRequest:core.payloadFloorTestHooks.confirmationForRequest,onFault:()=>stop('trace-fault')});context.actionMarkers=observer.markers
   await sinks.start(0)
