@@ -19,6 +19,7 @@ import LibrarySearch from './LibrarySearch.vue'
 import GraveyardSelectionPanel from './GraveyardSelectionPanel.vue'
 import { graveyardSelection } from './graveyardSelection'
 import { librarySelection } from './librarySearch'
+import TopCardReveal from './TopCardReveal.vue'
 import { decisionKey } from './board/inlineDecision'
 import PromptCardCandidate from './PromptCardCandidate.vue'
 import SetupDecisionClock from './SetupDecisionClock.vue'
@@ -160,7 +161,7 @@ watch(minimized, folded => {
 const PROMPT_FOCUSABLE = 'button:not(:disabled),summary,a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])'
 function onPromptKeydown(event: KeyboardEvent) {
   if (!visible.value || minimized.value) return
-  const panel = document.querySelector<HTMLElement>('.l12-prompt-overlay :is(.prompt-panel,.library-stage,.grave-stage)')
+  const panel = document.querySelector<HTMLElement>('.l12-prompt-overlay :is(.prompt-panel,.library-stage,.grave-stage,.reveal-stage)')
   if (event.key === 'Tab' && panel) {
     // Deliberately non-modal: card inspection stays available while deciding, so
     // the dialog only keeps Tab from escaping to the page behind it.
@@ -188,13 +189,13 @@ async function expandPrompt() {
   minimized.value = false
   await nextTick()
   if (counter.value) counterHost.value?.querySelector<HTMLElement>('.counter-fold')?.focus()
-  document.querySelector<HTMLElement>('.l12-prompt-overlay :is(.prompt-minimize,.library-fold,.grave-fold)')?.focus()
+  document.querySelector<HTMLElement>('.l12-prompt-overlay :is(.prompt-minimize,.library-fold,.grave-fold,.reveal-fold)')?.focus()
 }
 // Give the dialog a neutral starting point. Focusing an option here would preview it.
 watch([() => prompt.value?.promptId, visible, minimized], async () => {
   if (!visible.value || minimized.value || !prompt.value || typeof document === 'undefined') return
   await nextTick()
-  const panel = document.querySelector<HTMLElement>('.l12-prompt-overlay :is(.prompt-choice-panel,.library-stage,.grave-stage)')
+  const panel = document.querySelector<HTMLElement>('.l12-prompt-overlay :is(.prompt-choice-panel,.library-stage,.grave-stage,.reveal-stage)')
   if (panel && !panel.contains(document.activeElement) && !document.querySelector('.mobile-card-inspector :focus'))
     panel.focus({ preventScroll: true })
 }, { immediate: true })
@@ -920,6 +921,42 @@ const librarySearch = computed(() => {
       || isInitiative.value || isMulliganPhase.value) return null
   return librarySelection(p, primaryChoices.value, detailFor)
 })
+// One exposed library card with a choice of destinations. Slot prompts, information
+// cards and mixed/unknown choices must retain the full prompt, including its footer.
+const topReveal = computed(() => {
+  const p = prompt.value
+  const id = previewCardId.value
+  if (!p || props.readOnly || p.playerIndex !== sandboxActorIndex.value || isPreparation.value
+    || p.kind !== 'option' || p.minChoose !== 1 || p.maxChoose !== 1 || p.autoClose
+    || !id || previewPresentation.value !== 'handled-card' || p.data[id + ':zone'] !== '牌库'
+    || p.data.placementMode || p.data.selectionConstraint || p.data.lockedChoices || p.data.allowCancel
+    || (p.data.choiceMode && p.data.choiceMode !== 'instant') || displayCardIds.value.length
+    || displayChoiceIds.value.length || isEffectDecision.value) return null
+  const face = detailFor(id)
+  if (!face || !canShowCardFace(face) || face.cardId !== p.data[id + ':cardId']) return null
+  const options = new Set(p.validChoices)
+  if (options.size !== p.validChoices.length) return null
+  const placement = options.has('top') && options.has('bottom')
+    && (options.size === 2 || (options.size === 3 && (options.has('recruit') || options.has('hand'))))
+  const play = options.has('play') && options.size === 2 && (options.has('bottom') || options.has('hand'))
+  if (!placement && !play) return null
+  const actions = [
+    { id:'bottom', text:'放回牌库底' },
+    { id:'top', text:'放回牌库顶' },
+    { id:'hand', text:'加入手牌' },
+    { id:'play', text:p.choiceLabels?.play || p.data.play || '打出' },
+    { id:'recruit', text:'返还 1 张士气，活跃登场' },
+  ].filter(action => options.has(action.id))
+  if (actions.some(action => disabledChoiceReason(action.id))) return null
+  return { face, actions, source:p.data.sourceName || '' }
+})
+function submitReveal(choice: string) {
+  const p = prompt.value
+  if (!p || minimized.value || props.busy || l12State.pendingAction
+    || !topReveal.value?.actions.some(action => action.id === choice)
+    || !isPromptSelectionSubmittable(p, [choice])) return
+  resolveChoice(choice)
+}
 const supplementalChoices = computed(() => currentChoices.value
   .filter(id => !primaryChoices.value.includes(id)))
 const isCardSelectionPrompt = computed(() => prompt.value?.data?.cardSelection === 'true')
@@ -1072,6 +1109,7 @@ function measurePromptDock() {
   if (counter.value) { dockReason.value = 'response'; return }
   if (graveSearch.value) { dockReason.value = 'grave-card'; return }
   if (librarySearch.value) { dockReason.value = 'library-search'; return }
+  if (topReveal.value) { dockReason.value = 'top-card'; return }
   if (!promptDockPrototype) { dockReason.value = 'prototype-off'; return }
   if (isPreparation.value || isMulligan.value || isInitiative.value) { dockReason.value = 'opening-form'; return }
   if (!visible.value || !prompt.value || !host?.isConnected) { dockReason.value = 'no-host'; return }
@@ -1112,7 +1150,7 @@ watch([dockActive, choicePanel, dockOptions, () => prompt.value?.promptId], (_, 
   cleanup(() => observer.disconnect())
 }, { flush:'post' })
 defineExpose({ measurePromptDock, counter, pickCounter })
-watch([prompt, visible, minimized, () => props.mobileLayout, () => props.inspectorVisible, () => props.dockHost],
+watch([prompt, topReveal, visible, minimized, () => props.mobileLayout, () => props.inspectorVisible, () => props.dockHost],
   measurePromptDock, { flush: 'post', immediate: true })
 watch(() => props.dockHost, (host, _, cleanup) => {
   if (!host || !promptDockPrototype || typeof ResizeObserver === 'undefined') return
@@ -1141,11 +1179,13 @@ const minimizedMobileLabel = computed(() => {
   if (current.minChoose === 0) return `至多\n${current.maxChoose}项`
   return `选择\n${current.minChoose}-${current.maxChoose}项`
 })
-const minimizedButtonText = computed(() => graveSearch.value
+const minimizedButtonText = computed(() => topReveal.value
+  ? '展开牌库顶' : graveSearch.value
   ? `展开墓地 · ${selectedActionChoices.value.length}/${prompt.value?.maxChoose}`
   : librarySearch.value
   ? `展开牌库 · ${activeSelected.value.length}/${librarySearch.value.max}` : props.mobileLayout ? minimizedMobileLabel.value : '展开')
 const overlayTitle = computed(() => {
+  if (topReveal.value) return '牌库顶'
   if (prompt.value) return promptTitle.value
   if (isMulligan.value) return '选择要换掉的起始手牌'
   if (isMulliganPhase.value) return props.readOnly ? '等待玩家完成调度' : '已确认调度，等待对方'
@@ -1368,8 +1408,12 @@ function kindLabel() {
     <div v-if="visible && !counter" class="l12-prompt-overlay" :data-tutorial-prompt-id="prompt?.promptId" :data-inline-confirm="inlineConfirm ? 'true' : 'false'" :data-tutorial-prompt-kind="prompt?.kind"
       :style="dockActive ? dockStyle : undefined" @scroll.capture="onCardStripScroll" @wheel="onCardStripWheel"
       @pointerdown="onCardStripPointerDown" @pointermove="onCardStripPointerMove" @pointerup="endCardStripPointer" @pointercancel="endCardStripPointer"
-      :data-prompt-dock-reason="dockReason" :class="{ 'collection-overlay': librarySearch || graveSearch, 'dock-left': dockActive, 'brief-decision': inlineConfirm && (dockActive || mobileLayout), 'inline-confirm': inlineConfirm, preparation: isPreparation, initiative: isInitiative, 'disaster-choice': isDisasterChoice, 'information-confirm': isInfoConfirm, waiting: !isInitiative && (waitingPrompt || (isMulliganPhase && !isMulligan)), 'passive-waiting': passiveWaiting, minimized: minimized && !passiveWaiting, 'inspector-active': inspectorVisible || reservePlacementDetailSpace || reserveMulliganDetailSpace, 'mobile-safe-overlay': mobileLayout && !passiveWaiting }">
-      <template v-if="librarySearch || graveSearch || (minimized && !passiveWaiting)">
+      :data-prompt-dock-reason="dockReason" :class="{ 'collection-overlay': librarySearch || graveSearch || topReveal, 'dock-left': dockActive, 'brief-decision': inlineConfirm && (dockActive || mobileLayout), 'inline-confirm': inlineConfirm, preparation: isPreparation, initiative: isInitiative, 'disaster-choice': isDisasterChoice, 'information-confirm': isInfoConfirm, waiting: !isInitiative && (waitingPrompt || (isMulliganPhase && !isMulligan)), 'passive-waiting': passiveWaiting, minimized: minimized && !passiveWaiting, 'inspector-active': inspectorVisible || reservePlacementDetailSpace || reserveMulliganDetailSpace, 'mobile-safe-overlay': mobileLayout && !passiveWaiting }">
+      <template v-if="librarySearch || graveSearch || topReveal || (minimized && !passiveWaiting)">
+        <TopCardReveal v-if="topReveal && prompt && !minimized" :key="decisionKey(prompt)"
+          :face="topReveal.face" :source="topReveal.source" :actions="topReveal.actions"
+          :busy="busy || l12State.pendingAction" :mobile="!!mobileLayout"
+          @minimize="minimizePrompt" @choose="submitReveal" />
         <GraveyardSelectionPanel v-if="graveSearch && prompt" v-show="!minimized" :key="decisionKey(prompt)"
           :zone="graveSearch" :prompt="prompt" :selected="activeSelected" :mobile="!!mobileLayout"
           :busy="busy || l12State.pendingAction" :ready="isPromptSelectionSubmittable(prompt, activeSelected)"
@@ -1751,6 +1795,7 @@ function kindLabel() {
   padding:0!important;background:radial-gradient(ellipse at center,#10282bd9,#03080ef5 78%)!important;
   backdrop-filter:blur(5px);
 }
+.l12-prompt-overlay.collection-overlay:not(.mobile-safe-overlay):has(.reveal-stage) {z-index:3150!important}
 .collection-overlay.minimized .prompt-minimized-task {display:none}
 .collection-overlay.minimized .prompt-minimized-bar button {white-space:normal}
 </style>

@@ -29,6 +29,101 @@ try {
   const context = await browser.newContext()
   const page = await context.newPage()
   page.setDefaultTimeout(10000)
+  // Top-card choices submit one projected destination, never the preview instance.
+  for (const [width,height] of [[1600,900],[1280,720],[844,390],[568,320],[390,844],[320,568]]) {
+    await page.setViewportSize({width,height})
+    await open(page,'canvas=1&field=full&board-target=1',width<1000)
+    const stage=page.locator('.reveal-stage')
+    const pick=id=>stage.locator('[data-tutorial-choice="'+id+'"]')
+    const cases=[
+      ['李靖',['top','bottom','recruit'],'recruit'],
+      ['李靖',['top','bottom'],'top'],
+      ['阿麦金',['hand','top','bottom'],'hand'],
+      ['李牧',['play','bottom'],'bottom'],
+      ['冲田总司',['play','hand'],'play'],
+    ]
+    for (const [source,choices,choice] of cases) {
+      const key='reveal-'+choice
+      await page.evaluate(({source,choices,key})=>{
+        const state=window.__l12State
+        const game=state.game
+        state.pendingAction=false
+        game.prompts=[{promptId:key,playerIndex:game.you,kind:'option',text:'展示牌库顶',
+          activationId:'reveal',step:2,createdRevision:8,controller:game.you,minChoose:1,maxChoose:1,
+          validChoices:choices,choiceLabels:{play:'无需消耗费用打出'},data:{
+            previewPresentation:'handled-card',previewCardId:'shown',sourceName:source,
+            'shown:zone':'牌库','shown:cardId':'S01-0107','shown:cardType':'legion','shown:name':'张飞',
+            hand:'加入手牌',
+          }}]
+        game.revision++
+      },{source,choices,key})
+      await stage.waitFor()
+      assert((await stage.locator('h2').innerText()).includes(source))
+      assert.equal(await stage.locator('[data-tutorial-choice]').count(),choices.length)
+      assert.equal(await page.locator('.prompt-choice-panel,.prompt-action-footer').count(),0)
+      assert.equal(await pick('recruit').count(),Number(choices.includes('recruit')))
+      assert(await stage.locator('button').evaluateAll(nodes=>nodes.every(el=>{
+        const r=el.getBoundingClientRect()
+        return Math.min(r.width,r.height)>=32 && r.left>=-1 && r.top>=-1
+          && r.right<=innerWidth+1 && r.bottom<=innerHeight+1
+          && el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+      })),source+' controls visible at '+width)
+      if(choice==='recruit') {
+        assert.match(await pick(choice).innerText(),/返还 1 张士气，活跃登场/)
+        await stage.focus()
+        await page.keyboard.press('Escape')
+        await page.locator('.prompt-minimized-bar button').click()
+        assert(await stage.locator('.reveal-fold').evaluate(el=>el===document.activeElement))
+        await stage.locator('.reveal-fold').click()
+        await page.evaluate(()=>{window.__l12State.game.revision++})
+        await page.locator('.prompt-minimized-bar button').click()
+        assert(!await sentChoice(page))
+        assert(await pick(choice).evaluate(async button=>{
+          window.__l12State.pendingAction=true
+          await Promise.resolve()
+          button.click()
+          const locked=button.disabled
+          window.__l12State.pendingAction=false
+          return locked
+        }))
+        assert(!await sentChoice(page))
+      }
+      await pick(choice).click()
+      const cmd=await sentChoice(page)
+      assert.equal(cmd.type,'resolvePrompt')
+      assert.equal(cmd.promptId,key)
+      assert.equal(cmd.activationId,'reveal')
+      assert.equal(cmd.step,2)
+      assert.equal(cmd.createdRevision,8)
+      assert.deepEqual(cmd.cardInstanceIds,[choice])
+      passed++
+    }
+    await page.evaluate(()=>{
+      const p=window.__l12State.game.prompts[0]
+      p.data['shown:zone']='手牌'
+    })
+    await stage.waitFor({state:'detached'})
+    await page.evaluate(()=>{
+      const p=window.__l12State.game.prompts[0]
+      p.data['shown:zone']='牌库'
+      p.data['shown:cardId']='hidden-card'
+    })
+    assert.equal(await stage.count(),0)
+    await page.evaluate(()=>{
+      const p=window.__l12State.game.prompts[0]
+      p.data['shown:cardId']='S01-0107'
+      p.validChoices=['top','bottom','other']
+    })
+    assert.equal(await stage.count(),0)
+    await page.evaluate(()=>{
+      const p=window.__l12State.game.prompts[0]
+      p.validChoices=['top','bottom']
+      p.data.previewPresentation='information-card'
+    })
+    assert.equal(await stage.count(),0)
+    assert.equal(await page.evaluate(()=>window.__sentCommands.length),cases.length)
+    passed++
+  }
   for (const [width, height] of viewports) {
     await page.setViewportSize({ width, height })
     await open(page, 'field=full&board-target=1&inline-rich=1')
