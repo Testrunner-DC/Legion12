@@ -91,7 +91,7 @@ function currentInteractionAnchor(step: string, facts: ResponseTutorialFacts): T
 export function responseTutorialDialogue(step: string, facts: ResponseTutorialFacts): TutorialDialoguePage[] {
   switch (step) {
     case 'response-artifact': return [page('response-artifact-card', '用圣物寻找需要的手牌',
-      '山河社稷图已在圣物区。发动“弃牌·检索”，用一张手牌换取查看牌库顶部3张、从中选牌的机会。',
+      '山河社稷图已在圣物区。弃置 1 张手牌，查看牌库顶 3 张牌，从中选取 1 张【天廷】卡牌。',
       '圣物留场不代表能力会自动发动。', '本段是已备好资源的练习场面，不是标准开局。',
       currentCardAnchor(facts, facts.artifact, '山河社稷图'))]
     case 'response-search-cost': return [page('response-search-cost-card', '先支付弃牌费用',
@@ -144,8 +144,8 @@ export function responseTutorialAction(step: string, facts: ResponseTutorialFact
   const own = tutorialPlayerSelector(facts.self.playerIndex)
   if (['response-search-order', 'response-summon'].includes(step) && !currentInteractionPrompt(step, facts))
     return page('response-action-wait', '等待当前选择面板', '当前选择尚未确认，请稍候。', '只指向本次合法选择。', '不会猜测来源或改选其他卡牌。')
-  if (step === 'response-artifact') return page('response-artifact-action', '发动“弃牌·检索”',
-    dom.artifactAbility ? '发动「弃牌·检索」。' : '点圣物区的山河社稷图。',
+  if (step === 'response-artifact') return page('response-artifact-action', '发动山河社稷图',
+    dom.artifactAbility ? '点「弃置 1 张手牌」右侧的「确认发动」。' : '点圣物区的山河社稷图。',
     '选择圣物只是打开能力。', '发动后进入真实费用选择。', { selector: dom.artifactAbility
       ? `[data-tutorial-ability="artifactSearch"]${tutorialCardSelector(facts.artifactId || '')}`
       : `${own} [data-l12-zone="relic"]`, label: '山河社稷图', unavailable: '请展开我方圣物区。' })

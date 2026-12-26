@@ -2078,6 +2078,7 @@ function playFromHandFor(playerIndex: number, card: Card) {
   if (isControlledPlayer(playerIndex)) playFromHand(card)
 }
 function slotFor(playerIndex: number, row: number, slot: number, card: Card | null) {
+  if (card && isControlledPlayer(playerIndex)) masterPlayerIndex.value = null
   // A render callback must not invent inspector focus: it runs on every field repaint,
   // which used to leave a focused card set for the whole match.
   if (card && props.gmPlacement) focusCard.value = card
@@ -2123,7 +2124,10 @@ function activateFactionAbilityFor(playerIndex: number, ability: string) {
 }
 function selectPublicCardFor(playerIndex: number, card: Card) {
   focusCard.value = card
-  if (isControlledPlayer(playerIndex)) selectPublicCard(card)
+  if (isControlledPlayer(playerIndex)) {
+    masterPlayerIndex.value = null
+    selectPublicCard(card)
+  }
 }
 function inspectActiveDisaster() {
   if (!props.game.activeDisaster) return
@@ -2511,7 +2515,7 @@ function statusTexts(card: Card) {
             <PlayerMat :short-cards="shortCards" class="battlefield-half opponent-half" :player="viewEnemy" :marker-host="upperMarkerHost" :moving-faces="enemyMovingFaces" side="opponent" :controllable="isControlledPlayer(viewEnemy.playerIndex)"
               :mobile-layout="mobileLandscapeViewport"
               :active="game.activePlayer === viewEnemy.playerIndex && !combat && !(mode === 'attack' && selectedId)" :viewer-player-index="game.you"
-              :opposing-infiltrator-id="opposingInfiltratorId" :legion-placement-rows="allowedLegionPlacementRows"
+              :master-open="masterPlayerIndex !== null" :opposing-infiltrator-id="opposingInfiltratorId" :legion-placement-rows="allowedLegionPlacementRows"
               :selected-id="selectedId" :actions-enabled="!hasBlockingPrompt && !readOnly && isControlledPlayer(viewEnemy.playerIndex) && isMyMain && !freeActionBusy"
               :placement-mode="!hasBlockingPrompt && (Boolean(gmPlacement && gmPlacement.targetPlayer === viewEnemy.playerIndex) || (!freeActionBusy && !combat && isMyMain && isControlledPlayer(viewEnemy.playerIndex) && mode === 'play' && playArmed && (isInfiltrator(selectedHandCard) || selectedHandCard?.cardType === 'legion' || isCounter(selectedHandCard)) && (selectedHandCard?.cardType !== 'legion' || allowedLegionPlacementRows.length > 0)))"
               :placement-can-replace-counter="handPlacementCanReplaceCounter" :placement-row="gmPlacement ? (isCounter(selectedHandCard) ? 1 : null) : handPlacementRow"
@@ -2629,7 +2633,7 @@ function statusTexts(card: Card) {
             <PlayerMat :short-cards="shortCards" class="battlefield-half my-half" :player="viewMe" :marker-host="lowerMarkerHost" :moving-faces="myMovingFaces" side="my" :controllable="isControlledPlayer(viewMe.playerIndex)"
               :mobile-layout="mobileLandscapeViewport"
               :active="game.activePlayer === viewMe.playerIndex && !combat && !(mode === 'attack' && selectedId)" :viewer-player-index="game.you"
-              :opposing-infiltrator-id="opposingInfiltratorId" :legion-placement-rows="allowedLegionPlacementRows"
+              :master-open="masterPlayerIndex !== null" :opposing-infiltrator-id="opposingInfiltratorId" :legion-placement-rows="allowedLegionPlacementRows"
               :turn-serial="game.turnSerial" :round="game.round" :hidden-reveal-card="hiddenRevealCard" :interaction-prompt-active="Boolean(hasBlockingPrompt)"
               :selected-id="selectedId" :actions-enabled="!hasBlockingPrompt && !readOnly && isControlledPlayer(viewMe.playerIndex) && isMyMain && !freeActionBusy"
               :move-mode="isControlledPlayer(viewMe.playerIndex) && mode === 'move'" :free-move-mode="isControlledPlayer(viewMe.playerIndex) && mode === 'freeMove'" :cavalry-move-mode="isControlledPlayer(viewMe.playerIndex) && mode === 'cavalryMove'"

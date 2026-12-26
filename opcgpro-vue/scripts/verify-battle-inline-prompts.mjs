@@ -29,6 +29,120 @@ try {
   const context = await browser.newContext()
   const page = await context.newPage()
   page.setDefaultTimeout(10000)
+  // A single manual effect still needs its own confirmation. Opening, folding
+  // and revalidating the panel are read-only on desktop and the rotated dock.
+  for (const [width, height] of [[1600,900],[844,390],[568,320],[390,844],[320,568]]) {
+    await page.setViewportSize({ width, height })
+    const panel = page.locator('.active-ability-panel')
+    const ability = id => panel.locator('[data-tutorial-ability="'+id+'"]')
+    const source = page.locator('.my-half .formation-slot').first()
+    const setup = async () => {
+      await page.goto(base+'?canvas=1&field=full&morale=5'+(width < 1000 ? '&mobile=1' : ''))
+      await source.waitFor()
+      return page.evaluate(() => {
+        const g = window.__l12State.game
+        const me = g.players[0], card = me.field[0][0]
+        g.activePlayer = g.you
+        g.phase = 'Main'
+        g.round = 7
+        const trigger = {id:'automatic',label:'触发效果',triggerOnly:true}
+        me.master = {...me.master,masterId:'S01-01M1',masterName:'杨戬',abilities:[
+          {id:'drawCycle',enabled:false,label:'换牌',disabledReason:'该效果本回合已经发动'},
+          {id:'nonLethal',enabled:true,label:'非致命'},trigger,
+        ]}
+        me.relic = {...card,instanceId:'relic',cardId:'S01-0117',name:'山河社稷图',cardType:'artifact',abilities:[
+          {id:'artifactDraw',enabled:true,label:'抽牌'}, {id:'artifactSearch',enabled:true,label:'检索'},
+        ]}
+        Object.assign(card,{cardId:'S01-0105',name:'刘备',tapped:false,abilities:[
+          {id:'searchBrothers',label:'检索关羽/张飞',enabled:true},trigger,
+        ]})
+        g.revision++
+        return card.instanceId
+      })
+    }
+    const confirm = async (id, cardInstanceId) => {
+      assert(!await sentChoice(page))
+      await ability(id).click()
+      assert.deepEqual(await sentChoice(page), {type:'activateAbility',cardInstanceId,ability:id})
+      assert.equal(await page.evaluate(() => window.__sentCommands.length), 1)
+      await panel.waitFor({state:'detached'})
+      passed++
+    }
+    await setup()
+    await page.locator('.my-half .mini-master').click()
+    await ability('nonLethal').waitFor()
+    assert.equal(await panel.locator('.ability-row').count(), 2)
+    assert(await ability('drawCycle').isDisabled())
+    assert.match(await panel.innerText(), /本回合已发动/)
+    await panel.locator('.master-minimize').click()
+    await page.locator('.master-minimized button').click()
+    await panel.locator('.master-close').click()
+    assert(!await sentChoice(page))
+    await page.locator('.my-half .mini-master').click()
+    await confirm('nonLethal', 'S01-01M1')
+
+    await setup()
+    await page.locator('.my-half .relic-zone .card-tile').first().click()
+    await ability('artifactSearch').waitFor()
+    await checkBounds(page,'.active-ability-panel',width,height)
+    assert.match(await panel.innerText(), /全部放回底部/)
+    await panel.locator('.faction-close').click({trial:true})
+    await panel.locator('.faction-minimize').click()
+    await page.locator('.faction-minimized-bar button').click()
+    await confirm('artifactSearch','relic')
+
+    await setup()
+    const launch = page.locator('.field-actions .card-ability-action')
+    await source.click()
+    await launch.click()
+    await ability('searchBrothers').waitFor()
+    assert.equal(await panel.locator('.ability-row').count(),1)
+    assert.match(await panel.innerText(), /重洗牌库/)
+    assert.equal(await launch.count(),0)
+    await page.keyboard.press('Escape')
+    await page.locator('.faction-minimized-bar button').click()
+    await page.evaluate(() => {
+      const g = window.__l12State.game, row = g.players[0].field[0]
+      row[0] = {...row[0],abilities:[{...row[0].abilities[0],enabled:false,disabledReason:'已休整'}]}
+      g.revision++
+    })
+    await panel.getByText('已休整').waitFor()
+    assert(await ability('searchBrothers').isDisabled())
+    await page.evaluate(() => {
+      const g = window.__l12State.game, row = g.players[0].field[0]
+      row[0] = {...row[0],instanceId:'replacement'}
+      g.revision++
+    })
+    await panel.waitFor({state:'detached'})
+    assert(!await sentChoice(page))
+    passed++
+    const fresh = await setup()
+    await source.click()
+    await launch.click()
+    await confirm('searchBrothers',fresh)
+
+    // 服部半藏 is still actionable when covered and known to the owner.
+    await setup()
+    await page.evaluate(() => {
+      const g = window.__l12State.game
+      Object.assign(g.players[0].field[0][0],{cardId:'S01-0415',name:'服部半藏',hidden:true,identityKnown:true,
+        abilities:[{id:'revealHidden',enabled:true,label:'主动：翻回正面，作为军团恢复公开状态。'}]})
+      g.revision++
+    })
+    await source.click()
+    await launch.click()
+    await ability('revealHidden').waitFor()
+    assert.match(await panel.innerText(), /翻回正面/)
+    await page.evaluate(() => {
+      const g = window.__l12State.game
+      g.players[0].field[0][0].identityKnown = false
+      g.revision++
+    })
+    await panel.waitFor({state:'detached'})
+    assert.equal(await launch.count(),0)
+    assert(!await sentChoice(page))
+    passed++
+  }
   // Field actions must stay beside the source on desktop, or inside the mobile dock.
   for (const [width, height] of [[1600,900],[1280,720],[844,390],[568,320],[390,844],[320,568]]) {
     await page.setViewportSize({ width, height })

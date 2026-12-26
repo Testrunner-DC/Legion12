@@ -2,6 +2,7 @@
 import { useMobileBattleDock } from './mobileBattleDock'
 const mobileDock = useMobileBattleDock()
 import BattleDockPortal from './BattleDockPortal.vue'
+import ActiveAbilityPanel from './ActiveAbilityPanel.vue'
 defineOptions({ inheritAttrs: false })
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { captureDialogOpener, focusDialog, handleDialogKeydown, restoreDialogOpener } from '../site/bugFeedbackEntry'
@@ -63,6 +64,7 @@ const props = defineProps<{
   markerHost?: HTMLElement | null
   hiddenRevealCard?: Card | null
   interactionPromptActive?: boolean
+  masterOpen?: boolean
   canActivateOsiris?: boolean
   osirisVictoryDisabledReason?: string
   mobileLayout?: boolean
@@ -101,6 +103,9 @@ function onFactionKeydown(event: KeyboardEvent) {
 function onAbilityCardKeydown(event: KeyboardEvent) {
   handleDialogKeydown(event, abilityOverlay.value, () => { abilityCardOpen.value = null })
 }
+watch(abilityCardMinimized, folded => {
+  if (folded && abilityZone.value) focusDialog(abilityOverlay.value)
+}, { flush: 'post' })
 let popupOpener: HTMLElement | null = null
 watch([factionOpen, () => Boolean(abilityCardOpen.value)], async ([open, cardOpen], [wasOpen, wasCardOpen]) => {
   if (open || cardOpen) {
@@ -126,6 +131,29 @@ watch(() => props.interactionPromptActive, active => {
   abilityCardMinimized.value = false
 })
 const relicPresentation = computed(() => canopicRelicPresentation(props.player))
+// A clock update or a payment can replace the entire projection while the
+// player reads the effect. Only the exact card in its original zone can act.
+const abilityZone = ref<'field' | 'relic' | null>(null)
+const liveSource = computed(() => {
+  const opened = abilityCardOpen.value
+  if (!opened || !abilityZone.value || !props.controllable) return null
+  const cards = abilityZone.value === 'field' ? props.player.field.flat()
+    : [relicPresentation.value.primary, ...relicPresentation.value.retained]
+  return cards.find(card => card && canShowCardFace(card) && card.instanceId === opened.instanceId && card.cardId === opened.cardId) ?? null
+})
+const manualEntries = computed(() => liveSource.value
+  ? modalAbilities(liveSource.value).filter(entry => !entry.triggerOnly) : [])
+watch(abilityCardOpen, card => { if (!card) abilityZone.value = null }, { flush: 'sync' })
+watch([manualEntries, () => props.masterOpen, () => props.selectedId], ([entries, master, id]) => {
+  if (abilityZone.value && (!entries.length || master || (id && id !== liveSource.value?.instanceId))) abilityCardOpen.value = null
+})
+function confirmActive(id: string) {
+  const card = liveSource.value
+  if (!card || !props.actionsEnabled || props.interactionPromptActive
+    || !manualEntries.value.some(entry => entry.id === id && entry.enabled !== false)) return
+  emit('ability', card, id)
+  abilityCardOpen.value = null
+}
 const currentMoraleLimit = computed(() => props.player.morale.length)
 const actionGuidanceActive = computed(() => Boolean(
   props.targetableIds?.length
@@ -247,6 +275,7 @@ function openNezha(face: NezhaFace) {
   const card = nezhaCard(face)
   emit('focus', card)
   if (props.interactionPromptActive) return
+  abilityZone.value = null
   abilityCardOpen.value = card
   abilityCardMinimized.value = false
 }
@@ -384,7 +413,7 @@ function isMoveTarget(row: number, slot: number) {
   return false
 }
 function abilities(card: Card): AbilityEntry[] {
-  if (card.abilities?.length) return card.abilities
+  if (card.abilities) return card.abilities
   const map: Record<string, Array<[string, string]>> = {
     'S01-0105': [['searchBrothers', '检索关羽/张飞']],
     'S01-0109': [['addMorale', '追加士气']],
@@ -413,7 +442,7 @@ function canUseAbilities(card: Card) {
 // Keep the dock empty when a card can only be inspected. The inspector still
 // follows focus, independently of whether this card has any legal actions.
 const fieldMenu = computed(() => {
-  if (!props.selectedId || !props.actionsEnabled || props.attackMode || props.moveMode
+  if (liveSource.value || !props.selectedId || !props.actionsEnabled || props.attackMode || props.moveMode
     || props.freeMoveMode || props.cavalryMoveMode) return null
   for (const [row, cards] of props.player.field.entries()) {
     const slot = cards.findIndex(card => card?.instanceId === props.selectedId)
@@ -425,7 +454,7 @@ const fieldMenu = computed(() => {
       move: usable && canMove(card, row, slot),
       freeMove: usable && canFreeMove(card),
       cavalry: usable && canCavalryMove(card),
-      ability: usable && modalAbilities(card).some(entry => entry.enabled !== false && !entry.triggerOnly),
+      ability: usable && canShowCardFace(card) && modalAbilities(card).some(entry => entry.enabled !== false && !entry.triggerOnly),
       trial: canTrial(card),
     }
     return Object.values(actions).some(Boolean) ? { card, ...actions } : null
@@ -435,10 +464,11 @@ const fieldMenu = computed(() => {
 function selectZoneCard(card: Card) {
   emit('focus', card)
   emit('selectCard', card)
-  if (canUseAbilities(card) && abilities(card).length) {
-    abilityCardOpen.value = card
-    abilityCardMinimized.value = false
-  }
+  if (props.interactionPromptActive || !canUseAbilities(card) || !abilities(card).length) return
+  if (card.cardType !== 'trial') { beginCardAbility(card, 'relic'); return }
+  abilityZone.value = null
+  abilityCardOpen.value = card
+  abilityCardMinimized.value = false
 }
 function previewSlot(card: Card | null) {
   if (card && !card.hidden) emit('focus', card)
@@ -491,10 +521,9 @@ function selectRunePayment(index: number) {
   const choiceId = `rune:${index}`
   emit('paymentResource', choiceId)
 }
-function beginCardAbility(card: Card) {
-  const entries = modalAbilities(card)
-  if (!entries.length) return
-  if (entries.length === 1 && entries[0].enabled !== false && !entries[0].triggerOnly) { emit('ability', card, entries[0].id); return }
+function beginCardAbility(card: Card, zone: 'field' | 'relic' = 'field') {
+  if (!props.controllable || props.interactionPromptActive || !modalAbilities(card).some(entry => !entry.triggerOnly)) return
+  abilityZone.value = zone
   abilityCardOpen.value = card
   abilityCardMinimized.value = false
 }
@@ -825,11 +854,18 @@ onBeforeUnmount(() => {
   </Teleport>
 
   <Teleport :to="mobileLayout && abilityCardMinimized && mobileDock?.context ? mobileDock.context : landscapeTeleportTarget()">
-    <div v-if="abilityCardOpen" ref="abilityOverlay" class="faction-effect-overlay" :class="{ minimized: abilityCardMinimized, 'mobile-safe-overlay': mobileLayout }"
+    <div v-if="abilityCardOpen" ref="abilityOverlay" class="faction-effect-overlay" :class="{ 'active-panel-host': !!liveSource, minimized: abilityCardMinimized, 'mobile-safe-overlay': mobileLayout }"
       @keydown="onAbilityCardKeydown" @click.self="abilityCardOpen = null">
       <section v-if="abilityCardMinimized" class="faction-minimized-bar">
-        <button :aria-label="`展开：${abilityCardOpen.name}`" :title="abilityCardOpen.name" @click="abilityCardMinimized = false">展开</button>
+        <button :aria-label="`展开：${abilityCardOpen.name}`" :title="abilityCardOpen.name" @click="abilityCardMinimized = false">
+          <template v-if="liveSource && !mobileLayout">{{ liveSource.name }} <span>返回效果 ↗</span></template>
+          <template v-else>展开</template>
+        </button>
       </section>
+      <ActiveAbilityPanel v-else-if="liveSource" :kind="abilityZone === 'relic' ? '圣物' : '军团'"
+        :card-id="liveSource.cardId" :instance-id="liveSource.instanceId" :name="liveSource.name" :image-url="liveSource.imageUrl"
+        :effect-text="liveSource.effectText" :entries="manualEntries" :blocked-reason="actionsEnabled ? undefined : '当前无法发动'"
+        @activate="confirmActive" @minimize="abilityCardMinimized = true" @close="abilityCardOpen = null" />
       <section v-else class="faction-effect-dialog" role="dialog" aria-modal="true">
         <button class="faction-minimize" aria-label="最小化弹框" @click="abilityCardMinimized = true">—</button>
         <button class="faction-close" aria-label="关闭" @click="abilityCardOpen = null">×</button>
