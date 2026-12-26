@@ -10,13 +10,16 @@ const compiled = compileScript(descriptor, { id: 'counter-placement-runtime', in
 const code = ts.transpileModule(compiled.content, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText
-function importTs(relative) {
+function importTs(relative, imports = {}) {
   const module = { exports: {} }
   const source = fs.readFileSync(new URL('../src/l12/' + relative, import.meta.url), 'utf8')
   const output = ts.transpileModule(source, { compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
   } }).outputText
-  new Function('module', 'exports', output)(module, module.exports)
+  new Function('require', 'module', 'exports', output)(id => {
+    if (Object.hasOwn(imports, id)) return imports[id]
+    throw new Error('Unexpected helper dependency ' + id)
+  }, module, module.exports)
   return module.exports
 }
 const element = (tag, text = '') => Object.assign(new EventTarget(), { tag, text, props: {}, children: [], parent: null })
@@ -56,6 +59,9 @@ const deps = {
     new URL('../src/l12/game/nezhaTokens.json', import.meta.url), 'utf8')) },
   vue,
   './mobileBattleDock': { useMobileBattleDock: () => null },
+  './board/moraleDecision': importTs('game/board/moraleDecision.ts', {
+    './inlineDecision': importTs('game/board/inlineDecision.ts'),
+  }),
   './targetPress': importTs('game/targetPress.ts'),
   './battlefieldTargetPresentation': importTs('game/battlefieldTargetPresentation.ts'),
   './canopicRelicPresentation': importTs('game/canopicRelicPresentation.ts'),

@@ -14,7 +14,7 @@ let passed = 0
 
 async function open(page, query, mobile = true) {
   await page.goto(`${base}?${mobile ? 'mobile=1&canvas=1&' : ''}${query}`, { waitUntil: 'domcontentloaded' })
-  await page.locator('.inline-prompt-controls').waitFor()
+  await page.locator('.inline-prompt-controls, .morale-decision-panel').first().waitFor()
 }
 async function checkBounds(page, selector, width, height) {
   const bounds = await page.locator(selector).boundingBox()
@@ -29,6 +29,128 @@ try {
   const context = await browser.newContext()
   const page = await context.newPage()
   page.setDefaultTimeout(10000)
+  // Fixed costs stay on the battlefield. Keep the same IDs on the hand strip
+  // and in the player mat, including rested cards and cards with a reset lock.
+  for (const [width, height] of [[1600,900],[1280,720],[844,390],[568,320],[390,844],[320,568]]) {
+    await page.setViewportSize({width,height})
+    const phone = width < 1000
+    const panel = page.locator('.morale-decision-panel')
+    const reset = panel.getByRole('button',{name:'重选'})
+    const primary = panel.locator('button.primary')
+    const mat = page.locator('.my-half .morale-orb.payable')
+    const tokens = phone ? panel.locator('.choices button') : mat
+    const setup = async (payment = false, quantity = 5) => {
+      await page.goto(base+'?canvas=1&field=full&morale='+quantity+(phone?'&mobile=1':''))
+      await page.locator('.my-half .formation-slot').first().waitFor()
+      const ids = await page.evaluate(payment => {
+        const g = window.__l12State.game
+        const me = g.players[0]
+        const validChoices = me.morale.map(card => card.instanceId)
+        const kind = payment ? 'resource-payment' : 'resource-return'
+        me.morale.forEach((card, i) => {
+          card.tapped = !payment && (i === 1 || i === 3)
+          card.cannotUntapAtNextReset = !payment && i === 1
+        })
+        me.master.masterName = '杨戬'
+        const presentation = payment ? {title:'关羽',situation:'〈关羽〉需要支付2份资源才能继续。可用资源为士气。',
+          instruction:'请选择恰好2份可用资源并确认；也可以取消当前操作。',paymentStatus:'pending',
+          paymentSummary:'2份资源（士气）',submissionConsequence:'支付所选的2份资源。'} :
+          {title:'杨戬',situation:'〈杨戬〉需要返还2张可选士气才能继续。',
+           instruction:'请选择恰好2张符合条件的士气并确认；也可以选择不发动。'}
+        g.prompts = [{promptId:'fixed-morale',kind,playerIndex:0,text:'选择士气',presentation,
+          data:{choiceMode:kind,cancel:payment?'取消打出':'不发动'},minChoose:2,maxChoose:2,
+          validChoices:[...validChoices,'cancel'],step:1,createdRevision:1,controller:0}]
+        g.revision++
+        return validChoices
+      },payment)
+      await panel.waitFor()
+      assert.equal(await tokens.count(),quantity)
+      assert.equal(await page.locator('.mobile-morale-overlay,.resource-payment-controls').count(),0)
+      assert.equal(await page.locator('.my-half .resource-morale-stack.choosing-morale').count(),1)
+      assert.equal(await page.locator('.resource-morale-stack.choosing-morale').count(),1)
+      assert(await primary.isDisabled())
+      await checkBounds(page,'.morale-decision-panel',width,height)
+      assert(await panel.evaluate(node => node.scrollWidth <= node.clientWidth+1))
+      if (phone) {
+        assert(await panel.evaluate(node => {
+          const bar = node.getBoundingClientRect()
+          return [...document.querySelectorAll('.my-half .formation-slot')].every(slot => {
+            const box = slot.getBoundingClientRect()
+            return box.bottom <= bar.top+1 || box.right <= bar.left+1 || box.left >= bar.right-1
+          })
+        }), 'strip must not cover either formation row')
+      }
+      return ids
+    }
+    const ids = await setup()
+    assert.match(await panel.innerText(), /将剩 3 张/)
+    const getIds = locator => locator.evaluateAll(nodes => nodes.map(n=>n.getAttribute('data-tutorial-payment-resource')))
+    assert.deepEqual(await getIds(tokens), [ids[0],ids[2],ids[4],ids[1],ids[3]])
+    await tokens.nth(3).click()
+    await tokens.nth(0).click()
+    assert.equal(await page.locator('.my-half .morale-orb.selected').count(),2)
+    await reset.click()
+    assert.equal(await page.locator('.my-half .morale-orb.selected').count(),0)
+    assert(await primary.isDisabled())
+    await tokens.nth(2).click()
+    await panel.locator('.fold').click()
+    await panel.waitFor({state:'detached'})
+    if (phone) assert(await page.locator('.mobile-primary-hand').isVisible())
+    await page.locator(phone ? '.board-control-restore' : '.payment-dock-restore').click()
+    assert.equal(await tokens.nth(2).getAttribute('aria-pressed'),'true')
+    assert(!await sentChoice(page))
+    await tokens.nth(3).click()
+    await primary.click()
+    assert.deepEqual((await sentChoice(page)).cardInstanceIds, [ids[4],ids[1]])
+    assert.equal(await page.evaluate(() => window.__sentCommands.length),1)
+    passed++
+
+    const many = await setup(true,12)
+    assert.doesNotMatch(await panel.innerText(),/将剩/)
+    if (phone) assert(await panel.locator('.choices').evaluate(el => el.scrollWidth > el.clientWidth))
+    await tokens.last().click()
+    await tokens.first().click()
+    await page.evaluate(id => {
+      const g = window.__l12State.game
+      g.prompts[0].data.lockedChoices = id
+      g.revision++
+    },many[0])
+    await reset.click()
+    assert.equal(await tokens.first().getAttribute('aria-pressed'),'true')
+    assert(await primary.isDisabled())
+    await tokens.last().click()
+    await primary.click()
+    assert.deepEqual((await sentChoice(page)).cardInstanceIds,[many[0],many[11]])
+    passed++
+
+    await setup()
+    await tokens.first().click()
+    await page.evaluate(() => {
+      const g = window.__l12State.game
+      g.prompts[0].validChoices.shift()
+      g.revision++
+    })
+    await panel.getByText('0 / 2').waitFor()
+    assert(await primary.isDisabled())
+    await panel.getByRole('button',{name:'不发动'}).click()
+    assert.deepEqual((await sentChoice(page)).cardInstanceIds,['cancel'])
+    passed++
+
+    await setup(true)
+    await page.evaluate(() => {
+      const g = window.__l12State.game
+      g.players[0].morale[0].isGodPower = true
+      g.revision++
+    })
+    await page.locator('.resource-payment-controls').waitFor()
+    assert.equal(await panel.count(),0)
+    if (phone) {
+      await page.locator('.my-half .resource-morale-summary').click()
+      await page.locator('.mobile-morale-overlay .mobile-morale-choice.god-power').waitFor()
+    }
+    assert(!await sentChoice(page))
+    passed++
+  }
   // A single manual effect still needs its own confirmation. Opening, folding
   // and revalidating the panel are read-only on desktop and the rotated dock.
   for (const [width, height] of [[1600,900],[844,390],[568,320],[390,844],[320,568]]) {
@@ -389,7 +511,7 @@ try {
   await page.locator('.inline-prompt-info-overlay').getByRole('button', { name: '返回选择' }).click()
   passed++
   await open(page, 'morale=5&morale-payment=1&payment-return=1&inline-rich=1')
-  assert((await page.locator('.inline-prompt-controls').innerText()).includes('返还 2枚士气'), 'return is distinct from payment')
+  assert((await page.locator('.morale-strip').innerText()).includes('返还 2枚士气'), 'return is distinct from payment')
   passed++
   await open(page, 'morale=5&morale-payment=1&payment-actions=1&inline-rich=1')
   await page.locator('.my-half .resource-morale-summary').click()
@@ -412,11 +534,11 @@ try {
   passed++
   await open(page, 'morale=5&morale-payment=1&inline-rich=1')
   await page.locator('.my-half .resource-morale-summary').click()
-  const payable = page.locator('.mobile-morale-overlay .mobile-morale-choice[aria-disabled="false"]')
+  const payable = page.locator('.morale-strip .choices button:enabled')
   await payable.nth(0).click()
   await payable.nth(1).click()
-  assert((await page.locator('.mobile-morale-overlay').innerText()).includes('已选择 2/2'), 'two resources selected')
-  await page.locator('.mobile-morale-overlay').getByRole('button', { name: '确认支付' }).click()
+  assert.match(await page.locator('.morale-strip .progress').innerText(), /已选\s*2 \/ 2/, 'two resources selected')
+  await page.locator('.morale-strip').getByRole('button', { name: '确认支付' }).click()
   assert.equal((await sentChoice(page))?.cardInstanceIds?.length, 2, 'resource payment submits selected IDs')
   passed++
   await open(page, 'field=full&board-target=1&target-mixed=1&target-locked=1&morale=5&inline-rich=1')

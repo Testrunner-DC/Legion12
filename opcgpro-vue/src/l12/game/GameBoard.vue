@@ -13,6 +13,8 @@ import { moraleDecisionCopy, promptConsequenceCopy, promptInstructionCopy, promp
 import { canReplaceOwnCoveredCounter, isCounterTacticCard, isHorizontalCardType } from '../cardPresentation'
 import { blackLotusLogoUrl, destructionRoundBackUrl, disasterRoundUrl, factionLogoUrls, godPowerLogoUrl, roundCardUrl, siteBrandIconUrl } from '../specialAssets'
 import { inlinePromptInstruction, inlinePromptPayment, inlinePromptTitle, promptActionText, promptChoiceText } from './board/promptCopy'
+import MoraleDecisionPanel from './MoraleDecisionPanel.vue'
+import { plainMoraleDecision } from './board/moraleDecision'
 import { damagePreview, decisionKey, handDecision, lockedIds, reconcileSelection, selectionReady } from './board/inlineDecision'
 import { battleRank, battleTierLabel, identityLabel, type BattleIdentityBadge } from './board/battleIdentity'
 import { disasterSlotState, isCurrentTrial, isVisibleDisasterCard } from './board/disasterState'
@@ -945,6 +947,18 @@ const simpleMorale = computed(() => {
   if (!p.validChoices.every(id => ids.has(id) || id === 'skip' || id === 'cancel')) return
   return moraleDecisionCopy(p)
 })
+// Only a single, fully described cost can replace the hand lane. Keep the
+// existing detailed picker for combined costs, extra consequences and inspection.
+const moraleDecision = computed(() => {
+  const p = resourceSelectionPrompt.value
+  if (props.readOnly || !p || !simpleMorale.value || (!mobileLandscapeViewport.value && !paymentDock.value)) return
+  return plainMoraleDecision(p, me.value)
+})
+const showMoraleDecision = computed(() => Boolean(moraleDecision.value && !boardControlMinimized.value))
+function resetMoraleDecision() {
+  const prompt = resourceSelectionPrompt.value
+  if (prompt && moraleDecision.value && !decisionLocked.value) paymentResourceIds.value = reconcileSelection(prompt, [])
+}
 const paymentInstruction = computed(() => {
   const prompt = resourceSelectionPrompt.value
   return prompt ? paymentDockInstruction(inlinePromptInstruction(prompt), promptSituationCopy(prompt), prompt.presentation?.paymentSummary) : ''
@@ -991,6 +1005,7 @@ const boardSlotChoices = computed(() => decisionSlots.value.map(item => item.lab
 const minimizedBoardTask = computed(() => {
   const prompt = boardTargetPrompt.value ?? boardSlotPrompt.value ?? resourceSelectionPrompt.value ?? handPrompt.value
   if (!prompt) return '恢复当前选择'
+  if (moraleDecision.value) return `继续${moraleDecision.value.returning ? '返还' : '支付'} · ${paymentResourceIds.value.length}/${prompt.maxChoose}`
   if (distribution.value) return `恢复分配 · 剩余 ${distribution.value.remaining}`
   return `${inlinePromptBrief(prompt)}；${inlinePromptRange(prompt)}${inlinePromptPayment(prompt) ? `；${inlinePromptPayment(prompt)}` : ''}`
 })
@@ -1374,11 +1389,18 @@ watch(activeBoardPromptId, promptId => {
   customDisasterSlot.value = null
 })
 watch(() => decisionKey(mobilePaymentPrompt.value), () => {
+  if (mobilePaymentPrompt.value) boardControlMinimized.value = false
   mobileMoralePickerOpen.value = false
   mobileMoralePickerMinimized.value = false
 })
 watch(mobileMoralePickerEnabled, enabled => {
   if (!enabled) mobileMoralePickerOpen.value = false
+})
+watch(moraleDecision, decision => {
+  if (!decision) return
+  mobileMoralePickerOpen.value = false
+  mobileMoralePickerMinimized.value = false
+  inlinePromptInfoOpen.value = false
 })
 watch(controlledPlayerIndex, () => {
   selectedId.value = null
@@ -1616,6 +1638,10 @@ watch(recentEventSequence, () => {
   void showNextPublicReveal()
 })
 function openMobileMoralePicker() {
+  if (moraleDecision.value && !props.readOnly) {
+    boardControlMinimized.value = false
+    return
+  }
   mobileMoralePickerMinimized.value = false
   mobileMoraleReason.value = ''
   inlinePromptInfoOpen.value = false
@@ -1913,6 +1939,12 @@ function dismissFieldSelection() {
 }
 function onCompactDrawerKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape' || event.defaultPrevented) return
+  if (showMoraleDecision.value && !mobileInspectorOpen.value && !mobileRecordOpen.value && !mobileMoralePickerOpen.value
+    && !inlinePromptInfoOpen.value && !document.querySelector('[role="dialog"]:not([inert])')) {
+    boardControlMinimized.value = true
+    event.preventDefault()
+    return
+  }
   if (!mobileRecordOpen.value && !mobileMoralePickerOpen.value && !inlinePromptInfoOpen.value) {
     if (selectedId.value && !mobileInspectorOpen.value && masterPlayerIndex.value == null && graveyardPlayer.value == null
       && !document.querySelector('[role="dialog"]:not([inert])') && dismissFieldSelection()) event.preventDefault()
@@ -2550,7 +2582,7 @@ function statusTexts(card: Card) {
           <PhaseTrack vertical :phase="phasePlaybackPhase ?? game.phase" :round="game.round" :active-side="game.activePlayer === game.you ? 'my' : 'opponent'" />
         </section>
 
-        <main class="board-center" :class="{ 'timed-board': Boolean(l12State.rankedClock) }" data-l12-game-stage :data-field-decision="supportDefense ? 'support' : fieldDecision && !boardControlMinimized ? true : undefined">
+        <main class="board-center" :class="{ 'choosing-morale': mobileLandscapeViewport && showMoraleDecision, 'timed-board': Boolean(l12State.rankedClock) }" data-l12-game-stage :data-field-decision="supportDefense ? 'support' : fieldDecision && !boardControlMinimized ? true : undefined">
           <HandArea :short-cards="shortCards" v-if="l12State.gmEnabled || showBothHands" class="opponent-hand" :class="{ 'mobile-primary-hand': mobilePrimaryHandPlayerIndex === viewEnemy.playerIndex }" :cards="viewEnemy.hand" :hand-thumbnail="handThumbnail" :player-index="viewEnemy.playerIndex"
             :selected-ids="selectedHandIdsFor(viewEnemy.playerIndex)"
             :selection-badge="handPrompt?.playerIndex === viewEnemy.playerIndex ? (handTask?.discard ? '弃置' : '已选') : blockerBadge(viewEnemy.playerIndex)"
@@ -2584,7 +2616,9 @@ function statusTexts(card: Card) {
             <PlayerMat :short-cards="shortCards" class="battlefield-half opponent-half" :player="viewEnemy" :marker-host="upperMarkerHost" :moving-faces="enemyMovingFaces" side="opponent" :controllable="isControlledPlayer(viewEnemy.playerIndex)"
               :mobile-layout="mobileLandscapeViewport"
               :active="game.activePlayer === viewEnemy.playerIndex && !combat && !(mode === 'attack' && selectedId)" :viewer-player-index="game.you"
-              :master-open="masterPlayerIndex !== null" :opposing-infiltrator-id="opposingInfiltratorId" :legion-placement-rows="allowedLegionPlacementRows"
+              :master-open="masterPlayerIndex !== null"
+              :morale-decision="Boolean(moraleDecision)" :morale-source="simpleMorale?.source"
+              :opposing-infiltrator-id="opposingInfiltratorId" :legion-placement-rows="allowedLegionPlacementRows"
               :selected-id="selectedId" :actions-enabled="!hasBlockingPrompt && !readOnly && isControlledPlayer(viewEnemy.playerIndex) && isMyMain && !freeActionBusy"
               :placement-mode="!hasBlockingPrompt && (Boolean(gmPlacement && gmPlacement.targetPlayer === viewEnemy.playerIndex) || (!freeActionBusy && !combat && isMyMain && isControlledPlayer(viewEnemy.playerIndex) && mode === 'play' && playArmed && (isInfiltrator(selectedHandCard) || selectedHandCard?.cardType === 'legion' || isCounter(selectedHandCard)) && (selectedHandCard?.cardType !== 'legion' || allowedLegionPlacementRows.length > 0)))"
               :placement-can-replace-counter="handPlacementCanReplaceCounter" :placement-row="gmPlacement ? (isCounter(selectedHandCard) ? 1 : null) : handPlacementRow"
@@ -2702,7 +2736,9 @@ function statusTexts(card: Card) {
             <PlayerMat :short-cards="shortCards" class="battlefield-half my-half" :player="viewMe" :marker-host="lowerMarkerHost" :moving-faces="myMovingFaces" side="my" :controllable="isControlledPlayer(viewMe.playerIndex)"
               :mobile-layout="mobileLandscapeViewport"
               :active="game.activePlayer === viewMe.playerIndex && !combat && !(mode === 'attack' && selectedId)" :viewer-player-index="game.you"
-              :master-open="masterPlayerIndex !== null" :opposing-infiltrator-id="opposingInfiltratorId" :legion-placement-rows="allowedLegionPlacementRows"
+              :master-open="masterPlayerIndex !== null"
+              :morale-decision="Boolean(moraleDecision)" :morale-source="simpleMorale?.source"
+              :opposing-infiltrator-id="opposingInfiltratorId" :legion-placement-rows="allowedLegionPlacementRows"
               :turn-serial="game.turnSerial" :round="game.round" :hidden-reveal-card="hiddenRevealCard" :interaction-prompt-active="Boolean(hasBlockingPrompt)"
               :selected-id="selectedId" :actions-enabled="!hasBlockingPrompt && !readOnly && isControlledPlayer(viewMe.playerIndex) && isMyMain && !freeActionBusy"
               :move-mode="isControlledPlayer(viewMe.playerIndex) && mode === 'move'" :free-move-mode="isControlledPlayer(viewMe.playerIndex) && mode === 'freeMove'" :cavalry-move-mode="isControlledPlayer(viewMe.playerIndex) && mode === 'cavalryMove'"
@@ -2732,7 +2768,7 @@ function statusTexts(card: Card) {
             <PlayerTurnClock class="board-player-clock my-player-clock" :player-index="viewMe.playerIndex" side="my"
               :active="game.activePlayer === viewMe.playerIndex" :phase="game.phase" :ranked-clock="l12State.rankedClock" />
           </div>
-          <MobileHandDrawer ref="handDrawer" v-if="expandableHand" :key="controlledPlayerIndex" :cards="me.hand ?? []"
+          <MobileHandDrawer ref="handDrawer" v-if="expandableHand && !showMoraleDecision" :key="controlledPlayerIndex" :cards="me.hand ?? []"
             :selected="selectedHandIdsFor(controlledPlayerIndex)" :playable="playableHandIdsFor(controlledPlayerIndex)"
             :unavailable="handUnavailable" :reading="mobileInspectorOpen"
             @restore-card="focusHandTile" @select="selectExpandedCard" @inspect="handInspection = $event.instanceId; mobileInspectorOpen = true" />
@@ -2744,6 +2780,15 @@ function statusTexts(card: Card) {
             :revision="game.revision" :placement-id="isControlledPlayer(viewMe.playerIndex) ? mobilePlacementId : undefined"
             @inspect="(id, tile) => { if (prepareHandInspection(id, tile)) mobileInspectorOpen = true }" @place="dropHandCard"
             @select="selectHandFor(viewMe.playerIndex, $event)" @play="playFromHandFor(viewMe.playerIndex, $event)" @focus="focusCard = $event" />
+          <Teleport to="body" :disabled="mobileLandscapeViewport">
+            <MoraleDecisionPanel v-if="showMoraleDecision && moraleDecision && simpleMorale && resourceSelectionPrompt"
+              :key="decisionKey(resourceSelectionPrompt)" :style="mobileLandscapeViewport ? undefined : paymentDock"
+              :mobile="mobileLandscapeViewport" :decision="moraleDecision" :prompt="resourceSelectionPrompt"
+              :title="simpleMorale.title.replace('张可选士气','张士气')" :source="simpleMorale.source" :player="me" :round="game.round"
+              :selected="paymentResourceIds" :busy="decisionLocked" :ready="canConfirmSelection(resourceSelectionPrompt,paymentResourceIds)"
+              @toggle="togglePaymentResource" @reset="resetMoraleDecision" @minimize="boardControlMinimized = true"
+              @confirm="confirmResourcePayment(false)" @skip="confirmResourcePayment(true)" @cancel="cancelResourcePayment" />
+          </Teleport>
         </main>
 
         <aside class="board-rail right-rail">
@@ -3010,7 +3055,7 @@ function statusTexts(card: Card) {
           @click="continuePrompt(boardSlotPrompt, { cardInstanceIds: ['skip'] })">{{ promptChoiceText(boardSlotPrompt, 'skip', '取消') }}</button>
       </div></BattleDockPortal>
       <Teleport to="body" :disabled="!paymentDock">
-      <BattleDockPortal lane="context"><div v-if="resourceSelectionPrompt && !readOnly && !boardControlMinimized" class="board-target-controls resource-payment-controls inline-prompt-controls" :key="resourceSelectionPrompt.promptId"
+      <BattleDockPortal lane="context"><div v-if="resourceSelectionPrompt && !readOnly && !boardControlMinimized && !moraleDecision" class="board-target-controls resource-payment-controls inline-prompt-controls" :key="resourceSelectionPrompt.promptId"
         :inert="mobileMoralePickerOpen || inlinePromptInfoOpen"
         :class="{ 'payment-docked': paymentDock }" :style="paymentDock"
         data-tutorial-anchor="payment-panel" :data-tutorial-prompt-id="resourceSelectionPrompt.promptId">
