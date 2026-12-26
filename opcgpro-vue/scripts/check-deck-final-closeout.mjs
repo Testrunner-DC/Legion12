@@ -3,6 +3,7 @@ import fs from 'node:fs'
 
 const read = relative => fs.readFileSync(new URL(relative, import.meta.url), 'utf8')
 const editor = read('../src/l12/L12DeckEditor.vue')
+const cover = read('../src/l12/DeckCover.vue')
 const library = read('../src/l12/site/DeckLibraryPage.vue')
 const detail = read('../src/l12/site/PublicDeckDetailPage.vue')
 const share = read('../src/l12/site/deckShare.ts')
@@ -26,6 +27,7 @@ const checks = [
   ['公开实体核验同时匹配ID、版本与作者', ['published.id === publicationId', 'published.deck.publicationVersion === publicationVersion', 'published.ownerId === ownerId'].every(value => entry.includes(value))],
   ['我的牌库分享图仅在核验后传入稳定公开链接且公开图剥离异画', library.includes('const publicUrl = await verifiedPublicDeckUrl(deck)') && library.includes('alternateArts: publicUrl ? [] : ownedAlternateArts.value') && library.includes('alternateArtSelections: {}')],
   ['当前牌表原画归入基础行、异画另起横幅且不再提供备卡按钮', editor.includes('originalAppearanceCount(entry.card,entry.count)') && editor.includes('class="deck-entry-row alternate-art-banner"') && !editor.includes('moveMainToBench(entry.card.id)')],
+  ['牌库封面与公开试抽按基础卡 ID 展示，排除异画覆盖', cover.includes('<CardImage :card-id="card.id"') && !cover.includes(':legacy-url=') && detail.includes('<CardImage :card-id="copy.card!.id"') && !detail.includes(':legacy-url="copy.legacyUrl"')],
   ['起手按共享合法候选的逐副本身份抽取并显示实际卡图', editor.includes('eligibleMainDeckCopies.value.map(copy => copy.key)') && editor.includes(':card-id="copy.cardImageId"') && editor.includes('{{ copy.card.number }} · {{ copy.label }}')],
   ['分享图沿用alternateArtCopies并区分原画和异画', share.includes('deck.alternateArtCopies?.[cardId]') && share.includes("label: art ?") && share.includes("group.label.slice") && share.includes('group.count')],
   ['私有构筑仍保留逐副本异画身份', share.includes('deck.alternateArtCopies?.[cardId]') && editor.includes('alternateArtCopies: Object.fromEntries')],

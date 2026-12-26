@@ -1,0 +1,48 @@
+:root {
+  --report-gold: #edd09b;
+  --report-cyan: #9ee2dd;
+  --report-paper: #f3eee5;
+  --report-muted: #bbcad6;
+  --report-rule: 1px solid #eac88a4d;
+  --report-night: url('../assets/l12/scenes/vault.svg') right top / auto max(100vh,840px) no-repeat fixed,radial-gradient(ellipse at 74% 32%,#263e51,transparent 70%) fixed,linear-gradient(110deg,#091421,#102537 60%,#09131f) fixed;
+  --report-star: url('../assets/l12/scenes/star.svg');
+  --report-dial: url('../assets/l12/scenes/dial.svg');
+  --report-corner: url('../assets/l12/scenes/corner.svg');
+  --report-fill: linear-gradient(108deg,#c39250,#ffe8aa 45%,#c29659);
+  --report-panel: linear-gradient(100deg,#172f42de,#091623bb);
+  --report-vista: url('../assets/l12/scenes/tianting.webp');
+}
+
+#app .match-records :is(.records-header,.visible-disasters) button,html body:has(.replay-page) :is(.replay-index,.replay-route-controls,.replay-controls,.replay-mobile-blocked) button,body .battle-report .review-pane button {
+  background: linear-gradient(130deg,#243b4bba,#091521df);
+  border: 1px solid #b8cbd650;
+  border-radius: 0;
+  color: #e3e7e8;
+  font-size: 14px;
+  padding: 8px 15px;
+  min-height: 42px;
+  box-shadow: none;
+  font-weight: 650;
+}
+
+#app .match-records :is(input,select),body .replay-index :is(input,select) {
+  color: var(--report-paper);
+  background: #081521ad;
+  border: 1px solid #a9cce04a;
+  border-radius: 0;
+  min-height: 42px;
+  box-sizing: border-box;
+  padding-inline: 11px;
+}
+
+#app .match-records .record-launch button,body .replay-controls button.play,body:has(.replay-page) .replay-mobile-blocked button:last-child,body .season-summary-mask .season-summary .season-summary-confirm,body .battle-report .review-pane button.practice {
+  color: #31250f;
+  border: 1px solid #ffebb6;
+  outline: 1px solid #5e3c20;
+  outline-offset: -4px;
+  background: var(--report-fill);
+  border-radius: 0;
+  text-shadow: none;
+  box-shadow: 0 3px 10px #01091860;
+  font-weight: 800;
+}

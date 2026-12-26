@@ -2,6 +2,7 @@ import { onBeforeUnmount, onMounted, ref, toValue, watch, type MaybeRefOrGetter,
 import { isMobileViewportExperience, visibleViewport } from '../mobileViewport'
 
 export type BattleStageSize = {
+  replay?: boolean
   fullTable?: boolean
   width: number
   height: number
@@ -16,6 +17,7 @@ export type BattleViewportLayout = {
 }
 
 type ResolveBattleViewportLayoutOptions = {
+  replay?: boolean
   fullTable?: boolean
   viewportWidth: number
   viewportHeight: number
@@ -27,6 +29,8 @@ type ResolveBattleViewportLayoutOptions = {
 
 const SITE_AND_OVERFLOW_RESERVE = 124
 const GM_PANEL_RESERVE = 344
+// 72px for the playback controls plus clearance for the progress marker.
+const REPLAY_RESERVE = 79
 
 /**
  * Single sizing boundary for the battle board.
@@ -42,7 +46,8 @@ export function resolveBattleViewportLayout(options: ResolveBattleViewportLayout
   const stageWidth = Math.max(1, options.stageWidth)
   const stageHeight = Math.max(1, options.stageHeight)
   const compact = viewportWidth < 820 || viewportHeight < 600
-  const availableHeight = Math.max(1, viewportHeight - (options.fullTable ? 0 : SITE_AND_OVERFLOW_RESERVE))
+  const reserve = options.fullTable ? (options.replay ? REPLAY_RESERVE : 0) : SITE_AND_OVERFLOW_RESERVE
+  const availableHeight = Math.max(1, viewportHeight - reserve)
   const availableWidth = Math.max(1, viewportWidth - (options.gmPanelOpen && !compact ? GM_PANEL_RESERVE : 0))
   // Desktop also scales upward. A hard cap at 1 left the 2048px design stage
   // stranded inside large and ultrawide viewports, making cards and labels
@@ -81,6 +86,7 @@ export function useBattleViewportLayout(options: UseBattleViewportLayoutOptions)
       stageWidth: options.stageSize.value.width,
       stageHeight: options.stageSize.value.height,
       fullTable: options.stageSize.value.fullTable,
+      replay: options.stageSize.value.replay,
       gmPanelOpen: toValue(options.gmPanelOpen),
       mobile,
     })

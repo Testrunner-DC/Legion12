@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { sideOf, opposingSeat } from '../variantAccess'
 import CardImage from '../CardImage.vue'
 import ResultLineup from './ResultLineup.vue'
@@ -57,6 +57,7 @@ const comparisons = computed(() => keys.map((key, index) => {
   return { label: labels[index], values, widths: values.map(value => value / greatest * 100 + '%') }
 }))
 const hp = computed(() => rounds.value.map(round => round.sides.map(side => side.hp)))
+const graphId = useId().replace(/[^a-zA-Z0-9_-]/g, '')
 const points = computed(() => {
   const peak = hp.value.reduce((max, pair) => Math.max(max, ...pair), 1)
   return sides.value.map(side => hp.value.map((pair, index) =>
@@ -237,6 +238,22 @@ onBeforeUnmount(() => {
         </div>
         <div v-else class="report-graph">
           <svg viewBox="0 0 500 100" preserveAspectRatio="none" aria-label="双方主宰血量走势">
+            <defs>
+              <linearGradient v-for="(_, i) in points" :id="graphId + '-hp-' + i" :key="i" x1="0" x2="0" y1="0" y2="1">
+                <stop :stop-color="i ? '#ee9688' : '#67e5dd'" stop-opacity=".27" />
+                <stop offset="1" :stop-color="i ? '#ee9688' : '#67e5dd'" stop-opacity="0" />
+              </linearGradient>
+            </defs>
+            <polygon v-for="(line, i) in points" :key="'fill' + i" :fill="'url(#' + graphId + '-hp-' + i + ')'"
+              :points="'0,100 ' + line.join(' ') + ' 500,100'" />
+            <template v-if="rounds.length <= 30">
+              <path v-for="(point, i) in points[0]" :key="'guide' + i" :d="'M' + point[0] + ' 1v99'"
+                stroke="#adbcc533" vector-effect="non-scaling-stroke" />
+              <g v-for="(line, i) in points" :key="'nodes' + i" :class="i ? 'opp' : 'own'">
+                <path v-for="(point, j) in line" :key="j" :d="'M' + point.join(' ') + 'h.01'"
+                  stroke="currentColor" stroke-linecap="round" stroke-width="4" vector-effect="non-scaling-stroke" />
+              </g>
+            </template>
             <path d="M0 0H500M0 50H500M0 100H500" stroke="#64858f" stroke-dasharray="2 5" vector-effect="non-scaling-stroke" />
             <path :d="'M'+points[0][selected][0]+' 0v100'" stroke="var(--result-color)" vector-effect="non-scaling-stroke"/>
             <path v-for="(line,i) in points" :key="'point'+i" :class="i?'opp':'own'"
@@ -264,7 +281,7 @@ onBeforeUnmount(() => {
         </div>
       </footer>
     </div>
-    <ResultReview v-if="reviewing" :game="game" :reason="reason" :practice="!!canPractice"
+    <ResultReview v-if="reviewing" :style="{ '--review-scene': battleScene(mine.faction) }" :game="game" :reason="reason" :practice="!!canPractice"
       @close="closeReview" @practice="emit('practice')"/>
   </section>
 </template>
@@ -274,3 +291,4 @@ onBeforeUnmount(() => {
   min-width:0; width:100%; padding-inline:3px; letter-spacing:normal; line-height:1.25;
 }
 </style>
+<style src="./reviewPanel.css"></style>

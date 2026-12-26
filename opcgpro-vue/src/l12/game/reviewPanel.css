@@ -1,0 +1,230 @@
+body .report-content .report-graph {
+  border-bottom: 1px solid #ddb88133;
+}
+
+body .report-content .report-graph svg {
+  overflow: visible;
+}
+
+body .report-content .report-graph polyline {
+  stroke-width: 2.4;
+}
+
+body .battle-report .report-copy .report-key nav button[aria-pressed=true] {
+  background: linear-gradient(transparent,#d1a85622);
+  color: var(--report-gold);
+}
+
+body .battle-report .report-copy .report-round {
+  border-block: 1px solid #d3b88445;
+  padding: 6px;
+  box-sizing: border-box;
+}
+
+body .battle-report .report-copy .report-round button {
+  border: 1px solid #d3b88466;
+  color: #f3dda8;
+}
+
+body .battle-report .review-pane {
+  background: var(--report-night);
+  font-size: clamp(14px,1.2vw,18px);
+  padding-inline: clamp(18px,5vw,90px);
+}
+
+body .battle-report .review-pane>header {
+  position: sticky;
+  top: 0;
+  background: linear-gradient(90deg,#0d1b2cf8,#142738f5);
+  padding: 20px 44px 20px 16px;
+  border-bottom: var(--report-rule);
+}
+
+body .battle-report .review-pane>header strong:before {
+  display: block;
+  content: "ACTION REVIEW";
+  letter-spacing: .13em;
+  font: 700 12px Georgia;
+  color: #e6c086;
+  margin-bottom: 5px;
+}
+
+body .battle-report .review-pane>header strong {
+  font-size: 26px;
+  color: #f3efdf;
+}
+
+body .battle-report .review-pane .review-body {
+  display: grid;
+  grid-template-columns: minmax(0,1.4fr) minmax(0,1fr);
+  gap: 3vw;
+  padding: 28px 0;
+  max-width: 1380px;
+  margin: auto;
+}
+
+body .battle-report .review-pane .review-body>div {
+  padding: 20px 24px;
+  background: var(--report-panel);
+  border: var(--report-rule);
+  align-self: start;
+}
+
+body .battle-report .review-pane .review-body>div:nth-child(2) {
+  background: linear-gradient(#081728bb,#0e1728ee),var(--review-scene,none) 52% 55%/cover;
+}
+
+body .battle-report .review-pane .review-body h3 {
+  font-size: 18px;
+  letter-spacing: .03em;
+}
+
+body .battle-report .review-pane .review-body h3:first-child {
+  margin-top: 0;
+}
+
+body .battle-report .review-pane .review-body p {
+  font: 500 15px/1.7 'Microsoft YaHei',sans-serif;
+  color: #c5d6df;
+  margin: 12px 0 18px;
+  letter-spacing: 0;
+  white-space: normal;
+}
+
+body .battle-report .review-pane .review-body>div:first-child>p:first-of-type {
+  color: #faf0de;
+  font-size: 26px;
+  line-height: 1.4;
+  padding-bottom: 16px;
+  border-bottom: var(--report-rule);
+  margin-top: 6px;
+}
+
+body .battle-report .review-pane .review-body li {
+  font-size: 16px;
+  padding: 15px 14px;
+  gap: 22px;
+}
+
+body .battle-report .review-pane .review-body li b {
+  min-width: 5em;
+  font-size: 14px;
+  color: #b4c1cd;
+}
+
+body .battle-report .review-pane .review-body li:first-child {
+  background: linear-gradient(90deg,#2a666995,#0c273a77);
+  border-left: 2px solid var(--report-cyan);
+}
+
+@media(max-width:750px),(max-height:530px) {
+  body .battle-report .review-pane>header {
+    padding: 12px 28px 12px 0;
+  }
+  body .battle-report .review-pane>header strong {
+    font-size: 18px;
+  }
+  body .battle-report .review-pane .review-body {
+    padding: 12px 0;
+    gap: 12px;
+  }
+  body .battle-report .review-pane .review-body>div {
+    padding: 12px;
+  }
+  body .battle-report .review-pane .review-body h3 {
+    font-size: 15px;
+  }
+  body .battle-report .review-pane .review-body p {
+    font-size: 13px;
+    margin: 6px 0;
+  }
+  body .battle-report .review-pane .review-body li {
+    font-size: 14px;
+    padding: 10px;
+    gap: 8px;
+  }
+  body .battle-report .review-pane .review-body>div:first-child>p:first-of-type {
+    font-size: 18px;
+    margin-bottom: 7px;
+    padding-bottom: 8px;
+  }
+}
+
+@media(max-width:750px) {
+  body .battle-report .review-pane .review-body {
+    grid-template-columns: minmax(0,1fr);
+  }
+}
+
+body .battle-report .review-pane>header:after {
+  content: none!important;
+  display: none!important;
+}
+
+body .battle-report .review-pane>header button {
+  margin-left: auto;
+}
+
+body .battle-report .review-body li small {
+  color: #b5cbd6;
+}
+
+body .battle-report .review-pane>header strong {
+  margin-right: auto;
+}
+
+body .battle-report .report-content .report-round span {
+  font-weight: 700;
+}
+
+body .battle-report .review-pane .review-body li {
+  background-color: #1025375c;
+}
+
+body .battle-report .review-pane .review-body li:first-child b {
+  color: var(--report-cyan);
+}
+
+body .battle-report .review-pane>header {
+  display: grid;
+  grid-template-columns: 1fr max-content;
+  align-items: center;
+  grid-auto-flow: column;
+}
+
+body .battle-report .review-pane>header strong {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+body .battle-report .review-pane>header button {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+body .battle-report .review-pane .review-body .copy-preview {
+  color: #9de8df!important;
+  padding: 10px;
+  white-space: normal!important;
+  background: #0a1d2a99;
+}
+
+html body:has(.replay-page) .replay-controls .play {
+  min-width: 96px;
+}
+
+body .battle-report .report-copy .report-content .report-graph {
+  background: #09152559;
+}
+
+body .battle-report .report-copy .report-content .report-round {
+  background: #0b1f2e94;
+}
+
+body .battle-report .report-copy .report-bars {
+  background: linear-gradient(90deg,#07142244,#0a192895,#07142244);
+}
+
+body .battle-report .review-body>div:nth-child(2) {
+  min-height: 195px;
+}

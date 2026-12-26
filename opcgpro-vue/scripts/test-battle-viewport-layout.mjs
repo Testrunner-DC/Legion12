@@ -28,6 +28,14 @@ assert.equal(desktop.mobile, false)
 assert.equal(desktop.compact, false)
 assert.equal(desktop.scale, Math.min(1, 1920 / 2048, (1080 - 124) / 1264))
 
+const standard = { viewportWidth: 1600, viewportHeight: 900, stageWidth: 2048, stageHeight: 1152,
+  fullTable: true, gmPanelOpen: false, mobile: false }
+assert.equal(resolveBattleViewportLayout(standard).scale, 1600 / 2048)
+const replayLayout = resolveBattleViewportLayout({ ...standard, replay: true })
+assert.equal(replayLayout.availableHeight, 821)
+assert.equal(replayLayout.scale, 821 / 1152, 'leave both hands clear of the playback strip')
+assert.equal(resolveBattleViewportLayout({ ...standard, replay: true, mobile: true }).scale, 1)
+
 const mobile = resolveBattleViewportLayout({
   viewportWidth: 844,
   viewportHeight: 390,

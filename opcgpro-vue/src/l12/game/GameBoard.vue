@@ -120,10 +120,10 @@ const neutralLogView = computed(() => props.spectatorLiveView || props.refereeLi
 // physically constant and therefore grow out of proportion to cards/zones.
 // Ordinary play and spectating share the same composition. Preserve dedicated
 // replay controls, team status bars and sandbox tools in their reserved areas.
-const fullTable = computed(() => !l12State.gmEnabled && !props.game.variant && props.replayPlaybackSpeed == null)
+const fullTable = computed(() => !l12State.gmEnabled && !props.game.variant)
 const stageSize = computed(() => l12State.gmEnabled
   ? { width: 2304, height: 1296 }
-  : fullTable.value ? { width: 2048, height: 1152, fullTable: true }
+  : fullTable.value ? { width: 2048, height: 1152, fullTable: true, replay: props.replayPlaybackSpeed != null }
   : { width: 2048, height: 1264 })
 const {
   scale,

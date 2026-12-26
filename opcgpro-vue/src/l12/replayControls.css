@@ -1,0 +1,385 @@
+#app .game-page.replay-page {
+  background: var(--report-night);
+}
+
+#app .game-page.replay-page .board-viewport[data-table] {
+  bottom: 72px!important;
+  height: calc(100dvh - 72px)!important;
+}
+
+html body:has(.replay-page) .replay-controls {
+  bottom: 0;
+  left: 0;
+  right: 0;
+  max-width: none;
+  border: 0;
+  border-top: var(--report-rule);
+  background: linear-gradient(100deg,#152f40,#081523 70%);
+  gap: 9px;
+  height: 72px;
+  padding: 12px 1.5vw 10px;
+  box-shadow: none;
+}
+
+html body:has(.replay-page) .replay-controls button {
+  padding-inline: 15px;
+  min-height: 42px;
+}
+
+html body:has(.replay-page) .replay-controls button.play {
+  min-width: 96px;
+}
+
+.replay-controls .play:not(.playing)::before {
+  content: "▶";
+  margin-right: 9px;
+  font-size: 11px;
+}
+
+html body:has(.replay-page) .replay-controls small {
+  margin: 0 12px 0 8px;
+  font-size: 14px;
+  color: #f2deb8;
+}
+
+html body:has(.replay-page) .replay-controls .speed {
+  padding: 0 9px;
+  min-width: 47px;
+  color: #a7b7c6;
+  background: transparent;
+  border-width: 0;
+}
+
+html body:has(.replay-page) .replay-controls .speed.active {
+  color: var(--report-gold);
+  background: linear-gradient(transparent,#bd924935);
+  border-bottom: 2px solid var(--report-gold);
+}
+
+html body:has(.replay-page) .replay-controls .replay-speeds {
+  margin-left: 13px;
+}
+
+html body:has(.replay-page) .replay-controls button[aria-controls] {
+  background: #18505b6b;
+  border: 1px solid #88baba92;
+  color: var(--report-cyan);
+}
+
+html body:has(.replay-page) .replay-controls .step-line {
+  height: 3px;
+  position: absolute;
+  inset: -2px 0 auto;
+  background: linear-gradient(90deg,#c89c61,#ffe2a7 var(--step),#4c5862 var(--step));
+}
+
+.replay-controls .step-line:after {
+  content: '';
+  width: 9px;
+  height: 9px;
+  position: absolute;
+  left: clamp(5px,var(--step),calc(100% - 6px));
+  top: -4px;
+  transform: translateX(-50%) rotate(45deg);
+  background: #fff1c9;
+  box-shadow: 0 0 12px #e1be74;
+  border: 1px solid #98783e;
+}
+
+html body:has(.replay-page) .replay-route-controls {
+  background: none;
+  z-index: 5200;
+  box-shadow: none;
+  top: auto;
+  bottom: 0;
+  right: 1.5vw;
+  height: 72px;
+  padding: 3px 0 0;
+  border: none;
+  max-width: 44vw;
+}
+
+html body:has(.replay-page) .replay-route-controls span {
+  font-size: 14px;
+  color: #bed2df;
+  font-weight: 600;
+}
+
+html body:has(.replay-page) .replay-route-controls button {
+  white-space: nowrap;
+}
+
+@media(max-width:1220px) {
+  html body:has(.replay-page) .replay-controls {
+    gap: 5px;
+  }
+  html body:has(.replay-page) .replay-controls button {
+    min-width: 0;
+    padding-inline: 9px;
+  }
+  html body:has(.replay-page) .replay-controls .speed {
+    min-width: 39px;
+    padding-inline: 5px;
+  }
+  html body:has(.replay-page) .replay-route-controls {
+    max-width: 41vw;
+  }
+  html body:has(.replay-page) .replay-route-controls span {
+    font-size: 12px;
+    max-width: 16vw;
+  }
+  html body:has(.replay-page) .replay-controls .replay-speeds {
+    margin: 0;
+  }
+}
+
+html body:has(.replay-page) .replay-index {
+  left: 1.1vw;
+  bottom: 86px;
+  max-height: calc(100dvh - 102px);
+  padding: 16px 18px;
+  border: 1px solid #d2b382b0;
+  background: linear-gradient(158deg,#19394cfa,#0c1c2a 85%);
+  width: min(480px,41vw);
+  box-shadow: 4px 5px 24px #03080dcc;
+  gap: 11px;
+}
+
+html body:has(.replay-page) .replay-index header {
+  padding-bottom: 10px;
+  border-bottom: var(--report-rule);
+}
+
+html body:has(.replay-page) .replay-index header strong {
+  font-size: 19px;
+  color: #f5dcaa;
+}
+
+html body:has(.replay-page) .replay-index header strong:after {
+  content: "  /  REPLAY";
+  font: 600 12px Georgia;
+  letter-spacing: .13em;
+  margin-left: 10px;
+  color: #ceb078;
+}
+
+html body:has(.replay-page) .replay-index :is(button,input,select) {
+  padding: 6px 9px;
+  min-height: 36px;
+  font-size: 14px;
+}
+
+html body:has(.replay-page) .replay-index .bookmarks {
+  background: #07152294;
+  border: var(--report-rule);
+  padding: 10px 12px;
+}
+
+html body:has(.replay-page) .replay-index .bookmarks summary {
+  color: #f2d69c;
+}
+
+html body:has(.replay-page) .replay-index .marks button {
+  background: none;
+  border: 0;
+  border-bottom: 1px solid #90b2c72e;
+  font-size: 13px;
+  color: #c2d0d9;
+}
+
+html body:has(.replay-page) .replay-index .marks button[aria-pressed=true] {
+  background: #23505b7a;
+  color: var(--report-cyan);
+}
+
+html body:has(.replay-page) .replay-index .replay-index-events button {
+  min-height: 50px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #0b172581;
+  border: 0;
+  border-left: 2px solid #77c5cc90;
+}
+
+html body:has(.replay-page) .replay-index .replay-index-events button small {
+  color: var(--report-muted);
+}
+
+html body:has(.replay-page) .replay-index .replay-index-filters {
+  grid-template-columns: 1fr 1fr 1.55fr;
+}
+
+html body:has(.replay-page) .replay-index .replay-index-search {
+  grid-column: auto;
+}
+
+html body:has(.replay-page) .replay-mobile-blocked {
+  background: var(--report-night);
+  text-align: center;
+  gap: 14px;
+  padding: 15px;
+  grid-template-columns: auto auto;
+}
+
+html body:has(.replay-page) .replay-mobile-blocked:before {
+  content: 'REPLAY';
+  display: grid;
+  place-items: center;
+  grid-column: 1/-1;
+  text-shadow: 0 2px 4px #000;
+  font: 700 13px Georgia;
+  letter-spacing: .16em;
+  height: 115px;
+  color: #f9ddb1;
+  background: radial-gradient(circle,#0d2236 9%,transparent 27%),var(--report-dial) center/contain no-repeat;
+}
+
+html body:has(.replay-page) .replay-mobile-blocked :is(p,small) {
+  grid-column: 1/-1;
+}
+
+html body:has(.replay-page) .replay-mobile-blocked p {
+  color: #f4ddb0;
+  font-size: 22px;
+}
+
+html body:has(.replay-page) .replay-mobile-blocked small {
+  margin-bottom: 13px;
+  line-height: 1.75;
+  font-size: 13px;
+  color: var(--report-muted);
+}
+
+@media(max-height:480px) {
+  html body:has(.replay-page) .replay-mobile-blocked:before {
+    height: 85px;
+  }
+}
+
+html body:has(.replay-page) .replay-index header:after {
+  content: none;
+}
+
+@media(max-width:1050px) {
+  html body:has(.replay-page) .replay-controls {
+    gap: 4px;
+    padding-inline: 11px;
+  }
+  html body:has(.replay-page) .replay-controls button.play {
+    min-width: 68px;
+  }
+  html body:has(.replay-page) .replay-controls small {
+    margin-inline: 2px;
+    font-size: 13px;
+  }
+  html body:has(.replay-page) .replay-route-controls button {
+    padding-inline: 10px;
+  }
+  html body:has(.replay-page) .replay-route-controls span {
+    max-width: 190px;
+  }
+}
+
+html body:has(.replay-page) .replay-controls {
+  z-index: var(--l12-battle-fixed-controls-z,5100);
+  box-sizing: border-box;
+}
+
+html body:has(.replay-page) .replay-controls button.play {
+  background: var(--report-fill);
+  color: #282113;
+  border-color: #f2cc86;
+}
+
+html body:has(.replay-page) .replay-route-controls {
+  z-index: calc(var(--l12-battle-fixed-controls-z,5100) + 1);
+  box-sizing: border-box;
+}
+
+html body:has(.replay-page) .replay-index {
+  z-index: calc(var(--l12-battle-fixed-controls-z,5100) + 2);
+}
+
+html body:has(.replay-page) .replay-index .replay-index-events button[aria-current=step] {
+  background: #214758;
+  box-shadow: inset 3px 0 #70d4d9;
+}
+
+html body:has(.replay-page) .replay-controls .speed.active {
+  background: linear-gradient(transparent,#bd924935);
+  color: var(--report-gold);
+}
+
+html body:has(.replay-page) .replay-controls .step-line {
+  pointer-events: none;
+}
+
+#app .game-page.replay-page .board-viewport:not([data-table]) {
+  bottom: 72px;
+  height: calc(100dvh - 72px);
+}
+
+@media (min-width:1000px) and (min-height:700px) {
+  html:not([data-l12-battle-portrait]):has(#app .replay-page .board-viewport.mobile-landscape-board[data-table]) #l12-landscape-teleports .mobile-card-inspector-handle-global,
+  body:has(#app .replay-page .mobile-landscape-board) > .mobile-card-inspector-handle-global {
+    bottom: 92px!important;
+    top: auto!important;
+    z-index: 5001!important;
+  }
+  html body #app .replay-page .mobile-landscape-board .right-rail {
+    display: flex!important;
+    flex-direction: column!important;
+  }
+  html body #app .replay-page .mobile-landscape-board .right-rail .record-log {
+    display: flex!important;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    background: none!important;
+    border: 0;
+    box-shadow: none;
+    font-size: 12px;
+    padding: 8px 7px;
+  }
+  html body #app .replay-page .mobile-landscape-board .record-log h3 {
+    font-size: 14px;
+    color: #f2dca6;
+    border-bottom: var(--report-rule);
+    padding-block: 8px;
+  }
+  html body #app .replay-page .mobile-landscape-board .record-log :is(p,div,li) {
+    line-height: 1.6;
+    font-size: 12px;
+  }
+}
+
+html body:has(.replay-page) .replay-controls {
+  flex-wrap: nowrap;
+}
+
+html body:has(.replay-page) .replay-index .step-jump input {
+  width: 70px;
+}
+
+html body:has(.replay-page) .replay-index button:focus-visible {
+  outline: 2px solid var(--report-gold);
+  outline-offset: -2px;
+}
+
+html body:has(.replay-page) .replay-route-controls span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html body:has(.replay-page) .replay-route-controls:not(:has(span)) {
+  width: auto;
+}
+
+@media(max-width:999px) {
+  html body:has(.replay-controls) .replay-route-controls span {
+    max-width: 12vw;
+  }
+}

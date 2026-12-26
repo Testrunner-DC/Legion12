@@ -119,6 +119,7 @@ async function fixture(key, { match = summary(), replayDetail, json = false, sel
     './replayModel': model,
     './replayOutcome': outcome,
     './mobileViewport': { isMobileDeviceExperience: () => mobile, landscapeTeleportTarget: () => 'body' },
+    './RecordMatchup.vue': { __esModule: true, default: nullComponent },
     './site/VisibleDisasterSummary.vue': { __esModule: true, default: nullComponent },
     './game/GameBoard.vue': { __esModule: true, default: { props: ['game'], render() { return Vue.h('div', { class: 'actual-board-binding', 'data-phase': this.game.phase }, '只读棋盘替身') } } },
     './ReplayBookmarks.vue': { __esModule: true, default: nullComponent },

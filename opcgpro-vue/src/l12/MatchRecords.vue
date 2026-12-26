@@ -8,6 +8,7 @@ import {
 } from './replayModel'
 import { exportPlayerReplayBlob } from './playerReplayArchive'
 import { isMobileDeviceExperience } from './mobileViewport'
+import RecordMatchup from './RecordMatchup.vue'
 import VisibleDisasterSummary from './site/VisibleDisasterSummary.vue'
 
 const router = useRouter()
@@ -244,6 +245,11 @@ function durationLabel(match: MatchSummary) {
   return `${minutes}:${String(seconds % 60).padStart(2, '0')}`
 }
 
+function wonByViewer(match: MatchSummary) {
+  const outcome = recordedMatchOutcome(match)
+  return outcome.kind === 'decided'
+    && (outcome.winner === 0 ? match.player0 : match.player1) === platformState.account?.username
+}
 function resultLabel(match: MatchSummary) {
   const outcome = recordedMatchOutcome(match)
   if (outcome.kind === 'ongoing') return '进行中'
@@ -282,7 +288,7 @@ function resultLabel(match: MatchSummary) {
         </div>
         <div ref="list" class="records-list" :aria-busy="loading">
           <button v-for="match in visibleMatches" :key="match.matchId" :aria-pressed="selected?.matchId === match.matchId"
-            :class="{ selected: selected?.matchId === match.matchId }" @click="selectMatch(match)">
+            :class="{ selected: selected?.matchId === match.matchId, won: wonByViewer(match) }" @click="selectMatch(match)">
             <span><b>{{ match.player0 }}</b><em>VS</em><b>{{ match.player1 }}</b></span>
             <small class="record-masters">{{ masterLabel(match.master0) }} · {{ masterLabel(match.master1) }}</small>
             <small class="record-meta"><strong>{{ modeLabel(match) }}</strong><time>{{ dateLabel(match.startedUtc) }}</time>{{ durationLabel(match) }} · {{ match.commandCount }} 条回放记录</small>
@@ -308,6 +314,7 @@ function resultLabel(match: MatchSummary) {
           <code>{{ selected.matchId.slice(0, 12) }}</code>
           <button class="back-to-list" @click="focusList">返回列表</button>
         </header>
+        <RecordMatchup :match="selected" />
         <section class="record-launch">
           <div class="record-summary-grid">
             <span><small>对局模式</small><b>{{ modeLabel(selected) }}</b></span>
@@ -404,3 +411,4 @@ function resultLabel(match: MatchSummary) {
   .record-launch button{width:auto}
 }
 </style>
+<style src="./matchRecords.css"></style>

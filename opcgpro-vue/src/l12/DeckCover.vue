@@ -93,7 +93,7 @@ function rejectMasterBanner() {
     <div class="deck-cover__cards" aria-hidden="true">
       <div v-for="card in cards" :key="card.id" class="deck-cover__card"
         :class="`deck-cover__card--${card.cardType}`">
-        <CardImage :card-id="card.id" :legacy-url="card.imageUrl" alt="" intent="thumb" fit="contain"/>
+        <CardImage :card-id="card.id" alt="" intent="thumb" fit="contain"/>
       </div>
     </div>
     <div class="deck-cover__copy">

@@ -127,7 +127,7 @@ function renderRecords(render, deckNames, exporting = false) {
     canUseSelectedReplay: true, mobileReplayBlocked: false,
     importReplay: noop, openReplayImport: noop, exportReplay: noop, loadMatches: noop,
     selectMatch: noop, playSelected: noop, dateLabel: () => '10月08日 16:00',
-    durationLabel: () => '10:00', resultLabel: () => '甲 胜',
+    durationLabel: () => '10:00', wonByViewer: () => true, resultLabel: () => '甲 胜',
   }, [])
 }
 

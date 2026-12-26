@@ -497,13 +497,14 @@ function openReplayFeedback() {
 
       <div v-if="currentGame" class="replay-controls" aria-label="回放控制">
         <button :disabled="atFirst || replayPresentationBusy" @click="previous">上一步</button>
-        <button class="play" @click="toggle">{{ playing ? '暂停' : '播放' }}</button>
+        <button class="play" :class="{ playing }" @click="toggle">{{ playing ? '暂停' : '播放' }}</button>
         <button :disabled="atLast || replayPresentationBusy || Boolean(replayIssue?.terminal)" @click="next">{{ replayBuffering ? '缓冲中' : '下一步' }}</button>
         <div class="replay-speeds" role="group" aria-label="播放倍速">
           <button v-for="speed in ([1, 2, 3] as const)" :key="speed" class="speed" :aria-label="speed + ' 倍速'" :class="{ active: playbackSpeed === speed }" :aria-pressed="playbackSpeed === speed" @click="setPlaybackSpeed(speed)">{{ speed.toFixed(1) }}</button>
         </div>
         <small>步骤 {{ selectedStep + 1 }} / {{ totalSteps }}<template v-if="archive"> · 分页</template></small>
         <button :aria-expanded="indexOpen" aria-controls="replay-index" @click="openIndex">回放定位</button>
+        <i aria-hidden="true" class="step-line" :style="{ '--step': ((selectedStep + 1) / Math.max(1, totalSteps)) * 100 + '%' }" />
       </div>
 
       <section v-if="currentGame && indexOpen" id="replay-index" class="replay-index" aria-label="回放定位" @keydown.esc="closeIndex">
@@ -622,27 +623,5 @@ function openReplayFeedback() {
 .replay-loading small{color:#a5b6bb;font-weight:400}
 .replay-loading .choose-file{min-width:160px;min-height:44px;margin-top:10px}
 .replay-loading .choose-file:hover{color:#231b0d;filter:brightness(1.1)}
-/* Tablet replays have a free action rail. Keep controls off both hands. */
-:global(body:has(.replay-page .mobile-landscape-board) .replay-controls),
-:global(body:has(.replay-page .mobile-landscape-board) .replay-route-controls){
-  display:grid;left:auto;right:6px;width:132px;box-sizing:border-box;gap:4px;padding:5px;grid-template-columns:minmax(0,1fr)
-}
-:global(body:has(.replay-page .mobile-landscape-board) .replay-route-controls span){
-  white-space:normal;overflow-wrap:anywhere;font-size:12px;line-height:1.5
-}
-:global(body:has(.replay-page .mobile-landscape-board) .replay-route-controls button){
-  padding-inline:3px
-}
-:global(body:has(.replay-page .mobile-landscape-board) .replay-speeds){
-  justify-content:center;border:0;padding:0;margin:0
-}
-:global(body:has(.replay-page .mobile-landscape-board) .replay-controls .speed){
-  font-size:12px;padding-inline:4px
-}
-:global(body:has(.replay-page .mobile-landscape-board) .replay-controls small){
-  padding:5px 0;font-size:12px
-}
-:global(body:has(.replay-page .mobile-landscape-board) .replay-index){
-  left:auto;right:146px;bottom:14px;max-height:calc(100dvh - 28px)
-}
 </style>
+<style src="./replayControls.css"></style>

@@ -943,6 +943,7 @@ async function copyRoomCode() {
           <button v-if="changingFaction" :disabled="factionSaving" @click="changingFaction = false">返回，不更改</button>
           <div>
             <button v-for="faction in ranked.config.factions" :key="faction.id" :style="{ '--accent': faction.color }"
+              :aria-current="currentFaction?.id === faction.id ? 'true' : undefined"
               :disabled="factionSaving || faction.name === ranked.profile.faction || faction.id === ranked.profile.faction"
               @click="chooseFaction(faction.id)">
               <i aria-hidden="true" class="faction-mark" :style="{ maskImage: `url(${rankedArt['./' + faction.id + '.svg']})` }"></i>
