@@ -10,9 +10,9 @@ const goal = computed(() => {
     && (c.currentCost ?? c.playCost ?? c.cost ?? Infinity) <= available)
   switch (props.tutorial.stepId) {
     case 'preparation-initiative': return ['决定先后手', '先攻首回合不抽牌，只追加 1 张士气。', '选择先攻或后攻。']
-    case 'preparation-ban': return ['禁用一张天灾', '禁用的天灾不会在本局出现。', '选一张想排除的天灾，确认选择。']
-    case 'preparation-reveal': return ['查看公开天灾', '它们会影响你接下来的选择。', '读完牌面，确认继续。']
-    case 'preparation-select': return ['选用一张天灾', '想想哪张天灾对你的阵容有利。', '点选后确认。']
+    case 'preparation-ban': return ['禁用一张天灾', '点上方记录可回看天灾效果。', '选一张想避开的天灾，再点「禁用」。']
+    case 'preparation-reveal': return ['查看公开天灾', '选天灾时可以回看这张牌。', '读完牌面，确认继续。']
+    case 'preparation-select': return ['选用一张天灾', '点上方公开的天灾，对照效果。', '选一张适合你阵容的天灾，再点「选用」。']
     case 'preparation-mulligan': return ['决定起手留哪些牌', '开局士气少，高费用的牌要等。', '选中想换的牌，再点「换掉」。不换就点「全部保留」。']
     case 'command-open': return ['完成自己的首回合', '可用费用 ' + available + ' 点。先想想要不要派兵。',
       unit ? '可以打出' + unit.name + '，也可直接结束回合。' : '点「结束回合」，留牌等下回合。']
@@ -35,4 +35,5 @@ watch(() => props.game.revision, () => { level.value = 0 })
 .command-goal{position:fixed;z-index:2147483631;box-sizing:border-box;top:4px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;justify-content:space-between;max-width:calc(var(--l12-viewport-width,100vw) - 218px);width:max-content;color:#f5eada;background:#0b1821f7;border:1px solid #8d7244;border-radius:5px;padding:0 0 0 12px;line-height:1.4;font-size:14px;pointer-events:auto}
 button{min-height:40px;min-width:54px;flex:none;border:0;border-left:1px solid #947949;background:#1d303a;color:#f6cd7b;font:inherit;cursor:pointer}
 @media(max-height:480px),(max-width:480px){.command-goal{top:1px;font-size:12px;padding-left:8px}button{min-height:36px}}
+:global(html:has([data-command-goal]) .l12-prompt-overlay.draft-open:not(.minimized)){padding-top:48px!important}
 </style>

@@ -594,7 +594,8 @@ try {
     const logicalWidth=await shell.evaluate(e=>e.clientWidth)
     assert(logicalWidth>=280,'Readable guide width '+label)
     if(await shell.getAttribute('data-tutorial-scene')==='preparation'&&viewport.width<1000) {
-      const promptBounds=await page.locator('.l12-prompt-overlay:not(.minimized) .prompt-panel').boundingBox()
+      const promptBounds=await page.locator(
+        '.l12-prompt-overlay:not(.minimized) :is(.prompt-panel,.disaster-stage,.opening-presentation .opening-action,[data-tutorial-action="keep-all-mulligan"]):visible').boundingBox()
       assert(promptBounds,'The actual preparation choices remain visible')
       const overlapX=Math.min(bounds.x+bounds.width,promptBounds.x+promptBounds.width)-Math.max(bounds.x,promptBounds.x)
       const overlapY=Math.min(bounds.y+bounds.height,promptBounds.y+promptBounds.height)-Math.max(bounds.y,promptBounds.y)
@@ -1076,8 +1077,8 @@ try {
       const prompt=state.prompts.find(p=>p.playerIndex===0)
       if(prompt?.kind.startsWith('disaster-')) {
         await page.waitForFunction(()=>{
-          const images=[...document.querySelectorAll('.l12-prompt-overlay .l12-card-image__img')]
-          return images.length>0&&images.every(image=>image.complete&&image.naturalWidth>0&&!image.closest('.placeholder'))
+          const images=[...document.querySelectorAll('.l12-prompt-overlay .disaster-stage img')]
+          return images.length>0&&images.every(image=>image.complete&&image.naturalWidth>0&&!image.closest('.placeholder,[data-source="placeholder"]'))
         },null,{timeout:12000})
       }
       if(state.phase==='Mulligan'&&!state.self.mulliganDone) {

@@ -322,7 +322,7 @@ function fixture({ owner = 0, mobile = false, initial = frame(1, [], owner) } = 
   const view = { ...overlay, librarySearch: null, graveSearch: null, topReveal: null, counter: null, inlineConfirm: false, primaryChoices: computed(() => overlay.prompt.value?.validChoices ?? []),
     game: computed(() => props.game), setupClockPlayerIndex: owner, setupRoleLabel, setupRoleLabels,
     promptTitle: '合成响应', overlayTitle: '合成响应', minimizedTask: '展开响应', minimizedButtonText: '展开',
-    autoCloseMessage: '', isPreparation: false, isInitiative: false, isDisasterChoice: false,
+    autoCloseMessage: '', isPreparation: false, isInitiative: false, isDraft: false, isDisasterChoice: false,
     isInfoConfirm: false, isMulligan: false, inspectorVisible: false, reservePlacementDetailSpace: false,
     reserveMulliganDetailSpace: false, mobileLayout: mobile, hasCardChoices: false, isSingleCardRow: false,
     isEffectDecision: false, isEffectOptionList: false, choiceConsequence: () => '', triggerOrderHint: () => '',

@@ -82,6 +82,7 @@ type DomState = {
   responsePlayButton: boolean
   responseAvailableSlots: boolean
   responseChoiceId: string | undefined
+  draftAction: 'return' | 'confirm' | null
   responseArtifactAbility: boolean
 }
 
@@ -104,6 +105,7 @@ const emptyDomState: DomState = {
   responsePlayButton: false,
   responseAvailableSlots: false,
   responseChoiceId: undefined,
+  draftAction: null,
   responseArtifactAbility: false,
 }
 const domState = ref<DomState>({ ...emptyDomState })
@@ -158,6 +160,10 @@ function scanDomState(): DomState {
     responseChoiceId: document.querySelector<HTMLElement>(
       `${responsePrefix} [data-tutorial-choice][aria-pressed="true"],${responsePrefix} [data-tutorial-choice].selected`,
     )?.dataset.tutorialChoice,
+    // A selected disaster may be on another page. Follow the live action instead of a visible tile.
+    draftAction: !preparing.value ? null
+      : queryExists(`${responsePrefix} [data-tutorial-action="return-draft"]`) ? 'return'
+      : queryExists(`${responsePrefix} .disaster-stage [data-tutorial-action="confirm-prompt"]:enabled`) ? 'confirm' : null,
     responseArtifactAbility: Boolean(responseFacts.value.artifactId && queryExists(`[data-tutorial-ability="artifactSearch"][data-tutorial-card-instance="${cssAttributeValue(responseFacts.value.artifactId)}"]`)),
   }
 }
@@ -280,7 +286,8 @@ function combatGuide(): GuideView {
 }
 
 const actionGuide = computed<GuideView>(() => {
-  if (props.tutorial.lessonId === 'preparation') return preparationAction(props.game, Boolean(domState.value.responseChoiceId))
+  if (props.tutorial.lessonId === 'preparation') return preparationAction(props.game,
+    domState.value.draftAction === 'confirm' || Boolean(domState.value.responseChoiceId), domState.value.draftAction === 'return')
   if (props.tutorial.lessonId === 'finale') return finaleAction(props.game, {
     selected: domState.value.selectedPractice, attackButton: domState.value.attackButton, targetMaster: domState.value.targetMaster,
   })
@@ -693,8 +700,21 @@ onBeforeUnmount(() => {
 .preparation-restore{position:fixed;z-index:2147483635;top:6px;left:92px;min-height:38px;min-width:96px;pointer-events:auto}
 .preparation-detail{display:none}
 @media (max-height:380px),(max-width:380px) {
-  :global(html[data-l12-mobile=true] #l12-landscape-teleports > .tutorial-guidance-shell[data-tutorial-scene=preparation]){left:88px;top:1px;width:calc(var(--l12-viewport-width,100vw) - 204px);max-width:none;max-height:38px}
+  :global(html[data-l12-mobile=true] #l12-landscape-teleports > .tutorial-guidance-shell[data-tutorial-scene=preparation]){left:88px;top:1px;width:calc(var(--l12-viewport-width,100vw) - 204px);max-width:none;max-height:38px;container:preparation-guide / inline-size}
   :global(html[data-l12-mobile=true] #l12-landscape-teleports:has(.tutorial-guidance-shell[data-tutorial-scene=preparation]) .l12-prompt-overlay:not(.minimized)){padding-left:88px!important;padding-right:122px!important;padding-top:42px!important}
+}
+/* The draft needs the full logical width for history, candidates and detail. */
+:global(html[data-l12-mobile=true] #l12-landscape-teleports:has(.draft-open) > .tutorial-guidance-shell[data-tutorial-scene=preparation]){
+  left:88px;top:1px;width:calc(var(--l12-viewport-width,100vw) - 220px);max-width:none;max-height:38px;
+  container:preparation-guide / inline-size;
+}
+:global(html[data-l12-mobile=true] #l12-landscape-teleports:has(.tutorial-guidance-shell[data-tutorial-scene=preparation],.preparation-restore) .l12-prompt-overlay.draft-open:not(.minimized)){
+  padding:44px 0 0!important;
+}
+:global(html:not([data-l12-mobile=true]):has(.tutorial-guidance-shell[data-tutorial-scene=preparation]) .l12-prompt-overlay.draft-open:not(.minimized)){
+  padding-right:334px!important;
+}
+@container preparation-guide (min-width:0px) {
   .tutorial-guidance-shell[data-tutorial-scene=preparation] .tutorial-guidance{display:flex;align-items:center;gap:4px;height:38px;padding:0 4px}
   .tutorial-guidance-shell[data-tutorial-scene=preparation] header{display:contents}
   .tutorial-guidance-shell[data-tutorial-scene=preparation] :is(header small,.tutorial-secondary-actions){display:none}

@@ -9,6 +9,7 @@ const props = defineProps<{
   roleLabel?: string
   showAllActing?: boolean
   mulligan?: boolean
+  compactDraft?: boolean
   playerLabels?: Record<number, string>
 }>()
 
@@ -43,7 +44,8 @@ function formatClock(value: number) {
     data-ui-contract="ranked-setup-decision-clock" role="timer" aria-live="off">
     <div v-for="entry in clock.entries" :key="entry.playerIndex" class="setup-clock-entry"
       :class="{ urgent: !clock.paused && entry.remaining > 0 && entry.remaining <= 10000 }" :data-clock-player="entry.playerIndex">
-      <span v-if="!mulligan">{{ playerLabels?.[entry.playerIndex] || roleLabel || '准备步骤' }} · 本次剩余</span>
+      <span v-if="compactDraft" :class="{ 'clock-role-only': clock.entries.length === 1 }">{{ playerLabels?.[entry.playerIndex] || roleLabel }}</span>
+      <span v-else-if="!mulligan">{{ playerLabels?.[entry.playerIndex] || roleLabel || '准备步骤' }} · 本次剩余</span>
       <strong>{{ formatClock(entry.remaining) }}</strong>
       <em v-if="!clock.paused && !entry.connected">断线时继续计时</em>
       <em v-else-if="!clock.paused && entry.remaining === 0">等待服务器处理</em>

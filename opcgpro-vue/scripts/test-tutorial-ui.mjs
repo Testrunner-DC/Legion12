@@ -59,6 +59,10 @@ const boundSources = ['opcgpro-vue/src/App.vue','opcgpro-vue/src/l12/GamePage.vu
 boundSources.push('opcgpro-vue/src/l12/tutorial/TutorialTrial.vue','opcgpro-vue/src/l12/tutorial/tutorialFinalChapter.ts',
   'opcgpro-vue/src/l12/tutorial/TutorialCommand.vue','服务端WebSocket/TwelveLegions/L12RoomManager.CommandLesson.cs',
   '服务端WebSocket/TwelveLegions/L12RoomManager.Ambush.cs')
+if (process.env.L12_TUTORIAL_PRACTICE==='preparation') {
+  boundSources.push(...['DisasterDraft.vue','DisasterDraft.css','DisasterDraftFace.vue','disasterDraft.ts',
+    'SetupDecisionClock.vue','PromptOverlay.vue'].map(name=>'opcgpro-vue/src/l12/game/'+name))
+}
 const hashes = () => Object.fromEntries(boundSources.map(name=>[name,crypto.createHash('sha256').update(fs.readFileSync(path.join(repo,name))).digest('hex').toUpperCase()]))
 boundSources.push('opcgpro-vue/src/l12/tutorial/tutorialResponseGuidance.ts','opcgpro-vue/src/l12/game/BattleOverlayPortal.vue',
   'opcgpro-vue/src/l12/notifications/browserNotifications.ts','opcgpro-vue/src/l12/notifications/realtimeNotificationPolicy.ts',
@@ -469,7 +473,7 @@ try {
     if(await shell.getAttribute('data-tutorial-scene')==='preparation') {
       const stage=page.locator('.l12-prompt-overlay:not(.minimized) .opening-presentation .opening-action:visible')
       const keep=page.locator('[data-tutorial-action="keep-all-mulligan"]:visible')
-      const promptBounds=await (await stage.count()?stage:await keep.count()?keep:page.locator('.l12-prompt-overlay:not(.minimized) .prompt-panel')).boundingBox()
+      const promptBounds=await (await stage.count()?stage:await keep.count()?keep:page.locator('.l12-prompt-overlay:not(.minimized) :is(.prompt-panel,.disaster-stage)')).boundingBox()
       assert(promptBounds,'The actual preparation choices remain visible')
       const overlapX=Math.min(bounds.x+bounds.width,promptBounds.x+promptBounds.width)-Math.max(bounds.x,promptBounds.x)
       const overlapY=Math.min(bounds.y+bounds.height,promptBounds.y+promptBounds.height)-Math.max(bounds.y,promptBounds.y)
@@ -566,14 +570,14 @@ try {
   const practice=process.env.L12_TUTORIAL_PRACTICE
   const screen=process.env.L12_TUTORIAL_SIZE||'844x390'
   if(practice) {
-    assert(practice==='campaign')
+    assert(practice==='campaign'||practice==='preparation')
     assert(['1366x768','844x390','390x844','667x375','568x320'].includes(screen))
     assert(!firstChapterOnly&&!effectSliceOnly&&process.env.L12_NOTIFICATION_SETTINGS_ONLY!=='1'&&process.env.L12_TUTORIAL_VISUAL_SLICE_ONLY!=='1')
   }
   const [width,height]=screen.split('x').map(Number)
   const settingsOnly=process.env.L12_NOTIFICATION_SETTINGS_ONLY==='1'
   const visualSliceOnly=process.env.L12_TUTORIAL_VISUAL_SLICE_ONLY==='1'
-  report.mode=settingsOnly?'actual-settings-only':visualSliceOnly?'real-component-visual-slice':effectSliceOnly?'mobile-effect-full-chain-slice':firstChapterOnly?'first-act-victory':'five-act-campaign'
+  report.mode=practice==='preparation'?'preparation-only':settingsOnly?'actual-settings-only':visualSliceOnly?'real-component-visual-slice':effectSliceOnly?'mobile-effect-full-chain-slice':firstChapterOnly?'first-act-victory':'five-act-campaign'
   async function inspectNotificationSettings(viewport) {
     assert.equal(await page.evaluate(()=>window.__notificationQA.requests),viewport.width===1366?0:1,
       'Permission must not be requested by import, connection, route changes or teaching')
@@ -606,6 +610,12 @@ try {
   for(const viewport of (effectSliceOnly ? effectViewports : [{width,height}])) {
     await page.setViewportSize(viewport)
     if(settingsOnly){await inspectNotificationSettings(viewport);report.cases.push({viewport,scope:'settings-only; no gameplay'});continue}
+    if (practice==='preparation') {
+      const {playPreparation}=await import('./tutorial-preparation-play.mjs')
+      const capture=label=>page.screenshot({path:path.join(out,viewport.width+'-'+label+'.png')})
+      await playPreparation({page,viewport,report,waitState,observe,tap,pause,guide,inspectGuide,readScene,choosePromptCard,capture})
+      continue
+    }
     const chapter={viewport,scenes:[]}
     const interruptions=viewport.width===667
     const action=async name=>tap(page.getByRole('button',{name,exact:true}).filter({visible:true}).first(),name)

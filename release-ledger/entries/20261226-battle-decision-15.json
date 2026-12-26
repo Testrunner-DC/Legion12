@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "20261226-battle-decision-15",
+  "date": "2026-12-26",
+  "audience": "players",
+  "title": "天灾禁选",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "天灾禁选时，点上方已公开的天灾可回看效果，选用时还能与暂选天灾对照。候选较多时可以翻页，手机上也能横滑。收起界面查看战场后，页码和选择都会保留。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/DisasterDraft.css",
+        "opcgpro-vue/src/l12/game/DisasterDraft.vue",
+        "opcgpro-vue/src/l12/game/DisasterDraftFace.vue",
+        "opcgpro-vue/src/l12/game/disasterDraft.ts",
+        "opcgpro-vue/src/l12/game/PromptOverlay.vue",
+        "opcgpro-vue/src/l12/game/SetupDecisionClock.vue",
+        "opcgpro-vue/src/l12/tutorial/TutorialCommand.vue",
+        "opcgpro-vue/src/l12/tutorial/TutorialGuidanceOverlay.vue",
+        "opcgpro-vue/src/l12/tutorial/tutorialFinalChapter.ts"
+      ]
+    }
+  ]
+}

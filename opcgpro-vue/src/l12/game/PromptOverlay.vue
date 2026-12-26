@@ -7,6 +7,7 @@ const mobileDock = useMobileBattleDock()
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Card, DisasterCardView, GameState, Prompt } from '../types'
 import { isHorizontalCardType } from '../cardPresentation'
+import DisasterDraft from './DisasterDraft.vue'
 import OpeningFaceoff from './OpeningFaceoff.vue'
 import { openingKey, openingIntroDurationMs, openingProgress } from '../openingChannel'
 import { captureDialogOpener, handleDialogKeydown, restoreDialogOpener } from '../site/bugFeedbackEntry'
@@ -97,6 +98,8 @@ const passiveWaiting = computed(() => Boolean(!prompt.value && !isDisasterPrepar
   && (waitingPrompt.value || waitingDefense.value)))
 const isPreparation = computed(() => isDisasterPreparation.value || ['initiative', 'disaster-ban', 'disaster-pick', 'disaster-reveal', 'mulligan'].includes(displayKind.value))
 const isInitiative = computed(() => displayKind.value === 'initiative')
+const isDraft = computed(() => isDisasterPreparation.value
+  && ['disaster-ban', 'disaster-pick', 'disaster-reveal'].includes(displayKind.value))
 const isDisasterChoice = computed(() => ['disaster-ban', 'disaster-pick'].includes(prompt.value?.kind ?? ''))
 // D1 step 2a: publish the inline-confirm verdict so the rendering switch can be
 // validated against real game state before it takes over the layout.
@@ -164,7 +167,7 @@ watch(minimized, folded => {
 const PROMPT_FOCUSABLE = 'button:not(:disabled),summary,a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])'
 function onPromptKeydown(event: KeyboardEvent) {
   if (!visible.value || minimized.value) return
-  const panel = document.querySelector<HTMLElement>('.l12-prompt-overlay :is(.prompt-panel,.library-stage,.grave-stage,.reveal-stage,.mulligan-stage)')
+  const panel = document.querySelector<HTMLElement>('.l12-prompt-overlay :is(.prompt-panel,.library-stage,.grave-stage,.reveal-stage,.mulligan-stage,.disaster-stage)')
   if (event.key === 'Tab' && panel) {
     // Deliberately non-modal: card inspection stays available while deciding, so
     // the dialog only keeps Tab from escaping to the page behind it.
@@ -196,9 +199,9 @@ async function expandPrompt() {
 }
 // Give the dialog a neutral starting point. Focusing an option here would preview it.
 watch([() => prompt.value?.promptId, visible, minimized, isMulligan], async () => {
-  if (!visible.value || minimized.value || (!prompt.value && !isMulligan.value) || typeof document === 'undefined') return
+  if (!visible.value || minimized.value || (!prompt.value && !isMulligan.value && !isDraft.value) || typeof document === 'undefined') return
   await nextTick()
-  const panel = document.querySelector<HTMLElement>('.l12-prompt-overlay :is(.prompt-choice-panel,.library-stage,.grave-stage,.reveal-stage,.mulligan-stage)')
+  const panel = document.querySelector<HTMLElement>('.l12-prompt-overlay :is(.prompt-choice-panel,.library-stage,.grave-stage,.reveal-stage,.mulligan-stage,.disaster-stage)')
   if (panel && !panel.contains(document.activeElement) && !document.querySelector('.mobile-card-inspector :focus'))
     panel.focus({ preventScroll: true })
 }, { immediate: true })
@@ -423,6 +426,9 @@ onMounted(() => {
 })
 
 watch(() => JSON.stringify([
+  props.game.phase === 'DisasterPreparation'
+    ? [props.game.matchId, props.game.you, prompt.value?.kind, prompt.value?.playerIndex,
+      props.game.waitingPrompt?.kind, props.game.waitingPrompt?.playerIndex, props.readOnly] : null,
   prompt.value?.promptId ?? '',
   prompt.value?.activationId ?? '',
   prompt.value?.step ?? -1,
@@ -1165,6 +1171,8 @@ watch(() => props.dockHost, (host, _, cleanup) => {
 }, { immediate: true, flush: 'post' })
 onMounted(measurePromptDock)
 const minimizedTask = computed(() => {
+  if (isDraft.value) return !prompt.value ? waitingText() : prompt.value.kind === 'disaster-reveal'
+    ? '随机公开天灾' : (prompt.value.kind === 'disaster-ban' ? '禁用' : '选用') + ' · 已选 ' + activeSelected.value.length + '/' + prompt.value.maxChoose
   if (!prompt.value) return isMulligan.value
     ? props.mulliganSelectedIds.length ? `调度：已选 ${props.mulliganSelectedIds.length} 张待换` : '调度：尚未选牌'
     : overlayTitle.value
@@ -1174,6 +1182,7 @@ const minimizedTask = computed(() => {
     prompt.value.presentation?.paymentSummary?.trim()].filter(Boolean).join('；')
 })
 const minimizedMobileLabel = computed(() => {
+  if (isDraft.value) return '天灾\n禁选'
   if (isMulligan.value)
     return props.mulliganSelectedIds.length ? `已选\n${props.mulliganSelectedIds.length}张` : '展开\n调度'
   const current = prompt.value
@@ -1217,6 +1226,8 @@ function setupRoleLabel(playerIndex: number | null) {
   if (isInitiative.value) return !diceSettled.value ? '先后手选择' : playerIndex === props.game.you ? '你正在选择先后手' : '对方正在选择先后手'
   return `${sideOf(props.game, props.game.firstPlayer) === sideOf(props.game, playerIndex) ? '先攻' : '后攻'}玩家准备`
 }
+const draftClockLabels = computed(() => Object.fromEntries(props.game.players.map(player =>
+  [player.playerIndex, sideOf(props.game, player.playerIndex) === sideOf(props.game, sandboxActorIndex.value) ? '我方' : '对方'])))
 const setupRoleLabels = computed(() => Object.fromEntries(props.game.players.map(player => [player.playerIndex, setupRoleLabel(player.playerIndex)])))
 const decisionEffectText = computed(() => {
   return prompt.value ? promptSituationCopy(prompt.value) : ''
@@ -1415,8 +1426,16 @@ function kindLabel() {
     <div v-if="visible && !counter" class="l12-prompt-overlay" :data-tutorial-prompt-id="prompt?.promptId" :data-inline-confirm="inlineConfirm ? 'true' : 'false'" :data-tutorial-prompt-kind="prompt?.kind"
       :style="dockActive ? dockStyle : undefined" @scroll.capture="onCardStripScroll" @wheel="onCardStripWheel"
       @pointerdown="onCardStripPointerDown" @pointermove="onCardStripPointerMove" @pointerup="endCardStripPointer" @pointercancel="endCardStripPointer"
-      :data-prompt-dock-reason="dockReason" :class="{ 'collection-overlay': librarySearch || graveSearch || topReveal, 'dock-left': dockActive, 'brief-decision': inlineConfirm && (dockActive || mobileLayout), 'inline-confirm': inlineConfirm, preparation: isPreparation, 'mulligan-open': isMulligan && !minimized, 'mulligan-folded': isMulligan && minimized && !mobileLayout, initiative: isInitiative, 'disaster-choice': isDisasterChoice, 'information-confirm': isInfoConfirm, waiting: !isInitiative && (waitingPrompt || (isMulliganPhase && !isMulligan)), 'passive-waiting': passiveWaiting, minimized: minimized && !passiveWaiting, 'inspector-active': inspectorVisible || reservePlacementDetailSpace || reserveMulliganDetailSpace, 'mobile-safe-overlay': mobileLayout && !passiveWaiting }">
-      <template v-if="librarySearch || graveSearch || topReveal || (minimized && !passiveWaiting)">
+      :data-prompt-dock-reason="dockReason" :class="{ 'collection-overlay': librarySearch || graveSearch || topReveal, 'dock-left': dockActive, 'brief-decision': inlineConfirm && (dockActive || mobileLayout), 'inline-confirm': inlineConfirm, preparation: isPreparation, 'draft-open': isDraft && !minimized, 'mulligan-open': isMulligan && !minimized, 'mulligan-folded': isMulligan && minimized && !mobileLayout, initiative: isInitiative, 'disaster-choice': isDisasterChoice, 'information-confirm': isInfoConfirm, waiting: !isInitiative && (waitingPrompt || (isMulliganPhase && !isMulligan)), 'passive-waiting': passiveWaiting, minimized: minimized && !passiveWaiting, 'inspector-active': inspectorVisible || reservePlacementDetailSpace || reserveMulliganDetailSpace, 'mobile-safe-overlay': mobileLayout && !passiveWaiting }">
+      <template v-if="isDraft || librarySearch || graveSearch || topReveal || (minimized && !passiveWaiting)">
+        <DisasterDraft v-if="isDraft" v-show="!minimized"
+          :key="JSON.stringify([game.matchId, sandboxActorIndex, decisionKey(prompt), displayKind, waitingPrompt?.playerIndex, readOnly])"
+          :game="game" :viewer="sandboxActorIndex" :kind="displayKind" :prompt="prompt" :selected="activeSelected"
+          :busy="busy || l12State.pendingAction" :read-only="readOnly" :ready="isPromptSelectionSubmittable(prompt, activeSelected)"
+          @minimize="minimizePrompt" @toggle="toggle" @confirm="confirm">
+          <SetupDecisionClock v-if="!minimized" :player-index="setupClockPlayerIndex" :phase="game.phase" :ranked-clock="l12State.rankedClock"
+            :role-label="setupRoleLabel(setupClockPlayerIndex)" show-all-acting compact-draft :player-labels="draftClockLabels" />
+        </DisasterDraft>
         <TopCardReveal v-if="topReveal && prompt && !minimized" :key="decisionKey(prompt)"
           :face="topReveal.face" :source="topReveal.source" :actions="topReveal.actions"
           :busy="busy || l12State.pendingAction" :mobile="!!mobileLayout"
@@ -1890,6 +1909,10 @@ function kindLabel() {
 .initiative-resolution-message{position:fixed;z-index:2147483650;left:50%;top:50%;max-width:min(520px,calc(100vw - 32px));color:#fff2c7;font-size:clamp(32px,5vw,64px);font-weight:900;letter-spacing:.12em;text-align:center;text-shadow:0 3px 0 #201707,0 0 20px rgba(228,189,88,.65),0 12px 28px #000;transform:translate(-46%,-50%);pointer-events:none!important}.initiative-result-enter-active,.initiative-result-leave-active{transition:opacity calc(160ms * var(--l12-animation-scale,1)) ease,transform calc(160ms * var(--l12-animation-scale,1)) ease}.initiative-result-enter-from,.initiative-result-leave-to{opacity:0;transform:translate(-46%,-45%) scale(.96)}
 /* The overlay's content box excludes the desktop inspector. On rotated phones
    it follows the logical battlefield, including when the viewport changes. */
+.l12-prompt-overlay.draft-open:not(.mobile-safe-overlay) { z-index:3150!important }
+.l12-prompt-overlay.draft-open:not(.minimized) {
+  padding:0!important;overflow:hidden;backdrop-filter:blur(6px);background:transparent!important;
+}
 .l12-prompt-overlay.mulligan-open {
   container-type:size; padding:0!important;
   background:radial-gradient(ellipse at 50% 47%,#12272b8c,#050d13f5 86%)!important;

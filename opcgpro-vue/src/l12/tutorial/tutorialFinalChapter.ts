@@ -21,15 +21,15 @@ export function preparationDialogue(game: GameState): TutorialDialoguePage[] {
     case 'initiative': return [page('preparation-initiative', '决定先后手',
       '你赢了骰点。先攻首回合不抽牌，只追加1张士气。')]
     case 'disaster-ban': return [page('preparation-ban', '禁用一张天灾',
-      '不想遇到哪张天灾？禁用后，本局不会出现它。')]
+      '选一张想避开的天灾。点上方记录可回看效果。')]
     case 'disaster-reveal': return [page('preparation-reveal', '看清本局公开的天灾',
       '先看公开的天灾。确认后再选，不会立刻发动。')]
     case 'disaster-pick': return [page('preparation-pick', '选用一张天灾',
-      '选1张加入本局。哪张更适合嫦娥？')]
+      '点上方公开的天灾，对照效果，选一张适合嫦娥的。')]
     default: return []
   }
 }
-export function preparationAction(game: GameState, selected: boolean): TutorialDialoguePage {
+export function preparationAction(game: GameState, selected: boolean, reviewing = false): TutorialDialoguePage {
   const prompt = game.prompts?.find(item => item.playerIndex === game.you)
   if (game.phase === 'Mulligan') return page('preparation-mulligan-action', '确认起始手牌',
     '这次点「全部保留」。确认后，按正常回合流程补充资源。', {
@@ -37,8 +37,12 @@ export function preparationAction(game: GameState, selected: boolean): TutorialD
     })
   if (!prompt) return page('preparation-wait', '等待对方完成准备', '对方完成后，进入下一步。')
   const prefix = `[data-tutorial-prompt-id="${cssAttributeValue(prompt.promptId)}"]`
+  if (reviewing) return page('preparation-review-action', '回看天灾', '看完效果，返回当前选择。', {
+    selector: `${prefix} ${tutorialActionSelector('return-draft')}`, label: '返回当前选择', unavailable: '请展开天灾禁选。',
+  })
   if (prompt.kind === 'disaster-reveal' || selected) return page('preparation-confirm-action', '确认当前选择',
-    prompt.kind === 'disaster-reveal' ? '看过公开天灾后，点击确认。' : '核对高亮的选择，再点击确认。', {
+    prompt.kind === 'disaster-reveal' ? '看过公开天灾后，点击确认。'
+      : prompt.kind === 'disaster-ban' ? '核对牌名，点击「禁用」。' : '核对牌名，点击「选用」。', {
       selector: `${prefix} ${tutorialActionSelector('confirm-prompt')}`, label: '确认选择', unavailable: '请恢复当前选择面板。',
     })
   return page('preparation-choose-action', prompt.kind === 'initiative' ? '先攻或后攻 · 点选立即提交' : '选择一张天灾',

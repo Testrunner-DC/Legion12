@@ -28,7 +28,12 @@ export async function playPreparation({page, viewport, report, waitState, observ
         first=false
         const minimize=page.getByRole('button',{name:'最小化教学说明'})
         await tap(minimize,'minimize tutorial')
-        await tap(page.getByRole('button',{name:'展开教学说明'}),'restore tutorial')
+        const restore=page.getByRole('button',{name:'展开教学说明'})
+        await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='展开教学说明')
+        // On rotated touch screens the restore button replaces the full guide.
+        // Wait for a stable hit target and use its centre.
+        if(viewport.width<1000)await restore.tap()
+        else await tap(restore,'restore tutorial')
         await guide().waitFor()
         assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute('aria-label')),'最小化教学说明')
         const more=page.locator('.preparation-detail:visible')
@@ -44,7 +49,24 @@ export async function playPreparation({page, viewport, report, waitState, observ
         }
       }
       await inspectGuide(viewport,p.kind+' active')
+      const nextPage=page.locator('.disaster-stage .draft-next:visible:enabled')
+      const seen=new Set()
+      const collect=async()=>{
+        const before=seen.size
+        for(const id of await choices.evaluateAll(nodes=>nodes.map(n=>n.dataset.tutorialChoice)))seen.add(id)
+        assert(seen.size>before,'Each page must expose new tutorial choices')
+      }
+      await collect()
       for(const item of [firstCard,lastCard]){
+        // The live last locator follows pagination. Exercise the last offered
+        // instance even when only a fraction of the pool fits on the first page.
+        if(item===lastCard){
+          while(await nextPage.count()){
+            await tap(nextPage,'next disaster page')
+            await collect()
+          }
+          assert.deepEqual(seen,new Set(p.validChoices),'Every offered disaster is reachable')
+        }
         await tap(item,'select edge')
         assert(await control.isEnabled(),'confirm enabled')
         await tap(item,'deselect')

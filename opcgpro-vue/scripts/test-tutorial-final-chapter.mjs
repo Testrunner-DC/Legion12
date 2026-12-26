@@ -111,6 +111,15 @@ check('preparation includes real resource exceptions, disaster timing and actual
   assert.match(h.preparationDialogue({ ...game, phase: 'Mulligan' })[0].body, /40张主卡和8张士气/)
   assert.equal(h.preparationAction({ ...game, phase: 'Mulligan' }, false).anchor.selector, '[data-tutorial-action="keep-all-mulligan"]')
 })
+check('disaster guidance follows a retained choice or history, without submitting while reading', () => {
+  for (const kind of ['disaster-ban','disaster-pick','disaster-reveal']) {
+    const state = { ...game, prompts: [{ promptId: 'draft-1', playerIndex: 0, kind }] }
+    const panel = '[data-tutorial-prompt-id="draft-1"] '
+    assert.equal(h.preparationAction(state, true).anchor.selector, panel+'[data-tutorial-action="confirm-prompt"]')
+    assert.equal(h.preparationAction(state, true, true).anchor.selector, panel+'[data-tutorial-action="return-draft"]')
+    if (kind !== 'disaster-reveal') assert.equal(h.preparationAction(state, false).anchor.selector, panel+'[data-tutorial-choice]')
+  }
+})
 check('final chapter has one introduction and no repeated reading gate for each attack', () => {
   assert.equal(h.finaleDialogue('finale-ready', game).length, 1)
   assert.equal(h.finaleDialogue('attack', game).length, 0)
