@@ -118,11 +118,12 @@ const neutralLogView = computed(() => props.spectatorLiveView || props.refereeLi
 // Preserve the desktop hierarchy while allowing the whole board to become
 // genuinely denser on smaller canvases. Full inverse scaling made text remain
 // physically constant and therefore grow out of proportion to cards/zones.
+// Ordinary play and spectating share the same composition. Preserve dedicated
+// replay controls, team status bars and sandbox tools in their reserved areas.
+const fullTable = computed(() => !l12State.gmEnabled && !props.game.variant && props.replayPlaybackSpeed == null)
 const stageSize = computed(() => l12State.gmEnabled
   ? { width: 2304, height: 1296 }
-  // The two 350px battlefield halves plus their protected centre seam need 754px
-  // after the felt's own border and padding.  Keep that room in the outer stage
-  // rather than shrinking the six fixed battlefield cells.
+  : fullTable.value ? { width: 2048, height: 1152, fullTable: true }
   : { width: 2048, height: 1264 })
 const {
   scale,
@@ -2524,7 +2525,7 @@ function statusTexts(card: Card) {
     @operate="teamAction" @refresh="teamAction('refresh', team?.state.revision ?? 0)">
     <template #card="{ cardId }"><CardImage :card-id="cardId" :alt="cardId" intent="board" /></template>
   </VariantBoardBar>
-  <div class="board-viewport" :data-turn="mySideActive ? 'own' : 'rival'" :data-variant="game.variant?.variantId" :data-card-view="shortCards ? 'short' : 'full'"
+  <div class="board-viewport" :data-table="fullTable ? true : undefined" :data-turn="mySideActive ? 'own' : 'rival'" :data-variant="game.variant?.variantId" :data-card-view="shortCards ? 'short' : 'full'"
     @pointerdown.capture="holdCardDisplay" @dragstart="holdCardDisplay" :class="{ 'compact-viewport': compactViewport, 'mobile-landscape-board': mobileLandscapeViewport, 'read-only-board': readOnly, 'referee-both-hands': readOnly && refereeLiveView && showBothHands, 'gm-panel-docked': gmPanelOpen && !compactViewport, 'board-target-active': Boolean(gmPlacement || boardTargetPrompt), 'board-slot-active': Boolean(boardSlotPrompt), 'board-control-expanded': !boardControlMinimized && Boolean(gmPlacement || boardTargetPrompt || boardSlotPrompt), 'board-unavailable': boardInteractionSuspended }" :data-l12-battle-layout="mobileLandscapeViewport ? 'mobile' : 'desktop'" :data-l12-mobile-landscape="mobileLandscapeViewport ? 'true' : undefined" :data-l12-board-unavailable="boardInteractionSuspended ? 'true' : undefined">
     <MobileBattleDock v-if="mobileLandscapeViewport" :suspended="boardInteractionSuspended" />
     <Teleport :to="landscapeTeleportTarget()">
@@ -3528,3 +3529,5 @@ function statusTexts(card: Card) {
 <style src="./GameBoard.detail.css"></style>
 
 <style src="./battleTable.css"></style>
+<style src="./tableArt.css"></style>
+<style src="./tableCompact.css"></style>

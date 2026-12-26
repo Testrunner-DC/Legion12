@@ -1392,3 +1392,5 @@ watch(plazaPageCount, total => {
 </style>
 
 <style scoped src="../browseControls.css"></style>
+
+<style src="../collection.css"></style>

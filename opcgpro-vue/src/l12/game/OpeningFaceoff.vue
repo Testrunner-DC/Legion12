@@ -5,6 +5,7 @@ import type { CardAssetSource } from '../cardAssets'
 import type { OpeningPair, OpeningPlayer } from '../openingChannel'
 import { openingDiceLayout } from './openingDiceLayout'
 
+import { masterBackdrop } from '../masterBackdrop'
 import { battleScene } from '../battleScene'
 import { audioPreferences } from '../audioPreferences'
 import openingSound from '../../assets/l12/opening.wav'
@@ -153,7 +154,7 @@ onBeforeUnmount(releaseStem)
 <template>
   <div ref="openingStage" class="opening-faceoff" :class="{ loading, settled, skipped, ready }">
     <div class="opening-landscape" aria-hidden="true">
-      <i v-for="player in initiativePlayers" :key="player.playerIndex" :style="{ '--art': battleScene(player.faction) }" />
+      <i v-for="player in initiativePlayers" :key="player.playerIndex" :style="{ '--art': battleScene(player.faction), '--portrait': masterBackdrop(player.master.masterId) }" />
     </div>
     <article v-for="player in initiativePlayers" :key="identity(player)" class="opening-master-card"
       :class="{ mine: player.playerIndex === game.you, opponent: player.playerIndex !== game.you }"
@@ -235,5 +236,17 @@ onBeforeUnmount(releaseStem)
  59%{opacity:1;transform:translate3d(calc(-50% + var(--side-x) * .55 + var(--master-target-x) * .45 + 3cqw),calc(-50% + var(--side-y) * .55 + var(--master-target-y) * .45 - var(--s) * 5cqh),0) perspective(1500px) rotateZ(calc(var(--s) * -12deg)) rotateY(calc(var(--s) * 25deg)) scale(calc(.62 + var(--master-target-scale) * .45));animation-timing-function:ease-out}
  68.2%,100%{opacity:1;transform:translate3d(calc(-50% + var(--master-target-x)),calc(-50% + var(--master-target-y)),0) scale(var(--master-target-scale))}
  68.4%,100%{opacity:0}
+}
+/* The two backdrops share the card-flight clock and the existing skip state. */
+.opening-landscape i::after {
+  content:'';position:absolute;inset:0;
+  background:var(--portrait) left 32%/cover no-repeat;mix-blend-mode:luminosity;opacity:.39;
+  mask-image:linear-gradient(to right,#000 12%,transparent 54%);
+}
+.opening-landscape i:nth-child(2)::after {transform:scaleX(-1)}
+.opening-landscape::before {
+  content:'';position:absolute;inset:0;z-index:1;
+  background:radial-gradient(ellipse at 52% 48%,#ffe5bb5c,transparent 45%),
+    linear-gradient(170deg,#0711228a,transparent 37%,#e2e5f512 53%,#06142391 88%);
 }
 </style>

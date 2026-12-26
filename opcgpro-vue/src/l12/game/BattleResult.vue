@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { sideOf, opposingSeat } from '../variantAccess'
 import CardImage from '../CardImage.vue'
 import ResultLineup from './ResultLineup.vue'
+import { masterBackdrop } from '../masterBackdrop'
 import { battleScene } from '../battleScene'
 import ResultReview from './ResultReview.vue'
 import { audioPreferences, l12AnimationDuration } from '../audioPreferences'
@@ -185,7 +186,9 @@ onBeforeUnmount(() => {
   <section ref="report" class="battle-report" :class="{ teams: teamMatch }" :data-motion="audioPreferences.animation"
     @pointerdown.capture="stop" @focusin="stop">
     <div class="report-backdrop" aria-hidden="true"
-      :style="{ '--own-scene': battleScene(mine.faction), '--other-scene': battleScene(rival.faction) }" />
+      :style="{ '--own-scene': battleScene(mine.faction), '--other-scene': battleScene(rival.faction), '--portrait': masterBackdrop(mine.master.masterId) }">
+      <i class="report-portrait" /><i class="report-halo" />
+    </div>
     <ResultLineup v-if="teamMatch" :game="game" />
     <div v-else ref="card" class="report-flight" aria-hidden="true"
       @pointerenter="trackMouse" @pointermove="trackMouse" @pointerleave="resetTilt" @pointercancel="resetTilt">

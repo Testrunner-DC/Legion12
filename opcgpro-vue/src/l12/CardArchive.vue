@@ -510,7 +510,7 @@ function resetFilters() {
 
     <Teleport to="body">
       <div v-if="modalCard" class="archive-modal-backdrop" @click.self="closeDetail">
-        <section class="archive-modal" role="dialog" aria-modal="true" aria-labelledby="archive-modal-title" @keydown="onWindowKeydown">
+        <section class="archive-modal" :data-reader-faction="normalizeFactionKey(modalCard.faction)" role="dialog" aria-modal="true" aria-labelledby="archive-modal-title" @keydown="onWindowKeydown">
           <button ref="modalCloseButton" class="archive-modal-close" type="button" aria-label="关闭卡牌详情" @click="closeDetail">×</button>
           <CardDetailContent v-if="modalDetailCard" :card="modalDetailCard" layout="modal" title-id="archive-modal-title" focusable-copy>
             <template #image-overlay>
@@ -775,3 +775,5 @@ function resetFilters() {
 </style>
 
 <style scoped src="./browseControls.css"></style>
+
+<style src="./collection.css"></style>

@@ -2525,3 +2525,5 @@ onBeforeUnmount(() => window.removeEventListener('keydown', historyShortcut))
   .deck-builder-shell .mobile-card-detail .inspect-actions button{font-size:13px;padding-inline:2px}
 }
 </style>
+
+<style src="./collection.css"></style>

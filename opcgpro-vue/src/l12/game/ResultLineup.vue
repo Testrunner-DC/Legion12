@@ -58,10 +58,10 @@ const teams = computed(() => {
 }
 .report-squad {
   --accent:var(--cyan); align-self:center; min-width:0; text-align:center;
-  display:grid; grid-template-rows:min(39cqw, 58cqh) auto auto; gap:min(1.6cqh,1.6cqw);
-  translate:0 4cqh; text-shadow:0 1px 5px #040b15;
+  display:grid; grid-template-rows:min(41cqw, 58cqh) auto auto; gap:min(1.6cqh,1.6cqw);
+  translate:0 5cqh; text-shadow:0 1px 5px #040b15;
 }
-.away { --accent:var(--coral); translate:0 -4cqh }
+.away { --accent:var(--coral); translate:0 -5cqh }
 .report-tableau { position:relative; isolation:isolate; min-height:0 }
 .roster-card {
   position:absolute; height:82%; aspect-ratio:5/7; top:16%; right:46%; z-index:1;
@@ -73,7 +73,7 @@ const teams = computed(() => {
 .single .report-tableau .roster-card { inset:0 auto auto 50%; translate:-50% 0; height:96%; rotate:-4deg }
 .single.away .report-tableau .roster-card { rotate:5deg }
 .roster-card :deep(.l12-card-image) { display:block; width:100%; height:100%; border-radius:5% / 4%; overflow:hidden }
-.report-vs { position:absolute; top:43%; left:50%; translate:-50% -50%; color:#f7d697; font:bold italic min(4cqw,5cqh) Georgia }
+.report-vs { position:absolute; top:43%; left:50%; translate:-50% -50%; color:#f7d697; font-size:min(4cqw,5cqh); font-weight:800; font-style:italic }
 .roster-label,.report-member>div { display:flex; justify-content:center; gap:.5em; align-items:center }
 .roster-label { color:var(--accent); font-size:clamp(12px,2.3cqw,23px); letter-spacing:.08em }
 .roster-label:before,.roster-label:after { content:''; height:1px; background:linear-gradient(90deg,transparent,currentColor); flex:1; opacity:.6 }

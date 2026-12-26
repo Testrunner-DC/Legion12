@@ -693,6 +693,7 @@ onBeforeUnmount(() => {
             }"
             @click="handleSlot(row, slot, player.field[row][slot])" @keydown.enter.self.prevent="!$event.repeat && handleSlot(row, slot, player.field[row][slot])"
             @keydown.space.self.prevent="!$event.repeat && handleSlot(row, slot, player.field[row][slot])">
+            <i class="slot-engraving" aria-hidden="true"></i>
             <template v-if="player.field[row][slot]">
               <BattleDockPortal lane="context">
               <div v-if="fieldMenu && fieldMenu.card.instanceId === player.field[row][slot]!.instanceId"

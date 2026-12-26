@@ -694,3 +694,5 @@ function formatRate(value: number) { return `${(value * 100).toFixed(1)}%` }
   .deck-layout .curve { gap: 1px }
 }
 </style>
+
+<style src="../collection.css"></style>

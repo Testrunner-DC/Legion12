@@ -2,6 +2,7 @@ import { onBeforeUnmount, onMounted, ref, toValue, watch, type MaybeRefOrGetter,
 import { isMobileViewportExperience, visibleViewport } from '../mobileViewport'
 
 export type BattleStageSize = {
+  fullTable?: boolean
   width: number
   height: number
 }
@@ -15,6 +16,7 @@ export type BattleViewportLayout = {
 }
 
 type ResolveBattleViewportLayoutOptions = {
+  fullTable?: boolean
   viewportWidth: number
   viewportHeight: number
   stageWidth: number
@@ -40,7 +42,7 @@ export function resolveBattleViewportLayout(options: ResolveBattleViewportLayout
   const stageWidth = Math.max(1, options.stageWidth)
   const stageHeight = Math.max(1, options.stageHeight)
   const compact = viewportWidth < 820 || viewportHeight < 600
-  const availableHeight = Math.max(1, viewportHeight - SITE_AND_OVERFLOW_RESERVE)
+  const availableHeight = Math.max(1, viewportHeight - (options.fullTable ? 0 : SITE_AND_OVERFLOW_RESERVE))
   const availableWidth = Math.max(1, viewportWidth - (options.gmPanelOpen && !compact ? GM_PANEL_RESERVE : 0))
   // Desktop also scales upward. A hard cap at 1 left the 2048px design stage
   // stranded inside large and ultrawide viewports, making cards and labels
@@ -78,6 +80,7 @@ export function useBattleViewportLayout(options: UseBattleViewportLayoutOptions)
       viewportHeight: viewport.height,
       stageWidth: options.stageSize.value.width,
       stageHeight: options.stageSize.value.height,
+      fullTable: options.stageSize.value.fullTable,
       gmPanelOpen: toValue(options.gmPanelOpen),
       mobile,
     })

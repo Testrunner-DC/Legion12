@@ -219,3 +219,14 @@ footer { display:grid; gap:1em; min-height:15%; border-top:1px solid #9dbaca35; 
   .teams .report-round { font-size:.82em }
   .teams .report-actions button { min-height:34px }
 }
+
+.report-halo,.report-portrait {position:absolute;inset:0;pointer-events:none}
+.report-halo {background:url('../../assets/l12/scenes/dial.svg') 109% center / 69% auto no-repeat;opacity:.23}
+.report-portrait {
+  background:var(--portrait) left 32% / cover no-repeat;mix-blend-mode:luminosity;
+  opacity:.13;mask-image:linear-gradient(90deg,#000,transparent 48%);
+}
+@container (max-aspect-ratio:6/5) {
+  .report-halo {background-size:114% auto;background-position:center top}
+  .report-portrait {opacity:.07}
+}

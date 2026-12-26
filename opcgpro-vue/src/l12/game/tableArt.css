@@ -1,0 +1,240 @@
+/* Shared materials. The slot ornaments never intercept play or cover selection edges. */
+#app .board-viewport[data-turn] {
+  --edge:92 217 217;
+  --glaze:70 205 211;
+  --turn-color:#9aeee7;
+  --vault:url('../../assets/l12/scenes/vault.svg');
+  --dial:url('../../assets/l12/scenes/dial.svg');
+  --star:url('../../assets/l12/scenes/star.svg');
+  --corner:url('../../assets/l12/scenes/corner.svg');
+  --shade:linear-gradient(180deg,rgb(var(--glaze)/.19),rgb(var(--glaze)/.065) 38%,rgb(var(--glaze)/.09) 72%,rgb(var(--glaze)/.20)),radial-gradient(ellipse at 80% 55%,rgb(var(--glaze)/.095),transparent 65%);
+  background:linear-gradient(180deg,#060f1ccc,transparent 24%,#19223030 64%,#030914ca),var(--vault) center/cover,radial-gradient(ellipse at 43% 47%,#2e4658 0%,#142636 55%,#081420 85%);
+  box-shadow:inset 0 0 95px #0009;
+  &[data-turn="rival"] { --edge:240 132 128; --turn-color:#ffc0b4; --glaze:226 93 106 }
+  & .stage-layout>.board-rail { background:var(--shade); border-color:rgb(var(--edge)/.46) }
+  & .felt-board {
+    position:relative; isolation:isolate;
+    background:linear-gradient(178deg,#3f2430cc 0%,#1f2734aa 42%,#14243188 58%,#0d414ecc 100%),var(--vault) center/cover,#111e2d;
+    box-shadow:inset 0 0 70px #010815cc,0 18px 40px #01030aab,0 0 0 2px #04121c,0 0 0 3px #ae9972aa;
+    border:1px solid #06121b;
+  }
+  & .felt-board::before, & .felt-board::after {
+    content:"";position:absolute;pointer-events:none;z-index:-1;
+  }
+  & .felt-board::before {inset:0;background:var(--dial) center/61% auto no-repeat;opacity:.135}
+  & .felt-board::after {inset:5px;background:var(--corner) left top /12% auto no-repeat;box-shadow:inset 0 0 0 1px #deb77748}
+  & .battlefield-half {--wash:transparent;--tone:#164451;--shine:0deg;--frost:.09;
+    background:var(--wash);border-color:transparent;transition:box-shadow .45s,background-color .45s }
+  & .opponent-half {--tone:#68333c;--shine:180deg}
+  &[data-turn="own"] .my-half, &[data-turn="rival"] .opponent-half {
+    --wash:radial-gradient(ellipse at 50% 72%,rgb(var(--edge)/.12),transparent 74%),linear-gradient(var(--shine),rgb(var(--edge)/.18),rgb(var(--edge)/.04) 28%,rgb(var(--edge)/.04) 85%,rgb(var(--edge)/.11));
+    background:var(--wash);
+    box-shadow:inset 0 0 28px rgb(var(--edge)/.16),inset 0 -1px rgb(var(--edge)/.6);
+  }
+  & .board-midline-anchor {
+    transform:translateY(-50%);height:22px;pointer-events:none;
+    background:url('../../assets/l12/scenes/stars.svg') center /22% auto no-repeat,
+      linear-gradient(#ad8954,#443825 24%,#08111b 42%,#8c744e) left center/40% 4px no-repeat,
+      linear-gradient(#ad8954,#443825 24%,#08111b 42%,#8c744e) right center/40% 4px no-repeat;
+    box-shadow:none;filter:drop-shadow(0 2px 2px #020910);
+  }
+  & .board-midline-anchor::before,& .board-midline-anchor::after {
+    content:'';position:absolute;width:8px;height:8px;left:0;top:50%;background:#f6d59a;transform:translateY(-50%) rotate(45deg);
+    box-sizing:border-box;border:0;outline:0;box-shadow:0 0 0 2px #382c24,0 0 0 3px #b5925c;
+  }
+  & .board-midline-anchor::after {left:auto;right:0}
+  & .formation-slot {isolation:isolate;--cut:polygon(0 7%,7% 0,93% 0,100% 7%,100% 93%,93% 100%,7% 100%,0 93%)}
+  & .formation-slot:not(.source,.selected,.combat-target,.response-target,.prompt-selected,.targetable,.playable,.valid-target,:focus-visible,:hover){
+    background:transparent;box-shadow:none;border-color:transparent;border-radius:0;
+  }
+  & .formation-slot>.slot-engraving {
+    position:absolute;inset:0;pointer-events:none;clip-path:var(--cut);z-index:-1;
+    background:linear-gradient(125deg,#d3b97a77,#d6bf9436 23%,#d6bf941f 60%,#d3b97a77);
+    &::before,&::after {position:absolute;content:'';clip-path:var(--cut)}
+    &::before {inset:1px;background:linear-gradient(150deg,#1b333e,#0e212f);box-shadow:inset 0 0 25px #030810aa}
+    &::after {inset:4px;background:var(--corner) left top /47% auto no-repeat;opacity:.46}
+  }
+  & .opponent-half .slot-engraving::before {background:linear-gradient(150deg,#2b2935,#191e2c)}
+  & .formation-slot:not(:has(.card-tile)) .slot-engraving {opacity:.63}
+  & .formation-slot:is(.source,.selected,.combat-target,.response-target,.prompt-selected,.targetable,.playable,.valid-target,:focus-visible,:hover) .slot-engraving {visibility:hidden}
+  & .formation-slot>span:only-of-type {color:#a9b4bf;letter-spacing:.1em}
+  & .formation-slot>span:only-of-type::before {content:'';display:block;height:1.55em;margin-bottom:.22em;background:var(--star) center/contain no-repeat;opacity:.8}
+  & .mini-master:not(.selected,.targetable,:focus-visible) {border-color:transparent;box-shadow:none}
+  & .mini-master .master-visual-body {border-radius:6%/4.5%;overflow:hidden;filter:drop-shadow(0 6px 8px #02061099)}
+  & .master-column::before {content:'';pointer-events:none;position:absolute;width:151%;aspect-ratio:1;top:49%;left:50%;transform:translate(-50%,-50%);background:var(--dial) center/cover;opacity:.38;mask-image:radial-gradient(circle,#0008 42%,transparent 72%)}
+  & .mini-master .master-health {
+    display:flex;align-items:center;justify-content:center;gap:.17em;left:50%;right:auto;top:auto;bottom:0;transform:translate(-50%,50%);
+    background:linear-gradient(120deg,#32242e,#1b121d);border:1px solid #bd9263;border-radius:3em;white-space:nowrap;
+    color:#fff3dc;line-height:1.18;height:auto;min-height:0;width:max-content;max-width:none;z-index:3;
+    padding:.14em .39em .14em .2em;box-shadow:0 3px 6px #03061088;
+    &::before {content:'♥';width:1.2em;line-height:1.2em;border-radius:50%;font-size:.83em;text-align:center;color:#ffe8bb;background:radial-gradient(circle at 42% 20%,#ffb99a 3%,#c83842 34%,#681c32 72%);box-shadow:0 0 0 1px #efbd7b}
+    & small {font-size:.62em;color:#cdbfb2}
+  }
+  & .mini-master .master-name {
+    position:absolute;inset:100% -9% auto;margin-top:1.31em;text-align:center;max-width:none;white-space:nowrap;
+    line-height:1.25;text-overflow:ellipsis;overflow:hidden;background:transparent;color:#f6e6c6;text-shadow:0 2px 4px black;
+  }
+  & .mat-piles .pile {border-radius:5%;box-shadow:0 3px #897451,0 5px #172229,0 8px 9px #0009}
+  & .mat-piles .pile>span:not(.pile-card,.pile-count) {inset:auto 0 0;background:#0a1421;color:#e7d7b0;border-top:1px solid #988462;text-align:center;display:block;max-width:none}
+  & .pile .pile-count {background:#0a1421;border:1px solid #d0ac73;color:#ffeac9;top:-3%;right:-8%;border-radius:0}
+  & .l12-player-mat .resource-morale-stack:not(.choosing-morale) .morale-orb.active-morale:not(.temporary-morale,.black-lotus-morale,.payable,.selected,.response-target):not(:has(.god-power-logo,.morale-lock-icon))::before{
+    background:conic-gradient(from 45deg,#cb7835,#fff3aa,#f8aa26,#ef7d1a,#fffbc8,#ebae49,#fcda78,#b35e20);
+    box-shadow:0 0 0 1px #ffdf8b,0 0 12px #ffc45363;border-radius:2px;
+  }
+  & .opponent-half .resource-morale-stack .active-morale::before {filter:hue-rotate(146deg) saturate(.7)}
+  & .faction-effect-trigger:not(.selected,.playable,:hover){background:linear-gradient(105deg,#151c29,#253243);color:#edd8ab;border:1px solid #c7af8082}
+  & .faction-effect-trigger::before {content:'';display:inline-block;width:1.1em;aspect-ratio:1;background:url('../../assets/l12/scenes/wing.svg') center/contain no-repeat;vertical-align:middle;margin-right:.26em}
+  & .phase-disaster-value b {background:var(--dial) center/100% no-repeat,radial-gradient(circle,#594122 1%,#170f13 50%,#aa814f 53%,#19131c 56%);color:#ffe4ac;box-shadow:0 0 0 3px #170f13,0 0 12px #bb865b55}
+}
+
+/* 2048 × 1152 design stage. The centre seam is always in flow. */
+#app .board-viewport[data-table]:not(.mobile-landscape-board) {
+  inset:0!important;overflow:hidden;
+  & .stage-layout { inset:0!important;padding:0!important;grid-template-columns:332px 23px minmax(0,1fr) 23px 360px!important;width:100%;height:100% }
+  & .board-center {grid-template-rows:138px 836px 178px;grid-template-columns:100%}
+  & .felt-board {--l12-board-seam-safe-height:30px;padding:5px 11px;min-height:0}
+  & .felt-board .battlefield-half {
+    padding:0 19px;grid-template-columns:342px minmax(0,1fr) 114px 188px;gap:18px;align-items:center;
+    grid-template-rows:100%;height:100%;
+  }
+  & .battle-zone {width:100%;min-width:0;height:100%;align-content:center}
+  & .battle-zone .formation:not(.variant-four) {width:100%;height:373px;gap:8px;grid-template-rows:repeat(2,minmax(0,1fr));grid-template-columns:repeat(3,minmax(0,1fr))}
+  & .formation-slot {min-width:0;width:100%;height:100%;min-height:0}
+  & .formation-slot>span:only-of-type {font-size:18px!important}
+  & .felt-board .formation-slot .card-tile {width:125px!important;height:175px!important;flex-basis:125px!important}
+  &[data-card-view=short] .felt-board .formation-slot .card-tile {width:145px!important;height:166px!important;flex-basis:145px!important}
+  & .commander-zone {display:grid;grid-template-columns:188px 132px;gap:18px;align-items:center;justify-content:center;min-width:0}
+  & .commander-zone .master-column,& .master-column .mini-master {width:171px;height:239px;overflow:visible;justify-self:center}
+  & .commander-zone .master-column {margin-bottom:49px}
+  & .mini-master .master-name {font-size:21px!important}
+  & .mini-master .master-health {font-size:30px!important}
+  & .mini-master .master-visual-body,& .mini-master .master-art {width:100%;height:100%}
+  & .relic-zone {width:132px;height:150px;border-color:#dbbf8755;outline:1px solid #dbbf8738;outline-offset:-7px}
+  & .zone-placeholder {font-size:18px;color:#e6d1a1}
+  & .zone-placeholder i {font-size:0;width:36px;height:36px;background:var(--star) center/contain no-repeat}
+  & .mat-piles {display:grid;grid-template-rows:repeat(2,1fr);justify-items:center;align-items:center;height:91%;width:100%;gap:3px}
+  & .mat-piles .pile {width:94px;height:132px;overflow:visible}
+  & .pile-card {overflow:hidden;border-radius:6%}
+  & .pile .pile-count {font-size:22px!important;min-width:37px}
+  & .mat-piles .pile>span:last-child {font-size:16px!important}
+  & .resource-zone {display:flex;flex-direction:column;justify-content:center;width:100%;gap:15px!important}
+  & .resource-zone .resource-morale-summary {height:38px;justify-content:space-between;padding:0;display:flex;order:0;background:none}
+  & .resource-morale-label {display:flex;align-items:center;justify-content:start;background:none;border:0;font-size:20px!important;color:#b3e2e4;gap:3px}
+  & .resource-morale-label::before {content:'';width:22px;height:24px;background:url('../../assets/l12/scenes/gem.svg') center/contain no-repeat}
+  & .opponent-half .resource-morale-label {color:#e5b8ae}
+  & .resource-morale-count {font-size:27px!important;background:none}
+  & .resource-zone .resource-morale-stack:not(.choosing-morale):not(:has(:nth-child(9))) {
+    display:grid;grid-template-columns:repeat(4,1fr);justify-items:center;gap:0;order:1;width:100%;padding:11px 0;
+    border-block:1px solid #f4d49c40;
+    & .morale-orb {width:43px;height:43px;flex-basis:43px;margin:0}
+  }
+  & .resource-zone .resource-faction-action {order:2;height:50px;width:100%;font-size:19px!important;display:flex;align-items:center;justify-content:center}
+  & .board-status-lane:has(.untimed-clock) {visibility:hidden}
+  & .l12-hand.opponent-hand {align-self:start;justify-self:center;justify-content:center;inset:auto;width:70%;height:125px;align-items:start}
+  & .opponent-hand .card-back {width:82px;height:114px;flex:0 0 82px;margin-inline:-8px;transform:translateY(-7px) rotate(3deg)}
+  & .l12-hand:not(.hidden) {align-self:center;justify-self:center;justify-content:center;inset:auto;height:164px;overflow:visible}
+  & .hand-card-wrap {width:114.4px;height:160.6px;flex-basis:114.4px}
+  & .hand-card-wrap .card-tile {width:100%;height:100%}
+  & .stage-layout>.left-rail {padding:23px 18px 23px 28px;gap:13px}
+  & .stage-layout>.right-rail {padding:102px 28px 22px 18px;gap:16px}
+  & :is(.player-panel,.record-log,.action-panel,.phase-column,.card-inspector,.battle-utility-dock,.session-disaster-panel) {background:transparent!important;box-shadow:none!important;border:0}
+  & .left-rail .current-disaster-panel {position:relative;display:grid;grid-template-rows:138px 102px;gap:0;border-block:1px solid var(--rule);background:linear-gradient(160deg,#0e1722 20%,#211e22 63%,#0d1722 95%)}
+  & .current-disaster-card {height:100%;grid-row:1/3;grid-column:1;background:transparent}
+  & .current-disaster-card.revealed .disaster-scene {height:334px;top:-49px;mask-image:linear-gradient(#000 0 45%,transparent 58%)}
+  & .mobile-current-disaster-copy {left:43%;right:0;bottom:6px;padding:0;width:auto;text-align:left;background:none}
+  & .mobile-current-disaster-copy i {font-size:26px;color:#fff0cc}
+  & .phase-disaster-value {grid-row:2;grid-column:1;align-self:start;pointer-events:none;position:relative;z-index:1;grid-template-columns:104px 1fr;grid-template-rows:32px 12px;padding:9px 10px 0;gap:6px;color:#ffe4ac}
+  & .phase-disaster-value b {width:93px;height:93px;align-self:start;margin-top:-17px;font-size:49px;display:grid}
+  & .phase-disaster-value span {font-size:18px;align-self:center;gap:5px}
+  & .phase-disaster-value em {height:7px;width:11px}
+  & .session-disaster-panel {padding:17px 0!important}
+  & .session-disaster-strip {grid-template-columns:repeat(4,55px);gap:9px}
+  & .phase-column .phase-owner {font-size:23px}
+  & .left-rail .phase-column {padding:12px 0!important;border-block:1px solid #ebc4844f}
+  & .phase-column .l12-phase-track.vertical span {font-size:17px}
+  & .left-detail-layout {min-height:0;flex:1}
+  & .left-card-column {min-height:0}
+  & .card-inspector {padding:0!important;scrollbar-width:thin}
+  & .left-card-column::before {content:"卡牌详情   INSPECT";color:#f0d7a3;font-size:20px;font-weight:700;letter-spacing:.05em;margin-bottom:8px}
+  & .card-inspector .archive-detail-image {background:transparent!important;height:auto!important;width:100%!important;max-width:none;max-height:none;aspect-ratio:5/7;margin:0 auto 12px}
+  & .card-inspector .archive-detail-image img {height:100%;width:100%;object-fit:contain}
+  & .battle-utility-dock {border-top:1px solid var(--rule)}
+  & .right-rail .player-panel {padding:0;gap:16px;align-content:start}
+  & .player-panel>hr {display:none}
+  & .player-panel .battle-player-identity {display:flex;position:relative;flex-direction:column;padding:14px 14px 12px 62px;gap:4px;border-left-width:3px;background:linear-gradient(110deg,rgb(var(--side)/.19),transparent)}
+  & .battle-player-identity::before {content:'';position:absolute;top:40%;left:18px;width:27px;height:27px;background:url('../../assets/l12/scenes/crown.svg') center/contain no-repeat}
+  & .battle-player-identity__name {display:contents!important}
+  & .battle-player-identity__name b {position:absolute;top:13px;left:62px;font-size:17px!important}
+  & .battle-player-identity__name strong {order:2;max-width:86%;font-size:23px!important}
+  & .battle-player-identity__facts {padding:0;margin:0 0 0 57px;display:flex;gap:5px;flex-wrap:wrap;align-items:center;min-height:24px}
+  & .identity-tier-row dt,& .identity-connection-row dt {display:none}
+  & .identity-tier-row dd {margin:0}
+  & .identity-tier-row .ranked-identity-badge {border:0;background:transparent;font-size:16px!important;padding:0}
+  & .identity-connection-row:has(.online) {position:absolute;right:12px;top:8px}
+  & .identity-connection-row .online {font-size:0!important}
+  & .identity-hand {position:absolute;right:16px;top:38%;font-size:22px!important}
+  & .right-rail .record-log {padding:19px 6px 4px;border-top:1px solid var(--rule)}
+  & .record-log h3 {font-size:22px;color:#f2d8a2}
+  & .record-log h3::after {content:'  BATTLE LOG';font-size:13px;letter-spacing:.12em}
+  & .right-rail .action-panel {padding:0;display:flex;flex-direction:column;justify-content:end}
+  & .action-panel .l12-actions {width:100%}
+  & .action-panel .l12-actions>button:only-of-type {min-height:72px;font-size:26px!important;box-shadow:inset 0 0 0 2px #433623,inset 0 0 0 3px #ffe4a9}
+}
+#app .board-viewport[data-table] .card-tile:not(.type-master) {
+  & .card-power {display:flex;justify-content:center;align-items:center;left:10%;bottom:0;width:80%;height:19%;transform:none;color:white;line-height:1;text-align:center;background:linear-gradient(0deg,#101a26,#243344);border:1px solid #d6b582;border-radius:3px;font-size:clamp(12px,1.5vw,22px);font-weight:900}
+  & .card-cost,& .card-disaster {top:0;width:25%;aspect-ratio:1;min-width:0;display:grid;place-items:center;line-height:1;color:white;background:linear-gradient(125deg,#30506c,#0d1b29);border:1px solid #e5ce9d;border-radius:10%;height:auto}
+  & .card-cost {left:0}
+  & .card-disaster {right:0;background:linear-gradient(130deg,#9c3b43,#491624)}
+}
+#app .board-viewport[data-table][data-turn] {
+  & .mini-master .master-health {
+    max-width:none!important;background:linear-gradient(120deg,#32242e,#1b121d)!important;border:1px solid #bd9263!important;
+    border-radius:3em!important; padding:.11em .42em .11em .19em!important;color:#ffebd0!important;
+  }
+  & .card-tile .card-power {background:linear-gradient(#263645,#101823)!important;border:1px solid #e5c185!important;left:10%!important;right:auto!important;bottom:0!important;
+    width:80%!important;height:19%!important;max-width:80%!important;transform:none!important;line-height:1!important;text-shadow:0 1px 3px black;letter-spacing:.05em}
+  & .card-tile .card-power.boosted {color:#7affa7!important}
+  & .card-tile .card-power.weakened {color:#ff9c97!important}
+  & .card-tile .card-disaster {background:linear-gradient(130deg,#9c3b43,#491624)!important}
+  & .formation-slot:not(.selected,.playable,.source,.targetable,.combat-attacker,.combat-target,.valid-target,.decision-source,.declared-target,.payment-resource,.payment-selected,.prompt-selected,.response-target,.counter-picked):not(:focus-visible,:hover) {border-color:transparent!important;box-shadow:none!important}
+  & .battlefield-half .resource-zone .morale-stack {order:1}
+  & .battlefield-half .resource-zone .resource-faction-action {order:2}
+}
+#app .board-viewport[data-table]:not(.mobile-landscape-board) {
+  & .felt-board .card-tile .card-power,& .l12-hand .card-tile .card-power {font-size:22px!important}
+  & .card-tile :is(.card-cost,.card-disaster,.card-disaster span){font-size:19px!important}
+  & .mini-master .master-health {font-size:31px!important}
+  & .master-column {margin-left:-14px}
+  & .mat-piles .pile .pile-count {font-size:21px!important}
+  & .master-column .mini-master .master-name {margin-top:1.14em}
+  & .formation-slot >span:only-of-type {font-weight:500;font-size:17px!important}
+  & .session-disaster-panel h3 {width:45px;flex:none;font-size:16px!important;letter-spacing:0;white-space:normal;word-break:break-all}
+  & .session-disaster-panel {padding-bottom:7px!important}
+  & .phase-disaster-value b {background:radial-gradient(circle,#59371e 0%,#241815 49%,transparent 55%),var(--dial) center/100% no-repeat,#150d0d}
+  & .l12-phase-track .round em {font-size:0}
+  & .phase-column .l12-phase-track.vertical span:not(:first-of-type) em+em {display:none}
+  & .phase-column .l12-phase-track.vertical .round::before {content:"第"}
+  & .phase-column .l12-phase-track.vertical .round::after {content:"回合"}
+  & .card-inspector .archive-detail-image {min-height:100%;display:grid;align-items:center}
+  & .card-inspector .archive-detail-image img {border-radius:5%}
+  & .l12-hand:not(.hidden), & .l12-hand.opponent-hand {left:-5%!important}
+  & .l12-hand:not(.hidden) .hand-card-wrap {margin-left:var(--fan-shift,0)!important;margin-right:0!important}
+  & .l12-hand.overflowing {overflow-x:auto;justify-content:start}
+  & .l12-hand.dense-fan .hand-card-wrap .card-power {left:1px!important;width:auto!important;padding-inline:2px;font-size:15px!important}
+  & .action-panel .l12-actions:has(>button:only-of-type) {text-align:center;justify-content:center;font-size:19px}
+  & .action-panel .l12-actions>button:only-of-type::after {content:'';background:url('../../assets/l12/scenes/next.svg') center/contain no-repeat;display:inline-block;width:.9em;height:.9em;vertical-align:middle;margin-left:.3em;filter:brightness(.24)}
+  & .record-log {--l12-board-copy:19px;--l12-board-meta:17px;--l12-board-micro:15px}
+  & .battlefield-half .resource-zone {max-width:none!important;width:100%!important;gap:8px!important}
+  & .battlefield-half .resource-zone :is(.resource-faction-action,.resource-morale-stack,.resource-morale-summary){margin:0!important;width:100%!important;max-width:none!important}
+  & .battlefield-half .resource-zone .resource-faction-action {font-size:18px!important}
+  & .battlefield-half .resource-zone .resource-morale-stack {min-height:0;height:auto!important}
+  & .right-rail .player-panel {margin-left:-10px;margin-right:-8px}
+}
+body:has(#app .board-viewport[data-table]:not(.mobile-landscape-board)) .battle-route-controls {
+  top:calc(50% - min(27vw,48vh))!important;right:calc(50% - min(48.6vw,86.4vh))!important;
+  width:min(15.3vw,27.2vh);height:min(2.83vw,5vh);padding:0!important;gap:8px;background:none!important;border:0!important;box-shadow:none!important;
+  &>span.online{display:none}
+  &>span:not(.online){position:absolute;top:100%;right:0;color:#ffd0c1;background:#471e27}
+  &>button {flex:1;height:100%;min-height:0!important;min-width:0;padding:0;font-size:clamp(12px,.94vw,20px)!important;white-space:nowrap}
+}
+body:has(.opening-faceoff:not(.skipped,.settled)) .battle-route-controls {visibility:hidden}
