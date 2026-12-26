@@ -68,6 +68,8 @@ function mount(options={}){
     './rankedBroadcastPlayback':{rankedBroadcastPlayback:playback},
     '@/l12/gameEntryAssets':{warmGameAssets(){assert.fail('Reading broadcasts must not preload a game')}},
     './maintenanceCountdown':{maintenanceCountdown:()=>null},
+    '@/l12/directorAccess':{useDirectorAccess:()=>({wide:vue.ref(true)})},
+    '@/l12/variantAccess':{variantsOpen:true},
     '@/l12/friendlyRoomPreferences':{isFriendlyDisasterMode:()=>true,loadFriendlyDisasterMode:()=>undefined,saveFriendlyDisasterMode(){}},
   }
   const deckImports=Object.values(compiled.imports).filter(value=>value.source==='@/l12/decks'&&!value.isType)

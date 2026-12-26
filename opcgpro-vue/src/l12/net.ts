@@ -1,4 +1,4 @@
-import { teamFrame } from './variantAccess'
+import type { TeamFrame } from './variantAccess'
 import type { MatchVariant } from './types'
 import { reactive } from 'vue'
 import type { ActiveTutorialState, GameState, RankedClockView, RoomState, TutorialLessonId, TutorialProjection } from './types'
@@ -565,7 +565,7 @@ function retireObservationForMatch(message: any) {
   cancelPendingAction()
   lastGameStateEnvelope = null
   l12State.room = null
-  teamFrame.value = null
+  l12State.teamFrame = null
   l12State.game = null
   l12State.rankedClock = null
   l12State.rankedSettlement = null
@@ -636,6 +636,7 @@ function scheduleReconnect(reason = '') {
 }
 
 export const l12State = reactive({
+  teamFrame: null as TeamFrame | null,
   socket: null as WebSocket | null,
   status: 'offline' as 'offline' | 'connecting' | 'online',
   nickname: localStorage.getItem(deploymentStorageKey('l12-nickname')) || '',
@@ -1019,9 +1020,9 @@ export function connect(): Promise<void> {
         const room = l12State.room
         if (!room?.variant || room.roomCode !== message.roomCode || room.yourPlayerIndex !== message.me
           || l12State.spectating || room.sandbox || !message.state) return
-        const old = teamFrame.value
+        const old = l12State.teamFrame
         if (old?.matchId === message.matchId && old && old.state.revision > message.state.revision) return
-        teamFrame.value = { ...message, offsetMs: message.serverUtcMs - Date.now() }
+        l12State.teamFrame = { ...message, offsetMs: message.serverUtcMs - Date.now() }
       }
       else if (message.type === 'roomState') {
         if (l12State.leavingRoom) return
@@ -1032,7 +1033,7 @@ export function connect(): Promise<void> {
           || projectedTutorial.version !== l12State.tutorial.version)) l12State.tutorial = null
         if (!message.started) {
           if (l12State.game) chatResource.retireOpponent(l12State.game.matchId)
-          teamFrame.value = null
+          l12State.teamFrame = null
           l12State.game = null
           l12State.rankedClock = null
           l12State.spectating = false
@@ -1204,7 +1205,7 @@ export function connect(): Promise<void> {
         if (l12State.status === 'online' && l12State.recoveryPhase === 'snapshot-mismatch')
           l12State.recoveryPhase = 'snapshot-acknowledged'
         l12State.room = null
-        teamFrame.value = null
+        l12State.teamFrame = null
         l12State.game = null
         lastGameStateEnvelope = null
         l12State.rankedClock = null
@@ -1239,7 +1240,7 @@ export function connect(): Promise<void> {
             && (!incoming.roomCode || l12State.room?.roomCode === incoming.roomCode)
           lastGameStateEnvelope = freezePublishedFrame(message)
           if (pendingGameMatchId && incoming.matchId !== pendingGameMatchId) cancelPendingAction()
-          if (teamFrame.value && (teamFrame.value.matchId !== incoming.matchId || incoming.phase === 'GameOver')) teamFrame.value = null
+          if (l12State.teamFrame && (l12State.teamFrame.matchId !== incoming.matchId || incoming.phase === 'GameOver')) l12State.teamFrame = null
           l12State.game = incoming
           if (current && current.matchId !== incoming.matchId) chatResource.retireOpponent(current.matchId)
           if (incoming.phase === 'GameOver') chatResource.retireOpponent(incoming.matchId)
@@ -1332,7 +1333,7 @@ export function connect(): Promise<void> {
           retiredObservation = null
           if (!refereeReceiptPending) cancelPendingAction()
           l12State.room = null
-          teamFrame.value = null
+          l12State.teamFrame = null
           l12State.game = null
           lastGameStateEnvelope = null
           l12State.rankedClock = null
@@ -1346,7 +1347,7 @@ export function connect(): Promise<void> {
         }
         else if (!message.matchId) {
           if (!refereeReceiptPending) cancelPendingAction()
-          teamFrame.value = null
+          l12State.teamFrame = null
           l12State.game = null
           lastGameStateEnvelope = null
           l12State.rankedClock = null
@@ -1434,7 +1435,7 @@ export function connect(): Promise<void> {
         l12State.gmEnabled = false
         l12State.refereeControlsEnabled = false
         if (l12State.observerView === 'referee') {
-          teamFrame.value = null
+          l12State.teamFrame = null
           l12State.game = null
           lastGameStateEnvelope = null
           l12State.director = false
@@ -1499,7 +1500,7 @@ export function disconnect() {
   l12State.resourceEpoch = ''
   l12State.resourceRevisions = {}
   l12State.room = null
-  teamFrame.value = null
+  l12State.teamFrame = null
   l12State.game = null
   l12State.spectating = false
   l12State.director = false
@@ -1729,8 +1730,8 @@ export const leaveRoom = () => {
 }
 export function gameAction(command: Record<string, unknown>) {
   if (l12State.spectating || l12State.pendingAction) return
-  if (command.type === 'surrender' && l12State.game?.variant && teamFrame.value?.matchId === l12State.game.matchId) {
-    teamAction('offer', teamFrame.value.state.revision)
+  if (command.type === 'surrender' && l12State.game?.variant && l12State.teamFrame?.matchId === l12State.game.matchId) {
+    teamAction('offer', l12State.teamFrame.state.revision)
     return
   }
   l12State.pendingAction = true

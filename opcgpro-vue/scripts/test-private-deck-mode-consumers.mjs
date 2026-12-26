@@ -402,6 +402,8 @@ function createBattleConfirmHarness(deckModule, scope, { friendlyRestrictions = 
     let componentAlive = true
     let identityEpoch = 0
     let selectorActionEpoch = 0
+    const activeVariantRoom = ${initializer(sources.battle, 'activeVariantRoom')}
+    ${functionText(sources.battle, 'roomHasCity')}
     ${functionText(sources.battle, 'friendlyUsesRestrictions')}
     ${functionText(sources.battle, 'scopeNeedsPolicy')}
     ${functionText(sources.battle, 'restrictionsForScope')}
@@ -417,6 +419,7 @@ function createBattleConfirmHarness(deckModule, scope, { friendlyRestrictions = 
       unmount() { componentAlive = false; identityEpoch++; selectorActionEpoch++ },
     }
   `, {
+    computed, variantsEnabled: ref(true), wideScreen: ref(true),
     props: { matchmakingOnly: false }, l12State, me, deckSelectorConfirming, deckSelectorScope, deckSelectorOpen, deckSelectorError,
     catalog, operationsPolicy, roomOptions, platformState, cachedDecks, selectedDecks, selectedDeckNames,
     selectionMessages, validateDeck, loadPrivateDeckBody: deckModule.loadPrivateDeckBody,
@@ -453,6 +456,8 @@ function createBattleMatchHarness(deckModule, scope = 'ranked', { matchmakingOnl
     let modeActionEpoch = 0
     let selectorActionEpoch = 0
     let roomDeckSubmitKey = '', roomDeckSyncKey = '', roomDeckSyncPromise = null
+    const activeVariantRoom = ${initializer(sources.battle, 'activeVariantRoom')}
+    ${functionText(sources.battle, 'roomHasCity')}
     ${functionText(sources.battle, 'friendlyUsesRestrictions')}
     ${functionText(sources.battle, 'scopeNeedsPolicy')}
     ${functionText(sources.battle, 'restrictionsForScope')}
@@ -467,6 +472,7 @@ function createBattleMatchHarness(deckModule, scope = 'ranked', { matchmakingOnl
     return { onMatch, bumpIdentity() { onIdentityChanged([platformState.account?.id, platformState.token]) }, unmount() { componentAlive = false; identityEpoch++; modeActionEpoch++ } }
   `, {
     warmGameAssets: () => {},
+    computed, variantsEnabled: ref(true), wideScreen: ref(true),
     props, platformState, selectedDecks, selectedDeckNames, selectionMessages, cachedDecks, catalog,
     operationsPolicy, roomOptions, selectedMatchMode, tab, modeActionPending, ranked, l12State, activeDeckScope,
     loadPrivateDeckBody: deckModule.loadPrivateDeckBody,
@@ -505,9 +511,13 @@ function createRoomHarness(deckModule, { useRestrictions = true, matchmakingOnly
     let roomDeckSubmitKey = ''
     let roomDeckSyncKey = ''
     let roomDeckSyncPromise = null
+    const activeVariantRoom = ${initializer(sources.battle, 'activeVariantRoom')}
+    ${functionText(sources.battle, 'roomHasCity')}
     ${functionText(sources.battle, 'friendlyUsesRestrictions')}
     ${functionText(sources.battle, 'scopeNeedsPolicy')}
     ${functionText(sources.battle, 'restrictionsForScope')}
+    const variantOccupied = ${initializer(sources.battle, 'variantOccupied')}
+    const variantOverCapacity = ${initializer(sources.battle, 'variantOverCapacity')}
     ${functionText(sources.battle, 'friendlyRulesKey')}
     ${functionText(sources.battle, 'identityCurrent')}
     ${functionText(sources.battle, 'selectionCurrent')}
@@ -521,11 +531,12 @@ function createRoomHarness(deckModule, { useRestrictions = true, matchmakingOnly
     return { syncCurrentRoomDeck, toggleReady, bumpIdentity() { identityEpoch++ }, unmount() { componentAlive = false; identityEpoch++ } }
   `, {
     warmGameAssets: () => {},
+    computed, variantsEnabled: ref(true), wideScreen: ref(true),
     props: { matchmakingOnly }, platformState, selectedDecks, selectedDeckNames, selectionMessages, cachedDecks, catalog,
     operationsPolicy, roomOptions, l12State, me, activeDeckScope, modeActionPending,
     loadPrivateDeckBody: deckModule.loadPrivateDeckBody,
     deckErrorBelongsToCurrentAccount: deckModule.deckErrorBelongsToCurrentAccount,
-    validateDeck: (deck, cards, restrictions) => { validationCalls.push({ deck, cards, restrictions }); return '' },
+    validateDeck: (deck, cards, restrictions, withCity) => { validationCalls.push({ deck, cards, restrictions, withCity }); return '' },
     selectCustomDeck: deck => submissions.push(deck), setReady: value => readyCalls.push(value),
   })
   return { runtime, body, refs: { selectedDecks, selectionMessages, modeActionPending, operationsPolicy }, l12State,
@@ -1083,6 +1094,32 @@ async function main() {
     assert.equal(requests, 1)
     assert.match(harness.refs.selectionMessages.value.ranked, /重新选择/)
     assert.equal(harness.refs.selectionMessages.value.casual, '')
+  })
+
+  await check('friendly city eligibility invalidates a stale seat request and rechecks an unchanged deck', 'positive', async () => {
+    localStorage.clear()
+    const harness = createRoomHarness(deckModule)
+    const room = harness.l12State.room
+    room.variant = { variantId: 'deity', capacity: 3, seats: [0, 1, -1] }
+    const pending = deferred()
+    requestHandler = async () => pending.promise
+    const stale = harness.runtime.syncCurrentRoomDeck()
+    await tick()
+    room.variant.seats = [-1, 1, 0]
+    pending.resolve(harness.body)
+    assert.equal(await stale, false)
+    assert.equal(harness.submissions.length, 0)
+    requestHandler = async () => harness.body
+    assert.equal(await harness.runtime.syncCurrentRoomDeck(), true)
+    room.variant.seats = [0, 1, -1]
+    assert.equal(await harness.runtime.syncCurrentRoomDeck(), true)
+    assert.equal(await harness.runtime.syncCurrentRoomDeck(), true)
+    room.variant = { variantId: 'doubleDragon', capacity: 4, seats: [0, 1, -1, -1] }
+    assert.equal(await harness.runtime.syncCurrentRoomDeck(), true)
+    room.variant = { variantId: 'fury', capacity: 2, seats: [0, 1] }
+    assert.equal(await harness.runtime.syncCurrentRoomDeck(), true)
+    assert.deepEqual(harness.validationCalls.map(call => call.withCity), [false, true, false, true])
+    assert.equal(harness.submissions.length, 4)
   })
 
   await check('room sync deduplicates exact body submission and ready waits for it', 'positive', async () => {

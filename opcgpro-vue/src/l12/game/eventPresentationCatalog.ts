@@ -102,6 +102,7 @@ export const EVENT_PRESENTATION_CATALOG: Readonly<Record<string, PresentationCha
   'state': 'log-only',
   'support-skipped': 'log-only',
   'trial-action': 'board-state',
+  'trial-completed': 'board-state',
   'trial-order': 'log-only',
   'turn-start': 'board-state',
   'turn-begin': 'board-state',

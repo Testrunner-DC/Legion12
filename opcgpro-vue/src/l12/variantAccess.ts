@@ -1,4 +1,3 @@
-import { shallowRef } from 'vue'
 import type { MatchVariant } from './types'
 
 // Keep the client controls limited to friend rooms and sandbox.
@@ -33,7 +32,6 @@ export interface TeamFrame {
     notice: { sender: number; code: string; until: string } | null
   }
 }
-export const teamFrame = shallowRef<TeamFrame | null>(null)
 
 type Sides = { variant?: VariantGame }
 export function sideOf(game: Sides, seat: number) {

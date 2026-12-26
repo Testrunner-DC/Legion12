@@ -61,7 +61,7 @@ function fixture(hand, target, options = {}) {
   vm.createContext(context)
   const names = ['isCounter', 'playableIds', 'selectedHandCard', 'allowedLegionPlacementRows',
     'isLegionPlacementRowAllowed', 'handPlacementRow', 'handPlacementCanReplaceCounter',
-    'dispatchCommand', 'freeCommand', 'playFromHand', 'ownSlot']
+    'variantSandbox', 'dispatchCommand', 'freeCommand', 'playFromHand', 'ownSlot']
   vm.runInContext(compile(names.map(name => declaration(boardAst, name)).join('\n')), context)
   const evaluate = expression => vm.runInContext(expression, context)
   const arm = () => { context.hand = hand; evaluate('playFromHand(hand)') }
@@ -171,7 +171,7 @@ for (const actor of [0, 1]) for (const owner of [0, 1]) {
   const spy = { cardId: 'S01-0004', instanceId: 'spy', ownerIndex: owner }
   const commands = []
   const context = {
-    computed, props: { readOnly: false }, isMyMain: { value: true }, mode: { value: 'play' },
+    computed, props: { readOnly: false, game: { you: actor } }, isMyMain: { value: true }, mode: { value: 'play' },
     selectedId: { value: null }, focusCard: { value: null }, playArmed: { value: false },
     controlledPlayerIndex: { value: actor }, combat: { value: null },
     activeMorale: { value: 2 },
@@ -182,7 +182,7 @@ for (const actor of [0, 1]) for (const owner of [0, 1]) {
   }
   vm.createContext(context)
   const names = ['isInfiltrator', 'isControlledPlayer', 'opposingInfiltratorId', 'enemySlot',
-    'activateAbilityFor', 'activateAbility', 'dispatchCommand', 'freeCommand']
+    'activateAbilityFor', 'activateAbility', 'variantSandbox', 'dispatchCommand', 'freeCommand']
   vm.runInContext(compile(names.map(name => declaration(boardAst, name)).join('\n')), context)
   const run = expression => vm.runInContext(expression, context)
   const activate = () => run("activateAbilityFor(enemy.value.playerIndex, spy, 'destroyInfiltrator')")

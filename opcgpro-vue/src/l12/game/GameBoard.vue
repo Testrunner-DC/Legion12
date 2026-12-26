@@ -29,7 +29,6 @@ import { gameAction, gmAction, l12State, sandboxAction } from '../net'
 import GameActions from './GameActions.vue'
 import VariantBoardBar from './VariantBoardBar.vue'
 import { useDirectorAccess } from '../directorAccess'
-import { teamFrame } from '../variantAccess'
 import { teamAction } from '../net'
 import BattleEventLog, { type LogReadingPosition } from './BattleEventLog.vue'
 import BattleStackBar from './BattleStackBar.vue'
@@ -543,8 +542,8 @@ function publicRevealDuration(kind: PublicRevealPresentation['kind']) {
   return cardRevealDuration()
 }
 const { wide: variantWide } = useDirectorAccess()
-const team = computed(() => !props.readOnly && props.game.variant && teamFrame.value?.matchId === props.game.matchId
-  && teamFrame.value.me === props.game.you ? teamFrame.value : null)
+const team = computed(() => !props.readOnly && props.game.variant && l12State.teamFrame?.matchId === props.game.matchId
+  && l12State.teamFrame.me === props.game.you ? l12State.teamFrame : null)
 const teammateActing = computed(() => team.value?.state.owner != null && team.value.state.owner !== props.game.you)
 function playersShareTurn(a: number, b: number) {
   const sides = props.game.variant?.seats
@@ -2470,9 +2469,6 @@ function statusTexts(card: Card) {
 }</script>
 
 <template>
-  <section v-if="game.variant && !variantWide" class="variant-width-note" role="status">
-    变体对战需要至少 1280 × 720 的宽屏。请横屏、放大窗口或换用更大的屏幕，恢复后可继续操作。
-  </section>
   <VariantBoardBar v-if="game.variant && variantWide" class="variant-stage-bar"
     :game="game" :team="team" :seat="controlledPlayerIndex" :read-only="readOnly"
     :sandbox="variantSandbox" :can-act="((teamMain && !hasBlockingPrompt) || !!game.prompts?.some(p => p.playerIndex === game.you && p.kind === 'response')) && !boardInteractionSuspended && !l12State.pendingAction"
@@ -2480,7 +2476,7 @@ function statusTexts(card: Card) {
     @operate="teamAction" @refresh="teamAction('refresh', team?.state.revision ?? 0)">
     <template #card="{ cardId }"><CardImage :card-id="cardId" :alt="cardId" intent="board" /></template>
   </VariantBoardBar>
-  <div v-show="!game.variant || variantWide" class="board-viewport" :data-variant="game.variant?.variantId" :data-card-view="shortCards ? 'short' : 'full'"
+  <div class="board-viewport" :data-variant="game.variant?.variantId" :data-card-view="shortCards ? 'short' : 'full'"
     @pointerdown.capture="holdCardDisplay" @dragstart="holdCardDisplay" :class="{ 'compact-viewport': compactViewport, 'mobile-landscape-board': mobileLandscapeViewport, 'read-only-board': readOnly, 'referee-both-hands': readOnly && refereeLiveView && showBothHands, 'gm-panel-docked': gmPanelOpen && !compactViewport, 'board-target-active': Boolean(gmPlacement || boardTargetPrompt), 'board-slot-active': Boolean(boardSlotPrompt), 'board-control-expanded': !boardControlMinimized && Boolean(gmPlacement || boardTargetPrompt || boardSlotPrompt), 'board-unavailable': boardInteractionSuspended }" :data-l12-battle-layout="mobileLandscapeViewport ? 'mobile' : 'desktop'" :data-l12-mobile-landscape="mobileLandscapeViewport ? 'true' : undefined" :data-l12-board-unavailable="boardInteractionSuspended ? 'true' : undefined">
     <MobileBattleDock v-if="mobileLandscapeViewport" :suspended="boardInteractionSuspended" />
     <div v-if="boardInteractionSuspended" class="board-unavailable-veil" data-l12-board-unavailable="true" role="alert" aria-live="assertive">
@@ -3103,11 +3099,9 @@ function statusTexts(card: Card) {
         @click="boardControlMinimized = false">展开 · {{ battleActionSelectionStatus(paymentResourceIds.length, resourceSelectionPrompt.maxChoose) }}</button>
       </Teleport>
       <BattleDockPortal lane="context"><button v-if="mobileLandscapeViewport && boardControlMinimized && (gmPlacement || boardTargetPrompt || boardSlotPrompt || resourceSelectionPrompt || handPrompt)" class="board-control-restore" type="button" :data-tutorial-action="resourceSelectionPrompt ? 'restore-payment' : undefined" :aria-label="gmPlacement ? '恢复 GM 登场位置选择' : minimizedBoardTask" :title="gmPlacement ? '恢复 GM 登场位置选择' : minimizedBoardTask" @click="boardControlMinimized = false">{{ gmPlacement ? '恢复 GM 选择' : minimizedBoardTask }}</button></BattleDockPortal>
-      <template v-if="!game.variant || variantWide">
       <PromptOverlay v-if="replayPromptOverlayMounted" :game="promptGame" :read-only="readOnly" :suppressed-prompt-id="activeBoardPromptId" :suppressed-prompt-ids="activeBoardPromptIds" :source-busy="!!decisionSourceCard && presentationVisualOwnerKeys.has(decisionSourceCard.instanceId)" :suppress-defense-wait="Boolean(combat)" :mulligan-selected-ids="mulliganIds" :busy="l12State.pendingAction" :inspector-visible="modalInspectorVisible" :mobile-layout="mobileLandscapeViewport" :passive-wait-target="passiveWaitTarget"
         ref="promptOverlayRef" @inspect-response="focusCard = $event; mobileInspectorOpen = true" :dock-host="recordPanel" :dock-scale="scale"
         @focus-card="focusCard = $event" @auto-focus-card="promptAutoFocusCard = $event" @mulligan-toggle="toggle(mulliganIds, $event)" @mulligan-confirm="freeCommand('mulligan')" @mulligan-keep-all="keepAllMulligan" @minimized-change="promptMinimized = $event" @response-targets-change="responseTargetIds = $event" />
-      </template>
     </div>
   </div>
   <SingleCardPicker v-if="customDisasterSlot !== null" title="更换自定天灾（第四槽湮灭固定）" :allowed-types="['destruction']" @select="replaceCustomDisaster" @close="customDisasterSlot = null"/>
@@ -3115,7 +3109,6 @@ function statusTexts(card: Card) {
 
 <style scoped>
 .variant-stage-bar{position:fixed!important;inset:52px 0 auto;height:60px;z-index:46!important}
-.variant-width-note{position:fixed;inset:0;display:grid;place-items:center;padding:28px;background:#0d171c;color:#f4d388;text-align:center}
 .board-viewport[data-variant]{top:112px!important}
 
 .board-stage{aspect-ratio:16/9}

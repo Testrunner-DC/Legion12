@@ -68,6 +68,14 @@ function watchCall(kind, marker) {
   assert.equal(matches.length, 1, `exactly one actual ${kind} watcher: ${marker}`)
   return matches[0].getText(trees[kind])
 }
+const variantModule = { exports: {} }
+const accessSource = readFileSync(new URL('../src/l12/variantAccess.ts', import.meta.url), 'utf8')
+Function('module', 'exports', javascript(accessSource))(variantModule, variantModule.exports)
+const { sideOf, opposingSeat } = variantModule.exports
+const pair = { variant: { seats: [0, 0, 1, 1] } }
+assert.equal(sideOf(pair, 3), sideOf(pair, 2))
+assert.equal(opposingSeat(pair, 1), 2)
+assert.equal(opposingSeat(pair, 3), 0)
 const coordinatorModule = { exports: {} }
 Function('module', 'exports', javascript(sources.coordinator))(coordinatorModule, coordinatorModule.exports)
 const { createPresentationSequenceCoordinator } = coordinatorModule.exports
@@ -260,6 +268,11 @@ function fixture({ owner = 0, mobile = false, initial = frame(1, [], owner) } = 
     'routedPromptModal', 'visiblePromptModal', 'modalInspectorVisible', 'modalPresentationPaused'])
     board[name] = value('board', name, board)
   board.clearOrdinaryInteractionState = actualFunction('board', 'clearOrdinaryInteractionState', board)
+  if (sources.board.includes('function otherSide(')) board.otherSide = actualFunction('board', 'otherSide', board)
+  if (sources.board.includes('const variantSandbox =')) {
+    board.variantSandbox = value('board', 'variantSandbox', board)
+    board.sandboxSeat = value('board', 'sandboxSeat', board)
+  }
   for (const name of ['controlledPlayerIndex', 'me', 'combat']) board[name] = value('board', name, board)
   const hasTransactionIdentity = sources.board.includes('const blockingPromptIdentity = computed(')
   if (hasTransactionIdentity) board.blockingPromptIdentity = value('board', 'blockingPromptIdentity', board)
@@ -267,7 +280,7 @@ function fixture({ owner = 0, mobile = false, initial = frame(1, [], owner) } = 
     get suppressedPromptIds() { return board.activeBoardPromptIds.value }, suppressedPromptId: null, mobileLayout: mobile,
     get suppressDefenseWait() { return Boolean(board.combat.value) } })
   const sent = []
-  const overlay = { computed, ref, watch, props: overlayProps, l12State, document: { querySelector: () => null },
+  const overlay = { computed, ref, watch, sideOf, opposingSeat, props: overlayProps, l12State, document: { querySelector: () => null },
     nextTick: Vue.nextTick, emit(type, value) {
       if (type === 'autoFocusCard') board.promptAutoFocusCard.value = value
       if (type === 'focusCard') board.focusCard.value = value
@@ -300,7 +313,7 @@ function fixture({ owner = 0, mobile = false, initial = frame(1, [], owner) } = 
     run(watchCall('overlay', "emit('minimizedChange', value)"), overlay)
     watch(board.modalPresentationPaused, zoneCallback)
   })
-  const setupRoleLabel = actualFunction('overlay', 'setupRoleLabel', {
+  const setupRoleLabel = actualFunction('overlay', 'setupRoleLabel', { sideOf,
     props: overlayProps, isInitiative: ref(false), diceSettled: ref(true),
   })
   const setupRoleLabels = value('overlay', 'setupRoleLabels', { computed, props: overlayProps, setupRoleLabel })

@@ -148,18 +148,30 @@ function checkExpiries(): void {
   if (hasNewExpiry) emit('refresh')
 }
 
-let timerId: ReturnType<typeof setInterval> | null = null
+let timerId: ReturnType<typeof setTimeout> | null = null
 
 function stopTimer(): void {
   if (timerId !== null) {
-    clearInterval(timerId)
+    clearTimeout(timerId)
     timerId = null
   }
 }
 
 function syncClock(): void {
+  stopTimer()
   now.value = serverNow()
   checkExpiries()
+  // Schedule only the next visible change. With no active deadline there is no timer.
+  const state = props.state
+  let delay = Infinity
+  for (const until of [state.owner === null ? null : state.ownerUntil,
+    state.offerBy === null ? null : state.offerUntil, state.notice?.until]) {
+    const deadline = parseServerTime(until)
+    if (deadline === null || deadline <= now.value) continue
+    const remaining = deadline - now.value
+    delay = Math.min(delay, remaining % 1000 || 1000)
+  }
+  if (Number.isFinite(delay)) timerId = setTimeout(syncClock, delay)
 }
 
 const teammateName = computed(() => props.teammate.trim() || '队友')
@@ -411,21 +423,12 @@ watch(
     props.state.notice?.until,
     props.serverOffsetMs,
   ] as const,
-  () => {
-    now.value = serverNow()
-    checkExpiries()
-  },
+  syncClock,
   { flush: 'post' },
 )
 
-onMounted(() => {
-  syncClock()
-  stopTimer()
-  timerId = setInterval(() => {
-    now.value = serverNow()
-    checkExpiries()
-  }, 250)
-})
+onMounted(syncClock)
+defineExpose({ ownerCountdown })
 
 onBeforeUnmount(() => {
   stopTimer()

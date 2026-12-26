@@ -6,6 +6,7 @@ const mobileBattleDock = provideMobileBattleDock()
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import GameBoard from './game/GameBoard.vue'
+import VariantViewport from './game/VariantViewport.vue'
 import { sideOf, opposingSeat } from './variantAccess'
 import BattleResult from './game/BattleResult.vue'
 import { battlePlayerConnection } from './game/battlePlayerConnection'
@@ -472,36 +473,38 @@ async function retryGameLoad() {
       <button v-else class="balanced-copy-button" :aria-label="tutorial ? '返回教学主线' : l12State.room?.sandbox ? '返回测试沙盒' : '返回大厅'" @click="returnToLobby"><span class="route-label" aria-hidden="true"><span>返回</span><span>{{ tutorial ? '教学' : l12State.room?.sandbox ? '沙盒' : '大厅' }}</span></span></button>
       <button v-if="!sample && !l12State.spectating && game.phase !== 'GameOver'" class="surrender" @click="surrender">投降</button>
     </div></BattleDockPortal>
-    <GameBoard :key="game.matchId" :game="game" :read-only="l12State.spectating" :spectator-live-view="l12State.spectating" :referee-live-view="l12State.spectating && l12State.observerView === 'referee'" :gm-placement="gmPlacement" :gm-panel-open="gmPanelOpen"
-      @gm-placement-resolved="gmPlacement = null" @settings="openBattleSettings"
-      @presentation-change="battlePresentationListener" />
-    <BattleOverlayPortal v-if="SampleControls && sample && tutorial" force>
-      <SampleControls :key="game.matchId" :game="game" :tutorial="tutorial" :target="sample"
-        :busy="Boolean(tutorialTransition || settingsOpen)" :presenting="tutorialPresentationBusy"
-        @restart="leaveSample(true)" @exit="leaveSample()" />
-    </BattleOverlayPortal>
-    <SoloResult v-if="soloResult && tutorial" :result="soloResult" :key="game.matchId"
-      :busy="Boolean(tutorialTransition || l12State.pendingAction || l12State.status !== 'online')"
-      @exit="exitTutorialMainline" @related="viewRelated" @retry="beginTutorialHandoff(tutorial.lessonId)" />
-    <TutorialTrial :solo="practice?.origin === 'solo'" :practice-label="practice?.label" v-if="!soloResult && !sample && tutorial && game.phase !== 'GameOver' && (standalone || tutorial.lessonId === 'command' || campaignResult || tutorial.stepId === 'response-retry')" :key="game.matchId"
-      :tutorial="tutorial" :game="game"
-      :busy="Boolean(tutorialTransition || l12State.pendingAction || tutorialPresentationBusy || l12State.status !== 'online')"
-      :recorded="receiptReady" :wrong-row="lateralMove" :unsaved="tutorialProgressUnsaved" :retry="tutorialProgressRetryRequired"
-      @save="retryTutorialProgressSave" @play="beginTutorialHandoff" @exit="exitTutorialMainline" />
-    <TutorialGuidanceOverlay v-if="!soloResult && !sample && tutorial && !standalone && tutorial.lessonId !== 'command' && !campaignResult && tutorial.stepId !== 'response-retry'" :tutorial="tutorial" :game="game"
-      :busy="Boolean(tutorialTransition || l12State.pendingAction)" :presentation-busy="tutorialPresentationBusy"
-      :unsaved-progress="tutorialProgressUnsaved" @retry-progress-save="retryTutorialProgressSave"
-      :progress-retry-required="tutorialProgressRetryRequired"
-      :accepted-handoff-identity="acceptedTutorialHandoffIdentity"
-      :connected="l12State.status === 'online' && (tutorial.lessonId !== 'response' || l12State.recoveryPhase === 'snapshot-acknowledged')"
-      @continue-mainline="continueTutorialMainline" @restart-scene="restartTutorialScene" @exit-tutorial="exitTutorialMainline" />
-    <!-- A sandbox match always exposes the panel: sandboxAction validates permission itself,
-         and without an entry the creator had no way to drive either side. -->
-    <GmPanel v-if="l12State.gmEnabled || l12State.room?.sandbox === true" :game="game"
-      :sandbox-mode="l12State.room?.sandbox === true" :initially-open="gmPanelInitiallyOpen"
-      @arm-placement="gmPlacement = $event" @open-change="gmPanelOpen = $event" />
-    <TournamentRefereePanel v-else-if="l12State.refereeControlsEnabled && l12State.spectating && l12State.observerView === 'referee' && game.phase !== 'GameOver'"
-      :game="game" @open-change="gmPanelOpen = $event" />
+    <VariantViewport :variant="!!game.variant">
+      <GameBoard :key="game.matchId" :game="game" :read-only="l12State.spectating" :spectator-live-view="l12State.spectating" :referee-live-view="l12State.spectating && l12State.observerView === 'referee'" :gm-placement="gmPlacement" :gm-panel-open="gmPanelOpen"
+        @gm-placement-resolved="gmPlacement = null" @settings="openBattleSettings"
+        @presentation-change="battlePresentationListener" />
+      <BattleOverlayPortal v-if="SampleControls && sample && tutorial" force>
+        <SampleControls :key="game.matchId" :game="game" :tutorial="tutorial" :target="sample"
+          :busy="Boolean(tutorialTransition || settingsOpen)" :presenting="tutorialPresentationBusy"
+          @restart="leaveSample(true)" @exit="leaveSample()" />
+      </BattleOverlayPortal>
+      <SoloResult v-if="soloResult && tutorial" :result="soloResult" :key="game.matchId"
+        :busy="Boolean(tutorialTransition || l12State.pendingAction || l12State.status !== 'online')"
+        @exit="exitTutorialMainline" @related="viewRelated" @retry="beginTutorialHandoff(tutorial.lessonId)" />
+      <TutorialTrial :solo="practice?.origin === 'solo'" :practice-label="practice?.label" v-if="!soloResult && !sample && tutorial && game.phase !== 'GameOver' && (standalone || tutorial.lessonId === 'command' || campaignResult || tutorial.stepId === 'response-retry')" :key="game.matchId"
+        :tutorial="tutorial" :game="game"
+        :busy="Boolean(tutorialTransition || l12State.pendingAction || tutorialPresentationBusy || l12State.status !== 'online')"
+        :recorded="receiptReady" :wrong-row="lateralMove" :unsaved="tutorialProgressUnsaved" :retry="tutorialProgressRetryRequired"
+        @save="retryTutorialProgressSave" @play="beginTutorialHandoff" @exit="exitTutorialMainline" />
+      <TutorialGuidanceOverlay v-if="!soloResult && !sample && tutorial && !standalone && tutorial.lessonId !== 'command' && !campaignResult && tutorial.stepId !== 'response-retry'" :tutorial="tutorial" :game="game"
+        :busy="Boolean(tutorialTransition || l12State.pendingAction)" :presentation-busy="tutorialPresentationBusy"
+        :unsaved-progress="tutorialProgressUnsaved" @retry-progress-save="retryTutorialProgressSave"
+        :progress-retry-required="tutorialProgressRetryRequired"
+        :accepted-handoff-identity="acceptedTutorialHandoffIdentity"
+        :connected="l12State.status === 'online' && (tutorial.lessonId !== 'response' || l12State.recoveryPhase === 'snapshot-acknowledged')"
+        @continue-mainline="continueTutorialMainline" @restart-scene="restartTutorialScene" @exit-tutorial="exitTutorialMainline" />
+      <!-- A sandbox match always exposes the panel: sandboxAction validates permission itself,
+           and without an entry the creator had no way to drive either side. -->
+      <GmPanel v-if="l12State.gmEnabled || l12State.room?.sandbox === true" :game="game"
+        :sandbox-mode="l12State.room?.sandbox === true" :initially-open="gmPanelInitiallyOpen"
+        @arm-placement="gmPlacement = $event" @open-change="gmPanelOpen = $event" />
+      <TournamentRefereePanel v-else-if="l12State.refereeControlsEnabled && l12State.spectating && l12State.observerView === 'referee' && game.phase !== 'GameOver'"
+        :game="game" @open-change="gmPanelOpen = $event" />
+    </VariantViewport>
     <OsirisVictorySequence v-if="osirisSequencePlaying" :key="osirisSequenceKey"
       @complete="completeOsirisSequence" />
     <BattleOverlayPortal>    <div v-if="settingsOpen" class="battle-settings-mask" @click.self="closeBattleSettings">

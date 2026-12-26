@@ -61,15 +61,8 @@ const hand = (p: GameState['players'][number]) => p.handCount ?? p.hand?.length 
 const waiting = (i: number) => props.game.waitingPrompt?.playerIndex === i || props.game.prompts?.some(p => p.playerIndex === i)
 const voted = (i: number) => Boolean(((variant.value?.endMask ?? 0) >> i) & 1)
 const ownsLock = computed(() => !!props.team && props.team.state.owner === props.team.me)
-const now = ref(Date.now())
-watch(() => props.team?.state.ownerUntil, (until, _, cleanup) => {
-  if (!until) return
-  now.value = Date.now()
-  const id = window.setInterval(() => { now.value = Date.now() }, 250)
-  cleanup(() => window.clearInterval(id))
-}, { immediate: true })
-const seconds = computed(() => props.team?.state.ownerUntil
-  ? Math.max(0, Math.ceil((Date.parse(props.team.state.ownerUntil) - now.value - props.team.offsetMs) / 1000)) : 0)
+const teamControls = ref<InstanceType<typeof TeamActions> | null>(null)
+const seconds = computed(() => Math.ceil((teamControls.value?.ownerCountdown.remainingMs ?? 0) / 1000))
 const primaryLabel = computed(() => ownsLock.value ? '取消锁定'
   : props.team?.state.owner != null ? '队友行动中' : '我要行动')
 const primaryDisabled = computed(() => !props.team || props.readOnly
@@ -174,7 +167,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </button>
       <button type="button" class="action-btn" :disabled="primaryDisabled" :title="primaryLabel" @click="primaryClick">{{ primaryLabel }}<span v-if="seconds"> {{ seconds }}s</span></button>
       <div class="comm-layer" :class="{ open: openComm }">
-        <TeamActions :me="team.me" :teammate="team.teammate" :state="team.state" :can-act="canAct && !readOnly" :disabled="readOnly" :server-offset-ms="team.offsetMs"
+        <TeamActions ref="teamControls" :me="team.me" :teammate="team.teammate" :state="team.state" :can-act="canAct && !readOnly" :disabled="readOnly" :server-offset-ms="team.offsetMs"
           @operate="(op, rev) => emit('operate', op, rev)" @refresh="emit('refresh')" />
       </div>
     </div>

@@ -2092,7 +2092,8 @@ contracts.push(
     && prompt.includes("isDisasterChoice.value || prompt.value?.kind === 'disaster-reveal'")
     && prompt.includes("['disaster-ban', 'disaster-pick', 'disaster-reveal'].includes(waitingPrompt.value?.kind ?? '')")
     && prompt.includes(':phase="game.phase"') && playerTurnClock.includes("props.phase")
-    && gameActions.includes('game.firstPlayer === me.playerIndex')
+    && gameActions.includes('sideOf(game, game.firstPlayer) === sideOf(game, me.playerIndex)')
+    && gameActions.includes('l12State.rankedClock?.operationLimitMs')
     && !setupDecisionClock.includes('60_000') && !playerTurnClock.includes('60_000')
     && lobby.includes('ranked.config.timeControl.disasterDecisionSeconds')
     && lobby.includes('超时保留原手牌') && !lobby.includes('总操作时间25分钟'),

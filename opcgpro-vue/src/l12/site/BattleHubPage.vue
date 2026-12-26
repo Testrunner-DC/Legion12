@@ -216,9 +216,11 @@ function restrictionsForScope(scope: L12DeckSelectionScope) {
   return []
 }
 function friendlyRulesKey() {
-  return friendlyUsesRestrictions()
+  const restrictions = friendlyUsesRestrictions()
     ? `restricted:${operationsPolicy.value?.version ?? 'unversioned'}`
     : 'open'
+  const variant = activeVariantRoom.value
+  return variant ? [restrictions, variant.variantId, roomHasCity('friendly')].join(':') : restrictions
 }
 function roomHasCity(scope: L12DeckSelectionScope) {
   const v = activeVariantRoom.value
@@ -607,7 +609,7 @@ async function runRoomDeckSync(key: string, roomCode: string, id: string, revisi
     epoch: number, accountId: string | undefined, token: string) {
   const current = () => !props.matchmakingOnly && !l12State.spectating
     && identityCurrent(epoch, accountId, token) && l12State.room?.roomCode === roomCode
-    && selectionCurrent('friendly', id, revision) && friendlyRulesKey() === rulesKey && !me.value?.ready
+    && selectionCurrent('friendly', id, revision) && friendlyRulesKey() === rulesKey && !me.value?.ready && !l12State.room?.started
   try {
     const deck = await loadSelectedBody('friendly', current)
     if (!deck || !current()) return false
@@ -627,7 +629,7 @@ async function syncCurrentRoomDeck() {
   if (props.matchmakingOnly || l12State.spectating) return false
   const roomCode = l12State.room?.roomCode
   const selection = selectedDecks.value.friendly
-  if (!roomCode || !selection || me.value?.ready) return false
+  if (!roomCode || !selection || me.value?.ready || l12State.room?.started) return false
   const epoch = identityEpoch
   const accountId = platformState.account?.id
   const token = platformState.token
@@ -649,7 +651,7 @@ async function syncCurrentRoomDeck() {
 
 // 创建、加入或恢复好友房时，只展开并提交已确认的稳定ID+修订；选择器取消不会触发这里。
 watch(() => [l12State.room?.roomCode, selectedDecks.value.friendly?.id, selectedDecks.value.friendly?.revision,
-  me.value?.ready, catalog.value.length, operationsPolicy.value?.version, l12State.room?.options?.useCardRestrictions] as const,
+  me.value?.ready, catalog.value.length, operationsPolicy.value?.version, l12State.room?.options?.useCardRestrictions, friendlyRulesKey()] as const,
 () => { if (!props.matchmakingOnly && !l12State.spectating && l12State.room?.roomCode && !me.value?.ready) void syncCurrentRoomDeck() }, { immediate: true })
 
 async function chooseFaction(faction: 'order' | 'chaos' | 'fate') {

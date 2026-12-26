@@ -65,7 +65,7 @@ public sealed partial class L12RoomManager
         {
             if (room.Seating is null) return null;
             if (room.Sessions.Count > 2) return "当前人数超过标准玩法上限";
-            if (expectedRevision != room.Seating.Revision) return "席位已变化，请刷新后重试";
+            if (expectedRevision != room.Seating.Revision) return "队伍席位已变更，本次未保存。请核对最新席位后再选择玩法。";
             room.Seating = null;
         }
         else
@@ -79,7 +79,7 @@ public sealed partial class L12RoomManager
                 foreach (var _ in room.Sessions) room.Seating.Join();
             }
             else if (expectedRevision is null || !room.Seating.TryResize(variantId, expectedRevision.Value))
-                return "席位已变化，请刷新后重试";
+                return "队伍席位已变更，本次未保存。请核对最新席位后再选择玩法。";
         }
         ResetRoster(room);
         return null;
