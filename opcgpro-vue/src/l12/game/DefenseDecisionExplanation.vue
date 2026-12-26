@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import type { GameState, PlayerView } from '../types'
 
 const props = defineProps<{
-  game: GameState; me: PlayerView; defenseIds: string[]; supportIds: string[]; defenseTargetType: string | null
+  game: GameState; me: PlayerView; defenseIds: string[]; supportIds: string[]; defenseTargetType: string | null; canSupport?: boolean
 }>()
 const selectedBlockers = computed(() => (props.me.hand ?? []).filter(card => props.defenseIds.includes(card.instanceId)))
 const selectedBlockTroops = computed(() => selectedBlockers.value.reduce((total, card) => total + card.troops, 0))
@@ -15,17 +15,22 @@ const attackValueLabel = computed(() => attackValue.value > 0 ? String(attackVal
 const isSupport = computed(() => props.defenseTargetType === 'legion')
 const selectedCount = computed(() => isSupport.value ? selectedSupporters.value.length : selectedBlockers.value.length)
 const troops = computed(() => isSupport.value ? targetTroops.value + selectedSupportTroops.value : selectedBlockTroops.value)
+const sacrifice = computed(() => selectedCount.value === 1
+  ? selectedSupporters.value[0]?.name : `所选 ${selectedCount.value} 个军团`)
 </script>
 
 <template>
   <div class="defense-decision-explanation">
-    <div v-if="!isSupport" class="defense-explanation guard-tally" aria-live="polite" aria-atomic="true">
-      <strong>选择抵挡手牌</strong>
+    <div class="defense-explanation guard-tally" aria-live="polite" aria-atomic="true">
+      <strong>{{ isSupport ? '支援' : '选择抵挡手牌' }}</strong>
       <span>进攻值<b>{{ attackValueLabel }}</b></span>
-      <span>抵挡兵力<b>{{ troops }}</b></span>
-      <small>已选 {{ selectedCount }} 张<template v-if="attackValue > troops"> · 还差 {{ attackValue - troops }}</template></small>
+      <span>{{ isSupport ? '合计兵力' : '抵挡兵力' }}<b>{{ troops }}</b></span>
+      <small v-if="isSupport && !canSupport">没有可支援的军团</small>
+      <small v-else-if="isSupport && !selectedCount">选择后排军团<template v-if="attackValue > troops"> · 还差 {{ attackValue - troops }}</template></small>
+      <small v-else-if="isSupport && attackValue > troops">已选 {{ selectedCount }} 个 · 还差 {{ attackValue - troops }}</small>
+      <small v-else-if="isSupport" class="sacrifice">{{ sacrifice }}将阵亡</small>
+      <small v-else>已选 {{ selectedCount }} 张<template v-if="attackValue > troops"> · 还差 {{ attackValue - troops }}</template></small>
     </div>
-    <p v-else class="defense-explanation" aria-live="polite" aria-atomic="true">进攻值{{ attackValueLabel }} / 已选{{ selectedCount }}张，兵力{{ troops }}</p>
     <p v-if="game.pendingDefense?.richardDefenseTaxActive" class="defense-extra-cost">另弃1张手牌</p>
   </div>
 </template>
@@ -41,4 +46,5 @@ const troops = computed(() => isSupport.value ? targetTroops.value + selectedSup
 .guard-tally b {font-size:1.45em;color:#ffda95;font-weight:800}
 .guard-tally span+span b {color:#79d9db}
 .guard-tally small {color:#c1cdcd;font-size:1em;font-weight:500}
+.guard-tally .sacrifice {color:#ffda95;overflow-wrap:anywhere;text-wrap:balance}
 </style>

@@ -7,7 +7,7 @@ import { mulliganCopy } from './promptPlayerCopy'
 
 const props = defineProps<{
   game: GameState; me: PlayerView; mode: 'play' | 'attack' | 'move' | 'freeMove' | 'cavalryMove'; selectedId: string | null;
-  attackerName?: string; mulliganCount: number; defenseIds: string[]; defenseTargetType: string | null;
+  attackerName?: string; targetName?: string; mulliganCount: number; defenseIds: string[]; defenseTargetType: string | null;
   supportIds: string[]; canSupport: boolean; supportReady: boolean; busy?: boolean
 }>()
 const emit = defineEmits<{
@@ -48,10 +48,10 @@ const blockReady = computed(() => selectedBlockers.value.length > 0 && (attackVa
       <button class="primary" data-tutorial-action="confirm-defense" :disabled="!blockReady || busy" @click="emit('command', 'resolveDefense')">确认抵挡</button>
     </template>
     <template v-else-if="game.phase === 'Defense' && game.pendingDefense?.stage === 'DefenseChoice' && me.playerIndex === 1 - game.pendingDefense.attackerPlayer && defenseTargetType === 'legion'">
-      <small class="action-actor-badge self">你在防守</small>
-      <DefenseDecisionExplanation :game="game" :me="me" :defense-ids="defenseIds" :support-ids="supportIds" :defense-target-type="defenseTargetType" />
-      <button class="primary" data-tutorial-action="confirm-defense" :disabled="!supportReady || busy" @click="emit('command', 'resolveDefense')">确认支援</button>
+      <small class="action-actor-badge self" aria-label="你在防守">{{ attackerName || '对方' }} <span>进攻{{ targetName || '军团' }}</span></small>
+      <DefenseDecisionExplanation :game="game" :me="me" :defense-ids="defenseIds" :support-ids="supportIds" :defense-target-type="defenseTargetType" :can-support="canSupport" />
       <button class="danger" data-tutorial-action="decline-defense" :disabled="busy" @click="emit('command', 'resolveDefense', { cardInstanceIds: [], supportInstanceId: null })">不支援</button>
+      <button class="primary" data-tutorial-action="confirm-defense" :disabled="!supportReady || busy" @click="emit('command', 'resolveDefense')">确认支援</button>
     </template>
     <template v-else-if="game.activePlayer === me.playerIndex && ['Disaster','Reset','Draw','Morale','End'].includes(game.phase)">
       <small class="action-actor-badge neutral">我方阶段</small>

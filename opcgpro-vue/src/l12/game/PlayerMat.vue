@@ -27,7 +27,7 @@ const props = defineProps<{
   viewerPlayerIndex?: number
   opposingInfiltratorId?: string | null
   selectedId?: string | null
-  selectedIds?: string[]
+  supportSelection?: boolean
   publicTargetIds?: string[]
   attackMode?: boolean
   moveMode?: boolean
@@ -83,7 +83,7 @@ function focusPopupCard(card:Card){
   if(!props.mobileLayout)emit('inspect',card)
 }
 const isSelected = (instanceId?: string) => Boolean(instanceId
-  && (props.selectedId === instanceId || props.selectedIds?.includes(instanceId)))
+  && props.selectedId === instanceId)
 
 const factionOpen = ref(false)
 const factionMinimized = ref(false)
@@ -317,6 +317,8 @@ function slotAccessibilityLabel(row: number, slot: number, card: Card | null) {
   const assigned = card && props.damageByTarget?.get(card.instanceId)
   if (assigned) return `${location}，预分配伤害 ${assigned}`
   if (isResponseTarget(card)) return `${location}，当前效果目标`
+  if (card && canShowCardFace(card) && props.selectedTargetIds?.includes(card.instanceId) && props.supportSelection)
+    return `${card.name}，${location}，已选支援，贡献兵力 ${card.troops}`
   if (props.selectedTargetIds?.includes(card?.instanceId ?? '')) return `${location}，已选择`
   if (props.targetableIds?.includes(card?.instanceId ?? '')) return `${location}，可选择`
   return card && canShowCardFace(card) ? `${card.name}，${location}` : location
@@ -973,7 +975,20 @@ onBeforeUnmount(() => {
 [data-field-decision] .formation-slot.prompt-selected::after {
   right:2px;top:1px;transform:none;border-radius:50%;font-weight:900;box-shadow:0 1px 5px #0009;
 }
-[data-field-decision] .formation-slot:not(.targetable,.decision-source,.prompt-selected,.response-target,.declared-target) .card-tile {
+[data-field-decision="support"] .formation-slot.combat-target {
+  border-color:transparent!important;box-shadow:none!important
+}
+[data-field-decision="support"] .formation-slot.combat-target .card-tile {
+  outline:2px solid #7ce4dd;outline-offset:1px;box-shadow:0 0 13px #69ded97a
+}
+[data-field-decision="support"] .formation-slot.combat-attacker .card-tile {
+  outline:2px solid #ff9184;outline-offset:1px;box-shadow:0 0 13px #f57d6a70
+}
+[data-field-decision="support"] .formation-slot.prompt-selected :deep(.card-power) {
+  color:#ffdc91!important;background:#11191e!important;border-color:#dcba70!important
+}
+[data-field-decision="support"] .formation-slot.prompt-selected :deep(.card-power)::before {content:'+'}
+[data-field-decision] .formation-slot:not(.targetable,.decision-source,.prompt-selected,.response-target,.declared-target,.combat-attacker,.combat-target) .card-tile {
   opacity:.52;filter:saturate(.58);
 }
 </style>

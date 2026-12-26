@@ -537,18 +537,20 @@ html[data-l12-mobile=true] #l12-landscape-teleports .mobile-morale-overlay .mobi
   padding:0;border:0;background:transparent;
 }
 
-#l12-landscape-teleports .mobile-battle-dock .master-defense .guard-tally {gap:1px;font-size:11px}
-#l12-landscape-teleports .mobile-battle-dock .master-defense .guard-tally strong {font-size:12px}
-#l12-landscape-teleports .mobile-battle-dock .master-defense .guard-tally b {font-size:14px}
-#l12-landscape-teleports .mobile-battle-dock .master-defense .guard-tally small {font-size:10px}
-#l12-landscape-teleports .mobile-battle-dock .master-defense .l12-actions .primary {
+#l12-landscape-teleports .mobile-battle-dock :is(.master-defense,.support-defense) .guard-tally {gap:1px;font-size:11px}
+#l12-landscape-teleports .mobile-battle-dock :is(.master-defense,.support-defense) .guard-tally strong {font-size:12px}
+#l12-landscape-teleports .mobile-battle-dock :is(.master-defense,.support-defense) .guard-tally b {font-size:14px}
+#l12-landscape-teleports .mobile-battle-dock :is(.master-defense,.support-defense) .guard-tally small {font-size:10px}
+#l12-landscape-teleports .mobile-battle-dock :is(.master-defense,.support-defense) .l12-actions .primary {
   color:#07181c!important;background:#78d6d5!important;border-color:#85ded9!important
 }
-#l12-landscape-teleports .mobile-battle-dock .master-defense .l12-actions .danger {color:#f4ede2!important;background:#102024!important;border-color:#637577!important}
-#l12-landscape-teleports .mobile-battle-dock .master-versus {
+#l12-landscape-teleports .mobile-battle-dock :is(.master-defense,.support-defense) .l12-actions .danger {color:#f4ede2!important;background:#102024!important;border-color:#637577!important}
+#l12-landscape-teleports .mobile-battle-dock .defense-versus {
   text-align:left;display:grid;min-width:0;font-size:12px;line-height:1.4;color:#ecd8c6
 }
-#l12-landscape-teleports .mobile-battle-dock .master-versus b {color:#ff9c91;overflow-wrap:anywhere}
-#l12-landscape-teleports .mobile-battle-dock .master-defense.combat-resolution-panel {
+#l12-landscape-teleports .mobile-battle-dock .defense-versus b {color:#ff9c91;overflow-wrap:anywhere}
+#l12-landscape-teleports .mobile-battle-dock :is(.master-defense,.support-defense).combat-resolution-panel {
   border-color:#447378!important;background:linear-gradient(120deg,#15282e,#0a171b)!important
 }
+#l12-landscape-teleports .mobile-battle-dock .support-defense .defense-decision-explanation {gap:1px}
+#l12-landscape-teleports .mobile-battle-dock .support-defense .guard-tally small {text-wrap:balance}

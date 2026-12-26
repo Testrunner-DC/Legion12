@@ -845,6 +845,7 @@ const defenseDock = ref(false)
 const defenseChoice = computed(() => !hasBlockingPrompt.value && props.game.phase === 'Defense' && props.game.pendingDefense?.stage === 'DefenseChoice'
   && isControlledPlayer(1 - props.game.pendingDefense.attackerPlayer) && !props.readOnly)
 const masterDefense = computed(() => defenseChoice.value && defenseTargetType.value === 'master')
+const supportDefense = computed(() => defenseChoice.value && defenseTargetType.value === 'legion')
 function blockerBadge(playerIndex: number) {
   return masterDefense.value && isControlledPlayer(playerIndex) ? '✓' : undefined
 }
@@ -1643,9 +1644,12 @@ const combat = computed(() => {
   }
 })
 // Keep a defender's selection across clock snapshots, but never carry it to another attack.
-watch([masterDefense, () => props.game.pendingDefense?.combatId, () => props.game.pendingDefense?.attackerInstanceId], () => {
+watch([defenseChoice, defenseTargetType, () => props.game.pendingDefense?.combatId,
+  () => props.game.pendingDefense?.attackerInstanceId, () => props.game.pendingDefense?.target.instanceId], () => {
+  supportIds.value = []
+  combatDecisionMinimized.value = false
   defenseIds.value = []
-  if (masterDefense.value && combat.value && !combat.value.attacker.hidden)
+  if (defenseChoice.value && combat.value && !combat.value.attacker.hidden)
     focusCard.value = combat.value.attacker
 }, { immediate:true })
 watch(() => me.value.hand, hand => {
@@ -1691,7 +1695,7 @@ const mobileTurn = computed(() => {
   }
 })
 const eligibleSupportIds = computed(() => {
-  if (defenseTargetType.value !== 'legion') return []
+  if (!supportDefense.value) return []
   const targetId = props.game.pendingDefense?.target.instanceId
   const result: string[] = []
   for (let slot = 0; slot < 3; slot++) {
@@ -1704,6 +1708,10 @@ const eligibleSupportIds = computed(() => {
     })
   }
   return result
+})
+watch(eligibleSupportIds, ids => {
+  if (supportIds.value.some(id => !ids.includes(id)))
+    supportIds.value = supportIds.value.filter(id => ids.includes(id))
 })
 const supportReady = computed(() => {
   if (!combat.value || defenseTargetType.value !== 'legion' || supportIds.value.length === 0) return false
@@ -2096,13 +2104,13 @@ function inspectActiveDisaster() {
 }
 function targetableIdsFor(playerIndex: number) {
   if (boardTargetPrompt.value) return boardTargetableIds.value
-  if (isControlledPlayer(playerIndex) && props.game.phase === 'Defense' && defenseTargetType.value === 'legion')
+  if (isControlledPlayer(playerIndex) && supportDefense.value)
     return eligibleSupportIds.value
   return isControlledPlayer(playerIndex) ? promotionFoundationTargetIds.value : selectedAttackTargets.value
 }
 function selectionModeFor(playerIndex: number) {
   return Boolean(boardTargetPrompt.value || (isControlledPlayer(playerIndex)
-    && props.game.phase === 'Defense' && defenseTargetType.value === 'legion') || (isControlledPlayer(playerIndex)
+    && supportDefense.value) || (isControlledPlayer(playerIndex)
     && (boardSlotPrompt.value || promotionFoundationTargetIds.value.length)))
 }
 function selectHand(card: Card) {
@@ -2134,7 +2142,7 @@ function ownSlot(row: number, slot: number, card: Card | null) {
   if (boardTargetPrompt.value) { if (card) selectBoardTarget(card); return }
   if (hasBlockingPrompt.value) { if (card) focusCard.value = card; return }
   if (props.game.phase === 'Defense' && defenseTargetType.value === 'legion') {
-    if (row === 1 && card && eligibleSupportIds.value.includes(card.instanceId)) {
+    if (!decisionLocked.value && row === 1 && card && eligibleSupportIds.value.includes(card.instanceId)) {
       toggle(supportIds.value, card.instanceId)
       focusCard.value = card
     }
@@ -2437,7 +2445,7 @@ function statusTexts(card: Card) {
           <PhaseTrack vertical :phase="phasePlaybackPhase ?? game.phase" :round="game.round" :active-side="game.activePlayer === game.you ? 'my' : 'opponent'" />
         </section>
 
-        <main class="board-center" :class="{ 'timed-board': Boolean(l12State.rankedClock) }" data-l12-game-stage :data-field-decision="fieldDecision && !boardControlMinimized ? true : undefined">
+        <main class="board-center" :class="{ 'timed-board': Boolean(l12State.rankedClock) }" data-l12-game-stage :data-field-decision="supportDefense ? 'support' : fieldDecision && !boardControlMinimized ? true : undefined">
           <HandArea :short-cards="shortCards" v-if="l12State.gmEnabled || showBothHands" class="opponent-hand" :class="{ 'mobile-primary-hand': mobilePrimaryHandPlayerIndex === viewEnemy.playerIndex }" :cards="viewEnemy.hand" :hand-thumbnail="handThumbnail" :player-index="viewEnemy.playerIndex"
             :selected-ids="selectedHandIdsFor(viewEnemy.playerIndex)"
             :selection-badge="handPrompt?.playerIndex === viewEnemy.playerIndex ? (handTask?.discard ? '弃置' : '已选') : blockerBadge(viewEnemy.playerIndex)"
@@ -2472,7 +2480,7 @@ function statusTexts(card: Card) {
               :mobile-layout="mobileLandscapeViewport"
               :active="game.activePlayer === viewEnemy.playerIndex && !combat && !(mode === 'attack' && selectedId)" :viewer-player-index="game.you"
               :opposing-infiltrator-id="opposingInfiltratorId"
-              :selected-id="selectedId" :selected-ids="supportIds" :actions-enabled="!hasBlockingPrompt && !readOnly && isControlledPlayer(viewEnemy.playerIndex) && isMyMain && !freeActionBusy"
+              :selected-id="selectedId" :actions-enabled="!hasBlockingPrompt && !readOnly && isControlledPlayer(viewEnemy.playerIndex) && isMyMain && !freeActionBusy"
               :placement-mode="!hasBlockingPrompt && (Boolean(gmPlacement && gmPlacement.targetPlayer === viewEnemy.playerIndex) || (!freeActionBusy && !combat && isMyMain && isControlledPlayer(viewEnemy.playerIndex) && mode === 'play' && playArmed && (isInfiltrator(selectedHandCard) || selectedHandCard?.cardType === 'legion' || isCounter(selectedHandCard)) && (selectedHandCard?.cardType !== 'legion' || allowedLegionPlacementRows.length > 0)))"
               :placement-can-replace-counter="handPlacementCanReplaceCounter" :placement-row="gmPlacement ? (isCounter(selectedHandCard) ? 1 : null) : handPlacementRow"
               :turn-serial="game.turnSerial" :round="game.round" :hidden-reveal-card="hiddenRevealCard" :interaction-prompt-active="Boolean(hasBlockingPrompt)"
@@ -2482,7 +2490,7 @@ function statusTexts(card: Card) {
               :prompt-slot-ids="boardSlotTargetPlayerIndex === viewEnemy.playerIndex ? (boardSlotPrompt?.validChoices ?? []) : []"
               :attackable-ids="isControlledPlayer(viewEnemy.playerIndex) ? attackableIds : []" :response-playable-ids="isControlledPlayer(viewEnemy.playerIndex) ? responsePlayableIds : []"
               :damage-by-target="distribution?.byTarget"
-              :selected-target-ids="boardTargetIds" :public-target-ids="declaredPublicTargetIds" :response-target-ids="responseTargetIds" :counter-choice="activeCounter?.card.instanceId" :counter-source="activeCounter?.source" :decision-source-id="decisionSourceCard?.instanceId"
+              :support-selection="supportDefense" :selected-target-ids="supportDefense ? supportIds : boardTargetIds" :public-target-ids="declaredPublicTargetIds" :response-target-ids="responseTargetIds" :counter-choice="activeCounter?.card.instanceId" :counter-source="activeCounter?.source" :decision-source-id="decisionSourceCard?.instanceId"
               :can-activate-osiris="isControlledPlayer(viewEnemy.playerIndex) && canActivateOsiris"
               :osiris-victory-disabled-reason="osirisVictoryDisabledReason"
               :combat-attacker-id="combat?.attackerOwner.playerIndex === viewEnemy.playerIndex ? combat.attacker.instanceId : null"
@@ -2508,7 +2516,7 @@ function statusTexts(card: Card) {
               :key="[targetSource.instanceId, lastTarget.id, game.revision].join(':')"
               :source="targetSource.instanceId" :target="lastTarget.id" />
             <AttackConnectionPresentationLayer :pending-defense="game.pendingDefense" :events="game.recentEvents ?? []" :players="game.players"
-              :master-defense="masterDefense" :board-scale="scale"
+              :defense-choice="defenseChoice" :support-ids="supportDefense ? supportIds : undefined" :board-scale="scale"
               :match-id="game.matchId" :revision="game.revision" :viewer-player-index="game.you"
               :synchronizing="synchronizingAuthoritySnapshot" :paused="modalPresentationPaused" />
             <TroopsDeltaFloats :events="game.recentEvents ?? []" :match-id="game.matchId" :paused="modalPresentationPaused" />
@@ -2557,10 +2565,10 @@ function statusTexts(card: Card) {
               <span>请选择进攻对象</span><button type="button" @click="cancelLocalAttackSelection">取消</button>
             </div></BattleDockPortal>
             <BattleDockPortal lane="context"><div v-if="combat && !activeBoardPromptId && !game.prompts?.length" class="combat-presentation" :class="{ 'combat-presentation--passive': game.pendingDefense?.stage !== 'DefenseChoice' }">
-              <div v-if="masterDefense && mobileLandscapeViewport && !combatDecisionMinimized" class="master-versus">
-                <b>{{ combat.attacker.name }}</b><span>进攻主宰</span>
+              <div v-if="defenseChoice && mobileLandscapeViewport && !combatDecisionMinimized" class="defense-versus">
+                <b>{{ combat.attacker.name }}</b><span>进攻{{ masterDefense ? '主宰' : combat.targetName }}</span>
               </div>
-              <div v-else-if="!masterDefense || (!mobileLandscapeViewport && !defenseDock)" class="combat-versus">
+              <div v-else-if="!defenseChoice || (!mobileLandscapeViewport && !defenseDock)" class="combat-versus">
                 <small v-if="mobileLandscapeViewport" class="combat-stage-label">{{ combatStageLabel }}</small>
                 <span :class="combat.attackerOwner.playerIndex === game.you ? 'mine' : 'opponent'">{{ combat.attackerOwner.playerIndex === game.you ? '我方' : '对方' }} · {{ combat.attacker.name }}</span>
                 <b>{{ combat.attackValue }}<small>{{ combat.attackUnit }}</small></b>
@@ -2573,11 +2581,11 @@ function statusTexts(card: Card) {
               <BattleDockPortal lane="primary">
                 <Teleport :to="recordPanel || 'body'" :disabled="!defenseDock">
                   <button v-if="defenseDock && combatDecisionMinimized" type="button" class="defense-dock-restore"
-                    @click="combatDecisionMinimized = false">恢复{{ defenseTargetType === 'master' ? '抵挡' : '支援' }}<template v-if="masterDefense"> · 已选 {{ defenseIds.length }} 张</template></button>
+                    @click="combatDecisionMinimized = false">恢复{{ defenseTargetType === 'master' ? '抵挡' : '支援' }}<template v-if="masterDefense"> · 已选 {{ defenseIds.length }} 张</template><template v-else> · 已选 {{ supportIds.length }} 个</template></button>
                   <div v-if="defenseChoice && !combatDecisionMinimized"
-                    class="combat-resolution-panel" :class="{ 'defense-docked': defenseDock, 'master-defense': masterDefense }">
-                    <button v-if="defenseDock" class="defense-dock-fold" type="button" aria-label="最小化支援或抵挡选择" @click="combatDecisionMinimized = true">{{ masterDefense ? '最小化' : '−' }}</button>
-                    <GameActions :attacker-name="combat.attacker.name" :game="game" :me="me" :mode="mode" :selected-id="selectedId"
+                    class="combat-resolution-panel" :class="{ 'defense-docked': defenseDock, 'master-defense': masterDefense, 'support-defense': supportDefense }">
+                    <button v-if="defenseDock" class="defense-dock-fold" type="button" aria-label="最小化支援或抵挡选择" @click="combatDecisionMinimized = true">最小化</button>
+                    <GameActions :attacker-name="combat.attacker.name" :target-name="combat.targetName" :game="game" :me="me" :mode="mode" :selected-id="selectedId"
                       :mulligan-count="mulliganIds.length" :defense-ids="defenseIds" :defense-target-type="defenseTargetType"
                       :support-ids="supportIds" :can-support="eligibleSupportIds.length > 0" :support-ready="supportReady" :busy="gameActionsBusy" @command="gameActionsCommand" />
                   </div>
@@ -2585,13 +2593,13 @@ function statusTexts(card: Card) {
               </BattleDockPortal>
             </div></BattleDockPortal>
             <BattleDockPortal lane="context"><button v-if="mobileLandscapeViewport && combat && defenseChoice && combatDecisionMinimized"
-              class="combat-decision-restore" type="button" @click="combatDecisionMinimized = false"><template v-if="masterDefense">恢复抵挡 · {{ defenseIds.length }} 张</template><template v-else>恢复支援/抵挡</template></button></BattleDockPortal>
+              class="combat-decision-restore" type="button" @click="combatDecisionMinimized = false"><template v-if="masterDefense">恢复抵挡 · {{ defenseIds.length }} 张</template><template v-else>恢复支援 · {{ supportIds.length }} 个</template></button></BattleDockPortal>
             <PlayerMat :short-cards="shortCards" class="battlefield-half my-half" :player="viewMe" :marker-host="lowerMarkerHost" :moving-faces="myMovingFaces" side="my" :controllable="isControlledPlayer(viewMe.playerIndex)"
               :mobile-layout="mobileLandscapeViewport"
               :active="game.activePlayer === viewMe.playerIndex && !combat && !(mode === 'attack' && selectedId)" :viewer-player-index="game.you"
               :opposing-infiltrator-id="opposingInfiltratorId"
               :turn-serial="game.turnSerial" :round="game.round" :hidden-reveal-card="hiddenRevealCard" :interaction-prompt-active="Boolean(hasBlockingPrompt)"
-              :selected-id="selectedId" :selected-ids="supportIds" :actions-enabled="!hasBlockingPrompt && !readOnly && isControlledPlayer(viewMe.playerIndex) && isMyMain && !freeActionBusy"
+              :selected-id="selectedId" :actions-enabled="!hasBlockingPrompt && !readOnly && isControlledPlayer(viewMe.playerIndex) && isMyMain && !freeActionBusy"
               :move-mode="isControlledPlayer(viewMe.playerIndex) && mode === 'move'" :free-move-mode="isControlledPlayer(viewMe.playerIndex) && mode === 'freeMove'" :cavalry-move-mode="isControlledPlayer(viewMe.playerIndex) && mode === 'cavalryMove'"
               :placement-mode="!hasBlockingPrompt && (Boolean(gmPlacement && gmPlacement.targetPlayer === viewMe.playerIndex) || (!freeActionBusy && !combat && isMyMain && isControlledPlayer(viewMe.playerIndex) && mode === 'play' && playArmed && (selectedHandCard?.cardType === 'legion' || isCounter(selectedHandCard)) && (selectedHandCard?.cardType !== 'legion' || allowedLegionPlacementRows.length > 0)))"
               :placement-can-replace-counter="handPlacementCanReplaceCounter" :placement-row="gmPlacement ? (isCounter(selectedHandCard) ? 1 : null) : handPlacementRow"
@@ -2600,7 +2608,7 @@ function statusTexts(card: Card) {
               :prompt-slot-ids="boardSlotTargetPlayerIndex === viewMe.playerIndex ? (boardSlotPrompt?.validChoices ?? []) : []"
               :attackable-ids="isControlledPlayer(viewMe.playerIndex) ? attackableIds : []" :response-playable-ids="isControlledPlayer(viewMe.playerIndex) ? responsePlayableIds : []"
               :damage-by-target="distribution?.byTarget"
-              :selected-target-ids="boardTargetIds" :public-target-ids="declaredPublicTargetIds" :response-target-ids="responseTargetIds" :counter-choice="activeCounter?.card.instanceId" :counter-source="activeCounter?.source" :decision-source-id="decisionSourceCard?.instanceId" :payment-choice-ids="readOnly ? undefined : paymentChoiceIds" :payment-selected-ids="mobileLandscapeViewport ? selectedPaymentIds : paymentResourceIds" :mobile-morale-picker="mobileMoralePickerEnabled"
+              :support-selection="supportDefense" :selected-target-ids="supportDefense ? supportIds : boardTargetIds" :public-target-ids="declaredPublicTargetIds" :response-target-ids="responseTargetIds" :counter-choice="activeCounter?.card.instanceId" :counter-source="activeCounter?.source" :decision-source-id="decisionSourceCard?.instanceId" :payment-choice-ids="readOnly ? undefined : paymentChoiceIds" :payment-selected-ids="mobileLandscapeViewport ? selectedPaymentIds : paymentResourceIds" :mobile-morale-picker="mobileMoralePickerEnabled"
               :can-activate-osiris="isControlledPlayer(viewMe.playerIndex) && canActivateOsiris"
               :osiris-victory-disabled-reason="osirisVictoryDisabledReason"
               :combat-attacker-id="combat?.attackerOwner.playerIndex === viewMe.playerIndex ? combat.attacker.instanceId : null"
@@ -2984,20 +2992,20 @@ function statusTexts(card: Card) {
   position:absolute;inset:auto 0 0;z-index:20;width:100%;box-sizing:border-box;transform:none;
   border:1px solid #579899;background:#0b1214;color:#ecf7f7;pointer-events:auto
 }
-.record-log .master-defense.defense-docked {
+.record-log .defense-docked.combat-resolution-panel {
   position:relative;flex:none;padding:12px;max-height:100%;overflow:auto;
   background:linear-gradient(120deg,#15282e,#0a171b);border-top:2px solid #72d4d4;box-shadow:none
 }
-.record-log .master-defense .defense-dock-fold {
+.record-log .defense-docked .defense-dock-fold {
   top:6px;right:6px;width:auto;height:32px;font-size:var(--l12-board-copy,13px);
   border:none;background:none;color:#aed3d4;padding:0 .35em
 }
-.record-log .master-defense :deep(.l12-actions > .action-actor-badge) {
+.record-log .defense-docked :deep(.l12-actions > .action-actor-badge) {
   display:block;padding-right:3.7em;max-width:100%;font-size:var(--l12-board-copy,13px);box-sizing:border-box;text-wrap:balance;overflow-wrap:anywhere;line-height:1.4;color:#81dcd8
 }
-.record-log .master-defense :deep(.l12-actions .primary) {background:#78d6d5!important;border-color:#85ded9!important;color:#07181c!important}
-.record-log .master-defense :deep(.l12-actions .primary:disabled) {opacity:.46}
-.record-log .master-defense :deep(.l12-actions .danger) {background:#102024!important;border:1px solid #637577!important;color:#f4ede2!important}
+.record-log .defense-docked :deep(.l12-actions .primary) {background:#78d6d5!important;border-color:#85ded9!important;color:#07181c!important}
+.record-log .defense-docked :deep(.l12-actions .primary:disabled) {opacity:.46}
+.record-log .defense-docked :deep(.l12-actions .danger) {background:#102024!important;border:1px solid #637577!important;color:#f4ede2!important}
 .defense-docked .defense-dock-fold{position:absolute;top:5px;right:6px;z-index:1;width:36px;height:32px;padding:0}
 .defense-docked :deep(.l12-actions){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
 .defense-docked :deep(.l12-actions>.action-actor-badge){grid-column:1/-1;min-height:20px;justify-self:start}

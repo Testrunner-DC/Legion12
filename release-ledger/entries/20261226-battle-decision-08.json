@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "20261226-battle-decision-08",
+  "date": "2026-12-26",
+  "audience": "players",
+  "title": "军团支援与联合协防",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "军团受到进攻时，可以直接点选后排军团参与支援。战场连线显示支援目标，侧栏列出合计兵力、差额和阵亡提示。最小化后保留已选军团。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/GameActions.vue",
+        "opcgpro-vue/src/l12/game/PlayerMat.vue",
+        "opcgpro-vue/src/l12/game/AttackConnectionPresentationLayer.vue",
+        "opcgpro-vue/src/l12/game/DefenseDecisionExplanation.vue",
+        "opcgpro-vue/src/l12/game/MobileBattleDock.css"
+      ]
+    }
+  ]
+}

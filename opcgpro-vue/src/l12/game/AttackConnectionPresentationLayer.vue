@@ -12,7 +12,8 @@ import {
 
 const props = withDefaults(defineProps<{
   boardScale?: number
-  masterDefense?: boolean
+  defenseChoice?: boolean
+  supportIds?: string[]
   pendingDefense?: GameState['pendingDefense']
   players?: GameState['players']
   events: ActionEvent[]
@@ -25,6 +26,7 @@ const props = withDefaults(defineProps<{
 
 type Presentation = AttackConnectionGeometry & {
   key: string
+  supports: { id: string; path: string }[]
   intro: boolean
   resolving: boolean
   sourceColor: string
@@ -38,6 +40,7 @@ const claimState = createAttackConnectionClaimState()
 const definitionId = useId().replace(/[^a-zA-Z0-9_-]/g, '')
 const gradientId = `l12-attack-connection-gradient-${definitionId}`
 const markerId = `l12-attack-connection-arrow-${definitionId}`
+const supportMarkerId = `l12-support-arrow-${definitionId}`
 const occlusionMaskId = `l12-attack-connection-occlusion-${definitionId}`
 let frame = 0
 let introTimer: ReturnType<typeof setTimeout> | null = null
@@ -64,7 +67,7 @@ function targetElement(pending: NonNullable<GameState['pendingDefense']>) {
 }
 
 function combatInformationOccluder() {
-  const information = Array.from(document.querySelectorAll('.combat-versus'))
+  const information = Array.from(document.querySelectorAll('.combat-versus,.defense-versus'))
     .find(element => element instanceof HTMLElement && element.getClientRects().length > 0)
   if (!(information instanceof HTMLElement)) return null
   const rect = viewportRect(information)
@@ -95,8 +98,19 @@ function measure(key: string, intro: boolean) {
     const viewport = visibleViewport()
     const geometry = attackConnectionGeometry(viewportRect(source), viewportRect(target), viewport.width)
     if (!geometry) { presentation.value = null; return }
+    const supports: Presentation['supports'] = []
+    if (props.defenseChoice && pending.stage === 'DefenseChoice' && pending.target.type === 'legion') {
+      const targetRect = viewportRect(target)
+      for (const id of props.supportIds ?? []) {
+        const card = cardElement(id)
+        if (!(card instanceof HTMLElement)) continue
+        const line = attackConnectionGeometry(viewportRect(card), targetRect, viewport.width)
+        if (line) supports.push({ id, path: line.path })
+      }
+    }
     presentation.value = {
       ...geometry,
+      supports,
       key,
       intro: introKey === key,
       resolving: !['AttackerAttackTiming', 'DefenderAttackTiming', 'DefenseChoice'].includes(pending.stage),
@@ -144,7 +158,7 @@ function refreshGeometry() {
 }
 
 // The layout can settle one frame after the viewport changes. Re-anchor without replaying the declaration.
-watch(() => props.boardScale, refreshGeometry, { flush: 'post' })
+watch([() => props.boardScale, () => props.supportIds?.slice()], refreshGeometry, { flush: 'post' })
 watch(() => [
   props.matchId,
   props.revision,
@@ -173,18 +187,21 @@ onBeforeUnmount(() => {
 <template>
   <Teleport :to="landscapeTeleportTarget()">
     <svg v-if="presentation" :key="presentation.key" class="attack-connection-layer"
-      :class="{ 'master-defense': masterDefense, 'is-intro': presentation.intro, 'is-resolving': presentation.resolving, 'is-paused': paused }"
+      :class="{ 'defense-choice': defenseChoice, 'is-intro': presentation.intro, 'is-resolving': presentation.resolving, 'is-paused': paused }"
       data-ui-contract="authoritative-attack-connection" :data-attack-presentation-key="presentation.key"
       aria-hidden="true">
       <defs>
         <linearGradient :id="gradientId" gradientUnits="userSpaceOnUse"
           :x1="presentation.startX" :y1="presentation.startY" :x2="presentation.endX" :y2="presentation.endY">
           <stop offset="0" :stop-color="presentation.sourceColor" />
-          <stop offset=".58" :stop-color="masterDefense ? '#ff9384' : '#f9e9bb'" />
-          <stop offset="1" :stop-color="masterDefense ? '#ff7068' : '#f2bd68'" />
+          <stop offset=".58" :stop-color="defenseChoice ? '#ff9384' : '#f9e9bb'" />
+          <stop offset="1" :stop-color="defenseChoice ? '#ff7068' : '#f2bd68'" />
         </linearGradient>
         <marker :id="markerId" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="4" markerHeight="4" orient="auto">
-          <path d="M 0 0 L 8 4 L 0 8 L 2.6 4 z" :fill="masterDefense ? '#ff7068' : '#f2bd68'" />
+          <path d="M 0 0 L 8 4 L 0 8 L 2.6 4 z" :fill="defenseChoice ? '#ff7068' : '#f2bd68'" />
+        </marker>
+        <marker :id="supportMarkerId" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="3.5" markerHeight="3.5" orient="auto">
+          <path d="M 0 0 L 8 4 L 0 8 L 2.6 4 z" fill="#73fff1" />
         </marker>
         <mask :id="occlusionMaskId" maskUnits="userSpaceOnUse" x="0" y="0"
           :width="presentation.canvasWidth" :height="presentation.canvasHeight">
@@ -198,6 +215,8 @@ onBeforeUnmount(() => {
         :stroke="`url(#${gradientId})`" :mask="`url(#${occlusionMaskId})`" />
       <path class="attack-connection-core" :d="presentation.path" pathLength="1"
         :stroke="`url(#${gradientId})`" :marker-end="`url(#${markerId})`" :mask="`url(#${occlusionMaskId})`" />
+      <path v-for="line in presentation.supports" :key="line.id" class="support-connection"
+        :d="line.path" :marker-end="`url(#${supportMarkerId})`" :mask="`url(#${occlusionMaskId})`" />
       <circle class="attack-connection-source" :cx="presentation.startX" :cy="presentation.startY" r="3"
         :style="{ color: presentation.sourceColor }" />
       <circle class="attack-connection-target" :cx="presentation.endX" :cy="presentation.endY" r="2" />
@@ -212,7 +231,7 @@ onBeforeUnmount(() => {
 .attack-connection-layer{position:fixed;z-index:700;inset:0;width:var(--l12-viewport-width,100vw);height:var(--l12-viewport-height,100vh);overflow:visible;pointer-events:none!important;opacity:1;transition:opacity .18s ease}
 .attack-connection-core,.attack-connection-glow{fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:0;vector-effect:non-scaling-stroke}
 .attack-connection-core{stroke-width:4;opacity:.4}
-.attack-connection-layer.master-defense .attack-connection-core{opacity:.9;stroke-width:3.5}
+.attack-connection-layer.defense-choice .attack-connection-core{opacity:.9}
 .attack-connection-glow{stroke-width:12;opacity:.07;filter:blur(2px)}
 .attack-connection-source{fill:#0b171bea;stroke:currentColor;stroke-width:2;filter:drop-shadow(0 0 3px currentColor);transform-box:fill-box;transform-origin:center}
 .attack-connection-target{fill:#f3c772;filter:drop-shadow(0 0 3px #f3bc6180);transform-box:fill-box;transform-origin:center}
@@ -231,4 +250,5 @@ onBeforeUnmount(() => {
 @keyframes l12-attack-orb{0%,8%{opacity:0}20%,72%{opacity:1}100%{opacity:0}}
 :global(html[data-l12-animation="off"] .attack-connection-layer.is-intro :is(.attack-connection-core,.attack-connection-source,.attack-connection-target)){animation:none}
 :global(html[data-l12-animation="off"] .attack-connection-glow),:global(html[data-l12-animation="off"] .attack-connection-orb){display:none}
+.support-connection{fill:none;stroke:#73fff1;stroke-width:clamp(2px,.22vw,3.5px);filter:drop-shadow(0 0 3px #1da6a5)}
 </style>

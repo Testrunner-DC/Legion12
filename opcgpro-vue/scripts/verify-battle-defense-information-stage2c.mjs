@@ -83,9 +83,7 @@ try {
     await summary.waitFor({ state: 'visible' })
     const actor = panel.locator('.action-actor-badge')
     const initial = await summary.innerText()
-    const readTroops = async () => kind === 'defense'
-      ? Number(await summary.locator('span b').last().innerText())
-      : Number((await summary.innerText()).split('兵力')[1])
+    const readTroops = async () => Number(await summary.locator('span b').last().innerText())
     const before = await readTroops()
     if (kind === 'defense') {
       assert.match(initial,/选择抵挡手牌[\s\S]*进攻值[\s\S]*抵挡兵力[\s\S]*已选 0 张/)
@@ -93,16 +91,16 @@ try {
       assert(await panel.getByRole('button',{name:'确认抵挡'}).isDisabled())
       if (!viewport.mobile) assert.match(await actor.innerText(),/进攻主宰/)
     } else {
-      assert.equal(await actor.innerText(), '你在防守')
+      assert.match(await actor.innerText(), /进攻/)
       // In the compact dock the versus header replaces the repeated actor badge.
-      const context = viewport.mobile ? page.locator('.combat-versus') : actor
+      const context = viewport.mobile ? page.locator('.defense-versus') : actor
       assert.ok(await context.isVisible())
       const actorBox = await context.boundingBox(), summaryBox = await summary.boundingBox()
       const follows = viewport.mobile && viewport.height > viewport.width
         ? summaryBox.x + summaryBox.width <= actorBox.x + 1
         : actorBox.y + actorBox.height <= summaryBox.y + 1
       assert.ok(follows, 'support summary must follow the actor row')
-      assert.match(initial, /^进攻值\d+ \/ 已选0张，兵力\d+$/)
+      assert.match(initial, /支援[\s\S]*进攻值[\s\S]*合计兵力[\s\S]*选择后排军团/)
       assert.ok(before > 0)
     }
     assert.equal(await panel.locator('.defense-extra-cost').count(), 0)
@@ -139,7 +137,7 @@ try {
       await page.locator('.defense-dock-restore').click()
       assert.equal(await summary.innerText(), selected)
     }
-    assert.match(selected, kind === 'defense' ? /已选 1 张/ : /^进攻值\d+ \/ 已选1张，兵力\d+$/)
+    assert.match(selected, kind === 'defense' ? /已选 1 张/ : /合计兵力[\s\S]*(将阵亡|已选 1 个)/)
     assert.ok(await readTroops() > before)
     await visibleDecisionButtons(panel, decision, `${viewport.width}x${viewport.height} ${kind} before decline`)
     await panel.getByRole('button', { name: `不${decision}` }).click()
@@ -213,9 +211,81 @@ try {
     assert.deepEqual(command.cardInstanceIds,ids.slice(0,2))
     results.push({viewport:viewport.width+'x'+viewport.height,kind:'multi'})
   }
-  for (const observer of ['spectator', 'referee']) {
-    await page.goto(`${target}?field=full&hand=6&defense=1&${observer}=1`, { waitUntil: 'domcontentloaded' })
+  for (const viewport of viewports) {
+    await page.setViewportSize(viewport)
+    await page.goto(target + '?' + (viewport.mobile ? 'mobile=1&canvas=1&' : '') + 'field=full&support=1&richard-tax=1')
+    const panel = page.locator('.combat-resolution-panel.support-defense')
+    await panel.waitFor()
+    const ids = await page.evaluate(() => {
+      const g = window.__l12State.game
+      const [front, back] = g.players[0].field
+      g.pendingDefense.attackValue = 9000
+      g.pendingDefense.target.instanceId = front[1].instanceId
+      front[1].troops = 4000
+      back[0].activeKeywords = []
+      back[1] = { ...back[0], name:'同列', instanceId:'same-column', troops:3000 }
+      back[2] = { ...back[0], name:'协防', instanceId:'cooperative', troops:2000, activeKeywords:['协防'] }
+      g.revision++
+      return [back[1].instanceId,back[2].instanceId]
+    })
+    const slots = page.locator('.my-half .formation-slot')
+    const links = page.locator('.support-connection')
+    const confirm = panel.getByRole('button',{name:'确认支援'})
+    await slots.nth(3).click()
+    assert.equal(await page.locator('.my-half .prompt-selected').count(),0)
+    await slots.nth(4).click()
+    assert.match(await panel.innerText(),/还差 2000/)
+    assert(await confirm.isDisabled())
+    await slots.nth(5).click()
+    await links.nth(1).waitFor()
+    assert.equal(await slots.nth(5).getAttribute('aria-pressed'),'true')
+    assert.equal(await panel.locator('.guard-tally span b').last().innerText(),'9000')
+    assert.match(await panel.innerText(),/所选 2 个军团将阵亡/)
+    assert(await confirm.isEnabled())
+    await visibleDecisionButtons(panel,'支援','joint support with tax')
+    await page.locator(viewport.mobile ? '.combat-decision-minimize' : '.defense-dock-fold').click()
+    await page.evaluate(() => { window.__l12State.game.revision++ })
+    const restore = page.locator(viewport.mobile ? '.combat-decision-restore' : '.defense-dock-restore')
+    assert.match(await restore.innerText(),/恢复支援.*2 个/)
+    await restore.click()
+    await page.evaluate(() => { window.__l12State.game.players[0].field[1][2].cannotSupport = true })
+    await links.nth(1).waitFor({ state:'detached' })
+    assert(await confirm.isDisabled())
+    await page.evaluate(() => { window.__l12State.game.players[0].field[1][2].cannotSupport = false })
+    await slots.nth(5).click()
+    await page.evaluate(() => {
+      const game = window.__l12State.game
+      game.players[0].field[1][0].activeKeywords = ['协防']
+      game.revision++
+    })
+    await slots.nth(3).click()
+    await links.nth(2).waitFor()
+    assert.match(await panel.innerText(),/所选 3 个军团将阵亡/)
+    await slots.nth(3).click()
+    await confirm.click()
+    const command = await page.evaluate(() => window.__sentCommands.at(-1)?.command)
+    assert.equal(command.type,'resolveDefense')
+    assert.deepEqual(command.cardInstanceIds,ids)
+    results.push({viewport:viewport.width+'x'+viewport.height,kind:'joint-support'})
+  }
+  await page.goto(target + '?field=full&support=1')
+  await page.locator('.my-half .formation-slot').nth(3).click()
+  await page.locator('.support-connection').waitFor()
+  await page.evaluate(() => {
+    const g = window.__l12State.game
+    g.pendingDefense.combatId = 'another-attack'
+    g.revision++
+  })
+  await page.locator('.support-connection').waitFor({ state:'detached' })
+  assert.equal(await page.locator('.my-half .prompt-selected').count(),0)
+  await page.evaluate(() => { window.__l12State.game.players[0].field[1].fill(null) })
+  assert.match(await page.locator('.support-defense').innerText(), /没有可支援的军团/)
+  assert(await page.locator('.support-defense .primary').isDisabled())
+  assert(await page.locator('.support-defense .danger').isEnabled())
+  for (const observer of ['spectator', 'referee']) for (const kind of ['defense', 'support']) {
+    await page.goto(`${target}?field=full&hand=6&${kind}=1&${observer}=1`, { waitUntil: 'domcontentloaded' })
     await page.locator('.combat-versus').waitFor()
+    assert.equal(await page.locator('.support-connection,.my-half .formation-slot.targetable').count(),0)
     assert.equal(await page.locator('.combat-decision-info-trigger').count(), 0, `${observer} must not receive private defense controls`)
     assert.equal(await page.locator('.combat-resolution-panel').count(), 0, `${observer} must not receive private defense choices`)
   }
