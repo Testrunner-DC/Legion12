@@ -84,9 +84,18 @@ const startBattlefieldImpact = input => {
     cancel() { if (!retired) { retired = true; cancelled++ } },
   }
 }
-const shake = actual('startEntryBoardImpact', { presentationRoot: root,
-  viewportLayoutRect: () => ({ top:0, height:800, width:400 }),
+let reads = 0
+const readEntryBoard = actual('readEntryBoard', {
+  viewportLayoutRect: () => { reads++; return { top:0, height:800, width:400 } },
+})
+const prepare = actual('prepareEntryBoard', { presentationRoot:root, readEntryBoard })
+const shake = actual('startEntryBoardImpact', { presentationRoot:root, readEntryBoard,
   cardElementInZone: () => target, startBattlefieldImpact })
+const launch = source.slice(source.indexOf('void decodedFace.then(decoded =>'), source.indexOf('try { startEntryImpact(movement, duration, measured) }'))
+assert.match(launch, /!decoded \|\| !coverDestination\(\)[\s\S]*?prepareEntryBoard\(movement\)[\s\S]*?wrapper\.style\.setProperty\('--move-duration'[\s\S]*?wrapper\.animate\(/,
+  'geometry must be read after decode and cover, before flight style and animation writes')
+assert.doesNotMatch(launch.slice(launch.indexOf('prepareEntryBoard(movement)')), /\bawait\b/,
+  'measurements must not cross an asynchronous wait')
 for (const [troops, expectedScopes] of [[1000,['slot']], [4000,['slot','half']], [6000,['slot','half','board']]]) {
   const impact = impactFor({ troops })
   const sample = { ...movement, card:{ instanceId:`troops-${troops}` }, key:`entry:${troops}`,
@@ -105,12 +114,20 @@ for (const change of [
 ]) shake({ ...movement, ...change }, 820)
 assert.equal(calls.length, beforeExcluded, 'off, ordinary moves and missing public impact facts stay inert')
 movement.holderWrapper = { name:'landing-ghost' }
-shake(movement, 320)
+const startReads = reads
+for (const change of [{ entrySimplified:true }, { legionEntry:false }, { entryImpactTier:undefined }])
+  assert.equal(prepare({ ...movement, ...change }), undefined)
+assert.equal(reads, startReads)
+const measured = prepare(movement)
+shake(movement, 320, measured)
+assert.equal(reads, startReads + 1, 'launch reads the current board only once')
+assert.equal(prepare(movement), undefined, 'an old impact must be cancelled before remeasurement')
 assert.equal(calls.at(-1).duration, 320, 'fast motion must retain its short duration')
 assert.deepEqual(calls.at(-1).followers, [{ element:movement.holderWrapper, scale:.5 }],
   'the landed face must share the scaled scene displacement')
 shake(movement, 320)
 assert.equal(cancelled, 1, 'same movement reentry retires its prior scene feedback')
+assert.equal(reads, startReads + 2, 'a reentry must measure again after cancellation')
 const cleanup = actual('cleanupEntryImpact')
 cleanup(movement)
 assert.equal(cancelled, 2)
@@ -120,6 +137,16 @@ assert.equal(cancelled, 2, 'cleanup is idempotent')
 root.value = null
 shake(movement, 820)
 assert.equal(calls.length, beforeExcluded + 2, 'unmounted component cannot shake another board')
+assert.equal(prepare(movement), undefined)
+const replacement = { offsetWidth:1600 }
+root.value = { closest:() => replacement }
+const newTarget = { name:'replacement' }
+shake({ ...movement, coveredTarget:newTarget, toRect:{ ...movement.toRect, y:500 } }, 320, measured)
+assert.equal(reads, startReads + 3, 'a replacement board must be measured again')
+assert.equal(calls.at(-1).root, replacement)
+assert.equal(calls.at(-1).anchor, newTarget, 'resolve the live destination at impact start')
+assert.equal(calls.at(-1).direction, 1)
+assert.equal(calls.at(-1).followers[0].scale, .25)
 assert.match(sfc.descriptor.template.content, /ref="presentationRoot"/)
 assert.match(source, /activeEventFaceReady\.value = true[\s\S]*startEntryImpact\(active\.value, duration\)/,
   'decoded template fallback must share the same field impact')

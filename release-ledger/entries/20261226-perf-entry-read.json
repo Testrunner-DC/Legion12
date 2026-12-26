@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "20261226-perf-entry-read",
+  "date": "2026-12-26",
+  "audience": "internal",
+  "reason": "军团登场前在同一轮读取冲击方向与缩放，减少同步样式计算。卡面、落点、交接与演出时序保持原样。",
+  "paths": [
+    "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue"
+  ]
+}
