@@ -272,6 +272,29 @@ public sealed class ExperienceMetricsTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void HistoryCorrectionsCountOnlySuccessfulCommittedSavesPerEntry()
+    {
+        var metrics = new L12ExperienceMetrics();
+        void Record(bool success, bool committed, int written, SaveEntry entry = SaveEntry.Login)
+            => metrics.Saved(entry, new(true, 1, true, 1), success, 1, 100, -1, -1, 1, committed,
+                new L12SavePhases { SuffixOutcome = "history-changed", HistoryBytesCompared = 100, HistoryBytesWritten = written });
+
+        Parallel.For(0, 100, n => Record(true, true, n));
+        Record(false, true, 91); // Post-commit failure is not a successful operation.
+        Record(false, false, 92);
+        Record(true, false, 93);
+        Record(true, true, 0, SaveEntry.Settings);
+        var view = metrics.Snapshot();
+        var row = view.Saves["Login"];
+        Assert.Equal(100, row.HistoryCorrectionCommits);
+        Assert.Equal(100, row.EqualLengthHistoryCommits);
+        Assert.Equal(10000, row.EqualLengthHistoryBytesCompared);
+        Assert.Equal(4950, row.EqualLengthHistoryBytesWritten);
+        Assert.Equal(1, view.Saves["Settings"].EqualLengthHistoryCommits);
+        Assert.Equal(0, view.Saves["Settings"].EqualLengthHistoryBytesWritten);
+    }
+
+    [Fact]
     public void PeakKeepsOneSuccessfulSavePerEntryAcrossConcurrentUpdates()
     {
         var metrics = new L12ExperienceMetrics();

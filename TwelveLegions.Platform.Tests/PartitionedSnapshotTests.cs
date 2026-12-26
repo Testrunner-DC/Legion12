@@ -1228,6 +1228,64 @@ public sealed class PartitionedSnapshotTests(Xunit.Abstractions.ITestOutputHelpe
     }
 
     [Fact]
+    public void HistoryCorrectionMetricsExcludeRollbackAndSeparateReplacementFromComparison()
+    {
+        using var f = new RankedIdentityFixture();
+        var user = f.CreateAccount("hmetrics");
+        f.Store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.23));
+        SeedHistory(f.Store);
+
+        static (long Corrections, long EqualLength, long Compared, long Written) Totals()
+        {
+            var row = L12ExperienceMetrics.Current.Snapshot().Saves.GetValueOrDefault("Settings");
+            return (row?.HistoryCorrectionCommits ?? 0, row?.EqualLengthHistoryCommits ?? 0,
+                row?.EqualLengthHistoryBytesCompared ?? 0, row?.EqualLengthHistoryBytesWritten ?? 0);
+        }
+        void Correct(int length, double volume)
+        {
+            var command = Rows(f.Store, "AdminCommands")[0]!;
+            command.GetType().GetProperty("PayloadJson")!.SetValue(command, JsonSerializer.Serialize(new string('b', length)));
+            f.Store.ApplyAudioPreferences(user.Id, new(SfxVolume: volume));
+        }
+
+        var before = Totals();
+        f.Store.StorageFailureInjector = stage =>
+        {
+            if (stage == "after-rollback-serialize") throw new IOException("history correction rollback");
+        };
+        Assert.Throws<L12PlatformStorageUnavailableException>(() => Correct(32768, 0.42));
+        f.Store.StorageFailureInjector = null;
+        Assert.Equal(before, Totals());
+        VerifyCore(f.Path);
+
+        Correct(32768, 0.42);
+        Assert.Equal("history-changed", f.Store.LastSuffixOutcome);
+        var equal = Totals();
+        using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.ChangeExtension(f.Path, ".db"), Mode = SqliteOpenMode.ReadOnly, Pooling = false,
+        }.ToString());
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT octet_length(snapshot_json) FROM platform_state;";
+        var length = (long)command.ExecuteScalar()!;
+        Assert.Equal(before.Corrections + 1, equal.Corrections);
+        Assert.Equal(before.EqualLength + 1, equal.EqualLength);
+        Assert.Equal(length, equal.Compared - before.Compared);
+        Assert.InRange(equal.Written - before.Written, 1, length - 1);
+
+        Correct(32769, 0.43);
+        Assert.Equal("history-changed", f.Store.LastSuffixOutcome);
+        Assert.Equal(length + 1, (long)command.ExecuteScalar()!);
+        var replaced = Totals();
+        Assert.Equal((equal.Corrections + 1, equal.EqualLength, equal.Compared, equal.Written), replaced);
+        f.Store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.44));
+        Assert.True(f.Store.LastSavePatchedCore);
+        Assert.Equal(replaced, Totals());
+        VerifyCore(f.Path);
+    }
+
+    [Fact]
     public void EqualLengthDifferentContentRequiresFullSaveAndRollbackRebuild()
     {
         using var f = new RankedIdentityFixture();

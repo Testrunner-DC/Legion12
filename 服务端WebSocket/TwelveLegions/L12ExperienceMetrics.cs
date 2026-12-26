@@ -66,6 +66,14 @@ public sealed record L12SaveTotals(long Attempts, long Failures, long Rows, long
     public long SuffixCommits { get; init; }
     public long ReusedHistories { get; init; }
     public long SuffixBytesWritten { get; init; }
+    // Successful committed history corrections only. Equal-length counters
+    // cover the verified comparison path, not full replacement fallbacks.
+    // Bytes are canonical body bytes compared and changed chunks written to
+    // SQLite's blob stream, not differing byte positions, WAL or disk pages.
+    public long HistoryCorrectionCommits { get; init; }
+    public long EqualLengthHistoryCommits { get; init; }
+    public long EqualLengthHistoryBytesCompared { get; init; }
+    public long EqualLengthHistoryBytesWritten { get; init; }
 }
 
 public sealed record L12SavePeak(double TotalMs, double PrepareMs, double SqlWriteMs,
@@ -95,6 +103,7 @@ internal struct L12SavePhases
     internal bool ConnectionCloseFailed;
     internal double OpenAndSchema, AdmissionAndAudit, DomainSync, VerifyAndAppend;
     internal int SuffixBytesWritten;
+    internal int HistoryBytesCompared, HistoryBytesWritten;
     internal double MergeAudit, SuffixAttempt;
     internal int AuditRows, ReusedAuditRows;
     internal string? SuffixOutcome;
@@ -220,6 +229,8 @@ internal sealed class L12ExperienceMetrics
         internal readonly Histogram Total = new(), Commit = new(), Close = new();
         internal L12SavePeak? Peak;
         internal long SuffixCommits, ReusedHistories, SuffixBytesWritten;
+        internal long HistoryCorrectionCommits, EqualLengthHistoryCommits;
+        internal long EqualLengthHistoryBytesCompared, EqualLengthHistoryBytesWritten;
         internal long Rows, Snapshot, Allocated, Wal, MissingAllocation, MissingWal, MissingRows, Attempts;
     }
 
@@ -254,6 +265,16 @@ internal sealed class L12ExperienceMetrics
         else Interlocked.Increment(ref row.MissingWal);
         if (!committed) return;
         Interlocked.Add(ref row.Snapshot, snapshot);
+        if (success && phases.SuffixOutcome == "history-changed")
+        {
+            Interlocked.Increment(ref row.HistoryCorrectionCommits);
+            if (phases.HistoryBytesCompared > 0)
+            {
+                Interlocked.Increment(ref row.EqualLengthHistoryCommits);
+                Interlocked.Add(ref row.EqualLengthHistoryBytesCompared, phases.HistoryBytesCompared);
+                Interlocked.Add(ref row.EqualLengthHistoryBytesWritten, phases.HistoryBytesWritten);
+            }
+        }
         if (phases.SuffixBytesWritten > 0)
         {
             Interlocked.Increment(ref row.SuffixCommits);
@@ -410,6 +431,10 @@ internal sealed class L12ExperienceMetrics
                 SuffixCommits = Volatile.Read(ref row.SuffixCommits),
                 ReusedHistories = Volatile.Read(ref row.ReusedHistories),
                 SuffixBytesWritten = Volatile.Read(ref row.SuffixBytesWritten),
+                HistoryCorrectionCommits = Volatile.Read(ref row.HistoryCorrectionCommits),
+                EqualLengthHistoryCommits = Volatile.Read(ref row.EqualLengthHistoryCommits),
+                EqualLengthHistoryBytesCompared = Volatile.Read(ref row.EqualLengthHistoryBytesCompared),
+                EqualLengthHistoryBytesWritten = Volatile.Read(ref row.EqualLengthHistoryBytesWritten),
             };
             row.Total.Copy(timings, $"save.{entry}");
             row.Commit.Copy(timings, $"commit.{entry}");

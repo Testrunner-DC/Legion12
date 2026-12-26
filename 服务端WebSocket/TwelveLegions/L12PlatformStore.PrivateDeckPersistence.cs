@@ -397,7 +397,8 @@ public sealed partial class L12PlatformStore
 
         phases.SqlWrite = phases.ElapsedMs();
         phases.Start();
-        WriteCoreSnapshotPayload(connection, transaction, snapshot, compareExisting);
+        (phases.HistoryBytesCompared, phases.HistoryBytesWritten) =
+            WriteCoreSnapshotPayload(connection, transaction, snapshot, compareExisting);
         if (snapshot.JsonValue is StreamedCoreSnapshot) phases.Stream = phases.ElapsedMs();
     }
 

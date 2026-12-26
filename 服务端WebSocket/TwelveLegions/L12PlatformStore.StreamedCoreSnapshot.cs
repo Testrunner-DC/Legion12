@@ -24,7 +24,7 @@ public sealed partial class L12PlatformStore
     private static object CoreSnapshotParameter(CoreSnapshot snapshot)
         => snapshot.JsonValue is StreamedCoreSnapshot streamed ? streamed.ByteLength : snapshot.JsonValue;
 
-    private static void WriteCoreSnapshotPayload(SqliteConnection connection, SqliteTransaction transaction,
+    private static (int Compared, int Written) WriteCoreSnapshotPayload(SqliteConnection connection, SqliteTransaction transaction,
         CoreSnapshot snapshot, bool compareExisting = false)
     {
         // Full replacement follows the header CAS in the same transaction. For
@@ -37,7 +37,7 @@ public sealed partial class L12PlatformStore
             body.Parameters.AddWithValue("$json", CoreSnapshotParameter(snapshot));
             if (body.ExecuteNonQuery() != 1) throw new InvalidDataException("分表演练缺少平台正文");
         }
-        if (snapshot.JsonValue is not StreamedCoreSnapshot streamed) return;
+        if (snapshot.JsonValue is not StreamedCoreSnapshot streamed) return default;
         using var metric = L12PlatformOperationMetrics.Measure(L12PlatformOperationPhase.SnapshotSerialize);
         using var blob = new SqliteBlob(connection, CoreBodyTable, "snapshot_json", 1);
         if (blob.Length != streamed.ByteLength)
@@ -62,7 +62,9 @@ public sealed partial class L12PlatformStore
             streamed.CompressedHistory = history!.ToArray(prefixLength: 32);
             streamed.SuffixCapacity = capacity;
         }
-        // Caller retains ownership of the transaction; any mismatch/partial write rolls back.
+        // A verified comparison covered the complete body. Count only changed
+        // chunks submitted to the blob, independently of SQLite page/WAL traffic.
+        return compareExisting ? (streamed.ByteLength, writer.ChangedBytesWritten) : default;
     }
 
     private sealed class LargeCoreDetectedException : Exception { }
@@ -75,6 +77,7 @@ public sealed partial class L12PlatformStore
         private long _length;
         private string? _checksum;
         internal bool StopAtLargeCore { get; init; }
+        internal int ChangedBytesWritten { get; private set; }
         public override bool CanRead => false;
         public override bool CanSeek => false;
         public override bool CanWrite => _checksum is null;
@@ -105,7 +108,7 @@ public sealed partial class L12PlatformStore
 
         // Skip only identical bytes. The hash and gzip member above always
         // include the complete canonical stream, even if no page is dirtied.
-        private static void WriteChanges(Stream storage, ReadOnlySpan<byte> remaining, byte[] prior)
+        private void WriteChanges(Stream storage, ReadOnlySpan<byte> remaining, byte[] prior)
         {
             while (!remaining.IsEmpty)
             {
@@ -117,6 +120,7 @@ public sealed partial class L12PlatformStore
                 {
                     storage.Position -= count;
                     storage.Write(next);
+                    ChangedBytesWritten += count;
                 }
                 remaining = remaining[count..];
             }
