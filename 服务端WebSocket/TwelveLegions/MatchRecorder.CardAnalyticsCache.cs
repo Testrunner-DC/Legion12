@@ -22,6 +22,29 @@ public sealed partial class MatchRecorder
     private sealed record AnalyticsResultCacheEntry(
         long Epoch, DateTimeOffset ExpiresAt, long Sequence, object Value);
 
+    private sealed record ScopedDetail(L12CardAnalyticsDetail Detail, string? Scope, DateTimeOffset? SharedUntil);
+
+    // Use only successfully published detail entries. No separate cache or
+    // per-match identities, and no extension of the original expiry on reuse.
+    private (L12AnalyticsOutcomes Outcomes, DateTimeOffset ExpiresAt)? FindDetailOutcomes(string scope, long epoch)
+    {
+        lock (_analyticsResultCacheGate)
+        {
+            var now = _utcNow().ToUniversalTime();
+            (L12AnalyticsOutcomes, DateTimeOffset)? latest = null;
+            long sequence = 0;
+            foreach (var entry in _analyticsResultCache.Values)
+            {
+                if (entry.Sequence <= sequence || entry.Epoch != epoch || entry.ExpiresAt <= now
+                    || entry.Value is not ScopedDetail cached || cached.Scope != scope
+                    || cached.Detail.Outcomes is not { } outcomes) continue;
+                latest = (outcomes, entry.ExpiresAt);
+                sequence = entry.Sequence;
+            }
+            return latest;
+        }
+    }
+
     private string AnalyticsResultCacheKey(string kind, L12CardAnalyticsQuery query,
         string? cardId = null)
         => JsonSerializer.Serialize(new
@@ -90,8 +113,10 @@ public sealed partial class MatchRecorder
                 var oldest = _analyticsResultCache.MinBy(pair => pair.Value.Sequence).Key;
                 _analyticsResultCache.Remove(oldest);
             }
+            var expiresAt = now.Add(AnalyticsCacheTtl);
+            if (value is ScopedDetail { SharedUntil: { } until } && until < expiresAt) expiresAt = until;
             _analyticsResultCache[key] = new AnalyticsResultCacheEntry(expectedEpoch,
-                now.Add(AnalyticsCacheTtl), Interlocked.Increment(ref _analyticsResultCacheSequence), value);
+                expiresAt, Interlocked.Increment(ref _analyticsResultCacheSequence), value);
         }
     }
 }

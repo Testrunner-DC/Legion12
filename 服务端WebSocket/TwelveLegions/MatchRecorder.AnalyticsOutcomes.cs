@@ -155,7 +155,7 @@ public sealed partial class MatchRecorder
             reject.ExecuteNonQuery();
         }
         return new(visible, draws, invalid, unfinished, insufficient, eligible, selected, interrupted,
-            selectedInterrupted, reasons, query.ExcludeOutcomes ?? "", before, beforeWins, after, afterWins);
+            selectedInterrupted, reasons.AsReadOnly(), query.ExcludeOutcomes ?? "", before, beforeWins, after, afterWins);
     }
 
     private static List<string> RecentEligibleMatchIds(CardAnalyticsExecution execution,

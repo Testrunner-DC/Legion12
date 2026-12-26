@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "20261226-perf-detail-outcomes",
+  "date": "2026-12-26",
+  "audience": "internal",
+  "reason": "后台查询多张单卡时复用同一范围的结束原因汇总，各卡席位和胜负仍独立计算。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/MatchRecorder.AnalyticsOutcomes.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.CardAnalytics.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.CardAnalyticsCache.cs"
+  ]
+}

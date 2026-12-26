@@ -129,9 +129,10 @@ public sealed partial class MatchRecorder
             var normalizedCardId = cardId.Trim();
             var normalized = NormalizeAnalyticsQuery(query with { Cursor = null, Search = null });
             var cacheKey = AnalyticsResultCacheKey("detail-statistics", normalized, normalizedCardId);
-            var statistics = await ExecuteCardAnalyticsAsync(cacheKey, epoch, requestBudget.Token, timing,
-                execution => ComputeCardAnalyticsDetail(execution, normalizedCardId, normalized));
-            if (statistics is null) return null;
+            var cached = await ExecuteCardAnalyticsAsync(cacheKey, epoch, requestBudget.Token, timing,
+                execution => ComputeScopedDetail(execution, normalizedCardId, normalized, epoch));
+            if (cached is null) return null;
+            var statistics = cached.Detail;
             if (!includeRecentMatches || statistics.Reason == "insufficient-sample") return statistics!;
             var recent = await ExecuteCardAnalyticsAsync<IReadOnlyList<L12AdminMatchSummary>>(
                 AnalyticsResultCacheKey("detail-recent", normalized, normalizedCardId), epoch,
@@ -152,18 +153,40 @@ public sealed partial class MatchRecorder
         finally { timing.SetTotal(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds); }
     }
 
+    private ScopedDetail? ComputeScopedDetail(CardAnalyticsExecution execution,
+        string cardId, L12CardAnalyticsQuery query, long epoch)
+    {
+        // Outcome exclusions also remove rows from the temporary seat table.
+        // Always run their original scan, even when a similar card is cached.
+        var scope = query.ExcludeOutcomes is null ? AnalyticsResultCacheKey("detail-outcomes", query) : null;
+        var shared = scope is null ? null : FindDetailOutcomes(scope, epoch);
+        var detail = ComputeCardAnalyticsDetail(execution, cardId, query, shared?.Outcomes);
+        return detail is null ? null : new ScopedDetail(detail, scope, shared?.ExpiresAt);
+    }
+
     private static L12CardAnalyticsDetail? ComputeCardAnalyticsDetail(CardAnalyticsExecution execution,
-        string cardId, L12CardAnalyticsQuery query)
+        string cardId, L12CardAnalyticsQuery query, L12AnalyticsOutcomes? sharedOutcomes)
     {
         var connection = execution.Connection;
         var outcomes = execution.Measure(CardAnalyticsStage.ScopeTotal, () =>
-            PrepareAnalyticsScopeAsync(connection, query, cardId, includeFacts: true, singleDetail: true).GetAwaiter().GetResult());
+            PrepareAnalyticsScopeAsync(connection, query, cardId, includeFacts: true, singleDetail: true,
+                sharedOutcomes: sharedOutcomes).GetAwaiter().GetResult());
         if (outcomes is null) return null;
         var population = execution.Measure(CardAnalyticsStage.Population, () =>
             ReadAnalyticsPopulationAsync(connection, query).GetAwaiter().GetResult());
         var row = execution.Measure(CardAnalyticsStage.Rows, () =>
             ReadSingleCardAnalyticsRowAsync(connection, query, cardId).GetAwaiter().GetResult());
         if (row is null) return null;
+        if (ReferenceEquals(outcomes, sharedOutcomes))
+        {
+            // Only decisive, finished seats enter this table. Without exclusions,
+            // the before/after card counts both come from this card's own rows.
+            outcomes = outcomes with
+            {
+                BeforeSamples = row.IncludedSamples, BeforeWins = row.Wins,
+                AfterSamples = row.IncludedSamples, AfterWins = row.Wins,
+            };
+        }
         var versions = execution.Measure(CardAnalyticsStage.Coverage, () => ReadVersionScope(connection, query, cardId));
         var sources = ReadHandSources(connection, cardId);
         if (row.IncludedSamples < query.MinimumSampleSize)
@@ -401,7 +424,8 @@ public sealed partial class MatchRecorder
 
     private static async Task<L12AnalyticsOutcomes?> PrepareAnalyticsScopeAsync(SqliteConnection connection,
         L12CardAnalyticsQuery query, string? targetCardId = null, bool includeFacts = true,
-        SqliteTransaction? transaction = null, bool reportOutcomes = false, bool eligibleOnly = false, bool singleDetail = false)
+        SqliteTransaction? transaction = null, bool reportOutcomes = false, bool eligibleOnly = false, bool singleDetail = false,
+        L12AnalyticsOutcomes? sharedOutcomes = null)
     {
         using var owned = transaction is null ? connection.BeginTransaction(deferred: true) : null;
         transaction ??= owned;
@@ -554,9 +578,20 @@ public sealed partial class MatchRecorder
                 }
             }
         }
-        var outcomes = includeFacts || reportOutcomes || query.ExcludeOutcomes is not null
+        // Starting a ranked game can add a visible, unfinished match without
+        // changing the settlement epoch. Check the same visibility predicate in
+        // this read transaction before reusing another card's environment.
+        if (sharedOutcomes is not null)
+        {
+            command.Parameters.Clear();
+            AddParameters(command, parameters);
+            command.CommandText = $"SELECT COUNT(*) FROM matches m WHERE {visibleWhere};";
+            if (Convert.ToInt64(await command.ExecuteScalarAsync()) != sharedOutcomes.Visible)
+                sharedOutcomes = null;
+        }
+        var outcomes = sharedOutcomes ?? (includeFacts || reportOutcomes || query.ExcludeOutcomes is not null
             ? ReadAndFilterOutcomes(connection, transaction!, query, visibleWhere, parameters, targetCardId, reuseInclusions)
-            : null;
+            : null);
         if (eligibleOnly)
         {
             owned?.Commit();

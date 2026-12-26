@@ -137,6 +137,59 @@ public sealed class AnalyticsOutcomesTests
         Assert.Empty(other.RecentMatches);
     }
 
+    [Fact]
+    public async Task SharedDetailOutcomesKeepCardCountsAndOriginalExpiration()
+    {
+        await using var f = new DisasterFactFixture("ranked");
+        await f.Recorder.InitializeAsync();
+        await Seed(f);
+        var q = new L12CardAnalyticsQuery(MinimumSampleSize: 1, ExcludedMatchIds: ["held"],
+            ExcludedAccountIds: ["disabled"], EffectVersion: "v1", SeasonId: "s");
+        async Task<L12AnalyticsOutcomes> Read(string card, L12CardAnalyticsQuery query)
+            => (await f.Recorder.GetCardAnalyticsAsync(card, query, false))!.Outcomes!;
+
+        var a = await Read("A", q);
+        f.Now = f.Now.AddSeconds(25);
+        var b = await Read("B", q);
+        Assert.Same(a.Reasons, b.Reasons);
+        Assert.Equal(30, a.BeforeSamples);
+        Assert.Equal(15, b.BeforeSamples);
+        Assert.Equal(0, b.BeforeWins);
+        Assert.Equal(0, b.AfterWins);
+        Assert.Equal(15, b.AfterSamples);
+        Assert.Equal(2, f.Recorder.AnalyticsResultCacheCount);
+        var restricted = await Read("B", q with { ExcludedMatchIds = ["held", "normal"] });
+        Assert.NotSame(a.Reasons, restricted.Reasons);
+        Assert.Equal(14, restricted.Eligible);
+        var filtered = await Read("B", q with { ExcludeOutcomes = "unknown" });
+        Assert.Equal(15, filtered.BeforeSamples);
+        Assert.Equal(6, filtered.AfterSamples);
+
+        f.Now = f.Now.AddSeconds(6);
+        var refreshed = await Read("B", q);
+        Assert.NotSame(b.Reasons, refreshed.Reasons);
+        f.Recorder.InvalidateLiveAnalyticsCache();
+        Assert.NotSame(refreshed.Reasons, (await Read("A", q)).Reasons);
+    }
+
+    [Fact]
+    public async Task NewUnfinishedMatchChangesVisibilityBetweenCards()
+    {
+        await using var f = new DisasterFactFixture("ranked");
+        await f.Recorder.InitializeAsync();
+        await Seed(f);
+        var q = new L12CardAnalyticsQuery(MinimumSampleSize: 1);
+        var a = (await f.Recorder.GetCardAnalyticsAsync("A", q, false))!.Outcomes!;
+        await f.Execute("""
+            INSERT INTO matches(match_id,room_code,seed,player_0,player_1,deck_0,deck_1,started_utc,mode_id)
+            VALUES ('new','t',1,'x','y','d','d','2026-10-17T00:00:00Z','ranked');
+            """);
+        var b = (await f.Recorder.GetCardAnalyticsAsync("B", q, false))!.Outcomes!;
+        Assert.Equal(a.Visible + 1, b.Visible);
+        Assert.Equal(a.Unfinished + 1, b.Unfinished);
+        Assert.Equal(a.Eligible, b.Eligible);
+    }
+
     private static async Task Seed(DisasterFactFixture f)
     {
         using var c = new SqliteConnection($"Data Source={f.Database};Pooling=False");
