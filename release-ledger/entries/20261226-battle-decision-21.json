@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "20261226-battle-decision-21",
+  "date": "2026-12-26",
+  "audience": "players",
+  "title": "对局结算布局微调",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "结算页的操作按钮改为等宽排列，小屏横屏下也能一行读完按钮文字。战报数字更易对比，排位结算明细移到右侧。",
+      "paths": [
+        "opcgpro-vue/src/l12/GamePage.vue",
+        "opcgpro-vue/src/l12/game/BattleResult.vue",
+        "opcgpro-vue/src/l12/game/battleResult.css"
+      ]
+    }
+  ]
+}

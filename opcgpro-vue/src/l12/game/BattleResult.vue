@@ -237,6 +237,7 @@ onBeforeUnmount(() => {
 </template>
 <style scoped src="./battleResult.css"></style>
 <style scoped>
-.battle-report .report-actions{gap:clamp(4px,.8em,14px)}
-.battle-report .report-actions>button,.battle-report .report-actions :slotted(button){min-width:0;flex:1;width:auto;padding-inline:3px;letter-spacing:normal;line-height:1.25}
+.battle-report .report-actions>button,.battle-report .report-actions :slotted(button) {
+  min-width:0; width:100%; padding-inline:3px; letter-spacing:normal; line-height:1.25;
+}
 </style>

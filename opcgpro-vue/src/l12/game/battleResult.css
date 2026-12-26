@@ -72,7 +72,7 @@ h1.long { font-size:min(4cqw,8cqh) }
 dt { font-size:.92em; color:var(--sub) }
 dd { margin:.18em 0 0; font-weight:600; line-height:1.15; font-size:min(2.64cqw,4.7cqh); white-space:nowrap; color:#fff1db }
 .report-content { display:flex; flex-direction:column; justify-content:space-between; height:32%; gap:.4em }
-.report-key,nav,.report-round,.report-actions { display:flex; align-items:center; gap:1em }
+.report-key,nav,.report-round { display:flex; align-items:center; gap:1em }
 .report-key nav { margin-right:auto; flex:none }
 .report-key button { padding:.35em 0; white-space:nowrap; color:var(--sub); border-bottom:2px solid transparent }
 .report-key button[aria-pressed=true] { color:var(--result-color); font-weight:700; border-color:currentColor }
@@ -81,6 +81,7 @@ dd { margin:.18em 0 0; font-weight:600; line-height:1.15; font-size:min(2.64cqw,
 .report-bars { flex:1; display:grid; grid-template-rows:repeat(3,1fr) }
 .report-bars>div { display:grid; align-items:center; gap:.6em; grid-template-columns:4.6em 1fr 5.6em 1fr 4.6em }
 .report-bars span { text-align:center }
+.report-metrics dd,.report-bars b { font-variant-numeric:tabular-nums }
 .report-bars b { font-size:1.14em; font-weight:750; white-space:nowrap }
 .report-bars b:last-child { text-align:right }
 .report-bars i { display:flex; height:4px; background:#b9d1d51a }
@@ -94,8 +95,12 @@ dd { margin:.18em 0 0; font-weight:600; line-height:1.15; font-size:min(2.64cqw,
 .report-round input { min-width:0; flex:1; width:30%; accent-color:var(--result-color) }
 .report-missing { color:var(--sub) }
 footer { display:grid; gap:1em; min-height:15%; border-top:1px solid #9dbaca35; align-content:end; padding-top:.7em; position:relative }
+.report-actions {
+  display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr);
+  align-items:center; gap:clamp(4px,.8em,14px);
+}
 .report-actions button {
-  margin:0; width:42%; min-height:clamp(42px,6.5cqh,72px); padding:0 .65em; letter-spacing:.12em;
+  margin:0; min-height:clamp(42px,6.5cqh,72px); padding:0 .65em; letter-spacing:.12em;
   color:#d7e3e4; background:linear-gradient(#263c4699,#14293355); border:1px solid #728c8f90; font-size:1.05em;
 }
 .report-actions button.review {
@@ -124,7 +129,11 @@ footer { display:grid; gap:1em; min-height:15%; border-top:1px solid #9dbaca35; 
   .report-round button { min-width:32px; min-height:32px }
   .report-round input { width:0; margin:0 }
   footer { gap:.4em; padding-top:.35em }
-  .report-actions button { min-height:34px; width:46% }
+  .report-actions button { min-height:34px }
+}
+@container (max-width:740px) and (orientation:landscape) {
+  .report-copy { width:48% }
+  .report-actions { gap:6px }
 }
 @container (max-aspect-ratio:6/5) {
   .battle-report { --x:74%; --y:18%; --card-h:min(26cqh,49cqw); min-height:540px; font-size:clamp(13px,3.6cqw,18px) }
@@ -140,7 +149,6 @@ footer { display:grid; gap:1em; min-height:15%; border-top:1px solid #9dbaca35; 
   .report-metrics { height:90%; align-self:center }
   dd { font-size:min(7.1cqw,4cqh) }
   .report-metrics div+div { padding-left:3cqw }
-  .report-actions button { flex:1 }
   .report-round { gap:.32em; font-size:.88em }
   .report-round button { min-width:max(32px,1.65em) }
   .report-round input { margin:0 }

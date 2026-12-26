@@ -711,11 +711,10 @@ html[data-l12-mobile=true] #l12-landscape-teleports:has(.inline-prompt-controls)
   overflow:auto; backdrop-filter:none; animation:none;
 }
 .game-over.with-report .result-return {
-  flex:0 1 40%; margin:0; min-height:clamp(42px,6.5cqh,72px); padding:0 .45em;
+  margin:0; min-height:clamp(42px,6.5cqh,72px); padding:0 3px;
   color:#d7e3e4; background:linear-gradient(#263c4699,#14293355); border:1px solid #728c8f90; font-size:1.05em;
 }
-@container (max-aspect-ratio:6/5) { .game-over.with-report .result-return { flex:1 } }
-@container (max-height:500px) and (orientation:landscape) { .game-over.with-report .result-return { min-height:34px; flex-basis:46% } }
+@container (max-height:500px) and (orientation:landscape) { .game-over.with-report .result-return { min-height:34px } }
 .game-over.with-report .game-over-minimize {
   display:block; position:absolute; top:6px; right:8px; z-index:4; margin:0;
   min-width:36px; min-height:32px; padding:0 6px; color:#d9e5e4; background:#142329aa;
@@ -728,6 +727,8 @@ html[data-l12-mobile=true] #l12-landscape-teleports:has(.inline-prompt-controls)
 @container (max-height:500px) and (orientation:landscape) {
   .ranked-result.withheld b { display:none }
 }
+.ranked-result>details { margin-inline-start:auto }
+.ranked-result .result-score { font-variant-numeric:tabular-nums }
 .ranked-result .result-score i { margin-left:6px }
 .ranked-result i { color:#d5d9db;font-style:normal;white-space:nowrap }
 .ranked-result i.positive { color:#7adaba }

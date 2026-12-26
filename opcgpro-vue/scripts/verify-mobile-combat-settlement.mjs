@@ -136,6 +136,25 @@ try {
       '.report-key', '.report-bars', '.ranked-result', '.report-actions .review', '.report-actions .result-return'])
       await inside(selector, selector + ' ' + suffix, 4)
     assert.match(gameOverText, /对主宰伤害.*对军团伤害.*出牌数/)
+    const assertActionsFit = async () => {
+      const actionSizes = await gameOver.locator('.report-actions button').evaluateAll(buttons =>
+        buttons.map(button => {
+          const text = document.createRange()
+          text.selectNodeContents(button)
+          return { width:button.offsetWidth, lines:text.getClientRects().length,
+            fits:button.scrollWidth <= button.clientWidth + 1 }
+        }))
+      assert.equal(actionSizes.length, 3, 'review, round breakdown and return remain available')
+      assert.ok(actionSizes.every(size => size.lines === 1 && size.fits
+        && Math.abs(size.width - actionSizes[0].width) <= 1), `settlement actions ${suffix} must fit equal columns on one line`)
+    }
+    await assertActionsFit()
+    const originalSandbox = await page.evaluate(() => window.__l12State.room.sandbox)
+    await page.evaluate(() => { window.__l12State.room.sandbox = true })
+    await gameOver.getByRole('button', { name: '返回测试沙盒', exact: true }).waitFor()
+    await assertActionsFit()
+    await page.evaluate(value => { window.__l12State.room.sandbox = value }, originalSandbox)
+    await gameOver.getByRole('button', { name: '返回大厅', exact: true }).waitFor()
     assert.equal(await gameOver.locator('.report-bars>div').count(), 3)
     const master = gameOver.locator('.report-flight')
     await master.hover()
