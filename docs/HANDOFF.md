@@ -1,5 +1,10 @@
 # 十二军团简短交接
 
+## 2026-12-27 TEST-JOINT-1226　隔离测试服已更新
+
+- 测试服已验收 `f09e8f2e24f29316b503ec1e4d51141e32ec4749`，回退包为 `f98c984e`。正式服后端仍为 `f98c984e`，前端保留轮播草稿热修 `039eb3e2`。两站健康，维护关闭。正式发布须另行授权。离线试用 `8fdb0794` 未纳入。
+- 两站玩家日志按 DEPLOY-HK 的 LOG-10 执行。测试服最新两组快照校验通过，历史备份引用差异另行追溯，保留受保护证据。详见 D:/GPT/Legion12/artifacts/test-joint-1226/STATUS.md。
+
 ## 2026-12-26 DSH-ROUTING-1226　协作建议
 
 按 `docs/SOURCE-OF-TRUTH.md` 核对本批工作树，验证矩阵见 `docs/PROJECT-OPERATING-STANDARD.md`，DSH 建议见 `docs/HARNESS-HANDOVER.md`。后续只在接续状态变化时刷新本摘要。规则及工具批次见台账 FLOW-1226，无产品部署。
