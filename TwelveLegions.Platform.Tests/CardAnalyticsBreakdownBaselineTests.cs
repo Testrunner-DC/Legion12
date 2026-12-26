@@ -14,6 +14,49 @@ public sealed class CardAnalyticsBreakdownBaselineTests
         ["master", "opponent-master", "initiative", "rules-version", "effect-version", "season"];
 
     [Fact]
+    public async Task SparseMirrorsKeepPopulationAndOnlyReadCarrierEvidence()
+    {
+        await using var f = new DisasterFactFixture("ranked");
+        await f.Recorder.InitializeAsync();
+        await f.Execute("""
+            WITH RECURSIVE x(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM x WHERE n<12)
+            INSERT INTO matches(match_id,room_code,seed,player_0,player_1,deck_0,deck_1,
+                                started_utc,ended_utc,winner,mode_id,first_player,effect_version,analytics_version)
+            SELECT 'm'||n,'t',n,'a','b','a','b','2026-10-17T00:00:00Z','2026-10-17T00:10:00Z',
+                   0,'ranked',0,'build',3 FROM x;
+            INSERT INTO match_participants
+            SELECT match_id,i,'owner'||i,'test','ONE','m','d','exact'
+            FROM matches CROSS JOIN (SELECT 0 i UNION ALL SELECT 1);
+            INSERT INTO match_deck_cards SELECT match_id,player_index,'main','A',1 FROM match_participants;
+            INSERT INTO match_deck_cards SELECT match_id,player_index,'main','R',2
+            FROM match_participants WHERE match_id='m1';
+            INSERT INTO match_card_fact_compactions(match_id,summary_schema_version,source_fact_count,
+                source_fact_max_id,compacted_utc,hand_summary_json)
+            SELECT match_id,1,0,0,ended_utc,'{"v":1,"stage":"complete","seats":[{"R":1,"A":1},{"R":256,"A":256}]}'
+            FROM matches;
+            """);
+
+        var query = new L12CardAnalyticsQuery(MinimumSampleSize: 1, ExcludedMatchIds: ["m2"]);
+        var detail = await f.Recorder.GetCardAnalyticsAsync("R", query, false);
+        Assert.NotNull(detail);
+        Assert.Equal(1, detail.HandSources!.OpeningDirect);
+        Assert.Equal(1, detail.Summary.GihSamples);
+        Assert.Equal(1, detail.Summary.GnsSamples);
+        Assert.Equal(Dimensions, detail.Breakdowns.Select(b => b.Dimension).Distinct());
+        foreach (var dimension in Dimensions)
+        {
+            var buckets = detail.Breakdowns.Where(b => b.Dimension == dimension).ToArray();
+            Assert.Equal(22, buckets.Sum(b => b.EligibleSampleSize));
+            Assert.Equal(2, buckets.Sum(b => b.SampleSize));
+            Assert.Equal(1, buckets.Sum(b => b.Wins));
+            Assert.All(buckets, b => Assert.Equal(1, b.IncludedMatches));
+        }
+        var below = await f.Recorder.GetCardAnalyticsAsync("R", query with { MinimumSampleSize = 3 }, false);
+        Assert.Equal("insufficient-sample", below!.Reason);
+        Assert.Null(await f.Recorder.GetCardAnalyticsAsync("R", query with { ExcludedMatchIds = ["m1"] }, false));
+    }
+
+    [Fact]
     public async Task DetailKeepsSixDimensionsWithoutDuplicateBuckets()
     {
         await using var fixture = await Fixture.CreateAsync();

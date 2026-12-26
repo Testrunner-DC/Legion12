@@ -157,7 +157,8 @@ public sealed partial class MatchRecorder
     {
         var connection = execution.Connection;
         var outcomes = execution.Measure(CardAnalyticsStage.ScopeTotal, () =>
-            PrepareAnalyticsScopeAsync(connection, query, cardId, includeFacts: true).GetAwaiter().GetResult());
+            PrepareAnalyticsScopeAsync(connection, query, cardId, includeFacts: true, singleDetail: true).GetAwaiter().GetResult());
+        if (outcomes is null) return null;
         var population = execution.Measure(CardAnalyticsStage.Population, () =>
             ReadAnalyticsPopulationAsync(connection, query).GetAwaiter().GetResult());
         var row = execution.Measure(CardAnalyticsStage.Rows, () =>
@@ -181,7 +182,8 @@ public sealed partial class MatchRecorder
         var summary = ToAnalyticsItem(row, population, structures.GetValueOrDefault(cardId),
             comparisons.GetValueOrDefault(cardId), query.MinimumSampleSize, factsLoaded: true);
         var breakdowns = execution.Measure(CardAnalyticsStage.Breakdowns, () =>
-            ReadBreakdownsAsync(connection, query, cardId).GetAwaiter().GetResult());
+            ReadBreakdownsAsync(connection, query, cardId,
+                sparse: row.IncludedSamples * 8 < population.SampleSize).GetAwaiter().GetResult());
         execution.Check();
         var quantities = execution.Measure(CardAnalyticsStage.Quantity, () =>
             ReadQuantityDistributionAsync(connection, query, cardId).GetAwaiter().GetResult());
@@ -399,11 +401,12 @@ public sealed partial class MatchRecorder
 
     private static async Task<L12AnalyticsOutcomes?> PrepareAnalyticsScopeAsync(SqliteConnection connection,
         L12CardAnalyticsQuery query, string? targetCardId = null, bool includeFacts = true,
-        SqliteTransaction? transaction = null, bool reportOutcomes = false, bool eligibleOnly = false)
+        SqliteTransaction? transaction = null, bool reportOutcomes = false, bool eligibleOnly = false, bool singleDetail = false)
     {
         using var owned = transaction is null ? connection.BeginTransaction(deferred: true) : null;
         transaction ??= owned;
-        var eligibleSelect = AnalyticsEligibleSelect(query, includeFacts, out var parameters, out var visibleWhere);
+        var eligibleSelect = AnalyticsEligibleSelect(query, includeFacts && !singleDetail,
+            out var parameters, out var visibleWhere);
         // The scope query can visit seats in time/index order. Cluster the
         // temporary rows by the exact key used by the subsequent fact joins.
         // This only controls physical insertion order, never result ranking.
@@ -466,7 +469,7 @@ public sealed partial class MatchRecorder
               -- A compacted draw is durable. For other acquisitions use only an indexed
               -- match/seat/card lookup while exact details still exist. No replay or backfill.
               SELECT summary.*,
-                     CASE WHEN summary.drawn=0 AND summary.exact_facts>0 AND e.hand_stage='started'
+                     CASE WHEN summary.drawn=0 AND summary.exact_facts>0 AND hand_stage='started'
                           THEN EXISTS(SELECT 1 FROM match_card_facts a
                                       WHERE a.match_id=summary.match_id AND a.player_index=summary.player_index
                                         AND a.card_id=summary.card_id AND a.kind='search-or-hand-add'
@@ -504,7 +507,22 @@ public sealed partial class MatchRecorder
         // Build it once in this transaction so outcome counts can use the same rows.
         // Exclusions must first prune eligibility, so retain the original order there.
         var reuseInclusions = targetCardId is not null && !eligibleOnly && string.IsNullOrEmpty(query.ExcludeOutcomes);
-        var inclusionSql = $"""
+        // Detail queries need hand evidence only on seats carrying the card.
+        // Apply the indexed card filter first and preserve every eligible seat
+        // for population, outcome, and version counts.
+        var inclusionSql = singleDetail ? $"""
+            CREATE TEMP TABLE l12_analytics_inclusions AS
+            WITH carriers AS (
+                SELECT p.match_id,p.player_index,d.card_id,d.quantity,d.section{HandStageSql}
+                FROM temp.l12_analytics_eligible p
+                CROSS JOIN match_deck_cards d ON d.match_id=p.match_id AND d.player_index=p.player_index
+                CROSS JOIN matches m ON m.match_id=p.match_id
+                LEFT JOIN match_card_fact_compactions h ON h.match_id=m.match_id AND m.analytics_version=3
+                WHERE d.card_id=$targetCard)
+            SELECT match_id,player_index,card_id,SUM(quantity) AS quantity,hand_stage,
+                   CASE WHEN section='main' THEN json_extract(hand_payload,'$."'||card_id||'"') END AS hand_flags
+            FROM carriers GROUP BY match_id,player_index,card_id;
+            """ : $"""
             CREATE TEMP TABLE l12_analytics_inclusions AS
             SELECT e.match_id,e.player_index,d.card_id,SUM(d.quantity) AS quantity{handFlags}
             -- Keep the filtered seats outermost even for a single target card.
@@ -512,6 +530,8 @@ public sealed partial class MatchRecorder
             CROSS JOIN match_deck_cards d ON d.match_id=e.match_id AND d.player_index=e.player_index
             {inclusionFilter}
             GROUP BY e.match_id,e.player_index,d.card_id;
+            """;
+        inclusionSql += """
             CREATE UNIQUE INDEX temp.ix_l12_analytics_inclusions_card
                 ON l12_analytics_inclusions(card_id,match_id,player_index);
             """;
@@ -521,6 +541,18 @@ public sealed partial class MatchRecorder
             command.Parameters.AddWithValue("$targetCard", targetCardId!);
             command.CommandText = inclusionSql;
             await command.ExecuteNonQueryAsync();
+            if (singleDetail)
+            {
+                // An empty inclusion set means no detail at all. A nonempty
+                // sample below the threshold still needs full coverage and outcomes.
+                command.Parameters.Clear();
+                command.CommandText = "SELECT 1 FROM temp.l12_analytics_inclusions LIMIT 1;";
+                if (await command.ExecuteScalarAsync() is null)
+                {
+                    owned?.Commit();
+                    return null;
+                }
+            }
         }
         var outcomes = includeFacts || reportOutcomes || query.ExcludeOutcomes is not null
             ? ReadAndFilterOutcomes(connection, transaction!, query, visibleWhere, parameters, targetCardId, reuseInclusions)
@@ -564,18 +596,19 @@ public sealed partial class MatchRecorder
     }
 
     // A missing key never implies a negative. Never=256 can coexist with Generated=128.
+    // hand_stage belongs to the carrier in detail reads, otherwise to the eligible seat.
     private const string InHandSql = """
-        ((e.hand_stage='started' AND (f.drawn=1 OR f.hand_added=1))
-          OR (e.hand_stage IN ('complete','partial') AND typeof(i.hand_flags)='integer'
+        ((hand_stage='started' AND (f.drawn=1 OR f.hand_added=1))
+          OR (hand_stage IN ('complete','partial') AND typeof(i.hand_flags)='integer'
               AND i.hand_flags BETWEEN 1 AND 255 AND (i.hand_flags & 63)<>0))
         """;
-    private const string NeverInHandSql = "e.hand_stage='complete' AND i.hand_flags IN (256,384)";
+    private const string NeverInHandSql = "hand_stage='complete' AND i.hand_flags IN (256,384)";
     private const string HandTotalsSql = $"""
         SUM(CASE WHEN {InHandSql} THEN 1 ELSE 0 END) AS gih_samples,
         SUM(CASE WHEN {InHandSql} AND e.winner=e.player_index THEN 1 ELSE 0 END) AS gih_wins,
         SUM(CASE WHEN {NeverInHandSql} THEN 1 ELSE 0 END) AS gns_samples,
         SUM(CASE WHEN {NeverInHandSql} AND e.winner=e.player_index THEN 1 ELSE 0 END) AS gns_wins,
-        SUM(CASE WHEN e.hand_stage='interrupted' THEN 1 ELSE 0 END) AS not_started
+        SUM(CASE WHEN hand_stage='interrupted' THEN 1 ELSE 0 END) AS not_started
         """;
 
     // The window count rides on the same grouped pass, so total no longer needs its own GROUP BY.
@@ -817,16 +850,30 @@ public sealed partial class MatchRecorder
     // Materialize the seat join once. Aggregate each narrow projection before UNION ALL
     // so only buckets, not six copies of the full population, reach the window sort.
     // Both arguments are fixed SQL fragments below, never request values.
-    private static string BreakdownGroup(string dimension, string key) => $"""
-        SELECT '{dimension}' AS dimension,{key} AS value,COUNT(*) AS population,
-               COUNT(card_id) AS included,
-               COUNT(DISTINCT CASE WHEN card_id IS NOT NULL THEN match_id END) AS included_matches,
-               SUM(CASE WHEN card_id IS NOT NULL AND winner=player_index THEN 1 ELSE 0 END) AS wins
-        FROM base GROUP BY {key} HAVING COUNT(card_id) >= $minimum
-        """;
+    private static string BreakdownGroup(string dimension, string key, bool sparse)
+    {
+        // Sparse cards need distinct-match and win aggregates only for carriers.
+        // Count the denominator over all eligible seats, including non-carriers.
+        var populationKey = dimension == "initiative" ? InitiativeExpression("e") : key;
+        if (sparse) return $"""
+            SELECT '{dimension}' AS dimension, c.value, p.population, c.included, c.included_matches, c.wins
+            FROM (SELECT {key} AS value, COUNT(*) AS included, COUNT(DISTINCT match_id) AS included_matches,
+                         SUM(CASE WHEN winner=player_index THEN 1 ELSE 0 END) AS wins
+                  FROM base GROUP BY {key} HAVING COUNT(*) >= $minimum) c
+            JOIN (SELECT {populationKey} AS value, COUNT(*) AS population
+                  FROM eligible e GROUP BY {populationKey}) p ON p.value=c.value
+            """;
+        return $"""
+            SELECT '{dimension}' AS dimension,{key} AS value,COUNT(*) AS population,
+                   COUNT(card_id) AS included,
+                   COUNT(DISTINCT CASE WHEN card_id IS NOT NULL THEN match_id END) AS included_matches,
+                   SUM(CASE WHEN card_id IS NOT NULL AND winner=player_index THEN 1 ELSE 0 END) AS wins
+            FROM base GROUP BY {key} HAVING COUNT(card_id) >= $minimum
+            """;
+    }
 
     private static async Task<IReadOnlyList<L12CardAnalyticsBreakdown>> ReadBreakdownsAsync(
-        SqliteConnection connection, L12CardAnalyticsQuery query, string cardId)
+        SqliteConnection connection, L12CardAnalyticsQuery query, string cardId, bool sparse)
     {
         var cte = MaterializedAnalyticsCte;
         var parameters = new Dictionary<string, object>(StringComparer.Ordinal);
@@ -843,16 +890,16 @@ public sealed partial class MatchRecorder
                        e.effect_version AS effect_version, e.season_id AS season_id,
                        {InitiativeExpression("e")} AS initiative
                 FROM eligible e
-                LEFT JOIN inclusions i ON i.match_id=e.match_id AND i.player_index=e.player_index
-                                       AND i.card_id=$card
+                {(sparse ? "JOIN" : "LEFT JOIN")} inclusions i
+                  ON i.match_id=e.match_id AND i.player_index=e.player_index AND i.card_id=$card
             ),
             grouped AS (
-                {BreakdownGroup("master", "COALESCE(master_id,'unknown')")}
-                UNION ALL {BreakdownGroup("opponent-master", "COALESCE(opponent_master_id,'unknown')")}
-                UNION ALL {BreakdownGroup("initiative", "initiative")}
-                UNION ALL {BreakdownGroup("rules-version", "COALESCE(rules_version,'legacy')")}
-                UNION ALL {BreakdownGroup("effect-version", "effect_version")}
-                UNION ALL {BreakdownGroup("season", "COALESCE(season_id,'unassigned')")}
+                {BreakdownGroup("master", "COALESCE(master_id,'unknown')", sparse)}
+                UNION ALL {BreakdownGroup("opponent-master", "COALESCE(opponent_master_id,'unknown')", sparse)}
+                UNION ALL {BreakdownGroup("initiative", "initiative", sparse)}
+                UNION ALL {BreakdownGroup("rules-version", "COALESCE(rules_version,'legacy')", sparse)}
+                UNION ALL {BreakdownGroup("effect-version", "effect_version", sparse)}
+                UNION ALL {BreakdownGroup("season", "COALESCE(season_id,'unassigned')", sparse)}
             )
             SELECT dimension, value, population, included, included_matches, wins
             FROM (

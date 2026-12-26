@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "20261226-perf-card-detail",
+  "date": "2026-12-26",
+  "audience": "internal",
+  "reason": "减少后台单卡统计中无关席位的手牌读取和分组计算，保持统计口径与玩家操作不变。",
+  "paths": ["服务端WebSocket/TwelveLegions/MatchRecorder.CardAnalytics.cs"]
+}
