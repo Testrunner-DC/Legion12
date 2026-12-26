@@ -85,15 +85,15 @@ internal static class LongChainAllCardHarness
         var accepted = 0;
         var rejected = 0;
         long sequence = 0;
-        var tempDirectory = Path.Combine(Path.GetTempPath(), "l12-lc02", Guid.NewGuid().ToString("N"));
+        var fixture = journal ? new OwnedMatchFixture() : null;
+        LongChainAllCardEvidence result;
         MatchRecorder? recorder = null;
 
         try
         {
             if (journal)
             {
-                Directory.CreateDirectory(tempDirectory);
-                recorder = new MatchRecorder(Path.Combine(tempDirectory, "matches.db"));
+                recorder = new MatchRecorder(fixture!.Database);
                 await recorder.InitializeAsync();
                 recorder.AttachCatalog(Catalog);
                 await recorder.StartAsync(journalLive!, "lc-02");
@@ -284,7 +284,7 @@ internal static class LongChainAllCardHarness
                 .Max(item => Encoding.UTF8.GetByteCount(item));
             if (stateBytes > 2 * 1024 * 1024) Fail("state-budget", $"stateBytes={stateBytes}");
             if (projectionBytes > 1024 * 1024) Fail("projection-budget", $"maximumProjectionBytes={projectionBytes}");
-            return new(testCase.CardId, testCase.Seed, testCase.Shard, profileId, accepted, rejected,
+            result = new(testCase.CardId, testCase.Seed, testCase.Shard, profileId, accepted, rejected,
                 [.. cutpoints], focusEvidence, stateBytes, projectionBytes);
         }
         catch (XunitException error) when (!error.Message.StartsWith("LC-02 全卡长链失败", StringComparison.Ordinal))
@@ -307,16 +307,9 @@ internal static class LongChainAllCardHarness
         finally
         {
             if (recorder is not null) await recorder.DisposeAsync();
-            try
-            {
-                if (Directory.Exists(tempDirectory)) Directory.Delete(tempDirectory, recursive: true);
-            }
-            catch (IOException)
-            {
-                // SQLite 的 Windows 连接池可能短暂持有测试临时库；不覆盖真正的长链断言。
-            }
         }
-
+        if (fixture is not null) await fixture.CompleteAsync();
+        return result;
     }
 
     private static async Task<string> ExerciseFocus(L12CardDefinition definition, L12GameEngine game,

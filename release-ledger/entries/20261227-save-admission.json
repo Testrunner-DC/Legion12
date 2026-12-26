@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "20261227-save-admission",
+  "date": "2026-12-27",
+  "audience": "internal",
+  "reason": "仅在受限运行诊断中按入口拆分事务开启耗时与已提交保存的增量决策计数。未更改存储协议、规则或玩家操作。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12ExperienceMetrics.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.TransactionalStorage.cs"
+  ]
+}

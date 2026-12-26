@@ -859,8 +859,13 @@ public sealed class MatchAnalyticsTests
     [Fact]
     public async Task AnalyticsQueriesUseDedicatedIndexesAndKeepResponsesBounded()
     {
-        var directory = TestDirectory("query-bounds");
-        var path = Path.Combine(directory, "matches.db");
+        var fixture = new OwnedMatchFixture();
+        await CheckAnalyticsBoundsAsync(fixture.Database);
+        await fixture.CompleteAsync();
+    }
+
+    private async Task CheckAnalyticsBoundsAsync(string path)
+    {
         var catalog = Catalog();
         var targetCard = catalog.DeckAt(0).CardIds[0];
         await using var recorder = new MatchRecorder(path);

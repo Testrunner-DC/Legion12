@@ -207,6 +207,9 @@ public sealed class ExperienceMetricsTests(ITestOutputHelper output)
             Assert.True(peak.SnapshotBytes > 0 && peak.PrepareMs > 0 && peak.SqlWriteMs > 0);
             Assert.True(peak.StreamMs > 0 && peak.RollbackImageMs > 0 && peak.IndexAndAnchorMs > 0);
             Assert.InRange(peak.MergeAuditMs, double.Epsilon, peak.AdmissionAndAuditMs);
+            Assert.InRange(Assert.IsType<double>(peak.BeginTransactionMs), 0, peak.AdmissionAndAuditMs);
+            Assert.True(read.Timings["begin.Login"].Take(11).Sum() > 0);
+            Assert.True(read.Saves["Login"].SuffixDecisions > 0);
             Assert.True(peak.ConnectionCloseMs > 0);
             Assert.True(read.Timings["close.Login"].Take(11).Sum() > 0);
             Assert.InRange(peak.ReusedAuditRows, 0, peak.AuditRows);
@@ -272,6 +275,36 @@ public sealed class ExperienceMetricsTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void SaveAdmissionAndSuffixDecisionsHaveIndependentDenominators()
+    {
+        var metrics = new L12ExperienceMetrics();
+        void Save(string? outcome, bool success = true, bool committed = true, bool began = true)
+            => metrics.Saved(SaveEntry.Login, new(true, 15, true, 1), success, 0, 0, -1, -1, -1, committed,
+                new L12SavePhases { SuffixOutcome = outcome, BeginTransaction = 12, BeginSucceeded = began });
+        foreach (var outcome in new[] { "no-anchor", "no-proof", "no-space", "ineligible",
+            "history-changed", "patched", "header", "checksum", "length", "unsupported" }) Save(outcome);
+        Save(null);
+        Save("no-proof", false, false, false);
+        Save("no-space", false, true);
+        Save("patched", false, false);
+        metrics.Saved(SaveEntry.Settings, new(true, 1, true, 1), false, 0, 0, -1, -1, -1, false, default);
+        var view = metrics.Snapshot();
+        var row = view.Saves["Login"];
+        Assert.Equal(10, row.SuffixDecisions);
+        Assert.Equal(1, row.SuffixMissingAnchor);
+        Assert.Equal(1, row.SuffixMissingProof);
+        Assert.Equal(1, row.SuffixIneligible);
+        Assert.Equal(1, row.SuffixNoSpace);
+        Assert.Equal(1, row.SuffixPatched);
+        Assert.Equal(1, row.HistoryCorrectionCommits);
+        Assert.Equal(4, row.SuffixValidationFallbacks);
+        var begin = view.Timings["begin.Login"];
+        Assert.Equal(14, begin.Take(11).Sum());
+        Assert.Equal(1, begin[11]);
+        Assert.False(view.Timings.ContainsKey("begin.Settings"));
+    }
+
+    [Fact]
     public void HistoryCorrectionsCountOnlySuccessfulCommittedSavesPerEntry()
     {
         var metrics = new L12ExperienceMetrics();
@@ -286,6 +319,7 @@ public sealed class ExperienceMetricsTests(ITestOutputHelper output)
         Record(true, true, 0, SaveEntry.Settings);
         var view = metrics.Snapshot();
         var row = view.Saves["Login"];
+        Assert.Equal(100, row.SuffixDecisions);
         Assert.Equal(100, row.HistoryCorrectionCommits);
         Assert.Equal(100, row.EqualLengthHistoryCommits);
         Assert.Equal(10000, row.EqualLengthHistoryBytesCompared);

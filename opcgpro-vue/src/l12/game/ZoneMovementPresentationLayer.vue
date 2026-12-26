@@ -782,12 +782,15 @@ function mixedEntryWake(drafts: { event: ActionEvent; draft: Movement }[], fresh
 // Count DOM preparation and image wait against the live entry budget.
 // Never catch up by skipping the visible handoff. Standard, replay, mixed
 // batches and responses have no ordinaryPlayStartedAt and keep their timing.
-function remainingEntryFlight(nominal: number, elapsed: number) {
+function remainingEntryFlight(nominal: number, elapsed: number, preparedPublicFace = false) {
   if (!Number.isFinite(elapsed) || elapsed <= 0) return nominal
   // Reserve time for the authority round trip and the first and last
   // frames. Off mode keeps the shorter direct transfer, without impact.
   const minimum = nominal === 80 ? 50 : 80
-  const budget = nominal === 80 ? 150 : nominal
+  // Only a revealed generic hand back paid for preparing a new public face.
+  // Keep the original flight cap and minimum. Other entry paths preserve their budget.
+  const offBudget = preparedPublicFace ? 100 : 150
+  const budget = nominal === 80 ? offBudget : nominal
   return Math.max(minimum, Math.min(nominal, budget - Math.floor(elapsed)))
 }
 
@@ -1154,7 +1157,8 @@ function showNext() {
   const movement = active.value
   if (movement.ordinaryPlayStartedAt !== undefined && movement.compactFlightMs !== undefined)
     movement.effectiveFlightMs ??= remainingEntryFlight(movement.compactFlightMs,
-      performance.now() - movement.ordinaryPlayStartedAt)
+      performance.now() - movement.ordinaryPlayStartedAt,
+      Boolean(movement.sourceWasGenericBack && movement.preparedFaceGhost))
   dbgStep(`START ${movement.from}>${movement.to} ghost=${movement.sourceGhost ? 1 : 0}`)
   activeEventFaceReady.value = false
   const presentationKey = movement.key

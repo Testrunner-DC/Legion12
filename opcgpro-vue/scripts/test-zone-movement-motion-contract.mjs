@@ -161,6 +161,13 @@ export function hasScopedZoneMovementMotion(source, troopSource = impactSource) 
       assert.equal(candidate(enter, { ...flight, ...patch }), false)
     assert(setup.includes('preferEntryFrame: draft.ordinaryPlayStartedAt !== undefined || wakeMixedEntry'))
     const remaining = actualFunction('remainingEntryFlight')
+    assert.equal(remaining(80, 15, true), 80)
+    assert.equal(remaining(80, 38.9, true), 62)
+    assert.equal(remaining(80, 50, true), 50)
+    assert.equal(remaining(80, 200, true), 50)
+    assert.equal(remaining(80, 50, false), 80)
+    assert.equal(remaining(190, 50, true), remaining(190, 50))
+    assert.equal(remaining(80, Number.NaN, true), 80)
     for (const [nominal, minimum] of [[190,80], [80,50]]) {
       for (const elapsed of [-1, 0, Number.NaN, Infinity]) assert.equal(remaining(nominal, elapsed), nominal)
       let last = nominal
@@ -173,6 +180,7 @@ export function hasScopedZoneMovementMotion(source, troopSource = impactSource) 
     }
     assert(setup.includes('if (ordinary !== undefined) drafts[0]!.draft.ordinaryPlayStartedAt = performance.now()'))
     assert(setup.includes('movement.effectiveFlightMs ??= remainingEntryFlight'))
+    assert(setup.includes('Boolean(movement.sourceWasGenericBack && movement.preparedFaceGhost)'))
     assert(setup.includes('if (movement.effectiveFlightMs !== undefined) return movement.effectiveFlightMs'))
     assert(setup.includes('if (image !== face && !await waitForDecodedMovementFace(preparedFace))'))
     const formatAnimationClock = actualFunction('formatMovementAnimationClockValue')
@@ -280,6 +288,7 @@ assert(hasOnlyLiteralWaapiEasings(cardStateSource), 'card-state WAAPI easing val
 assert(cardStateSource.includes("easing: transition.attackSequence === undefined ? 'cubic-bezier(.22, 1, .36, 1)' : 'linear'"),
   'card-state standard easing must retain the resolved standard motion curve')
 const mutations = [
+    ['incomplete public face handoff', 'Boolean(movement.sourceWasGenericBack && movement.preparedFaceGhost)', 'Boolean(movement.sourceWasGenericBack || movement.preparedFaceGhost)'],
   ['concealed entries', '!concealed && card?.cardType', 'card?.cardType'],
   ['non-legion entries', "card?.cardType === 'legion'", 'true'],
   ['field-to-field entries', "&& from !== 'field'", ''],

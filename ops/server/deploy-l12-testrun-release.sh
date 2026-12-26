@@ -1030,7 +1030,7 @@ import stat
 import sys
 
 path, enforce_metadata = sys.argv[1], sys.argv[2] == "1"
-allowed = {
+required = {
     "L12_ADMIN_PASSWORD", "L12_EMAIL_FEATURE_ENABLED", "L12_PUBLIC_BASE_URL",
     "L12_SMTP_HOST", "L12_SMTP_PORT", "L12_SMTP_USERNAME", "L12_SMTP_PASSWORD",
     "L12_SMTP_FROM_ADDRESS", "L12_SMTP_FROM_NAME", "L12_SMTP_ENABLE_SSL",
@@ -1038,6 +1038,8 @@ allowed = {
     "L12_TESTRUN_MATCH_STORAGE",
     "L12_STORAGE_CATEGORIES", "L12_TOURNAMENT_REHEARSAL_ACCOUNTS", "L12_REHEARSAL_PASSWORD",
 }
+metric_flag = "L12_TEST_COMPRESS_CLOSED_METRICS"
+allowed = required | {metric_flag}
 values = {}
 with open(path, "r", encoding="utf-8") as handle:
     for number, raw in enumerate(handle, 1):
@@ -1050,7 +1052,9 @@ with open(path, "r", encoding="utf-8") as handle:
         if key not in allowed or key in values:
             raise SystemExit(f"unexpected or duplicate environment key: {key}")
         values[key] = value
-if set(values) != allowed:
+if values.get(metric_flag, "0") not in ("0", "1"):
+    raise SystemExit("invalid closed metric compression flag")
+if not required.issubset(values):
     raise SystemExit("testrun environment keys are incomplete")
 if not re.fullmatch(r"[0-9a-f]{64}", values["L12_ADMIN_PASSWORD"]):
     raise SystemExit("testrun admin password is not an independent 64-character hex secret")

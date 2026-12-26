@@ -289,6 +289,49 @@ stop_service_and_confirm
     $activatorSource = Get-Content -LiteralPath (Join-Path $repoRoot "ops\server\activate-l12-testrun-path.sh") -Raw
     $envSource = Get-Content -LiteralPath $envExample -Raw
 
+    # Use the real key checks up to the Unix-only ownership checks, with
+    # generated/bootstrap and example inputs. Never read the machine's env file.
+    $environmentProbe = Join-Path $fixture 'metric-flag.py'
+    Write-Utf8NoBom $environmentProbe @'
+import pathlib, re, sys
+bootstrap, daily, example = [pathlib.Path(p).read_text(encoding="utf-8-sig") for p in sys.argv[1:4]]
+dest = pathlib.Path(__file__).with_suffix(".env")
+secret = "a" * 64
+generated = bootstrap.split('cat > "$environment_temp" <<EOF\n', 1)[1].split("\nEOF", 1)[0]
+generated = generated.replace("$"+"{admin_password}", secret).replace("$"+"{public_base}", "https://legion-12.com/testrun")
+example = example.replace("REPLACE_WITH_64_HEX_CHARACTERS", secret)
+flag = "L12_TEST_COMPRESS_CLOSED_METRICS"
+for body in (bootstrap, daily):
+    validator = body.split("validate_environment() {", 1)[1].split("<<'PY'\n", 1)[1].split("\nmetadata = os.stat(", 1)[0]
+    assert "incomplete" in validator and flag in validator
+    sys.argv = ["probe", str(dest), "0"]
+    for template in (generated, example):
+        original = template.strip() + "\n"
+        assert flag + "=1" not in original
+        legacy = re.sub("^" + flag + "=.*\n", "", original, flags=re.M)
+        valid = legacy + flag + "=1\n"
+        cases = [(original, True), (legacy, True), (legacy + flag + "=0\n", True), (valid, True),
+                 (valid + flag + "=0\n", False), (valid + "UNKNOWN=0\n", False),
+                 (valid.replace("L12_STORAGE_CATEGORIES=\n", ""), False),
+                 (valid.replace("=ephemeral", "=persistent"), False)]
+        cases.extend((legacy + flag + "=" + v + "\n", False) for v in ("", "true", " 1", "1 ", "2", "00"))
+        for index, (data, expected) in enumerate(cases):
+            dest.write_text(data, encoding="utf-8")
+            try:
+                exec(validator, {})
+                accepted = True
+            except SystemExit as err:
+                if not err.code:
+                    raise
+                accepted = False
+            if accepted != expected:
+                raise AssertionError(f"environment case {index} should accept={expected}")
+print("56 environment checks passed")
+'@
+    $flagResult = Invoke-NativeCapture $python @('-B', $environmentProbe, $bootstrap, $serverDeploy, $envExample)
+    Assert-True ($flagResult.ExitCode -eq 0 -and $flagResult.Output.Contains('56 environment checks passed')) "Metric flag contract failed. $($flagResult.Output)"
+    Write-Host '[L12 testrun deploy behavior] 56 environment checks passed.'
+
     foreach ($contract in @(
         'failure_stage="post-success-storage-cleanup"',
         'converge_testrun_storage "$release_dir"',

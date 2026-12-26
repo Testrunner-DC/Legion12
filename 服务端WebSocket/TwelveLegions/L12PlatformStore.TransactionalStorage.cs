@@ -445,7 +445,7 @@ public sealed partial class L12PlatformStore
             if (businessChange) _data.BusinessVersion++;
             phases.OpenAndSchema = phases.ElapsedMs();
             phases.Start();
-            using var transaction = connection.BeginTransaction(deferred: false);
+            using var transaction = BeginSaveTransaction(connection, ref phases);
             if (accountWrite != AccountWrite.None) RequireAccountWriteSchema(connection, transaction);
             var initialChanges = L12ExperienceMetrics.Changes(connection);
             // Filter migrated identities once, inside this transaction.
@@ -611,6 +611,19 @@ public sealed partial class L12PlatformStore
             L12ExperienceMetrics.Current.Saved(entry, sample, operationSucceeded, changes, snapshotBytes,
                 walBefore, L12ExperienceMetrics.WalSize(_databasePath), commitMs, committed, phases);
         }
+    }
+
+    // The caller starts the admission clock immediately before this call.
+    // A failed BEGIN also consumes time, but failures before it have no sample.
+    private static SqliteTransaction BeginSaveTransaction(SqliteConnection connection, ref L12SavePhases phases)
+    {
+        try
+        {
+            var transaction = connection.BeginTransaction(deferred: false);
+            phases.BeginSucceeded = true;
+            return transaction;
+        }
+        finally { phases.BeginTransaction = phases.ElapsedMs(); }
     }
 
     private void RefreshTransactionalStateAfterConflict()

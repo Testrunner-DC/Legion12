@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "id": "20261227-battle-lobby-and-lineup",
+  "date": "2026-12-27",
+  "audience": "players",
+  "title": "更新对战大厅、开场与多人结算",
+  "changes": [
+    {
+      "category": "ui",
+      "text": "对战大厅的房间和牌库封面更容易区分，棋盘会集中显示天灾值、当前天灾和天灾顺序。",
+      "paths": [
+        "opcgpro-vue/src/assets/l12/scenes/asgard.webp",
+        "opcgpro-vue/src/assets/l12/scenes/gaotianyuan.webp",
+        "opcgpro-vue/src/assets/l12/scenes/olympus.webp",
+        "opcgpro-vue/src/assets/l12/scenes/otherworld.webp",
+        "opcgpro-vue/src/assets/l12/scenes/taiyangcheng.webp",
+        "opcgpro-vue/src/assets/l12/scenes/tianting.webp",
+        "opcgpro-vue/src/assets/l12/scenes/vault.svg",
+        "opcgpro-vue/src/l12/DeckCover.vue",
+        "opcgpro-vue/src/l12/SavedDeckSelector.vue",
+        "opcgpro-vue/src/l12/battleScene.ts",
+        "opcgpro-vue/src/l12/game/BattlePlayerIdentity.vue",
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/battleTable.css",
+        "opcgpro-vue/src/l12/site/BattleHubPage.vue",
+        "opcgpro-vue/src/l12/site/PublicWatchPanel.vue",
+        "opcgpro-vue/src/l12/site/TutorialPage.vue",
+        "opcgpro-vue/src/l12/site/WatchMatchup.vue",
+        "opcgpro-vue/src/l12/site/battleLounge.css"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "开局时双方主宰先落位再掷骰。重连时如果只剩最后 10 秒可操作，会跳过开场演出。",
+      "paths": [
+        "opcgpro-vue/src/assets/l12/opening.wav",
+        "opcgpro-vue/src/l12/game/OpeningFaceoff.vue",
+        "opcgpro-vue/src/l12/openingChannel.ts"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "双头龙和主神对局结算会列出双方阵容，并标出你所在的位置。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/BattleResult.vue",
+        "opcgpro-vue/src/l12/game/ResultLineup.vue",
+        "opcgpro-vue/src/l12/game/battleResult.css"
+      ]
+    },
+    {
+      "category": "ui",
+      "text": "手机竖屏防守时，抵挡和支援按钮会并排显示，避免被下方工具栏挡住。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.portrait.css",
+        "opcgpro-vue/src/l12/game/PromptOverlay.vue",
+        "opcgpro-vue/src/l12/game/battleCardDisplay.ts"
+      ]
+    }
+  ]
+}

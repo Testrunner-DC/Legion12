@@ -1,5 +1,10 @@
 # 十二军团简短交接
 
+## 2026-12-27 PERF-X131　本地治理与验收边界
+
+- 线上版本与上条相同。未授权新部署，未改测试服压缩开关。新配置校验兼容可选键 L12_TEST_COMPRESS_CLOSED_METRICS，默认关闭。若以后获批启用，先核对备份、归档读者、旧发布脚本和数据预算，不能单独重启清库。
+- 后续取同一进程的受限保存汇总，按入口比较 begin、save 和 commit。每个直方图前 11 格为样本，末两格为失败与超时子集。BeginTransactionMs 是 AdmissionAndAuditMs 的子项。测试服仍有其他连接，未在线施压。详见 TASK-LEDGER 的 PERF-X131。
+
 ## 2026-12-27 PERF-X130　隔离测试服已更新
 
 - 01:59 测试服已部署并复核 0910df2c，回退包 f09e8f2e。正式后端仍为 f98c984e，原有前端热修保留。两服维护关闭。dff16502 后续对战界面未上线。发布回执见 D:/GPT/Legion12/artifacts/x127-perf-1227/DEPLOYMENT.md。

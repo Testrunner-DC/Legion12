@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "20261227-public-face-handoff",
+  "date": "2026-12-27",
+  "audience": "players",
+  "title": "缩短关闭动画时的登场等待",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "关闭动画时，对手打出普通军团后，已公开的卡面会更快落到场上。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue"
+      ]
+    }
+  ]
+}

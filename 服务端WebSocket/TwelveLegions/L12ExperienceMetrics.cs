@@ -70,6 +70,15 @@ public sealed record L12SaveTotals(long Attempts, long Failures, long Rows, long
     // cover the verified comparison path, not full replacement fallbacks.
     // Bytes are canonical body bytes compared and changed chunks written to
     // SQLite's blob stream, not differing byte positions, WAL or disk pages.
+    // Successful committed snapshot decisions only. A row-only save never
+    // probes the suffix and must not dilute the denominator.
+    public long SuffixDecisions { get; init; }
+    public long SuffixIneligible { get; init; }
+    public long SuffixMissingAnchor { get; init; }
+    public long SuffixMissingProof { get; init; }
+    public long SuffixNoSpace { get; init; }
+    public long SuffixValidationFallbacks { get; init; }
+    public long SuffixPatched { get; init; }
     public long HistoryCorrectionCommits { get; init; }
     public long EqualLengthHistoryCommits { get; init; }
     public long EqualLengthHistoryBytesCompared { get; init; }
@@ -83,7 +92,9 @@ public sealed record L12SavePeak(double TotalMs, double PrepareMs, double SqlWri
     public double OpenAndSchemaMs { get; init; }
     public double? ConnectionCloseMs { get; init; }
     public double AdmissionAndAuditMs { get; init; }
-    // MergeAuditMs is included in AdmissionAndAuditMs. SuffixAttemptMs counts
+    // Both BEGIN (including any writer wait) and merge are included in admission.
+    public double? BeginTransactionMs { get; init; }
+    // SuffixAttemptMs counts
     // only an unsuccessful patch probe, separately from prepare and SQL write.
     public double MergeAuditMs { get; init; }
     public int AuditRows { get; init; }
@@ -99,6 +110,8 @@ public sealed record L12SavePeak(double TotalMs, double PrepareMs, double SqlWri
 internal struct L12SavePhases
 {
     internal double Prepare, SqlWrite, Stream, RollbackImage, IndexAndAnchor;
+    internal double? BeginTransaction;
+    internal bool BeginSucceeded;
     internal double? ConnectionClose;
     internal bool ConnectionCloseFailed;
     internal double OpenAndSchema, AdmissionAndAudit, DomainSync, VerifyAndAppend;
@@ -226,7 +239,8 @@ internal sealed class L12ExperienceMetrics
 
     private sealed class SaveRow
     {
-        internal readonly Histogram Total = new(), Commit = new(), Close = new();
+        internal readonly Histogram Total = new(), Begin = new(), Commit = new(), Close = new();
+        internal long Decisions, Ineligible, MissingAnchor, MissingProof, NoSpace, ValidationFallbacks, Patched;
         internal L12SavePeak? Peak;
         internal long SuffixCommits, ReusedHistories, SuffixBytesWritten;
         internal long HistoryCorrectionCommits, EqualLengthHistoryCommits;
@@ -257,6 +271,7 @@ internal sealed class L12ExperienceMetrics
         Interlocked.Increment(ref row.Attempts);
         if (metric.Available) row.Total.Add(metric.DurationMilliseconds, !success);
         else if (!success) Interlocked.Increment(ref row.Total.Failures);
+        if (phases.BeginTransaction is { } beginMs) row.Begin.Add(beginMs, !phases.BeginSucceeded);
         if (commitMs >= 0) row.Commit.Add(commitMs, !committed);
         if (phases.ConnectionClose is { } closeMs) row.Close.Add(closeMs, phases.ConnectionCloseFailed);
         if (metric.AllocationAvailable) Interlocked.Add(ref row.Allocated, metric.AllocatedBytes);
@@ -265,6 +280,20 @@ internal sealed class L12ExperienceMetrics
         else Interlocked.Increment(ref row.MissingWal);
         if (!committed) return;
         Interlocked.Add(ref row.Snapshot, snapshot);
+        if (success && phases.SuffixOutcome is { } outcome)
+        {
+            Interlocked.Increment(ref row.Decisions);
+            switch (outcome)
+            {
+                case "ineligible": Interlocked.Increment(ref row.Ineligible); break;
+                case "no-anchor": Interlocked.Increment(ref row.MissingAnchor); break;
+                case "no-proof": Interlocked.Increment(ref row.MissingProof); break;
+                case "no-space": Interlocked.Increment(ref row.NoSpace); break;
+                case "patched": Interlocked.Increment(ref row.Patched); break;
+                case "history-changed": break; // counted with the byte totals below
+                default: Interlocked.Increment(ref row.ValidationFallbacks); break;
+            }
+        }
         if (success && phases.SuffixOutcome == "history-changed")
         {
             Interlocked.Increment(ref row.HistoryCorrectionCommits);
@@ -293,6 +322,7 @@ internal sealed class L12ExperienceMetrics
             before < 0 ? null : before, after < 0 ? null : after)
         {
             OpenAndSchemaMs = phases.OpenAndSchema, AdmissionAndAuditMs = phases.AdmissionAndAudit,
+            BeginTransactionMs = phases.BeginTransaction,
             ConnectionCloseMs = phases.ConnectionClose,
             DomainSyncMs = phases.DomainSync, VerifyAndAppendMs = phases.VerifyAndAppend,
             MergeAuditMs = phases.MergeAudit, AuditRows = phases.AuditRows, ReusedAuditRows = phases.ReusedAuditRows,
@@ -431,12 +461,20 @@ internal sealed class L12ExperienceMetrics
                 SuffixCommits = Volatile.Read(ref row.SuffixCommits),
                 ReusedHistories = Volatile.Read(ref row.ReusedHistories),
                 SuffixBytesWritten = Volatile.Read(ref row.SuffixBytesWritten),
+                SuffixDecisions = Volatile.Read(ref row.Decisions),
+                SuffixIneligible = Volatile.Read(ref row.Ineligible),
+                SuffixMissingAnchor = Volatile.Read(ref row.MissingAnchor),
+                SuffixMissingProof = Volatile.Read(ref row.MissingProof),
+                SuffixNoSpace = Volatile.Read(ref row.NoSpace),
+                SuffixValidationFallbacks = Volatile.Read(ref row.ValidationFallbacks),
+                SuffixPatched = Volatile.Read(ref row.Patched),
                 HistoryCorrectionCommits = Volatile.Read(ref row.HistoryCorrectionCommits),
                 EqualLengthHistoryCommits = Volatile.Read(ref row.EqualLengthHistoryCommits),
                 EqualLengthHistoryBytesCompared = Volatile.Read(ref row.EqualLengthHistoryBytesCompared),
                 EqualLengthHistoryBytesWritten = Volatile.Read(ref row.EqualLengthHistoryBytesWritten),
             };
             row.Total.Copy(timings, $"save.{entry}");
+            row.Begin.Copy(timings, $"begin.{entry}");
             row.Commit.Copy(timings, $"commit.{entry}");
             row.Close.Copy(timings, $"close.{entry}");
         }

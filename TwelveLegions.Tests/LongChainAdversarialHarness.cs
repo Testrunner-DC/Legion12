@@ -229,11 +229,9 @@ internal static class LongChainAdversarialHarness
         var initialLibraryCount = primary.State.Players[0].Library.Count;
         var rejected = 0;
         long sequence = 0;
-        var directory = Path.Combine(Path.GetTempPath(), "l12-lc01", Guid.NewGuid().ToString("N"));
-        var database = Path.Combine(directory, "matches.db");
-
-        Directory.CreateDirectory(directory);
-        try
+        var fixture = new OwnedMatchFixture();
+        var database = fixture.Database;
+        LongChainEvidence result;
         {
             await using var recorder = new MatchRecorder(database);
             await recorder.InitializeAsync();
@@ -478,7 +476,7 @@ internal static class LongChainAdversarialHarness
             var projections = ProjectionJson(primary);
             var storage = await ReadStorageMetricsAsync(database, primary.State.MatchId);
             totalWatch.Stop();
-            return new LongChainEvidence(
+            result = new LongChainEvidence(
                 scenario.Id,
                 scenario.CardId,
                 scenario.Seed,
@@ -510,18 +508,8 @@ internal static class LongChainAdversarialHarness
                 P95(journalRecoverySamples.Select(sample => sample.ElapsedMilliseconds).ToList()),
                 totalWatch.Elapsed.TotalMilliseconds);
         }
-        finally
-        {
-            try
-            {
-                if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
-            }
-            catch (IOException)
-            {
-                // Microsoft.Data.Sqlite 的连接池在 Windows 上可能短暂持有文件句柄。
-                // 临时目录由系统回收；清理失败不能覆盖真正的长链断言结果。
-            }
-        }
+        await fixture.CompleteAsync();
+        return result;
     }
 
     private static async Task DrainPromptsAsync(
