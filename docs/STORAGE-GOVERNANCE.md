@@ -1,5 +1,23 @@
 # Legion12 本地存储治理
 
+## 2026-12-27 STORE-02G　共享卡图的历史程序包冷迁
+
+独立于 STORE-02 的直接退役。整合人按需在本地空闲窗口依次执行三步。每次均带上相同的待发布提交。可用 -OnlyCommits 进一步收窄到预览中的完整提交，无需提交或部署服务器。
+
+~~~powershell
+$plan = @(./scripts/Invoke-L12HistoricalProgram.ps1 -Mode Preview -PendingCommits $pending)
+if ($plan.Count -gt 0) {
+    ./scripts/Invoke-L12HistoricalProgram.ps1 -Mode Copy -OnlyCommits $plan.commit -PendingCommits $pending
+    # 复核本轮 verified 记录和 NAS 索引后再单独执行最后一步
+    ./scripts/Invoke-L12HistoricalProgram.ps1 -Mode Retire -OnlyCommits $plan.commit -PendingCommits $pending
+}
+~~~
+
+- 仅处理 artifacts/deploy 下超过 30 天、采用共享卡图、缺旧验收目录的 schema 3 程序包。只认可同时属于主线和正式服历史的提交。预览与退役重新核对两服、回退、基线、主线与工作树版本、未结发布会话及待发布列表。额外保留该布局按日期最新两份及最近两份程序和卡图都通过校验的版本。重复引用、失败、链接、额外文件、繁忙和不确定项保留。不能用这条规则认定历史版本验收通过。
+- 只向生效 NAS 根下 pinned-historical-programs 写入。保留 PINNED，固定保护唯一副本。程序包、恢复索引和标记合计上限 8 GiB。满额停止新增，禁止自动淘汰。清单、共享卡图、源码、证据与其他恢复点不移动。旧协议包只能作历史资料，恢复不能代替当前发布检查。
+- Copy 不覆盖已有归档。写完回读全量 SHA-256 和 tar 目录，生成同提交 JSON 恢复索引。Retire 要求索引逐字段一致，再次校验 NAS 原件并持有只读句柄。每份删除前检查占用、现场版本、受保护项、源包和清单。只删除本地该份程序包。记录在 artifacts/local-retirement/history-*.jsonl。中断后核对 verified、intent、retired 和两端实物。残缺归档或索引冲突停下排查，不覆盖或强删。重试时排除已完成提交。
+- 恢复时按完整提交定位 NAS 中的 .json 与 .tar.gz。从本地保留的原始清单独立核对提交、原路径、程序和卡图 SHA-256，并与索引和实物交叉验证。对 D 盘目标调用 Assert-L12GeneratedPath 并核对祖先、容量和空闲状态，只复制到不存在的原始程序路径，复核哈希及 tar 可读性。保留 NAS 副本与回执。停用本规则只需停止调用该入口。
+
 ## 2026-12-27 STORE-02F　D 盘低空间下的独立构建保留期
 
 - 仅在 STORE-02 批次收尾入口处理。D 盘可用空间严格低于 10 GiB 时，独立构建的保留期缩短为 24 小时。可用空间达到 10 GiB 或容量读取不可信时按七天。40 GiB 仍为治理目标和检查触发线。发布包、服务器备份与冷存规则不变。
