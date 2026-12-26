@@ -1,0 +1,205 @@
+/* Only the overview and collection share this treatment. Account flows keep their own shell. */
+.profile-page[data-records]{
+  --seam:1px solid #b6ccdf30;
+  --trim:1px solid #deba784a;
+  --ink:linear-gradient(122deg,#1a3447df,#081522ed);
+  --surface-gap:clamp(10px,1.1vw,17px);
+  --inner:clamp(14px,1.3vw,21px);
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:start;
+  color:#f7f1e6;line-height:1.5;padding:20px 3vw 32px;
+  background:url('@/assets/l12/scenes/vault.svg') right top / auto max(100vh,840px) no-repeat fixed,
+    radial-gradient(ellipse at 74% 32%,#263e51,transparent 70%) fixed,linear-gradient(110deg,#091421,#102537 60%,#09131f) fixed
+}
+.profile-page[data-records]>:not(header,.profile-section-nav){grid-column:1/-1;min-width:0}
+.profile-page[data-records]>header{border-bottom:var(--trim);padding-bottom:10px}
+.profile-page[data-records] :is(header,.statistics-range-panel) small{
+  color:#ecd09a;font:700 12px/1.65 var(--l12-font-family,sans-serif);letter-spacing:.14em
+}
+.profile-page[data-records]>header h1{margin:0;line-height:1.35}
+.profile-page[data-records] .profile-section-nav{
+  align-self:center;gap:0;padding:0;background:#0b1826f5;border:var(--seam)
+}
+.profile-page[data-records] .profile-section-nav button,.profile-page[data-records] .statistics-range-panel button{
+  background:none;border:0;color:#c7d4df;font-weight:700;font-size:14px;padding:8px 15px
+}
+.profile-page[data-records] .profile-section-nav button[aria-current=page],.profile-page[data-records] .statistics-range-panel button[aria-pressed=true]{
+  background:linear-gradient(transparent,#ca9b5442);box-shadow:inset 0 -2px #ecd09a;color:#f6d9a6
+}
+.profile-page[data-records] .identity{
+  padding:12px 18px;border-block:var(--trim);margin:var(--surface-gap) 0;
+  background:linear-gradient(96deg,#0d1b2ceb 10%,#12263985 55%,#122333ed),url('@/assets/l12/scenes/olympus.webp') 70% 45%/cover
+}
+.profile-page[data-records] .identity .avatar{
+  background:radial-gradient(ellipse at top,#806343,#2b261e);outline:1px solid #dcd8be50;outline-offset:-5px;
+  color:#fdeac2;border:1px solid #d3c29388
+}
+.profile-page[data-records] .identity :is(small,span){color:#c1d2dd;font-size:13px}
+.profile-page[data-records] .identity h2{margin:0}
+.profile-page[data-records] .identity .player-actions .profile-action{
+  background:linear-gradient(125deg,#253c4ea6,#091623cf);border:1px solid #aabecd52
+}
+.profile-page[data-records] .ranked-season-panel{display:grid;grid-template-columns:minmax(0,1fr);gap:0;margin:0;padding:0}
+.profile-page[data-records] :is(.rank-overview,.statistics-range-panel,.season-history,.performance-panel,.panel,.penalty-history-shell){
+  min-width:0;padding:var(--inner);background:var(--ink);border:var(--trim);box-shadow:0 6px 16px #06122145
+}
+.profile-page[data-records] :is(.season-history,.statistics-range-panel,.performance-panel,.penalty-history-shell){margin:var(--surface-gap) 0 0}
+.profile-page[data-records] .rank-overview{
+  display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:9px 20px;align-content:start;
+  background:linear-gradient(115deg,#152c40d9,#0a192be8),url('@/assets/l12/scenes/dial.svg') 39% 49%/40% auto no-repeat
+}
+.profile-page .rank-overview>:not(.title-manager){grid-column:1;min-width:0}
+.profile-page .rank-overview .title-manager{
+  grid-area:1/2/4;display:flex;flex-direction:column;align-items:stretch;gap:10px;min-width:0;margin:0;padding:0 0 0 var(--inner);
+  border:0;border-left:var(--trim);background:none
+}
+.profile-page .title-manager .title-manager-heading button{color:#92ded9;background:none;border:none;width:auto;margin-left:auto;padding:6px 0;font-size:14px}
+.profile-page .title-manager .title-manager-controls button{width:auto}
+.profile-page[data-records] :is(.deck-performance,.performance-panel,summary,button,input,select){scroll-margin-top:55px}
+.profile-page[data-records] .master-records article{background:#07172477;border-color:#b6ccdf30}
+.profile-page[data-records] .master-records summary span{font-size:13px;color:#92ded9}
+.profile-page .title-manager .title-manager-controls{display:flex;gap:9px;flex-wrap:wrap}
+.profile-page .title-manager .title-manager-controls select{flex:1;min-width:110px;background:#061422;color:#f1f6fc;border:var(--seam)}
+.profile-page .title-manager .title-manager-controls button{background:#23576155;border:1px solid #89dcda70;color:#aeeae5}
+.profile-page .profile-titles{margin:0;gap:10px}
+.profile-page[data-records] :is(.rank-overview,.statistics-range-panel,.performance-panel,.season-history,.panel) header{
+  padding:0;gap:8px;flex-wrap:wrap;border:0
+}
+.profile-page[data-records] :is(.statistics-range-panel,.rank-overview,.performance-panel,.season-history,.panel) h2{font-size:21px;color:#f7f1e6;margin:0}
+.profile-page[data-records] :is(.rank-body,.season-stats,.side-stats){
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin:0;padding:0;
+  border:0;border-block:var(--trim);background:#06142288
+}
+.profile-page[data-records] .side-stats{margin-top:10px}
+.profile-page[data-records] :is(.rank-body,.season-stats,.side-stats) article{
+  min-width:0;padding:10px 13px;background:none;border:0;overflow-wrap:anywhere
+}
+.profile-page[data-records] :is(.rank-body,.season-stats,.side-stats) article+article{border-left:var(--seam)}
+.profile-page[data-records] :is(.rank-body,.season-stats,.side-stats) article>b{
+  display:block;color:#f9dca7;font-size:clamp(17px,1.45vw,22px);margin:2px 0 0;font-variant-numeric:tabular-nums
+}
+.profile-page[data-records] :is(.statistics-range-panel,.rank-overview,.performance-panel,.season-history,.panel) :is(header>span,p,.title-manager-description){color:#bdcdd8}
+.profile-page[data-records] .statistics-range-panel{align-items:center}
+.profile-page[data-records] .statistics-range-panel nav{gap:0;background:#091622ba}
+.profile-page[data-records] .season-history-head,.profile-page[data-records] .master-records-head{color:#ecd09a;background:#31495970}
+.profile-page[data-records] :is(.master-records,.deck-performance,.penalty-history-shell)>summary{color:#ecd09a;min-height:44px}
+.profile-page[data-records] .master-records article span>b{color:#92ded9}
+.profile-page .deck-results-tools{justify-content:flex-start;margin:12px 0}
+.profile-page .deck-results-tools input[type=search]{min-height:44px;background:#05101fc9;flex:1 1 145px;max-width:440px;min-width:0}
+.profile-page .deck-results-tools label{display:flex;align-items:center;gap:6px;min-height:44px}
+.profile-page .deck-results-list{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px;max-height:none;overflow:visible
+}
+.profile-page .deck-result{
+  position:relative;isolation:isolate;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.16fr);
+  align-items:end;align-content:end;gap:4px 10px;min-height:154px;overflow:hidden;min-width:0;
+  border:var(--trim);padding:14px 17px;background:#0e1f31 var(--area) center 60%/cover;text-shadow:0 1px 6px #020609
+}
+.deck-result::before,.deck-result::after{content:'';position:absolute;z-index:-1;inset:0}
+.deck-result::before{background:var(--figure) left 49% / auto 122% no-repeat;mask-image:linear-gradient(90deg,#000 32%,transparent 69%)}
+.deck-result::after{background:linear-gradient(0deg,#04101bf5,transparent 70%),linear-gradient(80deg,transparent 16%,#0c1c2a88 58%,#071827fa)}
+.profile-page .deck-result>div:first-child{grid-row:1/3;min-width:0;font-size:18px}
+.profile-page .deck-result>div:last-child,.profile-page .deck-result>strong{min-width:0;text-align:right}
+.profile-page .deck-result>strong{font-size:24px;color:#ffde9f}
+.profile-page .deck-result small{color:#e3eaf0}
+.profile-page .penalty-history-shell{padding:0}
+.profile-page[data-records] .profile-grid{grid-template-columns:1fr;gap:var(--surface-gap);margin:0}
+.profile-page[data-records] .profile-grid .panel{margin:0}
+.profile-page .public-settings .switch-row{flex-direction:row;align-items:center;margin-top:8px}
+.profile-page .public-settings .switch-row span{color:#bdcdd8;font-size:13px}
+.profile-page .public-settings .switch-row button{
+  display:flex;align-items:center;justify-content:flex-end;gap:10px;background:none;border:0;color:#bdcdd8;padding:0 3px;font-size:14px;min-height:44px
+}
+.profile-page .public-settings .switch-row button:after{
+  content:'';inline-size:46px;block-size:25px;border-radius:16px;border:1px solid #87a2b6;
+  background:radial-gradient(circle at 12px 50%,#b2c6ce 0 8px,transparent 9px),#091520
+}
+.profile-page .public-settings .switch-row button.on{color:#92ded9}
+.profile-page .public-settings .switch-row button.on:after{
+  background:radial-gradient(circle at calc(100% - 12px) 50%,#92ded9 0 8px,transparent 9px),#285960;border-color:#74c2bc
+}
+.profile-page .alternate-art-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.profile-page .alternate-art-grid article{
+  grid-template-columns:minmax(0,1fr);align-content:start;text-align:center;border:var(--seam);padding:13px;
+  background:linear-gradient(135deg,#1c3244eb,#0a1323f7),url('@/assets/l12/scenes/dial.svg') center 50%/110% auto no-repeat
+}
+.profile-page .alternate-art-grid article>img,.profile-page .alternate-art-grid article>:deep(.l12-card-image){
+  width:min(88%,160px);height:auto;aspect-ratio:5/7;margin:auto;object-fit:contain;border-radius:5%;box-shadow:3px 5px 15px #020911b5
+}
+.profile-page .alternate-art-grid article :is(b,span,small){overflow-wrap:anywhere;white-space:normal;overflow:visible;color:#bdcdd8}
+.profile-page .alternate-art-grid article b{color:#f1d8a7}
+@media(max-width:1050px){
+  .profile-page[data-records]{padding:12px 2vw}
+  .profile-page[data-records] .rank-overview{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);column-gap:14px}
+  .profile-page[data-records] .identity{padding:9px 13px}
+  .profile-page[data-records] .profile-section-nav button{padding-inline:9px}
+  .profile-page[data-records] :is(.rank-body,.side-stats,.season-stats) article{padding:8px}
+  .profile-page[data-records] :is(.rank-body,.side-stats,.season-stats) article>b{font-size:16px}
+  .profile-page[data-records] .alternate-art-grid article{padding:9px}
+  .profile-page[data-records] .deck-result{padding:12px}
+}
+@media(max-width:840px){
+  .profile-page .deck-results-list{grid-template-columns:minmax(0,1fr)}
+  .profile-page[data-records] .rank-overview{grid-template-columns:minmax(0,1fr)}
+  .profile-page .rank-overview .title-manager{grid-area:auto;padding:10px 0 0;border:0;border-top:var(--trim)}
+}
+@media(max-width:700px){
+  .profile-page[data-records]{padding:13px 12px 28px;grid-template-columns:minmax(0,1fr);--inner:13px}
+  .profile-page[data-records]>header{border:0}
+  .profile-page[data-records]>header h1{font-size:24px}
+  .profile-page[data-records] .profile-section-nav button{font-size:13px;padding-inline:2px}
+  .profile-page[data-records] .identity .avatar{width:46px;height:46px;font-size:20px}
+  .profile-page[data-records] .identity{grid-template-columns:46px minmax(0,1fr) auto}
+  .profile-page[data-records] .identity h2{font-size:18px}
+  .profile-page[data-records] :is(.rank-body,.season-stats,.side-stats,.alternate-art-grid){grid-template-columns:repeat(2,minmax(0,1fr))}
+  .profile-page[data-records] :is(.rank-body,.season-stats,.side-stats) article:nth-child(odd){border-left:0}
+  .profile-page[data-records] :is(.rank-body,.season-stats,.side-stats) article:nth-child(n+3){border-top:var(--seam)}
+  .profile-page[data-records] .statistics-range-panel{align-items:stretch;gap:9px}
+  .profile-page[data-records] .statistics-range-panel button{padding-inline:2px;font-size:13px}
+  .profile-page .alternate-art-grid{gap:8px}
+  .profile-page .alternate-art-grid article b{font-size:13px}
+  .profile-page .deck-result>div:first-child{font-size:16px}
+  .profile-page[data-records] .rank-overview header{display:flex;align-items:center;flex-direction:row;justify-content:space-between}
+  .profile-page[data-records] .rank-overview header .rank-links{width:auto;margin:0}
+  .profile-page[data-records] .title-manager .title-manager-heading{gap:5px;flex-direction:row;align-items:center}
+  .profile-page[data-records] .title-manager .title-manager-controls select{width:auto;flex:1}
+  .profile-page[data-records] .title-manager .title-manager-controls button{flex:none;width:auto}
+  .profile-page[data-records] .title-manager .title-manager-description{font-size:13px}
+  .profile-page[data-records] .master-records article{grid-template-columns:repeat(2,minmax(0,1fr));align-items:center}
+  .profile-page .deck-result :is(small,span){font-size:12px}
+  .profile-page .deck-result:before{mask-image:linear-gradient(90deg,#000 40%,transparent 85%)}
+}
+@media(min-width:701px) and (max-height:520px){
+  .profile-page[data-records]{padding-block:7px}
+  .profile-page[data-records] .identity{gap:8px;grid-template-columns:45px 1fr auto auto}
+  .profile-page[data-records] .identity .player-actions{grid-column:4}
+  .profile-page[data-records] .identity .avatar{height:44px;width:44px;font-size:19px}
+  .profile-page[data-records] .identity .record-chip{padding:6px}
+  .profile-page[data-records] .identity .record-chip b{font-size:16px}
+  .profile-page[data-records] .identity h2{font-size:17px}
+  .profile-page[data-records] .identity .profile-action{padding-inline:7px}
+  .profile-page[data-records=collection]{grid-template-columns:248px minmax(0,1fr);grid-template-rows:auto max-content 1fr;align-items:start;gap:8px}
+  .profile-page[data-records=collection]>header{grid-column:1/-1;grid-row:1;padding-bottom:5px}
+  .profile-page[data-records=collection]>header h1{font-size:22px}
+  .profile-page[data-records=collection] .profile-section-nav{grid-column:2;grid-row:1;justify-self:end}
+  .profile-page[data-records=collection] .profile-grid{display:contents}
+  .profile-page[data-records=collection] .identity{grid-column:1;grid-template-columns:45px 1fr;margin:0;gap:4px 8px;padding:6px 11px}
+  .profile-page[data-records=collection] .identity-copy{display:grid;grid-template-columns:auto 1fr;align-items:center;column-gap:6px}
+  .profile-page[data-records=collection] .identity-copy span{grid-column:1/-1}
+  .profile-page[data-records=collection] .identity-copy small{font-size:12px}
+  .profile-page[data-records=collection] .identity :is(.record-chip,.player-actions){grid-column:1/-1;border:none}
+  .profile-page[data-records=collection] .profile-grid .public-settings{grid-column:1}
+  .profile-page[data-records=collection] .profile-grid .alternate-art-collection{grid-column:2;grid-row:2/4}
+  .profile-page[data-records=collection] .profile-grid .public-settings{align-self:start}
+  .profile-page[data-records=collection] .alternate-art-grid{margin-top:8px}
+  .profile-page[data-records=collection] .switch-row{display:grid;grid-template-columns:1fr auto;gap:0;padding:0;margin:5px 0 0}
+  .profile-page[data-records=collection] .switch-row>div{display:contents}
+  .profile-page[data-records=collection] .switch-row b{font-size:14px}
+  .profile-page[data-records=collection] .switch-row span{grid-row:2;grid-column:1/-1;font-size:12px;margin:0}
+  .profile-page[data-records=collection] .switch-row button{margin-left:auto;justify-content:end;font-size:13px;min-width:auto;gap:5px}
+  .profile-page[data-records=collection] .alternate-art-grid article>img,.profile-page[data-records=collection] .alternate-art-grid article>:deep(.l12-card-image){width:min(88%,86px)}
+  .profile-page[data-records=collection] .identity .record-chip{display:flex;align-items:baseline;gap:8px;padding:0}
+  .profile-page[data-records=collection] .profile-grid .panel{padding:9px 11px}
+  .profile-page[data-records=collection] .profile-grid h2{font-size:17px}
+  .profile-page[data-records=collection] .alternate-art-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,112px),1fr));gap:8px}
+  .profile-page[data-records=collection] .alternate-art-grid article b{font-size:12px}
+}

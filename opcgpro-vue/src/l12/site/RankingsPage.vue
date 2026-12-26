@@ -49,6 +49,32 @@ const statisticsDialog = ref<HTMLDialogElement | null>(null)
 const publicMasterSampleMinimum = 30
 const filters = [{ id: '', name: '全服' }, { id: 'order', name: '秩序' }, { id: 'chaos', name: '混沌' }, { id: 'fate', name: '命运' }]
 const ranges: Array<{ id: RankingRange; name: string }> = [{ id: '7d', name: '近7天' }, { id: '30d', name: '近30天' }, { id: 'season', name: '本赛季' }]
+const filterDialog = ref<HTMLDialogElement | null>(null)
+const sortOptions: { id: MasterSort, name: string }[] = [
+  { id: 'games', name: '总场次' }, { id: 'winRate', name: '总胜率' },
+  { id: 'firstWinRate', name: '先手胜率' }, { id: 'secondWinRate', name: '后手胜率' },
+  { id: 'usageRate', name: '使用率' },
+]
+const pendingRange = ref(range.value)
+const pendingFaction = ref(faction.value)
+const pendingSort = ref(masterSort.value)
+const filterSummary = computed(() => {
+  if (tab.value === 'players') return filters.find(item => item.id === faction.value)?.name
+  if (tab.value === 'masters') return sortOptions.find(item => item.id === masterSort.value)?.name
+  return ''
+})
+function openFilters() {
+  pendingRange.value = range.value
+  pendingFaction.value = faction.value
+  pendingSort.value = masterSort.value
+  filterDialog.value?.showModal()
+}
+function applyFilters() {
+  range.value = pendingRange.value
+  if (tab.value === 'players') faction.value = pendingFaction.value
+  if (tab.value === 'masters') masterSort.value = pendingSort.value
+  filterDialog.value?.close()
+}
 const headingScope = computed(() => tab.value === 'history' ? '已结算赛季'
   : range.value === '7d' ? '近7天' : range.value === '30d' ? '近30天' : '本赛季')
 
@@ -222,16 +248,16 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="ranking-page">
+  <div class="ranking-page" :data-board="tab">
     <header class="page-head">
-      <div><small>RANKED · {{ headingScope }}</small><h1>排行榜</h1><p>{{ tab === 'players' ? range === 'season' ? '玩家榜依据当前赛季的七曜值排名。' : '场次、战绩、擅长主宰与七曜净变化按所选时段；派系、段位、称号为当前赛季。' : tab === 'history' ? '历史荣誉只显示已正式结算赛季。' : '主宰与对阵按所选范围统计；近7天和近30天可跨赛季。' }}</p></div>
-      <div class="page-actions"><button v-if="tab !== 'history' && hasAnalytics" type="button" aria-haspopup="dialog" @click="statisticsDialog?.showModal()">统计口径</button><button :disabled="loading" :aria-busy="loading || undefined" @click="load">{{ loading ? '读取中…' : '刷新数据' }}</button></div>
+      <div><small>RANKED · {{ headingScope }}</small><small class="rank-word">RANKINGS</small><h1>排行榜</h1><p>{{ tab === 'players' ? range === 'season' ? '玩家榜依据当前赛季的七曜值排名。' : '场次、战绩、擅长主宰与七曜净变化按所选时段；派系、段位、称号为当前赛季。' : tab === 'history' ? '历史荣誉只显示已正式结算赛季。' : '主宰与对阵按所选范围统计；近7天和近30天可跨赛季。' }}</p></div>
+      <div class="page-actions"><button v-if="tab !== 'history' && hasAnalytics" type="button" aria-haspopup="dialog" @click="statisticsDialog?.showModal()" aria-label="统计口径"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7v.5"/></svg><span>统计口径</span></button><button :disabled="loading" :aria-busy="loading || undefined" @click="load" :aria-label="loading ? '读取中…' : '刷新数据'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.7M20 4v7h-7"/></svg><span>{{ loading ? '读取中…' : '刷新数据' }}</span></button></div>
     </header>
 
     <p v-if="rangeLimited && tab !== 'history'" class="error" role="alert">本时间范围对局过多，暂无法显示完整排行。请切换本赛季。</p>
     <section v-if="hasAnalytics && !rangeLimited" class="summary-strip" :class="{ expanded: showStats }">
       <article><small>有效排位</small><strong>{{ analytics.summary.matches }}</strong></article>
-      <article><small>本赛季已定级玩家</small><strong>{{ analytics.summary.placedPlayers }}</strong></article>
+      <article><small>本赛季已定级玩家</small><small class="rank-short">已定级</small><strong>{{ analytics.summary.placedPlayers }}</strong></article>
       <button type="button" class="expand-stats" :aria-expanded="showStats" @click="showStats = !showStats">{{ showStats ? '收起' : '更多' }} <span aria-hidden="true">{{ showStats ? '−' : '+' }}</span></button>
       <article><small>活跃主宰</small><strong>{{ analytics.summary.activeMasters }}</strong></article>
       <article><small>最近计入对局</small><strong class="updated">{{ updatedAt }}</strong></article>
@@ -243,12 +269,18 @@ onBeforeUnmount(() => {
       <button class="master-title-rules-button" type="button" @click="masterTitleRulesOpen = true">最强称号规则</button>
       <label v-if="tab === 'masters'" class="master-sort">主宰排序
         <select v-model="masterSort">
-          <option value="games">总场次</option><option value="winRate">总胜率</option>
-          <option value="firstWinRate">先手胜率</option><option value="secondWinRate">后手胜率</option>
-          <option value="usageRate">使用率</option>
+          <option v-for="item in sortOptions" :key="item.id" :value="item.id">{{ item.name }}</option>
         </select>
       </label>
       <input v-model="search" class="ranking-search" type="search" aria-label="搜索当前榜单" :placeholder="tab === 'players' ? '搜索玩家、段位或称号' : tab === 'history' ? '搜索赛季、玩家或称号' : '搜索主宰或最强玩家'">
+      <button v-if="tab !== 'history'" type="button" class="rank-filter-open" aria-haspopup="dialog" @click="openFilters">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h9m4 0h5M3 17h4m4 0h10"/><circle cx="14" cy="6" r="2"/><circle cx="9" cy="17" r="2"/></svg>
+        {{ headingScope }}{{ filterSummary ? ' · ' + filterSummary : '' }} <span aria-hidden="true">⌄</span>
+      </button>
+      <div v-else class="rank-short-history" role="group" aria-label="查看历史荣誉">
+        <button type="button" :aria-pressed="historyView === 'season'" @click="historyView = 'season'">按赛季</button>
+        <button type="button" :aria-pressed="historyView === 'honor'" @click="historyView = 'honor'">按称号</button>
+      </div>
     </section>
     <dialog ref="statisticsDialog" class="ranking-statistics-dialog" aria-labelledby="ranking-statistics-heading" @click.self="statisticsDialog?.close()">
       <header><h2 id="ranking-statistics-heading">统计口径</h2><button type="button" autofocus aria-label="关闭统计口径" @click="statisticsDialog?.close()">关闭</button></header>
@@ -256,12 +288,32 @@ onBeforeUnmount(() => {
     </dialog>
 
     <nav v-if="tab === 'players'" class="faction-filter"><button v-for="item in filters" :key="item.id" :class="{ active: faction === item.id }" :aria-pressed="faction === item.id" @click="faction = item.id">{{ item.name }}</button></nav>
+    <dialog ref="filterDialog" class="rank-filter-dialog" aria-labelledby="rank-filters-title" @click.self="filterDialog?.close()">
+      <form @submit.prevent="applyFilters">
+        <header><h2 id="rank-filters-title">榜单筛选</h2><button type="button" aria-label="关闭筛选" @click="filterDialog?.close()">×</button></header>
+        <fieldset><legend>统计范围</legend>
+          <button v-for="item in ranges" :key="item.id" type="button" :aria-pressed="pendingRange === item.id" @click="pendingRange = item.id">{{ item.name }}</button>
+        </fieldset>
+        <fieldset v-if="tab === 'players'"><legend>派系</legend>
+          <button v-for="item in filters" :key="item.id" type="button" :aria-pressed="pendingFaction === item.id" @click="pendingFaction = item.id">{{ item.name }}</button>
+        </fieldset>
+        <fieldset v-if="tab === 'masters'"><legend>主宰排序</legend>
+          <button v-for="item in sortOptions" :key="item.id" type="button" :aria-pressed="pendingSort === item.id" @click="pendingSort = item.id">{{ item.name }}</button>
+        </fieldset>
+        <p v-if="hasAnalytics && !rangeLimited">活跃主宰 {{ analytics.summary.activeMasters }}　最近计入对局 {{ updatedAt }}</p>
+        <footer>
+          <button type="button" @click="filterDialog?.close(); masterTitleRulesOpen = true">最强称号规则　›</button>
+          <button type="button" @click="pendingRange = 'season'; pendingFaction = ''; pendingSort = 'games'">重置</button>
+          <button type="submit">查看榜单</button>
+        </footer>
+      </form>
+    </dialog>
     <p v-if="error" class="error" role="alert" aria-live="assertive">{{ error }}</p>
 
     <section v-if="rangeLimited && tab !== 'history'" class="rank-panel empty">当前范围无法提供完整排行</section>
     <section v-else-if="tab === 'players'" v-horizontal-scroll-arrows="'玩家排行'" class="rank-panel player-table">
       <div class="thead"><span>排名</span><span>昵称</span><span>派系</span><span>段位</span><span>称号</span><span>最擅长主宰</span><span>{{ range === 'season' ? '七曜值' : '七曜净变化' }}</span><span>场次</span><span>战绩</span><span>胜率</span></div>
-      <div v-for="row in visiblePlayers" :key="`${row.rank}-${row.username}-${row.faction}`" class="tr" :class="[`rank-${Math.min(row.rank, 4)}`, { 'is-me': row.username === platformState.account?.username }]">
+      <div v-for="row in visiblePlayers" :key="`${row.rank}-${row.username}-${row.faction}`" class="tr" :data-side="row.faction" :class="[`rank-${Math.min(row.rank, 4)}`, { 'is-me': row.username === platformState.account?.username }]">
         <b data-label="排名">#{{ row.rank }}</b>
         <strong class="player-name" data-label="昵称"><span class="username">{{ row.username }} <i v-if="row.username === platformState.account?.username" class="me-badge">我</i></span></strong>
         <span data-label="派系">{{ row.faction }}</span><span data-label="段位"><RankedIdentityBadge variant="tier" :faction="row.faction" :label="row.tier"/></span>
@@ -269,9 +321,9 @@ onBeforeUnmount(() => {
         <span v-if="row.favoriteMasterId" class="player-master" data-label="最擅长主宰"><img class="player-master-avatar" data-ui-contract="ranking-master-avatar" :src="masterProfileUrl(row.favoriteMasterId)" loading="lazy" decoding="async" :alt="`${row.favoriteMasterName || row.favoriteMasterId}头像`"/><b>{{ row.favoriteMasterName || row.favoriteMasterId }}</b></span><span v-else data-label="最擅长主宰">—</span>
         <strong :data-label="range === 'season' ? '七曜值' : '七曜净变化'">{{ row.displayValue }}</strong><span data-label="场次">{{ row.wins + row.losses }}</span>
         <span data-label="战绩"><i>{{ row.wins }}</i>胜 <em>{{ row.losses }}</em>负</span><strong data-label="胜率">{{ percent((row.wins + row.losses) ? row.wins * 100 / (row.wins + row.losses) : 0) }}</strong>
-        <span class="player-mobile-meta">{{ row.faction }} · {{ row.wins }}胜{{ row.losses }}负 · {{ percent((row.wins + row.losses) ? row.wins * 100 / (row.wins + row.losses) : 0) }} · {{ row.wins + row.losses }}场</span>
+        <span class="player-mobile-meta"><span>{{ row.faction }}</span><span>{{ row.wins + row.losses }} 场</span><span>{{ row.wins }}胜 {{ row.losses }}负</span><b>{{ percent((row.wins + row.losses) ? row.wins * 100 / (row.wins + row.losses) : 0) }}</b></span>
         <span v-if="row.titles.length || row.favoriteMasterId" class="player-mobile-extras">
-          <span v-horizontal-scroll-arrows="'玩家称号'" class="mobile-title-strip"><RankedIdentityBadge v-for="title in row.titles.slice(0, 2)" :key="title" :variant="titleVariant(title)" :faction="row.faction" :label="title"/><b v-if="row.titles.length > 2">+{{ row.titles.length - 2 }}</b><i v-if="!row.titles.length">暂无称号</i></span>
+          <span v-horizontal-scroll-arrows="'玩家称号'" class="mobile-title-strip"><RankedIdentityBadge v-for="title in row.titles" :key="title" :variant="titleVariant(title)" :faction="row.faction" :label="title"/><i v-if="!row.titles.length">暂无称号</i></span>
           <span v-if="row.favoriteMasterId" class="mobile-favorite-master"><img :src="masterProfileUrl(row.favoriteMasterId)" loading="lazy" decoding="async" :alt="`${row.favoriteMasterName || row.favoriteMasterId}头像`"/><b>{{ row.favoriteMasterName || row.favoriteMasterId }}</b></span>
         </span>
       </div>
@@ -291,6 +343,7 @@ onBeforeUnmount(() => {
     </section>
 
     <section v-else-if="tab === 'history'" class="history-panel">
+      <button type="button" class="rank-history-rule" @click="masterTitleRulesOpen = true">最强称号规则</button>
       <header class="history-hero">
         <div><small>HONOR ARCHIVE</small><h2>历史荣誉</h2><p>按已结算赛季保存称号与派系最终值，历史名称和数值不会随当前配置变化。</p></div>
         <div class="history-view-switch" role="group" aria-label="历史荣誉视图">
@@ -333,8 +386,8 @@ onBeforeUnmount(() => {
     </section>
 
     <section v-else class="matrix-panel">
-      <header><div><small>MASTER MATCHUPS</small><h2>主宰对阵一览</h2><p>纵轴为我方、横轴为对方；有对局即显示胜率，少于 30 场使用较浅强弱色提醒样本偏少。先后手详情悬停可见。</p></div><span>当前 {{ matrixMasters.length }} 位主宰</span></header>
-      <MasterMatchupMatrix :masters="matrixRows" :cells="matrixCells" :minimum-sample="publicMasterSampleMinimum" low-sample-display="muted" :empty-text="loading ? '正在生成对阵矩阵…' : '当前范围暂无对阵数据'"/>
+      <header><div><small>MASTER MATCHUPS</small><h2>主宰对阵一览</h2><p>纵轴为我方、横轴为对方；有对局即显示胜率，少于 30 场使用较浅强弱色提醒样本偏少。先后手详情可悬停或点按查看。</p></div><span>当前 {{ matrixMasters.length }} 位主宰</span></header>
+      <MasterMatchupMatrix :masters="matrixRows" :cells="matrixCells" compact-paging :minimum-sample="publicMasterSampleMinimum" low-sample-display="muted" :empty-text="loading ? '正在生成对阵矩阵…' : '当前范围暂无对阵数据'"/>
     </section>
     <RankedMasterTitleRulesModal v-model="masterTitleRulesOpen"/>
   </div>
@@ -438,4 +491,5 @@ onBeforeUnmount(() => {
  .ranking-page .player-table .tr:not(:has(.player-mobile-extras)){min-height:78px!important;grid-template-rows:auto auto!important;row-gap:3px}
 }
 </style>
-
+<style src="./rankings.css"></style>
+<style src="./rankings.mobile.css"></style>

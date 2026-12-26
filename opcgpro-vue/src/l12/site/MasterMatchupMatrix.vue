@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 export interface MasterMatchupMatrixMaster {
   id: string
@@ -23,10 +23,53 @@ export interface MasterMatchupMatrixCell {
 const props = withDefaults(defineProps<{
   masters: MasterMatchupMatrixMaster[]
   cells: MasterMatchupMatrixCell[]
+  compactPaging?: boolean
   minimumSample?: number
   lowSampleDisplay?: 'hidden' | 'muted'
   emptyText?: string
 }>(), { minimumSample: 0, lowSampleDisplay: 'hidden', emptyText: '当前范围暂无对阵数据' })
+
+// Match the ranking container query. Switching grid modes changes the table’s own width.
+const surface = ref<HTMLElement>()
+const width = ref(0)
+watch(surface, (el, _, cleanup) => {
+  if (!el || !props.compactPaging || typeof ResizeObserver === 'undefined') return
+  let frame = 0
+  const observer = new ResizeObserver(([entry]) => {
+    const next = entry.contentRect.width
+    cancelAnimationFrame(frame)
+    // Paging can change the container height. Update after the observer delivery cycle.
+    if (next !== width.value) frame = requestAnimationFrame(() => { width.value = next })
+  })
+  observer.observe(el.closest('.ranking-page') ?? el)
+  cleanup(() => {
+    observer.disconnect()
+    cancelAnimationFrame(frame)
+  })
+})
+const paged = computed(() => props.compactPaging && width.value > 0 && width.value <= 1024)
+const pageSize = computed(() => paged.value
+  ? Math.max(1, Math.min(width.value < 600 ? 4 : 8, Math.floor((width.value - 68) / 68)))
+  : props.masters.length)
+const page = ref(0)
+const start = computed(() => page.value * pageSize.value)
+const opponents = computed(() => props.masters.slice(start.value, start.value + pageSize.value))
+const details = ref<HTMLDialogElement>()
+const selected = ref<{ own: string, rival: string }>()
+const detail = computed(() => {
+  const own = props.masters.find(m => m.id === selected.value?.own)
+  const rival = props.masters.find(m => m.id === selected.value?.rival)
+  if (!own || !rival) return
+  return { own, rival, text: cellTitle(own.id, rival.id) }
+})
+watch([pageSize, () => props.masters], () => {
+  page.value = 0
+  details.value?.close()
+})
+function inspect(own: string, rival: string) {
+  selected.value = { own, rival }
+  details.value?.showModal()
+}
 
 const columnWidth = '银臂努阿达'.length * 14 + 44
 const cellIndex = computed(() => new Map(props.cells.map(cell => [`${cell.masterId}|${cell.opponentMasterId}`, cell])))
@@ -70,29 +113,51 @@ function initiativeTitle(label: string, wins: number | undefined, samples: numbe
 </script>
 
 <template>
-  <div v-if="masters.length" v-horizontal-scroll-arrows="'主宰对阵矩阵'" class="master-matchup-matrix" data-ui-contract="shared-master-matchup-matrix">
-    <div class="matrix-grid" :style="{ gridTemplateColumns: `64px repeat(${masters.length + 1}, ${columnWidth}px)` }">
+  <div v-if="paged && masters.length" class="matchup-paging">
+    <strong aria-live="polite">对手 {{ start + 1 }} – {{ start + opponents.length }} / {{ masters.length }}</strong>
+    <span>点按查看先后手</span>
+    <button type="button" aria-label="上一组对手" :disabled="!page" @click="page--">‹</button>
+    <button type="button" aria-label="下一组对手" :disabled="start + opponents.length >= masters.length" @click="page++">›</button>
+  </div>
+  <div v-if="masters.length" ref="surface" :class="{ paged }" v-horizontal-scroll-arrows="'主宰对阵矩阵'" class="master-matchup-matrix" data-ui-contract="shared-master-matchup-matrix">
+    <div class="matrix-grid" :style="paged
+      ? { gridTemplateColumns: `68px repeat(${opponents.length}, minmax(0, 1fr))` }
+      : { gridTemplateColumns: `64px repeat(${masters.length + 1}, ${columnWidth}px)` }">
       <div class="matrix-rank-head">排名</div>
       <div class="matrix-corner">我方 ↓<br>对方 →</div>
-      <div v-for="master in masters" :key="`head-${master.id}`" class="matrix-head">
+      <div v-for="master in opponents" :key="`head-${master.id}`" class="matrix-head">
         <img class="matrix-master-avatar" data-ui-contract="ranking-master-avatar" :src="master.imageUrl" :alt="`${master.name}头像`"/>
         <span>{{ master.name }}</span>
       </div>
       <template v-for="(master, index) in masters" :key="`row-${master.id}`">
         <div class="matrix-rank-cell"><b>{{ master.rank === null ? '—' : '#' + (master.rank ?? index + 1) }}</b><span>{{ rate(master.winRate) }}</span></div>
         <div class="matrix-row-head"><img class="matrix-master-avatar" data-ui-contract="ranking-master-avatar" :src="master.imageUrl" :alt="`${master.name}头像`"/><b>{{ master.name }}</b></div>
-        <div v-for="opponent in masters" :key="`${master.id}-${opponent.id}`" class="matrix-cell" :class="cellTone(master.id, opponent.id)" :title="cellTitle(master.id, opponent.id)" :data-master-id="master.id" :data-opponent-master-id="opponent.id">
+        <component :is="compactPaging ? 'button' : 'div'" v-for="opponent in opponents" :key="`${master.id}-${opponent.id}`"
+          :type="compactPaging ? 'button' : undefined" class="matrix-cell" :class="cellTone(master.id, opponent.id)"
+          :title="cellTitle(master.id, opponent.id)" :data-master-id="master.id" :data-opponent-master-id="opponent.id"
+          :aria-label="compactPaging ? [master.name, opponent.name, cellTitle(master.id, opponent.id)].join('，') : undefined"
+          @click="compactPaging && inspect(master.id, opponent.id)">
           <template v-if="master.id === opponent.id"><b>镜像</b></template>
           <template v-else-if="cell(master.id, opponent.id)">
             <b>{{ canShowRate(cell(master.id, opponent.id)) ? rate(cell(master.id, opponent.id)!.winRate) : '—' }}</b>
             <span>{{ cell(master.id, opponent.id)!.samples }} 场</span>
           </template>
           <template v-else><b>等待</b><span>更多对局</span></template>
-        </div>
+        </component>
       </template>
     </div>
   </div>
   <div v-else class="matrix-empty">{{ emptyText }}</div>
+  <dialog v-if="compactPaging" ref="details" class="matchup-detail" aria-label="主宰对阵详情" @click.self="details?.close()">
+    <form method="dialog">
+      <template v-if="detail">
+        <strong>{{ detail.own.name }}　VS　{{ detail.rival.name }}</strong>
+        <p>我方排名 {{ detail.own.rank ?? '—' }}　总胜率 {{ rate(detail.own.winRate) }}</p>
+        <p>{{ detail.text }}</p>
+      </template>
+      <button type="submit" autofocus>关闭</button>
+    </form>
+  </dialog>
 </template>
 
 <style scoped>

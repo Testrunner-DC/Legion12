@@ -1,0 +1,825 @@
+@media(max-width:1150px) {
+  #app .site-shell .ranking-page {
+    padding: 0 12px 20px;
+    --ranking-master-avatar: 38px;
+  }
+}
+
+@container ranking (max-width:1024px) {
+  #app .ranking-page .page-head {
+    margin-inline: -12px;
+    padding: 0 16px;
+    height: 60px;
+    min-height: 60px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-direction: row;
+  }
+  #app .ranking-page .page-head:before {
+    inset: 0;
+    background-position: 34% 31%;
+    background-size: auto 234px;
+    mask-image: linear-gradient(90deg,transparent 13%,#000 29%,#000 40%,transparent 60%);
+  }
+  #app .ranking-page .page-head:after {
+    left: 12%;
+    background-size: auto 230px;
+  }
+  #app .ranking-page .page-head h1 {
+    font-size: 21px;
+    margin: 0;
+  }
+  #app .ranking-page .page-head small,#app .ranking-page .page-head p,#app .ranking-page :is(.toolbar .ranges,.toolbar .master-title-rules-button,.toolbar .master-sort,.faction-filter) {
+    display: none;
+  }
+  #app .ranking-page .page-head .rank-word {
+    display: block;
+    font-size: 11px;
+  }
+  #app .ranking-page .page-actions {
+    display: flex;
+    gap: 7px;
+    flex-wrap: nowrap;
+    width: auto;
+  }
+  #app .ranking-page .page-head>div:first-child {
+    display: block;
+  }
+  #app .ranking-page .page-actions button:last-child,#app .ranking-page .page-actions button {
+    display: flex;
+    padding: 0 9px;
+    gap: 4px;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    min-height: 36px;
+    width: auto;
+    min-width: 36px;
+    box-shadow: none;
+    background: #0a1a29aa;
+    color: var(--g);
+    border: 1px solid #95bcd236;
+  }
+  #app .ranking-page .page-actions svg {
+    display: inline-block;
+  }
+  #app .ranking-page .page-actions button:last-child span {
+    display: none;
+  }
+  #app .ranking-page .summary-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 14px;
+    margin: -60px 167px 0 auto;
+    position: relative;
+    border: 0;
+    height: 60px;
+    max-width: 50%;
+    width: fit-content;
+    background: none;
+  }
+  #app .ranking-page .summary-strip article {
+    display: flex;
+    flex-direction: row-reverse;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 5px;
+    padding: 0;
+    min-height: 0;
+    border: 0;
+  }
+  #app .ranking-page .summary-strip article:before,#app .ranking-page .summary-strip article:nth-of-type(2) small:first-child,#app .ranking-page .summary-strip article:nth-of-type(n+3) {
+    display: none;
+  }
+  #app .ranking-page .summary-strip .rank-short {
+    display: inline;
+  }
+  #app .ranking-page .summary-strip article small {
+    font-size: 12px;
+    color: #d3e4ed;
+    text-shadow: 0 1px 4px #070d13;
+  }
+  #app .ranking-page .summary-strip article strong {
+    font-size: 15px;
+  }
+  #app .ranking-page .summary-strip .expand-stats {
+    display: block;
+    background: none;
+    min-width: 34px;
+    min-height: 36px;
+    padding: 0;
+    font-size: 0;
+    box-shadow: none;
+    border: 0;
+    color: var(--g);
+  }
+  #app .ranking-page .summary-strip .expand-stats span {
+    font-size: 18px;
+  }
+  #app .ranking-page .summary-strip.expanded {
+    height: auto;
+    min-height: 60px;
+    max-width: none;
+    margin: 4px 0;
+    padding-block: 5px;
+    justify-content: space-between;
+    background: #102535;
+  }
+  #app .ranking-page .summary-strip.expanded article {
+    display: flex;
+  }
+  #app .ranking-page .toolbar {
+    display: grid;
+    grid-template-columns: minmax(270px,1.25fr) minmax(135px,1fr) auto;
+    gap: 10px;
+    align-items: center;
+    margin: 0 0 4px;
+    padding-block: 6px;
+  }
+  #app .ranking-page .toolbar .tabs {
+    display: grid;
+    grid-template-columns: repeat(4,minmax(0,1fr));
+    width: 100%;
+    grid-column: auto;
+    gap: 0;
+    background: none;
+    border: 0;
+    border-bottom: 1px solid #95bcd22e;
+    overflow: visible;
+  }
+  #app .ranking-page .toolbar .tabs button,#app .ranking-page .rank-short-history button {
+    min-width: 0;
+    width: auto;
+    min-height: 40px;
+    border: 0;
+    padding: 0 4px;
+    font-size: 14px;
+  }
+  #app .ranking-page .toolbar .ranking-search {
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+    grid-column: auto;
+    min-height: 38px;
+    height: 38px;
+    margin: 0;
+    padding-inline: 10px;
+    font-size: 13px;
+  }
+  #app .ranking-page .toolbar .rank-filter-open,#app .ranking-page .rank-short-history {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    white-space: nowrap;
+  }
+  #app .ranking-page .toolbar .rank-filter-open {
+    color: var(--g);
+    background: #c5a36810;
+    border: var(--line);
+    font-size: 13px;
+    min-height: 38px;
+    padding: 0 10px;
+    justify-content: center;
+    width: auto;
+  }
+  #app .ranking-page .rank-short-history button {
+    font-size: 13px;
+    background: none;
+    padding-inline: 7px;
+  }
+  #app .ranking-page .toolbar .rank-short-history button[aria-pressed=true] {
+    background: linear-gradient(transparent,#caa15c30);
+    box-shadow: inset 0 -2px #e6c282;
+    color: var(--g);
+  }
+  #app .ranking-page .rank-panel {
+    overflow: visible;
+    min-width: 0;
+    border: 0;
+    box-shadow: none;
+  }
+  #app .ranking-page .rank-panel :is(.tr,.thead) {
+    display: grid;
+    align-items: center;
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
+    gap: 4px;
+    grid-auto-flow: row;
+    min-height: 46px;
+    padding: 6px 7px;
+    text-align: center;
+    font-size: 13px;
+  }
+  #app .ranking-page .rank-panel .thead {
+    min-height: 34px;
+    font-size: 12px;
+  }
+  #app .ranking-page .player-table :is(.tr,.thead) {
+    grid-template-columns: 5fr 13fr 7fr 15fr 14fr 15fr 10fr 6fr 11fr 8fr;
+  }
+  #app .ranking-page .rank-panel .tr>* {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    justify-self: stretch;
+    text-align: center;
+  }
+  #app .ranking-page .rank-panel .tr :is(.username,.player-master b,.champion strong) {
+    display: block;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    font-size: 13px;
+  }
+  #app .ranking-page .rank-panel .tr .ranked-identity-badge {
+    max-width: 100%;
+    font-size: 11px!important;
+    white-space: normal;
+    min-height: 20px;
+    padding: 2px 5px;
+  }
+  #app .ranking-page .rank-panel .tr>b:first-child {
+    font-size: 15px;
+  }
+  #app .ranking-page .tr [data-label="胜率"] {
+    color: var(--c);
+  }
+  #app .ranking-page .master-table :is(.tr,.thead) {
+    grid-template-columns: 5fr 20fr 17fr 9fr 12fr 10fr 9fr 10fr 10fr;
+  }
+  #app .ranking-page .tr .player-master-avatar {
+    width: 26px;
+    height: 26px;
+    min-width: 26px;
+    flex: 0 0 26px;
+  }
+  #app .ranking-page .tr .master-avatar {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    flex: 0 0 40px;
+  }
+  #app .ranking-page .tr .master-card {
+    display: flex;
+    gap: 6px;
+    text-align: left;
+    align-items: center;
+  }
+  #app .ranking-page .tr .master-card strong {
+    font-size: 14px;
+  }
+  #app .ranking-page .tr .champion {
+    display: flex;
+    align-items: center;
+    flex-direction: column;
+    gap: 3px;
+  }
+  #app .ranking-page .tr .champion strong {
+    font-size: 12px;
+  }
+  #app .ranking-page .tr small {
+    font-size: 11px;
+  }
+  #app .ranking-page .matrix-panel {
+    padding: 0;
+    background: none;
+    border: 0;
+  }
+  #app .ranking-page .matrix-panel>header {
+    margin: 0;
+    padding: 0;
+  }
+  #app .ranking-page .matrix-panel>header :is(small,h2),#app .ranking-page .matrix-panel>header>span {
+    display: none;
+  }
+  #app .ranking-page .matrix-panel>header p {
+    margin: 0;
+    font-size: 12px;
+  }
+  #app .ranking-page .history-panel {
+    padding: 0;
+    gap: 7px;
+    border: 0;
+    background: none;
+  }
+  #app .ranking-page .history-panel .history-hero {
+    display: none;
+  }
+  #app .ranking-page .history-panel .rank-history-rule {
+    display: block;
+    justify-self: end;
+    font-size: 12px;
+    padding: 0 6px;
+    min-height: 32px;
+  }
+  #app .ranking-page .history-panel .history-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-content: space-between;
+  }
+  #app .ranking-page .history-metrics article {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    border: 0;
+    min-height: 0;
+    padding: 3px;
+    background: none;
+  }
+  #app .ranking-page .history-metrics article :is(small,strong) {
+    font-size: 12px;
+  }
+  #app .ranking-page .history-panel :is(.history-timeline,.honor-groups) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit,minmax(min(276px,100%),1fr));
+    gap: 9px;
+    align-items: start;
+  }
+  #app .ranking-page .history-panel :is(.history-timeline:before,.history-season-marker,.history-season-content header small) {
+    display: none;
+  }
+  #app .ranking-page .history-panel .history-season-card {
+    grid-template-columns: 1fr;
+    display: block;
+    padding: 0;
+  }
+  #app .ranking-page .history-panel :is(.history-season-content,.honor-group) {
+    padding: 10px;
+    min-width: 0;
+  }
+  #app .ranking-page .history-panel .history-season-honors {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  #app .ranking-page .history-panel .honor-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 0;
+    gap: 5px;
+    border: 0;
+    border-top: 1px solid #95bcd236;
+    min-height: 44px;
+    background: none;
+  }
+  #app .ranking-page .history-panel .honor-winners span {
+    flex-wrap: wrap;
+    padding: 3px 0;
+    min-width: 0;
+    border: 0;
+    background: none;
+    font-size: 12px;
+  }
+  #app .ranking-page .history-panel .history-faction-values {
+    grid-template-columns: repeat(3,minmax(0,1fr));
+    gap: 5px;
+  }
+  #app .ranking-page .history-panel .history-faction-values span {
+    padding: 6px;
+  }
+  #app .ranking-page .history-panel .history-faction-values b {
+    font-size: 14px;
+  }
+}
+
+@container ranking (max-width:680px) {
+  #app .ranking-page .page-head {
+    height: 83px;
+    min-height: 83px;
+    padding: 0 12px;
+  }
+  #app .ranking-page .page-head:before {
+    background-position: calc(43cqw - 106px) 34%;
+    mask-image: linear-gradient(90deg,transparent 17%,#000 35%,#000 52%,transparent 76%);
+  }
+  #app .ranking-page .page-head h1 {
+    font-size: 24px;
+    white-space: nowrap;
+  }
+  #app .ranking-page .page-actions {
+    margin-top: -19px;
+  }
+  #app .ranking-page .page-actions button span {
+    display: none;
+  }
+  #app .ranking-page .summary-strip {
+    margin: -32px 0 0 auto;
+    height: 32px;
+    gap: 7px;
+    max-width: 100%;
+  }
+  #app .ranking-page .summary-strip article small {
+    font-size: 11px;
+  }
+  #app .ranking-page .summary-strip article strong {
+    font-size: 12px;
+  }
+  #app .ranking-page .summary-strip .expand-stats {
+    min-height: 32px;
+  }
+  #app .ranking-page .toolbar {
+    grid-template-columns: minmax(0,1fr) auto;
+    padding: 0 0 6px;
+    gap: 8px;
+  }
+  #app .ranking-page .toolbar .tabs {
+    grid-column: 1/-1;
+  }
+  #app .ranking-page .toolbar .tabs button {
+    min-height: 44px;
+  }
+  #app .ranking-page .rank-panel .thead {
+    display: none;
+  }
+  #app .ranking-page .player-table .tr {
+    display: grid;
+    grid-template-columns: 30px minmax(0,1fr) auto auto!important;
+    min-height: 0!important;
+    grid-template-rows: auto auto auto;
+    gap: 6px;
+    padding: 11px 8px 11px 0!important;
+    text-align: left;
+    margin: 0;
+    border-bottom: 1px solid #aac7cd2c;
+  }
+  #app .ranking-page .player-table .tr>:nth-child(1) {
+    grid-area: 1/1/4/2;
+  }
+  #app .ranking-page .player-table .tr>:nth-child(2) {
+    grid-area: 1/2/2/3;
+    text-align: left;
+  }
+  #app .ranking-page .player-table .tr>:nth-child(4) {
+    grid-area: 1/3/2/4;
+  }
+  #app .ranking-page .player-table .tr>:nth-child(7) {
+    grid-area: 1/4/2/5;
+    font-size: 16px;
+    text-align: right;
+    color: var(--g);
+    display: flex;
+    flex-direction: row-reverse;
+    align-items: baseline;
+    gap: 4px;
+  }
+  #app .ranking-page .player-table .tr>:nth-child(7)::before {
+    content: attr(data-label);
+    display: block!important;
+    font-size: 10px;
+    color: #d4c2a1;
+  }
+  #app .ranking-page .player-table .tr>.player-mobile-meta {
+    display: flex!important;
+    grid-area: 2/2/3/5;
+    gap: 10px;
+    color: var(--sm);
+    font-size: 12px;
+    align-items: center;
+  }
+  #app .ranking-page .player-mobile-meta b {
+    margin-left: auto;
+    color: var(--c);
+    font-size: 14px;
+  }
+  #app .ranking-page .player-table .tr>.player-mobile-extras {
+    display: flex!important;
+    grid-area: 3/2/4/5;
+    align-items: center;
+    min-height: 25px;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  #app .ranking-page .mobile-title-strip {
+    display: flex;
+    min-width: 0;
+    gap: 4px;
+    overflow: auto;
+    scrollbar-width: none;
+  }
+  #app .ranking-page .mobile-title-strip .ranked-identity-badge {
+    flex: none;
+    font-size: 11px!important;
+  }
+  #app .ranking-page .mobile-favorite-master {
+    display: flex;
+    align-items: center;
+    justify-content: end;
+    flex: 0 0 auto;
+    gap: 5px;
+    max-width: 45%;
+    font-size: 12px;
+  }
+  #app .ranking-page .mobile-favorite-master img {
+    width: 26px;
+    height: 26px;
+  }
+  #app .ranking-page .tr .username {
+    font-size: 15px;
+  }
+  #app .ranking-page .player-table .tr>:is(:nth-child(3),:nth-child(5),:nth-child(6),:nth-child(8),:nth-child(9),:nth-child(10)) {
+    display: none!important;
+  }
+  #app .ranking-page .player-table .tr>[data-label]:not(:nth-child(7)):before {
+    display: none!important;
+  }
+  #app .ranking-page .master-table .tr {
+    grid-template-columns: 1.25fr repeat(4,minmax(0,1fr));
+    grid-template-rows: auto auto auto;
+    gap: 0;
+    margin: 0;
+    min-height: 0;
+    padding: 10px 6px;
+    position: relative;
+  }
+  #app .ranking-page .master-table .tr>:nth-child(1) {
+    position: absolute;
+    top: 24px;
+    left: 3px;
+  }
+  #app .ranking-page .master-table .tr .master-card {
+    grid-area: 1/1/2/4;
+    padding-inline-start: 30px;
+  }
+  #app .ranking-page .master-table .tr .champion {
+    grid-area: 1/4/2/6;
+    align-items: end;
+  }
+  #app .ranking-page .master-table .tr>:nth-child(-n+3):before,#app .ranking-page .master-table .tr>:nth-child(5):before {
+    display: none;
+  }
+  #app .ranking-page .master-table .tr>:nth-child(n+4) {
+    font-size: 14px;
+    font-weight: 700;
+    align-self: stretch;
+    background: #03121f40;
+    padding: 4px 0;
+  }
+  #app .ranking-page .master-table .tr>:nth-child(n+4):not(:nth-child(5)) {
+    margin-top: 9px;
+    border-top: 1px solid #95bcd22e;
+    grid-row: 2/4;
+    display: block;
+  }
+  #app .ranking-page .master-table .tr>:nth-child(n+4):not(:nth-child(5)):before {
+    display: block;
+    content: attr(data-label);
+    font-size: 11px;
+    color: var(--sm);
+    margin-bottom: 2px;
+  }
+  #app .ranking-page .master-table .tr>:nth-child(4) {
+    grid-area: 2/1/3/2!important;
+    padding-bottom: 0;
+  }
+  #app .ranking-page .master-table .tr>:nth-child(5) {
+    grid-area: 3/1/4/2;
+    font-size: 10px;
+    padding-top: 0;
+    color: var(--sm);
+  }
+  #app .ranking-page .master-table .tr>:nth-child(7) {
+    grid-column: 5;
+  }
+  #app .ranking-page .master-table .tr>:nth-child(6) {
+    color: var(--g);
+  }
+  #app .ranking-page .master-table .tr small {
+    display: block;
+    color: var(--sm);
+    font-size: 11px;
+  }
+}
+
+@container ranking (max-width:343px) {
+  #app .ranking-page .tr .username {
+    font-size: 13px;
+  }
+  #app .ranking-page .rank-panel .tr .ranked-identity-badge {
+    font-size: 10px!important;
+    padding: 1px 3px;
+  }
+  #app .ranking-page .toolbar .rank-filter-open {
+    padding-inline: 5px;
+    gap: 3px;
+  }
+  #app .ranking-page .player-table .tr>:nth-child(7) {
+    font-size: 14px;
+  }
+  #app .ranking-page .toolbar .ranking-search {
+    font-size: 12px;
+    padding-inline: 4px;
+  }
+  #app .ranking-page .master-table .tr .master-card img {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    flex-basis: 32px;
+  }
+}
+
+#app .ranking-page .rank-filter-dialog {
+  inset: auto 0 0;
+  width: min(100%,560px);
+  max-width: 100%;
+  margin: 0 auto;
+  max-height: 94dvh;
+}
+
+#app .rank-filter-dialog form {
+  padding: 14px 18px max(22px,env(safe-area-inset-bottom));
+  background: linear-gradient(110deg,#0d2033ee,#0e1e2dd9);
+}
+
+#app .rank-filter-dialog :is(header,footer) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+#app .rank-filter-dialog header {
+  border-bottom: var(--line);
+  padding-bottom: 8px;
+  justify-content: space-between;
+}
+
+#app .rank-filter-dialog h2 {
+  margin: 0;
+  font-size: 19px;
+}
+
+#app .rank-filter-dialog fieldset {
+  display: flex;
+  margin: 14px 0;
+  padding: 0;
+  border: 0;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+#app .rank-filter-dialog legend {
+  color: var(--g);
+  padding: 0 0 6px;
+}
+
+#app .rank-filter-dialog fieldset button {
+  flex: 1 0 auto;
+  padding-inline: 10px;
+}
+
+#app .rank-filter-dialog button[aria-pressed=true] {
+  color: var(--g);
+  border-bottom-color: var(--g);
+  background: linear-gradient(transparent,#d5a25644);
+}
+
+#app .rank-filter-dialog p {
+  color: var(--sm);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+#app .rank-filter-dialog footer {
+  border-top: var(--line);
+  padding-top: 12px;
+  flex-wrap: wrap;
+}
+
+#app .rank-filter-dialog footer button {
+  padding: 6px 10px;
+}
+
+#app .rank-filter-dialog footer button:first-child {
+  border: 0;
+  background: none;
+  color: var(--g);
+  padding-inline: 0;
+  margin-right: auto;
+}
+
+@media(orientation:landscape) {
+  #app .ranking-page .rank-filter-dialog {
+    margin: 0 0 0 auto;
+    inset: 0;
+    width: min(70%,460px);
+    max-height: 100dvh;
+    height: 100dvh;
+  }
+}
+
+#app .ranking-page .matchup-paging {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--sm);
+  font-size: 12px;
+  min-height: 44px;
+}
+
+#app .ranking-page .matchup-paging strong {
+  margin-right: auto;
+  color: var(--g);
+}
+
+#app .ranking-page .matchup-paging button {
+  padding: 0;
+  min-height: 36px;
+  width: 38px;
+  color: var(--g);
+  font-size: 20px;
+}
+
+#app .ranking-page .matchup-paging button:disabled {
+  opacity: .4;
+}
+
+#app .ranking-page .paged .matrix-grid {
+  grid-auto-rows: minmax(54px,auto);
+  width: 100%;
+}
+
+#app .ranking-page .paged .matrix-grid>div,#app .ranking-page .paged .matrix-cell {
+  height: auto;
+  min-height: 52px;
+  max-height: none;
+  padding: 3px 1px;
+  min-width: 0;
+  gap: 2px;
+}
+
+#app .ranking-page .paged :is(.matrix-rank-head,.matrix-rank-cell) {
+  display: none;
+}
+
+#app .ranking-page .paged :is(.matrix-row-head,.matrix-corner) {
+  left: 0;
+}
+
+#app .ranking-page .paged .matrix-master-avatar {
+  width: 25px;
+  height: 25px;
+  min-width: 25px;
+  flex: 0 0 25px;
+  border-color: #ebc38290;
+}
+
+#app .ranking-page .paged :is(.matrix-row-head b,.matrix-head span,.matrix-cell span,.matrix-corner) {
+  font-size: 11px;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.3;
+}
+
+#app .ranking-page .paged .matrix-cell b {
+  font-size: 14px;
+}
+
+@container ranking (min-width:681px) and (max-width:1024px) {
+  #app .ranking-page .player-table :is(.tr,.thead)>:nth-child(7) {
+    order: 1;
+    color: var(--g);
+  }
+  #app .ranking-page .player-table :is(.tr,.thead) {
+    grid-template-columns: 5fr 13fr 7fr 12fr 15fr 15fr 6fr 12fr 8fr 10fr;
+  }
+  #app .ranking-page .player-table .tr .player-master {
+    justify-content: center;
+  }
+  #app .ranking-page .master-table :is(.tr,.thead)>:nth-child(7) {
+    order: 1;
+  }
+  #app .ranking-page .player-table .tr .player-title-cell {
+    align-items: center;
+    justify-content: center;
+  }
+  #app .ranking-page .rank-panel .tr> :nth-child(7) {
+    font-size: 14px;
+  }
+}
+
+@container ranking (max-width:1024px) {
+  #app .ranking-page .history-panel .history-timeline {
+    padding-inline-start: 0;
+  }
+  #app .ranking-page .history-panel .history-season-content {
+    overflow-wrap: anywhere;
+  }
+  #app .ranking-page .history-panel .honor-card {
+    flex-wrap: wrap;
+  }
+  #app .ranking-page .history-panel .honor-winners {
+    min-width: 0;
+  }
+  #app .ranking-page .history-panel .honor-card-title {
+    flex-wrap: wrap;
+  }
+  #app .ranking-page .history-panel .honor-winners b {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}

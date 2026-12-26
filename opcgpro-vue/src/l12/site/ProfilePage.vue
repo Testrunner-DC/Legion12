@@ -7,6 +7,8 @@ import RankedPenaltyHistory from './RankedPenaltyHistory.vue'
 import { alternateArtApi, authState, canAccessAdmin, changePassword, changeUsername, login, logout, mfaCapability as loadMfaCapability, PlatformRequestError, platformState, playerApi, rankedApi, refreshCurrentAccount, register, sessionApi, usernameChangeApi, type AlternateArt, type MfaCapability, type PlatformSession, type PlayerStatLine, type PlayerStatistics, type PlayerStatisticsRange, type RankedOverview, type UsernameChangeStatus } from '@/l12/platform'
 import RankedMasterTitleRulesModal from './RankedMasterTitleRulesModal.vue'
 import { masterProfileUrl } from '@/l12/specialAssets'
+import { masterBackdrop } from '@/l12/masterBackdrop'
+import { battleScene } from '@/l12/battleScene'
 import CardImage from '@/l12/CardImage.vue'
 import { useSectionScroll } from './useSectionScroll'
 import UiButton from './UiButton.vue'
@@ -74,6 +76,22 @@ const deckResults = computed(() => {
     .map(row => ({ ...row, line: deckRankedOnly.value ? row.ranked : row.overall }))
     .filter(row => row.line.games > 0)
     .sort((a,b) => b.line.games - a.line.games)
+})
+// Only consult the public catalog when deck results are visible. Historical
+// statistics must remain usable if catalog art is missing or unavailable.
+const deckList = ref<HTMLElement>()
+const scenes = ref(new Map<string, string>())
+watch(deckList, (list, _, cleanup) => {
+  if (!list || scenes.value.size || typeof IntersectionObserver === 'undefined') return
+  const observer = new IntersectionObserver(([entry]) => {
+    if (!entry?.isIntersecting) return
+    observer.disconnect()
+    void import('@/l12/decks').then(module => module.loadDeckCatalog()).then(cards => {
+      scenes.value = new Map(cards.filter(card => card.cardType === 'master').map(card => [card.id, battleScene(card.faction)]))
+    }).catch(() => { /* Keep the original banner and recorded name. */ })
+  })
+  observer.observe(list)
+  cleanup(() => observer.disconnect())
 })
 const statisticsRangeLabel = computed(() => statisticsRanges.find(item => item.id === statisticsRange.value)?.label ?? '本赛季')
 const visitedPerformance = ref(false)
@@ -343,7 +361,7 @@ const rankedWinRate = computed(() => {
 </script>
 
 <template>
-  <div class="profile-page ui-state-scope" :data-guest="!platformState.account">
+  <div class="profile-page ui-state-scope" :data-guest="!platformState.account" :data-records="platformState.account && section !== 'security' ? section : undefined">
     <header><small>PROFILE</small><h1>{{ platformState.account ? '我的' : '账号与安全' }}</h1></header>
     <nav v-if="platformState.account" class="profile-section-nav" aria-label="个人中心分区"><UiButton v-for="item in profileNavigation" :key="item.id" :selected="section === item.id" :aria-current="section === item.id ? 'page' : undefined" @click="switchProfileSection(item.id)">{{ item.label }}</UiButton></nav>
     <p v-if="sectionLoading" role="status" class="l12-waiting">正在加载当前分区…</p>
@@ -363,7 +381,6 @@ const rankedWinRate = computed(() => {
     <UiNotice v-if="notice" class="notice" role="status" aria-live="polite" aria-atomic="true">{{ notice }}</UiNotice>
     <div v-if="platformState.account && section === 'overview'" class="ranked-season-panel">
     <section v-if="ranked" class="rank-overview"><header><div><small>RANKED PROFILE</small><h2>本赛季排位</h2></div><div class="rank-links"><router-link to="/battle/rankings">查看排行榜 →</router-link></div></header><div class="rank-body"><article><span>派系</span><b>{{ ranked.profile.faction || '尚未选择' }}</b></article><article><span>段位</span><RankedIdentityBadge variant="tier" :faction="ranked.profile.faction" :label="ranked.profile.rankLabel"/></article><article><span>七曜值</span><b>{{ ranked.profile.sevenValue.toLocaleString() }}</b></article><article><span>排位胜率</span><b>{{ rankedWinRate }}</b></article></div><div v-if="ranked.profile.titles.length" class="profile-titles"><RankedIdentityBadge v-for="title in ranked.profile.titles" :key="title" :variant="profileTitleVariant(title)" :faction="ranked.profile.faction" :label="title"/></div><p v-else>达到称号条件后会在这里展示派系与最强主宰称号。</p><section class="title-manager"><div class="title-manager-heading"><b>最强称号管理</b><button type="button" @click="masterTitleRulesOpen = true">最强称号规则</button></div><span class="title-manager-description">对战中依次显示全服名次、段位、已获得的派系段位称号和1个已选择的最强主宰称号；没有的称号不会显示。</span><div v-if="ranked.profile.masterTitles.length" class="title-manager-controls"><select v-model="selectedMasterTitle"><option v-for="title in ranked.profile.masterTitles" :key="title" :value="title">{{ title }}</option></select><button :disabled="authBusy || selectedMasterTitle === (ranked.profile.selectedMasterTitle || '')" @click="saveRankedTitle">保存称号</button></div><em v-else>近 30 日尚未获得最强主宰称号</em></section></section>
-    <TournamentReputationPanel v-if="canUseSandbox" />
     <section class="statistics-range-panel">
       <div><small>PERFORMANCE RANGE</small><h2>总体战绩 · {{ statisticsRangeLabel }}</h2><p>近 7 天与近 30 天跨赛季统计；本赛季只统计当前赛季。</p></div>
       <nav aria-label="战绩时间范围"><button v-for="item in statisticsRanges" :key="item.id" type="button" :aria-pressed="statisticsRange === item.id" @click="switchStatisticsRange(item.id)">{{ item.label }}</button></nav>
@@ -383,6 +400,7 @@ const rankedWinRate = computed(() => {
       </div>
       <UiNotice v-else kind="empty">赛季正式结束后，最终段位、名次、七曜值、胜率和称号会保存在这里。</UiNotice>
     </section>
+    <TournamentReputationPanel v-if="canUseSandbox" />
     </div>
     <section v-if="platformState.account && section === 'overview' && playerStatistics" class="performance-panel"><header><div><small>PLAYER PERFORMANCE</small><h2>战绩详情 · {{ statisticsRangeLabel }}</h2></div><span>你的对局表现</span></header><div class="side-stats"><article><span>先手</span><b>{{ playerStatistics.overall.firstGames }} 场 · {{ sideWinRate(playerStatistics.overall.firstWins, playerStatistics.overall.firstGames) }}</b></article><article><span>后手</span><b>{{ playerStatistics.overall.secondGames }} 场 · {{ sideWinRate(playerStatistics.overall.secondWins, playerStatistics.overall.secondGames) }}</b></article><article><span>排位胜率</span><b>{{ winRate(playerStatistics.ranked) }}</b></article><article><span>最近统计</span><b>{{ playerStatistics.updatedAt ? new Date(playerStatistics.updatedAt).toLocaleDateString() : '暂无' }}</b></article></div><details class="master-records" :open="!compactProfile || profileSections.masterRecords" @toggle="rememberProfileSection('masterRecords', $event)"><summary><b>主宰战绩</b><span>按主宰查看胜负与先后手表现 · 展开 / 收起</span></summary><div class="master-records-head"><span>主宰</span><span>总体战绩</span><span>排位表现</span><span>先后手胜率</span></div><article v-for="master in playerStatistics.masters" :key="master.masterId"><div class="master-record"><img loading="lazy" decoding="async" :src="masterProfileUrl(master.masterId)" :alt="`${master.masterName}头像`"><span><b>{{ master.masterName }}</b><small>{{ master.masterId }}</small></span></div><span>整体 {{ master.overall.wins }}胜 {{ master.overall.losses }}负 {{ master.overall.draws }}平 · <b>{{ winRate(master.overall) }}</b></span><span>排位 {{ master.ranked.games }} 场 · <b>{{ winRate(master.ranked) }}</b></span><span>先手 {{ sideWinRate(master.overall.firstWins, master.overall.firstGames) }} / 后手 {{ sideWinRate(master.overall.secondWins, master.overall.secondGames) }}</span></article><p v-if="!playerStatistics.masters.length">完成对局后，这里会按主宰展示战绩。</p></details>
       <details class="deck-performance" open>
@@ -392,8 +410,9 @@ const rankedWinRate = computed(() => {
           <input v-model="deckSearch" type="search" placeholder="搜索牌库或主宰" aria-label="搜索牌库或主宰"/>
           <label><input v-model="deckRankedOnly" type="checkbox"/> 仅排位</label>
         </div>
-        <div class="deck-results-list">
-          <div v-for="row in deckResults" :key="JSON.stringify([row.name,row.masterId])" class="deck-result">
+        <div ref="deckList" class="deck-results-list">
+          <div v-for="row in deckResults" :key="JSON.stringify([row.name,row.masterId])" class="deck-result"
+            :style="{ '--figure': masterBackdrop(row.masterId), '--area': scenes.get(row.masterId) || 'none' }">
             <div><b>{{ row.name }}</b><small>{{ row.masterName }} · {{ row.line.games }} 场</small></div>
             <strong>{{ winRate(row.line) }}</strong>
             <div><span>{{ row.line.wins }} 胜 {{ row.line.losses }} 负 {{ row.line.draws }} 平</span>
@@ -435,7 +454,7 @@ const rankedWinRate = computed(() => {
         </details>
       </template>
     </details>
-    <div v-if="platformState.account && section === 'collection'" class="profile-grid"><section class="panel public-settings"><header><h2>公开设置</h2><span>账号偏好</span></header><div class="switch-row"><div><b>公开我的战绩</b><span>{{ publicHistory ? '好友可查看你的战绩和最近对局。' : '好友无法查看你的战绩和最近对局。' }}</span></div><button role="switch" aria-label="向好友公开战绩" :aria-checked="publicHistory" :class="{ on: publicHistory }" :disabled="historySaving" @click="saveHistoryPreference">{{ historySaving ? '保存中…' : publicHistory ? '已公开' : '不公开' }}</button></div><p v-if="historyNotice" role="status">{{ historyNotice }}</p></section><section class="panel alternate-art-collection"><header><h2>我的异画</h2><span>{{ ownedAlternateArts.length }} 项使用权</span></header><div v-if="ownedAlternateArts.length" class="alternate-art-grid"><article v-for="art in ownedAlternateArts" :key="art.id"><CardImage v-if="art.builtIn" :card-id="art.cardImageId" :alt="art.displayName" intent="thumb"/><img loading="lazy" decoding="async" v-else :src="art.thumbnailUrl || art.imageUrl" :alt="art.displayName"><div><b>{{ art.displayName }} · {{ art.artCode }}</b><span>对应原画：{{ art.baseCardName || art.baseCardId }}</span><small>获得时间：{{ art.grantedAt ? new Date(art.grantedAt).toLocaleString() : '历史权益' }}</small></div></article></div><p v-else class="alternate-art-empty">{{ platformState.account ? '尚未获得异画使用权。' : '登录后查看已获得的异画使用权。' }}</p></section></div>
+    <div v-if="platformState.account && section === 'collection'" class="profile-grid"><section class="panel public-settings"><header><div><small>PRIVACY</small><h2>公开设置</h2></div><span>账号偏好</span></header><div class="switch-row"><div><b>公开我的战绩</b><span>{{ publicHistory ? '好友可查看你的战绩和最近对局。' : '好友无法查看你的战绩和最近对局。' }}</span></div><button role="switch" aria-label="向好友公开战绩" :aria-checked="publicHistory" :class="{ on: publicHistory }" :disabled="historySaving" @click="saveHistoryPreference">{{ historySaving ? '保存中…' : publicHistory ? '已公开' : '不公开' }}</button></div><p v-if="historyNotice" role="status">{{ historyNotice }}</p></section><section class="panel alternate-art-collection"><header><div><small>COLLECTION</small><h2>我的异画</h2></div><span>{{ ownedAlternateArts.length }} 项使用权</span></header><div v-if="ownedAlternateArts.length" class="alternate-art-grid"><article v-for="art in ownedAlternateArts" :key="art.id"><CardImage v-if="art.builtIn" :card-id="art.cardImageId" :alt="art.displayName" intent="thumb"/><img loading="lazy" decoding="async" v-else :src="art.thumbnailUrl || art.imageUrl" :alt="art.displayName"><div><b>{{ art.displayName }} · {{ art.artCode }}</b><span>对应原画：{{ art.baseCardName || art.baseCardId }}</span><small>获得时间：{{ art.grantedAt ? new Date(art.grantedAt).toLocaleString() : '历史权益' }}</small></div></article></div><p v-else class="alternate-art-empty">{{ platformState.account ? '尚未获得异画使用权。' : '登录后查看已获得的异画使用权。' }}</p></section></div>
     <details v-if="platformState.account && section === 'overview'" class="penalty-history-shell" @toggle="showPenaltyHistory"><summary>判罚历史与申诉 · 展开查看</summary><RankedPenaltyHistory v-if="visitedPerformance" /></details>
     <RankedMasterTitleRulesModal v-model="masterTitleRulesOpen"/>
     <div v-if="platformState.account?.mustChangeUsername" class="username-change-gate" role="dialog" aria-modal="true" aria-labelledby="username-change-title">
@@ -559,4 +578,5 @@ const rankedWinRate = computed(() => {
 @media(max-width:360px){.profile-page .identity .record-chip{grid-column:2/-1;display:flex;gap:10px;text-align:left}}
 @media(min-width:701px) and (max-width:1100px){.profile-page .identity .player-actions{grid-column:2/-1;justify-self:end}}
 </style>
+<style scoped src="./profileRecords.css"></style>
 

@@ -488,6 +488,8 @@ function profileComponent() {
     '@/l12/browserStorage': browserStorageModule,
     vue, 'vue-router': routeModule, '@/l12/net': netModule,
     '@/l12/platform': profilePlatformModule, '@/l12/decks': profileDeckModule,
+    '@/l12/masterBackdrop': { masterBackdrop: () => 'none' },
+    '@/l12/battleScene': { battleScene: () => 'none' },
     '@/l12/RankedIdentityBadge.vue': componentModule,
     './RankedPenaltyHistory.vue': componentModule,
     './TournamentReputationPanel.vue': componentModule,

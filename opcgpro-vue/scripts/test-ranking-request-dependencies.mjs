@@ -65,6 +65,37 @@ await test('explicit project, faction, range and manual reads retain leaderboard
     assert.deepEqual(f.calls.filter(c => c.endpoint === 'leaderboard').at(-1), { endpoint: 'leaderboard', faction: 'order', range: '7d' })
   } finally { f.close() }
 })
+await test('compact ranking filters stay local until applied and refresh once for both inputs', async () => {
+  const f = fixture()
+  try {
+    await flush()
+    const state = f.state
+    Object.assign(state.filterDialog, { showModal() {}, close() {} })
+    state.openFilters()
+    state.pendingFaction = 'chaos'
+    state.pendingRange = '30d'
+    await flush()
+    assert.equal(f.count('leaderboard'), 1)
+    state.filterDialog.close()
+    state.openFilters()
+    assert.equal(state.pendingFaction, '')
+    assert.equal(state.pendingRange, 'season')
+    state.pendingFaction = 'order'
+    state.pendingRange = '7d'
+    state.applyFilters()
+    await flush()
+    assert.equal(f.count('leaderboard'), 2)
+    assert.deepEqual(f.calls.at(-1), { endpoint: 'leaderboard', faction: 'order', range: '7d' })
+    await f.click('主宰榜')
+    const beforeSort = f.calls.length
+    state.openFilters()
+    state.pendingSort = 'firstWinRate'
+    state.applyFilters()
+    await flush()
+    assert.equal(state.masterSort, 'firstWinRate')
+    assert.equal(f.calls.length, beforeSort)
+  } finally { f.close() }
+})
 await test('history reentry and manual refresh always read both dependencies', async () => {
   const f = fixture(); try { await flush(); for (const label of ['历史荣誉', '玩家榜', '历史荣誉', '刷新数据']) await f.click(label)
     assert.equal(f.count('leaderboard'), 5); assert.equal(f.count('history'), 3)

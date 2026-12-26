@@ -1,0 +1,384 @@
+#app .ranking-page {
+  box-sizing: border-box;
+  container: ranking / inline-size;
+  padding: 28px clamp(20px,3vw,66px) 40px;
+  margin: 0 auto;
+  width: 100%;
+  max-width: 1750px;
+  color: var(--report-paper);
+  --g: var(--report-gold);
+  --c: var(--report-cyan);
+  --sm: var(--report-muted);
+  --line: var(--report-rule);
+  --night: var(--report-night);
+  --dial: var(--report-dial);
+  --sky: url('../../assets/l12/scenes/olympus.webp');
+  --hunt: url('/assets/l12/deck-banners/S02-05M1.png');
+}
+
+#app .site-shell .site-content:has(.ranking-page) {
+  background: var(--report-night);
+}
+
+#app .ranking-page .page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  gap: 12px;
+}
+
+#app .ranking-page .page-head h1 {
+  font-size: 30px;
+  color: var(--report-paper);
+  letter-spacing: .03em;
+  line-height: 1.24;
+  margin: 6px 0 4px;
+  font-weight: 800;
+}
+
+#app .ranking-page .page-head small {
+  color: var(--g);
+  font-weight: 700;
+  font-size: 14px;
+  letter-spacing: .13em;
+}
+
+#app .ranking-page .page-head p {
+  color: var(--sm);
+  font-size: 13px;
+  margin: 5px 0 0;
+}
+
+#app .ranking-page :is(.toolbar,.page-actions,.rank-filter-dialog,.matchup-paging,.matchup-detail) button,#app .ranking-page .rank-history-rule {
+  background: linear-gradient(130deg,#243b4bba,#091521df);
+  border: 1px solid #b8cbd650;
+  border-radius: 0;
+  color: #e3e7e8;
+  font-size: 14px;
+  padding: 8px 15px;
+  min-height: 40px;
+  box-shadow: none;
+  font-weight: 650;
+}
+
+#app .ranking-page :is(.page-actions, .rank-filter-dialog footer) button:last-child {
+  background: var(--report-fill);
+  color: #30220e;
+  border-color: #f3db9c;
+  box-shadow: inset 0 0 0 2px #674c29;
+}
+
+#app .ranking-page .toolbar :is(input,select) {
+  color: var(--report-paper);
+  background: #081521ad;
+  border: var(--line);
+  min-height: 40px;
+  border-radius: 0;
+}
+
+#app .ranking-page :is(.rank-filter-open,.rank-short-history,.rank-short,.rank-word,.rank-history-rule),#app .ranking-page .page-actions svg {
+  display: none;
+}
+
+#app .ranking-page :is(.rank-filter-open,.page-actions) svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#app .ranking-page button:focus-visible {
+  outline: 2px solid var(--c);
+  outline-offset: -2px;
+}
+
+#app .ranking-page button:not(:disabled):hover {
+  filter: brightness(1.17);
+}
+
+#app .site-shell .ranking-page {
+  background: var(--night)!important;
+  min-height: 100svh;
+  --mute: #c5d2da;
+}
+
+#app .ranking-page .page-head {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 18px 20px;
+  background: linear-gradient(95deg,#081521 10%,#173246e0 38%,#13274288 52%,#17253870 88%,#111f31),var(--sky) 20% 45%/cover;
+  border-block: var(--line);
+}
+
+#app .ranking-page .page-head::before,#app .ranking-page .page-head::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+#app .ranking-page .page-head::before {
+  background: var(--hunt) 0 32%/auto 210% no-repeat;
+  left: 58%;
+  opacity: .9;
+  mask-image: linear-gradient(90deg,transparent,#000 16%,#000 42%,transparent 83%);
+}
+
+#app .ranking-page .page-head::after {
+  background: var(--dial) 0 43%/auto 280% no-repeat;
+  left: 44%;
+  opacity: .25;
+}
+
+#app .ranking-page .summary-strip {
+  background: linear-gradient(95deg,#071420bf,#193143bf,#07142088);
+  margin: 0 0 15px;
+  border-bottom: var(--line);
+  gap: 0;
+}
+
+#app .ranking-page .summary-strip article {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  position: relative;
+  align-content: center;
+  padding: 11px 19px;
+  min-height: 70px;
+}
+
+#app .ranking-page .summary-strip article:not(:first-child)::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 20%;
+  height: 60%;
+  border-left: var(--line);
+}
+
+#app .ranking-page .summary-strip article small {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sm);
+}
+
+#app .ranking-page .summary-strip article strong {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: .01em;
+  color: #f7dda9;
+}
+
+#app .ranking-page .summary-strip article strong.updated {
+  font-size: 15px;
+}
+
+#app .ranking-page .toolbar {
+  padding: 0;
+  gap: 10px;
+  border: 0;
+  box-shadow: none;
+  background: none;
+  align-items: center;
+}
+
+#app .ranking-page .toolbar :is(.tabs,.ranges),#app .ranking-page .faction-filter {
+  gap: 0;
+  background: #09162285;
+  border: 1px solid #b3cad022;
+}
+
+#app .ranking-page :is(.tabs,.ranges,.faction-filter) button {
+  color: #c8d5df;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  padding: 10px 17px;
+  line-height: 1.25;
+  min-height: 40px;
+}
+
+#app .ranking-page :is(.tabs,.ranges,.faction-filter) button.active {
+  color: var(--g);
+  background: linear-gradient(transparent,#caa15c30);
+  box-shadow: inset 0 -2px #e6c282;
+}
+
+#app .ranking-page .faction-filter {
+  background: none;
+  display: flex;
+  gap: 0;
+  margin: 10px 0;
+  border: 0;
+}
+
+#app .ranking-page .faction-filter button {
+  padding: 6px 18px;
+  font-size: 14px;
+  border: 0;
+}
+
+#app .ranking-page .faction-filter button:not(:first-child):before {
+  content: "";
+  display: inline-block;
+  vertical-align: 1px;
+  transform: rotate(45deg);
+  inline-size: 7px;
+  block-size: 7px;
+  background: #ecc789;
+  margin-right: 10px;
+}
+
+#app .ranking-page .faction-filter button:nth-child(3):before {
+  background: #ca85ee;
+}
+
+#app .ranking-page .faction-filter button:nth-child(4):before {
+  background: #8cdec0;
+}
+
+#app .ranking-page :is(.rank-panel,.matrix-panel,.history-panel) {
+  border: var(--line);
+  background: #091728b8;
+  box-shadow: 0 6px 25px #040e1b30;
+}
+
+#app .ranking-page .thead {
+  background: linear-gradient(100deg,#293f50,#183146);
+  border-bottom: var(--line);
+  color: #e9d6ae;
+}
+
+#app .ranking-page .tr {
+  background: transparent;
+  border-bottom: 1px solid #abcde420;
+  color: #eaf0f5;
+  font-variant-numeric: tabular-nums;
+}
+
+#app .ranking-page .tr:nth-child(odd) {
+  background: #27445f26;
+}
+
+#app .ranking-page .tr:is(.rank-1,.rank-2,.rank-3) {
+  --metal: #e7bf76;
+  background: linear-gradient(98deg,color-mix(in srgb,var(--metal),transparent 80%),transparent 60%);
+  border-left: 2px solid var(--metal);
+}
+
+#app .ranking-page .tr.rank-2 {
+  --metal: #a6bbcd;
+}
+
+#app .ranking-page .tr.rank-3 {
+  --metal: #bf8a61;
+}
+
+#app .ranking-page .tr.is-me {
+  border-left: 3px solid var(--c);
+  background: linear-gradient(90deg,#2865698a,#153e46a8);
+  box-shadow: inset 0 1px #6ccace45,inset 0 -1px #6ccace45;
+}
+
+#app .ranking-page .tr>b:first-child {
+  color: var(--metal,#b0c1d3);
+  text-shadow: none;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: .025em;
+}
+
+#app .ranking-page .tr [data-label="七曜值"] {
+  color: #f6d89e;
+}
+
+#app .ranking-page .tr .username {
+  font-size: 15px;
+}
+
+#app .ranking-page .tr :is(.player-master-avatar,.master-avatar) {
+  border: 1px solid #deb97e70;
+  border-radius: 4%;
+  object-fit: cover;
+}
+
+#app .ranking-page .tr[data-side=秩序] [data-label="派系"] {
+  color: #ecc789;
+}
+
+#app .ranking-page .tr[data-side=混沌] [data-label="派系"] {
+  color: #dfb6fb;
+}
+
+#app .ranking-page .tr[data-side=命运] [data-label="派系"] {
+  color: #a3e4d4;
+}
+
+#app .ranking-page .history-hero {
+  background: linear-gradient(100deg,#102336e6,#192e40ca);
+  border-bottom: var(--line);
+}
+
+#app .ranking-page :is(.history-season-card,.honor-group,.honor-card,.history-metrics>*,.history-season-content) {
+  background: #11253796;
+  border-color: #e9c98d44;
+}
+
+#app .ranking-page .ranked-identity-badge {
+  border-radius: 1px!important;
+  box-shadow: none!important;
+}
+
+#app .ranking-page :is(.history-hero small,.history-season-content h3,.history-metrics strong,.matrix-panel header small) {
+  color: var(--g);
+}
+
+#app .ranking-page .matrix-cell {
+  border: 0;
+  border-right: 1px solid #27343e;
+  border-bottom: 1px solid #27343e;
+  padding: 0;
+  border-radius: 0;
+}
+
+#app .ranking-page .matrix-cell:hover {
+  outline: 1px solid var(--g);
+  outline-offset: -1px;
+}
+
+#app .ranking-page :is(.rank-filter-dialog,.matchup-detail) {
+  box-sizing: border-box;
+  width: min(92vw,460px);
+  max-height: 90dvh;
+  padding: 0;
+  color: var(--report-paper);
+  background: #0d2033 var(--report-dial) right -90px top -115px / 350px no-repeat;
+  border: var(--line);
+  margin: auto;
+}
+
+#app .ranking-page :is(.rank-filter-dialog,.matchup-detail)::backdrop {
+  background: #000915b8;
+  backdrop-filter: blur(3px);
+}
+
+#app .ranking-page .matchup-detail form {
+  padding: 20px;
+  background: linear-gradient(105deg,#0c1d2edd,#0b192ce8);
+  line-height: 1.6;
+}
+
+#app .ranking-page .matchup-detail strong {
+  font-size: 18px;
+  color: var(--g);
+}
+
+#app .ranking-page .matchup-detail button {
+  width: 100%;
+}
