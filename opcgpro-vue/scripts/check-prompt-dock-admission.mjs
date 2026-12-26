@@ -68,10 +68,13 @@ check('手牌选择使用同一记录栏并保留移动操作栏',
   boardSource.includes('handDock.value = handPrompt.value ? dock : undefined')
   && boardSource.includes('to="body" :disabled="!handDock"')
   && boardSource.includes('class="board-target-controls inline-prompt-controls hand-decision"'))
-check('普通目标选择使用记录栏，保留移动操作栏和复合费用面板',
+check('普通目标和伤害分配使用记录栏，保留移动操作栏和复合费用面板',
   boardSource.includes('targetDock.value = fieldDecision.value ? dock : undefined')
   && boardSource.includes('to="body" :disabled="!targetDock"')
-  && boardSource.includes("distribution.value || p.data?.choiceMode === 'mixed-board-payment'"))
+  && boardSource.includes("if (!p || props.readOnly || p.data?.choiceMode === 'mixed-board-payment') return null")
+  && boardSource.includes('v-if="distribution" class="distribution-summary"')
+  && boardSource.includes('v-if="mobileLandscapeViewport || distribution" class="board-control-minimize"')
+  && boardSource.includes('v-if="distribution && boardControlMinimized && !mobileLandscapeViewport"'))
 check('防守和费用不重叠，抵挡与支援保留独立收起与恢复', boardSource.includes('defenseDock.value = !!fits && defenseChoice.value && !resourceSelectionPrompt.value')
   && boardSource.includes('class="defense-dock-fold"') && boardSource.includes('class="defense-dock-restore"')
   && !boardSource.includes('combat-decision-info-trigger'))

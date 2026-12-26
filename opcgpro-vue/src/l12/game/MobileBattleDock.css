@@ -554,3 +554,21 @@ html[data-l12-mobile=true] #l12-landscape-teleports .mobile-morale-overlay .mobi
 }
 #l12-landscape-teleports .mobile-battle-dock .support-defense .defense-decision-explanation {gap:1px}
 #l12-landscape-teleports .mobile-battle-dock .support-defense .guard-tally small {text-wrap:balance}
+
+#l12-landscape-teleports .mobile-battle-dock .damage-decision .distribution-summary {
+  gap:2px;font-size:11px;line-height:1.2;color:#e6eeee;min-width:0
+}
+#l12-landscape-teleports .mobile-battle-dock .distribution-summary .target-source b {
+  overflow:hidden;white-space:nowrap;text-overflow:ellipsis
+}
+#l12-landscape-teleports .mobile-battle-dock .distribution-summary strong {font-size:14px}
+#l12-landscape-teleports .mobile-battle-dock .distribution-summary progress {height:3px}
+#l12-landscape-teleports .mobile-battle-dock .distribution-summary small {font-size:10px}
+#l12-landscape-teleports .mobile-battle-dock .damage-decision .primary {
+  background:#79d6d4!important;border-color:#82dada!important;color:#08191c!important
+}
+html[data-l12-mobile=true] .formation-slot .damage-preview {
+  padding:1px 2px;font-size:10px;line-height:1.12
+}
+html[data-l12-mobile=true] .formation-slot .damage-preview i {display:none}
+html[data-l12-mobile=true] .formation-slot .damage-preview small {font-size:10px;white-space:nowrap}

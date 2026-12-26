@@ -720,6 +720,8 @@ const boardTargetPrompt = computed(() => {
 })
 const boardTargetableIds = computed(() => boardTargetPrompt.value?.validChoices.filter(id => id !== 'skip') ?? [])
 const distribution = computed(() => props.readOnly ? null : damagePreview(boardTargetPrompt.value, boardTargetIds.value))
+const distributionFolded = computed(() => Boolean(distribution.value && boardControlMinimized.value))
+const highlightedTargetIds = computed(() => distributionFolded.value ? [] : supportDefense.value ? supportIds.value : boardTargetIds.value)
 const boardTargetSelectionSummary = computed(() => {
   const prompt = boardTargetPrompt.value
   if (!prompt) return ''
@@ -779,7 +781,7 @@ const handConsequence = computed(() => {
 const targetDock = ref<Record<string,string>>()
 const fieldDecision = computed(() => {
   const p = boardTargetPrompt.value
-  if (!p || props.readOnly || distribution.value || p.data?.choiceMode === 'mixed-board-payment') return null
+  if (!p || props.readOnly || p.data?.choiceMode === 'mixed-board-payment') return null
   return p
 })
 const targetSource = computed<Card | null>(() => {
@@ -792,6 +794,15 @@ const targetSource = computed<Card | null>(() => {
     ?? (me.value.relic?.instanceId === id ? me.value.relic : undefined)
   if (card && canShowCardFace(card) && (!p.sourceCardId || p.sourceCardId === card.cardId)) return card
   return null
+})
+const distributionSource = computed(() => {
+  const p = boardTargetPrompt.value
+  if (!p || !distribution.value) return ''
+  if (targetSource.value) return targetSource.value.name
+  const id = promptPresentationSourceInstanceId(p)
+  const source = id && props.game.effectStack?.find(item => item.sourceInstanceId === id
+    && (!p.sourceCardId || p.sourceCardId === item.sourceCardId))
+  return (source && source.sourceName) || p.presentation?.title?.trim() || ''
 })
 const pickedTargets = computed(() => {
   const p = fieldDecision.value
@@ -831,7 +842,7 @@ const targetNotes = computed(() => {
     && !(lastTarget.value?.estimate != null && /^选择兵力[-+−]\d+的目标$/.test(text))
     && text !== '将以所选对象继续处理效果。'))]
 })
-const targetLineVisible = computed(() => targetSource.value && lastTarget.value && !props.game.pendingDefense
+const targetLineVisible = computed(() => !distribution.value && targetSource.value && lastTarget.value && !props.game.pendingDefense
   && !boardControlMinimized.value && !boardInteractionSuspended.value && !inlinePromptInfoOpen.value
   && !mobileInspectorOpen.value && !mobileRecordOpen.value && !mobileMoralePickerOpen.value)
 function resetTargets() {
@@ -933,6 +944,7 @@ const boardSlotChoices = computed(() => decisionSlots.value.map(item => item.lab
 const minimizedBoardTask = computed(() => {
   const prompt = boardTargetPrompt.value ?? boardSlotPrompt.value ?? resourceSelectionPrompt.value ?? handPrompt.value
   if (!prompt) return '恢复当前选择'
+  if (distribution.value) return `恢复分配 · 剩余 ${distribution.value.remaining}`
   return `${inlinePromptBrief(prompt)}；${inlinePromptRange(prompt)}${inlinePromptPayment(prompt) ? `；${inlinePromptPayment(prompt)}` : ''}`
 })
 const minimizedMoraleTask = computed(() => mobilePaymentPrompt.value
@@ -2103,7 +2115,7 @@ function inspectActiveDisaster() {
   focusCard.value = props.game.activeDisaster
 }
 function targetableIdsFor(playerIndex: number) {
-  if (boardTargetPrompt.value) return boardTargetableIds.value
+  if (boardTargetPrompt.value) return distributionFolded.value ? [] : boardTargetableIds.value
   if (isControlledPlayer(playerIndex) && supportDefense.value)
     return eligibleSupportIds.value
   return isControlledPlayer(playerIndex) ? promotionFoundationTargetIds.value : selectedAttackTargets.value
@@ -2251,6 +2263,10 @@ function enemySlot(row: number, slot: number, card: Card | null) {
 }
 function selectBoardTarget(card: Card) {
   const prompt = boardTargetPrompt.value
+  if (distributionFolded.value) {
+    if (canShowCardFace(card)) focusCard.value = card
+    return
+  }
   if (decisionLocked.value || !prompt || !boardTargetableIds.value.includes(card.instanceId)) return
   if (mobileInspectorOpen.value) mobileInspectorOpen.value = false
   focusCard.value = mobileLandscapeViewport.value ? card : targetSource.value ?? card
@@ -2489,8 +2505,8 @@ function statusTexts(card: Card) {
               :selection-mode="selectionModeFor(viewEnemy.playerIndex)" :targetable-ids="targetableIdsFor(viewEnemy.playerIndex)"
               :prompt-slot-ids="boardSlotTargetPlayerIndex === viewEnemy.playerIndex ? (boardSlotPrompt?.validChoices ?? []) : []"
               :attackable-ids="isControlledPlayer(viewEnemy.playerIndex) ? attackableIds : []" :response-playable-ids="isControlledPlayer(viewEnemy.playerIndex) ? responsePlayableIds : []"
-              :damage-by-target="distribution?.byTarget"
-              :support-selection="supportDefense" :selected-target-ids="supportDefense ? supportIds : boardTargetIds" :public-target-ids="declaredPublicTargetIds" :response-target-ids="responseTargetIds" :counter-choice="activeCounter?.card.instanceId" :counter-source="activeCounter?.source" :decision-source-id="decisionSourceCard?.instanceId"
+              :damage-by-target="distributionFolded ? undefined : distribution?.byTarget" :damage-unit="distribution?.unit"
+              :support-selection="supportDefense" :selected-target-ids="highlightedTargetIds" :public-target-ids="declaredPublicTargetIds" :response-target-ids="responseTargetIds" :counter-choice="activeCounter?.card.instanceId" :counter-source="activeCounter?.source" :decision-source-id="decisionSourceCard?.instanceId"
               :can-activate-osiris="isControlledPlayer(viewEnemy.playerIndex) && canActivateOsiris"
               :osiris-victory-disabled-reason="osirisVictoryDisabledReason"
               :combat-attacker-id="combat?.attackerOwner.playerIndex === viewEnemy.playerIndex ? combat.attacker.instanceId : null"
@@ -2607,8 +2623,8 @@ function statusTexts(card: Card) {
               :selection-mode="selectionModeFor(viewMe.playerIndex)" :targetable-ids="targetableIdsFor(viewMe.playerIndex)"
               :prompt-slot-ids="boardSlotTargetPlayerIndex === viewMe.playerIndex ? (boardSlotPrompt?.validChoices ?? []) : []"
               :attackable-ids="isControlledPlayer(viewMe.playerIndex) ? attackableIds : []" :response-playable-ids="isControlledPlayer(viewMe.playerIndex) ? responsePlayableIds : []"
-              :damage-by-target="distribution?.byTarget"
-              :support-selection="supportDefense" :selected-target-ids="supportDefense ? supportIds : boardTargetIds" :public-target-ids="declaredPublicTargetIds" :response-target-ids="responseTargetIds" :counter-choice="activeCounter?.card.instanceId" :counter-source="activeCounter?.source" :decision-source-id="decisionSourceCard?.instanceId" :payment-choice-ids="readOnly ? undefined : paymentChoiceIds" :payment-selected-ids="mobileLandscapeViewport ? selectedPaymentIds : paymentResourceIds" :mobile-morale-picker="mobileMoralePickerEnabled"
+              :damage-by-target="distributionFolded ? undefined : distribution?.byTarget" :damage-unit="distribution?.unit"
+              :support-selection="supportDefense" :selected-target-ids="highlightedTargetIds" :public-target-ids="declaredPublicTargetIds" :response-target-ids="responseTargetIds" :counter-choice="activeCounter?.card.instanceId" :counter-source="activeCounter?.source" :decision-source-id="decisionSourceCard?.instanceId" :payment-choice-ids="readOnly ? undefined : paymentChoiceIds" :payment-selected-ids="mobileLandscapeViewport ? selectedPaymentIds : paymentResourceIds" :mobile-morale-picker="mobileMoralePickerEnabled"
               :can-activate-osiris="isControlledPlayer(viewMe.playerIndex) && canActivateOsiris"
               :osiris-victory-disabled-reason="osirisVictoryDisabledReason"
               :combat-attacker-id="combat?.attackerOwner.playerIndex === viewMe.playerIndex ? combat.attacker.instanceId : null"
@@ -2828,8 +2844,21 @@ function statusTexts(card: Card) {
       </Teleport>
       <Teleport to="body" :disabled="!targetDock">
       <BattleDockPortal lane="context"><div v-if="boardTargetPrompt && !readOnly && !boardControlMinimized" :inert="inlinePromptInfoOpen || mobileMoralePickerOpen" class="board-target-controls inline-prompt-controls"
-        :class="{ 'target-docked': targetDock }" :style="targetDock">
-        <section v-if="targetDock" class="target-summary" aria-live="polite" :key="boardTargetPrompt.promptId">
+        :class="{ 'target-docked': targetDock, 'damage-decision': !!distribution, 'damage-floating': distribution && !targetDock && !mobileLandscapeViewport }" :style="targetDock">
+        <section v-if="distribution" class="distribution-summary" role="status" aria-atomic="true">
+          <div class="target-source">
+            <b v-if="distributionSource && distributionSource !== '分配伤害'">{{ distributionSource }}</b>
+            <small>分配伤害</small>
+          </div>
+          <strong>剩余 {{ distribution.remaining }}</strong>
+          <progress :value="distribution.assigned" :max="distribution.total" aria-label="伤害分配进度"></progress>
+          <div class="distribution-total">
+            <small>{{ boardTargetIds.length ? '含本次' : '已分配' }}</small>
+            <b>{{ distribution.assigned }} / {{ distribution.total }}</b>
+          </div>
+          <small v-if="inlinePromptPayment(boardTargetPrompt)">{{ inlinePromptPayment(boardTargetPrompt) }}</small>
+        </section>
+        <section v-else-if="targetDock" class="target-summary" aria-live="polite" :key="boardTargetPrompt.promptId">
           <div class="target-source">
             <b>{{ targetSource?.name || inlinePromptTitle(boardTargetPrompt) }}</b>
             <small>{{ boardTargetIds.length }} / {{ boardTargetPrompt.maxChoose }}</small>
@@ -2847,14 +2876,13 @@ function statusTexts(card: Card) {
             <p v-for="line in targetNotes" :key="line">{{ line }}</p>
           </div>
         </section>
-        <span v-if="mobileLandscapeViewport" class="inline-prompt-brief" role="status" :title="inlinePromptBrief(boardTargetPrompt)">
+        <span v-if="mobileLandscapeViewport && !distribution" class="inline-prompt-brief" role="status" :title="inlinePromptBrief(boardTargetPrompt)">
           <b>{{ lastTarget ? lastTarget.name : targetSource ? '选择目标 · ' + targetSource.name : decisionTitle(boardTargetPrompt) }}</b>
           <em v-if="lastTarget && lastTarget.estimate != null">{{ troopsChange(lastTarget, true) }}</em>
-          <em v-if="distribution">预览 {{ distribution.assigned }}/{{ distribution.total }}</em>
           <em v-if="inlinePromptPayment(boardTargetPrompt)">{{ inlinePromptPayment(boardTargetPrompt) }}</em>
           <b>{{ inlinePromptBrief(boardTargetPrompt, true) }}</b>
         </span>
-        <div v-if="!mobileLandscapeViewport && !targetDock" class="inline-prompt-copy">
+        <div v-if="!mobileLandscapeViewport && !targetDock && !distribution" class="inline-prompt-copy">
           <div class="inline-prompt-operation" :data-actor-state="inlinePromptActorState(boardTargetPrompt)"><small class="inline-prompt-actor-badge">{{ inlinePromptActor(boardTargetPrompt) }}</small><strong>{{ inlinePromptTitle(boardTargetPrompt) }}</strong></div>
           <div class="inline-prompt-legal"><span v-if="promptSituationCopy(boardTargetPrompt)">{{ promptSituationCopy(boardTargetPrompt) }}</span><span v-if="inlinePromptInstruction(boardTargetPrompt)">{{ inlinePromptInstruction(boardTargetPrompt) }}</span><span>{{ inlinePromptRange(boardTargetPrompt) }}</span></div>
           <div class="inline-prompt-pending"><span role="status">{{ boardTargetSelectionSummary }}</span></div>
@@ -2863,12 +2891,14 @@ function statusTexts(card: Card) {
         </div>
         <small v-if="mobileLandscapeViewport" class="mobile-target-hand-counts" :aria-label="`对方手牌 ${viewEnemy.handCount ?? viewEnemy.hand?.length ?? 0} 张；我方手牌 ${viewMe.handCount ?? viewMe.hand?.length ?? 0} 张`">对{{ viewEnemy.handCount ?? viewEnemy.hand?.length ?? 0 }}·我{{ viewMe.handCount ?? viewMe.hand?.length ?? 0 }}</small>
         <button v-if="mobileLandscapeViewport" ref="inlinePromptInfoTrigger" type="button" @click="openInlinePromptInfo">任务说明</button>
-        <button v-if="mobileLandscapeViewport" class="board-control-minimize" type="button" @click="boardControlMinimized = true">最小化</button>
-        <button v-if="targetDock && pickedTargets.length > lockedIds(boardTargetPrompt).length" class="reset-target" type="button"
+        <button v-if="mobileLandscapeViewport || distribution" class="board-control-minimize" type="button" @click="boardControlMinimized = true">最小化</button>
+        <button v-if="targetDock && !distribution && pickedTargets.length > lockedIds(boardTargetPrompt).length" class="reset-target" type="button"
           :disabled="decisionLocked" @click="resetTargets">重选</button>
         <button v-if="boardTargetPrompt.validChoices.includes('skip')" :disabled="decisionLocked" @click="resolveBoardTarget(true)">{{ promptChoiceText(boardTargetPrompt, 'skip', '不发动') }}</button>
-        <button class="primary" :disabled="!canConfirmSelection(boardTargetPrompt, boardTargetIds)" @click="resolveBoardTarget(false)">{{ boardTargetPrompt.data?.choiceMode === 'mixed-board-payment' ? '确认费用' : '确认目标' }}</button>
+        <button class="primary" :disabled="!canConfirmSelection(boardTargetPrompt, boardTargetIds)" @click="resolveBoardTarget(false)">{{ distribution ? '确认分配 ' + distribution.unit : boardTargetPrompt.data?.choiceMode === 'mixed-board-payment' ? '确认费用' : '确认目标' }}</button>
       </div></BattleDockPortal>
+      <button v-if="distribution && boardControlMinimized && !mobileLandscapeViewport" class="distribution-restore" :class="{ floating: !targetDock }"
+        type="button" :style="targetDock" @click="boardControlMinimized = false">{{ minimizedBoardTask }}</button>
       </Teleport>
       <BattleDockPortal lane="context"><div v-if="boardSlotPrompt && !readOnly && !boardControlMinimized" :inert="inlinePromptInfoOpen" class="board-target-controls board-slot-controls inline-prompt-controls">
         <span v-if="mobileLandscapeViewport" class="inline-prompt-brief" role="status" :title="inlinePromptBrief(boardSlotPrompt)">
@@ -3043,6 +3073,36 @@ function statusTexts(card: Card) {
 [data-field-decision] :deep(.l12-hand .hand-card-wrap.selected) {--fan-angle:0deg!important}
 [data-field-decision] :deep(.l12-hand .hand-card-wrap.selected .card-tile) {
   outline:2px solid #ffda82;outline-offset:1px;
+}
+.distribution-summary {
+  grid-column:1/-1;display:grid;gap:9px;min-width:0;flex:1 0 100%;font-variant-numeric:tabular-nums
+}
+.distribution-summary .target-source {align-items:center;min-width:0;overflow-wrap:anywhere}
+.distribution-summary .target-source small:only-child {color:#91e2df;font-weight:700;font-size:1em}
+.distribution-summary strong {font-size:1.45em;line-height:1.3;color:#fff6e4}
+.distribution-summary progress {
+  appearance:none;width:100%;min-width:0;height:5px;border:none;border-radius:1px;
+  background:#36494b;color:#79dad9;accent-color:#79dad9
+}
+.distribution-summary progress::-webkit-progress-bar {background:#36494b}
+.distribution-summary progress::-webkit-progress-value {background:#79dad9}
+.distribution-summary progress::-moz-progress-bar {background:#79dad9}
+.distribution-total {display:flex;flex-wrap:wrap;gap:2px;align-items:center;justify-content:space-between}
+.distribution-total b {color:#7cdddb;white-space:nowrap}
+.distribution-restore {
+  position:fixed;z-index:3101;min-height:42px;padding:6px;font-size:13px;
+  background:#102427;border:1px solid #71cbca;color:#b3eeed
+}
+.distribution-restore.floating {left:50%;top:76px;transform:translateX(-50%)}
+.target-docked.damage-decision .primary {
+  background:linear-gradient(#86e1df,#64c7cc)!important;border-color:#78d5d7!important;color:#081618!important
+}
+.target-docked.damage-decision .board-control-minimize {
+  order:-1;flex:0 0 auto;margin:-5px 0 -5px auto;min-height:34px;padding:2px 5px;
+  background:none;color:#bcd6d5;border:none
+}
+.board-target-controls.damage-floating {
+  flex-wrap:wrap;width:min(320px,90vw);box-sizing:border-box
 }
 .target-summary {display:flex;flex-direction:column;width:100%;min-height:0;gap:9px;flex:1 1 100%;overflow-wrap:anywhere}
 .target-source {display:flex;gap:6px;justify-content:space-between;align-items:baseline;color:#80e0e4}

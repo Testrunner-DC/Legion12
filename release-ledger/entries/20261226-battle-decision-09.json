@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "20261226-battle-decision-09",
+  "date": "2026-12-26",
+  "audience": "players",
+  "title": "战场伤害分配预览",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "逐份分配伤害时，战场以青色标出已分配的伤害，金色标出本次选择。再次选中同一军团可查看本次增加量和合计伤害。侧栏显示剩余伤害，最小化后保留本次选择。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/PlayerMat.vue",
+        "opcgpro-vue/src/l12/game/MobileBattleDock.css",
+        "opcgpro-vue/src/l12/game/board/inlineDecision.ts"
+      ]
+    }
+  ]
+}

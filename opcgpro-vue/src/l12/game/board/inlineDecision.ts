@@ -30,7 +30,7 @@ export function damagePreview(prompt: Prompt | null, selected: readonly string[]
   if (ids.length > portions) return null
   const byTarget = new Map<string, number>()
   for (const id of ids) byTarget.set(id, (byTarget.get(id) ?? 0) + unit)
-  return { byTarget, assigned: ids.length * unit, total: portions * unit, remaining: (portions - ids.length) * unit }
+  return { unit, byTarget, assigned: ids.length * unit, total: portions * unit, remaining: (portions - ids.length) * unit }
 }
 
 export function selectionReady(prompt: Prompt, ids: string[]) {
