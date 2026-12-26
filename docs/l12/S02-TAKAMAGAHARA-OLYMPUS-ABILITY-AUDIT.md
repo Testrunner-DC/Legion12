@@ -21,7 +21,7 @@
 | S02-04M1 月读 | 3 | 追加位移回合1次且费用/目标/位置前置；后→前每次各建独立可响应+1000触发且无once；前→后每次公开声明士气。 | `L12S2RemainingEffects`、`L12PublicTriggerEffectPlans` | `AtomicReviewBatch4RegressionTests`、`AtomicReviewBatch6LCRegressionTests` | 明确错误→已修复 |
 | S02-0501 赫拉克勒斯·晋升 | 4 | 普通/晋升登场分流；晋升共享底座状态与赋予词条，晋升登场公开手牌费用与敌军目标前置；普通登场自伤模式前置，进攻强攻独立触发。 | `L12Actions`、`L12EnterPublicTriggerPlans`、`RuleKernel` | `AtomicReviewBatch6JARegressionTests`、`AtomicReviewBatch6LCRegressionTests` | 明确错误→已修复 |
 | S02-0502 赫拉克勒斯 | 1 | 登场可选抽2，抽后弃置具体隐藏手牌只在合法结算后选择。 | `L12AtomicRuntimeIntegration` | `AtomicReviewBatch6IARegressionTests`、`S2FactionRegressionTests` | 通过 |
-| S02-0503 阿喀琉斯·晋升 | 6 | 晋升共享状态；远程伤害额外-1000按伤害层结算；晋升登场本回合可攻军团；真实击杀存活后才获得至下个己方回合开始、仅前排生效的挑衅。 | `RuleKernel`、`L12CombatTimeline`、`L12StructuredCardRules` | `AtomicReviewBatch6LCRegressionTests`、`LatestBugRegressionTests` | 明确错误→已修复 |
+| S02-0503 阿喀琉斯·晋升 | 6 | 晋升共享状态；远程伤害额外-1000按伤害层结算；晋升登场本回合可攻军团；真实击杀存活后才获得至下个己方回合结束、仅前排生效的挑衅。 | `RuleKernel`、`L12CombatTimeline`、`L12StructuredCardRules` | `AtomicReviewBatch6LCRegressionTests`、`LatestBugRegressionTests` | 明确错误→已修复 |
 | S02-0504 阿喀琉斯 | 2 | 前排主宰保护读取实时兵力；致命替代回合1次，消耗并翻转1神力后承受替代结果，不影响其他已裁定替代。 | `L12StructuredCardRules`、`L12GameEngine` | `LatestBugRegressionTests`、`S2FactionRegressionTests` | 通过 |
 | S02-0505 珀尔修斯·晋升 | 5 | 晋升共享状态；晋升登场公开休整敌军目标前置；自位移回合1次为不可响应规则动作并与天灾合法位置同源，普通登场冲锋与晋升时点分别建立。 | `RuleKernel`、`L12RuleActions`、`L12EnterPublicTriggerPlans`、`L12S2FactionEffects` | `CavalryMoveRuleActionTests`、`AtomicReviewBatch6JARegressionTests`、`AtomicReviewBatch6LCRegressionTests` | 明确错误→已修复 |
 | S02-0506 珀尔修斯 | 1 | 登场弃1手牌为冒号前费用，墓地晋升者目标公开前置；目标失效不返弃牌。 | `L12EnterPublicTriggerPlans` | `AtomicReviewBatch6JARegressionTests` | 通过 |
@@ -52,7 +52,7 @@
 
 - 月读后→前效果从同步计数迁为每次一个 `TriggerCandidate`；同一位移的追加位移候选仍与它进入拥有者排序批次。只有独立栈项成功结算才增加该军团本回合的进攻增益，无每回合一次限制。
 - `HandPlay Composite` 为〈武运在天 铠甲在前〉建立隐藏检索段与确定性上杉增益段；诸神巅回收模式复用 Active Composite 建立回收/随后登场两段。任一前段被无效不吞后段，已支付费用和已完成区域移动不回滚。
-- `L12S2ZoneOps.InheritPromotionState` 统一迁移休整、限时修正及其已吸收伤害、被赋予关键词、挑衅/免死到期、禁转活跃、移动/进攻次数与临时进攻许可；不启用底座印刷文本/兵力，离场仍由整组所有者区域事务处理。
+- 2026-12-26 FAQ 44。`L12S2ZoneOps.InheritPromotionState` 保留活跃或休整、已赋予的独立关键词及其期限、费用修正、行动记录和进攻许可。底座文本、兵力修正、设定及已受伤害不带入。叠放后重新计算适用的持续效果，离场时整组移动。
 - 所有写明【奥林匹斯】的运行时筛选与提交重验统一调用 `L12StructuredCardRules.HasFaction`。仅晋升卡身份/同名底座配对、阵营开局与叠放拆组保留印刷 `Faction == "olympus"` 判断；牌库顶/检索身份仍到合法效果开始后才读取。
 - 海伦手牌弃置替代已按玩家裁定收口；同类全池扫描确认它不复用战场代替者的阵亡/离场事务。天灾不在 6L-C 范围。
 

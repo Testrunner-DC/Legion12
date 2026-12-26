@@ -372,7 +372,7 @@ public sealed class TimedTroopsReductionBonusAbsorptionTests
     }
 
     [Fact]
-    public void PromotionClonesTheLedgerAndPrivateReturnClearsOnlyTheDepartingInstance()
+    public void PromotionStartsWithNoTroopsLedgerAndPrivateReturnClearsTheOriginal()
     {
         var game = Create(0); _ = game.SnapshotFor(0);
         var foundation = Find(game, 1, TargetId);
@@ -387,16 +387,17 @@ public sealed class TimedTroopsReductionBonusAbsorptionTests
         Assert.Equal(1000, originalNegative.TroopsReduction.Absorptions[0].RestorableAmount);
         var promoted = Card("S02-0501", "ledger-promoted", 1);
         L12S2ZoneOps.InheritPromotionState(foundation, promoted);
-        Assert.Equal(promoted.BaseTroops + 500, promoted.Troops);
-        Assert.Equal(promoted.InstanceId, promoted.TimedModifiers.Single(entry => entry.TroopsDelta < 0).TroopsReduction!.TargetInstanceId);
-        Assert.NotSame(originalNegative.TroopsReduction, promoted.TimedModifiers.Single(entry => entry.TroopsDelta < 0).TroopsReduction);
+        Assert.Equal(promoted.BaseTroops, promoted.Troops);
+        Assert.Empty(promoted.TimedModifiers);
+        Assert.Equal(0, promoted.TroopsLayerSequence);
+        Assert.Equal(1000, originalNegative.TroopsReduction.Absorptions[0].RestorableAmount);
         var leave = game.HandleGm(new("returnCardToHand", 1, CardInstanceId: TargetId));
         Assert.True(leave.Accepted, leave.Error);
         var returned = Assert.Single(game.State.Players[1].Hand, card => card.InstanceId == TargetId);
         Assert.Equal(0, returned.TroopsLayerSequence);
         Assert.Empty(returned.TimedModifiers);
         Assert.Empty(returned.ContinuousTroopsBonusLayers);
-        Assert.NotNull(promoted.TimedModifiers.Single(entry => entry.TroopsDelta < 0).TroopsReduction);
+        Assert.Empty(promoted.TimedModifiers);
     }
 
     [Fact]

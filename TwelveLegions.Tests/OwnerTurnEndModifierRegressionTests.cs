@@ -90,7 +90,7 @@ public sealed class OwnerTurnEndModifierRegressionTests
 
     [Theory]
     [InlineData(0)] [InlineData(1)]
-    public void RemainingOwnerLayerKeepsItsStatusCloneAndPromotionIdentity(int owner)
+    public void OwnerTroopsLayerSurvivesCloningButNotPromotion(int owner)
     {
         var game = Arrange(owner);
         Grant(ref game, "S01-0320", owner, restore: true);
@@ -105,11 +105,12 @@ public sealed class OwnerTurnEndModifierRegressionTests
         Assert.Equal(target.TimedModifiers[0].OwnerTurnEndExpiry, clone.TimedModifiers[0].OwnerTurnEndExpiry);
         var promoted = Card("S01-0001", "promoted", 1 - owner);
         L12S2ZoneOps.InheritPromotionState(target, promoted);
-        Assert.Equal(target.TimedModifiers[0].OwnerTurnEndExpiry, Assert.Single(promoted.TimedModifiers).OwnerTurnEndExpiry);
-        L12DerivedStats.ResetForCompletedTurn(promoted, game.State.TurnSerial, 1 - owner);
-        Assert.Single(promoted.TimedModifiers);
-        L12DerivedStats.ResetForCompletedTurn(promoted, game.State.TurnSerial + 1, owner);
         Assert.Empty(promoted.TimedModifiers);
+        Assert.Equal(promoted.BaseTroops, promoted.Troops);
+        L12DerivedStats.ResetForCompletedTurn(clone, game.State.TurnSerial, 1 - owner);
+        Assert.Single(clone.TimedModifiers);
+        L12DerivedStats.ResetForCompletedTurn(clone, game.State.TurnSerial + 1, owner);
+        Assert.Empty(clone.TimedModifiers);
     }
 
     [Fact]

@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "20261226-olympus-promotion",
+  "date": "2026-12-26",
+  "audience": "players",
+  "title": "奥林匹斯晋升后的兵力与关键词",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "晋升后按晋升者的卡面重新计算兵力，底座的加兵、减兵和已受伤害不再带入。仍适用的持续效果重新计算。独立获得的关键词保留原期限，依赖底座卡面文本的效果失效。详见规则中心晋升问答。",
+      "paths": ["服务端WebSocket/TwelveLegions/RuleKernel.cs", "opcgpro-vue/src/l12/data/officialFaq.ts"]
+    }
+  ]
+}

@@ -265,7 +265,7 @@ public sealed class StackedModifierRegressionTests
     [InlineData(1, "mode:shock")]
     [InlineData(0, "athena")]
     [InlineData(1, "athena")]
-    public void PromotionRetainsGrantedValuesAndTheirExpiry(int actor, string mode)
+    public void PromotionKeepsDamageEffectsButDropsAttackTroops(int actor, string mode)
     {
         var g = Create(actor, "ST05-M1");
         var p = g.State.Players[actor];
@@ -306,7 +306,7 @@ public sealed class StackedModifierRegressionTests
         {
             int troops = top.Troops;
             Send(ref g, actor, new("attack", "promoted", Target: new("master")), true);
-            Assert.Equal(troops + 2000, g.State.Players[actor].Field[0][0]!.Troops);
+            Assert.Equal(troops, g.State.Players[actor].Field[0][0]!.Troops);
             FinishCombat(ref g, actor);
         }
         Send(ref g, actor, new("endTurn"), true);

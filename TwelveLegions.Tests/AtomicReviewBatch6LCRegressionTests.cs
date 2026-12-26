@@ -323,9 +323,12 @@ public sealed class AtomicReviewBatch6LCRegressionTests
         Assert.Equal(3, promoted.LastMovedTurn);
         Assert.Equal(3, promoted.LastCavalryMoveTurn);
         var inherited = Assert.Single(promoted.TimedModifiers);
-        Assert.Equal(2000, inherited.TroopsDelta);
-        Assert.Equal(1000, inherited.ConsumedTroopsBonus);
-        Assert.Equal(promoted.BaseTroops + 1000, promoted.Troops);
+        Assert.Equal(-1, inherited.CostDelta);
+        Assert.Equal(-1, promoted.CostModifier);
+        Assert.Equal(7, inherited.ExpiresAfterTurn);
+        Assert.Equal(0, inherited.TroopsDelta);
+        Assert.Equal(0, inherited.ConsumedTroopsBonus);
+        Assert.Equal(promoted.BaseTroops, promoted.Troops);
     }
 
     [Fact]

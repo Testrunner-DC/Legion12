@@ -401,32 +401,21 @@ public static class L12S2ZoneOps
     }
 
     /// <summary>
-    /// FAQ 44：晋升者与底座共享场上状态和被赋予词条。底座的印刷文本、基础兵力与
-    /// 持续来源本身不叠加；这里只迁移已经落在实例上的限时层、伤害消耗与状态标记。
+    /// FAQ 44：共享行动状态和已独立授予的效果。底座的印刷能力只按当前上层卡重新判断。
+    /// 晋升者入场前已重置，叠放完成后由场上持续效果重新计算兵力。
     /// </summary>
     public static void InheritPromotionState(L12CardInstance foundation, L12CardInstance promoted)
     {
-        var expectedFoundationTroops = foundation.DisplayBaseTroops
-            + foundation.TimedModifiers.Sum(L12DerivedStats.EffectiveTimedTroopsDelta)
-            + foundation.ContinuousTroopsModifier;
-        var carriedDamage = Math.Max(0, expectedFoundationTroops - foundation.Troops);
-
         promoted.Tapped = foundation.Tapped;
-        promoted.PersistentTroopsBeforeOverride = foundation.PersistentTroopsBeforeOverride;
-        promoted.SetTroopsValue = foundation.SetTroopsValue;
-        promoted.SetTroopsUntilTurn = foundation.SetTroopsUntilTurn;
         promoted.HasCharge |= foundation.HasCharge;
         promoted.HasStrongAttack |= foundation.HasStrongAttack;
         promoted.HasSureHit |= foundation.HasSureHit;
         promoted.HasShock |= foundation.HasShock;
         promoted.ShockDamageBonus = foundation.ShockDamageBonus;
         promoted.ShockDamageBonusUntilTurn = foundation.ShockDamageBonusUntilTurn;
-        promoted.AttackOnlyTroopsBonus = foundation.AttackOnlyTroopsBonus;
-        promoted.AttackOnlyTroopsBonusUntilTurn = foundation.AttackOnlyTroopsBonusUntilTurn;
+        // 震击伤害和主宰伤害不改变军团兵力。进攻时加兵力（含月读）则随底座失效。
         promoted.MasterAttackDamageBonus = foundation.MasterAttackDamageBonus;
         promoted.MasterAttackDamageBonusUntilTurn = foundation.MasterAttackDamageBonusUntilTurn;
-        promoted.TsukuyomiFrontMoveBonusCount = foundation.TsukuyomiFrontMoveBonusCount;
-        promoted.TsukuyomiFrontMoveBonusTurn = foundation.TsukuyomiFrontMoveBonusTurn;
         promoted.AttackNoLossUntilTurn = Math.Max(promoted.AttackNoLossUntilTurn, foundation.AttackNoLossUntilTurn);
         promoted.NextAttackNoLossUses += foundation.NextAttackNoLossUses;
         promoted.ReadyAfterNextKillUntilTurn = Math.Max(promoted.ReadyAfterNextKillUntilTurn,
@@ -460,6 +449,8 @@ public static class L12S2ZoneOps
         promoted.TauntRequiresFrontRow |= foundation.TauntRequiresFrontRow;
         promoted.TauntExpiresAtPlayerTurnStart = Math.Max(promoted.TauntExpiresAtPlayerTurnStart,
             foundation.TauntExpiresAtPlayerTurnStart);
+        promoted.TauntExpiresAtPlayerTurnEnd = foundation.TauntExpiresAtPlayerTurnEnd;
+        promoted.TauntGrantedTurnSerial = foundation.TauntGrantedTurnSerial;
         // 免死是关键词，晋升继承剩余使用资格，不能叠加次数。
         promoted.ImmortalUses = promoted.ImmortalUses > 0 || foundation.ImmortalUses > 0 ? 1 : 0;
         promoted.ImmortalAnyRowUntilTurn = foundation.ImmortalAnyRowUntilTurn;
@@ -469,35 +460,19 @@ public static class L12S2ZoneOps
             foundation.ImmortalExpiresAtPlayerTurnStart);
         promoted.SuppressDeathUntilTurn = Math.Max(promoted.SuppressDeathUntilTurn, foundation.SuppressDeathUntilTurn);
 
+        // 复合修正只保留费用及其原期限。伤害、吸收记录和兵力设定均属于底座。
         foreach (var modifier in foundation.TimedModifiers)
+        {
+            if (modifier.CostDelta == 0) continue;
             promoted.TimedModifiers.Add(new L12TimedModifier
             {
-                TroopsDelta = modifier.TroopsDelta,
                 CostDelta = modifier.CostDelta,
                 ExpiresAfterTurn = modifier.ExpiresAfterTurn,
                 OwnerTurnEndExpiry = modifier.OwnerTurnEndExpiry,
                 Source = modifier.Source,
-                ConsumedTroopsBonus = modifier.ConsumedTroopsBonus,
-                TroopsLayerId = modifier.TroopsLayerId,
-                ReductionConsumedTroopsBonus = modifier.ReductionConsumedTroopsBonus,
-                TroopsReduction = modifier.TroopsReduction?.Clone(),
             });
-        if (foundation.TroopsLayerSequence > 0)
-        {
-            promoted.TroopsLayerSequence = foundation.TroopsLayerSequence;
-            promoted.ContinuousTroopsBonusLayers = foundation.ContinuousTroopsBonusLayers.ToDictionary(
-                pair => pair.Key, pair => pair.Value.Clone(), StringComparer.Ordinal);
-            promoted.ContinuousTroopsBonusGranted = foundation.ContinuousTroopsBonusGranted;
-            promoted.ContinuousTroopsBonusConsumed = foundation.ContinuousTroopsBonusConsumed;
-            promoted.ContinuousTroopsPenalty = foundation.ContinuousTroopsPenalty;
-            promoted.ContinuousTroopsModifier = foundation.ContinuousTroopsModifier;
-            foreach (var modifier in promoted.TimedModifiers)
-                if (modifier.TroopsReduction is { } reduction) reduction.TargetInstanceId = promoted.InstanceId;
+            promoted.CostModifier += modifier.CostDelta;
         }
-        promoted.CostModifier += foundation.TimedModifiers.Sum(modifier => modifier.CostDelta);
-        promoted.Troops = promoted.DisplayBaseTroops
-            + promoted.TimedModifiers.Sum(L12DerivedStats.EffectiveTimedTroopsDelta)
-            + (foundation.TroopsLayerSequence > 0 ? promoted.ContinuousTroopsModifier : 0)
-            - carriedDamage;
+        promoted.Troops = promoted.BaseTroops;
     }
 }
