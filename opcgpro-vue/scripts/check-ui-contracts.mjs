@@ -494,8 +494,9 @@ const contracts = [
     && !actionPresentation.includes("执行抽牌阶段") && !actionPresentation.includes("执行士气阶段") && !actionPresentation.includes("event.type === 'play'") && !actionPresentation.includes("event.type === 'attack'"), '统一动作条只承载阶段变化及带权威场景标识的规则动作；普通位移和卡效不得误入'],
   [l12Types.includes('ruleActions?: Array<{ id: string; label: string; text: string; enabled?: boolean; disabledReason?: string; presentationSceneId?: string; targetKeys?: string[] }>')
     && playerMat.includes("card.ruleActions?.find(action => action.id === 'cavalryMove')")
-    && playerMat.includes(':disabled="!canCavalryMove(player.field[row][slot]!)"')
-    && playerMat.includes("?.disabledReason || cavalryMoveAction")
+    && playerMat.includes('cavalry: usable && canCavalryMove(card)') && playerMat.includes('v-if="fieldMenu.cavalry"')
+    && playerMat.includes("cavalryMoveAction(player.field[row][slot]!)?.disabledReason")
+    && playerMat.includes("cavalryMoveActionLabel(fieldMenu.card)")
     && playerMat.includes("authority.targetKeys.includes(`${row}:${slot}`)")
     && playerMat.indexOf('if (authority) return') < playerMat.indexOf("card.profession !== '骑兵'"), '骑兵位移按钮必须优先读取服务端规则动作资格、禁用原因和文案，旧服务端兼容判断不得覆盖权威投影'],
   [board.includes("import ZoneMovementPresentationLayer from './ZoneMovementPresentationLayer.vue'") && board.includes('<ZoneMovementPresentationLayer :events="game.recentEvents ?? []"') && zoneMovementLayer.includes('data-ui-contract="authoritative-zone-card-movement"') && zoneMovementLayer.includes('viewportLayoutRect(element)') && read('../src/l12/mobileViewport.ts').includes('element.getBoundingClientRect()') && read('../src/l12/mobileViewport.ts').includes('element.offsetWidth * scaleX') && zoneMovementLayer.includes('data-l12-game-stage') && zoneMovementLayer.includes('data-card-instance-id') && zoneMovementLayer.includes('await nextTick()'), '打出、登场与区域移动必须读取更新前后真实 DOM 锚点并由独立卡牌实体连续飞行'],
@@ -1497,10 +1498,10 @@ const contracts = [
     && board.includes('<CardDetailContent :card="focusDetailCard" :show-catalog-only="false" />') && prompt.includes("'l12-effect-body': isEffectOptionList") && masterOverlay.includes('player.master.effectText') && masterOverlay.includes('class="l12-effect-body l12-effect-body--compact">{{ entry.label }}') && playerMat.includes('player.factionEffect?.effectText') && playerMat.includes('class="l12-effect-body l12-effect-body--compact"') && adminPage.includes('<p class="l12-effect-body">{{ selected.effectText') && adminPage.includes('<span v-if="ability.costText" class="l12-effect-body">{{ ability.costText }}</span>') && adminPage.includes('<span class="l12-effect-body">{{ ability.resolutionText }}</span>') && adminPage.includes('@media(max-width:650px)') && !cardDetailContent.includes('archive-number l12-effect-body') && !deckEditor.includes('<small class="l12-effect-body">{{ selected.number') && !globalStyle.includes('--l12-board-readable'), '全站卡效正文必须共用自适应语义字号并保留权威换行，覆盖卡牌详情、牌库编辑、对战、Prompt、主宰/阵营与管理后台；辅助信息按组件空间使用metadata/micro层级，不得恢复全项目14px硬阈值'],
   [gmPanel.includes("emit('armPlacement'") && gamePage.includes(':gm-placement="gmPlacement"') && board.includes("emit('gmPlacementResolved')") && board.includes('GM：请选择'), 'GM 打出军团必须回到棋盘并点击目标玩家的绿色空位'],
   [playerMat.includes('selectRunePayment') && playerMat.includes('`rune:${index}`') && playerMat.includes('payable: paymentChoiceIds'), '符文支付必须直接点击场上的可用符文，不得恢复编号弹框'],
-  [playerMat.includes('data-ui-contract="independent-trial-action"') && playerMat.includes("emit('ability', player.field[row][slot]!, 'trialAdvance')")
-    && playerMat.includes("(canUseAbilities(player.field[row][slot]!) || canTrial(player.field[row][slot]!))")
-    && playerMat.includes('<button v-if="canTrial(player.field[row][slot]!)" type="button"')
-    && !playerMat.includes('class="trial-direct-action"'), '全部试炼军团的试炼按钮必须与进攻/移动共用军团上方居中动作栏，但仍独立直达试炼且遵守资格与忙态'],
+  [playerMat.includes('data-ui-contract="independent-trial-action"') && playerMat.includes("emit('ability', fieldMenu.card, 'trialAdvance')")
+    && playerMat.includes("trial: canTrial(card)") && playerMat.includes('!props.actionsEnabled || props.attackMode')
+    && playerMat.includes('<button v-if="fieldMenu.trial" type="button"')
+    && !playerMat.includes('class="trial-direct-action"'), '全部试炼军团的试炼按钮必须与进攻/移动共用军团行动菜单，但仍独立直达试炼且遵守资格与忙态'],
   [board.includes('data-ui-contract="cancel-local-attack-selection"') && board.includes('@click="cancelLocalAttackSelection"')
     && board.includes("if (mode.value !== 'attack' || combat.value || hasBlockingPrompt.value) return")
     && board.includes("mode.value = 'play'") && board.includes('.board-mode-hint button{min-width:58px;min-height:44px')

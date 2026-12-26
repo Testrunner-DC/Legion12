@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "20261226-battle-decision-11",
+  "date": "2026-12-26",
+  "audience": "players",
+  "title": "军团行动菜单",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "选中军团后，可在卡牌旁直接选择进攻、移动或发动效果。按 Esc 或点击空白处即可收起菜单，卡牌详情仍在侧栏。手机横屏查看详情时，右侧的军团行动仍可操作。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/PlayerMat.vue",
+        "opcgpro-vue/src/l12/game/GameBoard.detail.css",
+        "opcgpro-vue/src/l12/game/GameBoard.mobile.css"
+      ]
+    }
+  ]
+}

@@ -174,6 +174,7 @@ for (const actor of [0, 1]) for (const owner of [0, 1]) {
     computed, props: { readOnly: false }, isMyMain: { value: true }, mode: { value: 'play' },
     selectedId: { value: null }, focusCard: { value: null }, playArmed: { value: false },
     controlledPlayerIndex: { value: actor }, combat: { value: null },
+    activeMorale: { value: 2 },
     enemy: { value: { playerIndex: 1 - actor, field: [[spy, null, null], [null, null, null]] } },
     resolveBoardSlotPrompt: () => false, resourceSelectionPrompt: { value: null },
     boardTargetPrompt: { value: null }, hasBlockingPrompt: { value: false }, freeActionBusy: { value: false },
@@ -187,6 +188,10 @@ for (const actor of [0, 1]) for (const owner of [0, 1]) {
   const activate = () => run("activateAbilityFor(enemy.value.playerIndex, spy, 'destroyInfiltrator')")
   run('enemySlot(0, 0, spy)')
   equal(run('opposingInfiltratorId.value'), 'spy', 'either owner can be selected on opposing field')
+  context.activeMorale.value = 1
+  equal(run('opposingInfiltratorId.value'), null, 'the actor must be able to pay two morale')
+  activate()
+  context.activeMorale.value = 2
   run("activateAbilityFor(enemy.value.playerIndex, spy, 'revealHidden')")
   for (const key of ['freeActionBusy', 'hasBlockingPrompt', 'isMyMain']) {
     context[key].value = !context[key].value

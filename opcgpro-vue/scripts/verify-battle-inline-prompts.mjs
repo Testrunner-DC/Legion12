@@ -29,6 +29,88 @@ try {
   const context = await browser.newContext()
   const page = await context.newPage()
   page.setDefaultTimeout(10000)
+  // Field actions must stay beside the source on desktop, or inside the mobile dock.
+  for (const [width, height] of [[1600,900],[1280,720],[844,390],[568,320],[390,844],[320,568]]) {
+    await page.setViewportSize({ width, height })
+    const mobile = width < 1000
+    const menu = page.locator('.field-actions')
+    const button = name => menu.getByRole('button', { name, exact: true })
+    const slot = (row, col) => page.locator('.my-half .formation-slot[data-tutorial-row="'+row+'"][data-tutorial-slot="'+col+'"]')
+    await page.goto(base+'?canvas=1&field=full&action-fixture=1&morale=5&trials=1&myTrials=1'+(mobile?'&mobile=1':''))
+    await slot(0,0).waitFor()
+    const [source, target] = await page.evaluate(() => {
+      const g = window.__l12State.game
+      const [me, opp] = g.players
+      const card = me.field[0][0]
+      me.field[1][0] = null
+      card.ruleActions = [{id:'cavalryMove', label:'骑兵位移', enabled:true, targetKeys:['1:2']}]
+      card.abilities.push({id:'trialAdvance', label:'试炼', enabled:true})
+      g.round = 7
+      g.revision++
+      return [card.instanceId,opp.field[0][0].instanceId]
+    })
+    await slot(0,0).click()
+    await button('进攻').waitFor()
+    assert.deepEqual(await menu.locator('button').allTextContents(), ['进攻','移动','骑兵位移','发动','试炼'])
+    assert.equal(await page.locator('.mobile-battle-dock__context .field-actions').count(),mobile?1:0)
+    const hit = () => menu.locator('button').evaluateAll(buttons => buttons.length > 0 && buttons.every(button => {
+      const b = button.getBoundingClientRect()
+      return button.contains(document.elementFromPoint(b.x + b.width/2,b.y + b.height/2))
+        && button.scrollWidth <= button.clientWidth + 1 && button.scrollHeight <= button.clientHeight + 1
+    }))
+    if (!mobile) {
+      assert(await hit(), 'all five desktop actions must be reachable')
+      const card = await slot(0,0).locator('.card-tile').boundingBox()
+      assert((await menu.boundingBox()).x >= card.x + card.width)
+    } else {
+      for (const action of await menu.locator('button').all()) {
+        await action.scrollIntoViewIfNeeded()
+        await action.click({trial:true})
+      }
+    }
+    await page.keyboard.press('Escape')
+    await menu.waitFor({ state:'detached' })
+    await slot(0,0).click()
+    await button('进攻').waitFor()
+    await slot(1,2).click()
+    await menu.waitFor({ state:'detached' })
+    assert(!await sentChoice(page))
+    passed++
+    // Move the fixture to the other edge and withdraw the rule actions while the menu is open.
+    await page.evaluate(() => {
+      const g = window.__l12State.game
+      const row = g.players[0].field[0]
+      ;[row[0],row[2]] = [row[2],row[0]]
+      row[2].ruleActions = [{id:'cavalryMove', enabled:false, disabledReason:'本回合已位移'}]
+      row[2].abilities = [{id:'disabled',enabled:false},{id:'passive',triggerOnly:true}]
+      g.revision++
+    })
+    await slot(0,2).click()
+    await button('进攻').waitFor()
+    assert.deepEqual(await menu.locator('button').allTextContents(), ['进攻','移动'])
+    if (!mobile) {
+      const box = await menu.boundingBox()
+      assert(box.x + box.width <= (await slot(0,2).locator('.card-tile').boundingBox()).x)
+      assert(await hit())
+    }
+    await page.evaluate(() => { window.__l12State.game.players[0].field[0][2].tapped = true; window.__l12State.game.legalAttackTargets = {} })
+    await menu.waitFor({ state:'detached' })
+    assert(!await sentChoice(page))
+    passed++
+    await page.evaluate(({source, target}) => {
+      const g = window.__l12State.game
+      g.players[0].field[0][2].tapped = false
+      g.legalAttackTargets = { [source]: [target,'master'] }
+    }, {source, target})
+    await button('进攻').click()
+    await menu.waitFor({state:'detached'})
+    await slot(1,2).click()
+    assert(!await sentChoice(page), 'empty friendly slot must not send a play command during attack selection')
+    await page.locator('.formation-slot.targetable').first().click()
+    assert.deepEqual(await sentChoice(page), {type:'attack', cardInstanceId:source, target:{type:'legion',instanceId:target}})
+    assert.equal(await page.evaluate(() => window.__sentCommands.length), 1)
+    passed++
+  }
   // Top-card choices submit one projected destination, never the preview instance.
   for (const [width,height] of [[1600,900],[1280,720],[844,390],[568,320],[390,844],[320,568]]) {
     await page.setViewportSize({width,height})

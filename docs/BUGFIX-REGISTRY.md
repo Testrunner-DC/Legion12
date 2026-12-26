@@ -1,5 +1,12 @@
 # Legion12 Bug 修复记录
 
+## UI-20261226-FIELD-ACTIONS｜军团行动资格与点击范围
+
+- 现象：第十一批本地模拟验收时，只有受限后排空位或仅能由移动军团自身支付时仍有移动按钮。敌区渗透者在主动方士气不足时仍显示击杀。横屏 780×360 的卡牌详情覆盖进攻按钮左侧，740×360 双方圆卡各两行时最下方与工具栏重叠。
+- 根因：普通移动仅检查总资源和相邻空位，敌区入口未检查操作者可支付资源。选目标时点击己方空位也会落入出牌分支。详情按整屏居中，紧凑侧栏未扣回合提示高度，最小化阵营层的点击属性被公共容器覆盖。
+- 同型与改动：比对 L12Actions.Move、L12RuleActions、L12GameEngine 投影及 L12S1ExtendedEffects。GameBoard.vue 与 PlayerMat.vue 在两个视角共用合法行和可用资源，排除自身，特殊位移仍取服务端目标。保留原进攻、试炼和多效果路径，阻止进攻时空格误提交。阵营和能力共用的最小化外层允许穿透。GameBoard.detail.css 与 GameBoard.mobile.css 在横屏给操作区和圆卡留位，不修改协议和规则。
+- 验证与防回退：test-l12-free-move-affordance 27 项、test-counter-tactic-replacement 160 组，verify-battle-inline-prompts 检查行动刷新、点击外部、Esc 和单次攻击，check-battle-button-hitboxes、verify-mobile-action-dock 实测缩放、详情、最小化和圆卡命中。手机专项依现行对手摘要、面板收起键及卡牌可见边缘校验。D:/GPT/Legion12/artifacts/decision-ui-11，合成局，未部署。
+
 ## ENGINE-20261226-PROMOTION｜晋升带入底座兵力变化，挑衅到期信息丢失
 
 - 状态：2026-12-26 用户明确 FAQ 44，规则中心 44A、44B 已定向修订。引擎本地验证通过，未部署。

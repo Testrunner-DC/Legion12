@@ -22,6 +22,9 @@ function affordance({
   targetKeys,
   occupied = [],
   morale = 0,
+  selfResource = false,
+  ordinary = false,
+  legionPlacementRows,
   tapped = false,
   hidden = false,
   controllable = true,
@@ -29,6 +32,7 @@ function affordance({
 }) {
   const card = {
     instanceId: 'mover',
+    spendableResourceType: selfResource ? 'morale' : undefined,
     tapped,
     hidden,
     ruleActions: targetKeys === undefined ? [] : [{ id: 'freeMove', targetKeys }],
@@ -42,8 +46,9 @@ function affordance({
     controllable,
     actionsEnabled,
     selectedId: card.instanceId,
-    moveMode: false,
-    freeMoveMode: true,
+    legionPlacementRows,
+    moveMode: ordinary,
+    freeMoveMode: !ordinary,
     cavalryMoveMode: false,
     player: { field },
   }
@@ -81,6 +86,17 @@ for (const input of [
   assert.equal(result.freeButton, false, JSON.stringify(input))
   checks++
 }
+
+const frontOnly = { ordinary: true, morale: 1, legionPlacementRows: [0] }
+const limited = affordance(frontOnly)
+assert.equal(limited.paidButton, true)
+assert.equal(limited.target(0, 1), true)
+assert.equal(limited.target(1, 0), false)
+assert.equal(affordance({ ...frontOnly, occupied: ['0:1'] }).paidButton, false)
+assert.equal(affordance({ morale: 1, selfResource: true }).paidButton, false)
+assert.equal(affordance({ morale: 2, selfResource: true }).paidButton, true)
+assert.equal(affordance({ morale: 1, selfResource: true, targetKeys: ['0:1'] }).freeButton, true)
+checks += 7
 
 const corruptEarth = affordance({ targetKeys: ['0:1'], morale: 0 })
 assert.equal(corruptEarth.target(0, 1), true)

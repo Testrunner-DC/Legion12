@@ -35,6 +35,7 @@ const props = defineProps<{
   cavalryMoveMode?: boolean
   placementMode?: boolean
   placementRow?: number | null
+  legionPlacementRows?: number[]
   placementCanReplaceCounter?: boolean
   actionsEnabled?: boolean
   round?: number
@@ -331,9 +332,15 @@ function isCombatCard(card: Card | null, instanceId?: string | null) {
   return Boolean(card && instanceId && card.instanceId === instanceId)
 }
 function canMove(card: Card, row: number, slot: number) {
-  if (!props.controllable || !props.actionsEnabled || card.tapped || card.hidden || spendableMorale.value < 1) return false
+  if (!props.controllable || !props.actionsEnabled || card.tapped || card.hidden) return false
+  // An ordinary move cannot rest its own source to pay for the move. Mirror
+  // the legacy resource fallback above only when no projected count exists.
+  const selfResource = card.spendableResourceType || (props.player.spendableResourceCount == null
+    && props.active && card.cardId === 'S01-0212')
+  if (spendableMorale.value < (selfResource ? 2 : 1)) return false
   return [[row - 1, slot], [row + 1, slot], [row, slot - 1], [row, slot + 1]]
-    .some(([nextRow, nextSlot]) => nextRow >= 0 && nextRow < 2 && nextSlot >= 0 && nextSlot < 3 && !props.player.field[nextRow][nextSlot])
+    .some(([nextRow, nextSlot]) => nextRow >= 0 && nextRow < 2 && nextSlot >= 0 && nextSlot < 3
+      && props.legionPlacementRows?.includes(nextRow) !== false && !props.player.field[nextRow][nextSlot])
 }
 function canCavalryMove(card: Card) {
   const authority = card.ruleActions?.find(action => action.id === 'cavalryMove')
@@ -348,9 +355,6 @@ function cavalryMoveAction(card: Card) {
 function cavalryMoveActionLabel(card: Card) {
   const label = cavalryMoveAction(card)?.label?.split(/[：:]/, 1)[0]?.trim()
   return label || '骑兵位移'
-}
-function hasCavalryMoveAction(card: Card) {
-  return Boolean(cavalryMoveAction(card)) || canCavalryMove(card)
 }
 function freeMoveAction(card: Card) {
   return card.ruleActions?.find(action => action.id === 'freeMove')
@@ -373,7 +377,8 @@ function isMoveTarget(row: number, slot: number) {
           ? authority.targetKeys.includes(`${row}:${slot}`)
           : true
       }
-      return Math.abs(sourceRow - row) + Math.abs(sourceSlot - slot) === 1
+      return props.legionPlacementRows?.includes(row) !== false
+        && Math.abs(sourceRow - row) + Math.abs(sourceSlot - slot) === 1
     }
   }
   return false
@@ -405,6 +410,28 @@ function canTrial(card: Card) {
 function canUseAbilities(card: Card) {
   return Boolean(props.controllable) || (card.cardId === 'S01-0004' && card.ownerIndex === props.viewerPlayerIndex)
 }
+// Keep the dock empty when a card can only be inspected. The inspector still
+// follows focus, independently of whether this card has any legal actions.
+const fieldMenu = computed(() => {
+  if (!props.selectedId || !props.actionsEnabled || props.attackMode || props.moveMode
+    || props.freeMoveMode || props.cavalryMoveMode) return null
+  for (const [row, cards] of props.player.field.entries()) {
+    const slot = cards.findIndex(card => card?.instanceId === props.selectedId)
+    const card = cards[slot]
+    if (!card) continue
+    const usable = canUseAbilities(card)
+    const actions = {
+      attack: usable && canAttack(card, row),
+      move: usable && canMove(card, row, slot),
+      freeMove: usable && canFreeMove(card),
+      cavalry: usable && canCavalryMove(card),
+      ability: usable && modalAbilities(card).some(entry => entry.enabled !== false && !entry.triggerOnly),
+      trial: canTrial(card),
+    }
+    return Object.values(actions).some(Boolean) ? { card, ...actions } : null
+  }
+  return null
+})
 function selectZoneCard(card: Card) {
   emit('focus', card)
   emit('selectCard', card)
@@ -629,11 +656,14 @@ onBeforeUnmount(() => {
             :style="formationOnly ? { gridRow: slot + 1, gridColumn: side === 'my' ? 2 - row : row + 1 } : undefined"
             :data-tutorial-card-instance="!player.field[row][slot]?.hidden ? player.field[row][slot]?.instanceId : undefined"
             :aria-label="slotAccessibilityLabel(row, slot, player.field[row][slot])"
+            :title="actionsEnabled && player.field[row][slot] && isSelected(player.field[row][slot]!.instanceId)
+              ? cavalryMoveAction(player.field[row][slot]!)?.disabledReason : undefined"
             :class="{
               targetable: Boolean(player.field[row][slot]) && targetableIds?.includes(player.field[row][slot]!.instanceId) && (selectionMode || (!controllable && attackMode)),
               'prompt-selected': selectedTargetIds?.includes(player.field[row][slot]?.instanceId ?? ''),
               available: promptSlotIds?.includes(`${row}:${slot}`) || (placementMode && isPlacementDestination(row, player.field[row][slot])) || (controllable && isMoveTarget(row, slot)),
               source: isSelected(player.field[row][slot]?.instanceId),
+              'menu-right': slot === 0 || (slot === 1 && player.field[row][0] && !player.field[row][2]),
               'combat-attacker': isCombatCard(player.field[row][slot], combatAttackerId),
               'combat-target': isCombatCard(player.field[row][slot], combatTargetId),
               'counter-source': counterSource && counterSource === player.field[row][slot]?.instanceId,
@@ -651,24 +681,19 @@ onBeforeUnmount(() => {
             @keydown.space.self.prevent="!$event.repeat && handleSlot(row, slot, player.field[row][slot])">
             <template v-if="player.field[row][slot]">
               <BattleDockPortal lane="context">
-              <div v-if="selectedId === player.field[row][slot]!.instanceId && actionsEnabled && !attackMode && !moveMode && !freeMoveMode && !cavalryMoveMode && (canUseAbilities(player.field[row][slot]!) || canTrial(player.field[row][slot]!))"
-                class="card-context-actions field-actions" :class="{ 'mobile-action-dock': mobileLayout }">
-                <button v-if="canUseAbilities(player.field[row][slot]!) && canAttack(player.field[row][slot]!, row)" data-tutorial-action="attack"
-                  :data-tutorial-card-instance="player.field[row][slot]!.instanceId" :class="{ active: attackMode }"
-                  @click.stop="emit('cardAction', 'attack', player.field[row][slot]!)">{{ attackMode ? '选择目标' : '进攻' }}</button>
-                <button v-if="canUseAbilities(player.field[row][slot]!) && canMove(player.field[row][slot]!, row, slot)" data-tutorial-action="move"
-                  :data-tutorial-card-instance="player.field[row][slot]!.instanceId" :class="{ active: moveMode }"
-                  @click.stop="emit('cardAction', 'move', player.field[row][slot]!)">{{ moveMode ? '选择位置' : '移动' }}</button>
-                <button v-if="canUseAbilities(player.field[row][slot]!) && canFreeMove(player.field[row][slot]!)" :class="{ active: freeMoveMode }"
-                  @click.stop="emit('cardAction', 'freeMove', player.field[row][slot]!)">{{ freeMoveMode ? '选择位置' : '免费位移' }}</button>
-                <button v-if="canUseAbilities(player.field[row][slot]!) && hasCavalryMoveAction(player.field[row][slot]!)" :class="{ active: cavalryMoveMode }"
-                  :disabled="!canCavalryMove(player.field[row][slot]!)"
-                  :title="cavalryMoveAction(player.field[row][slot]!)?.disabledReason || cavalryMoveAction(player.field[row][slot]!)?.text || '我方回合1次，可进行1次骑兵位移'"
-                  @click.stop="emit('cardAction', 'cavalryMove', player.field[row][slot]!)">{{ cavalryMoveMode ? '选择任意位置' : cavalryMoveActionLabel(player.field[row][slot]!) }}</button>
-                <button v-if="canUseAbilities(player.field[row][slot]!) && modalAbilities(player.field[row][slot]!).length"
-                  class="card-ability-action" @click.stop="beginCardAbility(player.field[row][slot]!)">发动</button>
-                <button v-if="canTrial(player.field[row][slot]!)" type="button" class="card-trial-action" data-ui-contract="independent-trial-action"
-                  @click.stop="emit('ability', player.field[row][slot]!, 'trialAdvance')">试炼</button>
+              <div v-if="fieldMenu && fieldMenu.card.instanceId === player.field[row][slot]!.instanceId"
+                class="card-context-actions field-actions" :class="{ 'mobile-action-dock': mobileLayout }"
+                role="group" :aria-label="fieldMenu.card.name + '行动'" @click.stop>
+                <button v-if="fieldMenu.attack" type="button" data-tutorial-action="attack"
+                  :data-tutorial-card-instance="fieldMenu.card.instanceId" @click.stop="emit('cardAction', 'attack', fieldMenu.card)">进攻</button>
+                <button v-if="fieldMenu.move" type="button" data-tutorial-action="move"
+                  :data-tutorial-card-instance="fieldMenu.card.instanceId" @click.stop="emit('cardAction', 'move', fieldMenu.card)">移动</button>
+                <button v-if="fieldMenu.freeMove" type="button" @click.stop="emit('cardAction', 'freeMove', fieldMenu.card)">免费位移</button>
+                <button v-if="fieldMenu.cavalry" type="button" :title="cavalryMoveAction(fieldMenu.card)?.text || '我方回合1次，可进行1次骑兵位移'"
+                  @click.stop="emit('cardAction', 'cavalryMove', fieldMenu.card)">{{ cavalryMoveActionLabel(fieldMenu.card) }}</button>
+                <button v-if="fieldMenu.ability" type="button" class="card-ability-action" @click.stop="beginCardAbility(fieldMenu.card)">发动</button>
+                <button v-if="fieldMenu.trial" type="button" class="card-trial-action" data-ui-contract="independent-trial-action"
+                  @click.stop="emit('ability', fieldMenu.card, 'trialAdvance')">试炼</button>
               </div>
               <div v-else-if="!controllable && opposingInfiltratorId === player.field[row][slot]!.instanceId"
                 class="card-context-actions field-actions" :class="{ 'mobile-action-dock': mobileLayout }">
@@ -831,6 +856,43 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+/* Desktop uses the same scaled, three-column formation at every resolution.
+   Open inwards at the edges and prefer an empty neighbouring slot in the middle.
+   Docked actions are teleported out of the slot and retain their touch layout. */
+.formation-slot.source:has(> .field-actions) > .card-tile {
+  outline:3px solid #78e6e1;outline-offset:2px;
+}
+.formation-slot.source > .field-actions {
+  --action-edge:calc(50% + 78px);
+  top:21%;bottom:auto;left:auto;right:var(--action-edge);transform:translateY(-50%);
+  display:flex;flex-wrap:wrap;width:max-content;max-width:382px;gap:2px;
+  padding:5px;background:#0b1419;border:2px solid #53747a;
+  box-shadow:0 8px 22px #0009;cursor:default;letter-spacing:normal;
+}
+.formation-slot.source.menu-right > .field-actions {left:var(--action-edge);right:auto}
+.formation-slot.source:has(> .card-tile.tapped) > .field-actions {--action-edge:calc(50% + 102px)}
+.formation-slot.source > .field-actions::before {
+  content:'';position:absolute;top:50%;left:100%;width:14px;height:14px;
+  border:solid #53747a;border-width:2px 2px 0 0;background:#0b1419;
+  transform:translate(-45%,-50%) rotate(45deg);pointer-events:none;
+}
+.formation-slot.source.menu-right > .field-actions::before {
+  left:0;transform:translate(-55%,-50%) rotate(225deg);
+}
+.formation-slot.source > .field-actions button {
+  flex:1 0 auto;min-width:108px;min-height:60px;padding:0 18px;
+  border:0;border-radius:0;background:#111f25;box-shadow:none;color:#faf6ec;
+  font-size:23px;font-weight:700;line-height:1.2;
+}
+.formation-slot.source > .field-actions button:first-child {color:#89eee8;background:#15464c}
+.formation-slot.source > .field-actions button:is(:hover,:focus-visible) {
+  color:white;background:#216870;box-shadow:inset 0 0 0 2px #7cdcd8;
+}
+.formation-slot.source > .field-actions [data-tutorial-action]::after {
+  margin-left:9px;font-size:.8em;font-weight:500;color:#bde3e1;
+}
+.formation-slot.source > .field-actions [data-tutorial-action="attack"]::after {content:'↗' / ''}
+.formation-slot.source > .field-actions [data-tutorial-action="move"]::after {content:'⇄' / ''}
 .damage-preview {
   position:absolute;z-index:13;top:48%;left:50%;transform:translate(-50%,-50%);
   display:grid;justify-items:center;width:max-content;max-width:98%;box-sizing:border-box;
@@ -1015,7 +1077,7 @@ onBeforeUnmount(() => {
 .trial-card.own-concealed .l12-card-image{filter:grayscale(.85) brightness(.52)}
 .trial-card .trial-progress{box-sizing:border-box;width:46px;min-width:46px;height:46px;min-height:46px;padding:0 7px;background:#102e17f2;font-size:max(20px,var(--l12-board-copy,13px));font-variant-numeric:tabular-nums;line-height:1;white-space:nowrap;box-shadow:0 0 0 2px rgba(4,22,10,.7),0 0 14px rgba(49,135,63,.88)}
 .formation-slot.counter-dormant :deep(.card-tile),.formation-slot.hidden-dormant :deep(.card-tile){filter:brightness(.4) saturate(.55)}.formation-slot.counter-ready :deep(.card-tile){filter:brightness(1.08);box-shadow:0 0 0 2px #71e197,0 0 17px rgba(70,220,126,.7)}
-.formation-slot :deep(.battlefield-legion-card){border:1px solid transparent;border-radius:0}.formation-slot:not(.counter-ready) :deep(.battlefield-legion-card),.formation-slot:not(.counter-ready) :deep(.battlefield-legion-card:hover),.formation-slot:not(.counter-ready) :deep(.battlefield-legion-card.selected),.formation-slot:not(.counter-ready) :deep(.battlefield-legion-card.tapped.selected){border-color:transparent;box-shadow:none}.formation-slot.source:not(.combat-target):not(.payment-resource):not(.payment-selected):not(.prompt-selected){border-color:#62c5cc;box-shadow:inset 0 0 0 2px rgba(70,185,195,.5)}.formation-slot:focus-visible{outline:2px solid #f4f0df;outline-offset:2px}
+.formation-slot :deep(.battlefield-legion-card){border:1px solid transparent;border-radius:0}.formation-slot:not(.counter-ready) :deep(.battlefield-legion-card),.formation-slot:not(.counter-ready) :deep(.battlefield-legion-card:hover),.formation-slot:not(.counter-ready) :deep(.battlefield-legion-card.selected),.formation-slot:not(.counter-ready) :deep(.battlefield-legion-card.tapped.selected){border-color:transparent;box-shadow:none}.formation-slot.source:not(.combat-target):not(.payment-resource):not(.payment-selected):not(.prompt-selected):not(:has(> .field-actions)){border-color:#62c5cc;box-shadow:inset 0 0 0 2px rgba(70,185,195,.5)}.formation-slot:focus-visible{outline:2px solid #f4f0df;outline-offset:2px}
 .faction-effect-trigger{padding:3px 7px;border:1px solid rgba(238,238,228,.42);border-radius:1px;background:#111718;color:#e8e5dc;font-size:var(--l12-board-copy,13px);font-weight:900;white-space:nowrap}.faction-effect-trigger:hover{border-color:var(--cyan);color:#fff}
 .faction-effect-trigger.resource-faction-action{min-height:38px;padding:7px 10px;border-color:color-mix(in srgb,var(--resource-accent,#d2c8a5) 58%,#737b77);background:linear-gradient(120deg,color-mix(in srgb,var(--resource-accent,#d2c8a5) 22%,#101415),rgba(8,11,12,.82));box-shadow:inset 3px 0 var(--resource-accent,#d2c8a5);color:#f0eee7;letter-spacing:.06em;text-align:center}.faction-effect-trigger.resource-faction-action:hover{border-color:var(--resource-accent,#d2c8a5);background:linear-gradient(120deg,color-mix(in srgb,var(--resource-accent,#d2c8a5) 34%,#101415),#111718)}
 .faction-effect-overlay{position:fixed;z-index:1100;inset:0;display:grid;place-items:center;background:var(--l12-scrim-battle,rgba(2,4,5,.78));backdrop-filter:var(--l12-scrim-battle-blur,blur(7px))}
@@ -1026,7 +1088,10 @@ onBeforeUnmount(() => {
    pins this dialog's grid columns and its direct image child, so a flex restructure
    would break it.  Padding-bottom reserves the row they occupy. */
 .faction-actions{position:absolute;right:14px;bottom:10px;display:flex;justify-content:flex-end;align-items:center;gap:8px}
-:global(html[data-l12-mobile="true"][data-l12-viewport]) .faction-effect-dialog{padding-bottom:56px!important}.faction-close,.faction-minimize{width:44px;min-width:44px;height:44px;min-height:44px;border:1px solid #777;background:#111;color:#eee;font-size:max(20px,var(--l12-board-copy,13px))}.faction-close{width:auto;min-width:84px;padding:0 12px;white-space:nowrap;font-size:max(15px,var(--l12-board-copy,13px))}.faction-effect-actions{display:grid;gap:8px;margin-top:20px}.faction-effect-actions button{padding:11px;border:1px solid var(--cyan);background:rgba(40,133,140,.2);color:#fff;font-weight:900;text-align:left}.faction-effect-actions button:disabled{cursor:not-allowed;border-color:#4a504e;background:#202423;color:#737a77;filter:saturate(.25)}.faction-action-hint{display:block;margin-top:18px;color:#777f7c;font-size:var(--l12-board-copy,13px)}.faction-effect-overlay.minimized{z-index:2000;inset:auto 16px 66px auto;display:block;background:transparent;backdrop-filter:none;pointer-events:none}.faction-minimized-bar{display:block;pointer-events:auto}.faction-minimized-bar button{padding:6px 10px;border:1px solid var(--cyan);background:#174e54;color:#fff;box-shadow:0 12px 35px #000}
+:global(html[data-l12-mobile="true"][data-l12-viewport]) .faction-effect-dialog{padding-bottom:56px!important}.faction-close,.faction-minimize{width:44px;min-width:44px;height:44px;min-height:44px;border:1px solid #777;background:#111;color:#eee;font-size:max(20px,var(--l12-board-copy,13px))}.faction-close{width:auto;min-width:84px;padding:0 12px;white-space:nowrap;font-size:max(15px,var(--l12-board-copy,13px))}.faction-effect-actions{display:grid;gap:8px;margin-top:20px}.faction-effect-actions button{padding:11px;border:1px solid var(--cyan);background:rgba(40,133,140,.2);color:#fff;font-weight:900;text-align:left}.faction-effect-actions button:disabled{cursor:not-allowed;border-color:#4a504e;background:#202423;color:#737a77;filter:saturate(.25)}.faction-action-hint{display:block;margin-top:18px;color:#777f7c;font-size:var(--l12-board-copy,13px)}
+/* Override the portal host hit area only on folded shells. The restore button remains clickable. */
+#l12-landscape-teleports > .faction-effect-overlay.minimized{pointer-events:none}
+.faction-effect-overlay.minimized{z-index:2000;inset:auto 16px 66px auto;display:block;background:transparent;backdrop-filter:none;pointer-events:none}.faction-minimized-bar{display:block;pointer-events:auto}.faction-minimized-bar button{padding:6px 10px;border:1px solid var(--cyan);background:#174e54;color:#fff;box-shadow:0 12px 35px #000}
 @media(max-width:650px){.faction-effect-dialog{grid-template-columns:1fr}.faction-effect-dialog>.l12-card-image{width:140px;height:196px;margin:auto}.faction-effect-overlay.minimized{right:10px;bottom:60px}}
 .faction-effect-overlay.mobile-safe-overlay{z-index:2147483605;inset:var(--l12-viewport-top,0px) auto auto var(--l12-viewport-left,0px);box-sizing:border-box;width:var(--l12-viewport-width,100vw);height:var(--l12-viewport-height,100vh);padding:8px;overflow:hidden}.faction-effect-overlay.mobile-safe-overlay .faction-effect-dialog{box-sizing:border-box;width:min(560px,100%);max-height:100%;grid-template-columns:minmax(92px,118px) minmax(0,1fr);gap:12px;padding:13px;overflow:auto}.faction-effect-overlay.mobile-safe-overlay .faction-effect-dialog>.l12-card-image{width:118px;height:165px;align-self:start}.faction-effect-overlay.mobile-safe-overlay .faction-effect-dialog h2{margin:4px 0 8px;font-size:18px;line-height:1.25}.faction-effect-overlay.mobile-safe-overlay .faction-effect-dialog p{max-height:36vh;margin:0;overflow:auto;font-size:12px;line-height:1.55}.faction-effect-overlay.mobile-safe-overlay .faction-effect-actions{max-height:34vh;margin-top:10px;overflow:auto}.faction-effect-overlay.mobile-safe-overlay .faction-effect-actions button{padding:8px;font-size:12px;line-height:1.45}.faction-effect-overlay.mobile-safe-overlay.minimized{inset:auto calc(var(--l12-viewport-left,0px) + 8px) calc(var(--l12-viewport-top,0px) + 8px) auto;width:auto;height:auto;padding:0}
 .faction-effect-overlay.mobile-safe-overlay.minimized{inset:auto calc(100vw - var(--l12-viewport-left,0px) - var(--l12-viewport-width,100vw) + 110px) calc(100vh - var(--l12-viewport-top,0px) - var(--l12-viewport-height,100vh) + var(--l12-mobile-hand-h,64px) + 5px) auto}

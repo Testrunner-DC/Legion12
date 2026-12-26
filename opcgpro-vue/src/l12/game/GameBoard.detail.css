@@ -6,6 +6,12 @@ html #l12-landscape-teleports .mobile-card-inspector.mobile-safe-overlay {
   padding:12px!important;gap:10px;background:#10252b;border:1px solid #54777a;border-radius:0;
   box-shadow:0 6px 24px #0009;
 }
+/* Keep the selected legion's controls reachable while reading its details. */
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports:has(.mobile-battle-dock__context .field-actions) .mobile-card-inspector.mobile-safe-overlay {
+  --reading-width:calc(var(--l12-viewport-width) - var(--l12-mobile-dock-width,108px));
+  left:calc(var(--reading-width) / 2)!important;
+  width:min(585px,var(--reading-width) - 24px)!important;
+}
 #l12-landscape-teleports .mobile-card-inspector header{flex:none;padding-bottom:8px}
 #l12-landscape-teleports .mobile-card-inspector header small,
 #l12-landscape-teleports .mobile-card-detail-body h2 {display:none}

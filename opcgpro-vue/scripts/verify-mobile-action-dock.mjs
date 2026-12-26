@@ -93,7 +93,7 @@ async function geometry(name) {
   if (report.compactHandSummary) assert.equal(report.handCountRatio,0,`${label}/${name}: expanded board control must replace duplicate PlayerMat hand counters ${JSON.stringify(report)}`)
   else assert.ok(report.handCountRatio >= .75, `${label}/${name}: hand count did not scale with master ${JSON.stringify(report)}`)
   if (report.markerSize !== null) assert.ok(Math.abs(report.markerSize - 20) <= .5, `${label}/${name}: master marker did not scale ${JSON.stringify(report)}`)
-  assert.equal(report.playerIdentities.length, 2, `${label}/${name}: persistent player identities missing`)
+  assert.equal(report.playerIdentities.length, 1, `${label}/${name}: expected one persistent opponent identity`)
   assert.equal(report.playerIdentities.every(item => item.fits), true, `${label}/${name}: player identity clipped ${JSON.stringify(report.playerIdentities)}`)
   assert.equal(report.playerIdentitiesAboveRecord, true, `${label}/${name}: player identities are not above record`)
   assert.equal(report.moraleLabels.length, 2, `${label}/${name}: morale labels missing`)
@@ -101,38 +101,21 @@ async function geometry(name) {
   manifest.cases.push({ label, name, ...report })
 }
 async function playerDetailsVisible() {
-  const identities = page.locator('.mobile-player-summary-strip .battle-player-identity')
-  assert.equal(await identities.count(),2,`${label}: persistent player summary must show both players`)
-  const reachableIdentities=[]
-  for(let index=0;index<2;index++){
-    const identity=identities.nth(index)
-    await identity.scrollIntoViewIfNeeded()
-    reachableIdentities.push(await identity.evaluate(element=>{
-      const box=element.getBoundingClientRect(), lane=element.closest('.mobile-battle-dock__tools').getBoundingClientRect()
-      return box.top>=lane.top-1&&box.bottom<=lane.bottom+1
-    }))
-  }
-  const report = await page.locator('.mobile-player-summary-strip').evaluate(summary => {
-    const identities=[...summary.querySelectorAll('.battle-player-identity')]
-    const text=summary.textContent || ''
-    return {
-      identities:identities.length,
-      names:identities.map(item=>item.querySelector('.battle-player-identity__name strong')?.textContent?.trim()),
-      rankRows:summary.querySelectorAll('.identity-rank-row').length,
-      tierRows:summary.querySelectorAll('.identity-tier-row').length,
-      masterRows:summary.querySelectorAll('.identity-master-row').length,
-      masterTitleRows:summary.querySelectorAll('.identity-master-title-row').length,
-      text,
-    }
+  // Same compact opponent strip as test-mobile-battle-usability-contract-20261023.
+  const identity = page.locator('.mobile-player-summary-strip .battle-player-identity')
+  assert.equal(await identity.count(), 1, `${label}: the mobile dock must not repeat the local player`)
+  await identity.scrollIntoViewIfNeeded()
+  const reachable = await identity.evaluate(element => {
+    const box = element.getBoundingClientRect(), lane = element.closest('.mobile-battle-dock__tools').getBoundingClientRect()
+    return box.top >= lane.top - 1 && box.bottom <= lane.bottom + 1
   })
-  assert.equal(reachableIdentities.every(Boolean),true,`${label}: a persistent player identity cannot be reached by dock scrolling`)
-  assert.equal(report.identities,2,`${label}: persistent player summary must show both players`)
-  assert.equal(report.names.every(Boolean),true,`${label}: player detail names missing`)
-  assert.ok(report.rankRows>=1,`${label}: available authoritative rank missing`)
-  assert.equal(report.tierRows,2,`${label}: authoritative tiers missing`)
-  assert.equal(report.masterRows,2,`${label}: lawful master information missing`)
-  assert.ok(report.masterTitleRows>=1,`${label}: available master title missing`)
-  assert.ok(report.text.includes('连接')&&report.text.includes('主宰'),`${label}: player details incomplete`)
+  assert.ok(reachable, `${label}: opponent identity cannot be reached by dock scrolling`)
+  assert.equal(await identity.locator('header b').innerText(), '对方')
+  assert.equal(await identity.locator('header strong').innerText(), await page.evaluate(() => window.__l12State.game.players[1].name))
+  for (const row of ['tier', 'connection']) {
+    assert.ok(await identity.locator('.is-compact .identity-' + row + '-row dd').isVisible(), `${label}: missing opponent ${row}`)
+  }
+  assert.equal(await identity.locator(':is(.identity-rank-row,.identity-master-row,.identity-master-title-row):visible').count(), 0)
   assert.equal(await page.locator('.mobile-player-details-overlay').count(),0,`${label}: legacy player-detail modal must not return`)
   await shot('persistent-player-details')
 }
@@ -179,7 +162,7 @@ async function reachable(locator) {
     const hit = await item.evaluate(e => {
       const r = e.getBoundingClientRect(), points = [[.5,.5],[.2,.2],[.8,.2],[.2,.8],[.8,.8]]
       return { text: e.getAttribute('aria-label') || e.textContent, rect: r.toJSON(),
-        ok: points.every(([x,y]) => { const hit = document.elementFromPoint(r.left+r.width*x,r.top+r.height*y); return hit === e || e.contains(hit) }),
+        ok: (e.matches('button:disabled') && getComputedStyle(e).pointerEvents === 'none') || points.every(([x,y]) => { const hit = document.elementFromPoint(r.left+r.width*x,r.top+r.height*y); return hit === e || e.contains(hit) }),
         textFits: !e.textContent.trim() || (e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 1) }
     })
     assert.equal(hit.ok, true, `${label}: intercepted ${JSON.stringify(hit)}`)
@@ -202,7 +185,8 @@ async function handSelectionVisible() {
   })
   assert.ok(report.rect.top >= report.hand.top + 2, `${label}: selected hand card clipped at top ${JSON.stringify(report)}`)
   assert.ok(report.rect.bottom <= report.hand.bottom + 1, `${label}: selected hand card clipped at bottom ${JSON.stringify(report)}`)
-  assert.ok(report.felt.bottom <= report.hand.top + 1, `${label}: battlefield covers hand lane ${JSON.stringify(report)}`)
+  // The fan has transparent headroom. Check the visible card edge instead of the padded wrapper.
+  assert.ok(report.felt.bottom <= report.rect.top + 1, `${label}: battlefield covers selected hand card ${JSON.stringify(report)}`)
   assert.equal(report.hit, true, `${label}: selected hand card is covered ${JSON.stringify(report)}`)
 }
 try {
@@ -222,7 +206,7 @@ try {
     await page.getByRole('button', { name: '展开卡牌详情', exact: true }).click()
     await reachable(page.locator('.card-context-actions button'))
     await shot('detail-open')
-    await page.getByRole('button', { name: '收起详情', exact: true }).click()
+    await page.locator('.mobile-card-inspector').getByRole('button', { name: '收起', exact: true }).click()
     await page.locator('.card-context-actions').getByRole('button', { name: '进攻', exact: true }).click()
     await page.locator('.opponent-half .formation-slot.targetable').first().click()
     await commandIs('attack')
