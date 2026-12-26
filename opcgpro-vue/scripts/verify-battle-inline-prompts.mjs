@@ -29,6 +29,90 @@ try {
   const context = await browser.newContext()
   const page = await context.newPage()
   page.setDefaultTimeout(10000)
+  // Open hands are keyed by instance, including when the artwork repeats.
+  for (const [width,height] of [[1600,900],[1280,720],[844,390],[568,320],[390,844],[320,568]]) {
+    await page.setViewportSize({width,height})
+    const stage = page.locator('.mulligan-stage')
+    const cards = stage.locator('.mulligan-card')
+    const swap = stage.locator('[data-tutorial-action="confirm-mulligan"]')
+    const setup = async (count,timed) => {
+      await page.goto(base+'?canvas=1&field=empty&opening-fixture=1&opening-phase=Mulligan&hand='+count
+        +(timed?'&rankedClock=1&activePlayer=0&operationMs=42500':'')+(width<1000?'&mobile=1':''))
+      await stage.waitFor()
+      assert.equal(await cards.count(),count)
+      assert.equal(await stage.locator('[role=timer]').count(),timed?1:0)
+      assert(await swap.isDisabled())
+      return cards.evaluateAll(nodes => nodes.map(node => node.dataset.tutorialMulliganCard))
+    }
+    const ids = await setup(6,true)
+    assert.match(await stage.locator('[role=timer]').innerText(),/超时将保留全部手牌/)
+    await cards.first().click()
+    await cards.first().press('Space')
+    assert(await swap.isDisabled())
+    await cards.first().press('Enter')
+    await cards.last().click()
+    assert.equal(await swap.innerText(),'换掉 2 张')
+    assert(await stage.locator('.mulligan-card-row').evaluate(row => {
+      const card = row.querySelector('.mulligan-card')
+      const face = card.querySelector('.l12-card-image')
+      return row.scrollWidth <= row.clientWidth+1 && row.scrollHeight <= row.clientHeight+1
+        && face.offsetWidth >= 76 && Math.abs(face.offsetHeight - face.offsetWidth*1.4) < 2
+        && card.offsetHeight === face.offsetHeight
+    }), 'six cards must fit fully at '+width+'x'+height)
+    await checkBounds(page,'.mulligan-stage footer',width,height)
+    await checkBounds(page,'.mulligan-stage [role=timer]',width,height)
+    await stage.locator('.prompt-minimize').click()
+    const expand = page.locator('.prompt-minimized-bar button')
+    await expand.waitFor()
+    if (width >= 1000) {
+      const action = page.locator('.l12-actions button:visible').first()
+      assert(await action.evaluate(button => {
+        const {x,y,width,height} = button.getBoundingClientRect()
+        return button.contains(document.elementFromPoint(x+width/2,y+height/2))
+      }), 'the folded hand must leave the normal action accessible')
+    }
+    assert(!await sentChoice(page))
+    await expand.click()
+    assert.equal(await stage.locator('[aria-pressed=true]').count(),2)
+    await swap.click()
+    assert.deepEqual(await sentChoice(page),{type:'mulligan',cardInstanceIds:[ids[0],ids[5]]})
+    assert.equal(await page.evaluate(() => window.__sentCommands.length),1)
+    passed++
+
+    await setup(12,false)
+    await cards.first().click()
+    await cards.last().click()
+    assert.equal(await swap.innerText(),'换掉 2 张')
+    await page.keyboard.press('Escape')
+    await expand.click()
+    assert.equal(await swap.innerText(),'换掉 2 张')
+    await stage.locator('[data-tutorial-action="keep-all-mulligan"]').click()
+    assert.deepEqual(await sentChoice(page),{type:'mulligan',cardInstanceIds:[]})
+    passed++
+
+    await setup(5,true)
+    await cards.nth(2).click()
+    await page.evaluate(() => {
+      const {game,rankedClock} = window.__l12State
+      game.players[0].hand.splice(2,1)
+      game.firstPlayer = 1
+      rankedClock.paused = true
+    })
+    await stage.getByText('计时已暂停').waitFor()
+    assert.match(await stage.locator('header').innerText(),/我方后手/)
+    assert(await swap.isDisabled())
+    await page.evaluate(() => {
+      const clock = window.__l12State.rankedClock
+      clock.paused = false
+      clock.players[0].operationRemainingMs = 0
+    })
+    await stage.getByText('等待服务器处理').waitFor()
+    await page.evaluate(() => { window.__l12State.game.players[0].mulliganDone = true })
+    await stage.waitFor({state:'hidden'})
+    assert(!await sentChoice(page))
+    passed++
+  }
+
   // Fixed costs stay on the battlefield. Keep the same IDs on the hand strip
   // and in the player mat, including rested cards and cards with a reset lock.
   for (const [width, height] of [[1600,900],[1280,720],[844,390],[568,320],[390,844],[320,568]]) {

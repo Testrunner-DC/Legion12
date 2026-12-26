@@ -32,8 +32,8 @@ export function preparationDialogue(game: GameState): TutorialDialoguePage[] {
 export function preparationAction(game: GameState, selected: boolean): TutorialDialoguePage {
   const prompt = game.prompts?.find(item => item.playerIndex === game.you)
   if (game.phase === 'Mulligan') return page('preparation-mulligan-action', '确认起始手牌',
-    '本次保留全部手牌。确认后，按正常回合流程补充资源。', {
-      selector: tutorialActionSelector('confirm-mulligan'), label: '保留全部手牌', unavailable: '请恢复起始手牌面板。',
+    '这次点「全部保留」。确认后，按正常回合流程补充资源。', {
+      selector: tutorialActionSelector('keep-all-mulligan'), label: '全部保留', unavailable: '请恢复起始手牌面板。',
     })
   if (!prompt) return page('preparation-wait', '等待对方完成准备', '对方完成后，进入下一步。')
   const prefix = `[data-tutorial-prompt-id="${cssAttributeValue(prompt.promptId)}"]`

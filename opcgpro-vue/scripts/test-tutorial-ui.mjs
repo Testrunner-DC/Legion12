@@ -468,7 +468,7 @@ try {
     assert(logicalWidth>=280,'Readable guide width '+label)
     if(await shell.getAttribute('data-tutorial-scene')==='preparation') {
       const stage=page.locator('.l12-prompt-overlay:not(.minimized) .opening-presentation .opening-action:visible')
-      const keep=page.locator('[data-tutorial-action="confirm-mulligan"]:visible')
+      const keep=page.locator('[data-tutorial-action="keep-all-mulligan"]:visible')
       const promptBounds=await (await stage.count()?stage:await keep.count()?keep:page.locator('.l12-prompt-overlay:not(.minimized) .prompt-panel')).boundingBox()
       assert(promptBounds,'The actual preparation choices remain visible')
       const overlapX=Math.min(bounds.x+bounds.width,promptBounds.x+promptBounds.width)-Math.max(bounds.x,promptBounds.x)
@@ -974,7 +974,7 @@ try {
       await waitState(s=>!s.pending&&!s.prompts.some(other=>other.promptId===p.promptId),'advance '+p.kind)
     }
     await sample('mulligan')
-    await tap(await visibleAction('confirm-mulligan'),'keep hand')
+    await tap(await visibleAction('keep-all-mulligan'),'keep hand')
     const open=await settleTo(s=>s.tutorial?.stepId==='command-open','first main')
     assert.equal(open.learning.done,6)
     await sample('own-turn')

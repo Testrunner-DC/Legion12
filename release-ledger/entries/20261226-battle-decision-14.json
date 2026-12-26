@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "20261226-battle-decision-14",
+  "date": "2026-12-26",
+  "audience": "players",
+  "title": "起手调度",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "起手调度时，点选要换掉的手牌，金色勾选和「换掉」标记会显示你的选择。点「全部保留」可保留原手牌。最小化查看战场后，已选手牌会保留到你回来。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/PromptOverlay.vue",
+        "opcgpro-vue/src/l12/game/SetupDecisionClock.vue",
+        "opcgpro-vue/src/l12/tutorial/TutorialCommand.vue",
+        "opcgpro-vue/src/l12/tutorial/tutorialFinalChapter.ts"
+      ]
+    }
+  ]
+}

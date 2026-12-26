@@ -109,7 +109,7 @@ check('preparation includes real resource exceptions, disaster timing and actual
     assert(h.preparationAction(state, false).anchor.selector.includes('prompt'))
   }
   assert.match(h.preparationDialogue({ ...game, phase: 'Mulligan' })[0].body, /40张主卡和8张士气/)
-  assert.match(h.preparationAction({ ...game, phase: 'Mulligan' }, false).anchor.selector, /confirm-mulligan/)
+  assert.equal(h.preparationAction({ ...game, phase: 'Mulligan' }, false).anchor.selector, '[data-tutorial-action="keep-all-mulligan"]')
 })
 check('final chapter has one introduction and no repeated reading gate for each attack', () => {
   assert.equal(h.finaleDialogue('finale-ready', game).length, 1)

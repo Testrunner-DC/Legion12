@@ -100,7 +100,7 @@ async function openingPage(baseUrl, viewport, values = {}, reducedMotion = 'no-p
   const context = await browser.newContext({ viewport, reducedMotion })
   const page = await context.newPage()
   page.on('pageerror', error => browserErrors.push({ type: 'pageerror', message: error.message }))
-  page.on('console', message => { if (message.type() === 'error') browserErrors.push({ type: 'console', message: message.text() }) })
+  page.on('console', message => { if (message.type() === 'error') browserErrors.push({ type: 'console', message: message.text(), url: message.location().url }) })
   page.on('requestfailed', request => browserErrors.push({ type: 'requestfailed', message: `${request.method()} ${request.url()} ${request.failure()?.errorText || ''}` }))
   await page.goto(`${baseUrl}?${query(values)}`, { waitUntil: 'domcontentloaded', timeout: 30000 })
   await page.waitForFunction(() => Boolean(window.__openingFixture), null, { timeout: 20000 })
@@ -464,7 +464,8 @@ try {
           await Promise.all(finite.map(animation => animation.finished.catch(() => {})))
         })
         assert.equal(await page.locator('.mulligan-stage .prompt-panel').count(), 0)
-        assert.match(await page.locator('.mulligan-stage header').innerText(), /你是先手[\s\S]*请确认调度的手牌/)
+        assert.match(await page.locator('.mulligan-stage header').innerText(), /我方先手[\s\S]*选择要换掉的手牌/)
+        assert.ok(await page.locator('.mulligan-stage .prompt-minimize').isVisible())
         assert.equal(await page.locator('[data-tutorial-mulligan-card]').count(), 5, 'fixture hand count was not rendered from game state')
         const mulliganPresentation = await page.locator('[data-tutorial-mulligan-card]').first().evaluate(node => {
           const style = getComputedStyle(node)
@@ -514,8 +515,9 @@ try {
           const rect = node.getBoundingClientRect()
           return { text: node.textContent?.trim(), left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height, disabled: node.disabled }
         }))
-        assert.deepEqual(actions.map(action => action.text), ['全部保留', '确认调度'])
-        assert.ok(actions.every(action => action.width >= 43.5 && action.height >= 43.5 && !action.disabled), JSON.stringify(actions))
+        assert.deepEqual(actions.map(action => action.text), ['全部保留', '换掉所选'])
+        assert.deepEqual(actions.map(action => action.disabled), [false, true], 'an empty swap must use the explicit keep-all action')
+        assert.ok(actions.every(action => action.width >= 43.5 && action.height >= 43.5), JSON.stringify(actions))
         assert.ok(actions.every(action => inside(action, visibleLayout.viewport) && inside(action, visibleLayout.overlay) && inside(action, visibleLayout.footer)), `mulligan actions escaped visible bounds: ${JSON.stringify({ actions, visibleLayout })}`)
         const firstCard = page.locator('[data-tutorial-mulligan-card]').first()
         const cardRects = []
@@ -561,7 +563,18 @@ try {
           const imageBox = node.querySelector('.l12-card-image')
           const image = node.querySelector('.l12-card-image__img')
           const state = node.querySelector('.prompt-card-candidate__state')
+          const name = node.querySelector('.prompt-card-candidate__name')
+          const badge = node.querySelector('.prompt-card-candidate__badge')
+          const marker = getComputedStyle(node, '::before')
+          const row = node.closest('.mulligan-card-row')
           if (!(imageBox instanceof HTMLElement) || !(image instanceof HTMLImageElement)) throw new Error('selected mulligan art missing')
+          if (!name || !state || !badge || !row) throw new Error('selected mulligan label or badge missing')
+          const cardStyle = getComputedStyle(node)
+          const liftY = new DOMMatrixReadOnly(cardStyle.transform).m42
+          // Pseudo-elements have no client rect. Check the corner mark in row-local
+          // coordinates so that the same test works on rotated mobile canvases.
+          const checkTop = node.offsetTop - row.scrollTop + liftY + parseFloat(marker.top)
+          const checkRight = node.offsetLeft - row.scrollLeft + node.offsetWidth - parseFloat(marker.right)
           const rect = element => {
             const value = element.getBoundingClientRect()
             return { left: value.left, top: value.top, right: value.right, bottom: value.bottom, width: value.width, height: value.height }
@@ -576,25 +589,39 @@ try {
           }
           return {
             selected: node.classList.contains('selected'), ariaPressed: node.getAttribute('aria-pressed'),
-            state: state?.textContent?.trim() || '', card: rect(node), imageBox: rect(imageBox), stateRect: state ? rect(state) : null,
-            filter: getComputedStyle(imageBox).filter, transform: getComputedStyle(node).transform,
-            liftY: new DOMMatrixReadOnly(getComputedStyle(node).transform).m42,
+            source: imageBox.dataset.source, name: name.textContent.trim(), label: node.getAttribute('aria-label'), nameDisplay: getComputedStyle(name).display,
+            state: state.textContent.trim(), stateDisplay: getComputedStyle(state).display,
+            card: rect(node), imageBox: rect(imageBox), badge: badge.textContent.trim(), badgeRect: rect(badge),
+            marker: marker.content, checkTop, checkRight, rowWidth: row.clientWidth,
+            outline: [cardStyle.outlineWidth, cardStyle.outlineStyle, cardStyle.outlineColor],
+            filter: getComputedStyle(imageBox).filter, transform: cardStyle.transform, liftY,
             imageComplete: image.complete, naturalWidth: image.naturalWidth, naturalHeight: image.naturalHeight,
             imageOpacity: Number.parseFloat(getComputedStyle(image).opacity), clippingAncestors,
           }
         })
         selectedPresentation.visualBounds = {
-          left: Math.min(selectedPresentation.card.left, selectedPresentation.imageBox.left - 9, selectedPresentation.stateRect?.left ?? Infinity),
-          top: Math.min(selectedPresentation.card.top, selectedPresentation.imageBox.top - 9, selectedPresentation.stateRect?.top ?? Infinity),
-          right: Math.max(selectedPresentation.card.right, selectedPresentation.imageBox.right + 9, selectedPresentation.stateRect?.right ?? -Infinity),
-          bottom: Math.max(selectedPresentation.card.bottom, selectedPresentation.imageBox.bottom + 9, selectedPresentation.stateRect?.bottom ?? -Infinity),
+          left: Math.min(selectedPresentation.card.left, selectedPresentation.imageBox.left - 9, selectedPresentation.badgeRect.left),
+          top: Math.min(selectedPresentation.card.top, selectedPresentation.imageBox.top - 9, selectedPresentation.badgeRect.top),
+          right: Math.max(selectedPresentation.card.right, selectedPresentation.imageBox.right + 9, selectedPresentation.badgeRect.right),
+          bottom: Math.max(selectedPresentation.card.bottom, selectedPresentation.imageBox.bottom + 9, selectedPresentation.badgeRect.bottom),
         }
         selectedPresentation.visualBounds.width = selectedPresentation.visualBounds.right - selectedPresentation.visualBounds.left
         selectedPresentation.visualBounds.height = selectedPresentation.visualBounds.bottom - selectedPresentation.visualBounds.top
         assert.equal(selectedPresentation.selected, true, JSON.stringify(selectedPresentation))
         assert.equal(selectedPresentation.ariaPressed, 'true', JSON.stringify(selectedPresentation))
         assert.match(selectedPresentation.state, /已选择/, JSON.stringify(selectedPresentation))
-        assert.match(selectedPresentation.filter, /grayscale\(0\.24\).*brightness\(0\.82\)/, JSON.stringify(selectedPresentation))
+        assert.ok(selectedPresentation.name && selectedPresentation.label?.includes(selectedPresentation.name), JSON.stringify(selectedPresentation))
+        assert.match(selectedPresentation.label, /换掉.*已选择/)
+        assert.equal(selectedPresentation.nameDisplay, selectedPresentation.source === 'placeholder' ? 'grid' : 'none',
+          'show the name only when the printed face is unavailable')
+        assert.equal(selectedPresentation.stateDisplay, 'none')
+        assert.equal(selectedPresentation.badge, '换掉')
+        assert.ok(inside(selectedPresentation.badgeRect, visibleLayout.cardRow), JSON.stringify(selectedPresentation))
+        assert.match(selectedPresentation.marker, /✓/)
+        assert.ok(selectedPresentation.checkTop >= -1 && selectedPresentation.checkRight <= selectedPresentation.rowWidth + 1,
+          'selected checkmark escaped the scrollable hand: ' + JSON.stringify(selectedPresentation))
+        assert.deepEqual(selectedPresentation.outline, ['2px', 'solid', 'rgb(244, 206, 121)'])
+        assert.equal(selectedPresentation.filter, 'none', JSON.stringify(selectedPresentation))
         assert.ok(selectedPresentation.transform !== 'none' && selectedPresentation.liftY <= -10,
           `selected mulligan card did not lift slightly: ${JSON.stringify(selectedPresentation)}`)
         assert.ok(selectedPresentation.imageComplete && selectedPresentation.naturalWidth > 0 && selectedPresentation.naturalHeight > 0 && selectedPresentation.imageOpacity > .95, JSON.stringify(selectedPresentation))
@@ -602,7 +629,10 @@ try {
         assert.ok(selectedPresentation.clippingAncestors.every(item => inside(selectedPresentation.visualBounds, item.rect)),
           `selected mulligan art, marker or glow crossed a clipping ancestor: ${JSON.stringify(selectedPresentation)}`)
         await page.screenshot({ path: path.join(screenshotRoot, `mulligan-${viewport.key}.png`) })
-        await page.locator('[data-tutorial-action="confirm-mulligan"]').click()
+        const swap = page.locator('[data-tutorial-action="confirm-mulligan"]')
+        assert.equal(await swap.innerText(), '换掉 1 张')
+        assert.ok(await swap.isEnabled())
+        await swap.click()
         const commands = await page.evaluate(() => window.__sentCommands)
         assert.ok(JSON.stringify(commands).includes(firstId), 'confirm mulligan did not submit the selected real hand card')
         return { visibleLayout, actions, cardRects, mulliganPresentation, hoveredImage, selectedPresentation, firstId, commandCount: commands.length }

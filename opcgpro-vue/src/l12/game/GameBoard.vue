@@ -1178,7 +1178,7 @@ function updateInspectorFloatRect() {
   const logicalHeight = inspectorAnchor.value.offsetHeight || rect.height
   const floatScale = logicalWidth > 0 ? rect.width / logicalWidth : 1
   inspectorFloatStyle.value = {
-    left: `${rect.left}px`,
+    left: props.game.phase === 'Mulligan' ? '1vw' : `${rect.left}px`,
     top: `${rect.top}px`,
     width: `${logicalWidth}px`,
     height: `${logicalHeight}px`,
@@ -1344,6 +1344,14 @@ watch(moraleDecision, decision => {
   mobileMoralePickerOpen.value = false
   mobileMoralePickerMinimized.value = false
   inlinePromptInfoOpen.value = false
+})
+// Keep a folded opening choice across clock ticks, never across games or hands.
+watch([() => props.game.matchId, () => props.game.phase, () => me.value.mulliganDone], () => {
+  mulliganIds.value = []
+})
+watch(() => props.game.phase === 'Mulligan' ? me.value.hand?.map(card => card.instanceId) : null, hand => {
+  if (hand && mulliganIds.value.some(id => !hand.includes(id)))
+    mulliganIds.value = mulliganIds.value.filter(id => hand.includes(id))
 })
 watch(controlledPlayerIndex, () => {
   selectedId.value = null
@@ -2179,7 +2187,10 @@ function selectionModeFor(playerIndex: number) {
 function selectHand(card: Card) {
   focusCard.value = card
   if (hasBlockingPrompt.value) return
-  if (props.game.phase === 'Mulligan') return toggle(mulliganIds.value, card.instanceId)
+  if (props.game.phase === 'Mulligan') {
+    if (!props.readOnly && !me.value.mulliganDone && !l12State.pendingAction) toggle(mulliganIds.value, card.instanceId)
+    return
+  }
   if (props.game.phase === 'Defense' && defenseTargetType.value === 'master') {
     if (masterDefense.value && !decisionLocked.value && handPlayableIds.value.includes(card.instanceId))
       toggle(defenseIds.value, card.instanceId)

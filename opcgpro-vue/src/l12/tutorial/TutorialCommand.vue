@@ -13,7 +13,7 @@ const goal = computed(() => {
     case 'preparation-ban': return ['禁用一张天灾', '禁用的天灾不会在本局出现。', '选一张想排除的天灾，确认选择。']
     case 'preparation-reveal': return ['查看公开天灾', '它们会影响你接下来的选择。', '读完牌面，确认继续。']
     case 'preparation-select': return ['选用一张天灾', '想想哪张天灾对你的阵容有利。', '点选后确认。']
-    case 'preparation-mulligan': return ['决定起手留哪些牌', '开局士气少，高费用的牌要等。', '选中想换的牌，再确认调度。也可全部保留。']
+    case 'preparation-mulligan': return ['决定起手留哪些牌', '开局士气少，高费用的牌要等。', '选中想换的牌，再点「换掉」。不换就点「全部保留」。']
     case 'command-open': return ['完成自己的首回合', '可用费用 ' + available + ' 点。先想想要不要派兵。',
       unit ? '可以打出' + unit.name + '，也可直接结束回合。' : '点「结束回合」，留牌等下回合。']
     case 'command-decide': return ['再做一次决定', '对手已行动。让军团登场、移动或进攻。',

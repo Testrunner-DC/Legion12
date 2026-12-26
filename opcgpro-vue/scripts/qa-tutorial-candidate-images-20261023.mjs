@@ -1082,7 +1082,7 @@ try {
       }
       if(state.phase==='Mulligan'&&!state.self.mulliganDone) {
         assert.equal(state.self.hand.length,6)
-        await tap(await visibleAction('confirm-mulligan'),'keep actual opening hand')
+        await tap(await visibleAction('keep-all-mulligan'),'keep actual opening hand')
       } else if(prompt) {
         preparationPrompts.push(prompt.kind)
         if(prompt.kind==='disaster-reveal') {
