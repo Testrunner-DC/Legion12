@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "20261227-perf-history-save",
+  "date": "2026-12-27",
+  "audience": "internal",
+  "reason": "等长历史更正保留完整校验，按差异块写回。按保存入口汇总已提交更正的次数和逻辑字节，未改变数据格式及玩家操作。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12ExperienceMetrics.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.PrivateDeckPersistence.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.StreamedCoreSnapshot.cs"
+  ]
+}
