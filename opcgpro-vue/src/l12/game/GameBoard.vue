@@ -313,6 +313,11 @@ type DiceReveal = ReturnType<typeof presentDice> & { sequence: number; text: str
 const diceReveal = ref<(DiceReveal & { animatedValues: number[]; settled: boolean }) | null>(null)
 const customDisasterSlot = ref<number | null>(null)
 const promptMinimized = ref(false)
+const activeCounter = computed(() => promptMinimized.value ? undefined : promptOverlayRef.value?.counter)
+watch(() => activeCounter.value?.card.instanceId, (id, previous) => {
+  if (id) focusCard.value = activeCounter.value?.card ?? null
+  else if (previous && focusCard.value?.instanceId === previous) focusCard.value = null
+})
 const responseTargetIds = ref<string[]>([])
 // 已声明效果的公开目标：按通行规则，效果选定对象后即为已知信息，
 // 对方在决定是否响应时必须在场面上看到这些对象的高亮（用户裁定 2026-12-11）。
@@ -1117,7 +1122,7 @@ watch(() => [props.game.phase, props.game.pendingDefense?.stage, props.game.turn
 // every presentation layer for most of a match - entry, tap and draw animations froze.
 const modalInspectorVisible = computed(() => Boolean(
   !mobileLandscapeViewport.value
-  && inspectorFocusCard.value
+  && inspectorFocusCard.value && !activeCounter.value
   && (graveyardPlayer.value !== null || masterPlayerIndex.value !== null || visiblePromptModal.value)
 ))
 const modalPresentationPaused = computed(() => Boolean(
@@ -2000,6 +2005,7 @@ function submitHandChoice(alternative = false) {
 function selectedHandIdsFor(playerIndex: number) {
   if (props.readOnly) return []
   if (!isControlledPlayer(playerIndex)) return []
+  if (activeCounter.value) return [activeCounter.value.card.instanceId]
   if (handPrompt.value) return handIds.value
   if (props.game.phase === 'Mulligan') return mulliganIds.value
   if (targetSource.value) return [targetSource.value.instanceId]
@@ -2012,6 +2018,7 @@ function playableHandIdsFor(playerIndex: number) {
 }
 function selectHandFor(playerIndex: number, card: Card) {
   if (props.readOnly) { focusCard.value = card; return }
+  if (isControlledPlayer(playerIndex) && promptOverlayRef.value?.pickCounter(card.instanceId)) return
   if (handPrompt.value?.playerIndex === playerIndex) return pickHandCard(card)
   if (isControlledPlayer(playerIndex)) selectHand(card)
   else focusCard.value = card
@@ -2038,6 +2045,7 @@ function slotFor(playerIndex: number, row: number, slot: number, card: Card | nu
     emit('gmPlacementResolved')
     return
   }
+  if (card && isControlledPlayer(playerIndex) && promptOverlayRef.value?.pickCounter(card.instanceId)) return
   if (isControlledPlayer(playerIndex)) ownSlot(row, slot, card)
   else enemySlot(row, slot, card)
 }
@@ -2455,7 +2463,7 @@ function statusTexts(card: Card) {
               :prompt-slot-ids="boardSlotTargetPlayerIndex === viewEnemy.playerIndex ? (boardSlotPrompt?.validChoices ?? []) : []"
               :attackable-ids="isControlledPlayer(viewEnemy.playerIndex) ? attackableIds : []" :response-playable-ids="isControlledPlayer(viewEnemy.playerIndex) ? responsePlayableIds : []"
               :damage-by-target="distribution?.byTarget"
-              :selected-target-ids="boardTargetIds" :public-target-ids="declaredPublicTargetIds" :response-target-ids="responseTargetIds" :decision-source-id="decisionSourceCard?.instanceId"
+              :selected-target-ids="boardTargetIds" :public-target-ids="declaredPublicTargetIds" :response-target-ids="responseTargetIds" :counter-choice="activeCounter?.card.instanceId" :counter-source="activeCounter?.source" :decision-source-id="decisionSourceCard?.instanceId"
               :can-activate-osiris="isControlledPlayer(viewEnemy.playerIndex) && canActivateOsiris"
               :osiris-victory-disabled-reason="osirisVictoryDisabledReason"
               :combat-attacker-id="combat?.attackerOwner.playerIndex === viewEnemy.playerIndex ? combat.attacker.instanceId : null"
@@ -2569,7 +2577,7 @@ function statusTexts(card: Card) {
               :prompt-slot-ids="boardSlotTargetPlayerIndex === viewMe.playerIndex ? (boardSlotPrompt?.validChoices ?? []) : []"
               :attackable-ids="isControlledPlayer(viewMe.playerIndex) ? attackableIds : []" :response-playable-ids="isControlledPlayer(viewMe.playerIndex) ? responsePlayableIds : []"
               :damage-by-target="distribution?.byTarget"
-              :selected-target-ids="boardTargetIds" :public-target-ids="declaredPublicTargetIds" :response-target-ids="responseTargetIds" :decision-source-id="decisionSourceCard?.instanceId" :payment-choice-ids="readOnly ? undefined : paymentChoiceIds" :payment-selected-ids="mobileLandscapeViewport ? selectedPaymentIds : paymentResourceIds" :mobile-morale-picker="mobileMoralePickerEnabled"
+              :selected-target-ids="boardTargetIds" :public-target-ids="declaredPublicTargetIds" :response-target-ids="responseTargetIds" :counter-choice="activeCounter?.card.instanceId" :counter-source="activeCounter?.source" :decision-source-id="decisionSourceCard?.instanceId" :payment-choice-ids="readOnly ? undefined : paymentChoiceIds" :payment-selected-ids="mobileLandscapeViewport ? selectedPaymentIds : paymentResourceIds" :mobile-morale-picker="mobileMoralePickerEnabled"
               :can-activate-osiris="isControlledPlayer(viewMe.playerIndex) && canActivateOsiris"
               :osiris-victory-disabled-reason="osirisVictoryDisabledReason"
               :combat-attacker-id="combat?.attackerOwner.playerIndex === viewMe.playerIndex ? combat.attacker.instanceId : null"
@@ -2632,7 +2640,7 @@ function statusTexts(card: Card) {
               :side="mobileClockSeat === viewMe.playerIndex ? 'my' : 'opponent'"
               :active="game.activePlayer === mobileClockSeat" :phase="game.phase" :ranked-clock="l12State.rankedClock" />
           </section></BattleDockPortal>
-          <BattleStackBar v-if="!mobileLandscapeViewport" :stack="game.effectStack ?? []" :names="logPlayerNames" :you="game.you" />
+          <BattleStackBar v-if="!mobileLandscapeViewport && !activeCounter" :stack="game.effectStack ?? []" :names="logPlayerNames" :you="game.you" />
           <section ref="recordPanel" class="grand-panel log-panel record-log"><h3>对局记录</h3>
             <BattleEventLog :first-player="logFirstPlayer" :pending-combat-id="pendingCombatId" :key="logPerspective" :events="game.recentEvents ?? []" :you="game.you" :names="logPlayerNames" :neutral-view="neutralLogView" @focus="focusCard = $event" />
           </section>
@@ -2901,7 +2909,7 @@ function statusTexts(card: Card) {
       </Teleport>
       <BattleDockPortal lane="context"><button v-if="mobileLandscapeViewport && boardControlMinimized && (gmPlacement || boardTargetPrompt || boardSlotPrompt || resourceSelectionPrompt || handPrompt)" class="board-control-restore" type="button" :data-tutorial-action="resourceSelectionPrompt ? 'restore-payment' : undefined" :aria-label="gmPlacement ? '恢复 GM 登场位置选择' : minimizedBoardTask" :title="gmPlacement ? '恢复 GM 登场位置选择' : minimizedBoardTask" @click="boardControlMinimized = false">{{ gmPlacement ? '恢复 GM 选择' : minimizedBoardTask }}</button></BattleDockPortal>
       <PromptOverlay v-if="replayPromptOverlayMounted" :game="game" :read-only="readOnly" :suppressed-prompt-id="activeBoardPromptId" :suppressed-prompt-ids="activeBoardPromptIds" :source-busy="!!decisionSourceCard && presentationVisualOwnerKeys.has(decisionSourceCard.instanceId)" :suppress-defense-wait="Boolean(combat)" :mulligan-selected-ids="mulliganIds" :busy="l12State.pendingAction" :inspector-visible="modalInspectorVisible" :mobile-layout="mobileLandscapeViewport" :passive-wait-target="passiveWaitTarget"
-        ref="promptOverlayRef" :dock-host="recordPanel" :dock-scale="scale"
+        ref="promptOverlayRef" @inspect-response="focusCard = $event; mobileInspectorOpen = true" :dock-host="recordPanel" :dock-scale="scale"
         @focus-card="focusCard = $event" @auto-focus-card="promptAutoFocusCard = $event" @mulligan-toggle="toggle(mulliganIds, $event)" @mulligan-confirm="freeCommand('mulligan')" @mulligan-keep-all="keepAllMulligan" @minimized-change="promptMinimized = $event" @response-targets-change="responseTargetIds = $event" />
     </div>
   </div>

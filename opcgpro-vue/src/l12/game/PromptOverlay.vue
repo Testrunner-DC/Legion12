@@ -13,6 +13,8 @@ import { canInlineConfirm } from './effectDecisionInline'
 import { l12AnimationDuration } from '../audioPreferences'
 import { gameAction, l12State, sandboxAction } from '../net'
 import CardImage from '../CardImage.vue'
+import CounterDock from './CounterDock.vue'
+import { responseDecision } from './board/responseDecision'
 import LibrarySearch from './LibrarySearch.vue'
 import GraveyardSelectionPanel from './GraveyardSelectionPanel.vue'
 import { graveyardSelection } from './graveyardSelection'
@@ -46,6 +48,7 @@ const emit = defineEmits<{
   mulliganConfirm: []
   mulliganKeepAll: []
   focusCard: [card: Card]
+  inspectResponse: [card: Card]
   autoFocusCard: [card: Card | null]
   minimizedChange: [minimized: boolean]
   responseTargetsChange: [ids: string[]]
@@ -122,6 +125,25 @@ function currentValidSelection(values = selected.value) {
   return values.filter((choice, index) => valid.has(choice) && values.indexOf(choice) === index)
 }
 const activeSelected = computed(() => currentValidSelection())
+const counterHost = computed(() => props.mobileLayout ? mobileDock?.context : props.dockHost)
+const counter = computed(() => {
+  const p = prompt.value
+  if (!counterHost.value || !visible.value || !p || props.readOnly || p.playerIndex !== sandboxActorIndex.value
+    || (p.kind !== 'response' && p.kind !== 'response-target')) return
+  return responseDecision(props.game, p, activeSelected.value[0])
+})
+function pickCounter(id: string) {
+  const model = counter.value
+  if (!model || minimized.value || props.busy || l12State.pendingAction) return false
+  if (model.targeting ? !model.layers.some(row => row.id === id) : !model.cards.some(item => item.card.instanceId === id)) return false
+  selected.value = [id]
+  return true
+}
+function submitCounter(id: string) {
+  const model = counter.value
+  if (!model || minimized.value || props.busy || l12State.pendingAction || (id !== model.exit && id !== model.choice)) return
+  resolveChoice(id)
+}
 const hoveredChoice = ref<string | null>(null)
 const minimized = ref(false)
 const libraryView = ref<InstanceType<typeof LibrarySearch>>()
@@ -159,11 +181,13 @@ let focusBeforePrompt: HTMLElement | null = null
 async function minimizePrompt() {
   minimized.value = true
   await nextTick()
-  expandButton.value?.focus()
+  if (counter.value) counterHost.value?.querySelector<HTMLElement>('.counter-restore')?.focus()
+  else expandButton.value?.focus()
 }
 async function expandPrompt() {
   minimized.value = false
   await nextTick()
+  if (counter.value) counterHost.value?.querySelector<HTMLElement>('.counter-fold')?.focus()
   document.querySelector<HTMLElement>('.l12-prompt-overlay :is(.prompt-minimize,.library-fold,.grave-fold)')?.focus()
 }
 // Give the dialog a neutral starting point. Focusing an option here would preview it.
@@ -1045,6 +1069,7 @@ const dockStyle = computed(() => {
 function measurePromptDock() {
   const host = props.dockHost
   dockRect.value = null
+  if (counter.value) { dockReason.value = 'response'; return }
   if (graveSearch.value) { dockReason.value = 'grave-card'; return }
   if (librarySearch.value) { dockReason.value = 'library-search'; return }
   if (!promptDockPrototype) { dockReason.value = 'prototype-off'; return }
@@ -1086,7 +1111,7 @@ watch([dockActive, choicePanel, dockOptions, () => prompt.value?.promptId], (_, 
   observer.observe(panel)
   cleanup(() => observer.disconnect())
 }, { flush:'post' })
-defineExpose({ measurePromptDock })
+defineExpose({ measurePromptDock, counter, pickCounter })
 watch([prompt, visible, minimized, () => props.mobileLayout, () => props.inspectorVisible, () => props.dockHost],
   measurePromptDock, { flush: 'post', immediate: true })
 watch(() => props.dockHost, (host, _, cleanup) => {
@@ -1333,9 +1358,14 @@ function kindLabel() {
       <div v-if="initiativeResolutionMessage" class="initiative-resolution-message" role="status" aria-live="polite">{{ initiativeResolutionMessage }}</div>
     </Transition>
   </Teleport>
+  <Teleport v-if="counter && counterHost && prompt" :to="counterHost">
+    <CounterDock :key="decisionKey(prompt)" :model="counter" :prompt="prompt" :mobile="!!mobileLayout"
+      :folded="minimized" :busy="busy || l12State.pendingAction" @fold="minimizePrompt" @restore="expandPrompt"
+      @pick="pickCounter" @submit="submitCounter" @inspect="emit('inspectResponse', counter.card)" />
+  </Teleport>
   <Teleport :to="mobileLayout && minimized && mobileDock?.context && !passiveWaiting ? mobileDock.context : passiveWaiting && passiveWaitTarget ? passiveWaitTarget : landscapeTeleportTarget()">
     <Transition name="decision" @before-leave="retireDecision">
-    <div v-if="visible" class="l12-prompt-overlay" :data-tutorial-prompt-id="prompt?.promptId" :data-inline-confirm="inlineConfirm ? 'true' : 'false'" :data-tutorial-prompt-kind="prompt?.kind"
+    <div v-if="visible && !counter" class="l12-prompt-overlay" :data-tutorial-prompt-id="prompt?.promptId" :data-inline-confirm="inlineConfirm ? 'true' : 'false'" :data-tutorial-prompt-kind="prompt?.kind"
       :style="dockActive ? dockStyle : undefined" @scroll.capture="onCardStripScroll" @wheel="onCardStripWheel"
       @pointerdown="onCardStripPointerDown" @pointermove="onCardStripPointerMove" @pointerup="endCardStripPointer" @pointercancel="endCardStripPointer"
       :data-prompt-dock-reason="dockReason" :class="{ 'collection-overlay': librarySearch || graveSearch, 'dock-left': dockActive, 'brief-decision': inlineConfirm && (dockActive || mobileLayout), 'inline-confirm': inlineConfirm, preparation: isPreparation, initiative: isInitiative, 'disaster-choice': isDisasterChoice, 'information-confirm': isInfoConfirm, waiting: !isInitiative && (waitingPrompt || (isMulliganPhase && !isMulligan)), 'passive-waiting': passiveWaiting, minimized: minimized && !passiveWaiting, 'inspector-active': inspectorVisible || reservePlacementDetailSpace || reserveMulliganDetailSpace, 'mobile-safe-overlay': mobileLayout && !passiveWaiting }">

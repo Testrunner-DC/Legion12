@@ -576,6 +576,111 @@ try {
     assert(!await sentChoice(page))
     passed++
   }
+  for (const [width,height] of [[1440,810],[844,390],[568,320],[390,844]]) {
+    const mobile = width < 1000
+    await page.setViewportSize({width,height})
+    const dock = page.locator('.counter-dock')
+    const submit = dock.locator('.counter-confirm')
+    const fold = dock.locator('.counter-fold')
+    const pick = id => dock.locator('[data-tutorial-choice="'+id+'"]').click()
+    const project = ({many=false,target=false,hand=false}={})=>{
+      const game=window.__l12State.game, [self,other]=game.players
+      game.activePlayer=1
+      const card=(id,name,i)=>({...self.field[1][i],instanceId:'reply-'+i,cardId:id,cardType:'tactic',name,hidden:true,identityKnown:true,imageUrl:undefined,subType:'反击',troops:0,baseTroops:0})
+      const first=card('S01-0018','落穴陷阱',1)
+      self.field[1][1]=first
+      if(many)self.field[1][2]=card('S01-0019','伏击',2)
+      const source=other.field[0][0]
+      const make=(id,c)=>({stackItemId:id,sourceInstanceId:c.instanceId,sourceName:c.name,sourceCardId:c.cardId,controller:1,trigger:'enter',text:'从士气牌库追加一张士气。',targets:[],publicTargetLabels:[],negated:false})
+      const stack=[make('effect-1',source)]
+      if(many||target)stack.push(make('effect-2',other.field[1][1]))
+      const text=stack.map(i=>'对手使用〈'+i.sourceName+'〉\n时点：登场时\n'+i.text+'\n是否响应？').join('\n\n')
+      game.effectStack=stack
+      const validChoices=target?['effect-1','effect-2','cancel']:['reply-1',...(many?['reply-2']:[]),...(hand?[self.hand[0].instanceId]:[]),'pass']
+      const data=target?{responseId:first.instanceId,cancel:'取消发动'}:{choiceMode:'instant',responseTargetIds:'[]'}
+      for(const item of stack)data[item.stackItemId]='对手使用〈'+item.sourceName+'〉\n'+item.text
+      game.prompts=[{promptId:target?'counter-target':'counter',playerIndex:0,kind:target?'response-target':'response',text:target?'选择本次响应的效果对象':text,validChoices,minChoose:1,maxChoose:1,data,choiceLabels:{pass:'不响应',cancel:'取消发动'},createdRevision:1,controller:0,step:1,presentation:{title:'是否响应',situation:text,instruction:'请选择1张可响应的卡牌，或选择“不响应”。'}}]
+      game.revision++
+      return {source:source.instanceId,hand:self.hand[0].instanceId}
+    }
+    async function createResponse(opts = {}) {
+      await open(page,'canvas=1&field=full&board-target=1',mobile)
+      const result = await page.evaluate(project,opts)
+      await dock.waitFor()
+      return result
+    }
+    const checkActions = async () => {
+      await checkBounds(page,'.counter-confirm',width,height)
+      assert(await submit.evaluate(el => {
+        const rect = el.getBoundingClientRect()
+        return el.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2))
+      }),'confirmation must not be clipped '+width)
+    }
+    await createResponse()
+    await checkActions()
+    assert.equal(await page.locator('.counter-source').count(),1)
+    assert.equal(await page.locator('.counter-picked').count(),1)
+    assert.equal(await page.locator('.l12-prompt-overlay .prompt-choice-panel').count(),0)
+    await dock.locator('header button').first().click()
+    assert.match(await dock.locator('.declaration').innerText(),/从士气牌库/)
+    await page.keyboard.press('Escape')
+    await dock.locator('.counter-restore').click()
+    assert(!await sentChoice(page))
+    await pick('pass')
+    assert.deepEqual((await sentChoice(page))?.cardInstanceIds,['pass'])
+    passed++
+    const { hand } = await createResponse({many:true,hand:true})
+    await checkActions()
+    await page.locator('.my-half .formation-slot.counter-ready').last().click()
+    assert.equal(await dock.locator('[aria-pressed=true]').getAttribute('data-tutorial-choice'),'reply-2')
+    await fold.click()
+    await dock.locator('.counter-restore').click()
+    assert.equal(await dock.locator('[aria-pressed=true]').getAttribute('data-tutorial-choice'),'reply-2')
+    assert(!await sentChoice(page))
+    await submit.click()
+    assert.deepEqual((await sentChoice(page))?.cardInstanceIds,['reply-2'])
+    assert.equal((await sentChoice(page))?.promptId,'counter')
+    passed++
+    await createResponse({hand:true})
+    await page.locator('.hand-card-wrap[data-flip-id="'+hand+'"]').first().click()
+    assert.equal(await dock.locator('[aria-pressed=true]').getAttribute('data-tutorial-choice'),hand)
+    assert(!await sentChoice(page))
+    await submit.click()
+    assert.deepEqual((await sentChoice(page))?.cardInstanceIds,[hand])
+    passed++
+    await createResponse({target:true})
+    assert(await submit.isDisabled())
+    assert.deepEqual(await dock.locator('.order').allTextContents(),['2','1'])
+    await page.evaluate(() => {
+      const g=window.__l12State.game
+      g.effectStack[0].publicTargetLabels=['我方军团']
+      g.prompts[0].data['effect-1:responseTargetIds']=JSON.stringify([g.players[0].field[0][1].instanceId])
+      g.prompts[0].data['effect-1:responsePaidCostSummary']='弃置1张手牌'
+    })
+    assert.match(await dock.innerText(),/我方军团/)
+    assert.match(await dock.innerText(),/弃置1张手牌/)
+    await pick('effect-1')
+    assert.equal(await page.locator('.formation-slot.response-target').count(),1)
+    assert.equal(await page.locator('.counter-source').count(),1)
+    assert(!await sentChoice(page))
+    await checkActions()
+    await submit.click()
+    assert.deepEqual((await sentChoice(page))?.cardInstanceIds,['effect-1'])
+    assert.equal((await sentChoice(page))?.promptId,'counter-target')
+    passed++
+    await createResponse({target:true})
+    await pick('cancel')
+    assert.deepEqual((await sentChoice(page))?.cardInstanceIds,['cancel'])
+    passed++
+    await createResponse({many:true})
+    await pick('reply-2')
+    await page.evaluate(() => { window.__l12State.game.prompts[0].validChoices=['reply-1','pass'] })
+    assert.match(await dock.innerText(),/落穴陷阱/)
+    await page.evaluate(() => {window.__l12State.game.players[0].field[1][1].identityKnown=false})
+    await dock.waitFor({state:'detached'})
+    assert(!await sentChoice(page))
+    passed++
+  }
   console.log(JSON.stringify({ status: 'passed', cases: passed, viewports }))
 } finally {
   await browser.close()

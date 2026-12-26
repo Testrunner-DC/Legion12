@@ -249,6 +249,7 @@ function fixture({ owner = 0, mobile = false, initial = frame(1, [], owner) } = 
     mobileTrialAbilityMinimized: ref(false), selectedId: ref(null), mode: ref('play'), playArmed: ref(false),
     defenseIds: ref([]), supportIds: ref([]), inlinePromptInfoOpen: ref(false), closeMobileTrialAbility() {} }
   board.handPrompt = ref(null)
+  board.activeCounter = ref(null)
   board.mobileInspectorOpen = value('board', 'mobileInspectorOpen', board)
   const coordinator = createPresentationSequenceCoordinator(undefined, undefined, () => board.presentationReservationEpoch.value++)
   board.cardPresentationCoordinator = coordinator
@@ -273,7 +274,7 @@ function fixture({ owner = 0, mobile = false, initial = frame(1, [], owner) } = 
       if (type === 'minimizedChange') board.promptMinimized.value = value
     }, cardObjectFor: id => [...props.game.players.flatMap(p => p.hand), ...props.game.players.flatMap(p => p.field.flat())]
       .find(c => c?.instanceId === id) ?? null,
-    minimized: ref(false), selected: ref([]), hoveredChoice: ref(null), placementTop: ref([]), placementBottom: ref([]),
+    counter: ref(null), minimized: ref(false), selected: ref([]), hoveredChoice: ref(null), placementTop: ref([]), placementBottom: ref([]),
     placementSelected: ref(null), draggedChoice: ref(null), placementOrder: ref([]), expandButton: ref(null),
     sendAction: (command, actor) => sent.push({ command, actor }), isPureEffectDecision: ref(false),
     declineChoices: new Set(['no', 'mode:none', 'skip', 'pass', 'decline', 'cancel', 'refuse']),
@@ -305,7 +306,7 @@ function fixture({ owner = 0, mobile = false, initial = frame(1, [], owner) } = 
   const setupRoleLabels = value('overlay', 'setupRoleLabels', { computed, props: overlayProps, setupRoleLabel })
   // The overlay root publishes the D1 inline-confirm verdict; the harness mirrors the
   // template contract, so it must supply the same binding.
-  const view = { ...overlay, librarySearch: null, graveSearch: null, inlineConfirm: false, primaryChoices: computed(() => overlay.prompt.value?.validChoices ?? []),
+  const view = { ...overlay, librarySearch: null, graveSearch: null, counter: null, inlineConfirm: false, primaryChoices: computed(() => overlay.prompt.value?.validChoices ?? []),
     game: computed(() => props.game), setupClockPlayerIndex: owner, setupRoleLabel, setupRoleLabels,
     promptTitle: '合成响应', overlayTitle: '合成响应', minimizedTask: '展开响应', minimizedButtonText: '展开',
     autoCloseMessage: '', isPreparation: false, isInitiative: false, isDisasterChoice: false,

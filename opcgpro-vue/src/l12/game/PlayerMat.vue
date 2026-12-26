@@ -47,6 +47,8 @@ const props = defineProps<{
   decisionSourceId?: string
   masterTargetable?: boolean
   attackableIds?: string[]
+  counterChoice?: string
+  counterSource?: string
   responsePlayableIds?: string[]
   selectionMode?: boolean
   promptSlotIds?: string[]
@@ -294,6 +296,7 @@ function isBattlefieldLegionCard(card: Card) {
 }
 function counterState(card: Card | null) {
   if (!canShowCardFace(card)) return ''
+  if (card && (props.counterChoice === card.instanceId || (props.counterChoice && props.responsePlayableIds?.includes(card.instanceId)))) return 'counter-ready'
   if (card?.hidden && card.identityKnown) return 'hidden-dormant'
   if (props.side !== 'my' || !isCounterTactic(card) || !card?.hidden) return ''
   return props.responsePlayableIds?.includes(card.instanceId) ? 'counter-ready' : 'counter-dormant'
@@ -627,6 +630,8 @@ onBeforeUnmount(() => {
               source: isSelected(player.field[row][slot]?.instanceId),
               'combat-attacker': isCombatCard(player.field[row][slot], combatAttackerId),
               'combat-target': isCombatCard(player.field[row][slot], combatTargetId),
+              'counter-source': counterSource && counterSource === player.field[row][slot]?.instanceId,
+              'counter-picked': counterChoice && counterChoice === player.field[row][slot]?.instanceId,
               'response-target': isResponseTarget(player.field[row][slot]),
               'decision-source': decisionSourceId && player.field[row][slot]?.instanceId === decisionSourceId,
               // 已声明效果的公开目标：对方在决定是否响应时必须能看到高亮（用户裁定 2026-12-11）。
@@ -831,6 +836,9 @@ onBeforeUnmount(() => {
 .resource-zone{grid-column:4;grid-row:1/-1;display:flex;box-sizing:border-box;width:132px;max-width:132px;align-self:center;justify-self:start;flex-direction:column;gap:7px}.resource-faction-action,.resource-morale-summary,.resource-morale-stack{box-sizing:border-box;width:132px;max-width:132px;flex:none}.resource-faction-action{order:1;justify-self:start}.resource-morale-summary{order:2;display:grid;grid-template-columns:56px 76px;height:34px;align-items:stretch}.resource-morale-stack{order:3}.side-opponent .resource-morale-stack{order:1;flex-wrap:wrap-reverse;align-content:flex-end}.side-opponent .resource-morale-summary{order:2}.side-opponent .resource-faction-action{order:3}.resource-morale-label{display:grid;box-sizing:border-box;min-width:56px;height:34px;place-items:center;padding:0 5px;border:1px solid color-mix(in srgb,var(--resource-accent,#d2c8a5) 48%,#5b625f);border-right:0;background:rgba(7,10,11,.64);color:#d2d4cf;font-size:var(--l12-board-copy,13px);font-weight:900;letter-spacing:.08em;line-height:1;white-space:nowrap}.resource-morale-count{box-sizing:border-box;width:76px;max-width:76px;justify-self:stretch;margin:0}.resource-morale-stack{display:flex;min-height:46px;flex-flow:row wrap;align-content:flex-start;align-items:center;justify-content:flex-start;gap:6px;padding:5px 5px;border:1px solid color-mix(in srgb,var(--resource-accent,#d2c8a5) 38%,#454c49);background:linear-gradient(145deg,rgba(19,23,23,.78),rgba(5,8,9,.62));box-shadow:inset 3px 0 color-mix(in srgb,var(--resource-accent,#d2c8a5) 65%,transparent)}
 .formation-slot.combat-attacker{box-shadow:none!important}
 .formation-slot.combat-target,.mini-master.combat-target{z-index:8;border-color:#e0b85a!important;box-shadow:0 0 0 3px #e0b85a,0 0 24px rgba(224,184,90,.7)!important}
+.formation-slot.counter-source {outline:2px solid #ec8876;outline-offset:-2px;box-shadow:inset 0 0 16px #b14f4055}
+.formation-slot.counter-picked {outline:2px solid #f4cb7f;outline-offset:-2px;background:#ffcf6717}
+.formation-slot.counter-ready.counter-picked :deep(.card-tile) {filter:none;box-shadow:0 0 0 2px #f4cb7f,0 0 16px #f4cb7f55}
 .formation-slot.response-target{z-index:8;border-color:#e0b85a!important;box-shadow:0 0 0 3px #e0b85a,0 0 24px rgba(224,184,90,.7)!important}.morale-orb.response-target{z-index:2;border-color:#e0b85a!important;box-shadow:0 0 0 3px #e0b85a,0 0 18px rgba(224,184,90,.7)!important}
 .formation-slot.combat-target :deep(.card-tile),.mini-master.combat-target{animation:l12-combat-target-cue .3s ease-out both}.card-power{transition:background-color .16s,color .16s,filter .16s}
 @keyframes l12-combat-target-cue{0%,100%{filter:none}45%{filter:brightness(1.22)}}

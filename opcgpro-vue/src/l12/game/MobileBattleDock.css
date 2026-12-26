@@ -84,20 +84,20 @@ html[data-l12-mobile=true],
 }
 #l12-landscape-teleports .mobile-battle-dock :is(.card-context-actions,.l12-actions) { grid-template-columns:minmax(0,1fr); }
 #l12-landscape-teleports .mobile-battle-dock :is(.board-target-controls,.board-mode-hint) { grid-template-columns:minmax(0,1fr); }
-#l12-landscape-teleports .mobile-battle-dock__context:has(> :is(.board-target-controls,.card-context-actions)) {
+#l12-landscape-teleports .mobile-battle-dock__context:has(> :is(.board-target-controls,.card-context-actions,.counter-dock:not(.folded))) {
   /* Expanded direct choices own the context lane. The record entry returns as
      soon as the task is minimized, so no action has to start outside the clip. */
   padding-top:0;
 }
-#l12-landscape-teleports .mobile-battle-dock__context:has(> :is(.board-target-controls,.card-context-actions)) > .mobile-record-trigger {
+#l12-landscape-teleports .mobile-battle-dock__context:has(> :is(.board-target-controls,.card-context-actions,.counter-dock:not(.folded))) > .mobile-record-trigger {
   display:none !important;
 }
-#l12-landscape-teleports .mobile-battle-dock:has(> .mobile-battle-dock__context > :is(.board-target-controls,.card-context-actions)) > .mobile-battle-dock__primary .action-actor-badge {
+#l12-landscape-teleports .mobile-battle-dock:has(> .mobile-battle-dock__context > :is(.board-target-controls,.card-context-actions,.counter-dock:not(.folded))) > .mobile-battle-dock__primary .action-actor-badge {
   /* A direct choice already communicates whose action it is. Releasing only
      this repeated label keeps the primary action itself available. */
   display:none !important;
 }
-#l12-landscape-teleports .mobile-battle-dock:has(> .mobile-battle-dock__context > :is(.board-target-controls,.card-context-actions)) > .mobile-battle-dock__primary:not(:has(button)) {
+#l12-landscape-teleports .mobile-battle-dock:has(> .mobile-battle-dock__context > :is(.board-target-controls,.card-context-actions,.counter-dock:not(.folded))) > .mobile-battle-dock__primary:not(:has(button)) {
   display:none;
 }
 #l12-landscape-teleports .mobile-battle-dock .board-target-controls {
@@ -514,4 +514,25 @@ html[data-l12-mobile=true] #l12-landscape-teleports .mobile-morale-overlay heade
 }
 html[data-l12-mobile=true] #l12-landscape-teleports .mobile-morale-overlay .mobile-morale-choice.selected::after {
   right:0; bottom:0; border-radius:0;
+}
+
+#l12-landscape-teleports .mobile-battle-dock .counter-dock button {
+  font-size:12px !important;padding:2px;min-height:32px;
+}
+#l12-landscape-teleports .mobile-battle-dock .counter-dock header button {
+  border:0;background:none;color:#ecc98d;white-space:nowrap;
+}
+#l12-landscape-teleports .mobile-battle-dock .counter-dock .counter-detail {
+  background:none;color:#80d9d9;border:0;min-height:24px;text-align:left;overflow:hidden;
+}
+#l12-landscape-teleports .mobile-battle-dock .counter-dock footer button {min-height:40px}
+#l12-landscape-teleports .mobile-battle-dock .counter-dock .counter-confirm {
+  background:#75d5d4;color:#0a1b20;border-color:#9ce4e3;
+}
+#l12-landscape-teleports .mobile-battle-dock .counter-dock button[aria-pressed=true] {
+  color:#ffdf9c;background:#3e331f;
+}
+
+#l12-landscape-teleports .mobile-battle-dock .counter-dock .counter-preview {
+  padding:0;border:0;background:transparent;
 }
