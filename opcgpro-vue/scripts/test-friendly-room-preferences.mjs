@@ -79,9 +79,40 @@ check('current scope restore and first late default preserve stored or manual mo
   assert.ok(page.includes('friendlyDisasterModeChosen = saved !== undefined'))
   assert.ok(page.includes('disasterMode: friendlyDisasterModeChosen ? roomOptions.value.disasterMode'))
 })
+const roomActions = page.slice(page.indexOf('function saveRoomRules()'), page.indexOf('async function onJoin()'))
+const submission = ts.transpileModule(`
+export async function submit(mode, variant, host, wide, enabled) {
+  const sent = []
+  const options = { matchModeId:'friendly', disasterMode:mode, spectating:'public', handVisibility:'request', useCardRestrictions:false, variantId:variant }
+  const roomOptions = { value: options }, editableRoomOptions = { value: options }
+  const isRoomHost = {value:host}, variantsEnabled = {value:enabled}, wideScreen = {value:wide}
+  const createVariantMode = {value:variant}, createVariantSelected = {value:variant !== 'standard'}
+  const l12State = {room:{variant:{revision:12}}}
+  const operationsAllowed = () => true, ensureConnected = async () => true
+  const createRoom = value => sent.push({type:'createRoom', value})
+  const updateRoomOptions = value => sent.push({type:'updateRoomOptions', value})
+  ${roomActions}
+  saveRoomRules()
+  await onCreate()
+  return { sent, options }
+}`, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } })
+const { submit } = await import('data:text/javascript;base64,' + Buffer.from(submission.outputText).toString('base64'))
+for (const mode of ['all', 'random', 'season', 'none']) {
+  const {sent, options} = await submit(mode, 'standard', true, false, true)
+  assert.deepEqual(sent, [{type:'updateRoomOptions',value:{...options,seatRevision:12}}, {type:'createRoom',value:options}])
+  assert.equal(options.disasterMode, mode)
+  const guest = await submit(mode, 'standard', false, true, true)
+  assert.deepEqual(guest.sent.map(r => r.type), ['createRoom'])
+  for (const variant of ['fury','doubleDragon','deity']) {
+    assert.deepEqual((await submit(mode, variant, true, false, true)).sent, [])
+    const room = await submit(mode, variant, true, true, true)
+    const value = {...room.options, disasterMode: mode === 'season' ? 'season' : 'all'}
+    assert.deepEqual(room.sent, [{type:'updateRoomOptions',value:{...value,seatRevision:12}}, {type:'createRoom',value}])
+    assert.equal(room.options.disasterMode, mode)
+  }
+}
+
 check('original room submission and prepare rule paths have no preference protocol', () => {
-  assert.ok(page.includes('function saveRoomRules() { if (isRoomHost.value) updateRoomOptions(editableRoomOptions.value) }'))
-  assert.ok(page.includes('createRoom(roomOptions.value)'))
   const net = fs.readFileSync(path.join(front, 'src/l12/net.ts'), 'utf8')
   assert.ok(net.includes("send({ type: 'createRoom', options })")); assert.ok(net.includes("send({ type: 'updateRoomOptions', options })"))
   assert.equal(net.includes('friendlyRoomPreferences'), false)

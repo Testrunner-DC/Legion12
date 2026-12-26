@@ -21,6 +21,19 @@ const emit = defineEmits<{
 }>()
 
 const openArmor = ref<number | null>(null)
+const openPlayer = ref<number | null>(null)
+const inspected = computed(() => openPlayer.value === null ? null : props.game.players[openPlayer.value])
+function inspect(seat: number) {
+  const next = seat !== openPlayer.value
+  closeLayers()
+  if (next) openPlayer.value = seat
+}
+function toggleArmor(side: number) {
+  const next = side !== openArmor.value
+  closeLayers()
+  if (next) openArmor.value = side
+}
+watch(() => [props.seat, props.game.matchId], () => closeLayers())
 const openComm = ref(false)
 const variant = computed(() => props.game.variant)
 const teams = computed(() => {
@@ -71,6 +84,7 @@ function selectSeat(player: number) {
 }
 function closeLayers() {
   openArmor.value = null
+  openPlayer.value = null
   openComm.value = false
 }
 function onKey(e: KeyboardEvent) {
@@ -91,13 +105,18 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         <span class="hp" :title="`队伍生命 ${hp(t).hp}/${hp(t).maxHp}`">血量 {{ hp(t).hp }}/{{ hp(t).maxHp }}</span>
         <span v-if="city(t.players[0]?.index ?? -1)" class="city">
           <span v-if="city(t.players[0]?.index ?? -1)" class="city-icon" :title="`主城 ${city(t.players[0]?.index ?? -1)}`"><slot name="card" :cardId="city(t.players[0]?.index ?? -1) || ''" /></span>
-          <button type="button" class="mini" :aria-expanded="openArmor === t.id" @click="openArmor = openArmor === t.id ? null : t.id">
+          <button type="button" class="mini" :aria-expanded="openArmor === t.id" @click="toggleArmor(t.id)">
             {{ cities[t.players[0]?.index ?? -1]?.tapped ? '已休整' : '主城' }} · 城甲 {{ armor(t.players[0]?.index ?? -1).length }} ▾
           </button>
         </span>
       </div>
       <div class="seats">
-        <button v-for="s in t.players" :key="s.index" type="button" class="seat" :class="{ me: seat === s.index, active: game.activePlayer === s.index, waiting: waiting(s.index) }"
+        <div v-for="s in t.players" :key="s.index" class="seat-pair">
+          <button type="button" class="master-thumb" :aria-expanded="openPlayer === s.index"
+            :aria-label="userName(s.p) + '的公开信息'" :title="s.p.master.masterName + ' · 查看公开信息'" @click="inspect(s.index)">
+            <slot name="card" :cardId="s.p.master.masterId" />
+          </button>
+          <button type="button" class="seat" :class="{ me: seat === s.index, active: game.activePlayer === s.index, waiting: waiting(s.index) }"
           :disabled="!sandbox || readOnly" :title="`${userName(s.p)}｜主宰 ${s.p.master.masterName}｜士气 ${morale(s.p)}｜手牌 ${hand(s.p)}`" @click="selectSeat(s.index)">
           <span class="uname" :title="userName(s.p)">{{ userName(s.p) }}</span>
           <span class="mname" :title="s.p.master.masterName">{{ s.p.master.masterName }}</span>
@@ -106,8 +125,28 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           <span v-else-if="voted(s.index)" class="tag curr">已结束</span>
           <span v-else-if="sandbox" class="tag sb">{{ s.index === seat ? '操控中' : '换席' }}</span>
           <span v-else-if="game.variant?.seats[game.activePlayer] === t.id" class="tag curr">行动方</span>
-        </button>
+          </button>
+        </div>
       </div>
+      <section v-if="openPlayer !== null && inspected && variant.seats[openPlayer] === t.id"
+        class="layer armor-layer player-layer" :class="{ right: t.id === 1 }" aria-label="席位公开信息">
+        <header><button class="mini" type="button" @click="closeLayers">关闭</button>
+          <b>{{ userName(inspected) }}</b> · {{ inspected.master.masterName }} · {{ inspected.master.tapped ? '已休整' : '活跃' }}
+        </header>
+        <p>{{ inspected.master.effectText }}</p>
+        <p>手牌 {{ hand(inspected) }}　牌库 {{ inspected.libraryCount }}　可用士气 {{ inspected.morale.filter(c => !c.tapped).length }}/{{ morale(inspected) }}</p>
+        <div v-if="inspected.relic || inspected.extraRelics?.length" class="armor-list">
+          <span v-for="card in [inspected.relic, ...(inspected.extraRelics ?? [])]" :key="card?.instanceId">
+            <span v-if="card && !card.hidden" class="armor-card" :title="card.name"><slot name="card" :cardId="card.cardId" /></span>
+          </span>
+        </div>
+        <div class="layer-title">墓地 · {{ inspected.graveyardCount ?? inspected.graveyard?.length ?? 0 }}</div>
+        <div class="armor-list">
+          <span v-for="card in inspected.graveyard?.filter(c => !c.hidden)" :key="card.instanceId" class="armor-card" :title="card.name">
+            <slot name="card" :cardId="card.cardId" />
+          </span>
+        </div>
+      </section>
       <div v-if="openArmor === t.id" class="layer armor-layer" role="region" aria-label="公开城甲">
         <template v-for="s in t.players" :key="s.index">
           <div v-if="cities[s.index]" class="city-info">
@@ -205,4 +244,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 .seat :is(.mname,.stat) { font-size:12px }
 .seat:disabled { opacity:1 }
 .city-icon :deep(img),.armor-card :deep(img) { width:100%; height:100%; object-fit:contain }
+.seat-pair { display:flex; align-items:stretch; flex:1; min-width:0 }
+.master-thumb { flex:none; width:30px; height:42px; padding:0; border:1px solid #356765; background:#091b20; cursor:pointer }
+.master-thumb:focus-visible,.master-thumb:hover,.master-thumb[aria-expanded="true"] { border-color:#ffe39a }
+.master-thumb :deep(img) { display:block; width:100%; height:100%; object-fit:contain }
+.player-layer { color:#eee8d7; line-height:1.6; font-size:14px; overflow-wrap:anywhere }
+.player-layer.right { left:auto; right:0 }
+.player-layer header,.player-layer .layer-title { color:#f0d27a }
+.player-layer header .mini { float:right }
+.player-layer p { margin:6px 0; white-space:pre-line }
 </style>

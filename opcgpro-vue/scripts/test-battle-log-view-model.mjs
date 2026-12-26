@@ -1528,6 +1528,12 @@ const movementEvent = (facts, cards = [a], type = 'move', actor = 0) =>
 const detailText = row => row?.detail?.flatMap(detail => detail.parts.map(part => part.text)).join('') ?? ''
 const pageText = rows => rows.map(row => (row.parts ?? []).map(part => part.text).join('')
   + (row.detail ?? []).flatMap(detail => detail.parts.map(part => part.text)).join('')).join('')
+for (const names of [['主神','甲','乙'], ['甲','乙','丙','丁']]) {
+  const seat = names.length - 1
+  const move = movementEvent([movementFact('a', seat, 0, 2, 1, 3)], [a], 'move', seat)
+  assert.ok(pageText(projectLog([move], seat - 1, names)).includes('从我方前排右中格移动至我方后排右格'))
+  assert.ok(pageText(projectLog([move], 0, names)).includes('从对方前排右中格移动至对方后排右格'))
+}
 for (const viewer of [0, 1]) {
   for (const owner of [0, 1]) {
     for (const fromRow of [0, 1]) {

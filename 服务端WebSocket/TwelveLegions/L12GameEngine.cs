@@ -2337,7 +2337,6 @@ public sealed partial class L12GameEngine : IL12MatchKernel
     {
         State.Variant?.ResetShared(player.PlayerIndex, State.TurnSerial);
         player.MasterTapped = false;
-        if (State.Variant?.CityCards[player.PlayerIndex] is { } city) city.Tapped = false;
         foreach (var morale in player.Morale)
             if (CanUntapDuringReset(morale)) morale.Tapped = false;
         if (resetBattlefield)
@@ -2350,7 +2349,11 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             foreach (var row in player.Field)
                 foreach (var card in row)
                     if (card is not null && card.Tapped) tappedBeforeReset.Add(card);
-            foreach (var row in player.Field)
+            // Only a solo seat can own a city. Use the same once-per-reset eligibility check as the battlefield.
+            IEnumerable<L12CardInstance?[]> resetRows = player.Field;
+            if (State.Variant?.CityCards[player.PlayerIndex] is { } city)
+                resetRows = resetRows.Append([city]);
+            foreach (var row in resetRows)
                 foreach (var card in row)
                     if (card is not null && CanUntapDuringReset(card)) card.Tapped = false;
             foreach (var card in tappedBeforeReset)

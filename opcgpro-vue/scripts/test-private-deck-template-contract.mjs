@@ -26,7 +26,8 @@ check(privateModeLegalityContract(selector), true, 'actual authenticated/guest l
 check(privateModeLegalityContract(selector.replace('computed(() => authenticated.value ? serverRows.value : guestRows.value)', 'computed(() => (authenticated.value ? serverRows.value : guestRows.value))')), true, 'parenthesized branch is equivalent')
 check(privateModeLegalityContract(selector.replace('rowStatus(row.deck, row.error)', "rowStatus(row.deck, 'not available')")), false, 'literal values are not whitespace-normalized')
 check(privateModeLegalityContract(selector.replace('!rows.length && !directoryError', '!rows.length || !directoryError')), false, 'operator semantics remain protected')
-for (const [before, after] of [['validateDeck(deck, props.catalog, props.restrictions)', "''"], ['props.restrictions)', '[])'],
+for (const [before, after] of [['validateDeck(deck, props.catalog, props.restrictions, props.withCity)', "''"], ['props.restrictions, props.withCity)', '[], props.withCity)'],
+  ['props.withCity)', 'true)'], ['props.withCity)', 'false)'],
   ['!rows.length && !directoryError', '!rows.length'], ['rowStatus(row.deck, row.error)', "'符合当前模式规则'"],
   ['!!row.error || disabled || confirming', 'disabled'], ['v-if="noUsableGuestDeck"', 'v-if="false"']])
   check(privateModeLegalityContract(selector.replaceAll(before, after)), false, `selector rejects ${after}`)

@@ -712,47 +712,56 @@ function costMergesIntoFollowingResult(events: ActionEvent[], index: number) {
   return false
 }
 
-function movementSlotLabel(playerIndex: number, row: number, slot: number, you: number, neutralView: boolean) {
-  const label = battlefieldSlotLabel(playerIndex === you ? 'self' : 'opponent', row, slot)
+// Game snapshots are ordered by team at the start of a match. Older logs have no seat list.
+function fieldSide(seat: number | undefined, viewer: number, neutral: boolean, count: number) {
+  if (seat == null || count < 3) return side(seat, viewer, neutral)
+  const split = count === 4 ? 2 : 1
+  return side(Number(seat >= split), Number(viewer >= split), neutral)
+}
+function validLogSeat(seat: number | undefined, count: number): seat is number {
+  return seat != null && Number.isInteger(seat) && seat >= 0 && seat < (count === 3 || count === 4 ? count : 2)
+}
+function movementSlotLabel(playerIndex: number, row: number, slot: number, you: number, neutralView: boolean, count: number) {
+  const label = battlefieldSlotLabel(fieldSide(playerIndex, you, false, count) === '我方' ? 'self' : 'opponent', row, slot, count > 2 ? 4 : 3)
   return neutralView ? label.replace(/^我方/, '下方').replace(/^对方/, '上方') : label
 }
 
-function projectBattlefieldMovement(event: ActionEvent, you: number, neutralView: boolean): LogLineRow | null {
+function projectBattlefieldMovement(event: ActionEvent, you: number, neutralView: boolean, count = 2): LogLineRow | null {
   if (event.type !== 'move' && event.type !== 'faction-effect') return null
   const cards = publicCards(event)
   const facts = (event.playerBattlefieldMovement?.facts ?? []).flatMap(fact => {
     if (!fact.instanceId || !Number.isInteger(fact.battlefieldPlayerIndex)
       || !Number.isInteger(fact.fromRow) || !Number.isInteger(fact.fromSlot)
       || !Number.isInteger(fact.toRow) || !Number.isInteger(fact.toSlot)
-      || (fact.battlefieldPlayerIndex !== 0 && fact.battlefieldPlayerIndex !== 1)
+      || !validLogSeat(fact.battlefieldPlayerIndex, count)
       || (fact.fromRow !== 0 && fact.fromRow !== 1) || (fact.toRow !== 0 && fact.toRow !== 1)
-      || fact.fromSlot == null || fact.fromSlot < 0 || fact.fromSlot > 2
-      || fact.toSlot == null || fact.toSlot < 0 || fact.toSlot > 2
+      || fact.fromSlot == null || fact.fromSlot < 0 || fact.fromSlot > (count > 2 ? 3 : 2)
+      || fact.toSlot == null || fact.toSlot < 0 || fact.toSlot > (count > 2 ? 3 : 2)
       || (fact.fromRow === fact.toRow && fact.fromSlot === fact.toSlot)) return []
     const card = cards.find(candidate => candidate.instanceId === fact.instanceId)
     return card ? [{ card, battlefieldPlayerIndex: fact.battlefieldPlayerIndex,
       fromRow: fact.fromRow, fromSlot: fact.fromSlot, toRow: fact.toRow, toSlot: fact.toSlot }] : []
   })
   if (!facts.length) return null
-  const row = line(event.sequence, 'info', side(event.playerIndex, you, neutralView),
+  const row = line(event.sequence, 'info', fieldSide(event.playerIndex, you, neutralView, count),
     [...cardParts(facts.map(fact => fact.card)), { text: '已位移' }])
   row.detail = facts.map(fact => line(event.sequence, 'info', null, [
     cardPart(fact.card),
-    { text: `从${movementSlotLabel(fact.battlefieldPlayerIndex, fact.fromRow, fact.fromSlot, you, neutralView)}移动至${movementSlotLabel(fact.battlefieldPlayerIndex, fact.toRow, fact.toSlot, you, neutralView)}` },
+    { text: `从${movementSlotLabel(fact.battlefieldPlayerIndex, fact.fromRow, fact.fromSlot, you, neutralView, count)}移动至${movementSlotLabel(fact.battlefieldPlayerIndex, fact.toRow, fact.toSlot, you, neutralView, count)}` },
   ]))
   return row
 }
 
-function projectPublicPlacement(event: ActionEvent, you: number, neutralView: boolean): LogLineRow | null {
+function projectPublicPlacement(event: ActionEvent, you: number, neutralView: boolean, count = 2): LogLineRow | null {
   const fact = event.playerPublicPlacement
   if (event.type !== 'put' || !fact?.instanceId
     || !Number.isInteger(fact.ownerPlayerIndex) || !Number.isInteger(fact.controllerPlayerIndex)
-    || (fact.ownerPlayerIndex !== 0 && fact.ownerPlayerIndex !== 1)
-    || (fact.controllerPlayerIndex !== 0 && fact.controllerPlayerIndex !== 1)
+    || !validLogSeat(fact.ownerPlayerIndex, count)
+    || !validLogSeat(fact.controllerPlayerIndex, count)
     || fact.ownerPlayerIndex === fact.controllerPlayerIndex
     || !Number.isInteger(fact.row) || !Number.isInteger(fact.slot)
     || (fact.row !== 0 && fact.row !== 1)
-    || fact.slot == null || fact.slot < 0 || fact.slot > 2
+    || fact.slot == null || fact.slot < 0 || fact.slot > (count > 2 ? 3 : 2)
     || typeof fact.tapped !== 'boolean'
     || (fact.durationCode != null && fact.durationCode !== 'until-owner-next-turn-end')) return null
   const matches = (event.cards ?? []).filter(candidate => candidate.instanceId === fact.instanceId)
@@ -760,21 +769,21 @@ function projectPublicPlacement(event: ActionEvent, you: number, neutralView: bo
   const card = matches[0]
   if (card.hidden || !card.name?.trim() || card.ownerIndex !== fact.ownerPlayerIndex
     || card.tapped !== fact.tapped) return null
-  const owner = side(fact.ownerPlayerIndex, you, neutralView)
-  const controller = side(fact.controllerPlayerIndex, you, neutralView)
+  const owner = fieldSide(fact.ownerPlayerIndex, you, neutralView, count)
+  const controller = fieldSide(fact.controllerPlayerIndex, you, neutralView, count)
   if (!owner || !controller) return null
   const duration = fact.durationCode === 'until-owner-next-turn-end'
     ? `；直到${owner}下个回合结束` : ''
   return line(event.sequence, 'play', owner, [cardPart(card),
-    { text: `置入${movementSlotLabel(fact.controllerPlayerIndex, fact.row, fact.slot, you, neutralView)}，由${controller}控制（${fact.tapped ? '休整' : '活跃'}）${duration}` },
+    { text: `置入${movementSlotLabel(fact.controllerPlayerIndex, fact.row, fact.slot, you, neutralView, count)}，由${controller}控制（${fact.tapped ? '休整' : '活跃'}）${duration}` },
   ])
 }
 
-function projectTroopsModifier(event: ActionEvent, you: number, neutralView: boolean): LogLineRow {
+function projectTroopsModifier(event: ActionEvent, you: number, neutralView: boolean, count = 2): LogLineRow {
   const fact = event.playerTroopsModifier
   const matches = (event.cards ?? []).filter(card => card.instanceId === fact?.targetInstanceId)
   if (typeof fact?.targetInstanceId !== 'string' || !fact.targetInstanceId.trim()
-    || (fact.targetControllerPlayerIndex !== 0 && fact.targetControllerPlayerIndex !== 1)
+    || !validLogSeat(fact.targetControllerPlayerIndex, count)
     || fact.targetControllerPlayerIndex !== event.playerIndex
     || !Number.isInteger(fact.troopsDelta) || fact.troopsDelta == null
     || fact.troopsDelta < -2147483648 || fact.troopsDelta > 2147483647
@@ -782,33 +791,33 @@ function projectTroopsModifier(event: ActionEvent, you: number, neutralView: boo
     || matches[0].hidden || typeof matches[0].name !== 'string' || !matches[0].name.trim())
     return line(event.sequence, 'effect', null, [{ text: '兵力修正详情未记录' }])
   const delta = fact.troopsDelta > 0 ? `+${fact.troopsDelta}` : String(fact.troopsDelta)
-  return line(event.sequence, 'effect', side(fact.targetControllerPlayerIndex, you, neutralView),
+  return line(event.sequence, 'effect', fieldSide(fact.targetControllerPlayerIndex, you, neutralView, count),
     [cardPart(matches[0]), { text: `本回合兵力修正${delta}` }])
 }
 
 function projectSelectedTargets(event: ActionEvent, you: number, neutralView: boolean,
-  includeSource = true): LogLineRow | null {
+  includeSource = true, count = 2): LogLineRow | null {
   const selected = event.playerSelectedTargets
   const source = (event.cards ?? []).filter(card => card.instanceId === selected?.sourceInstanceId)
   if (event.type !== 'target-selected' || !selected?.sourceInstanceId
     || source.length !== 1 || source[0].hidden || !source[0].name?.trim()) return null
   const seen = new Set<string>()
   const labels = (selected.facts ?? []).flatMap(fact => {
-    if (!fact.id || seen.has(fact.id) || (fact.owner !== 0 && fact.owner !== 1)
+    if (!fact.id || seen.has(fact.id) || !validLogSeat(fact.owner, count)
       || typeof fact.tapped !== 'boolean') return []
     let label: string
     if (fact.zone === 'field' && Number.isInteger(fact.row) && Number.isInteger(fact.slot)
-      && (fact.row === 0 || fact.row === 1) && fact.slot >= 0 && fact.slot <= 2
+      && (fact.row === 0 || fact.row === 1) && fact.slot >= 0 && fact.slot <= (count > 2 ? 3 : 2)
       && (fact.publicName == null || typeof fact.publicName === 'string' && fact.publicName.trim())
       && (fact.currentCost == null || Number.isInteger(fact.currentCost) && fact.currentCost >= 0)
       && fact.isGodPower == null) {
-      label = `${movementSlotLabel(fact.owner, fact.row, fact.slot, you, neutralView)}`
+      label = `${movementSlotLabel(fact.owner, fact.row, fact.slot, you, neutralView, count)}`
         + (fact.publicName ? `〈${fact.publicName}〉` : '盖伏卡牌')
         + (fact.currentCost == null ? '' : `，选择时费用${fact.currentCost}`)
     } else if (fact.zone === 'morale' && fact.row === -1 && fact.slot === -1
       && fact.publicName == null && fact.currentCost == null
       && (fact.isGodPower == null || typeof fact.isGodPower === 'boolean')) {
-      const owner = side(fact.owner, you, neutralView)
+      const owner = fieldSide(fact.owner, you, neutralView, count)
       label = `${owner}士气区的${fact.tapped ? '休整' : '活跃'}`
         + (fact.isGodPower == null ? '资源' : fact.isGodPower ? '神力面' : '士气面')
     } else return []
@@ -816,7 +825,7 @@ function projectSelectedTargets(event: ActionEvent, you: number, neutralView: bo
     return [label]
   })
   if (!labels.length) return null
-  return line(event.sequence, 'effect', side(event.playerIndex, you, neutralView), [
+  return line(event.sequence, 'effect', fieldSide(event.playerIndex, you, neutralView, count), [
     ...(includeSource ? [cardPart(source[0]), { text: '：' }] : []),
     { text: `已选目标：${labels.join('；')}` },
   ])
@@ -836,11 +845,11 @@ function recordedFirstPlayer(text: string, chooser: number, names: string[]) {
 }
 
 function projectInitiative(event: ActionEvent, you: number, neutral: boolean, names: string[], firstPlayer?: number) {
-  const chooser = event.playerIndex === 0 || event.playerIndex === 1 ? event.playerIndex : undefined
-  const first = firstPlayer === 0 || firstPlayer === 1 ? firstPlayer
+  const chooser = validLogSeat(event.playerIndex, names.length) ? event.playerIndex : undefined
+  const first = validLogSeat(firstPlayer, names.length) ? firstPlayer
     : chooser == null ? undefined : recordedFirstPlayer(event.text, chooser, names)
-  const actor = side(chooser, you, neutral)
-  const leader = side(first, you, neutral)
+  const actor = fieldSide(chooser, you, neutral, names.length)
+  const leader = fieldSide(first, you, neutral, names.length)
   let text: string
   if (!leader) text = actor ? '已选择先后攻（结果未记录）' : '先后攻结果未记录'
   else if (!actor) text = `${leader}先攻`
@@ -853,11 +862,11 @@ function projectLine(event: ActionEvent, you: number, costs: LogBadge[] = [], co
     return projectLibraryReturns([event], you, neutralView)
       ?? line(event.sequence, 'info', side(event.playerIndex, you, neutralView), [{ text: '返回牌库（位置未记录）' }])
   }
-  if (event.type === 'target-selected') return projectSelectedTargets(event, you, neutralView)
-  if (event.type === 'troops-modifier') return projectTroopsModifier(event, you, neutralView)
-  const movement = projectBattlefieldMovement(event, you, neutralView)
+  if (event.type === 'target-selected') return projectSelectedTargets(event, you, neutralView, true, names.length)
+  if (event.type === 'troops-modifier') return projectTroopsModifier(event, you, neutralView, names.length)
+  const movement = projectBattlefieldMovement(event, you, neutralView, names.length)
   if (movement) return movement
-  const placement = projectPublicPlacement(event, you, neutralView)
+  const placement = projectPublicPlacement(event, you, neutralView, names.length)
   if (placement) return placement
   if (event.playerLogSemantic && event.type !== 'disaster-value')
     return projectSemanticPlayerLog(event, you, neutralView)
@@ -1329,7 +1338,7 @@ export function projectLog(events: ActionEvent[], you: number, names: string[], 
           const paid = publicPaidCostReceipt(result, source)
           const row = line(event.sequence, 'effect', side(event.playerIndex, you, neutralView),
             [cardPart(source), { text: '：' + (paid ? paid.slice('已支付费用：'.length) + '，' : '') + flip }])
-          const target = projectSelectedTargets(event, you, neutralView, false)
+          const target = projectSelectedTargets(event, you, neutralView, false, names.length)
           if (target) row.detail = [target]
           rows.push(row)
           indexes.forEach(i => consumed.add(i))

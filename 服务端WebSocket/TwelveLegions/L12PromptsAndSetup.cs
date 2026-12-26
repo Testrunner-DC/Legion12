@@ -154,13 +154,15 @@ public sealed partial class L12GameEngine
         }
     }
 
+    private void PromptSetupDecision(int player, string text, string continuation, Dictionary<string, string> data)
+        => CreatePrompt(player, "optional", text, ["yes", "no"], 1, 1, continuation, isPrivate: true, data: data);
+
     private void BeginOptionalS2Setup()
     {
         foreach (var player in State.Players)
         {
             if (player.Library.Any(card => card.CardId == "S02-0305"))
-                CreatePrompt(player.PlayerIndex, "optional", "游戏开始时，是否将〈安德华拉诺特〉从牌库置入圣物区？",
-                    ["yes", "no"], 1, 1, "setup-s2-ring", isPrivate: true,
+                PromptSetupDecision(player.PlayerIndex, "游戏开始时，是否将〈安德华拉诺特〉从牌库置入圣物区？", "setup-s2-ring",
                     data: WithPromptNarrative(
                         new Dictionary<string, string> { ["yes"] = "置入圣物区", ["no"] = "不发动" },
                         new("安德华拉诺特", "游戏开始时，你可以将牌库中的〈安德华拉诺特〉置入圣物区。",
@@ -172,8 +174,7 @@ public sealed partial class L12GameEngine
                                 ["no"] = "不执行这个开局效果，按通常数量抽取起始手牌。",
                             })));
             if (player.MasterId == "S02-03M1" && player.Library.Any(card => card.CardId == "S02-0301"))
-                CreatePrompt(player.PlayerIndex, "optional", "游戏开始时，是否将牌库1张〈雷神之锤〉加入起始手牌？",
-                    ["yes", "no"], 1, 1, "setup-s2-thor-hammer", isPrivate: true,
+                PromptSetupDecision(player.PlayerIndex, "游戏开始时，是否将牌库1张〈雷神之锤〉加入起始手牌？", "setup-s2-thor-hammer",
                     data: WithPromptNarrative(
                         new Dictionary<string, string> { ["yes"] = "加入起始手牌", ["no"] = "不发动" },
                         new("雷神索尔", "游戏开始时，你可以将牌库中的1张〈雷神之锤〉加入起始手牌。",
@@ -753,11 +754,16 @@ public sealed partial class L12GameEngine
         return null;
     }
 
-    private static string PlayerBattlefieldSlotLabel(int viewer, int controller, int row, int slot)
+    private string BattlefieldColumnName(int row, int slot)
     {
-        var column = slot switch { 0 => "左格", 1 => "中格", 2 => "右格", _ => throw new ArgumentOutOfRangeException(nameof(slot)) };
-        return $"{(viewer == controller ? "我方" : "对方")}{(row == 0 ? "前排" : "后排")}{column}";
+        var width = State.Players[0].Field[row].Length;
+        if ((uint)slot >= (uint)width) throw new ArgumentOutOfRangeException(nameof(slot));
+        return slot == 0 ? "左格" : slot == width - 1 ? "右格"
+            : width == 3 ? "中格" : slot == 1 ? "左中格" : "右中格";
     }
+
+    private string PlayerBattlefieldSlotLabel(int viewer, int controller, int row, int slot)
+        => $"{(SameSide(viewer, controller) ? "我方" : "对方")}{(row == 0 ? "前排" : "后排")}{BattlefieldColumnName(row, slot)}";
 
     private static string? ContextualPlayerChoiceLabel(string promptKind, string promptText, string choice)
     {
@@ -794,10 +800,10 @@ public sealed partial class L12GameEngine
         }
         var slot = choice.Split(':');
         if (slot.Length == 2 && int.TryParse(slot[0], out var row) && int.TryParse(slot[1], out var column)
-            && row is >= 0 and < 2 && column is >= 0 and < 3)
+            && row is >= 0 and < 2 && (uint)column < (uint)State.Players[0].Field[row].Length)
         {
             var controller = int.TryParse(data.GetValueOrDefault("targetPlayerIndex"), out var target)
-                && target is >= 0 and < 2 ? target : playerIndex;
+                && (uint)target < (uint)State.Players.Length ? target : playerIndex;
             return PlayerBattlefieldSlotLabel(playerIndex, controller, row, column);
         }
         return null;
@@ -1760,6 +1766,12 @@ public sealed partial class L12GameEngine
     private void PromptDisasterPick(int playerIndex, int count, string text, string continuation)
     {
         var candidates = State.DisasterPool.OrderBy(_ => _random.Next()).Take(count).ToArray();
+        PromptDisasterSelection(playerIndex, candidates, text, continuation, 1);
+    }
+
+    private void PromptDisasterSelection(int playerIndex, L12CardInstance[] candidates, string text,
+        string continuation, int need)
+    {
         var data = new Dictionary<string, string>();
         foreach (var card in candidates)
         {
@@ -1771,10 +1783,11 @@ public sealed partial class L12GameEngine
             card => $"选择〈{card.Name}〉加入本局天灾构成；其余本步骤候选不会进入下一位玩家的候选池。",
             StringComparer.OrdinalIgnoreCase);
         var prompt = CreatePrompt(playerIndex, "disaster-pick", text, candidates.Select(card => card.InstanceId),
-            1, 1, continuation, isPrivate: true,
+            need, need, continuation, isPrivate: true,
             data: WithPromptNarrative(data,
                 new("选择本局天灾", $"{text}；这些候选只向你展示。",
-                    "请选择1张天灾并确认；未选择的本步骤候选也会离开后续候选池。",
+                    continuation == "variant-pick" ? $"请选择{need}张天灾并确认。未选牌可用于随机补入。"
+                        : "请选择1张天灾并确认；未选择的本步骤候选也会离开后续候选池。",
                     L12PromptWaitingAction.DisasterPick, consequences)));
         ObserveDisasterOffer(prompt);
     }
@@ -2150,6 +2163,19 @@ public sealed partial class L12GameEngine
             PassPriority(playerIndex);
             return;
         }
+        var prompt = PromptStackResponse(playerIndex, choices, top);
+        if (responseMode == InvalidFiveSecondsResponseMode && choices.Count == 1)
+        {
+            State.ResponseWindow.AutoClosePromptId = prompt.PromptId;
+            State.ResponseWindow.AutoCloseStackItemId = top.StackItemId;
+            State.ResponseWindow.AutoClosePriorityPlayer = playerIndex;
+            State.ResponseWindow.AutoCloseDeadlineUtc = RecordedCommandUtcNow().AddSeconds(5);
+        }
+    }
+
+    private L12Prompt PromptStackResponse(int playerIndex, List<string> choices, L12StackItem top)
+    {
+        var player = State.Players[playerIndex];
         var responseData = choices.ToDictionary(id => id, id =>
             (FindOnField(player, id, out _, out _) ?? player.Hand.First(card => card.InstanceId == id)).Name);
         choices.Add("pass");
@@ -2165,19 +2191,12 @@ public sealed partial class L12GameEngine
                 ? "不打出响应牌。"
                 : $"打出〈{responseData[id]}〉响应当前效果。",
             StringComparer.OrdinalIgnoreCase);
-        var prompt = CreatePrompt(playerIndex, "response", responseText, choices,
+        return CreatePrompt(playerIndex, "response", responseText, choices,
             1, 1, "stack-response", top.StackItemId, isPrivate: true,
             data: WithPromptNarrative(responseData,
                 new("是否响应", responseText,
                     "请选择1张可响应的卡牌，或选择“不响应”。",
                     L12PromptWaitingAction.ResponseDecision, responseConsequences)));
-        if (responseMode == InvalidFiveSecondsResponseMode && choices.Count == 1)
-        {
-            State.ResponseWindow.AutoClosePromptId = prompt.PromptId;
-            State.ResponseWindow.AutoCloseStackItemId = top.StackItemId;
-            State.ResponseWindow.AutoClosePriorityPlayer = playerIndex;
-            State.ResponseWindow.AutoCloseDeadlineUtc = RecordedCommandUtcNow().AddSeconds(5);
-        }
     }
 
     private void OfferVariantResponse(L12ResponseWindow window, L12VariantPriority teamPriority)
@@ -2206,27 +2225,7 @@ public sealed partial class L12GameEngine
                 if (!ReferenceEquals(State.ResponseWindow, window) || teamPriority.CurrentSide != side) return;
                 continue;
             }
-            var responseData = choices.ToDictionary(id => id, id =>
-                (FindOnField(player, id, out _, out _) ?? player.Hand.First(card => card.InstanceId == id)).Name);
-            choices.Add("pass");
-            responseData["choiceMode"] = "instant";
-            responseData["responseTargetIds"] = ResponseTargetIds(State.EffectStack, playerIndex);
-            foreach (var item in State.EffectStack)
-                AddPaidCostResponseData(item, responseData, item.StackItemId);
-            AddPaidCostResponseData(top, responseData);
-            var responseText = string.Join("\n\n", State.EffectStack.Select(item => DescribeResponse(item, playerIndex)));
-            var responseConsequences = choices.ToDictionary(
-                id => id,
-                id => id == "pass"
-                    ? "不打出响应牌。"
-                    : $"打出〈{responseData[id]}〉响应当前效果。",
-                StringComparer.OrdinalIgnoreCase);
-            CreatePrompt(playerIndex, "response", responseText, choices,
-                1, 1, "stack-response", top.StackItemId, isPrivate: true,
-                data: WithPromptNarrative(responseData,
-                    new("是否响应", responseText,
-                        "请选择1张可响应的卡牌，或选择“不响应”。",
-                        L12PromptWaitingAction.ResponseDecision, responseConsequences)));
+            PromptStackResponse(playerIndex, choices, top);
         }
     }
 

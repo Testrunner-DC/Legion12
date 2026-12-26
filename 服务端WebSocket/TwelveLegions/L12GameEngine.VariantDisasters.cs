@@ -37,9 +37,8 @@ public sealed partial class L12GameEngine
         if (rule.FirstSideChoosesExtra)
         {
             int playerIndex = VariantDisasterRepresentative(firstSide);
-            CreatePrompt(playerIndex, "optional",
-                "主神是否增加随机一张天灾？", new[] { "yes", "no" }, 1, 1,
-                "variant-extra", isPrivate: true);
+            PromptSetupDecision(playerIndex, "主神是否增加随机一张天灾？", "variant-extra",
+                new() { ["yes"] = "额外随机 1 张", ["no"] = "不增加" });
             return;
         }
 
@@ -144,20 +143,19 @@ public sealed partial class L12GameEngine
     private void PromptVariantDisasterPick(L12VariantDraft draft, int side, int firstSide)
     {
         string[] candidateIds = draft.Candidates(side);
-        var choices = new List<string>(candidateIds.Length);
+        var choices = new List<L12CardInstance>(candidateIds.Length);
         foreach (string cardId in candidateIds)
         {
             var card = State.DisasterPool.FirstOrDefault(item => item.CardId == cardId)
                 ?? throw new InvalidOperationException($"找不到变体天灾候选牌：{cardId}");
-            choices.Add(card.InstanceId);
+            choices.Add(card);
         }
 
         int need = draft.Need(side);
         int playerIndex = VariantDisasterRepresentative(side);
         string role = side == firstSide ? "先手" : "后手";
         string text = $"{role}玩家从 {choices.Count} 张候选天灾中选择 {need} 张";
-        CreatePrompt(playerIndex, "disaster-pick", text, choices, need, need,
-            "variant-pick", isPrivate: true);
+        PromptDisasterSelection(playerIndex, choices.ToArray(), text, "variant-pick", need);
     }
 
     private void FinishVariantDisasters(L12VariantDraft draft)

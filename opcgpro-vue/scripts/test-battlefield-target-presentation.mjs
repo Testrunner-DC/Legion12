@@ -95,16 +95,15 @@ const accessibility = playerMat.match(/function slotAccessibilityLabel\(row: num
 assert(emptySlot && accessibility, '战场空格位与可访问名称入口必须保持可检测')
 assert.match(playerMat, /:aria-label="slotAccessibilityLabel\(row, slot, player\.field\[row\]\[slot\]\)"/)
 const renderedSlot = compile(`<div class="formation-slot" role="button" :aria-label="slotAccessibilityLabel(row, slot, null)"><span>${'{{ ' + emptySlot + ' }}'}</span></div>`)
-for (const side of ['my', 'opponent']) {
-  const props = { side }
+for (const side of ['my', 'opponent']) for (const labels of [['左格', '中格', '右格'], ['左格', '左中格', '右中格', '右格']]) {
+  const props = { side, player: { field: [Array(labels.length), Array(labels.length)] } }
   const slotAccessibilityLabel = new Function('props', 'battlefieldSlotLabel', 'isResponseTarget',
     `${accessibility.replace('(row: number, slot: number, card: Card | null)', '(row, slot, card)')}; return slotAccessibilityLabel`)(props, targetPresentation.battlefieldSlotLabel, () => false)
   for (const row of [0, 1]) {
-    for (const slot of [0, 1, 2]) {
-      const shortLabel = ['左格', '中格', '右格'][slot]
+    for (const [slot, shortLabel] of labels.entries()) {
       const fullLabel = `${side === 'my' ? '我方' : '对方'}${row === 0 ? '前排' : '后排'}${shortLabel}`
       const html = await renderToString(createSSRApp({
-        data: () => ({ row, slot }),
+        data: () => ({ row, slot, player: props.player }),
         methods: { slotAccessibilityLabel },
         render: renderedSlot,
       }))

@@ -66,7 +66,7 @@ const prompt = computed(() => {
 // An owner choice delegated to the board still takes priority over opponent waiting.
 const waitingPrompt = computed(() => (props.game.prompts?.length ?? 0) > 0 ? null : props.game.waitingPrompt ?? null)
 const sandboxActorIndex = computed(() => {
-  if (!l12State.gmEnabled) return props.game.you
+  if (props.game.variant || !l12State.gmEnabled) return props.game.you
   if (prompt.value) return prompt.value.playerIndex
   if (props.game.phase === 'Mulligan')
     return props.game.players.find(player => !player.mulliganDone)?.playerIndex ?? props.game.activePlayer
@@ -76,7 +76,9 @@ const sandboxActorIndex = computed(() => {
 })
 const me = computed(() => props.game.players[sandboxActorIndex.value] ?? props.game.players[props.game.you] ?? props.game.players[0])
 const initiativeViewer = computed(() => props.game.players.find(player => player.playerIndex === props.game.you) ?? me.value)
-const initiativePlayers = computed(() => [
+const initiativePlayers = computed(() => props.game.variant ? [
+  props.game.players[opposingSeat(props.game, props.game.you)], initiativeViewer.value,
+] : [
   ...props.game.players.filter(player => player.playerIndex !== initiativeViewer.value.playerIndex),
   initiativeViewer.value,
 ])
@@ -320,13 +322,15 @@ function skipOpeningIntro() {
 function initiativeWinnerText() {
   if (!diceSettled.value) return '双方掷骰中'
   const winner = props.game.players.find(player => player.playerIndex === props.game.diceWinner)
+  if (props.game.variant && props.game.diceWinner !== props.game.you)
+    return (winner?.name || '对方') + '取得先后攻选择权'
   if (props.game.diceWinner === props.game.you) return '你取得先后攻选择权'
   return `${props.readOnly ? (winner?.name || `玩家 ${props.game.diceWinner + 1}`) : '对方'}取得先后攻选择权`
 }
 function initiativeResultText() {
   const chooser = props.game.players.find(player => player.playerIndex === props.game.diceWinner)
   const role = props.game.firstPlayer === props.game.diceWinner ? '先攻' : '后攻'
-  if (!props.readOnly) return props.game.firstPlayer === props.game.you ? '你是先手' : '你是后手'
+  if (!props.readOnly) return sideOf(props.game, props.game.firstPlayer) === sideOf(props.game, props.game.you) ? '你是先手' : '你是后手'
   const actor = props.readOnly ? (chooser?.name || `玩家 ${props.game.diceWinner + 1}`)
     : props.game.diceWinner === props.game.you ? '你' : '对方'
   return `${actor}选择${role}`
@@ -1209,7 +1213,7 @@ const setupClockPlayerIndex = computed(() => {
 function setupRoleLabel(playerIndex: number | null) {
   if (playerIndex == null) return '准备步骤'
   if (isInitiative.value) return !diceSettled.value ? '先后手选择' : playerIndex === props.game.you ? '你正在选择先后手' : '对方正在选择先后手'
-  return `${props.game.firstPlayer === playerIndex ? '先攻' : '后攻'}玩家准备`
+  return `${sideOf(props.game, props.game.firstPlayer) === sideOf(props.game, playerIndex) ? '先攻' : '后攻'}玩家准备`
 }
 const setupRoleLabels = computed(() => Object.fromEntries(props.game.players.map(player => [player.playerIndex, setupRoleLabel(player.playerIndex)])))
 const decisionEffectText = computed(() => {
@@ -1436,12 +1440,12 @@ function kindLabel() {
       <section v-else-if="isInitiative" ref="openingStage" class="opening-presentation" data-ui-contract="match-opening-stage"
         :style="{ '--opening-duration': `${openingIntroDurationMs}ms`, '--opening-dice-width': `${openingLayout.diceRowWidth}px`, '--opening-dice-font': `${openingLayout.diceFont}px`, '--opening-dice-gap': `${openingLayout.gap}px`, '--opening-dice-padding': `${openingLayout.dicePadding}px` }"
         :class="{ settled: diceSettled, skipped: openingIntroSkipped, 'compact-opening': openingLayout.compact }" role="region" aria-label="对局开场">
-        <OpeningFaceoff v-if="!arrival" :game="game" :read-only="readOnly" :skipped="openingIntroSkipped"
+        <OpeningFaceoff v-if="!arrival" :game="{ you: game.you, players: initiativePlayers }" :read-only="readOnly" :skipped="openingIntroSkipped"
           :settled="diceSettled" :offset="0" />
         <div class="opening-dice-row" :style="{ animationDelay: (-entryOffset) + 'ms' }" aria-label="先后手掷骰结果">
           <div v-for="player in initiativePlayers" :key="`die-${player.playerIndex}`" class="opening-die"
             :aria-label="`${openingPlayerIdentity(player)}掷出${animatedRolls[player.playerIndex] ?? 1}点`"
-            :class="{ winner: diceSettled && game.diceWinner === player.playerIndex }">
+            :class="{ winner: diceSettled && sideOf(game, game.diceWinner) === sideOf(game, player.playerIndex) }">
             <b>{{ dieFace(animatedRolls[player.playerIndex] ?? 1) }}</b>
             <em :title="openingPlayerIdentity(player)">{{ animatedRolls[player.playerIndex] ?? 1 }} 点 · {{ openingPlayerIdentity(player) }}</em>
           </div>
@@ -1701,7 +1705,7 @@ function kindLabel() {
 
       <section v-else-if="isMulligan" class="mulligan-stage" role="region" aria-label="起始手牌调度">
         <header>
-          <small>{{ game.firstPlayer === me.playerIndex ? '你是先手' : '你是后手' }}</small>
+          <small>{{ sideOf(game, game.firstPlayer) === sideOf(game, me.playerIndex) ? '你是先手' : '你是后手' }}</small>
           <h2>请确认调度的手牌</h2>
           <SetupDecisionClock :player-index="setupClockPlayerIndex" :phase="game.phase" :ranked-clock="l12State.rankedClock"
             :role-label="setupRoleLabel(setupClockPlayerIndex)" :show-all-acting="isDisasterPreparation" :player-labels="setupRoleLabels" />

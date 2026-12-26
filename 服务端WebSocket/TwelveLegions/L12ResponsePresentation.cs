@@ -105,11 +105,11 @@ public sealed partial class L12GameEngine
         if (facts.Length > 0) AddPlayerSelectedTargetsEvent(item, source, facts);
     }
 
-    private static string ResponseTargetSideLabel(int viewer, int owner)
-        => viewer < 0 ? $"玩家{owner + 1}的" : owner == viewer ? "你的" : "对手的";
+    private string ResponseTargetSideLabel(int viewer, int owner)
+        => viewer < 0 ? $"玩家{owner + 1}的" : owner == viewer ? "你的" : SameSide(viewer, owner) ? "队友的" : "对手的";
 
-    private static string ResponseBattlefieldSlotLabel(int viewer, int owner, int row, int slot)
-        => $"{ResponseTargetSideLabel(viewer, owner)}{(row == 0 ? "前排" : "后排")}{new[] { "左格", "中格", "右格" }[slot]}";
+    private string ResponseBattlefieldSlotLabel(int viewer, int owner, int row, int slot)
+        => $"{ResponseTargetSideLabel(viewer, owner)}{(row == 0 ? "前排" : "后排")}{BattlefieldColumnName(row, slot)}";
 
     private bool IsCurrentPublicResponseTarget(string id)
         => State.Players.Any(player => FindOnField(player, id, out _, out _) is not null
@@ -130,9 +130,9 @@ public sealed partial class L12GameEngine
         var frozenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var fact in frozen)
         {
-            if (fact.Owner is < 0 or > 1 || !frozenIds.Add(fact.Id)) continue;
+            if ((uint)fact.Owner >= (uint)State.Players.Length || !frozenIds.Add(fact.Id)) continue;
             var side = ResponseTargetSideLabel(viewer, fact.Owner);
-            if (fact.Zone == "field" && fact.Row is >= 0 and < 2 && fact.Slot is >= 0 and < 4)
+            if (fact.Zone == "field" && fact.Row is >= 0 and < 2 && (uint)fact.Slot < (uint)State.Players[fact.Owner].Field[fact.Row].Length)
             {
                 var name = fact.PublicName is null ? "盖伏卡牌" : $"〈{fact.PublicName}〉";
                 var cost = fact.CurrentCost is { } value ? $"；声明时当前费用{value}" : "";

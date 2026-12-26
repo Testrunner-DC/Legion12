@@ -30,7 +30,7 @@ const blockReady = computed(() => selectedBlockers.value.length > 0 && (attackVa
     :data-tutorial-anchor="game.phase === 'Defense' && game.pendingDefense?.stage === 'DefenseChoice' ? 'defense-actions' : undefined">
     <template v-if="game.phase === 'Mulligan'">
       <small class="action-actor-badge" :class="me.mulliganDone ? 'opponent' : 'self'">{{ me.mulliganDone ? '对方操作' : '你的操作' }}</small>
-      <p class="mulligan-role">你是{{ game.firstPlayer === me.playerIndex ? '先攻' : '后攻' }}玩家</p>
+      <p class="mulligan-role">你是{{ sideOf(game, game.firstPlayer) === sideOf(game, me.playerIndex) ? '先攻' : '后攻' }}玩家</p>
       <p>
         {{ mulliganCopy(mulliganCount, (l12State.rankedClock?.operationLimitMs ?? 0) > 0) }}<span v-if="l12State.rankedClock?.operationLimitMs && l12State.rankedClock.operationLimitMs > 0"> 限时 {{ rankedSetupLimitLabel() }}。</span>
       </p>

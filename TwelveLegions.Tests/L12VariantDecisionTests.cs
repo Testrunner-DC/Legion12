@@ -111,6 +111,10 @@ public sealed class L12VariantDecisionTests
             Assert.Equal(player.PlayerIndex, view.You);
             Assert.Equal(g.State.Players.Length, view.Players.Length);
         }
+        var publicView = JsonSerializer.Serialize(g.SnapshotForSpectator());
+        foreach (var seat in g.State.Players)
+            foreach (var card in seat.Hand)
+                Assert.DoesNotContain("\"" + card.InstanceId + "\"", publicView);
         var gm = g.SnapshotForGm(0);
         var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         json.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
@@ -296,6 +300,33 @@ public sealed class L12VariantDecisionTests
         Assert.Equal(original - 2, state.Players[team].Hp);
         Assert.Equal(original - 2, state.Players[team + 1].Hp);
         if (variant == "doubleDragon") Assert.Equal(second - 2, state.Players[other].Hp);
+    }
+
+    [Fact]
+    public void ThunderReturnsOneLegionByTheLowerTeamChosenSeat()
+    {
+        var g = L12VariantOpeningTests.Open("doubleDragon");
+        var state = g.State;
+        var chosen = state.Players[3];
+        var unit = chosen.Library.First(c => c.CardType == "legion");
+        chosen.Library.Remove(unit);
+        chosen.Field[0][3] = unit;
+        var item = new L12StackItem
+        {
+            StackItemId = "thunder", Controller = 0, SourceCardId = "test-thunder",
+            SourceInstanceId = "thunder-1", SourceName = "雷霆天怒", Trigger = "disaster", Text = "最低队执行"
+        };
+        state.EffectStack.Add(item);
+        typeof(L12GameEngine).GetField("_variantAnswerCue", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(g, new List<string> { "3" });
+        Invoke(g, "ResolveThunderWrathRolls", item, 6, 1);
+        var prompt = Assert.Single(state.PendingPrompts);
+        Assert.Equal(3, prompt.PlayerIndex);
+        Assert.Contains(unit.InstanceId, prompt.ValidChoices);
+        Assert.Equal(string.Empty, item.Data["thunderLosers"]);
+        Assert.Equal("我方前排右格", (string)Invoke(g, "PlayerBattlefieldSlotLabel", 3, 2, 0, 3)!);
+        Assert.Equal("对手的后排右中格", (string)Invoke(g, "ResponseBattlefieldSlotLabel", 0, 3, 1, 2)!);
+        Assert.DoesNotContain(unit.InstanceId, JsonSerializer.Serialize(g.SnapshotForSpectator().Prompts));
     }
 
     [Fact]

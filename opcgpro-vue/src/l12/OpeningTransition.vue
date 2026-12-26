@@ -78,6 +78,14 @@ watch(() => {
 const pair = computed(() => {
   if (!run.value) return null
   const game = state.game ?? (route.path === '/sandbox' ? run.value.sandbox : null)
+  const live = state.game
+  if (live?.variant && live.players.length > 2) {
+    const sides = live.variant.seats
+    const opponent = live.players.find(p => sides[p.playerIndex] !== sides[live.you])
+    const viewer = live.players[live.you]
+    return opponent?.master?.masterId && viewer?.master?.masterId
+      ? { you: live.you, players: [opponent, viewer] } : null
+  }
   return game?.players.length === 2 && game.players.every(player => player.master?.masterId)
     && game.players.filter(player => player.playerIndex === game.you).length === 1 ? game : null
 })

@@ -344,7 +344,7 @@ function isResponseTarget(card: Card | null) {
   return Boolean(card?.instanceId && props.responseTargetIds?.includes(card.instanceId))
 }
 function slotAccessibilityLabel(row: number, slot: number, card: Card | null) {
-  const location = battlefieldSlotLabel(props.side === 'my' ? 'self' : 'opponent', row, slot)
+  const location = battlefieldSlotLabel(props.side === 'my' ? 'self' : 'opponent', row, slot, props.player.field[row].length)
   const assigned = card && props.damageByTarget?.get(card.instanceId)
   if (assigned && card) {
     const current = props.selectedTargetIds?.includes(card.instanceId) && props.damageUnit

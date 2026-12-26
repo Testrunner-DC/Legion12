@@ -574,15 +574,24 @@ const controlledPlayerIndex = computed(() => {
     return otherSide(props.game.pendingDefense.attackerPlayer)
   return props.game.activePlayer
 })
-watch(() => [props.game.matchId, props.game.revision, variantSandbox.value] as const, () => {
+watch(() => [props.game.matchId, props.game.revision, variantSandbox.value, l12State.pendingAction] as const, () => {
   if (!variantSandbox.value || l12State.pendingAction) return
   const next = props.game.prompts?.[0]?.playerIndex
   if (next != null && !props.game.prompts?.some(p => p.playerIndex === sandboxSeat.value))
     switchSandboxSeat(next)
+  else if (next == null && props.game.phase === 'Mulligan' && props.game.players[sandboxSeat.value]?.mulliganDone) {
+    const pending = props.game.players.find(player => !player.mulliganDone)
+    if (pending) switchSandboxSeat(pending.playerIndex)
+  }
 }, { flush: 'post' })
+onMounted(() => {
+  const initial = props.game.prompts?.[0]?.playerIndex
+    ?? (props.game.phase === 'Mulligan' ? props.game.players.find(p => !p.mulliganDone)?.playerIndex : undefined)
+  if (variantSandbox.value && initial != null && initial !== sandboxSeat.value) switchSandboxSeat(initial)
+})
 const me = computed(() => props.game.players[controlledPlayerIndex.value])
 const enemy = computed(() => props.game.players[otherSide(controlledPlayerIndex.value)])
-// The sandbox actor may change for prompts, but the observing player's board orientation never changes.
+// Standard sandbox keeps its orientation. Variant sandbox follows the explicitly controlled seat.
 const viewMe = computed(() => props.game.players[variantSandbox.value ? sandboxSeat.value : props.game.you])
 const viewEnemy = computed(() => props.game.players[otherSide(viewMe.value.playerIndex)])
 const myMovingFaces = computed(() => movingZoneFaces(viewMe.value, props.game.recentEvents ?? [], presentationVisualOwnerKeys.value))
@@ -732,9 +741,9 @@ const deferredEntryPromptIds = computed(() => {
 // Route one actionable decision at a time. Keep the server queue intact,
 // including entries temporarily owned by a card animation.
 const presentationPrompts = computed(() => (props.game.prompts ?? [])
-  .filter(prompt => (!variantSandbox.value || prompt.playerIndex === controlledPlayerIndex.value)
-    && !(teammateActing.value && prompt.kind === 'response')
-    && !deferredEntryPromptIds.value.has(prompt.promptId)).slice(0, 1))
+  .filter(prompt => !deferredEntryPromptIds.value.has(prompt.promptId)
+    && (!props.game.variant || ((!variantSandbox.value || prompt.playerIndex === controlledPlayerIndex.value)
+      && !(teammateActing.value && prompt.kind === 'response')))).slice(0, 1))
 const responsePlayableIds = computed(() => {
   const response = presentationPrompts.value.find(prompt => prompt.kind === 'response')
   return response?.validChoices.filter(id => id !== 'pass') ?? []
@@ -972,10 +981,10 @@ function inlinePromptSelectionSummary(prompt: Prompt, selectedIds: string[]) {
 const decisionSlots = computed(() => {
   const prompt = boardSlotPrompt.value
   if (!prompt) return []
-  const side = boardSlotTargetPlayerIndex.value === controlledPlayerIndex.value ? 'self' : 'opponent'
+  const side = playersShareTurn(boardSlotTargetPlayerIndex.value, controlledPlayerIndex.value) ? 'self' : 'opponent'
   return prompt.validChoices.filter(choice => choice !== 'skip').map(choice => {
     const [row, slot] = choice.split(':').map(Number)
-    return { row, slot, label: battlefieldSlotLabel(side, row, slot) }
+    return { row, slot, label: battlefieldSlotLabel(side, row, slot, me.value.field[0].length) }
   }).filter(item => item.label)
 })
 const boardSlotChoices = computed(() => decisionSlots.value.map(item => item.label).join('、'))
@@ -1108,6 +1117,16 @@ const activeBoardPromptIds = computed(() => [...new Set([
   ...(props.game.prompts ?? []).filter(item => item !== presentationPrompts.value[0]).map(item => item.promptId),
 ].filter((promptId): promptId is string => Boolean(promptId)))])
 const activeBoardPromptId = computed(() => visibleInlinePromptIds.value[0] ?? null)
+// The engine rolls once per team. The existing dice display indexes values by seat.
+const promptGame = computed(() => {
+  const game = props.game
+  if (!game.variant) return game
+  const you = controlledPlayerIndex.value
+  return { ...game, you,
+    initiativeRolls: game.variant.seats.map(side => game.initiativeRolls[side]),
+    prompts: game.prompts?.filter(p => (!variantSandbox.value || p.playerIndex === you)
+      && !(teammateActing.value && p.kind === 'response')) }
+})
 const promptOverlayMounted = computed(() => !props.readOnly
   || props.game.phase === 'DisasterPreparation' || props.game.phase === 'Initiative')
 // Replays are read-only timelines, not interactive prompts.  The normal
@@ -1128,7 +1147,7 @@ const routedPromptModal = computed(() => {
   return Boolean(prompt || (!(props.game.prompts?.length ?? 0) && props.game.waitingPrompt?.kind === 'initiative')
     || props.game.phase === 'Mulligan' || props.game.phase === 'DisasterPreparation')
 })
-const visiblePromptModal = computed(() => Boolean(promptOverlayMounted.value
+const visiblePromptModal = computed(() => Boolean(promptOverlayMounted.value && (!props.game.variant || variantWide.value)
   && !(props.readOnly && props.replayPlaybackSpeed)
   && routedPromptModal.value && !promptMinimized.value))
 function cardIsVisibleInAuthoritySurface(instanceId: string) {
@@ -1748,7 +1767,7 @@ const eligibleSupportIds = computed(() => {
   if (!supportDefense.value) return []
   const targetId = props.game.pendingDefense?.target.instanceId
   const result: string[] = []
-  for (let slot = 0; slot < 3; slot++) {
+  for (let slot = 0; slot < me.value.field[0].length; slot++) {
     const target = me.value.field[0][slot]
     if (!target || target.instanceId !== targetId) continue
     me.value.field[1].forEach((support, supportSlot) => {
@@ -2199,7 +2218,7 @@ function selectHand(card: Card) {
 }
 function resolveBoardSlotPrompt(playerIndex: number, row: number, slot: number) {
   const prompt = boardSlotPrompt.value
-  if (!prompt || boardSlotTargetPlayerIndex.value !== playerIndex) return false
+  if (!prompt || !playersShareTurn(boardSlotTargetPlayerIndex.value, playerIndex)) return false
   const choice = `${row}:${slot}`
   if (prompt.validChoices.includes(choice)) continuePrompt(prompt, { choice })
   return true
@@ -2573,7 +2592,7 @@ function statusTexts(card: Card) {
               :attack-mode="!combat && mode === 'attack' && Boolean(selectedId)"
               :move-mode="isControlledPlayer(viewEnemy.playerIndex) && mode === 'move'" :free-move-mode="isControlledPlayer(viewEnemy.playerIndex) && mode === 'freeMove'" :cavalry-move-mode="isControlledPlayer(viewEnemy.playerIndex) && mode === 'cavalryMove'"
               :selection-mode="selectionModeFor(viewEnemy.playerIndex)" :targetable-ids="targetableIdsFor(viewEnemy.playerIndex)"
-              :prompt-slot-ids="boardSlotTargetPlayerIndex === viewEnemy.playerIndex ? (boardSlotPrompt?.validChoices ?? []) : []"
+              :prompt-slot-ids="playersShareTurn(boardSlotTargetPlayerIndex, viewEnemy.playerIndex) ? (boardSlotPrompt?.validChoices ?? []) : []"
               :attackable-ids="isControlledPlayer(viewEnemy.playerIndex) ? attackableIds : []" :response-playable-ids="isControlledPlayer(viewEnemy.playerIndex) ? responsePlayableIds : []"
               :damage-by-target="distributionFolded ? undefined : distribution?.byTarget" :damage-unit="distribution?.unit"
               :support-selection="supportDefense" :selected-target-ids="highlightedTargetIds" :public-target-ids="declaredPublicTargetIds" :response-target-ids="responseTargetIds" :counter-choice="activeCounter?.card.instanceId" :counter-source="activeCounter?.source" :decision-source-id="decisionSourceCard?.instanceId"
@@ -2691,7 +2710,7 @@ function statusTexts(card: Card) {
               :placement-can-replace-counter="handPlacementCanReplaceCounter" :placement-row="gmPlacement ? (isCounter(selectedHandCard) ? 1 : null) : handPlacementRow"
               :attack-mode="!combat && mode === 'attack' && Boolean(selectedId)"
               :selection-mode="selectionModeFor(viewMe.playerIndex)" :targetable-ids="targetableIdsFor(viewMe.playerIndex)"
-              :prompt-slot-ids="boardSlotTargetPlayerIndex === viewMe.playerIndex ? (boardSlotPrompt?.validChoices ?? []) : []"
+              :prompt-slot-ids="playersShareTurn(boardSlotTargetPlayerIndex, viewMe.playerIndex) ? (boardSlotPrompt?.validChoices ?? []) : []"
               :attackable-ids="isControlledPlayer(viewMe.playerIndex) ? attackableIds : []" :response-playable-ids="isControlledPlayer(viewMe.playerIndex) ? responsePlayableIds : []"
               :damage-by-target="distributionFolded ? undefined : distribution?.byTarget" :damage-unit="distribution?.unit"
               :support-selection="supportDefense" :selected-target-ids="highlightedTargetIds" :public-target-ids="declaredPublicTargetIds" :response-target-ids="responseTargetIds" :counter-choice="activeCounter?.card.instanceId" :counter-source="activeCounter?.source" :decision-source-id="decisionSourceCard?.instanceId" :payment-choice-ids="readOnly ? undefined : paymentChoiceIds" :payment-selected-ids="mobileLandscapeViewport ? selectedPaymentIds : paymentResourceIds" :mobile-morale-picker="mobileMoralePickerEnabled"
@@ -3039,9 +3058,11 @@ function statusTexts(card: Card) {
         @click="boardControlMinimized = false">展开 · {{ battleActionSelectionStatus(paymentResourceIds.length, resourceSelectionPrompt.maxChoose) }}</button>
       </Teleport>
       <BattleDockPortal lane="context"><button v-if="mobileLandscapeViewport && boardControlMinimized && (gmPlacement || boardTargetPrompt || boardSlotPrompt || resourceSelectionPrompt || handPrompt)" class="board-control-restore" type="button" :data-tutorial-action="resourceSelectionPrompt ? 'restore-payment' : undefined" :aria-label="gmPlacement ? '恢复 GM 登场位置选择' : minimizedBoardTask" :title="gmPlacement ? '恢复 GM 登场位置选择' : minimizedBoardTask" @click="boardControlMinimized = false">{{ gmPlacement ? '恢复 GM 选择' : minimizedBoardTask }}</button></BattleDockPortal>
-      <PromptOverlay v-if="replayPromptOverlayMounted && (!game.variant || variantWide)" :game="game" :read-only="readOnly" :suppressed-prompt-id="activeBoardPromptId" :suppressed-prompt-ids="activeBoardPromptIds" :source-busy="!!decisionSourceCard && presentationVisualOwnerKeys.has(decisionSourceCard.instanceId)" :suppress-defense-wait="Boolean(combat)" :mulligan-selected-ids="mulliganIds" :busy="l12State.pendingAction" :inspector-visible="modalInspectorVisible" :mobile-layout="mobileLandscapeViewport" :passive-wait-target="passiveWaitTarget"
+      <template v-if="!game.variant || variantWide">
+      <PromptOverlay v-if="replayPromptOverlayMounted" :game="promptGame" :read-only="readOnly" :suppressed-prompt-id="activeBoardPromptId" :suppressed-prompt-ids="activeBoardPromptIds" :source-busy="!!decisionSourceCard && presentationVisualOwnerKeys.has(decisionSourceCard.instanceId)" :suppress-defense-wait="Boolean(combat)" :mulligan-selected-ids="mulliganIds" :busy="l12State.pendingAction" :inspector-visible="modalInspectorVisible" :mobile-layout="mobileLandscapeViewport" :passive-wait-target="passiveWaitTarget"
         ref="promptOverlayRef" @inspect-response="focusCard = $event; mobileInspectorOpen = true" :dock-host="recordPanel" :dock-scale="scale"
         @focus-card="focusCard = $event" @auto-focus-card="promptAutoFocusCard = $event" @mulligan-toggle="toggle(mulliganIds, $event)" @mulligan-confirm="freeCommand('mulligan')" @mulligan-keep-all="keepAllMulligan" @minimized-change="promptMinimized = $event" @response-targets-change="responseTargetIds = $event" />
+      </template>
     </div>
   </div>
   <SingleCardPicker v-if="customDisasterSlot !== null" title="更换自定天灾（第四槽湮灭固定）" :allowed-types="['destruction']" @select="replaceCustomDisaster" @close="customDisasterSlot = null"/>

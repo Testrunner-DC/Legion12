@@ -102,7 +102,8 @@ export function privateModeLegalityContract(source) {
   let validates = false
   function scan(node) {
     if (ts.isCallExpression(node) && node.expression.getText(file) === 'validateDeck'
-      && node.arguments.length === 3 && equal(node.arguments[0].getText(file), 'deck')
+      && node.arguments.length === 4 && equal(node.arguments[0].getText(file), 'deck')
+      && equal(node.arguments[3].getText(file), 'props.withCity')
       && equal(node.arguments[1].getText(file), 'props.catalog') && equal(node.arguments[2].getText(file), 'props.restrictions')) validates = true
     ts.forEachChild(node, scan)
   }

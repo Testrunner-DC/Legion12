@@ -184,11 +184,14 @@ const variantRosterDisabled = computed(() => Boolean(activeVariantRoom.value && 
 
 function onCreateVariantModeChange(value: MatchVariant | 'standard') {
   roomOptions.value.variantId = value
-  if (value !== 'standard') roomOptions.value.disasterMode = 'all'
+  if (value === 'standard') restoreFriendlyDisasterMode()
+  else if (['none', 'random'].includes(roomOptions.value.disasterMode)) roomOptions.value.disasterMode = 'all'
 }
 function onEditVariantModeChange(value: MatchVariant | 'standard') {
   editableRoomOptions.value.variantId = value
-  if (value !== 'standard') editableRoomOptions.value.disasterMode = 'all'
+  const saved = l12State.room?.options?.disasterMode
+  if (value === 'standard' && isFriendlyDisasterMode(saved)) editableRoomOptions.value.disasterMode = saved
+  else if (['none', 'random'].includes(editableRoomOptions.value.disasterMode)) editableRoomOptions.value.disasterMode = 'all'
 }
 function onVariantSeatMove(seat: number, revision: number) {
   if (!activeVariantRoom.value) return
