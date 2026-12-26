@@ -2,7 +2,7 @@ export interface GameReentrySnapshot {
   status: 'offline' | 'connecting' | 'online'
   recoveryPhase: string
   connectionGeneration: number
-  game: null | { matchId: string; revision: number }
+  game: null | { matchId: string; revision: number; phase?: string }
   leavingRoom: boolean
 }
 
@@ -21,6 +21,7 @@ export interface GameReentryRouter {
 export interface GameReentryController {
   update(snapshot: GameReentrySnapshot): Promise<void>
   requestExit(matchId?: string): Promise<void>
+  visitLobby(matchId: string): void
   settle(): Promise<void>
   dispose(): void
 }
@@ -45,6 +46,8 @@ export function shouldReenterGame(snapshot: GameReentrySnapshot, route: GameReen
 export function createGameReentryController(loadRouter: () => Promise<GameReentryRouter>): GameReentryController {
   let snapshot: GameReentrySnapshot | null = null
   let exitMatchId = ''
+  // An intentional lobby visit keeps the live seat. Leaving the room has different recovery semantics.
+  let lobbyMatchId = ''
   let router: GameReentryRouter | null = null
   let routerPromise: Promise<GameReentryRouter> | null = null
   let removeRouteListener: (() => void) | null = null
@@ -57,7 +60,10 @@ export function createGameReentryController(loadRouter: () => Promise<GameReentr
       routerPromise = loadRouter().then(loaded => {
         if (disposed) return loaded
         router = loaded
-        removeRouteListener = loaded.afterEach(() => { void enqueueReconcile() })
+        removeRouteListener = loaded.afterEach(() => {
+          if (loaded.currentRoute().path === '/game') lobbyMatchId = ''
+          void enqueueReconcile()
+        })
         return loaded
       }).catch(error => {
         routerPromise = null
@@ -75,7 +81,8 @@ export function createGameReentryController(loadRouter: () => Promise<GameReentr
     try {
       const activeRouter = await ensureRouter()
       const latest = snapshot
-      if (disposed || !latest || !shouldReenterGame(latest, activeRouter.currentRoute(), exitMatchId)) return
+      if (disposed || !latest || latest.game?.matchId === lobbyMatchId
+        || !shouldReenterGame(latest, activeRouter.currentRoute(), exitMatchId)) return
       await activeRouter.enterGame()
     } catch {
       // A concurrent/initial navigation may cancel this attempt. The next state
@@ -90,7 +97,13 @@ export function createGameReentryController(loadRouter: () => Promise<GameReentr
   }
 
   return {
+    visitLobby(matchId) {
+      if (matchId && snapshot?.game?.matchId === matchId && snapshot.game.phase !== 'GameOver'
+        && !snapshot.leavingRoom && snapshot.status === 'online') lobbyMatchId = matchId
+    },
     update(next) {
+      if (next.game?.matchId !== lobbyMatchId || next.game?.phase === 'GameOver' || next.leavingRoom
+        || next.status !== 'online' || snapshot?.connectionGeneration !== next.connectionGeneration) lobbyMatchId = ''
       snapshot = { ...next, game: next.game ? { ...next.game } : null }
       if (!snapshot.game) exitMatchId = ''
       else if (exitMatchId && snapshot.game.matchId !== exitMatchId) exitMatchId = ''

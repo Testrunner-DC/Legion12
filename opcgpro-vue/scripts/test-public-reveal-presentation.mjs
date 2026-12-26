@@ -1,13 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import ts from 'typescript'
-
-const source = readFileSync(new URL('../src/l12/game/publicRevealPresentation.ts', import.meta.url), 'utf8')
-const output = ts.transpileModule(source, {
-  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-}).outputText
-const { createPublicRevealPresentationTracker, findLinkedPublicContinuationParent, publicRevealSummary } = await import(
-  `data:text/javascript;base64,${Buffer.from(output).toString('base64')}`)
+import { createPublicRevealPresentationTracker, findLinkedPublicContinuationParent, canShareRevealCaption, publicRevealSummary } from '../src/l12/game/publicRevealPresentation.ts'
+import { effectResultPresentationText } from '../src/l12/game/effectResultPresentation.ts'
 
 const publicCard = { instanceId:'focused-oiran-public-card', cardId:'S01-0212', name:'合成公开高天原军团',
   cardType:'legion', faction:'gaotianyuan', cost:1, baseTroops:2000, troops:2000, disasterLevel:0, tapped:false, summonRound:0 }
@@ -41,6 +35,71 @@ const event = (sequence, type, overrides = {}) => ({
     '天灾值 +1 ×2')
 }
 console.log('Public reveal captions: sequence, count, order, source, segment and privacy passed.')
+{
+  const source = { ...publicCard, instanceId:'master-0', name:'天照大神', cardId:'S01-04M1' }
+  const receipt = (index, extra={}, paid='消耗1士气') => {
+    const e = event(index === 1 ? 17 : 29, 'effect-result', {
+      cards:[source], playerLogGroupId:'stack-1', effectAbilityId:'S01-04M1:ability:static:2c285709f5669922',
+      effectText:index===1?'天照大神：令已声明的对方军团本回合费用-1':'天照大神：随后击杀已声明的费用为0军团',
+      effectSegmentIndex:index, effectSegmentCount:2, effectResultStatus:index===1?'resolved':'skipped',
+      playerLogSemantic:{sourceInstanceId:'master-0', outcomeLabel:
+        (index===1?'':'原因：费用降低结算后没有费用为0的合法军团；') + '已支付费用：' + paid}, ...extra,
+    })
+    return {event:e, text:effectResultPresentationText(e,e.cards[0])}
+  }
+  const a = receipt(1), b = receipt(2)
+  const restricted = publicRevealSummary([receipt(2,{effectText:'选择对方最多2张休整的军团，在下个对方重置阶段无法转为活跃'})])
+  assert.match(restricted,/跳过限制重置/)
+  assert.doesNotMatch(restricted,/跳过转为活跃/)
+  const history = new Map()
+  const combined = publicRevealSummary([a,b,b], history)
+  assert.equal(combined, '天照大神：1/2 令对方军团本回合费用-1 · 消耗1士气\n2/2 跳过击杀 · 降费后没有可选的0费军团')
+  assert.equal(publicRevealSummary([a,b],history), combined, 'stable when the live banner is rebuilt')
+  assert.doesNotMatch(publicRevealSummary([b],history), /消耗1士气/)
+  assert.match(publicRevealSummary([b]), /消耗1士气/, 'a new view may not assume it has shown the cost')
+  for (const change of [{playerIndex:1},{playerLogGroupId:'stack-2'},{playerLogGroupId:undefined},
+    {effectAbilityId:'other'},{effectSegmentIndex:1},{effectSegmentCount:undefined}]) {
+    assert.equal(publicRevealSummary([a,receipt(2,change)]).split('消耗1士气').length,3)
+  }
+  const other = {...source,instanceId:'master-1'}
+  assert.equal(publicRevealSummary([a,receipt(2,{cards:[other],playerLogSemantic:{sourceInstanceId:'master-1',
+    outcomeLabel:'已支付费用：消耗1士气'}})]).split('消耗1士气').length,3)
+  assert.match(publicRevealSummary([a,receipt(2,{},'消耗1士气；弃置1张手牌')]),/弃置1张手牌/)
+  assert.match(publicRevealSummary([a,receipt(2,{},'消耗2士气')]), /消耗2士气/)
+  assert.doesNotMatch(publicRevealSummary([receipt(2,{cards:[{...source,hidden:true}]})]), /消耗1士气/)
+  assert.match(publicRevealSummary([receipt(1,{effectText:'我方 回合1次 可消耗1士气：抽取1张牌。'})]), /抽取1张牌 · 消耗1士气$/)
+  assert.equal(publicRevealSummary([{...a,text:'1张神力翻为士气'}]), '1张神力翻为士气')
+  assert.equal(publicRevealSummary([receipt(1,{effectText:'我方 回合1次 可消耗2士气：抽取1张牌。'},'消耗2神力')]), '1/2 抽取1张牌 · 消耗2神力')
+  assert.match(publicRevealSummary([receipt(1,{effectText:'若对方场上有军团，可消耗1士气：抽取1张牌。'})]), /若对方场上有军团/)
+  assert.equal(publicRevealSummary([receipt(1,{effectText:'主动休整 抽取1张牌。'},'休整〈天照大神〉')]), '1/2 抽取1张牌 · 休整〈天照大神〉')
+  assert(!canShareRevealCaption([a],receipt(2,{playerPresentationFactSequences:[19]})))
+  assert.match(publicRevealSummary([receipt(2,{effectText:'随后击杀1张当前费用为0的军团',
+    playerLogSemantic:{sourceInstanceId:'master-0',outcomeLabel:'原因：开始处理该段时没有合法对象'}})]), /跳过击杀 · 没有可选目标/)
+  assert.match(publicRevealSummary([receipt(2,{effectText:'登场时 查看下1张天灾卡。随后，可选择将天灾值增加或减少1点',
+    effectResultStatus:'declined'})]), /调整天灾值未发动/)
+}
+
+
+{
+  const cap = (type, text, extra={}) => ({ event:event(2,type,extra), text })
+  const first = [{event:event(1,'effect-result'),text:'天灾值 +1'}]
+  assert(canShareRevealCaption(first,cap('effect-result','天灾值 +1')))
+  for (const type of ['reveal','search']) {
+    assert(!canShareRevealCaption(first,cap(type,'公开')))
+    assert(!canShareRevealCaption([cap(type,'公开')],cap('effect-result','结果')))
+  }
+  assert(!canShareRevealCaption(first,cap('effect-result','较长的独立结算'.repeat(18))))
+  const ability = (cardId,id,text,hidden=false) => publicRevealSummary([cap('effect-result',text,{
+    effectAbilityId:id, cards:[{...publicCard,cardId,hidden}]
+  })])
+  const ref = 'S02-0611:ability:enter:0cc32f023a1b4f11'
+  assert.equal(ability('S02-0611',ref,'获得ABILITY 3'), '获得免死')
+  assert.equal(ability('S02-0612','S02-0612:ability:enter:af81d1bed4470503','获得ABILITY 3'), '获得冲锋')
+  assert.equal(ability('S02-0611',ref,'获得ABILITY 2'), '获得卡面效果')
+  assert.equal(ability('S02-0611',ref,'获得ABILITY 3',true), '获得卡面效果')
+  assert.equal(ability('S02-0612',ref,'获得ABILITY 3'), '获得卡面效果')
+  assert.equal(ability('S02-0614','other','可选择ABILITY 4或ABILITY 5。'), '可选择一项效果。')
+}
 
 const classify = (...events) => {
   const tracker = createPublicRevealPresentationTracker()

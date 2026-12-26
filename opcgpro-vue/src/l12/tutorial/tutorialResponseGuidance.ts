@@ -11,6 +11,7 @@ export interface ResponseTutorialFacts {
 export interface ResponseTutorialDom {
   selected: boolean; playButton: boolean; availableSlots: boolean; endTurn: boolean
   selectedChoiceId?: string; artifactAbility?: boolean
+  surface?: 'hand' | 'reading-hand' | 'folded-inline' | 'folded-panel' | 'folded-counter'
 }
 
 export function responseTutorialReturnCost(step: string, facts: ResponseTutorialFacts): boolean {
@@ -144,6 +145,15 @@ export function responseTutorialAction(step: string, facts: ResponseTutorialFact
   const own = tutorialPlayerSelector(facts.self.playerIndex)
   if (['response-search-order', 'response-summon'].includes(step) && !currentInteractionPrompt(step, facts))
     return page('response-action-wait', '等待当前选择面板', '当前选择尚未确认，请稍候。', '只指向本次合法选择。', '不会猜测来源或改选其他卡牌。')
+  if (prompt && dom.surface === 'reading-hand') return page('response-restore', '继续选择', '点「返回选择」继续。',
+    '查看说明不会提交手牌。', '返回后可继续操作。',
+    { selector: promptSelector(prompt) + tutorialActionSelector('return-prompt'), label: '返回选择', unavailable: '正在返回选择。' })
+  if (prompt && dom.surface && dom.surface !== 'hand') {
+    const restore = dom.surface === 'folded-inline' ? tutorialActionSelector('restore-prompt')
+      : dom.surface === 'folded-counter' ? ' .counter-restore' : ' .prompt-minimized-bar button'
+    return page('response-restore', '继续选择', '展开面板，继续当前选择。', '收起面板只方便查看战场。', '展开后可继续操作。',
+      { selector: promptSelector(prompt) + restore, label: '展开', unavailable: '正在恢复当前选择。' })
+  }
   if (step === 'response-artifact') return page('response-artifact-action', '发动山河社稷图',
     dom.artifactAbility ? '点「弃置 1 张手牌」右侧的「确认发动」。' : '点圣物区的山河社稷图。',
     '选择圣物只是打开能力。', '发动后进入真实费用选择。', { selector: dom.artifactAbility
@@ -172,6 +182,9 @@ export function responseTutorialAction(step: string, facts: ResponseTutorialFact
       : step === 'response-pass' ? 'pass'
         : step === 'response-choose' ? (prompt?.validChoices.includes('mode:use') ? 'mode:use' : facts.counterId) : null
   if (prompt && id && prompt.validChoices.includes(id)) {
+    // Inline hand decisions have no modal candidate. The matching prompt is
+    // mounted in the dock and the actual selectable instance stays in hand.
+    const choice = dom.surface === 'hand' ? handSelector(id) + '.choosing' : promptChoice(prompt, id)
     const selecting = dom.selectedChoiceId
     const different = Boolean(selecting && selecting !== id)
     const confirm = selecting === id
@@ -185,12 +198,12 @@ export function responseTutorialAction(step: string, facts: ResponseTutorialFact
     if (different) return page('response-change', '可以改选',
       step === 'response-search-cost' ? '保留暗度陈仓，改选推荐牌。' : '可改选教学推荐的卡牌。',
       '你的选择符合规则，但可能无法完成这次练习。', '确认前可改选，已支付的费用仍然有效。',
-      { selector: promptChoice(prompt, id), label: '教学推荐', unavailable: '请展开当前选择面板。' })
+      { selector: choice, label: '教学推荐', unavailable: '请将推荐卡牌移入可见范围。' })
     return page('response-prompt-action', confirm ? '确认选择' : '教学推荐',
       confirm ? '核对后确认选择。' : instruction ?? '选择推荐选项。',
       '按当前响应的合法选项操作。', '确认后等待场面变化。', {
-        selector: confirm ? `${promptSelector(prompt)} ${tutorialActionSelector('confirm-prompt')}` : promptChoice(prompt, id),
-        label: confirm ? '确认选择' : '当前选项', unavailable: '请恢复当前选择面板。',
+        selector: confirm ? `${promptSelector(prompt)} ${tutorialActionSelector('confirm-prompt')}` : choice,
+        label: confirm ? '确认选择' : '当前选项', unavailable: '当前选项暂不可见。',
       })
   }
   return page('response-action-wait', '等待场面变化', '当前操作正在处理，请稍候。', '费用和效果依次处理。', '处理后进入下一步。')

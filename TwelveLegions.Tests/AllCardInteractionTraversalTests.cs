@@ -439,6 +439,19 @@ public sealed partial class AllCardInteractionTraversalTests
         }
     }
 
+    // Optional client QA input. Only synthetic player projections are exported, never GM state.
+    private static readonly object PresentationExportGate = new();
+    private static readonly System.Text.Json.JsonSerializerOptions ClientJson = new(System.Text.Json.JsonSerializerDefaults.Web);
+    private static void CapturePresentation(L12GameEngine game, string branch, string evidence)
+    {
+        var output = Environment.GetEnvironmentVariable("L12_TRAVERSAL_PRESENTATIONS");
+        if (string.IsNullOrWhiteSpace(output)) return;
+        Assert.True(Path.IsPathFullyQualified(output));
+        var views = new[] { game.SnapshotFor(0).RecentEvents, game.SnapshotFor(1).RecentEvents };
+        var line = System.Text.Json.JsonSerializer.Serialize(new { evidence, branch, views }, ClientJson);
+        lock (PresentationExportGate) File.AppendAllText(output, line + Environment.NewLine);
+    }
+
     private static void DrainPrompts(L12GameEngine game, string branch, string evidence)
     {
         for (var safety = 0; safety < 240; safety++)
@@ -446,6 +459,7 @@ public sealed partial class AllCardInteractionTraversalTests
             if (game.State.PendingPrompts.Count == 0)
             {
                 Assert.Empty(game.State.PendingActivations);
+                CapturePresentation(game, branch, evidence);
                 return;
             }
 

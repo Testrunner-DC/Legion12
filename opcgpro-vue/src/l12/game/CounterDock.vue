@@ -4,11 +4,12 @@ import type { Prompt } from '../types'
 import type { ResponseDecision } from './board/responseDecision'
 import CardImage from '../CardImage.vue'
 
-const props = defineProps<{ model: ResponseDecision; prompt: Prompt; mobile: boolean; folded: boolean; busy: boolean }>()
+const props = defineProps<{ model?: ResponseDecision; passOnly?: { name?:string; timing:string }; timer?:string; prompt: Prompt; mobile: boolean; folded: boolean; busy: boolean }>()
 const emit = defineEmits<{ pick:[id:string]; submit:[id:string]; fold:[]; restore:[]; inspect:[] }>()
 const details = ref(false)
-const current = computed(() => props.model.layers.find(row => row.id === props.model.choice))
+const current = computed(() => props.model?.layers.find(row => row.id === props.model?.choice))
 const question = computed(() => {
+  if (!props.model) return ''
   const { targeting, layers } = props.model
   if (targeting) return '选择响应对象'
   if (layers.length > 1) return '是否响应？'
@@ -20,10 +21,22 @@ const declaration = computed(() => current.value ? props.prompt.data[current.val
 </script>
 
 <template>
-  <section class="counter-dock" :class="{ compact: mobile, folded }" aria-label="响应操作"
+  <section class="counter-dock" :class="{ compact: mobile, folded, passing: !!passOnly }" aria-label="响应操作"
     :data-tutorial-prompt-id="prompt.promptId" :data-tutorial-prompt-kind="prompt.kind">
-    <button v-if="folded" type="button" class="counter-restore" @click="emit('restore')">展开响应</button>
-    <template v-else>
+    <button v-if="folded" type="button" class="counter-restore" @click="emit('restore')">展开响应<span v-if="timer" role="timer"> · {{ timer }}</span></button>
+    <template v-else-if="passOnly">
+      <header>
+        <button type="button" :aria-expanded="details" aria-label="查看响应详情" @click="details = !details">{{ details ? '‹ 返回' : passOnly.timing + ' ›' }}</button>
+        <button type="button" class="counter-fold" aria-label="最小化" @click="emit('fold')">−</button>
+      </header>
+      <div v-if="details" class="counter-list declaration l12-effect-body" tabindex="0">{{ declaration }}</div>
+      <b v-else-if="passOnly.name" class="pass-source">{{ passOnly.name }}</b>
+      <footer>
+        <button type="button" class="counter-confirm" :disabled="busy" data-tutorial-choice="pass"
+          @click="emit('submit','pass')">不响应<span v-if="timer" role="timer"> · {{ timer }}</span></button>
+      </footer>
+    </template>
+    <template v-else-if="model">
       <header>
         <button type="button" :aria-label="details ? '返回响应顺序' : '查看响应详情'" :aria-expanded="details" @click="details = !details">{{ details ? '‹ 返回' : mobile ? '详情 ›' : '响应顺序 ›' }}</button>
         <button type="button" class="counter-fold" @click="emit('fold')">最小化</button>
@@ -134,5 +147,10 @@ const declaration = computed(() => current.value ? props.prompt.data[current.val
 .compact .counter-title strong {font-size:1em}
 .compact footer {padding:0;gap:3px}
 .compact footer button,.compact .counter-restore {min-height:40px}
-.compact.folded {height:auto}
+.compact.folded,.compact.passing {height:auto}
+.counter-dock.passing .counter-fold {min-width:34px;min-height:34px}
+.passing .pass-source {padding:.48em .6em;overflow-wrap:anywhere}
+.passing .counter-list {container-type:normal;max-height:14em;overflow:auto;white-space:pre-line;overflow-wrap:anywhere}
+.passing footer {padding:.32em}
+.passing .counter-confirm {font-weight:800}
 </style>

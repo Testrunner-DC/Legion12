@@ -12,6 +12,18 @@ export function publicResponseTiming(trigger: string) {
   return Object.prototype.hasOwnProperty.call(timings, trigger) ? timings[trigger] : undefined
 }
 
+// A pass-only window still needs an explicit decision. Use only the recipient's
+// public stack and exact face-up source, never another seat's response options.
+export function passResponse(game: GameState, p: Prompt) {
+  if (p.kind !== 'response' || p.data?.choiceMode !== 'instant' || p.minChoose !== 1 || p.maxChoose !== 1
+    || p.validChoices.length !== 1 || p.validChoices[0] !== 'pass' || p.data['disabledChoice:pass']) return
+  const top = game.effectStack?.at(-1)
+  if (!top?.stackItemId) return
+  const source = game.players[top.controller]?.field.flat().find(card => card && !card.hidden
+    && card.instanceId === top.sourceInstanceId && card.cardId === top.sourceCardId && canShowCardFace(card))
+  return { name:source?.name, timing:publicResponseTiming(top.trigger) || '当前效果' }
+}
+
 // Only route choices which can be matched in full to this recipient's projection.
 // The server, not the stack order, determines which effect a card can answer.
 export function responseDecision(game: GameState, p: Prompt, selected?: string) {

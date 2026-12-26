@@ -16,7 +16,7 @@ import {
   type TutorialAnchor,
   type TutorialSceneSnapshot,
 } from './tutorialGuidance'
-import { responseTutorialAction, responseTutorialDialogue, responseTutorialFacts, responseTutorialReturnCost } from './tutorialResponseGuidance'
+import { responseTutorialAction, responseTutorialDialogue, responseTutorialFacts, responseTutorialReturnCost, type ResponseTutorialDom } from './tutorialResponseGuidance'
 import { finaleAction, finaleAttacker, finaleDialogue, preparationAction, preparationDialogue } from './tutorialFinalChapter'
 
 const props = withDefaults(defineProps<{ tutorial: ActiveTutorialState; game: GameState; busy?: boolean; presentationBusy?: boolean; acceptedHandoffIdentity?: string; connected?: boolean; unsavedProgress?: boolean; progressRetryRequired?: boolean }>(),
@@ -82,6 +82,7 @@ type DomState = {
   responsePlayButton: boolean
   responseAvailableSlots: boolean
   responseChoiceId: string | undefined
+  responseSurface: ResponseTutorialDom['surface']
   draftAction: 'return' | 'confirm' | null
   responseArtifactAbility: boolean
 }
@@ -105,6 +106,7 @@ const emptyDomState: DomState = {
   responsePlayButton: false,
   responseAvailableSlots: false,
   responseChoiceId: undefined,
+  responseSurface: undefined,
   draftAction: null,
   responseArtifactAbility: false,
 }
@@ -136,6 +138,7 @@ function scanDomState(): DomState {
   const responseCardId = props.tutorial.stepId === 'response-cover' ? responseFacts.value.counterId : responseFacts.value.legionId
   const responsePrompt = responseFacts.value.prompt
   const responsePrefix = responsePrompt ? `[data-tutorial-prompt-id="${cssAttributeValue(responsePrompt.promptId)}"]` : '[data-tutorial-never]'
+  const handControl = document.querySelector<HTMLElement>(responsePrefix + '.hand-decision')
   const paymentPickerClosed = queryExists(`${tutorialPlayerSelector(facts.value.self.playerIndex)} .mobile-morale-stack-trigger`)
     && !queryExists('.mobile-morale-overlay[aria-label="选择士气"], .morale-strip[data-tutorial-anchor="payment-panel"]')
   return {
@@ -157,7 +160,12 @@ function scanDomState(): DomState {
     responsePassSelected: queryExists('[data-tutorial-choice="pass"].selected'),
     responsePlayButton: Boolean(responseCardId && queryExists(tutorialActionSelector('play-card', responseCardId))),
     responseAvailableSlots: queryExists(`${selfSlots}[data-tutorial-row="${props.tutorial.stepId === 'response-cover' ? 1 : 0}"].available`),
-    responseChoiceId: document.querySelector<HTMLElement>(
+    responseSurface: queryExists(responsePrefix + tutorialActionSelector('restore-prompt')) ? 'folded-inline'
+      : queryExists(responsePrefix + ' .prompt-minimized-bar button') ? 'folded-panel'
+      : queryExists(responsePrefix + ' .counter-restore') ? 'folded-counter'
+      : handControl && queryExists(responsePrefix + tutorialActionSelector('return-prompt')) ? 'reading-hand'
+      : handControl ? 'hand' : undefined,
+    responseChoiceId: handControl ? handControl.dataset.tutorialSelectedChoice : document.querySelector<HTMLElement>(
       `${responsePrefix} [data-tutorial-choice][aria-pressed="true"],${responsePrefix} [data-tutorial-choice].selected`,
     )?.dataset.tutorialChoice,
     // A selected disaster may be on another page. Follow the live action instead of a visible tile.
@@ -295,7 +303,7 @@ const actionGuide = computed<GuideView>(() => {
     : responseTutorialAction(props.tutorial.stepId, responseFacts.value, {
       selected: domState.value.selectedPractice, playButton: domState.value.responsePlayButton,
       availableSlots: domState.value.responseAvailableSlots, endTurn: domState.value.endTurn,
-      selectedChoiceId: domState.value.responseChoiceId,
+      selectedChoiceId: domState.value.responseChoiceId, surface: domState.value.responseSurface,
       artifactAbility: domState.value.responseArtifactAbility,
     })
   return props.tutorial.lessonId === 'deploy' ? deployOrMoveGuide('deploy')
@@ -349,7 +357,7 @@ const explanation = computed(() => {
   if (!coaching.value || !detail.value || !canCoach.value) return null
   const guide = visibleGuide.value
   if (!guide?.anchor) return null
-  if ('id' in guide && guide.id === 'response-change') return { title: guide.title, body: guide.reason + guide.outcome }
+  if ('id' in guide && (guide.id === 'response-change' || guide.id === 'response-restore')) return { title: guide.title, body: guide.reason + guide.outcome }
   return responseTutorialDialogue(props.tutorial.stepId, responseFacts.value)[0] ?? guide
 })
 function toggleExplanation() {
@@ -510,6 +518,13 @@ function queueRefresh() {
   requestAnimationFrame(refreshFromDom)
 }
 
+// A dock can slide into place without a resize. Remeasure only the active
+// recommendation after that motion, including a parent sheet's transform.
+function onAnchorSettled(event: Event) {
+  const target = event.target
+  if (coaching.value && target instanceof Element && observedElements.some(element => target.contains(element))) queueRefresh()
+}
+
 function onMutation(records: MutationRecord[]) {
   const meaningful = records.some(record => {
     const element = record.target instanceof Element ? record.target : record.target.parentElement
@@ -572,7 +587,10 @@ watch(() => visibleGuide.value?.anchor?.selector, queueRefresh, { flush: 'post' 
 onMounted(() => {
   mutationObserver = new MutationObserver(onMutation)
   mutationObserver.observe(document.body, { subtree: true, childList: true, attributes: true,
-    attributeFilter: ['class', 'aria-pressed', 'disabled', 'data-tutorial-card-instance', 'data-tutorial-action'] })
+    attributeFilter: ['class', 'aria-pressed', 'disabled', 'data-tutorial-card-instance', 'data-tutorial-action',
+      'data-tutorial-choice', 'data-tutorial-selected-choice', 'data-tutorial-prompt-id'] })
+  document.addEventListener('animationend', onAnchorSettled, true)
+  document.addEventListener('transitionend', onAnchorSettled, true)
   window.addEventListener('resize', queueRefresh)
   window.addEventListener('scroll', queueRefresh, true)
   window.addEventListener('l12-viewport-change', queueRefresh)
@@ -582,6 +600,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   mutationObserver?.disconnect()
   resizeObserver?.disconnect()
+  document.removeEventListener('animationend', onAnchorSettled, true)
+  document.removeEventListener('transitionend', onAnchorSettled, true)
   window.removeEventListener('resize', queueRefresh)
   window.removeEventListener('scroll', queueRefresh, true)
   window.removeEventListener('l12-viewport-change', queueRefresh)
@@ -774,6 +794,11 @@ onBeforeUnmount(() => {
   top:44px;width:min(420px,calc(var(--l12-viewport-width,100vw) - 6px));max-height:calc(var(--l12-viewport-height,100dvh) - 50px)
 }
 @media(max-width:420px){.coach-actions .tutorial-step-copy{font-size:13px}.coach-actions{padding-left:8px}}
+/* In a short viewport the coach occupies the library title's normal row. */
+:global(#l12-landscape-teleports:has(.tutorial-guidance-shell.coach) .library-layout),
+:global(#l12-landscape-teleports:has(.tutorial-guidance-shell.coach) .order-layout) {
+  padding-top:max(52px,8cqh)
+}
 /* The response text and both choices need separate rows above the minimize button. */
 :global(html[data-l12-mobile=true] #l12-landscape-teleports:has(.tutorial-guidance-shell.coach) .l12-prompt-overlay.inline-confirm:has(.effect-decision)) {
   --l12-mobile-dialog-height:min(220px,calc(var(--l12-viewport-height,100dvh) - 98px))

@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## BATTLE-20261227-PRESENTATION｜对战提示与演出未跟随实际状态
+
+- 状态：测试服 f09e8f2e 专用彩排发现，本机回归。基于 df721cc1，已整合 0910df2c。无玩家反馈原局，不涉及玩家数据、规则改动或线上操作。
+- 现象：批次 19 对局中确认回大厅又被带回。第三、四批教学中选满手牌仍提示恢复，检索候选被详情盖住。第六批只有不响应时占用整窗。第 22 批天照大神只扣一次士气，演出重复列费。扩查还发现旧版能力编号、最小竖转横越界、连续演出误合并和晚到段落缺少阅读时间。
+- 根因：自动回战没有区分暂访与离房。指引只看面板存在，未按当前动作和可见控件定位。仅可跳过的响应不符合旧响应条的模型。完整结算文案包含每段累计费用，队列按到达批次或历史同组项合并，首段的计时和窄屏规则未覆盖后续变化。
+- 同型扫描：核对两席回大厅及重连、手牌与牌库确认和排序、查看详情与收放、普通及仅可跳过的响应。检查公开卡面、文字续段、独立展示与检索、进攻、登场、位移、隐匿及不同方向的小屏。保留无身份信息、不可见、不同来源和不同金额的单独处理。
+- 修复：gameReentry 的暂访状态只绑定该局。教学定位实际控件，检索时不叠加悬浮详情。CounterDock 承载只可跳过的响应，仍由本人提交。GameBoard 和 publicRevealPresentation 按同次结算的分段及付款精简，同一来源的重复回执合并计数，费用替代只显示实付。只合并可读的相邻条目，保护续段与退出时机。actionPresentation 使用公开位移事实。未改权威结算、卡面规则与日志。
+- 回归：check-l12-game-reentry、test-tutorial-ui、test-response-target-highlights、verify-battle-inline-prompts、test-public-reveal-presentation、verify-public-reveal-continuous-budget、test-legion-entry-presentation 和 verify-battle-presentation-matrix。全卡遍历测试在显式指定 L12_TRAVERSAL_PRESENTATIONS 时可导出合成双方投影，默认不输出。重跑使用新的 D 盘输出文件。
+- 验证：原图在 D:/GPT/Legion12/artifacts/decision-ui-live-1227 与 decision-ui-live-tutorial-1227。修复证据分见同级 decision-fix-1227、decision-fix-entry-1227、decision-fix-visit-1227、decision-fix-teach-1227。双端回访继续、三种布局走完五幕、252 项选择界面和 46 项连续演出断言通过。展示目录验证与引擎触发范围分别登记于任务台账。
+- 回滚：按批回退前端和对应验收改动即可，无服务端迁移。回退后复验临时离开与重新进入、费用去重、教学展开和目标显示。
+
 ## CLIENT-20261227-FIRST-SYNC｜登录初次同步重复读取排位通知及切换账号时的旧回执
 
 - 状态：本地隔离验收通过，未部署。

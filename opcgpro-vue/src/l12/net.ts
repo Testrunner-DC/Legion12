@@ -701,7 +701,7 @@ function syncGameReentry() {
     status: l12State.status,
     recoveryPhase: l12State.recoveryPhase,
     connectionGeneration: l12State.connectionGeneration,
-    game: l12State.game ? { matchId: l12State.game.matchId, revision: l12State.game.revision } : null,
+    game: l12State.game ? { matchId: l12State.game.matchId, revision: l12State.game.revision, phase: l12State.game.phase } : null,
     leavingRoom: l12State.leavingRoom,
   })
 }
@@ -1725,6 +1725,9 @@ export const setResponsePreference = (mode: ResponseMode) => {
   const requestId = createActionRequestId()
   send({ type: 'setResponsePreference', mode, requestId })
   return requestId
+}
+export function visitBattleLobby(matchId: string) {
+  gameReentry.visitLobby(matchId)
 }
 export const returnToRoom = () => {
   void gameReentry.requestExit(l12State.game?.matchId)

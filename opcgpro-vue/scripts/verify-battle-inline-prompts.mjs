@@ -1165,6 +1165,23 @@ try {
     assert.deepEqual((await sentChoice(page))?.cardInstanceIds,['effect-1'])
     assert.equal((await sentChoice(page))?.promptId,'counter-target')
     passed++
+    await createResponse()
+    await page.evaluate(() => {
+      const g = window.__l12State.game
+      g.prompts[0].validChoices = ['pass']
+      g.effectStack[0].trigger = 'attack'
+    })
+    await dock.locator('.pass-source').waitFor()
+    assert.match(await dock.innerText(), /进攻时/)
+    assert.equal(await page.locator('.l12-prompt-overlay:visible').count(), 0)
+    await checkBounds(page, '.counter-dock.passing .counter-confirm', width, height)
+    if (screenshotOut) await page.screenshot({path:path.join(screenshotOut, width+'-pass-only.jpg')})
+    await fold.click()
+    assert(!await sentChoice(page))
+    await dock.locator('.counter-restore').click()
+    await pick('pass')
+    assert.deepEqual((await sentChoice(page))?.cardInstanceIds, ['pass'])
+    passed++
     await createResponse({target:true})
     await pick('cancel')
     assert.deepEqual((await sentChoice(page))?.cardInstanceIds,['cancel'])

@@ -18,7 +18,7 @@ import { l12AnimationDuration } from '../audioPreferences'
 import { gameAction, l12State, sandboxAction } from '../net'
 import CardImage from '../CardImage.vue'
 import CounterDock from './CounterDock.vue'
-import { responseDecision } from './board/responseDecision'
+import { passResponse, responseDecision } from './board/responseDecision'
 import LibrarySearch from './LibrarySearch.vue'
 import GraveyardSelectionPanel from './GraveyardSelectionPanel.vue'
 import { graveyardSelection } from './graveyardSelection'
@@ -158,6 +158,14 @@ const noTarget = computed(() => {
 function resolveNoTarget(id:'mode:none'|'skip') {
   if (noTarget.value && !props.busy && !l12State.pendingAction) resolveChoice(id)
 }
+const passOnly = computed(() => {
+  const p = prompt.value
+  if (counterHost.value && visible.value && p && !props.readOnly && p.playerIndex === sandboxActorIndex.value)
+    return passResponse(props.game, p)
+})
+function passResponseWindow() {
+  if (passOnly.value && !minimized.value && !props.busy && !l12State.pendingAction) resolveChoice('pass')
+}
 const counter = computed(() => {
   const p = prompt.value
   if (!counterHost.value || !visible.value || !p || props.readOnly || p.playerIndex !== sandboxActorIndex.value
@@ -213,13 +221,13 @@ let focusBeforePrompt: HTMLElement | null = null
 async function minimizePrompt() {
   minimized.value = true
   await nextTick()
-  if (counter.value || noTarget.value) counterHost.value?.querySelector<HTMLElement>('.counter-restore,.no-target .resume')?.focus()
+  if (counter.value || passOnly.value || noTarget.value) counterHost.value?.querySelector<HTMLElement>('.counter-restore,.no-target .resume')?.focus()
   else expandButton.value?.focus()
 }
 async function expandPrompt() {
   minimized.value = false
   await nextTick()
-  if (counter.value || noTarget.value) counterHost.value?.querySelector<HTMLElement>('.counter-fold,.no-target header button')?.focus()
+  if (counter.value || passOnly.value || noTarget.value) counterHost.value?.querySelector<HTMLElement>('.counter-fold,.no-target header button')?.focus()
   document.querySelector<HTMLElement>('.l12-prompt-overlay :is(.prompt-minimize,.library-fold,.grave-fold,.reveal-fold)')?.focus()
 }
 // Give the dialog a neutral starting point. Focusing an option here would preview it.
@@ -1154,7 +1162,7 @@ const dockStyle = computed(() => {
 function measurePromptDock() {
   const host = props.dockHost
   dockRect.value = null
-  if (counter.value) { dockReason.value = 'response'; return }
+  if (counter.value || passOnly.value) { dockReason.value = 'response'; return }
   if (graveSearch.value) { dockReason.value = 'grave-card'; return }
   if (librarySearch.value) { dockReason.value = 'library-search'; return }
   if (topReveal.value) { dockReason.value = 'top-card'; return }
@@ -1465,6 +1473,11 @@ function kindLabel() {
       :folded="minimized" @fold="minimizePrompt" @restore="expandPrompt"
       :busy="busy || l12State.pendingAction" @choose="resolveNoTarget" />
   </Teleport>
+  <Teleport v-if="passOnly && counterHost && prompt" :to="counterHost">
+    <CounterDock :key="decisionKey(prompt)" :pass-only="passOnly" :prompt="prompt" :mobile="!!mobileLayout"
+      :timer="autoCloseMessage ? autoCloseSeconds + '秒' : undefined" :folded="minimized"
+      :busy="busy || l12State.pendingAction" @fold="minimizePrompt" @restore="expandPrompt" @submit="passResponseWindow" />
+  </Teleport>
   <Teleport v-if="counter && counterHost && prompt" :to="counterHost">
     <CounterDock :key="decisionKey(prompt)" :model="counter" :prompt="prompt" :mobile="!!mobileLayout"
       :folded="minimized" :busy="busy || l12State.pendingAction" @fold="minimizePrompt" @restore="expandPrompt"
@@ -1472,7 +1485,7 @@ function kindLabel() {
   </Teleport>
   <Teleport :to="mobileLayout && minimized && mobileDock?.context && !passiveWaiting ? mobileDock.context : passiveWaiting && passiveWaitTarget ? passiveWaitTarget : landscapeTeleportTarget()">
     <Transition name="decision" @before-leave="retireDecision">
-    <div v-if="visible && !counter && !noTarget" class="l12-prompt-overlay" :data-tutorial-prompt-id="prompt?.promptId" :data-inline-confirm="inlineConfirm ? 'true' : 'false'" :data-tutorial-prompt-kind="prompt?.kind"
+    <div v-if="visible && !counter && !passOnly && !noTarget" class="l12-prompt-overlay" :data-tutorial-prompt-id="prompt?.promptId" :data-inline-confirm="inlineConfirm ? 'true' : 'false'" :data-tutorial-prompt-kind="prompt?.kind"
       :style="dockActive ? dockStyle : undefined" @scroll.capture="onCardStripScroll" @wheel="onCardStripWheel"
       @pointerdown="onCardStripPointerDown" @pointermove="onCardStripPointerMove" @pointerup="endCardStripPointer" @pointercancel="endCardStripPointer"
       :data-prompt-dock-reason="dockReason" :class="{ 'collection-overlay': orderModel || librarySearch || graveSearch || topReveal, 'dock-left': dockActive, 'brief-decision': inlineConfirm && (dockActive || mobileLayout), 'inline-confirm': inlineConfirm, preparation: isPreparation, 'draft-open': isDraft && !minimized, 'mulligan-open': isMulligan && !minimized, 'mulligan-folded': isMulligan && minimized && !mobileLayout, initiative: isInitiative, 'disaster-choice': isDisasterChoice, 'information-confirm': isInfoConfirm, waiting: !isInitiative && (waitingPrompt || (isMulliganPhase && !isMulligan)), 'passive-waiting': passiveWaiting, minimized: minimized && !passiveWaiting, 'inspector-active': inspectorVisible || reservePlacementDetailSpace || reserveMulliganDetailSpace, 'mobile-safe-overlay': mobileLayout && !passiveWaiting }">

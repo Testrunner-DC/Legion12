@@ -134,6 +134,32 @@ async function replayDisconnectAndExplicitExitStayOut() {
   controller.dispose()
 }
 
+async function lobbyVisitKeepsTheSeatUntilResumeOrRecovery() {
+  for (const change of ['resume', 'disconnect', 'next', 'finished', 'connection']) {
+    const router = new FakeRouter('/game')
+    const controller = createGameReentryController(async () => router)
+    const live = state({ status:'online', recoveryPhase:'snapshot-acknowledged', game:reportedGame })
+    await controller.update(live)
+    controller.visitLobby(reportedGame.matchId)
+    router.navigate('/battle')
+    await controller.update({ ...live, game:{...reportedGame, revision:4} })
+    await controller.settle()
+    assert.equal(router.route.path, '/battle', 'same match updates keep the confirmed lobby visit')
+    if (change === 'resume') {
+      router.navigate('/game')
+      await controller.settle()
+      router.navigate('/battle')
+    }
+    if (change === 'disconnect') await controller.update({ ...live, status:'offline', recoveryPhase:'disconnected' })
+    await controller.update({ ...live, connectionGeneration:change === 'connection' ? 26 : 25,
+      game:{ ...reportedGame, phase:change === 'finished' ? 'GameOver' : 'Main',
+        matchId:change === 'next' ? 'next-match' : reportedGame.matchId } })
+    await controller.settle()
+    assert.deepEqual(router.replacements, ['/game'], change + ' must restore normal reentry')
+    controller.dispose()
+  }
+}
+
 async function cancelledNavigationRetriesOnTheNextRouteEvent() {
   const router = new FakeRouter('/battle')
   router.failNextReplacement = true
@@ -180,7 +206,8 @@ function singleIntegrationEntryIsLocked() {
 await reproduceMissingRouteDependency()
 await authoritativeAckAndRouteEventsBothReconcile()
 await replayDisconnectAndExplicitExitStayOut()
+await lobbyVisitKeepsTheSeatUntilResumeOrRecovery()
 await cancelledNavigationRetriesOnTheNextRouteEvent()
 await disconnectWinsWhileTheRouterIsStillLoading()
 singleIntegrationEntryIsLocked()
-console.log('L12 game reentry behavior: 6/6 passed')
+console.log('L12 game reentry behavior: 7/7 passed')

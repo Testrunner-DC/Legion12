@@ -1,4 +1,5 @@
 import type { ActionEvent } from '../types'
+import { canShowCardFace } from './battlefieldTargetPresentation.ts'
 
 export type ActionPresentationKind = 'turn-start' | 'main-phase' | 'turn-end' | 'cavalry-move'
 
@@ -15,6 +16,19 @@ const genericLabels: Record<ActionPresentationKind, string> = {
   'main-phase': '主要阶段',
   'turn-end': '回合结束',
   'cavalry-move': '骑兵位移',
+}
+
+function cavalryResult(event: ActionEvent) {
+  const facts = event.playerBattlefieldMovement?.facts
+  const fact = facts?.length === 1 ? facts[0] : null
+  const card = fact?.instanceId && event.cards?.find(c => c.instanceId === fact.instanceId)
+  if (!fact || !card || card.hidden || !canShowCardFace(card) || !card.name
+    || (fact.fromRow !== 0 && fact.fromRow !== 1) || (fact.toRow !== 0 && fact.toRow !== 1))
+    return '已位移'
+  const rows = ['前排', '后排']
+  const direction = fact.fromRow === fact.toRow ? rows[fact.toRow] + '内位移'
+    : rows[fact.fromRow] + ' → ' + rows[fact.toRow]
+  return card.name + ' · ' + direction
 }
 
 /**
@@ -38,7 +52,7 @@ export function actionPresentationFromEvent(event: ActionEvent): ActionPresentat
     kind,
     playerIndex: event.playerIndex,
     label: genericLabels[kind],
-    text: event.effectText?.trim() || event.text,
+    text: kind === 'cavalry-move' ? cavalryResult(event) : event.effectText?.trim() || event.text,
   }
 }
 

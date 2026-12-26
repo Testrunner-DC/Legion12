@@ -23,7 +23,7 @@ import RankedBroadcastTicker from './site/RankedBroadcastTicker.vue'
 import L12SettingsModal from './site/L12SettingsModal.vue'
 import { closeSettingsAndRestore, openBugFeedbackFromSettings, rememberSettingsOpener } from './site/bugFeedbackEntry'
 import { stageLabTrial } from './labTrial'
-import { gameAction, l12State, leaveRoom } from './net'
+import { gameAction, l12State, leaveRoom, visitBattleLobby } from './net'
 import { completedMatchPractice, connect, createTutorial, send } from './net'
 import { tournamentRoomLoadingState } from './tournamentRoomLoadingState'
 import { authState, platformState } from './platform'
@@ -471,6 +471,7 @@ function returnToLobby() {
     return
   }
   if (tutorialRoom || l12State.spectating || l12State.room?.sandbox || tournamentCode) leaveRoom()
+  else if (game.value?.matchId) visitBattleLobby(game.value.matchId)
   router.push(destination)
 }
 async function retryGameLoad() {

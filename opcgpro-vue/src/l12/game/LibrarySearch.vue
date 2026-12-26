@@ -68,6 +68,7 @@ function wheel(event: WheelEvent) {
       <div ref="rail" v-horizontal-scroll-arrows="'牌库候选'" class="library-rail" @wheel="wheel">
         <button v-for="(card, index) in cards" :key="card.id" type="button" class="library-card"
           :aria-label="card.name + (card.copies.length > 1 ? '，共' + card.copies.length + '张' : '') + (card.reason ? '，' + card.reason : '')"
+          :data-tutorial-choice="current(card) ?? card.id"
           :aria-pressed="!!current(card)" :disabled="busy || !!card.reason" :title="card.reason || card.name"
           @click="pick(card)">
           <CardImage :card-id="card.cardId" :legacy-url="card.imageUrl" :alt="card.name" intent="detail" :eager="index < 5"/>

@@ -88,6 +88,13 @@ check(actionPresentationFromEvent(event('draw', '抽 1 张')) === null, '抽牌�
 check(actionPresentationFromEvent(event('move', '骑兵移动', { effectSceneId: 'scene-1' }))?.kind === 'cavalry-move', '带场景的 move 必须产生骑兵位移演出')
 check(actionPresentationFromEvent(event('move', '普通移动')) === null, '无场景的 move 不得产生骑兵位移演出')
 
+const move = (hidden, toRow, instanceId='cav') => actionPresentationFromEvent(event('move','可位移一次',{
+  effectSceneId:'scene-1',cards:[{instanceId:'cav',cardId:'S01-0002',hidden,name:'佣兵部队'}],
+  playerBattlefieldMovement:{facts:[{instanceId,fromRow:0,toRow,fromSlot:0,toSlot:2}]}
+})).text
+check(move(false,1)==='佣兵部队 · 前排 → 后排', '骑兵只报实际位移')
+check(move(false,0)==='佣兵部队 · 前排内位移','同排位移不推断左右视角')
+check(move(true,1)==='已位移' && move(false,1,'other')==='已位移','无法确认公开主体时不显示卡名')
 const phaseTexts = new Set()
 for (const file of fs.readdirSync(serverRoot).filter(name => name.endsWith('.cs'))) {
   const source = fs.readFileSync(path.join(serverRoot, file), 'utf8')

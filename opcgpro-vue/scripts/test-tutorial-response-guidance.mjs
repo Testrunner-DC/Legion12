@@ -312,6 +312,34 @@ check('prompt card and confirmation bind exact prompt, escaped safely', () => {
   const confirm = helpers.responseTutorialAction('response-search-cost', costFacts, { ...dom, selectedChoiceId: discarded.instanceId })
   assert.match(confirm.anchor.selector, /confirm-prompt/); assert.doesNotMatch(confirm.anchor.selector, /data-tutorial-choice/)
 })
+check('inline hand selection follows the exact exposed instance, then its own confirmation', () => {
+  const shown = { ...dom, surface: 'hand' }
+  const hint = state => helpers.responseTutorialAction('response-summon', summonFacts, state)
+  assert.equal(hint(shown).anchor.selector, '.hand-card-wrap[data-tutorial-card-instance="nie-first"].choosing')
+  assert.equal(hint({ ...shown, selectedChoiceId: 'nie-second' }).id, 'response-change')
+  assert.equal(hint({ ...shown, selectedChoiceId: xi.instanceId }).anchor.selector,
+    '[data-tutorial-prompt-id="summon-\\"-id"] [data-tutorial-action="confirm-prompt"]')
+  assert.equal(helpers.responseTutorialAction('response-summon', { ...summonFacts, counterId: 'wrong' }, shown).anchor, null)
+})
+check('only a real folded surface points at its own restore control, even after selection', () => {
+  for (const [step, facts, surface, restore] of [
+    ['response-search-cost', costFacts, 'folded-panel', '.prompt-minimized-bar button'],
+    ['response-search-order', orderFacts, 'folded-panel', '.prompt-minimized-bar button'],
+    ['response-search-pick', { ...initial, prompt: { ...prompt, kind: 'search', validChoices: [xi.instanceId] } },
+      'folded-panel', '.prompt-minimized-bar button'],
+    ['response-summon', summonFacts, 'folded-inline', '[data-tutorial-action="restore-prompt"]'],
+    ['response-pass', { ...initial, prompt: { ...prompt, kind: 'response', validChoices: ['pass'] } },
+      'folded-counter', '.counter-restore'],
+  ]) {
+    const selectedChoiceId = facts.prompt.validChoices[0]
+    const folded = helpers.responseTutorialAction(step, facts, { ...dom, selectedChoiceId, surface })
+    assert.equal(folded.id, 'response-restore')
+    assert.ok(folded.anchor.selector.startsWith('[data-tutorial-prompt-id=') && folded.anchor.selector.endsWith(restore))
+    const expanded = helpers.responseTutorialAction(step, facts, { ...dom, selectedChoiceId })
+    assert.doesNotMatch(expanded.anchor.unavailable, /恢复当前选择面板/)
+    assert.notEqual(expanded.id, 'response-restore')
+  }
+})
 check('a legal alternative offers correction, not premature confirmation', () => {
   const alternate = { ...costFacts, prompt: { ...prompt, validChoices: [discarded.instanceId, counter.instanceId] } }
   const guide = helpers.responseTutorialAction('response-search-cost', alternate, { ...dom, selectedChoiceId: counter.instanceId })

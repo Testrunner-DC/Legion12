@@ -69,7 +69,7 @@ const sourcesBefore = bindSources()
 const report = {
   schema:1,
   contract:'legion-entry-presentation-20261024',
-  expectedCurrentResult:'RED: the current direct zone flight has no authoritative center-focus phase or troop-scaled landing impact',
+  expectedCurrentResult:'A single prepared public flight holds at center before its troop-scaled landing and authority handoff',
   leaseBaseline:{ fixtureSha256:'FCC3972BD321F7E530B872B39D4A526DFBA434751C8801029A8B1EFE95C344A8' },
   evidenceModel:{
     actual:[
@@ -86,7 +86,7 @@ const report = {
       'No production inbound WebSocket decoder or server ACK is exercised.',
       'No real network recovery path is exercised.',
       'Mobile contexts use Playwright touch emulation; this is not physical-device touch evidence.',
-      'This focused RED does not establish complete production player/spectator end-to-end parity.',
+      'This focused check does not establish complete production player/spectator end-to-end parity.',
     ],
   },
   sources:{ before:sourcesBefore, after:null },
@@ -233,7 +233,7 @@ async function waitForVisibleMovement(page, instanceId, timeout = 5_000) {
   }, movementSelector(instanceId), { timeout })
 }
 async function sampleFrame(page, instanceId, progress) {
-  return page.evaluate(async ({ selector, instanceId, progress }) => {
+  const frame = await page.evaluate(async ({ selector, instanceId, progress }) => {
     const root = document.querySelector(selector)
     if (!(root instanceof HTMLElement)) return { missing:true }
     const animated = root.classList.contains('zone-card-movement') ? root.querySelector('.moving-card') : root
@@ -246,13 +246,27 @@ async function sampleFrame(page, instanceId, progress) {
     const impactDuration = impactAnimation?.effect
       ? Number(impactAnimation.effect.getComputedTiming().duration)
       : null
-    animation.pause()
-    animation.currentTime = duration * progress
-    if (impactAnimation && impactDuration != null) {
-      impactAnimation.pause()
-      impactAnimation.currentTime = impactDuration * progress
+    // A test pause clears startTime. Let the real two-frame startup recovery
+    // finish before seeking, otherwise it can take the test pause for a stall.
+    const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve))
+    const sampled = impactAnimation ? [animation, impactAnimation] : [animation]
+    if (animation.playState !== 'paused') {
+      await nextFrame()
+      await nextFrame()
+      await Promise.all(sampled.map(a => a.ready))
+      if (sampled.some(a => a.pending || a.playState !== 'running' || !Number.isFinite(a.startTime)))
+        throw new Error('Flight did not start on the document timeline: ' + instanceId)
+      for (const a of sampled) a.pause()
+      await Promise.all(sampled.map(a => a.ready))
     }
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    animation.currentTime = duration * progress
+    if (impactAnimation && impactDuration != null) impactAnimation.currentTime = impactDuration * progress
+    await nextFrame()
+    await nextFrame()
+    const clocks = sampled.map(a => ({
+      duration:Number(a.effect.getComputedTiming().duration), currentTime:a.currentTime,
+      progress:a.effect.getComputedTiming().progress, state:a.playState, pending:a.pending,
+    }))
     const rect = animated.getBoundingClientRect()
     const impactRect = impact?.getBoundingClientRect()
     const impactStyle = impact ? getComputedStyle(impact) : null
@@ -262,6 +276,13 @@ async function sampleFrame(page, instanceId, progress) {
     const style = getComputedStyle(root)
     return {
       missing:false,
+      clocks,
+      owners:document.querySelectorAll(selector).length,
+      origin:root.dataset.movementFrom,
+      publicFaces:[...root.querySelectorAll('[data-l12-zone-animation-face] img')]
+        .filter(img => img.complete && img.naturalWidth > 0 && img.getBoundingClientRect().width > 0
+          && img.checkVisibility({ opacityProperty:true, visibilityProperty:true }))
+        .map(img => new URL(img.currentSrc || img.src).pathname),
       duration,
       flightKeyframeCount:animation.effect.getKeyframes().length,
       rect:{ x:rect.x, y:rect.y, width:rect.width, height:rect.height, centerX:rect.left + rect.width / 2, centerY:rect.top + rect.height / 2 },
@@ -284,6 +305,13 @@ async function sampleFrame(page, instanceId, progress) {
       renderPath:root.classList.contains('zone-card-movement') ? 'template' : 'holder',
     }
   }, { selector:movementSelector(instanceId), instanceId, progress })
+  if (!frame.clocks) throw new Error('Missing movement or animation: ' + instanceId)
+  ok(frame.clocks.every(clock => clock.state === 'paused' && !clock.pending && clock.duration > 0
+    && Number.isFinite(clock.currentTime) && Math.abs(clock.currentTime / clock.duration - progress) < .001
+    && Number.isFinite(clock.progress) && Math.abs(clock.progress - progress) < .001),
+  instanceId + ': flight and impact must be measured at the requested progress', frame.clocks, progress)
+  equal(frame.owners, 1, instanceId + ': exactly one movement owner at the sampled frame')
+  return frame
 }
 async function resumeMovement(page, instanceId) {
   await page.evaluate(selector => {
@@ -748,15 +776,25 @@ async function templateFallbackScenario() {
     await waitForVisibleMovement(page, 'template-fallback-entrant')
     stage('template-center-frame')
     const center = await sampleFrame(page, 'template-fallback-entrant', .45)
-    equal(center.renderPath, 'template', 'template-fallback: public resolving source with no clone must exercise template rendering')
-    equal(center.entryPresentation, 'legion-center-land', 'template-fallback: template path must retain legion entry choreography')
+    // Every public legion supplies a card. Without an existing DOM face the
+    // movement layer prepares that event card in a single generic holder.
+    equal(center.origin, 'resolving', 'template-fallback: flight starts at the public resolving zone')
+    equal(center.renderPath, 'holder', 'template-fallback: one prepared holder owns the public face')
+    equal(center.publicFaces.length, 1, 'template-fallback: one decoded public face')
+    equal(center.publicFaces[0], '/api/site/media/visual-transition/QA-TEMPLATE.png',
+      'template-fallback: only the authoritative fixture face is visible')
+    ok(frameInsideViewport(center), 'template-fallback: full center face stays in the viewport', center.rect, 'inside viewport')
+    ok(center.targetRect && center.rect.width >= center.targetRect.width * 1.12,
+      'template-fallback: center must enlarge the legion', { center:center.rect, target:center.targetRect }, '>= 1.12x')
+    await shot(page, 'resolving-holder-center')
+    equal(center.entryPresentation, 'legion-center-land', 'template-fallback: holder path must retain legion entry choreography')
     ok(centerDistance(center) <= Math.min(center.viewport.width, center.viewport.height) * .12,
-      'template-fallback: template card must hold at visible center', centerDistance(center), 'near viewport center')
+      'template-fallback: public card must hold at visible center', centerDistance(center), 'near viewport center')
     equal(center.targetVisibility, 'hidden', 'template-fallback: authority target must remain covered during center hold')
     stage('template-landing-frame')
     const landing = await sampleFrame(page, 'template-fallback-entrant', .90)
     ok(targetDistance(landing) <= Math.max(24, Math.hypot(landing.targetRect?.width ?? 0, landing.targetRect?.height ?? 0) * .35),
-      'template-fallback: template flight must converge on its authoritative slot', targetDistance(landing), 'near target')
+      'template-fallback: holder flight must converge on its authoritative slot', targetDistance(landing), 'near target')
     ok(landing.impactAnimationDuration === landing.duration && landing.impactOpacity > 0,
       'template-fallback: impact must start with the prepared flight and be visibly sampled at landing',
       { impactDuration:landing.impactAnimationDuration, flightDuration:landing.duration, opacity:landing.impactOpacity },
@@ -764,12 +802,15 @@ async function templateFallbackScenario() {
     equal(landing.impactPointerEvents, 'none', 'template-fallback: visible landing impact must be pointer-transparent')
     ok(impactTargetDistance(landing) <= Math.max(30, Math.hypot(landing.targetRect?.width ?? 0, landing.targetRect?.height ?? 0) * .45),
       'template-fallback: impact must remain local to the landing slot', impactTargetDistance(landing), 'near target')
-    equal((await presentation(page)).busy, true, 'template-fallback: template landing must retain presentation ownership')
+    equal((await presentation(page)).busy, true, 'template-fallback: holder landing must retain presentation ownership')
     equal((await freeActionState(page)).disabled, true, 'template-fallback: free action must remain locked through landing')
     await resumeMovement(page, 'template-fallback-entrant')
     await waitForIdle(page)
     const starts = await page.evaluate(() => window.__legionEntryStarts.filter(item => item.instanceId === 'template-fallback-entrant').length)
-    equal(starts, 1, 'template-fallback: one public transaction must produce one template entry animation')
+    equal(starts, 1, 'template-fallback: one public transaction must produce one holder entry animation')
+    const landed = page.locator('[data-l12-game-stage] [data-card-instance-id="template-fallback-entrant"]')
+    equal(await landed.count(), 1, 'template-fallback: one authoritative unit after landing')
+    equal(await landed.isVisible(), true, 'template-fallback: authority visibility is restored after handoff')
     equal((await freeActionState(page)).disabled, false, 'template-fallback: free action releases after the complete handoff')
     ok(errors.length === 0, 'template-fallback: page errors', errors, [])
   } finally { await context.close() }
@@ -918,7 +959,7 @@ try {
     ok(Number.isFinite(lightStrength) && Number.isFinite(heavyStrength) && heavyStrength > lightStrength,
       'troop-impact: heavy public troop tier must produce a stronger local impact than light tier',
       { lightStrength, heavyStrength }, 'heavy > light')
-    await run('template-fallback', 'template-render-path', templateFallbackScenario)
+    await run('template-fallback', 'public-resolving-holder', templateFallbackScenario)
     await run('delayed-preparation', 'preparation', preparationScenario)
     await run('system-reduce-standard', 'animation-preference', () => accessibilityScenario('system-reduce-standard', { reducedMotion:'reduce' }))
     await run('system-reduce-fast', 'animation-preference', () => accessibilityScenario('system-reduce-fast', { reducedMotion:'reduce', animation:'fast' }))

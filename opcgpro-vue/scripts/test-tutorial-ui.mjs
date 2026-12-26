@@ -36,8 +36,14 @@ if(effectSliceOnly) {
 const effectViewports = effectViewportName==='portrait'?[{width:390,height:844}]:[{width:844,height:390}]
 if(effectSliceOnly) report.effectViewport=effectViewportName
 if(effectSliceOnly) report.effectEvidenceBoundary='The owner-browser chain proves native touch, exact submitted identities/order, same-request authoritative acceptance, public placement count, and ordinary owner projection. It does not directly observe final private library order or the opponent recipient projection. Named engine regressions are mapped separately by their actual assertions; public-event identity protection is not a full recipient-projection test.'
+const offlineArt = process.env.L12_TUTORIAL_OFFLINE_ART
 let visualCardManifest = null
-if (process.env.L12_TUTORIAL_VISUAL_SLICE_ONLY === '1' || firstChapterOnly || process.env.L12_TUTORIAL_REAL_CARD_ART === '1') {
+if (offlineArt) {
+  assert(path.isAbsolute(offlineArt), 'Use an absolute local card asset root')
+  visualCardManifest = JSON.parse(fs.readFileSync(path.join(offlineArt,'card-assets.manifest.json'),'utf8'))
+  process.env.VITE_L12_CARD_ASSET_CDN = ''
+  report.offlineArt = visualCardManifest.assetVersion
+} else if (process.env.L12_TUTORIAL_VISUAL_SLICE_ONLY === '1' || firstChapterOnly || process.env.L12_TUTORIAL_REAL_CARD_ART === '1') {
   const manifestResponse = await fetch('https://legion-12.com/card-assets/card-assets.manifest.json',{signal:AbortSignal.timeout(15000),redirect:'error'})
   assert(manifestResponse.ok, 'Official public card asset manifest must be readable')
   const manifest = await manifestResponse.json()
@@ -64,7 +70,7 @@ if (process.env.L12_TUTORIAL_PRACTICE==='preparation') {
     'SetupDecisionClock.vue','PromptOverlay.vue'].map(name=>'opcgpro-vue/src/l12/game/'+name))
 }
 const hashes = () => Object.fromEntries(boundSources.map(name=>[name,crypto.createHash('sha256').update(fs.readFileSync(path.join(repo,name))).digest('hex').toUpperCase()]))
-boundSources.push('opcgpro-vue/src/l12/tutorial/tutorialResponseGuidance.ts','opcgpro-vue/src/l12/game/BattleOverlayPortal.vue',
+boundSources.push('opcgpro-vue/src/l12/game/LibrarySearch.vue','opcgpro-vue/src/l12/tutorial/tutorialResponseGuidance.ts','opcgpro-vue/src/l12/game/BattleOverlayPortal.vue',
   'opcgpro-vue/src/l12/notifications/browserNotifications.ts','opcgpro-vue/src/l12/notifications/realtimeNotificationPolicy.ts',
   'opcgpro-vue/src/l12/notifications/useRealtimeNotifications.ts','opcgpro-vue/src/l12/site/L12SettingsModal.vue',
   'opcgpro-vue/src/l12/site/FriendRequestNotifications.vue')
@@ -81,7 +87,8 @@ report.backendAtStart = { boundary: 'Local built server binary SHA below; this U
 const requireFront = createRequire(path.join(front, 'package.json'))
 const { createServer } = await import(pathToFileURL(requireFront.resolve('vite')))
 const { chromium } = requireFront('C:/Users/neptu/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright')
-const serverPort = 14641, uiPort = 14640
+const uiPort = Number(process.env.L12_TUTORIAL_UI_PORT || 14640), serverPort = uiPort + 1
+assert(Number.isInteger(uiPort) && uiPort >= 1024 && uiPort < 65535)
 for (const port of [serverPort, uiPort]) await new Promise((resolve, reject) => {
   const probe = net.createServer(); probe.once('error', reject); probe.listen(port, '127.0.0.1', () => probe.close(resolve))
 })
@@ -371,6 +378,15 @@ try {
     } }] : [], server:{host:'127.0.0.1',port:uiPort,strictPort:true}})
   await vite.listen()
   context=await chromium.launchPersistentContext(path.join(cache,'profile'),{headless:true,channel:'msedge',hasTouch:true,viewport:{width:1366,height:768}})
+  if(offlineArt) await context.route('**/*',route=>{
+    const url=new URL(route.request().url())
+    if(!['http://127.0.0.1:'+uiPort,'http://127.0.0.1:'+serverPort].includes(url.origin))return route.abort()
+    if(/^\/card-assets\/cards\/[\w./-]+$/.test(url.pathname)&&!url.pathname.includes('..')) {
+      const asset=path.join(offlineArt,url.pathname.slice('/card-assets/'.length))
+      return fs.existsSync(asset)?route.fulfill({path:asset}):route.fulfill({status:404})
+    }
+    return route.continue()
+  })
   await context.addInitScript(()=>{
     window.__notificationQA={requests:0,shown:[]}
     class QaNotification {
@@ -555,13 +571,82 @@ try {
     const selector='[data-tutorial-action="'+action+'"]'+(instanceId?'[data-tutorial-card-instance="'+instanceId+'"]':'')
     return page.locator(selector).filter({visible:true}).first()
   }
-  async function choosePromptCard(promptId,instanceId,label) {
-    const choiceTouch=await tap(page.locator('[data-tutorial-choice="'+instanceId+'"]').filter({visible:true}).first(),label)
+  async function verifyCoachTarget(target,step) {
+    // A visible ring is insufficient. It must surround the actual clickable
+    // instance (including the rotated viewport), never a stale hidden panel.
+    await target.waitFor()
+    await target.evaluate(async element=>{
+      const motions=[]
+      for(let node=element;node;node=node.parentElement) {
+        for(const animation of node.getAnimations()) {
+          if(Number.isFinite(animation.effect?.getComputedTiming().iterations))motions.push(animation.finished.catch(()=>{}))
+        }
+      }
+      await Promise.all(motions)
+    })
+    const timeout=Date.now()+4500
+    let actual
+    do {
+      actual=await target.evaluate(element=>{
+        const r=element.getBoundingClientRect()
+        const ring=document.querySelector('.tutorial-guide-layer.coach .tutorial-focus-ring')?.getBoundingClientRect()
+        const error=ring?Math.max(Math.abs(r.left+r.width/2-ring.left-ring.width/2),
+          Math.abs(r.top+r.height/2-ring.top-ring.height/2)):null
+        return {error,warning:document.querySelector('.tutorial-anchor-unavailable')?.textContent||'',
+          text:document.querySelector('.coach .tutorial-step-copy')?.textContent}
+      })
+      if(!actual.warning&&actual.error!==null&&actual.error<4)break
+      await pause(75)
+    } while(Date.now()<timeout)
+    assert(!actual.warning&&actual.error!==null&&actual.error<4,step+' '+JSON.stringify(actual))
+    ;(report.responseTargets??=[]).push({step,...actual})
+    await page.screenshot({path:path.join(out,'coach-'+step+'.png')})
+  }
+  async function choosePromptCard(promptId,instanceId,label,step) {
+    const panel=page.locator('[data-tutorial-prompt-id="'+promptId+'"]').filter({visible:true}).first()
+    await panel.waitFor()
+    const inline=await panel.evaluate(e=>e.classList.contains('hand-decision'))
+    const card=inline?page.locator('.hand-card-wrap.choosing[data-tutorial-card-instance="'+instanceId+'"]')
+      :panel.locator('[data-tutorial-choice="'+instanceId+'"]')
+    const target=card.filter({visible:true}).first()
+    if(step) {
+      await verifyCoachTarget(target,step)
+      if(step==='search') {
+        assert.equal(await page.locator('.card-inspector-floating:visible').count(),0,'Library rail must be unobstructed')
+        const alternative=panel.locator('.library-card:enabled').and(page.locator(':not([data-tutorial-choice="'+instanceId+'"])')).first()
+        await tap(alternative,'inspect another legal search choice')
+        await page.locator('.coach .tutorial-step-copy').filter({hasText:'改选'}).waitFor()
+        await verifyCoachTarget(target,step+'-change')
+      }
+    }
+    const choiceTouch=await tap(target,label)
+    if(step) {
+      const confirmation=panel.locator('[data-tutorial-action="confirm-prompt"]:enabled').filter({visible:true}).first()
+      await verifyCoachTarget(confirmation,step+'-confirm')
+      const fold=panel.locator('.library-fold,.prompt-minimize,.board-control-minimize').filter({visible:true}).first()
+      if(!inline||(await page.viewportSize()).width<1000) {
+        // The two narrow adjacent buttons share a touch hit slop on phones.
+        if(inline) {
+          await panel.getByRole('button',{name:'任务说明'}).tap()
+          const back=page.locator('.inline-prompt-info-overlay header button')
+          await verifyCoachTarget(back,step+'-info')
+          await back.tap()
+          await verifyCoachTarget(confirmation,step+'-resume')
+        }
+        await fold.tap()
+        const restore=inline?page.locator('.board-control-restore[data-tutorial-prompt-id="'+promptId+'"]')
+          :panel.locator('.prompt-minimized-bar button')
+        await verifyCoachTarget(restore,step+'-folded')
+        await restore.tap()
+        await verifyCoachTarget(confirmation,step+'-restored')
+      }
+      assert.equal((await observe()).prompts.find(p=>p.promptId===promptId)?.promptId,promptId)
+    }
     const deadline=Date.now()+10000
     while(Date.now()<deadline) {
       const state=await observe()
       if(state.pending||!state.prompts.some(p=>p.promptId===promptId)) return {choiceTouch,confirmTouch:null}
-      const confirm=page.locator('[data-tutorial-action="confirm-prompt"]').filter({visible:true}).first()
+      const confirm=panel.locator('[data-tutorial-action="confirm-prompt"]').filter({visible:true}).first()
       if(await confirm.count()&&await confirm.isEnabled()) {const confirmTouch=await tap(confirm,'confirm '+label);return {choiceTouch,confirmTouch}}
       await pause(80)
     }
@@ -769,7 +854,7 @@ try {
     const discardCard=costState.self.hand.find(c=>c.instanceId===costState.tutorial.focus.costCardInstanceId)
     assert(discardCard&&discardPrompt?.validChoices.includes(discardCard.instanceId))
     const discardTransportStart=report.transport.length
-    const discardInteraction=await choosePromptCard(discardPrompt.promptId,discardCard.instanceId,'pay actual discard cost')
+    const discardInteraction=await choosePromptCard(discardPrompt.promptId,discardCard.instanceId,'pay actual discard cost','discard')
     const searchState=await settleTo(s=>s.tutorial?.stepId==='response-search-pick','real search')
     const discardAck=await waitCommandAck(discardTransportStart,entry=>entry.command==='resolvePrompt'
       &&entry.promptId===discardPrompt.promptId,costState.revision,'Shanhe hand discard cost')
@@ -797,7 +882,7 @@ try {
     assert.equal(searchPrompt.data[legionId+':cardId'],'ST01-08')
     const handBeforeSearch=searchState.self.hand.map(card=>card.instanceId)
     const searchTransportStart=report.transport.length
-    const searchInteraction=await choosePromptCard(searchPrompt.promptId,legionId,'select Nie from actual search')
+    const searchInteraction=await choosePromptCard(searchPrompt.promptId,legionId,'select Nie from actual search','search')
     const orderState=await settleTo(s=>s.tutorial?.stepId==='response-search-order','remaining library order')
     const searchAck=await waitCommandAck(searchTransportStart,entry=>entry.command==='resolvePrompt'
       &&entry.promptId===searchPrompt.promptId,searchState.revision,'Shanhe private library search choice')
@@ -819,6 +904,7 @@ try {
     assert(originalOrder.length>=2&&new Set(originalOrder).size===originalOrder.length,'Shanhe order prompt carries the distinct remaining cards')
     assert(originalOrder.every(id=>orderPrompt.data[id+':cardId']),'Owner prompt carries private card detail for every remainder')
     assert.equal(orderState.self.libraryTop??null,null,'Ordinary player projection does not expose the private library top')
+    await verifyCoachTarget(page.locator('[data-tutorial-action="place-all-top"]').filter({visible:true}),'order')
     const orderCards=page.locator('.all-placement-row .prompt-card-candidate')
     assert.equal(await orderCards.count(),originalOrder.length,'Every private remainder has one visible order card')
     const firstSwapTouch=await tap(orderCards.nth(0),'select first remainder for a real order swap')
@@ -918,7 +1004,7 @@ try {
     await readScene(viewport,'response-summon',responseReadings)
     const handPrompt=summonState.prompts.find(p=>p.playerIndex===0)
     const handTransportStart=report.transport.length
-    const handInteraction=await choosePromptCard(handPrompt.promptId,legionId,'select hand Nie')
+    const handInteraction=await choosePromptCard(handPrompt.promptId,legionId,'select hand Nie','summon')
     const positionState=await settleTo(s=>s.tutorial?.stepId==='response-position','entry position')
     const handAck=await waitCommandAck(handTransportStart,entry=>entry.command==='resolvePrompt'
       &&entry.promptId===handPrompt.promptId,summonState.revision,'Dark Passage hand legion choice')

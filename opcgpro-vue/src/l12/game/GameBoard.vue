@@ -78,7 +78,7 @@ import { landscapeTeleportTarget, viewportRect } from '../mobileViewport'
 import { useBattleViewportLayout } from './battleViewportLayout'
 import { createPresentationSequenceCoordinator, type PresentationReservation } from './presentationSequenceCoordinator'
 import { compactRevealReceipt, continuationReadingMs } from './publicRevealReceipt'
-import { createPublicRevealPresentationTracker, findLinkedPublicContinuationParent, publicRevealSummary, type RevealCaption } from './publicRevealPresentation'
+import { createPublicRevealPresentationTracker, findLinkedPublicContinuationParent, canShareRevealCaption, publicRevealSummary, type RevealCaption, type RevealPayments } from './publicRevealPresentation'
 
 type GmPlacementRequest = {
   type: 'placeCard' | 'playHandCard'
@@ -367,6 +367,7 @@ const cardPresentationCoordinator = createPresentationSequenceCoordinator(
   () => { presentationReservationEpoch.value++ },
 )
 const publicRevealPresentationTracker = createPublicRevealPresentationTracker()
+const revealPayments: RevealPayments = new Map()
 let publicRevealWaiting = false
 let publicRevealWaitingReservation: PresentationReservation | null = null
 type PublicRevealOwnerLifecycle = {
@@ -374,6 +375,7 @@ type PublicRevealOwnerLifecycle = {
   release: () => void
   mounted: boolean
   retiring: boolean
+  readUntil?: number
 }
 let publicRevealOwner: PublicRevealOwnerLifecycle | null = null
 const publicRevealReadyInstanceIds = ref<ReadonlySet<string>>(new Set())
@@ -477,6 +479,7 @@ function resetCardPresentations() {
   dicePresentationPending.value = false
   cardPresentationCoordinator.reset()
   publicRevealPresentationTracker.reset()
+  revealPayments.clear()
   useL12EventAudio(() => props.game.recentEvents)
   const baseline = Math.max(0, ...(props.game.recentEvents ?? []).map(event => event.sequence))
   // 同一局内的重置（重连、快照恢复、回放拖拽）只允许把已播放序号往前推：
@@ -1214,7 +1217,10 @@ watch([() => props.game.phase, () => props.game.pendingDefense?.stage, () => pro
 const modalInspectorVisible = computed(() => Boolean(
   !mobileLandscapeViewport.value
   && inspectorFocusCard.value && !activeCounter.value
-  && (graveyardPlayer.value !== null || masterPlayerIndex.value !== null || visiblePromptModal.value)
+  && (graveyardPlayer.value !== null || masterPlayerIndex.value !== null
+    // A library search presents full card faces across the board. Keep the
+    // auto-focused source and previous hover in the underlying detail column.
+    || (visiblePromptModal.value && !['search', 'library-search'].includes(presentationPrompts.value[0]?.kind ?? '')))
 ))
 const modalPresentationPaused = computed(() => Boolean(
   visibleBoardPromptId.value
@@ -1513,7 +1519,7 @@ async function showNextPublicReveal() {
     sequence: next.sequence,
     cards: continuation || linkedPublicContinuation ? [] : next.cards,
     captions,
-    text: publicRevealSummary(captions),
+    text: publicRevealSummary(captions, revealPayments),
     kind,
     transactionKey: presentationFacts ? `facts:${presentationFacts.join(',')}` : entryTransactionKey ?? undefined,
     group: next.event.playerLogGroupId?.trim() || undefined,
@@ -1521,8 +1527,13 @@ async function showNextPublicReveal() {
   if (publicRevealTimer) clearTimeout(publicRevealTimer)
   const duration = publicRevealDuration(publicReveal.value.kind)
   const scaleExit = canScalePublicRevealExit()
-  publicRevealTimer = setTimeout(() => {
-    if (epoch !== presentationEpoch) return
+  publicRevealTimer = setTimeout(function expire() {
+    if (epoch !== presentationEpoch || publicRevealOwner?.key !== ownerKey) return
+    const remaining = (publicRevealOwner.readUntil ?? 0) - performance.now()
+    if (remaining > 0) {
+      publicRevealTimer = setTimeout(expire, remaining)
+      return
+    }
     // Only natural expiry can shorten the exit. Vue still owns after-leave.
     if (scaleExit) preparePublicRevealExit(ownerKey)
     retirePublicReveal(ownerKey)
@@ -1593,7 +1604,6 @@ watch(recentEventSequence, () => {
   // 同批并排：一次状态推送里产生的多条展示、或服务端同一 playerLogGroupId 的条目，
   // 合并进同一次公开展示（多张卡并排 + 多行文字），而不是逐条各占 3000 ms。
   // 只影响演出编排，不改任何权威事实与可见性授权。
-  let tickTail: PublicRevealQueueItem | null = null
   for (const event of fresh) {
     if (event.sequence <= lastPublicRevealSequence.value) continue
     const publicRevealDecision = publicRevealPresentationTracker.classify(event)
@@ -1607,29 +1617,31 @@ watch(recentEventSequence, () => {
     // EFF-13：同一批的多目标结算可能跨 revision 陆续到达（例如逐个目标续程），
     // 到达时上一批还挂在屏幕上。此时直接并进当前展示，而不是排队等它播完。
     const liveReveal = publicReveal.value
-    if (group && liveReveal && (liveReveal.group ?? '') === group
+    const caption = {event, text:publicRevealText(event)}
+    if (group && liveReveal?.kind === 'full-card' && !publicRevealQueue.length && liveReveal.group === group
+      && canShareRevealCaption(liveReveal.captions, caption)
       && publicRevealOwner && !publicRevealOwner.retiring) {
       const mergedLive = [...liveReveal.cards]
       for (const card of presentationCards(event))
         if (!mergedLive.some(item => item.instanceId === card.instanceId)) mergedLive.push(card)
       if (mergedLive.length <= 4) {
-        const captions = [...liveReveal.captions, { event, text: publicRevealText(event) }]
-        publicReveal.value = { ...liveReveal, cards: mergedLive, captions, text: publicRevealSummary(captions) }
+        const captions = [...liveReveal.captions, caption]
+        const text = publicRevealSummary(captions, revealPayments)
+        publicReveal.value = { ...liveReveal, cards: mergedLive, captions, text }
+        if (text !== liveReveal.text)
+          publicRevealOwner.readUntil = performance.now() + publicRevealDuration('fact-continuation')
         lastPublicRevealSequence.value = Math.max(lastPublicRevealSequence.value, event.sequence)
         continue
       }
     }
-    let mergeTarget: PublicRevealQueueItem | null = null
-    if (group) {
-      for (let index = publicRevealQueue.length - 1; index >= 0; index -= 1) {
-        if ((publicRevealQueue[index].event.playerLogGroupId ?? '').trim() === group) {
-          mergeTarget = publicRevealQueue[index]
-          break
-        }
-      }
-    }
-    if (!mergeTarget && tickTail && tickTail.cards.length < 3) mergeTarget = tickTail
-    if (mergeTarget) {
+    // Never move a result ahead of another queued event, even when its group matches.
+    const tail = publicRevealQueue.at(-1)
+    const sameGroup = group && tail?.event.playerLogGroupId?.trim() === group
+    const sameBatch = tail && tail.cards.length < 3 && batchParents.get(tail.sequence) === tail
+    const mergeTarget: PublicRevealQueueItem | null = tail && (sameGroup || sameBatch) ? tail : null
+    if (mergeTarget && canShareRevealCaption([
+      {event:mergeTarget.event, text:mergeTarget.text}, ...mergeTarget.mergedCaptions,
+    ], caption)) {
       const merged = [...mergeTarget.cards]
       for (const card of presentationCards(event))
         if (!merged.some(item => item.instanceId === card.instanceId)) merged.push(card)
@@ -1637,8 +1649,7 @@ watch(recentEventSequence, () => {
       if (merged.length <= 4) {
         mergeTarget.cards = merged
         if (event.sequence !== mergeTarget.sequence)
-          mergeTarget.mergedCaptions.push({ event, text: publicRevealText(event) })
-        tickTail = mergeTarget
+          mergeTarget.mergedCaptions.push(caption)
         lastPublicRevealSequence.value = Math.max(lastPublicRevealSequence.value, event.sequence)
         continue
       }
@@ -1650,7 +1661,7 @@ watch(recentEventSequence, () => {
     const queueItem: PublicRevealQueueItem = {
       sequence: event.sequence,
       cards: presentationCards(event),
-      text: publicRevealText(event),
+      text: caption.text,
       linkedContinuationTexts: [],
       mergedCaptions: [],
       event,
@@ -1664,7 +1675,6 @@ watch(recentEventSequence, () => {
     })
     queueItem.reservation.setPaused(modalPresentationPaused.value)
     publicRevealQueue.push(queueItem)
-    tickTail = queueItem
     batchParents.set(event.sequence, queueItem)
     lastPublicRevealSequence.value = Math.max(lastPublicRevealSequence.value, event.sequence)
   }
@@ -2955,7 +2965,8 @@ function statusTexts(card: Card) {
       <Teleport :to="landscapeTeleportTarget()">
         <section v-show="!mobileInspectorOpen" v-if="mobileLandscapeViewport && !readOnly && inlinePromptInfoOpen && inlineInfoPrompt" class="mobile-record-overlay mobile-morale-overlay mobile-safe-overlay inline-prompt-info-overlay"
           @keydown.tab.stop="handleDialogKeydown($event, $event.currentTarget as HTMLElement, closeInlinePromptInfo)" role="dialog" aria-modal="false" aria-label="当前选择说明">
-          <header><h2>{{ decisionTitle(inlineInfoPrompt) }}</h2><button ref="inlinePromptInfoClose" type="button" @click="closeInlinePromptInfo">返回选择</button></header>
+          <header><h2>{{ decisionTitle(inlineInfoPrompt) }}</h2><button ref="inlinePromptInfoClose" type="button"
+            :data-tutorial-prompt-id="!mobileInspectorOpen ? handPrompt?.promptId : undefined" data-tutorial-action="return-prompt" @click="closeInlinePromptInfo">返回选择</button></header>
           <div class="inline-prompt-info-body">
             <p class="inline-info-operation" :data-actor-state="inlinePromptActorState(inlineInfoPrompt)"><strong>{{ inlinePromptActor(inlineInfoPrompt) }}</strong></p>
             <p class="inline-info-legal"><span v-if="promptSituationCopy(inlineInfoPrompt)">{{ promptSituationCopy(inlineInfoPrompt) }}</span><span v-if="inlinePromptInstruction(inlineInfoPrompt)">{{ inlinePromptInstruction(inlineInfoPrompt) }}</span><span>{{ inlinePromptRange(inlineInfoPrompt) }}</span></p>
@@ -2995,6 +3006,7 @@ function statusTexts(card: Card) {
       </div></BattleDockPortal>
       <Teleport to="body" :disabled="!handDock">
       <BattleDockPortal lane="context"><div v-if="handTask && handPrompt && !boardControlMinimized" :key="handPrompt.promptId"
+        :data-tutorial-prompt-id="handPrompt.promptId" :data-tutorial-selected-choice="handIds[0]"
         :inert="inlinePromptInfoOpen" class="board-target-controls inline-prompt-controls hand-decision"
         :class="{ 'target-docked': handDock }" :style="handDock">
         <span v-if="mobileLandscapeViewport" class="inline-prompt-brief" role="status">
@@ -3013,7 +3025,7 @@ function statusTexts(card: Card) {
         <button v-if="mobileLandscapeViewport" ref="inlinePromptInfoTrigger" type="button" @click="openInlinePromptInfo">任务说明</button>
         <button v-if="mobileLandscapeViewport" class="board-control-minimize" type="button" @click="boardControlMinimized = true">最小化</button>
         <button v-if="handAlternative" type="button" :disabled="decisionLocked" @click="submitHandChoice(true)">{{ handAlternative }}</button>
-        <button type="button" class="primary" :disabled="!canConfirmSelection(handPrompt, handIds)" @click="submitHandChoice()">{{ handTask.discard ? '确认弃置' : '确认选择' }}</button>
+        <button type="button" class="primary" data-tutorial-action="confirm-prompt" :disabled="!canConfirmSelection(handPrompt, handIds)" @click="submitHandChoice()">{{ handTask.discard ? '确认弃置' : '确认选择' }}</button>
       </div></BattleDockPortal>
       </Teleport>
       <Teleport to="body" :disabled="!targetDock">
@@ -3142,7 +3154,9 @@ function statusTexts(card: Card) {
         class="payment-dock-restore" :style="paymentDock" :title="minimizedBoardTask"
         @click="boardControlMinimized = false">展开 · {{ battleActionSelectionStatus(paymentResourceIds.length, resourceSelectionPrompt.maxChoose) }}</button>
       </Teleport>
-      <BattleDockPortal lane="context"><button v-if="mobileLandscapeViewport && boardControlMinimized && (gmPlacement || boardTargetPrompt || boardSlotPrompt || resourceSelectionPrompt || handPrompt)" class="board-control-restore" type="button" :data-tutorial-action="resourceSelectionPrompt ? 'restore-payment' : undefined" :aria-label="gmPlacement ? '恢复 GM 登场位置选择' : minimizedBoardTask" :title="gmPlacement ? '恢复 GM 登场位置选择' : minimizedBoardTask" @click="boardControlMinimized = false">{{ gmPlacement ? '恢复 GM 选择' : minimizedBoardTask }}</button></BattleDockPortal>
+      <BattleDockPortal lane="context"><button v-if="mobileLandscapeViewport && boardControlMinimized && (gmPlacement || boardTargetPrompt || boardSlotPrompt || resourceSelectionPrompt || handPrompt)" class="board-control-restore" type="button"
+        :data-tutorial-prompt-id="inlineInfoPrompt?.promptId" :data-tutorial-action="resourceSelectionPrompt ? 'restore-payment' : 'restore-prompt'"
+        :aria-label="gmPlacement ? '恢复 GM 登场位置选择' : minimizedBoardTask" :title="gmPlacement ? '恢复 GM 登场位置选择' : minimizedBoardTask" @click="boardControlMinimized = false">{{ gmPlacement ? '恢复 GM 选择' : minimizedBoardTask }}</button></BattleDockPortal>
       <PromptOverlay v-if="replayPromptOverlayMounted" :game="promptGame" :read-only="readOnly" :suppressed-prompt-id="activeBoardPromptId" :suppressed-prompt-ids="activeBoardPromptIds" :source-busy="!!decisionSourceCard && presentationVisualOwnerKeys.has(decisionSourceCard.instanceId)" :suppress-defense-wait="Boolean(combat)" :mulligan-selected-ids="mulliganIds" :busy="decisionLocked" :inspector-visible="modalInspectorVisible" :mobile-layout="mobileLandscapeViewport" :passive-wait-target="passiveWaitTarget"
         ref="promptOverlayRef" @inspect-response="focusCard = $event; mobileInspectorOpen = true" :dock-host="recordPanel" :dock-scale="scale"
         @focus-card="focusCard = $event" @auto-focus-card="promptAutoFocusCard = $event" @mulligan-toggle="toggle(mulliganIds, $event)" @mulligan-confirm="freeCommand('mulligan')" @mulligan-keep-all="keepAllMulligan" @minimized-change="promptMinimized = $event" @response-targets-change="responseTargetIds = $event" />
@@ -3367,14 +3381,34 @@ function statusTexts(card: Card) {
 .card-inspector-floating{z-index:3100!important}
 @media (max-width:900px) and (max-height:400px) and (orientation:landscape){.public-reveal-animation{top:calc((100dvh - 64px)/2);width:min(560px,calc(100vw - 180px));min-width:0;max-width:none;grid-template-columns:80px minmax(0,1fr);align-items:center;justify-items:stretch;gap:8px}.public-reveal-cards .l12-card-image{width:80px;height:112px}.public-reveal-cards .l12-card-image.horizontal{width:80px;height:auto}.public-reveal-animation strong{max-height:calc(100dvh - 88px);overflow-y:auto}}
 @media (max-width:900px) and (max-height:400px) and (orientation:landscape){.public-reveal-animation--text-only{width:min(420px,calc(100vw - 180px));grid-template-columns:minmax(0,1fr)}}
-@media (max-width:430px) and (min-height:700px) and (orientation:portrait){:global(html[data-l12-rotated=true] .public-reveal-animation){top:calc((100dvw - 64px)/2);width:min(560px,calc(100dvh - 180px));min-width:0;max-width:none;grid-template-columns:80px minmax(0,1fr);align-items:center;justify-items:stretch;gap:8px}:global(html[data-l12-rotated=true] .public-reveal-cards .l12-card-image){width:80px;height:112px}:global(html[data-l12-rotated=true] .public-reveal-cards .l12-card-image.horizontal){width:80px;height:auto}:global(html[data-l12-rotated=true] .public-reveal-animation strong){max-height:calc(100dvw - 88px);overflow-y:auto}}
-@media (max-width:430px) and (min-height:700px) and (orientation:portrait){:global(html[data-l12-rotated=true] .public-reveal-animation--text-only){width:min(420px,calc(100dvh - 180px));grid-template-columns:minmax(0,1fr)}}
+@media (max-width:430px) and (orientation:portrait){:global(html[data-l12-rotated=true] .public-reveal-animation){top:calc((100dvw - 64px)/2);width:min(560px,calc(100dvh - 180px));min-width:0;max-width:none;grid-template-columns:80px minmax(0,1fr);align-items:center;justify-items:stretch;gap:8px}:global(html[data-l12-rotated=true] .public-reveal-cards .l12-card-image){width:80px;height:112px}:global(html[data-l12-rotated=true] .public-reveal-cards .l12-card-image.horizontal){width:80px;height:auto}:global(html[data-l12-rotated=true] .public-reveal-animation strong){max-height:calc(100dvw - 88px);overflow-y:auto}}
+@media (max-width:430px) and (orientation:portrait){:global(html[data-l12-rotated=true] .public-reveal-animation--text-only){width:min(420px,calc(100dvh - 180px));grid-template-columns:minmax(0,1fr)}}
 /* The mobile overlay lives in the rotated viewport. Keep the entire caption between both control rails. */
 :global(html[data-l12-mobile=true] .public-reveal-animation){
   --reveal-start:var(--l12-mobile-left-rail-w,78px);
   --reveal-end:var(--l12-mobile-dock-width,112px);
   left:calc((var(--l12-viewport-width,100vw) + var(--reveal-start) - var(--reveal-end)) / 2);
   max-width:calc(var(--l12-viewport-width,100vw) - var(--reveal-start) - var(--reveal-end) - 16px);
+}
+.public-reveal-cards{min-width:0}
+.public-reveal-cards .l12-card-image{min-width:0;height:auto;aspect-ratio:5/7}
+:global(html[data-l12-mobile=true] .public-reveal-animation:has(.public-reveal-cards > :nth-child(2))){
+  grid-template-columns:minmax(0,1fr);
+  justify-items:center;
+  gap:6px;
+}
+:global(html[data-l12-mobile=true] .public-reveal-cards:has(> :nth-child(2))){
+  width:100%;
+  gap:5px;
+}
+:global(html[data-l12-mobile=true] .public-reveal-cards:has(> :nth-child(2)) .l12-card-image){
+  flex:0 1 64px;
+  height:auto;
+  aspect-ratio:5/7;
+}
+:global(html[data-l12-mobile=true] .public-reveal-cards:has(> :nth-child(2)) .l12-card-image.horizontal){
+  flex-basis:94px;
+  aspect-ratio:8/5;
 }
 .battle-title{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}.battle-title b,.battle-title i{padding:3px 6px;border:1px solid #82663a;border-radius:3px;background:#261b0c;color:#f2d27a;font-size:var(--l12-board-copy,13px);font-style:normal;font-weight:900}.battle-title i{border-color:#75509a;background:#1b1028;color:#dfbdff}
 /* A dropped socket must read as "nothing will happen", not as a live board. The

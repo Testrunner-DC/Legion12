@@ -93,8 +93,28 @@ assert.match(board, /:inspection-only="hasBlockingPrompt"/,
   'graveyard opened during a prompt must expose information without enabling grave abilities')
 // User decision 2026-12-03: the inspector only blocks presentations while a real modal
 // is open (graveyard / master / prompt modal), not merely because a card is focused.
-assert.match(board, /graveyardPlayer\.value !== null \|\| masterPlayerIndex\.value !== null \|\| visiblePromptModal\.value/,
-  'graveyard card detail inspector must remain visible while its own modal is open')
+{
+  const start = board.indexOf('const modalInspectorVisible = computed(')
+  const end = board.indexOf('const modalPresentationPaused = computed(', start)
+  assert(start > 0 && end > start)
+  const state = {
+    computed, mobileLandscapeViewport: ref(false), inspectorFocusCard: ref({}), activeCounter: ref(null),
+    graveyardPlayer: ref(null), masterPlayerIndex: ref(null), visiblePromptModal: ref(false), presentationPrompts: ref([]),
+  }
+  const inspect = new Function(...Object.keys(state),
+    ts.transpile(board.slice(start,end),{target:ts.ScriptTarget.ES2022}) + '\nreturn modalInspectorVisible')(...Object.values(state))
+  assert.equal(inspect.value, false, 'a focused card alone must never block animations')
+  state.visiblePromptModal.value = true
+  for(const kind of ['response','search','library-search']) {
+    state.presentationPrompts.value = [{kind}]
+    assert.equal(inspect.value, kind === 'response', 'keep the library grid clear of the prior hover')
+  }
+  for (const dialog of [state.graveyardPlayer, state.masterPlayerIndex]) {
+    dialog.value = 0
+    assert.equal(inspect.value, true, 'opening a separate inspection dialog must still show card details')
+    dialog.value = null
+  }
+}
 const graveyard = readFileSync(new URL('../src/l12/game/GraveyardOverlay.vue', import.meta.url), 'utf8')
 assert.match(graveyard, /if \(props\.inspectionOnly\) return/)
 const playerCopy = readFileSync(new URL('../src/l12/game/promptPlayerCopy.ts', import.meta.url), 'utf8')
