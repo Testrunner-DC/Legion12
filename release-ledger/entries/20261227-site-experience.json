@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 1,
+  "id": "20261227-site-experience",
+  "date": "2026-12-27",
+  "audience": "players",
+  "title": "对战、牌库、回放和赛事界面更新",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "宽屏对战和观战时，棋盘会贴合窗口。侧栏随回合变色，左侧卡牌详情去掉了黑底和边框。",
+      "paths": [
+        "opcgpro-vue/src/assets/l12/scenes/corner.svg",
+        "opcgpro-vue/src/assets/l12/scenes/crown.svg",
+        "opcgpro-vue/src/assets/l12/scenes/dial.svg",
+        "opcgpro-vue/src/assets/l12/scenes/gem.svg",
+        "opcgpro-vue/src/assets/l12/scenes/next.svg",
+        "opcgpro-vue/src/assets/l12/scenes/star.svg",
+        "opcgpro-vue/src/assets/l12/scenes/stars.svg",
+        "opcgpro-vue/src/assets/l12/scenes/wing.svg",
+        "opcgpro-vue/src/l12/game/battleViewportLayout.ts",
+        "opcgpro-vue/src/l12/game/tableArt.css",
+        "opcgpro-vue/src/l12/game/tableCompact.css"
+      ]
+    },
+    {
+      "category": "decks",
+      "text": "公开牌库、个人牌库和编辑器重新排列了筛选区。手机上热门牌库按两行反向滚动，按住其中一行可暂停，点封面可查看牌表。",
+      "paths": [
+        "opcgpro-vue/src/l12/L12DeckEditor.vue",
+        "opcgpro-vue/src/l12/collection.css",
+        "opcgpro-vue/src/l12/site/DeckLibraryPage.vue",
+        "opcgpro-vue/src/l12/site/PublicDeckDetailPage.vue"
+      ]
+    },
+    {
+      "category": "content",
+      "text": "图鉴调整了卡牌速览和详情窗口，详情底色会随卡牌阵营变化。",
+      "paths": [
+        "opcgpro-vue/src/l12/CardArchive.vue"
+      ]
+    },
+    {
+      "category": "replays",
+      "text": "对局记录用主宰原画区分对阵。回放底部集中显示播放控件和进度标记，复盘走势标出了关键节点。",
+      "paths": [
+        "opcgpro-vue/src/l12/MatchRecords.vue",
+        "opcgpro-vue/src/l12/RecordMatchup.vue",
+        "opcgpro-vue/src/l12/ReplayPage.vue",
+        "opcgpro-vue/src/l12/game/reviewPanel.css",
+        "opcgpro-vue/src/l12/masterBackdrop.ts",
+        "opcgpro-vue/src/l12/matchRecords.css",
+        "opcgpro-vue/src/l12/replayControls.css",
+        "opcgpro-vue/src/l12/reportTheme.css",
+        "opcgpro-vue/src/style.css"
+      ]
+    },
+    {
+      "category": "ranking",
+      "text": "手机排行榜可一次确认多项筛选，对阵表按屏幕宽度分组。历史荣誉可按赛季或称号查看。",
+      "paths": [
+        "opcgpro-vue/src/l12/site/MasterMatchupMatrix.vue",
+        "opcgpro-vue/src/l12/site/RankingsPage.vue",
+        "opcgpro-vue/src/l12/site/rankedSeason.css",
+        "opcgpro-vue/src/l12/site/rankings.css",
+        "opcgpro-vue/src/l12/site/rankings.mobile.css"
+      ]
+    },
+    {
+      "category": "ui",
+      "text": "好友对战邀请可在侧边收起，聊天时仍能查看消息。手机上搜索好友、接受申请和取消屏蔽的按钮更容易点按。",
+      "paths": [
+        "opcgpro-vue/src/l12/site/FriendChallengeNotifications.vue",
+        "opcgpro-vue/src/l12/site/FriendsPage.vue"
+      ]
+    },
+    {
+      "category": "accounts",
+      "text": "个人中心重新整理了战绩与收藏。账号安全页分区显示改密、改名及登录设备，当前设备排在前面。",
+      "paths": [
+        "opcgpro-vue/src/l12/site/ProfilePage.vue",
+        "opcgpro-vue/src/l12/site/accountEntry.css",
+        "opcgpro-vue/src/l12/site/accountSecurity.css",
+        "opcgpro-vue/src/l12/site/profileRecords.css"
+      ]
+    },
+    {
+      "category": "tournaments",
+      "text": "赛事列表按阶段分组，详情页突出报名、候补和签到入口，排名显示在排名规则前。战报和前三名展示会使用已公开牌表的主宰原画。",
+      "paths": [
+        "opcgpro-vue/src/l12/site/TournamentAccountDetail.vue",
+        "opcgpro-vue/src/l12/site/TournamentDetailPage.vue",
+        "opcgpro-vue/src/l12/site/TournamentHubPage.vue",
+        "opcgpro-vue/src/l12/site/TournamentJudgeDesk.vue",
+        "opcgpro-vue/src/l12/site/TournamentManagementPanel.vue",
+        "opcgpro-vue/src/l12/site/TournamentPublicDetail.vue",
+        "opcgpro-vue/src/l12/site/TournamentReport.vue",
+        "opcgpro-vue/src/l12/site/TournamentReview.vue",
+        "opcgpro-vue/src/l12/site/TournamentSummaryList.vue",
+        "opcgpro-vue/src/l12/site/tournamentReview.ts",
+        "opcgpro-vue/src/l12/site/tournamentSilver.css",
+        "opcgpro-vue/src/l12/site/tournamentSilver.mobile.css"
+      ]
+    }
+  ]
+}

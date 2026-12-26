@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "20261227-throttle-storage",
+  "date": "2026-12-27",
+  "audience": "internal",
+  "reason": "仅优化已有登录限流记录的比较、同步及过期清理，保留限制条件和事务校验。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.LoginThrottleStorage.cs"
+  ]
+}
