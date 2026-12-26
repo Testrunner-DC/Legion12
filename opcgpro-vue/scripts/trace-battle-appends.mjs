@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 
 const names = new Set(['FunctionCall', 'RunMicrotasks', 'FireAnimationFrame', 'TimerFire',
   'EvaluateScript', 'UpdateLayoutTree', 'Layout', 'PrePaint', 'Paint'])
-const marker = /^l12-lab-(combat|chain|long)-(?:mount-)?(start|flush|end)$/
+const marker = /^l12-lab-(combat|chain|long|rolling-combat|rolling-chain)-(?:mount-)?(start|flush|end)$/
 const ms = us => Math.round(us / 10) / 100
 
 // Entries can nest, especially when a script forces synchronous layout.

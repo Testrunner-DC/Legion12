@@ -1,10 +1,18 @@
 import assert from 'node:assert/strict'
 import { runInNewContext } from 'node:vm'
-import { measureBattleFrames } from './measure-battle-frames.mjs'
+import { readFileSync } from 'node:fs'
+import { measureBattleFrames, snapshotLimit } from './measure-battle-frames.mjs'
 import { summarizeAppend } from './trace-battle-appends.mjs'
 
 const entry = (name, ts, dur, tid = 1) => ({ pid: 5, tid, name, ts, dur })
 const marks = ['start', 'flush', 'end'].map((phase, index) => entry('l12-lab-long-' + phase, index * 10000))
+const engine = readFileSync(new URL('../../服务端WebSocket/TwelveLegions/L12GameEngine.cs', import.meta.url), 'utf8')
+assert.equal(Number(engine.match(/const int MaximumSnapshotEvents\s*=\s*(\d+);/)?.[1]), snapshotLimit)
+assert.equal(snapshotLimit % 4, 0, 'rolling samples use complete action groups')
+for (const kind of ['rolling-combat', 'rolling-chain']) {
+  const shifted = marks.map(m => ({ ...m, name: m.name.replace('long-', kind + '-') }))
+  assert.equal(summarizeAppend([...marks, ...shifted], kind).flush.windowMs, 10)
+}
 const result = summarizeAppend([
   ...marks,
   entry('RunMicrotasks', 2500, 10000),

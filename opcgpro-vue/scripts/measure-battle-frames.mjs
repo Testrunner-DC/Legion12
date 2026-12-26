@@ -1,10 +1,13 @@
 // Run only in the paired loopback host. Start from a projected synthetic seat,
 // then drive a synthetic board with live or replay timing. Event histories
 // here measure rendering only, never combat outcomes or the remote service.
+// Keep the historical stress samples first and comparable. Live snapshots
+// also need a full rolling window, where appending evicts the oldest group.
+export const snapshotLimit = 128
 export async function measureBattleFrames(page, traceWindows, frameMode, motion) {
   if (!['live', 'replay'].includes(frameMode) || !['standard', 'fast', 'off'].includes(motion))
     throw Error('Invalid battle measurement settings')
-  return page.evaluate(async ({ traceWindows, frameMode, motion }) => {
+  return page.evaluate(async ({ traceWindows, frameMode, motion, snapshotLimit }) => {
     const assertMotion = () => {
       if (window.pair.motion() !== motion) throw Error('Unexpected motion during frame sample')
     }
@@ -21,7 +24,7 @@ export async function measureBattleFrames(page, traceWindows, frameMode, motion)
       sequence, type, text: type === 'draw' ? '摸1张' : '合成效果', cards: [card], playerIndex: 0, ...fields,
     })
     function batch(kind, start) {
-      if (kind === 'combat') {
+      if (kind === 'combat' || kind === 'rolling-combat') {
         const combat = (offset, eventKind, outcomeCode) => action(start + offset, eventKind, {
           playerIndex: offset === 0 ? 0 : 1,
           playerCombat: { combatId: 'attack-' + start, eventKind, outcomeCode, attackerTroops: 4000 },
@@ -71,11 +74,26 @@ export async function measureBattleFrames(page, traceWindows, frameMode, motion)
       return replayPlaybackSpeed
     }
     const results = []
+    const scenarios = [['combat', 80], ['chain', 80], ['long', 400]]
+    if (live) scenarios.push(['rolling-combat', snapshotLimit / 2], ['rolling-chain', snapshotLimit / 4])
+    // Match the immutable network projection. Freeze only the synthetic
+    // events and do it outside the renderer timing window.
+    function freezeEvents(value) {
+      if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value
+      Object.freeze(value)
+      for (const child of Object.values(value)) freezeEvents(child)
+      return value
+    }
     try {
-      for (const [kind, count] of [['combat', 80], ['chain', 80], ['long', 400]]) {
+      for (const [kind, count] of scenarios) {
+        const rolling = kind.startsWith('rolling-')
         const events = []
         for (let i = 0; i < count; i++)
           events.push(...batch(kind, events.length + 1))
+        if (rolling) {
+          if (events.length !== snapshotLimit) throw Error('Incorrect live snapshot size')
+          freezeEvents(events)
+        }
         const base = { ...snapshot, matchId: 'lab-' + kind, phase: 'Main', pendingPrompt: null, pendingDefense: null,
           effectStack: [], revision: 1, recentEvents: events }
         await frame()
@@ -104,13 +122,17 @@ export async function measureBattleFrames(page, traceWindows, frameMode, motion)
           // Re-publish the same event window on otherwise changing board snapshots.
           const begin = performance.now()
           show({ ...base, players: base.players.map(player => ({ ...player })), revision: i + 2 })
-          const at = await frame()
-          measured.push({ work: rounded(at - begin), gap: rounded(at - last) })
+          const pendingFrame = frame()
+          await nextTick()
+          const flush = performance.now() - begin
+          const at = await pendingFrame
+          measured.push({ flush: rounded(flush), gap: rounded(at - last) })
           last = at
         }
         if (text !== readLog() || document.hidden) throw Error('Unchanged events altered the log')
         const repeats = window.logVisits - samples
         const extra = batch(kind, events.length + 1)
+        const nextWindow = rolling ? freezeEvents(events.slice(extra.length).concat(extra)) : null
         // This synthetic update changes only the log, not the hand or viewport.
         // Rewriting inherited variables can invalidate styles across the whole board.
         const stage = document.querySelector('.board-stage')
@@ -132,7 +154,7 @@ export async function measureBattleFrames(page, traceWindows, frameMode, motion)
         const beforeAppend = window.logProjectionMs
         const updateAt = await frame()
         mark(kind + '-start')
-        show({ ...base, revision: 14, recentEvents: events.concat(extra) })
+        show({ ...base, revision: 14, recentEvents: nextWindow ?? events.concat(extra) })
         await nextTick()
         const updatePatched = performance.now()
         mark(kind + '-flush')
@@ -163,7 +185,10 @@ export async function measureBattleFrames(page, traceWindows, frameMode, motion)
         list.dispatchEvent(new Event('scroll'))
         await frame()
         await frame()
-        if (countRows() <= rowCount || list.scrollTop <= 1) throw Error('Earlier log was not anchored')
+        // A 128-event chain may already fit the loaded rows on a tall board.
+        // Only demand expansion if there really is an earlier group to load.
+        if ((!rolling || rowCount < count) && (countRows() <= rowCount || list.scrollTop <= 1))
+          throw Error('Earlier log was not anchored')
         // Synthetic keyboard events do not perform the browser's default
         // scroll when all rows have already loaded and Home is not intercepted.
         if (list.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', cancelable: true }))) list.scrollTop = 0
@@ -171,6 +196,11 @@ export async function measureBattleFrames(page, traceWindows, frameMode, motion)
         await frame()
         const historyRows = countRows()
         if (list.scrollTop > 1 || !readLog().endsWith(tail)) throw Error('History mismatch ' + [kind, historyRows, list.scrollTop, readLog().endsWith(tail)])
+        if (rolling) {
+          const ids = [...list.querySelectorAll('[data-event-sequence]')].map(row => Number(row.dataset.eventSequence))
+          if (ids.length !== count || ids.some((id, i) => id !== nextWindow[i * extra.length].sequence))
+            throw Error('Incorrect rolling log boundaries')
+        }
         const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(readLog()))
         checkBoard()
         results.push({ kind, frameMode, motion, playbackSpeed, layoutWrites, events: events.length, rows: rowCount, logElements, viewport, scrollHeight, historyRows, repeats, initialMs: rounded(mounted - start),
@@ -178,6 +208,8 @@ export async function measureBattleFrames(page, traceWindows, frameMode, motion)
           initialProjectionMs: rounded(afterMount - beforeMount), updateProjectionMs: rounded(afterAppend - beforeAppend),
           initialPhases: phases(start, patched, mounted), updatePhases: phases(updateAt, updatePatched, updated),
           updateMs: rounded(updated - updateAt), logViewportReads, secondFrameMs, settledMs: rounded(end - updateAt),
+          workload: rolling ? 'rolling' : 'stress', appended: extra.length, evicted: rolling ? extra.length : 0,
+          unchangedFlushMs: measured.map(sample => sample.flush),
           gapsMs: measured.map(sample => sample.gap), above50ms: measured.filter(sample => sample.gap > 50).length,
           logHash: Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('') })
       }
@@ -186,5 +218,5 @@ export async function measureBattleFrames(page, traceWindows, frameMode, motion)
       dispose()
     }
     return results
-  }, { traceWindows, frameMode, motion })
+  }, { traceWindows, frameMode, motion, snapshotLimit })
 }
