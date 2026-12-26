@@ -67,7 +67,7 @@ try{
    assert.deepEqual(modeArtStates.map(item=>item.label),['MATCH','ROOM','WATCH','TUTORIAL'])
    assert.equal(modeArtStates.filter(item=>item.active).length,1,'exactly one visible lobby mode must be selected')
    for(const state of modeArtStates)state.active?assert.equal(state.filter,'none','selected mode art must keep color'):assert.ok(state.filter.includes('grayscale(1)'),'unselected mode art must be gray')
-   const sizeSuffix=width<=700?'_m.png':'_w.png';assert.ok(modeArtStates.every(item=>new URL(item.currentSrc).pathname.endsWith(sizeSuffix)),'each rendered mode must select only the viewport-sized asset')
+   const sizeSuffix=width<=700?/_m(?:\.png|-[0-9a-f]{20}\.webp)$/:/_w(?:\.png|-[0-9a-f]{20}\.webp)$/;assert.ok(modeArtStates.every(item=>sizeSuffix.test(new URL(item.currentSrc).pathname)),'each rendered mode must select only the viewport-sized asset')
    const actualArt=[...new Set(artImageRequests.map(value=>path.basename(value)))].sort();assert.deepEqual(actualArt,[1,2,3,4].map(index=>'Match_'+index+sizeSuffix),'image network must load only the four matching viewport assets')
    const inactive=page.locator('.mode-tabs>button:not(.active)').first();await inactive.hover();assert.ok((await inactive.locator('.mode-tab-art').evaluate(e=>getComputedStyle(e).filter)).includes('grayscale(1)'),'hover must keep unselected art gray');await inactive.focus();assert.ok((await inactive.locator('.mode-tab-art').evaluate(e=>getComputedStyle(e).filter)).includes('grayscale(1)'),'keyboard focus must keep unselected art gray');await page.evaluate(()=>document.activeElement instanceof HTMLElement&&document.activeElement.blur());await page.mouse.move(0,0)
    await page.getByRole('button',{name:'教学',exact:true}).click();await page.mouse.move(0,0)

@@ -13,7 +13,8 @@ installChunkRecovery()
 // NET：卡图清单是 376 KB（gzip），只有真正会渲染卡面的路由才需要它。
 // 首屏（首页/资讯/规则/排行）不再为它抢带宽与连接；卡面路由仍在空闲时预热，
 // 与首次 CardImage 的按需加载共用同一个 promise，不会重复请求。
-const cardSurfacePrefixes = ['/cards', '/decks', '/game', '/sandbox', '/battle', '/admin', '/profile']
+// 大厅、好友和排行榜默认只用横幅或头像，出现真实卡面时交给 CardImage 按需加载。
+const cardSurfacePrefixes = ['/cards', '/decks', '/game', '/sandbox', '/admin', '/profile']
 function primeCardAssetsWhenNeeded() {
   const path = window.location.pathname.replace(/^\/testrun/, '')
   if (cardSurfacePrefixes.some(prefix => path.startsWith(prefix))) primeCardAssetManifest()

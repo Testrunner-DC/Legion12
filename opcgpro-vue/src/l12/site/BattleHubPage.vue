@@ -22,15 +22,34 @@ import { variantsOpen } from '@/l12/variantAccess'
 import type { MatchVariant } from '@/l12/types'
 import VariantRoster from '@/l12/VariantRoster.vue'
 import VariantModePicker from '@/l12/VariantModePicker.vue'
+import { bannerImageUrl } from '../bannerImages'
 import rankedArt from '@/assets/l12/ranked'
-import matchModeWide from '@/assets/l12/battle/Match_1_w.png'
-import matchModeMobile from '@/assets/l12/battle/Match_1_m.png'
-import roomModeWide from '@/assets/l12/battle/Match_2_w.png'
-import roomModeMobile from '@/assets/l12/battle/Match_2_m.png'
-import watchModeWide from '@/assets/l12/battle/Match_4_w.png'
-import watchModeMobile from '@/assets/l12/battle/Match_4_m.png'
-import tutorialModeWide from '@/assets/l12/battle/Match_3_w.png'
-import tutorialModeMobile from '@/assets/l12/battle/Match_3_m.png'
+import matchModeWidePng from '@/assets/l12/battle/Match_1_w.png'
+import matchModeMobilePng from '@/assets/l12/battle/Match_1_m.png'
+import roomModeWidePng from '@/assets/l12/battle/Match_2_w.png'
+import roomModeMobilePng from '@/assets/l12/battle/Match_2_m.png'
+import watchModeWidePng from '@/assets/l12/battle/Match_4_w.png'
+import watchModeMobilePng from '@/assets/l12/battle/Match_4_m.png'
+import tutorialModeWidePng from '@/assets/l12/battle/Match_3_w.png'
+import tutorialModeMobilePng from '@/assets/l12/battle/Match_3_m.png'
+
+function modeArtwork(slot: number, wide: string, mobile: string) {
+  const fallback = ref(false)
+  return {
+    wide: computed(() => !fallback.value && bannerImageUrl(`Match_${slot}_w`) || wide),
+    mobile: computed(() => !fallback.value && bannerImageUrl(`Match_${slot}_m`) || mobile),
+    restore: () => { fallback.value = true },
+  }
+}
+
+const { wide: matchModeWide, mobile: matchModeMobile, restore: restoreMatchArt } =
+  modeArtwork(1, matchModeWidePng, matchModeMobilePng)
+const { wide: roomModeWide, mobile: roomModeMobile, restore: restoreRoomArt } =
+  modeArtwork(2, roomModeWidePng, roomModeMobilePng)
+const { wide: watchModeWide, mobile: watchModeMobile, restore: restoreWatchArt } =
+  modeArtwork(4, watchModeWidePng, watchModeMobilePng)
+const { wide: tutorialModeWide, mobile: tutorialModeMobile, restore: restoreTutorialArt } =
+  modeArtwork(3, tutorialModeWidePng, tutorialModeMobilePng)
 
 const props = withDefaults(defineProps<{ matchmakingOnly?: boolean; overlayTarget?: HTMLElement; initialTab?: 'match' | 'friendly' | 'tutorial' }>(), { matchmakingOnly: false, initialTab: 'match' })
 const router = useRouter()
@@ -856,10 +875,10 @@ async function copyRoomCode() {
     <template v-else>
       <section v-if="!props.matchmakingOnly && operationsPolicy?.announcements?.length" class="long-term-announcements" data-ui-contract="long-term-announcements-above-deck"><article v-for="item in operationsPolicy.announcements" :key="item.id"><b>长期公告</b><span>{{ item.content }}</span></article></section>
       <div v-if="!props.matchmakingOnly" class="mode-tabs">
-        <button data-lobby-art-slot="match" aria-label="匹配" :class="{ active: tab === 'match' }" @click="tab = 'match'"><picture class="mode-tab-art" aria-hidden="true"><source media="(max-width: 700px)" :srcset="matchModeMobile"><img loading="lazy" decoding="async" :src="matchModeWide" alt=""></picture><small>MATCH</small><b>匹配</b></button>
-        <button data-lobby-art-slot="friendly" aria-label="好友房" :class="{ active: tab === 'friendly' }" @click="tab = 'friendly'"><picture class="mode-tab-art" aria-hidden="true"><source media="(max-width: 700px)" :srcset="roomModeMobile"><img loading="lazy" decoding="async" :src="roomModeWide" alt=""></picture><small>ROOM</small><b>好友房</b></button>
-        <button data-lobby-art-slot="watch" aria-label="观战" :class="{ active: tab === 'watch' }" @click="tab = 'watch'"><picture class="mode-tab-art" aria-hidden="true"><source media="(max-width: 700px)" :srcset="watchModeMobile"><img loading="lazy" decoding="async" :src="watchModeWide" alt=""></picture><small>WATCH</small><b>观战</b></button>
-        <button data-lobby-art-slot="tutorial" aria-label="教学" :class="{ active: tab === 'tutorial' }" @click="tab = 'tutorial'"><picture class="mode-tab-art" aria-hidden="true"><source media="(max-width: 700px)" :srcset="tutorialModeMobile"><img loading="lazy" decoding="async" :src="tutorialModeWide" alt=""></picture><small>TUTORIAL</small><b>教学</b></button>
+        <button data-lobby-art-slot="match" aria-label="匹配" :class="{ active: tab === 'match' }" @click="tab = 'match'"><picture class="mode-tab-art" aria-hidden="true"><source media="(max-width: 700px)" :srcset="matchModeMobile"><img loading="lazy" decoding="async" :src="matchModeWide" alt="" @error="restoreMatchArt"></picture><small>MATCH</small><b>匹配</b></button>
+        <button data-lobby-art-slot="friendly" aria-label="好友房" :class="{ active: tab === 'friendly' }" @click="tab = 'friendly'"><picture class="mode-tab-art" aria-hidden="true"><source media="(max-width: 700px)" :srcset="roomModeMobile"><img loading="lazy" decoding="async" :src="roomModeWide" alt="" @error="restoreRoomArt"></picture><small>ROOM</small><b>好友房</b></button>
+        <button data-lobby-art-slot="watch" aria-label="观战" :class="{ active: tab === 'watch' }" @click="tab = 'watch'"><picture class="mode-tab-art" aria-hidden="true"><source media="(max-width: 700px)" :srcset="watchModeMobile"><img loading="lazy" decoding="async" :src="watchModeWide" alt="" @error="restoreWatchArt"></picture><small>WATCH</small><b>观战</b></button>
+        <button data-lobby-art-slot="tutorial" aria-label="教学" :class="{ active: tab === 'tutorial' }" @click="tab = 'tutorial'"><picture class="mode-tab-art" aria-hidden="true"><source media="(max-width: 700px)" :srcset="tutorialModeMobile"><img loading="lazy" decoding="async" :src="tutorialModeWide" alt="" @error="restoreTutorialArt"></picture><small>TUTORIAL</small><b>教学</b></button>
       </div>
 
       <section v-if="tab === 'match'" class="mode-panel panel public-match">

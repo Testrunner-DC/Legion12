@@ -2,6 +2,7 @@ import { defineConfig } from 'vite'
 import { directorViewport } from './scripts/director-viewport'
 import { localPlayerHistory } from './scripts/local-player-history.mjs'
 import { fileURLToPath, URL } from 'node:url'
+import { bannerImages } from './scripts/banner-images'
 import { sessionDisasterIcons } from './scripts/session-disaster-icons'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
@@ -39,7 +40,7 @@ export default defineConfig(({ command, mode }) => {
       __VUE_PROD_DEVTOOLS__: 'false',
     },
     css: { postcss: { plugins: [directorViewport] } },
-    plugins: [vue(), tailwindcss(), sessionDisasterIcons(), {
+    plugins: [vue(), tailwindcss(), sessionDisasterIcons(), bannerImages(), {
       name: 'l12-game-entry-assets',
       apply: 'build',
       // Describe the lazy route without making it part of the initial page load.

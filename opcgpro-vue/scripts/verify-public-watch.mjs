@@ -104,7 +104,7 @@ try {
   for (const [width,height] of [[1280,720],[1440,1000],[1024,768],[844,390],[720,768],[390,844],[360,780],[320,640]]) {
     await page.setViewportSize({width,height})
     await page.waitForFunction(mobile => [...document.querySelectorAll('.mode-tab-art img,.profile')].every(img =>
-      img.complete && img.naturalWidth && (!img.closest('.mode-tabs') || img.currentSrc.includes(mobile ? '_m.png' : '_w.png'))), width <= 700)
+      img.complete && img.naturalWidth && (!img.closest('.mode-tabs') || (mobile ? /_m(?:\.png|-[0-9a-f]{20}\.webp)$/ : /_w(?:\.png|-[0-9a-f]{20}\.webp)$/).test(new URL(img.currentSrc).pathname))), width <= 700)
     const result = await page.evaluate(() => {
       const all = s => [...document.querySelectorAll(s)]
       const rect = el => el.getBoundingClientRect()

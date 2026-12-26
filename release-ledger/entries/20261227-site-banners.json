@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "20261227-site-banners",
+  "date": "2026-12-27",
+  "audience": "players",
+  "title": "降低大厅和牌库的图片加载量",
+  "changes": [
+    {
+      "category": "ui",
+      "text": "打开对战大厅和牌库时，模式插图与牌组封面消耗的流量更少。",
+      "paths": [
+        "opcgpro-vue/src/l12/DeckCover.vue",
+        "opcgpro-vue/src/l12/bannerImages.ts",
+        "opcgpro-vue/src/l12/site/BattleHubPage.vue",
+        "opcgpro-vue/src/main.ts"
+      ]
+    }
+  ]
+}

@@ -24,6 +24,7 @@ function coverIndex(catalog: readonly DeckCard[]) {
 
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { bannerImageUrl } from './bannerImages'
 import CardImage from './CardImage.vue'
 import { getFactionPresentation } from './factionPresentation'
 import { masterDeckBannerUrl as resolveMasterDeckBannerUrl } from './specialAssets'
@@ -66,11 +67,17 @@ const resolvedMasterName = computed(() => props.masterName || master.value?.name
 const coverStyle = computed(() => ({ '--deck-cover-accent': presentation.value.color }))
 const normalizedMasterId = computed(() => props.masterId.trim().toLocaleUpperCase('en-US'))
 const failedBannerId = ref('')
-watch(normalizedMasterId, () => { failedBannerId.value = '' })
-const masterBannerUrl = computed(() => failedBannerId.value !== normalizedMasterId.value
-  ? resolveMasterDeckBannerUrl(normalizedMasterId.value)
-  : '')
-function rejectMasterBanner() { failedBannerId.value = normalizedMasterId.value }
+const useOriginal = ref(false)
+watch(normalizedMasterId, () => { failedBannerId.value = ''; useOriginal.value = false })
+const masterBannerUrl = computed(() => {
+  if (failedBannerId.value === normalizedMasterId.value) return ''
+  const original = resolveMasterDeckBannerUrl(normalizedMasterId.value)
+  return original && !useOriginal.value ? bannerImageUrl(normalizedMasterId.value) || original : original
+})
+function rejectMasterBanner() {
+  if (!useOriginal.value && bannerImageUrl(normalizedMasterId.value)) useOriginal.value = true
+  else failedBannerId.value = normalizedMasterId.value
+}
 </script>
 
 <template>
