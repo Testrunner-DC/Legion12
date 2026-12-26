@@ -30,6 +30,13 @@ function Get-L12PlainTestTree([string]$Path) {
     }
 }
 
+function Test-L12DotnetHost([string]$Executable) {
+    if ($Executable -in 'dotnet','dotnet.exe') { return $true }
+    if (![IO.Path]::IsPathFullyQualified($Executable)) { return $false }
+    $hostApp = Get-Command dotnet.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    return $null -ne $hostApp -and $Executable.Replace('/','\') -ieq $hostApp.Source
+}
+
 function Invoke-L12TestRun {
     [CmdletBinding()]
     param(
@@ -97,13 +104,25 @@ function Invoke-L12TestRun {
             # Bind filtering to the validated independent build path. Never set
             # an environment-wide default that could leak into another build.
             $options = @($Arguments | Select-Object -First $optionBoundary)
-            if ($Executable -in 'dotnet','dotnet.exe' -and
+            if ((Test-L12DotnetHost $Executable) -and
                 $options[1] -match '(^|[\\/])TwelveLegions(\.Platform)?\.Tests\.csproj$' -and
                 !($options -match '^(-o|--output|--no-build|-r|--runtime|--os|--arch)(=|$)|^@|[:;](L12WindowsTestArtifacts|OutDir|OutputPath|ArtifactsPath|RuntimeIdentifier)=') -and
                 @($options -eq '--artifacts-path').Count -eq 1) {
                 $targetRoot = [IO.Path]::GetFullPath($Arguments[$option+1])
+                $copyFlags = @("-p:L12WindowsTestArtifacts=$targetRoot")
+                # Custom settings, response files and MSBuild overrides can select
+                # a different test host. In that case keep every Windows architecture.
+                $settings = @($Arguments | Select-Object -Skip ($optionBoundary + 1))
+                if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'X64' -and
+                    [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -eq 'X64' -and
+                    !($options -match '^[-/@]' |
+                        Where-Object { $_ -notin '--configuration','-c','--filter','--artifacts-path','--no-restore','--nologo','--verbosity','-v',
+                            '--logger','-l','--results-directory','-p:UseSharedCompilation=false' }) -and
+                    !($settings -ne 'xUnit.ParallelizeTestCollections=false')) {
+                    $copyFlags += "-p:L12WindowsX64TestArtifacts=$targetRoot"
+                }
                 $testArguments = @($testArguments | Select-Object -First $optionBoundary) +
-                    @("-p:L12WindowsTestArtifacts=$targetRoot") + @($testArguments | Select-Object -Skip $optionBoundary)
+                    $copyFlags + @($testArguments | Select-Object -Skip $optionBoundary)
             }
         } catch { Write-Warning 'Build retirement tracking unavailable. Retain this output.' }
     }

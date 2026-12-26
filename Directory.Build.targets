@@ -48,5 +48,18 @@
               or '%(ReferenceCopyLocalPaths.NuGetPackageId)' == 'SkiaSharp.NativeAssets.macOS'
               or '%(ReferenceCopyLocalPaths.NuGetPackageId)' == 'SQLitePCLRaw.lib.e_sqlite3')" />
     </ItemGroup>
+    <!-- A default-architecture supervised x64 run never loads x86/ARM64.
+         Keep the complete dependency manifest for subsequent publish. -->
+    <ItemGroup Condition="'$(L12WindowsX64TestArtifacts)' == '$(ArtifactsPath)'
+                          and '$(NETCoreSdkRuntimeIdentifier)' == 'win-x64'
+                          and '$(Platform)' == 'AnyCPU' and '$(Prefer32Bit)' != 'true'
+                          and ('$(PlatformTarget)' == '' or '$(PlatformTarget)' == 'AnyCPU' or '$(PlatformTarget)' == 'x64')
+                          and '$(RunSettingsFilePath)' == '' and '$(VSTestSetting)' == '' and '$(VSTestPlatform)' == ''">
+      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)"
+          Condition="'%(ReferenceCopyLocalPaths.AssetType)' == 'native'
+            and ('%(ReferenceCopyLocalPaths.RuntimeIdentifier)' == 'win-arm64' or '%(ReferenceCopyLocalPaths.RuntimeIdentifier)' == 'win-x86')
+            and ('%(ReferenceCopyLocalPaths.NuGetPackageId)' == 'SkiaSharp.NativeAssets.Win32'
+              or '%(ReferenceCopyLocalPaths.NuGetPackageId)' == 'SQLitePCLRaw.lib.e_sqlite3')" />
+    </ItemGroup>
   </Target>
 </Project>

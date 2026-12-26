@@ -10,6 +10,9 @@ $null = Assert-L12GeneratedPath $fixture
 $index = Get-L12BuildIndex $fixture
 $cache = Join-Path $fixture 'cache/primary/batch'
 function Assert-Case([bool]$ok,[string]$reason) { if (!$ok) { throw $reason } }
+$sdk=(Get-Command dotnet.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+Assert-Case ((Test-L12DotnetHost $sdk) -and (Test-L12DotnetHost $sdk.Replace('\','/')) -and
+    !(Test-L12DotnetHost (Join-Path $base 'other/dotnet.exe')) -and !(Test-L12DotnetHost './dotnet.exe')) 'resolved SDK path'
 function New-FixtureBuild([string]$name,[int]$age) {
     $path = Join-Path $cache $name
     $started = Initialize-L12BuildTracking $fixture $path
@@ -191,9 +194,17 @@ function Invoke-FixtureTest {
         } else {
             Assert-Case (@($flags -ne '-p:L12WindowsTestArtifacts=').Count -eq 0) 'leaked test asset flag'
         }
+        $x64 = @($received -like '-p:L12WindowsX64TestArtifacts=*')
+        $expectX64 = $case -in 'rules','platform' -and
+            [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'X64' -and
+            [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -eq 'X64'
+        if ($expectX64) {
+            Assert-Case ($x64.Count -eq 1 -and $x64[0] -ceq "-p:L12WindowsX64TestArtifacts=$dest" -and
+                [array]::IndexOf($received,$x64[0]) -lt [array]::IndexOf($received,'--')) 'x64 binding'
+        } else { Assert-Case ($x64.Count -eq 0) 'x64 scope' }
         Invoke-FixtureTest -TestArgs $received
     }
-    foreach ($case in 'rules','platform','unrelated','no-build','runtime','output','override','shared') {
+    foreach ($case in 'rules','platform','unrelated','no-build','runtime','output','override','shared','settings','arch-property','inline') {
         $dest = Join-Path $cache "scope/first/sub/$case"
         $suite = 'TwelveLegions.Tests.csproj'
         $extra = @()
@@ -204,10 +215,13 @@ function Invoke-FixtureTest {
             'runtime' { $extra = @('--runtime','linux-x64') }
             'output' { $extra = @('-o','elsewhere') }
             'override' { $extra = @('-p:L12WindowsTestArtifacts=') }
+            'settings' { $extra = @('--settings','other.runsettings') }
+            'arch-property' { $extra = @('-p:PlatformTarget=x86') }
             'shared' { $dest = Join-Path $cache 'q/123456abcdef' }
         }
-        $expectBound = $case -in 'rules','platform'
+        $expectBound = $case -in 'rules','platform','settings','arch-property','inline'
         $cli = @('test',$suite,'--artifacts-path',$dest) + $extra + @('--','xUnit.ParallelizeTestCollections=false')
+        if ($case -eq 'inline') { $cli += 'RunConfiguration.TargetPlatform=x86' }
         Invoke-L12TestRun -Executable dotnet -Arguments $cli -TemporaryBase "$fixture/test-temp" -EvidenceBase "$fixture/artifacts/supervised"
     }
 }

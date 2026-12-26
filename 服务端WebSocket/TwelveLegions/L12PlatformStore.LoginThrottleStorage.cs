@@ -85,14 +85,34 @@ public sealed partial class L12PlatformStore
     private static void SynchronizeLoginThrottleRows(SqliteConnection connection,
         SqliteTransaction transaction, IReadOnlyList<LoginThrottleRow> throttles)
     {
-        var pending = new Dictionary<string, LoginThrottleRow>(StringComparer.Ordinal);
+        var pending = new Dictionary<string, LoginThrottleRow>(throttles.Count, StringComparer.Ordinal);
         foreach (var throttle in throttles) pending[throttle.Key] = throttle;
-        var present = ReadLoginThrottleRows(connection, transaction)
-            .ToDictionary(row => row.Key, StringComparer.Ordinal);
+        List<string>? obsolete = null;
+        using (var scan = connection.CreateCommand())
+        {
+            scan.Transaction = transaction;
+            scan.CommandText = "PRAGMA main.encoding;";
+            var utf8 = string.Equals(scan.ExecuteScalar() as string, "UTF-8", StringComparison.OrdinalIgnoreCase);
+            scan.CommandText = $"SELECT {LoginThrottleColumns} FROM login_throttles;";
+            using var reader = scan.ExecuteReader();
+            var seen = new HashSet<string>(pending.Count, StringComparer.Ordinal);
+            while (reader.Read())
+            {
+                var key = reader.GetString(0);
+                if (!seen.Add(key)) throw new InvalidDataException("登录限流键重复");
+                pending.TryGetValue(key, out var current);
+                // A stale or changed row must still validate every stored date before any write.
+                var failures = reader.GetInt32(1);
+                var window = MatchesSessionStamp(utf8, reader, 2, current?.WindowStartedAt);
+                var last = MatchesSessionStamp(utf8, reader, 3, current?.LastFailureAt);
+                var locked = reader.IsDBNull(4) ? current?.LockedUntil is null
+                    : MatchesSessionStamp(utf8, reader, 4, current?.LockedUntil);
+                if (current is null) (obsolete ??= []).Add(key);
+                else if (window && last && locked && failures == current.FailureCount) pending.Remove(key);
+            }
+        }
         foreach (var throttle in pending.Values)
         {
-            if (present.TryGetValue(throttle.Key, out var previous) && LoginThrottleEquals(previous, throttle))
-                continue;
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = $"""
@@ -114,10 +134,11 @@ public sealed partial class L12PlatformStore
                 throw new InvalidDataException("登录限流行写入丢行");
         }
 
+        if (obsolete is null) return;
         using var prune = connection.CreateCommand();
         prune.Transaction = transaction;
-        prune.CommandText = "DELETE FROM login_throttles WHERE key NOT IN (SELECT value FROM json_each($keys));";
-        prune.Parameters.AddWithValue("$keys", JsonSerializer.Serialize(pending.Keys));
+        prune.CommandText = "DELETE FROM login_throttles WHERE key IN (SELECT value FROM json_each($keys));";
+        prune.Parameters.AddWithValue("$keys", JsonSerializer.Serialize(obsolete));
         prune.ExecuteNonQuery();
     }
 
@@ -142,11 +163,4 @@ public sealed partial class L12PlatformStore
         }
         return rows;
     }
-
-    private static bool LoginThrottleEquals(LoginThrottleRow left, LoginThrottleRow right)
-        => string.Equals(left.Key, right.Key, StringComparison.Ordinal)
-           && left.FailureCount == right.FailureCount
-           && left.WindowStartedAt.UtcTicks == right.WindowStartedAt.UtcTicks
-           && left.LastFailureAt.UtcTicks == right.LastFailureAt.UtcTicks
-           && Nullable.Equals(left.LockedUntil?.UtcTicks, right.LockedUntil?.UtcTicks);
 }

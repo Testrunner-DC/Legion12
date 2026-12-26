@@ -42,6 +42,14 @@ public sealed partial class AllCardInteractionTraversalTests
     [InlineData(1, 1024)]
     public async Task Round19HunterShuffleIntoTwelveTurnsOfSecretAttachments(int actor, int seed)
     {
+        var fixture = new OwnedMatchFixture();
+        await VerifyRound19HunterJournalAsync(actor, seed, fixture.Database);
+        // Leave failed scenarios intact. The recorder is already disposed on success.
+        await fixture.CompleteAsync();
+    }
+
+    private async Task VerifyRound19HunterJournalAsync(int actor, int seed, string database)
+    {
         var game = Round16Game(actor, seed:seed);
         foreach (var p in game.State.Players)
         {
@@ -53,8 +61,7 @@ public sealed partial class AllCardInteractionTraversalTests
         owner.Hand.Add(OriginCard(game, "EX02-0001", "hunter", actor));
         foreach (var key in new[] { "reward", "other-relic" })
             owner.Library.Add(OriginCard(game, "S02-0404", key, actor));
-        var temp = Directory.CreateTempSubdirectory("l12-r19-");
-        await using var recorder = new MatchRecorder(Path.Combine(temp.FullName, "matches.db"));
+        await using var recorder = new MatchRecorder(database);
         await recorder.InitializeAsync();
         recorder.AttachCatalog(Catalog);
         await recorder.StartAsync(game, "round19");

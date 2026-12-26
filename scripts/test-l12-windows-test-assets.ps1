@@ -17,6 +17,9 @@ $fixture = @'
       <RuntimeTargetsCopyLocalItems Include="linux" RuntimeIdentifier="linux-x64" NuGetPackageId="SkiaSharp.NativeAssets.Linux.NoDependencies" AssetType="native" />
       <RuntimeTargetsCopyLocalItems Include="mac" RuntimeIdentifier="osx-arm64" NuGetPackageId="SkiaSharp.NativeAssets.macOS" AssetType="native" />
       <RuntimeTargetsCopyLocalItems Include="sqlite" RuntimeIdentifier="linux-musl-arm" NuGetPackageId="SQLitePCLRaw.lib.e_sqlite3" AssetType="native" />
+      <RuntimeTargetsCopyLocalItems Include="x64" RuntimeIdentifier="win-x64" NuGetPackageId="SkiaSharp.NativeAssets.Win32" AssetType="native" />
+      <RuntimeTargetsCopyLocalItems Include="unknown" RuntimeIdentifier="win-x86" NuGetPackageId="Other" AssetType="native" />
+      <RuntimeTargetsCopyLocalItems Include="x86" RuntimeIdentifier="win-x86" NuGetPackageId="SkiaSharp.NativeAssets.Win32" AssetType="native" />
       <RuntimeTargetsCopyLocalItems Include="windows" RuntimeIdentifier="win-arm64" NuGetPackageId="SQLitePCLRaw.lib.e_sqlite3" AssetType="native" />
       <RuntimeTargetsCopyLocalItems Include="fallback" NuGetPackageId="SQLitePCLRaw.lib.e_sqlite3" AssetType="native" />
       <RuntimeTargetsCopyLocalItems Include="managed" RuntimeIdentifier="linux-x64" NuGetPackageId="SQLitePCLRaw.lib.e_sqlite3" AssetType="runtime" />
@@ -30,9 +33,9 @@ $fixture = @'
 </Project>
 '@
 $fixture = $fixture.Replace('__POLICY__',[Security.SecurityElement]::Escape("$repo/Directory.Build.targets"))
-$keep = 'windows,fallback,managed,other'
+$keep = 'x64,unknown,x86,windows,fallback,managed,other'
 $all = "linux,mac,sqlite,$keep"
-foreach ($case in 'rules','platform','server','unbound','otherPath','otherProject','rid','publish','internalPublish','unix') {
+foreach ($case in 'rules','platform','server','unbound','otherPath','otherProject','rid','publish','internalPublish','unix','x64','otherSDK','target','settings','misbound','prefer32') {
     $project = 'TwelveLegions.Tests'
     $flags = @('-p:OS=Windows_NT',"-p:ArtifactsPath=$run")
     switch ($case) {
@@ -46,6 +49,14 @@ foreach ($case in 'rules','platform','server','unbound','otherPath','otherProjec
     }
     if ($case -eq 'otherPath') { $flags += "-p:L12WindowsTestArtifacts=$run/other" }
     elseif ($case -ne 'unbound') { $flags += "-p:L12WindowsTestArtifacts=$run" }
+    if ($case -notin 'rules','platform','server') {
+        $sdk = if ($case -eq 'otherSDK') { 'win-arm64' } else { 'win-x64' }
+        $bound = if ($case -eq 'misbound') { "$run/other" } else { $run }
+        $flags += @("-p:L12WindowsX64TestArtifacts=$bound","-p:NETCoreSdkRuntimeIdentifier=$sdk",'-p:Platform=AnyCPU')
+        if ($case -eq 'target') { $flags += '-p:PlatformTarget=x86' }
+        if ($case -eq 'settings') { $flags += '-p:VSTestSetting=other.runsettings' }
+        if ($case -eq 'prefer32') { $flags += '-p:Prefer32Bit=true' }
+    }
     $path = Join-Path $run "$project.csproj"
     [IO.File]::WriteAllText($path,$fixture)
     $json = & dotnet msbuild $path -nologo -t:_CopyFilesMarkedCopyLocal -getItem:ReferenceCopyLocalPaths,RuntimeTargetsCopyLocalItems @flags
@@ -53,7 +64,9 @@ foreach ($case in 'rules','platform','server','unbound','otherPath','otherProjec
     $items = ($json | Out-String | ConvertFrom-Json).Items
     if (($items.RuntimeTargetsCopyLocalItems.Identity -join ',') -cne $all) { throw "$case dependency manifest changed" }
     $actual = $items.ReferenceCopyLocalPaths.Identity -join ','
-    $expected = if ($case -in 'rules','platform','server') { $keep } else { $all }
+    $expected = if ($case -eq 'x64') { 'x64,unknown,fallback,managed,other' }
+        elseif ($case -in 'rules','platform','server','otherSDK','target','settings','misbound','prefer32') { $keep }
+        else { $all }
     if ($actual -cne $expected) { throw "$case asset set changed ($actual)" }
 }
-Write-Host '[STORE-02] Windows test assets passed. 10 MSBuild scope and preservation cases.'
+Write-Host '[STORE-02] Windows test assets passed. 16 MSBuild scope and preservation cases.'
