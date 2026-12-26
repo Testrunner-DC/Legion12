@@ -198,7 +198,14 @@ const createVariantMode = computed<MatchVariant | 'standard'>(() => roomOptions.
 const editVariantMode = computed<MatchVariant | 'standard'>(() => editableRoomOptions.value.variantId ?? l12State.room?.variant?.variantId ?? 'standard')
 const createVariantSelected = computed(() => createVariantMode.value !== 'standard')
 const editVariantSelected = computed(() => editVariantMode.value !== 'standard')
-const variantReadyBlocked = computed(() => Boolean(activeVariantRoom.value && (!wideScreen.value || variantOverCapacity.value || l12State.room?.started)))
+const teamDeckConflict = computed(() => {
+  const conflicts = activeVariantRoom.value?.conflicts
+  if (!conflicts?.length) return ''
+  const first = conflicts[0]
+  const more = conflicts.length > 1 ? '，共 ' + conflicts.length + ' 种同名卡超限，详见上方牌库冲突' : '，需减少 ' + (first.copies - 3) + ' 张'
+  return '队伍牌库冲突 · ' + first.name + ' 合计 ' + first.copies + '/3' + more
+})
+const variantReadyBlocked = computed(() => Boolean(activeVariantRoom.value && (!wideScreen.value || variantOverCapacity.value || teamDeckConflict.value || l12State.room?.started)))
 const variantRosterDisabled = computed(() => Boolean(activeVariantRoom.value && (!wideScreen.value || l12State.room?.started)))
 
 function onCreateVariantModeChange(value: MatchVariant | 'standard') {
@@ -741,11 +748,11 @@ async function toggleReady() {
       l12State.notice = '当前人数超过该变体模式上限，无法准备。'
       return
     }
-    if (l12State.room?.started) return
+    if (variantReadyBlocked.value) return
   }
   modeActionPending.value = true
   try {
-    if (await syncCurrentRoomDeck()) {
+    if (await syncCurrentRoomDeck() && !variantReadyBlocked.value) {
       setReady(true)
       warmGameAssets()
     }
@@ -862,14 +869,17 @@ async function copyRoomCode() {
       </section>
       <section v-if="!props.matchmakingOnly && operationsPolicy?.announcements?.length" class="long-term-announcements" data-ui-contract="long-term-announcements-above-deck"><article v-for="item in operationsPolicy.announcements" :key="item.id"><b>长期公告</b><span>{{ item.content }}</span></article></section>
       <section class="deck-selection-block deck-selection-block--room" :class="{ invalid: !!currentDeckError }">
-        <header><div><small>ROOM DECK</small><b>好友房牌库</b></div><span :class="{ invalid: !!currentDeckError }">{{ currentDeckError || '符合好友房规则' }}</span></header>
+        <header><div><small>ROOM DECK</small><b>好友房牌库</b></div><span :class="{ invalid: !!currentDeckError || !!teamDeckConflict }">{{ currentDeckError || (teamDeckConflict ? '队伍牌库冲突' : '符合好友房规则') }}</span></header>
         <button class="deck-selection-trigger" type="button" :aria-label="deckSelectionAriaLabel" :disabled="me?.ready" @click="openDeckSelector">
           <DeckCover v-if="currentDeck" variant="compact" :master-id="currentDeck.masterId" :master-name="byId.get(currentDeck.masterId)?.nameZh" :name="currentDeck.name" :catalog="catalog" :cover-card-ids="currentDeck.representativeCardIds" :source-card-ids="currentDeck.cardIds" context="点击封面更换牌库" :meta="`${deckCountSummary(currentDeck.cardIds, byId).label} 张主牌`"/>
           <DeckCover v-else variant="compact" name="未选择牌库" context="点击封面选择牌库" meta="当前没有已保存牌库"/>
           <span v-if="me?.ready" class="deck-selection-hint">已准备，取消准备后可更换</span>
         </button>
       </section>
-      <footer><button class="leave-room" type="button" @click="leaveRoom()">{{ l12State.room.yourPlayerIndex === 0 ? '关闭房间并返回大厅' : '离开房间并返回大厅' }}</button><router-link to="/decks">管理我的牌库</router-link><button class="primary" :disabled="modeActionPending || l12State.room.players.length < 2 || !!currentDeckError || variantReadyBlocked" @click="toggleReady">{{ me?.ready ? '取消准备' : modeActionPending ? '正在校验牌库…' : '准备对战' }}</button></footer>
+      <p v-if="teamDeckConflict" id="team-deck-conflict" class="team-deck-conflict" role="status">{{ teamDeckConflict }}。{{ me?.ready ? '请取消准备后更换牌库。' : '请与队友调整牌库后再准备。' }}</p>
+      <footer><button class="leave-room" type="button" @click="leaveRoom()">{{ l12State.room.yourPlayerIndex === 0 ? '关闭房间并返回大厅' : '离开房间并返回大厅' }}</button><router-link to="/decks">管理我的牌库</router-link><button class="primary"
+        :aria-describedby="teamDeckConflict ? 'team-deck-conflict' : undefined"
+        :disabled="!me?.ready && (modeActionPending || l12State.room.players.length < 2 || !!currentDeckError || variantReadyBlocked)" @click="toggleReady">{{ me?.ready ? '取消准备' : modeActionPending ? '正在校验牌库…' : '准备对战' }}</button></footer>
     </section>
 
     <template v-else>
@@ -1021,6 +1031,7 @@ async function copyRoomCode() {
   .battle-hub:has(>.tutorial-page) .mode-tabs button { min-height: 48px }
 }
 .battle-hub>.tutorial-page.embedded{box-sizing:border-box;padding:0;background:linear-gradient(115deg,#14242cee,#0b151ceb 70%)}
+.room-stage .team-deck-conflict{margin:12px 0 0;padding:10px 14px;border-left:3px solid #d56d63;background:#301918;color:#ffcbc0;line-height:1.55;overflow-wrap:anywhere}
 .faction-reset-warning{display:block;padding:14px;border:1px solid #d56d63;background:#30191b;color:#ffb6a9;font-weight:800;line-height:1.7}.ranked-rules-modal>footer{flex-wrap:wrap;gap:12px}
 
 .public-match-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}.public-match-head h2{margin:4px 0}.ranked-rules-button{min-height:44px;padding:6px 2px;border:0;border-bottom:1px solid #e1c759;background:transparent;color:#f0d46d;font-weight:900}

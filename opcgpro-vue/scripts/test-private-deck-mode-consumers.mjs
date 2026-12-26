@@ -518,6 +518,8 @@ function createRoomHarness(deckModule, { useRestrictions = true, matchmakingOnly
     ${functionText(sources.battle, 'restrictionsForScope')}
     const variantOccupied = ${initializer(sources.battle, 'variantOccupied')}
     const variantOverCapacity = ${initializer(sources.battle, 'variantOverCapacity')}
+    const teamDeckConflict = ${initializer(sources.battle, 'teamDeckConflict')}
+    const variantReadyBlocked = ${initializer(sources.battle, 'variantReadyBlocked')}
     ${functionText(sources.battle, 'friendlyRulesKey')}
     ${functionText(sources.battle, 'identityCurrent')}
     ${functionText(sources.battle, 'selectionCurrent')}
@@ -1153,6 +1155,34 @@ async function main() {
     harness.l12State.room.players[0].ready = true
     await harness.runtime.toggleReady()
     assert.deepEqual(harness.readyCalls, [true, false])
+  })
+
+  await check('friendly team conflicts block ready, allow changes and cancellation, and clear on a fresh room update', 'negative', async () => {
+    localStorage.clear()
+    const harness = createRoomHarness(deckModule)
+    const room = harness.l12State.room
+    const conflicts = [{ name: '冲突卡', copies: 5 }]
+    room.variant = { variantId: 'doubleDragon', seats: [0, 1, 2, 3], capacity: 4, conflicts }
+    await harness.runtime.toggleReady()
+    assert.deepEqual(harness.readyCalls, [])
+    assert.deepEqual(harness.submissions, [])
+    room.players[0].ready = true
+    await harness.runtime.toggleReady()
+    assert.deepEqual(harness.readyCalls, [false])
+    room.players[0].ready = false
+    room.variant.conflicts = []
+    const pending = deferred()
+    requestHandler = () => pending.promise
+    const preparing = harness.runtime.toggleReady()
+    await tick()
+    room.variant.conflicts = conflicts
+    pending.resolve(harness.body)
+    await preparing
+    assert.equal(harness.submissions.length, 1)
+    assert.deepEqual(harness.readyCalls, [false])
+    room.variant.conflicts = []
+    await harness.runtime.toggleReady()
+    assert.deepEqual(harness.readyCalls, [false, true])
   })
 
   await check('room change during body read prevents stale room submission', 'negative', async () => {

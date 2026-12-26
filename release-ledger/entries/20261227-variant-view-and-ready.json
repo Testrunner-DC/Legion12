@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "20261227-variant-view-and-ready",
+  "date": "2026-12-27",
+  "audience": "players",
+  "title": "修正组队对局的视角和准备提示",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "组队对局会按队伍显示回合和计时，记录中能分清各席位的行动。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/BattleStackBar.vue",
+        "opcgpro-vue/src/l12/game/PlayerTurnClock.vue",
+        "opcgpro-vue/src/l12/game/VariantBoardBar.vue",
+        "opcgpro-vue/src/l12/game/board/diceValues.ts",
+        "opcgpro-vue/src/l12/game/logViewModel.ts"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "好友房发现同队牌库冲突时，会在准备按钮旁提示。可以取消准备并调整牌库。",
+      "paths": [
+        "opcgpro-vue/src/l12/site/BattleHubPage.vue"
+      ]
+    },
+    {
+      "category": "ui",
+      "text": "沙盒工具不再遮挡最后一个席位，鼠标悬停时也能看清选中的对局模式。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GmPanel.vue",
+        "opcgpro-vue/src/l12/VariantModePicker.vue"
+      ]
+    }
+  ]
+}

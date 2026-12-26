@@ -12,7 +12,7 @@ export type LogLineRow = {
   kind: 'line'
   sequence: number
   icon: IconKind
-  actor: LogSide | null
+  actor: LogSide | `${LogSide}·${string}` | null
   parts: LogPart[]
   badges: LogBadge[]
   effectText?: string
@@ -167,9 +167,9 @@ function libraryReturnLogActor(event: ActionEvent) {
 
 function libraryReturnOperationKey(event: ActionEvent): string | null {
   if (!LIBRARY_RETURN_EVENT_TYPES.has(event.type)
-    || (event.playerIndex !== 0 && event.playerIndex !== 1)) return null
+    || !validLogSeat(event.playerIndex, 4)) return null
   const id = event.playerLibraryReturn?.operationId
-  return typeof id === 'string' && /^library-return:[01]:[1-9][0-9]*$/.test(id)
+  return typeof id === 'string' && /^library-return:[0-3]:[1-9][0-9]*$/.test(id)
     ? `${id}|${libraryReturnLogActor(event)}` : null
 }
 
@@ -177,7 +177,7 @@ function libraryReturnReceipt(event: ActionEvent): LibraryReturnReceipt | null {
   if (!libraryReturnOperationKey(event)) return null
   const fact = event.playerLibraryReturn
   const operation = typeof fact?.operationId === 'string'
-    ? /^library-return:([01]):([1-9][0-9]*)$/.exec(fact.operationId) : null
+    ? /^library-return:([0-3]):([1-9][0-9]*)$/.exec(fact.operationId) : null
   if (!fact || !operation || Number(operation[1]) !== fact.libraryOwner
     || (event.playerLogGroupId != null && event.playerLogGroupId !== fact.operationId)
     || !Number.isSafeInteger(Number(operation[2])) || !Number.isSafeInteger(event.sequence)
@@ -191,7 +191,9 @@ function libraryReturnReceipt(event: ActionEvent): LibraryReturnReceipt | null {
   return fact as LibraryReturnReceipt
 }
 
-function projectLibraryReturns(events: ActionEvent[], you: number, neutralView: boolean): LogLineRow | null {
+function projectLibraryReturns(events: ActionEvent[], you: number, neutralView: boolean, names: string[]): LogLineRow | null {
+  if (events.some(event => !validLogSeat(event.playerIndex, names.length)
+    || !validLogSeat(event.playerLibraryReturn?.libraryOwner, names.length))) return null
   const receipts = events.map(libraryReturnReceipt)
   if (!receipts.length || receipts.some(fact => !fact)) return null
   const first = receipts[0]!
@@ -208,7 +210,7 @@ function projectLibraryReturns(events: ActionEvent[], you: number, neutralView: 
     .map(card => [card.instanceId || `${card.cardId}:${card.name}`, card])).values()]
   const destination = shuffled ? '返回牌库并重洗'
     : top && bottom ? '返回牌库' : bottom ? '返回牌库底部' : '返回牌库顶部'
-  return line(events[0].sequence, 'info', side(first.libraryOwner, you, neutralView), [
+  return line(events[0].sequence, 'info', logActor(first.libraryOwner, you, neutralView, names), [
     ...cardParts(cards), { text: `${destination}（${top + bottom + shuffled}张）` },
   ], top && bottom ? [
     { value: `顶部 ${top}张`, tone: 'info' }, { value: `底部 ${bottom}张`, tone: 'info' },
@@ -358,7 +360,7 @@ const resultLabels: Record<string, string> = {
   skipped: '跳过', declined: '未发动',
 }
 
-function groupedResultDetail(event: ActionEvent, you: number, source: Card, showPaidCost: boolean, neutralView: boolean): LogLineRow | null {
+function groupedResultDetail(event: ActionEvent, you: number, source: Card, showPaidCost: boolean, neutralView: boolean, names: string[]): LogLineRow | null {
   const status = event.effectResultStatus
   if (event.type !== 'effect-result' || !status || !resultLabels[status]) return null
   const matches = (event.cards ?? []).filter(card => card.instanceId === source.instanceId)
@@ -384,7 +386,7 @@ function groupedResultDetail(event: ActionEvent, you: number, source: Card, show
     reason,
     paid,
   ].filter((text): text is string => Boolean(text))
-  return parts.length ? line(event.sequence, 'effect', side(event.playerIndex, you, neutralView),
+  return parts.length ? line(event.sequence, 'effect', logActor(event.playerIndex, you, neutralView, names),
     parts.map((text, i) => ({ text: i ? '；' + text : text }))) : null
 }
 
@@ -398,11 +400,11 @@ function appendLogParts(parts: LogPart[], incoming: LogPart[]) {
   }
 }
 
-function millLogParts(event: ActionEvent, you: number, neutralView: boolean, contextActor: number | undefined): LogPart[] {
+function millLogParts(event: ActionEvent, you: number, neutralView: boolean, contextActor: number | undefined, names: string[]): LogPart[] {
   const cards = publicCards(event)
   const count = numberAfter(event.text, /牌库顶部\s*(\d+)\s*张/, countFrom(event.text, cards.length))
   const amount = Number.isSafeInteger(count) && count >= 0 ? count : null
-  const actor = event.playerIndex !== contextActor ? side(event.playerIndex, you, neutralView) : null
+  const actor = event.playerIndex !== contextActor ? logActor(event.playerIndex, you, neutralView, names) : null
   // A contradictory count cannot establish which of the supplied identities moved.
   const knownCards = amount != null && cards.length <= amount ? cards : []
   return [{ text: `${actor ?? ''}弃置牌库顶部${amount == null ? '卡牌（数量未记录）' : `${amount}张牌`}${knownCards.length ? '：' : ''}` },
@@ -415,7 +417,7 @@ function projectGroupedAction(events: ActionEvent[], indexes: number[], you: num
   const first = play ?? group[0]
   if (!first) return null
   if (group.every(event => event.type === 'target-selected'))
-    return projectSelectedTargets(first, you, neutralView)
+    return projectSelectedTargets(first, you, neutralView, true, names)
 
   if (first.playerLogTiming === 'turn-start' || first.playerLogGroupId?.startsWith('turn:')) {
     // Avalon publishes its rune gain separately. Keep the public trial outcome in this turn group.
@@ -433,7 +435,7 @@ function projectGroupedAction(events: ActionEvent[], indexes: number[], you: num
     if (group.some(event => event.type === 'draw-skipped')) addChange([{ text: '先手首回合不抽牌' }])
     if (draw) addChange([{ text: `抽取${draw}张牌` }])
     for (const event of group.filter(event => event.type === 'mill'))
-      addChange(millLogParts(event, you, neutralView, first.playerIndex))
+      addChange(millLogParts(event, you, neutralView, first.playerIndex, names))
     for (const resource of resources) {
       const flip = moraleFlipText(resource, events)
       if (flip) addChange([{ text: flip }])
@@ -446,7 +448,7 @@ function projectGroupedAction(events: ActionEvent[], indexes: number[], you: num
     }
     if (changes.length === 1 && changes[0].text === '回合开始') return null
     const changeSequence = group.find(event => event.type !== 'turn-start')?.sequence ?? first.sequence
-    return line(changeSequence, 'info', side(first.playerIndex, you, neutralView),
+    return line(changeSequence, 'info', logActor(first.playerIndex, you, neutralView, names),
       changes)
   }
 
@@ -484,16 +486,17 @@ function projectGroupedAction(events: ActionEvent[], indexes: number[], you: num
   else if (play && trial && timingLabel(first.playerLogTiming) === '登场时效果')
     suffix += '并发动登场时效果'
 
-  if (decision) suffix += `，${side(decision.playerIndex, you, neutralView) ?? ''}${decision.playerLogDecisionLabel}`
+  if (decision) suffix += `，${logActor(decision.playerIndex, you, neutralView, names) ?? ''}${decision.playerLogDecisionLabel}`
 
-  const drawCounts = new Map<LogSide, number>()
+  const drawCounts = new Map<string, number>()
   for (const event of group.filter(candidate => candidate.type === 'draw')) {
-    const eventSide = side(event.playerIndex, you, neutralView)
+    const eventSide = logActor(event.playerIndex, you, neutralView, names)
     if (!eventSide) continue
     const amount = numberAfter(event.text, /抽取\s*(\d+)\s*张/, countFrom(event.text))
     drawCounts.set(eventSide, (drawCounts.get(eventSide) ?? 0) + amount)
   }
-  for (const eventSide of (neutralView ? ['下方', '上方'] : ['我方', '对方']) as LogSide[]) {
+  const drawOrder = names.length > 2 ? drawCounts.keys() : neutralView ? ['下方', '上方'] : ['我方', '对方']
+  for (const eventSide of drawOrder) {
     const amount = drawCounts.get(eventSide)
     if (amount) suffix += `，${eventSide}抽取${amount}张牌`
   }
@@ -501,7 +504,7 @@ function projectGroupedAction(events: ActionEvent[], indexes: number[], you: num
   const summary: LogPart[] = suffix ? [{ text: suffix }] : []
   suffix = ''
   for (const event of group.filter(event => event.type === 'mill'))
-    appendLogParts(summary, [{ text: '，' }, ...millLogParts(event, you, neutralView, first.playerIndex)])
+    appendLogParts(summary, [{ text: '，' }, ...millLogParts(event, you, neutralView, first.playerIndex, names)])
 
   for (const disaster of group.filter(event => event.type === 'disaster-value')) {
     const progress = disasterValueText(disaster)
@@ -552,21 +555,21 @@ function projectGroupedAction(events: ActionEvent[], indexes: number[], you: num
   parts.push(...summary)
   const negatedAfterPayment = results.length === 1 && result?.effectResultStatus === 'negated'
     && publicPaidCostReceipt(result, source)
-  const row = line(first.sequence, play ? 'play' : 'effect', side(first.playerIndex, you, neutralView),
+  const row = line(first.sequence, play ? 'play' : 'effect', logActor(first.playerIndex, you, neutralView, names),
     parts, negatedAfterPayment ? [{ value: '费用已支付', tone: 'info' }] : [], gain || lotusDecline || failedSlot ? undefined : safeEffectText(first))
   const lastPaidResult = results.filter(event => publicPaidCostReceipt(event, source)).at(-1)
   const detail = group.flatMap(event => {
     if (failedSlot && event === result && !event.playerLogSemantic) return []
     if (lotusDecline && event === results[1] && event.playerLogSemantic?.sourceInstanceId === source.instanceId
       && !event.playerLogSemantic.targetInstanceId && !event.playerLogSemantic.targetName && !lastPaidResult)
-      return [line(event.sequence, 'effect', side(event.playerIndex, you, neutralView), [{ text: '未额外支付3士气' }])]
-    const resultDetail = groupedResultDetail(event, you, source, event === lastPaidResult, neutralView)
+      return [line(event.sequence, 'effect', logActor(event.playerIndex, you, neutralView, names), [{ text: '未额外支付3士气' }])]
+    const resultDetail = groupedResultDetail(event, you, source, event === lastPaidResult, neutralView, names)
     if (lotusDecline && event === results[0] && resultDetail?.parts.length === 1 && group.some(disasterValueText)) return []
     if (resultDetail) return singleDecline && resultDetail.parts.length === 1 ? [] : [resultDetail]
     if (event.type === 'effect-result' || event.type === 'cost' || event.type === 'mill'
       || (event === first && event.type !== 'target-selected')) return []
     const projected = event.type === 'target-selected'
-      ? projectSelectedTargets(event, you, neutralView, false)
+      ? projectSelectedTargets(event, you, neutralView, false, names)
       : projectLine(event, you, [], [], neutralView, names, events)
     return projected ? [projected] : []
   })
@@ -639,7 +642,7 @@ function effectOutcomeBadges(event: ActionEvent) {
   return badges
 }
 
-function projectSemanticPlayerLog(event: ActionEvent, you: number, neutralView: boolean): LogLineRow | null {
+function projectSemanticPlayerLog(event: ActionEvent, you: number, neutralView: boolean, names: string[]): LogLineRow | null {
   const semantic = event.playerLogSemantic
   if (!semantic?.actionLabel || !semantic.outcomeLabel) return null
   const source = publicCards(event)
@@ -649,7 +652,7 @@ function projectSemanticPlayerLog(event: ActionEvent, you: number, neutralView: 
     ? cardPart(source)
     : semantic.sourceName ? { text: `〈${semantic.sourceName}〉` } satisfies LogPart : null
   if (!sourcePart && event.type !== 'trial') return null
-  return line(event.sequence, 'effect', side(event.playerIndex, you, neutralView), [
+  return line(event.sequence, 'effect', logActor(event.playerIndex, you, neutralView, names), [
     ...(sourcePart ? [sourcePart] : []),
     { text: semantic.actionLabel },
     { text: `，${semantic.outcomeLabel}` },
@@ -721,12 +724,23 @@ function fieldSide(seat: number | undefined, viewer: number, neutral: boolean, c
 function validLogSeat(seat: number | undefined, count: number): seat is number {
   return seat != null && Number.isInteger(seat) && seat >= 0 && seat < (count === 3 || count === 4 ? count : 2)
 }
+// A turn belongs to a side, but each public action belongs to one seat.
+function logActor(seat: number | undefined, viewer: number, neutral: boolean, names: string[]): LogLineRow['actor'] {
+  const label = fieldSide(seat, viewer, neutral, names.length)
+  if (names.length < 3 || !label) return label
+  if (!validLogSeat(seat, names.length)) return null
+  const name = names[seat]?.trim()
+  const duplicate = name && names.some((other, i) => i !== seat && other?.trim() === name)
+  const suffix = duplicate ? ' #' + (seat + 1) : ''
+  return `${label}·${name || '玩家 ' + (seat + 1)}${suffix}`
+}
 function movementSlotLabel(playerIndex: number, row: number, slot: number, you: number, neutralView: boolean, count: number) {
   const label = battlefieldSlotLabel(fieldSide(playerIndex, you, false, count) === '我方' ? 'self' : 'opponent', row, slot, count > 2 ? 4 : 3)
   return neutralView ? label.replace(/^我方/, '下方').replace(/^对方/, '上方') : label
 }
 
-function projectBattlefieldMovement(event: ActionEvent, you: number, neutralView: boolean, count = 2): LogLineRow | null {
+function projectBattlefieldMovement(event: ActionEvent, you: number, neutralView: boolean, names: string[] = []): LogLineRow | null {
+  const count = names.length || 2
   if (event.type !== 'move' && event.type !== 'faction-effect') return null
   const cards = publicCards(event)
   const facts = (event.playerBattlefieldMovement?.facts ?? []).flatMap(fact => {
@@ -743,7 +757,7 @@ function projectBattlefieldMovement(event: ActionEvent, you: number, neutralView
       fromRow: fact.fromRow, fromSlot: fact.fromSlot, toRow: fact.toRow, toSlot: fact.toSlot }] : []
   })
   if (!facts.length) return null
-  const row = line(event.sequence, 'info', fieldSide(event.playerIndex, you, neutralView, count),
+  const row = line(event.sequence, 'info', logActor(event.playerIndex, you, neutralView, names),
     [...cardParts(facts.map(fact => fact.card)), { text: '已位移' }])
   row.detail = facts.map(fact => line(event.sequence, 'info', null, [
     cardPart(fact.card),
@@ -752,7 +766,8 @@ function projectBattlefieldMovement(event: ActionEvent, you: number, neutralView
   return row
 }
 
-function projectPublicPlacement(event: ActionEvent, you: number, neutralView: boolean, count = 2): LogLineRow | null {
+function projectPublicPlacement(event: ActionEvent, you: number, neutralView: boolean, names: string[] = []): LogLineRow | null {
+  const count = names.length || 2
   const fact = event.playerPublicPlacement
   if (event.type !== 'put' || !fact?.instanceId
     || !Number.isInteger(fact.ownerPlayerIndex) || !Number.isInteger(fact.controllerPlayerIndex)
@@ -774,12 +789,13 @@ function projectPublicPlacement(event: ActionEvent, you: number, neutralView: bo
   if (!owner || !controller) return null
   const duration = fact.durationCode === 'until-owner-next-turn-end'
     ? `；直到${owner}下个回合结束` : ''
-  return line(event.sequence, 'play', owner, [cardPart(card),
+  return line(event.sequence, 'play', logActor(fact.ownerPlayerIndex, you, neutralView, names), [cardPart(card),
     { text: `置入${movementSlotLabel(fact.controllerPlayerIndex, fact.row, fact.slot, you, neutralView, count)}，由${controller}控制（${fact.tapped ? '休整' : '活跃'}）${duration}` },
   ])
 }
 
-function projectTroopsModifier(event: ActionEvent, you: number, neutralView: boolean, count = 2): LogLineRow {
+function projectTroopsModifier(event: ActionEvent, you: number, neutralView: boolean, names: string[] = []): LogLineRow {
+  const count = names.length || 2
   const fact = event.playerTroopsModifier
   const matches = (event.cards ?? []).filter(card => card.instanceId === fact?.targetInstanceId)
   if (typeof fact?.targetInstanceId !== 'string' || !fact.targetInstanceId.trim()
@@ -791,12 +807,13 @@ function projectTroopsModifier(event: ActionEvent, you: number, neutralView: boo
     || matches[0].hidden || typeof matches[0].name !== 'string' || !matches[0].name.trim())
     return line(event.sequence, 'effect', null, [{ text: '兵力修正详情未记录' }])
   const delta = fact.troopsDelta > 0 ? `+${fact.troopsDelta}` : String(fact.troopsDelta)
-  return line(event.sequence, 'effect', fieldSide(fact.targetControllerPlayerIndex, you, neutralView, count),
+  return line(event.sequence, 'effect', logActor(fact.targetControllerPlayerIndex, you, neutralView, names),
     [cardPart(matches[0]), { text: `本回合兵力修正${delta}` }])
 }
 
 function projectSelectedTargets(event: ActionEvent, you: number, neutralView: boolean,
-  includeSource = true, count = 2): LogLineRow | null {
+  includeSource = true, names: string[] = []): LogLineRow | null {
+  const count = names.length || 2
   const selected = event.playerSelectedTargets
   const source = (event.cards ?? []).filter(card => card.instanceId === selected?.sourceInstanceId)
   if (event.type !== 'target-selected' || !selected?.sourceInstanceId
@@ -825,7 +842,7 @@ function projectSelectedTargets(event: ActionEvent, you: number, neutralView: bo
     return [label]
   })
   if (!labels.length) return null
-  return line(event.sequence, 'effect', fieldSide(event.playerIndex, you, neutralView, count), [
+  return line(event.sequence, 'effect', logActor(event.playerIndex, you, neutralView, names), [
     ...(includeSource ? [cardPart(source[0]), { text: '：' }] : []),
     { text: `已选目标：${labels.join('；')}` },
   ])
@@ -835,7 +852,8 @@ function projectSelectedTargets(event: ActionEvent, you: number, neutralView: bo
 // a nickname containing “后手” or “选择后攻” cannot determine the result.
 function recordedFirstPlayer(text: string, chooser: number, names: string[]) {
   for (const word of ['先攻', '后攻', '先手', '后手']) {
-    const first = word.startsWith('先') ? chooser : 1 - chooser
+    const split = names.length === 4 ? 2 : 1
+    const first = word.startsWith('先') ? chooser : chooser < split ? split : 0
     const choice = `选择${word}`
     if (text === choice) return first
     if (!names[chooser] || !names[first]) continue
@@ -853,26 +871,28 @@ function projectInitiative(event: ActionEvent, you: number, neutral: boolean, na
   let text: string
   if (!leader) text = actor ? '已选择先后攻（结果未记录）' : '先后攻结果未记录'
   else if (!actor) text = `${leader}先攻`
-  else text = chooser === first ? '选择先攻' : `选择后攻，${leader}先攻`
-  return line(event.sequence, 'info', actor, [{ text }])
+  else text = actor === leader ? '选择先攻' : `选择后攻，${leader}先攻`
+  return line(event.sequence, 'info', logActor(chooser, you, neutral, names), [{ text }])
 }
 
 function projectLine(event: ActionEvent, you: number, costs: LogBadge[] = [], costDetails: LogPart[] = [], neutralView = false, names: string[] = [], history: ActionEvent[] = []): LogLineRow | null {
   if (event.playerLibraryReturn != null && LIBRARY_RETURN_EVENT_TYPES.has(event.type)) {
-    return projectLibraryReturns([event], you, neutralView)
-      ?? line(event.sequence, 'info', side(event.playerIndex, you, neutralView), [{ text: '返回牌库（位置未记录）' }])
+    return projectLibraryReturns([event], you, neutralView, names)
+      ?? line(event.sequence, 'info', logActor(event.playerIndex, you, neutralView, names), [{ text: '返回牌库（位置未记录）' }])
   }
-  if (event.type === 'target-selected') return projectSelectedTargets(event, you, neutralView, true, names.length)
-  if (event.type === 'troops-modifier') return projectTroopsModifier(event, you, neutralView, names.length)
-  const movement = projectBattlefieldMovement(event, you, neutralView, names.length)
+  if (event.type === 'target-selected') return projectSelectedTargets(event, you, neutralView, true, names)
+  if (event.type === 'troops-modifier') return projectTroopsModifier(event, you, neutralView, names)
+  const movement = projectBattlefieldMovement(event, you, neutralView, names)
   if (movement) return movement
-  const placement = projectPublicPlacement(event, you, neutralView, names.length)
+  const placement = projectPublicPlacement(event, you, neutralView, names)
   if (placement) return placement
   if (event.playerLogSemantic && event.type !== 'disaster-value')
-    return projectSemanticPlayerLog(event, you, neutralView)
+    return projectSemanticPlayerLog(event, you, neutralView, names)
   if ((!PLAYER_LOG_VISIBLE_TYPES.has(event.type) && !isPrivateHandAddEvent(event))
     || (event.type !== 'disaster-value' && event.type !== 'dice' && containsOnlyZeroChange(event))) return null
-  const actor = side(event.playerIndex, you, neutralView)
+  const actor = event.type === 'game-over' || event.type === 'special-victory'
+    ? fieldSide(event.playerIndex, you, neutralView, names.length)
+    : logActor(event.playerIndex, you, neutralView, names)
   const card = firstPublicCard(event)
   const effectText = safeEffectText(event)
   if (event.type === 'runes' || event.type === 'effect') {
@@ -937,7 +957,7 @@ function projectLine(event: ActionEvent, you: number, costs: LogBadge[] = [], co
     case 'grave':
     case 'leave': return line(event.sequence, 'info', actor, [cardPart(card), { text: event.type === 'grave' ? '进入墓地' : '离场' }])
     case 'mill': return line(event.sequence, 'info', actor,
-      millLogParts(event, you, neutralView, event.playerIndex))
+      millLogParts(event, you, neutralView, event.playerIndex, names))
     case 'library': return line(event.sequence, 'info', actor,
       [cardPart(card), { text: event.text.includes('底部') ? '返回牌库底部'
         : event.text.includes('顶部') ? '返回牌库顶部' : '返回牌库（位置未记录）' }])
@@ -1104,7 +1124,7 @@ function hasConflictingCombatAuthority(members: ActionEvent[]) {
     || (outcomes.has('invalid-support') && outcomes.has('supported'))
 }
 
-function projectCombat(attack: ActionEvent, members: ActionEvent[], you: number, neutralView: boolean,
+function projectCombat(attack: ActionEvent, members: ActionEvent[], you: number, neutralView: boolean, names: string[],
   history: ActionEvent[], attackIndex: number | undefined, pendingCombatId?: string): LogCombatRow | null {
   const cards = publicCards(attack)
   const attacker = cards[0]
@@ -1138,7 +1158,8 @@ function projectCombat(attack: ActionEvent, members: ActionEvent[], you: number,
   for (const event of related) {
     const combat = event.playerCombat
     if (!combat) continue
-    const actor = neutralView ? side(event.playerIndex, you, true) ?? '上方' : event.playerIndex === you ? '你' : '对方'
+    const actor = names.length > 2 ? logActor(event.playerIndex, you, neutralView, names) ?? ''
+      : neutralView ? side(event.playerIndex, you, true) ?? '上方' : event.playerIndex === you ? '你' : '对方'
     const reason = combat.publicReasonCode && combatReasonLabels[combat.publicReasonCode]
     const publicParticipants = publicCards(event)
     switch (combat.eventKind) {
@@ -1220,7 +1241,7 @@ export function projectLog(events: ActionEvent[], you: number, names: string[], 
   const uniqueReturn = new Map<string, ReturnGroup | null>()
   function returnRow(group: ReturnGroup) {
     if (group.row === undefined)
-      group.row = projectLibraryReturns(group.indexes.map(item => ordered[item]), you, neutralView)
+      group.row = projectLibraryReturns(group.indexes.map(item => ordered[item]), you, neutralView, names)
     return group.row
   }
   const actionGroups = new Map<string, number[]>()
@@ -1270,7 +1291,7 @@ export function projectLog(events: ActionEvent[], you: number, names: string[], 
       const row = returnRow(group)
       // Contradictory operation totals are not an excuse to choose a subset.
       group.indexes.forEach(item => consumed.add(item))
-      rows.push(row ?? line(event.sequence, 'info', side(event.playerIndex, you, neutralView), [{ text: '返回牌库（位置未记录）' }]))
+      rows.push(row ?? line(event.sequence, 'info', logActor(event.playerIndex, you, neutralView, names), [{ text: '返回牌库（位置未记录）' }]))
       continue
     }
     if (event.type === 'leave' && event.playerLogGroupId?.startsWith('library-return:')) {
@@ -1286,7 +1307,7 @@ export function projectLog(events: ActionEvent[], you: number, names: string[], 
       continue
     }
     if (event.type === 'turn-start') {
-      rows.push({ kind: 'turn', sequence: event.sequence, round: numberAfter(event.text, /第\s*(\d+)\s*回合/, 0), side: side(event.playerIndex, you, neutralView) ?? (neutralView ? '上方' : '对方') })
+      rows.push({ kind: 'turn', sequence: event.sequence, round: numberAfter(event.text, /第\s*(\d+)\s*回合/, 0), side: fieldSide(event.playerIndex, you, neutralView, names.length) ?? (neutralView ? '上方' : '对方') })
       if (event.playerLogGroupId) {
         const indexes = (actionGroups.get(event.playerLogGroupId) ?? [])
         // 与回合分隔同组的“回合开始”宣告必须自己成行：整组投影会把它吞进分隔行，
@@ -1301,7 +1322,7 @@ export function projectLog(events: ActionEvent[], you: number, names: string[], 
           if (declarationRow) rows.push(declarationRow)
         }
         if (!row) for (const item of actionIndexes) if (ordered[item].type === 'disaster-value') {
-          const valueRow = projectLine(ordered[item], you, [], [], neutralView)
+          const valueRow = projectLine(ordered[item], you, [], [], neutralView, names)
           if (valueRow) rows.push(valueRow)
         }
       }
@@ -1336,9 +1357,9 @@ export function projectLog(events: ActionEvent[], you: number, names: string[], 
           && (!success || (fact.type === 'morale' && !fact.playerLogGroupId && !fact.playerLogSemantic
             && ordered[end - 2]?.type === 'priority-pass'))) {
           const paid = publicPaidCostReceipt(result, source)
-          const row = line(event.sequence, 'effect', side(event.playerIndex, you, neutralView),
+          const row = line(event.sequence, 'effect', logActor(event.playerIndex, you, neutralView, names),
             [cardPart(source), { text: '：' + (paid ? paid.slice('已支付费用：'.length) + '，' : '') + flip }])
-          const target = projectSelectedTargets(event, you, neutralView, false, names.length)
+          const target = projectSelectedTargets(event, you, neutralView, false, names)
           if (target) row.detail = [target]
           rows.push(row)
           indexes.forEach(i => consumed.add(i))
@@ -1350,7 +1371,7 @@ export function projectLog(events: ActionEvent[], you: number, names: string[], 
       indexes.forEach(item => consumed.add(item))
       if (row) rows.push(row)
       else for (const item of indexes) if (ordered[item].type === 'disaster-value') {
-        const valueRow = projectLine(ordered[item], you, [], [], neutralView)
+        const valueRow = projectLine(ordered[item], you, [], [], neutralView, names)
         if (valueRow) rows.push(valueRow)
       }
       continue
@@ -1361,13 +1382,13 @@ export function projectLog(events: ActionEvent[], you: number, names: string[], 
       const source = firstPublicCard(event)
       const paired = previous?.playerIndex === event.playerIndex && previous?.sequence === event.sequence - 1
         && (previous.type === 'runes' || (previous.type === 'effect' && runeOutcome(previous.text)))
-      if (!paired && source) rows.push(line(event.sequence, 'effect', side(event.playerIndex, you, neutralView),
+      if (!paired && source) rows.push(line(event.sequence, 'effect', logActor(event.playerIndex, you, neutralView, names),
         [cardPart(source), { text: '：' + gain }]))
       continue
     }
     if (event.type === 'effect-result' && event.playerLogSemantic) {
       const source = firstPublicCard(event)
-      const row = source && groupedResultDetail(event, you, source, true, neutralView)
+      const row = source && groupedResultDetail(event, you, source, true, neutralView, names)
       if (row && source) {
         row.parts.unshift(cardPart(source), { text: '：' })
         rows.push(row)
@@ -1399,7 +1420,7 @@ export function projectLog(events: ActionEvent[], you: number, names: string[], 
     }
     if (event.type === 'attack' || event.playerCombat?.eventKind === 'attack') {
       const members = event.playerCombat?.combatId ? combats.get(event.playerCombat.combatId) ?? [] : []
-      const combat = projectCombat(event, members, you, neutralView, ordered, chronological ? index : undefined, pendingCombatId)
+      const combat = projectCombat(event, members, you, neutralView, names, ordered, chronological ? index : undefined, pendingCombatId)
       if (combat) rows.push(combat)
       continue
     }
