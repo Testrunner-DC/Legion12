@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "20261227-battle-return-and-prompts",
+  "date": "2026-12-27",
+  "audience": "players",
+  "title": "精简对战提示，修正临时返回大厅和教学指引",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "对局中临时返回大厅后，不会再被自动带回对局。",
+      "paths": [
+        "opcgpro-vue/src/l12/GamePage.vue",
+        "opcgpro-vue/src/l12/gameReentry.ts",
+        "opcgpro-vue/src/l12/net.ts",
+        "opcgpro-vue/src/l12/site/BattleHubPage.vue"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "同一次结算只显示一次实际支付的费用。军团移动时会标明前后排变化，连续出现的效果说明也会留出阅读时间。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/actionPresentation.ts",
+        "opcgpro-vue/src/l12/game/publicRevealPresentation.ts"
+      ]
+    },
+    {
+      "category": "ui",
+      "text": "只能选择“不响应”时，可直接在响应条上确认，减少对战场的遮挡。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/CounterDock.vue",
+        "opcgpro-vue/src/l12/game/board/responseDecision.ts",
+        "opcgpro-vue/src/l12/game/PromptOverlay.vue"
+      ]
+    },
+    {
+      "category": "ui",
+      "text": "教学指引会跟随当前可操作的按钮，检索卡牌时悬浮详情不再挡住候选牌。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/LibrarySearch.vue",
+        "opcgpro-vue/src/l12/tutorial/TutorialGuidanceOverlay.vue",
+        "opcgpro-vue/src/l12/tutorial/tutorialResponseGuidance.ts"
+      ]
+    }
+  ]
+}
