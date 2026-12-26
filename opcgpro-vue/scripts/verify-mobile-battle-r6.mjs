@@ -99,7 +99,12 @@ try{
    }else if(action==='attack'){
     await page.locator('.my-half .formation-slot .card-tile').first().click();const dock=await assertDock(`attack-${suffix}`,'进攻');await dock.click();await page.locator('.board-mode-hint').waitFor();const file=`action-attack-selected-${suffix}.png`;await capture(file);await page.locator('.opponent-half .formation-slot.targetable').first().click();assert.equal((await sentCommand())?.command?.type,'attack');manifest.actions.push({action:'进攻',viewport:suffix,file,command:'attack',assertions:'passed'})
    }else{
-    await page.locator('.my-half .formation-slot .card-tile').first().click();const dock=await assertDock(`ability-${suffix}`,'发动');const file=`action-ability-selected-${suffix}.png`;await capture(file);await dock.click();assert.equal((await sentCommand())?.command?.type,'activateAbility');assert.equal(await page.locator('.card-context-actions').count(),0);manifest.actions.push({action:'发动',viewport:suffix,file,command:'activateAbility',assertions:'passed'})
+    await page.locator('.my-half .formation-slot .card-tile').first().click();const dock=await assertDock(`ability-${suffix}`,'发动');const file=`action-ability-selected-${suffix}.png`;await capture(file);await dock.click()
+    const confirmAbility=page.locator('.active-ability-panel .ability-confirm:enabled')
+    await confirmAbility.waitFor()
+    assert.equal(await sentCommand(),null,'opening an ability must not submit it')
+    await confirmAbility.click()
+    assert.equal((await sentCommand())?.command?.type,'activateAbility');assert.equal(await page.locator('.card-context-actions').count(),0);manifest.actions.push({action:'发动',viewport:suffix,file,command:'activateAbility',assertions:'passed'})
    }
   }
  }

@@ -94,14 +94,30 @@ function Invoke-L12TestRun {
             . (Join-Path $PSScriptRoot 'l12-build-retirement.ps1')
             $independent = Initialize-L12BuildTracking -ArtifactsPath $Arguments[$option+1]
             if ($independent) { $record['independentBuild']=$independent }
+            # Bind filtering to the validated independent build path. Never set
+            # an environment-wide default that could leak into another build.
+            $options = @($Arguments | Select-Object -First $optionBoundary)
+            if ($Executable -in 'dotnet','dotnet.exe' -and
+                $options[1] -match '(^|[\\/])TwelveLegions(\.Platform)?\.Tests\.csproj$' -and
+                !($options -match '^(-o|--output|--no-build|-r|--runtime|--os|--arch)(=|$)|^@|[:;](L12WindowsTestArtifacts|OutDir|OutputPath|ArtifactsPath|RuntimeIdentifier)=') -and
+                @($options -eq '--artifacts-path').Count -eq 1) {
+                $targetRoot = [IO.Path]::GetFullPath($Arguments[$option+1])
+                $testArguments = @($testArguments | Select-Object -First $optionBoundary) +
+                    @("-p:L12WindowsTestArtifacts=$targetRoot") + @($testArguments | Select-Object -Skip $optionBoundary)
+            }
         } catch { Write-Warning 'Build retirement tracking unavailable. Retain this output.' }
     }
+    # A retained run may never have entered cleanup. Keep the failing stage
+    # separate from the cleanup attempt count and the host's exit code.
+    $stage = 'proof-path'
     try {
         if (Test-Path -LiteralPath $trx) { throw 'Existing TRX cannot prove this run; data retained.' }
         $env:TEMP=$run; $env:TMP=$run; $env:TMPDIR=$run; $env:L12_TEST_TEMP_ROOT=$run
+        $stage = 'process'
         & $Executable @testArguments | Out-Host
         $record.exitCode=$LASTEXITCODE
         if ($record.exitCode -ne 0) { throw "Test process failed: $($record.exitCode)" }
+        $stage = 'proof'
         if (-not (Test-Path -LiteralPath $trx -PathType Leaf)) { throw 'Missing test pass proof; temporary data retained.' }
         $settings = [Xml.XmlReaderSettings]::new()
         $settings.DtdProcessing=[Xml.DtdProcessing]::Prohibit
@@ -115,6 +131,7 @@ function Invoke-L12TestRun {
         $executed=[int]$counter.GetAttribute('executed'); $failed=[int]$counter.GetAttribute('failed'); $skipped=[int]$counter.GetAttribute('notExecuted')
         $record.counters=@{ total=$total; passed=$passed; executed=$executed; failed=$failed; skipped=$skipped }
         if ($total -lt 1 -or $passed -ne $total -or $executed -ne $total -or $failed -ne 0 -or $skipped -ne 0) { throw 'Tests failed, skipped or empty; data retained.' }
+        $stage = 'ownership'
         $expected=Join-Path $temporaryRoot $runId
         if ($run -ne $expected -or (Split-Path -Leaf $run) -notmatch '^test-[0-9a-f]{32}$') { throw 'Temporary ownership mismatch.' }
         # Preflight the entire tree before the first destructive operation.
@@ -124,6 +141,7 @@ function Invoke-L12TestRun {
         $record['temporaryLogicalBytes']=$bytes
         $record.status='passed-cleanup-pending'
         $record | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $receiptPath -Encoding utf8
+        $stage = 'cleanup'
         for ($attempt=1; $attempt -le 3; $attempt++) {
             $record.cleanupAttempts=$attempt
             try {
@@ -137,11 +155,13 @@ function Invoke-L12TestRun {
                 Start-Sleep -Milliseconds 250
             }
         }
+        $stage = 'finalize'
         $record.status='success'
         # Counters remain durable. Full optional Release TRX is not removed.
         if ($privateProof) { Remove-Item -LiteralPath $trx -Force -ErrorAction Stop }
         Write-Host "[L12 test storage] $Label passed; owned temporary tree removed. Receipt: $receiptPath"
     } catch {
+        $record['failureStage']=$stage
         $record.status='retained'
         $record.error=$_.Exception.Message
         Write-Warning "[L12 test storage] $Label retained at $run; evidence: $receiptPath"

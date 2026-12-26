@@ -74,7 +74,7 @@ function Get-L12BuildSnapshot {
         # Only the two shipped data files in their MSBuild output locations.
         # Manifest ownership, link checks and the binary digest still apply.
         $knownCardCopy = [IO.Path]::GetRelativePath($bin,$item.FullName) -match
-            '^(GrandUMIServer|TwelveLegions(\.Platform)?\.Tests)\\(debug|release)\\TwelveLegions\\Data\\cards\.(s3|ex02)\.json$'
+            '^(?:(?:GrandUMIServer|TwelveLegions(?:\.Platform)?\.Tests)\\(?:debug|release)\\TwelveLegions|TwelveLegions\.Tests\\(?:debug|release))\\Data\\cards\.(s3|ex02)\.json$'
         if (!$owned.Contains($item.FullName) -or $item.LinkType -or
             (!$knownCardCopy -and $item.Name -notmatch '(\.(dll|exe|pdb|so|dylib|a)$|^(cards\.(st|s1|s2)|preset-decks\.s[12]|tutorial-decks\.v1|card-(archive-assets|product-inclusions)|morale-identities|atoms\.schema|architecture-p1-contracts(-prior-owner-protocols)?)\.json$|\.(deps|runtimeconfig|staticwebassets\.endpoints)\.json$|^README\.md$|^\.msCoverageSourceRootsMapping_TwelveLegions(\.Platform)?\.Tests$)')) { throw 'unknown-file' }
         if ($item.Name -match '^TwelveLegions(\.Platform)?\.Tests\.dll$') { $hasSuite=$true }
@@ -147,7 +147,10 @@ function Invoke-L12BuildRetirement {
         if ($file.BaseName -cnotmatch '^test-[a-f0-9]{32}$' -or (Test-Path -LiteralPath "$($file.FullName).retired")) { continue }
         try {
             Assert-L12PlainTestPath $file.FullName
-            if (Test-Path -LiteralPath "$($file.FullName).reused") { throw 'reused' }
+            if (Test-Path -LiteralPath "$($file.FullName).reused") {
+                [pscustomobject]@{file=$file;entry=$null;reason='reused'}
+                continue
+            }
             $entry = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
             if ($entry.schema -ne 1 -or $entry.build -isnot [string] -or $entry.receipt -isnot [string] -or
                 $entry.digest -cnotmatch '^[A-F0-9]{64}$') { throw 'index' }
@@ -156,17 +159,20 @@ function Invoke-L12BuildRetirement {
             if ($file.BaseName -cne $proof.run -or $entry.hash -cne $proof.hash) { throw 'binding' }
             $bin = Join-Path $entry.build 'bin'
             Assert-L12PlainTestPath $bin
-            if (!(Test-Path -LiteralPath $bin -PathType Container)) { throw 'missing' }
+            if (!(Test-Path -LiteralPath $bin -PathType Container)) {
+                [pscustomobject]@{file=$file;entry=$null;reason='missing-bin'}
+                continue
+            }
             [pscustomobject]@{file=$file;entry=$entry;utc=$proof.utc;bin=$bin}
         } catch {
-            [pscustomobject]@{file=$file;entry=$null}
+            [pscustomobject]@{file=$file;entry=$null;reason='invalid-or-missing'}
         }
     }
     $count = 0
     $protected = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $valid = @($eligible | Where-Object { $null -ne $_.entry } | Sort-Object utc -Descending)
     foreach ($item in $eligible) {
-        if ($null -eq $item.entry) { [pscustomobject]@{path=$item.file.FullName;status='protected';reason='invalid-or-missing';bytes=0L} }
+        if ($null -eq $item.entry) { [pscustomobject]@{path=$item.file.FullName;status='protected';reason=$item.reason;bytes=0L} }
     }
     foreach ($item in $valid) {
         $entry = $item.entry

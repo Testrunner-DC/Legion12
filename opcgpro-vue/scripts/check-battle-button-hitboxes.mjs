@@ -8,7 +8,7 @@ const { chromium } = require(process.env.L12_PLAYWRIGHT
   || 'C:/Users/neptu/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright')
 
 const target = process.argv[2]
-  || 'http://127.0.0.1:5181/__l12_battle_preview__?special=1&trials=2&myTrials=1&fieldIndicators=1&rankedClock=1&hand=15'
+  || 'http://127.0.0.1:5181/__l12_battle_preview__?canvas=1&special=1&trials=2&myTrials=1&fieldIndicators=1&rankedClock=1&hand=15'
 const output = process.env.L12_BATTLE_HITBOX_QA_OUT || path.resolve('../../artifacts/batch291-hitboxes')
 fs.mkdirSync(output, { recursive: true })
 
@@ -38,6 +38,9 @@ try {
         deviceScaleFactor,
       })
       const page = await context.newPage()
+      // At the compact landscape breakpoint the same action is teleported into the dock.
+      const action = page.locator('.side-my .formation-slot.source .field-actions, .mobile-battle-dock__context .field-actions')
+        .getByRole('button', { name: '移动', exact: true })
 
       for (const point of hitPoints) {
         await page.goto(target)
@@ -48,15 +51,13 @@ try {
         assert(slotBox, `${viewport.name}@${deviceScaleFactor}: source legion slot has no box`)
         await page.mouse.click(slotBox.x + slotBox.width / 2, slotBox.y + slotBox.height / 2)
 
-        const action = slot.locator('.field-actions button', { hasText: '移动' })
         await action.waitFor({ state: 'visible' })
         await action.scrollIntoViewIfNeeded()
         const actionBox = await action.boundingBox()
         assert(actionBox, `${viewport.name}@${deviceScaleFactor}: legion action has no box`)
         const clickX = actionBox.x + actionBox.width * point.x
         const clickY = actionBox.y + actionBox.height * point.y
-        const hit = await page.evaluate(({ x, y }) => {
-          const button = document.querySelector('.l12-player-mat.side-my .formation-slot.source .field-actions button')
+        const hit = await action.evaluate((button, { x, y }) => {
           const targetElement = document.elementFromPoint(x, y)
           return {
             isButton: Boolean(button && targetElement && (targetElement === button || button.contains(targetElement))),
@@ -93,7 +94,7 @@ try {
       const visualSlotBox = await visualSlot.boundingBox()
       assert(visualSlotBox, `${viewport.name}@${deviceScaleFactor}: visual source slot has no box`)
       await page.mouse.click(visualSlotBox.x + visualSlotBox.width / 2, visualSlotBox.y + visualSlotBox.height / 2)
-      await visualSlot.locator('.field-actions button', { hasText: '移动' }).waitFor({ state: 'visible' })
+      await action.waitFor({ state: 'visible' })
       await page.screenshot({ path: path.join(output, `${viewport.name}-${Math.round(deviceScaleFactor * 100)}.png`) })
 
       reports.push({ viewport: viewport.name, deviceScaleFactor, points: hitPoints.length, modalMinimized: true })

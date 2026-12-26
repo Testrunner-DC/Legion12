@@ -1885,14 +1885,29 @@ function closeCompactDrawers() {
   if (mobileRecordMinimized.value) return
   requestAnimationFrame(() => { if (opener.isConnected && opener.getClientRects().length) opener.focus() })
 }
+function dismissFieldSelection() {
+  if (!selectedId.value || mode.value !== 'play' || playArmed.value || hasBlockingPrompt.value
+    || combat.value || boardInteractionSuspended.value || props.readOnly) return false
+  if (!props.game.players.some(player => player.field.some(row => row.some(card => card?.instanceId === selectedId.value)))) return false
+  selectedId.value = null
+  return true
+}
 function onCompactDrawerKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape' || event.defaultPrevented) return
-  if (!mobileRecordOpen.value && !mobileMoralePickerOpen.value && !inlinePromptInfoOpen.value) return
+  if (!mobileRecordOpen.value && !mobileMoralePickerOpen.value && !inlinePromptInfoOpen.value) {
+    if (selectedId.value && !mobileInspectorOpen.value && masterPlayerIndex.value == null && graveyardPlayer.value == null
+      && !document.querySelector('[role="dialog"]:not([inert])') && dismissFieldSelection()) event.preventDefault()
+    return
+  }
   event.preventDefault()
   if (inlinePromptInfoOpen.value) closeInlinePromptInfo()
   else closeCompactDrawers()
 }
 function onCompactDrawerPointerDown(event: PointerEvent) {
+  if (selectedId.value && event.button === 0 && event.target instanceof Element && event.target.closest('.board-viewport')
+    && !event.target.closest('.field-actions, .formation-slot.source, button, a, input, [role="dialog"]')) {
+    dismissFieldSelection()
+  }
   if (!mobileRecordOpen.value && !mobileMoralePickerOpen.value) return
   const target = event.target instanceof HTMLElement ? event.target : null
   if (!target) return
@@ -2103,6 +2118,7 @@ function playFromHandFor(playerIndex: number, card: Card) {
   if (isControlledPlayer(playerIndex)) playFromHand(card)
 }
 function slotFor(playerIndex: number, row: number, slot: number, card: Card | null) {
+  if (card && isControlledPlayer(playerIndex)) masterPlayerIndex.value = null
   // A render callback must not invent inspector focus: it runs on every field repaint,
   // which used to leave a focused card set for the whole match.
   if (card && props.gmPlacement) focusCard.value = card
@@ -2134,7 +2150,7 @@ function fieldActionFor(playerIndex: number, action: 'attack' | 'move' | 'freeMo
 // 渗透者的费用由发动者支付，战场和卡牌所有者都不限制哪一方可以发动。
 const opposingInfiltratorId = computed(() => {
   if (props.readOnly || !isMyMain.value || freeActionBusy.value || hasBlockingPrompt.value
-    || mode.value !== 'play' || !selectedId.value || combat.value) return null
+    || mode.value !== 'play' || !selectedId.value || combat.value || activeMorale.value < 2) return null
   return enemy.value.field.flat().find(card => card && !card.hidden && isInfiltrator(card)
     && card.instanceId === selectedId.value)?.instanceId ?? null
 })
@@ -2148,7 +2164,10 @@ function activateFactionAbilityFor(playerIndex: number, ability: string) {
 }
 function selectPublicCardFor(playerIndex: number, card: Card) {
   focusCard.value = card
-  if (isControlledPlayer(playerIndex)) selectPublicCard(card)
+  if (isControlledPlayer(playerIndex)) {
+    masterPlayerIndex.value = null
+    selectPublicCard(card)
+  }
 }
 function inspectActiveDisaster() {
   if (!props.game.activeDisaster) return
@@ -2224,7 +2243,8 @@ function ownSlot(row: number, slot: number, card: Card | null) {
     playArmed.value = false
     return
   }
-  if (!selectedId.value) return
+  if (!selectedId.value || mode.value === 'attack') return
+  if (mode.value === 'move' && !isLegionPlacementRowAllowed(row)) return
   if (mode.value === 'play' && !playArmed.value) return
   const commandType = mode.value === 'freeMove' ? 'move'
     : mode.value === 'move' || mode.value === 'cavalryMove' ? mode.value : 'playCard'
@@ -2545,7 +2565,7 @@ function statusTexts(card: Card) {
             <PlayerMat :short-cards="shortCards" class="battlefield-half opponent-half" :player="viewEnemy" :marker-host="upperMarkerHost" :moving-faces="enemyMovingFaces" side="opponent" :controllable="isControlledPlayer(viewEnemy.playerIndex)"
               :mobile-layout="mobileLandscapeViewport"
               :active="game.activePlayer === viewEnemy.playerIndex && !combat && !(mode === 'attack' && selectedId)" :viewer-player-index="game.you"
-              :opposing-infiltrator-id="opposingInfiltratorId"
+              :master-open="masterPlayerIndex !== null" :opposing-infiltrator-id="opposingInfiltratorId" :legion-placement-rows="allowedLegionPlacementRows"
               :selected-id="selectedId" :actions-enabled="!hasBlockingPrompt && !readOnly && isControlledPlayer(viewEnemy.playerIndex) && isMyMain && !freeActionBusy"
               :placement-mode="!hasBlockingPrompt && (Boolean(gmPlacement && gmPlacement.targetPlayer === viewEnemy.playerIndex) || (!freeActionBusy && !combat && isMyMain && isControlledPlayer(viewEnemy.playerIndex) && mode === 'play' && playArmed && (isInfiltrator(selectedHandCard) || selectedHandCard?.cardType === 'legion' || isCounter(selectedHandCard)) && (selectedHandCard?.cardType !== 'legion' || allowedLegionPlacementRows.length > 0)))"
               :placement-can-replace-counter="handPlacementCanReplaceCounter" :placement-row="gmPlacement ? (isCounter(selectedHandCard) ? 1 : null) : handPlacementRow"
@@ -2663,7 +2683,7 @@ function statusTexts(card: Card) {
             <PlayerMat :short-cards="shortCards" class="battlefield-half my-half" :player="viewMe" :marker-host="lowerMarkerHost" :moving-faces="myMovingFaces" side="my" :controllable="isControlledPlayer(viewMe.playerIndex)"
               :mobile-layout="mobileLandscapeViewport"
               :active="game.activePlayer === viewMe.playerIndex && !combat && !(mode === 'attack' && selectedId)" :viewer-player-index="game.you"
-              :opposing-infiltrator-id="opposingInfiltratorId"
+              :master-open="masterPlayerIndex !== null" :opposing-infiltrator-id="opposingInfiltratorId" :legion-placement-rows="allowedLegionPlacementRows"
               :turn-serial="game.turnSerial" :round="game.round" :hidden-reveal-card="hiddenRevealCard" :interaction-prompt-active="Boolean(hasBlockingPrompt)"
               :selected-id="selectedId" :actions-enabled="!hasBlockingPrompt && !readOnly && isControlledPlayer(viewMe.playerIndex) && isMyMain && !freeActionBusy"
               :move-mode="isControlledPlayer(viewMe.playerIndex) && mode === 'move'" :free-move-mode="isControlledPlayer(viewMe.playerIndex) && mode === 'freeMove'" :cavalry-move-mode="isControlledPlayer(viewMe.playerIndex) && mode === 'cavalryMove'"
@@ -3109,7 +3129,7 @@ function statusTexts(card: Card) {
    原先的 justify-content:end 会把三列磁道推到最右端（实测左空 54px、右空 0px）。 */
 .felt-board :deep(.formation){width:100%;height:350px;grid-template-columns:repeat(3,173px);grid-template-rows:repeat(2,173px);justify-content:center;gap:4px 8px}
 .felt-board :deep(.formation-slot .card-tile),.felt-board :deep(.formation-slot .card-tile.tapped){width:114.4px;height:160.6px;flex-basis:114.4px}
-.felt-board :deep(.formation-slot .field-actions){bottom:calc(50% + 86.5px)}
+
 .session-disaster-panel{flex:none;padding:9px 10px}.session-disaster-panel h3{margin:0 0 7px}.session-disaster-strip{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.session-disaster-strip button{min-width:0;padding:2px;border:1px solid #59625f;background:#070a0b;color:#d9ddd8;cursor:pointer}.session-disaster-strip button.hidden{border-color:#343b39;cursor:default}.session-disaster-strip button.inactive img,.session-disaster-strip button.inactive .l12-card-image{filter:grayscale(.85) brightness(.45)}.session-disaster-strip img,.session-disaster-strip .l12-card-image{display:block;width:100%;height:auto;aspect-ratio:8/5}.session-disaster-strip span{display:block;overflow:hidden;padding:2px 2px 1px;font-size:var(--l12-board-copy,13px);font-weight:900;text-overflow:ellipsis;white-space:nowrap}.session-disaster-strip button:not(.hidden):hover{border-color:#73d4c5;box-shadow:0 0 8px rgba(115,212,197,.3)}
 .board-mode-hint.promotion-price{pointer-events:none;line-height:1.45;max-width:90%;width:max-content;overflow-wrap:anywhere;text-align:center}
 .board-mode-hint{position:absolute;z-index:28;left:50%;top:50%;display:flex;align-items:center;gap:10px;padding:8px 9px 8px 16px;border:1px solid #e0b85a;background:rgba(8,10,11,.95);color:#fff3c2;box-shadow:0 7px 22px #000;transform:translate(-50%,-50%);font-size:var(--l12-board-copy,13px);font-weight:900;pointer-events:auto}.board-mode-hint button{min-width:58px;min-height:44px;padding:6px 12px;border:1px solid #747d7b;background:#171b1c;color:#f1eee4;font-size:var(--l12-board-copy,13px);font-weight:900}.board-mode-hint button:hover{border-color:#e0b85a;background:#292419}

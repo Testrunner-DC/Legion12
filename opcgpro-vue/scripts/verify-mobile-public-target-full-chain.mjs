@@ -316,8 +316,15 @@ async function runCase(viewport) {
       actor.locator(`[data-player-index="0"] [data-tutorial-card-instance="${ready.effectFixture.sourceInstanceId}"]`).first(),
       'select Merlin'))
     result.touches.push(await touch(actor, actor.getByRole('button', { name: '发动', exact: true }).filter({ visible: true }).first(),
-      'activate Merlin'))
-    result.acknowledgements.push(await waitAck(result.transport.actor, activateStart,
+      'review Merlin ability'))
+    const confirmAbility = actor.locator('.active-ability-panel .ability-confirm:enabled')
+    await confirmAbility.waitFor({ state: 'visible' })
+    assert.equal(await confirmAbility.getAttribute('data-tutorial-card-instance'), ready.effectFixture.sourceInstanceId)
+    assert.equal(result.transport.actor.slice(activateStart).some(entry => entry.direction === 'sent'
+      && entry.type === 'gameAction'), false, 'reviewing Merlin must not send a game action')
+    const confirmStart = result.transport.actor.length
+    result.touches.push(await touch(actor, confirmAbility, 'activate Merlin'))
+    result.acknowledgements.push(await waitAck(result.transport.actor, confirmStart,
       command => command.type === 'activateAbility' && command.cardInstanceId === ready.effectFixture.sourceInstanceId,
       initial.revision, 'activate Merlin'))
 

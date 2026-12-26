@@ -5,6 +5,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { captureDialogOpener, focusDialog, handleDialogKeydown, restoreDialogOpener } from '../site/bugFeedbackEntry'
 import type { PlayerView } from '../types'
 import CardImage from '../CardImage.vue'
+import ActiveAbilityPanel from './ActiveAbilityPanel.vue'
 import { landscapeTeleportTarget } from '../mobileViewport'
 
 const props = defineProps<{ player: PlayerView; mine: boolean; canActivate: boolean; busy?: boolean; mobileLayout?: boolean }>()
@@ -12,6 +13,7 @@ const emit = defineEmits<{ close: []; activate: [ability: string]; focus: []; in
 const minimized = ref(false)
 const dialogRoot = ref<HTMLElement | null>(null)
 function onDialogKeydown(event: KeyboardEvent) { handleDialogKeydown(event, dialogRoot.value, () => emit('close')) }
+watch(minimized, folded => { if (folded) focusDialog(dialogRoot.value) }, { flush: 'post' })
 const opener = ref<HTMLElement | null>(null)
 onMounted(() => { opener.value = captureDialogOpener(); focusDialog(dialogRoot.value) })
 onBeforeUnmount(() => { void restoreDialogOpener(opener.value) })
@@ -20,7 +22,7 @@ watch(() => props.player.playerIndex, () => { minimized.value = false })
 type AbilityEntry = { id: string; label: string; enabled?: boolean; disabledReason?: string; triggerOnly?: boolean }
 const abilities = computed<AbilityEntry[]>(() => {
   if (!props.mine) return []
-  if (props.player.master.abilities?.length) return props.player.master.abilities
+  if (props.player.master.abilities) return props.player.master.abilities
   if (props.player.master.masterId === 'S01-01M1') return [
     { id: 'drawCycle', label: '消耗 1 张活跃士气：抽 1 张牌，再将 1 张手牌放回牌库顶部或底部。' },
     { id: 'nonLethal', label: '返还 4 张士气：对方主宰失去 1 点血量，此效果不能令其血量低于 1。' },
@@ -31,15 +33,28 @@ const abilities = computed<AbilityEntry[]>(() => {
   ]
   return []
 })
+const manual = computed(() => abilities.value.filter(entry => !entry.triggerOnly))
+function activate(id: string) {
+  if (props.canActivate && !props.busy && manual.value.some(entry => entry.id === id && entry.enabled !== false)) {
+    emit('activate', id)
+  }
+}
 </script>
 
 <template>
   <Teleport :to="mobileLayout && minimized && mobileDock?.context ? mobileDock.context : landscapeTeleportTarget()">
-    <div ref="dialogRoot" class="master-overlay" :class="{ minimized, 'mobile-safe-overlay': mobileLayout }"
+    <div ref="dialogRoot" class="master-overlay" :class="{ minimized, 'mobile-safe-overlay': mobileLayout, 'active-panel-host': manual.length }"
       @keydown="onDialogKeydown" @click.self="emit('close')">
       <section v-if="minimized" class="master-minimized">
-        <button :aria-label="`展开：${player.master.masterName} · 主宰效果`" :title="`${player.master.masterName} · 主宰效果`" @click="minimized = false">展开</button>
+        <button :aria-label="`展开：${player.master.masterName} · 主宰效果`" :title="`${player.master.masterName} · 主宰效果`" @click="minimized = false">
+          <template v-if="manual.length && !mobileLayout">{{ player.master.masterName }} <span>返回效果 ↗</span></template>
+          <template v-else>展开</template>
+        </button>
       </section>
+      <ActiveAbilityPanel v-else-if="manual.length" kind="主宰" :card-id="player.master.masterId" :instance-id="`master-${player.playerIndex}`"
+        :name="player.master.masterName" :image-url="player.master.masterImageUrl" :effect-text="player.master.effectText"
+        :entries="manual" :blocked-reason="!canActivate ? '仅在我方主要阶段可以发动主宰效果' : busy ? '请稍候' : undefined"
+        @activate="activate" @minimize="minimized = true" @close="emit('close')" @inspect="emit('focus')" />
       <section v-else class="master-dialog" role="dialog" aria-modal="true" :aria-label="`${player.master.masterName}主宰效果`">
         <button class="master-minimize" aria-label="最小化弹框" title="最小化以查看场面" @click="minimized = true">—</button>
         <button class="master-close" aria-label="关闭" @click="emit('close')">×</button>
@@ -48,20 +63,11 @@ const abilities = computed<AbilityEntry[]>(() => {
           <small>{{ mine ? '我方主宰' : '对方主宰' }}</small>
           <h2>{{ player.master.masterName }}</h2>
           <b>血量 {{ player.master.hp }}/{{ player.master.maxHp }}</b>
-          <p v-if="!abilities.length" class="l12-effect-body">{{ player.master.effectText || '暂无效果文字' }}</p>
+          <p class="l12-effect-body">{{ player.master.effectText || '暂无效果文字' }}</p>
           <article v-if="player.master.masterId === 'S01-01M1'" class="master-related-card">
             <CardImage card-id="S02-01S1" legacy-url="/cards/faces/天廷/哮天犬·稚.png" alt="哮天犬·稚" intent="board" eager />
             <div><strong>【杨戬专属】哮天犬·稚</strong><p class="l12-effect-body l12-effect-body--compact">我方 回合1次 我方士气因主宰返还4张及以上时，&lt;哮天犬·稚&gt;可在前排活跃登场，视为1张兵力2000的【特殊】军团。\n阵亡时 可从士气牌库追加1张休整的士气。</p></div>
           </article>
-          <div v-if="abilities.length" class="master-abilities" data-ui-contract="equal-option-group">
-            <button v-for="entry in abilities" :key="entry.id"
-              :disabled="!canActivate || busy || entry.enabled === false || entry.triggerOnly"
-              :title="entry.disabledReason || (entry.triggerOnly ? '仅在触发时点发动' : '')"
-              @click="emit('activate', entry.id)">
-              <span class="l12-effect-body l12-effect-body--compact">{{ entry.label }}</span>
-            </button>
-          </div>
-          <span v-if="mine && !canActivate" class="master-hint">仅在我方主要阶段可以发动主宰效果</span>
         </div>
       </section>
     </div>

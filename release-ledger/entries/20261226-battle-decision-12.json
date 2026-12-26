@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "20261226-battle-decision-12",
+  "date": "2026-12-26",
+  "audience": "players",
+  "title": "主动效果阅读与确认",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "主宰、圣物和军团的主动效果现在会分项显示费用和说明。选中军团后，从行动菜单点「发动」，即使只有一项效果，也能先阅读再确认。可随时最小化弹窗查看战场。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/ActiveAbilityPanel.vue",
+        "opcgpro-vue/src/l12/game/activeAbilityCopy.ts",
+        "opcgpro-vue/src/l12/game/MasterOverlay.vue",
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/PlayerMat.vue",
+        "opcgpro-vue/src/l12/tutorial/tutorialResponseGuidance.ts"
+      ]
+    }
+  ]
+}

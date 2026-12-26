@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "20261226-battle-decision-10",
+  "date": "2026-12-26",
+  "audience": "players",
+  "title": "牌库顶单卡展示",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "李靖、阿麦金、李牧和冲田总司展示牌库顶的单张牌时，可在大图下方直接选择去向。李靖可让军团登场时，按钮会注明需要返还 1 张士气。最小化后可查看战场。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/PromptOverlay.vue",
+        "opcgpro-vue/src/l12/game/TopCardReveal.vue"
+      ]
+    }
+  ]
+}

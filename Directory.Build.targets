@@ -29,4 +29,24 @@
           Condition="'%(_ResolvedCopyLocalPublishAssets.NuGetPackageId)' == 'SkiaSharp.NativeAssets.Win32' and '%(_ResolvedCopyLocalPublishAssets.AssetType)' == 'native' and '%(_ResolvedCopyLocalPublishAssets.Filename)%(_ResolvedCopyLocalPublishAssets.Extension)' == 'libSkiaSharp.pdb'" />
     </ItemGroup>
   </Target>
+
+  <!-- Only the local test supervisor supplies this exact artifacts root.
+       Filter the final physical copies only. RuntimeTargetsCopyLocalItems
+       also feeds .deps.json, which a later NoBuild publish can reuse. -->
+  <Target Name="L12LimitWindowsTestNativeCopies"
+          BeforeTargets="_CopyFilesMarkedCopyLocal"
+          Condition="'$(OS)' == 'Windows_NT' and '$(RuntimeIdentifier)' == ''
+            and '$(L12WindowsTestArtifacts)' != '' and '$(L12WindowsTestArtifacts)' == '$(ArtifactsPath)'
+            and '$(_IsPublishing)' != 'true' and '$(IsPublishing)' != 'true'
+            and ('$(MSBuildProjectName)' == 'TwelveLegions.Tests' or '$(MSBuildProjectName)' == 'TwelveLegions.Platform.Tests' or '$(MSBuildProjectName)' == 'GrandUMIServer')">
+    <ItemGroup>
+      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)"
+          Condition="'%(ReferenceCopyLocalPaths.AssetType)' == 'native'
+            and '%(ReferenceCopyLocalPaths.RuntimeIdentifier)' != ''
+            and !$([System.String]::Copy('%(ReferenceCopyLocalPaths.RuntimeIdentifier)').StartsWith('win'))
+            and ('%(ReferenceCopyLocalPaths.NuGetPackageId)' == 'SkiaSharp.NativeAssets.Linux.NoDependencies'
+              or '%(ReferenceCopyLocalPaths.NuGetPackageId)' == 'SkiaSharp.NativeAssets.macOS'
+              or '%(ReferenceCopyLocalPaths.NuGetPackageId)' == 'SQLitePCLRaw.lib.e_sqlite3')" />
+    </ItemGroup>
+  </Target>
 </Project>

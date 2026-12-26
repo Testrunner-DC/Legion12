@@ -29,6 +29,297 @@ try {
   const context = await browser.newContext()
   const page = await context.newPage()
   page.setDefaultTimeout(10000)
+  // A single manual effect still needs its own confirmation. Opening, folding
+  // and revalidating the panel are read-only on desktop and the rotated dock.
+  for (const [width, height] of [[1600,900],[844,390],[568,320],[390,844],[320,568]]) {
+    await page.setViewportSize({ width, height })
+    const panel = page.locator('.active-ability-panel')
+    const ability = id => panel.locator('[data-tutorial-ability="'+id+'"]')
+    const source = page.locator('.my-half .formation-slot').first()
+    const setup = async () => {
+      await page.goto(base+'?canvas=1&field=full&morale=5'+(width < 1000 ? '&mobile=1' : ''))
+      await source.waitFor()
+      return page.evaluate(() => {
+        const g = window.__l12State.game
+        const me = g.players[0], card = me.field[0][0]
+        g.activePlayer = g.you
+        g.phase = 'Main'
+        g.round = 7
+        const trigger = {id:'automatic',label:'触发效果',triggerOnly:true}
+        me.master = {...me.master,masterId:'S01-01M1',masterName:'杨戬',abilities:[
+          {id:'drawCycle',enabled:false,label:'换牌',disabledReason:'该效果本回合已经发动'},
+          {id:'nonLethal',enabled:true,label:'非致命'},trigger,
+        ]}
+        me.relic = {...card,instanceId:'relic',cardId:'S01-0117',name:'山河社稷图',cardType:'artifact',abilities:[
+          {id:'artifactDraw',enabled:true,label:'抽牌'}, {id:'artifactSearch',enabled:true,label:'检索'},
+        ]}
+        Object.assign(card,{cardId:'S01-0105',name:'刘备',tapped:false,abilities:[
+          {id:'searchBrothers',label:'检索关羽/张飞',enabled:true},trigger,
+        ]})
+        g.revision++
+        return card.instanceId
+      })
+    }
+    const confirm = async (id, cardInstanceId) => {
+      assert(!await sentChoice(page))
+      await ability(id).click()
+      assert.deepEqual(await sentChoice(page), {type:'activateAbility',cardInstanceId,ability:id})
+      assert.equal(await page.evaluate(() => window.__sentCommands.length), 1)
+      await panel.waitFor({state:'detached'})
+      passed++
+    }
+    await setup()
+    await page.locator('.my-half .mini-master').click()
+    await ability('nonLethal').waitFor()
+    assert.equal(await panel.locator('.ability-row').count(), 2)
+    assert(await ability('drawCycle').isDisabled())
+    assert.match(await panel.innerText(), /本回合已发动/)
+    await panel.locator('.master-minimize').click()
+    await page.locator('.master-minimized button').click()
+    await panel.locator('.master-close').click()
+    assert(!await sentChoice(page))
+    await page.locator('.my-half .mini-master').click()
+    await confirm('nonLethal', 'S01-01M1')
+
+    await setup()
+    await page.locator('.my-half .relic-zone .card-tile').first().click()
+    await ability('artifactSearch').waitFor()
+    await checkBounds(page,'.active-ability-panel',width,height)
+    assert.match(await panel.innerText(), /全部放回底部/)
+    await panel.locator('.faction-close').click({trial:true})
+    await panel.locator('.faction-minimize').click()
+    await page.locator('.faction-minimized-bar button').click()
+    await confirm('artifactSearch','relic')
+
+    await setup()
+    const launch = page.locator('.field-actions .card-ability-action')
+    await source.click()
+    await launch.click()
+    await ability('searchBrothers').waitFor()
+    assert.equal(await panel.locator('.ability-row').count(),1)
+    assert.match(await panel.innerText(), /重洗牌库/)
+    assert.equal(await launch.count(),0)
+    await page.keyboard.press('Escape')
+    await page.locator('.faction-minimized-bar button').click()
+    await page.evaluate(() => {
+      const g = window.__l12State.game, row = g.players[0].field[0]
+      row[0] = {...row[0],abilities:[{...row[0].abilities[0],enabled:false,disabledReason:'已休整'}]}
+      g.revision++
+    })
+    await panel.getByText('已休整').waitFor()
+    assert(await ability('searchBrothers').isDisabled())
+    await page.evaluate(() => {
+      const g = window.__l12State.game, row = g.players[0].field[0]
+      row[0] = {...row[0],instanceId:'replacement'}
+      g.revision++
+    })
+    await panel.waitFor({state:'detached'})
+    assert(!await sentChoice(page))
+    passed++
+    const fresh = await setup()
+    await source.click()
+    await launch.click()
+    await confirm('searchBrothers',fresh)
+
+    // 服部半藏 is still actionable when covered and known to the owner.
+    await setup()
+    await page.evaluate(() => {
+      const g = window.__l12State.game
+      Object.assign(g.players[0].field[0][0],{cardId:'S01-0415',name:'服部半藏',hidden:true,identityKnown:true,
+        abilities:[{id:'revealHidden',enabled:true,label:'主动：翻回正面，作为军团恢复公开状态。'}]})
+      g.revision++
+    })
+    await source.click()
+    await launch.click()
+    await ability('revealHidden').waitFor()
+    assert.match(await panel.innerText(), /翻回正面/)
+    await page.evaluate(() => {
+      const g = window.__l12State.game
+      g.players[0].field[0][0].identityKnown = false
+      g.revision++
+    })
+    await panel.waitFor({state:'detached'})
+    assert.equal(await launch.count(),0)
+    assert(!await sentChoice(page))
+    passed++
+  }
+  // Field actions must stay beside the source on desktop, or inside the mobile dock.
+  for (const [width, height] of [[1600,900],[1280,720],[844,390],[568,320],[390,844],[320,568]]) {
+    await page.setViewportSize({ width, height })
+    const mobile = width < 1000
+    const menu = page.locator('.field-actions')
+    const button = name => menu.getByRole('button', { name, exact: true })
+    const slot = (row, col) => page.locator('.my-half .formation-slot[data-tutorial-row="'+row+'"][data-tutorial-slot="'+col+'"]')
+    await page.goto(base+'?canvas=1&field=full&action-fixture=1&morale=5&trials=1&myTrials=1'+(mobile?'&mobile=1':''))
+    await slot(0,0).waitFor()
+    const [source, target] = await page.evaluate(() => {
+      const g = window.__l12State.game
+      const [me, opp] = g.players
+      const card = me.field[0][0]
+      me.field[1][0] = null
+      card.ruleActions = [{id:'cavalryMove', label:'骑兵位移', enabled:true, targetKeys:['1:2']}]
+      card.abilities.push({id:'trialAdvance', label:'试炼', enabled:true})
+      g.round = 7
+      g.revision++
+      return [card.instanceId,opp.field[0][0].instanceId]
+    })
+    await slot(0,0).click()
+    await button('进攻').waitFor()
+    assert.deepEqual(await menu.locator('button').allTextContents(), ['进攻','移动','骑兵位移','发动','试炼'])
+    assert.equal(await page.locator('.mobile-battle-dock__context .field-actions').count(),mobile?1:0)
+    const hit = () => menu.locator('button').evaluateAll(buttons => buttons.length > 0 && buttons.every(button => {
+      const b = button.getBoundingClientRect()
+      return button.contains(document.elementFromPoint(b.x + b.width/2,b.y + b.height/2))
+        && button.scrollWidth <= button.clientWidth + 1 && button.scrollHeight <= button.clientHeight + 1
+    }))
+    if (!mobile) {
+      assert(await hit(), 'all five desktop actions must be reachable')
+      const card = await slot(0,0).locator('.card-tile').boundingBox()
+      assert((await menu.boundingBox()).x >= card.x + card.width)
+    } else {
+      for (const action of await menu.locator('button').all()) {
+        await action.scrollIntoViewIfNeeded()
+        await action.click({trial:true})
+      }
+    }
+    await page.keyboard.press('Escape')
+    await menu.waitFor({ state:'detached' })
+    await slot(0,0).click()
+    await button('进攻').waitFor()
+    await slot(1,2).click()
+    await menu.waitFor({ state:'detached' })
+    assert(!await sentChoice(page))
+    passed++
+    // Move the fixture to the other edge and withdraw the rule actions while the menu is open.
+    await page.evaluate(() => {
+      const g = window.__l12State.game
+      const row = g.players[0].field[0]
+      ;[row[0],row[2]] = [row[2],row[0]]
+      row[2].ruleActions = [{id:'cavalryMove', enabled:false, disabledReason:'本回合已位移'}]
+      row[2].abilities = [{id:'disabled',enabled:false},{id:'passive',triggerOnly:true}]
+      g.revision++
+    })
+    await slot(0,2).click()
+    await button('进攻').waitFor()
+    assert.deepEqual(await menu.locator('button').allTextContents(), ['进攻','移动'])
+    if (!mobile) {
+      const box = await menu.boundingBox()
+      assert(box.x + box.width <= (await slot(0,2).locator('.card-tile').boundingBox()).x)
+      assert(await hit())
+    }
+    await page.evaluate(() => { window.__l12State.game.players[0].field[0][2].tapped = true; window.__l12State.game.legalAttackTargets = {} })
+    await menu.waitFor({ state:'detached' })
+    assert(!await sentChoice(page))
+    passed++
+    await page.evaluate(({source, target}) => {
+      const g = window.__l12State.game
+      g.players[0].field[0][2].tapped = false
+      g.legalAttackTargets = { [source]: [target,'master'] }
+    }, {source, target})
+    await button('进攻').click()
+    await menu.waitFor({state:'detached'})
+    await slot(1,2).click()
+    assert(!await sentChoice(page), 'empty friendly slot must not send a play command during attack selection')
+    await page.locator('.formation-slot.targetable').first().click()
+    assert.deepEqual(await sentChoice(page), {type:'attack', cardInstanceId:source, target:{type:'legion',instanceId:target}})
+    assert.equal(await page.evaluate(() => window.__sentCommands.length), 1)
+    passed++
+  }
+  // Top-card choices submit one projected destination, never the preview instance.
+  for (const [width,height] of [[1600,900],[1280,720],[844,390],[568,320],[390,844],[320,568]]) {
+    await page.setViewportSize({width,height})
+    await open(page,'canvas=1&field=full&board-target=1',width<1000)
+    const stage=page.locator('.reveal-stage')
+    const pick=id=>stage.locator('[data-tutorial-choice="'+id+'"]')
+    const cases=[
+      ['李靖',['top','bottom','recruit'],'recruit'],
+      ['李靖',['top','bottom'],'top'],
+      ['阿麦金',['hand','top','bottom'],'hand'],
+      ['李牧',['play','bottom'],'bottom'],
+      ['冲田总司',['play','hand'],'play'],
+    ]
+    for (const [source,choices,choice] of cases) {
+      const key='reveal-'+choice
+      await page.evaluate(({source,choices,key})=>{
+        const state=window.__l12State
+        const game=state.game
+        state.pendingAction=false
+        game.prompts=[{promptId:key,playerIndex:game.you,kind:'option',text:'展示牌库顶',
+          activationId:'reveal',step:2,createdRevision:8,controller:game.you,minChoose:1,maxChoose:1,
+          validChoices:choices,choiceLabels:{play:'无需消耗费用打出'},data:{
+            previewPresentation:'handled-card',previewCardId:'shown',sourceName:source,
+            'shown:zone':'牌库','shown:cardId':'S01-0107','shown:cardType':'legion','shown:name':'张飞',
+            hand:'加入手牌',
+          }}]
+        game.revision++
+      },{source,choices,key})
+      await stage.waitFor()
+      assert((await stage.locator('h2').innerText()).includes(source))
+      assert.equal(await stage.locator('[data-tutorial-choice]').count(),choices.length)
+      assert.equal(await page.locator('.prompt-choice-panel,.prompt-action-footer').count(),0)
+      assert.equal(await pick('recruit').count(),Number(choices.includes('recruit')))
+      assert(await stage.locator('button').evaluateAll(nodes=>nodes.every(el=>{
+        const r=el.getBoundingClientRect()
+        return Math.min(r.width,r.height)>=32 && r.left>=-1 && r.top>=-1
+          && r.right<=innerWidth+1 && r.bottom<=innerHeight+1
+          && el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+      })),source+' controls visible at '+width)
+      if(choice==='recruit') {
+        assert.match(await pick(choice).innerText(),/返还 1 张士气，活跃登场/)
+        await stage.focus()
+        await page.keyboard.press('Escape')
+        await page.locator('.prompt-minimized-bar button').click()
+        assert(await stage.locator('.reveal-fold').evaluate(el=>el===document.activeElement))
+        await stage.locator('.reveal-fold').click()
+        await page.evaluate(()=>{window.__l12State.game.revision++})
+        await page.locator('.prompt-minimized-bar button').click()
+        assert(!await sentChoice(page))
+        assert(await pick(choice).evaluate(async button=>{
+          window.__l12State.pendingAction=true
+          await Promise.resolve()
+          button.click()
+          const locked=button.disabled
+          window.__l12State.pendingAction=false
+          return locked
+        }))
+        assert(!await sentChoice(page))
+      }
+      await pick(choice).click()
+      const cmd=await sentChoice(page)
+      assert.equal(cmd.type,'resolvePrompt')
+      assert.equal(cmd.promptId,key)
+      assert.equal(cmd.activationId,'reveal')
+      assert.equal(cmd.step,2)
+      assert.equal(cmd.createdRevision,8)
+      assert.deepEqual(cmd.cardInstanceIds,[choice])
+      passed++
+    }
+    await page.evaluate(()=>{
+      const p=window.__l12State.game.prompts[0]
+      p.data['shown:zone']='手牌'
+    })
+    await stage.waitFor({state:'detached'})
+    await page.evaluate(()=>{
+      const p=window.__l12State.game.prompts[0]
+      p.data['shown:zone']='牌库'
+      p.data['shown:cardId']='hidden-card'
+    })
+    assert.equal(await stage.count(),0)
+    await page.evaluate(()=>{
+      const p=window.__l12State.game.prompts[0]
+      p.data['shown:cardId']='S01-0107'
+      p.validChoices=['top','bottom','other']
+    })
+    assert.equal(await stage.count(),0)
+    await page.evaluate(()=>{
+      const p=window.__l12State.game.prompts[0]
+      p.validChoices=['top','bottom']
+      p.data.previewPresentation='information-card'
+    })
+    assert.equal(await stage.count(),0)
+    assert.equal(await page.evaluate(()=>window.__sentCommands.length),cases.length)
+    passed++
+  }
   for (const [width, height] of viewports) {
     await page.setViewportSize({ width, height })
     await open(page, 'field=full&board-target=1&inline-rich=1')

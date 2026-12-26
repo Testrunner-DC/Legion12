@@ -970,14 +970,25 @@ function cleanupEntryImpact(movement: Movement) {
   movement.entryImpactNode = undefined
 }
 
-function startEntryBoardImpact(movement: Movement, duration: number) {
+function readEntryBoard(board: HTMLElement) {
+  const rect = viewportLayoutRect(board)
+  const width = board.offsetWidth
+  return { board, middle:rect.top + rect.height / 2, scale:width > 0 ? rect.width / width : 1 }
+}
+
+function prepareEntryBoard(movement: Movement) {
+  if (!movement.legionEntry || movement.entrySimplified || !movement.entryImpactTier || movement.entrySceneImpact) return
+  const board = presentationRoot.value?.closest<HTMLElement>('[data-l12-game-board]')
+  if (board) return readEntryBoard(board)
+}
+
+function startEntryBoardImpact(movement: Movement, duration: number, measured?: ReturnType<typeof readEntryBoard>) {
   if (!movement.legionEntry || movement.entrySimplified || !movement.entryImpactTier) return
   const board = presentationRoot.value?.closest<HTMLElement>('[data-l12-game-board]')
   if (!board) return
   movement.entrySceneImpact?.cancel()
-  const boardRect = viewportLayoutRect(board)
-  const direction: -1 | 1 = movement.toRect.y < boardRect.top + boardRect.height / 2 ? -1 : 1
-  const scale = board.offsetWidth > 0 ? boardRect.width / board.offsetWidth : 1
+  const { middle, scale } = measured?.board === board && !movement.entrySceneImpact ? measured : readEntryBoard(board)
+  const direction: -1 | 1 = movement.toRect.y < middle ? -1 : 1
   const anchor = movement.coveredTarget ?? cardElementInZone(movement.card?.instanceId, 'field')
   movement.entrySceneImpact = startBattlefieldImpact({
     root:board, anchor, playerIndex:movement.playerIndex, strength:movement.entryImpactStrength,
@@ -1000,8 +1011,8 @@ function createEntryImpactNode(movement: Movement) {
   return node
 }
 
-function startEntryImpact(movement: Movement, duration: number) {
-  startEntryBoardImpact(movement, duration)
+function startEntryImpact(movement: Movement, duration: number, measured?: ReturnType<typeof readEntryBoard>) {
+  startEntryBoardImpact(movement, duration, measured)
   const node = movement.entryImpactNode
   if (!node || movement.entrySimplified || movement.entryImpactStrength <= 0) return
   const strength = movement.entryImpactStrength
@@ -1244,6 +1255,11 @@ function showNext() {
         const lift = -Math.min(40, Math.hypot(dx, dy) * .08)
         const tilt = Math.max(-3, Math.min(3, dx * .01))
         const duration = movementDuration(movement)
+        // Read after decoding and cover, before the flight dirties style.
+        // Keep this measurement in the synchronous launch, never across frames.
+        let measured: ReturnType<typeof prepareEntryBoard>
+        try { measured = prepareEntryBoard(movement) }
+        catch (error) { dbgStep('IMPACTERR ' + (error instanceof Error ? error.message : String(error))) }
         wrapper.style.setProperty('--move-duration', `${duration}ms`)
         const directFrames = [
           { transform: `translate3d(0,0,0) scale(1) rotate(${movement.fromRotation ?? 0}deg)`, opacity:1 },
@@ -1320,7 +1336,7 @@ function showNext() {
           timer = setTimeout(finish, duration + replayDuration(80, 20))
           dbgStep(`ANIM_START_RECOVER delay=${Math.round(performance.now() - animationCreatedAt)}ms current=${formatMovementAnimationClockValue(animation.currentTime)} timeline=${formatMovementAnimationClockValue(timelineTime)}`)
         }))
-        try { startEntryImpact(movement, duration) }
+        try { startEntryImpact(movement, duration, measured) }
         catch (error) { dbgStep('IMPACTERR ' + (error instanceof Error ? error.message : String(error))) }
         if (debugOn.value) {
           const t0 = performance.now()

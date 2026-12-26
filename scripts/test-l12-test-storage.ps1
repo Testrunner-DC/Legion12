@@ -47,6 +47,18 @@ try {
         Assert ($receipt.Count -eq 1) "Missing receipt for $script:mode"
         Assert ((Test-Path -LiteralPath $receipt[0].temporaryPath) -eq ($script:mode -ne 'passed')) "Incorrect retention for $script:mode"
         Assert ($receipt[0].status -eq $(if ($script:mode -eq 'passed') { 'success' } else { 'retained' })) "Incorrect status for $script:mode"
+        if ($failed) {
+            $expectedStage = switch ($script:mode) {
+                'process-failed' { 'process' }
+                'linked' { 'ownership' }
+                'locked' { 'cleanup' }
+                default { 'proof' }
+            }
+            Assert ($receipt[0].failureStage -eq $expectedStage) "Incorrect failure stage for $script:mode"
+            if ($expectedStage -ne 'cleanup') { Assert ($receipt[0].cleanupAttempts -eq 0) 'Unexpected cleanup attempt' }
+        } else {
+            Assert ('failureStage' -notin $receipt[0].PSObject.Properties.Name) 'Successful run reported a failure stage'
+        }
         if ($script:mode -eq 'locked') { Assert ($receipt[0].cleanupAttempts -eq 3) 'Cleanup retries not bounded at three' }
         if ($script:mode -eq 'linked') { [IO.Directory]::Delete((Join-Path $receipt[0].temporaryPath 'linked')) }
         Assert ((Get-Content -LiteralPath (Join-Path $outside 'keep.txt')).Trim() -eq 'protected') 'External linked target damaged'
